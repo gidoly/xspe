@@ -84,6 +84,14 @@
 ;;; ---- 64-bit shifts ([MIPSIV] DSLL DSRL DSRA DSLL32 DSRL32 DSRA32 DSLLV DSRLV DSRAV)
 ;;; the 32 forms shift by sa + 32; the variable forms by "GPR[rs]5..0"
 
+;; as the word shifts' (mips1.lisp): the R5900 does not look at the rs field of a shift by an immediate
+(defmipsenc dsll "000000 ..... rt:5 rd:5 sa:5 111000" :in (:r5900) :args "d,w,<" :pinfo (:wr-1 :rd-2))
+(defmipsenc dsrl "000000 ..... rt:5 rd:5 sa:5 111010" :in (:r5900) :args "d,w,<" :pinfo (:wr-1 :rd-2))
+(defmipsenc dsra "000000 ..... rt:5 rd:5 sa:5 111011" :in (:r5900) :args "d,w,<" :pinfo (:wr-1 :rd-2))
+(defmipsenc dsll32 "000000 ..... rt:5 rd:5 sa:5 111100" :in (:r5900) :args "d,w,<" :pinfo (:wr-1 :rd-2))
+(defmipsenc dsrl32 "000000 ..... rt:5 rd:5 sa:5 111110" :in (:r5900) :args "d,w,<" :pinfo (:wr-1 :rd-2))
+(defmipsenc dsra32 "000000 ..... rt:5 rd:5 sa:5 111111" :in (:r5900) :args "d,w,<" :pinfo (:wr-1 :rd-2))
+
 (defmips dsll (:asm "dsll" rd rt sa) (:doc "Doubleword Shift Left Logical")
   (op64
     (set-reg gpr rd (wrap 64 (ash (reg gpr rt) sa)))))

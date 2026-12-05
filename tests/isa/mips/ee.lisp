@@ -44,6 +44,20 @@
     (ee-run cpu 'dsll32 :rd 5 :rt 4 :sa 4) (ee-want "dsll32 4 (36)" (r 5) #xABCDEF0000000000)
     (ee-run cpu 'dsrl32 :rd 5 :rt 4 :sa 0) (ee-want "dsrl32 0 (32)" (r 5) #x12345678)
     (ee-run cpu 'dsra32 :rd 5 :rt 6 :sa 31) (ee-want "dsra32 31 (63)" (r 5) #xFFFFFFFFFFFFFFFF)
+    ;; a shift by an immediate with bits in its rs field is the same shift ([PCSX2] R5900OpcodeTables.cpp decodes
+    ;; SPECIAL by the function field alone): 00FF00FFh, a constant a game's routine runs through, is DSRA32 into
+    ;; register 0, and no reserved instruction
+    (setr 31 #x1234) (setr 5 77)
+    (mips-reset cpu #x1000) (r5900-execute cpu #x00FF00FF)
+    (ee-want "00FF00FF: no exception" (mips-exc cpu) 0)
+    (ee-want "00FF00FF: ra as it was" (r 31) #x1234)
+    ;; each of the nine, rs 31 against rs 0, on a word whose low half is negative (the word shifts sign-extend)
+    (dolist (s '(sll srl sra dsll dsrl dsra dsll32 dsrl32 dsra32))
+      (let ((plain (progn (ee-run cpu s :rd 5 :rt 4 :sa 7) (r 5))))
+        (setr 5 77)
+        (mips-reset cpu #x1000) (r5900-execute cpu (logior (isa-encode 'r5900 s :rd 5 :rt 4 :sa 7) (ash 31 21)))
+        (ee-want (format nil "~(~A~) 7 with rs 31: no exception" s) (mips-exc cpu) 0)
+        (ee-want (format nil "~(~A~) 7 with rs 31: as with rs 0" s) (r 5) plain)))
     (setr 7 #x44)                          ; 68: only the low 6 bits, 4
     (ee-run cpu 'dsllv :rd 5 :rt 4 :rs 7) (ee-want "dsllv by 68 = 4" (r 5) #x23456789ABCDEF00)
     (ee-run cpu 'dsrlv :rd 5 :rt 4 :rs 7) (ee-want "dsrlv by 68 = 4" (r 5) #x0123456789ABCDEF)

@@ -129,9 +129,9 @@ r5900: encodings 439, with semantics 418
   ori      001101 rs:5 rt:5 imm:16 ori rt rs imm
   xori     001110 rs:5 rt:5 imm:16 xori rt rs imm
   lui      00111100000 rt:5 imm:16 lui rt imm
-  sll      00000000000 rt:5 rd:5 sa:5 000000 sll rd rt sa
-  srl      00000000000 rt:5 rd:5 sa:5 000010 srl rd rt sa
-  sra      00000000000 rt:5 rd:5 sa:5 000011 sra rd rt sa
+  sll      000000 ..... rt:5 rd:5 sa:5 000000 sll rd rt sa
+  srl      000000 ..... rt:5 rd:5 sa:5 000010 srl rd rt sa
+  sra      000000 ..... rt:5 rd:5 sa:5 000011 sra rd rt sa
   sllv     000000 rs:5 rt:5 rd:5 00000000100 sllv rd rt rs
   srlv     000000 rs:5 rt:5 rd:5 00000000110 srlv rd rt rs
   srav     000000 rs:5 rt:5 rd:5 00000000111 srav rd rt rs
@@ -175,12 +175,12 @@ r5900: encodings 439, with semantics 418
   daddiu   011001 rs:5 rt:5 imm:16 daddiu rt rs (simm imm)
   dsub     000000 rs:5 rt:5 rd:5 00000101110 dsub rd rs rt
   dsubu    000000 rs:5 rt:5 rd:5 00000101111 dsubu rd rs rt
-  dsll     00000000000 rt:5 rd:5 sa:5 111000 dsll rd rt sa
-  dsrl     00000000000 rt:5 rd:5 sa:5 111010 dsrl rd rt sa
-  dsra     00000000000 rt:5 rd:5 sa:5 111011 dsra rd rt sa
-  dsll32   00000000000 rt:5 rd:5 sa:5 111100 dsll32 rd rt sa
-  dsrl32   00000000000 rt:5 rd:5 sa:5 111110 dsrl32 rd rt sa
-  dsra32   00000000000 rt:5 rd:5 sa:5 111111 dsra32 rd rt sa
+  dsll     000000 ..... rt:5 rd:5 sa:5 111000 dsll rd rt sa
+  dsrl     000000 ..... rt:5 rd:5 sa:5 111010 dsrl rd rt sa
+  dsra     000000 ..... rt:5 rd:5 sa:5 111011 dsra rd rt sa
+  dsll32   000000 ..... rt:5 rd:5 sa:5 111100 dsll32 rd rt sa
+  dsrl32   000000 ..... rt:5 rd:5 sa:5 111110 dsrl32 rd rt sa
+  dsra32   000000 ..... rt:5 rd:5 sa:5 111111 dsra32 rd rt sa
   dsllv    000000 rs:5 rt:5 rd:5 00000010100 dsllv rd rt rs
   dsrlv    000000 rs:5 rt:5 rd:5 00000010110 dsrlv rd rt rs
   dsrav    000000 rs:5 rt:5 rd:5 00000010111 dsrav rd rt rs

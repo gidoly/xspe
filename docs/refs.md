@@ -249,7 +249,9 @@ they belong to.
   results sign-extended in 64-bit registers (state.lisp).
 - **[R3000]** Integrated Device Technology. *IDT R30xx Family Software
   Reference Manual*, revision 1.0, 1994. The R3000A's load delay slot and
-  coprocessor 0 (src/isa/mips/model/r3000a.lisp, exec.lisp).
+  coprocessor 0 (src/isa/mips/model/r3000a.lisp, exec.lisp); the shifts by
+  an immediate with their rs field 00000 (appendix A, SLL), kept so on the
+  R3000A where the R5900 leaves it free (mips1.lisp).
 - **[PSXSPX]** M. Korth (nocash) and contributors. *Nocash PSX
   Specifications* (psx-spx), the community-maintained edition,
   https://github.com/psx-spx/psx-spx.github.io, commit

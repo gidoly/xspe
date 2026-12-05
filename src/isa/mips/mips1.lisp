@@ -135,6 +135,15 @@
 ;;; on the low 32 bits of GPR[rt], the result sign-extended; the variable
 ;;; shifts take "s <- GPR[rs]4..0"
 
+;; The shifts by an immediate have no rs, and the R5900 does not look at the field's bits ([PCSX2]
+;; R5900OpcodeTables.cpp takes a SPECIAL instruction by its function field alone): a game library's routine runs
+;; its constant 00FF00FFh, DSRA32 into register 0, on its way to its return. The generated encodings ask for
+;; zeros there, so the R5900's are given again with the field free. The R3000A keeps them: [R3000] gives the
+;; field as 00000, and [PSXSPX] leaves nonzero bits open.
+(defmipsenc sll "000000 ..... rt:5 rd:5 sa:5 000000" :in (:r5900) :args "d,w,<" :pinfo (:wr-1 :rd-2))
+(defmipsenc srl "000000 ..... rt:5 rd:5 sa:5 000010" :in (:r5900) :args "d,w,<" :pinfo (:wr-1 :rd-2))
+(defmipsenc sra "000000 ..... rt:5 rd:5 sa:5 000011" :in (:r5900) :args "d,w,<" :pinfo (:wr-1 :rd-2))
+
 ;; SLL: "s <- sa; temp <- GPR[rt](31-s)..0 || 0^s; GPR[rd] <- sign_extend(temp)"
 (defmips sll (:asm "sll" rd rt sa) (:doc "Shift Word Left Logical")
   (set-gpr32 rd (ash (wrap 32 (reg gpr rt)) sa)))

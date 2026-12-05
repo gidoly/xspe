@@ -14,6 +14,26 @@ dsra -2^63 4                         F800000000000000
 dsll32 4 (36)                        ABCDEF0000000000
 dsrl32 0 (32)                        12345678
 dsra32 31 (63)                       FFFFFFFFFFFFFFFF
+00FF00FF: no exception               0
+00FF00FF: ra as it was               1234
+sll 7 with rs 31: no exception       0
+sll 7 with rs 31: as with rs 0       5E6F7800
+srl 7 with rs 31: no exception       0
+srl 7 with rs 31: as with rs 0       13579BD
+sra 7 with rs 31: no exception       0
+sra 7 with rs 31: as with rs 0       FFFFFFFFFF3579BD
+dsll 7 with rs 31: no exception      0
+dsll 7 with rs 31: as with rs 0      1A2B3C4D5E6F7800
+dsrl 7 with rs 31: no exception      0
+dsrl 7 with rs 31: as with rs 0      2468ACF13579BD
+dsra 7 with rs 31: no exception      0
+dsra 7 with rs 31: as with rs 0      2468ACF13579BD
+dsll32 7 with rs 31: no exception    0
+dsll32 7 with rs 31: as with rs 0    5E6F780000000000
+dsrl32 7 with rs 31: no exception    0
+dsrl32 7 with rs 31: as with rs 0    2468AC
+dsra32 7 with rs 31: no exception    0
+dsra32 7 with rs 31: as with rs 0    2468AC
 dsllv by 68 = 4                      23456789ABCDEF00
 dsrlv by 68 = 4                      123456789ABCDEF
 dsrav by 68 = 4                      F800000000000000
