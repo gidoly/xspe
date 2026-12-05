@@ -142,7 +142,14 @@ Draws: `SET_BEGIN_END(prim)` sets the topology; each `DRAW_ARRAYS` /
 `DRAW_INDEX_ARRAY` value is a range of up to 256; contiguous ranges are
 merged (a long strip is sent in pieces) and become one `gfx-draw` at a gap
 or at `SET_BEGIN_END(0)`. Indexed draws take `SET_VERTEX_DATA_BASE_INDEX`
-as the vertex offset. `CLEAR_SURFACE` makes one `gfx-clear-masked` per
+as the vertex offset. Immediate vertex data: every `SET_VERTEX_DATA*_M`
+method sets its attribute's current value (four floats in the
+`SET_VERTEX_DATA4F_M` registers, which an attribute with no array reads);
+in a batch, the write that completes attribute 0 makes a vertex of the 16
+current values (`rsx-immediate`). A run of them is a direct `gfx-draw` of
+its own, in order with the batch's ranges; `rsx-immediate-count` is its
+vertex count while its `rsx-event` runs, and the presenter takes every
+attribute from those vertices. `CLEAR_SURFACE` makes one `gfx-clear-masked` per
 active colour surface and one depth/stencil `gfx-clear`.
 
 `rsx-assemble` builds command buffers at compile time:
@@ -267,7 +274,7 @@ before that loop ends.
 
 ## Coverage and TODO
 
-Methods with semantics: 93 of 210 named NV4097 methods (815 addresses),
+Methods with semantics: 123 of 210 named NV4097 methods (831 addresses),
 plus NV406E, GCM flips, NV0039, NV308A; the rest are named registers.
 
 * Textures (16 fragment, 4 vertex): decoded into the abstract `texture`
@@ -276,8 +283,8 @@ plus NV406E, GCM flips, NV0039, NV308A; the rest are named registers.
 * The window origin and y flip (`SET_SHADER_WINDOW`), window offset, the
   depth range clip (`CLIP_MIN/MAX`), FP16/FP32 blend colour and alpha
   reference, per-mode polygon offset enables, frequency dividers,
-  float depth clear values, `GET_REPORT`, immediate vertex data,
-  `INLINE_ARRAY`, `ARRAY_ELEMENT16/32`, NV3089 scaled blits, swizzled
+  float depth clear values, `GET_REPORT`, `INLINE_ARRAY` and
+  `ARRAY_ELEMENT16/32` (said once, not drawn), NV3089 scaled blits, swizzled
   NV309E destinations, NV308A clipping.
 * Byte order: vertex and index data are big-endian in guest memory; the
   VkFormats name the component layout only.

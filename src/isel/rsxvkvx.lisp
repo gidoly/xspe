@@ -15,6 +15,11 @@
 ;;;;   no array           the attribute's constant (SET_VERTEX_DATA4F_M, four
 ;;;;                      floats; white for location 3, the diffuse colour of
 ;;;;                      the placeholder shaders, while it is all zero), stride 0
+;;;;   immediate vertices a draw of the RSX's run of them (RSX-IMMEDIATE-COUNT
+;;;;                      during its event, src/isa/rsx/nv4097.lisp): every
+;;;;                      attribute from the vertices, four floats each; the
+;;;;                      arrays are not read (as RPCS3 observed of the
+;;;;                      hardware, rpcs3/Emu/RSX/Core/RSXDrawCommands.cpp)
 ;;;;
 ;;;; Vertex input has no component swizzle, so a plan keeps the RSX's
 ;;;; component order; missing components read (0, 0, 0, 1).
@@ -57,6 +62,19 @@
     (setf (pr-upload p) (+ at (* count hbytes)))
     at))
 
+(defun present-upload-immediate (p rsx i count)
+  "attribute I of the RSX's COUNT immediate vertices, four floats each -> the upload offset,
+   #xFFFFFFFF when there is no room"
+  (declare (type present p) (type rsx rsx) (type u8 i) (type u32 count))
+  (let ((at (present-align p)))
+    (when (> (+ at (* count 16)) (pr-upload-size p))
+      (return-from present-upload-immediate #xFFFFFFFF))
+    (dotimes (v count)
+      (dotimes (k 4)
+        (host-vkp-put32 (+ at (* 16 v) (* 4 k)) (aref (rsx-immediate rsx) (+ (* 64 v) (* 4 i) k)))))
+    (setf (pr-upload p) (+ at (* count 16)))
+    at))
+
 (defun present-vertex-constant (p rsx i)
   "attribute I's constant as four floats in the upload buffer -> the offset"
   (declare (type present p) (type rsx rsx) (type u8 i))
@@ -75,23 +93,26 @@
   "every attribute of the RSX's draw into PG (the pipeline state) and the upload buffer -> 0, or
    1 when the draw cannot be made (no room, a format with no host plan)"
   (declare (type present p) (type rsx rsx) (type gfx pg) (type u32 last))
-  (let ((g (rsx-gfx rsx)))
+  (let ((g (rsx-gfx rsx)) (immediate (rsx-immediate-count rsx)))
     (dotimes (i 16)
       (let* ((code (gfx-ref g vertex-attribute i format))
              (vk (vk-format-of code :vertex))
-             (on (and (= (gfx-ref g vertex-attribute i enable) 1) (/= code 0))))
+             (on (and (= immediate 0) (= (gfx-ref g vertex-attribute i enable) 1) (/= code 0))))
         (when (and on (= vk 0))
           (return-from present-vertex-input 1))
-        (let ((at (if on (present-upload-vertices p g i last) (present-vertex-constant p rsx i))))
+        (let ((at (cond ((/= immediate 0) (present-upload-immediate p rsx i immediate))
+                        (on (present-upload-vertices p g i last))
+                        (t (present-vertex-constant p rsx i)))))
           (when (= at #xFFFFFFFF)
             (return-from present-vertex-input 1))
           (setf (aref *present-vertex-offsets* i) at
                 (gfx-ref pg vertex-attribute i enable) 1 (gfx-ref pg vertex-attribute i binding) i
                 (gfx-ref pg vertex-attribute i offset) 0
                 (gfx-ref pg vertex-attribute i format) (if on vk (vk-value VK_FORMAT_R32G32B32A32_SFLOAT))
-                (gfx-ref pg vertex-binding i stride) (if (and on (/= (gfx-ref g vertex-binding i stride) 0))
-                                                          (vk-format-host-bytes code :vertex)
-                                                          0)
+                (gfx-ref pg vertex-binding i stride) (cond ((/= immediate 0) 16)
+                                                           ((and on (/= (gfx-ref g vertex-binding i stride) 0))
+                                                            (vk-format-host-bytes code :vertex))
+                                                           (t 0))
                 (gfx-ref pg vertex-binding i input-rate) (gfx-code input-rate vertex)
                 (gfx-ref pg vertex-binding i divisor) 1))))
     (setf (gfx-ref pg vertex-binding count) 16)

@@ -1994,7 +1994,14 @@ code is never translated or copied. Cite the file and the commit.
   levels lie: a DXT texture without the LN bit is packed, its pitch
   register ignored, faces aligned to 128 bytes; with LN every level has
   the register's pitch (`rpcs3/Emu/RSX/Common/TextureUtils.cpp`,
-  `get_subresources_layout_impl`), for src/isa/rsx/texture.lisp.
+  `get_subresources_layout_impl`), for src/isa/rsx/texture.lisp. Immediate
+  vertex data (src/isa/rsx/nv4097.lisp): where each SET_VERTEX_DATA*_M
+  method puts its components (16-bit ones low half first, bytes low byte
+  first, DATA3F_M four words an attribute), and that completing attribute
+  0 in a batch makes a vertex of the current values
+  (`rpcs3/Emu/RSX/NV47/HW/nv4097.h`, `set_vertex_data_impl`;
+  `NV47/HW/common.cpp`, `push_vertex_data`), and that such a draw reads no
+  array (`Core/RSXDrawCommands.cpp`, for src/isel/rsxvkvx.lisp).
 - **[PLAY]** Play!, https://github.com/jpd002/Play-, commit
   `1f27232772e484bfb79364b751b84f41f4c87481` (2026-10-24), BSD-2-Clause.
   An emulator whose PS2 kernel and IOP modules are HLE, read for that HLE's

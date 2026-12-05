@@ -5,7 +5,7 @@ NV3089: 21 methods, 21 addresses, 1 with semantics
 NV308A: 16 methods, 1807 addresses, 1 with semantics
 NV309E: 5 methods, 5 addresses, 0 with semantics
 NV406E: 5 methods, 5 addresses, 3 with semantics
-NV4097: 210 methods, 815 addresses, 112 with semantics
+NV4097: 210 methods, 831 addresses, 123 with semantics
 at #xA6C: NV4097_SET_DEPTH_FUNC; at #x1744: (NV4097_SET_VERTEX_DATA_ARRAY_FORMAT 1); at #x1A24: (NV4097_SET_TEXTURE_FORMAT 1)
 ((VALUE) (SETF (GS DEPTH COMPARE) (RSX->GFX COMPARE-OP VALUE)))
 NV4097_SET_DEPTH_FUNC writes ((depth compare))

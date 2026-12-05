@@ -1,5 +1,5 @@
-;; a hand-built RSX frame through the presenter: a clear, a triangle, a quad
-;; and a flip, drawn by a vertex program (position and colour through) and a
+;; a hand-built RSX frame through the presenter: a clear, a triangle, a quad,
+;; a quad of immediate vertices (SET_VERTEX_DATA*_M, no arrays) and a flip, drawn by a vertex program (position and colour through) and a
 ;; fragment program (the colour out), both translated to SPIR-V. Lowered with the vulkan resolute (tests/present/gpu.cmake) it
 ;; renders offscreen on the real device and prints pixels of the shown
 ;; frame; in ECL and ctil --eval (trace.lisp) the reference device traces
@@ -59,6 +59,14 @@
       ;; a red triangle over the top left half, then a green quad at the bottom right
       (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS ,(ash 2 24)) (NV4097_SET_BEGIN_END 0)
       (NV4097_SET_BEGIN_END 8) (NV4097_DRAW_ARRAYS ,(logior 3 (ash 3 24))) (NV4097_SET_BEGIN_END 0)
+      ;; arrays off, a blue quad at the bottom middle: the colour set once (DATA4UB_M, x in the
+      ;; low byte), each position by DATA3F_M, whose last word makes the vertex
+      (NV4097_SET_VERTEX_DATA_ARRAY_FORMAT 2 2 2 2)
+      ((NV4097_SET_VERTEX_DATA4UB_M 3) #xFFFF0000)
+      (NV4097_SET_BEGIN_END 8)
+      (NV4097_SET_VERTEX_DATA3F_M -0.25 0.5 0.5) (NV4097_SET_VERTEX_DATA3F_M 0.25 0.5 0.5)
+      (NV4097_SET_VERTEX_DATA3F_M 0.25 1.0 0.5) (NV4097_SET_VERTEX_DATA3F_M -0.25 1.0 0.5)
+      (NV4097_SET_BEGIN_END 0)
       (GCM_FLIP_COMMAND 0)
       done
       (:jump done)))
@@ -121,5 +129,8 @@
           (show "clear (60,12)" (host-vkp-pixel 60 12))
           (show "quad (56,28)" (host-vkp-pixel 56 28))
           (show "quad (63,31)" (host-vkp-pixel 63 31))
+          (show "immediate quad (32,28)" (host-vkp-pixel 32 28))
+          (show "immediate quad (24,31)" (host-vkp-pixel 24 31))
+          (show "clear (22,28)" (host-vkp-pixel 22 28))
           (host-vkp-dump "present.ppm")
           (present-close)))))

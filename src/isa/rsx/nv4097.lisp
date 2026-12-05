@@ -35,25 +35,18 @@
   (NV4097_SET_POINT_CENTER_MODE #x0A0C) (NV4097_ZCULL_SYNC #x0A1C)
   (NV4097_SET_POLY_OFFSET_POINT_ENABLE #x0A60 "TODO: Vulkan has one depth bias enable")
   (NV4097_SET_POLY_OFFSET_LINE_ENABLE #x0A64 "TODO: Vulkan has one depth bias enable")
-  (NV4097_SET_VERTEX_DATA_SCALED4S_M (#x0A80 32 4) "TODO: immediate vertex data")
   (NV4097_SET_TEX_COORD_CONTROL (#x0B40 10 4))
   (NV4097_SET_SPECULAR_ENABLE #x1428) (NV4097_SET_TWO_SIDE_LIGHT_EN #x142C)
   (NV4097_CLEAR_ZCULL_SURFACE #x1438) (NV4097_SET_PERFORMANCE_PARAMS #x1450)
   (NV4097_SET_FLAT_SHADE_OP #x1454) (NV4097_SET_EDGE_FLAG #x145C)
   (NV4097_SET_USER_CLIP_PLANE_CONTROL #x1478)
   (NV4097_SET_POLYGON_STIPPLE #x147C) (NV4097_SET_POLYGON_STIPPLE_PATTERN (#x1480 32 4))
-  (NV4097_SET_VERTEX_DATA3F_M (#x1500 48 4) "TODO: immediate vertex data")
   (NV4097_INVALIDATE_VERTEX_CACHE_FILE #x1710) (NV4097_INVALIDATE_VERTEX_FILE #x1714)
   (NV4097_PIPE_NOP #x1718)
   (NV4097_SET_VERTEX_DATA_BASE_INDEX #x173C "added to every index of an indexed draw")
   (NV4097_CLEAR_REPORT_VALUE #x17C8) (NV4097_SET_ZPASS_PIXEL_COUNT_ENABLE #x17CC)
   (NV4097_SET_ZCULL_STATS_ENABLE #x1804)
-  (NV4097_ARRAY_ELEMENT16 #x180C "TODO: immediate indices") (NV4097_ARRAY_ELEMENT32 #x1810)
-  (NV4097_INLINE_ARRAY #x1818 "TODO: immediate vertices")
   (NV4097_SET_POLY_SMOOTH_ENABLE #x1838)
-  (NV4097_SET_VERTEX_DATA2F_M (#x1880 32 4)) (NV4097_SET_VERTEX_DATA2S_M (#x1900 16 4))
-  (NV4097_SET_VERTEX_DATA4UB_M (#x1940 16 4)) (NV4097_SET_VERTEX_DATA4S_M (#x1980 32 4))
-  (NV4097_SET_VERTEX_DATA4F_M (#x1C00 64 4)) (NV4097_SET_VERTEX_DATA1F_M (#x1E40 16 4))
   (NV4097_SET_COLOR_KEY_COLOR (#x1D00 16 4))
   (NV4097_SET_SHADER_CONTROL #x1D60 "fragment program control: register count, depth export")
   (NV4097_SET_INDEXED_CONSTANT_READ_LIMITS #x1D64)
@@ -517,8 +510,27 @@
     (rsx-event rsx +rsx-event-draw+))
   nil)
 
+(defun rsx-flush-immediate (rsx)
+  "the collected run of immediate vertices, if any, as a direct draw from 0; RSX-IMMEDIATE-COUNT
+   is its vertex count while its event runs"
+  (declare (type rsx rsx))
+  (unless (= (rsx-immediate-count rsx) 0)
+    (unless (= (rsx-immediate-lost rsx) 0)
+      (host-write-string "rsx: a run of ")
+      (host-write-udec (+ (rsx-immediate-count rsx) (rsx-immediate-lost rsx)))
+      (host-write-string " immediate vertices: the first ") (host-write-udec (rsx-immediate-count rsx))
+      (host-write-string " are drawn, the store holds no more")
+      (host-newline))
+    (gfx-draw (rsx-gfx rsx) (gfx-code draw-kind direct) (rsx-immediate-count rsx) 1 0 0 0)
+    (setf (rsx-draws rsx) (wrap 32 (+ (rsx-draws rsx) 1)))
+    (when (= (rsx-first-draw rsx) 0) (setf (rsx-first-draw rsx) (wrap 32 (+ (rsx-flips rsx) 1))))
+    (rsx-event rsx +rsx-event-draw+)
+    (setf (rsx-immediate-count rsx) 0 (rsx-immediate-lost rsx) 0))
+  nil)
+
 (defun rsx-add-range (rsx kind value)
   (declare (type rsx rsx) (type u8 kind) (type u32 value))
+  (rsx-flush-immediate rsx)                    ; immediate vertices before it are drawn first
   (let ((first (ldb (byte 24 0) value)) (count (+ (ldb (byte 8 24) value) 1)))
     (if (and (= (rsx-draw-open rsx) 1) (= (rsx-draw-kind rsx) kind)
              (= (+ (rsx-draw-first rsx) (rsx-draw-count rsx)) first))
@@ -530,9 +542,10 @@
   nil)
 
 (defmethod-rsx NV4097_SET_BEGIN_END #x1808 (value)
-  "a primitive (CELL_GCM_PRIMITIVE_) begins a batch; 0 ends it and draws"
+  "a primitive (CELL_GCM_PRIMITIVE_) begins a batch; 0 ends it and draws its ranges or its
+   immediate vertices"
   (if (= value 0)
-      (rsx-flush-draw rsx)
+      (progn (rsx-flush-draw rsx) (rsx-flush-immediate rsx))
       (setf (gs primitive topology) (rsx->gfx topology value))))
 
 (defmethod-rsx NV4097_DRAW_ARRAYS #x1814 (value)
@@ -540,6 +553,118 @@
 
 (defmethod-rsx NV4097_DRAW_INDEX_ARRAY #x1824 (value)
   (rsx-add-range rsx (gfx-code draw-kind indexed) value))
+
+;;; ---- immediate vertex data -------------------------------------------------------------------------
+
+;; Each attribute has a current value, four floats in the SET_VERTEX_DATA4F_M registers: what an
+;; attribute with no array reads (src/isel/rsxvkvx.lisp). The other SET_VERTEX_DATA*_M methods are
+;; other encodings of it: their components as floats, the ones they lack (0, 0, 0, 1). Between
+;; SET_BEGIN_END(primitive) and SET_BEGIN_END(0), the write that completes attribute 0 also makes a
+;; vertex of the 16 current values; a run of them is a draw of its own, in order with the batch's
+;; ranges. As RPCS3 decodes them (rpcs3/Emu/RSX/NV47/HW/nv4097.h set_vertex_data_impl,
+;; NV47/HW/common.cpp push_vertex_data; [RPCS3] in docs/refs.md): a word of two 16-bit
+;; components has component 0 in its low half, a word of four bytes component 0 in its low byte,
+;; and DATA3F_M takes four words for each attribute, the fourth unused.
+
+(defmacro rsx-immediate-vertices () 1024)    ; RSX-IMMEDIATE holds 1024 vertices of 64 words
+
+(defun rsx-immediate-vertex (rsx)
+  "a vertex of the 16 attributes' current values, at the end of the run"
+  (declare (type rsx rsx))
+  (rsx-flush-draw rsx)                         ; a range before it is drawn first
+  (let ((n (rsx-immediate-count rsx)))
+    (if (< n (rsx-immediate-vertices))
+        (progn
+          (dotimes (w 64)
+            (setf (aref (rsx-immediate rsx) (+ (* 64 n) w)) (mreg NV4097_SET_VERTEX_DATA4F_M w)))
+          (setf (rsx-immediate-count rsx) (+ n 1)))
+        (setf (rsx-immediate-lost rsx) (wrap 32 (+ (rsx-immediate-lost rsx) 1)))))
+  nil)
+
+(defun rsx-attribute-put (rsx i k bits)
+  "component K of attribute I's current value: the float BITS"
+  (declare (type rsx rsx) (type u32 i k bits))
+  (setf (mreg NV4097_SET_VERTEX_DATA4F_M (+ (* 4 i) k)) bits)
+  nil)
+
+(defun rsx-attribute-written (rsx i n last)
+  "after a write of attribute I by a method of N components: the components past N (0, 0, 0, 1);
+   in a batch, a vertex when LAST is 1 (the write completes the attribute) and I is 0"
+  (declare (type rsx rsx) (type u32 i n last))
+  (loop for k of-type u32 from n below 4
+        do (rsx-attribute-put rsx i k (if (= k 3) #x3F800000 0)))
+  (when (and (= i 0) (= last 1) (/= (mreg NV4097_SET_BEGIN_END) 0))
+    (rsx-immediate-vertex rsx))
+  nil)
+
+(defun rsx-short-float (h scaled)
+  "the signed 16-bit H as float bits; SCALED 1: over 32767, and at least -1 (SNORM)"
+  (declare (type u32 h scaled))
+  (let ((x (float (sext 16 h) 1.0)))
+    (f32-bits (if (= scaled 1) (max -1.0 (/ x 32767.0)) x))))
+
+(defmethod-rsx NV4097_SET_VERTEX_DATA1F_M (#x1E40 16 4) (value i)
+  "attribute I: (x, 0, 0, 1)"
+  (rsx-attribute-put rsx i 0 value)
+  (rsx-attribute-written rsx i 1 1))
+
+(defmethod-rsx NV4097_SET_VERTEX_DATA2F_M (#x1880 32 4) (value i)
+  "two words for each attribute: (x, y, 0, 1)"
+  (rsx-attribute-put rsx (ash i -1) (logand i 1) value)
+  (rsx-attribute-written rsx (ash i -1) 2 (logand i 1)))
+
+(defmethod-rsx NV4097_SET_VERTEX_DATA3F_M (#x1500 64 4) (value i)
+  "four words for each attribute, the fourth unused: (x, y, z, 1)"
+  (when (< (logand i 3) 3)
+    (rsx-attribute-put rsx (ash i -2) (logand i 3) value)
+    (rsx-attribute-written rsx (ash i -2) 3 (b2i (= (logand i 3) 2)))))
+
+(defmethod-rsx NV4097_SET_VERTEX_DATA4F_M (#x1C00 64 4) (value i)
+  "four words for each attribute: the current value itself, stored by the write"
+  (rsx-attribute-written rsx (ash i -2) 4 (b2i (= (logand i 3) 3))))
+
+(defmethod-rsx NV4097_SET_VERTEX_DATA2S_M (#x1900 16 4) (value i)
+  "one word for each attribute, two signed shorts: (x, y, 0, 1)"
+  (rsx-attribute-put rsx i 0 (rsx-short-float (ldb (byte 16 0) value) 0))
+  (rsx-attribute-put rsx i 1 (rsx-short-float (ldb (byte 16 16) value) 0))
+  (rsx-attribute-written rsx i 2 1))
+
+(defmethod-rsx NV4097_SET_VERTEX_DATA4S_M (#x1980 32 4) (value i)
+  "two words for each attribute, two signed shorts in each: (x, y) then (z, w)"
+  (rsx-attribute-put rsx (ash i -1) (* 2 (logand i 1)) (rsx-short-float (ldb (byte 16 0) value) 0))
+  (rsx-attribute-put rsx (ash i -1) (+ 1 (* 2 (logand i 1))) (rsx-short-float (ldb (byte 16 16) value) 0))
+  (rsx-attribute-written rsx (ash i -1) 4 (logand i 1)))
+
+(defmethod-rsx NV4097_SET_VERTEX_DATA_SCALED4S_M (#x0A80 32 4) (value i)
+  "as DATA4S_M, each short over 32767 (SNORM)"
+  (rsx-attribute-put rsx (ash i -1) (* 2 (logand i 1)) (rsx-short-float (ldb (byte 16 0) value) 1))
+  (rsx-attribute-put rsx (ash i -1) (+ 1 (* 2 (logand i 1))) (rsx-short-float (ldb (byte 16 16) value) 1))
+  (rsx-attribute-written rsx (ash i -1) 4 (logand i 1)))
+
+(defmethod-rsx NV4097_SET_VERTEX_DATA4UB_M (#x1940 16 4) (value i)
+  "one word for each attribute, four unsigned bytes over 255"
+  (dotimes (k 4)
+    (rsx-attribute-put rsx i k (f32-bits (rsx-unorm8 value (* 8 k)))))
+  (rsx-attribute-written rsx i 4 1))
+
+;; TODO: vertices in the arrays' formats (INLINE_ARRAY) and indices into the arrays
+;; (ARRAY_ELEMENT16/32) are not drawn; the first word of either is said, once
+(defmethod-rsx NV4097_INLINE_ARRAY #x1818 (value)
+  "TODO: immediate vertices in the arrays' formats"
+  (unless (logbitp 0 (rsx-immediate-gaps rsx))
+    (setf (rsx-immediate-gaps rsx) (logior (rsx-immediate-gaps rsx) 1))
+    (host-write-string "rsx: NV4097_INLINE_ARRAY ") (host-write-hex value 8)
+    (host-write-string " at flip ") (host-write-udec (rsx-flips rsx))
+    (host-write-string ": immediate vertices in the arrays' formats are not modelled, none is drawn")
+    (host-newline)))
+
+(defmethods-rsx ((NV4097_ARRAY_ELEMENT16 #x180C) (NV4097_ARRAY_ELEMENT32 #x1810)) (value)
+  (unless (logbitp 1 (rsx-immediate-gaps rsx))
+    (setf (rsx-immediate-gaps rsx) (logior (rsx-immediate-gaps rsx) 2))
+    (host-write-string "rsx: NV4097_ARRAY_ELEMENT ") (host-write-hex value 8)
+    (host-write-string " at flip ") (host-write-udec (rsx-flips rsx))
+    (host-write-string ": immediate indices into the arrays are not modelled, none is drawn")
+    (host-newline)))
 
 ;;; ---- clears ----------------------------------------------------------------------------------------
 

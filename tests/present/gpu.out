@@ -1,8 +1,8 @@
-commands 26
+commands 34
 status 1
 frames 1
 clears 2
-draws 2
+draws 3
 skipped 0
 triangle (4,4) FF0000FF
 triangle (30,1) FF0000FF
@@ -10,3 +10,6 @@ clear (40,20) 204080FF
 clear (60,12) 204080FF
 quad (56,28) 00FF00FF
 quad (63,31) 00FF00FF
+immediate quad (32,28) 0000FFFF
+immediate quad (24,31) 0000FFFF
+clear (22,28) 204080FF
