@@ -36,9 +36,27 @@ rsx: a run of 1030 immediate vertices: the first 1024 are drawn, the store holds
     vertex 3: a0 (3.0 0.0 0.0 1.0) a1 (512.0 256.0 0.0 1.0) a3 (0.0 0.2509804 0.5019608 1.0)
     vertex 4: a0 (4.0 0.0 0.0 1.0) a1 (512.0 256.0 0.0 1.0) a3 (0.0 0.2509804 0.5019608 1.0)
   draws 6, run open 0
-INLINE_ARRAY and ARRAY_ELEMENT16/32, twice each:
-rsx: NV4097_INLINE_ARRAY 3F800000 at flip 0: immediate vertices in the arrays' formats are not modelled, none is drawn
+INLINE_ARRAY: floats and bytes, attribute 1 from its register:
+  draw: kind 0 count 3 first 0 topology 3, immediate vertices 3
+    vertex 0: a0 (-1.0 1.0 0.5 1.0) a1 (512.0 256.0 0.0 1.0) a3 (1.0 0.5019608 0.0 1.0)
+    vertex 1: a0 (1.0 -1.0 0.25 1.0) a1 (512.0 256.0 0.0 1.0) a3 (0.0 1.0 0.0 0.5019608)
+    vertex 2: a0 (0.0 0.0 0.0 1.0) a1 (512.0 256.0 0.0 1.0) a3 (0.003921569 0.007843138 0.011764706 0.015686275)
+  draws 7, run open 0
+INLINE_ARRAY: S1 and a half float, 10 bytes a vertex:
+  draw: kind 0 count 2 first 0 topology 0, immediate vertices 2
+    vertex 0: a0 (1.0 -1.0 0.50001526 1.0) a1 (1.0 0.0 0.0 1.0) a3 (0.0 0.2509804 0.5019608 1.0)
+    vertex 1: a0 (-0.49998474 0.0 -1.0 1.0) a1 (-1.0 0.0 0.0 1.0) a3 (0.0 0.2509804 0.5019608 1.0)
+  draws 8, run open 0
+INLINE_ARRAY: a CMP word; 12 bytes for vertices of 8:
+  draw: kind 0 count 1 first 0 topology 0, immediate vertices 1
+    vertex 0: a0 (1.0 -1.0 0.50097847 1.0) a1 (512.0 256.0 0.0 1.0) a3 (0.0 0.2509804 0.5019608 1.0)
+rsx: a batch's INLINE_ARRAY words end 4 bytes into a vertex of 8: those bytes make no vertex
+  draw: kind 0 count 1 first 0 topology 0, immediate vertices 1
+    vertex 0: a0 (1.0 2.0 0.0 1.0) a1 (512.0 256.0 0.0 1.0) a3 (0.0 0.2509804 0.5019608 1.0)
+  draws 10, run open 0
+INLINE_ARRAY with no array on and ARRAY_ELEMENT16/32, twice each:
+rsx: NV4097_INLINE_ARRAY 3F800000 at flip 0 with no vertex array on: its words make no vertex (said once)
 rsx: NV4097_ARRAY_ELEMENT 00010000 at flip 0: immediate indices into the arrays are not modelled, none is drawn
-  draws 6, run open 0
+  draws 10, run open 0
 after a reset: run open 0, attribute 0 0.0 0.0 0.0 0.0
 [exit 0]

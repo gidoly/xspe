@@ -147,7 +147,8 @@ method sets its attribute's current value (four floats in the
 `SET_VERTEX_DATA4F_M` registers, which an attribute with no array reads);
 in a batch, the write that completes attribute 0 makes a vertex of the 16
 current values (`rsx-immediate`). A run of them is a direct `gfx-draw` of
-its own, in order with the batch's ranges; `rsx-immediate-count` is its
+its own, in order with the batch's ranges; `INLINE_ARRAY`'s vertices, in
+the arrays' formats, join the same run. `rsx-immediate-count` is its
 vertex count while its `rsx-event` runs, and the presenter takes every
 attribute from those vertices. `CLEAR_SURFACE` makes one `gfx-clear-masked` per
 active colour surface and one depth/stencil `gfx-clear`.
@@ -283,8 +284,8 @@ plus NV406E, GCM flips, NV0039, NV308A; the rest are named registers.
 * The window origin and y flip (`SET_SHADER_WINDOW`), window offset, the
   depth range clip (`CLIP_MIN/MAX`), FP16/FP32 blend colour and alpha
   reference, per-mode polygon offset enables, frequency dividers,
-  float depth clear values, `GET_REPORT`, `INLINE_ARRAY` and
-  `ARRAY_ELEMENT16/32` (said once, not drawn), NV3089 scaled blits, swizzled
+  float depth clear values, `GET_REPORT`, `ARRAY_ELEMENT16/32` (said once,
+  not drawn), NV3089 scaled blits, swizzled
   NV309E destinations, NV308A clipping.
 * Byte order: vertex and index data are big-endian in guest memory; the
   VkFormats name the component layout only.

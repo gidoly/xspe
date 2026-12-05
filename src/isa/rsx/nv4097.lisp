@@ -545,8 +545,9 @@
   "a primitive (CELL_GCM_PRIMITIVE_) begins a batch; 0 ends it and draws its ranges or its
    immediate vertices"
   (if (= value 0)
-      (progn (rsx-flush-draw rsx) (rsx-flush-immediate rsx))
-      (setf (gs primitive topology) (rsx->gfx topology value))))
+      (progn (rsx-inline-end rsx) (rsx-flush-draw rsx) (rsx-flush-immediate rsx))
+      (progn (setf (rsx-inline-fill rsx) 0)
+             (setf (gs primitive topology) (rsx->gfx topology value)))))
 
 (defmethod-rsx NV4097_DRAW_ARRAYS #x1814 (value)
   (rsx-add-range rsx (gfx-code draw-kind direct) value))
@@ -568,8 +569,9 @@
 
 (defmacro rsx-immediate-vertices () 1024)    ; RSX-IMMEDIATE holds 1024 vertices of 64 words
 
-(defun rsx-immediate-vertex (rsx)
-  "a vertex of the 16 attributes' current values, at the end of the run"
+(defun rsx-immediate-slot (rsx)
+  "a vertex at the end of the run, the 16 attributes' current values -> its first word in
+   RSX-IMMEDIATE, #xFFFFFFFF when the store is full (the vertex is counted as lost)"
   (declare (type rsx rsx))
   (rsx-flush-draw rsx)                         ; a range before it is drawn first
   (let ((n (rsx-immediate-count rsx)))
@@ -577,8 +579,15 @@
         (progn
           (dotimes (w 64)
             (setf (aref (rsx-immediate rsx) (+ (* 64 n) w)) (mreg NV4097_SET_VERTEX_DATA4F_M w)))
-          (setf (rsx-immediate-count rsx) (+ n 1)))
-        (setf (rsx-immediate-lost rsx) (wrap 32 (+ (rsx-immediate-lost rsx) 1)))))
+          (setf (rsx-immediate-count rsx) (+ n 1))
+          (* 64 n))
+        (progn (setf (rsx-immediate-lost rsx) (wrap 32 (+ (rsx-immediate-lost rsx) 1)))
+               #xFFFFFFFF))))
+
+(defun rsx-immediate-vertex (rsx)
+  "a vertex of the 16 attributes' current values, at the end of the run"
+  (declare (type rsx rsx))
+  (rsx-immediate-slot rsx)
   nil)
 
 (defun rsx-attribute-put (rsx i k bits)
@@ -647,16 +656,120 @@
     (rsx-attribute-put rsx i k (f32-bits (rsx-unorm8 value (* 8 k)))))
   (rsx-attribute-written rsx i 4 1))
 
-;; TODO: vertices in the arrays' formats (INLINE_ARRAY) and indices into the arrays
-;; (ARRAY_ELEMENT16/32) are not drawn; the first word of either is said, once
+;; INLINE_ARRAY: vertices in the arrays' formats, one after another in the command's words,
+;; big-endian as in memory. Each array that is on takes, in index order, its components' bytes:
+;; three 16-bit components take 8, three bytes 4, a CMP word 4 (RPCS3's
+;; get_vertex_type_size_on_host, rpcs3/Emu/RSX/Utils/rsx_utils.cpp; Core/RSXDrawCommands.cpp
+;; counts every array that is on); an attribute with no array takes its current value. Each
+;; complete vertex joins the run of immediate vertices.
+
+(defun rsx-inline-size (rsx i)
+  "the bytes array I takes in an inline vertex, 0 when it is off or its type has no format"
+  (declare (type rsx rsx) (type u32 i))
+  (let* ((format (mreg NV4097_SET_VERTEX_DATA_ARRAY_FORMAT i))
+         (type (ldb (byte 4 0) format)) (n (ldb (byte 4 4) format)))
+    (cond ((= n 0) 0)
+          ((= type 6) 4)
+          ((or (= type 4) (= type 7)) (if (= n 3) 4 n))
+          ((= type 2) (* 4 n))
+          ((or (= type 1) (= type 3) (= type 5)) (if (= n 3) 8 (* 2 n)))
+          (t (unless (logbitp 2 (rsx-immediate-gaps rsx))
+               (setf (rsx-immediate-gaps rsx) (logior (rsx-immediate-gaps rsx) 4))
+               (host-write-string "rsx: vertex array ") (host-write-udec i)
+               (host-write-string " has type ") (host-write-udec type)
+               (host-write-string ", which no format has: inline vertices take its attribute's current value")
+               (host-newline))
+             0))))
+
+(defun rsx-inline-stride (rsx)
+  "the bytes of one inline vertex"
+  (declare (type rsx rsx))
+  (let ((s 0))
+    (dotimes (i 16 s)
+      (setq s (+ s (rsx-inline-size rsx i))))))
+
+(defun rsx-inline-u16 (rsx o)
+  (declare (type rsx rsx) (type u32 o))
+  (logior (ash (aref (rsx-inline-bytes rsx) o) 8) (aref (rsx-inline-bytes rsx) (+ o 1))))
+
+(defun rsx-inline-u32 (rsx o)
+  (declare (type rsx rsx) (type u32 o))
+  (logior (ash (rsx-inline-u16 rsx o) 16) (rsx-inline-u16 rsx (+ o 2))))
+
+(defun rsx-snorm-float (v bits)
+  "the BITS-bit signed field V as float bits: over 2^(BITS-1) - 1, and at least -1"
+  (declare (type u32 v bits))
+  (let ((x (if (logbitp (- bits 1) v) (- (float v 1.0) (float (ash 1 bits) 1.0)) (float v 1.0))))
+    (f32-bits (max -1.0 (/ x (float (- (ash 1 (- bits 1)) 1) 1.0))))))
+
+(defun rsx-inline-component (rsx type o k)
+  "component K, as float bits, of an attribute of TYPE whose bytes begin at O; a CMP word has
+   x in its low 11 bits, then y (11), z (10), as format.lisp reads a CMP array"
+  (declare (type rsx rsx) (type u32 type o k))
+  (case type
+    (1 (rsx-short-float (rsx-inline-u16 rsx (+ o (* 2 k))) 1))
+    (2 (rsx-inline-u32 rsx (+ o (* 4 k))))
+    (3 (bits16-f32 (rsx-inline-u16 rsx (+ o (* 2 k)))))
+    (4 (f32-bits (/ (float (aref (rsx-inline-bytes rsx) (+ o k)) 1.0) 255.0)))
+    (5 (rsx-short-float (rsx-inline-u16 rsx (+ o (* 2 k))) 0))
+    (6 (let ((w (rsx-inline-u32 rsx o)))
+         (case k (0 (rsx-snorm-float (ldb (byte 11 0) w) 11)) (1 (rsx-snorm-float (ldb (byte 11 11) w) 11))
+           (otherwise (rsx-snorm-float (ldb (byte 10 22) w) 10)))))
+    (otherwise (f32-bits (float (aref (rsx-inline-bytes rsx) (+ o k)) 1.0)))))   ; UB256
+
+(defun rsx-inline-vertex (rsx)
+  "the vertex the inline bytes begin with, at the end of the run"
+  (declare (type rsx rsx))
+  (let ((base (rsx-immediate-slot rsx)) (o 0))
+    (declare (type u32 o))
+    (unless (= base #xFFFFFFFF)
+      (dotimes (i 16)
+        (let ((size (rsx-inline-size rsx i)))
+          (unless (= size 0)
+            (let* ((format (mreg NV4097_SET_VERTEX_DATA_ARRAY_FORMAT i))
+                   (type (ldb (byte 4 0) format)) (n (if (= type 6) 3 (ldb (byte 4 4) format))))
+              (dotimes (k 4)
+                (setf (aref (rsx-immediate rsx) (+ base (* 4 i) k))
+                      (cond ((< k n) (rsx-inline-component rsx type o k))
+                            ((= k 3) #x3F800000)
+                            (t 0))))
+              (setq o (+ o size)))))))
+    nil))
+
 (defmethod-rsx NV4097_INLINE_ARRAY #x1818 (value)
-  "TODO: immediate vertices in the arrays' formats"
-  (unless (logbitp 0 (rsx-immediate-gaps rsx))
-    (setf (rsx-immediate-gaps rsx) (logior (rsx-immediate-gaps rsx) 1))
-    (host-write-string "rsx: NV4097_INLINE_ARRAY ") (host-write-hex value 8)
-    (host-write-string " at flip ") (host-write-udec (rsx-flips rsx))
-    (host-write-string ": immediate vertices in the arrays' formats are not modelled, none is drawn")
-    (host-newline)))
+  "four more bytes of inline vertices; each vertex they complete joins the run"
+  (let ((stride (rsx-inline-stride rsx)) (f (rsx-inline-fill rsx)))
+    (declare (type u32 f))
+    (if (= stride 0)
+        (unless (logbitp 0 (rsx-immediate-gaps rsx))
+          (setf (rsx-immediate-gaps rsx) (logior (rsx-immediate-gaps rsx) 1))
+          (host-write-string "rsx: NV4097_INLINE_ARRAY ") (host-write-hex value 8)
+          (host-write-string " at flip ") (host-write-udec (rsx-flips rsx))
+          (host-write-string " with no vertex array on: its words make no vertex (said once)")
+          (host-newline))
+        (progn
+          (dotimes (b 4)
+            (setf (aref (rsx-inline-bytes rsx) (+ f b)) (ldb (byte 8 (- 24 (* 8 b))) value)))
+          (setq f (+ f 4))
+          (loop while (>= f stride)
+                do (rsx-inline-vertex rsx)
+                   (dotimes (b (- f stride))
+                     (setf (aref (rsx-inline-bytes rsx) b) (aref (rsx-inline-bytes rsx) (+ b stride))))
+                   (setq f (- f stride)))
+          (setf (rsx-inline-fill rsx) f)))))
+
+(defun rsx-inline-end (rsx)
+  "at the end of a batch: inline bytes short of a vertex are said, and dropped"
+  (declare (type rsx rsx))
+  (unless (= (rsx-inline-fill rsx) 0)
+    (host-write-string "rsx: a batch's INLINE_ARRAY words end ") (host-write-udec (rsx-inline-fill rsx))
+    (host-write-string " bytes into a vertex of ") (host-write-udec (rsx-inline-stride rsx))
+    (host-write-string ": those bytes make no vertex")
+    (host-newline)
+    (setf (rsx-inline-fill rsx) 0))
+  nil)
+
+;; TODO: indices into the arrays (ARRAY_ELEMENT16/32) draw nothing; the first is said, once
 
 (defmethods-rsx ((NV4097_ARRAY_ELEMENT16 #x180C) (NV4097_ARRAY_ELEMENT32 #x1810)) (value)
   (unless (logbitp 1 (rsx-immediate-gaps rsx))

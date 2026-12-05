@@ -2001,7 +2001,9 @@ code is never translated or copied. Cite the file and the commit.
   0 in a batch makes a vertex of the current values
   (`rpcs3/Emu/RSX/NV47/HW/nv4097.h`, `set_vertex_data_impl`;
   `NV47/HW/common.cpp`, `push_vertex_data`), and that such a draw reads no
-  array (`Core/RSXDrawCommands.cpp`, for src/isel/rsxvkvx.lisp).
+  array (`Core/RSXDrawCommands.cpp`, for src/isel/rsxvkvx.lisp); the bytes
+  each array takes in an INLINE_ARRAY vertex (`Utils/rsx_utils.cpp`,
+  `get_vertex_type_size_on_host`).
 - **[PLAY]** Play!, https://github.com/jpd002/Play-, commit
   `1f27232772e484bfb79364b751b84f41f4c87481` (2026-10-24), BSD-2-Clause.
   An emulator whose PS2 kernel and IOP modules are HLE, read for that HLE's

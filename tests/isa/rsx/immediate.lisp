@@ -1,6 +1,7 @@
 ;; immediate vertex data: the SET_VERTEX_DATA*_M methods as each attribute's current value, and
 ;; between SET_BEGIN_END(primitive) and SET_BEGIN_END(0) the vertices made by completing attribute 0,
-;; drawn as a run in order with the batch's ranges (after util.lisp)
+;; drawn as a run in order with the batch's ranges; INLINE_ARRAY's vertices in the arrays' formats
+;; join the same run (after util.lisp)
 
 (in-package :isa.rsx)
 
@@ -66,8 +67,33 @@
     (NV4097_SET_BEGIN_END 1)
     ,@(loop for v below 1030 collect `((NV4097_SET_VERTEX_DATA1F_M 0) ,(float v)))
     (NV4097_SET_BEGIN_END 0)
-    ;; vertices in the arrays' formats and indices into the arrays: said once, not drawn
+    ;; inline vertices in the arrays' formats: attribute 0 three floats, 3 four bytes (16 bytes a
+    ;; vertex); attribute 1, with no array, its current value
     q6
+    (NV4097_SET_VERTEX_DATA_ARRAY_FORMAT #x32 0 0 #x44)
+    (NV4097_SET_BEGIN_END 5)
+    (:ni NV4097_INLINE_ARRAY -1.0 1.0 0.5 #xFF8000FF  1.0 -1.0 0.25 #x00FF0080  0.0 0.0 0.0 #x01020304)
+    (NV4097_SET_BEGIN_END 0)
+    ;; 10 bytes a vertex: three S1 shorts (8 bytes, the fourth unused) and one half float; two
+    ;; vertices in five words, the second across a word
+    q7
+    (NV4097_SET_VERTEX_DATA_ARRAY_FORMAT #x31 #x13 0 0)
+    (NV4097_SET_BEGIN_END 1)
+    (:ni NV4097_INLINE_ARRAY #x7FFF8000 #x40000000 #x3C00C001 #x00008001 #x0000BC00)
+    (NV4097_SET_BEGIN_END 0)
+    ;; a CMP word (x in the low 11 bits, y, z), and three words for 8-byte vertices: one left over
+    q8
+    (NV4097_SET_VERTEX_DATA_ARRAY_FORMAT #x16 0 0 0)
+    (NV4097_SET_BEGIN_END 1)
+    (:ni NV4097_INLINE_ARRAY ,(logior #x3FF (ash #x400 11) (ash #x100 22)))
+    (NV4097_SET_BEGIN_END 0)
+    (NV4097_SET_VERTEX_DATA_ARRAY_FORMAT #x22 0 0 0)
+    (NV4097_SET_BEGIN_END 1)
+    (:ni NV4097_INLINE_ARRAY 1.0 2.0 3.0)
+    (NV4097_SET_BEGIN_END 0)
+    ;; no array on, and indices into the arrays: said once each, nothing drawn
+    q9
+    (NV4097_SET_VERTEX_DATA_ARRAY_FORMAT 2 2 2 2)
     (NV4097_SET_BEGIN_END 5)
     (:ni NV4097_INLINE_ARRAY #x3F800000 #x40000000)
     (NV4097_ARRAY_ELEMENT16 #x00010000)
@@ -99,6 +125,9 @@
 (format t "  the unused fourth word of DATA3F_M attribute 8, as written: ~X~%"
         (aref (rsx-regs *rsx*) (+ (ash #x1500 -2) (* 4 8) 3)))
 (step-to 'q6 "1030 vertices in one batch")
-(step-to 'done "INLINE_ARRAY and ARRAY_ELEMENT16/32, twice each")
+(step-to 'q7 "INLINE_ARRAY: floats and bytes, attribute 1 from its register")
+(step-to 'q8 "INLINE_ARRAY: S1 and a half float, 10 bytes a vertex")
+(step-to 'q9 "INLINE_ARRAY: a CMP word; 12 bytes for vertices of 8")
+(step-to 'done "INLINE_ARRAY with no array on and ARRAY_ELEMENT16/32, twice each")
 (rsx-reset *rsx*)
 (format t "after a reset: run open ~D, attribute 0 ~{~A~^ ~}~%" (rsx-immediate-count *rsx*) (current *rsx* 0))

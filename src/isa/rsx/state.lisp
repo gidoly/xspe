@@ -72,7 +72,12 @@
    :type (simple-array (unsigned-byte 32) (65536)))
   (immediate-count 0 :type u32)
   (immediate-lost 0 :type u32)
-  (immediate-gaps 0 :type u8)            ; bit 0: INLINE_ARRAY, bit 1: ARRAY_ELEMENT16/32 said
+  (immediate-gaps 0 :type u8)            ; said once: bit 0 an INLINE_ARRAY word with no array on, bit 1
+                                        ; ARRAY_ELEMENT16/32, bit 2 an array type no format has
+  ;; the INLINE_ARRAY bytes of the vertex not complete yet (a vertex takes 256 bytes at most)
+  (inline-bytes (make-array 260 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (260)))
+  (inline-fill 0 :type u32)
   ;; the transform (vertex) program engine
   (program (make-array 2176 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (2176)))
@@ -149,11 +154,12 @@
      (rsx-fill (rsx-display-hash rsx) 8 0)
      (rsx-fill (rsx-display-written rsx) 8 0)
      (rsx-fill (rsx-immediate rsx) 65536 0)
+     (rsx-fill (rsx-inline-bytes rsx) 260 0)
      (setf (rsx-io-base rsx) 0 (rsx-io-size rsx) 0 (rsx-local-base rsx) #xC0000000
            (rsx-control rsx) 0 (rsx-label-base rsx) 0 (rsx-driver-info rsx) 0 (rsx-status rsx) 0 (rsx-call-return rsx) 3
            (rsx-commands rsx) 0 (rsx-draw-open rsx) 0 (rsx-draw-kind rsx) 0 (rsx-draw-first rsx) 0
            (rsx-draw-count rsx) 0 (rsx-immediate-count rsx) 0 (rsx-immediate-lost rsx) 0
-           (rsx-immediate-gaps rsx) 0 (rsx-program-uploads rsx) 0 (rsx-io-mapped rsx) 0
+           (rsx-immediate-gaps rsx) 0 (rsx-inline-fill rsx) 0 (rsx-program-uploads rsx) 0 (rsx-io-mapped rsx) 0
            (rsx-display-count rsx) 0 (rsx-flips rsx) 0 (rsx-flip-buffer rsx) 0 (rsx-flip-status rsx) 0
            (rsx-flip-handlers rsx) 0 (rsx-user-head rsx) 0 (rsx-user-count rsx) 0 (rsx-transfers rsx) 0
            (rsx-blits rsx) 0 (rsx-draws rsx) 0 (rsx-clears rsx) 0 (rsx-first-draw rsx) 0 (rsx-first-content rsx) 0
