@@ -363,18 +363,22 @@
   "T when SLOT's SPU has code to run: it is running, and not blocked on a
    channel whose count is still 0. A slot whose host thread runs it now is
    taken as runnable without a look at its context, which is that
-   thread's (the host mode)"
+   thread's (the host mode). An SPU blocked on SPU_RdEventStat has no turn
+   in which to see that its reservation was lost, so the look happens
+   here: the event is what ends its wait"
   (declare (type (unsigned-byte 32) slot))
   (and (= (aref *spu-state* slot) spu-running)
        (or (= (aref *unit-running* slot) 1)
            (let ((cpu (spu-cpu slot)))
              (or (not (logtest (isa.spu:spu-status cpu) isa.spu:+spu-waiting+))
-                 (/= (isa.spu::spu-chcnt cpu (isa.spu:spu-wait-ch cpu)) 0))))))
+                 (progn (when (= (isa.spu:spu-wait-ch cpu) 0) (spu-line-lost cpu))
+                        (/= (isa.spu::spu-chcnt cpu (isa.spu:spu-wait-ch cpu)) 0)))))))
 
 (defun spu-recheck-usec (slot)
   "SLOT's SPU waits on a channel: when it is SPU_RdEventStat, which a lost
    reservation can satisfy with nobody to wake it, look again after a
-   millisecond; otherwise only a wake ends the wait (0)"
+   millisecond (spu-runnable-p compares the line then); otherwise only a
+   wake ends the wait (0)"
   (declare (type (unsigned-byte 32) slot))
   (let ((cpu (spu-cpu slot)))
     (if (and (= (aref *spu-state* slot) spu-running)

@@ -63,6 +63,11 @@
   (show-word "the guard's count with three SPUs" (run-program-g *cpu* 20000 20000 100000000))
   (show-stop)
   (show-marks)
+  ;; L (spuhost.lisp): an SPU waits for the reservation of a line to be
+  ;; lost, a thread stores to the line 50 times half a millisecond apart
+  ;; and waits for the SPU's count each time: every store ends the wait
+  (show-word "the waiting SPU's count" (run-program-l *cpu* 50 100000000))
+  (show-stop)
   ;; S (sputhrprg.lisp): an SPU thread group of two threads, each on its
   ;; host thread, sending 2000 events each to a PPU thread at once:
   ;; 2000 x 1000 + 2000 x 2000 + 2 x 1999000

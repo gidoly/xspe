@@ -42,6 +42,10 @@
   (format t "the guard's count with three SPUs ~D, stop ~D~%" n *sched-stop*)
   (dotimes (k 3) (format t "mark ~8,'0X~%" (mem-read 32 (+ prog-data #x200 (* 16 k))))))
 (setq *sched-quantum* 10000)
+;; an SPU waiting for its reservation to be lost, a thread storing to the
+;; line (spuhost.lisp, L): 20 stores, each ends the wait
+(let ((n (run-program-l *cpu* 20 10000000)))
+  (format t "the waiting SPU's count ~D, stop ~D~%" n *sched-stop*))
 ;; an SPU thread group of two threads sending events to a PPU thread
 ;; (sputhrprg.lisp, S): 2 x 50 events, 50 x 1000 + 50 x 2000 + 2 x 1225
 (let ((n (run-program-s *cpu* 50 10000000)))

@@ -19,6 +19,12 @@
 ;;      read-modify-write takes the line's stripe (spu-shared-line), then
 ;;      waits for the marks. The count must be N + 1 - N + 3M: one write
 ;;      landing between a putllc's check and its store loses a step.
+;;   L  an SPU takes the reservation of a line (getllar), finds the line's
+;;      word as it last saw it and waits on SPU_RdEventStat for the
+;;      reservation to be lost, with nothing else to wake it; a PPU thread
+;;      sleeps half a millisecond, stores the next count in the line with a
+;;      plain store, and waits for the SPU to put that count back by DMA, K
+;;      times. The SPU's count must be K: each store ends the SPU's wait.
 (in-package :sys.ps3.lv2)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -84,6 +90,37 @@
       g-done
       (li 3 0) ,@(syscall 41)))
 
+  ;; r3 the LS buffer (0x1000), r4 the line's EA, r5 K, r6 the count last seen, r21 where its count goes
+  (defparameter *spul-asm*
+    '((il 6 0)
+      l-top
+      (wrch 16 3) (il 10 0) (wrch 17 10) (wrch 18 4) (il 11 #xD0) (wrch 21 11) (rdch 12 27)   ; getllar
+      (lqd 7 0 3) (ceq 8 7 6) (brz 8 l-new)
+      (il 9 #x400) (wrch 1 9) (rdch 13 0) (wrch 2 13)       ; wait for SPU_EVENT_LR, acknowledge it
+      (brnz 13 l-top)
+      l-new
+      (or 6 7 7)
+      (ila 22 #x2000) (stqd 6 0 22) (wrch 16 22) (il 23 0) (wrch 17 23) (wrch 18 21)
+      (il 23 16) (wrch 19 23) (il 23 0) (wrch 20 23) (il 23 #x20) (wrch 21 23)
+      (il 23 1) (wrch 22 23) (il 23 2) (wrch 23 23) (rdch 24 24)
+      (ceq 8 6 5) (brz 8 l-top)
+      (stop #x2003)))
+
+  ;; the PPU side of L: r30 the data, r28 K, r27 the count
+  (defparameter *ppul-asm*
+    `(main-l
+      (lis 30 4) (lwz 28 #x500 30) (li 27 0)
+      l-loop
+      (li 3 500) ,@(syscall 141)
+      (addi 27 27 1) (stw 27 #x580 30)
+      l-wait
+      (lwz 5 #x510 30) (cmpw 5 27) (beq l-next)
+      ,@(syscall 43)
+      (b l-wait)
+      l-next
+      (cmpw 27 28) (bne l-loop)
+      (li 3 0) ,@(syscall 41)))
+
   ;; what LS 0xA70 holds: the stop the HLE answers as the task's system call
   (defparameter *spuh-call-asm* '((stop 0))))
 
@@ -94,6 +131,7 @@
 (define-spu-words *spuf-prog* *spuf-asm*)
 (define-spu-words *spuh-prog* *spuh-asm*)
 (define-spu-words *spuh-call* *spuh-call-asm*)
+(define-spu-words *spul-prog* *spul-asm*)
 
 (defconstant ppuh-org #x28000)
 (defmacro define-ppuh-program (name)
@@ -106,6 +144,30 @@
   `(define-words ,name ,(ppu-assemble *ppug-asm* ppug-org)))
 (define-ppug-program *ppug-prog*)
 (defmacro ppug-label (label) (asm-label *ppug-asm* label ppug-org))
+
+(defconstant ppul-org #x2B000)
+(defmacro define-ppul-program (name)
+  `(define-words ,name ,(ppu-assemble *ppul-asm* ppul-org)))
+(define-ppul-program *ppul-prog*)
+(defmacro ppul-label (label) (asm-label *ppul-asm* label ppul-org))
+
+(defun run-program-l (cpu k max)
+  "program L with K stores, run for at most MAX instructions -> the SPU's count"
+  (declare (type ppu cpu) (type (unsigned-byte 32) k) (type (unsigned-byte 64) max))
+  (sched-program cpu (ppul-label main-l))
+  (dotimes (i (length *ppul-prog*))
+    (mem-write 32 (+ ppul-org (* 4 i)) (aref *ppul-prog* i)))
+  (mem-write 32 (+ prog-data #x500) k)
+  (let ((slot (spu-alloc spu-owner-none 0)))
+    (dotimes (i (length *spul-prog*))
+      (spu-ls-put32 slot (* 4 i) (aref *spul-prog* i)))
+    (spu-set-reg-word slot 3 #x1000)
+    (spu-set-reg-word slot 4 (+ prog-data #x580))
+    (spu-set-reg-word slot 5 k)
+    (spu-set-reg-word slot 21 (+ prog-data #x510))
+    (spu-go slot 0))
+  (sched-run cpu max)
+  (mem-read 32 (+ prog-data #x510)))
 
 (defun run-program-fw (cpu n m max a0 a1 a2 watch)
   "program D with N increments a PPU thread and three SPUs adding M each,
