@@ -15,7 +15,7 @@ needed or read.
 | `mem.lisp` | the EE's memory map (RAM and its mirrors, kseg0/1, the kernel's fixed TLB mappings, scratchpad, VU memories, IOP RAM, the registers, the GS) and the bus functions |
 | `io.lisp` | the registers at `#x10000000`: INTC, the four timers, GIF/VIF/DMAC registers, the FIFOs, SIF, KPUTCHAR |
 | `dmac.lisp` | the DMA controller: normal and source chain transfers (all tag IDs, TTE, call/ret, IRQ), fromSPR/toSPR, GS readback through VIF1, D_STAT's interrupts; the GIF's three paths, PATH3's mask (GIF_MODE's M3R, VIF1's MSKPATH3: the GIF channel waits for it, GIF_STAT's P3Q and FQC say its FIFO); CPCOND0 (BC0T/BC0F) from D_STAT's CIS and D_PCR's CPC |
-| `ipu.lisp` | the IPU at 10002000h: IPU_CMD, IPU_CTRL, IPU_BP, IPU_TOP, the input FIFO fed by DMA channel 4 a quadword at a time, the bit stream, BCLR, FDEC and SETTH; a command with no description yet is said and keeps the unit busy |
+| `ipu.lisp` | the IPU at 10002000h: IPU_CMD, IPU_CTRL, IPU_BP, IPU_TOP, the input FIFO fed by DMA channel 4 a quadword at a time, the bit stream, its ten commands (BCLR, IDEC, BDEC, VDEC, FDEC, SETIQ, SETVQ, CSC, PACK, SETTH), the output by DMA channel 3; a code that is no command is said and keeps the unit busy |
 | `vu.lisp` | VU0/VU1 and VIF0/VIF1 in the machine: PATH1 (XGKICK), PATH2 (DIRECT), VIF interrupts, VU0 shared with the EE's COP2 (VCALLMS) |
 | `kern.lisp` | the EE kernel: threads, the scheduler, semaphores, interrupt handlers and their dispatch, alarms |
 | `sys.lisp` | the syscalls (numbers as ps2sdk's `syscallnr.h`), the custom syscall table |
@@ -126,9 +126,9 @@ million instructions a second: about a third of real time.
 ## Not done yet
 
 The GS drawn through Vulkan (the software rasterizer is the reference;
-the picture is uploaded), bilinear filtering and mipmaps, the IPU's
-decoding (IDEC, BDEC, VDEC and the rest: `ipu.lisp` has its registers, input
-FIFO and FDEC), the SPU2's effects (reverb) and its capture areas (its voices
+the picture is uploaded), bilinear filtering and mipmaps, the EE's read of
+the IPU's output FIFO (10007000h) and the time the IPU's commands take, the
+SPU2's effects (reverb) and its capture areas (its voices
 and dry mix are there, `spu2io.lisp`), the CDVD's
 timing, memory card files on the host, event flags, VU pipelines and
 VIF stalls, DMAC stall control and MFIFO, bus timing, the IOP in LLE,

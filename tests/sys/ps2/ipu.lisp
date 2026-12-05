@@ -466,10 +466,75 @@
     (check "then it reached the end tag and ended (STR clear, CIS), MADR and TADR after its tags"
            (list (ldb (byte 1 8) (d4 0)) (cis4) (d4 #x30) (d4 #x10)) '(0 1 #xE0040 #xE0050))
     (io-write32 #x1000B000 0))
-  ;; a command with no description yet: said once, the unit stays busy
-  (io-write32 #x10002000 #x10000000)
-  (io-write32 #x10002000 #x10000001)
-  (check "a command not described yet: the unit busy" (ash (io-read32 #x10002010) -31) 1)
+  ;; IDEC: a slice of intra macroblocks (ISO/IEC 13818-2 Annex B's codes, by hand), each to RGB by CSC's conversion,
+  ;; out by channel 3; at the slice's end the start code
+  (labels ((feed (bits)
+             "BCLR, then the stream of BITS (0 and 1, blanks and line ends left out) and ones after it, 4 quadwords"
+             (let* ((b (remove-if (lambda (c) (or (char= c #\Space) (char= c #\Newline))) bits))
+                    (bytes (make-list 64 :initial-element #xFF)))
+               (dotimes (i (length b))
+                 (when (char= (char b i) #\0)
+                   (setf (nth (floor i 8) bytes) (logand (nth (floor i 8) bytes) (lognot (ash 1 (- 7 (mod i 8))))))))
+               (io-write32 #x10002000 0)
+               (dotimes (q 4)
+                 (let ((lo 0) (hi 0))
+                   (dotimes (k 8) (setq lo (logior lo (ash (nth (+ (* 16 q) k) bytes) (* 8 k)))
+                                        hi (logior hi (ash (nth (+ (* 16 q) 8 k) bytes) (* 8 k)))))
+                   (io-write128 #x10007010 lo hi)))
+               (line-clear)))
+           (out (qwc)
+             "channel 3 to #xD0000, QWC quadwords"
+             (io-write32 #x1000E010 8)
+             (io-write32 #x1000B010 #xD0000) (io-write32 #x1000B020 qwc) (io-write32 #x1000B000 #x100))
+           (px (n r c)
+             (let ((a (+ #xD0000 (* 1024 n) (* 4 (+ (* 16 r) c)))))
+               (list (ram-read8 a) (ram-read8 (+ a 1)) (ram-read8 (+ a 2)) (ram-read8 (+ a 3)))))
+           (ctrl () (io-read32 #x10002010))
+           (d3 (off) (io-read32 (+ #x1000B000 off))))
+    ;; two macroblocks: type 1 (intra), Y's DC differences 0 (100), each block's end (10), Cb and Cr 0 (00); an
+    ;; increment of 1; then Y +3 (01 11) and 0s: Y 128 and 131, Cb and Cr 128; zeros to the byte, start code 000001B3h
+    (feed "1 100 10 100 10 100 10 100 10 00 10 00 10  1  1 01 11 10 100 10 100 10 100 10 00 10 00 10  0000
+           00000000 00000000 00000001 10110011")
+    (io-write32 #x10002000 #x10000000)
+    (check "IDEC with channel 3 not started: the unit waits, nothing decoded" (list (ash (ctrl) -31) (ipu-line) *ipu-step*) '(1 0 0))
+    (out 128)
+    (check "channel 3 started: both macroblocks out, the unit free, line 8, the channel ended; SCD, the pattern 3Fh"
+           (list (ash (ctrl) -31) (ipu-line) (ldb (byte 1 8) (d3 0)) (d3 #x10) (ldb (byte 2 14) (ctrl)) (ldb (byte 6 8) (ctrl)))
+           '(0 1 0 #xD0800 2 #x3F))
+    (check "grey 130 (Y 128), then 134 (Y 131: the DC carried over the increment of 1); IPU_TOP at the start code"
+           (list (px 0 0 0) (px 0 15 15) (px 1 0 0) (px 1 15 15) (io-read32 #x10002030))
+           '((130 130 130 #x80) (130 130 130 #x80) (134 134 134 #x80) (134 134 134 #x80) #x000001B3))
+    ;; type 01 with its own step: 01000 (8, a scale of 16) though the command's is 1; option's bit 24 reads the DCT
+    ;; type, 1: field DCT. The first block has a coefficient (run 0, level 1: 110) on its DC; the third Y +3, the
+    ;; fourth -3. Then zeros to the byte and the start code 000001B5h
+    (feed "01 1 01000  100 110 10  100 10  01 11 10  01 00 10  00 10  00 10  0000000
+           00000000 00000000 00000001 10110101")
+    (out 64)
+    (io-write32 #x10002000 #x11010000)
+    (check "the macroblock's own step and field DCT: the first block's row of 131 to 125 in row 0, the third (131) in the odd rows"
+           (list (ash (ctrl) -31) (px 0 0 0) (px 0 0 7) (px 0 1 0) (px 0 1 8) (px 0 0 8) (io-read32 #x10002030))
+           (list 0 '(134 134 134 #x80) '(127 127 127 #x80) '(134 134 134 #x80) '(130 130 130 #x80) '(130 130 130 #x80)
+                 #x000001B5))
+    ;; SGN (bit 25) and 16-bit pixels (bit 27) on the first stream
+    (feed "1 100 10 100 10 100 10 100 10 00 10 00 10  1  1 01 11 10 100 10 100 10 100 10 00 10 00 10  0000
+           00000000 00000000 00000001 10110011")
+    (out 128)
+    (io-write32 #x10002000 #x12000000)
+    (check "SGN: each of R, G and B less 128, alpha as it was: 2 and 6" (list (px 0 0 0) (px 1 15 15)) '((2 2 2 #x80) (6 6 6 #x80)))
+    (feed "1 100 10 100 10 100 10 100 10 00 10 00 10  1  1 01 11 10 100 10 100 10 100 10 00 10 00 10  0000
+           00000000 00000000 00000001 10110011")
+    (out 128)
+    (io-write32 #x10002000 #x18000000)
+    (check "16-bit pixels: 32 quadwords a macroblock, grey 16 16 16 (130 and 134 alike)"
+           (list (ash (ctrl) -31) (d3 #x10) (ram-read16 #xD0000) (ram-read16 #xD03FE)) '(0 #xD0400 #x4210 #x4210))
+    (feed "00 1")
+    (out 64)
+    (io-write32 #x10002000 #x10000000)
+    (check "no macroblock type (00): ECD, the unit free, nothing out" (list (ash (ctrl) -31) (ldb (byte 1 14) (ctrl)) (d3 #x20)) '(0 1 64)))
+  ;; a code that is no command: said once, the unit stays busy
+  (io-write32 #x10002000 #xA0000000)
+  (io-write32 #x10002000 #xA0000001)
+  (check "code 10, no command: the unit busy" (ash (io-read32 #x10002010) -31) 1)
   nil)
 
 (ipu-main)

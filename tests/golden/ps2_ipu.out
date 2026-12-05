@@ -68,6 +68,13 @@ ok a chain of cnt 1 and end 0: one quadword, the channel ended; FDEC 63 has its 
 ok while the DMAC is held the channel moves nothing: the FDEC waits, TADR where the chain stopped
 ok the DMAC goes again: the channel takes up the chain at the new tag, the FDEC has the bits across both quadwords
 ok then it reached the end tag and ended (STR clear, CIS), MADR and TADR after its tags
-ipu: command 1 (IPU_CMD 10000000) has no description here yet: the unit stays busy (said once for this command)
-ok a command not described yet: the unit busy
+ok IDEC with channel 3 not started: the unit waits, nothing decoded
+ok channel 3 started: both macroblocks out, the unit free, line 8, the channel ended; SCD, the pattern 3Fh
+ok grey 130 (Y 128), then 134 (Y 131: the DC carried over the increment of 1); IPU_TOP at the start code
+ok the macroblock's own step and field DCT: the first block's row of 131 to 125 in row 0, the third (131) in the odd rows
+ok SGN: each of R, G and B less 128, alpha as it was: 2 and 6
+ok 16-bit pixels: 32 quadwords a macroblock, grey 16 16 16 (130 and 134 alike)
+ok no macroblock type (00): ECD, the unit free, nothing out
+ipu: IPU_CMD A0000000 has code 10, which is no command (they are 0 to 9): the unit stays busy (said once for this code)
+ok code 10, no command: the unit busy
 [exit 0]
