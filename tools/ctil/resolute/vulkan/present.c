@@ -1599,6 +1599,7 @@ static void clear_black(VkCommandBuffer cb, VkImage dst)
    show, the last. The swapchain and its two semaphores are this thread's alone; the queue is shared. */
 static void *show_thread(void *arg)
 {
+	VkResult said = VK_SUCCESS; /* the last acquire failure said, so that a window stuck on one says it once */
 	(void)arg;
 	while (handover_take(&P.hand)) {
 		VkCommandBufferBeginInfo bi;
@@ -1612,8 +1613,14 @@ static void *show_thread(void *arg)
 		do
 			r = vkAcquireNextImageKHR(P.dev, P.swapchain, 100000000ull, P.acquired, VK_NULL_HANDLE, &index);
 		while ((r == VK_TIMEOUT || r == VK_NOT_READY) && !handover_stopped(&P.hand));
-		if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR)
+		if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
+			if (r != said && r != VK_TIMEOUT && r != VK_NOT_READY)
+				fprintf(stderr, "present: vkAcquireNextImageKHR failed (%d): the window shows no new frame "
+					"until the swapchain gives an image\n", (int)r);
+			said = r;
 			continue;
+		}
+		said = VK_SUCCESS;
 		memset(&bi, 0, sizeof bi);
 		bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 		bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
