@@ -2,14 +2,14 @@ ad102: 195 command fits, 14 groups of vkCmdDraw
 vkCmdDraw (VERTICES 3 PIXELS 0) gpu, trivial: 2.2
 vkCmdDraw (VERTICES 3 PIXELS 0) gpu, heavy: 2.2
 vkCmdDraw (VERTICES 3 PIXELS 0) gpu, median: 2.2
-vkCmdDraw (VERTICES 3 PIXELS 0) cpu, median: 15.9
-vkCmdDraw (VERTICES 1048575 PIXELS 524288) gpu, trivial: 32812.1
-vkCmdDraw (VERTICES 1048575 PIXELS 524288) gpu, heavy: 78938.4
-vkCmdDraw (VERTICES 1048575 PIXELS 524288) gpu, median: 34497.2
-vkCmdDraw (VERTICES 1048575 PIXELS 524288) cpu, median: 16.5
-vkCmdCopyBuffer 64 MiB device-local gpu: 161229.9
-vkCmdDispatch 1024 groups trivial gpu: 719.3
-vkQueueSubmit 8 command buffers cpu: 6670.9
+vkCmdDraw (VERTICES 3 PIXELS 0) cpu, median: 23.7
+vkCmdDraw (VERTICES 1048575 PIXELS 524288) gpu, trivial: 32780.2
+vkCmdDraw (VERTICES 1048575 PIXELS 524288) gpu, heavy: 79012.0
+vkCmdDraw (VERTICES 1048575 PIXELS 524288) gpu, median: 34151.6
+vkCmdDraw (VERTICES 1048575 PIXELS 524288) cpu, median: 23.8
+vkCmdCopyBuffer 64 MiB device-local gpu: 160467.4
+vkCmdDispatch 1024 groups trivial gpu: 717.8
+vkQueueSubmit 8 command buffers cpu: 6736.0
 vkQueueSubmit 8 command buffers gpu (none measured): -
 an unknown command: -
 an unknown group: -

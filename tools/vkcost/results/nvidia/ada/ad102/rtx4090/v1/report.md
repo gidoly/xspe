@@ -6,6 +6,29 @@ shader instruction classes. Liz picks the Lisp form. `fits.csv` gives each comma
 `cost = A + B1*C1 + ...` with standard errors, and `prices.csv` gives the raw price of
 each case. The files named here are in `reference/`.
 
+## The second reference run
+
+`reference/` now holds a second set of five runs, made with the scripts of the new
+layout (`run.ps1`, the first real run of the Windows commands) on the same machine,
+driver and case set, from 18:49 to 19:17 UTC on 2026-12-05. The first set ran from
+02:23 to 06:11 UTC that day. Git keeps the first set's files. The numbers in the text
+below are from the first set.
+
+* **GPU: the same.** Over the 299 GPU cases, the new price divided by the old has a
+  median of 1.000, and 80% of the cases are between 0.97 and 1.007. The SM clock had the
+  same median (2760 MHz, p5 2715), and the power a median of 240 W.
+* **CPU record: a few ns more for each short command.** The commands that take less
+  than about 30 ns to record took 15 to 55% more: `vkCmdDraw` 16 ns -> 24 ns in each of
+  the five runs, `vkCmdDrawIndexed` 1.55x, the dynamic states 1.1x to 1.2x. The longer
+  ones changed by less than 5%: render passes, copies, barriers, and `vkQueueSubmit` of
+  8 command buffers (6671 -> 6736 ns). That is a fixed cost of a few ns added to each
+  call, not a slower CPU in general. The cause is not known: the runs did not log the
+  CPU clocks or the load of other programs. No game ran. Use the CPU record prices of
+  the short commands with a margin of about 50%.
+* `device.txt`: vkcost on Windows wrote `revision unknown (no sysfs here)` and
+  `os: Windows`. The revision (0xa1, from the Windows PNP id) and the OS build are added
+  by hand, with an `(added: ...)` note.
+
 ## Machine
 
 | | |

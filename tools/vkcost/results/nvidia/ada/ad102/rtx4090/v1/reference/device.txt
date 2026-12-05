@@ -1,8 +1,10 @@
-vkcost: cases 1 (added: the runs predate the vkcost: line; their 399 cases are case set 1's, measured with the tools/vkcost committed beside them in d0e10668)
-measured: 2026-12-05T02:23:23Z/2026-12-05T06:11:07Z (added: the first clock sample of seed 1 and of seed 5, nvidia-smi's local clock at UTC+9, which gidolin gave)
+vkcost: version 1, cases 1 (fingerprint 7ccf5a95d58d91a6)
+measured: 2026-12-05T18:49:57Z/2026-12-05T19:17:31Z
+joined: 5 runs: seed1 (runs 30, n 1 to 4096, seed 1, only (every case), validation off), seed2 (runs 30, n 1 to 4096, seed 2, only (every case), validation off), seed3 (runs 30, n 1 to 4096, seed 3, only (every case), validation off), seed4 (runs 30, n 1 to 4096, seed 4, only (every case), validation off), seed5 (runs 30, n 1 to 4096, seed 5, only (every case), validation off)
+os: Windows 11 Home 10.0.26300 (added: vkcost wrote "Windows"; gidolin; driver 621.01 is Windows driver version 32.0.16.2101)
 device: NVIDIA GeForce RTX 4090
-ids: vendorID 0x10de, deviceID 0x2684, revision 0xa1, discrete (added: gidolin, from Windows: PCI\VEN_10DE&DEV_2684&SUBSYS_167C10DE&REV_A1, subsystem 10de:167c)
-os: Windows 11 Home 10.0.26300 (added: gidolin; driver 621.01 is Windows driver version 32.0.16.2101)
+ids: vendorID 0x10de, deviceID 0x2684, revision 0xa1, discrete (added: vkcost wrote "revision unknown (no sysfs here)"; gidolin, from Windows: PCI\VEN_10DE&DEV_2684&SUBSYS_167C10DE&REV_A1, subsystem 10de:167c)
+pci: 0000:01:00.0
 driver: NVIDIA 621.01 (driverVersion 0x9b404000)
 api: 1.4.357
 timestampPeriod: 1 ns, timestampComputeAndGraphics 1
