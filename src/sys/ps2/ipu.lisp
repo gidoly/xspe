@@ -29,7 +29,12 @@
 ;;;; IPU_Fifo_Input, DataRequested): so the channel moves a quadword at a
 ;;;; time and stops with the FIFO full, its MADR, QWC and TADR at what it
 ;;;; has moved, which the EE's library reads with IPU_BP to know where the
-;;;; unit is in the stream.
+;;;; unit is in the stream. The channel moves quadwords only once the DMAC
+;;;; has started it and while the DMAC runs: a write of its CHCR holds it
+;;;; until the DMAC starts it (at once, or when D_ENABLEW lets the channels
+;;;; go again), and its end is worked out then from its registers as they
+;;;; are, so a game that suspends the DMAC, stops the channel, adds to its
+;;;; chain and starts it again has it take up the chain there.
 ;;;;
 ;;;; Commands described so far:
 ;;;;   0 BCLR   clears the input FIFO and the buffer, BP = option's bits 0-6
@@ -106,7 +111,7 @@
 (declaim (type (simple-array (unsigned-byte 8) (128)) *ipu-fifo*)
          (type (simple-array (unsigned-byte 8) (32)) *ipu-buf*)
          (type (unsigned-byte 32) *ipu-ctrl* *ipu-cmd* *ipu-data* *ipu-th* *ipu-ifc* *ipu-fifo-at* *ipu-fp* *ipu-bp*
-               *ipu-busy* *ipu-wait* *ipu-request* *ipu-dma-end* *ipu-said*))
+               *ipu-busy* *ipu-wait* *ipu-request* *ipu-dma-on* *ipu-dma-end* *ipu-said*))
 (defparameter *ipu-fifo* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0)) ; 8 quadwords, a ring
 (defparameter *ipu-buf* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))   ; the two being read
 (defparameter *ipu-ctrl* 0)             ; the bits the EE sets, and ECD, SCD
@@ -120,6 +125,7 @@
 (defparameter *ipu-busy* 0)             ; a command runs
 (defparameter *ipu-wait* 0)             ; IPU_CMD's result is not there yet
 (defparameter *ipu-request* 1)          ; the FIFO asks the channel for data
+(defparameter *ipu-dma-on* 0)           ; the DMAC has started the channel since its CHCR was last written
 (defparameter *ipu-dma-end* 0)          ; the channel ends with the quadwords it has left
 (defparameter *ipu-said* 0)             ; the commands with no description already said, a bit a code
 
@@ -134,7 +140,7 @@
 (defun ipu-reset ()
   "the unit as the machine starts it"
   (setq *ipu-ctrl* 0 *ipu-cmd* #xFFFFFFFF *ipu-data* 0 *ipu-th* 0 *ipu-ifc* 0 *ipu-fifo-at* 0 *ipu-fp* 0 *ipu-bp* 0
-        *ipu-busy* 0 *ipu-wait* 0 *ipu-request* 1 *ipu-dma-end* 0 *ipu-said* 0 *ipu-pos* 0 *ipu-index* 0
+        *ipu-busy* 0 *ipu-wait* 0 *ipu-request* 1 *ipu-dma-on* 0 *ipu-dma-end* 0 *ipu-said* 0 *ipu-pos* 0 *ipu-index* 0
         *ipu-step* 0 *ipu-block* 0 *ipu-coef* 0 *ipu-blk-on* 0 *ipu-cbp* 0 *ipu-qs* 0 *ipu-out-n* 0 *ipu-out-at* 0)
   (dotimes (k 3) (setf (aref *ipu-dc* k) 0))
   (dotimes (k 64) (setf (aref *ipu-iq* k) 0 (aref *ipu-niq* k) 0))
@@ -145,6 +151,7 @@
 
 (defun ipu-dma-finish ()
   "the toIPU channel has moved all it had: STR clears, its CIS is set"
+  (setq *ipu-dma-on* 0)
   (setf (d-chcr 4) (logand (d-chcr 4) (lognot #x100)))
   (setf (d-stat) (logior (d-stat) (ash 1 4)))
   (dmac-cpcond0)
@@ -180,8 +187,8 @@
 
 (defun ipu-dma-qword ()
   "the channel's next quadword into the input FIFO, which has room -> 1, or 0 when the channel has none to give
-   (it is not started, or it has just ended)"
-  (unless (logbitp 8 (d-chcr 4))
+   (it is not started, the DMAC has not started it yet or is held, or it has just ended)"
+  (unless (and (logbitp 8 (d-chcr 4)) (= *ipu-dma-on* 1) (dma-enabled-p))
     (return-from ipu-dma-qword 0))
   (let ((tags 0))
     (declare (type (unsigned-byte 32) tags))
@@ -915,7 +922,13 @@
                 ((= (d-qwc 4) 0) 0)
                 ((or (= (ldb (byte 3 28) chcr) 0) (= (ldb (byte 3 28) chcr) 7)) 1)
                 ((and (logbitp 31 chcr) (logbitp 7 chcr)) 1)
-                (t 0))))
+                (t 0))
+          *ipu-dma-on* 1))
   (ipu-fifo-fill)
   (ipu-work)
+  nil)
+
+(defun ipu-dma-chcr-write ()
+  "the EE wrote the toIPU channel's CHCR: the channel moves nothing until the DMAC starts it"
+  (setq *ipu-dma-on* 0)
   nil)

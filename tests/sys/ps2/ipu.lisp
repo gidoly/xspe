@@ -441,6 +441,31 @@
     (feed 40) (out 64)
     (io-write32 #x10002000 #x80000001)
     (check "PACK with 40 of the macroblock's 64 quadwords: the unit waits, nothing out" (list (busy) (ram-read8 #xD0000)) '(1 #xEE)))
+  ;; a chain that ended under a command that waits: the EE holds the DMAC (D_ENABLEW bit 16), puts a tag with more
+  ;; data where the chain stopped, starts the channel again (CHCR's tag field a cnt's) and channel 3 too, and lets the
+  ;; DMAC go: channel 3 starts first and the IPU looks for data before the DMAC has started channel 4
+  (flet ((tag (at id qwc) (mem-write 64 at (bswap 64 (logior qwc (ash id 28)))) (mem-write 64 (+ at 8) 0)))
+    (tag #xE0000 1 1) (dotimes (i 16) (mem-write 8 (+ #xE0010 i) (stream-byte i)))
+    (tag #xE0020 7 0)
+    (io-write32 #x10002000 0)
+    (io-write32 #x1000E010 #x18)
+    (io-write32 #x1000B430 #xE0000) (io-write32 #x1000B420 0) (io-write32 #x1000B400 #x105)
+    (check "a chain of cnt 1 and end 0: one quadword, the channel ended; FDEC 63 has its bits, the next FDEC 63 waits"
+           (list (ldb (byte 1 8) (d4 0)) (d4 #x30) (fdec 63) (second (fdec 63))) (list 0 #xE0020 (list (stream-bits 63) 0) 1))
+    (io-write32 #x1000E010 #x10)
+    (io-write32 #x1000F590 #x10000)                    ; the DMAC held
+    (tag #xE0020 1 1) (dotimes (i 16) (mem-write 8 (+ #xE0030 i) (stream-byte (+ 16 i))))
+    (tag #xE0040 7 0)
+    (io-write32 #x1000B400 #x10000105)
+    (io-write32 #x1000B010 #xB0000) (io-write32 #x1000B020 8) (io-write32 #x1000B000 #x100)
+    (check "while the DMAC is held the channel moves nothing: the FDEC waits, TADR where the chain stopped"
+           (list (ash (io-read32 #x10002010) -31) (d4 #x30) (ldb (byte 1 8) (d4 0))) '(1 #xE0020 1))
+    (io-write32 #x1000F590 0)
+    (check "the DMAC goes again: the channel takes up the chain at the new tag, the FDEC has the bits across both quadwords"
+           (list (io-read32 #x10002000) (ash (io-read32 #x10002010) -31)) (list (stream-bits 126) 0))
+    (check "then it reached the end tag and ended (STR clear, CIS), MADR and TADR after its tags"
+           (list (ldb (byte 1 8) (d4 0)) (cis4) (d4 #x30) (d4 #x10)) '(0 1 #xE0040 #xE0050))
+    (io-write32 #x1000B000 0))
   ;; a command with no description yet: said once, the unit stays busy
   (io-write32 #x10002000 #x10000000)
   (io-write32 #x10002000 #x10000001)

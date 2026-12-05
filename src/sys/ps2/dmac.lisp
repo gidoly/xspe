@@ -207,6 +207,7 @@
          (dmac-kick-all))
         (t
          (setf (io-reg p) v)
+         (when (= p #x1000B400) (ipu-dma-chcr-write))
          (let ((ch (dma-ch-of p)))
            (when (and (/= ch 255) (= (logand p #xFF) 0) (logbitp 8 v))
              (dma-start ch)))))

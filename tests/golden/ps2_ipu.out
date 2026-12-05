@@ -64,6 +64,10 @@ ok worked by hand: bytes 0, 4 (pixels 8 and 9: 8, 3) and 127 (pixels 254 and 255
 ok PACK to 16-bit pixels (bit 27): 32 quadwords; each pixel's R, G, B, bit 15 for alpha 40h (pixel 1)
 ok dithered (bit 26): pixel 0's G 248 - 4 is 30, not 31; pixel 3's (colour 3: R 48, G 200, B 24) each + 1, the same 5 bits
 ok PACK with 40 of the macroblock's 64 quadwords: the unit waits, nothing out
+ok a chain of cnt 1 and end 0: one quadword, the channel ended; FDEC 63 has its bits, the next FDEC 63 waits
+ok while the DMAC is held the channel moves nothing: the FDEC waits, TADR where the chain stopped
+ok the DMAC goes again: the channel takes up the chain at the new tag, the FDEC has the bits across both quadwords
+ok then it reached the end tag and ended (STR clear, CIS), MADR and TADR after its tags
 ipu: command 1 (IPU_CMD 10000000) has no description here yet: the unit stays busy (said once for this command)
 ok a command not described yet: the unit busy
 [exit 0]
