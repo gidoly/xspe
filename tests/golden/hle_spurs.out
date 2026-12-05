@@ -94,4 +94,6 @@ ok barrier at 0
 ok barrier not aligned
 ok a barrier of 129 tasks
 ok barrier: 0, 4 to notify, its taskset, the rest 0
+ok task attribute 2 not aligned
+ok task attribute 2: revision, no context, LS pattern 0, no name; the reserved bytes as they were
 [exit 0]

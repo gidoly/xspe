@@ -522,4 +522,13 @@
   (check "barrier: 0, 4 to notify, its taskset, the rest 0"
          (list (r3 cpu) (mem-read 32 bar) (mem-read 32 (+ bar 4)) (hexs (mem-read 32 (+ bar #x34)))
                (mem-read 32 (+ bar #x7C)))
-         (list cell_ok 0 4 (hexs ts) 0)))
+         (list cell_ok 0 4 (hexs ts) 0))
+  (guest-fill (+ attr #x100) 256 #xEE)
+  (call cpu sp (nid "_cellSpursTaskAttribute2Initialize") (+ attr #x108) 1)
+  (check "task attribute 2 not aligned" (r3 cpu) cell_spurs_task_error_align)
+  (call cpu sp (nid "_cellSpursTaskAttribute2Initialize") (+ attr #x100) 1)
+  (check "task attribute 2: revision, no context, LS pattern 0, no name; the reserved bytes as they were"
+         (list (r3 cpu) (mem-read 32 (+ attr #x100)) (mem-read 32 (+ attr #x104)) (mem-read 64 (+ attr #x108))
+               (mem-read 64 (+ attr #x110)) (mem-read 64 (+ attr #x118)) (mem-read 32 (+ attr #x120))
+               (hexs (mem-read 32 (+ attr #x124))))
+         (list cell_ok 1 0 0 0 0 0 "EEEEEEEE")))

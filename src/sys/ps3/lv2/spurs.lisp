@@ -438,6 +438,20 @@
                                      cell-spurs-taskset2-size
                                      (guest-ref cell-spurs-taskset-attribute2 enable-clear-ls attr))))))
 
+;; CellSpursTaskAttribute2 (256 bytes): the revision, the context's size and address, the LS
+;; pattern (16 bytes) and the name; RPCS3 sets those fields and leaves the rest as it was.
+;; TODO: cellSpursCreateTask2 and cellSpursTaskGetContextSaveAreaSize: RPCS3 has no body for
+;; them and no public header gives their prototypes (PSL1GHT names only their NIDs)
+(defhle "cellSpurs" "_cellSpursTaskAttribute2Initialize" ((attr u32) (revision u32))
+  (cond ((= attr 0) cell_spurs_task_error_null_pointer)
+        ((/= (logand attr 15) 0) cell_spurs_task_error_align)
+        (t (mem-write 32 attr revision)
+           (mem-write 32 (+ attr 4) 0)
+           (mem-write 64 (+ attr 8) 0)
+           (guest-fill (+ attr 16) 16 0)
+           (mem-write 32 (+ attr 32) 0)
+           cell_ok)))
+
 ;; a barrier for TOTAL tasks (1 to 128) of TASKSET. CellSpursBarrier (128 bytes): 0 at 0x00,
 ;; the tasks still to notify at 0x04, its taskset at 0x34
 (defhle "cellSpurs" "cellSpursBarrierInitialize" ((taskset u32) (barrier u32) (total u32))
