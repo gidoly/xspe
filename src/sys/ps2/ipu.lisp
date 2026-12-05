@@ -148,7 +148,7 @@
 (defparameter *ipu-iq* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))   ; SETIQ's intra matrix
 (defparameter *ipu-niq* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))  ; and non-intra one
 (defparameter *ipu-vq* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))   ; SETVQ's 16 colours
-(defparameter *ipu-pos* 0)              ; how far the command that runs has got (SETIQ, SETVQ, CSC: bytes taken)
+(defparameter *ipu-pos* 0)              ; how far the command that runs has got (SETIQ, SETVQ, CSC, PACK: bytes taken)
 
 (defun ipu-reset ()
   "the unit as the machine starts it"
@@ -468,7 +468,7 @@
 (defparameter *ipu-mb* (make-array 384 :element-type '(unsigned-byte 16) :initial-element 0)) ; Y 16 x 16, Cb, Cr
 (defparameter *ipu-out* (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0)) ; the output's bytes
 (defparameter *ipu-step* 0)             ; where BDEC is: 0 the stream, 1 the channel, 2 the blocks, 3 the output,
-                                        ; 4 the start code, 5 IPU_TOP's bits; CSC: 0 the stream, 1 the output;
+                                        ; 4 the start code, 5 IPU_TOP's bits; CSC, PACK: 0 the stream, 1 the output;
                                         ; IDEC: 0 the channel, 1 the macroblock's type, 2 the blocks, 3 the
                                         ; output, 6 the next address increment, 4 and 5 as BDEC's
 (defparameter *ipu-block* 0)            ; the block it is at, 0-5; 6 after the last
