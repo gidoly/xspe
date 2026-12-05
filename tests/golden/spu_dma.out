@@ -13,4 +13,12 @@ r20 00000004000000000000000000000000
 r21 00000000000000000000000000000000
 r22 00000001000000000000000000000000
 line 1 2A error 140
+command 40 refused, LSA 04000 EA 00040000 size 3: a size other than 1, 2, 4, 8 or a multiple of 16 up to 16384
+status 4 error 140: command 40 refused, LSA 01000 EA 00010000 size 3: a size other than 1, 2, 4, 8 or a multiple of 16 up to 16384
+status 4 error 120: command 20 refused, LSA 01002 EA 00010002 size 4: a transfer of 1 to 8 bytes not aligned to its size
+status 4 error 140: command 40 refused, LSA 01008 EA 00010004 size 8: a transfer of 1 to 8 bytes whose LSA and EA differ in their low 4 bits
+status 4 error 140: command 40 refused, LSA 01008 EA 00010008 size 20: a multiple of 16 bytes whose LSA or EA is not aligned to 16
+status 4 error 144: command 44 refused, LSA 01000 EA 00002000 size C: a list whose size is not a multiple of 8 up to 16384
+status 4 error 110: command 10 refused, LSA 01000 EA 00010000 size 10: an opcode the MFC does not have
+list: error 144: command 44 refused, LSA 01003 EA 00010003 size 6: a size other than 1, 2, 4, 8 or a multiple of 16 up to 16384
 [exit 0]

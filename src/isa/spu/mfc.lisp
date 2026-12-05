@@ -10,8 +10,10 @@
 ;;;; is reached only through mem-read / mem-write (src/core/mem.lisp); the
 ;;;; effective address is EAL (the PS3's 32-bit space; EAH is kept).
 ;;;;
-;;;; A malformed command (bad size or alignment) records itself in mfc-error
-;;;; and halts the SPU (the hardware raises a DMA error interrupt instead).
+;;;; A malformed command (bad size or alignment) records itself in mfc-error,
+;;;; with its LSA, EA, size and the rule it breaks for the report
+;;;; (MFC-ERROR-SAY), and halts the SPU (the hardware raises a DMA error
+;;;; interrupt instead).
 ;;;; TODO: list stall-and-notify only records the stall; asynchronous
 ;;;; completion; sndsig to another SPU's signal registers; PPU proxy queue.
 
@@ -49,15 +51,23 @@
 (defconstant +spu-event-s1+ #x200)   ; signal notification 1
 (defconstant +spu-event-lr+ #x400)   ; lock-line reservation lost
 
-(defun mfc-size-ok (lsa ea size)
-  "a valid transfer: 1, 2, 4 or 8 bytes naturally aligned with the same
-   offset in both quadwords, or a multiple of 16 up to 16 KiB, both aligned"
-  (cond ((= size 0) t)
+(defun mfc-size-why (lsa ea size)
+  "why a transfer is refused (MFC-REFUSED's codes 1 to 4), 0 when it is not: valid are 1, 2, 4 or 8
+   bytes naturally aligned with the same offset in both quadwords, or a multiple of 16 up to 16 KiB,
+   both aligned"
+  (declare (type (unsigned-byte 32) lsa ea size))
+  (cond ((= size 0) 0)
         ((or (= size 1) (= size 2) (= size 4) (= size 8))
-         (and (= (logand lsa (1- size)) 0)
-              (= (logand lsa 15) (logand ea 15))))
-        (t (and (= (logand size 15) 0) (<= size 16384)
-                (= (logand lsa 15) 0) (= (logand ea 15) 0)))))
+         (cond ((/= (logand lsa (1- size)) 0) 2)
+               ((/= (logand lsa 15) (logand ea 15)) 3)
+               (t 0)))
+        ((or (/= (logand size 15) 0) (> size 16384)) 1)
+        ((or (/= (logand lsa 15) 0) (/= (logand ea 15) 0)) 4)
+        (t 0)))
+
+(defun mfc-size-ok (lsa ea size)
+  (declare (type (unsigned-byte 32) lsa ea size))
+  (= (mfc-size-why lsa ea size) 0))
 
 (defun mfc-transfer (cpu get lsa ea size)
   "copy SIZE bytes between LS address LSA and main memory at EA"
@@ -69,9 +79,31 @@
   (when get (spu-mem-wrote cpu lsa size))
   nil)
 
-(defun mfc-fail (cpu cmd)
-  (setf (spu-mfc-error cpu) (logior #x100 cmd))  ; nonzero even for opcode 0
+(defun mfc-fail (cpu cmd lsa ea size why)
+  "a refused command: its opcode in mfc-error, its LSA, EA, size and WHY (MFC-REFUSED) for the
+   report; the SPU halts"
+  (declare (type spu cpu) (type (unsigned-byte 8) cmd why) (type (unsigned-byte 32) lsa ea size))
+  (setf (spu-mfc-error cpu) (logior #x100 cmd)  ; nonzero even for opcode 0
+        (spu-mfc-fail-lsa cpu) lsa (spu-mfc-fail-ea cpu) ea (spu-mfc-fail-size cpu) size
+        (spu-mfc-fail-why cpu) why)
   (spu-halt cpu))
+
+(defun mfc-error-say (cpu)
+  "the refused command's LSA, EA and size and the rule they break, as text of the line being written"
+  (declare (type spu cpu))
+  (host-write-string "command ") (host-write-hex (logand (spu-mfc-error cpu) #xFF) 2)
+  (host-write-string " refused, LSA ") (host-write-hex (spu-mfc-fail-lsa cpu) 5)
+  (host-write-string " EA ") (host-write-hex (spu-mfc-fail-ea cpu) 8)
+  (host-write-string " size ") (host-write-hex (spu-mfc-fail-size cpu) 1)
+  (host-write-string ": ")
+  (case (spu-mfc-fail-why cpu)
+    (1 (host-write-string "a size other than 1, 2, 4, 8 or a multiple of 16 up to 16384"))
+    (2 (host-write-string "a transfer of 1 to 8 bytes not aligned to its size"))
+    (3 (host-write-string "a transfer of 1 to 8 bytes whose LSA and EA differ in their low 4 bits"))
+    (4 (host-write-string "a multiple of 16 bytes whose LSA or EA is not aligned to 16"))
+    (5 (host-write-string "a list whose size is not a multiple of 8 up to 16384"))
+    (otherwise (host-write-string "an opcode the MFC does not have")))
+  nil)
 
 (defun mfc-list (cpu get tag lsa list size)
   "a list command: SIZE/8 elements at LS address LIST, each a word with the
@@ -86,7 +118,7 @@
              (esize (bit-field w0 0 15))
              (elsa (logior base (logand ea 15))))
         (unless (mfc-size-ok elsa ea esize)
-          (mfc-fail cpu (if get +mfc-getl+ +mfc-putl+))
+          (mfc-fail cpu (if get +mfc-getl+ +mfc-putl+) elsa ea esize (mfc-size-why elsa ea esize))
           (return-from mfc-list nil))
         (mfc-transfer cpu get elsa ea esize)
         (setq base (logand (+ base (logand (+ esize 15) (lognot 15))) +spu-lslr+))
@@ -153,15 +185,15 @@
       ((or (= base +mfc-get+) (= base +mfc-put+) (= base +mfc-putr+))
        (if (mfc-size-ok lsa ea size)
            (mfc-transfer cpu (= base +mfc-get+) (logand lsa +spu-lslr+) ea size)
-           (mfc-fail cpu cmd)))
+           (mfc-fail cpu cmd lsa ea size (mfc-size-why lsa ea size))))
       ((or (= base +mfc-getl+) (= base +mfc-putl+) (= base +mfc-putrl+))
        (if (and (= (logand size 7) 0) (<= size 16384))
            (mfc-list cpu (= base +mfc-getl+) tag lsa (logand ea #x3FFF8) size)
-           (mfc-fail cpu cmd)))
+           (mfc-fail cpu cmd lsa ea size 5)))
       ((= base +mfc-sndsig+)
        ;; TODO: target another SPU's signal register; for now a 4-byte put
        (mfc-transfer cpu nil (logand lsa +spu-lslr+) ea 4))
-      (t (mfc-fail cpu cmd)))
+      (t (mfc-fail cpu cmd lsa ea size 6)))
     nil))
 
 (defun mfc-enqueue (cpu cmd)

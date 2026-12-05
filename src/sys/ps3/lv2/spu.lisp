@@ -298,7 +298,11 @@
   (declare (type (unsigned-byte 32) slot))
   (let ((cpu (spu-cpu slot)))
     (lib:say 1 "spu " (udec slot) ": halted at pc " (hex (isa.spu:spu-pc cpu) 5) ", status "
-             (hex (isa.spu:spu-status cpu) 4) ", MFC error " (hex (isa.spu:spu-mfc-error cpu) 4))))
+             (hex (isa.spu:spu-status cpu) 4) ", MFC error " (hex (isa.spu:spu-mfc-error cpu) 4))
+    (when (and (>= lib:*fmt-verbose* 1) (/= (isa.spu:spu-mfc-error cpu) 0))
+      (host-write-string "spu ") (host-write-udec slot) (host-write-string ": MFC ")
+      (isa.spu:mfc-error-say cpu)
+      (host-newline))))
 
 ;; SLOT's SPU for at most BUDGET instructions -> how many ran: the
 ;; interpreter here; a recompiler of SPU code redefines it (src/rec)

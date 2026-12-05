@@ -53,4 +53,20 @@
               (il 4 3) (wrch 19 4) (il 6 #x40) (wrch 21 6) ; bad size: MFC error
               (stop 0)))))
   (show-regs cpu 20 21 22)
-  (format t "line ~X ~X error ~X~%" (mem-read 32 #x40000) (mem-read 32 #x40004) (spu-mfc-error cpu)))
+  (format t "line ~X ~X error ~X~%" (mem-read 32 #x40000) (mem-read 32 #x40004) (spu-mfc-error cpu))
+  (mfc-error-say cpu) (terpri))
+
+;; what the report says of each refused command: its LSA, EA and size and the rule they break
+(dolist (c '((#x40 3 #x1000 #x10000) (#x20 4 #x1002 #x10002) (#x40 8 #x1008 #x10004)
+             (#x40 32 #x1008 #x10008) (#x44 12 #x1000 #x2000) (#x10 16 #x1000 #x10000)))
+  (let ((cpu (make-spu)))
+    (destructuring-bind (cmd size lsa ea) c
+      (mfc-execute cpu cmd 0 size lsa ea))
+    (format t "status ~X error ~X: " (spu-status cpu) (spu-mfc-error cpu))
+    (mfc-error-say cpu) (terpri)))
+;; a list element: its own LSA, EA and size
+(let ((cpu (make-spu)))
+  (ls-write 32 #x2000 6) (ls-write 32 #x2004 #x10003)           ; 6 bytes from #x10003
+  (mfc-execute cpu #x44 0 8 #x1000 #x2000)
+  (format t "list: error ~X: " (spu-mfc-error cpu))
+  (mfc-error-say cpu) (terpri))
