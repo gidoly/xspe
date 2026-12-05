@@ -69,7 +69,7 @@ boot: main thread 01000000 stack D0000000+010000 r13 2E007030 pc 00010200
 ok missing: boot
 prx: /dev_hdd0/test.sprx is not loaded: 80010006
 hle: unknown NID ? 0x1234ABCD
-run: 42 instructions, stop 3 at pc 00010248 insn 0400023E lr 00010248
+run: 42 instructions, stop 3 at pc 00010248 insn 04000241 lr 00010248
 ok missing: sys_prx_load_module answers ENOENT
 ok missing: no PRX object
 [exit 0]

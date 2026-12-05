@@ -55,4 +55,13 @@ lv2: sys_get_random_number answers a SplitMix64 sequence seeded with the guest's
 ok random: no bytes
 ok random: 20 bytes
 ok random: 4096 bytes, the sequence goes on
+ok two heaps
+ok malloc and memalign
+lv2: _sys_heap_free of 01000000 (heap 1): no block starts there; nothing is freed
+ok free twice: the second frees nothing, said
+ok the freed place given again
+ok memalign at 256 KiB
+lv2: a block of heap 1, 4026531840 bytes at alignment 16: the main region has no room (262144 bytes in use); it answers 0
+ok no room: 0
+ok a deleted heap's id given again
 [exit 0]

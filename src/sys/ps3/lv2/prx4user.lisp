@@ -419,7 +419,7 @@
 
 (defhle-todo "sysPrxForUser"
   "_sys_printf" "_sys_sprintf" "_sys_snprintf" "_sys_vsnprintf" "_sys_vsprintf"
-  "_sys_malloc" "_sys_free" "_sys_memalign" "_sys_heap_create_heap" "_sys_heap_malloc"
+  "_sys_malloc" "_sys_free" "_sys_memalign"
   "_sys_strcmp" "_sys_strncmp" "_sys_strcpy" "_sys_strncpy" "_sys_strcat"
   "sys_prx_stop_module" "sys_prx_unload_module"
   "sys_prx_register_library" "sys_prx_get_module_list")
@@ -462,3 +462,52 @@
                (when (= (logand i 7) 0) (setq word (random-next)))
                (mem-write 8 (+ addr i) (ldb (byte 8 0) (ash word (- (* 8 (logand i 7))))))))
            cell_ok)))
+
+;;; ---- the heap functions ---------------------------------------------------------------------------
+;;;; As RPCS3 has them (Modules/sys_heap.cpp [RPCS3], facts only): a heap is an id (1 to 1023) whose
+;;;; creation's arguments past the name are not used; a block comes from the main region (here the
+;;;; PRX arena, alloc.lisp, in 64 KiB granules), memalign's at an alignment of 64 KiB at least, and
+;;;; free gives it back. No room answers 0, and is said.
+
+(defconstant sys-heap-max 1024)
+(declaim (type (simple-array (unsigned-byte 8) (1024)) *sys-heap-live*))
+(defparameter *sys-heap-live* (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0))
+
+(defun sys-heap-reset () (dotimes (i sys-heap-max) (setf (aref *sys-heap-live* i) 0)))
+
+(defhle "sysPrxForUser" "_sys_heap_create_heap" ((name u32) (arg2 u32) (arg3 u32) (arg4 u32))
+  (:returns u32)
+  (let ((id 0))
+    (declare (type (unsigned-byte 32) id))
+    (loop for i of-type (unsigned-byte 32) from 1 below sys-heap-max
+          do (when (= (aref *sys-heap-live* i) 0) (setq id i) (return)))
+    (if (= id 0)
+        (lib:say 0 "lv2: _sys_heap_create_heap: all " (udec (- sys-heap-max 1)) " heap ids are in use; it answers 0")
+        (setf (aref *sys-heap-live* id) 1))
+    id))
+
+(defhle "sysPrxForUser" "_sys_heap_delete_heap" ((heap u32))
+  (when (< heap sys-heap-max) (setf (aref *sys-heap-live* heap) 0))
+  cell_ok)
+
+(defun sys-heap-block (heap size align)
+  "SIZE bytes of the main region at ALIGN for heap HEAP -> the address, 0 (said) when there is no room"
+  (declare (type (unsigned-byte 32) heap size align))
+  (let ((a (arena-alloc *prx-arena* size align)))
+    (when (= a 0)
+      (lib:say 0 "lv2: a block of heap " (udec heap) ", " (udec size) " bytes at alignment " (udec align)
+               ": the main region has no room (" (udec (arena-used-bytes *prx-arena*)) " bytes in use); it answers 0"))
+    a))
+
+(defhle "sysPrxForUser" "_sys_heap_malloc" ((heap u32) (size u32))
+  (:returns u32)
+  (sys-heap-block heap size #x10))
+
+(defhle "sysPrxForUser" "_sys_heap_memalign" ((heap u32) (align u32) (size u32))
+  (:returns u32)
+  (sys-heap-block heap size (max align #x10000)))
+
+(defhle "sysPrxForUser" "_sys_heap_free" ((heap u32) (addr u32))
+  (when (= (arena-free *prx-arena* addr) 0)
+    (lib:say 0 "lv2: _sys_heap_free of " (hex addr 8) " (heap " (udec heap) "): no block starts there; nothing is freed"))
+  cell_ok)
