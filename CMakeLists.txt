@@ -98,4 +98,9 @@ option(XSPE_BUILD_XCC "build tools/xcc, the C compiler to the C bitcode of src/i
 if(XSPE_BUILD_XCC)
     add_subdirectory(tools/xcc)
 endif()
+# the price of Vulkan commands on this machine's GPU (tools/vkcost/README.md): not built by default
+option(XSPE_BUILD_VKCOST "build tools/vkcost, the Vulkan command cost harness" OFF)
+if(XSPE_BUILD_VKCOST)
+    add_subdirectory(tools/vkcost)
+endif()
 add_subdirectory(tests)

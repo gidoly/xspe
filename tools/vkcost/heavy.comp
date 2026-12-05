@@ -1,0 +1,10 @@
+#version 450
+// SPDX-License-Identifier: GPL-3.0-or-later
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 1) buffer B { float data[]; } b;
+void main() {
+  uint g = gl_GlobalInvocationID.x;
+  float a = float(g) * 1e-6, c = 0.5;
+  for (int i = 0; i < 128; i++) { a = sin(a * 1.3 + c); c = exp2(fract(c * 0.7)) * a; }
+  b.data[g] = a + c;
+}
