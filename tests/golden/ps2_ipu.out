@@ -58,6 +58,12 @@ ok CSC of 2 with channel 3 at 40 quadwords: it ended, 24 wait (OFC 8), the unit 
 ok channel 3 again with 88: the first macroblock's last 24 leave; the second waits for the stream (channel 4 ended)
 ok channel 4 with the next macroblock: converted and out, the unit free, line 8, channel 3 ended
 ok CSC of 0 macroblocks (bits 11-15 set are not the count's): it ends at once, line 8
-ipu: command 8 (IPU_CMD 80000000) has no description here yet: the unit stays busy (said once for this command)
+ok PACK to 4-bit indexes: 8 quadwords, the unit free, line 8; channel 4 moved the colours and the 64 of the macroblock
+ok each byte two pixels' colours, the left one's in the low bits: the colour itself, 3 for 9 (the first of equals), 6 for pixel 255
+ok worked by hand: bytes 0, 4 (pixels 8 and 9: 8, 3) and 127 (pixels 254 and 255: 14, 6)
+ok PACK to 16-bit pixels (bit 27): 32 quadwords; each pixel's R, G, B, bit 15 for alpha 40h (pixel 1)
+ok dithered (bit 26): pixel 0's G 248 - 4 is 30, not 31; pixel 3's (colour 3: R 48, G 200, B 24) each + 1, the same 5 bits
+ok PACK with 40 of the macroblock's 64 quadwords: the unit waits, nothing out
+ipu: command 1 (IPU_CMD 10000000) has no description here yet: the unit stays busy (said once for this command)
 ok a command not described yet: the unit busy
 [exit 0]

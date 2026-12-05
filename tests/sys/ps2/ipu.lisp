@@ -391,9 +391,59 @@
     (line-clear)
     (io-write32 #x10002000 #x7000F800)
     (check "CSC of 0 macroblocks (bits 11-15 set are not the count's): it ends at once, line 8" (list (busy) (ipu-line)) '(0 1)))
+  ;; PACK: macroblocks of 32-bit pixels (1024 bytes each) to 16-bit ones, or to 4-bit indexes of SETVQ's 16 colours.
+  ;; At #xC0000 the colours' 32 bytes, then the macroblock: pixel P has colour P mod 16, each 5-bit value times 8,
+  ;; colour 9 is colour 3 again, pixel 1 has alpha 40h, pixel 255 lies between colours
+  (labels ((vq (k) (let ((k (if (= k 9) 3 k))) (logior (* 2 k) (ash (- 31 (* 2 k)) 5) (ash k 10))))
+           (rgb (p) "pixel P's R, G and B in 5 bits each"
+             (if (= p 255) '(12 19 7) (let ((v (vq (mod p 16)))) (list (ldb (byte 5 0) v) (ldb (byte 5 5) v) (ldb (byte 5 10) v)))))
+           (feed (n)
+             "BCLR, then channel 4 with the colours and N quadwords of the macroblock"
+             (io-write32 #x10002000 0)
+             (io-write32 #x1000E010 #x10)
+             (io-write32 #x1000B410 #xC0000) (io-write32 #x1000B420 (+ 2 n)) (io-write32 #x1000B400 #x101)
+             (io-write32 #x10002000 #x60000000))
+           (out (qwc)
+             (dotimes (i 1024) (mem-write 8 (+ #xD0000 i) #xEE))
+             (io-write32 #x1000E010 8)
+             (io-write32 #x1000B010 #xD0000) (io-write32 #x1000B020 qwc) (io-write32 #x1000B000 #x100)
+             (line-clear))
+           (idx (p) "the colour pixel P is nearest to, worked by hand: the first of equal ones, colour 6 for pixel 255"
+             (cond ((= p 255) 6) ((= (mod p 16) 9) 3) (t (mod p 16))))
+           (busy () (ash (io-read32 #x10002010) -31))
+           (d3 (off) (io-read32 (+ #x1000B000 off))))
+    (dotimes (k 16) (mem-write 8 (+ #xC0000 (* 2 k)) (ldb (byte 8 0) (vq k))) (mem-write 8 (+ #xC0001 (* 2 k)) (ldb (byte 8 8) (vq k))))
+    (dotimes (p 256)
+      (let ((c (rgb p)) (a (+ #xC0020 (* 4 p))))
+        (mem-write 8 a (* 8 (first c))) (mem-write 8 (+ a 1) (* 8 (second c))) (mem-write 8 (+ a 2) (* 8 (third c)))
+        (mem-write 8 (+ a 3) (if (= p 1) #x40 #x80))))
+    (feed 64) (out 64)
+    (io-write32 #x10002000 #x80000001)
+    (check "PACK to 4-bit indexes: 8 quadwords, the unit free, line 8; channel 4 moved the colours and the 64 of the macroblock"
+           (list (busy) (ipu-line) (d3 #x10) (d3 #x20) (d4 #x20) (ram-read8 #xD0080)) '(0 1 #xD0080 56 0 #xEE))
+    (check "each byte two pixels' colours, the left one's in the low bits: the colour itself, 3 for 9 (the first of equals), 6 for pixel 255"
+           (loop for k below 128 always (= (ram-read8 (+ #xD0000 k)) (logior (idx (* 2 k)) (ash (idx (+ (* 2 k) 1)) 4))))
+           t)
+    (check "worked by hand: bytes 0, 4 (pixels 8 and 9: 8, 3) and 127 (pixels 254 and 255: 14, 6)"
+           (list (ram-read8 #xD0000) (ram-read8 #xD0004) (ram-read8 #xD007F)) '(#x10 #x38 #x6E))
+    (feed 64) (out 64)
+    (io-write32 #x10002000 #x88000001)
+    (check "PACK to 16-bit pixels (bit 27): 32 quadwords; each pixel's R, G, B, bit 15 for alpha 40h (pixel 1)"
+           (list (busy) (d3 #x10)
+                 (loop for p below 256 always
+                   (= (ram-read16 (+ #xD0000 (* 2 p)))
+                      (logior (first (rgb p)) (ash (second (rgb p)) 5) (ash (third (rgb p)) 10) (if (= p 1) #x8000 0)))))
+           '(0 #xD0200 t))
+    (feed 64) (out 64)
+    (io-write32 #x10002000 #x8C000001)
+    (check "dithered (bit 26): pixel 0's G 248 - 4 is 30, not 31; pixel 3's (colour 3: R 48, G 200, B 24) each + 1, the same 5 bits"
+           (list (ram-read16 #xD0000) (ram-read16 #xD0006)) (list (ash 30 5) (vq 3)))
+    (feed 40) (out 64)
+    (io-write32 #x10002000 #x80000001)
+    (check "PACK with 40 of the macroblock's 64 quadwords: the unit waits, nothing out" (list (busy) (ram-read8 #xD0000)) '(1 #xEE)))
   ;; a command with no description yet: said once, the unit stays busy
-  (io-write32 #x10002000 #x80000000)
-  (io-write32 #x10002000 #x80000001)
+  (io-write32 #x10002000 #x10000000)
+  (io-write32 #x10002000 #x10000001)
   (check "a command not described yet: the unit busy" (ash (io-read32 #x10002010) -31) 1)
   nil)
 

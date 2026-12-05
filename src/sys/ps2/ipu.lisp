@@ -67,6 +67,12 @@
 ;;;;            channel 3 as 32-bit pixels (64 quadwords), or with option's
 ;;;;            bit 27 as 16-bit ones (R 0-4, G 5-9, B 10-14, bit 15 for
 ;;;;            alpha 40h; 32 quadwords), dithered with bit 26
+;;;;   8 PACK   converts option's bits 0-10 of macroblocks, each 1024 bytes
+;;;;            of the stream (256 pixels of R, G, B, A), to 16-bit pixels
+;;;;            as CSC's (bit 27; dithered with bit 26), or without bit 27
+;;;;            on to 4 bits a pixel: the index of SETVQ's colour nearest
+;;;;            to it, two a byte, the left pixel's in the low bits (8
+;;;;            quadwords)
 ;;;;   9 SETTH  keeps its two thresholds (bits 0-8 and 16-24)
 ;;;; A command ends at once when the stream holds what it needs; else the
 ;;;; unit stays busy until the channel or the FIFO brings it. Its end raises
@@ -84,13 +90,14 @@
 ;;;; block always goes through the whole inverse DCT. The coefficients'
 ;;;; tables are mpeg2_vlc.h's (DCT's, DCtable's, CBP_7 and CBP_9), a row for
 ;;;; each code once: they are Annex B's B.12 to B.15 and B.9.
-;;;; CSC is [PCSX2] IPU_MultiISA.cpp's ipuCSC and ipu_csc, yuv2rgb.cpp's
-;;;; yuv2rgb_reference (ITU-R BT.601 in the integer steps PCSX2 gives as
-;;;; the hardware's) and IPUdither.cpp's ipu_dither_reference.
+;;;; CSC and PACK are [PCSX2] IPU_MultiISA.cpp's ipuCSC, ipuPACK, ipu_csc
+;;;; and ipu_vq, yuv2rgb.cpp's yuv2rgb_reference (ITU-R BT.601 in the
+;;;; integer steps PCSX2 gives as the hardware's) and IPUdither.cpp's
+;;;; ipu_dither_reference.
 ;;;; The output goes to memory by DMA channel 3 as the channel has room
 ;;;; (IPU_CTRL's OFC says the quadwords waiting, 8 at the most); the EE's
 ;;;; own read of the output FIFO's port (10007000h) is not described.
-;;;; Not described yet: IDEC, PACK; the time a command takes.
+;;;; Not described yet: IDEC; the time a command takes.
 
 (in-package :sys.ps2)
 
@@ -252,8 +259,8 @@
 
 (defun ipu-take-bytes (which n)
   "the stream's next bytes into table WHICH (0 SETIQ's intra matrix, 1 its non-intra one, 2 SETVQ's colours, 3
-   CSC's macroblock) until it has N of them, from *IPU-POS* on -> T, or NIL when the stream ran short (the command
-   goes on from there)"
+   CSC's macroblock, 4 PACK's pixels) until it has N of them, from *IPU-POS* on -> T, or NIL when the stream ran
+   short (the command goes on from there)"
   (declare (type (unsigned-byte 32) which n))
   (loop while (< *ipu-pos* n) do
     (unless (ipu-fill 8) (return-from ipu-take-bytes nil))
@@ -263,7 +270,8 @@
         (0 (setf (aref *ipu-iq* *ipu-pos*) b))
         (1 (setf (aref *ipu-niq* *ipu-pos*) b))
         (2 (setf (aref *ipu-vq* *ipu-pos*) b))
-        (t (setf (aref *ipu-mb8* *ipu-pos*) b))))
+        (3 (setf (aref *ipu-mb8* *ipu-pos*) b))
+        (t (setf (aref *ipu-rgb* *ipu-pos*) b))))
     (ipu-advance 8)
     (setq *ipu-pos* (+ *ipu-pos* 1)))
   t)
@@ -670,7 +678,7 @@
     (unless (ipu-fill 32) (return-from ipu-bdec nil)))
   t)
 
-;;; ---- CSC: macroblocks of 8-bit YCbCr to RGB -------------------------------------------------------
+;;; ---- CSC and PACK: macroblocks of 8-bit YCbCr to RGB, of RGB to fewer bits ------------------------
 
 (declaim (type (simple-array (unsigned-byte 8) (384)) *ipu-mb8*)
          (type (simple-array (unsigned-byte 8) (1024)) *ipu-rgb*)
@@ -678,10 +686,11 @@
          (type (unsigned-byte 32) *ipu-index*))
 (defparameter *ipu-mb8* (make-array 384 :element-type '(unsigned-byte 8) :initial-element 0)) ; Y 16 x 16, Cb, Cr
 (defparameter *ipu-rgb* (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0)) ; R G B A, row by row
+                                        ; (CSC's output, PACK's input)
 ;; what the dither adds to a pixel's R, G and B by its row and column, each modulo 4
 (defparameter *ipu-dither*
   (make-array 16 :element-type '(signed-byte 32) :initial-contents '(-4 0 -3 1  2 -2 3 -1  -3 1 -4 0  3 -1 2 -2)))
-(defparameter *ipu-index* 0)            ; the macroblocks CSC has done
+(defparameter *ipu-index* 0)            ; the macroblocks CSC or PACK has done
 
 (defun ipu-csc-mb ()
   "*IPU-MB8* to *IPU-RGB*, a chroma sample for each 2 x 2 pixels, alpha 80h; then SETTH's thresholds: a pixel
@@ -724,21 +733,55 @@
               (aref *ipu-out* (+ (ash at -1) 1)) (ldb (byte 8 8) v)))))
   nil)
 
+(defun ipu-indx4-out ()
+  "*IPU-OUT*'s 16-bit pixels (IPU-RGB16-OUT's) as the index of SETVQ's colour nearest to each, by the sum of the
+   squares of R's, G's and B's differences, the first of equal ones: 4 bits a pixel, two a byte, the left pixel's
+   in the low bits, into *IPU-OUT*'s first 128 bytes. Byte K takes pixels 2K and 2K + 1, bytes 4K to 4K + 3,
+   which no byte before it has been written over"
+  (dotimes (k 128)
+    (let ((two 0))
+      (declare (type (unsigned-byte 32) two))
+      (dotimes (h 2)
+        (let* ((p (+ (* 2 k) h))
+               (v (logior (aref *ipu-out* (* 2 p)) (ash (aref *ipu-out* (+ (* 2 p) 1)) 8)))
+               (best 0) (least #x7FFFFFFF))
+          (declare (type (unsigned-byte 32) p v best least))
+          (dotimes (c 16)
+            (let* ((w (logior (aref *ipu-vq* (* 2 c)) (ash (aref *ipu-vq* (+ (* 2 c) 1)) 8)))
+                   (dr (- (ldb (byte 5 0) v) (ldb (byte 5 0) w)))
+                   (dg (- (ldb (byte 5 5) v) (ldb (byte 5 5) w)))
+                   (db (- (ldb (byte 5 10) v) (ldb (byte 5 10) w)))
+                   (d (+ (* dr dr) (* dg dg) (* db db))))
+              (declare (type (unsigned-byte 32) w) (type (signed-byte 32) dr dg db d))
+              (when (< d least) (setq best c least d))))
+          (setq two (logior two (ash best (* 4 h))))))
+      (setf (aref *ipu-out* k) two)))
+  nil)
+
 (defun ipu-csc ()
-  "CSC goes on from where it is -> T at its end, NIL while it waits (for the stream, or for channel 3)"
-  (loop while (< *ipu-index* (ldb (byte 11 0) *ipu-cmd*)) do
-    (when (= *ipu-step* 0)
-      (unless (ipu-take-bytes 3 384) (return-from ipu-csc nil))
-      (ipu-csc-mb)
-      (if (logbitp 27 *ipu-cmd*)
-          (progn (ipu-rgb16-out (ldb (byte 1 26) *ipu-cmd*))
-                 (setq *ipu-out-n* 32))
-          (progn (dotimes (k 1024) (setf (aref *ipu-out* k) (aref *ipu-rgb* k)))
-                 (setq *ipu-out-n* 64)))
-      (setq *ipu-out-at* 0 *ipu-step* 1))
-    (ipu-out-drain)
-    (unless (= *ipu-out-n* 0) (return-from ipu-csc nil))
-    (setq *ipu-index* (+ *ipu-index* 1) *ipu-step* 0 *ipu-pos* 0))
+  "CSC or PACK goes on from where it is -> T at its end, NIL while it waits (for the stream, or for channel 3)"
+  (let ((pack (if (= (ldb (byte 4 28) *ipu-cmd*) 8) 1 0)))
+    (declare (type (unsigned-byte 32) pack))
+    (loop while (< *ipu-index* (ldb (byte 11 0) *ipu-cmd*)) do
+      (when (= *ipu-step* 0)
+        (if (= pack 1)
+            (unless (ipu-take-bytes 4 1024) (return-from ipu-csc nil))
+            (progn (unless (ipu-take-bytes 3 384) (return-from ipu-csc nil))
+                   (ipu-csc-mb)))
+        (cond ((logbitp 27 *ipu-cmd*)
+               (ipu-rgb16-out (ldb (byte 1 26) *ipu-cmd*))
+               (setq *ipu-out-n* 32))
+              ((= pack 1)
+               (ipu-rgb16-out (ldb (byte 1 26) *ipu-cmd*))
+               (ipu-indx4-out)
+               (setq *ipu-out-n* 8))
+              (t
+               (dotimes (k 1024) (setf (aref *ipu-out* k) (aref *ipu-rgb* k)))
+               (setq *ipu-out-n* 64)))
+        (setq *ipu-out-at* 0 *ipu-step* 1))
+      (ipu-out-drain)
+      (unless (= *ipu-out-n* 0) (return-from ipu-csc nil))
+      (setq *ipu-index* (+ *ipu-index* 1) *ipu-step* 0 *ipu-pos* 0)))
   t)
 
 ;;; ---- commands --------------------------------------------------------------------------------------
@@ -762,7 +805,7 @@
          (setq *ipu-data* (ipu-bits32) *ipu-wait* 0))
       (5 (unless (ipu-take-bytes (ldb (byte 1 27) *ipu-cmd*) 64) (return-from ipu-work nil)))
       (6 (unless (ipu-take-bytes 2 32) (return-from ipu-work nil)))
-      (7 (unless (ipu-csc) (return-from ipu-work nil)))
+      ((7 8) (unless (ipu-csc) (return-from ipu-work nil)))
       (t (unless (logbitp code *ipu-said*)
            (setq *ipu-said* (logior *ipu-said* (ash 1 code)))
            (say 0 "ipu: command " (udec code) " (IPU_CMD " (hex *ipu-cmd* 8) ") has no description here yet: the unit "
@@ -795,7 +838,7 @@
            (when (logbitp 26 v)
              (dotimes (k 3) (setf (aref *ipu-dc* k) (ash 128 (ldb (byte 2 16) *ipu-ctrl*)))))
            (dotimes (k 384) (setf (aref *ipu-mb* k) 0)))
-         (when (= code 7) (setq *ipu-step* 0 *ipu-index* 0))
+         (when (or (= code 7) (= code 8)) (setq *ipu-step* 0 *ipu-index* 0))
          (setq *ipu-busy* 1)
          (ipu-work))))
   nil)
