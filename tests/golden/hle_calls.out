@@ -81,4 +81,10 @@ ok the clock jumps to the deadline exactly
 ok the timer starts
 ok its first expiry 1001 after the clock's microsecond
 ok exception handler
+ok 600 semaphores at a time
+ok a destroyed object's place is the next one's
+lv2: no room for an object of id tag 96: the table holds 8192 objects of all kinds and all are in use; the call answers CELL_EAGAIN (said once)
+ok the 8193rd object
+ok and the next, not said again
+ok a place freed: the last id
 [exit 0]

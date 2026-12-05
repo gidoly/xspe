@@ -19,7 +19,11 @@
 
 ;;; ---- the object table ---------------------------------------------------------------------
 
-(defconstant obj-max 512)
+;; LV2 has 8192 objects of each kind (RPCS3's lv2/sys_sync.h, id_count
+;; [RPCS3], facts only). Here the kinds share one table of as many: a
+;; process that fills it gets CELL_EAGAIN, as on the console for a kind
+;; that is full, and the kit says so once (OBJ-NEW).
+(defconstant obj-max 8192)
 
 (defconstant obj-free 0)
 (defconstant obj-mutex 1)
@@ -36,32 +40,35 @@
 (defconstant obj-mcont 12)              ; a memory container (mmapper.lisp)
 (defconstant obj-kinds 13)
 
-(declaim (type (simple-array (unsigned-byte 8) (512)) *obj-kind*)
-         (type (simple-array (unsigned-byte 32) (512)) *obj-proto* *obj-attr*)
-         (type (simple-array (unsigned-byte 64) (512)) *obj-a* *obj-b* *obj-c* *obj-d* *obj-e* *obj-f*
+(declaim (type (simple-array (unsigned-byte 8) (8192)) *obj-kind*)
+         (type (simple-array (unsigned-byte 32) (8192)) *obj-proto* *obj-attr*)
+         (type (simple-array (unsigned-byte 64) (8192)) *obj-a* *obj-b* *obj-c* *obj-d* *obj-e* *obj-f*
                *obj-name* *obj-key*))
-(defparameter *obj-kind* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *obj-proto* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *obj-attr* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *obj-a* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *obj-b* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *obj-c* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *obj-d* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *obj-e* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *obj-f* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *obj-name* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *obj-key* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *obj-kind* (make-array 8192 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *obj-proto* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *obj-attr* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *obj-a* (make-array 8192 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *obj-b* (make-array 8192 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *obj-c* (make-array 8192 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *obj-d* (make-array 8192 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *obj-e* (make-array 8192 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *obj-f* (make-array 8192 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *obj-name* (make-array 8192 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *obj-key* (make-array 8192 :element-type '(unsigned-byte 64) :initial-element 0))
 
 ;; A slot serves one object after another, with the same id. Whoever keeps
 ;; an object for later (the audio server its notify queues) keeps its
 ;; serial too, the count of objects made when it was: the slot holds that
 ;; object for as long as it has that serial.
-(declaim (type (simple-array (unsigned-byte 64) (512)) *obj-serial*) (type (unsigned-byte 64) *obj-serials*))
-(defparameter *obj-serial* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
+(declaim (type (simple-array (unsigned-byte 64) (8192)) *obj-serial*) (type (unsigned-byte 64) *obj-serials*))
+(defparameter *obj-serial* (make-array 8192 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *obj-serials* 0)
+;; 1 once the kit said that the table is full
+(declaim (type (unsigned-byte 1) *obj-full-said*))
+(defparameter *obj-full-said* 0)
 
 (defun obj-reset ()
-  (setq *obj-serials* 0)
+  (setq *obj-serials* 0 *obj-full-said* 0)
   (dotimes (i obj-max)
     (setf (aref *obj-kind* i) obj-free (aref *obj-proto* i) 0 (aref *obj-attr* i) 0
           (aref *obj-a* i) 0 (aref *obj-b* i) 0 (aref *obj-c* i) 0 (aref *obj-d* i) 0
@@ -89,16 +96,21 @@
         obj-max)))
 
 (defun obj-new (kind protocol)
-  "a fresh object of KIND with PROTOCOL, all words 0 -> its slot, or OBJ-MAX when full"
+  "a fresh object of KIND with PROTOCOL, all words 0 -> its slot, or OBJ-MAX when full (said once)"
   (declare (type (unsigned-byte 8) kind) (type (unsigned-byte 32) protocol))
-  (dotimes (i obj-max obj-max)
+  (dotimes (i obj-max)
     (when (= (aref *obj-kind* i) obj-free)
       (setf (aref *obj-kind* i) kind (aref *obj-proto* i) protocol (aref *obj-attr* i) 0
             (aref *obj-a* i) 0 (aref *obj-b* i) 0 (aref *obj-c* i) 0 (aref *obj-d* i) 0
             (aref *obj-e* i) 0 (aref *obj-f* i) 0 (aref *obj-name* i) 0 (aref *obj-key* i) 0)
       (setq *obj-serials* (+ *obj-serials* 1))
       (setf (aref *obj-serial* i) *obj-serials*)
-      (return i))))
+      (return-from obj-new i)))
+  (when (= *obj-full-said* 0)
+    (setq *obj-full-said* 1)
+    (lib:say 0 "lv2: no room for an object of id tag " (hex (obj-tag kind) 2) ": the table holds " (udec obj-max)
+             " objects of all kinds and all are in use; the call answers CELL_EAGAIN (said once)"))
+  obj-max)
 
 (defun obj-delete (slot)
   (declare (type (unsigned-byte 32) slot))

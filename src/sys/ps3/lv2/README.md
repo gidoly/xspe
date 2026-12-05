@@ -118,7 +118,7 @@ PPU thread is a slot of the machinery's thread table: thread id
 blocked thread; LV2 keeps beside it, as parallel arrays (`thread.lisp`),
 the thread's `ppu` struct (`*thr-cpu*`, an array of 64 embedded structs),
 entry OPD, arguments, stack, r13, join state and exit value. LV2 objects (`sync.lisp`)
-share one table: kind, protocol, attribute and six words the kind names
+share one table of 8192 (a full table answers CELL_EAGAIN, said once): kind, protocol, attribute and six words the kind names
 with accessor macros; an id is `(tag << 24) | (slot + 1)` with LV2's tags
 (0x85 mutex, 0x86 cond, 0x88 rwlock, 0x8D event queue, 0x0E event port,
 0x95 lwmutex, 0x96 semaphore, 0x97 lwcond, 0x98 event flag, 0x11 timer).
