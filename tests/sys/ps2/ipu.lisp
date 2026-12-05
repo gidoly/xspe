@@ -36,6 +36,31 @@
 (defun d4 (off) (io-read32 (+ #x1000B400 off)))
 (defun cis4 () (ldb (byte 1 4) (io-read32 #x1000E010)))
 
+;; CSC's test macroblocks: SAMPLE of plane PLANE (0 Y, 1 Cb, 2 Cr) at row R, column C of each KIND
+(defun csc-sample (kind plane r c)
+  (case kind
+    (:ramp (case plane (0 (+ (* 16 r) c)) (1 (+ (* 32 r) (* 4 c))) (t (- 255 (+ (* 32 c) (* 4 r))))))  ; every Y
+    (:red (case plane (0 81) (1 90) (t 240)))
+    (:black-white (case plane (0 (if (< r 8) 16 235)) (t 128)))
+    (t (case plane                                    ; :bands, rows of black, grey, white and red
+         (0 (cond ((< r 4) 16) ((< r 8) 128) ((< r 12) 235) (t 81)))
+         (1 (if (< r 6) 128 90))
+         (t (if (< r 6) 128 240))))))
+
+(defun csc-ref (y cb cr)
+  "a pixel's (R G B) as [PCSX2] yuv2rgb_reference converts it, spelt with FLOOR"
+  (let ((lum (floor (* 149 (max 0 (- y 16))) 64))
+        (rcr (floor (* 204 (- cr 128)) 64)) (gcr (floor (* -104 (- cr 128)) 64))
+        (gcb (floor (* -50 (- cb 128)) 64)) (bcb (floor (* 258 (- cb 128)) 64)))
+    (flet ((pixel (v) (max 0 (min 255 (floor (+ v 1) 2)))))
+      (list (pixel (+ lum rcr)) (pixel (+ lum gcr gcb)) (pixel (+ lum bcb))))))
+
+(defun csc-bt601 (y cb cr)
+  "a pixel's (R G B) by ITU-R BT.601's equations in real numbers, rounded and kept in 0-255"
+  (let ((l (* 1.164d0 (- (max y 16) 16))) (u (- cb 128)) (v (- cr 128)))
+    (flet ((pixel (x) (max 0 (min 255 (round x)))))
+      (list (pixel (+ l (* 1.596d0 v))) (pixel (- l (* 0.813d0 v) (* 0.391d0 u))) (pixel (+ l (* 2.018d0 u)))))))
+
 (defun ipu-main ()
   (stage-reset)
   (ipu-reset)
@@ -272,9 +297,103 @@
     (io-write32 #x1000B010 #xB0280) (io-write32 #x1000B020 8) (io-write32 #x1000B000 #x100)
     (check "the channel started again: the last 8 leave, the unit free" (list (busy) (sample 320) (sample 383) (ldb (byte 4 4) (io-read32 #x10002010)))
            '(0 128 128 0)))
+  ;; CSC: macroblocks of 8-bit Y, Cb and Cr (384 bytes each) from the stream by channel 4, out by channel 3 as RGB
+  (labels ((mb-put (n kind)
+             "macroblock N of the input at #xC0000, of KIND (CSC-SAMPLE's)"
+             (let ((base (+ #xC0000 (* 384 n))))
+               (dotimes (r 16) (dotimes (c 16) (mem-write 8 (+ base (* 16 r) c) (csc-sample kind 0 r c))))
+               (dotimes (r 8)
+                 (dotimes (c 8)
+                   (mem-write 8 (+ base 256 (* 8 r) c) (csc-sample kind 1 r c))
+                   (mem-write 8 (+ base 320 (* 8 r) c) (csc-sample kind 2 r c))))))
+           (in-start (from n)
+             "channel 4 in normal mode with N macroblocks from macroblock FROM"
+             (io-write32 #x1000E010 #x10)
+             (io-write32 #x1000B410 (+ #xC0000 (* 384 from))) (io-write32 #x1000B420 (* 24 n)) (io-write32 #x1000B400 #x101))
+           (out-start (at qwc)
+             "channel 3 to #xD0000 + AT, QWC quadwords"
+             (io-write32 #x1000E010 8)
+             (io-write32 #x1000B010 (+ #xD0000 at)) (io-write32 #x1000B020 qwc) (io-write32 #x1000B000 #x100))
+           (fresh (n qwc)
+             "BCLR, the output's memory EEh, channel 4 with N macroblocks from the first, channel 3 with QWC quadwords"
+             (io-write32 #x10002000 0)
+             (dotimes (i 3072) (mem-write 8 (+ #xD0000 i) #xEE))
+             (in-start 0 n) (out-start 0 qwc)
+             (line-clear))
+           (px (n r c)
+             "pixel R C of 32-bit output macroblock N: (R G B A)"
+             (let ((a (+ #xD0000 (* 1024 n) (* 4 (+ (* 16 r) c)))))
+               (list (ram-read8 a) (ram-read8 (+ a 1)) (ram-read8 (+ a 2)) (ram-read8 (+ a 3)))))
+           (ramp (r c)
+             "pixel R C of the ramp as [PCSX2] converts it, alpha 80h"
+             (append (csc-ref (csc-sample :ramp 0 r c) (csc-sample :ramp 1 (ash r -1) (ash c -1))
+                              (csc-sample :ramp 2 (ash r -1) (ash c -1)))
+                     '(#x80)))
+           (px16 (r c) "pixel R C of 16-bit output macroblock 0" (ram-read16 (+ #xD0000 (* 2 (+ (* 16 r) c)))))
+           (d3 (off) (io-read32 (+ #x1000B000 off)))
+           (busy () (ash (io-read32 #x10002010) -31))
+           (ofc () (ldb (byte 4 4) (io-read32 #x10002010))))
+    (mb-put 0 :ramp) (mb-put 1 :red) (mb-put 2 :black-white)
+    (io-write32 #x10002000 #x90000000)                  ; SETTH 0, 0: no thresholds
+    (fresh 3 192)
+    (io-write32 #x10002000 #x70000003)
+    (check "CSC of 3 macroblocks to 32-bit pixels: the unit free, line 8; channel 3 moved 192 quadwords and ended (CIS), channel 4 its 72"
+           (list (busy) (ipu-line) (ldb (byte 1 8) (d3 0)) (d3 #x10) (ldb (byte 1 3) (io-read32 #x1000E010)) (d4 #x10) (d4 #x20))
+           '(0 1 0 #xD0C00 1 #xC0480 0))
+    (check "every pixel of the ramp is [PCSX2]'s integer conversion (spelt with FLOOR here), with the Cb and Cr of its 2 x 2, alpha 80h"
+           (loop for r below 16 always (loop for c below 16 always (equal (px 0 r c) (ramp r c))))
+           t)
+    (check "and within 2 of ITU-R BT.601's in real numbers, a Y below 16 taken as 16"
+           (loop for r below 16 always
+             (loop for c below 16 always
+               (every (lambda (got want) (<= (abs (- got want)) 2))
+                      (px 0 r c)
+                      (csc-bt601 (csc-sample :ramp 0 r c) (csc-sample :ramp 1 (ash r -1) (ash c -1))
+                                 (csc-sample :ramp 2 (ash r -1) (ash c -1))))))
+           t)
+    (check "worked by hand: the ramp's first pixel (Y 0, Cb 0, Cr 255), red, black, white"
+           (list (px 0 0 0) (px 1 5 9) (px 2 7 15) (px 2 8 0))
+           '((202 0 0 #x80) (254 0 0 #x80) (0 0 0 #x80) (255 255 255 #x80)))
+    ;; SETTH 16, 90h: black under TH0 is 0, alpha and all; grey 130 under TH1 has alpha 40h; white and red keep 80h
+    (mb-put 0 :bands)
+    (io-write32 #x10002000 #x90900010)
+    (fresh 1 64)
+    (io-write32 #x10002000 #x70000001)
+    (check "SETTH 16, 90h: black 0, alpha and all; grey 130 alpha 40h; white and red alpha 80h"
+           (list (px 0 0 0) (px 0 4 0) (px 0 8 0) (px 0 12 0)) '((0 0 0 0) (130 130 130 #x40) (255 255 255 #x80) (254 0 0 #x80)))
+    ;; 16-bit pixels (option's bit 27): R, G, B to 5 bits each, bit 15 for alpha 40h
+    (fresh 1 64)
+    (io-write32 #x10002000 #x78000001)
+    (check "16-bit pixels: 32 quadwords, the channel left with 32; black 0, grey 16 16 16 with bit 15, white 31 31 31, red 31"
+           (list (busy) (d3 #x10) (d3 #x20) (px16 0 0) (px16 4 0) (px16 8 0) (px16 12 0) (px16 15 15))
+           '(0 #xD0200 32 0 #xC210 #x7FFF #x001F #x001F))
+    ;; dithered (bit 26): by row and column modulo 4, -4 0 -3 1 / 2 -2 3 -1 / -3 1 -4 0 / 3 -1 2 -2, kept in 0-255
+    (fresh 1 64)
+    (io-write32 #x10002000 #x7C000001)
+    (check "dithered: grey 130 with -4 (twice) 15s, with +1 and +2 16s; white 255 + 1 kept 255; black 0 - 4 kept 0; red 254 + 2 kept 255"
+           (list (px16 4 0) (px16 6 2) (px16 4 3) (px16 5 0) (px16 8 3) (px16 0 0) (px16 13 0))
+           '(#xBDEF #xBDEF #xC210 #xC210 #x7FFF 0 #x001F))
+    (io-write32 #x10002000 #x90000000)
+    ;; short of what it needs: the output waits for channel 3, the next macroblock for the stream
+    (mb-put 0 :ramp)
+    (fresh 1 40)
+    (io-write32 #x10002000 #x70000002)
+    (check "CSC of 2 with channel 3 at 40 quadwords: it ended, 24 wait (OFC 8), the unit busy, no line 8; rows 0-9 out"
+           (list (ldb (byte 1 8) (d3 0)) (ofc) (busy) (ipu-line) (equal (px 0 9 15) (ramp 9 15)) (px 0 10 0))
+           '(0 8 1 0 t (#xEE #xEE #xEE #xEE)))
+    (out-start #x280 88)
+    (check "channel 3 again with 88: the first macroblock's last 24 leave; the second waits for the stream (channel 4 ended)"
+           (list (ofc) (busy) (d3 #x20) (ldb (byte 1 8) (d4 0)) (equal (px 0 15 15) (ramp 15 15)))
+           '(0 1 64 0 t))
+    (in-start 1 1)
+    (check "channel 4 with the next macroblock: converted and out, the unit free, line 8, channel 3 ended"
+           (list (busy) (ipu-line) (ldb (byte 1 8) (d3 0)) (d3 #x20) (px 1 5 9)) '(0 1 0 0 (254 0 0 #x80)))
+    (line-clear)
+    (io-write32 #x10002000 #x7000F800)
+    (check "CSC of 0 macroblocks (bits 11-15 set are not the count's): it ends at once, line 8" (list (busy) (ipu-line)) '(0 1)))
   ;; a command with no description yet: said once, the unit stays busy
-  (io-write32 #x10002000 #x70000000)
-  (io-write32 #x10002000 #x70000001)
+  (io-write32 #x10002000 #x80000000)
+  (io-write32 #x10002000 #x80000001)
   (check "a command not described yet: the unit busy" (ash (io-read32 #x10002010) -31) 1)
   nil)
 

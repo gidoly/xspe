@@ -47,6 +47,17 @@ ok the coefficient negative: -3 as 16 bits; bits that are no start code after ze
 ok field DCT: the third block (131) in the odd rows' left half, the first (128) in the even rows'
 ok a channel of 40 quadwords for the 48: it ended, 8 wait (OFC 8), the unit still busy
 ok the channel started again: the last 8 leave, the unit free
-ipu: command 7 (IPU_CMD 70000000) has no description here yet: the unit stays busy (said once for this command)
+ok CSC of 3 macroblocks to 32-bit pixels: the unit free, line 8; channel 3 moved 192 quadwords and ended (CIS), channel 4 its 72
+ok every pixel of the ramp is [PCSX2]'s integer conversion (spelt with FLOOR here), with the Cb and Cr of its 2 x 2, alpha 80h
+ok and within 2 of ITU-R BT.601's in real numbers, a Y below 16 taken as 16
+ok worked by hand: the ramp's first pixel (Y 0, Cb 0, Cr 255), red, black, white
+ok SETTH 16, 90h: black 0, alpha and all; grey 130 alpha 40h; white and red alpha 80h
+ok 16-bit pixels: 32 quadwords, the channel left with 32; black 0, grey 16 16 16 with bit 15, white 31 31 31, red 31
+ok dithered: grey 130 with -4 (twice) 15s, with +1 and +2 16s; white 255 + 1 kept 255; black 0 - 4 kept 0; red 254 + 2 kept 255
+ok CSC of 2 with channel 3 at 40 quadwords: it ended, 24 wait (OFC 8), the unit busy, no line 8; rows 0-9 out
+ok channel 3 again with 88: the first macroblock's last 24 leave; the second waits for the stream (channel 4 ended)
+ok channel 4 with the next macroblock: converted and out, the unit free, line 8, channel 3 ended
+ok CSC of 0 macroblocks (bits 11-15 set are not the count's): it ends at once, line 8
+ipu: command 8 (IPU_CMD 80000000) has no description here yet: the unit stays busy (said once for this command)
 ok a command not described yet: the unit busy
 [exit 0]
