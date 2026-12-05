@@ -249,6 +249,16 @@ file's header names its ucas sources and commit.
 * **The generic models** come from the same data (above): `generic-gpu`
   from the four GPU models as costgen reads them, `generic-cpu` from
   `xcost_get()`.
+* **Vulkan commands** (xspe's own data, not ucas's): a GPU model can also
+  price the commands that record its work. `tools/vkcost` measures them on
+  the card ([its README](../tools/vkcost/README.md)), and `fit.py` fits
+  `cost = A + B1*C1 + B2*C2 ...` in ns for each command and group, for the
+  GPU time and the CPU time. costgen reads that `fits.csv`
+  (`--vkcost tools/vkcost/results`, the `vk` of `gpu_models[]`) and writes
+  one `defvkcost` form for each command and group after the model's
+  `defcostmodel`. `rtx4090` has them, from
+  `tools/vkcost/results/rtx4090-2026-12-05` (`report.md` there gives the
+  method, the clocks and the main numbers).
 
 Regenerate with
 `cmake -S . -B build -DXSPE_REGEN=ON -DXSPE_UCAS_DIR=$HOME/ucas && cmake --build build --target cost_gen`
@@ -269,6 +279,28 @@ fresh run.
 (cost-sem-entry '((set-reg gpr rd (mem 64 (+ (reg gpr rs1) (i-imm))))))
                                       ; -> generic-cpu's :load entry, :load
 ```
+
+A GPU model's Vulkan commands (above), in ns:
+
+```lisp
+(defvkcost rtx4090 "vkCmdDraw" "trivial, blend off, depth off"
+  :gpu (:points 8 :resid 0.035 :terms ((:a 2.15903 0.0482) (:vertices 0.0301369 0.000309)
+                                        (:pixels 0.00230618 3.56e-05)))
+  :cpu (:points 8 :resid 0.027 :terms ((:a 15.8112 0.155) ...)))
+
+(cost-command-price 'rtx4090 "vkCmdDraw" :group "trivial, blend off, depth off"
+                    :counts '(:vertices 3 :pixels 0))           ; -> 2.2, the GPU ns
+(cost-command-price 'rtx4090 "vkCmdDraw" :counts '(:vertices 3)) ; no group: the median of the groups
+(cost-command-price 'rtx4090 "vkQueueSubmit" :group "empty"
+                    :counts '(:command-buffers 8) :metric :cpu) ; -> 6670.9, the CPU ns
+(cost-command-groups 'rtx4090 "vkCmdCopyBuffer")                ; -> ("src device-local" "src host-visible")
+```
+
+A term is `(category value-ns stderr-ns)`, A's category `:a`; a category
+missing from `:counts` counts 0. A command or group the model did not
+measure, or a metric it has no fit of, gives nil. The test `spirv_vkcost`
+prints some of them. The relative classes of `src/isa/vk/cost.lisp`
+(`vk-cost`, `*vk-cost-hook*`) are separate, and unchanged.
 
 **The scalar cost**: `units = round(1000 * reciprocal throughput) + round(latency)`.
 Throughput decides. Latency breaks ties at one unit per cycle (a thousandth

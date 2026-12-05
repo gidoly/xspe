@@ -59,7 +59,8 @@
     role           ; :cpu or :gpu: the *COST-CPU* or *COST-GPU* it becomes
     unit           ; :cycle :fadd
     doc props
-    (classes (make-hash-table :test 'eq)))   ; class -> ((width . cost-entry) ...)
+    (classes (make-hash-table :test 'eq))    ; class -> ((width . cost-entry) ...)
+    (commands nil))                          ; DEFVKCOST: (((command . group) gpu-fit cpu-fit) ...)
 
   (defvar *cost-models* nil "every cost model loaded, the last defined first")
   (defvar *cost-cpu* nil "the CPU host's model the build selected (XSPE_COST_CPU), a symbol")
@@ -220,3 +221,65 @@
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (register-cost-model ',name ,isa ,role ,unit ,doc ',props ',rows)
      ',name))
+
+;;;; Vulkan commands. A GPU model can also price the Vulkan commands that
+;;;; record its work, measured on the card (tools/vkcost): for each command
+;;;; and group (the pipeline, the source memory, the load and store ops ...),
+;;;; the fit cost = A + B1*C1 + B2*C2 ... in ns, of the GPU time and of the
+;;;; CPU time, as costgen writes them after the model's DEFCOSTMODEL:
+;;;;
+;;;;   (defvkcost rtx4090 "vkCmdCopyBuffer" "src device-local"
+;;;;     :gpu (:points 9 :resid 0.12 :terms ((:a 140 3.1) (:bytes 0.0024 1e-05)))
+;;;;     :cpu (:points 9 :resid 0.03 :terms ((:a 24 0.2))))
+;;;;
+;;;; A term is (category value stderr), A's category :a; :points is how many
+;;;; measured cases the fit has, :resid its worst relative residual. The
+;;;; categories are bytes, pixels, dst-pixels, vertices, draws, sets,
+;;;; color-attachments, buffer-barriers, image-barriers, groups-of-64 and
+;;;; command-buffers (tools/vkcost/fit.py).
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+
+  (defun register-command-cost (model command group gpu cpu)
+    (let ((m (find-cost-model model)) (key (cons command group)))
+      (setf (costm-commands m)
+            (append (remove key (costm-commands m) :key #'car :test #'equal)
+                    (list (list key gpu cpu))))
+      key))
+
+  (defun cost-command-groups (model command)
+    "the groups MODEL has a measured price of Vulkan COMMAND (a string) in, in its order"
+    (loop for e in (costm-commands (find-cost-model model))
+          when (string= (car (car e)) command) collect (cdr (car e))))
+
+  (defun cost-fit-price (fit counts)
+    "FIT's price at COUNTS, a plist of categories (:bytes 4096 :vertices 3): A, plus
+     each term's price times its count, 0 for a category COUNTS lacks; nil for no fit"
+    (and fit
+         (let ((sum 0))
+           (dolist (term (getf fit :terms) sum)
+             (setq sum (+ sum (* (second term)
+                                 (if (eq (first term) :a) 1 (or (getf counts (first term)) 0)))))))))
+
+  (defun cost-command-price (model command &key group counts (metric :gpu))
+    "ns of one Vulkan COMMAND (a string) under MODEL's measured fits: the GPU
+     time (METRIC :gpu) or the CPU time (:cpu), of GROUP's fit at COUNTS (see
+     COST-FIT-PRICE); with no GROUP, the median over the command's groups (the
+     pipeline or the memory not known). nil when MODEL has no price of COMMAND
+     or GROUP, or none of METRIC."
+    (let* ((m (find-cost-model model))
+           (fits (loop for e in (costm-commands m)
+                       when (and (string= (car (car e)) command)
+                                 (or (null group) (string= (cdr (car e)) group)))
+                         collect (if (eq metric :cpu) (third e) (second e))))
+           (prices (sort (remove nil (mapcar (lambda (f) (cost-fit-price f counts)) fits)) #'<))
+           (n (length prices)))
+      (cond ((zerop n) nil)
+            ((oddp n) (nth (floor n 2) prices))
+            (t (/ (+ (nth (1- (floor n 2)) prices) (nth (floor n 2) prices)) 2))))))
+
+(defmacro defvkcost (model command group &key gpu cpu)
+  "The measured price of Vulkan COMMAND in GROUP under cost model MODEL (defined
+   before it): GPU and CPU fits (see above, COST-COMMAND-PRICE)."
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (register-command-cost ',model ,command ,group ',gpu ',cpu)))

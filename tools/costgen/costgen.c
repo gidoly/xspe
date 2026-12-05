@@ -2,7 +2,7 @@
 /*
  * costgen: ucas's cost models -> xspe's Lisp cost tables.
  *
- *   costgen -u UCAS_DIR -c COMMIT --x86 DIR --spirv DIR
+ *   costgen -u UCAS_DIR -c COMMIT --x86 DIR --spirv DIR [--vkcost DIR]
  *
  * ucas (the same author's programmer CAS, GPL-3.0-or-later) prices host
  * instructions for its own code generators.  Two of its models seed
@@ -35,6 +35,12 @@
  *   per class the median of the four measured cards (generic_gpus[],
  *   write_generic_gpu()).
  *
+ * Vulkan commands: a GPU model with measured command prices (gpu_models[]'s
+ *   vk) gets them after its classes, from xspe's own tools/vkcost (its
+ *   README.md): --vkcost DIR/<vk>/fits.csv, the fit cost = A + B1*C1 + ...
+ *   of each command and group, for the GPU time and the CPU time
+ *   (write_vk_costs()).  One DEFVKCOST form for each command and group.
+ *
  * The rest of ucas is not linked: the few functions x86data.c refers to
  * for its own commands (reports, the string buffer, the parser) are stubs
  * here that are never called.
@@ -66,7 +72,7 @@ void rep_end(void) {}
 
 /* ---- utilities ---- */
 
-static const char *ucas_dir, *commit;
+static const char *ucas_dir, *commit, *vkcost_dir;
 
 static void
 die(const char *fmt, ...)
@@ -604,6 +610,7 @@ struct gpu_model {
 	const char *results;	/* the report: "## Every test", "lat" */
 	const char *what;	/* the file's title */
 	const char *doc;
+	const char *vk;		/* its Vulkan command prices: --vkcost DIR/<vk>/fits.csv; NULL: none */
 };
 
 static const struct gpu_model gpu_models[] = {
@@ -611,7 +618,7 @@ static const struct gpu_model gpu_models[] = {
 	    "SPIR-V cost model gt1030, NVIDIA GeForce GT 1030",
 	    "NVIDIA GeForce GT 1030 (GP108, sm_61, 3 SMs, warp 32) through SPIR-V, "
 	    "measured on the card (driver 580.178.04) by ucas's tests/gt1030: issue cost "
-	    "per SPIR-V operation relative to fadd"},
+	    "per SPIR-V operation relative to fadd", NULL},
 	/* ucas's tests/rtx4090/README.md: the block "would go in as `ad102 :
 	 * sm86`", the way the measured ga104 goes in on sm86 */
 	{"rtx4090", "tests/rtx4090/results/2026-12-01.model.ucas", "rtx4090_measured", "sm86",
@@ -620,7 +627,8 @@ static const struct gpu_model gpu_models[] = {
 	    "NVIDIA GeForce RTX 4090 (AD102, sm_89, 128 SMs, warp 32) through SPIR-V, "
 	    "measured on the card (driver 621.01, Windows 11, SM clock 2775 MHz) by "
 	    "ucas's tests/gt1030 corpus (tests/rtx4090), on the prelude's sm86 for what "
-	    "the fit does not give: issue cost per SPIR-V operation relative to fadd"},
+	    "the fit does not give: issue cost per SPIR-V operation relative to fadd",
+	    "rtx4090-2026-12-05"},
 	/* the prelude's measured blocks on its estimates: `model ga104 : sm86`,
 	 * `model vangogh : rdna2` (ucas's tests/ga104, tests/vangogh) */
 	{"ga104", NULL, "ga104", NULL, "tests/ga104/results/2026-11-16/2026-11-16.md",
@@ -628,19 +636,19 @@ static const struct gpu_model gpu_models[] = {
 	    "NVIDIA GeForce RTX 3060 Ti (GA104, sm_86, warp 32) through SPIR-V, measured on "
 	    "the card (driver 620.70.06) by ucas's tests/gt1030 corpus (tests/ga104), on the "
 	    "prelude's sm86 for what the fit does not give: issue cost per SPIR-V operation "
-	    "relative to fadd"},
+	    "relative to fadd", NULL},
 	{"vangogh", NULL, "vangogh", NULL, "tests/vangogh/results/2026-11-16/2026-11-16.md",
 	    "SPIR-V cost model vangogh, AMD Steam Deck GPU",
 	    "AMD Custom GPU 0932 of the Steam Deck (VanGogh, gfx10.3 / RDNA2) through SPIR-V, "
 	    "measured on the device (RADV, Mesa 26.x) by ucas's tests/gt1030 corpus "
 	    "(tests/vangogh, the mean of two runs), on the prelude's rdna2 for what the fit "
-	    "does not give: issue cost per SPIR-V operation relative to fadd"},
+	    "does not give: issue cost per SPIR-V operation relative to fadd", NULL},
 	{"apple-m5", "tests/apple-m5/results/2026-12-04.model.ucas", "apple_m5_measured", NULL,
 	    "tests/apple-m5/results/2026-12-04.md",
 	    "SPIR-V cost model apple-m5, Apple M5 GPU",
 	    "Apple M5 (applegpu_g17g, 10-core GPU, simdgroup 32) through SPIR-V, "
 	    "measured on the device (MoltenVK 1.4.2, macOS 27.2.1) by ucas's tests/gt1030 corpus "
-	    "(tests/apple-m5): issue cost per SPIR-V operation relative to fadd"},
+	    "(tests/apple-m5): issue cost per SPIR-V operation relative to fadd", NULL},
 };
 
 /*
@@ -960,6 +968,199 @@ read_gpu_model(const struct gpu_model *g)
 	return parent;
 }
 
+/* ---- Vulkan commands (tools/vkcost) ---- */
+
+/*
+ * One field of a CSV line as Python's csv module writes it: plain, or in
+ * double quotes with "" for a quote.  *P moves past the field and its comma;
+ * the field is cut out in place.
+ */
+static char *
+csv_field(char **p)
+{
+	char *s = *p, *out, *w;
+
+	if (*s != '"') {
+		out = s;
+		while (*s && *s != ',')
+			s++;
+		if (*s == ',')
+			*s++ = 0;
+		*p = s;
+		return out;
+	}
+	out = w = ++s;
+	for (;;) {
+		if (!*s)
+			die("vkcost: an open quote in fits.csv");
+		if (*s == '"' && s[1] == '"') {
+			*w++ = '"';
+			s += 2;
+		} else if (*s == '"') {
+			s++;
+			break;
+		} else
+			*w++ = *s++;
+	}
+	*w = 0;
+	if (*s == ',')
+		s++;
+	else if (*s)
+		die("vkcost: text after a quoted field in fits.csv");
+	*p = s;
+	return out;
+}
+
+struct vk_row {
+	char *metric, *command, *group, *param, *value, *err, *points, *resid;
+	int line, done;
+};
+
+/* by command, then group, then the order of fits.csv (A first in each fit) */
+static int
+vk_row_cmp(const void *a, const void *b)
+{
+	const struct vk_row *x = a, *y = b;
+	int c = strcmp(x->command, y->command);
+
+	if (!c)
+		c = strcmp(x->group, y->group);
+	return c ? c : (x->line > y->line) - (x->line < y->line);
+}
+
+/* a number of fits.csv, checked: it goes into the Lisp as its text */
+static const char *
+vk_num(const char *s, const char *what)
+{
+	char *end;
+	double v = strtod(s, &end);
+
+	if (end == s || *end || !isfinite(v))
+		die("vkcost: %s is \"%s\", not a finite number", what, s);
+	return s;
+}
+
+/* "groups of 64" -> ":groups-of-64", "A" -> ":a" */
+static void
+vk_key(FILE *f, const char *s)
+{
+	fputc(':', f);
+	for (; *s; s++)
+		fputc(*s == ' ' || *s == '_' ? '-' : tolower((unsigned char)*s), f);
+}
+
+/*
+ * The fit of the command and group of row FIRST in metric M0 or M1:
+ * (:points N :resid R :terms ((:a VALUE STDERR) (:bytes VALUE STDERR) ...)),
+ * nil when the group has none.
+ */
+static void
+vk_fit(FILE *f, struct vk_row *r, int n, int first, const char *m0, const char *m1)
+{
+	int i, any = 0;
+
+	for (i = first; i < n; i++) {
+		if (strcmp(r[i].command, r[first].command) || strcmp(r[i].group, r[first].group) ||
+		    (strcmp(r[i].metric, m0) && (!m1 || strcmp(r[i].metric, m1))))
+			continue;
+		if (!any)
+			fprintf(f, "(:points %s :resid %s :terms (", vk_num(r[i].points, "points"),
+			    vk_num(r[i].resid, "max_rel_resid"));
+		else
+			fputc(' ', f);
+		any = 1;
+		fputc('(', f);
+		vk_key(f, r[i].param);
+		fprintf(f, " %s %s)", vk_num(r[i].value, "value_ns"),
+		    *r[i].err ? vk_num(r[i].err, "stderr_ns") : "nil");
+		r[i].done = 1;
+	}
+	fputs(any ? "))" : "nil", f);
+}
+
+/*
+ * The model's Vulkan command prices, after its DEFCOSTMODEL: for each
+ * command and group of fits.csv (tools/vkcost/fit.py), by command and
+ * group, (defvkcost MODEL "command" "group" :gpu FIT :cpu FIT): the GPU time of
+ * the metric gpu, the CPU time of cpu_record (recording) or of cpu (a
+ * call that records nothing, such as vkQueueSubmit).
+ */
+static void
+write_vk_costs(FILE *f, const struct gpu_model *g)
+{
+	char dir[4096], *text, *p, *line;
+	struct vk_row *r = NULL;
+	int n = 0, cap = 0, i;
+
+	if (!vkcost_dir)
+		die("%s: its Vulkan command prices need --vkcost DIR (xspe's tools/vkcost/results)", g->name);
+	snprintf(dir, sizeof dir, "%s/%s", vkcost_dir, g->vk);
+	text = read_file(dir, "fits.csv");
+	for (p = text; *p;) {
+		char *e = strchr(p, '\n'), *q;
+		struct vk_row *v;
+
+		line = p;
+		if (e) {
+			*e = 0;
+			p = e + 1;
+			if (e > line && e[-1] == '\r')
+				e[-1] = 0;
+		} else
+			p += strlen(p);
+		if (!*line)
+			continue;
+		if (line == text) {
+			if (strcmp(line, "metric,command,group,param,value_ns,stderr_ns,points,max_rel_resid"))
+				die("%s/fits.csv: not fit.py's header: %s", dir, line);
+			continue;
+		}
+		if (n == cap) {
+			cap = cap ? 2 * cap : 512;
+			if (!(r = realloc(r, (size_t)cap * sizeof *r)))
+				die("out of memory");
+		}
+		q = line;
+		v = &r[n++];
+		v->metric = csv_field(&q);
+		v->command = csv_field(&q);
+		v->group = csv_field(&q);
+		v->param = csv_field(&q);
+		v->value = csv_field(&q);
+		v->err = csv_field(&q);
+		v->points = csv_field(&q);
+		v->resid = csv_field(&q);
+		v->line = n;
+		v->done = 0;
+		if (*q)
+			die("%s/fits.csv: more than 8 fields: %s", dir, v->metric);
+		if (strcmp(v->metric, "gpu") && strcmp(v->metric, "cpu_record") && strcmp(v->metric, "cpu"))
+			die("%s/fits.csv: metric %s", dir, v->metric);
+	}
+	if (r)
+		qsort(r, (size_t)n, sizeof *r, vk_row_cmp);
+	fprintf(f, "\n;; Vulkan commands, measured on the card: for each command and group, the fit\n"
+	    ";; cost = A + B1*C1 + B2*C2 ... of tools/vkcost/fit.py in ns, for the GPU time (:gpu)\n"
+	    ";; and the CPU time (:cpu: the recording, or the call itself for one that records\n"
+	    ";; nothing). A term is (category value-ns stderr-ns), A's category :a; :resid is the\n"
+	    ";; worst |fit - median| / median of the group's points (core's COST-COMMAND-PRICE).\n");
+	for (i = 0; i < n; i++) {
+		if (r[i].done)
+			continue;
+		fprintf(f, "(defvkcost %s ", g->name);
+		lstr(f, r[i].command);
+		fputc(' ', f);
+		lstr(f, r[i].group);
+		fprintf(f, "\n  :gpu ");
+		vk_fit(f, r, n, i, "gpu", NULL);
+		fprintf(f, "\n  :cpu ");
+		vk_fit(f, r, n, i, "cpu_record", "cpu");
+		fprintf(f, ")\n");
+	}
+	free(r);
+	free(text);
+}
+
 static void
 write_gpu_model(const char *dir, const struct gpu_model *g)
 {
@@ -1009,6 +1210,10 @@ write_gpu_model(const char *dir, const struct gpu_model *g)
 		    ";;;; model parser). Latencies: %s,\n"
 		    ";;;; the primary tests of one operation (SM clocks a step in one warp).\n",
 		    commit, g->block, g->file, parent, g->results);
+	if (g->vk)
+		fprintf(f, ";;;; Vulkan commands: tools/vkcost/results/%s/fits.csv, xspe's own\n"
+		    ";;;; measurements on the card (tools/vkcost/README.md, report.md beside it).\n",
+		    g->vk);
 	footer_regen(f);
 	fprintf(f, ";;;;\n"
 	    ";;;; The unit is ucas's: issue cost per warp instruction relative to an fadd,\n"
@@ -1066,6 +1271,8 @@ write_gpu_model(const char *dir, const struct gpu_model *g)
 		    csrc[k] == 'd' ? ":default" : ":derived");
 	}
 	fprintf(f, "))\n");
+	if (g->vk)
+		write_vk_costs(f, g);
 	fclose(f);
 	/* kept for the generic model */
 	for (k = 0; k < NGENERIC_GPU; k++)
@@ -1234,11 +1441,13 @@ main(int argc, char **argv)
 			spirv = argv[++i];
 		else if (!strcmp(argv[i], "--core") && i + 1 < argc)
 			core = argv[++i];
+		else if (!strcmp(argv[i], "--vkcost") && i + 1 < argc)
+			vkcost_dir = argv[++i];
 		else
-			die("usage: costgen -u UCAS_DIR -c COMMIT [--x86 DIR] [--spirv DIR] [--core DIR]");
+			die("usage: costgen -u UCAS_DIR -c COMMIT [--x86 DIR] [--spirv DIR] [--core DIR] [--vkcost DIR]");
 	}
 	if (!ucas_dir || !commit)
-		die("usage: costgen -u UCAS_DIR -c COMMIT [--x86 DIR] [--spirv DIR] [--core DIR]");
+		die("usage: costgen -u UCAS_DIR -c COMMIT [--x86 DIR] [--spirv DIR] [--core DIR] [--vkcost DIR]");
 	if (x86) {
 		x86_init();
 		write_xclass(x86);

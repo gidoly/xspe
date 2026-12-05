@@ -10,6 +10,8 @@
 ;;;; model does not list follow ucas's rules (model.c model_new(), parse.c's
 ;;;; model parser). Latencies: tests/rtx4090/results/2026-12-01.md,
 ;;;; the primary tests of one operation (SM clocks a step in one warp).
+;;;; Vulkan commands: tools/vkcost/results/rtx4090-2026-12-05/fits.csv, xspe's own
+;;;; measurements on the card (tools/vkcost/README.md, report.md beside it).
 ;;;; Regenerate with cmake -DXSPE_REGEN=ON -DXSPE_UCAS_DIR=<ucas> (target cost_gen);
 ;;;; the test cost_regen checks the committed files against a fresh run.
 ;;;;
@@ -100,3 +102,594 @@
    (:sg-shuffle (:x nil 4 nil nil :inherited))
    (:sg-scan (:x nil 60.25 nil nil :inherited))
    (:sg-deriv (:x nil 3.25 nil nil :inherited))))
+
+;; Vulkan commands, measured on the card: for each command and group, the fit
+;; cost = A + B1*C1 + B2*C2 ... of tools/vkcost/fit.py in ns, for the GPU time (:gpu)
+;; and the CPU time (:cpu: the recording, or the call itself for one that records
+;; nothing). A term is (category value-ns stderr-ns), A's category :a; :resid is the
+;; worst |fit - median| / median of the group's points (core's COST-COMMAND-PRICE).
+(defvkcost rtx4090 "pair barrier+barrier" "copy 256KiB; barrier t->t; barrier color->fragment (two calls)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1925.98 1.57e+03)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 580.08 48))))
+(defvkcost rtx4090 "pair barrier+barrier" "copy 256KiB; one barrier with both (merged)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1909.38 53.2)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 461.52 12.5))))
+(defvkcost rtx4090 "pair barrier+barrier" "copy 4KiB; barrier t->t; barrier color->fragment (two calls)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 816.07 90.4)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 430.86 12.1))))
+(defvkcost rtx4090 "pair barrier+barrier" "copy 4KiB; one barrier with both (merged)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 816.86 6.5)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 319.03 1.93))))
+(defvkcost rtx4090 "pair barrier+barrier" "copy 4MiB; barrier t->t; barrier color->fragment (two calls)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 8878.02 1.42e+03)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 572.56 60.2))))
+(defvkcost rtx4090 "pair barrier+barrier" "copy 4MiB; one barrier with both (merged)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 8949.07 1.24e+03)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 466.59 38.1))))
+(defvkcost rtx4090 "pair barrier+barrier" "copy 64B; barrier t->t; barrier color->fragment (two calls)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 713.04 6.53)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 428.6 22.9))))
+(defvkcost rtx4090 "pair barrier+barrier" "copy 64B; one barrier with both (merged)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 714.87 94)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 317.96 34.8))))
+(defvkcost rtx4090 "pair barrier+barrier" "idle: barrier t->t; barrier color->fragment (two calls)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 295.76 25.7))))
+(defvkcost rtx4090 "pair barrier+barrier" "idle: one barrier with both (merged)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 203.17 21.3))))
+(defvkcost rtx4090 "pair barrier+copy" "copy 256KiB; barrier transfer->transfer"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1921.33 456)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 410.13 16.3))))
+(defvkcost rtx4090 "pair barrier+copy" "copy 4KiB; barrier transfer->transfer"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 812.84 5.75)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 246.26 13.3))))
+(defvkcost rtx4090 "pair barrier+copy" "copy 4MiB; barrier transfer->transfer"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 8887.1 7.62e+03)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 404.06 19.8))))
+(defvkcost rtx4090 "pair barrier+copy" "copy 64B; barrier transfer->transfer"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 714.89 84.9)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 247.64 32.6))))
+(defvkcost rtx4090 "pair clear+draw" "clear-image + barriers + pass(load) + draw [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3334 1.34e+03)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 1541.67 33.3))))
+(defvkcost rtx4090 "pair clear+draw" "pass(dontcare) + draw [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1193 8.81)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 605.97 23.8))))
+(defvkcost rtx4090 "pair clear+draw" "pass(load op clear) + draw [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1344 1.12e+03)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 639.56 20))))
+(defvkcost rtx4090 "pair clear+draw" "pass(load op clear), no draw [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 209.25 87.6)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 581.1 17))))
+(defvkcost rtx4090 "pair clear+draw" "pass(load) + draw [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1198 1.03e+03)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 604.47 8.67))))
+(defvkcost rtx4090 "pair clear+draw" "pass(load) + vkCmdClearAttachments + draw [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1343.75 1.09e+03)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 694.79 16.6))))
+(defvkcost rtx4090 "pair copy+copy" "one call, two regions"
+  :gpu (:points 4 :resid 0.713 :terms ((:a 18.7259 9.83) (:bytes 0.00232959 0.000926)))
+  :cpu (:points 4 :resid 0.662 :terms ((:a 61.8349 19) (:bytes 1.94461e-05 1.25e-05))))
+(defvkcost rtx4090 "pair copy+copy" "two calls, disjoint"
+  :gpu (:points 4 :resid 0.711 :terms ((:a 18.7322 9.81) (:bytes 0.00233031 0.000924)))
+  :cpu (:points 4 :resid 0.618 :terms ((:a 71.1272 20.3) (:bytes 1.8129e-05 1.17e-05))))
+(defvkcost rtx4090 "reorder copies" "copy A 256KiB; barrier; copy B 256KiB; barrier"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2774.96 39.7)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 769.68 12.6))))
+(defvkcost rtx4090 "reorder copies" "copy A 256KiB; copy B 256KiB; barrier"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2789.28 1.16e+03)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 531.3 11.6))))
+(defvkcost rtx4090 "reorder copies" "copy A 4KiB; barrier; copy B 4KiB; barrier"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 890.46 517)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 455.46 53.2))))
+(defvkcost rtx4090 "reorder copies" "copy A 4KiB; copy B 4KiB; barrier"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 893.31 391)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 287.21 22.4))))
+(defvkcost rtx4090 "reorder copies" "copy A 4MiB; barrier; copy B 4MiB; barrier"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 16760.6 2.24e+03)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 767.18 11))))
+(defvkcost rtx4090 "reorder copies" "copy A 4MiB; copy B 4MiB; barrier"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 16836.2 315)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 529.15 4.17))))
+(defvkcost rtx4090 "reorder copies" "copy A 64B; barrier; copy B 64B; barrier"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 727.13 3.93)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 465.82 51.6))))
+(defvkcost rtx4090 "reorder copies" "copy A 64B; copy B 64B; barrier"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 723.19 187)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 282.13 16))))
+(defvkcost rtx4090 "vkCmdBeginRenderPass+End" "clear/dontcare"
+  :gpu (:points 2 :resid 0.000 :terms ((:a -635.45 nil) (:color-attachments 1220.26 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 343.367 nil) (:color-attachments 81.5233 nil))))
+(defvkcost rtx4090 "vkCmdBeginRenderPass+End" "clear/store"
+  :gpu (:points 2 :resid 0.000 :terms ((:a -1124.02 nil) (:color-attachments 1335.64 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 336.983 nil) (:color-attachments 82.1067 nil))))
+(defvkcost rtx4090 "vkCmdBeginRenderPass+End" "dontcare/dontcare"
+  :gpu (:points 2 :resid 0.000 :terms ((:a 107.583 nil) (:color-attachments 359.627 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 329.98 nil) (:color-attachments 57.61 nil))))
+(defvkcost rtx4090 "vkCmdBeginRenderPass+End" "dontcare/store"
+  :gpu (:points 2 :resid 0.000 :terms ((:a 175.9 nil) (:color-attachments -37.69 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 327.863 nil) (:color-attachments 48.0067 nil))))
+(defvkcost rtx4090 "vkCmdBeginRenderPass+End" "load/dontcare"
+  :gpu (:points 2 :resid 0.000 :terms ((:a 102.99 nil) (:color-attachments 361.06 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 312.62 nil) (:color-attachments 58.68 nil))))
+(defvkcost rtx4090 "vkCmdBeginRenderPass+End" "load/store"
+  :gpu (:points 2 :resid 0.000 :terms ((:a 177.28 nil) (:color-attachments -38.04 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 320.36 nil) (:color-attachments 55.06 nil))))
+(defvkcost rtx4090 "vkCmdBeginRendering+End" "1 color rgba8 + depth d32 1024, clear/store"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 320.07 61.4)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 667.19 22.8))))
+(defvkcost rtx4090 "vkCmdBeginRendering+End" "1 color rgba8 + depth d32 1024, load/store"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 22.66 0.0602)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 552.69 36.6))))
+(defvkcost rtx4090 "vkCmdBeginRendering+End" "1 color rgba8 + depth, clear/store, +draw(3, half the target)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1342.25 185)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 737 32.1))))
+(defvkcost rtx4090 "vkCmdBeginRendering+End" "1 color rgba8 + depth, dontcare/store, +draw(3, half the target)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1195.5 6.99)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 601.42 29.3))))
+(defvkcost rtx4090 "vkCmdBeginRendering+End" "1 color rgba8 + depth, load/store, +draw(3, half the target)"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1198 316)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 604.96 2.01))))
+(defvkcost rtx4090 "vkCmdBeginRendering+End" "clear/dontcare"
+  :gpu (:points 4 :resid 0.243 :terms ((:a -465.17 277) (:color-attachments 1010.91 196)))
+  :cpu (:points 4 :resid 0.014 :terms ((:a 373.123 8.5) (:color-attachments 110.516 3.65))))
+(defvkcost rtx4090 "vkCmdBeginRendering+End" "clear/store"
+  :gpu (:points 4 :resid 0.548 :terms ((:a -382.994 385) (:color-attachments 573.816 318)))
+  :cpu (:points 4 :resid 0.015 :terms ((:a 386.293 9.76) (:color-attachments 97.0063 4.11))))
+(defvkcost rtx4090 "vkCmdBeginRendering+End" "dontcare/dontcare"
+  :gpu (:points 4 :resid 0.006 :terms ((:a -0.637869 3.21) (:color-attachments 387.683 1.92)))
+  :cpu (:points 4 :resid 0.006 :terms ((:a 366.768 3.01) (:color-attachments 79.053 1.25))))
+(defvkcost rtx4090 "vkCmdBeginRendering+End" "dontcare/store"
+  :gpu (:points 4 :resid 0.836 :terms ((:a 19.9228 16.5) (:color-attachments 1.43178 6.06)))
+  :cpu (:points 4 :resid 0.011 :terms ((:a 368.923 6.44) (:color-attachments 72.8998 2.65))))
+(defvkcost rtx4090 "vkCmdBeginRendering+End" "load/dontcare"
+  :gpu (:points 4 :resid 0.027 :terms ((:a -15.4334 17.3) (:color-attachments 399.672 10.4)))
+  :cpu (:points 4 :resid 0.025 :terms ((:a 357.524 13.9) (:color-attachments 78.1921 5.76))))
+(defvkcost rtx4090 "vkCmdBeginRendering+End" "load/store"
+  :gpu (:points 4 :resid 0.005 :terms ((:a 18.3318 0.123) (:color-attachments 1.69515 0.048)))
+  :cpu (:points 4 :resid 0.019 :terms ((:a 362.254 12) (:color-attachments 72.6681 4.93))))
+(defvkcost rtx4090 "vkCmdBeginRendering+End" "only depth d32 1024, clear/store"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 155.66 65.8)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 498.12 14.4))))
+(defvkcost rtx4090 "vkCmdBeginRendering+End" "only depth d32 1024, load/store"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 20.84 50.7)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 434.84 17.7))))
+(defvkcost rtx4090 "vkCmdBindDescriptorBuffersEXT+Offsets" "bind buffers + set offsets [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 10.29 0.219))))
+(defvkcost rtx4090 "vkCmdBindDescriptorBuffersEXT+Offsets" "bind buffers + set offsets, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4.75 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 25.52 0.378))))
+(defvkcost rtx4090 "vkCmdBindDescriptorSets" "+draw"
+  :gpu (:points 4 :resid 0.047 :terms ((:a 1.77988 0.313) (:sets 2.12073 0.157)))
+  :cpu (:points 4 :resid 0.011 :terms ((:a 35.2601 0.708) (:sets 5.04053 0.284))))
+(defvkcost rtx4090 "vkCmdBindDescriptorSets" "1 set, one dynamic UBO offset, alternate offsets [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 20.56 0.37))))
+(defvkcost rtx4090 "vkCmdBindDescriptorSets" "1 set, one dynamic UBO offset, alternate offsets, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4.62 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 35.3 0.636))))
+(defvkcost rtx4090 "vkCmdBindDescriptorSets" "alone"
+  :gpu (:points 4 :resid 0.000 :terms ((:a -5.32907e-15 4.22e-15) (:sets 2.5 2.51e-15)))
+  :cpu (:points 4 :resid 0.008 :terms ((:a 20.8102 0.243) (:sets 5.03052 0.102))))
+(defvkcost rtx4090 "vkCmdBindDescriptorSets" "compute, 1 set, alternate [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 14.16 0.219))))
+(defvkcost rtx4090 "vkCmdBindDescriptorSets" "compute, 1 set, alternate, +dispatch(1) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 159.75 9.03)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 232.1 18))))
+(defvkcost rtx4090 "vkCmdBindIndexBuffer" "uint32, alternate offsets [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1.75 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 6.74 0.15))))
+(defvkcost rtx4090 "vkCmdBindIndexBuffer" "uint32, alternate offsets, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3.75 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 21.17 0.4))))
+(defvkcost rtx4090 "vkCmdBindPipeline" "compute, same pipeline again [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 117.96 4.74))))
+(defvkcost rtx4090 "vkCmdBindPipeline" "compute, same pipeline again, +dispatch(1) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 162.75 9.46)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 387.3 12.9))))
+(defvkcost rtx4090 "vkCmdBindPipeline" "compute, switch trivial<->medium [trivial|medium]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 113.09 5.04))))
+(defvkcost rtx4090 "vkCmdBindPipeline" "compute, switch trivial<->medium, +dispatch(1) [trivial|medium]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 158.75 9.89)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 366.46 24.7))))
+(defvkcost rtx4090 "vkCmdBindPipeline" "graphics, same pipeline again [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 101.73 2.71))))
+(defvkcost rtx4090 "vkCmdBindPipeline" "graphics, same pipeline again, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2.25 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 118.41 2.96))))
+(defvkcost rtx4090 "vkCmdBindPipeline" "graphics, switch shaders trivial<->medium [trivial|medium]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 82 0.215)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 175.79 3.84))))
+(defvkcost rtx4090 "vkCmdBindPipeline" "graphics, switch shaders trivial<->medium, +draw(3, 1px) [trivial|medium]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 84 0.215)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 198.5 3.39))))
+(defvkcost rtx4090 "vkCmdBindPipeline" "graphics, switch state blend off<->on [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 75.75 0.43)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 176.34 4.71))))
+(defvkcost rtx4090 "vkCmdBindPipeline" "graphics, switch state blend off<->on, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 77.75 0.215)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 194.03 4.46))))
+(defvkcost rtx4090 "vkCmdBindPipeline" "graphics, switch state depth off<->on [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 76 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 175.5 2.6))))
+(defvkcost rtx4090 "vkCmdBindPipeline" "graphics, switch state depth off<->on, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 77.5 0.215)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 202.83 2.48))))
+(defvkcost rtx4090 "vkCmdBindVertexBuffers" "1 binding, alternate buffers [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 5.38 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 7.54 0.138))))
+(defvkcost rtx4090 "vkCmdBindVertexBuffers" "1 binding, alternate buffers, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 6.75 0.322)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 21.39 0.391))))
+(defvkcost rtx4090 "vkCmdBlitImage" "rgba16f, linear"
+  :gpu (:points 2 :resid 0.000 :terms ((:a 3223.28 nil) (:dst-pixels 0.00300691 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 332.677 nil) (:dst-pixels -2.2761e-06 nil))))
+(defvkcost rtx4090 "vkCmdBlitImage" "rgba32f, linear"
+  :gpu (:points 2 :resid 0.000 :terms ((:a 4552.69 nil) (:dst-pixels 0.00625226 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 329.9 nil) (:dst-pixels 2.97546e-06 nil))))
+(defvkcost rtx4090 "vkCmdBlitImage" "rgba8, linear"
+  :gpu (:points 2 :resid 0.000 :terms ((:a 2331.32 nil) (:dst-pixels 0.0017211 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 330.48 nil) (:dst-pixels -3.8147e-08 nil))))
+(defvkcost rtx4090 "vkCmdBlitImage" "rgba8, nearest"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2798.32 62.2)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 326.84 26.1))))
+(defvkcost rtx4090 "vkCmdBlitImage" "rgba8->rgba16f, linear"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 6297.81 2.19e+03)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 328.92 21.9))))
+(defvkcost rtx4090 "vkCmdClearAttachments" "color, in pass"
+  :gpu (:points 2 :resid 0.000 :terms ((:a 11.9642 nil) (:pixels 0.000191837 nil)))
+  :cpu (:points 2 :resid 0.000 :terms ((:a 41.2059 nil) (:pixels 9.95711e-07 nil))))
+(defvkcost rtx4090 "vkCmdClearAttachments" "depth, in pass"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 563.12 33.4)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 74.69 3.8))))
+(defvkcost rtx4090 "vkCmdClearColorImage" "color"
+  :gpu (:points 5 :resid 0.607 :terms ((:a -20.8138 51.2) (:bytes 0.000463185 0.000104)))
+  :cpu (:points 5 :resid 0.021 :terms ((:a 132.312 1.21) (:bytes 6.78251e-08 3.94e-08))))
+(defvkcost rtx4090 "vkCmdClearDepthStencilImage" "depth d32 1024x1024"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 569.77 3.95)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 137.83 21.2))))
+(defvkcost rtx4090 "vkCmdCopyBuffer" "src device-local"
+  :gpu (:points 6 :resid 0.812 :terms ((:a 10.1964 3.98) (:bytes 0.00240236 0.00067)))
+  :cpu (:points 6 :resid 0.622 :terms ((:a 38.4354 8.45) (:bytes 1.18073e-06 7.57e-07))))
+(defvkcost rtx4090 "vkCmdCopyBuffer" "src host-visible"
+  :gpu (:points 6 :resid 0.934 :terms ((:a 10.1535 5.45) (:bytes 0.00245597 0.0011)))
+  :cpu (:points 6 :resid 0.661 :terms ((:a 37.336 8.44) (:bytes 1.91553e-06 1.06e-06))))
+(defvkcost rtx4090 "vkCmdCopyBufferToImage" "rgba8, src device-local"
+  :gpu (:points 6 :resid 0.266 :terms ((:a 13.723 2.68) (:bytes 0.0151291 0.00139)))
+  :cpu (:points 6 :resid 0.030 :terms ((:a 92.2068 1.14) (:bytes 2.23007e-07 4.71e-08))))
+(defvkcost rtx4090 "vkCmdCopyBufferToImage" "rgba8, src host-visible"
+  :gpu (:points 6 :resid 0.541 :terms ((:a 12.391 5.58) (:bytes 0.0171062 0.00347)))
+  :cpu (:points 6 :resid 0.033 :terms ((:a 92.4112 0.843) (:bytes 7.90376e-07 4.54e-08))))
+(defvkcost rtx4090 "vkCmdDispatch" "1 group, alone (the +dispatch baseline) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 157.5 4.41)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 204.25 26.7))))
+(defvkcost rtx4090 "vkCmdDispatch" "heavy"
+  :gpu (:points 4 :resid 0.186 :terms ((:a 189.794 32.3) (:groups-of-64 4.06889 0.481)))
+  :cpu (:points 4 :resid 0.222 :terms ((:a 216.646 22.5) (:groups-of-64 -0.000400938 0.00263))))
+(defvkcost rtx4090 "vkCmdDispatch" "medium"
+  :gpu (:points 4 :resid 0.180 :terms ((:a 191.584 23.6) (:groups-of-64 0.523109 0.0702)))
+  :cpu (:points 4 :resid 0.017 :terms ((:a 228.025 2) (:groups-of-64 0.00220419 0.000271))))
+(defvkcost rtx4090 "vkCmdDispatch" "trivial"
+  :gpu (:points 4 :resid 0.192 :terms ((:a 175.739 26.6) (:groups-of-64 0.530785 0.0852)))
+  :cpu (:points 4 :resid 0.093 :terms ((:a 207.78 9.66) (:groups-of-64 0.000598903 0.00121))))
+(defvkcost rtx4090 "vkCmdDispatchIndirect" "64 groups of 64 [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 260.25 4.2e+03)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 234.8 42.4))))
+(defvkcost rtx4090 "vkCmdDraw" "3 vertices, 1px, alone (the +draw baseline) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2.25 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 15.92 0.288))))
+(defvkcost rtx4090 "vkCmdDraw" "3 vertices, 1px, alone (the +draw baseline) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2.25 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 15.89 0.279))))
+(defvkcost rtx4090 "vkCmdDraw" "heavy, blend off, depth off"
+  :gpu (:points 8 :resid 0.434 :terms ((:a 2.15373 0.58) (:vertices 0.0312015 0.00447) (:pixels 0.0881561 0.0128)))
+  :cpu (:points 8 :resid 0.009 :terms ((:a 16.0143 0.0615) (:vertices 3.02653e-07 9.16e-08) (:pixels 8.14272e-07 1.54e-07))))
+(defvkcost rtx4090 "vkCmdDraw" "heavy, blend off, depth on"
+  :gpu (:points 8 :resid 0.436 :terms ((:a 2.1534 0.584) (:vertices 0.0312726 0.00451) (:pixels 0.0881922 0.0129)))
+  :cpu (:points 8 :resid 0.037 :terms ((:a 15.636 0.196) (:vertices 5.71851e-07 2.98e-07) (:pixels 1.28028e-06 4.96e-07))))
+(defvkcost rtx4090 "vkCmdDraw" "heavy, blend on, depth off"
+  :gpu (:points 8 :resid 0.435 :terms ((:a 2.15339 0.584) (:vertices 0.0312735 0.00452) (:pixels 0.0881657 0.0129)))
+  :cpu (:points 8 :resid 0.013 :terms ((:a 16.0394 0.0745) (:vertices 3.16864e-07 1.11e-07) (:pixels 6.86419e-07 1.85e-07))))
+(defvkcost rtx4090 "vkCmdDraw" "heavy, blend on, depth on"
+  :gpu (:points 8 :resid 0.436 :terms ((:a 2.15343 0.581) (:vertices 0.031361 0.00451) (:pixels 0.0882627 0.0128)))
+  :cpu (:points 8 :resid 0.016 :terms ((:a 16.0248 0.0765) (:vertices 3.1179e-07 1.14e-07) (:pixels 6.70925e-07 1.9e-07))))
+(defvkcost rtx4090 "vkCmdDraw" "medium, blend off, depth off"
+  :gpu (:points 8 :resid 0.156 :terms ((:a 2.15864 0.242) (:vertices 0.0301885 0.00161) (:pixels 0.0051083 0.000373)))
+  :cpu (:points 8 :resid 0.023 :terms ((:a 15.9611 0.128) (:vertices 2.53312e-07 1.89e-07) (:pixels 4.61688e-07 3.17e-07))))
+(defvkcost rtx4090 "vkCmdDraw" "medium, blend off, depth on"
+  :gpu (:points 8 :resid 0.263 :terms ((:a 2.15716 0.327) (:vertices 0.0304318 0.00218) (:pixels 0.00538576 0.000527)))
+  :cpu (:points 8 :resid 0.024 :terms ((:a 15.9074 0.133) (:vertices 2.97505e-07 1.97e-07) (:pixels 5.64544e-07 3.3e-07))))
+(defvkcost rtx4090 "vkCmdDraw" "medium, blend on, depth off"
+  :gpu (:points 8 :resid 0.159 :terms ((:a 2.15906 0.247) (:vertices 0.0301317 0.00164) (:pixels 0.00531679 0.000396)))
+  :cpu (:points 8 :resid 0.012 :terms ((:a 16.0437 0.0706) (:vertices 2.29585e-07 1.04e-07) (:pixels 2.92892e-07 1.75e-07))))
+(defvkcost rtx4090 "vkCmdDraw" "medium, blend on, depth on"
+  :gpu (:points 8 :resid 0.199 :terms ((:a 2.15852 0.277) (:vertices 0.0302438 0.00184) (:pixels 0.00552032 0.000458)))
+  :cpu (:points 8 :resid 0.011 :terms ((:a 16.0427 0.0708) (:vertices 1.9903e-07 1.04e-07) (:pixels 3.44693e-07 1.76e-07))))
+(defvkcost rtx4090 "vkCmdDraw" "trivial, blend off, depth off"
+  :gpu (:points 8 :resid 0.035 :terms ((:a 2.15903 0.0482) (:vertices 0.0301369 0.000309) (:pixels 0.00230618 3.56e-05)))
+  :cpu (:points 8 :resid 0.027 :terms ((:a 15.8112 0.155) (:vertices 4.01466e-07 2.31e-07) (:pixels 6.06172e-07 3.87e-07))))
+(defvkcost rtx4090 "vkCmdDraw" "trivial, blend off, depth on"
+  :gpu (:points 8 :resid 0.332 :terms ((:a 2.15431 0.352) (:vertices 0.0310833 0.00232) (:pixels 0.00244453 0.000269)))
+  :cpu (:points 8 :resid 0.039 :terms ((:a 15.874 0.194) (:vertices 2.91949e-07 2.89e-07) (:pixels 7.12301e-07 4.85e-07))))
+(defvkcost rtx4090 "vkCmdDraw" "trivial, blend on, depth off"
+  :gpu (:points 8 :resid 0.024 :terms ((:a 2.15941 0.0339) (:vertices 0.0300285 0.000217) (:pixels 0.00229478 2.5e-05)))
+  :cpu (:points 8 :resid 0.019 :terms ((:a 15.9418 0.109) (:vertices 3.09992e-07 1.62e-07) (:pixels 4.53601e-07 2.71e-07))))
+(defvkcost rtx4090 "vkCmdDraw" "trivial, blend on, depth on"
+  :gpu (:points 8 :resid 0.197 :terms ((:a 2.15041 0.25) (:vertices 0.0318907 0.00169) (:pixels 0.00246084 0.000194)))
+  :cpu (:points 8 :resid 0.019 :terms ((:a 15.9244 0.125) (:vertices 3.20281e-07 1.85e-07) (:pixels 3.42491e-07 3.1e-07))))
+(defvkcost rtx4090 "vkCmdDrawIndexed" "3 vertices, 1px [trivial, blend off, depth off]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 15.52 0.301))))
+(defvkcost rtx4090 "vkCmdDrawIndexed" "98304 vertices, half the target [trivial, blend off, depth off]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4325.38 1.47e+03)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 15.95 1.29))))
+(defvkcost rtx4090 "vkCmdDrawIndexedIndirect" "1px"
+  :gpu (:points 4 :resid 0.120 :terms ((:a 8.18207 1.16) (:draws 2.08471 0.207)))
+  :cpu (:points 4 :resid 0.023 :terms ((:a 23.3418 0.343) (:draws 0.00677124 0.0105))))
+(defvkcost rtx4090 "vkCmdDrawIndexedIndirect" "half the target"
+  :gpu (:points 4 :resid 0.002 :terms ((:a -1.57234 2.27) (:draws 1199.18 1.17)))
+  :cpu (:points 4 :resid 0.003 :terms ((:a 24.4293 0.0479) (:draws 0.00966869 0.00147))))
+(defvkcost rtx4090 "vkCmdDrawIndirect" "1px"
+  :gpu (:points 4 :resid 0.132 :terms ((:a 8.42714 1.22) (:draws 1.21978 0.164)))
+  :cpu (:points 4 :resid 0.019 :terms ((:a 23.5678 0.276) (:draws 0.00598601 0.0084))))
+(defvkcost rtx4090 "vkCmdDrawIndirect" "half the target"
+  :gpu (:points 4 :resid 0.001 :terms ((:a -4.05018 1.07) (:draws 1198.12 0.552)))
+  :cpu (:points 4 :resid 0.002 :terms ((:a 24.4252 0.027) (:draws 0.012577 0.000835))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier" "buffer 256B transfer->transfer, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 154.96 9.91))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier" "buffer 64MiB transfer->compute, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 157.39 8.66))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier" "buffer 64MiB transfer->transfer, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 160.85 5.42))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier" "execution only all->all, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 154.96 3.83))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier" "image 1024 d32 depth-attachment<->shader-read, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 176.48 14.6))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier" "image 1024 rgba8 color-attachment<->shader-read, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 180.31 5.05))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier" "image 1024 rgba8 undefined->color-attachment (discard), sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 168.3 4.81))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier" "image 4096 rgba8 transfer-dst<->general, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 182.78 2.76))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier" "image 4096 rgba8 transfer-dst<->transfer-src, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 168.79 7.85))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier" "memory all->all, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1022.75 787)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 226.11 9.71))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier" "memory color-attachment->fragment, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 158.73 4.21))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier" "memory compute->compute (same stage), sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 160.62 32.4))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier" "memory compute->indirect+vertex-input, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1022.65 1.64)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 217.54 16))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier" "memory transfer->fragment, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 158.39 8.87))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier" "memory transfer->transfer (same stage), sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 161.56 1.99))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "buffer 256B transfer->transfer, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 149.17 9.82))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "buffer 64MiB transfer->compute, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 146.59 10.4))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "buffer 64MiB transfer->transfer, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 144.56 9.6))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "buffer barriers"
+  :gpu (:points 5 :resid 0.000 :terms ((:a 0 0) (:buffer-barriers 0 0)))
+  :cpu (:points 5 :resid 0.132 :terms ((:a 120.343 13.9) (:buffer-barriers 35.7197 3.67))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "execution only all->all, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 140.73 12.5))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "image 1024 d32 depth-attachment<->shader-read, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 162.84 10.7))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "image 1024 rgba8 color-attachment<->shader-read, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 162.43 7.58))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "image 1024 rgba8 undefined->color-attachment (discard), sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 154.49 1.64))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "image 4096 rgba8 transfer-dst<->general, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 162.59 10.4))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "image 4096 rgba8 transfer-dst<->transfer-src, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 154.79 10))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "image barriers"
+  :gpu (:points 3 :resid 0.000 :terms ((:a 0 0) (:image-barriers 0 0)))
+  :cpu (:points 3 :resid 0.009 :terms ((:a 93.975 2.76) (:image-barriers 68.0221 1.45))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "memory all->all, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1021.59 49)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 210.86 5.79))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "memory color-attachment->fragment, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 148.1 7.69))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "memory compute->compute (same stage), sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 147.72 4.38))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "memory compute->indirect+vertex-input, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1022.37 348)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 204.83 13.8))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "memory transfer->fragment, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 147.39 3.77))))
+(defvkcost rtx4090 "vkCmdPipelineBarrier2" "memory transfer->transfer (same stage), sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 145.97 8.34))))
+(defvkcost rtx4090 "vkCmdPushConstants" "+draw"
+  :gpu (:points 3 :resid 0.042 :terms ((:a 2.44677 0.208) (:bytes 0.0472128 0.00401)))
+  :cpu (:points 3 :resid 0.059 :terms ((:a 27.7352 2.09) (:bytes 0.0469296 0.0268))))
+(defvkcost rtx4090 "vkCmdPushConstants" "alone"
+  :gpu (:points 4 :resid 0.151 :terms ((:a 0.905111 0.16) (:bytes 0.051344 0.00699)))
+  :cpu (:points 4 :resid 0.120 :terms ((:a 13.5795 1.37) (:bytes 0.0547848 0.0232))))
+(defvkcost rtx4090 "vkCmdPushDescriptorSetKHR" "1 UBO, alternate offsets [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 13.43 0.262))))
+(defvkcost rtx4090 "vkCmdPushDescriptorSetKHR" "1 UBO, alternate offsets, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4.75 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 28.2 0.486))))
+(defvkcost rtx4090 "vkCmdSetBlendConstants" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 5.87 0.107))))
+(defvkcost rtx4090 "vkCmdSetBlendConstants" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3 0.215)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 20.74 0.494))))
+(defvkcost rtx4090 "vkCmdSetColorBlendEnableEXT" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0.75 0.0559)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 6.76 0.116))))
+(defvkcost rtx4090 "vkCmdSetColorBlendEnableEXT" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3.75 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 22.11 0.357))))
+(defvkcost rtx4090 "vkCmdSetColorWriteMaskEXT" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0.25 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 6.79 0.103))))
+(defvkcost rtx4090 "vkCmdSetColorWriteMaskEXT" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 5.75 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 21.04 0.391))))
+(defvkcost rtx4090 "vkCmdSetCullMode" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0.75 0.0559)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 7.18 0.146))))
+(defvkcost rtx4090 "vkCmdSetCullMode" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2.5 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 21.12 0.297))))
+(defvkcost rtx4090 "vkCmdSetDepthBias" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1.25 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 8.18 0.176))))
+(defvkcost rtx4090 "vkCmdSetDepthBias" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3.25 0.0559)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 23.34 0.765))))
+(defvkcost rtx4090 "vkCmdSetDepthCompareOp" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0.75 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 9.16 0.224))))
+(defvkcost rtx4090 "vkCmdSetDepthCompareOp" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3.25 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 24.71 0.477))))
+(defvkcost rtx4090 "vkCmdSetDepthTestEnable" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0.75 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 12.96 0.254))))
+(defvkcost rtx4090 "vkCmdSetDepthTestEnable" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 6.5 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 25.07 0.421))))
+(defvkcost rtx4090 "vkCmdSetDepthWriteEnable" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0.5 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 4.98 0.0731))))
+(defvkcost rtx4090 "vkCmdSetDepthWriteEnable" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 3.75 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 19.97 0.361))))
+(defvkcost rtx4090 "vkCmdSetDescriptorBufferOffsetsEXT" "offsets only, alternate [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4 0.752)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 9.62 0.219))))
+(defvkcost rtx4090 "vkCmdSetDescriptorBufferOffsetsEXT" "offsets only, alternate, +draw(3, 1px) [trivial]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4.75 0.43)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 24.05 0.413))))
+(defvkcost rtx4090 "vkCmdSetEvent/vkCmdWaitEvents" "reset, transfer->transfer, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 571.23 83)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 23.61 0.473))))
+(defvkcost rtx4090 "vkCmdSetEvent/vkCmdWaitEvents" "set+wait+reset, transfer->transfer, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1157.04 978)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 297.58 32.6))))
+(defvkcost rtx4090 "vkCmdSetEvent/vkCmdWaitEvents" "set+wait, transfer->transfer, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 571.11 182)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 244.01 17.3))))
+(defvkcost rtx4090 "vkCmdSetEvent/vkCmdWaitEvents" "set, transfer->transfer, sync1"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 571.27 200)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 23.63 0.374))))
+(defvkcost rtx4090 "vkCmdSetEvent2/vkCmdWaitEvents2" "reset, transfer->transfer, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 570.92 133)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 27.5 0.529))))
+(defvkcost rtx4090 "vkCmdSetEvent2/vkCmdWaitEvents2" "set+wait+reset, transfer->transfer, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1150.21 2.06e+03)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 303.86 16.2))))
+(defvkcost rtx4090 "vkCmdSetEvent2/vkCmdWaitEvents2" "set+wait, transfer->transfer, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 579.11 317)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 228.78 24.4))))
+(defvkcost rtx4090 "vkCmdSetEvent2/vkCmdWaitEvents2" "set, transfer->transfer, sync2"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 571.38 175)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 29.03 0.563))))
+(defvkcost rtx4090 "vkCmdSetFrontFace" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0.25 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 5.31 0.133))))
+(defvkcost rtx4090 "vkCmdSetFrontFace" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2.5 0.107)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 20.39 0.125))))
+(defvkcost rtx4090 "vkCmdSetScissor" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 0.5 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 8.45 0.219))))
+(defvkcost rtx4090 "vkCmdSetScissor" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2.5 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 23.28 0.482))))
+(defvkcost rtx4090 "vkCmdSetStencilReference" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 1.5 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 9.38 0.176))))
+(defvkcost rtx4090 "vkCmdSetStencilReference" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2.75 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 25.2 0.499))))
+(defvkcost rtx4090 "vkCmdSetViewport" "alternate values [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 2.25 0)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 19.53 0.447))))
+(defvkcost rtx4090 "vkCmdSetViewport" "alternate values, +draw(3, 1px) [trivial dynamic]"
+  :gpu (:points 1 :resid 0.000 :terms ((:a 4 0.215)))
+  :cpu (:points 1 :resid 0.000 :terms ((:a 33.94 0.722))))
+(defvkcost rtx4090 "vkGetFenceStatus" "signaled fence"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 216.9 3.8))))
+(defvkcost rtx4090 "vkGetSemaphoreCounterValue" "timeline"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 24.1 0.408))))
+(defvkcost rtx4090 "vkQueueSubmit" "empty"
+  :gpu nil
+  :cpu (:points 7 :resid 0.009 :terms ((:a 6426.27 20.4) (:command-buffers 30.5757 0.852))))
+(defvkcost rtx4090 "vkQueueSubmit" "fill64"
+  :gpu nil
+  :cpu (:points 7 :resid 0.021 :terms ((:a 6474.72 41.4) (:command-buffers 32.1554 1.74))))
+(defvkcost rtx4090 "vkQueueSubmit2" "1 command buffer empty, timeline signal"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 6643.75 306))))
+(defvkcost rtx4090 "vkQueueSubmit2" "empty"
+  :gpu nil
+  :cpu (:points 7 :resid 0.016 :terms ((:a 6503.15 36.2) (:command-buffers 27.6305 1.48))))
+(defvkcost rtx4090 "vkQueueSubmit2" "fill64"
+  :gpu nil
+  :cpu (:points 7 :resid 0.010 :terms ((:a 6512.18 22.4) (:command-buffers 28.2023 0.923))))
+(defvkcost rtx4090 "vkQueueWaitIdle" "submit+wait round trip"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 39487.5 1.6e+03))))
+(defvkcost rtx4090 "vkResetFences" "unsignaled fence"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 163.6 3.22))))
+(defvkcost rtx4090 "vkSignalSemaphore" "host signal"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 1358.15 37.1))))
+(defvkcost rtx4090 "vkWaitForFences" "signaled fence"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 228.2 6.41))))
+(defvkcost rtx4090 "vkWaitForFences" "submit+wait round trip"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 30681.2 1.36e+03))))
+(defvkcost rtx4090 "vkWaitSemaphores" "submit+wait round trip"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 33171.9 966))))
+(defvkcost rtx4090 "vkWaitSemaphores" "value reached"
+  :gpu nil
+  :cpu (:points 1 :resid 0.000 :terms ((:a 3291.05 54.9))))
