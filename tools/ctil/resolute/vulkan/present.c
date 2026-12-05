@@ -121,7 +121,7 @@ static struct {
 	uint32_t sc_count;
 	VkExtent2D sc_extent;
 	uint32_t sc_format;
-	VkSemaphore acquired, rendered;
+	VkSemaphore rendered;
 	/* window: the frame's end only copies the picture into SHOW and says so (HAND); the display's thread
 	   (show_thread) waits for the swapchain's next image, a vertical blank away, and copies SHOW to it.
 	   So nobody who ends a frame waits for the display: its caller holds the machine lock (src/sched).
@@ -133,6 +133,10 @@ static struct {
 	VkCommandPool show_pool;
 	VkCommandBuffer show_cb;
 	VkFence show_fence;
+	/* the image the swapchain gives is waited for here, on the CPU, by the display's thread: a batch that
+	   waited on the GPU for it would hold every later batch of the shared queue, and the frame's thread
+	   waits for those (frame_begin), the machine lock held */
+	VkFence acquired;
 	/* headless: the shown image and its read-back copy */
 	struct target out;
 	VkBuffer read_buf;
@@ -897,7 +901,6 @@ static int make_swapchain(void)
 	vkGetSwapchainImagesKHR(P.dev, P.swapchain, &P.sc_count, P.sc_images);
 	memset(&sem, 0, sizeof sem);
 	sem.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-	vkCreateSemaphore(P.dev, &sem, NULL, &P.acquired);
 	vkCreateSemaphore(P.dev, &sem, NULL, &P.rendered);
 	return 0;
 }
@@ -1277,10 +1280,10 @@ void CTIL_N(host_vkp_close)(void)
 		destroy_image(&P.show);
 		if (P.show_pool) {
 			vkDestroyFence(P.dev, P.show_fence, NULL);
+			vkDestroyFence(P.dev, P.acquired, NULL);
 			vkDestroyCommandPool(P.dev, P.show_pool, NULL);
 			P.show_pool = VK_NULL_HANDLE;
 		}
-		vkDestroySemaphore(P.dev, P.acquired, NULL);
 		vkDestroySemaphore(P.dev, P.rendered, NULL);
 		vkDestroySwapchainKHR(P.dev, P.swapchain, NULL);
 	}
@@ -1596,22 +1599,22 @@ static void clear_black(VkCommandBuffer cb, VkImage dst)
 #ifdef CTIL_HAVE_SDL3
 /* Show the frames handed over (host_vkp_frame_end), each when the swapchain has an image for it: that wait
    is the display's pace (FIFO), and here it holds nobody. Frames ended while one is shown are one to
-   show, the last. The swapchain and its two semaphores are this thread's alone; the queue is shared. */
+   show, the last. The swapchain, its fence and its semaphore are this thread's alone; the queue is shared. */
 static void *show_thread(void *arg)
 {
-	VkResult said = VK_SUCCESS; /* the last acquire failure said, so that a window stuck on one says it once */
+	/* the last failure said of each call, so that a window stuck on one says it once */
+	VkResult said = VK_SUCCESS, said_present = VK_SUCCESS;
 	(void)arg;
 	while (handover_take(&P.hand)) {
 		VkCommandBufferBeginInfo bi;
 		VkImageCopy c;
 		VkSubmitInfo si;
 		VkPresentInfoKHR pi;
-		VkPipelineStageFlags wait = VK_PIPELINE_STAGE_TRANSFER_BIT;
 		uint32_t index = 0;
-		VkResult r;
+		VkResult r, w;
 		/* in turns of a tenth of a second, so that a window that gives no image (minimized) still closes */
 		do
-			r = vkAcquireNextImageKHR(P.dev, P.swapchain, 100000000ull, P.acquired, VK_NULL_HANDLE, &index);
+			r = vkAcquireNextImageKHR(P.dev, P.swapchain, 100000000ull, VK_NULL_HANDLE, P.acquired, &index);
 		while ((r == VK_TIMEOUT || r == VK_NOT_READY) && !handover_stopped(&P.hand));
 		if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
 			if (r != said && r != VK_TIMEOUT && r != VK_NOT_READY)
@@ -1621,6 +1624,15 @@ static void *show_thread(void *arg)
 			continue;
 		}
 		said = VK_SUCCESS;
+		do
+			w = vkWaitForFences(P.dev, 1, &P.acquired, VK_TRUE, 100000000ull);
+		while (w == VK_TIMEOUT && !handover_stopped(&P.hand));
+		if (w != VK_SUCCESS) {
+			if (w != VK_TIMEOUT)
+				fail("vkWaitForFences of the acquired image", w);
+			break;  /* stopped with the image not given yet, or a lost device: the thread ends */
+		}
+		vkResetFences(P.dev, 1, &P.acquired);
 		memset(&bi, 0, sizeof bi);
 		bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 		bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -1643,9 +1655,6 @@ static void *show_thread(void *arg)
 		si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 		si.commandBufferCount = 1;
 		si.pCommandBuffers = &P.show_cb;
-		si.waitSemaphoreCount = 1;
-		si.pWaitSemaphores = &P.acquired;
-		si.pWaitDstStageMask = &wait;
 		si.signalSemaphoreCount = 1;
 		si.pSignalSemaphores = &P.rendered;
 		memset(&pi, 0, sizeof pi);
@@ -1657,13 +1666,16 @@ static void *show_thread(void *arg)
 		pi.pImageIndices = &index;
 		pthread_mutex_lock(&queue_lock);
 		r = vkQueueSubmit(P.queue, 1, &si, P.show_fence);
-		if (r == VK_SUCCESS)
-			vkQueuePresentKHR(P.queue, &pi);
+		w = r == VK_SUCCESS ? vkQueuePresentKHR(P.queue, &pi) : VK_SUCCESS;
 		pthread_mutex_unlock(&queue_lock);
 		if (r != VK_SUCCESS) {
 			fail("vkQueueSubmit of the shown frame", r);
 			continue;
 		}
+		if (w < 0 && w != said_present)
+			fprintf(stderr, "present: vkQueuePresentKHR failed (%d): the window shows no new frame until it "
+				"presents again\n", (int)w);
+		said_present = w < 0 ? w : VK_SUCCESS;
 		/* the command buffer is free for the next frame once this one ran */
 		vkWaitForFences(P.dev, 1, &P.show_fence, VK_TRUE, UINT64_MAX);
 		vkResetFences(P.dev, 1, &P.show_fence);
@@ -1702,6 +1714,7 @@ static int show_start(void)
 	memset(&fi, 0, sizeof fi);
 	fi.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
 	vkCreateFence(P.dev, &fi, NULL, &P.show_fence);
+	vkCreateFence(P.dev, &fi, NULL, &P.acquired);
 	handover_init(&P.hand);
 	if (pthread_create(&P.shower, NULL, show_thread, NULL) != 0) {
 		fprintf(stderr, "present: the display's thread did not start\n");
