@@ -444,14 +444,17 @@
     most))
 
 (defun spu-report ()
-  "a line per SPU in use: its state, owner tag, pc and status"
+  "a line per SPU in use: its state, owner tag, pc and status, the channel it waits on, its
+   reserved line, its pending events with their mask, its decrementer"
   (dotimes (i spu-max)
     (unless (= (aref *spu-state* i) spu-free)
       (let ((cpu (spu-cpu i)))
         (lib:say 0 "  spu " (udec i) " state " (udec (aref *spu-state* i)) " tag " (udec (aref *spu-tag* i))
                  " pc " (hex (isa.spu:spu-pc cpu) 5) " status " (hex (isa.spu:spu-status cpu) 4)
                  " channel " (udec (isa.spu:spu-wait-ch cpu)) " instructions " (udec (isa.spu:spu-insn-count cpu))
-                 " reserved line " (hex (isa.spu:spu-llr-ea cpu) 8) " (" (udec (isa.spu:spu-llr-valid cpu)) ")")))))
+                 " reserved line " (hex (isa.spu:spu-llr-ea cpu) 8) " (" (udec (isa.spu:spu-llr-valid cpu)) ")"
+                 " events " (hex (isa.spu:spu-event-stat cpu) 4) " mask " (hex (isa.spu:spu-event-mask cpu) 4)
+                 " decrementer " (hex (isa.spu:spu-dec cpu) 8))))))
 
 ;;; ---- LV2 ------------------------------------------------------------------------------------------
 
