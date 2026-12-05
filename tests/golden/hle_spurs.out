@@ -85,4 +85,13 @@ ok sys_spu_initialize, 6 raw SPUs
 ok sys_spu_initialize, 1 raw SPU
 ok spu printf callbacks kept
 ok spu printf callbacks cleared
+ok attribute 2 not aligned
+ok attribute 2: revision, priority 1 on each SPU, 8 SPUs, the rest 0
+ok a task name buffer not aligned to 16
+ok taskset 2: the instance, the argument, its size
+ok taskset 2 from the defaults: argument 0, the next workload
+ok barrier at 0
+ok barrier not aligned
+ok a barrier of 129 tasks
+ok barrier: 0, 4 to notify, its taskset, the rest 0
 [exit 0]

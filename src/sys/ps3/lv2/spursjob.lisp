@@ -42,7 +42,6 @@
 (defconstant cell_spurs_job_error_memory_size #x80410A17)
 (defconstant cell_spurs_job_error_unknown_command #x80410A18)
 (defconstant cell_spurs_job_revision_1 1)
-(defconstant cell_spurs_max_workload2 32)
 
 ;; CellSpursJobChain
 (defconstant jc-pc #x00)

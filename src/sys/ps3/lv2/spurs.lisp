@@ -64,6 +64,7 @@
 
 ;; an instance's workloads (spurswkl.lisp) and whose policy module each one's is
 (defconstant spurs-max-workload 16)
+(defconstant cell_spurs_max_workload2 32)       ; a workload id the second set of 16 still has
 (defconstant wkl-kind-none 0)
 (defconstant wkl-kind-game 1)              ; guest code, which the HLE's kernel runs (spurswkl.lisp)
 (defconstant wkl-kind-taskset 2)           ; the firmware's, which this file stands for
@@ -85,6 +86,13 @@
 (define-guest-struct cell-spurs-taskset-attribute (:pack 4)
   (revision u32) (sdk-version u32) (args u64) (priority u8 8) (max-contention u32)
   (name u32) (taskset-size u32) (enable-clear-ls s32))
+
+;; CellSpursTasksetAttribute2 (512 bytes) and CellSpursTaskset2, a taskset of 0x2900 bytes: the same
+;; layout as CellSpursTaskset to 0x1900, then the tasks' exit codes (RPCS3 Modules/cellSpurs.h)
+(define-guest-struct cell-spurs-taskset-attribute2 (:pack 8)
+  (revision u32) (name u32) (args u64) (priority u8 8) (max-contention u32) (enable-clear-ls s32)
+  (task-name-buffer u32))
+(defconstant cell-spurs-taskset2-size #x2900)
 
 ;; CellSpursTaskset: six bit sets of 128 tasks (bit 31 of word 0 is task 0),
 ;; then the instance, the argument, the workload; 48 bytes per task from 0x80
@@ -402,6 +410,45 @@
 (defhle "cellSpurs" "cellSpursCreateTaskset"
     ((spurs u32) (taskset u32) (args u64) (priority u32) (max-contention u32))
   (spurs-taskset-create spurs taskset args priority max-contention 0 cell-spurs-taskset-size 0))
+
+;; the attribute's defaults: no name or argument, priority 1 on every SPU, 8 SPUs at most
+(defhle "cellSpurs" "_cellSpursTasksetAttribute2Initialize" ((attr u32) (revision u32))
+  (cond ((= attr 0) cell_spurs_task_error_null_pointer)
+        ((/= (logand attr 7) 0) cell_spurs_task_error_align)
+        (t (guest-fill attr 512 0)
+           (guest-set cell-spurs-taskset-attribute2 revision attr revision)
+           (dotimes (i 8) (mem-write 8 (+ attr (guest-offset cell-spurs-taskset-attribute2 priority) i) 1))
+           (guest-set cell-spurs-taskset-attribute2 max-contention attr 8)
+           cell_ok)))
+
+;; a taskset of the second kind (0x2900 bytes) from ATTR, or from the defaults when ATTR is 0;
+;; the attribute's task name buffer needs 16-byte alignment
+(defhle "cellSpurs" "cellSpursCreateTaskset2" ((spurs u32) (taskset u32) (attr u32))
+  (if (= attr 0)
+      (let ((priority (spurs-scratch)))
+        (dotimes (i 8) (mem-write 8 (+ priority i) 1))
+        (spurs-taskset-create spurs taskset 0 priority 8 0 cell-spurs-taskset2-size 0))
+      (cond ((/= (logand attr 7) 0) cell_spurs_task_error_align)
+            ((/= (logand (guest-ref cell-spurs-taskset-attribute2 task-name-buffer attr) 15) 0)
+             cell_spurs_task_error_align)
+            (t (spurs-taskset-create spurs taskset (guest-ref cell-spurs-taskset-attribute2 args attr)
+                                     (+ attr (guest-offset cell-spurs-taskset-attribute2 priority))
+                                     (guest-ref cell-spurs-taskset-attribute2 max-contention attr)
+                                     (guest-ref cell-spurs-taskset-attribute2 name attr)
+                                     cell-spurs-taskset2-size
+                                     (guest-ref cell-spurs-taskset-attribute2 enable-clear-ls attr))))))
+
+;; a barrier for TOTAL tasks (1 to 128) of TASKSET. CellSpursBarrier (128 bytes): 0 at 0x00,
+;; the tasks still to notify at 0x04, its taskset at 0x34
+(defhle "cellSpurs" "cellSpursBarrierInitialize" ((taskset u32) (barrier u32) (total u32))
+  (cond ((or (= taskset 0) (= barrier 0)) cell_spurs_task_error_null_pointer)
+        ((or (/= (logand taskset 127) 0) (/= (logand barrier 127) 0)) cell_spurs_task_error_align)
+        ((or (= total 0) (> total 128)) cell_spurs_task_error_inval)
+        ((>= (mem-read 32 (+ taskset ts-wid)) cell_spurs_max_workload2) cell_spurs_task_error_inval)
+        (t (guest-fill barrier 128 0)
+           (mem-write 32 (+ barrier 4) total)
+           (mem-write 32 (+ barrier #x34) taskset)
+           cell_ok)))
 
 (defun spurs-taskset-live-p (ts)
   "T while a task of taskset slot TS has not exited"
