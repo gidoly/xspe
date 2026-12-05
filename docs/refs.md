@@ -356,10 +356,14 @@ they belong to.
   and what a reset keeps, BCLR, the bit position and the buffer of two
   quadwords), `IPU_Fifo.cpp` (the input FIFO: when it asks the channel
   for data), `IPUdma.cpp` (the toIPU channel, a chain taken up again),
-  `IPU_MultiISA.cpp` (FDEC, VDEC and what it reads back, SETIQ, SETVQ)
-  and `mpeg2_vlc.h` (its code tables, against which the file's rows,
-  written from ISO/IEC 13818-2 Annex B, were checked). Where the file
-  differs (IPU_TOP read as [PS2TEK] has it) it says so.
+  `IPU_MultiISA.cpp` (FDEC, VDEC and what it reads back, SETIQ, SETVQ,
+  BDEC's macroblock and blocks, the inverse DCT, IDEC's slice, CSC, PACK
+  and its nearest colour), `yuv2rgb.cpp` (the integer steps of the
+  conversion to RGB), `IPUdither.cpp` (the dither) and `mpeg2_vlc.h`
+  (its code tables, against which the file's rows, written from ISO/IEC
+  13818-2 Annex B, were checked). Where the file differs (IPU_TOP read
+  as [PS2TEK] has it, IDEC's quantiser step as [PLAY] takes it) it says
+  so.
 - **[GSUM]** Sony Computer Entertainment Inc. *GS User's Manual*
   (PlayStation 2 developer documentation): the GS's registers, local
   memory, drawing and transfers. *Version not pinned (not on the
@@ -1953,7 +1957,9 @@ code is never translated or copied. Cite the file and the commit.
   `Source/SifDefs.h` (the SIF command protocol), `Source/iop/Iop_Cdvdfsv.cpp`,
   `Iop_FileIoHandler1000.cpp`, `Iop_Loadcore.cpp` (the RPC servers);
   `Iop_Timrman.cpp`, `Iop_Modload.cpp`, `Iop_Cdvdman.cpp`, `IopBios.cpp`
-  (the IOP kernel's libraries, where [PS2SDK]'s reading is in doubt).
+  (the IOP kernel's libraries, where [PS2SDK]'s reading is in doubt);
+  `Source/ee/IPU.cpp` (IDEC's steps and its quantiser step taken as a
+  code: src/sys/ps2/ipu.lisp).
 - **[PS2SDK]** ps2sdk, https://github.com/ps2dev/ps2sdk, commit
   `ed66925bd24ad521c3e5b2ccf94e968867a4e5a6` (AFL-2.0 / BSD): headers
   and sources read for facts: `ee/kernel/include/syscallnr.h` (syscall
