@@ -312,6 +312,10 @@ src/isa/vk        Vulkan as an ISA: commands, structs, the abstract graphics
                   state the RSX is matched against (gen/ from vk.xml)
 src/isa/mtl       Metal 4 as an ISA: SDK enums, structs, descriptors, protocol
                   selectors, family models, and build-time limits (gen/ from Metal SDK and [MTLFST])
+src/isa/dx12      Direct3D 12 as an ISA: D3D12/DXGI constants, enums, bitmasks, structs, COM
+                  commands, feature-level models (fl12_0..fl12_2), C layouts, and DXGI formats
+                  (gen/ from pinned MIT DirectX-Headers [DXHEADERS], tools/dx12gen)
+src/isa/dxbc      DirectX Bytecode (skeleton, reserved alongside DXIL)
 src/sys/ps3       the PlayStation 3: machine.cmake (its ISAs and areas), its glue,
                   main.lisp (the binary's entry, docs/run.md)
 src/sched         the thread machinery the OS HLE areas (LV2, Horizon's kernel) share: the thread table, the clock, waits,
@@ -366,7 +370,7 @@ src/run           around a machine in the emulator binary: the command line, set
                   pacing to real time; the machine's entry is src/sys/<machine>/main.lisp
 tools/ctil        the transpiler (C99): src/, lisp/prelude.lisp, resolute/
 tools/xcc          the C compiler to the C bitcode (C99), built with -DXSPE_BUILD_XCC=ON
-tools/*gen        the generators of committed Lisp (sdmgen, spvgen, vkgen, mtlgen, rvgen, costgen)
+tools/*gen        the generators of committed Lisp (sdmgen, spvgen, vkgen, mtlgen, dx12gen, rvgen, costgen)
 tests             ctest, mirroring src/ (tests/isa/ppc, tests/sys/ps3/lv2, tests/sys/ps1, ...)
 cmake             cpmutil, the dependency glue, the build's Vulkan and Metal limits
                   (vklimits, vkdevice, mtllimits, mtldevice),

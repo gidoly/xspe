@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Direct3D 12 as an ISA: registry tables, feature-level models, C layouts,
+# and DXGI format plans.
+set(dx12_dir ${CMAKE_CURRENT_LIST_DIR})
+
+# Pinned fl12_0 selection for deterministic golden tests
+set(XSPE_DX12_FL12_0 ${XSPE_DX12})
+list(TRANSFORM XSPE_DX12_FL12_0 REPLACE "/model/${XSPE_DX12_MODEL}\\.lisp$" "/model/fl12_0.lisp")
+
+# Registry tables, constants, enums, bitmasks, types, structs, commands, formats, limits
+xspe_eval_test(dx12_registry ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/registry.lisp)
+
+# Feature-level models (fl12_0, fl12_1, fl12_2) and compile-time feature folding
+xspe_eval_test(dx12_models ${XSPE_CORE}
+    ${PROJECT_SOURCE_DIR}/src/isa/dx12/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/dx12/model/fl12_0.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/dx12/model/fl12_1.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/dx12/model/fl12_2.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/dx12/registry.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/dx12/gen/limits.lisp
+    ${dx12_dir}/models.lisp)
+
+# Committed src/isa/dx12/gen against a fresh run of dx12gen
+if(XSPE_REGEN AND TARGET dx12gen AND XSPE_DX12_HEADERS_DIR)
+    add_test(NAME dx12_gen_fresh
+        COMMAND ${CMAKE_COMMAND} -DDX12GEN=$<TARGET_FILE:dx12gen> "-DARGS=${XSPE_DX12GEN_ARGS}"
+            -DHDRS=${XSPE_DX12_HEADERS_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dx12gen
+            -DREF=${PROJECT_SOURCE_DIR}/src/isa/dx12/gen -P ${dx12_dir}/regen.cmake)
+endif()
+
+# C struct layouts against the C compiler and real directx/d3d12.h:
+# the registry's own headers under XSPE_REGEN, else an installed directx/d3d12.h
+if(XSPE_DX12_HEADERS_DIR)
+    set(XSPE_DX12_INCLUDE ${XSPE_DX12_HEADERS_DIR})
+else()
+    find_path(XSPE_DX12_INCLUDE directx/d3d12.h)
+endif()
+if(XSPE_DX12_INCLUDE)
+    add_test(NAME dx12_layout
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DDXINC=${XSPE_DX12_INCLUDE} "-DINPUT=${XSPE_CORE};${XSPE_DX12_FL12_0};${dx12_dir}/layout.lisp"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dx12layout -P ${dx12_dir}/layout.cmake)
+endif()
+
+# DXGI format plans against canonical texfmt-texel values
+xspe_eval_test(dx12_fmtdiff ${XSPE_CORE} ${XSPE_RSX} ${XSPE_DX12_FL12_0} ${dx12_dir}/fmtdiff.lisp)

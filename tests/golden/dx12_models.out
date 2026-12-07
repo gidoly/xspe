@@ -1,0 +1,9 @@
+fl12_0: family=dx12 role=gpu fl=#xC000 sm=51 rbtier=2 rts=8 tex2d=16384
+fl12_1: family=dx12 role=gpu fl=#xC100 sm=51 rbtier=2 rts=8 tex2d=16384
+fl12_2: family=dx12 role=gpu fl=#xC200 sm=65 rbtier=3 rts=8 tex2d=16384
+with-model(dx12): (T T :ULTIMATE)
+fl12_0: rbt2=T rov=NIL mesh=NIL
+fl12_1: rov=T cr1=T rt11=NIL
+fl12_2: rbt3=T rt11=T mesh=T vrs2=T
+spec-features: fl12_0(rov=NIL) fl12_1(rov=T,rt=NIL) fl12_2(rt=T,eb=T)
+[exit 0]

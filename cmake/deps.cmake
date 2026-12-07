@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Dependencies, pinned in cpmfile.json and fetched through cmake/cpmutil.
 # A normal build needs none of them: what is derived from them (the Lisp of
-# src/isa/spirv/gen, src/isa/x86/gen, src/isa/vk/gen, src/isa/rv64/gen, src/isa/mips/gen, src/isa/m68k/gen,
+# src/isa/spirv/gen, src/isa/x86/gen, src/isa/vk/gen, src/isa/dx12/gen, src/isa/rv64/gen, src/isa/mips/gen, src/isa/m68k/gen,
 # src/isa/maxwell/gen, src/isa/gcdsp/gen, src/isa/r700/gen, src/isa/sm83/gen) is in the tree. XSPE_REGEN fetches the inputs so
 # the generators and their regeneration tests can run.
 include_guard(GLOBAL)
-option(XSPE_REGEN "Fetch generator inputs (SPIR-V grammar, Intel SDM, Vulkan registry and profiles, riscv-opcodes, open-gpu-doc, nvgpu, binutils, the GameCube DSP manual, AMD's R700 guide, gb-opcodes) and test the generated Lisp" OFF)
+option(XSPE_REGEN "Fetch generator inputs (SPIR-V grammar, Intel SDM, Vulkan registry and profiles, DirectX-Headers, riscv-opcodes, open-gpu-doc, nvgpu, binutils, the GameCube DSP manual, AMD's R700 guide, gb-opcodes) and test the generated Lisp" OFF)
 if(XSPE_REGEN)
     if(NOT DEFINED CPM_SOURCE_CACHE AND DEFINED ENV{CPM_SOURCE_CACHE})
         set(CPM_SOURCE_CACHE "$ENV{CPM_SOURCE_CACHE}" CACHE PATH "Directory to download CPM dependencies")
@@ -182,6 +182,12 @@ if(XSPE_REGEN)
     set(XSPE_VK_MIN_PROFILE "${Vulkan-Profiles_SOURCE_DIR}/profiles/LunarG/VP_LUNARG_minimum_requirements.json"
         CACHE INTERNAL "the Vulkan spec's minimum requirements as a profile")
     message(STATUS "Vulkan minimum requirements: ${XSPE_VK_MIN_PROFILE}")
+
+    # DirectX 12 headers and IDLs (src/isa/dx12/gen, tools/dx12gen): Microsoft DirectX-Headers (MIT)
+    AddJsonPackage(NAME directx-headers DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)
+    set(XSPE_DX12_HEADERS_DIR "${DirectX-Headers_SOURCE_DIR}/include"
+        CACHE INTERNAL "DirectX-Headers include directory")
+    message(STATUS "DirectX-Headers: ${XSPE_DX12_HEADERS_DIR}")
 
     # the RISC-V encodings (src/isa/rv64/gen, tools/rvgen)
     AddJsonPackage(NAME riscv-opcodes DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)

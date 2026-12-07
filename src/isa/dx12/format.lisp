@@ -1,0 +1,268 @@
+;;;; format.lisp - DXGI formats as core texel formats, and guest formats lowered to them.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Maps canonical src/core/texfmt.lisp formats to DXGI_FORMAT values from
+;;;; gen/formats.lisp ([DXHEADERS], [D3D12SPEC]).
+;;;;
+;;;; DXGI packed 16-bit and 32-bit formats name components LSB-to-MSB in
+;;;; [DXHEADERS] (dxgiformat.h), whereas core texfmt words list fields
+;;;; MSB-to-LSB:
+;;;;   DXGI_FORMAT_B5G6R5_UNORM    -> (16 (r 5 unorm) (g 6 unorm) (b 5 unorm))
+;;;;   DXGI_FORMAT_B5G5R5A1_UNORM  -> (16 (a 1 unorm) (r 5 unorm) (g 5 unorm) (b 5 unorm))
+;;;;   DXGI_FORMAT_B4G4R4A4_UNORM  -> (16 (a 4 unorm) (r 4 unorm) (g 4 unorm) (b 4 unorm))
+;;;;   DXGI_FORMAT_A4B4G4R4_UNORM  -> (16 (r 4 unorm) (g 4 unorm) (b 4 unorm) (a 4 unorm))
+;;;;   DXGI_FORMAT_R10G10B10A2_UNORM -> (32 (a 2 unorm) (b 10 unorm) (g 10 unorm) (r 10 unorm))
+;;;;   DXGI_FORMAT_R11G11B10_FLOAT -> (32 (b 10 ufloat) (g 11 ufloat) (r 11 ufloat))
+;;;;
+;;;; Direct3D 12 natively supports DXGI_FORMAT_D24_UNORM_S8_UINT alongside
+;;;; DXGI_FORMAT_D32_FLOAT_S8X24_UINT, DXGI_FORMAT_D32_FLOAT, and
+;;;; DXGI_FORMAT_D16_UNORM, as well as BC1-BC7 block-compressed formats.
+
+(in-package :isa.dx12)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+
+  (defun dx12-sym (name)
+    (intern (string-upcase name) :isa.dx12))
+
+  (defun dx12-intern-tree (tree)
+    (cond ((null tree) nil)
+          ((symbolp tree) (dx12-sym (symbol-name tree)))
+          ((consp tree) (cons (dx12-intern-tree (car tree)) (dx12-intern-tree (cdr tree))))
+          (t tree)))
+
+  ;; Ordinary, packed, and depth/stencil DXGI formats ->
+  ;;   (name words channels stencil-p features)
+  (defparameter *dx12-pixel-format-defs*
+    (let ((rt-flt '(:sampled :filter :color :blend :write :msaa :vertex))
+          (rt-int '(:sampled :color :write :msaa :vertex))
+          (rt-pk  '(:sampled :filter :color :blend :msaa))
+          (vtx-3  '(:sampled :vertex))
+          (depth  '(:sampled :depth :compare :msaa)))
+      (list
+        ;; 8-bit
+        (list "DXGI_FORMAT_A8_UNORM" '((8 (a 8 unorm))) '(0 0 0 a) nil '(:sampled :filter :color :blend))
+        (list "DXGI_FORMAT_R8_UNORM" '((8 (r 8 unorm))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R8_SNORM" '((8 (r 8 snorm))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R8_UINT" '((8 (r 8 uint))) nil nil rt-int)
+        (list "DXGI_FORMAT_R8_SINT" '((8 (r 8 sint))) nil nil rt-int)
+        ;; 16-bit ordinary
+        (list "DXGI_FORMAT_R16_UNORM" '((16 (r 16 unorm))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R16_SNORM" '((16 (r 16 snorm))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R16_UINT" '((16 (r 16 uint))) nil nil rt-int)
+        (list "DXGI_FORMAT_R16_SINT" '((16 (r 16 sint))) nil nil rt-int)
+        (list "DXGI_FORMAT_R16_FLOAT" '((16 (r 16 sfloat))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R8G8_UNORM" '((8 (r 8 unorm)) (8 (g 8 unorm))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R8G8_SNORM" '((8 (r 8 snorm)) (8 (g 8 snorm))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R8G8_UINT" '((8 (r 8 uint)) (8 (g 8 uint))) nil nil rt-int)
+        (list "DXGI_FORMAT_R8G8_SINT" '((8 (r 8 sint)) (8 (g 8 sint))) nil nil rt-int)
+        ;; 16-bit packed (LSB-to-MSB in DXGI -> MSB-to-LSB in core texfmt)
+        (list "DXGI_FORMAT_B5G6R5_UNORM" '((16 (r 5 unorm) (g 6 unorm) (b 5 unorm))) nil nil rt-pk)
+        (list "DXGI_FORMAT_B5G5R5A1_UNORM" '((16 (a 1 unorm) (r 5 unorm) (g 5 unorm) (b 5 unorm))) nil nil rt-pk)
+        (list "DXGI_FORMAT_B4G4R4A4_UNORM" '((16 (a 4 unorm) (r 4 unorm) (g 4 unorm) (b 4 unorm))) nil nil '(:sampled :filter))
+        (list "DXGI_FORMAT_A4B4G4R4_UNORM" '((16 (r 4 unorm) (g 4 unorm) (b 4 unorm) (a 4 unorm))) nil nil '(:sampled :filter))
+        ;; 32-bit ordinary
+        (list "DXGI_FORMAT_R32_UINT" '((32 (r 32 uint))) nil nil rt-int)
+        (list "DXGI_FORMAT_R32_SINT" '((32 (r 32 sint))) nil nil rt-int)
+        (list "DXGI_FORMAT_R32_FLOAT" '((32 (r 32 sfloat))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R16G16_UNORM" '((16 (r 16 unorm)) (16 (g 16 unorm))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R16G16_SNORM" '((16 (r 16 snorm)) (16 (g 16 snorm))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R16G16_UINT" '((16 (r 16 uint)) (16 (g 16 uint))) nil nil rt-int)
+        (list "DXGI_FORMAT_R16G16_SINT" '((16 (r 16 sint)) (16 (g 16 sint))) nil nil rt-int)
+        (list "DXGI_FORMAT_R16G16_FLOAT" '((16 (r 16 sfloat)) (16 (g 16 sfloat))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R8G8B8A8_UNORM" '((8 (r 8 unorm)) (8 (g 8 unorm)) (8 (b 8 unorm)) (8 (a 8 unorm))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R8G8B8A8_UNORM_SRGB" '((8 (r 8 srgb)) (8 (g 8 srgb)) (8 (b 8 srgb)) (8 (a 8 unorm))) nil nil '(:sampled :filter :color :blend :msaa))
+        (list "DXGI_FORMAT_R8G8B8A8_SNORM" '((8 (r 8 snorm)) (8 (g 8 snorm)) (8 (b 8 snorm)) (8 (a 8 snorm))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R8G8B8A8_UINT" '((8 (r 8 uint)) (8 (g 8 uint)) (8 (b 8 uint)) (8 (a 8 uint))) nil nil rt-int)
+        (list "DXGI_FORMAT_R8G8B8A8_SINT" '((8 (r 8 sint)) (8 (g 8 sint)) (8 (b 8 sint)) (8 (a 8 sint))) nil nil rt-int)
+        (list "DXGI_FORMAT_B8G8R8A8_UNORM" '((8 (b 8 unorm)) (8 (g 8 unorm)) (8 (r 8 unorm)) (8 (a 8 unorm))) nil nil rt-flt)
+        (list "DXGI_FORMAT_B8G8R8A8_UNORM_SRGB" '((8 (b 8 srgb)) (8 (g 8 srgb)) (8 (r 8 srgb)) (8 (a 8 unorm))) nil nil '(:sampled :filter :color :blend :msaa))
+        (list "DXGI_FORMAT_B8G8R8X8_UNORM" '((8 (b 8 unorm)) (8 (g 8 unorm)) (8 (r 8 unorm)) (8 (x 8 unorm))) '(r g b 1) nil '(:sampled :filter :color :blend :msaa))
+        (list "DXGI_FORMAT_B8G8R8X8_UNORM_SRGB" '((8 (b 8 srgb)) (8 (g 8 srgb)) (8 (r 8 srgb)) (8 (x 8 unorm))) '(r g b 1) nil '(:sampled :filter :color :blend :msaa))
+        ;; 32-bit packed
+        (list "DXGI_FORMAT_R10G10B10A2_UNORM" '((32 (a 2 unorm) (b 10 unorm) (g 10 unorm) (r 10 unorm))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R10G10B10A2_UINT" '((32 (a 2 uint) (b 10 uint) (g 10 uint) (r 10 uint))) nil nil rt-int)
+        (list "DXGI_FORMAT_R11G11B10_FLOAT" '((32 (b 10 ufloat) (g 11 ufloat) (r 11 ufloat))) nil nil '(:sampled :filter :color :blend :write :msaa))
+        ;; 64-bit ordinary
+        (list "DXGI_FORMAT_R32G32_UINT" '((32 (r 32 uint)) (32 (g 32 uint))) nil nil rt-int)
+        (list "DXGI_FORMAT_R32G32_SINT" '((32 (r 32 sint)) (32 (g 32 sint))) nil nil rt-int)
+        (list "DXGI_FORMAT_R32G32_FLOAT" '((32 (r 32 sfloat)) (32 (g 32 sfloat))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R16G16B16A16_UNORM" '((16 (r 16 unorm)) (16 (g 16 unorm)) (16 (b 16 unorm)) (16 (a 16 unorm))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R16G16B16A16_SNORM" '((16 (r 16 snorm)) (16 (g 16 snorm)) (16 (b 16 snorm)) (16 (a 16 snorm))) nil nil rt-flt)
+        (list "DXGI_FORMAT_R16G16B16A16_UINT" '((16 (r 16 uint)) (16 (g 16 uint)) (16 (b 16 uint)) (16 (a 16 uint))) nil nil rt-int)
+        (list "DXGI_FORMAT_R16G16B16A16_SINT" '((16 (r 16 sint)) (16 (g 16 sint)) (16 (b 16 sint)) (16 (a 16 sint))) nil nil rt-int)
+        (list "DXGI_FORMAT_R16G16B16A16_FLOAT" '((16 (r 16 sfloat)) (16 (g 16 sfloat)) (16 (b 16 sfloat)) (16 (a 16 sfloat))) nil nil rt-flt)
+        ;; 96-bit (vertex / SRV buffer)
+        (list "DXGI_FORMAT_R32G32B32_FLOAT" '((32 (r 32 sfloat)) (32 (g 32 sfloat)) (32 (b 32 sfloat))) nil nil vtx-3)
+        (list "DXGI_FORMAT_R32G32B32_UINT" '((32 (r 32 uint)) (32 (g 32 uint)) (32 (b 32 uint))) nil nil vtx-3)
+        (list "DXGI_FORMAT_R32G32B32_SINT" '((32 (r 32 sint)) (32 (g 32 sint)) (32 (b 32 sint))) nil nil vtx-3)
+        ;; 128-bit ordinary
+        (list "DXGI_FORMAT_R32G32B32A32_UINT" '((32 (r 32 uint)) (32 (g 32 uint)) (32 (b 32 uint)) (32 (a 32 uint))) nil nil rt-int)
+        (list "DXGI_FORMAT_R32G32B32A32_SINT" '((32 (r 32 sint)) (32 (g 32 sint)) (32 (b 32 sint)) (32 (a 32 sint))) nil nil rt-int)
+        (list "DXGI_FORMAT_R32G32B32A32_FLOAT" '((32 (r 32 sfloat)) (32 (g 32 sfloat)) (32 (b 32 sfloat)) (32 (a 32 sfloat))) nil nil rt-flt)
+        ;; Depth / stencil
+        (list "DXGI_FORMAT_D16_UNORM" '((16 (d 16 unorm))) '(d 0 0 1) nil depth)
+        (list "DXGI_FORMAT_D32_FLOAT" '((32 (d 32 sfloat))) '(d 0 0 1) nil depth)
+        (list "DXGI_FORMAT_D24_UNORM_S8_UINT" '((32 (x 8 unorm) (d 24 unorm))) '(d 0 0 1) t depth)
+        (list "DXGI_FORMAT_D32_FLOAT_S8X24_UINT" '((32 (d 32 sfloat)) (32 (x 32 uint))) '(d 0 0 1) t depth))))
+
+  ;; Block-compressed DXGI formats -> (name codec block channels)
+  (defparameter *dx12-compressed-format-defs*
+    '(("DXGI_FORMAT_BC1_UNORM" "BC1_RGBA" (4 4 8) (r g b a))
+      ("DXGI_FORMAT_BC1_UNORM_SRGB" "BC1_RGBA" (4 4 8) (r g b a))
+      ("DXGI_FORMAT_BC2_UNORM" "BC2" (4 4 16) (r g b a))
+      ("DXGI_FORMAT_BC2_UNORM_SRGB" "BC2" (4 4 16) (r g b a))
+      ("DXGI_FORMAT_BC3_UNORM" "BC3" (4 4 16) (r g b a))
+      ("DXGI_FORMAT_BC3_UNORM_SRGB" "BC3" (4 4 16) (r g b a))
+      ("DXGI_FORMAT_BC4_UNORM" "BC4" (4 4 8) (r 0 0 1))
+      ("DXGI_FORMAT_BC4_SNORM" "BC4_SNORM" (4 4 8) (r 0 0 1))
+      ("DXGI_FORMAT_BC5_UNORM" "BC5" (4 4 16) (r g 0 1))
+      ("DXGI_FORMAT_BC5_SNORM" "BC5_SNORM" (4 4 16) (r g 0 1))
+      ("DXGI_FORMAT_BC6H_UF16" "BC6H_UF" (4 4 16) (r g b 1))
+      ("DXGI_FORMAT_BC6H_SF16" "BC6H_SF" (4 4 16) (r g b 1))
+      ("DXGI_FORMAT_BC7_UNORM" "BC7" (4 4 16) (r g b a))
+      ("DXGI_FORMAT_BC7_UNORM_SRGB" "BC7" (4 4 16) (r g b a))))
+
+  (defun dx12-register-formats ()
+    "register DXGI formats from gen/formats.lisp as core host texel formats"
+    (dolist (f *dx12-formats*)
+      (let* ((name (car f))
+             (code (dx12-find-value name nil))
+             (comp (assoc name *dx12-compressed-format-defs* :test #'string=))
+             (plain (assoc name *dx12-pixel-format-defs* :test #'string=)))
+        (when code
+          (cond (comp
+                 (texfmt-register :name name :code code :host t
+                                  :codec (second comp) :block (third comp)
+                                  :channels (dx12-intern-tree (fourth comp))
+                                  :props (list :features '(:sampled :filter))))
+                (plain
+                 (texfmt-register :name name :code code :host t
+                                  :words (dx12-intern-tree (second plain))
+                                  :channels (and (third plain) (dx12-intern-tree (third plain)))
+                                  :props (list :features (fifth plain)
+                                               :stencil (fourth plain)))))))))
+
+  (dx12-register-formats)
+
+  (defun dx12-host-formats (feature)
+    (remove-if-not (lambda (f) (and (tf-host f) (member feature (getf (tf-props f) :features))))
+                   (reverse *texfmts*)))
+
+  (defparameter *dx12-use-features*
+    '((:texture . :sampled) (:shadow . :compare) (:vertex . :vertex) (:color . :color) (:depth . :depth)))
+
+  (defvar *dx12-plans* (make-hash-table :test 'equal) "(code . use) -> plan or :none")
+
+  (defun dx12-plan (guest use)
+    "the cheapest DXGI host plan of GUEST (a texfmt) for USE, or nil"
+    (let* ((key (cons (tf-code guest) use))
+           (p (gethash key *dx12-plans*)))
+      (if p
+          (and (not (eq p :none)) p)
+          (let* ((hosts (dx12-host-formats (cdr (assoc use *dx12-use-features*))))
+                 (swizzle (member use '(:texture :shadow :depth)))
+                 (best nil) (best-cost 0))
+            (dolist (h hosts)
+              (let ((plan (texfmt-plan guest h :swizzle swizzle)))
+                (when plan
+                  (let ((c (+ (texfmt-cost plan)
+                              (if (and (eq use :texture)
+                                       (not (member :filter (getf (tf-props h) :features))))
+                                  128 0)
+                              (if (and (eq use :depth)
+                                       (texfmt-field guest 's)
+                                       (not (getf (tf-props h) :stencil)))
+                                  256 0))))
+                    (when (or (null best) (< c best-cost))
+                      (setq best plan best-cost c))))))
+            (setf (gethash key *dx12-plans*) (or best :none))
+            best))))
+
+  (defun dx12-guest-formats (use)
+    "the guest formats that declare USE"
+    (remove-if-not (lambda (f) (and (not (tf-host f)) (member use (tf-usage f))))
+                   (reverse *texfmts*)))
+
+  (defun dx12-plan-transform (plan)
+    (let ((tr (getf plan :transform)))
+      (cond ((eq tr :copy) 0) ((eq tr :repack) 1) (t (second tr)))))
+
+  (defun dx12-swizzle-code (s)
+    (gfx-enum-code 'component-swizzle (intern (symbol-name s) :core))))
+
+;;; ---- format primitives -----------------------------------------------------------------------------
+
+(define-texfmt-texel)
+
+;;; ---- run-time format macros ------------------------------------------------------------------------
+
+(defmacro dx12-plan-case (code use fn &optional (otherwise 0))
+  "a CASE over the guest codes of USE: (funcall FN guest plan) for each that has a DXGI host plan"
+  `(case ,code
+     ,@(loop for g in (dx12-guest-formats use)
+             for p = (dx12-plan g use)
+             when p collect `(,(tf-code g) ,(funcall fn g p)))
+     (otherwise ,otherwise)))
+
+(defmacro dx12-format-of (code use)
+  "the DXGI_FORMAT that guest format CODE becomes for USE, 0 when none"
+  `(dx12-plan-case ,code ,use ,(lambda (g p) (declare (ignore g)) (tf-code (getf p :host)))))
+
+(defmacro dx12-format-transform (code use)
+  "how guest bytes become host bytes: 0 copy, 1 repack, n swap every n bytes"
+  `(dx12-plan-case ,code ,use ,(lambda (g p) (declare (ignore g)) (dx12-plan-transform p))))
+
+(defmacro dx12-format-host-bytes (code use)
+  "the bytes of a host block of guest format CODE's plan for USE"
+  `(dx12-plan-case ,code ,use ,(lambda (g p) (declare (ignore g)) (texfmt-block-bytes (getf p :host)))))
+
+(defmacro dx12-texture-channel (code c)
+  "the canonical component swizzle of the DX12 shader resource view reading channel C (0..3 = r g b a)"
+  `(dx12-plan-case ,code :texture
+                   ,(lambda (g p)
+                      (let ((s (mapcar #'dx12-swizzle-code (texfmt-swizzle g p))))
+                        `(case ,c (0 ,(first s)) (1 ,(second s)) (2 ,(third s)) (otherwise ,(fourth s)))))))
+
+(defmacro dx12-repack (code use reader writer)
+  "one block of guest format CODE converted for USE into its DXGI host format (repack plans only)"
+  `(dx12-plan-case ,code ,use
+                   ,(lambda (g p)
+                      (if (eq (getf p :transform) :repack)
+                          (texfmt-repack-form g p (lambda (n o) `(,reader ,n ,o))
+                                              (lambda (n o v) `(,writer ,n ,o ,v)))
+                          nil))
+                   nil))
+
+(defmacro dx12-srgb-format (dxgiformat)
+  "the sampled _SRGB sibling of DXGIFORMAT, 0 for none"
+  `(case ,dxgiformat
+     ,@(loop for f in *texfmts*
+             for name = (and (tf-host f) (tf-name f))
+             for srgb = (and name (concatenate 'string name "_SRGB"))
+             for sf = (and srgb (texfmt-find srgb nil))
+             when (and sf (member :sampled (getf (tf-props sf) :features)))
+               collect `(,(tf-code f) ,(tf-code sf)))
+     (otherwise 0)))
+
+(defmacro dx12-depth-format-p (dxgiformat)
+  "is DXGIFORMAT a depth or depth/stencil format?"
+  `(case ,dxgiformat
+     (,(mapcar #'dx12-find-value
+               '("DXGI_FORMAT_D16_UNORM" "DXGI_FORMAT_D32_FLOAT"
+                 "DXGI_FORMAT_D24_UNORM_S8_UINT" "DXGI_FORMAT_D32_FLOAT_S8X24_UINT"))
+      t)
+     (otherwise nil)))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun dx12-format-report (&optional (stream *standard-output*))
+    "every guest format's DXGI plan per use: host, transform, cost, view swizzle"
+    (dolist (use '(:texture :shadow :vertex :color :depth))
+      (dolist (g (dx12-guest-formats use))
+        (let ((p (dx12-plan g use)))
+          (format stream "~(~A~) ~(~A~) #x~X -> ~A~%" use (tf-name g) (tf-code g)
+                  (if p
+                      (format nil "~A ~(~S~) cost ~A~@[ swizzle ~(~{~A~^ ~}~)~]"
+                              (tf-name (getf p :host)) (getf p :transform) (texfmt-cost p)
+                              (and (member use '(:texture :shadow)) (texfmt-swizzle g p)))
+                      "none")))))))

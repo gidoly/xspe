@@ -6,6 +6,7 @@
   * [Guest: PowerPC and Cell](#guest-powerpc-and-cell)
   * [Host: x86-64, SPIR-V, Vulkan](#host-x86-64-spir-v-vulkan)
   * [Host: Metal (src/isa/mtl)](#host-metal-srcisamtl)
+  * [Host: Direct3D 12 (src/isa/dx12)](#host-direct3d-12-srcisadx12)
   * [GPU: AMD GCN (src/isa/gcn)](#gpu-amd-gcn-srcisagcn)
   * [RISC-V (src/isa/rv64, the skeleton of docs/isa.md)](#risc-v-srcisarv64-the-skeleton-of-docsisamd)
   * [MIPS (src/isa/mips: the PS1's R3000A, the PS2's R5900, the N64's VR4300 and RSP, the PSP's Allegrex)](#mips-srcisamips-the-ps1s-r3000a-the-ps2s-r5900-the-n64s-vr4300-and-rsp-the-psps-allegrex)
@@ -341,6 +342,26 @@ they belong to.
   `MTLCaptureDestinationGPUTraceDocument` for programmatic `.gputrace`
   capture via `KIT_MTL_CAPTURE` (`tools/ctil/resolute/metal/present.m`,
   `tests/isa/mtl/resolute.cmake`).
+
+### Host: Direct3D 12 (src/isa/dx12)
+
+- **[DXHEADERS]** Microsoft Corporation. *DirectX-Headers*,
+  https://github.com/microsoft/DirectX-Headers, tag `v1.621.0`, commit
+  `4f308ef5a88aa602c512e5a1bf47801db851d79c`, MIT licence (`LICENSE`;
+  pinned in `cpmfile.json` as `directx-headers`, fetched with
+  `-DXSPE_REGEN=ON`). `include/directx/{d3d12,d3dcommon,dxgiformat,dxgicommon}.idl`
+  and `include/directx/d3d12.h`: D3D12/DXGI constants, enums, bitmasks,
+  types, structs, unions, COM interface commands, and DXGI formats
+  extracted by `tools/dx12gen/dx12gen.c` into
+  `src/isa/dx12/gen/{enums,types,structs,cmds,formats,limits}.lisp`, and
+  checked against the C compiler in `tests/isa/dx12/layout.lisp`.
+- **[D3D12SPEC]** Microsoft Corporation. *Direct3D 12 Functional
+  Specification* and *Direct3D 11.3 Functional Specification*,
+  https://microsoft.github.io/DirectX-Specs/d3d/ (read 2026-12-07;
+  constants cross-checked against `[DXHEADERS]`): feature level
+  `D3D_FEATURE_LEVEL_12_0`, `12_1`, and `12_2` capabilities and resource
+  binding tiers (`src/isa/dx12/model/fl12_{0,1,2}.lisp`,
+  `src/isa/dx12/gen/limits.lisp`, `src/isa/dx12/format.lisp`).
 
 ### GPU: AMD GCN (src/isa/gcn)
 
