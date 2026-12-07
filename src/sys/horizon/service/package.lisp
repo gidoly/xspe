@@ -13,4 +13,6 @@
     ;; the results (sm.lisp, set.lisp)
     #:rc-sm-invalid-name #:rc-sm-not-registered #:rc-sm-not-allowed #:rc-set-language-out-of-range
     ;; the system's settings (set.lisp)
-    #:*set-language*))
+    #:*set-language*
+    ;; nvdrv syncpoint allocator (nvdrv.lisp)
+    #:nv-syncpt-alloc #:nv-syncpt-free))

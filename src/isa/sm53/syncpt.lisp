@@ -83,8 +83,8 @@
                (setf (aref *sp-max* id) (aref *sp-val* id)))
              (setf (aref *sp-max* id) (wrap 32 (+ (aref *sp-max* id) n))))))
 
-(defun maxwell-channel-open ()
-  "a channel: the lowest free id from +SYNCPT-FIRST+ to +CHANNELS+ - 1, its syncpoint's maximum its value -> the
+(defun maxwell-syncpt-alloc ()
+  "allocate the lowest free syncpoint id from +SYNCPT-FIRST+ to +CHANNELS+ - 1, its maximum its value -> the
    id, or 0 when none is free (said once)"
   (let ((id 0))
     (declare (type (unsigned-byte 32) id))
@@ -97,3 +97,15 @@
                "has room for " (udec +channels+) " syncpoint ids): a channel is not opened"))
         (setf (aref *sp-used* id) 1 (aref *sp-max* id) (aref *sp-val* id)))
     id))
+
+(defun maxwell-syncpt-free (id)
+  "release an allocated syncpoint id in [+SYNCPT-FIRST+, +CHANNELS+)"
+  (declare (type (unsigned-byte 32) id))
+  (when (and (>= id +syncpt-first+) (< id +channels+))
+    (setf (aref *sp-used* id) 0))
+  nil)
+
+(defun maxwell-channel-open ()
+  "a channel: the lowest free id from +SYNCPT-FIRST+ to +CHANNELS+ - 1, its syncpoint's maximum its value -> the
+   id, or 0 when none is free (said once)"
+  (maxwell-syncpt-alloc))

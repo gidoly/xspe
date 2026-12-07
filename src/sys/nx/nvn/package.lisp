@@ -9,7 +9,7 @@
 ;;;; perform all state derivation, draws, clears, copies, blits and sync.
 
 (defpackage :sys.nx.nvn
-  (:use :cl :core :lib :isa.a64 :isa.sm53 :sys.horizon.nn)
+  (:use :cl :core :lib :isa.a64 :isa.sm53 :sys.horizon.service :sys.horizon.nn)
   (:export
     ;; reset and counters (defs.lisp, emit.lisp)
     #:nvn-reset #:*nvn-refused* #:*nvn-words-written* #:*nvn-submits*

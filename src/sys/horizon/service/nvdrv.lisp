@@ -404,6 +404,16 @@
 
 ;;; ---- /dev/nvhost-gpu: a GPU channel ---------------------------------------------------------------------------
 
+(defun nv-syncpt-alloc ()
+  "allocate a syncpoint id from nvdrv/GPU's allocator -> id in [+SYNCPT-FIRST+, +CHANNELS+), or 0 when none is free"
+  (maxwell-syncpt-alloc))
+
+(defun nv-syncpt-free (id)
+  "release syncpoint ID back to nvdrv/GPU's allocator"
+  (declare (type u32 id))
+  (maxwell-syncpt-free id)
+  nil)
+
 (defun gpu-channel (fd)
   "the fd's channel, opened on first use -> its number, which is its syncpoint's id, or 0 when none is free"
   (declare (type u32 fd))

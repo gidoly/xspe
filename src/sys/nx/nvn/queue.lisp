@@ -100,8 +100,8 @@
   (declare (type (unsigned-byte 64) q builder))
   (let ((ch (maxwell-channel-open))
         (dev (nr64 (+ builder +qb-device+))))
-    (declare (type (signed-byte 32) ch) (type (unsigned-byte 64) dev))
-    (if (< ch 0)
+    (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) dev))
+    (if (= ch 0)
         (progn
           (when (nvn-refuse 6)
             (say 0 "nvn: queue initialize refused: no Maxwell channels free (all " (udec +channels+) " in use)"))
