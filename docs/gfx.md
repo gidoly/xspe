@@ -108,6 +108,27 @@ draws them in integers, as its reference rasterizer computes them; the
 registers' first values, the constants and the alpha references are the
 draw's data.
 
+The Switch's Maxwell 3D engine (src/isa/maxwell, draw.lisp, fmtgfx.lisp,
+tex.lisp) derives its state from a channel's 3D registers at each draw and
+clear: up to 8 colour targets (via `SET_CT_SELECT`) and the depth target
+(layouts `linear` or `block-linear`, `tile-mode` holding log2 of the block's
+GOBs high and deep) with the surface clip as `pass`; up to 16 viewports
+(scale/offset transform or the surface clip when off, `z-clip` as
+`depth-negative-one`, `-y` swizzle flipping `y`, window origin as
+`coordinates origin-bottom` and `origin-height`) and 16 scissors (`0..65536`
+when off); `raster` (`discard`, `depth-clamp`, `depth-clip`, `cull-mode`,
+`front-face` inverted by `flip-y`, front and back `polygon-mode`, smooth or
+aliased `line-width`, `provoking-vertex`, `point-size`, rules `vulkan`),
+`depth-bias` (enabled per front polygon mode), and `multisample`; `depth`
+(with bounds), `stencil` and two-sided or mirrored `stencil-face`, and
+`alpha-test`; `blend` (up to 8 targets, per-target or common equations,
+per-target or single write mask), `blend-constant`, and `logic-op`;
+`primitive`, up to 16 `vertex-binding`/`vertex-buffer` streams (limit on
+GM20B, size on GA10F), `vertex-attribute` 0..15 (`fmtgfx.lisp` texel formats
+with R/B swap; 16..31 counted), `index`, `program` (vertex with VertexA
+`prefix`, fragment), 90 `constant-buffer` slots (cbuf.lisp), and `texture` /
+`sampler` units from the channel's TIC/TSC pools (tex.lisp).
+
 ### Combining
 
 Vulkan's blending (`blend`: source and destination factors, an operation)

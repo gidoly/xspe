@@ -38,11 +38,14 @@ clear ch 22 aspects 6 att 0 mask 0 rgba 3F800000 3F000000 3E800000 0 depth 3F000
 clear ch 22 aspects 1 att 0 mask F rgba 3F800000 3F000000 3E800000 0 depth 3F000000 stencil 7F rect 0 0 1280 720
 draw ch 22 kind 0 count 5 instances 1 first 0 voff 0 finst 10 topology 0
 draw ch 22 kind 0 count 7 instances 1 first 0 voff 0 finst 10 topology 0
+maxwell: a topology 0x00FF is no value the class header names: using triangle-list
 maxwell: a viewport swizzle other than +x +y +z +w or +x -y +z +w: it is taken as +x +y +z +w
-maxwell: a compare function 0x0099 is no value the class header names: it is taken as ScarletNX takes it
-maxwell: a blend factor 0x4310 is no value the class header names: it is taken as ScarletNX takes it
+maxwell: a compare function 0x0099 is no value the class header names: using always
+maxwell: a stencil operation 0x0099 is no value the class header names: using zero
+maxwell: a blend operation 0x0099 is no value the class header names: using add
+maxwell: a blend factor 0x4310 is no value the class header names: using one
 maxwell: a draw with vertex attributes 16 to 31 active: the abstract state has 16
-draw ch 22 kind 0 count 3 instances 1 first 0 voff 0 finst 10 topology 0
+draw ch 22 kind 0 count 3 instances 1 first 0 voff 0 finst 10 topology 3
 state {
 rt 2
 rt 0 fmt D5 addr 100100000 pitch 5120 layout 10 tile 2
@@ -58,7 +61,7 @@ x rs back 1 point 3F800000
 rs bias 1 40000000 3FC00000 3E800000 samples 8 mask FF a2c 1 a2o 0
 ds test 1 write 1 cmp 7 alpha 1 4 3F000000
 x ds bounds 1 3E800000 3F400000
-st 1 | 0 6 2 2 80 F F0 | 1 4 5 5 1 FF 3C
+st 1 | 1 6 2 2 80 F F0 | 1 4 5 5 1 FF 3C
 bl 0 1 0 1 7 0 1 7 mask 7
 bl 1 0 2 1 0 4 8 9 mask 8
 bl 2 0 0 1 0 0 12 0 mask F
@@ -69,5 +72,80 @@ pg 800000100 800000900
 }
 maxwell: a clear of a layer other than 0, or with the stencil mask kept: the clear has no place for it
 clear ch 22 aspects 1 att 0 mask F rgba 3F800000 3F000000 3E800000 0 depth 3F000000 stencil 7F rect 0 0 1280 720
-draws 14 clears 4 render-off 4 odd 6 undrawn 5 unrun 0
+draw ch 22 kind 0 count 3 instances 1 first 0 voff 0 finst 10 topology 0
+state {
+rt 2
+rt 0 fmt D5 addr 100100000 pitch 5120 layout 10 tile 2
+rt 1 fmt E5 addr 20000000 pitch 4096 layout 0 tile 0
+zt fmt 14 addr 30000000 pitch 5120 tile 3
+x zt stencil 14 pass 0 0 1280 720 1
+vp 0 0 44340000 44A00000 C4340000 0 3F800000
+sc 0 10 20 90 180
+vp 1 43480000 43160000 43480000 42C80000 BF800000 3F800000
+sc 1 0 0 65536 65536
+rs discard 0 clamp 1 clip 1 cull 0 front 1 poly 2 line 40400000 prov 0 neg1 1 origin 1 720
+x rs back 1 point 3F800000
+rs bias 1 40000000 3FC00000 3E800000 samples 8 mask FF a2c 1 a2o 0
+ds test 1 write 1 cmp 3 alpha 1 4 3F000000
+x ds bounds 1 3E800000 3F400000
+st 1 | 0 6 2 2 80 F F0 | 0 6 2 2 80 F F0
+bl 0 1 1 6 7 1 1 7 mask A
+bl 1 0 1 6 7 1 1 7 mask A
+bl 2 0 1 6 7 1 1 7 mask A
+bl const 3E800000 3F000000 3F400000 3F800000 logic 1 6
+vx 2 | 32 0 0 300000000 65536 | 8 1 2 4000 256 | 1 0 1C2 0 | 1 0 2AF 12 | 1 1 1D2 0
+ix 5000 4096 0 restart 1 FFFF patch 3
+pg 800000100 800000900
+}
+draw ch 22 kind 0 count 3 instances 1 first 0 voff 0 finst 10 topology 0
+state {
+rt 2
+rt 0 fmt D5 addr 100100000 pitch 5120 layout 10 tile 2
+rt 1 fmt E5 addr 20000000 pitch 4096 layout 0 tile 0
+zt fmt 14 addr 30000000 pitch 5120 tile 3
+x zt stencil 14 pass 0 0 1280 720 1
+vp 0 0 0 44A00000 44340000 0 3F800000
+sc 0 10 20 90 180
+vp 1 0 0 44A00000 44340000 0 3F800000
+sc 1 0 0 65536 65536
+rs discard 1 clamp 1 clip 1 cull 1 front 1 poly 1 line 40400000 prov 0 neg1 1 origin 1 720
+x rs back 1 point 3F800000
+rs bias 1 40000000 3FC00000 3E800000 samples 8 mask FF a2c 1 a2o 0
+ds test 1 write 1 cmp 3 alpha 1 4 3F000000
+x ds bounds 1 3E800000 3F400000
+st 1 | 0 6 2 2 80 F F0 | 0 6 2 2 80 F F0
+bl 0 1 1 6 7 1 1 7 mask A
+bl 1 0 1 6 7 1 1 7 mask A
+bl 2 0 1 6 7 1 1 7 mask A
+bl const 3E800000 3F000000 3F400000 3F800000 logic 1 6
+vx 2 | 32 0 0 300000000 65536 | 8 1 2 4000 256 | 1 0 1C2 0 | 1 0 2AF 12 | 1 1 1D2 0
+ix 5000 4096 0 restart 1 FFFF patch 3
+pg 800000100 800000900
+}
+draw ch 22 kind 0 count 3 instances 1 first 0 voff 0 finst 10 topology 0
+state {
+rt 2
+rt 0 fmt D5 addr 100100000 pitch 5120 layout 10 tile 2
+rt 1 fmt E5 addr 20000000 pitch 4096 layout 0 tile 0
+zt fmt 14 addr 30000000 pitch 5120 tile 3
+x zt stencil 14 pass 0 0 1280 720 1
+vp 0 0 0 44A00000 44340000 0 3F800000
+sc 0 10 20 90 180
+vp 1 0 0 44A00000 44340000 0 3F800000
+sc 1 0 0 65536 65536
+rs discard 0 clamp 1 clip 1 cull 3 front 1 poly 1 line 40400000 prov 0 neg1 1 origin 1 720
+x rs back 1 point 3F800000
+rs bias 1 40000000 3FC00000 3E800000 samples 8 mask FF a2c 1 a2o 0
+ds test 1 write 1 cmp 3 alpha 1 4 3F000000
+x ds bounds 1 3E800000 3F400000
+st 1 | 0 6 2 2 80 F F0 | 0 6 2 2 80 F F0
+bl 0 1 1 6 7 1 1 7 mask A
+bl 1 0 1 6 7 1 1 7 mask A
+bl 2 0 1 6 7 1 1 7 mask A
+bl const 3E800000 3F000000 3F400000 3F800000 logic 1 6
+vx 2 | 32 0 0 300000000 65536 | 8 1 2 4000 256 | 1 0 1C2 0 | 1 0 2AF 12 | 1 1 1D2 0
+ix 5000 4096 0 restart 1 FFFF patch 3
+pg 800000100 800000900
+}
+draws 17 clears 4 render-off 4 odd 13 undrawn 5 unrun 0
 [exit 0]

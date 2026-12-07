@@ -214,21 +214,21 @@
   nil)
 
 (defun mx-odd-value (what v)
-  "a register value no header names: counted, the first of each kind said"
+  "a register value no header names: counted, the first of each kind said with the value in effect"
   (declare (type (unsigned-byte 8) what) (type (unsigned-byte 32) v))
   (setq *mx-odd-values* (+ *mx-odd-values* 1))
   (when (mx-say-once (+ 32 what))
     (case what
         (0 (say 0 "maxwell: a compare function 0x" (hex v 4)
-            " is no value the class header names: it is taken as ScarletNX takes it"))
+            " is no value the class header names: using always"))
         (1 (say 0 "maxwell: a stencil operation 0x" (hex v 4)
-            " is no value the class header names: it is taken as ScarletNX takes it"))
+            " is no value the class header names: using zero"))
         (2 (say 0 "maxwell: a blend factor 0x" (hex v 4)
-            " is no value the class header names: it is taken as ScarletNX takes it"))
+            " is no value the class header names: using one"))
         (3 (say 0 "maxwell: a blend operation 0x" (hex v 4)
-            " is no value the class header names: it is taken as ScarletNX takes it"))
+            " is no value the class header names: using add"))
         (otherwise (say 0 "maxwell: a topology 0x" (hex v 4)
-            " is no value the class header names: it is taken as ScarletNX takes it"))))
+            " is no value the class header names: using triangle-list"))))
   nil)
 
 (defun mx-undrawn (what)

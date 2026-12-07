@@ -207,12 +207,49 @@
 (w (h 1 0 #x485 1) (ash 5 16) (h 1 0 #x556 1) 0 (h 1 0 #x485 1) (ash 6 16) (h 1 0 #x651 1) 1 (h 1 0 #x485 1) (ash 7 16))
 (run)
 
-;;; what the abstract state has no place for, and values no header names: each counted and said once. A depth
-;;; function #x99 (taken as always), a blend factor #x4310 (taken as one), slot 0 (VertexA) on, attribute 20 active, a
-;;; swizzle +y +x, a clear of layer 1
+;;; what the abstract state has no place for, and values no header names: each counted and said once (with the value
+;;; in effect). A depth function #x99 (always), a stencil op #x99 (zero), a blend factor #x4310 (one), a blend op
+;;; #x99 (add), a topology #xFF (triangle-list), slot 0 (VertexA) on, attribute 20 active, a swizzle +y +x, a clear of
+;;; layer 1
 (setq *state* t)
-(w (h 1 0 #x4C3 1) #x99 (h 1 0 #x782 1) #x4310 (h 1 0 #x800 1) 1 (h 1 0 #x46C 1) 0 (h 1 0 #x286 1) #x6402
-   (h 1 0 #x485 1) (ash 3 16) (h 1 0 #x674 1) (logior #x3C (ash 1 10)))
+(w (h 1 0 #x4C3 1) #x99 (h 1 0 #x4E1 1) #x99 (h 1 0 #x781 1) #x99 (h 1 0 #x782 1) #x4310 (h 1 0 #x800 1) 1
+   (h 1 0 #x46C 1) 0 (h 1 0 #x286 1) #x6402
+   (h 1 0 #x586 1) #xFF (h 1 0 #x35D 1) 0 (h 1 0 #x35E 1) 3 (h 1 0 #x585 1) 0
+   (h 1 0 #x674 1) (logior #x3C (ash 1 10)))
 (run)
+
+;;; fixed-function branches not exercised above:
+;;;   branch 1: common blend (#x4B9 = 0, alpha op and dest fallback to colour), single colour write mask (#x3E4 = 1,
+;;;   target 0's mask #x1010 = G+A on all targets), single-sided stencil (#x565 = 0, back copies front), cull off
+;;;   (#x646 = 0), flip-y + lower-left origin (#x4EB = #x11, CCW front flipped to CW), point polygon mode (#x1B00)
+;;;   with poly-offset-point on (#x370 = 1, fill off), smooth line width 3.0 (#x55C = 1, #x4EC = #x40400000),
+;;;   z-clip from -w (#x35F = 0, depth-negative-one = 1, vp 0 min-depth = 0.0, vp 1 min-depth = -1.0)
+(setq *state* t)
+(w (h 1 0 #x4C3 1) #x203 (h 1 0 #x4E1 1) 1 (h 1 0 #x46C 1) #x40 (h 1 0 #x286 1) #x6420
+   (h 1 0 #x4B9 1) 0 (h 1 0 #x4D0 1) #x800A (h 1 0 #x4D1 1) #x4302 (h 1 0 #x4D2 1) #x4303
+   (h 1 0 #x4D3 1) 0 (h 1 0 #x4D4 1) 2 (h 1 0 #x4D6 1) 0
+   (h 1 0 #x3E4 1) 1 (h 1 0 #x680 1) #x1010 (h 1 0 #x681 1) #x0001
+   (h 1 0 #x565 1) 0
+   (h 1 0 #x646 1) 0 (h 1 0 #x4EB 1) #x11
+   (h 1 0 #x36B 1) #x1B00 (h 1 0 #x372 1) 0 (h 1 0 #x370 1) 1
+   (h 1 0 #x55C 1) 1 (h 1 0 #x4EC 1) #x40400000
+   (h 1 0 #x35F 1) 0
+   (h 1 0 #x485 1) (ash 3 16))
+(run)
+
+;;;   branch 2: cull front (#x646 = 1, #x648 = #x404), line polygon mode (#x1B01) with poly-offset-line on (#x371 = 1,
+;;;   point off), raster discard (#xDF = 0), viewport transform off (#x64B = 0 -> surface clip 0 0 1280 720, 0..1)
+(setq *state* t)
+(w (h 1 0 #x646 1) 1 (h 1 0 #x648 1) #x404
+   (h 1 0 #x36B 1) #x1B01 (h 1 0 #x370 1) 0 (h 1 0 #x371 1) 1
+   (h 1 0 #xDF 1) 0 (h 1 0 #x64B 1) 0
+   (h 1 0 #x485 1) (ash 3 16))
+(run)
+
+;;;   branch 3: cull front-and-back (#x648 = #x408), raster enable back on (#xDF = 1)
+(setq *state* t)
+(w (h 1 0 #x648 1) #x408 (h 1 0 #xDF 1) 1 (h 1 0 #x485 1) (ash 3 16))
+(run)
+
 (format t "draws ~D clears ~D render-off ~D odd ~D undrawn ~D unrun ~D~%" *mx-draws* *mx-clears* *mx-render-off*
         *mx-odd-values* *mx-undrawn* *mx-unrun*)
