@@ -1,0 +1,35 @@
+ok device builder flags: 257
+ok device init: 1
+ok default origin lower-left: 0
+ok default depth minus-w: 0
+ok origin upper-left: 1
+ok depth zero: 1
+nvn: window origin mode 99 is invalid: keeping 1
+nvn: depth mode 42 is invalid: keeping 1
+ok invalid origin kept: 1
+ok invalid depth kept: 1
+ok refusals counted: 2
+ok API major: 53
+ok API minor: 105
+ok UBO align: 256
+ok texture handle: 4566548743
+ok separate tex handle: 4294967333
+ok separate smp handle: 18874368
+ok image handle: 7
+nvn: memory pool initialize refused: size 0 given, need at least 4096
+ok zero-size pool refused: 0
+ok pool init: 1
+ok pool readable via Maxwell GMMU: 3405691582
+ok pool size: 65536
+ok pool flags: 36
+ok pool map: 68720525312
+ok buffer init: 1
+ok buffer gpu addr: 268435968
+ok buffer size: 1024
+ok buffer map: 68720525824
+ok tex align BL: 512
+ok tex size BL: 8192
+ok tex init: 1
+ok tex dims: (64 32 37)
+ok tex gpu addr: 268439552
+[exit 0]

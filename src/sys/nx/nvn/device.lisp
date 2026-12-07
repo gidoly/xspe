@@ -1,0 +1,163 @@
+;;;; device.lisp - NVNdevice and NVNdeviceBuilder.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Copyright 2026 the ScarletNX contributors
+;;;; After ScarletNX's src/nx/gpu/nvn/nvn_object.c (nvn_Device*) and
+;;;; docs/layers/gpu/nvn.md ([SCARLETNX]).
+
+(in-package :sys.nx.nvn)
+
+(defun nvn-device-builder-set-defaults (b)
+  (declare (type (unsigned-byte 64) b))
+  (nw32 (+ b +devb-flags+) 0)
+  nil)
+
+(defun nvn-device-builder-set-flags (b flags)
+  (declare (type (unsigned-byte 64) b) (type (unsigned-byte 32) flags))
+  (nw32 (+ b +devb-flags+) flags)
+  nil)
+
+(defun nvn-device-builder-get-flags (b)
+  (declare (type (unsigned-byte 64) b))
+  (nr32 (+ b +devb-flags+)))
+
+(defun nvn-device-initialize (dev builder)
+  "initialize NVNdevice DEV from NVNdeviceBuilder BUILDER -> 1"
+  (declare (type (unsigned-byte 64) dev builder))
+  (nw32 (+ dev +dev-magic+) +nvn-magic-dev+)
+  (nw32 (+ dev +dev-flags+) (nr32 (+ builder +devb-flags+)))
+  (nw32 (+ dev +dev-origin+) +nvn-origin-lower-left+)
+  (nw32 (+ dev +dev-depth-mode+) +nvn-depth-minus-w+)
+  1)
+
+(defun nvn-device-finalize (dev)
+  (declare (type (unsigned-byte 64) dev))
+  (nw32 (+ dev +dev-magic+) 0)
+  nil)
+
+(defun nvn-device-set-window-origin-mode (dev mode)
+  (declare (type (unsigned-byte 64) dev) (type (unsigned-byte 32) mode))
+  (if (or (= mode +nvn-origin-lower-left+) (= mode +nvn-origin-upper-left+))
+      (nw32 (+ dev +dev-origin+) mode)
+      (when (nvn-refuse 3)
+        (say 0 "nvn: window origin mode " (udec mode) " is invalid: keeping " (udec (nr32 (+ dev +dev-origin+))))))
+  nil)
+
+(defun nvn-device-get-window-origin-mode (dev)
+  (declare (type (unsigned-byte 64) dev))
+  (nr32 (+ dev +dev-origin+)))
+
+(defun nvn-device-set-depth-mode (dev mode)
+  (declare (type (unsigned-byte 64) dev) (type (unsigned-byte 32) mode))
+  (if (or (= mode +nvn-depth-minus-w+) (= mode +nvn-depth-zero+))
+      (nw32 (+ dev +dev-depth-mode+) mode)
+      (when (nvn-refuse 4)
+        (say 0 "nvn: depth mode " (udec mode) " is invalid: keeping " (udec (nr32 (+ dev +dev-depth-mode+))))))
+  nil)
+
+(defun nvn-device-get-depth-mode (dev)
+  (declare (type (unsigned-byte 64) dev))
+  (nr32 (+ dev +dev-depth-mode+)))
+
+(defun nvn-device-info-value (what)
+  "standard GM20B NVN_DEVICE_INFO_* value (NVN 53.105, ScarletNX nvn_object.c [SCARLETNX])"
+  (declare (type (unsigned-byte 32) what))
+  (case what
+    (#x00 53)         ; API_MAJOR_VERSION
+    (#x01 105)        ; API_MINOR_VERSION
+    (#x02 14)         ; UNIFORM_BUFFER_BINDINGS_PER_STAGE
+    (#x03 #x10000)    ; MAX_UNIFORM_BUFFER_SIZE
+    (#x04 #x100)      ; UNIFORM_BUFFER_ALIGNMENT
+    (#x05 8)          ; COLOR_BUFFER_BINDINGS
+    (#x06 16)         ; VERTEX_BUFFER_BINDINGS
+    (#x07 4)          ; TRANSFORM_FEEDBACK_BUFFER_BINDINGS
+    (#x08 16)         ; SHADER_STORAGE_BUFFER_BINDINGS_PER_STAGE
+    (#x09 32)         ; TEXTURE_BINDINGS_PER_STAGE
+    (#x0A 16)         ; COUNTER_ALIGNMENT
+    (#x0B 4)          ; TRANSFORM_FEEDBACK_BUFFER_ALIGNMENT
+    (#x0C 4)          ; TRANSFORM_FEEDBACK_CONTROL_ALIGNMENT
+    (#x0D 4)          ; INDIRECT_DRAW_ALIGNMENT
+    (#x0E 16)         ; VERTEX_ATTRIBUTES
+    (#x0F 32)         ; TEXTURE_DESCRIPTOR_SIZE
+    (#x10 32)         ; SAMPLER_DESCRIPTOR_SIZE
+    (#x11 256)        ; RESERVED_TEXTURE_DESCRIPTORS
+    (#x12 256)        ; RESERVED_SAMPLER_DESCRIPTORS
+    (#x13 4)          ; COMMAND_BUFFER_COMMAND_ALIGNMENT
+    (#x14 8)          ; COMMAND_BUFFER_CONTROL_ALIGNMENT
+    (#x15 #x200)      ; COMMAND_BUFFER_MIN_COMMAND_SIZE
+    (#x16 #x100)      ; COMMAND_BUFFER_MIN_CONTROL_SIZE
+    (#x17 2)          ; SHADER_SCRATCH_MEMORY_SCALE_FACTOR_MINIMUM
+    (#x18 256)        ; SHADER_SCRATCH_MEMORY_SCALE_FACTOR_RECOMMENDED
+    (#x19 #x1000)     ; SHADER_SCRATCH_MEMORY_ALIGNMENT
+    (#x1A #x20000)    ; SHADER_SCRATCH_MEMORY_GRANULARITY
+    (#x1B 16)         ; MAX_TEXTURE_ANISOTROPY
+    (#x1C 1536)       ; MAX_COMPUTE_WORK_GROUP_SIZE_X
+    (#x1D 1024)       ; MAX_COMPUTE_WORK_GROUP_SIZE_Y
+    (#x1E 64)         ; MAX_COMPUTE_WORK_GROUP_SIZE_Z
+    (#x1F 1536)       ; MAX_COMPUTE_WORK_GROUP_SIZE_THREADS
+    (#x20 65535)      ; MAX_COMPUTE_DISPATCH_WORK_GROUPS_X
+    (#x21 65535)      ; MAX_COMPUTE_DISPATCH_WORK_GROUPS_Y
+    (#x22 65535)      ; MAX_COMPUTE_DISPATCH_WORK_GROUPS_Z
+    (#x23 8)          ; IMAGE_BINDINGS_PER_STAGE
+    (#x24 #x100000)   ; MAX_TEXTURE_POOL_SIZE
+    (#x25 4096)       ; MAX_SAMPLER_POOL_SIZE
+    (#x26 16)         ; MAX_VIEWPORTS
+    (#x27 #x1000)     ; MEMPOOL_TEXTURE_OBJECT_PAGE_ALIGNMENT
+    (#x28 1)          ; SUPPORTS_MIN_MAX_FILTERING
+    (#x29 1)          ; SUPPORTS_STENCIL8_FORMAT
+    (#x2A 1)          ; SUPPORTS_ASTC_FORMATS
+    (#x2B #x40000)    ; L2_SIZE
+    (#x2C 15)         ; MAX_TEXTURE_LEVELS
+    (#x2D 2048)       ; MAX_TEXTURE_LAYERS
+    (#x38 #x20)       ; LINEAR_TEXTURE_STRIDE_ALIGNMENT
+    (#x39 #x80)       ; LINEAR_RENDER_TARGET_STRIDE_ALIGNMENT
+    (#x3A #x1000)     ; MEMORY_POOL_PAGE_SIZE
+    (#x3C #x100)      ; UNIFORM_BUFFER_UPDATE_ALIGNMENT
+    (#x3D 16384)      ; MAX_TEXTURE_SIZE
+    (#x3E #x8000000)  ; MAX_BUFFER_TEXTURE_SIZE
+    (#x3F 2048)       ; MAX_3D_TEXTURE_SIZE
+    (#x40 16384)      ; MAX_CUBE_MAP_TEXTURE_SIZE
+    (#x41 16384)      ; MAX_RECTANGLE_TEXTURE_SIZE
+    (#x4E #x400)      ; SHADER_CODE_MEMORY_POOL_PADDING_SIZE
+    (#x4F 32)         ; MAX_PATCH_SIZE
+    (#x50 #x1000)     ; QUEUE_COMMAND_MEMORY_GRANULARITY
+    (#x51 #x1000)     ; QUEUE_COMMAND_MEMORY_MIN_SIZE
+    (#x52 #x10000)    ; QUEUE_COMMAND_MEMORY_DEFAULT_SIZE
+    (#x53 #x100)      ; QUEUE_COMPUTE_MEMORY_GRANULARITY
+    (#x54 #x4000)     ; QUEUE_COMPUTE_MEMORY_MIN_SIZE
+    (#x55 #x40000)    ; QUEUE_COMPUTE_MEMORY_DEFAULT_SIZE
+    (#x56 #x1000)     ; QUEUE_COMMAND_MEMORY_MIN_FLUSH_THRESHOLD
+    (#x58 4)          ; MAX_TEXTURES_PER_WINDOW
+    (#x59 2)          ; MIN_TEXTURES_PER_WINDOW
+    (#x5B #x100)      ; QUEUE_CONTROL_MEMORY_MIN_SIZE
+    (#x5C #x4000)     ; QUEUE_CONTROL_MEMORY_DEFAULT_SIZE
+    (#x5D #x100)      ; QUEUE_CONTROL_MEMORY_GRANULARITY
+    (#x5E 128)        ; SEPARATE_TEXTURE_BINDINGS_PER_STAGE
+    (#x5F 32)         ; SEPARATE_SAMPLER_BINDINGS_PER_STAGE
+    (otherwise 0)))
+
+(defun nvn-device-get-integer (dev what out)
+  (declare (type (unsigned-byte 64) dev out) (type (unsigned-byte 32) what) (ignore dev))
+  (nw32 out (nvn-device-info-value what))
+  nil)
+
+(defun nvn-device-get-texture-handle (dev tex-id smp-id)
+  "combined texture+sampler handle: tex in bits 19:0, smp in bits 31:20, bit 32 set (docs/layers/gpu/nvn.md)"
+  (declare (type (unsigned-byte 64) dev) (type (unsigned-byte 32) tex-id smp-id) (ignore dev))
+  (logior (ash 1 32) (logand tex-id #xFFFFF) (ash (logand smp-id #xFFF) 20)))
+
+(defun nvn-device-get-separate-texture-handle (dev tex-id)
+  (declare (type (unsigned-byte 64) dev) (type (unsigned-byte 32) tex-id) (ignore dev))
+  (logior (ash 1 32) (logand tex-id #xFFFFF)))
+
+(defun nvn-device-get-separate-sampler-handle (dev smp-id)
+  (declare (type (unsigned-byte 64) dev) (type (unsigned-byte 32) smp-id) (ignore dev))
+  (ash (logand smp-id #xFFF) 20))
+
+(defun nvn-device-get-image-handle (dev img-id)
+  (declare (type (unsigned-byte 64) dev) (type (unsigned-byte 32) img-id) (ignore dev))
+  (logand img-id #xFFFFFFFF))
+
+(defun nvn-device-get-current-timestamp-in-nanoseconds (dev)
+  (declare (type (unsigned-byte 64) dev) (ignore dev))
+  ;; *maxwell-ticks* is 614.4 MHz (384/625 of ns), so ns = ticks * 625 / 384
+  (floor (* *maxwell-ticks* 625) 384))

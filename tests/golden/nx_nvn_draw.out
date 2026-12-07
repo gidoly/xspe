@@ -1,0 +1,10 @@
+maxwell: a compare function 0x0000 is no value the class header names: using always
+ok event count: 7
+ok clear color event: (CLEAR 1 0 15 1056964608 0 0)
+ok clear depth+stencil event: (CLEAR 6 0 0 1056964608 1065353216 171)
+ok draw arrays event: (DRAW 0 6 2 0 0 3 268436224 268435712 268436736)
+ok draw elements base vertex event: (DRAW 1 12 0 7 0 4 268436224 268435712 268436736)
+ok instanced draw instance 0: (DRAW 0 3 0 0 10 3 268436224 268435712 268436736)
+ok instanced draw instance 1: (DRAW 0 3 0 0 11 3 268436224 268435712 268436736)
+ok compute dispatch launch event: (LAUNCH 268437248 4 2 1 8 4 1 256)
+[exit 0]

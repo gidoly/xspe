@@ -1,0 +1,14 @@
+ok subchannels bound: (45463 45504 41280 36909 45237)
+ok init SET_WINDOW_ORIGIN: 1
+ok init SET_VIEWPORT_Z_CLIP: 0
+ok cmd mem size: 32768
+ok cmd mem used > 0: T
+ok WAIT_FOR_IDLE emitted: T
+ok INVALIDATE_SHADER_CACHES_NO_WFI: 1
+ok INVALIDATE_TEXTURE_DATA_CACHE_NO_WFI: T
+ok INVALIDATE_ZCULL from 2nd segment: T
+ok 3D tex pool max index: 127
+ok compute tex pool max index: 127
+ok 3D smp pool max index: 63
+ok compute smp pool max index: 63
+[exit 0]

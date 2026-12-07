@@ -673,6 +673,14 @@ they belong to.
   Emulator Project, GPL-2.0-or-later), whose `#define` lines the test
   horizon_hid_layout_scarletnx reads (src/sys/horizon/service/hid.lisp,
   hidlay.lisp).
+  The NVN HLE layer (src/sys/nx/nvn): at commit
+  `c2057750a376efca3f983cdadb2c5ad6b060ab1f`, `docs/layers/gpu/nvn.md`,
+  `docs/history/nvn-investigation.md`, `src/nx/gpu/nvn/nvn.h` (MIT,
+  Copyright 2020 h1k421), `nvn_obj.h` (after nxnative, MIT, Copyright 2026
+  seedds), `nvn_tic_format.inc`, `nvn_object.c`, `nvn_queue.c`, `nvn_cmd.c`,
+  `nvn_draw.c`, `nvn_copy.c` and `nvn_loader.c` (NVN enum values, object
+  footprints, handle bit layouts, format-to-Maxwell mappings and API
+  semantics).
   Horizon's
   file system service (src/sys/horizon/fs, src/sys/horizon/service/fsp.lisp):
   at commit `3e55ae453d8ce31449e508785bdd5f0dd98e35e5`, the last before its

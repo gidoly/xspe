@@ -1,0 +1,6 @@
+ok B2B copy words: (287454020 3723427584)
+ok T2T 2D blit pixels: (2684354560 2684354567)
+ok B2T -> BL -> T2B roundtrip: (2684354560 2684354567)
+ok UpdateUniformBuffer words: (3735928559 305419896)
+ok DMA copies executed: 3
+[exit 0]

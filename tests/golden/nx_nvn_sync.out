@@ -1,0 +1,14 @@
+ok SyncWait satisfies after FenceSync: 1
+ok SyncWait already signaled on 2nd call: 0
+ok event initial value: 0
+ok q2 parked waiting for event: 1
+ok event signaled to 7: 7
+ok q2 unparked after signal: 0
+nvn: nvnBootstrapLoader: unknown function (hash 0x00177D258EB6C2FE, len 18): returning 0
+ok bootstrap resolves GetProcAddress: T
+ok GetProcAddress resolves GetTextureHandle: T
+ok unknown proc returns 0: 0
+ok nvn-trap handled: 0
+ok X0 returned texture handle: 4566548743
+ok PC returned to X30: 4194304
+[exit 0]

@@ -1,0 +1,402 @@
+;;;; defs.lisp - NVN constants, object layouts in guest memory, format tables and shared state.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Copyright 2026 the ScarletNX contributors
+;;;; After ScarletNX's src/nx/gpu/nvn/nvn.h (MIT, Copyright 2020 h1k421),
+;;;; nvn_obj.h and nvn_tic_format.inc ([SCARLETNX]).
+;;;;
+;;;; Every NVN object lives in place in the guest memory the application hands
+;;;; to Initialize/SetDefaults, within the fewest bytes any measured SDK's
+;;;; driver writes for that object (ScarletNX's NVN_FITS bounds). No host heap
+;;;; allocation occurs at run time.
+
+(in-package :sys.nx.nvn)
+
+;;; ---- guest memory helpers (wide space, little-endian) ------------------------------------------------------
+
+(defun nr8 (a)
+  (declare (type (unsigned-byte 64) a))
+  (wmem-read 8 a :le))
+
+(defun nr16 (a)
+  (declare (type (unsigned-byte 64) a))
+  (wmem-read 16 a :le))
+
+(defun nr32 (a)
+  (declare (type (unsigned-byte 64) a))
+  (wmem-read 32 a :le))
+
+(defun nr64 (a)
+  (declare (type (unsigned-byte 64) a))
+  (wmem-read 64 a :le))
+
+(defun nw8 (a v)
+  (declare (type (unsigned-byte 64) a) (type (unsigned-byte 8) v))
+  (wmem-write 8 a v :le))
+
+(defun nw16 (a v)
+  (declare (type (unsigned-byte 64) a) (type (unsigned-byte 16) v))
+  (wmem-write 16 a v :le))
+
+(defun nw32 (a v)
+  (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) v))
+  (wmem-write 32 a v :le))
+
+(defun nw64 (a v)
+  (declare (type (unsigned-byte 64) a) (type (unsigned-byte 64) v))
+  (wmem-write 64 a v :le))
+
+(defun nvn-zero (a n)
+  "zero N bytes of guest memory at A"
+  (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) n))
+  (dotimes (i n) (nw8 (+ a i) 0))
+  nil)
+
+;;; ---- Maxwell subchannels bound by NVN queues ---------------------------------------------------------------
+
+(defconstant +nvn-sub-3d+ 0)
+(defconstant +nvn-sub-compute+ 1)
+(defconstant +nvn-sub-i2m+ 2)
+(defconstant +nvn-sub-2d+ 3)
+(defconstant +nvn-sub-dma+ 4)
+
+;;; ---- NVN object magic tags ---------------------------------------------------------------------------------
+
+(defconstant +nvn-magic-dev+ #x00564544)   ; "DEV\0"
+(defconstant +nvn-magic-que+ #x00455551)   ; "QUE\0"
+(defconstant +nvn-magic-pol+ #x004C4F50)   ; "POL\0"
+(defconstant +nvn-magic-buf+ #x00465542)   ; "BUF\0"
+(defconstant +nvn-magic-tex+ #x00584554)   ; "TEX\0"
+(defconstant +nvn-magic-cmd+ #x00444D43)   ; "CMD\0"
+(defconstant +nvn-magic-prg+ #x00475250)   ; "PRG\0"
+(defconstant +nvn-magic-snc+ #x00434E53)   ; "SNC\0"
+(defconstant +nvn-magic-evt+ #x00545645)   ; "EVT\0"
+
+;;; ---- NVN enums (ScarletNX's src/nx/gpu/nvn/nvn.h, [SCARLETNX]) ---------------------------------------------
+
+;; window origin and depth mode
+(defconstant +nvn-origin-lower-left+ 0)
+(defconstant +nvn-origin-upper-left+ 1)
+(defconstant +nvn-depth-minus-w+ 0)
+(defconstant +nvn-depth-zero+ 1)
+
+;; shader stages and stage bits
+(defconstant +nvn-stage-vertex+ 0)
+(defconstant +nvn-stage-fragment+ 1)
+(defconstant +nvn-stage-geometry+ 2)
+(defconstant +nvn-stage-tess-ctrl+ 3)
+(defconstant +nvn-stage-tess-eval+ 4)
+(defconstant +nvn-stage-compute+ 5)
+
+(defconstant +nvn-stage-vertex-bit+ #x01)
+(defconstant +nvn-stage-fragment-bit+ #x02)
+(defconstant +nvn-stage-geometry-bit+ #x04)
+(defconstant +nvn-stage-tess-ctrl-bit+ #x08)
+(defconstant +nvn-stage-tess-eval-bit+ #x10)
+(defconstant +nvn-stage-compute-bit+ #x20)
+
+;; faces, polygon modes, front face
+(defconstant +nvn-face-none+ 0)
+(defconstant +nvn-face-front+ 1)
+(defconstant +nvn-face-back+ 2)
+(defconstant +nvn-face-front-and-back+ 3)
+
+(defconstant +nvn-front-cw+ 0)
+(defconstant +nvn-front-ccw+ 1)
+
+(defconstant +nvn-poly-point+ 0)
+(defconstant +nvn-poly-line+ 1)
+(defconstant +nvn-poly-fill+ 2)
+
+;; texture flags & targets
+(defconstant +nvn-tex-flag-linear+ #x10)
+(defconstant +nvn-tex-flag-linear-rt+ #x40)
+(defconstant +nvn-tex-target-1d+ 0)
+(defconstant +nvn-tex-target-2d+ 1)
+(defconstant +nvn-tex-target-3d+ 2)
+(defconstant +nvn-tex-target-2d-array+ 4)
+(defconstant +nvn-tex-target-cube+ 8)
+
+;; barrier bits
+(defconstant +nvn-barrier-order-primitives+ #x01)
+(defconstant +nvn-barrier-order-fragments+ #x02)
+(defconstant +nvn-barrier-order-fragments-tiled+ #x04)
+(defconstant +nvn-barrier-order-indirect+ #x08)
+(defconstant +nvn-barrier-inv-texture+ #x10)
+(defconstant +nvn-barrier-inv-shader+ #x20)
+(defconstant +nvn-barrier-inv-tex-desc+ #x40)
+(defconstant +nvn-barrier-inv-zcull+ #x80)
+
+;; sync wait results
+(defconstant +nvn-sync-already-signaled+ 0)
+(defconstant +nvn-sync-condition-satisfied+ 1)
+(defconstant +nvn-sync-timeout-expired+ 2)
+(defconstant +nvn-sync-failed+ 3)
+
+;; event wait/signal modes
+(defconstant +nvn-event-wait-equal+ 0)
+(defconstant +nvn-event-wait-gequal+ 1)
+(defconstant +nvn-event-signal-write+ 0)
+(defconstant +nvn-event-signal-add+ 1)
+
+;; copy flags
+(defconstant +nvn-copy-linear-filter+ #x01)
+(defconstant +nvn-copy-engine-2d+ #x02)
+
+;;; ---- guest object layouts (offsets in bytes) ---------------------------------------------------------------
+
+;; NVNdeviceBuilder (fits 0x18)
+(defconstant +devb-flags+ 0)
+
+;; NVNdevice (fits 0x18)
+(defconstant +dev-magic+ 0)
+(defconstant +dev-flags+ 4)
+(defconstant +dev-origin+ 8)
+(defconstant +dev-depth-mode+ 12)
+
+;; NVNmemoryPoolBuilder (fits 0x40)
+(defconstant +mpb-device+ 0)
+(defconstant +mpb-memory+ 8)
+(defconstant +mpb-size+ 16)
+(defconstant +mpb-flags+ 24)
+
+;; NVNmemoryPool (fits 0x100)
+(defconstant +mp-magic+ 0)
+(defconstant +mp-flags+ 4)
+(defconstant +mp-memory+ 8)
+(defconstant +mp-size+ 16)
+(defconstant +mp-gpu+ 24)
+
+;; NVNbufferBuilder (fits 0x28)
+(defconstant +bufb-device+ 0)
+(defconstant +bufb-pool+ 8)
+(defconstant +bufb-offset+ 16)
+(defconstant +bufb-size+ 24)
+
+;; NVNbuffer (fits 0x30)
+(defconstant +buf-magic+ 0)
+(defconstant +buf-addr+ 8)
+(defconstant +buf-size+ 16)
+(defconstant +buf-pool+ 24)
+(defconstant +buf-offset+ 32)
+
+;; NVNtextureBuilder (fits 0x68)
+(defconstant +texb-device+ 0)
+(defconstant +texb-pool+ 8)
+(defconstant +texb-offset+ 16)
+(defconstant +texb-flags+ 24)
+(defconstant +texb-target+ 28)
+(defconstant +texb-width+ 32)
+(defconstant +texb-height+ 36)
+(defconstant +texb-depth+ 40)
+(defconstant +texb-levels+ 44)
+(defconstant +texb-format+ 48)
+(defconstant +texb-samples+ 52)
+(defconstant +texb-stride+ 56)
+
+;; NVNtexture (fits 0x70)
+(defconstant +tex-magic+ 0)
+(defconstant +tex-flags+ 4)
+(defconstant +tex-target+ 8)
+(defconstant +tex-width+ 12)
+(defconstant +tex-height+ 16)
+(defconstant +tex-depth+ 20)
+(defconstant +tex-levels+ 24)
+(defconstant +tex-format+ 28)
+(defconstant +tex-samples+ 32)
+(defconstant +tex-stride+ 36)
+(defconstant +tex-gpu+ 40)
+(defconstant +tex-memory+ 48)
+(defconstant +tex-size+ 56)
+(defconstant +tex-pool+ 64)
+
+;; NVNtexturePool / NVNsamplerPool (fits 0x14)
+(defconstant +dpool-pool+ 0)
+(defconstant +dpool-offset+ 8)
+(defconstant +dpool-count+ 12)
+
+;; NVNqueueBuilder (fits 0x38)
+(defconstant +qb-device+ 0)
+(defconstant +qb-flags+ 8)
+(defconstant +qb-cmd-size+ 12)
+(defconstant +qb-compute-size+ 16)
+(defconstant +qb-ctl-size+ 20)
+(defconstant +qb-flush-thresh+ 24)
+(defconstant +qb-memory+ 32)
+(defconstant +qb-memory-size+ 40)
+
+;; NVNqueue (fits 0x1748)
+(defconstant +q-magic+ 0)
+(defconstant +q-channel+ 4)
+(defconstant +q-device+ 8)
+(defconstant +q-submits+ 16)
+(defconstant +q-scratch-gpu+ 24)  ; small GPU scratch area (init pushbuffer + sync packets)
+
+;; NVNcommandBuffer (fits 0x90)
+(defconstant +cb-magic+ 0)
+(defconstant +cb-recording+ 4)
+(defconstant +cb-device+ 8)
+(defconstant +cb-cmd-gpu-base+ 16)
+(defconstant +cb-cmd-gpu-cur+ 24)
+(defconstant +cb-cmd-gpu-end+ 32)
+(defconstant +cb-seg-gpu+ 40)
+(defconstant +cb-seg-words+ 48)
+(defconstant +cb-ctl-base+ 56)
+(defconstant +cb-ctl-cur+ 64)
+(defconstant +cb-ctl-end+ 72)
+(defconstant +cb-ctl-begin+ 80)
+(defconstant +cb-comp-code+ 88)   ; currently bound compute program GPU address
+(defconstant +cb-comp-bx+ 96)     ; packed block x/y (u16 each)
+(defconstant +cb-comp-bz+ 100)    ; block z (u16) + shared (u16)
+(defconstant +cb-qmd-gpu+ 104)    ; GPU scratch address for compute QMD
+
+;; NVNprogram (fits 0x78 for Switch)
+;; 6 stages x 8 bytes (code GPU address) at +16..+63, plus off_a (VertexA) at +64, block/shared at +72
+(defconstant +prg-magic+ 0)
+(defconstant +prg-device+ 8)
+(defconstant +prg-stage-base+ 16) ; +16 + 8*stage -> u64 GPU address (0 = disabled)
+(defconstant +prg-vertex-a+ 64)   ; u64 VertexA GPU address (0 = none)
+(defconstant +prg-block-xy+ 72)   ; u16 bx, u16 by
+(defconstant +prg-block-z+ 76)    ; u16 bz, u16 shared
+
+;; NVNsync (fits 0x20, fenced from +8 as ScarletNX documents)
+(defconstant +snc-magic+ 0)
+(defconstant +snc-fenced+ 8)
+(defconstant +snc-syncpt+ 12)
+(defconstant +snc-value+ 16)
+
+;; NVNeventBuilder (fits 0x10) / NVNevent (fits 0x28)
+(defconstant +evtb-pool+ 0)
+(defconstant +evtb-offset+ 8)
+(defconstant +evt-magic+ 0)
+(defconstant +evt-cpu+ 8)
+(defconstant +evt-gpu+ 16)
+(defconstant +evt-pool+ 24)
+(defconstant +evt-offset+ 32)
+
+;;; ---- shared NVN runtime state (fixed, no allocation) -------------------------------------------------------
+
+(defconstant +nvn-gva-base+ #x10000000)      ; start of NVN's GPU VA allocator (256 MiB)
+(defconstant +nvn-scratch-cpu+ #x7FD0000000) ; 1 MiB internal scratch (init pushbuffers, syncs, QMDs)
+(defconstant +nvn-scratch-gpu+ #x01000000)   ; mapped at 16 MiB in GMMU
+(defconstant +nvn-scratch-size+ #x100000)
+
+(declaim (type (unsigned-byte 64) *nvn-gva-next* *nvn-scratch-next* *nvn-refused* *nvn-words-written* *nvn-submits*
+               *nvn-said* *nvn-now*)
+         (type (unsigned-byte 32) *nvn-scratch-mapped*))
+(defparameter *nvn-gva-next* +nvn-gva-base+)
+(defparameter *nvn-scratch-next* 0)
+(defparameter *nvn-scratch-mapped* 0)
+(defparameter *nvn-refused* 0)
+(defparameter *nvn-words-written* 0)
+(defparameter *nvn-submits* 0)
+(defparameter *nvn-said* 0)
+(defparameter *nvn-now* 0)
+
+(defun nvn-say-once (bit)
+  (declare (type (unsigned-byte 8) bit))
+  (if (logbitp bit *nvn-said*) nil (progn (setq *nvn-said* (logior *nvn-said* (ash 1 bit))) t)))
+
+(defun nvn-refuse (bit)
+  (declare (type (unsigned-byte 8) bit))
+  (setq *nvn-refused* (+ *nvn-refused* 1))
+  (nvn-say-once bit))
+
+(defun nvn-scratch-ensure ()
+  "map the internal NVN scratch region into the GMMU once"
+  (when (= *nvn-scratch-mapped* 0)
+    (gmmu-map +nvn-scratch-gpu+ +nvn-scratch-cpu+ +nvn-scratch-size+ +gmmu-kind-pitch+)
+    (setq *nvn-scratch-mapped* 1))
+  nil)
+
+(defun nvn-scratch-alloc (bytes)
+  "allocate BYTES (aligned to 256) from the internal GPU scratch ring -> GPU address"
+  (declare (type (unsigned-byte 32) bytes))
+  (nvn-scratch-ensure)
+  (let ((aligned (logand (+ bytes 255) (lognot 255)))
+        (off *nvn-scratch-next*))
+    (declare (type (unsigned-byte 32) aligned) (type (unsigned-byte 64) off))
+    (when (> (+ off aligned) +nvn-scratch-size+)
+      (setq off 0))
+    (setq *nvn-scratch-next* (+ off aligned))
+    (+ +nvn-scratch-gpu+ off)))
+
+(defun nvn-reset ()
+  "reset NVN HLE state (for tests and machine boot)"
+  (setq *nvn-gva-next* +nvn-gva-base+ *nvn-scratch-next* 0 *nvn-scratch-mapped* 0
+        *nvn-refused* 0 *nvn-words-written* 0 *nvn-submits* 0 *nvn-said* 0 *nvn-now* 0)
+  nil)
+
+;;; ---- NVN format -> Maxwell color/depth/vertex format codes (nvn_tic_format.inc, [SCARLETNX]) ---------------
+
+(defun nvn-fmt-color (fmt)
+  "NVNformat -> Maxwell SET_COLOR_TARGET_FORMAT / 2D format code, or 0 if not a color format"
+  (declare (type (unsigned-byte 32) fmt))
+  (case fmt
+    (#x01 #xF3) ; R8
+    (#x02 #xF4) ; R8SN
+    (#x03 #xF6) ; R8UI
+    (#x04 #xF5) ; R8I
+    (#x05 #xF2) ; R16F
+    (#x06 #xEE) ; R16
+    (#x07 #xEF) ; R16SN
+    (#x08 #xF1) ; R16UI
+    (#x09 #xF0) ; R16I
+    (#x0A #xE5) ; R32F
+    (#x0B #xE4) ; R32UI
+    (#x0C #xE3) ; R32I
+    (#x0D #xEA) ; RG8
+    (#x0E #xEB) ; RG8SN
+    (#x0F #xED) ; RG8UI
+    (#x10 #xEC) ; RG8I
+    (#x11 #xDE) ; RG16F
+    (#x12 #xDA) ; RG16
+    (#x13 #xDB) ; RG16SN
+    (#x14 #xDD) ; RG16UI
+    (#x15 #xDC) ; RG16I
+    (#x16 #xCB) ; RG32F
+    (#x17 #xCD) ; RG32UI
+    (#x18 #xCC) ; RG32I
+    (#x25 #xD5) ; RGBA8
+    (#x26 #xD7) ; RGBA8SN
+    (#x27 #xD9) ; RGBA8UI
+    (#x28 #xD8) ; RGBA8I
+    (#x29 #xCA) ; RGBA16F
+    (#x2A #xC6) ; RGBA16
+    (#x2B #xC7) ; RGBA16SN
+    (#x2C #xC9) ; RGBA16UI
+    (#x2D #xC8) ; RGBA16I
+    (#x2E #xC0) ; RGBA32F
+    (#x2F #xC2) ; RGBA32UI
+    (#x30 #xC1) ; RGBA32I
+    (#x37 #xFA) ; RGBX8_SRGB
+    (#x38 #xD6) ; RGBA8_SRGB
+    (#x3D #xD1) ; RGB10A2
+    (#x3E #xD2) ; RGB10A2UI
+    (#x3F #xE0) ; R11G11B10F
+    (#x6D #xF9) ; RGBX8
+    (#x71 #xCE) ; RGBX16F
+    (#x76 #xC3) ; RGBX32F
+    (otherwise 0)))
+
+(defun nvn-fmt-zeta (fmt)
+  "NVNformat -> Maxwell SET_ZT_FORMAT code, or 0 if not a depth/stencil format"
+  (declare (type (unsigned-byte 32) fmt))
+  (case fmt
+    (#x31 #x17) ; STENCIL8
+    (#x32 #x13) ; DEPTH16
+    (#x33 #x14) ; DEPTH24
+    (#x34 #x0A) ; DEPTH32F
+    (#x35 #x14) ; DEPTH24_STENCIL8
+    (#x36 #x19) ; DEPTH32F_STENCIL8
+    (otherwise 0)))
+
+(defun nvn-fmt-bpp (fmt)
+  "bytes per texel for uncompressed NVNformat, or 4 as fallback"
+  (declare (type (unsigned-byte 32) fmt))
+  (case fmt
+    ((#x01 #x02 #x03 #x04 #x31) 1)
+    ((#x05 #x06 #x07 #x08 #x09 #x0D #x0E #x0F #x10 #x32) 2)
+    ((#x0A #x0B #x0C #x11 #x12 #x13 #x14 #x15 #x25 #x26 #x27 #x28 #x33 #x34 #x35 #x37 #x38 #x3D #x3E #x3F #x6D) 4)
+    ((#x16 #x17 #x18 #x29 #x2A #x2B #x2C #x2D #x36 #x71) 8)
+    ((#x2E #x2F #x30 #x76) 16)
+    (otherwise 4)))

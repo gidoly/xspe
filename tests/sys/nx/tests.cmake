@@ -18,3 +18,14 @@ if(XSPE_CCPLEX)
         ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_TEGRA}
         ${XSPE_SOC} ${XSPE_CCPLEX} ${CMAKE_CURRENT_LIST_DIR}/ccplex.lisp)
 endif()
+# The NVN hooks' layer in hle (src/sys/nx/nvn): per-call-family tests checking
+# the Maxwell methods emitted and their execution through src/isa/maxwell.
+set(XSPE_LISP_SAVED ${XSPE_LISP})
+set(XSPE_LISP)
+include(${PROJECT_SOURCE_DIR}/src/sys/nx/nvn/files.cmake)
+set(nx_nvn ${XSPE_LISP})
+set(XSPE_LISP ${XSPE_LISP_SAVED})
+foreach(t dev que st draw copy sync)
+    xspe_eval_test(nx_nvn_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_MAXWELL_GM20B}
+        ${nx_nvn} ${CMAKE_CURRENT_LIST_DIR}/nvnhelp.lisp ${CMAKE_CURRENT_LIST_DIR}/nvn${t}.lisp)
+endforeach()

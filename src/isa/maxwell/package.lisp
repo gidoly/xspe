@@ -8,8 +8,10 @@
     #:gpfifo-addr #:gpfifo-size #:gpfifo-sync #:pb-header #:pb-header-method #:pb-header-subchannel
     #:pb-header-count #:pb-header-mode #:+pb-increasing+ #:+pb-non-increasing+ #:+pb-inline+ #:+pb-increase-once+
     #:+subchannels+ #:+class-3d+ #:+class-compute+ #:+class-i2m+ #:+class-2d+ #:+class-dma+ #:+puller-methods+
-    ;; the GPU model (model/<name>.lisp, host.lisp)
-    #:mx-model-case #:mx-model-has #:mx-model-value
+    #:+p-bind-object+ #:+p-semaphore-a+ #:+p-semaphore-b+ #:+p-semaphore-c+ #:+p-semaphore-d+
+    #:+p-syncpoint-a+ #:+p-syncpoint-b+ #:+sem-acquire-equal+ #:+sem-release+ #:+sem-acquire-gequal+
+    ;; the GPU model and class tables (model/<name>.lisp, host.lisp, defmx.lisp)
+    #:mx-model-case #:mx-model-has #:mx-model-value #:mxr #:mxf #:mxw #:mxv #:mxq-word #:mxq-with #:mxqv
     ;; the GPU's address space (mmu.lisp)
     #:+gmmu-va-bits+ #:+gmmu-page+ #:+gmmu-kind-pitch+ #:+gmmu-pool+ #:+gmmu-views+ #:+gmmu-cover+ #:gmmu-reset
     #:gmmu-map #:gmmu-unmap #:gmmu-set-kind #:gmmu-translate #:gmmu-kind #:gmmu-set-big-page #:gmmu

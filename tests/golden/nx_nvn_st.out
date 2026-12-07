@@ -1,0 +1,16 @@
+ok 3D blend enable[0]: 1
+ok 3D blend per-target src rgb: 17154
+ok 3D logic op enable & XOR: (1 5382)
+ok 3D ct write mask[0] RGA: 4113
+ok 3D depth test/write/func: (1 1 515)
+ok 3D stencil test & ref: (1 90)
+ok 3D cull & front & poly mode: (1 2305 6913)
+ok 3D multisample 4x & a2c: (2 1)
+ok 3D vertex stream 0 format & freq: (4128 2)
+ok 3D viewport 0 scale/offset X: (1125515264 1126170624)
+ok 3D scissor 0: (1 6881285 5636102)
+ok 3D primitive restart: (1 65535)
+ok 3D color target 0 format & dims: (213 320 240)
+ok 3D depth target format & select: (1 20)
+ok 3D surface clip: (20971520 15728640)
+[exit 0]

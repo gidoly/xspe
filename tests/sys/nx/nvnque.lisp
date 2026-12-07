@@ -1,0 +1,64 @@
+;; NVN queue, command buffer, CallCommands, Barrier, and Texture/SamplerPool tests:
+;; verifies the exact Maxwell methods written through the puller.
+(in-package :sys.nx.nvn)
+
+;; intercept engine calls after Maxwell's dispatch so we can inspect exact (sub class method value)
+(defun isa.maxwell::maxwell-method (ch sub class method value last)
+  (declare (ignore ch last))
+  (setq *t-calls* (append *t-calls* (list (list sub class method value))))
+  nil)
+
+(t-reset)
+
+(let* ((objs (t-setup-basic))
+       (dev (first objs))
+       (mp (second objs))
+       (q (third objs))
+       (cb (fourth objs))
+       (ch (nvn-queue-channel q))
+       (tp (+ +t-obj-base+ #x600))
+       (sp (+ +t-obj-base+ #x640))
+       (handles (+ +t-obj-base+ #x700)))
+  ;; QueueInitialize bound all 5 subchannels and wrote window origin & z-clip
+  (t-check "subchannels bound"
+           (list (mx-sub-class ch 0) (mx-sub-class ch 1) (mx-sub-class ch 2)
+                 (mx-sub-class ch 3) (mx-sub-class ch 4))
+           (list +class-3d+ +class-compute+ +class-i2m+ +class-2d+ +class-dma+))
+  (t-check "init SET_WINDOW_ORIGIN" (fourth (t-find-method 0 (mxr :3d set-window-origin))) 1)
+  (t-check "init SET_VIEWPORT_Z_CLIP" (fourth (t-find-method 0 (mxr :3d set-viewport-z-clip))) 0)
+
+  ;; Secondary recording: Barrier + Texture/Sampler pools
+  (setq *t-calls* nil)
+  (nvn-texture-pool-initialize tp mp #x4000 128)
+  (nvn-sampler-pool-initialize sp mp #x6000 64)
+  (nvn-cmd-begin-recording cb)
+  (nvn-cmd-barrier cb (logior +nvn-barrier-order-primitives+ +nvn-barrier-inv-shader+ +nvn-barrier-inv-texture+))
+  (nvn-cmd-set-texture-pool cb tp)
+  (nvn-cmd-set-sampler-pool cb sp)
+  (let ((h-sub (nvn-cmd-end-recording cb)))
+    ;; Primary recording: CallCommands(h-sub), mid-recording AddCommandMemory, then another Barrier
+    (nw64 handles h-sub)
+    (nvn-cmd-begin-recording cb)
+    (nvn-cmd-call-commands cb 1 handles)
+    (nvn-cmd-add-command-memory cb mp #x10000 #x8000)
+    (nvn-cmd-barrier cb +nvn-barrier-inv-zcull+)
+    (let ((h-main (nvn-cmd-end-recording cb)))
+      (t-check "cmd mem size" (nvn-cmd-get-command-memory-size cb) #x8000)
+      (t-check "cmd mem used > 0" (> (nvn-cmd-get-command-memory-used cb) 0) t)
+      (nw64 handles h-main)
+      (nvn-queue-submit-commands q 1 handles)
+      (nvn-queue-flush q)
+      (t-check "WAIT_FOR_IDLE emitted" (not (null (t-find-method 0 (mxr :3d wait-for-idle)))) t)
+      (t-check "INVALIDATE_SHADER_CACHES_NO_WFI"
+               (fourth (t-find-method 0 (mxr :3d invalidate-shader-caches-no-wfi))) 1)
+      (t-check "INVALIDATE_TEXTURE_DATA_CACHE_NO_WFI"
+               (not (null (t-find-method 0 (mxr :3d invalidate-texture-data-cache-no-wfi)))) t)
+      (t-check "INVALIDATE_ZCULL from 2nd segment"
+               (not (null (t-find-method 0 (mxr :3d invalidate-zcull)))) t)
+      (t-check "3D tex pool max index" (fourth (t-find-method 0 (mxr :3d set-tex-header-pool-c))) 127)
+      (t-check "compute tex pool max index" (fourth (t-find-method 1 (mxr :compute set-tex-header-pool-c))) 127)
+      (t-check "3D smp pool max index" (fourth (t-find-method 0 (mxr :3d set-tex-sampler-pool-c))) 63)
+      (t-check "compute smp pool max index" (fourth (t-find-method 1 (mxr :compute set-tex-sampler-pool-c))) 63)))
+  (nvn-cmd-finalize cb)
+  (nvn-queue-finalize q)
+  (nvn-device-finalize dev))
