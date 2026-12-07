@@ -1,0 +1,529 @@
+/* dx12.h - the dx12 resolute: Direct3D 12 commands and presenter device layer.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Pure C99 header included by generated C (ctil --emit ... -R win32,dx12)
+ * and standalone C tests. D3D12 / DXGI / Win32 COM details live strictly
+ * in dx12.c and present.c (compiled with -std=c99 -Wall -Wextra -Werror).
+ *
+ * Handles and COM interfaces are passed as uint64_t; enums, flags and
+ * booleans as uint32_t; HRESULT / error statuses as int32_t.
+ */
+#ifndef CTIL_DX12_H
+#define CTIL_DX12_H
+
+#include <stdint.h>
+
+#include "ctilrt.h"
+
+/* ---- DXGI / D3D12 ABI constants (checked against d3d12.h in dx12.c) ---------------------------- */
+
+enum {
+	DX12_FORMAT_UNKNOWN = 0,
+	DX12_FORMAT_R32G32B32A32_FLOAT = 2,
+	DX12_FORMAT_R32G32B32_FLOAT = 6,
+	DX12_FORMAT_R32G32_FLOAT = 16,
+	DX12_FORMAT_D32_FLOAT_S8X24_UINT = 20,
+	DX12_FORMAT_R8G8B8A8_UNORM = 28,
+	DX12_FORMAT_R8G8B8A8_UNORM_SRGB = 29,
+	DX12_FORMAT_D32_FLOAT = 40,
+	DX12_FORMAT_R32_UINT = 42,
+	DX12_FORMAT_D24_UNORM_S8_UINT = 45,
+	DX12_FORMAT_D16_UNORM = 55,
+	DX12_FORMAT_R16_UINT = 57,
+	DX12_FORMAT_B8G8R8A8_UNORM = 87,
+	DX12_FORMAT_B8G8R8A8_UNORM_SRGB = 91
+};
+
+enum {
+	DX12_HEAP_TYPE_DEFAULT = 1,
+	DX12_HEAP_TYPE_UPLOAD = 2,
+	DX12_HEAP_TYPE_READBACK = 3,
+	DX12_HEAP_TYPE_CUSTOM = 4
+};
+
+enum {
+	DX12_COMMAND_LIST_TYPE_DIRECT = 0,
+	DX12_COMMAND_LIST_TYPE_BUNDLE = 1,
+	DX12_COMMAND_LIST_TYPE_COMPUTE = 2,
+	DX12_COMMAND_LIST_TYPE_COPY = 3
+};
+
+enum {
+	DX12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV = 0,
+	DX12_DESCRIPTOR_HEAP_TYPE_SAMPLER = 1,
+	DX12_DESCRIPTOR_HEAP_TYPE_RTV = 2,
+	DX12_DESCRIPTOR_HEAP_TYPE_DSV = 3
+};
+
+enum {
+	DX12_DESCRIPTOR_HEAP_FLAG_NONE = 0x0,
+	DX12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE = 0x1
+};
+
+enum {
+	DX12_RESOURCE_STATE_COMMON = 0x0,
+	DX12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER = 0x1,
+	DX12_RESOURCE_STATE_INDEX_BUFFER = 0x2,
+	DX12_RESOURCE_STATE_RENDER_TARGET = 0x4,
+	DX12_RESOURCE_STATE_UNORDERED_ACCESS = 0x8,
+	DX12_RESOURCE_STATE_DEPTH_WRITE = 0x10,
+	DX12_RESOURCE_STATE_DEPTH_READ = 0x20,
+	DX12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE = 0x40,
+	DX12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE = 0x80,
+	DX12_RESOURCE_STATE_COPY_DEST = 0x400,
+	DX12_RESOURCE_STATE_COPY_SOURCE = 0x800,
+	DX12_RESOURCE_STATE_GENERIC_READ = 0x1 | 0x2 | 0x40 | 0x80 | 0x200 | 0x800,
+	DX12_RESOURCE_STATE_ALL_SHADER_RESOURCE = 0x40 | 0x80
+};
+
+enum {
+	DX12_RESOURCE_FLAG_NONE = 0x0,
+	DX12_RESOURCE_FLAG_ALLOW_RENDER_TARGET = 0x1,
+	DX12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL = 0x2,
+	DX12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS = 0x4,
+	DX12_RESOURCE_FLAG_DENY_SHADER_RESOURCE = 0x8
+};
+
+enum {
+	DX12_PRIMITIVE_TOPOLOGY_POINTLIST = 1,
+	DX12_PRIMITIVE_TOPOLOGY_LINELIST = 2,
+	DX12_PRIMITIVE_TOPOLOGY_LINESTRIP = 3,
+	DX12_PRIMITIVE_TOPOLOGY_TRIANGLELIST = 4,
+	DX12_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP = 5
+};
+
+enum {
+	DX12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED = 0,
+	DX12_PRIMITIVE_TOPOLOGY_TYPE_POINT = 1,
+	DX12_PRIMITIVE_TOPOLOGY_TYPE_LINE = 2,
+	DX12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE = 3,
+	DX12_PRIMITIVE_TOPOLOGY_TYPE_PATCH = 4
+};
+
+enum {
+	DX12_FILL_MODE_WIREFRAME = 2,
+	DX12_FILL_MODE_SOLID = 3
+};
+
+enum {
+	DX12_CULL_MODE_NONE = 1,
+	DX12_CULL_MODE_FRONT = 2,
+	DX12_CULL_MODE_BACK = 3
+};
+
+enum {
+	DX12_COMPARISON_FUNC_NEVER = 1,
+	DX12_COMPARISON_FUNC_LESS = 2,
+	DX12_COMPARISON_FUNC_EQUAL = 3,
+	DX12_COMPARISON_FUNC_LESS_EQUAL = 4,
+	DX12_COMPARISON_FUNC_GREATER = 5,
+	DX12_COMPARISON_FUNC_NOT_EQUAL = 6,
+	DX12_COMPARISON_FUNC_GREATER_EQUAL = 7,
+	DX12_COMPARISON_FUNC_ALWAYS = 8
+};
+
+enum {
+	DX12_BLEND_ZERO = 1,
+	DX12_BLEND_ONE = 2,
+	DX12_BLEND_SRC_COLOR = 3,
+	DX12_BLEND_INV_SRC_COLOR = 4,
+	DX12_BLEND_SRC_ALPHA = 5,
+	DX12_BLEND_INV_SRC_ALPHA = 6,
+	DX12_BLEND_DEST_ALPHA = 7,
+	DX12_BLEND_INV_DEST_ALPHA = 8,
+	DX12_BLEND_DEST_COLOR = 9,
+	DX12_BLEND_INV_DEST_COLOR = 10
+};
+
+enum {
+	DX12_BLEND_OP_ADD = 1,
+	DX12_BLEND_OP_SUBTRACT = 2,
+	DX12_BLEND_OP_REV_SUBTRACT = 3,
+	DX12_BLEND_OP_MIN = 4,
+	DX12_BLEND_OP_MAX = 5
+};
+
+enum {
+	DX12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE = 0,
+	DX12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS = 1,
+	DX12_ROOT_PARAMETER_TYPE_CBV = 2,
+	DX12_ROOT_PARAMETER_TYPE_SRV = 3,
+	DX12_ROOT_PARAMETER_TYPE_UAV = 4
+};
+
+enum {
+	DX12_DESCRIPTOR_RANGE_TYPE_SRV = 0,
+	DX12_DESCRIPTOR_RANGE_TYPE_UAV = 1,
+	DX12_DESCRIPTOR_RANGE_TYPE_CBV = 2,
+	DX12_DESCRIPTOR_RANGE_TYPE_SAMPLER = 3
+};
+
+enum {
+	DX12_SHADER_VISIBILITY_ALL = 0,
+	DX12_SHADER_VISIBILITY_VERTEX = 1,
+	DX12_SHADER_VISIBILITY_PIXEL = 5
+};
+
+enum {
+	DX12_ROOT_SIGNATURE_FLAG_NONE = 0x0,
+	DX12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT = 0x1
+};
+
+enum {
+	DX12_FILTER_MIN_MAG_MIP_POINT = 0x0,
+	DX12_FILTER_MIN_MAG_MIP_LINEAR = 0x15
+};
+
+enum {
+	DX12_TEXTURE_ADDRESS_MODE_WRAP = 1,
+	DX12_TEXTURE_ADDRESS_MODE_MIRROR = 2,
+	DX12_TEXTURE_ADDRESS_MODE_CLAMP = 3,
+	DX12_TEXTURE_ADDRESS_MODE_BORDER = 4
+};
+
+enum {
+	DX12_CLEAR_FLAG_DEPTH = 0x1,
+	DX12_CLEAR_FLAG_STENCIL = 0x2
+};
+
+/* ---- Pure C99 bridge descriptor structs ------------------------------------------------------- */
+
+typedef struct Dx12Viewport {
+	float top_left_x;
+	float top_left_y;
+	float width;
+	float height;
+	float min_depth;
+	float max_depth;
+} Dx12Viewport;
+
+typedef struct Dx12Rect {
+	int32_t left;
+	int32_t top;
+	int32_t right;
+	int32_t bottom;
+} Dx12Rect;
+
+typedef struct Dx12Box {
+	uint32_t left;
+	uint32_t top;
+	uint32_t front;
+	uint32_t right;
+	uint32_t bottom;
+	uint32_t back;
+} Dx12Box;
+
+typedef struct Dx12VertexBufferView {
+	uint64_t buffer_location;
+	uint32_t size_in_bytes;
+	uint32_t stride_in_bytes;
+} Dx12VertexBufferView;
+
+typedef struct Dx12IndexBufferView {
+	uint64_t buffer_location;
+	uint32_t size_in_bytes;
+	uint32_t format;
+} Dx12IndexBufferView;
+
+typedef struct Dx12ClearValue {
+	uint32_t format;
+	float color[4];
+	float depth;
+	uint8_t stencil;
+	uint8_t is_depth;
+} Dx12ClearValue;
+
+typedef struct Dx12InputElementDesc {
+	const char *semantic_name;
+	uint32_t semantic_index;
+	uint32_t format;
+	uint32_t input_slot;
+	uint32_t aligned_byte_offset;
+	uint32_t input_slot_class;
+	uint32_t instance_data_step_rate;
+} Dx12InputElementDesc;
+
+typedef struct Dx12RtBlendDesc {
+	uint8_t blend_enable;
+	uint8_t logic_op_enable;
+	uint32_t src_blend;
+	uint32_t dest_blend;
+	uint32_t blend_op;
+	uint32_t src_blend_alpha;
+	uint32_t dest_blend_alpha;
+	uint32_t blend_op_alpha;
+	uint32_t logic_op;
+	uint8_t write_mask;
+	uint8_t write_mask_none;
+} Dx12RtBlendDesc;
+
+typedef struct Dx12GraphicsPipelineDesc {
+	uint64_t root_signature;
+	const void *vs_bytecode;
+	uint64_t vs_size;
+	const void *ps_bytecode;
+	uint64_t ps_size;
+	const Dx12InputElementDesc *input_elements;
+	uint32_t num_input_elements;
+	uint32_t primitive_topology_type;
+	uint32_t fill_mode;
+	uint32_t cull_mode;
+	uint8_t front_ccw;
+	uint8_t depth_clip_disable;
+	uint8_t depth_enable;
+	uint8_t depth_write;
+	uint32_t depth_func;
+	uint8_t alpha_to_coverage;
+	uint8_t independent_blend;
+	Dx12RtBlendDesc rt_blend[8];
+	uint32_t sample_mask;
+	uint32_t num_render_targets;
+	uint32_t rtv_formats[8];
+	uint32_t dsv_format;
+	uint32_t sample_count;
+} Dx12GraphicsPipelineDesc;
+
+typedef struct Dx12ComputePipelineDesc {
+	uint64_t root_signature;
+	const void *cs_bytecode;
+	uint64_t cs_size;
+} Dx12ComputePipelineDesc;
+
+typedef struct Dx12DescriptorRangeDesc {
+	uint32_t range_type;
+	uint32_t num_descriptors;
+	uint32_t base_shader_register;
+	uint32_t register_space;
+	uint32_t offset_from_table_start;
+} Dx12DescriptorRangeDesc;
+
+typedef struct Dx12RootParamDesc {
+	uint32_t parameter_type;
+	uint32_t shader_visibility;
+	const Dx12DescriptorRangeDesc *ranges;
+	uint32_t num_ranges;
+	uint32_t shader_register;
+	uint32_t register_space;
+	uint32_t num_32bit_values;
+} Dx12RootParamDesc;
+
+typedef struct Dx12StaticSamplerDesc {
+	uint32_t filter;
+	uint32_t address_u;
+	uint32_t address_v;
+	uint32_t address_w;
+	float mip_lod_bias;
+	uint32_t max_anisotropy;
+	uint32_t comparison_func;
+	uint32_t border_color;
+	float min_lod;
+	float max_lod;
+	uint32_t shader_register;
+	uint32_t register_space;
+	uint32_t shader_visibility;
+} Dx12StaticSamplerDesc;
+
+typedef struct Dx12RootSignatureDesc {
+	const Dx12RootParamDesc *parameters;
+	uint32_t num_parameters;
+	const Dx12StaticSamplerDesc *static_samplers;
+	uint32_t num_static_samplers;
+	uint32_t flags;
+} Dx12RootSignatureDesc;
+
+typedef struct Dx12SamplerDesc {
+	uint32_t filter;
+	uint32_t address_u;
+	uint32_t address_v;
+	uint32_t address_w;
+	float mip_lod_bias;
+	uint32_t max_anisotropy;
+	uint32_t comparison_func;
+	float border_color[4];
+	float min_lod;
+	float max_lod;
+} Dx12SamplerDesc;
+
+typedef struct Dx12TextureCopyLoc {
+	uint64_t resource;
+	uint32_t is_footprint;
+	uint32_t subresource_index;
+	uint64_t offset;
+	uint32_t format;
+	uint32_t width;
+	uint32_t height;
+	uint32_t depth;
+	uint32_t row_pitch;
+} Dx12TextureCopyLoc;
+
+/* ---- Arena & plan switch ----------------------------------------------------------------------- */
+
+uint64_t CTIL_N(host_dx12_arena_base)(uint8_t *bytes);
+uint32_t CTIL_N(host_dx12_on)(uint32_t key);
+
+/* ---- Debug layer ------------------------------------------------------------------------------- */
+
+uint32_t CTIL_N(host_dx12_debug_active)(void);
+int32_t CTIL_N(host_dx12_debug_check)(void);
+
+/* ---- Device, queue, allocator, command list, fence --------------------------------------------- */
+
+uint64_t CTIL_N(host_dx12_create_command_queue)(uint64_t device, uint32_t type, int32_t priority, uint32_t flags);
+uint64_t CTIL_N(host_dx12_create_command_allocator)(uint64_t device, uint32_t type);
+int32_t CTIL_N(host_dx12_command_allocator_reset)(uint64_t allocator);
+uint64_t CTIL_N(host_dx12_create_command_list)(uint64_t device, uint32_t node_mask, uint32_t type, uint64_t allocator,
+	uint64_t initial_state);
+int32_t CTIL_N(host_dx12_command_list_close)(uint64_t cmd_list);
+int32_t CTIL_N(host_dx12_command_list_reset)(uint64_t cmd_list, uint64_t allocator, uint64_t initial_state);
+void CTIL_N(host_dx12_command_queue_execute_command_lists)(uint64_t queue, uint32_t count, uint64_t cmd_lists);
+uint64_t CTIL_N(host_dx12_create_fence)(uint64_t device, uint64_t initial_value, uint32_t flags);
+int32_t CTIL_N(host_dx12_command_queue_signal)(uint64_t queue, uint64_t fence, uint64_t value);
+int32_t CTIL_N(host_dx12_fence_wait)(uint64_t fence, uint64_t value);
+uint64_t CTIL_N(host_dx12_fence_get_completed_value)(uint64_t fence);
+
+/* ---- Heaps, resources, descriptor heaps, views ------------------------------------------------- */
+
+uint64_t CTIL_N(host_dx12_create_descriptor_heap)(uint64_t device, uint32_t type, uint32_t num_descriptors,
+	uint32_t flags);
+uint32_t CTIL_N(host_dx12_get_descriptor_handle_increment_size)(uint64_t device, uint32_t type);
+uint64_t CTIL_N(host_dx12_descriptor_heap_cpu_start)(uint64_t heap);
+uint64_t CTIL_N(host_dx12_descriptor_heap_gpu_start)(uint64_t heap);
+uint64_t CTIL_N(host_dx12_create_heap)(uint64_t device, uint64_t size, uint32_t heap_type, uint32_t flags);
+uint64_t CTIL_N(host_dx12_create_committed_buffer)(uint64_t device, uint32_t heap_type, uint64_t size, uint32_t flags,
+	uint32_t initial_state);
+uint64_t CTIL_N(host_dx12_create_committed_texture_2d)(uint64_t device, uint32_t heap_type, uint32_t width,
+	uint32_t height, uint32_t array_size, uint32_t mip_levels, uint32_t format, uint32_t flags,
+	uint32_t initial_state, uint64_t p_clear_value);
+uint64_t CTIL_N(host_dx12_resource_gpu_virtual_address)(uint64_t resource);
+uint64_t CTIL_N(host_dx12_resource_map)(uint64_t resource, uint32_t subresource);
+void CTIL_N(host_dx12_resource_unmap)(uint64_t resource, uint32_t subresource);
+void CTIL_N(host_dx12_create_render_target_view)(uint64_t device, uint64_t resource, uint64_t p_desc,
+	uint64_t cpu_handle);
+void CTIL_N(host_dx12_create_depth_stencil_view)(uint64_t device, uint64_t resource, uint64_t p_desc,
+	uint64_t cpu_handle);
+void CTIL_N(host_dx12_create_shader_resource_view)(uint64_t device, uint64_t resource, uint64_t p_desc,
+	uint64_t cpu_handle);
+void CTIL_N(host_dx12_create_constant_buffer_view)(uint64_t device, uint64_t gpu_va, uint32_t size,
+	uint64_t cpu_handle);
+void CTIL_N(host_dx12_create_unordered_access_view)(uint64_t device, uint64_t resource, uint64_t p_desc,
+	uint64_t cpu_handle);
+void CTIL_N(host_dx12_create_sampler)(uint64_t device, uint64_t p_desc, uint64_t cpu_handle);
+
+/* ---- Root signatures & pipeline states --------------------------------------------------------- */
+
+uint64_t CTIL_N(host_dx12_create_root_signature)(uint64_t device, uint64_t p_desc);
+uint64_t CTIL_N(host_dx12_create_root_signature_blob)(uint64_t device, uint64_t blob, uint64_t blob_bytes);
+uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint64_t p_desc);
+uint64_t CTIL_N(host_dx12_create_compute_pipeline_state)(uint64_t device, uint64_t p_desc);
+void CTIL_N(host_dx12_release)(uint64_t obj);
+
+/* ---- Command list recording -------------------------------------------------------------------- */
+
+void CTIL_N(host_dx12_cmd_set_pipeline_state)(uint64_t cmd_list, uint64_t pso);
+void CTIL_N(host_dx12_cmd_set_graphics_root_signature)(uint64_t cmd_list, uint64_t root_sig);
+void CTIL_N(host_dx12_cmd_set_compute_root_signature)(uint64_t cmd_list, uint64_t root_sig);
+void CTIL_N(host_dx12_cmd_set_descriptor_heaps)(uint64_t cmd_list, uint32_t count, uint64_t p_heaps);
+void CTIL_N(host_dx12_cmd_set_graphics_root_descriptor_table)(uint64_t cmd_list, uint32_t root_idx,
+	uint64_t gpu_handle);
+void CTIL_N(host_dx12_cmd_set_graphics_root_32bit_constants)(uint64_t cmd_list, uint32_t root_idx, uint32_t count,
+	uint64_t p_data, uint32_t dest_offset);
+void CTIL_N(host_dx12_cmd_set_graphics_root_constant_buffer_view)(uint64_t cmd_list, uint32_t root_idx,
+	uint64_t gpu_va);
+void CTIL_N(host_dx12_cmd_set_graphics_root_shader_resource_view)(uint64_t cmd_list, uint32_t root_idx,
+	uint64_t gpu_va);
+void CTIL_N(host_dx12_cmd_set_compute_root_descriptor_table)(uint64_t cmd_list, uint32_t root_idx, uint64_t gpu_handle);
+void CTIL_N(host_dx12_cmd_set_compute_root_32bit_constants)(uint64_t cmd_list, uint32_t root_idx, uint32_t count,
+	uint64_t p_data, uint32_t dest_offset);
+void CTIL_N(host_dx12_cmd_set_compute_root_constant_buffer_view)(uint64_t cmd_list, uint32_t root_idx,
+	uint64_t gpu_va);
+void CTIL_N(host_dx12_cmd_set_compute_root_shader_resource_view)(uint64_t cmd_list, uint32_t root_idx,
+	uint64_t gpu_va);
+void CTIL_N(host_dx12_cmd_set_compute_root_unordered_access_view)(uint64_t cmd_list, uint32_t root_idx,
+	uint64_t gpu_va);
+void CTIL_N(host_dx12_cmd_rs_set_viewports)(uint64_t cmd_list, uint32_t count, uint64_t p_viewports);
+void CTIL_N(host_dx12_cmd_rs_set_scissor_rects)(uint64_t cmd_list, uint32_t count, uint64_t p_rects);
+void CTIL_N(host_dx12_cmd_om_set_render_targets)(uint64_t cmd_list, uint32_t rtv_count, uint64_t p_rtvs,
+	uint32_t single_handle, uint64_t p_dsv);
+void CTIL_N(host_dx12_cmd_om_set_blend_factor)(uint64_t cmd_list, uint64_t p_rgba);
+void CTIL_N(host_dx12_cmd_om_set_stencil_ref)(uint64_t cmd_list, uint32_t stencil_ref);
+void CTIL_N(host_dx12_cmd_ia_set_primitive_topology)(uint64_t cmd_list, uint32_t topology);
+void CTIL_N(host_dx12_cmd_ia_set_vertex_buffers)(uint64_t cmd_list, uint32_t start_slot, uint32_t count,
+	uint64_t p_views);
+void CTIL_N(host_dx12_cmd_ia_set_index_buffer)(uint64_t cmd_list, uint64_t p_view);
+void CTIL_N(host_dx12_cmd_clear_render_target_view)(uint64_t cmd_list, uint64_t rtv_cpu, uint64_t p_rgba,
+	uint32_t rect_count, uint64_t p_rects);
+void CTIL_N(host_dx12_cmd_clear_depth_stencil_view)(uint64_t cmd_list, uint64_t dsv_cpu, uint32_t flags, float depth,
+	uint8_t stencil, uint32_t rect_count, uint64_t p_rects);
+void CTIL_N(host_dx12_cmd_resource_barrier_transition)(uint64_t cmd_list, uint64_t resource, uint32_t state_before,
+	uint32_t state_after, uint32_t subresource);
+void CTIL_N(host_dx12_cmd_resource_barrier_uav)(uint64_t cmd_list, uint64_t resource);
+void CTIL_N(host_dx12_cmd_draw_instanced)(uint64_t cmd_list, uint32_t vertex_count, uint32_t instance_count,
+	uint32_t start_vertex, uint32_t start_instance);
+void CTIL_N(host_dx12_cmd_draw_indexed_instanced)(uint64_t cmd_list, uint32_t index_count, uint32_t instance_count,
+	uint32_t start_index, int32_t base_vertex, uint32_t start_instance);
+void CTIL_N(host_dx12_cmd_dispatch)(uint64_t cmd_list, uint32_t gx, uint32_t gy, uint32_t gz);
+void CTIL_N(host_dx12_cmd_copy_buffer_region)(uint64_t cmd_list, uint64_t dst, uint64_t dst_off, uint64_t src,
+	uint64_t src_off, uint64_t bytes);
+void CTIL_N(host_dx12_cmd_copy_texture_region)(uint64_t cmd_list, uint64_t p_dst, uint32_t dst_x, uint32_t dst_y,
+	uint32_t dst_z, uint64_t p_src, uint64_t p_src_box);
+void CTIL_N(host_dx12_cmd_copy_resource)(uint64_t cmd_list, uint64_t dst, uint64_t src);
+
+/* ---- The DX12 presenter device layer (present.c) ----------------------------------------------- */
+
+int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode);
+void CTIL_N(host_dx12p_close)(void);
+uint64_t CTIL_N(host_dx12p_device)(void);
+uint64_t CTIL_N(host_dx12p_queue)(void);
+uint64_t CTIL_N(host_dx12p_root_signature)(void);
+uint64_t CTIL_N(host_dx12p_srv_heap)(void);
+uint64_t CTIL_N(host_dx12p_sampler_heap)(void);
+uint64_t CTIL_N(host_dx12p_rtv_heap)(void);
+uint64_t CTIL_N(host_dx12p_dsv_heap)(void);
+const char *CTIL_N(host_dx12p_adapter_name)(void);
+int32_t CTIL_N(host_dx12p_debug_errors)(void);
+int32_t CTIL_N(host_dx12p_poll)(void);
+void CTIL_N(host_dx12p_title)(uint32_t c);
+void CTIL_N(host_dx12p_title_fact)(uint32_t which);
+void CTIL_N(host_dx12p_video_mode)(uint32_t width, uint32_t height);
+uint32_t CTIL_N(host_dx12p_surface_size)(void);
+void CTIL_N(host_dx12p_show_rect)(uint32_t x, uint32_t y, uint32_t w, uint32_t h);
+uint32_t CTIL_N(host_dx12p_image)(uint32_t width, uint32_t height, uint32_t format);
+uint32_t CTIL_N(host_dx12p_image_clear)(uint32_t width, uint32_t height, uint32_t format,
+	const Dx12ClearValue *clear_val);
+uint64_t CTIL_N(host_dx12p_image_view)(uint32_t image);
+uint64_t CTIL_N(host_dx12p_image_srv_cpu)(uint32_t image);
+uint64_t CTIL_N(host_dx12p_image_srv_gpu)(uint32_t image);
+uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t depth, uint32_t layers, uint32_t levels,
+	uint32_t format, uint32_t flags);
+uint64_t CTIL_N(host_dx12p_image_handle)(uint32_t image);
+void CTIL_N(host_dx12p_image_free)(uint32_t image);
+void CTIL_N(host_dx12p_image_use)(uint32_t image, uint32_t use);
+void CTIL_N(host_dx12p_texture_copy)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width, uint32_t height,
+	uint32_t depth, uint32_t offset);
+uint64_t CTIL_N(host_dx12p_sampler_create)(const Dx12SamplerDesc *desc);
+uint64_t CTIL_N(host_dx12p_upload_buffer)(uint32_t k);
+uint64_t CTIL_N(host_dx12p_upload_gpu_va)(uint32_t offset);
+uint32_t CTIL_N(host_dx12p_upload_size)(void);
+uint32_t CTIL_N(host_dx12p_upload_chunk)(void);
+uint32_t CTIL_N(host_dx12p_in_flight)(void);
+void CTIL_N(host_dx12p_put8)(uint32_t offset, uint32_t value);
+void CTIL_N(host_dx12p_put16)(uint32_t offset, uint32_t value);
+void CTIL_N(host_dx12p_put32)(uint32_t offset, uint32_t value);
+uint32_t CTIL_N(host_dx12p_get)(uint32_t offset, uint32_t bytes);
+void CTIL_N(host_dx12p_put_bytes)(uint32_t offset, const void *src, uint32_t bytes);
+void CTIL_N(host_dx12p_put_constants)(uint32_t offset, const uint32_t *words, uint32_t bytes);
+uint64_t CTIL_N(host_dx12p_frame_begin)(void);
+void CTIL_N(host_dx12p_pass_barrier)(void);
+int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image);
+void CTIL_N(host_dx12p_wait)(void);
+void CTIL_N(host_dx12p_flush)(void);
+int32_t CTIL_N(host_dx12p_read_image)(uint32_t image, uint32_t width, uint32_t height, uint32_t offset,
+	uint32_t texel_bytes);
+uint32_t CTIL_N(host_dx12p_pixel)(uint32_t x, uint32_t y);
+int32_t CTIL_N(host_dx12p_dump)(const char *path);
+uint32_t CTIL_N(host_dx12p_format_features)(uint32_t format);
+void CTIL_N(host_dx12p_say_depth_formats)(void);
+uint32_t CTIL_N(host_dx12p_shade_debug)(void);
+void CTIL_N(host_dx12p_say)(const char *s);
+
+#endif

@@ -1,0 +1,39 @@
+/* dx12_priv.h - internal C99 COM/D3D12 definitions shared by dx12.c and present.c.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Enables COBJMACROS and WIDL_C_INLINE_WRAPPERS for pure C99 compilation
+ * against MSYS2 UCRT64 / Windows SDK <d3d12.h>, <dxgi1_4.h>, and
+ * <d3d12sdklayers.h>.
+ */
+#ifndef CTIL_DX12_PRIV_H
+#define CTIL_DX12_PRIV_H
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef COBJMACROS
+#define COBJMACROS
+#endif
+#ifndef WIDL_C_INLINE_WRAPPERS
+#define WIDL_C_INLINE_WRAPPERS
+#endif
+
+#include <windows.h>
+#include <d3d12.h>
+#include <dxgi1_4.h>
+#include <d3d12sdklayers.h>
+#include <stddef.h>
+
+#include "dx12.h"
+
+extern ID3D12Device *CTIL_N(dx12_device);
+
+int CTIL_N(dx12_enable_debug_layer)(void);
+int CTIL_N(dx12_attach_info_queue)(ID3D12Device *dev);
+void CTIL_N(dx12_detach_info_queue)(void);
+int32_t CTIL_N(dx12_poll_debug_messages)(const char *context);
+int32_t CTIL_N(dx12_total_debug_errors)(void);
+int CTIL_N(dx12_select_adapter)(IDXGIFactory4 **out_factory, IDXGIAdapter1 **out_adapter, char *name_buf,
+	size_t name_cap);
+
+#endif
