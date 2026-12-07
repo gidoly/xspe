@@ -104,17 +104,21 @@
              (t (logior (ash (fsign :f64 ,d) 31) (ash (- (bit-field ,d 52 11) 896) 23) (bit-field ,d 29 23))))
       (let ((v (gensym "D"))) `(let ((,v ,d)) (spu-narrow ,v)))))
 
-;; the slice's flags of that narrowing (inexact 1 when d was not exact):
+;; the slice's flags of that narrowing (inexact true when d was not exact):
 ;; OVF when the exact result exceeds Smax, UNF when it is nonzero below
 ;; Smin, DIFF with them and for a result with exponent 255 (9.1, p. 196)
-(defun spu-narrow-flags (d inexact)
-  (declare (type (unsigned-byte 64) d) (type (unsigned-byte 1) inexact))
-  (let ((m (fabs :f64 d)))
-    (cond ((fzero-p :f64 m) 0)
-          ((= (flt :f64 m +smin-d+) 1) (logior +s-unf+ +s-diff+))
-          ((or (= (flt :f64 +smax-d+ m) 1) (and (= m +smax-d+) (= inexact 1))) (logior +s-ovf+ +s-diff+))
-          ((= (bit-field (spu-narrow d) 23 8) 255) +s-diff+)
-          (t 0))))
+(defmacro spu-narrow-flags (d inexact)
+  (let* ((dv (gensym "D")) (m (gensym "M"))
+         (ovf (cond ((or (null inexact) (eql inexact 0)) `(= (flt :f64 +smax-d+ ,m) 1))
+                    ((or (eq inexact t) (eql inexact 1)) `(or (= (flt :f64 +smax-d+ ,m) 1) (= ,m +smax-d+)))
+                    ((symbolp inexact) `(or (= (flt :f64 +smax-d+ ,m) 1) (and (= ,m +smax-d+) (/= ,inexact 0))))
+                    (t `(or (= (flt :f64 +smax-d+ ,m) 1) (and (= ,m +smax-d+) ,inexact))))))
+    `(let* ((,dv ,d) (,m (fabs :f64 ,dv)))
+       (cond ((fzero-p :f64 ,m) 0)
+             ((= (flt :f64 ,m +smin-d+) 1) (logior +s-unf+ +s-diff+))
+             (,ovf (logior +s-ovf+ +s-diff+))
+             ((= (bit-field ,m 52 11) 1151) +s-diff+)
+             (t 0)))))
 
 ;; one lane of an extended-range operation: (op :f64 :rtz x...) on the
 ;; widened lanes (those at the positions in neg negated), narrowed
@@ -129,7 +133,7 @@
                   collect (if (member i neg) `(fneg :f64 (spu-wide ,x)) `(spu-wide ,x)))))
     `(logior (if (or ,@(mapcar (lambda (x) `(spu-sdiff-p ,x)) xs)) +s-diff+ 0)
              (spu-narrow-flags (,op :f64 :rtz ,@ws)
-                               (b2i (/= (logand (fflags ,op :f64 :rtz ,@ws) +fflag-inexact+) 0))))))
+                               (/= (logand (fflags ,op :f64 :rtz ,@ws) +fflag-inexact+) 0)))))
 
 ;; an extended-range instruction: the FPSCR's slice flags (lane-be k of the
 ;; flags vector is FPSCR word k's low bits), then rt as a lane map of the
@@ -214,7 +218,7 @@
 (defmacro spu-i2f-insn (signed)
   (let ((v (if signed '(sext 32 x) 'x)))
     `(progn
-       (fpscr-or (vmap 32 (lambda (x) (spu-narrow-flags (spu-i2f ,v (- 155 i8)) 0)) (reg gpr ra)))
+       (fpscr-or (vmap 32 (lambda (x) (spu-narrow-flags (spu-i2f ,v (- 155 i8)) nil)) (reg gpr ra)))
        (set-reg gpr rt (vmap 32 (lambda (x) (spu-narrow (spu-i2f ,v (- 155 i8)))) (reg gpr ra))))))
 
 (defspu cflts :ri8 #x1d8 (rt ra (rsub 173 i8))
