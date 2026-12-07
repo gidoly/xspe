@@ -17,12 +17,12 @@
 
 (in-package :core)
 
-(defun bc-unorm8 (num den)
+(defcodec-fn bc-unorm8 (num den)
   "the 8-bit UNORM nearest NUM / DEN (in [0, 1]), half up"
   (declare (type (unsigned-byte 32) num den))
   (floor (+ (* 510 num) den) (* 2 den)))
 
-(defun bc-channel (a b max i four)
+(defcodec-fn bc-channel (a b max i four)
   "one channel of a BC1 colour: endpoints A and B (fields up to MAX), index I, in the four-colour mode (FOUR 1)
    or the three-colour one"
   (declare (type (unsigned-byte 32) a b max i four))
@@ -32,7 +32,7 @@
     (2 (if (= four 1) (bc-unorm8 (+ (* 2 a) b) (* 3 max)) (bc-unorm8 (+ a b) (* 2 max))))
     (otherwise (if (= four 1) (bc-unorm8 (+ a (* 2 b)) (* 3 max)) 0))))
 
-(defun bc1-colour (w0 i force-four)
+(defcodec-fn bc1-colour (w0 i force-four)
   "texel colour of index I of the BC1 endpoints W0, opaque; FORCE-FOUR 1 (BC2, BC3) takes the four-colour mode
    whatever the endpoints' order, else it is the one of colour 0 > colour 1 -> R | G << 8 | B << 16 | A << 24,
    index 3 of the three-colour mode transparent black"
@@ -46,19 +46,30 @@
                 (ash (bc-channel (ldb (byte 5 0) c0) (ldb (byte 5 0) c1) 31 i four) 16)
                 (ash 255 24)))))
 
-(defun bc1-texel (w0 w1 x y)
+(defcodec-fn bc1-texel (w0 w1 x y)
   "texel (X, Y) of the BC1 block W0 W1"
   (declare (type (unsigned-byte 32) w0 w1 x y))
   (bc1-colour w0 (ldb (byte 2 (* 2 (+ x (* 4 y)))) w1) 0))
 
+(defcodec-fn bc-bits64 (lo hi at n)
+  "N bits (0..16) from bit AT of the 64-bit word pair LO HI"
+  (declare (type (unsigned-byte 32) lo hi at n))
+  (bc-bits128 lo hi 0 0 at n))
+
+(defcodec-fn bc2-texel-words (lo hi w0 w1 x y)
+  "texel (X, Y) of the BC2 block: explicit alpha words LO HI, colour W0 W1"
+  (declare (type (unsigned-byte 32) lo hi w0 w1 x y))
+  (let ((t4 (+ x (* 4 y))))
+    (declare (type (unsigned-byte 32) t4))
+    (logior (ldb (byte 24 0) (bc1-colour w0 (ldb (byte 2 (* 2 t4)) w1) 1))
+            (ash (* 17 (bc-bits64 lo hi (* 4 t4) 4)) 24))))
+
 (defun bc2-texel (a w0 w1 x y)
   "texel (X, Y) of the BC2 block: explicit alpha A, colour W0 W1"
   (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) w0 w1 x y))
-  (let ((t4 (+ x (* 4 y))))
-    (logior (ldb (byte 24 0) (bc1-colour w0 (ldb (byte 2 (* 2 t4)) w1) 1))
-            (ash (* 17 (ldb (byte 4 (* 4 t4)) a)) 24))))
+  (bc2-texel-words (ldb (byte 32 0) a) (ldb (byte 32 32) a) w0 w1 x y))
 
-(defun bc3-alpha (a0 a1 i)
+(defcodec-fn bc3-alpha (a0 a1 i)
   "alpha of index I of the BC3 endpoints A0, A1"
   (declare (type (unsigned-byte 32) a0 a1 i))
   (cond ((= i 0) a0)
@@ -68,23 +79,28 @@
         ((= i 6) 0)
         (t 255)))
 
+(defcodec-fn bc3-texel-words (lo hi w0 w1 x y)
+  "texel (X, Y) of the BC3 block: interpolated alpha words LO HI, colour W0 W1"
+  (declare (type (unsigned-byte 32) lo hi w0 w1 x y))
+  (let ((t4 (+ x (* 4 y))))
+    (declare (type (unsigned-byte 32) t4))
+    (logior (ldb (byte 24 0) (bc1-colour w0 (ldb (byte 2 (* 2 t4)) w1) 1))
+            (ash (bc3-alpha (ldb (byte 8 0) lo) (ldb (byte 8 8) lo) (bc-bits64 lo hi (+ 16 (* 3 t4)) 3)) 24))))
+
 (defun bc3-texel (a w0 w1 x y)
   "texel (X, Y) of the BC3 block: interpolated alpha A, colour W0 W1"
   (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) w0 w1 x y))
-  (let ((t4 (+ x (* 4 y))))
-    (logior (ldb (byte 24 0) (bc1-colour w0 (ldb (byte 2 (* 2 t4)) w1) 1))
-            (ash (bc3-alpha (ldb (byte 8 0) a) (ldb (byte 8 8) a) (ldb (byte 3 (+ 16 (* 3 t4))) a)) 24))))
+  (bc3-texel-words (ldb (byte 32 0) a) (ldb (byte 32 32) a) w0 w1 x y))
 
 ;;; ---- BC4 and BC5 (RGTC) ------------------------------------------------------------------------
 
-(defun bc4-unorm-texel (lo hi x y)
+(defcodec-fn bc4-unorm-texel (lo hi x y)
   "texel (X, Y) of a BC4 UNORM block (LO, HI little-endian 32-bit words) -> 16-bit UNORM"
   (declare (type (unsigned-byte 32) lo hi x y))
-  (let* ((a (logior lo (ash hi 32)))
-         (a0 (ldb (byte 8 0) lo))
+  (let* ((a0 (ldb (byte 8 0) lo))
          (a1 (ldb (byte 8 8) lo))
-         (k (ldb (byte 3 (+ 16 (* 3 (+ x (* 4 y))))) a)))
-    (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) a0 a1 k))
+         (k (bc-bits64 lo hi (+ 16 (* 3 (+ x (* 4 y)))) 3)))
+    (declare (type (unsigned-byte 32) a0 a1 k))
     (cond ((= k 0) (* a0 257))
           ((= k 1) (* a1 257))
           ((> a0 a1) (floor (+ (* 257 (+ (* (- 8 k) a0) (* (- k 1) a1))) 3) 7))
@@ -92,7 +108,7 @@
           ((= k 6) 0)
           (t 65535))))
 
-(defun bc4-snorm-scale (num den)
+(defcodec-fn bc4-snorm-scale (num den)
   "signed rational NUM / (127 * DEN) rounded symmetrically to 16-bit SNORM (two's complement u16)"
   (declare (type (signed-byte 32) num) (type (unsigned-byte 32) den))
   (let* ((neg (< num 0))
@@ -102,14 +118,13 @@
     (declare (type (unsigned-byte 32) mag d v))
     (ldb (byte 16 0) (if neg (- v) v))))
 
-(defun bc4-snorm-texel (lo hi x y)
+(defcodec-fn bc4-snorm-texel (lo hi x y)
   "texel (X, Y) of a BC4 SNORM block (LO, HI little-endian 32-bit words) -> 16-bit SNORM (two's complement)"
   (declare (type (unsigned-byte 32) lo hi x y))
-  (let* ((a (logior lo (ash hi 32)))
-         (a0 (max -127 (sext 8 (ldb (byte 8 0) lo))))
+  (let* ((a0 (max -127 (sext 8 (ldb (byte 8 0) lo))))
          (a1 (max -127 (sext 8 (ldb (byte 8 8) lo))))
-         (k (ldb (byte 3 (+ 16 (* 3 (+ x (* 4 y))))) a)))
-    (declare (type (unsigned-byte 64) a) (type (signed-byte 32) a0 a1) (type (unsigned-byte 32) k))
+         (k (bc-bits64 lo hi (+ 16 (* 3 (+ x (* 4 y)))) 3)))
+    (declare (type (signed-byte 32) a0 a1) (type (unsigned-byte 32) k))
     (cond ((= k 0) (bc4-snorm-scale a0 1))
           ((= k 1) (bc4-snorm-scale a1 1))
           ((> a0 a1) (bc4-snorm-scale (+ (* (- 8 k) a0) (* (- k 1) a1)) 7))
@@ -117,12 +132,12 @@
           ((= k 6) #x8001)
           (t #x7FFF))))
 
-(defun bc5-unorm-texel (w0 w1 w2 w3 x y)
+(defcodec-fn bc5-unorm-texel (w0 w1 w2 w3 x y)
   "texel (X, Y) of a BC5 UNORM block (W0..W3) -> R16 | G16 << 16"
   (declare (type (unsigned-byte 32) w0 w1 w2 w3 x y))
   (logior (bc4-unorm-texel w0 w1 x y) (ash (bc4-unorm-texel w2 w3 x y) 16)))
 
-(defun bc5-snorm-texel (w0 w1 w2 w3 x y)
+(defcodec-fn bc5-snorm-texel (w0 w1 w2 w3 x y)
   "texel (X, Y) of a BC5 SNORM block (W0..W3) -> R16 | G16 << 16 (two's complement)"
   (declare (type (unsigned-byte 32) w0 w1 w2 w3 x y))
   (logior (bc4-snorm-texel w0 w1 x y) (ash (bc4-snorm-texel w2 w3 x y) 16)))
@@ -139,16 +154,17 @@
          (type (simple-array (unsigned-byte 32) (118)) *bc6-field*)
          (type (simple-array (signed-byte 32) (12)) *bc6-e*)
          (type (simple-array (signed-byte 32) (24)) *bc7-e*)
-         (type (simple-array (signed-byte 32) (4)) *bc7-px*))
+         (type (simple-array (signed-byte 32) (4)) *bc7-px*)
+         (type (simple-array (unsigned-byte 32) (4)) *bc6-px*))
 
-(defparameter *bc-part2*
+(defcodec-table *bc-part2*
   (make-array 32 :element-type '(unsigned-byte 32) :initial-contents
               '(#x8888CCCC #xECC8EEEE #xFEECC880 #xEC80FEC8 #xFFECC800 #xE800FE80 #xFF00FFE8 #xF000FFF0
                 #x008EF710 #x08CE7100 #x7310008C #x8CCE3100 #x3110088C #x366C6666 #x0FF017E8 #x399C718E
                 #xF0F0AAAA #x33CC5A5A #x55AA3C3C #xA55A9696 #x13C873CE #x3BDC324C #xC33C6996 #x06609966
                 #x04E40272 #x27204E40 #x936CC936 #x639C39C6 #x9CC69336 #xE718817E #x0FCCCCF0 #xEE227744)))
 
-(defparameter *bc-part3*
+(defcodec-table *bc-part3*
   (make-array 64 :element-type '(unsigned-byte 32) :initial-contents
               '(#xAA685050 #x6A5A5040 #x5A5A4200 #x5450A0A8 #xA5A50000 #xA0A05050 #x5555A0A0 #x5A5A5050
                 #xAA550000 #xAA555500 #xAAAA5500 #x90909090 #x94949494 #xA4A4A4A4 #xA9A59450 #x2A0A4250
@@ -159,29 +175,29 @@
                 #xAA444444 #x54A854A8 #x95809580 #x96969600 #xA85454A8 #x80959580 #xAA141414 #x96960000
                 #xAAAA1414 #xA05050A0 #xA0A5A5A0 #x96000000 #x40804080 #xA9A8A9A8 #xAAAAAA44 #x2A4A5254)))
 
-(defparameter *bc-anchor2*
+(defcodec-table *bc-anchor2*
   (make-array 8 :element-type '(unsigned-byte 32) :initial-contents
               '(#xFFFFFFFF #xFFFFFFFF #xF882282F #x22882282 #xFF8286FF #x6FF22282 #x22FF8626 #xF22FFFFF)))
 
-(defparameter *bc-anchor3a*
+(defcodec-table *bc-anchor3a*
   (make-array 8 :element-type '(unsigned-byte 32) :initial-contents
               '(#xFF38FF33 #x33566688 #xA633F833 #xFF586885 #xF8A653F8 #xFFFF5F3F #xA58555F3 #x33CFD8A5)))
 
-(defparameter *bc-anchor3b*
+(defcodec-table *bc-anchor3b*
   (make-array 8 :element-type '(unsigned-byte 32) :initial-contents
               '(#x83FF388F #x8FFFFFFF #x8F8F3F8F #x8AFFA6F3 #xA98AAF3F #x8663F8F6 #xFFFFFF3F #x8FF3FFFF)))
 
-(defparameter *bc-weight*
+(defcodec-table *bc-weight*
   (make-array 7 :element-type '(unsigned-byte 32) :initial-contents
               '(#x402B1500 #x1B120900 #x40372E25 #x0D090400 #x1E1A1511 #x2F2B2622 #x403C3733)))
 
-(defparameter *bc6-mode*
+(defcodec-table *bc6-mode*
   (make-array 15 :element-type '(unsigned-byte 32) :initial-contents
               '(#x00555560 #x136663E1 #x2A4455E2 #x3C4545E6 #x505445EA
                 #x645554EE #x77556472 #x8A565476 #x9F65547A #xB466633E
                 #xCBAAA503 #xD19995C7 #xDA88864B #xE344484F #xEC000000)))
 
-(defparameter *bc6-field*
+(defcodec-table *bc6-field*
   (make-array 118 :element-type '(unsigned-byte 32) :initial-contents
               '(#x04480447 #x0900044B #x09020901 #x044A0403 #x04040307 #x030A000B #x011B0405 #x04060308
                 #x0409022B #x0557033B #x055A044A #x000B0600 #x0448011B #x05580601 #x0447022B #x033B0602
@@ -199,15 +215,16 @@
                 #x09000905 #x09020901 #x0AA00803 #x0AA10804 #x0AA20805 #x09010900 #x07030902 #x07040AB0
                 #x07050AB1 #x09000AB2 #x09020901 #x0AF00303 #x0AF10304 #x0AF20305)))
 
-(defparameter *bc7-mode*
+(defcodec-table *bc7-mode*
   (make-array 8 :element-type '(unsigned-byte 32) :initial-contents
               '(#x03040043 #x03060062 #x02050063 #x02070062 #x32651201 #x22870201 #x04770001 #x02550062)))
 
-(defparameter *bc6-e* (make-array 12 :element-type '(signed-byte 32) :initial-element 0))
-(defparameter *bc7-e* (make-array 24 :element-type '(signed-byte 32) :initial-element 0))
-(defparameter *bc7-px* (make-array 4 :element-type '(signed-byte 32) :initial-element 0))
+(defcodec-table *bc6-e* (make-array 12 :element-type '(signed-byte 32) :initial-element 0))
+(defcodec-table *bc7-e* (make-array 24 :element-type '(signed-byte 32) :initial-element 0))
+(defcodec-table *bc7-px* (make-array 4 :element-type '(signed-byte 32) :initial-element 0))
+(defcodec-table *bc6-px* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 
-(defun bc-bits128 (w0 w1 w2 w3 at n)
+(defcodec-fn bc-bits128 (w0 w1 w2 w3 at n)
   "N bits (0..16) from bit AT of the 128-bit block W0..W3"
   (declare (type (unsigned-byte 32) w0 w1 w2 w3 at n))
   (if (= n 0)
@@ -220,31 +237,31 @@
         (declare (type (unsigned-byte 32) wi s lo hi v))
         (logand v (- (ash 1 n) 1)))))
 
-(defun bc-expand8 (v bits)
+(defcodec-fn bc-expand8 (v bits)
   "expand BITS-bit unsigned value V (4..8 bits) to 8 bits by repeating its high bits"
   (declare (type (unsigned-byte 32) v bits))
   (logior (ash v (- 8 bits)) (ash v (- 8 (* 2 bits)))))
 
-(defun bc-weight (bits k)
+(defcodec-fn bc-weight (bits k)
   "BPTC interpolation weight (0..64) for BITS-bit index K (BITS 2, 3 or 4)"
   (declare (type (unsigned-byte 32) bits k))
   (let ((base (cond ((= bits 2) 0) ((= bits 3) 1) (t 3))))
     (declare (type (unsigned-byte 32) base))
     (logand (ash (aref *bc-weight* (+ base (ash k -2))) (- (* (logand k 3) 8))) 255)))
 
-(defun bc-lerp (a b w)
+(defcodec-fn bc-lerp (a b w)
   "BPTC 64-step interpolation ((64 - W) * A + W * B + 32) >> 6"
   (declare (type (signed-byte 32) a b) (type (unsigned-byte 32) w))
   (ash (+ (* a (- 64 w)) (* b w) 32) -6))
 
-(defun bc-subset (ns p i)
+(defcodec-fn bc-subset (ns p i)
   "subset of pixel I (0..15) in partition P of NS subsets (1, 2 or 3)"
   (declare (type (unsigned-byte 32) ns p i))
   (cond ((= ns 1) 0)
         ((= ns 2) (logand (ash (aref *bc-part2* (ash p -1)) (- (+ (* (logand p 1) 16) i))) 1))
         (t (logand (ash (aref *bc-part3* p) (- (* 2 i))) 3))))
 
-(defun bc-anchor (ns p s)
+(defcodec-fn bc-anchor (ns p s)
   "anchor pixel of subset S (1 or 2) in partition P of NS subsets"
   (declare (type (unsigned-byte 32) ns p s))
   (let ((tab (cond ((= ns 2) (aref *bc-anchor2* (ash p -3)))
@@ -253,7 +270,7 @@
     (declare (type (unsigned-byte 32) tab))
     (logand (ash tab (- (* (logand p 7) 4))) 15)))
 
-(defun bc-index128 (w0 w1 w2 w3 ns p at bits i)
+(defcodec-fn bc-index128 (w0 w1 w2 w3 ns p at bits i)
   "pixel I's BITS-bit index starting at bit AT, accounting for anchor bits"
   (declare (type (unsigned-byte 32) w0 w1 w2 w3 ns p at bits i))
   (let* ((a1 (if (>= ns 2) (bc-anchor ns p 1) 16))
@@ -265,7 +282,7 @@
 
 ;;; ---- BC6H --------------------------------------------------------------------------------------
 
-(defun bc-rev-bits (v n)
+(defcodec-fn bc-rev-bits (v n)
   "reverse the low N bits of V"
   (declare (type (unsigned-byte 32) v n))
   (let ((r 0))
@@ -273,32 +290,34 @@
     (dotimes (k n r)
       (setq r (logior (ash r 1) (logand (ash v (- k)) 1))))))
 
-(defun bc6-sext (v bits)
+(defcodec-fn bc6-sext (v bits)
   "sign-extend BITS-bit unsigned V to a signed 32-bit integer"
   (declare (type (unsigned-byte 32) v bits))
   (let ((sign (ash 1 (- bits 1))))
     (declare (type (unsigned-byte 32) sign))
-    (if (/= (logand v sign) 0) (- (logand v (- (ash 1 bits) 1)) (ash 1 bits)) (logand v (- (ash 1 bits) 1)))))
+    (the (signed-byte 32)
+         (if (/= (logand v sign) 0) (- (logand v (- (ash 1 bits) 1)) (ash 1 bits)) (logand v (- (ash 1 bits) 1))))))
 
-(defun bc6-unquantize (v epb sf)
+(defcodec-fn bc6-unquantize (v epb sf)
   "BC6H endpoint unquantization ([KHDF13] BPTC BC6H): SF 1 signed, 0 unsigned"
   (declare (type (signed-byte 32) v) (type (unsigned-byte 32) epb sf))
-  (if (= sf 0)
-      (cond ((>= epb 15) v)
-            ((= v 0) 0)
-            ((= v (- (ash 1 epb) 1)) #xFFFF)
-            (t (ash (+ (ash v 16) #x8000) (- epb))))
-      (if (>= epb 16)
-          v
-          (let* ((neg (< v 0))
-                 (m (if neg (- v) v))
-                 (q (cond ((= m 0) 0)
-                          ((>= m (- (ash 1 (- epb 1)) 1)) #x7FFF)
-                          (t (ash (+ (ash m 15) #x4000) (- (- epb 1)))))))
-            (declare (type (unsigned-byte 32) m q))
-            (if neg (- q) q)))))
+  (the (signed-byte 32)
+       (if (= sf 0)
+           (cond ((>= epb 15) v)
+                 ((= v 0) 0)
+                 ((= v (- (ash 1 epb) 1)) #xFFFF)
+                 (t (ash (+ (ash v 16) #x8000) (- epb))))
+           (if (>= epb 16)
+               v
+               (let* ((neg (< v 0))
+                      (m (if neg (- v) v))
+                      (q (cond ((= m 0) 0)
+                               ((>= m (- (ash 1 (- epb 1)) 1)) #x7FFF)
+                               (t (ash (+ (ash m 15) #x4000) (- (- epb 1)))))))
+                 (declare (type (unsigned-byte 32) m q))
+                 (if neg (- q) q))))))
 
-(defun bc6-finish (v sf)
+(defcodec-fn bc6-finish (v sf)
   "BC6H finish-unquantize to IEEE 754 binary16 bit pattern"
   (declare (type (signed-byte 32) v) (type (unsigned-byte 32) sf))
   (if (= sf 0)
@@ -307,8 +326,8 @@
           (logior #x8000 (ash (* (- v) 31) -5))
           (ash (* v 31) -5))))
 
-(defun bc6h-texel-1 (w0 w1 w2 w3 x y sf)
-  "texel (X, Y) of a BC6H block W0..W3 (SF 0 UF16, 1 SF16) -> R16 | G16<<16 | B16<<32 | 0x3C00<<48"
+(defcodec-fn bc6h-texel-words (w0 w1 w2 w3 x y sf)
+  "decode texel (X, Y) of BC6H block W0..W3 (SF 0 UF16, 1 SF16) into *BC6-PX* -> 0"
   (declare (type (unsigned-byte 32) w0 w1 w2 w3 x y sf))
   (let* ((code (if (< (logand w0 3) 2) (logand w0 3) (logand w0 31)))
          (m 0))
@@ -318,7 +337,8 @@
                          (not (eq (< m 2) (< code 2)))))
           do (setq m (+ m 1)))
     (when (= m 14)
-      (return-from bc6h-texel-1 (ash #x3C00 48)))
+      (setf (aref *bc6-px* 0) 0 (aref *bc6-px* 1) 0 (aref *bc6-px* 2) 0 (aref *bc6-px* 3) #x3C00)
+      (return-from bc6h-texel-words 0))
     (dotimes (k 12) (setf (aref *bc6-e* k) 0))
     (let* ((mw (aref *bc6-mode* m))
            (s0 (ash mw -24))
@@ -366,7 +386,14 @@
              (g (bc6-finish (bc-lerp (aref *bc6-e* (+ (* 6 sub) 1)) (aref *bc6-e* (+ (* 6 sub) 4)) w) sf))
              (b (bc6-finish (bc-lerp (aref *bc6-e* (+ (* 6 sub) 2)) (aref *bc6-e* (+ (* 6 sub) 5)) w) sf)))
         (declare (type (unsigned-byte 32) i ib sub w r g b))
-        (logior r (ash g 16) (ash b 32) (ash #x3C00 48))))))
+        (setf (aref *bc6-px* 0) r (aref *bc6-px* 1) g (aref *bc6-px* 2) b (aref *bc6-px* 3) #x3C00)
+        0))))
+
+(defun bc6h-texel-1 (w0 w1 w2 w3 x y sf)
+  "texel (X, Y) of a BC6H block W0..W3 (SF 0 UF16, 1 SF16) -> R16 | G16<<16 | B16<<32 | 0x3C00<<48"
+  (declare (type (unsigned-byte 32) w0 w1 w2 w3 x y sf))
+  (bc6h-texel-words w0 w1 w2 w3 x y sf)
+  (logior (aref *bc6-px* 0) (ash (aref *bc6-px* 1) 16) (ash (aref *bc6-px* 2) 32) (ash (aref *bc6-px* 3) 48)))
 
 (defun bc6h-uf16-texel (w0 w1 w2 w3 x y)
   "texel (X, Y) of a BC6H unsigned-float block W0..W3 -> packed RGBA16F (u64)"
@@ -380,7 +407,7 @@
 
 ;;; ---- BC7 ---------------------------------------------------------------------------------------
 
-(defun bc7-texel (w0 w1 w2 w3 x y)
+(defcodec-fn bc7-texel (w0 w1 w2 w3 x y)
   "texel (X, Y) of a BC7 block W0..W3 -> R8G8B8A8 (u32); mode byte 0 decodes as transparent black"
   (declare (type (unsigned-byte 32) w0 w1 w2 w3 x y))
   (let ((b0 (logand w0 255)))
@@ -455,7 +482,7 @@
 
 ;;; ---- E5B9G9R9 shared-exponent ------------------------------------------------------------------
 
-(defun e5b9g9r9-channel-f16 (m e)
+(defcodec-fn e5b9g9r9-channel-f16 (m e)
   "9-bit mantissa M with 5-bit shared exponent E (bias 15, N=9) -> IEEE 754 binary16 bits ([KHDF13])"
   (declare (type (unsigned-byte 32) m e))
   (if (= m 0)
@@ -471,15 +498,22 @@
                ;; e is 0..9 here, so (M << e) fits in 10 bits when exp <= 0
                (logand (ash m e) #x3FF))))))
 
-(defun e5b9g9r9-texel (w)
-  "32-bit E5B9G9R9_UFLOAT_PACK32 word W -> packed RGBA16F (u64, alpha 1.0)"
+(defcodec-fn e5b9g9r9-texel-words (w)
+  "decode 32-bit E5B9G9R9_UFLOAT_PACK32 word W into *BC6-PX* -> 0"
   (declare (type (unsigned-byte 32) w))
   (let ((r (ldb (byte 9 0) w))
         (g (ldb (byte 9 9) w))
         (b (ldb (byte 9 18) w))
         (e (ldb (byte 5 27) w)))
     (declare (type (unsigned-byte 32) r g b e))
-    (logior (e5b9g9r9-channel-f16 r e)
-            (ash (e5b9g9r9-channel-f16 g e) 16)
-            (ash (e5b9g9r9-channel-f16 b e) 32)
-            (ash #x3C00 48))))
+    (setf (aref *bc6-px* 0) (e5b9g9r9-channel-f16 r e)
+          (aref *bc6-px* 1) (e5b9g9r9-channel-f16 g e)
+          (aref *bc6-px* 2) (e5b9g9r9-channel-f16 b e)
+          (aref *bc6-px* 3) #x3C00)
+    0))
+
+(defun e5b9g9r9-texel (w)
+  "32-bit E5B9G9R9_UFLOAT_PACK32 word W -> packed RGBA16F (u64, alpha 1.0)"
+  (declare (type (unsigned-byte 32) w))
+  (e5b9g9r9-texel-words w)
+  (logior (aref *bc6-px* 0) (ash (aref *bc6-px* 1) 16) (ash (aref *bc6-px* 2) 32) (ash (aref *bc6-px* 3) 48)))

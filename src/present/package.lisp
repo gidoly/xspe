@@ -58,5 +58,7 @@
     #:host-vkp-compute-pipeline #:host-vkp-compute-dispatch #:host-vkp-upload-to-guest
     ;; block-compressed texture decode compute shaders (texdec.lisp)
     #:+texdec-bc1+ #:+texdec-bc2+ #:+texdec-bc3+ #:+texdec-bc4-unorm+ #:+texdec-bc4-snorm+
-    #:+texdec-bc5-unorm+ #:+texdec-bc5-snorm+ #:texdec-build-module #:texdec-dispatch #:texdec-close
+    #:+texdec-bc5-unorm+ #:+texdec-bc5-snorm+ #:+texdec-bc6h-uf16+ #:+texdec-bc6h-sf16+
+    #:+texdec-bc7+ #:+texdec-e5b9g9r9+ #:+texdec-astc+
+    #:texdec-kind-of-codec #:texdec-build-module #:texdec-dispatch #:texdec-dispatch-block #:texdec-close
     #:*present-trace*))

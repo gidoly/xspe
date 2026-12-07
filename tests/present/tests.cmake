@@ -310,14 +310,26 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_mxready.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxready -DVALIDATE=ON -P ${present_t}/gpu.cmake)
     set_tests_properties(present_mxready PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # GPU compute decode shaders (src/present/texdec.lisp): execute BC1..BC7, E5B9G9R9 and ASTC on the device
+    add_test(NAME present_texdec_gpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT_VK};${present_t}/texdecgpu.lisp"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/present_texdecgpu.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texdecgpu -DVALIDATE=ON -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_texdec_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endif()
-# GPU compute decode shaders (src/present/texdec.lisp): SPIR-V modules built for BC1..BC5
-xspe_eval_test(present_texdec ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK} ${present_t}/texdec.lisp)
 # the T239 (GA10F) block linear detile shader (src/present/detile.lisp from mx-bl-offset): SPIR-V module built and
 # checked, and the exact T239 GOB swizzle verified against GM20B (t239det.lisp)
 xspe_eval_test(present_mxdetile_ga10f_spv ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/sm53/hlebuild.lisp
     ${XSPE_LIB} ${XSPE_MME2} ${XSPE_SM53_GA10F} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK}
     ${present_t}/t239det.lisp)
+# GPU compute decode shaders (src/present/texdec.lisp): SPIR-V modules for BC1..BC7, E5B9G9R9, ASTC + spirv-val
+add_test(NAME present_texdec
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DVAL=${XSPE_SPIRV_VAL}
+        "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT_VK};${present_t}/texdec.lisp"
+        -DEXPECTED=${XSPE_GOLDEN_DIR}/present_texdec.out
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texdec -P ${present_t}/texdec.cmake)
 # the PICA200 presenter (src/present/pcraster.lisp, XSPE_GPU=pica): the PS1's primitives of our own planned onto the
 # reference PICA200 or uploaded from the PS1's reference, the VRAMs compared. The presenter's planning (the state
 # planner, the bake, the vertex program's cover) runs in the evaluator first: about 15 minutes

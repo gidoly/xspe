@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Validate all 12 texdec compute SPIR-V modules against golden output and spirv-val (--target-env vulkan1.0).
+# cmake -DCTIL=... -DVAL=... -DINPUT="files" -DEXPECTED=... -DOUT=dir -P texdec.cmake
+include(${CMAKE_CURRENT_LIST_DIR}/../goldcmp.cmake)
+file(REMOVE_RECURSE ${OUT})
+file(MAKE_DIRECTORY ${OUT})
+file(WRITE ${OUT}/out.lisp "(defvar present::*texdec-out* \"${OUT}\")\n")
+list(POP_BACK INPUT test)
+execute_process(COMMAND ${CTIL} --eval ${INPUT} ${OUT}/out.lisp ${test}
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+golden_check("${out}${err}[exit ${rc}]\n" "${EXPECTED}")
+if(NOT VAL)
+    message("spirv-val: not found, not run")
+    return()
+endif()
+file(GLOB modules ${OUT}/texdec_*.spv)
+list(SORT modules)
+set(valid 0)
+foreach(m ${modules})
+    execute_process(COMMAND ${VAL} --target-env vulkan1.0 ${m}
+        RESULT_VARIABLE vrc OUTPUT_QUIET ERROR_VARIABLE verr)
+    if(vrc EQUAL 0)
+        math(EXPR valid "${valid} + 1")
+    else()
+        message(FATAL_ERROR "spirv-val failed on ${m}: ${verr}")
+    endif()
+endforeach()
+if(NOT valid EQUAL 12)
+    message(FATAL_ERROR "expected 12 texdec SPIR-V modules, found ${valid}")
+endif()
+message("PASS: all ${valid} texdec SPIR-V modules validated by spirv-val")

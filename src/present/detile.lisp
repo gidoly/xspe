@@ -134,10 +134,11 @@
     (host-vkp-put32 (+ at 20) (max 16 (+ 15 src-words)))
     at))
 
-(defun detile-begin ()
-  "the compute module's head: the block at set 1 binding 2, the invocation's id, 64 a workgroup"
+(defun detile-begin-head ()
+  "the compute module's head up to ExecutionMode (block at set 1 binding 2, invocation id, 64/wg) -> main id"
   (let ((m *present-spv*))
     (present-spv-clear m)
+    (sx-reset-tables)
     (isa.spirv:spv-op m OpCapability 'Shader)
     (isa.spirv:spv-op m OpMemoryModel 'Logical 'GLSL450)
     (let ((main (isa.spirv::spv-id m)))
@@ -151,7 +152,8 @@
              (st (isa.spirv:spv-op m OpTypeStruct :new rt))
              (pst (isa.spirv:spv-op m OpTypePointer :new 'Uniform st))
              (pgid (isa.spirv:spv-op m OpTypePointer :new 'Input *sx-v3u*)))
-        (setq *sx-p-param* (isa.spirv:spv-op m OpTypePointer :new 'Uniform *sx-i32*)
+        (setq *sx-main-fn-ty* fn
+              *sx-p-param* (isa.spirv:spv-op m OpTypePointer :new 'Uniform *sx-i32*)
               *sx-params* (isa.spirv:spv-op-in m :types OpVariable pst :new 'Uniform)
               *sx-gid* (isa.spirv:spv-op-in m :types OpVariable pgid :new 'Input))
         (isa.spirv:spv-op m OpDecorate rt 'ArrayStride 4)
@@ -161,10 +163,21 @@
         (isa.spirv:spv-op m OpDecorate *sx-params* 'Binding 2)
         (isa.spirv:spv-op m OpDecorate *sx-gid* 'BuiltIn 'GlobalInvocationId)
         (isa.spirv:spv-op m OpEntryPoint 'GLCompute main "main" *sx-gid*)
-        (isa.spirv:spv-op m OpExecutionMode main 'LocalSize 64 1 1)
-        (isa.spirv:spv-op m OpFunction *sx-void* main 'None fn)
-        (isa.spirv:spv-op m OpLabel :new))
+        (isa.spirv:spv-op m OpExecutionMode main 'LocalSize 64 1 1))
       main)))
+
+(defun detile-begin-main (main)
+  "start MAIN's entry function body and label"
+  (declare (type u32 main))
+  (let ((m *present-spv*))
+    (isa.spirv:spv-op m OpFunction *sx-void* main 'None *sx-main-fn-ty*)
+    (isa.spirv:spv-op m OpLabel :new))
+  main)
+
+(defun detile-begin ()
+  "the compute module's head: the block at set 1 binding 2, the invocation's id, 64 a workgroup"
+  (let ((main (detile-begin-head)))
+    (detile-begin-main main)))
 
 (defun detile-pipeline-of (p)
   "the module built since DETILE-BEGIN, ended, as a compute pipeline -> its handle, 0 on failure"

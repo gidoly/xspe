@@ -19,7 +19,7 @@
 
 (in-package :core)
 
-(defconstant +astc-error-rgba+ #xFFFF00FF)
+(defcodec-const +astc-error-rgba+ #xFFFF00FF)
 
 (declaim (type (simple-array (unsigned-byte 8) (16)) *astc-in* *astc-col* *astc-wgt*)
          (type (simple-array (unsigned-byte 32) (72)) *astc-ise-enc* *astc-ise-nb* *astc-ise-bv* *astc-ise-tq*)
@@ -33,32 +33,32 @@
          (type (simple-array (signed-byte 32) (8)) *astc-ev*)
          (type (simple-array (unsigned-byte 32) (4)) *astc-px* *astc-cc* *astc-mm*))
 
-(defparameter *astc-in* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *astc-col* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *astc-wgt* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *astc-ise-enc* (make-array 72 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *astc-ise-nb* (make-array 72 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *astc-ise-bv* (make-array 72 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *astc-ise-tq* (make-array 72 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *astc-cval* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *astc-cem* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defcodec-table *astc-in* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defcodec-table *astc-col* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defcodec-table *astc-wgt* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defcodec-table *astc-ise-enc* (make-array 72 :element-type '(unsigned-byte 32) :initial-element 0))
+(defcodec-table *astc-ise-nb* (make-array 72 :element-type '(unsigned-byte 32) :initial-element 0))
+(defcodec-table *astc-ise-bv* (make-array 72 :element-type '(unsigned-byte 32) :initial-element 0))
+(defcodec-table *astc-ise-tq* (make-array 72 :element-type '(unsigned-byte 32) :initial-element 0))
+(defcodec-table *astc-cval* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defcodec-table *astc-cem* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 ;; endpoints: partition p (0..3), end e (0..1), channel c (0=A, 1=R, 2=G, 3=B) at 8*p + 4*e + c
-(defparameter *astc-ep* (make-array 32 :element-type '(signed-byte 32) :initial-element 0))
+(defcodec-table *astc-ep* (make-array 32 :element-type '(signed-byte 32) :initial-element 0))
 ;; weight grid: plane p (0..1), index n (0..63) at 64*p + n
-(defparameter *astc-wgrid* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *astc-low-w* (make-array 6 :element-type '(unsigned-byte 32) :initial-contents '(1 2 3 4 5 7)))
-(defparameter *astc-high-w* (make-array 6 :element-type '(unsigned-byte 32) :initial-contents '(9 11 15 19 23 31)))
-(defparameter *astc-cem-cnt* (make-array 16 :element-type '(unsigned-byte 32)
+(defcodec-table *astc-wgrid* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defcodec-table *astc-low-w* (make-array 6 :element-type '(unsigned-byte 32) :initial-contents '(1 2 3 4 5 7)))
+(defcodec-table *astc-high-w* (make-array 6 :element-type '(unsigned-byte 32) :initial-contents '(9 11 15 19 23 31)))
+(defcodec-table *astc-cem-cnt* (make-array 16 :element-type '(unsigned-byte 32)
                                             :initial-contents '(2 2 2 2 4 4 4 4 6 6 6 6 8 8 8 8)))
-(defparameter *astc-sd* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *astc-ev* (make-array 8 :element-type '(signed-byte 32) :initial-element 0))
-(defparameter *astc-px* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *astc-cc* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *astc-mm* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defcodec-table *astc-sd* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defcodec-table *astc-ev* (make-array 8 :element-type '(signed-byte 32) :initial-element 0))
+(defcodec-table *astc-px* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defcodec-table *astc-cc* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defcodec-table *astc-mm* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 
 ;;; ---- bit stream and BISE (Bounded Integer Sequence Encoding) -----------------------------------
 
-(defun astc-bits-at (buf pos n)
+(defcodec-fn astc-bits-at (buf pos n)
   "read N bits (0..16) from byte array BUF starting at bit POS; bits past 127 read as 0"
   (declare (type (simple-array (unsigned-byte 8) (16)) buf) (type (unsigned-byte 32) pos n))
   (let ((r 0))
@@ -69,7 +69,7 @@
         (when (< p 128)
           (setq r (logior r (ash (logand (ash (aref buf (ash p -3)) (- (logand p 7))) 1) i))))))))
 
-(defun astc-ise-enc-of (max-val)
+(defcodec-fn astc-ise-enc-of (max-val)
   "BISE encoding for MAX-VAL: enc (0 bits, 1 quint, 2 trit) | (num-bits << 4)"
   (declare (type (unsigned-byte 32) max-val))
   (let ((mv max-val))
@@ -92,7 +92,7 @@
              (setq mv (- mv 1)))
     0))
 
-(defun astc-ise-bits (enc-word n)
+(defcodec-fn astc-ise-bits (enc-word n)
   "bit length of N values encoded with ENC-WORD"
   (declare (type (unsigned-byte 32) enc-word n))
   (let* ((enc (logand enc-word 15))
@@ -103,7 +103,7 @@
           ((= enc 1) (+ total (floor (+ (* n 7) 2) 3)))
           (t total))))
 
-(defun astc-ise-push (idx enc nb bv tq)
+(defcodec-fn astc-ise-push (idx enc nb bv tq)
   (declare (type (unsigned-byte 32) idx enc nb bv tq))
   (when (< idx 72)
     (setf (aref *astc-ise-enc* idx) enc
@@ -112,7 +112,7 @@
           (aref *astc-ise-tq* idx) tq))
   (+ idx 1))
 
-(defun astc-decode-ise (buf max-range count)
+(defcodec-fn astc-decode-ise (buf max-range count)
   "decode COUNT BISE values in range 0..MAX-RANGE from BUF into *ASTC-ISE-* -> count decoded"
   (declare (type (simple-array (unsigned-byte 8) (16)) buf) (type (unsigned-byte 32) max-range count))
   (let* ((ew (astc-ise-enc-of max-range))
@@ -197,7 +197,7 @@
                   (setq idx (astc-ise-push idx 0 nb bv 0))))))
     idx))
 
-(defun astc-replicate (v num-bits to-bit)
+(defcodec-fn astc-replicate (v num-bits to-bit)
   "replicate the low NUM-BITS of V down from bit TO-BIT - 1"
   (declare (type (unsigned-byte 32) v num-bits to-bit))
   (when (or (= num-bits 0) (= to-bit 0)) (return-from astc-replicate 0))
@@ -219,7 +219,7 @@
 
 ;;; ---- unquantization of colour values and weights -----------------------------------------------
 
-(defun astc-unquant-color (enc nb bitval d)
+(defcodec-fn astc-unquant-color (enc nb bitval d)
   "unquantize one BISE colour value to [0, 255]"
   (declare (type (unsigned-byte 32) enc nb bitval d))
   (when (= enc 0) (return-from astc-unquant-color (astc-replicate bitval nb 8)))
@@ -261,7 +261,7 @@
       (declare (type (unsigned-byte 32) tt))
       (logior (logand a #x80) (ash tt -2)))))
 
-(defun astc-unquant-weight (enc nb bitval d)
+(defcodec-fn astc-unquant-weight (enc nb bitval d)
   "unquantize one BISE weight to [0, 64]"
   (declare (type (unsigned-byte 32) enc nb bitval d))
   (let ((res 0))
@@ -293,7 +293,7 @@
 
 ;;; ---- partitions and endpoints ------------------------------------------------------------------
 
-(defun astc-select-partition (seed x y count small)
+(defcodec-fn astc-select-partition (seed x y count small)
   "partition index (0..COUNT-1) of texel (X, Y) for SEED ([KHDF13] ASTC partition selection)"
   (declare (type (unsigned-byte 32) seed x y count small))
   (when (= count 1) (return-from astc-select-partition 0))
@@ -329,11 +329,11 @@
               ((>= c d) 2)
               (t 3))))))
 
-(defun astc-clamp255 (v)
+(defcodec-fn astc-clamp255 (v)
   (declare (type (signed-byte 32) v))
   (cond ((< v 0) 0) ((> v 255) 255) (t v)))
 
-(defun astc-set-ep (base a r g b)
+(defcodec-fn astc-set-ep (base a r g b)
   (declare (type (unsigned-byte 32) base) (type (signed-byte 32) a r g b))
   (setf (aref *astc-ep* base) a
         (aref *astc-ep* (+ base 1)) r
@@ -341,17 +341,17 @@
         (aref *astc-ep* (+ base 3)) b)
   nil)
 
-(defun astc-blue-contract (base a r g b)
+(defcodec-fn astc-blue-contract (base a r g b)
   (declare (type (unsigned-byte 32) base) (type (signed-byte 32) a r g b))
   (astc-set-ep base a (ash (+ r b) -1) (ash (+ g b) -1) b))
 
-(defun astc-clamp-ep (base)
+(defcodec-fn astc-clamp-ep (base)
   (declare (type (unsigned-byte 32) base))
   (dotimes (i 4)
     (setf (aref *astc-ep* (+ base i)) (astc-clamp255 (aref *astc-ep* (+ base i)))))
   nil)
 
-(defun astc-bit-transfer (ia ib)
+(defcodec-fn astc-bit-transfer (ia ib)
   "ASTC bit_transfer_signed on *ASTC-EV*[IA] (a) and *ASTC-EV*[IB] (b)"
   (declare (type (unsigned-byte 32) ia ib))
   (let* ((a (aref *astc-ev* ia))
@@ -362,7 +362,7 @@
     (setf (aref *astc-ev* ia) a1 (aref *astc-ev* ib) b))
   nil)
 
-(defun astc-compute-endpoints (part vpos cem)
+(defcodec-fn astc-compute-endpoints (part vpos cem)
   "compute LDR endpoints for partition PART from *ASTC-CVAL* at VPOS -> next VPOS"
   (declare (type (unsigned-byte 32) part vpos cem))
   (let ((cnt (aref *astc-cem-cnt* cem))
@@ -439,18 +439,18 @@
       (otherwise nil))
     (+ vpos cnt)))
 
-(defun astc-unorm16-to-8 (c)
+(defcodec-fn astc-unorm16-to-8 (c)
   "round UNORM16 C to 8-bit UNORM"
   (declare (type (unsigned-byte 32) c))
   (floor (+ (* c 255) 32767) 65535))
 
-(defun astc-hdr-cem-p (cem)
+(defcodec-fn astc-hdr-cem-p (cem)
   (declare (type (unsigned-byte 32) cem))
   (or (= cem 2) (= cem 3) (= cem 7) (= cem 11) (= cem 14) (= cem 15)))
 
 ;;; ---- block decode ------------------------------------------------------------------------------
 
-(defun astc-texel (w0 w1 w2 w3 bw bh x y srgb)
+(defcodec-fn astc-texel (w0 w1 w2 w3 bw bh x y srgb)
   "texel (X, Y) of 128-bit ASTC LDR block (W0..W3, little-endian) of footprint BW x BH (SRGB 0 UNORM, 1 sRGB)
    -> R | G<<8 | B<<16 | A<<24; invalid blocks and HDR partitions return +ASTC-ERROR-RGBA+"
   (declare (type (unsigned-byte 32) w0 w1 w2 w3 bw bh x y srgb))

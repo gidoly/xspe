@@ -1,0 +1,17 @@
+BC1 texels 32 differ 0
+BC2 texels 32 differ 0
+BC3 texels 32 differ 0
+BC4-UNORM-R16 texels 15 differ 0
+BC4-SNORM-R16 texels 15 differ 0
+BC4-UNORM-F32 texels 2 differ 0
+BC4-SNORM-F32 texels 2 differ 0
+BC5-UNORM texels 16 differ 0
+BC5-SNORM texels 16 differ 0
+BC5-UNORM-F32 texels 1 differ 0
+BC6H-UF16 texels 32 differ 0
+BC6H-SF16 texels 32 differ 0
+BC7 texels 48 differ 0
+E5B9G9R9 texels 4 differ 0
+ASTC-4x4-UNORM texels 32 differ 0
+ASTC-4x4-SRGB texels 16 differ 0
+ASTC-8x8-UNORM texels 64 differ 0

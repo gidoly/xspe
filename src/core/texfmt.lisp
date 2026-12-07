@@ -775,3 +775,43 @@
              (when (< k ld) (setq r (logior r (ash (ldb (byte 1 k) z) out)) out (+ out 1)))
              (setq k (+ k 1)))
     r))
+
+;;; ---- single-description codec capture (read by present/texdec.lisp through sx.lisp) ------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *codec-consts* nil "((name value) ...) registered by DEFCODEC-CONST")
+  (defvar *codec-tables* nil "((name element-type length init) ...) registered by DEFCODEC-TABLE")
+  (defvar *codec-fns* nil "((name params decls body) ...) registered by DEFCODEC-FN"))
+
+(defmacro defcodec-const (name value &optional doc)
+  `(progn
+     (eval-when (:compile-toplevel :load-toplevel :execute)
+       (setq *codec-consts* (cons (list ',name ',value) (remove ',name *codec-consts* :key #'first))))
+     (defconstant ,name ,value ,@(when doc (list doc)))))
+
+(defmacro defcodec-table (name make-form &optional doc)
+  (let* ((len (second make-form))
+         (plist (cddr make-form))
+         (et-raw (getf plist :element-type))
+         (et (if (and (consp et-raw) (eq (car et-raw) 'quote)) (second et-raw) et-raw))
+         (ic (getf plist :initial-contents))
+         (init (cond (ic (if (and (consp ic) (eq (car ic) 'quote)) (second ic) ic))
+                     (t (getf plist :initial-element 0)))))
+    `(progn
+       (eval-when (:compile-toplevel :load-toplevel :execute)
+         (setq *codec-tables* (cons (list ',name ',et ',len ',init)
+                                    (remove ',name *codec-tables* :key #'first))))
+       (defparameter ,name ,make-form ,@(when doc (list doc))))))
+
+(defmacro defcodec-fn (name params &body body)
+  (let* ((doc (and (stringp (first body)) (first body)))
+         (rest (if doc (cdr body) body))
+         (decls nil))
+    (loop while (and rest (consp (first rest)) (eq (caar rest) 'declare))
+          do (push (pop rest) decls))
+    (setq decls (nreverse decls))
+    `(progn
+       (eval-when (:compile-toplevel :load-toplevel :execute)
+         (setq *codec-fns* (cons (list ',name ',params ',decls ',rest)
+                                 (remove ',name *codec-fns* :key #'first))))
+       (defun ,name ,params ,@(when doc (list doc)) ,@decls ,@rest))))
