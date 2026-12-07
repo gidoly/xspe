@@ -17,7 +17,7 @@
 ;;;; is zeros (no SM53 code: an Ounce's SM86 program). Each module goes
 ;;;; to *CORPUS-OUT* for spirv-val.
 
-(in-package :isa.maxwell)
+(in-package :isa.sm53)
 
 (defun corpus-bytes (path)
   (with-open-file (f path :element-type '(unsigned-byte 8))

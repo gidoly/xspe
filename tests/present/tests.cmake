@@ -239,7 +239,7 @@ endif()
 # the Switch's 3D engine through the presenter (src/sys/nx/gpuvk.lisp): two clears, one of some channels, and a
 # draw that is refused (mxgpu.lisp); in ctil --eval against the reference device and model (mxtrace.lisp), and on the
 # real device
-set(present_mx_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL_GM20B} ${XSPE_SM53} ${XSPE_SPIRV} ${XSPE_ISEL_CORE}
+set(present_mx_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_SM53_GM20B} ${XSPE_SPIRV} ${XSPE_ISEL_CORE}
     ${XSPE_ISEL_SPV} ${XSPE_VK_PINNED} ${XSPE_PRESENT}
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk.lisp)
 xspe_eval_test(present_mxtrace ${present_mx_lisp} ${present_t}/mxgpu.lisp ${present_t}/mxtrace.lisp)

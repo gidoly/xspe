@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
    Copyright 2026 the ScarletNX contributors
-   The compute launch of tests/isa/maxwell/launch.lisp through ScarletNX ([SCARLETNX]), for the test
+   The compute launch of tests/isa/sm53/launch.lisp through ScarletNX ([SCARLETNX]), for the test
    maxwell_launch_scarletnx: its src/nx/gpu/maxwell/draw_state.c is built in, and cxref.cmake writes launch.lisp's
    *QMD* (word, value) and *REGS* (method, value) into case.inc. main takes the code's address from the registers as
    compute.c's launch does, calls mx_dispatch_state and prints the lines that the Lisp test prints before "kit:". */

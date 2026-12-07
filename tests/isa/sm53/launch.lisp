@@ -1,9 +1,9 @@
-;; The compute launch (src/isa/maxwell/compute.lisp) on a hand-built pushbuffer: a QMD in memory, the registers, then
+;; The compute launch (src/isa/sm53/compute.lisp) on a hand-built pushbuffer: a QMD in memory, the registers, then
 ;; SEND_SIGNALING_PCAS_B; the event prints the launch. The lines before "kit:" are those that cxref.c prints from
 ;; ScarletNX's mx_dispatch_state (draw_state.c) for the same QMD words and registers (maxwell_launch_scarletnx);
 ;; the rest are this test's own.
 
-(in-package :isa.maxwell)
+(in-package :isa.sm53)
 
 (host-wmem-reserve 39)
 

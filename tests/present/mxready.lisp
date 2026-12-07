@@ -2,7 +2,7 @@
 ;; on the device. Guest memory: GPU #x100000..#x1FFFFF maps guest #x1000000000. The header pool at GPU #x100000 (2
 ;; entries), the sampler pool at #x101000 (1). Header 0: block linear A8B8G8R8, 64 x 40, blocks 4 GOBs high, at
 ;; #x140000; header 1: pitch R8, 50 x 20, pitch 64, at #x180000. Sampler 0: clamp to edge, linear (the words from
-;; clb197tex.h's fields [OPENGPUDOC], as tests/isa/maxwell/tex.lisp's). Byte o of the block linear surface is
+;; clb197tex.h's fields [OPENGPUDOC], as tests/isa/sm53/tic.lisp's). Byte o of the block linear surface is
 ;; SRC-BYTE o, byte o of the pitch one SRC-BYTE (o + 7).
 ;;
 ;; Each step is a frame of its own. Units 0 and 1 are made (two uploads), read back and checked against the CPU walk (mx-bl-offset; the pitch rows);
@@ -11,7 +11,7 @@
 ;; buffers (step 9f: its programs come first, so no input is staged). Lowered with the vulkan resolute (tests/present/gpu.cmake); mxreadytrace.lisp runs it on the
 ;; reference device with no check of bytes.
 
-(in-package :isa.maxwell)
+(in-package :isa.sm53)
 
 (defvar *check* t)                      ; read the images back and check them (the device only)
 

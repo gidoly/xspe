@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
    Copyright 2026 the ScarletNX contributors
-   The draw state of ScarletNX ([SCARLETNX]) for the register words of tests/isa/maxwell/draw3d.lisp's first draw,
+   The draw state of ScarletNX ([SCARLETNX]) for the register words of tests/isa/sm53/draw3d.lisp's first draw,
    for the test maxwell_draw3d_scarletnx. ScarletNX's src/nx/gpu/maxwell/draw_state.c is built in; dsref.cmake takes
    its reset_3d and gpu_color_bpp from the checkout's src/nx/gpu/gpu.c (which does not build alone) into
    reset_3d.inc and color_bpp.inc, and the words of draw3d.lisp's *CASE1* and *CASE2* into words.inc. main applies the

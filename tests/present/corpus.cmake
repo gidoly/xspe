@@ -5,7 +5,7 @@
 file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT})
 file(GLOB files ${CORPUS}/*.snxs)
-set(text "(defvar isa.maxwell::*corpus-out* \"${OUT}\")\n(defvar isa.maxwell::*corpus-files* '(\n")
+set(text "(defvar isa.sm53::*corpus-out* \"${OUT}\")\n(defvar isa.sm53::*corpus-files* '(\n")
 foreach(f ${files})
     string(APPEND text "\"${f}\"\n")
 endforeach()

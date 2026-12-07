@@ -1,4 +1,4 @@
-;; The GA10F's compute launch (src/isa/maxwell/compute.lisp with model/ga10f.lisp): the class numbers of the model's
+;; The GA10F's compute launch (src/isa/sm53/compute.lisp with model/ga10f.lisp): the class numbers of the model's
 ;; tables, then a QMD of version 3.0 in memory ([OPENGPUDOC] clc7c0qmd.h, NVC7C0_QMDV03_00_, gen/qmd3.lisp), the
 ;; registers, and SEND_SIGNALING_PCAS2_B (0xB0) with SCHEDULE; the event prints the launch. It is the launch of
 ;; maxwell_launch (launch.lisp, the GM20B's QMD 1.7 with the same values, which ScarletNX's mx_dispatch_state
@@ -7,7 +7,7 @@
 ;; not described, and SEND_SIGNALING_PCAS_B (0xAF) with SCHEDULE. Each word below is written from the header's bit
 ;; positions (bit 32 w + b is bit b of word w), not from the kit's output.
 
-(in-package :isa.maxwell)
+(in-package :isa.sm53)
 
 (host-wmem-reserve 39)
 

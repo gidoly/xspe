@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
    Copyright 2026 the ScarletNX contributors
-   The block linear uploads and copies of tests/isa/maxwell/blcopy.lisp through ScarletNX ([SCARLETNX]), for the
+   The block linear uploads and copies of tests/isa/sm53/blcopy.lisp through ScarletNX ([SCARLETNX]), for the
    test maxwell_blcopy_scarletnx. bxref.cmake takes from the checkout's src/nx/gpu/gpu.c bl_x, bl_yz, bl_offset and
    the inline-to-memory engine (i2m_launch, upload_linear, i2m_block_span, upload_block_linear, gpu_i2m_block_now,
    i2m_data) into gpu_part.inc, from src/nx/gpu/maxwell/dma.c the decode of a launch (dma_operand, dma_remap,

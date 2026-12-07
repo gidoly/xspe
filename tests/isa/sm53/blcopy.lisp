@@ -1,11 +1,11 @@
-;; Block linear operands of the inline-to-memory upload (src/isa/maxwell/upload.lisp) and of the copy engine
+;; Block linear operands of the inline-to-memory upload (src/isa/sm53/upload.lisp) and of the copy engine
 ;; (dma.lisp) on hand-built pushbuffers. Each case (CASE-OF ADDR WORDS (SUB METHOD VALUE...)...) sends each group's
 ;; values to METHOD, METHOD + 1 and on (but LOAD_INLINE_DATA, #x6D, which takes them all), then prints WORDS words
 ;; at ADDR. The lines before "kit:" are those that bxref.c prints from ScarletNX's i2m_launch and
 ;; gpu_i2m_block_now (gpu.c) and dma_decode_launch (dma.c) with dma_ref.c's copy, for the same words
 ;; (maxwell_blcopy_scarletnx); the rest are this test's own.
 
-(in-package :isa.maxwell)
+(in-package :isa.sm53)
 
 (host-wmem-reserve 39)
 

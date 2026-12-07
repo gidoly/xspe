@@ -1,4 +1,4 @@
-;; A draw's vertex buffers and constant buffers (src/isa/maxwell/cbuf.lisp, src/present/input.lisp, the Switch's
+;; A draw's vertex buffers and constant buffers (src/isa/sm53/cbuf.lisp, src/present/input.lisp, the Switch's
 ;; PRESENT-GUEST-PUT in src/sys/nx/gpuvk.lisp) on the reference device: channel 0's methods bind constant buffers
 ;; and set two vertex streams, the 3D state is derived, and the presenter stages the buffers by GPU address into the
 ;; upload space. The lines give each buffer's place in the upload space.
@@ -10,7 +10,7 @@
 ;;   #x200000 (#x40 bytes, not mapped: zeros, counted) to the fragment group's slot 3, the vertex group's slot 1
 ;;   bound then freed, and slot 18 (no slot: nothing).
 
-(in-package :isa.maxwell)
+(in-package :isa.sm53)
 
 (host-wmem-reserve 39)
 (defvar *model* (isa.vk:make-vk-model))

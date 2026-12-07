@@ -1,11 +1,11 @@
-;; The texture headers and samplers (src/isa/maxwell/tex.lisp, gen/tex.lisp) on hand-built words: each
+;; The texture headers and samplers (src/isa/sm53/tic.lisp, gen/tex.lisp) on hand-built words: each
 ;; descriptor's raw fields, then what the abstract state's texture and sampler units become. The lines before
 ;; "kit:" are those that txref.c prints from ScarletNX's tic_decode and tsc_decode (descriptor.h) for the same
 ;; words (maxwell_tex_scarletnx); the rest are this test's own. The words were encoded from the field table of
 ;; clb197tex.h ([OPENGPUDOC]); the comment of each says what it holds. A block linear header's word 1 has its low
-;; 9 bits clear and each magnification filter fits 2 bits, where ScarletNX's reading is wider (tex.lisp).
+;; 9 bits clear and each magnification filter fits 2 bits, where ScarletNX's reading is wider (tic.lisp).
 
-(in-package :isa.maxwell)
+(in-package :isa.sm53)
 
 (host-wmem-reserve 39)
 

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
    Copyright 2026 the ScarletNX contributors
-   The texture headers and samplers of tests/isa/maxwell/tex.lisp through ScarletNX ([SCARLETNX]), for the test
-   maxwell_tex_scarletnx: its src/nx/gpu/texture/descriptor.h is included, and txref.cmake writes tex.lisp's
+   The texture headers and samplers of tests/isa/sm53/tic.lisp through ScarletNX ([SCARLETNX]), for the test
+   maxwell_tex_scarletnx: its src/nx/gpu/texture/descriptor.h is included, and txref.cmake writes tic.lisp's
    *DESCRIPTORS* (16 words an entry: a header, then a sampler) into case.inc. main prints tic_decode's and
    tsc_decode's fields as the Lisp test prints them before "kit:". */
 #include <inttypes.h>

@@ -1,13 +1,13 @@
-;; The block linear detile shader (src/present/detile.lisp, written from src/isa/maxwell/gob.lisp's MX-BL-OFFSET;
+;; The block linear detile shader (src/present/detile.lisp, written from src/isa/sm53/gob.lisp's MX-BL-OFFSET;
 ;; MX-BL-DETILE in src/sys/nx/gpuvk.lisp) on the device, against the CPU walk of the same function. Each case puts a
 ;; block linear surface into the upload buffer (byte o of it: SRC-BYTE o), lays it out in rows on the GPU, copies the
 ;; rows into an image and reads the image back. Each byte (x, y, z) of the rows must be SRC-BYTE of MX-BL-OFFSET's
 ;; offset for it. Case A: 64 x 40 texels of 4 bytes (A8B8G8R8), blocks 4 GOBs high: the word path. Case B: 50 x 20
 ;; x 3 texels of 1 byte (R8), blocks 2 GOBs high and 2 slices deep, read as a 50 x 60 image: the byte path (a row of
 ;; 50 bytes). The digest is FNV-1a of the bytes read back. Lowered with the vulkan resolute (tests/present/gpu.cmake).
-;; tests/isa/maxwell/dtref.cmake gives ScarletNX's blocklinear.glsl the same surfaces (maxwell_detile_scarletnx).
+;; tests/isa/sm53/dtref.cmake gives ScarletNX's blocklinear.glsl the same surfaces (maxwell_detile_scarletnx).
 
-(in-package :isa.maxwell)
+(in-package :isa.sm53)
 
 (defun src-byte (o)
   "byte O of a case's block linear surface"

@@ -1,9 +1,9 @@
-;; The block linear layout (src/isa/maxwell/gob.lisp): a GOB's offsets, then 400 bytes of random surfaces (the last
-;; 100 past 4 GiB) and the bytes of each surface. The lines are those of tests/isa/maxwell/blref.c, which computes
+;; The block linear layout (src/isa/sm53/gob.lisp): a GOB's offsets, then 400 bytes of random surfaces (the last
+;; 100 past 4 GiB) and the bytes of each surface. The lines are those of tests/isa/sm53/blref.c, which computes
 ;; them with ScarletNX's blocklinear.h and gpu.c's bl_offset ([SCARLETNX]); the test
 ;; maxwell_blocklinear_scarletnx runs it on a checkout.
 
-(in-package :isa.maxwell)
+(in-package :isa.sm53)
 
 (format t "gob x:~{ ~D~}~%" (loop for x below 64 collect (mx-gob-x x)))
 (format t "gob y:~{ ~D~}~%" (loop for y below 8 collect (mx-gob-y y)))

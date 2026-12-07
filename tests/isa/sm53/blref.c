@@ -6,7 +6,7 @@
    in its tests/support call them). Ported from Eden (src/video_core/textures/decoders.h, decoders.cpp):
    SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
    SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
-   It prints the lines tests/isa/maxwell/blocklin.lisp prints, for the same cases. */
+   It prints the lines tests/isa/sm53/blocklin.lisp prints, for the same cases. */
 #include <inttypes.h>
 #include <stdio.h>
 #include "nx/gpu/texture/blocklinear.h"

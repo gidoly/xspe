@@ -1,5 +1,5 @@
 ;; An assembler of the Turing macro unit's instructions (src/isa/mme2) for the tests: mme2_sem (sem.lisp) and the
-;; GA10F's 3D engine (tests/isa/maxwell/macro2.lisp). The names are those of gen/enc.lisp.
+;; GA10F's 3D engine (tests/isa/sm53/macro2.lisp). The names are those of gen/enc.lisp.
 
 (in-package :isa.mme2)
 

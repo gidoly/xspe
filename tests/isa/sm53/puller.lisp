@@ -1,8 +1,8 @@
-;; The GPU's channels (src/isa/maxwell/puller.lisp) on hand-built pushbuffers, with the cases and the values of
+;; The GPU's channels (src/isa/sm53/puller.lisp) on hand-built pushbuffers, with the cases and the values of
 ;; ScarletNX's tests/gpu_park.c ([SCARLETNX]): the marks are the 3D engine's ClearBuffers (0x674) written inline, as
 ;; there, and the sink records them. Then the decoder's modes, and the GPU's address space (mmu.lisp) on its own.
 
-(in-package :isa.maxwell)
+(in-package :isa.sm53)
 
 (host-wmem-reserve 39)
 

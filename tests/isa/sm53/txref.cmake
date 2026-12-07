@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The texture headers and samplers against ScarletNX's: txref.c includes ScarletNX's descriptor.h and prints its
-# tic_decode and tsc_decode of tex.lisp's *DESCRIPTORS*. Its lines must be the lines of GOLDEN (maxwell_tex's output)
+# tic_decode and tsc_decode of tic.lisp's *DESCRIPTORS*. Its lines must be the lines of GOLDEN (maxwell_tex's output)
 # before "kit:".
-# cmake "-DCC=compiler;flags" -DSRC=txref.c -DLISP=tex.lisp -DSCARLETNX=<checkout> -DOUT=<dir> -DGOLDEN=...
+# cmake "-DCC=compiler;flags" -DSRC=txref.c -DLISP=tic.lisp -DSCARLETNX=<checkout> -DOUT=<dir> -DGOLDEN=...
 #   -P txref.cmake
 file(MAKE_DIRECTORY ${OUT})
 # the words from ";;; the case {" to ";;; }", 16 to an entry

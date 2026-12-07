@@ -13,7 +13,7 @@
 ;;;; SM53IO (step 9f) reads and writes a stage's interface: the attribute
 ;;;; spaces AIN and AOUT as files (:io), each word mapped onto a slot of
 ;;;; the stage's SHADE-IFACE by XL-IO-SETUP as the SPH would map it
-;;;; (src/isa/maxwell/sph.lisp MX-SPH-IFACE), the constant banks through the
+;;;; (src/isa/sm53/sph.lisp MX-SPH-IFACE), the constant banks through the
 ;;;; storage table of the draw (:storage 2). Its programs (XL-IO-PROGRAMS):
 ;;;; a vertex stage, a fragment stage with perspective IPA and its colour
 ;;;; from registers, a dual vertex program (VertexA, then VertexB, two

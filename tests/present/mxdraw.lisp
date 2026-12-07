@@ -21,7 +21,7 @@
 ;; Lowered with the vulkan resolute (tests/present/gpu.cmake) it prints pixels of target 0; in ctil --eval
 ;; (mxdrawt.lisp) against the reference device and model.
 
-(in-package :isa.maxwell)
+(in-package :isa.sm53)
 
 (defmacro mxi (name &rest idx) (apply #'mx-method-index :3d name idx))
 (defun mxm (m v) (mx-3d-method 0 m v 1))

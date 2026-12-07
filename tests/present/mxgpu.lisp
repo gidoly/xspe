@@ -7,7 +7,7 @@
 ;; (tests/present/gpu.cmake) it prints pixels of target 0's image; in ctil --eval (mxtrace.lisp) the reference device
 ;; and model.
 
-(in-package :isa.maxwell)
+(in-package :isa.sm53)
 
 (defun mxm (m v) (mx-3d-method 0 m v 1))
 

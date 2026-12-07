@@ -2,7 +2,7 @@
 ;; the masked one a draw of six vertices through a pipeline whose attachment 0 writes only red and alpha; the draw of
 ;; the 3D engine is refused and reaches no Vulkan command
 
-(in-package :isa.maxwell)
+(in-package :isa.sm53)
 
 (defvar *model* (isa.vk:make-vk-model))
 (setq present:*present-arena* (isa.vk:vkm-arena *model*)

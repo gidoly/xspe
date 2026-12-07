@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
    Copyright 2026 the ScarletNX contributors
-   The 2D blits of tests/isa/maxwell/blit2d.lisp through ScarletNX ([SCARLETNX]), for the test
+   The 2D blits of tests/isa/sm53/blit2d.lisp through ScarletNX ([SCARLETNX]), for the test
    maxwell_blit2d_scarletnx. f2ref.cmake takes ScarletNX's src/nx/gpu/maxwell/fermi2d.c without its includes into
    fermi2d.inc (its engines_int.h needs a build's generated settings; its gpu_packed_va is taken alone), bl_x, bl_yz,
    bl_offset and gpu_color_bpp from src/nx/gpu/gpu.c (which does not build alone) into gpu_part.inc, and the cases of

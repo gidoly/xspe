@@ -1,10 +1,10 @@
-;; The GPU's engines (src/isa/maxwell: m3d.lisp, compute.lisp, upload.lisp, dma.lisp, with the macro unit of
+;; The GPU's engines (src/isa/sm53: m3d.lisp, compute.lisp, upload.lisp, dma.lisp, with the macro unit of
 ;; src/isa/mme) on hand-built pushbuffers. The cases are those of a program that runs ScarletNX's own puller, 3D
 ;; engine, macro interpreter, inline-to-memory engine and copy engine (its CPU reference, tests/support/dma_ref.c) on
 ;; the same words, built from ScarletNX's tests/gpu_park.c ([SCARLETNX]); the lines up to "syncpoint 50" are that
 ;; program's output, line for line. Then the counts of what the kit does not describe yet.
 
-(in-package :isa.maxwell)
+(in-package :isa.sm53)
 
 (host-wmem-reserve 39)
 
