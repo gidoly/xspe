@@ -290,6 +290,8 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxready -DVALIDATE=ON -P ${present_t}/gpu.cmake)
     set_tests_properties(present_mxready PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endif()
+# GPU compute decode shaders (src/present/texdec.lisp): SPIR-V modules built for BC1..BC5
+xspe_eval_test(present_texdec ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK} ${present_t}/texdec.lisp)
 # the PICA200 presenter (src/present/pcraster.lisp, XSPE_GPU=pica): the PS1's primitives of our own planned onto the
 # reference PICA200 or uploaded from the PS1's reference, the VRAMs compared. The presenter's planning (the state
 # planner, the bake, the vertex program's cover) runs in the evaluator first: about 15 minutes

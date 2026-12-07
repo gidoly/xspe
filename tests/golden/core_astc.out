@@ -1,0 +1,13 @@
+ok ASTC LDR void extent across all 14 footprints (UNORM and sRGB)
+ok ASTC HDR void extent -> error colour
+ok ASTC invalid void-extent coords (smin >= smax) -> error colour
+ok ASTC illegal block mode (low 4 bits 0) -> error colour
+ok ASTC 4x4 CEM 0 (luminance) weight 0
+ok ASTC 4x4 CEM 0 (luminance) weight 64
+ok ASTC 8x8 CEM 0 weight infill (all 64)
+ok ASTC 4x4 CEM 8 (RGB direct) weight 0
+ok ASTC 4x4 CEM 8 (RGB direct) weight 64
+ok ASTC 4x4 CEM 12 (RGBA direct) weight 0
+ok ASTC 4x4 CEM 12 (RGBA direct) weight 64
+ok ASTC 4x4 HDR CEM 2 -> error colour
+[exit 0]

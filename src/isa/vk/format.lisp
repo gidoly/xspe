@@ -116,6 +116,15 @@
              (mapcar (lambda (c) (list (second c) (funcall field c))) comps))
             (t nil))))
 
+  (defun vk-codec-name (plist)
+    "the canonical codec string of a compressed registry format, distinguishing signed/unsigned and float variants"
+    (let* ((cls (getf plist :class))
+           (num (third (first (getf plist :components)))))
+      (cond ((and (string= cls "BC4") (string= num "SNORM")) "BC4_SNORM")
+            ((and (string= cls "BC5") (string= num "SNORM")) "BC5_SNORM")
+            ((string= cls "BC6H") (if (string= num "SFLOAT") "BC6H_SF16" "BC6H_UF16"))
+            (t cls))))
+
   (defun vk-register-formats ()
     "every usable registry format as a host texel format"
     (dolist (f *vk-formats*)
@@ -124,24 +133,30 @@
                                       '(:sampled :filter :compare :color :blend :depth :transfer-dst
                                         :transfer-src :vertex))))
         (when code
-          (if (getf plist :compressed)
-              (when (string= (getf plist :compressed) "BC")
-                (let ((ext (getf plist :extent)))
-                  (texfmt-register :name name :code code :host t :codec (getf plist :class)
-                                   :block (list (first ext) (second ext) (getf plist :block-size))
-                                   :channels (mapcar (lambda (c d)
-                                                       (if (find c (getf plist :components) :key #'first
-                                                                                            :test #'string=)
-                                                           (intern c :isa.vk) d))
-                                                     '("R" "G" "B" "A") '(0 0 0 1))
-                                   :props (list :features features))))
-              (let ((words (vk-format-words name plist)))
-                (when words
-                  (texfmt-register :name name :code code :host t :words words
-                                   :props (list :features features
-                                                :stencil (and (find "S" (getf plist :components)
-                                                                    :key #'first :test #'string=)
-                                                              t))))))))))
+          (cond ((and (getf plist :compressed)
+                      (member (getf plist :compressed) '("BC" "ASTC LDR") :test #'string=))
+                 (let ((ext (getf plist :extent)))
+                   (texfmt-register :name name :code code :host t :codec (vk-codec-name plist)
+                                    :block (list (first ext) (second ext) (getf plist :block-size))
+                                    :channels (mapcar (lambda (c d)
+                                                        (if (find c (getf plist :components) :key #'first
+                                                                                             :test #'string=)
+                                                            (intern c :isa.vk) d))
+                                                      '("R" "G" "B" "A") '(0 0 0 1))
+                                    :props (list :features features))))
+                ((string= name "VK_FORMAT_E5B9G9R9_UFLOAT_PACK32")
+                 (texfmt-register :name name :code code :host t :codec "E5B9G9R9"
+                                  :block '(1 1 4) :channels (list (intern "R" :isa.vk) (intern "G" :isa.vk)
+                                                                  (intern "B" :isa.vk) 1)
+                                  :props (list :features features)))
+                (t
+                 (let ((words (vk-format-words name plist)))
+                   (when words
+                     (texfmt-register :name name :code code :host t :words words
+                                      :props (list :features features
+                                                   :stencil (and (find "S" (getf plist :components)
+                                                                       :key #'first :test #'string=)
+                                                                 t)))))))))))
 
   (vk-register-formats)
 
@@ -183,6 +198,25 @@
                              for p = (and h (texfmt-plan g h :swizzle t))
                              when p collect (list ai p))
             when alts return (cons gi alts))))
+
+  (defun vk-decode-plan (guest use)
+    "when GUEST is a codec format with no native host plan, the cheapest host plan for its decoded texels, or nil"
+    (let ((dec (and (null (vk-plan guest use)) (texfmt-decode-texfmt guest))))
+      (when dec
+        (let ((hosts (remove-if (lambda (h)
+                                  (and (not (texfmt-field dec 'd))
+                                       (find "D" (texfmt-fields h) :key (lambda (fl) (symbol-name (first fl)))
+                                                                   :test #'string=)))
+                                (vk-host-formats (cdr (assoc use *vk-use-features*)))))
+              (swizzle (member use '(:texture :shadow :depth)))
+              (best nil) (best-cost 0))
+          (dolist (h hosts best)
+            (let ((plan (texfmt-plan dec h :swizzle swizzle)))
+              (when plan
+                (let ((c (+ (texfmt-cost plan)
+                            (if (and (eq use :texture) (not (member :filter (getf (tf-props h) :features)))) 128 0))))
+                  (when (or (null best) (< c best-cost))
+                    (setq best plan best-cost c))))))))))
 
   (defun vk-guest-formats (use)
     "the guest formats that declare USE"
@@ -376,6 +410,14 @@
                            (case (aref *vk-depth-pick* ,(car alt))
                              ,@(mapcar (lambda (a) `(,(first a) ,(tf-code (getf (second a) :host)))) (cdr alt))
                              (otherwise 0)))))
+     (otherwise 0)))
+
+(defmacro vk-decode-format-of (code)
+  "the fallback VkFormat for a codec guest format CODE when the host lacks native support (0 for none)"
+  `(case ,code
+     ,@(loop for g in (vk-guest-formats :texture)
+             for p = (vk-decode-plan g :texture)
+             when p collect `(,(tf-code g) ,(tf-code (getf p :host))))
      (otherwise 0)))
 
 (defmacro vk-format-transform (code use)

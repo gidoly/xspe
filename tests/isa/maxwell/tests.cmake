@@ -35,6 +35,9 @@ xspe_eval_test(maxwell_formats ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWE
 # Vulkan format with the same bytes for the same code
 xspe_eval_test(maxwell_rtvk ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL_GM20B} ${XSPE_SPIRV} ${XSPE_VK_PINNED}
     ${maxwell_t}/rtvk.lisp)
+# every TIC texture format (BC1..BC7, all 14 ASTC 2D footprints, Y8_VIDEO, E5B9G9R9) and its fallback Vulkan plan
+xspe_eval_test(maxwell_ticfmt ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL_GM20B} ${XSPE_SPIRV} ${XSPE_VK_PINNED}
+    ${maxwell_t}/ticfmt.lisp)
 # the registers a channel starts from (m3d.lisp, mx-3d-reset); rsref.c prints ScarletNX's reset_3d the same way
 # (maxwell_reset_scarletnx.out, with a checkout): the two differ only in the colour write words
 xspe_eval_test(maxwell_reset ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL_GM20B} ${maxwell_t}/reset.lisp)

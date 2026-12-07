@@ -215,6 +215,21 @@ they belong to.
   `v1.4.367` (the release of [VKXML]): "Precision and Operation of SPIR-V
   Instructions" (operation precisions in src/isa/spirv/flt.lisp, ext450.lisp)
   and the shader interface rules (src/isa/spirv/shade.lisp).
+- **[KHDF13]** The Khronos Group. *Khronos Data Format Specification*, version
+  1.3.1, 2020 (https://registry.khronos.org/DataFormat/specs/1.3/dataformat.1.3.html):
+  "Shared Exponent" (`E5B9G9R9`), "S3TC Compressed Texture Image Formats"
+  (BC1, BC2, BC3), "RGTC Compressed Texture Image Formats" (BC4, BC5), "BPTC
+  Compressed Texture Image Formats" (BC6H, BC7) and "ASTC Compressed Texture
+  Image Formats" (LDR profile, every 2D footprint 4x4 to 12x12, BISE, partition
+  selection, colour endpoint modes, weight infill and sRGB decode mode):
+  src/core/bc.lisp, src/core/astc.lisp, src/core/texfmt.lisp,
+  src/present/texdec.lisp.
+- **[ASTC]** Arm Limited. *Adaptive Scalable Texture Compression (ASTC)
+  Specification* (KHR_texture_compression_astc_ldr, revision 25, 2016;
+  https://registry.khronos.org/OpenGL/extensions/KHR/KHR_texture_compression_astc_ldr.txt):
+  the 14 2D footprints (4x4 to 12x12), void-extent validation, LDR profile
+  error colour (opaque magenta `#xFFFF00FF`) and HDR partition error handling
+  in src/core/astc.lisp.
 - **[FLOATCTL]** The Khronos Group. *SPV_KHR_float_controls*, SPIR-V
   extension, revision 4 (the revision the GT 1030's driver reports, [GT1030]).
   The SignedZeroInfNanPreserve execution mode translated RSX programs declare.
@@ -590,7 +605,10 @@ they belong to.
 
 - **[SCARLETNX]** ScarletNX, https://github.com/scarletnx/ScarletNX, commit
   `6954af4202ee3073a3ea4f6effdac90cdfbe9f09` (2026-11-29),
-  GPL-3.0-or-later. The Sail and the decode files that `tools/sailscaf`
+  GPL-3.0-or-later. (Texture format and BCn/ASTC decode facts also checked at
+  commit `c2057750a376efca3f983cdadb2c5ad6b060ab1f`: `src/nx/gpu/vk/format.c`,
+  `src/nx/gpu/texture/texconv.glsl`, `tests/support/astc.c`,
+  `docs/layers/gpu/bcn.md`, `docs/layers/gpu/astc.md`.) The Sail and the decode files that `tools/sailscaf`
   reads (docs/a64-from-sail.md): `src/common/cpu/aarch64/sail/a64.sail`
   (an extract of [SAILARM]), `nx.sail` (its EL0 fixups) and `a64.roots`;
   `src/nx/gpu/shader/sail/*.sail` with `sm53.roots` and `sm86.roots`;

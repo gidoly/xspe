@@ -22,7 +22,8 @@ set(XSPE_PRESENT_VK
     ${CMAKE_CURRENT_LIST_DIR}/progs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/input.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pdraw.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/detile.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/detile.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/texdec.lisp)
 set(XSPE_PRESENT_VD
     ${CMAKE_CURRENT_LIST_DIR}/vdpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp

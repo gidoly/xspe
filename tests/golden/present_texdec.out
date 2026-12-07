@@ -1,0 +1,8 @@
+ok BC1 SPIR-V (1177 words, magic #x07230203)
+ok BC2 SPIR-V (1311 words, magic #x07230203)
+ok BC3 SPIR-V (1500 words, magic #x07230203)
+ok BC4 UNORM SPIR-V (621 words, magic #x07230203)
+ok BC4 SNORM SPIR-V (875 words, magic #x07230203)
+ok BC5 UNORM SPIR-V (971 words, magic #x07230203)
+ok BC5 SNORM SPIR-V (1439 words, magic #x07230203)
+[exit 0]

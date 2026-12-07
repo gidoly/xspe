@@ -1,0 +1,17 @@
+ok BC4 UNORM 8-value: indices 0..7
+ok BC4 UNORM 6-value: indices 0..7
+ok BC4 SNORM 6-value: endpoints and extremes
+ok BC4 SNORM 8-value: a0=127, a1=0, k=0,1,2
+ok BC5 UNORM R=65535 G=0
+ok BC5 SNORM R=-32767 G=32767
+ok BC6H UF16 mode 11: texel 0 (endpoint 0)
+ok BC6H UF16 mode 11: texel 1 (endpoint 1: max fp16 R, ~1.5 G, 0 B, 1.0 A)
+ok BC6H SF16 mode 11: negative R0
+ok BC6H UF16 reserved mode -> black
+ok BC7 mode 6: texel 0 (endpoint 0)
+ok BC7 mode 6: texel 1 (endpoint 1)
+ok BC7 mode byte 0 -> transparent black
+ok E5B9G9R9 e=15 r=256 g=128 b=0
+ok E5B9G9R9 e=24 r=1 -> 1.0
+ok E5B9G9R9 e=0 r=1 -> subnormal
+[exit 0]

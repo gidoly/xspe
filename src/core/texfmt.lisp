@@ -281,6 +281,56 @@
           (when (and p (or (null best) (< (texfmt-cost p) (texfmt-cost best))))
             (setq best p))))))
 
+  ;;; ---- decoded fallback formats for block-compressed and shared-exponent codecs --------------------
+  ;;;
+  ;;; When a host lacks native support for a codec (e.g. ASTC on desktop GPUs, BCn on mobile GPUs, or
+  ;;; any block codec in a Vulkan spec-limits build), the codec decodes to an uncompressed texel format
+  ;;; described here in the same vocabulary: (codec channels word...). A host derives its fallback
+  ;;; format by planning this decoded texfmt against its own supported formats (TEXFMT-SELECT), rather
+  ;;; than hardcoding a host format per codec. [KHDF13], [ASTC], [SCARLETNX] docs/layers/gpu/{bcn,astc}.md.
+
+  (defparameter *texfmt-codec-decodes*
+    '(("BC1_RGBA"   (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("BC2"        (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("BC3"        (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("BC4"        (r 0 0 1) (16 (r 16 unorm)))
+      ("BC4_SNORM"  (r 0 0 1) (16 (r 16 snorm)))
+      ("BC5"        (r g 0 1) (16 (r 16 unorm)) (16 (g 16 unorm)))
+      ("BC5_SNORM"  (r g 0 1) (16 (r 16 snorm)) (16 (g 16 snorm)))
+      ("BC6H_UF16"  (r g b 1) (16 (r 16 sfloat)) (16 (g 16 sfloat)) (16 (b 16 sfloat)) (16 (a 16 sfloat)))
+      ("BC6H_SF16"  (r g b 1) (16 (r 16 sfloat)) (16 (g 16 sfloat)) (16 (b 16 sfloat)) (16 (a 16 sfloat)))
+      ("BC7"        (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("E5B9G9R9"   (r g b 1) (16 (r 16 sfloat)) (16 (g 16 sfloat)) (16 (b 16 sfloat)) (16 (a 16 sfloat)))
+      ("ASTC_4x4"   (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("ASTC_5x4"   (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("ASTC_5x5"   (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("ASTC_6x5"   (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("ASTC_6x6"   (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("ASTC_8x5"   (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("ASTC_8x6"   (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("ASTC_8x8"   (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("ASTC_10x5"  (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("ASTC_10x6"  (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("ASTC_10x8"  (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("ASTC_10x10" (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("ASTC_12x10" (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("ASTC_12x12" (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm))))
+    "(codec channels word...) of each codec's decoded texel representation when the host lacks native support")
+
+  (defun texfmt-codec-decode (codec)
+    "the *TEXFMT-CODEC-DECODES* entry for CODEC, or nil"
+    (and codec (assoc codec *texfmt-codec-decodes* :test #'string=)))
+
+  (defun texfmt-decode-texfmt (guest)
+    "a synthetic little-endian TEXFMT describing the decoded texels of codec format GUEST, or nil"
+    (let ((d (texfmt-codec-decode (tf-codec guest))))
+      (when d
+        (let* ((words (cddr d))
+               (bytes (/ (reduce #'+ (mapcar #'first words)) 8)))
+          (make-texfmt :name (tf-name guest) :code (tf-code guest) :words words :codec nil
+                       :block (list 1 1 bytes) :channels (second d)
+                       :usage (tf-usage guest) :host nil :props '(:endian :little))))))
+
   (defun texfmt-swizzle (guest plan)
     "the host view's component mapping for PLAN: four of :r :g :b :a :zero :one"
     (let ((a (getf plan :assignment)) (host (getf plan :host)))

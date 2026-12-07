@@ -155,7 +155,12 @@
 
   (defparameter *mx-texture-codecs*
     '((dxt1 "BC1_RGBA" (r g b a)) (dxt23 "BC2" (r g b a)) (dxt45 "BC3" (r g b a)) (dxn1 "BC4" (r 0 0 1))
-      (dxn2 "BC5" (r g 0 1)) (bc6h-sf16 "BC6H" (r g b 1)) (bc6h-uf16 "BC6H" (r g b 1)) (bc7u "BC7" (r g b a)))
+      (dxn2 "BC5" (r g 0 1)) (bc6h-sf16 "BC6H_SF16" (r g b 1)) (bc6h-uf16 "BC6H_UF16" (r g b 1)) (bc7u "BC7" (r g b a))
+      (astc-2d-4x4 "ASTC_4x4" (r g b a)) (astc-2d-5x4 "ASTC_5x4" (r g b a)) (astc-2d-5x5 "ASTC_5x5" (r g b a))
+      (astc-2d-6x5 "ASTC_6x5" (r g b a)) (astc-2d-6x6 "ASTC_6x6" (r g b a)) (astc-2d-8x5 "ASTC_8x5" (r g b a))
+      (astc-2d-8x6 "ASTC_8x6" (r g b a)) (astc-2d-8x8 "ASTC_8x8" (r g b a)) (astc-2d-10x5 "ASTC_10x5" (r g b a))
+      (astc-2d-10x6 "ASTC_10x6" (r g b a)) (astc-2d-10x8 "ASTC_10x8" (r g b a)) (astc-2d-10x10 "ASTC_10x10" (r g b a))
+      (astc-2d-12x10 "ASTC_12x10" (r g b a)) (astc-2d-12x12 "ASTC_12x12" (r g b a)))
     "the block-compressed texture formats and the host codec class ([VKXML]) and channels of each")
 
   (defun mx-texture-type-codes (kind)
@@ -172,25 +177,55 @@
   (defun mx-texture-formats ()
     "the texture formats: ((name :texture keys :texture channels words codec block) ...), KEYS the COMPONENTS | type
      << 7 values that name it"
-    (let ((all-types (loop for i below 8 collect i)))
-      (loop for (name code bw bh bits) in (mx-formats-of :texture)
-            for codec = (assoc (symbol-name name) *mx-texture-codecs* :key #'symbol-name :test #'string=)
-            for zeta = (and (not codec) (mx-name-words :zeta name))
-            append (cond (codec
-                          (list (list (format nil "MX-TX-~A" name) :texture
-                                      (mapcar (lambda (ty) (logior code (ash ty 7))) all-types)
-                                      :texture (third codec) nil (second codec) (list bw bh (floor bits 8)))))
-                         ((and zeta (some (lambda (w) (some (lambda (c) (member (first c) '(d s))) (cdr w))) zeta))
-                          (list (list (format nil "MX-TX-~A" name) :texture
-                                      (mapcar (lambda (ty) (logior code (ash ty 7))) all-types) :texture
-                                      (if (some (lambda (w) (assoc 'd (cdr w))) zeta) '(d 0 0 1) '(s 0 0 1)) zeta)))
-                         (t
-                          (loop for (vname kind) in *mx-texture-kinds*
-                                for words = (and (= bw 1) (= bh 1) (mx-name-words :color name :vertex-kind kind))
-                                for keys = (mapcar (lambda (ty) (logior code (ash ty 7))) (mx-texture-type-codes kind))
-                                when (and words keys (= 0 (mod (reduce #'+ (mapcar #'first words)) 8)))
-                                  collect (list (format nil "MX-TX-~A-~A" name kind) :texture keys :texture
-                                                (mx-color-channels words) words)))))))
+    (let* ((all-types (loop for i below 8 collect i))
+           (snorm-types (mx-texture-type-codes 'snorm))
+           (nonsnorm-types (remove-if (lambda (ty) (member ty snorm-types)) all-types))
+           (extra nil))
+      (append
+       (loop for (name code bw bh bits) in (mx-formats-of :texture)
+             for codec = (assoc (symbol-name name) *mx-texture-codecs* :key #'symbol-name :test #'string=)
+             for zeta = (and (not codec) (mx-name-words :zeta name))
+             append (cond ((and codec (member (first codec) '(dxn1 dxn2)))
+                           (let ((sn-codec (if (eq (first codec) 'dxn1) "BC4_SNORM" "BC5_SNORM")))
+                             (push (list (format nil "MX-TX-~A-SNORM" name) :texture
+                                         (mapcar (lambda (ty) (logior code (ash ty 7))) snorm-types)
+                                         :texture (third codec) nil sn-codec (list bw bh (floor bits 8)))
+                                   extra))
+                           (list (list (format nil "MX-TX-~A" name) :texture
+                                       (mapcar (lambda (ty) (logior code (ash ty 7))) nonsnorm-types)
+                                       :texture (third codec) nil (second codec) (list bw bh (floor bits 8)))))
+                          (codec
+                           (list (list (format nil "MX-TX-~A" name) :texture
+                                       (mapcar (lambda (ty) (logior code (ash ty 7))) all-types)
+                                       :texture (third codec) nil (second codec) (list bw bh (floor bits 8)))))
+                          ((string= (symbol-name name) "Y8-VIDEO")
+                           (dolist (vk *mx-texture-kinds*)
+                             (let ((words (mx-name-words :color 'r8 :vertex-kind (second vk)))
+                                   (keys (mapcar (lambda (ty) (logior code (ash ty 7)))
+                                                 (mx-texture-type-codes (second vk)))))
+                               (when (and words keys)
+                                 (push (list (format nil "MX-TX-~A-~A" name (second vk)) :texture keys :texture
+                                             (mx-color-channels words) words)
+                                       extra))))
+                           nil)
+                          ((string= (symbol-name name) "E5B9G9R9-SHAREDEXP")
+                           (push (list (format nil "MX-TX-~A" name) :texture
+                                       (mapcar (lambda (ty) (logior code (ash ty 7))) all-types)
+                                       :texture '(r g b 1) nil "E5B9G9R9" (list 1 1 4))
+                                 extra)
+                           nil)
+                          ((and zeta (some (lambda (w) (some (lambda (c) (member (first c) '(d s))) (cdr w))) zeta))
+                           (list (list (format nil "MX-TX-~A" name) :texture
+                                       (mapcar (lambda (ty) (logior code (ash ty 7))) all-types) :texture
+                                       (if (some (lambda (w) (assoc 'd (cdr w))) zeta) '(d 0 0 1) '(s 0 0 1)) zeta)))
+                          (t
+                           (loop for (vname kind) in *mx-texture-kinds*
+                                 for words = (and (= bw 1) (= bh 1) (mx-name-words :color name :vertex-kind kind))
+                                 for keys = (mapcar (lambda (ty) (logior code (ash ty 7))) (mx-texture-type-codes kind))
+                                 when (and words keys (= 0 (mod (reduce #'+ (mapcar #'first words)) 8)))
+                                   collect (list (format nil "MX-TX-~A-~A" name kind) :texture keys :texture
+                                                 (mx-color-channels words) words)))))
+       (nreverse extra))))
 
   (defun mx-gfx-formats ()
     "every format this file describes: ((name gpu-kind gpu-code usage channels words) ...), in code order"

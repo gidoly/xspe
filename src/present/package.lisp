@@ -54,4 +54,7 @@
     #:host-vkp-raster-dispatch #:host-vkp-raster-upload #:host-vkp-raster-read #:host-vkp-raster-output
     #:host-vkp-shader-int64 #:host-vkp-shader-float64 #:host-vkp-raster-data-range
     #:host-vkp-compute-pipeline #:host-vkp-compute-dispatch #:host-vkp-upload-to-guest
+    ;; block-compressed texture decode compute shaders (texdec.lisp)
+    #:+texdec-bc1+ #:+texdec-bc2+ #:+texdec-bc3+ #:+texdec-bc4-unorm+ #:+texdec-bc4-snorm+
+    #:+texdec-bc5-unorm+ #:+texdec-bc5-snorm+ #:texdec-build-module #:texdec-dispatch #:texdec-close
     #:*present-trace*))
