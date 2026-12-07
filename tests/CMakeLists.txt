@@ -167,10 +167,22 @@ xspe_eval_test(core_pt ${XSPE_CORE} ${xspe_tests}/core/pt.lisp ${xspe_tests}/cor
 xspe_eval_test(core_pt486 ${XSPE_CORE} ${xspe_tests}/core/pt486.lisp ${xspe_tests}/core/run.lisp)
 # BC1, BC2 and BC3 blocks decoded, against the Khronos Data Format spec's equations (src/core/bc.lisp)
 xspe_eval_test(core_bc ${XSPE_CORE} ${xspe_tests}/core/bc.lisp)
-# BC4, BC5, BC6H, BC7 and E5B9G9R9 blocks decoded against [KHDF13] (src/core/bc.lisp)
+# BC4, BC5, BC6H, BC7 and E5B9G9R9 blocks decoded (src/core/bc.lisp), cross-checked against ScarletNX bcn.c
 xspe_eval_test(core_bcn ${XSPE_CORE} ${xspe_tests}/core/bcn.lisp)
-# ASTC LDR blocks decoded across all 14 2D footprints against [KHDF13] and [ASTC] (src/core/astc.lisp)
+# ASTC LDR blocks decoded across all 14 2D footprints (src/core/astc.lisp), cross-checked against ScarletNX astc.c
 xspe_eval_test(core_astc ${XSPE_CORE} ${xspe_tests}/core/astc.lisp)
+if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
+    add_test(NAME core_bcn_scarletnx
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DSRC=${xspe_tests}/core/bcref.c
+            -DSCARLETNX=${XSPE_SCARLETNX_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bcref
+            -DGOLDEN=${XSPE_GOLDEN_DIR}/core_bcn.out -P ${xspe_tests}/core/bcref.cmake)
+    set_tests_properties(core_bcn_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+    add_test(NAME core_astc_scarletnx
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DSRC=${xspe_tests}/core/astcref.c
+            -DSCARLETNX=${XSPE_SCARLETNX_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/astcref
+            -DGOLDEN=${XSPE_GOLDEN_DIR}/core_astc.out -P ${xspe_tests}/core/astcref.cmake)
+    set_tests_properties(core_astc_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+endif()
 # a texel's canonical value written and read through a format, and the unsigned small floats (src/core/texfmt.lisp)
 xspe_eval_test(core_texstore ${XSPE_CORE} ${xspe_tests}/core/texstore.lisp)
 # the build's switches as a model (cmake/switch.cmake, docs/design.md "Build switches")
