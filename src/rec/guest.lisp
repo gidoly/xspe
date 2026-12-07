@@ -73,7 +73,14 @@
                  (rf-width f)
                  `(+ (slot-offset ,state ,(state-slot state (rf-slot f)))
                      (* ,(floor (rf-width f) 8) ,(rec-guest-slots (third form) state))))))
-          (t (cons (rec-guest-slots (car form) state) (rec-guest-slots (cdr form) state)))))
+          (t (let ((acc nil) (p form))
+               (loop while (and (consp p)
+                                (not (and (member (car p) '(rec-state-off rec-state-width rec-file-off rec-file-width))
+                                          (symbolp (second p)))))
+                     do (push (rec-guest-slots (car p) state) acc)
+                        (setq p (cdr p)))
+               (let ((res (when p (rec-guest-slots p state))))
+                 (dolist (x acc res) (setq res (cons x res))))))))
 
   (defun rec-guest-emitters (guest isa prefix plans)
     "GUEST's emitters from PLANS ((name variant...) ...): (values the

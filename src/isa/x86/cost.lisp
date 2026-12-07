@@ -76,15 +76,19 @@
     (:lfence lfence)
     ;; vector integer
     (:valu paddb paddw paddd paddq psubb psubw psubd psubq pand pandn por pxor
+     vpandd vpandq vpandnd vpandnq vpord vporq vpxord vpxorq
      andps andpd andnps andnpd orps orpd xorps xorpd
      movdqa movdqu movaps movups movapd movupd movd movq)
     (:valu01 pcmpeqb pcmpeqw pcmpeqd pcmpeqq pcmpgtb pcmpgtw pcmpgtd
-     pminsb pminsw pminsd pminub pminuw pminud pmaxsb pmaxsw pmaxsd pmaxub pmaxuw pmaxud
+     pminsb pminsw pminsd vpminsq pminub pminuw pminud vpminuq
+     pmaxsb pmaxsw pmaxsd vpmaxsq pmaxub pmaxuw pmaxud vpmaxuq
      pabsb pabsw pabsd pavgb pavgw paddsb paddsw paddusb paddusw
      psubsb psubsw psubusb psubusw psignb psignw psignd)
     (:vshiftx psllw pslld psllq psrlw psrld psrlq psraw psrad)
-    (:vshift vpsllvd vpsllvq vpsrlvd vpsrlvq vpsravd vprolvd vpsllvw vpsrlvw vpsravw
-             vpshldq vpshldvq vpshrdq vpshrdvq)
+    (:vshift vpsllvd vpsllvq vpsrlvd vpsrlvq vpsravd vpsravq vprold vprolvd vprolq vprolvq
+             vprord vprorvd vprorq vprorvq vpsllvw vpsrlvw vpsravw
+             vpshldw vpshldd vpshldq vpshldvw vpshldvd vpshldvq
+             vpshrdw vpshrdd vpshrdq vpshrdvw vpshrdvd vpshrdvq)
     (:vshuf pshufb pshufd pshuflw pshufhw palignr pslldq psrldq
      punpcklbw punpcklwd punpckldq punpcklqdq punpckhbw punpckhwd punpckhdq punpckhqdq
      packsswb packssdw packuswb packusdw shufps shufpd unpcklps unpckhps unpcklpd unpckhpd
@@ -92,7 +96,7 @@
      movhps movlps movhpd movlpd vpermilps vpermilpd)
     (:vperm vpermd vpermq vpermps vpermpd vperm2i128 vperm2f128 vinserti128 vinsertf128
      vextracti128 vextractf128 vpbroadcastb vpbroadcastw vpbroadcastd vpbroadcastq
-     vbroadcastss vbroadcastsd vbroadcasti128 vbroadcastf128 vpermi2b)
+     vbroadcastss vbroadcastsd vbroadcasti128 vbroadcastf128 vpermb vpermw vpermi2b vpermt2b)
     (:vblend vpblendd blendps blendpd)
     (:vblendv pblendvb blendvps blendvpd)
     (:vmul pmullw pmulhw pmulhuw pmulhrsw pmuludq pmuldq pmaddwd pmaddubsw)

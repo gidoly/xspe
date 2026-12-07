@@ -15,7 +15,7 @@ model i486: (:fpu :i486), -march=i486
   fpu: 128 present, 15 absent
   fred: 0 present, 1 absent
   fxsr: 0 present, 2 absent
-  gfni: 0 present, 2 absent
+  gfni: 0 present, 3 absent
   hle: 0 present, 1 absent
   i486: 6 present, 0 absent
   i686: 0 present, 3 absent
@@ -38,7 +38,7 @@ model i486: (:fpu :i486), -march=i486
   rdrand: 0 present, 2 absent
   rdseed: 0 present, 2 absent
   rdtscp: 0 present, 1 absent
-  rtm: 0 present, 2 absent
+  rtm: 0 present, 3 absent
   sep: 0 present, 2 absent
   serialize: 0 present, 1 absent
   sha: 0 present, 7 absent
@@ -57,5 +57,5 @@ model i486: (:fpu :i486), -march=i486
   xsavec: 0 present, 1 absent
   xsaveopt: 0 present, 1 absent
   xss: 0 present, 2 absent
-673 forms present, 505 absent, 0 failures
+673 forms present, 506 absent, 0 failures
 [exit 0]

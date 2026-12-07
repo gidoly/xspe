@@ -15,7 +15,7 @@ model i586: (:fpu :i486 :cpuid :cx8 :tsc :msr), -march=pentium
   fpu: 128 present, 15 absent
   fred: 0 present, 1 absent
   fxsr: 0 present, 2 absent
-  gfni: 0 present, 2 absent
+  gfni: 0 present, 3 absent
   hle: 0 present, 1 absent
   i486: 6 present, 0 absent
   i686: 0 present, 3 absent
@@ -38,7 +38,7 @@ model i586: (:fpu :i486 :cpuid :cx8 :tsc :msr), -march=pentium
   rdrand: 0 present, 2 absent
   rdseed: 0 present, 2 absent
   rdtscp: 0 present, 1 absent
-  rtm: 0 present, 2 absent
+  rtm: 0 present, 3 absent
   sep: 0 present, 2 absent
   serialize: 0 present, 1 absent
   sha: 0 present, 7 absent
@@ -57,5 +57,5 @@ model i586: (:fpu :i486 :cpuid :cx8 :tsc :msr), -march=pentium
   xsavec: 0 present, 1 absent
   xsaveopt: 0 present, 1 absent
   xss: 0 present, 2 absent
-677 forms present, 501 absent, 0 failures
+677 forms present, 502 absent, 0 failures
 [exit 0]

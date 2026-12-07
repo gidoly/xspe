@@ -162,8 +162,9 @@
               (unless parts (throw 'not-lanes nil))
               (destructuring-bind (w params body args) parts
                 (unless (and (= s w) (= (mod p w) 0)) (throw 'not-lanes nil))
-                `(wrap ,w ,(sublis (mapcar (lambda (pa a) (cons pa (fld a p w))) params args)
-                                   (x86-lane-scalar body nil imms))))))
+                `(wrap ,w ,(x86-lane-scalar
+                            (sublis (mapcar (lambda (pa a) (cons pa (fld a p w))) params args) body)
+                            vecs imms)))))
            ;; arithmetic: its low bits are a function of its operands' values
            (t (let ((y (x86-lane-scalar x vecs imms)))
                 (if (= p 0) `(wrap ,s ,y) `(bit-field ,y ,p ,s)))))))))
@@ -965,11 +966,13 @@
           (when (and (eq (car expr) 'wrap) (eql (second expr) w) (consp (third expr))
                      (eq (car (third expr)) 'ash) (count-p (third (third expr))))
             (let ((x (second (third expr))) (n (third (third expr))))
-              (push `(if (> ,n ,(1- w)) 0 (wrap ,w (ash ,x ,n))) out)))
+              (push `(if (> ,n ,(1- w)) 0 (wrap ,w (ash ,x ,n))) out)
+              (push `(if (< ,n ,w) (wrap ,w (ash ,x ,n)) 0) out)))
           ;; logical right shift of a lane
           (when (and (eq (car expr) 'ash) (neg-count (third expr)) (fits (second expr)))
             (let ((n (neg-count (third expr))))
               (push `(if (> ,n ,(1- w)) 0 (wrap ,w (ash ,(second expr) (- ,n)))) out)
+              (push `(if (< ,n ,w) (wrap ,w (ash ,(second expr) (- ,n))) 0) out)
               (push `(wrap ,w (ash ,(second expr) (- ,n))) out)))
           ;; arithmetic right shift of a lane: the count clamped to w, once (a
           ;; count already clamped is not again: an if of known values is
@@ -981,7 +984,11 @@
             (let ((x (second (third expr))) (n (neg-count (third (third expr)))))
               (unless (and (consp n) (eq (car n) 'if) (= (length n) 4) (equal (second n) `(> ,(fourth n) ,(1- w)))
                            (eql (third n) w))
-                (push `(wrap ,w (ash ,x (- (if (> ,n ,(1- w)) ,w ,n)))) out))))
+                (push `(wrap ,w (ash ,x (- (if (> ,n ,(1- w)) ,w ,n)))) out)
+                (unless (integerp n)
+                  (push `(if (< ,n ,w) (wrap ,w (ash ,x (- ,n)))
+                             (if (/= (bit-field ,(third x) ,(1- w) 1) 0) ,(1- (ash 1 w)) 0))
+                        out)))))
           ;; unsigned comparisons of w-bit values as signed ones of the
           ;; values with their sign bits flipped
           (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
@@ -1105,11 +1112,13 @@
                    (idx (fourth (third expr)))
                    (u (if (and (consp idx) (eq (car idx) 'wrap) (eql (second idx) 8)) (third idx) idx)))
               (cond ((or (equal u `(bit-field ,x 0 4)) (equal u `(logand ,x 15)))
-                     (push `(if (= (logand ,x 16) 16) (lane-le 8 ,hi-tbl (logand ,x 15)) (lane-le 8 ,lo-tbl (logand ,x 15))) out))
+                     (push `(if (= (logand ,x 16) 16) (lane-le 8 ,hi-tbl (logand ,x 15)) (lane-le 8 ,lo-tbl (logand ,x 15))) out)
+                     (push `(if (/= (bit-field ,x 4 1) 0) (lane-le 8 ,hi-tbl (bit-field ,x 0 4)) (lane-le 8 ,lo-tbl (bit-field ,x 0 4))) out))
                     ((and (consp u) (eq (car u) '-) (eql (second u) 15)
                           (or (equal (third u) `(bit-field ,x 0 4)) (equal (third u) `(logand ,x 15))))
                      (let ((k `(logxor ,x 15)))
-                       (push `(if (= (logand ,k 16) 16) (lane-le 8 ,hi-tbl (logand ,k 15)) (lane-le 8 ,lo-tbl (logand ,k 15))) out))))))
+                       (push `(if (= (logand ,k 16) 16) (lane-le 8 ,hi-tbl (logand ,k 15)) (lane-le 8 ,lo-tbl (logand ,k 15))) out)
+                       (push `(if (/= (bit-field ,k 4 1) 0) (lane-le 8 ,hi-tbl (bit-field ,k 0 4)) (lane-le 8 ,lo-tbl (bit-field ,k 0 4))) out))))))
           ;; a bit field compared with a constant: the masked lane compared
           (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
                      (eq (car (second expr)) '=) (consp (second (second expr)))
