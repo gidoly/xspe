@@ -1,0 +1,233 @@
+;;;; ldst.lisp - SM89 (Ada Lovelace) constant, global, shared and local memory.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Encodings verified against [DOCUMENTSASS] sm_89_instructions.txt.
+;;;; LDC, LDG, STG, LDS, STS, LDL and STL support U8/S8/U16/S16/32/64 and
+;;;; 128-bit vector loads/stores (except LDC which supports up to 64-bit).
+;;;; Global/shared/local atomics, reductions, LDSM matrix loads, MOVM and
+;;;; descriptor-backed memory transfers raise :not-described cleanly.
+
+(in-package :isa.sm89)
+
+;;; ---- alignment and subword helpers ----------------------------------------
+
+(defmacro sm89-mem-check-reg64 (r)
+  `(when (and (/= ,r 255) (or (= ,r 254) (= (bit-at ,r 0) 1)))
+     (raise :illegal)))
+
+(defmacro sm89-mem-check-reg128 (r)
+  `(when (and (/= ,r 255) (or (> ,r 252) (/= (bit-field ,r 0 2) 0)))
+     (raise :illegal)))
+
+(defmacro sm89-subword-get (word a sz)
+  `(case ,sz
+     (0 (bit-field ,word (* 8 (bit-field ,a 0 2)) 8))
+     (1 (wrap 32 (sext 8 (bit-field ,word (* 8 (bit-field ,a 0 2)) 8))))
+     (2 (bit-field ,word (* 16 (bit-at ,a 1)) 16))
+     (t (wrap 32 (sext 16 (bit-field ,word (* 16 (bit-at ,a 1)) 16))))))
+
+(defmacro sm89-subword-put (word a sz v)
+  `(if (< ,sz 2)
+       (dpb (wrap 8 ,v) (byte 8 (* 8 (bit-field ,a 0 2))) ,word)
+       (dpb (wrap 16 ,v) (byte 16 (* 16 (bit-at ,a 1))) ,word)))
+
+;;; ---- LDC: constant buffer load --------------------------------------------
+
+(defsm89 ldc (:doc "LDC: constant buffer load")
+  (cond
+    ((>= sz 6) (raise :illegal))
+    ((/= ad 0) (raise :not-described)) ; .IL / .IS / .ISL indexed modes
+    (t (let* ((a (wrap 32 (+ (reg gpr ra) (sext 16 cbuf-offset))))
+              (w (cbuf cbuf-bank a)))
+         (case sz
+           ((0 1 2 3) (set-reg gpr rd (sm89-subword-get w a sz)))
+           (4 (set-reg gpr rd w))
+           (t (sm89-mem-check-reg64 rd)
+              (set-reg gpr rd w)
+              (unless (= rd 255)
+                (set-reg gpr (wrap 8 (+ rd 1)) (cbuf cbuf-bank (wrap 32 (+ a 4)))))))))))
+
+;;; ---- LDG / STG: global memory ---------------------------------------------
+
+(defmacro sm89-global-addr (e-expr has-u ureg-expr reg64-expr ra-expr off-expr)
+  `(let* ((base-r (if (and (= ,e-expr 1) ,reg64-expr)
+                      (logior (reg gpr ,ra-expr) (ash (reg gpr (wrap 8 (+ ,ra-expr 1))) 32))
+                      (reg gpr ,ra-expr)))
+          (base-u ,(if has-u
+                       `(if (= ,e-expr 1)
+                            (let ((u0 (wrap 6 ,ureg-expr)))
+                              (logior (reg ugpr u0)
+                                      (if (= u0 63) 0 (ash (reg ugpr (wrap 6 (+ u0 1))) 32))))
+                            (reg ugpr (wrap 6 ,ureg-expr)))
+                       0))
+          (off ,(if has-u
+                    `(sext 24 ,off-expr)
+                    `(if (= ,ra-expr 255) ,off-expr (sext 24 ,off-expr)))))
+     (wrap 64 (+ base-r base-u off))))
+
+(defmacro sm89-global-load (ea sz rd)
+  `(case ,sz
+     (0 (set-reg gpr ,rd (mem 8 ,ea)))
+     (1 (set-reg gpr ,rd (wrap 32 (sext 8 (mem 8 ,ea)))))
+     (2 (set-reg gpr ,rd (mem 16 ,ea)))
+     (3 (set-reg gpr ,rd (wrap 32 (sext 16 (mem 16 ,ea)))))
+     (4 (set-reg gpr ,rd (mem 32 ,ea)))
+     (5 (sm89-mem-check-reg64 ,rd)
+        (set-reg gpr ,rd (mem 32 ,ea))
+        (unless (= ,rd 255)
+          (set-reg gpr (wrap 8 (+ ,rd 1)) (mem 32 (wrap 64 (+ ,ea 4))))))
+     (t (sm89-mem-check-reg128 ,rd)
+        (set-reg gpr ,rd (mem 32 ,ea))
+        (unless (= ,rd 255)
+          (set-reg gpr (wrap 8 (+ ,rd 1)) (mem 32 (wrap 64 (+ ,ea 4))))
+          (set-reg gpr (wrap 8 (+ ,rd 2)) (mem 32 (wrap 64 (+ ,ea 8))))
+          (set-reg gpr (wrap 8 (+ ,rd 3)) (mem 32 (wrap 64 (+ ,ea 12))))))))
+
+(defmacro sm89-global-store (ea sz rb)
+  `(case ,sz
+     ((0 1) (set-mem 8 ,ea (wrap 8 (reg gpr ,rb))))
+     ((2 3) (set-mem 16 ,ea (wrap 16 (reg gpr ,rb))))
+     (4 (set-mem 32 ,ea (reg gpr ,rb)))
+     (5 (sm89-mem-check-reg64 ,rb)
+        (set-mem 32 ,ea (reg gpr ,rb))
+        (set-mem 32 (wrap 64 (+ ,ea 4)) (if (= ,rb 255) 0 (reg gpr (wrap 8 (+ ,rb 1))))))
+     (t (sm89-mem-check-reg128 ,rb)
+        (set-mem 32 ,ea (reg gpr ,rb))
+        (set-mem 32 (wrap 64 (+ ,ea 4))  (if (= ,rb 255) 0 (reg gpr (wrap 8 (+ ,rb 1)))))
+        (set-mem 32 (wrap 64 (+ ,ea 8))  (if (= ,rb 255) 0 (reg gpr (wrap 8 (+ ,rb 2)))))
+        (set-mem 32 (wrap 64 (+ ,ea 12)) (if (= ,rb 255) 0 (reg gpr (wrap 8 (+ ,rb 3))))))))
+
+(defsm89 ldg (:doc "LDG (uniform offset)")
+  (cond
+    ((or (= sz 7) (>= cop 6)) (raise :illegal))
+    ((or (= memdesc 1) (/= pu 7) (/= pnz 0)) (raise :not-described))
+    (t (when (and (= e 1) (= b90 1)) (sm89-mem-check-reg64 ra))
+       (let ((ea (sm89-global-addr e t urb (= b90 1) ra offset)))
+         (sm89-global-load ea sz rd)))))
+
+(defsm89 ldg-nou (:doc "LDG (non-uniform)")
+  (cond
+    ((or (= sz 7) (>= cop 6)) (raise :illegal))
+    ((or (= memdesc 1) (/= pu 7) (/= pnz 0)) (raise :not-described))
+    (t (when (= e 1) (sm89-mem-check-reg64 ra))
+       (let ((ea (sm89-global-addr e nil 0 t ra offset)))
+         (sm89-global-load ea sz rd)))))
+
+(defsm89 stg (:doc "STG (uniform offset)")
+  (cond
+    ((or (= sz 7) (>= cop 6)) (raise :illegal))
+    ((= memdesc 1) (raise :not-described))
+    (t (when (and (= e 1) (= b90 1)) (sm89-mem-check-reg64 ra))
+       (let ((ea (sm89-global-addr e t urc (= b90 1) ra offset)))
+         (sm89-global-store ea sz rb)))))
+
+(defsm89 stg-nou (:doc "STG (non-uniform)")
+  (cond
+    ((or (= sz 7) (>= cop 6)) (raise :illegal))
+    ((= memdesc 1) (raise :not-described))
+    (t (when (= e 1) (sm89-mem-check-reg64 ra))
+       (let ((ea (sm89-global-addr e nil 0 t ra offset)))
+         (sm89-global-store ea sz rb)))))
+
+;;; ---- LDS / STS / LDL / STL: shared and local memory -----------------------
+
+(defmacro sm89-array-addr (ra off has-u ureg stride)
+  `(let* ((scale (ash 1 ,stride))
+          (base (wrap 32 (* (reg gpr ,ra) scale)))
+          (uoff ,(if has-u `(reg ugpr (wrap 6 ,ureg)) 0)))
+     (wrap 32 (+ base uoff (sext 24 ,off)))))
+
+(defmacro sm89-word-load (word-fn a sz rd)
+  `(let ((wi (ash ,a -2)))
+     (case ,sz
+       ((0 1 2 3) (set-reg gpr ,rd (sm89-subword-get (,word-fn wi) ,a ,sz)))
+       (4 (set-reg gpr ,rd (,word-fn wi)))
+       (5 (sm89-mem-check-reg64 ,rd)
+          (set-reg gpr ,rd (,word-fn wi))
+          (unless (= ,rd 255) (set-reg gpr (wrap 8 (+ ,rd 1)) (,word-fn (+ wi 1)))))
+       (t (sm89-mem-check-reg128 ,rd)
+          (set-reg gpr ,rd (,word-fn wi))
+          (unless (= ,rd 255)
+            (set-reg gpr (wrap 8 (+ ,rd 1)) (,word-fn (+ wi 1)))
+            (set-reg gpr (wrap 8 (+ ,rd 2)) (,word-fn (+ wi 2)))
+            (set-reg gpr (wrap 8 (+ ,rd 3)) (,word-fn (+ wi 3))))))))
+
+(defmacro sm89-word-store (word-fn a sz rb)
+  `(let ((wi (ash ,a -2)))
+     (case ,sz
+       ((0 1 2 3) (setf (,word-fn wi) (sm89-subword-put (,word-fn wi) ,a ,sz (reg gpr ,rb))))
+       (4 (setf (,word-fn wi) (reg gpr ,rb)))
+       (5 (sm89-mem-check-reg64 ,rb)
+          (setf (,word-fn wi) (reg gpr ,rb)
+                (,word-fn (+ wi 1)) (if (= ,rb 255) 0 (reg gpr (wrap 8 (+ ,rb 1))))))
+       (t (sm89-mem-check-reg128 ,rb)
+          (setf (,word-fn wi) (reg gpr ,rb)
+                (,word-fn (+ wi 1)) (if (= ,rb 255) 0 (reg gpr (wrap 8 (+ ,rb 1))))
+                (,word-fn (+ wi 2)) (if (= ,rb 255) 0 (reg gpr (wrap 8 (+ ,rb 2))))
+                (,word-fn (+ wi 3)) (if (= ,rb 255) 0 (reg gpr (wrap 8 (+ ,rb 3)))))))))
+
+(defsm89 lds (:doc "LDS: shared memory load")
+  (if (= sz 7)
+      (raise :illegal)
+      (let ((a (if (= b91 1)
+                   (sm89-array-addr ra offset t urb stride)
+                   (if (= ra 255)
+                       (wrap 32 offset)
+                       (sm89-array-addr ra offset nil 0 stride)))))
+        (sm89-word-load shared-word a sz rd))))
+
+(defsm89 sts (:doc "STS (uniform offset)")
+  (if (= sz 7)
+      (raise :illegal)
+      (let ((a (sm89-array-addr ra offset t urc stride)))
+        (sm89-word-store shared-word a sz rb))))
+
+(defsm89 sts-nou (:doc "STS (non-uniform)")
+  (if (= sz 7)
+      (raise :illegal)
+      (let ((a (if (= ra 255)
+                   (wrap 32 offset)
+                   (sm89-array-addr ra offset nil 0 stride))))
+        (sm89-word-store shared-word a sz rb))))
+
+(defsm89 ldl (:doc "LDL: lane local memory load")
+  (if (or (= sz 7) (>= cop 6))
+      (raise :illegal)
+      (if (= memdesc 1)
+          (raise :not-described)
+          (let ((a (if (= b91 1)
+                       (sm89-array-addr ra offset t urb 0)
+                       (if (= ra 255)
+                           (wrap 32 offset)
+                           (sm89-array-addr ra offset nil 0 0)))))
+            (sm89-word-load local-word a sz rd)))))
+
+(defsm89 stl (:doc "STL (uniform offset)")
+  (if (or (= sz 7) (>= cop 6))
+      (raise :illegal)
+      (if (= memdesc 1)
+          (raise :not-described)
+          (let ((a (sm89-array-addr ra offset t urc 0)))
+            (sm89-word-store local-word a sz rb)))))
+
+(defsm89 stl-nou (:doc "STL (non-uniform)")
+  (if (or (= sz 7) (>= cop 6))
+      (raise :illegal)
+      (if (= memdesc 1)
+          (raise :not-described)
+          (let ((a (if (= ra 255)
+                       (wrap 32 offset)
+                       (sm89-array-addr ra offset nil 0 0))))
+            (sm89-word-store local-word a sz rb)))))
+
+;;; ---- atomic, matrix-shared and block-copy instructions (refused cleanly) ---
+
+(defsm89 atomg (:doc "ATOMG (global atomic)") (raise :not-described))
+(defsm89 atomg-nou (:doc "ATOMG (non-uniform)") (raise :not-described))
+(defsm89 red (:doc "RED (global reduction)") (raise :not-described))
+(defsm89 atoms (:doc "ATOMS (shared atomic)") (raise :not-described))
+(defsm89 atoms-nou (:doc "ATOMS (non-uniform)") (raise :not-described))
+(defsm89 atoms-popc-inc (:doc "ATOMS.POPC.INC") (raise :not-described))
+(defsm89 ldsm (:doc "LDSM (shared matrix load)") (raise :not-described))
+(defsm89 hmma (:doc "HMMA (tensor matrix FMA)") (raise :not-described))
+(defsm89 movm (:doc "MOVM (matrix register move)") (raise :not-described))

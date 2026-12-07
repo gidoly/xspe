@@ -39,6 +39,8 @@
   (pc 0 :type (unsigned-byte 64))
   (npc 0 :type (unsigned-byte 64))
   (exc 0 :type (unsigned-byte 8))
+  (done 0 :type (unsigned-byte 1))
+  (killed 0 :type (unsigned-byte 1))
   ;; attribute and system value spaces (io.lisp)
   (ain (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (256)))
@@ -54,7 +56,8 @@
    :type (simple-array sm89 (32)))
   (mask #xFFFFFFFF :type (unsigned-byte 32))
   (pc 0 :type (unsigned-byte 64))
-  (exc 0 :type (unsigned-byte 8)))
+  (exc 0 :type (unsigned-byte 8))
+  (diverged 0 :type (unsigned-byte 1)))
 
 ;;; what the lanes share
 (declaim (type (simple-array (unsigned-byte 32) (64)) *sm89-ur*)
@@ -78,7 +81,8 @@
   (gpr :count 256 :width 32 :zero 255 :role :gpr :slot sm89-r)
   (pr :width 8 :slot sm89-pr :fields ((p 0 1 :count 8)))
   (ugpr :count 64 :width 32 :zero 63 :slot sm89-ur :uniform t)
-  (upr :width 8 :slot sm89-up :fields ((p 0 1 :count 8)) :uniform t))
+  (upr :width 8 :slot sm89-up :fields ((p 0 1 :count 8)) :uniform t)
+  (done :width 1 :role :end :slot sm89-done))
 
 (defexceptions sm89 :place (sm89-exc cpu)
   :kinds ((:illegal +exc-illegal+) (:not-described +exc-refused+)))
@@ -104,6 +108,12 @@
 ;;; c[bank][offset]: the word at a byte offset (its low 2 bits ignored)
 (defmacro cbuf (bank offset)
   `(aref *sm89-cb* (+ (* ,bank +cb-words+) (wrap 14 (ash ,offset -2)))))
+
+(defmacro shared-word (i)
+  `(aref *sm89-shared* (mod ,i +shared-words+)))
+
+(defmacro local-word (i)
+  `(aref (sm89-local cpu) (mod ,i +local-words+)))
 
 ;;; scheduling control-code bitfields in bits 105..125 ([DOCUMENTSASS] sm_89_instructions.txt)
 (defun sm89-ctrl-stall (word)
