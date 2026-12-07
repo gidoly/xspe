@@ -1,4 +1,4 @@
-sm89 tiles: 27 (DocumentSASS sm89-sass cost model)
+sm89 tiles: 52 (DocumentSASS sm89-sass cost model)
 flo-rr [4016] (%1 flo-rr (reg rb)) when (= sh 0) (= signed 0) (= inv 0) (/= rd 255) verified 50/50
 popc-rr [4016] (%1 popc-rr (reg rb)) when (= inv 0) (/= rd 255) verified 50/50
 brev-rr [4016] (%1 brev-rr (reg rb)) when (/= rd 255) verified 50/50
@@ -10,6 +10,20 @@ sgxt-ir [2006] (%1 sgxt-ir (reg ra) imm) when (= signed 0) (/= rd 255) verified 
 shf-rr [2006] (%1 shf-rr (reg rc) (reg rb) (reg ra) dtype) when (= hi 0) (= right 0) (= w 0) (/= rd 255) verified 50/50
 shf-ri [2006] (%1 shf-ri (reg rb) (reg ra) dtype imm) when (= hi 0) (= right 0) (= w 0) (/= rd 255) verified 50/50
 shf-ir [2006] (%1 shf-ir (reg rc) (reg ra) dtype imm) when (= hi 0) (= right 0) (= w 0) (/= rd 255) verified 50/50
-sm89: 11 instructions covered of 26 single-result candidates
+fadd-rr [2004] (%1 fadd-rr (reg rb) (reg ra) rnd) when (= ftz 0) (= sat 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
+fadd-ri [2004] (%1 fadd-ri (reg ra) rnd imm) when (= ftz 0) (= sat 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
+fmul-rr [2004] (%1 fmul-rr (reg rb) (reg ra) scale rnd) when (= ftz 0) (= sat 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
+fmul-ir [2004] (%1 fmul-ir (reg ra) scale rnd imm) when (= ftz 0) (= sat 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
+ffma-rr [2004] (%1 ffma-rr (reg rc) (reg rb) (reg ra) rnd) when (= ftz 0) (= sat 0) (= fmz 0) (= c-neg 0) (= c-abs 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
+ffma-ri [2004] (%1 ffma-ri (reg rb) (reg ra) rnd imm) when (= ftz 0) (= sat 0) (= fmz 0) (= b-neg 0) (= b-abs 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
+ffma-ir [2004] (%1 ffma-ir (reg rc) (reg ra) rnd imm) when (= ftz 0) (= sat 0) (= fmz 0) (= c-neg 0) (= c-abs 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
+f2i-rr [4016] (%1 f2i-rr (reg rb) srcfmt rnd dstfmt-hi dstfmt-lo hsel) when (= ftz 0) (= ntz 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
+f2i-ir [4016] (%1 f2i-ir srcfmt rnd dstfmt-hi dstfmt-lo imm) when (= ftz 0) (= ntz 0) (/= rd 255) verified 50/50
+hmul2-rr [2005] (%1 hmul2-rr (reg rb) (reg ra) iswza iswzb) when (= ftz 0) (= ofmt 0) (= sat 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
+hmul2-ir [2005] (%1 hmul2-ir (reg ra) iswza imm) when (= ftz 0) (= ofmt 0) (= sat 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
+hfma2-rr [2005] (%1 hfma2-rr (reg rc) (reg rb) (reg ra) iswzb-hi iswzc iswza iswzb-lo) when (= ofmt-hi 0) (= c-neg 0) (= c-abs 0) (= ftz 0) (= sat-hi 0) (= ofmt-lo 0) (= sat-lo 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
+hfma2-ri [2005] (%1 hfma2-ri (reg rb) (reg ra) iswzb-hi iswzb-lo iswza imm) when (= ofmt-hi 0) (= b-neg 0) (= b-abs 0) (= ftz 0) (= sat-hi 0) (= ofmt-lo 0) (= sat-lo 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
+hfma2-ir [2005] (%1 hfma2-ir (reg rc) (reg ra) iswzc iswza imm) when (= ofmt-hi 0) (= c-neg 0) (= c-abs 0) (= ftz 0) (= sat-hi 0) (= ofmt-lo 0) (= sat-lo 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
+sm89: 25 instructions covered of 51 single-result candidates
 sm89 scalar tiles encoded+executed: 46/46 passed
 [exit 0]

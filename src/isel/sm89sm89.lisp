@@ -19,11 +19,10 @@
   (defun sm89-sm89-tilings ()
     "Single-GPR SM89 instructions covered by SM89-INSN-HOST (excluding bare :leaf copies)."
     (remove-if (lambda (x) (and (second x) (consp (third x)) (eq (car (third x)) :leaf)))
-               (mapcar (lambda (x) (subseq x 0 5))
-                       (insn-pair-tilings 'isa.sm89::sm89 (sm89-insn-host)))))
+               (insn-pair-tilings 'isa.sm89::sm89 (sm89-insn-host))))
 
-  (defun verify-sm89 (name plan dest samples)
-    (verify-insn-pair 'isa.sm89::sm89 (sm89-insn-host) name plan dest nil samples))
+  (defun verify-sm89 (name plan dest samples &optional traps)
+    (verify-insn-pair 'isa.sm89::sm89 (sm89-insn-host) name plan dest traps samples))
 
   (defun print-sm89-sm89 (&optional (samples 0))
     (let ((ts (sm89-sm89-tilings)) (*print-pretty* nil))
@@ -34,12 +33,44 @@
           (format t "~(~A~) [~D]~{ ~(~A~)~}~@[ when~{ ~(~A~)~}~]~@[ verified ~A~]~%"
                   (first x) (second x) (plan-ssa (third x)) (fifth x)
                   (and (> samples 0)
-                       (format nil "~D/~D" (verify-sm89 (first x) (third x) (fourth x) samples) samples)))))
+                       (format nil "~D/~D"
+                               (verify-sm89 (first x) (third x) (fourth x) samples (sixth x))
+                               samples)))))
       (format t "sm89: ~D instructions covered of ~D single-result candidates~%"
               (count-if #'second ts) (length ts))))
 
+  (defun sm89-tree-has-p (tree item)
+    (or (equal tree item)
+        (and (consp tree)
+             (or (sm89-tree-has-p (car tree) item) (sm89-tree-has-p (cdr tree) item)))))
+
+  (defun sm89-finite-f32-assumes (insn body)
+    "Finite exponent guards for FP32 ops (avoids prove.lisp NaN-payload free relaxation)."
+    (when (and (not (sm89-tree-has-p body :f16))
+               (some (lambda (s) (sm89-tree-has-p body s)) '(core::fadd core::fmul core::ffma)))
+      (let ((checks nil))
+        (dolist (f '(isa.sm89::ra isa.sm89::rb isa.sm89::rc))
+          (when (sm89-tree-has-p body `(:reg ,f))
+            (push `(< (bit-field (:reg ,f) 23 8) 255) checks)))
+        (when (assoc 'isa.sm89::imm (insn-fields insn))
+          (push `(< (bit-field isa.sm89::imm 23 8) 255) checks))
+        (nreverse checks))))
+
   (defun prove-sm89-sm89 ()
-    (prove-insn-pair 'isa.sm89::sm89 (sm89-insn-host) (sm89-sm89-tilings)))
+    (let ((host (sm89-insn-host)))
+      (loop for (name cost plan dest guards traps) in (sm89-sm89-tilings)
+            when plan
+              collect (multiple-value-bind (r us)
+                          (timed
+                            (let* ((insn (find-insn 'isa.sm89::sm89 name))
+                                   (gwrite (cdr (first (guest-writes insn (guest-assumptions insn)))))
+                                   (conds (append (mapcar (lambda (tr) `(= ,tr 0)) traps)
+                                                  (sm89-finite-f32-assumes insn gwrite)))
+                                   (assume (and conds (if (cdr conds) (cons 'and conds) (car conds)))))
+                              (prove-write (dest-target dest) gwrite plan :host host
+                                           :fields (mapcar (lambda (f) (cons (first f) (third f))) (insn-fields insn))
+                                           :assume assume :isa 'isa.sm89::sm89)))
+                        (list name r us)))))
 
   (defun print-sm89-sm89-proofs ()
     (prove-report "sm89 -> sm89" (prove-sm89-sm89)))
