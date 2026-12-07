@@ -179,17 +179,79 @@
         (spu-status cpu) (logior (logandc2 (spu-status cpu) +spu-running+) +spu-waiting+))
   nil)
 
-;; the channel number sits in the ra field
+;;; Declared call effects for SPU channel instructions ([SPUISA] section 10,
+;;; [CBEPH]). Every side effect (memory/LS accesses and write-hook, channel
+;;; state slots, stall/halt blocking, registers, flags) is declared explicitly
+;;; so static analysis and the recompiler derive lowering cleanly.
+
+(defcall spu-chan-count (cpu spu) ((ch u7)) u32
+  (:memory nil
+   :channels (:read (event-stat event-mask dec dec-tb dec-frozen insn-count
+                     sig1-count sig2-count mfc-qcount mfc-tag-mask mfc-tag-busy
+                     mfc-tag-req mfc-tag-update mfc-stall-stat mfc-atomic-count
+                     in-mbox-count out-mbox-count out-intr-mbox-count)
+              :write (event-stat dec dec-tb))
+   :blocking nil
+   :registers nil
+   :flags nil
+   :end-block t
+   :doc "Read SPU channel count for CH [SPUISA].")
+  (spu-chcnt cpu ch))
+
+(defcall spu-chan-read (cpu spu) ((ch u7)) u32
+  (:memory nil
+   :channels (:read (event-stat event-mask dec dec-tb dec-frozen insn-count ie srr0
+                     sig1 sig1-count sig2 sig2-count mfc-tag-mask mfc-tag-busy
+                     mfc-tag-req mfc-tag-update mfc-stall-stat mfc-atomic-stat
+                     mfc-atomic-count in-mbox in-mbox-count pc)
+              :write (sig1 sig1-count sig2 sig2-count mfc-tag-req mfc-stall-stat
+                      mfc-atomic-count in-mbox in-mbox-count event-stat dec dec-tb))
+   :blocking (:stall t :halt nil :yield nil :slots (npc wait-ch status)
+              :exit-mask (status +spu-waiting+))
+   :registers nil
+   :flags nil
+   :end-block t
+   :doc "Read SPU channel CH; stalls when count is zero [SPUISA].")
+  (if (= (spu-chcnt cpu ch) 0)
+      (progn (spu-stall cpu ch) 0)
+      (spu-rdch cpu ch)))
+
+(defcall spu-chan-write (cpu spu) ((ch u7) (val u32)) nil
+  (:memory (:read (:mem 18) :write (:mem 18) :space-hook t)
+   :channels (:read (event-mask event-stat dec dec-tb dec-frozen insn-count
+                     mfc-lsa mfc-eah mfc-eal mfc-size mfc-tag mfc-tag-mask
+                     mfc-tag-update mfc-tag-req mfc-tag-busy mfc-stall-stat
+                     mfc-atomic-stat mfc-atomic-count mfc-error mfc-qcmd mfc-qtag
+                     mfc-qsize mfc-qlsa mfc-qea mfc-qcount llr-ea llr-valid
+                     llr-data out-mbox-count out-intr-mbox-count pc
+                     code-pages written-pages wanted-pages)
+              :write (event-mask event-stat dec dec-tb dec-frozen srr0
+                      mfc-lsa mfc-eah mfc-eal mfc-size mfc-tag mfc-tag-mask
+                      mfc-tag-update mfc-tag-req mfc-tag-busy mfc-stall-stat
+                      mfc-atomic-stat mfc-atomic-count mfc-error mfc-fail-lsa
+                      mfc-fail-ea mfc-fail-size mfc-fail-why
+                      mfc-qcmd mfc-qtag mfc-qsize mfc-qlsa mfc-qea mfc-qcount
+                      llr-ea llr-valid llr-data out-mbox out-mbox-count
+                      out-intr-mbox out-intr-mbox-count written-pages))
+   :blocking (:stall t :halt t :yield nil :slots (npc wait-ch status mfc-error)
+              :exit-mask (status (logior +spu-waiting+ +spu-halted+)))
+   :registers nil
+   :flags nil
+   :end-block t
+   :doc "Write VAL to SPU channel CH; stalls when count is zero, halts on MFC error [SPUISA].")
+  (if (= (spu-chcnt cpu ch) 0)
+      (spu-stall cpu ch)
+      (spu-wrch cpu ch val)))
+
+;; the channel number sits in the ra field [SPUISA]
 (defspu rdch :rr #x00d (rt (ch ra))
-  (if (= (spu-chcnt cpu ra) 0)
-      (spu-stall cpu ra)
-      (set-reg gpr rt (pref32 (spu-rdch cpu ra)))))
+  (let ((v (spu-chan-read cpu ra)))
+    (unless (logtest (spu-status cpu) +spu-waiting+)
+      (set-reg gpr rt (pref32 v)))))
 (defspu wrch :rr #x10d ((ch ra) rt)
-  (if (= (spu-chcnt cpu ra) 0)
-      (spu-stall cpu ra)
-      (spu-wrch cpu ra (slot32 rt))))
+  (spu-chan-write cpu ra (slot32 rt)))
 (defspu rchcnt :rr #x00f (rt (ch ra))
-  (set-reg gpr rt (pref32 (spu-chcnt cpu ra))))
+  (set-reg gpr rt (pref32 (spu-chan-count cpu ra))))
 
 ;;; ---- the other side: what the PPU (or HLE) does through the problem state -----
 

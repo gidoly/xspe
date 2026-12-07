@@ -17,4 +17,5 @@
     ;; what a system running SPUs looks at (the PS3's HLE, src/sys/ps3/lv2/spu.lisp)
     #:+spu-running+ #:+spu-stopped+ #:+spu-halted+ #:+spu-waiting+ #:+spu-invalid+ #:+spu-event-lr+
     #:spu-write-signal #:spu-or-signal #:spu-write-in-mbox
+    #:spu-chan-read #:spu-chan-write #:spu-chan-count
     #:spu-timebase #:spu-events #:spu-interrupt-pending #:spu-take-interrupt #:spu-resume #:+spu-event-tm+))
