@@ -56,7 +56,7 @@
     ((= swizzle (gfx-code component-swizzle g)) (dx12-value "D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_1"))
     ((= swizzle (gfx-code component-swizzle b)) (dx12-value "D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_2"))
     ((= swizzle (gfx-code component-swizzle a)) (dx12-value "D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_3"))
-    (t (error "unknown component-swizzle code ~S" swizzle))))
+    (t identity-slot)))
 
 (defun dx12-shader-component-mapping (sr sg sb sa)
   "D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(r, g, b, a)"

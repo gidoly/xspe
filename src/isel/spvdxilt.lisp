@@ -10,6 +10,15 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(spv->dxil-graphics spvdxil-ctx make-spvdxil-ctx *spvdxil-ctx*)))
 
+(defmacro defun-spv (name args &body body)
+  (let ((n (isa.spirv::spv-total-words)))
+    (labels ((sub (f)
+               (cond ((equal f '(simple-array u32 (*)))
+                      `(simple-array (unsigned-byte 32) (,n)))
+                     ((consp f) (cons (sub (car f)) (sub (cdr f))))
+                     (t f))))
+      `(defun ,name ,args ,@(sub body)))))
+
 (defconstant +spvdxil-max-id+   16384)
 (defconstant +spvdxil-max-vars+ 64)
 (defconstant +spvdxil-max-priv+ 512)
@@ -202,7 +211,7 @@
 
 ;;; ---- Pass 1: parse types, constants, decorations, globals, functions ----
 
-(defun spvdxil-pass1 (ctx words wcount dm)
+(defun-spv spvdxil-pass1 (ctx words wcount dm)
   (declare (type spvdxil-ctx ctx) (type (simple-array u32 (*)) words)
            (type u32 wcount) (type isa.dxil:dxil-module dm))
   (let ((pos 5)
@@ -485,32 +494,72 @@
     (spvdxil-sort-vars in-arr (sdc-in-n ctx) ctx)
     (spvdxil-sort-vars out-arr (sdc-out-n ctx) ctx)
     ;; Inputs
-    (dotimes (i (sdc-in-n ctx))
-      (let* ((v (aref in-arr i))
-             (bi (aref (sdc-dec-bi ctx) v))
-             (loc (aref (sdc-dec-loc ctx) v))
-             (interp (aref (sdc-dec-interp ctx) v))
-             (sig 0)
-             (mask #x0F))
-        (declare (type u32 v bi loc sig) (type u8 interp mask))
-        (cond
-          ((= bi (spv-enum-num BuiltIn FragCoord))
-           (setq sig (isa.dxil:dxil-add-sig-in dm isa.dxil:+dxil-sem-sv-position+ 0 1 4 in-reg #x0F 0)
-                 mask #x0F in-reg (+ in-reg 1)))
-          ((= bi (spv-enum-num BuiltIn FrontFacing))
-           (setq sig (isa.dxil:dxil-add-sig-in dm isa.dxil:+dxil-sem-sv-isfrontface+ 0 9 1 in-reg #x01 #x01)
-                 mask #x01 in-reg (+ in-reg 1)))
-          ((= bi (spv-enum-num BuiltIn VertexIndex))
-           (setq sig (isa.dxil:dxil-add-sig-in dm isa.dxil:+dxil-sem-sv-vertexid+ 0 6 0 in-reg #x01 #x01)
-                 mask #x01 in-reg (+ in-reg 1)))
-          (t
-           (let ((sem isa.dxil:+dxil-sem-texcoord+)
-                 (sidx (if (/= loc #xFFFFFFFF) loc i))
-                 (inp (if is-vs 0 interp)))
-             (setq sig (isa.dxil:dxil-add-sig-in dm sem sidx 0 inp in-reg #x0F #x0F)
-                   mask #x0F in-reg (+ in-reg 1)))))
-        (setf (aref (sdc-id-extra ctx) v) sig
-              last-in-mask mask)))
+    (let ((fc-var 0) (ff-var 0) (min-loc #xFFFFFFFF) (max-loc 0) (has-fc 0) (has-ff 0))
+      (declare (type u32 fc-var ff-var min-loc max-loc) (type u8 has-fc has-ff))
+      (unless is-vs
+        (dotimes (i (sdc-in-n ctx))
+          (let* ((v (aref in-arr i))
+                 (bi (aref (sdc-dec-bi ctx) v))
+                 (loc (aref (sdc-dec-loc ctx) v)))
+            (cond ((= bi (spv-enum-num BuiltIn FragCoord)) (setq has-fc 1 fc-var v))
+                  ((= bi (spv-enum-num BuiltIn FrontFacing)) (setq has-ff 1 ff-var v))
+                  ((/= loc #xFFFFFFFF)
+                   (when (< loc min-loc) (setq min-loc loc))
+                   (when (> loc max-loc) (setq max-loc loc)))))))
+      (if (and (not is-vs)
+               (or (and (/= min-loc #xFFFFFFFF) (>= min-loc 1))
+                   (= has-ff 1)))
+          (progn
+            (let ((sig0 (isa.dxil:dxil-add-sig-in dm isa.dxil:+dxil-sem-sv-position+ 0 1 4 0 #x0F 0)))
+              (when (= has-fc 1)
+                (setf (aref (sdc-id-extra ctx) fc-var) sig0))
+              (setq in-reg 1 last-in-mask #x0F))
+            (when (= has-ff 1)
+              (setq max-loc (max max-loc 15)))
+            (loop for loc from 1 to max-loc do
+              (let ((found #xFFFFFFFF))
+                (dotimes (i (sdc-in-n ctx))
+                  (let ((v (aref in-arr i)))
+                    (when (and (= (aref (sdc-dec-bi ctx) v) #xFFFFFFFF)
+                               (= (aref (sdc-dec-loc ctx) v) loc))
+                      (setq found v)
+                      (return))))
+                (if (/= found #xFFFFFFFF)
+                    (let* ((inp (aref (sdc-dec-interp ctx) found))
+                           (sig (isa.dxil:dxil-add-sig-in dm isa.dxil:+dxil-sem-texcoord+ loc 0 inp in-reg #x0F #x0F)))
+                      (setf (aref (sdc-id-extra ctx) found) sig))
+                    (isa.dxil:dxil-add-sig-in dm isa.dxil:+dxil-sem-texcoord+ loc 0 2 in-reg #x0F 0))
+                (setq in-reg (+ in-reg 1) last-in-mask #x0F)))
+            (when (= has-ff 1)
+              (let ((sigf (isa.dxil:dxil-add-sig-in dm isa.dxil:+dxil-sem-sv-isfrontface+ 0 9 1 in-reg #x01 #x01)))
+                (setf (aref (sdc-id-extra ctx) ff-var) sigf)
+                (setq in-reg (+ in-reg 1) last-in-mask #x01))))
+          (dotimes (i (sdc-in-n ctx))
+            (let* ((v (aref in-arr i))
+                   (bi (aref (sdc-dec-bi ctx) v))
+                   (loc (aref (sdc-dec-loc ctx) v))
+                   (interp (aref (sdc-dec-interp ctx) v))
+                   (sig 0)
+                   (mask #x0F))
+              (declare (type u32 v bi loc sig) (type u8 interp mask))
+              (cond
+                ((= bi (spv-enum-num BuiltIn FragCoord))
+                 (setq sig (isa.dxil:dxil-add-sig-in dm isa.dxil:+dxil-sem-sv-position+ 0 1 4 in-reg #x0F 0)
+                       mask #x0F in-reg (+ in-reg 1)))
+                ((= bi (spv-enum-num BuiltIn FrontFacing))
+                 (setq sig (isa.dxil:dxil-add-sig-in dm isa.dxil:+dxil-sem-sv-isfrontface+ 0 9 1 in-reg #x01 #x01)
+                       mask #x01 in-reg (+ in-reg 1)))
+                ((= bi (spv-enum-num BuiltIn VertexIndex))
+                 (setq sig (isa.dxil:dxil-add-sig-in dm isa.dxil:+dxil-sem-sv-vertexid+ 0 6 0 in-reg #x01 #x01)
+                       mask #x01 in-reg (+ in-reg 1)))
+                (t
+                 (let ((sem isa.dxil:+dxil-sem-texcoord+)
+                       (sidx (if (/= loc #xFFFFFFFF) loc i))
+                       (inp (if is-vs 0 interp)))
+                   (setq sig (isa.dxil:dxil-add-sig-in dm sem sidx 0 inp in-reg #x0F #x0F)
+                         mask #x0F in-reg (+ in-reg 1)))))
+              (setf (aref (sdc-id-extra ctx) v) sig
+                    last-in-mask mask)))))
     ;; Outputs
     (dotimes (i (sdc-out-n ctx))
       (let* ((v (aref out-arr i))
@@ -597,7 +646,7 @@
 
 ;;; ---- Pass 1b: pre-assign sequential DXIL BB indices to all OpLabels / inline calls / OpSwitch ----
 
-(defun spvdxil-number-fn (ctx words fn-idx)
+(defun-spv spvdxil-number-fn (ctx words fn-idx)
   (declare (type spvdxil-ctx ctx) (type (simple-array u32 (*)) words) (type u32 fn-idx))
   (let ((pos (aref (sdc-fn-start ctx) fn-idx))
         (end (aref (sdc-fn-end ctx) fn-idx)))
@@ -860,7 +909,7 @@
 
 ;;; ---- Texture sample translation ----
 
-(defun spvdxil-emit-tex-sample (ctx dm words pos wc is-dref is-proj is-explicit)
+(defun-spv spvdxil-emit-tex-sample (ctx dm words pos wc is-dref is-proj is-explicit)
   (declare (type spvdxil-ctx ctx) (type isa.dxil:dxil-module dm)
            (type (simple-array u32 (*)) words) (type u32 pos wc) (type u8 is-dref is-proj is-explicit))
   (let* ((ty (aref words (+ pos 1)))
@@ -969,7 +1018,7 @@
       (sdc-set-lane ctx v 1 (isa.dxil:dxil-emit-create-handle dm isa.dxil:+dxil-res-smp+ id reg))))
   nil)
 
-(defun spvdxil-emit-fn (ctx words dm fn-idx ret-bb)
+(defun-spv spvdxil-emit-fn (ctx words dm fn-idx ret-bb)
   (declare (type spvdxil-ctx ctx) (type (simple-array u32 (*)) words)
            (type isa.dxil:dxil-module dm) (type u32 fn-idx ret-bb))
   (let ((pos (aref (sdc-fn-start ctx) fn-idx))
@@ -1509,7 +1558,7 @@
         (incf pos wc)))
     nil))
 
-(defun spvdxil-count-fn-bbs (ctx words fn-idx)
+(defun-spv spvdxil-count-fn-bbs (ctx words fn-idx)
   (declare (type spvdxil-ctx ctx) (type (simple-array u32 (*)) words) (type u32 fn-idx))
   (let ((pos (aref (sdc-fn-start ctx) fn-idx))
         (end (aref (sdc-fn-end ctx) fn-idx))
@@ -1532,7 +1581,7 @@
         (incf pos wc)))
     cnt))
 
-(defun spv->dxil-graphics (words wcount dm)
+(defun-spv spv->dxil-graphics (words wcount dm)
   "Translate SPIR-V binary graphics module WORDS (WCOUNT u32 words) into DXBC+DXIL
    bytes in DM. Returns DXBC byte length, or 0 on error/overflow."
   (declare (type (simple-array u32 (*)) words) (type u32 wcount) (type isa.dxil:dxil-module dm))
