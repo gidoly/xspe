@@ -1,0 +1,11 @@
+read c-name tcall_read bits 32
+read mem (NIL NIL NIL) block T stall T halt NIL end T mask (STATUS 8)
+read writes-slots ("CH-CNT" "NPC" "WAIT-CH" "STATUS")
+write c-name tcall_custom_write bits NIL
+write mem (T T T) block T stall T halt T hook T flags-w ("FLAGS")
+write mask (STATUS 12)
+entries "tcall_read" "tcall_custom_write"
+read1 CAFEBABE status 1 cnt 0
+read2 00000000 status 8 wait 29 npc 20
+write 12345678
+[exit 0]

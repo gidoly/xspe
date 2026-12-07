@@ -58,6 +58,7 @@ set(XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/lock.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/exc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/flow.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/call.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/gfx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/texfmt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/shade.lisp

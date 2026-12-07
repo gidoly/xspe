@@ -119,4 +119,14 @@
     #:dec-bits #:dec-we #:dec-wf #:dec-bias #:dec-precision #:dec-emax
     #:+dec-ok+ #:+dec-overflow+ #:+dec-underflow+
     ;; host facts for code that writes machine code (native.lisp)
-    #:slot-offset #:entry-address))
+    #:slot-offset #:entry-address
+    ;; declared call effects and side-effect metadata (call.lisp)
+    #:defcall #:*calls* #:find-call #:all-calls #:all-call-names #:call-info #:call-info-p
+    #:call-name #:call-c-name #:call-state-var #:call-state-type #:call-params #:call-param-bits
+    #:call-result #:call-result-bits #:call-memory #:call-channels #:call-blocking
+    #:call-registers #:call-flags #:call-end-block-p #:call-doc
+    #:call-reads-memory-p #:call-writes-memory-p #:call-space-hook-p
+    #:call-stalls-p #:call-halts-p #:call-yields-p #:call-blocks-p #:call-blocking-slots
+    #:call-exit-mask #:call-running-test #:call-reads-slots #:call-writes-slots
+    #:call-reads-regs #:call-writes-regs #:call-reads-flags #:call-writes-flags
+    #:call-side-effects-summary))

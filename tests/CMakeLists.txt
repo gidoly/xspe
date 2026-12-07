@@ -154,6 +154,15 @@ function(xspe_eval_test name)
     endif()
 endfunction()
 xspe_eval_test(core_isa ${XSPE_CORE} ${xspe_tests}/core/isa.lisp)
+xspe_eval_test(core_call ${XSPE_CORE} ${xspe_tests}/core/call.lisp)
+add_test(NAME core_call_err_missing
+    COMMAND $<TARGET_FILE:ctil> --eval ${XSPE_CORE} ${xspe_tests}/core/callerr_missing.lisp)
+set_tests_properties(core_call_err_missing PROPERTIES WILL_FAIL FALSE
+    PASS_REGULAR_EXPRESSION "missing required side-effect key :MEMORY")
+add_test(NAME core_call_err_slot
+    COMMAND $<TARGET_FILE:ctil> --eval ${XSPE_CORE} ${xspe_tests}/core/callerr_slot.lisp)
+set_tests_properties(core_call_err_slot PROPERTIES WILL_FAIL FALSE
+    PASS_REGULAR_EXPRESSION "NONEXISTENT is not a slot of state \\(slots in effect:")
 xspe_eval_test(core_vecmem ${XSPE_CORE} ${xspe_tests}/core/vecmem.lisp)
 xspe_eval_test(core_wmem ${XSPE_CORE} ${xspe_tests}/core/wmem.lisp ${xspe_tests}/core/run.lisp)
 # two views of the same pages of the flat memory (src/core/mem.lisp, HOST-FMEM-ALIAS): the reference
