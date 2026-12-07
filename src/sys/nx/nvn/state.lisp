@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;; After ScarletNX's src/nx/gpu/nvn/nvn_object.c, nvn_obj.h and
-;;;; src/isa/maxwell/draw.lisp ([SCARLETNX], [OPENGPUDOC] clb197.h).
+;;;; src/isa/sm53/draw.lisp ([SCARLETNX], [OPENGPUDOC] clb197.h).
 ;;;;
 ;;;; State objects are packed in place in guest memory within the SDK sizes
 ;;;; (NVNblendState 8B, NVNcolorState 4B, NVNchannelMaskState 4B,

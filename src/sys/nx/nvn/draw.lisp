@@ -1,8 +1,8 @@
 ;;;; draw.lisp - NVN draws, clears and compute dispatch, writing Maxwell 3D and Compute methods.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
-;;;; After ScarletNX's src/nx/gpu/nvn/nvn_draw.c, src/isa/maxwell/draw.lisp and
-;;;; src/isa/maxwell/compute.lisp ([SCARLETNX], [OPENGPUDOC] clb197.h, clb1c0.h).
+;;;; After ScarletNX's src/nx/gpu/nvn/nvn_draw.c, src/isa/sm53/draw.lisp and
+;;;; src/isa/sm53/compute.lisp ([SCARLETNX], [OPENGPUDOC] clb197.h, clb1c0.h).
 
 (in-package :sys.nx.nvn)
 

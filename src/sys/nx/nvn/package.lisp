@@ -5,11 +5,11 @@
 ;;;; In hle mode on the Switch (src/sys/nx/machine.cmake, XSPE_MACHINE_HLE_AREAS),
 ;;;; a game's NVN calls are translated directly into Maxwell pushbuffer words
 ;;;; (3D, Compute, I2M, 2D, DMA and puller methods) and submitted through
-;;;; src/isa/maxwell's puller and channels, so xspe's Maxwell engine descriptions
+;;;; src/isa/sm53's puller and channels, so xspe's Maxwell engine descriptions
 ;;;; perform all state derivation, draws, clears, copies, blits and sync.
 
 (defpackage :sys.nx.nvn
-  (:use :cl :core :lib :isa.a64 :isa.maxwell)
+  (:use :cl :core :lib :isa.a64 :isa.sm53)
   (:export
     ;; reset and counters (defs.lisp, emit.lisp)
     #:nvn-reset #:*nvn-refused* #:*nvn-words-written* #:*nvn-submits*

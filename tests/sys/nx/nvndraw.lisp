@@ -3,10 +3,10 @@
 
 (defvar *t-events* nil)
 
-(defun isa.maxwell::mx-event (ch kind)
+(defun isa.sm53::mx-event (ch kind)
   (declare (ignore ch))
-  (let ((gfx isa.maxwell::*mx-gfx*))
-    (cond ((= kind isa.maxwell::+mx-event-draw+)
+  (let ((gfx isa.sm53::*mx-gfx*))
+    (cond ((= kind isa.sm53::+mx-event-draw+)
            (setq *t-events*
                  (append *t-events*
                          (list (list :draw (gs draw kind) (gs draw count) (gs draw first)
@@ -15,24 +15,24 @@
                                      (gs program (gfx-code shade-stage vertex) identity)
                                      (gs program (gfx-code shade-stage vertex) prefix)
                                      (gs program (gfx-code shade-stage fragment) identity))))))
-          ((= kind isa.maxwell::+mx-event-clear+)
+          ((= kind isa.sm53::+mx-event-clear+)
            (setq *t-events*
                  (append *t-events*
                          (list (list :clear (gs clear aspects) (gs clear attachment)
                                      (gs clear write-mask)
                                      (f32-bits (gs clear r)) (f32-bits (gs clear depth))
                                      (gs clear stencil))))))
-          ((= kind isa.maxwell::+mx-event-launch+)
+          ((= kind isa.sm53::+mx-event-launch+)
            (setq *t-events*
                  (append *t-events*
-                         (list (list :launch isa.maxwell::*mx-launch-code*
-                                     (aref isa.maxwell::*mx-launch-grid* 0)
-                                     (aref isa.maxwell::*mx-launch-grid* 1)
-                                     (aref isa.maxwell::*mx-launch-grid* 2)
-                                     (aref isa.maxwell::*mx-launch-block* 0)
-                                     (aref isa.maxwell::*mx-launch-block* 1)
-                                     (aref isa.maxwell::*mx-launch-block* 2)
-                                     isa.maxwell::*mx-launch-shared*)))))))
+                         (list (list :launch isa.sm53::*mx-launch-code*
+                                     (aref isa.sm53::*mx-launch-grid* 0)
+                                     (aref isa.sm53::*mx-launch-grid* 1)
+                                     (aref isa.sm53::*mx-launch-grid* 2)
+                                     (aref isa.sm53::*mx-launch-block* 0)
+                                     (aref isa.sm53::*mx-launch-block* 1)
+                                     (aref isa.sm53::*mx-launch-block* 2)
+                                     isa.sm53::*mx-launch-shared*)))))))
   nil)
 
 (t-reset)

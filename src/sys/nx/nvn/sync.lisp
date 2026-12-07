@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;; After ScarletNX's src/nx/gpu/nvn/nvn_object.c, nvn_queue.c and
-;;;; src/isa/maxwell/puller.lisp ([SCARLETNX]).
+;;;; src/isa/sm53/puller.lisp ([SCARLETNX]).
 
 (in-package :sys.nx.nvn)
 

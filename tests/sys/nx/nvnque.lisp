@@ -3,7 +3,7 @@
 (in-package :sys.nx.nvn)
 
 ;; intercept engine calls after Maxwell's dispatch so we can inspect exact (sub class method value)
-(defun isa.maxwell::maxwell-method (ch sub class method value last)
+(defun isa.sm53::maxwell-method (ch sub class method value last)
   (declare (ignore ch last))
   (setq *t-calls* (append *t-calls* (list (list sub class method value))))
   nil)
