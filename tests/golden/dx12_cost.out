@@ -1,0 +1,17 @@
+cost-classes: DYNAMIC=1 BIND=2 PIPELINE=4 COMMANDS=8 DRAW=10 PASS=20 DATA=50 BAKE=100 SHADER-KEY=200
+cmd-costs: vp=1 root=2 pso=4 bias=8 pass=20
+plan-dyn: (:COST 3 :STEPS (:DYNAMIC) :COMMANDS (("ID3D12GraphicsCommandList" "RSSetViewports") ("ID3D12GraphicsCommandList" "RSSetScissorRects") ("ID3D12GraphicsCommandList" "OMSetBlendFactor")))
+plan-pso-cached: (:COST 4 :STEPS (:PIPELINE) :COMMANDS (("ID3D12GraphicsCommandList" "SetPipelineState")))
+plan-pso-bake: (:COST 100 :STEPS (:BAKE) :COMMANDS (("ID3D12GraphicsCommandList" "SetPipelineState")))
+plan-bias-pso: (:COST 4 :STEPS (:PIPELINE) :COMMANDS (("ID3D12GraphicsCommandList" "SetPipelineState")))
+plan-bias-ext: (:COST 8 :STEPS (:COMMANDS) :COMMANDS (("ID3D12GraphicsCommandList9" "RSSetDepthBias")))
+plan-shader: (:COST 200 :STEPS (:SHADER-KEY) :COMMANDS NIL)
+plan-data: (:COST 50 :STEPS (:DATA) :COMMANDS NIL)
+op-draw-direct: (:COST 10 :STEPS (:DRAW) :COMMANDS (("ID3D12GraphicsCommandList" "DrawInstanced")) :FIXED (:KIND 0 :VERTEX-OFFSET 0))
+op-draw-indexed: (:COST 10 :STEPS (:DRAW) :COMMANDS (("ID3D12GraphicsCommandList" "DrawIndexedInstanced")) :FIXED (:KIND 1))
+op-clear-color: (:COST 10 :STEPS (:DRAW) :COMMANDS (("ID3D12GraphicsCommandList" "ClearRenderTargetView")) :FIXED (:ASPECTS 1 :STENCIL 0))
+op-clear-depth: (:COST 10 :STEPS (:DRAW) :COMMANDS (("ID3D12GraphicsCommandList" "ClearDepthStencilView")) :FIXED (:ATTACHMENT 0))
+op-indirect: (:COST 10 :STEPS (:DRAW) :COMMANDS (("ID3D12GraphicsCommandList" "ExecuteIndirect")) :FIXED (:KIND 2 :STRIDE 0))
+op-texel-a8b8g8r8: host=#S(TEXFMT DXGI_FORMAT_R8G8B8A8_UNORM 28 ((8 (R 8 UNORM)) (8 (G 8 UNORM)) (8 (B 8 UNORM)) (8 (A 8 UNORM))) NIL (1 1 4) (R G B A) NIL T (FEATURES (SAMPLED FILTER COLOR BLEND WRITE MSAA VERTEX) STENCIL NIL))
+hook-cost: 3
+[exit 0]

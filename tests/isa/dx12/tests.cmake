@@ -53,3 +53,25 @@ if(WIN32)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dx12resolute -P ${dx12_dir}/resolute.cmake)
     set_tests_properties(dx12_resolute PROPERTIES RUN_SERIAL TRUE)
 endif()
+
+# semantics on core:gfx, PSO/RootSig bake, cost planner & emitter round-trip
+xspe_eval_test(dx12_sem ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/sem.lisp)
+xspe_eval_test(dx12_cost ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/cost.lisp)
+xspe_eval_test(dx12_emit_sem ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/emitsem.lisp)
+
+# compiled C trace of the DX12 emitter through ctil --emit
+add_test(NAME dx12_trace
+    COMMAND ${CMAKE_COMMAND}
+        -DCTIL=$<TARGET_FILE:ctil>
+        ${XSPE_CC_ARG}
+        -DPREFIX=${XSPE_PREFIX}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+        "-DLISP=${XSPE_CORE};${XSPE_DX12_FL12_0}"
+        -DTRACEH=${dx12_dir}/traceh.lisp
+        -DTRACEC=${dx12_dir}/tracec.lisp
+        -DEMIT=${dx12_dir}/emit.lisp
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dx12trace
+        -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/dx12_trace.out
+        -DBIN=${PROJECT_BINARY_DIR}
+        -DACCEPT=${XSPE_ACCEPT}
+        -P ${dx12_dir}/trace.cmake)
