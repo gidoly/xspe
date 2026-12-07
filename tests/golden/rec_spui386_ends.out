@@ -1,4 +1,4 @@
-27 of 199 SPU instructions end a block on IA-32
+27 of 194 SPU instructions end a block on IA-32
   bi: npc, a call into the machine
   bihnz: npc, a call into the machine
   bihz: npc, a call into the machine

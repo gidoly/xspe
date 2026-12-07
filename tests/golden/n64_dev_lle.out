@@ -60,6 +60,7 @@ save: unknown: ok
 NTSC from J: ok
 save from the homebrew header: ok
 save: a known 16 Kbit EEPROM: ok
+save: Mario Party 3's 16 Kbit EEPROM: ok
 cart: the image is too small (2048 bytes, at least 4096)
 too small refused: ok
 CRC-32 of "123456789": ok

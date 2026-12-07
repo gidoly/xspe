@@ -1,6 +1,6 @@
 nvn: transform feedback: the write offsets in the control buffer are not written or read
 maxwell: a compare function 0x0000 is no value the class header names: using always
-maxwell: method 0x6C3 of class 0xB197 acts, but is not described yet: its calls are counted
+maxwell: report 21 is a counter the kit does not count: nothing is written
 maxwell: method 0x54C of class 0xB197 acts, but is not described yet: its calls are counted
 maxwell: method 0x42B of class 0xB197 acts, but is not described yet: its calls are counted
 maxwell: method 0x0E4 of class 0xB197 acts, but is not described yet: its calls are counted
