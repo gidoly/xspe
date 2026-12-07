@@ -12,22 +12,11 @@ shf-ir: proved
 sm89 -> sm89: 11 coverings, 11 proved, 0 refuted, 0 unknown, 0 unsupported
 (iadd3-rr (rc . 255) (b-neg . 1)): proved
 (iadd3-rr (ra . 255) (rc . 255) (b-neg . 1)): proved
-(iadd3-rr (ra . 255) (rc . 255) (b-neg . 1)): proved
-(imad-hi-rr (rc . 255) (signed . 1)): proved
+iadd3-rr: proved
 iabs-rr: proved
 (imnmx-rr (signed . 0) (pred-s-not . 0)): proved
 (imnmx-rr (signed . 0) (pred-s-not . 1)): proved
 (imnmx-rr (signed . 1) (pred-s-not . 0)): proved
 (imnmx-rr (signed . 1) (pred-s-not . 1)): proved
-(shf-rr (dtype . 2) (right . 0) (hi . 0) (w . 0) (rc . 255)): proved
-(shf-rr (dtype . 3) (right . 1) (hi . 1) (w . 0) (ra . 255)): proved
-(shf-rr (dtype . 0) (right . 1) (hi . 1) (w . 0) (ra . 255)): proved
-brev-rr: proved
-(flo-rr (sh . 0) (signed . 0) (inv . 0)): proved
-(flo-rr (sh . 0) (signed . 1) (inv . 0)): proved
-(plop3 (lut0-lo . 0) (lut0-hi . 24) (lut1 . 0) (pred-c . 7)): proved
-(plop3 (lut0-lo . 4) (lut0-hi . 31) (lut1 . 0) (pred-c . 7)): proved
-(plop3 (lut0-lo . 4) (lut0-hi . 7) (lut1 . 0) (pred-c . 7)): proved
-(plop3 (lut0-lo . 7) (lut0-hi . 1) (lut1 . 0) (pred-b . 7) (pred-c . 7)): proved
-sm89 scalar tile alternatives: 19 coverings, 19 proved, 0 refuted, 0 unknown, 0 unsupported
+sm89 scalar tile alternatives: 8 coverings, 8 proved, 0 refuted, 0 unknown, 0 unsupported
 [exit 0]
