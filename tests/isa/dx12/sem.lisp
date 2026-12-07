@@ -162,7 +162,17 @@
               :fill-mode (dx12-value "D3D12_FILL_MODE_SOLID")
               :cull-mode (dx12-value "D3D12_CULL_MODE_BACK")
               :front-ccw 1 :depth-clip-disable 0
+              :depth-bias -2 :depth-bias-clamp 0.5 :slope-scaled-depth-bias 1.25
               :depth-enable 1 :depth-write 1 :depth-func (dx12-value "D3D12_COMPARISON_FUNC_LESS_EQUAL")
+              :stencil-enable 1 :stencil-read-mask #xF0 :stencil-write-mask #x0F
+              "front_face.stencil_fail_op" (dx12-value "D3D12_STENCIL_OP_KEEP")
+              "front_face.stencil_depth_fail_op" (dx12-value "D3D12_STENCIL_OP_INCR_SAT")
+              "front_face.stencil_pass_op" (dx12-value "D3D12_STENCIL_OP_REPLACE")
+              "front_face.stencil_func" (dx12-value "D3D12_COMPARISON_FUNC_EQUAL")
+              "back_face.stencil_fail_op" (dx12-value "D3D12_STENCIL_OP_ZERO")
+              "back_face.stencil_depth_fail_op" (dx12-value "D3D12_STENCIL_OP_DECR")
+              "back_face.stencil_pass_op" (dx12-value "D3D12_STENCIL_OP_INVERT")
+              "back_face.stencil_func" (dx12-value "D3D12_COMPARISON_FUNC_NOT_EQUAL")
               :alpha-to-coverage 0 :independent-blend 0 :sample-mask #xFFFFFFFF
               :num-render-targets 2 :dsv-format (dx12-value "DXGI_FORMAT_D24_UNORM_S8_UINT") :sample-count 1)
     (dx12-set a "Dx12GraphicsPipelineDesc" pso-desc
@@ -177,14 +187,39 @@
       ;; Mutate live state then confirm SetPipelineState restores PSO-owned state.
       (let ((gfx g))
         (setf (gs raster cull-mode) (gfx-code cull-mode none)
-              (gs depth test) 0))
+              (gs depth test) 0
+              (gs depth-bias enable) 0
+              (gs depth-bias constant) 0.0
+              (gs stencil test) 0
+              (gs stencil-face 0 pass-op) (gfx-code stencil-op keep)
+              (gs stencil-face 0 write-mask) #xFF
+              (gs stencil-face 1 compare) (gfx-code compare-op always)))
       (dx12/set-pipeline-state m pso)
       (dx12/set-graphics-root-signature m rs)
-      (format t "pso: handle=~D vs=#x~X ps=#x~X cull=~D ff=~D depth=~D/~D/~D rtv0=~D b0=~D/~D b1=~D~%"
+      (assert (= (gfx-depth-bias-enable g) 1))
+      (assert (= (gfx-depth-bias-constant g) -2.0))
+      (assert (= (gfx-depth-bias-clamp g) 0.5))
+      (assert (= (gfx-depth-bias-slope g) 1.25))
+      (assert (= (gfx-stencil-test g) 1))
+      (assert (= (gfx-ref g stencil-face 0 fail-op) (gfx-code stencil-op keep)))
+      (assert (= (gfx-ref g stencil-face 0 depth-fail-op) (gfx-code stencil-op increment-and-clamp)))
+      (assert (= (gfx-ref g stencil-face 0 pass-op) (gfx-code stencil-op replace)))
+      (assert (= (gfx-ref g stencil-face 0 compare) (gfx-code compare-op equal)))
+      (assert (= (gfx-ref g stencil-face 0 compare-mask) #xF0))
+      (assert (= (gfx-ref g stencil-face 0 write-mask) #x0F))
+      (assert (= (gfx-ref g stencil-face 1 fail-op) (gfx-code stencil-op zero)))
+      (assert (= (gfx-ref g stencil-face 1 depth-fail-op) (gfx-code stencil-op decrement-and-wrap)))
+      (assert (= (gfx-ref g stencil-face 1 pass-op) (gfx-code stencil-op invert)))
+      (assert (= (gfx-ref g stencil-face 1 compare) (gfx-code compare-op not-equal)))
+      (format t "pso: handle=~D vs=#x~X ps=#x~X cull=~D ff=~D db=~D/~A/~A/~A depth=~D/~D/~D st=~D/#x~X/#x~X f=~D/~D b=~D/~D rtv0=~D b0=~D/~D b1=~D~%"
               (gfx-pipeline-handle g)
               (gfx-ref g program 0 identity) (gfx-ref g program 1 identity)
               (gfx-raster-cull-mode g) (gfx-raster-front-face g)
+              (gfx-depth-bias-enable g) (gfx-depth-bias-constant g) (gfx-depth-bias-clamp g) (gfx-depth-bias-slope g)
               (gfx-depth-test g) (gfx-depth-write g) (gfx-depth-compare g)
+              (gfx-stencil-test g) (gfx-ref g stencil-face 0 compare-mask) (gfx-ref g stencil-face 0 write-mask)
+              (gfx-ref g stencil-face 0 pass-op) (gfx-ref g stencil-face 0 compare)
+              (gfx-ref g stencil-face 1 pass-op) (gfx-ref g stencil-face 1 compare)
               (gfx-ref g color-target 0 format)
               (gfx-ref g blend 0 enable) (gfx-ref g blend 0 write-mask)
               (gfx-ref g blend 1 enable)))))

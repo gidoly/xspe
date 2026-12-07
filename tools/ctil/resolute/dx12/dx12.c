@@ -1102,6 +1102,9 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 	pso_desc.RasterizerState.FillMode = d->fill_mode ? (D3D12_FILL_MODE)d->fill_mode : D3D12_FILL_MODE_SOLID;
 	pso_desc.RasterizerState.CullMode = d->cull_mode ? (D3D12_CULL_MODE)d->cull_mode : D3D12_CULL_MODE_NONE;
 	pso_desc.RasterizerState.FrontCounterClockwise = d->front_ccw != 0;
+	pso_desc.RasterizerState.DepthBias = d->depth_bias;
+	pso_desc.RasterizerState.DepthBiasClamp = d->depth_bias_clamp;
+	pso_desc.RasterizerState.SlopeScaledDepthBias = d->slope_scaled_depth_bias;
 	pso_desc.RasterizerState.DepthClipEnable = d->depth_clip_disable == 0;
 	pso_desc.RasterizerState.ConservativeRaster = D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF;
 
@@ -1110,13 +1113,35 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 		d->depth_write ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
 	pso_desc.DepthStencilState.DepthFunc =
 		d->depth_func ? (D3D12_COMPARISON_FUNC)d->depth_func : D3D12_COMPARISON_FUNC_LESS;
-	pso_desc.DepthStencilState.StencilReadMask = 0xFFu;
-	pso_desc.DepthStencilState.StencilWriteMask = 0xFFu;
-	pso_desc.DepthStencilState.FrontFace.StencilFailOp = D3D12_STENCIL_OP_KEEP;
-	pso_desc.DepthStencilState.FrontFace.StencilDepthFailOp = D3D12_STENCIL_OP_KEEP;
-	pso_desc.DepthStencilState.FrontFace.StencilPassOp = D3D12_STENCIL_OP_KEEP;
-	pso_desc.DepthStencilState.FrontFace.StencilFunc = D3D12_COMPARISON_FUNC_ALWAYS;
-	pso_desc.DepthStencilState.BackFace = pso_desc.DepthStencilState.FrontFace;
+	pso_desc.DepthStencilState.StencilEnable = d->stencil_enable != 0;
+	pso_desc.DepthStencilState.StencilReadMask =
+		d->stencil_read_mask_zero ? 0u : (d->stencil_read_mask ? d->stencil_read_mask : 0xFFu);
+	pso_desc.DepthStencilState.StencilWriteMask =
+		d->stencil_write_mask_zero ? 0u : (d->stencil_write_mask ? d->stencil_write_mask : 0xFFu);
+	pso_desc.DepthStencilState.FrontFace.StencilFailOp =
+		d->front_face.stencil_fail_op ? (D3D12_STENCIL_OP)d->front_face.stencil_fail_op
+					      : D3D12_STENCIL_OP_KEEP;
+	pso_desc.DepthStencilState.FrontFace.StencilDepthFailOp =
+		d->front_face.stencil_depth_fail_op ? (D3D12_STENCIL_OP)d->front_face.stencil_depth_fail_op
+						    : D3D12_STENCIL_OP_KEEP;
+	pso_desc.DepthStencilState.FrontFace.StencilPassOp =
+		d->front_face.stencil_pass_op ? (D3D12_STENCIL_OP)d->front_face.stencil_pass_op
+					      : D3D12_STENCIL_OP_KEEP;
+	pso_desc.DepthStencilState.FrontFace.StencilFunc =
+		d->front_face.stencil_func ? (D3D12_COMPARISON_FUNC)d->front_face.stencil_func
+					   : D3D12_COMPARISON_FUNC_ALWAYS;
+	pso_desc.DepthStencilState.BackFace.StencilFailOp =
+		d->back_face.stencil_fail_op ? (D3D12_STENCIL_OP)d->back_face.stencil_fail_op
+					     : D3D12_STENCIL_OP_KEEP;
+	pso_desc.DepthStencilState.BackFace.StencilDepthFailOp =
+		d->back_face.stencil_depth_fail_op ? (D3D12_STENCIL_OP)d->back_face.stencil_depth_fail_op
+						   : D3D12_STENCIL_OP_KEEP;
+	pso_desc.DepthStencilState.BackFace.StencilPassOp =
+		d->back_face.stencil_pass_op ? (D3D12_STENCIL_OP)d->back_face.stencil_pass_op
+					     : D3D12_STENCIL_OP_KEEP;
+	pso_desc.DepthStencilState.BackFace.StencilFunc =
+		d->back_face.stencil_func ? (D3D12_COMPARISON_FUNC)d->back_face.stencil_func
+					  : D3D12_COMPARISON_FUNC_ALWAYS;
 
 	pso_desc.PrimitiveTopologyType = d->primitive_topology_type
 						 ? (D3D12_PRIMITIVE_TOPOLOGY_TYPE)d->primitive_topology_type

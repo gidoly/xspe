@@ -189,6 +189,12 @@
   ("write_mask" "uint8_t")
   ("write_mask_none" "uint8_t"))
 
+(dx12-desc-struct "Dx12StencilOpDesc"
+  ("stencil_fail_op" "uint32_t")
+  ("stencil_depth_fail_op" "uint32_t")
+  ("stencil_pass_op" "uint32_t")
+  ("stencil_func" "uint32_t"))
+
 (dx12-desc-struct "Dx12GraphicsPipelineDesc"
   ("root_signature" "uint64_t")
   ("vs_bytecode" "uint8_t" :ptr 1)
@@ -202,9 +208,19 @@
   ("cull_mode" "uint32_t")
   ("front_ccw" "uint8_t")
   ("depth_clip_disable" "uint8_t")
+  ("depth_bias" "int32_t")
+  ("depth_bias_clamp" "float")
+  ("slope_scaled_depth_bias" "float")
   ("depth_enable" "uint8_t")
   ("depth_write" "uint8_t")
   ("depth_func" "uint32_t")
+  ("stencil_enable" "uint8_t")
+  ("stencil_read_mask" "uint8_t")
+  ("stencil_read_mask_zero" "uint8_t")
+  ("stencil_write_mask" "uint8_t")
+  ("stencil_write_mask_zero" "uint8_t")
+  ("front_face" "Dx12StencilOpDesc")
+  ("back_face" "Dx12StencilOpDesc")
   ("alpha_to_coverage" "uint8_t")
   ("independent_blend" "uint8_t")
   ("rt_blend" "Dx12RtBlendDesc" :array (8))

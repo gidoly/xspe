@@ -123,6 +123,17 @@ enum {
 };
 
 enum {
+	DX12_STENCIL_OP_KEEP = 1,
+	DX12_STENCIL_OP_ZERO = 2,
+	DX12_STENCIL_OP_REPLACE = 3,
+	DX12_STENCIL_OP_INCR_SAT = 4,
+	DX12_STENCIL_OP_DECR_SAT = 5,
+	DX12_STENCIL_OP_INVERT = 6,
+	DX12_STENCIL_OP_INCR = 7,
+	DX12_STENCIL_OP_DECR = 8
+};
+
+enum {
 	DX12_BLEND_ZERO = 1,
 	DX12_BLEND_ONE = 2,
 	DX12_BLEND_SRC_COLOR = 3,
@@ -257,6 +268,13 @@ typedef struct Dx12RtBlendDesc {
 	uint8_t write_mask_none;
 } Dx12RtBlendDesc;
 
+typedef struct Dx12StencilOpDesc {
+	uint32_t stencil_fail_op;
+	uint32_t stencil_depth_fail_op;
+	uint32_t stencil_pass_op;
+	uint32_t stencil_func;
+} Dx12StencilOpDesc;
+
 typedef struct Dx12GraphicsPipelineDesc {
 	uint64_t root_signature;
 	const void *vs_bytecode;
@@ -270,9 +288,19 @@ typedef struct Dx12GraphicsPipelineDesc {
 	uint32_t cull_mode;
 	uint8_t front_ccw;
 	uint8_t depth_clip_disable;
+	int32_t depth_bias;
+	float depth_bias_clamp;
+	float slope_scaled_depth_bias;
 	uint8_t depth_enable;
 	uint8_t depth_write;
 	uint32_t depth_func;
+	uint8_t stencil_enable;
+	uint8_t stencil_read_mask;
+	uint8_t stencil_read_mask_zero;
+	uint8_t stencil_write_mask;
+	uint8_t stencil_write_mask_zero;
+	Dx12StencilOpDesc front_face;
+	Dx12StencilOpDesc back_face;
 	uint8_t alpha_to_coverage;
 	uint8_t independent_blend;
 	Dx12RtBlendDesc rt_blend[8];

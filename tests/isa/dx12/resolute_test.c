@@ -114,8 +114,8 @@ int main(int argc, char **argv)
 	pfn_D3DCompile compile_fn = NULL;
 	ID3DBlob *vs_blob = NULL;
 	ID3DBlob *ps_blob = NULL;
-	uint64_t dev = 0, root_sig = 0, pso = 0, smp_gpu = 0;
-	uint32_t color_img = 0, draw_img = 0, depth_img = 0, tex_img = 0;
+	uint64_t dev = 0, root_sig = 0, pso = 0, pso_st_write = 0, pso_st_test = 0, smp_gpu = 0;
+	uint32_t color_img = 0, draw_img = 0, depth_img = 0, ds_img = 0, st_img = 0, tex_img = 0;
 	uint32_t px;
 	Dx12ClearValue cv1, cv2;
 	int rc = 1;
@@ -161,10 +161,12 @@ int main(int argc, char **argv)
 	color_img = CTIL_N(host_dx12p_image_clear)(64, 64, DX12_FORMAT_R8G8B8A8_UNORM, &cv1);
 	draw_img = CTIL_N(host_dx12p_image_clear)(64, 64, DX12_FORMAT_R8G8B8A8_UNORM, &cv2);
 	depth_img = CTIL_N(host_dx12p_image)(64, 64, DX12_FORMAT_D32_FLOAT);
+	ds_img = CTIL_N(host_dx12p_image)(64, 64, DX12_FORMAT_D24_UNORM_S8_UINT);
+	st_img = CTIL_N(host_dx12p_image_clear)(64, 64, DX12_FORMAT_R8G8B8A8_UNORM, &cv2);
 	tex_img = CTIL_N(host_dx12p_texture)(4, 4, 1, 1, 1, DX12_FORMAT_R8G8B8A8_UNORM, 0);
-	if (!color_img || !draw_img || !depth_img || !tex_img) {
-		fprintf(stderr, "image/texture allocation failed (%u, %u, %u, %u)\n", color_img, draw_img, depth_img,
-			tex_img);
+	if (!color_img || !draw_img || !depth_img || !ds_img || !st_img || !tex_img) {
+		fprintf(stderr, "image/texture allocation failed (%u, %u, %u, %u, %u, %u)\n", color_img, draw_img,
+			depth_img, ds_img, st_img, tex_img);
 		goto cleanup;
 	}
 
@@ -377,6 +379,153 @@ int main(int argc, char **argv)
 		goto cleanup;
 	}
 
+	/* ---- Pass 3: stencil mask + depth bias pass ---- */
+	{
+		Dx12InputElementDesc elems[3];
+		Dx12GraphicsPipelineDesc pd;
+		struct test_vertex verts[6] = {
+			/* Left mask triangle (stencil=0x55) */
+			{ -0.80f, -0.60f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f },
+			{ -0.45f, 0.70f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f },
+			{ -0.10f, -0.60f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f },
+			/* Full-viewport blue triangle (drawn only where stencil == 0x55) */
+			{ -1.0f, -1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f },
+			{ 0.0f, 3.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f },
+			{ 3.0f, -1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f },
+		};
+		uint32_t cb_solid[4] = { 0u, 0u, 0u, 0u };
+		uint32_t vb_off = 2048u;
+		uint32_t cb_off = 2560u;
+		uint64_t cl;
+		uint64_t rtv = CTIL_N(host_dx12p_image_view)(st_img);
+		uint64_t dsv = CTIL_N(host_dx12p_image_view)(ds_img);
+		Dx12Viewport vp;
+		Dx12Rect sc;
+		Dx12VertexBufferView vbv;
+		float bg[4] = { 0.0f, 0.0f, 64.0f / 255.0f, 1.0f };
+
+		memset(elems, 0, sizeof elems);
+		elems[0].semantic_name = "POSITION";
+		elems[0].format = DX12_FORMAT_R32G32_FLOAT;
+		elems[0].aligned_byte_offset = 0;
+		elems[1].semantic_name = "COLOR";
+		elems[1].format = DX12_FORMAT_R32G32B32A32_FLOAT;
+		elems[1].aligned_byte_offset = 8;
+		elems[2].semantic_name = "TEXCOORD";
+		elems[2].format = DX12_FORMAT_R32G32_FLOAT;
+		elems[2].aligned_byte_offset = 24;
+
+		memset(&pd, 0, sizeof pd);
+		pd.root_signature = root_sig;
+		pd.vs_bytecode = ID3D10Blob_GetBufferPointer(vs_blob);
+		pd.vs_size = (uint64_t)ID3D10Blob_GetBufferSize(vs_blob);
+		pd.ps_bytecode = ID3D10Blob_GetBufferPointer(ps_blob);
+		pd.ps_size = (uint64_t)ID3D10Blob_GetBufferSize(ps_blob);
+		pd.input_elements = elems;
+		pd.num_input_elements = 3;
+		pd.primitive_topology_type = DX12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+		pd.fill_mode = DX12_FILL_MODE_SOLID;
+		pd.cull_mode = DX12_CULL_MODE_NONE;
+		pd.depth_enable = 1;
+		pd.depth_write = 1;
+		pd.depth_func = DX12_COMPARISON_FUNC_LESS_EQUAL;
+		pd.stencil_enable = 1;
+		pd.stencil_read_mask = 0xFF;
+		pd.stencil_write_mask = 0xFF;
+		pd.front_face.stencil_fail_op = DX12_STENCIL_OP_KEEP;
+		pd.front_face.stencil_depth_fail_op = DX12_STENCIL_OP_KEEP;
+		pd.front_face.stencil_pass_op = DX12_STENCIL_OP_REPLACE;
+		pd.front_face.stencil_func = DX12_COMPARISON_FUNC_ALWAYS;
+		pd.back_face = pd.front_face;
+		pd.rt_blend[0].write_mask_none = 1;
+		pd.num_render_targets = 1;
+		pd.rtv_formats[0] = DX12_FORMAT_R8G8B8A8_UNORM;
+		pd.dsv_format = DX12_FORMAT_D24_UNORM_S8_UINT;
+		pd.sample_count = 1;
+		pso_st_write = CTIL_N(host_dx12_create_graphics_pipeline_state)(dev, (uint64_t)(uintptr_t)&pd);
+		if (!pso_st_write) {
+			fprintf(stderr, "create_graphics_pipeline_state (stencil write) failed\n");
+			goto cleanup;
+		}
+
+		pd.depth_bias = -1;
+		pd.depth_bias_clamp = 0.0f;
+		pd.slope_scaled_depth_bias = -1.0f;
+		pd.depth_write = 0;
+		pd.stencil_write_mask = 0;
+		pd.stencil_write_mask_zero = 1;
+		pd.front_face.stencil_pass_op = DX12_STENCIL_OP_KEEP;
+		pd.front_face.stencil_func = DX12_COMPARISON_FUNC_EQUAL;
+		pd.back_face.stencil_pass_op = DX12_STENCIL_OP_KEEP;
+		pd.back_face.stencil_func = DX12_COMPARISON_FUNC_EQUAL;
+		pd.rt_blend[0].write_mask_none = 0;
+		pd.rt_blend[0].write_mask = 0xF;
+		pso_st_test = CTIL_N(host_dx12_create_graphics_pipeline_state)(dev, (uint64_t)(uintptr_t)&pd);
+		if (!pso_st_test) {
+			fprintf(stderr, "create_graphics_pipeline_state (stencil test + depth bias) failed\n");
+			goto cleanup;
+		}
+
+		CTIL_N(host_dx12p_put_bytes)(vb_off, verts, sizeof verts);
+		CTIL_N(host_dx12p_put_constants)(cb_off, cb_solid, sizeof cb_solid);
+
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		CTIL_N(host_dx12p_image_use)(st_img, 0);
+		CTIL_N(host_dx12_cmd_clear_render_target_view)(cl, rtv, (uint64_t)(uintptr_t)bg, 0, 0);
+		CTIL_N(host_dx12_cmd_clear_depth_stencil_view)(cl, dsv,
+								DX12_CLEAR_FLAG_DEPTH | DX12_CLEAR_FLAG_STENCIL,
+								1.0f, 0, 0, 0);
+		CTIL_N(host_dx12_cmd_om_set_render_targets)(cl, 1, (uint64_t)(uintptr_t)&rtv, 0,
+							    (uint64_t)(uintptr_t)&dsv);
+
+		memset(&vp, 0, sizeof vp);
+		vp.width = 64.0f;
+		vp.height = 64.0f;
+		vp.max_depth = 1.0f;
+		sc.left = 0;
+		sc.top = 0;
+		sc.right = 64;
+		sc.bottom = 64;
+		CTIL_N(host_dx12_cmd_rs_set_viewports)(cl, 1, (uint64_t)(uintptr_t)&vp);
+		CTIL_N(host_dx12_cmd_rs_set_scissor_rects)(cl, 1, (uint64_t)(uintptr_t)&sc);
+		CTIL_N(host_dx12_cmd_set_graphics_root_signature)(cl, root_sig);
+		CTIL_N(host_dx12_cmd_set_graphics_root_constant_buffer_view)(
+			cl, 0, CTIL_N(host_dx12p_upload_gpu_va)(cb_off));
+		CTIL_N(host_dx12_cmd_ia_set_primitive_topology)(cl, DX12_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+		vbv.buffer_location = CTIL_N(host_dx12p_upload_gpu_va)(vb_off);
+		vbv.size_in_bytes = (uint32_t)sizeof verts;
+		vbv.stride_in_bytes = (uint32_t)sizeof(struct test_vertex);
+		CTIL_N(host_dx12_cmd_ia_set_vertex_buffers)(cl, 0, 1, (uint64_t)(uintptr_t)&vbv);
+
+		CTIL_N(host_dx12_cmd_om_set_stencil_ref)(cl, 0x55u);
+		CTIL_N(host_dx12_cmd_set_pipeline_state)(cl, pso_st_write);
+		CTIL_N(host_dx12_cmd_draw_instanced)(cl, 3, 1, 0, 0);
+
+		CTIL_N(host_dx12_cmd_set_pipeline_state)(cl, pso_st_test);
+		CTIL_N(host_dx12_cmd_draw_instanced)(cl, 3, 1, 3, 0);
+
+		if (CTIL_N(host_dx12p_frame_end)(st_img) != 0) {
+			fprintf(stderr, "frame_end (stencil) failed\n");
+			goto cleanup;
+		}
+		px = CTIL_N(host_dx12p_pixel)(2, 2);
+		if (px != 0x000040FFu) {
+			fprintf(stderr, "stencil bg pixel (2,2) mismatch: got 0x%08X, expected 0x000040FF\n", px);
+			goto cleanup;
+		}
+		px = CTIL_N(host_dx12p_pixel)(18, 36);
+		if (px != 0x0000FFFFu) {
+			fprintf(stderr, "stencil masked pixel (18,36) mismatch: got 0x%08X, expected 0x0000FFFF\n", px);
+			goto cleanup;
+		}
+		px = CTIL_N(host_dx12p_pixel)(46, 36);
+		if (px != 0x000040FFu) {
+			fprintf(stderr, "stencil outside pixel (46,36) mismatch: got 0x%08X, expected 0x000040FF\n", px);
+			goto cleanup;
+		}
+	}
+
 	if (CTIL_N(host_dx12p_debug_errors)() != 0) {
 		fprintf(stderr, "D3D12 debug layer reported %d errors/warnings\n",
 			(int)CTIL_N(host_dx12p_debug_errors)());
@@ -386,6 +535,10 @@ int main(int argc, char **argv)
 	rc = 0;
 
 cleanup:
+	if (pso_st_test)
+		CTIL_N(host_dx12_release)(pso_st_test);
+	if (pso_st_write)
+		CTIL_N(host_dx12_release)(pso_st_write);
 	if (pso)
 		CTIL_N(host_dx12_release)(pso);
 	if (vs_blob)
@@ -396,6 +549,10 @@ cleanup:
 		FreeLibrary(comp_dll);
 	if (tex_img)
 		CTIL_N(host_dx12p_image_free)(tex_img);
+	if (st_img)
+		CTIL_N(host_dx12p_image_free)(st_img);
+	if (ds_img)
+		CTIL_N(host_dx12p_image_free)(ds_img);
 	if (depth_img)
 		CTIL_N(host_dx12p_image_free)(depth_img);
 	if (draw_img)

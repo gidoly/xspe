@@ -54,9 +54,17 @@
             (cull (dx12-read a "Dx12GraphicsPipelineDesc" desc :cull-mode))
             (front-ccw (dx12-read a "Dx12GraphicsPipelineDesc" desc :front-ccw))
             (clip-dis (dx12-read a "Dx12GraphicsPipelineDesc" desc :depth-clip-disable))
+            (dbias (dx12-read a "Dx12GraphicsPipelineDesc" desc :depth-bias))
+            (dbias-clamp (dx12-read a "Dx12GraphicsPipelineDesc" desc :depth-bias-clamp))
+            (dbias-slope (dx12-read a "Dx12GraphicsPipelineDesc" desc :slope-scaled-depth-bias))
             (depth-en (dx12-read a "Dx12GraphicsPipelineDesc" desc :depth-enable))
             (depth-wr (dx12-read a "Dx12GraphicsPipelineDesc" desc :depth-write))
             (depth-fn (dx12-read a "Dx12GraphicsPipelineDesc" desc :depth-func))
+            (stencil-en (dx12-read a "Dx12GraphicsPipelineDesc" desc :stencil-enable))
+            (st-rmask (dx12-read a "Dx12GraphicsPipelineDesc" desc :stencil-read-mask))
+            (st-rmask-zero (dx12-read a "Dx12GraphicsPipelineDesc" desc :stencil-read-mask-zero))
+            (st-wmask (dx12-read a "Dx12GraphicsPipelineDesc" desc :stencil-write-mask))
+            (st-wmask-zero (dx12-read a "Dx12GraphicsPipelineDesc" desc :stencil-write-mask-zero))
             (a2c (dx12-read a "Dx12GraphicsPipelineDesc" desc :alpha-to-coverage))
             (ind-blend (dx12-read a "Dx12GraphicsPipelineDesc" desc :independent-blend))
             (smask (dx12-read a "Dx12GraphicsPipelineDesc" desc :sample-mask))
@@ -105,25 +113,34 @@
                (gs raster front-face) ff
                (gs raster depth-clip) clip
                (gs raster depth-clamp) (if (zerop clip) 1 0)))
-       ;; depth bias & stencil defaults matching Dx12GraphicsPipelineDesc / dx12.c
-       (setf (gs depth-bias enable) 0
-             (gs depth-bias constant) 0.0
-             (gs depth-bias clamp) 0.0
-             (gs depth-bias slope) 0.0
+       ;; depth bias, depth & stencil
+       (setf (gs depth-bias enable) (if (and (zerop dbias) (= dbias-clamp 0.0) (= dbias-slope 0.0)) 0 1)
+             (gs depth-bias constant) (float dbias 1.0)
+             (gs depth-bias clamp) dbias-clamp
+             (gs depth-bias slope) dbias-slope
              (gs depth test) (dx12-bool depth-en)
              (gs depth write) (dx12-bool depth-wr)
              (gs depth compare) (if (zerop depth-fn)
                                     (gfx-code compare-op less)
                                     (dx12->gfx compare-op depth-fn))
              (gs depth bounds-test) 0
-             (gs stencil test) 0)
-       (dotimes (face 2)
-         (setf (gs stencil-face face fail-op) (gfx-code stencil-op keep)
-               (gs stencil-face face pass-op) (gfx-code stencil-op keep)
-               (gs stencil-face face depth-fail-op) (gfx-code stencil-op keep)
-               (gs stencil-face face compare) (gfx-code compare-op always)
-               (gs stencil-face face compare-mask) #xFF
-               (gs stencil-face face write-mask) #xFF))
+             (gs stencil test) (dx12-bool stencil-en))
+       (let ((rmask (if (not (zerop st-rmask-zero)) 0 (if (zerop st-rmask) #xFF (logand st-rmask #xFF))))
+             (wmask (if (not (zerop st-wmask-zero)) 0 (if (zerop st-wmask) #xFF (logand st-wmask #xFF))))
+             (f0 (+ desc (dx12-offsetof "Dx12GraphicsPipelineDesc" "front_face")))
+             (f1 (+ desc (dx12-offsetof "Dx12GraphicsPipelineDesc" "back_face"))))
+         (dotimes (face 2)
+           (let* ((fp (if (zerop face) f0 f1))
+                  (fop (dx12-read a "Dx12StencilOpDesc" fp :stencil-fail-op))
+                  (dfop (dx12-read a "Dx12StencilOpDesc" fp :stencil-depth-fail-op))
+                  (pop (dx12-read a "Dx12StencilOpDesc" fp :stencil-pass-op))
+                  (sfn (dx12-read a "Dx12StencilOpDesc" fp :stencil-func)))
+             (setf (gs stencil-face face fail-op) (if (zerop fop) (gfx-code stencil-op keep) (dx12->gfx stencil-op fop))
+                   (gs stencil-face face pass-op) (if (zerop pop) (gfx-code stencil-op keep) (dx12->gfx stencil-op pop))
+                   (gs stencil-face face depth-fail-op) (if (zerop dfop) (gfx-code stencil-op keep) (dx12->gfx stencil-op dfop))
+                   (gs stencil-face face compare) (if (zerop sfn) (gfx-code compare-op always) (dx12->gfx compare-op sfn))
+                   (gs stencil-face face compare-mask) rmask
+                   (gs stencil-face face write-mask) wmask))))
        ;; multisample
        (setf (gs multisample samples) (if (zerop scount) 1 scount)
              (gs multisample sample-mask) (if (zerop smask) #xFFFFFFFF smask)

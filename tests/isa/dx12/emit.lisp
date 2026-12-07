@@ -26,9 +26,26 @@
           (gs raster cull-mode) (gfx-code cull-mode back)
           (gs raster front-face) (gfx-code front-face counter-clockwise)
           (gs raster depth-clip) 1
+          (gs depth-bias enable) 1
+          (gs depth-bias constant) -2.0
+          (gs depth-bias clamp) 0.5
+          (gs depth-bias slope) 1.25
           (gs depth test) 1
           (gs depth write) 1
           (gs depth compare) (gfx-code compare-op less-or-equal)
+          (gs stencil test) 1
+          (gs stencil-face 0 fail-op) (gfx-code stencil-op keep)
+          (gs stencil-face 0 depth-fail-op) (gfx-code stencil-op increment-and-clamp)
+          (gs stencil-face 0 pass-op) (gfx-code stencil-op replace)
+          (gs stencil-face 0 compare) (gfx-code compare-op equal)
+          (gs stencil-face 0 compare-mask) #xF0
+          (gs stencil-face 0 write-mask) #x0F
+          (gs stencil-face 1 fail-op) (gfx-code stencil-op zero)
+          (gs stencil-face 1 depth-fail-op) (gfx-code stencil-op decrement-and-wrap)
+          (gs stencil-face 1 pass-op) (gfx-code stencil-op invert)
+          (gs stencil-face 1 compare) (gfx-code compare-op not-equal)
+          (gs stencil-face 1 compare-mask) #xF0
+          (gs stencil-face 1 write-mask) #x0F
           (gs multisample samples) 1
           (gs multisample sample-mask) #xFFFFFFFF
           (gs color-target count) 1
