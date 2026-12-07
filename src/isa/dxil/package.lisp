@@ -11,12 +11,24 @@
     #:*dxil-fenv* #:*dxil-default-fenv* #:*dxil-inst-list*
     #:dxil-op-class #:dxil-op-cost #:dxil-op-cost-units
     #:dxil-module #:make-dxil-module #:dxil-finish #:dxil-bytes
-    #:dxm-out #:dxm-out-len #:dxm-stage
+    #:dxm-out #:dxm-out-len #:dxm-stage #:dxm-overflow #:dxm-viewid-vals
     #:+dxil-stage-cs+ #:+dxil-stage-vs+ #:+dxil-stage-ps+
     #:+dxil-sem-texcoord+ #:+dxil-sem-sv-position+ #:+dxil-sem-color+ #:+dxil-sem-sv-target+
-    #:dxil-init-stage #:dxil-add-sig-in #:dxil-add-sig-out #:dxil-set-viewid
-    #:dxil-emit-load-input #:dxil-emit-store-output
-    #:dxil-const-i32 #:dxil-const-f32 #:dxil-const-i1 #:dxil-const-i8 #:dxil-const-i64
+    #:+dxil-sem-sv-depth+ #:+dxil-sem-sv-isfrontface+ #:+dxil-sem-sv-clipdistance+
+    #:+dxil-sem-psize+ #:+dxil-sem-sv-vertexid+
+    #:+dxil-res-srv+ #:+dxil-res-uav+ #:+dxil-res-cbv+ #:+dxil-res-smp+
+    #:+dxil-shape-tex1d+ #:+dxil-shape-tex2d+ #:+dxil-shape-tex3d+ #:+dxil-shape-texcube+
+    #:+ty-i1+ #:+ty-i8+ #:+ty-i32+ #:+ty-f32+ #:+ty-f32-ptr+ #:+ty-i32-ptr+
+    #:dxil-init-stage #:dxil-add-sig-in #:dxil-add-sig-out #:dxil-set-viewid #:dxil-set-viewid-arr
+    #:dxil-add-res #:dxil-emit-create-handle #:dxil-emit-cbuf-load
+    #:dxil-emit-sample #:dxil-emit-sample-bias #:dxil-emit-sample-level
+    #:dxil-emit-sample-grad #:dxil-emit-sample-cmp #:dxil-emit-sample-cmplz
+    #:dxil-emit-discard #:dxil-emit-derivx #:dxil-emit-derivy
+    #:dxil-emit-load-input #:dxil-emit-load-input-i32 #:dxil-emit-store-output
+    #:dxil-emit-alloca #:dxil-emit-load #:dxil-emit-store
+    #:dxil-emit-br #:dxil-emit-br-cond #:dxil-emit-ret-void #:dxil-begin-block
+    #:dxil-emit-extractval #:dxil-emit-dxop1
+    #:dxil-const-i32 #:dxil-const-f32 #:dxil-const-i1 #:dxil-const-i8 #:dxil-const-i64 #:dxil-const-undef
     #:dxil-emit-uav-load #:dxil-emit-uav-store #:dxil-emit-inst
     #:dxil-emit-binop #:dxil-emit-cmp2 #:dxil-emit-select #:dxil-emit-cast
     #:dxil-space-read #:dxil-space-write #:dxil-barrier))
