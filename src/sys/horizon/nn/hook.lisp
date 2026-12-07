@@ -105,11 +105,18 @@
   nil)
 
 (defmacro defhook-decl (symbol &rest plist)
-  (push (list symbol plist) *hook-decls*)
+  (let* ((pkg (find-package "SYS.HORIZON.NN"))
+         (copy (copy-list plist)))
+    (when (getf copy :handler)
+      (setf (getf copy :handler) (intern (symbol-name (getf copy :handler)) pkg)))
+    (when (getf copy :family)
+      (setf (getf copy :family) (intern (symbol-name (getf copy :family)) pkg)))
+    (push (list symbol copy) *hook-decls*))
   nil)
 
 (defmacro defhook (handler params &body body)
-  (setq *hook-bodies* (cons (list handler params body) (remove handler *hook-bodies* :key #'first)))
+  (let ((h (intern (symbol-name handler) (find-package "SYS.HORIZON.NN"))))
+    (setq *hook-bodies* (cons (list h params body) (remove h *hook-bodies* :key #'first))))
   nil)
 
 ;;; ---- the state of the sites and of the threads in a hook --------------------------------------------------

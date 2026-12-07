@@ -42,10 +42,11 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
     # ins and device)
     add_subdirectory(${PROJECT_SOURCE_DIR}/tools/hookgen)
     set(XSPE_HOOKGEN_ARGS --root ${XSPE_SCARLETNX_DIR}/src nx/nn/hooks.hook nx/nn/pl.hook nx/nn/audio.hook
+        nx/gpu/nvn/nvn.hook
         CACHE INTERNAL "")
     add_custom_target(horizon_hook_gen
         COMMAND hookgen -o ${PROJECT_SOURCE_DIR}/src/sys/horizon/nn/gen/hooks.lisp ${XSPE_HOOKGEN_ARGS}
-        COMMENT "hookgen: src/sys/horizon/nn/gen/hooks.lisp from ScarletNX's hooks.hook, pl.hook and audio.hook"
+        COMMENT "hookgen: src/sys/horizon/nn/gen/hooks.lisp from ScarletNX's hooks.hook, pl.hook, audio.hook and nvn.hook"
         VERBATIM)
     add_custom_target(horizon_ipc_gen
         COMMAND swipcgen -o ${PROJECT_SOURCE_DIR}/src/sys/horizon/ipc/gen/ifaces.lisp ${XSPE_SWIPCGEN_ARGS}

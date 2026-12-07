@@ -18,14 +18,21 @@ if(XSPE_CCPLEX)
         ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_TEGRA}
         ${XSPE_SOC} ${XSPE_CCPLEX} ${CMAKE_CURRENT_LIST_DIR}/ccplex.lisp)
 endif()
-# The NVN hooks' layer in hle (src/sys/nx/nvn): per-call-family tests checking
-# the Maxwell methods emitted and their execution through src/isa/sm53.
+# The NVN hooks' layer in hle (src/sys/nx/nvn, loaded through src/sys/horizon/nn):
+# per-call-family tests checking the Maxwell methods emitted and their execution
+# through src/isa/sm53 and sys/horizon/nn's single hook mechanism.
 set(XSPE_LISP_SAVED ${XSPE_LISP})
 set(XSPE_LISP)
-include(${PROJECT_SOURCE_DIR}/src/sys/nx/nvn/files.cmake)
-set(nx_nvn ${XSPE_LISP})
+include(${PROJECT_SOURCE_DIR}/src/sys/horizon/files.cmake)
+set(nx_nvn_hz ${XSPE_LISP})
+set(XSPE_LISP)
+include(${PROJECT_SOURCE_DIR}/src/sys/horizon/kernel/files.cmake)
+set(nx_nvn_kern ${XSPE_LISP})
+set(XSPE_LISP)
+include(${PROJECT_SOURCE_DIR}/src/sys/horizon/nn/files.cmake)
+set(nx_nvn_nn ${XSPE_LISP})
 set(XSPE_LISP ${XSPE_LISP_SAVED})
 foreach(t dev que st draw copy sync)
     xspe_eval_test(nx_nvn_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_SM53_GM20B}
-        ${nx_nvn} ${CMAKE_CURRENT_LIST_DIR}/nvnhelp.lisp ${CMAKE_CURRENT_LIST_DIR}/nvn${t}.lisp)
+        ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvnhelp.lisp ${CMAKE_CURRENT_LIST_DIR}/nvn${t}.lisp)
 endforeach()

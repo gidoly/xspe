@@ -24,10 +24,10 @@ set(XSPE_MACHINE_CPU a57)
 # machinery (src/sys/horizon/kernel, with the SVC table only), IPC, the
 # services and the file system: the binary boots the program on them
 # (main.lisp)
-# hle: the nn hooks (src/sys/horizon/nn) and NVN hooks (src/sys/nx/nvn) on them
-set(XSPE_MACHINE_AREAS sys/horizon/kernel sys/horizon/nn sys/nx/nvn)
+# hle: the nn hooks (src/sys/horizon/nn, which includes src/sys/nx/nvn before its dispatch on nx)
+set(XSPE_MACHINE_AREAS sys/horizon/kernel sys/horizon/nn)
 set(XSPE_MACHINE_SERVICE_AREAS sys/horizon/kernel)
-set(XSPE_MACHINE_HLE_AREAS sys/horizon/nn sys/nx/nvn)
+set(XSPE_MACHINE_HLE_AREAS sys/horizon/nn)
 # the kernel's threads on host threads, unless a run is --deterministic (src/sched)
 set(XSPE_THREADS_HOST ON)
 # lle: the hardware (the devices switch): the devices of src/dev the T210 has,

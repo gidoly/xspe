@@ -3,7 +3,7 @@
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;;
 ;;;; From ScarletNX's .hook files ([SCARLETNX]):
-;;;;   nx/nn/hooks.hook nx/nn/pl.hook nx/nn/audio.hook
+;;;;   nx/nn/hooks.hook nx/nn/pl.hook nx/nn/audio.hook nx/gpu/nvn/nvn.hook
 ;;;; Made again with the target horizon_hook_gen (XSPE_SCARLETNX_DIR); the test
 ;;;; horizon_hook_regen (XSPE_REGEN) checks this file against a fresh run.
 ;;;; src/sys/horizon/nn/hook.lisp reads the forms.
@@ -30,6 +30,19 @@
 (defhook-family nn-audio-device)
 (defhook-family nn-audio-in)
 (defhook-family nn-audio-applet)
+(defhook-family device)
+(defhook-family memory-pool)
+(defhook-family buffer)
+(defhook-family texture)
+(defhook-family sampler)
+(defhook-family program)
+(defhook-family event)
+(defhook-family queue)
+(defhook-family window)
+(defhook-family command-buffer)
+(defhook-family state)
+(defhook-family dlss)
+(defhook-family debug)
 
 (defhook-struct "nn::os::LightEventType" nn-os-light-event-type 0 :key :sdk :lo #x060500 :hi #x0C0302 :size #xC
   :fields ((waiter :u32 #x0) (auto-clear :bool #x4) (initialized :bool #x5)))
@@ -1486,6 +1499,2706 @@
   :family libc-str :handler libc-htons :ret :u32
   :args ((v :u32))
   :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 110)
+(defhook-decl "nvnBlendStateGetAdvancedMode"
+  :family state :handler nvn-blend-state-get-advanced-mode :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 759)
+(defhook-decl "nvnBlendStateGetAdvancedNormalizedDst"
+  :family state :handler nvn-blend-state-get-advanced-normalized-dst :ret :bool
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 760)
+(defhook-decl "nvnBlendStateGetAdvancedOverlap"
+  :family state :handler nvn-blend-state-get-advanced-overlap :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 761)
+(defhook-decl "nvnBlendStateGetAdvancedPremultipliedSrc"
+  :family state :handler nvn-blend-state-get-advanced-premultiplied-src :ret :bool
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 762)
+(defhook-decl "nvnBlendStateGetBlendEquation"
+  :family state :handler nvn-blend-state-get-blend-equation :ret :void
+  :args ((s :addr) (rgb :addr) (alpha :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 802)
+(defhook-decl "nvnBlendStateGetBlendFunc"
+  :family state :handler nvn-blend-state-get-blend-func :ret :void
+  :args ((s :addr) (src :addr) (dst :addr) (src-a :addr) (dst-a :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 803)
+(defhook-decl "nvnBlendStateGetBlendTarget"
+  :family state :handler nvn-blend-state-get-blend-target :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 804)
+(defhook-decl "nvnBlendStateSetAdvancedMode"
+  :family state :handler nvn-blend-state-set-advanced-mode :ret :void
+  :args ((s :addr) (mode :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 763)
+(defhook-decl "nvnBlendStateSetAdvancedNormalizedDst"
+  :family state :handler nvn-blend-state-set-advanced-normalized-dst :ret :void
+  :args ((s :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 764)
+(defhook-decl "nvnBlendStateSetAdvancedOverlap"
+  :family state :handler nvn-blend-state-set-advanced-overlap :ret :void
+  :args ((s :addr) (overlap :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 765)
+(defhook-decl "nvnBlendStateSetAdvancedPremultipliedSrc"
+  :family state :handler nvn-blend-state-set-advanced-premultiplied-src :ret :void
+  :args ((s :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 766)
+(defhook-decl "nvnBlendStateSetBlendEquation"
+  :family state :handler nvn-blend-state-set-blend-equation :ret :void
+  :args ((s :addr) (rgb :i32) (alpha :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 769)
+(defhook-decl "nvnBlendStateSetBlendFunc"
+  :family state :handler nvn-blend-state-set-blend-func :ret :void
+  :args ((s :addr) (src-rgb :i32) (dst-rgb :i32) (src-a :i32) (dst-a :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 770)
+(defhook-decl "nvnBlendStateSetBlendTarget"
+  :family state :handler nvn-blend-state-set-blend-target :ret :void
+  :args ((s :addr) (target :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 771)
+(defhook-decl "nvnBlendStateSetDefaults"
+  :family state :handler nvn-blend-state-set-defaults :ret :void
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 772)
+(defhook-decl "nvnBufferBuilderGetDevice"
+  :family buffer :handler nvn-buffer-builder-get-device :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 273)
+(defhook-decl "nvnBufferBuilderGetMemoryOffset"
+  :family buffer :handler nvn-buffer-builder-get-memory-offset :ret :isize
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 274)
+(defhook-decl "nvnBufferBuilderGetMemoryPool"
+  :family buffer :handler nvn-buffer-builder-get-memory-pool :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 275)
+(defhook-decl "nvnBufferBuilderGetSize"
+  :family buffer :handler nvn-buffer-builder-get-size :ret :usize
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 276)
+(defhook-decl "nvnBufferBuilderSetDefaults"
+  :family buffer :handler nvn-buffer-builder-set-defaults :ret :void
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 277)
+(defhook-decl "nvnBufferBuilderSetDevice"
+  :family buffer :handler nvn-buffer-builder-set-device :ret :void
+  :args ((b :addr) (d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 278)
+(defhook-decl "nvnBufferBuilderSetStorage"
+  :family buffer :handler nvn-buffer-builder-set-storage :ret :void
+  :args ((b :addr) (pool :addr) (offset :isize) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 279)
+(defhook-decl "nvnBufferFinalize"
+  :family buffer :handler nvn-buffer-finalize :ret :void
+  :args ((buf :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 280)
+(defhook-decl "nvnBufferFlushMappedRange"
+  :family buffer :handler nvn-buffer-flush-mapped-range :ret :void
+  :args ((buf :addr) (offset :isize) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 281)
+(defhook-decl "nvnBufferGetAddress"
+  :family buffer :handler nvn-buffer-get-address :ret :u64
+  :args ((buf :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 283)
+(defhook-decl "nvnBufferGetDebugID"
+  :family buffer :handler nvn-buffer-get-debug-id :ret :u64
+  :args ((buf :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 272)
+(defhook-decl "nvnBufferGetMemoryOffset"
+  :family buffer :handler nvn-buffer-get-memory-offset :ret :isize
+  :args ((buf :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 284)
+(defhook-decl "nvnBufferGetMemoryPool"
+  :family buffer :handler nvn-buffer-get-memory-pool :ret :addr
+  :args ((buf :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 285)
+(defhook-decl "nvnBufferGetSize"
+  :family buffer :handler nvn-buffer-get-size :ret :usize
+  :args ((buf :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 286)
+(defhook-decl "nvnBufferInitialize"
+  :family buffer :handler nvn-buffer-initialize :ret :bool
+  :args ((buf :addr) (b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 287)
+(defhook-decl "nvnBufferInvalidateMappedRange"
+  :family buffer :handler nvn-buffer-invalidate-mapped-range :ret :void
+  :args ((buf :addr) (offset :isize) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 282)
+(defhook-decl "nvnBufferMap"
+  :family buffer :handler nvn-buffer-map :ret :addr
+  :args ((buf :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 288)
+(defhook-decl "nvnBufferSetDebugLabel"
+  :family buffer :handler nvn-buffer-set-debug-label :ret :void
+  :args ((buf :addr) (label :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 289)
+(defhook-decl "nvnChannelMaskStateGetChannelMask"
+  :family state :handler nvn-channel-mask-state-get-channel-mask :ret :void
+  :args ((s :addr) (i :i32) (r :addr) (g :addr) (b :addr) (a :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 805)
+(defhook-decl "nvnChannelMaskStateSetChannelMask"
+  :family state :handler nvn-channel-mask-state-set-channel-mask :ret :void
+  :args ((s :addr) (i :i32) (r :bool) (g :bool) (b :bool) (a :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 773)
+(defhook-decl "nvnChannelMaskStateSetDefaults"
+  :family state :handler nvn-channel-mask-state-set-defaults :ret :void
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 774)
+(defhook-decl "nvnColorStateGetAlphaTest"
+  :family state :handler nvn-color-state-get-alpha-test :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 806)
+(defhook-decl "nvnColorStateGetBlendEnable"
+  :family state :handler nvn-color-state-get-blend-enable :ret :bool
+  :args ((s :addr) (i :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 775)
+(defhook-decl "nvnColorStateGetLogicOp"
+  :family state :handler nvn-color-state-get-logic-op :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 807)
+(defhook-decl "nvnColorStateSetAlphaTest"
+  :family state :handler nvn-color-state-set-alpha-test :ret :void
+  :args ((s :addr) (func :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 776)
+(defhook-decl "nvnColorStateSetBlendEnable"
+  :family state :handler nvn-color-state-set-blend-enable :ret :void
+  :args ((s :addr) (i :i32) (enable :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 777)
+(defhook-decl "nvnColorStateSetDefaults"
+  :family state :handler nvn-color-state-set-defaults :ret :void
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 778)
+(defhook-decl "nvnColorStateSetLogicOp"
+  :family state :handler nvn-color-state-set-logic-op :ret :void
+  :args ((s :addr) (op :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 779)
+(defhook-decl "nvnCommandBufferAddCommandMemory"
+  :family command-buffer :handler nvn-command-buffer-add-command-memory :ret :void
+  :args ((cb :addr) (pool :addr) (offset :isize) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 602)
+(defhook-decl "nvnCommandBufferAddControlMemory"
+  :family command-buffer :handler nvn-command-buffer-add-control-memory :ret :void
+  :args ((cb :addr) (memory :addr) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 603)
+(defhook-decl "nvnCommandBufferBarrier"
+  :family command-buffer :handler nvn-command-buffer-barrier :ret :void
+  :args ((cb :addr) (bits :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 604)
+(defhook-decl "nvnCommandBufferBeginRecording"
+  :family command-buffer :handler nvn-command-buffer-begin-recording :ret :void
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 605)
+(defhook-decl "nvnCommandBufferBeginTransformFeedback"
+  :family command-buffer :handler nvn-command-buffer-begin-transform-feedback :ret :void
+  :args ((cb :addr) (control :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 606)
+(defhook-decl "nvnCommandBufferBindAccelerationStructure"
+  :family command-buffer :handler nvn-command-buffer-bind-acceleration-structure :ret :void
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 673)
+(defhook-decl "nvnCommandBufferBindBlendState"
+  :family command-buffer :handler nvn-command-buffer-bind-blend-state :ret :void
+  :args ((cb :addr) (st :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 632)
+(defhook-decl "nvnCommandBufferBindChannelMaskState"
+  :family command-buffer :handler nvn-command-buffer-bind-channel-mask-state :ret :void
+  :args ((cb :addr) (st :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 633)
+(defhook-decl "nvnCommandBufferBindColorState"
+  :family command-buffer :handler nvn-command-buffer-bind-color-state :ret :void
+  :args ((cb :addr) (st :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 634)
+(defhook-decl "nvnCommandBufferBindCoverageModulationTable"
+  :family command-buffer :handler nvn-command-buffer-bind-coverage-modulation-table :ret :void
+  :args ((cb :addr) (entries :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 572)
+(defhook-decl "nvnCommandBufferBindDepthStencilState"
+  :family command-buffer :handler nvn-command-buffer-bind-depth-stencil-state :ret :void
+  :args ((cb :addr) (st :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 635)
+(defhook-decl "nvnCommandBufferBindImage"
+  :family command-buffer :handler nvn-command-buffer-bind-image :ret :void
+  :args ((cb :addr) (stage :i32) (slot :i32) (handle :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 636)
+(defhook-decl "nvnCommandBufferBindImages"
+  :family command-buffer :handler nvn-command-buffer-bind-images :ret :void
+  :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (handles :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 637)
+(defhook-decl "nvnCommandBufferBindImagesDeferred"
+  :family command-buffer :handler nvn-command-buffer-bind-images-deferred :ret :void
+  :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (handles :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 573)
+(defhook-decl "nvnCommandBufferBindMultisampleState"
+  :family command-buffer :handler nvn-command-buffer-bind-multisample-state :ret :void
+  :args ((cb :addr) (st :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 638)
+(defhook-decl "nvnCommandBufferBindPolygonState"
+  :family command-buffer :handler nvn-command-buffer-bind-polygon-state :ret :void
+  :args ((cb :addr) (st :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 639)
+(defhook-decl "nvnCommandBufferBindProgram"
+  :family command-buffer :handler nvn-command-buffer-bind-program :ret :void
+  :args ((cb :addr) (program :addr) (stages :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 640)
+(defhook-decl "nvnCommandBufferBindSeparateSampler"
+  :family command-buffer :handler nvn-command-buffer-bind-separate-sampler :ret :void
+  :args ((cb :addr) (stage :i32) (slot :i32) (handle :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 641)
+(defhook-decl "nvnCommandBufferBindSeparateSamplers"
+  :family command-buffer :handler nvn-command-buffer-bind-separate-samplers :ret :void
+  :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (handles :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 642)
+(defhook-decl "nvnCommandBufferBindSeparateSamplersDeferred"
+  :family command-buffer :handler nvn-command-buffer-bind-separate-samplers-deferred :ret :void
+  :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (handles :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 574)
+(defhook-decl "nvnCommandBufferBindSeparateTexture"
+  :family command-buffer :handler nvn-command-buffer-bind-separate-texture :ret :void
+  :args ((cb :addr) (stage :i32) (slot :i32) (handle :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 643)
+(defhook-decl "nvnCommandBufferBindSeparateTextures"
+  :family command-buffer :handler nvn-command-buffer-bind-separate-textures :ret :void
+  :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (handles :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 644)
+(defhook-decl "nvnCommandBufferBindSeparateTexturesDeferred"
+  :family command-buffer :handler nvn-command-buffer-bind-separate-textures-deferred :ret :void
+  :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (handles :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 575)
+(defhook-decl "nvnCommandBufferBindShadingRateImage"
+  :family command-buffer :handler nvn-command-buffer-bind-shading-rate-image :ret :void
+  :args ((cb :addr) (t :addr) (v :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 609)
+(defhook-decl "nvnCommandBufferBindStorageBuffer"
+  :family command-buffer :handler nvn-command-buffer-bind-storage-buffer :ret :void
+  :args ((cb :addr) (stage :i32) (index :i32) (address :u64) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 645)
+(defhook-decl "nvnCommandBufferBindStorageBuffers"
+  :family command-buffer :handler nvn-command-buffer-bind-storage-buffers :ret :void
+  :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (ranges :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 646)
+(defhook-decl "nvnCommandBufferBindStorageBuffersDeferred"
+  :family command-buffer :handler nvn-command-buffer-bind-storage-buffers-deferred :ret :void
+  :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (ranges :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 576)
+(defhook-decl "nvnCommandBufferBindTexture"
+  :family command-buffer :handler nvn-command-buffer-bind-texture :ret :void
+  :args ((cb :addr) (stage :i32) (slot :i32) (handle :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 647)
+(defhook-decl "nvnCommandBufferBindTextures"
+  :family command-buffer :handler nvn-command-buffer-bind-textures :ret :void
+  :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (handles :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 648)
+(defhook-decl "nvnCommandBufferBindTexturesDeferred"
+  :family command-buffer :handler nvn-command-buffer-bind-textures-deferred :ret :void
+  :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (handles :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 649)
+(defhook-decl "nvnCommandBufferBindTransformFeedbackBuffer"
+  :family command-buffer :handler nvn-command-buffer-bind-transform-feedback-buffer :ret :void
+  :args ((cb :addr) (index :i32) (address :u64) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 650)
+(defhook-decl "nvnCommandBufferBindTransformFeedbackBuffers"
+  :family command-buffer :handler nvn-command-buffer-bind-transform-feedback-buffers :ret :void
+  :args ((cb :addr) (first :i32) (n :i32) (ranges :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 651)
+(defhook-decl "nvnCommandBufferBindUniformBuffer"
+  :family command-buffer :handler nvn-command-buffer-bind-uniform-buffer :ret :void
+  :args ((cb :addr) (stage :i32) (index :i32) (address :u64) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 652)
+(defhook-decl "nvnCommandBufferBindUniformBuffers"
+  :family command-buffer :handler nvn-command-buffer-bind-uniform-buffers :ret :void
+  :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (ranges :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 653)
+(defhook-decl "nvnCommandBufferBindUniformBuffersDeferred"
+  :family command-buffer :handler nvn-command-buffer-bind-uniform-buffers-deferred :ret :void
+  :args ((cb :addr) (stage :i32) (first :i32) (n :i32) (ranges :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 577)
+(defhook-decl "nvnCommandBufferBindVertexAttribState"
+  :family command-buffer :handler nvn-command-buffer-bind-vertex-attrib-state :ret :void
+  :args ((cb :addr) (n :i32) (st :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 654)
+(defhook-decl "nvnCommandBufferBindVertexBuffer"
+  :family command-buffer :handler nvn-command-buffer-bind-vertex-buffer :ret :void
+  :args ((cb :addr) (index :i32) (address :u64) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 655)
+(defhook-decl "nvnCommandBufferBindVertexBuffers"
+  :family command-buffer :handler nvn-command-buffer-bind-vertex-buffers :ret :void
+  :args ((cb :addr) (first :i32) (n :i32) (ranges :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 656)
+(defhook-decl "nvnCommandBufferBindVertexStreamState"
+  :family command-buffer :handler nvn-command-buffer-bind-vertex-stream-state :ret :void
+  :args ((cb :addr) (n :i32) (st :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 657)
+(defhook-decl "nvnCommandBufferBuildAccelerationStructures"
+  :family command-buffer :handler nvn-command-buffer-build-acceleration-structures :ret :void
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 674)
+(defhook-decl "nvnCommandBufferCallCommands"
+  :family command-buffer :handler nvn-command-buffer-call-commands :ret :void
+  :args ((cb :addr) (n :i32) (handles :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 658)
+(defhook-decl "nvnCommandBufferClearBuffer"
+  :family command-buffer :handler nvn-command-buffer-clear-buffer :ret :void
+  :args ((cb :addr) (address :u64) (size :usize) (value :u32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 659)
+(defhook-decl "nvnCommandBufferClearColor"
+  :family command-buffer :handler nvn-command-buffer-clear-color :ret :void
+  :args ((cb :addr) (index :i32) (rgba :addr) (mask :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 660)
+(defhook-decl "nvnCommandBufferClearColori"
+  :family command-buffer :handler nvn-command-buffer-clear-colori :ret :void
+  :args ((cb :addr) (index :i32) (rgba :addr) (mask :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 661)
+(defhook-decl "nvnCommandBufferClearColorui"
+  :family command-buffer :handler nvn-command-buffer-clear-colorui :ret :void
+  :args ((cb :addr) (index :i32) (rgba :addr) (mask :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 662)
+(defhook-decl "nvnCommandBufferClearDepthStencil"
+  :family command-buffer :handler nvn-command-buffer-clear-depth-stencil :ret :void
+  :args ((cb :addr) (depth :f32) (depth-mask :bool) (stencil :i32) (stencil-mask :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 663)
+(defhook-decl "nvnCommandBufferClearTexture"
+  :family command-buffer :handler nvn-command-buffer-clear-texture :ret :void
+  :args ((cb :addr) (t :addr) (v :addr) (region :addr) (rgba :addr) (mask :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 664)
+(defhook-decl "nvnCommandBufferClearTexturei"
+  :family command-buffer :handler nvn-command-buffer-clear-texturei :ret :void
+  :args ((cb :addr) (t :addr) (v :addr) (region :addr) (rgba :addr) (mask :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 578)
+(defhook-decl "nvnCommandBufferClearTextureui"
+  :family command-buffer :handler nvn-command-buffer-clear-textureui :ret :void
+  :args ((cb :addr) (t :addr) (v :addr) (region :addr) (rgba :addr) (mask :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 665)
+(defhook-decl "nvnCommandBufferCompactAccelerationStructure"
+  :family command-buffer :handler nvn-command-buffer-compact-acceleration-structure :ret :void
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 675)
+(defhook-decl "nvnCommandBufferCopyBufferToBuffer"
+  :family command-buffer :handler nvn-command-buffer-copy-buffer-to-buffer :ret :void
+  :args ((cb :addr) (src :u64) (dst :u64) (size :usize) (flags :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 666)
+(defhook-decl "nvnCommandBufferCopyBufferToTexture"
+  :family command-buffer :handler nvn-command-buffer-copy-buffer-to-texture :ret :void
+  :args ((cb :addr) (src :u64) (t :addr) (v :addr) (region :addr) (flags :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 667)
+(defhook-decl "nvnCommandBufferCopyCommands"
+  :family command-buffer :handler nvn-command-buffer-copy-commands :ret :void
+  :args ((cb :addr) (n :i32) (handles :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 668)
+(defhook-decl "nvnCommandBufferCopyTextureToBuffer"
+  :family command-buffer :handler nvn-command-buffer-copy-texture-to-buffer :ret :void
+  :args ((cb :addr) (t :addr) (v :addr) (region :addr) (dst :u64) (flags :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 669)
+(defhook-decl "nvnCommandBufferCopyTextureToTexture"
+  :family command-buffer :handler nvn-command-buffer-copy-texture-to-texture :ret :void
+  :args ((cb :addr) (s :addr) (sv :addr) (sr :addr) (d :addr) (dv :addr) (dr :addr) (flags :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 670)
+(defhook-decl "nvnCommandBufferDiscardColor"
+  :family command-buffer :handler nvn-command-buffer-discard-color :ret :void
+  :args ((cb :addr) (index :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 671)
+(defhook-decl "nvnCommandBufferDiscardDepthStencil"
+  :family command-buffer :handler nvn-command-buffer-discard-depth-stencil :ret :void
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 672)
+(defhook-decl "nvnCommandBufferDispatchCompute"
+  :family command-buffer :handler nvn-command-buffer-dispatch-compute :ret :void
+  :args ((cb :addr) (x :i32) (y :i32) (z :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 676)
+(defhook-decl "nvnCommandBufferDispatchComputeIndirect"
+  :family command-buffer :handler nvn-command-buffer-dispatch-compute-indirect :ret :void
+  :args ((cb :addr) (ind :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 677)
+(defhook-decl "nvnCommandBufferDownsample"
+  :family command-buffer :handler nvn-command-buffer-downsample :ret :void
+  :args ((cb :addr) (s :addr) (d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 678)
+(defhook-decl "nvnCommandBufferDownsampleTextureView"
+  :family command-buffer :handler nvn-command-buffer-downsample-texture-view :ret :void
+  :args ((cb :addr) (s :addr) (sv :addr) (d :addr) (dv :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 679)
+(defhook-decl "nvnCommandBufferDrawArrays"
+  :family command-buffer :handler nvn-command-buffer-draw-arrays :ret :void
+  :args ((cb :addr) (prim :i32) (first :i32) (count :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 680)
+(defhook-decl "nvnCommandBufferDrawArraysIndirect"
+  :family command-buffer :handler nvn-command-buffer-draw-arrays-indirect :ret :void
+  :args ((cb :addr) (prim :i32) (ind :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 681)
+(defhook-decl "nvnCommandBufferDrawArraysInstanced"
+  :family command-buffer :handler nvn-command-buffer-draw-arrays-instanced :ret :void
+  :args ((cb :addr) (prim :i32) (first :i32) (count :i32) (base-instance :i32) (instances :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 682)
+(defhook-decl "nvnCommandBufferDrawElements"
+  :family command-buffer :handler nvn-command-buffer-draw-elements :ret :void
+  :args ((cb :addr) (prim :i32) (type :i32) (count :i32) (ib :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 683)
+(defhook-decl "nvnCommandBufferDrawElementsBaseVertex"
+  :family command-buffer :handler nvn-command-buffer-draw-elements-base-vertex :ret :void
+  :args ((cb :addr) (prim :i32) (type :i32) (count :i32) (ib :u64) (base-vertex :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 684)
+(defhook-decl "nvnCommandBufferDrawElementsIndirect"
+  :family command-buffer :handler nvn-command-buffer-draw-elements-indirect :ret :void
+  :args ((cb :addr) (prim :i32) (type :i32) (ib :u64) (ind :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 685)
+(defhook-decl "nvnCommandBufferDrawElementsInstanced"
+  :family command-buffer :handler nvn-command-buffer-draw-elements-instanced :ret :void
+  :args ((cb :addr) (prim :i32) (type :i32) (count :i32) (ib :u64) (base-vertex :i32) (base-instance :i32) (instances :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 686)
+(defhook-decl "nvnCommandBufferDrawMeshTasks"
+  :family command-buffer :handler nvn-command-buffer-draw-mesh-tasks :ret :void
+  :args ((cb :addr) (first :i32) (count :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 617)
+(defhook-decl "nvnCommandBufferDrawMeshTasks3D"
+  :family command-buffer :handler nvn-command-buffer-draw-mesh-tasks3-d :ret :void
+  :args ((cb :addr) (x :i32) (y :i32) (z :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 618)
+(defhook-decl "nvnCommandBufferDrawMeshTasks3DIndirect"
+  :family command-buffer :handler nvn-command-buffer-draw-mesh-tasks3-dindirect :ret :void
+  :args ((cb :addr) (ind :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 620)
+(defhook-decl "nvnCommandBufferDrawMeshTasksIndirect"
+  :family command-buffer :handler nvn-command-buffer-draw-mesh-tasks-indirect :ret :void
+  :args ((cb :addr) (ind :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 619)
+(defhook-decl "nvnCommandBufferDrawTexture"
+  :family command-buffer :handler nvn-command-buffer-draw-texture :ret :void
+  :args ((cb :addr) (handle :u64) (dst :addr) (src :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 579)
+(defhook-decl "nvnCommandBufferDrawTransformFeedback"
+  :family command-buffer :handler nvn-command-buffer-draw-transform-feedback :ret :void
+  :args ((cb :addr) (prim :i32) (control :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 687)
+(defhook-decl "nvnCommandBufferEndRecording"
+  :family command-buffer :handler nvn-command-buffer-end-recording :ret :u64
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 688)
+(defhook-decl "nvnCommandBufferEndTransformFeedback"
+  :family command-buffer :handler nvn-command-buffer-end-transform-feedback :ret :void
+  :args ((cb :addr) (control :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 689)
+(defhook-decl "nvnCommandBufferEvaluateDlss"
+  :family dlss :handler nvn-command-buffer-evaluate-dlss :ret :void
+  :args ((cb :addr) (n :addr) (p :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 868)
+(defhook-decl "nvnCommandBufferFenceSync"
+  :family command-buffer :handler nvn-command-buffer-fence-sync :ret :void
+  :args ((cb :addr) (sync :addr) (condition :i32) (flags :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 690)
+(defhook-decl "nvnCommandBufferFinalize"
+  :family command-buffer :handler nvn-command-buffer-finalize :ret :void
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 691)
+(defhook-decl "nvnCommandBufferGetCommandMemoryFree"
+  :family command-buffer :handler nvn-command-buffer-get-command-memory-free :ret :usize
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 580)
+(defhook-decl "nvnCommandBufferGetCommandMemorySize"
+  :family command-buffer :handler nvn-command-buffer-get-command-memory-size :ret :usize
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 581)
+(defhook-decl "nvnCommandBufferGetCommandMemoryUsed"
+  :family command-buffer :handler nvn-command-buffer-get-command-memory-used :ret :usize
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 692)
+(defhook-decl "nvnCommandBufferGetControlMemoryFree"
+  :family command-buffer :handler nvn-command-buffer-get-control-memory-free :ret :usize
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 582)
+(defhook-decl "nvnCommandBufferGetControlMemorySize"
+  :family command-buffer :handler nvn-command-buffer-get-control-memory-size :ret :usize
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 583)
+(defhook-decl "nvnCommandBufferGetControlMemoryUsed"
+  :family command-buffer :handler nvn-command-buffer-get-control-memory-used :ret :usize
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 693)
+(defhook-decl "nvnCommandBufferGetCopyImageStride"
+  :family command-buffer :handler nvn-command-buffer-get-copy-image-stride :ret :isize
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 584)
+(defhook-decl "nvnCommandBufferGetCopyRowStride"
+  :family command-buffer :handler nvn-command-buffer-get-copy-row-stride :ret :isize
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 585)
+(defhook-decl "nvnCommandBufferGetMemoryCallback"
+  :family command-buffer :handler nvn-command-buffer-get-memory-callback :ret :addr
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 694)
+(defhook-decl "nvnCommandBufferGetMemoryCallbackData"
+  :family command-buffer :handler nvn-command-buffer-get-memory-callback-data :ret :addr
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 695)
+(defhook-decl "nvnCommandBufferInitialize"
+  :family command-buffer :handler nvn-command-buffer-initialize :ret :bool
+  :args ((cb :addr) (d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 696)
+(defhook-decl "nvnCommandBufferInsertCheckpointDynamic"
+  :family command-buffer :handler nvn-command-buffer-insert-checkpoint-dynamic :ret :bool
+  :args ((cb :addr) (label :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 586)
+(defhook-decl "nvnCommandBufferInsertCheckpointStatic"
+  :family command-buffer :handler nvn-command-buffer-insert-checkpoint-static :ret :bool
+  :args ((cb :addr) (label :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 587)
+(defhook-decl "nvnCommandBufferInsertDebugMarker"
+  :family command-buffer :handler nvn-command-buffer-insert-debug-marker :ret :void
+  :args ((cb :addr) (text :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 697)
+(defhook-decl "nvnCommandBufferInsertDebugMarkerCompute"
+  :family command-buffer :handler nvn-command-buffer-insert-debug-marker-dynamic :ret :void
+  :args ((cb :addr) (domain :u32) (text :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 627)
+(defhook-decl "nvnCommandBufferInsertDebugMarkerDynamic"
+  :family command-buffer :handler nvn-command-buffer-insert-debug-marker-dynamic :ret :void
+  :args ((cb :addr) (domain :u32) (text :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 698)
+(defhook-decl "nvnCommandBufferInsertDebugMarkerGraphics"
+  :family command-buffer :handler nvn-command-buffer-insert-debug-marker-dynamic :ret :void
+  :args ((cb :addr) (domain :u32) (text :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 626)
+(defhook-decl "nvnCommandBufferInsertDebugMarkerStatic"
+  :family command-buffer :handler nvn-command-buffer-insert-debug-marker-static :ret :void
+  :args ((cb :addr) (domain :u32) (text :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 699)
+(defhook-decl "nvnCommandBufferIsRecording"
+  :family command-buffer :handler nvn-command-buffer-is-recording :ret :bool
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 700)
+(defhook-decl "nvnCommandBufferMultiDrawArraysIndirectCount"
+  :family command-buffer :handler nvn-command-buffer-multi-draw-arrays-indirect-count :ret :void
+  :args ((cb :addr) (prim :i32) (ind :u64) (count :u64) (max :i32) (stride :isize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 701)
+(defhook-decl "nvnCommandBufferMultiDrawElementsIndirectCount"
+  :family command-buffer :handler nvn-command-buffer-multi-draw-elements-indirect-count :ret :void
+  :args ((cb :addr) (prim :i32) (type :i32) (ib :u64) (ind :u64) (count :u64) (max :i32) (stride :isize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 702)
+(defhook-decl "nvnCommandBufferMultiDrawMeshTasks3DIndirect"
+  :family command-buffer :handler nvn-command-buffer-multi-draw-mesh-tasks3-dindirect :ret :void
+  :args ((cb :addr) (ind :u64) (n :i32) (stride :i64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 622)
+(defhook-decl "nvnCommandBufferMultiDrawMeshTasks3DIndirectCount"
+  :family command-buffer :handler nvn-command-buffer-multi-draw-mesh-tasks3-dindirect-count :ret :void
+  :args ((cb :addr) (ind :u64) (count :u64) (max :i32) (stride :i64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 624)
+(defhook-decl "nvnCommandBufferMultiDrawMeshTasksIndirect"
+  :family command-buffer :handler nvn-command-buffer-multi-draw-mesh-tasks-indirect :ret :void
+  :args ((cb :addr) (ind :u64) (n :i32) (stride :i64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 621)
+(defhook-decl "nvnCommandBufferMultiDrawMeshTasksIndirectCount"
+  :family command-buffer :handler nvn-command-buffer-multi-draw-mesh-tasks-indirect-count :ret :void
+  :args ((cb :addr) (ind :u64) (count :u64) (max :i32) (stride :i64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 623)
+(defhook-decl "nvnCommandBufferOverrideSubtileSize"
+  :family command-buffer :handler nvn-command-buffer-override-subtile-size :ret :void
+  :args ((cb :addr) (on :bool) (size :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 588)
+(defhook-decl "nvnCommandBufferPauseTransformFeedback"
+  :family command-buffer :handler nvn-command-buffer-pause-transform-feedback :ret :void
+  :args ((cb :addr) (control :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 703)
+(defhook-decl "nvnCommandBufferPopDebugGroup"
+  :family command-buffer :handler nvn-command-buffer-pop-debug-group :ret :void
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 704)
+(defhook-decl "nvnCommandBufferPopDebugGroupCompute"
+  :family command-buffer :handler nvn-command-buffer-pop-debug-group-id :ret :void
+  :args ((cb :addr) (domain :u32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 631)
+(defhook-decl "nvnCommandBufferPopDebugGroupGraphics"
+  :family command-buffer :handler nvn-command-buffer-pop-debug-group-id :ret :void
+  :args ((cb :addr) (domain :u32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 630)
+(defhook-decl "nvnCommandBufferPopDebugGroupId"
+  :family command-buffer :handler nvn-command-buffer-pop-debug-group-id :ret :void
+  :args ((cb :addr) (domain :u32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 705)
+(defhook-decl "nvnCommandBufferPushComputeConstants"
+  :family command-buffer :handler nvn-command-buffer-push-compute-constants :ret :void
+  :args ((cb :addr) (table :i32) (offset :i32) (bytes :i32) (data :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 615)
+(defhook-decl "nvnCommandBufferPushDebugGroup"
+  :family command-buffer :handler nvn-command-buffer-push-debug-group :ret :void
+  :args ((cb :addr) (domain :u32) (text :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 706)
+(defhook-decl "nvnCommandBufferPushDebugGroupCompute"
+  :family command-buffer :handler nvn-command-buffer-push-debug-group :ret :void
+  :args ((cb :addr) (domain :u32) (text :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 629)
+(defhook-decl "nvnCommandBufferPushDebugGroupDynamic"
+  :family command-buffer :handler nvn-command-buffer-push-debug-group-dynamic :ret :void
+  :args ((cb :addr) (domain :u32) (text :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 707)
+(defhook-decl "nvnCommandBufferPushDebugGroupGraphics"
+  :family command-buffer :handler nvn-command-buffer-push-debug-group :ret :void
+  :args ((cb :addr) (domain :u32) (text :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 628)
+(defhook-decl "nvnCommandBufferPushDebugGroupStatic"
+  :family command-buffer :handler nvn-command-buffer-push-debug-group-static :ret :void
+  :args ((cb :addr) (domain :u32) (text :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 708)
+(defhook-decl "nvnCommandBufferPushGraphicsConstants"
+  :family command-buffer :handler nvn-command-buffer-push-graphics-constants :ret :void
+  :args ((cb :addr) (table :i32) (offset :i32) (bytes :i32) (data :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 614)
+(defhook-decl "nvnCommandBufferReportCounter"
+  :family command-buffer :handler nvn-command-buffer-report-counter :ret :void
+  :args ((cb :addr) (type :i32) (address :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 709)
+(defhook-decl "nvnCommandBufferReportValue"
+  :family command-buffer :handler nvn-command-buffer-report-value :ret :void
+  :args ((cb :addr) (value :u32) (address :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 710)
+(defhook-decl "nvnCommandBufferResetCounter"
+  :family command-buffer :handler nvn-command-buffer-reset-counter :ret :void
+  :args ((cb :addr) (type :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 711)
+(defhook-decl "nvnCommandBufferResolveDepthBuffer"
+  :family command-buffer :handler nvn-command-buffer-resolve-depth-buffer :ret :void
+  :args ((cb :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 589)
+(defhook-decl "nvnCommandBufferRestoreZCullData"
+  :family command-buffer :handler nvn-command-buffer-restore-zcull-data :ret :void
+  :args ((cb :addr) (address :u64) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 712)
+(defhook-decl "nvnCommandBufferResumeTransformFeedback"
+  :family command-buffer :handler nvn-command-buffer-resume-transform-feedback :ret :void
+  :args ((cb :addr) (control :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 713)
+(defhook-decl "nvnCommandBufferSaveZCullData"
+  :family command-buffer :handler nvn-command-buffer-save-zcull-data :ret :void
+  :args ((cb :addr) (address :u64) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 714)
+(defhook-decl "nvnCommandBufferSetAlphaRef"
+  :family command-buffer :handler nvn-command-buffer-set-alpha-ref :ret :void
+  :args ((cb :addr) (ref :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 715)
+(defhook-decl "nvnCommandBufferSetBlendColor"
+  :family command-buffer :handler nvn-command-buffer-set-blend-color :ret :void
+  :args ((cb :addr) (rgba :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 716)
+(defhook-decl "nvnCommandBufferSetColorReductionEnable"
+  :family command-buffer :handler nvn-command-buffer-set-color-reduction-enable :ret :void
+  :args ((cb :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 590)
+(defhook-decl "nvnCommandBufferSetColorReductionThresholds"
+  :family command-buffer :handler nvn-command-buffer-set-color-reduction-thresholds :ret :void
+  :args ((cb :addr) (format-class :i32) (conservative :i32) (aggressive :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 591)
+(defhook-decl "nvnCommandBufferSetCommandMemoryCallbackEnabled"
+  :family command-buffer :handler nvn-command-buffer-set-command-memory-callback-enabled :ret :void
+  :args ((cb :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 717)
+(defhook-decl "nvnCommandBufferSetComputeOverlapMode"
+  :family command-buffer :handler nvn-command-buffer-set-compute-overlap-mode :ret :void
+  :args ((cb :addr) (mode :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 608)
+(defhook-decl "nvnCommandBufferSetComputeWorkloadPriority"
+  :family command-buffer :handler nvn-command-buffer-set-compute-workload-priority :ret :void
+  :args ((cb :addr) (priority :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 719)
+(defhook-decl "nvnCommandBufferSetConservativeRasterDilate"
+  :family command-buffer :handler nvn-command-buffer-set-conservative-raster-dilate :ret :void
+  :args ((cb :addr) (dilate :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 592)
+(defhook-decl "nvnCommandBufferSetConservativeRasterEnable"
+  :family command-buffer :handler nvn-command-buffer-set-conservative-raster-enable :ret :void
+  :args ((cb :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 720)
+(defhook-decl "nvnCommandBufferSetControlMemoryCallbackEnabled"
+  :family command-buffer :handler nvn-command-buffer-set-control-memory-callback-enabled :ret :void
+  :args ((cb :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 593)
+(defhook-decl "nvnCommandBufferSetCopyImageStride"
+  :family command-buffer :handler nvn-command-buffer-set-copy-image-stride :ret :void
+  :args ((cb :addr) (stride :isize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 721)
+(defhook-decl "nvnCommandBufferSetCopyRowStride"
+  :family command-buffer :handler nvn-command-buffer-set-copy-row-stride :ret :void
+  :args ((cb :addr) (stride :isize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 722)
+(defhook-decl "nvnCommandBufferSetDebugLabel"
+  :family debug :handler nvn-command-buffer-set-debug-label :ret :void
+  :args ((o :addr) (label :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 904)
+(defhook-decl "nvnCommandBufferSetDepthBounds"
+  :family command-buffer :handler nvn-command-buffer-set-depth-bounds :ret :void
+  :args ((cb :addr) (on :bool) (min :f32) (max :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 723)
+(defhook-decl "nvnCommandBufferSetDepthClamp"
+  :family command-buffer :handler nvn-command-buffer-set-depth-clamp :ret :void
+  :args ((cb :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 724)
+(defhook-decl "nvnCommandBufferSetDepthRange"
+  :family command-buffer :handler nvn-command-buffer-set-depth-range :ret :void
+  :args ((cb :addr) (n :f32) (f :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 725)
+(defhook-decl "nvnCommandBufferSetDepthRanges"
+  :family command-buffer :handler nvn-command-buffer-set-depth-ranges :ret :void
+  :args ((cb :addr) (first :i32) (n :i32) (ranges :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 726)
+(defhook-decl "nvnCommandBufferSetGeometryProcessingMode"
+  :family command-buffer :handler nvn-command-buffer-set-geometry-processing-mode :ret :void
+  :args ((cb :addr) (mode :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 612)
+(defhook-decl "nvnCommandBufferSetInnerTessellationLevels"
+  :family command-buffer :handler nvn-command-buffer-set-inner-tessellation-levels :ret :void
+  :args ((cb :addr) (levels :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 594)
+(defhook-decl "nvnCommandBufferSetLineWidth"
+  :family command-buffer :handler nvn-command-buffer-set-line-width :ret :void
+  :args ((cb :addr) (width :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 727)
+(defhook-decl "nvnCommandBufferSetMemoryCallback"
+  :family command-buffer :handler nvn-command-buffer-set-memory-callback :ret :void
+  :args ((cb :addr) (fn :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 728)
+(defhook-decl "nvnCommandBufferSetMemoryCallbackData"
+  :family command-buffer :handler nvn-command-buffer-set-memory-callback-data :ret :void
+  :args ((cb :addr) (data :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 729)
+(defhook-decl "nvnCommandBufferSetOuterTessellationLevels"
+  :family command-buffer :handler nvn-command-buffer-set-outer-tessellation-levels :ret :void
+  :args ((cb :addr) (levels :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 595)
+(defhook-decl "nvnCommandBufferSetPatchSize"
+  :family command-buffer :handler nvn-command-buffer-set-patch-size :ret :void
+  :args ((cb :addr) (size :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 730)
+(defhook-decl "nvnCommandBufferSetPointSize"
+  :family command-buffer :handler nvn-command-buffer-set-point-size :ret :void
+  :args ((cb :addr) (size :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 731)
+(defhook-decl "nvnCommandBufferSetPolygonOffsetClamp"
+  :family command-buffer :handler nvn-command-buffer-set-polygon-offset-clamp :ret :void
+  :args ((cb :addr) (factor :f32) (units :f32) (clamp :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 732)
+(defhook-decl "nvnCommandBufferSetPrimitiveRestart"
+  :family command-buffer :handler nvn-command-buffer-set-primitive-restart :ret :void
+  :args ((cb :addr) (on :bool) (index :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 733)
+(defhook-decl "nvnCommandBufferSetProgramSubroutines"
+  :family command-buffer :handler nvn-command-buffer-set-program-subroutines :ret :void
+  :args ((cb :addr) (program :addr) (stage :i32) (first :i32) (n :i32) (values :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 596)
+(defhook-decl "nvnCommandBufferSetProvokingVertexMode"
+  :family command-buffer :handler nvn-command-buffer-set-provoking-vertex-mode :ret :void
+  :args ((cb :addr) (mode :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 597)
+(defhook-decl "nvnCommandBufferSetRasterizerDiscard"
+  :family command-buffer :handler nvn-command-buffer-set-rasterizer-discard :ret :void
+  :args ((cb :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 734)
+(defhook-decl "nvnCommandBufferSetRecordingMode"
+  :family command-buffer :handler nvn-command-buffer-set-recording-mode :ret :void
+  :args ((cb :addr) (mode :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 607)
+(defhook-decl "nvnCommandBufferSetRenderEnable"
+  :family command-buffer :handler nvn-command-buffer-set-render-enable :ret :void
+  :args ((cb :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 735)
+(defhook-decl "nvnCommandBufferSetRenderEnableConditional"
+  :family command-buffer :handler nvn-command-buffer-set-render-enable-conditional :ret :void
+  :args ((cb :addr) (mode :i32) (address :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 736)
+(defhook-decl "nvnCommandBufferSetRenderTargets"
+  :family command-buffer :handler nvn-command-buffer-set-render-targets :ret :void
+  :args ((cb :addr) (n :i32) (colors :addr) (views :addr) (depth :addr) (depth-view :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 737)
+(defhook-decl "nvnCommandBufferSetSampleMask"
+  :family command-buffer :handler nvn-command-buffer-set-sample-mask :ret :void
+  :args ((cb :addr) (mask :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 738)
+(defhook-decl "nvnCommandBufferSetSamplerPool"
+  :family command-buffer :handler nvn-command-buffer-set-sampler-pool :ret :void
+  :args ((cb :addr) (sp :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 739)
+(defhook-decl "nvnCommandBufferSetScissor"
+  :family command-buffer :handler nvn-command-buffer-set-scissor :ret :void
+  :args ((cb :addr) (x :i32) (y :i32) (w :i32) (h :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 740)
+(defhook-decl "nvnCommandBufferSetScissors"
+  :family command-buffer :handler nvn-command-buffer-set-scissors :ret :void
+  :args ((cb :addr) (first :i32) (n :i32) (rects :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 741)
+(defhook-decl "nvnCommandBufferSetShaderScratchMemory"
+  :family command-buffer :handler nvn-command-buffer-set-shader-scratch-memory :ret :void
+  :args ((cb :addr) (pool :addr) (offset :isize) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 742)
+(defhook-decl "nvnCommandBufferSetShadingRatePaletteMode"
+  :family command-buffer :handler nvn-command-buffer-set-shading-rate-palette-mode :ret :void
+  :args ((cb :addr) (mode :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 611)
+(defhook-decl "nvnCommandBufferSetStencilCullCriteria"
+  :family command-buffer :handler nvn-command-buffer-set-stencil-cull-criteria :ret :void
+  :args ((cb :addr) (func :i32) (ref :i32) (mask :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 743)
+(defhook-decl "nvnCommandBufferSetStencilMask"
+  :family command-buffer :handler nvn-command-buffer-set-stencil-mask :ret :void
+  :args ((cb :addr) (face :i32) (mask :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 744)
+(defhook-decl "nvnCommandBufferSetStencilRef"
+  :family command-buffer :handler nvn-command-buffer-set-stencil-ref :ret :void
+  :args ((cb :addr) (face :i32) (ref :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 745)
+(defhook-decl "nvnCommandBufferSetStencilValueMask"
+  :family command-buffer :handler nvn-command-buffer-set-stencil-value-mask :ret :void
+  :args ((cb :addr) (face :i32) (mask :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 746)
+(defhook-decl "nvnCommandBufferSetSubpixelPrecisionBias"
+  :family command-buffer :handler nvn-command-buffer-set-subpixel-precision-bias :ret :void
+  :args ((cb :addr) (x :i32) (y :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 598)
+(defhook-decl "nvnCommandBufferSetTexturePool"
+  :family command-buffer :handler nvn-command-buffer-set-texture-pool :ret :void
+  :args ((cb :addr) (tp :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 747)
+(defhook-decl "nvnCommandBufferSetTiledCacheAction"
+  :family command-buffer :handler nvn-command-buffer-set-tiled-cache-action :ret :void
+  :args ((cb :addr) (action :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 748)
+(defhook-decl "nvnCommandBufferSetTiledCacheTileSize"
+  :family command-buffer :handler nvn-command-buffer-set-tiled-cache-tile-size :ret :void
+  :args ((cb :addr) (w :i32) (h :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 749)
+(defhook-decl "nvnCommandBufferSetViewport"
+  :family command-buffer :handler nvn-command-buffer-set-viewport :ret :void
+  :args ((cb :addr) (x :i32) (y :i32) (w :i32) (h :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 750)
+(defhook-decl "nvnCommandBufferSetViewportSwizzles"
+  :family command-buffer :handler nvn-command-buffer-set-viewport-swizzles :ret :void
+  :args ((cb :addr) (first :i32) (n :i32) (swizzles :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 751)
+(defhook-decl "nvnCommandBufferSetViewports"
+  :family command-buffer :handler nvn-command-buffer-set-viewports :ret :void
+  :args ((cb :addr) (first :i32) (n :i32) (v :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 752)
+(defhook-decl "nvnCommandBufferSetZCullZF32CompressionEnable"
+  :family command-buffer :handler nvn-command-buffer-set-zcull-zf32-compression-enable :ret :void
+  :args ((cb :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 599)
+(defhook-decl "nvnCommandBufferShadingRateImagePalette"
+  :family command-buffer :handler nvn-command-buffer-shading-rate-image-palette :ret :void
+  :args ((cb :addr) (viewport :i32) (n :i32) (rates :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 610)
+(defhook-decl "nvnCommandBufferSignalEvent"
+  :family command-buffer :handler nvn-command-buffer-signal-event :ret :void
+  :args ((cb :addr) (e :addr) (mode :i32) (location :i32) (flags :i32) (value :u32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 753)
+(defhook-decl "nvnCommandBufferTiledDownsample"
+  :family command-buffer :handler nvn-command-buffer-tiled-downsample :ret :void
+  :args ((cb :addr) (s :addr) (d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 600)
+(defhook-decl "nvnCommandBufferTiledDownsampleTextureView"
+  :family command-buffer :handler nvn-command-buffer-tiled-downsample-texture-view :ret :void
+  :args ((cb :addr) (s :addr) (sv :addr) (d :addr) (dv :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 601)
+(defhook-decl "nvnCommandBufferUpdateUniformBuffer"
+  :family command-buffer :handler nvn-command-buffer-update-uniform-buffer :ret :void
+  :args ((cb :addr) (buffer :u64) (buffer-size :usize) (offset :isize) (size :usize) (data :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 754)
+(defhook-decl "nvnCommandBufferWaitEvent"
+  :family command-buffer :handler nvn-command-buffer-wait-event :ret :void
+  :args ((cb :addr) (e :addr) (mode :i32) (value :u32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 755)
+(defhook-decl "nvnCommandBufferWaitSync"
+  :family command-buffer :handler nvn-command-buffer-wait-sync :ret :void
+  :args ((cb :addr) (sync :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 756)
+(defhook-decl "nvnDepthStencilStateGetDepthFunc"
+  :family state :handler nvn-depth-stencil-state-get-depth-func :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 808)
+(defhook-decl "nvnDepthStencilStateGetDepthTestEnable"
+  :family state :handler nvn-depth-stencil-state-get-depth-test-enable :ret :bool
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 809)
+(defhook-decl "nvnDepthStencilStateGetDepthWriteEnable"
+  :family state :handler nvn-depth-stencil-state-get-depth-write-enable :ret :bool
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 810)
+(defhook-decl "nvnDepthStencilStateGetStencilFunc"
+  :family state :handler nvn-depth-stencil-state-get-stencil-func :ret :i32
+  :args ((s :addr) (face :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 811)
+(defhook-decl "nvnDepthStencilStateGetStencilOp"
+  :family state :handler nvn-depth-stencil-state-get-stencil-op :ret :void
+  :args ((s :addr) (face :i32) (fail :addr) (zfail :addr) (zpass :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 812)
+(defhook-decl "nvnDepthStencilStateGetStencilTestEnable"
+  :family state :handler nvn-depth-stencil-state-get-stencil-test-enable :ret :bool
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 813)
+(defhook-decl "nvnDepthStencilStateSetDefaults"
+  :family state :handler nvn-depth-stencil-state-set-defaults :ret :void
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 780)
+(defhook-decl "nvnDepthStencilStateSetDepthFunc"
+  :family state :handler nvn-depth-stencil-state-set-depth-func :ret :void
+  :args ((s :addr) (func :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 781)
+(defhook-decl "nvnDepthStencilStateSetDepthTestEnable"
+  :family state :handler nvn-depth-stencil-state-set-depth-test-enable :ret :void
+  :args ((s :addr) (enable :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 782)
+(defhook-decl "nvnDepthStencilStateSetDepthWriteEnable"
+  :family state :handler nvn-depth-stencil-state-set-depth-write-enable :ret :void
+  :args ((s :addr) (enable :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 783)
+(defhook-decl "nvnDepthStencilStateSetStencilFunc"
+  :family state :handler nvn-depth-stencil-state-set-stencil-func :ret :void
+  :args ((s :addr) (face :i32) (func :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 784)
+(defhook-decl "nvnDepthStencilStateSetStencilOp"
+  :family state :handler nvn-depth-stencil-state-set-stencil-op :ret :void
+  :args ((s :addr) (face :i32) (fail :i32) (zfail :i32) (zpass :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 785)
+(defhook-decl "nvnDepthStencilStateSetStencilTestEnable"
+  :family state :handler nvn-depth-stencil-state-set-stencil-test-enable :ret :void
+  :args ((s :addr) (enable :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 786)
+(defhook-decl "nvnDeviceApplyDeferredFinalizes"
+  :family device :handler nvn-device-apply-deferred-finalizes :ret :void
+  :args ((d :addr) (age :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 29)
+(defhook-decl "nvnDeviceBuilderGetFlags"
+  :family device :handler nvn-device-builder-get-flags :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 33)
+(defhook-decl "nvnDeviceBuilderSetDefaults"
+  :family device :handler nvn-device-builder-set-defaults :ret :void
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 107)
+(defhook-decl "nvnDeviceBuilderSetFlags"
+  :family device :handler nvn-device-builder-set-flags :ret :void
+  :args ((b :addr) (flags :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 113)
+(defhook-decl "nvnDeviceCalculateAccelerationStructureMemoryRequirements"
+  :family device :handler nvn-device-calculate-acceleration-structure-memory-requirements :ret :void
+  :args ((d :addr) (info :addr) (size :addr) (scratch :addr) (update-scratch :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 194)
+(defhook-decl "nvnDeviceCommandBufferSetCommandMemorySize"
+  :family device :handler nvn-device-command-buffer-set-command-memory-size :ret :void
+  :args ((b :addr) (size :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 228)
+(defhook-decl "nvnDeviceCommandBufferSetComputeMemorySize"
+  :family device :handler nvn-device-command-buffer-set-compute-memory-size :ret :void
+  :args ((b :addr) (size :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 232)
+(defhook-decl "nvnDeviceCommandBufferSetDefaults"
+  :family device :handler nvn-device-command-buffer-set-defaults :ret :void
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 214)
+(defhook-decl "nvnDeviceCommandBufferSetDevice"
+  :family device :handler nvn-device-command-buffer-set-device :ret :void
+  :args ((b :addr) (d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 218)
+(defhook-decl "nvnDeviceCommandBufferSetStorage"
+  :family device :handler nvn-device-command-buffer-set-storage :ret :void
+  :args ((b :addr) (pool :addr) (offset :i64) (size :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 224)
+(defhook-decl "nvnDeviceFinalize"
+  :family device :handler nvn-device-finalize :ret :void
+  :args ((d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 37)
+(defhook-decl "nvnDeviceFinalizeCommandHandle"
+  :family device :handler nvn-device-finalize-command-handle :ret :void
+  :args ((d :addr) (handle :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 122)
+(defhook-decl "nvnDeviceGenerateDebugDomainId"
+  :family device :handler nvn-device-generate-debug-domain-id :ret :i32
+  :args ((d :addr) (name :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 42)
+(defhook-decl "nvnDeviceGetCurrentTimestampInNanoseconds"
+  :family device :handler nvn-device-get-current-timestamp-in-nanoseconds :ret :u64
+  :args ((d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 126)
+(defhook-decl "nvnDeviceGetDepthMode"
+  :family device :handler nvn-device-get-depth-mode :ret :i32
+  :args ((d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 130)
+(defhook-decl "nvnDeviceGetImageHandle"
+  :family device :handler nvn-device-get-image-handle :ret :u64
+  :args ((d :addr) (id :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 118)
+(defhook-decl "nvnDeviceGetInteger"
+  :family device :handler nvn-device-get-integer :ret :void
+  :args ((d :addr) (what :i32) (out :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 136)
+(defhook-decl "nvnDeviceGetSeparateSamplerHandle"
+  :family device :handler nvn-device-get-separate-sampler-handle :ret :u64
+  :args ((d :addr) (id :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 145)
+(defhook-decl "nvnDeviceGetSeparateTextureHandle"
+  :family device :handler nvn-device-get-separate-texture-handle :ret :u64
+  :args ((d :addr) (id :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 150)
+(defhook-decl "nvnDeviceGetTexelFetchHandle"
+  :family device :handler nvn-device-get-texel-fetch-handle :ret :u64
+  :args ((d :addr) (id :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 155)
+(defhook-decl "nvnDeviceGetTextureHandle"
+  :family device :handler nvn-device-get-texture-handle :ret :u64
+  :args ((d :addr) (texture :i32) (sampler :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 161)
+(defhook-decl "nvnDeviceGetTimestampInNanoseconds"
+  :family device :handler nvn-device-get-timestamp-in-nanoseconds :ret :u64
+  :args ((d :addr) (counter :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 166)
+(defhook-decl "nvnDeviceGetUniformBufferHandle"
+  :family device :handler nvn-device-get-uniform-buffer-handle :ret :u64
+  :args ((d :addr) (address :u64) (size :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 211)
+(defhook-decl "nvnDeviceGetWindowOriginMode"
+  :family device :handler nvn-device-get-window-origin-mode :ret :i32
+  :args ((d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 140)
+(defhook-decl "nvnDeviceInitialize"
+  :family device :handler nvn-device-initialize :ret :bool
+  :args ((d :addr) (b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 171)
+(defhook-decl "nvnDeviceInstallDebugCallback"
+  :family device :handler nvn-device-install-debug-callback :ret :void
+  :args ((d :addr) (fn :addr) (data :addr) (enable :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 48)
+(defhook-decl "nvnDeviceIsExternalDebuggerAttached"
+  :family device :handler nvn-device-is-external-debugger-attached :ret :bool
+  :args ((d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 52)
+(defhook-decl "nvnDeviceMessageBufferEndMessages"
+  :family device :handler nvn-device-message-buffer-end-messages :ret :void
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 248)
+(defhook-decl "nvnDeviceMessageBufferSetDefaults"
+  :family device :handler nvn-device-message-buffer-set-defaults :ret :void
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 235)
+(defhook-decl "nvnDeviceMessageBufferSetDevice"
+  :family device :handler nvn-device-message-buffer-set-device :ret :void
+  :args ((b :addr) (d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 239)
+(defhook-decl "nvnDeviceMessageBufferSetStorage"
+  :family device :handler nvn-device-message-buffer-set-storage :ret :void
+  :args ((b :addr) (pool :addr) (offset :i32) (size :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 245)
+(defhook-decl "nvnDeviceRegisterFastClearColor"
+  :family device :handler nvn-device-register-fast-clear-color :ret :bool
+  :args ((d :addr) (color :addr) (format :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 177)
+(defhook-decl "nvnDeviceRegisterFastClearColori"
+  :family device :handler nvn-device-register-fast-clear-colori :ret :bool
+  :args ((d :addr) (color :addr) (format :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 58)
+(defhook-decl "nvnDeviceRegisterFastClearColorui"
+  :family device :handler nvn-device-register-fast-clear-colorui :ret :bool
+  :args ((d :addr) (color :addr) (format :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 64)
+(defhook-decl "nvnDeviceRegisterFastClearDepth"
+  :family device :handler nvn-device-register-fast-clear-depth :ret :bool
+  :args ((d :addr) (depth :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 182)
+(defhook-decl "nvnDeviceRegisterFastClearStencil"
+  :family device :handler nvn-device-register-fast-clear-stencil :ret :bool
+  :args ((d :addr) (stencil :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 187)
+(defhook-decl "nvnDeviceSetAutomaticCheckpointsByDebugGroup"
+  :family device :handler nvn-device-set-automatic-checkpoints-by-debug-group :ret :bool
+  :args ((d :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 69)
+(defhook-decl "nvnDeviceSetAutomaticCheckpointsEnable"
+  :family device :handler nvn-device-set-automatic-checkpoints-enable :ret :bool
+  :args ((d :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 74)
+(defhook-decl "nvnDeviceSetAutomaticCheckpointsMask"
+  :family device :handler nvn-device-set-automatic-checkpoints-mask :ret :bool
+  :args ((d :addr) (mask :u32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 79)
+(defhook-decl "nvnDeviceSetAutomaticCheckpointsSamplingInterval"
+  :family device :handler nvn-device-set-automatic-checkpoints-sampling-interval :ret :bool
+  :args ((d :addr) (interval :u32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 84)
+(defhook-decl "nvnDeviceSetCheckpointCallStacksEnable"
+  :family device :handler nvn-device-set-checkpoint-call-stacks-enable :ret :bool
+  :args ((d :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 89)
+(defhook-decl "nvnDeviceSetCheckpointMaxCallStacksDepth"
+  :family device :handler nvn-device-set-checkpoint-max-call-stacks-depth :ret :bool
+  :args ((d :addr) (depth :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 94)
+(defhook-decl "nvnDeviceSetDebugLabel"
+  :family debug :handler nvn-device-set-debug-label :ret :void
+  :args ((o :addr) (label :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 905)
+(defhook-decl "nvnDeviceSetDepthMode"
+  :family device :handler nvn-device-set-depth-mode :ret :void
+  :args ((d :addr) (mode :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 199)
+(defhook-decl "nvnDeviceSetIntermediateShaderCache"
+  :family device :handler nvn-device-set-intermediate-shader-cache :ret :void
+  :args ((d :addr) (on :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 98)
+(defhook-decl "nvnDeviceSetWindowOriginMode"
+  :family device :handler nvn-device-set-window-origin-mode :ret :void
+  :args ((d :addr) (mode :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 204)
+(defhook-decl "nvnDeviceWalkDebugDatabase"
+  :family device :handler nvn-device-walk-debug-database :ret :void
+  :args ((d :addr) (type :i32) (fn :addr) (data :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 104)
+(defhook-decl "nvnDlssNetworkBuilderGetDevice"
+  :family dlss :handler nvn-dlss-network-builder-get-device :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 846)
+(defhook-decl "nvnDlssNetworkBuilderGetFlags"
+  :family dlss :handler nvn-dlss-network-builder-get-flags :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 848)
+(defhook-decl "nvnDlssNetworkBuilderGetMaxEvaluationEntries"
+  :family dlss :handler nvn-dlss-network-builder-get-max-evaluation-entries :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 856)
+(defhook-decl "nvnDlssNetworkBuilderGetMemory"
+  :family dlss :handler nvn-dlss-network-builder-get-memory :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 858)
+(defhook-decl "nvnDlssNetworkBuilderGetMemorySize"
+  :family dlss :handler nvn-dlss-network-builder-get-memory-size :ret :u64
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 859)
+(defhook-decl "nvnDlssNetworkBuilderGetMethod"
+  :family dlss :handler nvn-dlss-network-builder-get-method :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 850)
+(defhook-decl "nvnDlssNetworkBuilderGetOptimalSettings"
+  :family dlss :handler nvn-dlss-network-builder-get-optimal-settings :ret :bool
+  :args ((b :addr) (width :addr) (height :addr) (min-width :addr) (min-height :addr) (max-width :addr) (max-height :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 863)
+(defhook-decl "nvnDlssNetworkBuilderGetOutputResolution"
+  :family dlss :handler nvn-dlss-network-builder-get-output-resolution :ret :void
+  :args ((b :addr) (width :addr) (height :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 854)
+(defhook-decl "nvnDlssNetworkBuilderGetPreset"
+  :family dlss :handler nvn-dlss-network-builder-get-preset :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 852)
+(defhook-decl "nvnDlssNetworkBuilderGetStorageSize"
+  :family dlss :handler nvn-dlss-network-builder-get-storage-size :ret :u64
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 864)
+(defhook-decl "nvnDlssNetworkBuilderGetTextureIDs"
+  :family dlss :handler nvn-dlss-network-builder-get-texture-ids :ret :void
+  :args ((b :addr) (ids :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 862)
+(defhook-decl "nvnDlssNetworkBuilderGetTexturePool"
+  :family dlss :handler nvn-dlss-network-builder-get-texture-pool :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 861)
+(defhook-decl "nvnDlssNetworkBuilderSetDefaults"
+  :family dlss :handler nvn-dlss-network-builder-set-defaults :ret :void
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 844)
+(defhook-decl "nvnDlssNetworkBuilderSetDevice"
+  :family dlss :handler nvn-dlss-network-builder-set-device :ret :void
+  :args ((b :addr) (d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 845)
+(defhook-decl "nvnDlssNetworkBuilderSetFlags"
+  :family dlss :handler nvn-dlss-network-builder-set-flags :ret :void
+  :args ((b :addr) (flags :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 847)
+(defhook-decl "nvnDlssNetworkBuilderSetMaxEvaluationEntries"
+  :family dlss :handler nvn-dlss-network-builder-set-max-evaluation-entries :ret :void
+  :args ((b :addr) (n :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 855)
+(defhook-decl "nvnDlssNetworkBuilderSetMethod"
+  :family dlss :handler nvn-dlss-network-builder-set-method :ret :void
+  :args ((b :addr) (method :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 849)
+(defhook-decl "nvnDlssNetworkBuilderSetOutputResolution"
+  :family dlss :handler nvn-dlss-network-builder-set-output-resolution :ret :void
+  :args ((b :addr) (width :i32) (height :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 853)
+(defhook-decl "nvnDlssNetworkBuilderSetPreset"
+  :family dlss :handler nvn-dlss-network-builder-set-preset :ret :void
+  :args ((b :addr) (preset :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 851)
+(defhook-decl "nvnDlssNetworkBuilderSetStorage"
+  :family dlss :handler nvn-dlss-network-builder-set-storage :ret :void
+  :args ((b :addr) (memory :addr) (size :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 857)
+(defhook-decl "nvnDlssNetworkBuilderSetTextureIDs"
+  :family dlss :handler nvn-dlss-network-builder-set-texture-ids :ret :void
+  :args ((b :addr) (pool :addr) (ids :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 860)
+(defhook-decl "nvnDlssNetworkFinalize"
+  :family dlss :handler nvn-dlss-network-finalize :ret :void
+  :args ((n :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 866)
+(defhook-decl "nvnDlssNetworkInitialize"
+  :family dlss :handler nvn-dlss-network-initialize :ret :bool
+  :args ((n :addr) (b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 865)
+(defhook-decl "nvnDlssNetworkResize"
+  :family dlss :handler nvn-dlss-network-resize :ret :bool
+  :args ((n :addr) (width :i32) (height :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 867)
+(defhook-decl "nvnDlssParametersGetBiasCurrentColorSubrectangleBase"
+  :family dlss :handler nvn-dlss-parameters-get-bias-current-color-subrectangle-base :ret :void
+  :args ((p :addr) (x :addr) (y :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 895)
+(defhook-decl "nvnDlssParametersGetDepthSubrectangleBase"
+  :family dlss :handler nvn-dlss-parameters-get-depth-subrectangle-base :ret :void
+  :args ((p :addr) (x :addr) (y :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 891)
+(defhook-decl "nvnDlssParametersGetEvaluationIndex"
+  :family dlss :handler nvn-dlss-parameters-get-evaluation-index :ret :i32
+  :args ((p :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 885)
+(defhook-decl "nvnDlssParametersGetHistoryReset"
+  :family dlss :handler nvn-dlss-parameters-get-history-reset :ret :bool
+  :args ((p :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 883)
+(defhook-decl "nvnDlssParametersGetInputColorSubrectangleBase"
+  :family dlss :handler nvn-dlss-parameters-get-input-color-subrectangle-base :ret :void
+  :args ((p :addr) (x :addr) (y :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 889)
+(defhook-decl "nvnDlssParametersGetInputSubrectangleSize"
+  :family dlss :handler nvn-dlss-parameters-get-input-subrectangle-size :ret :void
+  :args ((p :addr) (width :addr) (height :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 887)
+(defhook-decl "nvnDlssParametersGetJitterOffset"
+  :family dlss :handler nvn-dlss-parameters-get-jitter-offset :ret :void
+  :args ((p :addr) (x :addr) (y :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 877)
+(defhook-decl "nvnDlssParametersGetMotionVectorScale"
+  :family dlss :handler nvn-dlss-parameters-get-motion-vector-scale :ret :void
+  :args ((p :addr) (x :addr) (y :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 879)
+(defhook-decl "nvnDlssParametersGetMotionVectorSubrectangleBase"
+  :family dlss :handler nvn-dlss-parameters-get-motion-vector-subrectangle-base :ret :void
+  :args ((p :addr) (x :addr) (y :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 893)
+(defhook-decl "nvnDlssParametersGetOutputSubrectangleBase"
+  :family dlss :handler nvn-dlss-parameters-get-output-subrectangle-base :ret :void
+  :args ((p :addr) (x :addr) (y :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 897)
+(defhook-decl "nvnDlssParametersGetPreExposure"
+  :family dlss :handler nvn-dlss-parameters-get-pre-exposure :ret :f32
+  :args ((p :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 881)
+(defhook-decl "nvnDlssParametersSetBiasCurrentColorMask"
+  :family dlss :handler nvn-dlss-parameters-set-bias-current-color-mask :ret :void
+  :args ((p :addr) (t :addr) (v :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 874)
+(defhook-decl "nvnDlssParametersSetBiasCurrentColorSubrectangleBase"
+  :family dlss :handler nvn-dlss-parameters-set-bias-current-color-subrectangle-base :ret :void
+  :args ((p :addr) (x :i32) (y :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 894)
+(defhook-decl "nvnDlssParametersSetDefaults"
+  :family dlss :handler nvn-dlss-parameters-set-defaults :ret :void
+  :args ((p :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 869)
+(defhook-decl "nvnDlssParametersSetDepth"
+  :family dlss :handler nvn-dlss-parameters-set-depth :ret :void
+  :args ((p :addr) (t :addr) (v :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 873)
+(defhook-decl "nvnDlssParametersSetDepthSubrectangleBase"
+  :family dlss :handler nvn-dlss-parameters-set-depth-subrectangle-base :ret :void
+  :args ((p :addr) (x :i32) (y :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 890)
+(defhook-decl "nvnDlssParametersSetEvaluationIndex"
+  :family dlss :handler nvn-dlss-parameters-set-evaluation-index :ret :void
+  :args ((p :addr) (index :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 884)
+(defhook-decl "nvnDlssParametersSetExposureTexture"
+  :family dlss :handler nvn-dlss-parameters-set-exposure-texture :ret :void
+  :args ((p :addr) (t :addr) (v :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 875)
+(defhook-decl "nvnDlssParametersSetHistoryReset"
+  :family dlss :handler nvn-dlss-parameters-set-history-reset :ret :void
+  :args ((p :addr) (reset :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 882)
+(defhook-decl "nvnDlssParametersSetInputColor"
+  :family dlss :handler nvn-dlss-parameters-set-input-color :ret :void
+  :args ((p :addr) (t :addr) (v :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 870)
+(defhook-decl "nvnDlssParametersSetInputColorSubrectangleBase"
+  :family dlss :handler nvn-dlss-parameters-set-input-color-subrectangle-base :ret :void
+  :args ((p :addr) (x :i32) (y :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 888)
+(defhook-decl "nvnDlssParametersSetInputSubrectangleSize"
+  :family dlss :handler nvn-dlss-parameters-set-input-subrectangle-size :ret :void
+  :args ((p :addr) (width :i32) (height :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 886)
+(defhook-decl "nvnDlssParametersSetJitterOffset"
+  :family dlss :handler nvn-dlss-parameters-set-jitter-offset :ret :void
+  :args ((p :addr) (x :f32) (y :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 876)
+(defhook-decl "nvnDlssParametersSetMotionVectorScale"
+  :family dlss :handler nvn-dlss-parameters-set-motion-vector-scale :ret :void
+  :args ((p :addr) (x :f32) (y :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 878)
+(defhook-decl "nvnDlssParametersSetMotionVectorSubrectangleBase"
+  :family dlss :handler nvn-dlss-parameters-set-motion-vector-subrectangle-base :ret :void
+  :args ((p :addr) (x :i32) (y :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 892)
+(defhook-decl "nvnDlssParametersSetMotionVectors"
+  :family dlss :handler nvn-dlss-parameters-set-motion-vectors :ret :void
+  :args ((p :addr) (t :addr) (v :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 872)
+(defhook-decl "nvnDlssParametersSetOutputColor"
+  :family dlss :handler nvn-dlss-parameters-set-output-color :ret :void
+  :args ((p :addr) (t :addr) (v :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 871)
+(defhook-decl "nvnDlssParametersSetOutputSubrectangleBase"
+  :family dlss :handler nvn-dlss-parameters-set-output-subrectangle-base :ret :void
+  :args ((p :addr) (x :i32) (y :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 896)
+(defhook-decl "nvnDlssParametersSetOverlayDebugLayer"
+  :family dlss :handler nvn-dlss-parameters-set-overlay-debug-layer :ret :void
+  :args ((p :addr) (on :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 898)
+(defhook-decl "nvnDlssParametersSetOverlayFullScreen"
+  :family dlss :handler nvn-dlss-parameters-set-overlay-full-screen :ret :void
+  :args ((p :addr) (on :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 899)
+(defhook-decl "nvnDlssParametersSetOverlayJitterDebug"
+  :family dlss :handler nvn-dlss-parameters-set-overlay-jitter-debug :ret :void
+  :args ((p :addr) (on :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 901)
+(defhook-decl "nvnDlssParametersSetOverlayShowNans"
+  :family dlss :handler nvn-dlss-parameters-set-overlay-show-nans :ret :void
+  :args ((p :addr) (on :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 900)
+(defhook-decl "nvnDlssParametersSetPreExposure"
+  :family dlss :handler nvn-dlss-parameters-set-pre-exposure :ret :void
+  :args ((p :addr) (v :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 880)
+(defhook-decl "nvnEventBuilderGetMemoryOffset"
+  :family event :handler nvn-event-builder-get-memory-offset :ret :isize
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 483)
+(defhook-decl "nvnEventBuilderGetMemoryPool"
+  :family event :handler nvn-event-builder-get-memory-pool :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 484)
+(defhook-decl "nvnEventBuilderGetStorage"
+  :family event :handler nvn-event-builder-get-storage :ret :addr
+  :args ((b :addr) (offset :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 485)
+(defhook-decl "nvnEventBuilderSetDefaults"
+  :family event :handler nvn-event-builder-set-defaults :ret :void
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 488)
+(defhook-decl "nvnEventBuilderSetStorage"
+  :family event :handler nvn-event-builder-set-storage :ret :void
+  :args ((b :addr) (pool :addr) (offset :isize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 489)
+(defhook-decl "nvnEventFinalize"
+  :family event :handler nvn-event-finalize :ret :void
+  :args ((e :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 490)
+(defhook-decl "nvnEventGetMemoryOffset"
+  :family event :handler nvn-event-get-memory-offset :ret :isize
+  :args ((e :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 486)
+(defhook-decl "nvnEventGetMemoryPool"
+  :family event :handler nvn-event-get-memory-pool :ret :addr
+  :args ((e :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 487)
+(defhook-decl "nvnEventGetValue"
+  :family event :handler nvn-event-get-value :ret :u32
+  :args ((e :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 491)
+(defhook-decl "nvnEventInitialize"
+  :family event :handler nvn-event-initialize :ret :bool
+  :args ((e :addr) (b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 492)
+(defhook-decl "nvnEventSignal"
+  :family event :handler nvn-event-signal :ret :void
+  :args ((e :addr) (mode :i32) (value :u32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 493)
+(defhook-decl "nvnMemoryPoolBuilderGetDevice"
+  :family memory-pool :handler nvn-memory-pool-builder-get-device :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 251)
+(defhook-decl "nvnMemoryPoolBuilderGetFlags"
+  :family memory-pool :handler nvn-memory-pool-builder-get-flags :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 252)
+(defhook-decl "nvnMemoryPoolBuilderGetMemory"
+  :family memory-pool :handler nvn-memory-pool-builder-get-memory :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 253)
+(defhook-decl "nvnMemoryPoolBuilderGetSize"
+  :family memory-pool :handler nvn-memory-pool-builder-get-size :ret :usize
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 254)
+(defhook-decl "nvnMemoryPoolBuilderSetDefaults"
+  :family memory-pool :handler nvn-memory-pool-builder-set-defaults :ret :void
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 255)
+(defhook-decl "nvnMemoryPoolBuilderSetDevice"
+  :family memory-pool :handler nvn-memory-pool-builder-set-device :ret :void
+  :args ((b :addr) (d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 256)
+(defhook-decl "nvnMemoryPoolBuilderSetFlags"
+  :family memory-pool :handler nvn-memory-pool-builder-set-flags :ret :void
+  :args ((b :addr) (flags :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 257)
+(defhook-decl "nvnMemoryPoolBuilderSetNativeHandleNVX"
+  :family memory-pool :handler nvn-memory-pool-builder-set-native-handle-nvx :ret :void
+  :args ((b :addr) (handle :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 259)
+(defhook-decl "nvnMemoryPoolBuilderSetStorage"
+  :family memory-pool :handler nvn-memory-pool-builder-set-storage :ret :void
+  :args ((b :addr) (memory :addr) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 258)
+(defhook-decl "nvnMemoryPoolFinalize"
+  :family memory-pool :handler nvn-memory-pool-finalize :ret :void
+  :args ((p :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 260)
+(defhook-decl "nvnMemoryPoolFlushMappedRange"
+  :family memory-pool :handler nvn-memory-pool-flush-mapped-range :ret :void
+  :args ((p :addr) (offset :isize) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 261)
+(defhook-decl "nvnMemoryPoolGetBufferAddress"
+  :family memory-pool :handler nvn-memory-pool-get-buffer-address :ret :u64
+  :args ((p :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 262)
+(defhook-decl "nvnMemoryPoolGetFlags"
+  :family memory-pool :handler nvn-memory-pool-get-flags :ret :i32
+  :args ((p :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 263)
+(defhook-decl "nvnMemoryPoolGetSize"
+  :family memory-pool :handler nvn-memory-pool-get-size :ret :usize
+  :args ((p :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 264)
+(defhook-decl "nvnMemoryPoolInitialize"
+  :family memory-pool :handler nvn-memory-pool-initialize :ret :bool
+  :args ((p :addr) (b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 265)
+(defhook-decl "nvnMemoryPoolInvalidateMappedRange"
+  :family memory-pool :handler nvn-memory-pool-invalidate-mapped-range :ret :void
+  :args ((p :addr) (offset :isize) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 266)
+(defhook-decl "nvnMemoryPoolMap"
+  :family memory-pool :handler nvn-memory-pool-map :ret :addr
+  :args ((p :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 267)
+(defhook-decl "nvnMemoryPoolMapVirtual"
+  :family memory-pool :handler nvn-memory-pool-map-virtual :ret :bool
+  :args ((p :addr) (n :i32) (requests :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 268)
+(defhook-decl "nvnMemoryPoolSetDebugLabel"
+  :family memory-pool :handler nvn-memory-pool-set-debug-label :ret :void
+  :args ((p :addr) (label :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 269)
+(defhook-decl "nvnMultisampleStateGetAlphaToCoverageDither"
+  :family state :handler nvn-multisample-state-get-alpha-to-coverage-dither :ret :bool
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 814)
+(defhook-decl "nvnMultisampleStateGetAlphaToCoverageEnable"
+  :family state :handler nvn-multisample-state-get-alpha-to-coverage-enable :ret :bool
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 815)
+(defhook-decl "nvnMultisampleStateGetCoverageModulationMode"
+  :family state :handler nvn-multisample-state-get-coverage-modulation-mode :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 816)
+(defhook-decl "nvnMultisampleStateGetCoverageToColorEnable"
+  :family state :handler nvn-multisample-state-get-coverage-to-color-enable :ret :bool
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 817)
+(defhook-decl "nvnMultisampleStateGetCoverageToColorOutput"
+  :family state :handler nvn-multisample-state-get-coverage-to-color-output :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 818)
+(defhook-decl "nvnMultisampleStateGetCoverageTruncationEnable"
+  :family state :handler nvn-multisample-state-get-coverage-truncation-enable :ret :bool
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 830)
+(defhook-decl "nvnMultisampleStateGetMultisampleEnable"
+  :family state :handler nvn-multisample-state-get-multisample-enable :ret :bool
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 819)
+(defhook-decl "nvnMultisampleStateGetRasterSamples"
+  :family state :handler nvn-multisample-state-get-raster-samples :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 820)
+(defhook-decl "nvnMultisampleStateGetSampleLocationsEnable"
+  :family state :handler nvn-multisample-state-get-sample-locations-enable :ret :bool
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 821)
+(defhook-decl "nvnMultisampleStateGetSampleLocationsGrid"
+  :family state :handler nvn-multisample-state-get-sample-locations-grid :ret :void
+  :args ((s :addr) (w :addr) (h :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 767)
+(defhook-decl "nvnMultisampleStateGetSampleLocationsGridEnable"
+  :family state :handler nvn-multisample-state-get-sample-locations-grid-enable :ret :bool
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 822)
+(defhook-decl "nvnMultisampleStateGetSamples"
+  :family state :handler nvn-multisample-state-get-samples :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 823)
+(defhook-decl "nvnMultisampleStateSetAlphaToCoverageDither"
+  :family state :handler nvn-multisample-state-set-alpha-to-coverage-dither :ret :void
+  :args ((s :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 824)
+(defhook-decl "nvnMultisampleStateSetAlphaToCoverageEnable"
+  :family state :handler nvn-multisample-state-set-alpha-to-coverage-enable :ret :void
+  :args ((s :addr) (enable :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 787)
+(defhook-decl "nvnMultisampleStateSetCoverageModulationMode"
+  :family state :handler nvn-multisample-state-set-coverage-modulation-mode :ret :void
+  :args ((s :addr) (mode :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 825)
+(defhook-decl "nvnMultisampleStateSetCoverageToColorEnable"
+  :family state :handler nvn-multisample-state-set-coverage-to-color-enable :ret :void
+  :args ((s :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 826)
+(defhook-decl "nvnMultisampleStateSetCoverageToColorOutput"
+  :family state :handler nvn-multisample-state-set-coverage-to-color-output :ret :void
+  :args ((s :addr) (output :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 827)
+(defhook-decl "nvnMultisampleStateSetCoverageTruncationEnable"
+  :family state :handler nvn-multisample-state-set-coverage-truncation-enable :ret :void
+  :args ((s :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 829)
+(defhook-decl "nvnMultisampleStateSetDefaults"
+  :family state :handler nvn-multisample-state-set-defaults :ret :void
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 788)
+(defhook-decl "nvnMultisampleStateSetMultisampleEnable"
+  :family state :handler nvn-multisample-state-set-multisample-enable :ret :void
+  :args ((s :addr) (enable :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 789)
+(defhook-decl "nvnMultisampleStateSetRasterSamples"
+  :family state :handler nvn-multisample-state-set-raster-samples :ret :void
+  :args ((s :addr) (n :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 828)
+(defhook-decl "nvnMultisampleStateSetSampleLocations"
+  :family state :handler nvn-multisample-state-set-sample-locations :ret :void
+  :args ((s :addr) (first :i32) (n :i32) (xy :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 768)
+(defhook-decl "nvnMultisampleStateSetSampleLocationsEnable"
+  :family state :handler nvn-multisample-state-set-sample-locations-enable :ret :void
+  :args ((s :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 831)
+(defhook-decl "nvnMultisampleStateSetSampleLocationsGridEnable"
+  :family state :handler nvn-multisample-state-set-sample-locations-grid-enable :ret :void
+  :args ((s :addr) (on :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 832)
+(defhook-decl "nvnMultisampleStateSetSamples"
+  :family state :handler nvn-multisample-state-set-samples :ret :void
+  :args ((s :addr) (n :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 790)
+(defhook-decl "nvnPolygonStateGetCullFace"
+  :family state :handler nvn-polygon-state-get-cull-face :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 833)
+(defhook-decl "nvnPolygonStateGetFrontFace"
+  :family state :handler nvn-polygon-state-get-front-face :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 834)
+(defhook-decl "nvnPolygonStateGetPolygonMode"
+  :family state :handler nvn-polygon-state-get-polygon-mode :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 835)
+(defhook-decl "nvnPolygonStateGetPolygonOffsetEnables"
+  :family state :handler nvn-polygon-state-get-polygon-offset-enables :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 836)
+(defhook-decl "nvnPolygonStateSetCullFace"
+  :family state :handler nvn-polygon-state-set-cull-face :ret :void
+  :args ((s :addr) (face :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 791)
+(defhook-decl "nvnPolygonStateSetDefaults"
+  :family state :handler nvn-polygon-state-set-defaults :ret :void
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 792)
+(defhook-decl "nvnPolygonStateSetFrontFace"
+  :family state :handler nvn-polygon-state-set-front-face :ret :void
+  :args ((s :addr) (face :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 793)
+(defhook-decl "nvnPolygonStateSetPolygonMode"
+  :family state :handler nvn-polygon-state-set-polygon-mode :ret :void
+  :args ((s :addr) (mode :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 794)
+(defhook-decl "nvnPolygonStateSetPolygonOffsetEnables"
+  :family state :handler nvn-polygon-state-set-polygon-offset-enables :ret :void
+  :args ((s :addr) (enables :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 795)
+(defhook-decl "nvnProgramBuilderGetDebugDataHashes"
+  :family program :handler nvn-program-builder-get-debug-data-hashes :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 460)
+(defhook-decl "nvnProgramBuilderGetDevice"
+  :family program :handler nvn-program-builder-get-device :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 453)
+(defhook-decl "nvnProgramBuilderGetMaxCallableRecursionDepth"
+  :family program :handler nvn-program-builder-get-max-callable-recursion-depth :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 466)
+(defhook-decl "nvnProgramBuilderGetMaxTraceRecursionDepth"
+  :family program :handler nvn-program-builder-get-max-trace-recursion-depth :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 468)
+(defhook-decl "nvnProgramBuilderGetProgramRayTracingFlags"
+  :family program :handler nvn-program-builder-get-program-ray-tracing-flags :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 470)
+(defhook-decl "nvnProgramBuilderGetSampleShading"
+  :family program :handler nvn-program-builder-get-sample-shading :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 455)
+(defhook-decl "nvnProgramBuilderGetShaderCount"
+  :family program :handler nvn-program-builder-get-shader-count :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 458)
+(defhook-decl "nvnProgramBuilderGetShaders"
+  :family program :handler nvn-program-builder-get-shaders :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 457)
+(defhook-decl "nvnProgramBuilderGetSubroutineLinkage"
+  :family program :handler nvn-program-builder-get-subroutine-linkage :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 463)
+(defhook-decl "nvnProgramBuilderGetSubroutineLinkageCount"
+  :family program :handler nvn-program-builder-get-subroutine-linkage-count :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 464)
+(defhook-decl "nvnProgramBuilderSetDebugDataHashes"
+  :family program :handler nvn-program-builder-set-debug-data-hashes :ret :void
+  :args ((b :addr) (n :i32) (hashes :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 459)
+(defhook-decl "nvnProgramBuilderSetDefaults"
+  :family program :handler nvn-program-builder-set-defaults :ret :void
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 451)
+(defhook-decl "nvnProgramBuilderSetDevice"
+  :family program :handler nvn-program-builder-set-device :ret :void
+  :args ((b :addr) (d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 452)
+(defhook-decl "nvnProgramBuilderSetMaxCallableRecursionDepth"
+  :family program :handler nvn-program-builder-set-max-callable-recursion-depth :ret :void
+  :args ((b :addr) (depth :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 465)
+(defhook-decl "nvnProgramBuilderSetMaxTraceRecursionDepth"
+  :family program :handler nvn-program-builder-set-max-trace-recursion-depth :ret :void
+  :args ((b :addr) (depth :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 467)
+(defhook-decl "nvnProgramBuilderSetProgramRayTracingFlags"
+  :family program :handler nvn-program-builder-set-program-ray-tracing-flags :ret :void
+  :args ((b :addr) (flags :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 469)
+(defhook-decl "nvnProgramBuilderSetRayTracingModules"
+  :family program :handler nvn-program-builder-set-ray-tracing-modules :ret :void
+  :args ((b :addr) (n :i32) (modules :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 461)
+(defhook-decl "nvnProgramBuilderSetSampleShading"
+  :family program :handler nvn-program-builder-set-sample-shading :ret :void
+  :args ((b :addr) (mode :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 454)
+(defhook-decl "nvnProgramBuilderSetShaders"
+  :family program :handler nvn-program-builder-set-shaders :ret :void
+  :args ((b :addr) (n :i32) (sd :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 456)
+(defhook-decl "nvnProgramBuilderSetSubroutineLinkage"
+  :family program :handler nvn-program-builder-set-subroutine-linkage :ret :void
+  :args ((b :addr) (n :i32) (maps :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 462)
+(defhook-decl "nvnProgramFinalize"
+  :family program :handler nvn-program-finalize :ret :void
+  :args ((p :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 446)
+(defhook-decl "nvnProgramGetScratchBytesPerWarp"
+  :family program :handler nvn-program-get-scratch-bytes-per-warp :ret :u64
+  :args ((p :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 442)
+(defhook-decl "nvnProgramGetShaderGroupHandle"
+  :family program :handler nvn-program-get-shader-group-handle :ret :void
+  :args ((p :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 443)
+(defhook-decl "nvnProgramGetSubtileSize"
+  :family program :handler nvn-program-get-subtile-size :ret :i32
+  :args ((p :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 441)
+(defhook-decl "nvnProgramInitialize"
+  :family program :handler nvn-program-initialize :ret :bool
+  :args ((p :addr) (d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 447)
+(defhook-decl "nvnProgramInitializeFromBuilder"
+  :family program :handler nvn-program-initialize-from-builder :ret :bool
+  :args ((p :addr) (b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 471)
+(defhook-decl "nvnProgramSetDebugLabel"
+  :family debug :handler nvn-program-set-debug-label :ret :void
+  :args ((o :addr) (label :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 906)
+(defhook-decl "nvnProgramSetSampleShading"
+  :family program :handler nvn-program-set-sample-shading :ret :void
+  :args ((p :addr) (mode :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 444)
+(defhook-decl "nvnProgramSetShaders"
+  :family program :handler nvn-program-set-shaders :ret :bool
+  :args ((p :addr) (n :i32) (sd :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 448)
+(defhook-decl "nvnProgramSetShadersExt"
+  :family program :handler nvn-program-set-shaders-ext :ret :bool
+  :args ((p :addr) (n :i32) (sd :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 449)
+(defhook-decl "nvnProgramSetSubroutineLinkage"
+  :family program :handler nvn-program-set-subroutine-linkage :ret :bool
+  :args ((p :addr) (n :i32) (maps :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 445)
+(defhook-decl "nvnQueueAcquireTexture"
+  :family queue :handler nvn-queue-acquire-texture :ret :i32
+  :args ((q :addr) (w :addr) (index :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 525)
+(defhook-decl "nvnQueueBuilderGetCommandFlushThreshold"
+  :family queue :handler nvn-queue-builder-get-command-flush-threshold :ret :bool
+  :args ((b :addr) (size :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 496)
+(defhook-decl "nvnQueueBuilderGetCommandMemorySize"
+  :family queue :handler nvn-queue-builder-get-command-memory-size :ret :bool
+  :args ((b :addr) (size :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 497)
+(defhook-decl "nvnQueueBuilderGetComputeMemorySize"
+  :family queue :handler nvn-queue-builder-get-compute-memory-size :ret :bool
+  :args ((b :addr) (size :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 498)
+(defhook-decl "nvnQueueBuilderGetControlMemorySize"
+  :family queue :handler nvn-queue-builder-get-control-memory-size :ret :bool
+  :args ((b :addr) (size :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 499)
+(defhook-decl "nvnQueueBuilderGetDevice"
+  :family queue :handler nvn-queue-builder-get-device :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 500)
+(defhook-decl "nvnQueueBuilderGetFlags"
+  :family queue :handler nvn-queue-builder-get-flags :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 501)
+(defhook-decl "nvnQueueBuilderGetMemory"
+  :family queue :handler nvn-queue-builder-get-memory :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 502)
+(defhook-decl "nvnQueueBuilderGetMemorySize"
+  :family queue :handler nvn-queue-builder-get-memory-size :ret :usize
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 503)
+(defhook-decl "nvnQueueBuilderGetQueueMemorySize"
+  :family queue :handler nvn-queue-builder-get-queue-memory-size :ret :usize
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 508)
+(defhook-decl "nvnQueueBuilderGetQueuePriority"
+  :family queue :handler nvn-queue-builder-get-queue-priority :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 516)
+(defhook-decl "nvnQueueBuilderGetRayTracingMemorySize"
+  :family queue :handler nvn-queue-builder-get-ray-tracing-memory-size :ret :u64
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 531)
+(defhook-decl "nvnQueueBuilderSetCommandFlushThreshold"
+  :family queue :handler nvn-queue-builder-set-command-flush-threshold :ret :void
+  :args ((b :addr) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 509)
+(defhook-decl "nvnQueueBuilderSetCommandMemorySize"
+  :family queue :handler nvn-queue-builder-set-command-memory-size :ret :void
+  :args ((b :addr) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 510)
+(defhook-decl "nvnQueueBuilderSetComputeMemorySize"
+  :family queue :handler nvn-queue-builder-set-compute-memory-size :ret :void
+  :args ((b :addr) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 511)
+(defhook-decl "nvnQueueBuilderSetControlMemorySize"
+  :family queue :handler nvn-queue-builder-set-control-memory-size :ret :void
+  :args ((b :addr) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 512)
+(defhook-decl "nvnQueueBuilderSetDefaults"
+  :family queue :handler nvn-queue-builder-set-defaults :ret :void
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 513)
+(defhook-decl "nvnQueueBuilderSetDevice"
+  :family queue :handler nvn-queue-builder-set-device :ret :void
+  :args ((b :addr) (d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 514)
+(defhook-decl "nvnQueueBuilderSetFlags"
+  :family queue :handler nvn-queue-builder-set-flags :ret :void
+  :args ((b :addr) (flags :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 515)
+(defhook-decl "nvnQueueBuilderSetPrimaryQueue"
+  :family queue :handler nvn-queue-builder-set-primary-queue :ret :void
+  :args ((b :addr) (primary :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 530)
+(defhook-decl "nvnQueueBuilderSetQueueMemory"
+  :family queue :handler nvn-queue-builder-set-queue-memory :ret :void
+  :args ((b :addr) (memory :addr) (size :usize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 518)
+(defhook-decl "nvnQueueBuilderSetQueuePriority"
+  :family queue :handler nvn-queue-builder-set-queue-priority :ret :void
+  :args ((b :addr) (priority :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 517)
+(defhook-decl "nvnQueueBuilderSetRayTracingMemorySize"
+  :family queue :handler nvn-queue-builder-set-ray-tracing-memory-size :ret :void
+  :args ((b :addr) (size :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 532)
+(defhook-decl "nvnQueueFenceSync"
+  :family queue :handler nvn-queue-fence-sync :ret :void
+  :args ((q :addr) (sync :addr) (condition :i32) (flags :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 519)
+(defhook-decl "nvnQueueFinalize"
+  :family queue :handler nvn-queue-finalize :ret :void
+  :args ((q :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 520)
+(defhook-decl "nvnQueueFinish"
+  :family queue :handler nvn-queue-finish :ret :void
+  :args ((q :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 521)
+(defhook-decl "nvnQueueFlush"
+  :family queue :handler nvn-queue-flush :ret :void
+  :args ((q :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 522)
+(defhook-decl "nvnQueueGetError"
+  :family queue :handler nvn-queue-get-error :ret :i32
+  :args ((q :addr) (info :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 523)
+(defhook-decl "nvnQueueGetTotalCommandMemoryUsed"
+  :family queue :handler nvn-queue-get-total-command-memory-used :ret :usize
+  :args ((q :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 504)
+(defhook-decl "nvnQueueGetTotalComputeMemoryUsed"
+  :family queue :handler nvn-queue-get-total-compute-memory-used :ret :usize
+  :args ((q :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 505)
+(defhook-decl "nvnQueueGetTotalControlMemoryUsed"
+  :family queue :handler nvn-queue-get-total-control-memory-used :ret :usize
+  :args ((q :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 506)
+(defhook-decl "nvnQueueGetTotalRayTracingMemoryUsed"
+  :family queue :handler nvn-queue-get-total-ray-tracing-memory-used :ret :u64
+  :args ((q :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 533)
+(defhook-decl "nvnQueueInitialize"
+  :family queue :handler nvn-queue-initialize :ret :bool
+  :args ((q :addr) (b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 524)
+(defhook-decl "nvnQueuePresentTexture"
+  :family queue :handler nvn-queue-present-texture :ret :void
+  :args ((q :addr) (w :addr) (index :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 526)
+(defhook-decl "nvnQueueResetMemoryUsageCounts"
+  :family queue :handler nvn-queue-reset-memory-usage-counts :ret :void
+  :args ((q :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 507)
+(defhook-decl "nvnQueueSetDebugLabel"
+  :family debug :handler nvn-queue-set-debug-label :ret :void
+  :args ((o :addr) (label :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 907)
+(defhook-decl "nvnQueueSubmitCommands"
+  :family queue :handler nvn-queue-submit-commands :ret :void
+  :args ((q :addr) (n :i32) (handles :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 527)
+(defhook-decl "nvnQueueWaitSync"
+  :family queue :handler nvn-queue-wait-sync :ret :bool
+  :args ((q :addr) (sync :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 528)
+(defhook-decl "nvnSamplerBuilderGetBorderColor"
+  :family sampler :handler nvn-sampler-builder-get-border-color :ret :void
+  :args ((b :addr) (rgba :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 392)
+(defhook-decl "nvnSamplerBuilderGetBorderColori"
+  :family sampler :handler nvn-sampler-builder-get-border-colori :ret :void
+  :args ((b :addr) (rgba :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 393)
+(defhook-decl "nvnSamplerBuilderGetBorderColorui"
+  :family sampler :handler nvn-sampler-builder-get-border-colorui :ret :void
+  :args ((b :addr) (rgba :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 394)
+(defhook-decl "nvnSamplerBuilderGetCompare"
+  :family sampler :handler nvn-sampler-builder-get-compare :ret :void
+  :args ((b :addr) (mode :addr) (func :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 395)
+(defhook-decl "nvnSamplerBuilderGetDevice"
+  :family sampler :handler nvn-sampler-builder-get-device :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 396)
+(defhook-decl "nvnSamplerBuilderGetLodBias"
+  :family sampler :handler nvn-sampler-builder-get-lod-bias :ret :f32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 397)
+(defhook-decl "nvnSamplerBuilderGetLodClamp"
+  :family sampler :handler nvn-sampler-builder-get-lod-clamp :ret :void
+  :args ((b :addr) (min :addr) (max :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 398)
+(defhook-decl "nvnSamplerBuilderGetLodSnap"
+  :family sampler :handler nvn-sampler-builder-get-lod-snap :ret :f32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 415)
+(defhook-decl "nvnSamplerBuilderGetMaxAnisotropy"
+  :family sampler :handler nvn-sampler-builder-get-max-anisotropy :ret :f32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 399)
+(defhook-decl "nvnSamplerBuilderGetMinMagFilter"
+  :family sampler :handler nvn-sampler-builder-get-min-mag-filter :ret :void
+  :args ((b :addr) (min :addr) (mag :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 400)
+(defhook-decl "nvnSamplerBuilderGetReductionFilter"
+  :family sampler :handler nvn-sampler-builder-get-reduction-filter :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 401)
+(defhook-decl "nvnSamplerBuilderGetWrapMode"
+  :family sampler :handler nvn-sampler-builder-get-wrap-mode :ret :void
+  :args ((b :addr) (ws :addr) (wt :addr) (wr :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 402)
+(defhook-decl "nvnSamplerBuilderSetBorderColor"
+  :family sampler :handler nvn-sampler-builder-set-border-color :ret :void
+  :args ((b :addr) (color :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 409)
+(defhook-decl "nvnSamplerBuilderSetBorderColori"
+  :family sampler :handler nvn-sampler-builder-set-border-colori :ret :void
+  :args ((b :addr) (color :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 403)
+(defhook-decl "nvnSamplerBuilderSetBorderColorui"
+  :family sampler :handler nvn-sampler-builder-set-border-colorui :ret :void
+  :args ((b :addr) (color :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 404)
+(defhook-decl "nvnSamplerBuilderSetCompare"
+  :family sampler :handler nvn-sampler-builder-set-compare :ret :void
+  :args ((b :addr) (mode :i32) (func :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 410)
+(defhook-decl "nvnSamplerBuilderSetDefaults"
+  :family sampler :handler nvn-sampler-builder-set-defaults :ret :void
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 411)
+(defhook-decl "nvnSamplerBuilderSetDevice"
+  :family sampler :handler nvn-sampler-builder-set-device :ret :void
+  :args ((b :addr) (d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 412)
+(defhook-decl "nvnSamplerBuilderSetLodBias"
+  :family sampler :handler nvn-sampler-builder-set-lod-bias :ret :void
+  :args ((b :addr) (bias :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 413)
+(defhook-decl "nvnSamplerBuilderSetLodClamp"
+  :family sampler :handler nvn-sampler-builder-set-lod-clamp :ret :void
+  :args ((b :addr) (min :f32) (max :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 414)
+(defhook-decl "nvnSamplerBuilderSetLodSnap"
+  :family sampler :handler nvn-sampler-builder-set-lod-snap :ret :void
+  :args ((b :addr) (snap :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 416)
+(defhook-decl "nvnSamplerBuilderSetMaxAnisotropy"
+  :family sampler :handler nvn-sampler-builder-set-max-anisotropy :ret :void
+  :args ((b :addr) (anisotropy :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 417)
+(defhook-decl "nvnSamplerBuilderSetMinMagFilter"
+  :family sampler :handler nvn-sampler-builder-set-min-mag-filter :ret :void
+  :args ((b :addr) (min :i32) (mag :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 418)
+(defhook-decl "nvnSamplerBuilderSetReductionFilter"
+  :family sampler :handler nvn-sampler-builder-set-reduction-filter :ret :void
+  :args ((b :addr) (filter :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 419)
+(defhook-decl "nvnSamplerBuilderSetWrapMode"
+  :family sampler :handler nvn-sampler-builder-set-wrap-mode :ret :void
+  :args ((b :addr) (s :i32) (t :i32) (r :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 420)
+(defhook-decl "nvnSamplerCompare"
+  :family sampler :handler nvn-sampler-compare :ret :bool
+  :args ((a :addr) (b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 421)
+(defhook-decl "nvnSamplerFinalize"
+  :family sampler :handler nvn-sampler-finalize :ret :void
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 422)
+(defhook-decl "nvnSamplerGetBorderColor"
+  :family sampler :handler nvn-sampler-get-border-color :ret :void
+  :args ((s :addr) (rgba :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 423)
+(defhook-decl "nvnSamplerGetBorderColori"
+  :family sampler :handler nvn-sampler-get-border-colori :ret :void
+  :args ((s :addr) (rgba :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 405)
+(defhook-decl "nvnSamplerGetBorderColorui"
+  :family sampler :handler nvn-sampler-get-border-colorui :ret :void
+  :args ((s :addr) (rgba :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 406)
+(defhook-decl "nvnSamplerGetCompare"
+  :family sampler :handler nvn-sampler-get-compare :ret :void
+  :args ((s :addr) (mode :addr) (func :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 424)
+(defhook-decl "nvnSamplerGetDebugID"
+  :family sampler :handler nvn-sampler-get-debug-id :ret :u64
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 407)
+(defhook-decl "nvnSamplerGetLodBias"
+  :family sampler :handler nvn-sampler-get-lod-bias :ret :f32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 425)
+(defhook-decl "nvnSamplerGetLodClamp"
+  :family sampler :handler nvn-sampler-get-lod-clamp :ret :void
+  :args ((s :addr) (min :addr) (max :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 426)
+(defhook-decl "nvnSamplerGetMaxAnisotropy"
+  :family sampler :handler nvn-sampler-get-max-anisotropy :ret :f32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 427)
+(defhook-decl "nvnSamplerGetMinMagFilter"
+  :family sampler :handler nvn-sampler-get-min-mag-filter :ret :void
+  :args ((s :addr) (min :addr) (mag :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 428)
+(defhook-decl "nvnSamplerGetReductionFilter"
+  :family sampler :handler nvn-sampler-get-reduction-filter :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 429)
+(defhook-decl "nvnSamplerGetWrapMode"
+  :family sampler :handler nvn-sampler-get-wrap-mode :ret :void
+  :args ((s :addr) (ws :addr) (wt :addr) (wr :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 430)
+(defhook-decl "nvnSamplerInitialize"
+  :family sampler :handler nvn-sampler-initialize :ret :bool
+  :args ((s :addr) (b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 431)
+(defhook-decl "nvnSamplerPoolFinalize"
+  :family sampler :handler nvn-sampler-pool-finalize :ret :void
+  :args ((sp :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 432)
+(defhook-decl "nvnSamplerPoolGetMemoryOffset"
+  :family sampler :handler nvn-sampler-pool-get-memory-offset :ret :isize
+  :args ((sp :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 433)
+(defhook-decl "nvnSamplerPoolGetMemoryPool"
+  :family sampler :handler nvn-sampler-pool-get-memory-pool :ret :addr
+  :args ((sp :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 434)
+(defhook-decl "nvnSamplerPoolGetSize"
+  :family sampler :handler nvn-sampler-pool-get-size :ret :i32
+  :args ((sp :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 435)
+(defhook-decl "nvnSamplerPoolInitialize"
+  :family sampler :handler nvn-sampler-pool-initialize :ret :bool
+  :args ((sp :addr) (pool :addr) (offset :isize) (count :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 436)
+(defhook-decl "nvnSamplerPoolRegisterSampler"
+  :family sampler :handler nvn-sampler-pool-register-sampler :ret :void
+  :args ((sp :addr) (id :i32) (s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 437)
+(defhook-decl "nvnSamplerPoolRegisterSamplerBuilder"
+  :family sampler :handler nvn-sampler-pool-register-sampler-builder :ret :void
+  :args ((sp :addr) (id :i32) (b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 408)
+(defhook-decl "nvnSamplerPoolSetDebugLabel"
+  :family debug :handler nvn-sampler-pool-set-debug-label :ret :void
+  :args ((o :addr) (label :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 908)
+(defhook-decl "nvnSamplerSetDebugLabel"
+  :family sampler :handler nvn-sampler-set-debug-label :ret :void
+  :args ((s :addr) (label :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 438)
+(defhook-decl "nvnSetExternalDebuggerEnabledNVX"
+  :family device :handler nvn-set-external-debugger-enabled-nvx :ret :void
+  :args ((enabled :bool))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 24)
+(defhook-decl "nvnSyncCreateGLSync"
+  :family sync :handler nvn-sync-create-glsync :ret :i32
+  :args ((s :addr) (gl-sync :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 474)
+(defhook-decl "nvnSyncFinalize"
+  :family sync :handler nvn-sync-finalize :ret :void
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 476)
+(defhook-decl "nvnSyncGetNvRmSyncNVX"
+  :family sync :handler nvn-sync-get-nv-rm-sync-nvx :ret :bool
+  :args ((s :addr) (nvrm :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 479)
+(defhook-decl "nvnSyncInitialize"
+  :family sync :handler nvn-sync-initialize :ret :bool
+  :args ((s :addr) (d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 477)
+(defhook-decl "nvnSyncInitializeFromFencedGLSync"
+  :family sync :handler nvn-sync-initialize-from-fenced-glsync :ret :bool
+  :args ((s :addr) (d :addr) (gl-sync :u32) (status :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 475)
+(defhook-decl "nvnSyncInitializeFromNvRmSyncNVX"
+  :family sync :handler nvn-sync-initialize-from-nv-rm-sync-nvx :ret :bool
+  :args ((s :addr) (d :addr) (nvrm :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 480)
+(defhook-decl "nvnSyncSetDebugLabel"
+  :family debug :handler nvn-sync-set-debug-label :ret :void
+  :args ((o :addr) (label :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 909)
+(defhook-decl "nvnSyncWait"
+  :family sync :handler nvn-sync-wait :ret :i32
+  :args ((sync :addr) (timeout :u64))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 478)
+(defhook-decl "nvnTextureBuilderGetDepth"
+  :family texture :handler nvn-texture-builder-get-depth :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 312)
+(defhook-decl "nvnTextureBuilderGetDepthStencilMode"
+  :family texture :handler nvn-texture-builder-get-depth-stencil-mode :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 307)
+(defhook-decl "nvnTextureBuilderGetDevice"
+  :family texture :handler nvn-texture-builder-get-device :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 308)
+(defhook-decl "nvnTextureBuilderGetFlags"
+  :family texture :handler nvn-texture-builder-get-flags :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 313)
+(defhook-decl "nvnTextureBuilderGetFormat"
+  :family texture :handler nvn-texture-builder-get-format :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 314)
+(defhook-decl "nvnTextureBuilderGetGLTextureName"
+  :family texture :handler nvn-texture-builder-get-gltexture-name :ret :u32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 292)
+(defhook-decl "nvnTextureBuilderGetHeight"
+  :family texture :handler nvn-texture-builder-get-height :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 315)
+(defhook-decl "nvnTextureBuilderGetLevels"
+  :family texture :handler nvn-texture-builder-get-levels :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 316)
+(defhook-decl "nvnTextureBuilderGetMemoryOffset"
+  :family texture :handler nvn-texture-builder-get-memory-offset :ret :isize
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 293)
+(defhook-decl "nvnTextureBuilderGetMemoryPool"
+  :family texture :handler nvn-texture-builder-get-memory-pool :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 309)
+(defhook-decl "nvnTextureBuilderGetPackagedTextureData"
+  :family texture :handler nvn-texture-builder-get-packaged-texture-data :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 310)
+(defhook-decl "nvnTextureBuilderGetPackagedTextureLayout"
+  :family texture :handler nvn-texture-builder-get-packaged-texture-layout :ret :bool
+  :args ((b :addr) (layout :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 294)
+(defhook-decl "nvnTextureBuilderGetRawStorageClass"
+  :family texture :handler nvn-texture-builder-get-raw-storage-class :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 295)
+(defhook-decl "nvnTextureBuilderGetSamples"
+  :family texture :handler nvn-texture-builder-get-samples :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 317)
+(defhook-decl "nvnTextureBuilderGetSparseTileLayout"
+  :family texture :handler nvn-texture-builder-get-sparse-tile-layout :ret :void
+  :args ((b :addr) (layout :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 296)
+(defhook-decl "nvnTextureBuilderGetStorageAlignment"
+  :family texture :handler nvn-texture-builder-get-storage-alignment :ret :usize
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 318)
+(defhook-decl "nvnTextureBuilderGetStorageClass"
+  :family texture :handler nvn-texture-builder-get-storage-class :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 319)
+(defhook-decl "nvnTextureBuilderGetStorageSize"
+  :family texture :handler nvn-texture-builder-get-storage-size :ret :usize
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 320)
+(defhook-decl "nvnTextureBuilderGetStride"
+  :family texture :handler nvn-texture-builder-get-stride :ret :isize
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 321)
+(defhook-decl "nvnTextureBuilderGetSwizzle"
+  :family texture :handler nvn-texture-builder-get-swizzle :ret :void
+  :args ((b :addr) (r :addr) (g :addr) (bl :addr) (a :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 311)
+(defhook-decl "nvnTextureBuilderGetTarget"
+  :family texture :handler nvn-texture-builder-get-target :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 322)
+(defhook-decl "nvnTextureBuilderGetViewOffset"
+  :family texture :handler nvn-texture-builder-get-view-offset :ret :isize
+  :args ((b :addr) (v :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 297)
+(defhook-decl "nvnTextureBuilderGetWidth"
+  :family texture :handler nvn-texture-builder-get-width :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 323)
+(defhook-decl "nvnTextureBuilderGetZCullStorageSize"
+  :family texture :handler nvn-texture-builder-get-zcull-storage-size :ret :usize
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 324)
+(defhook-decl "nvnTextureBuilderSetDefaults"
+  :family texture :handler nvn-texture-builder-set-defaults :ret :void
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 325)
+(defhook-decl "nvnTextureBuilderSetDepth"
+  :family texture :handler nvn-texture-builder-set-depth :ret :void
+  :args ((b :addr) (depth :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 326)
+(defhook-decl "nvnTextureBuilderSetDepthStencilMode"
+  :family texture :handler nvn-texture-builder-set-depth-stencil-mode :ret :void
+  :args ((b :addr) (mode :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 327)
+(defhook-decl "nvnTextureBuilderSetDevice"
+  :family texture :handler nvn-texture-builder-set-device :ret :void
+  :args ((b :addr) (d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 328)
+(defhook-decl "nvnTextureBuilderSetFlags"
+  :family texture :handler nvn-texture-builder-set-flags :ret :void
+  :args ((b :addr) (flags :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 329)
+(defhook-decl "nvnTextureBuilderSetFormat"
+  :family texture :handler nvn-texture-builder-set-format :ret :void
+  :args ((b :addr) (format :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 330)
+(defhook-decl "nvnTextureBuilderSetGLTextureName"
+  :family texture :handler nvn-texture-builder-set-gltexture-name :ret :void
+  :args ((b :addr) (name :u32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 298)
+(defhook-decl "nvnTextureBuilderSetHeight"
+  :family texture :handler nvn-texture-builder-set-height :ret :void
+  :args ((b :addr) (h :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 331)
+(defhook-decl "nvnTextureBuilderSetLevels"
+  :family texture :handler nvn-texture-builder-set-levels :ret :void
+  :args ((b :addr) (levels :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 332)
+(defhook-decl "nvnTextureBuilderSetPackagedTextureData"
+  :family texture :handler nvn-texture-builder-set-packaged-texture-data :ret :void
+  :args ((b :addr) (data :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 333)
+(defhook-decl "nvnTextureBuilderSetPackagedTextureLayout"
+  :family texture :handler nvn-texture-builder-set-packaged-texture-layout :ret :void
+  :args ((b :addr) (layout :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 334)
+(defhook-decl "nvnTextureBuilderSetSamples"
+  :family texture :handler nvn-texture-builder-set-samples :ret :void
+  :args ((b :addr) (samples :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 335)
+(defhook-decl "nvnTextureBuilderSetSize1D"
+  :family texture :handler nvn-texture-builder-set-size1-d :ret :void
+  :args ((b :addr) (w :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 336)
+(defhook-decl "nvnTextureBuilderSetSize2D"
+  :family texture :handler nvn-texture-builder-set-size2-d :ret :void
+  :args ((b :addr) (w :i32) (h :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 337)
+(defhook-decl "nvnTextureBuilderSetSize3D"
+  :family texture :handler nvn-texture-builder-set-size3-d :ret :void
+  :args ((b :addr) (w :i32) (h :i32) (d :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 338)
+(defhook-decl "nvnTextureBuilderSetStorage"
+  :family texture :handler nvn-texture-builder-set-storage :ret :void
+  :args ((b :addr) (pool :addr) (offset :isize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 339)
+(defhook-decl "nvnTextureBuilderSetStride"
+  :family texture :handler nvn-texture-builder-set-stride :ret :void
+  :args ((b :addr) (stride :isize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 340)
+(defhook-decl "nvnTextureBuilderSetSwizzle"
+  :family texture :handler nvn-texture-builder-set-swizzle :ret :void
+  :args ((b :addr) (r :i32) (g :i32) (bl :i32) (a :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 341)
+(defhook-decl "nvnTextureBuilderSetTarget"
+  :family texture :handler nvn-texture-builder-set-target :ret :void
+  :args ((b :addr) (target :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 342)
+(defhook-decl "nvnTextureBuilderSetWidth"
+  :family texture :handler nvn-texture-builder-set-width :ret :void
+  :args ((b :addr) (w :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 343)
+(defhook-decl "nvnTextureCompare"
+  :family texture :handler nvn-texture-compare :ret :bool
+  :args ((a :addr) (b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 344)
+(defhook-decl "nvnTextureFinalize"
+  :family texture :handler nvn-texture-finalize :ret :void
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 345)
+(defhook-decl "nvnTextureFlushTexels"
+  :family texture :handler nvn-texture-flush-texels :ret :void
+  :args ((t :addr) (v :addr) (region :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 346)
+(defhook-decl "nvnTextureGetDebugID"
+  :family texture :handler nvn-texture-get-debug-id :ret :u64
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 299)
+(defhook-decl "nvnTextureGetDepth"
+  :family texture :handler nvn-texture-get-depth :ret :i32
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 347)
+(defhook-decl "nvnTextureGetDepthStencilMode"
+  :family texture :handler nvn-texture-get-depth-stencil-mode :ret :i32
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 348)
+(defhook-decl "nvnTextureGetFlags"
+  :family texture :handler nvn-texture-get-flags :ret :i32
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 349)
+(defhook-decl "nvnTextureGetFormat"
+  :family texture :handler nvn-texture-get-format :ret :i32
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 350)
+(defhook-decl "nvnTextureGetHeight"
+  :family texture :handler nvn-texture-get-height :ret :i32
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 351)
+(defhook-decl "nvnTextureGetLevels"
+  :family texture :handler nvn-texture-get-levels :ret :i32
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 352)
+(defhook-decl "nvnTextureGetMemoryOffset"
+  :family texture :handler nvn-texture-get-memory-offset :ret :isize
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 353)
+(defhook-decl "nvnTextureGetMemoryPool"
+  :family texture :handler nvn-texture-get-memory-pool :ret :addr
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 354)
+(defhook-decl "nvnTextureGetNvRmSurfaceNVX"
+  :family texture :handler nvn-texture-get-nv-rm-surface-nvx :ret :void
+  :args ((t :addr) (unused :addr) (surface :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 301)
+(defhook-decl "nvnTextureGetRawStorageClass"
+  :family texture :handler nvn-texture-get-raw-storage-class :ret :i32
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 302)
+(defhook-decl "nvnTextureGetSamples"
+  :family texture :handler nvn-texture-get-samples :ret :i32
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 355)
+(defhook-decl "nvnTextureGetSparseTileLayout"
+  :family texture :handler nvn-texture-get-sparse-tile-layout :ret :void
+  :args ((t :addr) (layout :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 303)
+(defhook-decl "nvnTextureGetStorageClass"
+  :family texture :handler nvn-texture-get-storage-class :ret :i32
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 356)
+(defhook-decl "nvnTextureGetStorageSize"
+  :family texture :handler nvn-texture-get-storage-size :ret :i32
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 357)
+(defhook-decl "nvnTextureGetStride"
+  :family texture :handler nvn-texture-get-stride :ret :isize
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 358)
+(defhook-decl "nvnTextureGetSwizzle"
+  :family texture :handler nvn-texture-get-swizzle :ret :void
+  :args ((t :addr) (r :addr) (g :addr) (b :addr) (a :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 359)
+(defhook-decl "nvnTextureGetTarget"
+  :family texture :handler nvn-texture-get-target :ret :i32
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 360)
+(defhook-decl "nvnTextureGetTextureAddress"
+  :family texture :handler nvn-texture-get-texture-address :ret :u64
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 361)
+(defhook-decl "nvnTextureGetViewOffset"
+  :family texture :handler nvn-texture-get-view-offset :ret :isize
+  :args ((t :addr) (v :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 362)
+(defhook-decl "nvnTextureGetWidth"
+  :family texture :handler nvn-texture-get-width :ret :i32
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 363)
+(defhook-decl "nvnTextureGetZCullStorageSize"
+  :family texture :handler nvn-texture-get-zcull-storage-size :ret :usize
+  :args ((t :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 364)
+(defhook-decl "nvnTextureInitialize"
+  :family texture :handler nvn-texture-initialize :ret :bool
+  :args ((t :addr) (b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 365)
+(defhook-decl "nvnTextureInvalidateTexels"
+  :family texture :handler nvn-texture-invalidate-texels :ret :void
+  :args ((t :addr) (v :addr) (region :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 304)
+(defhook-decl "nvnTexturePoolFinalize"
+  :family texture :handler nvn-texture-pool-finalize :ret :void
+  :args ((tp :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 366)
+(defhook-decl "nvnTexturePoolGetMemoryOffset"
+  :family texture :handler nvn-texture-pool-get-memory-offset :ret :isize
+  :args ((tp :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 367)
+(defhook-decl "nvnTexturePoolGetMemoryPool"
+  :family texture :handler nvn-texture-pool-get-memory-pool :ret :addr
+  :args ((tp :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 368)
+(defhook-decl "nvnTexturePoolGetSize"
+  :family texture :handler nvn-texture-pool-get-size :ret :i32
+  :args ((tp :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 369)
+(defhook-decl "nvnTexturePoolInitialize"
+  :family texture :handler nvn-texture-pool-initialize :ret :bool
+  :args ((tp :addr) (pool :addr) (offset :isize) (count :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 370)
+(defhook-decl "nvnTexturePoolRegisterImage"
+  :family texture :handler nvn-texture-pool-register-image :ret :void
+  :args ((tp :addr) (id :i32) (t :addr) (v :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 371)
+(defhook-decl "nvnTexturePoolRegisterTexture"
+  :family texture :handler nvn-texture-pool-register-texture :ret :void
+  :args ((tp :addr) (id :i32) (t :addr) (v :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 372)
+(defhook-decl "nvnTexturePoolSetDebugLabel"
+  :family debug :handler nvn-texture-pool-set-debug-label :ret :void
+  :args ((o :addr) (label :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 910)
+(defhook-decl "nvnTextureReadTexels"
+  :family texture :handler nvn-texture-read-texels :ret :void
+  :args ((t :addr) (v :addr) (region :addr) (dst :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 373)
+(defhook-decl "nvnTextureReadTexelsStrided"
+  :family texture :handler nvn-texture-read-texels-strided :ret :void
+  :args ((t :addr) (v :addr) (region :addr) (dst :addr) (row :isize) (image :isize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 305)
+(defhook-decl "nvnTextureSetDebugLabel"
+  :family texture :handler nvn-texture-set-debug-label :ret :void
+  :args ((t :addr) (label :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 374)
+(defhook-decl "nvnTextureViewCompare"
+  :family texture :handler nvn-texture-view-compare :ret :bool
+  :args ((a :addr) (b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 306)
+(defhook-decl "nvnTextureViewGetDepthStencilMode"
+  :family texture :handler nvn-texture-view-get-depth-stencil-mode :ret :bool
+  :args ((v :addr) (mode :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 375)
+(defhook-decl "nvnTextureViewGetFormat"
+  :family texture :handler nvn-texture-view-get-format :ret :bool
+  :args ((v :addr) (format :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 376)
+(defhook-decl "nvnTextureViewGetLayers"
+  :family texture :handler nvn-texture-view-get-layers :ret :bool
+  :args ((v :addr) (min :addr) (n :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 377)
+(defhook-decl "nvnTextureViewGetLevels"
+  :family texture :handler nvn-texture-view-get-levels :ret :bool
+  :args ((v :addr) (base :addr) (n :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 378)
+(defhook-decl "nvnTextureViewGetSwizzle"
+  :family texture :handler nvn-texture-view-get-swizzle :ret :bool
+  :args ((v :addr) (r :addr) (g :addr) (b :addr) (a :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 379)
+(defhook-decl "nvnTextureViewGetTarget"
+  :family texture :handler nvn-texture-view-get-target :ret :bool
+  :args ((v :addr) (target :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 380)
+(defhook-decl "nvnTextureViewSetDefaults"
+  :family texture :handler nvn-texture-view-set-defaults :ret :void
+  :args ((v :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 381)
+(defhook-decl "nvnTextureViewSetDepthStencilMode"
+  :family texture :handler nvn-texture-view-set-depth-stencil-mode :ret :void
+  :args ((v :addr) (mode :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 382)
+(defhook-decl "nvnTextureViewSetFormat"
+  :family texture :handler nvn-texture-view-set-format :ret :void
+  :args ((v :addr) (format :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 383)
+(defhook-decl "nvnTextureViewSetLayers"
+  :family texture :handler nvn-texture-view-set-layers :ret :void
+  :args ((v :addr) (min :i32) (n :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 384)
+(defhook-decl "nvnTextureViewSetLevels"
+  :family texture :handler nvn-texture-view-set-levels :ret :void
+  :args ((v :addr) (base :i32) (n :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 385)
+(defhook-decl "nvnTextureViewSetSwizzle"
+  :family texture :handler nvn-texture-view-set-swizzle :ret :void
+  :args ((v :addr) (r :i32) (g :i32) (b :i32) (a :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 386)
+(defhook-decl "nvnTextureViewSetTarget"
+  :family texture :handler nvn-texture-view-set-target :ret :void
+  :args ((v :addr) (target :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 387)
+(defhook-decl "nvnTextureWriteTexels"
+  :family texture :handler nvn-texture-write-texels :ret :void
+  :args ((t :addr) (v :addr) (region :addr) (src :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 388)
+(defhook-decl "nvnTextureWriteTexelsStrided"
+  :family texture :handler nvn-texture-write-texels-strided :ret :void
+  :args ((t :addr) (v :addr) (region :addr) (src :addr) (row :isize) (image :isize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 389)
+(defhook-decl "nvnVertexAttribStateGetFormat"
+  :family state :handler nvn-vertex-attrib-state-get-format :ret :void
+  :args ((s :addr) (format :addr) (offset :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 837)
+(defhook-decl "nvnVertexAttribStateGetStreamIndex"
+  :family state :handler nvn-vertex-attrib-state-get-stream-index :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 838)
+(defhook-decl "nvnVertexAttribStateSetDefaults"
+  :family state :handler nvn-vertex-attrib-state-set-defaults :ret :void
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 796)
+(defhook-decl "nvnVertexAttribStateSetFormat"
+  :family state :handler nvn-vertex-attrib-state-set-format :ret :void
+  :args ((s :addr) (format :i32) (offset :isize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 797)
+(defhook-decl "nvnVertexAttribStateSetStreamIndex"
+  :family state :handler nvn-vertex-attrib-state-set-stream-index :ret :void
+  :args ((s :addr) (i :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 798)
+(defhook-decl "nvnVertexStreamStateGetDivisor"
+  :family state :handler nvn-vertex-stream-state-get-divisor :ret :i32
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 839)
+(defhook-decl "nvnVertexStreamStateGetStride"
+  :family state :handler nvn-vertex-stream-state-get-stride :ret :isize
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 840)
+(defhook-decl "nvnVertexStreamStateSetDefaults"
+  :family state :handler nvn-vertex-stream-state-set-defaults :ret :void
+  :args ((s :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 799)
+(defhook-decl "nvnVertexStreamStateSetDivisor"
+  :family state :handler nvn-vertex-stream-state-set-divisor :ret :void
+  :args ((s :addr) (divisor :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 800)
+(defhook-decl "nvnVertexStreamStateSetStride"
+  :family state :handler nvn-vertex-stream-state-set-stride :ret :void
+  :args ((s :addr) (stride :isize))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 801)
+(defhook-decl "nvnWindowAcquireTexture"
+  :family window :handler nvn-window-acquire-texture :ret :i32
+  :args ((w :addr) (sync :addr) (index :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 548)
+(defhook-decl "nvnWindowBuilderGetColorSpace"
+  :family window :handler nvn-window-builder-get-color-space :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 557)
+(defhook-decl "nvnWindowBuilderGetDevice"
+  :family window :handler nvn-window-builder-get-device :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 536)
+(defhook-decl "nvnWindowBuilderGetHdrContentMetadata"
+  :family window :handler nvn-window-builder-get-hdr-content-metadata :ret :void
+  :args ((b :addr) (max-cll :addr) (max-fall :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 561)
+(defhook-decl "nvnWindowBuilderGetHdrDisplayMetadata"
+  :family window :handler nvn-window-builder-get-hdr-display-metadata :ret :void
+  :args ((b :addr) (rx :addr) (ry :addr) (gx :addr) (gy :addr) (bx :addr) (by :addr) (wx :addr) (wy :addr) (min :addr) (max :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 559)
+(defhook-decl "nvnWindowBuilderGetNativeWindow"
+  :family window :handler nvn-window-builder-get-native-window :ret :addr
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 537)
+(defhook-decl "nvnWindowBuilderGetNumActiveTextures"
+  :family window :handler nvn-window-builder-get-num-active-textures :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 538)
+(defhook-decl "nvnWindowBuilderGetNumTextures"
+  :family window :handler nvn-window-builder-get-num-textures :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 543)
+(defhook-decl "nvnWindowBuilderGetPresentInterval"
+  :family window :handler nvn-window-builder-get-present-interval :ret :i32
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 544)
+(defhook-decl "nvnWindowBuilderGetTexture"
+  :family window :handler nvn-window-builder-get-texture :ret :addr
+  :args ((b :addr) (i :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 545)
+(defhook-decl "nvnWindowBuilderSetColorSpace"
+  :family window :handler nvn-window-builder-set-color-space :ret :void
+  :args ((b :addr) (space :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 556)
+(defhook-decl "nvnWindowBuilderSetDefaults"
+  :family window :handler nvn-window-builder-set-defaults :ret :void
+  :args ((b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 549)
+(defhook-decl "nvnWindowBuilderSetDevice"
+  :family window :handler nvn-window-builder-set-device :ret :void
+  :args ((b :addr) (d :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 550)
+(defhook-decl "nvnWindowBuilderSetHdrContentMetadata"
+  :family window :handler nvn-window-builder-set-hdr-content-metadata :ret :void
+  :args ((b :addr) (max-cll :f32) (max-fall :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 560)
+(defhook-decl "nvnWindowBuilderSetHdrDisplayMetadata"
+  :family window :handler nvn-window-builder-set-hdr-display-metadata :ret :void
+  :args ((b :addr) (rx :f32) (ry :f32) (gx :f32) (gy :f32) (bx :f32) (by :f32) (wx :f32) (wy :f32) (min :f32) (max :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 558)
+(defhook-decl "nvnWindowBuilderSetNativeWindow"
+  :family window :handler nvn-window-builder-set-native-window :ret :void
+  :args ((b :addr) (w :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 551)
+(defhook-decl "nvnWindowBuilderSetNumActiveTextures"
+  :family window :handler nvn-window-builder-set-num-active-textures :ret :void
+  :args ((b :addr) (n :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 552)
+(defhook-decl "nvnWindowBuilderSetPresentInterval"
+  :family window :handler nvn-window-builder-set-present-interval :ret :void
+  :args ((b :addr) (interval :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 553)
+(defhook-decl "nvnWindowBuilderSetTextures"
+  :family window :handler nvn-window-builder-set-textures :ret :void
+  :args ((b :addr) (n :i32) (textures :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 554)
+(defhook-decl "nvnWindowFinalize"
+  :family window :handler nvn-window-finalize :ret :void
+  :args ((w :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 566)
+(defhook-decl "nvnWindowGetCrop"
+  :family window :handler nvn-window-get-crop :ret :void
+  :args ((w :addr) (rect :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 546)
+(defhook-decl "nvnWindowGetHdrContentMetadata"
+  :family window :handler nvn-window-get-hdr-content-metadata :ret :void
+  :args ((w :addr) (max-cll :addr) (max-fall :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 565)
+(defhook-decl "nvnWindowGetHdrDisplayMetadata"
+  :family window :handler nvn-window-get-hdr-display-metadata :ret :void
+  :args ((w :addr) (rx :addr) (ry :addr) (gx :addr) (gy :addr) (bx :addr) (by :addr) (wx :addr) (wy :addr) (min :addr) (max :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 563)
+(defhook-decl "nvnWindowGetNativeWindow"
+  :family window :handler nvn-window-get-native-window :ret :addr
+  :args ((w :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 539)
+(defhook-decl "nvnWindowGetNumActiveTextures"
+  :family window :handler nvn-window-get-num-active-textures :ret :i32
+  :args ((w :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 540)
+(defhook-decl "nvnWindowGetNumTextures"
+  :family window :handler nvn-window-get-num-textures :ret :i32
+  :args ((w :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 541)
+(defhook-decl "nvnWindowGetPresentInterval"
+  :family window :handler nvn-window-get-present-interval :ret :i32
+  :args ((w :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 547)
+(defhook-decl "nvnWindowInitialize"
+  :family window :handler nvn-window-initialize :ret :bool
+  :args ((w :addr) (b :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 567)
+(defhook-decl "nvnWindowSetCrop"
+  :family window :handler nvn-window-set-crop :ret :void
+  :args ((w :addr) (x :i32) (y :i32) (width :i32) (height :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 568)
+(defhook-decl "nvnWindowSetDebugLabel"
+  :family debug :handler nvn-window-set-debug-label :ret :void
+  :args ((o :addr) (label :addr))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 911)
+(defhook-decl "nvnWindowSetHdrContentMetadata"
+  :family window :handler nvn-window-set-hdr-content-metadata :ret :void
+  :args ((w :addr) (max-cll :f32) (max-fall :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 564)
+(defhook-decl "nvnWindowSetHdrDisplayMetadata"
+  :family window :handler nvn-window-set-hdr-display-metadata :ret :void
+  :args ((w :addr) (rx :f32) (ry :f32) (gx :f32) (gy :f32) (bx :f32) (by :f32) (wx :f32) (wy :f32) (min :f32) (max :f32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 562)
+(defhook-decl "nvnWindowSetNumActiveTextures"
+  :family window :handler nvn-window-set-num-active-textures :ret :void
+  :args ((w :addr) (n :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 542)
+(defhook-decl "nvnWindowSetPresentInterval"
+  :family window :handler nvn-window-set-present-interval :ret :void
+  :args ((w :addr) (interval :i32))
+  :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 569)
 (defhook-decl "perror"
   :family libc-fmt :handler libc-perror :ret :void
   :args ((s :addr))
@@ -1807,4 +4520,4 @@
   :args ((dst :addr) (wc :u32) (n :u64))
   :key :any :lo #x000000 :hi #xFFFFFFFF :layouts () :pure 0 :check nil :pattern 0 :a32 0 :line 138)
 
-;;;; 442 entries, 9 of them patterns; 20 families; 3 struct declarations
+;;;; 1117 entries, 9 of them patterns; 33 families; 3 struct declarations

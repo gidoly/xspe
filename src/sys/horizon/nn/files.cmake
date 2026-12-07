@@ -16,5 +16,10 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/libcstr.lisp
     ${CMAKE_CURRENT_LIST_DIR}/libcnum.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pl.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/audio.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/audio.lisp)
+# the Switch's NVN hooks (src/sys/nx/nvn): their DEFHOOK bodies come before the dispatch
+if(XSPE_MACHINE STREQUAL "nx")
+    include(${CMAKE_CURRENT_LIST_DIR}/../../nx/nvn/files.cmake)
+endif()
+list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/dispatch.lisp)

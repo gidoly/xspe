@@ -35,21 +35,24 @@
 
   (defun hook-signed-p (type) (member type '(:i8 :i16 :i32 :i64 :isize)))
 
+  (defun hook-float-p (type) (member type '(:f32 :f64)))
+
   (defun hook-lisp-type (type)
-    (if (hook-signed-p type)
-        `(signed-byte ,(hook-int-bits type))
-        `(unsigned-byte ,(hook-int-bits type))))
+    (cond ((eq type :f32) '(unsigned-byte 32))
+          ((eq type :f64) '(unsigned-byte 64))
+          ((hook-signed-p type) `(signed-byte ,(hook-int-bits type)))
+          (t `(unsigned-byte ,(hook-int-bits type)))))
 
   (defun hook-arg-form (type reg)
-    "the argument of TYPE in X<REG>"
-    (let ((x `(aref (a64-x cpu) ,reg)) (bits (hook-int-bits type)))
-      (cond ((eq type :bool) `(if (= (wrap 8 ,x) 0) 0 1))
-            ((and (hook-signed-p type) (= bits 64)) `(sext 64 ,x))
-            ((hook-signed-p type) `(sext ,bits (wrap ,bits ,x)))
-            ((= bits 64) x)
-            (t `(wrap ,bits ,x)))))
-
-  (defun hook-float-p (type) (member type '(:f32 :f64)))
+    "the argument of TYPE in X<REG> (integer/pointer/bool) or V<REG> (float/double)"
+    (cond ((eq type :f32) `(wrap 32 (aref (a64-v cpu) ,reg)))
+          ((eq type :f64) `(wrap 64 (aref (a64-v cpu) ,reg)))
+          (t (let ((x `(aref (a64-x cpu) ,reg)) (bits (hook-int-bits type)))
+               (cond ((eq type :bool) `(if (= (wrap 8 ,x) 0) 0 1))
+                     ((and (hook-signed-p type) (= bits 64)) `(sext 64 ,x))
+                     ((hook-signed-p type) `(sext ,bits (wrap ,bits ,x)))
+                     ((= bits 64) x)
+                     (t `(wrap ,bits ,x)))))))
 
   (defun hook-decl-list () (reverse *hook-decls*))
 
@@ -57,11 +60,12 @@
     (find (getf (second decl) :handler) *hook-bodies* :key #'first))
 
   (defun hook-described-decl-p (decl)
-    "DECL has a body, no pattern and integer types only"
-    (let ((p (second decl)))
-      (and (hook-body-of decl) (= (getf p :pattern) 0) (<= (length (getf p :args)) 8) (null (getf p :check))
-           (not (hook-float-p (getf p :ret)))
-           (notany (lambda (a) (hook-float-p (second a))) (getf p :args)))))
+    "DECL has a body, no pattern, no check line, and fits in X0-X7 and V0-V7"
+    (let* ((p (second decl))
+           (args (getf p :args))
+           (nfp (count-if (lambda (a) (hook-float-p (second a))) args))
+           (nint (- (length args) nfp)))
+      (and (hook-body-of decl) (= (getf p :pattern) 0) (<= nint 8) (<= nfp 8) (null (getf p :check)))))
 
   (defun hook-fn-name (handler layouts)
     (intern (format nil "HK/~A~{/~A~}" (symbol-name handler)
@@ -92,16 +96,24 @@
 
   (defun hook-run-branch (k decl)
     (let* ((p (second decl)) (ret (getf p :ret))
-           (call `(,(hook-fn-name (getf p :handler) (getf p :layouts)) cpu
-                   ,@(loop for a in (getf p :args) for i from 0 collect (hook-arg-form (second a) i)))))
+           (ireg 0) (freg 0)
+           (arg-forms
+             (loop for a in (getf p :args)
+                   for ty = (second a)
+                   collect (if (hook-float-p ty)
+                               (prog1 (hook-arg-form ty freg) (incf freg))
+                               (prog1 (hook-arg-form ty ireg) (incf ireg)))))
+           (call `(,(hook-fn-name (getf p :handler) (getf p :layouts)) cpu ,@arg-forms)))
       `(,k ,(if (eq ret :void)
                 call
                 `(let ((v ,call))
                    (when (= *hook-pc-set* 0)
-                     (setf (aref (a64-x cpu) 0)
-                           ,(cond ((eq ret :bool) '(if (= v 0) 0 1))
-                                  ((= (hook-int-bits ret) 64) '(wrap 64 v))
-                                  (t `(wrap ,(hook-int-bits ret) v))))))))))
+                     ,(cond ((eq ret :f32) '(setf (aref (a64-v cpu) 0) (wrap 32 v)))
+                            ((eq ret :f64) '(setf (aref (a64-v cpu) 0) (wrap 64 v)))
+                            (t `(setf (aref (a64-x cpu) 0)
+                                      ,(cond ((eq ret :bool) '(if (= v 0) 0 1))
+                                             ((= (hook-int-bits ret) 64) '(wrap 64 v))
+                                             (t `(wrap ,(hook-int-bits ret) v))))))))))))
 
   (defun hook-key-code (key) (ecase key (:any 0) (:sdk 1) (:nvn 2) (:movie 3))))
 
@@ -253,15 +265,18 @@
 
 ;;; ---- the install --------------------------------------------------------------------------------------------
 
+(defconstant hook-entry-max 2048)
+
 (declaim (type (unsigned-byte 32) *hook-missed* *hook-undescribed* *hook-aliases* *hook-no-original* *hook-full*)
-         (type (simple-array (unsigned-byte 64) (1024)) *hook-calls*)
+         (type (simple-array (unsigned-byte 64) (2048)) *hook-calls* *hook-entry-stub*)
          (type (simple-array (unsigned-byte 32) (16)) *hook-mod-sdk* *hook-mod-movie*))
 (defparameter *hook-missed* 0)       ; symbols with entries, none of which holds for the module's version
 (defparameter *hook-undescribed* 0)  ; functions whose entry has no body here: their own code runs
 (defparameter *hook-aliases* 0)      ; a second symbol of a function hooked already
 (defparameter *hook-no-original* 0)  ; sites whose first instruction reads the pc
 (defparameter *hook-full* 0)         ; functions left for want of a site
-(defparameter *hook-calls* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)) ; by entry
+(defparameter *hook-calls* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0)) ; by entry
+(defparameter *hook-entry-stub* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0)) ; dynamic stubs
 (defparameter *hook-mod-sdk* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *hook-mod-movie* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 
@@ -317,11 +332,61 @@
                (setq *hook-sites* (+ site 1)))))
     nil))
 
+(defun hook-select-any (first)
+  "an unversioned (or first described) entry of the symbol whose entries begin at FIRST, or -1"
+  (declare (type (unsigned-byte 32) first))
+  (let ((found -1) (fallback -1))
+    (declare (type (signed-byte 32) found fallback))
+    (dotimes (i (hook-span first))
+      (let ((k (+ first i)))
+        (declare (type (unsigned-byte 32) k))
+        (when (hook-described-p k)
+          (when (and (< found 0) (= (hook-key k) 0)) (setq found k))
+          (when (< fallback 0) (setq fallback k)))))
+    (if (>= found 0) found fallback)))
+
+(defun hook-stub-for-entry (k)
+  "guest address of a stub site in +HOOK-BASE+ for entry K (allocated on first call), or 0 when full"
+  (declare (type (unsigned-byte 32) k))
+  (if (>= k hook-entry-max)
+      0
+      (let ((addr (aref *hook-entry-stub* k)))
+        (declare (type (unsigned-byte 64) addr))
+        (cond ((/= addr 0) addr)
+              ((>= *hook-sites* hook-site-max)
+               (setq *hook-full* (+ *hook-full* 1))
+               0)
+              (t (let* ((site *hook-sites*)
+                        (stub (hook-tramp-at site)))
+                   (declare (type (unsigned-byte 32) site) (type (unsigned-byte 64) stub))
+                   (ww32 stub (hook-svc-word (+ +hook-trap+ 1 site)))
+                   (ww32 (+ stub 4) #xD65F03C0)                       ; ret
+                   (setf (aref *hook-site-addr* site) stub
+                         (aref *hook-site-entry* site) k
+                         (aref *hook-site-tramp* site) 0
+                         (aref *hook-entry-stub* k) stub)
+                   (setq *hook-sites* (+ site 1))
+                   stub))))))
+
+(defun hook-resolve-stub (name-addr)
+  "guest address of a stub site for the described hook named by the NUL-terminated string at NAME-ADDR, or 0"
+  (declare (type (unsigned-byte 64) name-addr))
+  (if (= name-addr 0)
+      0
+      (let* ((h (hook-name-hash name-addr))
+             (first (hook-find h *label-part*)))
+        (declare (type (unsigned-byte 64) h) (type (signed-byte 32) first))
+        (if (< first 0)
+            0
+            (let ((k (hook-select-any first)))
+              (declare (type (signed-byte 32) k))
+              (if (< k 0) 0 (hook-stub-for-entry k)))))))
+
 (defun hook-install ()
   "hook every described function the program's modules export -> the sites made"
   (setq *hook-sites* 0 *hook-missed* 0 *hook-undescribed* 0 *hook-aliases* 0 *hook-no-original* 0
         *hook-full* 0 *hook-no-original-said* 0 *hook-site* 0 *hook-resumed* 0 *hook-pc-set* 0)
-  (dotimes (i 1024) (setf (aref *hook-calls* i) 0))
+  (dotimes (i hook-entry-max) (setf (aref *hook-calls* i) 0 (aref *hook-entry-stub* i) 0))
   (dotimes (i 64) (setf (aref *hook-resume* i) 0))
   (ww32 +hook-base+ (hook-svc-word +hook-trap+))                        ; the resume word
   (alloc-reset)                                                         ; the allocator's window empty

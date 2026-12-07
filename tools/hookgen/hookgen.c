@@ -20,10 +20,12 @@
    [LO, HI) are its packed versions (sdk x << 16 | y << 8 | z), :any 0 to #xFFFFFFFF. A buffer's use (in[...]) is
    read and dropped: xspe has no verify mode. A pattern (a '*' in the symbol) is written with :pattern 1.
 
-   Not taken from ScarletNX's language: an include line and the types of its header, address hooks ([BUILDID:OFF]),
-   NID hooks (--vita) and route lines (read and dropped: xspe routes no call, each hook takes its function's entry).
+   An include line names a C header (found under --root or -I DIR): hookgen reads its typedefs so that pointer
+   types (NVNdevice*, void* typedefs, function pointers) become :addr and enums become :i32.
+   Not taken from ScarletNX's language: address hooks ([BUILDID:OFF]), NID hooks (--vita) and route lines
+   (read and dropped: xspe routes no call, each hook takes its function's entry or a stub site).
 
-   Usage: hookgen --root DIR -o OUT.lisp SPEC...   (each SPEC relative to DIR, ScarletNX's src/; the header names
+   Usage: hookgen --root DIR [-I DIR]... -o OUT.lisp SPEC...   (each SPEC relative to DIR, ScarletNX's src/; the header names
    each SPEC, not DIR, which is a path of this machine)
    The output is only rewritten when it changes. */
 #include <ctype.h>
@@ -38,8 +40,8 @@
 #define NORETURN
 #endif
 
-#define MAX_HOOKS    1024
-#define MAX_ENTRIES  1024
+#define MAX_HOOKS    2048
+#define MAX_ENTRIES  2048
 #define MAX_FAMILIES 64
 #define MAX_ARGS     24
 #define MAX_USES     4
@@ -48,6 +50,8 @@
 #define MAX_FIELDS   64
 #define MAX_NAME     256
 #define MAX_SPECS    64
+#define MAX_TYPES    1024
+#define MAX_DIRS     32
 #define UNBOUNDED    0xFFFFFFFFul
 
 typedef enum { T_VOID, T_BOOL, T_U8, T_U16, T_U32, T_U64, T_I8, T_I16, T_I32, T_I64, T_ADDR, T_F32, T_F64,
@@ -117,7 +121,17 @@ static struct {
     const char* path;
     int base;
 } spec_read[MAX_SPECS];
-static int nspec_read, lines_read, spec_families;
+static int nspec_read, lines_read, spec_families, cur_family = -1;
+enum { H_OTHER, H_ENUM, H_POINTER };
+static struct {
+    char name[MAX_NAME];
+    int what;
+} types[MAX_TYPES];
+static int ntypes;
+static char include_name[MAX_NAME];
+static int include_line;
+static const char* include_dirs[MAX_DIRS];
+static int ninclude_dirs;
 
 static char* obuf;
 static size_t olen, ocap;
@@ -242,17 +256,119 @@ static const char* number(const char* p, unsigned long* v, int line, const char*
 }
 static int const_word(const char* p) { return !strncmp(p, "const", 5) && !isalnum((unsigned char)p[5]) && p[5] != '_'; }
 
-/* a type: a kind, or a kind, void or char followed by '*'s (each optionally followed by const) after an optional
-   const. Its kind (T_ADDR for a pointer); the text after it */
+/* ---- the include line's header (from ScarletNX's tools/hookgen/hookgen.c) ------------------------------------ */
+static int c_token(const char** pp, char* tok, const char* path) {
+    const char* p = *pp;
+    int t;
+    for (;;) {
+        while (isspace((unsigned char)*p)) p++;
+        if (p[0] == '/' && p[1] == '*') {
+            const char* end = strstr(p + 2, "*/");
+            p = end ? end + 2 : p + strlen(p);
+        } else if (p[0] == '/' && p[1] == '/') {
+            p += strcspn(p, "\n");
+        } else if (*p == '#') {
+            while (*p && *p != '\n') p += p[0] == '\\' && p[1] ? 2 : 1;
+        } else if (*p == '"' || *p == '\'') {
+            char quote = *p++;
+            while (*p && *p != quote) p += p[0] == '\\' && p[1] ? 2 : 1;
+            if (*p) p++;
+        } else if (isdigit((unsigned char)*p)) {
+            while (isalnum((unsigned char)*p) || *p == '_' || *p == '.') p++;
+        } else {
+            break;
+        }
+    }
+    if (isalpha((unsigned char)*p) || *p == '_') {
+        size_t n = 0;
+        while (isalnum((unsigned char)*p) || *p == '_') {
+            if (n + 1 >= MAX_NAME) fail(0, "%s: an identifier is too long", path);
+            tok[n++] = *p++;
+        }
+        tok[n] = 0;
+        t = 1;
+    } else {
+        t = (unsigned char)*p;
+        if (*p) p++;
+    }
+    *pp = p;
+    return t;
+}
+
+static void read_header(int line) {
+    char path[4096], tok[MAX_NAME];
+    const char* p;
+    char* text;
+    long size = 0;
+    FILE* f = NULL;
+    int i, t;
+    for (i = 0; !f && i < ninclude_dirs; i++) {
+        snprintf(path, sizeof path, "%s/%s", include_dirs[i], include_name);
+        f = fopen(path, "rb");
+    }
+    if (!f) fail(line, "cannot find %s: give the folder it is in with --root or -I", include_name);
+    if (fseek(f, 0, SEEK_END) || (size = ftell(f)) < 0 || fseek(f, 0, SEEK_SET)) fail(line, "cannot read %s", path);
+    text = (char*)malloc((size_t)size + 1);
+    if (!text) fail(0, "out of memory");
+    if (fread(text, 1, (size_t)size, f) != (size_t)size) fail(line, "cannot read %s", path);
+    text[size] = 0;
+    fclose(f);
+    p = text;
+    while ((t = c_token(&p, tok, path)) != 0) {
+        char name[MAX_NAME] = {0}, last_name[MAX_NAME] = {0}, fn_name[MAX_NAME] = {0};
+        int depth = 0, what = H_OTHER, star = 0, last[3] = {0, 0, 0};
+        if (t != 1 || strcmp(tok, "typedef")) continue;
+        t = c_token(&p, tok, path);
+        if (t == 1 && !strcmp(tok, "enum")) what = H_ENUM;
+        for (; t && !(t == ';' && !depth); t = c_token(&p, tok, path)) {
+            if (t == ')' && depth == 1 && last[0] == '(' && last[1] == '*' && last[2] == 1)
+                strcpy(fn_name, last_name);
+            if (t == '{' || t == '(' || t == '[') depth++;
+            if (t == '}' || t == ')' || t == ']') depth--;
+            if (t == '*' && !depth) star = 1;
+            if (t == 1) {
+                strcpy(last_name, tok);
+                if (!depth) strcpy(name, tok);
+            }
+            last[0] = last[1], last[1] = last[2], last[2] = t;
+        }
+        if (fn_name[0]) strcpy(name, fn_name), star = 1;
+        if (!name[0]) continue;
+        if (ntypes == MAX_TYPES) fail(line, "%s declares more than %d types", include_name, MAX_TYPES);
+        strcpy(types[ntypes].name, name);
+        types[ntypes++].what = star ? H_POINTER : what;
+    }
+    free(text);
+}
+
+static void parse_include(const char* p, int line) {
+    size_t n = 0;
+    if (include_name[0]) fail(line, "a spec has one include line, on %s", ref(include_line, line));
+    include_line = line;
+    p = expect(p, "\"", line);
+    while (*p && *p != '"') {
+        if (n + 1 >= MAX_NAME) fail(line, "the header's name is too long");
+        include_name[n++] = *p++;
+    }
+    include_name[n] = 0;
+    if (*p != '"' || !n) fail(line, "expected the header's name in quotes");
+    if (*skip_space(p + 1)) fail(line, "unexpected text after the header's name");
+    read_header(line);
+}
+
+/* a type: a kind, a type of the include line's header, or either followed by '*'s (each optionally followed by
+   const) after an optional const. Its kind (T_ADDR for a pointer); the text after it */
 static const char* parse_type(const char* p, Kind* kind, int line, const char* what) {
     char base[MAX_NAME];
-    int is_const = 0, stars = 0, k = -1, i;
+    int is_const = 0, stars = 0, k = -1, t = -1, i;
     p = skip_space(p);
     if (const_word(p)) is_const = 1, p += 5;
     p = word(p, base, line, what);
     for (i = 0; k < 0 && i < (int)(sizeof kinds / sizeof *kinds); i++)
         if (!strcmp(kinds[i].name, base)) k = i;
-    if (k < 0 && strcmp(base, "char")) fail(line, "unknown type '%s' (hookgen takes no include line)", base);
+    for (i = 0; k < 0 && t < 0 && i < ntypes; i++)
+        if (!strcmp(types[i].name, base)) t = i;
+    if (k < 0 && t < 0 && strcmp(base, "char")) fail(line, "unknown type '%s'", base);
     for (;;) {
         const char* q = skip_space(p);
         if (*q == '*') {
@@ -270,8 +386,14 @@ static const char* parse_type(const char* p, Kind* kind, int line, const char* w
         return p;
     }
     if (is_const) fail(line, "const %s has no '*' after it", base);
-    if (k < 0) fail(line, "char is passed by value: write u8 or i8");
-    *kind = (Kind)k;
+    if (k >= 0) {
+        *kind = (Kind)k;
+        return p;
+    }
+    if (t < 0 || types[t].what == H_OTHER)
+        fail(line, "%s is passed by value, but it isn't %s's enum or pointer", base,
+             include_name[0] ? include_name : "the include line");
+    *kind = types[t].what == H_ENUM ? T_I32 : T_ADDR;
     return p;
 }
 
@@ -393,11 +515,11 @@ static void parse_hook(const char* p, int line, const Range* range, int nranges,
     Hook* h;
     char derived[MAX_NAME];
     if (nhooks == MAX_HOOKS) fail(line, "more than %d hooks", MAX_HOOKS);
-    if (nfamilies == spec_families) fail(line, "a hook comes after a family line, which names its family");
+    if (cur_family < 0) fail(line, "a hook comes after a family line, which names its family");
     h = &hooks[nhooks++];
     memset(h, 0, sizeof *h);
     h->line = line;
-    h->family = nfamilies - 1;
+    h->family = cur_family;
     h->range = *range;
     memcpy(h->range32, range, (size_t)nranges * sizeof *range);
     h->nrange32 = nranges;
@@ -475,14 +597,21 @@ static void parse_hook(const char* p, int line, const Range* range, int nranges,
 }
 
 static void parse_family(const char* p, int line) {
+    char name[MAX_NAME];
     int i;
-    if (nfamilies == MAX_FAMILIES) fail(line, "more than %d families", MAX_FAMILIES);
-    p = word(p, families[nfamilies], line, "family");
-    if (!is_identifier(families[nfamilies])) fail(line, "'%s' can't name a family", families[nfamilies]);
+    p = word(p, name, line, "family");
+    if (!is_identifier(name)) fail(line, "'%s' can't name a family", name);
     if (*skip_space(p)) fail(line, "unexpected text after the family");
-    for (i = 0; i < nfamilies; i++)
-        if (!strcmp(families[i], families[nfamilies])) fail(line, "family %s is named twice", families[i]);
-    nfamilies++;
+    for (i = spec_families; i < nfamilies; i++)
+        if (!strcmp(families[i], name)) fail(line, "family %s is named twice", families[i]);
+    for (i = 0; i < spec_families; i++)
+        if (!strcmp(families[i], name)) {
+            cur_family = i;
+            return;
+        }
+    if (nfamilies == MAX_FAMILIES) fail(line, "more than %d families", MAX_FAMILIES);
+    strcpy(families[nfamilies], name);
+    cur_family = nfamilies++;
 }
 
 static const char* parse_struct(const char* p, int line, const Range* range, int versioned) {
@@ -565,6 +694,10 @@ static void read_spec(const char* path) {
     spec_read[nspec_read].path = path;
     spec_read[nspec_read++].base = lines_read;
     spec_families = nfamilies;
+    cur_family = -1;
+    include_name[0] = 0;
+    include_line = 0;
+    ntypes = 0;
     while (fgets(buf, sizeof buf, f)) {
         const char* p = skip_space(buf);
         size_t n = strlen(buf);
@@ -600,7 +733,8 @@ static void read_spec(const char* path) {
         } else if (keyword(p, "route")) {
             if (versioned) fail(version_line, "@version goes before a hook or a struct");
         } else if (keyword(p, "include")) {
-            fail(line, "hookgen takes no include line: the types of a header are not in the Lisp table");
+            if (versioned) fail(version_line, "@version goes before a hook or a struct");
+            parse_include(p + 7, line);
         } else {
             fail(line, "expected a family, a hook, a struct, a route or a comment");
         }
@@ -831,15 +965,18 @@ int main(int argc, char** argv) {
             o = argv[++i];
         else if (!strcmp(argv[i], "--root") && i + 1 < argc)
             root = argv[++i];
+        else if (!strcmp(argv[i], "-I") && i + 1 < argc && ninclude_dirs < MAX_DIRS)
+            include_dirs[ninclude_dirs++] = argv[++i];
         else if (argv[i][0] != '-' && nspecs < MAX_SPECS)
             specs[nspecs++] = argv[i];
         else
             nspecs = 0, i = argc;
     }
     if (!o || !root || !nspecs) {
-        fprintf(stderr, "usage: hookgen --root DIR -o OUT.lisp SPEC...\n");
+        fprintf(stderr, "usage: hookgen --root DIR [-I DIR]... -o OUT.lisp SPEC...\n");
         return 2;
     }
+    if (ninclude_dirs < MAX_DIRS) include_dirs[ninclude_dirs++] = root;
     for (i = 0; i < nspecs; i++) {
         if (strlen(root) + strlen(specs[i]) + 2 > sizeof paths[i]) fail(0, "the path of %s is too long", specs[i]);
         sprintf(paths[i], "%s/%s", root, specs[i]);

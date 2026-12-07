@@ -9,7 +9,7 @@
 ;;;; perform all state derivation, draws, clears, copies, blits and sync.
 
 (defpackage :sys.nx.nvn
-  (:use :cl :core :lib :isa.a64 :isa.sm53)
+  (:use :cl :core :lib :isa.a64 :isa.sm53 :sys.horizon.nn)
   (:export
     ;; reset and counters (defs.lisp, emit.lisp)
     #:nvn-reset #:*nvn-refused* #:*nvn-words-written* #:*nvn-submits*
@@ -102,5 +102,5 @@
     #:nvn-event-builder-set-defaults #:nvn-event-builder-set-storage
     #:nvn-event-initialize #:nvn-event-finalize #:nvn-event-get-value #:nvn-event-signal
     #:nvn-cmd-signal-event #:nvn-cmd-wait-event
-    ;; loader / proc address dispatch (hooks.lisp)
-    #:+nvn-stub-base+ #:+nvn-trap-base+ #:nvn-bootstrap-loader #:nvn-device-get-proc-address #:nvn-trap))
+    ;; loader / proc address resolvers (hooks.lisp; dispatched through sys.horizon.nn)
+    #:nvn-bootstrap-loader #:nvn-device-get-proc-address))
