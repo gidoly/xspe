@@ -90,6 +90,8 @@
                   (:clmul :pclmul)
                   (:crypto :aes)
                   (:gf2p8 :vgf2p8)
+                  (:kmov :kmov)
+                  (:kop :kop)
                   (:mpsad :vmpsad)))
   :rows
   ((:alu (:x 1.5 0.375 1 "" :median-16))
@@ -156,4 +158,6 @@
    (:clmul (:x 4 1 1 "" :median-8) (:y 4 1 1 "" :median-8))
    (:crypto (:x 4 0.5 1 "" :median-8) (:y 4 0.5 1 "" :median-8))
    (:gf2p8 (:x 3 0.5 1 "" :median-6) (:y 3 0.5 1 "" :median-6))
+   (:kmov (:x 3 1 1 "" :median-5) (:y 3 1 1 "" :median-5))
+   (:kop (:x 1 0.5 1 "" :median-5) (:y 1 0.5 1 "" :median-5))
    (:mpsad (:x 4 2 2.5 "" :median-8) (:y 4 2 2.5 "" :median-8))))

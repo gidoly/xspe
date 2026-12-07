@@ -28,7 +28,7 @@ vpmaskmovd.m128.xmm.xmm vmaskst x: lat 1 rtp 6 uops 4 [AGU1 AGU2] u units 6001
 movbe.m64.r64 store x: lat 1 rtp 0.5 uops 1 [AGU1 AGU2] d units 501
 cpuid unpriced x: lat 18 rtp 12 uops 20 [ALU0 ALU1 ALU2 ALU3] e units 12018
 movsd unpriced x: lat 18 rtp 12 uops 20 [ALU0 ALU1 ALU2 ALU3] e units 12018
-coverage: 1762 of 2057 forms priced, 1639 of 1710 with semantics; 0 priced but lacking in znver4
+coverage: 1777 of 2072 forms priced, 1654 of 1725 with semantics; 0 priced but lacking in znver4
 alu: 225 forms, 31 mnemonics, added: bswap bt btc btr bts cbw cdq cdqe clc cmc cqo cwd cwde movsx movsxd movzx nop stc xchg
 lea: 3 forms, 1 mnemonics
 shift: 48 forms, 6 mnemonics, added: sal
@@ -95,11 +95,13 @@ vlzcnt: 1 forms, 1 mnemonics
 vgf2p8: 5 forms, 4 mnemonics
 pclmul: 2 forms, 2 mnemonics
 aes: 16 forms, 12 mnemonics, added: aesimc aeskeygenassist vaesimc vaeskeygenassist
+kop: 5 forms, 5 mnemonics, added: korw
+kmov: 10 forms, 5 mnemonics, added: vpmovb2m vpmovm2b
 vmpsad: 3 forms, 2 mnemonics
 vload: 6 forms, 4 mnemonics, added: lddqu movntdqa vlddqu vmovntdqa
 vstore: 9 forms, 6 mnemonics, added: movntdq movntpd movntps vmovntdq vmovntpd vmovntps
 vmaskld: 4 forms, 2 mnemonics, added: vpmaskmovq
 vmaskst: 6 forms, 4 mnemonics, added: maskmovdqu vmaskmovdqu vpmaskmovq
-mnemonics: 566 named by ucas, 223 added
+mnemonics: 573 named by ucas, 226 added
 unpriced with semantics: clac cld cli clui cmpsb cmpsw cmpsd cmpsq cmpxchg8b.m64 cmpxchg16b.m128 emms endbr64 fnclex fninit fldcw.m2byte fnstcw.m2byte fnstsw.m2byte fnstsw.ax jecxz.rel8 jrcxz.rel8 ldmxcsr.m32 leave leave~2 lodsb lodsw lodsd lodsq mfence movsb movsw movsd movsq popf popfq prefetcht0.m8 prefetcht1.m8 prefetcht2.m8 prefetchnta.m8 prefetchit0.m8 prefetchit1.m8 prefetchw.m8 pushf pushfq scasb scasw scasd scasq sfence stac std sti stmxcsr.m32 stosb stosw stosd stosq stui ud01.r32.r/m32 ud1.r32.r/m32 ud2 udb wait fwait wrpkru dpps.xmm.xmm/m128.imm8 sha1msg1.xmm.xmm/m128 vdpps.xmm.xmm.xmm/m128.imm8 vdpps.ymm.ymm.ymm/m256.imm8 vldmxcsr.m32 vstmxcsr.m32 vzeroupper
 [exit 0]

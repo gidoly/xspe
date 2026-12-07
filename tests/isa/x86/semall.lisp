@@ -28,6 +28,7 @@
       (setq d (logxor (ldb (byte 64 0) (* d 31)) (aref (x86-gprs cpu) i)
                       (ldb (byte 64 0) (aref (x86-xmm cpu) i)) (ldb (byte 64 64) (aref (x86-xmm cpu) i))
                       (ldb (byte 64 0) (aref (x86-ymmh cpu) i)) (ldb (byte 64 64) (aref (x86-ymmh cpu) i)))))
+    (dotimes (i 8) (setq d (logxor d (aref (x86-k cpu) i))))
     (list d (x86-cf cpu) (x86-pf cpu) (x86-af cpu) (x86-zf cpu) (x86-sf cpu) (x86-of cpu) (x86-fault cpu)
           (ldb (byte 64 0) (x86-mval cpu)))))
 

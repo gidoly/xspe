@@ -294,6 +294,7 @@
           (t
         (ecase class
           (gpr `(wrap ,width (reg gpr ,n)))
+          (kreg `(wrap ,width (reg k ,n)))
           (vec `(,(x86-mode-sym mode "X86-VREG") cpu ,n ,width))
           (sreg `(,(x86-mode-sym mode "X86-SREG") cpu ,n))
           ;; IN's port: WIDTH bits from the machine's port space at DX or the immediate (OUT's is not read)
@@ -321,6 +322,7 @@
           ;; a 32-bit write zero extends, an 8- or 16-bit one keeps the rest ([SDM] Vol. 1, 3.4.1.1; in
           ;; 32-bit mode a 32-bit write is the whole register)
           (gpr `(set-reg-ext gpr ,n ,width ,name ,(if (>= width 32) :zero :keep)))
+          (kreg `(set-reg-ext k ,n ,width ,name :zero))
           (vec `(,(x86-mode-sym mode "X86-SET-VREG") cpu ,n ,width ,name ,vex))
           (sreg `(,(x86-mode-sym mode "X86-SET-SREG") cpu ,n ,name))
           (port `(,(x86-mode-sym mode "X86-PORT-OUT") cpu ,width ,(if (eq role :fixed) `(wrap 16 (reg gpr ,n)) n) ,name))

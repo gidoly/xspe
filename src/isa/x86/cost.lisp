@@ -127,6 +127,8 @@
     (:pclmul pclmulqdq vpclmulqdq)
     (:aes aesenc aesenclast aesdec aesdeclast aesimc aeskeygenassist)
     (:vgf2p8 gf2p8affineqb gf2p8mulb)
+    (:kmov kmovw kmovd kmovq vpmovb2m vpmovm2b)
+    (:kop kandw korw kxorw kandnw knotw)
     (:vmpsad mpsadbw)
     (:vload lddqu movntdqa)
     (:vstore movntdq movntps movntpd)
@@ -211,7 +213,8 @@
   (let* ((f (if (x86-form-p form) form (find-x86-form form)))
          (class (x86-mnemonic-class (x86-mnemonic f)))
          (width (if (= (x86f-vlen f) 256) :y :x)))
-    (when (and class (x86-vector-class-p class) (not (find 'vec (x86f-operands f) :key #'third)))
+    (when (and class (x86-vector-class-p class)
+               (not (find-if (lambda (o) (member (third o) '(vec kreg))) (x86f-operands f))))
       (setq class nil))
     (values (and class (x86-refine-class class f)) width)))
 

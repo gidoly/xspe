@@ -161,7 +161,7 @@ operation**, not one ISA's classes, so that any CPU host can use it:
 | `crc` | CRC32 | `vextract`, `vinsert`, `vmovmsk`, `vtest` | VEXTR, VINSR, VMOVMSK, VTEST |
 | `libm` (a call to a sequence) | LIBM | `vwiden`, `vhadd`, `vsad`, `vcvt`, `vbitcnt` | VPMOVX, VHADD, VSAD, VCVT; VPOPCNT, VLZCNT |
 | `cvt-i2f`, `cvt-f2i` | CVTI2F, CVTF2I | `vload`, `vstore`, `vmaskload`, `vmaskstore` | VLOAD, VSTORE, VMASKLD, VMASKST |
-| `mov-f2i`, `mov-i2f` | MOVX2G, MOVG2X | `clmul`, `crypto`, `gf2p8`, `mpsad` | PCLMUL, AES, VGF2P8, VMPSAD |
+| `mov-f2i`, `mov-i2f` | MOVX2G, MOVG2X | `clmul`, `crypto`, `gf2p8`, `kmov`, `kop`, `mpsad` | PCLMUL, AES, VGF2P8, KMOV, KOP, VMPSAD |
 
 Where ucas's own x86 prelude (`model_text()` in its `src/x86data.c`) prices
 one of its ISA-neutral classes by an x86 class, the kind takes that class

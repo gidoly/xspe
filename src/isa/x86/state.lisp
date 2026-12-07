@@ -21,6 +21,8 @@
    :type (simple-array (unsigned-byte 128) (16)))
   (ymmh (make-array 16 :element-type '(unsigned-byte 128) :initial-element 0)
    :type (simple-array (unsigned-byte 128) (16)))
+  (k (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (8)))
   (rflags 2 :type u64)                            ; bit 1 is reserved and reads 1 ([SDM] Vol. 1, 3.4.3)
   (mxcsr #x1F80 :type u32)                        ; SSE/AVX control and status (fp.lisp): at reset
   ;; the x87 FPU's control, status and tag words ([SDM] Vol. 1, 8.1.5, 8.1.3, 8.1.7), as FNINIT sets them
@@ -43,6 +45,7 @@
   (gpr :count 16 :width 64 :role :gpr :slot x86-gprs)
   (xmm :count 16 :width 128 :slot x86-xmm)
   (ymmh :count 16 :width 128 :slot x86-ymmh :doc "bits 255-128 of ymm n")
+  (k :count 8 :width 64 :slot x86-k :doc "AVX-512 opmask registers k0-k7")
   (rflags :width 64 :role :flags :fields ((cf 0) (pf 2) (af 4) (zf 6) (sf 7) (df 10) (of 11)))
   (mxcsr :width 32 :fields ((ie 0) (de 1) (ze 2) (oe 3) (ue 4) (pe 5) (daz 6)
                             (im 7) (dm 8) (zm 9) (om 10) (um 11) (pm 12) (rc 13 2) (ftz 15)))

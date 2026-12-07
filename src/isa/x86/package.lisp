@@ -5,7 +5,7 @@
   (:use :cl :core)
   (:export
     ;; the state
-    #:x86 #:make-x86 #:x86-gprs #:x86-xmm #:x86-ymmh #:x86-rflags #:x86-cf #:x86-pf #:x86-af #:x86-zf #:x86-sf #:x86-of
+    #:x86 #:make-x86 #:x86-gprs #:x86-xmm #:x86-ymmh #:x86-k #:x86-rflags #:x86-cf #:x86-pf #:x86-af #:x86-zf #:x86-sf #:x86-of
     #:x86-flag #:x86-set-flag
     #:x86-mxcsr #:x86-fcw #:x86-fsw #:x86-ftw #:x86-fault #:x86-mval #:x86-reg #:x86-set-reg #:x86-vreg #:x86-set-vreg
     ;; the forms

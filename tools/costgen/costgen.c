@@ -454,6 +454,8 @@ static const struct {
 	{"clmul", {XC_PCLMUL}},				/* carry-less multiply */
 	{"crypto", {XC_AES}},				/* an AES round */
 	{"gf2p8", {XC_VGF2P8}},
+	{"kmov", {XC_KMOV}},
+	{"kop", {XC_KOP}},
 	{"mpsad", {XC_VMPSAD}},
 };
 
