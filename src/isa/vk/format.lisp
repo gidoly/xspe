@@ -95,12 +95,40 @@
   (defun vk-format-kind (numeric)
     (intern (string-upcase numeric) :isa.vk))
 
+  (defun vk-format-codec (plist)
+    "the codec spec (name block channels) if PLIST is a block-compressed or shared-exponent format, or nil"
+    (let* ((comp (getf plist :compressed))
+           (cls (getf plist :class))
+           (comps (getf plist :components))
+           (packed (getf plist :packed))
+           (num (third (first comps)))
+           (chans (mapcar (lambda (c d)
+                            (if (find c comps :key #'first :test #'string=)
+                                (intern c :isa.vk) d))
+                          '("R" "G" "B" "A") '(0 0 0 1))))
+      (cond ((and comp (member comp '("BC" "ASTC LDR") :test #'string=))
+             (let ((ext (getf plist :extent)))
+               (list (cond ((and (string= cls "BC4") (string= num "SNORM")) "BC4_SNORM")
+                           ((and (string= cls "BC5") (string= num "SNORM")) "BC5_SNORM")
+                           ((string= cls "BC6H") (if (string= num "SFLOAT") "BC6H_SF16" "BC6H_UF16"))
+                           (t cls))
+                     (list (first ext) (second ext) (getf plist :block-size))
+                     chans)))
+            ((and packed (= (getf plist :texels 0) 1)
+                  (let ((sum (reduce #'+ (mapcar #'second comps))))
+                    (and (< sum packed) (= (length comps) 3)
+                         (every (lambda (c) (string= (third c) "UFLOAT")) comps))))
+             (list (format nil "E~D~{~A~D~}" (- packed (reduce #'+ (mapcar #'second comps)))
+                           (mapcan (lambda (c) (list (first c) (second c))) comps))
+                   (list 1 1 (getf plist :block-size))
+                   chans)))))
+
   (defun vk-format-words (name plist)
     "the words of a registry format as the core describes them, or nil to leave it out"
     (let* ((comps (getf plist :components))
            (packed (getf plist :packed))
            (field (lambda (c) (list (intern (first c) :isa.vk) (second c) (vk-format-kind (third c))))))
-      (cond ((or (getf plist :chroma) (some #'fourth comps) (search "E5B9G9R9" name)) nil)
+      (cond ((or (getf plist :chroma) (some #'fourth comps) (vk-format-codec plist)) nil)
             ((string= name "VK_FORMAT_D24_UNORM_S8_UINT")
              (list (list 32 (list (intern "X" :isa.vk) 8 'unorm) (list (intern "D" :isa.vk) 24 'unorm))))
             ((string= name "VK_FORMAT_D32_SFLOAT_S8_UINT")
@@ -116,47 +144,26 @@
              (mapcar (lambda (c) (list (second c) (funcall field c))) comps))
             (t nil))))
 
-  (defun vk-codec-name (plist)
-    "the canonical codec string of a compressed registry format, distinguishing signed/unsigned and float variants"
-    (let* ((cls (getf plist :class))
-           (num (third (first (getf plist :components)))))
-      (cond ((and (string= cls "BC4") (string= num "SNORM")) "BC4_SNORM")
-            ((and (string= cls "BC5") (string= num "SNORM")) "BC5_SNORM")
-            ((string= cls "BC6H") (if (string= num "SFLOAT") "BC6H_SF16" "BC6H_UF16"))
-            (t cls))))
-
   (defun vk-register-formats ()
     "every usable registry format as a host texel format"
     (dolist (f *vk-formats*)
       (let* ((name (car f)) (plist (cdr f)) (code (vk-find-value name nil))
+             (codec (vk-format-codec plist))
              (features (remove-if-not (lambda (k) (vk-format-feature-p name k))
                                       '(:sampled :filter :compare :color :blend :depth :transfer-dst
                                         :transfer-src :vertex))))
         (when code
-          (cond ((and (getf plist :compressed)
-                      (member (getf plist :compressed) '("BC" "ASTC LDR") :test #'string=))
-                 (let ((ext (getf plist :extent)))
-                   (texfmt-register :name name :code code :host t :codec (vk-codec-name plist)
-                                    :block (list (first ext) (second ext) (getf plist :block-size))
-                                    :channels (mapcar (lambda (c d)
-                                                        (if (find c (getf plist :components) :key #'first
-                                                                                             :test #'string=)
-                                                            (intern c :isa.vk) d))
-                                                      '("R" "G" "B" "A") '(0 0 0 1))
-                                    :props (list :features features))))
-                ((string= name "VK_FORMAT_E5B9G9R9_UFLOAT_PACK32")
-                 (texfmt-register :name name :code code :host t :codec "E5B9G9R9"
-                                  :block '(1 1 4) :channels (list (intern "R" :isa.vk) (intern "G" :isa.vk)
-                                                                  (intern "B" :isa.vk) 1)
-                                  :props (list :features features)))
-                (t
-                 (let ((words (vk-format-words name plist)))
-                   (when words
-                     (texfmt-register :name name :code code :host t :words words
-                                      :props (list :features features
-                                                   :stencil (and (find "S" (getf plist :components)
-                                                                       :key #'first :test #'string=)
-                                                                 t)))))))))))
+          (if codec
+              (texfmt-register :name name :code code :host t :codec (first codec)
+                               :block (second codec) :channels (third codec)
+                               :props (list :features features))
+              (let ((words (vk-format-words name plist)))
+                (when words
+                  (texfmt-register :name name :code code :host t :words words
+                                   :props (list :features features
+                                                :stencil (and (find "S" (getf plist :components)
+                                                                    :key #'first :test #'string=)
+                                                              t))))))))))
 
   (vk-register-formats)
 
