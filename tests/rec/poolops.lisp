@@ -18,7 +18,7 @@
 
 ;; forms no plan uses yet, each as a tile of its own operands: a store's
 ;; written r/m is never the pool, and of a three-operand form only the r/m is
-(dolist (op '(isa.x86::movdqa.xmm/m128.xmm isa.x86::vpaddb.xmm.xmm.xmm/m128))
+(dolist (op '(isa.x86::movdqa.xmm/m128.xmm isa.x86::vpaddb.xmm.xmm.xmm/m128 isa.x86::vpermi2b.xmm.xmm.xmm/m128))
   (let* ((params (mapcar #'first (x86f-operands (find-x86-form op))))
          (isel::*x86-plan-tiles* (list (cons op (list :op op :params params)))))
     (format t "~(~A~): from the pool~{ ~A~}~%" op

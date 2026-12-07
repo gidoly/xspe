@@ -81,6 +81,8 @@
 ;; an EVEX vector form with an immediate (avx512vl.lisp)
 (emits "vpternlogd xmm1, xmm2, xmm3, 0xca" vpternlogd.xmm.xmm.xmm/m128.imm8 1 3 2 #xCA #x62 #xF3 #x6D #x08 #x25 #xCB #xCA)
 (emits "vpternlogd xmm9, xmm10, xmm3, 0x96" vpternlogd.xmm.xmm.xmm/m128.imm8 9 3 10 #x96 #x62 #x73 #x2D #x08 #x25 #xCB #x96)
+(emits "vpermi2b xmm0, xmm1, xmm2" vpermi2b.xmm.xmm.xmm/m128 0 2 1 0 #x62 #xF2 #x75 #x08 #x75 #xC2)
+(emits "vpermi2b xmm7, xmm8, xmm15" vpermi2b.xmm.xmm.xmm/m128 7 15 8 0 #x62 #xD2 #x3D #x08 #x75 #xFF)
 (emits-mem "add [rax], rcx" add.r/m64.r64 1 0 16 1 0 0 0 #x48 #x01 #x08)
 (emits-mem "add [rsp + 8], rcx" add.r/m64.r64 1 4 16 1 8 0 0 #x48 #x01 #x4C #x24 #x08)
 (emits-mem "add [rbp], rcx" add.r/m64.r64 1 5 16 1 0 0 0 #x48 #x01 #x4D #x00)
@@ -90,6 +92,10 @@
 (emits-mem "vpaddd ymm0, ymm1, [rax + 8*rbx - 8]" vpaddd.ymm.ymm.ymm/m256 0 0 3 8 -8 1 0
            #xC5 #xF5 #xFE #x44 #xD8 #xF8)
 (emits-mem "movbe eax, [rcx]" movbe.r32.m32 0 1 16 1 0 0 0 #x0F #x38 #xF0 #x01)
+(emits-mem "vpermi2b xmm9, xmm2, [r12 + 32]" vpermi2b.xmm.xmm.xmm/m128 9 12 16 1 32 2 0
+           #x62 #x52 #x6D #x08 #x75 #x8C #x24 #x20 #x00 #x00 #x00)
+(emits-mem "vpermi2b xmm15, xmm7, [rip + 0x1234]" vpermi2b.xmm.xmm.xmm/m128 15 16 16 1 #x1234 7 0
+           #x62 #x72 #x45 #x08 #x75 #x3D #x34 #x12 #x00 #x00)
 
 ;;; the decoder takes no EVEX instruction a form does not model: an opmask,
 ;;; zeroing, a register 16-31 (R', V', X), a reserved bit set otherwise, no
