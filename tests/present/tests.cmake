@@ -48,7 +48,11 @@ if(present_rsx)
     xspe_eval_test(present_cache ${present_lisp_pinned} ${present_t}/cache.lisp)
 endif()
 
-find_library(XSPE_VULKAN_LIB vulkan)
+if(WIN32)
+    find_library(XSPE_VULKAN_LIB NAMES vulkan-1 vulkan HINTS "$ENV{VULKAN_SDK}/Lib")
+else()
+    find_library(XSPE_VULKAN_LIB vulkan)
+endif()
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
     add_test(NAME present_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
