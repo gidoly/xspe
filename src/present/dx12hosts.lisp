@@ -1,0 +1,212 @@
+;;;; dx12hosts.lisp - Direct3D 12 presenter device-layer defhosts (tools/ctil/resolute/dx12/dx12.h).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Each defhost matches tools/ctil/resolute/dx12/dx12.h 1:1. Reference bodies
+;;;; record calls into *PRESENT-DX12-TRACE* and maintain a deterministic software
+;;;; image/upload store for ECL and ctil --eval tests without hardware.
+
+(in-package :present)
+
+(defvar *present-dx12-trace* nil
+  "When non-nil (or :ON), a list accumulating traced host_dx12p_* calls (newest first).")
+
+(defvar *present-dx12-open* 0)
+(defvar *present-dx12-width* 0)
+(defvar *present-dx12-height* 0)
+(defvar *present-dx12-next-img* 1)
+(defvar *present-dx12-upload* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
+
+(defun present-dx12-trace-reset (&optional trace)
+  (setq *present-dx12-trace* (if trace (list :start) nil)
+        *present-dx12-open* 0
+        *present-dx12-width* 0
+        *present-dx12-height* 0
+        *present-dx12-next-img* 1)
+  (fill *present-dx12-upload* 0)
+  nil)
+
+(defun dx12p-trace (name &rest args)
+  (when *present-dx12-trace*
+    (push (cons name args) *present-dx12-trace*))
+  nil)
+
+(defhost host-dx12p-open ((width u32) (height u32) (mode u32)) s32
+  (dx12p-trace "open" width height mode)
+  (if (= (logand mode 3) 1)
+      -5
+      (progn
+        (setq *present-dx12-open* 1
+              *present-dx12-width* width
+              *present-dx12-height* height)
+        0)))
+
+(defhost host-dx12p-close () nil
+  (dx12p-trace "close")
+  (setq *present-dx12-open* 0)
+  nil)
+
+(defhost host-dx12p-device () u64 #x1001)
+(defhost host-dx12p-queue () u64 #x1002)
+(defhost host-dx12p-root-signature () u64 #x1003)
+(defhost host-dx12p-srv-heap () u64 #x1004)
+(defhost host-dx12p-sampler-heap () u64 #x1005)
+(defhost host-dx12p-rtv-heap () u64 #x1006)
+(defhost host-dx12p-dsv-heap () u64 #x1007)
+
+(defhost host-dx12p-debug-errors () s32 0)
+(defhost host-dx12p-poll () s32 0)
+
+(defhost host-dx12p-title ((c u32)) nil
+  (declare (ignore c))
+  nil)
+
+(defhost host-dx12p-title-fact ((which u32)) nil
+  (declare (ignore which))
+  nil)
+
+(defhost host-dx12p-video-mode ((width u32) (height u32)) nil
+  (dx12p-trace "video-mode" width height)
+  nil)
+
+(defhost host-dx12p-surface-size () u32
+  (logior (logand *present-dx12-width* #xFFFF)
+          (ash (logand *present-dx12-height* #xFFFF) 16)))
+
+(defhost host-dx12p-show-rect ((x u32) (y u32) (w u32) (h u32)) nil
+  (dx12p-trace "show-rect" x y w h)
+  nil)
+
+(defhost host-dx12p-image ((width u32) (height u32) (format u32)) u32
+  (let ((id *present-dx12-next-img*))
+    (incf *present-dx12-next-img*)
+    (dx12p-trace "image" id width height format)
+    id))
+
+(defhost host-dx12p-image-view ((image u32)) u64
+  (+ #x20000 (* image #x100)))
+
+(defhost host-dx12p-image-srv-cpu ((image u32)) u64
+  (+ #x30000 (* image #x100)))
+
+(defhost host-dx12p-image-srv-gpu ((image u32)) u64
+  (+ #x40000 (* image #x100)))
+
+(defhost host-dx12p-texture ((width u32) (height u32) (depth u32) (layers u32) (levels u32) (format u32) (flags u32)) u32
+  (let ((id *present-dx12-next-img*))
+    (incf *present-dx12-next-img*)
+    (dx12p-trace "texture" id width height depth layers levels format flags)
+    id))
+
+(defhost host-dx12p-image-handle ((image u32)) u64
+  (+ #x50000 (* image #x100)))
+
+(defhost host-dx12p-image-free ((image u32)) nil
+  (dx12p-trace "image-free" image)
+  nil)
+
+(defhost host-dx12p-image-use ((image u32) (use u32)) nil
+  (dx12p-trace "image-use" image use)
+  nil)
+
+(defhost host-dx12p-texture-copy ((image u32) (level u32) (layer u32) (width u32) (height u32) (depth u32) (offset u32))
+    nil
+  (dx12p-trace "texture-copy" image level layer width height depth offset)
+  nil)
+
+(defhost host-dx12p-upload-buffer ((k u32)) u64
+  (declare (ignore k))
+  #x60000)
+
+(defhost host-dx12p-upload-gpu-va ((offset u32)) u64
+  (+ #x10000000 offset))
+
+(defhost host-dx12p-upload-size () u32 (* 64 1024 1024))
+(defhost host-dx12p-upload-chunk () u32 (* 32 1024 1024))
+(defhost host-dx12p-in-flight () u32 2)
+
+(defhost host-dx12p-put8 ((offset u32) (value u32)) nil
+  (when (< offset (length *present-dx12-upload*))
+    (setf (aref *present-dx12-upload* offset) (logand value #xFF)))
+  nil)
+
+(defhost host-dx12p-put16 ((offset u32) (value u32)) nil
+  (when (< (+ offset 1) (length *present-dx12-upload*))
+    (setf (aref *present-dx12-upload* offset) (ldb (byte 8 0) value)
+          (aref *present-dx12-upload* (+ offset 1)) (ldb (byte 8 8) value)))
+  nil)
+
+(defhost host-dx12p-put32 ((offset u32) (value u32)) nil
+  (when (< (+ offset 3) (length *present-dx12-upload*))
+    (setf (aref *present-dx12-upload* offset) (ldb (byte 8 0) value)
+          (aref *present-dx12-upload* (+ offset 1)) (ldb (byte 8 8) value)
+          (aref *present-dx12-upload* (+ offset 2)) (ldb (byte 8 16) value)
+          (aref *present-dx12-upload* (+ offset 3)) (ldb (byte 8 24) value)))
+  nil)
+
+(defhost host-dx12p-get ((offset u32) (bytes u32)) u32
+  (declare (ignore offset bytes))
+  0)
+
+(defhost host-dx12p-put-bytes ((offset u32) (src (simple-array (unsigned-byte 8) (65536))) (bytes u32)) nil
+  (let ((n (min bytes (max 0 (- (length *present-dx12-upload*) offset)))))
+    (dotimes (i n)
+      (setf (aref *present-dx12-upload* (+ offset i)) (aref src i))))
+  nil)
+
+(defhost host-dx12p-put-constants ((offset u32) (words (simple-array (unsigned-byte 32) (1872))) (bytes u32)) nil
+  (declare (ignore offset words bytes))
+  nil)
+
+(defhost host-dx12p-frame-begin () u64
+  (dx12p-trace "frame-begin")
+  #x9001)
+
+(defhost host-dx12p-pass-barrier () nil
+  (dx12p-trace "pass-barrier")
+  nil)
+
+(defhost host-dx12p-frame-end ((image u32)) s32
+  (dx12p-trace "frame-end" image)
+  0)
+
+(defhost host-dx12p-wait () nil
+  (dx12p-trace "wait")
+  nil)
+
+(defhost host-dx12p-flush () nil
+  (dx12p-trace "flush")
+  nil)
+
+(defhost host-dx12p-read-image ((image u32) (width u32) (height u32) (offset u32) (texel-bytes u32)) s32
+  (dx12p-trace "read-image" image width height offset texel-bytes)
+  0)
+
+(defhost host-dx12p-pixel ((x u32) (y u32)) u32
+  (declare (ignore x y))
+  0)
+
+(defhost host-dx12p-dump ((path string)) s32
+  (dx12p-trace "dump" path)
+  0)
+
+(defhost host-dx12p-format-features ((format u32)) u32
+  (declare (ignore format))
+  #x1F)
+
+(defhost host-dx12p-say-depth-formats () nil nil)
+(defhost host-dx12p-shade-debug () u32 0)
+
+(defhost host-dx12p-say ((s string)) nil
+  (declare (ignore s))
+  nil)
+
+;; Run-layer title compatibility (src/run/machine.lisp)
+(defun host-vkp-title (c)
+  (declare (type u32 c))
+  (host-dx12p-title c)
+  nil)
+
+(defun host-vkp-title-fact (which)
+  (declare (type u32 which))
+  (host-dx12p-title-fact which)
+  nil)

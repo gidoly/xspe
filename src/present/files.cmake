@@ -49,12 +49,20 @@ set(XSPE_PRESENT_PC
     ${CMAKE_CURRENT_LIST_DIR}/pcframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pcraster.lisp
     ${CMAKE_CURRENT_LIST_DIR}/texcache.lisp)
+# on Direct3D 12 (XSPE_GPU=dx12): dedicated presenter over dx12/dxil and tools/ctil/resolute/dx12
+set(XSPE_PRESENT_DX12
+    ${CMAKE_CURRENT_LIST_DIR}/dx12pkg.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/dx12hosts.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/dx12shader.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/dx12frame.lisp)
 if(XSPE_GPU STREQUAL "voodoo")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_VD})
 elseif(XSPE_GPU STREQUAL "sgx")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_SG})
 elseif(XSPE_GPU STREQUAL "pica")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_PC})
+elseif(XSPE_GPU STREQUAL "dx12")
+    list(APPEND XSPE_LISP ${XSPE_PRESENT_DX12})
 else()
     list(APPEND XSPE_LISP ${XSPE_PRESENT_VK})
 endif()

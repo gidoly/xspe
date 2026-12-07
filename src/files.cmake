@@ -5,8 +5,8 @@
 # (appending to XSPE_LISP); core comes first.
 set(XSPE_MACHINE ps3 CACHE STRING "the machine: src/sys/<machine>")
 set(XSPE_HOST x86 CACHE STRING "the CPU host ISA: src/isa/<host>")
-set(XSPE_GPU vk CACHE STRING "the GPU host: vk (Vulkan + SPIR-V), vk-cuda (Vulkan + SPIR-V + CUDA), cuda (CUDA standalone, emulated ROPs), vk-cuda-rop (Vulkan + CUDA only, emulated ROPs), voodoo (a 3dfx Voodoo), sgx (the Vita's SGX: SceGxm and USSE) or pica (the 3DS's PICA200)")
-set_property(CACHE XSPE_GPU PROPERTY STRINGS vk vk-cuda cuda vk-cuda-rop voodoo sgx pica)
+set(XSPE_GPU vk CACHE STRING "the GPU host: vk (Vulkan + SPIR-V), vk-cuda (Vulkan + SPIR-V + CUDA), cuda (CUDA standalone, emulated ROPs), vk-cuda-rop (Vulkan + CUDA only, emulated ROPs), voodoo (a 3dfx Voodoo), sgx (the Vita's SGX: SceGxm and USSE), pica (the 3DS's PICA200) or dx12 (Direct3D 12 + DXIL)")
+set_property(CACHE XSPE_GPU PROPERTY STRINGS vk vk-cuda cuda vk-cuda-rop voodoo sgx pica dx12)
 if(NOT EXISTS ${CMAKE_CURRENT_LIST_DIR}/sys/${XSPE_MACHINE}/machine.cmake)
     message(FATAL_ERROR "XSPE_MACHINE=${XSPE_MACHINE}: no src/sys/${XSPE_MACHINE}/machine.cmake")
 endif()
@@ -33,8 +33,10 @@ elseif(XSPE_GPU STREQUAL "sgx")
     set(XSPE_GPU_ISAS usse gxm)
 elseif(XSPE_GPU STREQUAL "pica")
     set(XSPE_GPU_ISAS pica)
+elseif(XSPE_GPU STREQUAL "dx12")
+    set(XSPE_GPU_ISAS dx12 dxil)
 else()
-    message(FATAL_ERROR "XSPE_GPU=${XSPE_GPU}: vk, vk-cuda, cuda, vk-cuda-rop, voodoo, sgx or pica")
+    message(FATAL_ERROR "XSPE_GPU=${XSPE_GPU}: vk, vk-cuda, cuda, vk-cuda-rop, voodoo, sgx, pica or dx12")
 endif()
 
 set(XSPE_LISP

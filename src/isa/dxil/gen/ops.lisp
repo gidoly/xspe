@@ -46,6 +46,7 @@
   (defconstant +type-integer+         7)
   (defconstant +type-pointer+         8)
   (defconstant +type-half+            10)
+  (defconstant +type-array+           11)
   (defconstant +type-metadata+        16)
   (defconstant +type-struct-anon+     18)
   (defconstant +type-struct-name+     19)
@@ -58,6 +59,7 @@
   (defconstant +cst-undef+            3)
   (defconstant +cst-integer+          4)
   (defconstant +cst-float+            6)
+  (defconstant +cst-data+             22)
 
   ;; Function block record codes
   (defconstant +func-declareblocks+   1)
@@ -141,6 +143,8 @@
   (defconstant +icmp-sle+             41)
 
   ;; DXIL dx.op.* opcodes ([DXILSPEC] DxilConstants.h CoreOps::OpCode)
+  (defconstant +dxop-loadinput+       4)
+  (defconstant +dxop-storeoutput+     5)
   (defconstant +dxop-fabs+            6)
   (defconstant +dxop-isnan+           8)
   (defconstant +dxop-isinf+           9)

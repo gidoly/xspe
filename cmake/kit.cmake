@@ -47,6 +47,12 @@ elseif(XSPE_GPU STREQUAL "mtl")
     endif()
     set(xspe_gpu_resolutes metal)
     set(xspe_dos_gpu_resolutes "")
+elseif(XSPE_GPU STREQUAL "dx12")
+    if(NOT WIN32)
+        message(FATAL_ERROR "XSPE_GPU=dx12 requires Windows")
+    endif()
+    set(xspe_gpu_resolutes dx12)
+    set(xspe_dos_gpu_resolutes "")
 else()
     set(xspe_gpu_resolutes vulkan)
     set(xspe_dos_gpu_resolutes ,vulkan)
@@ -54,6 +60,8 @@ endif()
 if(XSPE_PLATFORM STREQUAL "dos")
     include(${PROJECT_SOURCE_DIR}/cmake/dosplat.cmake)
     set(xspe_resolutes dos${xspe_dos_gpu_resolutes})
+elseif(WIN32 AND XSPE_GPU STREQUAL "dx12")
+    set(xspe_resolutes win32,${xspe_gpu_resolutes})
 else()
     set(xspe_resolutes unix,${xspe_gpu_resolutes})
 endif()
@@ -61,7 +69,7 @@ endif()
 if(XSPE_HOST_MISSING)
     # src/files.cmake warned what the host lacks
     message(STATUS "XSPE_HOST=${XSPE_HOST} is incomplete: the emulator binary is not built")
-elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUAL "pica" OR (XSPE_GPU STREQUAL "mtl" AND APPLE) OR NOT XSPE_WITH_VULKAN OR (XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB))
+elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUAL "pica" OR XSPE_GPU STREQUAL "dx12" OR (XSPE_GPU STREQUAL "mtl" AND APPLE) OR NOT XSPE_WITH_VULKAN OR (XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB))
     set(kit_c ${CMAKE_BINARY_DIR}/${XSPE_PREFIX}.c)
     set(kit_lisp ${XSPE_LISP})
     # the PPU -> x86-64 plans, searched once per change of what they depend on
@@ -193,6 +201,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         set(xspe_gpu_rt ${xspe_rt}/metal/metal.m ${xspe_rt}/metal/present.m)
         set_source_files_properties(${xspe_rt}/metal/metal.m ${xspe_rt}/metal/present.m
             PROPERTIES COMPILE_OPTIONS "-fno-objc-arc")
+    elseif(XSPE_GPU STREQUAL "dx12")
+        set(xspe_gpu_rt ${xspe_rt}/dx12/dx12.c ${xspe_rt}/dx12/present.c)
     elseif(XSPE_WITH_VULKAN)
         set(xspe_gpu_rt ${xspe_rt}/vulkan/vulkan.c ${xspe_rt}/vulkan/present.c)
     else()
@@ -201,7 +211,12 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     if(XSPE_VOODOO_GPU AND NOT XSPE_GPU STREQUAL "voodoo")
         list(APPEND xspe_gpu_rt ${xspe_rt}/voodoo/voodoo.c)
     endif()
-    add_executable(${XSPE_PREFIX} ${kit_c} ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_gpu_rt})
+    if(WIN32 AND XSPE_GPU STREQUAL "dx12")
+        set(xspe_os_rt ${xspe_rt}/win32/win32.c)
+    else()
+        set(xspe_os_rt ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c)
+    endif()
+    add_executable(${XSPE_PREFIX} ${kit_c} ${xspe_os_rt} ${xspe_gpu_rt})
     # Through ccache (cmake/ccache.cmake), kit.c's compile names no path outside the build tree: the resolutes'
     # headers by a link in the tree, so that the object is the same compilation in every tree whose kit.c
     # and headers hold the same bytes, and a tree takes the one another tree compiled
@@ -221,15 +236,16 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         "-Wno-unused-variable;-Wno-unused-label;-Wno-unused-parameter;-Wno-unused-function;-Wno-unused-but-set-variable")
     target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_PREFIX=${XSPE_PREFIX}
         "CTIL_ENV_PREFIX=\"${xspe_env_prefix}_\"")
-    target_include_directories(${XSPE_PREFIX} PRIVATE ${xspe_rt_inc}/common ${xspe_rt_inc}/unix ${xspe_rt_inc}/vulkan
-        ${xspe_rt_inc}/metal ${xspe_rt_inc}/voodoo ${xspe_rt_inc}/screen ${xspe_rt_inc}/pica ${XSPE_GEN_DIR})
+    target_include_directories(${XSPE_PREFIX} PRIVATE ${xspe_rt_inc}/common ${xspe_rt_inc}/unix ${xspe_rt_inc}/win32
+        ${xspe_rt_inc}/vulkan ${xspe_rt_inc}/dx12 ${xspe_rt_inc}/metal ${xspe_rt_inc}/voodoo ${xspe_rt_inc}/screen
+        ${xspe_rt_inc}/pica ${XSPE_GEN_DIR})
     # the checkout's commit for the window's title, looked up at each build (cmake/commit.cmake)
     add_custom_target(${XSPE_PREFIX}_commit
         COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${XSPE_GEN_DIR}/xspe_commit.h
             -P ${PROJECT_SOURCE_DIR}/cmake/commit.cmake
         BYPRODUCTS ${XSPE_GEN_DIR}/xspe_commit.h VERBATIM)
     add_dependencies(${XSPE_PREFIX} ${XSPE_PREFIX}_commit)
-    if(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUAL "pica" OR XSPE_GPU STREQUAL "mtl")
+    if(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUAL "pica" OR XSPE_GPU STREQUAL "mtl" OR XSPE_GPU STREQUAL "dx12")
         # the window without a Vulkan surface (tools/ctil/resolute/sdl3/sdl3.c)
         target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_SDL3_NO_VULKAN)
         if(XSPE_GPU STREQUAL "mtl")
@@ -259,6 +275,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             target_link_libraries(${XSPE_PREFIX} PRIVATE "-framework Metal" "-framework QuartzCore"
                 "-framework Foundation" "-framework AppKit")
         endif()
+    elseif(XSPE_GPU STREQUAL "dx12")
+        target_link_libraries(${XSPE_PREFIX} PRIVATE d3d12 dxgi dxguid)
     elseif(XSPE_WITH_VULKAN AND NOT XSPE_GPU STREQUAL "voodoo" AND NOT XSPE_GPU STREQUAL "sgx" AND NOT XSPE_GPU STREQUAL "pica")
         target_link_libraries(${XSPE_PREFIX} PRIVATE ${XSPE_VULKAN_LIB})
     endif()

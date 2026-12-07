@@ -90,6 +90,191 @@ uint32_t CTIL_N(host_dx12_on)(uint32_t key)
 	return 1;
 }
 
+/* ---- DXIL runtime in-place signing via dxil.dll IDxcValidator ------------------------------ */
+
+typedef HRESULT (__stdcall *Dx12DxcCreateInstanceProc)(const GUID *rclsid, const GUID *riid, void **ppv);
+
+static const GUID DX12_CLSID_DxcValidator = {
+	0x8ca3e215u, 0xf728u, 0x4cf3u, { 0x8cu, 0xddu, 0x88u, 0xafu, 0x91u, 0x75u, 0x87u, 0xa1u }
+};
+static const GUID DX12_IID_IDxcValidator = {
+	0xA6E82BD2u, 0x1FD7u, 0x4826u, { 0x98u, 0x11u, 0x28u, 0x57u, 0xE7u, 0x97u, 0xF4u, 0x9Au }
+};
+static const GUID DX12_IID_IDxcBlob = {
+	0x8BA5FB08u, 0x5195u, 0x40e2u, { 0xACu, 0x58u, 0x0Du, 0x98u, 0x9Cu, 0x3Au, 0x01u, 0x02u }
+};
+
+typedef struct Dx12DxilBlob Dx12DxilBlob;
+typedef struct Dx12DxilBlobVtbl {
+	HRESULT (__stdcall *QueryInterface)(Dx12DxilBlob *self, const GUID *riid, void **ppv);
+	ULONG (__stdcall *AddRef)(Dx12DxilBlob *self);
+	ULONG (__stdcall *Release)(Dx12DxilBlob *self);
+	void *(__stdcall *GetBufferPointer)(Dx12DxilBlob *self);
+	SIZE_T (__stdcall *GetBufferSize)(Dx12DxilBlob *self);
+} Dx12DxilBlobVtbl;
+struct Dx12DxilBlob {
+	Dx12DxilBlobVtbl *vtbl;
+	void *data;
+	SIZE_T size;
+};
+
+static HRESULT __stdcall dx12_blob_qi(Dx12DxilBlob *self, const GUID *riid, void **ppv)
+{
+	if (memcmp(riid, &DX12_IID_IDxcBlob, sizeof(GUID)) == 0) {
+		*ppv = self;
+		return S_OK;
+	}
+	*ppv = NULL;
+	return E_NOINTERFACE;
+}
+static ULONG __stdcall dx12_blob_addref(Dx12DxilBlob *self) { (void)self; return 1; }
+static ULONG __stdcall dx12_blob_release(Dx12DxilBlob *self) { (void)self; return 1; }
+static void *__stdcall dx12_blob_ptr(Dx12DxilBlob *self) { return self->data; }
+static SIZE_T __stdcall dx12_blob_sz(Dx12DxilBlob *self) { return self->size; }
+static Dx12DxilBlobVtbl g_dx12_blob_vtbl = {
+	dx12_blob_qi, dx12_blob_addref, dx12_blob_release, dx12_blob_ptr, dx12_blob_sz
+};
+
+typedef struct Dx12DxcOpResult Dx12DxcOpResult;
+typedef struct Dx12DxcOpResultVtbl {
+	HRESULT (__stdcall *QueryInterface)(Dx12DxcOpResult *self, const GUID *riid, void **ppv);
+	ULONG (__stdcall *AddRef)(Dx12DxcOpResult *self);
+	ULONG (__stdcall *Release)(Dx12DxcOpResult *self);
+	HRESULT (__stdcall *GetStatus)(Dx12DxcOpResult *self, HRESULT *pStatus);
+	HRESULT (__stdcall *GetResult)(Dx12DxcOpResult *self, void **ppResult);
+	HRESULT (__stdcall *GetErrorBuffer)(Dx12DxcOpResult *self, void **ppErrors);
+} Dx12DxcOpResultVtbl;
+struct Dx12DxcOpResult {
+	Dx12DxcOpResultVtbl *vtbl;
+};
+
+typedef struct Dx12DxcValidator Dx12DxcValidator;
+typedef struct Dx12DxcValidatorVtbl {
+	HRESULT (__stdcall *QueryInterface)(Dx12DxcValidator *self, const GUID *riid, void **ppv);
+	ULONG (__stdcall *AddRef)(Dx12DxcValidator *self);
+	ULONG (__stdcall *Release)(Dx12DxcValidator *self);
+	HRESULT (__stdcall *Validate)(Dx12DxcValidator *self, void *pShader, UINT32 Flags,
+		Dx12DxcOpResult **ppResult);
+} Dx12DxcValidatorVtbl;
+struct Dx12DxcValidator {
+	Dx12DxcValidatorVtbl *vtbl;
+};
+
+static Dx12DxcValidator *g_dxil_validator = NULL;
+static int g_dxil_validator_tried = 0;
+
+static HMODULE dx12_load_dxil_dll(void)
+{
+	const char *env = getenv(CTIL_ENV("DXIL_DLL"));
+	HMODULE dll;
+	WIN32_FIND_DATAA fd;
+	HANDLE fh;
+	char best[MAX_PATH];
+	best[0] = '\0';
+	if (env && env[0]) {
+		dll = LoadLibraryA(env);
+		if (dll)
+			return dll;
+	}
+	dll = LoadLibraryA("dxil.dll");
+	if (dll)
+		return dll;
+	fh = FindFirstFileA("C:\\Program Files (x86)\\Windows Kits\\10\\bin\\*", &fd);
+	if (fh != INVALID_HANDLE_VALUE) {
+		do {
+			if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] >= '0' &&
+			    fd.cFileName[0] <= '9') {
+				char cand[MAX_PATH];
+				snprintf(cand, sizeof cand,
+					 "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\%s\\x64\\dxil.dll",
+					 fd.cFileName);
+				if (GetFileAttributesA(cand) != INVALID_FILE_ATTRIBUTES) {
+					if (!best[0] || strcmp(cand, best) > 0)
+						snprintf(best, sizeof best, "%s", cand);
+				}
+			}
+		} while (FindNextFileA(fh, &fd));
+		FindClose(fh);
+	}
+	return best[0] ? LoadLibraryA(best) : NULL;
+}
+
+static Dx12DxcValidator *dx12_get_dxil_validator(void)
+{
+	HMODULE dll;
+	FARPROC fp;
+	Dx12DxcCreateInstanceProc create;
+	HRESULT hr;
+	if (g_dxil_validator_tried)
+		return g_dxil_validator;
+	g_dxil_validator_tried = 1;
+	dll = dx12_load_dxil_dll();
+	if (!dll)
+		return NULL;
+	fp = GetProcAddress(dll, "DxcCreateInstance");
+	if (!fp)
+		return NULL;
+	memcpy(&create, &fp, sizeof create);
+	hr = create(&DX12_CLSID_DxcValidator, &DX12_IID_IDxcValidator, (void **)&g_dxil_validator);
+	if (FAILED(hr))
+		g_dxil_validator = NULL;
+	return g_dxil_validator;
+}
+
+static const void *dx12_prepare_dxil(const void *src, uint64_t size, void **owned_out)
+{
+	const uint8_t *b = (const uint8_t *)src;
+	int zero_digest = 1;
+	uint32_t i;
+	void *copy;
+	Dx12DxcValidator *val;
+	Dx12DxilBlob blob;
+	Dx12DxcOpResult *res = NULL;
+	HRESULT hr, status = E_FAIL;
+
+	*owned_out = NULL;
+	if (!src || size < 32u || memcmp(b, "DXBC", 4) != 0)
+		return src;
+	for (i = 4u; i < 20u; i++) {
+		if (b[i] != 0) {
+			zero_digest = 0;
+			break;
+		}
+	}
+	if (!zero_digest)
+		return src;
+	val = dx12_get_dxil_validator();
+	if (!val)
+		return src;
+	copy = malloc((size_t)size);
+	if (!copy)
+		return src;
+	memcpy(copy, src, (size_t)size);
+	blob.vtbl = &g_dx12_blob_vtbl;
+	blob.data = copy;
+	blob.size = (SIZE_T)size;
+	hr = val->vtbl->Validate(val, &blob, 1u, &res);
+	if (res) {
+		res->vtbl->GetStatus(res, &status);
+		if (FAILED(status)) {
+			Dx12DxilBlob *err = NULL;
+			if (SUCCEEDED(res->vtbl->GetErrorBuffer(res, (void **)&err)) && err) {
+				fprintf(stderr, CTIL_NAME ": DXIL validation failed (0x%08lX): %.*s\n",
+					(unsigned long)status, (int)err->vtbl->GetBufferSize(err),
+					(const char *)err->vtbl->GetBufferPointer(err));
+				err->vtbl->Release(err);
+			}
+		}
+		res->vtbl->Release(res);
+	}
+	if (FAILED(hr) || FAILED(status)) {
+		free(copy);
+		return src;
+	}
+	*owned_out = copy;
+	return copy;
+}
+
 /* ---- Debug layer & ID3D12InfoQueue ------------------------------------------------------------- */
 
 int CTIL_N(dx12_enable_debug_layer)(void)
@@ -866,6 +1051,7 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC pso_desc;
 	D3D12_INPUT_ELEMENT_DESC elems[32];
 	ID3D12PipelineState *pso = NULL;
+	void *owned_vs = NULL, *owned_ps = NULL;
 	uint32_t i;
 	HRESULT hr;
 
@@ -873,14 +1059,15 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 		return 0;
 	memset(&pso_desc, 0, sizeof pso_desc);
 	pso_desc.pRootSignature = (ID3D12RootSignature *)(uintptr_t)d->root_signature;
-	pso_desc.VS.pShaderBytecode = d->vs_bytecode;
+	pso_desc.VS.pShaderBytecode = dx12_prepare_dxil(d->vs_bytecode, d->vs_size, &owned_vs);
 	pso_desc.VS.BytecodeLength = (SIZE_T)d->vs_size;
-	pso_desc.PS.pShaderBytecode = d->ps_bytecode;
+	pso_desc.PS.pShaderBytecode = dx12_prepare_dxil(d->ps_bytecode, d->ps_size, &owned_ps);
 	pso_desc.PS.BytecodeLength = (SIZE_T)d->ps_size;
 
 	if (d->num_input_elements > 0 && d->input_elements) {
 		for (i = 0; i < d->num_input_elements; i++) {
-			elems[i].SemanticName = d->input_elements[i].semantic_name;
+			elems[i].SemanticName =
+				d->input_elements[i].semantic_name ? d->input_elements[i].semantic_name : "TEXCOORD";
 			elems[i].SemanticIndex = d->input_elements[i].semantic_index;
 			elems[i].Format = (DXGI_FORMAT)d->input_elements[i].format;
 			elems[i].InputSlot = d->input_elements[i].input_slot;
@@ -940,6 +1127,8 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 	pso_desc.SampleDesc.Quality = 0;
 
 	hr = ID3D12Device_CreateGraphicsPipelineState(dev, &pso_desc, &IID_ID3D12PipelineState, (void **)&pso);
+	free(owned_vs);
+	free(owned_ps);
 	CTIL_N(dx12_poll_debug_messages)("CreateGraphicsPipelineState");
 	if (FAILED(hr))
 		fprintf(stderr, CTIL_NAME ": CreateGraphicsPipelineState failed (HRESULT 0x%08lX)\n",
@@ -953,14 +1142,16 @@ uint64_t CTIL_N(host_dx12_create_compute_pipeline_state)(uint64_t device, uint64
 	const Dx12ComputePipelineDesc *d = (const Dx12ComputePipelineDesc *)(uintptr_t)p_desc;
 	D3D12_COMPUTE_PIPELINE_STATE_DESC cso;
 	ID3D12PipelineState *pso = NULL;
+	void *owned_cs = NULL;
 	HRESULT hr;
 	if (!dev || !d)
 		return 0;
 	memset(&cso, 0, sizeof cso);
 	cso.pRootSignature = (ID3D12RootSignature *)(uintptr_t)d->root_signature;
-	cso.CS.pShaderBytecode = d->cs_bytecode;
+	cso.CS.pShaderBytecode = dx12_prepare_dxil(d->cs_bytecode, d->cs_size, &owned_cs);
 	cso.CS.BytecodeLength = (SIZE_T)d->cs_size;
 	hr = ID3D12Device_CreateComputePipelineState(dev, &cso, &IID_ID3D12PipelineState, (void **)&pso);
+	free(owned_cs);
 	CTIL_N(dx12_poll_debug_messages)("CreateComputePipelineState");
 	return SUCCEEDED(hr) ? (uint64_t)(uintptr_t)pso : 0;
 }

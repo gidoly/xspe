@@ -1,0 +1,70 @@
+;;;; dx12trace.lisp - eval/trace test for the dedicated Direct3D 12 presenter.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :present)
+
+(defun dx12-write-f32-u32 (off val)
+  (declare (type u32 off val))
+  (present-put32 off val))
+
+(defun run-dx12-trace-test ()
+  (present-dx12-trace-reset t)
+  (setq *dx12-trace* (list :start))
+  (let* ((rc (present-open 64 64 2))
+         (p *present*))
+    (present-video-mode 64 64 16 9)
+    (let* ((img (present-target 64 64 (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM")))
+           (g (make-gfx))
+           (vb-off (present-upload 96 16)))
+      (setf (gfx-color-target-count g) 1
+            (gfx-ref g color-target 0 format) (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM")
+            (gfx-ref g attachment 0 view) (present-target-view img)
+            (gfx-ref g blend 0 write-enable) 1
+            (gfx-ref g blend 0 write-mask) #xF
+            (gfx-viewport-count g) 1
+            (gfx-ref g viewport 0 x) 0.0
+            (gfx-ref g viewport 0 y) 0.0
+            (gfx-ref g viewport 0 width) 64.0
+            (gfx-ref g viewport 0 height) 64.0
+            (gfx-ref g viewport 0 min-depth) 0.0
+            (gfx-ref g viewport 0 max-depth) 1.0
+            (gfx-scissor-count g) 1
+            (gfx-ref g scissor 0 x) 0
+            (gfx-ref g scissor 0 y) 0
+            (gfx-ref g scissor 0 width) 64
+            (gfx-ref g scissor 0 height) 64
+            (gfx-primitive-topology g) (gfx-code topology triangle-list)
+            (gfx-raster-cull-mode g) (gfx-code cull-mode none)
+            (gfx-raster-depth-clip g) 1
+            (gfx-vertex-binding-count g) 1
+            (gfx-ref g vertex-binding 0 stride) 32
+            (gfx-ref g vertex-buffer 0 address) (present-upload-gpu-va vb-off)
+            (gfx-ref g vertex-buffer 0 size) 96
+            (gfx-ref g vertex-attribute 0 enable) 1
+            (gfx-ref g vertex-attribute 0 binding) 0
+            (gfx-ref g vertex-attribute 0 format) (dx12-value "DXGI_FORMAT_R32G32B32A32_FLOAT")
+            (gfx-ref g vertex-attribute 0 offset) 0
+            (gfx-ref g vertex-attribute 1 enable) 1
+            (gfx-ref g vertex-attribute 1 binding) 0
+            (gfx-ref g vertex-attribute 1 format) (dx12-value "DXGI_FORMAT_R32G32B32A32_FLOAT")
+            (gfx-ref g vertex-attribute 1 offset) 16)
+      (present-frame p)
+      (present-clear img 0 0.0 0.0 0.5 1.0 1.0 0 0 0 64 64 1)
+      (present-pass g)
+      (present-pipeline g)
+      (present-draw g 3 1 0 0 0 0 0 0)
+      (present-frame-end p img)
+      (present-target-free img)
+      (present-close)
+      (format t "open=~D vs-ok=~D ps-ok=~D frames=~D draws=~D~%"
+              rc
+              (if (> (pr-vs-len p) 100) 1 0)
+              (if (> (pr-ps-len p) 100) 1 0)
+              (pr-frames p)
+              (pr-draws p))
+      (dolist (e (reverse (butlast *present-dx12-trace*)))
+        (format t "dx12p: ~{~S~^ ~}~%" e))
+      (dolist (e (reverse (butlast *dx12-trace*)))
+        (format t "dx12: ~A~%" (car e))))))
+
+(run-dx12-trace-test)

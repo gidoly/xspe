@@ -1,0 +1,323 @@
+;;;; dx12frame.lisp - dedicated Direct3D 12 presenter frames, targets, pipelines and draws.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Matches the shared :present surface (src/present/README.md) for XSPE_GPU=dx12.
+;;;; Records Direct3D 12 commands through src/isa/dx12 emitters and cost-planned
+;;;; dispatch (dx12-emit-*, dx12-op-case, dx12-state-change-plan) over
+;;;; tools/ctil/resolute/dx12.
+
+(in-package :present)
+
+(defconstant +dx12p-pic-max-pixels+ 1048576) ; 1024 x 1024 RGBA fallback upload limit
+
+(defstruct (present (:conc-name pr-))
+  (open 0 :type u1)
+  (frames 0 :type u64)
+  (width 640 :type u32)
+  (height 480 :type u32)
+  (mode 2 :type u32)
+  (device 0 :type u64)
+  (queue 0 :type u64)
+  (root-sig 0 :type u64)
+  (srv-heap 0 :type u64)
+  (sampler-heap 0 :type u64)
+  (cmd 0 :type u64)
+  (draws 0 :type u64)
+  (skipped 0 :type u64)
+  (skip-why (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (5)))
+  (uploads 0 :type u64)
+  (arena (make-dx12-arena) :type dx12-arena)
+  (shader-arena (make-dx12-arena) :type dx12-arena)
+  (vs-ptr 0 :type u64)
+  (vs-len 0 :type u32)
+  (ps-ptr 0 :type u64)
+  (ps-len 0 :type u32)
+  (pso 0 :type u64)
+  (upload-off 0 :type u32)
+  (frame-slot 0 :type u32)
+  (picture-img 0 :type u32)
+  (picture-w 0 :type u32)
+  (picture-h 0 :type u32)
+  (picture-put-idx 0 :type u32))
+
+(declaim (type present *present*))
+(defvar *present* (make-present))
+
+(defun present-reset-upload (p)
+  (declare (type present p))
+  (let* ((chunk (host-dx12p-upload-chunk))
+         (base (* (pr-frame-slot p) chunk)))
+    (declare (type u32 chunk base))
+    (setf (pr-upload-off p) base)
+    (dx12a-init (pr-arena p))))
+
+(defun present-open (width height mode)
+  (declare (type u32 width height mode))
+  (let ((p *present*))
+    (when (= (pr-open p) 1)
+      (return-from present-open 0))
+    (let ((rc (host-dx12p-open width height mode)))
+      (declare (type s32 rc))
+      (when (< rc 0)
+        (return-from present-open rc))
+      (setf (pr-open p) 1
+            (pr-frames p) 0
+            (pr-width p) width
+            (pr-height p) height
+            (pr-mode p) mode
+            (pr-device p) (host-dx12p-device)
+            (pr-queue p) (host-dx12p-queue)
+            (pr-root-sig p) (host-dx12p-root-signature)
+            (pr-srv-heap p) (host-dx12p-srv-heap)
+            (pr-sampler-heap p) (host-dx12p-sampler-heap)
+            (pr-cmd p) 0
+            (pr-draws p) 0
+            (pr-skipped p) 0
+            (pr-uploads p) 0
+            (pr-pso p) 0
+            (pr-frame-slot p) 0
+            (pr-picture-img p) 0
+            (pr-picture-w p) 0
+            (pr-picture-h p) 0
+            (pr-vs-ptr p) 0
+            (pr-ps-ptr p) 0)
+      (dotimes (i 5)
+        (setf (aref (pr-skip-why p) i) 0))
+      (present-dx12-ensure-shaders p)
+      (present-reset-upload p)
+      0)))
+
+(defun present-close ()
+  (let ((p *present*))
+    (when (= (pr-open p) 1)
+      (when (/= (pr-pso p) 0)
+        (host-dx12-release (pr-pso p))
+        (setf (pr-pso p) 0))
+      (when (/= (pr-picture-img p) 0)
+        (host-dx12p-image-free (pr-picture-img p))
+        (setf (pr-picture-img p) 0))
+      (host-dx12p-close)
+      (setf (pr-open p) 0
+            (pr-cmd p) 0))
+    0))
+
+(defun present-poll ()
+  (host-dx12p-poll))
+
+(defun present-video-mode (width height aw ah)
+  (declare (type u32 width height aw ah))
+  (let ((p *present*))
+    (when (= (pr-open p) 1)
+      (host-dx12p-video-mode width height)
+      (let* ((sz (host-dx12p-surface-size))
+             (sw (ldb (byte 16 0) sz))
+             (sh (ldb (byte 16 16) sz))
+             (w (if (> sw 0) sw width))
+             (h (if (> sh 0) sh height))
+             (asp-w (if (> aw 0) aw width))
+             (asp-h (if (> ah 0) ah height)))
+        (declare (type u32 sz sw sh w h asp-w asp-h))
+        (if (or (= w 0) (= h 0) (= asp-w 0) (= asp-h 0))
+            (host-dx12p-show-rect 0 0 w h)
+            (let* ((fit-w (floor (* h asp-w) asp-h))
+                   (rw (if (<= fit-w w) fit-w w))
+                   (rh (if (<= fit-w w) h (floor (* w asp-h) asp-w)))
+                   (rx (ash (- w rw) -1))
+                   (ry (ash (- h rh) -1)))
+              (host-dx12p-show-rect rx ry rw rh)))))
+    0))
+
+(defun present-frame (p)
+  (declare (type present p))
+  (present-reset-upload p)
+  (let ((cmd (host-dx12p-frame-begin)))
+    (declare (type u64 cmd))
+    (setf (pr-cmd p) cmd)
+    (when (/= cmd 0)
+      (host-dx12-cmd-set-graphics-root-signature cmd (pr-root-sig p)))
+    cmd))
+
+(defun present-frame-end (p image)
+  (declare (type present p) (type u32 image))
+  (let ((rc (host-dx12p-frame-end image)))
+    (declare (type s32 rc))
+    (setf (pr-cmd p) 0
+          (pr-frames p) (wrap 64 (+ (pr-frames p) 1))
+          (pr-frame-slot p) (mod (+ (pr-frame-slot p) 1) (max 1 (host-dx12p-in-flight))))
+    rc))
+
+(defun present-wait () (host-dx12p-wait))
+(defun present-flush (p) (declare (ignore p)) (host-dx12p-flush))
+(defun present-pass-barrier () (host-dx12p-pass-barrier))
+
+(defun present-target (width height format)
+  (declare (type u32 width height format))
+  (host-dx12p-image width height format))
+
+(defun present-target-free (img) (declare (type u32 img)) (host-dx12p-image-free img))
+(defun present-target-handle (img) (declare (type u32 img)) (host-dx12p-image-handle img))
+(defun present-target-view (img) (declare (type u32 img)) (host-dx12p-image-view img))
+(defun present-target-use (img use) (declare (type u32 img use)) (host-dx12p-image-use img use))
+
+(defun present-upload (size align)
+  "Reserve SIZE bytes aligned to ALIGN in the current frame's upload ring chunk."
+  (declare (type u32 size align))
+  (let* ((p *present*)
+         (mask (wrap 32 (- align 1)))
+         (off (logand (wrap 32 (+ (pr-upload-off p) mask)) (lognot mask))))
+    (declare (type u32 mask off))
+    (setf (pr-upload-off p) (wrap 32 (+ off size)))
+    (setf (pr-uploads p) (wrap 64 (+ (pr-uploads p) 1)))
+    off))
+
+(defun present-put8 (off v) (declare (type u32 off v)) (host-dx12p-put8 off v))
+(defun present-put16 (off v) (declare (type u32 off v)) (host-dx12p-put16 off v))
+(defun present-put32 (off v) (declare (type u32 off v)) (host-dx12p-put32 off v))
+(defun present-put-bytes (off src n)
+  (declare (type u32 off n) (type (simple-array (unsigned-byte 8) (65536)) src))
+  (host-dx12p-put-bytes off src n))
+(defun present-upload-gpu-va (off) (declare (type u32 off)) (host-dx12p-upload-gpu-va off))
+(defun present-shader-stage-arena () (pr-shader-arena *present*))
+
+(defun present-clear (color-img depth-img r g b a depth stencil x y w h aspects)
+  "Clear COLOR-IMG (RTV) and/or DEPTH-IMG (DSV) on the active DX12 command list."
+  (declare (type u32 color-img depth-img stencil x y w h aspects)
+           (type single-float r g b a depth))
+  (let* ((p *present*)
+         (cmd (if (/= (pr-cmd p) 0) (pr-cmd p) (present-frame p)))
+         (ar (pr-arena p)))
+    (when (and (/= color-img 0) (/= (logand aspects 1) 0))
+      (host-dx12p-image-use color-img 0)
+      (dx12-emit-clear-rtv ar cmd (host-dx12p-image-view color-img) r g b a x y w h))
+    (when (and (/= depth-img 0) (/= (logand aspects 6) 0))
+      (host-dx12p-image-use depth-img 0)
+      (dx12-emit-clear-dsv ar cmd (host-dx12p-image-view depth-img) aspects depth stencil x y w h))
+    0))
+
+(defun present-pass (g)
+  "Record OMSetRenderTargets + RSSetViewports + RSSetScissorRects for core:gfx G."
+  (declare (type core:gfx g))
+  (let* ((p *present*)
+         (cmd (if (/= (pr-cmd p) 0) (pr-cmd p) (present-frame p)))
+         (ar (pr-arena p)))
+    (dx12-emit-render-targets ar cmd g)
+    (dx12-emit-viewports ar cmd g)
+    (dx12-emit-scissors ar cmd g)
+    0))
+
+(defun present-pipeline (g)
+  "Ensure default DXIL shaders in G if unset and emit/bind a D3D12 graphics PSO for G."
+  (declare (type core:gfx g))
+  (let* ((p *present*)
+         (cmd (if (/= (pr-cmd p) 0) (pr-cmd p) (present-frame p)))
+         (ar (pr-arena p)))
+    (present-dx12-ensure-shaders p)
+    (when (= (gfx-ref g program 0 identity) 0)
+      (setf (gfx-ref g program 0 identity) (pr-vs-ptr p)))
+    (when (= (gfx-ref g program 1 identity) 0)
+      (setf (gfx-ref g program 1 identity) (pr-ps-ptr p)))
+    (when (/= (pr-pso p) 0)
+      (host-dx12-release (pr-pso p))
+      (setf (pr-pso p) 0))
+    (let ((pso (dx12-emit-graphics-pipeline
+                ar (pr-device p) (pr-root-sig p) g
+                (pr-vs-len p) (pr-ps-len p))))
+      (declare (type u64 pso))
+      (setf (pr-pso p) pso)
+      (when (= pso 0)
+        (setf (pr-skipped p) (wrap 64 (+ (pr-skipped p) 1)))
+        (setf (aref (pr-skip-why p) 4) (wrap 64 (+ (aref (pr-skip-why p) 4) 1)))
+        (return-from present-pipeline 0))
+      (host-dx12-cmd-set-graphics-root-signature cmd (pr-root-sig p))
+      (host-dx12-cmd-set-pipeline-state cmd pso)
+      pso)))
+
+(defun present-draw (g vertex-count instance-count first-vertex base-instance indexed index-count first-index base-vertex)
+  "Bind full dynamic state matching G and issue DrawInstanced or DrawIndexedInstanced."
+  (declare (type core:gfx g)
+           (type u32 vertex-count instance-count first-vertex base-instance indexed index-count first-index)
+           (type s32 base-vertex))
+  (let* ((p *present*)
+         (cmd (if (/= (pr-cmd p) 0) (pr-cmd p) (present-frame p)))
+         (ar (pr-arena p)))
+    (when (= (pr-pso p) 0)
+      (when (= (present-pipeline g) 0)
+        (return-from present-draw 0)))
+    (dx12-emit-state ar cmd g)
+    (if (= indexed 0)
+        (dx12-emit-draw cmd (gfx-primitive-topology g) first-vertex vertex-count instance-count base-instance)
+        (dx12-emit-draw-indexed cmd (gfx-primitive-topology g) index-count instance-count first-index base-vertex base-instance))
+    (setf (pr-draws p) (wrap 64 (+ (pr-draws p) 1)))
+    1))
+
+;; ---- CPU picture presenter (for non-GPU consoles & shots) ----
+
+(defun present-picture (width height)
+  (declare (type u32 width height))
+  (let ((p *present*))
+    (when (or (= (pr-open p) 0) (= width 0) (= height 0) (> (* width height) +dx12p-pic-max-pixels+))
+      (return-from present-picture 0))
+    (when (or (= (pr-picture-img p) 0) (/= (pr-picture-w p) width) (/= (pr-picture-h p) height))
+      (when (/= (pr-picture-img p) 0)
+        (host-dx12p-image-free (pr-picture-img p)))
+      (let ((img (host-dx12p-texture width height 1 1 1 (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM") 1)))
+        (declare (type u32 img))
+        (when (= img 0)
+          (setf (pr-picture-img p) 0)
+          (return-from present-picture 0))
+        (setf (pr-picture-img p) img
+              (pr-picture-w p) width
+              (pr-picture-h p) height)))
+    (setf (pr-picture-put-idx p) (present-upload (* width height 4) 256))
+    1))
+
+(defun present-picture-put (i rgba)
+  (declare (type u32 i rgba))
+  (let ((p *present*))
+    (host-dx12p-put32 (wrap 32 (+ (pr-picture-put-idx p) (* i 4))) rgba)
+    nil))
+
+(defun present-picture-guest (ea)
+  (declare (type u32 ea))
+  (let* ((p *present*)
+         (n (wrap 32 (* (pr-picture-w p) (pr-picture-h p))))
+         (base (pr-picture-put-idx p)))
+    (declare (type u32 n base))
+    (dotimes (i n)
+      (host-dx12p-put32 (wrap 32 (+ base (* i 4)))
+                        (mem-read 32 (wrap 32 (+ ea (* i 4))) :le)))
+    nil))
+
+(defun present-show ()
+  (let ((p *present*))
+    (when (and (= (pr-open p) 1) (/= (pr-picture-img p) 0))
+      (present-frame p)
+      (host-dx12p-texture-copy (pr-picture-img p) 0 0 (pr-picture-w p) (pr-picture-h p) 1 (pr-picture-put-idx p))
+      (present-frame-end p (pr-picture-img p)))
+    0))
+
+(defun present-show-black ()
+  (let ((p *present*))
+    (when (= (pr-open p) 1)
+      (present-frame p)
+      (let ((img (if (/= (pr-picture-img p) 0)
+                     (pr-picture-img p)
+                     (host-dx12p-image (max 1 (pr-width p)) (max 1 (pr-height p))
+                                       (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM")))))
+        (declare (type u32 img))
+        (when (/= img 0)
+          (setf (pr-picture-img p) img)
+          (host-dx12p-image-use img 0)
+          (dx12-emit-clear-rtv (pr-arena p) (pr-cmd p) (host-dx12p-image-view img)
+                               0.0 0.0 0.0 1.0 0 0 0 0)
+          (present-frame-end p img))))
+    0))
+
+(defun present-shot (path)
+  (declare (type string path))
+  (host-dx12p-dump path))
+
+(defun present-pixel (x y) (declare (type u32 x y)) (host-dx12p-pixel x y))
+(defun present-dump (path) (declare (type string path)) (host-dx12p-dump path))
+(defun present-debug-errors () (host-dx12p-debug-errors))

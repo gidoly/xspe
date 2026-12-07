@@ -178,7 +178,10 @@
                     :input-slot slot
                     :aligned-byte-offset (gfx-ref g vertex-attribute i offset)
                     :input-slot-class (gfx->dx12 input-rate (gfx-ref g vertex-binding slot input-rate))
-                    :instance-data-step-rate (gfx-ref g vertex-binding slot divisor))
+                    :instance-data-step-rate
+                    (if (= (gfx-ref g vertex-binding slot input-rate) (gfx-code input-rate instance))
+                        (gfx-ref g vertex-binding slot divisor)
+                        0))
           (incf nelems))))
     (dx12-set a "Dx12GraphicsPipelineDesc" desc
               :root-signature root-sig

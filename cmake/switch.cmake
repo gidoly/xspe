@@ -229,6 +229,13 @@ else()
 endif()
 xspe_switch(gpu-pica VAR XSPE_GPU_PICA
     DOC "the GPU host is the 3DS's PICA200 (XSPE_GPU=pica): the presenter on it (src/present/pc*.lisp)")
+if(XSPE_GPU STREQUAL "dx12")
+    set(XSPE_GPU_DX12 ON)
+else()
+    set(XSPE_GPU_DX12 OFF)
+endif()
+xspe_switch(gpu-dx12 VAR XSPE_GPU_DX12
+    DOC "the GPU host is Direct3D 12 (XSPE_GPU=dx12): Direct3D 12 + DXIL, dedicated presenter (src/present/dx12*.lisp)")
 if(XSPE_GPU STREQUAL "cuda" OR XSPE_GPU STREQUAL "vk-cuda" OR XSPE_GPU STREQUAL "vk-cuda-rop")
     set(XSPE_GPU_CUDA ON)
 else()

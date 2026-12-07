@@ -318,3 +318,16 @@ xspe_eval_test(present_pcraster ${XSPE_CORE} ${XSPE_PSXGPU} ${XSPE_PICA} ${XSPE_
     ${PROJECT_SOURCE_DIR}/src/present/pcframe.lisp
     ${PROJECT_SOURCE_DIR}/src/present/pcraster.lisp ${present_t}/pcraster.lisp)
 set_tests_properties(present_pcraster PROPERTIES TIMEOUT 2400)
+
+# dedicated Direct3D 12 presenter (src/present/dx12*.lisp): eval/trace and live D3D12 GPU
+xspe_eval_test(present_dx12_trace ${XSPE_CORE} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/dx12trace.lisp)
+if(WIN32)
+    add_test(NAME present_dx12_gpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+            "-DINPUT=${XSPE_CORE};${XSPE_DX12};${XSPE_DXIL};${XSPE_PRESENT_DX12};${present_t}/dx12gpu.lisp"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/present_dx12_gpu.out
+            -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_dx12_gpu
+            -P ${present_t}/dx12gpu.cmake)
+    set_tests_properties(present_dx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE)
+endif()

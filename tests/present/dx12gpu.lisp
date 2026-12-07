@@ -1,0 +1,93 @@
+;;;; dx12gpu.lisp - live RTX 4090 GPU test for the dedicated Direct3D 12 presenter.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :present)
+
+(defun dx12-put-vertex (off x y z w r g b a)
+  (declare (type u32 off x y z w r g b a))
+  (present-put32 off x)
+  (present-put32 (wrap 32 (+ off 4)) y)
+  (present-put32 (wrap 32 (+ off 8)) z)
+  (present-put32 (wrap 32 (+ off 12)) w)
+  (present-put32 (wrap 32 (+ off 16)) r)
+  (present-put32 (wrap 32 (+ off 20)) g)
+  (present-put32 (wrap 32 (+ off 24)) b)
+  (present-put32 (wrap 32 (+ off 28)) a)
+  0)
+
+(declaim (type core:gfx *dx12-gpu-gfx*))
+(defvar *dx12-gpu-gfx* (make-gfx))
+
+(define-entry main "main" ()
+  (let ((rc (present-open 64 64 2)))
+    (declare (type s32 rc))
+    (when (< rc 0)
+      (host-write-string "FAIL: present-open") (host-newline)
+      (return-from main 1))
+    (let* ((p *present*)
+           (img (present-target 64 64 (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM")))
+           (g *dx12-gpu-gfx*))
+      (declare (type u32 img))
+      (when (= img 0)
+        (host-write-string "FAIL: present-target") (host-newline)
+        (present-close)
+        (return-from main 1))
+      (present-frame p)
+      (let ((vb-off (present-upload 96 16)))
+        (declare (type u32 vb-off))
+        ;; Red triangle: (-0.5,-0.5), (0.5,-0.5), (0.0,0.5) -> covers (32,32), leaves (2,2) blue clear
+        (dx12-put-vertex vb-off #xBF000000 #xBF000000 #x00000000 #x3F800000 #x3F800000 #x00000000 #x00000000 #x3F800000)
+        (dx12-put-vertex (wrap 32 (+ vb-off 32)) #x3F000000 #xBF000000 #x00000000 #x3F800000 #x3F800000 #x00000000 #x00000000 #x3F800000)
+        (dx12-put-vertex (wrap 32 (+ vb-off 64)) #x00000000 #x3F000000 #x00000000 #x3F800000 #x3F800000 #x00000000 #x00000000 #x3F800000)
+        (setf (gfx-color-target-count g) 1
+              (gfx-ref g color-target 0 format) (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM")
+              (gfx-ref g attachment 0 view) (present-target-view img)
+              (gfx-ref g blend 0 write-enable) 1
+              (gfx-ref g blend 0 write-mask) #xF
+              (gfx-viewport-count g) 1
+              (gfx-ref g viewport 0 x) 0.0
+              (gfx-ref g viewport 0 y) 0.0
+              (gfx-ref g viewport 0 width) 64.0
+              (gfx-ref g viewport 0 height) 64.0
+              (gfx-ref g viewport 0 min-depth) 0.0
+              (gfx-ref g viewport 0 max-depth) 1.0
+              (gfx-scissor-count g) 1
+              (gfx-ref g scissor 0 x) 0
+              (gfx-ref g scissor 0 y) 0
+              (gfx-ref g scissor 0 width) 64
+              (gfx-ref g scissor 0 height) 64
+              (gfx-primitive-topology g) (gfx-code topology triangle-list)
+              (gfx-raster-cull-mode g) (gfx-code cull-mode none)
+              (gfx-raster-depth-clip g) 1
+              (gfx-vertex-binding-count g) 1
+              (gfx-ref g vertex-binding 0 stride) 32
+              (gfx-ref g vertex-buffer 0 address) (present-upload-gpu-va vb-off)
+              (gfx-ref g vertex-buffer 0 size) 96
+              (gfx-ref g vertex-attribute 0 enable) 1
+              (gfx-ref g vertex-attribute 0 binding) 0
+              (gfx-ref g vertex-attribute 0 format) (dx12-value "DXGI_FORMAT_R32G32B32A32_FLOAT")
+              (gfx-ref g vertex-attribute 0 offset) 0
+              (gfx-ref g vertex-attribute 1 enable) 1
+              (gfx-ref g vertex-attribute 1 binding) 0
+              (gfx-ref g vertex-attribute 1 format) (dx12-value "DXGI_FORMAT_R32G32B32A32_FLOAT")
+              (gfx-ref g vertex-attribute 1 offset) 16)
+        ;; Clear to black (0, 0, 0, 1) matching default optimizedClearValue -> #x000000FF
+        (present-clear img 0 0.0 0.0 0.0 1.0 1.0 0 0 0 64 64 1)
+        (present-pass g)
+        (present-pipeline g)
+        (present-draw g 3 1 0 0 0 0 0 0)
+        (let ((end-rc (present-frame-end p img))
+              (errs (present-debug-errors))
+              (bg (present-pixel 2 2))
+              (tri (present-pixel 32 32)))
+          (declare (type s32 end-rc errs) (type u32 bg tri))
+          (host-write-string "end=") (host-write-dec end-rc)
+          (host-write-string " errs=") (host-write-dec errs)
+          (host-write-string " bg=#x") (host-write-hex bg 8)
+          (host-write-string " tri=#x") (host-write-hex tri 8)
+          (host-newline)
+          (present-target-free img)
+          (present-close)
+          (when (or (/= end-rc 0) (/= errs 0) (/= bg #x000000FF) (/= tri #xFF0000FF))
+            (host-write-string "FAIL: pixel/debug mismatch") (host-newline))))))
+  0)
