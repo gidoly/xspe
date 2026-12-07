@@ -46,6 +46,7 @@
     (destructuring-bind (name role class width access &rest opts) o
       (declare (ignore name access))
       (cond ((and (eq class 'isa.x86::gpr) (member width '(8 16 32 64)) (member role '(:reg :rm :vvvv :opreg))) :i64)
+            ((and (eq class 'isa.x86::kreg) (= width 16) (member role '(:reg :rm :vvvv))) :k64)
             ((and (eq class 'isa.x86::vec) (= width 128) (member role '(:reg :rm :vvvv))) :v128)
             ((and (eq class 'isa.x86::imm) (<= width 32))
              (list :imm width (if (member :sext opts) :sext :zext)))
@@ -80,11 +81,13 @@
            (regs (remove mem ops)))
       (when (and (null (isa.x86:x86f-unread f)) (not (isa.x86:x86f-float f))
                  (isa.x86:x86f-body f) (= (length outs) 1) (not (x86-weakly-ordered-p f))
+                 (not (and (null mem) (eq (isa.x86:x86f-name f) 'isa.x86::kmovw.k.k/m16)))
                  (or (null mem) (/= (x86-mem-width mem) 128) (x86-unaligned-memory-p f))
                  (if store
                      (member (fifth dest) '(:w :rw))
                      (or (and (eq dkind :i64) (member (fourth dest) '(32 64)))
-                         (eq dkind :v128)))
+                         (eq dkind :v128)
+                         (eq dkind :k64)))
                  (every #'x86-operand-kind regs)
                  (or mem (notany (lambda (o) (eq (third o) 'isa.x86::mem)) ops))
                  (isa.x86:x86-form-host-p f)
@@ -108,17 +111,18 @@
             ;; 32-bit result is zero-extended into the 64-bit register
             (when (and e (not (eq e :unknown)))
               (setq e (sublis (loop for o in regs
-                                    when (and (eq (third o) 'isa.x86::gpr) (member (fourth o) '(8 16 32))
+                                    when (and (member (third o) '(isa.x86::gpr isa.x86::kreg))
+                                              (member (fourth o) '(8 16 32))
                                               (not (eq o dest)))
                                       collect (cons (first o) `(wrap ,(fourth o) ,(first o))))
                               e))
-              (when (and (not store) (eq dkind :i64) (eql (fourth dest) 32))
-                (setq e (sublis (list (cons (first dest) `(wrap 32 ,(first dest)))) e))
-                (setq e `(wrap 32 ,e)))
-              ;; a GPR holds its value modulo 2^64, a 128-bit XMM modulo 2^128
+              (when (and (not store) (member dkind '(:i64 :k64)) (< (fourth dest) 64))
+                (setq e (sublis (list (cons (first dest) `(wrap ,(fourth dest) ,(first dest)))) e))
+                (setq e `(wrap ,(fourth dest) ,e)))
+              ;; a GPR or opmask holds its value modulo 2^64, a 128-bit XMM modulo 2^128
               (let ((*uwidth-leaf* (lambda (x)
                                      (let ((o (and (symbolp x) (find x ops :key #'first))))
-                                       (cond ((and o (eq (third o) 'isa.x86::gpr)) 64)
+                                       (cond ((and o (member (third o) '(isa.x86::gpr isa.x86::kreg))) 64)
                                              ((and o (eq (third o) 'isa.x86::vec)) (fourth o))
                                              (t nil))))))
                 (setq e (cond (store
@@ -501,6 +505,7 @@
      OPERAND): a GPR its 64 bits, an XMM its 128 bits, an immediate of w bits
      its low w bits, sign-extended for a :sext operand"
     (cond ((eq kind :i64) `(wrap 64 ,x))
+          ((eq kind :k64) `(wrap 64 ,x))
           ((eq kind :v128) `(wrap 128 ,x))
           ((eq kind :space) x)
           ((and (consp kind) (eq (car kind) :imm))
@@ -601,6 +606,11 @@
                            (and lo (>= lo (- (ash 1 (1- w)))) (< hi (ash 1 (1- w))))))
                     `(wrap ,w ,sub))
                    (t sub))))
+          ((eq kind :k64)
+           (cond ((let ((w (uwidth sub))) (and w (<= w 64))) sub)
+                 ((modular-only-p var (getf tile :body) 64) (simp `(wrap 64 ,sub)))
+                 ((modular-only-p var (getf tile :body) 16) (simp `(wrap 16 ,sub)))
+                 (t :reject)))
           ((not (eq kind :i64)) sub)
           ;; a memory operand's address: 32-bit for flat :mem, up to 64-bit for secondary :smem
           ((eq var 'addr)
@@ -964,7 +974,7 @@
                       (let ((mark added))
                         (prog1 (lower-1 p k)
                           (loop until (eq added mark) do (remhash (pop added) seen)))))
-                     ((not (member k '(:i64 :v128))) (lower-1 p k))
+                     ((not (member k '(:i64 :v128 :k64))) (lower-1 p k))
                      (t (let ((key (cons k p)))
                           (multiple-value-bind (hit found) (gethash key seen)
                             (if found

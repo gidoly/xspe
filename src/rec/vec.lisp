@@ -50,12 +50,14 @@
 
 (declaim (type u32 *rec-vfree* *rec-npool* *rec-nfix* *rec-insn-index*
                *rec-valias-slots* *rec-valias-mask* *rec-vdirty*)
-         (type u8 *rec-vtemps-max* *rec-valias-n*)
+         (type u8 *rec-vtemps-max* *rec-valias-n* *rec-kfree* *rec-kpinned*)
          (type (simple-array u8 (128)) *rec-vuses* *rec-valias* *rec-valias-slot*)
          (type (simple-array u8 (16)) *rec-valias-gpr* *rec-valias-xmm*)
          (type (simple-array u64 (1024)) *rec-pool*)
          (type (simple-array u32 (12288)) *rec-pool-fix*))
 (defparameter *rec-vfree* 0 "a bit per XMM temporary (by its index in *rec-vscratch*) that is free")
+(defparameter *rec-kfree* #xFE "bitmask of opmask registers k1..k7 that are free (k0 reserved for unmasked)")
+(defparameter *rec-kpinned* 0 "bitmask of opmask registers k1..k7 pinned by shared values")
 (defparameter *rec-vtemps-max* 0 "the most XMM scratch registers an instruction of the block may take")
 (defparameter *rec-vuses* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0)
   "guest 128-bit GPR -> uses by the block's native instructions")
@@ -190,6 +192,45 @@
   (declare (type u8 dst src))
   (unless (= dst src)
     (rec-x86 (rec-vform movdqa.xmm.xmm/m128) dst src 0 0)))
+
+(defun rec-kpin (r)
+  (declare (type u8 r))
+  (when (< r 8) (setq *rec-kpinned* (logior *rec-kpinned* (ash 1 r))))
+  nil)
+
+(defun rec-kunpin (r)
+  (declare (type u8 r))
+  (when (< r 8) (setq *rec-kpinned* (logand *rec-kpinned* (lognot (ash 1 r)))))
+  nil)
+
+(defun rec-kpinned-p (r)
+  (declare (type u8 r))
+  (and (< r 8) (logbitp r *rec-kpinned*)))
+
+(defun rec-ktemp ()
+  "an opmask temporary k1..k7 for the current guest instruction"
+  (let ((i 1))
+    (declare (type u8 i))
+    (loop (when (or (logbitp i *rec-kfree*) (>= i 7)) (return)) (setq i (+ i 1)))
+    (setq *rec-kfree* (logand *rec-kfree* (lognot (ash 1 i))))
+    i))
+
+(defun rec-ktemp-free (r keep)
+  (declare (type u8 r keep))
+  (when (and (> r 0) (< r 8) (/= r keep) (not (rec-kpinned-p r)))
+    (setq *rec-kfree* (logior *rec-kfree* (ash 1 r))))
+  nil)
+
+(defun rec-kdest (want rwin o1 o2)
+  (declare (type u8 want rwin o1 o2))
+  (let ((r (cond ((and (/= want +no-reg+)
+                       (or (= rwin +no-reg+) (= rwin want) (and (/= o1 want) (/= o2 want))))
+                  want)
+                 ((and (/= rwin +no-reg+) (not (rec-kpinned-p rwin)) (/= rwin o1) (/= rwin o2)) rwin)
+                 (t (rec-ktemp)))))
+    (when (and (/= rwin +no-reg+) (/= r rwin))
+      (rec-x86 (rec-vform kmovw.k.k/m16) r rwin 0 0))
+    r))
 
 (defun rec-vstate-in (off)
   "an XMM temporary loaded with the 128 bits of the state at OFF"

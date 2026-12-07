@@ -48,6 +48,8 @@
 (defun rec-vec-begin ()
   "the start of an instruction that uses XMM registers or the space"
   (setq *rec-vfree* (logand (- (ash 1 +rec-nvscratch+) 1) (lognot *rec-valias-slots*))
+        *rec-kfree* #xFE
+        *rec-kpinned* 0
         *rec-store-pending* 0)
   nil)
 

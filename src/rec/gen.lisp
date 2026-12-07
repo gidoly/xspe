@@ -440,7 +440,7 @@
                (node (p kind want)
                  "P's result: computed (NODE-1), or the register of the same subplan computed before"
                  (let* ((key (cons kind p))
-                        (uses (and share (member kind '(:i64 :v128)) (not (eq (car p) :static))
+                        (uses (and share (member kind '(:i64 :v128 :k64)) (not (eq (car p) :static))
                                    (cdr (assoc key (getf (cdr share) :uses) :test #'equal))))
                         (shared (and uses (> uses 1)))
                         (def (and shared
@@ -460,7 +460,9 @@
                             (when (= (fourth def) 0)
                               (if (some (lambda (f) (member key (car f) :test #'equal)) frames)
                                   (setf (fourth def) nil)
-                                  (push `(,(if (eq kind :v128) 'rec-vunpin 'rec-unpin) ,(third def)) forms))))
+                                  (push `(,(ecase kind (:v128 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin))
+                                          ,(third def))
+                                        forms))))
                           (when (and shared frames) (push key (car (first frames))))
                           (third def))
                          (t
@@ -470,7 +472,7 @@
                             ;; one register a shared value: an occurrence its first does not
                             ;; always precede is computed again, as a tree's
                             (when (and shared (not (find key (getf (cdr share) :defs) :key #'first :test #'equal)))
-                              (push `(,(if (eq kind :v128) 'rec-vpin 'rec-pin) ,r) forms)
+                              (push `(,(ecase kind (:v128 'rec-vpin) (:k64 'rec-kpin) (:i64 'rec-pin)) ,r) forms)
                               (push (list key path r (and (null path) (1- uses))) (getf (cdr share) :defs)))
                             r)))))
                (node-1 (p kind want)
@@ -518,9 +520,10 @@
                              (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops))
                              (store (and mem (eq mem (first dest))))
                              (vec (eq rkind :v128))
+                             (kreg (eq rkind :k64))
                              ;; the inputs that share the result's class: the result may be none of them
                              (regargs (loop for a in args for k in okinds for pn in params
-                                            when (and a (eq k (if vec :v128 :i64)) (not (eq pn (first dest))))
+                                            when (and a (eq k rkind) (not (eq pn (first dest))))
                                               collect a))
                              (rwin (let ((i (position (first dest) params)))
                                      (if i (nth i args) 255)))
@@ -542,8 +545,8 @@
                             (return-from node-1 r)))
                         (when pool (push `(setq ,c (wrap 128 ,(second (second pool)))) forms))
                         (unless store
-                          (push `(setq ,r (,(if vec 'rec-vdest 'rec-dest) ,want ,rwin ,(or (first regargs) 255)
-                                           ,(or (second regargs) 255)))
+                          (push `(setq ,r (,(cond (vec 'rec-vdest) (kreg 'rec-kdest) (t 'rec-dest))
+                                           ,want ,rwin ,(or (first regargs) 255) ,(or (second regargs) 255)))
                                 forms))
                         (flet ((role (role)
                                  (let ((o (or (find role ops :key #'second)
@@ -583,8 +586,9 @@
                         ;; the operands' temporaries are free again
                         (loop for a in args for k in okinds
                               do (cond ((null a))
-                                       ((eq k :i64) (push `(rec-temp-free ,a ,(if vec 255 (or r 255))) forms))
-                                       ((eq k :v128) (push `(rec-vtemp-free ,a ,(if vec r 255)) forms))))
+                                       ((eq k :i64) (push `(rec-temp-free ,a ,(if (or vec kreg) 255 (or r 255))) forms))
+                                       ((eq k :v128) (push `(rec-vtemp-free ,a ,(if vec r 255)) forms))
+                                       ((eq k :k64) (push `(rec-ktemp-free ,a ,(if kreg r 255)) forms))))
                         r))))))
         (let ((root (node plan kind want)))
           ;; a shared value that is this write's result: pinned to the commits
@@ -592,7 +596,7 @@
             (dolist (d (getf (cdr share) :defs))
               (when (eq (third d) root)
                 (setf (fourth d) nil)
-                (when (and forms (member (car (first forms)) '(rec-unpin rec-vunpin)) (eq (second (first forms)) root))
+                (when (and forms (member (car (first forms)) '(rec-unpin rec-vunpin rec-kunpin)) (eq (second (first forms)) root))
                   (pop forms)))))
           (values (nreverse forms) root (nreverse vars))))))
 
@@ -856,7 +860,7 @@
                         (multiple-value-bind (sb b) (walk (fourth p) kind seen counts)
                           (declare (ignore sb))
                           (values seen (count-max a b)))))
-                     ((not (member kind '(:i64 :v128)))
+                     ((not (member kind '(:i64 :v128 :k64)))
                       (if (eq (car p) :leaf) (values seen counts) (operands p seen counts)))
                      (t
                       (let ((key (cons kind p)))
@@ -1084,9 +1088,10 @@
          (= (length (fourth plan)) 2)))
 
   (defun variant-vec-p (variant)
-    "does the variant use XMM registers or a declared space (vec.lisp's state)?"
+    "does the variant use XMM or opmask registers or a declared space (vec.lisp's state)?"
     (let ((writes (writes-pool-operands (third variant))))
       (or (> (writes-temps writes :v128) 0)
+          (> (writes-temps writes :k64) 0)
           (some (lambda (w) (> (plan-count (cdr w) #'pool-leaf-p) 0)) writes)
           (some (lambda (w) (> (plan-count (cdr w) #'space-store-p) 0)) writes))))
 
@@ -1121,6 +1126,7 @@
     (let ((writes (writes-pool-operands writes)))
       (or (and (<= (+ (writes-temps writes) (if (find :field writes :key #'caar) 1 0)) +rec-nscratch+)
                (<= (writes-temps writes :v128) +rec-nvscratch+)
+               (<= (writes-temps writes :k64) 7)
                ;; as trees every read may be of a value of its own
                (<= (loop for w in writes sum (plan-count (cdr w) #'pool-leaf-p)) +rec-pool-insn+)
                (not (trees-reread-p writes)))

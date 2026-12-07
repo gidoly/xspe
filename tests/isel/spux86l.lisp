@@ -184,3 +184,49 @@
 (let ((*range-leaf* (lambda (x) (and (eq x 's0) 3))))
   (format t "the range of a 3-bit lane variable: ~{~D~^ to ~}~%" (multiple-value-list (const-range 's0))))
 
+;; 7. AVX-512BW+VL byte masks (#342): VPMOVB2M, VPMOVM2B and 16-bit opmask logic
+;;    through :k64, proved by SAT, and falling back when opmask tiles are absent
+(with-isel-host ((isel-host :x86))
+  (let* ((*print-pretty* nil)
+         (*static-p* #'static-p)
+         (*uwidth-leaf* (lambda (x) (if (equal x '(:reg g)) 64 128)))
+         (*leaf-p* (lambda (e k l)
+                     (declare (ignore l))
+                     (cond ((and (eq k :i64) (equal e '(:reg g))) t)
+                           ((and (eq k :v128) (consp e) (eq (car e) :reg) (not (equal e '(:reg g)))) t)
+                           (t (x86-leaf-p e k nil)))))
+         (*leaf-cost* #'x86-leaf-cost)
+         (b2m (lambda (r)
+                `(logior ,@(loop for i from 15 downto 0
+                                 collect `(ash (bit-at (lane-le 8 ,r ,i) 7) ,i)))))
+         (e-b2m (funcall b2m '(:reg a)))
+         (e-exp '(vmap 8 (lambda (idx) (if (logbitp idx (wrap 16 (:reg g))) 255 0))
+                       #x0F0E0D0C0B0A09080706050403020100))
+         (e-kand `(vmap 8 (lambda (idx)
+                            (if (logbitp idx (logand ,e-b2m ,(funcall b2m '(:reg b)))) 255 0))
+                        #x0F0E0D0C0B0A09080706050403020100))
+         (e-wrong `(vmap 8 (lambda (idx)
+                             (if (logbitp idx (logior ,e-b2m ,(funcall b2m '(:reg b)))) 255 0))
+                         #x0F0E0D0C0B0A09080706050403020100)))
+    (multiple-value-bind (c1 p1) (cover (simp e-b2m) :k64 nil (make-hash-table :test 'equal))
+      (format t "vpmovb2m :k64 [~D]: ~S (~(~A~))~%" c1 p1
+              (car (prove-same `(wrap 64 ,e-b2m) (plan-expr p1 (x86-tiles) #'x86-operand-value)
+                               :fields '(((:reg a) . 128))))))
+    (multiple-value-bind (c2 p2) (cover (simp e-exp) :v128 nil (make-hash-table :test 'equal))
+      (format t "vpmovm2b [~D]: ~S (~(~A~))~%" c2 p2
+              (car (prove-same e-exp (plan-expr p2 (x86-tiles) #'x86-operand-value)
+                               :fields '(((:reg g) . 64))))))
+    (multiple-value-bind (c3 p3) (cover (simp e-kand) :v128 nil (make-hash-table :test 'equal))
+      (format t "b2m+kandw+m2b [~D]: ~S (~(~A~))~%" c3 p3
+              (car (prove-same e-kand (plan-expr p3 (x86-tiles) #'x86-operand-value)
+                               :fields '(((:reg a) . 128) ((:reg b) . 128)))))
+      (format t "  against logior (wrong): ~(~A~)~%"
+              (car (prove-same e-wrong (plan-expr p3 (x86-tiles) #'x86-operand-value)
+                               :fields '(((:reg a) . 128) ((:reg b) . 128))))))
+    (let ((*x86-tiles* (remove-if (lambda (tl) (or (eq (getf tl :rkind) :k64)
+                                                    (member :k64 (getf tl :okinds))))
+                                  (x86-tiles))))
+      (format t "without :avx512bw, b2m=~S, exp=~S~%"
+              (cover (simp e-b2m) :k64 nil (make-hash-table :test 'equal))
+              (cover (simp e-exp) :v128 nil (make-hash-table :test 'equal))))))
+
