@@ -9,6 +9,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/defsm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/enc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/int.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/fpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pred.lisp
     ${CMAKE_CURRENT_LIST_DIR}/io.lisp
     ${CMAKE_CURRENT_LIST_DIR}/exec.lisp
