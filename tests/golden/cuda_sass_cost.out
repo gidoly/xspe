@@ -1,0 +1,10 @@
+SM75-SASS: 13 classes, 7 true-gpr rows, fxu lat=6 rtp=2 units=2006
+SM80-SASS: 16 classes, 10 true-gpr rows, fxu lat=6 rtp=2 units=2006
+SM90-SASS: 19 classes, 10 true-gpr rows, fxu lat=6 rtp=2 units=2006
+SM100-SASS: 19 classes, 10 true-gpr rows, fxu lat=6 rtp=2 units=2006
+SM103-SASS: 19 classes, 10 true-gpr rows, fxu lat=6 rtp=2 units=2006
+SM110-SASS: 19 classes, 10 true-gpr rows, fxu lat=6 rtp=2 units=2006
+SM120-SASS: 19 classes, 11 true-gpr rows, fxu lat=6 rtp=2 units=2006
+cuda_sass_cost: 35/35 passed
+PASS
+[exit 0]

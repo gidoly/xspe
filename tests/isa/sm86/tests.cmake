@@ -10,6 +10,8 @@ xspe_eval_test(sm86_prog ${XSPE_CORE} ${XSPE_SM86} ${sm86_t}/prog.lisp ${sm86_t}
 xspe_lower_test(sm86 ${XSPE_CORE} ${XSPE_SM86} ${sm86_t}/prog.lisp)
 # the assembler (asm.lisp): words against the places of NAK's SM70 encoder, a program's layout and labels
 xspe_eval_test(sm86_asm ${XSPE_CORE} ${XSPE_SM86} ${sm86_t}/asm.lisp)
+# the DocumentSASS scheduling cost model (cost/sm86.lisp, cost.lisp)
+xspe_eval_test(sm86_cost ${XSPE_CORE} ${XSPE_SM86} ${sm86_t}/cost.lisp)
 # the fields of gen/enc.lisp against NAK's SM70 encoder, field places only (XSPE_REGEN, with a checkout of the
 # scarletnx/mesa fork at [NAK]'s commit in XSPE_MESA_DIR, which sm53_witness reads too)
 set(XSPE_MESA_DIR "" CACHE PATH "a Mesa checkout, for sm53_witness and sm86_enc_nak (docs/refs.md [MESAGM107], [NAK])")

@@ -15,4 +15,7 @@
     ;; the guest role (exec.lisp)
     #:sm86-execute #:sm86-decode #:sm86-lane-step #:sm86-warp-step
     ;; the assembler (asm.lisp)
-    #:sm86-assemble #:sm86-program #:sm86-disassemble))
+    #:sm86-assemble #:sm86-program #:sm86-disassemble
+    ;; scheduling cost model (cost/sm86.lisp, cost.lisp)
+    #:sm86-sass #:sm86-mnemonic-base #:sm86-op-class #:sm86-op-pipe
+    #:sm86-insn-cost #:sm86-pair-latency))

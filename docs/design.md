@@ -256,6 +256,8 @@ src/isa/pica      the 3DS's GPU (the DMP PICA200): its shader units' ISA (vertex
                   command processor's register lists as GPU state
 src/isa/vu        the PS2's vector units in micro mode (upper and lower ISAs) and the VIF
 src/isa/rdna      AMD RDNA (gfx10), the PS5 GPU's shaders: a wave's state and the encoding families (a stub)
+src/isa/sm89      NVIDIA Ada Lovelace (SM89) shaders: 128-bit host<->guest ISA, scheduling control-code bits,
+                  and DocumentSASS scheduling cost models (src/isa/sm89/cost, src/isa/sm86/cost, src/isa/cuda/cost)
 src/isa/vk        Vulkan as an ISA: commands, structs, the abstract graphics
                   state the RSX is matched against (gen/ from vk.xml)
 src/isa/mtl       Metal 4 as an ISA: SDK enums, structs, descriptors, protocol
