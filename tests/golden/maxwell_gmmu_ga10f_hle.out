@@ -1,0 +1,20 @@
+the form: SPARSE
+ok the layout after a reset: 64 KiB big pages: 0
+ok ALLOC_AS_EX with 128 KiB, nothing mapped: (1 1)
+ok translations: (33559092 37752828)
+ok the kinds: (254 0 0)
+ok in the big page: (50462716 219)
+ok a write to a read-only page: (572662306 0)
+ok a read of it: 572662306
+maxwell: an access at GPU address 0x0500000000, which is not mapped
+ok a read where nothing is mapped: (0 1)
+ok the span from 0x100800: (10240 33556480)
+ok a span in the big page: 65536
+maxwell: a big page size set while the GPU's pages are mapped is refused
+ok a big page size while mapped: (0 1)
+ok the layout after a reset: 0
+ok 64 KiB layout translations: (41943044 43057148)
+maxwell: the GPU's page tables are full (they map 8 GiB at one time, params.lisp): a mapping is refused
+ok maps of one page 128 MiB apart: (512 88)
+ok after a reset: (0 0)
+[exit 0]

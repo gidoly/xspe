@@ -15,9 +15,17 @@ xspe_eval_test(maxwell_engines ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWE
 xspe_eval_test(maxwell_gmmu ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL_GM20B} ${maxwell_t}/gmmu.lisp)
 xspe_eval_test(maxwell_gmmu_hle ${XSPE_CORE} ${maxwell_t}/hlebuild.lisp ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL_GM20B}
     ${maxwell_t}/gmmu.lisp)
+# the GA10F's GMMU (model/ga10f.lisp, mmu.lisp): keeps the sparse form in hle, and refuses the fine form by name in mle
+xspe_eval_test(maxwell_gmmu_ga10f_hle ${XSPE_CORE} ${maxwell_t}/hlebuild.lisp ${XSPE_LIB} ${XSPE_MME2} ${XSPE_MAXWELL_GA10F}
+    ${maxwell_t}/gmmu.lisp)
+ctil_golden(maxwell_gmmu_ga10f_refused --eval ${XSPE_GOLDEN_DIR}/maxwell_gmmu_ga10f_refused.out
+    ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sys/ounce/ouncebuild.lisp ${XSPE_LIB} ${XSPE_MME2} ${XSPE_MAXWELL_GA10F})
 # the block linear layout (src/isa/maxwell/gob.lisp): a GOB's offsets and random surfaces' bytes, against the lines
 # blref.c prints from ScarletNX's block linear code (with XSPE_REGEN and a checkout, as the *_regen tests are)
 xspe_eval_test(maxwell_blocklinear ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL_GM20B} ${maxwell_t}/blocklin.lisp)
+# the T239's GOB (model/ga10f.lisp, bits 5 and 6 swapped), against ScarletNX's blocklinear.h with g_gob_native = 1
+xspe_eval_test(maxwell_gob_t239 ${XSPE_CORE} ${maxwell_t}/hlebuild.lisp ${XSPE_LIB} ${XSPE_MME2} ${XSPE_MAXWELL_GA10F}
+    ${maxwell_t}/blocklin.lisp)
 # ... and lowered to C, with the same lines (its golden file maxwell_blocklinear's lines but the last)
 xspe_lower_test(maxwell_gob ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_MAXWELL_GM20B} ${maxwell_t}/bllow.lisp)
 if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
@@ -26,6 +34,11 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/blref -DGOLDEN=${XSPE_GOLDEN_DIR}/maxwell_blocklinear.out
             -P ${maxwell_t}/blref.cmake)
     set_tests_properties(maxwell_blocklinear_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+    add_test(NAME maxwell_gob_t239_scarletnx
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DGOB_NATIVE=1 -DSRC=${maxwell_t}/blref.c
+            -DSCARLETNX=${XSPE_SCARLETNX_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/blref-t239
+            -DGOLDEN=${XSPE_GOLDEN_DIR}/maxwell_gob_t239.out -P ${maxwell_t}/blref.cmake)
+    set_tests_properties(maxwell_gob_t239_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 endif()
 # the formats (src/isa/maxwell/format.lisp, gen/formats.lisp): each format's block, against the sizes ScarletNX's
 # renderer gives the same codes
@@ -70,11 +83,12 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
 endif()
 # the GA10F's compute launch (compute.lisp, model/ga10f.lisp, gen/qmd3.lisp): the model's classes, a QMD 3.0 with
 # the values of maxwell_launch's, SEND_SIGNALING_PCAS2_B's SCHEDULE, the dependence counter down and up
-xspe_eval_test(maxwell_qmd3 ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME2} ${XSPE_MAXWELL_GA10F} ${maxwell_t}/qmd3.lisp)
+xspe_eval_test(maxwell_qmd3 ${XSPE_CORE} ${maxwell_t}/hlebuild.lisp ${XSPE_LIB} ${XSPE_MME2} ${XSPE_MAXWELL_GA10F}
+    ${maxwell_t}/qmd3.lisp)
 # the GA10F's 3D engine with the Turing macro unit (macro-mme2.lisp, src/isa/mme2): the upload, the calls, the
 # data RAM and its DMA methods, the barrier of MME_DMA_READ_FIFOED, the sends past 0xFFF and the parameters past the
 # last, each result worked out by hand (Mesa's state simulator's rules, [MESAMME])
-xspe_eval_test(maxwell_macro2 ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME2} ${XSPE_MAXWELL_GA10F}
+xspe_eval_test(maxwell_macro2 ${XSPE_CORE} ${maxwell_t}/hlebuild.lisp ${XSPE_LIB} ${XSPE_MME2} ${XSPE_MAXWELL_GA10F}
     ${PROJECT_SOURCE_DIR}/tests/isa/mme2/asm.lisp ${maxwell_t}/macro2.lisp)
 # the compute launch (compute.lisp, gen/qmd.lisp): a QMD and the registers, the launch as an event; cxref.c runs
 # ScarletNX's mx_dispatch_state on the same words (with a checkout), which must give the lines of maxwell_launch.out

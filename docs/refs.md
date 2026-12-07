@@ -751,7 +751,11 @@ they belong to.
   0xabb, which [NAK] does not emit for SM86); and
   `docs/platforms/nx/ounce.md` (a graphics program starts with a 128-byte
   header of version 4, word 0 `0x020c0481` for a vertex program and
-  `0x000c5482` for a fragment program: tests/isa/maxwell/sph.lisp).
+  `0x000c5482` for a fragment program: tests/isa/maxwell/sph.lisp; and
+  "Surfaces", with `src/nx/gpu/texture/blocklinear.h`'s `g_gob_native`,
+  ported from Eden's `native_tiling`, GPL-2.0-or-later: the T239's GOB
+  swaps bits 5 and 6 of a byte's offset in a GOB, in
+  src/isa/maxwell/gob.lisp and tests/isa/maxwell/blref.c).
   src/isa/a64/gen/enc.lisp (412 encodings), src/isa/sm53/gen/enc.lisp (252
   forms) and src/isa/sm86/gen/enc.lisp (355 forms) as committed are what
   sailscaf writes from this commit, byte for byte. The input is not pinned

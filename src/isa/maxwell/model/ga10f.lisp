@@ -41,9 +41,14 @@
 ;;;; methods 0x45 to 0x48 ([SCARLETNX] docs/platforms/nx/ounce.md, "The GPU
 ;;;; path").
 ;;;;
-;;;; Not here yet (later steps of the plan): the T239's GOB (gob.lisp is the
-;;;; GM20B's), the Ampere GMMU's entries (mmu.lisp's fine form is the
-;;;; GM20B's), SM86 programs.
+;;;; The T239's block linear GOB (bits 5 and 6 of a byte's offset in a GOB
+;;;; swapped from the GM20B's) is this model's choice in gob.lisp ([SCARLETNX]
+;;;; docs/platforms/nx/ounce.md and src/nx/gpu/texture/blocklinear.h,
+;;;; g_gob_native; Eden's native_tiling).
+;;;;
+;;;; Not here yet (later steps of the plan): the Ampere GMMU's fine form
+;;;; (mmu.lisp keeps the sparse form and refuses the fine form by name on
+;;;; this model), SM86 programs.
 
 (in-package :isa.maxwell)
 

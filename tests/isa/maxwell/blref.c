@@ -11,7 +11,10 @@
 #include <stdio.h>
 #include "nx/gpu/texture/blocklinear.h"
 
-int g_gob_native;
+#ifndef GOB_NATIVE
+#define GOB_NATIVE 0
+#endif
+int g_gob_native = GOB_NATIVE;
 
 static u64 bl_x(u32 x, u32 bh, u32 bd) {
     return ((u64)(x >> GOB_SIZE_X_SHIFT) << (GOB_SIZE_SHIFT + bh + bd)) + gob_x_offset(x);

@@ -123,31 +123,7 @@
        (mx-class-register ,engine ',methods))
      (defconstant ,(intern (format nil "+CLASS-~A+" (symbol-name engine)) :isa.maxwell) ,class)))
 
-;;; ---- the GPU model (model/<name>.lisp, XSPE_MAXWELL_MODEL) ----------------------------------------------------------
-;;;
-;;; What differs between the GPUs of this ISA is a model (core's DEFMODEL, :isa maxwell), resolved when these
-;;; expand, as MODEL-CASE, FEATURE-CASE and MODEL-VALUE are for an ISA in scope (src/core/model.lisp); they need no
-;;; ISA in scope, so another area uses them too (nvdrv):
-;;;
-;;;   (mx-model-case (:ga10f form...) (t form...))   the clause of the build's model
-;;;   (mx-model-has :tsg)                             t or nil, a constant
-;;;   (mx-model-value :gpfifo-class)                  a property of the model, a constant
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun mx-model () (isa-model 'maxwell))
-  (defun mx-key-is-model (k m)
-    (or (eq k t) (and (keywordp k) (string= (symbol-name k) (symbol-name m)))
-        (and (consp k) (some (lambda (x) (string= (symbol-name x) (symbol-name m))) k)))))
-
-(defmacro mx-model-case (&rest clauses)
-  (let* ((m (mx-model)) (c (find-if (lambda (c) (mx-key-is-model (car c) m)) clauses)))
-    (and c `(progn ,@(cdr c)))))
-
-(defmacro mx-model-has (feature)
-  (and (model-has-all (mx-model) (list feature)) t))
-
-(defmacro mx-model-value (key)
-  (model-prop (mx-model) key))
+;; mx-model-case, mx-model-has and mx-model-value are in host.lisp (loaded before mmu.lisp and gob.lisp).
 
 (defmacro define-mx-extra (engine &rest methods)
   "methods a program sends that the class's header does not name: (name index (strides) fields), as in

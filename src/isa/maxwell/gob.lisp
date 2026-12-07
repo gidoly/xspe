@@ -36,8 +36,16 @@
 ;;;; written from MX-BL-OFFSET itself, with no second description of the
 ;;;; layout.
 ;;;;
-;;;; The GOB here is the Switch's (the T210's GM20B). ScarletNX's other
-;;;; GOB, with bits 5 and 6 swapped (a later SoC's), is not described.
+;;;; On the Switch 2 (the T239's GA10F, model ga10f), bits 5 and 6 of the
+;;;; offset in a GOB swap ([SCARLETNX] docs/platforms/nx/ounce.md and
+;;;; src/nx/gpu/texture/blocklinear.h, g_gob_native; Eden's native_tiling):
+;;;;
+;;;;   offset bit  8 7 6 5 4 3 2 1 0
+;;;;   from        x5 y2 x4 y1 y0 x3 x2 x1 x0
+;;;;
+;;;; The choice is resolved at transpile time by MX-MODEL-CASE around the
+;;;; two DEFLANEs, so *SHADE-LANES* and the detile shader (detile.lisp) take
+;;;; the model's own form directly, with no run-time test.
 
 (in-package :isa.maxwell)
 
@@ -47,15 +55,25 @@
 (defconstant +gob-block-log2-max+ 5)    ; a block is at most 32 GOBs high or deep
 
 (declaim (inline mx-gob-x mx-gob-y))
-(deflane mx-gob-x (x)
-  "where byte X of a GOB's row goes in the GOB (x's bits 0 to 5)"
-  (declare (type (unsigned-byte 32) x))
-  (logior (ash (logand x 32) 3) (ash (logand x 16) 1) (logand x 15)))
-
-(deflane mx-gob-y (y)
-  "where row Y of a GOB goes in the GOB (y's bits 0 to 2)"
-  (declare (type (unsigned-byte 32) y))
-  (logior (ash (ash (logand y 7) -1) 6) (ash (logand y 1) 4)))
+(mx-model-case
+  (:ga10f
+   (deflane mx-gob-x (x)
+     "where byte X of a GOB's row goes in the T239 GOB (x's bits 0 to 5; bits 5 and 6 swapped from GM20B)"
+     (declare (type (unsigned-byte 32) x))
+     (logior (ash (logand x 32) 3) (ash (logand x 16) 2) (logand x 15)))
+   (deflane mx-gob-y (y)
+     "where row Y of a GOB goes in the T239 GOB (y's bits 0 to 2; bits 5 and 6 swapped from GM20B)"
+     (declare (type (unsigned-byte 32) y))
+     (logior (ash (logand y 4) 5) (ash (logand y 3) 4))))
+  (t
+   (deflane mx-gob-x (x)
+     "where byte X of a GOB's row goes in the GOB (x's bits 0 to 5)"
+     (declare (type (unsigned-byte 32) x))
+     (logior (ash (logand x 32) 3) (ash (logand x 16) 1) (logand x 15)))
+   (deflane mx-gob-y (y)
+     "where row Y of a GOB goes in the GOB (y's bits 0 to 2)"
+     (declare (type (unsigned-byte 32) y))
+     (logior (ash (ash (logand y 7) -1) 6) (ash (logand y 1) 4)))))
 
 (deflane mx-bl-gobs-x (wb)
   "the GOBs across a row WB bytes wide"

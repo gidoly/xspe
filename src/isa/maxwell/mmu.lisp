@@ -29,6 +29,13 @@
 ;;;; miss hook. A GMMU fault of the GM20B is not recoverable (in lle it
 ;;;; stops the system), so the format's faults are not :recoverable.
 ;;;;
+;;;; On the GA10F (the Switch 2's Ampere, model ga10f), the fine form is
+;;;; refused by name at transpile time and only the sparse form is in effect:
+;;;; the Ampere GMMU is a 5-level v2 table with 16-byte dual PDE0 entries
+;;;; (OE4T/linux-nvgpu's l4t/l4t-r36.5 branch has hw_gmmu_ga10b.h for the
+;;;; T234, not a tagged release, and src/core/pt.lisp describes two levels
+;;;; of 4- or 8-byte entries so far).
+;;;;
 ;;;;   * (gmmu-map gva cpu size kind): the pages of [gva, gva + size) show
 ;;;;     guest memory from CPU on (both page aligned) in small pages -> 1, or
 ;;;;     0 when the tables are full (counted, said once)
@@ -88,6 +95,16 @@
   (say 0 "maxwell: the GPU's page tables are full (they map " (udec (ash +gmmu-cover+ -30))
        " GiB at one time, params.lisp): a mapping is refused")
   nil)
+
+;; the GA10F has no fine GMMU description yet (Ampere's 5-level v2 table with 16-byte dual PDE0): refuse :fine
+;; by name in mle (or when XSPE_PT_FORMS asks for gmmu=fine), naming the form given and the one in effect
+(mx-model-case
+  (:ga10f
+   (eval-when (:compile-toplevel :load-toplevel :execute)
+     (let ((fm (pt-build-form gmmu)))
+       (when (eq fm :fine)
+         (error "DEFPT GMMU: the ~S form is refused on model ~(~A~): only :SPARSE is in effect (the GA10F's Ampere GMMU entries are not described; give -DXSPE_PT_FORMS=gmmu=sparse or -DXSPE_PT_SPARSE=ON)"
+                fm (mx-model)))))))
 
 ;; the layouts by index: 0 the 64 KiB big page, 1 the 128 KiB one
 (defpt gmmu :format (gm20b-gmmu-64k gm20b-gmmu-128k) :storage (:arena) :bounds (:cover +gmmu-cover+)

@@ -8,7 +8,7 @@
     #:gpfifo-addr #:gpfifo-size #:gpfifo-sync #:pb-header #:pb-header-method #:pb-header-subchannel
     #:pb-header-count #:pb-header-mode #:+pb-increasing+ #:+pb-non-increasing+ #:+pb-inline+ #:+pb-increase-once+
     #:+subchannels+ #:+class-3d+ #:+class-compute+ #:+class-i2m+ #:+class-2d+ #:+class-dma+ #:+puller-methods+
-    ;; the GPU model (model/<name>.lisp, defmx.lisp)
+    ;; the GPU model (model/<name>.lisp, host.lisp)
     #:mx-model-case #:mx-model-has #:mx-model-value
     ;; the GPU's address space (mmu.lisp)
     #:+gmmu-va-bits+ #:+gmmu-page+ #:+gmmu-kind-pitch+ #:+gmmu-pool+ #:+gmmu-views+ #:+gmmu-cover+ #:gmmu-reset
