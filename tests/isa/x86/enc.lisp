@@ -98,6 +98,12 @@
 (emits "kxorw k1, k2, k3" kxorw.k.k.k 1 3 2 0 #xC5 #xEC #x47 #xCB)
 (emits "kandnw k1, k2, k3" kandnw.k.k.k 1 3 2 0 #xC5 #xEC #x42 #xCB)
 (emits "knotw k1, k2" knotw.k.k 1 2 0 0 #xC5 #xF8 #x44 #xCA)
+(emits "gf2p8affineqb xmm1, xmm2, 0xa5" gf2p8affineqb.xmm.xmm/m128.imm8 1 2 0 #xA5 #x66 #x0F #x3A #xCE #xCA #xA5)
+(emits "vgf2p8affineqb xmm1, xmm2, xmm3, 0xa5" vgf2p8affineqb.xmm.xmm.xmm/m128.imm8 1 3 2 #xA5 #xC4 #xE3 #xE9 #xCE #xCB #xA5)
+(emits-mem "gf2p8affineqb xmm9, [r12 + 32], 0x63" gf2p8affineqb.xmm.xmm/m128.imm8 9 12 16 1 32 0 #x63
+           #x66 #x45 #x0F #x3A #xCE #x4C #x24 #x20 #x63)
+(emits-mem "vgf2p8affineqb xmm1, xmm2, [rax + 16], 0xa5" vgf2p8affineqb.xmm.xmm.xmm/m128.imm8 1 0 16 1 16 2 #xA5
+           #xC4 #xE3 #xE9 #xCE #x48 #x10 #xA5)
 (emits-mem "add [rax], rcx" add.r/m64.r64 1 0 16 1 0 0 0 #x48 #x01 #x08)
 (emits-mem "add [rsp + 8], rcx" add.r/m64.r64 1 4 16 1 8 0 0 #x48 #x01 #x4C #x24 #x08)
 (emits-mem "add [rbp], rcx" add.r/m64.r64 1 5 16 1 0 0 0 #x48 #x01 #x4D #x00)

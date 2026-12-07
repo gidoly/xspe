@@ -28,7 +28,7 @@ vpmaskmovd.m128.xmm.xmm vmaskst x: lat 1 rtp 6 uops 4 [AGU1 AGU2] u units 6001
 movbe.m64.r64 store x: lat 1 rtp 0.5 uops 1 [AGU1 AGU2] d units 501
 cpuid unpriced x: lat 18 rtp 12 uops 20 [ALU0 ALU1 ALU2 ALU3] e units 12018
 movsd unpriced x: lat 18 rtp 12 uops 20 [ALU0 ALU1 ALU2 ALU3] e units 12018
-coverage: 1777 of 2072 forms priced, 1654 of 1725 with semantics; 0 priced but lacking in znver4
+coverage: 1777 of 2072 forms priced, 1656 of 1727 with semantics; 0 priced but lacking in znver4
 alu: 225 forms, 31 mnemonics, added: bswap bt btc btr bts cbw cdq cdqe clc cmc cqo cwd cwde movsx movsxd movzx nop stc xchg
 lea: 3 forms, 1 mnemonics
 shift: 48 forms, 6 mnemonics, added: sal
