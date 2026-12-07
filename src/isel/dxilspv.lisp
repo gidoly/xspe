@@ -414,6 +414,8 @@
   (defun dxil->spv-translate (ops)
     "Translate a list of DXIL SSA operations OPS into a SPIR-V compute module
      word array. Each entry in OPS is (dst-name dxil-op rkind okinds (arg ...)).
+     Symbolic inputs load from StorageBuffer (set 1, binding 2) at sequential
+     word indices 0, 1, ... and the final result stores to the next index.
      Returns (values word-array word-count)."
     (let* ((m (isa.spirv::make-spv-module))
            (out (isa.spirv::make-spv-words)))
@@ -424,8 +426,22 @@
              (ty-u32  (isa.spirv:spv-op m isa.spirv::OpTypeInt :new 32 0))
              (ty-f32  (isa.spirv:spv-op m isa.spirv::OpTypeFloat :new 32))
              (ty-bool (isa.spirv:spv-op m isa.spirv::OpTypeBool :new))
+             (ty-rt   (isa.spirv:spv-op m isa.spirv::OpTypeRuntimeArray :new ty-u32))
+             (ty-st   (isa.spirv:spv-op m isa.spirv::OpTypeStruct :new ty-rt))
+             (ty-pst  (isa.spirv:spv-op m isa.spirv::OpTypePointer :new 'isa.spirv::StorageBuffer ty-st))
+             (ty-pu32 (isa.spirv:spv-op m isa.spirv::OpTypePointer :new 'isa.spirv::StorageBuffer ty-u32))
+             (ssbo    (isa.spirv:spv-op-in m :types isa.spirv::OpVariable ty-pst :new 'isa.spirv::StorageBuffer))
+             (c-zero  (isa.spirv:spv-op m isa.spirv::OpConstant ty-u32 :new 0))
              (fn-id   (isa.spirv::spv-id m))
-             (env nil))
+             (env nil)
+             (ssbo-slot 0)
+             (last-res nil)
+             (last-kind nil))
+        (isa.spirv:spv-op m isa.spirv::OpDecorate ty-rt 'isa.spirv::ArrayStride 4)
+        (isa.spirv:spv-op m isa.spirv::OpMemberDecorate ty-st 0 'isa.spirv::Offset 0)
+        (isa.spirv:spv-op m isa.spirv::OpDecorate ty-st 'isa.spirv::Block)
+        (isa.spirv:spv-op m isa.spirv::OpDecorate ssbo 'isa.spirv::DescriptorSet 1)
+        (isa.spirv:spv-op m isa.spirv::OpDecorate ssbo 'isa.spirv::Binding 2)
         (isa.spirv:spv-op m isa.spirv::OpMemoryModel 'isa.spirv::Logical 'isa.spirv::GLSL450)
         (isa.spirv:spv-op m isa.spirv::OpEntryPoint 'isa.spirv::GLCompute fn-id "main")
         (isa.spirv:spv-op m isa.spirv::OpExecutionMode fn-id 'isa.spirv::LocalSize 1 1 1)
@@ -451,17 +467,44 @@
                       (mapcar (lambda (p a k)
                                 (let ((existing (cdr (assoc a env :test #'equal))))
                                   (cons p (or existing
-                                              (let ((cid (ecase k
-                                                           (:u32 (isa.spirv:spv-op m isa.spirv::OpConstant ty-u32 :new (if (integerp a) a 0)))
-                                                           (:f32 (isa.spirv:spv-op m isa.spirv::OpConstant ty-f32 :new (if (integerp a) a 0)))
-                                                           (:bool (if (eql a 1)
-                                                                      (isa.spirv:spv-op m isa.spirv::OpConstantTrue ty-bool :new)
-                                                                      (isa.spirv:spv-op m isa.spirv::OpConstantFalse ty-bool :new))))))
+                                              (let ((cid
+                                                     (cond
+                                                       ((integerp a)
+                                                        (ecase k
+                                                          (:u32 (isa.spirv:spv-op m isa.spirv::OpConstant ty-u32 :new (ldb (byte 32 0) a)))
+                                                          (:f32 (isa.spirv:spv-op m isa.spirv::OpConstant ty-f32 :new (ldb (byte 32 0) a)))
+                                                          (:bool (if (eql a 1)
+                                                                     (isa.spirv:spv-op m isa.spirv::OpConstantTrue ty-bool :new)
+                                                                     (isa.spirv:spv-op m isa.spirv::OpConstantFalse ty-bool :new)))))
+                                                       (t
+                                                        (let* ((idx-id (if (= ssbo-slot 0)
+                                                                           c-zero
+                                                                           (isa.spirv:spv-op m isa.spirv::OpConstant ty-u32 :new ssbo-slot)))
+                                                               (ptr-id (isa.spirv:spv-op m isa.spirv::OpAccessChain ty-pu32 :new ssbo c-zero idx-id))
+                                                               (ld-id  (isa.spirv:spv-op m isa.spirv::OpLoad ty-u32 :new ptr-id)))
+                                                          (incf ssbo-slot)
+                                                          (ecase k
+                                                            (:u32 ld-id)
+                                                            (:f32 (isa.spirv:spv-op m isa.spirv::OpBitcast ty-f32 :new ld-id))
+                                                            (:bool (isa.spirv:spv-op m isa.spirv::OpINotEqual ty-bool :new ld-id c-zero))))))))
                                                 (push (cons a cid) env)
                                                 cid)))))
                               params args okinds))
                      (res-id (dxilspv-emit-plan-words m glsl ty-u32 ty-f32 ty-bool plan leaf-map)))
-                (push (cons dst res-id) env)))))
+                (push (cons dst res-id) env)
+                (setq last-res res-id last-kind rkind)))))
+        (when last-res
+          (let* ((store-val
+                  (ecase last-kind
+                    (:u32 last-res)
+                    (:f32 (isa.spirv:spv-op m isa.spirv::OpBitcast ty-u32 :new last-res))
+                    (:bool (let ((c-one (isa.spirv:spv-op m isa.spirv::OpConstant ty-u32 :new 1)))
+                             (isa.spirv:spv-op m isa.spirv::OpSelect ty-u32 :new last-res c-one c-zero)))))
+                 (out-idx (if (= ssbo-slot 0)
+                              c-zero
+                              (isa.spirv:spv-op m isa.spirv::OpConstant ty-u32 :new ssbo-slot)))
+                 (out-ptr (isa.spirv:spv-op m isa.spirv::OpAccessChain ty-pu32 :new ssbo c-zero out-idx)))
+            (isa.spirv:spv-op m isa.spirv::OpStore out-ptr store-val)))
         (isa.spirv:spv-op m isa.spirv::OpReturn)
         (isa.spirv:spv-op m isa.spirv::OpFunctionEnd)
         (let ((n (isa.spirv:spv-finish m out #x00010300)))

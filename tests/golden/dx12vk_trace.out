@@ -42,5 +42,5 @@ vkDestroyShaderModule 14578126 403726926200 null
 vkDestroyShaderModule 14578126 403726926112 null
 vkp close
 open=0 frames=1 draws=1 vk-rtv=51 vk-vtx=109
-dxil->spv: ok=1 magic=#x07230203 nwords=72
+dxil->spv: ok=1 magic=#x07230203 nwords=123
 [exit 0]

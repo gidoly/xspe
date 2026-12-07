@@ -4,8 +4,9 @@
 (in-package :dx12vk)
 
 ;; DXIL compute shader translated at compile time to SPIR-V via isel:dxil->spv-translate
+;; w0 = #x10203040, w1 = #x01020304 -> r1 = #x11223344 -> r2 = #x1E2D3C4B -> BE u32 / LE RGBA #x4B3C2D1E
 (dx12vk-define-compute-shader *dx12vk-cs* +dx12vk-cs-words+
-  ((r1 "add" :u32 (:u32 :u32) (#x10203040 #x01020304))
+  ((r1 "add" :u32 (:u32 :u32) (a b))
    (r2 "xor" :u32 (:u32 :u32) (r1 #x0F0F0F0F))))
 
 (defun dx12vk-put-vertex (off x y z w r g b a)
@@ -85,18 +86,20 @@
           (dx12vk-flush-ops)
           (dx12vk-end-frame)))
       ;; Compute check: DXIL -> SPIR-V translated compute pipeline compiled & dispatched on RTX 4090
-      (let ((cs-ok (dx12vk-dispatch-compute *dx12vk-cs* +dx12vk-cs-words+))
-            (bg (present:host-vkp-pixel 2 2))
-            (tri (present:host-vkp-pixel 32 32)))
-        (declare (type u32 cs-ok bg tri))
+      (let* ((cs-ok (dx12vk-dispatch-compute *dx12vk-cs* +dx12vk-cs-words+ #x10203040 #x01020304 #x1000))
+             (cs-px (core:mem-read 32 #x1000))
+             (bg (present:host-vkp-pixel 2 2))
+             (tri (present:host-vkp-pixel 32 32)))
+        (declare (type u32 cs-ok cs-px bg tri))
         (present:host-vkp-wait)
         (present:host-vkp-image-free img)
         (dx12vk-close)
         (host-write-string "bg=#x") (host-write-hex bg 8)
         (host-write-string " tri=#x") (host-write-hex tri 8)
         (host-write-string " cs_ok=") (host-write-dec cs-ok)
+        (host-write-string " cs_px=#x") (host-write-hex cs-px 8)
         (host-newline)
-        (when (or (/= bg #x000000FF) (/= tri #xFF0000FF) (= cs-ok 0))
+        (when (or (/= bg #x000000FF) (/= tri #xFF0000FF) (= cs-ok 0) (/= cs-px #x4B3C2D1E))
           (host-write-string "FAIL: dx12->vk mismatch") (host-newline)
           (return-from main 1)))))
   0)
