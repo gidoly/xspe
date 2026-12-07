@@ -516,3 +516,36 @@ endif()
 # NV2A's semantics on special and pseudo-random floats
 xspe_eval_test(isel_nv2aspv ${XSPE_CORE} ${XSPE_NV2A} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
     ${XSPE_ISEL_NV2ASPV} ${CMAKE_CURRENT_LIST_DIR}/nv2aspv.lisp)
+
+# SPIR-V <-> DXBC SM 5.0/5.1: derived SAT-matched instruction selection, DXBC and SPIR-V validation
+xspe_eval_test(isel_spvdxbc ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_DXBC} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
+    ${XSPE_ISEL_DXBC} ${XSPE_ISEL_SPVDXBC} ${CMAKE_CURRENT_LIST_DIR}/spvdxbc.lisp)
+xspe_eval_test(isel_dxbcspv ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_DXBC} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
+    ${XSPE_ISEL_DXBC} ${XSPE_ISEL_DXBCSPV} ${CMAKE_CURRENT_LIST_DIR}/dxbcspv.lisp)
+set(isel_dxbcval_target "")
+set(isel_dxbc_dll "")
+if(TARGET dxbcval)
+    set(isel_dxbcval_target $<TARGET_FILE:dxbcval>)
+    file(GLOB isel_dxbc_dlls "C:/Program Files (x86)/Windows Kits/10/bin/*/x64/d3dcompiler_47.dll")
+    list(SORT isel_dxbc_dlls ORDER DESCENDING)
+    if(isel_dxbc_dlls)
+        list(GET isel_dxbc_dlls 0 isel_dxbc_dll)
+    elseif(EXISTS "C:/Windows/System32/d3dcompiler_47.dll")
+        set(isel_dxbc_dll "C:/Windows/System32/d3dcompiler_47.dll")
+    endif()
+endif()
+add_test(NAME isel_spvdxbc_val
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DFXC=${XSPE_FXC}
+        -DDXBCVAL=${isel_dxbcval_target} -DDXBC_DLL=${isel_dxbc_dll}
+        "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_DXBC};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV};${XSPE_ISEL_DXBC};${XSPE_ISEL_SPVDXBC};${CMAKE_CURRENT_LIST_DIR}/spvdxbc.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/spvdxbc
+        -DEXPECTED=${XSPE_GOLDEN_DIR}/isel_spvdxbc_val.dxbc
+        -DACCEPT=${XSPE_ACCEPT} -P ${CMAKE_CURRENT_LIST_DIR}/spvdxbcval.cmake)
+set_tests_properties(isel_spvdxbc_val PROPERTIES LABELS golden)
+add_test(NAME isel_dxbcspv_val
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DVAL=${XSPE_SPIRV_VAL}
+        "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_DXBC};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV};${XSPE_ISEL_DXBC};${XSPE_ISEL_DXBCSPV};${CMAKE_CURRENT_LIST_DIR}/dxbcspv.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dxbcspv
+        -DEXPECTED=${XSPE_GOLDEN_DIR}/isel_dxbcspv_val.spv
+        -DACCEPT=${XSPE_ACCEPT} -P ${CMAKE_CURRENT_LIST_DIR}/dxbcspvval.cmake)
+set_tests_properties(isel_dxbcspv_val PROPERTIES LABELS golden)

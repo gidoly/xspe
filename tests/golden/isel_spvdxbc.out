@@ -1,0 +1,4 @@
+spv->dxbc int: 42/42 proved by SAT
+spv->dxbc float: 36/36 matched
+spv->dxbc translate: ok (2060 bytes)
+[exit 0]

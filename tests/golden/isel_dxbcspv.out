@@ -1,0 +1,4 @@
+dxbc->spv int: 35/35 proved by SAT
+dxbc->spv float: 24/24 matched
+dxbc->spv translate: ok (508 words, 2032 bytes)
+[exit 0]
