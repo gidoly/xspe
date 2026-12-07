@@ -4,11 +4,14 @@
 ;;;; After ScarletNX's src/nx/gpu/nvn/nvn_object.c and docs/layers/gpu/nvn.md ([SCARLETNX]).
 ;;;;
 ;;;; nvnProgramSetShaders reads NVNshaderData pairs {u64 data, u64 control}.
-;;;; A control section may be a full NVN shader control header (magic 0x98761234
-;;;; or 0x12345678, or a compact test descriptor): here we read the stage from
-;;;; the control section (or when control is a small stage index / descriptor
-;;;; with stage at +0, code offset at +4, block size at +8..+12), storing each
-;;;; stage's GPU code address in NVNprogram.
+;;;; Each control section is a Switch/Maxwell NVN shader control header
+;;;; (ScarletNX's src/nx/gpu/nvn/nvn_object.c, stage_of): magic 0x98761234 at
+;;;; +0x000, version 1 at +0x004, format 5..16 at +0x008, constant-buffer bank 1
+;;;; offset at +0x700, code size at +0x704, code offset at +0x708, stage (0..5)
+;;;; at +0x714, dual VertexA/VertexB at +0x748/+0x74C/+0x754/+0x758 (+0x7C0
+;;;; suppress byte for format >= 7), and compute workgroup + shared memory at
+;;;; +0x748..+0x754. Malformed control sections are refused naming the given and
+;;;; expected values.
 ;;;;
 ;;;; nvnCommandBufferBindProgram writes Maxwell 3D SET_PROGRAM_REGION_A/B +
 ;;;; SET_PIPELINE_SHADER(slot) + SET_PIPELINE_PROGRAM(slot) (or
@@ -55,38 +58,84 @@
   (nw32 (+ prog +prg-magic+) 0)
   nil)
 
+(defconstant +nvn-ctrl-magic+ #x98761234)
+(defconstant +nvn-ctrl-ver+ 1)
+(defconstant +nvn-ctrl-fmt-min+ 5)
+(defconstant +nvn-ctrl-fmt-max+ 16)
+(defconstant +nvn-ctrl-cb+ #x700)
+(defconstant +nvn-ctrl-size+ #x704)
+(defconstant +nvn-ctrl-off+ #x708)
+(defconstant +nvn-ctrl-stage+ #x714)
+(defconstant +nvn-ctrl-va-off+ #x748)
+(defconstant +nvn-ctrl-va-size+ #x74C)
+(defconstant +nvn-ctrl-vb-off+ #x754)
+(defconstant +nvn-ctrl-vb-size+ #x758)
+(defconstant +nvn-ctrl-va-skip+ #x7C0)
+(defconstant +nvn-ctrl-block-x+ #x748)
+(defconstant +nvn-ctrl-block-y+ #x74C)
+(defconstant +nvn-ctrl-block-z+ #x750)
+(defconstant +nvn-ctrl-shared+ #x754)
+(defconstant +nvn-gfx-wrap+ #x30)       ; 0x30-byte graphics shader wrapper (magic 0x12345678)
+
 (defun nvn-program-set-shaders (prog count stage-data)
-  "register COUNT NVNshaderData entries {u64 data, u64 control} on NVNprogram PROG -> 1"
+  "register COUNT NVNshaderData entries {u64 data, u64 control} on NVNprogram PROG -> 1, or 0 if refused"
   (declare (type (unsigned-byte 64) prog stage-data) (type (unsigned-byte 32) count))
-  (dotimes (i count)
-    (let* ((entry (+ stage-data (* 16 i)))
-           (data (nr64 entry))
-           (ctrl (nr64 (+ entry 8))))
-      (declare (type (unsigned-byte 64) entry data ctrl))
-      (when (/= ctrl 0)
-        ;; Control layout: u32 stage (0..5) at +0, u32 code_offset at +4,
-        ;; optional u32 vertex_a_offset (graphics) or packed block_xy/block_z+shared (compute) at +8/+12
-        (let* ((stage (nr32 ctrl))
-               (off (nr32 (+ ctrl 4)))
-               (addr (+ data off)))
-          (declare (type (unsigned-byte 32) stage off) (type (unsigned-byte 64) addr))
-          (if (< stage 6)
-              (progn
-                (nw64 (+ prog +prg-stage-base+ (* 8 stage)) addr)
-                (when (= stage +nvn-stage-vertex+)
-                  (let ((va-off (nr32 (+ ctrl 8))))
-                    (declare (type (unsigned-byte 32) va-off))
-                    (when (/= va-off 0)
-                      (nw64 (+ prog +prg-vertex-a+) (+ data va-off)))))
-                (when (= stage +nvn-stage-compute+)
-                  (let ((bxy (nr32 (+ ctrl 8)))
-                        (bzs (nr32 (+ ctrl 12))))
-                    (declare (type (unsigned-byte 32) bxy bzs))
-                    (when (/= bxy 0) (nw32 (+ prog +prg-block-xy+) bxy))
-                    (when (/= bzs 0) (nw32 (+ prog +prg-block-z+) bzs)))))
-              (when (nvn-refuse 10)
-                (say 0 "nvn: ProgramSetShaders stage " (udec stage) " is past 5 (compute): ignored")))))))
-  1)
+  (let ((ok 1))
+    (declare (type (unsigned-byte 32) ok))
+    (dotimes (i count)
+      (let* ((entry (+ stage-data (* 16 i)))
+             (data (nr64 entry))
+             (ctrl (nr64 (+ entry 8))))
+        (declare (type (unsigned-byte 64) entry data ctrl))
+        (when (/= ctrl 0)
+          (let* ((magic (nr32 ctrl))
+                 (ver (nr32 (+ ctrl 4)))
+                 (fmt (nr32 (+ ctrl 8)))
+                 (cb (nr32 (+ ctrl +nvn-ctrl-cb+)))
+                 (sz (nr32 (+ ctrl +nvn-ctrl-size+)))
+                 (off (nr32 (+ ctrl +nvn-ctrl-off+)))
+                 (stage (nr32 (+ ctrl +nvn-ctrl-stage+))))
+            (declare (type (unsigned-byte 32) magic ver fmt cb sz off stage))
+            (cond ((or (/= magic +nvn-ctrl-magic+) (/= ver +nvn-ctrl-ver+)
+                       (< fmt +nvn-ctrl-fmt-min+) (> fmt +nvn-ctrl-fmt-max+))
+                   (when (nvn-refuse 10)
+                     (say 0 "nvn: ProgramSetShaders refused control header magic 0x" (hex magic 8)
+                          " ver " (udec ver) " fmt " (udec fmt)
+                          " (expected magic 0x98761234, ver 1, fmt 5..16)"))
+                   (setq ok 0))
+                  ((or (> stage 5) (/= (logand cb #xFF) 0) (/= (logand sz #xFF) 0)
+                       (> off cb) (> cb sz) (>= sz (ash 1 24))
+                       (and (/= stage +nvn-stage-compute+) (< off +nvn-gfx-wrap+)))
+                   (when (nvn-refuse 11)
+                     (say 0 "nvn: ProgramSetShaders refused stage " (udec stage)
+                          " off 0x" (hex off 8) " cb 0x" (hex cb 8) " size 0x" (hex sz 8)
+                          " (expected stage 0..5, 256B-aligned cb/size, off <= cb <= size < 16 MiB)"))
+                   (setq ok 0))
+                  (t
+                   (let ((code-off off) (va-off 0))
+                     (declare (type (unsigned-byte 32) code-off va-off))
+                     ;; dual VertexA / VertexB programs (ScarletNX nvn_object.c stage_of)
+                     (when (and (= stage +nvn-stage-vertex+)
+                                (/= (nr32 (+ ctrl +nvn-ctrl-va-size+)) 0)
+                                (/= (nr32 (+ ctrl +nvn-ctrl-vb-size+)) 0))
+                       (setq va-off (if (and (>= fmt 7) (/= (nr8 (+ ctrl +nvn-ctrl-va-skip+)) 0))
+                                        0
+                                        (nr32 (+ ctrl +nvn-ctrl-va-off+)))
+                             code-off (nr32 (+ ctrl +nvn-ctrl-vb-off+))))
+                     (nw64 (+ prog +prg-stage-base+ (* 8 stage)) (+ data code-off))
+                     (when (= stage +nvn-stage-vertex+)
+                       (nw64 (+ prog +prg-vertex-a+) (if (/= va-off 0) (+ data va-off) 0)))
+                     (when (= stage +nvn-stage-compute+)
+                       (let ((bx (nr32 (+ ctrl +nvn-ctrl-block-x+)))
+                             (by (nr32 (+ ctrl +nvn-ctrl-block-y+)))
+                             (bz (nr32 (+ ctrl +nvn-ctrl-block-z+)))
+                             (sh (nr32 (+ ctrl +nvn-ctrl-shared+))))
+                         (declare (type (unsigned-byte 32) bx by bz sh))
+                         (when (and (/= bx 0) (/= by 0))
+                           (nw32 (+ prog +prg-block-xy+) (logior (wrap 16 bx) (ash (wrap 16 by) 16))))
+                         (when (/= bz 0)
+                           (nw32 (+ prog +prg-block-z+) (logior (wrap 16 bz) (ash (wrap 16 sh) 16)))))))))))))
+    ok))
 
 (defun nvn-emit-stage-bind (cb slot addr)
   "emit Maxwell 3D methods to enable or disable pipeline SLOT at GPU address ADDR"
