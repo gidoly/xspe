@@ -10,7 +10,7 @@
   (:use :cl :core :isa.dx12 :isa.dxil)
   (:export
     ;; presenter state (dx12frame.lisp)
-    #:present #:make-present #:*present*
+    #:present #:make-present #:*present* #:*present-gfx*
     #:pr-open #:pr-frames #:pr-width #:pr-height #:pr-mode
     #:pr-device #:pr-queue #:pr-root-sig #:pr-srv-heap #:pr-sampler-heap
     #:pr-cmd #:pr-draws #:pr-skipped #:pr-skip-why #:pr-uploads
@@ -18,11 +18,13 @@
     #:pr-pso #:pr-upload-off #:pr-frame-slot #:pr-picture-img #:pr-picture-w #:pr-picture-h
     ;; presenter lifecycle & run-layer interface
     #:present-open #:present-close #:present-poll #:present-video-mode #:present-shot
+    #:present-gpu-open #:present-gpu-close
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     ;; frame, target, state & drawing API (for Direct3D 12 & vkdx12)
     #:present-frame #:present-frame-end #:present-wait #:present-flush #:present-pass-barrier
     #:present-target #:present-target-free #:present-target-handle #:present-target-view #:present-target-use
     #:present-clear #:present-pass #:present-pipeline #:present-draw
+    #:present-align #:present-mix #:present-copy-gfx #:present-register-shader #:present-bind-cbv
     #:present-upload #:present-put8 #:present-put16 #:present-put32 #:present-put-bytes
     #:present-upload-gpu-va #:present-shader-stage-arena
     #:present-pixel #:present-dump #:present-debug-errors
@@ -47,6 +49,8 @@
     #:host-dx12p-image #:host-dx12p-image-view #:host-dx12p-image-srv-cpu #:host-dx12p-image-srv-gpu
     #:host-dx12p-texture #:host-dx12p-image-handle #:host-dx12p-image-free #:host-dx12p-image-use
     #:host-dx12p-texture-copy
+    #:host-dx12p-srv-make #:host-dx12p-srv-free #:host-dx12p-sampler-make #:host-dx12p-sampler-free
+    #:host-dx12p-bind-textures #:host-dx12p-shader-make #:host-dx12p-shader-free
     #:host-dx12p-upload-buffer #:host-dx12p-upload-gpu-va #:host-dx12p-upload-size
     #:host-dx12p-upload-chunk #:host-dx12p-in-flight
     #:host-dx12p-put8 #:host-dx12p-put16 #:host-dx12p-put32 #:host-dx12p-get

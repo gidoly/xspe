@@ -14,6 +14,9 @@
 (defvar *present-dx12-width* 0)
 (defvar *present-dx12-height* 0)
 (defvar *present-dx12-next-img* 1)
+(defvar *present-dx12-next-srv* 513)
+(defvar *present-dx12-next-smp* 1)
+(defvar *present-dx12-next-shader* #x80000)
 (defvar *present-dx12-upload* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defun present-dx12-trace-reset (&optional trace)
@@ -21,7 +24,10 @@
         *present-dx12-open* 0
         *present-dx12-width* 0
         *present-dx12-height* 0
-        *present-dx12-next-img* 1)
+        *present-dx12-next-img* 1
+        *present-dx12-next-srv* 513
+        *present-dx12-next-smp* 1
+        *present-dx12-next-shader* #x80000)
   (fill *present-dx12-upload* 0)
   nil)
 
@@ -111,6 +117,45 @@
 (defhost host-dx12p-texture-copy ((image u32) (level u32) (layer u32) (width u32) (height u32) (depth u32) (offset u32))
     nil
   (dx12p-trace "texture-copy" image level layer width height depth offset)
+  nil)
+
+(defhost host-dx12p-srv-make ((image u32) (format u32) (view-type u32) (mapping u32) (levels u32)) u32
+  (let ((id *present-dx12-next-srv*))
+    (incf *present-dx12-next-srv*)
+    (dx12p-trace "srv-make" id image format view-type mapping levels)
+    id))
+
+(defhost host-dx12p-srv-free ((srv-id u32)) nil
+  (dx12p-trace "srv-free" srv-id)
+  nil)
+
+(defhost host-dx12p-sampler-make ((p-desc u64)) u32
+  (declare (ignore p-desc))
+  (let ((id *present-dx12-next-smp*))
+    (incf *present-dx12-next-smp*)
+    (dx12p-trace "sampler-make" id)
+    id))
+
+(defhost host-dx12p-sampler-free ((smp-id u32)) nil
+  (dx12p-trace "sampler-free" smp-id)
+  nil)
+
+(defhost host-dx12p-bind-textures ((mask u32)
+                                   (srv-ids (simple-array (unsigned-byte 32) (20)))
+                                   (smp-ids (simple-array (unsigned-byte 32) (20))))
+    nil
+  (declare (ignore srv-ids smp-ids))
+  (dx12p-trace "bind-textures" mask)
+  nil)
+
+(defhost host-dx12p-shader-make ((bytes (simple-array (unsigned-byte 8) (131072))) (len u32)) u64
+  (declare (ignore bytes len))
+  (let ((h *present-dx12-next-shader*))
+    (incf *present-dx12-next-shader* #x100)
+    h))
+
+(defhost host-dx12p-shader-free ((handle u64)) nil
+  (declare (ignore handle))
   nil)
 
 (defhost host-dx12p-upload-buffer ((k u32)) u64

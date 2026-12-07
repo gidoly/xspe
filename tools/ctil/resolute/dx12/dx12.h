@@ -528,7 +528,15 @@ void CTIL_N(host_dx12p_image_free)(uint32_t image);
 void CTIL_N(host_dx12p_image_use)(uint32_t image, uint32_t use);
 void CTIL_N(host_dx12p_texture_copy)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width, uint32_t height,
 	uint32_t depth, uint32_t offset);
+uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t view_type, uint32_t mapping,
+	uint32_t levels);
+void CTIL_N(host_dx12p_srv_free)(uint32_t srv_id);
 uint64_t CTIL_N(host_dx12p_sampler_create)(const Dx12SamplerDesc *desc);
+uint32_t CTIL_N(host_dx12p_sampler_make)(uint64_t p_desc);
+void CTIL_N(host_dx12p_sampler_free)(uint32_t smp_id);
+void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, const uint32_t *smp_ids);
+uint64_t CTIL_N(host_dx12p_shader_make)(const uint8_t *bytes, uint32_t len);
+void CTIL_N(host_dx12p_shader_free)(uint64_t handle);
 uint64_t CTIL_N(host_dx12p_upload_buffer)(uint32_t k);
 uint64_t CTIL_N(host_dx12p_upload_gpu_va)(uint32_t offset);
 uint32_t CTIL_N(host_dx12p_upload_size)(void);
