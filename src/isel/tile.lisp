@@ -458,6 +458,29 @@
     (let ((ops (loop for c in (cddddr p) for k in (fourth p) for i from 0 collect (list i c k))))
       (if *walk-order* (mapcar (lambda (i) (nth i ops)) (funcall *walk-order* p)) ops)))
 
+  (defun plan-id-table (plans)
+    "eq hash table mapping every subplan node in PLANS to a canonical integer ID
+     so structurally EQUAL subplans share the same ID in O(DAG) time"
+    (let ((ids (make-hash-table :test 'eq))
+          (interned (make-hash-table :test 'equal))
+          (next 0))
+      (labels ((id-of (p)
+                 (cond ((null p) 0)
+                       ((gethash p ids))
+                       ((eq (car p) :leaf)
+                        (setf (gethash p ids)
+                              (or (gethash p interned) (setf (gethash p interned) (incf next)))))
+                       ((eq (car p) :static)
+                        (let ((key (list :static (second p) (id-of (third p)) (id-of (fourth p)))))
+                          (setf (gethash p ids)
+                                (or (gethash key interned) (setf (gethash key interned) (incf next))))))
+                       (t
+                        (let ((key (list* (second p) (third p) (fourth p)
+                                          (mapcar #'id-of (cddddr p)))))
+                          (setf (gethash p ids)
+                                (or (gethash key interned) (setf (gethash key interned) (incf next)))))))))
+        (dolist (p plans ids) (id-of p)))))
+
   (defun walk-shared (writes kind-of fn &optional start enter)
     "walk the plans of WRITES ((target . plan) ...) in the order they are
      computed, calling (FN node kind first args) at each form and leaf after
@@ -469,10 +492,12 @@
      when given, is called with each write before its plan, ENTER with a
      form and its kind before its operands are walked. -> FN's result
      for each write's root"
-    (let ((seen nil))
+    (let ((seen (make-hash-table :test 'equal))
+          (ids (plan-id-table (mapcar #'cdr writes))))
       (labels ((before-p (def path) (loop for x on path thereis (eq x def)))
+               (key-of (kind p) (cons kind (gethash p ids)))
                (known (key path)
-                 (find-if (lambda (e) (and (equal (car e) key) (or (null (cdr e)) (before-p (cdr e) path)))) seen))
+                 (some (lambda (def) (or (null def) (before-p def path))) (gethash key seen)))
                (operands (p path)
                  "FN's results for form P's operands, walked in the order they are computed, in their own order"
                  (let ((out (make-list (length (cddddr p)))))
@@ -488,11 +513,11 @@
                        ((not (member kind '(:i64 :v128)))
                         (when (and enter (not (member (car p) '(:leaf :call)))) (funcall enter p kind))
                         (funcall fn p kind t (and (not (member (car p) '(:leaf :call))) (operands p path))))
-                       ((known (cons kind p) path) (funcall fn p kind nil nil))
+                       ((known (key-of kind p) path) (funcall fn p kind nil nil))
                        (t
                         (when (and enter (not (member (car p) '(:leaf :call)))) (funcall enter p kind))
                         (let ((args (and (not (member (car p) '(:leaf :call))) (operands p path))))
-                          (push (cons (cons kind p) path) seen)
+                          (push path (gethash (key-of kind p) seen))
                           (funcall fn p kind t args))))))
         (loop for w in (write-order writes)
               collect (progn (when start (funcall start w))

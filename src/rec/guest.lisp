@@ -73,18 +73,19 @@
                  (rf-width f)
                  `(+ (slot-offset ,state ,(state-slot state (rf-slot f)))
                      (* ,(floor (rf-width f) 8) ,(rec-guest-slots (third form) state))))))
-          (t
-           ;; the elements in turn; a tail that is itself a state reference (REC-STATE-OFF and its kin with a
-           ;; symbol) is translated as one form, and any other atom tail is kept
-           (let ((head nil) (tail form))
-             (loop while (and (consp tail)
-                              (not (and (member (car tail) '(rec-state-off rec-state-width rec-file-off rec-file-width))
-                                        (symbolp (second tail)))))
-                   do (push (rec-guest-slots (car tail) state) head)
-                      (setq tail (cdr tail)))
-             (let ((out (nreverse head))
-                   (rest (if (consp tail) (rec-guest-slots tail state) tail)))
-               (if rest (nconc out rest) out))))))
+          (t (let ((head nil) (tail nil) (cur form))
+               (loop while (and (consp cur)
+                                (not (and (member (car cur) '(rec-state-off rec-state-width rec-file-off rec-file-width))
+                                          (symbolp (second cur)))))
+                     do (let ((cell (list (rec-guest-slots (car cur) state))))
+                          (if tail (rplacd tail cell) (setq head cell))
+                          (setq tail cell))
+                        (setq cur (cdr cur)))
+               (when cur
+                 ;; a tail that is itself a state reference is translated as one form; any other atom tail is kept
+                  (let ((rest (if (consp cur) (rec-guest-slots cur state) cur)))
+                   (if tail (rplacd tail rest) (setq head rest))))
+               head))))
 
   (defun rec-guest-emitters (guest isa prefix plans)
     "GUEST's emitters from PLANS ((name variant...) ...): (values the

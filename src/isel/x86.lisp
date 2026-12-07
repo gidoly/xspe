@@ -793,13 +793,13 @@
     "the notes (form-name . model-name) of each plan price X86-PLAN-COST is
      computing, innermost first: a price found again in its memo notes them again")
 
-  (defun x86-mca-note-fallback (form-name &optional model-name)
+  (defun x86-mca-note-fallback (form-name &optional model-name (count 1))
     (when form-name
-      (incf (gethash form-name *x86-mca-fallback* 0)))
+      (incf (gethash form-name *x86-mca-fallback* 0) count))
     (when model-name
-      (incf (gethash model-name *x86-mca-fallback-models* 0)))
+      (incf (gethash model-name *x86-mca-fallback-models* 0) count))
     (dolist (cell *x86-mca-noting*)
-      (push (cons form-name model-name) (car cell))))
+      (push (list* form-name model-name count) (car cell))))
 
   (defun x86-mca-fallback-list ()
     "((form-name . count) ...) sorted by form name."
@@ -976,43 +976,62 @@
 
   (defun x86-plan-scalar-cost (plan &optional (kind :i64))
     "Additive scalar cost of PLAN using X86-COST and X86-LEAF-COST."
-    (cond
-      ((null plan) 0)
-      ((eq (car plan) :leaf) (x86-leaf-cost (second plan) kind))
-      ((eq (car plan) :static)
-       (max (x86-plan-scalar-cost (third plan) kind)
-            (x86-plan-scalar-cost (fourth plan) kind)))
-      (t
-       (+ (x86-cost (second plan) (third plan))
-          (if (x86-vec-rw-p (second plan))
-              (x86-cost 'isa.x86::movdqa.xmm.xmm/m128 nil)
-              0)
-          (x86-vec-encoding-penalty (second plan))
-          (loop for c in (cddddr plan) for k in (fourth plan)
-                sum (x86-plan-scalar-cost c k))))))
+    (let ((memo (make-hash-table :test 'eq)))
+      (labels ((walk (p k)
+                 (cond
+                   ((null p) 0)
+                   ((eq (car p) :leaf) (x86-leaf-cost (second p) k))
+                   (t (let ((hit (assoc k (gethash p memo))))
+                        (if hit
+                            (cdr hit)
+                            (let ((v (if (eq (car p) :static)
+                                         (max (walk (third p) k) (walk (fourth p) k))
+                                         (+ (x86-cost (second p) (third p))
+                                            (if (x86-vec-rw-p (second p))
+                                                (x86-cost 'isa.x86::movdqa.xmm.xmm/m128 nil)
+                                                0)
+                                            (x86-vec-encoding-penalty (second p))
+                                            (loop for c in (cddddr p) for ck in (fourth p)
+                                                  sum (walk c ck))))))
+                              (push (cons k v) (gethash p memo))
+                              v)))))))
+        (walk plan kind))))
 
   (defun x86-note-plan-forms-fallback (plan model-name)
     "Record every x86 form in PLAN as having fallen back because MODEL-NAME lacks MCA."
-    (labels ((note-op (op)
-               (cond
-                 ((symbolp op) (x86-mca-note-fallback op))
-                 ((and (consp op) (member (car op) '(:cc :cf :cfout :ofout)))
-                  (x86-mca-note-fallback (second op))
-                  (x86-mca-note-fallback (third op)))
-                 ((and (consp op) (member (car op) '(:mem :out :xmm)))
-                  (x86-mca-note-fallback (second op)))))
-             (walk (p)
-               (cond
-                 ((null p))
-                 ((eq (car p) :leaf))
-                 ((eq (car p) :static)
-                  (walk (third p))
-                  (walk (fourth p)))
-                 (t
-                  (note-op (second p))
-                  (dolist (c (cddddr p)) (walk c))))))
-      (x86-mca-note-fallback nil model-name)
-      (walk plan)))
+    (x86-mca-note-fallback nil model-name)
+    (when (and plan (not (eq (car plan) :leaf)))
+      (let ((seen (make-hash-table :test 'eq))
+            (order nil)
+            (mult (make-hash-table :test 'eq))
+            (form-counts (make-hash-table :test 'eq)))
+        (labels ((topo (p)
+                   (when (and p (not (eq (car p) :leaf)) (not (gethash p seen)))
+                     (setf (gethash p seen) t)
+                     (if (eq (car p) :static)
+                         (progn (topo (third p)) (topo (fourth p)))
+                         (dolist (c (cddddr p)) (topo c)))
+                     (push p order)))
+                 (note-op (op n)
+                   (cond
+                     ((symbolp op) (incf (gethash op form-counts 0) n))
+                     ((and (consp op) (member (car op) '(:cc :cf :cfout :ofout)))
+                      (incf (gethash (second op) form-counts 0) n)
+                      (incf (gethash (third op) form-counts 0) n))
+                     ((and (consp op) (member (car op) '(:mem :out :xmm)))
+                      (incf (gethash (second op) form-counts 0) n)))))
+          (topo plan)
+          (setf (gethash plan mult) 1)
+          ;; TOPO pushed children before parents, so ORDER already has parents before children
+          (dolist (p order)
+            (let ((n (gethash p mult 0)))
+              (if (eq (car p) :static)
+                  (progn (when (third p) (incf (gethash (third p) mult 0) n))
+                         (when (fourth p) (incf (gethash (fourth p) mult 0) n)))
+                  (progn (note-op (second p) n)
+                         (dolist (c (cddddr p))
+                           (when c (incf (gethash c mult 0) n)))))))
+          (maphash (lambda (op n) (x86-mca-note-fallback op nil n)) form-counts)))))
 
   (defun x86-pack-deps (ds)
     "Up to 3 non-negative producer indices from DS, padded with -1."
@@ -1236,7 +1255,8 @@
             (key (list plan kind (find-cost-model model) *x86-domain-bypass-cycles*)))
         (multiple-value-bind (hit found) (gethash key tab)
           (if found
-              (progn (dolist (note (cdr hit)) (x86-mca-note-fallback (car note) (cdr note)))
+              (progn (dolist (note (cdr hit))
+                       (x86-mca-note-fallback (first note) (second note) (cddr note)))
                      (car hit))
               (let* ((cell (list nil))
                      (price (let ((*x86-mca-noting* (cons cell *x86-mca-noting*)))
@@ -1274,12 +1294,21 @@
     "the bypass cycles X86-COST-OF charges PLAN's float-domain forms among
      integer values (a static choice: its dearer branch's), which the
      simulated block, with no execution domains, does not see"
-    (cond ((or (null plan) (member (car plan) '(:leaf :call))) 0)
-          ((eq (car plan) :static) (max (x86-plan-bypass (third plan)) (x86-plan-bypass (fourth plan))))
-          (t (+ (if (and (not (member (third plan) '(:f32 :f64))) (x86-float-domain-p (second plan)))
-                    (round *x86-domain-bypass-cycles*)
-                    0)
-                (loop for c in (cddddr plan) sum (x86-plan-bypass c))))))
+    (let ((memo (make-hash-table :test 'eq)))
+      (labels ((walk (p)
+                 (cond ((or (null p) (member (car p) '(:leaf :call))) 0)
+                       (t (multiple-value-bind (hit found) (gethash p memo)
+                            (if found
+                                hit
+                                (setf (gethash p memo)
+                                      (if (eq (car p) :static)
+                                          (max (walk (third p)) (walk (fourth p)))
+                                          (+ (if (and (not (member (third p) '(:f32 :f64)))
+                                                      (x86-float-domain-p (second p)))
+                                                 (round *x86-domain-bypass-cycles*)
+                                                 0)
+                                             (loop for c in (cddddr p) sum (walk c)))))))))))
+        (walk plan))))
 
   (defun x86-plan-mca (plan &optional (kind :i64) (model *cost-cpu*))
     "Full cycle-level MCA simulation of PLAN under MODEL.

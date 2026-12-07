@@ -608,14 +608,81 @@
                   (pop forms)))))
           (values (nreverse forms) root (nreverse vars))))))
 
+  (defvar *plan-temps-memo* nil
+    "eq hash table memoizing PLAN-TEMPS within a single *OPERAND-ORDER*")
+
   (defun plan-gprs (plan &optional (kind :i64) (class :i64))
     "the register fields a plan (a value of KIND) reads into CLASS (:i64 or :v128) registers"
-    (cond ((or (null plan) (eq (car plan) :call)) nil)
-          ((eq (car plan) :leaf)
-           (let ((x (second plan))) (and (eq kind class) (consp x) (eq (car x) :reg) (list (second x)))))
-          ((eq (car plan) :static)
-           (remove-duplicates (append (plan-gprs (third plan) kind class) (plan-gprs (fourth plan) kind class))))
-          (t (remove-duplicates (loop for c in (cddddr plan) for k in (fourth plan) append (plan-gprs c k class))))))
+    (let ((memo (make-hash-table :test 'eq)))
+      (labels ((walk (p k)
+                 (cond ((or (null p) (eq (car p) :call)) nil)
+                       ((eq (car p) :leaf)
+                        (let ((x (second p))) (and (eq k class) (consp x) (eq (car x) :reg) (list (second x)))))
+                       (t (let ((hit (assoc k (gethash p memo))))
+                            (if hit
+                                (cdr hit)
+                                (let ((v (if (eq (car p) :static)
+                                             (remove-duplicates (append (walk (third p) k) (walk (fourth p) k)))
+                                             (remove-duplicates
+                                              (loop for c in (cddddr p) for ck in (fourth p) append (walk c ck))))))
+                                  (push (cons k v) (gethash p memo))
+                                  v)))))))
+        (walk plan kind))))
+
+  (defun plan-temps-1 (plan kind class memo)
+    "-> the most scratch registers of CLASS PLAN (a value of KIND) holds at once,
+     and how many its result holds (0 or 1), memoized in MEMO"
+    (cond ((or (null plan) (eq (car plan) :call)) (values 0 0))
+          ((eq (car plan) :leaf) (if (and (eq kind class) (not (mem-leaf-p plan))) (values 1 1) (values 0 0)))
+          (t (let ((hit (assoc (cons kind class) (gethash plan memo) :test #'equal)))
+               (if hit
+                   (values (cadr hit) (cddr hit))
+                   (multiple-value-bind (r1 r2)
+                       (if (eq (car plan) :static)
+                           (let ((a (plan-temps-1 (third plan) kind class memo))
+                                 (b (plan-temps-1 (fourth plan) kind class memo)))
+                             (values (max a b) (if (eq kind class) 1 0)))
+                           (let* ((need 0) (held 0)
+                                  (needs (loop for c in (cddddr plan) for k in (fourth plan)
+                                               collect (multiple-value-list (plan-temps-1 c k class memo))))
+                                  ;; ordered by this class's counts when that is the order's, without counting again
+                                  (order (cond ((null *operand-order*) (loop for i below (length needs) collect i))
+                                               ((eq *operand-order* class) (weight-order needs))
+                                               (t (operand-order plan)))))
+                             (dolist (i order)
+                               (destructuring-bind (n h) (nth i needs)
+                                 (setq need (max need (+ held n)) held (+ held h))))
+                             ;; a scalar float form on general registers (XMM-NODE): an XMM register per float
+                             ;; operand (one when it has none), its operands' general registers free after them,
+                             ;; the result in one of those
+                             (when (and (consp (second plan)) (eq (car (second plan)) :xmm))
+                               (return-from plan-temps-1
+                                 (if (eq class :v128)
+                                     (values (max need (max 1 (count-if #'identity (getf (tile-of (second plan)) :widths)))) 0)
+                                     (values (max need held 1) (if (eq kind class) 1 0)))))
+                             (let ((vbounce (if (eq class :v128) (non-evex-vec-bounce-count plan) 0)))
+                             (cond ((not (eq kind class)) (values (max need (+ held vbounce)) 0))
+                                   ;; RAX and RDX, which a result in an implicit register
+                                   ;; passes over (REC-TEMP-AVOIDING)
+                                   ((and (consp (second plan)) (eq (car (second plan)) :out)) (values (max need (+ held 3)) 1))
+                                   ;; a form with a fixed register (a shift by CL): its result
+                                   ;; passes over the fixed one (REC-FIXED-FORM, REC-TEMP-AVOIDING)
+                                   ((getf (tile-of (second plan)) :fixed) (values (max need (+ held 3)) 1))
+                                   ;; the form's scratch destination and the flag's register
+                                   ((and (consp (second plan)) (member (car (second plan)) '(:cfout1 :ofout1)))
+                                    (values (max need (+ held 2)) 1))
+                                   ;; the result in an operand's register: SETcc's after
+                                   ;; the compare read them (REC-CC-DEST), a two-address
+                                   ;; form's in its destination operand's (REC-DEST). Each
+                                   ;; operand counts one register, an alias too, so when
+                                   ;; the operands are aliases the new temporary is one of
+                                   ;; those counted
+                                   ((or (and (consp (second plan)) (eq (car (second plan)) :cc) (= (length (fourth plan)) 2))
+                                        (result-in-operand-p plan))
+                                    (values (max need held 1) 1))
+                                   (t (values (max need (+ held 1 vbounce)) 1))))))
+                     (push (cons (cons kind class) (cons r1 r2)) (gethash plan memo))
+                     (values r1 r2)))))))
 
   (defun non-evex-vec-bounce-count (plan)
     "extra <16 XMM temporaries a non-EVEX form in PLAN needs to bounce
@@ -637,51 +704,10 @@
      result holds (0 or 1). A form's operands are computed in the order
      *OPERAND-ORDER* gives, each holding its register until the form reads
      it (then rec-temp-free, rec-vtemp-free); the result is taken after them"
-    (cond ((or (null plan) (eq (car plan) :call)) (values 0 0))
-          ((eq (car plan) :leaf) (if (and (eq kind class) (not (mem-leaf-p plan))) (values 1 1) (values 0 0)))
-          ((eq (car plan) :static)
-           (let ((a (plan-temps (third plan) kind class)) (b (plan-temps (fourth plan) kind class)))
-             (values (max a b) (if (eq kind class) 1 0))))
-          (t
-           (let* ((need 0) (held 0)
-                  (needs (loop for c in (cddddr plan) for k in (fourth plan)
-                               collect (multiple-value-list (plan-temps c k class))))
-                  ;; ordered by this class's counts when that is the order's, without counting again
-                  (order (cond ((null *operand-order*) (loop for i below (length needs) collect i))
-                               ((eq *operand-order* class) (weight-order needs))
-                               (t (operand-order plan)))))
-             (dolist (i order)
-               (destructuring-bind (n h) (nth i needs)
-                 (setq need (max need (+ held n)) held (+ held h))))
-             ;; a scalar float form on general registers (XMM-NODE): an XMM register per float
-             ;; operand (one when it has none), its operands' general registers free after them,
-             ;; the result in one of those
-             (when (and (consp (second plan)) (eq (car (second plan)) :xmm))
-               (return-from plan-temps
-                 (if (eq class :v128)
-                     (values (max need (max 1 (count-if #'identity (getf (tile-of (second plan)) :widths)))) 0)
-                     (values (max need held 1) (if (eq kind class) 1 0)))))
-             (let ((vbounce (if (eq class :v128) (non-evex-vec-bounce-count plan) 0)))
-               (cond ((not (eq kind class)) (values (max need (+ held vbounce)) 0))
-                     ;; RAX and RDX, which a result in an implicit register
-                     ;; passes over (REC-TEMP-AVOIDING)
-                     ((and (consp (second plan)) (eq (car (second plan)) :out)) (values (max need (+ held 3)) 1))
-                     ;; a form with a fixed register (a shift by CL): its result
-                     ;; passes over the fixed one (REC-FIXED-FORM, REC-TEMP-AVOIDING)
-                     ((getf (tile-of (second plan)) :fixed) (values (max need (+ held 3)) 1))
-                     ;; the form's scratch destination and the flag's register
-                     ((and (consp (second plan)) (member (car (second plan)) '(:cfout1 :ofout1)))
-                      (values (max need (+ held 2)) 1))
-                     ;; the result in an operand's register: SETcc's after
-                     ;; the compare read them (REC-CC-DEST), a two-address
-                     ;; form's in its destination operand's (REC-DEST). Each
-                     ;; operand counts one register, an alias too, so when
-                     ;; the operands are aliases the new temporary is one of
-                     ;; those counted
-                     ((or (and (consp (second plan)) (eq (car (second plan)) :cc) (= (length (fourth plan)) 2))
-                          (result-in-operand-p plan))
-                      (values (max need held 1) 1))
-                     (t (values (max need (+ held 1 vbounce)) 1))))))))
+    (if *plan-temps-memo*
+        (plan-temps-1 plan kind class *plan-temps-memo*)
+        (let ((*plan-temps-memo* (make-hash-table :test 'eq)))
+          (plan-temps-1 plan kind class *plan-temps-memo*))))
 
   (defun result-in-operand-p (plan)
     "is PLAN a form (no flags pair, no implicit result) whose destination
@@ -746,14 +772,20 @@
   (defun plan-count (plan test)
     "how many nodes and leaves of PLAN satisfy TEST (a function of the node
      and the kind it is a value of)"
-    (labels ((walk (p kind)
-               (cond ((null p) 0)
-                     ((eq (car p) :leaf) (if (funcall test p kind) 1 0))
-                     ((eq (car p) :call) (if (funcall test p kind) 1 0))
-                     ((eq (car p) :static) (max (walk (third p) kind) (walk (fourth p) kind)))
-                     (t (+ (if (funcall test p kind) 1 0)
-                           (loop for c in (cddddr p) for k in (fourth p) sum (walk c k)))))))
-      (walk plan nil)))
+    (let ((memo (make-hash-table :test 'eq)))
+      (labels ((walk (p kind)
+                 (if (null p)
+                     0
+                     (let ((hit (assoc kind (gethash p memo))))
+                       (if hit
+                           (cdr hit)
+                           (let ((v (cond ((member (car p) '(:leaf :call)) (if (funcall test p kind) 1 0))
+                                          ((eq (car p) :static) (max (walk (third p) kind) (walk (fourth p) kind)))
+                                          (t (+ (if (funcall test p kind) 1 0)
+                                                (loop for c in (cddddr p) for k in (fourth p) sum (walk c k)))))))
+                             (push (cons kind v) (gethash p memo))
+                             v))))))
+        (walk plan nil))))
 
   (defun space-store-p (p kind)
     (declare (ignore kind))
@@ -791,56 +823,63 @@
      result (a new register: the copy of a held operand, at worst), a carry
      or flag node one more beside it, and every write's result until the
      commits"
-    (let ((live 0) (peak 0) (frames nil)
-          (left (mapcar (lambda (e) (cons (car e) (cdr e))) uses))
-          ;; the values never released: a write's result, and one with an occurrence under a static choice
-          (kept (mapcar (lambda (w) (cons (cdr (assoc (car w) kinds :test #'equal)) (cdr w))) writes)))
-      (labels ((take (n) (incf live n) (setq peak (max peak live)))
-               (shared-p (key) (> (or (cdr (assoc key uses :test #'equal)) 0) 1))
-               (last-p (key)
-                 "count an occurrence of KEY -> is it the last (its reader frees the register)?"
-                 (let ((e (assoc key left :test #'equal)))
-                   (decf (cdr e))
-                   (when (or (> isel::*walk-static* 0)
-                             ;; a form that has not run yet got it from an operand before this one
-                             (and (= (cdr e) 0) (some (lambda (f) (member key (car f) :test #'equal)) frames)))
-                     (pushnew key kept :test #'equal))
-                   (prog1 (and (= (cdr e) 0) (not (member key kept :test #'equal)))
-                     (when frames (push key (car (first frames))))))))
-        (isel::walk-shared
-         writes (lambda (target) (cdr (assoc target kinds :test #'equal)))
-         (lambda (p kind first args)
-           ;; -> the registers of CLASS this value's reader frees after it
-           (let ((key (cons kind p)))
-             ;; the form has run: nothing holds its operands for it any more
-             (when (and first (not (eq first :static)) (not (eq (car p) :leaf))) (pop frames))
-             (cond ((eq first :static)
-                    ;; its register is a branch's: freed by its reader only if either's would be
-                    (if (eq kind class) (min (or (first args) 1) (or (second args) 1)) 0))
-                   ((not (eq kind class))
-                    (unless (or (eq (car p) :leaf) (null first))
-                      (let ((vbounce (if (eq class :v128) (non-evex-vec-bounce-count p) 0)))
-                        (take vbounce)
-                        (decf live (+ vbounce (reduce #'+ (remove nil args))))))
-                    0)
-                   ((mem-leaf-p p) 0)
-                   ;; a pool value is loaded where it is read, never held for a later reader
-                   ((and (null first) (shared-p key)) (if (last-p key) 1 0))
-                   ((eq (car p) :leaf)
-                    (take 1)
-                    (if (shared-p key) (if (last-p key) 1 0) 1))
-                   (t
-                    (let ((extra (+ (if (and (eq class :i64) (consp (second p))
-                                             (member (car (second p)) '(:cfout :ofout :cfout1 :ofout1 :cf)))
-                                        1 0)
-                                    (if (eq class :v128) (non-evex-vec-bounce-count p) 0))))
-                      (take (+ 1 extra))
-                      (decf live (+ extra (reduce #'+ (remove nil args))))
-                      (if (shared-p key) (if (last-p key) 1 0) 1))))))
-         nil
-         ;; a form's operands are read when it runs: what they gave it is held till then
-         (lambda (p kind) (declare (ignore p kind)) (push (list nil) frames)))
-        peak)))
+    (let* ((live 0) (peak 0) (frames nil)
+           (ids (isel::plan-id-table (mapcar #'cdr writes)))
+           (left (make-hash-table :test 'equal))
+           (shared (make-hash-table :test 'equal))
+           (kept (make-hash-table :test 'equal)))
+      (flet ((kkey (k p) (cons k (gethash p ids))))
+        (dolist (e uses)
+          (let ((kk (kkey (caar e) (cdar e))))
+            (setf (gethash kk left) (cdr e))
+            (when (> (cdr e) 1) (setf (gethash kk shared) t))))
+        (dolist (w writes)
+          (setf (gethash (kkey (cdr (assoc (car w) kinds :test #'equal)) (cdr w)) kept) t))
+        (labels ((take (n) (incf live n) (setq peak (max peak live)))
+                 (last-p (kk)
+                   "count an occurrence of KK -> is it the last (its reader frees the register)?"
+                   (let ((rem (1- (gethash kk left 0))))
+                     (setf (gethash kk left) rem)
+                     (when (or (> isel::*walk-static* 0)
+                               ;; a form that has not run yet got it from an operand before this one
+                               (and (= rem 0) (some (lambda (f) (member kk (car f) :test #'equal)) frames)))
+                       (setf (gethash kk kept) t))
+                     (prog1 (and (= rem 0) (not (gethash kk kept)))
+                       (when frames (push kk (car (first frames))))))))
+          (isel::walk-shared
+           writes (lambda (target) (cdr (assoc target kinds :test #'equal)))
+           (lambda (p kind first args)
+             ;; -> the registers of CLASS this value's reader frees after it
+             (let ((kk (kkey kind p)))
+               ;; the form has run: nothing holds its operands for it any more
+               (when (and first (not (eq first :static)) (not (eq (car p) :leaf))) (pop frames))
+               (cond ((eq first :static)
+                      ;; its register is a branch's: freed by its reader only if either's would be
+                      (if (eq kind class) (min (or (first args) 1) (or (second args) 1)) 0))
+                     ((not (eq kind class))
+                      (unless (or (eq (car p) :leaf) (null first))
+                        (let ((vbounce (if (eq class :v128) (non-evex-vec-bounce-count p) 0)))
+                          (take vbounce)
+                          (decf live (+ vbounce (reduce #'+ (remove nil args))))))
+                      0)
+                     ((mem-leaf-p p) 0)
+                     ;; a pool value is loaded where it is read, never held for a later reader
+                     ((and (null first) (gethash kk shared)) (if (last-p kk) 1 0))
+                     ((eq (car p) :leaf)
+                      (take 1)
+                      (if (gethash kk shared) (if (last-p kk) 1 0) 1))
+                     (t
+                      (let ((extra (+ (if (and (eq class :i64) (consp (second p))
+                                               (member (car (second p)) '(:cfout :ofout :cfout1 :ofout1 :cf)))
+                                          1 0)
+                                      (if (eq class :v128) (non-evex-vec-bounce-count p) 0))))
+                        (take (+ 1 extra))
+                        (decf live (+ extra (reduce #'+ (remove nil args))))
+                        (if (gethash kk shared) (if (last-p kk) 1 0) 1))))))
+           nil
+           ;; a form's operands are read when it runs: what they gave it is held till then
+           (lambda (p kind) (declare (ignore p kind)) (push (list nil) frames)))
+          peak))))
 
   (defun count-bump (counts key)
     "COUNTS ((key . n) ...) with KEY's one more, COUNTS itself unchanged"
@@ -871,15 +910,20 @@
      path through their static choices? As trees a repeated subplan is
      computed again, and another thread may store between the two reads:
      the instruction would see two values where the guest's reads one"
-    (labels ((reads (p)
-               (cond ((or (null p) (member (car p) '(:leaf :call))) nil)
-                     ((eq (car p) :static) (count-max (reads (third p)) (reads (fourth p))))
-                     (t (let ((sum nil))
-                          (dolist (c (cddddr p)) (setq sum (count-sum sum (reads c))))
-                          (if (guest-read-p p) (count-bump sum p) sum))))))
-      (let ((all nil))
-        (dolist (w writes) (setq all (count-sum all (reads (cdr w)))))
-        (some (lambda (e) (> (cdr e) 1)) all))))
+    (let ((ids (isel::plan-id-table (mapcar #'cdr writes)))
+          (memo (make-hash-table :test 'eq)))
+      (labels ((reads (p)
+                 (cond ((or (null p) (member (car p) '(:leaf :call))) nil)
+                       ((gethash p memo))
+                       (t (setf (gethash p memo)
+                                (if (eq (car p) :static)
+                                    (count-max (reads (third p)) (reads (fourth p)))
+                                    (let ((sum nil))
+                                      (dolist (c (cddddr p)) (setq sum (count-sum sum (reads c))))
+                                      (if (guest-read-p p) (count-bump sum (gethash p ids)) sum))))))))
+        (let ((all nil))
+          (dolist (w writes) (setq all (count-sum all (reads (cdr w)))))
+          (some (lambda (e) (> (cdr e) 1)) all)))))
 
   (defun path-uses (writes kind-of)
     "((key . n) ...), KEY (kind . subplan): the most times each subplan of
@@ -888,34 +932,38 @@
      writes one branch of a choice, so a subplan in each of two exclusive
      branches occurs once: shared, it would hold its register for a reader
      that is never written"
-    (labels ((counted (p kind counts key)
-               (if (pool-leaf-p p kind) counts (count-bump counts key)))
-             (operands (p seen counts)
-               (dolist (o (isel::ordered-operands p) (values seen counts))
-                 (multiple-value-bind (s c) (walk (second o) (third o) seen counts)
-                   (setq seen s counts c))))
-             (walk (p kind seen counts)
-               "-> the subplans met on this path so far, and the counts"
-               (cond ((or (null p) (eq (car p) :call)) (values seen counts))
-                     ((eq (car p) :static)
-                      ;; after the choice only what was met before it is known (WALK-SHARED)
-                      (multiple-value-bind (sa a) (walk (third p) kind seen counts)
-                        (declare (ignore sa))
-                        (multiple-value-bind (sb b) (walk (fourth p) kind seen counts)
-                          (declare (ignore sb))
-                          (values seen (count-max a b)))))
-                     ((not (member kind '(:i64 :v128 :k64)))
-                      (if (eq (car p) :leaf) (values seen counts) (operands p seen counts)))
-                     (t
-                      (let ((key (cons kind p)))
-                        (if (member key seen :test #'equal)
-                            (values seen (counted p kind counts key))
-                            (multiple-value-bind (s c) (if (eq (car p) :leaf) (values seen counts) (operands p seen counts))
-                              (values (cons key s) (counted p kind c key)))))))))
-      (let ((seen nil) (counts nil))
-        (dolist (w (isel::write-order writes) counts)
-          (multiple-value-bind (s c) (walk (cdr w) (funcall kind-of (car w)) seen counts)
-            (setq seen s counts c))))))
+    (let ((ids (isel::plan-id-table (mapcar #'cdr writes)))
+          (reps (make-hash-table :test 'equal)))
+      (labels ((counted (p kind counts key)
+                 (if (pool-leaf-p p kind) counts (count-bump counts key)))
+               (operands (p seen counts)
+                 (dolist (o (isel::ordered-operands p) (values seen counts))
+                   (multiple-value-bind (s c) (walk (second o) (third o) seen counts)
+                     (setq seen s counts c))))
+               (walk (p kind seen counts)
+                 "-> the subplans met on this path so far, and the counts"
+                 (cond ((or (null p) (eq (car p) :call)) (values seen counts))
+                       ((eq (car p) :static)
+                        ;; after the choice only what was met before it is known (WALK-SHARED)
+                        (multiple-value-bind (sa a) (walk (third p) kind seen counts)
+                          (declare (ignore sa))
+                          (multiple-value-bind (sb b) (walk (fourth p) kind seen counts)
+                            (declare (ignore sb))
+                            (values seen (count-max a b)))))
+                       ((not (member kind '(:i64 :v128 :k64)))
+                        (if (eq (car p) :leaf) (values seen counts) (operands p seen counts)))
+                       (t
+                        (let ((kk (cons kind (gethash p ids))))
+                          (unless (gethash kk reps) (setf (gethash kk reps) (cons kind p)))
+                          (if (member kk seen :test #'equal)
+                              (values seen (counted p kind counts kk))
+                              (multiple-value-bind (s c) (if (eq (car p) :leaf) (values seen counts) (operands p seen counts))
+                                (values (cons kk s) (counted p kind c kk)))))))))
+        (let ((seen nil) (counts nil))
+          (dolist (w (isel::write-order writes)
+                     (mapcar (lambda (e) (cons (gethash (car e) reps) (cdr e))) counts))
+            (multiple-value-bind (s c) (walk (cdr w) (funcall kind-of (car w)) seen counts)
+              (setq seen s counts c)))))))
 
   (defun variant-share-need (writes)
     "the subplans WRITES' plans repeat, for GEN-PLAN to compute each once
@@ -971,7 +1019,10 @@
      cheapest in the operand and write orders that ask least (NEEDS-BEFORE):
      (general-scratch xmm-scratch pool-values pool-reads)"
     (first (sort (loop for ws in (write-orders (third variant))
-                       append (mapcar (lambda (o) (with-operand-order (o) (variant-needs-1 (list* (first variant) (second variant) ws (cdddr variant)))))
+                       append (mapcar (lambda (o)
+                                        (with-operand-order (o)
+                                          (let ((*plan-temps-memo* (make-hash-table :test 'eq)))
+                                            (variant-needs-1 (list* (first variant) (second variant) ws (cdddr variant))))))
                                       *operand-orders*))
                  #'needs-before)))
 
@@ -1028,6 +1079,21 @@
           (isel::writes-ops writes (lambda (target) (cdr (assoc target kinds :test #'equal)))))
         (mapcan (lambda (w) (isel::plan-ops (cdr w))) (isel::write-order writes))))
 
+  (defun rename-vars (alist tree)
+    "TREE with every symbol key in ALIST ((old . new) ...) replaced, iterating over list tails"
+    (cond ((symbolp tree) (let ((p (assoc tree alist :test #'eq))) (if p (cdr p) tree)))
+          ((atom tree) tree)
+          (t (let ((head nil) (tail nil) (cur tree))
+               (loop while (consp cur)
+                     do (let ((cell (list (rename-vars alist (car cur)))))
+                          (if tail (rplacd tail cell) (setq head cell))
+                          (setq tail cell))
+                        (setq cur (cdr cur)))
+               (when cur
+                 (let ((rest (rename-vars alist cur)))
+                   (if tail (rplacd tail rest) (setq head rest))))
+               head))))
+
   (defun gen-variant (writes)
     "-> the forms that emit the variant's WRITES ((target . plan) ...), the
      forms that count its registers, and its variables, its operands in
@@ -1073,7 +1139,7 @@
                                    (and same (list (list plan :same))))
                        ;; one plan's variables apart from another's
                        (let ((alist (mapcar (lambda (v) (cons (car v) (gensym (symbol-name (car v))))) vs)))
-                         (setq forms (sublis alist forms) root (sublis alist root)
+                         (setq forms (rename-vars alist forms) root (rename-vars alist root)
                                vars (append vars (mapcar (lambda (v) (cons (cdr (assoc (car v) alist)) (cdr v))) vs)))
                          ;; the shared registers this plan made, under their new names for the plans after it
                          (when share
@@ -1184,7 +1250,10 @@
      that order, and t; nil, WRITES and nil when none does"
     (dolist (ws (write-orders writes) (values nil writes nil))
       (dolist (o *operand-orders*)
-        (when (with-operand-order (o) (writes-fit-p ws)) (return-from writes-order (values o ws t))))))
+        (when (with-operand-order (o)
+                (let ((*plan-temps-memo* (make-hash-table :test 'eq)))
+                  (writes-fit-p ws)))
+          (return-from writes-order (values o ws t))))))
 
   (defun variant-fits-p (variant)
     "do the variant's plans fit in some order (WRITES-ORDER)?"
