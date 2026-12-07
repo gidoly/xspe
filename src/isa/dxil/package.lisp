@@ -11,7 +11,7 @@
     #:*dxil-fenv* #:*dxil-default-fenv* #:*dxil-inst-list*
     #:dxil-op-class #:dxil-op-cost #:dxil-op-cost-units
     #:dxil-module #:make-dxil-module #:dxil-finish #:dxil-bytes
-    #:dxm-out #:dxm-out-len #:dxm-stage #:dxm-overflow #:dxm-viewid-vals
+    #:dxm-out #:dxm-out-len #:dxm-stage #:dxm-overflow #:dxm-viewid-vals #:dxm-term-n
     #:+dxil-stage-cs+ #:+dxil-stage-vs+ #:+dxil-stage-ps+
     #:+dxil-sem-texcoord+ #:+dxil-sem-sv-position+ #:+dxil-sem-color+ #:+dxil-sem-sv-target+
     #:+dxil-sem-sv-depth+ #:+dxil-sem-sv-isfrontface+ #:+dxil-sem-sv-clipdistance+
