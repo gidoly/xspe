@@ -97,7 +97,8 @@
   nil)
 
 ;; the GA10F has no fine GMMU description yet (Ampere's 5-level v2 table with 16-byte dual PDE0): refuse :fine
-;; by name in mle (or when XSPE_PT_FORMS asks for gmmu=fine), naming the form given and the one in effect
+;; when XSPE_PT_FORMS asks for gmmu=fine (or pt-sparse is off without gmmu=sparse; ounce defaults gmmu=sparse),
+;; naming the form given and the one in effect
 (mx-model-case
   (:ga10f
    (eval-when (:compile-toplevel :load-toplevel :execute)

@@ -44,10 +44,13 @@ xspe_eval_test(maxwell_engines ${XSPE_CORE} ${sm53_gm20b} ${sm53_t}/engines.lisp
 # and PTE words against nouveau's; the sparse form in an hle build
 xspe_eval_test(maxwell_gmmu ${XSPE_CORE} ${sm53_gm20b} ${sm53_t}/gmmu.lisp)
 xspe_eval_test(maxwell_gmmu_hle ${XSPE_CORE} ${sm53_t}/hlebuild.lisp ${sm53_gm20b} ${sm53_t}/gmmu.lisp)
-# the GA10F's GMMU (model/ga10f.lisp, mmu.lisp): keeps the sparse form in hle, and refuses the fine form by name in mle
+# the GA10F's GMMU (model/ga10f.lisp, mmu.lisp): keeps the sparse form in hle and in ounce's mle (gmmu=sparse),
+# and refuses an explicit gmmu=fine by name
 xspe_eval_test(maxwell_gmmu_ga10f_hle ${XSPE_CORE} ${sm53_t}/hlebuild.lisp ${sm53_ga10f} ${sm53_t}/gmmu.lisp)
+ctil_golden(maxwell_gmmu_ga10f_mle --eval ${XSPE_GOLDEN_DIR}/maxwell_gmmu_ga10f_hle.out
+    ${XSPE_CORE} ${sm53_t}/gmmusparse.lisp ${sm53_ga10f} ${sm53_t}/gmmu.lisp)
 ctil_golden(maxwell_gmmu_ga10f_refused --eval ${XSPE_GOLDEN_DIR}/maxwell_gmmu_ga10f_refused.out
-    ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sys/ounce/ouncebuild.lisp ${sm53_ga10f})
+    ${XSPE_CORE} ${sm53_t}/gmmufine.lisp ${sm53_ga10f})
 # the block linear layout (src/isa/sm53/gob.lisp): a GOB's offsets and random surfaces' bytes, against the lines
 # blref.c prints from ScarletNX's block linear code (with XSPE_REGEN and a checkout, as the *_regen tests are)
 xspe_eval_test(maxwell_blocklinear ${XSPE_CORE} ${sm53_gm20b} ${sm53_t}/blocklin.lisp)
