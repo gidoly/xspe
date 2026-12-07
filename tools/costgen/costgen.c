@@ -657,7 +657,7 @@ static const struct gpu_model gpu_models[] = {
 	    "measured on the card (driver 621.01, Windows 11, SM clock 2775 MHz) by "
 	    "ucas's tests/gt1030 corpus (tests/rtx4090), on the prelude's sm86 for what "
 	    "the fit does not give: issue cost per SPIR-V operation relative to fadd",
-	    "nvidia/ada/ad102/2684-a1/nvidia/v1/reference", 0},
+	    "nvidia/ada/ad102/2684-a1/nvidia/v2/reference", 0},
 	/* the prelude's measured blocks on its estimates: `model ga104 : sm86`,
 	 * `model vangogh : rdna2` (ucas's tests/ga104, tests/vangogh) */
 	{"ga104", "nvidia/ampere", NULL, "ga104", NULL, "tests/ga104/results/2026-11-16/2026-11-16.md",
