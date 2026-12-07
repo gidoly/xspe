@@ -263,7 +263,7 @@ The translator is generated from SM53's description (`define-spv-translator`,
 | Part | Where |
 |---|---|
 | program group | the abstract state's `PROGRAM`, one element for each shade-stage: `IDENTITY` the program's GPU address (slot 1 or 5), `PREFIX` a program that runs first in the same stage (slot 0, NVN's VertexA) |
-| interface | `AIN` and `AOUT` are register files of 256 words (`src/isa/sm53/state.lisp`); `MX-SPH-IFACE` (`src/isa/maxwell/sph.lisp`) maps each word that the header names onto a `SHADE-IFACE` slot; a word with no slot is refused (reason 10) |
+| interface | `AIN` and `AOUT` are register files of 256 words (`src/isa/sm53/state.lisp`); `MX-SPH-IFACE` (`src/isa/sm53/sph.lisp`) maps each word that the header names onto a `SHADE-IFACE` slot; a word with no slot is refused (reason 10) |
 | vertex inputs | generic vector v (0x80 + 16 v) is the attribute at location v, as the state's vertex attribute v |
 | vertex outputs | the position (0x70), the point size (0x6c), generic vector v as the varying at location v |
 | fragment inputs | FragCoord (0x70-0x7c, 1/w at 0x7c); generic vector v as the varying at location v, flat, smooth or noperspective; a smooth word is the value times FragCoord.w |

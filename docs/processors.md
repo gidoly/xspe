@@ -61,7 +61,7 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 | `vita` | SGX543MP4+ shaders, SceGxm | shaders, GPU | yes: `usse`, `gxm` | |
 | `vita` | the security processor and the media cores (Toshiba MeP) | CPU | no | binutils' `mep-opc.c` (GPL-3.0, pinned `binutils`): gen; only for an LLE of the security side |
 | `nx`, `ounce` | Cortex-A57, A78C | CPU | yes: `a64` | |
-| `nx`, `ounce` | Maxwell, Ampere (with its tensor cores' MMA) | shaders, GPU | yes: `sm53`, `sm86`, `maxwell`, `mme` | |
+| `nx`, `ounce` | Maxwell, Ampere (with its tensor cores' MMA) | shaders, GPU | yes: `sm53`, `sm86`, `mme` | |
 | `n64` | VR4300 | CPU | yes: `mips`, model `vr4300` | |
 | `n64` | RSP (scalar and vector) | vector coprocessor | yes: `mips`, model `rsp`, `rspvu.lisp` | |
 | `n64` | RDP | GPU | yes: `rdp` | |

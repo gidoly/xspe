@@ -164,29 +164,29 @@ they belong to.
   `classes/inline-to-memory/cla140.h` (KEPLER_INLINE_TO_MEMORY_B),
   `classes/twod/cl902d.h` (FERMI_TWOD_A) and `classes/dma-copy/clb0b5.h`
   (MAXWELL_DMA_COPY_A): each method's offset, its array strides, its
-  fields and their named values, in src/isa/maxwell/gen/methods.lisp;
+  fields and their named values, in src/isa/sm53/gen/methods.lisp;
   `classes/3d/clb197tex.h` (the texture header's
   TEXHEAD_BL_COMPONENTS_SIZES) and `clb197.h`'s SET_COLOR_TARGET_FORMAT
   and SET_ZT_FORMAT values: the formats, in
-  src/isa/maxwell/gen/formats.lisp (tools/mxgen; cpmfile `open-gpu-doc`,
+  src/isa/sm53/gen/formats.lisp (tools/mxgen; cpmfile `open-gpu-doc`,
   fetched only with XSPE_REGEN). `classes/3d/cla097sph.h`: the shader
   program header's type 1 (SPHV3T1_) and type 2 (SPHV3T2_) fields, and
   `classes/3d/clc797sph.h` (file SHA-256
   `06133cfa73ea27ab72129a804b054f2bad9b9706a1e679a43e8fd46c870e090b`,
   "Copyright (c) 2003-2021 NVIDIA CORPORATION & AFFILIATES", MIT) those of
   version 4 (SPHV4T1_, SPHV4T2_: SM73 and later, the Switch 2's SM86), in
-  src/isa/maxwell/gen/sph.lisp (tools/mxgen `--sph`); and
+  src/isa/sm53/gen/sph.lisp (tools/mxgen `--sph`); and
   `Shader-Program-Header/Shader-Program-Header.html`, the header's
   structure (Tables 8 on: the IMAP and OMAP parts in order) and its
-  fields' meaning, for src/isa/maxwell/sph.lisp.
+  fields' meaning, for src/isa/sm53/sph.lisp.
   The class headers of the Switch 2's GPU (the GA10F, an Ampere; the
-  model ga10f, src/isa/maxwell/model/ga10f.lisp): `classes/3d/clc797.h`
+  model ga10f, src/isa/sm53/model/ga10f.lisp): `classes/3d/clc797.h`
   (AMPERE_B), `classes/compute/clc7c0.h` (AMPERE_COMPUTE_B),
   `classes/inline-to-memory/cla140.h`, `classes/twod/cl902d.h` and
   `classes/dma-copy/clc7b5.h` (AMPERE_DMA_COPY_B), in
-  src/isa/maxwell/gen/ga10f.lisp (tools/mxgen `--model ga10f`);
+  src/isa/sm53/gen/ga10f.lisp (tools/mxgen `--model ga10f`);
   `classes/compute/clc7c0qmd.h`: the launch descriptor version 3.0
-  (NVC7C0_QMDV03_00_), in src/isa/maxwell/gen/qmd3.lisp (tools/mxgen
+  (NVC7C0_QMDV03_00_), in src/isa/sm53/gen/qmd3.lisp (tools/mxgen
   `--qmd --model ga10f`); `classes/host/clc76f.h` (AMPERE_CHANNEL_GPFIFO_B):
   the GPFIFO class number 0xC76F that the model names.
 - **[NVGPU]** NVIDIA. *nvgpu*, the Tegra GPU driver of Linux for Tegra, as
@@ -197,7 +197,7 @@ they belong to.
   the GM20B GMMU's PDE (the big and small table's aperture, address and
   volatile bits) and PTE (valid, privilege, read_only, the system address,
   vol, aperture, kind, comptagline, read_disable, write_disable) fields
-  and their values, in src/isa/maxwell/gen/gmmu.lisp (tools/mxgen
+  and their values, in src/isa/sm53/gen/gmmu.lisp (tools/mxgen
   `--gmmu`; cpmfile `nvgpu`, fetched only with XSPE_REGEN).
 - **[GLSL450]** The Khronos Group. *GLSL.std.450*, the extended instruction
   set specification, version 1.00, revision 2 (its grammar is [SPIRV]'s
@@ -720,7 +720,7 @@ they belong to.
   version, the choice of a variant), `os_sync.c` (the SDK's locks, events,
   semaphores and message queues on the guest's words), `alloc.c` and the C
   library's hooks (`libc.c`, `libc_std.c`), which the bodies describe.
-  The Switch's GPU as its host sees it (src/isa/maxwell): at this commit,
+  The Switch's GPU as its host sees it (src/isa/sm53): at this commit,
   `src/nx/gpu/pushbuffer.h` (the GPFIFO entries, the command headers, the
   puller's methods; its field widths from NVIDIA's `cla16f.h`) and
   `src/nx/gpu/gpu.c` (the decoder, the puller, the waits, the jobs; ported
@@ -730,7 +730,7 @@ they belong to.
   `src/nx/hle/services/nvdrv.c` (its runs, as Eden's
   `src/video_core/memory_manager.h` lays it out), and `tests/gpu_park.c`,
   whose cases and values the test maxwell_puller repeats.
-  The engines (src/isa/maxwell) and the macro unit (src/isa/mme): at this
+  The engines (src/isa/sm53) and the macro unit (src/isa/mme): at this
   commit, `src/nx/gpu/maxwell/engines.c`, `maxwell3d.c`, `mme.c`,
   `compute.c`, `fermi2d.c`, `dma.c` and their `*_regs.h`, the
   inline-to-memory upload of `src/nx/gpu/gpu.c` and
@@ -766,7 +766,7 @@ they belong to.
   test horizon_nvdrv repeats (src/sys/horizon/service/nvmem.lisp,
   nvdrv.lisp). Its nvdrv for the Switch 2, at this commit
   (src/sys/horizon/service/nvdrv.lisp and nvmem.lisp with the GPU model
-  ga10f, src/isa/maxwell/model/ga10f.lisp): `src/nx/hle/services/nvdrv.c`
+  ga10f, src/isa/sm53/model/ga10f.lisp): `src/nx/hle/services/nvdrv.c`
   (`gpu_characteristics_s2`, the answer of 0xD0 bytes to the request
   0xC0E04705 in the second output only, its classes, versions and limits;
   the TPC mask 0x3F; the twelve SMs of NUM_VSMS; GET_ENGINE_INFO;
@@ -803,11 +803,11 @@ they belong to.
   0xabb, which [NAK] does not emit for SM86); and
   `docs/platforms/nx/ounce.md` (a graphics program starts with a 128-byte
   header of version 4, word 0 `0x020c0481` for a vertex program and
-  `0x000c5482` for a fragment program: tests/isa/maxwell/sph.lisp; and
+  `0x000c5482` for a fragment program: tests/isa/sm53/sph.lisp; and
   "Surfaces", with `src/nx/gpu/texture/blocklinear.h`'s `g_gob_native`,
   ported from Eden's `native_tiling`, GPL-2.0-or-later: the T239's GOB
   swaps bits 5 and 6 of a byte's offset in a GOB, in
-  src/isa/maxwell/gob.lisp and tests/isa/maxwell/blref.c).
+  src/isa/sm53/gob.lisp and tests/isa/sm53/blref.c).
   src/isa/a64/gen/enc.lisp (412 encodings), src/isa/sm53/gen/enc.lisp (252
   forms) and src/isa/sm86/gen/enc.lisp (355 forms) as committed are what
   sailscaf writes from this commit, byte for byte. The input is not pinned
@@ -966,7 +966,7 @@ they belong to.
   The encoding (mme_tu104_encode's fields, the words' order, the
   enumerations, MME_TU104_DRAM_COUNT) is generated by tools/mme2gen into
   src/isa/mme2/gen/enc.lisp. The rules of src/isa/mme2/insn.lisp and of
-  src/isa/maxwell/macro-mme2.lisp (load_params, load_pred, eval_alu,
+  src/isa/sm53/macro-mme2.lisp (load_params, load_pred, eval_alu,
   eval_out, mme_tu104_sim_core, mme_tu104_state_sim's data RAM, DMA
   methods and barrier) are facts only, written again. The hardware test's
   inputs are those of mme2_sem's cases. Checked by mme2_sim (simref.c
@@ -2965,7 +2965,7 @@ code is never translated or copied. Cite the file and the commit.
   fields; the index bits of each level (a directory of 2^13 entries with
   128 KiB big pages, 2^14 with 64 KiB; 2^15 or 2^14 small and 2^10 big
   entries under it); the MMU reads the big page's entry before the small
-  ones. src/isa/maxwell/mmu.lisp and tests/isa/maxwell/gmmu.lisp.
+  ones. src/isa/sm53/mmu.lisp and tests/isa/sm53/gmmu.lisp.
 
 - **[XPS1EMU]** xps1emu, the PS1 emulator of the xpos project (its emulation
   core derived from psxe, https://github.com/allkern/psxe, by L. Alarcón,

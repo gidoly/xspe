@@ -108,8 +108,8 @@ draws them in integers, as its reference rasterizer computes them; the
 registers' first values, the constants and the alpha references are the
 draw's data.
 
-The Switch's Maxwell 3D engine (src/isa/maxwell, draw.lisp, fmtgfx.lisp,
-tex.lisp) derives its state from a channel's 3D registers at each draw and
+The Switch's Maxwell 3D engine (src/isa/sm53, draw.lisp, fmtgfx.lisp,
+tic.lisp) derives its state from a channel's 3D registers at each draw and
 clear: up to 8 colour targets (via `SET_CT_SELECT`) and the depth target
 (layouts `linear` or `block-linear`, `tile-mode` holding log2 of the block's
 GOBs high and deep) with the surface clip as `pass`; up to 16 viewports
