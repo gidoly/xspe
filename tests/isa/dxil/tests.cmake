@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# DXIL shader ISA: grammar, semantics, cost model, LLVM 3.7 bitcode and DXBC container emitter.
+set(dxil_dir ${CMAKE_CURRENT_LIST_DIR})
+xspe_eval_test(dxil_sem ${XSPE_CORE} ${XSPE_DXIL} ${dxil_dir}/sem.lisp)
+xspe_eval_test(dxil_emit ${XSPE_CORE} ${XSPE_DXIL} ${dxil_dir}/emit.lisp)
+
+find_program(XSPE_DXC dxc HINTS "C:/VulkanSDK/1.4.341.1/Bin" "$ENV{VULKAN_SDK}/Bin")
+set(dxil_val_target "")
+set(dxil_dll_path "")
+if(WIN32)
+    add_executable(dxilval ${dxil_dir}/dxilval.c)
+    set(dxil_val_target $<TARGET_FILE:dxilval>)
+    file(GLOB dxil_dlls "C:/Program Files (x86)/Windows Kits/10/bin/*/x64/dxil.dll")
+    list(SORT dxil_dlls ORDER DESCENDING)
+    if(dxil_dlls)
+        list(GET dxil_dlls 0 dxil_dll_path)
+    endif()
+endif()
+
+add_test(NAME dxil_emit_val
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DDXC=${XSPE_DXC}
+        -DDXILVAL=${dxil_val_target} -DDXIL_DLL=${dxil_dll_path}
+        "-DINPUT=${XSPE_CORE};${XSPE_DXIL};${dxil_dir}/emit.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dxil
+        -DEXPECTED=${XSPE_GOLDEN_DIR}/dxil_emit_val.dxo
+        -DACCEPT=${XSPE_ACCEPT} -P ${dxil_dir}/emitval.cmake)
+set_tests_properties(dxil_emit_val PROPERTIES LABELS golden)

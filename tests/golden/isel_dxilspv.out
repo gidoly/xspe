@@ -1,0 +1,4 @@
+dxil->spv int: 43/43 proved by SAT
+dxil->spv float: 37/37 matched
+dxil->spv translate: ok (324 words, 1296 bytes)
+[exit 0]

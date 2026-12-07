@@ -429,3 +429,35 @@ xspe_eval_test(isel_spvcuda ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_CUDA} ${XSPE_ISEL_
     ${XSPE_ISEL_CUDA} ${XSPE_ISEL_SPVCUDA} ${CMAKE_CURRENT_LIST_DIR}/spvcuda.lisp)
 xspe_eval_test(isel_cudaspv ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_CUDA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
     ${XSPE_ISEL_CUDA} ${XSPE_ISEL_SPVCUDA} ${XSPE_ISEL_CUDASPV} ${CMAKE_CURRENT_LIST_DIR}/cudaspv.lisp)
+
+# SPIR-V <-> DXIL: SAT-matched instruction selection, DXBC+DXIL and SPIR-V validation
+xspe_eval_test(isel_spvdxil ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
+    ${XSPE_ISEL_DXIL} ${XSPE_ISEL_SPVDXIL} ${CMAKE_CURRENT_LIST_DIR}/spvdxil.lisp)
+xspe_eval_test(isel_dxilspv ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
+    ${XSPE_ISEL_DXIL} ${XSPE_ISEL_SPVDXIL} ${XSPE_ISEL_DXILSPV} ${CMAKE_CURRENT_LIST_DIR}/dxilspv.lisp)
+find_program(XSPE_DXC_ISEL dxc HINTS "C:/VulkanSDK/1.4.341.1/Bin" "$ENV{VULKAN_SDK}/Bin")
+set(isel_dxilval_target "")
+set(isel_dxil_dll "")
+if(TARGET dxilval)
+    set(isel_dxilval_target $<TARGET_FILE:dxilval>)
+    file(GLOB isel_dxil_dlls "C:/Program Files (x86)/Windows Kits/10/bin/*/x64/dxil.dll")
+    list(SORT isel_dxil_dlls ORDER DESCENDING)
+    if(isel_dxil_dlls)
+        list(GET isel_dxil_dlls 0 isel_dxil_dll)
+    endif()
+endif()
+add_test(NAME isel_spvdxil_val
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DDXC=${XSPE_DXC_ISEL}
+        -DDXILVAL=${isel_dxilval_target} -DDXIL_DLL=${isel_dxil_dll}
+        "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_DXIL};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV};${XSPE_ISEL_DXIL};${XSPE_ISEL_SPVDXIL};${CMAKE_CURRENT_LIST_DIR}/spvdxil.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/spvdxil
+        -DEXPECTED=${XSPE_GOLDEN_DIR}/isel_spvdxil_val.dxo
+        -DACCEPT=${XSPE_ACCEPT} -P ${CMAKE_CURRENT_LIST_DIR}/spvdxilval.cmake)
+set_tests_properties(isel_spvdxil_val PROPERTIES LABELS golden)
+add_test(NAME isel_dxilspv_val
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DVAL=${XSPE_SPIRV_VAL}
+        "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_DXIL};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV};${XSPE_ISEL_DXIL};${XSPE_ISEL_SPVDXIL};${XSPE_ISEL_DXILSPV};${CMAKE_CURRENT_LIST_DIR}/dxilspv.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dxilspv
+        -DEXPECTED=${XSPE_GOLDEN_DIR}/isel_dxilspv_val.spv
+        -DACCEPT=${XSPE_ACCEPT} -P ${CMAKE_CURRENT_LIST_DIR}/dxilspvval.cmake)
+set_tests_properties(isel_dxilspv_val PROPERTIES LABELS golden)
