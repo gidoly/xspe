@@ -472,3 +472,15 @@ add_test(NAME isel_dxilspv_val
         -DEXPECTED=${XSPE_GOLDEN_DIR}/isel_dxilspv_val.spv
         -DACCEPT=${XSPE_ACCEPT} -P ${CMAKE_CURRENT_LIST_DIR}/dxilspvval.cmake)
 set_tests_properties(isel_dxilspv_val PROPERTIES LABELS golden)
+
+# SM89 <-> SM89: identity pair covering, verification, and SAT proofs
+xspe_eval_test(isel_sm89 ${XSPE_CORE} ${XSPE_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_SM89SM89}
+    ${CMAKE_CURRENT_LIST_DIR}/sm89.lisp)
+xspe_eval_test(isel_prove_sm89 ${XSPE_CORE} ${XSPE_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_SM89SM89}
+    ${CMAKE_CURRENT_LIST_DIR}/provesm89.lisp)
+
+# CUDA/PTX <-> SM89: SAT-matched instruction selection, 128-bit SASS and PTX translation
+xspe_eval_test(isel_cudasm89 ${XSPE_CORE} ${XSPE_SM89} ${XSPE_CUDA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
+    ${XSPE_ISEL_CUDA} ${XSPE_ISEL_CUDASM89} ${CMAKE_CURRENT_LIST_DIR}/cudasm89.lisp)
+xspe_eval_test(isel_sm89cuda ${XSPE_CORE} ${XSPE_SM89} ${XSPE_CUDA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
+    ${XSPE_ISEL_CUDA} ${XSPE_ISEL_SM89CUDA} ${CMAKE_CURRENT_LIST_DIR}/sm89cuda.lisp)

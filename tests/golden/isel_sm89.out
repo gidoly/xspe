@@ -1,0 +1,15 @@
+sm89 tiles: 27 (DocumentSASS sm89-sass cost model)
+flo-rr [4016] (%1 flo-rr (reg rb)) when (= sh 0) (= signed 0) (= inv 0) (/= rd 255) verified 50/50
+popc-rr [4016] (%1 popc-rr (reg rb)) when (= inv 0) (/= rd 255) verified 50/50
+brev-rr [4016] (%1 brev-rr (reg rb)) when (/= rd 255) verified 50/50
+brev-ir [4016] (%1 brev-ir imm) when (/= rd 255) verified 50/50
+iabs-rr [2006] (%1 iabs-rr (reg rb)) when (/= rd 255) verified 50/50
+iabs-ir [2006] (%1 iabs-ir imm) when (/= rd 255) verified 50/50
+sgxt-rr [2006] (%1 sgxt-rr (reg rb) (reg ra)) when (= signed 0) (/= rd 255) verified 50/50
+sgxt-ir [2006] (%1 sgxt-ir (reg ra) imm) when (= signed 0) (/= rd 255) verified 50/50
+shf-rr [2006] (%1 shf-rr (reg rc) (reg rb) (reg ra) dtype) when (= hi 0) (= right 0) (= w 0) (/= rd 255) verified 50/50
+shf-ri [2006] (%1 shf-ri (reg rb) (reg ra) dtype imm) when (= hi 0) (= right 0) (= w 0) (/= rd 255) verified 50/50
+shf-ir [2006] (%1 shf-ir (reg rc) (reg ra) dtype imm) when (= hi 0) (= right 0) (= w 0) (/= rd 255) verified 50/50
+sm89: 11 instructions covered of 26 single-result candidates
+sm89 scalar tiles encoded+executed: 46/46 passed
+[exit 0]
