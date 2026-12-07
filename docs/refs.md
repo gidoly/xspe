@@ -8,6 +8,7 @@
   * [Host: Metal (src/isa/mtl)](#host-metal-srcisamtl)
   * [Host: Metal IR (src/isa/air)](#host-metal-ir-srcisaair)
   * [Host: Direct3D 12 (src/isa/dx12)](#host-direct3d-12-srcisadx12)
+  * [Host: DirectX Bytecode (src/isa/dxbc)](#host-directx-bytecode-srcisadxbc)
   * [GPU: AMD GCN (src/isa/gcn)](#gpu-amd-gcn-srcisagcn)
   * [RISC-V (src/isa/rv64, the skeleton of docs/isa.md)](#risc-v-srcisarv64-the-skeleton-of-docsisamd)
   * [MIPS (src/isa/mips: the PS1's R3000A, the PS2's R5900, the N64's VR4300 and RSP, the PSP's Allegrex)](#mips-srcisamips-the-ps1s-r3000a-the-ps2s-r5900-the-n64s-vr4300-and-rsp-the-psps-allegrex)
@@ -432,6 +433,17 @@ they belong to.
   `D3D_FEATURE_LEVEL_12_0`, `12_1`, and `12_2` capabilities and resource
   binding tiers (`src/isa/dx12/model/fl12_{0,1,2}.lisp`,
   `src/isa/dx12/gen/limits.lisp`, `src/isa/dx12/format.lisp`).
+
+### Host: DirectX Bytecode (src/isa/dxbc)
+
+- **[DXBCSPEC]** Microsoft Corporation. *Shader Model 5.0 / 5.1 Assembly* and
+  *Direct3D Tokenized Program Format* (`d3d11TokenizedProgramFormat.hpp` /
+  `d3d12TokenizedProgramFormat.hpp` in `[D3D12SPEC]`, cross-checked directly
+  against Windows SDK `10.0.26100.0` `fxc.exe` 10.1 and `d3dcompiler_47.dll`
+  `D3DDisassemble`): SM 5.0/5.1 opcodes, operand tokens, swizzles/masks,
+  extended opcode/operand modifiers, DXBC container chunks (`RDEF`, `ISGN`,
+  `OSGN`, `SHDR`/`SHEX`, `STAT`), and DXBC container MD5-variant digest
+  (`src/isa/dxbc/`).
 
 ### GPU: AMD GCN (src/isa/gcn)
 

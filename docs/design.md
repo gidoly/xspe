@@ -319,7 +319,9 @@ src/isa/mtl       Metal 4 as an ISA: SDK enums, structs, descriptors, protocol
 src/isa/dx12      Direct3D 12 as an ISA: D3D12/DXGI constants, enums, bitmasks, structs, COM
                   commands, feature-level models (fl12_0..fl12_2), C layouts, and DXGI formats
                   (gen/ from pinned MIT DirectX-Headers [DXHEADERS], tools/dx12gen)
-src/isa/dxbc      DirectX Bytecode (skeleton, reserved alongside DXIL)
+src/isa/dxbc      DirectX Bytecode (DXBC, Shader Model 5.0 / 5.1): token-stream
+                  encodings, core-vocabulary int/float/memory semantics, GPU cost
+                  model, SHDR/SHEX decoder, and DXBC container emitter ([DXBCSPEC])
 src/isa/dxil      DirectX Intermediate Language (DXIL, SM 6.0+): core-vocabulary
                   int/float/memory semantics, GPU cost model, and LLVM 3.7 bitcode
                   + DXBC container emitter ([DXILSPEC], [LLVM37BC])
