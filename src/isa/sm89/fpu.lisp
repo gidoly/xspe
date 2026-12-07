@@ -774,8 +774,8 @@
                           (if (and (= fmz 1) (or (fzero-p :f16 a1) (fzero-p :f16 b1)))
                               (fadd :f16 :rne (ash (logxor (bit-at a1 15) (bit-at b1 15)) 15) c1)
                               (ffma :f16 :rne a1 b1 c1))))
-                    (s0 (if (= satrelu 0) (sm89-fsat :f16 f0) f0))
-                    (s1 (if (= satrelu 0) (sm89-fsat :f16 f1) f1)))
+                    (s0 (if (= satrelu 1) (sm89-fsat :f16 f0) f0))
+                    (s1 (if (= satrelu 1) (sm89-fsat :f16 f1) f1)))
                (set-reg gpr rd (logior (ash s1 16) s0))))))))
 
 (defsm89 hfma2-rr (:doc "HFMA2 (RRR)")

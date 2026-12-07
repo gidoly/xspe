@@ -1,4 +1,4 @@
-356 encodings, 356 names
+385 encodings, 385 names
 iadd3-rr: ..................................... carry-1-not:1 carry-1:3 q:3 p:3 carry-0-not:1 carry-0:3 . c-neg:1 x:1 . a-neg:1 rc:8 b-neg:1 ....................... rb:8 ra:8 rd:8 pred-not:1 pred:3 001000010000
 qmma: ................................................ src-fmt-b:1 src-fmt-a:1 dst-fmt:1 size:2 col-b:1 row-a:1 a-neg:1 rc:8 ........................ rb:8 ra:8 rd:8 pred-not:1 pred:3 001001111010
 PASS

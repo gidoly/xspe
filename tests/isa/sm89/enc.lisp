@@ -14,12 +14,12 @@
   (format t "qmma: ~A~%" (sm89-encoding 'qmma))
   (format t "~:[FAIL~;PASS~]~%" (and (= fails 0) (= (length names) (length (remove-duplicates names))))))
 
-;; warp step: undecoded opcode raises :illegal in first active lane; @!PT skips all lanes;
+;; warp step: undecoded opcode (#x000) raises :illegal in first active lane; @!PT skips all lanes;
 ;; QMMA decodes and raises :not-described (+exc-refused+ = 2)
 (let ((w (make-sm89-warp)))
   (with-isa (sm89)
-    (set-mem 128 #x4000 (logior #x221 (ash 7 12)))
-    (set-mem 128 #x4010 (logior #x221 (ash 7 12) (ash 1 15)))
+    (set-mem 128 #x4000 (logior #x000 (ash 7 12)))
+    (set-mem 128 #x4010 (logior #x000 (ash 7 12) (ash 1 15)))
     (set-mem 128 #x4020 (sm89-assemble 'qmma :rd 1 :ra 2 :rb 3 :rc 4)))
   (setf (sm89-warp-pc w) #x4000 (sm89-warp-mask w) 6)
   (sm89-warp-step w)
