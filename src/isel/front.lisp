@@ -148,6 +148,7 @@
                (let ((f (core::regs-file isa (second x) nil)))
                  (and f (let ((core::*isa-context* isa)) (core::static-value (core::rf-width f) nil)))))
               ((and (consp x) (eq (car x) :slot)) (cdr (assoc (second x) sl)))
+              ((and (consp x) (eq (car x) :call-result)) (third x))
               ;; a word of a global array of the ISA (SM53's constant banks): its element's width
               ((and (consp x) (eq (car x) 'aref) (= (length x) 3) (symbolp (second x)) (boundp (second x)))
                (let ((a (symbol-value (second x))))
@@ -251,11 +252,67 @@
                (not (assoc (guest-slot-sym (second x)) slots))))
           (t (some (lambda (y) (guest-unnamed-state-p y slots files)) (if (consp (car x)) x (cdr x))))))
 
+  (defun call-slot-form-p (x slot-sym isa)
+    "does X read state slot SLOT-SYM of ISA?"
+    (or (and (consp x) (eq (car x) :slot) (core::same-name-p (second x) slot-sym))
+        (and (consp x) (symbolp (car x)) (= (length x) 2)
+             (let* ((info (find-isa isa))
+                    (st (and info (core::isa-state info)))
+                    (pref (and st (concatenate 'string (symbol-name st) "-")))
+                    (sn (symbol-name (car x))))
+               (and pref (> (length sn) (length pref))
+                    (string= sn pref :end1 (length pref))
+                    (string= (subseq sn (length pref)) (symbol-name slot-sym)))))))
+
+  (defun call-exit-test-kind (test slot-sym mask isa)
+    "-> :exit-true when TEST holds iff (logtest slot mask), :exit-false when
+     TEST holds iff (not (logtest slot mask)), else nil"
+    (labels ((mask-val-p (x)
+               (or (eql x mask)
+                   (and (symbolp x) (boundp x) (eql (symbol-value x) mask))))
+             (mask-pair-p (a b)
+               (or (and (call-slot-form-p a slot-sym isa) (mask-val-p b))
+                   (and (call-slot-form-p b slot-sym isa) (mask-val-p a))))
+             (flip (k) (case k (:exit-true :exit-false) (:exit-false :exit-true) (t nil))))
+      (cond ((atom test) nil)
+            ((and (eq (car test) 'not) (= (length test) 2))
+             (flip (call-exit-test-kind (second test) slot-sym mask isa)))
+            ((and (symbolp (car test)) (string= (symbol-name (car test)) "LOGTEST") (= (length test) 3))
+             (and (mask-pair-p (second test) (third test)) :exit-true))
+            ((and (member (car test) '(/= =)) (= (length test) 3))
+             (let ((a (second test)) (b (third test)))
+               (when (or (eql a 0) (eql b 0))
+                 (let ((lg (if (eql a 0) b a)))
+                   (when (and (consp lg) (eq (car lg) 'logand) (= (length lg) 3)
+                              (mask-pair-p (second lg) (third lg)))
+                     (if (eq (car test) '/=) :exit-true :exit-false)))))))))
+
+  (defun strip-call-exit-guard (expr target place call isa)
+    "if EXPR is (if test a b) guarding post-call write TARGET with CALL's
+     declared :exit-mask and leaving TARGET/PLACE unchanged on exit, return
+     the continuing branch; else EXPR unchanged"
+    (let ((em (core:call-exit-mask call)))
+      (if (and em (consp expr) (eq (car expr) 'if) (= (length expr) 4))
+          (let ((kind (call-exit-test-kind (second expr) (first em) (second em) isa))
+                (unchanged (if (eq (car target) :gpr) (list :reg (second target)) place)))
+            (cond ((and (eq kind :exit-true) (equal (third expr) unchanged)) (fourth expr))
+                  ((and (eq kind :exit-false) (equal (fourth expr) unchanged)) (third expr))
+                  (t expr)))
+          expr)))
+
+  (defun subst-call-expr (x call-form repl)
+    (cond ((equal x call-form) repl)
+          ((atom x) x)
+          ((eq (car x) 'quote) x)
+          (t (cons (subst-call-expr (car x) call-form repl)
+                   (subst-call-expr (cdr x) call-form repl)))))
+
   (defun guest-effects (isa insn assume &key host (memory-model nil mp) slots files extra-readers drop-flags fpr-compat)
     "-> ((target . expr) ...) and static guards for INSN of ISA under ASSUME,
      or (values :fail nil). Targets: (:gpr f), (:rf F idx) (or (:fpr idx)),
-     (:slot s width), (:store). Scratch registers and unchanged default NPC
-     are dropped; with DROP-FLAGS, :role :flags slots are dropped too.
+     (:slot s width), (:store), (:call-arg fn k width), (:call fn). Scratch
+     registers and unchanged default NPC are dropped; with DROP-FLAGS,
+     :role :flags slots are dropped too.
      MEMORY-MODEL translates guest accesses to HOST's (default:
      HOST-MEMORY-MODEL; the prover passes #'identity)."
     (let* ((sl (or slots (guest-slots isa)))
@@ -274,8 +331,21 @@
                      (cons `(setf ,npc-place ,def-npc) (insn-canon insn))
                      (insn-canon insn)))
            (w (merge-field-writes isa (symexec body)))
+           (call-entries (remove-if-not (lambda (p)
+                                          (and (consp (car p)) (eq (caar p) :effect)
+                                               (core:find-call (second (car p)))))
+                                        w))
+           (call-entry (and (= (length call-entries) 1) (first call-entries)))
+           (call-info (and call-entry (core:find-call (second (car call-entry)))))
+           (call-form (and call-entry (cdr call-entry)))
            (seen nil) (out nil) (guards (reverse *static-guards*)))
-      (dolist (p w (values out (nreverse guards)))
+      (when (> (length call-entries) 1)
+        (return-from guest-effects (values :fail nil)))
+      (when (and call-entry
+                 (not (and (consp call-form) (eq (car call-form) (core:call-name call-info))
+                           (= (length (cdr call-form)) (1+ (length (core:call-params call-info)))))))
+        (return-from guest-effects (values :fail nil)))
+      (dolist (p w)
         (let ((place (car p)) (v (cdr p)))
           (unless (member place seen :test #'equal)
             (push place seen)
@@ -285,6 +355,7 @@
                           ((and (eq (car place) :effect)
                                 (member (second place) '(mem-write wmem-write smem-write)))
                            '(:store))
+                          ((and (eq (car place) :effect) (core:find-call (second place))) :call)
                           ((eq (car place) :effect) :fail)
                           ((and (eq (car place) :place) (guest-file-of-aref isa (second place) fl))
                            (let ((fp (guest-file-of-aref isa (second place) fl)))
@@ -315,14 +386,24 @@
                                    (t :fail))))
                           (t :fail))))
               (cond ((eq target :drop))
-                    ((or (eq v :unknown) (mentions-p v '(:unknown))) (return (values :fail nil)))
+                    ((eq target :call))
+                    ((or (eq v :unknown) (mentions-p v '(:unknown))) (return-from guest-effects (values :fail nil)))
                     ((and (eq target :fail) (eq (car place) :place)
                           (static-unchanged (second place) v))
                      (let ((g (static-unchanged (second place) v)))
                        (unless (eq g t) (push g guards))))
-                    ((eq target :fail) (return (values :fail nil)))
+                    ((eq target :fail) (return-from guest-effects (values :fail nil)))
                     (t
-                     (let* ((view (guest-state-view isa v :slots sl :files fl :fpr-compat fpr-compat))
+                     (let* ((v1 (if call-info
+                                    (let* ((rb (core:call-result-bits call-info))
+                                           (s (if rb
+                                                  (subst-call-expr v call-form (list :call-result (core:call-name call-info) rb))
+                                                  v)))
+                                      (when (and (null rb) (not (equal (subst-call-expr v call-form :__hit__) v)))
+                                        (return-from guest-effects (values :fail nil)))
+                                      (strip-call-exit-guard s target (second place) call-info isa))
+                                    v))
+                            (view (guest-state-view isa v1 :slots sl :files fl :fpr-compat fpr-compat))
                             ;; wrap slot values to their declared width when all bits are
                             ;; overwritten (e.g. A64 NZCV 4-bit DPB chain) so dead old flags drop
                             (view (if (and (eq (car target) :slot) (mentions-p view '(dpb)))
@@ -331,8 +412,27 @@
                                       view)))
                        ;; state the pair names no leaf for (a register it left
                        ;; out of its slots): not native
-                       (when (guest-unnamed-state-p view sl fl) (return (values :fail nil)))
-                       (push (cons target (funcall mmodel view)) out))))))))))
+                       (when (guest-unnamed-state-p view sl fl) (return-from guest-effects (values :fail nil)))
+                       (push (cons target (funcall mmodel view)) out))))))))
+      (when call-info
+        (let ((fn (core:call-name call-info))
+              (arg-writes nil))
+          (loop for param in (core:call-params call-info)
+                for arg in (cddr call-form)
+                for k from 0
+                for bits = (third param)
+                do (let ((view (funcall mmodel
+                                        (guest-state-view isa `(wrap ,bits ,arg) :slots sl :files fl :fpr-compat fpr-compat))))
+                     (when (guest-unnamed-state-p view sl fl)
+                       (return-from guest-effects (values :fail nil)))
+                     (push (cons (list :call-arg fn k bits) view) arg-writes)))
+          (setq out (append (nreverse arg-writes)
+                            (list (cons (list :call fn)
+                                        (list :call fn (core:call-c-name call-info)
+                                              (core:call-result-bits call-info)
+                                              (core:call-side-effects-summary call-info))))
+                            out))))
+      (values out (nreverse guards))))
 
   ;; ---- control summaries (step 9's gap G5) ----------------------------------------
   ;; What an instruction does to the control, read from its body as its writes

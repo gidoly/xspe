@@ -357,6 +357,8 @@ endif()
 # every covering checked on samples and proved
 xspe_eval_test(isel_spux86 ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}
     ${CMAKE_CURRENT_LIST_DIR}/x86model.lisp ${CMAKE_CURRENT_LIST_DIR}/spux86.lisp)
+xspe_eval_test(isel_spuchan ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}
+    ${CMAKE_CURRENT_LIST_DIR}/x86model.lisp ${CMAKE_CURRENT_LIST_DIR}/spuchan.lisp)
 # the quadword bit shifts and rotates on a build CPU with AVX2 and no AVX-512 (Zen 3's features)
 set(xspe_x86_zen3 ${XSPE_X86})
 list(TRANSFORM xspe_x86_zen3 REPLACE "src/isa/x86/hostall\\.lisp$" "tests/isel/hostzen3.lisp")

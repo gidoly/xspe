@@ -74,6 +74,8 @@
      target (when *PROVE-ISA* or the target declares width 128), else :i64"
     (cond ((and *isel-host* (host-entry *isel-host* :write-kind nil))
            (funcall (host-entry *isel-host* :write-kind) target))
+          ((eq (car target) :call) :call)
+          ((eq (car target) :call-arg) :i64)
           ((member (car target) '(:store :sstore)) :effect)
           ((and (eq (car target) :rf) *prove-isa* (eq (second target) (fpr-file-name *prove-isa*))) :fpr)
           ((and (eq (car target) :slot) (eql (third target) 128)) :v128)
@@ -182,23 +184,28 @@
      state SLOTS (the PPU's when nil)"
     (lambda (target e assume guards)
       (declare (ignore assume))
-      (let* ((kind (write-kind target))
-             (store (eq kind :effect))
-             (w (if (eq (car target) :slot) (third target) 64))
-             (expr (static-split (simp (if store e `(wrap ,(if (eq kind :v128) 128 64) ,e))))))
-        (multiple-value-bind (best-c best-p) (cover expr kind nil memo)
-          ;; the engines' pieces model integers of 64 bits or less and main memory's stores
-          (if (and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p)
-                   (or (eq kind :i64) (eq (car target) :store))
-                   (engine-leaves-p expr))
-              (multiple-value-bind (c p)
-                  (port-improve-cover expr kind w best-c best-p
-                                      :memo memo :fields *field-widths*
-                                      :reg-width 64 :slots (or slots (port-active-slots))
-                                      :isa *prove-isa* :guards-fn guards
-                                      :allow-stoke t)
-                (values c p best-c best-p))
-              (values best-c best-p))))))
+      (let* ((kind (write-kind target)))
+        (if (eq kind :call)
+            (if (and (consp e) (eq (car e) :call) (core:find-call (second e)))
+                (let ((cost (if (fboundp 'x86-call-cost) (funcall 'x86-call-cost (second e)) 1000)))
+                  (values cost e))
+                (values nil nil))
+            (let* ((store (eq kind :effect))
+                   (w (if (eq (car target) :slot) (third target) 64))
+                   (expr (static-split (simp (if store e `(wrap ,(if (eq kind :v128) 128 64) ,e))))))
+              (multiple-value-bind (best-c best-p) (cover expr kind nil memo)
+                ;; the engines' pieces model integers of 64 bits or less and main memory's stores
+                (if (and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p)
+                         (or (eq kind :i64) (eq (car target) :store))
+                         (engine-leaves-p expr))
+                    (multiple-value-bind (c p)
+                        (port-improve-cover expr kind w best-c best-p
+                                            :memo memo :fields *field-widths*
+                                            :reg-width 64 :slots (or slots (port-active-slots))
+                                            :isa *prove-isa* :guards-fn guards
+                                            :allow-stoke t)
+                      (values c p best-c best-p))
+                    (values best-c best-p))))))))
 
   (defun normal-cover-strategy (leaves)
     "the tree cover as a strategy for a front whose expressions are already

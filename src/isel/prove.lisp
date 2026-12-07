@@ -571,6 +571,10 @@
        (let ((w (cdr (assoc (second x) *prove-slots*))))
          (unless w (unprovable "a state slot of unknown width" x))
          (leaf-input x w)))
+      ((eq (car x) :call-result)
+       (unless (and (integerp (third x)) (<= 1 (third x) 64))
+         (unprovable "a call result of unknown width" x))
+       (leaf-input x (third x)))
       ((not (symbolp (car x))) (unprovable "not a form" x))
       (t (let ((read (single-read-spelling x)))
            (if read (blast read env need) (blast-form x env need))))))
@@ -1589,13 +1593,14 @@
      hold sets *HOST-TRAPPED* when the expression runs."
     (let ((memo (make-hash-table :test 'eq)) (uses (make-hash-table :test 'eq)))
     (labels ((count-uses (p)
-               (cond ((or (null p) (eq (car p) :leaf)) nil)
+               (cond ((or (null p) (member (car p) '(:leaf :call))) nil)
                      ((eq (car p) :static) (count-uses (third p)) (count-uses (fourth p)))
                      ((= (incf (gethash p uses 0)) 1) (mapc #'count-uses (cddddr p)))))
              (expr (plan)
                (cond
                  ((null plan) uncovered)
                  ((eq (car plan) :leaf) (second plan))
+                 ((eq (car plan) :call) plan)
                  ((eq (car plan) :static)
                   `(if ,(second plan) ,(expr (third plan)) ,(expr (fourth plan))))
                  ;; a node the plan uses twice (the same list: a cover's memo

@@ -258,6 +258,25 @@
            ;; memory write, or any function that is neither CL's nor the core
            ;; vocabulary's) is recorded as a write, so it is never dropped
            (when (effectful-p (car form))
+             (let ((c (core:find-call (car form))))
+               (when c
+                 (let ((written (core:call-writes-slots c)))
+                   (when written
+                     (setq w (remove-if (lambda (p)
+                                          (and (consp (car p)) (eq (caar p) :place)
+                                               (let ((pl (second (car p))))
+                                                 (some (lambda (sl)
+                                                         (or (core::same-name-p pl sl)
+                                                             (and (consp pl)
+                                                                  (or (and (eq (car pl) :rf)
+                                                                           (core::same-name-p (second pl) sl))
+                                                                      (and (symbolp (car pl))
+                                                                           (let ((sn (symbol-name (car pl)))
+                                                                                 (tn (symbol-name sl)))
+                                                                             (and (>= (length sn) (length tn))
+                                                                                  (string= (subseq sn (- (length sn) (length tn))) tn))))))))
+                                                       written))))
+                                        w))))))
              (push (cons (list :effect (car form)) call) w))
            (values call w))))))
 
@@ -356,8 +375,8 @@
 
   (defun effectful-p (f)
     (and (symbolp f) (not (keywordp f)) (not (member f *pure-fns*))
-         (or (member (symbol-name f) *effectful-vocabulary* :test #'string=) t)
-         (or (member (symbol-name f) *effectful-vocabulary* :test #'string=)
+         (or (core:find-call f)
+             (member (symbol-name f) *effectful-vocabulary* :test #'string=)
              (let ((p (symbol-package f)))
                (not (and p (member (package-name p) '("COMMON-LISP" "CORE") :test #'string=)
                          (not (host-function-p f))))))))

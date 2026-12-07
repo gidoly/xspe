@@ -69,7 +69,8 @@
       (:rf (state-width isa (second target)))
       (:fpr (state-width isa :fpr))
       (:slot (third target))
-      (:field (fourth target))))
+      (:field (fourth target))
+      (:call-arg (fourth target))))
 
   (defun host-plan-expr (plan host &rest keys)
     "PLAN-EXPR of PLAN with HOST's (a table) tiles, a search's included, and
@@ -77,12 +78,26 @@
     (apply #'plan-expr plan (funcall (host-entry host :search-tiles (host-entry host :tiles)))
            (host-entry host :operand) keys))
 
+  (defun prove-call-target (target guest plan)
+    "Verify a :call target against its DEFCALL declaration and side-effect summary."
+    (let* ((fn (second target))
+           (c (core:find-call fn)))
+      (cond ((not c)
+             (list :refuted (format nil "call target ~S has no DEFCALL declaration in effect" fn)))
+            ((not (and (consp plan) (eq (car plan) :call) (eq (second plan) fn)))
+             (list :refuted (format nil "plan ~S does not match call target ~S" plan target)))
+            ((not (equal plan guest))
+             (list :refuted (format nil "call plan ~S differs from declared guest call ~S" plan guest)))
+            (t (list :proved)))))
+
   (defun prove-write (target guest plan &key host fields slots assume isa)
     "-> the status of one write: GUEST, what ISA's instruction writes to
      TARGET, against PLAN made of HOST's (a table) tiles, seen through its
      operand view; for every value of FIELDS ((name . width) ...), of ISA's
      registers ((:slot s) leaves: SLOTS, ((name . width) ...)) and of memory,
      where ASSUME holds"
+    (when (eq (car target) :call)
+      (return-from prove-write (prove-call-target target guest plan)))
     (let ((operand (host-entry host :operand))
           (host (catch 'unprovable (host-plan-expr plan host))))
       (cond ((and (consp host) (eq (car host) :unsupported)) host)
@@ -182,6 +197,7 @@
                        ((eq (car y) :reg) `(funcall %state ',gpr ,(walk (second y))))
                        ((eq (car y) :fpr) `(funcall %state :fpr ,(walk (second y))))
                        ((eq (car y) :slot) `(funcall %state ',(second y) 0))
+                       ((eq (car y) :call-result) `(funcall %state :call-result ',(second y)))
                        ((eq (car y) :rf) `(funcall %state ',(second y) ,(if (cddr y) (walk (third y)) 0)))
                        ((eq (car y) :flag)
                         (multiple-value-bind (w pos) (field-position isa y)
@@ -200,6 +216,14 @@
 
   (defparameter *verify-base* #x100000
     "where a register an access's address reads points, in VERIFY-PLANS's samples")
+
+  (defun call-slot-reader (isa slot-sym)
+    "-> reader function (cpu -> val) for struct slot SLOT-SYM of ISA's state, or nil"
+    (let* ((info (find-isa isa))
+           (st (and info (core::isa-state info)))
+           (acc (and st (find-symbol (concatenate 'string (symbol-name st) "-" (symbol-name slot-sym))
+                                     (symbol-package st)))))
+      (and acc (fboundp acc) (symbol-function acc))))
 
   (defun verify-plans (insn plans samples &key guards assume traps host (image #'identity) slots files
                                                 statics slot-value bytes registers clobbered)
@@ -236,9 +260,11 @@
            (fields (mapcar #'first (insn-fields insn)))
            (args (append (cons 'pc fields) (mapcar #'car statics)))
            (plan-fns (mapcar (lambda (w)
-                               (state-function (host-plan-expr (cdr w) host
-                                                               :uncovered '(throw 'uncovered :none) :traps t)
-                                               isa args))
+                               (if (eq (caar w) :call)
+                                   (constantly :call)
+                                   (state-function (host-plan-expr (cdr w) host
+                                                                   :uncovered '(throw 'uncovered :none) :traps t)
+                                                   isa args)))
                              plans))
            (writes (guest-writes insn assume))
            (accesses (guest-accesses writes))
@@ -318,9 +344,15 @@
                                      (funcall (nth-value 1 (state-access isa gname)) (car cpu-cell) n (cdr hit))))
                                  (unless hit (error "~A ~D is read but not sampled (VERIFY-PLANS's SLOTS, FILES)" name n))
                                  (cdr hit))))
+                 (call-entry (find :call plans :key #'caar))
+                 (call-info (and call-entry (core:find-call (second (car call-entry)))))
+                 (cpu-call (and call-info (funcall make)))
+                 (call-res-box (list 0))
                  (host-view (lambda (name n)
-                              (let ((v (funcall guest-view name n)))
-                                (if (string= (symbol-name name) (symbol-name gname)) (funcall image v) v))))
+                              (if (eq name :call-result)
+                                  (car call-res-box)
+                                  (let ((v (funcall guest-view name n)))
+                                    (if (string= (symbol-name name) (symbol-name gname)) (funcall image v) v)))))
                  (spans (mapcar (lambda (sp) (cons (ldb (byte addr-bits 0) (apply (car sp) guest-view vals)) (cdr sp)))
                                 span-fns))
                  (cpu (funcall make)))
@@ -353,6 +385,21 @@
               (dolist (x sl) (funcall (nth-value 1 (state-access isa (car x))) cpu 0 (cdr x)))
               (dolist (x fl) (funcall (nth-value 1 (state-access isa (caar x))) cpu (cdar x) (cdr x)))
               (funcall pc-set cpu 0 pc)
+              (when cpu-call
+                (dolist (sp spans)
+                  (dotimes (i (cdr sp))
+                    (let ((b (read-byte-at (+ (car sp) i))))
+                      (when mem-slot-fn
+                        (setf (aref (funcall mem-slot-fn cpu-call) (ldb (byte addr-bits 0) (+ (car sp) i))) b)))))
+                (dolist (r regs)
+                  (unless (eql (car r) zero)
+                    (funcall (nth-value 1 (state-access isa gname)) cpu-call (car r) (cdr r))))
+                (dolist (x state)
+                  (when (and (string= (caar x) (symbol-name gname)) (not (assoc (cdar x) regs)))
+                    (funcall (nth-value 1 (state-access isa gname)) cpu-call (cdar x) (cdr x))))
+                (dolist (x sl) (funcall (nth-value 1 (state-access isa (car x))) cpu-call 0 (cdr x)))
+                (dolist (x fl) (funcall (nth-value 1 (state-access isa (caar x))) cpu-call (cdar x) (cdr x)))
+                (funcall pc-set cpu-call 0 pc))
               ;; the plans first: a load reads the bytes before a store of the guest's moves them
               (let* ((*verify-space-read*
                        (and mem-slot-fn
@@ -368,8 +415,29 @@
                               (dotimes (i (floor w 8) nil)
                                 (write-byte-at (+ a i) (ldb (byte 8 (* 8 i)) v))))))
                      (*host-trapped* nil)
+                     (call-args (and call-info
+                                     (loop for w in plans for fn in plan-fns
+                                           when (eq (caar w) :call-arg)
+                                             collect (ldb (byte (fourth (car w)) 0) (apply fn host-view vals)))))
+                     (call-blocked nil)
                      (results (loop for w in plans for fn in plan-fns
-                                   collect (if (member (car (car w)) '(:store :sstore)) :store (apply fn host-view vals))))
+                                    collect (cond ((member (caar w) '(:store :sstore)) :store)
+                                                  ((eq (caar w) :call)
+                                                   (let ((r (apply (symbol-function (core:call-name call-info))
+                                                                   cpu-call call-args)))
+                                                     (when (core:call-result-bits call-info)
+                                                       (setf (car call-res-box)
+                                                             (ldb (byte (core:call-result-bits call-info) 0) r)))
+                                                     (let ((em (core:call-exit-mask call-info)))
+                                                       (when em
+                                                         (let ((sref (call-slot-reader isa (first em))))
+                                                           (when sref
+                                                             (setq call-blocked
+                                                                   (/= (logand (funcall sref cpu-call) (second em)) 0))))))
+                                                     :call))
+                                                  ((eq (caar w) :call-arg)
+                                                   (ldb (byte (fourth (car w)) 0) (apply fn host-view vals)))
+                                                  (t (apply fn host-view vals)))))
                      (trapped *host-trapped*))
                 (when (and (not (member :none results)) (apply guard-fn host-view vals))
                   (incf applied)
@@ -378,34 +446,45 @@
                              (apply #'isa-encode isa (insn-name insn)
                                     (loop for f in fields for v in fv
                                           append (list (intern (symbol-name f) :keyword) v))))
-                    (let ((raised (and exc-read (not (eql (funcall exc-read cpu) exc0))))
+                    (let ((raised (and exc-read
+                                       (not (eql (funcall exc-read cpu)
+                                                 (if cpu-call (funcall exc-read cpu-call) exc0)))))
                           (trap (and trap-fn (apply trap-fn host-view vals) t)))
                       (cond ((not (eq raised trap)))
                             (raised (incf ok))
                             (t
                              (let ((want (span-bytes)) (good (not trapped)) (expect nil))
                                (loop for (target . nil) in plans for v in results for fn in plan-fns
-                                     do (if (member (car target) '(:store :sstore))
-                                            (let ((*host-trapped* nil))
-                                              (restore before)
-                                              (when (or (eq (apply fn host-view vals) :none) *host-trapped*
-                                                        (not (equal (span-bytes) want)))
-                                                (setq good nil)))
-                                            (if (eq (car target) :field)
-                                                ;; a field of a slot: put in the slot's expected value
-                                                (let* ((k (cons (symbol-name (second target)) 0))
-                                                       (e (or (assoc k expect :test #'equal)
-                                                              (let ((e (cons k (cdr (assoc k state :test #'equal)))))
-                                                                (push e expect)
-                                                                e))))
-                                                  (setf (cdr e) (dpb v (byte (fourth target) (third target)) (cdr e))))
-                                                (push (cons (target-key isa target fields fv)
-                                                            (ldb (byte (if (member (car target) '(:gpr :reg))
-                                                                           (max 64 gw)
-                                                                           (target-width isa target))
-                                                                       0)
-                                                                 v))
-                                                      expect))))
+                                     do (cond ((member (car target) '(:store :sstore))
+                                               (let ((*host-trapped* nil))
+                                                 (restore before)
+                                                 (when (or (eq (apply fn host-view vals) :none) *host-trapped*
+                                                           (not (equal (span-bytes) want)))
+                                                   (setq good nil))))
+                                              ((member (car target) '(:call :call-arg)))
+                                              ((and call-blocked (not (eq (car target) :slot))))
+                                              ((eq (car target) :field)
+                                               ;; a field of a slot: put in the slot's expected value
+                                               (let* ((k (cons (symbol-name (second target)) 0))
+                                                      (e (or (assoc k expect :test #'equal)
+                                                             (let ((e (cons k (cdr (assoc k state :test #'equal)))))
+                                                               (push e expect)
+                                                               e))))
+                                                 (setf (cdr e) (dpb v (byte (fourth target) (third target)) (cdr e)))))
+                                              (t
+                                               (push (cons (target-key isa target fields fv)
+                                                           (ldb (byte (if (member (car target) '(:gpr :reg))
+                                                                          (max 64 gw)
+                                                                          (target-width isa target))
+                                                                      0)
+                                                                v))
+                                                     expect))))
+                               (when (and call-info cpu-call)
+                                 (dolist (sl-name (core:call-writes-slots call-info))
+                                   (let ((sref (call-slot-reader isa sl-name)))
+                                     (when sref
+                                       (unless (equalp (funcall sref cpu) (funcall sref cpu-call))
+                                         (setq good nil))))))
                                (dolist (e expect)
                                  (unless (assoc (car e) state :test #'equal)
                                    (error "~A writes ~A ~D, which the samples do not hold (VERIFY-PLANS's SLOTS, FILES)"
@@ -414,8 +493,11 @@
                                (dolist (x state)
                                  (let ((e (assoc (car x) expect :test #'equal)) (got (actual (car x))))
                                    (unless (if (and (not e)
-                                                    (member (car (car x)) clobbered
-                                                            :test (lambda (a b) (string= a (symbol-name b)))))
+                                                    (or (member (car (car x)) clobbered
+                                                                :test (lambda (a b) (string= a (symbol-name b))))
+                                                        (and call-info cpu-call
+                                                             (member (car (car x)) (core:call-writes-slots call-info)
+                                                                     :test (lambda (a b) (string= a (symbol-name b)))))))
                                                t
                                                (if e
                                                (= (if (string= (car (car x)) (symbol-name gname))

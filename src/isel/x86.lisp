@@ -539,7 +539,7 @@
 
   (defun x86-plan-ops (plan)
     "the tile names a plan uses"
-    (cond ((or (null plan) (eq (car plan) :leaf)) nil)
+    (cond ((or (null plan) (member (car plan) '(:leaf :call))) nil)
           ((eq (car plan) :static) (append (x86-plan-ops (third plan)) (x86-plan-ops (fourth plan))))
           (t (cons (second plan) (mapcan #'x86-plan-ops (cddddr plan))))))
 
@@ -555,7 +555,7 @@
            (or (and (consp expr) (member (car expr) '(:reg :slot :rf)) (eql (uwidth expr) 128))
                (static-p expr)))
           ((eq kind :i64)
-           (or (and (consp expr) (member (car expr) '(:reg :slot :fpr :rf))
+           (or (and (consp expr) (member (car expr) '(:reg :slot :fpr :rf :call-result))
                     (let ((w (uwidth expr))) (or (null w) (<= w 64))))
                (and (static-p expr)
                     (let ((w (uwidth expr))) (or (null w) (<= w 64))))))
@@ -627,7 +627,7 @@
                0
                (x86-cost 'isa.x86::movdqu.xmm.xmm/m128 kind)))
           ((not (eq kind :i64)) 0)
-          ((and (consp expr) (eq (car expr) :reg)) 0)
+          ((and (consp expr) (member (car expr) '(:reg :call-result))) 0)
           ((and (consp expr) (member (car expr) '(:slot :fpr :rf))) (x86-cost 'isa.x86::mov.r64.r/m64 kind))
           (t (x86-cost 'isa.x86::mov.r64.imm64 kind))))
 
@@ -697,8 +697,21 @@
            0)
        (x86-cost-0 op)))
 
+  (defun x86-call-cost (fn)
+    "price of a call effect FN under the build's CPU cost model"
+    (let* ((c (core:find-call fn))
+           (nargs (if c (length (core:call-params c)) 0))
+           (call-u (or (isa.x86::x86-form-cost-units 'isa.x86::call.r/m64) 1000))
+           (push-u (or (isa.x86::x86-form-cost-units 'isa.x86::push.r64) 250))
+           (pop-u (or (isa.x86::x86-form-cost-units 'isa.x86::pop.r64) 250))
+           (mov-u (or (isa.x86::x86-form-cost-units 'isa.x86::mov.r64.r/m64) 250)))
+      (+ call-u (* (+ 2 nargs) (+ push-u pop-u)) (* 2 mov-u)
+         (if (and c (core:call-blocks-p c)) 500 0))))
+
   (defun x86-cost-0 (op)
     (cond
+      ((and (consp op) (eq (car op) :call))
+       (x86-call-cost (second op)))
       ((and (consp op) (eq (car op) :cc))
        (+ (x86-cost (second op) nil) (x86-cost (third op) nil)
           (let ((m (isa.x86::x86-mnemonic (isa.x86:find-x86-form (third op)))))
@@ -998,11 +1011,14 @@
              (lower-1 (p k)
                (cond
                  ((null p) -1)
+                 ((eq (car p) :call)
+                  (incf extra (x86-call-cost (second p)))
+                  -1)
                  ((eq (car p) :leaf)
                   (let ((x (second p)))
                     (cond
                       ((not (eq k :i64)) -1)
-                      ((and (consp x) (eq (car x) :reg)) -1)
+                      ((and (consp x) (member (car x) '(:reg :call-result))) -1)
                       ((and (consp x) (member (car x) '(:slot :fpr)))
                        (emit-form 'isa.x86::mov.r64.r/m64 nil))
                       (t (emit-form 'isa.x86::mov.r64.imm64 nil)))))
@@ -1157,7 +1173,7 @@
     "the bypass cycles X86-COST-OF charges PLAN's float-domain forms among
      integer values (a static choice: its dearer branch's), which the
      simulated block, with no execution domains, does not see"
-    (cond ((or (null plan) (eq (car plan) :leaf)) 0)
+    (cond ((or (null plan) (member (car plan) '(:leaf :call))) 0)
           ((eq (car plan) :static) (max (x86-plan-bypass (third plan)) (x86-plan-bypass (fourth plan))))
           (t (+ (if (and (not (member (third plan) '(:f32 :f64))) (x86-float-domain-p (second plan)))
                     (round *x86-domain-bypass-cycles*)
@@ -1177,7 +1193,9 @@
      as one host block. -> (values mca-run-result mca-dag-result fallback-extra ninsns)."
     (let ((um (x86-model-mca model)) (all-insns nil) (extra 0) (offset 0))
       (dolist (w writes)
-        (let ((kind (if (eq (caar w) :store) :effect :i64)))
+        (let ((kind (cond ((member (caar w) '(:store :sstore)) :effect)
+                          ((eq (caar w) :call) :call)
+                          (t :i64))))
           (multiple-value-bind (insns ex) (x86-plan-lower-mca (cdr w) kind model)
             (incf extra ex)
             (dolist (in insns)

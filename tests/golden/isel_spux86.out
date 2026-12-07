@@ -167,8 +167,11 @@ sync [0] verified 8/8
 dsync [0] verified 8/8
 mfspr [0] (:GPR ISA.SPU::RT): (:LEAF 0) verified 8/8
 mtspr [0] verified 8/8
-spu: 194 instructions, 159 with native code
-not native: fa fs fm fma fms fnms csflt cuflt dfa dfs dfm dfma dfms dfnms dfnma fesd frds bi bisl bisled biz binz bihz bihnz stop stopd heq hgt hlgt heqi hgti hlgti rdch wrch rchcnt
+rdch [5266] (:CALL-ARG ISA.SPU:SPU-CHAN-READ 0 7): (:LEAF ISA.SPU::RA) (:CALL ISA.SPU:SPU-CHAN-READ): (:CALL ISA.SPU:SPU-CHAN-READ) (:GPR ISA.SPU::RT): (%1 ISA.X86::MOVQ.XMM.R/M64 (:CALL-RESULT ISA.SPU:SPU-CHAN-READ 32)) (%2 ISA.X86::PSHUFB.XMM.XMM/M128 %1 3998088903250851521034338324568899712) verified 8/8
+wrch [6101] (:CALL-ARG ISA.SPU:SPU-CHAN-WRITE 0 7): (:LEAF ISA.SPU::RA) (:CALL-ARG ISA.SPU:SPU-CHAN-WRITE 1 32): (%1 ISA.X86::PSHUFB.XMM.XMM/M128 (:REG ISA.SPU::RT) 170808403787765189503184116669729344780) (%2 ISA.X86::MOVQ.R/M64.XMM %1) (:CALL ISA.SPU:SPU-CHAN-WRITE): (:CALL ISA.SPU:SPU-CHAN-WRITE) verified 8/8
+rchcnt [4766] (:CALL-ARG ISA.SPU:SPU-CHAN-COUNT 0 7): (:LEAF ISA.SPU::RA) (:CALL ISA.SPU:SPU-CHAN-COUNT): (:CALL ISA.SPU:SPU-CHAN-COUNT) (:GPR ISA.SPU::RT): (%1 ISA.X86::MOVQ.XMM.R/M64 (:CALL-RESULT ISA.SPU:SPU-CHAN-COUNT 32)) (%2 ISA.X86::PSHUFB.XMM.XMM/M128 %1 3998088903250851521034338324568899712) verified 8/8
+spu: 194 instructions, 162 with native code
+not native: fa fs fm fma fms fnms csflt cuflt dfa dfs dfm dfma dfms dfnms dfnma fesd frds bi bisl bisled biz binz bihz bihnz stop stopd heq hgt hlgt heqi hgti hlgti
 a: proved
 ah: proved
 ai: proved
@@ -328,9 +331,12 @@ sync: proved
 dsync: proved
 mfspr: proved
 mtspr: proved
-spu -> x86-64: 159 coverings, 158 proved, 0 refuted, 1 unknown, 0 unsupported
+rdch: proved
+wrch: proved
+rchcnt: proved
+spu -> x86-64: 162 coverings, 161 proved, 0 refuted, 1 unknown, 0 unsupported
 spu -> x86-64: 0 proved only under the variant's register numbers
-spu -> x86-64 with no build model (the FPSCR's flags kept, as in an lle build): 159 of 194 instructions covered
+spu -> x86-64 with no build model (the FPSCR's flags kept, as in an lle build): 162 of 194 instructions covered
 a's plan as sf: refuted
 ah's plan as a: refuted
 and's plan as or: refuted
