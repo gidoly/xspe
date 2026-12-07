@@ -139,17 +139,23 @@
   (defun fp-shape-texel (unit lane u v)
     "lane LANE of unit UNIT's nearest sample at U V (single-float bits), on *SHAPE-TEXTURE*"
     (declare (ignore unit))
+    (unless (find-package :isa.vk)
+      (error "fp-shape-texel requires isa.vk"))
     (destructuring-bind (address pitch width height) *shape-texture*
-      (vec4-ref (core::gfx-sample-nearest *shape-gfx* (isa.vk::vk-value isa.vk::vk_format_r8g8b8a8_unorm)
-                                          address pitch width height u v)
-                lane)))
+      (let* ((pkg (find-package :isa.vk))
+             (fmt (eval (list (intern "VK-VALUE" pkg) (intern "VK_FORMAT_R8G8B8A8_UNORM" pkg)))))
+        (vec4-ref (funcall (intern "GFX-SAMPLE-NEAREST" :core) *shape-gfx* fmt address pitch width height u v)
+                  lane))))
   (defun fp-shape-texel-linear (unit lane u v bits)
     "lane LANE of unit UNIT's linear sample at U V, weights rounded to BITS bits, on *SHAPE-TEXTURE*"
     (declare (ignore unit))
+    (unless (find-package :isa.vk)
+      (error "fp-shape-texel-linear requires isa.vk"))
     (destructuring-bind (address pitch width height) *shape-texture*
-      (vec4-ref (core::gfx-sample-linear *shape-gfx* (isa.vk::vk-value isa.vk::vk_format_r8g8b8a8_unorm)
-                                         address pitch width height u v bits)
-                lane)))
+      (let* ((pkg (find-package :isa.vk))
+             (fmt (eval (list (intern "VK-VALUE" pkg) (intern "VK_FORMAT_R8G8B8A8_UNORM" pkg)))))
+        (vec4-ref (funcall (intern "GFX-SAMPLE-LINEAR" :core) *shape-gfx* fmt address pitch width height u v bits)
+                  lane))))
 
   (defun shape-alternatives (expr kind)
     "the replacements of the shapes EXPR matches and whose guard holds on the binding (the
@@ -389,6 +395,8 @@
 
 ;; only where the device rounds weights to 8 bits or more (Liz's choice)
 (defmacro define-bilinear-shape ()
-  (let ((bits (isa.vk::vk-limit-value 'isa.vk::sub-texel-precision-bits)))
-    (when (>= bits 8) (bilinear-defshape bits 300))))
+  (let ((pkg (find-package :isa.vk)))
+    (when pkg
+      (let ((bits (funcall (intern "VK-LIMIT-VALUE" pkg) (intern "SUB-TEXEL-PRECISION-BITS" pkg))))
+        (when (>= bits 8) (bilinear-defshape bits 300))))))
 (define-bilinear-shape)

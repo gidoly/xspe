@@ -8,7 +8,7 @@
 
 (in-package :present)
 
-(defconstant +dx12p-pic-max-pixels+ 1048576) ; 1024 x 1024 RGBA fallback upload limit
+(defconstant +dx12p-pic-max-pixels+ 4194304) ; up to 16 MiB RGBA8 display/picture upload (covers 1080p)
 
 (defstruct (present (:conc-name pr-))
   (open 0 :type u1)

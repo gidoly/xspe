@@ -212,7 +212,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         list(APPEND xspe_gpu_rt ${xspe_rt}/voodoo/voodoo.c)
     endif()
     if(WIN32 AND XSPE_GPU STREQUAL "dx12")
-        set(xspe_os_rt ${xspe_rt}/win32/win32.c)
+        set(xspe_os_rt ${xspe_rt}/win32/win32.c ${xspe_rt}/unix/media.c)
     else()
         set(xspe_os_rt ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c)
     endif()

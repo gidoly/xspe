@@ -3,6 +3,8 @@
 # (on the Voodoo, XSPE_GPU=voodoo, presentvd.lisp in its place: a flip's display buffer as a picture)
 if(XSPE_GPU STREQUAL "voodoo")
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/presentvd.lisp)
+elseif(XSPE_GPU STREQUAL "dx12")
+    list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/presentdx12.lisp)
 else()
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/present.lisp)
 endif()

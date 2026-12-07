@@ -28,6 +28,6 @@ set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 set(XSPE_MACHINE_I386_MAP flat)
 set(XSPE_MACHINE_I386_MEM regions)
 set(XSPE_MACHINE_I386_REGIONS 0x30FF)
-# the GPU hosts: Vulkan (the RSX's pairs, src/isel/rsxvk*.lisp), and the 3dfx Voodoo, the baseline of a DOS build
-# (presentvd.lisp: a flip's display buffer shown; the RSX's draws not drawn yet)
-set(XSPE_MACHINE_GPUS vk voodoo)
+# the GPU hosts: Vulkan (the RSX's pairs, src/isel/rsxvk*.lisp), Direct3D 12 (src/isel/rsxdx12*.lisp),
+# and the 3dfx Voodoo, the baseline of a DOS build (presentvd.lisp: a flip's display buffer shown)
+set(XSPE_MACHINE_GPUS vk dx12 voodoo)

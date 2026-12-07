@@ -67,7 +67,10 @@
 ;; the build's device can (the denormal half of it the GT 1030 cannot:
 ;; shaderDenormPreserveFloat32 is false there, docs/shade.md)
 (defmacro rsxspv-nan-preserve ()
-  (if (isa.vk:vk-limit isa.vk::shader-signed-zero-inf-nan-preserve-float32) 1 0))
+  (let ((pkg (find-package :isa.vk)))
+    (if (and pkg (funcall (intern "VK-LIMIT-VALUE" pkg) (intern "SHADER-SIGNED-ZERO-INF-NAN-PRESERVE-FLOAT32" pkg)))
+        1
+        0)))
 
 ;;; ---- what of the RSX state changes the code ------------------------------------------------------
 
