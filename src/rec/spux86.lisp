@@ -143,13 +143,23 @@
   (declare (type isa.spu:spu cpu) (type u32 insn))
   (spu-step-body isa.spu:spu-execute))
 
+;; lockstep hook called right before a native machine defcall (channels)
+(define-entry spu-rec-pre-call "spu_rec_pre_call" (cpu insn)
+  (declare (type isa.spu:spu cpu) (type u32 insn))
+  (unless (= *spu-rec-lockstep* 0)
+    (spu-mirror-copy *spu-rec-pre* cpu)
+    (setf (isa.spu:spu-npc *spu-rec-pre*) (isa.spu:spu-pc *spu-rec-pre*))
+    (setq *spu-rec-pre-taken* 1 *spu-rec-pre-word* insn *spu-rec-pre-index* (isa.spu:spu-decode insn)))
+  nil)
+
 ;; its local store in recompiled code: (:smem form) operands and the write
 ;; hook after a native store (space.lisp)
 (define-rec-space isa.spu::spu)
 
 (define-rec-guest :spu :isa isa.spu::spu :prefix spu-rec :table :local :decode isa.spu:spu-decode
   :fetch spu-rec-fetch :plans (isel:spu-x86-tilings) :ends-block-p spu-ends-block-p :hook-p spu-hook-p
-  :step spu-step-body :step-default spu-rec-step :chain t :chain-guard isa.spu::ie)
+  :step spu-step-body :step-default spu-rec-step :chain t :chain-guard isa.spu::ie
+  :call-hook spu-rec-pre-call :call-hook-if (/= *spu-rec-lockstep* 0))
 
 ;;; ---- running blocks -----------------------------------------------------------------------------
 

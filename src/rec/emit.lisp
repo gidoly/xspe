@@ -395,10 +395,20 @@
    register the map gives both roles (regmap.lisp) is a temporary or an alias block by block
    (rec-choose-hot)")
 
+(declaim (type u64 *rec-call-hook*)
+         (type u32 *rec-insn-word*)
+         (type u8 *rec-call-hook-on* *rec-call-result* *rec-insn-bytes*))
+(defparameter *rec-call-hook* 0
+  "host entry (cpu insn) called right before a native defcall, or 0 for none")
+(defparameter *rec-call-hook-on* 0 "1: emit the *REC-CALL-HOOK* call before a native defcall")
+(defparameter *rec-insn-word* 0 "the word of the guest instruction being translated")
+(defparameter *rec-call-result* +no-reg+ "scratch register holding the latest native defcall result")
+(defparameter *rec-insn-bytes* 4 "the guest instruction's byte size, for pre-call npc")
+
 (defun rec-begin-insn ()
   (setq *rec-ntemp* 0 *rec-tfree* (logand (- (ash 1 +rec-nscratch+) 1) (lognot *rec-reserved*)
                                           (lognot *rec-alias-scratch*))
-        *rec-pinned* 0 *rec-vpinned* 0)
+        *rec-pinned* 0 *rec-vpinned* 0 *rec-call-result* +no-reg+)
   nil)
 
 (defun rec-reserve (r)
@@ -969,6 +979,90 @@
     (rec-patch-rel32 slow)
     (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn)
     (rec-patch-rel32 done))
+  nil)
+
+(defun rec-call-arg-reg (k a0 a1 a2 a3 a4)
+  "the host register holding argument K (0..4) of REC-EMIT-CALL"
+  (declare (type u8 k a0 a1 a2 a3 a4))
+  (case k (0 a0) (1 a1) (2 a2) (3 a3) (t a4)))
+
+(defun rec-sysv-arg-reg (k)
+  "the SysV x86-64 register number for call argument K after cpu in RDI"
+  (declare (type u8 k))
+  (case k (0 6) (1 2) (2 1) (3 8) (t 9)))
+
+(defun rec-call-result-in ()
+  "a fresh temporary holding the result saved from the instruction's native call"
+  (let ((r (rec-temp)))
+    (rec-mov r *rec-call-result*)
+    r))
+
+(defun rec-call-result-free ()
+  "release the temporary holding the native call's result, if any"
+  (when (/= *rec-call-result* +no-reg+)
+    (rec-temp-free *rec-call-result* +no-reg+)
+    (setq *rec-call-result* +no-reg+))
+  nil)
+
+(defun rec-emit-call (addr has-ret exit-off exit-mask nargs a0 a1 a2 a3 a4)
+  "emit a native call to defcall entry ADDR (with NARGS scalar args in
+   A0..A4). Flushes dirty aliases and sets pc/npc first, invokes
+   *REC-CALL-HOOK* when enabled (lockstep), passes cpu in RDI and args in
+   SysV RSI..R9, captures RAX if HAS-RET = 1, exits the block when
+   ([context + EXIT-OFF] & EXIT-MASK) /= 0, and reloads hot aliases."
+  (declare (type u64 addr) (type u32 exit-off exit-mask)
+           (type u8 has-ret nargs a0 a1 a2 a3 a4))
+  (rec-flush-dirty)
+  (rec-host-case
+    :x86-64 (
+      (rec-x86 (rec-form push.r64) 0 (rec-reg :membase) 0 0)
+      (rec-x86 (rec-form push.r64) 0 (rec-reg :context) 0 0)
+      ;; Save evaluated arg registers before pc/npc store or call-hook can touch RAX/regs
+      (dotimes (j nargs)
+        (let ((k (- nargs 1 j)))
+          (declare (type u8 k))
+          (rec-x86 (rec-form push.r64) 0 (rec-call-arg-reg k a0 a1 a2 a3 a4) 0 0)))
+      (rec-store-pc (rec-pc-off) *rec-insn-pc*)
+      (rec-store-pc (rec-npc-off) (wrap 64 (+ *rec-insn-pc* *rec-insn-bytes*)))
+      (when (/= *rec-call-hook-on* 0)
+        (when (oddp nargs) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 8))
+        (rec-mov 7 (rec-reg :context))
+        (rec-x86 (rec-form mov.r32.imm32) 0 6 0 *rec-insn-word*)
+        (rec-x86 (rec-form mov.r64.imm64) 0 0 0 *rec-call-hook*)
+        (rec-x86 (rec-form call.r/m64) 0 0 0 0)
+        (when (oddp nargs) (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 8)))
+      (dotimes (k nargs)
+        (rec-x86 (rec-form pop.r64) 0 (rec-sysv-arg-reg k) 0 0))
+      (rec-x86-at (rec-form mov.r64.r/m64) 7 4 0 0)
+      (rec-x86 (rec-form mov.r64.imm64) 0 0 0 addr)
+      (rec-x86 (rec-form call.r/m64) 0 0 0 0)
+      (rec-x86 (rec-form pop.r64) 0 (rec-reg :context) 0 0)
+      (rec-x86 (rec-form pop.r64) 0 (rec-reg :membase) 0 0))
+    :i386 ((error "rec-emit-call: no native defcall lowering on IA-32 yet")))
+  (dotimes (k nargs)
+    (rec-temp-free (rec-call-arg-reg k a0 a1 a2 a3 a4) +no-reg+))
+  (when (= has-ret 1)
+    (let ((res (rec-temp)))
+      (declare (type u8 res))
+      (rec-mov res 0)
+      (setq *rec-call-result* res)))
+  (when (/= exit-mask 0)
+    (rec-x86-ctx-imm (rec-form test.r/m32.imm32) exit-off exit-mask)
+    (rec-x86 (rec-form je.rel32) 0 0 0 0)
+    (let ((cont *rec-pos*))
+      (declare (type u32 cont))
+      (if (= *rec-pc-bytes* 8)
+          (progn (rec-x86-ctx (rec-form mov.r64.r/m64) 0 (rec-npc-off))
+                 (rec-x86-ctx (rec-form mov.r/m64.r64) 0 (rec-pc-off)))
+          (progn (rec-x86-ctx (rec-form mov.r32.r/m32) 0 (rec-npc-off))
+                 (rec-x86-ctx (rec-form mov.r/m32.r32) 0 (rec-pc-off))))
+      (when (= *rec-chain* 1)
+        (rec-x86-at (rec-form mov.r64.r/m64) 1 4 0 0)
+        (rec-x86-at (rec-form add.r/m32.imm32) 0 1 16 (+ *rec-native-before* 1)))
+      (rec-x86 (rec-form mov.r32.imm32) 0 0 0 (+ *rec-insn-index* 1))
+      (rec-emit-jmp *rec-exit*)
+      (rec-patch-rel32 cont)))
+  (rec-load-hot)
   nil)
 
 (defun rec-emit-fallback (pc i insn &optional (step (rec-step-address insn)))

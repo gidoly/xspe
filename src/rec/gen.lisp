@@ -111,7 +111,7 @@
   (defun pool-operands (plan)
     "PLAN with each static 128-bit leaf a form may read from memory made
      (:leaf (:pool value)): an operand in the block's pool, no register"
-    (cond ((or (null plan) (eq (car plan) :leaf)) plan)
+    (cond ((or (null plan) (member (car plan) '(:leaf :call))) plan)
           ((gethash plan *pool-operands*))
           (t
            (setf (gethash plan *pool-operands*)
@@ -226,6 +226,10 @@
                         (let ((v (new-var 'u8)))
                           (push `(setq ,v (rec-state-in (rec-file-off ,(second x) ,(third x)) (rec-file-width ,(second x))))
                                 forms)
+                          v))
+                       ((and (consp x) (eq (car x) :call-result))
+                        (let ((v (new-var 'u8)))
+                          (push `(setq ,v (rec-call-result-in)) forms)
                           v))
                        ;; a place of the state this emitter cannot load is no constant
                        ((and (consp x) (keywordp (car x)))
@@ -598,7 +602,7 @@
 
   (defun plan-gprs (plan &optional (kind :i64) (class :i64))
     "the register fields a plan (a value of KIND) reads into CLASS (:i64 or :v128) registers"
-    (cond ((null plan) nil)
+    (cond ((or (null plan) (eq (car plan) :call)) nil)
           ((eq (car plan) :leaf)
            (let ((x (second plan))) (and (eq kind class) (consp x) (eq (car x) :reg) (list (second x)))))
           ((eq (car plan) :static)
@@ -611,7 +615,7 @@
      result holds (0 or 1). A form's operands are computed in the order
      *OPERAND-ORDER* gives, each holding its register until the form reads
      it (then rec-temp-free, rec-vtemp-free); the result is taken after them"
-    (cond ((null plan) (values 0 0))
+    (cond ((or (null plan) (eq (car plan) :call)) (values 0 0))
           ((eq (car plan) :leaf) (if (and (eq kind class) (not (mem-leaf-p plan))) (values 1 1) (values 0 0)))
           ((eq (car plan) :static)
            (let ((a (plan-temps (third plan) kind class)) (b (plan-temps (fourth plan) kind class)))
@@ -672,10 +676,12 @@
 
   (defun plan-kind (target plan)
     "the kind of the value PLAN computes for TARGET: :effect for a store,
-     a GPR's 64 bits for a (:gpr-then n) write, the plan's own for a form,
-     else by the target's width where a guest is known (GEN-EMITTER binds
-     isel's *prove-isa*)"
+     :call for a defcall, :i64 for a (:call-arg ...) or (:gpr-then n),
+     the plan's own for a form, else by the target's width where a guest
+     is known (GEN-EMITTER binds isel's *prove-isa*)"
     (cond ((eq (car target) :store) :effect)
+          ((eq (car target) :call) :call)
+          ((eq (car target) :call-arg) :i64)
           ((member (car target) '(:gpr-then :word :word-then)) :i64)
           ((and plan (eq (car plan) :op)) (third plan))
           (isel::*prove-isa* (isel::write-kind target))
@@ -685,10 +691,26 @@
     "the most scratch registers of CLASS a variant's WRITES hold at once:
      each plan's result is held until the commits; a (:gpr-then ...)
      write's plan runs after them, and a (:word-then ...) write's result
-     is free again once it is committed"
-    (let ((need 0) (held 0) (then (remove-if-not #'then-write-p writes)) (writes (remove-if #'then-write-p writes)))
-      (dolist (w (append (remove :store writes :key #'caar)
-                         (remove-if-not (lambda (w) (eq (caar w) :store)) writes)))
+     is free again once it is committed. Around a (:call ...), argument
+     temps are freed at the call and a returned scalar holds 1 temp into
+     post-call writes."
+    (let* ((calls (remove-if-not (lambda (w) (eq (caar w) :call)) writes))
+           (has-ret (some (lambda (w) (and (consp (cdr w)) (eq (cadr w) :call) (fourth (cdr w)))) calls))
+           (args (and calls (remove-if-not (lambda (w) (eq (caar w) :call-arg)) writes)))
+           (rest (if calls (remove-if (lambda (w) (member (caar w) '(:call :call-arg))) writes) writes))
+           (need 0) (held 0)
+           (then (remove-if-not #'then-write-p rest))
+           (main (remove-if #'then-write-p rest)))
+      (when args
+        (dolist (w args)
+          (multiple-value-bind (n h) (plan-temps (cdr w) (plan-kind (car w) (cdr w)) class)
+            (setq need (max need (+ held n)) held (+ held h))))
+        (setq held (if (and has-ret (eq class :i64)) 1 0)
+              need (max need held)))
+      (when (and calls (not args) has-ret (eq class :i64))
+        (setq held 1 need (max need 1)))
+      (dolist (w (append (remove :store main :key #'caar)
+                         (remove-if-not (lambda (w) (eq (caar w) :store)) main)))
         (multiple-value-bind (n h) (plan-temps (cdr w) (plan-kind (car w) (cdr w)) class)
           (setq need (max need (+ held n)) held (+ held h))))
       ;; the others' results stay taken (a temporary is dead at the
@@ -704,6 +726,7 @@
     (labels ((walk (p kind)
                (cond ((null p) 0)
                      ((eq (car p) :leaf) (if (funcall test p kind) 1 0))
+                     ((eq (car p) :call) (if (funcall test p kind) 1 0))
                      ((eq (car p) :static) (max (walk (third p) kind) (walk (fourth p) kind)))
                      (t (+ (if (funcall test p kind) 1 0)
                            (loop for c in (cddddr p) for k in (fourth p) sum (walk c k)))))))
@@ -824,7 +847,7 @@
      computed again, and another thread may store between the two reads:
      the instruction would see two values where the guest's reads one"
     (labels ((reads (p)
-               (cond ((or (null p) (eq (car p) :leaf)) nil)
+               (cond ((or (null p) (member (car p) '(:leaf :call))) nil)
                      ((eq (car p) :static) (count-max (reads (third p)) (reads (fourth p))))
                      (t (let ((sum nil))
                           (dolist (c (cddddr p)) (setq sum (count-sum sum (reads c))))
@@ -848,7 +871,7 @@
                    (setq seen s counts c))))
              (walk (p kind seen counts)
                "-> the subplans met on this path so far, and the counts"
-               (cond ((null p) (values seen counts))
+               (cond ((or (null p) (eq (car p) :call)) (values seen counts))
                      ((eq (car p) :static)
                       ;; after the choice only what was met before it is known (WALK-SHARED)
                       (multiple-value-bind (sa a) (walk (third p) kind seen counts)
@@ -992,65 +1015,92 @@
   (defun gen-variant-1 (writes)
     "GEN-VARIANT in the operand order bound"
     (let* ((writes (writes-pool-operands writes))
-           (main (remove-if #'then-write-p writes))
-           (single (and (= (count :gpr main :key #'caar) 1) (null (remove :gpr main :key #'caar))
+           (calls (remove-if-not (lambda (w) (eq (caar w) :call)) writes))
+           (arg-writes (and calls
+                            (sort (copy-list (remove-if-not (lambda (w) (eq (caar w) :call-arg)) writes))
+                                  #'< :key (lambda (w) (third (car w))))))
+           (rest-writes (if calls
+                            (remove-if (lambda (w) (member (caar w) '(:call :call-arg))) writes)
+                            writes))
+           (main (remove-if #'then-write-p rest-writes))
+           (single (and (not calls) (= (count :gpr main :key #'caar) 1) (null (remove :gpr main :key #'caar))
                         (member (plan-kind (car (first main)) (cdr (first main))) '(:i64 :v128))))
            (order (append (remove :store main :key #'caar) (remove-if-not (lambda (w) (eq (caar w) :store)) main)
-                          (remove-if-not #'then-write-p writes)))
+                          (remove-if-not #'then-write-p rest-writes)))
            (stores (loop for w in writes sum (plan-count (cdr w) #'space-store-p)))
            (share (variant-share writes))
            (emit nil) (commit nil) (vars nil))
       (when (> stores 1)
         (error "a variant stores ~D times into a declared space: one write hook call an instruction" stores))
-      (dolist (w order)
-        (let* ((target (car w)) (plan (cdr w)) (kind (plan-kind target plan)) (effect (eq kind :effect))
-               (same (and (not effect) (plan-same plan target))))
-          (unless (eq same t)
-            (multiple-value-bind (forms root vs)
-                (gen-plan plan kind
-                          (if single
-                              (if (eq kind :v128) `(rec-vec-want ,(second target)) `(rec-gpr-want ,(second target)))
-                              255)
-                          share
-                          ;; a write left out under a static test: what it computes is not there for the others
-                          (and same (list (list plan :same))))
-              ;; one plan's variables apart from another's
-              (let ((alist (mapcar (lambda (v) (cons (car v) (gensym (symbol-name (car v))))) vs)))
-                (setq forms (sublis alist forms) root (sublis alist root)
-                      vars (append vars (mapcar (lambda (v) (cons (cdr (assoc (car v) alist)) (cdr v))) vs)))
-                ;; the shared registers this plan made, under their new names for the plans after it
-                (when share
-                  (dolist (d (getf (cdr share) :defs))
-                    (let ((new (cdr (assoc (third d) alist)))) (when new (setf (third d) new))))))
-              (let ((out (if (eq kind :v128)
-                             (case (car target)
-                               (:gpr `((rec-vec-out ,(second target) ,root)))
-                               (:slot `((rec-vstate-out (rec-state-off ,(second target)) ,root)))
-                               (:rf `((rec-vstate-out (rec-file-off ,(second target) ,(third target)) ,root)))
-                               (t (error "no emitter for the 128-bit target ~S" target)))
-                             (case (car target)
-                               ((:gpr :gpr-then) `((rec-gpr-out ,(second target) ,root)))
-                               ;; a 32-bit word of a guest register wider than the host's (spui386.lisp)
-                               ((:word :word-then) `((rec-word-out ,(second target) ,root)))
-                               (:slot `((rec-state-out (rec-state-off ,(second target)) ,(third target) ,root)))
-                               (:field `((rec-state-field-out (rec-state-off ,(second target)) ,(third target)
-                                                              ,(fourth target) ,root ,(if (cc-root-p plan) 1 0))))
-                               (:fpr `((rec-state-out (rec-fpr-off ,(second target)) 64 ,root)))
-                               (:rf `((rec-state-out (rec-file-off ,(second target) ,(third target))
-                                                     (rec-file-width ,(second target)) ,root)))
-                               (:keep `((rec-keep ,(second target) ,root)))
-                               (:store nil)
-                               (t (error "no emitter for the target ~S" target))))))
-                (if (then-write-p w)
-                    ;; after every other commit: its plan reads them
-                    (let ((out (if (eq (car target) :word-then)
-                                   ;; its result is dead once committed: the next word's plan may take it
-                                   (append out `((rec-temp-free ,root 255)))
-                                   out)))
-                      (push (if same `(unless ,same ,@forms ,@out) `(progn ,@forms ,@out)) commit))
-                    (progn
-                      (push (if same `(unless ,same ,@forms) `(progn ,@forms)) emit)
-                      (when out (push (if same `(unless ,same ,@out) `(progn ,@out)) commit)))))))))
+      (when (> (length calls) 1)
+        (error "a variant makes ~D calls: at most one defcall per instruction" (length calls)))
+      (labels ((emit-write (w &key no-commit)
+                 (let* ((target (car w)) (plan (cdr w)) (kind (plan-kind target plan)) (effect (eq kind :effect))
+                        (same (and (not effect) (plan-same plan target))))
+                   (unless (eq same t)
+                     (multiple-value-bind (forms root vs)
+                         (gen-plan plan kind
+                                   (if single
+                                       (if (eq kind :v128) `(rec-vec-want ,(second target)) `(rec-gpr-want ,(second target)))
+                                       255)
+                                   share
+                                   ;; a write left out under a static test: what it computes is not there for the others
+                                   (and same (list (list plan :same))))
+                       ;; one plan's variables apart from another's
+                       (let ((alist (mapcar (lambda (v) (cons (car v) (gensym (symbol-name (car v))))) vs)))
+                         (setq forms (sublis alist forms) root (sublis alist root)
+                               vars (append vars (mapcar (lambda (v) (cons (cdr (assoc (car v) alist)) (cdr v))) vs)))
+                         ;; the shared registers this plan made, under their new names for the plans after it
+                         (when share
+                           (dolist (d (getf (cdr share) :defs))
+                             (let ((new (cdr (assoc (third d) alist)))) (when new (setf (third d) new))))))
+                       (let ((out (unless no-commit
+                                    (if (eq kind :v128)
+                                        (case (car target)
+                                          (:gpr `((rec-vec-out ,(second target) ,root)))
+                                          (:slot `((rec-vstate-out (rec-state-off ,(second target)) ,root)))
+                                          (:rf `((rec-vstate-out (rec-file-off ,(second target) ,(third target)) ,root)))
+                                          (t (error "no emitter for the 128-bit target ~S" target)))
+                                        (case (car target)
+                                          ((:gpr :gpr-then) `((rec-gpr-out ,(second target) ,root)))
+                                          ;; a 32-bit word of a guest register wider than the host's (spui386.lisp)
+                                          ((:word :word-then) `((rec-word-out ,(second target) ,root)))
+                                          (:slot `((rec-state-out (rec-state-off ,(second target)) ,(third target) ,root)))
+                                          (:field `((rec-state-field-out (rec-state-off ,(second target)) ,(third target)
+                                                                         ,(fourth target) ,root ,(if (cc-root-p plan) 1 0))))
+                                          (:fpr `((rec-state-out (rec-fpr-off ,(second target)) 64 ,root)))
+                                          (:rf `((rec-state-out (rec-file-off ,(second target) ,(third target))
+                                                                (rec-file-width ,(second target)) ,root)))
+                                          (:keep `((rec-keep ,(second target) ,root)))
+                                          (:store nil)
+                                          (t (error "no emitter for the target ~S" target)))))))
+                         (if (and (not no-commit) (then-write-p w))
+                             ;; after every other commit: its plan reads them
+                             (let ((out (if (eq (car target) :word-then)
+                                            ;; its result is dead once committed: the next word's plan may take it
+                                            (append out `((rec-temp-free ,root 255)))
+                                            out)))
+                               (push (if same `(unless ,same ,@forms ,@out) `(progn ,@forms ,@out)) commit))
+                             (progn
+                               (push (if same `(unless ,same ,@forms) `(progn ,@forms)) emit)
+                               (when out (push (if same `(unless ,same ,@out) `(progn ,@out)) commit)))))
+                       root)))))
+        (when calls
+          (let* ((arg-roots (mapcar (lambda (w) (emit-write w :no-commit t)) arg-writes))
+                 (call-plan (cdr (first calls)))
+                 (fn (second call-plan))
+                 (rbits (fourth call-plan))
+                 (cinfo (core:find-call fn t))
+                 (em (core:call-exit-mask cinfo))
+                 (nargs (length arg-roots))
+                 (padded (loop for i below 5 collect (or (nth i arg-roots) 255))))
+            (push `(rec-emit-call (entry-address ,fn) ,(if rbits 1 0)
+                                  ,(if em `(rec-state-off ,(first em)) 0)
+                                  ,(if em (second em) 0)
+                                  ,nargs ,@padded)
+                  emit)))
+        (dolist (w order)
+          (emit-write w)))
       (let ((gprs (remove-duplicates
                    (append (loop for w in writes
                                  when (and (member (caar w) '(:gpr :gpr-then)) (eq (plan-kind (car w) (cdr w)) :i64))
@@ -1062,6 +1112,7 @@
                                     collect (second (car w)))
                             (mapcan (lambda (w) (plan-gprs (cdr w) (plan-kind (car w) (cdr w)) :v128)) writes)))))
         (values (append (nreverse emit) (nreverse commit)
+                        (and calls '((rec-call-result-free)))
                         ;; the space's write hook, once the instruction's writes are in the state
                         (and (> stores 0) '((rec-space-store-check))))
                 `(,@(loop for w in writes
@@ -1094,10 +1145,12 @@
     "WRITES as given, then with the writes other than the stores and the
      (:gpr-then n) ones in the reverse order: each write's plan runs before
      any commit, so their order changes what is held at once, not what they
-     compute"
-    (flet ((last-p (w) (or (member (caar w) '(:store :sstore)) (then-write-p w))))
-      (let ((rev (append (reverse (remove-if #'last-p writes)) (remove-if-not #'last-p writes))))
-        (if (equal rev writes) (list writes) (list writes rev)))))
+     compute. Variants with (:call ...) keep their pre/call/post order."
+    (if (find :call writes :key #'caar)
+        (list writes)
+        (flet ((last-p (w) (or (member (caar w) '(:store :sstore)) (then-write-p w))))
+          (let ((rev (append (reverse (remove-if #'last-p writes)) (remove-if-not #'last-p writes))))
+            (if (equal rev writes) (list writes) (list writes rev))))))
 
   (defun writes-order (writes)
     "-> the first operand order of *OPERAND-ORDERS* and write order of

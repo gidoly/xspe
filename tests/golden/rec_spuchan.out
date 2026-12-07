@@ -1,0 +1,10 @@
+1. block termination & machine-call checks: ok
+2. native x86-64 decode (lockstep=0): rdch/wrch/rchcnt ok
+2. native x86-64 decode (lockstep=1): rdch/wrch/rchcnt ok
+3. block formation & native masks: ok
+4. rchcnt + rdch ready (n=5, checked=1, calls=1, mismatches=0): ok
+5. rdch stall & resume (n1=2, n2=3, mismatches=0): ok
+6. wrch mbox stall & resume (n1=5, n2=2, mismatches=0): ok
+7. wrch MFC halt (n=2, status=4, mismatches=0): ok
+8. wrch MFC DMA GET + tag wait (n=17, checked=9, mismatches=0): ok
+[exit 0]

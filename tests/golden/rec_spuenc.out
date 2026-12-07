@@ -156,6 +156,9 @@ sync:
 dsync:
 mfspr pool 18: movdqu.xmm.xmm/m128[mem] movdqu.xmm/m128.xmm[mem]
 mtspr:
+rdch pool 26: mov.r64.imm64(0,0) push.r64(0,9) push.r64(0,10) push.r64(0,0) mov.r/m32.imm32[mem] mov.r/m32.imm32[mem] pop.r64(0,6) mov.r64.r/m64[mem] mov.r64.imm64(0,0) call.r/m64(2,0) pop.r64(0,10) pop.r64(0,9) test.r/m32.imm32[mem] je.rel32(0,9) mov.r32.r/m32[mem] mov.r/m32.r32[mem] mov.r32.imm32(0,0) jmp.rel32(0,0) mov.r/m64.r64(0,1) movq.xmm.r/m64(0,1) pshufb.xmm.xmm/m128[mem] movdqu.xmm/m128.xmm[mem]
+wrch pool 27: mov.r64.imm64(0,0) movdqu.xmm.xmm/m128[mem] pshufb.xmm.xmm/m128[mem] movq.r/m64.xmm(0,1) push.r64(0,9) push.r64(0,10) push.r64(0,1) push.r64(0,0) mov.r/m32.imm32[mem] mov.r/m32.imm32[mem] pop.r64(0,6) pop.r64(0,2) mov.r64.r/m64[mem] mov.r64.imm64(0,0) call.r/m64(2,0) pop.r64(0,10) pop.r64(0,9) test.r/m32.imm32[mem] je.rel32(0,9) mov.r32.r/m32[mem] mov.r/m32.r32[mem] mov.r32.imm32(0,0) jmp.rel32(0,0)
+rchcnt pool 23: mov.r64.imm64(0,0) push.r64(0,9) push.r64(0,10) push.r64(0,0) mov.r/m32.imm32[mem] mov.r/m32.imm32[mem] pop.r64(0,6) mov.r64.r/m64[mem] mov.r64.imm64(0,0) call.r/m64(2,0) pop.r64(0,10) pop.r64(0,9) mov.r/m64.r64(0,1) movq.xmm.r/m64(0,1) pshufb.xmm.xmm/m128[mem] movdqu.xmm/m128.xmm[mem]
 the largest instruction's code: 1673 bytes, under the bound of 2048
 a's code against sf's plan: rejected
 and's code against or's plan: rejected
@@ -164,5 +167,5 @@ il r3,0x1234: movdqu.xmm.xmm/m128[mem] movdqu.xmm/m128.xmm[mem]
 pool at 16 (code ends at 14), the load's displacement 8 from 8, bytes 34 12 00 00 34 12 00 00 34 12 00 00 34 12 00 00
 cbd: pandn's operand in the pool, at a 16-byte boundary
 store rt 5 at ra 6: mov.r64.r/m64[mem] mov.r64.imm64(0,1) movdqu.xmm.xmm/m128[mem] pshufb.xmm.xmm/m128[mem] movq.r/m64.xmm(0,2) add.r/m64.imm32(0,2) and.r/m64.imm32(4,2) mov.r/m64.r64(2,6) shr.r/m32.imm8(5,6) shlx.r64a.r/m64.r64b(7,1) or.r/m64.r64(7,0) mov.r64.r/m64[mem] and.r/m64.r64(7,1) movdqu.xmm.xmm/m128[mem] pshufb.xmm.xmm/m128[mem] movdqu.xmm/m128.xmm[mem] mov.r/m64.r64[mem] mov.r/m64.r64[mem] cmp.r/m64.imm8[mem] je.rel32(0,1) push.r64(0,9) push.r64(0,10) mov.r/m64.r64(2,6) mov.r/m64.r64(10,7) mov.r32.imm32(0,2) mov.r64.imm64(0,0) call.r/m64(2,0) pop.r64(0,10) pop.r64(0,9) test.r/m8.r8(0,0) je.rel8(0,0) mov.r/m32.imm32[mem] mov.r/m32.imm32[mem] mov.r32.imm32(0,0) jmp.rel32(0,0)
-158 emitters, 0 mismatches
+161 emitters, 0 mismatches
 [exit 0]

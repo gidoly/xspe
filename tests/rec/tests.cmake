@@ -126,6 +126,15 @@ else()
         ENVIRONMENT CTIL_WORKERS=${XSPE_CTIL_WORKERS})
 endif()
 xspe_eval_test(rec_spuenc ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${rec_spu} ${rec_t}/spuenc.lisp)
+# SPU channel call lowering (rdch, wrch, rchcnt) through spux86.lisp: decode, block formation,
+# stall/resume, outbound mbox, MFC DMA, halt, and lockstep checks against the interpreter
+set(rec_spu_full ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}
+    ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_core}/spux86m.lisp
+    ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
+    ${rec_core}/gen.lisp ${rec_core}/block.lisp ${rec_core}/lcode.lisp
+    ${rec_core}/guest.lisp ${rec_core}/place.lisp ${rec_core}/spux86.lisp)
+xspe_eval_test(rec_spuchan ${rec_spu_full} ${rec_t}/spuchan.lisp)
 # a full constant pool stops the run with its counts
 xspe_eval_test(rec_poolfull ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/vec.lisp

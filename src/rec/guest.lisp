@@ -73,7 +73,13 @@
                  (rf-width f)
                  `(+ (slot-offset ,state ,(state-slot state (rf-slot f)))
                      (* ,(floor (rf-width f) 8) ,(rec-guest-slots (third form) state))))))
-          (t (cons (rec-guest-slots (car form) state) (rec-guest-slots (cdr form) state)))))
+          (t
+           (let ((head nil) (tail form))
+             (loop while (consp tail) do
+               (push (rec-guest-slots (car tail) state) head)
+               (setq tail (cdr tail)))
+             (let ((out (nreverse head)))
+               (if tail (nconc out tail) out))))))
 
   (defun rec-guest-emitters (guest isa prefix plans)
     "GUEST's emitters from PLANS ((name variant...) ...): (values the
@@ -121,7 +127,10 @@
                  *rec-pc-at* (slot-offset ,state ,(getf c :pc-slot))
                  *rec-npc-at* (slot-offset ,state ,(getf c :npc-slot))
                  *rec-pc-bytes* ,(getf c :pc-bytes)
+                 *rec-insn-bytes* ,(getf c :insn-bytes)
                  *rec-nalias* ,(length aliases)
+                 *rec-call-hook* 0
+                 *rec-call-hook-on* 0
                  *rec-chain* 0)                 ; a linking guest's translator sets it after
            ,@(loop for r in aliases for k from 0 collect `(setf (aref *rec-alias-regs* ,k) ,r))
            nil)
@@ -138,7 +147,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-guest-translator (table chain begin translate lookup fetch hook native ends step-address ib
-                               &optional (guard -1))
+                               &optional (guard -1) call-hook call-hook-if)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -153,7 +162,15 @@
           ,decl
           (,begin)
           (setq *rec-chain* ,(if chain 1 0) *rec-cell-per-inst* ,(if (and chain local) 1 0)
-                *rec-chain-guard* ,guard)
+                *rec-chain-guard* ,guard
+                *rec-call-hook-on* ,(if call-hook
+                                        (if call-hook-if `(if ,call-hook-if 1 0) 1)
+                                        0)
+                *rec-call-hook* ,(if call-hook
+                                     (if call-hook-if
+                                         `(if ,call-hook-if (entry-address ,call-hook) 0)
+                                         `(entry-address ,call-hook))
+                                     0))
           (let ((n 0) (end nil))
             (declare (type u32 n))
             ;; pass 1: the block's extent and its register uses
@@ -179,7 +196,7 @@
                 (when (or (>= i n) (and (> i 0) (not (rec-room-p)))) (return))
                 (let* ((at ,(funcall at 'i)) (insn ,(funcall word 'at)))
                   (rec-begin-insn)
-                  (setq *rec-insn-pc* at *rec-insn-index* i)
+                  (setq *rec-insn-pc* at *rec-insn-index* i *rec-insn-word* insn)
                   (setq *rec-native-before* (logcount mask))
                   ;; block.lisp's counts are the address guest's (the PPU's
                   ;; summary line); a local table counts its runs (lcode-count-run)
@@ -233,7 +250,7 @@
                           (if (= r +rec-no-room+) (rec-room gen cause) (return r))))))))))))
 
 (defmacro define-rec-guest (guest &key isa prefix decode fetch plans ends-block-p hook-p step step-default
-                                       (table :address) chain chain-guard)
+                                       (table :address) chain chain-guard call-hook call-hook-if)
   "GUEST's interface for the recompiler (the file's header)"
   (unless (member table '(:address :local))
     (error "define-rec-guest: ~S's :table is ~S, not :address or :local" guest table))
@@ -282,4 +299,5 @@
              (t (entry-address ,step-default))))
          ,@(rec-guest-translator table chain begin translate lookup fetch hook native ends step-address ib
                                  ;; a byte of the state that must be 0 for an exit to follow its link
-                                 (if chain-guard `(slot-offset ,state ,chain-guard) -1))))))
+                                 (if chain-guard `(slot-offset ,state ,chain-guard) -1)
+                                 call-hook call-hook-if)))))

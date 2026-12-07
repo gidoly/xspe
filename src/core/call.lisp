@@ -340,6 +340,13 @@
          (state-type (second state-spec))
          (info (parse-call-spec name state-var state-type params result spec))
          (cname (call-c-name info))
+         (res-bits (call-result-bits info))
+         (signed-res (and res-bits
+                          (or (and (symbolp result) (char= (char (symbol-name result) 0) #\S))
+                              (and (consp result) (eq (car result) 'signed-byte)))))
+         (wrapped-body (cond ((null res-bits) body)
+                             (signed-res `((sext ,res-bits (progn ,@body))))
+                             (t `((wrap ,res-bits (progn ,@body))))))
          (arg-names (cons state-var (mapcar #'first params)))
          (decls `((declare (type ,state-type ,state-var)
                            ,@(loop for (p ty nil) in (call-params info)
@@ -350,4 +357,4 @@
                (parse-call-spec ',name ',state-var ',state-type ',params ',result ',spec)))
        (define-entry ,name ,cname ,arg-names
          ,@decls
-         ,@body))))
+         ,@wrapped-body))))

@@ -16,6 +16,10 @@
 (defvar *hook-call* '(isa.x86::cmp.r/m64.imm8 isa.x86::je.rel32
                       isa.x86::push.r64 isa.x86::pop.r64 isa.x86::call.r/m64 isa.x86::test.r/m8.r8 isa.x86::je.rel8
                       isa.x86::jmp.rel32))
+;; around a defcall: saving membase/context/args, setting pc/npc, testing exit-mask, leaving early on stall/halt
+(defvar *call-seq* '(isa.x86::push.r64 isa.x86::pop.r64 isa.x86::test.r/m32.imm32 isa.x86::je.rel32
+                     isa.x86::jmp.rel32 isa.x86::sub.r/m64.imm8 isa.x86::add.r/m64.imm8
+                     isa.x86::add.r/m32.imm32))
 (defvar *fails* 0)
 
 (defun decoded (start end)
@@ -36,7 +40,15 @@
 
 (defun plan-forms (name)
   "the forms NAME's first variant's plans emit, in order (stores last)"
-  (let ((writes (third (second (assoc name *tilings*)))))
+  (let* ((writes (third (second (assoc name *tilings*))))
+         (isel::*prove-isa* 'isa.spu::spu)
+         (ops (if (find :call writes :key #'caar)
+                  (append (mapcan (lambda (w) (when (eq (caar w) :call-arg) (isel::plan-ops (cdr w))))
+                                  writes)
+                          (list 'isa.x86::call.r/m64)
+                          (mapcan (lambda (w) (unless (member (caar w) '(:call :call-arg)) (isel::plan-ops (cdr w))))
+                                  writes))
+                  (variant-ops writes))))
     (mapcan (lambda (op)
               (cond ((and (consp op) (eq (car op) :cc))
                      (if (string= (subseq (isa.x86::x86-mnemonic (find-x86-form (third op))) 0 3) "set")
@@ -45,16 +57,18 @@
                     ((and (consp op) (member (car op) '(:mem :smem))) (list (second op)))
                     ((consp op) (error "plan-forms: a node kind this test does not know: ~S" op))
                     (t (list op))))
-            (let ((isel::*prove-isa* 'isa.spu::spu)) (variant-ops writes)))))
+            ops)))
 
 (defun check-plan (name forms)
   "are FORMS NAME's plans' forms in order, with only moves between (some of
    them, with a static choice)?"
-  (let ((want (plan-forms name)) (got (mapcar #'first forms))
-        (static (some (lambda (w) (isel::mentions-p (cdr w) '(:static))) (third (second (assoc name *tilings*))))))
+  (let* ((want (plan-forms name)) (got (mapcar #'first forms))
+         (has-call (find :call (third (second (assoc name *tilings*))) :key #'caar))
+         (static (some (lambda (w) (isel::mentions-p (cdr w) '(:static))) (third (second (assoc name *tilings*))))))
     (loop for g in got
           do (cond ((and want (eq g (car want))) (pop want))
                    ((member g *moves*))
+                   ((and has-call (member g *call-seq*)))
                    ((and (null want) (member g *hook-call*)))
                    ((and static (member g want)) (setq want (cdr (member g want))))
                    (t (return-from check-plan nil))))
