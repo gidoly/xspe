@@ -230,3 +230,47 @@
               (cover (simp e-b2m) :k64 nil (make-hash-table :test 'equal))
               (cover (simp e-exp) :v128 nil (make-hash-table :test 'equal))))))
 
+;; 8. GFNI (#342): GF(2)-affine 8-bit lane maps synthesized via HOLES-GF2-AFFINE
+;;    as VGF2P8AFFINEQB (:avx :gfni) or GF2P8AFFINEQB (:gfni), proved by SAT,
+;;    with nonlinear rejection and fallback when GFNI tiles are absent
+(with-isel-host ((isel-host :x86))
+  (let* ((*print-pretty* nil)
+         (*static-p* #'static-p)
+         (*uwidth-leaf* (lambda (x) (declare (ignore x)) 128))
+         (*leaf-p* (lambda (e k l)
+                     (declare (ignore l))
+                     (cond ((and (eq k :v128) (consp e) (eq (car e) :reg)) t)
+                           (t (x86-leaf-p e k nil)))))
+         (*leaf-cost* #'x86-leaf-cost)
+         (e-rbit '(vmap 8 (lambda (x) (bitrev 8 x)) (:reg a)))
+         (e-aes '(vmap 8 (lambda (x) (logxor x (rotl 8 x 1) (rotl 8 x 2) (rotl 8 x 3) (rotl 8 x 4) #x63))
+                       (:reg a)))
+         (e-aes-wrong '(vmap 8 (lambda (x) (logxor x (rotl 8 x 1) (rotl 8 x 2) (rotl 8 x 3) (rotl 8 x 4) #x62))
+                             (:reg a)))
+         (e-par '(vmap 8 (lambda (x) (logand (popcnt 8 x) 1)) (:reg a)))
+         (e-nl '(vmap 8 (lambda (x) (logand (* x x) 255)) (:reg a))))
+    (dolist (case (list (cons "rbit" e-rbit) (cons "aes" e-aes) (cons "parity" e-par)))
+      (multiple-value-bind (c p) (cover (simp (cdr case)) :v128 nil (make-hash-table :test 'equal))
+        (format t "gfni ~A [~D]: ~S (~(~A~))~%" (car case) c p
+                (car (prove-same (cdr case) (plan-expr p (x86-tiles) #'x86-operand-value)
+                                 :fields '(((:reg a) . 128)))))
+        (when (string= (car case) "aes")
+          (format t "  aes against wrong imm8 #x62: ~(~A~)~%"
+                  (car (prove-same e-aes-wrong (plan-expr p (x86-tiles) #'x86-operand-value)
+                                   :fields '(((:reg a) . 128))))))))
+    (format t "gfni nonlinear x*x: ~S~%"
+            (cover (simp e-nl) :v128 nil (make-hash-table :test 'equal)))
+    (let ((*x86-tiles* (remove 'isa.x86::vgf2p8affineqb.xmm.xmm.xmm/m128.imm8
+                               (x86-tiles) :key (lambda (tl) (getf tl :op)))))
+      (multiple-value-bind (c p) (cover (simp e-rbit) :v128 nil (make-hash-table :test 'equal))
+        (format t "gfni without :avx, rbit [~D]: ~S (~(~A~))~%" c p
+                (car (prove-same e-rbit (plan-expr p (x86-tiles) #'x86-operand-value)
+                                 :fields '(((:reg a) . 128)))))))
+    (let ((*x86-tiles* (remove-if (lambda (tl)
+                                    (member (getf tl :op)
+                                            '(isa.x86::vgf2p8affineqb.xmm.xmm.xmm/m128.imm8
+                                              isa.x86::gf2p8affineqb.xmm.xmm/m128.imm8)))
+                                  (x86-tiles))))
+      (format t "without :gfni, rbit=~S~%"
+              (cover (simp e-rbit) :v128 nil (make-hash-table :test 'equal))))))
+

@@ -7,7 +7,7 @@ one space is not another (false): refuted
 an aligned quadword store: proved
 a halfword store at any address (false): refuted
 a store into another space (false): refuted
-x86 tiles: 2398 (cost model znver4)
+x86 tiles: 2401 (cost model znver4)
 a [252] (:GPR ISA.SPU::RT): (%1 ISA.X86::PADDD.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA)) verified 8/8
 ah [252] (:GPR ISA.SPU::RT): (%1 ISA.X86::PADDW.XMM.XMM/M128 (:REG ISA.SPU::RB) (:REG ISA.SPU::RA)) verified 8/8
 ai [252] (:GPR ISA.SPU::RT): (%1 ISA.X86::PADDD.XMM.XMM/M128 (VSPLAT 32 (SEXT 10 ISA.SPU::I10)) (:REG ISA.SPU::RA)) verified 8/8

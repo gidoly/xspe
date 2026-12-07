@@ -1883,6 +1883,77 @@
                     (values (+ mc (funcall *tile-cost* 'isa.x86::vpmovm2b.xmm.k :v128))
                             (list :op 'isa.x86::vpmovm2b.xmm.k :v128 '(:k64) mplan)))))))))))
 
+  (defun x86-unary-byte-pure-p (expr param)
+    "true when EXPR is a pure core expression referencing at most PARAM (and constants),
+     safe to evaluate over all 256 byte values without side effects or division"
+    (labels ((walk (x bound)
+               (cond ((integerp x) t)
+                     ((null x) t)
+                     ((eq x t) t)
+                     ((symbolp x)
+                      (or (member x bound)
+                          (and (not (keywordp x)) (boundp x) (constantp x))))
+                     ((not (consp x)) nil)
+                     ((eq (car x) 'quote) t)
+                     ((eq (car x) 'byte)
+                      (and (= (length x) 3) (walk (second x) bound) (walk (third x) bound)))
+                     ((member (car x) '(let let*))
+                      (and (listp (second x))
+                           (let ((cur bound))
+                             (and (every (lambda (b)
+                                           (and (consp b) (= (length b) 2) (symbolp (car b))
+                                                (prog1 (walk (second b) (if (eq (car x) 'let*) cur bound))
+                                                  (push (car b) cur))))
+                                         (second x))
+                                  (= (length (cddr x)) 1)
+                                  (walk (third x) cur)))))
+                     ((member (car x) '(:reg :slot :rf :fpr :mem :smem :unknown setq psetq setf
+                                        / floor ceiling truncate round mod rem))
+                      nil)
+                     ((member (car x) *never-static*) nil)
+                     ((symbolp (car x))
+                      (and (or (fboundp (car x)) (macro-function (car x)))
+                           (every (lambda (a) (walk a bound)) (cdr x))))
+                     (t nil))))
+      (walk expr (list param))))
+
+  (defun x86-vec-gf2-cover (parts leaves memo)
+    "-> cost and plan covering a unary 8-bit lane map whose byte transform is
+     GF(2)-affine over 0..255 via VGF2P8AFFINEQB (:avx :gfni) or
+     GF2P8AFFINEQB (:gfni), using HOLES-GF2-AFFINE"
+    (destructuring-bind (w params body args) parts
+      (let ((tl (or (x86-vec-host-tile 'isa.x86::vgf2p8affineqb.xmm.xmm.xmm/m128.imm8)
+                    (x86-vec-host-tile 'isa.x86::gf2p8affineqb.xmm.xmm/m128.imm8))))
+        (when (and tl (= w 8) (= (length params) 1) (= (length args) 1)
+                   (not (integerp (first args)))
+                   (mentions-p body params)
+                   (x86-unary-byte-pure-p body (first params)))
+          (let* ((p (first params))
+                 (fn (eval `(function (lambda (,p) ,body))))
+                 (lut (make-array 256 :initial-element 0)))
+            (dotimes (x 256)
+              (let ((v (funcall fn x)))
+                (unless (integerp v) (return-from x86-vec-gf2-cover (values nil nil)))
+                (setf (svref lut x) (logand v 255))))
+            (let ((fit (holes-gf2-affine lut)))
+              (when fit
+                (let* ((mat64 (car fit))
+                       (imm8 (cdr fit))
+                       (mat128 (logior (ash mat64 64) mat64))
+                       (op (getf tl :op)))
+                  (multiple-value-bind (ac aplan) (cover (first args) :v128 leaves memo)
+                    (when ac
+                      (let* ((mat-leaf (list :leaf mat128))
+                             (imm-leaf (list :leaf imm8))
+                             (plan (list :op op :v128 (getf tl :okinds) aplan mat-leaf imm-leaf))
+                             (cost (if *plan-cost*
+                                       (funcall *plan-cost* plan :v128)
+                                       (+ ac
+                                          (funcall *tile-cost* op :v128)
+                                          (if *leaf-cost* (funcall *leaf-cost* mat128 :v128) 0)
+                                          (if *leaf-cost* (funcall *leaf-cost* imm8 '(:imm 8 :zext)) 0)))))
+                        (values cost plan))))))))))))
+
   (defun x86-vec-lane-cover (expr kind leaves memo)
     "-> cost and plan of EXPR, (vmap w (lambda params body) args...) or a
      whole-register logic form over registers and 32-bit splats (read as a
@@ -1899,6 +1970,7 @@
                       (vmap-parts (if (eq (car expr) 'vmap) expr (bitwise-as-lanes expr))))))
       (when (and parts (member (first parts) *x86-lane-widths*))
         (multiple-value-bind (bc bplan) (x86-vec-bitexpand-cover parts leaves memo)
+        (multiple-value-bind (gc gfplan) (x86-vec-gf2-cover parts leaves memo)
         (multiple-value-bind (c p)
           (block lane-try
             (multiple-value-bind (parts whole)
@@ -1963,6 +2035,9 @@
                   (let ((c (if (and c1 (or (null c2) (<= c1 c2))) c1 c2))
                         (p (if (and c1 (or (null c2) (<= c1 c2))) p1 p2)))
                     (values c p))))))))
-          (cond ((and bc (or (null c) (< bc c))) (values bc bplan))
-                (c (values c p))
-                (t (values nil nil)))))))))
+          (let ((best-c c) (best-p p))
+            (when (and bc (or (null best-c) (< bc best-c)))
+              (setq best-c bc best-p bplan))
+            (when (and gc (or (null best-c) (< gc best-c)))
+              (setq best-c gc best-p gfplan))
+            (if best-c (values best-c best-p) (values nil nil))))))))))

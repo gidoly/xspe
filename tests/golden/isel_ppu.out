@@ -1,4 +1,4 @@
-x86 tiles: 2400 (cost model znver4)
+x86 tiles: 2403 (cost model znver4)
 addi [252] (:GPR ISA.PPC::RT): (%1 ISA.X86::ADD.R/M64.IMM32 (:REG ISA.PPC::RA) (SEXT 16 ISA.PPC::SI)) when (/= ISA.PPC::RA 0) verified 8/8
 addi [252] (:GPR ISA.PPC::RT): (:LEAF (WRAP 64 (SEXT 16 ISA.PPC::SI))) when (= ISA.PPC::RA 0) verified 8/8
 addis [252] (:GPR ISA.PPC::RT): (%1 ISA.X86::ADD.R/M64.IMM32 (:REG ISA.PPC::RA) (ASH (SEXT 16 ISA.PPC::SI) 16)) when (/= ISA.PPC::RA 0) verified 8/8
