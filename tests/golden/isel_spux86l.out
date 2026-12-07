@@ -181,6 +181,8 @@ a bit index below the lane tests the lane's bits: proved
 a bit of a wider value is bit k mod 8 of its byte k div 8: proved
   its byte k div 4 (wrong): refuted
 a bit tested at a variable index is the lane masked against 0: proved
+a two-table big-endian byte gather flips bits 0..3 of the index: proved
+  lower bits flipped by 14 (wrong): refuted
 alternatives of a clamped arithmetic shift that clamp again: 0
 ai with paddd.xmm.xmm/m128's + as -: refuted
 clgt with pcmpgtd.xmm.xmm/m128's > as >=: refuted

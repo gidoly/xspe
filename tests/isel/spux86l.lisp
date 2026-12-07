@@ -77,7 +77,17 @@
                  '(if (logbitp k x) 1 0) '(if (logbitp (logand k 7) (lane-le 8 x (ash k -2))) 1 0)
                  '((x . 16) (k . 4)))
   (show-identity "a bit tested at a variable index is the lane masked against 0"
-                 '(if (logbitp k x) 255 0) '(if (= (logand x (wrap 8 (ash 1 k))) 0) 0 255) '((x . 8) (k . 3))))
+                 '(if (logbitp k x) 255 0) '(if (= (logand x (wrap 8 (ash 1 k))) 0) 0 255) '((x . 8) (k . 3)))
+  (show-identity "a two-table big-endian byte gather flips bits 0..3 of the index"
+                 '(if (logbitp 4 c) (lane-le 8 b (- 15 (bit-field c 0 4))) (lane-le 8 a (- 15 (bit-field c 0 4))))
+                 '(let ((k (logxor c 15)))
+                    (if (= (logand k 16) 16) (lane-le 8 b (logand k 15)) (lane-le 8 a (logand k 15))))
+                 '((c . 8) (a . 128) (b . 128)))
+  (show-identity "  lower bits flipped by 14 (wrong)"
+                 '(if (logbitp 4 c) (lane-le 8 b (- 15 (bit-field c 0 4))) (lane-le 8 a (- 15 (bit-field c 0 4))))
+                 '(let ((k (logxor c 14)))
+                    (if (= (logand k 16) 16) (lane-le 8 b (logand k 15)) (lane-le 8 a (logand k 15))))
+                 '((c . 8) (a . 128) (b . 128))))
 
 ;; the clamp is put on a count once: the alternatives of a clamped shift clamp it no further (an if of
 ;; known values is known, so a clamp of the clamp would nest without end; ahi's search never ended)
@@ -108,8 +118,8 @@
 ;;    big-endian quadwords through PSHUFB, its control found from the SDM body; a byte rotate
 ;;    or shift by an immediate count through it too, the control a choice on the count; the
 ;;    insertion controls (cbd ... cdx) as a map over the lane index vector with the address's
-;;    bits splatted (PEXTRD, ADD, AND, MOVQ, VPBROADCASTB, PCMPEQB, blends); shufb as masked
-;;    blends of PSHUFB's lane (a whole register read at a lane's index) on ra and rb; and the
+;;    bits splatted (PEXTRD, ADD, AND, MOVQ, VPBROADCASTB, PCMPEQB, blends); shufb via VPERMI2B
+;;    on ra and rb (or masked blends of PSHUFB's lane when AVX-512VBMI+VL is absent); and the
 ;;    store an ordinary one (VMOVNTDQ, a non-temporal store, is weakly ordered: never selected)
 (let ((*print-pretty* nil) (names (list 'isa.spu::lqa 'isa.spu::stqa 'isa.spu::rotqbyi 'isa.spu::shlqbyi
                                       'isa.spu::cbd 'isa.spu::chd 'isa.spu::cwd 'isa.spu::cdd 'isa.spu::cbx 'isa.spu::chx 'isa.spu::cwx 'isa.spu::cdx
