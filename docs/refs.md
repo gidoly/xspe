@@ -287,6 +287,23 @@ they belong to.
   the names RADV gives AMD's devices; 1435 revision AE is "AMD Custom GPU 0932",
   163F "AMD Custom GPU 0405", the Steam Deck's (src/isa/vk/gpus.lisp's names).
 
+### Host: DXIL (src/isa/dxil)
+
+- **[DXILSPEC]** Microsoft. *DirectX Intermediate Language (DXIL)
+  Specification* (`docs/DXIL.rst`) and *DXIL Constants / OpCode Tables*
+  (`include/dxc/DXIL/DxilConstants.h`, `utils/hct/hctdb.py`) from Microsoft
+  DirectXShaderCompiler (`dxcompiler.dll` `1.9.0.5180`, commit `e35541826`,
+  shipped in Vulkan SDK `1.4.341.1`), together with Windows SDK `10.0.26100.0`
+  `dxil.dll` (`IDxcValidator`): DXIL SM 6.0+ compute shader module layout,
+  `dx.op.*` opcodes (`0..255`), resource metadata, `SFI0`/`PSV0`/`DXIL` DXBC
+  container parts, and IEEE float ULP rules (`src/isa/dxil/`).
+- **[LLVM37BC]** LLVM Project. *LLVM 3.7 Bitcode File Format*
+  (`docs/BitCodeFormat.rst`, `include/llvm/Bitcode/LLVMBitCodes.h`,
+  `include/llvm/IR/InstrTypes.h`, DXIL's pinned LLVM 3.7 IR encoding):
+  bitstream block IDs, VBR6/zigzag integers, unabbreviated record codes,
+  binary/cast/cmp2/vselect/extractval/call encodings, and type/constant/metadata
+  block structure (`src/isa/dxil/gen/ops.lisp`, `src/isa/dxil/emit.lisp`).
+
 ### Host: Metal (src/isa/mtl)
 
 - **[MTLSDK]** Apple Inc. *Metal.framework and QuartzCore.framework SDK

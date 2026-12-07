@@ -316,6 +316,9 @@ src/isa/dx12      Direct3D 12 as an ISA: D3D12/DXGI constants, enums, bitmasks, 
                   commands, feature-level models (fl12_0..fl12_2), C layouts, and DXGI formats
                   (gen/ from pinned MIT DirectX-Headers [DXHEADERS], tools/dx12gen)
 src/isa/dxbc      DirectX Bytecode (skeleton, reserved alongside DXIL)
+src/isa/dxil      DirectX Intermediate Language (DXIL, SM 6.0+): core-vocabulary
+                  int/float/memory semantics, GPU cost model, and LLVM 3.7 bitcode
+                  + DXBC container emitter ([DXILSPEC], [LLVM37BC])
 src/sys/ps3       the PlayStation 3: machine.cmake (its ISAs and areas), its glue,
                   main.lisp (the binary's entry, docs/run.md)
 src/sched         the thread machinery the OS HLE areas (LV2, Horizon's kernel) share: the thread table, the clock, waits,
