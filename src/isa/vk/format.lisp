@@ -433,6 +433,26 @@
              when p collect `(,(tf-code g) ,(tf-code (getf p :host))))
      (otherwise 0)))
 
+(defmacro vk-decode-bytes-of (code)
+  "the host bytes per decoded texel for codec guest format CODE when it uses TEXDEC (0 for none)"
+  `(case ,code
+     ,@(loop for g in (vk-guest-formats :texture)
+             for p = (vk-decode-plan g :texture)
+             when p collect `(,(tf-code g) ,(texfmt-block-bytes (getf p :host))))
+     (otherwise 0)))
+
+(defmacro vk-decode-float-p (code)
+  "1 when codec guest format CODE decodes integer channels into a floating-point fallback VkFormat, else 0"
+  `(case ,code
+     ,@(loop for g in (vk-guest-formats :texture)
+             for p = (vk-decode-plan g :texture)
+             for dec = (and p (texfmt-decode-texfmt g))
+             when (and p dec
+                       (not (string= (symbol-name (third (first (texfmt-fields dec)))) "SFLOAT"))
+                       (string= (symbol-name (third (first (texfmt-fields (getf p :host))))) "SFLOAT"))
+             collect `(,(tf-code g) 1))
+     (otherwise 0)))
+
 (defmacro vk-format-transform (code use)
   "how guest bytes become host bytes: 0 copy, 1 repack, n swap every n bytes"
   `(vk-plan-case ,code ,use ,(lambda (g p) (declare (ignore g)) (vk-plan-transform p))))
@@ -443,11 +463,13 @@
 
 (defmacro vk-texture-channel (code c)
   "the canonical component swizzle of the host view that reads channel C (0..3 = r g b a) of
-   texture format CODE"
-  `(vk-plan-case ,code :texture
-                 ,(lambda (g p)
-                    (let ((s (mapcar #'vk-swizzle-code (texfmt-swizzle g p))))
-                      `(case ,c (0 ,(first s)) (1 ,(second s)) (2 ,(third s)) (otherwise ,(fourth s)))))))
+   texture format CODE, including fallback-decoded codecs"
+  `(case ,code
+     ,@(loop for g in (vk-guest-formats :texture)
+             for p = (or (vk-plan g :texture) (vk-decode-plan g :texture))
+             when p collect `(,(tf-code g) ,(let ((s (mapcar #'vk-swizzle-code (texfmt-swizzle g p))))
+                                              `(case ,c (0 ,(first s)) (1 ,(second s)) (2 ,(third s)) (otherwise ,(fourth s))))))
+     (otherwise 0)))
 
 (defmacro vk-repack (code use reader writer)
   "one block of guest format CODE converted for USE into its host format (repack plans only)"

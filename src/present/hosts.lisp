@@ -72,8 +72,8 @@
 ;; the buffer of the upload space's chunk K; the space's bytes; a chunk's bytes (the space's
 ;; when it is one allocation: present.c's make_upload)
 (defhost host-vkp-upload-buffer ((k u32)) u64 (+ #xB0F k))
-(defhost host-vkp-upload-size () u32 #x1000000)
-(defhost host-vkp-upload-chunk () u32 #x1000000)
+(defhost host-vkp-upload-size () u32 #x2000000)
+(defhost host-vkp-upload-chunk () u32 #x2000000)
 (defhost host-vkp-in-flight () u32 1)
 ;; before a draw that reads its pixel's colour in place (set 0 binding 20): the earlier draws' writes
 ;; made visible to its reads

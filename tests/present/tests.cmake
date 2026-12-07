@@ -318,6 +318,14 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${XSPE_GOLDEN_DIR}/present_texdecgpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texdecgpu -DVALIDATE=ON -P ${present_t}/gpu.cmake)
     set_tests_properties(present_texdec_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # Switch (Maxwell/SM53) compressed texture upload path (mx-vk-texture -> mx-bl-detile -> texdec-dispatch-block)
+    add_test(NAME present_mxdec_gpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${present_mx_lisp};${present_t}/mxdecgpu.lisp"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/present_mxdecgpu.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxdecgpu -DVALIDATE=ON -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_mxdec_gpu PROPERTIES SKIP_REGULAR_EXPPRESSION "SKIP: " RUN_SERIAL TRUE)
 endif()
 # the T239 (GA10F) block linear detile shader (src/present/detile.lisp from mx-bl-offset): SPIR-V module built and
 # checked, and the exact T239 GOB swizzle verified against GM20B (t239det.lisp)

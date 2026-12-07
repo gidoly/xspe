@@ -25,19 +25,36 @@
 
 (in-package :present)
 
-(defconstant +texdec-bc1+ 1)
-(defconstant +texdec-bc2+ 2)
-(defconstant +texdec-bc3+ 3)
-(defconstant +texdec-bc4-unorm+ 4)
-(defconstant +texdec-bc4-snorm+ 5)
-(defconstant +texdec-bc5-unorm+ 6)
-(defconstant +texdec-bc5-snorm+ 7)
-(defconstant +texdec-bc6h-uf16+ 8)
-(defconstant +texdec-bc6h-sf16+ 9)
-(defconstant +texdec-bc7+ 10)
-(defconstant +texdec-e5b9g9r9+ 11)
-(defconstant +texdec-astc+ 12)
-(defconstant +texdec-count+ 13)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defconstant +texdec-bc1+ 1)
+  (defconstant +texdec-bc2+ 2)
+  (defconstant +texdec-bc3+ 3)
+  (defconstant +texdec-bc4-unorm+ 4)
+  (defconstant +texdec-bc4-snorm+ 5)
+  (defconstant +texdec-bc5-unorm+ 6)
+  (defconstant +texdec-bc5-snorm+ 7)
+  (defconstant +texdec-bc6h-uf16+ 8)
+  (defconstant +texdec-bc6h-sf16+ 9)
+  (defconstant +texdec-bc7+ 10)
+  (defconstant +texdec-e5b9g9r9+ 11)
+  (defconstant +texdec-astc+ 12)
+  (defconstant +texdec-count+ 13)
+
+  (defun texdec-kind-of-codec (codec)
+    "the +TEXDEC-*+ constant for canonical codec string CODEC, or 0 if unknown"
+    (cond ((string= codec "BC1_RGBA") +texdec-bc1+)
+          ((string= codec "BC2") +texdec-bc2+)
+          ((string= codec "BC3") +texdec-bc3+)
+          ((string= codec "BC4") +texdec-bc4-unorm+)
+          ((string= codec "BC4_SNORM") +texdec-bc4-snorm+)
+          ((string= codec "BC5") +texdec-bc5-unorm+)
+          ((string= codec "BC5_SNORM") +texdec-bc5-snorm+)
+          ((string= codec "BC6H_UF16") +texdec-bc6h-uf16+)
+          ((string= codec "BC6H_SF16") +texdec-bc6h-sf16+)
+          ((string= codec "BC7") +texdec-bc7+)
+          ((string= codec "E5B9G9R9") +texdec-e5b9g9r9+)
+          ((and (>= (length codec) 5) (string= codec "ASTC_" :end1 5)) +texdec-astc+)
+          (t 0))))
 
 (declaim (type (simple-array (unsigned-byte 64) (13)) *texdec-pipes*))
 (defparameter *texdec-pipes* (make-array 13 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -45,21 +62,30 @@
 ;;; Compile all *CODEC-CONSTS*, *CODEC-TABLES*, and *CODEC-FNS* into static SX SPIR-V emitters.
 (define-sx-codecs)
 
-(defun texdec-kind-of-codec (codec)
-  "the +TEXDEC-*+ constant for canonical codec string CODEC, or 0 if unknown"
-  (cond ((string= codec "BC1_RGBA") +texdec-bc1+)
-        ((string= codec "BC2") +texdec-bc2+)
-        ((string= codec "BC3") +texdec-bc3+)
-        ((string= codec "BC4") +texdec-bc4-unorm+)
-        ((string= codec "BC4_SNORM") +texdec-bc4-snorm+)
-        ((string= codec "BC5") +texdec-bc5-unorm+)
-        ((string= codec "BC5_SNORM") +texdec-bc5-snorm+)
-        ((string= codec "BC6H_UF16") +texdec-bc6h-uf16+)
-        ((string= codec "BC6H_SF16") +texdec-bc6h-sf16+)
-        ((string= codec "BC7") +texdec-bc7+)
-        ((string= codec "E5B9G9R9") +texdec-e5b9g9r9+)
-        ((and (>= (length codec) 5) (string= codec "ASTC_" :end1 5)) +texdec-astc+)
-        (t 0)))
+(defmacro texdec-format-kind (code)
+  "the +TEXDEC-*+ decoder kind for guest texture format CODE (derived from *TEXFMTS*), or 0"
+  `(case ,code
+     ,@(loop for f in *texfmts*
+             for codec = (and (not (tf-host f)) (member :texture (tf-usage f)) (tf-codec f))
+             for kind = (and codec (texdec-kind-of-codec codec))
+             when (and kind (/= kind 0)) collect `(,(tf-code f) ,kind))
+     (otherwise 0)))
+
+(defmacro texdec-format-block-w (code)
+  "block width in texels for codec guest format CODE (derived from *TEXFMTS*), or 1"
+  `(case ,code
+     ,@(loop for f in *texfmts*
+             when (and (not (tf-host f)) (member :texture (tf-usage f)) (tf-codec f))
+             collect `(,(tf-code f) ,(first (tf-block f))))
+     (otherwise 1)))
+
+(defmacro texdec-format-block-h (code)
+  "block height in texels for codec guest format CODE (derived from *TEXFMTS*), or 1"
+  `(case ,code
+     ,@(loop for f in *texfmts*
+             when (and (not (tf-host f)) (member :texture (tf-usage f)) (tf-codec f))
+             collect `(,(tf-code f) ,(second (tf-block f))))
+     (otherwise 1)))
 
 (defun texdec-src-word (word-off)
   "read source block word WORD-OFF relative to (param 1), clamped to (param 5), as u32"

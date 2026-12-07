@@ -95,7 +95,7 @@
   (rtt 0 :type u32)
   (full 0 :type u32)                    ; uploads that did not fit in the frame's upload buffer
   (no-format 0 :type u32)               ; textures with no Vulkan format, drawn without them
-  (decoded 0 :type u32)                 ; BC textures decoded on the CPU (no BC format on the device)
+  (decoded 0 :type u32)                 ; BC/ASTC textures decoded on the GPU (no native format on the device)
   (no-format-codes (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)  ; their guest formats, said
    :type (simple-array (unsigned-byte 32) (8)))
   (no-format-said 0 :type u8))
@@ -133,35 +133,26 @@
   (let ((g (rsx-gfx rsx)))
     (if (= (gfx-ref g texture u enable) 0) (gfx-code texture-kind none) (gfx-ref g texture u kind))))
 
-;; BC textures on a device without BC (a spec-limits build, a phone): decoded on the CPU (src/core/bc.lisp)
-;; into R8G8B8A8_UNORM, whose channels are the codec's r g b a
+;; Compressed textures on a device without native codec support (a spec-limits build,
+;; a desktop GPU without ASTC): decoded on the GPU via TEXDEC (compute shaders compiled
+;; from src/core/bc.lisp and src/core/astc.lisp) into VK-DECODE-FORMAT-OF.
 (defmacro present-bc-codec (code)
-  "1, 2 or 3 when guest texture format CODE is BC1, BC2 or BC3 and the build has no host format for it, else 0"
-  `(case ,code
-     ,@(loop for g in (isa.vk::vk-guest-formats :texture)
-             for codec = (tf-codec g)
-             for k = (cond ((null codec) 0) ((search "BC1" codec) 1) ((string= codec "BC2") 2)
-                           ((string= codec "BC3") 3) (t 0))
-             when (and (/= k 0) (null (isa.vk::vk-plan g :texture))) collect `(,(tf-code g) ,k))
-     (otherwise 0)))
-
-(defmacro present-rgba8-format ()
-  "VK_FORMAT_R8G8B8A8_UNORM's value"
-  (isa.vk::vk-find-value "VK_FORMAT_R8G8B8A8_UNORM"))
+  "the +TEXDEC-*+ decoder kind when guest texture format CODE has no Vulkan format, else 0"
+  `(if (= (vk-format-of ,code :texture) 0) (texdec-format-kind ,code) 0))
 
 (defun present-srgb-by-view (code srgb)
   "the gamma mask (R G B A) a view of format CODE's plan can decode itself: R G and B only, when
-   the plan maps them to the host's R G B and the host has an sRGB format"
+   the plan (or decode fallback plan) maps them to the host's R G B and the host has an sRGB format"
   (declare (type u32 code) (type u4 srgb))
-  (if (/= (present-bc-codec code) 0)
-      ;; a decoded BC texture: R8G8B8A8 with the codec's r g b a, whose sRGB view decodes them
-      (if (and (= (logand srgb 7) 7) (/= (vk-srgb-format (present-rgba8-format)) 0)) 7 0)
-  (if (and (= (logand srgb 7) 7) (/= (vk-srgb-format (vk-format-of code :texture)) 0)
-           (<= (gfx-code component-swizzle r) (vk-texture-channel code 0) (gfx-code component-swizzle b))
-           (<= (gfx-code component-swizzle r) (vk-texture-channel code 1) (gfx-code component-swizzle b))
-           (<= (gfx-code component-swizzle r) (vk-texture-channel code 2) (gfx-code component-swizzle b)))
-      7
-      0)))
+  (let* ((vk0 (vk-format-of code :texture))
+         (vk (if (/= vk0 0) vk0 (vk-decode-format-of code))))
+    (declare (type u32 vk0 vk))
+    (if (and (= (logand srgb 7) 7) (/= (vk-srgb-format vk) 0)
+             (<= (gfx-code component-swizzle r) (vk-texture-channel code 0) (gfx-code component-swizzle b))
+             (<= (gfx-code component-swizzle r) (vk-texture-channel code 1) (gfx-code component-swizzle b))
+             (<= (gfx-code component-swizzle r) (vk-texture-channel code 2) (gfx-code component-swizzle b)))
+        7
+        0)))
 
 (defun present-texture-control (rsx u)
   "the work the shader does for unit U: bits 0..3 BX2, 4..7 signed, 8..11 sRGB (what no view
@@ -257,49 +248,60 @@
     (1 (vk-format-host-bytes code :shadow))
     (otherwise (vk-format-host-bytes code :color))))
 
-(defun present-guest-le32 (ea)
-  "the little-endian word at guest EA (a BC block's)"
-  (declare (type u32 ea))
-  (logior (mem-read 8 ea) (ash (mem-read 8 (wrap 32 (+ ea 1))) 8) (ash (mem-read 8 (wrap 32 (+ ea 2))) 16)
-          (ash (mem-read 8 (wrap 32 (+ ea 3))) 24)))
-
-(defun present-bc-texel (bc src x y)
-  "texel (X, Y) of the BC1/2/3 (BC) block at guest SRC, as R8G8B8A8"
-  (declare (type u32 bc src x y))
-  (case bc
-    (1 (bc1-texel (present-guest-le32 src) (present-guest-le32 (wrap 32 (+ src 4))) x y))
-    (2 (bc2-texel (logior (present-guest-le32 src) (ash (present-guest-le32 (wrap 32 (+ src 4))) 32))
-                  (present-guest-le32 (wrap 32 (+ src 8))) (present-guest-le32 (wrap 32 (+ src 12))) x y))
-    (otherwise (bc3-texel (logior (present-guest-le32 src) (ash (present-guest-le32 (wrap 32 (+ src 4))) 32))
-                          (present-guest-le32 (wrap 32 (+ src 8))) (present-guest-le32 (wrap 32 (+ src 12))) x y))))
-
-(defun present-upload-level-bc (p g u bc image face level base)
-  "level LEVEL of face FACE of unit U's BC texture (codec BC, guest BASE: the face's start) decoded into IMAGE, a
-   R8G8B8A8 texel each -> 0, or 1 when the upload buffer is full"
-  (declare (type present p) (type gfx g) (type u8 u level) (type u32 bc image face base))
+(defun present-upload-level-bc (p g u kind image face level base)
+  "level LEVEL of face FACE of unit U's compressed texture (TEXDEC KIND, guest BASE: the face's start) decoded
+   on the GPU via TEXDEC into IMAGE -> 0, or 1 when the upload buffer is full"
+  (declare (type present p) (type gfx g) (type u8 u level) (type u32 kind image face base))
   (let* ((code (gfx-ref g texture u format)) (layout (gfx-ref g texture u layout))
          (w (gfx-ref g texture u width)) (h (gfx-ref g texture u height)) (d (gfx-ref g texture u depth))
          (pitch (gfx-ref g texture u pitch)) (border (gfx-ref g texture u border))
          (wb (rsx-level-blocks code w level)) (hb (rsx-level-blocks code h level))
          (ew (rsx-level-extent w level)) (eh (rsx-level-extent h level)) (dl (rsx-level-extent d level))
+         (gbytes (rsx-format-bytes code))
+         (out-bpp (vk-decode-bytes-of code))
+         (bw (texdec-format-block-w code)) (bh (texdec-format-block-h code))
+         (dec-flags (logior (if (and (= kind +texdec-astc+) (/= (logand (gfx-ref g texture u srgb) 7) 0)) 1 0)
+                            (if (= (vk-decode-float-p code) 1) 2 0)))
          (start (wrap 32 (+ base (rsx-texture-level-offset code layout w h d pitch border level))))
-         (at (present-align p))
-         (size (* ew eh dl 4)))
-    (declare (type u32 at size))
-    (when (> (+ at size) (pr-upload-size p))
+         (src-bytes (* wb hb dl gbytes))
+         (out-bytes (* ew eh dl out-bpp))
+         (hdr-bytes (if (> dl 1) (* 256 dl) 64))
+         (at (detile-reserve p (+ src-bytes (- hdr-bytes 64)) out-bytes)))
+    (declare (type u32 gbytes out-bpp bw bh dec-flags start src-bytes out-bytes hdr-bytes at))
+    (when (or (= at #xFFFFFFFF) (and (> dl 1) (/= (logand (* ew eh out-bpp) 3) 0)))
       (return-from present-upload-level-bc 1))
     (dotimes (z dl)
-      (dotimes (by hb)
-        (dotimes (bx wb)
-          (let ((src (wrap 32 (+ start (rsx-texel-offset code layout w h d pitch border level bx by z)))))
-            (dotimes (ty 4)
-              (dotimes (tx 4)
-                (let ((x (+ (* 4 bx) tx)) (y (+ (* 4 by) ty)))
-                  (when (and (< x ew) (< y eh))
-                    (host-vkp-put32 (+ at (* 4 (+ x (* ew (+ y (* eh z))))))
-                                    (present-bc-texel bc src tx ty))))))))))
-    (setf (pr-upload p) (+ at size))
-    (host-vkp-texture-copy image level face ew eh dl at)
+      (let ((slice (+ at hdr-bytes (* z wb hb gbytes))))
+        (declare (type u32 slice))
+        (dotimes (y hb)
+          (if (= layout (gfx-code texture-layout linear))
+              (host-vkp-put-guest (+ slice (* y wb gbytes))
+                                  (wrap 32 (+ start (rsx-texel-offset code layout w h d pitch border level 0 y z)))
+                                  (* wb gbytes) 0)
+              (dotimes (x wb)
+                (host-vkp-put-guest (+ slice (* gbytes (+ x (* wb y))))
+                                    (wrap 32 (+ start (rsx-texel-offset code layout w h d pitch border level x y z)))
+                                    gbytes 0))))))
+    (let ((src-base-w (floor hdr-bytes 4))
+          (dec-dst-w *detile-dst*)
+          (slice-src-w (* wb hb (floor gbytes 4)))
+          (slice-dst-w (* ew eh (floor out-bpp 4)))
+          (dst 0))
+      (declare (type u32 src-base-w dec-dst-w slice-src-w slice-dst-w dst))
+      (dotimes (z dl)
+        (let* ((slot-idx (if (> dl 1) z 0))
+               (atz (+ at (* 256 slot-idx)))
+               (off-w (* 64 slot-idx))
+               (sw (- (+ src-base-w (* z slice-src-w)) off-w))
+               (dw (- (+ dec-dst-w (* z slice-dst-w)) off-w)))
+          (declare (type u32 slot-idx atz off-w sw dw))
+          (host-vkp-put32 (+ atz 4) sw)
+          (host-vkp-put32 (+ atz 20) (- (+ sw slice-src-w) 1))
+          (host-vkp-put32 (+ atz 8) dw)
+          (setq *detile-dst* dw)
+          (texdec-dispatch-block p kind atz ew eh bw bh dec-flags)))
+      (setq dst (+ at (* 4 dec-dst-w)))
+      (host-vkp-texture-copy image level face ew eh dl dst))
     0))
 
 (defun present-upload-level (p g u use image face level base)
@@ -402,7 +404,7 @@
   nil)
 
 (defun present-texture-decoded (c code)
-  "count a BC texture of guest format CODE decoded on the CPU; the first time for each format, say so"
+  "count a compressed texture of guest format CODE decoded on the GPU; the first time for each format, say so"
   (declare (type texcache c) (type u32 code))
   (setf (tc-decoded c) (+ (tc-decoded c) 1))
   (dotimes (i (tc-no-format-said c))
@@ -416,7 +418,7 @@
     (host-write-string " (#x") (host-write-hex code 5)
     (host-write-string ") sampled")
     (host-write-string (present-format-limits))
-    (host-write-string "; its blocks are decoded on the CPU into R8G8B8A8_UNORM")
+    (host-write-string "; its blocks are decoded on the GPU")
     (host-newline))
   nil)
 
@@ -443,16 +445,15 @@
            (+ slot 1))
           (t
            (let* ((code (gfx-ref g texture u format))
-                  ;; a BC format the build has no format for is decoded into R8G8B8A8
-                  (vk (if (and (= use 0) (/= (present-bc-codec code) 0))
-                          (present-rgba8-format)
-                          (case use (0 (vk-format-of code :texture)) (1 (vk-format-of code :shadow))
-                            (otherwise (vk-format-of code :color)))))
+                  (vk0 (case use (0 (vk-format-of code :texture)) (1 (vk-format-of code :shadow))
+                         (otherwise (vk-format-of code :color))))
+                  (dec (and (= use 0) (= vk0 0) (/= (texdec-format-kind code) 0)))
+                  (vk (if dec (vk-decode-format-of code) vk0))
                   (faces (present-texture-faces g u))
                   (flags (logior (if (= faces 6) 1 0)
                                  (if (= (gfx-ref g texture u kind) (gfx-code texture-kind d3)) 2 0)
                                  (if (= (vk-srgb-format vk) 0) 0 4))))
-             (when (and (= use 0) (/= (present-bc-codec code) 0))
+             (when (and dec (/= vk 0))
                (present-texture-decoded c code))
              (when (= vk 0)
                (present-texture-no-format c code use)
@@ -569,8 +570,7 @@
              (v (if (< s (gfx-code component-swizzle r))
                     s
                     (let ((ch (- s (gfx-code component-swizzle r))))
-                      ;; a decoded BC texture's R8G8B8A8 holds the codec's r g b a
-                      (if (or (= rtt 1) (/= (present-bc-codec code) 0)) s (vk-texture-channel code ch))))))
+                      (if (= rtt 1) s (vk-texture-channel code ch))))))
         (setq w (logior w (ash v (* 8 o))))))
     w))
 

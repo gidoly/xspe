@@ -47,6 +47,7 @@
   "the RSX's textures, views, samplers and shader modules destroyed"
   (declare (type present p))
   (present-close-textures p)
+  (texdec-close p)
   (present-shaders-reset *present-shaders* (pr-device p))
   nil)
 

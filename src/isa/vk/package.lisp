@@ -19,7 +19,7 @@
     #:vk-emit-graphics-pipeline #:vk-emit-shader-module
     #:host-vk-destroy-pipeline #:host-vk-destroy-shader-module
     ;; formats (format.lisp): guest formats lowered to Vulkan's, derived
-    #:vk-format-of #:vk-decode-format-of #:vk-decode-plan #:vk-format-transform #:vk-format-host-bytes #:vk-texture-channel #:vk-repack
+    #:vk-format-of #:vk-decode-format-of #:vk-decode-bytes-of #:vk-decode-float-p #:vk-decode-plan #:vk-format-transform #:vk-format-host-bytes #:vk-texture-channel #:vk-repack
     #:*vk-depth-pick* #:*vk-spec-one-of* #:vk-depth-alternatives
     #:vk-srgb-format #:vk-depth-format-p #:vk-format-report #:vk-format-feature-p
     ;; samplers, views, pushed textures (sampler.lisp)

@@ -60,5 +60,7 @@
     #:+texdec-bc1+ #:+texdec-bc2+ #:+texdec-bc3+ #:+texdec-bc4-unorm+ #:+texdec-bc4-snorm+
     #:+texdec-bc5-unorm+ #:+texdec-bc5-snorm+ #:+texdec-bc6h-uf16+ #:+texdec-bc6h-sf16+
     #:+texdec-bc7+ #:+texdec-e5b9g9r9+ #:+texdec-astc+
-    #:texdec-kind-of-codec #:texdec-build-module #:texdec-dispatch #:texdec-dispatch-block #:texdec-close
+    #:texdec-kind-of-codec #:texdec-format-kind #:texdec-format-block-w #:texdec-format-block-h
+    #:texdec-build-module #:texdec-dispatch #:texdec-dispatch-block #:texdec-close
+    #:detile-reserve #:*detile-dst*
     #:*present-trace*))
