@@ -130,11 +130,14 @@
                            :block (if codec block (list 1 1 bytes))
                            :channels (or channels (texfmt-default-channels words))
                            :usage usage :host host :props props))
-           (old (texfmt-find name nil)))
-      (when (and (not old) (texfmt-find code nil))
-        (error "texel format ~S: code ~X is taken by ~S" name code (tf-name (texfmt-find code))))
+           (old (texfmt-find name nil))
+           (existing-code (texfmt-find code nil)))
+      (when (and (not old) existing-code (not (and host (tf-host existing-code))))
+        (error "texel format ~S: code ~X is taken by ~S" name code (tf-name existing-code)))
       (setq *texfmts* (if old (substitute f old *texfmts*) (cons f *texfmts*)))
-      (setf (gethash (texfmt-key name) *texfmt-names*) f (gethash code *texfmt-codes*) f)
+      (setf (gethash (texfmt-key name) *texfmt-names*) f)
+      (unless (and host existing-code (tf-host existing-code))
+        (setf (gethash code *texfmt-codes*) f))
       f))
 
   ;;; ---- where a field's bits lie --------------------------------------------------------------------

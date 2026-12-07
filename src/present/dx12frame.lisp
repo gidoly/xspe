@@ -46,9 +46,11 @@
 
 (defun present-reset-upload (p)
   (declare (type present p))
-  (let* ((chunk (host-dx12p-upload-chunk))
-         (base (* (pr-frame-slot p) chunk)))
-    (declare (type u32 chunk base))
+  (let* ((total (host-dx12p-upload-size))
+         (slots (max 1 (host-dx12p-in-flight)))
+         (slice (floor total slots))
+         (base (wrap 32 (* (pr-frame-slot p) slice))))
+    (declare (type u32 total slots slice base))
     (setf (pr-upload-off p) base)
     (dx12a-init (pr-arena p))))
 

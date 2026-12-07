@@ -161,7 +161,13 @@
   (vk-register-formats)
 
   (defun vk-host-formats (feature)
-    (remove-if-not (lambda (f) (and (tf-host f) (member feature (getf (tf-props f) :features)))) (reverse *texfmts*)))
+    (remove-if-not (lambda (f)
+                     (let ((nm (string (tf-name f))))
+                       (and (tf-host f)
+                            (>= (length nm) 10)
+                            (string= nm "VK_FORMAT_" :end1 10)
+                            (member feature (getf (tf-props f) :features)))))
+                   (reverse *texfmts*)))
 
   (defparameter *vk-use-features*
     '((:texture . :sampled) (:shadow . :compare) (:vertex . :vertex) (:color . :color) (:depth . :depth)))

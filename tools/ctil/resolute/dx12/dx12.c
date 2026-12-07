@@ -176,9 +176,6 @@ static HMODULE dx12_load_dxil_dll(void)
 		if (dll)
 			return dll;
 	}
-	dll = LoadLibraryA("dxil.dll");
-	if (dll)
-		return dll;
 	fh = FindFirstFileA("C:\\Program Files (x86)\\Windows Kits\\10\\bin\\*", &fd);
 	if (fh != INVALID_HANDLE_VALUE) {
 		do {
@@ -196,7 +193,12 @@ static HMODULE dx12_load_dxil_dll(void)
 		} while (FindNextFileA(fh, &fd));
 		FindClose(fh);
 	}
-	return best[0] ? LoadLibraryA(best) : NULL;
+	if (best[0]) {
+		dll = LoadLibraryA(best);
+		if (dll)
+			return dll;
+	}
+	return LoadLibraryA("dxil.dll");
 }
 
 static Dx12DxcValidator *dx12_get_dxil_validator(void)

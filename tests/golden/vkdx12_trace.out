@@ -1,0 +1,40 @@
+fmt VK_FORMAT_R8G8B8A8_UNORM (37) -> dxgi 28
+fmt VK_FORMAT_R8G8B8A8_SRGB (43) -> dxgi 29
+fmt VK_FORMAT_B8G8R8A8_UNORM (44) -> dxgi 87
+fmt VK_FORMAT_R32G32B32A32_SFLOAT (109) -> dxgi 2
+fmt VK_FORMAT_D32_SFLOAT (126) -> dxgi 45
+fmt VK_FORMAT_D24_UNORM_S8_UINT (129) -> dxgi 45
+plan vkCmdSetViewport -> (("ID3D12GraphicsCommandList" "RSSetViewports")) (cost 1)
+plan vkCmdSetScissor -> (("ID3D12GraphicsCommandList" "RSSetScissorRects")) (cost 1)
+plan vkCmdBindVertexBuffers2 -> (("ID3D12GraphicsCommandList" "IASetVertexBuffers")) (cost 51)
+plan vkCmdBeginRendering -> (("ID3D12GraphicsCommandList4" "BeginRenderPass") ("ID3D12GraphicsCommandList" "OMSetRenderTargets")) (cost 1072)
+plan vkCmdBindPipeline -> NIL (cost 50)
+open=0 frames=1 draws=1 dxgi-rtv=28 dxgi-vtx=2
+dx12p: "open" 64 64 2
+dx12p: "image" 1 64 64 28
+dx12p: "frame-begin"
+dx12p: "image-use" 1 0
+dx12p: "frame-end" 1
+dx12p: "image-free" 1
+dx12p: "close"
+dx12: host_dx12_cmd_set_graphics_root_signature
+dx12: host_dx12_cmd_clear_render_target_view
+dx12: host_dx12_create_graphics_pipeline_state
+dx12: host_dx12_create_graphics_pipeline_state
+dx12: host_dx12_cmd_set_graphics_root_signature
+dx12: host_dx12_cmd_set_pipeline_state
+dx12: host_dx12_cmd_om_set_render_targets
+dx12: host_dx12_cmd_rs_set_viewports
+dx12: host_dx12_cmd_rs_set_scissor_rects
+dx12: host_dx12_cmd_rs_set_viewports
+dx12: host_dx12_cmd_rs_set_scissor_rects
+dx12: host_dx12_cmd_ia_set_primitive_topology
+dx12: host_dx12_cmd_om_set_blend_factor
+dx12: host_dx12_cmd_om_set_stencil_ref
+dx12: host_dx12_cmd_ia_set_vertex_buffers
+dx12: host_dx12_cmd_om_set_render_targets
+dx12: host_dx12_cmd_ia_set_primitive_topology
+dx12: host_dx12_cmd_draw_instanced
+dx12: host_dx12_release
+spv->dxil: ok=1 magic=#x43425844 nonzero=1
+[exit 0]

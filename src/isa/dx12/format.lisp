@@ -146,7 +146,12 @@
   (dx12-register-formats)
 
   (defun dx12-host-formats (feature)
-    (remove-if-not (lambda (f) (and (tf-host f) (member feature (getf (tf-props f) :features))))
+    (remove-if-not (lambda (f)
+                     (let ((nm (string (tf-name f))))
+                       (and (tf-host f)
+                            (>= (length nm) 12)
+                            (string= nm "DXGI_FORMAT_" :end1 12)
+                            (member feature (getf (tf-props f) :features)))))
                    (reverse *texfmts*)))
 
   (defparameter *dx12-use-features*
