@@ -499,3 +499,16 @@ if(WIN32)
             -P ${PROJECT_SOURCE_DIR}/tests/present/dx12gpu.cmake)
     set_tests_properties(vk_to_dx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE)
 endif()
+xspe_eval_test(dx12vk_trace ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_DXIL} ${XSPE_VK} ${XSPE_DX12}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_DXIL} ${XSPE_ISEL_SPVDXIL} ${XSPE_ISEL_DXILSPV}
+    ${XSPE_PRESENT_VK} ${XSPE_ISEL_DX12VK} ${CMAKE_CURRENT_LIST_DIR}/dx12vk.lisp)
+if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
+    add_test(NAME dx12_to_vk_gpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${XSPE_DXIL};${XSPE_VK};${XSPE_DX12};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV};${XSPE_ISEL_DXIL};${XSPE_ISEL_SPVDXIL};${XSPE_ISEL_DXILSPV};${XSPE_PRESENT_VK};${XSPE_ISEL_DX12VK};${CMAKE_CURRENT_LIST_DIR}/dx12vkgpu.lisp"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/dx12_to_vk_gpu.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dx12_to_vk_gpu -DVALIDATE=ON
+            -P ${PROJECT_SOURCE_DIR}/tests/present/gpu.cmake)
+    set_tests_properties(dx12_to_vk_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+endif()
