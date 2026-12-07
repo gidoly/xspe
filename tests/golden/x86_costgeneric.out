@@ -32,5 +32,5 @@ aesenc.xmm.xmm/m128 aes x -> crypto: 504, znver4 504
 gf2p8mulb.xmm.xmm/m128 vgf2p8 x -> gf2p8: 503, znver4 503
 cpuid unpriced x -> libm: 12018, znver4 12018
 classes of forms with no generic kind:
-coverage under generic-cpu: 1762 of 2057 forms priced, 1639 of 1710 with semantics; 0 priced but lacking
+coverage under generic-cpu: 1805 of 2100 forms priced, 1682 of 1753 with semantics; 0 priced but lacking
 [exit 0]

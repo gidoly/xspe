@@ -1387,12 +1387,14 @@
                        (ctl (reduce (lambda (vc rest) `(if (= ,n ,(car vc)) ,(cdr vc) ,rest))
                                     (butlast (mapcar #'cons (mapcar #'car maps) ctls))
                                     :from-end t :initial-value (car (last ctls))))
-                       (c (+ oc (funcall *tile-cost* (getf tl :op) :v128) (x86-leaf-cost 0 :v128))))
+                       (cand (list* :op (getf tl :op) :v128 '(:v128 :v128)
+                                    (mapcar (lambda (p) (if (eq p (second gt)) oplan (list :leaf ctl)))
+                                            (getf tl :params))))
+                       (c (if *plan-cost*
+                              (funcall *plan-cost* cand :v128)
+                              (+ oc (funcall *tile-cost* (getf tl :op) :v128) (x86-leaf-cost 0 :v128)))))
                   (when (or (null best) (< c best))
-                    (setq best c
-                          best-plan (list* :op (getf tl :op) :v128 '(:v128 :v128)
-                                           (mapcar (lambda (p) (if (eq p (second gt)) oplan (list :leaf ctl)))
-                                                   (getf tl :params)))))))))))))
+                    (setq best c best-plan cand))))))))))
 
   (defvar *x86-gather-byte-cache* (make-hash-table :test 'equal)
     "(tile-op k byte-val) -> source byte 0..15, :zero, or :other")
@@ -1458,12 +1460,14 @@
                 (multiple-value-bind (cc cplan) (cover (cdr cand) :v128 leaves memo)
                   (when cc
                     (let* ((tl (first gt))
-                           (c (+ oc cc (funcall *tile-cost* (getf tl :op) :v128))))
+                           (cand (list* :op (getf tl :op) :v128 '(:v128 :v128)
+                                        (mapcar (lambda (p) (if (eq p (second gt)) oplan cplan))
+                                                (getf tl :params))))
+                           (c (if *plan-cost*
+                                  (funcall *plan-cost* cand :v128)
+                                  (+ oc cc (funcall *tile-cost* (getf tl :op) :v128)))))
                       (when (or (null best) (< c best))
-                        (setq best c
-                              best-plan (list* :op (getf tl :op) :v128 '(:v128 :v128)
-                                               (mapcar (lambda (p) (if (eq p (second gt)) oplan cplan))
-                                                       (getf tl :params)))))))))))))))
+                        (setq best c best-plan cand))))))))))))
 
   (defun x86-vec-gather-cover (expr kind leaves memo)
     "-> cost and plan of EXPR, a byte gather of one value by a known map, as
@@ -1503,12 +1507,14 @@
                   (let ((ctl (x86-gather-control gt map)))
                     (when ctl
                       (let* ((tl (first gt))
-                             (c (+ oc (funcall *tile-cost* (getf tl :op) :v128) (x86-leaf-cost ctl :v128))))
+                             (cand (list* :op (getf tl :op) :v128 '(:v128 :v128)
+                                          (mapcar (lambda (p) (if (eq p (second gt)) oplan (list :leaf ctl)))
+                                                  (getf tl :params))))
+                             (c (if *plan-cost*
+                                    (funcall *plan-cost* cand :v128)
+                                    (+ oc (funcall *tile-cost* (getf tl :op) :v128) (x86-leaf-cost ctl :v128)))))
                         (when (or (null best) (< c best))
-                          (setq best c
-                                best-plan (list* :op (getf tl :op) :v128 '(:v128 :v128)
-                                                 (mapcar (lambda (p) (if (eq p (second gt)) oplan (list :leaf ctl)))
-                                                         (getf tl :params)))))))))
+                          (setq best c best-plan cand))))))
                 (values best best-plan))))))))
 
   (defun x86-lane-normal (x)
@@ -1711,9 +1717,12 @@
           (when xc
             (dolist (st (x86-splat-tiles) (values best best-plan))
               (when (= (second st) w)
-                (let ((c (+ xc (funcall *tile-cost* (getf (first st) :op) :v128))))
+                (let* ((cand (list :op (getf (first st) :op) :v128 '(:v128) xplan))
+                       (c (if *plan-cost*
+                              (funcall *plan-cost* cand :v128)
+                              (+ xc (funcall *tile-cost* (getf (first st) :op) :v128)))))
                   (when (or (null best) (< c best))
-                    (setq best c best-plan (list :op (getf (first st) :op) :v128 '(:v128) xplan)))))))))))
+                    (setq best c best-plan cand))))))))))
 
   (defun x86-binary64-p (x)
     "does X compute a binary64 operation (fadd fsub fmul fdiv ffma fsqrt of :f64)?"
@@ -1727,12 +1736,14 @@
       (dolist (gt (x86-gather-tiles) best-plan)
         (let ((ctl (x86-gather-control gt map)))
           (when ctl
-            (let ((c (funcall *tile-cost* (getf (first gt) :op) :v128)))
+            (let* ((cand (list* :op (getf (first gt) :op) :v128 '(:v128 :v128)
+                                (mapcar (lambda (p) (if (eq p (second gt)) plan (list :leaf ctl)))
+                                        (getf (first gt) :params))))
+                   (c (if *plan-cost*
+                          (funcall *plan-cost* cand :v128)
+                          (funcall *tile-cost* (getf (first gt) :op) :v128))))
               (when (or (null best) (< c best))
-                (setq best c best-plan
-                      (list* :op (getf (first gt) :op) :v128 '(:v128 :v128)
-                             (mapcar (lambda (p) (if (eq p (second gt)) plan (list :leaf ctl)))
-                                     (getf (first gt) :params)))))))))))
+                (setq best c best-plan cand))))))))
 
   (defun x86-vec-widened-cover (params body arg-plans)
     "-> cost and plan of BODY, a 32-bit lane over PARAMS (their operands'

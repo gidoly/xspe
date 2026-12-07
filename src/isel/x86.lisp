@@ -64,7 +64,8 @@
     (let ((m (string-downcase (isa.x86::x86-mnemonic f))))
       (or (member m '("movdqu" "movups" "movupd" "lddqu") :test #'string=)
           (and (char= (char m 0) #\v)
-               (not (member m '("vmovdqa" "vmovaps" "vmovapd" "vmovntdq" "vmovntdqa" "vmovntps" "vmovntpd")
+               (not (member m '("vmovdqa" "vmovdqa32" "vmovdqa64" "vmovaps" "vmovapd"
+                                "vmovntdq" "vmovntdqa" "vmovntps" "vmovntpd")
                             :test #'string=))))))
 
   (defun x86-tile-variant (f mem)
@@ -890,6 +891,66 @@
                   (setf (gethash key ctab) (or val :none))
                   val)))))))
 
+  (defvar *x86-vec-rw* nil "(form-list . table): X86-VEC-RW-P's answers for that form list")
+
+  (defun x86-vec-rw-form-p (op)
+    (let* ((mem (and (consp op) (member (car op) '(:mem :smem))))
+           (name (if mem (second op) (and (symbolp op) op)))
+           (f (and name (isa.x86:find-x86-form name))))
+      (when f
+        (let* ((ops (isa.x86:x86f-operands f))
+               (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops)))
+          (and dest
+               (eq (third dest) 'isa.x86::vec)
+               (eq (fifth dest) :rw)
+               (not (and mem (member :mem (cdddr dest))))
+               (let ((tl (x86-tile-of op)))
+                 (if tl
+                     (and (member (first dest) (getf tl :params)) t)
+                     (and (mentions-p (isa.x86:x86f-body f) (list (first dest))) t))))))))
+
+  (defun x86-vec-rw-p (op)
+    "does OP write a vector register destructively (:rw and read as an input)?"
+    (let ((memo *x86-vec-rw*))
+      (unless (and memo (eq (car memo) isa.x86::*x86-form-list*))
+        (setq memo (setq *x86-vec-rw* (cons isa.x86::*x86-form-list* (make-hash-table :test 'equal)))))
+      (multiple-value-bind (hit found) (gethash op (cdr memo))
+        (if found
+            hit
+            (setf (gethash op (cdr memo)) (x86-vec-rw-form-p op))))))
+
+  (defvar *x86-vec-penalties* nil
+    "((form-list avx evex) . table): X86-VEC-ENCODING-PENALTY's answers")
+
+  (defun x86-vec-encoding-penalty (op)
+    "Prefer EVEX when AVX-512VL is present (32 XMM registers) and VEX over
+     legacy SSE when AVX is present (avoids SSE/AVX domain transitions)."
+    (let* ((avx (isa.x86:model-has-all 'isa.x86::host '(:avx)))
+           (evex (isa.x86:model-has-all 'isa.x86::host '(:avx512f :avx512vl)))
+           (memo *x86-vec-penalties*))
+      (unless avx
+        (return-from x86-vec-encoding-penalty 0))
+      (unless (and memo (eq (first (car memo)) isa.x86::*x86-form-list*)
+                   (eq (second (car memo)) avx) (eq (third (car memo)) evex))
+        (setq memo (setq *x86-vec-penalties*
+                         (cons (list isa.x86::*x86-form-list* avx evex)
+                               (make-hash-table :test 'equal)))))
+      (multiple-value-bind (hit found) (gethash op (cdr memo))
+        (if found
+            hit
+            (setf (gethash op (cdr memo))
+                  (let* ((mem (and (consp op) (member (car op) '(:mem :smem))))
+                         (name (if mem (second op) (and (symbolp op) op)))
+                         (f (and name (isa.x86:find-x86-form name))))
+                    (if (and f (x86-vector-form-p f))
+                        (let ((e (isa.x86::x86f-enc f)))
+                          (+ (if (and (= (isa.x86::x86e isa.x86::vex e) 0)
+                                      (= (isa.x86::x86e isa.x86::evex e) 0))
+                                 1 0)
+                             (if (and evex (= (isa.x86::x86e isa.x86::evex e) 0))
+                                 1 0)))
+                        0)))))))
+
   (defun x86-plan-scalar-cost (plan &optional (kind :i64))
     "Additive scalar cost of PLAN using X86-COST and X86-LEAF-COST."
     (cond
@@ -900,6 +961,10 @@
             (x86-plan-scalar-cost (fourth plan) kind)))
       (t
        (+ (x86-cost (second plan) (third plan))
+          (if (x86-vec-rw-p (second plan))
+              (x86-cost 'isa.x86::movdqa.xmm.xmm/m128 nil)
+              0)
+          (x86-vec-encoding-penalty (second plan))
           (loop for c in (cddddr plan) for k in (fourth plan)
                 sum (x86-plan-scalar-cost c k))))))
 
@@ -1094,9 +1159,17 @@
                                   (incf extra (x86-cost-1 op))
                                   -1)))
                            (t
-                            (let ((ld (emit-class :load :x (list addr-dep) 'isa.x86::mov.r64.r/m64)))
-                              (emit-form form (append other-deps (list ld))))))))
-                      (t (emit-form op cdeps))))))))
+                            (let ((ld (emit-class :load :x (list addr-dep) 'isa.x86::mov.r64.r/m64))
+                                  (odeps (if (and (x86-vec-rw-p op) other-deps)
+                                             (cons (emit-form 'isa.x86::movdqa.xmm.xmm/m128 (list (first other-deps)))
+                                                   (cdr other-deps))
+                                             other-deps)))
+                              (emit-form form (append odeps (list ld))))))))
+                      (t
+                       (let ((deps (if (and (x86-vec-rw-p op) cdeps)
+                                       (cons (emit-form 'isa.x86::movdqa.xmm.xmm/m128 (list (first cdeps))) (cdr cdeps))
+                                       cdeps)))
+                         (emit-form op deps)))))))))
           (dolist (pk pairs) (lower (car pk) (cdr pk)))
           (values (nreverse insns) extra)))))
 
@@ -1133,16 +1206,33 @@
     (let ((memo *x86-plan-costs*) (cm (isa.x86::x86-cost-memo)))
       (unless (and memo (eq (first memo) isa.x86::*x86-form-list*) (eq (second memo) cm))
         (setq memo (setq *x86-plan-costs* (list isa.x86::*x86-form-list* cm (make-hash-table :test 'equal)))))
-      (let ((key (list plan kind (find-cost-model model) *x86-domain-bypass-cycles*)))
-        (multiple-value-bind (hit found) (gethash key (third memo))
+      (let ((tab (third memo))
+            (key (list plan kind (find-cost-model model) *x86-domain-bypass-cycles*)))
+        (multiple-value-bind (hit found) (gethash key tab)
           (if found
               (progn (dolist (note (cdr hit)) (x86-mca-note-fallback (car note) (cdr note)))
                      (car hit))
               (let* ((cell (list nil))
                      (price (let ((*x86-mca-noting* (cons cell *x86-mca-noting*)))
                               (x86-plan-cost-1 plan kind model))))
-                (setf (gethash key (third memo)) (cons price (reverse (car cell))))
+                ;; Bound retained candidate plan trees so single-process searches across
+                ;; many instructions do not exhaust CTIL_MAX_CONS.
+                (when (>= (hash-table-count tab) 1024)
+                  (setq tab (setf (car (cddr memo)) (make-hash-table :test 'equal))))
+                (setf (gethash key tab) (cons price (reverse (car cell))))
                 price))))))
+
+  (defun x86-plan-evex-penalty (plan)
+    "Plan encoding tie-breaker: prefer EVEX when AVX-512VL is present and VEX
+     over legacy SSE when AVX is present."
+    (if (not (isa.x86:model-has-all 'isa.x86::host '(:avx)))
+        0
+        (cond ((or (null plan) (eq (car plan) :leaf)) 0)
+              ((eq (car plan) :static)
+               (max (x86-plan-evex-penalty (third plan))
+                    (x86-plan-evex-penalty (fourth plan))))
+              (t (+ (x86-vec-encoding-penalty (second plan))
+                    (loop for c in (cddddr plan) sum (x86-plan-evex-penalty c)))))))
 
   (defun x86-plan-cost-1 (plan kind model)
     (let ((*cost-cpu* model))
@@ -1151,7 +1241,8 @@
             extra
             (let* ((um (x86-model-mca model))
                    (r (mca-dag-cost (first um) (second um) (third um) (fourth um) insns)))
-              (+ (mca-cost-units (first r) (second r) (fifth r)) extra (x86-plan-bypass plan)))))))
+              (+ (mca-cost-units (first r) (second r) (fifth r)) extra (x86-plan-bypass plan)
+                 (x86-plan-evex-penalty plan)))))))
 
   (defun x86-plan-bypass (plan)
     "the bypass cycles X86-COST-OF charges PLAN's float-domain forms among

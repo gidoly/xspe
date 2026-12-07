@@ -76,8 +76,10 @@
     (:lfence lfence)
     ;; vector integer
     (:valu paddb paddw paddd paddq psubb psubw psubd psubq pand pandn por pxor
+     vpandd vpandq vpandnd vpandnq vpord vporq vpxord vpxorq
      andps andpd andnps andnpd orps orpd xorps xorpd
-     movdqa movdqu movaps movups movapd movupd movd movq)
+     movdqa movdqu vmovdqa32 vmovdqa64 vmovdqu8 vmovdqu16 vmovdqu32 vmovdqu64
+     movaps movups movapd movupd movd movq)
     (:valu01 pcmpeqb pcmpeqw pcmpeqd pcmpeqq pcmpgtb pcmpgtw pcmpgtd
      pminsb pminsw pminsd pminub pminuw pminud pmaxsb pmaxsw pmaxsd pmaxub pmaxuw pmaxud
      pabsb pabsw pabsd pavgb pavgw paddsb paddsw paddusb paddusw

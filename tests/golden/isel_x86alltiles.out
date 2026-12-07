@@ -1,9 +1,9 @@
 the same list twice: yes
-2741 tiles, those of both lists in order: yes
-2741 operations, 0 of them more than one tile's; found, as copies, as a search finds them: 2741
+2866 tiles, those of both lists in order: yes
+2866 operations, 0 of them more than one tile's; found, as copies, as a search finds them: 2866
 an operation no tile has: NIL
 the search tiles made again: a new list, the same tiles: yes
 back to both lists: the same tiles: yes
-the tiles made again, one fewer: 2740 tiles; their first operation found as a search of them finds it: yes
+the tiles made again, one fewer: 2865 tiles; their first operation found as a search of them finds it: yes
 a second tile with the first one's operation: the first found: yes
 [exit 0]

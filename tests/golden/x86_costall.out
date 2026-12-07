@@ -1,12 +1,12 @@
 glc: 201 1003 10015 331 501 1010 504; lacks 0 priced forms
-rpl: 201 1003 10015 331 501 1010 504; lacks 209 priced forms
-skl: 251 1003 21036 331 1001 1010 504; lacks 218 priced forms
+rpl: 201 1003 10015 331 501 1010 504; lacks 252 priced forms
+skl: 251 1003 21036 331 1001 1010 504; lacks 261 priced forms
 skx: 251 1003 21036 331 1001 1010 504; lacks 11 priced forms
-x86v2: 251 1003 21036 - - - -; lacks 869 priced forms
-x86v3: 251 1003 21036 331 1001 1010 504; lacks 232 priced forms
+x86v2: 251 1003 21036 - - - -; lacks 912 priced forms
+x86v3: 251 1003 21036 331 1001 1010 504; lacks 275 priced forms
 x86v4: 251 1003 21036 331 1001 1010 504; lacks 25 priced forms
-znver1: 251 1003 9011 251 501 504 505; lacks 216 priced forms
-znver2: 251 1003 9041 251 501 504 505; lacks 216 priced forms
-znver3: 251 1003 9006 251 501 503 504; lacks 216 priced forms
+znver1: 251 1003 9011 251 501 504 505; lacks 259 priced forms
+znver2: 251 1003 9041 251 501 504 505; lacks 259 priced forms
+znver3: 251 1003 9006 251 501 503 504; lacks 259 priced forms
 znver4: 251 1003 9014 251 501 503 504; lacks 0 priced forms
 [exit 0]

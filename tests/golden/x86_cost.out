@@ -28,7 +28,7 @@ vpmaskmovd.m128.xmm.xmm vmaskst x: lat 1 rtp 6 uops 4 [AGU1 AGU2] u units 6001
 movbe.m64.r64 store x: lat 1 rtp 0.5 uops 1 [AGU1 AGU2] d units 501
 cpuid unpriced x: lat 18 rtp 12 uops 20 [ALU0 ALU1 ALU2 ALU3] e units 12018
 movsd unpriced x: lat 18 rtp 12 uops 20 [ALU0 ALU1 ALU2 ALU3] e units 12018
-coverage: 1762 of 2057 forms priced, 1639 of 1710 with semantics; 0 priced but lacking in znver4
+coverage: 1805 of 2100 forms priced, 1682 of 1753 with semantics; 0 priced but lacking in znver4
 alu: 225 forms, 31 mnemonics, added: bswap bt btc btr bts cbw cdq cdqe clc cmc cqo cwd cwde movsx movsxd movzx nop stc xchg
 lea: 3 forms, 1 mnemonics
 shift: 48 forms, 6 mnemonics, added: sal
@@ -51,22 +51,22 @@ crc32: 5 forms, 1 mnemonics
 lock: 8 forms, 2 mnemonics
 cvti2f: 32 forms, 6 mnemonics, added: vcvtusi2sd vcvtusi2ss
 cvtf2i: 48 forms, 10 mnemonics, added: cvtsd2si vcvtsd2si vcvtsd2usi vcvtss2usi
-movx2g: 4 forms, 4 mnemonics
-movg2x: 4 forms, 4 mnemonics
+movx2g: 6 forms, 4 mnemonics
+movg2x: 6 forms, 4 mnemonics
 pause: 1 forms, 1 mnemonics
 rdtsc: 1 forms, 1 mnemonics
 rdtscp: 1 forms, 1 mnemonics
 lfence: 1 forms, 1 mnemonics
-valu: 99 forms, 54 mnemonics, added: andnpd andnps andpd andps movapd movaps movdqa movdqu movq movupd movups orpd orps vandnpd vandnps vandpd vandps vmovapd vmovaps vmovdqa vmovdqu vmovq vmovupd vmovups vorpd vorps vxorpd vxorps xorpd xorps
-valu01: 100 forms, 70 mnemonics, added: psubsb psubsw psubusb psubusw vpsubsb vpsubsw vpsubusb vpsubusw
-vshift: 42 forms, 29 mnemonics, added: vprolvd vpshldq vpshldvq vpshrdq vpshrdvq
+valu: 115 forms, 60 mnemonics, added: andnpd andnps andpd andps movapd movaps movdqa movdqu movq movupd movups orpd orps vandnpd vandnps vandpd vandps vmovapd vmovaps vmovdqa vmovdqa32 vmovdqu vmovdqu32 vmovq vmovupd vmovups vorpd vorps vpord vxorpd vxorps xorpd xorps
+valu01: 102 forms, 70 mnemonics, added: psubsb psubsw psubusb psubusw vpsubsb vpsubsw vpsubusb vpsubusw
+vshift: 55 forms, 29 mnemonics, added: vprolvd vpshldq vpshldvq vpshrdq vpshrdvq
 vshiftx: 24 forms, 16 mnemonics
-vshuf: 131 forms, 78 mnemonics, added: movddup movhpd movhps movlhps movlpd movlps movsd movshdup movsldup movss pshufhw psrldq shufpd unpckhpd unpckhps unpcklpd vmovddup vmovhpd vmovhps vmovlhps vmovlpd vmovlps vmovsd vmovshdup vmovsldup vmovss vpermilpd vpermilps vpshufhw vpsrldq vshufpd vunpckhpd vunpckhps vunpcklpd
-vperm: 26 forms, 18 mnemonics, added: vbroadcastf128 vbroadcasti128 vbroadcastsd vbroadcastss vextractf128 vinsertf128 vpermi2b vpermpd vpermps
+vshuf: 133 forms, 78 mnemonics, added: movddup movhpd movhps movlhps movlpd movlps movsd movshdup movsldup movss pshufhw psrldq shufpd unpckhpd unpckhps unpcklpd vmovddup vmovhpd vmovhps vmovlhps vmovlpd vmovlps vmovsd vmovshdup vmovsldup vmovss vpermilpd vpermilps vpshufhw vpsrldq vshufpd vunpckhpd vunpckhps vunpcklpd
+vperm: 30 forms, 18 mnemonics, added: vbroadcastf128 vbroadcasti128 vbroadcastsd vbroadcastss vextractf128 vinsertf128 vpermi2b vpermpd vpermps
 vblend: 8 forms, 5 mnemonics
 vblendv: 9 forms, 6 mnemonics
-vmul: 24 forms, 16 mnemonics
-vmulld: 3 forms, 2 mnemonics
+vmul: 25 forms, 16 mnemonics
+vmulld: 4 forms, 2 mnemonics
 vmullq: 1 forms, 1 mnemonics
 vsad: 3 forms, 2 mnemonics
 vpcmpq: 3 forms, 2 mnemonics
@@ -100,6 +100,6 @@ vload: 6 forms, 4 mnemonics, added: lddqu movntdqa vlddqu vmovntdqa
 vstore: 9 forms, 6 mnemonics, added: movntdq movntpd movntps vmovntdq vmovntpd vmovntps
 vmaskld: 4 forms, 2 mnemonics, added: vpmaskmovq
 vmaskst: 6 forms, 4 mnemonics, added: maskmovdqu vmaskmovdqu vpmaskmovq
-mnemonics: 566 named by ucas, 223 added
+mnemonics: 569 named by ucas, 226 added
 unpriced with semantics: clac cld cli clui cmpsb cmpsw cmpsd cmpsq cmpxchg8b.m64 cmpxchg16b.m128 emms endbr64 fnclex fninit fldcw.m2byte fnstcw.m2byte fnstsw.m2byte fnstsw.ax jecxz.rel8 jrcxz.rel8 ldmxcsr.m32 leave leave~2 lodsb lodsw lodsd lodsq mfence movsb movsw movsd movsq popf popfq prefetcht0.m8 prefetcht1.m8 prefetcht2.m8 prefetchnta.m8 prefetchit0.m8 prefetchit1.m8 prefetchw.m8 pushf pushfq scasb scasw scasd scasq sfence stac std sti stmxcsr.m32 stosb stosw stosd stosq stui ud01.r32.r/m32 ud1.r32.r/m32 ud2 udb wait fwait wrpkru dpps.xmm.xmm/m128.imm8 sha1msg1.xmm.xmm/m128 vdpps.xmm.xmm.xmm/m128.imm8 vdpps.ymm.ymm.ymm/m256.imm8 vldmxcsr.m32 vstmxcsr.m32 vzeroupper
 [exit 0]
