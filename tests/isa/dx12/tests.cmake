@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Direct3D 12 as an ISA: registry tables, feature-level models, C layouts,
-# and DXGI format plans.
+# DXGI format plans, and D3D12 runtime resolute tests (tools/ctil/resolute/dx12).
 set(dx12_dir ${CMAKE_CURRENT_LIST_DIR})
 
 # Pinned fl12_0 selection for deterministic golden tests
@@ -44,3 +44,12 @@ endif()
 
 # DXGI format plans against canonical texfmt-texel values
 xspe_eval_test(dx12_fmtdiff ${XSPE_CORE} ${XSPE_RSX} ${XSPE_DX12_FL12_0} ${dx12_dir}/fmtdiff.lisp)
+
+# D3D12 runtime resolute tests (tools/ctil/resolute/dx12)
+if(WIN32)
+    add_test(NAME dx12_resolute
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${dx12_dir}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dx12resolute -P ${dx12_dir}/resolute.cmake)
+    set_tests_properties(dx12_resolute PROPERTIES RUN_SERIAL TRUE)
+endif()

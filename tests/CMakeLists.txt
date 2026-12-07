@@ -298,6 +298,10 @@ endforeach()
 include(${CMAKE_CURRENT_SOURCE_DIR}/xcc/tests.cmake)
 # tools/emummc's
 include(${CMAKE_CURRENT_SOURCE_DIR}/emummc/tests.cmake)
+# D3D12 resolute C99 test when src/isa/dx12 is not yet in XSPE_ISAS
+if(NOT "dx12" IN_LIST XSPE_ISAS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/isa/dx12/tests.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/isa/dx12/tests.cmake)
+endif()
 # the skeleton machines stop a build and name their README (docs/machines.md)
 include(${CMAKE_CURRENT_SOURCE_DIR}/sys/skeleton.cmake)
 
