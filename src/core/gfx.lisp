@@ -210,7 +210,7 @@
 ;; surfaces); tile32: 32 x 32 tiles of rows, the tiles in rows (the PS Vita's tiled ones): src/isa/gxm/layout.lisp;
 ;; tile8: 8 x 8 tiles in Z order inside, the tiles in rows, the rows from the image's bottom up (the 3DS's
 ;; textures and render targets): src/isa/pica/format.lisp; block-linear: NVIDIA's GOBs of 64 bytes by 8 rows
-;; in blocks of 2^h GOBs high and 2^d deep, TILE-MODE h in bits 3:0 and d in bits 7:4 (src/isa/maxwell/gob.lisp)
+;; in blocks of 2^h GOBs high and 2^d deep, TILE-MODE h in bits 3:0 and d in bits 7:4 (src/isa/sm53/gob.lisp)
 (defgfxenum texture-layout linear morton gs-swizzle gs-swizzle-s gs-swizzle-z gs-swizzle-zs amd-tiled
   morton-yx tile32 tile8 block-linear)
 (defgfxenum component-swizzle identity zero one r g b a)

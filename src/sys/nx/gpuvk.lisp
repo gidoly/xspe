@@ -1,7 +1,7 @@
 ;;;; gpuvk.lisp - the Switch's GPU drawn through the presenter: the 3D engine's events bound to src/present.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The 3D engine (src/isa/maxwell/draw.lisp) derives the abstract graphics
+;;;; The 3D engine (src/isa/sm53/draw.lisp) derives the abstract graphics
 ;;;; state (src/core/gfx.lisp) at each draw and clear, and calls
 ;;;; (MX-EVENT CH KIND). On the Switch the presenter is its consumer, so
 ;;;; this file defines MX-EVENT again over the presenter's entry points, as
@@ -12,7 +12,7 @@
 ;;;;
 ;;;;   clear    PRESENT-CLEAR of the state: the rendering to its targets (one
 ;;;;            image for each address, size and format; the formats are
-;;;;            src/isa/maxwell/fmtgfx.lisp's DEFTEXFMTs, their Vulkan formats
+;;;;            src/isa/sm53/fmtgfx.lisp's DEFTEXFMTs, their Vulkan formats
 ;;;;            the build's plans), then vkCmdClearAttachments, or a draw of
 ;;;;            the rectangle for a clear of some colour channels only
 ;;;;   draw     the two programs translated (step 9f: MXSPV, below; slot 0,
@@ -70,7 +70,7 @@
 ;;;; shows the presenter's image only. Nothing shows a target yet: the
 ;;;; display (vi) is step 10.
 
-(in-package :isa.maxwell)
+(in-package :isa.sm53)
 
 (declaim (type (unsigned-byte 64) *mx-vk-unshaded* *mx-vk-drawn*)
          (type (simple-array (unsigned-byte 64) (10)) *mx-vk-why*))
@@ -129,8 +129,8 @@
 ;; in ISEL's package, as the translator's own functions are: DEFSTRUCT interns its constructor and accessors in
 ;; the package of its expansion
 (in-package :isel)
-(isa.maxwell::mx-define-spv)
-(in-package :isa.maxwell)
+(isa.sm53::mx-define-spv)
+(in-package :isa.sm53)
 
 (declaim (type isel::mxspv-xl *mx-xl*) (type (simple-array (unsigned-byte 32) (20)) *mx-sph-a* *mx-sph-b* *mx-sph*)
          (type (simple-array (unsigned-byte 64) (2)) *mx-vk-mask*))

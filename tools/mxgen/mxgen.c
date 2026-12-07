@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* mxgen: the Maxwell GPU's class tables for xspe, from NVIDIA's open-gpu-doc class headers ([OPENGPUDOC] in
    docs/refs.md, MIT). It reads the headers and writes one Lisp file of forms, which is committed
-   (src/isa/maxwell/gen/methods.lisp; src/isa/maxwell/defmx.lisp reads them):
+   (src/isa/sm53/gen/methods.lisp; src/isa/sm53/defmx.lisp reads them):
 
      (define-mx-class ENGINE #xCLASS "NAME" "HEADER"
        (METHOD INDEX (STRIDE...) ((FIELD HI LO (VALUE N) ...) ...))
@@ -25,7 +25,7 @@
    set-color-target-a, its field V is v). A name that starts with a digit gets a 'v' in front (a Lisp reader takes
    1E5 as a number).
 
-   With --formats it writes the GPU's formats instead (src/isa/maxwell/gen/formats.lisp; format.lisp reads them):
+   With --formats it writes the GPU's formats instead (src/isa/sm53/gen/formats.lisp; format.lisp reads them):
 
      (define-mx-formats KIND "HEADER" "PREFIX"
        (FORMAT #xCODE WIDTH HEIGHT BITS) ...)
@@ -34,7 +34,7 @@
    from the format's name, and for the compressed formats from a table of the Vulkan registry's blocks).
 
    With --qmd it writes the fields of a compute class's launch descriptor, the QMD, instead
-   (src/isa/maxwell/gen/qmd.lisp; compute.lisp reads them):
+   (src/isa/sm53/gen/qmd.lisp; compute.lisp reads them):
      (define-mx-qmd ENGINE "HEADER" "PREFIX"
        (FIELD HI LO (STRIDE...) (VALUE #xN) ...) ...)
    each define PREFIX<FIELD> MW(HI:LO), a bit range of the QMD's words (bit 32 w + b is bit b of word w), or
@@ -42,19 +42,19 @@
    the header names for it. A field must lie in one 32-bit word.
 
    With --tex it writes the texture header (TIC) and sampler (TSC) fields in the same form
-   (src/isa/maxwell/gen/tex.lisp; tex.lisp reads them):
+   (src/isa/sm53/gen/tex.lisp; tic.lisp reads them):
      (define-mx-tex KIND "HEADER" "PREFIX"
        (FIELD HI LO (STRIDE...) (VALUE #xN) ...) ...)
    A header's fields are MW(HI:LO) as above. A sampler's are PREFIX<W>_<FIELD> HI:LO, bits of its word W (0 to 7):
    bit 32 W + HI and LO here.
-   With --sph it writes the shader program header's fields in the same form (src/isa/maxwell/gen/sph.lisp; sph.lisp
+   With --sph it writes the shader program header's fields in the same form (src/isa/sm53/gen/sph.lisp; sph.lisp
    reads them), from NVIDIA's cla097sph.h (version 3) and clc797sph.h (version 4), one form for each type of header
    (1 the vertex, tessellation and geometry programs', 2 the pixel programs') of each version:
      (define-mx-sph KIND "HEADER" "PREFIX"
        (FIELD HI LO (STRIDE...) (VALUE #xN) ...) ...)
    each define PREFIX<FIELD> MW(HI:LO) or MW((HI+(i)*S):(LO+(i)*S)), bits of the header's words (20 or 32).
    With --gmmu it writes the fields of the GMMU's page directory and page table entries instead
-   (src/isa/maxwell/gen/gmmu.lisp; mmu.lisp reads them), from nvgpu's hw_gmmu_<chip>.h ([NVGPU], MIT):
+   (src/isa/sm53/gen/gmmu.lisp; mmu.lisp reads them), from nvgpu's hw_gmmu_<chip>.h ([NVGPU], MIT):
      (defptentry CHIP-pde (FIELD HI LO [:values ((:VALUE N) ...)]) ...)
      (defptentry CHIP-pte ...)
    The header's functions, as NVIDIA writes them:
@@ -75,7 +75,7 @@
           mxgen --tex --root DIR --version V -o OUT.lisp KIND=HEADER:PREFIX...
           mxgen --sph --root DIR --version V -o OUT.lisp KIND=HEADER:PREFIX...
           mxgen --gmmu --root DIR --version V -o OUT.lisp CHIP=HEADER  (DIR the nvgpu tree)
-   With --model NAME, the class tables or the QMD of the GPU model NAME (src/isa/maxwell/model/NAME.lisp), whose
+   With --model NAME, the class tables or the QMD of the GPU model NAME (src/isa/sm53/model/NAME.lisp), whose
    file is not the Switch's (gen/ga10f.lisp, gen/qmd3.lisp: the Switch 2's GA10F): the file's first line names
    OUT's file and the model, and its text names the test NAME_regen (methods) or qmd3_regen (the QMD) of OUT's
    base name. Without it the output is as before, the Switch's GM20B.
@@ -745,39 +745,39 @@ int main(int argc, char** argv) {
     emit(";;;;   CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n;;;;\n");
     if (sph) {
         emit(";;;; Made again with the target maxwell_gen (XSPE_REGEN); the test maxwell_sph_regen checks this file\n");
-        emit(";;;; against a fresh run. src/isa/maxwell/sph.lisp reads the forms: (define-mx-sph KIND HEADER PREFIX\n");
+        emit(";;;; against a fresh run. src/isa/sm53/sph.lisp reads the forms: (define-mx-sph KIND HEADER PREFIX\n");
         emit(";;;; (FIELD HI LO (STRIDE...) (VALUE N)...)...): bits of the header's words (bit 32 w + b is bit b of\n");
         emit(";;;; word w), the stride in bits.\n\n");
     } else if (gmmu) {
         emit(";;;; Made again with the target maxwell_gen (XSPE_REGEN); the test maxwell_gmmu_regen checks this file\n");
-        emit(";;;; against a fresh run. src/isa/maxwell/mmu.lisp gives the fields their classes (src/core/pt.lisp):\n");
+        emit(";;;; against a fresh run. src/isa/sm53/mmu.lisp gives the fields their classes (src/core/pt.lisp):\n");
         emit(";;;; (defptentry ENTRY (FIELD HI LO [:values ((:VALUE N)...)])...), bits of the 64-bit entry, LSB-0.\n\n");
     } else if (tex) {
         emit(";;;; Made again with the target maxwell_gen (XSPE_REGEN); the test maxwell_tex_regen checks this file\n");
-        emit(";;;; against a fresh run. src/isa/maxwell/tex.lisp reads the forms: (define-mx-tex KIND HEADER PREFIX\n");
+        emit(";;;; against a fresh run. src/isa/sm53/tic.lisp reads the forms: (define-mx-tex KIND HEADER PREFIX\n");
         emit(";;;; (FIELD HI LO (STRIDE...) (VALUE N)...)...): bits of the descriptor's words (bit 32 w + b is bit b\n");
         emit(";;;; of word w).\n\n");
     } else if (qmd) {
         emit(";;;; Made again with the target maxwell_gen (XSPE_REGEN); the test %s checks this file\n",
              model ? test : "maxwell_qmd_regen");
-        emit(";;;; against a fresh run. src/isa/maxwell/compute.lisp reads the forms: (define-mx-qmd ENGINE HEADER\n");
+        emit(";;;; against a fresh run. src/isa/sm53/compute.lisp reads the forms: (define-mx-qmd ENGINE HEADER\n");
         emit(";;;; PREFIX (FIELD HI LO (STRIDE...) (VALUE N)...)...): bits of its words, the stride in bits.\n\n");
     } else if (formats) {
         emit(";;;; The blocks of the compressed formats are the Vulkan registry's for the same codecs ([VKXML]).\n;;;;\n");
         emit(";;;; Made again with the target maxwell_gen (XSPE_REGEN); the test maxwell_formats_regen checks this file\n");
-        emit(";;;; against a fresh run. src/isa/maxwell/format.lisp reads the forms: (define-mx-formats KIND HEADER\n");
+        emit(";;;; against a fresh run. src/isa/sm53/format.lisp reads the forms: (define-mx-formats KIND HEADER\n");
         emit(";;;; PREFIX (FORMAT CODE WIDTH HEIGHT BITS)...): a block of WIDTH by HEIGHT texels in BITS bits.\n\n");
     } else if (model) {
         emit(";;;; Made again with the target maxwell_gen (XSPE_REGEN); the test %s checks this file against a\n",
              test);
-        emit(";;;; fresh run. src/isa/maxwell/defmx.lisp reads the forms: (define-mx-class ENGINE CLASS NAME HEADER\n");
+        emit(";;;; fresh run. src/isa/sm53/defmx.lisp reads the forms: (define-mx-class ENGINE CLASS NAME HEADER\n");
         emit(";;;; (METHOD INDEX (STRIDE...) ((FIELD HI LO (VALUE N)...)...))...), indices and strides in methods.\n\n");
     } else {
         emit(";;;; Made again with the target maxwell_gen (XSPE_REGEN); the test maxwell_regen checks this file against a\n");
-        emit(";;;; fresh run. src/isa/maxwell/defmx.lisp reads the forms: (define-mx-class ENGINE CLASS NAME HEADER\n");
+        emit(";;;; fresh run. src/isa/sm53/defmx.lisp reads the forms: (define-mx-class ENGINE CLASS NAME HEADER\n");
         emit(";;;; (METHOD INDEX (STRIDE...) ((FIELD HI LO (VALUE N)...)...))...), indices and strides in methods.\n\n");
     }
-    emit("(in-package :isa.maxwell)\n");
+    emit("(in-package :isa.sm53)\n");
     for (i = 0; i < nspecs; i++) {
         char engine[32];
         const char* eq = strchr(specs[i], '=');

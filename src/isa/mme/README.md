@@ -6,7 +6,7 @@ programs that a channel uploads into the engine's macro memory, and that a
 method call of 0xE00 and up starts. A macro reads its parameters from the
 call's data words and sends method calls back to the 3D engine. This is
 the unit as an ISA of its own, a guest of the Switch (`XSPE_GUESTS a64
-sm53 mme maxwell`). `src/isa/maxwell` (`m3d.lisp` and `macro-mme.lisp`,
+mme sm53`). `src/isa/sm53` (`m3d.lisp` and `macro-mme.lisp`,
 the model gm20b's `:macro`) gives it its code, its parameters and the
 engine's registers, through four hooks. The Switch 2's GPU has another
 unit (`src/isa/mme2`).
@@ -52,5 +52,5 @@ unit (`src/isa/mme2`).
 | `mme_sem` | the decoder, the method address's wrap, the immediate's range and R0, the carry chain, the bitfields' edges, a register read, a branch not taken and parameters past the last, a word that is no instruction: each value worked out by hand |
 | `lower_mme` | a macro that branches to itself for ever, with and without a delay slot, cut off after `+mme-steps+` (lowered to C: too many steps for `--eval`) |
 
-`maxwell_engines` (`tests/isa/maxwell`) runs whole macros against the
+`maxwell_engines` (`tests/isa/sm53`) runs whole macros against the
 output of ScarletNX's interpreter.

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# mxgen: NVIDIA's class headers (open-gpu-doc) -> src/isa/maxwell/gen/methods.lisp, formats.lisp, qmd.lisp, tex.lisp and sph.lisp,
+# mxgen: NVIDIA's class headers (open-gpu-doc) -> src/isa/sm53/gen/methods.lisp, formats.lisp, qmd.lisp, tex.lisp and sph.lisp,
 # the GA10F model's ga10f.lisp and qmd3.lisp (--model ga10f), and nvgpu's GMMU header -> gen/gmmu.lisp (committed). Built
 # only with -DXSPE_REGEN=ON, where cmake/deps.cmake provides open-gpu-doc and nvgpu. The target maxwell_gen rewrites
 # the files; the tests maxwell_regen, maxwell_formats_regen, maxwell_qmd_regen, maxwell_tex_regen, maxwell_sph_regen,
@@ -14,7 +14,7 @@ string(JSON XSPE_NVGPU_VERSION GET "${xspe_cpm_json}" nvgpu version)
 set(XSPE_MXGEN_ARGS --root ${XSPE_OPEN_GPU_DOC_DIR} --version ${XSPE_OPEN_GPU_DOC_VERSION}
     3d=classes/3d/clb197.h compute=classes/compute/clb1c0.h i2m=classes/inline-to-memory/cla140.h
     2d=classes/twod/cl902d.h dma=classes/dma-copy/clb0b5.h CACHE INTERNAL "")
-# the classes of the Switch 2's GPU (GA10F, src/isa/maxwell/model/ga10f.lisp): the Ampere 3D, compute and copy
+# the classes of the Switch 2's GPU (GA10F, src/isa/sm53/model/ga10f.lisp): the Ampere 3D, compute and copy
 # classes, with the Switch's I2M and 2D classes, as ScarletNX's nvdrv.c (gpu_characteristics_s2) names them
 set(XSPE_MXGEN_GA10F_ARGS --root ${XSPE_OPEN_GPU_DOC_DIR} --version ${XSPE_OPEN_GPU_DOC_VERSION}
     3d=classes/3d/clc797.h compute=classes/compute/clc7c0.h i2m=classes/inline-to-memory/cla140.h
@@ -46,13 +46,13 @@ set(XSPE_MXGEN_SPH_ARGS --root ${XSPE_OPEN_GPU_DOC_DIR} --version ${XSPE_OPEN_GP
 set(XSPE_MXGEN_GMMU_ARGS --root ${XSPE_NVGPU_DIR} --version ${XSPE_NVGPU_VERSION}
     gm20b=drivers/gpu/nvgpu/include/nvgpu/hw/gm20b/hw_gmmu_gm20b.h CACHE INTERNAL "")
 add_custom_target(maxwell_gen
-    COMMAND mxgen -o ${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/methods.lisp ${XSPE_MXGEN_ARGS}
-    COMMAND mxgen --formats -o ${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/formats.lisp ${XSPE_MXGEN_FORMAT_ARGS}
-    COMMAND mxgen --qmd -o ${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/qmd.lisp ${XSPE_MXGEN_QMD_ARGS}
-    COMMAND mxgen --tex -o ${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/tex.lisp ${XSPE_MXGEN_TEX_ARGS}
-    COMMAND mxgen --sph -o ${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/sph.lisp ${XSPE_MXGEN_SPH_ARGS}
-    COMMAND mxgen --gmmu -o ${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/gmmu.lisp ${XSPE_MXGEN_GMMU_ARGS}
-    COMMAND mxgen --model ga10f -o ${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/ga10f.lisp ${XSPE_MXGEN_GA10F_ARGS}
-    COMMAND mxgen --qmd --model ga10f -o ${PROJECT_SOURCE_DIR}/src/isa/maxwell/gen/qmd3.lisp ${XSPE_MXGEN_QMD3_ARGS}
-    COMMENT "Regenerating src/isa/maxwell/gen/*.lisp from open-gpu-doc ${XSPE_OPEN_GPU_DOC_VERSION} and nvgpu ${XSPE_NVGPU_VERSION}"
+    COMMAND mxgen -o ${PROJECT_SOURCE_DIR}/src/isa/sm53/gen/methods.lisp ${XSPE_MXGEN_ARGS}
+    COMMAND mxgen --formats -o ${PROJECT_SOURCE_DIR}/src/isa/sm53/gen/formats.lisp ${XSPE_MXGEN_FORMAT_ARGS}
+    COMMAND mxgen --qmd -o ${PROJECT_SOURCE_DIR}/src/isa/sm53/gen/qmd.lisp ${XSPE_MXGEN_QMD_ARGS}
+    COMMAND mxgen --tex -o ${PROJECT_SOURCE_DIR}/src/isa/sm53/gen/tex.lisp ${XSPE_MXGEN_TEX_ARGS}
+    COMMAND mxgen --sph -o ${PROJECT_SOURCE_DIR}/src/isa/sm53/gen/sph.lisp ${XSPE_MXGEN_SPH_ARGS}
+    COMMAND mxgen --gmmu -o ${PROJECT_SOURCE_DIR}/src/isa/sm53/gen/gmmu.lisp ${XSPE_MXGEN_GMMU_ARGS}
+    COMMAND mxgen --model ga10f -o ${PROJECT_SOURCE_DIR}/src/isa/sm53/gen/ga10f.lisp ${XSPE_MXGEN_GA10F_ARGS}
+    COMMAND mxgen --qmd --model ga10f -o ${PROJECT_SOURCE_DIR}/src/isa/sm53/gen/qmd3.lisp ${XSPE_MXGEN_QMD3_ARGS}
+    COMMENT "Regenerating src/isa/sm53/gen/*.lisp from open-gpu-doc ${XSPE_OPEN_GPU_DOC_VERSION} and nvgpu ${XSPE_NVGPU_VERSION}"
     VERBATIM)

@@ -27,7 +27,7 @@
 ;;;;     ALLOC backs the handle with page-aligned guest memory; FREE gives a
 ;;;;     reference back and, with the last one and no GPU mapping of it,
 ;;;;     answers the memory and ends the handle; PARAM and GET_ID read it.
-;;;;   * /dev/nvhost-as-gpu: the GPU's address space (src/isa/maxwell/mmu.lisp)
+;;;;   * /dev/nvhost-as-gpu: the GPU's address space (src/isa/sm53/mmu.lisp)
 ;;;;     and its allocator, first fit in units of 64 KiB from 0x4_0000_0000
 ;;;;     (Eden's split) to the end of the 40 bits. ALLOC_SPACE and FREE_SPACE
 ;;;;     reserve and give back; MAP_BUFFER_EX maps a handle's memory (at the
@@ -38,7 +38,7 @@
 ;;;;     layout. Each piece of a mapping pins its handle: FREE of a mapped
 ;;;;     handle answers no memory, and the handle ends with its last piece.
 ;;;;
-;;;; The GA10F's (the Switch 2's GPU model, src/isa/maxwell/model/ga10f.lisp:
+;;;; The GA10F's (the Switch 2's GPU model, src/isa/sm53/model/ga10f.lisp:
 ;;;; its feature :guest-va): a memory pool with storage has its storage's
 ;;;; CPU address as its GPU address ([SCARLETNX] docs/platforms/nx/ounce.md),
 ;;;; so the GPU addresses below the end of the guest's address space are

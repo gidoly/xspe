@@ -1,8 +1,15 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# SM53: NVIDIA Maxwell shaders
+# SM53: NVIDIA Maxwell/Ampere GPU (GM20B, GA10F) and SM53 shaders
+
+Package `ISA.SM53`. This ISA describes both the Switch's GPU (GM20B, and
+GA10F as a model) as its host sees it — GPFIFO entries, pushbuffers, the
+GPU's address space, host1x syncpoints, channels, the puller and engines —
+and its SM53 shader ISA (64-bit instruction words, one warp of 32 lanes).
+
+## Shaders (SM53)
 
 The Switch's GPU (GM20B) runs SM53 shaders: 64-bit instruction words, one
-warp of 32 lanes here (no textures yet). Each lane has its own pc and its
+warp of 32 lanes here. Each lane has its own pc and its
 own reconvergence stack; the warp step joins the lanes that diverged
 (state.lisp, exec.lisp). See
 [docs/a64-from-sail.md](../../../docs/a64-from-sail.md) for how the
@@ -85,3 +92,287 @@ The ISA's own helpers (their meaning is Maxwell's): `int-add`,
 `b-imm`, `ldg-address`, `shared-address`, `mul-word`, `imad-body`,
 `xmad-half`, `xmad-body`, `lea-lo`, `lea-hi`, `shf-body`, `prmt-byte`,
 `i2i-sat`.
+
+## The GPU host interface, channels and engines (Maxwell / Ampere)
+
+The CPU gives the GPU work through channels: it writes GPFIFO entries, each
+the GPU address and the length of a segment of a pushbuffer, and the GPU's
+host unit reads the segments' words: command headers and their data, each a
+method call. A call below 0x40 is the puller's own (bind a class to a
+subchannel, semaphores, syncpoints); the others go to the engine bound to
+the call's subchannel. The GPU reads and writes memory through its own
+address space. The 3D engine's macros run on the model's macro unit
+(`src/isa/mme`, the GM20B's, or `src/isa/mme2`, the GA10F's Turing unit).
+
+Nothing here is Horizon's: nvdrv (`src/sys/horizon/service/nvdrv.lisp`)
+maps the address space, opens the channels and submits the jobs for the
+program, as a program's own nvgpu calls would in lle mode. The syncpoints
+and the channels are the GPU device's, here, and nvdrv keeps no syncpoint
+state (the maintainer's answer to question 2 of PR #221).
+
+### The GPU models
+
+The build loads one GPU model (`XSPE_SM53_MODEL`, a core `defmodel` in
+`model/<name>.lisp`, `:isa sm53`, `:role :gpu`): `gm20b`, the
+Switch's, by default, or `ga10f`, the Switch 2's Ampere, which
+`src/sys/ounce/machine.cmake` sets (question 5 of the Switch 2 plan, answer
+a). A model names its class tables (`:methods`, `gen/methods.lisp` or
+`gen/ga10f.lisp`), its launch descriptor (`:qmd`, `gen/qmd.lisp`, QMD 1.7,
+or `gen/qmd3.lisp`, QMD 3.0), the 3D engine's macro unit (`:macro`,
+`macro-mme.lisp` on `src/isa/mme` or `macro-mme2.lisp` on `src/isa/mme2`;
+the machine loads that ISA before this one, and `files.cmake` stops the
+configure step when it does not), its GPFIFO class and its features
+(`:pcas2`, `:tsg`, `:guest-va`). The other files are every model's. Code
+that differs by model chooses at build time with `mx-model-case`,
+`mx-model-has` and `mx-model-value` (`host.lisp`), with no test at run
+time. The class numbers come from the loaded tables (`+class-3d+`,
+`+class-compute+`, `+class-i2m+`, `+class-2d+`, `+class-dma+`); the low
+bytes of each model's classes are the same, so the dispatch by the low
+byte is every model's.
+
+What the GA10F changes here: the 3D program addresses
+(SET_PIPELINE_PROGRAM_ADDRESS_A/B, no program region), the vertex stream
+and index buffer sizes (SIZE_A/B, not a limit) in `draw.lisp`; the
+launch's program address and constant buffer sizes from QMD 3.0, and
+SEND_SIGNALING_PCAS2_B with its dependence counter in `compute.lisp`;
+the macros on the Turing unit, with its data RAM, the MME DMA methods
+and the barrier of MME_DMA_READ_FIFOED (`macro-mme2.lisp`).
+nvdrv (src/sys/horizon/service) answers with the model's classes and
+its characteristics, and opens the TSG device under `:tsg`.
+
+| File | What |
+|---|---|
+| `package.lisp` | `ISA.SM53` |
+| `host.lisp` | GPFIFO entries, command headers and their modes, the classes, the puller's methods, `mx-model-case` / `-has` / `-value` |
+| `params.lisp` | the bounds the build fixes: the GPU maps 2 views of the 4 GiB of DRAM at one time, so its page tables cover 8 GiB |
+| `gen/gmmu.lisp` | the GM20B GMMU's PDE and PTE fields, from nvgpu's `hw_gmmu_gm20b.h` (tools/mxgen `--gmmu`, [NVGPU]) |
+| `mmu.lisp` | the GPU's address space on core's page tables (`src/core/pt.lisp`): 40 bits, the GM20B's two levels with the 64 KiB or 128 KiB big page that ALLOC_AS_EX picks, the fine form (the GM20B's words, nouveau's, with the permission checks) or the sparse form (hle); map, unmap (all, or one buffer's own pages), set the kind, translate |
+| `syncpt.lisp` | the host1x syncpoints (256): their values and promised maxima; the channels' numbers (20 to 127), each the id of its syncpoint |
+| `puller.lisp` | the channels' state, the job queue, the pushbuffer decoder, the puller's methods and waits, `maxwell-run` |
+| `gob.lisp` | the block linear layout: a GOB's offsets, blocks, a byte's offset in a surface (`mx-bl-offset`) and a surface's bytes (`mx-bl-size`); lane functions, so the presenter's detile shader is written from them |
+| `fmtgfx.lisp` | the colour, depth, vertex and texture formats as the core's texel formats (`deftexfmt`), their words read from the header's names, and the lookups from the registers' codes to them |
+| `fmtdef.lisp`, `gen/formats.lisp`, `format.lisp` | the formats of a texture header, a colour target and the depth target, each with its block (texels across and down, bits), generated by `tools/mxgen --formats`; the lookups by code at run time (`mx-tex-bytes` and its kin), a texture's row bytes and block rows |
+| `regs.lisp` | each engine's register file for each channel, the macro memory, the upload state: fixed arrays |
+| `defmx.lisp` | the class tables (`define-mx-class`, `mxr`, `mxf`, `mxv`), `defmethod-mx` and `define-mx-unrun`: the method table at build time; `define-mx-dispatch`; the counts |
+| `model/gm20b.lisp`, `model/ga10f.lisp` | the GPU models: each one's tables, GPFIFO class and features (above) |
+| `gen/ga10f.lisp`, `gen/qmd3.lisp` | the GA10F's class tables and its launch descriptor (QMD version 3.0), from the Ampere headers: generated by `tools/mxgen --model ga10f`, committed |
+| `gen/qmd.lisp` | the compute class's launch descriptor (QMD version 1.7): each field's bits and values, generated by `tools/mxgen --qmd`, committed; `mxq` reads a field |
+| `gen/tex.lisp` | the texture header (TIC: block linear, pitch and one-D buffer forms) and the sampler (TSC): each field's bits and values, generated by `tools/mxgen --tex` from `clb197tex.h`, committed; `mxt` reads a field |
+| `gen/sph.lisp` | the shader program header (SPH) of type 1 (the vertex, tessellation and geometry programs) and type 2 (the pixel programs): each field's bits and values, generated by `tools/mxgen --sph` from `cla097sph.h` and `clc797sph.h`, committed; `mxs` reads a field |
+| `sph.lisp` | the attribute words a header's IMAP and OMAP name (`mx-sph-input`, `mx-sph-output`), and the header of a dual vertex program (`mx-sph-dual`, unverified) |
+| `tic.lisp` | a texture header and a sampler as the abstract state's texture and sampler units (`mx-tic-texture`, `mx-tsc-sampler`), and both from a channel's pools by a handle (`mx-derive-texture`); the forms and fields the state has no place for, refused or said once |
+| `gen/methods.lisp` | each class's methods, their array strides, fields and named values: generated by `tools/mxgen` from NVIDIA's class headers ([OPENGPUDOC]), committed |
+| `upload.lisp` | the inline-to-memory upload that the 3D, compute and I2M classes share, to pitch or block linear memory |
+| `macro-mme.lisp`, `macro-mme2.lisp` | the model's macro unit: a call on `src/isa/mme` (the GM20B's: the hooks, the first parameter in register 1) or on `src/isa/mme2` (the GA10F's: the hooks, the data RAM of each channel, `SET_MME_DATA_RAM_ADDRESS`, `MME_DMA_READ`, `MME_DMA_SYNC`, the barrier of `MME_DMA_READ_FIFOED`); each defines `mx-macro-run`, `mx-macro-channel-reset` and `mx-macro-counts-reset` |
+| `m3d.lisp` | the 3D engine: the macro upload and calls (the parameters; the run is the model's macro unit's), the shadow RAM, the constant buffer upload, SYNC_INFO, and the registers a channel starts from (`mx-3d-reset`, ScarletNX's `reset_3d`) |
+| `cbuf.lisp` | the constant buffer bindings: `BIND_GROUP_CONSTANT_BUFFER` of the 5 groups binds the selected buffer to a slot (18 a group) or frees it; the abstract state's `constant-buffer` 18 s + k at each draw |
+| `draw.lisp` | the 3D draws and clears: the abstract graphics state (`src/core/gfx.lisp`) derived from a channel's registers at each one, then `gfx-draw` or `gfx-clear-masked` and the event `mx-event` (ScarletNX's `draw_state.c`); the render enable |
+| `blit.lisp` | the 2D engine's blit from memory, in guest memory: pitch and block linear surfaces, nearest sampled in exact 32.32 fixed point, the bytes copied, or each pixel converted through its canonical value by loads and stores declared at build time from the texel formats (ScarletNX's `fermi2d.c` and `fermi2d_ref.c`) |
+| `compute.lisp` | compute, the I2M class and the 2D engine: their uploads and what they do not do yet |
+| `dma.lisp` | the copy engine: pitch and block linear operands, one line through a block linear PTE kind, the remap, the completion semaphore |
+| `dispatch.lisp` | each class's dispatch, from the table; `maxwell-method` by the class's low byte |
+
+### The channels
+
+`(maxwell-channel-open)` opens a channel: the lowest free id from 20 to
+127, which is also its syncpoint's id (NVIDIA's stream library has room
+for 128 ids). `(maxwell-channel-close ch)` gives it back.
+`(maxwell-submit-begin ch n incs wait-id wait-val)` and
+`(maxwell-submit-entry e)` queue a job: N GPFIFO entries for channel CH, a
+syncpoint fence it waits for first, and INCS increments of syncpoint CH
+at its end. `(maxwell-run
+now)` runs the queue, at once and in order:
+
+* **One order per channel.** A job runs when no earlier job of its
+  channel is queued and its channel does not wait. Jobs of other
+  channels go past a channel that waits.
+* **Waits.** A semaphore acquire (equal, or a wrapping greater or equal),
+  a SYNCPOINTB wait and a job's fence park the channel, in the middle of
+  a header's data words if they come there. A run looks again at each
+  parked channel; a syncpoint increment (also one of a job's end, or of
+  the system) runs the queue again. A wait that nothing ends goes on
+  after 2 s of virtual time (`*mx-timeouts*`, said once), as ScarletNX's
+  does.
+* **Releases.** A semaphore release writes its payload (4 bytes), or 16
+  bytes: the payload, 0, and the GPU's timestamp `*maxwell-ticks*`, which
+  the system sets (nvdrv: the virtual time in ns times 384 / 625).
+* **Engines.** Each call above the puller's goes to `(maxwell-method ch
+  sub class method value last)` (`dispatch.lisp`), and from it to the
+  engine of the class's low byte (below). A test may define it again to
+  record the calls.
+* **Syncpoints** (`syncpt.lisp`): `maxwell-syncpt-read`,
+  `maxwell-syncpt-max`, `maxwell-syncpt-reached-p`, `maxwell-syncpt-incr`
+  (also the CPU's, through nvdrv, which then runs the queue, and the 3D
+  engine's SYNC_INFO) and `maxwell-syncpt-promise` (a fence's value).
+
+### The class tables
+
+The methods' numbers come from NVIDIA's class headers in open-gpu-doc
+([OPENGPUDOC], MIT): `tools/mxgen` writes each class's methods, with the
+strides of an array method and each field's bits and named values, as
+`define-mx-class` forms in `gen/methods.lisp`. The file is committed; a
+build reads it and needs no open-gpu-doc. With `-DXSPE_REGEN=ON` the build
+fetches the pinned open-gpu-doc (cpmfile `open-gpu-doc`), the target
+`maxwell_gen` writes the file again, and the test `maxwell_regen` checks
+it. The descriptions name each method, field and value
+(`(mxr :dma launch-dma)`, `(mxf :dma launch-dma remap-enable v)`,
+`(mxv :dma launch-dma semaphore-type release-one-word-semaphore)`); a
+name the header does not have stops the build. A method a program sends
+that the header leaves as a hole (the 3D engine's DRAW_TEXTURE registers,
+0x420 to 0x42B) is declared with `define-mx-extra`, with its source.
+
+### The engines
+
+The layout is fixed at build time: each of the 128 channels has its own
+register file for each engine (3D and compute 0x1000 registers, 2D
+0x400, copy 0x200, I2M 0x80), the 3D engine's shadow copy below 0xE00,
+0x2000 words of macro code and 0x80 macro starts, and 0x1FFF parameters
+for the macro that runs. Nothing is made at run time. A method writes its
+register, then runs what `defmethod-mx` gives for it, or is counted
+(`*mx-unrun*`) and named once if `define-mx-unrun` lists it. A method past
+an engine's registers is dropped (`*mx-past*`); a method to a subchannel
+with no known class is counted (`*mx-noclass*`).
+
+* **3D** (`0xB197`): the macro upload (0x45 to 0x48) and the calls of
+  0xE00 and up (even: the start and the first parameter; odd: one more
+  parameter), each run to its end on the macro unit when the call's last
+  word comes. A macro's sends go back into the 3D engine, past the
+  shadow RAM. The shadow RAM (0x49: track, replay, passthrough), firmware
+  call 4, the constant buffer upload (0x8E4 to 0x8F3, at 0x8E1 to 0x8E3),
+  the inline-to-memory upload (0x60 to 0x6D), SYNC_INFO (0xB2, bit 20
+  increments the syncpoint).
+* **3D draws and clears** (`draw.lisp`): BEGIN and END, the one-method
+  draws (0x485, 0x486, 0x5F9 to 0x5FE) and CLEAR_SURFACE (0x674). At each
+  one, the abstract graphics state is derived from the channel's 3D
+  registers (targets, viewports, scissors, raster, depth, stencil, alpha,
+  blend, vertex input, index buffer, the vertex and pixel programs) into
+  the one state `*mx-gfx*`; then the draw or the clear is an operation
+  of that state, and `(mx-event ch kind)` is called. It does nothing
+  here: a consumer defines it again (the Switch machine's
+  src/sys/nx/gpuvk.lisp: the presenter clears, and refuses the draws until
+  the programs are translated). Each draw is one
+  instance (BEGIN's FIRST and SUBSEQUENT count them); the render enable
+  (0x554 to 0x556, 0x651) holds a draw back (`*mx-render-off*`). The
+  colour, depth and vertex formats are texel formats (`fmtgfx.lisp`:
+  a `deftexfmt` for each format the header names, its words read from
+  the name), which `mx-color-texfmt`, `mx-zeta-texfmt` and
+  `mx-vertex-texfmt` find from the registers' codes.
+* **Compute** (`0xB1C0`, MAXWELL_COMPUTE_B) and the **I2M class**
+  (`0xA140`): the upload. SEND_SIGNALING_PCAS_B (0xAF) with SCHEDULE
+  reads the QMD at SEND_PCAS_A << 8 into a fixed array of 64 words and
+  gives the launch (the program's address, the grid and block, the
+  shared memory, the 8 constant buffers, the texture and sampler pools)
+  as the event `(mx-event ch 3)`. Nothing runs.
+* **2D** (`0x902D`, `blit.lisp`): PIXELS_FROM_MEMORY_SRC_Y0_INT (0x237)
+  blits the destination rectangle, cut to the destination surface, from
+  the source pixels its centres fall on (DU_DX, DV_DY, the corner or
+  centre origin), between pitch and block linear surfaces (a 2D array's
+  layer, a 3D surface's slice). The same format copies the bytes; two
+  formats that differ convert each pixel through its canonical value
+  (four single floats): a load for each source format and a store for
+  each destination format, declared at build time from `fmtgfx.lisp`'s
+  texel formats (`define-mx-blit-conversions`, with the core's
+  `texfmt-load-form` and `texfmt-store-form`).
+* **Copy** (`0xB0B5`): LAUNCH_DMA (0xC0) copies one line or many between
+  pitch linear operands, with signed pitches, and block linear operands
+  (a slice of a 2D array or a 3D surface, from an origin; lines past its
+  rows read 0 and are not written), with the remap (components, two
+  constants, a component kept), then writes its semaphore. One line
+  between a pitch and a block linear PTE kind walks the GOB rows, 64
+  bytes each. The copy goes element by element, backward when the
+  destination is above the source.
+* **Uploads** write each data word to memory when it comes, with no
+  buffer, at the line and the column it fills: pitch linear, or a block
+  linear surface's slice from an origin.
+
+### Not done yet (GPU host / engines)
+
+* 3D: the reports, the inline indices of a draw (the methods are
+  counted; their END draws the vertex range), program slots 0, 2, 3 and
+  4, vertex attributes 16 to 31, the textures, samplers and constant
+  buffers of a draw, a viewport swizzle other than the identity and -y,
+  a clear of a layer past 0 (each counted in `*mx-undrawn*` and said
+  once). A macro that would wait for a method that parks (none parks
+  yet) runs to its end.
+* Compute: the report semaphore (0x6C3); the program of a launch is
+  not run.
+* 2D: a blit from or to a format with no texel format (AY8, Y1_8X8;
+  `*mx-blits-unconverted*`, nothing written), the bilinear
+  filter (the nearest pixel is taken), operations other than SRC_COPY
+  (done as a copy).
+* A block linear operand of the copy engine or of an upload with a block
+  that the GM20B does not use (not one GOB wide, more than 32 GOBs high
+  or deep): refused, counted, said once (ScarletNX cuts it to 32).
+* The semaphore operations ACQ_AND and REDUCTION (counted in
+  `*mx-skipped*`, said once), as in ScarletNX.
+* The prefetch of an entry's words at the submission: each word is read
+  when the stream gets to it, as if each entry had SYNC.
+* A real page table: the runs translate as the GM20B's PDEs and PTEs
+  would, with no big pages and no sparse mappings of their own (nvdrv
+  keeps those).
+
+### Sources (GPU host / engines)
+
+* [SCARLETNX] `src/nx/gpu/texture/blocklinear.h`, `gpu.c` (`bl_x`,
+  `bl_yz`, `bl_offset`), `maxwell/gob.h` and
+  `docs/layers/gpu/blocklinear.md`: the block linear layout (`gob.lisp`),
+  ported from Eden's `src/video_core/textures/decoders.h` and
+  `decoders.cpp` (GPL-2.0-or-later).
+* [OPENGPUDOC] the class headers `clb197.h`, `clb1c0.h`, `cla140.h`,
+  `cl902d.h` and `clb0b5.h`: every method's number, fields and values
+  (`gen/methods.lisp`); `clb197tex.h` and `clb197.h`: the formats
+  (`gen/formats.lisp`).
+* [OPENGPUDOC] the Ampere headers `clc797.h`, `clc7c0.h`, `cla140.h`,
+  `cl902d.h` and `clc7b5.h` (`gen/ga10f.lisp`), `clc7c0qmd.h`
+  (`gen/qmd3.lisp`, QMDV03_00) and `clc76f.h` (the GPFIFO class); the
+  GA10F as their user is [SCARLETNX]'s (`docs/platforms/nx/ounce.md`,
+  `src/nx/hle/services/nvdrv.c`).
+* [VKXML] the blocks of the compressed formats (BC1 to BC7, ETC2, EAC,
+  ASTC), which `tools/mxgen` holds as a table.
+* [SCARLETNX] `src/nx/gpu/pushbuffer.h` and `gpu.c` (the decoder, the
+  puller's methods, the waits, the jobs), `src/nx/hle/services/nvdrv.c`
+  and `nvdrv.h` (the address space's runs), ported from Eden's
+  `src/video_core/dma_pusher.cpp`, `engines/puller.cpp` and
+  `memory_manager.h` (GPL-2.0-or-later); `tests/gpu_park.c`, whose cases
+  and values `maxwell_puller` repeats. The engines: `maxwell/engines.c`,
+  `maxwell3d.c`, `mme.c`, `compute.c`, `fermi2d.c`, `dma.c` and their
+  `*_regs.h`, `tests/support/dma_ref.c` (ported from Eden's
+  `src/video_core/engines/`, GPL-2.0-or-later). `maxwell_engines`
+  compares with a program that runs these files on the same words.
+* The field widths ScarletNX takes from NVIDIA's host class header
+  (`cla16f.h`, as `pushbuffer.h` says): the method's 12 bits, the
+  syncpoint's 12.
+
+### Tests (`tests/isa/sm53`)
+
+| Test | What |
+|---|---|
+| `maxwell_reset` | the 161 3D register words that are not 0 after a reset, the shadow RAM equal to them, the 2D depths 1 |
+| `maxwell_reset_scarletnx` | (`XSPE_REGEN` and a checkout) ScarletNX's `reset_3d`, taken from its `gpu.c`, gives `maxwell_reset_scarletnx.out`: the same words but the 8 colour write words, `#x11111111` there and the header's `#x1111` here |
+| `maxwell_engines` | the macro upload, 9 macros (the ALU, the carry, the bitfields, branches, delay slots, exits, sends to macro methods, a word that is no instruction), the three call modes, the shadow RAM, the three uploads, six copies, both releases and SYNC_INFO: the lines that ScarletNX's own engines print for the same words; then the timestamp, and what is not done (counted) |
+| `maxwell_draw3d` | two cases of register words (two targets, the depth target, two viewports, the raster and depth bias, two-sided stencil, per-target blend in both numberings, two streams and three attributes, the index buffer, two programs), 14 draws of each kind (instances, indexed, one-method, the topology override), three clears (the clear rectangle, scissor 0, viewport 0's clip), the render enable, and what has no place yet (counted, said once) |
+| `maxwell_draw3d_scarletnx` | (`XSPE_REGEN`, `XSPE_SCARLETNX_DIR`) `dsref.c` runs ScarletNX's `draw_state.c` on the same words (over its `reset_3d`) and prints the first state block of `maxwell_draw3d.out` but its `x` lines |
+| `maxwell_launch` | a QMD with a program offset, a 40 x 3 x 2 grid of 64 x 4 x 2 blocks, shared memory and three of eight constant buffers, the pools and the bindless bank: the launch event; then a write without SCHEDULE, a grid width past 31 bits and pool words past their fields |
+| `maxwell_launch_scarletnx` | (`XSPE_REGEN`, `XSPE_SCARLETNX_DIR`) `cxref.c` runs ScarletNX's `mx_dispatch_state` on the same words: the lines of `maxwell_launch.out` before `kit:` |
+| `maxwell_qmd_regen` | (`XSPE_REGEN`) `gen/qmd.lisp` against a fresh run of `tools/mxgen --qmd` |
+| `maxwell_tex` | ten pairs of a texture header and a sampler: block linear 2D sRGB with mipmaps, pitch RG16F with a swizzle and a border colour, block linear 3D with GOBs in depth, a DXT1 cube, a depth texture with a compare; then an array, the one-D buffer form, mixed data types, ETC2 and a multisampled header refused; the fields, then the units of the abstract state, then two through a channel's pools |
+| `maxwell_tex_scarletnx` | (`XSPE_REGEN`, `XSPE_SCARLETNX_DIR`) `txref.c` runs ScarletNX's `tic_decode` and `tsc_decode` (`descriptor.h`) on the same words: the lines of `maxwell_tex.out` before `kit:` |
+| `maxwell_detile_scarletnx` | (`XSPE_REGEN`, `XSPE_SCARLETNX_DIR`, clang++) `dtref.cpp` runs ScarletNX's `blocklinear.glsl` on the CPU over the two surfaces of `present_mxdetile` (the detile shader that `src/present/detile.lisp` writes from `mx-bl-offset`, on the device): the same bytes and digests |
+| `maxwell_tex_regen` | (`XSPE_REGEN`) `gen/tex.lisp` against a fresh run of `tools/mxgen --tex` |
+| `maxwell_sph` | the fields of our own headers of both types, the attribute words their maps name, a dual vertex program's header |
+| `maxwell_sph_regen` | (`XSPE_REGEN`) `gen/sph.lisp` against a fresh run of `tools/mxgen --sph` |
+| `maxwell_blit2d` | seven blits: pitch to pitch, scaled with the corner origin and a rectangle cut at the left, pitch to a block linear 2D array's layer, block linear to a 3D surface's slice at half size, RGBA32F to RGBA16F, R32F to RG16F, RGBX16F to RGBA32F; then A8B8G8R8 to A8R8G8B8, a step refused, the bilinear filter, RGBA32F to A8B8G8R8, A8B8G8R8 to R5G6B5, X8R8G8B8, O8R8G8B8, X8B8G8R8 to A8B8G8R8, and AY8 refused |
+| `maxwell_rtvk` | each colour, depth and vertex format's texel format and its Vulkan plan, against ScarletNX's `rt_format` and `vk_zt_format` |
+| `maxwell_blit2d_scarletnx` | (`XSPE_REGEN`, `XSPE_SCARLETNX_DIR`) `f2ref.c` runs ScarletNX's `fermi2d.c`, with `fermi2d_ref.c` as the renderer, on the same words: the lines of `maxwell_blit2d.out` before `kit:` |
+| `maxwell_blcopy` | an upload to a 2D array's slice from an origin, a copy from pitch to block linear with the remap, the way back past the surface's rows, block linear to a 3D surface's slice with the remap and a constant, one line to a block linear PTE kind and back; then two blocks refused |
+| `maxwell_blcopy_scarletnx` | (`XSPE_REGEN`, `XSPE_SCARLETNX_DIR`) `bxref.c` runs ScarletNX's inline-to-memory engine (`gpu.c`) and the decode of a launch (`dma.c`) with `dma_ref.c` as the renderer on the same words: the lines of `maxwell_blcopy.out` before `kit:` |
+| `maxwell_blocklinear` | a GOB's offsets, and the offsets and sizes of 400 random surfaces (100 past 4 GiB): the lines of `blref.c`, which runs ScarletNX's `blocklinear.h` and `gpu.c`'s `bl_offset` |
+| `lower_maxwell_gob` | the same cases lowered to C: the same lines |
+| `maxwell_blocklinear_scarletnx` | (`XSPE_REGEN`, `XSPE_SCARLETNX_DIR`) builds `blref.c` on the checkout and compares its lines with `maxwell_blocklinear`'s golden file |
+| `maxwell_formats` | each format's block through the run-time lookups, against the sizes ScarletNX's `vk/format.c` gives the same codes: 116 of 116 agree; the codes ScarletNX does not size are listed |
+| `maxwell_formats_regen` | (`XSPE_REGEN`) `gen/formats.lisp` against a fresh run of `tools/mxgen --formats` |
+| `maxwell_regen` | (`XSPE_REGEN`) `gen/methods.lisp` against a fresh run of `tools/mxgen` on the pinned open-gpu-doc |
+| `maxwell_ga10f_regen`, `maxwell_qmd3_regen` | (`XSPE_REGEN`) `gen/ga10f.lisp` and `gen/qmd3.lisp` against a fresh run of `tools/mxgen --model ga10f` |
+| `maxwell_macro2` | (the model ga10f) the Turing macro unit through the 3D engine: the upload and the calls, the data RAM with `MME_DMA_READ`, `MME_DMA_SYNC` and STATE, the barrier of `MME_DMA_READ_FIFOED` (Mesa's `dma_read_fifoed`), a send past 0xFFF, a parameter past the last, the data RAM at a reset; each result worked out by hand |
+| `maxwell_qmd3` | (the model ga10f) the classes and the PCAS2 methods; a QMD 3.0 launch, the same as `maxwell_launch`'s first; the dependence counter down and up, at its ends refused and counted; an action not described |
+| `maxwell_puller` | gpu_park.c's cases: a release on one channel ends an acquire on another, an equal acquire the CPU's write ends, an acquire already met, a job's fence, a syncpoint wait in the middle of a batch; then SYNCPOINTB increments, a job's increments, a 16-byte release, the 2 s timeout, each header mode, a channel closed with a job queued, and the address space's map, own unmap and kinds |

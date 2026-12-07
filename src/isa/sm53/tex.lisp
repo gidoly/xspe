@@ -5,7 +5,7 @@
 ;;;; word OFFSET of the bound handles TH (state.lisp: c[tex-bank][4 offset],
 ;;;; the constant buffer the draw names). The handle's bits 19:0 are a
 ;;;; texture header's index and bits 31:20 a sampler's
-;;;; (src/isa/maxwell/tex.lisp). The sample itself is the core's
+;;;; (src/isa/sm53/tic.lisp). The sample itself is the core's
 ;;;; (src/core/shade.lisp): SHADE-TEX-SAMPLE, -FETCH and -GATHER give one
 ;;;; component's bits each. So the bodies only read the coordinates from
 ;;;; the registers and route the components to the registers, as the

@@ -7,7 +7,7 @@
 ;;;; the requests and makes the dispatch from these bodies.
 
 (defpackage :sys.horizon.service
-  (:use :cl :core :lib :isa.a64 :isa.maxwell :sys.horizon :sched :sys.horizon.kernel :sys.horizon.ipc
+  (:use :cl :core :lib :isa.a64 :isa.sm53 :sys.horizon :sched :sys.horizon.kernel :sys.horizon.ipc
         :sys.horizon.fs)
   (:export
     ;; the results (sm.lisp, set.lisp)

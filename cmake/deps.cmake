@@ -2,7 +2,7 @@
 # Dependencies, pinned in cpmfile.json and fetched through cmake/cpmutil.
 # A normal build needs none of them: what is derived from them (the Lisp of
 # src/isa/spirv/gen, src/isa/x86/gen, src/isa/vk/gen, src/isa/dx12/gen, src/isa/rv64/gen, src/isa/mips/gen, src/isa/m68k/gen,
-# src/isa/maxwell/gen, src/isa/gcdsp/gen, src/isa/r700/gen, src/isa/sm83/gen) is in the tree. XSPE_REGEN fetches the inputs so
+# src/isa/sm53/gen, src/isa/gcdsp/gen, src/isa/r700/gen, src/isa/sm83/gen) is in the tree. XSPE_REGEN fetches the inputs so
 # the generators and their regeneration tests can run.
 include_guard(GLOBAL)
 option(XSPE_REGEN "Fetch generator inputs (SPIR-V grammar, Intel SDM, Vulkan registry and profiles, DirectX-Headers, riscv-opcodes, open-gpu-doc, nvgpu, binutils, the GameCube DSP manual, AMD's R700 guide, gb-opcodes) and test the generated Lisp" OFF)
@@ -212,11 +212,11 @@ if(XSPE_REGEN)
     set(XSPE_GB_OPCODES_VERSION "commit ${xspe_gbop_version}" CACHE INTERNAL "the gb-opcodes commit read")
     message(STATUS "gb-opcodes: ${XSPE_GB_OPCODES}")
 
-    # the Maxwell GPU's class tables (src/isa/maxwell/gen, tools/mxgen): NVIDIA's class headers (MIT)
+    # the Maxwell GPU's class tables (src/isa/sm53/gen, tools/mxgen): NVIDIA's class headers (MIT)
     AddJsonPackage(NAME open-gpu-doc DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)
     set(XSPE_OPEN_GPU_DOC_DIR "${open-gpu-doc_SOURCE_DIR}" CACHE INTERNAL "open-gpu-doc")
     message(STATUS "open-gpu-doc: ${XSPE_OPEN_GPU_DOC_DIR}")
-    # the GM20B GMMU's entries (src/isa/maxwell/gen/gmmu.lisp, tools/mxgen --gmmu): nvgpu's hw_gmmu_gm20b.h
+    # the GM20B GMMU's entries (src/isa/sm53/gen/gmmu.lisp, tools/mxgen --gmmu): nvgpu's hw_gmmu_gm20b.h
     AddJsonPackage(NAME nvgpu DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)
     set(XSPE_NVGPU_DIR "${nvgpu_SOURCE_DIR}" CACHE INTERNAL "nvgpu")
     message(STATUS "nvgpu: ${XSPE_NVGPU_DIR}")

@@ -1,0 +1,279 @@
+;;;; tic.lisp - the texture headers (TIC) and samplers (TSC) as the abstract state's textures and samplers.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; A texture is a header of 8 words in the texture header pool, a sampler
+;;;; 8 words in the sampler pool (the 3D engine's SET_TEX_HEADER_POOL_A to _C
+;;;; and SET_TEX_SAMPLER_POOL_A to _C: the GPU address and the largest
+;;;; index). Their fields are those of NVIDIA's header ([OPENGPUDOC]
+;;;; clb197tex.h, gen/tex.lisp: TEXHEAD_BL_, TEXHEAD_PITCH_, TEXHEAD_1D_ and
+;;;; TEXSAMP), read by name with MXT. HEADER_VERSION (bits 87:85, the same
+;;;; in every form) selects the form of words 1 to 7.
+;;;;
+;;;;   (mx-tic-texture gfx u tic)   unit U of the abstract state (TEXTURE U)
+;;;;                                from the header's 8 words TIC -> 1, or 0
+;;;;                                when the header is refused (the unit is
+;;;;                                then off, the reason counted and said once)
+;;;;   (mx-tsc-sampler gfx u tsc)   SAMPLER U from the sampler's 8 words
+;;;;   (mx-derive-texture ch u handle)
+;;;;                                both from the pools of channel CH: HANDLE's
+;;;;                                header (bits 19:0) and sampler (bits 31:20,
+;;;;                                or the header's index with SET_SAMPLER_BINDING
+;;;;                                VIA_HEADER_BINDING), as a program's texture
+;;;;                                instruction gives it. Which handles a draw
+;;;;                                reads is its programs' to say (step 9): a
+;;;;                                caller gives them
+;;;;
+;;;; The header, as TEXTURE U:
+;;;;
+;;;;   FORMAT    COMPONENTS and R_DATA_TYPE through fmtgfx.lisp's texture
+;;;;             formats (MX-TEXTURE-TEXFMT). G, B and A's types must be R's,
+;;;;             but for a depth or block-compressed format
+;;;;   ADDRESS   the form's address fields: block linear bits 47:9, pitch 47:5
+;;;;   LAYOUT    block linear: BLOCK-LINEAR with TILE-MODE GOBS_PER_BLOCK_HEIGHT
+;;;;             in bits 3:0 and _DEPTH in 7:4 (gob.lisp), PITCH the row's
+;;;;             bytes (the width times the format's bytes); pitch: LINEAR,
+;;;;             PITCH from PITCH_BITS20TO5
+;;;;   WIDTH, HEIGHT, DEPTH  the fields plus one; LEVELS MAX_MIP_LEVEL plus one
+;;;;             (TWO_D_NO_MIPMAP: one)
+;;;;   KIND      ONE_D and TWO_D (and TWO_D_NO_MIPMAP) d2, THREE_D d3, CUBEMAP
+;;;;             cube; a sampler with DEPTH_COMPARE makes them d2-shadow and
+;;;;             cube-shadow
+;;;;   SWIZZLE   X_SOURCE to W_SOURCE: IN_R to IN_A the format's channels,
+;;;;             IN_ZERO zero, IN_ONE_INT and IN_ONE_FLOAT one
+;;;;   SRGB      S_R_G_B_CONVERSION: R, G and B (bits 0 to 2)
+;;;;   UNNORMALIZED  NORMALIZED_COORDS clear, or the sampler's
+;;;;             FLOAT_COORD_NORMALIZATION FORCE_UNNORMALIZED_COORDS
+;;;;
+;;;; Refused (the unit off, counted in *MX-TEX-REFUSED*, each reason said
+;;;; once): the one-D buffer form and the colour key forms (HEADER_VERSION 0,
+;;;; 1 and 4), the array types and buffers (ONE_D_ARRAY, TWO_D_ARRAY,
+;;;; ONE_D_BUFFER, CUBEMAP_ARRAY: the abstract state has no layers for a
+;;;; texture yet), a format with no description, data types that differ, a
+;;;; multisampled header, and an index past the pool's largest.
+;;;;
+;;;; The sampler, as SAMPLER U: ADDRESS_U, _V and _P (WRAP repeat, MIRROR
+;;;; mirrored-repeat, CLAMP_TO_EDGE, BORDER clamp-to-border, CLAMP_OGL GL's
+;;;; clamp, the MIRROR_ONCE three); DEPTH_COMPARE and its function;
+;;;; MAG_FILTER, MIN_FILTER (MIN_ANISO linear) and MIP_FILTER (MIP_NONE: no
+;;;; mipmap); MIP_LOD_BIAS a signed 5.8 number, MIN_ and MAX_LOD_CLAMP 4.8;
+;;;; MAX_ANISOTROPY's ratio; the border colour's four floats (words 4 to
+;;;; 7). Not in the abstract state (said once, the sampler kept without
+;;;; it): a REDUCTION_FILTER other than RED_NONE, the VCAA magnification
+;;;; filters (linear here), the sRGB border colour fields.
+;;;;
+;;;; ScarletNX's tic_decode and tsc_decode (src/nx/gpu/texture/descriptor.h
+;;;; [SCARLETNX]) read the same words; tests/isa/sm53/txref.c prints
+;;;; theirs for the words of tests/isa/sm53/tic.lisp. They differ where
+;;;; ScarletNX takes a whole word: the address of a block linear header
+;;;; (word 1 whole, here bits 31:9) and the magnification filter (2 bits,
+;;;; here the header's 3).
+
+(in-package :isa.sm53)
+
+(declaim (type (simple-array (unsigned-byte 32) (8)) *mx-tic* *mx-tsc*)
+         (type (unsigned-byte 64) *mx-tex-refused* *mx-tex-derived*))
+(defparameter *mx-tic* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-tsc* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-tex-refused* 0)       ; texture units refused (the reasons above)
+(defparameter *mx-tex-derived* 0)       ; texture units derived
+
+(defun mx-tex-refuse (gfx u why)
+  "unit U off: a header refused for reason WHY, counted and said once -> 0"
+  (declare (type gfx gfx) (type (unsigned-byte 32) u) (type (unsigned-byte 8) why))
+  (setf (gs texture u enable) 0)
+  (setq *mx-tex-refused* (+ *mx-tex-refused* 1))
+  (when (mx-say-once (+ 48 why))
+    (case why
+      (0 (say 0 "maxwell: a texture header of the one-D buffer or a colour key form is refused (counted)"))
+      (1 (say 0 "maxwell: an array or buffer texture is refused: the abstract state has no texture layers (counted)"))
+      (2 (say 0 "maxwell: a texture of a format with no description (fmtgfx.lisp) is refused (counted)"))
+      (3 (say 0 "maxwell: a texture whose components' data types differ is refused (counted)"))
+      (4 (say 0 "maxwell: a multisampled texture is refused (counted)"))
+      (otherwise (say 0 "maxwell: a texture or sampler index past its pool's largest is refused (counted)"))))
+  0)
+
+(defun mx-tsc-note (why)
+  "a sampler field the abstract state does not hold: said once"
+  (declare (type (unsigned-byte 8) why))
+  (when (mx-say-once (+ 54 why))
+    (if (= why 0)
+        (say 0 "maxwell: a sampler's reduction filter (minimum, maximum) is not in the abstract state: averaged")
+        (say 0 "maxwell: a sampler's VCAA magnification filter is not in the abstract state: linear")))
+  nil)
+
+(defun mx-tic-swizzle (v)
+  "a header's X_SOURCE (the same values for each component) as a component swizzle"
+  (declare (type (unsigned-byte 32) v))
+  (cond ((= v (mxtv :tic-bl x-source in-r)) (gfx-code component-swizzle r))
+        ((= v (mxtv :tic-bl x-source in-g)) (gfx-code component-swizzle g))
+        ((= v (mxtv :tic-bl x-source in-b)) (gfx-code component-swizzle b))
+        ((= v (mxtv :tic-bl x-source in-a)) (gfx-code component-swizzle a))
+        ((or (= v (mxtv :tic-bl x-source in-one-int)) (= v (mxtv :tic-bl x-source in-one-float)))
+         (gfx-code component-swizzle one))
+        (t (gfx-code component-swizzle zero))))
+
+(defun mx-tic-any-type-p (comps)
+  "is COMPONENTS a depth, stencil or block-compressed format, described whatever the data types (fmtgfx.lisp)?"
+  (declare (type (unsigned-byte 32) comps))
+  (let ((c (mx-texture-texfmt comps)))
+    (declare (type (unsigned-byte 32) c))
+    (and (/= c 0) (= c (mx-texture-texfmt (logior comps (ash 7 7)))) (= c (mx-texture-texfmt (logior comps (ash 4 7)))))))
+
+(defun mx-tic-texture (gfx u tic)
+  "unit U of GFX from the texture header TIC -> 1, or 0 (refused: the unit off)"
+  (declare (type gfx gfx) (type (unsigned-byte 32) u) (type (simple-array (unsigned-byte 32) (8)) tic))
+  (let* ((version (mxt :tic-bl tic header-version))
+         (bl (= version (mxtv :tic-bl header-version select-blocklinear)))
+         (type (mxt :tic-bl tic texture-type))
+         (comps (mxt :tic-bl tic components))
+         (rt (mxt :tic-bl tic r-data-type))
+         (code (mx-texture-texfmt (logior comps (ash rt 7)))))
+    (declare (type (unsigned-byte 32) version type comps rt code))
+    (cond
+      ((not (or bl (= version (mxtv :tic-bl header-version select-pitch)))) (mx-tex-refuse gfx u 0))
+      ((not (or (= type (mxtv :tic-bl texture-type one-d)) (= type (mxtv :tic-bl texture-type two-d))
+                (= type (mxtv :tic-bl texture-type two-d-no-mipmap)) (= type (mxtv :tic-bl texture-type three-d))
+                (= type (mxtv :tic-bl texture-type cubemap))))
+       (mx-tex-refuse gfx u 1))
+      ((= code 0) (mx-tex-refuse gfx u 2))
+      ((and (not (mx-tic-any-type-p comps))
+            (not (and (= (mxt :tic-bl tic g-data-type) rt) (= (mxt :tic-bl tic b-data-type) rt)
+                      (= (mxt :tic-bl tic a-data-type) rt))))
+       (mx-tex-refuse gfx u 3))
+      ((and bl (/= (mxt :tic-bl tic multi-sample-count) (mxtv :tic-bl multi-sample-count mode-1x1)))
+       (mx-tex-refuse gfx u 4))
+      (t
+       (let ((width (+ 1 (mxt :tic-bl tic width-minus-one))))
+         (declare (type (unsigned-byte 32) width))
+         (setf (gs texture u enable) 1
+               (gs texture u kind) (cond ((= type (mxtv :tic-bl texture-type three-d)) (gfx-code texture-kind d3))
+                                         ((= type (mxtv :tic-bl texture-type cubemap)) (gfx-code texture-kind cube))
+                                         (t (gfx-code texture-kind d2)))
+               (gs texture u format) code
+               (gs texture u address) (if bl
+                                          (logior (ash (mxt :tic-bl tic address-bits47to32) 32)
+                                                  (ash (mxt :tic-bl tic address-bits31to9) 9))
+                                          (logior (ash (mxt :tic-pitch tic address-bits47to32) 32)
+                                                  (ash (mxt :tic-pitch tic address-bits31to5) 5)))
+               (gs texture u layout) (if bl (gfx-code texture-layout block-linear) (gfx-code texture-layout linear))
+               (gs texture u tile-mode) (if bl
+                                            (logior (mxt :tic-bl tic gobs-per-block-height)
+                                                    (ash (mxt :tic-bl tic gobs-per-block-depth) 4))
+                                            0)
+               (gs texture u pitch) (if bl
+                                        (mx-tex-row-bytes comps width)
+                                        (ash (mxt :tic-pitch tic pitch-bits20to5) 5))
+               (gs texture u width) width
+               (gs texture u height) (+ 1 (mxt :tic-bl tic height-minus-one))
+               (gs texture u depth) (if (= type (mxtv :tic-bl texture-type three-d))
+                                        (+ 1 (mxt :tic-bl tic depth-minus-one))
+                                        1)
+               (gs texture u levels) (if (= type (mxtv :tic-bl texture-type two-d-no-mipmap))
+                                         1
+                                         (+ 1 (mxt :tic-bl tic max-mip-level)))
+               (gs texture u swizzle-r) (mx-tic-swizzle (mxt :tic-bl tic x-source))
+               (gs texture u swizzle-g) (mx-tic-swizzle (mxt :tic-bl tic y-source))
+               (gs texture u swizzle-b) (mx-tic-swizzle (mxt :tic-bl tic z-source))
+               (gs texture u swizzle-a) (mx-tic-swizzle (mxt :tic-bl tic w-source))
+               (gs texture u srgb) (if (= (mxt :tic-bl tic s-r-g-b-conversion) 1) 7 0)
+               (gs texture u unnormalized) (if (= (mxt :tic-bl tic normalized-coords) 1) 0 1))
+         (setq *mx-tex-derived* (+ *mx-tex-derived* 1))
+         1)))))
+
+(defun mx-tsc-address (v)
+  "an ADDRESS_U (V, P: the same values) as an address mode"
+  (declare (type (unsigned-byte 32) v))
+  (cond ((= v (mxtv :tsc address-u mirror)) (gfx-code address-mode mirrored-repeat))
+        ((= v (mxtv :tsc address-u clamp-to-edge)) (gfx-code address-mode clamp-to-edge))
+        ((= v (mxtv :tsc address-u border)) (gfx-code address-mode clamp-to-border))
+        ((= v (mxtv :tsc address-u clamp-ogl)) (gfx-code address-mode clamp))
+        ((= v (mxtv :tsc address-u mirror-once-clamp-to-edge)) (gfx-code address-mode mirror-clamp-to-edge))
+        ((= v (mxtv :tsc address-u mirror-once-border)) (gfx-code address-mode mirror-once-clamp-to-border))
+        ((= v (mxtv :tsc address-u mirror-once-clamp-ogl)) (gfx-code address-mode mirror-once-clamp))
+        (t (gfx-code address-mode repeat))))
+
+(defun mx-tsc-compare (v)
+  "a DEPTH_COMPARE_FUNC as a compare operation (ZC_NEVER to ZC_ALWAYS: Vulkan's order)"
+  (declare (type (unsigned-byte 32) v))
+  (cond ((= v (mxtv :tsc depth-compare-func zc-less)) (gfx-code compare-op less))
+        ((= v (mxtv :tsc depth-compare-func zc-equal)) (gfx-code compare-op equal))
+        ((= v (mxtv :tsc depth-compare-func zc-lequal)) (gfx-code compare-op less-or-equal))
+        ((= v (mxtv :tsc depth-compare-func zc-greater)) (gfx-code compare-op greater))
+        ((= v (mxtv :tsc depth-compare-func zc-notequal)) (gfx-code compare-op not-equal))
+        ((= v (mxtv :tsc depth-compare-func zc-gequal)) (gfx-code compare-op greater-or-equal))
+        ((= v (mxtv :tsc depth-compare-func zc-always)) (gfx-code compare-op always))
+        (t (gfx-code compare-op never))))
+
+(defun mx-tsc-anisotropy (v)
+  "MAX_ANISOTROPY's ratio"
+  (declare (type (unsigned-byte 32) v))
+  (case v (0 1.0) (1 2.0) (2 4.0) (3 6.0) (4 8.0) (5 10.0) (6 12.0) (otherwise 16.0)))
+
+
+(defun mx-tsc-sampler (gfx u tsc)
+  "sampler U of GFX from the sampler's words TSC"
+  (declare (type gfx gfx) (type (unsigned-byte 32) u) (type (simple-array (unsigned-byte 32) (8)) tsc))
+  (let ((mag (mxt :tsc tsc mag-filter)) (mip (mxt :tsc tsc mip-filter)))
+    (declare (type (unsigned-byte 32) mag mip))
+    (when (/= (mxt :tsc tsc reduction-filter) (mxtv :tsc reduction-filter red-none)) (mx-tsc-note 0))
+    (when (or (= mag (mxtv :tsc mag-filter vcaa-4-tap)) (= mag (mxtv :tsc mag-filter vcaa-8-tap))) (mx-tsc-note 1))
+    (setf (gs sampler u address-u) (mx-tsc-address (mxt :tsc tsc address-u))
+          (gs sampler u address-v) (mx-tsc-address (mxt :tsc tsc address-v))
+          (gs sampler u address-w) (mx-tsc-address (mxt :tsc tsc address-p))
+          (gs sampler u compare-enable) (mxt :tsc tsc depth-compare)
+          (gs sampler u compare) (mx-tsc-compare (mxt :tsc tsc depth-compare-func))
+          (gs sampler u mag-filter) (if (= mag (mxtv :tsc mag-filter mag-point))
+                                        (gfx-code filter nearest)
+                                        (gfx-code filter linear))
+          (gs sampler u min-filter) (if (= (mxt :tsc tsc min-filter) (mxtv :tsc min-filter min-point))
+                                        (gfx-code filter nearest)
+                                        (gfx-code filter linear))
+          (gs sampler u mipmap-mode) (cond ((= mip (mxtv :tsc mip-filter mip-point)) (gfx-code mipmap-mode nearest))
+                                           ((= mip (mxtv :tsc mip-filter mip-linear)) (gfx-code mipmap-mode linear))
+                                           (t (gfx-code mipmap-mode none)))
+          (gs sampler u lod-bias) (/ (float (sext 13 (mxt :tsc tsc mip-lod-bias)) 1.0) 256.0)
+          (gs sampler u min-lod) (/ (float (mxt :tsc tsc min-lod-clamp) 1.0) 256.0)
+          (gs sampler u max-lod) (/ (float (mxt :tsc tsc max-lod-clamp) 1.0) 256.0)
+          (gs sampler u anisotropy) (mx-tsc-anisotropy (mxt :tsc tsc max-anisotropy))
+          (gs sampler u border-r) (mx-f32 (mxt :tsc tsc border-color-r))
+          (gs sampler u border-g) (mx-f32 (mxt :tsc tsc border-color-g))
+          (gs sampler u border-b) (mx-f32 (mxt :tsc tsc border-color-b))
+          (gs sampler u border-a) (mx-f32 (mxt :tsc tsc border-color-a)))
+    (when (= (mxt :tsc tsc float-coord-normalization)
+             (mxtv :tsc float-coord-normalization force-unnormalized-coords))
+      (setf (gs texture u unnormalized) 1))
+    (when (and (= (mxt :tsc tsc depth-compare) 1) (= (gs texture u enable) 1))
+      (setf (gs texture u kind) (if (= (gs texture u kind) (gfx-code texture-kind cube))
+                                    (gfx-code texture-kind cube-shadow)
+                                    (gfx-code texture-kind d2-shadow)))))
+  nil)
+
+(defun mx-pool-read (w pool at)
+  "the 8 words of entry AT of the pool at GPU address POOL into W"
+  (declare (type (simple-array (unsigned-byte 32) (8)) w) (type (unsigned-byte 64) pool) (type (unsigned-byte 32) at))
+  (let ((base (+ pool (* at 32))))
+    (declare (type (unsigned-byte 64) base))
+    (dotimes (k 8) (setf (aref w k) (mx-read32 (+ base (* k 4))))))
+  nil)
+
+(defun mx-derive-texture (ch u handle)
+  "texture and sampler U of *MX-GFX* from HANDLE through channel CH's pools -> 1, or 0 (refused)"
+  (declare (type (unsigned-byte 32) ch u handle))
+  (let* ((gfx *mx-gfx*)
+         (tic (logand handle #xFFFFF))
+         (tsc (if (mx-is :3d set-sampler-binding v via-header-binding (reg-3d ch set-sampler-binding))
+                  tic
+                  (ash handle -20)))
+         (tic-pool (mx-addr (reg-3d ch set-tex-header-pool-a) (reg-3d ch set-tex-header-pool-b)))
+         (tsc-pool (mx-addr (reg-3d ch set-tex-sampler-pool-a) (reg-3d ch set-tex-sampler-pool-b))))
+    (declare (type (unsigned-byte 32) tic tsc) (type (unsigned-byte 64) tic-pool tsc-pool))
+    (if (or (> tic (mxf :3d set-tex-header-pool-c maximum-index (reg-3d ch set-tex-header-pool-c)))
+            (> tsc (mxf :3d set-tex-sampler-pool-c maximum-index (reg-3d ch set-tex-sampler-pool-c))))
+        (mx-tex-refuse gfx u 5)
+        (progn
+          (mx-pool-read *mx-tic* tic-pool tic)
+          (mx-pool-read *mx-tsc* tsc-pool tsc)
+          (let ((ok (mx-tic-texture gfx u *mx-tic*)))
+            (declare (type (unsigned-byte 32) ok))
+            (mx-tsc-sampler gfx u *mx-tsc*)
+            ok)))))

@@ -4,7 +4,7 @@
 ;;;; A GPU that lays its textures out in tiles describes the layout once: a
 ;;;; lane function (core DEFLANE) from a byte's place (x its byte in the row,
 ;;;; y its row, z its slice) and the layout's own words to the byte's offset
-;;;; in the guest's bytes (the Switch's MX-BL-OFFSET, src/isa/maxwell/gob.lisp).
+;;;; in the guest's bytes (the Switch's MX-BL-OFFSET, src/isa/sm53/gob.lisp).
 ;;;; DEFINE-DETILE makes the compute shader that lays such a texture out in
 ;;;; packed rows from that function's body, through SX (sx.lisp): no layout
 ;;;; is written here, and none is done on the CPU. This is the Vita's way

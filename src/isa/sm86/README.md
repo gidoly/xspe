@@ -19,7 +19,7 @@ later.
 | `exec.lisp` | the executor, the decoder, one warp's step with the guard predicate (a uniform one for the uniform datapath) |
 | `asm.lisp` | `sm86-assemble` (a word from named fields, with NAK's words for the fields not given), `sm86-program` (labels), `sm86-disassemble` |
 
-The SPH of version 4 (32 words) is in src/isa/maxwell (`gen/sph.lisp`,
+The SPH of version 4 (32 words) is in src/isa/sm53 (`gen/sph.lisp`,
 `sph.lisp`: `mx-sph4-input`, `mx-sph4-output`). The test sm86_enc_nak
 checks the fields' places against NAK's encoder (XSPE_REGEN).
 

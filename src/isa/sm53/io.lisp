@@ -8,7 +8,7 @@
 ;;;; 0x80-0x27f the generics, 0x2c0 the clip distances, 0x2f8 the instance,
 ;;;; 0x2fc the vertex); SV, the system registers by S2R's number; PIX, the
 ;;;; pixel values by PIXLD's. Which words a program reads and writes is its
-;;;; header's (the SPH's IMAP and OMAP, src/isa/maxwell/sph.lisp).
+;;;; header's (the SPH's IMAP and OMAP, src/isa/sm53/sph.lisp).
 ;;;;
 ;;;; A pixel program's AIN word is what the interpolator gives for that word
 ;;;; at the lane's sample, for the mode the SPH sets: the value itself for a

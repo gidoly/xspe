@@ -50,8 +50,8 @@ that each build gives UNDEF where its console does (`a64_undef_a78c`,
 `a64_undef_el0`).
 
 **The GPU's guests are the Switch's for now, but for the macro unit:**
-`sm53`, `mme2` (the Turing macro unit, which the model `ga10f` names; `mme`
-with `-DXSPE_MAXWELL_MODEL=gm20b`) and `maxwell`. The Switch 2 has an Ampere
+`mme2` (the Turing macro unit, which the model `ga10f` names; `mme`
+with `-DXSPE_SM53_MODEL=gm20b`) and `sm53`. The Switch 2 has an Ampere
 GPU (GA10F) with SM86 shaders and Turing's macro unit ([SCARLETNX]). SM86
 comes in a later step and replaces the Switch's in `machine.cmake`. Until
 then the GPU's programs are read as the Switch's, which a Switch 2 program
@@ -106,14 +106,14 @@ The shared kernel's messages start with `nx:` in this build too
 
 ## The GPU model and nvdrv
 
-`machine.cmake` sets the GPU model `ga10f` (`XSPE_MAXWELL_MODEL`,
-src/isa/maxwell/model/ga10f.lisp; question 5 of the plan, answer a): the
-`maxwell` guest of this build has the Ampere's class tables (AMPERE_B,
+`machine.cmake` sets the GPU model `ga10f` (`XSPE_SM53_MODEL`,
+src/isa/sm53/model/ga10f.lisp; question 5 of the plan, answer a): the
+`sm53` guest of this build has the Ampere's class tables (AMPERE_B,
 AMPERE_COMPUTE_B, AMPERE_DMA_COPY_B, the GPFIFO class 0xC76F) and the
 launch descriptor QMD 3.0, from NVIDIA's headers ([OPENGPUDOC]). The
 shaders are still read as SM53 until their own step; the 3D engine's
 macros run on the Turing macro unit (src/isa/mme2, with its data RAM and
-the MME DMA methods: src/isa/maxwell/macro-mme2.lisp). With the model, nvdrv answers as ScarletNX's
+the MME DMA methods: src/isa/sm53/macro-mme2.lisp). With the model, nvdrv answers as ScarletNX's
 does for the Switch 2 ([SCARLETNX] `src/nx/hle/services/nvdrv.c`): the
 characteristics of 0xD0 bytes (the request 0xC0E04705), six TPCs, twelve
 SMs, the engine info, `/dev/nvhost-tsg-gpu` and its binds, and the GPU

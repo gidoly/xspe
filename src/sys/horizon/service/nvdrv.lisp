@@ -19,7 +19,7 @@
 ;;;;     one the ioctl number gives, else the larger buffer's; as-gpu and a
 ;;;;     GPU channel read up to the input's size past it.
 ;;;;   * Syncpoints and channels are the GPU device's
-;;;;     (src/isa/maxwell/syncpt.lisp): nvdrv keeps no syncpoint state (the
+;;;;     (src/isa/sm53/syncpt.lisp): nvdrv keeps no syncpoint state (the
 ;;;;     maintainer's answer to question 2 of PR #221). An nvhost-gpu fd
 ;;;;     opens a channel on its first use, and the channel's number is its
 ;;;;     syncpoint's id, from 20 to 127. None free: the fd gets none.
@@ -35,7 +35,7 @@
 ;;;;   * nvhost-ctrl-gpu: what the Tegra X1's GM20B reports.
 ;;;;   * nvhost-gpu: SUBMIT_GPFIFO (the entries after the header) and
 ;;;;     SUBMIT_GPFIFO_EX (the entries in Ioctl2's second input) queue a
-;;;;     job on the channel (src/isa/maxwell/puller.lisp): a fence wait
+;;;;     job on the channel (src/isa/sm53/puller.lisp): a fence wait
 ;;;;     first with FENCE_WAIT, the host's 2 increments after the entries
 ;;;;     with FENCE_INCREMENT. The fence answered promises every increment:
 ;;;;     the host's, and with INCREMENT_VALUE the fence value's, which the
@@ -76,7 +76,7 @@
 ;;;;   * hle (the switch on): Timeout at once (counted, *NV-SHORT-WAITS*,
 ;;;;     said once).
 ;;;;
-;;;; The GA10F's (the Switch 2's GPU model, src/isa/maxwell/model/ga10f.lisp),
+;;;; The GA10F's (the Switch 2's GPU model, src/isa/sm53/model/ga10f.lisp),
 ;;;; as [SCARLETNX] answers a Switch 2 program (nvdrv.c; the cases of
 ;;;; tests/nvdrv_service.c):
 ;;;;
@@ -164,7 +164,7 @@
                      (request-resume slot)))))
   nil)
 
-;;; ---- the GPU (src/isa/maxwell) on the system's clock -----------------------------------------
+;;; ---- the GPU (src/isa/sm53) on the system's clock -----------------------------------------
 
 (defun gpu-ticks-of-ns (ns)
   "384 ticks every 625 ns (ScarletNX's snx_gpu_ticks_of_ns), with no overflow of the product"

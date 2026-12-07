@@ -7,8 +7,8 @@ src/sys/horizon/README.md), which the build loads first
 (`XSPE_MACHINE_BASE`).
 
 Guests: `a64` (the CPU, src/isa/a64, interpreted: `XSPE_MACHINE_INTERP`),
-`sm53` (the GPU's shaders, src/isa/sm53) and `maxwell` (the GPU's channels:
-GPFIFO entries, pushbuffers, its address space; src/isa/maxwell).
+`mme` (the 3D macro unit, src/isa/mme), and `sm53` (the GPU's channels,
+engines, address space and SM53 shaders; src/isa/sm53).
 
 The modes (`XSPE_MODE`, docs/design.md "HLE, MLE and LLE"):
 

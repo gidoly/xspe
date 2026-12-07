@@ -7,8 +7,8 @@ not on the Switch's (`src/isa/mme`): the Switch 2's driver uploads Turing
 macros with methods 0x45 to 0x48 ([SCARLETNX] `docs/platforms/nx/ounce.md`,
 "The GPU path"). The two units share no encoding. This is the unit as an
 ISA of its own (Maty's answer to Q6 of the Switch 2's plan, suggestion
-(a)), a guest of the Switch 2 (`XSPE_GUESTS a64 sm53 mme2 maxwell`).
-`src/isa/maxwell` (`macro-mme2.lisp`, the model ga10f's `:macro`) gives it
+(a)), a guest of the Switch 2 (`XSPE_GUESTS a64 mme2 sm53`).
+`src/isa/sm53` (`macro-mme2.lisp`, the model ga10f's `:macro`) gives it
 its code, its parameters, the engine's registers and its data RAM,
 through seven hooks.
 
@@ -61,5 +61,5 @@ through seven hooks.
 | `mme2_sim` | (XSPE_REGEN, XSPE_MESA_DIR) `mme2_sem`'s macros on Mesa's own simulator (`simref.c`), which must print the lines of `mme2_sem.out` before `kit:` |
 | `mme2_regen` | (XSPE_REGEN, XSPE_MESA_DIR) `gen/enc.lisp` against a fresh run of `tools/mme2gen` |
 
-`maxwell_macro2` (`tests/isa/maxwell`) runs macros through the GA10F's 3D
+`maxwell_macro2` (`tests/isa/sm53`) runs macros through the GA10F's 3D
 engine: the upload, the calls, the data RAM's methods and the barrier.

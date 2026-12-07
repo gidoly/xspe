@@ -5,7 +5,7 @@
 ;;;; AIN and AOUT, the input and output attributes, a word for each 4-byte
 ;;;; attribute address 0x000-0x3FC; SV, the system registers by S2R's
 ;;;; number. Which words a program reads and writes is its header's (SPH v4,
-;;;; src/isa/maxwell/sph.lisp). A pixel program's AIN word is what the
+;;;; src/isa/sm53/sph.lisp). A pixel program's AIN word is what the
 ;;;; interpolator gives at the lane's sample for the mode the SPH sets: on
 ;;;; SM70 and later IPA has no multiply mode ([NAK] sm70_encode.rs OpIpa:
 ;;;; PassMulW "is invalid on SM70+"), so IPA is a read of the space.

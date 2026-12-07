@@ -25,7 +25,7 @@
 ;;;; are outside the unit: (mme2-fetch word), (mme2-param), (mme2-send method
 ;;;; value), (mme2-state method), (mme2-dread index), (mme2-dwrite index
 ;;;; value) and (mme2-barrier) reach them, and the engine defines them again
-;;;; (src/isa/maxwell/macro-mme2.lisp). This file's definitions are for a
+;;;; (src/isa/sm53/macro-mme2.lisp). This file's definitions are for a
 ;;;; build with no engine: they give 0 and keep nothing.
 
 (in-package :isa.mme2)

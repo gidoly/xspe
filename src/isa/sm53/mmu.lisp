@@ -1,0 +1,151 @@
+;;;; mmu.lisp - the GPU's address space: the GM20B GMMU's page tables, on the page table primitives of core.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Copyright 2026 the ScarletNX contributors
+;;;; The calls and what they do are ScarletNX's gmmu_* (src/nx/hle/services/
+;;;; nvdrv.c, [SCARLETNX], GPL-3.0-or-later).
+;;;;
+;;;; The GPU reads and writes guest memory through its own address space:
+;;;; 40 bits (the characteristics' gpu_va_bit_count, 0x28), pages of 4 KiB
+;;;; and big pages of 64 KiB or 128 KiB. The GM20B's tables have two levels:
+;;;; a page directory whose entry is dual (a table of small pages and one of
+;;;; big pages for the same range), and the page tables. The entries' bits
+;;;; are nvgpu's hw_gmmu_gm20b.h ([NVGPU], gen/gmmu.lisp, tools/mxgen
+;;;; --gmmu); nouveau's GM200 and GM20B code ([NOUVEAU-VMM], vmmgf100.c,
+;;;; vmmgm200.c, vmmgm20b.c) writes the same bits, and gives the index bits
+;;;; of each level for each big page size (its desc tables: a directory of
+;;;; 2^13 entries over 2^15 small or 2^10 big pages with 128 KiB pages,
+;;;; 2^14 over 2^14 or 2^10 with 64 KiB pages). A program picks the big
+;;;; page size at ALLOC_AS_EX: both layouts are in the build, and the table
+;;;; takes one (PT-SET-LAYOUT) while it is empty (the maintainer's answer
+;;;; to question 3 of C3). The walk reads the big page's entry first:
+;;;; nouveau writes an invalid big entry with PRIV set to tell the MMU to
+;;;; ignore the small entries under it (vmmgk104.c, gk104_vmm_lpt_invalid),
+;;;; so the MMU reads the big entry before the small ones. The kit never
+;;;; writes that entry, and keeps one size mapped at a page.
+;;;;
+;;;; The build chooses the form (src/core/pt.lisp): the fine form keeps the
+;;;; GM20B's words and checks the permissions, with the fault hook; the
+;;;; sparse form (hle) is an index with no permission and no fault, with the
+;;;; miss hook. A GMMU fault of the GM20B is not recoverable (in lle it
+;;;; stops the system), so the format's faults are not :recoverable.
+;;;;
+;;;; On the GA10F (the Switch 2's Ampere, model ga10f), the fine form is
+;;;; refused by name at transpile time and only the sparse form is in effect:
+;;;; the Ampere GMMU is a 5-level v2 table with 16-byte dual PDE0 entries
+;;;; (OE4T/linux-nvgpu's l4t/l4t-r36.5 branch has hw_gmmu_ga10b.h for the
+;;;; T234, not a tagged release, and src/core/pt.lisp describes two levels
+;;;; of 4- or 8-byte entries so far).
+;;;;
+;;;;   * (gmmu-map gva cpu size kind): the pages of [gva, gva + size) show
+;;;;     guest memory from CPU on (both page aligned) in small pages -> 1, or
+;;;;     0 when the tables are full (counted, said once)
+;;;;   * (gmmu-unmap gva size own cpu): the pages of [gva, gva + size) show
+;;;;     nothing; with OWN 1, only the pages that still show the guest pages
+;;;;     a mapping of CPU at GVA put there (an unmap of one buffer leaves what
+;;;;     was mapped over it since)
+;;;;   * (gmmu-set-kind gva size kind): the mapped pages of the range take
+;;;;     KIND, their memory unchanged
+;;;;   * (gmmu-translate gva) -> its guest address, 0 when its page is not
+;;;;     mapped; (gmmu-kind gva) -> its page's kind, pitch when not mapped
+;;;;   * (gmmu-set-big-page bits): ALLOC_AS_EX's big page size, 16 or 17 ->
+;;;;     1, or 0 (refused, said once) while pages are mapped
+;;;;
+;;;; The callers (src/sys/horizon/service/nvdrv.lisp) check that a range is
+;;;; inside the 40 bits and that the guest memory is inside the guest's
+;;;; space. Not done: ScarletNX's check that the guest memory behind a page
+;;;; is still mapped (the kit has no memory map yet).
+
+(in-package :isa.sm53)
+
+(defconstant +gmmu-va-bits+ 40)
+(defconstant +gmmu-page+ #x1000)
+(defconstant +gmmu-kind-pitch+ 0)
+
+;; The classes of the generated fields. The tables and the pages are in
+;; system memory, not coherent, as nvgpu maps them on a Tegra *(unverified)*.
+(defptfmt gm20b-gmmu-64k
+  :va-bits 40 :entry-bytes 8 :order :le
+  :page-sizes ((:small 12) (:big 16))
+  :walk-order (:big :small)
+  :levels ((:pd :entry gm20b-pde :index (39 26))
+           (:pt :entry gm20b-pte :index ((:small 25 12) (:big 25 16))))
+  :classes ((gm20b-pde (aperture-big :present :page :big :set :sys-mem-ncoh)
+                       (address-big-sys :next :page :big :shift 12)
+                       (vol-big :attr :page :big)
+                       (aperture-small :present :page :small :set :sys-mem-ncoh)
+                       (address-small-sys :next :page :small :shift 12)
+                       (vol-small :attr :page :small))
+            (gm20b-pte (valid :present)
+                       (privilege :perm :denies (:user))
+                       (read-only :perm :denies (:write))
+                       (write-disable :perm :denies (:write))
+                       (read-disable :perm :denies (:read))
+                       (address-sys :target :shift 12)
+                       (aperture :attr :default :sys-mem-ncoh)
+                       (kind :attr)))
+  :sparse-attrs (kind))
+
+(defptfmt gm20b-gmmu-128k
+  :like gm20b-gmmu-64k
+  :page-sizes ((:small 12) (:big 17))
+  :levels ((:pd :entry gm20b-pde :index (39 27))
+           (:pt :entry gm20b-pte :index ((:small 26 12) (:big 26 17)))))
+
+(defun gmmu-full ()
+  (say 0 "maxwell: the GPU's page tables are full (they map " (udec (ash +gmmu-cover+ -30))
+       " GiB at one time, params.lisp): a mapping is refused")
+  nil)
+
+;; the GA10F has no fine GMMU description yet (Ampere's 5-level v2 table with 16-byte dual PDE0): refuse :fine
+;; by name in mle (or when XSPE_PT_FORMS asks for gmmu=fine), naming the form given and the one in effect
+(mx-model-case
+  (:ga10f
+   (eval-when (:compile-toplevel :load-toplevel :execute)
+     (let ((fm (pt-build-form gmmu)))
+       (when (eq fm :fine)
+         (error "DEFPT GMMU: the ~S form is refused on model ~(~A~): only :SPARSE is in effect (the GA10F's Ampere GMMU entries are not described; give -DXSPE_PT_FORMS=gmmu=sparse or -DXSPE_PT_SPARSE=ON)"
+                fm (mx-model)))))))
+
+;; the layouts by index: 0 the 64 KiB big page, 1 the 128 KiB one
+(defpt gmmu :format (gm20b-gmmu-64k gm20b-gmmu-128k) :storage (:arena) :bounds (:cover +gmmu-cover+)
+  :fault mx-gmmu-fault :miss mx-gmmu-miss :full gmmu-full :target (:wide 39))
+
+(declaim (type u8 *gmmu-said*))
+(defparameter *gmmu-said* 0)
+
+(defun gmmu-reset ()
+  (pt-reset gmmu)
+  (pt-set-layout gmmu 0)
+  (setq *gmmu-said* 0)
+  nil)
+
+(defun gmmu-set-big-page (bits)
+  (declare (type u8 bits))
+  (let ((ok (pt-set-layout gmmu (if (= bits 17) 1 0))))
+    (declare (type u8 ok))
+    (when (and (= ok 0) (= *gmmu-said* 0))
+      (setq *gmmu-said* 1)
+      (say 0 "maxwell: a big page size set while the GPU's pages are mapped is refused"))
+    ok))
+
+(defun gmmu-map (gva cpu size kind)
+  (declare (type (unsigned-byte 64) gva cpu size) (type (unsigned-byte 32) kind))
+  (pt-map gmmu gva cpu size :attrs ((kind (logand kind #xFF)))))
+
+(defun gmmu-unmap (gva size own cpu)
+  (declare (type (unsigned-byte 64) gva size cpu) (type (unsigned-byte 8) own))
+  (if (= own 0) (pt-unmap gmmu gva size) (pt-unmap gmmu gva size :only-target cpu))
+  nil)
+
+(defun gmmu-set-kind (gva size kind)
+  (declare (type (unsigned-byte 64) gva size) (type (unsigned-byte 32) kind))
+  (pt-protect gmmu gva size :attrs ((kind (logand kind #xFF))))
+  nil)
+
+(defun gmmu-translate (gva)
+  (declare (type (unsigned-byte 64) gva))
+  (ldb (byte 64 0) (pt-span gmmu gva 1 +pt-read+)))
+
+(defun gmmu-kind (gva)
+  (declare (type (unsigned-byte 64) gva))
+  (pt-field gmmu (pt-entry gmmu gva) 'kind))

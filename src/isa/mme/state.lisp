@@ -24,7 +24,7 @@
 ;;;; The code, the parameters and the 3D engine's registers are outside the
 ;;;; unit: (mme-fetch pc), (mme-param), (mme-send method value) and
 ;;;; (mme-read method) reach them, and the engine defines them again
-;;;; (src/isa/maxwell/m3d.lisp). This file's definitions are for a build
+;;;; (src/isa/sm53/m3d.lisp). This file's definitions are for a build
 ;;;; with no engine: they count nothing and give 0.
 
 (in-package :isa.mme)

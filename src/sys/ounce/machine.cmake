@@ -9,21 +9,25 @@
 # the Cortex-A78C's instructions at EL0, in mle and hle. The GPU's guests are
 # the Switch's for now (src/sys/nx/machine.cmake), but for the 3D engine's
 # macro unit: the Switch 2's GPU is an Ampere (GA10F) whose shaders are SM86
-# and whose macro unit is Turing's (src/isa/mme2, before maxwell, which uses
+# and whose macro unit is Turing's (src/isa/mme2, before sm53, which uses
 # it; the model ga10f names it). The SM86 bodies come in a later step of the
-# plan and replace the Switch's here. -DXSPE_MAXWELL_MODEL=gm20b takes the
+# plan and replace the Switch's here. -DXSPE_SM53_MODEL=gm20b takes the
 # GM20B's unit (src/isa/mme).
-# the GPU's model (src/isa/maxwell/model/ga10f.lisp): the Switch 2's Ampere
+# the GPU's model (src/isa/sm53/model/ga10f.lisp): the Switch 2's Ampere
 # (GA10F) on the Switch's host unit and engines, its classes, its QMD 3.0
 # and nvdrv's answers for it (Maty's answer to Q5 of the plan: a model of
-# src/isa/maxwell), unless the user's -DXSPE_MAXWELL_MODEL says otherwise
-if(NOT DEFINED CACHE{XSPE_MAXWELL_MODEL})
-    set(XSPE_MAXWELL_MODEL ga10f CACHE STRING "Maxwell GPU model: src/isa/maxwell/model/<model>.lisp (gm20b, ga10f)")
+# src/isa/sm53), unless the user's -DXSPE_SM53_MODEL says otherwise
+if(NOT DEFINED CACHE{XSPE_SM53_MODEL})
+    if(DEFINED CACHE{XSPE_MAXWELL_MODEL})
+        set(XSPE_SM53_MODEL $CACHE{XSPE_MAXWELL_MODEL} CACHE STRING "SM53/Maxwell GPU model: src/isa/sm53/model/<model>.lisp (gm20b, ga10f)")
+    else()
+        set(XSPE_SM53_MODEL ga10f CACHE STRING "SM53/Maxwell GPU model: src/isa/sm53/model/<model>.lisp (gm20b, ga10f)")
+    endif()
 endif()
-if(XSPE_MAXWELL_MODEL STREQUAL "gm20b")
-    set(XSPE_GUESTS a64 sm53 mme maxwell)
+if(XSPE_SM53_MODEL STREQUAL "gm20b")
+    set(XSPE_GUESTS a64 mme sm53)
 else()
-    set(XSPE_GUESTS a64 sm53 mme2 maxwell)
+    set(XSPE_GUESTS a64 mme2 sm53)
 endif()
 # the CPU's model (src/isa/a64/model/a78c.lisp): the Cortex-A78C's
 # instructions at EL0, unless the user's -DXSPE_A64_MODEL says otherwise
