@@ -90,6 +90,7 @@ enum {
     X_CALL,  /* text: the function; a: the first argument (a list by next) */
     X_SLICE, /* a[b:c] */
     X_INDEX, /* a[b] */
+    X_TERN,  /* a ? b : c */
     X_PROSE, /* text: what isn't an expression, as words */
     /* statements: a list each, by next */
     X_ASSIGN, /* a := b */

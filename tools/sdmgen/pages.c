@@ -212,8 +212,8 @@ static int section(const Line* body, size_t n, const char* name, const char* con
     return 1;
 }
 
-/* the columns of a table row: runs of text apart by two spaces or more */
-static int columns(const char* line, char** cols, int max) {
+/* the columns of a table row: runs of text apart by two spaces or more, recording byte offsets if offs != NULL */
+static int columns_off(const char* line, char** cols, int* offs, int max) {
     int n = 0;
     const char* p = skip_ws(line);
     while (*p && n < max) {
@@ -222,12 +222,15 @@ static int columns(const char* line, char** cols, int max) {
         {
             size_t len = (size_t)(p - s);
             while (len && is_space(s[len - 1])) --len;
+            if (offs) offs[n] = (int)(s - line);
             cols[n++] = dup_n(s, len);
         }
         p = skip_ws(p);
     }
     return n;
 }
+
+static int columns(const char* line, char** cols, int max) { return columns_off(line, cols, NULL, max); }
 static void free_cols(char** cols, int n) {
     while (n--) free(cols[n]);
 }
@@ -461,7 +464,7 @@ static char* cpuid_flag(const char* col, const char** rest) {
 /* the 'Opcode/Instruction | Op/En | 64/32 bit Mode Support | CPUID Feature Flag | Description' tables of the
    SSE, AVX and BMI pages: the instruction is on the line(s) under its opcode */
 static void opcode_rows_stacked(const Line* body, size_t n, Rows* out) {
-    int in_table = 0;
+    int in_table = 0, cpuid_col = 0, desc_col = 0, last_c_off = -1;
     Row* cur = NULL;
     size_t i, first = out->n;
     for (i = 0; i < n; ++i) {
@@ -471,6 +474,11 @@ static void opcode_rows_stacked(const Line* body, size_t n, Rows* out) {
         s = skip_ws(line);
         if (starts(s, "Opcode") && (s[6] == '/' || (s[6] == ' ' && s[7] == '/') || (s[6] == '*' && s[7] == '/') ||
                                     (s[6] == ' ' && s[7] == '*'))) {
+            const char* cp = strstr(line, "CPUID");
+            const char* dp = strstr(line, "Description");
+            cpuid_col = cp ? (int)(cp - line) : 0;
+            desc_col = dp ? (int)(dp - line) : 0;
+            last_c_off = -1;
             in_table = 1;
             cur = NULL;
             continue;
@@ -486,7 +494,8 @@ static void opcode_rows_stacked(const Line* body, size_t n, Rows* out) {
         {
             /* opcode, two spaces, Op/En (a capital and up to five more), spaces, the mode pair, then the rest */
             char* cols[8];
-            int k = columns(line, cols, 8), matched = 0;
+            int offs[8];
+            int k = columns_off(line, cols, offs, 8), matched = 0;
             size_t lead = (size_t)(s - line);
             if (lead <= 6 && k >= 2 && (is_hex(s[0]) || starts(s, "REX") || starts(s, "VEX.") ||
                                         starts(s, "EVEX.") || starts(s, "MAP") || starts(s, "NP") ||
@@ -524,6 +533,7 @@ static void opcode_rows_stacked(const Line* body, size_t n, Rows* out) {
                             } else
                                 row.c[6] = join_cols(cols + c + 1, c + 1 < k ? k - c - 1 : 0);
                         }
+                        last_c_off = c < k ? offs[c] : (cpuid_col ? cpuid_col : -1);
                         rows_add(out, row);
                         cur = &out->rows[out->n - 1];
                         matched = 1;
@@ -532,11 +542,31 @@ static void opcode_rows_stacked(const Line* body, size_t n, Rows* out) {
                 free(open);
                 free(mode);
             }
-            if (!matched && cur && lead <= 3) {
-                char* frag = cols[0];
-                char* joined = cur->c[1][0] ? concat3(cur->c[1], " ", frag) : dup_s(frag);
-                free(cur->c[1]);
-                cur->c[1] = joined;
+            if (!matched && cur) {
+                if (lead <= 3) {
+                    char* frag = cols[0];
+                    char* joined = cur->c[1][0] ? concat3(cur->c[1], " ", frag) : dup_s(frag);
+                    free(cur->c[1]);
+                    cur->c[1] = joined;
+                }
+                if (cpuid_col > 0) {
+                    int ref = cur->c[5][0] && last_c_off >= 0 ? last_c_off : cpuid_col;
+                    int j;
+                    for (j = lead <= 3 ? 1 : 0; j < k; ++j) {
+                        if (offs[j] >= ref - 6 && offs[j] <= ref + 6 && (!desc_col || offs[j] < desc_col - 2)) {
+                            const char* rest;
+                            char* frag = cpuid_flag(cols[j], &rest);
+                            if (frag[0]) {
+                                size_t clen = strlen(cur->c[5]);
+                                const char* sep = !clen ? "" : cur->c[5][clen - 1] == '_' ? "" : " ";
+                                char* joined = concat3(cur->c[5], sep, frag);
+                                free(cur->c[5]);
+                                cur->c[5] = joined;
+                            }
+                            free(frag);
+                        }
+                    }
+                }
             }
             free_cols(cols, k);
         }

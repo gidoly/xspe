@@ -32,8 +32,8 @@ typedef struct {
 } Tok;
 
 static const char* const k_keywords[] = {"IF",   "THEN", "ELSE",   "FI",   "WHILE",  "DO",    "OD",
-                                         "FOR",  "TO",   "DOWNTO", "ROF",  "CASE",   "OF",    "ESAC",
-                                         "REPEAT", "UNTIL", "BREAK", "RETURN", NULL};
+                                         "FOR",  "TO",   "DOWNTO", "ROF",  "ENDFOR", "CASE",  "OF",
+                                         "ESAC", "REPEAT", "UNTIL", "BREAK", "RETURN", NULL};
 
 static int is_al(int c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }
 
@@ -153,17 +153,57 @@ static int comment_says(const char* s, size_t n, const char* what) {
     return 0;
 }
 
-/* strips (* nested *) and // comments, keeping the lines; each line's division comment in signs[line] */
+/* strips (* nested *), //, *ELSE...*, leading ';' and bare Repeat lines, keeping line numbers; records division and
+   Repeat markers in signs[line] */
 static char* strip_comments(const char* text, unsigned char* signs, unsigned max_line) {
     size_t n = strlen(text), i = 0, o = 0, start = 0;
     char* out = (char*)sd_alloc(n + 1);
-    int depth = 0;
+    int depth = 0, at_bol = 1, star_else = 0;
     unsigned line = 1;
     while (i < n) {
+        if (!depth && !star_else && at_bol) {
+            const char* q = text + i;
+            while (*q == ' ' || *q == '\t') ++q;
+            if (*q == ';') {
+                while (i < n && text[i] != '\n') ++i;
+                at_bol = 0;
+                continue;
+            }
+            {
+                const char* r = *q == '*' ? q + 1 : q;
+                while (*r == ' ' || *r == '\t') ++r;
+                if (!strncmp(r, "Repeat ", 7)) {
+                    if (line < max_line) signs[line] |= 4;
+                    while (i < n && text[i] != '\n') ++i;
+                    at_bol = 0;
+                    continue;
+                }
+            }
+        }
+        if (!depth && !star_else && text[i] == '*' && !strncmp(text + i, "*ELSE", 5) && !is_al(text[i + 5])) {
+            star_else = 1;
+            i += 5;
+            at_bol = 0;
+            continue;
+        }
+        if (star_else) {
+            if (text[i] == '*') {
+                star_else = 0;
+                ++i;
+            } else if (text[i] == '\n') {
+                out[o++] = '\n';
+                ++line;
+                ++i;
+                at_bol = 1;
+            } else
+                ++i;
+            continue;
+        }
         if (text[i] == '(' && text[i + 1] == '*') {
             if (!depth) start = i;
             ++depth;
             i += 2;
+            at_bol = 0;
             continue;
         }
         if (depth && text[i] == '*' && text[i + 1] == ')') {
@@ -183,21 +223,37 @@ static char* strip_comments(const char* text, unsigned char* signs, unsigned max
             start = i;
             while (i < n && text[i] != '\n') ++i;
             if (line < max_line) {
-                if (comment_says(text + start, i - start, "unsigned divide")) signs[line] = 2;
-                else if (comment_says(text + start, i - start, "signed divide")) signs[line] = 1;
+                if (comment_says(text + start, i - start, "repeat")) signs[line] |= 4;
+                if (comment_says(text + start, i - start, "unsigned divide")) signs[line] = (signs[line] & 4) | 2;
+                else if (comment_says(text + start, i - start, "signed divide")) signs[line] = (signs[line] & 4) | 1;
             }
+            at_bol = 0;
             continue;
         }
         if (text[i] == '\n') {
             out[o++] = '\n';
             ++line;
             ++i;
+            at_bol = 1;
             continue;
         }
         if (depth) {
             ++i;
             continue;
         }
+        if (text[i] == ';') {
+            /* trailing '; comment' after a ';' terminator (e.g. VPTERNLOGQ's 'FI; ; table lookup...') */
+            size_t q = i + 1;
+            while (q < n && (text[q] == ' ' || text[q] == '\t')) ++q;
+            if (q < n && text[q] == ';') {
+                out[o++] = ';';
+                i = q;
+                while (i < n && text[i] != '\n') ++i;
+                at_bol = 0;
+                continue;
+            }
+        }
+        if (text[i] != ' ' && text[i] != '\t') at_bol = 0;
         out[o++] = text[i++];
     }
     out[o] = 0;
@@ -331,7 +387,20 @@ static void lex(P* p, const char* text) {
             continue;
         }
         if (is_al(c)) {
+            XU64 dummy_v;
+            unsigned dummy_w;
             while (i < n && is_al(text[i])) ++i;
+            if (c >= '0' && c <= '9' && !number(text + s, i - s, &dummy_v, &dummy_w)) {
+                /* VPSLLVQ's '64THEN': digits immediately followed by a keyword */
+                size_t k = s;
+                while (k < i && text[k] >= '0' && text[k] <= '9') ++k;
+                if (k > s && k < i && number(text + s, k - s, &dummy_v, &dummy_w) &&
+                    (!strncmp(text + k, "THEN", i - k) && i - k == 4)) {
+                    tok_add(p, T_ID, text + s, k - s, line, (unsigned)(s - linestart));
+                    tok_add(p, T_ID, text + k, i - k, line, (unsigned)(k - linestart));
+                    continue;
+                }
+            }
             if (i - s == 6 && !strncmp(text + s, "ELSEIF", 6)) {
                 /* RORX's 'ELSEIF': ELSE IF */
                 tok_add(p, T_ID, "ELSE", 4, line, (unsigned)(s - linestart));
@@ -451,12 +520,13 @@ static void eexpect(E* e, const char* s) {
 }
 
 static unsigned binary(E* e, int level);
+static unsigned ternary(E* e);
 
 /* the levels, lowest first; each a list of the operators' spellings */
-static const char* const k_prec[][6] = {
+static const char* const k_prec[][7] = {
     {"OR", "or", "||", NULL}, {"AND", "and", "&&", "bitwiseAND", NULL}, {"|", NULL}, {"XOR", "^", NULL},
     {"=", "==", "!=", NULL}, {"<", ">", "<=", ">=", NULL}, {"&", NULL}, {"<<", ">>", NULL}, {"+", "-", NULL},
-    {"*", "/", "MOD", "SignedModulus", NULL}};
+    {"*", "/", "MOD", "modulo", "SignedModulus", NULL}};
 /* '&' binds closer than the comparisons: PSHUFB's 'IF shufbyte & 80H = 80H' is (shufbyte & 80H) = 80H (C's
    precedence would compare first) */
 #define LEVELS 10
@@ -466,6 +536,7 @@ static const char* canon_op(P* p, const char* s) {
     if (!strcmp(s, "and") || !strcmp(s, "&&") || !strcmp(s, "&") || !strcmp(s, "bitwiseAND")) return "AND";
     if (!strcmp(s, "^")) return "XOR";
     if (!strcmp(s, "==")) return "=";
+    if (!strcmp(s, "modulo")) return "MOD";
     return intern(p, s);
 }
 
@@ -541,12 +612,12 @@ static unsigned primary(E* e) {
         return x;
     }
     if (!strcmp(t->text, "(") && t->kind == T_OP) {
-        unsigned x = binary(e, 0);
+        unsigned x = ternary(e);
         eexpect(e, ")");
         return x;
     }
     if (!strcmp(t->text, "[") && t->kind == T_OP) { /* NEG's 'DEST := [- (DEST)]' */
-        unsigned x = binary(e, 0);
+        unsigned x = ternary(e);
         eexpect(e, "]");
         return x;
     }
@@ -574,7 +645,7 @@ static unsigned primary(E* e) {
             etake(e);
             if (!eis(e, ")")) {
                 for (;;) {
-                    unsigned a = binary(e, 0);
+                    unsigned a = ternary(e);
                     if (e->bad) return 0;
                     if (last) e->p->code->nodes[last].next = a;
                     else first = a;
@@ -635,6 +706,19 @@ static unsigned binary(E* e, int level) {
     }
 }
 
+static unsigned ternary(E* e) {
+    unsigned x = binary(e, 0);
+    if (!e->bad && eis(e, "?")) {
+        unsigned line = epeek(e, 0)->line, t, f;
+        etake(e);
+        t = ternary(e);
+        eexpect(e, ":");
+        f = ternary(e);
+        x = node(e->p, X_TERN, NULL, x, t, f, line);
+    }
+    return x;
+}
+
 /* tokens [from, to) as one expression, or prose */
 static unsigned expr_or_prose(P* p, size_t from, size_t to) {
     E e = {p, from, to, 0};
@@ -644,7 +728,7 @@ static unsigned expr_or_prose(P* p, size_t from, size_t to) {
     for (k = from; k < to; ++k)
         if (p->t[k].kind != T_NL) any = 1;
     if (!any) return node(p, X_PROSE, "", 0, 0, 0, 0);
-    x = binary(&e, 0);
+    x = ternary(&e);
     while (e.i < e.end && p->t[e.i].kind == T_NL) ++e.i;
     if (!e.bad && e.i == e.end) return x;
     {
@@ -686,6 +770,7 @@ static void fail(P* p, const char* why) {
 }
 
 static unsigned block(P* p, const char* const* stops);
+static unsigned block_col(P* p, const char* const* stops, int min_col);
 
 static size_t line_end_from(P* p, size_t j) {
     while (j < p->n && p->t[j].kind != T_NL && p->t[j].kind != T_EOF && strcmp(p->t[j].text, ";")) ++j;
@@ -693,8 +778,9 @@ static size_t line_end_from(P* p, size_t j) {
 }
 
 /* the tokens of a condition: up to the keyword, or to the end of the line when the next line doesn't continue it */
-static void condition(P* p, const char* kw, size_t* from, size_t* to) {
+static void condition(P* p, const char* kw, size_t* from, size_t* to, int* had_colon) {
     *from = p->i;
+    if (had_colon) *had_colon = 0;
     for (;;) {
         const Tok* t = peek(p, 0);
         if (t->kind == T_EOF) {
@@ -705,6 +791,10 @@ static void condition(P* p, const char* kw, size_t* from, size_t* to) {
         if (t->kind == T_KW && !strcmp(t->text, kw)) {
             *to = p->i;
             take(p);
+            if (!strcmp(peek(p, 0)->text, ":")) {
+                take(p);
+                if (had_colon) *had_colon = 1;
+            }
             return;
         }
         if (t->kind == T_OP && !strcmp(t->text, ";")) {
@@ -713,7 +803,13 @@ static void condition(P* p, const char* kw, size_t* from, size_t* to) {
             take(p);
             j = p->i;
             while (p->t[j].kind == T_NL) ++j;
-            if (p->t[j].kind == T_KW && !strcmp(p->t[j].text, kw)) p->i = j + 1;
+            if (p->t[j].kind == T_KW && !strcmp(p->t[j].text, kw)) {
+                p->i = j + 1;
+                if (!strcmp(peek(p, 0)->text, ":")) {
+                    take(p);
+                    if (had_colon) *had_colon = 1;
+                }
+            }
             return;
         }
         if (t->kind == T_NL) {
@@ -731,6 +827,10 @@ static void condition(P* p, const char* kw, size_t* from, size_t* to) {
                 continue;
             }
             *to = p->i;
+            if (*to > *from && !strcmp(p->t[*to - 1].text, ":")) {
+                --(*to);
+                if (had_colon) *had_colon = 1;
+            }
             take(p);
             return;
         }
@@ -738,12 +838,55 @@ static void condition(P* p, const char* kw, size_t* from, size_t* to) {
     }
 }
 
+static int has_matching_endfor(const P* p) {
+    int depth = 0, if_depth = 0;
+    size_t j;
+    for (j = p->i; j < p->n && p->t[j].kind != T_EOF; ++j) {
+        const Tok* t = &p->t[j];
+        if (t->kind != T_KW) continue;
+        if (!strcmp(t->text, "IF")) {
+            size_t k = j;
+            while (k > p->i && p->t[k - 1].kind == T_NL) --k;
+            if (!(k > p->i && p->t[k - 1].kind == T_KW && !strcmp(p->t[k - 1].text, "ELSE"))) ++if_depth;
+        } else if (!strcmp(t->text, "FI")) {
+            if (if_depth > 0) --if_depth;
+            else if (!depth) return 0;
+        } else if (!strcmp(t->text, "ELSE")) {
+            if (!depth && !if_depth) return 0;
+        } else if (!strcmp(t->text, "FOR")) ++depth;
+        else if (!strcmp(t->text, "ROF") || !strcmp(t->text, "ENDFOR") || !strcmp(t->text, "OD")) {
+            if (!depth) return 1;
+            --depth;
+        }
+    }
+    return 0;
+}
+
 static unsigned if_stmt(P* p, unsigned col);
 static unsigned statement(P* p, const char* const* stops);
 
+static int has_matching_fi(const P* p) {
+    int depth = 0;
+    size_t j;
+    for (j = p->i; j < p->n && p->t[j].kind != T_EOF; ++j) {
+        const Tok* t = &p->t[j];
+        if (t->kind != T_KW) continue;
+        if (!strcmp(t->text, "IF")) {
+            size_t k = j;
+            while (k > p->i && p->t[k - 1].kind == T_NL) --k;
+            if (!(k > p->i && p->t[k - 1].kind == T_KW && !strcmp(p->t[k - 1].text, "ELSE"))) ++depth;
+        } else if (!strcmp(t->text, "FI")) {
+            if (!depth) return 1;
+            --depth;
+        } else if (!depth && (!strcmp(t->text, "ROF") || !strcmp(t->text, "ENDFOR") || !strcmp(t->text, "OD")))
+            return 0;
+    }
+    return 0;
+}
+
 /* the statements under an ELSE IF chain's head: what follows THEN, then ELSE ... FI */
-static void else_part(P* p, unsigned x, unsigned col) {
-    static const char* const stop_ef[] = {"FI", "ELSE", NULL};
+static void else_part(P* p, unsigned x, unsigned col, int if_colon) {
+    static const char* const stop_ef[] = {"FI", "ELSE", "ROF", "ENDFOR", "OD", NULL};
     XNode* n;
     if (at_kw(p, "FI")) {
         take(p);
@@ -751,9 +894,11 @@ static void else_part(P* p, unsigned x, unsigned col) {
         return;
     }
     if (!at_kw(p, "ELSE")) return; /* no FI: the block ended at its enclosing construct's end */
+    if (if_colon && peek(p, 0)->col < col) return;
     {
         const Tok* et0 = take(p);
         unsigned else_col = et0->col;
+        int else_colon = 0;
         p->else_line = et0->line;
         p->else_col = et0->col;
         if (at_kw(p, "IF")) {
@@ -774,8 +919,11 @@ static void else_part(P* p, unsigned x, unsigned col) {
                 {
                     const Tok* et = take(p);
                     if (at_kw(p, "IF")) p->code->nodes[target].c = if_stmt(p, et->col);
-                    else
-                        p->code->nodes[target].c = block(p, stop_ef);
+                    else {
+                        int ec = 0;
+                        if (!strcmp(peek(p, 0)->text, ":")) { take(p); ec = 1; }
+                        p->code->nodes[target].c = block_col(p, stop_ef, ec ? (int)et->col : -1);
+                    }
                 }
                 continue;
             }
@@ -786,32 +934,55 @@ static void else_part(P* p, unsigned x, unsigned col) {
             return;
         }
         }
-    }
-    if (peek(p, 0)->kind != T_NL && peek(p, 0)->line == p->else_line && !at_kw(p, "IF")) {
-        /* 'ELSE DEST[7:0] := DEST[7:0];' on its line, without FI (PBLENDVB's): the ELSE takes that statement, and
-           the lines after it only where they are indented past the ELSE */
-        unsigned ecol = p->else_col, first = statement(p, stop_ef), last = first;
-        size_t j = p->i;
-        while (p->t[j].kind == T_NL || (p->t[j].kind == T_OP && !strcmp(p->t[j].text, ";"))) ++j;
-        if (p->t[j].kind == T_KW && !strcmp(p->t[j].text, "FI")) {
-            p->i = j + 1;
-            end_stmt(p);
-        } else if (p->t[j].col > ecol && p->t[j].kind != T_EOF && !(p->t[j].kind == T_KW && !strcmp(p->t[j].text, "ELSE"))) {
-            unsigned more = block(p, stop_ef);
-            if (last) {
-                while (p->code->nodes[last].next) last = p->code->nodes[last].next;
-                p->code->nodes[last].next = more;
-            } else
-                first = more;
+        if (!strcmp(peek(p, 0)->text, ":")) {
+            take(p);
+            else_colon = 1;
+        }
+        if (else_colon) {
+            p->code->nodes[x].c = block_col(p, stop_ef, (int)else_col);
+            if (!p->code->nodes[x].c) p->code->nodes[x].c = node(p, X_DO, NULL, node(p, X_PROSE, "", 0, 0, 0, 0), 0, 0, 0);
             if (at_kw(p, "FI")) {
                 take(p);
                 end_stmt(p);
             }
+            return;
         }
-        p->code->nodes[x].c = first ? first : node(p, X_DO, NULL, node(p, X_PROSE, "", 0, 0, 0, 0), 0, 0, 0);
-        return;
     }
-    p->code->nodes[x].c = block(p, stop_ef);
+    {
+        size_t j0 = p->i;
+        int fi;
+        while (p->t[j0].kind == T_NL) ++j0;
+        fi = has_matching_fi(p);
+        if ((peek(p, 0)->kind != T_NL && peek(p, 0)->line == p->else_line && !at_kw(p, "IF")) ||
+            (!fi && p->t[j0].col <= p->else_col && p->t[j0].kind != T_EOF)) {
+            /* 'ELSE DEST[7:0] := DEST[7:0];' or unindented single-stmt ELSE without FI (VPSLLVD): the ELSE takes
+               that statement, and any following lines strictly indented past the ELSE */
+            unsigned ecol = p->else_col, first, last;
+            size_t j;
+            skip_nl(p);
+            first = statement(p, stop_ef), last = first;
+            j = p->i;
+            while (p->t[j].kind == T_NL || (p->t[j].kind == T_OP && !strcmp(p->t[j].text, ";"))) ++j;
+            if (p->t[j].kind == T_KW && !strcmp(p->t[j].text, "FI")) {
+                p->i = j + 1;
+                end_stmt(p);
+            } else if (p->t[j].col > ecol && p->t[j].kind != T_EOF && !(p->t[j].kind == T_KW && !strcmp(p->t[j].text, "ELSE"))) {
+                unsigned more = block_col(p, stop_ef, fi ? -1 : (int)ecol);
+                if (last) {
+                    while (p->code->nodes[last].next) last = p->code->nodes[last].next;
+                    p->code->nodes[last].next = more;
+                } else
+                    first = more;
+                if (at_kw(p, "FI")) {
+                    take(p);
+                    end_stmt(p);
+                }
+            }
+            p->code->nodes[x].c = first ? first : node(p, X_DO, NULL, node(p, X_PROSE, "", 0, 0, 0, 0), 0, 0, 0);
+            return;
+        }
+        p->code->nodes[x].c = block_col(p, stop_ef, fi ? -1 : (int)p->else_col);
+    }
     if (!p->code->nodes[x].c) p->code->nodes[x].c = node(p, X_DO, NULL, node(p, X_PROSE, "", 0, 0, 0, 0), 0, 0, 0);
     if (at_kw(p, "ELSE")) {
         fail(p, "a second ELSE");
@@ -824,16 +995,17 @@ static void else_part(P* p, unsigned x, unsigned col) {
 }
 
 static unsigned if_stmt(P* p, unsigned col) {
-    static const char* const stop_ef[] = {"ELSE", "FI", NULL};
+    static const char* const stop_ef[] = {"ELSE", "FI", "ROF", "ENDFOR", "OD", NULL};
     const Tok* t = take(p); /* IF */
     unsigned line = t->line, x, cond;
     size_t from, to;
+    int had_colon = 0;
     if (col == ~0u) col = t->col;
-    condition(p, "THEN", &from, &to);
+    condition(p, "THEN", &from, &to, &had_colon);
     cond = expr_or_prose(p, from, to);
     x = node(p, X_IF, NULL, cond, 0, 0, line);
-    p->code->nodes[x].b = block(p, stop_ef);
-    else_part(p, x, col);
+    p->code->nodes[x].b = block_col(p, stop_ef, had_colon ? (int)col : -1);
+    else_part(p, x, col, had_colon);
     return x;
 }
 
@@ -841,7 +1013,7 @@ static unsigned while_stmt(P* p) {
     static const char* const stop_od[] = {"OD", NULL};
     unsigned line = take(p)->line, cond, body;
     size_t from, to;
-    condition(p, "DO", &from, &to);
+    condition(p, "DO", &from, &to, NULL);
     cond = expr_or_prose(p, from, to);
     body = block(p, stop_od);
     if (at_kw(p, "OD")) {
@@ -852,28 +1024,46 @@ static unsigned while_stmt(P* p) {
 }
 
 static unsigned for_stmt(P* p) {
-    static const char* const stop_rof[] = {"ROF", "OD", NULL};
-    unsigned line = take(p)->line, lo, hi, body, x;
-    size_t from, to, k, kto = 0;
-    condition(p, "DO", &from, &to);
+    static const char* const stop_rof[] = {"ROF", "ENDFOR", "OD", NULL};
+    static const char* const stop_rof_if[] = {"ROF", "ENDFOR", "OD", "ELSE", "FI", NULL};
+    const Tok* ft = take(p);
+    unsigned line = ft->line, col = ft->col, lo, hi, body, x;
+    size_t from, to, k, kto = 0, dots = 0;
+    int had_colon = 0, has_end, in_range = 0;
+    condition(p, "DO", &from, &to, &had_colon);
     for (k = from; k < to; ++k)
         if (p->t[k].kind == T_KW && (!strcmp(p->t[k].text, "TO") || !strcmp(p->t[k].text, "DOWNTO"))) {
             kto = k;
             break;
         }
-    if (!kto || to - from < 3 || strcmp(p->t[from + 1].text, ":=")) {
+    if (!kto && to - from >= 5 && !strcmp(p->t[from + 1].text, "in")) {
+        for (k = from + 2; k + 1 < to; ++k)
+            if (!strcmp(p->t[k].text, ".") && !strcmp(p->t[k + 1].text, ".")) {
+                dots = k;
+                in_range = 1;
+                break;
+            }
+    }
+    if (in_range) {
+        size_t hi_start = dots + 2;
+        while (hi_start < to && !strcmp(p->t[hi_start].text, ".")) ++hi_start;
+        lo = expr_or_prose(p, from + 2, dots);
+        hi = expr_or_prose(p, hi_start, to);
+    } else if (!kto || to - from < 3 || strcmp(p->t[from + 1].text, ":=")) {
         fail(p, "a FOR it can't read");
         return node(p, X_DO, NULL, node(p, X_PROSE, "FOR", 0, 0, 0, line), 0, 0, line);
+    } else {
+        lo = expr_or_prose(p, from + 2, kto);
+        hi = expr_or_prose(p, kto + 1, to);
     }
-    lo = expr_or_prose(p, from + 2, kto);
-    hi = expr_or_prose(p, kto + 1, to);
-    body = block(p, stop_rof);
-    if (at_kw(p, "ROF") || at_kw(p, "OD")) {
+    has_end = has_matching_endfor(p);
+    body = block_col(p, has_end ? stop_rof : stop_rof_if, (had_colon || !has_end) ? (int)col : -1);
+    if (at_kw(p, "ROF") || at_kw(p, "ENDFOR") || at_kw(p, "OD")) {
         take(p);
         end_stmt(p);
     }
     x = node(p, X_FOR, intern(p, p->t[from].text), lo, hi, body, line);
-    p->code->nodes[x].down = !strcmp(p->t[kto].text, "DOWNTO");
+    p->code->nodes[x].down = kto ? !strcmp(p->t[kto].text, "DOWNTO") : 0;
     return x;
 }
 
@@ -884,7 +1074,7 @@ static unsigned case_stmt(P* p) {
     /* VPERM2I128's 'CASE IMM8[1:0] of': the keyword in lower case */
     for (k = p->i; p->t[k].kind != T_NL && p->t[k].kind != T_EOF; ++k)
         if (p->t[k].kind == T_ID && !strcmp(p->t[k].text, "of")) p->t[k].kind = T_KW, p->t[k].text[0] = 'O', p->t[k].text[1] = 'F';
-    condition(p, "OF", &from, &to);
+    condition(p, "OF", &from, &to, NULL);
     subj = expr_or_prose(p, from, to);
     for (;;) {
         size_t j;
@@ -1026,7 +1216,7 @@ static int after_repeat(P* p, unsigned line) {
     return 0;
 }
 
-static unsigned block(P* p, const char* const* stops) {
+static unsigned block_col(P* p, const char* const* stops, int min_col) {
     unsigned first = 0, last = 0;
     for (;;) {
         const Tok* t;
@@ -1035,6 +1225,7 @@ static unsigned block(P* p, const char* const* stops) {
         skip_nl(p);
         t = peek(p, 0);
         if (t->kind == T_EOF) return first;
+        if (min_col >= 0 && (int)t->col <= min_col) return first;
         if (t->kind == T_KW && stops)
             for (k = 0; stops[k]; ++k)
                 if (!strcmp(t->text, stops[k])) stop = 1;
@@ -1053,6 +1244,8 @@ static unsigned block(P* p, const char* const* stops) {
         while (p->code->nodes[last].next) last = p->code->nodes[last].next;
     }
 }
+
+static unsigned block(P* p, const char* const* stops) { return block_col(p, stops, -1); }
 
 unsigned x_parse(XCode* code, const char* text) {
     P p = {0};

@@ -40,31 +40,66 @@ static void lstr(Buf* b, const char* s) {
 static const char* const k_role[] = {"none", ":reg", ":rm", ":vvvv", ":imm", ":opreg", ":fixed", ":is4", ":moffs"};
 static const char* const k_cls[] = {"nil", "gpr", "vec", "imm", "rel", "mem", "one", "sreg", "port"};
 
-/* (:cpuid :avx2) from "AVX2", "AVX GFNI", "BMI1": the words of capitals, digits and '_' */
+/* (:cpuid :avx2) from "AVX2", "(AVX512VL AND AVX512F) OR AVX10.1": the words of capitals, digits and '_' (dropping
+   parentheses and OR AVX10.1* alternatives; AVX512_BITALG -> :avx512bitalg, AVX_NE_CONVERT -> :avx-ne-convert) */
+static size_t feat_tok(const char* s, const char** tok, int* ok) {
+    size_t l = 0;
+    while (*s == ' ' || *s == '/' || *s == '(' || *s == ')') ++s;
+    *tok = s;
+    *ok = 1;
+    while (s[l] && s[l] != ' ' && s[l] != '/' && s[l] != '(' && s[l] != ')') {
+        char c = s[l];
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.')) *ok = 0;
+        ++l;
+    }
+    return (size_t)(s - *tok) + l;
+}
+
 static void features(Buf* b, const char* s) {
+    char seen[8][40];
     int any = 0;
     while (*s) {
-        const char* w = s;
+        const char* w;
+        int ok;
         size_t l = 0;
-        int ok = 1;
-        while (w[l] && w[l] != ' ' && w[l] != '/') {
-            char c = w[l];
-            if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.')) ok = 0;
-            ++l;
+        while (*s == ' ' || *s == '/' || *s == '(' || *s == ')') ++s;
+        if (!*s) break;
+        l = feat_tok(s, &w, &ok);
+        s = w + l;
+        if (!ok || !l) continue;
+        if (l == 3 && !strncmp(w, "AND", 3)) continue;
+        if ((l == 2 && !strncmp(w, "OR", 2)) || (l == 1 && w[0] == 'R')) {
+            const char* nw;
+            int nok;
+            size_t nl = feat_tok(s, &nw, &nok);
+            if (nl >= 6 && !strncmp(nw, "AVX10.", 6)) s = nw + nl;
+            if (l == 2 || (nl >= 6 && !strncmp(nw, "AVX10.", 6))) continue;
         }
-        if (ok && l && strncmp(w, "AND", l) && strncmp(w, "OR", l)) {
-            size_t i;
-            buf_str(b, any ? " :" : " (:cpuid :");
-            for (i = 0; i < l; ++i) {
+        if (l >= 6 && !strncmp(w, "AVX10.", 6)) continue;
+        {
+            char tok[40];
+            size_t i = 0, tl = 0;
+            int k, dup = 0;
+            if (l > 7 && !strncmp(w, "AVX512_", 7)) {
+                memcpy(tok, "avx512", 6);
+                tl = 6;
+                i = 7;
+            }
+            for (; i < l && tl + 1 < sizeof tok; ++i) {
                 char c = w[i];
                 if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
                 if (c == '_' || c == '.') c = '-';
-                buf_add(b, &c, 1);
+                tok[tl++] = c;
             }
-            any = 1;
+            tok[tl] = 0;
+            for (k = 0; k < any; ++k)
+                if (!strcmp(seen[k], tok)) dup = 1;
+            if (dup) continue;
+            if (any < 8) memcpy(seen[any], tok, tl + 1);
+            buf_str(b, any ? " :" : " (:cpuid :");
+            buf_str(b, tok);
+            any++;
         }
-        s = w + l;
-        while (*s == ' ' || *s == '/') ++s;
     }
     if (any) buf_str(b, ")");
 }

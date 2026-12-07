@@ -1,0 +1,25 @@
+# VPERMI2B—Full Permute of Bytes From Two Tables Overwriting the Index -- override
+# Erratum: Intel SDM writes 'off := 8*SRC1[j*8 + id: j*8]', reading the index bits from SRC1 instead of TMP_DEST
+# (a copy of DEST, which holds the indices); the rest of the Operation is unchanged.
+@operation
+VPERMI2B (EVEX encoded versions)
+(KL, VL) = (16, 128), (32, 256), (64, 512)
+IF VL = 128:
+    id := 3;
+ELSE IF VL = 256:
+    id := 4;
+ELSE IF VL = 512:
+    id := 5;
+FI;
+TMP_DEST[VL-1:0] := DEST[VL-1:0];
+FOR j := 0 TO KL-1
+    off := 8*TMP_DEST[j*8 + id: j*8] ;
+    IF k1[j] OR *no writemask*:
+          DEST[j*8 + 7: j*8] := TMP_DEST[j*8+id+1]? SRC2[off+7:off] : SRC1[off+7:off];
+    ELSE IF *zeroing-masking*
+          DEST[j*8 + 7: j*8] := 0;
+    *ELSE
+          DEST[j*8 + 7: j*8] remains unchanged*
+    FI;
+ENDFOR
+DEST[MAX_VL-1:VL] := 0;

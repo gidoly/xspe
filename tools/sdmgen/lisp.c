@@ -48,7 +48,10 @@ typedef struct {
     int k, w;      /* K_CONST (c), K_BITS (w), K_INT, K_BOOL */
     long long c;
     int declared;  /* a Lisp variable exists (bound in the body's LET) */
+    int has_c;     /* c holds its latest constant value (even when declared for another branch/step) */
     char* lisp_alias; /* read as this text instead (a loop's closed form) */
+    char lane_src[48]; /* operand name when initialized from a vector slice (COUNT_0 := SRC2[31:0]) */
+    int lane_lo, lane_w;
 } Local;
 
 #define NFLAG 6
@@ -66,13 +69,16 @@ typedef struct {
     const XCode* code;
     const char* why;
     char why_buf[200];
-    Local loc[64];
+    Local loc[128];
     int nloc;
     int rt;          /* inside a choice or loop decided at run time */
     int signed_ctx;  /* bits read as signed (a SaturateToSigned* argument) */
     int fp;          /* the page's arithmetic on 32- and 64-bit lanes is floating point */
     int sig;         /* the page's vector slices are signed integers (its override's '@signed') */
     int used_float;  /* the body has floating-point arithmetic */
+    int kl, vl;      /* (KL, VL) tuple from an EVEX section, for 2D vector indexing DEST[j][k] */
+    int slice_shift; /* bit offset added when unrolling a Repeat indexed-temporary run */
+    int assign_w;    /* width of the current assignment target slice, for ZeroExtend() */
     /* the rounding SET_ROUNDING_MODE_FOR_THIS_INSTRUCTION(EVEX.RC) set, as the kit names it (:rne...): fp.lisp's
        forms take it as :er, EVEX's embedded rounding with its implied SAE (Vol. 2A, 2.7.8); NULL: MXCSR's */
     const char* er;
@@ -230,8 +236,8 @@ static Local* new_local(Cx* c, const char* name) {
     Local* l;
     char* p;
     int i, clash;
-    if (c->nloc == 64) {
-        unreadable(c, "more than 64 temporaries");
+    if (c->nloc == 128) {
+        unreadable(c, "more than 128 temporaries");
         return NULL;
     }
     l = &c->loc[c->nloc++];
@@ -279,6 +285,11 @@ static int operand_of(Cx* c, const char* n) {
     if (ieq(n, "XMM0"))
         for (k = 0; k < nops; ++k)
             if (f->op[k].cls == CL_VEC && f->op[k].role == R_FIXED) return k; /* PBLENDVB's <XMM0> */
+    if (c->operation && strstr(c->operation, "DEST, SRC2, SRC3") && !strstr(c->operation, "SRC1")) {
+        /* VPSHLD/VPSHLDV/VPSHRD/VPSHRDV: 'DEST, SRC2, SRC3[, imm8]' for operands (dest, src1, src2[, src3]) */
+        if (ieq(n, "SRC2")) return nops >= 2 ? 1 : -1;
+        if (ieq(n, "SRC3")) return nops >= 3 ? 2 : -1;
+    }
     if (nops == 3 && !strcmp(f->op[1].name, "src2")) {
         /* the FMA pages' DEST, SRC2, SRC3 (forms.c names them so) */
         if (ieq(n, "SRC2")) return 1;
@@ -414,6 +425,15 @@ static V read_name(Cx* c, const char* n) {
     Local* l = local(c, n);
     int k, w, lo;
     if (l) {
+        if (c->lane_on && l->lane_src[0] && l->lane_w == c->lane_w && l->lane_lo == c->lane_lo) {
+            int ok2 = operand_of(c, l->lane_src);
+            if (ok2 >= 0) {
+                const char* p = lane_param(c, c->f->op[ok2].name);
+                if (!p) return unreadable(c, "a lane of too many operands"), vnone();
+                if (c->signed_ctx || (c->sig && c->lane_w >= 8)) return vint(fmt("(sext %d %s)", c->lane_w, p));
+                return vbits(c->lane_w, (char*)p);
+            }
+        }
         if (l->k == K_CONST && !l->declared) return vconst(l->c);
         if (l->lisp_alias) return vbits(l->w, l->lisp_alias);
         if (l->k == K_BITS) return vbits(l->w, l->lisp);
@@ -746,10 +766,10 @@ static V call(Cx* c, const char* fn, unsigned args) {
         const char* to = strstr(fn, "To");
         V v;
         if (!to) return unreadable(c, "the function %s", fn), vnone();
-        to += strstr(to, "Signed") == to + 2 ? 8 : strstr(to, "Unsigned") == to + 2 ? 10 : 2;
+        to += prefix_ci(to + 2, "SIGNED") ? 8 : prefix_ci(to + 2, "UNSIGNED") ? 10 : 2;
         tw = !strcmp(to, "Byte") ? 8 : !strcmp(to, "Word") ? 16 : !strcmp(to, "Dword") || !strcmp(to, "DoubleWord") ? 32 : 0;
         if (!tw) return unreadable(c, "the function %s", fn), vnone();
-        ssigned = strncmp(fn, "SaturateUnsigned", 16) && (strncmp(fn, "SaturateTo", 10) || tsigned);
+        ssigned = !prefix_ci(fn, "SATURATEUNSIGNED") && (!prefix_ci(fn, "SATURATETO") || tsigned);
         if (ssigned) c->signed_ctx++;
         v = eval(c, arg0);
         if (ssigned) c->signed_ctx--;
@@ -785,6 +805,7 @@ static V call(Cx* c, const char* fn, unsigned args) {
         emit(c->out, c->ind, "(setq rsp (wrap 64 (+ rsp 8)))");
         return vbits(64, t->lisp);
     }
+    if (!strcmp(fn, "MaskBit") && c->f->evex && args && !c->code->nodes[args].next) return vconst(1);
     if (!strcmp(fn, "ShadowStackEnabled") || !strcmp(fn, "EndbranchEnabledAndNotSuppressed") ||
         !strcmp(fn, "EndbranchEnabled"))
         return vconst(0); /* CET is off: the guest has no shadow stacks */
@@ -797,6 +818,21 @@ static V call(Cx* c, const char* fn, unsigned args) {
         if (ad.k == K_NONE) return ad;
         return vbits(w, fmt("(mem %d %s)", w, as_int(ad)));
     }
+    if (ieq(fn, "SignExtend") && args && !c->code->nodes[args].next && c->code->nodes[args].kind == X_BIN &&
+        !strcmp(c->code->nodes[args].text, ">>")) {
+        /* SignExtend(lhs >> rhs): arithmetic right shift of signed lhs by unsigned rhs (VPSRAVW/D/Q) */
+        const XNode* sh = &c->code->nodes[args];
+        int sc = c->signed_ctx;
+        V lv, rv;
+        c->signed_ctx = sc + 1;
+        lv = eval(c, sh->a);
+        c->signed_ctx = 0;
+        rv = eval(c, sh->b);
+        c->signed_ctx = sc;
+        if (lv.k == K_NONE || rv.k == K_NONE) return vnone();
+        if (lv.k == K_BITS) lv = vint(fmt("(sext %d %s)", lv.w, lv.s));
+        return binop(c, ">>", 0, lv, rv);
+    }
     for (x = args; x && n < 4; x = c->code->nodes[x].next) a[n++] = eval(c, x);
     for (k = 0; k < n; ++k)
         if (a[k].k == K_NONE) return vnone();
@@ -804,7 +840,7 @@ static V call(Cx* c, const char* fn, unsigned args) {
         if (!strcmp(c->procs[k].name, fn)) return inline_proc(c, &c->procs[k], a, n);
     if (global_proc(fn)) return inline_proc(c, global_proc(fn), a, n);
     if ((ieq(fn, "ZeroExtend") || ieq(fn, "ZERO_EXTEND") || ieq(fn, "ZERO_EXTEND_TO_512")) && n >= 1) {
-        int w = c->lane_on ? c->lane_w : c->f->opsize ? c->f->opsize : c->f->vlen;
+        int w = c->lane_on ? c->lane_w : c->assign_w ? c->assign_w : c->f->opsize ? c->f->opsize : c->f->vlen;
         if (n == 2 && const_of(a[1], &k)) w = (int)k;
         if (a[0].k == K_BITS) return vbits(a[0].w > w ? a[0].w : w, a[0].s);
         if (a[0].k == K_CONST) return a[0];
@@ -825,14 +861,14 @@ static V call(Cx* c, const char* fn, unsigned args) {
     if (!strcmp(fn, "SInt") && n == 1) return a[0].k == K_BITS ? vint(fmt("(sext %d %s)", a[0].w, a[0].s)) : a[0];
     if (!strcmp(fn, "UInt") && n == 1) return a[0];
     if (!strcmp(fn, "IsZero") && n == 1) return vbool(fmt("(= %s 0)", as_int(a[0])));
-    if (!strcmp(fn, "BitCount") && n == 1 && a[0].k == K_BITS)
+    if ((!strcmp(fn, "BitCount") || !strcmp(fn, "POPCNT")) && n == 1 && a[0].k == K_BITS)
         return vbits(cwidth(a[0].w), fmt("(popcnt %d %s)", a[0].w, a[0].s));
     if (!strcmp(fn, "TruncateToOperandSize") && n == 1 && c->f->opsize)
         return vbits(c->f->opsize, as_bits(a[0], c->f->opsize));
     if (!strcmp(fn, "BitwiseXNOR") && n == 1) return vbits(1, fmt("(even-parity 8 %s)", as_int(a[0])));
     if (!strcmp(fn, "ABS") && n == 1)
         return vint(a[0].k == K_BITS ? fmt("(abs (sext %d %s))", a[0].w, a[0].s) : fmt("(abs %s)", as_int(a[0])));
-    if (!strcmp(fn, "Concat") && n == 2 && a[1].k == K_BITS) {
+    if (ieq(fn, "Concat") && n == 2 && a[1].k == K_BITS) {
         int w = a[0].k == K_BITS ? a[0].w + a[1].w : 0;
         char* s = fmt("(logior (ash %s %d) %s)", as_int(a[0]), a[1].w, a[1].s);
         return w ? vbits(w, s) : vint(s);
@@ -877,6 +913,8 @@ static int same_tree(const XCode* code, unsigned a, unsigned b) {
     case X_NUM: return x->value == y->value;
     case X_NAME: return !strcmp(x->text, y->text);
     case X_BIN: return !strcmp(x->text, y->text) && same_tree(code, x->a, y->a) && same_tree(code, x->b, y->b);
+    case X_SLICE:
+        return same_tree(code, x->a, y->a) && same_tree(code, x->b, y->b) && same_tree(code, x->c, y->c);
     default: return 0;
     }
 }
@@ -893,16 +931,28 @@ static V slice(Cx* c, unsigned base, unsigned hi_x, unsigned lo_x, int index) {
             h = l;
             l = t;
         }
+        h += c->slice_shift;
+        l += c->slice_shift;
         if (h - l + 1 > 512 || l < 0) return unreadable(c, "a slice it can't place"), vnone();
-        /* a lane of an operand, inside a VMAP's body */
-        if (c->lane_on && bn->kind == X_NAME && l == c->lane_lo && h - l + 1 == c->lane_w &&
-            ((local(c, bn->text) && local(c, bn->text)->k == K_BITS && local(c, bn->text)->declared) ||
+        if (index && bn->kind == X_NAME && c->f->evex && bn->text[0] == 'k' && bn->text[1] >= '1' &&
+            bn->text[1] <= '7' && !bn->text[2])
+            return vconst(1);
+        /* a lane or sub-slice inside a VMAP's body */
+        if (c->lane_on && bn->kind == X_NAME && l >= c->lane_lo && h < c->lane_lo + c->lane_w &&
+            ((local(c, bn->text) && local(c, bn->text)->k == K_BITS && local(c, bn->text)->declared &&
+              !local(c, bn->text)->lane_src[0]) ||
              (!local(c, bn->text) && operand_of(c, bn->text) >= 0))) {
             const char* p = lane_param(c, local(c, bn->text) ? local(c, bn->text)->lisp
                                                              : c->f->op[operand_of(c, bn->text)].name);
+            long long slo = l - c->lane_lo;
+            int sw = (int)(h - l + 1);
+            char* s;
             if (!p) return unreadable(c, "a lane of too many operands"), vnone();
-            if (c->signed_ctx || (c->sig && c->lane_w >= 8)) return vint(fmt("(sext %d %s)", c->lane_w, p));
-            return vbits(c->lane_w, (char*)p);
+            s = sw == c->lane_w ? (char*)p
+                : slo == 0      ? fmt("(wrap %d %s)", sw, p)
+                                : fmt("(bit-field %s %lld %d)", p, slo, sw);
+            if (c->signed_ctx || (c->sig && sw >= 8)) return vint(fmt("(sext %d %s)", sw, s));
+            return vbits(sw, s);
         }
         {
             /* the base read as it is; the slice's bits are what is signed */
@@ -965,12 +1015,25 @@ static int env_field(Cx* c, unsigned x) {
 
 static V eval(Cx* c, unsigned x) {
     if (env_field(c, x)) return unreadable(c, "a field of the x87 environment image"), vnone();
+    if (x && c->code->nodes[x].kind == X_INDEX && c->code->nodes[c->code->nodes[x].a].kind == X_INDEX &&
+        c->code->nodes[c->code->nodes[c->code->nodes[x].a].a].kind == X_NAME && c->kl > 0 && c->vl > 0) {
+        /* VPTERNLOGD's 'DEST[j][k]': bit k of lane j */
+        const XNode* in = &c->code->nodes[c->code->nodes[x].a];
+        V j = eval(c, in->b), k = eval(c, c->code->nodes[x].b), base = eval(c, in->a);
+        if (j.k == K_NONE || k.k == K_NONE || base.k == K_NONE) return vnone();
+        if (j.k == K_CONST && k.k == K_CONST)
+            return vbits(1, fmt("(bit-at %s %lld)", as_int(base), j.c * (c->vl / c->kl) + k.c));
+    }
     if (x && c->code->nodes[x].kind == X_INDEX && c->code->nodes[c->code->nodes[x].a].kind == X_NAME) {
         char bn[48];
         int ew = element_of(c->code->nodes[c->code->nodes[x].a].text, bn, sizeof bn);
         if (ew) {
             V b = read_name(c, bn), i = eval(c, c->code->nodes[x].b);
             if (b.k == K_NONE || i.k == K_NONE) return vnone();
+            if (i.k == K_CONST) {
+                long long off = i.c * ew;
+                return vbits(ew, off == 0 ? fmt("(wrap %d %s)", ew, as_int(b)) : fmt("(bit-field %s %lld %d)", as_int(b), off, ew));
+            }
             return vbits(ew, fmt("(ldb (byte %d (* %d %s)) %s)", ew, ew, as_int(i), as_int(b)));
         }
     }
@@ -1026,6 +1089,18 @@ static V eval(Cx* c, unsigned x) {
     case X_CALL: return call(c, n->text, n->a);
     case X_SLICE: return slice(c, n->a, n->b, n->c, 0);
     case X_INDEX: return slice(c, n->a, n->b, n->b, 1);
+    case X_TERN: {
+        V g = eval(c, n->a);
+        if (g.k == K_NONE) return g;
+        if (g.k == K_CONST) return eval(c, g.c ? n->b : n->c);
+        {
+            V t = eval(c, n->b), f = eval(c, n->c);
+            char* cond = as_bool(c, g);
+            if (t.k == K_NONE || f.k == K_NONE) return vnone();
+            if (t.k == K_BITS && f.k == K_BITS && t.w == f.w) return vbits(t.w, fmt("(if %s %s %s)", cond, t.s, f.s));
+            return vint(fmt("(if %s %s %s)", cond, as_int(t), as_int(f)));
+        }
+    }
     case X_PROSE: return prose_cond(c, n->text);
     default: unreadable(c, "an expression of kind %d", n->kind); return vnone();
     }
@@ -1075,8 +1150,7 @@ static V prose_atom(Cx* c, const char* t0) {
         return vbool(fmt("(= (x86-fp-cmp :f%d (bit-field %s 0 %d) (%s %s)) 1)", v[0].w, as_int(imm), bits, v[0].s, v[1].s));
     }
     if (ieq(buf, "byte operation")) return vconst(c->f->opsize == 8);
-    /* the EVEX sections' 'SRC2 *is a register*' (or '*is register*'): an operand that is never memory is a register;
-       one that may be is when defx86's register function runs (rm-reg-p, INSERTPS's 'SRC = REG') */
+    /* the EVEX sections' 'SRC2 *is a register*' / 'SRC2 *is memory*' / 'SRC3 is broadcast memop' */
     if (strchr(buf, '*') && (ihas(buf, " is a register") || ihas(buf, " is register"))) {
         char nm[48];
         size_t l = strcspn(buf, " *");
@@ -1089,18 +1163,44 @@ static V prose_atom(Cx* c, const char* t0) {
         if (!c->f->op[k2].mem) return vconst(1);
         return vbool("(= rm-reg-p 1)");
     }
-    /* '*no writemask*': the forms read have none (EVEX.aaa = 000) */
+    if (ihas(buf, "is memory") || ihas(buf, "is a memory")) {
+        char nm[48];
+        size_t l = strcspn(buf, " *");
+        int k2;
+        if (l >= sizeof nm) return unreadable(c, "a condition in words: %s", buf), vnone();
+        memcpy(nm, buf, l);
+        nm[l] = 0;
+        k2 = operand_of(c, nm);
+        if (k2 < 0) return unreadable(c, "a memory test of no operand: %s", buf), vnone();
+        if (!c->f->op[k2].mem) return vconst(0);
+        return vbool("(= rm-reg-p 0)");
+    }
+    if (ihas(buf, "is broadcast memop")) return vconst(0); /* broadcast (EVEX.b=1) is not modelled */
+    if (prefix_ci(buf, "MASKBIT") && (buf[7] == ' ' || buf[7] == '(' || !buf[7])) return vconst(c->f->evex);
+    /* '*no writemask*', '*zeroing*', '*zeroing-masking*', '*merging-masking*' */
     if (strchr(buf, '*')) {
-        /* the words between the stars, as the parser spaced them ('* no writemask *') */
+        /* the words between the stars, collapsing spaces around '-' ('* merging - masking *' -> 'merging-masking') */
         char w[64];
         const char* b = buf + strspn(buf, "* ");
-        size_t l = strlen(b);
-        while (l && (b[l - 1] == '*' || b[l - 1] == ' ')) --l;
-        if (l < sizeof w) {
-            memcpy(w, b, l);
-            w[l] = 0;
-            if (ieq(w, "no writemask")) return vconst(c->f->evex);
+        const char* end = buf + strlen(buf);
+        size_t o = 0;
+        while (end > b && (end[-1] == '*' || end[-1] == ' ')) --end;
+        while (b < end && o + 1 < sizeof w) {
+            if (*b == ' ' && b + 1 < end && b[1] == '-') {
+                ++b;
+                continue;
+            }
+            if (*b == '-' && b + 1 < end && b[1] == ' ') {
+                w[o++] = '-';
+                b += 2;
+                continue;
+            }
+            w[o++] = *b++;
         }
+        w[o] = 0;
+        if (ieq(w, "no writemask")) return vconst(c->f->evex);
+        if (ieq(w, "zeroing") || ieq(w, "zeroing-masking")) return vconst(0);
+        if (ieq(w, "merging-masking")) return vconst(1);
     }
     /* branches: a near one (the far forms' operands, m16:64, are not read as forms); relative when the form has a
        rel operand; RET's near return its C3/C2 opcode, with an immediate C2's */
@@ -1436,6 +1536,8 @@ static int target_store(Cx* c, unsigned t, V v, Store* st, int whole_only) {
                 l->k = K_INT;
             l->declared = 1;
         }
+        if (v.k == K_CONST && !c->rt) l->c = v.c, l->has_c = 1;
+        else l->has_c = 0;
         st->var[0] = l->lisp, st->n = 1, st->readback = l->lisp;
         if (l->k == K_BITS) st->val[0] = as_bits(v, l->w), st->w = l->w;
         else if (l->k == K_BOOL) st->val[0] = as_bool(c, v);
@@ -1448,6 +1550,21 @@ static int target_store(Cx* c, unsigned t, V v, Store* st, int whole_only) {
         return 1;
     }
     if (whole_only) return 0;
+    if (n->kind == X_INDEX && c->code->nodes[n->a].kind == X_INDEX &&
+        c->code->nodes[c->code->nodes[n->a].a].kind == X_NAME && c->kl > 0 && c->vl > 0) {
+        /* VPTERNLOGD's 'DEST[j][k] := bit': single bit j*(VL/KL)+k of DEST */
+        const XNode* in = &c->code->nodes[n->a];
+        V j = eval(c, in->b), k = eval(c, n->b), cur = read_name(c, c->code->nodes[in->a].text);
+        Store bs;
+        if (j.k != K_CONST || k.k != K_CONST || cur.k == K_NONE)
+            return unreadable(c, "a 2D bit assignment it can't place"), 0;
+        v = vint(fmt("(dpb %s (byte 1 %lld) %s)", as_int(v), j.c * (c->vl / c->kl) + k.c, as_int(cur)));
+        if (cur.k == K_BITS) v.k = K_BITS, v.w = cur.w;
+        if (!target_store(c, in->a, v, &bs, 1)) return 0;
+        *st = bs;
+        st->w = 0;
+        return 1;
+    }
     if (n->kind == X_CALL && !strcmp(n->text, "Concat")) {
         /* RDX:RAX := v, ADCX's CF:DEST := v: the high part the bits above the low part's width */
         unsigned a = n->a, b = c->code->nodes[a].next;
@@ -1543,8 +1660,10 @@ static int mentions_maxvl(const XCode* code, unsigned x) {
     const XNode* n;
     if (!x) return 0;
     n = &code->nodes[x];
-    if (n->kind == X_NAME) return !strcmp(n->text, "MAXVL") || !strcmp(n->text, "VLMAX");
-    if (n->kind == X_PROSE) return strstr(n->text, "MAXVL") || strstr(n->text, "VLMAX");
+    if (n->kind == X_NAME) return !strcmp(n->text, "MAXVL") || !strcmp(n->text, "VLMAX") || !strcmp(n->text, "MAX_VL") ||
+                                  !strcmp(n->text, "MAXKL") || !strcmp(n->text, "MAX_KL");
+    if (n->kind == X_PROSE) return strstr(n->text, "MAXVL") || strstr(n->text, "VLMAX") || strstr(n->text, "MAX_VL") ||
+                                   strstr(n->text, "MAXKL") || strstr(n->text, "MAX_KL");
     return mentions_maxvl(code, n->a) || ((n->kind == X_BIN || n->kind == X_SLICE || n->kind == X_INDEX) &&
                                           (mentions_maxvl(code, n->b) || mentions_maxvl(code, n->c)));
 }
@@ -1582,6 +1701,7 @@ static void assign(Cx* c, Buf* out, int ind, unsigned s) {
         }
         return;
     }
+    if (t->kind == X_NAME && !strcmp(t->text, "VL") && c->f->vlen && c->code->nodes[x->b].kind == X_PROSE) return;
     if (c->code->nodes[x->b].kind == X_NAME && ieq(c->code->nodes[x->b].text, "undefined")) {
         /* 'OF := undefined': core's (undefined 1) (docs/norm.md, topic 6) */
         k = t->kind == X_NAME ? flag_of(t->text) : -1;
@@ -1592,7 +1712,17 @@ static void assign(Cx* c, Buf* out, int ind, unsigned s) {
             return unreadable(c, "an undefined value of %s", t->kind == X_NAME ? t->text : "this");
         return;
     }
+    c->assign_w = 0;
+    if (t->kind == X_SLICE) {
+        V hv = eval(c, t->b), lv = eval(c, t->c);
+        if (hv.k == K_CONST && lv.k == K_CONST && hv.c >= lv.c) c->assign_w = (int)(hv.c - lv.c + 1);
+    } else if (t->kind == X_INDEX && c->code->nodes[t->a].kind == X_NAME) {
+        char bn[48];
+        int ew = element_of(c->code->nodes[t->a].text, bn, sizeof bn);
+        if (ew) c->assign_w = ew;
+    }
     v = eval(c, x->b);
+    c->assign_w = 0;
     if (v.k == K_NONE) {
         if (!c->why) unreadable(c, "a value of no meaning");
         return;
@@ -1614,7 +1744,8 @@ static void assign(Cx* c, Buf* out, int ind, unsigned s) {
             {
                 const XCode* saved = c->code;
                 V nv = vbits(cur.k == K_BITS ? cur.w : 128,
-                             fmt("(dpb %s (byte %d (* %d %s)) %s)", as_bits(v, ew), ew, ew, as_int(i), as_int(cur)));
+                             i.k == K_CONST ? fmt("(dpb %s (byte %d %lld) %s)", as_bits(v, ew), ew, ew * i.c, as_int(cur))
+                                            : fmt("(dpb %s (byte %d (* %d %s)) %s)", as_bits(v, ew), ew, ew, as_int(i), as_int(cur)));
                 c->code = &tmp;
                 if (!target_store(c, tmp.nodes[st2].a, nv, &bs, 1)) {
                     c->code = saved;
@@ -1704,6 +1835,22 @@ static void assign(Cx* c, Buf* out, int ind, unsigned s) {
         c->res_readback = st.readback;
         c->res_w = st.w;
         c->res_arith = isarith;
+    }
+    if (!c->rt && t->kind == X_NAME && c->code->nodes[x->b].kind == X_SLICE &&
+        c->code->nodes[c->code->nodes[x->b].a].kind == X_NAME &&
+        operand_of(c, c->code->nodes[c->code->nodes[x->b].a].text) >= 0) {
+        size_t tn = strlen(t->text);
+        if (tn > 0 && t->text[tn - 1] >= '0' && t->text[tn - 1] <= '9') {
+            Local* ll = local(c, t->text);
+            V hv = eval(c, c->code->nodes[x->b].b), lv = eval(c, c->code->nodes[x->b].c);
+            if (ll && hv.k == K_CONST && lv.k == K_CONST && hv.c >= lv.c) {
+                snprintf(ll->lane_src, sizeof ll->lane_src, "%s", c->code->nodes[c->code->nodes[x->b].a].text);
+                ll->lane_lo = (int)lv.c + c->slice_shift;
+                ll->lane_w = (int)(hv.c - lv.c + 1);
+            }
+        }
+    } else if (t->kind == X_NAME && local(c, t->text)) {
+        local(c, t->text)->lane_src[0] = 0;
     }
 }
 
@@ -1972,14 +2119,22 @@ static int closed_shift(Cx* c, Buf* out, int ind, unsigned s) {
     return 1;
 }
 
+static const char* target_op_num(const XCode* code, unsigned x, unsigned tg, const char* op, XU64 num) {
+    const XNode* n = &code->nodes[x];
+    if (n->kind != X_BIN || strcmp(n->text, op) || !same_tree(code, n->a, tg) ||
+        code->nodes[n->b].kind != X_NUM || code->nodes[n->b].value != num)
+        return NULL;
+    return "match";
+}
+
 /* BSF's 'WHILE Bit(SRC, temp) = 0 DO temp := temp + 1 OD', LZCNT's 'WHILE (temp >= 0) AND (Bit(SRC, temp) = 0) DO
-   temp := temp - 1; DEST := DEST + 1 OD': the steps are CTZ (counting up from 0) or CLZ (down from the top) of the
-   source, and each name the body steps by one moves by that many. 1 when it is one */
+   temp := temp - 1; DEST := DEST + 1 OD', and VPLZCNTD's 'WHILE (temp > 0) AND (SRC[i+temp-1] = 0) DO ... OD': the
+   steps are CTZ (counting up from 0) or CLZ (down from the top) of the source (or its lane slice). 1 when it is one */
 static int closed_scan(Cx* c, Buf* out, int ind, unsigned s) {
     const XCode* code = c->code;
     const XNode* x = &code->nodes[s];
     unsigned conj[4], list[8];
-    int nc = 0, n = 0, i, w = 0, up = 0;
+    int nc = 0, n = 0, i, w = 0, up = 0, base_lo = 0, lane_mode = 0;
     const char* t = NULL;
     V src = vnone();
     /* the conjuncts */
@@ -2008,6 +2163,35 @@ static int closed_scan(Cx* c, Buf* out, int ind, unsigned s) {
                 src = eval(c, l->a);
                 continue;
             }
+            if (l->kind == X_INDEX && code->nodes[l->b].kind == X_BIN && !strcmp(code->nodes[l->b].text, "-") &&
+                code->nodes[code->nodes[l->b].b].kind == X_NUM && code->nodes[code->nodes[l->b].b].value == 1) {
+                /* VPLZCNTD's 'SRC[i+temp-1] = 0' */
+                const XNode* ix = &code->nodes[code->nodes[l->b].a];
+                if (ix->kind == X_NAME) {
+                    t = ix->text;
+                    src = eval(c, l->a);
+                    lane_mode = 1;
+                    continue;
+                }
+                if (ix->kind == X_BIN && !strcmp(ix->text, "+")) {
+                    V off = vnone();
+                    const char* saved = c->why;
+                    if (code->nodes[ix->b].kind == X_NAME && local(c, code->nodes[ix->b].text)) {
+                        t = code->nodes[ix->b].text;
+                        off = eval(c, ix->a);
+                    } else if (code->nodes[ix->a].kind == X_NAME && local(c, code->nodes[ix->a].text)) {
+                        t = code->nodes[ix->a].text;
+                        off = eval(c, ix->b);
+                    }
+                    c->why = saved;
+                    if (t && off.k == K_CONST) {
+                        base_lo = (int)off.c;
+                        src = eval(c, l->a);
+                        lane_mode = 1;
+                        continue;
+                    }
+                }
+            }
         }
     }
     if (!t || src.k != K_BITS) return 0;
@@ -2019,6 +2203,7 @@ static int closed_scan(Cx* c, Buf* out, int ind, unsigned s) {
         long long start;
         if (!lt) return 0;
         if (lt->k == K_CONST && !lt->declared) start = lt->c;
+        else if (lt->has_c) start = lt->c;
         else {
             const XNode* p = c->prev ? &code->nodes[c->prev] : NULL;
             V v;
@@ -2031,14 +2216,17 @@ static int closed_scan(Cx* c, Buf* out, int ind, unsigned s) {
             start = v.c;
         }
         if (start == 0) up = 1;
-        else if (start != w - 1)
+        else if (lane_mode && start > 0 && base_lo + start <= w) {
+            w = (int)start;
+            src = vbits(w, base_lo == 0 ? fmt("(wrap %d %s)", w, src.s) : fmt("(bit-field %s %d %d)", src.s, base_lo, w));
+        } else if (start != w - 1)
             return 0;
     }
     /* the other conjuncts: the counter's bounds */
     for (i = 0; i < nc; ++i) {
         const XNode* b = &code->nodes[conj[i]];
-        if (b->kind == X_BIN && (!strcmp(b->text, "<") || !strcmp(b->text, ">=")) && code->nodes[b->a].kind == X_NAME &&
-            !strcmp(code->nodes[b->a].text, t))
+        if (b->kind == X_BIN && (!strcmp(b->text, "<") || !strcmp(b->text, ">=") || !strcmp(b->text, ">")) &&
+            code->nodes[b->a].kind == X_NAME && !strcmp(code->nodes[b->a].text, t))
             continue;
         if (b->kind == X_BIN && !strcmp(b->text, "=")) continue; /* the bit's */
         return 0;
@@ -2047,27 +2235,33 @@ static int closed_scan(Cx* c, Buf* out, int ind, unsigned s) {
     for (i = 0; i < n; ++i) {
         const XNode* a = &code->nodes[list[i]];
         const XNode* tg = &code->nodes[a->a];
-        const char* nm;
-        if (tg->kind != X_NAME) return 0;
-        nm = name_op_num(code, a->b, "+", 1);
-        if (!nm) nm = name_op_num(code, a->b, "-", 1);
-        if (!nm || strcmp(nm, tg->text)) return 0;
-        if (!strcmp(tg->text, t) && (code->nodes[a->b].text[0] == '+') != up) return 0;
+        int plus = target_op_num(code, a->b, a->a, "+", 1) != NULL;
+        int minus = !plus && target_op_num(code, a->b, a->a, "-", 1) != NULL;
+        if (tg->kind != X_NAME && !(tg->kind == X_SLICE && code->nodes[tg->a].kind == X_NAME)) return 0;
+        if (!plus && !minus) return 0;
+        if (tg->kind == X_NAME && !strcmp(tg->text, t) && plus != up) return 0;
     }
     {
         char* k = fmt("(%s %d %s)", up ? "ctz" : "clz", w, src.s);
         for (i = 0; i < n && !c->why; ++i) {
             const XNode* a = &code->nodes[list[i]];
-            const XNode* tg = &code->nodes[a->a];
-            V cur = read_name(c, tg->text);
+            V cur;
             Store st;
             V nv;
-            if (cur.k == K_NONE) return 1;
+            int prev_zero = c->prev && code->nodes[c->prev].kind == X_ASSIGN &&
+                            same_tree(code, code->nodes[c->prev].a, a->a) &&
+                            code->nodes[code->nodes[c->prev].b].kind == X_NUM &&
+                            code->nodes[code->nodes[c->prev].b].value == 0;
+            if (prev_zero) cur = vconst(0);
+            else {
+                cur = eval(c, a->a);
+                if (cur.k == K_NONE) return 1;
+            }
             nv = cur.k == K_CONST && !cur.c ? (code->nodes[a->b].text[0] == '+' ? vint(k) : vint(fmt("(- %s)", k)))
                                             : vint(fmt("(%s %s %s)", code->nodes[a->b].text[0] == '+' ? "+" : "-",
                                                        as_int(cur), k));
             c->rt++;
-            if (!target_store(c, a->a, nv, &st, 1)) {
+            if (!target_store(c, a->a, nv, &st, code->nodes[a->a].kind == X_NAME)) {
                 c->rt--;
                 return 1;
             }
@@ -2076,6 +2270,150 @@ static int closed_scan(Cx* c, Buf* out, int ind, unsigned s) {
         }
     }
     return 1;
+}
+
+static int mentions_name(const XCode* code, unsigned x, const char* nm) {
+    const XNode* n;
+    if (!x) return 0;
+    n = &code->nodes[x];
+    if (n->kind == X_NAME && !strcmp(n->text, nm)) return 1;
+    return mentions_name(code, n->a, nm) || mentions_name(code, n->b, nm) || mentions_name(code, n->c, nm) ||
+           mentions_name(code, n->next, nm);
+}
+
+static unsigned find_single_assign(Cx* c, unsigned s) {
+    while (s) {
+        const XNode* n = &c->code->nodes[s];
+        if (n->next) return 0;
+        if (n->kind == X_ASSIGN) return s;
+        if (n->kind == X_IF) {
+            V g = eval(c, n->a);
+            if (g.k != K_CONST) return 0;
+            s = g.c ? n->b : n->c;
+            continue;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+static char* slice_of(V v, long long off, int w) {
+    return off == 0 ? fmt("(wrap %d %s)", w, as_int(v)) : fmt("(bit-field %s %lld %d)", as_int(v), off, w);
+}
+
+static int bit_fill_for(Cx* c, Buf* out, int ind, const XNode* x, long long a, long long b, Local* l) {
+    const XCode* code = c->code;
+    unsigned sa;
+    const XNode *ass, *lhs, *rhs;
+    int w;
+    if (x->down || a != 0 || (b != 7 && b != 15 && b != 31 && b != 63)) return 0;
+    w = (int)(b + 1);
+    l->k = K_CONST, l->c = 0;
+    sa = find_single_assign(c, x->c);
+    if (!sa) return 0;
+    ass = &code->nodes[sa];
+    lhs = &code->nodes[ass->a], rhs = &code->nodes[ass->b];
+    /* Pattern 1: DEST[base + k] := constant-wrt-k (VPSRAVW/VPSRAVD/VPSRAVQ sign fill) */
+    if (lhs->kind == X_INDEX && code->nodes[lhs->a].kind == X_NAME && !mentions_name(code, ass->b, x->text) &&
+        mentions_name(code, lhs->b, x->text)) {
+        V k0, k1, val, cur;
+        Store bs;
+        k0 = eval(c, lhs->b);
+        l->c = 1;
+        k1 = eval(c, lhs->b);
+        l->c = 0;
+        if (k0.k == K_CONST && k1.k == K_CONST && k1.c - k0.c == 1) {
+            val = eval(c, ass->b);
+            cur = read_name(c, code->nodes[lhs->a].text);
+            if (val.k == K_NONE || cur.k == K_NONE) return 1;
+            {
+                char* ones = w == 64 ? fmt("18446744073709551615") : fmt("%llu", (1ULL << w) - 1);
+                V nv = vint(fmt("(dpb (if (/= %s 0) %s 0) (byte %d %lld) %s)", as_int(val), ones, w, k0.c, as_int(cur)));
+                if (cur.k == K_BITS) nv.k = K_BITS, nv.w = cur.w;
+                if (!target_store(c, lhs->a, nv, &bs, 1)) return 1;
+                if (bs.n == 1) emit(out, ind, fmt("(setq %s %s)", bs.var[0], bs.val[0]));
+                return 1;
+            }
+        }
+    }
+    /* Pattern 2: DEST[j][k] := imm[(A[i+k] << 2) + (B[i+k] << 1) + C[i+k]] (VPTERNLOGD/VPTERNLOGQ) */
+    if (lhs->kind == X_INDEX && code->nodes[lhs->a].kind == X_INDEX &&
+        code->nodes[code->nodes[lhs->a].a].kind == X_NAME && code->nodes[lhs->b].kind == X_NAME &&
+        !strcmp(code->nodes[lhs->b].text, x->text) && c->kl > 0 && c->vl > 0 && w == c->vl / c->kl &&
+        rhs->kind == X_INDEX) {
+        const XNode* sum = &code->nodes[rhs->b];
+        const XNode *p1, *sh2, *sh1, *ia, *ib, *ic;
+        V jv, immv, av, bv, cv, o0, o1, o2, cur;
+        long long off;
+        jv = eval(c, code->nodes[lhs->a].b);
+        if (jv.k != K_CONST) return 0;
+        off = jv.c * w;
+        if (sum->kind != X_BIN || (strcmp(sum->text, "+") && strcmp(sum->text, "|"))) return 0;
+        p1 = &code->nodes[sum->a], ic = &code->nodes[sum->b];
+        if (p1->kind != X_BIN || (strcmp(p1->text, "+") && strcmp(p1->text, "|"))) return 0;
+        sh2 = &code->nodes[p1->a], sh1 = &code->nodes[p1->b];
+        if (sh2->kind != X_BIN || strcmp(sh2->text, "<<") || code->nodes[sh2->b].kind != X_NUM ||
+            code->nodes[sh2->b].value != 2)
+            return 0;
+        if (sh1->kind != X_BIN || strcmp(sh1->text, "<<") || code->nodes[sh1->b].kind != X_NUM ||
+            code->nodes[sh1->b].value != 1)
+            return 0;
+        ia = &code->nodes[sh2->a], ib = &code->nodes[sh1->a];
+        if (ia->kind != X_INDEX || ib->kind != X_INDEX || ic->kind != X_INDEX) return 0;
+        if (code->nodes[ia->a].kind != X_NAME || code->nodes[ib->a].kind != X_NAME ||
+            code->nodes[ic->a].kind != X_NAME)
+            return 0;
+        o0 = eval(c, ia->b), o1 = eval(c, ib->b), o2 = eval(c, ic->b);
+        if (o0.k != K_CONST || o1.k != K_CONST || o2.k != K_CONST || o0.c != off || o1.c != off || o2.c != off) return 0;
+        immv = eval(c, rhs->a);
+        av = read_name(c, code->nodes[ia->a].text);
+        bv = read_name(c, code->nodes[ib->a].text);
+        cv = read_name(c, code->nodes[ic->a].text);
+        cur = read_name(c, code->nodes[code->nodes[lhs->a].a].text);
+        if (immv.k == K_NONE || av.k == K_NONE || bv.k == K_NONE || cv.k == K_NONE || cur.k == K_NONE) return 1;
+        {
+            static const char* const ln[6] = {"TA", "TB", "TC", "NA", "NB", "NC"};
+            Local* ls[6];
+            int k2;
+            Store bs;
+            char* expr;
+            V nv;
+            for (k2 = 0; k2 < 6; ++k2) {
+                ls[k2] = local(c, ln[k2]);
+                if (!ls[k2]) ls[k2] = new_local(c, ln[k2]);
+                if (!ls[k2]) return 1;
+                ls[k2]->declared = 1, ls[k2]->k = K_BITS, ls[k2]->w = w;
+            }
+            emit(out, ind, fmt("(setq %s %s)", ls[0]->lisp, slice_of(av, off, w)));
+            emit(out, ind, fmt("(setq %s %s)", ls[1]->lisp, slice_of(bv, off, w)));
+            emit(out, ind, fmt("(setq %s %s)", ls[2]->lisp, slice_of(cv, off, w)));
+            emit(out, ind, fmt("(setq %s (wrap %d (lognot %s)))", ls[3]->lisp, w, ls[0]->lisp));
+            emit(out, ind, fmt("(setq %s (wrap %d (lognot %s)))", ls[4]->lisp, w, ls[1]->lisp));
+            emit(out, ind, fmt("(setq %s (wrap %d (lognot %s)))", ls[5]->lisp, w, ls[2]->lisp));
+            expr = fmt("(logior (if (/= (bit-at %s 0) 0) (logand %s %s %s) 0)"
+                       " (if (/= (bit-at %s 1) 0) (logand %s %s %s) 0)"
+                       " (if (/= (bit-at %s 2) 0) (logand %s %s %s) 0)"
+                       " (if (/= (bit-at %s 3) 0) (logand %s %s %s) 0)"
+                       " (if (/= (bit-at %s 4) 0) (logand %s %s %s) 0)"
+                       " (if (/= (bit-at %s 5) 0) (logand %s %s %s) 0)"
+                       " (if (/= (bit-at %s 6) 0) (logand %s %s %s) 0)"
+                       " (if (/= (bit-at %s 7) 0) (logand %s %s %s) 0))",
+                       as_int(immv), ls[3]->lisp, ls[4]->lisp, ls[5]->lisp,
+                       as_int(immv), ls[3]->lisp, ls[4]->lisp, ls[2]->lisp,
+                       as_int(immv), ls[3]->lisp, ls[1]->lisp, ls[5]->lisp,
+                       as_int(immv), ls[3]->lisp, ls[1]->lisp, ls[2]->lisp,
+                       as_int(immv), ls[0]->lisp, ls[4]->lisp, ls[5]->lisp,
+                       as_int(immv), ls[0]->lisp, ls[4]->lisp, ls[2]->lisp,
+                       as_int(immv), ls[0]->lisp, ls[1]->lisp, ls[5]->lisp,
+                       as_int(immv), ls[0]->lisp, ls[1]->lisp, ls[2]->lisp);
+            nv = vint(fmt("(dpb %s (byte %d %lld) %s)", expr, w, off, as_int(cur)));
+            if (cur.k == K_BITS) nv.k = K_BITS, nv.w = cur.w;
+            if (!target_store(c, code->nodes[lhs->a].a, nv, &bs, 1)) return 1;
+            if (bs.n == 1) emit(out, ind, fmt("(setq %s %s)", bs.var[0], bs.val[0]));
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static void exec(Cx* c, Buf* out, int ind, unsigned s) {
@@ -2162,6 +2500,7 @@ static void exec(Cx* c, Buf* out, int ind, unsigned s) {
         if (!l) l = new_local(c, x->text);
         if (!l) return;
         if (l->declared) return unreadable(c, "a FOR over a variable");
+        if (bit_fill_for(c, out, ind, x, a, b, l)) return;
         for (i = a; x->down ? i >= b : i <= b; i += x->down ? -1 : 1) {
             l->k = K_CONST, l->c = i;
             exec_list(c, out, ind, x->c);
@@ -2245,6 +2584,28 @@ static void exec(Cx* c, Buf* out, int ind, unsigned s) {
              !strcmp(tx, "CheckForPendingUnmaskedFloatingPointExceptions") ||
              !strncmp(tx, "The one - byte NOP instruction", 30) || !strncmp(tx, "The one-byte NOP instruction", 28)))
             return;
+        if (d->kind == X_PROSE && (strstr(tx, "( KL , VL ) =") || strstr(tx, "( VL , KL ) ="))) {
+            /* EVEX '(KL, VL) = (4, 128), (8, 256), (16, 512)' tuple assignment */
+            int kl_first = strstr(tx, "( KL , VL )") != NULL;
+            const char* p = strchr(tx, '=');
+            int found = 0;
+            while (p && (p = strchr(p, '(')) != NULL) {
+                long long a = 0, b = 0;
+                if (sscanf(p, "( %lld , %lld )", &a, &b) == 2 || sscanf(p, "(%lld,%lld)", &a, &b) == 2) {
+                    long long klv = kl_first ? a : b, vlv = kl_first ? b : a;
+                    if (vlv == c->f->vlen) {
+                        Local* kl = local(c, "KL");
+                        if (!kl) kl = new_local(c, "KL");
+                        if (kl) kl->k = K_CONST, kl->c = klv, kl->declared = 0;
+                        c->kl = (int)klv, c->vl = (int)vlv;
+                        found = 1;
+                        break;
+                    }
+                }
+                ++p;
+            }
+            if (found) return;
+        }
         if (d->kind == X_PROSE && (!tx[0] || !strcmp(tx, ":") || !strcmp(tx, ";"))) return;
         if (d->kind == X_PROSE && (ihas(tx, "flags unchanged") || ihas(tx, "not affected"))) return;
         if (d->kind == X_PROSE && (ihas(tx, "unmodified") || mentions_maxvl(c->code, x->a))) return;
@@ -2341,11 +2702,79 @@ static void exec(Cx* c, Buf* out, int ind, unsigned s) {
     }
 }
 
+static int split_idx_name(const char* s, char* pre, size_t cap, int* idx) {
+    size_t n = strlen(s), d = n;
+    while (d > 0 && s[d - 1] >= '0' && s[d - 1] <= '9') --d;
+    if (d == n || d == 0 || d >= cap) return 0;
+    memcpy(pre, s, d);
+    pre[d] = 0;
+    *idx = atoi(s + d);
+    return 1;
+}
+
+static int first_slice(const XCode* code, unsigned x, long long* hi, long long* lo) {
+    const XNode* n;
+    if (!x) return 0;
+    n = &code->nodes[x];
+    if (n->kind == X_SLICE && code->nodes[n->b].kind == X_NUM && code->nodes[n->c].kind == X_NUM) {
+        *hi = (long long)code->nodes[n->b].value;
+        *lo = (long long)code->nodes[n->c].value;
+        return 1;
+    }
+    return first_slice(code, n->a, hi, lo) || first_slice(code, n->b, hi, lo) || first_slice(code, n->c, hi, lo);
+}
+
+static int repeat_temps(Cx* c, Buf* out, int ind, unsigned s) {
+    const XCode* code = c->code;
+    unsigned nx = code->nodes[s].next;
+    const XNode *a, *b;
+    char p0[48], p1[48];
+    int i0, i1, k, span;
+    long long h0, l0, h1, l1;
+    if (!nx || !code->nodes[nx].repeat) return 0;
+    a = &code->nodes[s], b = &code->nodes[nx];
+    if (a->kind != X_ASSIGN || b->kind != X_ASSIGN) return 0;
+    if (code->nodes[a->a].kind != X_NAME || code->nodes[b->a].kind != X_NAME) return 0;
+    if (!split_idx_name(code->nodes[a->a].text, p0, sizeof p0, &i0) ||
+        !split_idx_name(code->nodes[b->a].text, p1, sizeof p1, &i1))
+        return 0;
+    if (strcmp(p0, p1) || i1 <= i0 || i1 - i0 > 64) return 0;
+    if (!first_slice(code, a->b, &h0, &l0) || !first_slice(code, b->b, &h1, &l1)) return 0;
+    if (l1 <= l0 || (l1 - l0) % (i1 - i0) != 0 || (h1 - l1) != (h0 - l0)) return 0;
+    span = (int)((l1 - l0) / (i1 - i0));
+    for (k = i0; k <= i1 && !c->why; ++k) {
+        XCode tmp = {0};
+        unsigned s2;
+        XNode* orig = (XNode*)a;
+        const char* saved_name = orig->text;
+        char nm[64];
+        snprintf(nm, sizeof nm, "%s%d", p0, k);
+        /* reuse statement s's AST with shifted slices and target name nm */
+        c->slice_shift = (k - i0) * span;
+        {
+            XNode* tgt = (XNode*)&code->nodes[a->a];
+            const char* saved_tgt = tgt->text;
+            tgt->text = nm;
+            c->out = out, c->ind = ind;
+            assign(c, out, ind, s);
+            tgt->text = saved_tgt;
+        }
+        c->slice_shift = 0;
+        (void)tmp, (void)s2, (void)saved_name;
+    }
+    return 1;
+}
+
 static void exec_list(Cx* c, Buf* out, int ind, unsigned s) {
     while (s && !c->why) {
         int n = lanes(c, out, ind, s);
         if (n) {
             while (n-- && s) s = c->code->nodes[s].next;
+            continue;
+        }
+        if (repeat_temps(c, out, ind, s)) {
+            c->prev = c->code->nodes[s].next;
+            s = c->code->nodes[c->code->nodes[s].next].next;
             continue;
         }
         if (c->code->nodes[s].repeat) {
@@ -2750,11 +3179,13 @@ static char* section_for(Cx* c, const char* op) {
             int vexw = vex_word(qual);
             int evex = ihas(qual, "evex") && !vexw, vex = vexw, mmx = ihas(qual, "64-bit operand");
             int legacy = ihas(qual, "legacy") || ihas(qual, "sse");
-            /* an EVEX form's section is one its header says EVEX of ('VADDSD (EVEX Encoded Version)'); no other
-               form's is */
+            /* an EVEX form prefers a header saying EVEX; on EVEX-only pages (VPLZCNTD, VPOPCNTB, VPSHLD), the section
+               header names the mnemonic without '(EVEX ...)' — exclude only explicit VEX/legacy/MMX sections */
             if (c->f->evex) {
-                if (!ihas(qual, "evex")) continue;
+                if (vexw && !ihas(qual, "evex")) continue;
+                if (legacy || (mmx && c->f->vlen)) continue;
                 vex = 1, legacy = 0;
+                if (ihas(qual, "evex")) score += 4;
             } else if (evex || (mmx && c->f->vlen))
                 continue;
             /* MOVD's 'MOVD (When Destination Operand is an XMM Register)', 'MOVQ (When Destination Operand is
@@ -2836,7 +3267,7 @@ static char* section_for(Cx* c, const char* op) {
                 if (vex) score += 2;
                 if (c->f->vlen == 256 && (ihas(qual, "256") || ihas(qual, "L1"))) score += 2;
                 else if (c->f->vlen == 128 && (ihas(qual, "128") || ihas(qual, "L0"))) score += 2;
-                else if (ihas(qual, "128") || ihas(qual, "256"))
+                else if (ihas(qual, "128") || ihas(qual, "256") || ihas(qual, "512"))
                     continue;
             } else {
                 if (vex && !legacy) continue;

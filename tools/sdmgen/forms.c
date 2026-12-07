@@ -58,11 +58,28 @@ static const char* parse_opcode(Form* f, const char* s0) {
             buf[i] = (char)(buf[i] - 'a' + 'A');
     for (i = 0; buf[i]; ++i)
         if (buf[i] == ' ' && buf[i + 1] == ' ') memmove(buf + i, buf + i + 1, strlen(buf + i + 1) + 1), --i;
-    /* L-56: VPMOVZXDQ xmm's 'VEX.128.66.0F 38.WIG 35 /r', a space inside the VEX prefix's map */
-    if (starts(buf, "VEX.")) {
+    /* L-56: VPMOVZXDQ xmm's 'VEX.128.66.0F 38.WIG 35 /r', a space inside the prefix's map;
+       PMOVZX's 'EVEX.128.66.0F38 30.WIG /r', .WIG after the opcode; '/ib' -> 'ib' */
+    if (starts(buf, "VEX.") || starts(buf, "EVEX.")) {
         char* q = strstr(buf, ".0F 38.");
         if (!q) q = strstr(buf, ".0F 3A.");
         if (q && q < strchr(buf, ' ') + 1) memmove(q + 3, q + 4, strlen(q + 4) + 1);
+    }
+    {
+        char* w = strstr(buf, ".WIG ");
+        char* sp0 = strchr(buf, ' ');
+        if (w && sp0 && w > sp0) {
+            /* move '.WIG' from the opcode byte to the end of the prefix token */
+            memmove(w, w + 4, strlen(w + 4) + 1);
+            if (strlen(buf) + 4 < sizeof buf) {
+                memmove(sp0 + 4, sp0, strlen(sp0) + 1);
+                memcpy(sp0, ".WIG", 4);
+            }
+        }
+    }
+    {
+        char* ib = strstr(buf, " /ib");
+        if (ib && (!ib[4] || ib[4] == ' ')) memmove(ib + 1, ib + 2, strlen(ib + 2) + 1);
     }
     /* the column as the description keeps it: pdftotext's spaces and commas mended */
     snprintf(f->opcode, sizeof f->opcode, "%s", buf);
@@ -100,8 +117,8 @@ static const char* parse_opcode(Form* f, const char* s0) {
                 char* dot = strchr(q, '.');
                 size_t l = dot ? (size_t)(dot - q) : strlen(q);
 #define IS(x) (l == strlen(x) && !strncmp(q, x, l))
-                if (ev && (IS("128") || IS("256") || IS("512")))
-                    return "an EVEX vector form: only the scalar forms with embedded rounding ({er}) are read";
+                if (ev && (IS("256") || IS("512")))
+                    return "an EVEX 256/512-bit vector form is not modelled";
                 if (ev && (IS("MAP5") || IS("MAP6"))) return "an EVEX map 5 or 6 form (AVX512-FP16) is not modelled";
                 if (ev && IS("LLIG")) f->vex_l = 0, f->vex_lig = 1;
                 else if (ev && IS("NP")) f->vex_pp = 0;
@@ -333,6 +350,13 @@ static int evex_column(char* ins) {
         while (p > ins && p[-1] == ' ') --p;
         memmove(p, e, strlen(e) + 1);
     }
+    while ((p = strstr(ins, "bcst")) != NULL) {
+        char* s = p;
+        while (s > ins && s[-1] != '/' && s[-1] != ' ' && s[-1] != ',') --s;
+        if (s > ins && s[-1] == '/') memmove(s - 1, p + 4, strlen(p + 4) + 1);
+        else
+            break;
+    }
     p = strstr(ins, "{er}");
     if (!p) return 0;
     if (p[4] && strspn(p + 4, " ") != strlen(p + 4)) return -1;
@@ -517,7 +541,8 @@ static void forms_of(const Page* p, Forms* out) {
         if (!why && sd_mode == 32 && f.vex) why = "VEX (AVX): no i386 model has it";
         /* of EVEX, the scalar forms whose rounding the instruction fixes (EVEX.b = 1, EVEX.RC), the native code of a
            guest's operation in a rounding mode of its own; the forms under MXCSR's are VEX's */
-        if (!why && f.evex && !er) why = "an EVEX form without embedded rounding: only the scalar forms with {er} are read";
+        if (!why && f.evex && f.vex_lig && !er)
+            why = "an EVEX scalar form without embedded rounding: only the scalar forms with {er} are read";
         if (!why && f.evex && er < 0) why = "an {er} operand that is not the last";
         if (why) {
             skip(out, p, row, why);
@@ -537,7 +562,8 @@ static void forms_of(const Page* p, Forms* out) {
         if (enc && n && enc->nop > n &&
             (!strcmp(enc->op[0], "N/A") || !strcmp(enc->op[0], "NA") || strstr(enc->op[0], "Tuple") ||
              strstr(enc->op[0], "Full") || strstr(enc->op[0], "Half") || strstr(enc->op[0], "Quarter") ||
-             strstr(enc->op[0], "Eighth") || strstr(enc->op[0], "Mem") || strstr(enc->op[0], "Scalar")))
+             strstr(enc->op[0], "Eighth") || strstr(enc->op[0], "Mem") || strstr(enc->op[0], "Scalar") ||
+             strstr(enc->op[0], "MOVDDUP")))
             skipcol = 1;
         for (k = 0; k < n; ++k) {
             Opnd* o = &f.op[k];
@@ -662,7 +688,7 @@ static void forms_of(const Page* p, Forms* out) {
             condition_of(&f, row->c[6]);
         }
         lisp_name(&f);
-        if (!f.evex) {
+        if (!f.evex || !er) {
             add_form(out, &f);
             continue;
         }

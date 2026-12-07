@@ -1,0 +1,119 @@
+# VPSRAVW/VPSRAVD/VPSRAVQ—Variable Bit Shift Right Arithmetic -- override
+# Erratum: (1) Intel SDM truncates the EVEX shift count slices to [i+3:i], [i+4:i], [i+5:i] (making COUNT < 16/32/64
+# always true); the hardware reads the full unsigned element width ([i+15:i], [i+31:i], [i+63:i]) and saturates
+# to sign-fill when >= 16/32/64. (2) VEX VPSRAVD omits the COUNT > 31 -> 32 saturation documented in its
+# Description and present on PSRAD / EVEX VPSRAVD. The rest of the Operation is unchanged.
+@operation
+VPSRAVW (EVEX encoded version)
+(KL, VL) = (8, 128), (16, 256), (32, 512)
+
+FOR j := 0 TO KL-1
+   i := j * 16
+   IF k1[j] OR *no writemask*
+          THEN
+               COUNT := SRC2[i+15:i]
+               IF COUNT < 16
+                    THEN    DEST[i+15:i] := SignExtend(SRC1[i+15:i] >> COUNT)
+                    ELSE
+                        FOR k := 0 TO 15
+                            DEST[i+k] := SRC1[i+15]
+                        ENDFOR;
+               FI
+          ELSE
+               IF *merging-masking*                 ; merging-masking
+                    THEN *DEST[i+15:i] remains unchanged*
+                    ELSE                            ; zeroing-masking
+                        DEST[i+15:i] := 0
+               FI
+   FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;
+
+VPSRAVD (VEX.128 version)
+COUNT_0 := SRC2[31 : 0]
+   (* Repeat Each COUNT_i for the 2nd through 4th dwords of SRC2*)
+COUNT_3 := SRC2[127 : 96];
+DEST[31:0] := SignExtend(SRC1[31:0] >> (COUNT_0 > 31 ? 32 : COUNT_0));
+
+   (* Repeat shift operation for 2nd through 4th dwords *)
+DEST[127:96] := SignExtend(SRC1[127:96] >> (COUNT_3 > 31 ? 32 : COUNT_3));
+DEST[MAXVL-1:128] := 0;
+
+VPSRAVD (VEX.256 version)
+COUNT_0 := SRC2[31 : 0];
+   (* Repeat Each COUNT_i for the 2nd through 8th dwords of SRC2*)
+COUNT_7 := SRC2[255 : 224];
+DEST[31:0] := SignExtend(SRC1[31:0] >> (COUNT_0 > 31 ? 32 : COUNT_0));
+   (* Repeat shift operation for 2nd through 7th dwords *)
+DEST[255:224] := SignExtend(SRC1[255:224] >> (COUNT_7 > 31 ? 32 : COUNT_7));
+DEST[MAXVL-1:256] := 0;
+
+VPSRAVD (EVEX encoded version)
+(KL, VL) = (4, 128), (8, 256), (16, 512)
+FOR j := 0 TO KL-1
+    i := j * 32
+    IF k1[j] OR *no writemask* THEN
+                IF (EVEX.b = 1) AND (SRC2 *is memory*)
+                     THEN
+                         COUNT := SRC2[31:0]
+                         IF COUNT < 32
+                              THEN     DEST[i+31:i] := SignExtend(SRC1[i+31:i] >> COUNT)
+                              ELSE
+                                   FOR k := 0 TO 31
+                                       DEST[i+k] := SRC1[i+31]
+                                   ENDFOR;
+                         FI
+                     ELSE
+                         COUNT := SRC2[i+31:i]
+                         IF COUNT < 32
+                              THEN     DEST[i+31:i] := SignExtend(SRC1[i+31:i] >> COUNT)
+                              ELSE
+                                   FOR k := 0 TO 31
+                                       DEST[i+k] := SRC1[i+31]
+                                   ENDFOR;
+                         FI
+                FI;
+    ELSE
+           IF *merging-masking*                  ; merging-masking
+                THEN *DEST[31:0] remains unchanged*
+                ELSE                             ; zeroing-masking
+                     DEST[31:0] := 0
+                FI
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;
+
+VPSRAVQ (EVEX encoded version)
+(KL, VL) = (2, 128), (4, 256), (8, 512)
+FOR j := 0 TO KL-1
+    i := j * 64
+    IF k1[j] OR *no writemask* THEN
+                IF (EVEX.b = 1) AND (SRC2 *is memory*)
+                 THEN
+                     COUNT := SRC2[63:0]
+                     IF COUNT < 64
+                          THEN    DEST[i+63:i] := SignExtend(SRC1[i+63:i] >> COUNT)
+                          ELSE
+                              FOR k := 0 TO 63
+                                  DEST[i+k] := SRC1[i+63]
+                              ENDFOR;
+                     FI
+                 ELSE
+                     COUNT := SRC2[i+63:i]
+                     IF COUNT < 64
+                          THEN    DEST[i+63:i] := SignExtend(SRC1[i+63:i] >> COUNT)
+                          ELSE
+                              FOR k := 0 TO 63
+                                  DEST[i+k] := SRC1[i+63]
+                              ENDFOR;
+                     FI
+            FI;
+   ELSE
+       IF *merging-masking*              ; merging-masking
+            THEN *DEST[63:0] remains unchanged*
+            ELSE                         ; zeroing-masking
+                DEST[63:0] := 0
+            FI
+   FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;
