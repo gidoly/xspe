@@ -10,7 +10,9 @@
                   (dolist (f (x86-form-list) v) (setf (aref v (x86f-index f)) (x86f-name f)))))
 (defvar *moves* '(isa.x86::mov.r64.r/m64 isa.x86::mov.r/m64.r64 isa.x86::mov.r64.imm64
                   isa.x86::mov.r32.r/m32 isa.x86::mov.r/m32.r32 isa.x86::mov.r/m32.imm32 isa.x86::mov.r32.imm32
-                  isa.x86::movdqu.xmm.xmm/m128 isa.x86::movdqu.xmm/m128.xmm isa.x86::movdqa.xmm.xmm/m128))
+                  isa.x86::movdqu.xmm.xmm/m128 isa.x86::movdqu.xmm/m128.xmm isa.x86::movdqa.xmm.xmm/m128
+                  isa.x86::vmovdqu.xmm.xmm/m128 isa.x86::vmovdqu.xmm/m128.xmm isa.x86::vmovdqa.xmm.xmm/m128
+                  isa.x86::vmovdqu32.xmm.xmm/m128 isa.x86::vmovdqu32.xmm/m128.xmm isa.x86::vmovdqa32.xmm.xmm/m128))
 ;; after a store into the space: the write filter's test (defmem spu: no call when its register is
 ;; 0), the write hook's call and the block left on a true result
 (defvar *hook-call* '(isa.x86::cmp.r/m64.imm8 isa.x86::je.rel32
@@ -96,13 +98,16 @@
 ;; bytes follow the code at a 16-byte boundary, where the displacement points
 (let* ((end (emit-one (isa-encode 'spu 'isa.spu::il :rt 3 :i16 #x1234)))
        (base (* 16 (ceiling end 16)))
-       (disp (isa.x86::x86-read *rec-code* 4 4)))
+       (x (make-x86-insn))
+       (f (x86-decode *rec-code* 0 x))
+       (after (and (>= f 0) (x86i-len x)))
+       (disp (and after (isa.x86::x86-read *rec-code* (- after 4) 4))))
   (show "il r3,0x1234" (decoded 0 end))
   (format t "pool at ~D (code ends at ~D), the load's displacement ~D from ~D, bytes~{ ~2,'0X~}~%"
-          base end disp 8 (loop for i below 16 collect (aref *rec-code* (+ base i)))))
+          base end disp after (loop for i below 16 collect (aref *rec-code* (+ base i)))))
 
-;; cbd reads a mask where it lies: PANDN's r/m is the pool, 16-aligned after
-;; the code, and the displacement before the next form points at it
+;; cbd reads a mask where it lies: PANDN/VPANDN/VPANDND's r/m is the pool,
+;; 16-aligned after the code, and the displacement before the next form points at it
 (let* ((end (emit-one (isa-encode 'spu 'isa.spu::cbd :rt 3 :ra 4 :i7 5)))
        (base (* 16 (ceiling end 16)))
        (x (make-x86-insn))
@@ -111,7 +116,11 @@
                  do (let ((f (x86-decode *rec-code* pos x)))
                       (when (< f 0) (return nil))
                       (setq pos (+ pos (x86i-len x)))
-                      (when (and (eq (aref *names* f) 'isa.x86::pandn.xmm.xmm/m128) (= (x86i-mem x) 1))
+                      (when (and (member (aref *names* f)
+                                         '(isa.x86::pandn.xmm.xmm/m128
+                                           isa.x86::vpandn.xmm.xmm.xmm/m128
+                                           isa.x86::vpandnd.xmm.xmm.xmm/m128))
+                                 (= (x86i-mem x) 1))
                         (return pos))))))
   (format t "cbd: pandn's operand ~:[NOT IN THE POOL~;in the pool, at a 16-byte boundary~]~%"
           (and at (let ((target (+ at (isa.x86::x86-read *rec-code* (- at 4) 4))))
@@ -122,5 +131,55 @@
 ;; true result
 (let ((end (emit-one (isa-encode 'spu 'isa.spu::stqd :rt 5 :ra 6 :i10 0))))
   (show "store rt 5 at ra 6" (decoded 0 end)))
+
+;; a block with >20 hot vector GPRs exercises xmm16..xmm31 via EVEX when
+;; AVX-512VL is present, non-EVEX bounce via rec-vlow (ceq), and falls
+;; back to <=16 aliases without AVX-512VL
+(let ((blk (nconc (loop for g from 1 to 22
+                        collect (isa-encode 'spu 'isa.spu::a :rt g :ra g :rb g))
+                  (loop for g from 1 to 22
+                        collect (isa-encode 'spu 'isa.spu::or :rt g :ra g :rb g))
+                  (list (isa-encode 'spu 'isa.spu::and :rt 22 :ra 1 :rb 2)
+                        (isa-encode 'spu 'isa.spu::ceq :rt 21 :ra 18 :rb 19)
+                        (isa-encode 'spu 'isa.spu::a :rt 22 :ra 21 :rb 20)))))
+  (setq *rec-pos* 0 *rec-npool* 0 *rec-nfix* 0 *rec-insn-pc* #x200 *rec-insn-index* 0)
+  (rec-begin)
+  (rec-vbegin-block)
+  (dolist (w blk) (rec-native w nil))
+  (rec-choose-vhot)
+  (rec-vload-hot)
+  (dolist (w blk)
+    (rec-begin-insn)
+    (unless (rec-native w t) (error "~X is not native" w)))
+  (rec-vflush-dirty)
+  (let* ((end *rec-pos*)
+         (x (make-x86-insn))
+         (p 0)
+         (bad 0)
+         (high-evex 0)
+         (illegal-nonevex 0))
+    (loop while (< p end)
+          do (let ((f (x86-decode *rec-code* p x)))
+               (if (< f 0)
+                   (progn (incf bad) (return))
+                   (let* ((e (aref isa.x86::*x86-enc* f))
+                          (evex (= (isa.x86::x86e isa.x86::evex e) 1))
+                          (hi (or (>= (x86i-reg x) 16)
+                                  (and (= (x86i-mem x) 0) (>= (x86i-rm x) 16))
+                                  (>= (x86i-vvvv x) 16))))
+                     (when hi
+                       (if evex (incf high-evex) (incf illegal-nonevex)))
+                     (setq p (+ p (x86i-len x)))))))
+    (unless (and (= bad 0) (= illegal-nonevex 0))
+      (error "32-reg block failed: bad=~D illegal-nonevex=~D" bad illegal-nonevex))
+    (if (> +rec-nvalias-extra+ 0)
+        (unless (and (>= *rec-valias-n* 20) (> high-evex 0))
+          (error "expected >=20 EVEX aliases and high-reg encodings, got aliases=~D high-evex=~D"
+                 *rec-valias-n* high-evex))
+        (unless (and (<= *rec-valias-n* 16) (= high-evex 0))
+          (error "expected <=16 aliases without EVEX, got aliases=~D high-evex=~D"
+                 *rec-valias-n* high-evex)))
+    (format t "hot 22-reg block: aliases ~D, high-evex ~D, illegal-nonevex ~D, bad ~D~%"
+            *rec-valias-n* high-evex illegal-nonevex bad)))
 
 (format t "~D emitters, ~D mismatches~%" (1- (length *tilings*)) *fails*)

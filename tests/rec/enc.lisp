@@ -13,7 +13,11 @@
 (defvar *moves* '(isa.x86::mov.r64.r/m64 isa.x86::mov.r/m64.r64 isa.x86::mov.r64.imm64
                   isa.x86::mov.r32.r/m32 isa.x86::mov.r/m32.r32
                   isa.x86::movdqu.xmm.xmm/m128 isa.x86::movdqu.xmm/m128.xmm
-                  isa.x86::movdqa.xmm.xmm/m128 isa.x86::movdqa.xmm/m128.xmm))
+                  isa.x86::movdqa.xmm.xmm/m128 isa.x86::movdqa.xmm/m128.xmm
+                  isa.x86::vmovdqu.xmm.xmm/m128 isa.x86::vmovdqu.xmm/m128.xmm
+                  isa.x86::vmovdqa.xmm.xmm/m128 isa.x86::vmovdqa.xmm/m128.xmm
+                  isa.x86::vmovdqu32.xmm.xmm/m128 isa.x86::vmovdqu32.xmm/m128.xmm
+                  isa.x86::vmovdqa32.xmm.xmm/m128 isa.x86::vmovdqa32.xmm/m128.xmm))
 (defvar *fails* 0)
 
 (defun decoded (start end)

@@ -518,12 +518,18 @@
                              (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops))
                              (store (and mem (eq mem (first dest))))
                              (vec (eq rkind :v128))
+                             (evex (= (isa.x86::x86e isa.x86::evex (isa.x86::x86f-enc form)) 1))
+                             (bounce (and (> +rec-nvalias-extra+ 0) (not evex) (or vec (member :v128 okinds))))
+                             (call-args (if bounce
+                                            (loop for a in args for k in okinds
+                                                  collect (if (and a (eq k :v128)) (new-var 'u8) a))
+                                            args))
                              ;; the inputs that share the result's class: the result may be none of them
-                             (regargs (loop for a in args for k in okinds for pn in params
+                             (regargs (loop for a in call-args for k in okinds for pn in params
                                             when (and a (eq k (if vec :v128 :i64)) (not (eq pn (first dest))))
                                               collect a))
                              (rwin (let ((i (position (first dest) params)))
-                                     (if i (nth i args) 255)))
+                                     (if i (nth i call-args) 255)))
                              (r (if store nil (new-var 'u8)))
                              (c (and pool (new-var '(unsigned-byte 128)))))
                         (when (> (length regargs) 2)
@@ -540,9 +546,15 @@
                             (loop for a in args for k in okinds
                                   when (eq k :i64) do (push `(rec-temp-free ,a ,r) forms))
                             (return-from node-1 r)))
+                        (when bounce
+                          (loop for a in args for ca in call-args for k in okinds
+                                when (and a (eq k :v128))
+                                  do (push `(setq ,ca (rec-vlow ,a)) forms)))
                         (when pool (push `(setq ,c (wrap 128 ,(second (second pool)))) forms))
                         (unless store
-                          (push `(setq ,r (,(if vec 'rec-vdest 'rec-dest) ,want ,rwin ,(or (first regargs) 255)
+                          (push `(setq ,r (,(if vec 'rec-vdest 'rec-dest)
+                                           ,(if bounce `(if (< ,want 16) ,want 255) want)
+                                           ,rwin ,(or (first regargs) 255)
                                            ,(or (second regargs) 255)))
                                 forms))
                         (flet ((role (role)
@@ -552,7 +564,7 @@
                                    (cond ((null o) 0)
                                          ((eq o dest) (or r 0))
                                          (t (let ((i (position (first o) params)))
-                                              (if i (nth i args) 0)))))))
+                                              (if i (nth i call-args) 0)))))))
                           (push (cond (pool
                                        ;; the r/m is the value in the block's pool
                                        `(rec-x86-pool (x86-form-index ,name) ,(role :reg)
@@ -581,10 +593,13 @@
                         (when (and space store)
                           (push `(rec-space-stored ,addr ,(floor (second (getf tile :body)) 8)) forms))
                         ;; the operands' temporaries are free again
-                        (loop for a in args for k in okinds
+                        (loop for a in args for ca in call-args for k in okinds
                               do (cond ((null a))
                                        ((eq k :i64) (push `(rec-temp-free ,a ,(if vec 255 (or r 255))) forms))
-                                       ((eq k :v128) (push `(rec-vtemp-free ,a ,(if vec r 255)) forms))))
+                                       ((eq k :v128)
+                                        (push `(rec-vtemp-free ,a ,(if vec r 255)) forms)
+                                        (when bounce
+                                          (push `(when (/= ,ca ,a) (rec-vtemp-free ,ca ,(if vec r 255))) forms)))))
                         r))))))
         (let ((root (node plan kind want)))
           ;; a shared value that is this write's result: pinned to the commits
@@ -604,6 +619,20 @@
           ((eq (car plan) :static)
            (remove-duplicates (append (plan-gprs (third plan) kind class) (plan-gprs (fourth plan) kind class))))
           (t (remove-duplicates (loop for c in (cddddr plan) for k in (fourth plan) append (plan-gprs c k class))))))
+
+  (defun non-evex-vec-bounce-count (plan)
+    "extra <16 XMM temporaries a non-EVEX form in PLAN needs to bounce
+     xmm16..xmm31 inputs when EVEX vector aliases are configured"
+    (let ((op (second plan)))
+      (if (and (> +rec-nvalias-extra+ 0)
+               (not (and (consp op) (member (car op) '(:cc :cf :cfout :ofout :out :cfout1 :ofout1 :xmm)))))
+          (let* ((name (if (consp op) (second op) op))
+                 (form (rec-find-form name)))
+            (if (= (isa.x86::x86e isa.x86::evex (isa.x86::x86f-enc form)) 0)
+                (loop for c in (cddddr plan) for k in (fourth plan)
+                      count (and (eq k :v128) (not (mem-leaf-p c))))
+                0))
+          0)))
 
   (defun plan-temps (plan kind &optional (class :i64))
     "-> the most scratch registers of CLASS (:i64 the general ones, :v128
@@ -635,26 +664,27 @@
                  (if (eq class :v128)
                      (values (max need (max 1 (count-if #'identity (getf (tile-of (second plan)) :widths)))) 0)
                      (values (max need held 1) (if (eq kind class) 1 0)))))
-             (cond ((not (eq kind class)) (values (max need held) 0))
-                   ;; RAX and RDX, which a result in an implicit register
-                   ;; passes over (REC-TEMP-AVOIDING)
-                   ((and (consp (second plan)) (eq (car (second plan)) :out)) (values (max need (+ held 3)) 1))
-                   ;; a form with a fixed register (a shift by CL): its result
-                   ;; passes over the fixed one (REC-FIXED-FORM, REC-TEMP-AVOIDING)
-                   ((getf (tile-of (second plan)) :fixed) (values (max need (+ held 3)) 1))
-                   ;; the form's scratch destination and the flag's register
-                   ((and (consp (second plan)) (member (car (second plan)) '(:cfout1 :ofout1)))
-                    (values (max need (+ held 2)) 1))
-                   ;; the result in an operand's register: SETcc's after
-                   ;; the compare read them (REC-CC-DEST), a two-address
-                   ;; form's in its destination operand's (REC-DEST). Each
-                   ;; operand counts one register, an alias too, so when
-                   ;; the operands are aliases the new temporary is one of
-                   ;; those counted
-                   ((or (and (consp (second plan)) (eq (car (second plan)) :cc) (= (length (fourth plan)) 2))
-                        (result-in-operand-p plan))
-                    (values (max need held 1) 1))
-                   (t (values (max need (+ held 1)) 1)))))))
+             (let ((vbounce (if (eq class :v128) (non-evex-vec-bounce-count plan) 0)))
+               (cond ((not (eq kind class)) (values (max need (+ held vbounce)) 0))
+                     ;; RAX and RDX, which a result in an implicit register
+                     ;; passes over (REC-TEMP-AVOIDING)
+                     ((and (consp (second plan)) (eq (car (second plan)) :out)) (values (max need (+ held 3)) 1))
+                     ;; a form with a fixed register (a shift by CL): its result
+                     ;; passes over the fixed one (REC-FIXED-FORM, REC-TEMP-AVOIDING)
+                     ((getf (tile-of (second plan)) :fixed) (values (max need (+ held 3)) 1))
+                     ;; the form's scratch destination and the flag's register
+                     ((and (consp (second plan)) (member (car (second plan)) '(:cfout1 :ofout1)))
+                      (values (max need (+ held 2)) 1))
+                     ;; the result in an operand's register: SETcc's after
+                     ;; the compare read them (REC-CC-DEST), a two-address
+                     ;; form's in its destination operand's (REC-DEST). Each
+                     ;; operand counts one register, an alias too, so when
+                     ;; the operands are aliases the new temporary is one of
+                     ;; those counted
+                     ((or (and (consp (second plan)) (eq (car (second plan)) :cc) (= (length (fourth plan)) 2))
+                          (result-in-operand-p plan))
+                      (values (max need held 1) 1))
+                     (t (values (max need (+ held 1 vbounce)) 1))))))))
 
   (defun result-in-operand-p (plan)
     "is PLAN a form (no flags pair, no implicit result) whose destination
@@ -773,8 +803,9 @@
                     (if (eq kind class) (min (or (first args) 1) (or (second args) 1)) 0))
                    ((not (eq kind class))
                     (unless (or (eq (car p) :leaf) (null first))
-                      (take 0)
-                      (decf live (reduce #'+ (remove nil args))))
+                      (let ((vbounce (if (eq class :v128) (non-evex-vec-bounce-count p) 0)))
+                        (take vbounce)
+                        (decf live (+ vbounce (reduce #'+ (remove nil args))))))
                     0)
                    ((mem-leaf-p p) 0)
                    ;; a pool value is loaded where it is read, never held for a later reader
@@ -783,9 +814,10 @@
                     (take 1)
                     (if (shared-p key) (if (last-p key) 1 0) 1))
                    (t
-                    (let ((extra (if (and (eq class :i64) (consp (second p))
-                                          (member (car (second p)) '(:cfout :ofout :cfout1 :ofout1 :cf)))
-                                     1 0)))
+                    (let ((extra (+ (if (and (eq class :i64) (consp (second p))
+                                             (member (car (second p)) '(:cfout :ofout :cfout1 :ofout1 :cf)))
+                                        1 0)
+                                    (if (eq class :v128) (non-evex-vec-bounce-count p) 0))))
                       (take (+ 1 extra))
                       (decf live (+ extra (reduce #'+ (remove nil args))))
                       (if (shared-p key) (if (last-p key) 1 0) 1))))))

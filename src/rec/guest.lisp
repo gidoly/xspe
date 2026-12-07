@@ -96,7 +96,7 @@
    dirty aliases stored, pc and npc, the count, the exit sequence (at most
    *rec-nalias* + 16 forms of 15 bytes) and the pool, 16-aligned, with the
    values the next instruction may add"
-  (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 15 (+ *rec-nalias* 16)) 15 (* 16 (+ *rec-npool* +rec-pool-insn+)))
+  (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 15 (+ *rec-nalias* 32)) 15 (* 16 (+ *rec-npool* +rec-pool-insn+)))
            *rec-code-limit*)
        (<= (+ *rec-npool* +rec-pool-insn+) +rec-pool-max+)
        (<= (+ *rec-nfix* +rec-pool-insn+) +rec-pool-max+)))
@@ -115,6 +115,7 @@
          (defun ,(rec-guest-name prefix "BEGIN") ()
            "the emitter's guest context: this guest's"
            (setq *rec-gprs* ,(getf c :gprs)
+                 *rec-vgprs* ,(getf c :vgprs)
                  *rec-gpr-bytes* ,(getf c :gpr-bytes)
                  *rec-gpr-base* (slot-offset ,state ,(getf c :gpr-slot))
                  *rec-fpr-base* ,(if (getf c :fpr-slot) `(slot-offset ,state ,(getf c :fpr-slot)) 0)

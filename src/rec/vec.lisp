@@ -19,16 +19,27 @@
 (in-package :rec)
 
 (defmacro define-vec-tables ()
-  ;; a host with no XMM register in its map (IA-32) has no temporary, so no plan with a 128-bit operand fits;
+  ;; a host with no XMM register in its map (IA-32) or no extra vector aliases (SSE/AVX2) has no entry;
   ;; its table still has one slot, 255 (no register), never read: C has no array of no elements
   (let* ((scratch (mapcar #'host-reg-number (regmap-opt :vec-scratch)))
-         (slots (or scratch '(255))))
+         (slots (or scratch '(255)))
+         (aliases (remove-duplicates
+                   (loop for m in *rec-regmaps*
+                         append (mapcar #'host-reg-number (cdr (assoc :vec-alias (cdr m)))))
+                   :from-end t))
+         (aliases (remove-if (lambda (r) (member r scratch)) aliases))
+         (alias-slots (or aliases '(255))))
     `(progn
        (defconstant +rec-nvscratch+ ,(length scratch))
-       (declaim (type (simple-array u8 (,(length slots))) *rec-vscratch*))
+       (defconstant +rec-nvalias-extra+ ,(length aliases))
+       (declaim (type (simple-array u8 (,(length slots))) *rec-vscratch*)
+                (type (simple-array u8 (,(length alias-slots))) *rec-valias-extra*))
        (defparameter *rec-vscratch*
          (make-array ,(length slots) :element-type '(unsigned-byte 8) :initial-contents ',slots)
-         "the XMM temporaries, in the order they are taken"))))
+         "the XMM temporaries, in the order they are taken")
+       (defparameter *rec-valias-extra*
+         (make-array ,(length alias-slots) :element-type '(unsigned-byte 8) :initial-contents ',alias-slots)
+         "extra XMM registers reserved for block-hot vector aliases (EVEX xmm16..xmm31)"))))
 
 (define-vec-tables)
 
@@ -41,6 +52,29 @@
       (progn name 0)
       `(x86-form-index ',name)))
 
+(defmacro rec-vmove-form (kind)
+  "the index of the x86-64 128-bit move form for KIND (:load, :store, or :mov):
+   EVEX (vmovdqu32/vmovdqa32) when AVX-512VL is present (reaches xmm16..xmm31),
+   VEX (vmovdqu/vmovdqa) when AVX is present, else legacy SSE (0 on IA-32)."
+  (if (rec-i386-p)
+      (progn kind 0)
+      (let ((name (cond ((isa.x86:model-has-all 'isa.x86::host '(:avx512f :avx512vl))
+                         (ecase kind
+                           (:load 'vmovdqu32.xmm.xmm/m128)
+                           (:store 'vmovdqu32.xmm/m128.xmm)
+                           (:mov 'vmovdqa32.xmm.xmm/m128)))
+                        ((isa.x86:model-has-all 'isa.x86::host '(:avx))
+                         (ecase kind
+                           (:load 'vmovdqu.xmm.xmm/m128)
+                           (:store 'vmovdqu.xmm/m128.xmm)
+                           (:mov 'vmovdqa.xmm.xmm/m128)))
+                        (t
+                         (ecase kind
+                           (:load 'movdqu.xmm.xmm/m128)
+                           (:store 'movdqu.xmm/m128.xmm)
+                           (:mov 'movdqa.xmm.xmm/m128))))))
+        `(x86-form-index ',name))))
+
 ;; an instruction's share of the pool: a block of +rec-max-insns+ never fills it
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defconstant +rec-pool-insn+ 32 "the static 128-bit values one guest instruction's plans may read (gen.lisp's variant-fits-p)")
@@ -52,7 +86,7 @@
                *rec-valias-slots* *rec-valias-mask* *rec-vdirty*)
          (type u8 *rec-vtemps-max* *rec-valias-n*)
          (type (simple-array u8 (128)) *rec-vuses* *rec-valias* *rec-valias-slot*)
-         (type (simple-array u8 (16)) *rec-valias-gpr* *rec-valias-xmm*)
+         (type (simple-array u8 (32)) *rec-valias-gpr* *rec-valias-xmm*)
          (type (simple-array u64 (1024)) *rec-pool*)
          (type (simple-array u32 (12288)) *rec-pool-fix*))
 (defparameter *rec-vfree* 0 "a bit per XMM temporary (by its index in *rec-vscratch*) that is free")
@@ -63,9 +97,9 @@
   "guest 128-bit GPR -> its host XMM alias in this block, or 255")
 (defparameter *rec-valias-slot* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0)
   "guest 128-bit GPR -> its slot index in *rec-valias-gpr* / *rec-vdirty*")
-(defparameter *rec-valias-gpr* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+(defparameter *rec-valias-gpr* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
   "active vector alias slot -> guest 128-bit GPR")
-(defparameter *rec-valias-xmm* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+(defparameter *rec-valias-xmm* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
   "active vector alias slot -> host XMM register")
 (defparameter *rec-valias-n* 0 "active vector aliases in this block")
 (defparameter *rec-valias-slots* 0 "bitmask of *rec-vscratch* indices reserved for vector aliases")
@@ -83,7 +117,7 @@
   "reset per-block 128-bit register use counts and XMM scratch peak"
   (setq *rec-vtemps-max* 0)
   (when (= *rec-gpr-bytes* 16)
-    (dotimes (g (min *rec-gprs* 128)) (setf (aref *rec-vuses* g) 0)))
+    (dotimes (g (min *rec-vgprs* 128)) (setf (aref *rec-vuses* g) 0)))
   nil)
 
 (defun rec-vcount (g)
@@ -100,36 +134,39 @@
   nil)
 
 (defun rec-choose-vhot ()
-  "assign XMM registers left free by this block's scratch peak to the hottest 128-bit guest GPRs"
+  "assign EVEX alias registers and XMM scratch left free by this block's scratch peak to the hottest 128-bit guest GPRs"
   (dotimes (k *rec-valias-n*)
     (setf (aref *rec-valias* (aref *rec-valias-gpr* k)) +no-reg+))
   (setq *rec-valias-n* 0 *rec-valias-slots* 0 *rec-valias-mask* 0 *rec-vdirty* 0)
-  (when (and (= *rec-gpr-bytes* 16) (< *rec-vtemps-max* +rec-nvscratch+))
-    (let ((avail (- +rec-nvscratch+ *rec-vtemps-max*))
-          (ng (min *rec-gprs* 128)))
-      (declare (type u8 avail ng))
+  (when (= *rec-gpr-bytes* 16)
+    (let* ((savail (if (< *rec-vtemps-max* +rec-nvscratch+) (- +rec-nvscratch+ *rec-vtemps-max*) 0))
+           (avail (min 32 (+ +rec-nvalias-extra+ savail)))
+           (ng (min *rec-vgprs* 128)))
+      (declare (type u8 savail avail ng))
       (dotimes (k avail)
         (let ((best ng) (most 1))
           (dotimes (g ng)
             (when (and (> (aref *rec-vuses* g) most) (= (aref *rec-valias* g) +no-reg+))
               (setq best g most (aref *rec-vuses* g))))
           (when (< best ng)
-            (let* ((idx (- (- +rec-nvscratch+ 1) k))
-                   (xmm (aref *rec-vscratch* idx)))
+            (let* ((extra (< k +rec-nvalias-extra+))
+                   (idx (if extra k (- (- +rec-nvscratch+ 1) (- k +rec-nvalias-extra+))))
+                   (xmm (if extra (aref *rec-valias-extra* idx) (aref *rec-vscratch* idx))))
               (declare (type u8 idx xmm))
               (setf (aref *rec-valias* best) xmm
                     (aref *rec-valias-slot* best) *rec-valias-n*
                     (aref *rec-valias-gpr* *rec-valias-n*) best
                     (aref *rec-valias-xmm* *rec-valias-n*) xmm)
-              (setq *rec-valias-slots* (logior *rec-valias-slots* (ash 1 idx))
-                    *rec-valias-mask* (logior *rec-valias-mask* (ash 1 xmm))
+              (unless extra
+                (setq *rec-valias-slots* (logior *rec-valias-slots* (ash 1 idx))))
+              (setq *rec-valias-mask* (logior *rec-valias-mask* (ash 1 xmm))
                     *rec-valias-n* (+ *rec-valias-n* 1))))))))
   nil)
 
 (defun rec-vload-hot ()
   "load active 128-bit vector aliases from the guest state"
   (dotimes (k *rec-valias-n*)
-    (rec-x86-ctx (rec-vform movdqu.xmm.xmm/m128) (aref *rec-valias-xmm* k)
+    (rec-x86-ctx (rec-vmove-form :load) (aref *rec-valias-xmm* k)
                  (rec-gpr-off (aref *rec-valias-gpr* k))))
   (setq *rec-vdirty* 0)
   nil)
@@ -138,7 +175,7 @@
   "store dirty 128-bit vector aliases back to the guest state"
   (dotimes (k *rec-valias-n*)
     (when (logbitp k *rec-vdirty*)
-      (rec-x86-ctx (rec-vform movdqu.xmm/m128.xmm) (aref *rec-valias-xmm* k)
+      (rec-x86-ctx (rec-vmove-form :store) (aref *rec-valias-xmm* k)
                    (rec-gpr-off (aref *rec-valias-gpr* k)))))
   (setq *rec-vdirty* 0)
   nil)
@@ -189,19 +226,29 @@
 (defun rec-vmov (dst src)
   (declare (type u8 dst src))
   (unless (= dst src)
-    (rec-x86 (rec-vform movdqa.xmm.xmm/m128) dst src 0 0)))
+    (rec-x86 (rec-vmove-form :mov) dst src 0 0)))
+
+(defun rec-vlow (r)
+  "if XMM register R is 16-31 (EVEX-only), copy it into a fresh < 16 XMM temporary;
+   otherwise return R unchanged"
+  (declare (type u8 r))
+  (if (< r 16)
+      r
+      (let ((low (rec-vtemp)))
+        (rec-vmov low r)
+        low)))
 
 (defun rec-vstate-in (off)
   "an XMM temporary loaded with the 128 bits of the state at OFF"
   (declare (type u32 off))
   (let ((r (rec-vtemp)))
-    (rec-x86-ctx (rec-vform movdqu.xmm.xmm/m128) r off)
+    (rec-x86-ctx (rec-vmove-form :load) r off)
     r))
 
 (defun rec-vstate-out (off r)
   "the 128 bits of the state at OFF = XMM register R"
   (declare (type u32 off) (type u8 r))
-  (rec-x86-ctx (rec-vform movdqu.xmm/m128.xmm) r off)
+  (rec-x86-ctx (rec-vmove-form :store) r off)
   nil)
 
 (defun rec-vec-in (g)
@@ -284,10 +331,10 @@
 
 (defun rec-vconst-in (hi lo)
   "an XMM temporary holding the 128-bit constant HI:LO, loaded from the
-   block's pool: MOVDQU xmm, [rip + d]"
+   block's pool: VMOVDQU32/VMOVDQU/MOVDQU xmm, [rip + d]"
   (declare (type u64 hi lo))
   (let ((r (rec-vtemp)))
-    (rec-x86-pool (rec-vform movdqu.xmm.xmm/m128) r hi lo 0)
+    (rec-x86-pool (rec-vmove-form :load) r hi lo 0)
     r))
 
 (defun rec-pool-flush ()

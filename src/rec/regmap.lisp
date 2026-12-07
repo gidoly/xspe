@@ -121,6 +121,7 @@
       (unless (integerp width) (error "~S's GPR file has a width of the model's (~S): not yet" state width))
       (list :state state
             :gprs (cond (mgprs) ((<= width 64) (rf-count gpr)) (t 0))
+            :vgprs (if (= (or mbits width) 128) (rf-count gpr) 0)
             :gpr-bytes (floor (or mbits width) 8)
             :gpr-slot (state-slot state (rf-slot gpr))
             :fpr-slot (and fpr (state-slot state (rf-slot fpr)))
@@ -182,6 +183,14 @@
   "the guest GPR numbers the emitter places (a constant: 32, or 64 for
    registers in two halves)"
   (regmap-value :gprs 32))
+
+(defmacro rec-nvgprs ()
+  "the guest 128-bit GPR count, or 0 when its GPRs are narrower than 128 bits"
+  (let* ((first (caar *rec-regmaps*))
+         (state (and first (cdr (assoc first *rec-guest-states*)))))
+    (if state
+        (getf (guest-context first) :vgprs)
+        0)))
 
 (defmacro rec-word-bytes ()
   "the bytes of a host register (8 on x86-64, 4 on IA-32)"
