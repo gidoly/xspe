@@ -1,4 +1,4 @@
 spv->cuda int: 43/43 proved by SAT
 spv->cuda float: 32/32 matched
-spv->cuda translate: ok (278 bytes)
+spv->cuda translate: ok (286 bytes)
 [exit 0]

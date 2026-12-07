@@ -37,6 +37,8 @@ sllv [756] when (/= rd 0)
   (gpr rd): (%1 and.r/m64.imm32 (reg rs) 31) (%2 shlx.r64a.r/m64.r64b (reg rt) %1) (%3 mov.r/m32.r32 %2)
 srlv [755] when (/= rd 0)
   (gpr rd): (%1 mov.r/m32.r32 (reg rt)) (%2 and.r/m64.imm32 (reg rs) 31) (%3 shrx.r64a.r/m64.r64b %1 %2)
+srav [1007] when (/= rd 0)
+  (gpr rd): (%1 movsxd.r64.r/m32 (reg rt)) (%2 and.r/m64.imm32 (reg rs) 31) (%3 sarx.r64a.r/m64.r64b %1 %2) (%4 mov.r/m32.r32 %3)
 slt [756] when (/= rd 0)
   (gpr rd): (%1 (cc cmp.r/m32.r32 setl.r/m8) (reg rs) (reg rt))
 sltu [756] when (/= rd 0)
@@ -45,8 +47,8 @@ slti [756] when (/= rt 0)
   (gpr rt): (%1 (cc cmp.r/m32.imm32 setl.r/m8) (reg rs) (wrap 32 (sext 16 imm)))
 sltiu [756] when (/= rt 0)
   (gpr rt): (%1 (cc cmp.r/m32.imm32 setb.r/m8) (reg rs) (wrap 32 (sext 16 imm)))
-r3000a: 24 instructions with one GPR result, 23 covered
-not covered: srav
+r3000a: 24 instructions with one GPR result, 24 covered
+not covered:
 to r0, nothing written (no code): addu addiu subu and or xor nor andi ori xori lui sll srl sra sllv srlv srav slt sltu slti sltiu
 add: proved
 addi: proved
@@ -67,11 +69,12 @@ srl: proved
 sra: proved
 sllv: proved
 srlv: proved
+srav: proved
 slt: proved
 sltu: proved
 slti: proved
 sltiu: proved
-r3000a -> x86-64: 23 coverings, 23 proved, 0 refuted, 0 unknown, 0 unsupported
+r3000a -> x86-64: 24 coverings, 24 proved, 0 refuted, 0 unknown, 0 unsupported
 beq: when (= (:reg isa.mips::rs) (:reg isa.mips::rt)), target (wrap 32 (+ (isa.mips:mips-pc cpu) 4 (ash (sext 16 isa.mips::offset) 2)))
 bne: when (/= (:reg isa.mips::rs) (:reg isa.mips::rt)), target (wrap 32 (+ (isa.mips:mips-pc cpu) 4 (ash (sext 16 isa.mips::offset) 2)))
 blez: when (<= (sext 32 (:reg isa.mips::rs)) 0), target (wrap 32 (+ (isa.mips:mips-pc cpu) 4 (ash (sext 16 isa.mips::offset) 2)))
