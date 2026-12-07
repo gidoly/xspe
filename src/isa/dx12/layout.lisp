@@ -40,7 +40,7 @@
               (:handle (values 8 8))
               ((:enum :bitmask) (let ((n (floor (dx12t-base ty) 8))) (values n n)))
               (:basetype (dx12-type-layout (dx12t-base ty)))
-              ((:struct :union) (let ((l (dx12-layout ty))) (values (first l) (second l)))))))))
+              ((:struct :union :desc) (let ((l (dx12-layout ty))) (values (first l) (second l)))))))))
 
   (defun dx12-member-layout (m)
     "-> size, alignment of member M (its array dimensions included)"
@@ -98,8 +98,10 @@
   (defun dx12-member-offset (ty name)
     (let* ((ty (if (dx12-type-p ty) ty (dx12-find-type ty)))
            (key (dx12-key name))
+           (nkey (dx12-key-norm name))
            (entries (third (dx12-layout ty)))
-           (e (find key entries :key (lambda (x) (dx12-key (first x))) :test #'string=)))
+           (e (or (find key entries :key (lambda (x) (dx12-key (first x))) :test #'string=)
+                  (find nkey entries :key (lambda (x) (dx12-key-norm (first x))) :test #'string=))))
       (unless e
         (error "~A has no member ~A (known: ~{~A~^, ~})"
                (dx12t-name ty) name (mapcar #'first entries)))
@@ -112,3 +114,168 @@
 (defmacro dx12-offsetof (type member)
   "the offset in bytes of MEMBER (name or keyword, e.g. :min-depth) in TYPE"
   (dx12-member-offset type member))
+
+;; ---- C99 bridge descriptor layouts (tools/ctil/resolute/dx12/dx12.h) ----
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defmacro dx12-desc-struct (name &rest members)
+    `(eval-when (:compile-toplevel :load-toplevel :execute)
+       (let ((ty (make-dx12-type :name ,name :kind :desc
+                                 :header "resolute/dx12/dx12.h"
+                                 :members (mapcar #'dx12-parse-member ',members))))
+         ;; Registered in *dx12-types* for dx12-sizeof/dx12-offsetof/dx12-resolve,
+         ;; intentionally excluded from *dx12-type-list* so the IDL golden registry stays exact.
+         (setf (gethash (dx12-key ,name) *dx12-types*) ty))
+       nil)))
+
+(dx12-desc-struct "Dx12Viewport"
+  ("top_left_x" "float")
+  ("top_left_y" "float")
+  ("width" "float")
+  ("height" "float")
+  ("min_depth" "float")
+  ("max_depth" "float"))
+
+(dx12-desc-struct "Dx12Rect"
+  ("left" "int32_t")
+  ("top" "int32_t")
+  ("right" "int32_t")
+  ("bottom" "int32_t"))
+
+(dx12-desc-struct "Dx12Box"
+  ("left" "uint32_t")
+  ("top" "uint32_t")
+  ("front" "uint32_t")
+  ("right" "uint32_t")
+  ("bottom" "uint32_t")
+  ("back" "uint32_t"))
+
+(dx12-desc-struct "Dx12VertexBufferView"
+  ("buffer_location" "uint64_t")
+  ("size_in_bytes" "uint32_t")
+  ("stride_in_bytes" "uint32_t"))
+
+(dx12-desc-struct "Dx12IndexBufferView"
+  ("buffer_location" "uint64_t")
+  ("size_in_bytes" "uint32_t")
+  ("format" "uint32_t"))
+
+(dx12-desc-struct "Dx12ClearValue"
+  ("format" "uint32_t")
+  ("color" "float" :array (4))
+  ("depth" "float")
+  ("stencil" "uint8_t")
+  ("is_depth" "uint8_t"))
+
+(dx12-desc-struct "Dx12InputElementDesc"
+  ("semantic_name" "char" :ptr 1)
+  ("semantic_index" "uint32_t")
+  ("format" "uint32_t")
+  ("input_slot" "uint32_t")
+  ("aligned_byte_offset" "uint32_t")
+  ("input_slot_class" "uint32_t")
+  ("instance_data_step_rate" "uint32_t"))
+
+(dx12-desc-struct "Dx12RtBlendDesc"
+  ("blend_enable" "uint8_t")
+  ("logic_op_enable" "uint8_t")
+  ("src_blend" "uint32_t")
+  ("dest_blend" "uint32_t")
+  ("blend_op" "uint32_t")
+  ("src_blend_alpha" "uint32_t")
+  ("dest_blend_alpha" "uint32_t")
+  ("blend_op_alpha" "uint32_t")
+  ("logic_op" "uint32_t")
+  ("write_mask" "uint8_t")
+  ("write_mask_none" "uint8_t"))
+
+(dx12-desc-struct "Dx12GraphicsPipelineDesc"
+  ("root_signature" "uint64_t")
+  ("vs_bytecode" "uint8_t" :ptr 1)
+  ("vs_size" "uint64_t")
+  ("ps_bytecode" "uint8_t" :ptr 1)
+  ("ps_size" "uint64_t")
+  ("input_elements" "Dx12InputElementDesc" :ptr 1)
+  ("num_input_elements" "uint32_t")
+  ("primitive_topology_type" "uint32_t")
+  ("fill_mode" "uint32_t")
+  ("cull_mode" "uint32_t")
+  ("front_ccw" "uint8_t")
+  ("depth_clip_disable" "uint8_t")
+  ("depth_enable" "uint8_t")
+  ("depth_write" "uint8_t")
+  ("depth_func" "uint32_t")
+  ("alpha_to_coverage" "uint8_t")
+  ("independent_blend" "uint8_t")
+  ("rt_blend" "Dx12RtBlendDesc" :array (8))
+  ("sample_mask" "uint32_t")
+  ("num_render_targets" "uint32_t")
+  ("rtv_formats" "uint32_t" :array (8))
+  ("dsv_format" "uint32_t")
+  ("sample_count" "uint32_t"))
+
+(dx12-desc-struct "Dx12ComputePipelineDesc"
+  ("root_signature" "uint64_t")
+  ("cs_bytecode" "uint8_t" :ptr 1)
+  ("cs_size" "uint64_t"))
+
+(dx12-desc-struct "Dx12DescriptorRangeDesc"
+  ("range_type" "uint32_t")
+  ("num_descriptors" "uint32_t")
+  ("base_shader_register" "uint32_t")
+  ("register_space" "uint32_t")
+  ("offset_from_table_start" "uint32_t"))
+
+(dx12-desc-struct "Dx12RootParamDesc"
+  ("parameter_type" "uint32_t")
+  ("shader_visibility" "uint32_t")
+  ("ranges" "Dx12DescriptorRangeDesc" :ptr 1)
+  ("num_ranges" "uint32_t")
+  ("shader_register" "uint32_t")
+  ("register_space" "uint32_t")
+  ("num_32bit_values" "uint32_t"))
+
+(dx12-desc-struct "Dx12StaticSamplerDesc"
+  ("filter" "uint32_t")
+  ("address_u" "uint32_t")
+  ("address_v" "uint32_t")
+  ("address_w" "uint32_t")
+  ("mip_lod_bias" "float")
+  ("max_anisotropy" "uint32_t")
+  ("comparison_func" "uint32_t")
+  ("border_color" "uint32_t")
+  ("min_lod" "float")
+  ("max_lod" "float")
+  ("shader_register" "uint32_t")
+  ("register_space" "uint32_t")
+  ("shader_visibility" "uint32_t"))
+
+(dx12-desc-struct "Dx12RootSignatureDesc"
+  ("parameters" "Dx12RootParamDesc" :ptr 1)
+  ("num_parameters" "uint32_t")
+  ("static_samplers" "Dx12StaticSamplerDesc" :ptr 1)
+  ("num_static_samplers" "uint32_t")
+  ("flags" "uint32_t"))
+
+(dx12-desc-struct "Dx12SamplerDesc"
+  ("filter" "uint32_t")
+  ("address_u" "uint32_t")
+  ("address_v" "uint32_t")
+  ("address_w" "uint32_t")
+  ("mip_lod_bias" "float")
+  ("max_anisotropy" "uint32_t")
+  ("comparison_func" "uint32_t")
+  ("border_color" "float" :array (4))
+  ("min_lod" "float")
+  ("max_lod" "float"))
+
+(dx12-desc-struct "Dx12TextureCopyLoc"
+  ("resource" "uint64_t")
+  ("is_footprint" "uint32_t")
+  ("subresource_index" "uint32_t")
+  ("offset" "uint64_t")
+  ("format" "uint32_t")
+  ("width" "uint32_t")
+  ("height" "uint32_t")
+  ("depth" "uint32_t")
+  ("row_pitch" "uint32_t"))

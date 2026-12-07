@@ -1,0 +1,243 @@
+;;;; emit.lisp - static Lisp emitters from core:gfx into Direct3D 12 host_dx12_* calls.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Everything here is static Lisp compilable by ctil to C99 (ctil --emit).
+;;;; Descriptors are allocated in dx12-arena using C99 layouts from
+;;;; layout.lisp matching tools/ctil/resolute/dx12/dx12.h 1:1.
+
+(in-package :isa.dx12)
+
+;; ---- dynamic command-list emitters ----
+
+(defun dx12-emit-viewport (a cmd x y width height znear zfar)
+  (let ((vp (dx12-alloc a "Dx12Viewport")))
+    (dx12-set a "Dx12Viewport" vp
+              :top-left-x x :top-left-y y
+              :width width :height height
+              :min-depth znear :max-depth zfar)
+    (host-dx12-cmd-rs-set-viewports cmd 1 vp)))
+
+(defun dx12-emit-viewports (a cmd g)
+  (let* ((n (max 1 (min (gfx-viewport-count g) 16)))
+         (arr (dx12-alloc a "Dx12Viewport" n)))
+    (dotimes (i n)
+      (dx12-set a "Dx12Viewport" (dx12-elt "Dx12Viewport" arr i)
+                :top-left-x (gfx-ref g viewport i x)
+                :top-left-y (gfx-ref g viewport i y)
+                :width (gfx-ref g viewport i width)
+                :height (gfx-ref g viewport i height)
+                :min-depth (gfx-ref g viewport i min-depth)
+                :max-depth (gfx-ref g viewport i max-depth)))
+    (host-dx12-cmd-rs-set-viewports cmd n arr)))
+
+(defun dx12-emit-scissor (a cmd x y width height)
+  (let ((r (dx12-alloc a "Dx12Rect")))
+    (dx12-set a "Dx12Rect" r
+              :left x :top y
+              :right (+ x width) :bottom (+ y height))
+    (host-dx12-cmd-rs-set-scissor-rects cmd 1 r)))
+
+(defun dx12-emit-scissors (a cmd g)
+  (let* ((n (max 1 (min (gfx-scissor-count g) 16)))
+         (arr (dx12-alloc a "Dx12Rect" n)))
+    (dotimes (i n)
+      (let ((x (gfx-ref g scissor i x))
+            (y (gfx-ref g scissor i y)))
+        (dx12-set a "Dx12Rect" (dx12-elt "Dx12Rect" arr i)
+                  :left x :top y
+                  :right (+ x (gfx-ref g scissor i width))
+                  :bottom (+ y (gfx-ref g scissor i height)))))
+    (host-dx12-cmd-rs-set-scissor-rects cmd n arr)))
+
+(defun dx12-emit-topology (cmd topology)
+  (host-dx12-cmd-ia-set-primitive-topology cmd (gfx->dx12 topology topology)))
+
+(defun dx12-emit-blend-factor (a cmd r g b alpha)
+  (let ((p (dx12-alloc a "float" 4)))
+    (dx12a-put32 a (+ (dx12a-off a p) 0) (f32-bits r))
+    (dx12a-put32 a (+ (dx12a-off a p) 4) (f32-bits g))
+    (dx12a-put32 a (+ (dx12a-off a p) 8) (f32-bits b))
+    (dx12a-put32 a (+ (dx12a-off a p) 12) (f32-bits alpha))
+    (host-dx12-cmd-om-set-blend-factor cmd p)))
+
+(defun dx12-emit-stencil-ref (cmd stencil-ref)
+  (host-dx12-cmd-om-set-stencil-ref cmd stencil-ref))
+
+(defun dx12-emit-vertex-buffer (a cmd slot addr size stride)
+  (let ((v (dx12-alloc a "Dx12VertexBufferView")))
+    (dx12-set a "Dx12VertexBufferView" v
+              :buffer-location addr
+              :size-in-bytes size
+              :stride-in-bytes stride)
+    (host-dx12-cmd-ia-set-vertex-buffers cmd slot 1 v)))
+
+(defun dx12-emit-vertex-buffers (a cmd g)
+  (let ((n (gfx-vertex-binding-count g)))
+    (when (> n 0)
+      (let* ((count (min n 16))
+             (arr (dx12-alloc a "Dx12VertexBufferView" count)))
+        (dotimes (i count)
+          (let* ((addr (gfx-ref g vertex-buffer i address))
+                 (loc (if (zerop addr)
+                          (+ (gfx-ref g vertex-buffer i buffer) (gfx-ref g vertex-buffer i offset))
+                          addr)))
+            (dx12-set a "Dx12VertexBufferView" (dx12-elt "Dx12VertexBufferView" arr i)
+                      :buffer-location loc
+                      :size-in-bytes (ldb (byte 32 0) (gfx-ref g vertex-buffer i size))
+                      :stride-in-bytes (gfx-ref g vertex-binding i stride))))
+        (host-dx12-cmd-ia-set-vertex-buffers cmd 0 count arr)))))
+
+(defun dx12-emit-index-buffer (a cmd addr size index-type)
+  (let ((v (dx12-alloc a "Dx12IndexBufferView")))
+    (dx12-set a "Dx12IndexBufferView" v
+              :buffer-location addr
+              :size-in-bytes size
+              :format (gfx->dx12 index-type index-type))
+    (host-dx12-cmd-ia-set-index-buffer cmd v)))
+
+(defun dx12-emit-bind-pipeline (cmd pso)
+  (host-dx12-cmd-set-pipeline-state cmd pso))
+
+(defun dx12-emit-bind-root-signature (cmd root-sig)
+  (host-dx12-cmd-set-graphics-root-signature cmd root-sig))
+
+(defun dx12-emit-render-targets (a cmd g)
+  (let* ((n (min (gfx-color-target-count g) 8))
+         (rtv-arr (if (> n 0) (dx12-alloc a "uint64_t" n) 0))
+         (dsv-val (gfx-depth-attachment-view g))
+         (dsv-ptr (if (zerop dsv-val) 0 (dx12-alloc a "uint64_t"))))
+    (dotimes (i n)
+      (dx12a-put64 a (dx12a-off a (dx12-elt "uint64_t" rtv-arr i))
+                   (gfx-ref g attachment i view)))
+    (when (/= dsv-ptr 0)
+      (dx12a-put64 a (dx12a-off a dsv-ptr) dsv-val))
+    (host-dx12-cmd-om-set-render-targets cmd n rtv-arr 0 dsv-ptr)))
+
+(defun dx12-emit-clear-rtv (a cmd rtv r g b alpha x y width height)
+  (let ((rgba (dx12-alloc a "float" 4))
+        (rect (if (> width 0) (dx12-alloc a "Dx12Rect") 0)))
+    (dx12a-put32 a (+ (dx12a-off a rgba) 0) (f32-bits r))
+    (dx12a-put32 a (+ (dx12a-off a rgba) 4) (f32-bits g))
+    (dx12a-put32 a (+ (dx12a-off a rgba) 8) (f32-bits b))
+    (dx12a-put32 a (+ (dx12a-off a rgba) 12) (f32-bits alpha))
+    (when (/= rect 0)
+      (dx12-set a "Dx12Rect" rect
+                :left x :top y :right (+ x width) :bottom (+ y height)))
+    (host-dx12-cmd-clear-render-target-view cmd rtv rgba (if (/= rect 0) 1 0) rect)))
+
+(defun dx12-emit-clear-dsv (a cmd dsv aspects depth stencil x y width height)
+  (let ((flags (logior (if (logtest aspects 2) (dx12-value "D3D12_CLEAR_FLAG_DEPTH") 0)
+                       (if (logtest aspects 4) (dx12-value "D3D12_CLEAR_FLAG_STENCIL") 0)))
+        (rect (if (> width 0) (dx12-alloc a "Dx12Rect") 0)))
+    (when (/= rect 0)
+      (dx12-set a "Dx12Rect" rect
+                :left x :top y :right (+ x width) :bottom (+ y height)))
+    (when (/= flags 0)
+      (host-dx12-cmd-clear-depth-stencil-view cmd dsv flags depth stencil
+                                               (if (/= rect 0) 1 0) rect))))
+
+;; ---- draws ----
+
+(defun dx12-emit-draw (cmd topology first count instances base-instance)
+  (dx12-emit-topology cmd topology)
+  (dx12-op-case draw (:kind (gfx-code draw-kind direct))
+    (("ID3D12GraphicsCommandList" "DrawInstanced")
+     (host-dx12-cmd-draw-instanced cmd count instances first base-instance))))
+
+(defun dx12-emit-draw-indexed (cmd topology count instances first-index base-vertex base-instance)
+  (dx12-emit-topology cmd topology)
+  (dx12-op-case draw (:kind (gfx-code draw-kind indexed))
+    (("ID3D12GraphicsCommandList" "DrawIndexedInstanced")
+     (host-dx12-cmd-draw-indexed-instanced cmd count instances first-index base-vertex base-instance))))
+
+;; ---- PSO & root signature emitters ----
+
+(defun dx12-emit-empty-root-signature (a device flags)
+  (let ((desc (dx12-alloc a "Dx12RootSignatureDesc")))
+    (dx12-set a "Dx12RootSignatureDesc" desc
+              :parameters 0 :num-parameters 0
+              :static-samplers 0 :num-static-samplers 0
+              :flags flags)
+    (host-dx12-create-root-signature device desc)))
+
+(defun dx12-emit-graphics-pipeline (a device root-sig g vs-size ps-size)
+  (let* ((desc (dx12-alloc a "Dx12GraphicsPipelineDesc"))
+         (elems (dx12-alloc a "Dx12InputElementDesc" 16))
+         (nelems 0)
+         (rt-base (+ desc (dx12-offsetof "Dx12GraphicsPipelineDesc" "rt_blend")))
+         (rtv-base (+ desc (dx12-offsetof "Dx12GraphicsPipelineDesc" "rtv_formats")))
+         (nrtv (min (gfx-color-target-count g) 8))
+         (dclip (if (zerop (gfx-raster-depth-clip g)) 1 0)))
+    (dotimes (i 16)
+      (when (/= (gfx-ref g vertex-attribute i enable) 0)
+        (let ((slot (gfx-ref g vertex-attribute i binding)))
+          (dx12-set a "Dx12InputElementDesc" (dx12-elt "Dx12InputElementDesc" elems nelems)
+                    :semantic-name 0
+                    :semantic-index i
+                    :format (gfx-ref g vertex-attribute i format)
+                    :input-slot slot
+                    :aligned-byte-offset (gfx-ref g vertex-attribute i offset)
+                    :input-slot-class (gfx->dx12 input-rate (gfx-ref g vertex-binding slot input-rate))
+                    :instance-data-step-rate (gfx-ref g vertex-binding slot divisor))
+          (incf nelems))))
+    (dx12-set a "Dx12GraphicsPipelineDesc" desc
+              :root-signature root-sig
+              :vs-bytecode (gfx-ref g program 0 identity)
+              :vs-size vs-size
+              :ps-bytecode (gfx-ref g program 1 identity)
+              :ps-size ps-size
+              :input-elements (if (> nelems 0) elems 0)
+              :num-input-elements nelems
+              :primitive-topology-type (dx12-topology-type (gfx-primitive-topology g))
+              :fill-mode (gfx->dx12 polygon-mode (gfx-raster-polygon-mode-front g))
+              :cull-mode (gfx->dx12 cull-mode (gfx-raster-cull-mode g))
+              :front-ccw (gfx->dx12 front-face (gfx-raster-front-face g))
+              :depth-clip-disable dclip
+              :depth-enable (gfx-depth-test g)
+              :depth-write (gfx-depth-write g)
+              :depth-func (gfx->dx12 compare-op (gfx-depth-compare g))
+              :alpha-to-coverage (gfx-multisample-alpha-to-coverage g)
+              :independent-blend 1
+              :sample-mask (gfx-multisample-sample-mask g)
+              :num-render-targets nrtv
+              :dsv-format (gfx-depth-target-format g)
+              :sample-count (max 1 (gfx-multisample-samples g)))
+    (dotimes (c 8)
+      (let* ((wmask (if (zerop (gfx-ref g blend c write-enable))
+                        0
+                        (logand (gfx-ref g blend c write-mask) #xF)))
+             (rb (dx12-elt "Dx12RtBlendDesc" rt-base c)))
+        (dx12-set a "Dx12RtBlendDesc" rb
+                  :blend-enable (gfx-ref g blend c enable)
+                  :logic-op-enable (gfx-logic-op-enable g)
+                  :src-blend (gfx->dx12 blend-factor (gfx-ref g blend c src-color))
+                  :dest-blend (gfx->dx12 blend-factor (gfx-ref g blend c dst-color))
+                  :blend-op (gfx->dx12 blend-op (gfx-ref g blend c color-op))
+                  :src-blend-alpha (gfx->dx12 blend-factor (gfx-ref g blend c src-alpha))
+                  :dest-blend-alpha (gfx->dx12 blend-factor (gfx-ref g blend c dst-alpha))
+                  :blend-op-alpha (gfx->dx12 blend-op (gfx-ref g blend c alpha-op))
+                  :logic-op (gfx->dx12 logic-op (gfx-logic-op-op g))
+                  :write-mask wmask
+                  :write-mask-none (if (zerop wmask) 1 0))
+        (dx12a-put32 a (+ (dx12a-off a rtv-base) (* c 4))
+                     (gfx-ref g color-target c format))))
+    (host-dx12-create-graphics-pipeline-state device desc)))
+
+(defun dx12-emit-state (a cmd g)
+  "emit dynamic Direct3D 12 command-list state matching core:gfx G"
+  (dx12-emit-viewports a cmd g)
+  (dx12-emit-scissors a cmd g)
+  (dx12-emit-topology cmd (gfx-primitive-topology g))
+  (dx12-emit-blend-factor a cmd
+                          (gfx-blend-constant-r g)
+                          (gfx-blend-constant-g g)
+                          (gfx-blend-constant-b g)
+                          (gfx-blend-constant-a g))
+  (dx12-emit-stencil-ref cmd (gfx-ref g stencil-face 0 reference))
+  (dx12-emit-vertex-buffers a cmd g)
+  (when (/= (gfx-index-address g) 0)
+    (dx12-emit-index-buffer a cmd
+                            (gfx-index-address g)
+                            (ldb (byte 32 0) (gfx-index-size g))
+                            (gfx-index-type g)))
+  (dx12-emit-render-targets a cmd g))

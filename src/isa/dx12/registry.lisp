@@ -24,7 +24,7 @@
     name type (ptr 0) array bits)
 
   (defstruct (dx12-command (:conc-name dx12c-))
-    iface name result (ret-ptr 0) header params)
+    iface name result (ret-ptr 0) header params sem)
 
   (defvar *dx12-types* (make-hash-table :test 'equal) "key -> dx12-type")
   (defvar *dx12-type-list* nil "every type, newest first")
@@ -41,6 +41,10 @@
   (defun dx12-key (name)
     "lookup key: uppercase string with hyphens removed"
     (remove #\- (string-upcase (if (symbolp name) (symbol-name name) name))))
+
+  (defun dx12-key-norm (name)
+    "member lookup key: uppercase string with hyphens and underscores removed"
+    (remove #\_ (dx12-key name)))
 
   (defun dx12-getf* (list key)
     (let ((tail (member key list)))
@@ -64,9 +68,12 @@
 
   (defun dx12-find-member (ty name &optional (errorp t))
     (let* ((ty (if (dx12-type-p ty) ty (dx12-find-type ty)))
-           (key (dx12-key name)))
+           (key (dx12-key name))
+           (nkey (dx12-key-norm name)))
       (or (find key (dx12t-members ty)
                 :key (lambda (m) (dx12-key (dx12m-name m))) :test #'string=)
+          (find nkey (dx12t-members ty)
+                :key (lambda (m) (dx12-key-norm (dx12m-name m))) :test #'string=)
           (and errorp (error "~A has no direct member ~A" (dx12t-name ty) name)))))
 
   (defun dx12-command-key (iface method)
