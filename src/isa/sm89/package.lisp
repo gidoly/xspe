@@ -20,6 +20,11 @@
     #:sm89-execute #:sm89-decode #:sm89-lane-step #:sm89-warp-step
     ;; the assembler (asm.lisp)
     #:sm89-assemble #:sm89-program #:sm89-disassemble
+    ;; the host role runtime emitter (enc.lisp)
+    #:sm89-encoder-name #:sm89-set-ctrl #:sm89-with-ctrl #:sm89-emit128 #:sm89-emit128-ctrl
+    #:sm89-module #:make-sm89-module #:sm89m-words #:sm89m-count #:sm89m-next-reg #:sm89m-next-pred #:sm89m-overflow
+    #:sm89-alloc-reg #:sm89-alloc-pred #:sm89-push-word #:sm89-push-word-ctrl
+    #:sm89-module-bytes #:sm89-module-words #:sm89-encode-word
     ;; scheduling cost model (cost/sm89.lisp, cost.lisp)
     #:sm89-sass #:sm89-mnemonic-base #:sm89-op-class #:sm89-op-pipe
     #:sm89-insn-cost #:sm89-insn-cost-units #:sm89-pair-latency))

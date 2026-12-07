@@ -7,3 +7,4 @@ xspe_eval_test(sm89_prog ${XSPE_CORE} ${XSPE_SM89} ${sm89_t}/prog.lisp ${sm89_t}
 xspe_lower_test(sm89 ${XSPE_CORE} ${XSPE_SM89} ${sm89_t}/prog.lisp)
 xspe_eval_test(sm89_asm ${XSPE_CORE} ${XSPE_SM89} ${sm89_t}/asm.lisp)
 xspe_eval_test(sm89_cost ${XSPE_CORE} ${XSPE_SM89} ${sm89_t}/cost.lisp)
+xspe_eval_test(sm89_emit ${XSPE_CORE} ${XSPE_SM89} ${sm89_t}/emit.lisp)
