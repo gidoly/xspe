@@ -39,8 +39,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/gen/sse.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/avx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/avx512.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/avx512vl.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/avx512vbmi2.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/unread.lisp
     ${CMAKE_CURRENT_LIST_DIR}/enc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/tables.lisp

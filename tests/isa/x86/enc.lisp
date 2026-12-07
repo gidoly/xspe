@@ -78,7 +78,7 @@
 (emits "vcvtsi2sd xmm1, xmm2, {rn-sae}, r9" vcvtsi2sd.xmm.xmm.r64.rn-sae 1 9 2 0 #x62 #xD1 #xEF #x18 #x2A #xC9)
 (emits "vcvtsi2ss xmm1, xmm2, {rz-sae}, eax" vcvtsi2ss.xmm.xmm.r32.rz-sae 1 0 2 0 #x62 #xF1 #x6E #x78 #x2A #xC8)
 (emits "vcvtusi2sd xmm1, xmm2, {ru-sae}, r9" vcvtusi2sd.xmm.xmm.r64.ru-sae 1 9 2 0 #x62 #xD1 #xEF #x58 #x7B #xC9)
-;; an EVEX vector form with an immediate (avx512vl.lisp)
+;; an EVEX vector form with an immediate (gen/avx512.lisp)
 (emits "vpternlogd xmm1, xmm2, xmm3, 0xca" vpternlogd.xmm.xmm.xmm/m128.imm8 1 3 2 #xCA #x62 #xF3 #x6D #x08 #x25 #xCB #xCA)
 (emits "vpternlogd xmm9, xmm10, xmm3, 0x96" vpternlogd.xmm.xmm.xmm/m128.imm8 9 3 10 #x96 #x62 #x73 #x2D #x08 #x25 #xCB #x96)
 (emits "vpermi2b xmm0, xmm1, xmm2" vpermi2b.xmm.xmm.xmm/m128 0 2 1 0 #x62 #xF2 #x75 #x08 #x75 #xC2)

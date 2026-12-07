@@ -143,7 +143,7 @@
 (x86-run vmovss.xmm.xmm.xmm~2 1 2 3)
 (check "vmovss 11 /r: lanes 1-3 of the vvvv register" (xmm 1) (lanes 32 13 10 11 12))
 
-;;; VPTERNLOGD (avx512vl.lisp): each bit of the result is the immediate's bit indexed by the three
+;;; VPTERNLOGD (gen/avx512.lisp): each bit of the result is the immediate's bit indexed by the three
 ;;; operands' bits (dest the high one), checked bit by bit against that rule on three patterned vectors
 (defun ternlog-want (imm a b c)
   (let ((r 0))

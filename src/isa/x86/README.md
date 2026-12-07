@@ -21,7 +21,7 @@ The forms are not written by hand. `tools/sdmgen` (C99, run only with
 | `gen/gp.lisp` | the general-purpose forms (generated) |
 | `gen/sse.lisp` | the legacy-encoded vector forms (generated) |
 | `gen/avx.lisp` | the VEX forms: AVX, AVX2, BMI1/2, FMA (generated) |
-| `gen/avx512.lisp` | the EVEX forms read: AVX-512F's scalar forms with embedded rounding, one per rounding (generated) |
+| `gen/avx512.lisp` | the EVEX forms read: AVX-512F's scalar forms with embedded rounding (one per rounding), and the unmasked `EVEX.128` vector forms without broadcast or embedded rounding (generated) |
 | `gen/unread.lisp` | `*x86-unread*`: every form or row not read, with why (generated) |
 | `enc.lisp` | `x86-emit`, `x86-emit-mem`, `x86-decode` over the encoding words |
 | `tables.lisp` | `*x86-enc*`: the encoding word of every form, by index |
@@ -177,8 +177,9 @@ spellings: the shift and rotate loops (SAL/SHR/SAR/ROL/ROR, SARX/SHLX/SHRX:
 count, with what the last step sets (CF) taken from the value one step short;
 the bit-scan loops (BSF, BSR, LZCNT, TZCNT) become `ctz`/`clz`. Any other loop
 the values decide is a `loop`. Nothing is guessed: a name, function, statement or
-condition the reader doesn't know makes the form `:unread` with why, and so
-does an elided repetition (`(* Repeat ... *)`) it can't expand.
+condition the reader doesn't know makes the form `:unread` with why, as does
+an elided repetition (`(* Repeat ... *)` or `// Repeat ...`) whose bounds or
+pattern it can't expand into a `FOR` loop.
 
 ## Errata
 
@@ -273,6 +274,10 @@ L-*n* found here.
 | L-65 | VFMSUB231SS, VFNMADD231SS, VFNMSUB231SS | the EVEX version reads `SRC3[63:0]` of a single precision operand | `SRC3[31:0]`, as the VEX version and the 132 and 213 forms | `VFMSUB132SS.sdm`, `VFNMADD132SS.sdm`, `VFNMSUB132SS.sdm` |
 | L-66 | VMOVSD, VMOVSS (11 /r, three registers) | the VEX row shares the EVEX row's Op/En, which names `EVEX.vvvv`: read as a fixed register, the merge's upper half came from xmm0 | the VEX.vvvv register (`vmovsd.xmm.xmm.xmm~2`) | `forms.c` |
 | L-67 | MOV (A0-A3) | (pdftotext) note 3's mark run into the memory offset's width: `MOV AL, moffs83`, `moffs163`, `moffs643` | `moffs8`, `moffs16`, `moffs64` | `forms.c` |
+| L-68 | VPERMI2B | `off := 8*SRC1[j*8 + id: j*8]` reads index bits from `SRC1` instead of `TMP_DEST` | `TMP_DEST[j*8 + id: j*8]` | `VPERMI2B.sdm` |
+| L-69 | VPSLLVW, VPSLLVD, VPSLLVQ | `VPSLLVQ` VEX.128 `ELSE` writes `DEST[127:96] := 0`; EVEX `VPSLLVW/D/Q` omit `COUNT < 16/32/64` zeroing | `DEST[127:64] := 0`; `COUNT < W` bounds checks | `VPSLLVW_VPSLLVD_VPSLLVQ.sdm` |
+| L-70 | VPSRAVW, VPSRAVD, VPSRAVQ | EVEX truncates shift-count slices (`[i+3:i]`, `[i+4:i]`, `[i+5:i]`); VEX `VPSRAVD` omits `COUNT > 31` saturation | full element-width count slices; `COUNT > 31 -> 32` saturation | `VPSRAVW_VPSRAVD_VPSRAVQ.sdm` |
+| L-71 | VPSRLVW, VPSRLVD, VPSRLVQ | EVEX `VPSRLVW/D/Q` omit `COUNT < 16/32/64` zeroing | `COUNT < W` bounds checks | `VPSRLVW_VPSRLVD_VPSRLVQ.sdm` |
 | L-19 | COMISD, COMISS, UCOMISD, UCOMISS | `RESULT := OrderedCompare(DEST[63:0] <> SRC[63:0]) { CASE (RESULT) OF UNORDERED: ZF,PF,CF := 111; ... }` | the compare of two operands, then each flag | the four `.sdm` |
 
 Floating-point pages (a title that says `Floating-Point`, a precision, or
@@ -305,8 +310,9 @@ without `FI` (PBLENDVB), `DOWN TO` (SHLD), `m := 0, k := 0;` (PDEP),
 ## Coverage and TODO
 
 `gen/*.lisp` ends with its counts; `*x86-unread*` lists the rest. Of EVEX
-(AVX-512), only the scalar forms with embedded rounding are read (below);
-its vector forms, masks, MMX, x87, system and segment operands, VSIB, far
+(AVX-512), the scalar forms with embedded rounding and the unmasked
+`EVEX.128` vector forms without broadcast or embedded rounding are read;
+`EVEX.256`/`EVEX.512` vector forms, masks, MMX, x87, system and segment operands, VSIB, far
 pointers and branches (`rel`: control flow is the recompiler's, not a
 semantics) are rows not read as forms. Next:
 

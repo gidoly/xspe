@@ -124,30 +124,14 @@
   (:asm "BLENDVPD xmm1, xmm2/m128, <XMM0>") (:page "BLENDVPD") (:vlen 128) (:cpuid :sse4-1)
   (let ((mask 0))
     (setq mask src2)
-    (if (= (bit-at mask 63) 0)
-        (setq dest (dpb (wrap 64 dest) (byte 64 0) dest))
-        (setq dest (dpb (wrap 64 src1) (byte 64 0) dest)))
-    (if (= (bit-at mask 127) 0)
-        (setq dest (dpb (bit-field dest 64 64) (byte 64 64) dest))
-        (setq dest (dpb (bit-field src1 64 64) (byte 64 64) dest)))))
+    (setq dest (vmap 64 (lambda (a b c) (if (= (bit-field a 63 1) 0) b c)) mask dest src1))))
 
 (defx86 blendvps.xmm.xmm/m128.xmm0 "66 0F 38 14 /r"
   ((dest :reg vec 128 :rw) (src1 :rm vec 128 :r :mem 128) (src2 :fixed vec 128 :r :fixed 0))
   (:asm "BLENDVPS xmm1, xmm2/m128, <XMM0>") (:page "BLENDVPS") (:vlen 128) (:cpuid :sse4-1)
   (let ((mask 0))
     (setq mask src2)
-    (if (= (bit-at mask 31) 0)
-        (setq dest (dpb (wrap 32 dest) (byte 32 0) dest))
-        (setq dest (dpb (wrap 32 src1) (byte 32 0) dest)))
-    (if (= (bit-at mask 63) 0)
-        (setq dest (dpb (bit-field dest 32 32) (byte 32 32) dest))
-        (setq dest (dpb (bit-field src1 32 32) (byte 32 32) dest)))
-    (if (= (bit-at mask 95) 0)
-        (setq dest (dpb (bit-field dest 64 32) (byte 32 64) dest))
-        (setq dest (dpb (bit-field src1 64 32) (byte 32 64) dest)))
-    (if (= (bit-at mask 127) 0)
-        (setq dest (dpb (bit-field dest 96 32) (byte 32 96) dest))
-        (setq dest (dpb (bit-field src1 96 32) (byte 32 96) dest)))))
+    (setq dest (vmap 32 (lambda (a b c) (if (= (bit-field a 31 1) 0) b c)) mask dest src1))))
 
 (defx86 cmppd.xmm.xmm/m128.imm8 "66 0F C2 /r ib"
   ((dest :reg vec 128 :rw) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
@@ -424,15 +408,20 @@
   (:asm "EXTRACTPS reg/m32, xmm1, imm8") (:page "EXTRACTPS") (:opsize 32) (:vlen 128) (:cpuid :sse4-1)
   (setq dest (dpb (logand (ash src1 (- (* (wrap 2 src2) 32))) 4294967295) (byte 32 0) dest)))
 
+(defx86 gf2p8affineinvqb.xmm.xmm/m128.imm8 "66 0F3A CF /r ib"
+  ((dest :reg vec 128 :rw) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
+  (:asm "GF2P8AFFINEINVQB xmm1, xmm2/m128, imm8") (:page "GF2P8AFFINEINVQB") (:vlen 128) (:cpuid :gfni)
+  (:unread "a statement: FOR"))
+
 (defx86 gf2p8affineqb.xmm.xmm/m128.imm8 "66 0F 3A CE /r ib"
   ((dest :reg vec 128 :rw) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "GF2P8AFFINEQB xmm1, xmm2/m128, imm8") (:page "GF2P8AFFINEQB") (:vlen 128) (:cpuid :gfni)
-  (:unread "a condition in words: 1 :"))
+  (:unread "a statement: FOR"))
 
 (defx86 gf2p8mulb.xmm.xmm/m128 "66 0F38 CF /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "GF2P8MULB xmm1, xmm2/m128") (:page "GF2P8MULB") (:vlen 128) (:cpuid :gfni)
-  (:unread "a condition in words: 15 :"))
+  (:unread "the name SRCDEST"))
 
 (defx86 haddpd.xmm.xmm/m128 "66 0F 7C /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
@@ -943,12 +932,12 @@
 (defx86 paddusb.xmm.xmm/m128 "66 0F DC /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PADDUSB xmm1, xmm2/m128") (:page "PADDUSB/PADDUSW") (:vlen 128) (:cpuid :sse2)
-  (:unread "an elided repetition of lanes it can't read"))
+  (setq dest (vmap 8 (lambda (a b) (saturate 0 255 (+ a b))) dest src)))
 
 (defx86 paddusw.xmm.xmm/m128 "66 0F DD /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PADDUSW xmm1, xmm2/m128") (:page "PADDUSB/PADDUSW") (:vlen 128) (:cpuid :sse2)
-  (:unread "an elided repetition of lanes it can't read"))
+  (setq dest (vmap 16 (lambda (a b) (saturate 0 65535 (+ a b))) dest src)))
 
 (defx86 palignr.xmm.xmm/m128.imm8 "66 0F 3A 0F /r ib"
   ((dest :reg vec 128 :rw) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
@@ -982,54 +971,7 @@
   (:asm "PBLENDVB xmm1, xmm2/m128, <XMM0>") (:page "PBLENDVB") (:vlen 128) (:cpuid :sse4-1)
   (let ((mask 0))
     (setq mask src2)
-    (if (= (bit-at mask 7) 1)
-        (setq dest (dpb (wrap 8 src1) (byte 8 0) dest))
-        (setq dest (dpb (wrap 8 dest) (byte 8 0) dest)))
-    (if (= (bit-at mask 15) 1)
-        (setq dest (dpb (bit-field src1 8 8) (byte 8 8) dest))
-        (setq dest (dpb (bit-field dest 8 8) (byte 8 8) dest)))
-    (if (= (bit-at mask 23) 1)
-        (setq dest (dpb (bit-field src1 16 8) (byte 8 16) dest))
-        (setq dest (dpb (bit-field dest 16 8) (byte 8 16) dest)))
-    (if (= (bit-at mask 31) 1)
-        (setq dest (dpb (bit-field src1 24 8) (byte 8 24) dest))
-        (setq dest (dpb (bit-field dest 24 8) (byte 8 24) dest)))
-    (if (= (bit-at mask 39) 1)
-        (setq dest (dpb (bit-field src1 32 8) (byte 8 32) dest))
-        (setq dest (dpb (bit-field dest 32 8) (byte 8 32) dest)))
-    (if (= (bit-at mask 47) 1)
-        (setq dest (dpb (bit-field src1 40 8) (byte 8 40) dest))
-        (setq dest (dpb (bit-field dest 40 8) (byte 8 40) dest)))
-    (if (= (bit-at mask 55) 1)
-        (setq dest (dpb (bit-field src1 48 8) (byte 8 48) dest))
-        (setq dest (dpb (bit-field dest 48 8) (byte 8 48) dest)))
-    (if (= (bit-at mask 63) 1)
-        (setq dest (dpb (bit-field src1 56 8) (byte 8 56) dest))
-        (setq dest (dpb (bit-field dest 56 8) (byte 8 56) dest)))
-    (if (= (bit-at mask 71) 1)
-        (setq dest (dpb (bit-field src1 64 8) (byte 8 64) dest))
-        (setq dest (dpb (bit-field dest 64 8) (byte 8 64) dest)))
-    (if (= (bit-at mask 79) 1)
-        (setq dest (dpb (bit-field src1 72 8) (byte 8 72) dest))
-        (setq dest (dpb (bit-field dest 72 8) (byte 8 72) dest)))
-    (if (= (bit-at mask 87) 1)
-        (setq dest (dpb (bit-field src1 80 8) (byte 8 80) dest))
-        (setq dest (dpb (bit-field dest 80 8) (byte 8 80) dest)))
-    (if (= (bit-at mask 95) 1)
-        (setq dest (dpb (bit-field src1 88 8) (byte 8 88) dest))
-        (setq dest (dpb (bit-field dest 88 8) (byte 8 88) dest)))
-    (if (= (bit-at mask 103) 1)
-        (setq dest (dpb (bit-field src1 96 8) (byte 8 96) dest))
-        (setq dest (dpb (bit-field dest 96 8) (byte 8 96) dest)))
-    (if (= (bit-at mask 111) 1)
-        (setq dest (dpb (bit-field src1 104 8) (byte 8 104) dest))
-        (setq dest (dpb (bit-field dest 104 8) (byte 8 104) dest)))
-    (if (= (bit-at mask 119) 1)
-        (setq dest (dpb (bit-field src1 112 8) (byte 8 112) dest))
-        (setq dest (dpb (bit-field dest 112 8) (byte 8 112) dest)))
-    (if (= (bit-at mask 127) 1)
-        (setq dest (dpb (bit-field src1 120 8) (byte 8 120) dest))
-        (setq dest (dpb (bit-field dest 120 8) (byte 8 120) dest)))))
+    (setq dest (vmap 8 (lambda (a b c) (if (= (bit-field a 7 1) 1) b c)) mask src1 dest))))
 
 (defx86 pblendw.xmm.xmm/m128.imm8 "66 0F 3A 0E /r ib"
   ((dest :reg vec 128 :rw) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
@@ -1062,7 +1004,7 @@
 (defx86 pclmulqdq.xmm.xmm/m128.imm8 "66 0F 3A 44 /r ib"
   ((dest :reg vec 128 :rw) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
   (:asm "PCLMULQDQ xmm1, xmm2/m128, imm8") (:page "PCLMULQDQ") (:vlen 128) (:cpuid :pclmulqdq)
-  (:unread "a condition in words: imm8 [ 0 ] = 0 :"))
+  (:unread "the function PCLMUL128"))
 
 (defx86 pcmpeqb.xmm.xmm/m128 "66 0F 74 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
@@ -1319,7 +1261,7 @@
 (defx86 phminposuw.xmm.xmm/m128 "66 0F 38 41 /r"
   ((dest :reg vec 128 :w) (src :rm vec 128 :r :mem 128))
   (:asm "PHMINPOSUW xmm1, xmm2/m128") (:page "PHMINPOSUW") (:vlen 128) (:cpuid :sse4-1)
-  (:unread "a statement: * Repeat operation for words 3 through 6"))
+  (:unread "an elided repetition ('Repeat ...') it can't expand"))
 
 (defx86 phsubsw.xmm.xmm/m128 "66 0F 38 07 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
@@ -1364,10 +1306,7 @@
 (defx86 pmaddwd.xmm.xmm/m128 "66 0F F5 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PMADDWD xmm1, xmm2/m128") (:page "PMADDWD") (:vlen 128) (:cpuid :sse2)
-  (setq dest (dpb (+ (* (sext 16 (wrap 16 dest)) (sext 16 (wrap 16 src))) (* (sext 16 (bit-field dest 16 16)) (sext 16 (bit-field src 16 16)))) (byte 32 0) dest))
-  (setq dest (dpb (+ (* (sext 16 (bit-field dest 32 16)) (sext 16 (bit-field src 32 16))) (* (sext 16 (bit-field dest 48 16)) (sext 16 (bit-field src 48 16)))) (byte 32 32) dest))
-  (setq dest (dpb (+ (* (sext 16 (bit-field dest 64 16)) (sext 16 (bit-field src 64 16))) (* (sext 16 (bit-field dest 80 16)) (sext 16 (bit-field src 80 16)))) (byte 32 64) dest))
-  (setq dest (dpb (+ (* (sext 16 (bit-field dest 96 16)) (sext 16 (bit-field src 96 16))) (* (sext 16 (bit-field dest 112 16)) (sext 16 (bit-field src 112 16)))) (byte 32 96) dest)))
+  (setq dest (vmap 32 (lambda (a b) (+ (* (sext 16 (wrap 16 a)) (sext 16 (wrap 16 b))) (* (sext 16 (bit-field a 16 16)) (sext 16 (bit-field b 16 16))))) dest src)))
 
 (defx86 pmaxsb.xmm.xmm/m128 "66 0F 38 3C /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
@@ -1655,8 +1594,7 @@
 (defx86 pmuludq.xmm.xmm/m128 "66 0F F4 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PMULUDQ xmm1, xmm2/m128") (:page "PMULUDQ") (:vlen 128) (:cpuid :sse2)
-  (setq dest (dpb (* (wrap 32 dest) (wrap 32 src)) (byte 64 0) dest))
-  (setq dest (dpb (* (bit-field dest 64 32) (bit-field src 64 32)) (byte 64 64) dest)))
+  (setq dest (vmap 64 (lambda (a b) (* (wrap 32 a) (wrap 32 b))) dest src)))
 
 (defx86 por.xmm.xmm/m128 "66 0F EB /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
@@ -1666,125 +1604,125 @@
 (defx86 psadbw.xmm.xmm/m128 "66 0F F6 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PSADBW xmm1, xmm2/m128") (:page "PSADBW") (:vlen 128) (:cpuid :sse2)
-  (:unread "an elided repetition ('Repeat ...') it can't expand"))
+  (:unread "a condition in words: SUM ( TEMP0 : TEMP7"))
 
 (defx86 pshufb.xmm.xmm/m128 "66 0F 38 00 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PSHUFB xmm1, xmm2/m128") (:page "PSHUFB") (:vlen 128) (:cpuid :ssse3)
   (let ((temp 0) (shufbyte 0) (srcpos 0))
     (setq temp dest)
-    (setq shufbyte (ldb (byte 8 (* 8 0)) src))
+    (setq shufbyte (wrap 8 src))
     (if (= (logand shufbyte 128) 128)
         (progn
-          (setq dest (dpb 0 (byte 8 (* 8 0)) dest)))
+          (setq dest (dpb 0 (byte 8 0) dest)))
         (progn
           (setq srcpos (logand shufbyte 15))
-          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 (* 8 0)) dest))))
-    (setq shufbyte (ldb (byte 8 (* 8 1)) src))
+          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 0) dest))))
+    (setq shufbyte (bit-field src 8 8))
     (if (= (logand shufbyte 128) 128)
         (progn
-          (setq dest (dpb 0 (byte 8 (* 8 1)) dest)))
+          (setq dest (dpb 0 (byte 8 8) dest)))
         (progn
           (setq srcpos (logand shufbyte 15))
-          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 (* 8 1)) dest))))
-    (setq shufbyte (ldb (byte 8 (* 8 2)) src))
+          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 8) dest))))
+    (setq shufbyte (bit-field src 16 8))
     (if (= (logand shufbyte 128) 128)
         (progn
-          (setq dest (dpb 0 (byte 8 (* 8 2)) dest)))
+          (setq dest (dpb 0 (byte 8 16) dest)))
         (progn
           (setq srcpos (logand shufbyte 15))
-          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 (* 8 2)) dest))))
-    (setq shufbyte (ldb (byte 8 (* 8 3)) src))
+          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 16) dest))))
+    (setq shufbyte (bit-field src 24 8))
     (if (= (logand shufbyte 128) 128)
         (progn
-          (setq dest (dpb 0 (byte 8 (* 8 3)) dest)))
+          (setq dest (dpb 0 (byte 8 24) dest)))
         (progn
           (setq srcpos (logand shufbyte 15))
-          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 (* 8 3)) dest))))
-    (setq shufbyte (ldb (byte 8 (* 8 4)) src))
+          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 24) dest))))
+    (setq shufbyte (bit-field src 32 8))
     (if (= (logand shufbyte 128) 128)
         (progn
-          (setq dest (dpb 0 (byte 8 (* 8 4)) dest)))
+          (setq dest (dpb 0 (byte 8 32) dest)))
         (progn
           (setq srcpos (logand shufbyte 15))
-          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 (* 8 4)) dest))))
-    (setq shufbyte (ldb (byte 8 (* 8 5)) src))
+          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 32) dest))))
+    (setq shufbyte (bit-field src 40 8))
     (if (= (logand shufbyte 128) 128)
         (progn
-          (setq dest (dpb 0 (byte 8 (* 8 5)) dest)))
+          (setq dest (dpb 0 (byte 8 40) dest)))
         (progn
           (setq srcpos (logand shufbyte 15))
-          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 (* 8 5)) dest))))
-    (setq shufbyte (ldb (byte 8 (* 8 6)) src))
+          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 40) dest))))
+    (setq shufbyte (bit-field src 48 8))
     (if (= (logand shufbyte 128) 128)
         (progn
-          (setq dest (dpb 0 (byte 8 (* 8 6)) dest)))
+          (setq dest (dpb 0 (byte 8 48) dest)))
         (progn
           (setq srcpos (logand shufbyte 15))
-          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 (* 8 6)) dest))))
-    (setq shufbyte (ldb (byte 8 (* 8 7)) src))
+          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 48) dest))))
+    (setq shufbyte (bit-field src 56 8))
     (if (= (logand shufbyte 128) 128)
         (progn
-          (setq dest (dpb 0 (byte 8 (* 8 7)) dest)))
+          (setq dest (dpb 0 (byte 8 56) dest)))
         (progn
           (setq srcpos (logand shufbyte 15))
-          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 (* 8 7)) dest))))
-    (setq shufbyte (ldb (byte 8 (* 8 8)) src))
+          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 56) dest))))
+    (setq shufbyte (bit-field src 64 8))
     (if (= (logand shufbyte 128) 128)
         (progn
-          (setq dest (dpb 0 (byte 8 (* 8 8)) dest)))
+          (setq dest (dpb 0 (byte 8 64) dest)))
         (progn
           (setq srcpos (logand shufbyte 15))
-          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 (* 8 8)) dest))))
-    (setq shufbyte (ldb (byte 8 (* 8 9)) src))
+          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 64) dest))))
+    (setq shufbyte (bit-field src 72 8))
     (if (= (logand shufbyte 128) 128)
         (progn
-          (setq dest (dpb 0 (byte 8 (* 8 9)) dest)))
+          (setq dest (dpb 0 (byte 8 72) dest)))
         (progn
           (setq srcpos (logand shufbyte 15))
-          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 (* 8 9)) dest))))
-    (setq shufbyte (ldb (byte 8 (* 8 10)) src))
+          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 72) dest))))
+    (setq shufbyte (bit-field src 80 8))
     (if (= (logand shufbyte 128) 128)
         (progn
-          (setq dest (dpb 0 (byte 8 (* 8 10)) dest)))
+          (setq dest (dpb 0 (byte 8 80) dest)))
         (progn
           (setq srcpos (logand shufbyte 15))
-          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 (* 8 10)) dest))))
-    (setq shufbyte (ldb (byte 8 (* 8 11)) src))
+          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 80) dest))))
+    (setq shufbyte (bit-field src 88 8))
     (if (= (logand shufbyte 128) 128)
         (progn
-          (setq dest (dpb 0 (byte 8 (* 8 11)) dest)))
+          (setq dest (dpb 0 (byte 8 88) dest)))
         (progn
           (setq srcpos (logand shufbyte 15))
-          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 (* 8 11)) dest))))
-    (setq shufbyte (ldb (byte 8 (* 8 12)) src))
+          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 88) dest))))
+    (setq shufbyte (bit-field src 96 8))
     (if (= (logand shufbyte 128) 128)
         (progn
-          (setq dest (dpb 0 (byte 8 (* 8 12)) dest)))
+          (setq dest (dpb 0 (byte 8 96) dest)))
         (progn
           (setq srcpos (logand shufbyte 15))
-          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 (* 8 12)) dest))))
-    (setq shufbyte (ldb (byte 8 (* 8 13)) src))
+          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 96) dest))))
+    (setq shufbyte (bit-field src 104 8))
     (if (= (logand shufbyte 128) 128)
         (progn
-          (setq dest (dpb 0 (byte 8 (* 8 13)) dest)))
+          (setq dest (dpb 0 (byte 8 104) dest)))
         (progn
           (setq srcpos (logand shufbyte 15))
-          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 (* 8 13)) dest))))
-    (setq shufbyte (ldb (byte 8 (* 8 14)) src))
+          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 104) dest))))
+    (setq shufbyte (bit-field src 112 8))
     (if (= (logand shufbyte 128) 128)
         (progn
-          (setq dest (dpb 0 (byte 8 (* 8 14)) dest)))
+          (setq dest (dpb 0 (byte 8 112) dest)))
         (progn
           (setq srcpos (logand shufbyte 15))
-          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 (* 8 14)) dest))))
-    (setq shufbyte (ldb (byte 8 (* 8 15)) src))
+          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 112) dest))))
+    (setq shufbyte (bit-field src 120 8))
     (if (= (logand shufbyte 128) 128)
         (progn
-          (setq dest (dpb 0 (byte 8 (* 8 15)) dest)))
+          (setq dest (dpb 0 (byte 8 120) dest)))
         (progn
           (setq srcpos (logand shufbyte 15))
-          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 (* 8 15)) dest))))))
+          (setq dest (dpb (ldb (byte 8 (* 8 srcpos)) temp) (byte 8 120) dest))))))
 
 (defx86 pshufd.xmm.xmm/m128.imm8 "66 0F 70 /r ib"
   ((dest :reg vec 128 :w) (src1 :rm vec 128 :r :mem 128) (src2 :imm imm 8 :r))
@@ -1815,17 +1753,17 @@
 (defx86 psignb.xmm.xmm/m128 "66 0F 38 08 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PSIGNB xmm1, xmm2/m128") (:page "PSIGNB/PSIGNW/PSIGND") (:vlen 128) (:cpuid :ssse3)
-  (:unread "a statement: FOR"))
+  (:unread "the name srcdest"))
 
 (defx86 psignw.xmm.xmm/m128 "66 0F 38 09 /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PSIGNW xmm1, xmm2/m128") (:page "PSIGNB/PSIGNW/PSIGND") (:vlen 128) (:cpuid :ssse3)
-  (:unread "a statement: FOR"))
+  (:unread "the name srcdest"))
 
 (defx86 psignd.xmm.xmm/m128 "66 0F 38 0A /r"
   ((dest :reg vec 128 :rw) (src :rm vec 128 :r :mem 128))
   (:asm "PSIGND xmm1, xmm2/m128") (:page "PSIGNB/PSIGNW/PSIGND") (:vlen 128) (:cpuid :ssse3)
-  (:unread "a statement: FOR"))
+  (:unread "the name srcdest"))
 
 (defx86 pslldq.xmm.imm8 "66 0F 73 /7 ib"
   ((dest :rm vec 128 :rw) (src :imm imm 8 :r))
@@ -2454,4 +2392,4 @@
   (:asm "XORPS xmm1, xmm2/m128") (:page "XORPS") (:vlen 128) (:cpuid :sse)
   (setq dest (vmap 32 (lambda (a b) (logxor a b)) dest src)))
 
-;;; 280 forms: 236 with semantics, 44 unread
+;;; 281 forms: 238 with semantics, 43 unread

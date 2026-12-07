@@ -538,7 +538,7 @@
   (let ((temp 0))
     (when (/= src 0)
       (setq temp 0)
-      (setq temp (+ temp (ctz 16 src)))
+      (setq temp (ctz 16 src))
       (setq dest (wrap 16 temp)))
     (setq cf 0 pf (even-parity 16 src) af 0 zf (b2i (= src 0)) sf 0 of 0)))
 
@@ -548,7 +548,7 @@
   (let ((temp 0))
     (when (/= src 0)
       (setq temp 0)
-      (setq temp (+ temp (ctz 32 src)))
+      (setq temp (ctz 32 src))
       (setq dest (wrap 32 temp)))
     (setq cf 0 pf (even-parity 32 src) af 0 zf (b2i (= src 0)) sf 0 of 0)))
 
@@ -558,7 +558,7 @@
   (let ((temp 0))
     (when (/= src 0)
       (setq temp 0)
-      (setq temp (+ temp (ctz 64 src)))
+      (setq temp (ctz 64 src))
       (setq dest (wrap 64 temp)))
     (setq cf 0 pf (even-parity 64 src) af 0 zf (b2i (= src 0)) sf 0 of 0)))
 
@@ -3496,7 +3496,7 @@
   (let ((temp 0))
     (setq dest 0)
     (setq temp (- 15 (clz 16 src)))
-    (setq dest (wrap 16 (+ dest (clz 16 src))))
+    (setq dest (wrap 16 (clz 16 src)))
     (if (= dest 16)
         (setq cf 1)
         (setq cf 0))
@@ -3512,7 +3512,7 @@
   (let ((temp 0))
     (setq dest 0)
     (setq temp (- 31 (clz 32 src)))
-    (setq dest (wrap 32 (+ dest (clz 32 src))))
+    (setq dest (wrap 32 (clz 32 src)))
     (if (= dest 32)
         (setq cf 1)
         (setq cf 0))
@@ -3528,7 +3528,7 @@
   (let ((temp 0))
     (setq dest 0)
     (setq temp (- 63 (clz 64 src)))
-    (setq dest (wrap 64 (+ dest (clz 64 src))))
+    (setq dest (wrap 64 (clz 64 src)))
     (if (= dest 64)
         (setq cf 1)
         (setq cf 0))
@@ -7474,7 +7474,7 @@
   (let ((temp 0))
     (setq dest 0)
     (setq temp (ctz 16 src))
-    (setq dest (wrap 16 (+ dest (ctz 16 src))))
+    (setq dest (wrap 16 (ctz 16 src)))
     (if (= dest 16)
         (setq cf 1)
         (setq cf 0))
@@ -7490,7 +7490,7 @@
   (let ((temp 0))
     (setq dest 0)
     (setq temp (ctz 32 src))
-    (setq dest (wrap 32 (+ dest (ctz 32 src))))
+    (setq dest (wrap 32 (ctz 32 src)))
     (if (= dest 32)
         (setq cf 1)
         (setq cf 0))
@@ -7506,7 +7506,7 @@
   (let ((temp 0))
     (setq dest 0)
     (setq temp (ctz 64 src))
-    (setq dest (wrap 64 (+ dest (ctz 64 src))))
+    (setq dest (wrap 64 (ctz 64 src)))
     (if (= dest 64)
         (setq cf 1)
         (setq cf 0))
@@ -7970,7 +7970,7 @@
 (defx86 xresldtrk "F2 0F 01 E9"
   ()
   (:asm "XRESLDTRK") (:page "XRESLDTRK") (:opsize 32) (:cpuid :tsxldtrk)
-  (:unread "a condition in words: RTM_ACTIVE = 1 :"))
+  (:unread "the name RTM_ACTIVE"))
 
 (defx86 xrstor.mem "NP 0F AE /5"
   ((src :rm mem 64 :r :mem 8))
@@ -8040,11 +8040,11 @@
 (defx86 xsusldtrk "F2 0F 01 E8"
   ()
   (:asm "XSUSLDTRK") (:page "XSUSLDTRK") (:opsize 32) (:cpuid :tsxldtrk)
-  (:unread "a condition in words: RTM_ACTIVE = 1 :"))
+  (:unread "the name RTM_ACTIVE"))
 
 (defx86 xtest "NP 0F 01 D6"
   ()
-  (:asm "XTEST") (:page "XTEST") (:opsize 32) (:cpuid :hle)
+  (:asm "XTEST") (:page "XTEST") (:opsize 32) (:cpuid :hle :rtm)
   (:unread "the name RTM_ACTIVE"))
 
 (defx86 prefetchwt1.m8 "0F 0D /2"
