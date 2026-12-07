@@ -91,21 +91,34 @@
 (emits-mem "add [rip + 0x10], rcx" add.r/m64.r64 1 16 16 1 #x10 0 0 #x48 #x01 #x0D #x10 #x00 #x00 #x00)
 (emits-mem "vpaddd ymm0, ymm1, [rax + 8*rbx - 8]" vpaddd.ymm.ymm.ymm/m256 0 0 3 8 -8 1 0
            #xC5 #xF5 #xFE #x44 #xD8 #xF8)
+;; EVEX xmm16..xmm31 registers (R', V', X bits)
+(emits "vpaddd xmm25, xmm18, xmm19" vpaddd.xmm.xmm.xmm/m128~2 25 19 18 0
+       #x62 #x21 #x6D #x00 #xFE #xCB)
+(emits-mem "vmovdqu32 xmm24, [r10 + 0x40]" vmovdqu32.xmm.xmm/m128 24 10 16 1 #x40 0 0
+           #x62 #x41 #x7E #x08 #x6F #x82 #x40 #x00 #x00 #x00)
 (emits-mem "movbe eax, [rcx]" movbe.r32.m32 0 1 16 1 0 0 0 #x0F #x38 #xF0 #x01)
 (emits-mem "vpermi2b xmm9, xmm2, [r12 + 32]" vpermi2b.xmm.xmm.xmm/m128 9 12 16 1 32 2 0
            #x62 #x52 #x6D #x08 #x75 #x8C #x24 #x20 #x00 #x00 #x00)
 (emits-mem "vpermi2b xmm15, xmm7, [rip + 0x1234]" vpermi2b.xmm.xmm.xmm/m128 15 16 16 1 #x1234 7 0
            #x62 #x72 #x45 #x08 #x75 #x3D #x34 #x12 #x00 #x00)
 
-;;; the decoder takes no EVEX instruction a form does not model: an opmask,
-;;; zeroing, a register 16-31 (R', V', X), a reserved bit set otherwise, no
-;;; embedded rounding (EVEX.b clear): no form, where the bytes but that one
-;;; bit are vaddsd xmm1, xmm2, xmm3, {rn-sae}'s
+;;; the decoder accepts EVEX registers 16-31 (R', V', X), and takes no
+;;; EVEX instruction a form does not model: an opmask, zeroing, a reserved
+;;; bit set otherwise, no embedded rounding (EVEX.b clear): no form, where
+;;; the bytes but that one bit are vaddsd xmm1, xmm2, xmm3, {rn-sae}'s
 (let ((insn (make-x86-insn)))
+  (dolist (c '(("R' (xmm17)" 17 3 2 #x62 #xE1 #xEF #x18 #x58 #xCB)
+               ("V' (xmm18 the source)" 1 3 18 #x62 #xF1 #xEF #x10 #x58 #xCB)
+               ("X (xmm19 the r/m)" 1 19 2 #x62 #xB1 #xEF #x18 #x58 #xCB)))
+    (loop for b in (cddddr c) for k from 0 do (setf (aref *buf* k) b))
+    (let ((form (x86-decode *buf* 0 insn)))
+      (check (format nil "decode ~A" (first c))
+             (list (if (< form 0) 'none (x86f-name (nth form (x86-form-list))))
+                   (x86i-reg insn) (x86i-rm insn) (x86i-vvvv insn))
+             (list 'vaddsd.xmm.xmm.xmm.rn-sae (second c) (third c) (fourth c)))))
   (dolist (c '(("an opmask k1" #x62 #xF1 #xEF #x19 #x58 #xCB) ("zeroing" #x62 #xF1 #xEF #x98 #x58 #xCB)
-               ("R' (xmm17)" #x62 #xE1 #xEF #x18 #x58 #xCB) ("V' (xmm18 the source)" #x62 #xF1 #xEF #x10 #x58 #xCB)
-               ("X (xmm19 the r/m)" #x62 #xB1 #xEF #x18 #x58 #xCB) ("P0[3] set" #x62 #xF9 #xEF #x18 #x58 #xCB)
-               ("P1[2] clear" #x62 #xF1 #xEB #x18 #x58 #xCB) ("EVEX.b clear" #x62 #xF1 #xEF #x08 #x58 #xCB)))
+               ("P0[3] set" #x62 #xF9 #xEF #x18 #x58 #xCB) ("P1[2] clear" #x62 #xF1 #xEB #x18 #x58 #xCB)
+               ("EVEX.b clear" #x62 #xF1 #xEF #x08 #x58 #xCB)))
     (loop for b in (cdr c) for k from 0 do (setf (aref *buf* k) b))
     (let ((form (x86-decode *buf* 0 insn)))
       (check (format nil "no form for ~A" (car c)) (list (if (< form 0) 'none (x86f-name (nth form (x86-form-list)))))
@@ -137,6 +150,34 @@
               (setq bad (+ bad 1))
               (format t "FAIL round trip ~A as ~A: ~{~2,'0X~^ ~} -> ~{~2,'0X~^ ~}~%"
                       (x86f-name f) (x86f-name (nth form (x86-form-list))) want (bytes-of end2))))))
+    (when (= (x86e evex (aref *x86-enc* (x86f-index f))) 1)
+      ;; EVEX xmm16..xmm31 register round-trip for every EVEX form
+      (let* ((i (x86f-index f))
+             (e (aref *x86-enc* i))
+             (ops (x86f-operands f))
+             (reg-op (find-if (lambda (o) (eq (second o) :reg)) ops))
+             (rm-op (find-if (lambda (o) (eq (second o) :rm)) ops))
+             (vv-op (find-if (lambda (o) (eq (second o) :vvvv)) ops))
+             (hreg (if (and reg-op (eq (third reg-op) 'vec)) 25 9))
+             (hrm (if (and rm-op (eq (third rm-op) 'vec)) 19 10))
+             (hvv (if (and vv-op (eq (third vv-op) 'vec)) 18 3))
+             (mem (= (x86e rmmem e) 1))
+             (end (if mem
+                      (x86-emit-mem *buf* 0 i hreg 10 16 1 #x40 hvv #x7F)
+                      (x86-emit *buf* 0 i hreg hrm hvv #x7F)))
+             (want (bytes-of end))
+             (form (x86-decode *buf* 0 insn)))
+        (setq round (+ round 1))
+        (if (< form 0)
+            (progn (setq bad (+ bad 1)) (format t "FAIL evex high decode ~A: ~{~2,'0X~^ ~}~%" (x86f-name f) want))
+            (let ((end2 (if (= (x86i-mem insn) 1)
+                            (x86-emit-mem *buf* 0 form (x86i-reg insn) (x86i-base insn) (x86i-index insn)
+                                          (x86i-scale insn) (x86i-disp insn) (x86i-vvvv insn) (x86i-imm insn))
+                            (x86-emit *buf* 0 form (x86i-reg insn) (x86i-rm insn) (x86i-vvvv insn) (x86i-imm insn)))))
+              (unless (and (= end2 end) (= (x86i-len insn) end) (equal (bytes-of end2) want))
+                (setq bad (+ bad 1))
+                (format t "FAIL evex high round trip ~A as ~A: ~{~2,'0X~^ ~} -> ~{~2,'0X~^ ~}~%"
+                        (x86f-name f) (x86f-name (nth form (x86-form-list))) want (bytes-of end2)))))))
     (when (and (= (x86e evex (aref *x86-enc* (x86f-index f))) 1) (x86-mem-operand (x86f-operands f)))
       (let* ((i (x86f-index f))
              (end (x86-emit-mem *buf* 0 i 9 10 16 1 #x40 3 #x7F))
