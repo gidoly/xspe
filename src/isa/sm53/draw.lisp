@@ -56,8 +56,9 @@
 ;;;; Encodings. A compare function, a stencil operation, a blend factor and
 ;;;; a blend operation each come in the header's two numberings, OGL_* and
 ;;;; D3D_*, both taken (MX-VALUE-CASE: by the names of the header's values).
-;;;; A value the header does not name is taken as ScarletNX takes it (always,
-;;;; zero, one, add), counted in *MX-ODD-VALUES* and said once.
+;;;; A value the header does not name is counted in *MX-ODD-VALUES* and
+;;;; said once with both the value given and the fallback in effect
+;;;; (always, zero, one, add, triangle-list, or BEGIN's topology).
 ;;;;
 ;;;; The formats. The abstract state holds texel format codes: fmtgfx.lisp
 ;;;; describes each colour, depth and vertex format of the header as a
@@ -203,7 +204,7 @@
 (defparameter *mx-draws* 0)             ; draws made
 (defparameter *mx-clears* 0)            ; clears made
 (defparameter *mx-render-off* 0)        ; draws and clears with rendering off
-(defparameter *mx-odd-values* 0)        ; register values the header does not name, taken as ScarletNX takes them
+(defparameter *mx-odd-values* 0)        ; register values the header does not name, counted and said once with the value given and the fallback in effect
 (defparameter *mx-undrawn* 0)           ; draws and clears with a part the abstract state has no place for
 
 (declaim (notinline mx-event))
@@ -213,22 +214,49 @@
   (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 8) kind) (ignorable ch kind))
   nil)
 
-(defun mx-odd-value (what v)
-  "a register value no header names: counted, the first of each kind said with the value in effect"
-  (declare (type (unsigned-byte 8) what) (type (unsigned-byte 32) v))
+(defun mx-say-topology (code)
+  "print the canonical TOPOLOGY name of CODE"
+  (declare (type (unsigned-byte 8) code))
+  (cond ((= code (gfx-code topology point-list)) (host-write-string "point-list"))
+        ((= code (gfx-code topology line-list)) (host-write-string "line-list"))
+        ((= code (gfx-code topology line-loop)) (host-write-string "line-loop"))
+        ((= code (gfx-code topology line-strip)) (host-write-string "line-strip"))
+        ((= code (gfx-code topology triangle-list)) (host-write-string "triangle-list"))
+        ((= code (gfx-code topology triangle-strip)) (host-write-string "triangle-strip"))
+        ((= code (gfx-code topology triangle-fan)) (host-write-string "triangle-fan"))
+        ((= code (gfx-code topology quad-list)) (host-write-string "quad-list"))
+        ((= code (gfx-code topology quad-strip)) (host-write-string "quad-strip"))
+        ((= code (gfx-code topology polygon)) (host-write-string "polygon"))
+        ((= code (gfx-code topology line-list-with-adjacency)) (host-write-string "line-list-with-adjacency"))
+        ((= code (gfx-code topology line-strip-with-adjacency)) (host-write-string "line-strip-with-adjacency"))
+        ((= code (gfx-code topology triangle-list-with-adjacency)) (host-write-string "triangle-list-with-adjacency"))
+        ((= code (gfx-code topology triangle-strip-with-adjacency)) (host-write-string "triangle-strip-with-adjacency"))
+        ((= code (gfx-code topology patch-list)) (host-write-string "patch-list"))
+        (t (host-write-string "triangle-list")))
+  nil)
+
+(defun mx-odd-value (what v fb)
+  "a register value no header names: counted, the first of each kind said with the value given and the fallback in effect"
+  (declare (type (unsigned-byte 8) what fb) (type (unsigned-byte 32) v))
   (setq *mx-odd-values* (+ *mx-odd-values* 1))
-  (when (mx-say-once (+ 32 what))
+  (when (mx-say-once (if (< what 5) (+ 32 what) 61))
     (case what
-        (0 (say 0 "maxwell: a compare function 0x" (hex v 4)
-            " is no value the class header names: using always"))
-        (1 (say 0 "maxwell: a stencil operation 0x" (hex v 4)
-            " is no value the class header names: using zero"))
-        (2 (say 0 "maxwell: a blend factor 0x" (hex v 4)
-            " is no value the class header names: using one"))
-        (3 (say 0 "maxwell: a blend operation 0x" (hex v 4)
-            " is no value the class header names: using add"))
-        (otherwise (say 0 "maxwell: a topology 0x" (hex v 4)
-            " is no value the class header names: using triangle-list"))))
+      (0 (say 0 "maxwell: a compare function 0x" (hex v 4)
+              " is no value the class header names: using always"))
+      (1 (say 0 "maxwell: a stencil operation 0x" (hex v 4)
+              " is no value the class header names: using zero"))
+      (2 (say 0 "maxwell: a blend factor 0x" (hex v 4)
+              " is no value the class header names: using one"))
+      (3 (say 0 "maxwell: a blend operation 0x" (hex v 4)
+              " is no value the class header names: using add"))
+      (4 (say 0 "maxwell: a topology 0x" (hex v 4)
+              " is no value the class header names: using triangle-list"))
+      (otherwise
+       (say-on 0 "maxwell: a primitive topology 0x" (hex v 4)
+               " is no value the class header names: using BEGIN's topology ")
+       (when (>= *fmt-verbose* 0)
+         (mx-say-topology fb)
+         (host-newline)))))
   nil)
 
 (defun mx-undrawn (what)
@@ -261,7 +289,7 @@
     ((ogl-notequal d3d-notequal) (gfx-code compare-op not-equal))
     ((ogl-gequal d3d-greaterequal) (gfx-code compare-op greater-or-equal))
     ((ogl-always d3d-always) (gfx-code compare-op always))
-    (otherwise (mx-odd-value 0 v) (gfx-code compare-op always))))
+    (otherwise (mx-odd-value 0 v 0) (gfx-code compare-op always))))
 
 (defun mx-stencil-op (v)
   "a stencil operation, either numbering, as the canonical STENCIL-OP"
@@ -275,7 +303,7 @@
     ((ogl-invert d3d-invert) (gfx-code stencil-op invert))
     ((ogl-incr d3d-incr) (gfx-code stencil-op increment-and-wrap))
     ((ogl-decr d3d-decr) (gfx-code stencil-op decrement-and-wrap))
-    (otherwise (mx-odd-value 1 v) (gfx-code stencil-op zero))))
+    (otherwise (mx-odd-value 1 v 0) (gfx-code stencil-op zero))))
 
 (defun mx-blend-factor (v)
   "a blend factor, either numbering, as the canonical BLEND-FACTOR. D3D's BOTHSRCALPHA and BOTHINVSRCALPHA (a
@@ -301,7 +329,7 @@
     ((ogl-invsrc1color d3d-invsrc1color) (gfx-code blend-factor one-minus-src1-color))
     ((ogl-src1alpha d3d-src1alpha) (gfx-code blend-factor src1-alpha))
     ((ogl-invsrc1alpha d3d-invsrc1alpha) (gfx-code blend-factor one-minus-src1-alpha))
-    (otherwise (mx-odd-value 2 v) (gfx-code blend-factor one))))
+    (otherwise (mx-odd-value 2 v 0) (gfx-code blend-factor one))))
 
 (defun mx-blend-op (v)
   "a blend operation, either numbering, as the canonical BLEND-OP"
@@ -312,7 +340,7 @@
     ((ogl-func-reverse-subtract d3d-revsubtract) (gfx-code blend-op reverse-subtract))
     ((ogl-min d3d-min) (gfx-code blend-op min))
     ((ogl-max d3d-max) (gfx-code blend-op max))
-    (otherwise (mx-odd-value 3 v) (gfx-code blend-op add))))
+    (otherwise (mx-odd-value 3 v 0) (gfx-code blend-op add))))
 
 (defun mx-topology (op)
   "a draw's topology (BEGIN's OP, a one-method draw's TOPOLOGY) as the canonical TOPOLOGY"
@@ -333,7 +361,7 @@
     ((trianglelist-adjcy) (gfx-code topology triangle-list-with-adjacency))
     ((trianglestrip-adjcy) (gfx-code topology triangle-strip-with-adjacency))
     ((patch) (gfx-code topology patch-list))
-    (otherwise (mx-odd-value 4 op) (gfx-code topology triangle-list))))
+    (otherwise (mx-odd-value 4 op 0) (gfx-code topology triangle-list))))
 
 (defun mx-draw-topology (ch op)
   "the topology of a draw with OP: SET_PRIMITIVE_TOPOLOGY's in its place when SET_PRIMITIVE_TOPOLOGY_CONTROL says
@@ -359,7 +387,10 @@
           ((trianglelist-adjcy) (gfx-code topology triangle-list-with-adjacency))
           ((trianglestrip-adjcy) (gfx-code topology triangle-strip-with-adjacency))
           ((patchlist) (gfx-code topology patch-list))
-          (otherwise (mx-odd-value 4 o) (mx-topology op))))))
+          (otherwise (let ((fb (mx-topology op)))
+                       (declare (type (unsigned-byte 8) fb))
+                       (mx-odd-value 5 o fb)
+                       fb))))))
 
 (defun mx-samples (mode)
   "the samples of a pixel in sample layout MODE (SET_ANTI_ALIAS's names: AxB, A x B samples; the D3D and VC

@@ -126,7 +126,7 @@
 (defun mx-say-once (bit)
   "T the first time message BIT comes. The bits: 1 to 8 the puller's, 9 and 10 m3d.lisp's, 11 dma.lisp's, 12 to 16
    the refusals (MX-REFUSE-ONCE), 17 the GMMU's refused access, 18 and 19 compute.lisp's (the GA10F's), 20 to 23
-   macro-mme2.lisp's, 32 to 41 and 47 draw.lisp's, 42 to 44 blit.lisp's,
+   macro-mme2.lisp's, 32 to 41, 47 and 61 draw.lisp's, 42 to 44 blit.lisp's,
    45 compute.lisp's, 46 and 56 to 60 src/sys/nx/gpuvk.lisp's, 48 to 55 tic.lisp's"
   (declare (type (unsigned-byte 8) bit))
   (if (logbitp bit *mx-said*) nil (progn (setq *mx-said* (logior *mx-said* (ash 1 bit))) t)))

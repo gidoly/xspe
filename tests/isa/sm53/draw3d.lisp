@@ -218,6 +218,11 @@
    (h 1 0 #x674 1) (logior #x3C (ash 1 10)))
 (run)
 
+;;; SET_PRIMITIVE_TOPOLOGY #x99 (no header value) with SET_PRIMITIVE_TOPOLOGY_CONTROL on (#x652 = 1) and BEGIN
+;;; points (#x586 = 0): falls back to BEGIN's topology (point-list), not triangle-list; then off again
+(w (h 1 0 #x652 1) 1 (h 1 0 #x65C 1) #x99 (h 1 0 #x586 1) 0 (h 1 0 #x585 1) 0 (h 1 0 #x652 1) 0)
+(run)
+
 ;;; fixed-function branches not exercised above:
 ;;;   branch 1: common blend (#x4B9 = 0, alpha op and dest fallback to colour), single colour write mask (#x3E4 = 1,
 ;;;   target 0's mask #x1010 = G+A on all targets), single-sided stencil (#x565 = 0, back copies front), cull off
