@@ -1,0 +1,4 @@
+cuda->spv int: 45/45 proved by SAT
+cuda->spv float: 34/34 matched
+cuda->spv translate: ok (137 words, magic #x7230203)
+[exit 0]

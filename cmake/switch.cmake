@@ -229,6 +229,20 @@ else()
 endif()
 xspe_switch(gpu-pica VAR XSPE_GPU_PICA
     DOC "the GPU host is the 3DS's PICA200 (XSPE_GPU=pica): the presenter on it (src/present/pc*.lisp)")
+if(XSPE_GPU STREQUAL "cuda" OR XSPE_GPU STREQUAL "vk-cuda" OR XSPE_GPU STREQUAL "vk-cuda-rop")
+    set(XSPE_GPU_CUDA ON)
+else()
+    set(XSPE_GPU_CUDA OFF)
+endif()
+xspe_switch(gpu-cuda VAR XSPE_GPU_CUDA
+    DOC "the compound CUDA/PTX ISA is active in the GPU host (XSPE_GPU=cuda, vk-cuda or vk-cuda-rop)")
+if(XSPE_GPU STREQUAL "cuda" OR XSPE_GPU STREQUAL "vk-cuda-rop")
+    set(XSPE_GPU_CUDA_ROP ON)
+else()
+    set(XSPE_GPU_CUDA_ROP OFF)
+endif()
+xspe_switch(gpu-cuda-rop VAR XSPE_GPU_CUDA_ROP
+    DOC "ROPs are emulated in CUDA (XSPE_GPU=cuda or vk-cuda-rop, without SPIR-V graphics pipelines)")
 xspe_switch(vd-hybrid VAR XSPE_VOODOO_HYBRID DEFAULT ON
     DOC "on the Voodoo: what the card cannot do, or does at a higher cost, goes to the CPU host (HYBRID, docs/gfx.md); off: FULL, only the card draws, the rest refused by name and counted")
 xspe_switch(ps4-write-back VAR XSPE_PS4_WRITE_BACK

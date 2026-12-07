@@ -393,3 +393,8 @@ xspe_eval_test(isel_covermem ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST
 xspe_eval_test(isel_workers ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}
     ${CMAKE_CURRENT_LIST_DIR}/workers.lisp)
 set_tests_properties(isel_workers PROPERTIES ENVIRONMENT CTIL_WORKERS=4)
+# SPIR-V <-> CUDA/PTX: SAT-matched instruction selection and PTX/SPIR-V module translation
+xspe_eval_test(isel_spvcuda ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_CUDA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
+    ${XSPE_ISEL_CUDA} ${XSPE_ISEL_SPVCUDA} ${CMAKE_CURRENT_LIST_DIR}/spvcuda.lisp)
+xspe_eval_test(isel_cudaspv ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_CUDA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
+    ${XSPE_ISEL_CUDA} ${XSPE_ISEL_SPVCUDA} ${XSPE_ISEL_CUDASPV} ${CMAKE_CURRENT_LIST_DIR}/cudaspv.lisp)
