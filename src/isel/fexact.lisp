@@ -316,17 +316,23 @@
         (declare (ignore zb lb))
         (and (or ha hb) (< (max (or ha 0) (or hb 0)) (- *f64-max-exp* 2))))))
 
+  (defun fexact-twosum (a b)
+    "TwoSum (s, e) of A and B in :f64, where s + e = a + b exactly under
+     fexact-sum, in the core vocabulary"
+    (let* ((s `(fadd :f64 :rne ,a ,b))
+           (bb `(fsub :f64 :rne ,s ,a))
+           (e `(fadd :f64 :rne (fsub :f64 :rne ,a (fsub :f64 :rne ,s ,bb)) (fsub :f64 :rne ,b ,bb))))
+      (values s e)))
+
   (defun fexact-step-sum (a b rm)
     "the sum of A and B in mode RM (:rtz :rup) from the nearest-even sum and
      TwoSum's error, in the core vocabulary"
-    (let ((s `(fadd :f64 :rne ,a ,b)))
-      (let* ((bb `(fsub :f64 :rne ,s ,a))
-             (e `(fadd :f64 :rne (fsub :f64 :rne ,a (fsub :f64 :rne ,s ,bb)) (fsub :f64 :rne ,b ,bb)))
-             (toward (ecase rm
-                       ;; the exact sum below s in magnitude: e's sign opposite to s's
-                       (:rtz `(and (not (fzero-p :f64 ,e)) (/= (fsign :f64 ,e) (fsign :f64 ,s))))
-                       ;; above s: e > 0
-                       (:rup `(and (not (fzero-p :f64 ,e)) (= (fsign :f64 ,e) 0))))))
+    (multiple-value-bind (s e) (fexact-twosum a b)
+      (let ((toward (ecase rm
+                      ;; the exact sum below s in magnitude: e's sign opposite to s's
+                      (:rtz `(and (not (fzero-p :f64 ,e)) (/= (fsign :f64 ,e) (fsign :f64 ,s))))
+                      ;; above s: e > 0
+                      (:rup `(and (not (fzero-p :f64 ,e)) (= (fsign :f64 ,e) 0))))))
         ;; one unit toward the exact sum: the bit pattern one less in
         ;; magnitude (rtz), one more toward +inf (rup: +1 on a positive s,
         ;; -1 on a negative one)
@@ -788,10 +794,30 @@
               (dolist (c (cdr (reverse codes)) r)
                 (setq r `(if (= ,m ,c) ,(fexact-in-mode expr at (nth c *rounding-modes*)) ,r)))))))))
 
+  (defun fexact-exact-inexact (op at)
+    "inexactness predicate for :f64 OP when TwoSum or exact-product proves it
+     on finite operands without :rdn; nil if general :rup/:rdn comparison is needed"
+    (let ((args (nthcdr (1+ at) op)))
+      (flet ((twosum-inexact (a b)
+               (when (and (fexact-finite-p a) (fexact-finite-p b) (fexact-sum a b))
+                 (multiple-value-bind (s e) (fexact-twosum a b)
+                   (declare (ignore s))
+                   `(not (fzero-p :f64 ,e))))))
+        (case (first op)
+          (fmul (when (and (fexact-finite-p (first args)) (fexact-finite-p (second args))
+                           (fexact-product (first args) (second args)))
+                  '(= 0 1)))
+          (fadd (twosum-inexact (first args) (second args)))
+          (fsub (twosum-inexact (first args) `(fneg :f64 ,(second args))))
+          (ffma (let ((a (first args)) (b (second args)) (p `(fmul :f64 :rne ,(first args) ,(second args))))
+                  (when (and (fexact-finite-p a) (fexact-finite-p b) (fexact-product a b))
+                    (twosum-inexact p (third args)))))))))
+
   (defun fexact-inexact-test (test)
     "TEST, (/= (logand (fflags OP . ARGS) K) 0) or the same with =, K the
      inexact flag, as OP's results toward +infinity and toward -infinity
-     differing and not both zeros (or its negation); nil for another test"
+     differing and not both zeros (or its negation), or an exact-range
+     TwoSum/product predicate; nil for another test"
     (when (and (consp test) (member (car test) '(= /=)) (= (length test) 3) (eql (third test) 0)
                (consp (second test)) (eq (car (second test)) 'logand) (= (length (second test)) 3))
       (let* ((fl (second (second test))) (k (third (second test)))
@@ -802,9 +828,12 @@
                  (at (fexact-mode-position op))
                  (fmt (second op)))
             (when (and at (member fmt '(:f32 :f64)))
-              (let* ((up (fexact-in-mode op at :rup)) (down (fexact-in-mode op at :rdn))
-                     (differ `(and (not (= ,up ,down)) (not (and (fzero-p ,fmt ,up) (fzero-p ,fmt ,down))))))
-                (if (eq (car test) '/=) differ `(not ,differ)))))))))
+              (let ((inex (or (and (eq fmt :f64) (= at 2) (fexact-exact-inexact op at))
+                              (let* ((up (fexact-in-mode op at :rup)) (down (fexact-in-mode op at :rdn)))
+                                `(and (not (= ,up ,down)) (not (and (fzero-p ,fmt ,up) (fzero-p ,fmt ,down))))))))
+                (if (eq (car test) '/=)
+                    inex
+                    (if (and (consp inex) (eq (car inex) 'not)) (second inex) `(not ,inex))))))))))
 
     ;; ---- each exact case sampled in the run that trusts it ----------------------------
   ;; The prover reads a guest's float operation through these spellings without
