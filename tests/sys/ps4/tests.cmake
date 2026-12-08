@@ -31,7 +31,8 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND XSPE_PRESENT)
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${ps4_inputs};${ps4_t}/flow.lisp"
-            -DEXPECTED=${ps4_t}/flow.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/flow -DVALIDATE=ON -DUNORM_TOL=1 -P ${PROJECT_SOURCE_DIR}/tests/present/gpu.cmake)
+            -DEXPECTED=${ps4_t}/flow.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/flow -DVALIDATE=ON
+            -DUNORM_TOL=1 "-DUNORM_LINES=^loops " -P ${PROJECT_SOURCE_DIR}/tests/present/gpu.cmake)  # the loops' colours
     set_tests_properties(ps4_flow PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # textures: a tiled 8_8_8_8 texture and a linear BC1 one sampled (image_sample; tex.lisp)
     add_test(NAME ps4_tex
@@ -45,7 +46,9 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND XSPE_PRESENT)
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${ps4_inputs};${ps4_t}/rect.lisp"
-            -DEXPECTED=${ps4_t}/rect.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rect -DVALIDATE=ON -DUNORM_TOL=1 -P ${PROJECT_SOURCE_DIR}/tests/present/gpu.cmake)
+            -DEXPECTED=${ps4_t}/rect.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rect -DVALIDATE=ON
+            # the ramps, the clear's colour, and their copies in guest memory
+            -DUNORM_TOL=1 "-DUNORM_LINES=^(r1|r2|r3|guest) " -P ${PROJECT_SOURCE_DIR}/tests/present/gpu.cmake)
     set_tests_properties(ps4_rect PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # compute: workgroup ids, image_store, the image sampled after; LDS, s_barrier, buffer stores read back
     # from guest memory, image_load under EXEC, DISPATCH_INDIRECT (cs.lisp)
@@ -55,13 +58,16 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND XSPE_PRESENT)
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${ps4_inputs};${ps4_t}/state.lisp"
-            -DEXPECTED=${ps4_t}/state.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/state -DVALIDATE=ON -DUNORM_TOL=1 -P ${PROJECT_SOURCE_DIR}/tests/present/gpu.cmake)
+            -DEXPECTED=${ps4_t}/state.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/state -DVALIDATE=ON
+            # OMOD's products, BC1's interpolated colours, the depth and resinfo scaled into the colour
+            -DUNORM_TOL=1 "-DUNORM_LINES=^(omod|block|depth|resinfo) " -P ${PROJECT_SOURCE_DIR}/tests/present/gpu.cmake)
     set_tests_properties(ps4_state PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     add_test(NAME ps4_cs
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${ps4_inputs};${ps4_t}/cs.lisp"
-            -DEXPECTED=${ps4_t}/cs.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cs -DVALIDATE=ON -DUNORM_TOL=1 -P ${PROJECT_SOURCE_DIR}/tests/present/gpu.cmake)
+            -DEXPECTED=${ps4_t}/cs.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cs -DVALIDATE=ON
+            -DUNORM_TOL=1 "-DUNORM_LINES=^texel " -P ${PROJECT_SOURCE_DIR}/tests/present/gpu.cmake)  # the RGBA16F image's colours
     set_tests_properties(ps4_cs PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endif()
 
