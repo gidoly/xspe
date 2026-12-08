@@ -124,8 +124,10 @@
 ;;;; translation; +SPVXL-WHY-BRX+ a BRX whose register values are not all
 ;;;; known; +SPVXL-WHY-ROOM+ the blocks, stack nodes or BRX targets past
 ;;;; the build's bounds; +SPVXL-WHY-UNLISTED+ an instruction the
-;;;; translator was not made with (outside :names). A program that the structurizer refuses is not
-;;;; refused: it takes the fallback (spvxlf.lisp, NAME-FALLBACK).
+;;;; translator was not made with (outside :names), which no host covers,
+;;;; so TRANSLATE-PARTS tries no other. A program that the structurizer
+;;;; refuses is not refused: it takes the fallback (spvxlf.lisp,
+;;;; NAME-FALLBACK).
 ;;;;
 ;;;; Textures (step 9g). `:io (:handles FILE)' names the register file of
 ;;;; the bound handles (SM53's TH). A texture tile of spv.lisp (an

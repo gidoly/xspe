@@ -150,7 +150,7 @@
       ("kil" (iadd32i :rd 3 :ra 1 :imm32 5) (kil :pred 0) (exit))
       ("open" (mov32i :rd 1 :imm32 1) (iadd-r :rd 2 :ra 1 :rb 1))
       ("range" (mov-c :rd 1 :cbuf-bank 2 :cbuf-offset 0 :mask 15) (exit))
-      ("plan" (imul-r :rd 1 :ra 2 :rb 3) (lop-r :rd 8 :ra 1 :rb 2 :op 1) (exit))
+      ("unlisted" (imul-r :rd 1 :ra 2 :rb 3) (lop-r :rd 8 :ra 1 :rb 2 :op 1) (exit))
       ("plan-fields" (shr-i :rd 14 :ra 2 :imm 9 :w 1 :signed 1) (exit))))
 
   (defun rx-must () '("rdna-alu" "rdna-chain" "rdna-cbuf" "rdna-sel" "rdna-guard" "rdna-ifelse" "rdna-loop"
