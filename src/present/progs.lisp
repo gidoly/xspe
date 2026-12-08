@@ -95,7 +95,7 @@
     (setf *progs-evicted* (aref (pgc-handle c) i)
           (aref (pgc-address c) i) address (aref (pgc-prefix c) i) prefix (aref (pgc-key c) i) (logxor key stage)
           (aref (pgc-hash c) i) hash (aref (pgc-start c) i) start (aref (pgc-bytes c) i) bytes
-          (aref (pgc-serial c) i) (texcache-now) (aref (pgc-handle c) i) handle (aref (pgc-mask c) i) mask
+          (aref (pgc-serial c) i) (texcache-range-now start bytes) (aref (pgc-handle c) i) handle (aref (pgc-mask c) i) mask
           (aref (pgc-extra c) i) extra)
     (dotimes (u 20) (setf (aref (pgc-units c) (+ (* 20 i) u)) #xFFFFFFFF))
     (if (= handle 0)

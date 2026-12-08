@@ -32,9 +32,9 @@
     #:present-dx12-ensure-shaders #:present-dx12-build-vs #:present-dx12-build-ps
     ;; generic texture cache (texcache.lisp) and program cache (progs.lisp)
     #:+texcache-entries+ #:*texcache* #:*texcache-fresh* #:*texcache-evicted*
-    #:texcache-reset #:texcache-wrote #:texcache-range-valid #:texcache-now #:texcache-valid
+    #:texcache-reset #:texcache-wrote #:texcache-range-valid #:texcache-now #:texcache-range-now #:texcache-valid
     #:texcache-find #:texcache-uploaded #:texcache-image #:texcache-set-image #:texcache-say
-    #:tcx-count #:tcx-uploads #:tcx-hits #:tcx-written #:tcx-evicted
+    #:tcx-count #:tcx-uploads #:tcx-hits #:tcx-written #:tcx-evicted #:tcx-bumped #:tcx-skipped
     #:+progs-entries+ #:*progs* #:*progs-evicted*
     #:progs-reset #:progs-find #:progs-check #:progs-store #:progs-handle #:progs-mask
     #:progs-extra #:progs-start #:progs-bytes #:progs-unit #:progs-set-unit #:progs-say

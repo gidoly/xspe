@@ -66,10 +66,13 @@
    :type (simple-array (unsigned-byte 32) (256)))
   (bucket (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (4096)))
+  (asked (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (4096)))
   (count 0 :type (unsigned-byte 32)) (next 0 :type (unsigned-byte 32))
   (now 1 :type (unsigned-byte 64))      ; the write serial: the next write's is one more
   (hits 0 :type (unsigned-byte 32)) (uploads 0 :type (unsigned-byte 32)) (written 0 :type (unsigned-byte 32))
-  (evicted 0 :type (unsigned-byte 32)))
+  (evicted 0 :type (unsigned-byte 32))
+  (bumped 0 :type (unsigned-byte 64)) (skipped 0 :type (unsigned-byte 64)))
 
 (declaim (type texcache *texcache*) (type (unsigned-byte 32) *texcache-fresh* *texcache-evicted*))
 (defparameter *texcache* (make-texcache))
@@ -78,10 +81,12 @@
 
 (defun texcache-reset ()
   (let ((c *texcache*))
-    (dotimes (b (+texcache-buckets+)) (setf (aref (tcx-bucket c) b) 0))
+    (dotimes (b (+texcache-buckets+))
+      (setf (aref (tcx-bucket c) b) 0
+            (aref (tcx-asked c) b) 0))
     (dotimes (i (+texcache-entries+)) (setf (aref (tcx-image c) i) 0))
     (setf (tcx-count c) 0 (tcx-next c) 0 (tcx-now c) 1 (tcx-hits c) 0 (tcx-uploads c) 0 (tcx-written c) 0
-          (tcx-evicted c) 0))
+          (tcx-evicted c) 0 (tcx-bumped c) 0 (tcx-skipped c) 0))
   nil)
 
 (defun texcache-pages (address bytes)
@@ -91,13 +96,33 @@
     (declare (type (unsigned-byte 64) first last))
     (min (+ 1 (- last first)) (+texcache-buckets+))))
 
-(defun texcache-wrote (address bytes)
-  "BYTES bytes of guest memory from ADDRESS were written: every texture over them is invalid"
+(defun texcache-mark (address bytes)
+  "mark each page bucket of BYTES bytes from ADDRESS as asked so a write after this read bumps it"
   (declare (type (unsigned-byte 64) address bytes))
-  (let* ((c *texcache*) (now (+ (tcx-now c) 1)) (page (ash address -12)) (n (texcache-pages address bytes)))
-    (declare (type (unsigned-byte 64) now page n))
-    (setf (tcx-now c) now)
-    (dotimes (k n) (setf (aref (tcx-bucket c) (logand (+ page k) (- (+texcache-buckets+) 1))) now)))
+  (let* ((c *texcache*) (page (ash address -12)) (n (texcache-pages address bytes)))
+    (declare (type (unsigned-byte 64) page n))
+    (dotimes (k n)
+      (let ((b (logand (+ page k) (- (+texcache-buckets+) 1))))
+        (when (= (aref (tcx-asked c) b) 0)
+          (setf (aref (tcx-asked c) b) 1)))))
+  nil)
+
+(defun texcache-wrote (address bytes)
+  "BYTES bytes of guest memory from ADDRESS were written: bump asked buckets and skip unread buckets"
+  (declare (type (unsigned-byte 64) address bytes))
+  (let* ((c *texcache*) (page (ash address -12)) (n (texcache-pages address bytes)) (now 0) (bumped 0))
+    (declare (type (unsigned-byte 64) page n now bumped))
+    (dotimes (k n)
+      (let ((b (logand (+ page k) (- (+texcache-buckets+) 1))))
+        (when (/= (aref (tcx-asked c) b) 0)
+          (when (= now 0)
+            (setq now (+ (tcx-now c) 1))
+            (setf (tcx-now c) now))
+          (setf (aref (tcx-asked c) b) 0
+                (aref (tcx-bucket c) b) now
+                bumped (+ bumped 1)))))
+    (setf (tcx-bumped c) (+ (tcx-bumped c) bumped)
+          (tcx-skipped c) (+ (tcx-skipped c) (- n bumped))))
   nil)
 
 (defun texcache-range-valid (address bytes serial)
@@ -108,11 +133,19 @@
   (let* ((c *texcache*) (page (ash address -12)) (n (texcache-pages address bytes)) (ok 1))
     (declare (type (unsigned-byte 64) page n) (type (unsigned-byte 32) ok))
     (dotimes (k n)
-      (when (> (aref (tcx-bucket c) (logand (+ page k) (- (+texcache-buckets+) 1))) serial) (setq ok 0)))
+      (let ((b (logand (+ page k) (- (+texcache-buckets+) 1))))
+        (when (= (aref (tcx-asked c) b) 0) (setf (aref (tcx-asked c) b) 1))
+        (when (> (aref (tcx-bucket c) b) serial) (setq ok 0))))
     ok))
 
 (defun texcache-now ()
   "the write serial now: a copy made now is good while no write over its bytes has a later one"
+  (tcx-now *texcache*))
+
+(defun texcache-range-now (address bytes)
+  "mark each bucket of BYTES bytes from ADDRESS asked and return the write serial now"
+  (declare (type (unsigned-byte 64) address bytes))
+  (texcache-mark address bytes)
   (tcx-now *texcache*))
 
 (defun texcache-valid (i)
@@ -160,9 +193,10 @@
          i)))))
 
 (defun texcache-uploaded (i)
-  "entry I's upload is done: it is good until a write over its bytes"
+  "entry I's upload is done: mark its buckets asked and record the write serial until a write over its bytes"
   (declare (type (unsigned-byte 32) i))
   (let ((c *texcache*))
+    (texcache-mark (aref (tcx-address c) i) (aref (tcx-bytes c) i))
     (setf (aref (tcx-serial c) i) (tcx-now c) (tcx-uploads c) (+ (tcx-uploads c) 1)))
   nil)
 

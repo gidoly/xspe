@@ -14,6 +14,7 @@ add_test(NAME present_bans
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present -P ${present_t}/bans.cmake)
 # a picture's place for the console's mode: the largest of its aspect, centred; told to the device layer once
 xspe_eval_test(present_fit ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/fit.lisp)
+xspe_eval_test(present_texcache_unread ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/texcache_unread.lisp)
 # the RSX frame tests load the PS3 machine's Vulkan glue (src/sys/ps3/present.lisp): in a PS3 build only; src/lib
 # before them, whose SAY-ON says the glue's status line
 if(XSPE_MACHINE STREQUAL "ps3")

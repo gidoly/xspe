@@ -1,0 +1,9 @@
+ok unread 1000: now, bumped, skipped
+ok tex fresh before upload
+ok tex 1st write bumped, 10 repeat skipped
+ok tex invalidated after skipped repeat writes
+ok progs check invalidated
+ok progs counts
+ok partial 4-page write: +1 bumped, +3 skipped
+ok randomized soundness (3093 stale caught, skipped > 0)
+[exit 0]
