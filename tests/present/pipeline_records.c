@@ -128,6 +128,44 @@ static VkResult VKAPI_CALL failing_make(VkDevice dev, VkPipelineCache cache, uin
 	return VK_ERROR_OUT_OF_DEVICE_MEMORY;
 }
 
+/* a successful driver that puts a link to OUTSIDE in the pipeline's record folder first: the folder's removal
+ * must take the link and leave what it points at */
+static char g_outside[1200];
+static VkResult VKAPI_CALL linking_make(VkDevice dev, VkPipelineCache cache, uint32_t count,
+	const VkGraphicsPipelineCreateInfo *infos, const VkAllocationCallbacks *alloc, VkPipeline *out)
+{
+	uint32_t i;
+	(void)dev;
+	(void)cache;
+	(void)infos;
+	(void)alloc;
+#ifndef _WIN32
+	{
+		char *link = rec_path_join(CTIL_N(vk_record_last_folder)(), "outside");
+		if (!link || symlink(g_outside, link) != 0)
+			fprintf(stderr, "linking_make: no link in %s\n", CTIL_N(vk_record_last_folder)());
+		free(link);
+	}
+#endif
+	for (i = 0; i < count; i++)
+		out[i] = VK_NULL_HANDLE;
+	return VK_SUCCESS;
+}
+
+/* a successful driver that makes nothing, for the records that cannot be written */
+static VkResult VKAPI_CALL ok_make(VkDevice dev, VkPipelineCache cache, uint32_t count,
+	const VkGraphicsPipelineCreateInfo *infos, const VkAllocationCallbacks *alloc, VkPipeline *out)
+{
+	uint32_t i;
+	(void)dev;
+	(void)cache;
+	(void)infos;
+	(void)alloc;
+	for (i = 0; i < count; i++)
+		out[i] = VK_NULL_HANDLE;
+	return VK_SUCCESS;
+}
+
 static int has_file(const char *dir, const char *name)
 {
 	char *p = rec_path_join(dir, name);
@@ -160,13 +198,16 @@ int main(int argc, char **argv)
 	VkPipelineRenderingCreateInfo ri;
 	VkGraphicsPipelineCreateInfo gi;
 	VkSampleMask sample_mask = 0xffffffffu;
-	VkPipeline pipe = VK_NULL_HANDLE;
+	VkPipeline pipe = VK_NULL_HANDLE, pipe2 = VK_NULL_HANDLE;
 	int32_t r;
 	VkResult made = VK_ERROR_UNKNOWN;
 	char why[1024];
 	char vs_spv[40], fs_spv[40];
 	char made_folder[1200];
 	const char *bad_text;
+	char warn_dir[1200], keep[1240];
+	char *too_long;
+	int k;
 
 	if (argc < 2) {
 		fprintf(stderr, "usage: pipeline_records OUT_DIR\n");
@@ -174,6 +215,21 @@ int main(int argc, char **argv)
 	}
 	rec_dir = argv[1];
 	rec_remove_tree(rec_dir);
+	snprintf(warn_dir, sizeof warn_dir, "%s-warn", rec_dir);
+	snprintf(g_outside, sizeof g_outside, "%s-outside", rec_dir);
+	snprintf(keep, sizeof keep, "%s/keep.txt", g_outside);
+	remove(warn_dir);
+	rec_remove_tree(g_outside);
+
+	/* 0. A folder name past what the recorder keeps is refused, never cut: short parts, so that the
+	 *    system would make every one of them and only the recorder's size stands in the way. */
+	too_long = (char *)malloc(1400);
+	CHECK(too_long != NULL);
+	k = snprintf(too_long, 1400, "%s/deep", rec_dir);
+	while (k > 0 && k < 1100)
+		k += snprintf(too_long + k, (size_t)(1400 - k), "/d123456");
+	CHECK(CTIL_N(vk_record_start)(too_long) == -1);
+	free(too_long);
 
 	/* 1. Off mode: unset env var produces zero files. */
 	off_dir = rec_path_join(rec_dir, "off_check");
@@ -189,6 +245,7 @@ int main(int argc, char **argv)
 	CHECK(dev_txt && !rec_is_file(dev_txt));
 	free(dev_txt);
 	free(off_dir);
+	CHECK(!rec_is_dir(rec_dir));
 	CTIL_N(host_vkp_close)();
 
 	/* 2. On mode: KIT_VK_PIPELINE_RECORDS=rec_dir writes device.txt, spirv spv, and records pipelines. */
@@ -330,6 +387,33 @@ int main(int argc, char **argv)
 	CHECK(r == VK_SUCCESS && pipe != VK_NULL_HANDLE);
 	snprintf(made_folder, sizeof made_folder, "%s", CTIL_N(vk_record_last_folder)());
 	CHECK(made_folder[0] != '\0' && !rec_is_dir(made_folder));
+
+	/* 7. A link in a record folder is removed with it, and what it points at stays. */
+#ifndef _WIN32
+	CHECK(rec_mkdirs(g_outside) == 0 && rec_write_replace(keep, "keep\n", 5, why, sizeof why) == 0);
+	CTIL_N(vk_record_inner)(linking_make);
+	r = CTIL_N(host_vk_create_graphics_pipelines)(dev_u64, 0, 1, (uint64_t)(uintptr_t)&gi, 0,
+		(uint64_t)(uintptr_t)&pipe2);
+	CTIL_N(vk_record_inner)(NULL);
+	CHECK(r == VK_SUCCESS);
+	CHECK(!rec_is_dir(CTIL_N(vk_record_last_folder)()));
+	CHECK(rec_is_file(keep));
+	rec_remove_tree(g_outside);
+#endif
+
+	/* 8. Records that cannot be written: the first 16 are said one by one, the rest counted at the stop
+	 *    (pipeline_records.cmake counts the lines). The folder is a file once the recorder has started. */
+	CTIL_N(vk_record_stop)();
+	CHECK(CTIL_N(vk_record_start)(warn_dir) == 0);
+	rec_remove_tree(warn_dir);
+	CHECK(rec_write_replace(warn_dir, "x", 1, why, sizeof why) == 0);
+	CTIL_N(vk_record_inner)(ok_make);
+	for (k = 0; k < 20; k++)
+		CHECK(CTIL_N(host_vk_create_graphics_pipelines)(dev_u64, 0, 1, (uint64_t)(uintptr_t)&gi, 0,
+			(uint64_t)(uintptr_t)&pipe2) == VK_SUCCESS);
+	CTIL_N(vk_record_inner)(NULL);
+	CTIL_N(vk_record_stop)();
+	remove(warn_dir);
 
 	CTIL_N(host_vk_destroy_pipeline)(dev_u64, (uint64_t)(uintptr_t)pipe, 0);
 	CTIL_N(host_vk_destroy_sampler)(dev_u64, (uint64_t)(uintptr_t)sampler, 0);

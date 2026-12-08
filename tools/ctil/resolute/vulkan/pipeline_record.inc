@@ -37,10 +37,42 @@ static struct {
 	char run[40];
 	char last_folder[1200];
 	unsigned seq;
-	int warn_count;
 	RecMap modules, samplers, set_layouts, layouts, libraries;
 	PFN_vkCreateGraphicsPipelines inner;
-} g_pipeline_record = {PTHREAD_MUTEX_INITIALIZER, 0, {0}, {0}, {0}, 0, 0, {0}, {0}, {0}, {0}, {0}, NULL};
+} g_pipeline_record = {PTHREAD_MUTEX_INITIALIZER, 0, {0}, {0}, {0}, 0, {0}, {0}, {0}, {0}, {0}, NULL};
+
+/* ---- failures to record: the first REC_WARN_MAX are said one by one, the rest counted and said at the stop ---- */
+#define REC_WARN_MAX 16
+static struct {
+	pthread_mutex_t lock;     /* its own: a warning comes from under g_pipeline_record.lock too */
+	unsigned said, past;
+} g_rec_warn = {PTHREAD_MUTEX_INITIALIZER, 0, 0};
+
+static void rec_warn(const char *fmt, ...)
+{
+	va_list ap;
+	pthread_mutex_lock(&g_rec_warn.lock);
+	if (g_rec_warn.said < REC_WARN_MAX) {
+		g_rec_warn.said++;
+		va_start(ap, fmt);
+		vfprintf(stderr, fmt, ap);
+		va_end(ap);
+	} else {
+		g_rec_warn.past++;
+	}
+	pthread_mutex_unlock(&g_rec_warn.lock);
+}
+
+static void rec_warn_end(void)
+{
+	pthread_mutex_lock(&g_rec_warn.lock);
+	if (g_rec_warn.past)
+		fprintf(stderr, "vulkan: pipeline_records: %u more failures to record after the first %d said above\n",
+			g_rec_warn.past, REC_WARN_MAX);
+	g_rec_warn.said = 0;
+	g_rec_warn.past = 0;
+	pthread_mutex_unlock(&g_rec_warn.lock);
+}
 
 /* ---- handle maps (caller holds g_pipeline_record.lock) ---- */
 static RecEntry *rec_map_find(const RecMap *m, uint64_t key)
@@ -170,13 +202,8 @@ static void rec_paste(RecBuf *b, const char *text, int depth)
 static void rec_write_why(const char *path, const void *data, size_t size, const char *what)
 {
 	char why[256];
-	if (rec_write_replace(path, data, size, why, sizeof why)) {
-		if (g_pipeline_record.warn_count < 16) {
-			g_pipeline_record.warn_count++;
-			fprintf(stderr, "vulkan: pipeline_records: %s can't be written (%s): %s goes unrecorded\n",
-				path, why, what);
-		}
-	}
+	if (rec_write_replace(path, data, size, why, sizeof why))
+		rec_warn("vulkan: pipeline_records: %s can't be written (%s): %s goes unrecorded\n", path, why, what);
 }
 
 static void rec_write_spirv_blob(uint64_t hash, const void *code, size_t size)
@@ -636,17 +663,10 @@ static VkResult vk_record_graphics_pipelines(VkDevice dev, VkPipelineCache cache
 
 	text_path = folder ? rec_path_join(folder, "pipeline.txt") : NULL;
 	if (b.bad || !whole || !text_path) {
-		if (g_pipeline_record.warn_count < 16) {
-			g_pipeline_record.warn_count++;
-			fprintf(stderr, "vulkan: pipeline_records: no memory for a pipeline's record: it goes unrecorded\n");
-		}
+		rec_warn("vulkan: pipeline_records: no memory for a pipeline's record: it goes unrecorded\n");
 	} else if (rec_mkdirs(folder)) {
 		rec_os_error(oe, sizeof oe);
-		if (g_pipeline_record.warn_count < 16) {
-			g_pipeline_record.warn_count++;
-			fprintf(stderr, "vulkan: pipeline_records: %s can't be made (%s): this pipeline goes unrecorded\n",
-				folder, oe);
-		}
+		rec_warn("vulkan: pipeline_records: %s can't be made (%s): this pipeline goes unrecorded\n", folder, oe);
 	} else {
 		rec_write_why(text_path, b.p, b.n, "a pipeline's record");
 		written = rec_is_file(text_path);
@@ -676,10 +696,7 @@ static VkResult vk_record_graphics_pipelines(VkDevice dev, VkPipelineCache cache
 		pthread_mutex_unlock(&g_pipeline_record.lock);
 		if (written && rec_remove_tree(folder)) {
 			rec_os_error(oe, sizeof oe);
-			if (g_pipeline_record.warn_count < 16) {
-				g_pipeline_record.warn_count++;
-				fprintf(stderr, "vulkan: pipeline_records: %s can't be removed (%s)\n", folder, oe);
-			}
+			rec_warn("vulkan: pipeline_records: %s can't be removed (%s)\n", folder, oe);
 		}
 	}
 	for (i = 0; texts && i < count; i++)
@@ -701,6 +718,12 @@ int CTIL_N(vk_record_start)(const char *dir)
 		pthread_mutex_unlock(&g_pipeline_record.lock);
 		return 0;
 	}
+	if (strlen(dir) >= sizeof g_pipeline_record.dir) {
+		fprintf(stderr, "vulkan: pipeline_records: %s is %lu bytes long, past the %lu this build keeps: "
+			"no pipeline records\n", CTIL_ENV("VK_PIPELINE_RECORDS"), (unsigned long)strlen(dir),
+			(unsigned long)(sizeof g_pipeline_record.dir - 1));
+		return -1;
+	}
 	spirv = rec_path_join(dir, "spirv");
 	if (!spirv || rec_mkdirs(spirv)) {
 		rec_os_error(oe, sizeof oe);
@@ -715,7 +738,6 @@ int CTIL_N(vk_record_start)(const char *dir)
 	snprintf(g_pipeline_record.run, sizeof g_pipeline_record.run, "%llx", (unsigned long long)rec_run_stamp());
 	g_pipeline_record.last_folder[0] = '\0';
 	g_pipeline_record.seq = 0;
-	g_pipeline_record.warn_count = 0;
 	g_pipeline_record.on = 1;
 	pthread_mutex_unlock(&g_pipeline_record.lock);
 	fprintf(stderr, "vulkan: pipeline_records: each graphics pipeline is written to %s before the driver makes it, "
@@ -735,6 +757,7 @@ void CTIL_N(vk_record_stop)(void)
 	g_pipeline_record.on = 0;
 	g_pipeline_record.inner = NULL;
 	pthread_mutex_unlock(&g_pipeline_record.lock);
+	rec_warn_end();
 }
 
 void CTIL_N(vk_record_device)(VkPhysicalDevice phys, const VkDeviceCreateInfo *info)

@@ -216,6 +216,7 @@ static inline int rec_copy_file(const char *from, const char *to)
 	return rc;
 }
 
+/* DIR and what it holds; a link inside it is removed as a link, never followed out of DIR */
 static inline int rec_remove_tree(const char *dir)
 {
 #ifdef _WIN32
@@ -236,7 +237,9 @@ static inline int rec_remove_tree(const char *dir)
 				FindClose(h);
 				return -1;
 			}
-			if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+			if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+				RemoveDirectoryA(child);
+			else if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
 				rec_remove_tree(child);
 			else
 				DeleteFileA(child);
@@ -251,6 +254,7 @@ static inline int rec_remove_tree(const char *dir)
 	if (d) {
 		while ((de = readdir(d)) != NULL) {
 			char *child;
+			struct stat st;
 			if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
 				continue;
 			child = rec_path_join(dir, de->d_name);
@@ -258,7 +262,7 @@ static inline int rec_remove_tree(const char *dir)
 				closedir(d);
 				return -1;
 			}
-			if (rec_is_dir(child))
+			if (lstat(child, &st) == 0 && S_ISDIR(st.st_mode))
 				rec_remove_tree(child);
 			else
 				unlink(child);

@@ -53,6 +53,16 @@ endif()
 if(NOT rc EQUAL 0 OR NOT out MATCHES "pipeline_records ok\n")
     message(FATAL_ERROR "pipeline_records failed (${rc}): ${out} ${err}")
 endif()
+# step 8's 20 records that cannot be written: 16 said one by one, the other 4 counted
+string(REGEX MATCHALL "records-warn/[0-9a-f]+-[0-9]+ can't be made" said "${err}")
+list(LENGTH said n_said)
+if(NOT n_said EQUAL 16 OR NOT err MATCHES "4 more failures to record after the first 16 said above")
+    message(FATAL_ERROR "pipeline_records: ${n_said} unwritten records said one by one, not 16, or the 4 past them not counted: ${err}")
+endif()
+# step 0: the folder name past the recorder's size, refused with its length
+if(NOT err MATCHES "VK_PIPELINE_RECORDS is [0-9]+ bytes long, past the 1023 this build keeps: no pipeline records")
+    message(FATAL_ERROR "pipeline_records: the long folder name was not refused with its length: ${err}")
+endif()
 
 # Also run vk_replay CLI against the retained failure record under OUT/records
 file(GLOB rec_folders "${OUT}/records/*-*")
