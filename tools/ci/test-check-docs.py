@@ -376,6 +376,30 @@ def verdict(name, want, rc, lines):
     return ''
 
 
+def fake_kit(root, text, refuses=False):
+    """a stand-in kit binary under ROOT that writes TEXT on --help, and refuses --probe on stderr when REFUSES"""
+    (root / 'help.txt').write_text(text, encoding='utf-8')
+    if os.name == 'nt':
+        kit = root / 'kit.cmd'
+        script = root / 'kit.py'
+        script.write_text(
+            'import sys\n'
+            'from pathlib import Path\n'
+            f'if len(sys.argv) > 1 and sys.argv[1] == "--probe" and {refuses!r}:\n'
+            f'    print({REFUSAL!r}, file=sys.stderr)\n'
+            '    sys.exit(1)\n'
+            'sys.stdout.write(Path(__file__).with_name("help.txt").read_text(encoding="utf-8"))\n',
+            encoding='utf-8',
+        )
+        kit.write_text(f'@echo off\n"{sys.executable}" "{script}" %*\nexit /b %errorlevel%\n', encoding='utf-8')
+        return kit
+    kit = root / 'kit'
+    refusal = f'if [ "$1" = --probe ]; then echo "{REFUSAL}" >&2; exit 1; fi\n' if refuses else ''
+    kit.write_text(f'#!/bin/sh\n{refusal}cat "{root}/help.txt"\n', encoding='utf-8')
+    kit.chmod(kit.stat().st_mode | stat.S_IXUSR)
+    return kit
+
+
 def main():
     bad = []
     for name, changes, want in CASES:
@@ -396,10 +420,7 @@ def main():
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             make(root, {})
-            kit = root / 'kit'
-            (root / 'help.txt').write_text(text, encoding='utf-8')
-            kit.write_text(f'#!/bin/sh\ncat "{root}/help.txt"\n', encoding='utf-8')
-            kit.chmod(kit.stat().st_mode | stat.S_IXUSR)
+            kit = fake_kit(root, text)
             bad.append(verdict(name, want, *run(root, '--kit', str(kit), '--machine', 'aa')))
     # the binary of a machine that runs another's main.lisp: its options are that machine's, on its page
     for name, text, want in [
@@ -413,10 +434,7 @@ def main():
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             make(root, RUNNER)
-            kit = root / 'kit'
-            (root / 'help.txt').write_text(text, encoding='utf-8')
-            kit.write_text(f'#!/bin/sh\ncat "{root}/help.txt"\n', encoding='utf-8')
-            kit.chmod(kit.stat().st_mode | stat.S_IXUSR)
+            kit = fake_kit(root, text)
             bad.append(verdict(name, want, *run(root, '--kit', str(kit), '--machine', 'dd')))
     # a build without an option that may be left out: --help does not list it, and the binary refuses it
     for name, text, refuses, want in [
@@ -432,11 +450,7 @@ def main():
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             make(root, REFUSES)
-            kit = root / 'kit'
-            (root / 'help.txt').write_text(text, encoding='utf-8')
-            refusal = f'if [ "$1" = --probe ]; then echo "{REFUSAL}" >&2; exit 1; fi\n' if refuses else ''
-            kit.write_text(f'#!/bin/sh\n{refusal}cat "{root}/help.txt"\n', encoding='utf-8')
-            kit.chmod(kit.stat().st_mode | stat.S_IXUSR)
+            kit = fake_kit(root, text, refuses=refuses)
             bad.append(verdict(name, want, *run(root, '--kit', str(kit), '--machine', 'aa')))
     bad = [b for b in bad if b]
     for b in bad:
