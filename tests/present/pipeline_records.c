@@ -131,6 +131,7 @@ static VkResult VKAPI_CALL failing_make(VkDevice dev, VkPipelineCache cache, uin
 /* a successful driver that puts a link to OUTSIDE in the pipeline's record folder first: the folder's removal
  * must take the link and leave what it points at */
 static char g_outside[1200];
+#ifndef _WIN32
 static VkResult VKAPI_CALL linking_make(VkDevice dev, VkPipelineCache cache, uint32_t count,
 	const VkGraphicsPipelineCreateInfo *infos, const VkAllocationCallbacks *alloc, VkPipeline *out)
 {
@@ -139,18 +140,17 @@ static VkResult VKAPI_CALL linking_make(VkDevice dev, VkPipelineCache cache, uin
 	(void)cache;
 	(void)infos;
 	(void)alloc;
-#ifndef _WIN32
 	{
 		char *link = rec_path_join(CTIL_N(vk_record_last_folder)(), "outside");
 		if (!link || symlink(g_outside, link) != 0)
 			fprintf(stderr, "linking_make: no link in %s\n", CTIL_N(vk_record_last_folder)());
 		free(link);
 	}
-#endif
 	for (i = 0; i < count; i++)
 		out[i] = VK_NULL_HANDLE;
 	return VK_SUCCESS;
 }
+#endif
 
 /* a successful driver that makes nothing, for the records that cannot be written */
 static VkResult VKAPI_CALL ok_make(VkDevice dev, VkPipelineCache cache, uint32_t count,
