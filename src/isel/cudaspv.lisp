@@ -233,13 +233,19 @@
                         (when (eq (car res) :proved)
                           (setq best-cost t-cost best-plan cand-plan)
                           (return)))))))))))
-      ;; 2. If no single op fits and it is a 2-arg :u32 op, try guarded shift
-      ;;    templates (PTX clamping shifts -> SPIR-V OpSelect + OpShift* on (b & 31))
+      ;; 2. If no single op fits (or single op is banned) and it is a 2-arg :u32 op,
+      ;;    try guarded shift templates and signed remainder fallback (OpISub(a, OpIMul(OpSDiv(a, b), b)))
       ;;    and let SAT prove which one matches!
-      (when (and (null best-plan) (eq rkind :u32) (equal okinds '(:u32 :u32)))
+      (when (and (or (null best-plan) (>= best-cost 1000000)) (eq rkind :u32) (equal okinds '(:u32 :u32)))
         (destructuring-bind (a b) params
           (let ((cands
                  (list
+                  ;; signed remainder a - OpSDiv(a, b) * b (when OpSRem is banned)
+                  `(:op "OpISub" :u32 (:u32 :u32)
+                        (:leaf ,a)
+                        (:op "OpIMul" :u32 (:u32 :u32)
+                             (:op "OpSDiv" :u32 (:u32 :u32) (:leaf ,a) (:leaf ,b))
+                             (:leaf ,b)))
                   ;; logical left shift with >= 32 clamp to 0
                   `(:op "OpSelect" :u32 (:bool :u32 :u32)
                         (:op "OpUGreaterThanEqual" :bool (:u32 :u32) (:leaf ,b) (:leaf 32))

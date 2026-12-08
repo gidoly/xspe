@@ -89,3 +89,14 @@ vk_limits_test(vk_limits_spec spec)
 if(XSPE_VK_LIMITS STREQUAL "device")
     vk_limits_test(vk_limits_device device)
 endif()
+
+find_program(XSPE_VK_BANS_VAL spirv-val)
+add_test(NAME vk_bans
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DSRC=${PROJECT_SOURCE_DIR}
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vkbans
+        "-DLISP=${XSPE_CORE};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_ISEL_CORE};${XSPE_ISEL_SPV}"
+        -DSPEC=${PROJECT_SOURCE_DIR}/src/isa/vk/gen/limits.lisp -DAPI=1.3 -DPREFIX=${XSPE_PREFIX}
+        -DVKDEVICE=${PROJECT_SOURCE_DIR}/cmake/vkdevice.cmake
+        -DBANS=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan/bans.h
+        "-DVAL=${XSPE_VK_BANS_VAL}"
+        -P ${vk_dir}/bans.cmake)

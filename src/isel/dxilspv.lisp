@@ -237,6 +237,20 @@
                           (setq best-cost t-cost best-plan cand-plan)
                           (return)))))))))))
       ;; 2. Unary FirstbitHi / FirstbitSHi -> OpSelect(Find*Msb == -1, -1, 31 - Find*Msb)
+      ;;    and binary signed remainder fallback (OpISub(a, OpIMul(OpSDiv(a, b), b))) when OpSRem is banned
+      (when (and (or (null best-plan) (>= best-cost 1000000)) (eq rkind :u32) (equal okinds '(:u32 :u32)))
+        (destructuring-bind (a b) params
+          (let* ((cand `(:op "OpISub" :u32 (:u32 :u32)
+                             (:leaf ,a)
+                             (:op "OpIMul" :u32 (:u32 :u32)
+                                  (:op "OpSDiv" :u32 (:u32 :u32) (:leaf ,a) (:leaf ,b))
+                                  (:leaf ,b))))
+                 (cexpr (spvdxil-eval-plan-expr cand tiles))
+                 (res (spvdxil-prove-eq def-body cexpr fields assume)))
+            (when (eq (car res) :proved)
+              (let ((c (dxilspv-plan-cost cand)))
+                (when (or (null best-cost) (< c best-cost))
+                  (setq best-cost c best-plan cand)))))))
       (when (and (null best-plan) (eq rkind :u32) (equal okinds '(:u32)))
         (let* ((a (first params))
                (cands

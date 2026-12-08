@@ -126,10 +126,13 @@
       (f= . OpFOrdEqual)))
 
   (defun sx-binop (op a b)
-    "the form of OP on the ids of forms A and B, both at the wider of their widths"
-    (let ((x (gensym "A")) (y (gensym "B")) (k (gensym "K")))
-      `(let* ((,x ,a) (,y ,b) (,k (sx-join ,x ,y)))
-         (sx-note (isa.spirv:spv-op *present-spv* ,op (sx-type ,k) :new (sx-as ,k ,x) (sx-as ,k ,y)) ,k))))
+    "the form of OP on the ids of forms A and B, both at the wider of their widths;
+     when OpSRem is banned by the build's driver table, emit a - OpSDiv(a, b) * b"
+    (if (and (eq op 'OpSRem) (driver-banned :spirv "OpSRem"))
+        `(sx-rem-sdiv ,a ,b)
+        (let ((x (gensym "A")) (y (gensym "B")) (k (gensym "K")))
+          `(let* ((,x ,a) (,y ,b) (,k (sx-join ,x ,y)))
+             (sx-note (isa.spirv:spv-op *present-spv* ,op (sx-type ,k) :new (sx-as ,k ,x) (sx-as ,k ,y)) ,k)))))
 
   (defun sx-shift (op a n)
     (let ((x (gensym "A")) (k (gensym "K")))
@@ -354,6 +357,19 @@
                (progn (sx-incomplete 4) id)))
           ((= kind 1) (sx-note (isa.spirv:spv-op *present-spv* OpSConvert (sx-i64-type) :new id) 1))
           (t (sx-note (isa.spirv:spv-op *present-spv* OpSConvert *sx-i32* :new id) 0)))))
+
+(defmacro sx-op-banned-p (name)
+  "t if SPIR-V instruction NAME is banned by the build's driver table, a compile-time constant"
+  (and (driver-banned :spirv name) t))
+
+(defun sx-rem-sdiv (a b)
+  "signed remainder a - OpSDiv(a, b) * b at the wider width of A and B (when OpSRem is banned)"
+  (declare (type u32 a b))
+  (let* ((k (sx-join a b)) (ty (sx-type k))
+         (sa (sx-as k a)) (sb (sx-as k b))
+         (q (isa.spirv:spv-op *present-spv* OpSDiv ty :new sa sb))
+         (p (isa.spirv:spv-op *present-spv* OpIMul ty :new q sb)))
+    (sx-note (isa.spirv:spv-op *present-spv* OpISub ty :new sa p) k)))
 
 (defun sx-const64 (v)
   "an i64 constant of the 64 bits V"

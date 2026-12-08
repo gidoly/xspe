@@ -112,7 +112,13 @@
   nil)
 
 (defun vita-div (a b) (declare (type u32 a b)) (isa.spirv:spv-op present::*present-spv* OpSDiv present::*sx-i32* :new a b))
-(defun vita-rem (a b) (declare (type u32 a b)) (isa.spirv:spv-op present::*present-spv* OpSRem present::*sx-i32* :new a b))
+(defun vita-rem (a b)
+  (declare (type u32 a b))
+  (if (present:sx-op-banned-p "OpSRem")
+      (let* ((q (isa.spirv:spv-op present::*present-spv* OpSDiv present::*sx-i32* :new a b))
+             (p (isa.spirv:spv-op present::*present-spv* OpIMul present::*sx-i32* :new q b)))
+        (isa.spirv:spv-op present::*present-spv* OpISub present::*sx-i32* :new a p))
+      (isa.spirv:spv-op present::*present-spv* OpSRem present::*sx-i32* :new a b)))
 
 (defun vita-detile-begin ()
   "the compute module's head: the block at set 1 binding 2, the invocation's id, 64 a workgroup"

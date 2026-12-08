@@ -285,3 +285,25 @@
    before it): GPU and CPU fits (see above, COST-COMMAND-PRICE)."
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (register-command-cost ',model ,command ,group ',gpu ',cpu)))
+
+;;; ---- configure-time driver bans ---------------------------------------------------------------
+;;;
+;;; Recorded in <build>/gen/vklimits.lisp by cmake/vkdevice.cmake from
+;;; tools/ctil/resolute/vulkan/bans.h for SPIR-V/GLSL instructions, features,
+;;; limits, and formats fixed by the build:
+;;;   (driver-ban line action kind name breaks)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *driver-bans* nil "(line action kind name breaks) of each ban that holds for the build's driver")
+
+  (defun driver-banned (kind name)
+    "the ban line (or t when line is 0) of an off ban on NAME of KIND, or nil"
+    (let ((b (find-if (lambda (b) (and (eq (second b) :off) (eq (third b) kind) (string= (fourth b) name)))
+                      *driver-bans*)))
+      (and b (or (first b) 0)))))
+
+(defmacro driver-ban (line action kind name breaks)
+  "record a configure-time driver ban in *DRIVER-BANS* (vklimits.lisp)"
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (setq *driver-bans* (append *driver-bans* (list (list ,line ,action ,kind ,name ,breaks))))
+     nil))

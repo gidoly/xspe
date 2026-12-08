@@ -669,10 +669,20 @@ static void vk_bans_apply(void)
 				avoidable = 1;
 		if (off)
 			turn_off(b->key);
-		fprintf(stderr, "present: %s %s on this driver (%s %u.%u): it %s (%s; ScarletNX extension_bans.txt:%u)%s\n",
-			b->key, off ? "off" : "said", dp.driverName, (unsigned)(d.driver_version >> 22),
-			(unsigned)(d.driver_version >> 12 & 0x3ffu), b->breaks, b->source, b->line,
-			off && !avoidable ? "; xspe has no other way yet" : "");
+		{
+			unsigned maj = (unsigned)(d.driver_version >> 22);
+			unsigned min = d.driver_id == 4 ? (unsigned)(d.driver_version >> 14 & 0xffu)
+							: (unsigned)(d.driver_version >> 12 & 0x3ffu);
+			if (b->line)
+				fprintf(stderr,
+					"present: %s %s on this driver (%s %u.%u): it %s (%s; ScarletNX extension_bans.txt:%u)%s\n",
+					b->key, off ? "off" : "said", dp.driverName, maj, min, b->breaks, b->source,
+					b->line, off && !avoidable ? "; xspe has no other way yet" : "");
+			else
+				fprintf(stderr, "present: %s %s on this driver (%s %u.%u): it %s (%s)%s\n",
+					b->key, off ? "off" : "said", dp.driverName, maj, min, b->breaks, b->source,
+					off && !avoidable ? "; xspe has no other way yet" : "");
+		}
 	}
 	while (env && *env) {
 		char key[96];

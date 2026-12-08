@@ -27,7 +27,7 @@
 
 struct vk_ban {
 	const char *key, *action, *driver, *versions, *system, *breaks, *source;
-	unsigned line; /* ScarletNX's extension_bans.txt line */
+	unsigned line; /* ScarletNX's extension_bans.txt line, or 0 for xspe's own */
 };
 
 static const struct vk_ban vk_bans[] = {
@@ -91,6 +91,9 @@ static const struct vk_ban vk_bans[] = {
 	{ "VK_MEMORY_PROPERTY_HOST_CACHED_BIT", "warn", "mali", "*", "any",
 	  "reads back through cached memory much slower than through coherent memory",
 	  "Dolphin DriverDetails.cpp:130; Eden's driver bug list:43", 217 },
+	{ "OpSRem", "off", "nvidia", ">= 621.1.0", "any",
+	  "miscompiles 64-bit signed OpSRem as unsigned OpURem (seen on RTX 4090 driver 621.01)",
+	  "xspe #769", 0 },
 };
 
 /* the keys an "off" line can turn off with another plan left: the rest are said with "xspe has no
@@ -99,7 +102,7 @@ static const char *const vk_ban_avoidable[] = {
 	"VK_KHR_push_descriptor", "VK_KHR_dynamic_rendering_local_read", "VK_EXT_depth_clip_control",
 	"VK_EXT_custom_border_color", "VK_EXT_depth_clip_enable", "VK_EXT_provoking_vertex",
 	"VK_EXT_color_write_enable", "VK_KHR_line_rasterization", "VK_EXT_line_rasterization",
-	"vkCmdPushDescriptorSet",
+	"vkCmdPushDescriptorSet", "OpSRem",
 };
 
 /* the table's driver names, by VkDriverId (ScarletNX's names) */

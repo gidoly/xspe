@@ -125,9 +125,11 @@
    (:int 64)) under MODEL, its class, and where the class comes from (:ucas,
    :added, :free, or :unpriced: the entry is *SPV-UNPRICED-CLASS*'s). CONST: the
    divisor of a division or remainder is a constant (its k class). The entry is
-   nil when MODEL lacks the class (an unavailable operation)."
+   nil when MODEL lacks the class or a driver ban holds on OP (HOW is :banned)."
   (multiple-value-bind (class factor) (spv-op-class op type model)
     (let ((name (spv-op-name op)) (how :ucas))
+      (when (driver-banned (if (consp op) :glsl :spirv) name)
+        (return-from spv-op-cost (values nil class :banned)))
       (when (and class const (member class '(:idiv :sdiv :irem :srem)))
         (setq class (cdr (assoc class '((:idiv . :idivk) (:sdiv . :sdivk) (:irem . :iremk)
                                         (:srem . :sremk))))))

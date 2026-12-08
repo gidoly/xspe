@@ -94,10 +94,13 @@ int main(void)
 	      "turnip 26.2.99");
 	CHECK(!strcmp(holding("lavapipe", VMAKE(0, 0, 1), "freebsd"), ""), "lavapipe");
 	CHECK(!strcmp(holding("nvidia", 580u << 22 | 105u << 14, "freebsd"), "vkCmdClearAttachments:202"), "nvidia 580.105");
+	CHECK(!strcmp(holding("nvidia", 621u << 22 | 1u << 14, "windows"), "vkCmdClearAttachments:202 OpSRem:0"),
+	      "nvidia 621.01");
 	CHECK(vk_ban_driver_id("no-such-driver") == 0, "an unknown driver");
-	/* the off lines' keys have no other plan yet: said with "xspe has no other way yet" */
+	/* among SPIR-V instructions, only OpSRem has an alternate covering; OpConvertSToF/OpConvertUToF do not yet */
 	for (i = 0; i < sizeof vk_ban_avoidable / sizeof vk_ban_avoidable[0]; i++)
-		CHECK(strncmp(vk_ban_avoidable[i], "Op", 2) != 0, "a SPIR-V instruction has no other plan yet");
+		if (!strncmp(vk_ban_avoidable[i], "Op", 2))
+			CHECK(!strcmp(vk_ban_avoidable[i], "OpSRem"), "only OpSRem has an alternate covering");
 	printf(failures ? "bans: %u failed\n" : "bans ok\n", failures);
 	return failures != 0;
 }

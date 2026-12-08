@@ -8,6 +8,9 @@
 #                   spec: the spec's requirements at XSPE_VK_API (any conforming GPU)
 #   XSPE_VK_API     the core version the build targets (1.3)
 #   XSPE_VK_GPU     vulkaninfo's GPU index (0)
+#   XSPE_VK_DRIVER  the driver the Vulkan driver bans (tools/ctil/resolute/vulkan/bans.h)
+#                   are matched against: empty (the default), the build's device's
+#                   driver as vulkaninfo reports it; or "NAME VERSION" (nvidia 621.01)
 #
 # Writes <build>/gen/vklimits.lisp (XSPE_VK_LIMITS_LISP, loaded after
 # src/isa/vk/gen/limits.lisp), <build>/gen/vklimits.h (the same values as
@@ -18,6 +21,8 @@
 include_guard(GLOBAL)
 set(XSPE_VK_API "1.3" CACHE STRING "the Vulkan core version the build targets (its spec requirements apply)")
 set(XSPE_VK_GPU 0 CACHE STRING "the GPU (vulkaninfo's index) a device build takes its limits from")
+set(XSPE_VK_DRIVER "" CACHE STRING
+    "the driver the Vulkan bans are matched against, \"NAME VERSION\" (nvidia 621.01); empty: the build's device's")
 find_program(XSPE_VULKANINFO vulkaninfo)
 if(NOT DEFINED CACHE{XSPE_VK_LIMITS})
     set(xspe_vk_default spec)
@@ -44,14 +49,19 @@ set(XSPE_VK_FORMATS_LISP "")
 if(XSPE_VK_LIMITS STREQUAL "device")
     set(XSPE_VK_FORMATS_LISP ${XSPE_GEN_DIR}/vkformats.lisp)
 endif()
+set(xspe_vk_bans_args -DBANS=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan/bans.h
+    -DSRC=${PROJECT_SOURCE_DIR} -DSYSTEM=${CMAKE_SYSTEM_NAME})
+set_property(DIRECTORY ${PROJECT_SOURCE_DIR} APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan/bans.h)
 set(xspe_vkdevice_args -DMODE=${XSPE_VK_LIMITS} -DSPEC=${PROJECT_SOURCE_DIR}/src/isa/vk/gen/limits.lisp
     -DAPI=${XSPE_VK_API} -DPREFIX=${XSPE_PREFIX} -DOUT=${XSPE_GEN_DIR}
-    -DVULKANINFO=${XSPE_VULKANINFO} -DGPU=${XSPE_VK_GPU} -P ${CMAKE_CURRENT_LIST_DIR}/vkdevice.cmake)
+    -DVULKANINFO=${XSPE_VULKANINFO} -DGPU=${XSPE_VK_GPU} ${xspe_vk_bans_args} "-DDRIVER=${XSPE_VK_DRIVER}"
+    -P ${CMAKE_CURRENT_LIST_DIR}/vkdevice.cmake)
 set(xspe_vk_gpu_note "")
 if(XSPE_VK_LIMITS STREQUAL "device")
     set(xspe_vk_gpu_note ", GPU ${XSPE_VK_GPU}")
 endif()
-execute_process(COMMAND ${CMAKE_COMMAND} ${xspe_vkdevice_args} COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND ${CMAKE_COMMAND} -DSAY=ON ${xspe_vkdevice_args} COMMAND_ERROR_IS_FATAL ANY)
 message(STATUS "Vulkan limits: ${XSPE_VK_LIMITS} (Vulkan ${XSPE_VK_API}${xspe_vk_gpu_note}), ${XSPE_VK_LIMITS_LISP}")
 add_custom_target(vk_limits ALL COMMAND ${CMAKE_COMMAND} ${xspe_vkdevice_args}
     COMMENT "Vulkan limits (${XSPE_VK_LIMITS})" VERBATIM)
@@ -77,7 +87,8 @@ function(xspe_vk_pinned var source)
         set(json -DJSON=${source})
     endif()
     execute_process(COMMAND ${CMAKE_COMMAND} -DMODE=${mode} -DSPEC=${PROJECT_SOURCE_DIR}/src/isa/vk/gen/limits.lisp
-        -DAPI=${XSPE_VK_API} -DPREFIX=${XSPE_PREFIX} -DOUT=${dir} ${json} -P ${PROJECT_SOURCE_DIR}/cmake/vkdevice.cmake
+        -DAPI=${XSPE_VK_API} -DPREFIX=${XSPE_PREFIX} -DOUT=${dir} ${json} ${xspe_vk_bans_args}
+        -P ${PROJECT_SOURCE_DIR}/cmake/vkdevice.cmake
         COMMAND_ERROR_IS_FATAL ANY)
     set(out)
     foreach(f ${XSPE_VK})

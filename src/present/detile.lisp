@@ -96,7 +96,11 @@
 
 (defun detile-rem (a b)
   (declare (type u32 a b))
-  (isa.spirv:spv-op *present-spv* OpSRem *sx-i32* :new a b))
+  (if (sx-op-banned-p "OpSRem")
+      (let* ((q (isa.spirv:spv-op *present-spv* OpSDiv *sx-i32* :new a b))
+             (p (isa.spirv:spv-op *present-spv* OpIMul *sx-i32* :new q b)))
+        (isa.spirv:spv-op *present-spv* OpISub *sx-i32* :new a p))
+      (isa.spirv:spv-op *present-spv* OpSRem *sx-i32* :new a b)))
 
 (defun detile-store (index value)
   "word INDEX (an i32 id) of the block := VALUE"

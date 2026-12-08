@@ -290,13 +290,26 @@
   (defun guard-false-p (g)
     "G (a guard with the operands bound) is false for every value: (>= x n)
      with x provably below n, (> x n) with x provably n or below (SPIR-V's
-     OpBitFieldUExtract at a static offset and count); X an integer, the
-     test itself"
-    (and (consp g) (member (car g) '(>= >)) (integerp (third g))
-         (let ((x (simp (second g))) (n (third g)) (strict (eq (car g) '>)))
-           (if (integerp x)
-               (if strict (<= x n) (< x n))
-               (let ((w (uwidth x))) (and w (if strict (<= (1- (ash 1 w)) n) (<= (ash 1 w) n))))))))
+     OpBitFieldUExtract at a static offset and count); (= x k) for unequal
+     integer constants (including (ones w)), and (and ...)/(or ...) composed from them"
+    (flet ((const-int (x)
+             (let ((s (simp x)))
+               (cond ((integerp s) s)
+                     ((and (consp s) (eq (car s) 'ones) (integerp (second s)))
+                      (1- (ash 1 (second s))))
+                     (t nil)))))
+      (cond ((not (consp g)) nil)
+            ((eq (car g) 'or) (every #'guard-false-p (cdr g)))
+            ((eq (car g) 'and) (some #'guard-false-p (cdr g)))
+            ((and (eq (car g) '=) (= (length g) 3))
+             (let ((a (const-int (second g))) (b (const-int (third g))))
+               (and a b (/= a b))))
+            ((and (member (car g) '(>= >)) (integerp (third g)))
+             (let ((x (simp (second g))) (n (third g)) (strict (eq (car g) '>)))
+               (if (integerp x)
+                   (if strict (<= x n) (< x n))
+                   (let ((w (uwidth x))) (and w (if strict (<= (1- (ash 1 w)) n) (<= (ash 1 w) n)))))))
+            (t nil))))
 
   (defun tiles-for (expr)
     "the tiles whose body could match EXPR: those of its shape, those whose
@@ -1609,3 +1622,8 @@
 (defrewrite unordered-zero-is-self-unequal (x)
   (funord :f32 x 0)
   (- 1 (feq :f32 x x)))
+
+;; signed remainder a - truncate(a, b) * b: lets SPIR-V avoid OpSRem when banned
+(defrewrite srem-as-sdiv-mul-sub (w a b)
+  (wrap w (rem (sext w a) b))
+  (wrap w (- a (wrap w (* (wrap w (truncate (sext w a) b)) b)))))

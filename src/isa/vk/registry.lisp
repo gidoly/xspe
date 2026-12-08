@@ -232,7 +232,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun vk-format-feature-p (name feature)
     "does the build's GPU model have FEATURE for format NAME (the registry's spelling)?"
-    (and *vk-format-support* (member feature (gethash name *vk-format-support*)) t)))
+    (and (not (driver-banned :format name)) *vk-format-support* (member feature (gethash name *vk-format-support*)) t)))
 
 ;; compile-time constants for run-time code
 
