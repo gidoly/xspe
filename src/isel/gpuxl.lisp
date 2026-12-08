@@ -60,6 +60,8 @@
 ;; a control stack the walk cannot keep as a value (two paths reach an instruction with two stacks, or a push
 ;; under a condition read at run time) on a host that keeps none at run time (RDNA; SPIR-V's fallback keeps it)
 (defconstant +gpuxl-why-dynamic+ 17)
+;; an instruction the translator was not made with (outside :names)
+(defconstant +gpuxl-why-unlisted+ 18)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(gpuxl-guard-plan gpuxl-dag gpuxl-array-tiles gpuxl-array-host))

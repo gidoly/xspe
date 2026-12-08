@@ -12,5 +12,5 @@ dynamic dwords 0 why 17 at 3 vgprs 129 sgprs 24 hash CBF29CE484222325
 kil dwords 0 why 3 at 2 vgprs 129 sgprs 24 hash CBF29CE484222325
 open dwords 0 why 7 at 2 vgprs 129 sgprs 24 hash CBF29CE484222325
 range dwords 0 why 6 at 1 vgprs 129 sgprs 24 hash CBF29CE484222325
-plan dwords 0 why 2 at 2 vgprs 129 sgprs 24 hash CBF29CE484222325
+plan dwords 0 why 18 at 2 vgprs 129 sgprs 24 hash CBF29CE484222325
 plan-fields dwords 0 why 2 at 1 vgprs 129 sgprs 24 hash CBF29CE484222325

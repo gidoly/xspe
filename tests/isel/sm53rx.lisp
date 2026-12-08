@@ -143,7 +143,7 @@
        (exit))
       ;; refused: one function that CAL calls from two places, with a RET under a predicate (the stack differs
       ;; between the calls: kept at run time, dynamic), KIL (flow with no summary),
-      ;; no EXIT (open), a bank past 1 (range), an instruction that is not one of the translator's (plan),
+      ;; no EXIT (open), a bank past 1 (range), an instruction that is not one of the translator's (unlisted),
       ;; an arithmetic SHR that wraps its count, which the host has no plan for (plan, at its word)
       ("dynamic" (mov32i :rd 7 :imm32 0) (cal :target (:to :fn)) (cal :target (:to :fn)) (exit)
        :fn (iadd-r :rd 7 :ra 7 :rb 1) (ret :pred 0) (iadd32i :rd 7 :ra 7 :imm32 100) (ret))

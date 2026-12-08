@@ -7,7 +7,8 @@
 ;;;; a branch out of the program (flow), an EXIT under a predicate that
 ;;;; runs on past the last word and no EXIT before the last word (open), a
 ;;;; constant word past the uniform range, an instruction with no plan for
-;;;; its fields, a float instruction with no plan under mle's policy (MUFU,
+;;;; its fields, an instruction outside the translator's names (unlisted),
+;;;; a float instruction with no plan under mle's policy (MUFU,
 ;;;; an approximation; FFMA in a directed rounding, step 9's Q3), JMP
 ;;;; (flow: not described), a BRX whose register comes from the inputs
 ;;;; (brx), a SYNC with no token and a push past the stack's size (crs), a
@@ -35,6 +36,7 @@
                   (list* "open" 1 '((mov32i :rd 1 :imm32 1) (iadd-r :rd 2 :ra 1 :rb 1)))
                   (list* "range" 1 '((mov-c :rd 1 :cbuf-bank 0 :cbuf-offset 5000 :mask 15) (exit)))
                   (list* "plan" 1 '((iadd-r :rd 1 :ra 2 :rb 3 :x 1 :cc 1) (exit)))
+                  (list* "unlisted" 1 '((bfe-r :rd 1 :ra 2 :rb 3) (exit)))
                   (list* "mufu-exact" 1 '((mufu :rd 1 :ra 2 :fn 3) (exit)))
                   (list* "ffma-rz" 1 '((ffma-r :rd 1 :ra 2 :rb 3 :rc 4 :rnd 3) (exit)))
                   (list* "jmp" 1 '((jmp :addr 0) (exit)))

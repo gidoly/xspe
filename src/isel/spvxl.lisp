@@ -123,7 +123,8 @@
 ;;;; push past the control stack's size or a pop with no token, at
 ;;;; translation; +SPVXL-WHY-BRX+ a BRX whose register values are not all
 ;;;; known; +SPVXL-WHY-ROOM+ the blocks, stack nodes or BRX targets past
-;;;; the build's bounds. A program that the structurizer refuses is not
+;;;; the build's bounds; +SPVXL-WHY-UNLISTED+ an instruction the
+;;;; translator was not made with (outside :names). A program that the structurizer refuses is not
 ;;;; refused: it takes the fallback (spvxlf.lisp, NAME-FALLBACK).
 ;;;;
 ;;;; Textures (step 9g). `:io (:handles FILE)' names the register file of
@@ -178,6 +179,7 @@
 (defconstant +spvxl-why-crs+ +gpuxl-why-crs+)
 (defconstant +spvxl-why-brx+ +gpuxl-why-brx+)
 (defconstant +spvxl-why-room+ +gpuxl-why-room+)
+(defconstant +spvxl-why-unlisted+ +gpuxl-why-unlisted+)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(define-spv-translator))
@@ -787,7 +789,7 @@
            (declare (type ,(s "XL") x) (type s32 index) (type (unsigned-byte 64) word) (type u64 pc))
            (case index
              ,@(reverse cases)
-             (otherwise (,(s "FAIL") x ,+spvxl-why-plan+) 0)))
+             (otherwise (,(s "FAIL") x ,+spvxl-why-unlisted+) 0)))
 
          (defun ,(s "INSN") (x index word pc)
            "data instruction INDEX (WORD at byte address PC) under its guard"

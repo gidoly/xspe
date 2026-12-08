@@ -87,7 +87,7 @@
 ;;;; past 1 (-RANGE), temporaries or dwords past the build's bounds (-ROOM),
 ;;;; control that runs past the last word (-OPEN), a word no encoding
 ;;;; matches (-ENCODING), an instruction with no plan for its fields
-;;;; (-PLAN).
+;;;; (-PLAN), an instruction the translator was not made with (-UNLISTED).
 
 (in-package :isel)
 
@@ -1400,7 +1400,7 @@
              (declare (type ,(s "XL") x) (type s32 index) (type (unsigned-byte 64) word) (type u64 pc))
              (case index
                ,@(reverse cases)
-               (otherwise (,(s "FAIL") x ,+gpuxl-why-plan+) 0)))
+               (otherwise (,(s "FAIL") x ,+gpuxl-why-unlisted+) 0)))
 
            (defun ,(s "SMOV") (x sdst code)
              "s_mov_b32 of the 8-bit source CODE into the SGPR (or EXEC_LO, VCC_LO) SDST"
