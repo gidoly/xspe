@@ -640,6 +640,9 @@
                        "its recompiler translates through block.lisp's hooks, which the explorer does not drive yet (docs/run.md, \"Explore\")")
                       (t "the machine's CPU is interpreted on this host"))))))
 
+;; Defined again by src/run/explore.lisp in a build with the explorer (docs/lisp.md): no direct calls.
+(declaim (notinline explore-main))
+
 (defun explore-main (arg)
   "--explore FILE (argument ARG) -> the exit status. src/run/explore.lisp defines it again in a build whose main
    CPU has the explorer; here it is refused (the command line's status)"
