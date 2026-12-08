@@ -662,7 +662,7 @@
     (say-net-mode))
   (let ((r (machine-boot)))
     (unless (= r 0)
-      (say 0 "run: the image did not boot (" (dec r) ")")
+      (say-boot-error r)
       (return-from run-main 1)))
   (unless (= *opt-no-gpu* 1)
     (let* ((size (machine-size))
@@ -710,6 +710,20 @@
           ((= stop +run-stopped+) (+ 128 (host-stop-requested)))   ; as the signal's default would
           ((= stop +run-exit+) (machine-exit-status))
           (t 0))))
+
+(defun say-boot-error (code)
+  "say why *OPT-IMAGE* did not boot: the IMAGE argument, status CODE and its reason when known"
+  (declare (type s32 code))
+  (when (>= *fmt-verbose* 0)
+    (host-write-string "run: ")
+    (say-arg *opt-image*)
+    (host-write-string " did not boot: ")
+    (host-write-dec code)
+    (when (fmt-error-known-p code)
+      (host-write-string ", ")
+      (say-fmt-error code))
+    (host-newline))
+  nil)
 
 (defun shot-or-say (prefix)
   "the shown frame to kit-shot.ppm -> T, or NIL after saying (PREFIX first) why no file was written"

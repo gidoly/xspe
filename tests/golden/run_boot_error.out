@@ -1,0 +1,10 @@
+run: no-such.swf did not boot: -1, a host file is missing or unreadable
+run: bad.iso did not boot: -2, not the format expected / malformed
+run: locked.nsp did not boot: -3, no key: unknown revision, no licence, no disc key
+run: badkey.pkg did not boot: -4, decryption gave garbage (wrong key)
+run: corrupt.z did not boot: -5, a zlib stream is corrupt
+run: huge.bin did not boot: -6, the staging area or a table is full
+run: nextgen.nca did not boot: -7, a valid file this loader cannot handle yet
+run: disc.iso did not boot: -8, no such file in the disc image
+run: weird.img did not boot: -99
+[exit 0]

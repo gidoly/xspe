@@ -53,7 +53,7 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQ
         set(oz_kit_nro "the program relocates itself, as on the console\nounce: svc #07 ExitProcess at [0-9A-F]+: no kernel in this build")
         set(oz_kit_exefs2 "${oz_kit_nro}")
     endif()
-    set(oz_kit_exefs "npdm: refused: the NPDM is a Switch program's [^\n]*XSPE_MACHINE=nx runs it\nrun: the image did not boot")
+    set(oz_kit_exefs "npdm: refused: the NPDM is a Switch program's [^\n]*XSPE_MACHINE=nx runs it\nrun: [^\n]*exefs did not boot: -7, a valid file this loader cannot handle yet")
     foreach(p hello.nro exefs2 exefs)
         string(REPLACE "." "_" pn ${p})
         set(name kit_ounce_${pn})

@@ -58,7 +58,7 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQ
     add_test(NAME kit_nx_ounce_refused COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
         --fs-root ${hz_out}/kitfs ${hz_out}/exefs2)
     set_tests_properties(kit_nx_ounce_refused PROPERTIES FIXTURES_REQUIRED horizon_fix PASS_REGULAR_EXPRESSION
-        "npdm: refused: the NPDM is a Switch 2 program's [^\n]*XSPE_MACHINE=ounce runs it\nrun: the image did not boot")
+        "npdm: refused: the NPDM is a Switch 2 program's [^\n]*XSPE_MACHINE=ounce runs it\nrun: [^\n]*exefs2 did not boot: -7, a valid file this loader cannot handle yet")
     # vi's frames are the run's (src/sys/nx/main.lisp, NX-FRAMES): viframe.s queues three frames on the shown
     # layer, each with a fence that is reached, and the summary counts them
     if(XSPE_SERVICES)

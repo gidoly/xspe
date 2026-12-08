@@ -11,14 +11,36 @@
 ;;; ---- status codes: 0 is success, every failure a negative code ---------------------
 
 (defconstant fmt-ok 0)
-(defconstant fmt-e-io -1)           ; a host file is missing or unreadable
-(defconstant fmt-e-format -2)       ; not the format expected / malformed
-(defconstant fmt-e-nokey -3)        ; no key: unknown revision, no license, no disc key
-(defconstant fmt-e-decrypt -4)      ; decryption gave garbage (wrong key)
-(defconstant fmt-e-inflate -5)      ; a zlib stream is corrupt
-(defconstant fmt-e-space -6)        ; the staging area or a table is full
-(defconstant fmt-e-unsupported -7)  ; a valid file this loader cannot handle yet
-(defconstant fmt-e-notfound -8)     ; no such file in the disc image
+
+;; status codes and their reasons: one table makes each constant and what SAY-FMT-ERROR writes
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *fmt-errors*
+    '((fmt-e-io -1 "a host file is missing or unreadable")
+      (fmt-e-format -2 "not the format expected / malformed")
+      (fmt-e-nokey -3 "no key: unknown revision, no licence, no disc key")
+      (fmt-e-decrypt -4 "decryption gave garbage (wrong key)")
+      (fmt-e-inflate -5 "a zlib stream is corrupt")
+      (fmt-e-space -6 "the staging area or a table is full")
+      (fmt-e-unsupported -7 "a valid file this loader cannot handle yet")
+      (fmt-e-notfound -8 "no such file in the disc image"))))
+
+(defmacro define-fmt-errors ()
+  `(progn
+     ,@(mapcar (lambda (e) `(defconstant ,(first e) ,(second e))) *fmt-errors*)
+     (defun fmt-error-known-p (code)
+       "T when CODE is one of the FMT-E-* status codes"
+       (declare (type s32 code))
+       (case code
+         ,@(mapcar (lambda (e) `(,(second e) t)) *fmt-errors*)
+         (t nil)))
+     (defun say-fmt-error (code)
+       "write the reason for FMT-E-* status code CODE -> T when known, NIL otherwise"
+       (declare (type s32 code))
+       (case code
+         ,@(mapcar (lambda (e) `(,(second e) (host-write-string ,(third e)) t)) *fmt-errors*)
+         (t nil)))))
+
+(define-fmt-errors)
 
 ;;; ---- the log -------------------------------------------------------------------------
 

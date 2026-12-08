@@ -74,7 +74,7 @@ NPDM by name (src/sys/horizon/loader/npdm.lisp):
 
 ```
 npdm: refused: the NPDM is a Switch program's (its ACID's magic at 0x200): XSPE_MACHINE=nx runs it
-run: the image did not boot (-7)
+run: exefs did not boot: -7, a valid file this loader cannot handle yet
 ```
 
 An NPDM with no ACID tells no machine, and each build reads it as its own.

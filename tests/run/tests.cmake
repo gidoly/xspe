@@ -9,6 +9,16 @@
 # (title.lisp; the build model's words are this build's, so the test runs in every machine's build)
 xspe_eval_test(run_title ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
     ${CMAKE_CURRENT_LIST_DIR}/title.lisp)
+# a boot failure names the IMAGE argument and its fmt-e-* reason (src/run/machine.lisp, src/lib/util.lisp)
+xspe_eval_test(run_boot_error ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
+    ${CMAKE_CURRENT_LIST_DIR}/boot_error.lisp)
+if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
+    add_test(NAME run_boot_error_bin
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT};${XSPE_RUN};${CMAKE_CURRENT_LIST_DIR}/boot_error_bin.lisp"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/boot_error_bin -P ${CMAKE_CURRENT_LIST_DIR}/boot_error_bin.cmake)
+endif()
 find_library(XSPE_VULKAN_LIB vulkan)
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     add_test(NAME run_stop

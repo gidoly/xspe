@@ -50,7 +50,7 @@ file(COPY ${n}/wrong.keys DESTINATION ${OUT}/data-home/.switch)
 file(RENAME ${OUT}/data-home/.switch/wrong.keys ${OUT}/data-home/.switch/prod.keys)
 run(data "${loaded}" ${n}/game.nsp)
 # the refusals
-set(nob "run: the image did not boot")
+set(nob "did not boot: ")
 run(no_keys "keys: no prod.keys: --keys names one; none in ScarletNX's data folder or ~/.switch;${nob}" ${n}/game.nsp)
 run(no_header_key "keys: ${n}/nohdr.keys (--keys) has no header_key, nor master_key_00 and header_key_source to make it;${nob}"
     --keys ${n}/nohdr.keys ${n}/game.nsp)
