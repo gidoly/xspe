@@ -25,4 +25,5 @@ corner (1,1), draw 3 00000000
 middle (32,16), draw 1 00000000
 far corner (62,30), draw 5 00000000
 model: clears 1 draws 4, last draw count 3, attachment 0 write mask #xF
+mxspv ftz: ok 1, modes-missing 1, denorm-cap 0, denorm-mode 0
 [exit 0]

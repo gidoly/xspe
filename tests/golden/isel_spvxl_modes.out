@@ -1,0 +1,9 @@
+nan-only ftz: ok 1 modes-missing 1 floats 1 caps (NAN) modes (NAN) ext 1
+nan-only preserve: ok 1 modes-missing 1 floats 1 caps (NAN) modes (NAN) ext 1
+none ftz: ok 1 modes-missing 1 floats 1 caps NIL modes NIL ext 0
+none preserve: ok 1 modes-missing 1 floats 1 caps NIL modes NIL ext 0
+all ftz: ok 1 modes-missing 0 floats 1 caps (NAN DENORM-FLUSH) modes (NAN DENORM-FLUSH) ext 1
+all preserve: ok 1 modes-missing 0 floats 1 caps (NAN DENORM-PRESERVE) modes (NAN DENORM-PRESERVE) ext 1
+exact ftz: ok 0 why 9
+exact preserve: ok 0 why 9
+[exit 0]

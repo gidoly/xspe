@@ -102,7 +102,8 @@
 ;;; index read at run time (the array's tile, gpuxl.lisp): its module reads all 18 banks. The instructions are
 ;;; those step 9's tests cover (straight-line integer and float code, the attribute words); a program with
 ;;; another is refused with the translator's reason (a branch: flow, step 9d). The float policy is the build's mode's (step 9's Q4): mle's exact, hle's
-;;; any NaN. Where the build's device has VK_KHR_shader_fma and shaderFmaFloat32, the hosts are the fused ones: FFMA
+;;; any NaN. Float control execution modes are gated on the build device's float32 properties so a shader
+;;; never declares DenormFlushToZero or DenormPreserve where the device lacks it. Where the build's device has VK_KHR_shader_fma and shaderFmaFloat32, the hosts are the fused ones: FFMA
 ;;; is OpFmaKHR, one rounding as the guest's ([SPVFMA]). Without it, mle has no plan for FFMA, and hle takes it as the
 ;;; rounded product, then the rounded sum (spv.lisp, FLOAT-RELAX).
 
@@ -114,7 +115,9 @@
                      (fma '(:spv-float-flush-any-fma :spv-float-any-fma))
                      (mle '(:spv-float-flush :spv-float))
                      (t '(:spv-float-flush-any :spv-float-any))))
-     :device-modes ,(append '(:nan-preserve :denorm-preserve :denorm-flush)
+     :device-modes ,(append (and (isa.vk:vk-limit isa.vk::shader-signed-zero-inf-nan-preserve-float32) '(:nan-preserve))
+                            (and (isa.vk:vk-limit isa.vk::shader-denorm-preserve-float32) '(:denorm-preserve))
+                            (and (isa.vk:vk-limit isa.vk::shader-denorm-flush-to-zero-float32) '(:denorm-flush))
                             (and (isa.vk:vk-extension "VK_KHR_shader_fma") (isa.vk:vk-feature isa.vk::shader-fma-float32)
                                  '(:fma)))
      :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p

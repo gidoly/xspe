@@ -143,12 +143,14 @@
 ;;;; host is searched apart, and an instruction has one emitter for each
 ;;;; distinct set of variants. A program takes the first host in which
 ;;;; each of its instructions has a plan (step 9's G9: DenormFlushToZero
-;;;; first, then DenormPreserve), and its module declares that host's
-;;;; execution modes (SPV_KHR_float_controls, [FLOATCTL]) when it has a
-;;;; float instruction (NAME-FLOATS). DEVICE-MODES (default all three:
-;;;; :nan-preserve :denorm-preserve :denorm-flush) are the modes the device
-;;;; has: an :exact host that needs a missing one is dropped at build time;
-;;;; an :any-nan host is kept and NAME-MODES-MISSING set. A fused host
+;;;; first, then DenormPreserve), and its module declares the execution
+;;;; modes (SPV_KHR_float_controls, [FLOATCTL]) that both the host asks
+;;;; for and DEVICE-MODES allows when it has a float instruction
+;;;; (NAME-FLOATS). DEVICE-MODES (default all three: :nan-preserve
+;;;; :denorm-preserve :denorm-flush) are the modes the device has: an
+;;;; :exact host that needs a missing one is dropped at build time; an
+;;;; :any-nan host is kept and NAME-MODES-MISSING set without declaring
+;;;; the missing modes. A fused host
 ;;;; (spv.lisp, -fma: OpFmaKHR, [SPVFMA]) needs :fma, the device's
 ;;;; shaderFmaFloat32: without it the host is dropped under both policies,
 ;;;; and its modules declare FMAKHR. NAME-ENV is the host the program took
@@ -912,14 +914,20 @@
                        (aref (sif-in-interp f) i) (aref (sif-in-interp g) i)
                        (aref (sif-out-kind f) i) (aref (sif-out-kind g) i) (aref (sif-out-index f) i) (aref (sif-out-index g) i))))
              (setf (,(s "FLOATS") x) 0)
-             ;; the module's float modes: its host's environment, where it computes with a float
+             ;; the module's float modes: what the host asks for and DEVICE-MODES allows
              (setf (isa.spirv::sps-nan-preserve sh)
                    (case env ,@(loop for e in entries for k from 0
-                                     collect `(,k ,(if (member :nan-preserve (spvxl-modes (third e))) 1 0)))
+                                     collect `(,k ,(if (and (member :nan-preserve (spvxl-modes (third e)))
+                                                            (member :nan-preserve device-modes))
+                                                       1
+                                                       0)))
                      (otherwise 0))
                    (isa.spirv::sps-denorm sh)
                    (case env ,@(loop for e in entries for k from 0
-                                     collect `(,k ,(case (getf (third e) :denorm) (:preserve 1) (:flush 2) (t 0))))
+                                     collect `(,k ,(case (getf (third e) :denorm)
+                                                     (:preserve (if (member :denorm-preserve device-modes) 1 0))
+                                                     (:flush (if (member :denorm-flush device-modes) 2 0))
+                                                     (t 0))))
                      (otherwise 0))
                    (isa.spirv::sps-fma sh)
                    (case env ,@(loop for e in entries for k from 0 collect `(,k ,(if (getf (third e) :fma) 1 0)))

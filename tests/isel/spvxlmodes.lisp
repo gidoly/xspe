@@ -1,0 +1,107 @@
+;;;; spvxlmodes.lisp - float control capability/mode emission gated by :device-modes (xspe#768).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isel)
+
+(define-spv-translator spvxlm-nan :isa isa.sm53::sm53
+  :hosts (:spv-float-flush-any :spv-float-any)
+  :device-modes (:nan-preserve)
+  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
+  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
+  :names (isa.sm53::exit isa.sm53::fadd-r))
+
+(define-spv-translator spvxlm-none :isa isa.sm53::sm53
+  :hosts (:spv-float-flush-any :spv-float-any)
+  :device-modes ()
+  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
+  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
+  :names (isa.sm53::exit isa.sm53::fadd-r))
+
+(define-spv-translator spvxlm-all :isa isa.sm53::sm53
+  :hosts (:spv-float-flush-any :spv-float-any)
+  :device-modes (:nan-preserve :denorm-preserve :denorm-flush)
+  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
+  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
+  :names (isa.sm53::exit isa.sm53::fadd-r))
+
+(define-spv-translator spvxlm-exact :isa isa.sm53::sm53
+  :hosts (:spv-float-flush :spv-float)
+  :device-modes (:nan-preserve)
+  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
+  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
+  :names (isa.sm53::exit isa.sm53::fadd-r))
+
+(defun spvxlm-ext-name (words at len)
+  "decode the null-terminated OpExtension string starting at AT+1"
+  (let ((chars nil))
+    (loop for k from 1 below len
+          for w = (aref words (+ at k))
+          do (dotimes (b 4)
+               (let ((byte (ldb (byte 8 (* 8 b)) w)))
+                 (if (= byte 0)
+                     (return-from spvxlm-ext-name (coerce (nreverse chars) 'string))
+                     (push (code-char byte) chars)))))
+    (coerce (nreverse chars) 'string)))
+
+(defun spvxlm-scan (words n)
+  "collect float-control caps, execution modes, and whether SPV_KHR_float_controls is declared"
+  (let ((caps nil) (modes nil) (ext 0))
+    (loop with at = 5 while (< at n)
+          for w = (aref words at)
+          for len = (ash w -16)
+          for op = (logand w #xFFFF)
+          do (cond ((= op 17) ; OpCapability
+                    (case (aref words (+ at 1))
+                      (4466 (push 'nan caps))
+                      (4464 (push 'denorm-preserve caps))
+                      (4465 (push 'denorm-flush caps))))
+                   ((= op 16) ; OpExecutionMode
+                    (case (aref words (+ at 2))
+                      (4461 (push 'nan modes))
+                      (4459 (push 'denorm-preserve modes))
+                      (4460 (push 'denorm-flush modes))))
+                   ((= op 10) ; OpExtension
+                    (when (string= (spvxlm-ext-name words at len) "SPV_KHR_float_controls")
+                      (setq ext 1))))
+             (incf at len))
+    (values (nreverse caps) (nreverse modes) ext)))
+
+(defun spvxlm-run-one (label tag n why modes-missing floats words)
+  (if (= n 0)
+      (format t "~A ~A: ok 0 why ~D~%" label tag why)
+      (multiple-value-bind (caps modes ext) (spvxlm-scan words n)
+        (format t "~A ~A: ok 1 modes-missing ~D floats ~D caps ~S modes ~S ext ~D~%"
+                label tag modes-missing floats caps modes ext))))
+
+(let ((prog-ftz (isa.sm53::sm53-program '((isa.sm53::fadd-r :rd 4 :ra 1 :rb 2 :ftz 1) (isa.sm53::exit))))
+      (prog-preserve (isa.sm53::sm53-program '((isa.sm53::fadd-r :rd 4 :ra 1 :rb 2) (isa.sm53::exit)))))
+  (dolist (spec `(("nan-only"
+                   ,(lambda (p tag)
+                      (let ((x (make-spvxlm-nan-xl)))
+                        (loop for w across p for i from 0 do (setf (aref (spvxlm-nan-code x) i) w))
+                        (let ((n (spvxlm-nan-translate x (length p) 0 0)))
+                          (spvxlm-run-one "nan-only" tag n (spvxlm-nan-why x)
+                                          (spvxlm-nan-modes-missing x) (spvxlm-nan-floats x) (spvxlm-nan-words x))))))
+                  ("none"
+                   ,(lambda (p tag)
+                      (let ((x (make-spvxlm-none-xl)))
+                        (loop for w across p for i from 0 do (setf (aref (spvxlm-none-code x) i) w))
+                        (let ((n (spvxlm-none-translate x (length p) 0 0)))
+                          (spvxlm-run-one "none" tag n (spvxlm-none-why x)
+                                          (spvxlm-none-modes-missing x) (spvxlm-none-floats x) (spvxlm-none-words x))))))
+                  ("all"
+                   ,(lambda (p tag)
+                      (let ((x (make-spvxlm-all-xl)))
+                        (loop for w across p for i from 0 do (setf (aref (spvxlm-all-code x) i) w))
+                        (let ((n (spvxlm-all-translate x (length p) 0 0)))
+                          (spvxlm-run-one "all" tag n (spvxlm-all-why x)
+                                          (spvxlm-all-modes-missing x) (spvxlm-all-floats x) (spvxlm-all-words x))))))
+                  ("exact"
+                   ,(lambda (p tag)
+                      (let ((x (make-spvxlm-exact-xl)))
+                        (loop for w across p for i from 0 do (setf (aref (spvxlm-exact-code x) i) w))
+                        (let ((n (spvxlm-exact-translate x (length p) 0 0)))
+                          (spvxlm-run-one "exact" tag n (spvxlm-exact-why x)
+                                          (spvxlm-exact-modes-missing x) (spvxlm-exact-floats x) (spvxlm-exact-words x))))))))
+    (funcall (second spec) prog-ftz "ftz")
+    (funcall (second spec) prog-preserve "preserve")))
