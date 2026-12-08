@@ -15,20 +15,20 @@ execute_process(COMMAND ${CTIL} --eval ${LISP} ${TRACEC}
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil (tracec) failed (${rc}): ${err}")
 endif()
-execute_process(COMMAND ${CTIL} --emit ${OUT}/emit.c -R unix,vulkan ${ctil_prefix} ${LISP} ${EMIT}
+execute_process(COMMAND ${CTIL} --emit ${OUT}/emit.c -R ${host_res},vulkan ${ctil_prefix} ${LISP} ${EMIT}
     ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit failed: ${err}")
 endif()
 execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
         -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix}
-        -I${RT}/common -I${RT}/unix -I${RT}/vulkan -I${VKINC}
-        ${OUT}/emit.c ${OUT}/trace.c ${RT}/unix/unix.c ${RT}/unix/media.c -lm -pthread -o ${OUT}/emit
+        ${host_inc} -I${RT}/vulkan -I${VKINC}
+        ${OUT}/emit.c ${OUT}/trace.c ${host_src} ${host_libs} -o ${OUT}/emit${host_exe}
     ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "compiling the emitter and the trace failed: ${err}")
 endif()
-execute_process(COMMAND ${OUT}/emit OUTPUT_VARIABLE c_out ERROR_VARIABLE c_err RESULT_VARIABLE rc)
+execute_process(COMMAND ${OUT}/emit${host_exe} OUTPUT_VARIABLE c_out ERROR_VARIABLE c_err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "the emitter failed (${rc}): ${c_err}")
 endif()
