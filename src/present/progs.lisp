@@ -47,6 +47,7 @@
   (handle (make-array 512 :element-type 'u64 :initial-element 0) :type (simple-array u64 (512)))
   (mask (make-array 512 :element-type 'u64 :initial-element 0) :type (simple-array u64 (512)))
   (extra (make-array 512 :element-type 'u64 :initial-element 0) :type (simple-array u64 (512)))  ; the machine's
+  (corner (make-array 512 :element-type 'u32 :initial-element 0) :type (simple-array u32 (512))) ; FS tex_corner_mask
   ;; 20 words an entry: its texture units (the machine's words)
   (units (make-array 10240 :element-type 'u32 :initial-element #xFFFFFFFF) :type (simple-array u32 (10240)))
   (count 0 :type u32) (next 0 :type u32)
@@ -96,7 +97,7 @@
           (aref (pgc-address c) i) address (aref (pgc-prefix c) i) prefix (aref (pgc-key c) i) (logxor key stage)
           (aref (pgc-hash c) i) hash (aref (pgc-start c) i) start (aref (pgc-bytes c) i) bytes
           (aref (pgc-serial c) i) (texcache-range-now start bytes) (aref (pgc-handle c) i) handle (aref (pgc-mask c) i) mask
-          (aref (pgc-extra c) i) extra)
+          (aref (pgc-extra c) i) extra (aref (pgc-corner c) i) 0)
     (dotimes (u 20) (setf (aref (pgc-units c) (+ (* 20 i) u)) #xFFFFFFFF))
     (if (= handle 0)
         (setf (pgc-failed c) (+ (pgc-failed c) 1))
@@ -106,6 +107,11 @@
 (defun progs-handle (i) (declare (type u32 i)) (aref (pgc-handle *progs*) i))
 (defun progs-mask (i) (declare (type u32 i)) (aref (pgc-mask *progs*) i))
 (defun progs-extra (i) (declare (type u32 i)) (aref (pgc-extra *progs*) i))
+(defun progs-corner (i) (declare (type u32 i)) (aref (pgc-corner *progs*) i))
+(defun progs-set-corner (i mask)
+  (declare (type u32 i mask))
+  (setf (aref (pgc-corner *progs*) i) mask)
+  nil)
 (defun progs-start (i) (declare (type u32 i)) (aref (pgc-start *progs*) i))
 (defun progs-bytes (i) (declare (type u32 i)) (aref (pgc-bytes *progs*) i))
 (defun progs-unit (i u) (declare (type u32 i u)) (aref (pgc-units *progs*) (+ (* 20 i) u)))

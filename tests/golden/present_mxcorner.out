@@ -1,0 +1,19 @@
+maxwell: the program at 0x0000300800 (stage 1) is not translated: reason 11 at word 5
+texs corner-mask 1
+tld4 corner-mask 0
+tld4 keyed refused 1
+maxwell: a compare function 0x0000 is no value the class header names: using always
+ok repeat nearest
+ok repeat linear
+ok mirrored-repeat nearest
+ok mirrored-repeat linear
+ok clamp-to-edge nearest
+ok clamp-to-edge linear
+ok border nearest
+ok border linear
+ok clamp nearest
+ok clamp linear
+ok clamp-to-edge mixed
+ok refreshed clamp-to-edge nearest
+ok refreshed repeat nearest
+in-place 5, copy 8, why wrap 7, why filter 1

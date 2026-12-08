@@ -1,5 +1,6 @@
 ;;;; spvxl.lisp - the generated run-time translator of a shader ISA onto SPIR-V: fetch, decode, plans, guards, module.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Copyright 2026 the ScarletNX contributors (render-target corner coordinate scaling, [SCARLETNX]).
 ;;;;
 ;;;; Step 9's gap G3. A guest whose invocation is one lane (SM53) is
 ;;;; translated at run time by code that this file generates from the ISA's
@@ -349,6 +350,9 @@
          (bytes (getf ctrl :insn-bytes))
          (range uniform-range)
          (guard-plan (and guard (gpuxl-guard-plan isa host-table guard)))
+         (corner-arr (find-if (lambda (a) (getf (cdr a) :storage)) arrays))
+         (corner-set (and corner-arr (getf (cdr corner-arr) :set 1)))
+         (corner-storage (and corner-arr (getf (cdr corner-arr) :storage)))
          (*gpuxl-rows* nil) (*gpuxl-ops* nil) (*gpuxl-max-steps* 1) (*gpuxl-max-tests* 1)
          (fns nil) (cases nil))
     (multiple-value-bind (flow-forms flow)
@@ -450,6 +454,7 @@
            ;; of the file (#xFFFFFFFF: none), units UNIT-BASE .. UNIT-BASE + UNIT-COUNT - 1 (the caller's: its
            ;; stage's bindings of set 0); TEX-USED bit u: the module samples unit u
            (unit-base 0 :type u8) (unit-count 16 :type u8) (tex-used 0 :type u32)
+           (corner-slots 0 :type u32) (tex-corner-mask 0 :type u32) (tex-corner-unfit 0 :type u32)
            (tex-word (make-array 20 :element-type '(unsigned-byte 32) :initial-element #xFFFFFFFF)
             :type (simple-array (unsigned-byte 32) (20)))
            ;; the last texture operation of the block being written: its key (what, dim, mode, flags, unit, the
@@ -686,12 +691,9 @@
                              `(,k (,(s "FAIL") x ,+spvxl-why-range+)))))
                (otherwise (,(s "FAIL") x ,+spvxl-why-range+)))))
 
-         (defun ,(s "STORAGE-WORD") (x set binding first size w)
-           "word W (an id) of a bank in the storage table: the uints of set SET, binding BINDING hold the
-            table, the bank's entry e at 2 e (the bank's first uint) and 2 e + 1 (its uints); FIRST and SIZE
-            are the ids of these two indices. A word past the bank's size reads 0, and so does an index past
-            the buffer (STORAGE-AT)"
-           (declare (type ,(s "XL") x) (type u32 set binding first size w))
+         (defun ,(s "STORAGE-ENSURE") (x set binding)
+           "declare the NonWritable BufferBlock of set SET, binding BINDING on first use"
+           (declare (type ,(s "XL") x) (type u32 set binding))
            (let* ((sh (,(s "SH") x)) (m (isa.spirv::sps-m sh)) (u32 (isa.spirv::sps-t-u32 sh)))
              (when (= (,(s "P-UNI") x) 0)
                (setf (,(s "P-UNI") x) (isa.spirv:spv-op m OpTypePointer :new 'Uniform u32)))
@@ -706,12 +708,35 @@
                  (isa.spirv:spv-op m OpDecorate st 'BufferBlock)
                  (isa.spirv:spv-op m OpDecorate var 'DescriptorSet set)
                  (isa.spirv:spv-op m OpDecorate var 'Binding binding)
-                 (setf (,(s "SBUF") x) var)))
-             (let* ((base (,(s "STORAGE-AT") x first))
-                    (n (,(s "STORAGE-AT") x size))
-                    (in (isa.spirv:spv-op m OpULessThan (isa.spirv::sps-t-bool sh) :new w n))
-                    (v (,(s "STORAGE-AT") x (isa.spirv:spv-op m OpIAdd u32 :new base w))))
-               (isa.spirv:spv-op m OpSelect u32 :new in v (isa.spirv::sps-u32 sh 0)))))
+                 (setf (,(s "SBUF") x) var))))
+           nil)
+
+         (defun ,(s "STORAGE-WORD") (x set binding first size w)
+           "word W (an id) of a bank in the storage table: the uints of set SET, binding BINDING hold the
+            table, the bank's entry e at 2 e (the bank's first uint) and 2 e + 1 (its uints); FIRST and SIZE
+            are the ids of these two indices. A word past the bank's size reads 0, and so does an index past
+            the buffer (STORAGE-AT)"
+           (declare (type ,(s "XL") x) (type u32 set binding first size w))
+           (,(s "STORAGE-ENSURE") x set binding)
+           (let* ((sh (,(s "SH") x)) (m (isa.spirv::sps-m sh)) (u32 (isa.spirv::sps-t-u32 sh))
+                  (base (,(s "STORAGE-AT") x first))
+                  (n (,(s "STORAGE-AT") x size))
+                  (in (isa.spirv:spv-op m OpULessThan (isa.spirv::sps-t-bool sh) :new w n))
+                  (v (,(s "STORAGE-AT") x (isa.spirv:spv-op m OpIAdd u32 :new base w))))
+             (isa.spirv:spv-op m OpSelect u32 :new in v (isa.spirv::sps-u32 sh 0))))
+
+         ,@(when corner-storage
+             `((defun ,(s "CORNER-COORD") (x slot axis v)
+                 "scale normalized coordinate V on AXIS (0 x, 1 y) by corner SLOT's share and clamp at its last texel centre"
+                 (declare (type ,(s "XL") x) (type u32 slot axis v))
+                 (,(s "STORAGE-ENSURE") x ,corner-set ,corner-storage)
+                 (let* ((sh (,(s "SH") x)) (m (isa.spirv::sps-m sh)) (f32 (isa.spirv::sps-t-f32 sh))
+                        (base (+ 180 (* 8 slot)))
+                        (share (isa.spirv:spv-op m OpBitcast f32 :new
+                                                 (,(s "STORAGE-AT") x (isa.spirv::sps-u32 sh (+ base axis)))))
+                        (edge (isa.spirv:spv-op m OpBitcast f32 :new
+                                                (,(s "STORAGE-AT") x (isa.spirv::sps-u32 sh (+ base 2 axis))))))
+                   (isa.spirv::sps-glsl sh FMin f32 (isa.spirv:spv-op m OpFMul f32 :new v share) edge)))))
 
          (defun ,(s "STORAGE-AT") (x index)
            "the uint at the id INDEX of the storage buffer, 0 past the buffer's end: the load is at INDEX
@@ -755,14 +780,26 @@
                          (/= (aref key 8) d) (/= (aref key 9) e))
                  (setq same 0)))
              (when (or (= (,(s "TEX-ID") x) 0) (= same 0))
-               (setf (aref key 0) what (aref key 1) dim (aref key 2) mode (aref key 3) flags (aref key 4) u
-                     (aref key 5) a (aref key 6) b (aref key 7) c (aref key 8) d (aref key 9) e
-                     (,(s "TEX-USED") x) (logior (,(s "TEX-USED") x) (ash 1 (- u 1)))
-                     (,(s "TEX-ID") x)
-                     (case what
-                       (0 (isa.spirv::sps-tex-sample sh (- u 1) dim mode flags a b c d e))
-                       (1 (isa.spirv::sps-tex-fetch sh (- u 1) dim flags a b c d))
-                       (otherwise (isa.spirv::sps-tex-gather sh (- u 1) dim flags mode a b c d)))))
+               (let ((slot (- u 1)) (ca a) (cb b))
+                 (declare (type u32 slot ca cb))
+                 (when (or (/= what 0) (/= dim (gfx-code shade-dim dim-2d))
+                           (logtest flags (logior +shade-sample-shadow+ +shade-sample-array+ +shade-sample-project+)))
+                   (setf (,(s "TEX-CORNER-UNFIT") x) (logior (,(s "TEX-CORNER-UNFIT") x) (ash 1 slot))))
+                 ,@(when corner-storage
+                     `((when (and (= what 0) (= (,(s "STAGE") x) (gfx-code shade-stage fragment))
+                                  (= (isa.spirv::sps-harness sh) 0) (= dim (gfx-code shade-dim dim-2d))
+                                  (not (logtest flags (logior +shade-sample-shadow+ +shade-sample-array+ +shade-sample-project+)))
+                                  (logbitp slot (,(s "CORNER-SLOTS") x)))
+                         (setq ca (,(s "CORNER-COORD") x slot 0 a)
+                               cb (,(s "CORNER-COORD") x slot 1 b)))))
+                 (setf (aref key 0) what (aref key 1) dim (aref key 2) mode (aref key 3) flags (aref key 4) u
+                       (aref key 5) a (aref key 6) b (aref key 7) c (aref key 8) d (aref key 9) e
+                       (,(s "TEX-USED") x) (logior (,(s "TEX-USED") x) (ash 1 slot))
+                       (,(s "TEX-ID") x)
+                       (case what
+                         (0 (isa.spirv::sps-tex-sample sh slot dim mode flags ca cb c d e))
+                         (1 (isa.spirv::sps-tex-fetch sh slot dim flags a b c d))
+                         (otherwise (isa.spirv::sps-tex-gather sh slot dim flags mode a b c d))))))
              (if (= (,(s "TEX-ID") x) 0)
                  (,(s "FAIL") x ,+spvxl-why-texture+)
                  (isa.spirv:spv-op m OpBitcast (isa.spirv::sps-t-u32 sh) :new
@@ -949,7 +986,8 @@
                    (,(s "BANK-MASK") x) 0 (,(s "SBUF") x) 0)
              (dotimes (i ,out-count) (setf (aref (,(s "OUTS") x) i) 0))
              (dotimes (i 20) (setf (aref (,(s "TEX-WORD") x) i) #xFFFFFFFF))
-             (setf (,(s "TEX-USED") x) 0 (,(s "TEX-ID") x) 0)
+             (setf (,(s "TEX-USED") x) 0 (,(s "TEX-ID") x) 0
+                   (,(s "TEX-CORNER-MASK") x) 0 (,(s "TEX-CORNER-UNFIT") x) 0)
              (dotimes (i ,gcount) (setf (aref (,(s "GPR") x) i) 0))
              (dotimes (i ,(max nslots 1)) (setf (aref (,(s "SLOTS") x) i) 0))
              (dotimes (i 64) (setf (aref (,(s "BANKS") x) i) 0))
@@ -961,6 +999,13 @@
                (isa.spirv::sps-call sh fini)
                (isa.spirv::sps-begin-function sh body)
                (,(s "WALK") x)
+               (let ((cap (if (and (= (,(s "STAGE") x) (gfx-code shade-stage fragment)) (= harness 0))
+                              (logand (,(s "TEX-USED") x) (lognot (,(s "TEX-CORNER-UNFIT") x)))
+                              0)))
+                 (declare (type u32 cap))
+                 (setf (,(s "TEX-CORNER-MASK") x) cap)
+                 (when (and (= (,(s "WHY") x) 0) (/= (logand (,(s "CORNER-SLOTS") x) (lognot cap)) 0))
+                   (,(s "FAIL") x ,+spvxl-why-texture+)))
                (when (= (,(s "RECONVERGE") x) 1)
                  (isa.spirv:spv-op m OpExtension "SPV_KHR_maximal_reconvergence")
                  (isa.spirv:spv-op m OpExecutionMode (isa.spirv::sps-main sh) 'MaximallyReconvergesKHR))
