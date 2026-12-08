@@ -69,16 +69,18 @@ foreach(src ${OUT}/${NAME}.c ${extra_c})
 endforeach()
 execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
         -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix}
-        -I${RT}/common -I${RT}/unix ${extra_h_dirs} ${sources} ${RT}/unix/unix.c ${RT}/unix/media.c ${MEDIA} -lm
-        -pthread -o ${OUT}/${NAME}
+        ${host_inc} ${extra_h_dirs} ${sources} ${host_src} ${MEDIA} ${host_libs}
+        -o ${OUT}/${NAME}${host_exe}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "compiling the generated C failed (${rc}): ${err}${out}")
 endif()
-execute_process(COMMAND ${OUT}/${NAME} ${ARGS} OUTPUT_VARIABLE c_out ERROR_VARIABLE c_err RESULT_VARIABLE rc)
+execute_process(COMMAND ${OUT}/${NAME}${host_exe} ${ARGS} OUTPUT_VARIABLE c_out ERROR_VARIABLE c_err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "generated program failed (${rc}): ${c_err}")
 endif()
+string(REPLACE "\r\n" "\n" c_out "${c_out}")
+string(REPLACE "\r\n" "\n" c_err "${c_err}")
 if(MEMBERS)
     set(kept "")
     set(count 0)

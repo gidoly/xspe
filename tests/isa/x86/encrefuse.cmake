@@ -11,13 +11,13 @@ if(NOT rc EQUAL 0)
 endif()
 execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable
         -Wno-unused-label -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix}
-        -I${RT}/common -I${RT}/unix ${OUT}/encrefusel.c ${RT}/unix/unix.c ${RT}/unix/media.c -lm -pthread
-        -o ${OUT}/encrefusel
+        ${host_inc} ${OUT}/encrefusel.c ${host_src} ${host_libs}
+        -o ${OUT}/encrefusel${host_exe}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "compiling the generated C failed (${rc}): ${err}${out}")
 endif()
-execute_process(COMMAND ${OUT}/encrefusel OUTPUT_VARIABLE c_out ERROR_VARIABLE c_err RESULT_VARIABLE rc)
+execute_process(COMMAND ${OUT}/encrefusel${host_exe} OUTPUT_VARIABLE c_out ERROR_VARIABLE c_err RESULT_VARIABLE rc)
 set(want "vpaddd xmm25, xmm18, xmm19 (EVEX): 6 bytes\nx86-emit: xmm17 cannot be encoded in VEX (4 bits: xmm0 to xmm15) as ModRM.reg: VPCMPEQD.XMM.XMM.XMM/M128\n")
 if(rc EQUAL 0 OR NOT c_out STREQUAL want)
     message(FATAL_ERROR "the refusal: exit ${rc}, printed\n${c_out}${c_err}\nwhere it should fail after printing\n${want}")

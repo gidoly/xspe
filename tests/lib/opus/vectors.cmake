@@ -18,7 +18,7 @@ if(NOT rc EQUAL 0)
 endif()
 execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
         -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix}
-        -I${RT}/common -I${RT}/unix ${OUT}/${NAME}.c ${RT}/unix/unix.c ${RT}/unix/media.c -lm -pthread -o ${OUT}/${NAME}
+        ${host_inc} ${OUT}/${NAME}.c ${host_src} ${host_libs} -o ${OUT}/${NAME}${host_exe}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "compiling the generated C failed (${rc}): ${err}${out}")
@@ -35,14 +35,14 @@ foreach(v ${VECTORS})
                 set(what mono)
                 set(s)
             endif()
-            execute_process(COMMAND ${OUT}/${NAME} range ${rate} ${ch} ${bit} 0 0
+            execute_process(COMMAND ${OUT}/${NAME}${host_exe} range ${rate} ${ch} ${bit} 0 0
                 OUTPUT_VARIABLE counts ERROR_VARIABLE err RESULT_VARIABLE rc)
             if(NOT rc EQUAL 0)
                 message(FATAL_ERROR "testvector${v} at ${rate} Hz, ${what}: the decoder failed (${rc}): ${err}")
             endif()
             string(STRIP "${counts}" counts)
             set(pcm ${OUT}/testvector${v}-${rate}-${ch}.pcm)
-            execute_process(COMMAND ${OUT}/${NAME} pcm ${rate} ${ch} ${bit} 0 0
+            execute_process(COMMAND ${OUT}/${NAME}${host_exe} pcm ${rate} ${ch} ${bit} 0 0
                 OUTPUT_FILE ${pcm} ERROR_VARIABLE err RESULT_VARIABLE rc)
             if(NOT rc EQUAL 0)
                 message(FATAL_ERROR "testvector${v} at ${rate} Hz, ${what}: the decoder failed (${rc}): ${err}")
@@ -89,14 +89,14 @@ foreach(sp ${SPLICES})
             else()
                 set(what mono)
             endif()
-            execute_process(COMMAND ${OUT}/${NAME} range ${rate} ${ch} ${segargs}
+            execute_process(COMMAND ${OUT}/${NAME}${host_exe} range ${rate} ${ch} ${segargs}
                 OUTPUT_VARIABLE counts ERROR_VARIABLE err RESULT_VARIABLE rc)
             if(NOT rc EQUAL 0)
                 message(FATAL_ERROR "${sname} at ${rate} Hz, ${what}: the decoder failed (${rc}): ${err}")
             endif()
             string(STRIP "${counts}" counts)
             set(pcm ${OUT}/${sname}-${rate}-${ch}.pcm)
-            execute_process(COMMAND ${OUT}/${NAME} pcm ${rate} ${ch} ${segargs}
+            execute_process(COMMAND ${OUT}/${NAME}${host_exe} pcm ${rate} ${ch} ${segargs}
                 OUTPUT_FILE ${pcm} ERROR_VARIABLE err RESULT_VARIABLE rc)
             if(NOT rc EQUAL 0)
                 message(FATAL_ERROR "${sname} at ${rate} Hz, ${what}: the decoder failed (${rc}): ${err}")

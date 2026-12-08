@@ -5,15 +5,15 @@
 # cmake -DCTIL=... -DCC=... -DRT=<resolute dir> -DVKINC=... -DVKLIB=... -DINPUT="files" -DOUT=dir -P pace.cmake
 include(${CMAKE_CURRENT_LIST_DIR}/../prefix.cmake)
 file(MAKE_DIRECTORY ${OUT})
-execute_process(COMMAND ${CTIL} --emit ${OUT}/pace.c -R unix,vulkan ${ctil_prefix} ${INPUT}
+execute_process(COMMAND ${CTIL} --emit ${OUT}/pace.c -R ${host_res},vulkan ${ctil_prefix} ${INPUT}
     ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit failed: ${err}")
 endif()
 set(flags -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter
     -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix})
-execute_process(COMMAND ${CC} ${flags} -I${RT}/common -I${RT}/unix -I${RT}/vulkan -I${VKINC}
-        ${OUT}/pace.c ${RT}/unix/unix.c ${RT}/unix/media.c ${RT}/vulkan/vulkan.c ${RT}/vulkan/present.c ${VKLIB} -lm -pthread -o ${OUT}/pace
+execute_process(COMMAND ${CC} ${flags} ${host_inc} -I${RT}/vulkan -I${VKINC}
+        ${OUT}/pace.c ${host_src} ${RT}/vulkan/vulkan.c ${RT}/vulkan/present.c ${VKLIB} ${host_libs} -o ${OUT}/pace${host_exe}
     ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "compiling the binary failed: ${err}")
@@ -32,7 +32,7 @@ foreach(mode paced slow deterministic)
     elseif(mode STREQUAL "deterministic")
         set(args --no-gpu --deterministic --frames 60)
     endif()
-    execute_process(COMMAND ${OUT}/pace ${args} image OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc
+    execute_process(COMMAND ${OUT}/pace${host_exe} ${args} image OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc
         TIMEOUT 60)
     message("${mode}: exit ${rc}\n${out}${err}")
     if(NOT rc EQUAL 0)

@@ -18,12 +18,12 @@ if(NOT rc EQUAL 0)
 endif()
 execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
         -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix}
-        -I${RT}/common -I${RT}/unix ${OUT}/${NAME}.c ${RT}/unix/unix.c ${RT}/unix/media.c -lm -pthread -o ${OUT}/${NAME}
+        ${host_inc} ${OUT}/${NAME}.c ${host_src} ${host_libs} -o ${OUT}/${NAME}${host_exe}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "compiling the generated C failed (${rc}): ${err}${out}")
 endif()
-execute_process(COMMAND ${OUT}/${NAME} errors OUTPUT_VARIABLE text ERROR_VARIABLE err RESULT_VARIABLE rc)
+execute_process(COMMAND ${OUT}/${NAME}${host_exe} errors OUTPUT_VARIABLE text ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "msdec errors failed (${rc}): ${err}")
 endif()
@@ -37,14 +37,14 @@ foreach(c ${CASES})
     foreach(v ${vecs})
         list(APPEND bits ${VEC}/testvector${v}.bit)
     endforeach()
-    execute_process(COMMAND ${OUT}/${NAME} check ${cargs} ${bits}
+    execute_process(COMMAND ${OUT}/${NAME}${host_exe} check ${cargs} ${bits}
         OUTPUT_VARIABLE counts ERROR_VARIABLE err RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "${cname}: the decoder failed (${rc}): ${err}")
     endif()
     string(STRIP "${counts}" counts)
     set(pcm ${OUT}/${cname}.pcm)
-    execute_process(COMMAND ${OUT}/${NAME} pcm ${cargs} ${bits} OUTPUT_FILE ${pcm} ERROR_VARIABLE err RESULT_VARIABLE rc)
+    execute_process(COMMAND ${OUT}/${NAME}${host_exe} pcm ${cargs} ${bits} OUTPUT_FILE ${pcm} ERROR_VARIABLE err RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "${cname}: the decoder failed (${rc}): ${err}")
     endif()

@@ -12,12 +12,12 @@ if(NOT rc EQUAL 0)
 endif()
 execute_process(COMMAND ${CC} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label
         -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix}
-        -I${RT}/common -I${RT}/unix ${OUT}/dumphost.c ${RT}/unix/unix.c ${RT}/unix/media.c -lm -pthread -o ${OUT}/dumphost
+        ${host_inc} ${OUT}/dumphost.c ${host_src} ${host_libs} -o ${OUT}/dumphost${host_exe}
     ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "compiling the generated C failed: ${err}")
 endif()
-execute_process(COMMAND ${OUT}/dumphost OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
+execute_process(COMMAND ${OUT}/dumphost${host_exe} OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
 set(all "${out}${err}")
 string(REGEX MATCHALL "  scheduler: host threads" dumps "${all}")
 list(LENGTH dumps ndumps)

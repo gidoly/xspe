@@ -11,8 +11,8 @@ execute_process(COMMAND ${CTIL} --emit ${OUT}/dumpchk.c ${ctil_prefix} ${INPUT} 
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit failed: ${err}")
 endif()
-execute_process(COMMAND ${CC} -std=c99 -O2 -w ${cc_prefix} -I${RT}/common -I${RT}/unix ${OUT}/dumpchk.c
-        ${RT}/unix/unix.c ${RT}/unix/media.c -lm -pthread -o ${OUT}/dumpchk
+execute_process(COMMAND ${CC} -std=c99 -O2 -w ${cc_prefix} ${host_inc} ${OUT}/dumpchk.c
+        ${host_src} ${host_libs} -o ${OUT}/dumpchk${host_exe}
     ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "compiling the generated C failed: ${err}")
@@ -23,7 +23,7 @@ endif()
 if(NOT UPDATE)
     set(UPDATE -)
 endif()
-execute_process(COMMAND ${OUT}/dumpchk ${DUMP} ${EXTRACT} ${KEYS} ${UPDATE} OUTPUT_VARIABLE out RESULT_VARIABLE rc)
+execute_process(COMMAND ${OUT}/dumpchk${host_exe} ${DUMP} ${EXTRACT} ${KEYS} ${UPDATE} OUTPUT_VARIABLE out RESULT_VARIABLE rc)
 message("${out}")
 if(NOT rc EQUAL 0 OR NOT out MATCHES "dumpchk: [0-9]+ files, [0-9]+ bytes compared; 0 differ")
     message(FATAL_ERROR "FAIL")
