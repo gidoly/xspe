@@ -22,7 +22,7 @@
   :names (isa.sm53::exit isa.sm53::mov-r isa.sm53::mov-c isa.sm53::mov32i isa.sm53::iadd-r isa.sm53::iadd-c
           isa.sm53::iadd32i isa.sm53::iadd3-r isa.sm53::lop32i isa.sm53::sel-r isa.sm53::sel-c isa.sm53::imnmx-r
           isa.sm53::shl-i isa.sm53::shr-i isa.sm53::imul-r isa.sm53::imad-r isa.sm53::icmp-r isa.sm53::pset
-          isa.sm53::iset-r isa.sm53::r2p-i
+          isa.sm53::iset-r isa.sm53::iset-i isa.sm53::r2p-i
           isa.sm53::bra isa.sm53::brx isa.sm53::ssy isa.sm53::sync isa.sm53::pbk isa.sm53::brk isa.sm53::pcnt
           isa.sm53::cont isa.sm53::cal isa.sm53::ret isa.sm53::kil))
 
@@ -50,6 +50,12 @@
        (shr-i :rd 14 :ra 2 :imm 9 :w 1)
        (shr-i :rd 15 :ra 2 :imm 9 :w 0 :signed 1)
        (shr-i :rd 16 :ra 2 :imm 29 :w 0)
+       (shr-i :rd 17 :ra 2 :imm 31 :w 0 :signed 1)
+       (shr-i :rd 18 :ra 2 :imm 33 :w 0 :signed 1)
+       (iset-r :rd 19 :ra 1 :rb 2 :cmp 0 :pred-s 7)
+       (iset-r :rd 20 :ra 1 :rb 2 :cmp 5 :pred-s 7)
+       (iset-r :rd 21 :ra 1 :rb 255 :cmp 5 :pred-s 7)
+       (iset-i :rd 24 :ra 1 :imm 0 :cmp 5 :pred-s 7)
        (imul-r :rd 22 :ra 1 :rb 2)
        (imad-r :rd 23 :ra 1 :rb 2 :rc 3)
        (icmp-r :rd 27 :ra 1 :rb 2 :rc 3 :cmp 2)

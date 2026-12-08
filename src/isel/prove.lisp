@@ -412,7 +412,7 @@
   (defvar *prove-budget* 200000 "conflicts before a question is :unknown")
   (defvar *prove-floats* nil "((op fmt rm) operand-vectors . result): the float applications, for FLOAT-ACKERMANN")
   (defvar *prove-exact* nil "the exact cases (fexact.lisp) the question's guest spelling used")
-  (defvar *prove-node-memo* (make-hash-table) "plan node number -> its vector (PLAN-EXPR's %PLAN-NODE)")
+  (defvar *prove-node-memo* (make-hash-table :test 'equal) "plan node (id . need) -> its vector (PLAN-EXPR's %PLAN-NODE)")
   (defvar *prove-host* nil "t while the host's side is blasted: its float forms are the core primitive where their result is no NaN")
   (defvar *prove-host-ieee-nan* nil
     "t: the host keeps IEEE 754's NaN rules (a SPIR-V host with a float
@@ -714,10 +714,11 @@
                        (logand ,v ,(if f64 #x8000000000000000 #x80000000))
                        ,v)
                   env need)))
-        ;; a plan node: closed, the same vector wherever the plan uses it
+        ;; a plan node: closed, the same vector wherever the plan uses it at width NEED
         ((and (eq op '%plan-node) (null env))
-         (or (gethash (first args) *prove-node-memo*)
-             (setf (gethash (first args) *prove-node-memo*) (blast (second args) nil nil))))
+         (let ((key (cons (first args) need)))
+           (or (gethash key *prove-node-memo*)
+               (setf (gethash key *prove-node-memo*) (blast (second args) nil need)))))
         ((eq op 'progn) (blast-body args env need))
         ((eq op 'the) (blast (second args) env need))
         ((eq op 'integer-length) (bv-integer-length (blast (car args) env nil)))
@@ -1239,7 +1240,7 @@
      forms fed operands whose IEEE result is a NaN; (:assumption) when the inputs do
      not hold ASSUME; (:not-run why) when a side cannot be run"
     (let* ((*prove-run-inputs* inputs) (*prove-run-bytes* bytes) (*prove-run-other* other)
-           (*prove-run-fed* nil) (*prove-node-memo* (make-hash-table)) (*prove-host* nil)
+           (*prove-run-fed* nil) (*prove-node-memo* (make-hash-table :test 'equal)) (*prove-host* nil)
            (*fexact-bindings* nil) (*prove-run* t)
            (r (catch 'prove-run
                 (catch 'unprovable
@@ -1562,7 +1563,7 @@
     `(let ((*prove-fields* ,fields) (*prove-reg-width* ,reg-width) (*prove-slots* ,slots)
            (*prove-isa* ,isa) (*prove-inputs* nil) (*prove-bytes* nil) (*prove-space-bytes* nil)
            (*prove-floats* nil) (*fexact-bindings* nil) (*prove-exact* nil) (*prove-float-facts* nil)
-           (*prove-host* nil) (*prove-node-memo* (make-hash-table)))
+           (*prove-host* nil) (*prove-node-memo* (make-hash-table :test 'equal)))
        (aig-reset)
        (catch 'unprovable ,@body)))
 

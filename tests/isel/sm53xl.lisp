@@ -42,7 +42,7 @@
           isa.sm53::iadd-r isa.sm53::iadd-c isa.sm53::iadd-i isa.sm53::iadd32i isa.sm53::iadd3-r
           isa.sm53::lop-r isa.sm53::lop-c isa.sm53::lop32i
           isa.sm53::sel-r isa.sm53::sel-c
-          isa.sm53::isetp-r isa.sm53::isetp-c isa.sm53::isetp-i isa.sm53::iset-r isa.sm53::imnmx-r
+          isa.sm53::isetp-r isa.sm53::isetp-c isa.sm53::isetp-i isa.sm53::iset-r isa.sm53::iset-i isa.sm53::imnmx-r
           isa.sm53::shl-i isa.sm53::shr-i isa.sm53::shl-r
           isa.sm53::iscadd-r isa.sm53::iscadd-c isa.sm53::iscadd32i isa.sm53::popc-r
           isa.sm53::imul-r isa.sm53::imad-r isa.sm53::xmad-r isa.sm53::lea-lr isa.sm53::shf-lr
@@ -212,6 +212,8 @@
              (shl-i :rd 12 :ra 1 :imm 7 :w 1)
              (shr-i :rd 13 :ra 2 :imm 3 :w 1)
              (shr-i :rd 14 :ra 2 :imm 29 :w 0)
+             (shr-i :rd 15 :ra 2 :imm 31 :w 0 :signed 1)
+             (shr-i :rd 16 :ra 2 :imm 33 :w 0 :signed 1)
              (iscadd-r :rd 17 :ra 1 :rb 2 :shift 4)
              (popc-r :rd 18 :rb 1)
              (imul-r :rd 22 :ra 1 :rb 2)
@@ -243,6 +245,11 @@
              (sel-r :rd 7 :ra 1 :rb 2 :pred-s 0 :pred-s-not 1)
              (pset :rd 11 :pred-a 0 :pred-b 1 :bop-ab 0 :pred-c 7 :bop 0 :bf 0)
              (isetp-i :pred-d 3 :pred-dn 7 :ra 1 :imm 100 :cmp 1 :pred-s 7)
+             (iset-r :rd 12 :ra 1 :rb 2 :cmp 0 :pred-s 7)
+             (iset-r :rd 13 :ra 1 :rb 2 :cmp 5 :pred-s 7)
+             (iset-r :rd 14 :ra 1 :rb 255 :cmp 5 :pred-s 7)
+             (iset-i :rd 15 :ra 1 :imm 0 :cmp 5 :pred-s 7)
+             (isetp-r :pred-d 4 :pred-dn 7 :ra 1 :rb 2 :cmp 5 :pred-s 7)
              (exit :pred 7)))
      ;; the constant banks: words of banks 0 and 1 read by MOV, IADD, LOP, SEL and ISETP
      (cons "cbuf"

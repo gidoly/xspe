@@ -95,20 +95,20 @@ sel-c [5005] (:GPR ISA.SM53::RD): 7 steps when 1 guards verified 8/8
 sel-c [0] when 1 guards verified 8/8
 sel-i [5005] (:GPR ISA.SM53::RD): 7 steps when 1 guards verified 8/8
 sel-i [0] when 1 guards verified 8/8
-iset-r [11005] (:GPR ISA.SM53::RD): 292 steps when 10 guards verified 8/8
-iset-r [11005] (:GPR ISA.SM53::RD): 292 steps when 10 guards verified 8/8
-iset-r [11005] (:GPR ISA.SM53::RD): 292 steps when 10 guards verified 8/8
-iset-r [6005] (:GPR ISA.SM53::RD): 53 steps when 30 guards verified 4/4
+iset-r [11005] (:GPR ISA.SM53::RD): 340 steps when 5 guards verified 8/8
+iset-r [11005] (:GPR ISA.SM53::RD): 340 steps when 5 guards verified 8/8
+iset-r [11005] (:GPR ISA.SM53::RD): 340 steps when 5 guards verified 8/8
+iset-r [6005] (:GPR ISA.SM53::RD): 60 steps when 29 guards verified 4/4
 iset-r [0] when 2 guards verified 8/8
-iset-c [11005] (:GPR ISA.SM53::RD): 292 steps when 10 guards verified 8/8
-iset-c [11005] (:GPR ISA.SM53::RD): 292 steps when 10 guards verified 8/8
-iset-c [11005] (:GPR ISA.SM53::RD): 292 steps when 10 guards verified 8/8
-iset-c [6005] (:GPR ISA.SM53::RD): 53 steps when 30 guards verified 8/8
+iset-c [11005] (:GPR ISA.SM53::RD): 340 steps when 5 guards verified 8/8
+iset-c [11005] (:GPR ISA.SM53::RD): 340 steps when 5 guards verified 8/8
+iset-c [11005] (:GPR ISA.SM53::RD): 340 steps when 5 guards verified 8/8
+iset-c [6005] (:GPR ISA.SM53::RD): 60 steps when 29 guards verified 8/8
 iset-c [0] when 2 guards verified 8/8
-iset-i [11005] (:GPR ISA.SM53::RD): 292 steps when 10 guards verified 8/8
-iset-i [8005] (:GPR ISA.SM53::RD): 97 steps when 26 guards verified 8/8
-iset-i [11005] (:GPR ISA.SM53::RD): 292 steps when 10 guards verified 8/8
-iset-i [6005] (:GPR ISA.SM53::RD): 53 steps when 30 guards verified 8/8
+iset-i [11005] (:GPR ISA.SM53::RD): 340 steps when 5 guards verified 8/8
+iset-i [8005] (:GPR ISA.SM53::RD): 145 steps when 21 guards verified 8/8
+iset-i [11005] (:GPR ISA.SM53::RD): 340 steps when 5 guards verified 8/8
+iset-i [6005] (:GPR ISA.SM53::RD): 60 steps when 29 guards verified 8/8
 iset-i [0] when 2 guards verified 8/8
 imnmx-r [9005] (:GPR ISA.SM53::RD): 15 steps when 3 guards verified 8/8
 imnmx-r [9005] (:GPR ISA.SM53::RD): 15 steps when 3 guards verified 8/8
@@ -126,14 +126,14 @@ shl-i [0] when 1 guards verified 8/8
 shr-r [0] when 1 guards verified 8/8
 shr-c [0] when 1 guards verified 8/8
 shr-i [1005] (:GPR ISA.SM53::RD): 2 steps when 4 guards verified 8/8
-shr-i [1005] (:GPR ISA.SM53::RD): 2 steps when 5 guards verified 0/0
+shr-i [1005] (:GPR ISA.SM53::RD): 3 steps when 4 guards verified 8/8
 shr-i [0] (:GPR ISA.SM53::RD): 1 steps when 5 guards verified 8/8
 shr-i [1005] (:GPR ISA.SM53::RD): 1 steps when 4 guards verified 8/8
 shr-i [0] when 1 guards verified 8/8
 bfe-r [0] when 2 guards verified 8/8
 bfe-c [0] when 2 guards verified 8/8
 bfe-i [0] (:GPR ISA.SM53::RD): 1 steps when 5 guards verified 8/8
-bfe-i [0] (:GPR ISA.SM53::RD): 1 steps when 5 guards verified 6/6
+bfe-i [0] (:GPR ISA.SM53::RD): 1 steps when 5 guards verified 5/5
 bfe-i [0] (:GPR ISA.SM53::RD): 1 steps when 5 guards verified 8/8
 bfe-i [0] when 2 guards verified 8/8
 bfi-r [0] when 2 guards verified 8/8
@@ -198,24 +198,24 @@ shf-li [0] (:GPR ISA.SM53::RD): 1 steps when 5 guards verified 0/0
 shf-li [0] when 2 guards verified 8/8
 shf-rr [2005] (:GPR ISA.SM53::RD): 8 steps when 7 guards verified 0/0
 shf-rr [0] when 2 guards verified 8/8
-shf-ri [0] (:GPR ISA.SM53::RD): 2 steps when 6 guards verified 0/0
+shf-ri [1005] (:GPR ISA.SM53::RD): 7 steps when 9 guards verified 8/8
 shf-ri [1005] (:GPR ISA.SM53::RD): 7 steps when 7 guards verified 0/0
 shf-ri [0] when 2 guards verified 8/8
 prmt-r [0] when 2 guards verified 8/8
 prmt-rc [0] when 2 guards verified 8/8
 prmt-cr [0] when 2 guards verified 8/8
 prmt-i [0] when 2 guards verified 8/8
-icmp-r [7000] (:GPR ISA.SM53::RD): 27 steps when 3 guards verified 8/8
-icmp-r [7000] (:GPR ISA.SM53::RD): 27 steps when 3 guards verified 8/8
+icmp-r [7000] (:GPR ISA.SM53::RD): 31 steps when 2 guards verified 8/8
+icmp-r [7000] (:GPR ISA.SM53::RD): 31 steps when 2 guards verified 8/8
 icmp-r [0] when 1 guards verified 8/8
-icmp-rc [7000] (:GPR ISA.SM53::RD): 27 steps when 3 guards verified 8/8
-icmp-rc [7000] (:GPR ISA.SM53::RD): 27 steps when 3 guards verified 8/8
+icmp-rc [7000] (:GPR ISA.SM53::RD): 31 steps when 2 guards verified 8/8
+icmp-rc [7000] (:GPR ISA.SM53::RD): 31 steps when 2 guards verified 8/8
 icmp-rc [0] when 1 guards verified 8/8
-icmp-cr [7000] (:GPR ISA.SM53::RD): 27 steps when 3 guards verified 8/8
-icmp-cr [7000] (:GPR ISA.SM53::RD): 27 steps when 3 guards verified 8/8
+icmp-cr [7000] (:GPR ISA.SM53::RD): 31 steps when 2 guards verified 8/8
+icmp-cr [7000] (:GPR ISA.SM53::RD): 31 steps when 2 guards verified 8/8
 icmp-cr [0] when 1 guards verified 8/8
-icmp-i [7000] (:GPR ISA.SM53::RD): 27 steps when 3 guards verified 8/8
-icmp-i [7000] (:GPR ISA.SM53::RD): 27 steps when 3 guards verified 8/8
+icmp-i [7000] (:GPR ISA.SM53::RD): 31 steps when 2 guards verified 8/8
+icmp-i [7000] (:GPR ISA.SM53::RD): 31 steps when 2 guards verified 8/8
 icmp-i [0] when 1 guards verified 8/8
 i2i-r [0] (:GPR ISA.SM53::RD): 3 steps when 10 guards verified 0/0
 i2i-r [0] (:GPR ISA.SM53::RD): 4 steps when 12 guards verified 0/0
@@ -234,8 +234,8 @@ i2i-i [0] when 3 guards verified 8/8
 pset [13015] (:GPR ISA.SM53::RD): 759 steps when 3 guards verified 8/8
 pset [13015] (:GPR ISA.SM53::RD): 759 steps when 3 guards verified 8/8
 pset [0] when 2 guards verified 8/8
-cset [6005] (:GPR ISA.SM53::RD): 170 steps when 101 guards verified 4/4
-cset [6005] (:GPR ISA.SM53::RD): 170 steps when 101 guards verified 4/4
+cset [6005] (:GPR ISA.SM53::RD): 176 steps when 100 guards verified 4/4
+cset [6005] (:GPR ISA.SM53::RD): 176 steps when 100 guards verified 4/4
 cset [0] when 3 guards verified 8/8
 p2r-r [0] when 1 guards verified 8/8
 p2r-c [0] when 1 guards verified 8/8

@@ -1,4 +1,4 @@
-rdna-alu dwords 177 why 0 at 0 vgprs 34 sgprs 38 hash 69E04561F1D6A40E
+rdna-alu dwords 208 why 0 at 0 vgprs 34 sgprs 39 hash 98332AC34C2F946F
 rdna-chain dwords 155 why 0 at 0 vgprs 33 sgprs 24 hash 49D1E14AB61A894C
 rdna-cbuf dwords 159 why 0 at 0 vgprs 33 sgprs 51 hash 19B282037566B594
 rdna-sel dwords 156 why 0 at 0 vgprs 33 sgprs 24 hash 67AFF07B82D39F16

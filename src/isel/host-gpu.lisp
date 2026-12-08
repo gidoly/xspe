@@ -82,14 +82,18 @@
      a field of one bit, (bit-field x k 1), which OpBitFieldUExtract reads
      (a predicate of PR, a flag of CC); a word of a guest's array
      (GPU-SCALAR-ARRAY-WORD-P) wrapped to 32 bits or more, the word; a
-     value of one bit where a bool is read (OpSelect's condition), its test
-     against 0, (b2i (/= x 0)), which OpINotEqual makes (a predicate of PR
-     read by SEL); a choice that reads a float, (if test a b), as (if (= (b2i
-     test) 1) a b), OpSelect on the test as a bool; a float comparison (0 or 1) read
-     as a word, (if (= cmp 1) 1 0), OpSelect on the comparison as a bool. Each an identity"
+     value of at most one bit where a bool is read (OpSelect's condition), its
+     test against 0, (b2i (/= x 0)), which OpINotEqual makes (a predicate of
+     PR read by SEL, or a masked false compare); 1 minus a 0/1 comparison,
+     (- 1 (b2i test)), as (b2i (not test)) (ISET/ISETP cmp 5); a 32-bit
+     arithmetic right shift by a constant count (-k, folded by simp when
+     SHR's count clamps to 31) as (- k); a choice that reads a float, (if
+     test a b), as (if (= (b2i test) 1) a b), OpSelect on the test as a bool;
+     a float comparison (0 or 1) read as a word, (if (= cmp 1) 1 0), OpSelect
+     on the comparison as a bool. Each an identity"
     (let ((out (append (float-alternatives expr) (vocabulary-alternatives expr kind))))
       (cond ((and (eq kind :bool) (not (integerp expr)) (not (and (consp expr) (eq (car expr) 'b2i)))
-                  (eql (uwidth expr) 1))
+                  (let ((w (uwidth expr))) (and w (<= w 1))))
              (cons `(b2i (/= ,expr 0)) out))
             ;; a float comparison read as a word (FSETP's predicate): OpSelect of 1 or 0 on it as a bool
             ((and (eq kind :u32) (consp expr) (member (car expr) '(feq flt fle funord)))
@@ -99,6 +103,17 @@
             ((and (consp expr) (eq (car expr) 'wrap) (integerp (second expr)) (>= (second expr) 32)
                   (gpu-scalar-array-word-p (third expr)))
              (cons (third expr) out))
+            ;; 1 minus a 0/1 comparison: (- 1 (b2i test)) as (b2i (not test))
+            ((and (consp expr) (eq (car expr) '-) (= (length expr) 3) (eql (second expr) 1)
+                  (consp (third expr)) (eq (car (third expr)) 'b2i) (= (length (third expr)) 2))
+             (cons `(b2i (not ,(second (third expr)))) out))
+            ;; 32-bit arithmetic right shift by a constant count -k -> (- k)
+            ((and (eq kind :u32) (consp expr) (eq (car expr) 'wrap) (eql (second expr) 32)
+                  (consp (third expr)) (eq (car (third expr)) 'ash) (= (length (third expr)) 3)
+                  (consp (second (third expr))) (eq (car (second (third expr))) 'sext)
+                  (eql (second (second (third expr))) 32)
+                  (integerp (third (third expr))) (< -32 (third (third expr)) 0))
+             (cons `(wrap 32 (ash ,(second (third expr)) (- ,(- (third (third expr)))))) out))
             ;; a choice on a test (a float's class, a comparison): OpSelect's condition is the test as a bool
             ((and (consp expr) (eq (car expr) 'if) (= (length expr) 4)
                   (not (and (consp (second expr)) (eq (car (second expr)) '=) (eql (third (second expr)) 1)))
