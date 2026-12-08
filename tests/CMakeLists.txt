@@ -433,6 +433,11 @@ add_test(NAME cmake_ps3_font
 add_test(NAME cmake_ctr_font
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}/ctrfont
         -P ${CMAKE_CURRENT_SOURCE_DIR}/ctrfont.cmake)
+# cmake/ctr.cmake in two differently named build trees makes identical gen/ctrfont.lisp and lowered C (#816)
+add_test(NAME cmake_ctr_repro
+    COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}/ctrrepro
+        -DCTIL=$<TARGET_FILE:ctil> -DCC=${CMAKE_C_COMPILER} -DGEN=${CMAKE_GENERATOR}
+        "-DLISP=${XSPE_CORE};${XSPE_LIB}" -P ${CMAKE_CURRENT_SOURCE_DIR}/ctrrepro.cmake)
 
 xspe_lower_test(basic ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/basic.lisp)
 # a large global that is mostly zeros: its values (lower_gzero), and in the C no initialiser for it,

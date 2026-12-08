@@ -31,6 +31,12 @@
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 #endif
+#if defined(__FreeBSD__) || defined(__DragonFly__)
+#include <sys/sysctl.h>
+#endif
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 #if defined(__x86_64__) || defined(__i386__)
@@ -532,6 +538,120 @@ int32_t CTIL_N(host_nx_keys_path)(uint32_t which, uint32_t ea, uint32_t max)
 #endif
 		/* a path cut short would name another file */
 		if (n < 0 || (size_t)n >= sizeof path || (uint32_t)n > max || stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+			continue;
+	CTIL_N(mem_copy_to)(ea, (const uint8_t *)path, (uint32_t)n);
+		return n;
+	}
+	return -1;
+}
+
+static int asset_dir_from_self(char *out, size_t size)
+{
+	char exe[4096];
+	const char *a0 = CTIL_N(argv) ? CTIL_N(argv)[0] : NULL;
+	const char *slash;
+	size_t dlen;
+	exe[0] = 0;
+#if defined(__FreeBSD__) || defined(__DragonFly__)
+	{
+		int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1};
+		size_t n = sizeof exe;
+		if (sysctl(mib, 4, exe, &n, NULL, 0) != 0)
+			exe[0] = 0;
+	}
+#elif defined(__linux__)
+	{
+		ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+		if (n > 0)
+			exe[n] = 0;
+	}
+#elif defined(__APPLE__)
+	{
+		uint32_t n = (uint32_t)sizeof exe;
+		char tmp[4096];
+		if (_NSGetExecutablePath(tmp, &n) == 0 && !realpath(tmp, exe))
+			snprintf(exe, sizeof exe, "%s", tmp);
+	}
+#endif
+	if (!exe[0] && a0 && *a0) {
+		if (strchr(a0, '/')) {
+			snprintf(exe, sizeof exe, "%s", a0);
+		} else {
+			const char *path = getenv("PATH");
+			if (path && *path) {
+				const char *p = path;
+				while (*p) {
+					const char *colon = strchr(p, ':');
+					size_t len = colon ? (size_t)(colon - p) : strlen(p);
+					if (len > 0 && len + 1 + strlen(a0) + 1 <= sizeof exe) {
+						char cand[4096];
+						snprintf(cand, sizeof cand, "%.*s/%s", (int)len, p, a0);
+						if (access(cand, X_OK) == 0) {
+							snprintf(exe, sizeof exe, "%s", cand);
+							break;
+						}
+					}
+					if (!colon)
+						break;
+					p = colon + 1;
+				}
+			}
+		}
+	}
+	slash = strrchr(exe, '/');
+	if (!slash)
+		return 0;
+	dlen = (size_t)(slash - exe);
+	if (dlen == 0) {
+		if (size < 2)
+			return 0;
+		out[0] = '/';
+		out[1] = 0;
+		return 1;
+	}
+	if (dlen >= size)
+		return 0;
+	memcpy(out, exe, dlen);
+	out[dlen] = 0;
+	return 1;
+}
+
+/* a build-tree or installed asset named by RLEN bytes at REL -> the resolved host path written at EA (at most
+ * MAX bytes) and its length, or -1 when no candidate exists. Checks next to the running binary, ScarletNX's data
+ * folder ($XDG_DATA_HOME/scarletnx, else ~/.local/share/scarletnx; ~/Library/Application Support/scarletnx on
+ * macOS), then REL itself against the current folder. */
+int32_t CTIL_N(host_asset_path)(uint32_t rel, uint32_t rlen, uint32_t ea, uint32_t max)
+{
+	char name[4096], dir[4096], path[4096];
+	const char *home = getenv("HOME"), *xdg = getenv("XDG_DATA_HOME");
+	struct stat st;
+	int has_dir, k;
+	if (rlen == 0 || !guest_string(rel, rlen, name, sizeof name))
+		return -1;
+	has_dir = asset_dir_from_self(dir, sizeof dir);
+	for (k = 0; k < 3; k++) {
+		int n = -1;
+		if (k == 0) {
+			if (has_dir)
+				n = snprintf(path, sizeof path, "%s%s%s", dir,
+					     dir[0] == '/' && dir[1] == 0 ? "" : "/", name);
+		} else if (k == 1) {
+#if defined(__APPLE__)
+			if (home && *home)
+				n = snprintf(path, sizeof path, "%s/Library/Application Support/scarletnx/%s", home,
+					     name);
+#else
+			if (xdg && xdg[0] == '/')
+				n = snprintf(path, sizeof path, "%s/scarletnx/%s", xdg, name);
+			else if (home && *home)
+				n = snprintf(path, sizeof path, "%s/.local/share/scarletnx/%s", home, name);
+#endif
+		} else {
+			n = snprintf(path, sizeof path, "%s", name);
+		}
+		/* a path cut short would name another file */
+		if (n <= 0 || (size_t)n >= sizeof path || (uint32_t)n > max || stat(path, &st) != 0 ||
+		    !S_ISREG(st.st_mode))
 			continue;
 		CTIL_N(mem_copy_to)(ea, (const uint8_t *)path, (uint32_t)n);
 		return n;

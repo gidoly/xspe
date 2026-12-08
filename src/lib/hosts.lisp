@@ -62,6 +62,16 @@
           ((null h) host-file-emfile)
           (t (setf (aref *ref-host-handles* h) data) h))))
 
+;; resolve the relative asset path named by RLEN bytes at REL beside the
+;; running binary, in ScarletNX's data folder or in the current folder -> its
+;; length written at EA (at most MAX bytes), or -1 when no candidate exists
+(defhost host-asset-path ((rel u32) (rlen u32) (ea u32) (max u32)) s32
+  (let ((name (ref-host-string rel rlen)))
+    (if (and (> rlen 0) (<= rlen max) (gethash name *ref-host-files*))
+        (progn (dotimes (i rlen) (mem-write 8 (+ ea i) (char-code (char name i))))
+               rlen)
+        -1)))
+
 ;; -> the size of the open file H in bytes
 (defhost host-file-size ((h u32)) s64
   (let ((data (ref-host-file h)))

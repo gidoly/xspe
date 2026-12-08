@@ -49,7 +49,7 @@ endif()
 set(ctr_out ${CMAKE_CURRENT_BINARY_DIR}/ctr)
 add_test(NAME ctr_programs
     COMMAND ${CMAKE_COMMAND} -DMC=${XSPE_LLVM_MC} -DOBJCOPY=${XSPE_LLVM_OBJCOPY} -DSRC=${ctr_t} -DOUT=${ctr_out}
-        "-DPROGS=svcinfo;socket;timeref;amtest;frdtest;unknown;mictest;irtest;camtest;applets;crotest;udstest;aptprep;aptclose;hidtest" -P ${ctr_t}/mk3dsx.cmake)
+        "-DPROGS=svcinfo;socket;timeref;amtest;frdtest;unknown;mictest;irtest;camtest;applets;crotest;udstest;aptprep;aptclose;hidtest;sharedfont" -P ${ctr_t}/mk3dsx.cmake)
 set_tests_properties(ctr_programs PROPERTIES FIXTURES_SETUP ctr_prog)
 add_test(NAME ctr_svc_info COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 30
     ${ctr_out}/svcinfo.3dsx)
@@ -635,3 +635,11 @@ set(ctr_hid
     "ctr: the program exited")
 string(JOIN "\n" ctr_hid_re ${ctr_hid})
 set_tests_properties(ctr_hid PROPERTIES FIXTURES_REQUIRED ctr_prog PASS_REGULAR_EXPRESSION "${ctr_hid_re}")
+# APT:GetSharedFont (src/sys/ctr/service/apt.lisp, font.lisp): resolves ctr/shared_font.romfs beside the binary
+# even when ctest runs kit from tests/ instead of the build root (#816)
+if(TARGET ctr_shared_font)
+    add_test(NAME ctr_shared_font COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
+        --frames 30 ${ctr_out}/sharedfont.3dsx)
+    set_tests_properties(ctr_shared_font PROPERTIES FIXTURES_REQUIRED ctr_prog PASS_REGULAR_EXPRESSION
+        "ctr: APT: the shared font at [0-9A-F]+, [0-9]+ bytes\n.*ctr: debug: sharedfont: GetSharedFont 00000000 [0-9A-F]+ 00000001")
+endif()

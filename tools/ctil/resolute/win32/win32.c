@@ -531,6 +531,51 @@ int32_t CTIL_N(host_file_open)(uint32_t path, uint32_t len)
 	return h;
 }
 
+int32_t CTIL_N(host_asset_path)(uint32_t rel, uint32_t rlen, uint32_t ea, uint32_t max)
+{
+	char name[4096], exe[4096], path[4096];
+	const char *local = getenv("LOCALAPPDATA"), *prof = getenv("USERPROFILE");
+	DWORD elen;
+	int k;
+	if (rlen == 0 || !guest_string(rel, rlen, name, sizeof name))
+		return -1;
+	elen = GetModuleFileNameA(NULL, exe, (DWORD)sizeof exe);
+	if (elen == 0 || elen >= sizeof exe)
+		exe[0] = 0;
+	else {
+		char *s1 = strrchr(exe, '\\'), *s2 = strrchr(exe, '/');
+		char *s = s1 && s2 ? (s1 > s2 ? s1 : s2) : (s1 ? s1 : s2);
+		if (s)
+			*s = 0;
+		else
+			exe[0] = 0;
+	}
+	for (k = 0; k < 3; k++) {
+		int n = -1;
+		DWORD attr;
+		if (k == 0) {
+			if (exe[0])
+				n = snprintf(path, sizeof path, "%s/%s", exe, name);
+		} else if (k == 1) {
+			if (local && *local)
+				n = snprintf(path, sizeof path, "%s/scarletnx/%s", local, name);
+			else if (prof && *prof)
+				n = snprintf(path, sizeof path, "%s/.local/share/scarletnx/%s", prof, name);
+		} else {
+			n = snprintf(path, sizeof path, "%s", name);
+		}
+		/* a path cut short would name another file */
+		if (n <= 0 || (size_t)n >= sizeof path || (uint32_t)n > max)
+			continue;
+		attr = GetFileAttributesA(path);
+		if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY))
+			continue;
+		CTIL_N(mem_copy_to)(ea, (const uint8_t *)path, (uint32_t)n);
+		return n;
+	}
+	return -1;
+}
+
 static HANDLE host_file_handle(uint32_t h)
 {
 	return h < HOST_FILE_MAX ? host_handles[h] : INVALID_HANDLE_VALUE;

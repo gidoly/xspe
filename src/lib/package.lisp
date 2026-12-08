@@ -24,7 +24,7 @@
     #:host-media-input #:host-media-width #:host-media-height #:host-media-image
     #:media-pixel-rgb #:media-pixel-grey #:host-media-components #:host-media-color #:media-color-other
     #:media-color-grey #:media-color-ycbcr #:media-color-rgb
-    #:host-file-open #:host-file-size #:host-file-read #:host-file-close #:host-write-bytes #:host-arg #:arg-file-load
+    #:host-file-open #:host-asset-path #:host-file-size #:host-file-read #:host-file-close #:host-write-bytes #:host-arg #:arg-file-load
     ;; pads and the audio sink (hosts.lisp)
     #:host-pad-state #:pad-map #:audio-put #:host-pad-axes #:host-pointer #:host-file-dirent #:host-audio-block #:host-audio-period
     #:*ref-audio-blocks* #:*ref-audio-periods* #:*ref-audio-sum*

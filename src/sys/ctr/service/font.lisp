@@ -122,10 +122,14 @@
 
 (defun font-load ()
   "the shared font's block made -> its object, 0 when there is none (said)"
-  (let* ((p (stage-alloc 1024)) (n (shared-font-path p)) (h (if (= n 0) -1 (host-file-open p n))))
-    (declare (type u32 p n) (type s32 h))
+  (let* ((p (stage-alloc 4096)) (n (shared-font-path p))
+         (m (if (= n 0) -1 (host-asset-path p n p 4096)))
+         (h (if (< m 0) -1 (host-file-open p (wrap 32 m)))))
+    (declare (type u32 p n) (type s32 m h))
     (if (< h 0)
-        (progn (say 0 "ctr: APT: the shared font stand-in is not in this build (cmake/ctr.cmake could not fetch it)")
+        (progn (if (= n 0)
+                   (say 0 "ctr: APT: the shared font stand-in is not in this build (cmake/ctr.cmake could not fetch it)")
+                   (say 0 "ctr: APT: ctr/shared_font.romfs was not found beside the binary, in ScarletNX's data folder or in the current folder"))
                0)
         (let* ((fsize (host-file-size h)) (f (stage-alloc (max 64 fsize))))
           (declare (type s64 fsize) (type u32 f))

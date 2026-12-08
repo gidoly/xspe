@@ -37,6 +37,7 @@ uint64_t CTIL_N(host_a32_counter)(void);
  * command line; the PS3 loader's (src/sys/ps3/loader/hosts.lisp): the
  * user's disc key and NPDRM licenses */
 int32_t CTIL_N(host_file_open)(uint32_t path, uint32_t len);
+int32_t CTIL_N(host_asset_path)(uint32_t rel, uint32_t rlen, uint32_t ea, uint32_t max);
 int64_t CTIL_N(host_file_size)(uint32_t h);
 int64_t CTIL_N(host_file_read)(uint32_t h, uint64_t off, uint32_t ea, uint32_t n);
 int32_t CTIL_N(host_file_close)(uint32_t h);
