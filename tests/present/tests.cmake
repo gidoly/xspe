@@ -132,6 +132,13 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
     set_tests_properties(present_viewgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endif()
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
+    # pipeline records and standalone replay (tools/ctil/resolute/vulkan/pipeline_record.*)
+    add_test(NAME present_pipeline_records
+        COMMAND ${CMAKE_COMMAND} -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t}
+            -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/pipeline_records -P ${present_t}/pipeline_records.cmake)
+    set_tests_properties(present_pipeline_records PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # the PS1 GPU's random command streams drawn by the exact compute rasterizer against its
     # reference rasterizer, VRAM compared (raster.lisp); a validation layer's message fails it
     add_test(NAME present_raster

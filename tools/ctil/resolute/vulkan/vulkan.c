@@ -9,11 +9,16 @@
  * device layer's device, present.c); core ones through the loader.
  * TODO: per-device dispatch tables for all of them.
  */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include <stdint.h>
 
 #include <vulkan/vulkan.h>
 
 #include "vulkan.h"
+#include "pipeline_record.h"
+#include "pipeline_record.inc"
 
 /* the device extension commands are looked up through (present.c sets it) */
 VkDevice CTIL_N(vk_device);
@@ -135,7 +140,12 @@ void CTIL_N(host_vk_cmd_draw_indexed)(uint64_t command_buffer, uint32_t index_co
 int32_t CTIL_N(host_vk_create_graphics_pipelines)(uint64_t device, uint64_t pipeline_cache,
 	uint32_t create_info_count, uint64_t p_create_infos, uint64_t p_allocator, uint64_t p_pipelines)
 {
-	return (int32_t)vkCreateGraphicsPipelines((VkDevice)(uintptr_t)device,
+	if (!g_pipeline_record.on && !g_pipeline_record.inner)
+		return (int32_t)vkCreateGraphicsPipelines((VkDevice)(uintptr_t)device,
+			(VkPipelineCache)(uintptr_t)pipeline_cache, create_info_count,
+			(const VkGraphicsPipelineCreateInfo *)(uintptr_t)p_create_infos,
+			(const VkAllocationCallbacks *)(uintptr_t)p_allocator, (VkPipeline *)(uintptr_t)p_pipelines);
+	return (int32_t)vk_record_graphics_pipelines((VkDevice)(uintptr_t)device,
 		(VkPipelineCache)(uintptr_t)pipeline_cache, create_info_count,
 		(const VkGraphicsPipelineCreateInfo *)(uintptr_t)p_create_infos,
 		(const VkAllocationCallbacks *)(uintptr_t)p_allocator, (VkPipeline *)(uintptr_t)p_pipelines);
@@ -152,34 +162,49 @@ void CTIL_N(host_vk_cmd_clear_attachments)(uint64_t command_buffer, uint32_t att
 int32_t CTIL_N(host_vk_create_shader_module)(uint64_t device, uint64_t p_create_info, uint64_t p_allocator,
 	uint64_t p_shader_module)
 {
-	return (int32_t)vkCreateShaderModule((VkDevice)(uintptr_t)device,
-		(const VkShaderModuleCreateInfo *)(uintptr_t)p_create_info,
-		(const VkAllocationCallbacks *)(uintptr_t)p_allocator, (VkShaderModule *)(uintptr_t)p_shader_module);
+	const VkShaderModuleCreateInfo *info = (const VkShaderModuleCreateInfo *)(uintptr_t)p_create_info;
+	VkShaderModule *out = (VkShaderModule *)(uintptr_t)p_shader_module;
+	VkResult r = vkCreateShaderModule((VkDevice)(uintptr_t)device, info,
+		(const VkAllocationCallbacks *)(uintptr_t)p_allocator, out);
+	if (r == VK_SUCCESS && g_pipeline_record.on)
+		vk_record_module_add(*out, info);
+	return (int32_t)r;
 }
 
 void CTIL_N(host_vk_destroy_shader_module)(uint64_t device, uint64_t shader_module, uint64_t p_allocator)
 {
-	vkDestroyShaderModule((VkDevice)(uintptr_t)device, (VkShaderModule)(uintptr_t)shader_module,
-		(const VkAllocationCallbacks *)(uintptr_t)p_allocator);
+	VkShaderModule m = (VkShaderModule)(uintptr_t)shader_module;
+	if (g_pipeline_record.on)
+		vk_record_module_drop(m);
+	vkDestroyShaderModule((VkDevice)(uintptr_t)device, m, (const VkAllocationCallbacks *)(uintptr_t)p_allocator);
 }
 
 void CTIL_N(host_vk_destroy_pipeline)(uint64_t device, uint64_t pipeline, uint64_t p_allocator)
 {
-	vkDestroyPipeline((VkDevice)(uintptr_t)device, (VkPipeline)(uintptr_t)pipeline,
-		(const VkAllocationCallbacks *)(uintptr_t)p_allocator);
+	VkPipeline p = (VkPipeline)(uintptr_t)pipeline;
+	if (g_pipeline_record.on)
+		vk_record_library_drop(p);
+	vkDestroyPipeline((VkDevice)(uintptr_t)device, p, (const VkAllocationCallbacks *)(uintptr_t)p_allocator);
 }
 
 int32_t CTIL_N(host_vk_create_sampler)(uint64_t device, uint64_t p_create_info, uint64_t p_allocator,
 	uint64_t p_sampler)
 {
-	return vkCreateSampler((VkDevice)(uintptr_t)device, (const VkSamplerCreateInfo *)(uintptr_t)p_create_info,
-		(const VkAllocationCallbacks *)(uintptr_t)p_allocator, (VkSampler *)(uintptr_t)p_sampler);
+	const VkSamplerCreateInfo *info = (const VkSamplerCreateInfo *)(uintptr_t)p_create_info;
+	VkSampler *out = (VkSampler *)(uintptr_t)p_sampler;
+	VkResult r = vkCreateSampler((VkDevice)(uintptr_t)device, info,
+		(const VkAllocationCallbacks *)(uintptr_t)p_allocator, out);
+	if (r == VK_SUCCESS && g_pipeline_record.on)
+		vk_record_sampler_add(*out, info);
+	return (int32_t)r;
 }
 
 void CTIL_N(host_vk_destroy_sampler)(uint64_t device, uint64_t sampler, uint64_t p_allocator)
 {
-	vkDestroySampler((VkDevice)(uintptr_t)device, (VkSampler)(uintptr_t)sampler,
-		(const VkAllocationCallbacks *)(uintptr_t)p_allocator);
+	VkSampler s = (VkSampler)(uintptr_t)sampler;
+	if (g_pipeline_record.on)
+		vk_record_sampler_drop(s);
+	vkDestroySampler((VkDevice)(uintptr_t)device, s, (const VkAllocationCallbacks *)(uintptr_t)p_allocator);
 }
 
 int32_t CTIL_N(host_vk_create_image_view)(uint64_t device, uint64_t p_create_info, uint64_t p_allocator,

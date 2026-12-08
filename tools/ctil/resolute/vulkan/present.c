@@ -63,6 +63,7 @@
 #include <vulkan/vulkan.h>
 
 #include "vulkan.h"
+#include "pipeline_record.h"
 #include "bans.h"
 #include "handover.h"       /* the frame handed to the thread that shows it in the window */
 #include "swapcopy.h"       /* swap_copy: guest bytes to host bytes, every n reversed */
@@ -935,6 +936,7 @@ static int make_device(void)
 		fail("vkCreateDevice", r);
 		return -1;
 	}
+	CTIL_N(vk_record_device)(P.pd, &di);
 	vkGetDeviceQueue(P.dev, P.family, 0, &P.queue);
 	CTIL_N(vk_device) = P.dev;
 	return 0;
@@ -1040,6 +1042,7 @@ static int make_texture_set_layout(void)
 	ci.pBindings = b;
 	if (vkCreateDescriptorSetLayout(P.dev, &ci, NULL, &P.tex_layout) != VK_SUCCESS)
 		return -1;
+	CTIL_N(vk_record_set_layout)(P.tex_layout, &ci);
 	if (!P.push_descriptor) {
 		VkDescriptorPoolSize ps[2];
 		VkDescriptorPoolCreateInfo pi;
@@ -1134,6 +1137,7 @@ static int make_program_set(void)
 	dl.pBindings = b;
 	if (vkCreateDescriptorSetLayout(P.dev, &dl, NULL, &P.prog_layout) != VK_SUCCESS)
 		return -1;
+	CTIL_N(vk_record_set_layout)(P.prog_layout, &dl);
 	ps[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 	ps[0].descriptorCount = 2;
 	ps[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
@@ -1277,6 +1281,7 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	if (P.window && CTIL_N(sdl3_surface)(P.inst, &P.surface))
 		return -2;
 #endif
+	CTIL_N(vk_record_start)(getenv(CTIL_ENV("VK_PIPELINE_RECORDS")));
 	if (make_device())
 		return -1;
 	memset(&pi, 0, sizeof pi);
@@ -1315,7 +1320,9 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 		sets[1] = P.prog_layout;            /* set 1: the programs' constants (src/present/program.lisp) */
 		li.setLayoutCount = 2;
 		li.pSetLayouts = sets;
-		vkCreatePipelineLayout(P.dev, &li, NULL, &P.layout);
+		if (vkCreatePipelineLayout(P.dev, &li, NULL, &P.layout) != VK_SUCCESS)
+			return -1;
+		CTIL_N(vk_record_pipeline_layout)(P.layout, &li);
 	}
 	if (make_buffer(WRITEBACK_SIZE, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &P.wb_buf, &P.wb_mem, &P.wb_ptr))
 		return -1;
@@ -1413,6 +1420,7 @@ void CTIL_N(host_vkp_close)(void)
 	}
 #endif
 	vkDestroyDevice(P.dev, NULL);
+	CTIL_N(vk_record_stop)();
 	CTIL_N(vk_device) = VK_NULL_HANDLE;
 #ifdef CTIL_HAVE_SDL3
 	if (P.window) {
@@ -2533,12 +2541,14 @@ int32_t CTIL_N(host_vkp_raster_open)(uint32_t width, uint32_t height, uint32_t b
 	dl.pBindings = b;
 	if (vkCreateDescriptorSetLayout(P.dev, &dl, NULL, &P.raster_set_layout) != VK_SUCCESS)
 		return -1;
+	CTIL_N(vk_record_set_layout)(P.raster_set_layout, &dl);
 	memset(&li, 0, sizeof li);
 	li.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 	li.setLayoutCount = 1;
 	li.pSetLayouts = &P.raster_set_layout;
 	if (vkCreatePipelineLayout(P.dev, &li, NULL, &P.raster_layout) != VK_SUCCESS)
 		return -1;
+	CTIL_N(vk_record_pipeline_layout)(P.raster_layout, &li);
 	vkGetPhysicalDeviceProperties(P.pd, &dp);
 	P.raster_data_range = P.up_chunk < dp.limits.maxStorageBufferRange ? P.up_chunk
 		: dp.limits.maxStorageBufferRange & ~3u;
@@ -2844,6 +2854,7 @@ static int make_compute_layout(void)
 	dl.pBindings = b;
 	if (vkCreateDescriptorSetLayout(P.dev, &dl, NULL, &P.comp_set_layout) != VK_SUCCESS)
 		return -1;
+	CTIL_N(vk_record_set_layout)(P.comp_set_layout, &dl);
 	sets[0] = P.comp_set_layout;
 	sets[1] = P.prog_layout;
 	memset(&li, 0, sizeof li);
@@ -2852,6 +2863,7 @@ static int make_compute_layout(void)
 	li.pSetLayouts = sets;
 	if (vkCreatePipelineLayout(P.dev, &li, NULL, &P.comp_layout) != VK_SUCCESS)
 		return -1;
+	CTIL_N(vk_record_pipeline_layout)(P.comp_layout, &li);
 	ps[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 	ps[0].descriptorCount = COMPUTE_SETS * TEXTURE_BINDINGS;
 	ps[1].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;

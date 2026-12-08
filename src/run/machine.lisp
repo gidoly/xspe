@@ -118,6 +118,7 @@
     '((:env "VK_DEVICE" "N" "the Vulkan physical device by index (default: the build's XSPE_VK_GPU in a device build, else the first discrete GPU)")
       (:env "VK_OFF" "KEYS" "Vulkan extensions and commands turned off, a comma list, as the driver table turns them off (default: none)")
       (:env "VK_UPLOAD_CHUNK" "MB" "the upload buffer in allocations of at most MB megabytes (default: the driver's limit)")
+      (:env "VK_PIPELINE_RECORDS" "DIR" "write each graphics pipeline's state and SPIR-V to DIR before driver creation, keeping failures for replay (default: off)")
       (:env "DX12_ADAPTER" "N" "a dx12 build: the DXGI adapter by index (default: the first hardware one that makes a Direct3D 12 device, else a software one)")
       (:env "DX12_OFF" "KEYS" "a dx12 build: features turned off, a comma list of names or 0x keys (default: none)")
       (:env "DX12_DEBUG" "0" "a dx12 build: 0, false or off turns the debug layer off (default: on where the SDK layers are installed)")
