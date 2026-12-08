@@ -1,0 +1,3 @@
+ok 31
+ctil: <src>/tests/eval/err_the_type.lisp:<line>: 1099511627776 is not of declared type (SIGNED-BYTE 32): (THE (SIGNED-BYTE 32) (EXPT 2 40))
+[exit 1]

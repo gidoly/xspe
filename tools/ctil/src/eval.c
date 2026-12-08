@@ -14,7 +14,7 @@ static L S_IF, S_PROGN, S_LET, S_LETX, S_SETQ, S_FLET, S_LABELS, S_MACROLET,
     S_THE, S_LOCALLY, S_EVAL_WHEN, S_MVB, S_MVL, S_MVPROG1, S_MVCALL,
     S_LOAD_TIME_VALUE, S_DEFUN_, S_DEFMACRO_, S_SYMBOL_MACROLET, S_SETF,
     S_BLOCK_MARK, S_TAG_MARK, S_MACRO_MARK, S_SPECIAL, S_FRAME_MARK, S_FRAME_FWD, S_MACRO_SITE, S_FN_SITE,
-    S_VAR_SITE, S_TYPE_SITE;
+    S_VAR_SITE, S_TYPE_SITE, S_TYPE, S_DEFTYPE, S_STRUCT_SLOTS, S_STRUCT_INCLUDE, S_STAR;
 
 int mv_set;
 L mv_list;
@@ -878,6 +878,316 @@ static L bind_ll(L ll, L args, L env, L fenv, int macro, L whole, L form)
 
 /* ---- apply ---------------------------------------------------------------- */
 
+static int eval_sym_is(L s, const char *name) { return SYMBOLP(s) && !strcmp(SYM_NAME(s), name); }
+
+static L eval_expand_type(L spec)
+{
+	int d;
+	for (d = 0; d < 64; d++) {
+		L name = CONSP(spec) ? CAR(spec) : spec;
+		L fn = SYMBOLP(name) ? plist_get(name, S_DEFTYPE) : NIL;
+		if (fn == NIL)
+			return spec;
+		if (SYMBOLP(spec) && KIND(fn) == K_FN && FN_PARAMS(fn) == NIL && CONSP(FN_BODY(fn)) &&
+		    CDR(FN_BODY(fn)) == NIL && CONSP(CAR(FN_BODY(fn))) && CAR(CAR(FN_BODY(fn))) == S_QUOTE) {
+			spec = car(CDR(CAR(FN_BODY(fn))));
+			continue;
+		}
+		spec = apply_fn(fn, CONSP(spec) ? CDR(spec) : NIL);
+	}
+	return spec;
+}
+
+static int int_range_ok(L val, L lo, L hi)
+{
+	iv v;
+	if (!INTP(val))
+		return 0;
+	v = INT_IV(val);
+	if (!eval_sym_is(lo, "*")) {
+		if (CONSP(lo)) {
+			if (!INTP(CAR(lo)) || iv_cmp(v, INT_IV(CAR(lo))) <= 0)
+				return 0;
+		} else if (!INTP(lo) || iv_cmp(v, INT_IV(lo)) < 0)
+			return 0;
+	}
+	if (!eval_sym_is(hi, "*")) {
+		if (CONSP(hi)) {
+			if (!INTP(CAR(hi)) || iv_cmp(v, INT_IV(CAR(hi))) >= 0)
+				return 0;
+		} else if (!INTP(hi) || iv_cmp(v, INT_IV(hi)) > 0)
+			return 0;
+	}
+	return 1;
+}
+
+static int val_has_type(L val, L spec, L form)
+{
+	L head, args;
+	const char *n;
+	if (spec == T)
+		return 1;
+	if (spec == NIL)
+		return 0;
+	spec = eval_expand_type(spec);
+	if (spec == T)
+		return 1;
+	if (spec == NIL)
+		return 0;
+	head = CONSP(spec) ? CAR(spec) : spec;
+	args = CONSP(spec) ? CDR(spec) : NIL;
+	if (!SYMBOLP(head))
+		ctil_error(form, "unknown type %s", print_to_string(spec, 1));
+	n = SYM_NAME(head);
+	if (!strcmp(n, "NULL"))
+		return val == NIL;
+	if (!strcmp(n, "SYMBOL"))
+		return SYMBOLP(val);
+	if (!strcmp(n, "KEYWORD"))
+		return is_keyword(val);
+	if (!strcmp(n, "BOOLEAN"))
+		return val == T || val == NIL;
+	if (!strcmp(n, "LIST"))
+		return LISTP(val);
+	if (!strcmp(n, "CONS"))
+		return CONSP(val);
+	if (!strcmp(n, "ATOM"))
+		return !CONSP(val);
+	if (!strcmp(n, "NUMBER") || !strcmp(n, "REAL"))
+		return INTP(val) || KIND(val) == K_FLT;
+	if (!strcmp(n, "INTEGER")) {
+		L lo = CONSP(args) ? CAR(args) : S_STAR;
+		L hi = (CONSP(args) && CONSP(CDR(args))) ? CAR(CDR(args)) : S_STAR;
+		return int_range_ok(val, lo, hi);
+	}
+	if (!strcmp(n, "FIXNUM"))
+		return INTP(val) && iv_length(INT_IV(val)) <= 62;
+	if (!strcmp(n, "BIT"))
+		return INTP(val) && !iv_negp(INT_IV(val)) && iv_length(INT_IV(val)) <= 1;
+	if (!strcmp(n, "UNSIGNED-BYTE")) {
+		iv v;
+		if (!INTP(val))
+			return 0;
+		v = INT_IV(val);
+		if (iv_negp(v))
+			return 0;
+		if (CONSP(args) && !eval_sym_is(CAR(args), "*")) {
+			L b = CAR(args);
+			int64_t bits;
+			if (!INTP(b) || !iv_fits_i64(INT_IV(b)))
+				ctil_error(form, "invalid UNSIGNED-BYTE width %s", print_to_string(b, 1));
+			bits = iv_to_i64(INT_IV(b));
+			if (bits < 0 || iv_length(v) > bits)
+				return 0;
+		}
+		return 1;
+	}
+	if (!strcmp(n, "SIGNED-BYTE")) {
+		if (!INTP(val))
+			return 0;
+		if (CONSP(args) && !eval_sym_is(CAR(args), "*")) {
+			L b = CAR(args);
+			int64_t bits;
+			if (!INTP(b) || !iv_fits_i64(INT_IV(b)))
+				ctil_error(form, "invalid SIGNED-BYTE width %s", print_to_string(b, 1));
+			bits = iv_to_i64(INT_IV(b));
+			if (bits <= 0 || iv_length(INT_IV(val)) > bits - 1)
+				return 0;
+		}
+		return 1;
+	}
+	if (!strcmp(n, "MOD")) {
+		L m = car(args);
+		iv v;
+		if (!INTP(val) || !INTP(m))
+			return 0;
+		v = INT_IV(val);
+		return !iv_negp(v) && iv_cmp(v, INT_IV(m)) < 0;
+	}
+	if (!strcmp(n, "FLOAT"))
+		return KIND(val) == K_FLT;
+	if (!strcmp(n, "SINGLE-FLOAT") || !strcmp(n, "SHORT-FLOAT"))
+		return KIND(val) == K_FLT && !FLT_DBL(val);
+	if (!strcmp(n, "DOUBLE-FLOAT") || !strcmp(n, "LONG-FLOAT"))
+		return KIND(val) == K_FLT && FLT_DBL(val);
+	if (!strcmp(n, "STRING") || !strcmp(n, "SIMPLE-STRING") || !strcmp(n, "BASE-STRING"))
+		return STRP(val);
+	if (!strcmp(n, "CHARACTER") || !strcmp(n, "BASE-CHAR") || !strcmp(n, "STANDARD-CHAR"))
+		return KIND(val) == K_CHR;
+	if (!strcmp(n, "FUNCTION") || !strcmp(n, "COMPILED-FUNCTION"))
+		return KIND(val) == K_FN || KIND(val) == K_PRIM;
+	if (!strcmp(n, "VECTOR") || !strcmp(n, "SIMPLE-VECTOR") || !strcmp(n, "ARRAY") || !strcmp(n, "SIMPLE-ARRAY"))
+		return KIND(val) == K_VEC || STRP(val);
+	if (!strcmp(n, "SEQUENCE"))
+		return LISTP(val) || KIND(val) == K_VEC || STRP(val);
+	if (!strcmp(n, "HASH-TABLE"))
+		return KIND(val) == K_HASH;
+	if (!strcmp(n, "OR")) {
+		for (; CONSP(args); args = CDR(args))
+			if (val_has_type(val, CAR(args), form))
+				return 1;
+		return 0;
+	}
+	if (!strcmp(n, "AND")) {
+		for (; CONSP(args); args = CDR(args))
+			if (!val_has_type(val, CAR(args), form))
+				return 0;
+		return 1;
+	}
+	if (!strcmp(n, "NOT"))
+		return !val_has_type(val, car(args), form);
+	if (!strcmp(n, "MEMBER")) {
+		for (; CONSP(args); args = CDR(args))
+			if (eql(val, CAR(args)))
+				return 1;
+		return 0;
+	}
+	if (!strcmp(n, "EQL"))
+		return eql(val, car(args));
+	if (!strcmp(n, "SATISFIES"))
+		return apply_fn(car(args), list1(val)) != NIL;
+	if (plist_get(head, S_STRUCT_SLOTS) != NIL) {
+		L t;
+		if (KIND(val) != K_STRUCT)
+			return 0;
+		for (t = STRUCT_TYPE(val); t != NIL; t = plist_get(t, S_STRUCT_INCLUDE))
+			if (t == head)
+				return 1;
+		return 0;
+	}
+	ctil_error(form, "unknown type %s", print_to_string(spec, 1));
+}
+
+static int non_type_decl_p(L h)
+{
+	const char *n;
+	if (!SYMBOLP(h))
+		return 1;
+	n = SYM_NAME(h);
+	return !strcmp(n, "IGNORE") || !strcmp(n, "IGNORABLE") || !strcmp(n, "OPTIMIZE") || !strcmp(n, "INLINE") ||
+	       !strcmp(n, "NOTINLINE") || !strcmp(n, "DYNAMIC-EXTENT") || !strcmp(n, "FTYPE") ||
+	       !strcmp(n, "SPECIAL") || !strcmp(n, "VALUES") || !strcmp(n, "DECLARATION");
+}
+
+static int find_bound_param(L var, L env, size_t save_sp, L *out)
+{
+	if (SYM_FLAGS(var) & SF_SPECIAL) {
+		size_t i;
+		for (i = save_sp; i < sp; i++)
+			if (spstack[i].sym == var) {
+				*out = SYM_VALUE(var);
+				return 1;
+			}
+		return 0;
+	}
+	if (CONSP(env) && CONSP(CAR(env)) && CAR(CAR(env)) == S_FRAME_MARK) {
+		L b = CAR(env), c;
+		for (c = CDR(b); c != b; c--)
+			if (CAR(c) == var) {
+				*out = CDR(c);
+				return 1;
+			}
+	}
+	return 0;
+}
+
+static L check_fn_param_types(L fn, L env, size_t save_sp, L call_form)
+{
+	L b = FN_BODY(fn);
+	int seen_doc = 0;
+	for (; CONSP(b); b = CDR(b)) {
+		L item = CAR(b);
+		if (CONSP(item) && CAR(item) == S_DECLARE) {
+			L s;
+			for (s = CDR(item); CONSP(s); s = CDR(s)) {
+				L spec = CAR(s), ty, vs;
+				if (!CONSP(spec))
+					continue;
+				if (CAR(spec) == S_TYPE) {
+					if (!CONSP(CDR(spec)))
+						continue;
+					ty = CAR(CDR(spec));
+					vs = CDR(CDR(spec));
+				} else if (non_type_decl_p(CAR(spec))) {
+					continue;
+				} else {
+					ty = CAR(spec);
+					vs = CDR(spec);
+				}
+				if (ty == T)
+					continue;
+				for (; CONSP(vs); vs = CDR(vs)) {
+					L var = CAR(vs), val = NIL;
+					if (!SYMBOLP(var) || !find_bound_param(var, env, save_sp, &val))
+						continue;
+					if (!val_has_type(val, ty, call_form)) {
+						char fn_buf[128], par_buf[128], val_buf[256], ty_buf[256];
+						L fn_nm = FN_NAME(fn);
+						snprintf(fn_buf, sizeof fn_buf, "%s",
+							 (fn_nm != ABSENT && fn_nm != NIL) ? print_to_string(fn_nm, 1)
+											   : "<lambda>");
+						snprintf(par_buf, sizeof par_buf, "%s", print_to_string(var, 1));
+						snprintf(val_buf, sizeof val_buf, "%s", print_to_string(val, 1));
+						snprintf(ty_buf, sizeof ty_buf, "%s", print_to_string(ty, 1));
+						ctil_error(call_form, "%s: parameter %s is %s, not of declared type %s",
+							   fn_buf, par_buf, val_buf, ty_buf);
+					}
+				}
+			}
+			continue;
+		}
+		if (STRP(item) && CDR(b) != NIL && !seen_doc) {
+			seen_doc = 1;
+			continue;
+		}
+		break;
+	}
+	return b;
+}
+
+static void check_the_value(L val, L ty, L form)
+{
+	if (!val_has_type(val, ty, form)) {
+		char val_buf[256], ty_buf[256];
+		snprintf(val_buf, sizeof val_buf, "%s", print_to_string(val, 1));
+		snprintf(ty_buf, sizeof ty_buf, "%s", print_to_string(ty, 1));
+		ctil_error(form, "%s is not of declared type %s", val_buf, ty_buf);
+	}
+}
+
+static void check_the_type(L r, int ms, L ml, L ty, L form)
+{
+	if (CONSP(ty) && eval_sym_is(CAR(ty), "VALUES")) {
+		L p = CDR(ty);
+		L vals = ms ? ml : estk_cons(r, NIL);
+		int opt = 0;
+		for (; CONSP(p); p = CDR(p)) {
+			L spec = CAR(p);
+			if (spec == S_OPTIONAL) {
+				opt = 1;
+				continue;
+			}
+			if (spec == S_REST) {
+				if (CONSP(CDR(p))) {
+					L rty = CAR(CDR(p));
+					for (; CONSP(vals); vals = CDR(vals))
+						check_the_value(CAR(vals), rty, form);
+				}
+				break;
+			}
+			if (spec == S_ALLOW_OTHER_KEYS)
+				continue;
+			if (!CONSP(vals) && opt)
+				break;
+			check_the_value(CONSP(vals) ? CAR(vals) : NIL, spec, form);
+			if (CONSP(vals))
+				vals = CDR(vals);
+		}
+		return;
+	}
+	check_the_value(r, ty, form);
+}
+
 static L cur_call_form = ABSENT;
 
 L apply_fn(L fn, L args)
@@ -914,13 +1224,14 @@ L apply_lisp(L fn, L args)
 	if (KIND(fn) == K_FN) {
 		size_t save_sp = sp;
 		L save_pkg = code_pkg, stk = estk_top;
-		L env, r;
+		L call_form = cur_call_form != ABSENT ? cur_call_form : fn;
+		L env, body, r;
 		int ms;
 		L ml;
 		code_pkg = FN_PKG(fn);
-		env = bind_ll(FN_PARAMS(fn), args, FN_ENV(fn), FN_FENV(fn), 0, NIL,
-			      cur_call_form != ABSENT ? cur_call_form : fn);
-		r = eval_body(parse_body(FN_BODY(fn), NULL, NULL), env, FN_FENV(fn));
+		env = bind_ll(FN_PARAMS(fn), args, FN_ENV(fn), FN_FENV(fn), 0, NIL, call_form);
+		body = check_fn_param_types(fn, env, save_sp, call_form);
+		r = eval_body(body, env, FN_FENV(fn));
 		ms = mv_set;
 		ml = mv_list;
 		unbind_to(save_sp);
@@ -1523,9 +1834,19 @@ L eval(L form, L env, L fenv)
 			r = eval_throw(form, env, fenv);
 		else if (op == S_UNWIND_PROTECT)
 			r = eval_unwind_protect(form, env, fenv);
-		else if (op == S_THE)
+		else if (op == S_THE) {
+			L ty = car(CDR(form)), stk;
+			int ms;
+			L ml;
 			r = eval(car(CDR(CDR(form))), env, fenv);
-		else if (op == S_LOCALLY)
+			ms = mv_set;
+			ml = mv_list;
+			stk = estk_top;
+			check_the_type(r, ms, ml, ty, form);
+			estk_release(stk);
+			mv_set = ms;
+			mv_list = ml;
+		} else if (op == S_LOCALLY)
 			r = eval_body(parse_body(CDR(form), NULL, NULL), env, fenv);
 		else if (op == S_EVAL_WHEN)
 			r = eval_body(CDR(CDR(form)), env, fenv);
@@ -1731,6 +2052,11 @@ void eval_init(void)
 	S_FN_SITE = make_symbol("FN-SITE");
 	S_VAR_SITE = make_symbol("VAR-SITE");
 	S_TYPE_SITE = make_symbol("TYPE-SITE");
+	S_TYPE = intern("TYPE");
+	S_DEFTYPE = intern("%DEFTYPE");
+	S_STRUCT_SLOTS = intern("%STRUCT-SLOTS");
+	S_STRUCT_INCLUDE = intern("%STRUCT-INCLUDE");
+	S_STAR = intern("*");
 	closed_env = cons(cons(S_FRAME_FWD, NIL), NIL);
 }
 
@@ -1856,6 +2182,11 @@ void eval_prims_init(void)
 	gc_root(&S_FN_SITE);
 	gc_root(&S_VAR_SITE);
 	gc_root(&S_TYPE_SITE);
+	gc_root(&S_TYPE);
+	gc_root(&S_DEFTYPE);
+	gc_root(&S_STRUCT_SLOTS);
+	gc_root(&S_STRUCT_INCLUDE);
+	gc_root(&S_STAR);
 	gc_root(&load_toplevel);
 	gc_root(&closed_env);
 	gc_root(&fv_cache);

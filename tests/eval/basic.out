@@ -90,4 +90,5 @@ return-from POS NEG
 (1 2 3)
 eval then return 7
 after removals 0 NIL
+typed 240 31 (-5 200)
 [exit 0]

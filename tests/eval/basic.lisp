@@ -116,3 +116,8 @@
 (let ((h (make-hash-table :test 'equal)))
   (dotimes (i 1000) (setf (gethash (list 'k i) h) i) (remhash (list 'k i) h))
   (format t "after removals ~A ~A~%" (hash-table-count h) (gethash (list 'k -1) h)))
+(defun typed-add (a b) (declare (type (signed-byte 32) a) (u8 b)) (+ a b))
+(format t "typed ~A ~A ~A~%"
+        (typed-add -10 250)
+        (the (unsigned-byte 5) 31)
+        (multiple-value-list (the (values (signed-byte 32) u8) (values -5 200))))

@@ -1,0 +1,3 @@
+ok 31
+ctil: <src>/tests/eval/err_param_type.lisp:<line>: CLAMP5: parameter X is 40, not of declared type (UNSIGNED-BYTE 5): (CLAMP5 40)
+[exit 1]
