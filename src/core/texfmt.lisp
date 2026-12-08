@@ -342,11 +342,12 @@
                       ((eql ch 1) :one)
                       ((eq a :codec)          ; a codec's channels are its decoded r g b a
                        (nth (position (symbol-name ch) '("R" "G" "B" "A") :test #'string=) '(:r :g :b :a)))
-                      (t (let* ((h (symbol-name (cdr (assoc (symbol-name ch) a :key #'symbol-name
-                                                                                :test #'string=))))
-                                (k (position h '("R" "G" "B" "A" "D" "S") :test #'string=)))
-                           (or (nth k '(:r :g :b :a :r :g))
-                               (error "host field ~A of ~A" h (tf-name host)))))))
+                      (t (let* ((pair (assoc (symbol-name ch) a :key #'symbol-name :test #'string=))
+                                (h (and pair (symbol-name (cdr pair))))
+                                (k (and h (position h '("R" "G" "B" "A" "D" "S") :test #'string=))))
+                           (if k
+                               (nth k '(:r :g :b :a :r :g))
+                               (error "host field ~A of ~A" (or h ch) (tf-name host)))))))
               (tf-channels guest))))
 
   ;;; ---- generated conversions -----------------------------------------------------------------------

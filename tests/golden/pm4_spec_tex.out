@@ -1,0 +1,7 @@
+gcn-bc1 dec 37 sw (3 4 5 6)
+gcn-bc2 dec 37 sw (3 4 5 6)
+gcn-bc3 dec 37 sw (3 4 5 6)
+gcn-bc4 dec 100 sw (3 1 1 2)
+gcn-bc5 dec 103 sw (3 4 1 2)
+gcn-bc7 dec 37 sw (3 4 5 6)
+[exit 0]

@@ -255,7 +255,8 @@
               (swizzle (member use '(:texture :shadow :depth)))
               (best nil) (best-cost 0))
           (dolist (h hosts best)
-            (let ((plan (texfmt-plan dec h :swizzle swizzle)))
+            (let ((plan (or (texfmt-plan dec h :swizzle nil)
+                            (and swizzle (texfmt-plan dec h :swizzle t)))))
               (when plan
                 (let ((c (+ (texfmt-cost plan)
                             (if (and (eq use :texture) (not (member :filter (getf (tf-props h) :features)))) 128 0))))

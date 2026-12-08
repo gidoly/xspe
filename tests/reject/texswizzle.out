@@ -1,0 +1,2 @@
+ctil: <src>/src/core/texfmt.lisp:<line>: host field X of REJECT-HOST: (ERROR "host field ~A of ~A" (OR H CH) (TF-NAME HOST))
+[exit 1]

@@ -26,14 +26,15 @@
 (in-package :isa.pm4)
 
 (defmacro define-gcn-formats (&rest rows)
-  "(name code dfmt (nfmt...) usage word... | :codec c :block b): the formats and GCN-TEXTURE-FORMAT"
+  "(name code dfmt (nfmt...) usage word... | :codec c :block b [:channels ch]): the formats and GCN-TEXTURE-FORMAT"
   `(progn
      ,@(mapcar (lambda (r)
                  (destructuring-bind (name code dfmt nfmts usage &rest spec) r
                    (declare (ignore dfmt nfmts))
                    (if (eq (car spec) :codec)
                        `(deftexfmt ,name (:code ,code :usage ,usage :codec ,(second spec) :block ,(fourth spec)
-                                          :channels (r g b a) :props (:endian :little)))
+                                          :channels ,(or (getf spec :channels) '(r g b a))
+                                          :props (:endian :little)))
                        `(deftexfmt ,name (:code ,code :usage ,usage :props (:endian :little)) ,@spec))))
                rows)
      (defun gcn-texture-format (dfmt nfmt)
@@ -54,7 +55,7 @@
        (case code
          ,@(loop for r in rows
                  collect `(,(second r) ,(if (eq (nth 5 r) :codec)
-                                            (third (nth 8 r))
+                                            (third (getf (nthcdr 5 r) :block))
                                             (/ (reduce #'+ (mapcar #'first (nthcdr 5 r))) 8))))
          (otherwise 4)))
      (defun gcn-format-block-side (code)
@@ -91,8 +92,8 @@
   (gcn-bc1 #x14012 35 (0) (:texture) :codec "BC1_RGBA" :block (4 4 8))
   (gcn-bc2 #x14013 36 (0) (:texture) :codec "BC2" :block (4 4 16))
   (gcn-bc3 #x14014 37 (0) (:texture) :codec "BC3" :block (4 4 16))
-  (gcn-bc4 #x14015 38 (0) (:texture) :codec "BC4" :block (4 4 8))
-  (gcn-bc5 #x14016 39 (0) (:texture) :codec "BC5" :block (4 4 16))
+  (gcn-bc4 #x14015 38 (0) (:texture) :codec "BC4" :block (4 4 8) :channels (r 0 0 1))
+  (gcn-bc5 #x14016 39 (0) (:texture) :codec "BC5" :block (4 4 16) :channels (r g 0 1))
   (gcn-bc7 #x14017 41 (0) (:texture) :codec "BC7" :block (4 4 16))
   ;; colour buffers only: COMP_SWAP ALT of 8_8_8_8 (B in the lowest byte); depth buffers (DB_Z_INFO)
   (gcn-8-8-8-8-bgra-unorm #x14018 255 (0) (:color :texture) (32 (a 8 unorm) (r 8 unorm) (g 8 unorm) (b 8 unorm)))
