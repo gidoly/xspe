@@ -966,7 +966,16 @@ they belong to.
   bump skipping checked at PR #3183 commit
   `7555bd74e83f2f271b5df1bd6207262af969d08d`: `src/nx/gpu/vk/addr_gens.c`
   and `src/nx/gpu/vk/addr_gens.h`, ported to `src/present/texcache.lisp`
-  and `src/present/progs.lisp`.) The Sail and the decode files that `tools/sailscaf`
+  and `src/present/progs.lisp`.) (Pipeline records and
+  standalone replay checked at PR #2995 commit
+  `513f12b2568731df91fc87ebf547132967f44a94`:
+  `src/nx/gpu/vk/pipeline_record.h`, `src/nx/gpu/vk/pipeline_record.c`,
+  `src/nx/gpu/vk/pipeline_record_format.inc`,
+  `src/nx/gpu/vk/pipeline_replay.c`, `tests/vk_pipeline_replay.c`, and
+  `tests/vulkan_pipeline_records.inc`, ported to
+  `tools/ctil/resolute/vulkan/pipeline_record*.{h,inc}`,
+  `pipeline_replay.c`, `tests/present/vk_replay.c`, and
+  `tests/present/pipeline_records.c`.) The Sail and the decode files that `tools/sailscaf`
   reads (docs/a64-from-sail.md): `src/common/cpu/aarch64/sail/a64.sail`
   (an extract of [SAILARM]), `nx.sail` (its EL0 fixups) and `a64.roots`;
   `src/nx/gpu/shader/sail/*.sail` with `sm53.roots` and `sm86.roots`;

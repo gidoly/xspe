@@ -1,4 +1,4 @@
-/* vk_replay.c - standalone CLI for replaying Vulkan pipeline records (from ScarletNX #2995).
+/* vk_replay.c - standalone CLI for replaying pipeline records ([SCARLETNX] tests/vk_pipeline_replay.c).
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright 2026 the ScarletNX contributors
  *

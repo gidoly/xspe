@@ -1,4 +1,4 @@
-/* pipeline_record_fs.h - cross-platform C99 filesystem and hash helpers for pipeline records.
+/* pipeline_record_fs.h - cross-platform C99 filesystem and hash helpers ([SCARLETNX] src/nx/gpu/vk/pipeline_record.c).
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright 2026 the ScarletNX contributors
  */

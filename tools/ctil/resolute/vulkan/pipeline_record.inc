@@ -1,4 +1,4 @@
-/* pipeline_record.inc - graphics pipeline recorder implementation (included by vulkan.c).
+/* pipeline_record.inc - graphics pipeline recorder ([SCARLETNX] src/nx/gpu/vk/pipeline_record.c, included by vulkan.c).
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright 2026 the ScarletNX contributors
  */

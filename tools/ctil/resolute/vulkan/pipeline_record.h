@@ -1,4 +1,4 @@
-/* pipeline_record.h - graphics pipeline records for replay (from ScarletNX #2995).
+/* pipeline_record.h - graphics pipeline records for replay ([SCARLETNX] src/nx/gpu/vk/pipeline_record.h).
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright 2026 the ScarletNX contributors
  *

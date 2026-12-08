@@ -1,4 +1,4 @@
-/* pipeline_record_format.inc - field/struct tables shared by pipeline recorder & replay.
+/* pipeline_record_format.inc - field/struct tables shared by recorder and replay ([SCARLETNX] src/nx/gpu/vk/pipeline_record_format.inc).
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright 2026 the ScarletNX contributors
  */

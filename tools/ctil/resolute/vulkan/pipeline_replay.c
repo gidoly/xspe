@@ -1,4 +1,4 @@
-/* pipeline_replay.c - standalone replay of a recorded graphics pipeline.
+/* pipeline_replay.c - standalone replay of a recorded graphics pipeline ([SCARLETNX] src/nx/gpu/vk/pipeline_replay.c).
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright 2026 the ScarletNX contributors
  */

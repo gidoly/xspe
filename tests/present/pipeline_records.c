@@ -1,4 +1,4 @@
-/* pipeline_records.c - test pipeline recording and standalone replay on the Vulkan resolute.
+/* pipeline_records.c - pipeline recording and standalone replay test ([SCARLETNX] tests/vulkan_pipeline_records.inc).
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright 2026 the ScarletNX contributors
  */

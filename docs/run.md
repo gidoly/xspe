@@ -386,7 +386,7 @@ page ("Each machine's page").
 | `KIT_VK_DEVICE` |  | the Vulkan physical device by index (default: the build's `XSPE_VK_GPU` in a device build, else the first discrete GPU) |
 | `KIT_VK_OFF` |  | keys turned off as the driver table (`tools/ctil/resolute/vulkan/bans.h`) turns them off, a comma list: an extension (`VK_KHR_push_descriptor`, `VK_KHR_dynamic_rendering_local_read`, `VK_EXT_depth_clip_control`, ...) or a command (`vkCmdPushDescriptorSet`); the planner takes another plan (a test of it; default: none) |
 | `KIT_VK_UPLOAD_CHUNK` |  | the upload buffer in allocations of at most this many MB (a test of the split; default: the driver's maximum allocation) |
-| `KIT_VK_PIPELINE_RECORDS` |  | folder that receives each graphics pipeline's state (`pipeline.txt`, `device.txt`, and `.spv` shaders) before driver creation, kept on driver error or crash for standalone replay (default: none) |
+| `KIT_VK_PIPELINE_RECORDS` |  | a folder that receives each graphics pipeline's state (`pipeline.txt`, `device.txt`, and `.spv` shaders) before driver creation, kept on driver error or crash for standalone replay (default: none) |
 | `KIT_DX12_ADAPTER` |  | a build with the dx12 resolute: the DXGI adapter by index (default: the first hardware one that makes a Direct3D 12 device, else a software one); a value that is not a number is refused, `invalid KIT_DX12_ADAPTER=<value>` |
 | `KIT_DX12_OFF` |  | a build with the dx12 resolute: features turned off, a comma list of names or of `0x` keys (default: none) |
 | `KIT_DX12_DEBUG` |  | a build with the dx12 resolute: `0`, `false` or `off` turns Direct3D 12's debug layer off (default: on where the SDK layers are installed) |
