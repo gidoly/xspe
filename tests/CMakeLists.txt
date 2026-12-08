@@ -212,6 +212,8 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
 endif()
 # a texel's canonical value written and read through a format, and the unsigned small floats (src/core/texfmt.lisp)
 xspe_eval_test(core_texstore ${XSPE_CORE} ${xspe_tests}/core/texstore.lisp)
+# host padding fields ("X", e.g. X8_D24) skipped in TEXFMT-CANDIDATES while depth D -> D still plans (src/core/texfmt.lisp)
+xspe_eval_test(core_texfmt_pad ${XSPE_CORE} ${xspe_tests}/core/texfmt_pad.lisp)
 # the build's switches as a model (cmake/switch.cmake, docs/design.md "Build switches")
 xspe_eval_test(core_build ${XSPE_CORE} ${xspe_tests}/core/build.lisp)
 # WORKER-MAP (src/core/worker.lisp) in 3 worker processes (tools/ctil/src/worker.c): the results in

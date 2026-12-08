@@ -229,13 +229,15 @@
     "the host fields that can hold guest field GNAME under TRANSFORM: ((h . inexact) ...)"
     (let ((g (texfmt-field guest gname)) (out nil))
       (dolist (h (texfmt-fields host) (nreverse out))
-        (if (eq transform :repack)
-            (let ((fit (texfmt-fits (second g) (third g) (second h) (third h))))
-              (when fit (push (cons (first h) (eq fit :inexact)) out)))
-            (when (and (= (second g) (second h))
-                       (string= (texfmt-kind-name (third g)) (texfmt-kind-name (third h)))
-                       (texfmt-same-bits-p guest gname host (first h) transform))
-              (push (cons (first h) nil) out))))))
+        ;; Padding fields ("X", e.g. X8_D24) hold no addressable channel and cannot satisfy guest components.
+        (unless (string= (symbol-name (first h)) "X")
+          (if (eq transform :repack)
+              (let ((fit (texfmt-fits (second g) (third g) (second h) (third h))))
+                (when fit (push (cons (first h) (eq fit :inexact)) out)))
+              (when (and (= (second g) (second h))
+                         (string= (texfmt-kind-name (third g)) (texfmt-kind-name (third h)))
+                         (texfmt-same-bits-p guest gname host (first h) transform))
+                (push (cons (first h) nil) out)))))))
 
   (defun texfmt-plan-1 (guest host transform swizzle)
     "the plan of GUEST on HOST with TRANSFORM (:copy, (:swap n) or :repack), or nil"

@@ -1,0 +1,4 @@
+g8r24 on x8d24: nil
+g8r24 selected: TEST-HOST-RG32F :REPACK swizzle (:G :R :ZERO :ONE)
+d24 on x8d24: TEST-HOST-X8D24 :COPY swizzle (:ZERO :ZERO :ZERO :ONE)
+[exit 0]
