@@ -44,11 +44,19 @@ the most the pool leaves, 3266 MiB: 0 1100000000
 a heap page locked: the heap may not shrink: D401 0
 0, the page RW again: 0 1100000000
   the heap region free: 0 8008000 7FF7FF8000 0 0 0
-nx: the memory map has 255 blocks of its 256 (a limit of xspe, not of the console): a change of 1000 bytes at 11000F6000 needs 2 more, OutOfResource
+200 alternating guard pages (>400 blocks): all succeed: 0
+  more than 256 blocks active: T
+  nn alloc window map at +alloc-lo+ (past 256 blocks): 1
+  SetMemoryAttribute inside the alloc window: 0
+  nn alloc window growth map (#828 pattern): 1
+  alloc window attribute cleared: 0
+  restored to one heap block: 0 1100000000 400000 5 0 3
+  heap freed: 0 1100000000
+nx: the memory map has 8191 blocks of its 8192 (a limit of xspe, not of the console): a change of 1000 bytes at 1101FF6000 needs 2 more, OutOfResource
 every other heap page R until the table is full: the refusal, OutOfResource: CE01
-  the table then: no more than 256 blocks, and no room for 2 more: T T
+  the table then: no more than VM-MAX blocks, and no room for 2 more: T T
   the changes that fitted, 2 blocks each: T
-the pages RW again: the heap one block: 0 1100000000 400000 5 0 3
+the pages RW again: the heap one block: 0 1100000000 2000000 5 0 3
 0: 0 1100000000
 nx: [program] a line
 OutputDebugString of a buffer of 16 bytes: "a line", a newline, a NUL, then more: 0

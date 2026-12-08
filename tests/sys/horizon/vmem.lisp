@@ -109,19 +109,38 @@
 (check "0, the page RW again" (progn (call #'svc-set-memory-permission #x1100000000 #x1000 3) (heap 0))
        '(0 #x1100000000))
 (check "  the heap region free" (query #x1100000000) (list 0 #x08008000 (- (ash 1 39) #x08008000) 0 0 0))
-;; the table's limit, 256 blocks (xspe's, vmem.lisp's VM-MAX): every other page of a heap of 4 MiB read-only, each
-;; change 2 blocks more, until one does not fit: OutOfResource, the table unchanged, and the log names the limit
+;; more than 256 blocks (#828): 200 alternating guard pages in a 4 MiB heap (>400 blocks) and an nn allocator
+;; mapping past +alloc-lo+ with an attribute split must all succeed without OutOfResource
 (heap #x400000)
+(let ((ok 0))
+  (loop for p from 0 below 400 by 2
+        while (= ok 0)
+        do (setq ok (call #'svc-set-memory-permission (+ #x1100000000 (* p #x1000)) #x1000 0)))
+  (check "200 alternating guard pages (>400 blocks): all succeed" ok 0)
+  (check "  more than 256 blocks active" (> *vm-count* 256) t))
+(check "  nn alloc window map at +alloc-lo+ (past 256 blocks)" (vm-alloc-map +alloc-lo+ #x20000) 1)
+(check "  SetMemoryAttribute inside the alloc window"
+       (call #'svc-set-memory-attribute (+ +alloc-lo+ #x4000) #x1000 8 8) 0)
+(check "  nn alloc window growth map (#828 pattern)" (vm-alloc-map (+ +alloc-lo+ #x20000) #x1000) 1)
+(check "  alloc window attribute cleared"
+       (call #'svc-set-memory-attribute (+ +alloc-lo+ #x4000) #x1000 8 0) 0)
+(vm-change +alloc-lo+ #x21000 7 ms-free perm-none ma-all 0)
+(loop for p from 398 downto 0 by 2 do (call #'svc-set-memory-permission (+ #x1100000000 (* p #x1000)) #x1000 3))
+(check "  restored to one heap block" (query #x1100001000) '(0 #x1100000000 #x400000 5 0 3))
+(check "  heap freed" (heap 0) '(0 #x1100000000))
+;; the table's limit, VM-MAX blocks (xspe's, vmem.lisp's VM-MAX): every other page of a heap read-only, each
+;; change 2 blocks more, until one does not fit: OutOfResource, the table unchanged, and the log names the limit
+(heap (* vm-max #x1000))
 (let ((n 0) (r 0))
-  (loop for p from 0 below 1024 by 2
+  (loop for p from 0 below vm-max by 2
         do (setq r (call #'svc-set-memory-permission (+ #x1100000000 (* p #x1000)) #x1000 1))
         until (/= r 0) do (incf n))
   (check "every other heap page R until the table is full: the refusal, OutOfResource" r #xCE01)
-  (check "  the table then: no more than 256 blocks, and no room for 2 more"
-         (list (<= *vm-count* 256) (> (+ *vm-count* 2) 256)) '(t t))
-  (check "  the changes that fitted, 2 blocks each" (<= (- 256 (* 2 n)) *vm-count*) t))
-(loop for p from 0 below 1024 by 2 do (call #'svc-set-memory-permission (+ #x1100000000 (* p #x1000)) #x1000 3))
-(check "the pages RW again: the heap one block" (query #x1100001000) '(0 #x1100000000 #x400000 5 0 3))
+  (check "  the table then: no more than VM-MAX blocks, and no room for 2 more"
+         (list (<= *vm-count* vm-max) (> (+ *vm-count* 2) vm-max)) '(t t))
+  (check "  the changes that fitted, 2 blocks each" (<= (- vm-max (* 2 n)) *vm-count*) t))
+(loop for p from (- vm-max 2) downto 0 by 2 do (call #'svc-set-memory-permission (+ #x1100000000 (* p #x1000)) #x1000 3))
+(check "the pages RW again: the heap one block" (query #x1100001000) (list 0 #x1100000000 (* vm-max #x1000) 5 0 3))
 (check "0" (heap 0) '(0 #x1100000000))
 ;; OutputDebugString ([SCARLETNX] svc.c, output_debug_string): Success, and the text in the log up to its NUL, with
 ;; no newline at its end; a string past the mapped memory is cut where the memory ends

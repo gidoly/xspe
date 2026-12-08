@@ -18,7 +18,7 @@
 ;;;; (MemoryAttribute). A block ends where the next starts, the last at the
 ;;;; end of the space; from there up QueryMemory says one block that is
 ;;;; inaccessible, as the console does. Equal neighbours merge. The table
-;;;; has VM-MAX (256) blocks, a limit of xspe, not of the console: a change
+;;;; has VM-MAX (8192) blocks, a limit of xspe, not of the console: a change
 ;;;; that would need more answers OutOfResource, as the console does when
 ;;;; its block slab is empty, and the log says the limit and the change
 ;;;; (the first time in a run).
@@ -155,21 +155,24 @@
 
 ;;; ---- the map -----------------------------------------------------------------------------------
 
-(defconstant vm-max 256)
+(defconstant vm-max 8192)
 ;; what vm-change changes: the state, the permission, the attributes of a mask
 (defconstant vm-set-state 1)
 (defconstant vm-set-perm 2)
 (defconstant vm-set-attr 4)
 
-(declaim (type (simple-array (unsigned-byte 64) (256)) *vm-addr*)
-         (type (simple-array (unsigned-byte 32) (256)) *vm-state*)
-         (type (simple-array (unsigned-byte 8) (256)) *vm-perm* *vm-attr*)
-         (type (unsigned-byte 32) *vm-count* *vm-said-full*)
-         (type (unsigned-byte 64) *vm-code* *vm-stack* *vm-heap* *vm-phys*))
-(defparameter *vm-addr* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *vm-state* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *vm-perm* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *vm-attr* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defmacro def-vm-table ()
+  `(progn
+     (declaim (type (simple-array (unsigned-byte 64) (,vm-max)) *vm-addr*)
+              (type (simple-array (unsigned-byte 32) (,vm-max)) *vm-state*)
+              (type (simple-array (unsigned-byte 8) (,vm-max)) *vm-perm* *vm-attr*)
+              (type (unsigned-byte 32) *vm-count* *vm-said-full*)
+              (type (unsigned-byte 64) *vm-code* *vm-stack* *vm-heap* *vm-phys*))
+     (defparameter *vm-addr* (make-array ,vm-max :element-type '(unsigned-byte 64) :initial-element 0))
+     (defparameter *vm-state* (make-array ,vm-max :element-type '(unsigned-byte 32) :initial-element 0))
+     (defparameter *vm-perm* (make-array ,vm-max :element-type '(unsigned-byte 8) :initial-element 0))
+     (defparameter *vm-attr* (make-array ,vm-max :element-type '(unsigned-byte 8) :initial-element 0))))
+(def-vm-table)
 (defparameter *vm-count* 1)
 (defparameter *vm-said-full* 0)  ; 1 once the log says that the table is full
 (defparameter *vm-code* 0)       ; the account: the modules' bytes
@@ -191,10 +194,15 @@
 (defun vm-index (a)
   "the block that holds A, an address of the space"
   (declare (type (unsigned-byte 64) a))
-  (let ((i 0))
-    (declare (type (unsigned-byte 32) i))
-    (loop while (and (< (+ i 1) *vm-count*) (<= (aref *vm-addr* (+ i 1)) a)) do (setq i (+ i 1)))
-    i))
+  (let ((lo 0) (hi *vm-count*))
+    (declare (type (unsigned-byte 32) lo hi))
+    (loop while (< (+ lo 1) hi) do
+      (let ((mid (ash (+ lo hi) -1)))
+        (declare (type (unsigned-byte 32) mid))
+        (if (<= (aref *vm-addr* mid) a)
+            (setq lo mid)
+            (setq hi mid))))
+    lo))
 
 (defun vm-in-space (a size)
   (declare (type (unsigned-byte 64) a size))
@@ -214,18 +222,34 @@
       (setq *vm-count* (+ *vm-count* 1)))
     nil))
 
+(defun vm-merge-range (from to)
+  "each block in [FROM, TO) that equals the one before it joins it"
+  (declare (type (unsigned-byte 32) from to))
+  (when (< (+ from 1) to)
+    (let ((k from))
+      (declare (type (unsigned-byte 32) k))
+      (loop for i from (+ from 1) below to do
+        (unless (and (= (aref *vm-state* i) (aref *vm-state* k))
+                     (= (aref *vm-perm* i) (aref *vm-perm* k))
+                     (= (aref *vm-attr* i) (aref *vm-attr* k)))
+          (setq k (+ k 1))
+          (when (/= k i)
+            (setf (aref *vm-addr* k) (aref *vm-addr* i) (aref *vm-state* k) (aref *vm-state* i)
+                  (aref *vm-perm* k) (aref *vm-perm* i) (aref *vm-attr* k) (aref *vm-attr* i)))))
+      (let ((shift (- (- to 1) k)))
+        (declare (type (unsigned-byte 32) shift))
+        (when (> shift 0)
+          (loop for j from to below *vm-count* do
+            (let ((dst (- j shift)))
+              (declare (type (unsigned-byte 32) dst))
+              (setf (aref *vm-addr* dst) (aref *vm-addr* j) (aref *vm-state* dst) (aref *vm-state* j)
+                    (aref *vm-perm* dst) (aref *vm-perm* j) (aref *vm-attr* dst) (aref *vm-attr* j))))
+          (setq *vm-count* (- *vm-count* shift))))))
+  nil)
+
 (defun vm-merge ()
   "each block that equals the one before it joins it"
-  (let ((k 0))
-    (declare (type (unsigned-byte 32) k))
-    (dotimes (i *vm-count*)
-      (unless (and (> i 0) (= (aref *vm-state* i) (aref *vm-state* k)) (= (aref *vm-perm* i) (aref *vm-perm* k))
-                   (= (aref *vm-attr* i) (aref *vm-attr* k)))
-        (when (> i 0) (setq k (+ k 1)))
-        (setf (aref *vm-addr* k) (aref *vm-addr* i) (aref *vm-state* k) (aref *vm-state* i)
-              (aref *vm-perm* k) (aref *vm-perm* i) (aref *vm-attr* k) (aref *vm-attr* i))))
-    (setq *vm-count* (+ k 1))
-    nil))
+  (vm-merge-range 0 *vm-count*))
 
 (defun vm-change (a size what state perm mask attr)
   "the blocks of [A, A + SIZE), a range of the space: their state STATE, their permission PERM, their
@@ -246,16 +270,16 @@
       (progn
         (vm-split a)
         (when (< end +as-end+) (vm-split end))
-        (let ((i (vm-index a)))
-          (declare (type (unsigned-byte 32) i))
+        (let* ((i0 (vm-index a)) (i i0))
+          (declare (type (unsigned-byte 32) i0 i))
           (loop while (and (< i *vm-count*) (< (aref *vm-addr* i) end)) do
             (when (logbitp 0 what) (setf (aref *vm-state* i) state))
             (when (logbitp 1 what) (setf (aref *vm-perm* i) perm))
             (when (logbitp 2 what)
               (setf (aref *vm-attr* i) (logior (logand (aref *vm-attr* i) (logand (lognot mask) ma-all))
                                                (logand attr mask))))
-            (setq i (+ i 1))))
-        (vm-merge)
+            (setq i (+ i 1)))
+          (vm-merge-range (if (> i0 0) (- i0 1) 0) (if (< i *vm-count*) (+ i 1) *vm-count*)))
         1))))
 
 (defun vm-range-ok (a size state flag perm mask attr)
