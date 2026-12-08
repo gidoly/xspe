@@ -143,7 +143,10 @@ cross-checks, with the label `oracle`:
   that does not exist stops configure, naming the variable and its value. Nothing is
   skipped at run time for a missing input.
 * **Vulkan** (`vk_layout`, `vk_resolute`, `present_gpu`, `present_sdl3`)
-  run where the headers, the library or a device are found.
+  run where the headers, the library or a device are found. Tests whose
+  output checks float-to-UNORM8 pixel probes pass `-DUNORM_TOL=1` to
+  `tests/present/gpu.cmake`, allowing interior `+-1` channel rounding while
+  keeping counts, buffer words and `00`/`FF` bounds exact (`present_unorm_check`).
 * **ROCm** (`rdna_hsa`, `rdna_sem_gpu`, `isel_sm53rdna_gpu`, `rdna_kit_gpu`): the ROCm host's kernels run through
   ROCm's HSA runtime (the hsa resolute, `tools/ctil/resolute/hsa`, which opens it with `dlopen`: under
   `tests/isel/hsarun.c`, and under a lowered kit in `rdna_kit_gpu`) from `-DXSPE_ROCM_DIR=<prefix>` (with
