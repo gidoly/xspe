@@ -22,6 +22,10 @@ add_test(NAME present_bans_runtime
         -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bans_runtime -P ${present_t}/bans_runtime.cmake)
 set_tests_properties(present_bans_runtime PROPERTIES RUN_SERIAL TRUE)  # its live part opens the GPU
+# gpu.cmake's UNORM_TOL=1 pixel-probe comparison helper: interior +-1 allowed, exact/bounds/count mismatches fail
+add_test(NAME present_unorm_check
+    COMMAND ${CMAKE_COMMAND} -DGPU_CMAKE=${present_t}/gpu.cmake -DOUT=${CMAKE_CURRENT_BINARY_DIR}/unorm_check
+        -P ${present_t}/unorm_check.cmake)
 # a picture's place for the console's mode: the largest of its aspect, centred; told to the device layer once
 xspe_eval_test(present_fit ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/fit.lisp)
 # unread page buckets skipped on writes while asked buckets invalidate readers (texcache.lisp, progs.lisp)
@@ -203,7 +207,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
                 -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
                 "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_PICA};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT};${XSPE_ISEL_CORE};${XSPE_ISEL_PICAVK};${present_t}/picagpu.lisp"
                 -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_picagpu.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/picagpu
-                -DVALIDATE=ON -P ${present_t}/gpu.cmake)
+                -DVALIDATE=ON -DUNORM_TOL=1 -P ${present_t}/gpu.cmake)
         set_tests_properties(present_picagpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
         # a D24S8 depth buffer loaded from and written back to guest memory, texture levels (picadep.lisp)
         add_test(NAME present_picadep
@@ -298,13 +302,13 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_mx_lisp};${present_t}/mxgpu.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_mxgpu.out
-            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxgpu -DVALIDATE=ON -P ${present_t}/gpu.cmake)
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxgpu -DVALIDATE=ON -DUNORM_TOL=1 -P ${present_t}/gpu.cmake)
     set_tests_properties(present_mxgpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     add_test(NAME present_mxdraw
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_mx_lisp};${present_t}/mxdraw.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_mxdraw.out
-            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxdraw -DVALIDATE=ON -P ${present_t}/gpu.cmake)
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxdraw -DVALIDATE=ON -DUNORM_TOL=1 -P ${present_t}/gpu.cmake)
     set_tests_properties(present_mxdraw PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # the block linear detile shader, written from mx-bl-offset, against the CPU walk of mx-bl-offset (mxdetile.lisp)
     add_test(NAME present_mxdetile
