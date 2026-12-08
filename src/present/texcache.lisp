@@ -16,8 +16,9 @@
 ;;;;             used, the next in turn is taken (round robin): its host image
 ;;;;             is given back to the caller to free (*TEXCACHE-EVICTED*)
 ;;;;   valid     an entry holds the write serial of its upload. A write over
-;;;;             guest memory (TEXCACHE-WROTE address bytes) gives the write
-;;;;             serial to each page bucket it covers: +TEXCACHE-BUCKETS+
+;;;;             guest memory (TEXCACHE-WROTE address bytes) gives a new write
+;;;;             serial to each page bucket it covers that a reader asked for
+;;;;             (the asked flag, below): +TEXCACHE-BUCKETS+
 ;;;;             buckets of 4 KiB pages, hashed by the page's number (pages
 ;;;;             that share a bucket make each other invalid: never a stale
 ;;;;             copy, at worst an upload too many). An entry is invalid when
