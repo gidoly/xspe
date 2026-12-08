@@ -25,6 +25,10 @@ if(XSPE_VULKAN_INCLUDE)
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DVKINC=${XSPE_VULKAN_INCLUDE} "-DINPUT=${XSPE_CORE};${XSPE_VK};${vk_dir}/layout.lisp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vklayout -P ${vk_dir}/layout.cmake)
+    add_test(NAME vk_layout_check
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${XSPE_CC_ARG}
+            -DVKINC=${XSPE_VULKAN_INCLUDE} "-DINPUT=${XSPE_CORE};${XSPE_VK};${vk_dir}/layout.lisp"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/vklayoutchk -P ${vk_dir}/layoutchk.cmake)
 endif()
 
 # a GPU's chip, family and cost model (src/isa/vk/gpus.lisp) on the cases cost_auto gives cmake/costauto.cmake
