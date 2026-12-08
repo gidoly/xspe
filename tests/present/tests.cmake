@@ -12,6 +12,19 @@ add_test(NAME present_swapcopy
 add_test(NAME present_bans
     COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t}
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present -P ${present_t}/bans.cmake)
+# configure-time bans checked at run time against stand-in devices (and present.c on a live GPU when Vulkan exists)
+if(WIN32)
+    find_library(XSPE_VULKAN_LIB NAMES vulkan-1 vulkan HINTS "$ENV{VULKAN_SDK}/Lib")
+else()
+    find_library(XSPE_VULKAN_LIB vulkan)
+endif()
+add_test(NAME present_bans_runtime
+    COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX} -DSRC=${PROJECT_SOURCE_DIR}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t} -DGEN=${XSPE_GEN_DIR}
+        -DSPEC=${PROJECT_SOURCE_DIR}/src/isa/vk/gen/limits.lisp -DAPI=1.3
+        -DVKDEVICE=${PROJECT_SOURCE_DIR}/cmake/vkdevice.cmake -DBANS=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan/bans.h
+        -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bans_runtime -P ${present_t}/bans_runtime.cmake)
 # a picture's place for the console's mode: the largest of its aspect, centred; told to the device layer once
 xspe_eval_test(present_fit ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/fit.lisp)
 # the RSX frame tests load the PS3 machine's Vulkan glue (src/sys/ps3/present.lisp): in a PS3 build only; src/lib

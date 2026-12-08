@@ -1,0 +1,152 @@
+/* bans_runtime.c - runtime check of configure-time driver bans (bans.h + vklimits.h) against stand-in devices.
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef BANS_RUNTIME_LIVE
+#include "ctilrt.h"
+#include "vulkan.h"
+
+void CTIL_N(main)(void)
+{
+	if (CTIL_N(host_vkp_open)(64, 64, 0) != 0) {
+		fprintf(stderr, "SKIP: no Vulkan device\n");
+		return;
+	}
+	CTIL_N(host_vkp_close)();
+}
+#else
+#include "bans.h"
+#include "vklimits.h"
+
+static unsigned failures;
+
+#define CHECK(c, what)                                                                                                 \
+	do {                                                                                                           \
+		if (!(c)) {                                                                                            \
+			failures++;                                                                                    \
+			printf("FAIL %s\n", what);                                                                     \
+		}                                                                                                      \
+	} while (0)
+
+#define VMAKE(a, b, c) ((uint32_t)(a) << 22 | (uint32_t)(b) << 12 | (uint32_t)(c))
+#define VNV(a, b, c) ((uint32_t)(a) << 22 | (uint32_t)(b) << 14 | (uint32_t)(c) << 6)
+
+static void run_case(const char *label, const struct vk_ban_build *b, const char *drv_name, uint32_t drv_ver,
+	const char *sys, uint32_t vid, uint32_t did, const char *tmp_path, unsigned want_n, const char *const *need,
+	unsigned n_need)
+{
+	struct vk_ban_runtime rt;
+	char buf[4096];
+	FILE *f;
+	size_t nr;
+	unsigned got_n, i;
+
+	memset(&rt, 0, sizeof rt);
+	rt.dev.driver_id = vk_ban_driver_id(drv_name);
+	rt.dev.driver_version = drv_ver;
+	rt.dev.system = sys;
+	rt.vendor_id = vid;
+	rt.device_id = did;
+	rt.driver_name = drv_name;
+
+	f = fopen(tmp_path, "w");
+	CHECK(f != NULL, label);
+	if (!f)
+		return;
+	got_n = vk_bans_check(b, &rt, f);
+	fclose(f);
+
+	f = fopen(tmp_path, "r");
+	CHECK(f != NULL, label);
+	nr = f ? fread(buf, 1, sizeof buf - 1, f) : 0;
+	if (f)
+		fclose(f);
+	buf[nr] = 0;
+
+	if (got_n != want_n) {
+		failures++;
+		printf("FAIL %s: expected %u mismatches, got %u:\n%s\n", label, want_n, got_n, buf);
+	}
+	if (want_n == 0 && nr != 0) {
+		failures++;
+		printf("FAIL %s: expected empty output, got:\n%s\n", label, buf);
+	}
+	for (i = 0; i < n_need; i++) {
+		if (!strstr(buf, need[i])) {
+			failures++;
+			printf("FAIL %s: output missing \"%s\":\n%s\n", label, need[i], buf);
+		}
+	}
+}
+
+int main(int argc, char **argv)
+{
+#if KIT_VK_BAN_CFG_COUNT > 0
+	static const char *const cfg_keys[] = { KIT_VK_BAN_CFG_KEYS };
+#else
+	static const char *const *const cfg_keys = NULL;
+#endif
+#if KIT_VK_BAN_APPLIED_COUNT > 0
+	static const char *const applied_keys[] = { KIT_VK_BAN_APPLIED_KEYS };
+#else
+	static const char *const *const applied_keys = NULL;
+#endif
+	struct vk_ban_build b;
+	const char *tmp = argc > 1 ? argv[1] : "bans_runtime_tmp.txt";
+
+	b.driver_id = KIT_VK_BAN_BUILD_DRIVER_ID;
+	b.driver_version = KIT_VK_BAN_BUILD_DRIVER_VERSION;
+	b.vendor_id = KIT_VK_BAN_BUILD_VENDOR_ID;
+	b.device_id = KIT_VK_BAN_BUILD_DEVICE_ID;
+	b.driver_name = KIT_VK_BAN_BUILD_DRIVER_NAME;
+	b.version_text = KIT_VK_BAN_BUILD_DRIVER_VERSION_TEXT;
+	b.cfg_keys = cfg_keys;
+	b.n_cfg = KIT_VK_BAN_CFG_COUNT;
+	b.applied_keys = applied_keys;
+	b.n_applied = KIT_VK_BAN_APPLIED_COUNT;
+
+#ifdef CASE_NVIDIA621
+	{
+		static const char *const old_nv[] = { "OpSRem", "nvidia 621.1.00", "nvidia 580.105.00", "10de:2684",
+			"applied by build", "not needed by this driver" };
+		static const char *const turnip[] = { "OpSRem", "OpConvertSToF", "OpConvertUToF", "nvidia 621.1.00",
+			"turnip 26.2.99", "5143:0601", "applied by build", "needed by this driver" };
+		static const char *const llvmpipe[] = { "OpSRem", "nvidia 621.1.00", "lavapipe 0.0.1" };
+		run_case("nvidia621 match", &b, "nvidia", VNV(621, 1, 0), "windows", 0x10de, 0x2684, tmp, 0, NULL, 0);
+		run_case("nvidia621 vs nvidia580", &b, "nvidia", VNV(580, 105, 0), "windows", 0x10de, 0x2684, tmp, 1,
+			old_nv, sizeof old_nv / sizeof old_nv[0]);
+		run_case("nvidia621 vs turnip", &b, "turnip", VMAKE(26, 2, 99), "android", 0x5143, 0x0601, tmp, 3,
+			turnip, sizeof turnip / sizeof turnip[0]);
+		run_case("nvidia621 vs lavapipe", &b, "lavapipe", VMAKE(0, 0, 1), "linux", 0x10005, 0, tmp, 1,
+			llvmpipe, sizeof llvmpipe / sizeof llvmpipe[0]);
+	}
+#elif defined(CASE_TURNIP26)
+	{
+		static const char *const nv[] = { "OpConvertSToF", "OpConvertUToF", "OpSRem", "turnip 26.2.99",
+			"nvidia 621.1.00", "10de:2684", "applied by build", "needed by this driver" };
+		run_case("turnip26 match", &b, "turnip", VMAKE(26, 2, 99), "android", 0x5143, 0x0601, tmp, 0, NULL, 0);
+		run_case("turnip26 vs nvidia621", &b, "nvidia", VNV(621, 1, 0), "windows", 0x10de, 0x2684, tmp, 3, nv,
+			sizeof nv / sizeof nv[0]);
+	}
+#elif defined(CASE_SPEC)
+	{
+		static const char *const nv[] = { "OpSRem", "nvidia 621.1.00", "10de:2684", "spec",
+			"needed by this driver", "not applied by build" };
+		static const char *const turnip[] = { "OpConvertSToF", "OpConvertUToF", "turnip 26.2.99", "spec",
+			"needed by this driver", "not applied by build" };
+		run_case("spec vs lavapipe", &b, "lavapipe", VMAKE(0, 0, 1), "linux", 0x10005, 0, tmp, 0, NULL, 0);
+		run_case("spec vs nvidia621", &b, "nvidia", VNV(621, 1, 0), "windows", 0x10de, 0x2684, tmp, 1, nv,
+			sizeof nv / sizeof nv[0]);
+		run_case("spec vs turnip", &b, "turnip", VMAKE(26, 2, 99), "android", 0x5143, 0x0601, tmp, 2, turnip,
+			sizeof turnip / sizeof turnip[0]);
+	}
+#else
+#error define CASE_NVIDIA621, CASE_TURNIP26, or CASE_SPEC
+#endif
+
+	printf(failures ? "bans_runtime: %u failed\n" : "bans_runtime ok\n", failures);
+	return failures != 0;
+}
+#endif

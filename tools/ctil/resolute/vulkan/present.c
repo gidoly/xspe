@@ -653,6 +653,33 @@ static void vk_bans_apply(void)
 	d.driver_id = (uint32_t)dp.driverID;
 	d.driver_version = pp.properties.driverVersion;
 	d.system = ban_system();
+#if defined(KIT_VK_BAN_CFG_COUNT) && KIT_VK_BAN_CFG_COUNT > 0
+	{
+		static const char *const cfg_keys[] = { KIT_VK_BAN_CFG_KEYS };
+#if KIT_VK_BAN_APPLIED_COUNT > 0
+		static const char *const applied_keys[] = { KIT_VK_BAN_APPLIED_KEYS };
+#else
+		static const char *const *const applied_keys = NULL;
+#endif
+		struct vk_ban_build build_info;
+		struct vk_ban_runtime rt_info;
+		build_info.driver_id = KIT_VK_BAN_BUILD_DRIVER_ID;
+		build_info.driver_version = KIT_VK_BAN_BUILD_DRIVER_VERSION;
+		build_info.vendor_id = KIT_VK_BAN_BUILD_VENDOR_ID;
+		build_info.device_id = KIT_VK_BAN_BUILD_DEVICE_ID;
+		build_info.driver_name = KIT_VK_BAN_BUILD_DRIVER_NAME;
+		build_info.version_text = KIT_VK_BAN_BUILD_DRIVER_VERSION_TEXT;
+		build_info.cfg_keys = cfg_keys;
+		build_info.n_cfg = KIT_VK_BAN_CFG_COUNT;
+		build_info.applied_keys = applied_keys;
+		build_info.n_applied = KIT_VK_BAN_APPLIED_COUNT;
+		rt_info.dev = d;
+		rt_info.vendor_id = pp.properties.vendorID;
+		rt_info.device_id = pp.properties.deviceID;
+		rt_info.driver_name = dp.driverName;
+		vk_bans_check(&build_info, &rt_info, stderr);
+	}
+#endif
 	P.noff = 0;
 	for (i = 0; i < sizeof vk_bans / sizeof vk_bans[0]; i++) {
 		const struct vk_ban *b = &vk_bans[i];

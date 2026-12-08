@@ -24,6 +24,8 @@
 #ifndef XSPE_VK_BANS_H
 #define XSPE_VK_BANS_H
 #include <stdint.h>
+#include <stdio.h>
+#include <string.h>
 
 struct vk_ban {
 	const char *key, *action, *driver, *versions, *system, *breaks, *source;
@@ -121,6 +123,23 @@ struct vk_ban_device {
 	const char *system; /* linux, freebsd, windows, ... */
 };
 
+/* runtime device identity for comparing configure-time bans against the live driver */
+struct vk_ban_runtime {
+	struct vk_ban_device dev;
+	uint32_t vendor_id, device_id;
+	const char *driver_name; /* Vulkan VkPhysicalDeviceDriverProperties::driverName, or NULL */
+};
+
+/* configure-time driver identity and baked ban sets (generated in vklimits.h) */
+struct vk_ban_build {
+	uint32_t driver_id, driver_version, vendor_id, device_id;
+	const char *driver_name, *version_text;
+	const char *const *cfg_keys;
+	unsigned n_cfg;
+	const char *const *applied_keys;
+	unsigned n_applied;
+};
+
 /* text (n bytes) as a version of driver id's numbering: 1 and *v, or 0 */
 static int vk_ban_version(uint32_t id, const char *text, unsigned n, uint32_t *v)
 {
@@ -168,6 +187,54 @@ static uint32_t vk_ban_driver_id(const char *name)
 			return vk_ban_drivers[i].id;
 	}
 	return 0;
+}
+
+static inline const char *vk_ban_driver_name(uint32_t id)
+{
+	unsigned i;
+	for (i = 0; i < sizeof vk_ban_drivers / sizeof vk_ban_drivers[0]; i++)
+		if (vk_ban_drivers[i].id == id)
+			return vk_ban_drivers[i].name;
+	return NULL;
+}
+
+static inline void vk_ban_version_text(uint32_t id, uint32_t v, char *out, size_t cap)
+{
+	if (id == 4)
+		snprintf(out, cap, "%u.%u.%02u", (unsigned)(v >> 22), (unsigned)(v >> 14 & 255u),
+			(unsigned)(v >> 6 & 255u));
+	else if (id == 5)
+		snprintf(out, cap, "%u.%u", (unsigned)(v >> 14), (unsigned)(v & 0x3fffu));
+	else if (id == 14)
+		snprintf(out, cap, "%u.%u.%u", (unsigned)(v / 10000u), (unsigned)(v / 100u % 100u),
+			(unsigned)(v % 100u));
+	else
+		snprintf(out, cap, "%u.%u.%u", (unsigned)(v >> 22), (unsigned)(v >> 12 & 1023u),
+			(unsigned)(v & 4095u));
+}
+
+static inline void vk_ban_format_driver(char *out, size_t cap, uint32_t driver_id, uint32_t driver_version,
+	uint32_t vendor_id, uint32_t device_id, const char *driver_name, const char *version_text)
+{
+	const char *name = vk_ban_driver_name(driver_id);
+	char vbuf[32];
+	size_t n;
+	if (!name || !*name)
+		name = (driver_name && *driver_name) ? driver_name : (driver_id ? "unknown" : "spec");
+	if (!version_text || !*version_text) {
+		if (driver_id || driver_version) {
+			vk_ban_version_text(driver_id, driver_version, vbuf, sizeof vbuf);
+			version_text = vbuf;
+		} else {
+			version_text = "";
+		}
+	}
+	if (*version_text)
+		n = (size_t)snprintf(out, cap, "%s %s", name, version_text);
+	else
+		n = (size_t)snprintf(out, cap, "%s", name);
+	if ((vendor_id || device_id) && n < cap)
+		snprintf(out + n, cap - n, " (%04x:%04x)", (unsigned)vendor_id, (unsigned)device_id);
 }
 
 /* 1 when the versions of line b (*, or bounds: < V, <= V, >= V, > V, one or two) hold for version v of
@@ -239,6 +306,51 @@ static int vk_ban_holds(const struct vk_ban *b, const struct vk_ban_device *d)
 	if (id != d->driver_id || !vk_ban_system_holds(b->system, d->system))
 		return 0;
 	return vk_ban_versions_hold(id, b->versions, d->driver_version);
+}
+
+/* Check configure-time bans applied at build time against the live device's driver; report each mismatch on out. */
+static inline unsigned vk_bans_check(const struct vk_ban_build *b, const struct vk_ban_runtime *rt, FILE *out)
+{
+	char build_str[128], rt_str[128];
+	unsigned ci, mismatches = 0;
+	if (!b->n_cfg)
+		return 0;
+	vk_ban_format_driver(build_str, sizeof build_str, b->driver_id, b->driver_version, b->vendor_id, b->device_id,
+		b->driver_name, b->version_text);
+	vk_ban_format_driver(rt_str, sizeof rt_str, rt->dev.driver_id, rt->dev.driver_version, rt->vendor_id,
+		rt->device_id, rt->driver_name, NULL);
+	for (ci = 0; ci < b->n_cfg; ci++) {
+		const char *key = b->cfg_keys[ci];
+		unsigned i;
+		int build_applied = 0, rt_needs = 0;
+		for (i = 0; i < b->n_applied; i++) {
+			if (strcmp(b->applied_keys[i], key) == 0) {
+				build_applied = 1;
+				break;
+			}
+		}
+		for (i = 0; i < sizeof vk_bans / sizeof vk_bans[0]; i++) {
+			if (strcmp(vk_bans[i].key, key) == 0 && strcmp(vk_bans[i].action, "off") == 0 &&
+			    vk_ban_holds(&vk_bans[i], &rt->dev) == 1) {
+				rt_needs = 1;
+				break;
+			}
+		}
+		if (build_applied && !rt_needs) {
+			mismatches++;
+			if (out)
+				fprintf(out,
+					"present: driver ban mismatch: %s was applied by build (%s), not needed by this driver (%s)\n",
+					key, build_str, rt_str);
+		} else if (!build_applied && rt_needs) {
+			mismatches++;
+			if (out)
+				fprintf(out,
+					"present: driver ban mismatch: %s is needed by this driver (%s), not applied by build (%s)\n",
+					key, rt_str, build_str);
+		}
+	}
+	return mismatches;
 }
 
 #endif
