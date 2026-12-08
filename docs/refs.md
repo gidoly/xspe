@@ -970,7 +970,12 @@ they belong to.
   one change, and its tokens: ported to src/isel/struct.lisp) and
   `emit_flow.c` (`shader_structure_step`, the tokens written as SPIR-V
   constructs, and `shader_dynamic_pop`, the unrolled search of a stack of
-  each invocation: ported to src/isel/spvxlf.lisp);
+  each invocation: ported to src/isel/spvxlf.lisp), and
+  `src/common/utilities/spirv_opt.c` at PR #3174 commit
+  `da7232f5a0aec17c7623b2a7a1b33a7c0b4c542b` (`spv_opt_values`: intra-block
+  `Private`/`Function` whole store-to-load forwarding with 32-bit known-bits
+  folding, `OpBitFieldInsert`, and integer `UMin`/`SMin`/`UMax`/`SMax`:
+  ported to src/isa/spirv/opt.lisp);
   the NVN objects' calls of src/sys/nx/nvn (texture.lisp, sampler.lisp, pool.lisp,
   progqueue.lisp): `src/nx/gpu/nvn/nvn_object.c`, `nvn_queue.c` (the queue builder and the queue),
   `nvn_tex.c` (the storage kinds, the ZCull and sparse tile answers), `nvn_tic.c` and

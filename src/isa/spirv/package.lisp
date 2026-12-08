@@ -5,4 +5,4 @@
   (:use :cl :core)
   (:export
     #:defspv #:spv-eval #:spv-sem-lambda #:spv-module #:spv-op #:spv-op-in #:spv-open #:spv-close
-    #:spv-finish))
+    #:spv-finish #:spv-opt-values))

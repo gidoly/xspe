@@ -1,0 +1,57 @@
+;;;; optsem.lisp - SAT equivalence proofs for ScarletNX#3174 SPIR-V peepholes.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isel)
+
+(let ((fails 0))
+  (flet ((must-prove (name form-a form-b)
+           (let ((r (prove-same form-a form-b :reg-width 32)))
+             (unless (and (consp r) (eq (car r) :proved))
+               (incf fails)
+               (format t "FAIL ~A: ~S~%" name r)))))
+    ;; 1. Forwarding + bit shifts: ((x << 4) >> 2) & 3 == 0 (32-bit unsigned)
+    (must-prove "known-bits-shift-mask"
+                '(wrap 32 (logand (ash (wrap 32 (ash (:reg a) 4)) -2) 3))
+                '(wrap 32 0))
+    ;; 2. BitFieldInsert peephole: (base & ((1<<k)-1)) | ((ins & mask) << k) == dpb(ins, byte(32-k, k), base)
+    (dolist (k '(1 4 8 15 16 17 24 31))
+      (let ((low (1- (ash 1 k)))
+            (high (ash #xFFFFFFFF (- k))))
+        (must-prove (format nil "bfi-k=~D" k)
+                    `(wrap 32 (logior (logand (:reg a) ,low)
+                                      (wrap 32 (ash (logand (:reg b) ,high) ,k))))
+                    `(wrap 32 (dpb (:reg b) (byte ,(- 32 k) ,k) (:reg a))))
+        (must-prove (format nil "bfi-swapped-k=~D" k)
+                    `(wrap 32 (logior (wrap 32 (ash (:reg b) ,k))
+                                      (logand (:reg a) ,low)))
+                    `(wrap 32 (dpb (:reg b) (byte ,(- 32 k) ,k) (:reg a))))))
+    ;; 3. All 8 integer compares + both select operand orders against UMin/SMin/UMax/SMax
+    (let ((cmps (list (cons "ugt" (lambda (x y) `(> ,x ,y)))
+                      (cons "sgt" (lambda (x y) `(> (sext 32 ,x) (sext 32 ,y))))
+                      (cons "uge" (lambda (x y) `(>= ,x ,y)))
+                      (cons "sge" (lambda (x y) `(>= (sext 32 ,x) (sext 32 ,y))))
+                      (cons "ult" (lambda (x y) `(< ,x ,y)))
+                      (cons "slt" (lambda (x y) `(< (sext 32 ,x) (sext 32 ,y))))
+                      (cons "ule" (lambda (x y) `(<= ,x ,y)))
+                      (cons "sle" (lambda (x y) `(<= (sext 32 ,x) (sext 32 ,y)))))))
+      (loop for entry in cmps for idx from 0 do
+        (let ((signed-p (= (logand idx 1) 1))
+              (less-p (>= idx 4))
+              (fn (cdr entry)))
+          (dolist (straight-p '(t nil))
+            (let* ((min-p (eq less-p straight-p))
+                   (lhs `(wrap 32 (if ,(funcall fn '(:reg a) '(:reg b))
+                                      ,(if straight-p '(:reg a) '(:reg b))
+                                      ,(if straight-p '(:reg b) '(:reg a)))))
+                   (rhs (cond ((and min-p signed-p)
+                               '(wrap 32 (if (< (sext 32 (:reg a)) (sext 32 (:reg b))) (:reg a) (:reg b))))
+                              (min-p
+                               '(wrap 32 (if (< (:reg a) (:reg b)) (:reg a) (:reg b))))
+                              (signed-p
+                               '(wrap 32 (if (> (sext 32 (:reg a)) (sext 32 (:reg b))) (:reg a) (:reg b))))
+                              (t
+                               '(wrap 32 (if (> (:reg a) (:reg b)) (:reg a) (:reg b)))))))
+              (must-prove (format nil "~A-~:[swap~;str~]" (car entry) straight-p)
+                          lhs rhs)))))))
+  (format t "spirv opt sem: ~D proofs failed~%" fails)
+  (when (/= fails 0) (error "spirv opt SAT proofs failed")))

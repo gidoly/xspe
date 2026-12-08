@@ -44,3 +44,20 @@ xspe_eval_test(spirv_costall ${XSPE_CORE} ${XSPE_SPIRV} ${spv_cost_models} ${spv
 set(spv_cost ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost)
 xspe_eval_test(spirv_vkcost ${XSPE_CORE} ${XSPE_SPIRV} ${spv_cost}/nvidia/ampere/ga104.lisp ${spv_cost}/nvidia/ada/ad102.lisp
     ${spv_cost}/amd/rdna2/vangogh.lisp ${spv_cost}/amd/rdna2/navi22.lisp ${spv_dir}/vkcost.lisp)
+
+# post-emission SPIR-V peepholes (ScarletNX#3174): eval tests, C99 lowering, SAT equivalence proofs, and spirv-val
+add_test(NAME spirv_opt COMMAND $<TARGET_FILE:ctil> --eval ${XSPE_CORE} ${XSPE_SPIRV} ${spv_dir}/opt.lisp)
+add_test(NAME spirv_opt_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/spv_opt_c
+        "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${spv_dir}/optc.lisp"
+        -P ${spv_dir}/optc.cmake)
+add_test(NAME spirv_opt_sem
+    COMMAND $<TARGET_FILE:ctil> --eval ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${spv_dir}/optsem.lisp)
+if(XSPE_SPIRV_VAL)
+    add_test(NAME spirv_opt_val
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DVAL=${XSPE_SPIRV_VAL}
+            "-DINPUT=${XSPE_CORE};${XSPE_SPIRV};${spv_dir}/opt.lisp"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/spv_opt
+            -P ${spv_dir}/optval.cmake)
+endif()
