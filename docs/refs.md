@@ -962,7 +962,11 @@ they belong to.
   aspect: src/isa/vk/format.lisp's VK-DEPTH-PLAN; `query_get`,
   `report_queue`, `report_run` and `counter_report` in
   `src/nx/gpu/maxwell/engines.c` with `maxwell_3d_regs.h`, the report
-  semaphore, ported to src/isa/sm53/report.lisp.) The Sail and the decode files that `tools/sailscaf`
+  semaphore, ported to src/isa/sm53/report.lisp.) (Unread write-granule
+  bump skipping checked at PR #3183 commit
+  `7555bd74e83f2f271b5df1bd6207262af969d08d`: `src/nx/gpu/vk/addr_gens.c`
+  and `src/nx/gpu/vk/addr_gens.h`, ported to `src/present/texcache.lisp`
+  and `src/present/progs.lisp`.) The Sail and the decode files that `tools/sailscaf`
   reads (docs/a64-from-sail.md): `src/common/cpu/aarch64/sail/a64.sail`
   (an extract of [SAILARM]), `nx.sail` (its EL0 fixups) and `a64.roots`;
   `src/nx/gpu/shader/sail/*.sail` with `sm53.roots` and `sm86.roots`;

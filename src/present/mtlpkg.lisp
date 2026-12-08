@@ -30,8 +30,9 @@
     #:present-raster-show #:present-raster-read #:present-raster-put16 #:present-raster-get
     #:present-raster-want-x #:present-raster-want-y #:present-raster-want-w #:present-raster-want-h
     ;; texture cache (texcache.lisp)
-    #:texcache-reset #:texcache-wrote #:texcache-range-valid #:texcache-now #:texcache-find
+    #:texcache-reset #:texcache-wrote #:texcache-range-valid #:texcache-now #:texcache-range-now #:texcache-find
     #:texcache-uploaded #:texcache-image #:texcache-set-image #:texcache-say #:*texcache-fresh* #:*texcache-evicted*
+    #:tcx-bumped #:tcx-skipped
     ;; Metal device layer (mtlhosts.lisp, tools/ctil/resolute/metal/present.m)
     #:host-mtlp-open #:host-mtlp-close #:host-mtlp-device #:host-mtlp-queue #:host-mtlp-residency-set
     #:host-mtlp-binary-archive #:host-mtlp-poll #:host-mtlp-title #:host-mtlp-title-fact

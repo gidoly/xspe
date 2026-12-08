@@ -21,7 +21,12 @@
 ;;;;             buckets of 4 KiB pages, hashed by the page's number (pages
 ;;;;             that share a bucket make each other invalid: never a stale
 ;;;;             copy, at worst an upload too many). An entry is invalid when
-;;;;             a bucket of its bytes is newer than its upload
+;;;;             a bucket of its bytes is newer than its upload. Each bucket keeps an
+;;;;             asked flag ([SCARLETNX] PR #3183, src/nx/gpu/vk/addr_gens.c and
+;;;;             addr_gens.h): TEXCACHE-WROTE bumps and increments TEXCACHE-NOW
+;;;;             only for buckets marked asked by TEXCACHE-UPLOADED,
+;;;;             TEXCACHE-RANGE-VALID or TEXCACHE-RANGE-NOW, skipping unread
+;;;;             buckets and counting both in TCX-BUMPED / TCX-SKIPPED
 ;;;;
 ;;;; The writes that reach the cache are those that a machine sends: on the
 ;;;; Switch, the GPU engines' own (src/isa/sm53/puller.lisp MX-WROTE, which
@@ -35,10 +40,13 @@
 ;;;;   (texcache-image i)       the host's handle of entry I (the caller's,
 ;;;;                            SETF it after the upload)
 ;;;;   (texcache-wrote address bytes)
+;;;;   (texcache-range-now address bytes)     mark the range's buckets asked
+;;;;                            and return TEXCACHE-NOW (for progs.lisp)
 ;;;;   (texcache-range-valid address bytes serial)   1 when no write over
 ;;;;                            the bytes came after SERIAL (TEXCACHE-NOW
-;;;;                            when their copy was made): the buckets, for
-;;;;                            another cache of guest bytes (progs.lisp)
+;;;;                            or TEXCACHE-RANGE-NOW when their copy was
+;;;;                            made): the buckets, for another cache of
+;;;;                            guest bytes (progs.lisp)
 ;;;;   (texcache-reset)         every entry gone (the caller freed the images)
 ;;;;   (texcache-say)           the counts, said once at the end
 
