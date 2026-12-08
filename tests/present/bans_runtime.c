@@ -8,6 +8,9 @@
 #include "ctilrt.h"
 #include "vulkan.h"
 
+/* the save states' table the generated C gives (unix.c's host_state_save and _load read it): none here */
+const struct ctil_state_var CTIL_N(state)[] = { { NULL, NULL, 0 } };
+
 void CTIL_N(main)(void)
 {
 	if (CTIL_N(host_vkp_open)(64, 64, 0) != 0) {
