@@ -17,7 +17,7 @@ file(MAKE_DIRECTORY ${OUT}/exefs)
 foreach(m hello rtld main sub kern lse ipc fsread amhid viframe nothere heap nn nnos nnalloc nnlibc nnstr nnnum)
     run(${MC} --triple=aarch64 -filetype=obj -o ${OUT}/${m}.o ${SRC}/${m}.s)
 endforeach()
-set(ld ${LD} -shared -T ${SRC}/module.ld -z max-page-size=0x1000)
+set(ld ${LD} -m aarch64elf -shared -T ${SRC}/module.ld -z max-page-size=0x1000)
 # An NRO and an rtld relocate themselves (the loader applies nothing):
 # -Bsymbolic binds each symbol to the module itself, so that no relocation
 # by symbol is left. hello.s applies its RELR table; the others have no
