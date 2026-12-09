@@ -3,9 +3,10 @@
 ;;;;
 ;;;; Computes C struct and union layouts for every D3D12/DXGI type in
 ;;;; gen/structs.lisp under the 64-bit DirectX-Headers ABI (Windows x64 LLP64
-;;;; and Linux/macOS LP64 via wsl/winadapter.h, where LONG/DWORD/BOOL/HRESULT
-;;;; and all enums are 32-bit, and SIZE_T, pointers, and COM interface handles
-;;;; are 64-bit).
+;;;; and Linux/FreeBSD/macOS LP64 via wsl/winadapter.h, where
+;;;; LONG/DWORD/BOOL/HRESULT and all enums are 32-bit, SIZE_T, pointers, and
+;;;; COM interface handles are 64-bit, and WCHAR is wchar_t: 2 bytes on
+;;;; Windows, 4 bytes under wsl/stubs/basetsd.h on LP64 POSIX hosts [DXHEADERS]).
 ;;;;
 ;;;; Anonymous nested unions and structs (emitted with member name "") have
 ;;;; their members hoisted into the enclosing struct's layout list at their
@@ -21,9 +22,18 @@
 
   (defparameter *dx12-c-scalars*
     '(("char" 1) ("int8_t" 1) ("uint8_t" 1) ("int16_t" 2) ("uint16_t" 2)
-      ("int" 4) ("int32_t" 4) ("uint32_t" 4) ("float" 4)
+      ("wchar_t" nil) ("int" 4) ("int32_t" 4) ("uint32_t" 4) ("float" 4)
       ("int64_t" 8) ("uint64_t" 8) ("double" 8) ("size_t" 8) ("void*" 8))
-    "C scalar types and their size (= alignment) on 64-bit targets")
+    "C scalar types and their size (= alignment) on 64-bit targets; nil uses host wchar_t width")
+
+  (defun dx12-wchar-bytes ()
+    "width in bytes (= alignment) of wchar_t/WCHAR on the host C ABI:
+     2 on Windows (<windows.h>), 4 under wsl/winadapter.h on LP64 POSIX hosts"
+    (let* ((b (core::find-model 'core::build nil))
+           (host (and b (getf b :host))))
+      (if (and (stringp host) (>= (length host) 7) (string= host "Windows" :end1 7))
+          2
+          4)))
 
   (defun dx12-dim (d)
     (if (integerp d) d (dx12-find-value d)))
@@ -34,7 +44,8 @@
     "-> size, alignment of the C type NAME (not a pointer)"
     (let ((c (assoc name *dx12-c-scalars* :test #'string=)))
       (if c
-          (values (second c) (second c))
+          (let ((sz (or (second c) (dx12-wchar-bytes))))
+            (values sz sz))
           (let ((ty (dx12-find-type name)))
             (ecase (dx12t-kind ty)
               (:handle (values 8 8))

@@ -47,7 +47,7 @@
 (dx12-basetype "LPCVOID" "void*")
 (dx12-basetype "REFIID" "void*")
 (dx12-basetype "REFGUID" "void*")
-(dx12-basetype "WCHAR" "uint16_t")
+(dx12-basetype "WCHAR" "wchar_t")
 (dx12-basetype "CHAR" "char")
 (dx12-basetype "ID3DBlob" "ID3D10Blob")
 (dx12-basetype "PFN_DESTRUCTION_CALLBACK" "void*")

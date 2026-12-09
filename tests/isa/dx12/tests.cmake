@@ -38,9 +38,13 @@ endif()
 if(XSPE_DX12_INCLUDE)
     add_test(NAME dx12_layout
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
-            -DDXINC=${XSPE_DX12_INCLUDE} "-DINPUT=${XSPE_CORE};${XSPE_DX12_FL12_0};${dx12_dir}/layout.lisp"
+            -DDXINC=${XSPE_DX12_INCLUDE} "-DINPUT=${XSPE_CORE};${XSPE_BUILD_LISP};${XSPE_DX12_FL12_0};${dx12_dir}/layout.lisp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dx12layout -P ${dx12_dir}/layout.cmake)
 endif()
+add_test(NAME dx12_wchar_layout
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DCORE=${XSPE_CORE}" "-DLISP=${XSPE_DX12_FL12_0}"
+        -DWCHAR=${dx12_dir}/wchar.lisp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dx12wchar
+        -P ${dx12_dir}/wchar.cmake)
 
 # DXGI format plans against canonical texfmt-texel values
 xspe_eval_test(dx12_fmtdiff ${XSPE_CORE} ${XSPE_RSX} ${XSPE_DX12_FL12_0} ${dx12_dir}/fmtdiff.lisp)

@@ -86,6 +86,7 @@
       ((string= type "int64_t") :s64)
       ((string= type "uint32_t") :u32)
       ((member type '("int" "int32_t") :test #'string=) :s32)
+      ((string= type "wchar_t") (if (= (dx12-wchar-bytes) 2) :u16 :u32))
       ((string= type "uint16_t") :u16)
       ((string= type "int16_t") :s16)
       ((member type '("char" "uint8_t") :test #'string=) :u8)

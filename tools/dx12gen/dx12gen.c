@@ -1484,7 +1484,7 @@ static void emit_types(const char *dir, const char *ver)
 		{"LPCVOID", "void*"},
 		{"REFIID", "void*"},
 		{"REFGUID", "void*"},
-		{"WCHAR", "uint16_t"},
+		{"WCHAR", "wchar_t"},
 		{"CHAR", "char"},
 		{NULL, NULL},
 	};

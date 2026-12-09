@@ -500,8 +500,10 @@ they belong to.
   https://github.com/microsoft/DirectX-Headers, tag `v1.621.0`, commit
   `4f308ef5a88aa602c512e5a1bf47801db851d79c`, MIT licence (`LICENSE`;
   pinned in `cpmfile.json` as `directx-headers`, fetched with
-  `-DXSPE_REGEN=ON`). `include/directx/{d3d12,d3dcommon,dxgiformat,dxgicommon}.idl`
-  and `include/directx/d3d12.h`: D3D12/DXGI constants, enums, bitmasks,
+  `-DXSPE_REGEN=ON`). `include/directx/{d3d12,d3dcommon,dxgiformat,dxgicommon}.idl`,
+  `include/directx/d3d12.h`, and `include/wsl/stubs/basetsd.h` (`WCHAR` as
+  `wchar_t`: 2 bytes on Windows, 4 bytes on LP64 POSIX hosts): D3D12/DXGI
+  constants, enums, bitmasks,
   types, structs, unions, COM interface commands, and DXGI formats
   extracted by `tools/dx12gen/dx12gen.c` into
   `src/isa/dx12/gen/{enums,types,structs,cmds,formats,limits}.lisp`, and

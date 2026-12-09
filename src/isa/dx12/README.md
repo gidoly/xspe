@@ -48,6 +48,9 @@ acting on `src/core/gfx.lisp`, mirroring `src/isa/vk/` and `src/isa/mtl/`.
 - `dx12_layout`: compiles a C11 program checking `sizeof`, `_Alignof`,
   and `offsetof` of every generated struct against `directx/d3d12.h`
   (enabled when `DirectX-Headers` or Windows SDK `d3d12.h` is available).
+- `dx12_wchar_layout`: checks host-dependent `WCHAR` (`wchar_t`) sizing on
+  Windows (2 bytes) and LP64 POSIX hosts under `wsl/winadapter.h` (4 bytes)
+  via `D3D12_FEATURE_DATA_SHADERCACHE_ABI_SUPPORT`.
 - `dx12_fmtdiff`: verifies guest-to-DXGI format plans (copy, swap, repack,
   swizzle) against canonical `texfmt-texel` values.
 - `dx12_gen_fresh` (under `-DXSPE_REGEN=ON`): regenerates `gen/*.lisp`
