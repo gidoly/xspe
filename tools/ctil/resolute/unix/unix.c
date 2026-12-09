@@ -46,6 +46,7 @@
 
 #include "ctilrt.h"
 #include "unix.h"
+#include "../dirent_cache.h"
 #if !defined(CTIL_AUDIO_HOST) && defined(CTIL_HAVE_SDL3)
 #define CTIL_AUDIO_SDL3 1   /* a build that names no audio host (a test's): SDL 3's, as before the option */
 #endif
@@ -215,6 +216,7 @@ int32_t CTIL_N(host_file_create)(uint32_t path, uint32_t len)
 	if (fd < 0)
 		return -1;
 	host_fd[h] = fd + 1;
+	dir_cache_bump();
 	return h;
 }
 
@@ -1100,6 +1102,8 @@ int32_t CTIL_N(host_fs_open)(uint32_t path, uint32_t len, uint32_t flags)
 			return fs_error(errno);
 		if (!existed)
 			fs_stamp_parent(p);
+		if (of & O_CREAT)
+			dir_cache_bump();
 		if (!existed || (of & O_TRUNC))
 			fs_stamp_fd(fd);
 	}
@@ -1225,6 +1229,7 @@ int32_t CTIL_N(host_fs_mkdir)(uint32_t path, uint32_t len)
 		return fs_error(errno);
 	fs_stamp_path(p);
 	fs_stamp_parent(p);
+	dir_cache_bump();
 	return 0;
 }
 
@@ -1241,6 +1246,7 @@ int32_t CTIL_N(host_fs_unlink)(uint32_t path, uint32_t len)
 	if (unlink(p) != 0)
 		return fs_error(errno);
 	fs_stamp_parent(p);
+	dir_cache_bump();
 	return 0;
 }
 
@@ -1256,6 +1262,7 @@ int32_t CTIL_N(host_fs_rmdir)(uint32_t path, uint32_t len)
 		return FS_ENOTDIR;
 	if (rmdir(p) == 0) {
 		fs_stamp_parent(p);
+		dir_cache_bump();
 		return 0;
 	}
 	return errno == EEXIST ? FS_ENOTEMPTY : fs_error(errno);   /* POSIX allows either */
@@ -1269,14 +1276,22 @@ int32_t CTIL_N(host_fs_rename)(uint32_t from, uint32_t flen, uint32_t to, uint32
 	if (rename(f, t) == 0) {
 		fs_stamp_parent(f);
 		fs_stamp_parent(t);
+		dir_cache_bump();
 		return 0;
 	}
 	return errno == EEXIST ? FS_ENOTEMPTY : fs_error(errno);
 }
 
-static int fs_name_cmp(const void *a, const void *b)
+static uint64_t dir_unix_nsec(const struct stat *st)
 {
-	return strcmp(*(char *const *)a, *(char *const *)b);
+#if defined(__APPLE__)
+	return (uint64_t)st->st_mtimespec.tv_nsec;
+#elif defined(__linux__) || defined(__FreeBSD__)
+	return (uint64_t)st->st_mtim.tv_nsec;
+#else
+	(void)st;
+	return 0u;
+#endif
 }
 
 /* entry INDEX of the directory, sorted by name, without . and .. */
@@ -1284,49 +1299,62 @@ static int fs_name_cmp(const void *a, const void *b)
    most MAX bytes) at guest NAME -> its length, | 0x10000 for a directory */
 static int32_t dir_entry(const char *p, uint32_t index, uint32_t name, uint32_t max)
 {
-	char q[4096];
-	char **names = NULL;
-	size_t n = 0, cap = 0, i;
+	char q[4096], sbuf[4096];
+	char *hbuf = NULL;
+	const char *sep;
+	size_t plen = strlen(p), out_k = 0u;
+	uint64_t stamp_sec = 0u, stamp_nsec = 0u, gen_snap = 0u;
 	struct dirent *e;
 	struct stat st;
 	int32_t r = FS_ENOENT;
 	DIR *d;
+	struct dir_cache_build b = {0};
 	if (stat(p, &st) != 0)
 		return fs_error(errno);
 	if (!S_ISDIR(st.st_mode))
 		return FS_ENOTDIR;
+	stamp_sec = (uint64_t)st.st_mtime;
+	stamp_nsec = dir_unix_nsec(&st);
+	if (dir_cache_lookup(p, plen, stamp_sec, stamp_nsec, index, max, sbuf, sizeof sbuf, &hbuf, &out_k, &r,
+			     &gen_snap)) {
+		if (out_k > 0u)
+			memcpy(CTIL_N(mem_at)((uint32_t)(name + out_k - 1u)) - (out_k - 1u), hbuf ? hbuf : sbuf, out_k);
+		free(hbuf);
+		return r;
+	}
 	d = opendir(p);
 	if (!d)
 		return fs_error(errno);
+	sep = (plen > 0u && p[plen - 1u] == '/') ? "" : "/";
 	while ((e = readdir(d)) != NULL) {
+		int is_dir;
+		size_t flen;
 		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
 			continue;
-		if (n == cap) {
-			char **m = realloc(names, (cap = cap ? 2 * cap : 32) * sizeof *names);
-			if (!m)
-				break;
-			names = m;
+#ifdef DT_DIR
+		if (e->d_type != DT_UNKNOWN && e->d_type != DT_LNK) {
+			is_dir = (e->d_type == DT_DIR);
+		} else
+#endif
+		{
+			/* a path cut short would name another entry: not asked about */
+			int m = snprintf(q, sizeof q, "%s%s%s", p, sep, e->d_name);
+			is_dir = m >= 0 && (size_t)m < sizeof q && stat(q, &st) == 0 && S_ISDIR(st.st_mode);
 		}
-		names[n] = strdup(e->d_name);
-		if (names[n])
-			n++;
+		flen = strlen(e->d_name);
+		if (!dir_cache_push(&b, e->d_name, flen, is_dir)) {
+			closedir(d);
+			dir_cache_build_free(&b);
+			return FS_EIO;
+		}
 	}
 	closedir(d);
-	qsort(names, n, sizeof *names, fs_name_cmp);
-	if (index < n) {
-		size_t k = strlen(names[index]);
-		int m;
-		if (k > max)
-			k = max;
-		if (k)
-			memcpy(CTIL_N(mem_at)((uint32_t)(name + k - 1)) - (k - 1), names[index], k);
-		/* a path cut short would name another entry: not asked about */
-		m = snprintf(q, sizeof q, "%s/%s", p, names[index]);
-		r = (int32_t)k + (m >= 0 && (size_t)m < sizeof q && stat(q, &st) == 0 && S_ISDIR(st.st_mode) ? 0x10000 : 0);
-	}
-	for (i = 0; i < n; i++)
-		free(names[i]);
-	free(names);
+	dir_cache_sort(b.entries, b.count, b.arena);
+	r = dir_cache_store(p, plen, gen_snap, stamp_sec, stamp_nsec, &b, index, max, sbuf, sizeof sbuf, &hbuf,
+			    &out_k);
+	if (out_k > 0u)
+		memcpy(CTIL_N(mem_at)((uint32_t)(name + out_k - 1u)) - (out_k - 1u), hbuf ? hbuf : sbuf, out_k);
+	free(hbuf);
 	return r;
 }
 

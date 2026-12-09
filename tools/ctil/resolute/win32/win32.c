@@ -27,6 +27,7 @@
 
 #include "ctilrt.h"
 #include "win32.h"
+#include "../dirent_cache.h"
 #ifdef CTIL_HAVE_SDL3
 #include "sdl3.h"
 #endif
@@ -1283,6 +1284,7 @@ int32_t CTIL_N(host_file_create)(uint32_t path, uint32_t len)
 	if (fh == INVALID_HANDLE_VALUE)
 		return -1;
 	host_handles[h] = fh;
+	dir_cache_bump();
 	return h;
 }
 
@@ -1487,11 +1489,6 @@ static int fs_error(int e)
 	case ENOTEMPTY: return FS_ENOTEMPTY;
 	default: return FS_EIO;
 	}
-}
-
-static int fs_name_cmp(const void *a, const void *b)
-{
-	return strcmp(*(char *const *)a, *(char *const *)b);
 }
 
 static const char *fs_root(void)
@@ -1714,6 +1711,8 @@ int32_t CTIL_N(host_fs_open)(uint32_t path, uint32_t len, uint32_t flags)
 			return fs_error(errno);
 		if (!existed)
 			fs_stamp_parent(p);
+		if (of & _O_CREAT)
+			dir_cache_bump();
 		if (!existed || (of & _O_TRUNC))
 			fs_stamp_fd(fd);
 	}
@@ -1843,6 +1842,7 @@ int32_t CTIL_N(host_fs_mkdir)(uint32_t path, uint32_t len)
 		return fs_error(errno);
 	fs_stamp_path(p);
 	fs_stamp_parent(p);
+	dir_cache_bump();
 	return 0;
 }
 
@@ -1859,6 +1859,7 @@ int32_t CTIL_N(host_fs_unlink)(uint32_t path, uint32_t len)
 	if (_unlink(p) != 0)
 		return fs_error(errno);
 	fs_stamp_parent(p);
+	dir_cache_bump();
 	return 0;
 }
 
@@ -1875,6 +1876,7 @@ int32_t CTIL_N(host_fs_rmdir)(uint32_t path, uint32_t len)
 	if (_rmdir(p) != 0)
 		return errno == EEXIST ? FS_ENOTEMPTY : fs_error(errno);
 	fs_stamp_parent(p);
+	dir_cache_bump();
 	return 0;
 }
 
@@ -1886,60 +1888,92 @@ int32_t CTIL_N(host_fs_rename)(uint32_t from, uint32_t flen, uint32_t to, uint32
 	if (rename(f, t) == 0) {
 		fs_stamp_parent(f);
 		fs_stamp_parent(t);
+		dir_cache_bump();
 		return 0;
 	}
 	return errno == EEXIST ? FS_ENOTEMPTY : fs_error(errno);
 }
 
+static int dir_win32_stamp(const char *p, uint64_t *sec, uint64_t *nsec)
+{
+	WIN32_FILE_ATTRIBUTE_DATA fad;
+	struct _stat64 st;
+	if (!GetFileAttributesExA(p, GetFileExInfoStandard, &fad)) {
+		if (_stat64(p, &st) != 0)
+			return fs_error(errno);
+		return FS_ENOENT;
+	}
+	if (fad.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+		if (_stat64(p, &st) != 0)
+			return fs_error(errno);
+		if ((st.st_mode & _S_IFMT) != _S_IFDIR)
+			return FS_ENOTDIR;
+	} else if ((fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+		return FS_ENOTDIR;
+	}
+	*sec = ((uint64_t)fad.ftLastWriteTime.dwHighDateTime << 32) | fad.ftLastWriteTime.dwLowDateTime;
+	*nsec = 0u;
+	return 0;
+}
+
 static int32_t dir_entry(const char *p, uint32_t index, uint32_t name, uint32_t max)
 {
-	char pat[4096], q[4096];
-	char **names = NULL;
-	size_t n = 0, cap = 0, i;
-	struct _stat64 st;
+	char pat[4096], q[4096], sbuf[4096];
+	char *hbuf = NULL;
+	const char *sep;
+	size_t plen = strlen(p), out_k = 0u;
+	uint64_t stamp_sec = 0u, stamp_nsec = 0u, gen_snap = 0u;
+	int32_t r = FS_ENOENT;
+	int pn;
 	WIN32_FIND_DATAA fd;
 	HANDLE h;
-	int32_t r = FS_ENOENT;
-	if (_stat64(p, &st) != 0)
-		return fs_error(errno);
-	if ((st.st_mode & _S_IFMT) != _S_IFDIR)
-		return FS_ENOTDIR;
-	if (snprintf(pat, sizeof pat, "%s/*", p) < 0)
+	struct dir_cache_build b = {0};
+	{
+		int rc = dir_win32_stamp(p, &stamp_sec, &stamp_nsec);
+		if (rc != 0)
+			return rc;
+	}
+	if (dir_cache_lookup(p, plen, stamp_sec, stamp_nsec, index, max, sbuf, sizeof sbuf, &hbuf, &out_k, &r,
+			     &gen_snap)) {
+		if (out_k > 0u)
+			memcpy(CTIL_N(mem_at)((uint32_t)(name + out_k - 1u)) - (out_k - 1u), hbuf ? hbuf : sbuf, out_k);
+		free(hbuf);
+		return r;
+	}
+	sep = (plen > 0u && (p[plen - 1u] == '/' || p[plen - 1u] == '\\')) ? "" : "/";
+	pn = snprintf(pat, sizeof pat, "%s%s*", p, sep);
+	if (pn < 0 || (size_t)pn >= sizeof pat)
 		return FS_EINVAL;
 	h = FindFirstFileA(pat, &fd);
 	if (h == INVALID_HANDLE_VALUE)
 		return GetLastError() == ERROR_FILE_NOT_FOUND ? FS_ENOENT : FS_EIO;
 	do {
+		int is_dir;
+		size_t flen;
 		if (!strcmp(fd.cFileName, ".") || !strcmp(fd.cFileName, ".."))
 			continue;
-		if (n == cap) {
-			char **m = (char **)realloc(names, (cap = cap ? 2 * cap : 32) * sizeof *names);
-			if (!m)
-				break;
-			names = m;
+		if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+			struct _stat64 est;
+			int m = snprintf(q, sizeof q, "%s%s%s", p, sep, fd.cFileName);
+			is_dir = m >= 0 && (size_t)m < sizeof q && _stat64(q, &est) == 0 &&
+				 ((est.st_mode & _S_IFMT) == _S_IFDIR);
+		} else {
+			is_dir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 		}
-		names[n] = win32_strdup(fd.cFileName);
-		if (names[n])
-			n++;
+		flen = strlen(fd.cFileName);
+		if (!dir_cache_push(&b, fd.cFileName, flen, is_dir)) {
+			FindClose(h);
+			dir_cache_build_free(&b);
+			return FS_EIO;
+		}
 	} while (FindNextFileA(h, &fd));
 	FindClose(h);
-	qsort(names, n, sizeof *names, fs_name_cmp);
-	if (index < n) {
-		size_t k = strlen(names[index]);
-		int m;
-		if (k > max)
-			k = max;
-		if (k)
-			memcpy(CTIL_N(mem_at)((uint32_t)(name + k - 1)) - (k - 1), names[index], k);
-		m = snprintf(q, sizeof q, "%s/%s", p, names[index]);
-		r = (int32_t)k + (m >= 0 && (size_t)m < sizeof q && _stat64(q, &st) == 0 &&
-				  ((st.st_mode & _S_IFMT) == _S_IFDIR)
-					  ? 0x10000
-					  : 0);
-	}
-	for (i = 0; i < n; i++)
-		free(names[i]);
-	free(names);
+	dir_cache_sort(b.entries, b.count, b.arena);
+	r = dir_cache_store(p, plen, gen_snap, stamp_sec, stamp_nsec, &b, index, max, sbuf, sizeof sbuf, &hbuf,
+			    &out_k);
+	if (out_k > 0u)
+		memcpy(CTIL_N(mem_at)((uint32_t)(name + out_k - 1u)) - (out_k - 1u), hbuf ? hbuf : sbuf, out_k);
+	free(hbuf);
 	return r;
 }
 
