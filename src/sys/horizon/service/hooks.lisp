@@ -35,6 +35,7 @@
   (hid-tick now)
   (vi-tick now)
   (audren-tick now)
+  (audout-tick now)
   nil)
 
 (defun services-tick (now)
@@ -56,7 +57,7 @@
 
 (defun os-next-deadline ()
   "the earliest deadline of a waited service timer or GPU turn, or NO-DEADLINE"
-  (min (vi-next-deadline) (min (audren-next-deadline) (nv-gpu-next-deadline))))
+  (min (vi-next-deadline) (min (audren-next-deadline) (min (audout-next-deadline) (nv-gpu-next-deadline)))))
 
 (defun sys.horizon.kernel:event-signal-hook (e)
   (declare (type u32 e))

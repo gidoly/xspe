@@ -1,10 +1,10 @@
-;;;; audio.lisp - audren:u's work buffer, renderers and audio device; hwopus: the Opus decoders of src/lib/opus.
+;;;; audio.lisp - audout:u, audren:u's work buffer, renderers and audio device; aud:u; hwopus: the Opus decoders of src/lib/opus.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;; Ported from ScarletNX's src/nx/hle/services/audio.c, audren.c and
 ;;;; audren_dsp.c ([SCARLETNX]; as commit 370c8620 has them, before ScarletNX
-;;;; answered the audio device, the renderer and the hardware Opus decoder
-;;;; natively), which are ported from Eden
+;;;; answered audout:u, the audio device, the renderer and the hardware Opus
+;;;; decoder natively), which are ported from Eden
 ;;;; (src/core/hle/service/audio/audio_device.cpp, audio_renderer.cpp,
 ;;;; hardware_opus_decoder_manager.cpp, audio_renderer_manager.cpp, errors.h;
 ;;;; src/audio_core/renderer/system.cpp, system_manager.cpp,
@@ -100,16 +100,24 @@
 (defconstant rc-codec-out-of-opus-decoders #x3026F)       ; 111-385 OutOfOpusDecoders
 (defconstant rc-codec-invalid-opus-sample-rate #x7D26F)   ; 111-1001 InvalidOpusSampleRate
 (defconstant rc-codec-invalid-opus-channel-count #x7D46F) ; 111-1002 InvalidOpusChannelCount
+(defconstant rc-audio-not-found #x299)                   ; 153-1 NotFound
 (defconstant rc-audio-invalid-revision #xC0299)         ; 153-1537 InvalidRevision
 (defconstant rc-audio-operation-failed #x499)           ; 153-2 OperationFailed
 (defconstant rc-audio-insufficient-buffer #x899)        ; 153-4 InsufficientBuffer
+(defconstant rc-audio-too-many-open #xA99)               ; 153-5 TooManyOpen
+(defconstant rc-audio-buffer-ring-full #x1099)           ; 153-8 BufferRingFull
 (defconstant rc-audio-invalid-update-info #x5299)       ; 153-41 InvalidUpdateInfo
 (defconstant rc-audio-not-supported #x40299)            ; 153-513 NotSupported
 (defconstant rc-audio-invalid-handle #xC0099)           ; 153-1536 InvalidHandle
 (defconstant audio-revision 16)                         ; the newest renderer revision understood
-(defconstant audio-name-size #x100)                       ; an AudioDeviceName
-(defconstant audio-volume-one #x3F800000)                 ; 1.0f
+(defconstant audio-name-size #x100)                     ; an AudioDeviceName / AudioOutName
+(defconstant audio-volume-one #x3F800000)               ; 1.0f
 (defconstant audio-device-events 5)
+(defconstant audout-rate 48000)                         ; 48 kHz PCM output
+(defconstant audout-pcm-int16 2)                        ; nn::audio::SampleFormat::PcmInt16
+(defconstant audout-buffers 64)                         ; queued + released buffers per IAudioOut
+(defconstant audout-max 32)                             ; max open IAudioOut sessions
+(defconstant audout-buffer-size #x28)                   ; sizeof nn::audio::AudioOutBuffer
 
 (declaim (type (unsigned-byte 32) *audio-volume*) (type (unsigned-byte 8) *audio-auto-tune*)
          (type (simple-array (unsigned-byte 32) (640)) *audio-device-ev*))
@@ -166,6 +174,50 @@
 (defparameter *ar-frames* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))   ; frames rendered
 (defparameter *audren-next* audren-frame-us)            ; the virtual time of the next audio frame, microseconds
 
+;; the audio outs: fixed pool of 32 slots, 64 buffer ring entries each (audout:u)
+(declaim (type (simple-array (unsigned-byte 8) (32)) *ao-used* *ao-started*)
+         (type (simple-array (unsigned-byte 32) (32)) *ao-channels* *ao-volume* *ao-ev*
+               *ao-first* *ao-nrel* *ao-nqueued* *ao-head-played*)
+         (type (simple-array (unsigned-byte 64) (32)) *ao-t0* *ao-t0-frames* *ao-played*)
+         (type (simple-array (unsigned-byte 64) (2048)) *ao-tag* *ao-pcm*)
+         (type (simple-array (unsigned-byte 32) (2048)) *ao-frames*))
+(defparameter *ao-used* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ao-started* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ao-channels* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 2))
+(defparameter *ao-volume* (make-array 32 :element-type '(unsigned-byte 32) :initial-element audio-volume-one))
+(defparameter *ao-ev* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ao-first* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ao-nrel* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ao-nqueued* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ao-head-played* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ao-t0* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *ao-t0-frames* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *ao-played* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *ao-tag* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *ao-pcm* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *ao-frames* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun audout-reset ()
+  "reset all audio out slots"
+  (dotimes (s audout-max)
+    (setf (aref *ao-used* s) 0 (aref *ao-started* s) 0 (aref *ao-channels* s) 2
+          (aref *ao-volume* s) audio-volume-one (aref *ao-ev* s) event-max
+          (aref *ao-first* s) 0 (aref *ao-nrel* s) 0 (aref *ao-nqueued* s) 0
+          (aref *ao-head-played* s) 0 (aref *ao-t0* s) 0 (aref *ao-t0-frames* s) 0
+          (aref *ao-played* s) 0))
+  nil)
+
+(defun audout-free (s)
+  "free audio out slot S and drop its buffer event"
+  (declare (type (unsigned-byte 32) s))
+  (when (and (< s audout-max) (= (aref *ao-used* s) 1))
+    (let ((e (aref *ao-ev* s)))
+      (declare (type (unsigned-byte 32) e))
+      (setf (aref *ao-used* s) 0 (aref *ao-started* s) 0 (aref *ao-nrel* s) 0
+            (aref *ao-nqueued* s) 0 (aref *ao-head-played* s) 0 (aref *ao-ev* s) event-max)
+      (when (/= e event-max) (event-unref e))))
+  nil)
+
 (defun audren-reset ()
   "no renderer open, the audio clock from 0"
   (dotimes (o 128) (setf (aref *ar-open* o) 0 (aref *ar-ev* o) event-max))
@@ -179,6 +231,7 @@
   (dotimes (i hwopus-max-decoders) (setf (aref *hwopus-used* i) 0))
   (dotimes (i hwopus-pool) (setf (aref *hwopus-dec-used* i) 0))
   (audren-reset)
+  (audout-reset)
   nil)
 
 ;; audio's part of OBJ-FREED (hooks.lisp): a device's events go with it
@@ -186,6 +239,8 @@
   (declare (type (unsigned-byte 32) o))
   (when (= (aref *obj-iface* o) (iface-of "nn::audio::detail::IAudioDevice"))
     (dotimes (i audio-device-events) (event-unref (aref *audio-device-ev* (+ (* o audio-device-events) i)))))
+  (when (= (aref *obj-iface* o) (iface-of "nn::audio::detail::IAudioOut"))
+    (audout-free (aref *obj-data* o)))
   ;; a decoder's slot and its stream decoders go back to the pool
   (when (= (aref *obj-iface* o) (iface-of "nn::codec::detail::IHardwareOpusDecoder"))
     (hwopus-free (aref *obj-data* o)))
@@ -197,25 +252,39 @@
 
 ;;; ---- the device ---------------------------------------------------------------------------------
 
-;; the bytes of "AudioTvOutput" and its NUL at A
-(defmacro audio-put-tv-name (a)
-  `(progn ,@(loop for c across "AudioTvOutput" for i from 0 collect `(ww8 (+ ,a ,i) ,(char-code c)))
-          (ww8 (+ ,a 13) 0)
+;; the bytes of STR and its NUL at A
+(defmacro audio-put-cstr (a str)
+  `(progn ,@(loop for c across str for i from 0 collect `(ww8 (+ ,a ,i) ,(char-code c)))
+          (ww8 (+ ,a ,(length str)) 0)
           nil))
 
-;; whether the 14 bytes at A are "AudioTvOutput" and its NUL
-(defmacro audio-tv-name-p (a)
-  `(and ,@(loop for c across "AudioTvOutput" for i from 0 collect `(= (wr8 (+ ,a ,i)) ,(char-code c)))
-        (= (wr8 (+ ,a 13)) 0)))
+;; whether the bytes at A (SIZE bytes cap) match STR as a C string
+(defmacro audio-cstr-p (a size str)
+  (let ((n (gensym "N")))
+    `(let ((,n (min ,size audio-name-size)))
+       (declare (type (unsigned-byte 64) ,n))
+       (and (/= ,a 0) (>= ,n ,(length str))
+            ,@(loop for c across str for i from 0 collect `(= (wr8 (+ ,a ,i)) ,(char-code c)))
+            (or (= ,n ,(length str)) (= (wr8 (+ ,a ,(length str))) 0))))))
+
+(defmacro audio-write-cstr (a size str)
+  (let ((n (gensym "N")))
+    `(let ((,n (min ,size audio-name-size)))
+       (declare (type (unsigned-byte 64) ,n))
+       (when (and (/= ,a 0) (>= ,n ,(+ (length str) 1)))
+         (dotimes (i ,n) (ww8 (+ ,a i) 0))
+         (audio-put-cstr ,a ,str))
+       nil)))
 
 (defun audio-write-name (a size)
   "the device's name at A, zero-padded to SIZE bytes (0x100 at most)"
   (declare (type (unsigned-byte 64) a size))
-  (let ((n (min size audio-name-size)))
-    (when (and (/= a 0) (>= n 14))
-      (dotimes (i n) (ww8 (+ a i) 0))
-      (audio-put-tv-name a)))
-  nil)
+  (audio-write-cstr a size "AudioTvOutput"))
+
+(defun audout-write-name (a size)
+  "the audio out device name at A, zero-padded to SIZE bytes (0x100 at most)"
+  (declare (type (unsigned-byte 64) a size))
+  (audio-write-cstr a size "DeviceOut"))
 
 (defun audio-list-names (a size)
   "the device's name into a list of names at A of SIZE bytes -> the names written"
@@ -224,10 +293,30 @@
       0
       (progn (audio-write-name a size) 1)))
 
+(defun audout-list-names (a size)
+  "the audio out's device name into a list at A of SIZE bytes -> count"
+  (declare (type (unsigned-byte 64) a size))
+  (if (or (= a 0) (< size audio-name-size))
+      0
+      (progn (audout-write-name a size) 1)))
+
 (defun audio-device-p (a size)
   "whether the name at A of SIZE bytes is the device's"
   (declare (type (unsigned-byte 64) a size))
-  (and (/= a 0) (>= (min size audio-name-size) 14) (audio-tv-name-p a)))
+  (and (audio-cstr-p a size "AudioTvOutput") (>= (min size audio-name-size) 14)))
+
+(defun audout-name-ok-p (a size)
+  "whether the requested device name at A (SIZE bytes) is empty or DeviceOut"
+  (declare (type (unsigned-byte 64) a size))
+  (or (= a 0) (= size 0) (= (wr8 a) 0) (audio-cstr-p a size "DeviceOut")))
+
+(defmacro audio-give-iface (var iface)
+  (let ((o (gensym "OBJ")))
+    `(let ((,o (obj-new (iface-of ,iface) (aref *obj-name* self))))
+       (declare (type (unsigned-byte 32) ,o))
+       (if (= ,o obj-max)
+           rc-out-of-handles
+           (progn (setq ,var (+ ,o 1)) rc-ok)))))
 
 ;; an IAudioDevice out into VAR, its events made -> the result
 (defmacro audio-give-device (var)
@@ -457,6 +546,313 @@
       (when (and (= found 0) (= (aref *ar-open* o) 1) (sync-waiting-event-p (aref *ar-ev* o)))
         (setq found 1)))
     (if (= found 1) *audren-next* no-deadline)))
+
+;;; ---- audout:u (IAudioOutManager, IAudioOut) -------------------------------------------------------
+
+(defun audout-frames-in (us)
+  "48 kHz frames elapsed in US microseconds without 64-bit overflow"
+  (declare (type (unsigned-byte 64) us))
+  (+ (* (floor us 1000) 48) (floor (* (mod us 1000) 48) 1000)))
+
+(defun audio-r16 (a)
+  "read unsigned 16-bit little-endian integer at guest address A"
+  (declare (type (unsigned-byte 64) a))
+  (logior (wr8 a) (ash (wr8 (+ a 1)) 8)))
+
+(defun audout-mix-pcm (pcm ch vol-bits frame-start n)
+  "emit N 48 kHz frames starting at FRAME-START from guest PCM (CH channels, VOL-BITS f32) to AUDIO-PUT"
+  (declare (type (unsigned-byte 64) pcm) (type (unsigned-byte 32) ch vol-bits frame-start n))
+  (when (and (/= pcm 0) (> n 0))
+    (let ((gain (* (bits-f32 vol-bits) (bits-f32 *audio-volume*)))
+          (stride (* ch 2)))
+      (declare (type single-float gain) (type (unsigned-byte 32) stride))
+      (dotimes (j n)
+        (let* ((base (+ pcm (* (+ frame-start j) stride)))
+               (l (* gain (/ (float (sext 16 (audio-r16 base)) 1.0) 32768.0)))
+               (r (if (= ch 1) l (* gain (/ (float (sext 16 (audio-r16 (+ base 2))) 1.0) 32768.0)))))
+          (declare (type (unsigned-byte 64) base) (type single-float l r))
+          (audio-put (max -1.0 (min 1.0 l)) (max -1.0 (min 1.0 r)))))))
+  nil)
+
+(defun audout-advance (s now)
+  "advance audio out slot S to virtual time NOW (us), releasing finished buffers and signaling its event -> count"
+  (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) now))
+  (when (or (= (aref *ao-started* s) 0) (= (aref *ao-nqueued* s) 0) (< now (aref *ao-t0* s)))
+    (return-from audout-advance 0))
+  (let* ((elapsed (audout-frames-in (- now (aref *ao-t0* s))))
+         (done (aref *ao-t0-frames* s))
+         (avail (if (> elapsed done) (- elapsed done) 0))
+         (released 0)
+         (base (* s audout-buffers)))
+    (declare (type (unsigned-byte 64) elapsed avail) (type (unsigned-byte 32) done released base))
+    (loop while (> (aref *ao-nqueued* s) 0) do
+      (let* ((idx (+ base (mod (+ (aref *ao-first* s) (aref *ao-nrel* s)) audout-buffers)))
+             (hp (aref *ao-head-played* s))
+             (tot (aref *ao-frames* idx))
+             (left (if (< hp tot) (- tot hp) 0))
+             (n (if (< avail left) avail left)))
+        (declare (type (unsigned-byte 32) idx hp tot left n))
+        (audout-mix-pcm (aref *ao-pcm* idx) (aref *ao-channels* s) (aref *ao-volume* s)
+                        (aref *ao-head-played* s) n)
+        (setf (aref *ao-head-played* s) (+ (aref *ao-head-played* s) n)
+              (aref *ao-t0-frames* s) (+ (aref *ao-t0-frames* s) n)
+              (aref *ao-played* s) (+ (aref *ao-played* s) n))
+        (setq avail (- avail n))
+        (when (< (aref *ao-head-played* s) (aref *ao-frames* idx)) (return))
+        (setf (aref *ao-head-played* s) 0
+              (aref *ao-nrel* s) (+ (aref *ao-nrel* s) 1)
+              (aref *ao-nqueued* s) (- (aref *ao-nqueued* s) 1))
+        (setq released (+ released 1))))
+    (when (= (aref *ao-nqueued* s) 0)
+      (setf (aref *ao-t0* s) now (aref *ao-t0-frames* s) 0))
+    (when (and (> released 0) (/= (aref *ao-ev* s) event-max))
+      (event-signal (aref *ao-ev* s)))
+    released))
+
+(defun audout-release-all (s)
+  "move all queued buffers on slot S to released -> count moved"
+  (declare (type (unsigned-byte 32) s))
+  (let ((n (aref *ao-nqueued* s)))
+    (declare (type (unsigned-byte 32) n))
+    (setf (aref *ao-nrel* s) (+ (aref *ao-nrel* s) n)
+          (aref *ao-nqueued* s) 0
+          (aref *ao-head-played* s) 0)
+    n))
+
+(defun audout-tick (now)
+  "advance every open audio out up to NOW (us)"
+  (declare (type (unsigned-byte 64) now))
+  (dotimes (s audout-max)
+    (when (= (aref *ao-used* s) 1)
+      (audout-advance s now)))
+  nil)
+
+(defun audout-next-deadline ()
+  "earliest completion time of a started audio out buffer whose event is waited on, else NO-DEADLINE"
+  (let ((best no-deadline)
+        (now (clock-now)))
+    (declare (type (unsigned-byte 64) best now))
+    (dotimes (s audout-max)
+      (when (and (= (aref *ao-used* s) 1) (= (aref *ao-started* s) 1) (> (aref *ao-nqueued* s) 0)
+                 (/= (aref *ao-ev* s) event-max) (sync-waiting-event-p (aref *ao-ev* s)))
+        (let* ((idx (+ (* s audout-buffers) (mod (+ (aref *ao-first* s) (aref *ao-nrel* s)) audout-buffers)))
+               (hp (aref *ao-head-played* s))
+               (tot (aref *ao-frames* idx))
+               (left (if (< hp tot) (- tot hp) 0))
+               (need (+ (aref *ao-t0-frames* s) left))
+               (dl (+ (aref *ao-t0* s) (ceiling (* need 1000) 48))))
+          (declare (type (unsigned-byte 32) idx hp tot left) (type (unsigned-byte 64) need dl))
+          (when (< dl now) (setq dl now))
+          (when (< dl best) (setq best dl)))))
+    best))
+
+(declaim (type (unsigned-byte 32) *ao-made* *ao-ch-made*))
+(defparameter *ao-made* 0)
+(defparameter *ao-ch-made* 2)
+
+(defun audout-open (svc-name params name name-size name-out name-out-size)
+  "open an IAudioOut slot for PARAMS -> result, populating *AO-MADE* and *AO-CH-MADE*"
+  (declare (type (unsigned-byte 64) svc-name params name name-size name-out name-out-size))
+  (setq *ao-made* 0 *ao-ch-made* 2)
+  (when (not (audout-name-ok-p name name-size))
+    (return-from audout-open rc-audio-not-found))
+  (let ((slot audout-max))
+    (declare (type (unsigned-byte 32) slot))
+    (dotimes (i audout-max)
+      (when (and (= slot audout-max) (= (aref *ao-used* i) 0)) (setq slot i)))
+    (when (= slot audout-max)
+      (return-from audout-open rc-audio-too-many-open))
+    (let ((e (event-new 0)))
+      (declare (type (unsigned-byte 32) e))
+      (when (= e event-max)
+        (return-from audout-open rc-out-of-handles))
+      (let ((o (obj-new (iface-of "nn::audio::detail::IAudioOut") svc-name)))
+        (declare (type (unsigned-byte 32) o))
+        (when (= o obj-max)
+          (event-unref e)
+          (return-from audout-open rc-out-of-handles))
+        (let* ((req-ch (audio-r16 (+ params 4)))
+               (ch (case req-ch ((1 2 4 6) req-ch) (otherwise 2))))
+          (declare (type (unsigned-byte 32) req-ch ch))
+          (setf (aref *obj-data* o) slot
+                (aref *ao-used* slot) 1
+                (aref *ao-started* slot) 0
+                (aref *ao-channels* slot) ch
+                (aref *ao-volume* slot) audio-volume-one
+                (aref *ao-ev* slot) e
+                (aref *ao-first* slot) 0
+                (aref *ao-nrel* slot) 0
+                (aref *ao-nqueued* slot) 0
+                (aref *ao-head-played* slot) 0
+                (aref *ao-t0* slot) 0
+                (aref *ao-t0-frames* slot) 0
+                (aref *ao-played* slot) 0)
+          (audout-write-name name-out name-out-size)
+          (setq *ao-made* (+ o 1) *ao-ch-made* ch)
+          rc-ok)))))
+
+(defun audout-append (s tag buf buf-size)
+  "append an AudioOutBuffer at BUF (BUF-SIZE bytes) with TAG to slot S -> result"
+  (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) tag buf buf-size))
+  (audout-advance s (clock-now))
+  (when (= buf 0) (return-from audout-append rc-audio-operation-failed))
+  (when (>= (+ (aref *ao-nrel* s) (aref *ao-nqueued* s)) audout-buffers)
+    (return-from audout-append rc-audio-buffer-ring-full))
+  (let ((samples 0) (cap 0) (dsize 0) (doff 0))
+    (declare (type (unsigned-byte 64) samples cap dsize doff))
+    (when (>= buf-size #x20)
+      (setq samples (wr64 (+ buf 8))
+            cap (wr64 (+ buf 16))
+            dsize (wr64 (+ buf 24)))
+      (when (>= buf-size audout-buffer-size)
+        (setq doff (wr64 (+ buf 32)))))
+    (let* ((now (clock-now))
+           (ch (aref *ao-channels* s))
+           (dsize32 (if (< dsize #xFFFFFFFF) dsize #xFFFFFFFF))
+           (frames (floor dsize32 (* ch 2)))
+           (idx (+ (* s audout-buffers) (mod (+ (aref *ao-first* s) (aref *ao-nrel* s) (aref *ao-nqueued* s))
+                                             audout-buffers)))
+           (off (if (> doff cap) 0 doff))
+           (pcm-bytes (* frames ch 2))
+           (pcm 0))
+      (declare (type (unsigned-byte 64) now dsize32 off pcm) (type (unsigned-byte 32) ch frames idx pcm-bytes))
+      (when (and (= (aref *ao-started* s) 1) (= (aref *ao-nqueued* s) 0))
+        (setf (aref *ao-t0* s) now (aref *ao-t0-frames* s) 0))
+      (when (and (/= samples 0) (> frames 0) (<= dsize #xFFFFFFFF) (<= off cap) (<= dsize (- cap off)))
+        (let ((addr (+ samples off)))
+          (declare (type (unsigned-byte 64) addr))
+          (when (and (>= addr samples) (vm-mapped addr pcm-bytes))
+            (setq pcm addr))))
+      (setf (aref *ao-tag* idx) tag
+            (aref *ao-frames* idx) frames
+            (aref *ao-pcm* idx) pcm
+            (aref *ao-nqueued* s) (+ (aref *ao-nqueued* s) 1))
+      (when (= (aref *ao-started* s) 1) (audout-advance s now))
+      rc-ok)))
+
+(defun audout-released (s tags tags-size)
+  "pop released buffer tags into TAGS (TAGS-SIZE bytes) -> count popped"
+  (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) tags tags-size))
+  (audout-advance s (clock-now))
+  (when (= tags 0) (return-from audout-released 0))
+  (let* ((slots (floor tags-size 8))
+         (max-out (if (< slots audout-buffers) slots audout-buffers))
+         (base (* s audout-buffers))
+         (n 0))
+    (declare (type (unsigned-byte 64) slots max-out) (type (unsigned-byte 32) base n))
+    (dotimes (k slots) (ww64 (+ tags (* k 8)) 0))
+    (loop while (and (> (aref *ao-nrel* s) 0) (< n max-out)) do
+      (ww64 (+ tags (* n 8)) (aref *ao-tag* (+ base (aref *ao-first* s))))
+      (setf (aref *ao-first* s) (mod (+ (aref *ao-first* s) 1) audout-buffers)
+            (aref *ao-nrel* s) (- (aref *ao-nrel* s) 1))
+      (setq n (+ n 1)))
+    n))
+
+(defservice audnat "nn::audio::detail::INativeAudioManager"
+  (get-audio-in-manager (audio-give-iface manager "nn::audio::detail::IAudioInManager"))
+  (get-audio-out-manager (audio-give-iface manager "nn::audio::detail::IAudioOutManager"))
+  (get-audio-renderer-manager (audio-give-iface manager "nn::audio::detail::IAudioRendererManager")))
+
+(defservice audoutmgr "nn::audio::detail::IAudioOutManager"
+  (list-audio-outs (setq count (audout-list-names names names-size)) rc-ok)
+  (list-audio-outs-auto (setq count (audout-list-names names names-size)) rc-ok)
+  (open-audio-out
+   (let ((r (audout-open (aref *obj-name* self) params name name-size name-out name-out-size)))
+     (declare (type (unsigned-byte 32) r))
+     (setq sample-rate audout-rate channel-count *ao-ch-made* sample-format audout-pcm-int16
+           state audren-stopped out *ao-made*)
+     r))
+  (open-audio-out-auto
+   (let ((r (audout-open (aref *obj-name* self) params name name-size name-out name-out-size)))
+     (declare (type (unsigned-byte 32) r))
+     (setq sample-rate audout-rate channel-count *ao-ch-made* sample-format audout-pcm-int16
+           state audren-stopped out *ao-made*)
+     r)))
+
+(defservice audout "nn::audio::detail::IAudioOut"
+  (get-audio-out-state
+   (let ((s (aref *obj-data* self)))
+     (declare (type (unsigned-byte 32) s))
+     (audout-advance s (clock-now))
+     (setq state (if (= (aref *ao-started* s) 1) audren-started audren-stopped))
+     rc-ok))
+  (start
+   (let ((s (aref *obj-data* self))
+         (now (clock-now)))
+     (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) now))
+     (audout-advance s now)
+     (if (= (aref *ao-started* s) 1)
+         rc-audio-operation-failed
+         (progn
+           (setf (aref *ao-started* s) 1 (aref *ao-t0* s) now (aref *ao-t0-frames* s) 0)
+           (audout-advance s now)
+           rc-ok))))
+  (stop
+   (let ((s (aref *obj-data* self)))
+     (declare (type (unsigned-byte 32) s))
+     (audout-advance s (clock-now))
+     (when (= (aref *ao-started* s) 1)
+       (setf (aref *ao-started* s) 0)
+       (audout-release-all s)
+       (when (/= (aref *ao-ev* s) event-max) (event-signal (aref *ao-ev* s))))
+     rc-ok))
+  (append-audio-out-buffer (audout-append (aref *obj-data* self) tag buffer buffer-size))
+  (append-audio-out-buffer-auto (audout-append (aref *obj-data* self) tag buffer buffer-size))
+  (register-buffer-event
+   (let ((e (aref *ao-ev* (aref *obj-data* self))))
+     (declare (type (unsigned-byte 32) e))
+     (setq event (if (>= e event-max) 0 (event-new-handle e)))
+     (if (= event 0) rc-out-of-handles rc-ok)))
+  (get-released-audio-out-buffers
+   (setq count (audout-released (aref *obj-data* self) tags tags-size))
+   rc-ok)
+  (get-released-audio-out-buffers-auto
+   (setq count (audout-released (aref *obj-data* self) tags tags-size))
+   rc-ok)
+  (contains-audio-out-buffer
+   (let* ((s (aref *obj-data* self))
+          (total (+ (aref *ao-nrel* s) (aref *ao-nqueued* s)))
+          (base (* s audout-buffers))
+          (found 0))
+     (declare (type (unsigned-byte 32) s total base found))
+     (audout-advance s (clock-now))
+     (setq total (+ (aref *ao-nrel* s) (aref *ao-nqueued* s)))
+     (dotimes (i total)
+       (when (= (aref *ao-tag* (+ base (mod (+ (aref *ao-first* s) i) audout-buffers))) tag)
+         (setq found 1)))
+     (setq contains found)
+     rc-ok))
+  (get-audio-out-buffer-count
+   (let ((s (aref *obj-data* self)))
+     (declare (type (unsigned-byte 32) s))
+     (audout-advance s (clock-now))
+     (setq count (aref *ao-nqueued* s))
+     rc-ok))
+  (get-audio-out-played-sample-count
+   (let ((s (aref *obj-data* self)))
+     (declare (type (unsigned-byte 32) s))
+     (audout-advance s (clock-now))
+     (setq count (aref *ao-played* s))
+     rc-ok))
+  (flush-audio-out-buffers
+   (let ((s (aref *obj-data* self))
+         (now (clock-now)))
+     (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) now))
+     (audout-advance s now)
+     (let ((started (aref *ao-started* s)))
+       (declare (type (unsigned-byte 8) started))
+       (when (= started 1)
+         (when (and (/= (audout-release-all s) 0) (/= (aref *ao-ev* s) event-max))
+           (event-signal (aref *ao-ev* s)))
+         (setf (aref *ao-t0* s) now (aref *ao-t0-frames* s) 0))
+       (setq released started)
+       rc-ok)))
+  (set-audio-out-volume
+   (setf (aref *ao-volume* (aref *obj-data* self)) volume)
+   rc-ok)
+  (get-audio-out-volume
+   (setq volume (aref *ao-volume* (aref *obj-data* self)))
+   rc-ok))
 
 (defservice audren "nn::audio::detail::IAudioRendererManager"
   (open-audio-renderer

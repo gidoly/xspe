@@ -6008,10 +6008,109 @@
      (enabled "enabled" :out :bool :size 1 :signed 0 :offset 0)))))
 
 (defipc-interface "nn::audio::detail::IAudioOutManager"
+  :services (("audout:u" #x753A74756F647561) ("audout:a" #x613A74756F647561) ("audout:d" #x643A74756F647561))
+  :fallback "stub_ok"
+  :commands
+  ((0 list-audio-outs "ListAudioOuts" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (names "names" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 256)
+     (count "count" :out :int :size 4 :signed 0 :offset 0)))
+   (1 open-audio-out "OpenAudioOut" :stub 0 :unsorted 0
+    :pid 1 :na 1 :nb 1 :nx 0 :ncopy 1 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 16
+    :args (
+     (params "params" :in :bytes :size 8 :align 4 :offset 0 :tipc-offset 0 :type "nn::audio::AudioOutParameter")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (process "process" :in :handle :move 0 :index 0)
+     (name "name" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 256)
+     (name-out "name_out" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 256)
+     (sample-rate "sample_rate" :out :int :size 4 :signed 0 :offset 0)
+     (channel-count "channel_count" :out :int :size 4 :signed 0 :offset 4)
+     (sample-format "sample_format" :out :int :size 4 :signed 0 :offset 8)
+     (state "state" :out :int :size 4 :signed 0 :offset 12)
+     (out "out" :out :object :interface "nn::audio::detail::IAudioOut" :index 0)))
+   (2 list-audio-outs-auto "ListAudioOutsAuto" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (names "names" :in :buffer :list :auto-out :index 0 :index2 0 :attr #x22 :fixed-size #x0 :element 256)
+     (count "count" :out :int :size 4 :signed 0 :offset 0)))
+   (3 open-audio-out-auto "OpenAudioOutAuto" :stub 0 :unsorted 0
+    :pid 1 :na 1 :nb 1 :nx 1 :ncopy 1 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 16
+    :args (
+     (params "params" :in :bytes :size 8 :align 4 :offset 0 :tipc-offset 0 :type "nn::audio::AudioOutParameter")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (process "process" :in :handle :move 0 :index 0)
+     (name "name" :in :buffer :list :auto-in :index 0 :index2 0 :attr #x21 :fixed-size #x0 :element 256)
+     (name-out "name_out" :in :buffer :list :auto-out :index 0 :index2 0 :attr #x22 :fixed-size #x0 :element 256)
+     (sample-rate "sample_rate" :out :int :size 4 :signed 0 :offset 0)
+     (channel-count "channel_count" :out :int :size 4 :signed 0 :offset 4)
+     (sample-format "sample_format" :out :int :size 4 :signed 0 :offset 8)
+     (state "state" :out :int :size 4 :signed 0 :offset 12)
+     (out "out" :out :object :interface "nn::audio::detail::IAudioOut" :index 0)))))
+
+(defipc-interface "nn::audio::detail::IAudioOut"
   :services ()
   :fallback "stub_ok"
   :commands
-  ())
+  ((0 get-audio-out-state "GetAudioOutState" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (state "state" :out :int :size 4 :signed 0 :offset 0)))
+   (1 start "Start" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (2 stop "Stop" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (3 append-audio-out-buffer "AppendAudioOutBuffer" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (tag "tag" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (buffer "buffer" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 40)))
+   (4 register-buffer-event "RegisterBufferEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (5 get-released-audio-out-buffers "GetReleasedAudioOutBuffers" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (tags "tags" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 8)
+     (count "count" :out :int :size 4 :signed 0 :offset 0)))
+   (6 contains-audio-out-buffer "ContainsAudioOutBuffer" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 4
+    :args (
+     (tag "tag" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (contains "contains" :out :bool :size 1 :signed 0 :offset 0)))
+   (7 append-audio-out-buffer-auto "AppendAudioOutBufferAuto" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (tag "tag" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)
+     (buffer "buffer" :in :buffer :list :auto-in :index 0 :index2 0 :attr #x21 :fixed-size #x0 :element 40)))
+   (8 get-released-audio-out-buffers-auto "GetReleasedAudioOutBuffersAuto" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (tags "tags" :in :buffer :list :auto-out :index 0 :index2 0 :attr #x22 :fixed-size #x0 :element 8)
+     (count "count" :out :int :size 4 :signed 0 :offset 0)))
+   (9 get-audio-out-buffer-count "GetAudioOutBufferCount" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (count "count" :out :int :size 4 :signed 0 :offset 0)))
+   (10 get-audio-out-played-sample-count "GetAudioOutPlayedSampleCount" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (count "count" :out :int :size 8 :signed 0 :offset 0)))
+   (11 flush-audio-out-buffers "FlushAudioOutBuffers" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (released "released" :out :bool :size 1 :signed 0 :offset 0)))
+   (12 set-audio-out-volume "SetAudioOutVolume" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 0
+    :args (
+     (volume "volume" :in :float :size 4 :signed 0 :offset 0 :tipc-offset 0)))
+   (13 get-audio-out-volume "GetAudioOutVolume" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (volume "volume" :out :float :size 4 :signed 0 :offset 0)))))
 
 (defipc-interface "nn::audio::detail::IAudioInManager"
   :services (("audin:u" #x753A6E69647561))

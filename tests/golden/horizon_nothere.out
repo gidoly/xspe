@@ -1,13 +1,13 @@
 ConnectToNamedPort "sm:": 0, handle 8000
 sm GetServiceHandle set:sys: 0
 ok: a service the kit serves is not kept
-sm: the service 0x753A74756F647561 is not here: a stand-in answers its commands
-sm GetServiceHandle audout:u: 0
-sm GetServiceHandle audout:u: 0
+sm: the service 0x006762643A646968 is not here: a stand-in answers its commands
+sm GetServiceHandle hid:dbg: 0
+sm GetServiceHandle hid:dbg: 0
 sm: the service 0x006C74633A646E73 is not here: a stand-in answers its commands
 sm GetServiceHandle snd:ctl: 0
 ok: three names, one of them twice: two kept, in the order they came
-nx: the kit does not serve 2 of the services the program asked for: audout:u, snd:ctl
+nx: the kit does not serve 2 of the services the program asked for: hid:dbg, snd:ctl
 ConnectToNamedPort "sm:": 0, handle 8000
 sm GetServiceHandle set:sys: 0
 ok: another launch names nothing to keep

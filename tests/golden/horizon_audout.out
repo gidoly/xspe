@@ -1,0 +1,167 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+
+---- audout managers
+sm GetServiceHandle audout:u: 0
+sm GetServiceHandle audout:a: 0
+sm GetServiceHandle audout:d: 0
+sm GetServiceHandle aud:u: 0
+GetAudioOutManager: 0 handles 30005
+ok: all audio out manager aliases and aud:u GetAudioOutManager open
+ListAudioOuts: 0 00000001
+ok: ListAudioOuts lists DeviceOut
+ListAudioOuts short buffer: 0 00000000
+ok: ListAudioOuts skips when buffer smaller than 0x100
+ListAudioOutsAuto via C buffer: 0 00000001
+ok: ListAudioOutsAuto lists DeviceOut
+
+---- opening and closing slots
+OpenAudioOut: 299
+ok: OpenAudioOut refuses unknown device
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 38006
+ok: empty name defaults to DeviceOut, 48 kHz, 2 ch, stopped
+OpenAudioOutAuto: 0 0000BB80 00000006 00000002 00000001 handles 40007
+ok: OpenAudioOutAuto accepts DeviceOut and 6 channels
+OpenAudioOut: 0 0000BB80 00000001 00000002 00000001 handles 48008
+ok: OpenAudioOut keeps 1 channel
+OpenAudioOut: 0 0000BB80 00000004 00000002 00000001 handles 50009
+ok: OpenAudioOut keeps 4 channels
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 5800A
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 6000B
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 6800C
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 7000D
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 7800E
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 8000F
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 88010
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 90011
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 98012
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles A0013
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles A8014
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles B0015
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles B8016
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles C0017
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles C8018
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles D0019
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles D801A
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles E001B
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles E801C
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles F001D
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles F801E
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 10001F
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 108020
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 110021
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 118022
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 120023
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 128024
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 130025
+ok: 32 total IAudioOut slots opened
+OpenAudioOut: A99
+ok: 33rd IAudioOut returns TooManyOpen
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 138025
+ok: closing a handle frees its slot cleanly
+
+---- playback, ring and events
+GetAudioOutState initial: 0 00000001
+ok: initial state is Stopped (1)
+RegisterBufferEvent: 0 handles 140007
+ok: RegisterBufferEvent yields handle and initially unsignaled
+SetAudioOutVolume 0.5: 0
+GetAudioOutVolume: 0 3F000000
+ok: volume 0.5 persists
+Append null: 499
+ok: AppendAudioOutBuffer rejects null buffer
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+AppendAudioOutBuffer fill: 0
+ok: all 64 ring slots queued
+Append full: 1099
+ok: 65th append returns BufferRingFull
+ContainsAudioOutBuffer hit: 0 00000001
+ContainsAudioOutBuffer miss: 0 00000000
+ok: ContainsAudioOutBuffer checks ring tags
+GetAudioOutBufferCount: 0 00000040
+ok: 64 queued buffers counted
+Start: 0
+ok: Start transitions to Started
+Start twice: 499
+ok: second Start returns OperationFailed
+GetAudioOutState started: 0 00000000
+ok: GetAudioOutState reports Started (0)
+FlushAudioOutBuffers while started: 0 00000001
+ok: Flush reports buffers released and signals event
+GetReleasedAudioOutBuffers after flush: 0 00000040
+ok: all 64 flushed tags returned oldest-first and tail zeroed
+
+---- timed buffer release and WaitSynchronization wakeup
+Append 10ms buf 1: 0
+AppendAuto 10ms buf 2: 0
+ok: WaitSynchronization on RegisterBufferEvent jumps 10 ms, signals and wakes thread 0
+GetAudioOutPlayedSampleCount after 10 ms: 0 000001E0 00000000
+ok: 480 samples played after first buffer
+GetReleasedAudioOutBuffersAuto: 0 00000001
+ok: first tag popped, second still queued
+Stop: 0
+GetAudioOutBufferCount after Stop: 0 00000000
+GetReleasedAudioOutBuffers after Stop: 0 00000001
+ok: Stop transitions to Stopped, releases queued buffers and signals event
+[exit 0]

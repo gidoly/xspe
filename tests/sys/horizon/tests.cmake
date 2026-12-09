@@ -75,7 +75,7 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQ
         add_test(NAME kit_nx_nothere COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
             --insns 3M --fs-root ${hz_out}/kitfs ${hz_out}/nothere.nro)
         set_tests_properties(kit_nx_nothere PROPERTIES FIXTURES_REQUIRED horizon_fix TIMEOUT 300 PASS_REGULAR_EXPRESSION
-            "\nnx: the kit does not serve this service the program asked for: audout:u\nrun: instructions [0-9]+, frames 0\n")
+            "\nnx: the kit does not serve this service the program asked for: hid:dbg\nrun: instructions [0-9]+, frames 0\n")
         # the heap the program set is given in the run's summary however the run ended: heap.s sets 64 MiB and
         # never exits, so the run ends at --insns, and the line comes before the summary's
         add_test(NAME kit_nx_heap COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic
@@ -302,7 +302,7 @@ xspe_eval_test(horizon_fs_big ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area
 # hid's controller solved onto the abstract HID state, its transform proved (hidpad.lisp)
 xspe_eval_test(horizon_hidpad ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${XSPE_HID_PROVE} ${hz_t}/hidpad.lisp)
-foreach(svc time acc am hid bsd ldn mii misc spl audio net pl nifm dns ldr ssl)
+foreach(svc time acc am hid bsd ldn mii misc spl audio audout net pl nifm dns ldr ssl)
     xspe_eval_test(horizon_${svc} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
         ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/${svc}svc.lisp)
 endforeach()

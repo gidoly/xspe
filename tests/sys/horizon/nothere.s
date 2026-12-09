@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A service the kit does not serve, and a run with no end of its own (the
 // kit_nx_nothere test): the main thread opens sm through
-// svcConnectToNamedPort and asks for "audout:u" with GetServiceHandle, laid
+// svcConnectToNamedPort and asks for "hid:dbg" with GetServiceHandle, laid
 // out in its TLS (TPIDRRO_EL0) as ipc.s lays out its ask for "set". sm
 // answers with a stand-in, and the thread counts on and never exits: the run
 // ends at the kit's --insns limit, not at ExitProcess or a stop.
@@ -16,7 +16,7 @@ start:  mrs     x21, tpidrro_el0        // the message buffer
         svc     #0x1f
         mov     w19, w1
 
-        adr     x1, m_get_audout        // sm GetServiceHandle("audout:u")
+        adr     x1, m_get_svc           // sm GetServiceHandle("hid:dbg")
         mov     x3, x21
         mov     x2, #5
 1:      ldr     x4, [x1], #8
@@ -33,10 +33,10 @@ start:  mrs     x21, tpidrro_el0        // the message buffer
 sm_name: .asciz "sm:"
         .p2align 3
 // type 4; 10 data words from 8, the CmifInHeader at 0x10: command 1, the
-// name "audout:u", 8 bytes
-m_get_audout:
+// name "hid:dbg", 8 bytes
+m_get_svc:
         .word   4, 10, 0, 0, 0x49434653, 0, 1, 0
-        .ascii  "audout:u"
+        .ascii  "hid:dbg\0"
 
         .section .rodata
         .p2align 2
