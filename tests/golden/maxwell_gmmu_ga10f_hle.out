@@ -16,5 +16,6 @@ ok the layout after a reset: 0
 ok 64 KiB layout translations: (41943044 43057148)
 maxwell: the GPU's page tables are full (they map 24 GiB at one time, params.lisp): a mapping is refused
 ok maps of one page 128 MiB apart: (1536 88)
+ok reclaim after unmap at fresh addresses: (1536 88)
 ok after a reset: (0 0)
 [exit 0]

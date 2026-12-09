@@ -21,7 +21,8 @@ ok the layout after a reset: 0
 ok 64 KiB layout translations: (41943044 43057148)
 ok 0x4000000 is in the second PDE of 64 MiB: (0 12884901891)
 ok its big PTE: 25769971713
-maxwell: the GPU's page tables are full (they map 8 GiB at one time, params.lisp): a mapping is refused
-ok maps of one page 128 MiB apart: (64 536)
+maxwell: the GPU's page tables are full (they map 24 GiB at one time, params.lisp): a mapping is refused
+ok maps of one page 128 MiB apart: (192 1432)
+ok reclaim after unmap at fresh addresses: (192 1432)
 ok after a reset: (0 0)
 [exit 0]

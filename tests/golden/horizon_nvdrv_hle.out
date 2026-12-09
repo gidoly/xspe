@@ -43,6 +43,8 @@ ok: ALLOC_AS_EX: 64K
 ok: a 128 MiB..768 GiB space with no big-page split
 ok: a GPU mapping pins the handle: FREE reports no memory
 ok: UNMAP_BUFFER of the last mapping ends it
+ok: multi-view REMAP past 8 GiB span
+ok: multi-view REMAP unmapped
 
 ---- nvhost-ctrl (test_ctrl_syncpoints, test_ctrl_get_config, test_ctrl_event_fds)
 ok: SYNCPT_INCR, SYNCPT_READ

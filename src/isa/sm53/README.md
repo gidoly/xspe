@@ -144,7 +144,7 @@ its characteristics, and opens the TSG device under `:tsg`.
 |---|---|
 | `package.lisp` | `ISA.SM53` |
 | `host.lisp` | GPFIFO entries, command headers and their modes, the classes, the puller's methods, `mx-model-case` / `-has` / `-value` |
-| `params.lisp` | the bounds the build fixes: the GPU maps 2 views of the 4 GiB of DRAM at one time, so its page tables cover 8 GiB |
+| `params.lisp` | the bounds the build fixes: the GPU maps 6 views of 4 GiB (Switch) or 2 views of 12 GiB (Ounce) at one time, so its page tables cover 24 GiB |
 | `gen/gmmu.lisp` | the GM20B GMMU's PDE and PTE fields, from nvgpu's `hw_gmmu_gm20b.h` (tools/mxgen `--gmmu`, [NVGPU]) |
 | `mmu.lisp` | the GPU's address space on core's page tables (`src/core/pt.lisp`): 40 bits, the GM20B's two levels with the 64 KiB or 128 KiB big page that ALLOC_AS_EX picks, the fine form (the GM20B's words, nouveau's, with the permission checks) or the sparse form (hle); map, unmap (all, or one buffer's own pages), set the kind, translate |
 | `syncpt.lisp` | the host1x syncpoints (256): their values and promised maxima; the channels' numbers (20 to 127), each the id of its syncpoint |
