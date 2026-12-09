@@ -22,9 +22,9 @@ run_soft(soft_aliasedge "${INPUT_ALIASEDGE}" "${GOLDEN}/lower_aliasedge.out")
 include(${TESTS}/prefix.cmake)
 file(MAKE_DIRECTORY ${OUT}/softio-tmp)
 execute_process(COMMAND ${soft_cc} -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror
-        ${cc_prefix} -I${RT}/common -I${RT}/unix
-        ${TESTS}/core/softio.c ${RT}/unix/unix.c ${RT}/unix/media.c ${RT}/unix/oss.c -lm -pthread
-        -o ${OUT}/softio
+        ${cc_prefix} ${host_inc}
+        ${TESTS}/core/softio.c ${host_src} ${host_libs}
+        -o ${OUT}/softio${host_exe}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "compiling softio.c failed (${rc}): ${err}${out}")
@@ -34,7 +34,7 @@ execute_process(COMMAND ${CMAKE_COMMAND} -E env
         "${prefix_env}_FS_ROOT=${OUT}/softio-tmp"
         "${prefix_env}_SAVE_STATE=${OUT}/softio-tmp/test.state"
         "${prefix_env}_LOAD_STATE=${OUT}/softio-tmp/test.state"
-        ${OUT}/softio softio-arg-cross-page
+        ${OUT}/softio${host_exe} softio-arg-cross-page
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 file(REMOVE_RECURSE ${OUT}/softio-tmp)
 if(NOT rc EQUAL 0 OR NOT out STREQUAL "softio ok\n")

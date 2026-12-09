@@ -39,7 +39,31 @@ uint8_t ***CTIL_N(wmem_soft);
 size_t CTIL_N(wmem_soft_n);
 #endif
 
+#ifndef MEM_RESERVE_PLACEHOLDER
+#define MEM_RESERVE_PLACEHOLDER 0x00040000u
+#endif
+#ifndef MEM_REPLACE_PLACEHOLDER
+#define MEM_REPLACE_PLACEHOLDER 0x00004000u
+#endif
+#ifndef MEM_PRESERVE_PLACEHOLDER
+#define MEM_PRESERVE_PLACEHOLDER 0x00000002u
+#endif
+#ifndef SEC_RESERVE
+#define SEC_RESERVE 0x04000000u
+#endif
+
+typedef PVOID (WINAPI *win32_va2_fn)(HANDLE, PVOID, SIZE_T, ULONG, ULONG, void *, ULONG);
+typedef PVOID (WINAPI *win32_mv3_fn)(HANDLE, HANDLE, PVOID, ULONG64, SIZE_T, ULONG, ULONG, void *, ULONG);
+
 static uint64_t wmem_size;
+static uint64_t mem_alloc_bytes;
+static uint64_t wmem_alloc_bytes;
+static int mem_has_ph;
+static int wmem_has_ph;
+static win32_va2_fn p_va2;
+static win32_mv3_fn p_mv3;
+static int ph_init_done;
+static SRWLOCK mem_commit_lock = SRWLOCK_INIT;
 static int CTIL_N(argc);
 static char **CTIL_N(argv);
 static int exit_status;
@@ -255,25 +279,59 @@ uint64_t CTIL_N(host_sched_usec)(void)
 	return mono_ns() / UINT64_C(1000);
 }
 
-/* ---- guest memory: demand-committed VirtualAlloc via VEH ---- */
+/* ---- guest memory: demand-committed VirtualAlloc / placeholders via VEH ---- */
 
-static int try_commit_in(uintptr_t addr, uint8_t *base, uint64_t size)
+static int mem_ph_ready(void)
 {
-	uintptr_t lo, hi, page;
+	if (!ph_init_done) {
+		HMODULE kb = GetModuleHandleA("kernelbase.dll");
+		if (kb) {
+			FARPROC f1 = GetProcAddress(kb, "VirtualAlloc2");
+			FARPROC f2 = GetProcAddress(kb, "MapViewOfFile3");
+			if (f1 && f2) {
+				memcpy(&p_va2, &f1, sizeof p_va2);
+				memcpy(&p_mv3, &f2, sizeof p_mv3);
+			}
+		}
+		ph_init_done = 1;
+	}
+	return p_va2 != NULL && p_mv3 != NULL;
+}
+
+static int try_commit_in(uintptr_t addr, uint8_t *base, uint64_t size, int has_ph)
+{
+	uintptr_t lo, hi, pg4, page;
 	SIZE_T chunk;
+	MEMORY_BASIC_INFORMATION mbi;
+	int ok = 0;
 	if (!base || size == 0)
 		return 0;
 	lo = (uintptr_t)base;
 	hi = lo + (uintptr_t)size;
 	if (addr < lo || addr >= hi)
 		return 0;
+	pg4 = addr & ~(uintptr_t)0xFFFu;
 	page = addr & ~(uintptr_t)0xFFFFu;
 	chunk = 0x10000u;
-	if (page < lo || page + chunk > hi) {
-		page = addr & ~(uintptr_t)0xFFFu;
+	if (!has_ph && (page < lo || page + chunk > hi)) {
+		page = pg4;
 		chunk = 0x1000u;
 	}
-	return VirtualAlloc((void *)page, chunk, MEM_COMMIT, PAGE_READWRITE) != NULL;
+	AcquireSRWLockExclusive(&mem_commit_lock);
+	if (VirtualQuery((void *)pg4, &mbi, sizeof mbi)) {
+		if (mbi.State == MEM_COMMIT) {
+			ok = 1;
+		} else if (!has_ph || mbi.Type == MEM_MAPPED || mbi.AllocationProtect == PAGE_READWRITE) {
+			ok = VirtualAlloc((void *)pg4, 0x1000u, MEM_COMMIT, PAGE_READWRITE) != NULL;
+		} else if (mbi.Type == MEM_PRIVATE && mbi.State == MEM_RESERVE && page >= lo && page + chunk <= hi) {
+			if (mbi.BaseAddress != (void *)page || mbi.RegionSize != chunk)
+				VirtualFree((void *)page, chunk, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
+			ok = p_va2(NULL, (void *)page, chunk, MEM_RESERVE | MEM_COMMIT | MEM_REPLACE_PLACEHOLDER,
+				   PAGE_READWRITE, NULL, 0) != NULL;
+		}
+	}
+	ReleaseSRWLockExclusive(&mem_commit_lock);
+	return ok;
 }
 
 static LONG CALLBACK mem_veh(EXCEPTION_POINTERS *ep)
@@ -281,38 +339,70 @@ static LONG CALLBACK mem_veh(EXCEPTION_POINTERS *ep)
 	if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION &&
 	    ep->ExceptionRecord->NumberParameters >= 2) {
 		uintptr_t addr = (uintptr_t)ep->ExceptionRecord->ExceptionInformation[1];
-		if (try_commit_in(addr, CTIL_N(mem), CTIL_MEM_SIZE + 4096u))
+		if (try_commit_in(addr, CTIL_N(mem), mem_alloc_bytes, mem_has_ph))
 			return EXCEPTION_CONTINUE_EXECUTION;
-		if (try_commit_in(addr, CTIL_N(wmem), wmem_size + 4096u))
+		if (try_commit_in(addr, CTIL_N(wmem), wmem_alloc_bytes, wmem_has_ph))
 			return EXCEPTION_CONTINUE_EXECUTION;
 	}
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
+static void mem_ensure_committed_in(uintptr_t p, uintptr_t end, uint8_t *base, uint64_t size, int has_ph)
+{
+	uintptr_t cur = p & ~(uintptr_t)0xFFFu;
+	while (cur < end) {
+		MEMORY_BASIC_INFORMATION mbi;
+		if (VirtualQuery((void *)cur, &mbi, sizeof mbi) && mbi.State == MEM_COMMIT) {
+			uintptr_t next = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
+			cur = next > cur ? next : cur + 0x1000u;
+			continue;
+		}
+		try_commit_in(cur, base, size, has_ph);
+		cur += 0x1000u;
+	}
+}
+
 static void mem_ensure_committed(const void *ptr, uint32_t bytes)
 {
-	uintptr_t p = (uintptr_t)ptr;
-	uintptr_t lo = (uintptr_t)CTIL_N(mem);
-	uintptr_t hi = lo + CTIL_MEM_SIZE + 4096u;
-	uintptr_t end;
-	if (!CTIL_N(mem) || bytes == 0)
+	uintptr_t p = (uintptr_t)ptr, end = p + bytes;
+	if (bytes == 0)
 		return;
-	end = p + bytes;
-	if (p >= lo && end <= hi) {
-		uintptr_t pg = p & ~(uintptr_t)0xFFFu;
-		VirtualAlloc((void *)pg, (SIZE_T)(end - pg), MEM_COMMIT, PAGE_READWRITE);
+	if (CTIL_N(mem) && p >= (uintptr_t)CTIL_N(mem) && end <= (uintptr_t)CTIL_N(mem) + (uintptr_t)mem_alloc_bytes)
+		mem_ensure_committed_in(p, end, CTIL_N(mem), mem_alloc_bytes, mem_has_ph);
+	else if (CTIL_N(wmem) && p >= (uintptr_t)CTIL_N(wmem) &&
+		 end <= (uintptr_t)CTIL_N(wmem) + (uintptr_t)wmem_alloc_bytes)
+		mem_ensure_committed_in(p, end, CTIL_N(wmem), wmem_alloc_bytes, wmem_has_ph);
+}
+
+static uint8_t *reserve_guest_space(uint64_t space_bytes, uint64_t *alloc_out, int *ph_out)
+{
+	uint64_t guard = mem_ph_ready() && space_bytes >= 0x10000u ? 0x10000u : 4096u;
+	uint64_t total = space_bytes + guard;
+	void *m = NULL;
+	int ph = 0;
+	if (mem_ph_ready() && (total & 0xFFFFu) == 0) {
+		m = p_va2(NULL, NULL, (SIZE_T)total, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, NULL, 0);
+		if (m)
+			ph = 1;
 	}
+	if (!m)
+		m = VirtualAlloc(NULL, (SIZE_T)total, MEM_RESERVE, PAGE_NOACCESS);
+	if (!m)
+		return NULL;
+	*alloc_out = total;
+	*ph_out = ph;
+	return (uint8_t *)m;
 }
 
 static int mem_map(void)
 {
-	void *m;
+	uint8_t *m;
 	if (!AddVectoredExceptionHandler(1, mem_veh))
 		return -1;
-	m = VirtualAlloc(NULL, (SIZE_T)(CTIL_MEM_SIZE + 4096u), MEM_RESERVE, PAGE_NOACCESS);
+	m = reserve_guest_space((uint64_t)CTIL_MEM_SIZE, &mem_alloc_bytes, &mem_has_ph);
 	if (!m)
 		return -1;
-	CTIL_N(mem) = (uint8_t *)m;
+	CTIL_N(mem) = m;
 	return 0;
 }
 
@@ -394,16 +484,16 @@ void CTIL_N(host_mem_zero)(uint32_t ea, uint32_t bytes)
 
 void CTIL_N(host_wmem_reserve)(uint8_t bits)
 {
-	void *m;
+	uint8_t *m;
 	if (CTIL_N(wmem))
 		return;
 	if (bits >= 64)
 		CTIL_N(trap)("wide guest space is too large", "CTIL_N(host_wmem_reserve)");
 	wmem_size = UINT64_C(1) << bits;
-	m = VirtualAlloc(NULL, (SIZE_T)(wmem_size + 4096u), MEM_RESERVE, PAGE_NOACCESS);
+	m = reserve_guest_space(wmem_size, &wmem_alloc_bytes, &wmem_has_ph);
 	if (!m)
 		CTIL_N(trap)("VirtualAlloc of the wide guest space failed", "CTIL_N(host_wmem_reserve)");
-	CTIL_N(wmem) = (uint8_t *)m;
+	CTIL_N(wmem) = m;
 }
 
 void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size)
@@ -467,41 +557,504 @@ void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size)
 	}
 }
 
+static int page_is_committed_nonzero(const uint8_t *p)
+{
+	MEMORY_BASIC_INFORMATION mbi;
+	const uint64_t *w;
+	size_t k;
+	if (!VirtualQuery(p, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT)
+		return 0;
+	w = (const uint64_t *)(const void *)p;
+	for (k = 0; k < 4096 / sizeof(uint64_t); k++)
+		if (w[k] != 0)
+			return 1;
+	return 0;
+}
+
+#if CTIL_SOFT_ALIAS
+#define SOFT_SLAB_PAGES 64u
+static SRWLOCK alias_lock = SRWLOCK_INIT;
+
+struct soft_page {
+	uint8_t data[4096];
+	union {
+		struct {
+			struct soft_page *next_free;
+			uint32_t refs;
+		} m;
+		uint8_t pad[64];
+	} u;
+};
+
+struct soft_slab {
+	struct soft_page pages[SOFT_SLAB_PAGES];
+	struct soft_slab *next;
+};
+
+struct soft_pool {
+	struct soft_slab *slabs;
+	struct soft_page *free_list;
+};
+
+static struct soft_pool fmem_pool;
+static struct soft_pool wmem_pool;
+
+static int alias_use_soft(void)
+{
+#if CTIL_FORCE_SOFT_ALIAS
+	return 1;
+#else
+	return 0;
+#endif
+}
+
+static uint8_t *soft_page_alloc(struct soft_pool *pool, const uint8_t *src, const char *who)
+{
+	struct soft_page *sp;
+	int reused = 0;
+	if (pool->free_list) {
+		sp = pool->free_list;
+		pool->free_list = sp->u.m.next_free;
+		reused = 1;
+	} else {
+		struct soft_slab *slab = (struct soft_slab *)VirtualAlloc(NULL, sizeof(struct soft_slab),
+									   MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+		unsigned k;
+		if (!slab)
+			CTIL_N(trap)("VirtualAlloc of a soft alias slab failed", who);
+		slab->next = pool->slabs;
+		pool->slabs = slab;
+		for (k = SOFT_SLAB_PAGES - 1; k >= 1; k--) {
+			slab->pages[k].u.m.next_free = pool->free_list;
+			pool->free_list = &slab->pages[k];
+		}
+		sp = &slab->pages[0];
+	}
+	if (page_is_committed_nonzero(src))
+		memcpy(sp->data, src, 4096);
+	else if (reused)
+		memset(sp->data, 0, 4096);
+	sp->u.m.refs = 1;
+	sp->u.m.next_free = NULL;
+	return sp->data;
+}
+
+static void soft_page_release(struct soft_pool *pool, uint8_t *pg)
+{
+	struct soft_page *sp = (struct soft_page *)(void *)pg;
+	if (--sp->u.m.refs == 0) {
+		sp->u.m.next_free = pool->free_list;
+		pool->free_list = sp;
+	}
+}
+
+static void soft_pool_reset(struct soft_pool *pool)
+{
+	struct soft_slab *s = pool->slabs;
+	while (s) {
+		struct soft_slab *next = s->next;
+		VirtualFree(s, 0, MEM_RELEASE);
+		s = next;
+	}
+	pool->slabs = NULL;
+	pool->free_list = NULL;
+}
+
+static uint8_t **fmem_soft_ensure(const char *who)
+{
+	uint8_t **tab = CTIL_N(fmem_soft);
+	if (!tab) {
+		size_t bytes = (size_t)(CTIL_MEM_SIZE >> 12) * sizeof(uint8_t *);
+		void *m = VirtualAlloc(NULL, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+		if (!m)
+			CTIL_N(trap)("VirtualAlloc of the flat alias table failed", who);
+		tab = (uint8_t **)m;
+		__atomic_store_n(&CTIL_N(fmem_soft), tab, __ATOMIC_RELEASE);
+	}
+	return tab;
+}
+
+static void fmem_soft_alias(uint32_t to, uint32_t from, uint32_t size, const char *who)
+{
+	uint8_t **tab;
+	uint64_t npages = (uint64_t)size >> 12, k;
+	uint64_t tp0 = (uint64_t)to >> 12, fp0 = (uint64_t)from >> 12;
+	AcquireSRWLockExclusive(&alias_lock);
+	tab = fmem_soft_ensure(who);
+	for (k = 0; k < npages; k++) {
+		uint64_t tp = tp0 + k, fp = fp0 + k;
+		uint8_t *pg, *old_pg;
+		if (tp == fp)
+			continue;
+		pg = tab[fp];
+		if (!pg) {
+			pg = soft_page_alloc(&fmem_pool, CTIL_N(mem) + (fp << 12), who);
+			__atomic_store_n(&tab[fp], pg, __ATOMIC_RELEASE);
+		}
+		old_pg = tab[tp];
+		if (old_pg == pg)
+			continue;
+		((struct soft_page *)(void *)pg)->u.m.refs++;
+		__atomic_store_n(&tab[tp], pg, __ATOMIC_RELEASE);
+		if (old_pg)
+			soft_page_release(&fmem_pool, old_pg);
+	}
+	ReleaseSRWLockExclusive(&alias_lock);
+}
+
+static void fmem_soft_unalias(uint32_t to, uint32_t size)
+{
+	uint8_t **tab;
+	uint64_t npages = (uint64_t)size >> 12, k;
+	uint64_t tp0 = (uint64_t)to >> 12;
+	AcquireSRWLockExclusive(&alias_lock);
+	tab = CTIL_N(fmem_soft);
+	for (k = 0; k < npages; k++) {
+		uint64_t tp = tp0 + k;
+		uint8_t *dst = CTIL_N(mem) + (tp << 12);
+		uint8_t *old_pg = tab ? tab[tp] : NULL;
+		if (page_is_committed_nonzero(dst))
+			memset(dst, 0, 4096);
+		if (old_pg) {
+			__atomic_store_n(&tab[tp], NULL, __ATOMIC_RELEASE);
+			soft_page_release(&fmem_pool, old_pg);
+		}
+	}
+	ReleaseSRWLockExclusive(&alias_lock);
+}
+
+static uint8_t ***wmem_soft_ensure_l1(const char *who)
+{
+	uint8_t ***l1 = CTIL_N(wmem_soft);
+	if (!l1) {
+		size_t n1 = (size_t)((wmem_size + ((1ull << 24) - 1)) >> 24);
+		size_t bytes = n1 * sizeof(uint8_t **);
+		void *m = VirtualAlloc(NULL, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+		if (!m)
+			CTIL_N(trap)("VirtualAlloc of the wide alias directory failed", who);
+		CTIL_N(wmem_soft_n) = n1;
+		l1 = (uint8_t ***)m;
+		__atomic_store_n(&CTIL_N(wmem_soft), l1, __ATOMIC_RELEASE);
+	}
+	return l1;
+}
+
+static uint8_t **wmem_soft_slot_create(uint8_t ***l1, uint64_t pn, const char *who)
+{
+	size_t i1 = (size_t)(pn >> 12);
+	uint8_t **l2 = l1[i1];
+	if (!l2) {
+		void *m = VirtualAlloc(NULL, 4096u * sizeof(uint8_t *), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+		if (!m)
+			CTIL_N(trap)("VirtualAlloc of a wide alias page table failed", who);
+		l2 = (uint8_t **)m;
+		__atomic_store_n(&l1[i1], l2, __ATOMIC_RELEASE);
+	}
+	return &l2[pn & 4095u];
+}
+
+static uint8_t **wmem_soft_slot_find(uint8_t ***l1, uint64_t pn)
+{
+	size_t i1 = (size_t)(pn >> 12);
+	uint8_t **l2;
+	if (!l1 || i1 >= CTIL_N(wmem_soft_n))
+		return NULL;
+	l2 = l1[i1];
+	return l2 ? &l2[pn & 4095u] : NULL;
+}
+
+static void wmem_soft_alias(uint64_t to, uint64_t from, uint64_t size, const char *who)
+{
+	uint8_t ***l1;
+	uint64_t npages = size >> 12, k;
+	uint64_t tp0 = to >> 12, fp0 = from >> 12;
+	AcquireSRWLockExclusive(&alias_lock);
+	l1 = wmem_soft_ensure_l1(who);
+	for (k = 0; k < npages; k++) {
+		uint64_t tp = tp0 + k, fp = fp0 + k;
+		uint8_t **fslot, **tslot, *pg, *old_pg;
+		if (tp == fp)
+			continue;
+		fslot = wmem_soft_slot_create(l1, fp, who);
+		pg = *fslot;
+		if (!pg) {
+			pg = soft_page_alloc(&wmem_pool, CTIL_N(wmem) + (fp << 12), who);
+			__atomic_store_n(fslot, pg, __ATOMIC_RELEASE);
+		}
+		tslot = wmem_soft_slot_create(l1, tp, who);
+		old_pg = *tslot;
+		if (old_pg == pg)
+			continue;
+		((struct soft_page *)(void *)pg)->u.m.refs++;
+		__atomic_store_n(tslot, pg, __ATOMIC_RELEASE);
+		if (old_pg)
+			soft_page_release(&wmem_pool, old_pg);
+	}
+	ReleaseSRWLockExclusive(&alias_lock);
+}
+
+static void wmem_soft_unalias(uint64_t to, uint64_t size)
+{
+	uint8_t ***l1;
+	uint64_t npages = size >> 12, k;
+	uint64_t tp0 = to >> 12;
+	AcquireSRWLockExclusive(&alias_lock);
+	l1 = CTIL_N(wmem_soft);
+	for (k = 0; k < npages; k++) {
+		uint64_t tp = tp0 + k;
+		uint8_t *dst = CTIL_N(wmem) + (tp << 12);
+		uint8_t **tslot = wmem_soft_slot_find(l1, tp);
+		uint8_t *old_pg = tslot ? *tslot : NULL;
+		if (page_is_committed_nonzero(dst))
+			memset(dst, 0, 4096);
+		if (old_pg) {
+			__atomic_store_n(tslot, NULL, __ATOMIC_RELEASE);
+			soft_page_release(&wmem_pool, old_pg);
+		}
+	}
+	ReleaseSRWLockExclusive(&alias_lock);
+}
+#endif
+
+struct alias_range {
+	uint64_t from, size;
+	HANDLE sec;
+};
+
+static struct alias_range fmem_shared[CTIL_FMEM_ALIASES];
+static unsigned fmem_nshared;
+static struct alias_range wmem_shared[CTIL_WMEM_ALIASES];
+static unsigned wmem_nshared;
+
+static void alias_clear_chunk(uint8_t *dst, const char *who)
+{
+	MEMORY_BASIC_INFORMATION mbi;
+	if (!VirtualQuery(dst, &mbi, sizeof mbi))
+		CTIL_N(trap)("VirtualQuery of an alias chunk failed", who);
+	if (mbi.Type == MEM_MAPPED) {
+		if (!UnmapViewOfFileEx(mbi.AllocationBase, MEM_PRESERVE_PLACEHOLDER))
+			CTIL_N(trap)("UnmapViewOfFileEx of an alias chunk failed", who);
+	} else if (mbi.Type == MEM_PRIVATE && (mbi.State == MEM_COMMIT || mbi.AllocationProtect == PAGE_READWRITE)) {
+		if (!VirtualFree(mbi.AllocationBase, 0x10000u, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER))
+			CTIL_N(trap)("VirtualFree of a private chunk for aliasing failed", who);
+	} else if (mbi.Type == MEM_PRIVATE && mbi.State == MEM_RESERVE) {
+		if (mbi.BaseAddress != dst || mbi.RegionSize != 0x10000u) {
+			if (!VirtualFree(dst, 0x10000u, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER))
+				CTIL_N(trap)("VirtualFree split placeholder failed", who);
+		}
+	}
+}
+
+static void alias_map_chunks(uint8_t *base, uint64_t to, uint64_t size, HANDLE sec, uint64_t off, const char *who)
+{
+	uint64_t chunk;
+	AcquireSRWLockExclusive(&mem_commit_lock);
+	for (chunk = 0; chunk < size; chunk += 0x10000u) {
+		uint8_t *dst = base + to + chunk;
+		alias_clear_chunk(dst, who);
+		if (!p_mv3(sec, NULL, dst, off + chunk, 0x10000u, MEM_REPLACE_PLACEHOLDER, PAGE_READWRITE, NULL, 0))
+			CTIL_N(trap)("MapViewOfFile3 of an alias failed", who);
+	}
+	ReleaseSRWLockExclusive(&mem_commit_lock);
+}
+
+static void alias_unmap_chunks(uint8_t *base, uint64_t to, uint64_t size, const char *who)
+{
+	uint64_t chunk;
+	AcquireSRWLockExclusive(&mem_commit_lock);
+	for (chunk = 0; chunk < size; chunk += 0x10000u)
+		alias_clear_chunk(base + to + chunk, who);
+	ReleaseSRWLockExclusive(&mem_commit_lock);
+}
+
+static HANDLE alias_share(struct alias_range *table, unsigned *n, unsigned max, uint8_t *base, int has_ph,
+			  uint64_t from, uint64_t size, uint64_t *off, const char *who)
+{
+	unsigned i;
+	HANDLE sec;
+	uint8_t *tmp;
+	uint64_t k;
+	if (!has_ph)
+		CTIL_N(trap)("hardware aliasing requires Windows 10 1803+ placeholder support", who);
+	for (i = 0; i < *n; i++)
+		if (table[i].from <= from && size <= table[i].size && from - table[i].from <= table[i].size - size) {
+			*off = from - table[i].from;
+			return table[i].sec;
+		}
+	for (i = 0; i < *n; i++)
+		if (table[i].from == from)
+			break;
+	if (i == max)
+		CTIL_N(trap)("more ranges are from of an alias than the resolute's table holds (unix.h)", who);
+	sec = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE | SEC_RESERVE, (DWORD)(size >> 32),
+				 (DWORD)(size & 0xFFFFFFFFu), NULL);
+	if (!sec)
+		CTIL_N(trap)("CreateFileMappingA of an alias failed", who);
+	tmp = (uint8_t *)MapViewOfFile(sec, FILE_MAP_WRITE, 0, 0, (SIZE_T)size);
+	if (!tmp) {
+		CloseHandle(sec);
+		CTIL_N(trap)("MapViewOfFile of an alias failed", who);
+	}
+	for (k = 0; k < size; k += 4096u) {
+		const uint8_t *p = base + from + k;
+		if (page_is_committed_nonzero(p)) {
+			if (!VirtualAlloc(tmp + k, 4096u, MEM_COMMIT, PAGE_READWRITE)) {
+				UnmapViewOfFile(tmp);
+				CloseHandle(sec);
+				CTIL_N(trap)("VirtualAlloc of an alias page failed", who);
+			}
+			memcpy(tmp + k, p, 4096u);
+		}
+	}
+	UnmapViewOfFile(tmp);
+	alias_map_chunks(base, from, size, sec, 0, who);
+	if (i < *n)
+		CloseHandle(table[i].sec);
+	else
+		(*n)++;
+	table[i].from = from;
+	table[i].size = size;
+	table[i].sec = sec;
+	*off = 0;
+	return sec;
+}
+
+static void fmem_forget(void)
+{
+	unsigned i;
+#if CTIL_SOFT_ALIAS
+	AcquireSRWLockExclusive(&alias_lock);
+	if (CTIL_N(fmem_soft)) {
+		uint8_t **tab = CTIL_N(fmem_soft);
+		__atomic_store_n(&CTIL_N(fmem_soft), (uint8_t **)NULL, __ATOMIC_RELEASE);
+		VirtualFree(tab, 0, MEM_RELEASE);
+	}
+	soft_pool_reset(&fmem_pool);
+	ReleaseSRWLockExclusive(&alias_lock);
+#endif
+	for (i = 0; i < fmem_nshared; i++)
+		CloseHandle(fmem_shared[i].sec);
+	fmem_nshared = 0;
+}
+
+static void wmem_check(uint64_t ea, uint64_t size, const char *who)
+{
+	if (CTIL_WMEM_NATIVE)
+		CTIL_N(trap)("an alias in the native memory mode, whose space is the host's own", who);
+	if (!CTIL_N(wmem))
+		CTIL_N(trap)("an alias of the wide space before host_wmem_reserve", who);
+	if ((ea | size) & 4095u || ea >= wmem_size || size > wmem_size - ea)
+		CTIL_N(trap)("an alias of the wide space is not whole pages of it", who);
+#if CTIL_SOFT_ALIAS
+	if (!alias_use_soft() && ((ea | size) & 0xFFFFu))
+		CTIL_N(trap)("an alias of the wide space is not on the host's 64 KiB allocation granularity", who);
+#else
+	if ((ea | size) & 0xFFFFu)
+		CTIL_N(trap)("an alias of the wide space is not on the host's 64 KiB allocation granularity", who);
+#endif
+}
+
+static void fmem_check(uint32_t ea, uint32_t size, const char *who)
+{
+	if ((ea | size) & 4095u || (uint64_t)ea + size - 1 > CTIL_MEM_TOP)
+		CTIL_N(trap)("an alias of guest memory is not whole pages of it", who);
+#if CTIL_SOFT_ALIAS
+	if (!alias_use_soft() && ((ea | size) & 0xFFFFu))
+		CTIL_N(trap)("an alias of guest memory is not on the host's 64 KiB allocation granularity", who);
+#else
+	if ((ea | size) & 0xFFFFu)
+		CTIL_N(trap)("an alias of guest memory is not on the host's 64 KiB allocation granularity", who);
+#endif
+#ifdef CTIL_MEM_REGIONS
+	{
+		uint32_t r;
+		for (r = ea >> 28; r <= (uint32_t)(((uint64_t)ea + size - 1) >> 28); r++)
+			if (!(CTIL_MEM_REGIONS & (1u << r)))
+				CTIL_N(trap)("an alias of guest memory is in a region that is not mapped (XSPE_HOST_MEM)", who);
+	}
+#endif
+}
+
 void CTIL_N(host_wmem_alias)(uint64_t to, uint64_t from, uint64_t size)
 {
-	(void)to;
-	(void)from;
-	(void)size;
-	CTIL_N(trap)("wide memory aliasing is not yet implemented on win32", "CTIL_N(host_wmem_alias)");
+	uint64_t off;
+	HANDLE sec;
+	if (size == 0)
+		return;
+	wmem_check(to, size, "CTIL_N(host_wmem_alias)");
+	wmem_check(from, size, "CTIL_N(host_wmem_alias)");
+#if CTIL_SOFT_ALIAS
+	if (alias_use_soft()) {
+		wmem_soft_alias(to, from, size, "CTIL_N(host_wmem_alias)");
+		return;
+	}
+#endif
+	sec = alias_share(wmem_shared, &wmem_nshared, CTIL_WMEM_ALIASES, CTIL_N(wmem), wmem_has_ph, from, size, &off,
+			  "CTIL_N(host_wmem_alias)");
+	if (to != from)
+		alias_map_chunks(CTIL_N(wmem), to, size, sec, off, "CTIL_N(host_wmem_alias)");
 }
 
 void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size)
 {
-	(void)to;
-	(void)size;
-	CTIL_N(trap)("wide memory unaliasing is not yet implemented on win32", "CTIL_N(host_wmem_unalias)");
+	if (size == 0)
+		return;
+	wmem_check(to, size, "CTIL_N(host_wmem_unalias)");
+#if CTIL_SOFT_ALIAS
+	if (alias_use_soft()) {
+		wmem_soft_unalias(to, size);
+		return;
+	}
+#endif
+	alias_unmap_chunks(CTIL_N(wmem), to, size, "CTIL_N(host_wmem_unalias)");
 }
 
 void CTIL_N(host_fmem_share)(uint32_t from, uint32_t size)
 {
-	(void)from;
-	(void)size;
-	CTIL_N(trap)("flat memory sharing is not yet implemented on win32", "CTIL_N(host_fmem_share)");
+	uint64_t off;
+	if (size == 0)
+		return;
+	fmem_check(from, size, "CTIL_N(host_fmem_share)");
+#if CTIL_SOFT_ALIAS
+	if (alias_use_soft())
+		return;
+#endif
+	(void)alias_share(fmem_shared, &fmem_nshared, CTIL_FMEM_ALIASES, CTIL_N(mem), mem_has_ph, from, size, &off,
+			  "CTIL_N(host_fmem_share)");
 }
 
 void CTIL_N(host_fmem_alias)(uint32_t to, uint32_t from, uint32_t size)
 {
-	(void)to;
-	(void)from;
-	(void)size;
-	CTIL_N(trap)("flat memory aliasing is not yet implemented on win32", "CTIL_N(host_fmem_alias)");
+	uint64_t off;
+	HANDLE sec;
+	if (size == 0)
+		return;
+	fmem_check(to, size, "CTIL_N(host_fmem_alias)");
+	fmem_check(from, size, "CTIL_N(host_fmem_alias)");
+#if CTIL_SOFT_ALIAS
+	if (alias_use_soft()) {
+		fmem_soft_alias(to, from, size, "CTIL_N(host_fmem_alias)");
+		return;
+	}
+#endif
+	sec = alias_share(fmem_shared, &fmem_nshared, CTIL_FMEM_ALIASES, CTIL_N(mem), mem_has_ph, from, size, &off,
+			  "CTIL_N(host_fmem_alias)");
+	if (to != from)
+		alias_map_chunks(CTIL_N(mem), to, size, sec, off, "CTIL_N(host_fmem_alias)");
 }
 
 void CTIL_N(host_fmem_unalias)(uint32_t to, uint32_t size)
 {
-	(void)to;
-	(void)size;
-	CTIL_N(trap)("flat memory unaliasing is not yet implemented on win32", "CTIL_N(host_fmem_unalias)");
+	if (size == 0)
+		return;
+	fmem_check(to, size, "CTIL_N(host_fmem_unalias)");
+#if CTIL_SOFT_ALIAS
+	if (alias_use_soft()) {
+		fmem_soft_unalias(to, size);
+		return;
+	}
+#endif
+	alias_unmap_chunks(CTIL_N(mem), to, size, "CTIL_N(host_fmem_unalias)");
 }
 
 /* ---- atomics ---- */
@@ -1919,8 +2472,33 @@ extern const struct ctil_state_var CTIL_N(state)[];
 
 static void mem_reset_zero(void)
 {
-	if (CTIL_N(mem))
+	if (!CTIL_N(mem))
+		return;
+	if (!mem_has_ph) {
 		VirtualFree(CTIL_N(mem), (SIZE_T)CTIL_MEM_SIZE, MEM_DECOMMIT);
+		return;
+	}
+	AcquireSRWLockExclusive(&mem_commit_lock);
+	{
+		uint64_t off = 0;
+		while (off < (uint64_t)CTIL_MEM_SIZE) {
+			MEMORY_BASIC_INFORMATION mbi;
+			if (!VirtualQuery(CTIL_N(mem) + off, &mbi, sizeof mbi))
+				break;
+			if (mbi.Type == MEM_MAPPED) {
+				UnmapViewOfFileEx(mbi.AllocationBase, MEM_PRESERVE_PLACEHOLDER);
+				off = (uint64_t)((uintptr_t)mbi.AllocationBase - (uintptr_t)CTIL_N(mem)) + 0x10000u;
+			} else if (mbi.Type == MEM_PRIVATE &&
+				   (mbi.State == MEM_COMMIT || mbi.AllocationProtect == PAGE_READWRITE)) {
+				VirtualFree(mbi.AllocationBase, 0x10000u, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
+				off = (uint64_t)((uintptr_t)mbi.AllocationBase - (uintptr_t)CTIL_N(mem)) + 0x10000u;
+			} else {
+				off = (uint64_t)((uintptr_t)mbi.BaseAddress + mbi.RegionSize -
+						 (uintptr_t)CTIL_N(mem));
+			}
+		}
+	}
+	ReleaseSRWLockExclusive(&mem_commit_lock);
 }
 
 static const char *state_path(void)
@@ -2153,8 +2731,9 @@ int32_t CTIL_N(host_state_load)(void)
 		k += len + 1 + 8 + size;
 	}
 	free(saved);
-	/* guest memory: a fresh zero mapping, then the saved pages */
+	/* guest memory: a fresh zero mapping, with no alias, then the saved pages */
 	mem_reset_zero();
+	fmem_forget();
 	for (;;) {
 		/* the globals are in: a short file now leaves a machine that cannot go on */
 		if (state_get(f, &page, 4))

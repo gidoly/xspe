@@ -6,7 +6,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#include <io.h>
+#define softio_mkdir(p) _mkdir(p)
+#define softio_unlink(p) _unlink(p)
+#else
 #include <unistd.h>
+#define softio_mkdir(p) mkdir((p), 0777)
+#define softio_unlink(p) unlink(p)
+#endif
 
 #include "unix.h"
 
@@ -159,9 +168,9 @@ static void test_io(void)
 	int64_t nr;
 
 	check(root != NULL && *root != 0, "KIT_FS_ROOT set");
-	mkdir(root, 0777);
+	softio_mkdir(root);
 	snprintf(host_path, sizeof host_path, "%s/io.bin", root);
-	unlink(host_path);
+	softio_unlink(host_path);
 
 	CTIL_N(host_fmem_alias)(0x08000000u, 0x2C000000u, 0x1000u);
 	CTIL_N(host_fmem_alias)(0x08002000u, 0x2D000000u, 0x1000u);
@@ -222,7 +231,7 @@ static void test_io(void)
 		check(CTIL_N(host_mem_read8)(0x0800C000u) == (uint8_t)expected_arg[4], "host_arg unaliased tail");
 	}
 
-	unlink(host_path);
+	softio_unlink(host_path);
 	CTIL_N(host_fmem_unalias)(0x08000000u, 0x1000u);
 	CTIL_N(host_fmem_unalias)(0x08002000u, 0x1000u);
 	CTIL_N(host_fmem_unalias)(0x08004000u, 0x1000u);
@@ -267,7 +276,7 @@ static void test_chain_and_state(void)
 	check(CTIL_N(host_mem_read32)(0x31045010u) == 0x778899AAu, "realias after state load");
 	CTIL_N(host_fmem_unalias)(0x0A000000u, 0x46000u);
 
-	unlink(spath);
+	softio_unlink(spath);
 }
 
 void CTIL_N(main)(void)
