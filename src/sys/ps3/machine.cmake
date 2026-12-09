@@ -38,5 +38,6 @@ set(XSPE_MACHINE_I386_REGIONS 0x30FF)
 # the GPU hosts: Vulkan (the RSX's pairs, src/isel/rsxvk*.lisp), Direct3D 12 (src/isel/rsxdx12*.lisp),
 # Metal 4 (presentgen.lisp: a flip's display buffer shown; the RSX's draws not lowered yet),
 # the 3dfx Voodoo, the baseline of a DOS build (presentvd.lisp: a flip's display buffer shown), and an Intel GPU
-# through the freebsd-drm host (presenti9.lisp: clears on the GPU, a flip's display buffer shown)
-set(XSPE_MACHINE_GPUS vk mtl dx12 voodoo i915 sw)
+# through the freebsd-drm host (presenti9.lisp: clears on the GPU, a flip's display buffer shown), and direct
+# NVIDIA Windows D3DKMT (presentgen.lisp: opens NVIDIA WDDM adapter, shows flips)
+set(XSPE_MACHINE_GPUS vk mtl dx12 voodoo i915 d3dkmt_nv sw)

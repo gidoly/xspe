@@ -9,8 +9,8 @@
   * [Host: Metal (src/isa/mtl)](#host-metal-srcisamtl)
   * [Host: Metal IR (src/isa/air)](#host-metal-ir-srcisaair)
   * [Host: Direct3D 12 (src/isa/dx12)](#host-direct3d-12-srcisadx12)
-  * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Host: DirectX Bytecode (src/isa/dxbc)](#host-directx-bytecode-srcisadxbc)
+  * [Host: NVIDIA WDDM / D3DKMT (tools/ctil/resolute/d3dkmt_nv, src/isa/sm89)](#host-nvidia-wddm--d3dkmt-toolsctilresoluted3dkmt_nv-srcisasm89)
   * [GPU: AMD GCN (src/isa/gcn)](#gpu-amd-gcn-srcisagcn)
   * [GPU: Qualcomm Adreno (src/isa/adreno)](#gpu-qualcomm-adreno-srcisaadreno)
   * [GPU: Intel i915 (src/isa/i915)](#gpu-intel-i915-srcisai915)
@@ -54,10 +54,12 @@
   * [Vintage PC sound (src/core/audfm.lisp, src/dev/isa, src/dev/opl, src/dev/sb16, src/dev/gus)](#vintage-pc-sound-srccoreaudfmlisp-srcdevisa-srcdevopl-srcdevsb16-srcdevgus)
   * [SUBLEQ (src/isa/subleq, src/sys/subleq, src/isel/sq.lisp)](#subleq-srcisasubleq-srcsyssubleq-srciselsqlisp)
   * [Qualcomm Hexagon (src/isa/hexagon, tools/hexgen)](#qualcomm-hexagon-srcisahexagon-toolshexgen)
+  * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
 * [Projects read as facts references](#projects-read-as-facts-references)
 * [Measurements](#measurements)
+* [Android (docs/android.md)](#android-docsandroidmd)
 
 xspe cites its sources. **Rule:** every fact, algorithm or table taken
 from somewhere else is cited here, and the code or document that uses it
@@ -561,6 +563,20 @@ they belong to.
   extended opcode/operand modifiers, DXBC container chunks (`RDEF`, `ISGN`,
   `OSGN`, `SHDR`/`SHEX`, `STAT`), and DXBC container MD5-variant digest
   (`src/isa/dxbc/`).
+
+### Host: NVIDIA WDDM / D3DKMT (tools/ctil/resolute/d3dkmt_nv, src/isa/sm89)
+
+- **[NVDRIVER-WIN]** nvdriver. *nvdriver-windows*,
+  https://github.com/nvdriver/nvdriver-windows, commit
+  `177706e14b54c97f4031c9c4fc9e92f5b670ed4f`, MIT licence (`Cargo.toml`).
+  Clean-room Windows WDDM DDI constants, `D3DKMT*` user-mode thunk
+  layouts, `KMTQAITYPE_*` / `DXGK_QUERYADAPTERINFOTYPE` queries,
+  `NvlEscapeHeader` (`0x30` B), `UMDRIVERPRIVATE` offsets (`0xCDF8` B),
+  `\\.\NvAdminDevice` `DeviceIoControl` headers (`0x08DE0004`, `0x08DE0008`),
+  all 39 KMD/Common/RM escape opcodes (`0x0100xxxx`, `0x0200xxxx`,
+  `0x0500xxxx`), and RM parameter blocks (`src/common/abi/src/wddm.rs`,
+  `src/common/abi/src/lib.rs`, `tools/live_wire_probe/src/main.rs`):
+  `src/isa/sm89/kmd.lisp` and `tools/ctil/resolute/d3dkmt_nv/`.
 
 ### GPU: AMD GCN (src/isa/gcn)
 

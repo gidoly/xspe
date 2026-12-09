@@ -552,4 +552,5 @@ The resolutes, each described in the comment at the top of its header:
 | `voodoo` | a 3dfx Voodoo's functions (`src/isa/voodoo/host.lisp`) on a unix build; the dos resolute has its own |
 | `adreno` | the system calls an Adreno's kernel driver takes (`src/isa/adreno/kmd.lisp`) |
 | `hsa` | an AMD GPU through ROCm's HSA runtime (`src/isa/rdna/host.lisp`) |
+| `d3dkmt_nv` | an NVIDIA GPU directly through Windows `gdi32.dll` `D3DKMT*` thunks and `nvlddmkm.sys` escapes (`src/isa/sm89/kmd.lisp`) |
 | `pica` | a PICA200 through the 3DS's GSP (`src/isa/pica/host.lisp`); on unix every call answers that there is none |

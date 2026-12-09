@@ -28,4 +28,28 @@
     #:sm89-module-bytes #:sm89-module-words #:sm89-encode-word
     ;; scheduling cost model (cost/sm89.lisp, cost.lisp)
     #:sm89-sass #:sm89-mnemonic-base #:sm89-op-class #:sm89-op-pipe
-    #:sm89-insn-cost #:sm89-insn-cost-units #:sm89-pair-latency))
+    #:sm89-insn-cost #:sm89-insn-cost-units #:sm89-pair-latency
+    ;; NVIDIA Windows WDDM D3DKMT interface (kmd.lisp)
+    #:*d3dkmt-nv-structs* #:*d3dkmt-nv-constants* #:d3dkmt-nv-const #:d3dkmt-nv-const-value
+    #:d3dkmt-nv-sizeof #:d3dkmt-nv-off #:d3dkmt-nv-put #:d3dkmt-nv-get
+    #:*d3dkmt-nv-ref-mode*
+    #:d3dkmt-nv #:make-d3dkmt-nv #:d3dnv-hadapter #:d3dnv-hdevice #:d3dnv-vendor #:d3dnv-device
+    #:d3dnv-rev #:d3dnv-luid-lo #:d3dnv-luid-hi #:d3dnv-drv-ver #:d3dnv-total-vram-kb #:d3dnv-free-vram-kb
+    #:d3dnv-temp-c #:d3dnv-power-mw #:d3dnv-rm-client
+    #:d3dkmt-nv-open #:d3dkmt-nv-close #:d3dkmt-nv-esc-init #:d3dkmt-nv-escape
+    #:d3dkmt-nv-query-umdriverprivate #:d3dkmt-nv-query-adapter-info-kmd
+    #:d3dkmt-nv-query-vram #:d3dkmt-nv-query-telemetry
+    #:d3dkmt-nv-rm-alloc-root #:d3dkmt-nv-rm-control-inline #:d3dkmt-nv-rm-free
+    #:host-d3dkmt-nv-arg-clear #:host-d3dkmt-nv-arg-set8 #:host-d3dkmt-nv-arg-set16
+    #:host-d3dkmt-nv-arg-set32 #:host-d3dkmt-nv-arg-set64
+    #:host-d3dkmt-nv-arg-get8 #:host-d3dkmt-nv-arg-get16
+    #:host-d3dkmt-nv-arg-get32 #:host-d3dkmt-nv-arg-get64
+    #:host-d3dkmt-nv-arg-addr #:host-d3dkmt-nv-arg-is #:host-d3dkmt-nv-say-arg
+    #:host-d3dkmt-nv-open #:host-d3dkmt-nv-close
+    #:host-d3dkmt-nv-adapter-luid-lo #:host-d3dkmt-nv-adapter-luid-hi
+    #:host-d3dkmt-nv-adapter-vendor #:host-d3dkmt-nv-adapter-device
+    #:host-d3dkmt-nv-adapter-subsys #:host-d3dkmt-nv-adapter-rev #:host-d3dkmt-nv-adapter-bustype
+    #:host-d3dkmt-nv-query-adapter-info #:host-d3dkmt-nv-create-device #:host-d3dkmt-nv-destroy-device
+    #:host-d3dkmt-nv-escape #:host-d3dkmt-nv-admin-open #:host-d3dkmt-nv-admin-close
+    #:host-d3dkmt-nv-admin-ioctl #:host-d3dkmt-nv-last-status #:host-d3dkmt-nv-last-error
+    #:host-d3dkmt-nv-last-bytes #:host-d3dkmt-nv-now-ns))
