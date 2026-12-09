@@ -1,0 +1,6 @@
+hostisa d3dkmt-nv row ("XSPE_GPU" "d3dkmt_nv") clock monotonic
+query-adapter-info: kind sync on cpu reads (adapter) writes nil gives nil takes nil
+escape: kind sync on cpu reads (adapter device) writes nil gives nil takes nil
+submit-command: kind issue on cpu reads nil writes (device) gives done takes nil
+wait-sync: kind wait on gpu reads nil writes nil gives nil takes done
+[exit 0]

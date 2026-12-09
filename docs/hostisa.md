@@ -582,6 +582,7 @@ table a host in `src/hostisa/<option>/<host>.lisp`.
 | Mali submission (panfrost, kbase) | `src/isa/mali/wait.lisp` |
 | DX12, CUDA, DXIL, SPIR-V, Voodoo | their src/isa dirs (no present waits annotated yet) |
 | DRM/KMS (atomic commit, page-flip event) | `src/hostisa/gpu/i915.lisp` |
+| D3DKMT (Windows WDDM thunks, NVIDIA WDDM escapes/RM) | `src/hostisa/d3dkmt/` and `src/hostisa/gpu/d3dkmt_nv.lisp` |
 | X11 (XCB, Present, MIT-SHM) | `src/hostisa/window/x11_xcb.lisp` |
 | SDL 3's window, offscreen, Android's surface control | `src/hostisa/window/{sdl3,none,android}.lisp` |
 | the platforms' threads and waits (pthreads, fibers) | `src/hostisa/platform/{unix,dos}.lisp` (DOS: VBE and the retrace) |

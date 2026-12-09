@@ -10,7 +10,7 @@
   * [Host: Metal IR (src/isa/air)](#host-metal-ir-srcisaair)
   * [Host: Direct3D 12 (src/isa/dx12)](#host-direct3d-12-srcisadx12)
   * [Host: DirectX Bytecode (src/isa/dxbc)](#host-directx-bytecode-srcisadxbc)
-  * [Host: NVIDIA WDDM / D3DKMT (tools/ctil/resolute/d3dkmt_nv, src/isa/sm89)](#host-nvidia-wddm--d3dkmt-toolsctilresoluted3dkmt_nv-srcisasm89)
+  * [Host: Windows WDDM / D3DKMT (tools/ctil/resolute/d3dkmt, tools/ctil/resolute/d3dkmt_nv, src/hostisa/d3dkmt)](#host-windows-wddm--d3dkmt-toolsctilresoluted3dkmt-toolsctilresoluted3dkmt_nv-srchostisad3dkmt)
   * [GPU: AMD GCN (src/isa/gcn)](#gpu-amd-gcn-srcisagcn)
   * [GPU: Qualcomm Adreno (src/isa/adreno)](#gpu-qualcomm-adreno-srcisaadreno)
   * [GPU: Intel i915 (src/isa/i915)](#gpu-intel-i915-srcisai915)
@@ -564,7 +564,7 @@ they belong to.
   `OSGN`, `SHDR`/`SHEX`, `STAT`), and DXBC container MD5-variant digest
   (`src/isa/dxbc/`).
 
-### Host: NVIDIA WDDM / D3DKMT (tools/ctil/resolute/d3dkmt_nv, src/isa/sm89)
+### Host: Windows WDDM / D3DKMT (tools/ctil/resolute/d3dkmt, tools/ctil/resolute/d3dkmt_nv, src/hostisa/d3dkmt)
 
 - **[NVDRIVER-WIN]** nvdriver. *nvdriver-windows*,
   https://github.com/nvdriver/nvdriver-windows, commit
@@ -576,7 +576,7 @@ they belong to.
   all 39 KMD/Common/RM escape opcodes (`0x0100xxxx`, `0x0200xxxx`,
   `0x0500xxxx`), and RM parameter blocks (`src/common/abi/src/wddm.rs`,
   `src/common/abi/src/lib.rs`, `tools/live_wire_probe/src/main.rs`):
-  `src/isa/sm89/kmd.lisp` and `tools/ctil/resolute/d3dkmt_nv/`.
+  `src/hostisa/d3dkmt/` and `tools/ctil/resolute/{d3dkmt,d3dkmt_nv}/`.
 
 ### GPU: AMD GCN (src/isa/gcn)
 

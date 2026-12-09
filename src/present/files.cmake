@@ -93,12 +93,12 @@ set(XSPE_PRESENT_MTL
     ${CMAKE_CURRENT_LIST_DIR}/common.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mtlframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/texcache.lisp)
-# on direct NVIDIA D3DKMT (XSPE_GPU=d3dkmt_nv): NVIDIA WDDM adapter via tools/ctil/resolute/d3dkmt_nv
-# and src/isa/sm89/kmd.lisp, pictures shown on the platform's screen (vdhosts.lisp)
-set(XSPE_PRESENT_NV
-    ${CMAKE_CURRENT_LIST_DIR}/nvpkg.lisp
+# on direct NVIDIA D3DKMT (XSPE_GPU=d3dkmt_nv): NVIDIA WDDM adapter via tools/ctil/resolute/{d3dkmt,d3dkmt_nv}
+# and src/hostisa/d3dkmt/{wddm,nv}.lisp, pictures shown on the platform's screen (vdhosts.lisp)
+set(XSPE_PRESENT_D3DKMT_NV
+    ${CMAKE_CURRENT_LIST_DIR}/d3dkmtpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/nvframe.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/d3dkmtframe.lisp)
 if(XSPE_GPU STREQUAL "voodoo")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_VD})
 elseif(XSPE_GPU STREQUAL "i915")
@@ -114,7 +114,7 @@ elseif(XSPE_GPU STREQUAL "dx12")
 elseif(XSPE_GPU STREQUAL "mtl")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_MTL})
 elseif(XSPE_GPU STREQUAL "d3dkmt_nv")
-    list(APPEND XSPE_LISP ${XSPE_PRESENT_NV})
+    list(APPEND XSPE_LISP ${XSPE_PRESENT_D3DKMT_NV})
 else()
     list(APPEND XSPE_LISP ${XSPE_PRESENT_VK})
 endif()

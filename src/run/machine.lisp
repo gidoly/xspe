@@ -128,7 +128,7 @@
       (:env "DXIL_DLL" "FILE" "a dx12 build: the dxil.dll that signs shaders (default: the newest under the Windows Kits' bin)")
       (:env "HSA_RUNTIME" "FILE" "a build with the hsa resolute: ROCm's HSA runtime library (default: libhsa-runtime64.so.1)")
       (:env "AMDGPU_DEVICE" "FILE" "a build with the amdgpu resolute: the amdgpu render node opened (default: the first of /dev/dri/renderD128 to renderD191 whose driver is amdgpu)")
-      (:env "D3DKMT_NV_ADAPTER" "N" "a build with the d3dkmt_nv resolute: the NVIDIA WDDM adapter by index (default: the first NVIDIA PCI vendor 10DE adapter)")
+      (:env "D3DKMT_ADAPTER" "N" "a build with the d3dkmt resolute: the matching WDDM adapter by index (default: the first matching vendor adapter)")
       (:env "PAR_WORKERS" "N" "the worker threads of the description's independent loops (docs/ctil.md; default: the online CPUs, at most 32)")
       (:env "SHADE_DEBUG" "N" "the presenter's shader debug view, the machine's (default 0: none)")
       (:env "AUDIO_OUT" "FILE" "write the audio as raw stereo s16le to FILE instead of playing it, at KIT_AUDIO_RATE for a machine on the audio state, else at 48 kHz; with KIT_AUDIO naming the build's device host, played and also written as the device took it")

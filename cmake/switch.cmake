@@ -645,7 +645,7 @@ else()
     set(XSPE_GPU_D3DKMT_NV OFF)
 endif()
 xspe_switch(gpu-d3dkmt-nv VAR XSPE_GPU_D3DKMT_NV
-    DOC "the GPU host is direct proprietary NVIDIA D3DKMT (XSPE_GPU=d3dkmt_nv): tools/ctil/resolute/d3dkmt_nv and src/isa/sm89/kmd.lisp")
+    DOC "the GPU host is direct proprietary NVIDIA D3DKMT (XSPE_GPU=d3dkmt_nv): tools/ctil/resolute/{d3dkmt,d3dkmt_nv} and src/hostisa/d3dkmt")
 xspe_switch(vd-hybrid VAR XSPE_VOODOO_HYBRID DEFAULT ON
     DOC "on the Voodoo: what the card cannot do, or does at a higher cost, goes to the CPU host (HYBRID, docs/gfx.md); off: FULL, only the card draws, the rest refused by name and counted")
 xspe_switch(ps4-write-back VAR XSPE_PS4_WRITE_BACK

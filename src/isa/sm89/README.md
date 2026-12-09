@@ -19,7 +19,6 @@ uniform predicates UP0-UP6/UPT.
 | `asm.lisp` | `sm89-assemble` (with optional `:stall`, `:yield`, `:wr-bar`, `:rd-bar`, `:wait-mask`, `:reuse`), `sm89-program`, `sm89-disassemble` |
 | `cost/sm89.lisp` | `defcostmodel sm89-sass` extracted from `[DOCUMENTSASS]` `sm_89_latencies.txt` (17 classes, pipeline occupancy, 12 pairwise TRUE/OUTPUT/ANTI matrices for GPR/UGPR/PRED/UPRED, operation-set memberships) |
 | `cost.lisp` | `sm89-op-class`, `sm89-op-pipe`, `sm89-insn-cost`, `sm89-insn-cost-units`, `sm89-pair-latency` |
-| `kmd.lisp` | Windows NVIDIA WDDM `D3DKMT` (`gdi32.dll`) + `NvlEscapeHeader` / `UMDRIVERPRIVATE` / RM escape wire layouts, constants, and `d3dkmt_nv` resolute steps (`[NVDRIVER-WIN]`) |
 
 Other DocumentSASS SM scheduling models live in `src/isa/sm86/cost/sm86.lisp`
 (SM86/87/88) and `src/isa/cuda/cost/sm{75,80,90,100,103,110,120}.lisp`

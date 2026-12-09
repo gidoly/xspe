@@ -1,7 +1,7 @@
-;;;; d3dkmt.lisp - live Windows D3DKMT hardware smoke probe (lowers to C with -R <host>,d3dkmt_nv).
+;;;; probe.lisp - live Windows D3DKMT hardware smoke probe (lowers to C with -R <host>,d3dkmt,d3dkmt_nv).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.sm89)
+(in-package :hostisa.d3dkmt.nv)
 
 (defvar *probe* (make-d3dkmt-nv))
 (declaim (type d3dkmt-nv *probe*))
@@ -10,7 +10,7 @@
   (let ((g *probe*))
     (when (= (d3dkmt-nv-open g) 0)
       (host-write-string "SKIP: no NVIDIA WDDM adapter (status ")
-      (host-write-hex (wrap 32 (host-d3dkmt-nv-last-status)) 8)
+      (host-write-hex (wrap 32 (host-d3dkmt-last-status)) 8)
       (host-write-string ")")
       (host-newline)
       (return-from main nil))
@@ -34,6 +34,8 @@
             (setq ok 0))))
       (host-write-string "d3dkmt_nv: vendor=") (host-write-hex (d3dnv-vendor g) 4)
       (host-write-string " device=") (host-write-hex (d3dnv-device g) 4)
+      (host-write-string " arch=") (host-write-hex (d3dnv-arch-id g) 4)
+      (host-write-string " ") (d3dkmt-nv-say-sm (d3dnv-sm g))
       (host-write-string " drv=") (host-write-udec (d3dnv-drv-ver g))
       (host-write-string " vram_kb=") (host-write-udec (d3dnv-total-vram-kb g))
       (host-write-string " free_kb=") (host-write-udec (d3dnv-free-vram-kb g))
