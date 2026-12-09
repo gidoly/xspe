@@ -1,9 +1,12 @@
+ok SyncWait fails before anything fences it: 3
+ok SyncWait fails with timeout before anything fences it: 3
 ok syncpoint not channel number: T
 ok syncpoint in nvdrv range: T
 ok second sync gets distinct syncpoint: T
 ok SyncWait satisfies after FenceSync: 1
 ok SyncWait already signaled on 2nd call: 0
 ok SyncWait satisfies snc2: 0
+ok SyncWait fails after FinalizeSync: 3
 ok event initial value: 0
 ok q2 parked waiting for event: 1
 ok event signaled to 7: 7

@@ -56,6 +56,7 @@
     (when (/= sp 0)
       (nv-syncpt-free sp)
       (nw32 (+ sync +snc-syncpt+) 0)))
+  (nw32 (+ sync +snc-fenced+) 0)
   (nw32 (+ sync +snc-magic+) 0)
   nil)
 
@@ -82,28 +83,32 @@
   "submit puller SYNCPOINTA + SYNCPOINTB wait on Q's channel for SYNC's syncpoint threshold"
   (declare (type (unsigned-byte 64) q sync))
   (when (= (nr32 (+ sync +snc-fenced+)) 1)
-    (let ((ch (nr32 (+ q +q-channel+)))
-          (sp (nr32 (+ sync +snc-syncpt+)))
-          (val (nr32 (+ sync +snc-value+)))
-          (gva (nvn-scratch-alloc 32)))
-      (declare (type (unsigned-byte 32) ch sp val) (type (unsigned-byte 64) gva))
-      (mx-write32 gva (pb-header +pb-increasing+ +nvn-sub-3d+ +p-syncpoint-a+ 2))
-      (mx-write32 (+ gva 4) val)
-      (mx-write32 (+ gva 8) (ash sp 8))
-      (maxwell-submit-begin ch 1 0 +no-syncpt+ 0)
-      (maxwell-submit-entry (logior gva (ash 3 42)))
-      (setq *nvn-submits* (+ *nvn-submits* 1))))
+    (let ((sp (nr32 (+ sync +snc-syncpt+))))
+      (declare (type (unsigned-byte 32) sp))
+      (when (/= sp 0)
+        (let ((ch (nr32 (+ q +q-channel+)))
+              (val (nr32 (+ sync +snc-value+)))
+              (gva (nvn-scratch-alloc 32)))
+          (declare (type (unsigned-byte 32) ch val) (type (unsigned-byte 64) gva))
+          (mx-write32 gva (pb-header +pb-increasing+ +nvn-sub-3d+ +p-syncpoint-a+ 2))
+          (mx-write32 (+ gva 4) val)
+          (mx-write32 (+ gva 8) (ash sp 8))
+          (maxwell-submit-begin ch 1 0 +no-syncpt+ 0)
+          (maxwell-submit-entry (logior gva (ash 3 42)))
+          (setq *nvn-submits* (+ *nvn-submits* 1))))))
   nil)
 
 (defun nvn-sync-wait (sync timeout-ns)
   "wait for SYNC's Maxwell syncpoint -> NVNsyncWaitResult"
   (declare (type (unsigned-byte 64) sync timeout-ns) (ignore timeout-ns))
-  (if (= (nr32 (+ sync +snc-fenced+)) 0)
-      +nvn-sync-already-signaled+
+  (if (or (= sync 0)
+          (/= (nr32 (+ sync +snc-magic+)) +nvn-magic-snc+)
+          (= (nr32 (+ sync +snc-fenced+)) 0))
+      +nvn-sync-failed+
       (let ((sp (nr32 (+ sync +snc-syncpt+)))
             (val (nr32 (+ sync +snc-value+))))
         (declare (type (unsigned-byte 32) sp val))
-        (if (maxwell-syncpt-reached-p sp val)
+        (if (or (= sp 0) (maxwell-syncpt-reached-p sp val))
             +nvn-sync-already-signaled+
             (progn
               (maxwell-run *nvn-now*)
@@ -131,7 +136,8 @@
     (let ((sp (nr32 (+ sync +snc-syncpt+)))
           (val (nr32 (+ sync +snc-value+))))
       (declare (type (unsigned-byte 32) sp val))
-      (nvn-emit-2 cb +nvn-sub-3d+ +p-syncpoint-a+ val (ash sp 8))))
+      (when (/= sp 0)
+        (nvn-emit-2 cb +nvn-sub-3d+ +p-syncpoint-a+ val (ash sp 8)))))
   nil)
 
 ;;; ---- NVNevent -> Maxwell puller SEMAPHOREA..D --------------------------------------------------------------

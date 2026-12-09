@@ -252,7 +252,12 @@
       (let ((q (nvn-window-queue w)))
         (declare (type (unsigned-byte 64) q))
         (if (or (nvn-window-free-p w i) (= q 0))
-            (nw32 (+ sync +snc-fenced+) 0)          ; signalled
+            (progn
+              (nw32 (+ sync +snc-fenced+) 1)          ; signalled
+              (let ((sp (nr32 (+ sync +snc-syncpt+))))
+                (declare (type (unsigned-byte 32) sp))
+                (when (/= sp 0)
+                  (nw32 (+ sync +snc-value+) (maxwell-syncpt-read sp)))))
             ;; the present that frees the texture is on Q: an increment after it
             (nvn-queue-fence-sync q sync 0 0)))))
   0)

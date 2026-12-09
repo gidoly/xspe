@@ -29,6 +29,8 @@
   ;; 1. QueueFenceSync -> SyncWait (syncpoint allocated from nvdrv, distinct from channel number)
   (nvn-sync-initialize snc dev)
   (nvn-sync-initialize snc2 dev)
+  (t-check "SyncWait fails before anything fences it" (nvn-sync-wait snc 0) +nvn-sync-failed+)
+  (t-check "SyncWait fails with timeout before anything fences it" (nvn-sync-wait snc #xffffffffffffffff) +nvn-sync-failed+)
   (nvn-queue-fence-sync q1 snc 0 0)
   (nvn-queue-fence-sync q1 snc2 0 0)
   (let ((sp1 (nr32 (+ snc +snc-syncpt+)))
@@ -41,6 +43,7 @@
   (t-check "SyncWait already signaled on 2nd call" (nvn-sync-wait snc 0) +nvn-sync-already-signaled+)
   (t-check "SyncWait satisfies snc2" (nvn-sync-wait snc2 0) +nvn-sync-already-signaled+)
   (nvn-sync-finalize snc2)
+  (t-check "SyncWait fails after FinalizeSync" (nvn-sync-wait snc2 0) +nvn-sync-failed+)
 
   ;; 2. NVNevent: q2 waits on event == 7, then q1 signals event = 7 -> both complete
   (nvn-event-builder-set-defaults evb)
