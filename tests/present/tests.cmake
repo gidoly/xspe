@@ -442,6 +442,15 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_mxready.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxready -DVALIDATE=ON -P ${present_t}/gpu.cmake)
     set_tests_properties(present_mxready PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # kept draw resolves, pass/index continuations, and vertex-texture parts (mxcont.lisp)
+    add_test(NAME present_mxcont
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${present_mx_lisp};${present_t}/mxcont.lisp"
+            -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_mxcont.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxcont -DVALIDATE=ON
+            -DUNORM_TOL=1 "-DUNORM_LINES=^p[12] " -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_mxcont PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # GPU compute decode shaders (src/present/texdec.lisp): execute BC1..BC7, E5B9G9R9 and ASTC on the device
     add_test(NAME present_texdec_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}

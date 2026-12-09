@@ -1220,6 +1220,12 @@ they belong to.
   `f43eb8d0d9cd08ffb7e274ae989588ec2ea97b9a` (2026-12-08), Copyright 2026
   the ScarletNX contributors, GPL-3.0-or-later: `src/nx/gpu/vk/texture.c`,
   `render.c`, `shader/shader.h`, `spirv_translate.c`, `emit_texture.c`.)
+  (Kept draw resolves, pass/index continuations, and vertex-program
+  texture part keeping checked at PR #3173 commit
+  `bc680d1f6e3b156bd78f8f2b020b4df5ced2db86` (2026-12-08), Copyright 2026
+  the ScarletNX contributors, GPL-3.0-or-later: `src/nx/gpu/vk/render.c`,
+  ported to `src/present/vkstate.lisp`, `frame.lisp`, `pdraw.lisp`,
+  `progs.lisp`, and `src/sys/nx/gpuvk.lisp`.)
   The Sail and the decode files that `tools/sailscaf`
   reads (docs/a64-from-sail.md): `src/common/cpu/aarch64/sail/a64.sail`
   (an extract of [SAILARM]), `nx.sail` (its EL0 fixups) and `a64.roots`;

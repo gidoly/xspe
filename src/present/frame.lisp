@@ -45,9 +45,28 @@
 
 ;;; ---- opening and closing -------------------------------------------------------------------------
 
+(defun present-reset-vk (p)
+  "reset Vulkan presenter continuation, pass-memo, dynamic-state, and index-bind state"
+  (declare (type present p))
+  (setf (pr-pass-serial p) 0 (pr-pass-cached p) 0 (pr-pass-daddr p) 0 (pr-pass-dfmt p) 0 (pr-pass-hits p) 0
+        (pr-kept-valid p) 0 (pr-kept-key p) 0 (pr-kept-pipeline p) 0 (pr-kept-vs p) 0 (pr-kept-fs p) 0
+        (pr-kept-pass-serial p) 0 (pr-cont-taken p) 0 (pr-dyn-valid p) 0 (pr-vb-valid p) 0
+        (pr-ib-cb p) 0 (pr-ib-buf p) 0 (pr-ib-off p) 0 (pr-ib-type p) 0 (pr-ib-binds p) 0 (pr-ib-kept p) 0)
+  (dotimes (i 4)
+    (setf (aref (pr-pass-caddr p) i) 0 (aref (pr-pass-cfmt p) i) 0 (aref (pr-cont-why p) i) 0))
+  (dotimes (i 5) (setf (aref (pr-ib-why p) i) 0))
+  nil)
+
+(defun present-cb-invalidate (p)
+  "invalidate per-command-buffer cached pipeline/dynamic/index bindings"
+  (declare (type present p))
+  (setf (pr-kept-valid p) 0 (pr-dyn-valid p) 0 (pr-vb-valid p) 0 (pr-ib-cb p) 0)
+  nil)
+
 (defun present-reset (p)
   (declare (type present p))
-  (present-reset-common p))
+  (present-reset-common p)
+  (present-reset-vk p))
 
 (defun present-open (width height mode)
   "Open the device and a WIDTH x HEIGHT window (MODE 1), an offscreen image
@@ -152,8 +171,9 @@
            (base (if (and (= (pr-in-flight p) 2) (= (pr-slot p) 1)) half 0))
            (lim  (if (and (= (pr-in-flight p) 2) (= (pr-slot p) 0)) half (pr-upload-total p))))
       (setf (pr-cb p) (host-vkp-frame-begin)
-            (pr-pipeline p) 0 (pr-pass-open p) 0 (pr-uploads p) (wrap 32 (+ (pr-uploads p) 1))
+            (pr-pipeline p) 0 (pr-pass-open p) 0 (pr-pass-cached p) 0 (pr-uploads p) (wrap 32 (+ (pr-uploads p) 1))
             (pr-upload-limit p) lim)
+      (present-cb-invalidate p)
       (present-upload-chunk-at p base)
       ;; this slot's previous frame is done (host-vkp-frame-begin waited for it): what it evicted can go
       (present-destroy-retired p)))
@@ -211,7 +231,8 @@
   (host-vkp-frame-end image)
   (when (= (pr-in-flight p) 2)
     (setf (pr-slot p) (logxor (pr-slot p) 1)))
-  (setf (pr-cb p) 0 (pr-pipeline p) 0 (pr-frames p) (+ (pr-frames p) 1))
+  (setf (pr-cb p) 0 (pr-pipeline p) 0 (pr-pass-cached p) 0 (pr-frames p) (+ (pr-frames p) 1))
+  (present-cb-invalidate p)
   (when (= (host-vkp-poll) 1)
     (setf (pr-quit p) 1))
   nil)
@@ -224,7 +245,8 @@
     (host-vkp-flush)
     (when (= (pr-in-flight p) 2)
       (setf (pr-slot p) (logxor (pr-slot p) 1))))
-  (setf (pr-cb p) 0 (pr-pipeline p) 0)
+  (setf (pr-cb p) 0 (pr-pipeline p) 0 (pr-pass-cached p) 0)
+  (present-cb-invalidate p)
   nil)
 
 (defun present-end-pass (p)
@@ -232,7 +254,8 @@
   (when (= (pr-pass-open p) 1)
     (vk-emit-end-rendering *present-arena* (pr-cb p))
     (host-vkp-pass-barrier)
-    (setf (pr-pass-open p) 0))
+    (setf (pr-pass-open p) 0 (pr-pass-cached p) 0 (pr-kept-valid p) 0
+          (pr-pass-serial p) (+ (pr-pass-serial p) 1)))
   nil)
 
 (defun present-surface-vk-format (code)
@@ -338,6 +361,7 @@
       (let ((evicted (present-target-store p address width height format image)))
         (declare (type u32 evicted))
         (unless (= evicted 0)
+          (setf (pr-pass-cached p) 0)
           (host-vkp-image-free evicted))))
     image))
 
@@ -379,6 +403,20 @@
     (declare (type u32 depth) (type u1 any same))
     (when (or (= w 0) (= h 0))
       (return-from present-pass 0))
+    (when (and (= (pr-pass-open p) 1) (= (pr-pass-cached p) 1)
+               (= n (pr-pass-count p)) (= w (pr-pass-width p)) (= h (pr-pass-height p))
+               (or (= (pr-want-read p) 0) (= (pr-pass-read p) 1) (= (present-read-restarts) 0))
+               (= (pr-pass-daddr p) (gfx-ref g depth-attachment address))
+               (= (pr-pass-dfmt p) (gfx-ref g depth-target format)))
+      (let ((ok 1))
+        (declare (type u1 ok))
+        (dotimes (i n)
+          (unless (and (= (aref (pr-pass-caddr p) i) (gfx-ref g attachment i address))
+                       (= (aref (pr-pass-cfmt p) i) (gfx-ref g color-target i format)))
+            (setq ok 0)))
+        (when (= ok 1)
+          (setf (pr-pass-hits p) (+ (pr-pass-hits p) 1))
+          (return-from present-pass 1))))
     (dotimes (i 4)
       (setf (aref want i) 0)
       (when (< i n)
@@ -419,7 +457,14 @@
         (vk-emit-begin-rendering *present-arena* (pr-cb p) gfx 0))
       (vka-reset *present-arena*)
       (setf (pr-pass-open p) 1 (pr-pass-count p) n (pr-pass-depth p) depth
-            (pr-pass-width p) w (pr-pass-height p) h))
+            (pr-pass-width p) w (pr-pass-height p) h
+            (pr-pass-serial p) (+ (pr-pass-serial p) 1)))
+    (dotimes (i 4)
+      (setf (aref (pr-pass-caddr p) i) (if (< i n) (gfx-ref g attachment i address) 0)
+            (aref (pr-pass-cfmt p) i) (if (< i n) (gfx-ref g color-target i format) 0)))
+    (setf (pr-pass-daddr p) (gfx-ref g depth-attachment address)
+          (pr-pass-dfmt p) (gfx-ref g depth-target format)
+          (pr-pass-cached p) 1)
     1))
 
 ;;; ---- clears --------------------------------------------------------------------------------------
@@ -541,6 +586,7 @@
       (unless (= pipeline (pr-pipeline p))
         (vk-emit-bind-pipeline a cb pipeline)
         (setf (pr-pipeline p) pipeline))
+      (setf (pr-kept-valid p) 0 (pr-dyn-valid p) 0 (pr-vb-valid p) 0)
       ;; the dynamic state of the presenter's pipelines (*present-dynamic-states*)
       (vk-emit-viewport a cb 0 0.0 0.0 pw ph 0.0 1.0)
       (vk-emit-scissor a cb 0 x y w h)

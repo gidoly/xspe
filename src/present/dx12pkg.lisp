@@ -36,7 +36,7 @@
     #:texcache-find #:texcache-uploaded #:texcache-image #:texcache-set-image #:texcache-say
     #:tcx-count #:tcx-uploads #:tcx-hits #:tcx-written #:tcx-evicted #:tcx-bumped #:tcx-skipped
     #:+progs-entries+ #:*progs* #:*progs-evicted*
-    #:progs-reset #:progs-find #:progs-check #:progs-store #:progs-handle #:progs-mask
+    #:progs-reset #:progs-find #:progs-check #:progs-store #:progs-gen #:progs-handle #:progs-mask
     #:progs-extra #:progs-corner #:progs-set-corner #:progs-start #:progs-bytes #:progs-unit #:progs-set-unit #:progs-say
     #:pgc-count #:pgc-hits #:pgc-made #:pgc-failed #:pgc-written #:pgc-evicted
     ;; host_dx12p_* device layer (dx12hosts.lisp)

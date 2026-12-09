@@ -1,0 +1,21 @@
+maxwell: a compare function 0x0000 is no value the class header names: using always
+p1 pass-hits 8
+p1 cont-taken 6
+p1 cont-why-none 1
+p1 cont-why-state 1
+p1 ib-binds 7
+p1 ib-kept 5
+p1 ib-why-cb 1
+p1 ib-why-type 1
+maxwell: a sampler's reduction filter (minimum, maximum) is not in the abstract state: averaged
+tex-part-hits 1
+tex-part-misses 3
+tex-part-why-write 1
+tex-part-why-hdr 1
+cont-vtex-kept 2
+cont-vtex-miss 2
+p2 left (2,4) 330099FF
+p2 right (6,4) CC0099FF
+p1 blend (1,4) FF996633
+p1 scissor-left (3,4) FF666666
+p1 u32-right (6,4) FF33CCCC
