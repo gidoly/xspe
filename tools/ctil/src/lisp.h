@@ -519,7 +519,14 @@ void runcache_note_load(const char *path, const void *bytes, size_t n, const cha
 void runcache_note(const char *kind, const char *name, const char *state);
 void runcache_wrote(const char *path); /* the Lisp opened PATH for writing: the run is not kept */
 void runcache_note_gpu(void); /* the Lisp asked STOKE's Vulkan device something: an input of the run */
+const char *runcache_notes_path(void);
+void runcache_attach_notes(const char *path);
 extern const char *ctil_argv0; /* the path ctil was started by (main.c) */
+void worker_boot(int argc, char **argv); /* main.c: save arguments, attach a Win32 worker child if spawned */
+int worker_is_child(void);               /* 1 when running as a spawned worker child */
+int worker_in_replay(void);              /* 1 while a spawned worker child replays setup before its map */
+int worker_replay_cache_read(unsigned char **out, size_t *n); /* 1 if replayed (OUT/N set), 0 otherwise */
+void worker_record_cache_read(const unsigned char *p, size_t n);
 void worker_fail(const char *msg); /* in a worker: send MSG to ctil and end; else nothing */
 L std_output(void);
 

@@ -81,10 +81,11 @@ error. When ctil itself ends (killed, a timeout), each worker stops at the
 item under way and says so on stderr.
 
 * `CTIL_WORKERS=N` (1 to 256) gives the count. Not set, it is 1: the search
-  runs in ctil alone. Where there is no `fork` (MS-DOS, Windows), the count
-  is always 1. It is 1 in a worker too: a map inside a map runs in the
-  worker that meets it. The build's searches take `XSPE_CTIL_WORKERS`; a
-  test takes the variable from the environment of ctest.
+  runs in ctil alone. Where there is no `fork` or Win32 worker spawning
+  (MS-DOS), the count is always 1. It is 1 in a worker too: a map inside a
+  map runs in the worker that meets it. The build's searches take
+  `XSPE_CTIL_WORKERS`; a test takes the variable from the environment of
+  ctest.
 * The plans are the same with any count only when a search gives an item
   the same result whatever items it did before it (`isel_workers`).
 * A worker repeats the work that a cache of the search shares between

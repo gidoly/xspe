@@ -92,6 +92,7 @@ int main(int argc, char **argv)
 	if (argc < 2)
 		usage();
 	ctil_argv0 = argv[0];
+	worker_boot(argc, argv);
 	gc_init(&top);
 	lisp_init_symbols();
 	add_feature(":CTIL");
@@ -129,7 +130,7 @@ int main(int argc, char **argv)
 			} else
 				break;
 		}
-		if (run_taken(cache, cache_max, "eval", NULL, "", "", prelude, argc - i, argv + i))
+		if (!worker_is_child() && run_taken(cache, cache_max, "eval", NULL, "", "", prelude, argc - i, argv + i))
 			return 0;
 		eval_init();
 		builtins_init();
@@ -153,7 +154,8 @@ int main(int argc, char **argv)
 		for (; i < argc; i++)
 			load_started_with(argv[i]);
 		fflush(stdout);
-		runcache_keep();
+		if (!worker_is_child())
+			runcache_keep();
 		return 0;
 	}
 	if (!strcmp(argv[1], "--emit") && argc >= 3) {
@@ -195,7 +197,7 @@ int main(int argc, char **argv)
 			/* the engine lowered is part of the run's key: the same files give another C for another */
 			char mode[96];
 			snprintf(mode, sizeof mode, "emit%s%.80s", engine ? " --engine " : "", engine ? engine : "");
-			if (run_taken(cache, cache_max, mode, outp, res, ctil_prefix, prelude, argc - i, argv + i))
+			if (!worker_is_child() && run_taken(cache, cache_max, mode, outp, res, ctil_prefix, prelude, argc - i, argv + i))
 				return 0;
 		}
 		eval_init();
@@ -220,7 +222,7 @@ int main(int argc, char **argv)
 		for (; i < argc; i++)
 			load_started_with(argv[i]);
 		fflush(stdout);
-		out = fopen(outp, "w");
+		out = fopen(worker_is_child() ? "nul" : outp, "w");
 		if (!out) {
 			fprintf(stderr, "ctil: cannot write %s\n", outp);
 			return 1;
@@ -230,7 +232,8 @@ int main(int argc, char **argv)
 			fprintf(stderr, "ctil: cannot write %s\n", outp);
 			return 1;
 		}
-		runcache_keep();
+		if (!worker_is_child())
+			runcache_keep();
 		return 0;
 	}
 	usage();

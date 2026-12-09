@@ -332,10 +332,14 @@ DEF(p_input_digest)
 
 DEF(p_cache_read)
 {
-	size_t plen, n;
+	size_t plen, n = 0;
 	const char *path = string_arg(A0, &plen, form);
-	unsigned char *p = ctil_read_whole(path, &n);
+	unsigned char *p = NULL;
 	L r;
+	if (!worker_replay_cache_read(&p, &n)) {
+		p = ctil_read_whole(path, &n);
+		worker_record_cache_read(p, n);
+	}
 	if (!p)
 		return NIL;
 	r = mk_str((const char *)p, n);
@@ -348,8 +352,11 @@ DEF(p_cache_write)
 	size_t plen, n;
 	const char *path = string_arg(A0, &plen, form);
 	const char *text = string_arg(A1, &n, form);
-	char *tmp = malloc(plen + 32);
+	char *tmp;
 	FILE *f;
+	if (worker_in_replay())
+		return T;
+	tmp = malloc(plen + 32);
 	if (!tmp)
 		ctil_error(form, "%%cache-write: no memory for the name of %s's temporary file", path);
 #ifdef _WIN32

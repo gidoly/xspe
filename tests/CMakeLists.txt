@@ -256,6 +256,11 @@ if(UNIX)
     add_test(NAME core_workkill
         COMMAND sh ${xspe_tests}/core/workkill.sh $<TARGET_FILE:ctil> ${XSPE_CORE} ${xspe_tests}/core/workkill.lisp)
     set_tests_properties(core_workkill PROPERTIES ENVIRONMENT CTIL_WORKERS=3 TIMEOUT 120)
+elseif(WIN32)
+    add_test(NAME core_workkill
+        COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File ${xspe_tests}/core/workkill.ps1
+            $<TARGET_FILE:ctil> ${XSPE_CORE} ${xspe_tests}/core/workkill.lisp)
+    set_tests_properties(core_workkill PROPERTIES ENVIRONMENT CTIL_WORKERS=3 TIMEOUT 120)
 endif()
 # the generic CPU cost model (src/core/cost/generic.lisp) and pricing by semantics
 xspe_eval_test(core_cost ${XSPE_CORE} ${xspe_tests}/core/cost.lisp)

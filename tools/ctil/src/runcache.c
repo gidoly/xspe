@@ -90,6 +90,8 @@ void runcache_note_load(const char *path, const void *bytes, size_t n, const cha
 void runcache_note(const char *kind, const char *name, const char *state) { (void)kind, (void)name, (void)state; }
 void runcache_wrote(const char *path) { (void)path; }
 void runcache_note_gpu(void) {}
+const char *runcache_notes_path(void) { return NULL; }
+void runcache_attach_notes(const char *path) { (void)path; }
 
 #else
 
@@ -447,6 +449,45 @@ void runcache_note_gpu(void)
 		return;
 	gpu_state(state);
 	runcache_note("gpu", "the Vulkan device of STOKE's chains", state);
+}
+
+const char *runcache_notes_path(void) { return rc.on ? rc.notes_path : NULL; }
+
+void runcache_attach_notes(const char *path)
+{
+#ifdef CTIL_HAVE_WIN32
+	HANDLE h;
+	int fd;
+	size_t n;
+	char *copy;
+	if (!path || !*path || rc.on)
+		return;
+	n = strlen(path) + 1;
+	copy = malloc(n);
+	if (!copy)
+		return;
+	memcpy(copy, path, n);
+	h = CreateFileA(path, FILE_APPEND_DATA | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+			FILE_ATTRIBUTE_NORMAL, NULL);
+	if (h == INVALID_HANDLE_VALUE) {
+		free(copy);
+		return;
+	}
+	fd = _open_osfhandle((intptr_t)h, _O_WRONLY | _O_BINARY);
+	if (fd < 0) {
+		CloseHandle(h);
+		free(copy);
+		return;
+	}
+	rc.dir = "(worker)";
+	rc.notes_path = copy;
+	rc.notes_fd = fd;
+	rc.owner = 0;
+	rc.tee_on = 0;
+	rc.on = 1;
+#else
+	(void)path;
+#endif
 }
 
 /* ---- a kept result ---- */
