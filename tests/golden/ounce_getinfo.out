@@ -45,14 +45,16 @@ ResourceLimit (9), the process's handle: E401 0
 ResourceLimit (9), a subtype: E801 0
 IdleTickCount (10), core 3: 0 0
 IdleTickCount (10), all: 0 0
-IdleTickCount (10), core 4: E801 0
+IdleTickCount (10), core 4: 0 0
+IdleTickCount (10), core +cores+: E801 0
 InitialProcessIdRange (19), 0: 0 1
 InitialProcessIdRange (19), 1: 0 50
 InitialProcessIdRange (19), 2: E801 0
 ThreadTickCount (25), the caller: 0
 ThreadTickCount (0xF0000002), core 0: 0
 ThreadTickCount (25), the process's handle: E401 0
-ThreadTickCount (25), core 4: E801 0
+ThreadTickCount (25), core 4: 0 0
+ThreadTickCount (25), core +cores+: E801 0
 IsSvcPermitted (26), 0x36: 0 1
 IsSvcPermitted (26), 0x35: E801 0
 the current process (0xF0000001): a handle given

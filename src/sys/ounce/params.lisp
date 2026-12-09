@@ -24,6 +24,8 @@
 
 (in-package :sys.horizon)
 
+;; Ounce applications may use guest cores 0 through 5 ([SCARLETNX] src/nx/hle/kernel/kernel.h, NCORES)
+(defconstant +cores+ 6)
 (defconstant +aspace-bits+ 39)
 (defconstant +code-base+ #x08000000)
 (defconstant +code-end+ #x2000000000)     ; the end of the code region of a 39-bit space

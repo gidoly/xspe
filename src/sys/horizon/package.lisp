@@ -11,6 +11,7 @@
   (:use :cl :core :lib :isa.a64)
   (:export
     ;; the machine's parameters (params.lisp)
+    #:+cores+
     #:+aspace-bits+ #:+code-base+ #:+code-end+ #:+stack-size-default+ #:+max-modules+ #:+tls-base+ #:+shm-base+ #:+hook-base+ #:+alloc-lo+ #:+alloc-hi+
     #:+aslr-region-base+ #:+aslr-region-end+ #:+alias-region-base+ #:+alias-region-size+ #:+heap-region-base+
     #:+heap-region-size+ #:+stack-region-base+ #:+stack-region-size+ #:+heap-size-max+ #:+application-pool+
@@ -29,7 +30,7 @@
     #:nso-load #:nro-load #:mod0-read
     ;; NPDM (loader/npdm.lisp)
     #:npdm-read #:npdm-default #:*npdm-is64* #:*npdm-aspace* #:*npdm-prio* #:*npdm-core* #:*npdm-stack*
-    #:*npdm-title* #:*npdm-name* #:*npdm-sysres*
+    #:*npdm-title* #:*npdm-name* #:*npdm-sysres* #:*npdm-core-mask* #:*npdm-prio-mask*
     ;; relocations (loader/relocate.lisp)
     #:relocate-all #:symbol-find #:*rel-relative* #:*rel-abs* #:*rel-glob* #:*rel-jump* #:*rel-relr*
     #:*rel-unresolved* #:*rel-unknown* #:+r-relative+ #:+r-abs64+ #:+r-glob-dat+ #:+r-jump-slot+

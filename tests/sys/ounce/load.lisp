@@ -75,4 +75,22 @@
   (want "a Switch NPDM refused" (program-load-exefs p n) fmt-e-unsupported))
 (want "  no module loaded" *mod-count* 0)
 
+;;; ---- NPDM ThreadInfo capability: 6 cores (0..5) and priority mask ----
+(let ((aci (stage-alloc #x40)))
+  (dotimes (i #x40) (mem-write 8 (+ aci i) 0))
+  (mem-write 32 (+ aci #x30) (bswap 32 #x20))
+  (mem-write 32 (+ aci #x34) (bswap 32 4))
+  ;; ThreadInfo cap (type 7): lowest=59, highest=28, min_core=0, max_core=5
+  (npdm-default)
+  (mem-write 32 (+ aci #x20) (bswap 32 (logior #x7 (ash 59 4) (ash 28 10) (ash 0 16) (ash 5 24))))
+  (npdm-caps-read aci #x40)
+  (want "npdm: 6-core mask (0..5)" *npdm-core-mask* #x3F)
+  (want "npdm: prio 28 allowed" (logand (ash *npdm-prio-mask* -28) 1) 1)
+  (want "npdm: prio 27 refused" (logand (ash *npdm-prio-mask* -27) 1) 0)
+  ;; max_core=6 (>= +cores+ 6) is refused, keeping defaults
+  (npdm-default)
+  (mem-write 32 (+ aci #x20) (bswap 32 (logior #x7 (ash 59 4) (ash 28 10) (ash 0 16) (ash 6 24))))
+  (npdm-caps-read aci #x40)
+  (want "npdm: max_core 6 refused, default mask" *npdm-core-mask* #xF))
+
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))

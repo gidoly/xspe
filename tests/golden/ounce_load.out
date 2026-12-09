@@ -25,5 +25,10 @@ x3: helper_value through main's table, ABS64 0000000000000040
 npdm: refused: the NPDM is a Switch program's (its ACID's magic at 0x200): XSPE_MACHINE=nx runs it
 a Switch NPDM refused                    00000000000000-7
   no module loaded                       0000000000000000
+npdm: 6-core mask (0..5)                 000000000000003F
+npdm: prio 28 allowed                    0000000000000001
+npdm: prio 27 refused                    0000000000000000
+npdm: its thread capability 060073B7 is not one the kernel takes, the defaults apply
+npdm: max_core 6 refused, default mask   000000000000000F
 PASS
 [exit 0]

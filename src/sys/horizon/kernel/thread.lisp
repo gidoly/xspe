@@ -60,15 +60,12 @@
 
 ;;; ---- the process's limits ------------------------------------------------------------------
 
-(defconstant +cores+ 4)
-(defconstant +core-mask+ #xF)                  ; the cores a thread may use
-(defconstant +prio-mask+ #xFFFFFFFFFFFFFFF0)   ; the priorities it may have: 4-63
 (defconstant +pseudo-thread+ #xFFFF8000)       ; the calling thread
 (defconstant +tls-size+ #x200)                 ; a thread's TLS block (Switchbrew "Thread Local Storage")
 
 (defun prio-ok (prio)
   (declare (type (signed-byte 32) prio))
-  (and (>= prio 0) (< prio 64) (logbitp prio +prio-mask+)))
+  (and (>= prio 0) (< prio 64) (logbitp prio *npdm-prio-mask*)))
 
 ;; a nanosecond timeout as the machinery's microseconds: 0 (no deadline)
 ;; for a negative one, at least 1 for a positive one
@@ -486,7 +483,7 @@
 (defsvc create-thread
   (let ((core (if (= core-id -2) *npdm-core* core-id)))
     (declare (type (signed-byte 32) core))
-    (cond ((or (< core 0) (>= core +cores+) (not (logbitp core +core-mask+))) rc-invalid-core-id)
+    (cond ((or (< core 0) (>= core +cores+) (not (logbitp core *npdm-core-mask*))) rc-invalid-core-id)
           ((not (prio-ok priority)) rc-invalid-priority)
           (t (let ((slot (thread-new func arg stack-bottom priority core)))
                (if (= slot thread-max)
@@ -542,7 +539,7 @@
     (declare (type (signed-byte 32) core) (type (unsigned-byte 64) mask) (type (unsigned-byte 32) r))
     (if (= core -2)
         (setq core *npdm-core* mask (ash 1 *npdm-core*))
-        (cond ((/= (logior mask +core-mask+) +core-mask+) (setq r rc-invalid-core-id))
+        (cond ((/= (logior mask *npdm-core-mask*) *npdm-core-mask*) (setq r rc-invalid-core-id))
               ((= mask 0) (setq r rc-invalid-combination))
               ((and (>= core 0) (< core +cores+)) (unless (logbitp core mask) (setq r rc-invalid-combination)))
               ((and (/= core -3) (/= core -1)) (setq r rc-invalid-core-id))))
