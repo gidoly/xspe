@@ -26,6 +26,7 @@
   (audio-reset)
   (pl-reset)
   (ldr-reset)
+  (ssl-reset)
   nil)
 
 (defun services-tick (now)
@@ -50,4 +51,5 @@
   (nifm-obj-freed o)
   (audio-obj-freed o)
   (ldr-obj-freed o)
+  (ssl-obj-freed o)
   nil)

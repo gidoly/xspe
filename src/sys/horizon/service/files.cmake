@@ -37,4 +37,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/audio.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ngc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ldr.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ssl.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hooks.lisp)

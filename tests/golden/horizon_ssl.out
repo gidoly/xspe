@@ -1,0 +1,162 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+sm GetServiceHandle bsd:u: 0
+bsd RegisterClient: 0 00000000
+sm GetServiceHandle ssl: 0
+sm GetServiceHandle ssl:s: 0
+
+---- built-in CA certificates and service stubs
+GetCertificateBufSize: 0 00000018
+ok: GetCertificateBufSize(All): 0x18 bytes
+GetCertificates: 0 00000000
+ok: GetCertificates(All): 0 entries, terminator {-1, -1, 0, 0}
+GetCertificates small: 1947B
+ok: GetCertificates into 0x10 bytes: CertBufferTooSmall
+ssl SetInterfaceVersion: 0
+ok: ssl SetInterfaceVersion (5)
+ssl:s SetInterfaceVersion: 0
+ok: ssl:s SetInterfaceVersion (5)
+ssl:s FlushSessionCache: 0 00000000
+ok: ssl:s FlushSessionCache (6)
+
+---- contexts and PKI
+ssl CreateContext: 0 handles 28004
+ok: ssl CreateContext gives a handle
+ssl:s CreateContext: 0 handles 30005
+ok: ssl:s CreateContext shares the context pool
+ssl GetContextCount: 0 00000002
+ok: ssl GetContextCount: 2
+ssl:s GetContextCount: 0 00000002
+ok: ssl:s GetContextCount: 2
+GetOption(1): 0 00000001
+ok: ISslContext GetOption(CrlImportDateCheck): initially 1
+SetOption(1, 0): 0
+ok: ISslContext SetOption(CrlImportDateCheck, 0)
+GetOption(1): 0 00000000
+ok: ISslContext GetOption(CrlImportDateCheck): now 0
+GetOption(7): FC7B
+ok: ISslContext GetOption(7): InvalidOption
+ImportServerPki Der: 0 00000001 00000000
+ok: ImportServerPki(Der) gives id 1
+ImportServerPki bad: FC7B
+ok: ImportServerPki(bad format): InvalidOption
+ImportServerPki empty: 2667B
+ok: ImportServerPki(empty): BadCertificate
+RegisterInternalPki 2: FC7B
+ok: RegisterInternalPki(2): InvalidOption
+RegisterInternalPki 1: 0 00000002 00000000
+ok: RegisterInternalPki(DeviceCert): id 2
+RegisterInternalPki again: 1AE7B
+ok: RegisterInternalPki again: ClientPkiAlreadyRegistered
+ImportClientPki dup: 1AE7B
+ok: ImportClientPki after RegisterInternalPki: ClientPkiAlreadyRegistered
+ImportClientPki: 0 00000001 00000000
+ok: ImportClientPki on context 2: id 1
+ImportClientPki again: 1AE7B
+ok: ImportClientPki again on context 2: ClientPkiAlreadyRegistered
+
+---- connections, sockets, options, and TLS refusals
+CreateConnection: 0 handles 38006
+ok: CreateConnection gives a handle
+GetConnectionCount: 0 00000001
+ok: GetConnectionCount: 1
+GetVerifyOption: 0 00000003
+ok: GetVerifyOption default: PeerCa | HostName (3)
+GetIoMode: 0 00000001
+ok: GetIoMode default: Blocking (1)
+DoHandshake no socket: CE7B
+ok: DoHandshake without socket: NoSocket
+GetSocketDescriptor: CE7B
+ok: GetSocketDescriptor without socket: NoSocket
+Pending: CE7B
+ok: Pending without socket: NoSocket
+Poll: CE7B
+ok: Poll without socket: NoSocket
+SetSocketDescriptor 99: D47B
+ok: SetSocketDescriptor(99): InvalidSocket
+Socket listener: 0 00000000 00000000 00000000
+Bind listener: 0 00000000 00000000 0000000D
+Listen: 0 00000000 00000000 DEADBEEF
+GetSockName listener: 0 00000000 00000000 00000010
+SetSocketDescriptor unconnected: 1A07B
+ok: SetSocketDescriptor on unconnected listener: NoConnection
+Socket client: 0 00000001 00000000 00000000
+Connect: 0 00000000 00000000 0000000E
+ok: bsd Connect client
+SetSocketDescriptor: 0 00000001
+ok: SetSocketDescriptor on connected fd: ok, returns fd
+SetSocketDescriptor again: 1967B
+ok: SetSocketDescriptor again: AlreadyInUse
+GetSocketDescriptor: 0 00000001
+ok: GetSocketDescriptor: returns fd
+SetOption DoNotClose after: FC7B
+ok: SetOption(DoNotCloseSocket) after SetSocketDescriptor: InvalidOption
+SetHostName: 0
+ok: SetHostName localhost
+GetHostName: 0 00000009
+ok: GetHostName: length 9, "localhost"
+SetIoMode 2: 0
+ok: SetIoMode(NonBlocking)
+GetIoMode: 0 00000002
+ok: GetIoMode: 2
+SetIoMode 9: FC7B
+ok: SetIoMode(9): InvalidOption
+SetVerifyOption: 0
+ok: SetVerifyOption(1)
+GetVerifyOption: 0 00000001
+ok: GetVerifyOption: 1
+SetSessionCacheMode: 0
+ok: SetSessionCacheMode(2)
+GetSessionCacheMode: 0 00000002
+ok: GetSessionCacheMode: 2
+SetRenegotiationMode: 0
+ok: SetRenegotiationMode(2)
+GetRenegotiationMode: 0 00000002
+ok: GetRenegotiationMode: 2
+FlushSessionCache: 0
+ok: ISslConnection FlushSessionCache (19)
+GetVerifyCertError: 0
+ok: GetVerifyCertError: 0
+GetNeededServerCertBufferSize: 0 00000000
+ok: GetNeededServerCertBufferSize: 0
+SetNextAlpnProto bad: FC7B
+ok: SetNextAlpnProto bad length 0: InvalidOption
+SetNextAlpnProto ok: 0
+ok: SetNextAlpnProto h2 + http/1.1
+GetNextAlpnProto: 0 00000000 00000000
+ok: GetNextAlpnProto: NoSupport (0), 0
+GetCipherInfo: 0
+ok: GetCipherInfo zeroes 0x48 bytes
+Pending: 0 00000000
+ok: Pending with socket: 0
+Poll: 0 00000000
+ok: Poll with socket: 0
+ssl: TLS handshake refused (no TLS backend in resolute)
+DoHandshake: 1A87B
+ok: DoHandshake with socket: NetworkDown
+DoHandshakeGetServerCert: 1A87B
+ok: DoHandshakeGetServerCert with socket: NetworkDown
+Read: 1A87B
+ok: Read with socket: NetworkDown
+Write: 1A87B
+ok: Write with socket: NetworkDown
+Peek: 1A87B
+ok: Peek with socket: NetworkDown
+CreateConnection 2: 0 handles 40007
+SetOption(0, 1): 0
+ok: SetOption(DoNotCloseSocket, 1) before socket
+SetOption(1, 1): 0
+ok: SetOption(GetServerCertChain, 1)
+GetOption(1): 0 00000001
+ok: GetOption(1): 1
+GetOption(2): 0 00000000
+ok: GetOption(2): 0
+GetOption(9): FC7B
+ok: GetOption(9): InvalidOption
+SetSocketDescriptor DoNotClose: 0 FFFFFFFF
+ok: SetSocketDescriptor with DoNotCloseSocket returns -1
+GetConnectionCount: 0 00000000
+ok: GetConnectionCount after closing both: 0
+GetContextCount: 0 00000000
+ok: GetContextCount after closing both: 0
+requests with no body here: 0, to undeclared commands: 0
+[exit 0]

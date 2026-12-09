@@ -294,8 +294,9 @@ xspe_eval_test(horizon_fs_big ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area
 # sm, each answer checked against ScarletNX's (svcmsg.lisp's CHECK lines); bsd's sockets on the network state's
 # loop backend; ldn and mii as Amberlith asks them; apm, nfp, aoc and pctl (misc); nifm and sfdnsres offline (net);
 # nifm offline (nifm); sfdnsres's numbers and localhost (dns); pl's shared fonts, the reference's small stand-ins;
-# ldr:ro's NRRs and NROs, each command with good input and its refusals (ldr)
-foreach(svc time acc am hid bsd ldn mii misc spl audio net pl nifm dns ldr)
+# ldr:ro's NRRs and NROs, each command with good input and its refusals (ldr); ssl and ssl:s's contexts,
+# connections, built-in CAs, PKI, socket binding, options, ALPN, and TLS I/O refusals (ssl)
+foreach(svc time acc am hid bsd ldn mii misc spl audio net pl nifm dns ldr ssl)
     xspe_eval_test(horizon_${svc} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
         ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/${svc}svc.lisp)
 endforeach()

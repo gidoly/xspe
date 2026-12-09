@@ -155,6 +155,15 @@
       (dotimes (i bsd-slots bsd-slots)
         (when (and (= (aref *bsd-owner* i) (+ self 1)) (= (aref *bsd-fd* i) fd)) (return i)))))
 
+(defun bsd-find-socket (fd)
+  "the network state's socket id of open bsd descriptor FD, or +net-fail+ when no open session holds FD"
+  (declare (type (signed-byte 32) fd))
+  (if (or (< fd 0) (>= fd bsd-max-fd))
+      +net-fail+
+      (dotimes (i bsd-slots +net-fail+)
+        (when (and (/= (aref *bsd-owner* i) 0) (= (aref *bsd-fd* i) fd))
+          (return (aref *bsd-sock* i))))))
+
 (defun bsd-free-fd (self)
   "the lowest descriptor that session SELF does not use -> it, or BSD-MAX-FD"
   (declare (type (unsigned-byte 32) self))
