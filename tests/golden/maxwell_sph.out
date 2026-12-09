@@ -46,6 +46,28 @@ iface vs, layer: output 0x64             00001064
 iface ps: input 0x2c0                    000022C0
 iface ps as a vertex program: the type   00004000
 iface ps, two interpolations at 0x80     00003080
+iface vs legacy: taken                   00000001
+iface vs legacy: slot 1 varying          00000002
+iface vs legacy: slot 1 idx 17 (0x280)   00000011
+iface vs legacy: slot 1 ow[0] (0x280)    000000A1
+iface vs legacy: slot 2 idx 19 (0x2a0)   00000013
+iface vs legacy: slot 3 idx 21 (0x2e8)   00000015
+iface vs legacy: slot 3 ow[1] unused     00000000
+iface vs legacy: slot 4 idx 22 (0x300)   00000016
+iface vs legacy: slot 5 idx 31 (0x390)   0000001F
+iface vs legacy/generic 17 clash: 0x280  00001280
+iface vs point-sprite s: output 0x2e0    000012E0
+iface ps legacy: taken                   00000001
+iface ps legacy: slot 1 idx 17 (0x280)   00000011
+iface ps legacy: slot 1 smooth           00000000
+iface ps legacy: scale 0x280 (0x7c)      00000020
+iface ps legacy: slot 2 idx 21 (0x2e8)   00000015
+iface ps legacy: slot 2 fog smooth       00000000
+iface ps legacy: slot 3 idx 22 (0x300)   00000016
+iface ps legacy: slot 3 flat             00000001
+iface ps legacy: scale 0x300 (none)      00000000
+iface ps legacy, two interps at 0x280    00003280
+iface ps legacy/generic 17 clash: 0x280  00002280
 vs4 sph-type                             00000001
 vs4 version                              00000004
 vs4 shader-type (vertex 1)               00000001

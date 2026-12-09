@@ -71,29 +71,35 @@
 ;;;; The interface (step 9f). A vertex program's input slots are its
 ;;;; generic vectors 0 to 15 that IMAP names (an attribute, location = the
 ;;;; vector, as the abstract state's vertex attribute i); its output slots
-;;;; the position (0x70), the point size (0x6c) and the generic vectors 0
-;;;; to 31 that OMAP names (a varying, location = the vector). A pixel
-;;;; program's input slots are the fragment's coordinates (0x70-0x7c: x, y,
-;;;; z and 1/w, FragCoord) and its generic vectors with an interpolation
-;;;; (1 flat, 2 smooth, 3 noperspective); a perspective word is the value
-;;;; times 1/w (the word at 0x7c: IN-SCALE), as IPA's multiply by w undoes
-;;;; ([SCARLETNX] the IPA of its translator). Its outputs are registers at
-;;;; the end: four for each colour target that word 18 enables, in target
-;;;; order, then the sample mask's, then the depth (word 19 bit 1) at the
-;;;; register after it ([SCARLETNX] sm86_translate.c epilogue, [MESANVC0]
-;;;; nvc0_fp_assign_output_slots). The maps (each entry 1 + its value, 0
-;;;; for none): IN-MAP[a/4] the input slot's component (4 s + c), OUT-WORD
-;;;; the output word of slot s component c, OUT-REG its register.
+;;;; the position (0x70), the point size (0x6c), the generic vectors 0 to
+;;;; 31 that OMAP names (a varying, location = the vector), and the 15
+;;;; legacy varyings (0x280-0x2bc front/back diffuse and specular colours,
+;;;; 0x2e8 fog coordinate, 0x300-0x39c texture coordinates 0..9 -> varying
+;;;; locations 17..31, [SCARLETNX] shader/translator.h and shader/forms.c).
+;;;; A pixel program's input slots are the fragment's coordinates
+;;;; (0x70-0x7c: x, y, z and 1/w, FragCoord), its generic vectors with an
+;;;; interpolation (1 flat, 2 smooth, 3 noperspective), and the legacy
+;;;; varyings IMAP names (0x280-0x29c colours, 0x2e8 fog as smooth,
+;;;; 0x300-0x39c texture coordinates -> varying locations 17..31); a
+;;;; perspective word is the value times 1/w (the word at 0x7c: IN-SCALE),
+;;;; as IPA's multiply by w undoes ([SCARLETNX] the IPA of its translator).
+;;;; Its outputs are registers at the end: four for each colour target that
+;;;; word 18 enables, in target order, then the sample mask's, then the
+;;;; depth (word 19 bit 1) at the register after it ([SCARLETNX]
+;;;; sm86_translate.c epilogue, [MESANVC0] nvc0_fp_assign_output_slots).
+;;;; The maps (each entry 1 + its value, 0 for none): IN-MAP[a/4] the input
+;;;; slot's component (4 s + c), OUT-WORD the output word of slot s
+;;;; component c, OUT-REG its register.
 ;;;;
 ;;;; Refused (0), so that a draw is not drawn with a part missing: an
 ;;;; output word other than these (the clip distances, the layer, the
-;;;; viewport, the front and back colours, the texture coordinates, the
-;;;; fog); a pixel program input of a colour, a clip distance or a texture
-;;;; coordinate; a generic vector whose components have two
-;;;; interpolations (one location has one in Vulkan); a type 1 header for
-;;;; the pixel stage, or a type 2 one for the vertex stage. A word the
-;;;; header does not name has no place: a program that reads it is
-;;;; refused by the translator (its interface reason).
+;;;; viewport, the point sprites, the vertex/instance id); a pixel program
+;;;; input of a clip distance, point sprite or id; a legacy varying that
+;;;; collides with generic 17 + g in the same stage; a varying group whose
+;;;; components have two interpolations (one location has one in Vulkan);
+;;;; a type 1 header for the pixel stage, or a type 2 one for the vertex
+;;;; stage. A word the header does not name has no place: a program that
+;;;; reads it is refused by the translator (its interface reason).
 ;;;;
 ;;;; A dual vertex program (the maintainer's choice, step 9's Q5 (b)):
 ;;;; B's header with the union of A's and B's IMAP and OMAP. UNVERIFIED:
@@ -194,12 +200,73 @@
 (defmacro mx-sph-refuse (kind a)
   `(progn (setq *mx-sph-refused* (+ (ash ,kind 12) ,a)) (return-from mx-sph-iface 0)))
 
+(defconstant +sph-legacy-generic+ 17)
+(defconstant +sph-legacy-groups+ 15)
+
+(defun mx-sph-legacy-base (g)
+  "first attribute byte address of legacy varying group G (0..3 colours, 4 fog, 5..14 texture coordinates)"
+  (declare (type (unsigned-byte 32) g))
+  (cond ((< g 4) (+ #x280 (* 16 g)))
+        ((= g 4) #x2e8)
+        (t (+ #x300 (* 16 (- g 5))))))
+
+(defun mx-sph-omap-gap (words lo-addr hi-addr)
+  "first attribute byte address in [LO-ADDR, HI-ADDR) set in WORDS's OMAP, or #x400 when all are clear"
+  (declare (type (simple-array (unsigned-byte 32) (20)) words) (type (unsigned-byte 32) lo-addr hi-addr))
+  (let* ((lo (+ +sph-omap-bit+ (ash lo-addr -2)))
+         (hi (min (* 32 +sph-words+) (+ +sph-omap-bit+ (ash hi-addr -2))))
+         (k (mx-sph-first words lo hi)))
+    (declare (type (unsigned-byte 32) lo hi k))
+    (if (< k hi) (* 4 (- k +sph-omap-bit+)) #x400)))
+
 (defun mx-sph-in (in-map in-scale a slot c scale)
   "input word at byte address A: component C of input SLOT, times the word at SCALE (0: none)"
   (declare (type (simple-array (unsigned-byte 16) (256)) in-map in-scale) (type (unsigned-byte 32) a slot c scale))
   (setf (aref in-map (ash a -2)) (+ 1 (* 4 slot) c)
         (aref in-scale (ash a -2)) (if (= scale 0) 0 (+ 1 (ash scale -2))))
   nil)
+
+(defun mx-sph-vs-varying (words f out-word outs used-var a nwords loc)
+  "if any of NWORDS from byte address A is set in WORDS's OMAP, map output slot OUTS to varying LOC -> next
+   OUTS, or #xFFFFFFFE when varying LOC is already taken, #xFFFFFFFF when all 32 slots are full"
+  (declare (type (simple-array (unsigned-byte 32) (20)) words) (type shade-iface f)
+           (type (simple-array (unsigned-byte 16) (128)) out-word)
+           (type (unsigned-byte 32) outs used-var a nwords loc))
+  (let ((any 0))
+    (declare (type (unsigned-byte 32) any))
+    (dotimes (c nwords) (setq any (logior any (mx-sph-output words (+ a (* 4 c))))))
+    (when (= any 0) (return-from mx-sph-vs-varying outs))
+    (when (logbitp loc used-var) (return-from mx-sph-vs-varying #xFFFFFFFE))
+    (when (>= outs 32) (return-from mx-sph-vs-varying #xFFFFFFFF))
+    (shade-iface-output f outs (gfx-code shade-slot varying) loc)
+    (dotimes (c nwords) (setf (aref out-word (+ (* 4 outs) c)) (+ 1 (ash a -2) c)))
+    (+ outs 1)))
+
+(defun mx-sph-ps-varying (words f in-map in-scale ins used-var a nwords loc fixed-mode)
+  "if any of NWORDS from byte address A is set in WORDS's PS IMAP, map input slot INS to varying LOC
+   (using FIXED-MODE when non-zero, else the header's uniform 2-bit interpolation) -> next INS, or
+   #xFFFFFFFD on mixed interpolation, #xFFFFFFFE when varying LOC is taken, #xFFFFFFFF when 32 slots are full"
+  (declare (type (simple-array (unsigned-byte 32) (20)) words) (type shade-iface f)
+           (type (simple-array (unsigned-byte 16) (256)) in-map in-scale)
+           (type (unsigned-byte 32) ins used-var a nwords loc fixed-mode))
+  (let ((mode 0))
+    (declare (type (unsigned-byte 32) mode))
+    (if (/= fixed-mode 0)
+        (unless (= (mx-sph-input words a) 0) (setq mode fixed-mode))
+        (dotimes (c nwords)
+          (let ((m (mx-sph-input words (+ a (* 4 c)))))
+            (declare (type (unsigned-byte 32) m))
+            (unless (= m 0)
+              (when (and (/= mode 0) (/= mode m)) (return-from mx-sph-ps-varying #xFFFFFFFD))
+              (setq mode m)))))
+    (when (= mode 0) (return-from mx-sph-ps-varying ins))
+    (when (logbitp loc used-var) (return-from mx-sph-ps-varying #xFFFFFFFE))
+    (when (>= ins 32) (return-from mx-sph-ps-varying #xFFFFFFFF))
+    (shade-iface-input f ins (gfx-code shade-slot varying) loc
+                       (case mode (1 (gfx-code shade-interp flat)) (2 (gfx-code shade-interp smooth))
+                         (otherwise (gfx-code shade-interp noperspective))))
+    (dotimes (c nwords) (mx-sph-in in-map in-scale (+ a (* 4 c)) ins c (if (= mode 2) #x7c 0)))
+    (+ ins 1)))
 
 (defun mx-sph-iface (words stage f in-map in-scale out-word out-reg)
   "F the interface of the program whose header is WORDS as STAGE (a shade-stage code: vertex or fragment), and the
@@ -210,8 +277,8 @@
   (shade-iface-reset f stage)
   (dotimes (i 256) (setf (aref in-map i) 0 (aref in-scale i) 0))
   (dotimes (i 128) (setf (aref out-word i) 0 (aref out-reg i) 0))
-  (let ((ins 0) (outs 0) (ps (= (mxs :vtg words sph-type) +sph-type-ps+)))
-    (declare (type (unsigned-byte 32) ins outs))
+  (let ((ins 0) (outs 0) (used-var 0) (ps (= (mxs :vtg words sph-type) +sph-type-ps+)))
+    (declare (type (unsigned-byte 32) ins outs used-var))
     (cond
       ((= stage (gfx-code shade-stage vertex))
        (when ps (mx-sph-refuse +sph-refused-type+ 0))
@@ -224,30 +291,38 @@
              (shade-iface-input f ins (gfx-code shade-slot attribute) v 0)
              (dotimes (c 4) (mx-sph-in in-map in-scale (+ a (* 4 c)) ins c 0))
              (setq ins (+ ins 1)))))
-       ;; the outputs: every word OMAP names has a place (0x6c to 0x27c), or the program is refused
-       (let ((lo (mx-sph-first words +sph-omap-bit+ (+ +sph-omap-bit+ (ash #x6c -2))))
-             (hi (mx-sph-first words (+ +sph-omap-bit+ (ash #x280 -2)) (* 32 +sph-words+))))
-         (declare (type (unsigned-byte 32) lo hi))
-         (unless (= lo (+ +sph-omap-bit+ (ash #x6c -2)))
-           (mx-sph-refuse +sph-refused-output+ (* 4 (- lo +sph-omap-bit+))))
-         (unless (= hi (* 32 +sph-words+))
-           (mx-sph-refuse +sph-refused-output+ (* 4 (- hi +sph-omap-bit+)))))
+       ;; the outputs: refuse unplaced ranges; keep point-size, position, generics 0..31 and legacy varyings 0..14
+       (let ((gap (min (mx-sph-omap-gap words 0 #x6c)
+                       (mx-sph-omap-gap words #x2c0 #x2e8)
+                       (mx-sph-omap-gap words #x2ec #x300)
+                       (mx-sph-omap-gap words #x3a0 #x400))))
+         (declare (type (unsigned-byte 32) gap))
+         (when (< gap #x400) (mx-sph-refuse +sph-refused-output+ gap)))
        (when (= (mx-sph-output words #x6c) 1)
          (shade-iface-output f outs (gfx-code shade-slot point-size) 0)
          (setf (aref out-word (* 4 outs)) (+ 1 (ash #x6c -2)))
          (setq outs (+ outs 1)))
-       (dotimes (v 33)
-         ;; v 0: the position; v 1 to 32: generic vector v - 1
-         (let ((a (if (= v 0) #x70 (+ #x80 (* 16 (- v 1))))))
-           (declare (type (unsigned-byte 32) a))
-           (when (/= (logior (mx-sph-output words a) (mx-sph-output words (+ a 4)) (mx-sph-output words (+ a 8))
-                             (mx-sph-output words (+ a 12)))
-                     0)
-             (when (>= outs 32) (mx-sph-refuse +sph-refused-room+ 0))
-             (shade-iface-output f outs (if (= v 0) (gfx-code shade-slot position) (gfx-code shade-slot varying))
-                                 (if (= v 0) 0 (- v 1)))
-             (dotimes (c 4) (setf (aref out-word (+ (* 4 outs) c)) (+ 1 (ash a -2) c)))
-             (setq outs (+ outs 1)))))
+       (when (/= (logior (mx-sph-output words #x70) (mx-sph-output words #x74)
+                         (mx-sph-output words #x78) (mx-sph-output words #x7c))
+                 0)
+         (shade-iface-output f outs (gfx-code shade-slot position) 0)
+         (dotimes (c 4) (setf (aref out-word (+ (* 4 outs) c)) (+ 1 (ash #x70 -2) c)))
+         (setq outs (+ outs 1)))
+       (dotimes (v 32)
+         (let ((next (mx-sph-vs-varying words f out-word outs used-var (+ #x80 (* 16 v)) 4 v)))
+           (declare (type (unsigned-byte 32) next))
+           (when (= next #xFFFFFFFF) (mx-sph-refuse +sph-refused-room+ 0))
+           (when (/= next outs)
+             (setq outs next used-var (logior used-var (ash 1 v))))))
+       (dotimes (g +sph-legacy-groups+)
+         (let* ((a (mx-sph-legacy-base g))
+                (loc (+ +sph-legacy-generic+ g))
+                (next (mx-sph-vs-varying words f out-word outs used-var a (if (= g 4) 1 4) loc)))
+           (declare (type (unsigned-byte 32) a loc next))
+           (when (= next #xFFFFFFFE) (mx-sph-refuse +sph-refused-output+ a))
+           (when (= next #xFFFFFFFF) (mx-sph-refuse +sph-refused-room+ 0))
+           (when (/= next outs)
+             (setq outs next used-var (logior used-var (ash 1 loc))))))
        1)
       ((= stage (gfx-code shade-stage fragment))
        (unless ps (mx-sph-refuse +sph-refused-type+ 0))
@@ -256,26 +331,30 @@
        (dotimes (c 4) (mx-sph-in in-map in-scale (+ #x70 (* 4 c)) 0 c 0))
        (setq ins 1)
        (dotimes (v 32)
-         (let ((a (+ #x80 (* 16 v))) (mode 0))
-           (declare (type (unsigned-byte 32) a mode))
-           (dotimes (c 4)
-             (let ((m (mx-sph-input words (+ a (* 4 c)))))
-               (declare (type (unsigned-byte 32) m))
-               (unless (= m 0)
-                 (when (and (/= mode 0) (/= mode m)) (mx-sph-refuse +sph-refused-interp+ a))
-                 (setq mode m))))
-           (unless (= mode 0)
-             (when (>= ins 32) (mx-sph-refuse +sph-refused-room+ 0))
-             (shade-iface-input f ins (gfx-code shade-slot varying) v
-                                (case mode (1 (gfx-code shade-interp flat)) (2 (gfx-code shade-interp smooth))
-                                  (otherwise (gfx-code shade-interp noperspective))))
-             (dotimes (c 4) (mx-sph-in in-map in-scale (+ a (* 4 c)) ins c (if (= mode 2) #x7c 0)))
-             (setq ins (+ ins 1)))))
-       ;; the colours, the clip distances and the texture coordinates: no place yet
-       (let ((a #x280))
+         (let* ((a (+ #x80 (* 16 v)))
+                (next (mx-sph-ps-varying words f in-map in-scale ins used-var a 4 v 0)))
+           (declare (type (unsigned-byte 32) a next))
+           (when (= next #xFFFFFFFD) (mx-sph-refuse +sph-refused-interp+ a))
+           (when (= next #xFFFFFFFF) (mx-sph-refuse +sph-refused-room+ 0))
+           (when (/= next ins)
+             (setq ins next used-var (logior used-var (ash 1 v))))))
+       (dotimes (g +sph-legacy-groups+)
+         (let* ((a (mx-sph-legacy-base g))
+                (loc (+ +sph-legacy-generic+ g))
+                (next (mx-sph-ps-varying words f in-map in-scale ins used-var a (if (= g 4) 1 4) loc
+                                         (if (= g 4) 2 0))))
+           (declare (type (unsigned-byte 32) a loc next))
+           (when (= next #xFFFFFFFD) (mx-sph-refuse +sph-refused-interp+ a))
+           (when (= next #xFFFFFFFE) (mx-sph-refuse +sph-refused-input+ a))
+           (when (= next #xFFFFFFFF) (mx-sph-refuse +sph-refused-room+ 0))
+           (when (/= next ins)
+             (setq ins next used-var (logior used-var (ash 1 loc))))))
+       ;; the clip distances, point sprites and ids: no place yet
+       (let ((a #x2c0))
          (declare (type (unsigned-byte 32) a))
-         (loop while (< a #x3a0)
-               do (unless (= (mx-sph-input words a) 0) (mx-sph-refuse +sph-refused-input+ a))
+         (loop while (< a #x300)
+               do (when (and (/= a #x2e8) (/= (mx-sph-input words a) 0))
+                    (mx-sph-refuse +sph-refused-input+ a))
                   (setq a (+ a 4))))
        (let ((target (aref words 18)) (reg 0))
          (declare (type (unsigned-byte 32) target reg))

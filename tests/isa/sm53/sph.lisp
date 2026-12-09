@@ -108,6 +108,51 @@
                                                     (gfx-code shade-stage fragment))
       #x3080)
 
+;; legacy varyings: 0x280..0x2bc front/back colours (17..20), 0x2e8 fog (21), 0x300..0x39c texcoords (22..31)
+(defparameter *vs-leg* (sph 0 (logior #x20061 (ash 1 10)) 6 #xF 13 #x0000F000 17 #x0F0F0000 18 #x000F0400 19 #x00F00000))
+(let ((f (make-shade-iface))
+      (im (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+      (is (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+      (ow (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0))
+      (og (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0)))
+  (want "iface vs legacy: taken" (mx-sph-iface *vs-leg* (gfx-code shade-stage vertex) f im is ow og) 1)
+  (want "iface vs legacy: slot 1 varying" (aref (core::sif-out-kind f) 1) (gfx-code shade-slot varying))
+  (want "iface vs legacy: slot 1 idx 17 (0x280)" (aref (core::sif-out-index f) 1) 17)
+  (want "iface vs legacy: slot 1 ow[0] (0x280)" (aref ow 4) (+ 1 (ash #x280 -2)))
+  (want "iface vs legacy: slot 2 idx 19 (0x2a0)" (aref (core::sif-out-index f) 2) 19)
+  (want "iface vs legacy: slot 3 idx 21 (0x2e8)" (aref (core::sif-out-index f) 3) 21)
+  (want "iface vs legacy: slot 3 ow[1] unused" (aref ow 13) 0)
+  (want "iface vs legacy: slot 4 idx 22 (0x300)" (aref (core::sif-out-index f) 4) 22)
+  (want "iface vs legacy: slot 5 idx 31 (0x390)" (aref (core::sif-out-index f) 5) 31))
+(want "iface vs legacy/generic 17 clash: 0x280"
+      (iface (sph 0 (logior #x20061 (ash 1 10)) 15 #x00F00000 17 #x000F0000) (gfx-code shade-stage vertex))
+      #x1280)
+(want "iface vs point-sprite s: output 0x2e0"
+      (iface (sph 0 (logior #x20061 (ash 1 10)) 18 #x00000100) (gfx-code shade-stage vertex))
+      #x12E0)
+
+(defparameter *ps-leg* (sph 0 (logior #x20062 (ash 5 10)) 14 #x040000AA 15 #x00000055 18 #xF))
+(let ((f (make-shade-iface))
+      (im (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+      (is (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+      (ow (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0))
+      (og (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0)))
+  (want "iface ps legacy: taken" (mx-sph-iface *ps-leg* (gfx-code shade-stage fragment) f im is ow og) 1)
+  (want "iface ps legacy: slot 1 idx 17 (0x280)" (aref (core::sif-in-index f) 1) 17)
+  (want "iface ps legacy: slot 1 smooth" (aref (core::sif-in-interp f) 1) (gfx-code shade-interp smooth))
+  (want "iface ps legacy: scale 0x280 (0x7c)" (aref is (ash #x280 -2)) (+ 1 (ash #x7c -2)))
+  (want "iface ps legacy: slot 2 idx 21 (0x2e8)" (aref (core::sif-in-index f) 2) 21)
+  (want "iface ps legacy: slot 2 fog smooth" (aref (core::sif-in-interp f) 2) (gfx-code shade-interp smooth))
+  (want "iface ps legacy: slot 3 idx 22 (0x300)" (aref (core::sif-in-index f) 3) 22)
+  (want "iface ps legacy: slot 3 flat" (aref (core::sif-in-interp f) 3) (gfx-code shade-interp flat))
+  (want "iface ps legacy: scale 0x300 (none)" (aref is (ash #x300 -2)) 0))
+(want "iface ps legacy, two interps at 0x280"
+      (iface (sph 0 (logior #x20062 (ash 5 10)) 14 #x6 18 #xF) (gfx-code shade-stage fragment))
+      #x3280)
+(want "iface ps legacy/generic 17 clash: 0x280"
+      (iface (sph 0 (logior #x20062 (ash 5 10)) 10 #x5500 14 #xAA 18 #xF) (gfx-code shade-stage fragment))
+      #x2280)
+
 ;; Version 4 (clc797sph.h, :vtg4 and :ps4): 32 words. Word 0 of each is the one [SCARLETNX] ounce.md gives for an
 ;; SM86 program: 0x020c0481 a vertex program (type 1, version 4 at bits 5-9, shader type 1 at 10-13), 0x000c5482 a
 ;; pixel program (type 2, version 4, shader type 5, MRT enable at 14). The other words are ours, the maps of the
