@@ -62,8 +62,8 @@
 
 ;;; ---- the buffer -------------------------------------------------------------------------------------------
 
-(nvn-buffer-builder-set-defaults +bb+)
 (nvn-buffer-builder-set-device +bb+ #xD0)
+(nvn-buffer-builder-set-defaults +bb+)
 (nvn-buffer-builder-set-storage +bb+ +mp+ #x300 #x80)
 (nvn-buffer-initialize +buf+ +bb+)
 (show "buffer builder: device, pool is +mp+, offset, size; buffer: pool is +mp+, offset"

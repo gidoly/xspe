@@ -86,8 +86,9 @@
   "nvn-program-set-shaders with the entries STRIDE bytes apart (NVN 55's SetShadersExt: #x18, an NVNshaderData and
    an 8-byte extension that is not read)"
   (declare (type (unsigned-byte 64) prog stage-data) (type (unsigned-byte 32) count stride))
-  (let ((ok 1))
-    (declare (type (unsigned-byte 32) ok))
+  (let ((ok 1)
+        (sub-mask 0))
+    (declare (type (unsigned-byte 32) ok sub-mask))
     (dotimes (i count)
       (let* ((entry (+ stage-data (* stride i)))
              (data (nr64 entry))
@@ -129,6 +130,8 @@
                                         (nr32 (+ ctrl +nvn-ctrl-va-off+)))
                              code-off (nr32 (+ ctrl +nvn-ctrl-vb-off+))))
                      (nw64 (+ prog +prg-stage-base+ (* 8 stage)) (+ data code-off))
+                     (when (and (>= fmt 7) (/= (nr8 (+ ctrl +nvn-ctrl-va-skip+)) 0))
+                       (setq sub-mask (logior sub-mask (ash 1 stage))))
                      (when (= stage +nvn-stage-vertex+)
                        (nw64 (+ prog +prg-vertex-a+) (if (/= va-off 0) (+ data va-off) 0)))
                      (when (= stage +nvn-stage-compute+)
@@ -141,6 +144,7 @@
                            (nw32 (+ prog +prg-block-xy+) (logior (wrap 16 bx) (ash (wrap 16 by) 16))))
                          (when (/= bz 0)
                            (nw32 (+ prog +prg-block-z+) (logior (wrap 16 bz) (ash (wrap 16 sh) 16)))))))))))))
+    (nw8 (+ prog +prg-sub-mask+) (if (= ok 1) sub-mask 0))
     ok))
 
 (defun nvn-emit-stage-bind (cb slot addr)

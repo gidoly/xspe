@@ -113,8 +113,10 @@
 (defconstant +nvn-tex-target-1d+ 0)
 (defconstant +nvn-tex-target-2d+ 1)
 (defconstant +nvn-tex-target-3d+ 2)
+(defconstant +nvn-tex-target-1d-array+ 3)
 (defconstant +nvn-tex-target-2d-array+ 4)
 (defconstant +nvn-tex-target-cube+ 8)
+(defconstant +nvn-tex-target-cube-array+ 9)
 
 ;; barrier bits
 (defconstant +nvn-barrier-order-primitives+ #x01)
@@ -141,6 +143,9 @@
 ;; copy flags
 (defconstant +nvn-copy-linear-filter+ #x01)
 (defconstant +nvn-copy-engine-2d+ #x02)
+(defconstant +nvn-copy-mirror-x+ #x04)
+(defconstant +nvn-copy-mirror-y+ #x08)
+(defconstant +nvn-copy-mirror-z+ #x10)
 
 ;;; ---- guest object layouts (offsets in bytes) ---------------------------------------------------------------
 
@@ -281,6 +286,7 @@
 (defconstant +prg-block-xy+ 72)   ; u16 bx, u16 by
 (defconstant +prg-block-z+ 76)    ; u16 bz, u16 shared
 (defconstant +prg-sample-shading+ 80) ; u16: SetSampleShading's mode (progqueue.lisp)
+(defconstant +prg-sub-mask+ 82)       ; u8: bitmask of stages whose shader control section declared subroutines
 
 ;; NVNsync (fits 0x20, fenced from +8 as ScarletNX documents)
 (defconstant +snc-magic+ 0)

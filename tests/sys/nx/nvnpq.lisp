@@ -6,8 +6,9 @@
 ;;  - InitializeFromBuilder with no shaders: true, the program's magic, the device, the sample shading 1;
 ;;  - SetShadersExt reads its entries #x18 bytes apart: the bad control header at #x18 refuses it (0), and the
 ;;    same entries read 16 bytes apart (SetShaders) take the empty entry at 16 (1);
-;;  - SetSampleShading keeps the mode in the low byte (2); a subroutine linkage of 1 map is taken (1, said once),
-;;    of 0 or 7 maps not (0); scratch bytes #x1000 (said once); subtile size 0;
+;;  - SetSampleShading keeps the mode in the low byte (2); a subroutine linkage is refused (0) without
+;;    subroutines, and accepted (1, said once) when the stage declares them and the map matches; scratch bytes
+;;    #x1000 (said once); subtile size 0;
 ;;  - the queue builder keeps its device over SetDefaults; priority 100, then 7; a size that SetDefaults gave reads
 ;;    false and 0, a size the game set true and the size; flags, memory and its size; the primary queue;
 ;;  - the queue's error 0, the memory counts 0; every name of the group resolves but nvnQueueAcquireTexture.
@@ -76,8 +77,29 @@
       (trap "nvnProgramSetShadersExt" +p+ 2 +sd+) (trap "nvnProgramSetShaders" +p+ 2 +sd+))
 (trap "nvnProgramSetSampleShading" +p+ 2)
 (show "sample shading 2" (nr16 (+ +p+ +prg-sample-shading+)))
-(show "subroutine linkage of 1, 0 and 7 maps" (trap "nvnProgramSetSubroutineLinkage" +p+ 1 +o+)
+(show "subroutine linkage without subroutines (1, 0 and 7 maps)" (trap "nvnProgramSetSubroutineLinkage" +p+ 1 +o+)
       (trap "nvnProgramSetSubroutineLinkage" +p+ 0 +o+) (trap "nvnProgramSetSubroutineLinkage" +p+ 7 +o+))
+(nvn-zero +ctl+ #x7D0)
+(nw32 +ctl+ +nvn-ctrl-magic+)
+(nw32 (+ +ctl+ 4) 1)
+(nw32 (+ +ctl+ 8) 8)
+(nw32 (+ +ctl+ +nvn-ctrl-off+) #x100)
+(nw32 (+ +ctl+ +nvn-ctrl-cb+) #x100)
+(nw32 (+ +ctl+ +nvn-ctrl-size+) #x200)
+(nw32 (+ +ctl+ +nvn-ctrl-stage+) 0)
+(nw8 (+ +ctl+ +nvn-ctrl-va-skip+) 1)
+(nvn-zero +sd+ 16)
+(nw64 +sd+ #x10000000)
+(nw64 (+ +sd+ 8) +ctl+)
+(trap "nvnProgramSetShaders" +p+ 1 +sd+)
+(nvn-zero +o+ #x120)
+(nw32 +o+ #xFABFFABC)
+(nw32 (+ +o+ 4) 0)
+(nw64 (+ +o+ #x100) +o+)
+(let ((ok-sub (trap "nvnProgramSetSubroutineLinkage" +p+ 1 (+ +o+ #x100))))
+  (nw32 (+ +o+ 4) 1)
+  (show "subroutine linkage with stage 0 subroutines (valid, wrong stage)"
+        ok-sub (trap "nvnProgramSetSubroutineLinkage" +p+ 1 (+ +o+ #x100))))
 (show "scratch bytes, subtile size" (trap "nvnProgramGetScratchBytesPerWarp" +p+) (trap "nvnProgramGetSubtileSize" +p+))
 (trap "nvnProgramGetShaderGroupHandle" +p+)
 

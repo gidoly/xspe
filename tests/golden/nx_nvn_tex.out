@@ -7,7 +7,7 @@ ds mode STENCIL, then DEPTH: 1 0
 packaged layout: none (false, 0): 0 AAAAAAAA00000000
 packaged layout #xF00002: true, 12 bits (2): 1 AAAAAAAA00000002
 packaged data, then layout none: 1234 0
-RGBA8 64x32: storage class, raw class, ZCull, storage size: 1FE 2 0 2000
+RGBA8 64x32: storage class, raw class, ZCull, storage size: 1FE 2 0 2A00
 pitch: storage class, raw class: 100 1
 DEPTH24: storage class, raw class, ZCull: 146 4 120
 COMPRESSIBLE DEPTH24 at 4 samples: storage class: 153

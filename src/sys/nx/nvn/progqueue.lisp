@@ -76,15 +76,33 @@
 ;; take it
 (defhook nvn-program-set-sample-shading (p mode)
   (nw16 (+ p +prg-sample-shading+) (logior (logand (nr16 (+ p +prg-sample-shading+)) #xFF00) (logand mode #x3F))) 0)
-;; the linkage maps of the program's subroutines: none of the draws here calls a subroutine yet
+;; the linkage maps of the program's subroutines: refused (0) when no stage declares subroutines
 (defhook nvn-program-set-subroutine-linkage (p n maps)
-  (if (and (/= p 0) (/= maps 0) (> n 0) (<= n 6) (= (nr32 (+ p +prg-magic+)) +nvn-magic-prg+))
-      (progn
-        (when (nvn-say-once 29)
-          (say 0 "nvn: a program's subroutine linkage, which xspe keeps no record of yet (the first; the others are"
-               " not said)"))
-        1)
-      0))
+  (let ((sub-mask (if (and (/= p 0) (= (nr32 (+ p +prg-magic+)) +nvn-magic-prg+))
+                      (nr8 (+ p +prg-sub-mask+))
+                      0)))
+    (declare (type (unsigned-byte 8) sub-mask))
+    (if (or (= p 0) (= maps 0) (<= n 0) (> n 6) (= sub-mask 0))
+        0
+        (let ((seen 0)
+              (ok t))
+          (declare (type (unsigned-byte 8) seen))
+          (dotimes (i n)
+            (let* ((addr (nr64 (+ maps (* 8 i))))
+                   (magic (if (= addr 0) 0 (nr32 addr)))
+                   (stage (if (= addr 0) 6 (nr32 (+ addr 4)))))
+              (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) magic stage))
+              (if (or (= addr 0) (/= magic #xFABFFABC) (> stage 5)
+                      (logbitp stage seen) (not (logbitp stage sub-mask)))
+                  (setq ok nil)
+                  (setq seen (logior seen (ash 1 stage))))))
+          (if (and ok (= seen sub-mask))
+              (progn
+                (when (nvn-say-once 29)
+                  (say 0 "nvn: a program's subroutine linkage, which xspe keeps no record of yet (the first; the others are"
+                       " not said)"))
+                1)
+              0)))))
 ;; no ray tracing yet: a game sizes memory by the largest of these, and a size of 0 stops it; this one is made up
 (defhook nvn-program-get-scratch-bytes-per-warp (p)
   (when (nvn-say-once 30) (say 0 "nvn: a program's scratch bytes asked for, and made up: no ray tracing yet"))
