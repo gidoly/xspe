@@ -713,6 +713,19 @@
   (setq *tmem-said* 0)
   nil)
 
+(defun tmem-at (m)
+  (declare (type (unsigned-byte 32) m))
+  (aref *tmem-addr* m))
+
+(defun tmem-size (m)
+  (declare (type (unsigned-byte 32) m))
+  (aref *tmem-size* m))
+
+(defun tmem-ref (m)
+  (declare (type (unsigned-byte 32) m))
+  (when (< m tmem-max) (setf (aref *tmem-refs* m) (+ (aref *tmem-refs* m) 1)))
+  nil)
+
 (defun tmem-unref (m)
   "one reference to transfer memory M goes: with the last, its range is RW with no attribute again"
   (declare (type (unsigned-byte 32) m))

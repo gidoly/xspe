@@ -149,6 +149,128 @@ ClearUserChannel: 0
 PopLaunchParameter UserChannel after the clear: 480
 ok: a clear empties it
 
+---- transfer memory storages and library applets
+ok: CreateTransferMemory
+CreateTransferMemoryStorage bad: E401
+ok: CreateTransferMemoryStorage invalid handle: InvalidHandle
+CreateTransferMemoryStorage big: 3EE80
+ok: CreateTransferMemoryStorage too big: OutOfBounds
+CreateTransferMemoryStorage ok: 0 object 11
+ok: CreateTransferMemoryStorage(0x1000)
+OpenTransferStorage wrong: 3FE80
+ok: OpenTransferStorage on TmemStorage: OpenedAsWrongType
+IStorage Open on TmemStorage: 0 object 12
+TmemStorage GetSize: 0 00001000 00000000
+ok: tmem storage size 0x1000
+TmemStorage Read at 0x40: 0
+ok: reads guest transfer memory
+TmemStorage Write at 0x80: 0
+ok: writes guest transfer memory
+CreateHandleStorage ok: 0 object 13
+ok: CreateHandleStorage(0x800)
+Open wrong on HandleStorage: 3FE80
+ok: Open on HandleStorage: OpenedAsWrongType
+IStorage OpenTransferStorage: 0 object 14
+ITransferStorageAccessor GetSize: 0 00000800 00000000
+ok: handle storage size 0x800
+ITransferStorageAccessor GetHandle: 0 00000800 00000000
+ok: ITransferStorageAccessor GetHandle
+ok: GetHandle size 0x800
+ok: GetHandle returned handle
+CreateLibraryApplet ProfileSelect: 0 object 15
+GetAppletStateChangedEvent: 0
+   state changed: WaitSynchronization 0, index 0
+GetPopOutDataEvent: 0
+   pop out data: WaitSynchronization 0, index 0
+GetUnknown170Event: 0
+   unknown 170: WaitSynchronization EA01, index -1
+IsCompleted: 0 00000001
+ok: completed at creation
+GetLibraryAppletInfo: 0 00000010 00000000
+ok: ProfileSelect info
+Start: 0
+SetOutOfFocusApplicationSuspendingEnabled: 0
+GetResult: 0
+PopOutData ProfileSelect: 0 object 16
+ok: out event cleared after PopOutData
+PopOutData again: 480
+ok: PopOutData second time: NotAvailable
+IStorage Open of ProfileSelect: 0 object 17
+ProfileSelect out GetSize: 0 00000018 00000000
+ok: ProfileSelect size 0x18
+ProfileSelect Read: 0
+ok: ProfileSelect uid
+CreateLibraryAppletEx Controller: 0 object 18
+Controller GetLibraryAppletInfo: 0 0000000C 00000000
+ok: Ounce Controller normalized to 0x0C
+CreateStorage(common 0x14): 0 object 19
+PushInData common: 0
+CreateStorage(ctrl arg 8): 0 object 20
+Open ctrl arg: 0 object 21
+Write ctrl min=1 max=2: 0
+PushInData ctrl arg: 0
+PopOutData Controller: 0 object 22
+Open Controller result: 0 object 23
+Controller out GetSize: 0 0000000C 00000000
+ok: Controller size 0xC
+Controller out Read: 0
+ok: Controller 1 player, Npad 0, Ok
+RequestExit: 0
+ok: RequestExit
+Terminate: 0
+ok: Terminate
+CreateLibraryApplet inline Swkbd: 0 object 24
+Swkbd GetAppletStateChangedEvent: 0
+ok: inline state not signaled yet
+Swkbd IsCompleted: 0 00000000
+ok: not completed yet
+Swkbd PopOutData: 480
+ok: PopOutData invalid for inline: NotAvailable
+Swkbd PopInteractiveOutData empty: 480
+ok: PopInteractiveOutData empty: NotAvailable
+Swkbd GetPopInteractiveOutDataEvent: 0
+CreateStorage(SwkbdCalcArgOld): 0 object 25
+Open SwkbdCalcArg: 0 object 26
+Write Calc Init: 0
+PushInteractiveInData Init: 0
+ok: interactive event signaled
+PopInteractiveOutData Init: 0 object 27
+Open Init reply: 0 object 28
+Read Init reply: 0
+ok: Init reply state=Hidden reply=FinishedInit
+Write Calc Appear: 0
+PushInteractiveInData Appear: 0
+PopInteractiveOutData Enter: 0 object 29
+Open Enter reply: 0 object 30
+Read Enter reply: 0
+ok: Enter reply state=Hidden reply=Enter 'P'
+Write Finalize: 0
+PushInteractiveInData Finalize: 0
+Swkbd IsCompleted after Finalize: 0 00000001
+ok: completed after Finalize
+ok: state event signaled after Finalize
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+CreateLibraryApplet default: 0 object 31
+ok: 20 library applets created and closed without leak
+
 ---- the objects not ported
 LockExit, a stub: 0
 requests with no body here: 0, to undeclared commands: 0

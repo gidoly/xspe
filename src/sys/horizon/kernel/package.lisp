@@ -26,7 +26,7 @@
     #:handle-event #:handle-wevent #:event-max #:event-new #:event-new-handle #:event-new-writable #:event-give #:event-signal #:event-clear
     #:event-signaled-p #:event-unref
     #:handle-shmem #:shm-max #:shm-new #:shm-new-handle #:shm-at #:shm-unref
-    #:handle-tmem #:tmem-max #:tmem-unref
+    #:handle-tmem #:tmem-max #:tmem-at #:tmem-size #:tmem-ref #:tmem-unref
     ;; the memory map (vmem.lisp): the check of an IPC user buffer, the heap a program sets and the line the end of a
     ;; run gives it
     #:vm-ipc-user-buffer #:vm-mapped #:vm-heap-set #:vm-say-heap

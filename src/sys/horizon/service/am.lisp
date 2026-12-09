@@ -62,11 +62,23 @@
 ;;;;     AM-STORAGE-BYTES each, kept until their objects go.
 ;;;;     ILibraryAppletCreator's CreateStorage makes one of zeros (a size
 ;;;;     below 0: OutOfBounds; past AM-STORAGE-BYTES or with no free slot:
-;;;;     MemoryAllocationFailed).
+;;;;     MemoryAllocationFailed); CreateTransferMemoryStorage and
+;;;;     CreateHandleStorage wrap a guest transfer memory (the handle
+;;;;     checked against HANDLE-TMEM and its size against the tmem's),
+;;;;     opening as IStorageAccessor or ITransferStorageAccessor
+;;;;     respectively (OpenedAsWrongType for the other).
+;;;;   * Library applets: ILibraryAppletCreator's CreateLibraryApplet and
+;;;;     CreateLibraryAppletEx make an ILibraryAppletAccessor with its four
+;;;;     events (state changed, out data, interactive out data, unknown 170)
+;;;;     and storage queues. Non-inline applets finish at once with state
+;;;;     and out data signaled; PopOutData answers Controller, ProfileSelect,
+;;;;     Swkbd (headless), MiiEdit, Web/Shop/OfflineWeb/LoginShare/WebAuth,
+;;;;     or a zeroed result storage. Inline software keyboard requests via
+;;;;     PushInteractiveInData drive init/calc/finalize and queue replies for
+;;;;     PopInteractiveOutData. RequestExit and Terminate mark the applet
+;;;;     completed and signal its state event.
 ;;;;
-;;;; Not ported: the library applets (the rest of ILibraryAppletCreator and
-;;;; its storages over a transfer memory), ExecuteProgram and the movie
-;;;; maker. Their commands
+;;;; Not ported: ExecuteProgram and the movie maker. Their commands
 ;;;; answer with success and zeros, counted and said once (*IPC-TODO*).
 ;;;;
 ;;;; Results: Switchbrew "Error codes", module 128.
@@ -86,10 +98,27 @@
 (defconstant am-preselected-user-magic #xC79497CA)
 (defconstant am-default-save-size #x4000000)
 (defconstant am-volume-one #x3F800000)             ; 1.0f
-(defconstant am-storage-max 8)
-(defconstant am-storage-bytes #x400)
+(defconstant am-storage-max 32)
+(defconstant am-storage-bytes #x2000)
 (defconstant am-user-channel 8)                    ; the user channel's storages ([SCARLETNX] AM_USER_CHANNEL)
 (defconstant am-display-version #x302E302E31)      ; "1.0.0"
+
+(defconstant am-applet-controller #x0C)
+(defconstant am-applet-profile-select #x10)
+(defconstant am-applet-swkbd #x11)
+(defconstant am-applet-mii-edit #x12)
+(defconstant am-applet-web #x13)
+(defconstant am-applet-shop #x14)
+(defconstant am-applet-offline-web #x17)
+(defconstant am-applet-login-share #x18)
+(defconstant am-applet-web-auth #x19)
+(defconstant am-applet-max 16)
+(defconstant am-in-data 8)
+(defconstant am-out-data 16)
+(defconstant am-swkbd-text-chars #x1FA)
+(defconstant am-swkbd-out #x7D8)
+(defconstant am-swkbd-units 1003)                  ; (AM-SWKBD-OUT - 4) / 2 - 1
+(defconstant am-web-tlv-size #x2000)
 
 (declaim (type (simple-array (unsigned-byte 32) (16)) *am-msgs*)
          (type (unsigned-byte 32) *am-head* *am-count* *am-msg-ev* *am-sleep-ev* *am-launch-ev* *am-res-ev*
@@ -98,9 +127,20 @@
          (type (unsigned-byte 64) *am-next-layer*)
          (type (simple-array (unsigned-byte 64) (4)) *am-save-size*)
          (type (simple-array (unsigned-byte 8) (2)) *am-save-extended*)
-         (type (simple-array (unsigned-byte 32) (8)) *am-st-refs* *am-st-size* *am-chan*)
+         (type (simple-array (unsigned-byte 32) (32)) *am-st-refs* *am-st-tmem*)
+         (type (simple-array (unsigned-byte 64) (32)) *am-st-size*)
+         (type (simple-array (unsigned-byte 8) (32)) *am-st-handle-only*)
+         (type (simple-array (unsigned-byte 32) (8)) *am-chan*)
          (type (unsigned-byte 32) *am-chan-count*)
-         (type (simple-array (unsigned-byte 8) (8192)) *am-st-bytes*))
+         (type (simple-array (unsigned-byte 8) (262144)) *am-st-bytes*)
+         (type (simple-array (unsigned-byte 8) (16)) *am-ap-used* *am-ap-completed* *am-ap-popped* *am-ap-kb-utf8*)
+         (type (simple-array (unsigned-byte 32) (16))
+               *am-ap-id* *am-ap-mode* *am-ap-state-ev* *am-ap-out-ev* *am-ap-inter-ev* *am-ap-u170-ev*
+               *am-ap-nin* *am-ap-nout* *am-ap-kb-state* *am-ap-kb-len*)
+         (type (simple-array (signed-byte 32) (16)) *am-ap-kb-cursor*)
+         (type (simple-array (unsigned-byte 32) (128)) *am-ap-in*)
+         (type (simple-array (unsigned-byte 32) (256)) *am-ap-out*)
+         (type (simple-array (unsigned-byte 16) (8096)) *am-ap-kb-text*))
 (defparameter *am-docked* 1)                       ; 1: in the dock (TV mode), 0: handheld
 (defparameter *am-tv-2160* 0)                      ; 1: the TV in the dock shows 3840x2160 (a Switch 2's run)
 (defparameter *am-msgs* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -120,11 +160,31 @@
 (defparameter *am-next-layer* 1)
 (defparameter *am-save-size* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)) ; account, device: normal, journal
 (defparameter *am-save-extended* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *am-st-refs* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *am-st-size* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *am-st-bytes* (make-array 8192 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *am-st-refs* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *am-st-size* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *am-st-tmem* (make-array 32 :element-type '(unsigned-byte 32) :initial-element tmem-max))
+(defparameter *am-st-handle-only* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *am-st-bytes* (make-array 262144 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *am-chan* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)) ; storage slots, last on top
 (defparameter *am-chan-count* 0)
+(defparameter *am-ap-used* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *am-ap-id* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *am-ap-mode* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *am-ap-state-ev* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *am-ap-out-ev* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *am-ap-inter-ev* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *am-ap-u170-ev* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *am-ap-completed* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *am-ap-popped* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *am-ap-nin* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *am-ap-nout* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *am-ap-in* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *am-ap-out* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *am-ap-kb-state* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *am-ap-kb-len* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *am-ap-kb-cursor* (make-array 16 :element-type '(signed-byte 32) :initial-element 0))
+(defparameter *am-ap-kb-utf8* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *am-ap-kb-text* (make-array 8096 :element-type '(unsigned-byte 16) :initial-element 0))
 
 ;;; ---- the message queue -----------------------------------------------------------------------------
 
@@ -144,7 +204,16 @@
         *am-preselected-popped* 0 *am-chan-count* 0 *am-next-layer* 1 *am-main-volume* am-volume-one *am-library-volume* am-volume-one)
   (dotimes (i 4) (setf (aref *am-save-size* i) 0))
   (dotimes (i 2) (setf (aref *am-save-extended* i) 0))
-  (dotimes (i am-storage-max) (setf (aref *am-st-refs* i) 0))
+  (dotimes (i am-storage-max)
+    (setf (aref *am-st-refs* i) 0 (aref *am-st-size* i) 0
+          (aref *am-st-tmem* i) tmem-max (aref *am-st-handle-only* i) 0))
+  (dotimes (i am-applet-max)
+    (setf (aref *am-ap-used* i) 0 (aref *am-ap-completed* i) 0 (aref *am-ap-popped* i) 0
+          (aref *am-ap-nin* i) 0 (aref *am-ap-nout* i) 0
+          (aref *am-ap-state-ev* i) event-max (aref *am-ap-out-ev* i) event-max
+          (aref *am-ap-inter-ev* i) event-max (aref *am-ap-u170-ev* i) event-max
+          (aref *am-ap-kb-state* i) 0 (aref *am-ap-kb-len* i) 0 (aref *am-ap-kb-cursor* i) 0
+          (aref *am-ap-kb-utf8* i) 0))
   (setq *am-msg-ev* +ev-am+ *am-sleep-ev* (+ +ev-am+ 1) *am-launch-ev* (+ +ev-am+ 2) *am-res-ev* (+ +ev-am+ 3))
   (dotimes (i +am-events+) (event-clear (+ +ev-am+ i)))
   (event-signal *am-launch-ev*)
@@ -175,24 +244,59 @@
 
 (defun am-storage-new (size)
   "a storage of SIZE zeros -> its slot, or AM-STORAGE-MAX"
-  (declare (type (unsigned-byte 32) size))
+  (declare (type (unsigned-byte 64) size))
   (if (> size am-storage-bytes)
       am-storage-max
       (dotimes (s am-storage-max am-storage-max)
         (when (= (aref *am-st-refs* s) 0)
-          (setf (aref *am-st-refs* s) 1 (aref *am-st-size* s) size)
-          (dotimes (i am-storage-bytes) (setf (aref *am-st-bytes* (+ (* s am-storage-bytes) i)) 0))
+          (setf (aref *am-st-refs* s) 1 (aref *am-st-size* s) size
+                (aref *am-st-tmem* s) tmem-max (aref *am-st-handle-only* s) 0)
+          (dotimes (i size) (setf (aref *am-st-bytes* (+ (* s am-storage-bytes) i)) 0))
           (return s)))))
 
+(defun am-st-get8 (s off)
+  (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) off))
+  (let ((m (aref *am-st-tmem* s)))
+    (declare (type (unsigned-byte 32) m))
+    (if (< m tmem-max)
+        (wr8 (+ (tmem-at m) off))
+        (aref *am-st-bytes* (+ (* s am-storage-bytes) off)))))
+
+(defun am-st-set8 (s off v)
+  (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) off) (type (unsigned-byte 8) v))
+  (let ((m (aref *am-st-tmem* s)))
+    (declare (type (unsigned-byte 32) m))
+    (if (< m tmem-max)
+        (ww8 (+ (tmem-at m) off) v)
+        (setf (aref *am-st-bytes* (+ (* s am-storage-bytes) off)) v)))
+  nil)
+
+(defun am-st-get16 (s off)
+  (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) off))
+  (logior (am-st-get8 s off) (ash (am-st-get8 s (+ off 1)) 8)))
+
+(defun am-st-get32 (s off)
+  (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) off))
+  (logior (am-st-get8 s off) (ash (am-st-get8 s (+ off 1)) 8)
+          (ash (am-st-get8 s (+ off 2)) 16) (ash (am-st-get8 s (+ off 3)) 24)))
+
 (defun am-storage-put32 (s off v)
-  (declare (type (unsigned-byte 32) s off v))
-  (dotimes (i 4) (setf (aref *am-st-bytes* (+ (* s am-storage-bytes) off i)) (ldb (byte 8 (* 8 i)) v)))
+  (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) off) (type (unsigned-byte 32) v))
+  (dotimes (i 4) (am-st-set8 s (+ off i) (ldb (byte 8 (* 8 i)) v)))
+  nil)
+
+(defun am-storage-put64 (s off v)
+  (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) off v))
+  (dotimes (i 8) (am-st-set8 s (+ off i) (ldb (byte 8 (* 8 i)) v)))
   nil)
 
 (defun am-storage-unref (s)
   (declare (type (unsigned-byte 32) s))
   (when (and (< s am-storage-max) (> (aref *am-st-refs* s) 0))
-    (setf (aref *am-st-refs* s) (- (aref *am-st-refs* s) 1)))
+    (setf (aref *am-st-refs* s) (- (aref *am-st-refs* s) 1))
+    (when (= (aref *am-st-refs* s) 0)
+      (when (< (aref *am-st-tmem* s) tmem-max) (tmem-unref (aref *am-st-tmem* s)))
+      (setf (aref *am-st-tmem* s) tmem-max (aref *am-st-handle-only* s) 0)))
   nil)
 
 (defun am-storage-copy (s)
@@ -202,16 +306,82 @@
     (declare (type (unsigned-byte 32) c))
     (when (< c am-storage-max)
       (dotimes (i (aref *am-st-size* s))
-        (setf (aref *am-st-bytes* (+ (* c am-storage-bytes) i)) (aref *am-st-bytes* (+ (* s am-storage-bytes) i)))))
+        (setf (aref *am-st-bytes* (+ (* c am-storage-bytes) i)) (am-st-get8 s i))))
     c))
 
+(defun am-storage-tmem (size m handle-only)
+  "allocate a storage slot over transfer memory M (caller checked SIZE <= TMEM-SIZE) -> slot or AM-STORAGE-MAX"
+  (declare (type (unsigned-byte 64) size) (type (unsigned-byte 32) m) (type (unsigned-byte 8) handle-only))
+  (dotimes (s am-storage-max am-storage-max)
+    (when (= (aref *am-st-refs* s) 0)
+      (tmem-ref m)
+      (setf (aref *am-st-refs* s) 1 (aref *am-st-size* s) size
+            (aref *am-st-tmem* s) m (aref *am-st-handle-only* s) handle-only)
+      (return s))))
+
+(defun am-inline-p (a)
+  (declare (type (unsigned-byte 32) a))
+  (and (= (aref *am-ap-id* a) am-applet-swkbd)
+       (or (= (aref *am-ap-mode* a) 1) (= (aref *am-ap-mode* a) 3))))
+
+(defun am-applet-finish (a)
+  (declare (type (unsigned-byte 32) a))
+  (setf (aref *am-ap-completed* a) 1)
+  (event-signal (aref *am-ap-state-ev* a))
+  nil)
+
+(defun am-applet-free (a)
+  (declare (type (unsigned-byte 32) a))
+  (when (and (< a am-applet-max) (= (aref *am-ap-used* a) 1))
+    (dotimes (i (aref *am-ap-nin* a))
+      (am-storage-unref (aref *am-ap-in* (+ (* a am-in-data) i))))
+    (dotimes (i (aref *am-ap-nout* a))
+      (am-storage-unref (aref *am-ap-out* (+ (* a am-out-data) i))))
+    (when (< (aref *am-ap-state-ev* a) event-max) (event-unref (aref *am-ap-state-ev* a)))
+    (when (< (aref *am-ap-out-ev* a) event-max) (event-unref (aref *am-ap-out-ev* a)))
+    (when (< (aref *am-ap-inter-ev* a) event-max) (event-unref (aref *am-ap-inter-ev* a)))
+    (when (< (aref *am-ap-u170-ev* a) event-max) (event-unref (aref *am-ap-u170-ev* a)))
+    (setf (aref *am-ap-used* a) 0 (aref *am-ap-nin* a) 0 (aref *am-ap-nout* a) 0
+          (aref *am-ap-state-ev* a) event-max (aref *am-ap-out-ev* a) event-max
+          (aref *am-ap-inter-ev* a) event-max (aref *am-ap-u170-ev* a) event-max))
+  nil)
+
+(defun am-applet-new (applet-id mode)
+  "allocate a library applet slot with its four events -> slot, or AM-APPLET-MAX"
+  (declare (type (unsigned-byte 32) applet-id mode))
+  (when (= (ash applet-id -24) 1) (setq applet-id (logand applet-id #xFF)))
+  (dotimes (a am-applet-max am-applet-max)
+    (when (= (aref *am-ap-used* a) 0)
+      (let ((e0 (event-new 0)) (e1 (event-new 0)) (e2 (event-new 0)) (e3 (event-new 0)))
+        (declare (type (unsigned-byte 32) e0 e1 e2 e3))
+        (when (or (= e0 event-max) (= e1 event-max) (= e2 event-max) (= e3 event-max))
+          (when (< e0 event-max) (event-unref e0))
+          (when (< e1 event-max) (event-unref e1))
+          (when (< e2 event-max) (event-unref e2))
+          (when (< e3 event-max) (event-unref e3))
+          (return am-applet-max))
+        (setf (aref *am-ap-used* a) 1 (aref *am-ap-id* a) applet-id (aref *am-ap-mode* a) mode
+              (aref *am-ap-state-ev* a) e0 (aref *am-ap-out-ev* a) e1
+              (aref *am-ap-inter-ev* a) e2 (aref *am-ap-u170-ev* a) e3
+              (aref *am-ap-completed* a) 0 (aref *am-ap-popped* a) 0
+              (aref *am-ap-nin* a) 0 (aref *am-ap-nout* a) 0
+              (aref *am-ap-kb-state* a) 0 (aref *am-ap-kb-len* a) 0
+              (aref *am-ap-kb-cursor* a) 0 (aref *am-ap-kb-utf8* a) 0)
+        (unless (am-inline-p a)
+          (am-applet-finish a)
+          (event-signal e1))
+        (return a)))))
+
 (defun am-obj-freed (o)
-  "the last reference to object O went: a storage's or an accessor's slot, a lock accessor's event"
+  "the last reference to object O went: a storage's, accessor's, lock accessor's or library applet's resources"
   (declare (type (unsigned-byte 32) o))
   (let ((i (aref *obj-iface* o)) (d (aref *obj-data* o)))
-    (cond ((or (= i (iface-of "nn::am::service::IStorage")) (= i (iface-of "nn::am::service::IStorageAccessor")))
+    (cond ((or (= i (iface-of "nn::am::service::IStorage"))
+               (= i (iface-of "nn::am::service::IStorageAccessor"))
+               (= i (iface-of "nn::am::service::ITransferStorageAccessor")))
            (am-storage-unref d))
-          ((= i (iface-of "nn::am::service::ILockAccessor")) (event-unref (logand d #xFFFF)))))
+          ((= i (iface-of "nn::am::service::ILockAccessor")) (event-unref (logand d #xFFFF)))
+          ((= i (iface-of "nn::am::service::ILibraryAppletAccessor")) (am-applet-free d))))
   nil)
 
 (defun am-range-ok (s offset size)
@@ -445,30 +615,372 @@
   (get-health-warning-disappeared-system-event (am-new-event event 0))
   (get-unknown-event210 (am-new-event event 0)))
 
+(defmacro am-give-applet (var id mode)
+  (let ((a (gensym "APPLET")) (r (gensym "RC")))
+    `(let ((,a (am-applet-new ,id ,mode)))
+       (declare (type (unsigned-byte 32) ,a))
+       (if (= ,a am-applet-max)
+           rc-out-of-handles
+           (let ((,r (am-give ,var "nn::am::service::ILibraryAppletAccessor" ,a)))
+             (declare (type (unsigned-byte 32) ,r))
+             (unless (= ,r rc-ok) (am-applet-free ,a))
+             ,r)))))
+
+(defmacro am-give-tmem-storage (var size handle handle-only)
+  (let ((m (gensym "TMEM")) (s (gensym "ST")) (r (gensym "RC")))
+    `(let ((,m (handle-object ,handle handle-tmem)))
+       (declare (type (unsigned-byte 32) ,m))
+       (cond ((= ,m handle-none) rc-invalid-handle)
+             ((or (< ,size 0) (> (wrap 64 ,size) (tmem-size ,m))) rc-am-out-of-bounds)
+             (t (let ((,s (am-storage-tmem (wrap 64 ,size) ,m ,handle-only)))
+                  (declare (type (unsigned-byte 32) ,s))
+                  (if (= ,s am-storage-max)
+                      rc-am-memory-allocation-failed
+                      (let ((,r (am-give ,var "nn::am::service::IStorage" ,s)))
+                        (declare (type (unsigned-byte 32) ,r))
+                        (unless (= ,r rc-ok) (am-storage-unref ,s))
+                        ,r))))))))
+
 (defservice amcreator "nn::am::service::ILibraryAppletCreator"
+  (create-library-applet (am-give-applet accessor applet-id library-applet-mode))
+  (create-library-applet-ex (am-give-applet accessor applet-id library-applet-mode))
   (create-storage
    (if (< size 0)
        rc-am-out-of-bounds
-       (let ((s (if (> size am-storage-bytes) am-storage-max (am-storage-new size))))
-         (declare (type (unsigned-byte 32) s))
+       (let* ((usz (wrap 64 size))
+              (s (if (> usz am-storage-bytes) am-storage-max (am-storage-new usz))))
+         (declare (type (unsigned-byte 64) usz) (type (unsigned-byte 32) s))
          (if (= s am-storage-max)
              rc-am-memory-allocation-failed
              (let ((r (am-give storage "nn::am::service::IStorage" s)))
                (declare (type (unsigned-byte 32) r))
                (unless (= r rc-ok) (am-storage-unref s))
-               r))))))
+               r)))))
+  (create-transfer-memory-storage (am-give-tmem-storage storage size transfer-memory 0))
+  (create-handle-storage (am-give-tmem-storage storage size transfer-memory 1)))
+
+(defun am-controller-out (a)
+  "Controller applet result storage (0xC bytes): connected player count, Npad id, and Ok/Cancel ([SCARLETNX])."
+  (declare (type (unsigned-byte 32) a))
+  (let ((nin (aref *am-ap-nin* a)) (priv am-storage-max) (arg am-storage-max)
+        (ver 0) (mode 0) (min-p 1) (max-p 1) (single 0) (s (am-storage-new #xC)))
+    (declare (type (unsigned-byte 32) nin priv arg ver mode s) (type (signed-byte 32) min-p max-p)
+             (type (unsigned-byte 8) single))
+    (when (= s am-storage-max) (return-from am-controller-out am-storage-max))
+    (when (> nin 0)
+      (let ((c (aref *am-ap-in* (* a am-in-data))))
+        (declare (type (unsigned-byte 32) c))
+        (when (>= (aref *am-st-size* c) 12) (setq ver (am-st-get32 c 8)))))
+    (dotimes (i nin)
+      (let* ((st (aref *am-ap-in* (+ (* a am-in-data) i)))
+             (sz (aref *am-st-size* st)))
+        (declare (type (unsigned-byte 32) st) (type (unsigned-byte 64) sz))
+        (cond ((= i (- nin 1)) (setq arg st))
+              ((and (>= sz #x14) (= (am-st-get32 st 0) #x14) (= priv am-storage-max)) (setq priv st)))))
+    (when (< priv am-storage-max)
+      (let ((pm (am-st-get8 priv #xA)))
+        (declare (type (unsigned-byte 32) pm))
+        (setq mode (cond ((or (= pm 3) (= pm 4)) 2) ((<= pm 4) pm) (t 0)))))
+    (when (= mode 0)
+      (when (and (< arg am-storage-max) (>= (aref *am-st-size* arg) 7))
+        (let* ((asz (aref *am-st-size* arg))
+               (n (cond ((>= asz (+ 8 (* 8 (+ 4 #x81)))) 8)
+                        ((>= asz (+ 8 (* 4 (+ 4 #x81)))) 4)
+                        ((>= ver 7) 8)
+                        (t 4)))
+               (lo (sext 8 (am-st-get8 arg 0)))
+               (hi (sext 8 (am-st-get8 arg 1))))
+          (declare (type (unsigned-byte 64) asz) (type (signed-byte 32) n lo hi))
+          (setq min-p (max 0 (min lo n))
+                max-p (max (max min-p 1) (min hi n))
+                single (if (= (am-st-get8 arg 5) 0) 0 1))
+          (when (= single 1) (setq min-p 1 max-p 1)))))
+    (let* ((players (if (or (= single 1) (/= mode 0)) 1 (min 1 max-p)))
+           (npad (if (and (= *am-docked* 0) (= (aref *hid-style* 0) 0)) #x20 0))
+           (cancelled (if (and (= mode 0) (< 1 min-p)) 2 0)))
+      (declare (type (unsigned-byte 32) players npad cancelled))
+      (am-st-set8 s 0 (wrap 8 players))
+      (am-storage-put32 s 4 npad)
+      (am-storage-put32 s 8 cancelled))
+    s))
+
+(defun am-swkbd-out (a)
+  "Whole-applet software keyboard reply storage (0x7D8 bytes): answers Player or initial text when headless."
+  (declare (type (unsigned-byte 32) a))
+  (let ((s (am-storage-new am-swkbd-out)) (nin (aref *am-ap-nin* a))
+        (min-c 0) (max-c am-swkbd-units) (utf8 0) (off 0) (len 0) (n 0) (cancel 0))
+    (declare (type (unsigned-byte 32) s nin min-c max-c utf8 off len n cancel))
+    (when (= s am-storage-max) (return-from am-swkbd-out am-storage-max))
+    (when (> nin 1)
+      (let* ((cfg (aref *am-ap-in* (+ (* a am-in-data) 1))) (csz (aref *am-st-size* cfg)))
+        (declare (type (unsigned-byte 32) cfg) (type (unsigned-byte 64) csz))
+        (when (>= csz #x3B4)
+          (let ((mv (am-st-get32 cfg #x3AC)))
+            (declare (type (unsigned-byte 32) mv))
+            (when (and (/= mv 0) (< mv max-c)) (setq max-c mv)))
+          (setq min-c (am-st-get32 cfg #x3B0)))
+        (when (>= csz #x3D4)
+          (let ((gen2 (>= csz #x530)))
+            (setq utf8 (am-st-get8 cfg (if gen2 #x3AA #x3BD))
+                  off (am-st-get32 cfg (if gen2 #x3BC #x3C0))
+                  len (am-st-get32 cfg (if gen2 #x3C0 #x3C4)))))))
+    (when (> min-c max-c) (setq min-c max-c))
+    (when (and (> len 0) (> nin 2))
+      (let* ((work (aref *am-ap-in* (+ (* a am-in-data) 2))) (wsz (aref *am-st-size* work)))
+        (declare (type (unsigned-byte 32) work) (type (unsigned-byte 64) wsz))
+        (when (and (< off wsz) (<= len (ash (- wsz off) -1)) (<= len max-c))
+          (dotimes (i len)
+            (let ((u (am-st-get16 work (+ off (* 2 i)))))
+              (declare (type (unsigned-byte 16) u))
+              (when (= u 0) (return))
+              (if (/= utf8 0) (am-st-set8 s (+ 4 i) (wrap 8 u)) (am-st-set8 s (+ 4 (* 2 i)) (ldb (byte 8 0) u)))
+              (when (= utf8 0) (am-st-set8 s (+ 4 (* 2 i) 1) (ldb (byte 8 8) u)))
+              (setq n (+ n 1)))))))
+    (when (= n 0)
+      (setq n (min 6 max-c))
+      (dotimes (i n)
+        (let ((ch (ldb (byte 8 (* 8 i)) +acc-nickname+)))
+          (declare (type (unsigned-byte 8) ch))
+          (if (/= utf8 0) (am-st-set8 s (+ 4 i) ch) (am-st-set8 s (+ 4 (* 2 i)) ch)))))
+    (when (< n min-c)
+      (setq cancel 1)
+      (dotimes (i (- am-swkbd-out 4)) (am-st-set8 s (+ 4 i) 0)))
+    (am-storage-put32 s 0 cancel)
+    s))
+
+(defun am-mii-edit-out (a)
+  "Mii editor reply storage: edits pass CharInfo unchanged, shows succeed, create/append cancel."
+  (declare (type (unsigned-byte 32) a))
+  (let ((nin (aref *am-ap-nin* a)) (in am-storage-max) (mode 1))
+    (declare (type (unsigned-byte 32) nin in mode))
+    (dotimes (i nin)
+      (let ((st (aref *am-ap-in* (+ (* a am-in-data) i))))
+        (declare (type (unsigned-byte 32) st))
+        (when (and (= in am-storage-max) (>= (aref *am-st-size* st) #x100)) (setq in st))))
+    (when (< in am-storage-max) (setq mode (am-st-get32 in 4)))
+    (if (or (= mode 4) (= mode 5))
+        (let ((s (am-storage-new #x80)) (res (if (and (= mode 5) (< in am-storage-max)) 0 1)))
+          (declare (type (unsigned-byte 32) s res))
+          (when (= s am-storage-max) (return-from am-mii-edit-out am-storage-max))
+          (am-storage-put32 s 0 res)
+          (when (= res 0) (dotimes (i #x58) (am-st-set8 s (+ 4 i) (am-st-get8 in (+ #xC i)))))
+          s)
+        (let ((s (am-storage-new #x20)))
+          (declare (type (unsigned-byte 32) s))
+          (when (= s am-storage-max) (return-from am-mii-edit-out am-storage-max))
+          (am-storage-put32 s 0 (if (or (= mode 1) (> mode 5)) 1 0))
+          s))))
+
+(defun am-web-out (a)
+  "Web applet reply storage: newer TLV exit reason (0) or WebCommonReturnValue (0x1010 zeros)."
+  (declare (type (unsigned-byte 32) a))
+  (let ((nin (aref *am-ap-nin* a)) (ver 0) (shim 0))
+    (declare (type (unsigned-byte 32) nin ver shim))
+    (when (> nin 0)
+      (let ((in0 (aref *am-ap-in* (* a am-in-data))))
+        (declare (type (unsigned-byte 32) in0))
+        (when (>= (aref *am-st-size* in0) 12) (setq ver (am-st-get32 in0 8)))))
+    (when (> nin 1)
+      (let ((in1 (aref *am-ap-in* (+ (* a am-in-data) 1))))
+        (declare (type (unsigned-byte 32) in1))
+        (when (>= (aref *am-st-size* in1) 8) (setq shim (am-st-get32 in1 4)))))
+    (if (or (and (= shim 5) (>= ver #x80000)) (and (= shim 4) (>= ver #x30000)))
+        (let ((s (am-storage-new am-web-tlv-size)))
+          (declare (type (unsigned-byte 32) s))
+          (when (= s am-storage-max) (return-from am-web-out am-storage-max))
+          (am-st-set8 s 0 1)
+          (am-storage-put32 s 4 shim)
+          (am-st-set8 s 8 1)
+          (am-st-set8 s 10 4)
+          s)
+        (am-storage-new #x1010))))
+
+(defun am-kb-push-reply (a type size)
+  "queue a software keyboard interactive reply storage and signal the interactive event -> storage slot or AM-STORAGE-MAX"
+  (declare (type (unsigned-byte 32) a type size))
+  (if (>= (aref *am-ap-nout* a) am-out-data)
+      am-storage-max
+      (let ((s (am-storage-new size)))
+        (declare (type (unsigned-byte 32) s))
+        (when (< s am-storage-max)
+          (am-storage-put32 s 0 (aref *am-ap-kb-state* a))
+          (am-storage-put32 s 4 type)
+          (setf (aref *am-ap-out* (+ (* a am-out-data) (aref *am-ap-nout* a))) s
+                (aref *am-ap-nout* a) (+ (aref *am-ap-nout* a) 1))
+          (event-signal (aref *am-ap-inter-ev* a)))
+        s)))
+
+(defun am-kb-push-text (a decided)
+  (declare (type (unsigned-byte 32) a) (type (unsigned-byte 8) decided))
+  (let* ((utf8 (aref *am-ap-kb-utf8* a))
+         (rtype (cond ((/= decided 0) (if (/= utf8 0) 9 5)) (t (if (/= utf8 0) 7 2))))
+         (tb (if (/= utf8 0) #x7D4 #x3EC))
+         (extra (if (/= decided 0) 4 12))
+         (s (am-kb-push-reply a rtype (+ 8 tb extra)))
+         (len (aref *am-ap-kb-len* a)))
+    (declare (type (unsigned-byte 32) utf8 rtype tb extra s len))
+    (when (< s am-storage-max)
+      (dotimes (i (min len am-swkbd-text-chars))
+        (let ((ch (aref *am-ap-kb-text* (+ (* a am-swkbd-text-chars) i))))
+          (declare (type (unsigned-byte 16) ch))
+          (if (/= utf8 0)
+              (am-st-set8 s (+ 8 i) (wrap 8 ch))
+              (progn (am-st-set8 s (+ 8 (* 2 i)) (ldb (byte 8 0) ch))
+                     (am-st-set8 s (+ 8 (* 2 i) 1) (ldb (byte 8 8) ch))))))
+      (am-storage-put32 s (+ 8 tb) len)
+      (when (= decided 0)
+        (am-storage-put32 s (+ 8 tb 4) #xFFFFFFFF)
+        (am-storage-put32 s (+ 8 tb 8) (wrap 32 (aref *am-ap-kb-cursor* a))))))
+  nil)
+
+(defun am-kb-calc (a req size)
+  (declare (type (unsigned-byte 32) a req) (type (unsigned-byte 64) size))
+  (let ((cursor 0) (text 0))
+    (declare (type (unsigned-byte 32) cursor text))
+    (cond ((>= size (+ 4 #x4E8)) (setq cursor #x3C text #x90))
+          ((>= size (+ 4 #x4A0)) (setq cursor #x1C text #x68))
+          (t (return-from am-kb-calc nil)))
+    (let ((flags (am-st-get32 req 4)))
+      (declare (type (unsigned-byte 32) flags))
+      (when (logbitp 3 flags)
+        (let ((n 0))
+          (declare (type (unsigned-byte 32) n))
+          (dotimes (i (- am-swkbd-text-chars 1))
+            (let ((ch (am-st-get16 req (+ text (* 2 i)))))
+              (declare (type (unsigned-byte 16) ch))
+              (setf (aref *am-ap-kb-text* (+ (* a am-swkbd-text-chars) i)) ch)
+              (when (= ch 0) (return))
+              (setq n (+ n 1))))
+          (setf (aref *am-ap-kb-len* a) n)))
+      (when (logbitp 4 flags) (setf (aref *am-ap-kb-cursor* a) (sext 32 (am-st-get32 req cursor))))
+      (when (logbitp 5 flags) (setf (aref *am-ap-kb-utf8* a) (if (/= (am-st-get8 req (+ text (* 2 am-swkbd-text-chars))) 0) 1 0)))
+      (when (and (= (aref *am-ap-kb-state* a) 0) (logbitp 0 flags))
+        (setf (aref *am-ap-kb-state* a) 1)
+        (am-kb-push-reply a 0 9))
+      (when (and (not (logbitp 0 flags)) (or (logbitp 3 flags) (logbitp 4 flags)) (/= (aref *am-ap-kb-state* a) 0))
+        (am-kb-push-text a 0))
+      (cond ((and (= (aref *am-ap-kb-state* a) 1) (logbitp 2 flags))
+             (when (= (aref *am-ap-kb-len* a) 0)
+               (dotimes (i 6) (setf (aref *am-ap-kb-text* (+ (* a am-swkbd-text-chars) i)) (ldb (byte 8 (* 8 i)) +acc-nickname+)))
+               (setf (aref *am-ap-kb-len* a) 6))
+             (setf (aref *am-ap-kb-state* a) 1)
+             (am-kb-push-text a 1))
+            ((and (= (aref *am-ap-kb-state* a) 3) (logbitp 7 flags))
+             (setf (aref *am-ap-kb-state* a) 1)
+             (am-kb-push-reply a 1 8))))
+    nil))
+
+(defservice amapplet "nn::am::service::ILibraryAppletAccessor"
+  (get-applet-state-changed-event (am-event event (aref *am-ap-state-ev* (aref *obj-data* self))))
+  (is-completed (setq completed (aref *am-ap-completed* (aref *obj-data* self))) rc-ok)
+  (request-exit (am-applet-finish (aref *obj-data* self)) rc-ok)
+  (terminate (am-applet-finish (aref *obj-data* self)) rc-ok)
+  (push-in-data
+   (let ((a (aref *obj-data* self)))
+     (declare (type (unsigned-byte 32) a))
+     (when (and (> storage 0)
+                (= (aref *obj-iface* (- storage 1)) (iface-of "nn::am::service::IStorage"))
+                (< (aref *am-ap-nin* a) am-in-data))
+       (let ((s (aref *obj-data* (- storage 1))))
+         (declare (type (unsigned-byte 32) s))
+         (setf (aref *am-st-refs* s) (+ (aref *am-st-refs* s) 1)
+               (aref *am-ap-in* (+ (* a am-in-data) (aref *am-ap-nin* a))) s
+               (aref *am-ap-nin* a) (+ (aref *am-ap-nin* a) 1))))
+     rc-ok))
+  (pop-out-data
+   (let ((a (aref *obj-data* self)))
+     (declare (type (unsigned-byte 32) a))
+     (if (or (= (aref *am-ap-popped* a) 1) (am-inline-p a))
+         rc-am-not-available
+         (let* ((id (aref *am-ap-id* a))
+                (s (cond ((= id am-applet-controller) (am-controller-out a))
+                         ((= id am-applet-profile-select)
+                          (let ((st (am-storage-new #x18)))
+                            (declare (type (unsigned-byte 32) st))
+                            (when (< st am-storage-max)
+                              (am-storage-put64 st 8 +acc-uid0+)
+                              (am-storage-put64 st 16 +acc-uid1+))
+                            st))
+                         ((= id am-applet-swkbd) (am-swkbd-out a))
+                         ((= id am-applet-mii-edit) (am-mii-edit-out a))
+                         ((or (= id am-applet-web) (= id am-applet-shop) (= id am-applet-offline-web)
+                              (= id am-applet-login-share) (= id am-applet-web-auth))
+                          (am-web-out a))
+                         (t (am-storage-new #x10)))))
+           (declare (type (unsigned-byte 32) id s))
+           (if (= s am-storage-max)
+               rc-am-memory-allocation-failed
+               (let ((r (am-give storage "nn::am::service::IStorage" s)))
+                 (declare (type (unsigned-byte 32) r))
+                 (if (/= r rc-ok)
+                     (progn (am-storage-unref s) r)
+                     (progn (setf (aref *am-ap-popped* a) 1)
+                            (event-clear (aref *am-ap-out-ev* a))
+                            rc-ok))))))))
+  (push-interactive-in-data
+   (let ((a (aref *obj-data* self)))
+     (declare (type (unsigned-byte 32) a))
+     (when (and (> storage 0) (am-inline-p a)
+                (= (aref *obj-iface* (- storage 1)) (iface-of "nn::am::service::IStorage")))
+       (let ((s (aref *obj-data* (- storage 1))))
+         (declare (type (unsigned-byte 32) s))
+         (when (>= (aref *am-st-size* s) 4)
+           (let ((cmd (am-st-get32 s 0)))
+             (declare (type (unsigned-byte 32) cmd))
+             (cond ((= cmd 4) (setf (aref *am-ap-kb-state* a) 0) (am-applet-finish a))
+                   ((= cmd #xA) (am-kb-calc a s (aref *am-st-size* s)))
+                   ((= cmd 6) (am-kb-push-reply a #xB 8))
+                   ((= cmd #xC) (am-kb-push-reply a #xC 8)))))))
+     rc-ok))
+  (pop-interactive-out-data
+   (let ((a (aref *obj-data* self)))
+     (declare (type (unsigned-byte 32) a))
+     (if (= (aref *am-ap-nout* a) 0)
+         rc-am-not-available
+         (let* ((base (* a am-out-data))
+                (s (aref *am-ap-out* base))
+                (r (am-give storage "nn::am::service::IStorage" s)))
+           (declare (type (unsigned-byte 32) base s r))
+           (when (= r rc-ok)
+             (let ((n (- (aref *am-ap-nout* a) 1)))
+               (declare (type (unsigned-byte 32) n))
+               (dotimes (i n) (setf (aref *am-ap-out* (+ base i)) (aref *am-ap-out* (+ base i 1))))
+               (setf (aref *am-ap-nout* a) n)
+               (when (= n 0) (event-clear (aref *am-ap-inter-ev* a)))))
+           r))))
+  (get-pop-out-data-event (am-event event (aref *am-ap-out-ev* (aref *obj-data* self))))
+  (get-pop-interactive-out-data-event (am-event event (aref *am-ap-inter-ev* (aref *obj-data* self))))
+  (get-library-applet-info
+   (let ((a (aref *obj-data* self)))
+     (declare (type (unsigned-byte 32) a))
+     (out-put info 4 (aref *am-ap-id* a))
+     (out-put (+ info 4) 4 (aref *am-ap-mode* a))
+     rc-ok))
+  (get-unknown170-event (am-event event (aref *am-ap-u170-ev* (aref *obj-data* self)))))
 
 (defservice amstore "nn::am::service::IStorage"
   (open
    (let ((s (aref *obj-data* self)))
      (declare (type (unsigned-byte 32) s))
-     (setf (aref *am-st-refs* s) (+ (aref *am-st-refs* s) 1))
-     (let ((r (am-give accessor "nn::am::service::IStorageAccessor" s)))
-       (declare (type (unsigned-byte 32) r))
-       (unless (= r rc-ok) (am-storage-unref s))
-       r)))
-  ;; the storages here are not over a transfer memory
-  (open-transfer-storage rc-am-opened-as-wrong-type))
+     (if (/= (aref *am-st-handle-only* s) 0)
+         rc-am-opened-as-wrong-type
+         (progn
+           (setf (aref *am-st-refs* s) (+ (aref *am-st-refs* s) 1))
+           (let ((r (am-give accessor "nn::am::service::IStorageAccessor" s)))
+             (declare (type (unsigned-byte 32) r))
+             (unless (= r rc-ok) (am-storage-unref s))
+             r)))))
+  (open-transfer-storage
+   (let ((s (aref *obj-data* self)))
+     (declare (type (unsigned-byte 32) s))
+     (if (= (aref *am-st-handle-only* s) 0)
+         rc-am-opened-as-wrong-type
+         (progn
+           (setf (aref *am-st-refs* s) (+ (aref *am-st-refs* s) 1))
+           (let ((r (am-give accessor "nn::am::service::ITransferStorageAccessor" s)))
+             (declare (type (unsigned-byte 32) r))
+             (unless (= r rc-ok) (am-storage-unref s))
+             r))))))
 
 (defservice amacc "nn::am::service::IStorageAccessor"
   (get-size (setq size (aref *am-st-size* (aref *obj-data* self))) rc-ok)
@@ -477,8 +989,7 @@
      (declare (type (unsigned-byte 32) s))
      (if (not (am-range-ok s offset data-size))
          rc-am-out-of-bounds
-         (progn (dotimes (i data-size)
-                  (setf (aref *am-st-bytes* (+ (* s am-storage-bytes) offset i)) (wr8 (+ data i))))
+         (progn (dotimes (i data-size) (am-st-set8 s (+ offset i) (wr8 (+ data i))))
                 rc-ok))))
   ;; the whole buffer, as Eden checks a read: one that runs past the end is refused, not cut
   (read
@@ -486,6 +997,18 @@
      (declare (type (unsigned-byte 32) s))
      (if (not (am-range-ok s offset data-size))
          rc-am-out-of-bounds
-         (progn (dotimes (i data-size)
-                  (ww8 (+ data i) (aref *am-st-bytes* (+ (* s am-storage-bytes) offset i))))
+         (progn (dotimes (i data-size) (ww8 (+ data i) (am-st-get8 s (+ offset i))))
+                rc-ok)))))
+
+(defservice amtacc "nn::am::service::ITransferStorageAccessor"
+  (get-size (setq size (aref *am-st-size* (aref *obj-data* self))) rc-ok)
+  (get-handle
+   (let* ((s (aref *obj-data* self))
+          (m (aref *am-st-tmem* s))
+          (h (if (< m tmem-max) (handle-new-kind handle-tmem m) 0)))
+     (declare (type (unsigned-byte 32) s m h))
+     (if (= h 0)
+         rc-out-of-handles
+         (progn (tmem-ref m)
+                (setq size (aref *am-st-size* s) transfer-memory h)
                 rc-ok)))))
