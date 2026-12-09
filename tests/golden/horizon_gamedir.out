@@ -1,0 +1,19 @@
+"/a/b/exefs" -> "/a/b" (4)
+"/a/b/exefs/" -> "/a/b" (4)
+"X:\\a\\b\\exefs" -> "X:\\a\\b" (6)
+"X:\\a\\b\\exefs\\" -> "X:\\a\\b" (6)
+"X:\\a/b\\exefs/" -> "X:\\a/b" (6)
+"/exefs" -> "/" (1)
+"Z:\\exefs" -> "Z:\\" (3)
+"Z:/exefs" -> "Z:/" (3)
+"Z:\\exefs\\" -> "Z:\\" (3)
+"exefs" -> "." (1)
+"exefs\\" -> "." (1)
+"" -> "." (1)
+exefs-stage "Z:\\game\\exefs" -> 5 bytes
+exefs-stage "Z:\\trail\\exefs\\" -> 3 bytes
+fs: the RomFS: made from romfs/, 1 folders, 1 files, 516 bytes
+built kind 2, 1 folders, 1 files, 516 bytes
+fs: the RomFS: romfs.bin, 6 bytes
+root-bin kind 1, 6 bytes
+[exit 0]

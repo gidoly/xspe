@@ -50,10 +50,6 @@
 (defparameter *fs-norm* (make-array 1538 :element-type 'u8 :initial-element 0))
 (defparameter *fs-norm-len* (make-array 2 :element-type 'u32 :initial-element 0))
 
-(defun sep-p (c)
-  (declare (type u32 c))
-  (or (= c 47) (= c 92)))
-
 (defun fs-path-read (slot a size)
   "the guest's path in the SIZE bytes at A (the wide space) normalized into
    slot SLOT -> 0, or the result that refuses it"
@@ -69,11 +65,11 @@
               rc-fs-too-long-path
               (progn
                 (loop while (and (< i n) (= r 0)) do
-                  (loop while (and (< i n) (sep-p (wr8 (+ a i)))) do (setq i (+ i 1)))
+                  (loop while (and (< i n) (path-sep-p (wr8 (+ a i)))) do (setq i (+ i 1)))
                   (when (< i n)
                     (let ((e i) (colon 0))
                       (declare (type u64 e) (type u32 colon))
-                      (loop while (and (< e n) (not (sep-p (wr8 (+ a e))))) do
+                      (loop while (and (< e n) (not (path-sep-p (wr8 (+ a e))))) do
                         (when (= (wr8 (+ a e)) 58) (setq colon 1))
                         (setq e (+ e 1)))
                       (let ((len (- e i)))

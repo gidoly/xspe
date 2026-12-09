@@ -80,6 +80,11 @@
 (defparameter *exefs-dir-len* 0)
 (defparameter *exefs-dump* 0)
 
+(defun path-sep-p (c)
+  "T when host path byte C is a directory separator ('/' or '\\')"
+  (declare (type u32 c))
+  (or (= c 47) (= c 92)))
+
 (defun exefs-stage (name nlen)
   "the ExeFS's file named by the NLEN bytes staged at NAME, staged -> its address, its size in *STAGED-SIZE*; 0 when
    the ExeFS has none (or, from a dump, when it cannot be read: *DUMP-ERROR* says it)"
@@ -89,14 +94,18 @@
         (declare (type u32 f))
         (setq *staged-size* *dump-staged-size*)
         f)
-      (let ((p (stage-alloc (+ *exefs-dir-len* 1 nlen))))
-        (declare (type u32 p))
+      (let* ((sep (if (and (> *exefs-dir-len* 0)
+                           (path-sep-p (mem-read 8 (+ *exefs-dir* (- *exefs-dir-len* 1)))))
+                      0
+                      1))
+             (p (stage-alloc (+ *exefs-dir-len* sep nlen))))
+        (declare (type u32 sep p))
         (if (= p 0)
             0
             (progn (guest-move p *exefs-dir* *exefs-dir-len*)
-                   (mem-write 8 (+ p *exefs-dir-len*) 47)  ; /
-                   (guest-move (+ p *exefs-dir-len* 1) name nlen)
-                   (stage-file p (+ *exefs-dir-len* 1 nlen)))))))
+                   (when (= sep 1) (mem-write 8 (+ p *exefs-dir-len*) 47))  ; /
+                   (guest-move (+ p *exefs-dir-len* sep) name nlen)
+                   (stage-file p (+ *exefs-dir-len* sep nlen)))))))
 
 (defmacro load-exefs-file (name r form)
   "the ExeFS's file NAME (a literal) staged, FORM run with F its address and SIZE its size when it is there and R is
@@ -205,20 +214,24 @@
 
 (defun game-dir-len (p n)
   "the length of the game folder of the ExeFS folder named by the N bytes at
-   flat P: its parent, \"/\" for a folder at the root. 0 when the name has no
-   \"/\" (the caller gives \".\")"
+   flat P: its parent, \"/\" or \"X:\\\" for a folder at the root. 0 when the
+   name has no \"/\" or \"\\\" (the caller gives \".\")"
   (declare (type u32 p n))
   (let ((k n))
     (declare (type u32 k))
-    (loop while (and (> k 1) (= (mem-read 8 (+ p (- k 1))) 47)) do (setq k (- k 1)))
-    (loop while (and (> k 0) (/= (mem-read 8 (+ p (- k 1))) 47)) do (setq k (- k 1)))
+    (loop while (and (> k 1)
+                     (path-sep-p (mem-read 8 (+ p (- k 1))))
+                     (not (and (= k 3) (= (mem-read 8 (+ p 1)) 58))))
+          do (setq k (- k 1)))
+    (loop while (and (> k 0) (not (path-sep-p (mem-read 8 (+ p (- k 1)))))) do (setq k (- k 1)))
     (cond ((= k 0) 0)
           ((= k 1) 1)
+          ((and (= k 3) (= (mem-read 8 (+ p 1)) 58)) 3)
           (t (- k 1)))))
 
 (defun program-game-dir (p n)
   "the game folder of the program PROGRAM-LOAD-IMAGE loaded from the N bytes at flat P: the parent of an ExeFS
-   folder, as the extraction leaves it, \".\" for a name with no \"/\" -> its flat address; its length in
+   folder, as the extraction leaves it, \".\" for a name with no \"/\" or \"\\\" -> its flat address; its length in
    *GAME-DIR-LEN*, 0 for an NRO and a dump (an NRO has none; a dump's RomFS is in it)"
   (declare (type u32 p n))
   (setq *game-dir-len* (if (= *program-kind* +program-exefs+) (game-dir-len p n) 0))

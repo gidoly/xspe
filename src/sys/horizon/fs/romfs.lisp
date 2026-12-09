@@ -128,23 +128,33 @@
     (setq *romfs-open* 0))
   nil)
 
-(defun romfs-stage-game (extra)
-  "the game folder's path staged, with room for EXTRA bytes more -> its address"
+(defun romfs-stage-romfs (extra)
+  "the game folder's path and \"romfs\" (with '/' when it does not end in a
+   separator) staged, with room for EXTRA bytes more -> its address; its
+   length in *ROMFS-PATH-LEN*"
   (declare (type u32 extra))
-  (let ((p (stage-alloc (+ *romfs-game-len* extra))))
+  (let* ((sep (if (and (> *romfs-game-len* 0)
+                       (not (path-sep-p (aref *romfs-game* (- *romfs-game-len* 1)))))
+                  1
+                  0))
+         (base (+ *romfs-game-len* sep))
+         (p (stage-alloc (+ base 5 extra))))
+    (declare (type u32 sep base p))
     (dotimes (i *romfs-game-len*) (mem-write 8 (+ p i) (aref *romfs-game* i)))
+    (when (= sep 1) (mem-write 8 (+ p *romfs-game-len*) 47))
+    (put-literal (+ p base) "romfs")
+    (setq *romfs-path-len* (+ base 5))
     p))
 
 (defun romfs-node-path (k)
-  "the host path of node K staged (the game folder, /romfs, then its names) ->
+  "the host path of node K staged (the game folder, romfs, then its names) ->
    its address; its length in *ROMFS-PATH-LEN*"
   (declare (type u32 k))
-  (let ((j k) (len (+ *romfs-game-len* 6)))
-    (declare (type u32 j len))
-    (loop while (/= j 0) do (setq len (+ len 1 (rn :nlen j)) j (rn :parent j)))
-    (let ((p (romfs-stage-game (- len *romfs-game-len*))) (at len))
-      (declare (type u32 at))
-      (put-literal (+ p *romfs-game-len*) "/romfs")
+  (let ((j k) (extra 0))
+    (declare (type u32 j extra))
+    (loop while (/= j 0) do (setq extra (+ extra 1 (rn :nlen j)) j (rn :parent j)))
+    (let* ((p (romfs-stage-romfs extra)) (len (+ *romfs-path-len* extra)) (at len))
+      (declare (type u32 p len at))
       (setq j k)
       (loop while (/= j 0) do
         (let ((nl (rn :nlen j)) (nm (rn :name j)))
@@ -196,23 +206,23 @@
   "romfs/ walked depth first: its counts in *RC-NODES*, *RC-NAMES*,
    *RC-DIRS*, *RC-FILES*, *RC-DBYTES* and *RC-FBYTES* (the root counted) ->
    0, or 1 when a path passes ROMFS-PATH-MAX"
-  (let* ((top *stage-top*) (p (romfs-stage-game romfs-path-max)) (len (+ *romfs-game-len* 6))
+  (let* ((top *stage-top*) (p (romfs-stage-romfs romfs-path-max)) (len *romfs-path-len*)
+         (lim (+ *romfs-game-len* romfs-path-max))
          (stack (stage-alloc (* 2 romfs-path-max))) (d 0) (over 0) (done 0))
-    (declare (type u32 len d over done))
-    (put-literal (+ p *romfs-game-len*) "/romfs")
+    (declare (type u32 len lim d over done))
     (setq *rc-nodes* 1 *rc-names* 0 *rc-dirs* 1 *rc-files* 0 *rc-dbytes* rom-dir-entry *rc-fbytes* 0)
     (mem-write 32 stack 0)
     (loop while (= done 0) do
-      (let ((e (if (< (+ len 1 #x300) (+ *romfs-game-len* romfs-path-max))
+      (let ((e (if (< (+ len 1 #x300) lim)
                    (host-file-dirent p len (mem-read 32 (+ stack (* 4 d))) (+ p len 1) #x300)
                    -1)))
         (declare (type (signed-byte 32) e))
         (cond
-          ((and (< e 0) (>= (+ len 1 #x300) (+ *romfs-game-len* romfs-path-max))) (setq over 1 done 1))
+          ((and (< e 0) (>= (+ len 1 #x300) lim)) (setq over 1 done 1))
           ((< e 0)
            (if (= d 0)
                (setq done 1)
-               (progn (loop while (/= (mem-read 8 (+ p (- len 1))) 47) do (setq len (- len 1)))
+               (progn (loop while (not (path-sep-p (mem-read 8 (+ p (- len 1))))) do (setq len (- len 1)))
                       (setq len (- len 1) d (- d 1))
                       (mem-write 32 (+ stack (* 4 d)) (+ (mem-read 32 (+ stack (* 4 d))) 1)))))
           (t (let ((nl (wrap 32 (logand e #xFFFF))))
@@ -450,10 +460,10 @@
   (setq *romfs-kind* +romfs-none+ *romfs-size* 0 *romfs-h* 0 *romfs-n* 0 *romfs-dirs* 0 *romfs-files* 0
         *romfs-meta-size* 0 *romfs-data-off* 0 *romfs-base* 0 *romfs-game-len* (min len romfs-game-max))
   (dotimes (i *romfs-game-len*) (setf (aref *romfs-game* i) (mem-read 8 (+ dir i))))
-  (let* ((top *stage-top*) (p (romfs-stage-game 10)) (h 0))
+  (let* ((top *stage-top*) (p (romfs-stage-romfs 4)) (h 0))
     (declare (type (signed-byte 32) h))
-    (put-literal (+ p *romfs-game-len*) "/romfs.bin")
-    (setq h (host-file-open p (+ *romfs-game-len* 10)))
+    (put-literal (+ p *romfs-path-len*) ".bin")
+    (setq h (host-file-open p (+ *romfs-path-len* 4)))
     (setq *stage-top* top)
     (cond
       ((>= h 0)
