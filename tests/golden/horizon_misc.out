@@ -94,5 +94,56 @@ Log, 16 bytes: 0
 ok: Log of a packet shorter than its header: success, nothing logged
 SetDestination: 0
 ok: SetDestination: success
+
+---- friend
+sm GetServiceHandle friend:u: 0
+CreateFriendService: 0 handles 88010
+ok: an IFriendService
+GetCompletionEvent: 0 handles 90011
+ok: not signaled before a request
+CheckFriendListAvailability: 0 00000001
+ok: friend list available
+ok: signaled after CheckFriendListAvailability
+CreateFriendService: 0 handles 98012
+GetCompletionEvent: 0 handles A0013
+GetPlayHistoryRegistrationKey: 0
+ok: GetPlayHistoryRegistrationKey: success
+ok: zero registration key
+ok: signaled after GetPlayHistoryRegistrationKey
+CreateFriendService: 0 handles A8014
+GetCompletionEvent: 0 handles B0015
+GetFriendListIds: 0 00000000
+ok: no friends
+ok: signaled after stub GetFriendListIds
+CreateNotificationService: 0 handles B8016
+GetEvent: 0 handles C0017
+ok: notification event not signaled
+Pop: 1E7C
+ok: Pop: NoNotifications
+CreateDaemonSuspendSessionService: 0 handles C8018
+ok: a daemon suspend session service
+
+---- bcat
+sm GetServiceHandle bcat:u: 0
+CreateBcatService: 0 handles D801A
+RequestSyncDeliveryCache: 0 handles E001B
+GetEvent: 0 handles E801C
+ok: bcat progress signaled
+GetImpl: 0
+ok: GetImpl: success
+ok: BCAT Done and zeroed rest
+CreateDeliveryCacheStorageService: 0 handles F001D
+CreateFileService: 0 handles F801E
+Open: 47A
+ok: Open: NotFound
+
+---- ns
+sm GetServiceHandle ns:am2: 0
+GetReadOnlyApplicationControlDataInterface: 0 handles 108020
+ok: an IReadOnlyApplicationControlDataInterface
+GetApplicationControlData: 0
+ok: quiet_ok fallback
+GetApplicationManagerInterface: 0 handles 110021
+ok: an IApplicationManagerInterface
 requests with no body here: 0, to undeclared commands: 0
 [exit 0]

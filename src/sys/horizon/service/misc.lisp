@@ -1,12 +1,13 @@
-;;;; misc.lisp - nfp:user, nfc:user, aoc:u, pctl and lm: the small services of a console offline, with no NFC device.
+;;;; misc.lisp - nfp:user, nfc:user, aoc:u, pctl, lm, friend, bcat and ns: the small services of a console offline, with no NFC device.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;; Ported from ScarletNX's src/nx/hle/services/misc.c ([SCARLETNX]; its
 ;;;; pctl part as commit 9d371eb8 has it, before ScarletNX answered nn::pctl
-;;;; natively; its lm part as commit 6954af42 has it), which is ported from
-;;;; Eden (src/core/hle/service/nfc/, aoc/addon_content_manager.cpp,
-;;;; aoc/purchase_event_manager.cpp, pctl/parental_control_service.cpp,
-;;;; lm/lm.cpp):
+;;;; natively; its lm, friend, bcat and ns parts as commit 6954af42 have
+;;;; them), which is ported from Eden (src/core/hle/service/nfc/,
+;;;; aoc/addon_content_manager.cpp, aoc/purchase_event_manager.cpp,
+;;;; pctl/parental_control_service.cpp, lm/lm.cpp,
+;;;; friend/friend_interface.cpp, bcat/, ns/):
 ;;;; SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 ;;;; SPDX-FileCopyrightText: Copyright 2018, 2022, 2024 yuzu Emulator Project (GPL-2.0-or-later)
 ;;;;
@@ -41,8 +42,21 @@
 ;;;;     success. SetDestination and each other command lm does not
 ;;;;     declare answer success.
 ;;;;
-;;;; Results: Switchbrew "Error codes": nfp 115, nfc 127, am 128, ec 164,
-;;;; nifm 110.
+;;;;   * friend:u, friend:v, friend:a: an offline console has no friends.
+;;;;     IFriendService keeps one completion event per object:
+;;;;     GetCompletionEvent returns a handle to it, and every other
+;;;;     request signals it at once before returning; CheckFriendListAvailability
+;;;;     answers true, GetPlayHistoryRegistrationKey fills zeros, and
+;;;;     INotificationService Pop answers account's NoNotifications (124-15).
+;;;;   * bcat:u, bcat:a: sync completes at once with an empty cache:
+;;;;     IDeliveryCacheProgressService gives a signaled event and
+;;;;     DeliveryCacheProgressStatus Done (9), and IDeliveryCacheFileService
+;;;;     Open answers NotFound (122-2).
+;;;;   * ns:am2, ns:ec, ns:rid, ns:rt, ns:web, ns:ro: IServiceGetterInterface
+;;;;     hands out each sub-interface (whose commands answer success).
+;;;;
+;;;; Results: Switchbrew "Error codes": nfp 115, bcat 122, account 124, nfc 127,
+;;;; am 128, ec 164, nifm 110.
 
 (in-package :sys.horizon.service)
 
@@ -51,10 +65,13 @@
 (defconstant rc-nfc-device-not-found #x807F)       ; 127-64 DeviceNotFound
 (defconstant rc-nfc-not-initialized #x9A7F)        ; 127-77 NfcNotInitialized
 (defconstant rc-am-title-id-not-found #x4A80)      ; 128-37 TitleIdNotFound
+(defconstant rc-account-no-notifications #x1E7C)   ; 124-15 NoNotifications
+(defconstant rc-bcat-not-found #x47A)              ; 122-2 NotFound
 (defconstant rc-ec-no-purchased-product #x320A4)   ; 164-400 NoPurchasedProductInfoAvailable
 (defconstant rc-nifm-no-internet #x2586E)          ; 110-300 NoInternetConnection
 (defconstant nfc-finalized 6)                      ; nn::nfp::DeviceState of a device that is not there
 (defconstant pctl-play-timer-not-configured 7)
+(defconstant bcat-progress-done 9)                 ; nn::bcat::DeliveryCacheProgressStatus::Done
 
 ;; an object of IFACE out into VAR -> the result
 (defmacro misc-give (var iface)
@@ -251,3 +268,138 @@
 ;; SetDestination (1), which misc.swipc does not declare, answers success as each undeclared command of lm does
 (defservice lmlog "nn::lm::ILogger"
   (log (lm-log message message-size) rc-ok))
+
+;;; ---- friend: offline, completion event signaled per request ----------------------------------------
+
+(declaim (type (simple-array (unsigned-byte 32) (128)) *friend-ev*))
+(defparameter *friend-ev* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun friend-ev-gc ()
+  "release completion events of IFriendService objects whose last reference went"
+  (dotimes (i obj-max)
+    (when (and (/= (aref *friend-ev* i) 0) (= (aref *obj-refs* i) 0))
+      (event-unref (- (aref *friend-ev* i) 1))
+      (setf (aref *friend-ev* i) 0)))
+  nil)
+
+(defun friend-create (self)
+  "a new IFriendService object with its own completion event -> (+ 1 object), or 0"
+  (declare (type (unsigned-byte 32) self))
+  (friend-ev-gc)
+  (let ((o (obj-new (iface-of "nn::friends::detail::ipc::IFriendService") (aref *obj-name* self))))
+    (declare (type (unsigned-byte 32) o))
+    (if (= o obj-max)
+        0
+        (let ((e (event-new 0)))
+          (declare (type (unsigned-byte 32) e))
+          (if (= e event-max)
+              (progn (obj-unref o) 0)
+              (progn (setf (aref *friend-ev* o) (+ e 1))
+                     (+ o 1)))))))
+
+(defun friend-done (self)
+  "signal IFriendService SELF's completion event, as every request except GetCompletionEvent does"
+  (declare (type (unsigned-byte 32) self))
+  (let ((ev (aref *friend-ev* self)))
+    (declare (type (unsigned-byte 32) ev))
+    (when (> ev 0) (event-signal (- ev 1))))
+  nil)
+
+(defservice friendcreator "nn::friends::detail::ipc::IServiceCreator"
+  (create-friend-service
+   (setq service (friend-create self))
+   (if (= service 0) rc-out-of-handles rc-ok))
+  (create-notification-service
+   (misc-give service "nn::friends::detail::ipc::INotificationService"))
+  (create-daemon-suspend-session-service
+   (misc-give service "nn::friends::detail::ipc::IDaemonSuspendSessionService")))
+
+(defservice friendsvc "nn::friends::detail::ipc::IFriendService"
+  (get-completion-event
+   (let ((ev (aref *friend-ev* self)))
+     (declare (type (unsigned-byte 32) ev))
+     (if (= ev 0)
+         rc-out-of-handles
+         (progn (setq event (event-new-handle (- ev 1)))
+                (if (= event 0) rc-out-of-handles rc-ok)))))
+  (get-friend-list-ids (setq count 0) (friend-done self) rc-ok)
+  (get-friend-list (setq count 0) (friend-done self) rc-ok)
+  (update-friend-info (friend-done self) rc-ok)
+  (check-friend-list-availability (setq available 1) (friend-done self) rc-ok)
+  (get-blocked-user-list-ids (setq count 0) (friend-done self) rc-ok)
+  (declare-open-online-play-session (friend-done self) rc-ok)
+  (declare-close-online-play-session (friend-done self) rc-ok)
+  (get-play-history-registration-key
+   (dotimes (i key-size) (ww8 (+ key i) 0))
+   (friend-done self)
+   rc-ok))
+
+(defservice friendnotif "nn::friends::detail::ipc::INotificationService"
+  (get-event (misc-event event))
+  (pop rc-account-no-notifications))
+
+;;; ---- bcat: synchronized at once, the cache empty --------------------------------------------------
+
+(defservice bcatcreator "nn::bcat::detail::ipc::IServiceCreator"
+  (create-bcat-service (misc-give service "nn::bcat::detail::ipc::IBcatService"))
+  (create-delivery-cache-storage-service
+   (misc-give service "nn::bcat::detail::ipc::IDeliveryCacheStorageService"))
+  (create-delivery-cache-storage-service-with-application-id
+   (misc-give service "nn::bcat::detail::ipc::IDeliveryCacheStorageService")))
+
+(defservice bcatsvc "nn::bcat::detail::ipc::IBcatService"
+  (request-sync-delivery-cache
+   (misc-give progress "nn::bcat::detail::ipc::IDeliveryCacheProgressService"))
+  (request-sync-delivery-cache-with-directory-name
+   (misc-give progress "nn::bcat::detail::ipc::IDeliveryCacheProgressService"))
+  (request-sync-delivery-cache-with-application-id
+   (misc-give progress "nn::bcat::detail::ipc::IDeliveryCacheProgressService"))
+  (request-sync-delivery-cache-with-application-id-and-directory-name
+   (misc-give progress "nn::bcat::detail::ipc::IDeliveryCacheProgressService"))
+  (get-delivery-cache-storage-update-notifier
+   (misc-give notifier "nn::bcat::detail::ipc::INotifierService"))
+  (request-suspend-delivery-task
+   (misc-give suspension "nn::bcat::detail::ipc::IDeliveryTaskSuspensionService")))
+
+(defservice bcatprog "nn::bcat::detail::ipc::IDeliveryCacheProgressService"
+  (get-event (setq event (event-give 1)) (if (= event 0) rc-out-of-handles rc-ok))
+  (get-impl
+   (dotimes (i impl-size) (ww8 (+ impl i) 0))
+   (when (>= impl-size 4) (ww32 impl bcat-progress-done))
+   rc-ok))
+
+(defservice bcatstor "nn::bcat::detail::ipc::IDeliveryCacheStorageService"
+  (create-file-service (misc-give file "nn::bcat::detail::ipc::IDeliveryCacheFileService"))
+  (create-directory-service (misc-give directory "nn::bcat::detail::ipc::IDeliveryCacheDirectoryService")))
+
+(defservice bcatfile "nn::bcat::detail::ipc::IDeliveryCacheFileService"
+  (open rc-bcat-not-found))
+
+(defservice bcatnotif "nn::bcat::detail::ipc::INotifierService"
+  (get-event (misc-event event)))
+
+;;; ---- ns: sub-interfaces whose commands answer success ---------------------------------------------
+
+(defservice nsgetter "nn::ns::detail::IServiceGetterInterface"
+  (get-dynamic-rights-interface
+   (misc-give iface "nn::ns::detail::IDynamicRightsInterface"))
+  (get-read-only-application-control-data-interface
+   (misc-give iface "nn::ns::detail::IReadOnlyApplicationControlDataInterface"))
+  (get-read-only-application-record-interface
+   (misc-give iface "nn::ns::detail::IReadOnlyApplicationRecordInterface"))
+  (get-e-commerce-interface
+   (misc-give iface "nn::ns::detail::IECommerceInterface"))
+  (get-application-version-interface
+   (misc-give iface "nn::ns::detail::IApplicationVersionInterface"))
+  (get-factory-reset-interface
+   (misc-give iface "nn::ns::detail::IFactoryResetInterface"))
+  (get-account-proxy-interface
+   (misc-give iface "nn::ns::detail::IAccountProxyInterface"))
+  (get-application-manager-interface
+   (misc-give iface "nn::ns::detail::IApplicationManagerInterface"))
+  (get-download-task-interface
+   (misc-give iface "nn::ns::detail::IDownloadTaskInterface"))
+  (get-content-management-interface
+   (misc-give iface "nn::ns::detail::IContentManagementInterface"))
+  (get-document-interface
+   (misc-give iface "nn::ns::detail::IDocumentInterface")))
