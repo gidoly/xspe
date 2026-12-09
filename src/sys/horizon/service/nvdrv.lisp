@@ -147,6 +147,9 @@
   "the word a blocking wait parks on: the tag, the syncpoint's id, the value"
   `(logior (ash +nv-park-tag+ 56) (ash ,id 32) ,thresh))
 
+(declaim (notinline nv-syncpt-hook))
+(defun nv-syncpt-hook () nil)
+
 (defun nv-events-check ()
   "the armed slots whose value is reached: signaled and disarmed; in an mle build, the parked waits whose value
    is reached come again"
@@ -162,6 +165,7 @@
                    (when (and (= (ash w -56) +nv-park-tag+)
                               (maxwell-syncpt-reached-p (ldb (byte 24 32) w) (ldb (byte 32 0) w)))
                      (request-resume slot)))))
+  (nv-syncpt-hook)
   nil)
 
 ;;; ---- the GPU (src/isa/sm53) on the system's clock -----------------------------------------

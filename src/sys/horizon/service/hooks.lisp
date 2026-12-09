@@ -58,6 +58,13 @@
   "the earliest deadline of a waited service timer or GPU turn, or NO-DEADLINE"
   (min (vi-next-deadline) (min (audren-next-deadline) (nv-gpu-next-deadline))))
 
+(defun sys.horizon.kernel:event-signal-hook (e)
+  (declare (type u32 e))
+  (gsv-syncpoint-request e))
+
+(defun nv-syncpt-hook ()
+  (gsv-syncpt-changed))
+
 (defun obj-freed (o)
   (declare (type u32 o))
   (fsp-obj-freed o)

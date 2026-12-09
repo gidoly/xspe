@@ -24,12 +24,12 @@
     #:handle-closed
     ;; events (event.lisp) and shared memory (shmem.lisp), which the services keep and hand out
     #:handle-event #:handle-wevent #:event-max #:event-new #:event-new-handle #:event-new-writable #:event-give #:event-signal #:event-clear
-    #:event-signaled-p #:event-unref #:sync-waiting-event-p
+    #:event-signaled-p #:event-unref #:sync-waiting-event-p #:event-signal-hook
     #:handle-shmem #:shm-max #:shm-new #:shm-new-handle #:shm-at #:shm-unref
     #:handle-tmem #:tmem-max #:tmem-at #:tmem-size #:tmem-ref #:tmem-unref
     ;; the memory map (vmem.lisp): the check of an IPC user buffer, the heap a program sets and the line the end of a
     ;; run gives it
-    #:vm-ipc-user-buffer #:vm-mapped #:vm-heap-set #:vm-say-heap
+    #:vm-ipc-user-buffer #:vm-mapped #:vm-gpu-sharable-p #:vm-heap-set #:vm-say-heap
     ;; the process's code views (codemem.lisp) and the process's handle (info.lisp), for ldr:ro's NROs and NRRs;
     ;; the code that goes with an unload (thread.lisp)
     #:cm-map-code #:cm-unmap-code #:cm-find-free #:cm-set-code-perm #:info-process-handle-p #:perm-none #:perm-r

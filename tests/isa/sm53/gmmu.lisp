@@ -67,11 +67,12 @@
          (list 0 (logior (nouveau-pde-small 0) (nouveau-pde-big 0))))
   (check "its big PTE" (pt-entry gmmu #x4010000) (nouveau-pte #x2900000 0)))
 
-;;; the bounds (params.lisp): 8 GiB mapped at one time, so 64 small tables of 128 MiB (the fine form, 128 KiB pages)
-;;; or 512 chunks of 16 MiB (the sparse form); a map past them is refused, counted, said once
+;;; the bounds (params.lisp): 8 GiB mapped at one time (24 GiB on ga10f), so 64 small tables of 128 MiB (the fine
+;;; form, 128 KiB pages) or 512 / 1536 chunks of 16 MiB (the sparse form); a map past them is refused, counted, said once
 (gmmu-reset)
 (gmmu-set-big-page 17)
-(defparameter *mapped* (loop for i below 600 count (= (gmmu-map (* i #x8000000) (* i #x1000) #x1000 0) 1)))
-(check "maps of one page 128 MiB apart" (list *mapped* (pt-full-count gmmu)) (if *fine* '(64 536) '(512 88)))
+(defparameter *gmmu-chunks* (ash +gmmu-cover+ -24))
+(defparameter *mapped* (loop for i below (+ *gmmu-chunks* 88) count (= (gmmu-map (* i #x8000000) (* i #x1000) #x1000 0) 1)))
+(check "maps of one page 128 MiB apart" (list *mapped* (pt-full-count gmmu)) (if *fine* '(64 536) (list *gmmu-chunks* 88)))
 (gmmu-reset)
 (check "after a reset" (list (gmmu-translate 0) (pt-full-count gmmu)) '(0 0))

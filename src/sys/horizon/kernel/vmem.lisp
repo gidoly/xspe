@@ -321,6 +321,19 @@
            (setq i (+ i 1)))
          (= ok 1))))
 
+(defun vm-gpu-sharable-p (a size)
+  "[A, A + SIZE) is in the space, mapped, and every block has MA-GPU-SHARABLE"
+  (declare (type (unsigned-byte 64) a size))
+  (and (vm-in-space a size)
+       (let ((i (vm-index a)) (end (+ a size)) (ok 1))
+         (declare (type (unsigned-byte 32) i ok) (type (unsigned-byte 64) end))
+         (loop while (and (= ok 1) (< i *vm-count*) (< (aref *vm-addr* i) end)) do
+           (when (or (= (aref *vm-state* i) ms-free)
+                     (= (logand (aref *vm-attr* i) ma-gpu-sharable) 0))
+             (setq ok 0))
+           (setq i (+ i 1)))
+         (= ok 1))))
+
 (defun vm-readable-len (a n)
   (declare (type (unsigned-byte 64) a n))
   (if (or (>= a +as-end+) (= n 0))

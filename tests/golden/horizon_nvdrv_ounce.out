@@ -38,4 +38,10 @@ ok: MAP_BUFFER_EX at that fixed offset: the GPU address is the guest's
 ok: FREE_SPACE gives the range back to the free ranges
 ok: four more of the allocator's: each past the guest's space
 ok: GET_VA_REGIONS after ALLOC_AS_EX with a zero split: the whole range as 4 KiB pages
+
+---- nvhost-as-gpu: GET_SYNC_RO_MAP and syncpoint shim
+ok: GET_SYNC_RO_MAP returns 0x1000000, stride 4, count 192
+ok: MAP_BUFFER_EX at 0x1000000 binds the syncpoint shim CPU page
+ok: syncpoint shim tracks syncpoint value at id * 4
+ok: UNMAP_BUFFER clears the syncpoint shim CPU page
 [exit 0]

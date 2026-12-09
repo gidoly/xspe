@@ -124,6 +124,8 @@ GetUserPartitionGpuAddress: 0 08000000 00000000 00000000 000000C0
 ok: 0x8000000 to 0xC000000000
 GetGsvPartitionGpuAddress: 0 00000000 000000C0 00000000 00000100
 ok: 0xC000000000 to 1 << 40
+QueryUserPartitionGpuAddressRangeList: 0 00000001 00000000 08000000 00000000 00000000 000000C0
+ok: 1 range: 0x8000000 to 0xC000000000
 GetKUserWorkerSession: 0 handles 6000B
 ok: a KUserWorker session
 ipc: [unknown] nn::gsv::KUserWorkerSession cmd 999 -> UnknownMethodId
@@ -146,10 +148,63 @@ ok: a command the context does not declare: UnknownMethodId
 ipc: [unknown] nn::gsv::UserSession cmd 999 -> UnknownMethodId
 UserSession 999: 1BA0A
 ok: a command the user session does not declare: UnknownMethodId
+
+---- gsv InterModule, Syncpt, KUserWorker and VI2
+CalculateInterModuleImageRequirements 2560x1440: 0 00F00000 00000000 00001000 00000000
+ok: 2560x1440 image requirements
+CalculateInterModuleImageRequirements 0: CA01
+ok: count 0: InvalidSize
+BindSyncpointMemory: 0 handles 98012 A0013
+ok: syncpoint RO header
+ok: completed signaled and request mirrored
+AllocateSyncpoint: 0 00000014
+ok: syncpoint allocated
+SetSyncpointLimit: 0
+ok: SetSyncpointLimit
+Syncpt GetEvent 0: 0 handles A8014
+QueryCounter: 0 00000000 00000000 00000001 00000000
+ok: QueryCounter reads ~id
+ArmWait: 0
+CancelWait: 0
+ok: ArmWait and CancelWait
+KUser CreateGpuMemory: 0 00000001
+ok: GPU memory handle 1
+NormalMapGpuMemory4K: 0
+ok: NormalMapGpuMemory4K maps GMMU
+NormalModifyGpuMemory4K: 0
+ok: NormalModifyGpuMemory4K
+NormalUnmapGpuMemory4K: 0
+ok: NormalUnmapGpuMemory4K
+DestroyGpuMemory: 0
+ok: DestroyGpuMemory
+vi2 GetNotificationEvent: 0 handles B0015
+vi2 OpenDisplay: 0
+ok: vi2 OpenDisplay default
+vi2 GetBufferMaxResolution: 0 00000002 00000000
+ok: max resolution 1080p (code 2)
+vi2 GetDisplayModeCapability: 0 00000001 00000000 00000001 00000000 00000000 00000000
+ok: display mode caps
+vi2 CreateRequestGroupEvent: 0 handles B8016
+ok: request group event
+vi2 ConfigureRequestGroups: 0
+ok: vi2 ConfigureRequestGroups
+vi2 RegisterClientState: 0
+ok: vi2 RegisterClientState
+vi2 OpenEndpoint: 0
+ok: vi2 OpenEndpoint
+vi2 BindClientDisplay: 0
+ok: vi2 BindClientDisplay
+vi2 PresentClientBuffer: 0 00007FFE 00000000 00000000 00000000
+ok: present consumed slot 0
+vi2 GetNotifications: 0
+ok: vi2 GetNotifications
+ok: notification queued
+vi2 ReleaseNotificationEvent: 0
+ok: vi2 ReleaseNotificationEvent
 commands with no body: 0, undeclared: 3
 
 ---- am's resolution with the TV at 3840x2160
-GetCommonStateGetter: 0 handles 88010
+GetCommonStateGetter: 0 handles C0017
 GetDefaultDisplayResolution: 0 00000780 00000438
 ok: 1920x1080 by default
 GetDefaultDisplayResolution, TV 2160: 0 00000F00 00000870

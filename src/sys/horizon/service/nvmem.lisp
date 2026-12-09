@@ -98,6 +98,8 @@
 (declaim (type u32 *nv-x-off* *nv-x-len*))
 (defparameter *nv-x-off* 0)
 (defparameter *nv-x-len* 0)
+(declaim (type u64 *nv-sync-shim-cpu*))
+(defparameter *nv-sync-shim-cpu* 0)
 
 ;;; ---- /dev/nvmap ------------------------------------------------------------------------------------------------
 
@@ -457,6 +459,7 @@
                  (when (/= (aref *gm-va* k) 0) (setq va (aref *gm-va* k)))
                  (gmap-drop k))))
     (when (/= va 0) (va-free base va))
+    (when (= base #x1000000) (setq *nv-sync-shim-cpu* 0))
     nv-ok))
 
 (defun as-map-buffer ()
@@ -500,6 +503,9 @@
                    nv-insufficient-memory
                    (progn (gmmu-map gva cpu span kind)
                           (gmap-new h gva span cpu base va)
+                          (when (= gva #x1000000)
+                            (setq *nv-sync-shim-cpu* cpu)
+                            (dotimes (i 192) (ww32 (+ cpu (* i 4)) (maxwell-syncpt-read i))))
                           (sd64 32 gva)
                           nv-ok)))))))))
 
@@ -554,12 +560,13 @@
     (6 (as-map-buffer))
     (8 (as-va-regions))
     (9 (as-alloc-as-ex))
+    (#x0B (sd64 0 #x1000000) (sd32 8 4) (sd32 12 192) nv-ok)   ; GET_SYNC_RO_MAP
     (#x14 (as-remap n))
     (otherwise (nv-unknown-ioctl cmd))))
 
 (defun nvmem-reset ()
   (setq *nvh-next* 1 *nvh-nfree* 0 *va-n* 0 *gm-n* 0 *as-big-bits* 16 *as-start* (ash 1 26) *as-end* (ash 1 37)
-        *as-split* va-base)
+        *as-split* va-base *nv-sync-shim-cpu* 0)
   (dotimes (h nvmap-handles) (setf (aref *nvh-alive* h) 0))
   (va-insert 0 va-lo va-end)
   (gmmu-reset)

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright 2026 the ScarletNX contributors
 # xspe: a copy of ScarletNX's src/nx/hle/services/gsv.swipc at commit 6954af4202ee3073a3ea4f6effdac90cdfbe9f09
-# ([SCARLETNX] in docs/refs.md). Unchanged below this note. tools/swipcgen reads it (cmake/horizon.cmake).
+# ([SCARLETNX] in docs/refs.md), with UserSession [1510] CalculateInterModuleImageRequirements and GpuSession [203] QueryUserPartitionGpuAddressRangeList added. tools/swipcgen reads it (cmake/horizon.cmake).
 # The Ounce graphics supervisor's TIPC bootstrap. The returned nvdrv2 session is separate from the older nvdrv.
 type nn::gsv::DisplayName = bytes<0xc>;
 
@@ -89,6 +89,7 @@ interface nn::gsv::UserSession {
     # bit 7 and then reads the session's state under a lock, which the runtime has no use for yet
     @stub [1501] CreateInterModuleImageContext();
     @stub [1502] InitializeInterModuleImageContext();
+    [1510] CalculateInterModuleImageRequirements(bytes<0x40, 4> preference, u32 count) -> (u64 size, u64 alignment);
 }
 
 # The camera context's session (the SDK's nn::camera, which one game links into a subsdk of its own), as a console with
@@ -141,6 +142,7 @@ interface nn::gsv::GpuSession {
     [41] CreateGraphicsDevice(u64 name, u64 flags, u64 sdk_label) -> u8 device_type;
     [201] GetUserPartitionGpuAddress(u32 address_space) -> (u64 min_address, u64 max_address);
     [202] GetGsvPartitionGpuAddress(u32 address_space) -> (u64 min_address, u64 max_address);
+    [203] QueryUserPartitionGpuAddressRangeList(u32 address_space) -> (u64 count, bytes<0x40, 8> ranges);
 }
 
 @fallback(gsv_kuser_unknown)

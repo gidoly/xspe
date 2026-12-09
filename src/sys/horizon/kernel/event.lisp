@@ -135,12 +135,20 @@
                 ((= r 0) (handle-close w) rc-out-of-handles)
                 (t (setq out-write-handle w out-read-handle r) rc-ok))))))
 
-;; svcSignalEvent: the writable end only
+;; svcSignalEvent: the writable end, or a service's readable request event (gsv's BindSyncpointMemory)
+(declaim (notinline event-signal-hook))
+(defun event-signal-hook (e)
+  (declare (type (unsigned-byte 32) e) (ignorable e))
+  0)
+
 (defsvc signal-event
   (let ((e (handle-object event-handle handle-wevent)))
-    (if (= e handle-none)
-        rc-invalid-handle
-        (progn (event-signal e) rc-ok))))
+    (if (/= e handle-none)
+        (progn (event-signal e) rc-ok)
+        (let ((r (handle-object event-handle handle-event)))
+          (if (and (/= r handle-none) (/= (event-signal-hook r) 0))
+              rc-ok
+              rc-invalid-handle)))))
 
 ;; svcClearEvent: either end
 (defsvc clear-event

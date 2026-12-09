@@ -654,9 +654,11 @@
 (defun vi-tick (now)
   (declare (type (unsigned-byte 64) now))
   (vi-frames-check)
+  (gsv-vi2-frames-check)
   (when (>= now (+ *vi-last-vsync* vi-period))
     (setq *vi-last-vsync* now)
-    (event-signal vi-ev-vsync))
+    (event-signal vi-ev-vsync)
+    (gsv-vi2-vsync-tick))
   nil)
 
 (defun vi-next-deadline ()
@@ -664,6 +666,8 @@
   (if (sync-waiting-event-p vi-ev-vsync)
       (+ *vi-last-vsync* vi-period)
       no-deadline))
+
+(defun gsv-count-shown () (vi-count-shown))
 
 ;; vi's part of SERVICES-RESET: no layer open, no frame, the events clear
 (defun vi-reset ()

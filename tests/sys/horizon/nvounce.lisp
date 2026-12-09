@@ -165,3 +165,22 @@
 (check "GET_VA_REGIONS after ALLOC_AS_EX with a zero split: the whole range as 4 KiB pages"
        (list (got64 16) (got 24) (got64 32) (got64 40) (got64 56))
        (list #x8000000 #x1000 (ash (- #xC000000000 #x8000000) -12) #xC000000000 0))
+
+(format t "~%---- nvhost-as-gpu: GET_SYNC_RO_MAP and syncpoint shim~%")
+(clear-in 16) (bfill +out+ 16 #xCC)
+(check "GET_SYNC_RO_MAP returns 0x1000000, stride 4, count 192"
+       (list (as #x0B 16) (got64 0) (got 8) (got 12))
+       '(0 #x1000000 4 192))
+(defparameter *shim-h* (nvmap-new #x1000 #x20000))
+(clear-in 40) (put 0 1) (put 8 *shim-h*) (put64 24 #x1000) (put64 32 #x1000000)
+(check "MAP_BUFFER_EX at 0x1000000 binds the syncpoint shim CPU page"
+       (list (as 6 40) (got64 32) sys.horizon.service::*nv-sync-shim-cpu*)
+       '(0 #x1000000 #x20000))
+(clear-in 4) (put 0 3)
+(io *ctrl* #xC0040015 4)                                ; SYNCPT_INCR syncpoint 3
+(check "syncpoint shim tracks syncpoint value at id * 4"
+       (wr32 (+ #x20000 (* 3 4))) 1)
+(clear-in 8) (put64 0 #x1000000)
+(check "UNMAP_BUFFER clears the syncpoint shim CPU page"
+       (list (as 5 8) sys.horizon.service::*nv-sync-shim-cpu*)
+       '(0 0))

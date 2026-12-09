@@ -3640,7 +3640,14 @@
     :args ())
    (1502 initialize-inter-module-image-context "InitializeInterModuleImageContext" :stub 1 :unsorted 0
     :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
-    :args ())))
+    :args ())
+   (1510 calculate-inter-module-image-requirements "CalculateInterModuleImageRequirements" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 68 :tipc-in-size 68 :out-size 16
+    :args (
+     (preference "preference" :in :bytes :size 64 :align 4 :offset 0 :tipc-offset 0)
+     (count "count" :in :int :size 4 :signed 0 :offset 64 :tipc-offset 64)
+     (size "size" :out :int :size 8 :signed 0 :offset 0)
+     (alignment "alignment" :out :int :size 8 :signed 0 :offset 8)))))
 
 (defipc-interface "nn::gsv::CameraSession"
   :services ()
@@ -3771,7 +3778,13 @@
     :args (
      (address-space "address_space" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
      (min-address "min_address" :out :int :size 8 :signed 0 :offset 0)
-     (max-address "max_address" :out :int :size 8 :signed 0 :offset 8)))))
+     (max-address "max_address" :out :int :size 8 :signed 0 :offset 8)))
+   (203 query-user-partition-gpu-address-range-list "QueryUserPartitionGpuAddressRangeList" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 4 :tipc-in-size 4 :out-size 72
+    :args (
+     (address-space "address_space" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0)
+     (count "count" :out :int :size 8 :signed 0 :offset 0)
+     (ranges "ranges" :out :bytes :size 64 :align 8 :offset 8)))))
 
 (defipc-interface "nn::gsv::KUserWorkerSession"
   :services ()

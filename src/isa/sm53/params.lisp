@@ -15,7 +15,8 @@
 
 (in-package :isa.sm53)
 
-(defconstant +gmmu-pool+ #x100000000)     ; the memory the GPU maps: the 4 GiB of DRAM
+(defconstant +gmmu-pool+
+  (mx-model-case (:ga10f #x300000000) (t #x100000000))) ; DRAM mapped at one time: 12 GiB (Ounce) or 4 GiB (Switch)
 (defconstant +gmmu-views+ 2)              ; the views of it mapped at one time
 (defconstant +gmmu-cover+ (* +gmmu-views+ +gmmu-pool+))
 
