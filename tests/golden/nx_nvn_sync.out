@@ -18,4 +18,15 @@ ok PC returned to X30: 4194304
 ok hook-trap handled SetLineWidth: 0
 ok SetLineWidth PC returned to X30: 4194312
 ok Maxwell line width from hook-trap: 1075838976
+ok GetProcAddress resolves SyncInitializeFromFencedGLSync: T
+ok GetProcAddress resolves SyncCreateGLSync: T
+nvn: the program asked for an OpenGL sync, which the kit has no OpenGL for
+ok hook-trap handled SyncInitializeFromFencedGLSync: 0
+ok SyncInitializeFromFencedGLSync returns 0: 0
+ok SyncInitializeFromFencedGLSync zeros magic: 0
+ok SyncInitializeFromFencedGLSync zeros fenced: 0
+ok SyncInitializeFromFencedGLSync writes status 1: 1
+ok hook-trap handled SyncCreateGLSync: 0
+ok SyncCreateGLSync returns 4: 4
+ok SyncCreateGLSync leaves output untouched: 1311768467463790320
 [exit 0]

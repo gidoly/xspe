@@ -96,7 +96,8 @@
     #:nvn-cmd-copy-texture-to-buffer #:nvn-cmd-copy-texture-to-texture
     #:nvn-cmd-update-uniform-buffer
     ;; sync and events (sync.lisp)
-    #:nvn-sync-initialize #:nvn-sync-finalize #:nvn-sync-wait
+    #:nvn-sync-initialize #:nvn-sync-initialize-from-fenced-glsync #:nvn-sync-create-glsync
+    #:nvn-sync-finalize #:nvn-sync-wait
     #:nvn-queue-fence-sync #:nvn-queue-wait-sync
     #:nvn-cmd-fence-sync #:nvn-cmd-wait-sync
     #:nvn-event-builder-set-defaults #:nvn-event-builder-set-storage

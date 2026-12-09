@@ -278,6 +278,9 @@
 ;;; ---- sync and events ---------------------------------------------------------------------------------------
 
 (defhook nvn-sync-initialize (s d) (nvn-sync-initialize s d))
+(defhook nvn-sync-initialize-from-fenced-glsync (s d gl-sync status)
+  (nvn-sync-initialize-from-fenced-glsync s d (wrap 32 gl-sync) status))
+(defhook nvn-sync-create-glsync (s gl-sync) (nvn-sync-create-glsync s gl-sync))
 (defhook nvn-sync-finalize (s) (nvn-sync-finalize s))
 (defhook nvn-sync-wait (s timeout) (nvn-sync-wait s timeout))
 (defhook nvn-queue-fence-sync (q s cond flags) (nvn-queue-fence-sync q s (wrap 32 cond) (wrap 32 flags)))

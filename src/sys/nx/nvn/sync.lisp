@@ -14,6 +14,22 @@
   (nw32 (+ sync +snc-magic+) +nvn-magic-snc+)
   1)
 
+(defun nvn-sync-initialize-from-fenced-glsync (sync dev gl-sync status)
+  "OpenGL interop sync: no OpenGL here, zero SYNC, write status 1 if non-null, return 0 (NVN_FALSE)"
+  (declare (type (unsigned-byte 64) sync dev status) (type (unsigned-byte 32) gl-sync) (ignore dev gl-sync))
+  (unless (= sync 0) (nvn-zero sync #x20))
+  (unless (= status 0) (nw32 status 1))
+  (when (nvn-say-once 67)
+    (say 0 "nvn: the program asked for an OpenGL sync, which the kit has no OpenGL for"))
+  0)
+
+(defun nvn-sync-create-glsync (sync gl-sync)
+  "OpenGL interop sync create: no OpenGL here, write nothing, return 4 (failure)"
+  (declare (type (unsigned-byte 64) sync gl-sync) (ignore sync gl-sync))
+  (when (nvn-say-once 67)
+    (say 0 "nvn: the program asked for an OpenGL sync, which the kit has no OpenGL for"))
+  4)
+
 (defun nvn-sync-ensure-sp (sync)
   "return SYNC's syncpoint id, allocating one from nvdrv's allocator on first use -> id, or 0 if none free"
   (declare (type (unsigned-byte 64) sync))

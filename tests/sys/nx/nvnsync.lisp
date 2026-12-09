@@ -100,7 +100,36 @@
     (nvn-queue-submit-commands q1 1 handles)
     (nvn-queue-finish q1)
     (t-check "Maxwell line width from hook-trap"
-             (mx-r3d (nvn-queue-channel q1) (mxr :3d set-line-width-float)) (f32-bits 2.5)))
+             (mx-r3d (nvn-queue-channel q1) (mxr :3d set-line-width-float)) (f32-bits 2.5))
+
+    ;; 4. GL sync interop procs resolve via GetProcAddress and return failure cleanly through hook-trap
+    (let ((p-fgl (nvn-device-get-proc-address dev (t-put-cstr (+ strbuf 256) "nvnSyncInitializeFromFencedGLSync")))
+          (p-cgl (nvn-device-get-proc-address dev (t-put-cstr (+ strbuf 320) "nvnSyncCreateGLSync")))
+          (st (+ strbuf 384)))
+      (t-check "GetProcAddress resolves SyncInitializeFromFencedGLSync" (> p-fgl 0) t)
+      (t-check "GetProcAddress resolves SyncCreateGLSync" (> p-cgl 0) t)
+      (nw32 (+ snc2 +snc-magic+) +nvn-magic-snc+)
+      (nw32 (+ snc2 +snc-fenced+) 1)
+      (nw32 st 7)
+      (let ((imm (ldb (byte 16 5) (nr32 p-fgl))))
+        (setf (aref (a64-x cpu) 0) snc2
+              (aref (a64-x cpu) 1) dev
+              (aref (a64-x cpu) 2) 5
+              (aref (a64-x cpu) 3) st
+              (aref (a64-x cpu) 30) #x400010)
+        (t-check "hook-trap handled SyncInitializeFromFencedGLSync" (hook-trap cpu imm) 0)
+        (t-check "SyncInitializeFromFencedGLSync returns 0" (aref (a64-x cpu) 0) 0)
+        (t-check "SyncInitializeFromFencedGLSync zeros magic" (nr32 (+ snc2 +snc-magic+)) 0)
+        (t-check "SyncInitializeFromFencedGLSync zeros fenced" (nr32 (+ snc2 +snc-fenced+)) 0)
+        (t-check "SyncInitializeFromFencedGLSync writes status 1" (nr32 st) 1))
+      (nw64 st #x123456789ABCDEF0)
+      (let ((imm (ldb (byte 16 5) (nr32 p-cgl))))
+        (setf (aref (a64-x cpu) 0) snc2
+              (aref (a64-x cpu) 1) st
+              (aref (a64-x cpu) 30) #x400018)
+        (t-check "hook-trap handled SyncCreateGLSync" (hook-trap cpu imm) 0)
+        (t-check "SyncCreateGLSync returns 4" (aref (a64-x cpu) 0) 4)
+        (t-check "SyncCreateGLSync leaves output untouched" (nr64 st) #x123456789ABCDEF0))))
 
   (nvn-event-finalize ev)
   (nvn-sync-finalize snc)
