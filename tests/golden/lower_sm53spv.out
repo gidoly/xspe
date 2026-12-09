@@ -5,7 +5,9 @@ cbuf words 5339 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash D0D8D7504EED
 cc words 5557 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 9DD8986957D60EDE
 float words 6520 why 0 at 0 env 1 floats 1 relaxed 0 fallback 0 hash D5244732AEE5186D
 ftz words 5185 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash DA91C6ACDA86CC86
-ftz-neg words 5192 why 0 at 0 env 1 floats 1 relaxed 0 fallback 0 hash 355A13276C38CE3D
+ftz-neg words 5089 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash 13F2821924A97DA3
+f2f-ftz words 5395 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash 9C753847683DBC1C
+fsetp-ftz words 5652 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash 3DFABB4D47DE9AD5
 ifelse words 5195 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 60C8EFDD3F51596D
 loopbrk words 5239 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash E0747550CEA408C7
 loopcont words 5366 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 89FBE8DE52ED9629
@@ -20,7 +22,9 @@ cbuf-stage words 486 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 895CB52
 cc-stage words 689 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 3D4C7D61A5987365
 float-stage words 1592 why 0 at 0 env 1 floats 1 relaxed 0 fallback 0 hash F55C1BC4A2186886
 ftz-stage words 325 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash BAE65CB483E2260C
-ftz-neg-stage words 346 why 0 at 0 env 1 floats 1 relaxed 0 fallback 0 hash 731E6328D7CC69E6
+ftz-neg-stage words 243 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash E4A38A18757AF5B6
+f2f-ftz-stage words 515 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash 6A0357831E906621
+fsetp-ftz-stage words 816 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash F1F96EA30986CBAF
 ifelse-stage words 347 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash EF8CD7861E14FB78
 ifelse-reconverge words 359 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 343648ED28036EF9
 loopbrk-stage words 387 why 0 at 0 env 0 floats 0 relaxed 0 fallback 0 hash 4E9EC36A9690369F

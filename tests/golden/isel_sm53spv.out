@@ -611,28 +611,28 @@ dadd-r: 0 plans, verified 0/0
 :spv-float proofs: proved 55, unsupported 0, not proved 26
 :spv-float no plan: dadd-r ffma-r mufu
 == :spv-float-flush
-fadd-r: 2 plans, verified 12/12
-fadd-c: 2 plans, verified 10/10
+fadd-r: 3 plans, verified 16/16
+fadd-c: 3 plans, verified 12/12
 fadd-i: 3 plans, verified 24/24
 fadd32i: 3 plans, verified 24/24
-fmul-r: 3 plans, verified 8/8
+fmul-r: 5 plans, verified 8/8
 fmul32i: 3 plans, verified 16/16
 ffma-r: 1 plans, verified 8/8
 fmnmx-r: 1 plans, verified 8/8
 fsetp-r: 7 plans, verified 56/56
-fset-r: 10 plans, verified 48/48
+fset-r: 10 plans, verified 52/52
 mufu: 1 plans, verified 8/8
 rro-r: 3 plans, verified 24/24
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
 dadd-r: 0 plans, verified 0/0
-:spv-float-flush proofs: proved 39, unsupported 0, not proved 4
+:spv-float-flush proofs: proved 43, unsupported 0, not proved 4
 :spv-float-flush no plan: dadd-r ffma-r fmnmx-r mufu
 == :spv-float-any
 fadd-r: 10 plans, verified 80/80
 fadd-c: 10 plans, verified 80/80
 fadd-i: 10 plans, verified 80/80
-fadd32i: 8 plans, verified 63/64
+fadd32i: 8 plans, verified 64/64
 fmul-r: 5 plans, verified 16/16
 fmul32i: 3 plans, verified 24/24
 ffma-r: 7 plans, verified 56/56
@@ -664,7 +664,11 @@ ffma-rc neg-b=1 sat=1 on :spv-float-fma: combine 1 0 variants, the sets 1; verif
 ffma-rc neg-c=1 sat=1 on :spv-float-fma: combine 1 0 variants, the sets 1; verified 8/8, unknown
 ffma-r neg-b=1 sat=1 on :spv-float-fma: combine 1 0 variants, the sets 1; verified 8/8, unknown
 fadd-r neg-b=1 ftz=1 on :spv-float: combine 1 0 variants, the sets 1; verified 8/8, unknown
-f2f-r ftz=1 int-rnd=1 on :spv-float: combine 1 0 variants, the sets 1; verified 0/0, unsupported
-f2f-c ftz=1 int-rnd=1 on :spv-float: combine 1 0 variants, the sets 1; verified 0/0, unsupported
+fadd-r neg-b=1 ftz=1 on :spv-float-flush: combine 1 0 variants, the sets 1; verified 4/4, proved
+f2f-r ftz=1 int-rnd=1 on :spv-float: combine 1 0 variants, the sets 1; verified 8/8, unsupported
+f2f-r ftz=1 int-rnd=1 on :spv-float-flush: combine 1 0 variants, the sets 1; verified 8/8, unsupported
+f2f-c ftz=1 int-rnd=1 on :spv-float: combine 1 0 variants, the sets 1; verified 8/8, unsupported
+f2f-c ftz=1 int-rnd=1 on :spv-float-flush: combine 1 0 variants, the sets 1; verified 8/8, unsupported
+fsetp-r ftz=1 neg-b=1 on :spv-float-flush: combine 1 0 variants, the sets 1; verified 8/8, proved
 texs fp32=1 rd2=255 on :spv-float: combine 1 0 variants, the sets 1; verified 8/8, unsupported
 [exit 0]

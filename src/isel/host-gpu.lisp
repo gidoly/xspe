@@ -92,11 +92,18 @@
      a float comparison (0 or 1) read as a word, (if (= cmp 1) 1 0), OpSelect
      on the comparison as a bool. Each an identity"
     (let ((out (append (float-alternatives expr) (vocabulary-alternatives expr kind))))
+      (when (and (consp expr) (eq (car expr) '-) (= (length expr) 3)
+                 (eql (second expr) 1) (eql (uwidth (third expr)) 1)
+                 (gpu-float-form-p (third expr)))
+        (push `(logxor ,(third expr) 1) out))
       (cond ((and (eq kind :bool) (not (integerp expr)) (not (and (consp expr) (eq (car expr) 'b2i)))
                   (let ((w (uwidth expr))) (and w (<= w 1))))
              (cons `(b2i (/= ,expr 0)) out))
             ;; a float comparison read as a word (FSETP's predicate): OpSelect of 1 or 0 on it as a bool
-            ((and (eq kind :u32) (consp expr) (member (car expr) '(feq flt fle funord)))
+            ((and (eq kind :u32) (consp expr)
+                  (or (member (car expr) '(feq flt fle funord))
+                      (and (member (car expr) '(- logand logior logxor))
+                           (eql (uwidth expr) 1) (gpu-float-form-p expr))))
              (cons `(if (= ,expr 1) 1 0) out))
             ((and (consp expr) (eq (car expr) 'bit-at) (= (length expr) 3))
              (cons `(bit-field ,(second expr) ,(third expr) 1) out))

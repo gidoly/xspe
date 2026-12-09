@@ -93,13 +93,13 @@
 (defmacro fcompare-f (fmt cmp a b)
   (let ((x (gensym "A")) (y (gensym "B")) (u (gensym "U")) (c (gensym "C")))
     `(let* ((,x ,a) (,y ,b) (,u (funord ,fmt ,x ,y)) (,c ,cmp))
-       (if (or (= ,c 0) (= ,c 15) (= ,c 7) (= ,c 8))
-           (case ,c (0 0) (15 1) (7 (- 1 ,u)) (t ,u))
+       (if (or (= ,c 0) (= ,c 15) (= ,c 7) (= ,c 8) (= ,c 5) (= ,c 13))
+           (case ,c (0 0) (15 1) (7 (- 1 ,u)) (5 (- 1 (logior ,u (feq ,fmt ,x ,y))))
+                    (13 (- 1 (feq ,fmt ,x ,y))) (t ,u))
            (logior (if (>= ,c 9) ,u 0)
                    (case (if (>= ,c 9) (- ,c 8) ,c)
                      (1 (flt ,fmt ,x ,y)) (2 (feq ,fmt ,x ,y)) (3 (fle ,fmt ,x ,y))
-                     (4 (flt ,fmt ,y ,x)) (5 (b2i (and (= ,u 0) (= (feq ,fmt ,x ,y) 0))))
-                     (t (fle ,fmt ,y ,x))))))))
+                     (4 (flt ,fmt ,y ,x)) (t (fle ,fmt ,y ,x))))))))
 
 ;;; ---- FADD, FMUL ([sm53_float.sail] execute_FADD) ---------------------------------
 

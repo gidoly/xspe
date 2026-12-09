@@ -256,11 +256,15 @@
                               (mapcar (lambda (op) (spv-tile op :f32 '(:f32 :f32) :fenv fenv :lanes 1))
                                       '("OpFAdd" "OpFSub" "OpFMul" "OpFDiv" (glsl "Pow")))
                               (mapcar (lambda (op) (spv-tile op :f32 '(:f32) :fenv fenv :lanes 1))
-                                      '("OpFNegate" (glsl "FAbs") (glsl "Floor") (glsl "Sqrt") (glsl "InverseSqrt")
+                                      '("OpFNegate" (glsl "FAbs") (glsl "Floor") (glsl "Ceil") (glsl "Trunc")
+                                        (glsl "RoundEven") (glsl "Sqrt") (glsl "InverseSqrt")
                                         (glsl "Exp2") (glsl "Log2") (glsl "Sin") (glsl "Cos")))
                               (mapcar (lambda (op) (spv-tile op :bool '(:f32 :f32) :fenv fenv :lanes 1))
-                                      '("OpFOrdEqual" "OpFOrdNotEqual" "OpFUnordNotEqual" "OpFOrdLessThan"
-                                        "OpFOrdGreaterThan" "OpFOrdLessThanEqual" "OpFOrdGreaterThanEqual"))
+                                      '("OpFOrdEqual" "OpFUnordEqual" "OpFOrdNotEqual" "OpFUnordNotEqual"
+                                        "OpFOrdLessThan" "OpFUnordLessThan"
+                                        "OpFOrdGreaterThan" "OpFUnordGreaterThan"
+                                        "OpFOrdLessThanEqual" "OpFUnordLessThanEqual"
+                                        "OpFOrdGreaterThanEqual" "OpFUnordGreaterThanEqual"))
                               (mapcar (lambda (op) (spv-tile op :bool '(:f32) :fenv fenv :lanes 1))
                                       '("OpIsNan" "OpIsInf"))
                               ;; a fused host's (FENV :fma t): OpFmaKHR, one rounding ([SPVFMA])

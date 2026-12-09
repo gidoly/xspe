@@ -223,15 +223,24 @@
 ;;    for one modifier at a time leaves with no plan (their first refusals in a corpus of 8248 programs).
 ;;    For each, the variants whose assumptions hold every one of its fields, searched with COMBINE 1 and
 ;;    with the sets SM53's translators plan together (*SM53-MODIFIER-SETS*), and the one of the sets checked
-;;    on samples and proved. RD2 255 is RZ.
+;;    on samples and proved. RD2 255 is RZ. For F2F (src-fmt, dst-fmt free), RND's 4-step mod-4 period
+;;    locks random draws onto F16 dst-fmt 1, so verification pins F32 -> F32 (2, 2) on a covered plan.
 (dolist (c '((:spv-float-fma isa.sm53::ffma-rc ((isa.sm53::neg-b . 1) (isa.sm53::sat . 1)))
              (:spv-float-fma isa.sm53::ffma-rc ((isa.sm53::neg-c . 1) (isa.sm53::sat . 1)))
              (:spv-float-fma isa.sm53::ffma-r ((isa.sm53::neg-b . 1) (isa.sm53::sat . 1)))
              (:spv-float isa.sm53::fadd-r ((isa.sm53::neg-b . 1) (isa.sm53::ftz . 1)))
-             (:spv-float isa.sm53::f2f-r ((isa.sm53::ftz . 1) (isa.sm53::int-rnd . 1)))
-             (:spv-float isa.sm53::f2f-c ((isa.sm53::ftz . 1) (isa.sm53::int-rnd . 1)))
+             (:spv-float-flush isa.sm53::fadd-r ((isa.sm53::neg-b . 1) (isa.sm53::ftz . 1)))
+             (:spv-float isa.sm53::f2f-r ((isa.sm53::ftz . 1) (isa.sm53::int-rnd . 1))
+                         ((isa.sm53::src-fmt . 2) (isa.sm53::dst-fmt . 2)))
+             (:spv-float-flush isa.sm53::f2f-r ((isa.sm53::ftz . 1) (isa.sm53::int-rnd . 1))
+                               ((isa.sm53::src-fmt . 2) (isa.sm53::dst-fmt . 2)))
+             (:spv-float isa.sm53::f2f-c ((isa.sm53::ftz . 1) (isa.sm53::int-rnd . 1))
+                         ((isa.sm53::src-fmt . 2) (isa.sm53::dst-fmt . 2)))
+             (:spv-float-flush isa.sm53::f2f-c ((isa.sm53::ftz . 1) (isa.sm53::int-rnd . 1))
+                               ((isa.sm53::src-fmt . 2) (isa.sm53::dst-fmt . 2)))
+             (:spv-float-flush isa.sm53::fsetp-r ((isa.sm53::ftz . 1) (isa.sm53::neg-b . 1)))
              (:spv-float isa.sm53::texs ((isa.sm53::fp32 . 1) (isa.sm53::rd2 . 255)))))
-  (destructuring-bind (h name fields) c
+  (destructuring-bind (h name fields &optional pin) c
     (let* ((host (isel-host h))
            (*prove-fdir32* t)
            (matching (lambda (combine)
@@ -246,7 +255,10 @@
           (format t "~(~A~)~{ ~(~A~)=~D~} on ~(~S~): combine 1 ~D variants, the sets ~D~{; ~A~}~%"
                   name (loop for f in fields append (list (car f) (cdr f))) h (length one) (length two)
                   (mapcar (lambda (v)
-                            (multiple-value-bind (ok n) (verify-guest-variant *isa* host name v 8)
-                              (format nil "verified ~D/~D, ~(~A~)" ok n
-                                      (car (prove-guest-variant *isa* host name v)))))
+                            (let ((vv (if (and pin (some #'cdr (third v)))
+                                          (list (first v) (second v) (third v) (append (fourth v) pin))
+                                          v)))
+                              (multiple-value-bind (ok n) (verify-guest-variant *isa* host name vv 8)
+                                (format nil "verified ~D/~D, ~(~A~)" ok n
+                                        (car (prove-guest-variant *isa* host name v))))))
                           two)))))))

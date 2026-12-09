@@ -52,6 +52,7 @@
           isa.sm53::pcnt isa.sm53::cont isa.sm53::cal isa.sm53::ret isa.sm53::pret isa.sm53::pexit isa.sm53::kil
           isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fmul-r isa.sm53::ffma-r isa.sm53::fmnmx-r
           isa.sm53::fsetp-r isa.sm53::fset-r isa.sm53::fcmp-r isa.sm53::rro-r isa.sm53::fchk-r isa.sm53::mufu
+          isa.sm53::f2f-r isa.sm53::f2f-c
           isa.sm53::nop isa.sm53::depbar))
 
 (define-spv-translator sm53xla :isa isa.sm53::sm53 :hosts (:spv-float-any)
@@ -299,6 +300,26 @@
      ;; a negated B with FTZ, two modifiers at once (*SM53-MODIFIER-SETS*)
      (cons "ftz-neg"
            '((fadd-r :rd 4 :ra 1 :rb 2 :neg-b 1 :ftz 1)
+             (exit)))
+     ;; F2F with FTZ and integer rounding in all four modes (RoundEven, Floor, Ceil, Trunc), plus FTZ + neg-b
+     (cons "f2f-ftz"
+           '((f2f-r :rd 4 :rb 1 :src-fmt 2 :dst-fmt 2 :ftz 1 :int-rnd 1 :rnd 0)
+             (f2f-r :rd 5 :rb 1 :src-fmt 2 :dst-fmt 2 :ftz 1 :int-rnd 1 :rnd 1)
+             (f2f-r :rd 6 :rb 1 :src-fmt 2 :dst-fmt 2 :ftz 1 :int-rnd 1 :rnd 2)
+             (f2f-r :rd 7 :rb 1 :src-fmt 2 :dst-fmt 2 :ftz 1 :int-rnd 1 :rnd 3)
+             (f2f-c :rd 8 :cbuf-bank 0 :cbuf-offset 4 :src-fmt 2 :dst-fmt 2 :ftz 1 :int-rnd 1 :rnd 3)
+             (f2f-r :rd 9 :rb 2 :src-fmt 2 :dst-fmt 2 :ftz 1 :neg-b 1)
+             (exit)))
+     ;; FSETP with FTZ + neg-b across NE/NUM/NAN/EQU/NEU and both pred-d/pred-dn, plus FMUL neg-b under FTZ
+     (cons "fsetp-ftz"
+           '((fsetp-r :pred-d 0 :pred-dn 1 :ra 1 :rb 2 :cmp 2 :ftz 1 :neg-b 1 :pred-s 7)
+             (fsetp-r :pred-d 2 :pred-dn 3 :ra 1 :rb 2 :cmp 5 :ftz 1 :neg-b 1 :pred-s 7)
+             (fsetp-r :pred-d 4 :pred-dn 5 :ra 1 :rb 2 :cmp 7 :ftz 1 :neg-b 1 :pred-s 7)
+             (fsetp-r :pred-d 0 :pred-dn 7 :ra 1 :rb 2 :cmp 8 :ftz 1 :neg-b 1 :pred-s 7)
+             (fsetp-r :pred-d 1 :pred-dn 7 :ra 1 :rb 2 :cmp 10 :ftz 1 :neg-b 1 :pred-s 7)
+             (fsetp-r :pred-d 2 :pred-dn 7 :ra 1 :rb 2 :cmp 13 :ftz 1 :neg-b 1 :pred-s 7)
+             (fmul-r :rd 10 :ra 1 :rb 2 :neg-b 1 :fmz 1)
+             (fmul-r :rd 11 :ra 1 :rb 2 :sat 1 :neg-b 1 :fmz 1)
              (exit)))
      ;; the control flow (step 9d), each lane on its own path from its inputs. An if and an else that
      ;; join at an SSY's SYNC, under a predicate that each lane computes
