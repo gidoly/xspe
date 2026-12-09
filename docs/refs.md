@@ -1196,7 +1196,12 @@ they belong to.
   `src/nx/hle/services/network/ssl.swipc`,
   `src/nx/hle/services/network/ssl.c`, and `src/nx/hle/result_codes.inc`,
   ported to `src/sys/horizon/service/ssl.swipc` and
-  `src/sys/horizon/service/ssl.lisp`, with `tests/sys/horizon/sslsvc.lisp`.) (Unread write-granule
+  `src/sys/horizon/service/ssl.lisp`, with `tests/sys/horizon/sslsvc.lisp`;
+  `src/nx/hle/services/vi.c`, `src/nx/runtime/present.c`,
+  `src/nx/gpu/vk/renderer.c`, `src/nx/gpu/vk/surface.c`,
+  `src/nx/gpu/vk/present_quad.frag`, and `src/nx/gpu/texture/texconv.glsl`,
+  queued buffer presentation ported to `src/sys/horizon/service/vi.lisp`,
+  `src/sys/horizon/service/nvmem.lisp`, and `src/sys/nx/gpuvk.lisp`.) (Unread write-granule
   bump skipping checked at PR #3183 commit
   `7555bd74e83f2f271b5df1bd6207262af969d08d`: `src/nx/gpu/vk/addr_gens.c`
   and `src/nx/gpu/vk/addr_gens.h`, ported to `src/present/texcache.lisp`

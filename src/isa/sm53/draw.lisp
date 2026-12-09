@@ -221,6 +221,20 @@
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height) (ignorable gva width height))
   0)
 
+(declaim (notinline mx-show-buffer))
+(defun mx-show-buffer (cpu-addr width height pitch layout block-height-log2 format
+                       crop-l crop-t crop-r crop-b transform cpu-bytes)
+  "the display shows the frame buffer at CPU-ADDR (WIDTH x HEIGHT, row stride PITCH, LAYOUT, BLOCK-HEIGHT-LOG2,
+   NvColorFormat FORMAT, crop CROP-L..CROP-B, NvTransform TRANSFORM, CPU-BYTES readable bytes; CPU-ADDR 0: none)
+   -> 1 when a colour target of this GPU or a guest frame buffer was shown, else 0: a consumer defines this
+   again (src/sys/nx/gpuvk.lisp)"
+  (declare (type (unsigned-byte 64) cpu-addr)
+           (type (unsigned-byte 32) width height pitch layout block-height-log2 format
+                 crop-l crop-t crop-r crop-b transform cpu-bytes)
+           (ignorable cpu-addr width height pitch layout block-height-log2 format
+                      crop-l crop-t crop-r crop-b transform cpu-bytes))
+  0)
+
 (defun mx-say-topology (code)
   "print the canonical TOPOLOGY name of CODE"
   (declare (type (unsigned-byte 8) code))

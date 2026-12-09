@@ -376,6 +376,8 @@ xspe_eval_test(horizon_nvdrv_ounce ${XSPE_CORE} ${hz_t}/hlebuild.lisp ${XSPE_LIB
 # transactions, with the cases and values of ScarletNX's vi_service.c, then a DEQUEUE that parks
 xspe_eval_test(horizon_vi ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/visvc.lisp)
+xspe_eval_test(horizon_vishow ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/vishow.lisp)
 # HID's shared memory layout (src/sys/horizon/service/hidlay.lisp), and its golden file against
 # ScarletNX's hid_layout.h (hidlay.cmake)
 xspe_eval_test(horizon_hid_layout ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}

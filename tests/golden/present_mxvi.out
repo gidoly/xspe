@@ -1,0 +1,14 @@
+maxwell: a compare function 0x0000 is no value the class header names: using always
+gpu-rt show 1
+gpu target (8,8) 4080BFFF
+refuse null 0
+refuse hdr 0
+refuse short 0
+cpu-bgra show 1
+bgra (4,4) A06020FF
+bgra (0,0) 102030FF
+cpu-rgb565-bl show 1
+rgb565 red (2,3) FF0000FF
+rgb565 green (10,5) 00FF00FF
+rgb565 blue (20,7) 0000FFFF
+frames 3

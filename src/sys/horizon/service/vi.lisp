@@ -336,13 +336,34 @@
     (vi-count-shown)
     ok))
 
+(defun vi-show-slot (k)
+  "queued slot K's NvGraphicBuffer resolved through nvmap to MX-SHOW-BUFFER -> 1 when a GPU target or guest frame
+   buffer was shown, else 0 (ported from ScarletNX's QueueBuffer and vi_show_buffer, [SCARLETNX])"
+  (declare (type (unsigned-byte 32) k))
+  (let* ((w (gb32 k 4)) (h (gb32 k 8)) (fmt (gb32 k #x10)) (nvmap (gb32 k #x2C))
+         (layout (gb32 k #x6C)) (pitch (gb32 k #x70)) (off (gb32 k #x78)) (bhl (gb32 k #x80))
+         (cpu (nvh-cpu-addr nvmap off))
+         (limit (nvh-cpu-limit nvmap off))
+         (cpu-bytes (if (and (/= cpu 0) (> limit 0) (vm-mapped cpu limit)) limit 0)))
+    (declare (type (unsigned-byte 32) w h fmt nvmap layout pitch off bhl limit cpu-bytes)
+             (type (unsigned-byte 64) cpu))
+    (when (= pitch 0)
+      (let ((stride (gb32 k #x0C))
+            (bpp (if (and (>= fmt 4) (<= fmt 7) (/= fmt 5)) 2 4)))
+        (declare (type (unsigned-byte 32) stride bpp))
+        (setq pitch (wrap 32 (* stride bpp)))))
+    (mx-show-buffer cpu w h pitch layout bhl fmt
+                    (aref *vi-crop* (* k 4)) (aref *vi-crop* (+ (* k 4) 1))
+                    (aref *vi-crop* (+ (* k 4) 2)) (aref *vi-crop* (+ (* k 4) 3))
+                    (logand (aref *vi-transform* k) 7) cpu-bytes)))
+
 (defun vi-frames-check ()
   "each queued frame whose fences are reached: shown when its layer is the display's, then free"
   (dotimes (k (* vi-layers vi-slots))
     (when (and (= (aref *vi-state* k) slot-queued) (vi-fences-reached-p k))
       (when (= (floor k vi-slots) vi-shown)
         (vi-count-shown)
-        (when (ipc-say-once #x56490004)
+        (when (and (= (vi-show-slot k) 0) (ipc-say-once #x56490004))
           (ipc-say 1 "vi: a frame of " (udec (gb32 k 4)) "x" (udec (gb32 k 8))
                    " is done; nothing shows it yet (the presenter shows no target of this GPU)")))
       (vi-slot-free k)))

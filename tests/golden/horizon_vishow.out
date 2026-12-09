@@ -1,0 +1,11 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+sm GetServiceHandle nvdrv: 0
+ok: nvmap handle resolved with offset and limit
+sm GetServiceHandle vi:m: 0
+GetDisplayService: 0 handles 20003
+GetRelayService: 0 handles 28004
+ok: presented frame resolves nvmap + offset, stride*bpp pitch, crop, transform, limit
+ok: shown frame increments *vi-shown* without warning
+vi: a frame of 320x240 is done; nothing shows it yet (the presenter shows no target of this GPU)
+ok: unpresented frame still counts shown and frees slot
+[exit 0]

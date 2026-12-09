@@ -127,6 +127,20 @@
 (defparameter *nvh-nfree* 0)
 
 (defun nvh-live-p (h) (declare (type u32 h)) (and (> h 0) (< h nvmap-handles) (= (aref *nvh-alive* h) 1)))
+
+(defun nvh-cpu-addr (h offset)
+  "the guest address of OFFSET in nvmap handle H -> its address, or 0 when not allocated or past the end"
+  (declare (type u32 h offset))
+  (if (and (nvh-live-p h) (= (aref *nvh-alloc* h) 1) (< offset (aref *nvh-size* h)))
+      (wrap 64 (+ (aref *nvh-addr* h) offset))
+      0))
+
+(defun nvh-cpu-limit (h offset)
+  "the bytes left from OFFSET to the end of nvmap handle H, or 0 when not allocated or past the end"
+  (declare (type u32 h offset))
+  (if (and (nvh-live-p h) (= (aref *nvh-alloc* h) 1) (< offset (aref *nvh-size* h)))
+      (- (aref *nvh-size* h) offset)
+      0))
 (defun page-aligned-p (a) (declare (type u64 a)) (= (logand a #xFFF) 0))
 (defun cpu-ok-p (cpu size)
   "guest memory a mapping points at: inside the guest's address space"
