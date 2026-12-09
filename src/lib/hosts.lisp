@@ -159,6 +159,17 @@
           (dotimes (i k) (mem-write 8 (+ name i) (char-code (char (car e) i))))
           (+ k (if (cdr e) #x10000 0))))))
 
+;; byte size of entry INDEX of the host directory named by the LEN bytes at
+;; PATH (listed in the same order as HOST-FILE-DIRENT) -> size in bytes,
+;; or a negative code when past the end or a directory
+(defhost host-file-dirent-size ((path u32) (len u32) (index u32)) s64
+  (let* ((dir (ref-host-string path len))
+         (e (nth index (ref-host-dir-entries dir))))
+    (cond ((null e) host-file-enoent)
+          ((cdr e) -3)
+          (t (let ((data (gethash (concatenate 'string dir "/" (car e)) *ref-host-files*)))
+               (if data (length data) host-file-enoent))))))
+
 ;;; ---- console -----------------------------------------------------------------------
 
 ;; write the LEN guest bytes at EA to the console as text (a title, a path)

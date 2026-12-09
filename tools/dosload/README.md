@@ -211,7 +211,7 @@ The gaps (each is refused, and said once on the console when used):
 - The guest file system: a directory moved to another directory (MS-DOS
   renames a directory in its own folder only); a file's time set to the
   guest's date (the times are the DOS clock's). Host directory entries
-  (`host-file-dirent`): none.
+  (`host-file-dirent`, `host-file-dirent-size`): none.
 - Save states, audio output, the media layer (no FFmpeg), pads and the pad
   script: none.
 - The PS3's disc key and licences, RSX dumps: none.

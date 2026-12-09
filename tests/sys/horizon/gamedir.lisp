@@ -69,3 +69,15 @@
   (romfs-init d *game-dir-len*)
   (format t "root-bin kind ~D, ~D bytes~%" *romfs-kind* *romfs-size*)
   (setq *stage-top* top))
+
+(ref-host-file-put "Z:\\sz/empty.bin" nil)
+(ref-host-file-put "Z:\\sz/four.bin" '(1 2 3 4))
+(ref-host-file-put "Z:\\sz/sub/x" '(9))
+(let* ((top *stage-top*)
+       (p (stage-str "Z:\\sz")))
+  (format t "dirent-size empty ~D four ~D dir ~D oob ~D~%"
+          (host-file-dirent-size p 5 0)
+          (host-file-dirent-size p 5 1)
+          (host-file-dirent-size p 5 2)
+          (host-file-dirent-size p 5 3))
+  (setq *stage-top* top))

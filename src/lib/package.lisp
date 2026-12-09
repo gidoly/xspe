@@ -26,7 +26,7 @@
     #:media-color-grey #:media-color-ycbcr #:media-color-rgb
     #:host-file-open #:host-asset-path #:host-file-size #:host-file-read #:host-file-close #:host-file-create #:host-file-write #:host-write-bytes #:host-arg #:arg-file-load #:arg-path
     ;; pads and the audio sink (hosts.lisp)
-    #:host-pad-state #:pad-map #:audio-put #:host-pad-axes #:host-pointer #:host-key-event #:host-file-dirent #:host-audio-block #:host-audio-period
+    #:host-pad-state #:pad-map #:audio-put #:host-pad-axes #:host-pointer #:host-key-event #:host-file-dirent #:host-file-dirent-size #:host-audio-block #:host-audio-period
     #:*ref-audio-blocks* #:*ref-audio-periods* #:*ref-audio-sum*
     ;; the abstract HID state (hid.lisp)
     #:hid-slots #:hid-axes #:hid-lx #:hid-ly #:hid-rx #:hid-ry #:hid-lt #:hid-rt

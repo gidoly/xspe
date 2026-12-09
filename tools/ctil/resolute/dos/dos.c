@@ -516,6 +516,13 @@ int32_t CTIL_N(host_file_dirent)(uint32_t path, uint32_t len, uint32_t index, ui
 	return -1;
 }
 
+int64_t CTIL_N(host_file_dirent_size)(uint32_t path, uint32_t len, uint32_t index)
+{
+	(void)path, (void)len, (void)index;
+	REFUSE("directory entry sizes (host_file_dirent_size)");
+	return -1;
+}
+
 void CTIL_N(host_write_bytes)(uint32_t ea, uint32_t len)
 {
 	uint32_t i;

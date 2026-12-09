@@ -244,6 +244,8 @@ int64_t CTIL_N(host_file_write)(uint32_t h, uint64_t off, uint32_t ea, uint32_t 
 		}
 		done += chunk;
 	}
+	if (done > 0)
+		dir_cache_bump();
 	return (int64_t)done;
 }
 
@@ -1102,7 +1104,7 @@ int32_t CTIL_N(host_fs_open)(uint32_t path, uint32_t len, uint32_t flags)
 			return fs_error(errno);
 		if (!existed)
 			fs_stamp_parent(p);
-		if (of & O_CREAT)
+		if (of & (O_CREAT | O_TRUNC))
 			dir_cache_bump();
 		if (!existed || (of & O_TRUNC))
 			fs_stamp_fd(fd);
@@ -1187,6 +1189,8 @@ int64_t CTIL_N(host_fs_write)(uint32_t h, uint32_t ea, uint64_t n)
 		done += (uint64_t)k;
 	}
 	fs_stamp_fd(fd);
+	if (done > 0)
+		dir_cache_bump();
 	return (int64_t)done;
 }
 
@@ -1297,17 +1301,60 @@ static uint64_t dir_unix_nsec(const struct stat *st)
 /* entry INDEX of the directory, sorted by name, without . and .. */
 /* entry INDEX of the host directory P, by name in byte order: its name (at
    most MAX bytes) at guest NAME -> its length, | 0x10000 for a directory */
+static int dir_scan(const char *p, size_t plen, struct dir_cache_build *b)
+{
+	char q[4096];
+	const char *sep;
+	struct dirent *e;
+	DIR *d;
+	d = opendir(p);
+	if (!d)
+		return fs_error(errno);
+	sep = (plen > 0u && p[plen - 1u] == '/') ? "" : "/";
+	while ((e = readdir(d)) != NULL) {
+		int is_dir = 0, has_size = 0;
+		uint64_t fsize = 0u;
+		size_t flen;
+		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+			continue;
+#ifdef DT_DIR
+		if (e->d_type != DT_UNKNOWN && e->d_type != DT_LNK) {
+			is_dir = (e->d_type == DT_DIR);
+		} else
+#endif
+		{
+			/* a path cut short would name another entry: not asked about */
+			struct stat est;
+			int m = snprintf(q, sizeof q, "%s%s%s", p, sep, e->d_name);
+			if (m >= 0 && (size_t)m < sizeof q && stat(q, &est) == 0) {
+				is_dir = S_ISDIR(est.st_mode);
+				if (!is_dir && est.st_size >= 0) {
+					has_size = 1;
+					fsize = (uint64_t)est.st_size;
+				}
+			}
+		}
+		flen = strlen(e->d_name);
+		if (!dir_cache_push(b, e->d_name, flen, is_dir, has_size, fsize)) {
+			closedir(d);
+			dir_cache_build_free(b);
+			return FS_EIO;
+		}
+	}
+	closedir(d);
+	dir_cache_sort(b->entries, b->count, b->arena);
+	return 0;
+}
+
 static int32_t dir_entry(const char *p, uint32_t index, uint32_t name, uint32_t max)
 {
-	char q[4096], sbuf[4096];
+	char sbuf[4096];
 	char *hbuf = NULL;
-	const char *sep;
 	size_t plen = strlen(p), out_k = 0u;
 	uint64_t stamp_sec = 0u, stamp_nsec = 0u, gen_snap = 0u;
-	struct dirent *e;
 	struct stat st;
 	int32_t r = FS_ENOENT;
-	DIR *d;
+	int rc;
 	struct dir_cache_build b = {0};
 	if (stat(p, &st) != 0)
 		return fs_error(errno);
@@ -1322,40 +1369,69 @@ static int32_t dir_entry(const char *p, uint32_t index, uint32_t name, uint32_t 
 		free(hbuf);
 		return r;
 	}
-	d = opendir(p);
-	if (!d)
-		return fs_error(errno);
-	sep = (plen > 0u && p[plen - 1u] == '/') ? "" : "/";
-	while ((e = readdir(d)) != NULL) {
-		int is_dir;
-		size_t flen;
-		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
-			continue;
-#ifdef DT_DIR
-		if (e->d_type != DT_UNKNOWN && e->d_type != DT_LNK) {
-			is_dir = (e->d_type == DT_DIR);
-		} else
-#endif
-		{
-			/* a path cut short would name another entry: not asked about */
-			int m = snprintf(q, sizeof q, "%s%s%s", p, sep, e->d_name);
-			is_dir = m >= 0 && (size_t)m < sizeof q && stat(q, &st) == 0 && S_ISDIR(st.st_mode);
-		}
-		flen = strlen(e->d_name);
-		if (!dir_cache_push(&b, e->d_name, flen, is_dir)) {
-			closedir(d);
-			dir_cache_build_free(&b);
-			return FS_EIO;
-		}
-	}
-	closedir(d);
-	dir_cache_sort(b.entries, b.count, b.arena);
+	rc = dir_scan(p, plen, &b);
+	if (rc != 0)
+		return rc;
 	r = dir_cache_store(p, plen, gen_snap, stamp_sec, stamp_nsec, &b, index, max, sbuf, sizeof sbuf, &hbuf,
 			    &out_k);
 	if (out_k > 0u)
 		memcpy(CTIL_N(mem_at)((uint32_t)(name + out_k - 1u)) - (out_k - 1u), hbuf ? hbuf : sbuf, out_k);
 	free(hbuf);
 	return r;
+}
+
+static int64_t dir_entry_size(const char *p, uint32_t index)
+{
+	char q[4096], sbuf[4096];
+	char *hbuf = NULL;
+	const char *sep, *nm;
+	size_t plen = strlen(p), out_k = 0u;
+	uint64_t stamp_sec = 0u, stamp_nsec = 0u, gen_snap = 0u, fsize = 0u;
+	struct stat st;
+	int32_t r = DIR_CACHE_ENOENT;
+	int rc, is_dir = 0, has_size = 0;
+	struct dir_cache_build b = {0};
+	if (stat(p, &st) != 0)
+		return fs_error(errno);
+	if (!S_ISDIR(st.st_mode))
+		return FS_ENOTDIR;
+	stamp_sec = (uint64_t)st.st_mtime;
+	stamp_nsec = dir_unix_nsec(&st);
+	if (!dir_cache_lookup_size(p, plen, stamp_sec, stamp_nsec, index, &is_dir, &has_size, &fsize, sbuf, sizeof sbuf,
+				   &hbuf, &out_k, &r, &gen_snap)) {
+		rc = dir_scan(p, plen, &b);
+		if (rc != 0)
+			return rc;
+		r = dir_cache_store_size(p, plen, gen_snap, stamp_sec, stamp_nsec, &b, index, &is_dir, &has_size,
+					 &fsize, sbuf, sizeof sbuf, &hbuf, &out_k);
+	}
+	if (r < 0) {
+		free(hbuf);
+		return FS_ENOENT;
+	}
+	if (is_dir) {
+		free(hbuf);
+		return FS_EISDIR;
+	}
+	if (has_size) {
+		free(hbuf);
+		return fsize <= (uint64_t)INT64_MAX ? (int64_t)fsize : FS_EIO;
+	}
+	sep = (plen > 0u && p[plen - 1u] == '/') ? "" : "/";
+	nm = hbuf ? hbuf : sbuf;
+	if (out_k >= sizeof q || snprintf(q, sizeof q, "%s%s%.*s", p, sep, (int)out_k, nm) >= (int)sizeof q) {
+		free(hbuf);
+		return FS_EINVAL;
+	}
+	free(hbuf);
+	if (stat(q, &st) != 0)
+		return fs_error(errno);
+	if (S_ISDIR(st.st_mode))
+		return FS_EISDIR;
+	if (st.st_size < 0)
+		return FS_EIO;
+	dir_cache_set_size(p, plen, stamp_sec, stamp_nsec, gen_snap, index, (uint64_t)st.st_size);
+	return (int64_t)st.st_size;
 }
 
 int32_t CTIL_N(host_fs_dirent)(uint32_t path, uint32_t len, uint32_t index, uint32_t name, uint32_t max)
@@ -1373,6 +1449,14 @@ int32_t CTIL_N(host_file_dirent)(uint32_t path, uint32_t len, uint32_t index, ui
 	if (!guest_string(path, len, p, sizeof p))
 		return FS_EINVAL;
 	return dir_entry(p, index, name, max);
+}
+
+int64_t CTIL_N(host_file_dirent_size)(uint32_t path, uint32_t len, uint32_t index)
+{
+	char p[4096];
+	if (!guest_string(path, len, p, sizeof p))
+		return FS_EINVAL;
+	return dir_entry_size(p, index);
 }
 
 int64_t CTIL_N(host_fs_mtime)(uint32_t path, uint32_t len)
@@ -1400,6 +1484,7 @@ int32_t CTIL_N(host_fs_ftruncate)(uint32_t h, uint64_t size)
 	if (ftruncate(fd, (off_t)size) != 0)
 		return fs_error(errno);
 	fs_stamp_fd(fd);
+	dir_cache_bump();
 	return 0;
 }
 

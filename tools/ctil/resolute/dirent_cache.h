@@ -15,12 +15,14 @@
 
 #define DIR_CACHE_SLOTS 64u
 #define DIR_CACHE_ISDIR UINT32_C(0x80000000)
-#define DIR_CACHE_LEN_MASK UINT32_C(0x7fffffff)
+#define DIR_CACHE_HAS_SIZE UINT32_C(0x40000000)
+#define DIR_CACHE_LEN_MASK UINT32_C(0x3fffffff)
 #define DIR_CACHE_ENOENT (-1)
 
 struct dir_cache_entry {
 	uint32_t off;
-	uint32_t flags; /* name_len | (is_dir ? DIR_CACHE_ISDIR : 0) */
+	uint32_t flags; /* name_len | (is_dir ? DIR_CACHE_ISDIR : 0) | (has_size ? DIR_CACHE_HAS_SIZE : 0) */
+	uint64_t size;
 };
 
 struct dir_cache_slot {
@@ -77,7 +79,8 @@ static void dir_cache_build_free(struct dir_cache_build *b)
 	b->arena_cap = 0;
 }
 
-static int dir_cache_push(struct dir_cache_build *b, const char *name, size_t nlen, int is_dir)
+static int dir_cache_push(struct dir_cache_build *b, const char *name, size_t nlen, int is_dir, int has_size,
+			  uint64_t size)
 {
 	size_t need;
 	if (nlen > DIR_CACHE_LEN_MASK || b->count == UINT32_MAX || b->arena_used > SIZE_MAX - nlen - 1u)
@@ -115,7 +118,9 @@ static int dir_cache_push(struct dir_cache_build *b, const char *name, size_t nl
 	memcpy(b->arena + b->arena_used, name, nlen);
 	b->arena[b->arena_used + nlen] = 0;
 	b->entries[b->count].off = (uint32_t)b->arena_used;
-	b->entries[b->count].flags = (uint32_t)nlen | (is_dir ? DIR_CACHE_ISDIR : 0u);
+	b->entries[b->count].flags =
+		(uint32_t)nlen | (is_dir ? DIR_CACHE_ISDIR : 0u) | ((!is_dir && has_size) ? DIR_CACHE_HAS_SIZE : 0u);
+	b->entries[b->count].size = (!is_dir && has_size) ? size : 0u;
 	b->count++;
 	b->arena_used = need;
 	return 1;
@@ -157,6 +162,27 @@ static void dir_cache_sort(struct dir_cache_entry *e, uint32_t n, const char *ar
 	}
 }
 
+static int dir_cache_copy_name(const struct dir_cache_entry *e, const char *arena, size_t k, char *sbuf,
+			       size_t scap, char **hbuf, size_t *out_k)
+{
+	*hbuf = NULL;
+	*out_k = 0;
+	if (k > 0u) {
+		const char *src = arena + e->off;
+		if (k <= scap) {
+			memcpy(sbuf, src, k);
+		} else {
+			char *tmp = (char *)malloc(k);
+			if (!tmp)
+				return 0;
+			memcpy(tmp, src, k);
+			*hbuf = tmp;
+		}
+		*out_k = k;
+	}
+	return 1;
+}
+
 static int32_t dir_cache_extract(const struct dir_cache_entry *entries, uint32_t count, const char *arena,
 				 uint32_t index, uint32_t max, char *sbuf, size_t scap, char **hbuf, size_t *out_k)
 {
@@ -170,20 +196,31 @@ static int32_t dir_cache_extract(const struct dir_cache_entry *entries, uint32_t
 	is_dir = (entries[index].flags & DIR_CACHE_ISDIR) != 0;
 	if (k > max)
 		k = max;
-	if (k > 0u) {
-		const char *src = arena + entries[index].off;
-		if (k <= scap) {
-			memcpy(sbuf, src, k);
-		} else {
-			char *tmp = (char *)malloc(k);
-			if (!tmp)
-				return DIR_CACHE_ENOENT;
-			memcpy(tmp, src, k);
-			*hbuf = tmp;
-		}
-		*out_k = k;
-	}
+	if (!dir_cache_copy_name(&entries[index], arena, k, sbuf, scap, hbuf, out_k))
+		return DIR_CACHE_ENOENT;
 	return (int32_t)k + (is_dir ? 0x10000 : 0);
+}
+
+static int32_t dir_cache_extract_size(const struct dir_cache_entry *entries, uint32_t count, const char *arena,
+				      uint32_t index, int *out_is_dir, int *out_has_size, uint64_t *out_size,
+				      char *sbuf, size_t scap, char **hbuf, size_t *out_k)
+{
+	*hbuf = NULL;
+	*out_k = 0;
+	*out_is_dir = 0;
+	*out_has_size = 0;
+	*out_size = 0;
+	if (index >= count)
+		return DIR_CACHE_ENOENT;
+	*out_is_dir = (entries[index].flags & DIR_CACHE_ISDIR) != 0;
+	*out_has_size = (entries[index].flags & DIR_CACHE_HAS_SIZE) != 0;
+	*out_size = entries[index].size;
+	if (!*out_is_dir && !*out_has_size && sbuf) {
+		size_t k = (size_t)(entries[index].flags & DIR_CACHE_LEN_MASK);
+		if (!dir_cache_copy_name(&entries[index], arena, k, sbuf, scap, hbuf, out_k))
+			return DIR_CACHE_ENOENT;
+	}
+	return 0;
 }
 
 static int dir_cache_find_path(const char *p, size_t plen)
@@ -196,33 +233,76 @@ static int dir_cache_find_path(const char *p, size_t plen)
 	return -1;
 }
 
-static int dir_cache_lookup(const char *p, size_t plen, uint64_t stamp_sec, uint64_t stamp_nsec, uint32_t index,
-			    uint32_t max, char *sbuf, size_t scap, char **hbuf, size_t *out_k, int32_t *out_rc,
-			    uint64_t *gen_out)
+static struct dir_cache_slot *dir_cache_find_valid(const char *p, size_t plen, uint64_t stamp_sec, uint64_t stamp_nsec)
 {
-	int idx;
-	dir_cache_acquire();
-	*gen_out = dir_cache_gen;
-	idx = dir_cache_find_path(p, plen);
+	int idx = dir_cache_find_path(p, plen);
 	if (idx >= 0) {
 		struct dir_cache_slot *s = &dir_cache[idx];
 		if (s->gen == dir_cache_gen && s->stamp_sec == stamp_sec && s->stamp_nsec == stamp_nsec) {
 			s->lru_tick = ++dir_cache_tick;
-			*out_rc = dir_cache_extract(s->entries, s->count, s->arena, index, max, sbuf, scap, hbuf,
-						    out_k);
-			dir_cache_release();
-			return 1;
+			return s;
 		}
+	}
+	return NULL;
+}
+
+static int dir_cache_lookup(const char *p, size_t plen, uint64_t stamp_sec, uint64_t stamp_nsec, uint32_t index,
+			    uint32_t max, char *sbuf, size_t scap, char **hbuf, size_t *out_k, int32_t *out_rc,
+			    uint64_t *gen_out)
+{
+	struct dir_cache_slot *s;
+	dir_cache_acquire();
+	*gen_out = dir_cache_gen;
+	s = dir_cache_find_valid(p, plen, stamp_sec, stamp_nsec);
+	if (s) {
+		*out_rc = dir_cache_extract(s->entries, s->count, s->arena, index, max, sbuf, scap, hbuf, out_k);
+		dir_cache_release();
+		return 1;
 	}
 	dir_cache_release();
 	return 0;
 }
 
-static int32_t dir_cache_store(const char *p, size_t plen, uint64_t gen_snap, uint64_t stamp_sec, uint64_t stamp_nsec,
-			       struct dir_cache_build *b, uint32_t index, uint32_t max, char *sbuf, size_t scap,
-			       char **hbuf, size_t *out_k)
+static int dir_cache_lookup_size(const char *p, size_t plen, uint64_t stamp_sec, uint64_t stamp_nsec, uint32_t index,
+				 int *out_is_dir, int *out_has_size, uint64_t *out_size, char *sbuf, size_t scap,
+				 char **hbuf, size_t *out_k, int32_t *out_rc, uint64_t *gen_out)
 {
-	int32_t rc = dir_cache_extract(b->entries, b->count, b->arena, index, max, sbuf, scap, hbuf, out_k);
+	struct dir_cache_slot *s;
+	dir_cache_acquire();
+	*gen_out = dir_cache_gen;
+	s = dir_cache_find_valid(p, plen, stamp_sec, stamp_nsec);
+	if (s) {
+		*out_rc = dir_cache_extract_size(s->entries, s->count, s->arena, index, out_is_dir, out_has_size,
+						 out_size, sbuf, scap, hbuf, out_k);
+		dir_cache_release();
+		return 1;
+	}
+	dir_cache_release();
+	return 0;
+}
+
+static void dir_cache_set_size(const char *p, size_t plen, uint64_t stamp_sec, uint64_t stamp_nsec, uint64_t gen_snap,
+			       uint32_t index, uint64_t size)
+{
+	struct dir_cache_slot *s;
+	dir_cache_acquire();
+	if (dir_cache_gen == gen_snap) {
+		int idx = dir_cache_find_path(p, plen);
+		if (idx >= 0) {
+			s = &dir_cache[idx];
+			if (s->gen == gen_snap && s->stamp_sec == stamp_sec && s->stamp_nsec == stamp_nsec &&
+			    index < s->count && !(s->entries[index].flags & DIR_CACHE_ISDIR)) {
+				s->entries[index].size = size;
+				s->entries[index].flags |= DIR_CACHE_HAS_SIZE;
+			}
+		}
+	}
+	dir_cache_release();
+}
+
+static void dir_cache_commit(const char *p, size_t plen, uint64_t gen_snap, uint64_t stamp_sec, uint64_t stamp_nsec,
+			     struct dir_cache_build *b)
+{
 	int idx;
 	uint32_t i, vic = 0u;
 	uint64_t min_tick = UINT64_MAX;
@@ -230,7 +310,7 @@ static int32_t dir_cache_store(const char *p, size_t plen, uint64_t gen_snap, ui
 	if (dir_cache_gen != gen_snap) {
 		dir_cache_release();
 		dir_cache_build_free(b);
-		return rc;
+		return;
 	}
 	idx = dir_cache_find_path(p, plen);
 	if (idx >= 0) {
@@ -253,7 +333,7 @@ static int32_t dir_cache_store(const char *p, size_t plen, uint64_t gen_snap, ui
 		if (!pcopy) {
 			dir_cache_release();
 			dir_cache_build_free(b);
-			return rc;
+			return;
 		}
 		memcpy(pcopy, p, plen + 1u);
 		free(s->path);
@@ -276,6 +356,25 @@ static int32_t dir_cache_store(const char *p, size_t plen, uint64_t gen_snap, ui
 		b->arena_cap = 0;
 	}
 	dir_cache_release();
+}
+
+static int32_t dir_cache_store(const char *p, size_t plen, uint64_t gen_snap, uint64_t stamp_sec, uint64_t stamp_nsec,
+			       struct dir_cache_build *b, uint32_t index, uint32_t max, char *sbuf, size_t scap,
+			       char **hbuf, size_t *out_k)
+{
+	int32_t rc = dir_cache_extract(b->entries, b->count, b->arena, index, max, sbuf, scap, hbuf, out_k);
+	dir_cache_commit(p, plen, gen_snap, stamp_sec, stamp_nsec, b);
+	return rc;
+}
+
+static int32_t dir_cache_store_size(const char *p, size_t plen, uint64_t gen_snap, uint64_t stamp_sec,
+				    uint64_t stamp_nsec, struct dir_cache_build *b, uint32_t index, int *out_is_dir,
+				    int *out_has_size, uint64_t *out_size, char *sbuf, size_t scap, char **hbuf,
+				    size_t *out_k)
+{
+	int32_t rc = dir_cache_extract_size(b->entries, b->count, b->arena, index, out_is_dir, out_has_size, out_size,
+					    sbuf, scap, hbuf, out_k);
+	dir_cache_commit(p, plen, gen_snap, stamp_sec, stamp_nsec, b);
 	return rc;
 }
 

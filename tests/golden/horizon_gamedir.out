@@ -16,4 +16,5 @@ fs: the RomFS: made from romfs/, 1 folders, 1 files, 516 bytes
 built kind 2, 1 folders, 1 files, 516 bytes
 fs: the RomFS: romfs.bin, 6 bytes
 root-bin kind 1, 6 bytes
+dirent-size empty 0 four 4 dir -3 oob -1
 [exit 0]

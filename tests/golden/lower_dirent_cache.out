@@ -15,4 +15,12 @@ m1-ren: 5 file 97,116,120,116
 m0-mix: 5 file 48,116,120,116
 m1-mix: 5 dir 100,100,105,114
 m0-end: -1
+sz0: 0
+sz1: 5
+sz2: -3
+sz3: -1
+sz1-hit: 5
+sz0-mut: 3
+sz1-unlinked: -3
+sz2-unlinked: -1
 PASS

@@ -847,9 +847,15 @@ set_tests_properties(lower_ashovf PROPERTIES PASS_REGULAR_EXPRESSION "integer ov
 xspe_lower_test(divovf ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/divovf.lisp)
 # rotates by run-time counts lowered as one rotate (lw_rot), against the evaluator and an unmatched form
 xspe_lower_test(rotate ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/rotate.lisp)
-# host directory entry cache (tools/ctil/resolute/dirent_cache.h, win32.c, unix.c): sorting, nested walks, and mutation invalidation
-xspe_lower_run(lower_dirent_cache direntcache NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/direntcache.lisp)
-set_tests_properties(lower_dirent_cache PROPERTIES ENVIRONMENT "${XSPE_ENV_PREFIX}_FS_ROOT=${CMAKE_CURRENT_BINARY_DIR}/lower/direntfs")
+# host directory entry cache (tools/ctil/resolute/dirent_cache.h, win32.c, unix.c): sorting, nested walks, file sizes, and mutation invalidation
+add_test(NAME lower_dirent_cache
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/direntcache.lisp"
+        -DNAME=direntcache -DARGS=${CMAKE_CURRENT_BINARY_DIR}/lower/direntfs/dev_hdd0/dc
+        -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_dirent_cache.out ${xspe_golden_args} -P ${xspe_tests}/lowcmp.cmake)
+set_tests_properties(lower_dirent_cache PROPERTIES LABELS golden
+    ENVIRONMENT "${XSPE_ENV_PREFIX}_FS_ROOT=${CMAKE_CURRENT_BINARY_DIR}/lower/direntfs")
 # the PS3 machine's lowered tests (its areas are in the build only when it is the machine)
 if(XSPE_MACHINE STREQUAL "ps3")
 xspe_lower_test(loader ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${XSPE_LOADER} ${CMAKE_CURRENT_SOURCE_DIR}/lower/loader.lisp)
