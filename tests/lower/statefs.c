@@ -8,6 +8,15 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#ifdef _WIN32
+#include <direct.h>
+#define statefs_mkdir(p) _mkdir(p)
+#define statefs_setenv(k, v) _putenv_s((k), (v))
+#else
+#define statefs_mkdir(p) mkdir((p), 0777)
+#define statefs_setenv(k, v) setenv((k), (v), 1)
+#endif
+
 #include "unix.h"
 
 #define STATEFS_PATH_EA 0x10000u
@@ -18,10 +27,10 @@ static void statefs_put(const char *root, const char *text)
 {
 	char p[256];
 	FILE *f;
-	mkdir("statefs", 0777);
-	mkdir(root, 0777);
+	statefs_mkdir("statefs");
+	statefs_mkdir(root);
 	snprintf(p, sizeof p, "%s/dev_hdd0", root);
-	mkdir(p, 0777);
+	statefs_mkdir(p);
 	snprintf(p, sizeof p, "%s/dev_hdd0/f.txt", root);
 	f = fopen(p, "wb");
 	if (!f || fputs(text, f) < 0 || fclose(f)) {
@@ -42,8 +51,8 @@ static void statefs_read(int32_t h, const char *what)
 
 static int32_t statefs_load(const char *state, const char *root)
 {
-	setenv(CTIL_ENV("LOAD_STATE"), state, 1);
-	setenv(CTIL_ENV("FS_ROOT"), root, 1);
+	statefs_setenv(CTIL_ENV("LOAD_STATE"), state);
+	statefs_setenv(CTIL_ENV("FS_ROOT"), root);
 	return CTIL_N(host_state_load)();
 }
 
@@ -124,11 +133,11 @@ void CTIL_N(host_test_statefs)(void)
 	uint64_t clock, tb;
 	statefs_put("statefs/a", "AAAA0123");
 	statefs_put("statefs/b", "BBBB4567");
-	setenv(CTIL_ENV("FS_ROOT"), "statefs/a", 1);
+	statefs_setenv(CTIL_ENV("FS_ROOT"), "statefs/a");
 	memcpy(CTIL_N(mem) + STATEFS_PATH_EA, guest, sizeof guest - 1);
 	h = CTIL_N(host_fs_open)(STATEFS_PATH_EA, (uint32_t)(sizeof guest - 1), 0);
 	printf("opened %s under statefs/a: handle %d, at %lld\n", guest, h, (long long)CTIL_N(host_fs_seek)((uint32_t)h, 4, 0));
-	setenv(CTIL_ENV("LOAD_STATE"), "statefs/s4.st", 1);
+	statefs_setenv(CTIL_ENV("LOAD_STATE"), "statefs/s4.st");
 	printf("saved: %d\n", CTIL_N(host_state_save)());
 	statefs_read(h, "under statefs/a, after the save");
 	printf("loaded under statefs/b: %d\n", statefs_load("statefs/s4.st", "statefs/b"));

@@ -1075,6 +1075,46 @@ static void fs_stamp_parent(const char *p)
 	fs_stamp_path(d);
 }
 
+static int fs_open_fd(const char *p, int of)
+{
+	DWORD access = 0, disp = OPEN_EXISTING;
+	HANDLE fh;
+	int fd;
+	switch (of & (_O_RDONLY | _O_WRONLY | _O_RDWR)) {
+	case _O_RDONLY: access = GENERIC_READ; break;
+	case _O_WRONLY: access = GENERIC_WRITE; break;
+	default: access = GENERIC_READ | GENERIC_WRITE; break;
+	}
+	if ((of & (_O_CREAT | _O_EXCL)) == (_O_CREAT | _O_EXCL))
+		disp = CREATE_NEW;
+	else if ((of & (_O_CREAT | _O_TRUNC)) == (_O_CREAT | _O_TRUNC))
+		disp = CREATE_ALWAYS;
+	else if (of & _O_CREAT)
+		disp = OPEN_ALWAYS;
+	else if (of & _O_TRUNC)
+		disp = TRUNCATE_EXISTING;
+	/* share delete so remove()/unlink() works while the guest holds an open handle */
+	fh = CreateFileA(p, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, disp,
+			 FILE_ATTRIBUTE_NORMAL, NULL);
+	if (fh == INVALID_HANDLE_VALUE) {
+		switch (GetLastError()) {
+		case ERROR_FILE_NOT_FOUND:
+		case ERROR_PATH_NOT_FOUND: errno = ENOENT; break;
+		case ERROR_FILE_EXISTS:
+		case ERROR_ALREADY_EXISTS: errno = EEXIST; break;
+		case ERROR_TOO_MANY_OPEN_FILES: errno = EMFILE; break;
+		default: errno = EACCES; break;
+		}
+		return -1;
+	}
+	fd = _open_osfhandle((intptr_t)fh, of);
+	if (fd < 0) {
+		CloseHandle(fh);
+		return -1;
+	}
+	return fd;
+}
+
 int32_t CTIL_N(host_fs_open)(uint32_t path, uint32_t len, uint32_t flags)
 {
 	char g[1024], p[4096];
@@ -1103,7 +1143,7 @@ int32_t CTIL_N(host_fs_open)(uint32_t path, uint32_t len, uint32_t flags)
 		int existed = _stat64(p, &st) == 0;
 		if (existed && ((st.st_mode & _S_IFMT) == _S_IFDIR))
 			return FS_EISDIR;
-		fd = _open(p, of, _S_IREAD | _S_IWRITE);
+		fd = fs_open_fd(p, of);
 		if (fd < 0)
 			return fs_error(errno);
 		if (!existed)
@@ -1870,6 +1910,19 @@ uint32_t CTIL_N(host_fm_open)(uint32_t model) { (void)model; return 0; }
 void CTIL_N(host_fm_write)(uint32_t reg, uint32_t val, uint64_t frame) { (void)reg, (void)val, (void)frame; }
 uint32_t CTIL_N(host_fm_pending)(void) { return 0; }
 
+#define STATE_PAGE 4096u
+
+static int state_put(FILE *f, const void *p, size_t n) { return fwrite(p, 1, n, f) == n ? 0 : -1; }
+static int state_get(FILE *f, void *p, size_t n) { return fread(p, 1, n, f) == n ? 0 : -1; }
+
+extern const struct ctil_state_var CTIL_N(state)[];
+
+static void mem_reset_zero(void)
+{
+	if (CTIL_N(mem))
+		VirtualFree(CTIL_N(mem), (SIZE_T)CTIL_MEM_SIZE, MEM_DECOMMIT);
+}
+
 static const char *state_path(void)
 {
 	const char *p = getenv(CTIL_ENV("LOAD_STATE"));
@@ -1883,12 +1936,246 @@ uint8_t CTIL_N(host_state_given)(void)
 
 int32_t CTIL_N(host_state_save)(void)
 {
-	return -1;
+	const char *path = state_path();
+	const struct ctil_state_var *v;
+	uint32_t n, h, end = 0xFFFFFFFFu;
+	uint32_t pad_digital = 0, pad_axes = 0x80808080u;
+	FILE *f;
+	uint64_t clock_ns, off = 0;
+	int err = 0;
+	if (!path || !CTIL_N(state)[0].name)
+		return -1;
+	f = fopen(path, "wb");
+	if (!f)
+		return -2;
+	setvbuf(f, NULL, _IOFBF, (size_t)1 << 20);
+	clock_ns = guest_clock_ns();
+	err |= state_put(f, "KITSTAT4", 8);
+	err |= state_put(f, &pad_digital, 4);
+	err |= state_put(f, &pad_axes, 4);
+	err |= state_put(f, &clock_ns, 8);
+	for (n = 0, h = 0; h < FS_MAX; h++)
+		n += (uint32_t)fs_fd_used[h];
+	err |= state_put(f, &n, 4);
+	for (h = 0; h < FS_MAX; h++)
+		if (fs_fd_used[h]) {
+			int64_t pos = (int64_t)_lseeki64(fs_fd[h], 0, SEEK_CUR);
+			uint32_t kind = fs_fd_guest[h] ? 1 : 0;
+			const char *name = kind ? fs_fd_guest[h] : fs_fd_path[h];
+			uint32_t len = (uint32_t)strlen(name);
+			err |= state_put(f, &h, 4);
+			err |= state_put(f, &fs_fd_flags[h], 4);
+			err |= state_put(f, &pos, 8);
+			err |= state_put(f, &kind, 4);
+			err |= state_put(f, &len, 4);
+			err |= state_put(f, name, len);
+		}
+	for (n = 0, v = CTIL_N(state); v->name; v++)
+		n++;
+	err |= state_put(f, &n, 4);
+	for (v = CTIL_N(state); v->name; v++) {
+		uint32_t len = (uint32_t)strlen(v->name);
+		uint64_t size = v->size;
+		err |= state_put(f, &len, 4);
+		err |= state_put(f, v->name, len);
+		err |= state_put(f, &size, 8);
+		err |= state_put(f, v->at, v->size);
+	}
+	/* the committed pages that are not all zero */
+	{
+#if CTIL_SOFT_ALIAS
+		uint8_t **soft = __atomic_load_n(&CTIL_N(fmem_soft), __ATOMIC_ACQUIRE);
+#endif
+		while (off < (uint64_t)CTIL_MEM_SIZE) {
+			MEMORY_BASIC_INFORMATION mbi;
+			uint64_t avail, step, stop, page_at;
+			int committed;
+			if (!VirtualQuery(CTIL_N(mem) + off, &mbi, sizeof mbi))
+				break;
+			avail = (uint64_t)((uintptr_t)mbi.BaseAddress + mbi.RegionSize -
+					   (uintptr_t)(CTIL_N(mem) + off));
+			step = avail < (uint64_t)CTIL_MEM_SIZE - off ? avail : (uint64_t)CTIL_MEM_SIZE - off;
+			stop = off + step;
+			committed = (mbi.State == MEM_COMMIT);
+			for (page_at = off; page_at + STATE_PAGE <= stop; page_at += STATE_PAGE) {
+				uint32_t page = (uint32_t)(page_at / STATE_PAGE);
+				const uint64_t *w = NULL;
+				size_t k;
+#if CTIL_SOFT_ALIAS
+				if (soft && soft[page])
+					w = (const uint64_t *)(const void *)soft[page];
+				else
+#endif
+				if (committed)
+					w = (const uint64_t *)(const void *)(CTIL_N(mem) + page_at);
+				if (!w)
+					continue;
+				for (k = 0; k < STATE_PAGE / 8 && !w[k]; k++)
+					;
+				if (k == STATE_PAGE / 8)
+					continue;
+				err |= state_put(f, &page, 4);
+				err |= state_put(f, w, STATE_PAGE);
+			}
+			off = stop;
+		}
+	}
+	err |= state_put(f, &end, 4);
+	if (fclose(f) != 0 || err)
+		return -2;
+	return 0;
 }
 
 int32_t CTIL_N(host_state_load)(void)
 {
-	return state_path() ? -1 : 1;
+	const char *path = state_path();
+	const struct ctil_state_var *v;
+	char magic[8], name[256];
+	uint32_t n, i, h, page, pad_digital = 0, pad_axes = 0x80808080u;
+	uint8_t *saved;
+	size_t at, cap, k;
+	FILE *f;
+	uint64_t clock_ns = 0;
+	if (!path)
+		return 1;
+	if (!CTIL_N(state)[0].name)
+		return -1;
+	f = fopen(path, "rb");
+	if (!f)
+		return -2;
+	setvbuf(f, NULL, _IOFBF, (size_t)1 << 20);
+	if (state_get(f, magic, 8) || memcmp(magic, "KITSTAT", 7))
+		goto bad;
+	if (magic[7] >= '1' && magic[7] <= '3') {
+		fprintf(stderr, "state: %s is a KITSTAT%c state, and this kit loads KITSTAT4 only: before 4 a state held "
+				"none of the thread machinery (its threads, their waits, the clock), so it is not loaded\n",
+			path, magic[7]);
+		goto bad;
+	}
+	if (magic[7] != '4' || state_get(f, &pad_digital, 4) || state_get(f, &pad_axes, 4) ||
+	    state_get(f, &clock_ns, 8) || state_get(f, &n, 4))
+		goto bad;
+	for (h = 0; h < FS_MAX; h++)
+		if (fs_fd_used[h]) {
+			_close(fs_fd[h]);
+			fs_fd_used[h] = 0;
+		}
+	for (i = 0; i < n; i++) {
+		uint32_t flags, len, kind = 0;
+		int64_t pos;
+		char saved_name[1024], p[4096];
+		int of, fd;
+		if (state_get(f, &h, 4) || state_get(f, &flags, 4) || state_get(f, &pos, 8) ||
+		    state_get(f, &kind, 4) || state_get(f, &len, 4) || h >= FS_MAX || kind > 1 ||
+		    len >= sizeof saved_name || state_get(f, saved_name, len))
+			goto bad;
+		saved_name[len] = 0;
+		if (kind ? !fs_host_path(saved_name, p, sizeof p) : snprintf(p, sizeof p, "%s", saved_name) < 0) {
+			fprintf(stderr, "state: cannot reopen %s: its host path does not fit in %zu bytes\n", saved_name,
+				sizeof p);
+			continue;
+		}
+		of = _O_BINARY | ((flags & 3u) == 0 ? _O_RDONLY : (flags & 3u) == 1 ? _O_WRONLY : _O_RDWR);
+		if (flags & 02000u)
+			of |= _O_APPEND;
+		fd = fs_open_fd(p, of);
+		if (fd < 0) {
+			if (kind)
+				fprintf(stderr, "state: cannot reopen %s, saved as the guest's %s: %s\n", p, saved_name,
+					strerror(errno));
+			else
+				fprintf(stderr, "state: cannot reopen %s, saved as that host path: %s\n", p, strerror(errno));
+			continue;
+		}
+		_lseeki64(fd, pos, SEEK_SET);
+		fs_fd[h] = fd;
+		fs_fd_used[h] = 1;
+		fs_fd_flags[h] = flags;
+		free(fs_fd_path[h]);
+		fs_fd_path[h] = win32_strdup(p);
+		free(fs_fd_guest[h]);
+		fs_fd_guest[h] = kind ? win32_strdup(saved_name) : NULL;
+	}
+	/* the globals: read and checked before anything changes */
+	if (state_get(f, &n, 4))
+		goto bad;
+	saved = NULL;
+	at = cap = 0;
+	for (i = 0; i < n; i++) {
+		uint32_t len;
+		uint64_t size;
+		if (state_get(f, &len, 4) || len >= sizeof name || state_get(f, name, len) || state_get(f, &size, 8))
+			goto bad_saved;
+		name[len] = 0;
+		if (cap < at + len + 1 + 8 + size) {
+			uint8_t *grown;
+			cap = (at + len + 1 + 8 + size) * 2;
+			grown = (uint8_t *)realloc(saved, cap);
+			if (!grown)
+				goto bad_saved;
+			saved = grown;
+		}
+		memcpy(saved + at, name, len + 1);
+		memcpy(saved + at + len + 1, &size, 8);
+		if (state_get(f, saved + at + len + 1 + 8, size))
+			goto bad_saved;
+		for (v = CTIL_N(state); v->name && strcmp(v->name, name); v++)
+			;
+		if (v->name && v->size != size) {
+			fprintf(stderr, "state: %s has %" PRIu64 " bytes, this build %zu: not this machine's\n", name, size,
+				v->size);
+			goto bad_saved;
+		}
+		at += len + 1 + 8 + size;
+	}
+	for (v = CTIL_N(state); v->name; v++) {
+		for (k = 0; k < at; ) {
+			size_t len = strlen((char *)saved + k);
+			uint64_t size;
+			memcpy(&size, saved + k + len + 1, 8);
+			if (!strcmp((char *)saved + k, v->name))
+				break;
+			k += len + 1 + 8 + size;
+		}
+		if (k < at)
+			memcpy(v->at, saved + k + strlen(v->name) + 1 + 8, v->size);
+		else
+			fprintf(stderr, "state: %s is not in the file: it keeps its value\n", v->name);
+	}
+	for (k = 0; k < at; ) {
+		size_t len = strlen((char *)saved + k);
+		uint64_t size;
+		memcpy(&size, saved + k + len + 1, 8);
+		for (v = CTIL_N(state); v->name && strcmp(v->name, (char *)saved + k); v++)
+			;
+		if (!v->name)
+			fprintf(stderr, "state: %s is not in this build: dropped\n", (char *)saved + k);
+		k += len + 1 + 8 + size;
+	}
+	free(saved);
+	/* guest memory: a fresh zero mapping, then the saved pages */
+	mem_reset_zero();
+	for (;;) {
+		/* the globals are in: a short file now leaves a machine that cannot go on */
+		if (state_get(f, &page, 4))
+			CTIL_N(trap)("the state file ends early", "CTIL_N(host_state_load)");
+		if (page == 0xFFFFFFFFu)
+			break;
+		if (page >= CTIL_MEM_SIZE / STATE_PAGE)
+			CTIL_N(trap)("the state file ends early", "CTIL_N(host_state_load)");
+		mem_ensure_committed(CTIL_N(mem) + (size_t)page * STATE_PAGE, STATE_PAGE);
+		if (state_get(f, CTIL_N(mem) + (size_t)page * STATE_PAGE, STATE_PAGE))
+			CTIL_N(trap)("the state file ends early", "CTIL_N(host_state_load)");
+	}
+	fclose(f);
+	guest_clock_shift_ns = (int64_t)(clock_ns - mono_ns());
+	control_path[0] = 0;
+	return 0;
+bad_saved:
+	free(saved);
+bad:
+	fclose(f);
+	return -3;
 }
 
 /* ---- recompiler code cache & linking ---- */
