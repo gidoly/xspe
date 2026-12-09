@@ -122,6 +122,9 @@
 ;;; ---- the state of the sites and of the threads in a hook --------------------------------------------------
 
 (defconstant hook-site-max 1024)
+(defconstant +hook-call-ret+ (+ +hook-trap+ hook-site-max 1))
+(defconstant +hook-call-max+ 4)
+(defconstant +hook-depth-max+ 8)
 
 (declaim (type (unsigned-byte 32) *hook-sites* *hook-site* *hook-resumed* *hook-woke* *hook-pc-set*)
          (type (simple-array (unsigned-byte 64) (1024)) *hook-site-addr*)
@@ -150,6 +153,13 @@
 (defun hook-tramp-at (site)
   (declare (type (unsigned-byte 32) site))
   (+ +hook-base+ (* 32 (+ site 1))))
+
+(declaim (notinline hook-call-guest))
+(defun hook-call-guest (fn a0 a1 a2 a3)
+  "call guest A64 function FN(A0, A1, A2, A3) synchronously inside a hook -> 1 if returned, 0 otherwise;
+   dispatch.lisp defines this again with A64 state save/restore"
+  (declare (type (unsigned-byte 64) fn a0 a1 a2 a3) (ignorable fn a0 a1 a2 a3))
+  0)
 
 ;;; ---- a body's helpers --------------------------------------------------------------------------------------
 

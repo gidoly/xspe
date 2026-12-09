@@ -87,10 +87,10 @@
     #:nvn-cmd-set-rasterizer-discard #:nvn-cmd-set-render-targets
     ;; programs (prog.lisp)
     #:nvn-program-initialize #:nvn-program-finalize #:nvn-program-set-shaders #:nvn-cmd-bind-program
-    ;; draws, clears and compute dispatch (draw.lisp)
+    ;; draws, clears and compute dispatch (draw.lisp, cmdwork.lisp)
     #:nvn-cmd-draw-arrays #:nvn-cmd-draw-arrays-instanced
     #:nvn-cmd-draw-elements #:nvn-cmd-draw-elements-base-vertex #:nvn-cmd-draw-elements-instanced
-    #:nvn-cmd-clear-color #:nvn-cmd-clear-depth-stencil #:nvn-cmd-dispatch-compute
+    #:nvn-cmd-clear-color #:nvn-cmd-clear-depth-stencil #:nvn-cmd-clear-texture #:nvn-cmd-dispatch-compute
     ;; copies and updates (copy.lisp)
     #:nvn-cmd-copy-buffer-to-buffer #:nvn-cmd-copy-buffer-to-texture
     #:nvn-cmd-copy-texture-to-buffer #:nvn-cmd-copy-texture-to-texture

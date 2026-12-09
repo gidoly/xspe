@@ -85,3 +85,8 @@ xspe_eval_test(nx_nvn_pool ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} 
 # the program builder, program and queue calls (src/sys/nx/nvn/progqueue.lisp)
 xspe_eval_test(nx_nvn_pq ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_SM53_GM20B}
     ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvnpq.lisp)
+# NVNcommandBuffer out-of-memory callbacks through guest A64 code (src/sys/nx/nvn/emit.lisp,
+# src/sys/horizon/nn/dispatch.lisp)
+xspe_eval_test(nx_nvn_cbmem ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_SM53_GM20B}
+    ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvnhelp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nvncbmem.lisp)

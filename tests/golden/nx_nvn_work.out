@@ -18,6 +18,10 @@ ok begin transform feedback: output, write pointer 3: (1 0)
 ok pause, resume, end: (0 1 0)
 ok copy commands: 85
 ok downsample: the whole texture: (16843009 16843025 16843041 16843057 16843073 16843089 16843105 16843121)
+nvn: ClearTexture cannot clear colour targets of this format: not run
+ok clear texture: event count and slice addresses: (4 T T T)
+ok clear texture: rect, mask and UI values: (4 2 16 8 15 T T 5 17 34 51 68)
+ok clear texture: MME shadow RAM restored RT and clear colour: (T 128 64 213 1 8388608 17 68)
 lookups: 39 names, 0 give 0
 nvn: an indirect draw or dispatch needs a macro of the macro unit: not run
 nvn: DrawTransformFeedback needs a macro of the macro unit: not run
@@ -25,5 +29,4 @@ nvn: a mesh draw is work of the Switch 2's GPU: not run
 nvn: push constants are work of the Switch 2's GPU: not run
 nvn: DLSS is work of the Switch 2's GPU: not run
 nvn: the acceleration structures are for ray tracing, which is not described: not run
-nvn: ClearTexture needs the texture's format packed: not run
 [exit 0]

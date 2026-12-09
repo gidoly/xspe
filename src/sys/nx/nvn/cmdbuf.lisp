@@ -35,8 +35,19 @@
   nil)
 
 (defun nvn-cmd-add-control-memory (cb memory size)
-  "attach control memory [memory, +size) to CB"
+  "attach control memory [memory, +size) to CB; while recording, links previous buffer via a jump record"
   (declare (type (unsigned-byte 64) cb memory size))
+  (when (= (nr32 (+ cb +cb-recording+)) 1)
+    (let ((old-cur (nr64 (+ cb +cb-ctl-cur+)))
+          (old-end (nr64 (+ cb +cb-ctl-end+)))
+          (begin (nr64 (+ cb +cb-ctl-begin+))))
+      (declare (type (unsigned-byte 64) old-cur old-end begin))
+      (cond ((and (/= old-cur 0) (<= (+ old-cur 16) old-end))
+             (nw32 old-cur +nvn-ctl-jump+)
+             (nw32 (+ old-cur 4) 0)
+             (nw64 (+ old-cur 8) memory))
+            ((= old-cur begin)
+             (nw64 (+ cb +cb-ctl-begin+) memory)))))
   (nw64 (+ cb +cb-ctl-base+) memory)
   (nw64 (+ cb +cb-ctl-cur+) memory)
   (nw64 (+ cb +cb-ctl-end+) (+ memory size))

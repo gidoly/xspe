@@ -16,6 +16,6 @@
     ;; a body's helpers (hook.lisp)
     #:hook-tag #:hook-block #:hook-block-resume #:hook-resumed #:hook-woke #:hook-retry #:hook-original
     ;; the install, dynamic resolution and counts (dispatch.lisp)
-    #:hook-install #:hook-trap #:hook-resolve-stub #:hook-lookup-trace #:+hook-entries+ #:*hook-sites* #:*hook-site-addr*
+    #:hook-install #:hook-trap #:hook-call-guest #:hook-resolve-stub #:hook-lookup-trace #:+hook-entries+ #:*hook-sites* #:*hook-site-addr*
     #:*hook-site-entry* #:*hook-calls* #:*hook-missed* #:*hook-undescribed* #:*hook-aliases*
     #:*hook-no-original* #:*hook-full* #:hook-say-name))

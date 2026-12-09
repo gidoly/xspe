@@ -194,9 +194,11 @@
                      (progn (when (nvn-refuse 8)
                               (say 0 "nvn: CallCommands nesting exceeded " (udec +nvn-call-stack-max+) ": call skipped"))
                             (setq cur (+ cur 16))))))
+              ((= tag +nvn-ctl-jump+)
+               (setq cur (nr64 (+ cur 8))))
               (t
                (when (nvn-refuse 9)
-                 (say 0 "nvn: unknown control record tag " (udec tag) " (expected 0, 1 or 2): ending stream"))
+                 (say 0 "nvn: unknown control record tag " (udec tag) " (expected 0, 1, 2 or 3): ending stream"))
                (setq cur 0)))))
     n))
 

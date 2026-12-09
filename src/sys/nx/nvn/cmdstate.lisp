@@ -225,7 +225,7 @@
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) bit on))
   (let ((w (nr32 (+ cb +cb-callback-on+))))
     (declare (type (unsigned-byte 32) w))
-    (nw32 (+ cb +cb-callback-on+) (if (= on 1) (logior w (ash 1 bit)) (logand w (lognot (ash 1 bit))))))
+    (nw32 (+ cb +cb-callback-on+) (if (/= (logand on #xFF) 0) (logior w (ash 1 bit)) (logand w (lognot (ash 1 bit))))))
   nil)
 
 ;;; ---- the hooks ------------------------------------------------------------------------------------------------

@@ -1,0 +1,228 @@
+;;;; nvncbmem.lisp - end-to-end A64 callback test for NVNcommandBuffer out-of-memory callbacks.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Verifies synchronous A64 callback invocation via hook-call-guest:
+;;;;   - OUT_OF_COMMAND_MEMORY (event 0, minSize max(need, 0x200)), multi-word packet atomicity,
+;;;;   - OUT_OF_CONTROL_MEMORY (event 1, minSize 0x100) and control buffer jump-link chaining,
+;;;;   - A64 register/SIMD/NZCV/SP preservation across guest callback execution,
+;;;;   - callback enable switches and zero-growth infinite-loop guard.
+
+(in-package :sys.nx.nvn)
+
+(defun put-name (at s)
+  (dotimes (i (length s)) (nw8 (+ at i) (char-code (char s i))))
+  (nw8 (+ at (length s)) 0)
+  at)
+
+(defun lookup (name)
+  (nvn-device-get-proc-address 0 (put-name (+ +t-obj-base+ #xF000) name)))
+
+;; minimal A64 instruction encoders for the guest callback and caller
+(defun asm-stp-pre (rt1 rt2 rn off) (logior #xA9800000 (ash (logand (ash off -3) #x7F) 15) (ash rt2 10) (ash rn 5) rt1))
+(defun asm-ldp-post (rt1 rt2 rn off) (logior #xA8C00000 (ash (logand (ash off -3) #x7F) 15) (ash rt2 10) (ash rn 5) rt1))
+(defun asm-stp (rt1 rt2 rn off) (logior #xA9000000 (ash (logand (ash off -3) #x7F) 15) (ash rt2 10) (ash rn 5) rt1))
+(defun asm-ldp (rt1 rt2 rn off) (logior #xA9400000 (ash (logand (ash off -3) #x7F) 15) (ash rt2 10) (ash rn 5) rt1))
+(defun asm-mov (xd xm) (logior #xAA0003E0 (ash xm 16) xd))
+(defun asm-movz (xd imm16) (logior #xD2800000 (ash (logand imm16 #xFFFF) 5) xd))
+(defun asm-add-imm (xd xn imm12) (logior #x91000000 (ash (logand imm12 #xFFF) 10) (ash xn 5) xd))
+(defun asm-ldr (xt xn off) (logior #xF9400000 (ash (ash off -3) 10) (ash xn 5) xt))
+(defun asm-str (xt xn off) (logior #xF9000000 (ash (ash off -3) 10) (ash xn 5) xt))
+(defun asm-fmov-d-x (dd xn) (logior #x9E670000 (ash xn 5) dd))
+(defun asm-cbz (xt words) (logior #xB4000000 (ash (logand words #x7FFFF) 5) xt))
+(defun asm-cbnz (xt words) (logior #xB5000000 (ash (logand words #x7FFFF) 5) xt))
+(defun asm-b (words) (logior #x14000000 (logand words #x3FFFFFF)))
+(defun asm-blr (xn) (logior #xD63F0000 (ash xn 5)))
+(defun asm-ret () #xD65F03C0)
+(defun asm-brk () #xD4200000)
+
+(defun emit-code (at words)
+  (loop for w in words for i from 0 do (nw32 (+ at (* 4 i)) w))
+  at)
+
+(defun run-guest-hook (cpu fn a0 a1 a2 a3)
+  "execute a BLR X16 -> RET -> BRK guest snippet invoking FN(A0..A3) via real SVC dispatch"
+  (let ((caller (+ +t-obj-base+ #x8200)))
+    (emit-code caller (list (asm-blr 16) (asm-brk)))
+    (setf (aref (a64-x cpu) 0) a0
+          (aref (a64-x cpu) 1) a1
+          (aref (a64-x cpu) 2) a2
+          (aref (a64-x cpu) 3) a3
+          (aref (a64-x cpu) 16) fn
+          (a64-pc cpu) caller
+          (a64-npc cpu) caller
+          (a64-exc cpu) +exc-none+)
+    (loop for step from 0 below 64 do
+      (sys.horizon.kernel:os-run cpu 100000)
+      (cond ((= (a64-exc cpu) +exc-breakpoint+) (return t))
+            ((= (a64-exc cpu) +exc-syscall+)
+             (let* ((pc (a64-pc cpu))
+                    (n (ldb (byte 16 5) (nr32 pc))))
+               (setf (a64-exc cpu) +exc-none+ (a64-pc cpu) (wrap 64 (+ pc 4)))
+               (when (/= (sys.horizon.kernel:hook-trap cpu n) 0) (return nil))))
+            (t (return nil))))))
+
+(t-reset)
+(let* ((base (t-setup-basic))
+       (mp (second base))
+       (q (third base))
+       (cb (fourth base))
+       (data (+ +t-obj-base+ #x2000))
+       (rgba (+ +t-obj-base+ #x2200))
+       (handles (+ +t-obj-base+ #x2300))
+       (fn (+ +t-obj-base+ #x8000))
+       (stub-add-cmd (lookup "nvnCommandBufferAddCommandMemory"))
+       (stub-add-ctl (lookup "nvnCommandBufferAddControlMemory"))
+       (stub-clear (lookup "nvnCommandBufferClearColor"))
+       (stub-barrier (lookup "nvnCommandBufferBarrier"))
+       (stub-set-cb (lookup "nvnCommandBufferSetMemoryCallback"))
+       (stub-set-data (lookup "nvnCommandBufferSetMemoryCallbackData"))
+       (stub-cb-on (lookup "nvnCommandBufferSetCommandMemoryCallbackEnabled"))
+       (cpu (aref sys.horizon.kernel:*k-cpu* sched:*thr-current*)))
+  ;; Guest callback layout at DATA:
+  ;;   0x00 count, 0x08 last_event, 0x10 last_min_size, 0x18 last_cb,
+  ;;   0x20 stub_add_cmd, 0x28 stub_add_ctl, 0x30 pool, 0x38 cmd_off, 0x40 cmd_size,
+  ;;   0x48 ctl_mem, 0x50 ctl_size, 0x58 last_data
+  (emit-code fn
+             (list
+               ;; 0: prologue & save caller-args
+               (asm-stp-pre 29 30 31 -32)
+               (asm-stp 19 20 31 16)
+               (asm-mov 19 0)
+               (asm-mov 20 3)
+               ;; 4: record count++, event, min_size, cb, data
+               (asm-ldr 9 20 0)
+               (asm-add-imm 9 9 1)
+               (asm-str 9 20 0)
+               (asm-str 1 20 #x08)
+               (asm-str 2 20 #x10)
+               (asm-str 0 20 #x18)
+               (asm-str 3 20 #x58)
+               ;; 11: clobber scratch X9 and D0 to verify caller register restore
+               (asm-movz 9 #xBEEF)
+               (asm-fmov-d-x 0 9)
+               ;; 13: if event != 0 -> branch +9 to ctl branch (insn 22)
+               (asm-cbnz 1 9)
+               ;; 14: cmd branch
+               (asm-ldr 16 20 #x20)
+               (asm-ldr 1 20 #x30)
+               (asm-ldr 2 20 #x38)
+               (asm-ldr 3 20 #x40)
+               (asm-cbz 3 9)         ; -> 27 (done)
+               (asm-mov 0 19)
+               (asm-blr 16)
+               (asm-b 6)             ; -> 27 (done)
+               ;; 22: ctl branch
+               (asm-ldr 16 20 #x28)
+               (asm-ldr 1 20 #x48)
+               (asm-ldr 2 20 #x50)
+               (asm-cbz 2 2)         ; -> 27 (done)
+               (asm-mov 0 19)
+               (asm-blr 16)
+               ;; 27: done
+               (asm-ldp 19 20 31 16)
+               (asm-ldp-post 29 30 31 32)
+               (asm-ret)))
+  (dotimes (i 12) (nw64 (+ data (* 8 i)) 0))
+  (nw64 (+ data #x20) stub-add-cmd)
+  (nw64 (+ data #x28) stub-add-ctl)
+  (nw64 (+ data #x30) mp)
+  (nw64 (+ data #x38) #x20000)
+  (nw64 (+ data #x40) #x400)
+  (nw64 (+ data #x48) (+ +t-ctl-mem+ #x1000))
+  (nw64 (+ data #x50) #x400)
+
+  (nw32 rgba #x11111111)
+  (nw32 (+ rgba 4) #x22222222)
+  (nw32 (+ rgba 8) #x33333333)
+  (nw32 (+ rgba 12) #x44444444)
+
+  ;; 1. OUT_OF_COMMAND_MEMORY: 8 bytes free -> ClearColor (5-word inc packet + clear) triggers pre-flight grow
+  (setf (aref (a64-x cpu) 31) (+ +t-pool-mem+ #x3F000))
+  (run-guest-hook cpu stub-set-cb cb fn 0 0)
+  (run-guest-hook cpu stub-set-data cb data 0 0)
+  (nvn-cmd-add-command-memory cb mp #x10000 8)
+  (nvn-cmd-add-control-memory cb +t-ctl-mem+ #x80)
+  (nvn-cmd-begin-recording cb)
+  (setf (aref (a64-x cpu) 9) #xCAFEBABEDEADBEEF
+        (aref (a64-x cpu) 19) #x1122334455667788
+        (aref (a64-v cpu) 0) #x0123456789ABCDEF0123456789ABCDEF
+        (a64-nzcv cpu) #xA)
+  (let ((ok (run-guest-hook cpu stub-clear cb 0 rgba #xF)))
+    (t-check "cbmem cmd: returned, preserved X9/X19/V0/NZCV/SP"
+             (list ok
+                   (= (aref (a64-x cpu) 9) #xCAFEBABEDEADBEEF)
+                   (= (aref (a64-x cpu) 19) #x1122334455667788)
+                   (= (aref (a64-v cpu) 0) #x0123456789ABCDEF0123456789ABCDEF)
+                   (a64-nzcv cpu)
+                   (= (aref (a64-x cpu) 31) (+ +t-pool-mem+ #x3F000)))
+             '(t t t t #xA t)))
+  (t-check "cbmem cmd: event 0 args & contiguous new segment"
+           (list (nr64 data) (nr64 (+ data #x08)) (nr64 (+ data #x10))
+                 (= (nr64 (+ data #x18)) cb) (= (nr64 (+ data #x58)) data)
+                 (> (nvn-cmd-get-command-memory-used cb) 0)
+                 (= (nr32 (+ +t-pool-mem+ #x10000)) 0)
+                 (= *nvn-refused* 0))
+           '(1 0 #x200 t t t t t))
+  (nw64 handles (nvn-cmd-end-recording cb))
+  (nvn-queue-submit-commands q 1 handles)
+  (nvn-queue-finish q)
+  (let ((ch (nr32 (+ q +q-channel+))))
+    (t-check "cbmem cmd: GPU saw intact clear packet"
+             (list (mx-r3d ch (mxr :3d set-color-clear-value 0))
+                   (mx-r3d ch (mxr :3d set-color-clear-value 3)))
+             '(#x11111111 #x44444444)))
+
+  ;; 2. OUT_OF_CONTROL_MEMORY: 32-byte control buffer chains to ctl2 via +nvn-ctl-jump+
+  (nw64 data 0)
+  (nw32 (+ rgba #x10) #xAAAABBBB)
+  (nw32 (+ rgba #x14) #x22222222)
+  (nw32 (+ rgba #x18) #x33333333)
+  (nw32 (+ rgba #x1C) #x44444444)
+  (nw32 (+ rgba #x20) #x55555555)
+  (nw32 (+ rgba #x24) #x66666666)
+  (nw32 (+ rgba #x28) #xCCCCDDDD)
+  (nw32 (+ rgba #x2C) #x88888888)
+  (nvn-cmd-add-command-memory cb mp #x12000 #x400)
+  (nvn-cmd-add-control-memory cb (+ +t-ctl-mem+ #x200) 32)
+  (nvn-cmd-begin-recording cb)
+  (run-guest-hook cpu stub-clear cb 0 (+ rgba #x10) #x1)
+  ;; flushes segment 1 into ctl1 (16 bytes used, 16 reserved left)
+  (run-guest-hook cpu stub-add-cmd cb mp #x24000 #x400)
+  (run-guest-hook cpu stub-clear cb 0 (+ rgba #x20) #x4)
+  ;; flushes segment 2 -> ctl1 needs 32 -> triggers event 1 -> jumps to ctl2!
+  (run-guest-hook cpu stub-add-cmd cb mp #x28000 #x400)
+  (t-check "cbmem ctl: event 1 minSize 0x100 and jump written"
+           (list (nr64 data) (nr64 (+ data #x08)) (nr64 (+ data #x10))
+                 (nr32 (+ +t-ctl-mem+ #x210))
+                 (= (nr64 (+ +t-ctl-mem+ #x218)) (+ +t-ctl-mem+ #x1000))
+                 (= *nvn-refused* 0))
+           '(1 1 #x100 3 t t))
+  (nw64 handles (nvn-cmd-end-recording cb))
+  (nvn-queue-submit-commands q 1 handles)
+  (nvn-queue-finish q)
+  (let ((ch (nr32 (+ q +q-channel+))))
+    (t-check "cbmem ctl: both linked segments executed"
+             (list isa.sm53::*mx-clears*
+                   (mx-r3d ch (mxr :3d set-color-clear-value 0))
+                   (mx-r3d ch (mxr :3d set-color-clear-value 2)))
+             '(3 #x55555555 #xCCCCDDDD)))
+
+  ;; 3. Disabled callback + zero-growth infinite loop guard
+  (nw64 data 0)
+  (nvn-cmd-add-command-memory cb mp #x2C000 0)
+  (run-guest-hook cpu stub-cb-on cb 0 0 0)
+  (run-guest-hook cpu stub-barrier cb +nvn-barrier-inv-zcull+ 0 0)
+  (t-check "cbmem disabled: callback skipped and refused once"
+           (list (nr64 data) (> *nvn-refused* 0))
+           '(0 t))
+  (nw64 (+ data #x40) 0)
+  (run-guest-hook cpu stub-cb-on cb 1 0 0)
+  (run-guest-hook cpu stub-barrier cb +nvn-barrier-inv-zcull+ 0 0)
+  (t-check "cbmem zero-growth: invoked once without hang"
+           (list (nr64 data) (> *nvn-refused* 1))
+           '(1 t))
+
+  (nvn-cmd-finalize cb)
+  (nvn-queue-finalize q)
+  (nvn-memory-pool-finalize mp)
+  (nvn-device-finalize (first base)))

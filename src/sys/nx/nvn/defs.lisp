@@ -337,6 +337,8 @@
 (defparameter *nvn-now* 0)
 (declaim (type (unsigned-byte 32) *nvn-debug-domain*))
 (defparameter *nvn-debug-domain* 0)   ; the next ID of nvnDeviceGenerateDebugDomainId (debug.lisp)
+(declaim (type (unsigned-byte 32) *nvn-cb-active*))
+(defparameter *nvn-cb-active* 0)     ; active memory callback event mask (bit 0 cmd, bit 1 ctl)
 (declaim (type (unsigned-byte 32) *nvn-banks-started*))
 (defparameter *nvn-banks-started* 0)  ; 1: the driver's constant banks have their first contents (bank.lisp)
 (declaim (type (unsigned-byte 64) *nvn-device*))
@@ -380,7 +382,7 @@
   "reset NVN HLE state (for tests and machine boot)"
   (setq *nvn-gva-next* +nvn-gva-base+ *nvn-scratch-next* 0 *nvn-scratch-mapped* 0
         *nvn-refused* 0 *nvn-words-written* 0 *nvn-submits* 0 *nvn-said* 0 *nvn-said-hi* 0 *nvn-now* 0
-        *nvn-device* 0 *nvn-debug-domain* 0 *nvn-banks-started* 0)
+        *nvn-device* 0 *nvn-debug-domain* 0 *nvn-cb-active* 0 *nvn-banks-started* 0)
   nil)
 
 ;;; ---- NVN format -> Maxwell color/depth/vertex format codes (nvn_tic_format.inc, [SCARLETNX]) ---------------
@@ -431,8 +433,24 @@
     (#x3E #xD2) ; RGB10A2UI
     (#x3F #xE0) ; R11G11B10F
     (#x6D #xF9) ; RGBX8
+    (#x6E #xD7) ; RGBX8SN
+    (#x6F #xD9) ; RGBX8UI
+    (#x70 #xD8) ; RGBX8I
     (#x71 #xCE) ; RGBX16F
+    (#x72 #xC6) ; RGBX16
+    (#x73 #xC7) ; RGBX16SN
+    (#x74 #xC9) ; RGBX16UI
+    (#x75 #xC8) ; RGBX16I
     (#x76 #xC3) ; RGBX32F
+    (#x77 #xC5) ; RGBX32UI
+    (#x78 #xC4) ; RGBX32I
+    (#x95 #xE8) ; BGR565
+    (#x96 #xF8) ; BGR5
+    (#x97 #xE9) ; BGR5A1
+    (#x99 #xE6) ; BGRX8
+    (#x9A #xCF) ; BGRA8
+    (#x9B #xE7) ; BGRX8_SRGB
+    (#x9C #xD0) ; BGRA8_SRGB
     (otherwise 0)))
 
 (defun nvn-fmt-zeta (fmt)
@@ -452,8 +470,9 @@
   (declare (type (unsigned-byte 32) fmt))
   (case fmt
     ((#x01 #x02 #x03 #x04 #x31) 1)
-    ((#x05 #x06 #x07 #x08 #x09 #x0D #x0E #x0F #x10 #x32) 2)
-    ((#x0A #x0B #x0C #x11 #x12 #x13 #x14 #x15 #x25 #x26 #x27 #x28 #x33 #x34 #x35 #x37 #x38 #x3D #x3E #x3F #x6D) 4)
-    ((#x16 #x17 #x18 #x29 #x2A #x2B #x2C #x2D #x36 #x71) 8)
-    ((#x2E #x2F #x30 #x76) 16)
+    ((#x05 #x06 #x07 #x08 #x09 #x0D #x0E #x0F #x10 #x32 #x39 #x3A #x3B #x3C #x95 #x96 #x97 #x98) 2)
+    ((#x0A #x0B #x0C #x11 #x12 #x13 #x14 #x15 #x25 #x26 #x27 #x28 #x33 #x34 #x35 #x37 #x38 #x3D #x3E #x3F
+      #x6D #x6E #x6F #x70 #x99 #x9A #x9B #x9C) 4)
+    ((#x16 #x17 #x18 #x29 #x2A #x2B #x2C #x2D #x36 #x71 #x72 #x73 #x74 #x75) 8)
+    ((#x2E #x2F #x30 #x76 #x77 #x78) 16)
     (otherwise 4)))

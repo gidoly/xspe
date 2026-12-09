@@ -20,32 +20,73 @@
 (defconstant +nvn-ctl-end+ 0)
 (defconstant +nvn-ctl-seg+ 1)
 (defconstant +nvn-ctl-call+ 2)
+(defconstant +nvn-ctl-jump+ 3)
+
+(defconstant +nvn-mem-event-cmd+ 0)
+(defconstant +nvn-mem-event-ctl+ 1)
+(defconstant +nvn-cmd-ask-min+ #x200)
+(defconstant +nvn-ctl-ask-min+ #x100)
+
+(defun nvn-cb-free (cb event)
+  "free bytes remaining in CB's command (EVENT 0) or control (EVENT 1) memory"
+  (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) event))
+  (let ((cur (nr64 (+ cb (if (= event +nvn-mem-event-cmd+) +cb-cmd-gpu-cur+ +cb-ctl-cur+))))
+        (end (nr64 (+ cb (if (= event +nvn-mem-event-cmd+) +cb-cmd-gpu-end+ +cb-ctl-end+)))))
+    (declare (type (unsigned-byte 64) cur end))
+    (if (>= end cur) (- end cur) 0)))
+
+(defun nvn-cb-ensure (cb event need)
+  "ensure at least NEED bytes free in CB's command (EVENT 0) or control (EVENT 1) memory, invoking the
+   guest memory callback when enabled -> 1 when NEED bytes are available, 0 when still short"
+  (declare (type (unsigned-byte 64) cb need) (type (unsigned-byte 32) event))
+  (let ((free (nvn-cb-free cb event)))
+    (declare (type (unsigned-byte 64) free))
+    (when (>= free need) (return-from nvn-cb-ensure 1))
+    (let ((fn (nr64 (+ cb +cb-callback+)))
+          (on (nr32 (+ cb +cb-callback-on+)))
+          (ask (max need (if (= event +nvn-mem-event-cmd+) +nvn-cmd-ask-min+ +nvn-ctl-ask-min+))))
+      (declare (type (unsigned-byte 64) fn ask) (type (unsigned-byte 32) on))
+      (when (and (/= fn 0) (logbitp event on) (not (logbitp event *nvn-cb-active*)))
+        (let ((data (nr64 (+ cb +cb-callback-data+)))
+              (prev free)
+              (old-active *nvn-cb-active*))
+          (declare (type (unsigned-byte 64) data prev) (type (unsigned-byte 32) old-active))
+          (setq *nvn-cb-active* (logior old-active (ash 1 event)))
+          (let ((ok (hook-call-guest fn cb event ask data)))
+            (declare (type (unsigned-byte 32) ok))
+            (when (= ok 1)
+              (setq free (nvn-cb-free cb event))
+              (when (and (< free need) (> free prev)
+                         (= (hook-call-guest fn cb event ask data) 1))
+                (setq free (nvn-cb-free cb event)))))
+          (setq *nvn-cb-active* old-active))))
+    (if (>= free need) 1 0)))
 
 (defun nvn-emit-word (cb w)
   "write one 32-bit pushbuffer word W into command buffer CB's command memory"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) w))
-  (let ((cur (nr64 (+ cb +cb-cmd-gpu-cur+)))
-        (end (nr64 (+ cb +cb-cmd-gpu-end+))))
-    (declare (type (unsigned-byte 64) cur end))
-    (if (> (+ cur 4) end)
-        (when (nvn-refuse 1)
-          (say 0 "nvn: command buffer out of command memory: need 4 bytes, "
-               (udec (if (>= end cur) (- end cur) 0)) " bytes free"))
-        (progn
-          (mx-write32 cur w)
-          (nw64 (+ cb +cb-cmd-gpu-cur+) (+ cur 4))
-          (nw32 (+ cb +cb-seg-words+) (+ (nr32 (+ cb +cb-seg-words+)) 1))
-          (setq *nvn-words-written* (+ *nvn-words-written* 1)))))
+  (if (= (nvn-cb-ensure cb +nvn-mem-event-cmd+ 4) 0)
+      (when (nvn-refuse 1)
+        (say 0 "nvn: command buffer out of command memory: need 4 bytes, "
+             (udec (nvn-cb-free cb +nvn-mem-event-cmd+)) " bytes free"))
+      (let ((cur (nr64 (+ cb +cb-cmd-gpu-cur+))))
+        (declare (type (unsigned-byte 64) cur))
+        (mx-write32 cur w)
+        (nw64 (+ cb +cb-cmd-gpu-cur+) (+ cur 4))
+        (nw32 (+ cb +cb-seg-words+) (+ (nr32 (+ cb +cb-seg-words+)) 1))
+        (setq *nvn-words-written* (+ *nvn-words-written* 1))))
   nil)
 
 (defun nvn-emit-inc (cb sub method count)
   "emit an increasing pushbuffer header on subchannel SUB for COUNT words starting at METHOD"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) sub method count))
+  (nvn-cb-ensure cb +nvn-mem-event-cmd+ (* 4 (+ 1 count)))
   (nvn-emit-word cb (pb-header +pb-increasing+ sub method count)))
 
 (defun nvn-emit-noninc (cb sub method count)
   "emit a non-increasing pushbuffer header on subchannel SUB for COUNT words to METHOD"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) sub method count))
+  (nvn-cb-ensure cb +nvn-mem-event-cmd+ (* 4 (+ 1 count)))
   (nvn-emit-word cb (pb-header +pb-non-increasing+ sub method count)))
 
 (defun nvn-emit-imm (cb sub method val)
@@ -79,20 +120,18 @@
 ;;; ---- control stream helpers --------------------------------------------------------------------------------
 
 (defun nvn-ctl-write (cb tag arg val64)
-  "append a 16-byte control record (TAG, ARG, VAL64) to CB's control memory"
+  "append a 16-byte control record (TAG, ARG, VAL64) to CB's control memory, keeping 16 bytes for link/end"
   (declare (type (unsigned-byte 64) cb val64) (type (unsigned-byte 32) tag arg))
-  (let ((cur (nr64 (+ cb +cb-ctl-cur+)))
-        (end (nr64 (+ cb +cb-ctl-end+))))
-    (declare (type (unsigned-byte 64) cur end))
-    (if (> (+ cur 16) end)
-        (when (nvn-refuse 2)
-          (say 0 "nvn: command buffer out of control memory: need 16 bytes, "
-               (udec (if (>= end cur) (- end cur) 0)) " bytes free"))
-        (progn
-          (nw32 cur tag)
-          (nw32 (+ cur 4) arg)
-          (nw64 (+ cur 8) val64)
-          (nw64 (+ cb +cb-ctl-cur+) (+ cur 16)))))
+  (if (= (nvn-cb-ensure cb +nvn-mem-event-ctl+ 32) 0)
+      (when (nvn-refuse 2)
+        (say 0 "nvn: command buffer out of control memory: need 32 bytes, "
+             (udec (nvn-cb-free cb +nvn-mem-event-ctl+)) " bytes free"))
+      (let ((cur (nr64 (+ cb +cb-ctl-cur+))))
+        (declare (type (unsigned-byte 64) cur))
+        (nw32 cur tag)
+        (nw32 (+ cur 4) arg)
+        (nw64 (+ cur 8) val64)
+        (nw64 (+ cb +cb-ctl-cur+) (+ cur 16))))
   nil)
 
 (defun nvn-ctl-flush-seg (cb)
@@ -109,15 +148,13 @@
 (defun nvn-ctl-end (cb)
   "append an 8-byte end terminator to CB's control memory"
   (declare (type (unsigned-byte 64) cb))
-  (let ((cur (nr64 (+ cb +cb-ctl-cur+)))
-        (end (nr64 (+ cb +cb-ctl-end+))))
-    (declare (type (unsigned-byte 64) cur end))
-    (if (> (+ cur 8) end)
-        (when (nvn-refuse 2)
-          (say 0 "nvn: command buffer out of control memory for end mark: need 8 bytes, "
-               (udec (if (>= end cur) (- end cur) 0)) " bytes free"))
-        (progn
-          (nw32 cur +nvn-ctl-end+)
-          (nw32 (+ cur 4) 0)
-          (nw64 (+ cb +cb-ctl-cur+) (+ cur 8)))))
+  (if (= (nvn-cb-ensure cb +nvn-mem-event-ctl+ 8) 0)
+      (when (nvn-refuse 2)
+        (say 0 "nvn: command buffer out of control memory for end mark: need 8 bytes, "
+             (udec (nvn-cb-free cb +nvn-mem-event-ctl+)) " bytes free"))
+      (let ((cur (nr64 (+ cb +cb-ctl-cur+))))
+        (declare (type (unsigned-byte 64) cur))
+        (nw32 cur +nvn-ctl-end+)
+        (nw32 (+ cur 4) 0)
+        (nw64 (+ cb +cb-ctl-cur+) (+ cur 8))))
   nil)
