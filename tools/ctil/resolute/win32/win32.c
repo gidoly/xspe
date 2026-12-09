@@ -302,6 +302,12 @@ static int mem_ph_ready(void)
 	return p_va2 != NULL && p_mv3 != NULL;
 }
 
+static int placeholder_needs_split(const MEMORY_BASIC_INFORMATION *mbi, uintptr_t page, SIZE_T chunk)
+{
+	return mbi->AllocationBase != (void *)page || mbi->BaseAddress != (void *)page ||
+	       mbi->RegionSize != chunk;
+}
+
 static int try_commit_in(uintptr_t addr, uint8_t *base, uint64_t size, int has_ph)
 {
 	uintptr_t lo, hi, pg4, page;
@@ -328,7 +334,7 @@ static int try_commit_in(uintptr_t addr, uint8_t *base, uint64_t size, int has_p
 		} else if (!has_ph || mbi.Type == MEM_MAPPED || mbi.AllocationProtect == PAGE_READWRITE) {
 			ok = VirtualAlloc((void *)pg4, 0x1000u, MEM_COMMIT, PAGE_READWRITE) != NULL;
 		} else if (mbi.Type == MEM_PRIVATE && mbi.State == MEM_RESERVE && page >= lo && page + chunk <= hi) {
-			if (mbi.BaseAddress != (void *)page || mbi.RegionSize != chunk)
+			if (placeholder_needs_split(&mbi, page, chunk))
 				VirtualFree((void *)page, chunk, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
 			ok = p_va2(NULL, (void *)page, chunk, MEM_RESERVE | MEM_COMMIT | MEM_REPLACE_PLACEHOLDER,
 				   PAGE_READWRITE, NULL, 0) != NULL;
@@ -842,7 +848,7 @@ static void alias_clear_chunk(uint8_t *dst, const char *who)
 		if (!VirtualFree(mbi.AllocationBase, 0x10000u, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER))
 			CTIL_N(trap)("VirtualFree of a private chunk for aliasing failed", who);
 	} else if (mbi.Type == MEM_PRIVATE && mbi.State == MEM_RESERVE) {
-		if (mbi.BaseAddress != dst || mbi.RegionSize != 0x10000u) {
+		if (placeholder_needs_split(&mbi, (uintptr_t)dst, 0x10000u)) {
 			if (!VirtualFree(dst, 0x10000u, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER))
 				CTIL_N(trap)("VirtualFree split placeholder failed", who);
 		}
