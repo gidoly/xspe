@@ -1,0 +1,15 @@
+load no-rtld ExeFS                           0000000000000000
+modules (main, sdk, bootstrap)               0000000000000003
+main at +code-base+                          0000000008000000
+main starts with UDF #1                      0000000000000001
+sdk after main                               0000000008003000
+bootstrap module appended after sdk          0000000008006000
+entry at bootstrap module                    0000000008006000
+  stopped at svc                             0000000000000002
+  svc #0x7                                   0000000000000007
+  x0: main_thread_handle                     00000000DEAD0001
+  x1: main_base                              0000000008000000
+  x2: init/fini order 1..4                   0000000004030201
+  x3: main_check (REL + BSS)                 0000000011223301
+PASS
+[exit 0]

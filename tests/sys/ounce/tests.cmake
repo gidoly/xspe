@@ -19,6 +19,9 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     xspe_eval_test(ounce_load ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_A78C} ${oz_area} ${oz_fix}/paths.lisp
         ${oz_t}/load.lisp)
     set_tests_properties(ounce_load PROPERTIES FIXTURES_REQUIRED horizon_fix)
+    xspe_eval_test(ounce_nortld ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_A78C} ${oz_area} ${oz_fix}/paths.lisp
+        ${PROJECT_SOURCE_DIR}/tests/sys/horizon/nortld.lisp)
+    set_tests_properties(ounce_nortld PROPERTIES FIXTURES_REQUIRED horizon_fix)
 endif()
 # ounce_counter and lower_ounce_counter, in every build: the 31.25 MHz counter of the build model
 # ouncebuild.lisp gives (XSPE_A64_CNTFRQ in a build of this machine), evaluated and lowered to C with the unix
@@ -84,4 +87,13 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQ
     set(oz_kit_nsp_nx_refused "npdm: refused: the NPDM is a Switch program's [^\n]*XSPE_MACHINE=nx runs it\nrun: [^\n]*nsp/game\\.nsp did not boot: -7, a valid file this loader cannot handle yet")
     set_tests_properties(kit_ounce_nsp_nx_refused PROPERTIES FIXTURES_REQUIRED horizon_fix
         PASS_REGULAR_EXPRESSION "${oz_kit_nsp_nx_refused}")
+    if(XSPE_SERVICES)
+        set(oz_kit_nortld "relocated by the loader \\(no rtld\\)\nfs: the game has no RomFS [^\n]*\nnx: the process exited")
+    else()
+        set(oz_kit_nortld "relocated by the loader \\(no rtld\\)\nounce: svc #07 ExitProcess at [0-9A-F]+: no kernel in this build")
+    endif()
+    add_test(NAME kit_ounce_nortld COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
+        --fs-root ${CMAKE_CURRENT_BINARY_DIR}/horizon/kitfs ${CMAKE_CURRENT_BINARY_DIR}/horizon/exefs2_nortld)
+    set_tests_properties(kit_ounce_nortld PROPERTIES FIXTURES_REQUIRED horizon_fix
+        PASS_REGULAR_EXPRESSION "${oz_kit_nortld}")
 endif()

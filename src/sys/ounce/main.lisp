@@ -113,8 +113,11 @@
           (let ((r (program-load-image p n)))
             (declare (type (signed-byte 32) r))
             (when (= r fmt-ok)
-              (say 0 "ounce: " (udec *mod-count*) " modules from " (hex *program-entry* 10)
-                   "; the program relocates itself, as on the console")
+              (if (= *program-entry* (aref *mod-base* 0))
+                  (say 0 "ounce: " (udec *mod-count*) " modules from " (hex (aref *mod-base* 0) 10)
+                       "; the program relocates itself, as on the console")
+                  (say 0 "ounce: " (udec *mod-count*) " modules from " (hex (aref *mod-base* 0) 10)
+                       "; relocated by the loader (no rtld)"))
               (build-case
                 ;; the step that boots the kernel
                 (:services (let ((d (program-game-dir p n)))

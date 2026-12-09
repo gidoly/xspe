@@ -17,16 +17,14 @@
 ;;;; Who relocates: on the console the loader only places the modules, and
 ;;;; the program's first code applies the relocations. An ExeFS's rtld
 ;;;; relocates itself and then each module, and binds their symbols
-;;;; ([SWITCHBREW] "Rtld"). A homebrew NRO relocates itself in its crt0
-;;;; (libnx's __nx_dynamic, RELA, REL and RELR). ScarletNX's runtime does
-;;;; not relocate an NRO, and it relocates an ExeFS only when it runs it
-;;;; in place of rtld, which then does not run ([SCARLETNX] linker.c,
-;;;; own_linker). So the loader here applies no relocation, as the
-;;;; console's: applied two times, a RELR or REL word gets the base two
-;;;; times. An ExeFS with no rtld is one module that relocates itself
-;;;; (libnx's crt0), else it does not run, as on the console.
-;;;; relocate.lisp holds what rtld does, for a linker that runs in place
-;;;; of rtld; the loader does not call it.
+;;;; ([SWITCHBREW] "Rtld"). A homebrew NRO or single-module ExeFS
+;;;; relocates itself in its crt0 (libnx's __nx_dynamic, RELA, REL and
+;;;; RELR), so the loader applies no relocation to them. When an ExeFS has
+;;;; no rtld and module 0 starts with UDF (#0 or #1) rather than an entry
+;;;; instruction, PROGRAM-FINISH zeroes each module's BSS, runs
+;;;; RELOCATE-ALL, appends a 1-page synthetic bootstrap module calling
+;;;; nn::init::Start with the loaded modules' DT_INIT and DT_FINI tables,
+;;;; and enters there.
 
 (in-package :sys.horizon)
 
@@ -51,13 +49,139 @@
           (host-file-close h)
           f))))
 
+(defun a64-adr (reg disp)
+  "encode A64 ADR X<REG>, #DISP (byte offset)"
+  (declare (type u8 reg) (type (signed-byte 64) disp))
+  (let ((d (logand disp #x1FFFFF)))
+    (declare (type u32 d))
+    (logior #x10000000 (ash (logand d 3) 29) (ash (ash d -2) 5) reg)))
+
+(defun a64-b (wdisp)
+  "encode A64 B #WDISP (4-byte word offset)"
+  (declare (type (signed-byte 64) wdisp))
+  (logior #x14000000 (logand wdisp #x3FFFFFF)))
+
+(defun a64-ldr-lit (reg wdisp)
+  "encode A64 LDR X<REG>, #WDISP (4-byte word offset)"
+  (declare (type u8 reg) (type (signed-byte 64) wdisp))
+  (logior #x58000000 (ash (logand wdisp #x7FFFF) 5) reg))
+
+(defmacro find-symbol-literal (s)
+  "look up wide symbol name S via transient scratch at *MOD-NEXT* -> address or 0"
+  (let ((w (gensym "W")) (a (gensym "A")))
+    `(let ((,w *mod-next*) (,a 0))
+       (declare (type u64 ,w ,a))
+       (when (<= (+ ,w ,(+ (length s) 1)) +code-end+)
+         ,@(loop for c across s for i from 0 collect `(ww8 (+ ,w ,i) ,(char-code c)))
+         (ww8 (+ ,w ,(length s)) 0)
+         (setq ,a (symbol-find ,w))
+         (dotimes (i ,(+ (length s) 1)) (ww8 (+ ,w i) 0)))
+       ,a)))
+
+(defun find-nn-init-start ()
+  "address of nn::init::Start in the loaded modules, or 0"
+  (let ((a (find-symbol-literal "_ZN2nn4init5StartEmmPFvvES2_S2_")))
+    (declare (type u64 a))
+    (if (/= a 0) a (find-symbol-literal "_ZN2nn4init5StartEmmPFvvES2_"))))
+
+(defun zero-module-bss (m)
+  "zero module M's MOD0 BSS span when present and in bounds"
+  (declare (type u32 m))
+  (let ((base (aref *mod-base* m))
+        (mod0 (aref *mod-mod0* m))
+        (s (aref *mod-bss-start* m))
+        (e (aref *mod-bss-end* m))
+        (size (aref *mod-size* m)))
+    (declare (type u64 base mod0 s e size))
+    (when (and (/= mod0 0) (< s e) (<= e size))
+      (let ((a (+ base s)) (n (- e s)))
+        (declare (type u64 a n))
+        (loop while (and (> n 0) (/= (logand a 7) 0)) do
+          (ww8 a 0) (setq a (+ a 1) n (- n 1)))
+        (loop while (>= n 8) do
+          (ww64 a 0) (setq a (+ a 8) n (- n 8)))
+        (dotimes (k n) (ww8 (+ a k) 0))))))
+
+(defun bootstrap-no-rtld (start)
+  "relocate loaded modules and emit a 1-page bootstrap calling nn::init::Start at START -> FMT-OK or FMT-E-SPACE"
+  (declare (type u64 start))
+  (let ((real *mod-count*)
+        (sname (stage-alloc 4)))
+    (declare (type u32 real sname))
+    (when (= sname 0) (return-from bootstrap-no-rtld fmt-e-space))
+    (put-literal sname "init")
+    (dotimes (m real) (zero-module-bss m))
+    (relocate-all)
+    (let ((stub (module-add +mod-nso+ sname 4 +page+ 0)))
+      (declare (type (signed-byte 32) stub))
+      (when (< stub 0) (return-from bootstrap-no-rtld fmt-e-space))
+      (setf (aref *mod-text* stub) 0 (aref *mod-text-size* stub) +page+
+            (aref *mod-ro* stub) +page+ (aref *mod-data* stub) +page+)
+      (let* ((b (aref *mod-base* stub))
+             (init-off #x68)
+             (fini-off (+ init-off (* 8 (+ real 1))))
+             (p 0))
+        (declare (type u64 b p) (type u32 init-off fini-off))
+        ;; collect DT_INIT (reverse load order) and DT_FINI (load order), 0-terminated
+        (setq p (+ b init-off))
+        (dotimes (k real)
+          (let* ((m (- real 1 k))
+                 (fn (aref *mod-init* m)))
+            (declare (type u32 m) (type u64 fn))
+            (when (/= fn 0)
+              (ww64 p (+ (aref *mod-base* m) fn))
+              (setq p (+ p 8)))))
+        (ww64 p 0)
+        (setq fini-off (wrap 32 (+ (- p b) 8)))
+        (setq p (+ b fini-off))
+        (dotimes (m real)
+          (let ((fn (aref *mod-fini* m)))
+            (declare (type u64 fn))
+            (when (/= fn 0)
+              (ww64 p (+ (aref *mod-base* m) fn))
+              (setq p (+ p 8)))))
+        (ww64 p 0)
+        ;; +0x00: b entry (+0x38); +0x04: ready; +0x08: init; +0x10: fini; +0x18: walk; +0x38: entry
+        (ww32 b (a64-b 14))
+        (ww32 (+ b #x04) #xD65F03C0)                    ; ret (ready)
+        (ww32 (+ b #x08) (a64-adr 9 (- init-off #x08))) ; adr x9, init_tbl
+        (ww32 (+ b #x0C) (a64-b 3))                     ; b walk
+        (ww32 (+ b #x10) (a64-adr 9 (- fini-off #x10))) ; adr x9, fini_tbl
+        (ww32 (+ b #x14) (a64-b 1))                     ; b walk
+        (ww32 (+ b #x18) #xA9BF7BF3)                    ; stp x19, x30, [sp, #-16]!
+        (ww32 (+ b #x1C) #xAA0903F3)                    ; mov x19, x9
+        (ww32 (+ b #x20) #xF8408668)                    ; ldr x8, [x19], #8
+        (ww32 (+ b #x24) #xB4000068)                    ; cbz x8, +12
+        (ww32 (+ b #x28) #xD63F0100)                    ; blr x8
+        (ww32 (+ b #x2C) #x17FFFFFD)                    ; b -12
+        (ww32 (+ b #x30) #xA8C17BF3)                    ; ldp x19, x30, [sp], #16
+        (ww32 (+ b #x34) #xD65F03C0)                    ; ret
+        (ww32 (+ b #x38) #xAA0103E0)                    ; mov x0, x1 (main_thread_handle)
+        (ww32 (+ b #x3C) (a64-ldr-lit 1 7))             ; ldr x1, main_base_slot (+0x58)
+        (ww32 (+ b #x40) (a64-adr 2 (- #x04 #x40)))     ; adr x2, ready
+        (ww32 (+ b #x44) (a64-adr 3 (- #x08 #x44)))     ; adr x3, init
+        (ww32 (+ b #x48) (a64-adr 4 (- #x10 #x48)))     ; adr x4, fini
+        (ww32 (+ b #x4C) (a64-ldr-lit 8 5))             ; ldr x8, start_slot (+0x60)
+        (ww32 (+ b #x50) #xD63F0100)                    ; blr x8
+        (ww32 (+ b #x54) #x14000000)                    ; b .
+        (ww64 (+ b #x58) (aref *mod-base* 0))
+        (ww64 (+ b #x60) start)
+        (setq *program-entry* b)
+        fmt-ok))))
+
 (defun program-finish ()
-  "read each module's MOD0 -> FMT-OK or a FMT-E- code"
+  "read each module's MOD0; relocate and emit a bootstrap stub when no rtld is present -> FMT-OK or FMT-E-"
   (let ((r fmt-ok))
     (dotimes (m *mod-count*)
       (when (= r fmt-ok) (setq r (mod0-read m))))
     (when (= r fmt-ok)
-      (setq *program-entry* (aref *mod-base* 0)))
+      (if (and (> *mod-count* 0) (= (aref *mod-kind* 0) +mod-nso+) (<= (wr32 (aref *mod-base* 0)) 1))
+          (let ((start (find-nn-init-start)))
+            (declare (type u64 start))
+            (if (/= start 0)
+                (setq r (bootstrap-no-rtld start))
+                (setq *program-entry* (aref *mod-base* 0))))
+          (setq *program-entry* (aref *mod-base* 0))))
     r))
 
 (defun program-load-nro (path len)

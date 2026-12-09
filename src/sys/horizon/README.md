@@ -17,12 +17,12 @@ port of ScarletNX's HLE (docs/refs.md, [SCARLETNX]).
 | `loader/nro.lisp` | an NRO's image placed (an NRO's assets are not mapped) |
 | `loader/npdm.lisp` | main.npdm: 64-bit, the address space, the main thread's priority, core and stack, the program id; the ACID's magic at this machine's offset, the other machine's NPDM refused by name |
 | `loader/mod0.lisp` | MOD0, the dynamic table, the symbol count (DT_HASH, DT_GNU_HASH, else the tables' gap) |
-| `loader/relocate.lisp` | what rtld does: RELA, REL, RELR and the jump slots of every module, RELATIVE, ABS64, GLOB_DAT, JUMP_SLOT, symbols bound across modules in load order; for a linker in place of rtld, the loader does not call it |
+| `loader/relocate.lisp` | what rtld does: RELA, REL, RELR and the jump slots of every module, RELATIVE, ABS64, GLOB_DAT, JUMP_SLOT, symbols bound across modules in load order; called when an ExeFS has no rtld and module 0 starts with UDF |
 | `loader/pfs.lisp` | a partition's file table, PFS0 (an NSP's, an ExeFS's) or HFS0 (a gamecard's), staged |
 | `loader/keys.lisp` | the user's prod.keys and title.keys, read in place (the options, else where ScarletNX reads them: `host-nx-keys-path`), a key by its name or made from the master keys and sources; the common tickets' title keys; a file's bytes zeroed after the load, no key ever said |
 | `loader/nca.lisp` | an NCA: its header decrypted (AES-XTS, NCA3 and NCA2; a decrypted one as it is), its key (the key area's, or a title key), its sections decrypted as they are read (AES-CTR); an NCA0, an AES-XTS, sparse or compressed section refused by name |
 | `loader/dump.lisp` | an NSP or an XCI read in place: its program's NCA (the lowest title of the Program NCAs that are not an update's), its ExeFS, its RomFS; an update's (`--update`, or in the dump) laid over it, its RomFS through its relocation and AES-CTR-EX tables (LibHac's bucket trees, as ScarletNX ports them) |
-| `loader/program.lisp` | a program: an NRO, an ExeFS (main.npdm, rtld, main, subsdk0-9, sdk), or the ExeFS of an NSP's or XCI's program (`program-load-image`: the machine's IMAGE, any of them); the loader relocates nothing: the program relocates itself, as on the console |
+| `loader/program.lisp` | a program: an NRO, an ExeFS (main.npdm, rtld, main, subsdk0-9, sdk), or the ExeFS of an NSP's or XCI's program (`program-load-image`: the machine's IMAGE, any of them); NROs and rtld ExeFSs relocate themselves, while a multi-module ExeFS with no rtld (UDF at module 0 +0) is relocated and bootstrapped into `nn::init::Start` |
 
 A loader reads each file into the flat space's staging area (lib's
 `stage-alloc`, `host-file-read`) and writes the program into the wide
@@ -52,4 +52,8 @@ checks the module table, and runs each program in the A64 interpreter to
 its `svc #0x7`. Each relocates itself: the NRO's crt0 applies its RELR
 table, as libnx's does, and the rtld (`rtld.s`) relocates and binds each
 module. The test checks that each word gets the base one time, and that
-`relocate.lisp` writes the same words as the rtld.
+`relocate.lisp` writes the same words as the rtld. `horizon_nortld` (and
+`kit_nx_nortld` in `nx` builds) loads an ExeFS with no `rtld` whose
+`main` starts with `UDF #1` and whose `sdk` exports `nn::init::Start`,
+checking BSS zeroing, cross-module relocations, and `DT_INIT`/`DT_FINI`
+callback ordering.

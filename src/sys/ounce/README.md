@@ -144,8 +144,9 @@ ExeFS of `tests/sys/horizon` with this machine's parameters, the ExeFS
 with a Switch 2 NPDM (`nxpack npdm2`, its ACID's magic at 0x300), checks
 the module table, runs each program in the A64
 interpreter to its `svc #0x7`, and checks that the Switch's NPDM is
-refused. In a build of this machine, `kit_ounce_nro` and `kit_ounce_exefs`
-run them in the binary to their exit, and `kit_ounce_nx_refused` checks
+refused. In a build of this machine, `kit_ounce_nro`, `kit_ounce_exefs`, and
+`kit_ounce_nortld` run them in the binary to their exit (`ounce_nortld`
+runs the no-`rtld` bootstrap test in every build), and `kit_ounce_nx_refused` checks
 the refusal of the Switch's ExeFS by name; a build of `nx` has
 `kit_nx_ounce_refused` for the other way (tests/sys/horizon).
 `ounce_getinfo` (in every build) checks GetInfo's answers with this
