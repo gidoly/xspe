@@ -474,6 +474,14 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${XSPE_GOLDEN_DIR}/present_mxcorner.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxcorner -DVALIDATE=ON -P ${present_t}/gpu.cmake)
     set_tests_properties(present_mxcorner PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    add_test(NAME present_mxtopo
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${present_mx_lisp};${present_t}/mxtopo.lisp"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/present_mxtopo.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxtopo -DVALIDATE=ON
+            -DUNORM_TOL=1 "-DUNORM_LINES=^p[12] " -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_mxtopo PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endif()
 # the T239 (GA10F) block linear detile shader (src/present/detile.lisp from mx-bl-offset): SPIR-V module built and
 # checked, and the exact T239 GOB swizzle verified against GM20B (t239det.lisp)

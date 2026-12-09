@@ -1,0 +1,21 @@
+maxwell: a compare function 0x0000 is no value the class header names: using always
+unsupported skip why 4
+draws 9
+skipped 1
+p2 u8 left (2,2) 33CC66FF
+p2 u8 right (14,8) CC6633FF
+p2 u8 gap (10,14) 00000000
+p1 quad-arr (2,2) FF0000FF
+p1 quad-arr-d2 (4,4) FF0000FF
+p1 quad-u8-a (8,3) FF00FF00
+p1 quad-u8-gap (10,3) 00000000
+p1 quad-u8-b (13,3) FFFF0000
+p1 qstrip-0 (3,8) FF00FFFF
+p1 qstrip-1 (8,8) FF00FFFF
+p1 poly-u8 (14,8) FFFFFF00
+p1 loop-top (3,11) FFFFFFFF
+p1 loop-close (1,13) FFFFFFFF
+p1 loop-in (3,13) 00000000
+p1 loop-u8-a (7,13) FFFF00FF
+p1 loop-u8-gap (11,13) 00000000
+p1 loop-u8-b (12,13) FFFF00FF

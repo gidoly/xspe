@@ -32,11 +32,19 @@
 (defparameter *present-input-refused* 0); buffers not staged: no room, or the machine gave no bytes
 (defparameter *present-input-cut* 0)    ; buffers staged for their first +PRESENT-INPUT-MOST+ bytes only
 
-(declaim (notinline present-guest-put))
+(defvar *present-idx-scratch* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
+(declaim (type (simple-array (unsigned-byte 8) (65536)) *present-idx-scratch*))
+
+(declaim (notinline present-guest-put present-guest-get))
 (defun present-guest-put (at address bytes)
   "BYTES of guest memory at ADDRESS into the upload space at AT -> 1, or 0 when no machine gives them (here). A
    machine defines it again over its memory"
   (declare (type u32 at bytes) (type u64 address) (ignorable at address bytes))
+  0)
+
+(defun present-guest-get (address bytes)
+  "BYTES of guest memory at ADDRESS into *PRESENT-IDX-SCRATCH* at 0 -> 1, or 0 when no machine gives them"
+  (declare (type u64 address) (type u32 bytes) (ignorable address bytes))
   0)
 
 (defun present-stage (p address bytes)
