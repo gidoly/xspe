@@ -408,9 +408,63 @@ void CTIL_N(host_wmem_reserve)(uint8_t bits)
 
 void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size)
 {
+	char why[160];
+	uint64_t off, end;
 	if (size == 0)
 		return;
-	memset(CTIL_N(wmem) + to, 0, (size_t)size);
+	if (CTIL_WMEM_NATIVE)
+		CTIL_N(trap)("a zeroing in the native memory mode, whose space is the host's own", "CTIL_N(host_wmem_zero)");
+	if (!CTIL_N(wmem))
+		CTIL_N(trap)("a zeroing of the wide space before host_wmem_reserve", "CTIL_N(host_wmem_zero)");
+	if (to >= wmem_size || size > wmem_size - to) {
+		snprintf(why, sizeof why, "a zeroing of 0x%" PRIx64 " bytes at 0x%" PRIx64 " is outside the wide space", size,
+			 to);
+		CTIL_N(trap)(why, "CTIL_N(host_wmem_zero)");
+	}
+#if CTIL_SOFT_ALIAS
+	if (CTIL_N(wmem_soft)) {
+		uint64_t k = 0;
+		while (k < size) {
+			uint64_t addr = to + k;
+			uint64_t left = 4096u - (addr & 4095u);
+			uint64_t n = size - k < left ? size - k : left;
+			memset(CTIL_N(wmem_at)(addr), 0, (size_t)n);
+			k += n;
+		}
+		return;
+	}
+#endif
+	off = to;
+	end = to + size;
+	while (off < end) {
+		MEMORY_BASIC_INFORMATION mbi;
+		uint64_t avail, step, stop;
+		if (!VirtualQuery(CTIL_N(wmem) + off, &mbi, sizeof mbi)) {
+			memset(CTIL_N(wmem) + off, 0, (size_t)(end - off));
+			break;
+		}
+		avail = (uint64_t)((uintptr_t)mbi.BaseAddress + mbi.RegionSize - (uintptr_t)(CTIL_N(wmem) + off));
+		step = avail < end - off ? avail : end - off;
+		stop = off + step;
+		if (mbi.State == MEM_COMMIT) {
+			if (mbi.Type == MEM_PRIVATE) {
+				uint64_t pfirst = (off + 4095u) & ~UINT64_C(4095);
+				uint64_t pend = stop & ~UINT64_C(4095);
+				if (pfirst < pend) {
+					if (pfirst > off)
+						memset(CTIL_N(wmem) + off, 0, (size_t)(pfirst - off));
+					VirtualFree(CTIL_N(wmem) + pfirst, (SIZE_T)(pend - pfirst), MEM_DECOMMIT);
+					if (stop > pend)
+						memset(CTIL_N(wmem) + pend, 0, (size_t)(stop - pend));
+				} else {
+					memset(CTIL_N(wmem) + off, 0, (size_t)step);
+				}
+			} else {
+				memset(CTIL_N(wmem) + off, 0, (size_t)step);
+			}
+		}
+		off = stop;
+	}
 }
 
 void CTIL_N(host_wmem_alias)(uint64_t to, uint64_t from, uint64_t size)
@@ -1403,38 +1457,93 @@ int32_t CTIL_N(host_npdrm_license)(uint32_t cid, uint32_t ea)
 	return put_hex_key(getenv(CTIL_ENV("KLICENSEE")), ea) == 0 ? 2 : -1;
 }
 
+static int win32_abs_path(const char *p)
+{
+	if (!p || !*p)
+		return 0;
+	if (p[0] == '/' || p[0] == '\\')
+		return 1;
+	return ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) &&
+	       p[1] == ':' && (p[2] == '/' || p[2] == '\\');
+}
+
+static int32_t win32_copy_if_file(const char *path, size_t cap, int n, uint32_t ea, uint32_t max)
+{
+	DWORD attr;
+	/* a path cut short would name another file */
+	if (n < 0 || (size_t)n >= cap || (uint32_t)n > max)
+		return -1;
+	attr = GetFileAttributesA(path);
+	if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY))
+		return -1;
+	CTIL_N(mem_copy_to)(ea, (const uint8_t *)path, (uint32_t)n);
+	return n;
+}
+
 /* where ScarletNX reads the Switch's keys files on Windows ([SCARLETNX] common.c snx_user_data_dir,
- * setup.c keys_home): %APPDATA%\scarletnx, then %USERPROFILE%\.switch. WHICH 0 is prod.keys, 1 title.keys
- * -> the length of the first path that is a regular file, written at EA (at most MAX bytes), or -1
- * (src/sys/horizon/loader/keys.lisp) */
+ * setup.c keys_home): its data folder ($XDG_DATA_HOME/scarletnx when set and absolute, else
+ * %APPDATA%\scarletnx, else ~/.local/share/scarletnx), then ~/.switch (%USERPROFILE%\.switch when
+ * $HOME is unset). WHICH 0 is prod.keys, 1 title.keys -> the length of the first path that is a
+ * regular file, written at EA (at most MAX bytes), or -1 (src/sys/horizon/loader/keys.lisp) */
 int32_t CTIL_N(host_nx_keys_path)(uint32_t which, uint32_t ea, uint32_t max)
 {
 	const char *name = which == 0 ? "prod.keys" : "title.keys";
+	const char *xdg = getenv("XDG_DATA_HOME");
 	const char *appdata = getenv("APPDATA");
-	const char *home = getenv("USERPROFILE");
+	const char *home = getenv("HOME");
 	char path[4096];
 	int k;
 	if (!home || !*home)
-		home = getenv("HOME");
+		home = getenv("USERPROFILE");
 	for (k = 0; k < 2; k++) {
 		int n = -1;
-		DWORD attr;
-		if (k == 0) {
-			if (appdata && *appdata)
-				n = snprintf(path, sizeof path, "%s\\scarletnx\\%s", appdata, name);
-		} else {
+		int32_t r;
+		if (k == 1) {
 			if (home && *home)
 				n = snprintf(path, sizeof path, "%s\\.switch\\%s", home, name);
+		} else if (win32_abs_path(xdg)) {
+			n = snprintf(path, sizeof path, "%s\\scarletnx\\%s", xdg, name);
+		} else if (appdata && *appdata) {
+			n = snprintf(path, sizeof path, "%s\\scarletnx\\%s", appdata, name);
+		} else if (home && *home) {
+			n = snprintf(path, sizeof path, "%s\\.local\\share\\scarletnx\\%s", home, name);
 		}
-		if (n < 0 || (size_t)n >= sizeof path || (uint32_t)n > max)
-			continue;
-		attr = GetFileAttributesA(path);
-		if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY))
-			continue;
-		CTIL_N(mem_copy_to)(ea, (const uint8_t *)path, (uint32_t)n);
-		return n;
+		r = win32_copy_if_file(path, sizeof path, n, ea, max);
+		if (r >= 0)
+			return r;
 	}
 	return -1;
+}
+
+/* where ScarletNX reads the 3DS keys: ~/.3ds/aes_keys.txt (%USERPROFILE% when $HOME is unset),
+ * as the Switch's are in ~/.switch -> length written at EA (at most MAX bytes), or -1
+ * (src/sys/ctr/loader/crypt.lisp) */
+int32_t CTIL_N(host_ctr_keys_path)(uint32_t ea, uint32_t max)
+{
+	const char *home = getenv("HOME");
+	char path[4096];
+	if (!home || !*home)
+		home = getenv("USERPROFILE");
+	if (!home || !*home)
+		return -1;
+	return win32_copy_if_file(path, sizeof path,
+				  snprintf(path, sizeof path, "%s\\.3ds\\aes_keys.txt", home), ea, max);
+}
+
+/* the text the 3DS's software keyboard answers in the player's place, $KIT_SWKBD_TEXT (--swkbd-text):
+ * its bytes (UTF-8, as given) at EA, MAX at most -> how many it has, more than MAX when it is
+ * longer, or -1 when it is not set (src/sys/ctr/service/applets.lisp) */
+int32_t CTIL_N(host_swkbd_text)(uint32_t ea, uint32_t max)
+{
+	const char *t = getenv(CTIL_ENV("SWKBD_TEXT"));
+	size_t n;
+	if (!t)
+		return -1;
+	n = strlen(t);
+	if (n > 0x7FFFFFFFu)
+		n = 0x7FFFFFFFu;
+	CTIL_N(mem_copy_to)(ea, (const uint8_t *)t, (uint32_t)(n < max ? n : max));
+	return (int32_t)n;
 }
 
 void CTIL_N(host_hle_log)(uint32_t what, const char *module, const char *name, uint32_t id)
