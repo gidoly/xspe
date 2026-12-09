@@ -29,18 +29,34 @@
   (ssl-reset)
   nil)
 
+(defun services-timers (now)
+  "the periodic service timers at virtual time NOW, microseconds"
+  (declare (type u64 now))
+  (hid-tick now)
+  (vi-tick now)
+  (audren-tick now)
+  nil)
+
 (defun services-tick (now)
   "the services' timed work at virtual time NOW, microseconds"
   (declare (type u64 now))
-  (hid-tick now)
   (nvdrv-tick now)
-  (vi-tick now)
+  (services-timers now)
   ;; one poll of the host's sockets for bsd and ldn: each takes what its sockets got
   (let ((changed (net-tick)))
     (bsd-tick changed)
     (ldn-tick changed))
-  (audren-tick now)
   nil)
+
+(defun os-expire (now)
+  "periodic service timers due at virtual time NOW fire"
+  (declare (type u64 now))
+  (services-timers now)
+  nil)
+
+(defun os-next-deadline ()
+  "the earliest deadline of a waited service timer or GPU turn, or NO-DEADLINE"
+  (min (vi-next-deadline) (min (audren-next-deadline) (nv-gpu-next-deadline))))
 
 (defun obj-freed (o)
   (declare (type u32 o))

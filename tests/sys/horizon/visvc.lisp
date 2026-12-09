@@ -154,3 +154,24 @@
 (open-layer "Default" 2)
 (check "a layer opened again: binder 1, its slots empty" (list (wr32 (+ +win+ #x18)) (transact 1 '(0)) (r32 0))
        '(1 8 0))
+
+(format t "~%---- deterministic vsync wait~%")
+(ww32 #x10004 #xD503201F)                               ; NOP
+(setf (isa.a64:a64-pc (cpu0)) #x10004
+      (aref sched:*thr-mask* 0) 1
+      (aref sched:*thr-fresh* 0) 0
+      (aref (isa.a64:a64-x (cpu0)) 0) #xCCCCCCCC
+      (aref (isa.a64:a64-x (cpu0)) 1) #xCCCCCCCC)
+(ww32 +buf+ *vsync*)
+(sys.horizon.kernel:event-clear sys.horizon.service::vi-ev-vsync)
+(sched:sched-block 0 sys.horizon.kernel::wait-sync 0 sched:no-deadline)
+(setf (aref sched:*thr-warg0* 0) +buf+ (aref sched:*thr-warg1* 0) 1)
+(let ((t0 (sched:clock-now))
+      (dl (sched:os-next-deadline)))
+  (setq sched:*sched-until* #xFFFFFFFFFFFFFFFF)
+  (let ((ran (kernel-run 1)))
+    (check "a wait on GetDisplayVsyncEvent with no deadline jumps to vsync, signals and wakes thread 0"
+           (list dl ran sched:*sched-stop* (- (sched:clock-now) t0)
+                 (aref sched:*thr-state* 0)
+                 (aref (isa.a64:a64-x (cpu0)) 0) (aref (isa.a64:a64-x (cpu0)) 1))
+           (list (+ t0 16667) 1 sched:sched-stop-max-steps 16667 sched:thread-ready 0 0))))

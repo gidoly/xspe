@@ -659,6 +659,12 @@
     (event-signal vi-ev-vsync))
   nil)
 
+(defun vi-next-deadline ()
+  "when a waiting thread waits on the vsync event, the virtual time of the next vsync; else NO-DEADLINE"
+  (if (sync-waiting-event-p vi-ev-vsync)
+      (+ *vi-last-vsync* vi-period)
+      no-deadline))
+
 ;; vi's part of SERVICES-RESET: no layer open, no frame, the events clear
 (defun vi-reset ()
   (dotimes (l vi-layers)

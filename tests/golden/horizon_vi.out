@@ -74,4 +74,7 @@ ok: the layer's binder: NotFound, its queued frame dropped
 OpenLayer Default 2: 0 0000003C 00000000
 ok: transaction 1: the reply's header
 ok: a layer opened again: binder 1, its slots empty
+
+---- deterministic vsync wait
+ok: a wait on GetDisplayVsyncEvent with no deadline jumps to vsync, signals and wakes thread 0
 [exit 0]

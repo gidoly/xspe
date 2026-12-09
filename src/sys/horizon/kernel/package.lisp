@@ -24,7 +24,7 @@
     #:handle-closed
     ;; events (event.lisp) and shared memory (shmem.lisp), which the services keep and hand out
     #:handle-event #:handle-wevent #:event-max #:event-new #:event-new-handle #:event-new-writable #:event-give #:event-signal #:event-clear
-    #:event-signaled-p #:event-unref
+    #:event-signaled-p #:event-unref #:sync-waiting-event-p
     #:handle-shmem #:shm-max #:shm-new #:shm-new-handle #:shm-at #:shm-unref
     #:handle-tmem #:tmem-max #:tmem-at #:tmem-size #:tmem-ref #:tmem-unref
     ;; the memory map (vmem.lisp): the check of an IPC user buffer, the heap a program sets and the line the end of a

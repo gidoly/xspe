@@ -337,6 +337,20 @@
           (setf (aref (a64-x (aref *k-cpu* w)) 1) hit)
           (sched-wake w rc-ok))))))
 
+(defun sync-waiting-event-p (e)
+  "T when a waiting thread waits on kernel event E in WaitSynchronization"
+  (declare (type (unsigned-byte 32) e))
+  (let ((o (+ sync-event e)) (found 0))
+    (declare (type (unsigned-byte 32) o) (type (unsigned-byte 8) found))
+    (dotimes (w thread-max)
+      (when (and (= found 0) (= (aref *thr-state* w) thread-waiting) (= (aref *thr-wait* w) wait-sync))
+        (let ((hs (aref *thr-warg0* w)) (n (aref *thr-warg1* w)))
+          (declare (type (unsigned-byte 64) hs n))
+          (dotimes (i n)
+            (when (= (sync-object (word (+ hs (* 4 i)))) o)
+              (setq found 1))))))
+    (= found 1)))
+
 ;; svcCancelSynchronization (ScarletNX's cancel_sync): the thread's WaitSynchronization ends with Cancelled, its index
 ;; -1; a thread that does not wait keeps it for its next wait, which a signaled object or a timeout of 0 still ends first
 (defsvc cancel-synchronization

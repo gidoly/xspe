@@ -346,5 +346,6 @@ decode alone: 0 00000013 00000140
 OpenHardwareOpusDecoder 16000 Hz, 1 channels: 0 handles 1A8010
 decode alone: 0 00000018 00000140
 ok: channel 1: the SILK stream, channel 0: the CELT stream
+ok: a wait on QuerySystemEvent with no deadline jumps to audren-next, signals and wakes thread 0
 requests with no body here: 0, to undeclared commands: 0
 [exit 0]

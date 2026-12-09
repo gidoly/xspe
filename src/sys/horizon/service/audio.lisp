@@ -449,6 +449,15 @@
         (setq *audren-next* (+ now audren-frame-us)))))
   nil)
 
+(defun audren-next-deadline ()
+  "when a waiting thread waits on an open renderer's event, the next audio frame's time; else NO-DEADLINE"
+  (let ((found 0))
+    (declare (type (unsigned-byte 8) found))
+    (dotimes (o 128)
+      (when (and (= found 0) (= (aref *ar-open* o) 1) (sync-waiting-event-p (aref *ar-ev* o)))
+        (setq found 1)))
+    (if (= found 1) *audren-next* no-deadline)))
+
 (defservice audren "nn::audio::detail::IAudioRendererManager"
   (open-audio-renderer
    (let ((r (audren-open (aref *obj-name* self) params process work-buffer work-buffer-size 0)))

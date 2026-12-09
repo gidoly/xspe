@@ -956,4 +956,26 @@
        (list (loop for i below 320 collect (nth (+ (* 2 i) 1) *ms-out*))
              (loop for i below 320 collect (nth (* 2 i) *ms-out*)))
        (list (alone (first *tone*)) (alone (fifth *tone*))))
+
+(let ((cpu0 (aref sys.horizon.kernel:*k-cpu* 0))
+      (ev (sys.horizon.kernel:handle-object *ren-ev* sys.horizon.kernel:handle-event)))
+  (ww32 #x10004 #xD503201F)                             ; NOP
+  (setf (isa.a64:a64-pc cpu0) #x10004
+        (aref sched:*thr-mask* 0) 1
+        (aref sched:*thr-fresh* 0) 0
+        (aref (isa.a64:a64-x cpu0) 0) #xCCCCCCCC
+        (aref (isa.a64:a64-x cpu0) 1) #xCCCCCCCC)
+  (ww32 +buf+ *ren-ev*)
+  (sys.horizon.kernel:event-clear ev)
+  (sched:sched-block 0 sys.horizon.kernel::wait-sync 0 sched:no-deadline)
+  (setf (aref sched:*thr-warg0* 0) +buf+ (aref sched:*thr-warg1* 0) 1)
+  (let ((want sys.horizon.service::*audren-next*)
+        (dl (sched:os-next-deadline)))
+    (setq sched:*sched-until* #xFFFFFFFFFFFFFFFF)
+    (let ((ran (kernel-run 1)))
+      (check "a wait on QuerySystemEvent with no deadline jumps to audren-next, signals and wakes thread 0"
+             (list dl ran sched:*sched-stop* (sched:clock-now)
+                   (aref sched:*thr-state* 0)
+                   (aref (isa.a64:a64-x cpu0) 0) (aref (isa.a64:a64-x cpu0) 1))
+             (list want 1 sched:sched-stop-max-steps want sched:thread-ready 0 0)))))
 (format t "requests with no body here: ~D, to undeclared commands: ~D~%" *ipc-todo* *ipc-unknown*)

@@ -220,7 +220,9 @@
   (defun os-tick () (when (and (not (sched-host-mode-p)) (nv-gpu-due-p)) (nv-gpu-turn)) nil)
   (defun os-busy-p () (= *nv-gpu-kick* 1))
   (defun os-idle-run () (nv-gpu-turn) 1)
-  (defun os-next-deadline () (if (= *mx-njobs* 0) no-deadline *nv-gpu-look*))))
+  (defun nv-gpu-next-deadline () (if (= *mx-njobs* 0) no-deadline *nv-gpu-look*)))
+ (t
+  (defun nv-gpu-next-deadline () no-deadline)))
 
 ;;; ---- /dev/nvhost-ctrl -------------------------------------------------------------------------------------------
 
