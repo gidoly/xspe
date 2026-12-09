@@ -87,6 +87,15 @@ __attribute__((noreturn))
 #endif
 void CTIL_N(trap)(const char *what, const char *where);
 
+/* Generated entry wrappers whose address is taken (%entry-address) are called
+ * by x86-64 recompiled code with the System V AMD64 ABI, so on Windows x64
+ * they must carry sysv_abi (matching win32.c's host_code_run / chain). */
+#if defined(_WIN32) && defined(__x86_64__)
+#define CTIL_SYSV_ABI __attribute__((sysv_abi))
+#else
+#define CTIL_SYSV_ABI
+#endif
+
 #ifdef CTIL_UNCHECKED
 #define CTIL_CHECK(cond, what, where) ((void)0)
 #else

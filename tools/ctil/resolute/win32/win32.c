@@ -27,6 +27,9 @@
 
 #include "ctilrt.h"
 #include "win32.h"
+#ifdef CTIL_HAVE_SDL3
+#include "sdl3.h"
+#endif
 
 uint8_t *CTIL_N(mem);
 uint8_t *CTIL_N(wmem);
@@ -149,18 +152,23 @@ static FILE *setting_file(const char *setting, const char *path, const char *mod
 	return f;
 }
 
-static int setting_none(const char *var, int *said, const char *with)
+static int setting_word(const char *var, const char *word, int *said, const char *with)
 {
 	const char *v = getenv(var);
 	if (!v || !*v)
 		return 0;
-	if (!strcmp(v, "none"))
+	if (!strcmp(v, word))
 		return 1;
 	if (!*said) {
 		*said = 1;
-		fprintf(stderr, CTIL_NAME ": %s=%s: the one value it takes is none: %s\n", var, v, with);
+		fprintf(stderr, CTIL_NAME ": %s=%s: the one value it takes is %s: %s\n", var, v, word, with);
 	}
 	return 0;
+}
+
+static int setting_none(const char *var, int *said, const char *with)
+{
+	return setting_word(var, "none", said, with);
 }
 
 /* ---- clocks & sleep ---- */
@@ -498,6 +506,11 @@ CTIL_N(u128) CTIL_N(host_wmem_cmpxchg128)(uint64_t ea, CTIL_N(u128) v, CTIL_N(u1
 	}
 	CTIL_N(host_cas_unlock)();
 	return o;
+}
+
+void CTIL_N(host_wmem_cmpxchg128_at)(uint64_t ea, const CTIL_N(u128) *v, const CTIL_N(u128) *c, CTIL_N(u128) *old)
+{
+	*old = CTIL_N(host_wmem_cmpxchg128)(ea, *v, *c);
 }
 
 /* ---- host files (src/lib/hosts.lisp) ---- */
@@ -1390,6 +1403,40 @@ int32_t CTIL_N(host_npdrm_license)(uint32_t cid, uint32_t ea)
 	return put_hex_key(getenv(CTIL_ENV("KLICENSEE")), ea) == 0 ? 2 : -1;
 }
 
+/* where ScarletNX reads the Switch's keys files on Windows ([SCARLETNX] common.c snx_user_data_dir,
+ * setup.c keys_home): %APPDATA%\scarletnx, then %USERPROFILE%\.switch. WHICH 0 is prod.keys, 1 title.keys
+ * -> the length of the first path that is a regular file, written at EA (at most MAX bytes), or -1
+ * (src/sys/horizon/loader/keys.lisp) */
+int32_t CTIL_N(host_nx_keys_path)(uint32_t which, uint32_t ea, uint32_t max)
+{
+	const char *name = which == 0 ? "prod.keys" : "title.keys";
+	const char *appdata = getenv("APPDATA");
+	const char *home = getenv("USERPROFILE");
+	char path[4096];
+	int k;
+	if (!home || !*home)
+		home = getenv("HOME");
+	for (k = 0; k < 2; k++) {
+		int n = -1;
+		DWORD attr;
+		if (k == 0) {
+			if (appdata && *appdata)
+				n = snprintf(path, sizeof path, "%s\\scarletnx\\%s", appdata, name);
+		} else {
+			if (home && *home)
+				n = snprintf(path, sizeof path, "%s\\.switch\\%s", home, name);
+		}
+		if (n < 0 || (size_t)n >= sizeof path || (uint32_t)n > max)
+			continue;
+		attr = GetFileAttributesA(path);
+		if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY))
+			continue;
+		CTIL_N(mem_copy_to)(ea, (const uint8_t *)path, (uint32_t)n);
+		return n;
+	}
+	return -1;
+}
+
 void CTIL_N(host_hle_log)(uint32_t what, const char *module, const char *name, uint32_t id)
 {
 	switch (what) {
@@ -1526,21 +1573,49 @@ uint64_t CTIL_N(host_control_arg)(void)
 	return control_arg;
 }
 
+#ifdef CTIL_HAVE_SDL3
+static int input_none(void)
+{
+	static int said;
+	return setting_none(CTIL_ENV("INPUT"), &said, "the keyboard and the first gamepad are read");
+}
+#endif
+
+static int pad_read(uint32_t port, uint32_t *digital, uint32_t *axes)
+{
+#ifdef CTIL_HAVE_SDL3
+	if (!input_none() && CTIL_N(sdl3_pad)(port, digital, axes) == 0)
+		return 0;
+#endif
+	*digital = 0;
+	*axes = 0x80808080u;
+	return port == 0 ? 0 : -1;
+}
+
 uint64_t CTIL_N(host_pad_state)(uint32_t port)
 {
-	(void)port;
-	return 0;
+	uint32_t d, a;
+	return pad_read(port, &d, &a) == 0 ? (uint64_t)1 << 32 | d : 0;
 }
 
 uint32_t CTIL_N(host_pad_axes)(uint32_t port)
 {
-	(void)port;
-	return 0x80808080u;
+	uint32_t d, a;
+	pad_read(port, &d, &a);
+	return a;
 }
 
 uint64_t CTIL_N(host_pointer)(uint32_t panel)
 {
-	(void)panel;
+	if (panel > 1)
+		return 0;
+#ifdef CTIL_HAVE_SDL3
+	{
+		uint32_t x, y;
+		if (!input_none() && CTIL_N(sdl3_pointer)(panel, &x, &y) == 0)
+			return (uint64_t)1 << 32 | (uint64_t)x << 16 | y;
+	}
+#endif
 	return 0;
 }
 /* the keyboard's keys: none read on this host yet */
@@ -1549,18 +1624,33 @@ uint32_t CTIL_N(host_key_event)(void)
 	return 0;
 }
 
+#define AUDIO_MAX_QUEUED_MS 240u
+
 static float audio_mix[256][2];
 static FILE *audio_out;
+static int audio_sdl;
 static int audio_opened;
 
 static void audio_open(void)
 {
 	static int said;
 	const char *path = getenv(CTIL_ENV("AUDIO_OUT"));
-	(void)setting_none(CTIL_ENV("AUDIO"), &said, "the audio plays");
+	int none = setting_none(CTIL_ENV("AUDIO"), &said, "the audio plays");
 	audio_opened = 1;
-	if (path && *path)
+	if (path && *path) {
 		audio_out = setting_file("AUDIO_OUT", path, "wb", "the audio is neither written nor played");
+		return;
+	}
+#ifdef CTIL_HAVE_SDL3
+	if (!none) {
+		static int said_queue;
+		int adaptive = setting_word(CTIL_ENV("AUDIO_QUEUE"), "adaptive", &said_queue,
+					    "the queue stays as deep as it filled while the device opened");
+		audio_sdl = CTIL_N(sdl3_audio_open)(adaptive) == 0;
+	}
+#else
+	(void)none;
+#endif
 }
 
 static float audio_sample(uint32_t ea)
@@ -1578,7 +1668,7 @@ void CTIL_N(host_audio_block)(uint32_t port, uint32_t ea, uint32_t channels, uin
 	(void)port;
 	if (!audio_opened)
 		audio_open();
-	if (!audio_out)
+	if (!audio_out && !audio_sdl)
 		return;
 	memcpy(&lv, &level, sizeof lv);
 	for (i = 0; i < 256; i++) {
@@ -1603,7 +1693,7 @@ void CTIL_N(host_audio_period)(uint64_t counter)
 	unsigned char out[256 * 4];
 	int i, c;
 	(void)counter;
-	if (!audio_out)
+	if (!audio_out && !audio_sdl)
 		return;
 	for (i = 0; i < 256; i++)
 		for (c = 0; c < 2; c++) {
@@ -1613,8 +1703,14 @@ void CTIL_N(host_audio_period)(uint64_t counter)
 			out[4 * i + 2 * c + 1] = (unsigned char)((v >> 8) & 0xFF);
 			audio_mix[i][c] = 0;
 		}
-	fwrite(out, 1, sizeof out, audio_out);
-	fflush(audio_out);
+	if (audio_out) {
+		fwrite(out, 1, sizeof out, audio_out);
+		fflush(audio_out);
+	}
+#ifdef CTIL_HAVE_SDL3
+	if (audio_sdl)
+		CTIL_N(sdl3_audio_push)(out, sizeof out, AUDIO_MAX_QUEUED_MS);
+#endif
 }
 
 /* the audio state's output (src/lib/audout.lisp): a ring at 48 kHz written to KIT_AUDIO_OUT a period at a time (a
@@ -1629,7 +1725,7 @@ uint32_t CTIL_N(host_audio_open)(uint32_t ea, uint32_t rate)
 	(void)rate;
 	if (!audio_opened)
 		audio_open();
-	return audio_out ? ea : 0;
+	return (audio_out || audio_sdl) ? ea : 0;
 }
 
 static uint64_t audio_played;
@@ -1639,11 +1735,16 @@ uint64_t CTIL_N(host_audio_commit)(uint32_t ea, uint32_t frames, uint64_t end)
 	(void)end;
 	unsigned char b[1024];
 	uint32_t i, n = frames * 4;
-	while (audio_out && n) {
+	while ((audio_out || audio_sdl) && n) {
 		uint32_t k = n < sizeof b ? n : (uint32_t)sizeof b;
 		for (i = 0; i < k; i++)
 			b[i] = CTIL_N(host_mem_read8)(ea + i);
-		fwrite(b, 1, k, audio_out);
+		if (audio_out)
+			fwrite(b, 1, k, audio_out);
+#ifdef CTIL_HAVE_SDL3
+		if (audio_sdl)
+			CTIL_N(sdl3_audio_push)(b, k, AUDIO_MAX_QUEUED_MS);
+#endif
 		ea += k;
 		n -= k;
 	}
@@ -1751,6 +1852,13 @@ void CTIL_N(rec_counts_join)(void)
 	ReleaseSRWLockExclusive(&rec_counts_lock);
 }
 
+struct CTIL_N(rec_counts) *CTIL_N(rec_counts_here)(void)
+{
+	if (!CTIL_N(rec_counts_mine).joined)
+		CTIL_N(rec_counts_join)();
+	return &CTIL_N(rec_counts_mine);
+}
+
 uint64_t CTIL_N(host_rec_count)(uint32_t k)
 {
 	struct CTIL_N(rec_counts) *c;
@@ -1764,7 +1872,17 @@ uint64_t CTIL_N(host_rec_count)(uint32_t k)
 	return n;
 }
 
-uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu)
+static uint8_t *code_wide_base(const char *who)
+{
+#if CTIL_SOFT_ALIAS
+	CTIL_N(trap)("recompiled code reads the wide space at its base, which a host of soft aliases (CTIL_SOFT_ALIAS) cannot give", who);
+#endif
+	if (!CTIL_N(wmem))
+		CTIL_N(trap)("a block of the wide space run before host_wmem_reserve", who);
+	return CTIL_N(wmem);
+}
+
+static uint32_t code_run(uint32_t entry, void *cpu, uint8_t *mem)
 {
 #if defined(__x86_64__)
 	uint32_t (__attribute__((sysv_abi)) *fn)(void *, uint8_t *);
@@ -1773,12 +1891,22 @@ uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu)
 #endif
 	void *p = code_base + entry;
 	memcpy(&fn, &p, sizeof fn);
-	return fn(cpu, CTIL_N(mem));
+	return fn(cpu, mem);
+}
+
+uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu)
+{
+	return code_run(entry, cpu, CTIL_N(mem));
 }
 
 uint32_t CTIL_N(host_code_run_spu)(uint32_t entry, void *cpu)
 {
 	return CTIL_N(host_code_run)(entry, cpu);
+}
+
+uint32_t CTIL_N(host_code_run_wide)(uint32_t entry, void *cpu)
+{
+	return code_run(entry, cpu, code_wide_base("CTIL_N(host_code_run_wide)"));
 }
 
 #define CODE_LINKS (1u << 20)
@@ -1853,7 +1981,7 @@ uint32_t CTIL_N(host_rec_pending_cell)(void) { return code_chain.pending_cell; }
 uint64_t CTIL_N(host_rec_pending_pc)(void) { return code_chain.pending_pc; }
 uint32_t CTIL_N(host_rec_pending_gen)(void) { return code_chain.pending_gen; }
 
-uint32_t CTIL_N(host_code_run_chain)(uint32_t entry, void *cpu, uint32_t left)
+static uint32_t code_run_chain(uint32_t entry, void *cpu, uint32_t left, uint8_t *mem)
 {
 #if defined(__x86_64__)
 	uint32_t (__attribute__((sysv_abi)) *fn)(void *, uint8_t *, void *);
@@ -1872,7 +2000,17 @@ uint32_t CTIL_N(host_code_run_chain)(uint32_t entry, void *cpu, uint32_t left)
 	code_chain.last = 0;
 	code_chain.native = 0;
 	memcpy(&fn, &p, sizeof fn);
-	return fn(cpu, CTIL_N(mem), &code_chain);
+	return fn(cpu, mem, &code_chain);
+}
+
+uint32_t CTIL_N(host_code_run_chain)(uint32_t entry, void *cpu, uint32_t left)
+{
+	return code_run_chain(entry, cpu, left, CTIL_N(mem));
+}
+
+uint32_t CTIL_N(host_code_run_chain_wide)(uint32_t entry, void *cpu, uint32_t left)
+{
+	return code_run_chain(entry, cpu, left, code_wide_base("CTIL_N(host_code_run_chain_wide)"));
 }
 
 void CTIL_N(host_code_chain_ctx)(uint32_t inst, const uint64_t *stamps)

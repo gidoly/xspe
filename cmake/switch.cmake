@@ -187,23 +187,18 @@ xspe_switch(threads-host VAR XSPE_THREADS_HOST
     DOC "the kit carries host threads, one machine lock for the HLE (src/sched/host.lisp): a run uses them unless --deterministic")
 # the host's network (docs/run.md, "Network"): the network state's host backend (src/lib/nethost.lisp) on the resolute's
 # sockets (tools/ctil/resolute/unix/net.c, and win32/net.c on Winsock), for --net lan and host. On by default
-# for a unix build on a 64-bit CPU host and for the win32 resolute (XSPE_GPU=dx12 on Windows); a DOS build has
+# for a unix build on a 64-bit CPU host and for Windows builds (win32 resolute); a DOS build has
 # no sockets
-if(XSPE_PLATFORM STREQUAL "unix" AND NOT XSPE_HOST STREQUAL "i386" AND (NOT WIN32 OR XSPE_GPU STREQUAL "dx12"))
+if(XSPE_PLATFORM STREQUAL "unix" AND NOT XSPE_HOST STREQUAL "i386")
     set(xspe_net_host_default ON)
 else()
     set(xspe_net_host_default OFF)
 endif()
 xspe_switch(net-host VAR XSPE_NET_HOST DEFAULT ${xspe_net_host_default}
     DOC "the host's network is in the build: --net lan and --net host open host sockets (src/lib/nethost.lisp); without it a run has loop and off alone")
-if(XSPE_NET_HOST AND (XSPE_PLATFORM STREQUAL "dos" OR (WIN32 AND NOT XSPE_GPU STREQUAL "dx12")))
-    if(WIN32)
-        set(xspe_net_where "a Windows build without the win32 resolute (XSPE_GPU=dx12)")
-    else()
-        set(xspe_net_where "a DOS build")
-    endif()
+if(XSPE_NET_HOST AND XSPE_PLATFORM STREQUAL "dos")
     message(FATAL_ERROR "XSPE_NET_HOST=ON (${XSPE_SWITCH_FROM_net-host}): the host's network needs the unix or win32 "
-        "resolute's sockets, and this is ${xspe_net_where}: -DXSPE_NET_HOST=OFF")
+        "resolute's sockets, and this is a DOS build: -DXSPE_NET_HOST=OFF")
 endif()
 xspe_switch(a64-cas VAR XSPE_A64_CAS DEFAULT ${XSPE_THREADS_HOST}
     DOC "A64's store-exclusives are host compare-and-swaps and its LSE atomics host atomics (src/isa/a64/ldst.lisp, lse.lisp): on with threads-host")
@@ -243,8 +238,17 @@ xspe_switch(agb-2d VAR XSPE_NDS2D_AGB
     DOC "the 2D engine (src/isa/nds2d) is the GBA's display: 240 dots a line, its bitmap modes, its 5-bit colour effects, none of the DS's additions")
 # Horizon's choices that differ by mode (the maintainer's answers of 2026-12-05): mle keeps what a
 # traditional emulator guarantees, hle does what is enough for a commercial game
-xspe_switch(shm-alias VAR XSPE_SHM_ALIAS HLE ON MLE OFF LLE OFF
+if(WIN32)
+    set(xspe_shm_alias_hle OFF)
+else()
+    set(xspe_shm_alias_hle ON)
+endif()
+xspe_switch(shm-alias VAR XSPE_SHM_ALIAS HLE ${xspe_shm_alias_hle} MLE OFF LLE OFF
     DOC "a shared memory's map is a second view of its pages, with no copy (src/sys/horizon/kernel/shmem.lisp); off, Map copies it in and Unmap back")
+if(WIN32 AND XSPE_SHM_ALIAS)
+    message(FATAL_ERROR "XSPE_SHM_ALIAS=ON (${XSPE_SWITCH_FROM_shm-alias}): the win32 resolute does not "
+        "implement 4 KiB wide memory aliasing (VirtualAlloc 64 KiB granularity); -DXSPE_SHM_ALIAS=OFF")
+endif()
 xspe_switch(gpu-thread VAR XSPE_GPU_THREAD HLE ON MLE OFF LLE OFF
     DOC "the Switch's GPU channels run on a GPU thread of their own (src/sys/horizon/service/nvdrv.lisp); off, at a submission, a CPU syncpoint increment and the services tick")
 xspe_switch(nv-short-wait VAR XSPE_NV_SHORT_WAIT HLE ON MLE OFF LLE OFF

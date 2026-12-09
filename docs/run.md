@@ -657,7 +657,7 @@ The console's sockets are on the network state (`src/lib/net.lisp`), the same fo
 | `host` | the host's network, to each address |
 
 `lan` and `host` need a build with the host's network, the `net-host` switch (`-DXSPE_NET_HOST`). It is on by
-default in a unix build on a 64-bit CPU host and in a Windows build with the win32 resolute (`XSPE_GPU=dx12`, on
+default in a unix build on a 64-bit CPU host and in a Windows build (the win32 resolute, on
 Winsock), and off in a DOS build and an i386 host build. A build without it refuses `lan` and `host`, and says why. With no `--net`
 and no `KIT_NET`, no host socket opens, and the run calls no host network function.
 

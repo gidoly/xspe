@@ -509,6 +509,22 @@ typedef struct sdef {
 } sdef;
 
 static spec *specs;
+static L addr_entries = NIL;
+
+static int addr_entry_has(L sym)
+{
+	L e;
+	for (e = addr_entries; CONSP(e); e = CDR(e))
+		if (CAR(e) == sym)
+			return 1;
+	return 0;
+}
+
+static void addr_entry_add(L sym)
+{
+	if (!addr_entry_has(sym))
+		addr_entries = cons(sym, addr_entries);
+}
 
 /* each function's specs, beside the list above: GET-SPEC's lookup and LW-CALL's count of a function's
  * constant specialisations read that function's specs alone, not the whole list at every call site
@@ -5494,8 +5510,10 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 			entries = sym_in("COMMON-LISP-USER", "*CTIL-ENTRIES*");
 		if (entries != ABSENT && (SYM_FLAGS(entries) & SF_BOUND))
 			for (e = SYM_VALUE(entries); CONSP(e); e = CDR(e))
-				if (car(CAR(e)) == name)
+				if (car(CAR(e)) == name) {
+					addr_entry_add(name);
 					return CV(fmt("((uint64_t)(uintptr_t)&" PFX "%s)", STR_P(cdr(CAR(e)))), lt_int(0, 64));
+				}
 		ctil_error(form, "%%ENTRY-ADDRESS: %s is not an entry (define-entry)", SYMBOLP(name) ? SYM_NAME(name) : "?");
 	}
 	if (!strcmp(n, "%STRUCT-TYPEP")) {
@@ -6091,6 +6109,7 @@ static void lower_roots(void)
 	tstore *e;
 	gvar *g;
 	sdef *d;
+	gc_mark(addr_entries);
 	for (s = specs; s; s = s->next) {
 		gc_mark(s->sym);
 		gc_mark(s->fn);
@@ -6219,6 +6238,7 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	L *esyms = ctil_alloc(sizeof(L) * (size_t)(nent ? nent : 1)), *ecnames = ctil_alloc(sizeof(L) * (size_t)(nent ? nent : 1));
 	spec **esps = ctil_alloc(sizeof(spec *) * (size_t)(nent ? nent : 1));
 	lt ***eplts = ctil_alloc(sizeof(lt **) * (size_t)(nent ? nent : 1));
+	addr_entries = NIL;
 	for (e = entries; CONSP(e); e = CDR(e), k++) {
 		L sym = car(CAR(e)), cname = cdr(CAR(e)), p, decls = NIL, types = NIL;
 		L fn;
@@ -6243,18 +6263,6 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		sp = get_spec(sym, fn, plt, n, fn);
 		if (sp->state == 0)
 			lower_spec(sp);
-		int vd = sp->ret->k == LT_NONE || sp->ret->k == LT_NIL;
-		sb_printf(&wrappers, "%s " PFX "%s(", vd ? "void" : lt_ctype(sp->ret), STR_P(cname));
-		sb_printf(&wprotos, "%s " PFX "%s(", vd ? "void" : lt_ctype(sp->ret), STR_P(cname));
-		for (i = 0; i < n; i++) {
-			sb_printf(&wrappers, "%s%s a%d", i ? ", " : "", lt_ctype(plt[i]), i);
-			sb_printf(&wprotos, "%s%s", i ? ", " : "", lt_ctype(plt[i]));
-		}
-		sb_printf(&wprotos, "%s);\n", n ? "" : "void");
-		sb_printf(&wrappers, "%s)\n{\n\t%s%s(", n ? "" : "void", vd ? "" : "return ", sp->cname);
-		for (i = 0; i < n; i++)
-			sb_printf(&wrappers, "%sa%d", i ? ", " : "", i);
-		sb_add(&wrappers, ");\n}\n\n");
 		esyms[k] = sym, ecnames[k] = cname, esps[k] = sp, eplts[k] = plt;
 	}
 	/* specs left provisional (state 0) are lowered again, now that what they call is known */
@@ -6268,6 +6276,26 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		if (q->state == 0)
 			ctil_error(q->fn, "types of %s do not settle", SYM_NAME(q->sym));
 	}
+	for (k = 0; k < nent; k++) {
+		spec *sp = esps[k];
+		L cname = ecnames[k];
+		lt **plt = eplts[k];
+		int n = sp->nargs, i;
+		int vd = sp->ret->k == LT_NONE || sp->ret->k == LT_NIL;
+		const char *abi = !engine && addr_entry_has(esyms[k]) ? "CTIL_SYSV_ABI " : "";
+		sb_printf(&wrappers, "%s%s " PFX "%s(", abi, vd ? "void" : lt_ctype(sp->ret), STR_P(cname));
+		sb_printf(&wprotos, "%s%s " PFX "%s(", abi, vd ? "void" : lt_ctype(sp->ret), STR_P(cname));
+		for (i = 0; i < n; i++) {
+			sb_printf(&wrappers, "%s%s a%d", i ? ", " : "", lt_ctype(plt[i]), i);
+			sb_printf(&wprotos, "%s%s", i ? ", " : "", lt_ctype(plt[i]));
+		}
+		sb_printf(&wprotos, "%s);\n", n ? "" : "void");
+		sb_printf(&wrappers, "%s)\n{\n\t%s%s(", n ? "" : "void", vd ? "" : "return ", sp->cname);
+		for (i = 0; i < n; i++)
+			sb_printf(&wrappers, "%sa%d", i ? ", " : "", i);
+		sb_add(&wrappers, ");\n}\n\n");
+	}
+	addr_entries = NIL;
 	FILE *final = out;
 	out = tmpfile();
 	if (!out)
