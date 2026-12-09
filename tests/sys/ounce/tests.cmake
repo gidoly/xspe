@@ -81,6 +81,7 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQ
     add_test(NAME kit_ounce_nsp_nx_refused COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
         --fs-root ${CMAKE_CURRENT_BINARY_DIR}/horizon/kitfs --keys ${CMAKE_CURRENT_BINARY_DIR}/horizon/nsp/nsp.keys
         ${CMAKE_CURRENT_BINARY_DIR}/horizon/nsp/game.nsp)
+    set(oz_kit_nsp_nx_refused "npdm: refused: the NPDM is a Switch program's [^\n]*XSPE_MACHINE=nx runs it\nrun: [^\n]*nsp/game\\.nsp did not boot: -7, a valid file this loader cannot handle yet")
     set_tests_properties(kit_ounce_nsp_nx_refused PROPERTIES FIXTURES_REQUIRED horizon_fix
-        PASS_REGULAR_EXPRESSION "${oz_kit_exefs}")
+        PASS_REGULAR_EXPRESSION "${oz_kit_nsp_nx_refused}")
 endif()
