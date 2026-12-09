@@ -85,7 +85,7 @@ set_tests_properties(eval_strgc_gc PROPERTIES ENVIRONMENT CTIL_GC_STRESS=1 TIMEO
 add_test(NAME eval_digest COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DMOVED=$<TARGET_FILE:ctil_moved>
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/digest -P ${xspe_tests}/eval/digest.cmake)
 # ctil --cache (tools/ctil/src/runcache.c): a run kept and taken gives the bytes of a run without a cache
-if(CMAKE_HOST_UNIX)
+if(CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32)
     add_test(NAME eval_runcache COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DMOVED=$<TARGET_FILE:ctil_moved>
         "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/runcache -P ${xspe_tests}/eval/runcache.cmake)
 endif()

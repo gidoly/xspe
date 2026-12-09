@@ -22,15 +22,15 @@
  * Two runs with the same inputs give the same bytes: a result that differs from the one kept under its
  * name (the file, or stdout) is an error that names both.
  *
- * Of the path of a file ctil was started with, only the name after the last '/' is an input (the emitted C
- * says "name:line" where a check may fail), with its bytes: a tree elsewhere whose files hold the same bytes
- * takes the same result. A run that names a folder of its files in what it gives (a warning's "path:line")
- * is kept for the runs started with the same paths alone. CTIL_WORKERS is no input, nor what %CACHE-READ
- * reads.
+ * Of the path of a file ctil was started with, only the name after the last '/' or '\' is an input (the
+ * emitted C says "name:line" where a check may fail), with its bytes: a tree elsewhere whose files hold the
+ * same bytes takes the same result. A run that names a folder of its files in what it gives (a warning's
+ * "path:line") is kept for the runs started with the same paths alone. CTIL_WORKERS is no input, nor what
+ * %CACHE-READ reads.
  *
  * --cache-max: the most DIR's results may take, in MiB (0: no limit). Past it, a run that keeps a result
- * removes the ones taken or kept longest ago. Needs fork (the copy of the streams): where there is none
- * (MS-DOS, Windows) --cache is refused.
+ * removes the ones taken or kept longest ago. Needs fork or Win32 threads (the copy of the streams): where
+ * there is neither (MS-DOS) --cache is refused.
  */
 #define _POSIX_C_SOURCE 200809L /* fork, pipe, poll, dup2, opendir, futimens: ctil is C99 */
 #ifdef __APPLE__
@@ -46,6 +46,7 @@
 
 #if (defined(__unix__) || defined(__APPLE__)) && !defined(__DJGPP__) && !defined(__MSDOS__)
 #define CTIL_HAVE_FORK 1 /* as worker.c */
+#define CTIL_HAVE_RUNCACHE 1
 #include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -55,18 +56,27 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#elif defined(_WIN32)
+#define CTIL_HAVE_WIN32 1
+#define CTIL_HAVE_RUNCACHE 1
+#define WIN32_LEAN_AND_MEAN
+#include <fcntl.h>
+#include <io.h>
+#include <process.h>
+#include <sys/stat.h>
+#include <windows.h>
 #endif
 
 #define RUN_MAGIC "ctil run 1"
 #define INPUTS_MAGIC "ctil runs 1\n"
 
-#ifndef CTIL_HAVE_FORK
+#ifndef CTIL_HAVE_RUNCACHE
 
 int runcache_take(const char *dir, long max_mib, const char *mode, const char *out, const char *resolutes,
 		  const char *prefix, int nfiles, char **files)
 {
 	(void)max_mib, (void)mode, (void)out, (void)resolutes, (void)prefix, (void)nfiles, (void)files;
-	fprintf(stderr, "ctil: --cache %s: this ctil keeps no runs (it has no fork: MS-DOS, Windows); run it without --cache\n",
+	fprintf(stderr, "ctil: --cache %s: this ctil keeps no runs (it has no fork: MS-DOS); run it without --cache\n",
 		dir);
 	exit(2);
 }
@@ -83,18 +93,31 @@ void runcache_note_gpu(void) {}
 
 #else
 
+#ifdef CTIL_HAVE_WIN32
+typedef struct {
+	HANDLE in_h, orig_h;
+	int file_fd, bad;
+} tee_arg;
+#endif
+
 static struct {
 	int on;                 /* this run's inputs are noted, to keep it */
-	pid_t owner;            /* the ctil that keeps it (a worker only notes) */
+	long owner;             /* the ctil that keeps it (a forked worker only notes) */
 	const char *dir, *out;  /* the cache's folder; --emit's file (NULL: --eval) */
 	long max_mib;
 	unsigned char key[32];  /* the run's key, from the files as they read before the run */
 	char key_hex[65];
 	ctil_sha256 loaded;     /* the same digest over the files as the run loaded them */
 	int static_next;        /* the next load is of a file ctil was started with */
-	int notes_fd;           /* what the Lisp read besides, a line each: shared with the workers */
+	int notes_fd;           /* what the Lisp read besides, a line each: shared with workers */
 	int out_fd, err_fd;     /* the streams ctil was started with */
+#ifdef CTIL_HAVE_FORK
 	pid_t tee;              /* the copy of the streams */
+#else
+	int tee_on;
+	HANDLE tee_th[2];
+	tee_arg tee_out, tee_err;
+#endif
 	char *notes_path, *stdout_path, *stderr_path;
 	char **files;           /* the files ctil was started with */
 	int nfiles;
@@ -109,6 +132,80 @@ static void die(const char *fmt, const char *a, const char *b)
 	exit(1);
 }
 
+static long ctil_pid(void)
+{
+#ifdef CTIL_HAVE_FORK
+	return (long)getpid();
+#else
+	return (long)_getpid();
+#endif
+}
+
+static int close_fd(int fd)
+{
+#ifdef CTIL_HAVE_FORK
+	return close(fd);
+#else
+	return _close(fd);
+#endif
+}
+
+static void unlink_file(const char *path)
+{
+#ifdef CTIL_HAVE_FORK
+	unlink(path);
+#else
+	_unlink(path);
+#endif
+}
+
+static int replace_file(const char *tmp, const char *dst)
+{
+#ifdef CTIL_HAVE_FORK
+	return rename(tmp, dst);
+#else
+	return MoveFileExA(tmp, dst, MOVEFILE_REPLACE_EXISTING) ? 0 : -1;
+#endif
+}
+
+static int write_all_fd(int fd, const void *data, size_t n)
+{
+	const char *p = data;
+	while (n) {
+#ifdef CTIL_HAVE_FORK
+		ssize_t k = write(fd, p, n);
+		if (k < 0) {
+			if (errno == EINTR)
+				continue;
+			return -1;
+		}
+#else
+		unsigned chunk = n > 0x40000000U ? 0x40000000U : (unsigned)n;
+		int k = _write(fd, p, chunk);
+		if (k < 0)
+			return -1;
+#endif
+		p += k;
+		n -= (size_t)k;
+	}
+	return 0;
+}
+
+#ifdef CTIL_HAVE_WIN32
+static int write_all_handle(HANDLE h, const void *data, size_t n)
+{
+	const unsigned char *p = data;
+	while (n) {
+		DWORD chunk = n > 0x40000000U ? 0x40000000U : (DWORD)n, wrote = 0;
+		if (!WriteFile(h, p, chunk, &wrote, NULL) || wrote == 0)
+			return -1;
+		p += wrote;
+		n -= wrote;
+	}
+	return 0;
+}
+#endif
+
 /* a line about the cache on the stream ctil was started with: never in a kept result */
 static void say(const char *what, const char *a, const char *b)
 {
@@ -119,8 +216,16 @@ static void say(const char *what, const char *a, const char *b)
 	if ((size_t)n >= sizeof line)
 		n = (int)sizeof line - 1;
 	fflush(stderr);
+#ifdef CTIL_HAVE_FORK
 	if (write(rc.on ? rc.err_fd : 2, line, (size_t)n) < 0)
 		return; /* stderr is gone: nobody to tell */
+#else
+	{
+		HANDLE h = (HANDLE)(intptr_t)_get_osfhandle((rc.on && rc.tee_on) ? rc.err_fd : 2);
+		if (h != INVALID_HANDLE_VALUE)
+			(void)write_all_handle(h, line, (size_t)n);
+	}
+#endif
 }
 
 static char *path_of(const char *dir, const char *name, const char *ext)
@@ -135,24 +240,8 @@ static char *path_of(const char *dir, const char *name, const char *ext)
 static char *tmp_of(const char *dir, const char *name, const char *ext)
 {
 	char pid[64];
-	snprintf(pid, sizeof pid, ".%ld%s.tmp", (long)getpid(), ext);
+	snprintf(pid, sizeof pid, ".%ld%s.tmp", ctil_pid(), ext);
 	return path_of(dir, name, pid);
-}
-
-static int write_all(int fd, const void *data, size_t n)
-{
-	const char *p = data;
-	while (n) {
-		ssize_t k = write(fd, p, n);
-		if (k < 0) {
-			if (errno == EINTR)
-				continue;
-			return -1;
-		}
-		p += k;
-		n -= (size_t)k;
-	}
-	return 0;
 }
 
 static void hex_of(const void *p, size_t n, char hex[65])
@@ -172,10 +261,20 @@ static void add_bytes(ctil_sha256 *s, const void *p, size_t n)
 	ctil_sha_add(s, p, n);
 }
 
+static const char *last_sep(const char *path)
+{
+	const char *a = strrchr(path, '/'), *b = strrchr(path, '\\');
+	if (!a)
+		return b;
+	if (!b)
+		return a;
+	return a > b ? a : b;
+}
+
 /* a file ctil was started with, as the key has it: its name without the folders, then its bytes */
 static void add_file(ctil_sha256 *s, const char *path, const void *bytes, size_t n)
 {
-	const char *name = strrchr(path, '/');
+	const char *name = last_sep(path);
 	name = name ? name + 1 : path;
 	add_bytes(s, name, strlen(name));
 	add_bytes(s, bytes, n);
@@ -202,12 +301,12 @@ static int names_a_folder(const unsigned char *p, size_t n)
 {
 	int i, j;
 	for (i = 0; i < rc.nfiles; i++) {
-		const char *path = rc.files[i], *cut = strrchr(path, '/');
+		const char *path = rc.files[i], *cut = last_sep(path);
 		size_t m = cut ? (size_t)(cut - path) + 1 : 0;
 		if (!m)
 			continue;
 		for (j = 0; j < i; j++) /* a folder looked for already */
-			if (!strncmp(rc.files[j], path, m) && !strchr(rc.files[j] + m, '/'))
+			if (!strncmp(rc.files[j], path, m) && !last_sep(rc.files[j] + m))
 				break;
 		if (j == i && holds(p, n, path, m))
 			return 1;
@@ -320,7 +419,7 @@ void runcache_note(const char *kind, const char *name, const char *state)
 	}
 	n = strlen(kind) + strlen(state) + strlen(name) + 3;
 	line = malloc(n + 1);
-	if (!line || (snprintf(line, n + 1, "%s\t%s\t%s\n", kind, state, name), write_all(rc.notes_fd, line, n)) < 0)
+	if (!line || (snprintf(line, n + 1, "%s\t%s\t%s\n", kind, state, name), write_all_fd(rc.notes_fd, line, n)) < 0)
 		die("--cache %s: cannot write %s", rc.dir, rc.notes_path);
 	free(line);
 }
@@ -354,11 +453,23 @@ void runcache_note_gpu(void)
 
 static void touch(const char *path)
 {
+#ifdef CTIL_HAVE_FORK
 	int fd = open(path, O_RDONLY);
 	if (fd >= 0) {
 		futimens(fd, NULL); /* taken now: the last to go when the cache is over its limit */
 		close(fd);
 	}
+#else
+	HANDLE h = CreateFileA(path, FILE_WRITE_ATTRIBUTES,
+			       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+			       FILE_ATTRIBUTE_NORMAL, NULL);
+	if (h != INVALID_HANDLE_VALUE) {
+		FILETIME ft;
+		GetSystemTimeAsFileTime(&ft);
+		SetFileTime(h, NULL, NULL, &ft);
+		CloseHandle(h);
+	}
+#endif
 }
 
 /* the three parts of the result file P of N bytes (PATH, for the error): the emitted file (*no: -1 when
@@ -386,10 +497,21 @@ static void run_parts(const char *path, unsigned char *p, size_t n, long long *n
 	*no = a, *ns = (size_t)b, *ne = (size_t)c;
 }
 
-static void write_stream(FILE *f, const unsigned char *p, size_t n, const char *what, const char *path)
+static void write_stream(int std_fd, FILE *f, const unsigned char *p, size_t n, const char *what, const char *path)
 {
+#ifdef CTIL_HAVE_FORK
+	(void)std_fd;
 	if (fwrite(p, 1, n, f) != n || fflush(f) != 0)
 		die("cannot write %s as the run cache's %s has it", what, path);
+#else
+	HANDLE h;
+	fflush(f);
+	if (!n)
+		return;
+	h = (HANDLE)(intptr_t)_get_osfhandle(std_fd);
+	if (h == INVALID_HANDLE_VALUE || write_all_handle(h, p, n) < 0)
+		die("cannot write %s as the run cache's %s has it", what, path);
+#endif
 }
 
 /* the kept result NAME, when the cache still has it, as this run's: 1, else 0 */
@@ -412,8 +534,8 @@ static int take_result(const char *dir, const char *name, const char *mode, cons
 			die("cannot write %s as the run cache's %s has it", out, path);
 		at += (size_t)no;
 	}
-	write_stream(stdout, p + at, ns, "stdout", path);
-	write_stream(stderr, p + at + ns, ne, "stderr", path);
+	write_stream(1, stdout, p + at, ns, "stdout", path);
+	write_stream(2, stderr, p + at + ns, ne, "stderr", path);
 	touch(path);
 	touch(inputs);
 	say("ctil: the run cache had this run: %s%s\n", path, "");
@@ -426,9 +548,8 @@ static int take_result(const char *dir, const char *name, const char *mode, cons
  * died left a day ago or more. Another run may remove the same files at once: one that is gone is gone. */
 typedef struct {
 	char *name;
-	off_t size;
-	time_t at;
-	long ns;
+	unsigned long long size;
+	uint64_t at;
 } kept_file;
 
 static int kept_cmp(const void *a, const void *b)
@@ -436,8 +557,6 @@ static int kept_cmp(const void *a, const void *b)
 	const kept_file *x = a, *y = b;
 	if (x->at != y->at)
 		return x->at < y->at ? -1 : 1;
-	if (x->ns != y->ns)
-		return x->ns < y->ns ? -1 : 1;
 	return strcmp(x->name, y->name);
 }
 
@@ -457,21 +576,39 @@ static int cache_name(const char *s)
 	return !strcmp(s + 64, ".run") || !strcmp(s + 64, ".inputs") || (s[64] == '.' && ends_with(s, ".tmp"));
 }
 
+static void sweep_push(const char *dir, kept_file **vp, long *np, long *cap, char *path, unsigned long long sz,
+		       uint64_t at, unsigned long long *total)
+{
+	if (*np == *cap) {
+		long ncap = *cap ? 2 * *cap : 256;
+		kept_file *w = realloc(*vp, (size_t)ncap * sizeof *w);
+		if (!w)
+			die("--cache %s: no memory to list the folder%s", dir, "");
+		*vp = w;
+		*cap = ncap;
+	}
+	(*vp)[*np].name = path, (*vp)[*np].size = sz, (*vp)[*np].at = at;
+	*total += sz;
+	(*np)++;
+}
+
 /* -> 1 when the result MINE went too (the limit is under its own size) */
 static int sweep(const char *dir, long max_mib, const char *mine)
 {
-	DIR *d = opendir(dir);
-	struct dirent *e;
 	kept_file *v = NULL;
 	long n = 0, cap = 0, i;
 	unsigned long long total = 0, max = (unsigned long long)max_mib << 20;
-	time_t now = time(NULL);
 	int gone = 0;
+#ifdef CTIL_HAVE_FORK
+	DIR *d = opendir(dir);
+	struct dirent *e;
+	time_t now = time(NULL);
 	if (!d)
 		die("--cache %s: cannot list the folder (%s)", dir, strerror(errno));
 	while ((e = readdir(d))) {
 		struct stat st;
 		char *path;
+		long ns;
 		if (!cache_name(e->d_name))
 			continue;
 		path = path_of(dir, e->d_name, "");
@@ -485,27 +622,53 @@ static int sweep(const char *dir, long max_mib, const char *mine)
 			free(path);
 			continue;
 		}
-		if (n == cap) {
-			kept_file *w = realloc(v, (size_t)(cap = cap ? 2 * cap : 256) * sizeof *v);
-			if (!w)
-				die("--cache %s: no memory to list the folder%s", dir, "");
-			v = w;
-		}
-		v[n].name = path, v[n].size = st.st_size, v[n].at = st.st_mtime;
 #ifdef __APPLE__
-		v[n].ns = st.st_mtimespec.tv_nsec;
+		ns = st.st_mtimespec.tv_nsec;
 #else
-		v[n].ns = st.st_mtim.tv_nsec;
+		ns = st.st_mtim.tv_nsec;
 #endif
-		total += (unsigned long long)st.st_size;
-		n++;
+		sweep_push(dir, &v, &n, &cap, path, (unsigned long long)st.st_size,
+			   (uint64_t)st.st_mtime * 1000000000ULL + (uint64_t)ns, &total);
 	}
 	closedir(d);
+#else
+	char *pat = path_of(dir, "*", "");
+	WIN32_FIND_DATAA fd;
+	HANDLE h = FindFirstFileA(pat, &fd);
+	FILETIME now_ft;
+	uint64_t now_100ns;
+	free(pat);
+	if (h == INVALID_HANDLE_VALUE) {
+		if (GetLastError() != ERROR_FILE_NOT_FOUND)
+			die("--cache %s: cannot list the folder%s", dir, "");
+	} else {
+		GetSystemTimeAsFileTime(&now_ft);
+		now_100ns = ((uint64_t)now_ft.dwHighDateTime << 32) | now_ft.dwLowDateTime;
+		do {
+			char *path;
+			uint64_t at;
+			unsigned long long sz;
+			if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !cache_name(fd.cFileName))
+				continue;
+			path = path_of(dir, fd.cFileName, "");
+			at = ((uint64_t)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
+			sz = ((unsigned long long)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+			if (ends_with(path, ".tmp")) {
+				if (now_100ns > at && (now_100ns - at) >= 24ULL * 60 * 60 * 10000000ULL)
+					_unlink(path);
+				free(path);
+				continue;
+			}
+			sweep_push(dir, &v, &n, &cap, path, sz, at, &total);
+		} while (FindNextFileA(h, &fd));
+		FindClose(h);
+	}
+#endif
 	qsort(v, (size_t)n, sizeof *v, kept_cmp);
 	for (i = 0; i < n; i++) {
 		if (total > max) {
-			unlink(v[i].name);
-			total -= (unsigned long long)v[i].size;
+			unlink_file(v[i].name);
+			total -= v[i].size;
 			if (!strcmp(v[i].name, mine))
 				gone = 1;
 		}
@@ -517,6 +680,7 @@ static int sweep(const char *dir, long max_mib, const char *mine)
 
 /* ---- a run that goes on: its streams copied, its end ---- */
 
+#ifdef CTIL_HAVE_FORK
 /* the copy: what comes down each pipe goes to the stream ctil was started with and to a file */
 static void tee_run(int in_out, int in_err, int file_out, int file_err)
 {
@@ -547,9 +711,9 @@ static void tee_run(int in_out, int in_err, int file_out, int file_err)
 				open_n--;
 				continue;
 			}
-			if (to[k] >= 0 && write_all(to[k], buf, (size_t)got) < 0)
+			if (to[k] >= 0 && write_all_fd(to[k], buf, (size_t)got) < 0)
 				to[k] = -1;
-			if (write_all(file[k], buf, (size_t)got) < 0)
+			if (write_all_fd(file[k], buf, (size_t)got) < 0)
 				bad = 1;
 		}
 	}
@@ -557,10 +721,31 @@ static void tee_run(int in_out, int in_err, int file_out, int file_err)
 		bad = 1;
 	_exit(bad ? 4 : 0);
 }
+#else
+static DWORD WINAPI tee_thread(LPVOID arg)
+{
+	tee_arg *t = arg;
+	char buf[65536];
+	for (;;) {
+		DWORD got = 0;
+		if (!ReadFile(t->in_h, buf, sizeof buf, &got, NULL) || got == 0)
+			break;
+		if (t->orig_h != INVALID_HANDLE_VALUE && write_all_handle(t->orig_h, buf, got) < 0)
+			t->orig_h = INVALID_HANDLE_VALUE;
+		if (write_all_fd(t->file_fd, buf, got) < 0)
+			t->bad = 1;
+	}
+	CloseHandle(t->in_h);
+	if (_close(t->file_fd) != 0)
+		t->bad = 1;
+	return 0;
+}
+#endif
 
 /* the streams back as ctil was started with them, and the copy at its end: 0 when it copied all */
 static int streams_back(void)
 {
+#ifdef CTIL_HAVE_FORK
 	int st = 0;
 	if (rc.tee <= 0)
 		return 0;
@@ -575,28 +760,67 @@ static int streams_back(void)
 		}
 	rc.tee = 0;
 	return WIFEXITED(st) && WEXITSTATUS(st) == 0 ? 0 : -1;
+#else
+	if (!rc.tee_on)
+		return 0;
+	fflush(stdout);
+	fflush(stderr);
+	_dup2(rc.out_fd, 1);
+	_dup2(rc.err_fd, 2);
+	WaitForMultipleObjects(2, rc.tee_th, TRUE, INFINITE);
+	CloseHandle(rc.tee_th[0]);
+	CloseHandle(rc.tee_th[1]);
+	rc.tee_on = 0;
+	return (rc.tee_out.bad || rc.tee_err.bad) ? -1 : 0;
+#endif
+}
+
+static void close_notes_fd(void)
+{
+	if (rc.notes_fd >= 0) {
+		close_fd(rc.notes_fd);
+		rc.notes_fd = -1;
+	}
+}
+
+static void close_saved_fds(void)
+{
+	if (rc.out_fd >= 0) {
+		close_fd(rc.out_fd);
+		rc.out_fd = -1;
+	}
+	if (rc.err_fd >= 0) {
+		close_fd(rc.err_fd);
+		rc.err_fd = -1;
+	}
 }
 
 static void drop_tmp(void)
 {
-	unlink(rc.notes_path);
-	unlink(rc.stdout_path);
-	unlink(rc.stderr_path);
+	close_notes_fd();
+	unlink_file(rc.notes_path);
+	unlink_file(rc.stdout_path);
+	unlink_file(rc.stderr_path);
 }
 
 /* any way out of a run that was not kept (an error, exit): the streams whole, nothing left behind */
 static void at_exit(void)
 {
-	if (!rc.on || getpid() != rc.owner)
+	if (!rc.on || ctil_pid() != rc.owner)
 		return;
 	streams_back();
+	close_saved_fds();
 	drop_tmp();
 	rc.on = 0;
 }
 
-static int open_tmp(const char *path, int flags)
+static int open_tmp(const char *path, int append)
 {
-	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | flags, 0666);
+#ifdef CTIL_HAVE_FORK
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | (append ? O_APPEND : 0), 0666);
+#else
+	int fd = _open(path, _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY | (append ? _O_APPEND : 0), _S_IREAD | _S_IWRITE);
+#endif
 	if (fd < 0)
 		die("--cache %s: cannot write %s", rc.dir, path);
 	return fd;
@@ -611,11 +835,21 @@ int runcache_take(const char *dir, long max_mib, const char *mode, const char *o
 	unsigned char self[32];
 	char *inputs, *text, *p, *end;
 	size_t n;
-	int i, pout[2], perr[2], fout, ferr;
+	int i, fout, ferr;
+#ifdef CTIL_HAVE_FORK
 	DIR *d = opendir(dir);
+	int pout[2], perr[2];
 	if (!d)
 		die("--cache %s: cannot list the folder (%s)", dir, strerror(errno));
 	closedir(d);
+#else
+	DWORD attr = GetFileAttributesA(dir);
+	HANDLE h_out_r = NULL, h_out_w = NULL, h_err_r = NULL, h_err_w = NULL;
+	int wout, werr;
+	if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY))
+		die("--cache %s: cannot list the folder (%s)", dir,
+		    attr == INVALID_FILE_ATTRIBUTES ? "no such folder" : "not a folder");
+#endif
 	if (!ctil_self_digest(self))
 		die("--cache %s: ctil cannot read its own binary (/proc/self/exe, nor %s): no key for this run", dir,
 		    ctil_argv0 ? ctil_argv0 : "a path it was started by");
@@ -696,11 +930,12 @@ int runcache_take(const char *dir, long max_mib, const char *mode, const char *o
 	rc.notes_path = tmp_of(dir, rc.key_hex, ".notes");
 	rc.stdout_path = tmp_of(dir, rc.key_hex, ".stdout");
 	rc.stderr_path = tmp_of(dir, rc.key_hex, ".stderr");
-	rc.notes_fd = open_tmp(rc.notes_path, O_APPEND);
+	rc.notes_fd = open_tmp(rc.notes_path, 1);
 	fout = open_tmp(rc.stdout_path, 0);
 	ferr = open_tmp(rc.stderr_path, 0);
 	fflush(stdout);
 	fflush(stderr);
+#ifdef CTIL_HAVE_FORK
 	rc.out_fd = dup(1);
 	rc.err_fd = dup(2);
 	if (rc.out_fd < 0 || rc.err_fd < 0 || pipe(pout) != 0 || pipe(perr) != 0)
@@ -724,7 +959,38 @@ int runcache_take(const char *dir, long max_mib, const char *mode, const char *o
 	dup2(perr[1], 2);
 	close(pout[1]);
 	close(perr[1]);
-	rc.owner = getpid();
+#else
+	rc.out_fd = _dup(1);
+	rc.err_fd = _dup(2);
+	if (rc.out_fd < 0 || rc.err_fd < 0 || !CreatePipe(&h_out_r, &h_out_w, NULL, 65536) ||
+	    !CreatePipe(&h_err_r, &h_err_w, NULL, 65536))
+		die("--cache %s: no pipes for the copy of the streams%s", dir, "");
+	wout = _open_osfhandle((intptr_t)h_out_w, _O_WRONLY | _O_TEXT);
+	werr = _open_osfhandle((intptr_t)h_err_w, _O_WRONLY | _O_TEXT);
+	if (wout < 0 || werr < 0)
+		die("--cache %s: no pipes for the copy of the streams%s", dir, "");
+	_dup2(wout, 1);
+	_dup2(werr, 2);
+	_close(wout);
+	_close(werr);
+	rc.tee_out.in_h = h_out_r;
+	rc.tee_out.orig_h = (HANDLE)(intptr_t)_get_osfhandle(rc.out_fd);
+	rc.tee_out.file_fd = fout;
+	rc.tee_out.bad = 0;
+	rc.tee_err.in_h = h_err_r;
+	rc.tee_err.orig_h = (HANDLE)(intptr_t)_get_osfhandle(rc.err_fd);
+	rc.tee_err.file_fd = ferr;
+	rc.tee_err.bad = 0;
+	rc.tee_th[0] = CreateThread(NULL, 0, tee_thread, &rc.tee_out, 0, NULL);
+	rc.tee_th[1] = CreateThread(NULL, 0, tee_thread, &rc.tee_err, 0, NULL);
+	if (!rc.tee_th[0] || !rc.tee_th[1]) {
+		_dup2(rc.out_fd, 1);
+		_dup2(rc.err_fd, 2);
+		die("--cache %s: no thread for the copy of the streams%s", dir, "");
+	}
+	rc.tee_on = 1;
+#endif
+	rc.owner = ctil_pid();
 	rc.on = 1;
 	atexit(at_exit);
 	return 0;
@@ -735,6 +1001,7 @@ static void unkept(const char *why, const char *a)
 	say("ctil: this run is not kept in the run cache: ", "", "");
 	say(why, a, "");
 	say("\n", "", "");
+	close_saved_fds();
 	drop_tmp();
 	rc.on = 0;
 }
@@ -748,10 +1015,10 @@ void runcache_keep(void)
 	note *v = NULL;
 	long count, k;
 	int fd, copied;
-	if (!rc.on || getpid() != rc.owner)
+	if (!rc.on || ctil_pid() != rc.owner)
 		return;
 	copied = streams_back();
-	close(rc.notes_fd);
+	close_notes_fd();
 	if (copied != 0) {
 		unkept("the copy of its streams did not end well (%s)", rc.stdout_path);
 		return;
@@ -825,6 +1092,7 @@ void runcache_keep(void)
 				fwrite(sout, 1, ns, f);
 				fclose(f);
 			}
+			close_saved_fds();
 			drop_tmp();
 			rc.on = 0;
 			die("two runs with the same inputs gave different results: the run cache's %s has one, %s holds "
@@ -837,9 +1105,10 @@ void runcache_keep(void)
 		fd = open_tmp(tmp, 0);
 		snprintf(head, sizeof head, RUN_MAGIC " %lld %llu %llu\n", rc.out ? (long long)no : -1LL,
 			 (unsigned long long)ns, (unsigned long long)ne);
-		if (write_all(fd, head, strlen(head)) < 0 || (emitted && write_all(fd, emitted, no) < 0) ||
-		    write_all(fd, sout, ns) < 0 || write_all(fd, serr, ne) < 0 || close(fd) != 0 || rename(tmp, result) != 0) {
-			unlink(tmp);
+		if (write_all_fd(fd, head, strlen(head)) < 0 || (emitted && write_all_fd(fd, emitted, no) < 0) ||
+		    write_all_fd(fd, sout, ns) < 0 || write_all_fd(fd, serr, ne) < 0 || close_fd(fd) != 0 ||
+		    replace_file(tmp, result) != 0) {
+			unlink_file(tmp);
 			die("--cache %s: cannot write %s", rc.dir, result);
 		}
 		free(tmp);
@@ -879,8 +1148,8 @@ void runcache_keep(void)
 			if (!k || strcmp(v[k].kind, v[k - 1].kind) || strcmp(v[k].name, v[k - 1].name))
 				fprintf(f, "%s\t%s\t%s\n", v[k].kind, v[k].state, v[k].name);
 		fputs("end\n", f);
-		if (ferror(f) || fclose(f) != 0 || rename(tmp, inputs) != 0) {
-			unlink(tmp);
+		if (ferror(f) || fclose(f) != 0 || replace_file(tmp, inputs) != 0) {
+			unlink_file(tmp);
 			die("--cache %s: cannot write %s", rc.dir, inputs);
 		}
 	}
@@ -894,6 +1163,7 @@ void runcache_keep(void)
 		say("ctil: this run is not kept in the run cache: %s alone is over --cache-max %s MiB\n", result, lim);
 	} else
 		say("ctil: this run is kept in the run cache: %s\n", result, "");
+	close_saved_fds();
 	rc.on = 0;
 	free(result);
 	free(inputs);

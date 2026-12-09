@@ -185,8 +185,8 @@ besides: an environment value, a file that it opens, loads or probes.
   limit). Past it, a run that keeps a result removes the files taken or kept
   longest ago, and what a run that died left a day ago or more
   (`*.tmp`). Nothing else is removed: delete the folder to empty it.
-* The copy of the streams is a process of its own, so `--cache` needs fork:
-  where there is none (MS-DOS, Windows) it is refused.
+* The copy of the streams is a process of its own (or threads of its own on
+  Windows): where there is neither (MS-DOS) `--cache` is refused.
 
 The build passes `XSPE_CTIL_CACHE` and `XSPE_CTIL_CACHE_MAX`
 (`cmake/ctilcache.cmake`) to the runs that cost the most: the machine's C

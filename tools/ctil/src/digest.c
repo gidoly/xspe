@@ -24,7 +24,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <process.h>
+#else
 #include <unistd.h>
+#endif
 
 typedef ctil_sha256 sha256;
 
@@ -217,9 +223,16 @@ void ctil_note_env(const char *name, const char *value)
 	}
 }
 
+static uint16_t rd16(const unsigned char *p) { return (uint16_t)p[0] | ((uint16_t)p[1] << 8); }
+static uint32_t rd32(const unsigned char *p)
+{
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
 /* SHA-256 of ctil's own binary, the bytes of ctil_lisp_paths (paths.c) in it as zeros; 0 when ctil
  * cannot read it. A binary that does not hold those bytes once (packed, or another file at the path
- * ctil was started by) counts whole. */
+ * ctil was started by) counts whole. On PE binaries (Windows), also clear COFF TimeDateStamp, PE
+ * CheckSum, and the trailing COFF symbol/string table (whose .rdata CRC varies with ctil_lisp_paths). */
 int ctil_self_digest(unsigned char out[32])
 {
 	static int known; /* 0 not read yet, 1 read, -1 cannot be read */
@@ -228,6 +241,14 @@ int ctil_self_digest(unsigned char out[32])
 		size_t n, i, at = 0, found = 0;
 		const size_t field = sizeof ctil_lisp_paths;
 		unsigned char *p = ctil_read_whole("/proc/self/exe", &n);
+#ifdef _WIN32
+		if (!p) {
+			char exe[4096];
+			DWORD m = GetModuleFileNameA(NULL, exe, sizeof exe);
+			if (m > 0 && m < sizeof exe)
+				p = ctil_read_whole(exe, &n);
+		}
+#endif
 		if (!p && ctil_argv0 && (strchr(ctil_argv0, '/') || strchr(ctil_argv0, '\\')))
 			p = ctil_read_whole(ctil_argv0, &n);
 		if (p) {
@@ -237,8 +258,31 @@ int ctil_self_digest(unsigned char out[32])
 					at = i;
 					found++;
 				}
-			if (found == 1)
+			if (found == 1) {
 				memset(p + at, 0, field);
+				if (n >= 0x40 && p[0] == 'M' && p[1] == 'Z') {
+					uint32_t pe = rd32(p + 0x3c);
+					if (pe <= n - 24 && !memcmp(p + pe, "PE\0\0", 4)) {
+						uint32_t sym = rd32(p + pe + 12), nsym = rd32(p + pe + 16);
+						uint16_t opt = rd16(p + pe + 20);
+						memset(p + pe + 8, 0, 4);
+						if (opt >= 68 && (size_t)pe + 24 + opt <= n) {
+							uint16_t magic = rd16(p + pe + 24);
+							if (magic == 0x10b || magic == 0x20b)
+								memset(p + pe + 24 + 64, 0, 4);
+						}
+						if (sym && nsym && (size_t)sym >= (size_t)pe + 24 + opt &&
+						    (size_t)sym <= n && (size_t)nsym <= (n - sym) / 18) {
+							size_t end = (size_t)sym + (size_t)nsym * 18;
+							if (end + 4 <= n) {
+								uint32_t ssz = rd32(p + end);
+								end += (ssz >= 4 && (size_t)ssz <= n - end) ? (size_t)ssz : 4;
+							}
+							memset(p + sym, 0, end - sym);
+						}
+					}
+				}
+			}
 			ctil_sha_init(&s);
 			ctil_sha_add(&s, p, n);
 			ctil_sha_end(&s, digest);
@@ -308,17 +352,28 @@ DEF(p_cache_write)
 	FILE *f;
 	if (!tmp)
 		ctil_error(form, "%%cache-write: no memory for the name of %s's temporary file", path);
+#ifdef _WIN32
+	sprintf(tmp, "%s.%ld.tmp", path, (long)_getpid());
+#else
 	sprintf(tmp, "%s.%ld.tmp", path, (long)getpid());
+#endif
 	f = fopen(tmp, "wb");
 	if (!f || fwrite(text, 1, n, f) != n || fclose(f) != 0) {
 		if (f)
 			remove(tmp);
 		ctil_error(form, "%%cache-write: cannot write %s", tmp);
 	}
+#ifdef _WIN32
+	if (!MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING)) {
+		remove(tmp);
+		ctil_error(form, "%%cache-write: cannot rename %s to %s", tmp, path);
+	}
+#else
 	if (rename(tmp, path) != 0) {
 		remove(tmp);
 		ctil_error(form, "%%cache-write: cannot rename %s to %s", tmp, path);
 	}
+#endif
 	free(tmp);
 	return T;
 }
