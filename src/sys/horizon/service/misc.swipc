@@ -147,6 +147,46 @@ interface nn::ns::detail::IServiceGetterInterface is ns:am2, ns:ec, ns:rid, ns:r
 @fallback(quiet_ok) interface nn::ns::detail::IContentManagementInterface {}
 @fallback(quiet_ok) interface nn::ns::detail::IDocumentInterface {}
 
+# ================================================================ prepo
+# play reports, which the console uploads to its maker: kept nowhere here (Switchbrew's "Play Report services")
+interface nn::prepo::detail::ipc::IPrepoService is prepo:u, prepo:a, prepo:a2, prepo:m, prepo:s {
+    # a play report, kept nowhere: the event's name and its MessagePack report, each firmware's command for it the
+    # same. With a user, the user's id and then the process's, with no pid placeholder word before them (0x10 raw bytes)
+    [10100] SaveReportOld(pid, buffer<u8, 9> event_id, buffer<u8, 5> report);
+    [10101] SaveReportWithUserOld(nn::account::Uid uid, pid, buffer<u8, 9> event_id, buffer<u8, 5> report);
+    [10102] SaveReportOld2(pid, buffer<u8, 9> event_id, buffer<u8, 5> report);
+    [10103] SaveReportWithUserOld2(nn::account::Uid uid, pid, buffer<u8, 9> event_id, buffer<u8, 5> report);
+    [10104] SaveReportOld3(pid, buffer<u8, 9> event_id, buffer<u8, 5> report);
+    [10105] SaveReportWithUserOld3(nn::account::Uid uid, pid, buffer<u8, 9> event_id, buffer<u8, 5> report);
+    [10106] SaveReport(pid, buffer<u8, 9> event_id, buffer<u8, 5> report);
+    [10107] SaveReportWithUser(nn::account::Uid uid, pid, buffer<u8, 9> event_id, buffer<u8, 5> report);
+    @stub [10200] RequestImmediateTransmission();
+    [10300] GetTransmissionStatus() -> i32 status;
+    [10400] GetSystemSessionId() -> u64 id;
+    [10500] SendReportWithUser(u8 flag, u32 memory_size, u32 report_size, nn::account::Uid uid, pid,
+                               buffer<u8, 9> event_id, handle<copy, transfer_memory> report)
+        -> object<nn::prepo::detail::ipc::IAsyncContext> context;
+    [20100] SaveSystemReportOld(nn::ApplicationId application_id, buffer<u8, 9> event_id, buffer<u8, 5> report);
+    [20101] SaveSystemReportWithUserOld(nn::account::Uid uid, nn::ApplicationId application_id,
+                                        buffer<u8, 9> event_id, buffer<u8, 5> report);
+    [20102] SaveSystemReport(nn::ApplicationId application_id, buffer<u8, 9> event_id, buffer<u8, 5> report);
+    [20103] SaveSystemReportWithUser(nn::account::Uid uid, nn::ApplicationId application_id,
+                                     buffer<u8, 9> event_id, buffer<u8, 5> report);
+    [20200] SetOperationMode(u64 mode);
+    [30100] ClearStorage();
+    @stub [30200] ClearStatistics();
+    [40100] IsUserAgreementCheckEnabled() -> b8 enabled;
+    [40101] SetUserAgreementCheckEnabled(b8 enabled);
+    @stub [90100] GetStorageUsageOld() -> (u64 system_used, u64 application_used);
+}
+
+# what SendReportWithUser gives: the send, done at once and succeeded
+interface nn::prepo::detail::ipc::IAsyncContext {
+    [0] GetSystemEvent() -> handle<copy, event> event;
+    @stub [1] Cancel();
+    @stub [2] GetResult();
+}
+
 # ================================================================ caps, ectx: nothing served
 # caps:u, caps:a and caps:ss are three interfaces on the console
 interface nn::capsrv::sf::IAlbumApplicationService is caps:u, caps:a, caps:ss {

@@ -4642,6 +4642,149 @@
   :commands
   ())
 
+(defipc-interface "nn::prepo::detail::ipc::IPrepoService"
+  :services (("prepo:u" #x753A6F70657270) ("prepo:a" #x613A6F70657270) ("prepo:a2" #x32613A6F70657270) ("prepo:m" #x6D3A6F70657270) ("prepo:s" #x733A6F70657270))
+  :fallback "stub_ok"
+  :commands
+  ((10100 save-report-old "SaveReportOld" :stub 0 :unsorted 0
+    :pid 1 :na 1 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 0
+    :args (
+     (pid "pid" :in :pid :size 8 :offset 0)
+     (event-id "event_id" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 1)
+     (report "report" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (10101 save-report-with-user-old "SaveReportWithUserOld" :stub 0 :unsorted 0
+    :pid 1 :na 1 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (pid "pid" :in :pid :size 8 :offset 16)
+     (event-id "event_id" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 1)
+     (report "report" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (10102 save-report-old2 "SaveReportOld2" :stub 0 :unsorted 0
+    :pid 1 :na 1 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 0
+    :args (
+     (pid "pid" :in :pid :size 8 :offset 0)
+     (event-id "event_id" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 1)
+     (report "report" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (10103 save-report-with-user-old2 "SaveReportWithUserOld2" :stub 0 :unsorted 0
+    :pid 1 :na 1 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (pid "pid" :in :pid :size 8 :offset 16)
+     (event-id "event_id" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 1)
+     (report "report" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (10104 save-report-old3 "SaveReportOld3" :stub 0 :unsorted 0
+    :pid 1 :na 1 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 0
+    :args (
+     (pid "pid" :in :pid :size 8 :offset 0)
+     (event-id "event_id" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 1)
+     (report "report" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (10105 save-report-with-user-old3 "SaveReportWithUserOld3" :stub 0 :unsorted 0
+    :pid 1 :na 1 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (pid "pid" :in :pid :size 8 :offset 16)
+     (event-id "event_id" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 1)
+     (report "report" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (10106 save-report "SaveReport" :stub 0 :unsorted 0
+    :pid 1 :na 1 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 0 :out-size 0
+    :args (
+     (pid "pid" :in :pid :size 8 :offset 0)
+     (event-id "event_id" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 1)
+     (report "report" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (10107 save-report-with-user "SaveReportWithUser" :stub 0 :unsorted 0
+    :pid 1 :na 1 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 16 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (pid "pid" :in :pid :size 8 :offset 16)
+     (event-id "event_id" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 1)
+     (report "report" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (10200 request-immediate-transmission "RequestImmediateTransmission" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (10300 get-transmission-status "GetTransmissionStatus" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (status "status" :out :int :size 4 :signed 1 :offset 0)))
+   (10400 get-system-session-id "GetSystemSessionId" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 8
+    :args (
+     (id "id" :out :int :size 8 :signed 0 :offset 0)))
+   (10500 send-report-with-user "SendReportWithUser" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 1 :ncopy 1 :in-objs 0 :in-size 40 :tipc-in-size 32 :out-size 0
+    :args (
+     (flag "flag" :in :int :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (memory-size "memory_size" :in :int :size 4 :signed 0 :offset 4 :tipc-offset 4)
+     (report-size "report_size" :in :int :size 4 :signed 0 :offset 8 :tipc-offset 8)
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 16 :tipc-offset 16 :type "nn::account::Uid")
+     (pid "pid" :in :pid :size 8 :offset 32)
+     (event-id "event_id" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 1)
+     (report "report" :in :handle :move 0 :index 0)
+     (context "context" :out :object :interface "nn::prepo::detail::ipc::IAsyncContext" :index 0)))
+   (20100 save-system-report-old "SaveSystemReportOld" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (application-id "application_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::ApplicationId")
+     (event-id "event_id" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 1)
+     (report "report" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (20101 save-system-report-with-user-old "SaveSystemReportWithUserOld" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (application-id "application_id" :in :int :size 8 :signed 0 :offset 16 :tipc-offset 16 :type "nn::ApplicationId")
+     (event-id "event_id" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 1)
+     (report "report" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (20102 save-system-report "SaveSystemReport" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (application-id "application_id" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::ApplicationId")
+     (event-id "event_id" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 1)
+     (report "report" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (20103 save-system-report-with-user "SaveSystemReportWithUser" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
+     (application-id "application_id" :in :int :size 8 :signed 0 :offset 16 :tipc-offset 16 :type "nn::ApplicationId")
+     (event-id "event_id" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 1)
+     (report "report" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (20200 set-operation-mode "SetOperationMode" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (mode "mode" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0)))
+   (30100 clear-storage "ClearStorage" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (30200 clear-statistics "ClearStatistics" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (40100 is-user-agreement-check-enabled "IsUserAgreementCheckEnabled" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
+    :args (
+     (enabled "enabled" :out :bool :size 1 :signed 0 :offset 0)))
+   (40101 set-user-agreement-check-enabled "SetUserAgreementCheckEnabled" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (90100 get-storage-usage-old "GetStorageUsageOld" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 16
+    :args (
+     (system-used "system_used" :out :int :size 8 :signed 0 :offset 0)
+     (application-used "application_used" :out :int :size 8 :signed 0 :offset 8)))))
+
+(defipc-interface "nn::prepo::detail::ipc::IAsyncContext"
+  :services ()
+  :fallback "stub_ok"
+  :commands
+  ((0 get-system-event "GetSystemEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args (
+     (event "event" :out :handle :move 0 :index 0)))
+   (1 cancel "Cancel" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (2 get-result "GetResult" :stub 1 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())))
+
 (defipc-interface "nn::capsrv::sf::IAlbumApplicationService"
   :services (("caps:u" #x753A73706163) ("caps:a" #x613A73706163) ("caps:ss" #x73733A73706163))
   :fallback "stub_ok"

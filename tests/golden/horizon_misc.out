@@ -145,5 +145,60 @@ GetApplicationControlData: 0
 ok: quiet_ok fallback
 GetApplicationManagerInterface: 0 handles 110021
 ok: an IApplicationManagerInterface
+
+---- prepo
+sm GetServiceHandle prepo:u: 0
+sm GetServiceHandle prepo:a: 0
+sm GetServiceHandle prepo:a2: 0
+sm GetServiceHandle prepo:m: 0
+sm GetServiceHandle prepo:s: 0
+ok: other prepo services open
+SaveReportOld: 0
+ok: SaveReportOld: success
+SaveReportWithUserOld: 0
+ok: SaveReportWithUserOld: success
+SaveReportOld2: 0
+ok: SaveReportOld2: success
+SaveReportWithUserOld2: 0
+ok: SaveReportWithUserOld2: success
+SaveReportOld3: 0
+ok: SaveReportOld3: success
+SaveReportWithUserOld3: 0
+ok: SaveReportWithUserOld3: success
+SaveReport: 0
+ok: SaveReport: success
+SaveReportWithUser: 0
+ok: SaveReportWithUser: success
+RequestImmediateTransmission: 0
+ok: RequestImmediateTransmission: success
+GetTransmissionStatus: 0 00000000
+ok: GetTransmissionStatus: 0
+GetSystemSessionId: 0 00000000 00000000
+ok: GetSystemSessionId: 0
+SaveSystemReportOld: 0
+ok: SaveSystemReportOld: success
+SaveSystemReportWithUserOld: 0
+ok: SaveSystemReportWithUserOld: success
+SaveSystemReport: 0
+ok: SaveSystemReport: success
+SaveSystemReportWithUser: 0
+ok: SaveSystemReportWithUser: success
+SetOperationMode: 0
+ok: SetOperationMode: 1
+IsUserAgreementCheckEnabled: 0 00000000
+ok: IsUserAgreementCheckEnabled: 0
+SetUserAgreementCheckEnabled: 0
+ok: SetUserAgreementCheckEnabled: 1
+IsUserAgreementCheckEnabled: 0 00000001
+ok: IsUserAgreementCheckEnabled: 1
+SendReportWithUser: 0 handles 140027
+GetSystemEvent: 0 handles 148028
+ok: prepo async context signaled
+Cancel: 0
+ok: prepo async Cancel: success
+GetResult: 0
+ok: prepo async GetResult: success
+ClearStorage: 0
+ok: ClearStorage clears counter
 requests with no body here: 0, to undeclared commands: 0
 [exit 0]

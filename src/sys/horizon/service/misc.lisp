@@ -1,13 +1,13 @@
-;;;; misc.lisp - nfp:user, nfc:user, aoc:u, pctl, lm, friend, bcat and ns: the small services of a console offline, with no NFC device.
+;;;; misc.lisp - nfp:user, nfc:user, aoc:u, pctl, lm, friend, bcat, ns and prepo: the small services of a console offline, with no NFC device.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;; Ported from ScarletNX's src/nx/hle/services/misc.c ([SCARLETNX]; its
 ;;;; pctl part as commit 9d371eb8 has it, before ScarletNX answered nn::pctl
 ;;;; natively; its lm, friend, bcat and ns parts as commit 6954af42 have
-;;;; them), which is ported from Eden (src/core/hle/service/nfc/,
-;;;; aoc/addon_content_manager.cpp, aoc/purchase_event_manager.cpp,
-;;;; pctl/parental_control_service.cpp, lm/lm.cpp,
-;;;; friend/friend_interface.cpp, bcat/, ns/):
+;;;; them; its prepo part as commit bd22eecaf8 has it), which is ported from
+;;;; Eden (src/core/hle/service/nfc/, aoc/addon_content_manager.cpp,
+;;;; aoc/purchase_event_manager.cpp, pctl/parental_control_service.cpp,
+;;;; lm/lm.cpp, friend/friend_interface.cpp, bcat/, ns/, prepo/prepo.cpp):
 ;;;; SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 ;;;; SPDX-FileCopyrightText: Copyright 2018, 2022, 2024 yuzu Emulator Project (GPL-2.0-or-later)
 ;;;;
@@ -54,6 +54,11 @@
 ;;;;     Open answers NotFound (122-2).
 ;;;;   * ns:am2, ns:ec, ns:rid, ns:rt, ns:web, ns:ro: IServiceGetterInterface
 ;;;;     hands out each sub-interface (whose commands answer success).
+;;;;   * prepo:u, prepo:a, prepo:a2, prepo:m, prepo:s: play reports are kept
+;;;;     nowhere (GetTransmissionStatus and GetSystemSessionId answer 0);
+;;;;     user agreement check defaults disabled and toggles via
+;;;;     IsUserAgreementCheckEnabled / SetUserAgreementCheckEnabled;
+;;;;     SendReportWithUser returns a finished IAsyncContext (signaled event).
 ;;;;
 ;;;; Results: Switchbrew "Error codes": nfp 115, bcat 122, account 124, nfc 127,
 ;;;; am 128, ec 164, nifm 110.
@@ -403,3 +408,48 @@
    (misc-give iface "nn::ns::detail::IContentManagementInterface"))
   (get-document-interface
    (misc-give iface "nn::ns::detail::IDocumentInterface")))
+
+;;; ---- prepo: play reports kept nowhere, fixed scalar state -----------------------------------------
+
+(declaim (type (unsigned-byte 8) *prepo-agreement-check*)
+         (type (unsigned-byte 64) *prepo-operation-mode*)
+         (type (unsigned-byte 32) *prepo-report-count*))
+(defparameter *prepo-agreement-check* 0)
+(defparameter *prepo-operation-mode* 0)
+(defparameter *prepo-report-count* 0)
+
+(defun prepo-reset ()
+  "reset prepo service state to factory defaults"
+  (setq *prepo-agreement-check* 0 *prepo-operation-mode* 0 *prepo-report-count* 0)
+  nil)
+
+(defun prepo-save-report ()
+  "record a play report submission against the fixed counter without allocating"
+  (setq *prepo-report-count* (wrap 32 (+ *prepo-report-count* 1)))
+  rc-ok)
+
+(defservice preposvc "nn::prepo::detail::ipc::IPrepoService"
+  (save-report-old (prepo-save-report))
+  (save-report-with-user-old (prepo-save-report))
+  (save-report-old2 (prepo-save-report))
+  (save-report-with-user-old2 (prepo-save-report))
+  (save-report-old3 (prepo-save-report))
+  (save-report-with-user-old3 (prepo-save-report))
+  (save-report (prepo-save-report))
+  (save-report-with-user (prepo-save-report))
+  (get-transmission-status (setq status 0) rc-ok)
+  (get-system-session-id (setq id 0) rc-ok)
+  (send-report-with-user
+   (prepo-save-report)
+   (misc-give context "nn::prepo::detail::ipc::IAsyncContext"))
+  (save-system-report-old (prepo-save-report))
+  (save-system-report-with-user-old (prepo-save-report))
+  (save-system-report (prepo-save-report))
+  (save-system-report-with-user (prepo-save-report))
+  (set-operation-mode (setq *prepo-operation-mode* mode) rc-ok)
+  (clear-storage (setq *prepo-report-count* 0) rc-ok)
+  (is-user-agreement-check-enabled (setq enabled *prepo-agreement-check*) rc-ok)
+  (set-user-agreement-check-enabled (setq *prepo-agreement-check* (if (/= enabled 0) 1 0)) rc-ok))
+
+(defservice prepoasync "nn::prepo::detail::ipc::IAsyncContext"
+  (get-system-event (setq event (event-give 1)) (if (= event 0) rc-out-of-handles rc-ok)))
