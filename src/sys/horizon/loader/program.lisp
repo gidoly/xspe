@@ -6,7 +6,8 @@
 ;;;; defaults. (program-load-exefs dir len): the ExeFS folder DIR: its
 ;;;; main.npdm if it has one, then the NSOs it has of rtld, main, subsdk0 to
 ;;;; subsdk9 and sdk, in that order, one after another (ScarletNX's
-;;;; loader.c, module_names and load_modules). (program-load-dump path len):
+;;;; loader.c, module_names and load_modules), or FMT-E-IO when DIR is
+;;;; missing on the host. (program-load-dump path len):
 ;;;; the same files from the ExeFS of an NSP's or XCI's program, read in place
 ;;;; (dump.lisp). (program-load-image path len): the machine's IMAGE, any of
 ;;;; them. Each reads each module's MOD0
@@ -137,12 +138,29 @@
           ((= *npdm-is64* 0) fmt-e-unsupported)        ; a 32-bit program: A32 is another ISA's work
           (t (program-finish)))))
 
+(defun host-path-missing-p (p n)
+  "1 when neither an openable file nor a directory entry sits at the N bytes at P, else 0"
+  (declare (type u32 p n))
+  (let ((h (host-file-open p n)))
+    (declare (type (signed-byte 32) h))
+    (if (>= h 0)
+        (progn (host-file-close (wrap 32 h)) 0)
+        (let* ((top *stage-top*) (b (stage-alloc 16))
+               (e (if (= b 0) -1 (host-file-dirent p n 0 b 16))))
+          (declare (type u32 top b) (type (signed-byte 32) e))
+          (setq *stage-top* top)
+          (if (>= e 0) 0 1)))))
+
 (defun program-load-exefs (dir len)
   (declare (type u32 dir len))
   (module-reset)
   (npdm-default)
   (setq *exefs-dump* 0 *exefs-dir* dir *exefs-dir-len* len *program-dump* 0)
-  (program-load-modules))
+  (let ((r (program-load-modules)))
+    (declare (type (signed-byte 32) r))
+    (if (and (= r fmt-e-notfound) (= (host-path-missing-p dir len) 1))
+        fmt-e-io
+        r)))
 
 (defun program-load-dump (p n)
   "the program of the NSP or XCI named by the N bytes at P (dump.lisp), its update laid over it when one is given
