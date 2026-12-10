@@ -42,7 +42,7 @@
       (:pred-s . 7) (:pred-lo . 7) (:pred-a . 7) (:pred-b . 7) (:pred-c . 7)
       (:carry-0 . 7) (:carry-0-not . 1) (:carry-1 . 7) (:carry-1-not . 1)
       (:pred-s-all . 15) (:pred-x . 7) (:pred-x-not . 1) (:lanes . 15)
-      (:scale . 4) (:cond . 7))
+      (:scale . 4) (:cond . 7) (:rd2 . 255))
     "the value of a field the fields do not give (the header)")
 
   (defun sm86-field-keys (name)

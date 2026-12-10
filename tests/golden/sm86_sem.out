@@ -179,5 +179,44 @@ atoms f32: refused                   00000002
 membar: ok                           00000000
 bar.sync 0: ok                       00000000
 bar mode 1: refused                  00000002
+tex 2D R4                            010042A1
+tex 2D R6 (rd2)                      210042A1
+tex.b.scr R20 (y)                    112077A1
+tex.b.scr R21 (w)                    312077A1
+tex.b.f16 R24                        40003C00
+tex.u 2D_ARRAY.LB.DC R16             011655A5
+tex.u DC R17 (0.0)                   00000000
+tex.u DC R19 (1.0)                   3F800000
+tld 2D.LL R4                         01F04213
+tld 2D.LL R5                         11F04213
+tld.u 2D_ARRAY.LZ R6                 01F45521
+tld4 2D comp=2 R4                    012042A1
+tld4 2D comp=2 R6                    212042A1
+tld4.b DC R8                         011277A1
+tld4.u R9 (k=0)                      013055A1
+tld4.u R10 (k=2)                     213055A1
+txq R4                               00004202
+txq R8 (rd2)                         20004202
+txq R9 (rd2+1)                       30004202
+txq.b R14                            00007704
+txq.b R15                            30007704
+txq.u R16                            00005502
+tmml 2D R4                           01E042A1
+txd.u 2D_ARRAY R4                    01045525
+txd 2D R4                            01004225
+suld.p 2D R4                         03004233
+suld.p 2D R5 (mask 5)                23004233
+sust.p 2D tag                        036423AB
+sured.add mem                        00000125
+suatom.exch old                      00000125
+suatom.exch mem                      00000077
+tex dim 6: illegal                   00000001
+tex cube array: refused              00000002
+tex aoffi: refused                   00000002
+tld lod 0: refused                   00000002
+tld4 aoffi 3: illegal                00000001
+txq query 1: refused                 00000002
+suld dim 6: illegal                  00000001
+suatom how 3: refused                00000002
 0 wrong
 [exit 0]

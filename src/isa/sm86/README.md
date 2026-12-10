@@ -3,9 +3,9 @@
 
 The Switch 2's GPU runs SM86 shaders: 128-bit instruction words, one warp
 of 32 lanes here. See [docs/a64-from-sail.md](../../../docs/a64-from-sail.md).
-The integer, predicate, attribute, system value, memory, float and
-control-flow instructions have their semantics; textures and tensor-core
-ops are later.
+The integer, predicate, attribute, system value, memory, texture,
+surface, float and control-flow instructions have their semantics;
+tensor-core ops are later.
 
 | File | Contents |
 |---|---|
@@ -18,6 +18,7 @@ ops are later.
 | `io.lisp` | ALD, AST, IPA, IPA.U, S2R, S2UR, LDC, ULDC, ULDC.IDX; OUT, ISBERD and ISBEWR refused |
 | `fpu.lisp` | FADD, FMUL, FFMA, FMNMX, FSET, FSETP, FSEL, MUFU, F2F, F2I, I2F, FRND |
 | `ldst.lisp` | LDG, STG, LDS, STS, LDL, STL (and `-NOU`), ATOMG, RED, ATOMS, ATOMS.POPC.INC, MEMBAR, BAR |
+| `tex.lisp` | TEX, TEX.B, TEX.U, TLD, TLD.U, TLD4, TLD4.B, TLD4.U, TXQ, TXQ.B, TXQ.U, TMML, TXD, TXD.U, SULD.P, SUST.P, SURED, SUATOM |
 | `flow.lisp` | BRA, EXIT, KILL, NOP, DEPBAR, BSSY, BSYNC, BREAK, ERRBAR, WARPSYNC |
 | `exec.lisp` | the executor, the decoder, one warp's step with the guard predicate (a uniform one for the uniform datapath) |
 | `asm.lisp` | `sm86-assemble` (a word from named fields, with NAK's words for the fields not given), `sm86-program` (labels), `sm86-disassemble` |
@@ -32,7 +33,8 @@ ALD's and AST's address Ra + ADDR (Maxwell's); R2UR's value where the lanes
 differ (the last active lane's); `ldst.lisp` global/shared/local atomics
 run sequentially per lane (`ATOMS.POPC.INC` reduces active lanes one by
 one), shared/local out-of-bounds wrapping, and `MEMBAR` as a single-lane
-no-op.
+no-op; `tex.lisp` DC sample `(result, 0.0, 0.0, 1.0)` layout and
+`TXD`/`TMML`/`SULD.P`/`SUST.P`/`SURED`/`SUATOM` notinline stub hooks.
 
 Sources ([SCARLETNX], [NAK], docs/refs.md): ScarletNX `src/nx/gpu/shader/sail/sm86.sail`, `sm86.decode` (its
 encodings are Mesa NAK's, MIT, and CuAssembler's records), and the
