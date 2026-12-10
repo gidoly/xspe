@@ -137,6 +137,36 @@
 (tipc *gsv* 961 '(4) "QueryVideoImage 4" 6)
 (check "four bytes a pixel, kind 2: 9" (tout64 0) (logior 9 (ash (logior 255 (ash 255 16)) 32)))
 (check "an image of no pool: NotFound" (tipc *gsv* 961 '(5) "QueryVideoImage 5" 0) #x17766F)
+(tipc *gsv* 428 '(3) "QueryNativeImage 3" 0)
+(check "QueryNativeImage descriptor and pool offset"
+       (list (tout64 0) (tout64 2) (tout64 4) (tout64 6) (tout64 12) (tout64 14) (tout32 36))
+       (list 0 0 1 (logior 639 (ash 359 16)) #x101000001 (logior (ash *nv12-bytes* 32) *nv12-bytes*) 0))
+(check "QueryNativeImage unpooled: NotFound" (tipc *gsv* 428 '(5) "QueryNativeImage 5" 0) #x17766F)
+(check "MapNativeImage one != 1: InvalidSize" (tipc *gsv* 426 '(3 0 1 1) "MapNativeImage one=0" 0) #xCA01)
+(check "MapNativeImage mode 2: InvalidSize" (tipc *gsv* 426 '(3 1 1 2) "MapNativeImage mode=2" 0) #xCA01)
+(check "MapNativeImage unpooled: NotFound" (tipc *gsv* 426 '(5 1 1 1) "MapNativeImage 5" 0) #x17766F)
+(defparameter *gsv-va1* 0)
+(defparameter *gsv-last1* 0)
+(defparameter *gsv-va2* 0)
+(defparameter *gsv-last2* 0)
+(check "MapNativeImage 3 in as 1" (tipc *gsv* 426 '(3 1 1 1) "MapNativeImage 3 as=1" 0) 0)
+(setq *gsv-va1* (tout64 0) *gsv-last1* (tout64 2))
+(check "MapNativeImage 3 partition VA, descriptor, and GMMU"
+       (list *gsv-va1* *gsv-last1* (tout64 4) (tout64 6) (tout64 12) (tout64 14) (tout32 36)
+             (isa.sm53:gmmu-translate *gsv-va1*))
+       (list #xC000000000 (+ #xC000000000 *nv12-bytes* -1) 1 (logior 639 (ash 359 16))
+             #x101000001 (ash *nv12-bytes* 32) 0 (+ #x80000000 *nv12-bytes*)))
+(check "MapNativeImage 3 again in as 1 reuses VA"
+       (list (tipc *gsv* 426 '(3 1 1 3) "MapNativeImage 3 as=1 ref 2" 0) (tout64 0) (tout64 2))
+       (list 0 *gsv-va1* *gsv-last1*))
+(check "MapNativeImage 3 in as 2 allocates 64 KiB-aligned VA"
+       (tipc *gsv* 426 '(3 1 2 1) "MapNativeImage 3 as=2" 0) 0)
+(setq *gsv-va2* (tout64 0) *gsv-last2* (tout64 2))
+(check "MapNativeImage 3 as=2 VA and GMMU"
+       (list *gsv-va2* *gsv-last2* (isa.sm53:gmmu-translate *gsv-va2*))
+       (list (+ #xC000000000 (logand (+ *nv12-bytes* #xFFFF) (lognot #xFFFF)))
+             (+ #xC000000000 (logand (+ *nv12-bytes* #xFFFF) (lognot #xFFFF)) *nv12-bytes* -1)
+             (+ #x80000000 *nv12-bytes*)))
 (check "not a pool's first image: NotFound" (tipc *gsv* 912 '(3) "DestroyVideoImagePool 3" 0) #x17766F)
 (check "the first pool goes" (tipc *gsv* 912 '(2) "DestroyVideoImagePool 2" 0) 0)
 (check "its images with it" (tipc *gsv* 961 '(2) "QueryVideoImage 2" 0) #x17766F)
@@ -144,6 +174,26 @@
 (tipc *gsv* 112 '(2) "DestroyNativeMemory 2" 0)
 (check "a destroyed memory: InvalidCurrentMemory"
        (tipc *gsv* 429 (image-request 2) "CreateNativeImage in memory 2" 0) #xD401)
+(check "GPU mapping stays across pool and memory destroy"
+       (isa.sm53:gmmu-translate *gsv-va1*) (+ #x80000000 *nv12-bytes*))
+(check "UnmapNativeImage wrong last: NotFound"
+       (tipc *gsv* 427 (append (list 3 1) (w64 *gsv-va1*) (w64 (+ *gsv-last1* 1))) "UnmapNativeImage bad last" 0)
+       #x17766F)
+(check "UnmapNativeImage as=1 first unmap keeps GMMU"
+       (list (tipc *gsv* 427 (append (list 3 1) (w64 *gsv-va1*) (w64 *gsv-last1*)) "UnmapNativeImage as=1 ref 1" 0)
+             (isa.sm53:gmmu-translate *gsv-va1*))
+       (list 0 (+ #x80000000 *nv12-bytes*)))
+(check "UnmapNativeImage as=1 last unmap clears GMMU"
+       (list (tipc *gsv* 427 (append (list 3 1) (w64 *gsv-va1*) (w64 *gsv-last1*)) "UnmapNativeImage as=1 ref 0" 0)
+             (isa.sm53:gmmu-translate *gsv-va1*))
+       (list 0 0))
+(check "UnmapNativeImage as=1 again: NotFound"
+       (tipc *gsv* 427 (append (list 3 1) (w64 *gsv-va1*) (w64 *gsv-last1*)) "UnmapNativeImage as=1 gone" 0)
+       #x17766F)
+(check "UnmapNativeImage as=2 clears GMMU"
+       (list (tipc *gsv* 427 (append (list 3 2) (w64 *gsv-va2*) (w64 *gsv-last2*)) "UnmapNativeImage as=2" 0)
+             (isa.sm53:gmmu-translate *gsv-va2*))
+       (list 0 0))
 
 (format t "~%---- the sessions~%")
 (defparameter *frame* (tipc-h *gsv* 1121 '() "OpenGraphicsFrameSession"))

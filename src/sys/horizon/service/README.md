@@ -15,7 +15,7 @@ ScarletNX's (`src/nx/hle/services/`, [SCARLETNX]).
 | `sm.lisp` | `sm:`: GetServiceHandle (a stand-in for a service the kit does not have; its name goes to the IPC area, which lists it when the run ends), RegisterService, UnregisterService, their TIPC forms; sm's results |
 | `set.lisp` | `set` and `set:sys`: the 18 languages, the region, the nickname, the firmware version 12.1.0, the settings of the run (`set-reset`); the settings result |
 | `fsp.lisp` | `fsp-srv`: the RomFS as an IStorage, the saves and the SD card as IFileSystems, their IFiles and IDirectories, on the storage of src/sys/horizon/fs (README.md there) |
-| `gsv.lisp` | the Switch 2's graphics supervisor (am's GetGraphicsSupervisor, 2000): its UserSession (the native memories and images, CalculateNativeImageSize and CalculateInterModuleImageRequirements, the video memory pools), the camera context with no camera (each command but Initialize, Finalize and GetEvent answers DeviceNotDetected, 452-3), the frame, chat, sync, GPU and video sessions, vi2's limits |
+| `gsv.lisp` | the Switch 2's graphics supervisor (am's GetGraphicsSupervisor, 2000): its UserSession (the native memories and images, CalculateNativeImageSize and CalculateInterModuleImageRequirements, MapNativeImage, UnmapNativeImage and QueryNativeImage, the video memory pools), the camera context with no camera (each command but Initialize, Finalize and GetEvent answers DeviceNotDetected, 452-3), the frame, chat, sync, GPU and video sessions, vi2's limits |
 | `time.lisp` | `time:u`, `time:a`, `time:s`: the steady clock and the system clocks on the virtual clock (2026-01-01 at the boot of a deterministic run, the host's time in the host mode), their shared memory, the UTC zone and its calendar, the snapshots; a file's date on the guest's clock (the guest's now less the age of the file on the host); time:u's writes refused (NoCapability); time's results |
 | `acc.lisp` | `acc:u0`, `acc:u1`, `acc:su`: one user (ScarletNX's first, "Player"), open since the launch; its profile with ScarletNX's default picture (`accpic.lisp`: a JPEG of 256x256, 12227 bytes); a network service account with no server (no token, no license, no online account); acc's results |
 | `am.lisp` | `appletOE`, `appletAE`: the application proxy and its objects; the message queue (focus, performance mode, the start-up logo), focus and operation mode (*AM-DOCKED*), the self and window controllers, the lock accessors, the expected volumes, the launch parameter (the preselected user) in a storage, CreateStorage, the user channel (8 storages, copied at the unpop, the last first), empty play-statistics queries (`110`, `111`) and Switch 2 startup hooks (`320`, `321`); am's results |
@@ -88,12 +88,11 @@ only on the ounce machine. The nx machine refuses it by name, as a command
 that the Switch does not have (UnknownMethodId; `+AM-GRAPHICS-SUPERVISOR+`
 in each `params.lisp`). ScarletNX answers it on each machine, but no source
 shows a Switch firmware with command 2000. The TV size (`*AM-TV-2160*`) comes from
-the ounce machine's `--tv-resolution`. Not ported yet: gsv's syncpoint
-cache and its waits, the KUserWorker's GPU memory and maps, Map, Unmap and
-QueryNativeImage, the codec's commands, vi2's displays, clients and
-presents (stubs, counted). The graphics supervisor in the list above is
+the ounce machine's `--tv-resolution`. Not ported yet: the codec's
+commands (stubs, counted). The graphics supervisor in the list above is
 now ported. Tests: `horizon_gsv` (am and gsv through sm: the memories, the
-images and their sizes, the pools, the sessions and the TV size, each
-`ok` line against ScarletNX's) and `horizon_camera` (the camera context
-with no camera), both with the ounce machine's parameters, and
-`horizon_gsv_nx` (the nx machine's refusal of command 2000).
+images and their sizes, the pools, Map/Unmap/QueryNativeImage, the
+sessions and the TV size, each `ok` line against ScarletNX's) and
+`horizon_camera` (the camera context with no camera), both with the
+ounce machine's parameters, and `horizon_gsv_nx` (the nx machine's
+refusal of command 2000).

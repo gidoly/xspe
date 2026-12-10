@@ -85,6 +85,24 @@ QueryVideoImage 4: 0 00000009 00FF00FF 00000000 00040000 00000400 00000000
 ok: four bytes a pixel, kind 2: 9
 QueryVideoImage 5: 17766F
 ok: an image of no pool: NotFound
+QueryNativeImage 3: 0
+ok: QueryNativeImage descriptor and pool offset
+QueryNativeImage 5: 17766F
+ok: QueryNativeImage unpooled: NotFound
+MapNativeImage one=0: CA01
+ok: MapNativeImage one != 1: InvalidSize
+MapNativeImage mode=2: CA01
+ok: MapNativeImage mode 2: InvalidSize
+MapNativeImage 5: 17766F
+ok: MapNativeImage unpooled: NotFound
+MapNativeImage 3 as=1: 0
+ok: MapNativeImage 3 in as 1
+ok: MapNativeImage 3 partition VA, descriptor, and GMMU
+MapNativeImage 3 as=1 ref 2: 0
+ok: MapNativeImage 3 again in as 1 reuses VA
+MapNativeImage 3 as=2: 0
+ok: MapNativeImage 3 in as 2 allocates 64 KiB-aligned VA
+ok: MapNativeImage 3 as=2 VA and GMMU
 DestroyVideoImagePool 3: 17766F
 ok: not a pool's first image: NotFound
 DestroyVideoImagePool 2: 0
@@ -96,6 +114,17 @@ ok: the chat's pool goes
 DestroyNativeMemory 2: 0
 CreateNativeImage in memory 2: D401
 ok: a destroyed memory: InvalidCurrentMemory
+ok: GPU mapping stays across pool and memory destroy
+UnmapNativeImage bad last: 17766F
+ok: UnmapNativeImage wrong last: NotFound
+UnmapNativeImage as=1 ref 1: 0
+ok: UnmapNativeImage as=1 first unmap keeps GMMU
+UnmapNativeImage as=1 ref 0: 0
+ok: UnmapNativeImage as=1 last unmap clears GMMU
+UnmapNativeImage as=1 gone: 17766F
+ok: UnmapNativeImage as=1 again: NotFound
+UnmapNativeImage as=2: 0
+ok: UnmapNativeImage as=2 clears GMMU
 
 ---- the sessions
 OpenGraphicsFrameSession: 0 handles 30005

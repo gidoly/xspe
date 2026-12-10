@@ -67,15 +67,19 @@
 ;;;;     of half its rows) or of 4 bytes a pixel (2, 3, 5, 6), rows of a
 ;;;;     pitch of 256 bytes, 16 rows at a time, each image of whole pages;
 ;;;;     a pool in a bound native memory that holds its COUNT images (1 to
-;;;;     256), 32 pools; QueryVideoImage the CPU descriptor of an image.
+;;;;     256), 32 pools; QueryVideoImage the CPU descriptor of an image,
+;;;;     QueryNativeImage (428) the GPU descriptor, and MapNativeImage (426)
+;;;;     and UnmapNativeImage (427) refcounted 64 KiB-aligned GPU mappings
+;;;;     in the supervisor's partition (0xC000000000 to 0x10000000000, 64
+;;;;     slots, kept across pool/memory destroy until 427).
 ;;;;     The codec's results are module 111's, 3001 to 3004 (the names are
 ;;;;     ScarletNX's).
 ;;;;
 ;;;; Not ported yet (each a command with no body: a stub, counted and said
-;;;; once): the native images' GPU maps (426 to 428) and the codec's commands
-;;;; (the decode waits for the codec step of the plan). A command that no
-;;;; interface declares is refused (UnknownMethodId), as ScarletNX's
-;;;; gsv_user_unknown and gsv_kuser_unknown do after their log.
+;;;; once): the codec's commands (the decode waits for the codec step of
+;;;; the plan). A command that no interface declares is refused
+;;;; (UnknownMethodId), as ScarletNX's gsv_user_unknown and
+;;;; gsv_kuser_unknown do after their log.
 
 (in-package :sys.horizon.service)
 
@@ -91,6 +95,9 @@
 
 (defconstant gsv-handles 4096)                       ; the native memories and images, each (ScarletNX's GSV_HANDLES)
 (defconstant gsv-pools 32)                           ; the video image pools (ScarletNX's NVIDEO_POOLS)
+(defconstant gsv-maps 64)                            ; GPU mappings of native images (ScarletNX's NVIDEO_MAPS)
+(defconstant +nvideo-va-first+ #xC000000000)         ; supervisor GPU partition start (ScarletNX's NVIDEO_VA_FIRST)
+(defconstant +nvideo-va-end+ #x10000000000)          ; supervisor GPU partition end (ScarletNX's NVIDEO_VA_END)
 (defconstant gsv-sync-waits 63)                      ; armed syncpoint wait slots (ScarletNX's GSV_SYNC_WAITS)
 (defconstant gsv-sync-slots 192)                     ; syncpoint cache value slots
 (defconstant vi2-displays 4)                         ; "default", "player1", "player2", "player3"
@@ -101,12 +108,15 @@
 
 (declaim (type (unsigned-byte 32) *gsv-memories* *gsv-images* *gsv-gpu-memories*
                *gsv-sync-req-ev* *gsv-sync-comp-ev* *vi2-event* *vi2-client-slots*)
-         (type (unsigned-byte 64) *gsv-sync-rw* *gsv-sync-ro* *vi2-rates-on*)
+         (type (unsigned-byte 64) *gsv-sync-rw* *gsv-sync-ro* *vi2-rates-on* *gsv-map-va*)
          (type (simple-array (unsigned-byte 64) (4096)) *gsv-mem-size* *gsv-mem-cpu* *gsv-mem-bound*
                *gsv-gpu-start* *gsv-gpu-end*)
          (type (simple-array (unsigned-byte 32) (4096)) *gsv-img-mem* *gsv-img-pitch* *gsv-img-bhl*)
          (type (simple-array (unsigned-byte 32) (32)) *gsv-pool-first* *gsv-pool-count* *gsv-pool-kind*
                *gsv-pool-extent* *vi2-notifs*)
+         (type (simple-array (unsigned-byte 64) (32)) *gsv-pool-cpu*)
+         (type (simple-array (unsigned-byte 32) (64)) *gsv-map-img* *gsv-map-as* *gsv-map-refs*)
+         (type (simple-array (unsigned-byte 64) (64)) *gsv-map-addr* *gsv-map-size*)
          (type (simple-array (unsigned-byte 32) (63)) *gsv-sync-id* *gsv-sync-thresh* *gsv-sync-ev*)
          (type (simple-array (unsigned-byte 8) (63)) *gsv-sync-armed*)
          (type (simple-array (unsigned-byte 32) (4)) *vi2-disp-refs* *vi2-disp-endpoint*)
@@ -128,6 +138,7 @@
 (defparameter *vi2-event* event-max)
 (defparameter *vi2-client-slots* 0)
 (defparameter *vi2-rates-on* 0)
+(defparameter *gsv-map-va* +nvideo-va-first+)
 (defparameter *gsv-mem-size* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)) ; 0: none
 (defparameter *gsv-mem-cpu* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0))  ; 0: not bound
 (defparameter *gsv-mem-bound* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -140,6 +151,12 @@
 (defparameter *gsv-pool-count* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gsv-pool-kind* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gsv-pool-extent* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gsv-pool-cpu* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *gsv-map-img* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gsv-map-as* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gsv-map-refs* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gsv-map-addr* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *gsv-map-size* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *gsv-sync-id* (make-array 63 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gsv-sync-thresh* (make-array 63 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gsv-sync-ev* (make-array 63 :element-type '(unsigned-byte 32) :initial-element event-max))
@@ -172,14 +189,17 @@
 (defun gsv-reset ()
   (setq *gsv-memories* 0 *gsv-images* 0 *gsv-gpu-memories* 0 *gsv-sync-rw* 0 *gsv-sync-ro* 0
         *gsv-sync-req-ev* event-max *gsv-sync-comp-ev* event-max
-        *vi2-event* event-max *vi2-client-slots* 0 *vi2-rates-on* 0)
+        *vi2-event* event-max *vi2-client-slots* 0 *vi2-rates-on* 0 *gsv-map-va* +nvideo-va-first+)
   (dotimes (i gsv-handles)
     (setf (aref *gsv-mem-size* i) 0 (aref *gsv-mem-cpu* i) 0 (aref *gsv-mem-bound* i) 0
           (aref *gsv-gpu-start* i) 0 (aref *gsv-gpu-end* i) 0
           (aref *gsv-img-mem* i) 0 (aref *gsv-img-pitch* i) 0 (aref *gsv-img-bhl* i) 0))
   (dotimes (i gsv-pools)
     (setf (aref *gsv-pool-first* i) 0 (aref *gsv-pool-count* i) 0 (aref *gsv-pool-kind* i) 0
-          (aref *gsv-pool-extent* i) 0))
+          (aref *gsv-pool-extent* i) 0 (aref *gsv-pool-cpu* i) 0))
+  (dotimes (i gsv-maps)
+    (setf (aref *gsv-map-img* i) 0 (aref *gsv-map-as* i) 0 (aref *gsv-map-refs* i) 0
+          (aref *gsv-map-addr* i) 0 (aref *gsv-map-size* i) 0))
   (dotimes (i gsv-sync-waits)
     (setf (aref *gsv-sync-id* i) 0 (aref *gsv-sync-thresh* i) 0
           (aref *gsv-sync-ev* i) event-max (aref *gsv-sync-armed* i) 0))
@@ -422,7 +442,8 @@
                      (if (= first 0)
                          (wrap 32 (lognot rc-codec-no-room))
                          (progn (setf (aref *gsv-pool-first* slot) first (aref *gsv-pool-count* slot) count
-                                      (aref *gsv-pool-kind* slot) kind (aref *gsv-pool-extent* slot) extent)
+                                      (aref *gsv-pool-kind* slot) kind (aref *gsv-pool-extent* slot) extent
+                                      (aref *gsv-pool-cpu* slot) (aref *gsv-mem-cpu* m))
                                 first)))))))))
 
 (defmacro gsv-pool-answer (image form)
@@ -461,6 +482,80 @@
                                                  (ash (* pitch (gsv-video-chroma-rows kind extent)) 32))))
             (out-put (+ d 32) 8 pitch))
           rc-ok))))
+
+(defun gsv-gpu-descriptor (p image d mapped-p)
+  "IMAGE's GPU descriptor from pool P, 16 words, into the reply's data at D; MAPPED-P zeroes the pool offset"
+  (declare (type (unsigned-byte 32) p image d) (type (unsigned-byte 8) mapped-p))
+  (let* ((kind (aref *gsv-pool-kind* p)) (extent (aref *gsv-pool-extent* p))
+         (bytes (gsv-video-image-bytes kind extent))
+         (off (if (= mapped-p 1) 0 (* (- image (aref *gsv-pool-first* p)) bytes))))
+    (declare (type (unsigned-byte 32) kind extent) (type (unsigned-byte 64) bytes off))
+    (dotimes (k 16) (out-put (+ d (* 8 k)) 8 0))
+    (out-put d 8 1)
+    (out-put (+ d 8) 8 extent)
+    (out-put (+ d 32) 8 #x101000001)
+    (out-put (+ d 40) 8 (wrap 64 (logior (ash bytes 32) off)))
+    nil))
+
+(defun gsv-gpu-query (image d)
+  "QueryNativeImage: IMAGE's GPU descriptor into D -> the result"
+  (declare (type (unsigned-byte 32) image d))
+  (let ((p (gsv-pool-of image)))
+    (declare (type (unsigned-byte 32) p))
+    (if (= p gsv-pools)
+        rc-codec-not-found
+        (progn (gsv-gpu-descriptor p image d 0) rc-ok))))
+
+(defun gsv-gpu-map (image as d)
+  "MapNativeImage helper: map IMAGE in AS and write its GPU descriptor into D -> map slot, or (lognot rc)"
+  (declare (type (unsigned-byte 32) image as d))
+  (let ((p (gsv-pool-of image)))
+    (declare (type (unsigned-byte 32) p))
+    (if (= p gsv-pools)
+        (wrap 32 (lognot rc-codec-not-found))
+        (let ((hit gsv-maps) (free gsv-maps))
+          (declare (type (unsigned-byte 32) hit free))
+          (dotimes (i gsv-maps)
+            (let ((img (aref *gsv-map-img* i)))
+              (declare (type (unsigned-byte 32) img))
+              (when (and (= hit gsv-maps) (= img image) (= (aref *gsv-map-as* i) as)) (setq hit i))
+              (when (and (= free gsv-maps) (= img 0)) (setq free i))))
+          (if (< hit gsv-maps)
+              (progn
+                (setf (aref *gsv-map-refs* hit) (wrap 32 (+ (aref *gsv-map-refs* hit) 1)))
+                (gsv-gpu-descriptor p image d 1)
+                hit)
+              (let* ((bytes (gsv-video-image-bytes (aref *gsv-pool-kind* p) (aref *gsv-pool-extent* p)))
+                     (cpu (+ (aref *gsv-pool-cpu* p) (* (- image (aref *gsv-pool-first* p)) bytes))))
+                (declare (type (unsigned-byte 64) bytes cpu))
+                (if (or (= free gsv-maps) (> *gsv-map-va* +nvideo-va-end+) (> bytes (- +nvideo-va-end+ *gsv-map-va*)))
+                    (wrap 32 (lognot rc-codec-no-room))
+                    (let ((va *gsv-map-va*))
+                      (declare (type (unsigned-byte 64) va))
+                      (setf (aref *gsv-map-img* free) image (aref *gsv-map-as* free) as
+                            (aref *gsv-map-refs* free) 1 (aref *gsv-map-addr* free) va
+                            (aref *gsv-map-size* free) bytes)
+                      (setq *gsv-map-va* (+ va (gsv-align bytes #x10000)))
+                      (gmmu-map va cpu bytes 0)
+                      (gsv-gpu-descriptor p image d 1)
+                      free))))))))
+
+(defun gsv-gpu-unmap (image as first last)
+  "UnmapNativeImage: drop one reference for (IMAGE, AS) at [FIRST, LAST] -> the result"
+  (declare (type (unsigned-byte 32) image as) (type (unsigned-byte 64) first last))
+  (dotimes (i gsv-maps rc-codec-not-found)
+    (let ((addr (aref *gsv-map-addr* i)) (sz (aref *gsv-map-size* i)))
+      (declare (type (unsigned-byte 64) addr sz))
+      (when (and (= (aref *gsv-map-img* i) image) (= (aref *gsv-map-as* i) as)
+                 (= addr first) (> sz 0) (= last (+ addr sz -1)))
+        (let ((refs (- (aref *gsv-map-refs* i) 1)))
+          (declare (type (unsigned-byte 32) refs))
+          (setf (aref *gsv-map-refs* i) refs)
+          (when (= refs 0)
+            (gmmu-unmap addr sz 0 0)
+            (setf (aref *gsv-map-img* i) 0 (aref *gsv-map-as* i) 0
+                  (aref *gsv-map-addr* i) 0 (aref *gsv-map-size* i) 0))
+          (return rc-ok))))))
 
 ;;; ---- the interfaces -------------------------------------------------------------------------------------------
 
@@ -564,15 +659,27 @@
 (defipc-command "nn::gsv::UserSession" 426 "MapNativeImage"
   :args ((image u32) (one u32) (address-space u32) (mode u8))
   :outs ((first u64) (last u64) (descriptor "nn::gsv::VideoDescriptor") (flags u32))
-  :unsorted t)
+  :unsorted t
+  (if (not (and (= one 1) (or (= mode 1) (= mode 3))))
+      rc-invalid-size
+      (let ((slot (gsv-gpu-map image address-space descriptor)))
+        (declare (type (unsigned-byte 32) slot))
+        (if (logbitp 31 slot)
+            (wrap 32 (lognot slot))
+            (let ((va (aref *gsv-map-addr* slot)))
+              (declare (type (unsigned-byte 64) va))
+              (setq first va last (+ va (aref *gsv-map-size* slot) -1) flags 0)
+              rc-ok)))))
 
 (defipc-command "nn::gsv::UserSession" 427 "UnmapNativeImage"
-  :args ((image u32) (address-space u32) (first u64) (last u64)))
+  :args ((image u32) (address-space u32) (first u64) (last u64))
+  (gsv-gpu-unmap image address-space first last))
 
 (defipc-command "nn::gsv::UserSession" 428 "QueryNativeImage"
   :args ((image u32))
   :outs ((first u64) (last u64) (descriptor "nn::gsv::VideoDescriptor") (flags u32))
-  :unsorted t)
+  :unsorted t
+  (gsv-gpu-query image descriptor))
 
 (defipc-command "nn::gsv::UserSession" 429 "CreateNativeImage"
   :args ((request (bytes #x48 1)))

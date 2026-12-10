@@ -1498,7 +1498,8 @@ they belong to.
   `src/nx/hle/services/gsv.swipc` and `native_video.swipc`, from which
   the declarations in src/sys/horizon/service were first taken; `src/nx/hle/services/gsv.c`,
   `native_video.c` and `native_video_core.c` (the native memories and
-  images, CalculateNativeImageSize, the video memory pools, the sessions,
+  images, CalculateNativeImageSize, the video memory pools,
+  MapNativeImage/UnmapNativeImage/QueryNativeImage, the sessions,
   the camera context; its image layout is the one of [EDEN] PR #4588,
   copyright 2026 Eden Emulator Project, GPL-2.0-or-later); the TV size of
   `am.c`; `src/nx/nn/pl.hook` and `pl.c`, `src/nx/nn/audio.hook` and
