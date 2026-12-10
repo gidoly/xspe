@@ -35,9 +35,11 @@
 ;;;;   * The native images: CreateNativeImage of a live memory gives the
 ;;;;     handles 1, 2, ..., and a video pool takes COUNT handles together;
 ;;;;     SetDisplayLayerImage takes a layer and an image made, else
-;;;;     InvalidCurrentMemory. CalculateNativeImageSize: 64-byte GOB rows, a
-;;;;     block height of 2^p4 rows, times the image count (p16); a preference
-;;;;     of another layout, InvalidSize.
+;;;;     InvalidCurrentMemory. CalculateNativeImageSize and
+;;;;     CalculateInterModuleImageRequirements: 64-byte GOB rows, a block
+;;;;     height of 2^p4 rows, 4-byte (p6 = 1, 4) or 8-byte (p6 = 5) pixels
+;;;;     and nonzero p7, times the image count; a preference of another
+;;;;     layout, InvalidSize.
 ;;;;   * The camera's session, as a console with no camera plugged in: its
 ;;;;     Initialize (3) gives the device 0, Finalize (4) succeeds, GetEvent
 ;;;;     (21) gives an event nobody signals, and each other command answers
@@ -331,17 +333,21 @@
   (let ((zero t))
     (loop for i from 8 below 16 do (unless (= (wr32 (+ p (* 4 i))) 0) (setq zero nil)))
     (let ((kind (wr32 (+ p 4))) (extent (wr32 (+ p 8))) (bh-log (wr32 (+ p 16))) (gobs (wr32 (+ p 20)))
-          (fmt (wr32 (+ p 24))))
-      (declare (type (unsigned-byte 32) kind extent bh-log gobs fmt))
-      (if (not (and zero (= (wr32 p) 0) (or (= kind 1) (= kind 2)) (= (wr32 (+ p 12)) 0) (>= bh-log 3) (<= bh-log 8)
-                    (or (= fmt 1) (= fmt 4)) (= (wr32 (+ p 28)) 1) (/= n 0)))
-          0
-          (let* ((width (+ (logand extent #xFFFF) 1)) (height (+ (ash extent -16) 1))
-                 (rows (gsv-align height (ash 1 bh-log))) (bytes (* gobs 64 rows)))
-            (declare (type (unsigned-byte 64) width height rows bytes))
-            (if (or (< gobs (ash (+ (* width 4) 63) -6)) (> gobs 4096) (> bytes (floor (ash 1 48) n)))
-                0
-                (* bytes n)))))))
+          (fmt (wr32 (+ p 24))) (w7 (wr32 (+ p 28))))
+      (declare (type (unsigned-byte 32) kind extent bh-log gobs fmt w7))
+      (let ((bpp (cond ((or (= fmt 1) (= fmt 4)) 4)
+                       ((= fmt 5) 8)
+                       (t 0))))
+        (declare (type (unsigned-byte 32) bpp))
+        (if (not (and zero (= (wr32 p) 0) (or (= kind 1) (= kind 2)) (= (wr32 (+ p 12)) 0) (>= bh-log 3) (<= bh-log 8)
+                      (/= bpp 0) (/= w7 0) (/= n 0)))
+            0
+            (let* ((width (+ (logand extent #xFFFF) 1)) (height (+ (ash extent -16) 1))
+                   (rows (gsv-align height (ash 1 bh-log))) (bytes (* gobs 64 rows)))
+              (declare (type (unsigned-byte 64) width height rows bytes))
+              (if (or (< gobs (ash (+ (* width bpp) 63) -6)) (> gobs 4096) (> bytes (floor (ash 1 48) n)))
+                  0
+                  (* bytes n))))))))
 
 (defun gsv-image-size (p)
   "the bytes of the native images the 17 words of preference at P describe, or 0 for a preference of another

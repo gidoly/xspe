@@ -154,6 +154,18 @@ CalculateInterModuleImageRequirements 2560x1440: 0 00F00000 00000000 00001000 00
 ok: 2560x1440 image requirements
 CalculateInterModuleImageRequirements 0: CA01
 ok: count 0: InvalidSize
+CalculateInterModuleImageRequirements 3840x2160 w7=2: 0 01FE0000 00000000 00001000 00000000
+ok: 3840x2160 w7=2 image requirements
+CalculateInterModuleImageRequirements 3840x2160 fmt=5: 0 03FC0000 00000000 00001000 00000000
+ok: 3840x2160 8bpp hdr image requirements
+CalculateNativeImageSize 3840x2160 w7=2: 0 01FE0000 00000000
+ok: 3840x2160 native w7=2 size
+CalculateInterModuleImageRequirements 8bpp short: CA01
+ok: fmt 5 pitch short of 8bpp: InvalidSize
+CalculateInterModuleImageRequirements w7=0: CA01
+ok: w7 0: InvalidSize
+CalculateInterModuleImageRequirements fmt=2: CA01
+ok: fmt 2: InvalidSize
 BindSyncpointMemory: 0 handles 98012 A0013
 ok: syncpoint RO header
 ok: completed signaled and request mirrored
