@@ -147,3 +147,26 @@
   (format t "GetProcessId of an event's handle: ~X; of no handle: ~X~%" (call #'svc-get-process-id 0 ev)
           (call #'svc-get-process-id 0 #x1234)))
 (format t "FlushDataCache: ~X~%" (call #'svc-flush-data-cache #x10000000 #x1000))
+
+;; TLS own handle at 0x110 ([SCARLETNX] thread.c, kthread_set_own_handle): main thread, CreateThread, slot reuse
+(kernel-reset)
+(vm-boot +code-base+)
+(let ((mh (kernel-boot #x08000000 0 #x07000000 44 0)))
+  (setq *thr-current* (thread-handle mh))
+  (os-setup *thr-current*)
+  (format t "main thread TLS 0x110 holds own handle: ~S ~S~%"
+          (/= mh 0) (= (wr32 (+ (a64-tpidrro (cpu0)) +tls-own-handle+)) mh))
+  (let* ((rc (call #'svc-create-thread 0 #x08000100 0 #x07100000 44 0))
+         (ch (wrap 32 (x 1)))
+         (slot (thread-handle ch)))
+    (os-setup slot)
+    (format t "CreateThread TLS 0x110 holds child handle: ~X ~S ~S~%"
+            rc (/= ch mh) (= (wr32 (+ (a64-tpidrro (aref *k-cpu* slot)) +tls-own-handle+)) ch))
+    (thread-exit slot)
+    (handle-close ch)
+    (let* ((rc2 (call #'svc-create-thread 0 #x08000200 0 #x07200000 44 0))
+           (ch2 (wrap 32 (x 1)))
+           (slot2 (thread-handle ch2)))
+      (os-setup slot2)
+      (format t "reused slot TLS 0x110 updates to new handle: ~X ~S ~S~%"
+              rc2 (/= ch2 ch) (= (wr32 (+ (a64-tpidrro (aref *k-cpu* slot2)) +tls-own-handle+)) ch2)))))

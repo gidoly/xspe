@@ -62,6 +62,10 @@
 
 (defconstant +pseudo-thread+ #xFFFF8000)       ; the calling thread
 (defconstant +tls-size+ #x200)                 ; a thread's TLS block (Switchbrew "Thread Local Storage")
+;; HOS 22.0.0+: the thread's own handle in its TLS at 0x110 ([SCARLETNX] src/nx/hle/kernel/thread.c,
+;; kthread_set_own_handle): InternalCriticalSection::IsLockedByCurrentThread compares against it, so leaving it
+;; 0 matches every unlocked mutex word
+(defconstant +tls-own-handle+ #x110)
 
 (defun prio-ok (prio)
   (declare (type (signed-byte 32) prio))
@@ -203,18 +207,20 @@
         (let ((h (handle-new slot)))
           (if (= h 0)
               thread-max
-              (progn
+              (let ((tls (+ +tls-base+ (* slot +tls-size+))))
+                (declare (type (unsigned-byte 64) tls))
                 (setf (aref *thr-state* slot) thread-created (aref *thr-fresh* slot) 0
                       (aref *thr-wait* slot) wait-none (aref *thr-prio* slot) prio
                       (aref *thr-core* slot) core (aref *thr-mask* slot) (ash 1 core)
                       (aref *thr-stamp* slot) 0
                       (aref *k-entry* slot) entry (aref *k-arg* slot) arg (aref *k-stack* slot) stack
-                      (aref *k-tls* slot) (+ +tls-base+ (* slot +tls-size+))
+                      (aref *k-tls* slot) tls
                       (aref *k-handle* slot) h (aref *k-ideal* slot) core
                       (aref *k-closed* slot) 0 (aref *k-main* slot) 0 (aref *k-cancel* slot) 0
                       (aref *k-suspended* slot) 0
                       (aref *k-base-prio* slot) prio (aref *k-lock-owner* slot) thread-max
                       (aref *k-id* slot) *k-next-id*)
+                (ww32 (+ tls +tls-own-handle+) h)
                 (setq *k-next-id* (+ *k-next-id* 1))
                 slot))))))
 

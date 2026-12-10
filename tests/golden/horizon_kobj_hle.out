@@ -63,4 +63,7 @@ GetThreadId of an event's handle: E401; of no handle: E401
 GetProcessId of the process: 0 51; of the caller: 0 51; of a thread's handle: 0 51
 GetProcessId of an event's handle: E401; of no handle: E401
 FlushDataCache: 0
+main thread TLS 0x110 holds own handle: T T
+CreateThread TLS 0x110 holds child handle: 0 T T
+reused slot TLS 0x110 updates to new handle: 0 T T
 [exit 0]
