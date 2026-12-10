@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Translate SM53 shaders -> DXIL with ctil and validate every emitted DXBC+DXIL
+# container with dxc -dumpbin and dxil.dll IDxcValidator when present.
+file(MAKE_DIRECTORY ${OUT})
+file(WRITE ${OUT}/out-dir.lisp "(setf (symbol-value (quote isel::*sm53dxil-out-dir*)) \"${OUT}\")\n")
+file(GLOB old_dxo "${OUT}/*.dxo")
+if(old_dxo)
+    file(REMOVE ${old_dxo})
+endif()
+list(POP_BACK INPUT test)
+execute_process(COMMAND ${CTIL} --eval ${INPUT} ${OUT}/out-dir.lisp ${test}
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "ctil failed (${rc}): ${out}${err}")
+endif()
+file(GLOB dxos "${OUT}/*.dxo")
+list(SORT dxos)
+if(NOT dxos)
+    message(FATAL_ERROR "no .dxo containers emitted in ${OUT}")
+endif()
+foreach(dxo IN LISTS dxos)
+    if(DXC)
+        execute_process(COMMAND ${DXC} -dumpbin ${dxo}
+            OUTPUT_QUIET ERROR_VARIABLE err RESULT_VARIABLE rc)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "dxc -dumpbin rejected ${dxo}: ${err}")
+        endif()
+    endif()
+    if(DXILVAL AND DXIL_DLL)
+        execute_process(COMMAND ${DXILVAL} ${DXIL_DLL} ${dxo}
+            OUTPUT_VARIABLE vout ERROR_VARIABLE verr RESULT_VARIABLE rc)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "dxil.dll validator rejected ${dxo}: ${vout}${verr}")
+        endif()
+    endif()
+endforeach()

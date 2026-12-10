@@ -486,6 +486,25 @@ set(sm53dxil_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_SM53_GM20B} ${XSPE
 xspe_eval_test(isel_sm53dxil ${sm53dxil_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53dxil.lisp)
 set_property(TEST isel_sm53dxil APPEND PROPERTY ENVIRONMENT CTIL_WORKERS=${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm53dxil PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+find_program(XSPE_DXC dxc)
+set(sm53dxil_dxilval_target "")
+set(sm53dxil_dxil_dll "")
+if(TARGET dxilval)
+    set(sm53dxil_dxilval_target $<TARGET_FILE:dxilval>)
+    file(GLOB sm53dxil_dxil_dlls "C:/Program Files (x86)/Windows Kits/10/bin/*/x64/dxil.dll")
+    list(SORT sm53dxil_dxil_dlls ORDER DESCENDING)
+    if(sm53dxil_dxil_dlls)
+        list(GET sm53dxil_dxil_dlls 0 sm53dxil_dxil_dll)
+    endif()
+endif()
+add_test(NAME isel_sm53dxil_xl
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+        -DDXC=${XSPE_DXC} -DDXILVAL=${sm53dxil_dxilval_target} -DDXIL_DLL=${sm53dxil_dxil_dll}
+        "-DINPUT=${sm53dxil_lisp};${CMAKE_CURRENT_LIST_DIR}/sm53dxilxl.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sm53dxilxl
+        -P ${CMAKE_CURRENT_LIST_DIR}/sm53dxilval.cmake)
+set_property(TEST isel_sm53dxil_xl APPEND PROPERTY ENVIRONMENT CTIL_WORKERS=${XSPE_CTIL_WORKERS})
+set_tests_properties(isel_sm53dxil_xl PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 # the ROCm host's generated translator (src/isel/rdnaxl.lisp, DEFINE-RDNA-TRANSLATOR on the core it shares with
 # SPIR-V's, gpuxl.lisp) lowered to C: its kernels' sizes and hashes and what it refuses (sm53rx.lisp, sm53rxlow.lisp)
 set(sm53rx_lisp ${sm53rdna_lisp} ${PROJECT_SOURCE_DIR}/src/isel/rdnaxl.lisp ${CMAKE_CURRENT_LIST_DIR}/sm53rx.lisp)
