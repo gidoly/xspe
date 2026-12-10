@@ -105,3 +105,15 @@
                                           (spvxlm-exact-modes-missing x) (spvxlm-exact-floats x) (spvxlm-exact-words x))))))))
     (funcall (second spec) prog-ftz "ftz")
     (funcall (second spec) prog-preserve "preserve")))
+
+;; Mutable guest word arrays (*sm53-cb*): not a constant table, 32-bit elements under ctil,
+;; and narrower (31-bit, fabs) wraps preserved while 32-bit wraps prove redundant.
+(let ((*uwidth-leaf* (guest-uwidth-leaf-for 'isa.sm53::sm53))
+      (a 'isa.sm53::*sm53-cb*))
+  (format t "cb array: width ~D, const ~(~A~), wrap31 kept ~(~A~), wrap31=word ~(~A~), wrap32=word ~(~A~)~%"
+          (word-array-width a)
+          (not (null (table-constant a)))
+          (equal (simp `(wrap 31 (aref ,a (:reg a))))
+                 `(wrap 31 (aref ,a (:reg a))))
+          (car (prove-same `(wrap 31 (aref ,a (:reg a))) `(aref ,a (:reg a))))
+          (car (prove-same `(wrap 32 (aref ,a (:reg a))) `(aref ,a (:reg a))))))

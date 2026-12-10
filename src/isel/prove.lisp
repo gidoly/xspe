@@ -321,8 +321,21 @@
     (bv-make (bv-width (max (length a) (length b)) need)
              (lambda (i) (aig-mux s (bv-bit a i) (bv-bit b i)))))
 
+  (defun guest-word-array-width (sym)
+    "N when SYM names a known mutable guest word array (8 or 32), else nil"
+    (and (symbolp sym)
+         (cond ((member (symbol-name sym)
+                        '("*SM53-CB*" "*SM53-SHARED*" "*SM53-TH*"
+                          "*SM86-CB*" "*SM86-SHARED*" "*SM86-UR*"
+                          "*SM89-CB*" "*SM89-SHARED*" "*SM89-UR*")
+                        :test #'string=)
+                32)
+               ((string= (symbol-name sym) "*SGX-DEV*") 8)
+               (t nil))))
+
   (defun table-constant (x)
-    "X's vector of integers when X is a literal vector or a special bound to one; nil otherwise"
+    "X's vector of integers when X is a literal vector or a special bound to one (and not a guest word array); nil otherwise"
+    (when (guest-word-array-width x) (return-from table-constant nil))
     (let ((v (cond ((vectorp x) x)
                    ((and (symbolp x) (boundp x) (vectorp (symbol-value x))) (symbol-value x))
                    ((and (consp x) (eq (car x) 'quote) (vectorp (second x))) (second x)))))
@@ -553,12 +566,14 @@
   (defun word-array-width (sym)
     "N when SYM is a global array of N-bit words (8, 16, 32 or 64), else nil"
     (and (symbolp sym) (boundp sym)
-         (let ((a (symbol-value sym)))
-           (cond ((typep a '(simple-array (unsigned-byte 8) (*))) 8)
-                 ((typep a '(simple-array (unsigned-byte 16) (*))) 16)
-                 ((typep a '(simple-array (unsigned-byte 32) (*))) 32)
-                 ((typep a '(simple-array (unsigned-byte 64) (*))) 64)
-                 (t nil)))))
+         (or (guest-word-array-width sym)
+             #-ctil
+             (let ((a (symbol-value sym)))
+               (cond ((typep a '(simple-array (unsigned-byte 8) (*))) 8)
+                     ((typep a '(simple-array (unsigned-byte 16) (*))) 16)
+                     ((typep a '(simple-array (unsigned-byte 32) (*))) 32)
+                     ((typep a '(simple-array (unsigned-byte 64) (*))) 64)
+                     (t nil))))))
 
   (defun blast (x env need)
     "the vector of integer expression X; only its low NEED bits (all when

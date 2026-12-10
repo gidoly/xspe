@@ -163,12 +163,7 @@
               ((and (consp x) (eq (car x) :call-result)) (third x))
               ;; a word of a global array of the ISA (SM53's constant banks): its element's width
               ((and (consp x) (eq (car x) 'aref) (= (length x) 3) (symbolp (second x)) (boundp (second x)))
-               (let ((a (symbol-value (second x))))
-                 (cond ((typep a '(simple-array (unsigned-byte 8) (*))) 8)
-                       ((typep a '(simple-array (unsigned-byte 16) (*))) 16)
-                       ((typep a '(simple-array (unsigned-byte 32) (*))) 32)
-                       ((typep a '(simple-array (unsigned-byte 64) (*))) 64)
-                       (t nil))))
+               (word-array-width (second x)))
               ((symbolp x) (cdr (assoc x *field-widths*)))
               ((and (consp x) (static-p x))
                (multiple-value-bind (lo hi) (const-range x)
