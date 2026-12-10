@@ -19,6 +19,7 @@
    :type (simple-array (unsigned-byte 32) (4)))
   (pass-daddr 0 :type u64)
   (pass-dfmt 0 :type u32)
+  (pass-layers 1 :type u32)
   (pass-hits 0 :type u64)
   ;; kept draw resolve (actual entry key kept when reused) and continuation counts
   (kept-valid 0 :type u8)

@@ -75,6 +75,7 @@
         (pr-pipe-retired-count p) 0 (pr-pipe-retired-prev-count p) 0)
   (dotimes (i 8) (setf (aref (pr-skip-why p) i) 0 (aref (pr-no-format-codes p) i) 0))
   (dotimes (i 4) (setf (aref (pr-pass-color p) i) 0))
+  (dotimes (i (present-targets)) (setf (aref (pr-target-layers p) i) 1))
   (dotimes (i (present-max-images)) (setf (aref (pr-sampled p) i) 0))
   nil)
 
@@ -142,18 +143,25 @@
     (return-from present-note-no-format 1))
   0)
 
-(defun present-target-find (p address width height format)
-  "Find cached render target image id matching ADDRESS, WIDTH, HEIGHT, FORMAT -> image id or 0"
+(defun present-target-find-slot (p address width height format)
+  "Find cached render target slot matching ADDRESS, WIDTH, HEIGHT, FORMAT -> slot or -1"
   (declare (type present p) (type u64 address) (type u32 width height format))
   (dotimes (i (pr-target-count p))
     (when (and (= (aref (pr-target-address p) i) address) (= (aref (pr-target-format p) i) format)
                (= (aref (pr-target-width p) i) width) (= (aref (pr-target-height p) i) height))
-      (return-from present-target-find (aref (pr-target-image p) i))))
-  0)
+      (return-from present-target-find-slot i)))
+  -1)
 
-(defun present-target-store (p address width height format image)
+(defun present-target-find (p address width height format)
+  "Find cached render target image id matching ADDRESS, WIDTH, HEIGHT, FORMAT -> image id or 0"
+  (declare (type present p) (type u64 address) (type u32 width height format))
+  (let ((slot (present-target-find-slot p address width height format)))
+    (declare (type s32 slot))
+    (if (< slot 0) 0 (aref (pr-target-image p) slot))))
+
+(defun present-target-store (p address width height format image &optional (layers 1))
   "Store IMAGE in render target cache -> evicted image id or 0"
-  (declare (type present p) (type u64 address) (type u32 width height format image))
+  (declare (type present p) (type u64 address) (type u32 width height format image layers))
   (let* ((slot (if (< (pr-target-count p) (present-targets))
                    (prog1 (pr-target-count p) (setf (pr-target-count p) (+ (pr-target-count p) 1)))
                    (prog1 (pr-target-next p)
@@ -164,7 +172,8 @@
           (aref (pr-target-format p) slot) format
           (aref (pr-target-width p) slot) width
           (aref (pr-target-height p) slot) height
-          (aref (pr-target-image p) slot) image)
+          (aref (pr-target-image p) slot) image
+          (aref (pr-target-layers p) slot) layers)
     evicted))
 
 (defun present-align (p)

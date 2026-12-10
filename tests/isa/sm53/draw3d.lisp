@@ -95,10 +95,11 @@
                    (gs draw kind) (gs draw count) (gs draw instances) (gs draw first) (gs draw vertex-offset)
                    (gs draw first-instance) (gs primitive topology)))
           ((= kind +mx-event-clear+)
-           (format t "clear ch ~D aspects ~D att ~D mask ~X rgba ~X ~X ~X ~X depth ~X stencil ~X rect ~D ~D ~D ~D~%" ch
-                   (gs clear aspects) (gs clear attachment) (gs clear write-mask) (fb (gs clear r)) (fb (gs clear g))
-                   (fb (gs clear b)) (fb (gs clear a)) (fb (gs clear depth)) (gs clear stencil) (gs clear x)
-                   (gs clear y) (gs clear width) (gs clear height)))))
+           (format t "clear ch ~D aspects ~D att ~D mask ~X smask ~X layer ~D rgba ~X ~X ~X ~X depth ~X stencil ~X rect ~D ~D ~D ~D~%" ch
+                   (gs clear aspects) (gs clear attachment) (gs clear write-mask) (gs clear stencil-mask)
+                   (gs clear layer) (fb (gs clear r)) (fb (gs clear g)) (fb (gs clear b)) (fb (gs clear a))
+                   (fb (gs clear depth)) (gs clear stencil) (gs clear x) (gs clear y) (gs clear width)
+                   (gs clear height)))))
   (when *state* (state-lines) (setq *state* nil)))
 
 ;;; the classes on subchannels 0-4, as NVN binds them; the channel's 3D defaults
@@ -193,8 +194,11 @@
 ;; depth and stencil, viewport 0's clip (x 0 width 640, y 100 height 50) only: 0..640, 100..150; depth 0.5, stencil #x7F
 (w (h 1 0 #x364 1) #x3F000000 (h 1 0 #x368 1) #x7F (h 1 0 #x300 1) #x02800000 (h 1 0 #x301 1) #x00320064
    (h 1 0 #x43E 1) #x1000 (h 1 0 #x674 1) 3)
-;; no control: the surface clip, colour slot 0 all four channels
-(w (h 1 0 #x43E 1) 0 (h 1 0 #x674 1) #x3C)
+;; no control: the surface clip, colour slot 0 all four channels; then RESPECT_STENCIL_MASK (#x43E = 1) with mask #x3C and 0
+(w (h 1 0 #x43E 1) 0 (h 1 0 #x674 1) #x3C
+   (h 1 0 #x4E7 1) #x3C (h 1 0 #x43E 1) 1 (h 1 0 #x674 1) (logior 2 (ash 2 10))
+   (h 1 0 #x4E7 1) 0 (h 1 0 #x674 1) (logior 2 (ash 2 10))
+   (h 1 0 #x43E 1) 0 (h 1 0 #x4E7 1) #xF0)
 (run)
 
 ;;; the render enable: never (override 2), so no event; then conditional on the report at #x6000: its two words

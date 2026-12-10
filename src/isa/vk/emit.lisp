@@ -139,7 +139,7 @@
     (vk-set a VkClearRect rect
             :rect.offset.x (gs clear x) :rect.offset.y (gs clear y)
             :rect.extent.width (gs clear width) :rect.extent.height (gs clear height)
-            :base-array-layer 0 :layer-count 1)
+            :base-array-layer (gs clear layer) :layer-count 1)
     (host-vk-cmd-clear-attachments cb 1 att 1 rect)))
 
 (defun vk-emit-shader-module (a device code bytes)

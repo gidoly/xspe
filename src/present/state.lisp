@@ -49,6 +49,8 @@
       :type (simple-array (unsigned-byte 32) (128)))
      (target-image (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0)
       :type (simple-array (unsigned-byte 32) (128)))
+     (target-layers (make-array 128 :element-type '(unsigned-byte 32) :initial-element 1)
+      :type (simple-array (unsigned-byte 32) (128)))
      (target-count 0 :type u32)
      (target-next 0 :type u32)            ; the slot to replace when the cache is full
      ;; pipelines: key -> handle

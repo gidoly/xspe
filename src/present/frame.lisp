@@ -48,7 +48,8 @@
 (defun present-reset-vk (p)
   "reset Vulkan presenter continuation, pass-memo, dynamic-state, and index-bind state"
   (declare (type present p))
-  (setf (pr-pass-serial p) 0 (pr-pass-cached p) 0 (pr-pass-daddr p) 0 (pr-pass-dfmt p) 0 (pr-pass-hits p) 0
+  (setf (pr-pass-serial p) 0 (pr-pass-cached p) 0 (pr-pass-daddr p) 0 (pr-pass-dfmt p) 0
+        (pr-pass-layers p) 1 (pr-pass-hits p) 0
         (pr-kept-valid p) 0 (pr-kept-key p) 0 (pr-kept-pipeline p) 0 (pr-kept-vs p) 0 (pr-kept-fs p) 0
         (pr-kept-pass-serial p) 0 (pr-cont-taken p) 0 (pr-dyn-valid p) 0 (pr-vb-valid p) 0
         (pr-ib-cb p) 0 (pr-ib-buf p) 0 (pr-ib-off p) 0 (pr-ib-type p) 0 (pr-ib-binds p) 0 (pr-ib-kept p) 0)
@@ -343,27 +344,50 @@
        nil)))
 (define-present-format-pick)
 
+(defun present-target-layers (p address width height format layers)
+  "the image of the surface at ADDRESS with at least LAYERS array layers -> its number, 0 when it cannot be made"
+  (declare (type present p) (type u64 address) (type u32 width height format layers))
+  (let* ((need (max 1 layers))
+         (slot (present-target-find-slot p address width height format))
+         (vkfmt (present-surface-vk-format format)))
+    (declare (type u32 need vkfmt) (type s32 slot))
+    (when (and (>= slot 0) (>= (aref (pr-target-layers p) slot) need))
+      (return-from present-target-layers (aref (pr-target-image p) slot)))
+    (when (= vkfmt 0)
+      (present-no-format p width height format)
+      (return-from present-target-layers 0))
+    ;; a new image's layout moves in the frame's commands: not inside a rendering
+    (present-end-pass p)
+    (when (>= slot 0)
+      (let ((old (aref (pr-target-image p) slot)))
+        (declare (type u32 old))
+        (dotimes (k 4) (when (= (aref (pr-pass-color p) k) old) (setf (aref (pr-pass-color p) k) 0)))
+        (when (= (pr-pass-depth p) old) (setf (pr-pass-depth p) 0))
+        (when (< old (present-max-images)) (setf (aref (pr-sampled p) old) 0))
+        (setf (pr-pass-cached p) 0)
+        (unless (= old 0) (host-vkp-image-free old))))
+    (let ((image (if (<= need 1)
+                     (host-vkp-image width height vkfmt)
+                     (host-vkp-image-layers width height vkfmt need))))
+      (declare (type u32 image))
+      (when (= image 0)
+        (when (>= slot 0)
+          (setf (aref (pr-target-image p) slot) 0 (aref (pr-target-address p) slot) 0 (aref (pr-target-layers p) slot) 1))
+        (return-from present-target-layers 0))
+      (if (>= slot 0)
+          (setf (aref (pr-target-image p) slot) image (aref (pr-target-layers p) slot) need)
+          (let ((evicted (present-target-store p address width height format image need)))
+            (declare (type u32 evicted))
+            (unless (= evicted 0)
+              (setf (pr-pass-cached p) 0)
+              (host-vkp-image-free evicted))))
+      image)))
+
 (defun present-target (p address width height format)
   "the image of the surface at ADDRESS, of surface format FORMAT (a guest format code) -> its
    number, 0 when it cannot be made"
   (declare (type present p) (type u64 address) (type u32 width height format))
-  (let ((found (present-target-find p address width height format)))
-    (declare (type u32 found))
-    (unless (= found 0)
-      (return-from present-target found)))
-  (when (= (present-surface-vk-format format) 0)
-    (present-no-format p width height format)
-    (return-from present-target 0))
-  ;; a new image's layout moves in the frame's commands: not inside a rendering
-  (present-end-pass p)
-  (let ((image (host-vkp-image width height (present-surface-vk-format format))))
-    (unless (= image 0)
-      (let ((evicted (present-target-store p address width height format image)))
-        (declare (type u32 evicted))
-        (unless (= evicted 0)
-          (setf (pr-pass-cached p) 0)
-          (host-vkp-image-free evicted))))
-    image))
+  (present-target-layers p address width height format 1))
 
 (defun present-target-forget (p address)
   "the targets at ADDRESS freed (the device frees them once the frame's commands are done), their
@@ -387,7 +411,9 @@
                   (aref (pr-target-width p) i) (aref (pr-target-width p) last)
                   (aref (pr-target-height p) i) (aref (pr-target-height p) last)
                   (aref (pr-target-image p) i) (aref (pr-target-image p) last)
+                  (aref (pr-target-layers p) i) (aref (pr-target-layers p) last)
                   (aref (pr-target-image p) last) 0 (aref (pr-target-address p) last) 0
+                  (aref (pr-target-layers p) last) 1
                   (pr-target-count p) last)
             (when (>= (pr-target-next p) (max 1 last)) (setf (pr-target-next p) 0))))))
   nil)
@@ -399,12 +425,14 @@
   (let* ((pg *present-gfx*) (want (pr-want-color p))
          (n (min 4 (gfx-ref g color-target count)))
          (w (gfx-ref g pass width)) (h (gfx-ref g pass height))
+         (layers (max 1 (gfx-ref g pass layers)))
          (depth 0) (any 0) (same 1))
-    (declare (type u32 depth) (type u1 any same))
+    (declare (type u32 layers depth) (type u1 any same))
     (when (or (= w 0) (= h 0))
       (return-from present-pass 0))
     (when (and (= (pr-pass-open p) 1) (= (pr-pass-cached p) 1)
                (= n (pr-pass-count p)) (= w (pr-pass-width p)) (= h (pr-pass-height p))
+               (= layers (pr-pass-layers p))
                (or (= (pr-want-read p) 0) (= (pr-pass-read p) 1) (= (present-read-restarts) 0))
                (= (pr-pass-daddr p) (gfx-ref g depth-attachment address))
                (= (pr-pass-dfmt p) (gfx-ref g depth-target format)))
@@ -422,15 +450,15 @@
       (when (< i n)
         (let ((address (gfx-ref g attachment i address)) (format (gfx-ref g color-target i format)))
           (unless (or (= address 0) (= format 0))
-            (setf (aref want i) (present-target p address w h format))
+            (setf (aref want i) (present-target-layers p address w h format layers))
             (unless (= (aref want i) 0) (setq any 1))))))
     (unless (or (= (gfx-ref g depth-attachment address) 0) (= (gfx-ref g depth-target format) 0))
-      (setq depth (present-target p (gfx-ref g depth-attachment address) w h (gfx-ref g depth-target format)))
+      (setq depth (present-target-layers p (gfx-ref g depth-attachment address) w h (gfx-ref g depth-target format) layers))
       (unless (= depth 0) (setq any 1)))
     (when (= any 0)
       (return-from present-pass 0))
     (unless (and (= (pr-pass-open p) 1) (= (pr-pass-count p) n) (= (pr-pass-depth p) depth)
-                 (= (pr-pass-width p) w) (= (pr-pass-height p) h))
+                 (= (pr-pass-width p) w) (= (pr-pass-height p) h) (= (pr-pass-layers p) layers))
       (setq same 0))
     (dotimes (i 4)
       (unless (= (aref want i) (aref (pr-pass-color p) i)) (setq same 0)))
@@ -449,7 +477,7 @@
             (gfx-ref pg depth-target stencil-format) (if (= depth 0) 0 (present-surface-vk-format
                                                                          (gfx-ref g depth-target stencil-format)))
             (gfx-ref pg pass x) 0 (gfx-ref pg pass y) 0 (gfx-ref pg pass width) w (gfx-ref pg pass height) h
-            (gfx-ref pg pass layers) 1)
+            (gfx-ref pg pass layers) layers)
       (dotimes (i 4)
         (setf (gfx-ref pg attachment i view) (host-vkp-image-view (aref want i))
               (aref (pr-pass-color p) i) (aref want i)))
@@ -457,7 +485,7 @@
         (vk-emit-begin-rendering *present-arena* (pr-cb p) gfx 0))
       (vka-reset *present-arena*)
       (setf (pr-pass-open p) 1 (pr-pass-count p) n (pr-pass-depth p) depth
-            (pr-pass-width p) w (pr-pass-height p) h
+            (pr-pass-width p) w (pr-pass-height p) h (pr-pass-layers p) layers
             (pr-pass-serial p) (+ (pr-pass-serial p) 1)))
     (dotimes (i 4)
       (setf (aref (pr-pass-caddr p) i) (if (< i n) (gfx-ref g attachment i address) 0)
@@ -469,13 +497,45 @@
 
 ;;; ---- clears --------------------------------------------------------------------------------------
 
+(defun present-clear-begin-layer (p g pg layer)
+  "end the current pass and open a single-layer rendering on LAYER of P's bound targets"
+  (declare (type present p) (type gfx g pg) (type u32 layer))
+  (present-end-pass p)
+  (let ((n (pr-pass-count p))
+        (depth (pr-pass-depth p)))
+    (dotimes (i 8) (setf (gfx-ref pg attachment i read) 0))
+    (setf (gfx-ref pg attachment 0 read) (pr-pass-read p)
+          (gfx-ref pg color-target count) n
+          (gfx-ref pg depth-attachment view) (if (= depth 0) 0 (host-vkp-image-layer-view depth layer))
+          (gfx-ref pg depth-target format) (if (= depth 0) 0 (present-surface-vk-format (gfx-ref g depth-target format)))
+          (gfx-ref pg depth-target stencil-format) (if (= depth 0) 0 (present-surface-vk-format
+                                                                       (gfx-ref g depth-target stencil-format)))
+          (gfx-ref pg pass x) 0 (gfx-ref pg pass y) 0
+          (gfx-ref pg pass width) (pr-pass-width p) (gfx-ref pg pass height) (pr-pass-height p)
+          (gfx-ref pg pass layers) 1)
+    (dotimes (i 4)
+      (let ((img (aref (pr-pass-color p) i)))
+        (setf (gfx-ref pg attachment i view) (if (= img 0) 0 (host-vkp-image-layer-view img layer)))))
+    (let ((gfx pg))
+      (vk-emit-begin-rendering *present-arena* (pr-cb p) gfx 0))
+    (vka-reset *present-arena*)
+    (setf (pr-pass-open p) 1 (pr-pass-cached p) 0 (pr-pass-serial p) (+ (pr-pass-serial p) 1)))
+  nil)
+
 (defun present-clear (p g)
   "the clear event of the state G, in the rendering to its targets"
   (declare (type present p) (type gfx g))
   (present-frame p)
   (let* ((pg *present-gfx*)
-         (aspects (gfx-ref g clear aspects)) (att (gfx-ref g clear attachment)))
+         (aspects (gfx-ref g clear aspects))
+         (att (gfx-ref g clear attachment))
+         (smask (gfx-ref g clear stencil-mask))
+         (layer (gfx-ref g clear layer)))
+    (declare (type u32 aspects smask layer))
     (when (= (present-pass p g) 0)
+      (setf (pr-skipped p) (+ (pr-skipped p) 1))
+      (return-from present-clear nil))
+    (when (>= layer (pr-pass-layers p))
       (setf (pr-skipped p) (+ (pr-skipped p) 1))
       (return-from present-clear nil))
     ;; what the rendering has: the colour attachment, depth, stencil
@@ -483,23 +543,32 @@
         (when (or (>= att 4) (= (aref (pr-pass-color p) att) 0)) (setq aspects 0))
         (progn
           (when (= (pr-pass-depth p) 0) (setq aspects 0))
-          (when (= (gfx-ref pg depth-target stencil-format) 0) (setq aspects (logand aspects 2)))))
+          (when (= (gfx-ref pg depth-target stencil-format) 0) (setq aspects (logand aspects 2)))
+          (when (= smask 0) (setq aspects (logand aspects 2)))))
     (let* ((x (min (max (gfx-ref g clear x) 0) (pr-pass-width p)))
            (y (min (max (gfx-ref g clear y) 0) (pr-pass-height p)))
            (w (min (gfx-ref g clear width) (- (pr-pass-width p) x)))
            (h (min (gfx-ref g clear height) (- (pr-pass-height p) y))))
       (if (or (= aspects 0) (= w 0) (= h 0))
           (setf (pr-skipped p) (+ (pr-skipped p) 1))
-          (if (and (logbitp 0 aspects) (/= (gfx-ref g clear write-mask) #xF))
-              ;; Vulkan clears every channel: the masked clear is a draw (vk-op-plan's :presenter)
-              (present-clear-masked p g att (gfx-ref g clear write-mask) x y w h)
-              (progn
-                (gfx-clear pg aspects att (gfx-ref g clear r) (gfx-ref g clear g) (gfx-ref g clear b)
-                           (gfx-ref g clear a) (gfx-ref g clear depth) (gfx-ref g clear stencil) x y w h)
-                (let ((gfx pg))
-                  (vk-emit-clear *present-arena* (pr-cb p) gfx))
-                (vka-reset *present-arena*)
-                (setf (pr-clears p) (+ (pr-clears p) 1)))))))
+          (cond
+            ((and (logbitp 0 aspects) (/= (gfx-ref g clear write-mask) #xF))
+             ;; Vulkan clears every channel: the masked clear is a draw (vk-op-plan's :presenter)
+             (present-clear-masked p g att (gfx-ref g clear write-mask) x y w h))
+            (t
+             (let* ((partial-stencil (and (not (logbitp 0 aspects)) (logbitp 2 aspects) (/= smask #xFF)))
+                    (direct-aspects (if partial-stencil (logand aspects 2) aspects)))
+               (declare (type u32 direct-aspects))
+               (when (/= direct-aspects 0)
+                 (gfx-clear pg direct-aspects att (gfx-ref g clear r) (gfx-ref g clear g) (gfx-ref g clear b)
+                            (gfx-ref g clear a) (gfx-ref g clear depth) (gfx-ref g clear stencil) x y w h)
+                 (setf (gfx-ref pg clear layer) layer)
+                 (let ((gfx pg))
+                   (vk-emit-clear *present-arena* (pr-cb p) gfx))
+                 (vka-reset *present-arena*)
+                 (setf (pr-clears p) (+ (pr-clears p) 1)))
+               (when partial-stencil
+                 (present-clear-stencil p g smask x y w h layer))))))))
   nil)
 
 (defun present-clear-vertex (at x y r g b a)
@@ -533,12 +602,33 @@
       (host-newline)
       (setf (pr-skipped p) (+ (pr-skipped p) 1))
       (return-from present-clear-masked nil))
-    (present-clear-draw p g att mask fs x y w h))
+    (present-clear-quad p g att mask 0 0 fs x y w h (gfx-ref g clear layer)))
   nil)
 
-(defun present-clear-draw (p g att mask fs x y w h)
-  "PRESENT-CLEAR-MASKED's draw, with the fragment shader FS"
-  (declare (type present p) (type gfx g) (type u8 att) (type u4 mask) (type u64 fs) (type u32 x y w h))
+(defun present-clear-stencil (p g smask x y w h layer)
+  "draw a quad replacing only the stencil bits in SMASK in rectangle X Y W H on layer LAYER"
+  (declare (type present p) (type gfx g) (type u32 smask x y w h layer))
+  (let ((sref (logand (gfx-ref g clear stencil) #xFF)))
+    (declare (type u32 sref))
+    (present-clear-quad p g 0 0 smask sref (pr-fs p) x y w h layer))
+  nil)
+
+(defun present-clear-quad (p g att color-mask stencil-mask stencil-ref fs x y w h layer)
+  "execute a masked colour or stencil clear quad draw, opening a single-layer view when LAYER > 0"
+  (declare (type present p) (type gfx g) (type u8 att) (type u4 color-mask)
+           (type u32 stencil-mask stencil-ref x y w h layer) (type u64 fs))
+  (if (= layer 0)
+      (present-clear-draw p g att color-mask stencil-mask stencil-ref fs x y w h)
+      (progn
+        (present-clear-begin-layer p g *present-gfx* layer)
+        (present-clear-draw p g att color-mask stencil-mask stencil-ref fs x y w h)
+        (present-end-pass p)))
+  nil)
+
+(defun present-clear-draw (p g att mask stencil-mask stencil-ref fs x y w h)
+  "PRESENT-CLEAR-MASKED / PRESENT-CLEAR-STENCIL draw, with the fragment shader FS"
+  (declare (type present p) (type gfx g) (type u8 att) (type u4 mask) (type u32 stencil-mask stencil-ref x y w h)
+           (type u64 fs))
   (let* ((cg *present-clear-gfx*) (a *present-arena*) (cb (pr-cb p))
          (pw (float (pr-pass-width p) 1.0)) (ph (float (pr-pass-height p) 1.0))
          (x0 (- (/ (* 2.0 (float x 1.0)) pw) 1.0)) (x1 (- (/ (* 2.0 (float (+ x w) 1.0)) pw) 1.0))
@@ -552,7 +642,7 @@
             (if (and (< i 4) (/= (aref (pr-pass-color p) i) 0)) (present-surface-vk-format (gfx-ref g color-target i format)) 0)
             (gfx-ref cg blend i enable) 0
             (gfx-ref cg blend i write-enable) 1
-            (gfx-ref cg blend i write-mask) (if (= i att) mask 0)))
+            (gfx-ref cg blend i write-mask) (if (and (= i att) (/= mask 0)) mask 0)))
     (setf (gfx-ref cg color-target count) (gfx-ref *present-gfx* color-target count)
           (gfx-ref cg depth-target format)
           (if (= (pr-pass-depth p) 0) 0 (present-surface-vk-format (gfx-ref g depth-target format)))
@@ -566,9 +656,21 @@
           (gfx-ref cg raster polygon-mode-front) (gfx-code polygon-mode fill)
           (gfx-ref cg raster polygon-mode-back) (gfx-code polygon-mode fill)
           (gfx-ref cg depth test) 0 (gfx-ref cg depth write) 0 (gfx-ref cg depth bounds-test) 0
-          (gfx-ref cg stencil test) 0 (gfx-ref cg alpha-test enable) 0 (gfx-ref cg logic-op enable) 0
+          (gfx-ref cg alpha-test enable) 0 (gfx-ref cg logic-op enable) 0
           (gfx-ref cg multisample samples) 1 (gfx-ref cg multisample alpha-to-coverage) 0
           (gfx-ref cg viewport count) 1 (gfx-ref cg scissor count) 1)
+    (if (= stencil-mask 0)
+        (setf (gfx-ref cg stencil test) 0)
+        (progn
+          (setf (gfx-ref cg stencil test) 1)
+          (dotimes (face 2)
+            (setf (gfx-ref cg stencil-face face fail-op) (gfx-code stencil-op keep)
+                  (gfx-ref cg stencil-face face depth-fail-op) (gfx-code stencil-op keep)
+                  (gfx-ref cg stencil-face face pass-op) (gfx-code stencil-op replace)
+                  (gfx-ref cg stencil-face face compare) (gfx-code compare-op always)
+                  (gfx-ref cg stencil-face face compare-mask) #xFF
+                  (gfx-ref cg stencil-face face write-mask) stencil-mask
+                  (gfx-ref cg stencil-face face reference) stencil-ref))))
     (dotimes (i 16)
       (setf (gfx-ref cg vertex-attribute i enable) 0))
     (setf (gfx-ref cg vertex-attribute 0 enable) 1 (gfx-ref cg vertex-attribute 0 binding) 0
@@ -592,7 +694,7 @@
       (vk-emit-scissor a cb 0 x y w h)
       (vk-emit-depth a cb 0 0 (gfx-code compare-op always))
       (vk-emit-raster a cb (gfx-code cull-mode none) (gfx-code front-face counter-clockwise))
-      (vk-emit-stencil-reference a cb 3 0)
+      (vk-emit-stencil-reference a cb 3 (if (/= stencil-mask 0) stencil-ref 0))
       (vk-emit-blend-constants a cb 0.0 0.0 0.0 0.0)
       (vk-emit-vertex-buffer a cb 0 (present-upload-buffer-of p at) (present-upload-local p at))
       (vk-emit-draw a cb 6 1 0 0)

@@ -65,7 +65,16 @@
   (present-ref-trace "image" width height format)
   *ref-images*)
 
+(defhost host-vkp-image-layers ((width u32) (height u32) (format u32) (layers u32)) u32
+  (setq *ref-images* (+ *ref-images* 1))
+  (present-ref-trace "image-layers" width height format layers)
+  *ref-images*)
+
 (defhost host-vkp-image-view ((image u32)) u64
+  (+ #xA000 image))
+
+(defhost host-vkp-image-layer-view ((image u32) (layer u32)) u64
+  (declare (ignore layer))
   (+ #xA000 image))
 
 ;; the host-visible buffer vertex and index data are copied into

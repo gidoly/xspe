@@ -129,12 +129,13 @@
 ;;;; their END draws the vertex range, as with no inline index.
 ;;;;
 ;;;; CLEAR_SURFACE: a clear of colour slot MRT_SELECT's channels (R G B A
-;;;; enables), the depth, the stencil, to SET_COLOR_CLEAR_VALUE,
-;;;; SET_Z_CLEAR_VALUE, SET_STENCIL_CLEAR_VALUE, in the surface clip cut by
-;;;; the clear rectangle, scissor 0 (when enabled) and viewport 0's clip, as
+;;;; enables), the depth, the stencil (with front SET_STENCIL_MASK when
+;;;; RESPECT_STENCIL_MASK), to SET_COLOR_CLEAR_VALUE,
+;;;; SET_Z_CLEAR_VALUE, SET_STENCIL_CLEAR_VALUE, on array layer
+;;;; RT_ARRAY_INDEX, in the surface clip cut by the clear rectangle,
+;;;; scissor 0 (when enabled) and viewport 0's clip, as
 ;;;; SET_CLEAR_SURFACE_CONTROL selects them. ScarletNX cuts by scissor 0
-;;;; only. A layer other than 0 (RT_ARRAY_INDEX) and RESPECT_STENCIL_MASK
-;;;; have no place in the clear yet: counted, said once.
+;;;; only.
 ;;;;
 ;;;; The render enable: SET_RENDER_ENABLE_OVERRIDE (always, never) or
 ;;;; SET_RENDER_ENABLE_C: true, false, CONDITIONAL (both words of the 8 bytes
@@ -900,8 +901,12 @@
              (mask (logior (mxf :3d clear-surface r-enable v) (ash (mxf :3d clear-surface g-enable v) 1)
                            (ash (mxf :3d clear-surface b-enable v) 2) (ash (mxf :3d clear-surface a-enable v) 3)))
              (aspects (logior (if (/= mask 0) 1 0) (ash (mxf :3d clear-surface z-enable v) 1)
-                              (ash (mxf :3d clear-surface stencil-enable v) 2))))
-        (declare (type (unsigned-byte 32) ctl hz vt x0 y0 x1 y1 mask aspects))
+                              (ash (mxf :3d clear-surface stencil-enable v) 2)))
+             (layer (mxf :3d clear-surface rt-array-index v))
+             (smask (if (mx-is :3d set-clear-surface-control respect-stencil-mask true ctl)
+                        (logand (mxf :3d set-stencil-mask v (reg-3d ch set-stencil-mask)) #xFF)
+                        #xFF)))
+        (declare (type (unsigned-byte 32) ctl hz vt x0 y0 x1 y1 mask aspects layer smask))
         (macrolet ((cut (hform vform)
                      `(let ((h ,hform) (w ,vform))
                         (declare (type (unsigned-byte 32) h w))
@@ -920,16 +925,16 @@
                            (ash (ldb (byte 16 0) (+ (ldb (byte 16 0) h) (ldb (byte 16 16) h))) 16))
                    (logior (ldb (byte 16 0) w)
                            (ash (ldb (byte 16 0) (+ (ldb (byte 16 0) w) (ldb (byte 16 16) w))) 16))))))
-        (when (or (/= (mxf :3d clear-surface rt-array-index v) 0)
-                  (and (mx-is :3d set-clear-surface-control respect-stencil-mask true ctl)
-                       (= (mxf :3d clear-surface stencil-enable v) 1)))
-          (mx-undrawn 3))
+        (when (= smask 0)
+          (setq aspects (logand aspects (lognot 4))))
         (mx-3d-derive ch (gs primitive topology))
         (gfx-clear-masked gfx aspects (mxf :3d clear-surface mrt-select v) mask
                           (mx-f32 (reg-3d ch set-color-clear-value 0)) (mx-f32 (reg-3d ch set-color-clear-value 1))
                           (mx-f32 (reg-3d ch set-color-clear-value 2)) (mx-f32 (reg-3d ch set-color-clear-value 3))
                           (mx-f32 (reg-3d ch set-z-clear-value)) (reg-3d ch set-stencil-clear-value)
                           x0 y0 (if (> x1 x0) (- x1 x0) 0) (if (> y1 y0) (- y1 y0) 0))
+        (setf (gs clear stencil-mask) smask
+              (gs clear layer) layer)
         (setq *mx-clears* (+ *mx-clears* 1))
         (mx-event ch +mx-event-clear+))))
 

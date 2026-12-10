@@ -33,9 +33,11 @@ draw ch 22 kind 1 count 30 instances 1 first 2 voff -2 finst 10 topology 4
 draw ch 22 kind 1 count 30 instances 1 first 2 voff -2 finst 11 topology 4
 draw ch 22 kind 0 count 6 instances 1 first 3 voff 0 finst 10 topology 5
 draw ch 22 kind 0 count 6 instances 1 first 3 voff 0 finst 10 topology 0
-clear ch 22 aspects 1 att 1 mask 9 rgba 3F800000 3F000000 3E800000 0 depth 0 stencil 0 rect 16 20 84 180
-clear ch 22 aspects 6 att 0 mask 0 rgba 3F800000 3F000000 3E800000 0 depth 3F000000 stencil 7F rect 0 100 640 50
-clear ch 22 aspects 1 att 0 mask F rgba 3F800000 3F000000 3E800000 0 depth 3F000000 stencil 7F rect 0 0 1280 720
+clear ch 22 aspects 1 att 1 mask 9 smask FF layer 0 rgba 3F800000 3F000000 3E800000 0 depth 0 stencil 0 rect 16 20 84 180
+clear ch 22 aspects 6 att 0 mask 0 smask FF layer 0 rgba 3F800000 3F000000 3E800000 0 depth 3F000000 stencil 7F rect 0 100 640 50
+clear ch 22 aspects 1 att 0 mask F smask FF layer 0 rgba 3F800000 3F000000 3E800000 0 depth 3F000000 stencil 7F rect 0 0 1280 720
+clear ch 22 aspects 4 att 0 mask 0 smask 3C layer 2 rgba 3F800000 3F000000 3E800000 0 depth 3F000000 stencil 7F rect 0 0 1280 720
+clear ch 22 aspects 0 att 0 mask 0 smask 0 layer 2 rgba 3F800000 3F000000 3E800000 0 depth 3F000000 stencil 7F rect 0 0 1280 720
 draw ch 22 kind 0 count 5 instances 1 first 0 voff 0 finst 10 topology 0
 draw ch 22 kind 0 count 7 instances 1 first 0 voff 0 finst 10 topology 0
 maxwell: a topology 0x00FF is no value the class header names: using triangle-list
@@ -70,8 +72,7 @@ vx 2 | 32 0 0 300000000 65536 | 8 1 2 4000 256 | 1 0 1C2 0 | 1 0 2AF 12 | 1 1 1D
 ix 5000 4096 0 restart 1 FFFF patch 3
 pg 800000100 800000900
 }
-maxwell: a clear of a layer other than 0, or with the stencil mask kept: the clear has no place for it
-clear ch 22 aspects 1 att 0 mask F rgba 3F800000 3F000000 3E800000 0 depth 3F000000 stencil 7F rect 0 0 1280 720
+clear ch 22 aspects 1 att 0 mask F smask FF layer 1 rgba 3F800000 3F000000 3E800000 0 depth 3F000000 stencil 7F rect 0 0 1280 720
 maxwell: a primitive topology 0x0099 is no value the class header names: using BEGIN's topology point-list
 draw ch 22 kind 0 count 3 instances 1 first 0 voff 0 finst 10 topology 0
 draw ch 22 kind 0 count 3 instances 1 first 0 voff 0 finst 10 topology 0
@@ -149,5 +150,5 @@ vx 2 | 32 0 0 300000000 65536 | 8 1 2 4000 256 | 1 0 1C2 0 | 1 0 2AF 12 | 1 1 1D
 ix 5000 4096 0 restart 1 FFFF patch 3
 pg 800000100 800000900
 }
-draws 18 clears 4 render-off 4 odd 20 undrawn 7 unrun 0
+draws 18 clears 6 render-off 4 odd 20 undrawn 6 unrun 0
 [exit 0]

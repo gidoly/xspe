@@ -395,7 +395,8 @@
   "one clear event per attachment and rectangle"
   (dotimes (r rect-count)
     (let ((x (vk-in rects r :rect.offset.x)) (y (vk-in rects r :rect.offset.y))
-          (w (vk-in rects r :rect.extent.width)) (h (vk-in rects r :rect.extent.height)))
+          (w (vk-in rects r :rect.extent.width)) (h (vk-in rects r :rect.extent.height))
+          (layer (vk-in rects r :base-array-layer)))
       (dotimes (i count)
         (let ((aspects (vk-in attachments i :aspect-mask)))
           ;; VK_IMAGE_ASPECT_COLOR_BIT 1, DEPTH_BIT 2, STENCIL_BIT 4: the model's aspects
@@ -406,7 +407,8 @@
                      (vk-in attachments i :clear-value.color.float32.3)
                      (vk-in attachments i :clear-value.depth-stencil.depth)
                      (vk-in attachments i :clear-value.depth-stencil.stencil)
-                     x y w h))))))
+                     x y w h)
+          (setf (gs clear layer) layer))))))
 
 (defvk vkCreateShaderModule (device info allocator module)
   "in the model a module is its size in bytes, tagged: the presenter's two differ"

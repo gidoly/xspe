@@ -627,6 +627,8 @@
   (clear (:event t)
     (serial u32) (aspects u4)                           ; bit 0 colour, 1 depth, 2 stencil
     (write-mask u4 #xF)                                 ; colour channels written (RSX), bits R G B A
+    (stencil-mask u8 #xFF)                              ; stencil bits written (Maxwell RESPECT_STENCIL_MASK)
+    (layer u16 0)                                       ; array layer cleared (Maxwell RT_ARRAY_INDEX)
     (attachment u8) (r f32) (g f32) (b f32) (a f32) (depth f32) (stencil u32)
     (x s32) (y s32) (width u32) (height u32))
   (flip (:event t)                                      ; an image shown: display buffer BUFFER
@@ -753,7 +755,9 @@
         (gs clear r) r (gs clear g) g (gs clear b) b (gs clear a) a
         (gs clear depth) depth (gs clear stencil) stencil
         (gs clear x) x (gs clear y) y (gs clear width) width (gs clear height) height)
-  (setf (gs clear write-mask) #xF)
+  (setf (gs clear write-mask) #xF
+        (gs clear stencil-mask) #xFF
+        (gs clear layer) 0)
   (setf (gs clear serial) (wrap 32 (+ (gs clear serial) 1))))
 
 (defgfxop clear-masked ((aspects u4) (attachment u8) (mask u4) (r f32) (g f32) (b f32) (a f32) (depth f32)

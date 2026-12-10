@@ -943,9 +943,10 @@
 (defun present-sw-clear (gfx)
   "the state's clear event: its rectangle of the colour attachment (its channels) and of the depth and stencil"
   (declare (type gfx gfx))
-  (when (= (sw-targets gfx) 0) (return-from present-sw-clear nil))
-  (let ((aspects (gs clear aspects)) (x0 (max 0 (gs clear x))) (y0 (max 0 (gs clear y))))
-    (declare (type u8 aspects) (type s32 x0 y0))
+  (when (or (= (sw-targets gfx) 0) (/= (gs clear layer) 0)) (return-from present-sw-clear nil))
+  (let ((aspects (gs clear aspects)) (x0 (max 0 (gs clear x))) (y0 (max 0 (gs clear y)))
+        (smask (gs clear stencil-mask)))
+    (declare (type u8 aspects smask) (type s32 x0 y0))
     (let ((x1 (min (wrap 32 *sw-dwidth*) (+ x0 (gs clear width))))
           (y1 (min (+ (max 0 (gs pass y)) (gs pass height)) (+ y0 (gs clear height)))))
       (declare (type s32 x1 y1))
@@ -977,7 +978,11 @@
               (let ((at (+ b (* (wrap 32 y) *sw-dwidth*) (wrap 32 x0) i)))
                 (declare (type u32 at))
                 (when (logbitp 1 aspects) (setf (aref *sw-depth* at) q))
-                (when (logbitp 2 aspects) (setf (aref *sw-stencil* at) s))))))))
+                (when (and (logbitp 2 aspects) (/= smask 0))
+                  (setf (aref *sw-stencil* at)
+                        (if (= smask #xFF)
+                            s
+                            (logior (logand s smask) (logand (aref *sw-stencil* at) (lognot smask))))))))))))
     (setq *sw-clears* (wrap 32 (+ *sw-clears* 1))))
   nil)
 

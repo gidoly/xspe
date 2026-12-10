@@ -344,9 +344,25 @@ uint32_t CTIL_N(host_vkp_image)(uint32_t width, uint32_t height, uint32_t format
 	return 0;
 }
 
+uint32_t CTIL_N(host_vkp_image_layers)(uint32_t width, uint32_t height, uint32_t format, uint32_t layers)
+{
+	(void)width;
+	(void)height;
+	(void)format;
+	(void)layers;
+	return 0;
+}
+
 uint64_t CTIL_N(host_vkp_image_view)(uint32_t image)
 {
 	(void)image;
+	return 0;
+}
+
+uint64_t CTIL_N(host_vkp_image_layer_view)(uint32_t image, uint32_t layer)
+{
+	(void)image;
+	(void)layer;
 	return 0;
 }
 

@@ -124,6 +124,7 @@ extern VkDevice CTIL_N(vk_device);    /* vulkan.c: extension commands are looked
 struct target {
 	VkImage image;
 	VkImageView view;
+	VkImageView *layer_views;
 	VkDeviceMemory mem;
 	uint32_t width, height, format, depth;
 	VkImageLayout layout;
@@ -480,12 +481,15 @@ static void barrier(VkCommandBuffer cb, VkImage image, uint32_t format, VkImageL
 		NULL, 0, NULL, 1, &b);
 }
 
-static int make_image(struct target *t, uint32_t width, uint32_t height, uint32_t format, VkImageUsageFlags usage)
+static int make_layered_image(struct target *t, uint32_t width, uint32_t height, uint32_t format,
+	uint32_t layers, VkImageUsageFlags usage)
 {
 	VkImageCreateInfo ii;
 	VkImageViewCreateInfo vi;
 	VkMemoryRequirements req;
 	VkResult r;
+	if (layers == 0)
+		layers = 1;
 	memset(t, 0, sizeof *t);
 	memset(&ii, 0, sizeof ii);
 	ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -495,7 +499,7 @@ static int make_image(struct target *t, uint32_t width, uint32_t height, uint32_
 	ii.extent.height = height;
 	ii.extent.depth = 1;
 	ii.mipLevels = 1;
-	ii.arrayLayers = 1;
+	ii.arrayLayers = layers;
 	ii.samples = VK_SAMPLE_COUNT_1_BIT;
 	ii.tiling = VK_IMAGE_TILING_OPTIMAL;
 	ii.usage = usage;
@@ -514,16 +518,17 @@ static int make_image(struct target *t, uint32_t width, uint32_t height, uint32_
 	t->format = format;
 	t->depth = (uint32_t)is_depth(format);
 	t->layout = VK_IMAGE_LAYOUT_UNDEFINED;
+	t->layers = layers;
 	if (!(usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)))
 		return 0;       /* a transfer image: no view */
 	memset(&vi, 0, sizeof vi);
 	vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
 	vi.image = t->image;
-	vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+	vi.viewType = layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
 	vi.format = (VkFormat)format;
 	vi.subresourceRange.aspectMask = aspects(format);
 	vi.subresourceRange.levelCount = 1;
-	vi.subresourceRange.layerCount = 1;
+	vi.subresourceRange.layerCount = layers;
 	r = vkCreateImageView(P.dev, &vi, NULL, &t->view);
 	if (r != VK_SUCCESS) {
 		fail("vkCreateImageView", r);
@@ -532,8 +537,20 @@ static int make_image(struct target *t, uint32_t width, uint32_t height, uint32_
 	return 0;
 }
 
+static int make_image(struct target *t, uint32_t width, uint32_t height, uint32_t format, VkImageUsageFlags usage)
+{
+	return make_layered_image(t, width, height, format, 1, usage);
+}
+
 static void destroy_image(struct target *t)
 {
+	if (t->layer_views) {
+		uint32_t i;
+		for (i = 0; i < t->layers; i++)
+			if (t->layer_views[i])
+				vkDestroyImageView(P.dev, t->layer_views[i], NULL);
+		free(t->layer_views);
+	}
 	if (t->view)
 		vkDestroyImageView(P.dev, t->view, NULL);
 	if (t->image)
@@ -1803,7 +1820,7 @@ static uint32_t free_slot(void)
 	return P.nimg;
 }
 
-uint32_t CTIL_N(host_vkp_image)(uint32_t width, uint32_t height, uint32_t format)
+uint32_t CTIL_N(host_vkp_image_layers)(uint32_t width, uint32_t height, uint32_t format, uint32_t layers)
 {
 	struct target *t;
 	VkCommandBuffer cb;
@@ -1811,6 +1828,8 @@ uint32_t CTIL_N(host_vkp_image)(uint32_t width, uint32_t height, uint32_t format
 	uint32_t slot = free_slot();
 	if (!P.open || slot >= MAX_IMAGES || width == 0 || height == 0)
 		return 0;
+	if (layers == 0)
+		layers = 1;
 	if (format == VK_FORMAT_UNDEFINED) {
 		/* a surface format with no Vulkan format under the build's limits */
 		if (P.no_format++ == 0)
@@ -1826,7 +1845,7 @@ uint32_t CTIL_N(host_vkp_image)(uint32_t width, uint32_t height, uint32_t format
 	if (storage_ok(format))
 		usage |= VK_IMAGE_USAGE_STORAGE_BIT;     /* a compute program may store to it */
 	t = &P.img[slot];
-	if (make_image(t, width, height, format, usage)) {
+	if (make_layered_image(t, width, height, format, layers, usage)) {
 		destroy_image(t);
 		return 0;
 	}
@@ -1838,10 +1857,15 @@ uint32_t CTIL_N(host_vkp_image)(uint32_t width, uint32_t height, uint32_t format
 		one_shot_end(cb);
 	}
 	t->layout = attachment_layout(format);
-	t->layers = t->levels = t->extent = 1;
+	t->levels = t->extent = 1;
 	if (slot == P.nimg)
 		P.nimg++;
 	return slot + 1;
+}
+
+uint32_t CTIL_N(host_vkp_image)(uint32_t width, uint32_t height, uint32_t format)
+{
+	return CTIL_N(host_vkp_image_layers)(width, height, format, 1);
 }
 
 uint64_t CTIL_N(host_vkp_image_view)(uint32_t image)
@@ -1849,6 +1873,42 @@ uint64_t CTIL_N(host_vkp_image_view)(uint32_t image)
 	if (image == 0 || image > P.nimg)
 		return 0;
 	return (uint64_t)(uintptr_t)P.img[image - 1].view;
+}
+
+uint64_t CTIL_N(host_vkp_image_layer_view)(uint32_t image, uint32_t layer)
+{
+	struct target *t;
+	VkImageViewCreateInfo vi;
+	VkResult r;
+	if (image == 0 || image > P.nimg || !P.img[image - 1].image)
+		return 0;
+	t = &P.img[image - 1];
+	if (layer >= t->layers)
+		return 0;
+	if (layer == 0 && t->layers <= 1)
+		return (uint64_t)(uintptr_t)t->view;
+	if (!t->layer_views) {
+		t->layer_views = (VkImageView *)calloc(t->layers, sizeof(VkImageView));
+		if (!t->layer_views)
+			return 0;
+	}
+	if (t->layer_views[layer])
+		return (uint64_t)(uintptr_t)t->layer_views[layer];
+	memset(&vi, 0, sizeof vi);
+	vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+	vi.image = t->image;
+	vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+	vi.format = (VkFormat)t->format;
+	vi.subresourceRange.aspectMask = aspects(t->format);
+	vi.subresourceRange.levelCount = 1;
+	vi.subresourceRange.baseArrayLayer = layer;
+	vi.subresourceRange.layerCount = 1;
+	r = vkCreateImageView(P.dev, &vi, NULL, &t->layer_views[layer]);
+	if (r != VK_SUCCESS) {
+		fail("vkCreateImageView(layer)", r);
+		return 0;
+	}
+	return (uint64_t)(uintptr_t)t->layer_views[layer];
 }
 
 /* ---- the upload buffer -------------------------------------------------------------------- */
