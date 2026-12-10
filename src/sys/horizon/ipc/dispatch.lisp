@@ -21,9 +21,9 @@
 ;;;;
 ;;;;   * ConnectToNamedPort (0x1F): a session to the service the name at
 ;;;;     NAME gives, at most 11 characters and a NUL in 12 bytes (else
-;;;;     OutOfRange), one the kit has (else NotFound). As in ScarletNX, a
-;;;;     port is any service's name, not "sm:" alone. Not checked yet: that
-;;;;     the name's pages are mapped (InvalidPointer).
+;;;;     OutOfRange, or InvalidPointer if a page before the NUL is
+;;;;     unmapped), one the kit has (else NotFound). As in ScarletNX, a
+;;;;     port is any service's name, not "sm:" alone.
 ;;;;   * SendSyncRequest (0x21): the request in the thread's TLS, its first
 ;;;;     0x100 bytes, served at once on the calling thread. A service may
 ;;;;     park it (the kernel's request-park): no reply is written, and the
@@ -168,20 +168,22 @@
 (defun port-name (a)
   "the name of at most 8 characters at A, NUL-terminated in 12 bytes, as a
    word -> the word; 0 for an empty name or one of 9 to 11 characters (no
-   service has one); #xFFFFFFFFFFFFFFFF with no NUL in the 12 bytes"
+   service has one); #xFFFFFFFFFFFFFFFE when an unmapped page stops the read
+   before a NUL (InvalidPointer); #xFFFFFFFFFFFFFFFF with no NUL in 12 mapped bytes"
   (declare (type (unsigned-byte 64) a))
-  (let ((n 12) (w 0))
-    (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) w))
-    (dotimes (i 12)
+  (let ((m (vm-mapped-run a 12)) (n 12) (w 0))
+    (declare (type (unsigned-byte 64) m) (type (unsigned-byte 32) n) (type (unsigned-byte 64) w))
+    (dotimes (i m)
       (when (and (= n 12) (= (wr8 (+ a i)) 0)) (setq n i)))
-    (cond ((= n 12) #xFFFFFFFFFFFFFFFF)
+    (cond ((= n 12) (if (< m 12) #xFFFFFFFFFFFFFFFE #xFFFFFFFFFFFFFFFF))
           ((> n 8) 0)
           (t (dotimes (i n) (setq w (logior w (ash (wr8 (+ a i)) (* 8 i)))))
              w))))
 
 (defsvc connect-to-named-port
   (let ((w (port-name name)))
-    (cond ((= w #xFFFFFFFFFFFFFFFF) rc-out-of-range)
+    (cond ((= w #xFFFFFFFFFFFFFFFE) rc-invalid-pointer)
+          ((= w #xFFFFFFFFFFFFFFFF) rc-out-of-range)
           ((or (= w 0) (= (service-iface w) 0)) rc-not-found)
           (t (let ((o (obj-new (service-iface w) w)))
                (if (= o obj-max)

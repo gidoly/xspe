@@ -154,6 +154,13 @@
 (check "OutputDebugString of 16 bytes at 4 before the BSS ends: \"tail\""
        (call #'svc-output-debug-string #x08007FFC 16) 0)
 (check "OutputDebugString of free memory: an empty line" (call #'svc-output-debug-string #x09000000 16) 0)
+;; vm-mapped and vm-mapped-run ([SCARLETNX] mem.c, mem_user_mapped and mem_mapped_run): across adjacent blocks
+;; up to the first free page, past the space, and size 0
+(check "vm-mapped across stack and module" (vm-mapped #x07FFF000 #x9000) t)
+(check "vm-mapped straddling into free memory" (if (vm-mapped #x08007000 #x2000) 1 0) 0)
+(check "vm-mapped-run across stack and module" (vm-mapped-run #x07FFF000 #x20000) #x9000)
+(check "vm-mapped-run on free memory and past space"
+       (list (vm-mapped-run #x08008000 16) (vm-mapped-run +as-end+ 16) (vm-mapped-run #x07FFF000 0)) '(0 0 0))
 ;; MapMemory and UnmapMemory ([SCARLETNX] svc_mem.c, check_map_memory and svc_map_memory): a view in the stack region
 ;; is Stack, in the alias region Normal; the source has no permission and is Locked (attribute 1) meanwhile; the
 ;; unmap gives the view's bytes back to the source, and the view reads as zero; InvalidMemoryRegion 110 = DC01

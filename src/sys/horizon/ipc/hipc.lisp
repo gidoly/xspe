@@ -2,8 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;;
-;;;; From ScarletNX's src/nx/hle/kernel/ipc.c ([SCARLETNX]: parse_hipc,
-;;;; respond, drop_outputs); the wire format is Switchbrew's
+;;;; From ScarletNX's src/nx/hle/kernel/ipc.c ([SCARLETNX] at f9f7619a59:
+;;;; parse_hipc, respond, drop_outputs); the wire format is Switchbrew's
 ;;;; "IPC Marshalling" ([SWITCHBREW]). A message is little-endian words:
 ;;;;
 ;;;;   word 0   the type (bits 0-15), the counts of X (16-19), A (20-23),
@@ -20,10 +20,10 @@
 ;;;; order: a header that describes more than the client's message buffer,
 ;;;; its receive list included, InvalidCombination; data past the server's
 ;;;; 0x100 bytes, MessageTooLarge; a move handle, InvalidCombination; a
-;;;; buffer outside the address space, InvalidCurrentMemory; a receive
-;;;; list inside the data, InvalidCombination. The message stays as it was.
-;;;; The kernel writes the process's id over the pid the client sent. Not
-;;;; checked here yet: that a buffer's pages are mapped (no memory map).
+;;;; buffer outside the address space or on an unmapped page,
+;;;; InvalidCurrentMemory; a receive list inside the data,
+;;;; InvalidCombination. The message stays as it was.
+;;;; The kernel writes the process's id over the pid the client sent.
 ;;;;
 ;;;; The reply goes over the request: a type of 0 (TIPC: the request's), the
 ;;;; handles (the copy handles, then on a plain session a new session's move
@@ -131,9 +131,9 @@
 (defmacro msg8 (off) `(wr8 (+ *rq-msg* ,off)))
 
 (defun out-of-space (addr size)
-  "a buffer the kernel cannot map or copy for the server: outside the address space"
+  "a buffer the kernel cannot map or copy for the server: outside the address space or on an unmapped page"
   (declare (type (unsigned-byte 64) addr size))
-  (and (/= size 0) (or (>= addr +as-size+) (> size (- +as-size+ addr)))))
+  (and (/= size 0) (or (>= addr +as-size+) (> size (- +as-size+ addr)) (not (vm-mapped addr size)))))
 
 (defun rq-buf-add (list addr size)
   "a descriptor of LIST: the first 8 are kept"

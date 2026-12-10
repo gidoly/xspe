@@ -30,6 +30,7 @@
     (setq *lse-res* (+ (aref *mod-base* 0) (aref *mod-data* 0)))
     (ww64 (+ *lse-res* #x30) iters)
     (kernel-reset)
+    (vm-boot +code-base+)
     (kernel-boot *program-entry* 0 +code-base+ 44 0)
     (kernel-run 100000000)
     (lse-show "stop" *sched-stop* 8)

@@ -103,6 +103,14 @@ data past the 0x100 bytes of the message: InvalidCombination: E801
    00000004 00000044
 a buffer outside the space: InvalidCurrentMemory: D401
    01000004 00000008
+a B buffer on a free page: InvalidCurrentMemory: D401
+   01000004 00000008
+a B buffer straddling onto a free page: InvalidCurrentMemory: D401
+   01000004 00000008
+an X send static on a free page: InvalidCurrentMemory: D401
+   00010004 00000008
+a C receive list on a free page: InvalidCurrentMemory: D401
+   00000004 00000808
 ipc: a request refused (0x1A60A)
 no SFCI: InvalidCmifInHeader: 0
    00000000 00000008 00000000 00000000 4F434653 00000000 0001A60A 00000000
@@ -151,6 +159,9 @@ a request on the closed session: SessionClosed: F601
    00000004 00000008
 CloseHandle of the closed session: 0
 CloseHandle of set:sys: 0
+ConnectToNamedPort on a free page: E601
+ConnectToNamedPort, 8 chars before a free page (no NUL): E601
+ConnectToNamedPort, NUL before a free page: 0
 a request on the closed handle: InvalidHandle: E401
    00000004 00000808
 requests with no body here: 1, to undeclared commands: 2

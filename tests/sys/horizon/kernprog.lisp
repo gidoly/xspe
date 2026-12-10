@@ -35,6 +35,7 @@
   (when (= (kern-load) 1)
     (ww64 (+ *res* #xF8) iters)
     (kernel-reset)
+    (vm-boot +code-base+)
     (kernel-boot *program-entry* part +code-base+ 44 0)
     (kernel-run 100000000)
     (show "stop" *sched-stop*)

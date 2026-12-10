@@ -15,6 +15,7 @@
 (if (/= (program-load-nro (stage-ipc-nro) +ipc-nro-len+) fmt-ok)
     (format t "ipc.nro did not load~%")
     (let ((res (+ (aref *mod-base* 0) (aref *mod-data* 0))))
+      (sys.horizon.kernel::vm-boot +code-base+)
       (kernel-boot *program-entry* 0 +code-base+ 44 0)
       (kernel-run 10000000)
       (show-word "stop" *sched-stop*)

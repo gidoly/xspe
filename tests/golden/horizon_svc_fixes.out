@@ -12,5 +12,20 @@ QueryMemory of it: Normal, no attribute, RW: 0 5 0 3
 CreateTransferMemory of it, R: 0
 QueryMemory of it: Locked, R: 0 5 1 1
 QueryMemory past the window's pages: free: 0 0 0 0
+ArbitrateLock on a free page: InvalidCurrentMemory: D401
+ArbitrateLock, unaligned on a free page: InvalidAddress: CC01
+ArbitrateUnlock on a free page: InvalidCurrentMemory and word kept: D401 55
+WaitProcessWideKeyAtomic with mutex on a free page: D401, key marked, no wait: D401 1 2
+WaitProcessWideKeyAtomic with key on a free page: ok, key kept, thread waits: 0 55 3
+SignalProcessWideKey on a free key: ok, wakes waiter, free key kept: 2 55
+WaitForAddress type 2 on a free page: InvalidCurrentMemory: D401
+WaitForAddress type 3 on a free page: InvalidCurrentMemory: D401
+WaitForAddress bad type 9 on a free page: InvalidEnumValue: F001
+SignalToAddress type 0 on a free page: ok: 0
+SignalToAddress type 1 on a free page: InvalidCurrentMemory and word kept: D401 55
+WaitSynchronization on a free page: InvalidPointer: E601
+WaitSynchronization straddling onto a free page: InvalidPointer: E601
+SignalProcessWideKey when waiter's mutex was freed: woken with D401, key cleared: 2 D401 0
+ArbitrateUnlock when mutex page was freed: D401 and waiter still woken: D401 2 0
 all as ScarletNX
 [exit 0]

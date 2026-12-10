@@ -42,10 +42,12 @@
 ;;;;     old owner back to its own priority before the new owner wakes, so a
 ;;;;     new owner of a better priority takes the core at once.
 ;;;;
-;;;; As ScarletNX's sync.c (ported from Eden's KConditionVariable,
-;;;; KAddressArbiter, KSynchronizationObject and KThread::RestorePriority,
-;;;; its prio_restore_nl) does, except that the memory a word is in is not
-;;;; checked to be mapped (no memory map yet).
+;;;; As ScarletNX's sync.c ([SCARLETNX] at f9f7619a59, ported from Eden's
+;;;; KConditionVariable, KAddressArbiter, KSynchronizationObject and
+;;;; KThread::RestorePriority, its prio_restore_nl) does: a word or handle
+;;;; array on a page nothing is mapped at answers InvalidCurrentMemory (or
+;;;; InvalidPointer for WaitSynchronization), leaving a plain SignalToAddress
+;;;; to pass and handing a mutex on even when its word cannot be written.
 ;;;;
 ;;;; Ported from ScarletNX's src/nx/hle/kernel/sync.c ([SCARLETNX]), which is
 ;;;; ported from Eden (src/core/hle/kernel/k_condition_variable.cpp,
@@ -79,6 +81,11 @@
   (cond ((> a (- (ash 1 +aspace-bits+) 4)) rc-invalid-current-memory)
         ((/= (logand a 3) 0) rc-invalid-address)
         (t rc-ok)))
+
+(defun check-mapped (a size)
+  "a game pointer's range in mapped memory -> rc-ok, else rc-invalid-current-memory ([SCARLETNX] sync.c)"
+  (declare (type (unsigned-byte 64) a size))
+  (if (vm-mapped a size) rc-ok rc-invalid-current-memory))
 
 ;;; ---- priority inheritance -----------------------------------------------------------------------
 
@@ -122,18 +129,19 @@
 
 ;;; ---- mutexes -----------------------------------------------------------------------------------
 
-(defun mutex-hand-on (addr)
-  "the mutex at ADDR goes to its best waiter, or becomes free. The waiters
-   left wait for the new owner now, and their priorities go with them; the
+(defun mutex-hand-on-word (addr write-p)
+  "the mutex at ADDR goes to its best waiter, or becomes free; writes its word when WRITE-P is 1.
+   The waiters left wait for the new owner now, and their priorities go with them; the
    old owner's priority goes back before the new owner wakes"
-  (declare (type (unsigned-byte 64) addr))
+  (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 8) write-p))
   (let ((n (sched-waiter wait-lock addr 2)))
     (if (= n thread-max)
-        (ww32 addr 0)
+        (when (/= write-p 0) (ww32 addr 0))
         (let ((old (aref *k-lock-owner* n)))
           (declare (type (unsigned-byte 32) old))
-          (ww32 addr (logior (wrap 32 (aref *thr-warg1* n))
-                             (if (> (sched-waiters wait-lock addr) 1) +handle-wait+ 0)))
+          (when (/= write-p 0)
+            (ww32 addr (logior (wrap 32 (aref *thr-warg1* n))
+                               (if (> (sched-waiters wait-lock addr) 1) +handle-wait+ 0))))
           (setf (aref *k-lock-owner* n) thread-max)
           (dotimes (i thread-max)
             (when (and (= (aref *thr-state* i) thread-waiting) (= (aref *thr-wait* i) wait-lock)
@@ -141,11 +149,18 @@
               (setf (aref *k-lock-owner* i) n)))
           (prio-restore old)
           (sched-wake n rc-ok)
-          (prio-restore n)))
-    nil))
+          (prio-restore n))))
+  nil)
+
+(defun mutex-hand-on (addr)
+  "the mutex at ADDR goes to its best waiter, or becomes free"
+  (declare (type (unsigned-byte 64) addr))
+  (mutex-hand-on-word addr 1))
 
 (defsvc arbitrate-lock
   (let ((r (check-word address)))
+    (declare (type (unsigned-byte 32) r))
+    (when (= r rc-ok) (setq r (check-mapped address 4)))
     (cond ((/= r rc-ok) r)
           ((/= (word address) (logior thread-handle +handle-wait+)) rc-ok)   ; unlocked meanwhile: the guest tries again
           ((= (thread-object thread-handle) thread-max) rc-invalid-handle)
@@ -158,9 +173,14 @@
 
 (defsvc arbitrate-unlock
   (let ((r (check-word address)))
+    (declare (type (unsigned-byte 32) r))
     (if (/= r rc-ok)
         r
-        (progn (mutex-hand-on address) rc-ok))))
+        (let ((mr (check-mapped address 4)))
+          (declare (type (unsigned-byte 32) mr))
+          ;; the next owner has the mutex whether the word can be written or not ([SCARLETNX] sync.c)
+          (mutex-hand-on-word address (if (= mr rc-ok) 1 0))
+          mr))))
 
 ;;; ---- condition variables ---------------------------------------------------------------------
 
@@ -169,30 +189,37 @@
     (declare (type (unsigned-byte 32) r me) (type (unsigned-byte 64) key))
     (cond ((/= r rc-ok) r)
           ((> key (- (ash 1 +aspace-bits+) 4)) rc-invalid-current-memory)
-          (t (mutex-hand-on address)
-             (ww32 key 1)
-             (if (= timeout-ns 0)
-                 rc-timed-out
-                 (progn (sched-block me wait-cv key (ns-usec timeout-ns))
+          (t (let ((key-mapped (vm-mapped key 4))
+                   (mr (check-mapped address 4)))
+               (declare (type (unsigned-byte 32) mr))
+               ;; mark the key before the mutex changes hands where it can be written; hand on either way
+               (when key-mapped (ww32 key 1))
+               (mutex-hand-on-word address (if (= mr rc-ok) 1 0))
+               (cond ((/= mr rc-ok) mr)
+                     ((= timeout-ns 0) rc-timed-out)
+                     (t (sched-block me wait-cv key (ns-usec timeout-ns))
                         (setf (aref *thr-warg0* me) address (aref *thr-warg1* me) tag)
-                        rc-ok))))))
+                        rc-ok)))))))
 
 (defun cv-take-mutex (w)
   "signalled waiter W takes its mutex when it is free, else waits for its owner"
   (declare (type (unsigned-byte 32) w))
   (let ((m (aref *thr-warg0* w)) (tag (wrap 32 (aref *thr-warg1* w))) (old 0) (nv 0))
     (declare (type (unsigned-byte 64) m) (type (unsigned-byte 32) tag old nv))
-    (loop
-      (setq old (word m) nv (if (= old 0) tag (logior old +handle-wait+)))
-      (when (word-cas m old nv) (return)))
-    (cond ((= old 0) (sched-wake w rc-ok))
-          ((< (thread-object (logand old (lognot +handle-wait+))) thread-max)
-           ;; it waits for the owner now, its deadline kept
-           (setq *sched-seq* (+ *sched-seq* 1))
-           (setf (aref *thr-wait* w) wait-lock (aref *thr-wobj* w) m (aref *thr-seq* w) *sched-seq*)
-           (mutex-wait w (thread-object (logand old (lognot +handle-wait+)))))
-          (t (sched-wake w rc-invalid-state)))
-    nil))
+    (if (not (vm-mapped m 4))
+        (sched-wake w rc-invalid-current-memory)
+        (progn
+          (loop
+            (setq old (word m) nv (if (= old 0) tag (logior old +handle-wait+)))
+            (when (word-cas m old nv) (return)))
+          (cond ((= old 0) (sched-wake w rc-ok))
+                ((< (thread-object (logand old (lognot +handle-wait+))) thread-max)
+                 ;; it waits for the owner now, its deadline kept
+                 (setq *sched-seq* (+ *sched-seq* 1))
+                 (setf (aref *thr-wait* w) wait-lock (aref *thr-wobj* w) m (aref *thr-seq* w) *sched-seq*)
+                 (mutex-wait w (thread-object (logand old (lognot +handle-wait+)))))
+                (t (sched-wake w rc-invalid-state))))))
+  nil)
 
 (defun cv-signal (key count)
   "wake up to COUNT (all when <= 0) waiters on the condition variable's KEY"
@@ -205,7 +232,7 @@
         (when (= w thread-max) (return))
         (cv-take-mutex w)
         (setq n (+ n 1))))
-    (when (and (= (sched-waiters wait-cv key) 0) (<= key (- (ash 1 +aspace-bits+) 4)))
+    (when (and (= (sched-waiters wait-cv key) 0) (<= key (- (ash 1 +aspace-bits+) 4)) (vm-mapped key 4))
       (ww32 key 0))
     nil))
 
@@ -225,6 +252,7 @@
     (declare (type (unsigned-byte 32) r me))
     (cond ((/= r rc-ok) r)
           ((> arb-type 3) rc-invalid-enum-value)
+          ((not (vm-mapped address (if (= arb-type 3) 8 4))) rc-invalid-current-memory)
           (t
            (cond ((= arb-type 3)
                   (setq unmet (/= (wr64 address) (aref (a64-x cpu) 2))))
@@ -262,6 +290,7 @@
     (declare (type (unsigned-byte 32) v))
     (cond ((> signal-type 2) rc-invalid-enum-value)
           ((= signal-type 0) (addr-wake address count) rc-ok)
+          ((not (vm-mapped address 4)) rc-invalid-current-memory)
           (t
            (let* ((waiting (sched-waiters wait-addr address))
                   (nv (cond ((= signal-type 1) (wrap 32 (+ v 1)))
@@ -320,6 +349,7 @@
     (declare (type (unsigned-byte 8) bad) (type (signed-byte 32) hit0))
     (setq out-index -1)
     (cond ((or (< num-handles 0) (> num-handles 64)) rc-out-of-range)
+          ((and (> num-handles 0) (not (vm-mapped handles (* 4 num-handles)))) rc-invalid-pointer)
           (t
            (dotimes (i num-handles)
              (let ((o (sync-object (word (+ handles (* 4 i))))))
@@ -345,9 +375,10 @@
                         (or (< o sync-server-session) (>= o sync-server-port)))))
       (let ((hs (aref *thr-warg0* w)) (n (aref *thr-warg1* w)) (hit -1))
         (declare (type (unsigned-byte 64) hs n) (type (signed-byte 32) hit))
-        (dotimes (i n)
-          (when (and (< hit 0) (= (sync-object (word (+ hs (* 4 i)))) o))
-            (setq hit i)))
+        (when (or (= n 0) (vm-mapped hs (* 4 n)))
+          (dotimes (i n)
+            (when (and (< hit 0) (= (sync-object (word (+ hs (* 4 i)))) o))
+              (setq hit i))))
         (when (>= hit 0)
           (setf (aref (a64-x (aref *k-cpu* w)) 1) hit)
           (sched-wake w rc-ok))))))
@@ -361,9 +392,10 @@
       (when (and (= found 0) (= (aref *thr-state* w) thread-waiting) (= (aref *thr-wait* w) wait-sync))
         (let ((hs (aref *thr-warg0* w)) (n (aref *thr-warg1* w)))
           (declare (type (unsigned-byte 64) hs n))
-          (dotimes (i n)
-            (when (= (sync-object (word (+ hs (* 4 i)))) o)
-              (setq found 1))))))
+          (when (or (= n 0) (vm-mapped hs (* 4 n)))
+            (dotimes (i n)
+              (when (= (sync-object (word (+ hs (* 4 i)))) o)
+                (setq found 1)))))))
     (= found 1)))
 
 ;; svcCancelSynchronization (ScarletNX's cancel_sync): the thread's WaitSynchronization ends with Cancelled, its index

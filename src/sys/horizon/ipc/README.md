@@ -69,9 +69,7 @@ declarations imported from [ALLIPC] and [SWGHIDRA], which are not tracked.
 
 Limits: 128 service objects, 64 sessions, 16 domains of 64 objects.
 
-Not done yet: the check that a buffer or a name is in mapped memory (no
-memory map), SendSyncRequestWithUserBuffer, and the binary's use of the
-kernel.
+Not done yet: the binary's use of the kernel.
 One difference from the console, as in ScarletNX: sf closes the session
 when it refuses a request's headers; the kit answers the result and keeps
 the session.

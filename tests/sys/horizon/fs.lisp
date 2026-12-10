@@ -63,6 +63,7 @@
           (count 1 sys.horizon.fs:*dir-used*)))
 
 (kernel-reset)
+(sys.horizon.kernel::vm-change #x06000000 #x500000 7 sys.horizon.kernel::ms-normal sys.horizon.kernel::perm-rw 0 0)
 (ipc-reset)
 (stage-reset)
 (setq *thr-current* 0)

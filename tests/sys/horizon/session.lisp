@@ -59,6 +59,7 @@
 
 (kernel-reset)
 (vm-reset)
+(vm-change +handles+ #x1000 7 ms-normal perm-rw ma-all 0)
 (vm-change +ubuf-cli+ #x1000 7 ms-normal perm-rw ma-all 0)
 (vm-change +ubuf-srv+ #x1000 7 ms-normal perm-rw ma-all 0)
 ;; set up thread 0 (client) and thread 1 (server)

@@ -64,6 +64,10 @@ nx: [program] tail
 OutputDebugString of 16 bytes at 4 before the BSS ends: "tail": 0
 nx: [program] 
 OutputDebugString of free memory: an empty line: 0
+vm-mapped across stack and module: T
+vm-mapped straddling into free memory: 0
+vm-mapped-run across stack and module: 9000
+vm-mapped-run on free memory and past space: 0 0 0
 a heap of 2 MiB: 0 1100000000
 MapMemory to an address off a page: CC01
 MapMemory of size 0: CA01

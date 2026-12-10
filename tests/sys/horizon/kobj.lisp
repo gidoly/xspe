@@ -27,6 +27,7 @@
   (format nil "~X, index ~D" (x 0) (sext 32 (wrap 32 (x 1)))))
 
 (kernel-reset)
+(vm-change +handles+ #x1000 7 ms-normal perm-rw ma-all 0)
 (setq *thr-current* 0)
 
 (format t "~%---- events~%")

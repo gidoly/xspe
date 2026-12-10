@@ -1333,7 +1333,9 @@ they belong to.
   Horizon's IPC and services (src/sys/horizon/ipc, src/sys/horizon/service):
   `src/nx/hle/kernel/ipc.c` and
   `ipc.h` (HIPC and CMIF parsed and answered, domains, sessions, the
-  control requests), `src/nx/hle/services/sm.c` and `set.c` (ported from
+  control requests, and unmapped-page pointer checks in `ipc.c`, `sync.c`,
+  `svc.c` and `mem.c` from commit `f9f7619a597e4a58ed75a8a8b08fb30dc1a0bf20`,
+  2026-11-12), `src/nx/hle/services/sm.c` and `set.c` (ported from
   Eden's `sm.cpp` and `settings_server.cpp`, `system_settings_server.cpp`,
   `settings_types.h`, `system_version.cpp`: copyright 2026 Eden Emulator
   Project, 2018 and 2021 yuzu Emulator Project, GPL-2.0-or-later),

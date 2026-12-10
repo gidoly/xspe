@@ -13,6 +13,8 @@
 ;; the requests and the replies: ipcmsg.lisp
 
 (kernel-reset)
+(sys.horizon.kernel::vm-change +msg+ #x1000 7 sys.horizon.kernel::ms-normal sys.horizon.kernel::perm-rw 0 0)
+(sys.horizon.kernel::vm-change +name+ #x1000 7 sys.horizon.kernel::ms-normal sys.horizon.kernel::perm-rw 0 0)
 (ipc-reset)
 (setq *thr-current* 0)
 

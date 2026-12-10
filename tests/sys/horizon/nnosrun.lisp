@@ -17,6 +17,7 @@
     (let ((res (+ (aref *mod-base* 0) (aref *mod-data* 0))))
       (show-word "sites" (hook-install))
       (show-word "  aliases" *hook-aliases*)
+      (sys.horizon.kernel::vm-boot +code-base+)
       (kernel-boot *program-entry* 0 +code-base+ 44 0)
       (show-word "main's handle" (aref *k-handle* 0))
       (kernel-run 10000000)

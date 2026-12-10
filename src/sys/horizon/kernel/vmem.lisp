@@ -338,10 +338,22 @@
   (declare (type (unsigned-byte 64) a n))
   (if (or (>= a +as-end+) (= n 0))
       0
-      (let ((i (vm-index a)) (end (min (+ a n) +as-end+)) (at a))
+      (let ((i (vm-index a)) (end (+ a (min n (- +as-end+ a)))) (at a))
         (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) end at))
         (loop while (and (< at end) (< i *vm-count*) (/= (aref *vm-state* i) ms-free)
-                         (/= (logand (aref *vm-perm* i) perm-r) 0)) do
+                         (/= (aref *vm-state* i) ms-inaccessible) (/= (logand (aref *vm-perm* i) perm-r) 0)) do
+          (setq at (min end (vm-end i)) i (+ i 1)))
+        (- at a))))
+
+(defun vm-mapped-run (a n)
+  "the bytes of [A, A + N) that are mapped, up to the first free or inaccessible page (mem.c's mem_mapped_run)"
+  (declare (type (unsigned-byte 64) a n))
+  (if (or (>= a +as-end+) (= n 0))
+      0
+      (let ((i (vm-index a)) (end (+ a (min n (- +as-end+ a)))) (at a))
+        (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) end at))
+        (loop while (and (< at end) (< i *vm-count*) (/= (aref *vm-state* i) ms-free)
+                         (/= (aref *vm-state* i) ms-inaccessible)) do
           (setq at (min end (vm-end i)) i (+ i 1)))
         (- at a))))
 
