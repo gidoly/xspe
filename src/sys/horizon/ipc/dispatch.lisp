@@ -147,7 +147,9 @@
                      (if (= h 0) rc-out-of-handles rc-ok))))))))
 
 (defsvc send-sync-request
-  (ipc-request session-handle (aref *k-tls* *thr-current*) +msg-size+))
+  (if (/= (handle-object session-handle handle-client-session) handle-none)
+      (ksess-send session-handle (aref *k-tls* *thr-current*) +msg-size+)
+      (ipc-request session-handle (aref *k-tls* *thr-current*) +msg-size+)))
 
 ;; svcSendSyncRequestWithUserBuffer (ScarletNX's svc_SendSyncRequestWithUserBuffer): the buffer as the kernel locks
 ;; it (the kernel's vm-ipc-user-buffer), then the request in it, of its size
@@ -156,4 +158,6 @@
     (declare (type (unsigned-byte 32) r))
     (if (/= r rc-ok)
         r
-        (ipc-request session-handle message-buffer message-buffer-size))))
+        (if (/= (handle-object session-handle handle-client-session) handle-none)
+            (ksess-send session-handle message-buffer message-buffer-size)
+            (ipc-request session-handle message-buffer message-buffer-size)))))

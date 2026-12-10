@@ -281,8 +281,11 @@
 
 ;;; ---- WaitSynchronization ---------------------------------------------------------------------
 
-;; what a thread waits on: a thread's slot, or SYNC-EVENT + an event's slot
+;; what a thread waits on: a thread's slot, SYNC-EVENT + an event's slot,
+;; SYNC-SERVER-SESSION + a local session's slot, or SYNC-SERVER-PORT + a local port's slot
 (defconstant sync-event #x10000)
+(defconstant sync-server-session #x20000)
+(defconstant sync-server-port #x30000)
 (defconstant sync-none #xFFFFFFFF)
 
 (defun sync-signaled-p (slot)
@@ -297,11 +300,20 @@
     (if (/= slot thread-max)
         slot
         (let ((e (handle-object h handle-event)))
-          (if (= e handle-none) sync-none (+ sync-event e))))))
+          (if (/= e handle-none)
+              (+ sync-event e)
+              (let ((s (handle-object h handle-server-session)))
+                (if (/= s handle-none)
+                    (+ sync-server-session s)
+                    (let ((p (handle-object h handle-server-port)))
+                      (if (/= p handle-none) (+ sync-server-port p) sync-none)))))))))
 
 (defun sync-ready-p (o)
   (declare (type (unsigned-byte 32) o))
-  (if (< o sync-event) (sync-signaled-p o) (event-signaled-p (- o sync-event))))
+  (cond ((< o sync-event) (sync-signaled-p o))
+        ((< o sync-server-session) (event-signaled-p (- o sync-event)))
+        ((< o sync-server-port) (ksess-signaled-p (- o sync-server-session)))
+        (t (kport-signaled-p (- o sync-server-port)))))
 
 (defsvc wait-synchronization
   (let ((bad 0) (hit0 -1))
@@ -327,7 +339,10 @@
    index in X1"
   (declare (type (unsigned-byte 32) o))
   (dotimes (w thread-max)
-    (when (and (= (aref *thr-state* w) thread-waiting) (= (aref *thr-wait* w) wait-sync))
+    (when (and (= (aref *thr-state* w) thread-waiting)
+               (or (= (aref *thr-wait* w) wait-sync)
+                   (and (= (aref *thr-wait* w) wait-reply)
+                        (or (< o sync-server-session) (>= o sync-server-port)))))
       (let ((hs (aref *thr-warg0* w)) (n (aref *thr-warg1* w)) (hit -1))
         (declare (type (unsigned-byte 64) hs n) (type (signed-byte 32) hit))
         (dotimes (i n)
@@ -356,7 +371,8 @@
 (defsvc cancel-synchronization
   (let ((slot (thread-handle handle)))
     (cond ((= slot thread-max) rc-invalid-handle)
-          ((and (= (aref *thr-state* slot) thread-waiting) (= (aref *thr-wait* slot) wait-sync))
+          ((and (= (aref *thr-state* slot) thread-waiting)
+                (or (= (aref *thr-wait* slot) wait-sync) (= (aref *thr-wait* slot) wait-reply)))
            (setf (aref (a64-x (aref *k-cpu* slot)) 1) #xFFFFFFFF)
            (sched-wake slot rc-cancelled)
            rc-ok)

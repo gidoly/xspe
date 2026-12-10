@@ -21,7 +21,8 @@
     #:*k-cpu* #:*k-tls* #:*k-id* #:vm-alloc-map #:kernel-reset #:kernel-boot #:kernel-run #:*k-exit* #:thread-handle
     ;; the handles (thread.lisp): the kinds, and what another kind's area uses
     #:handle-max #:handle-none #:handle-thread #:handle-session #:handle-new-kind #:handle-object #:handle-close
-    #:handle-closed
+    #:handle-closed #:handle-server-session #:handle-client-session #:handle-light-server-session
+    #:handle-light-client-session #:handle-server-port #:handle-client-port #:ksess-send
     ;; events (event.lisp) and shared memory (shmem.lisp), which the services keep and hand out
     #:handle-event #:handle-wevent #:event-max #:event-new #:event-new-handle #:event-new-writable #:event-give #:event-signal #:event-clear
     #:event-signaled-p #:event-unref #:sync-waiting-event-p #:event-signal-hook

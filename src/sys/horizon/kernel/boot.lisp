@@ -63,6 +63,8 @@
                            ((= w wait-sync) "WaitSynchronization") ((= w wait-request) "a parked IPC request")
                            ((= w wait-pause) "its pause (SetThreadActivity)")
                            ((= w wait-settle) "the pause of the thread in slot")
+                           ((= w wait-ipc) "a local IPC reply")
+                           ((= w wait-reply) "ReplyAndReceive")
                            (t "?"))))
 
 (defun horizon-say-waits ()

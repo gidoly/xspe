@@ -1,0 +1,48 @@
+---- CreateSession and WaitSynchronization
+CreateSession normal: (0 T T)
+WaitSynchronization server not signaled: "EA01, index -1"
+WaitSynchronization client: InvalidHandle: "E401, index -1"
+WaitSynchronization after client closed: "0, index 0"
+ReplyAndReceive after client closed: "F601, index 0"
+session slot freed after both ends closed: 0
+CreateSession light handles: (0 T T "E401, index -1" "E401, index -1")
+
+---- local SendSyncRequest and ReplyAndReceive round-trip
+SendSyncRequest blocks client: (0 3)
+WaitSynchronization sees pending request: "0, index 0"
+ReplyAndReceive receives request: ("0, index 0" 3405648436 3735928559)
+ReplyAndReceive replies and times out on 0 handles: ("EA01, index -1" 2 0 2271560481)
+ReplyAndReceive blocks when idle: ("0, index -1" 3)
+client SendSyncRequest wakes blocked server with message: (2 0 0 287454020)
+second reply arrives at client: (0 1432778632)
+ReplyAndReceiveWithUserBuffer misaligned: "CC01, index -1"
+ReplyAndReceiveWithUserBuffer size 0: "CA01, index -1"
+ReplyAndReceiveWithUserBuffer receives: ("0, index 0" 2864434397)
+UserBuffer reply reaches client: (0 16909060)
+closing server wakes blocked client with SessionClosed: (2 62977)
+SendSyncRequest after server closed: SessionClosed: 62977
+
+---- ReplyAndReceive errors and CancelSynchronization
+ReplyAndReceive 0 handles timeout 0: TimedOut: "EA01, index -1"
+ReplyAndReceive num_handles -1: OutOfRange: 60929
+ReplyAndReceive num_handles 65: OutOfRange: 60929
+ReplyAndReceive bad reply_target: InvalidHandle: "E401, index -1"
+ReplyAndReceive idle reply_target: InvalidState: "FA01, index -1"
+ReplyAndReceive bad handle in list: InvalidHandle: "E401, index -1"
+CancelSynchronization wakes ReplyAndReceive: (0 2 60417 -1)
+
+---- CreatePort, ConnectToPort, AcceptSession
+CreatePort max_sessions 0: OutOfRange: 60929
+CreatePort ok: 0
+AcceptSession empty: NotFound: 61953
+WaitSynchronization server port idle: "EA01, index -1"
+ConnectToPort up to max_sessions, 3rd OutOfResource: (0 0 52737)
+WaitSynchronization server port signaled: "0, index 0"
+AcceptSession 1, 2, empty: (0 0 61953)
+ConnectToPort succeeds again after closing one session: (0 0)
+
+---- resource and handle table limits
+64 CreateSession calls fill session table: (T 52737)
+CreateSession with 1 handle free: OutOfHandles, 0 leaked sessions: (53761 0)
+PASS
+[exit 0]

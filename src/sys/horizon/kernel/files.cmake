@@ -14,7 +14,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/vmem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/shmem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/codemem.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/info.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/info.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/session.lisp)
 # IPC and its services (src/sys/horizon/ipc): their SVCs come before the dispatch
 include(${CMAKE_CURRENT_LIST_DIR}/../ipc/files.cmake)
 list(APPEND XSPE_LISP

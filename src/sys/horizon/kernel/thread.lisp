@@ -86,9 +86,12 @@
                                  ; when the thread resumes
 (defconstant wait-settle 8)      ; SetThreadActivity or GetThreadContext3 until thread WOBJ pauses (host mode): WARG0
                                  ; 1 for GetThreadContext3, WARG1 its context's address
+(defconstant wait-ipc 9)         ; SendSyncRequest on a local client session: waiting for server reply
+(defconstant wait-reply 10)      ; ReplyAndReceive: WARG0 the handles, WARG1 how many
 
 (declaim (type (simple-array a64 (64)) *k-cpu*)
          (type (simple-array (unsigned-byte 64) (64)) *k-entry* *k-arg* *k-stack* *k-tls* *k-id*)
+         (type (simple-array (unsigned-byte 64) (64)) *k-reply-buf* *k-reply-size*)
          (type (unsigned-byte 64) *k-next-id*)
          (type (simple-array (unsigned-byte 32) (64)) *k-handle*)
          (type (simple-array (signed-byte 32) (64)) *k-ideal* *k-base-prio*)
@@ -101,6 +104,8 @@
 (defparameter *k-arg* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-stack* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-tls* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-reply-buf* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-reply-size* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-handle* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 ;; a thread's id (GetThreadId): the process's threads count from 0x50, the main thread first, as ScarletNX's
 ;; kernel numbers them (hle.c, thread.c); an id is not used again
@@ -276,6 +281,7 @@
     (setf (aref *h-used* i) 0 (aref *h-slot* i) 0 (aref *h-kind* i) 0 (aref *h-serial* i) 0))
   (dotimes (i thread-max)
     (setf (aref *k-entry* i) 0 (aref *k-arg* i) 0 (aref *k-stack* i) 0 (aref *k-tls* i) 0
+          (aref *k-reply-buf* i) 0 (aref *k-reply-size* i) 0
           (aref *k-handle* i) 0 (aref *k-ideal* i) 0 (aref *k-closed* i) 0 (aref *k-main* i) 0 (aref *k-late* i) 0
           (aref *k-cancel* i) 0 (aref *k-id* i) 0 (aref *k-base-prio* i) 0 (aref *k-lock-owner* i) thread-max
           (aref *k-suspended* i) 0))
@@ -285,6 +291,7 @@
   (tmem-reset)
   (codemem-reset)
   (info-reset)
+  (ksess-reset)
   (setq *h-next* 1 *k-exit* 0 *k-turn* 0 *k-parked* 0 *k-todo* 0 *k-next-id* #x50))
 
 (defun kernel-boot (entry arg stack prio core)
@@ -406,7 +413,7 @@
   (declare (type (unsigned-byte 32) slot))
   (let ((kind (aref *thr-wait* slot)))
     (cond ((= kind wait-sleep) (sched-wake slot rc-ok))
-          ((= kind wait-sync)
+          ((or (= kind wait-sync) (= kind wait-reply))
            (setf (aref (a64-x (aref *k-cpu* slot)) 1) #xFFFFFFFF)
            (sched-wake slot rc-timed-out))
           ((= kind wait-request)
@@ -574,6 +581,11 @@
                 ((= kind handle-tmem) (tmem-unref slot))
                 ((= kind handle-codemem) (codemem-unref slot))
                 ((= kind handle-shmem) (shm-unref slot))
+                ((or (= kind handle-server-session) (= kind handle-client-session)
+                     (= kind handle-light-server-session) (= kind handle-light-client-session))
+                 (ksess-close kind slot))
+                ((or (= kind handle-server-port) (= kind handle-client-port))
+                 (kport-close kind slot))
                 ((/= kind handle-thread) (handle-closed kind slot))
                 ((= (aref *thr-state* slot) thread-zombie) (setf (aref *thr-state* slot) thread-free))
                 (t (setf (aref *k-closed* slot) 1)))
