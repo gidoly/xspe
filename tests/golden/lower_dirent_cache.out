@@ -23,4 +23,7 @@ sz1-hit: 5
 sz0-mut: 3
 sz1-unlinked: -3
 sz2-unlinked: -1
+long-stat: 3
+long-dir: 6 file 102,49,116,120,116
+long-read: 104,105,33
 PASS

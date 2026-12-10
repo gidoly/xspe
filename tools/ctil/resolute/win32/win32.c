@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <wchar.h>
 
 #if defined(__x86_64__) || defined(__i386__)
 #include <cpuid.h>
@@ -171,9 +172,346 @@ void CTIL_N(host_write_bytes)(uint32_t ea, uint32_t len)
 		console_mid = *CTIL_N(mem_at)((uint32_t)(ea + len - 1)) != '\n';
 }
 
+static int win32_utf8_to_wide(const char *s, wchar_t *buf, int cap)
+{
+	int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, buf, cap);
+	if (n == 0 && GetLastError() == ERROR_NO_UNICODE_TRANSLATION)
+		n = MultiByteToWideChar(CP_ACP, 0, s, -1, buf, cap);
+	return n;
+}
+
+/* Convert UTF-8 (fallback: ACP) host path P to UTF-16 for *W APIs, adding \\?\
+ * (or \\?\UNC\) when the resolved path meets or exceeds 240 wchars so Win32
+ * MAX_PATH (260) never truncates deep FS_ROOT / guest trees. */
+static const wchar_t *win32_wide_path(const char *p, wchar_t *stack_buf, size_t stack_cap, wchar_t **heap_out)
+{
+	wchar_t raw_stack[512], full_stack[512];
+	wchar_t *raw = raw_stack, *full = full_stack, *raw_heap = NULL, *full_heap = NULL;
+	size_t raw_cap = sizeof raw_stack / sizeof raw_stack[0];
+	size_t full_cap = sizeof full_stack / sizeof full_stack[0];
+	int wn;
+	DWORD fn;
+	const wchar_t *res = NULL;
+
+	*heap_out = NULL;
+	if (!p || !*p)
+		return NULL;
+	wn = win32_utf8_to_wide(p, raw, (int)raw_cap);
+	if (wn == 0 && GetLastError() == ERROR_INSUFFICIENT_BUFFER) {
+		int need = win32_utf8_to_wide(p, NULL, 0);
+		if (need <= 0)
+			return NULL;
+		raw_heap = (wchar_t *)malloc((size_t)need * sizeof(wchar_t));
+		if (!raw_heap)
+			return NULL;
+		raw = raw_heap;
+		raw_cap = (size_t)need;
+		wn = win32_utf8_to_wide(p, raw, (int)raw_cap);
+	}
+	if (wn <= 0)
+		goto out;
+	if (raw[0] == L'\\' && raw[1] == L'\\' && (raw[2] == L'?' || raw[2] == L'.') && raw[3] == L'\\') {
+		size_t rlen = (size_t)wn;
+		if (rlen <= stack_cap) {
+			memcpy(stack_buf, raw, rlen * sizeof(wchar_t));
+			res = stack_buf;
+		} else if (raw_heap) {
+			*heap_out = raw_heap;
+			raw_heap = NULL;
+			res = *heap_out;
+		} else {
+			*heap_out = (wchar_t *)malloc(rlen * sizeof(wchar_t));
+			if (*heap_out) {
+				memcpy(*heap_out, raw, rlen * sizeof(wchar_t));
+				res = *heap_out;
+			}
+		}
+		goto out;
+	}
+	fn = GetFullPathNameW(raw, (DWORD)full_cap, full, NULL);
+	if (fn == 0)
+		goto out;
+	if (fn >= full_cap) {
+		full_heap = (wchar_t *)malloc((size_t)fn * sizeof(wchar_t));
+		if (!full_heap)
+			goto out;
+		full = full_heap;
+		full_cap = (size_t)fn;
+		fn = GetFullPathNameW(raw, (DWORD)full_cap, full, NULL);
+		if (fn == 0 || fn >= full_cap)
+			goto out;
+	}
+	if (fn >= 240u) {
+		size_t need = (size_t)fn + 9u;
+		wchar_t *dst;
+		if (need <= stack_cap) {
+			dst = stack_buf;
+		} else {
+			*heap_out = (wchar_t *)malloc(need * sizeof(wchar_t));
+			if (!*heap_out)
+				goto out;
+			dst = *heap_out;
+		}
+		if (full[0] == L'\\' && full[1] == L'\\') {
+			memcpy(dst, L"\\\\?\\UNC\\", 8 * sizeof(wchar_t));
+			memcpy(dst + 8, full + 2, ((size_t)fn - 1u) * sizeof(wchar_t));
+		} else if (((full[0] >= L'A' && full[0] <= L'Z') || (full[0] >= L'a' && full[0] <= L'z')) &&
+			   full[1] == L':' && full[2] == L'\\') {
+			memcpy(dst, L"\\\\?\\", 4 * sizeof(wchar_t));
+			memcpy(dst + 4, full, ((size_t)fn + 1u) * sizeof(wchar_t));
+		} else {
+			memcpy(dst, full, ((size_t)fn + 1u) * sizeof(wchar_t));
+		}
+		res = dst;
+	} else {
+		size_t need = (size_t)fn + 1u;
+		if (need <= stack_cap) {
+			memcpy(stack_buf, full, need * sizeof(wchar_t));
+			res = stack_buf;
+		} else if (full_heap) {
+			*heap_out = full_heap;
+			full_heap = NULL;
+			res = *heap_out;
+		} else {
+			*heap_out = (wchar_t *)malloc(need * sizeof(wchar_t));
+			if (*heap_out) {
+				memcpy(*heap_out, full, need * sizeof(wchar_t));
+				res = *heap_out;
+			}
+		}
+	}
+out:
+	free(raw_heap);
+	free(full_heap);
+	return res;
+}
+
+static int win32_stat(const char *p, struct _stat64 *st)
+{
+	wchar_t sb[512], *hb = NULL;
+	const wchar_t *wp = win32_wide_path(p, sb, sizeof sb / sizeof sb[0], &hb);
+	int r;
+	if (!wp) {
+		errno = ENOENT;
+		return -1;
+	}
+	r = _wstat64(wp, st);
+	free(hb);
+	return r;
+}
+
+static int win32_mkdir(const char *p)
+{
+	wchar_t sb[512], *hb = NULL;
+	const wchar_t *wp = win32_wide_path(p, sb, sizeof sb / sizeof sb[0], &hb);
+	int r;
+	if (!wp) {
+		errno = ENOENT;
+		return -1;
+	}
+	r = _wmkdir(wp);
+	free(hb);
+	return r;
+}
+
+static int win32_unlink(const char *p)
+{
+	wchar_t sb[512], *hb = NULL;
+	const wchar_t *wp = win32_wide_path(p, sb, sizeof sb / sizeof sb[0], &hb);
+	int r;
+	if (!wp) {
+		errno = ENOENT;
+		return -1;
+	}
+	r = _wunlink(wp);
+	free(hb);
+	return r;
+}
+
+static int win32_rmdir(const char *p)
+{
+	wchar_t sb[512], *hb = NULL;
+	const wchar_t *wp = win32_wide_path(p, sb, sizeof sb / sizeof sb[0], &hb);
+	int r;
+	if (!wp) {
+		errno = ENOENT;
+		return -1;
+	}
+	r = _wrmdir(wp);
+	free(hb);
+	return r;
+}
+
+static int win32_rename(const char *from, const char *to)
+{
+	wchar_t sb1[512], sb2[512], *hb1 = NULL, *hb2 = NULL;
+	const wchar_t *wf = win32_wide_path(from, sb1, sizeof sb1 / sizeof sb1[0], &hb1);
+	const wchar_t *wt = win32_wide_path(to, sb2, sizeof sb2 / sizeof sb2[0], &hb2);
+	int r;
+	if (!wf || !wt) {
+		free(hb1);
+		free(hb2);
+		errno = ENOENT;
+		return -1;
+	}
+	r = _wrename(wf, wt);
+	free(hb1);
+	free(hb2);
+	return r;
+}
+
+static int win32_open_crt(const char *p, int flags, int mode)
+{
+	wchar_t sb[512], *hb = NULL;
+	const wchar_t *wp = win32_wide_path(p, sb, sizeof sb / sizeof sb[0], &hb);
+	int r;
+	if (!wp) {
+		errno = ENOENT;
+		return -1;
+	}
+	r = _wopen(wp, flags, mode);
+	free(hb);
+	return r;
+}
+
+static FILE *win32_fopen(const char *p, const char *mode)
+{
+	wchar_t sb[512], wm[16], *hb = NULL;
+	const wchar_t *wp = win32_wide_path(p, sb, sizeof sb / sizeof sb[0], &hb);
+	size_t i;
+	FILE *f;
+	if (!wp) {
+		errno = ENOENT;
+		return NULL;
+	}
+	for (i = 0; i < (sizeof wm / sizeof wm[0]) - 1u && mode[i]; i++)
+		wm[i] = (wchar_t)(unsigned char)mode[i];
+	wm[i] = 0;
+	f = _wfopen(wp, wm);
+	free(hb);
+	return f;
+}
+
+static HANDLE win32_create_file(const char *p, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp,
+				DWORD flags, HANDLE tmpl)
+{
+	wchar_t sb[512], *hb = NULL;
+	const wchar_t *wp = win32_wide_path(p, sb, sizeof sb / sizeof sb[0], &hb);
+	HANDLE h;
+	if (!wp) {
+		SetLastError(ERROR_PATH_NOT_FOUND);
+		return INVALID_HANDLE_VALUE;
+	}
+	h = CreateFileW(wp, access, share, sa, disp, flags, tmpl);
+	free(hb);
+	return h;
+}
+
+static DWORD win32_get_file_attributes(const char *p)
+{
+	wchar_t sb[512], *hb = NULL;
+	const wchar_t *wp = win32_wide_path(p, sb, sizeof sb / sizeof sb[0], &hb);
+	DWORD a;
+	if (!wp) {
+		SetLastError(ERROR_PATH_NOT_FOUND);
+		return INVALID_FILE_ATTRIBUTES;
+	}
+	a = GetFileAttributesW(wp);
+	free(hb);
+	return a;
+}
+
+static BOOL win32_get_file_attributes_ex(const char *p, GET_FILEEX_INFO_LEVELS lvl, LPVOID info)
+{
+	wchar_t sb[512], *hb = NULL;
+	const wchar_t *wp = win32_wide_path(p, sb, sizeof sb / sizeof sb[0], &hb);
+	BOOL ok;
+	if (!wp) {
+		SetLastError(ERROR_PATH_NOT_FOUND);
+		return FALSE;
+	}
+	ok = GetFileAttributesExW(wp, lvl, info);
+	free(hb);
+	return ok;
+}
+
+static HANDLE win32_find_first(const char *pat, WIN32_FIND_DATAW *fd)
+{
+	wchar_t sb[512], *hb = NULL;
+	const wchar_t *wp = win32_wide_path(pat, sb, sizeof sb / sizeof sb[0], &hb);
+	HANDLE h;
+	if (!wp) {
+		SetLastError(ERROR_PATH_NOT_FOUND);
+		return INVALID_HANDLE_VALUE;
+	}
+	h = FindFirstFileW(wp, fd);
+	free(hb);
+	return h;
+}
+
+static BOOL win32_move_file_ex(const char *from, const char *to, DWORD flags)
+{
+	wchar_t sb1[512], sb2[512], *hb1 = NULL, *hb2 = NULL;
+	const wchar_t *wf = win32_wide_path(from, sb1, sizeof sb1 / sizeof sb1[0], &hb1);
+	const wchar_t *wt = win32_wide_path(to, sb2, sizeof sb2 / sizeof sb2[0], &hb2);
+	BOOL ok;
+	if (!wf || !wt) {
+		free(hb1);
+		free(hb2);
+		SetLastError(ERROR_PATH_NOT_FOUND);
+		return FALSE;
+	}
+	ok = MoveFileExW(wf, wt, flags);
+	free(hb1);
+	free(hb2);
+	return ok;
+}
+
+static BOOL win32_create_directory(const char *p, LPSECURITY_ATTRIBUTES sa)
+{
+	wchar_t sb[512], *hb = NULL;
+	const wchar_t *wp = win32_wide_path(p, sb, sizeof sb / sizeof sb[0], &hb);
+	BOOL ok;
+	if (!wp) {
+		SetLastError(ERROR_PATH_NOT_FOUND);
+		return FALSE;
+	}
+	ok = CreateDirectoryW(wp, sa);
+	free(hb);
+	return ok;
+}
+
+static BOOL win32_delete_file(const char *p)
+{
+	wchar_t sb[512], *hb = NULL;
+	const wchar_t *wp = win32_wide_path(p, sb, sizeof sb / sizeof sb[0], &hb);
+	BOOL ok;
+	if (!wp) {
+		SetLastError(ERROR_PATH_NOT_FOUND);
+		return FALSE;
+	}
+	ok = DeleteFileW(wp);
+	free(hb);
+	return ok;
+}
+
+static BOOL win32_remove_directory(const char *p)
+{
+	wchar_t sb[512], *hb = NULL;
+	const wchar_t *wp = win32_wide_path(p, sb, sizeof sb / sizeof sb[0], &hb);
+	BOOL ok;
+	if (!wp) {
+		SetLastError(ERROR_PATH_NOT_FOUND);
+		return FALSE;
+	}
+	ok = RemoveDirectoryW(wp);
+	free(hb);
+	return ok;
+}
+
 static FILE *setting_file(const char *setting, const char *path, const char *mode, const char *without)
 {
-	FILE *f = fopen(path, mode);
+	FILE *f = win32_fopen(path, mode);
 	if (!f)
 		fprintf(stderr, CTIL_NAME ": " CTIL_ENV_PREFIX "%s=%s: cannot open it (%s): %s\n", setting, path,
 			strerror(errno), without);
@@ -1159,8 +1497,8 @@ int32_t CTIL_N(host_file_open)(uint32_t path, uint32_t len)
 		;
 	if (h == HOST_FILE_MAX)
 		return -6;
-	fh = CreateFileA(name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
-			 FILE_ATTRIBUTE_NORMAL, NULL);
+	fh = win32_create_file(name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+			       FILE_ATTRIBUTE_NORMAL, NULL);
 	if (fh == INVALID_HANDLE_VALUE)
 		return -1;
 	host_handles[h] = fh;
@@ -1204,7 +1542,7 @@ int32_t CTIL_N(host_asset_path)(uint32_t rel, uint32_t rlen, uint32_t ea, uint32
 		/* a path cut short would name another file */
 		if (n <= 0 || (size_t)n >= sizeof path || (uint32_t)n > max)
 			continue;
-		attr = GetFileAttributesA(path);
+		attr = win32_get_file_attributes(path);
 		if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY))
 			continue;
 		CTIL_N(mem_copy_to)(ea, (const uint8_t *)path, (uint32_t)n);
@@ -1292,8 +1630,8 @@ int32_t CTIL_N(host_file_create)(uint32_t path, uint32_t len)
 		;
 	if (h == HOST_FILE_MAX)
 		return -6;
-	fh = CreateFileA(name, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS,
-			 FILE_ATTRIBUTE_NORMAL, NULL);
+	fh = win32_create_file(name, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS,
+			       FILE_ATTRIBUTE_NORMAL, NULL);
 	if (fh == INVALID_HANDLE_VALUE)
 		return -1;
 	host_handles[h] = fh;
@@ -1365,7 +1703,7 @@ static int64_t cbc_rename(const char *from, const char *to)
 {
 	DWORD e;
 
-	if (MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING))
+	if (win32_move_file_ex(from, to, MOVEFILE_REPLACE_EXISTING))
 		return 0;
 	e = GetLastError();
 	if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND)
@@ -1415,7 +1753,7 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 			return cbc_err(ENAMETOOLONG);
 		flags = (a1 & 3) == 0 ? _O_RDONLY : (a1 & 3) == 1 ? _O_WRONLY : _O_RDWR;
 		flags |= (a1 & 0x40 ? _O_CREAT : 0) | (a1 & 0x200 ? _O_TRUNC : 0) | (a1 & 0x400 ? _O_APPEND : 0);
-		n = _open(p0, flags | _O_BINARY | _O_NOINHERIT, (a2 & 0200) ? _S_IREAD | _S_IWRITE : _S_IREAD);
+		n = win32_open_crt(p0, flags | _O_BINARY | _O_NOINHERIT, (a2 & 0200) ? _S_IREAD | _S_IWRITE : _S_IREAD);
 		return n < 0 ? cbc_err(errno) : n;
 	case 4: /* close */
 		return _close((int)a0) < 0 ? cbc_err(errno) : 0;
@@ -1427,7 +1765,7 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 	case 6: /* unlink */
 		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0))
 			return cbc_err(ENAMETOOLONG);
-		return _unlink(p0) < 0 ? cbc_err(errno) : 0;
+		return win32_unlink(p0) < 0 ? cbc_err(errno) : 0;
 	case 7: /* rename */
 		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0) || !CTIL_N(cbc_path)(a1, p1, sizeof p1))
 			return cbc_err(ENAMETOOLONG);
@@ -1517,10 +1855,10 @@ static const char *fs_root(void)
 		static const char *const mounts[] = {"/dev_hdd0", "/dev_hdd1", "/dev_usb000", "/dev_bdvd", "/app_home"};
 		unsigned i;
 		made = 1;
-		_mkdir(root);
+		win32_mkdir(root);
 		for (i = 0; i < sizeof mounts / sizeof *mounts; i++) {
 			snprintf(p, sizeof p, "%s%s", root, mounts[i]);
-			_mkdir(p);
+			win32_mkdir(p);
 		}
 	}
 	return root;
@@ -1534,7 +1872,7 @@ static void fs_flash_said(const char *flash, const char *dir)
 	if (said)
 		return;
 	said = 1;
-	dump = !_stat64(dir, &st) && ((st.st_mode & _S_IFMT) == _S_IFDIR);
+	dump = !win32_stat(dir, &st) && ((st.st_mode & _S_IFMT) == _S_IFDIR);
 	if (flash && *flash)
 		fprintf(stderr, CTIL_NAME ": " CTIL_ENV("FLASH") "=%s (--flash): %s\n", flash,
 			dump ? "/dev_flash is this firmware dump, read-only"
@@ -1627,8 +1965,8 @@ static void fs_stamp_path(const char *p)
 	FILETIME ft;
 	HANDLE h;
 	if (fs_guest_filetime(&ft)) {
-		h = CreateFileA(p, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
-				FILE_FLAG_BACKUP_SEMANTICS, NULL);
+		h = win32_create_file(p, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+				      FILE_FLAG_BACKUP_SEMANTICS, NULL);
 		if (h != INVALID_HANDLE_VALUE) {
 			SetFileTime(h, NULL, &ft, &ft);
 			CloseHandle(h);
@@ -1672,8 +2010,8 @@ static int fs_open_fd(const char *p, int of)
 	else if (of & _O_TRUNC)
 		disp = TRUNCATE_EXISTING;
 	/* share delete so remove()/unlink() works while the guest holds an open handle */
-	fh = CreateFileA(p, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, disp,
-			 FILE_ATTRIBUTE_NORMAL, NULL);
+	fh = win32_create_file(p, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, disp,
+			       FILE_ATTRIBUTE_NORMAL, NULL);
 	if (fh == INVALID_HANDLE_VALUE) {
 		switch (GetLastError()) {
 		case ERROR_FILE_NOT_FOUND:
@@ -1718,7 +2056,7 @@ int32_t CTIL_N(host_fs_open)(uint32_t path, uint32_t len, uint32_t flags)
 	if (flags & 02000u)
 		of |= _O_APPEND;
 	{
-		int existed = _stat64(p, &st) == 0;
+		int existed = win32_stat(p, &st) == 0;
 		if (existed && ((st.st_mode & _S_IFMT) == _S_IFDIR))
 			return FS_EISDIR;
 		fd = fs_open_fd(p, of);
@@ -1845,7 +2183,7 @@ int64_t CTIL_N(host_fs_stat)(uint32_t path, uint32_t len)
 	struct _stat64 st;
 	if (!fs_path(path, len, p, sizeof p))
 		return FS_EINVAL;
-	if (_stat64(p, &st) != 0)
+	if (win32_stat(p, &st) != 0)
 		return fs_error(errno);
 	return ((st.st_mode & _S_IFMT) == _S_IFDIR) ? FS_EISDIR : (int64_t)st.st_size;
 }
@@ -1855,7 +2193,7 @@ int32_t CTIL_N(host_fs_mkdir)(uint32_t path, uint32_t len)
 	char p[4096];
 	if (!fs_path(path, len, p, sizeof p))
 		return FS_EINVAL;
-	if (_mkdir(p) != 0)
+	if (win32_mkdir(p) != 0)
 		return fs_error(errno);
 	fs_stamp_path(p);
 	fs_stamp_parent(p);
@@ -1869,11 +2207,11 @@ int32_t CTIL_N(host_fs_unlink)(uint32_t path, uint32_t len)
 	struct _stat64 st;
 	if (!fs_path(path, len, p, sizeof p))
 		return FS_EINVAL;
-	if (_stat64(p, &st) != 0)
+	if (win32_stat(p, &st) != 0)
 		return fs_error(errno);
 	if ((st.st_mode & _S_IFMT) == _S_IFDIR)
 		return FS_EISDIR;
-	if (_unlink(p) != 0)
+	if (win32_unlink(p) != 0)
 		return fs_error(errno);
 	fs_stamp_parent(p);
 	dir_cache_bump();
@@ -1886,11 +2224,11 @@ int32_t CTIL_N(host_fs_rmdir)(uint32_t path, uint32_t len)
 	struct _stat64 st;
 	if (!fs_path(path, len, p, sizeof p))
 		return FS_EINVAL;
-	if (_stat64(p, &st) != 0)
+	if (win32_stat(p, &st) != 0)
 		return fs_error(errno);
 	if ((st.st_mode & _S_IFMT) != _S_IFDIR)
 		return FS_ENOTDIR;
-	if (_rmdir(p) != 0)
+	if (win32_rmdir(p) != 0)
 		return errno == EEXIST ? FS_ENOTEMPTY : fs_error(errno);
 	fs_stamp_parent(p);
 	dir_cache_bump();
@@ -1902,7 +2240,7 @@ int32_t CTIL_N(host_fs_rename)(uint32_t from, uint32_t flen, uint32_t to, uint32
 	char f[4096], t[4096];
 	if (!fs_path(from, flen, f, sizeof f) || !fs_path(to, tlen, t, sizeof t))
 		return FS_EINVAL;
-	if (rename(f, t) == 0) {
+	if (win32_rename(f, t) == 0) {
 		fs_stamp_parent(f);
 		fs_stamp_parent(t);
 		dir_cache_bump();
@@ -1915,13 +2253,13 @@ static int dir_win32_stamp(const char *p, uint64_t *sec, uint64_t *nsec)
 {
 	WIN32_FILE_ATTRIBUTE_DATA fad;
 	struct _stat64 st;
-	if (!GetFileAttributesExA(p, GetFileExInfoStandard, &fad)) {
-		if (_stat64(p, &st) != 0)
+	if (!win32_get_file_attributes_ex(p, GetFileExInfoStandard, &fad)) {
+		if (win32_stat(p, &st) != 0)
 			return fs_error(errno);
 		return FS_ENOENT;
 	}
 	if (fad.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
-		if (_stat64(p, &st) != 0)
+		if (win32_stat(p, &st) != 0)
 			return fs_error(errno);
 		if ((st.st_mode & _S_IFMT) != _S_IFDIR)
 			return FS_ENOTDIR;
@@ -1935,28 +2273,34 @@ static int dir_win32_stamp(const char *p, uint64_t *sec, uint64_t *nsec)
 
 static int dir_scan(const char *p, size_t plen, struct dir_cache_build *b)
 {
-	char pat[4096], q[4096];
+	char pat[4096], q[4096], fname[1024];
 	const char *sep;
 	int pn;
-	WIN32_FIND_DATAA fd;
+	WIN32_FIND_DATAW fd;
 	HANDLE h;
 	sep = (plen > 0u && (p[plen - 1u] == '/' || p[plen - 1u] == '\\')) ? "" : "/";
 	pn = snprintf(pat, sizeof pat, "%s%s*", p, sep);
 	if (pn < 0 || (size_t)pn >= sizeof pat)
 		return FS_EINVAL;
-	h = FindFirstFileA(pat, &fd);
+	h = win32_find_first(pat, &fd);
 	if (h == INVALID_HANDLE_VALUE)
 		return GetLastError() == ERROR_FILE_NOT_FOUND ? FS_ENOENT : FS_EIO;
 	do {
-		int is_dir, has_size = 0;
+		int is_dir, has_size = 0, fn;
 		uint64_t fsize = 0u;
 		size_t flen;
-		if (!strcmp(fd.cFileName, ".") || !strcmp(fd.cFileName, ".."))
+		fn = WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, fname, sizeof fname, NULL, NULL);
+		if (fn <= 0) {
+			FindClose(h);
+			dir_cache_build_free(b);
+			return FS_EIO;
+		}
+		if (!strcmp(fname, ".") || !strcmp(fname, ".."))
 			continue;
 		if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
 			struct _stat64 est;
-			int m = snprintf(q, sizeof q, "%s%s%s", p, sep, fd.cFileName);
-			if (m >= 0 && (size_t)m < sizeof q && _stat64(q, &est) == 0) {
+			int m = snprintf(q, sizeof q, "%s%s%s", p, sep, fname);
+			if (m >= 0 && (size_t)m < sizeof q && win32_stat(q, &est) == 0) {
 				is_dir = (est.st_mode & _S_IFMT) == _S_IFDIR;
 				if (!is_dir && est.st_size >= 0) {
 					has_size = 1;
@@ -1975,13 +2319,13 @@ static int dir_scan(const char *p, size_t plen, struct dir_cache_build *b)
 				}
 			}
 		}
-		flen = strlen(fd.cFileName);
-		if (!dir_cache_push(b, fd.cFileName, flen, is_dir, has_size, fsize)) {
+		flen = (size_t)(fn - 1);
+		if (!dir_cache_push(b, fname, flen, is_dir, has_size, fsize)) {
 			FindClose(h);
 			dir_cache_build_free(b);
 			return FS_EIO;
 		}
-	} while (FindNextFileA(h, &fd));
+	} while (FindNextFileW(h, &fd));
 	FindClose(h);
 	dir_cache_sort(b->entries, b->count, b->arena);
 	return 0;
@@ -2058,7 +2402,7 @@ static int64_t dir_entry_size(const char *p, uint32_t index)
 		return FS_EINVAL;
 	}
 	free(hbuf);
-	if (_stat64(q, &st) != 0)
+	if (win32_stat(q, &st) != 0)
 		return fs_error(errno);
 	if ((st.st_mode & _S_IFMT) == _S_IFDIR)
 		return FS_EISDIR;
@@ -2098,7 +2442,7 @@ int64_t CTIL_N(host_fs_mtime)(uint32_t path, uint32_t len)
 	struct _stat64 st;
 	if (!fs_path(path, len, p, sizeof p))
 		return FS_EINVAL;
-	return _stat64(p, &st) == 0 ? (int64_t)st.st_mtime : fs_error(errno);
+	return win32_stat(p, &st) == 0 ? (int64_t)st.st_mtime : fs_error(errno);
 }
 
 uint32_t CTIL_N(host_fs_name_max)(void)
@@ -2136,7 +2480,7 @@ static int32_t put_hex_key(const char *s, uint32_t ea)
 
 static int read_key_file(const char *path, char *hex)
 {
-	FILE *f = fopen(path, "rb");
+	FILE *f = win32_fopen(path, "rb");
 	size_t k;
 	if (!f)
 		return -1;
@@ -2183,7 +2527,7 @@ int32_t CTIL_N(host_npdrm_license)(uint32_t cid, uint32_t ea)
 	if (dir && guest_string(cid, 48, id, sizeof id)) {
 		FILE *f;
 		snprintf(path, sizeof path, "%s/%s.rap", dir, id);
-		f = fopen(path, "rb");
+		f = win32_fopen(path, "rb");
 		if (f) {
 			uint8_t rap[16];
 			size_t k = fread(rap, 1, 16, f);
@@ -2213,7 +2557,7 @@ static int32_t win32_copy_if_file(const char *path, size_t cap, int n, uint32_t 
 	/* a path cut short would name another file */
 	if (n < 0 || (size_t)n >= cap || (uint32_t)n > max)
 		return -1;
-	attr = GetFileAttributesA(path);
+	attr = win32_get_file_attributes(path);
 	if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY))
 		return -1;
 	CTIL_N(mem_copy_to)(ea, (const uint8_t *)path, (uint32_t)n);
@@ -2333,9 +2677,9 @@ int32_t CTIL_N(host_rsx_dump_open)(uint32_t kind, uint64_t id)
 		return -1;
 	if (kind == 2 || kind > 3)
 		return 0;
-	_mkdir(dir);
+	win32_mkdir(dir);
 	snprintf(path, sizeof path, "%s/%s-%04u.txt", dir, kind == 3 ? "tx" : kind ? "fp" : "vp", dump_count[kind]++);
-	dump_file = fopen(path, "w");
+	dump_file = win32_fopen(path, "w");
 	if (!dump_file)
 		return -1;
 	if (kind == 3)
@@ -2775,7 +3119,7 @@ int32_t CTIL_N(host_state_save)(void)
 	int err = 0;
 	if (!path || !CTIL_N(state)[0].name)
 		return -1;
-	f = fopen(path, "wb");
+	f = win32_fopen(path, "wb");
 	if (!f)
 		return -2;
 	setvbuf(f, NULL, _IOFBF, (size_t)1 << 20);
@@ -2870,7 +3214,7 @@ int32_t CTIL_N(host_state_load)(void)
 		return 1;
 	if (!CTIL_N(state)[0].name)
 		return -1;
-	f = fopen(path, "rb");
+	f = win32_fopen(path, "rb");
 	if (!f)
 		return -2;
 	setvbuf(f, NULL, _IOFBF, (size_t)1 << 20);
@@ -3527,7 +3871,7 @@ int32_t CTIL_N(host_arg_file_read)(uint32_t i, uint8_t *buf, uint32_t max)
 	size_t n;
 	if ((int64_t)i + 1 >= CTIL_N(argc))
 		return -1;
-	f = fopen(CTIL_N(argv)[i + 1], "rb");
+	f = win32_fopen(CTIL_N(argv)[i + 1], "rb");
 	if (!f)
 		return -1;
 	n = fread(buf, 1, max, f);
@@ -3558,30 +3902,44 @@ uint8_t CTIL_N(host_setting_given)(const char *name)
 	return v != NULL && *v != 0;
 }
 
-static char fresh_dir[512];
+static char fresh_dir[1024];
 
 static void fresh_remove_tree(const char *dir)
 {
-	char pat[512], sub[512];
-	WIN32_FIND_DATAA fd;
+	size_t dlen = strlen(dir);
+	char *pat = (char *)malloc(dlen + 3u);
+	char fname[1024];
+	WIN32_FIND_DATAW fd;
 	HANDLE h;
-	if (snprintf(pat, sizeof pat, "%s/*", dir) < 0)
+	if (!pat)
 		return;
-	h = FindFirstFileA(pat, &fd);
+	memcpy(pat, dir, dlen);
+	memcpy(pat + dlen, "/*", 3u);
+	h = win32_find_first(pat, &fd);
+	free(pat);
 	if (h != INVALID_HANDLE_VALUE) {
 		do {
-			if (!strcmp(fd.cFileName, ".") || !strcmp(fd.cFileName, ".."))
+			int fn = WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, fname, sizeof fname, NULL, NULL);
+			size_t nlen;
+			char *sub;
+			if (fn <= 0 || !strcmp(fname, ".") || !strcmp(fname, ".."))
 				continue;
-			if (snprintf(sub, sizeof sub, "%s/%s", dir, fd.cFileName) < 0)
+			nlen = (size_t)(fn - 1);
+			sub = (char *)malloc(dlen + 1u + nlen + 1u);
+			if (!sub)
 				continue;
+			memcpy(sub, dir, dlen);
+			sub[dlen] = '/';
+			memcpy(sub + dlen + 1u, fname, nlen + 1u);
 			if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
 				fresh_remove_tree(sub);
 			else
-				DeleteFileA(sub);
-		} while (FindNextFileA(h, &fd));
+				win32_delete_file(sub);
+			free(sub);
+		} while (FindNextFileW(h, &fd));
 		FindClose(h);
 	}
-	RemoveDirectoryA(dir);
+	win32_remove_directory(dir);
 }
 
 static void fresh_remove(void)
@@ -3592,7 +3950,7 @@ static void fresh_remove(void)
 
 int32_t CTIL_N(host_setting_fresh_dir)(const char *name)
 {
-	char tmp[384], var[256];
+	char tmp[768], var[256];
 	DWORD n;
 	unsigned k;
 	if (fresh_dir[0])
@@ -3605,7 +3963,7 @@ int32_t CTIL_N(host_setting_fresh_dir)(const char *name)
 	for (k = 0; k < 64; k++) {
 		snprintf(fresh_dir, sizeof fresh_dir, "%s/%s-fs-%lu-%lu-%u", tmp, CTIL_NAME,
 			 (unsigned long)GetCurrentProcessId(), (unsigned long)GetTickCount(), k);
-		if (CreateDirectoryA(fresh_dir, NULL)) {
+		if (win32_create_directory(fresh_dir, NULL)) {
 			atexit(fresh_remove);
 			snprintf(var, sizeof var, CTIL_ENV("%s"), name);
 			return _putenv_s(var, fresh_dir) == 0 ? 0 : -1;
