@@ -228,4 +228,5 @@
 (defun nvn-queue-finish (q)
   (declare (type (unsigned-byte 64) q) (ignore q))
   (maxwell-run *nvn-now*)
+  (mx-flush-targets)
   nil)

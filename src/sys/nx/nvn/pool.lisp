@@ -70,12 +70,28 @@
 (defhook nvn-memory-pool-builder-set-native-handle-nvx "nvnMemoryPoolBuilderSetNativeHandleNVX"
   :family memory-pool :ret :void :args ((b :addr) (handle :i32))
   (nw64 (+ b +mpb-memory+) 0) (nw64 (+ b +mpb-size+) 0) (nw32 (+ b +mpb-native+) (wrap 32 handle)) 0)
+(defun nvn-pool-sync-range (p offset size write-p)
+  "notify GPU caches of a CPU flush (WRITE-P = t) or read (WRITE-P = nil) over [OFFSET, OFFSET+SIZE) of pool P"
+  (declare (type (unsigned-byte 64) p offset size))
+  (when (and (/= p 0) (= (nr32 (+ p +mp-magic+)) +nvn-magic-pol+))
+    (let ((gpu (nr64 (+ p +mp-gpu+)))
+          (psize (nr64 (+ p +mp-size+))))
+      (declare (type (unsigned-byte 64) gpu psize))
+      (when (and (/= gpu 0) (< offset psize))
+        (let ((bytes (if (> size 0) (min size (- psize offset)) (- psize offset))))
+          (declare (type (unsigned-byte 64) bytes))
+          (when (> bytes 0)
+            (if write-p
+                (mx-wrote (+ gpu offset) bytes)
+                (mx-before-read (+ gpu offset) bytes)))))))
+  0)
+
 (defhook nvn-memory-pool-flush-mapped-range "nvnMemoryPoolFlushMappedRange"
   :family memory-pool :ret :void :args ((p :addr) (offset :isize) (size :usize))
-  0)
+  (nvn-pool-sync-range p offset size t))
 (defhook nvn-memory-pool-invalidate-mapped-range "nvnMemoryPoolInvalidateMappedRange"
   :family memory-pool :ret :void :args ((p :addr) (offset :isize) (size :usize))
-  0)
+  (nvn-pool-sync-range p offset size nil))
 (defhook nvn-memory-pool-map-virtual "nvnMemoryPoolMapVirtual"
   :family memory-pool :ret :bool :args ((p :addr) (n :i32) (requests :addr))
   (nvn-memory-pool-map-virtual p n requests))

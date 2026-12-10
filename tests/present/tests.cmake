@@ -579,6 +579,14 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxclear -DVALIDATE=ON
             -DUNORM_TOL=1 "-DUNORM_LINES=^layer 0 " -P ${present_t}/gpu.cmake)
     set_tests_properties(present_mxclear PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # render target writeback to guest RAM (pitch, block-linear, BGRA, and mx-wrote invalidation)
+    add_test(NAME present_mxwriteback
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${present_mx_lisp};${present_t}/mxwriteback.lisp"
+            -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_mxwriteback.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxwriteback -DVALIDATE=ON -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_mxwriteback PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # GPU compute decode shaders (src/present/texdec.lisp): execute BC1..BC7, E5B9G9R9 and ASTC on the device
     add_test(NAME present_texdec_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}

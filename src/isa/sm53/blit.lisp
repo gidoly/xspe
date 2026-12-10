@@ -186,6 +186,20 @@
                                            (mxf :2d ,(r "BLOCK-SIZE") height blk)
                                            (if deep (mxf :2d ,(r "BLOCK-SIZE") depth blk) 0))))))))
 
+(defmacro mx-blit-span (ch side bpp)
+  "the byte span of SIDE (\"SRC\" or \"DST\")'s active layer/plane"
+  (flet ((r (n) (intern (format nil "SET-~A-~A" side n) :isa.sm53)))
+    `(let ((w (reg-2d ,ch ,(r "WIDTH")))
+           (h (reg-2d ,ch ,(r "HEIGHT"))))
+       (declare (type (unsigned-byte 32) w h))
+       (if (mx-is :2d ,(r "MEMORY-LAYOUT") v pitch (reg-2d ,ch ,(r "MEMORY-LAYOUT")))
+           (* (max 1 h) (max (* w ,bpp) (reg-2d ,ch ,(r "PITCH"))))
+           (let ((blk (reg-2d ,ch ,(r "BLOCK-SIZE")))
+                 (z (if (and ,(string= side "DST") (> (reg-2d ,ch set-dst-depth) 1)) (reg-2d ,ch set-dst-layer) 0)))
+             (declare (type (unsigned-byte 32) blk z))
+             (mx-bl-size (* w ,bpp) h (+ z 1) (mxf :2d set-dst-block-size height blk)
+                         (mxf :2d set-dst-block-size depth blk)))))))
+
 (defun mx-blit-pixel (ch x y sx sy bs bd sfmt dfmt dbase sbase)
   "destination pixel X Y from source pixel SX SY: its bytes (SFMT = DFMT), or converted"
   (declare (type (unsigned-byte 32) ch x y sx sy bs bd sfmt dfmt) (type (unsigned-byte 64) dbase sbase))
@@ -247,6 +261,8 @@
                  (dbase (mx-blit-plane-base ch 1 bd)) (sbase (mx-blit-plane-base ch 0 bs)))
              (declare (type (signed-byte 64) x0 y0 x1 y1 ox oy) (type (unsigned-byte 64) dbase sbase))
              (when (and (< x0 x1) (< y0 y1))
+               (mx-before-read sbase (mx-blit-span ch "SRC" bs))
+               (mx-before-read dbase (mx-blit-span ch "DST" bd))
                (dotimes (j (- y1 y0))
                  (let* ((y (+ y0 j)) (sy (mx-blit-sample (+ oy (* (+ (* 2 (- y dy0)) 1) dv)) shh)))
                    (declare (type (signed-byte 64) y) (type (unsigned-byte 32) sy))

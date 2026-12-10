@@ -1,0 +1,12 @@
+maxwell: a compare function 0x0000 is no value the class header names: using always
+pitch ram (0,0) FF0000FF
+pitch dma (0,0) FF0000FF
+pitch dma (15,15) FF0000FF
+bl dma (0,0) 00FFFF00
+bl dma (15,15) 00FFFF00
+bl ram (5,7) 00FFFF00
+bgra ram (0,0) FFFF0000
+dirty after flush 0
+dirty before wrote 1
+target after wrote 0
+dirty after wrote 0

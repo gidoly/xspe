@@ -160,11 +160,21 @@
   (declare (type (unsigned-byte 64) gva))
   (pt-read gmmu 32 gva))
 
-(declaim (notinline mx-wrote))
+(declaim (notinline mx-wrote mx-before-read mx-flush-targets))
 (defun mx-wrote (gva bytes)
   "BYTES bytes from GPU address GVA were written by an engine. Here nothing: a consumer of the GPU's writes (the
    presenter's texture cache, src/sys/nx/gpuvk.lisp) defines it again"
   (declare (type (unsigned-byte 64) gva bytes) (ignorable gva bytes))
+  nil)
+
+(defun mx-before-read (gva bytes)
+  "BYTES bytes from GPU address GVA are about to be read. Here nothing: src/sys/nx/gpuvk.lisp defines it again
+   to write back any dirty render target overlapping [GVA, GVA + BYTES)"
+  (declare (type (unsigned-byte 64) gva bytes) (ignorable gva bytes))
+  nil)
+
+(defun mx-flush-targets ()
+  "write every dirty render target back to guest memory. Here nothing: src/sys/nx/gpuvk.lisp defines it again"
   nil)
 
 (defun mx-write32 (gva v)

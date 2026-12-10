@@ -580,6 +580,19 @@
                         nil))
                  nil))
 
+(defmacro vk-unpack (code use reader writer put get)
+  "one block of host format converted back to guest format CODE for USE (non-copy plans)"
+  `(vk-plan-case ,code ,use
+                 ,(lambda (g p)
+                    (let* ((h (getf p :host))
+                           (lf (and (not (eq (getf p :transform) :copy))
+                                    (texfmt-load-form h (lambda (bits o) `(,reader ,bits ,o))
+                                                      (lambda (k v) `(,put ,k ,v)))))
+                           (sf (and lf (texfmt-store-form g (lambda (k) `(,get ,k))
+                                                          (lambda (bits o v) `(,writer ,bits ,o ,v))))))
+                      (when sf `(progn ,lf ,sf nil))))
+                 nil))
+
 (defmacro vk-srgb-format (vkformat)
   "the sampled _SRGB sibling of VKFORMAT, 0 for none"
   `(case ,vkformat
