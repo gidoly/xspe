@@ -70,8 +70,10 @@
 (declaim (type (unsigned-byte 32) *hid-shm* *hid-xpad-shm* *hid-six-shm* *hid-joysix-shm* *hid-styles-ok* *hid-ids*
                *hid-tail* *hid-entry*)
          (type (unsigned-byte 64) *hid-samp* *hid-last* *hid-samples* *hid-hold* *hid-handheld-mode* *hid-comm-mode*)
-         (type (unsigned-byte 8) *hid-sampled*)
-         (type (simple-array (unsigned-byte 32) (10)) *hid-style* *hid-style-ev*)
+         (type (unsigned-byte 8) *hid-sampled* *hid-palma-boost* *hid-palma-all-conn* *hid-palma-paired-conn*)
+         (type (simple-array (unsigned-byte 32) (10)) *hid-style* *hid-style-ev* *hid-palma-ev* *hid-palma-op*)
+         (type (simple-array (unsigned-byte 8) (10)) *hid-palma-step*)
+         (type (simple-array (signed-byte 32) (10)) *hid-palma-db-ver*)
          (type (simple-array (unsigned-byte 32) (8)) *hid-vibration*))
 (defparameter *hid-shm* 0)
 (defparameter *hid-xpad-shm* 0)
@@ -90,6 +92,13 @@
 (defparameter *hid-entry* 0)
 (defparameter *hid-style* (make-array 10 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *hid-style-ev* (make-array 10 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hid-palma-boost* 0)
+(defparameter *hid-palma-all-conn* 0)
+(defparameter *hid-palma-paired-conn* 0)
+(defparameter *hid-palma-ev* (make-array 10 :element-type '(unsigned-byte 32) :initial-element event-max))
+(defparameter *hid-palma-op* (make-array 10 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hid-palma-step* (make-array 10 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *hid-palma-db-ver* (make-array 10 :element-type '(signed-byte 32) :initial-element 0))
 ;; the last vibration value of player 1's two motors: four f32 each (amplitude and frequency, low then high)
 (defparameter *hid-vibration* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 
@@ -317,7 +326,11 @@
 ;; Joy-Cons held upright; the rings sampled twice, as the console's have been since its boot
 (defun hid-reset ()
   (setq *hid-styles-ok* style-all *hid-ids* #x3FF *hid-hold* 0 *hid-handheld-mode* 0 *hid-comm-mode* 0
-        *hid-samp* 0 *hid-last* 0 *hid-sampled* 0 *hid-samples* 0)
+        *hid-samp* 0 *hid-last* 0 *hid-sampled* 0 *hid-samples* 0
+        *hid-palma-boost* 0 *hid-palma-all-conn* 0 *hid-palma-paired-conn* 0)
+  (dotimes (e hid-entries)
+    (setf (aref *hid-palma-ev* e) event-max (aref *hid-palma-op* e) 0
+          (aref *hid-palma-step* e) 0 (aref *hid-palma-db-ver* e) 0))
   (dotimes (i 8) (setf (aref *hid-vibration* i) 0))
   (dotimes (m 2)
     (setf (aref *hid-vibration* (+ (* 4 m) 1)) #x43200000       ; 160.0, the low band's frequency
@@ -359,6 +372,34 @@
     (when (< m 2)
       (dotimes (i 4) (setf (aref *hid-vibration* (+ (* 4 m) i)) (wr32 (+ value (* 4 i)))))))
   nil)
+
+(defun hid-palma-slot (handle)
+  "the slot index 0..HID-ENTRIES-1 of PalmaConnectionHandle HANDLE, or HID-ENTRIES when invalid"
+  (declare (type (unsigned-byte 64) handle))
+  (if (and (>= handle 1) (<= handle hid-entries)) (wrap 32 (- handle 1)) hid-entries))
+
+(defun hid-palma-ensure-event (slot)
+  "kernel operation-complete event for Palma SLOT, allocated from the dynamic request pool on first use"
+  (declare (type (unsigned-byte 32) slot))
+  (let ((ev (aref *hid-palma-ev* slot)))
+    (declare (type (unsigned-byte 32) ev))
+    (when (= ev event-max)
+      (setq ev (event-new 0))
+      (setf (aref *hid-palma-ev* slot) ev))
+    ev))
+
+(defun hid-palma-complete (handle op)
+  "record completed Palma operation OP on connection HANDLE and signal its operation event"
+  (declare (type (unsigned-byte 64) handle) (type (unsigned-byte 32) op))
+  (let ((slot (hid-palma-slot handle)))
+    (declare (type (unsigned-byte 32) slot))
+    (if (>= slot hid-entries)
+        rc-hid-invalid-npad-id
+        (let ((ev (aref *hid-palma-ev* slot)))
+          (declare (type (unsigned-byte 32) ev))
+          (setf (aref *hid-palma-op* slot) op)
+          (when (< ev event-max) (event-signal ev))
+          rc-ok))))
 
 (defservice hidsrv "nn::hid::IHidServer"
   (create-applet-resource
@@ -442,6 +483,72 @@
      (hid-vibrate (wr32 (+ handles (* 4 i))) (+ values (* 16 i))))
    rc-ok)
   (is-vibration-device-mounted (setq mounted (if (< (hid-motor-index handle) 2) 1 0)) rc-ok)
+  ;; Palma (no hardware accessory attached; operations complete cleanly with zeroed data)
+  (get-palma-connection-handle
+   (let ((e (hid-entry id)))
+     (declare (type (unsigned-byte 32) e))
+     (if (>= e hid-entries)
+         rc-hid-invalid-npad-id
+         (progn (setq handle (+ e 1)) rc-ok))))
+  (initialize-palma (if (>= (hid-palma-slot handle) hid-entries) rc-hid-invalid-npad-id rc-ok))
+  (acquire-palma-operation-complete-event
+   (let ((slot (hid-palma-slot handle)))
+     (declare (type (unsigned-byte 32) slot))
+     (if (>= slot hid-entries)
+         rc-hid-invalid-npad-id
+         (let ((ev (hid-palma-ensure-event slot)))
+           (declare (type (unsigned-byte 32) ev))
+           (if (= ev event-max)
+               rc-out-of-handles
+               (progn (setq event (event-new-handle ev)) (if (= event 0) rc-out-of-handles rc-ok)))))))
+  (get-palma-operation-info
+   (let ((slot (hid-palma-slot handle)))
+     (declare (type (unsigned-byte 32) slot))
+     (if (>= slot hid-entries)
+         rc-hid-invalid-npad-id
+         (let ((ev (aref *hid-palma-ev* slot)))
+           (declare (type (unsigned-byte 32) ev))
+           (when (< ev event-max) (event-clear ev))
+           (when (/= data 0) (dotimes (i (min data-size #x140)) (ww8 (+ data i) 0)))
+           (setq operation-type (aref *hid-palma-op* slot))
+           rc-ok))))
+  (play-palma-activity (hid-palma-complete handle 0))
+  (set-palma-fr-mode-type (hid-palma-complete handle 1))
+  (read-palma-step (hid-palma-complete handle 2))
+  (enable-palma-step
+   (let ((slot (hid-palma-slot handle)))
+     (declare (type (unsigned-byte 32) slot))
+     (when (< slot hid-entries) (setf (aref *hid-palma-step* slot) (if (= enabled 0) 0 1))))
+   (hid-palma-complete handle 3))
+  (reset-palma-step (hid-palma-complete handle 4))
+  (read-palma-application-section (hid-palma-complete handle 5))
+  (write-palma-application-section (hid-palma-complete handle 6))
+  (read-palma-unique-code (hid-palma-complete handle 7))
+  (set-palma-unique-code-invalid (hid-palma-complete handle 8))
+  (write-palma-activity-entry (hid-palma-complete handle 9))
+  (write-palma-rgb-led-pattern-entry (hid-palma-complete handle 10))
+  (write-palma-wave-entry (hid-palma-complete handle 11))
+  (set-palma-data-base-identification-version
+   (let ((slot (hid-palma-slot handle)))
+     (declare (type (unsigned-byte 32) slot))
+     (when (< slot hid-entries) (setf (aref *hid-palma-db-ver* slot) version)))
+   (hid-palma-complete handle 13))
+  (get-palma-data-base-identification-version (hid-palma-complete handle 12))
+  (suspend-palma-feature (hid-palma-complete handle 14))
+  (get-palma-operation-result (if (>= (hid-palma-slot handle) hid-entries) rc-hid-invalid-npad-id rc-ok))
+  (read-palma-play-log (hid-palma-complete handle 15))
+  (reset-palma-play-log (hid-palma-complete handle 16))
+  (set-is-palma-all-connectable (setq *hid-palma-all-conn* (if (= all-connectable 0) 0 1)) rc-ok)
+  (set-is-palma-paired-connectable (setq *hid-palma-paired-conn* (if (= paired-connectable 0) 0 1)) rc-ok)
+  (pair-palma (if (>= (hid-palma-slot handle) hid-entries) rc-hid-invalid-npad-id rc-ok))
+  (set-palma-boost-mode (setq *hid-palma-boost* (if (= boost 0) 0 1)) rc-ok)
+  (cancel-write-palma-wave-entry (if (>= (hid-palma-slot handle) hid-entries) rc-hid-invalid-npad-id rc-ok))
+  (enable-palma-boost-mode (setq *hid-palma-boost* (if (= boost 0) 0 1)) rc-ok)
+  (get-palma-bluetooth-address
+   (if (>= (hid-palma-slot handle) hid-entries)
+       rc-hid-invalid-npad-id
+       (progn (out-put address 6 0) rc-ok)))
+  (set-disallowed-palma-connection rc-ok)
   (set-npad-communication-mode (setq *hid-comm-mode* mode) rc-ok)
   (get-npad-communication-mode (setq mode *hid-comm-mode*) rc-ok))
 

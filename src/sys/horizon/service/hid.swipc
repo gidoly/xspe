@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright 2026 the ScarletNX contributors
-# xspe: a copy of ScarletNX's src/nx/hle/services/hid.swipc at commit 6954af4202ee3073a3ea4f6effdac90cdfbe9f09
-# ([SCARLETNX] in docs/refs.md). Unchanged below this note. tools/swipcgen reads it (cmake/horizon.cmake).
+# xspe: from ScarletNX's src/nx/hle/services/hid.swipc at commit 6954af4202ee3073a3ea4f6effdac90cdfbe9f09
+# ([SCARLETNX] in docs/refs.md), with Palma [500..529] added below. tools/swipcgen reads it (cmake/horizon.cmake).
 # hid and hid:sys (hid.c). Games read the input from the shared memory; these commands set it up
 
 type nn::hid::NpadStyleSet = u32;
@@ -35,6 +35,13 @@ type nn::hid::AccelerometerParameters = struct {
     f32 y;
 };
 type nn::hid::TouchScreenConfigurationForNx = bytes<0x10>;
+type nn::hid::PalmaConnectionHandle = u64;
+type nn::hid::PalmaOperationType = u64;
+type nn::hid::PalmaFrModeType = u64;
+type nn::hid::PalmaWaveSet = u64;
+type nn::hid::PalmaFeature = u32;
+type nn::hid::PalmaApplicationSection = bytes<0x100>;
+type nn::hid::BtdrvAddress = bytes<6>;
 
 interface nn::hid::IHidServer is hid {
     [0] CreateAppletResource(aruid aruid) -> object<nn::hid::IAppletResource> resource;
@@ -142,6 +149,40 @@ interface nn::hid::IHidServer is hid {
     @stub [309] GetSevenSixAxisSensorFusionStrength(aruid aruid) -> f32 strength;
     @stub [310] ResetSevenSixAxisSensorTimestamp(aruid aruid);
     @stub [400] IsUsbFullKeyControllerEnabled() -> b8 enabled;
+    [500] GetPalmaConnectionHandle(nn::hid::NpadIdType id, aruid aruid) -> nn::hid::PalmaConnectionHandle handle;
+    [501] InitializePalma(nn::hid::PalmaConnectionHandle handle);
+    [502] AcquirePalmaOperationCompleteEvent(nn::hid::PalmaConnectionHandle handle) -> handle<copy, event> event;
+    [503] GetPalmaOperationInfo(nn::hid::PalmaConnectionHandle handle, buffer<u8, 6> data)
+        -> nn::hid::PalmaOperationType operation_type;
+    [504] PlayPalmaActivity(nn::hid::PalmaConnectionHandle handle, u64 activity);
+    [505] SetPalmaFrModeType(nn::hid::PalmaConnectionHandle handle, nn::hid::PalmaFrModeType mode);
+    [506] ReadPalmaStep(nn::hid::PalmaConnectionHandle handle);
+    [507] EnablePalmaStep(b8 enabled, nn::hid::PalmaConnectionHandle handle);
+    [508] ResetPalmaStep(nn::hid::PalmaConnectionHandle handle);
+    [509] ReadPalmaApplicationSection(nn::hid::PalmaConnectionHandle handle, u64 offset, u64 size);
+    [510] WritePalmaApplicationSection(nn::hid::PalmaConnectionHandle handle, u64 offset, u64 size,
+                                       buffer<nn::hid::PalmaApplicationSection, 0x19> data);
+    [511] ReadPalmaUniqueCode(nn::hid::PalmaConnectionHandle handle);
+    [512] SetPalmaUniqueCodeInvalid(nn::hid::PalmaConnectionHandle handle);
+    [513] WritePalmaActivityEntry(nn::hid::PalmaConnectionHandle handle, u64 unknown, u64 rgb_led_pattern_index,
+                                  nn::hid::PalmaWaveSet wave_set, u64 wave_index);
+    [514] WritePalmaRgbLedPatternEntry(nn::hid::PalmaConnectionHandle handle, u64 unknown, buffer<u8, 5> pattern);
+    [515] WritePalmaWaveEntry(nn::hid::PalmaConnectionHandle handle, nn::hid::PalmaWaveSet wave_set, u64 unknown,
+                              u64 tmem_size, u64 size, handle<copy, transfer_memory> tmem);
+    [516] SetPalmaDataBaseIdentificationVersion(i32 version, nn::hid::PalmaConnectionHandle handle);
+    [517] GetPalmaDataBaseIdentificationVersion(nn::hid::PalmaConnectionHandle handle);
+    [518] SuspendPalmaFeature(nn::hid::PalmaFeature features, nn::hid::PalmaConnectionHandle handle);
+    [519] GetPalmaOperationResult(nn::hid::PalmaConnectionHandle handle);
+    [520] ReadPalmaPlayLog(u16 unknown, nn::hid::PalmaConnectionHandle handle);
+    [521] ResetPalmaPlayLog(u16 unknown, nn::hid::PalmaConnectionHandle handle);
+    [522] SetIsPalmaAllConnectable(b8 all_connectable, aruid aruid);
+    [523] SetIsPalmaPairedConnectable(b8 paired_connectable, aruid aruid);
+    [524] PairPalma(nn::hid::PalmaConnectionHandle handle);
+    [525] SetPalmaBoostMode(b8 boost);
+    [526] CancelWritePalmaWaveEntry(nn::hid::PalmaConnectionHandle handle);
+    [527] EnablePalmaBoostMode(b8 boost, aruid aruid);
+    [528] GetPalmaBluetoothAddress(nn::hid::PalmaConnectionHandle handle) -> nn::hid::BtdrvAddress address;
+    [529] SetDisallowedPalmaConnection(aruid aruid, array<nn::hid::BtdrvAddress, 9> addresses);
     [1000] SetNpadCommunicationMode(aruid aruid, nn::hid::NpadCommunicationMode mode);
     [1001] GetNpadCommunicationMode() -> nn::hid::NpadCommunicationMode mode;
     @stub [1002] SetTouchScreenConfiguration(nn::hid::TouchScreenConfigurationForNx config, aruid aruid);

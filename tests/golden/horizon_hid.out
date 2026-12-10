@@ -57,6 +57,34 @@ GetActualVibrationValue, no controller: 0 00000000 43200000 00000000 43A00000
 GetNpadCommunicationMode: 0 00000000 00000000
 ipc: [todo] nn::hid::IHidServer cmd 3110 has no body here: answered as a stub
 InitializeJcms, not ported: 0
+
+---- Palma
+SetPalmaBoostMode 1: 0
+ok: SetPalmaBoostMode 1
+SetPalmaBoostMode 0: 0
+ok: SetPalmaBoostMode 0
+EnablePalmaBoostMode 1: 0
+ok: EnablePalmaBoostMode 1
+GetPalmaConnectionHandle id 9: 1589CA
+ok: GetPalmaConnectionHandle of id 9: InvalidNpadId
+GetPalmaConnectionHandle No1: 0 00000001 00000000
+ok: Palma connection handle No1
+InitializePalma: 0
+ok: InitializePalma
+AcquirePalmaOperationCompleteEvent: 0 handles 38006
+ok: Palma event clear at first
+ReadPalmaStep: 0
+ok: Palma event signaled after ReadPalmaStep
+GetPalmaOperationInfo: 0 00000002 00000000
+ok: GetPalmaOperationInfo returns ReadPalmaStep (2), clears data and event
+GetPalmaOperationResult: 0
+ok: GetPalmaOperationResult
+SetPalmaDataBaseIdentificationVersion: 0
+GetPalmaOperationInfo ver: 0 0000000D 00000000
+ok: SetPalmaDataBaseIdentificationVersion op 13, ver 7
+ok: remaining Palma 504..529 return ok and set connectable flags
+GetPalmaBluetoothAddress: 0 00000000 00000000
+ok: GetPalmaBluetoothAddress
 samples: 24; requests with no body here: 1, to undeclared commands: 0
 ok: the hotplug list: npad, 9; hid's entries: 10
 [exit 0]

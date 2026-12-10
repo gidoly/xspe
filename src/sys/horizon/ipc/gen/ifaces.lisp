@@ -3057,6 +3057,159 @@
     :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
     :args (
      (enabled "enabled" :out :bool :size 1 :signed 0 :offset 0)))
+   (500 get-palma-connection-handle "GetPalmaConnectionHandle" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 8
+    :args (
+     (id "id" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::NpadIdType")
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)
+     (handle "handle" :out :int :size 8 :signed 0 :offset 0 :type "nn::hid::PalmaConnectionHandle")))
+   (501 initialize-palma "InitializePalma" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")))
+   (502 acquire-palma-operation-complete-event "AcquirePalmaOperationCompleteEvent" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")
+     (event "event" :out :handle :move 0 :index 0)))
+   (503 get-palma-operation-info "GetPalmaOperationInfo" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 8
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")
+     (data "data" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 1)
+     (operation-type "operation_type" :out :int :size 8 :signed 0 :offset 0 :type "nn::hid::PalmaOperationType")))
+   (504 play-palma-activity "PlayPalmaActivity" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")
+     (activity "activity" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)))
+   (505 set-palma-fr-mode-type "SetPalmaFrModeType" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")
+     (mode "mode" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8 :type "nn::hid::PalmaFrModeType")))
+   (506 read-palma-step "ReadPalmaStep" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")))
+   (507 enable-palma-step "EnablePalmaStep" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (enabled "enabled" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (handle "handle" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8 :type "nn::hid::PalmaConnectionHandle")))
+   (508 reset-palma-step "ResetPalmaStep" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")))
+   (509 read-palma-application-section "ReadPalmaApplicationSection" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")
+     (offset "offset" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)
+     (size "size" :in :int :size 8 :signed 0 :offset 16 :tipc-offset 16)))
+   (510 write-palma-application-section "WritePalmaApplicationSection" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 24 :tipc-in-size 24 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")
+     (offset "offset" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)
+     (size "size" :in :int :size 8 :signed 0 :offset 16 :tipc-offset 16)
+     (data "data" :in :buffer :list :x :index 0 :attr #x19 :fixed-size #x100 :element 256)))
+   (511 read-palma-unique-code "ReadPalmaUniqueCode" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")))
+   (512 set-palma-unique-code-invalid "SetPalmaUniqueCodeInvalid" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")))
+   (513 write-palma-activity-entry "WritePalmaActivityEntry" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 40 :tipc-in-size 40 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")
+     (unknown "unknown" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)
+     (rgb-led-pattern-index "rgb_led_pattern_index" :in :int :size 8 :signed 0 :offset 16 :tipc-offset 16)
+     (wave-set "wave_set" :in :int :size 8 :signed 0 :offset 24 :tipc-offset 24 :type "nn::hid::PalmaWaveSet")
+     (wave-index "wave_index" :in :int :size 8 :signed 0 :offset 32 :tipc-offset 32)))
+   (514 write-palma-rgb-led-pattern-entry "WritePalmaRgbLedPatternEntry" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")
+     (unknown "unknown" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8)
+     (pattern "pattern" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 1)))
+   (515 write-palma-wave-entry "WritePalmaWaveEntry" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 1 :in-objs 0 :in-size 40 :tipc-in-size 40 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")
+     (wave-set "wave_set" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8 :type "nn::hid::PalmaWaveSet")
+     (unknown "unknown" :in :int :size 8 :signed 0 :offset 16 :tipc-offset 16)
+     (tmem-size "tmem_size" :in :int :size 8 :signed 0 :offset 24 :tipc-offset 24)
+     (size "size" :in :int :size 8 :signed 0 :offset 32 :tipc-offset 32)
+     (tmem "tmem" :in :handle :move 0 :index 0)))
+   (516 set-palma-data-base-identification-version "SetPalmaDataBaseIdentificationVersion" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (version "version" :in :int :size 4 :signed 1 :offset 0 :tipc-offset 0)
+     (handle "handle" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8 :type "nn::hid::PalmaConnectionHandle")))
+   (517 get-palma-data-base-identification-version "GetPalmaDataBaseIdentificationVersion" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")))
+   (518 suspend-palma-feature "SuspendPalmaFeature" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (features "features" :in :int :size 4 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaFeature")
+     (handle "handle" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8 :type "nn::hid::PalmaConnectionHandle")))
+   (519 get-palma-operation-result "GetPalmaOperationResult" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")))
+   (520 read-palma-play-log "ReadPalmaPlayLog" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (unknown "unknown" :in :int :size 2 :signed 0 :offset 0 :tipc-offset 0)
+     (handle "handle" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8 :type "nn::hid::PalmaConnectionHandle")))
+   (521 reset-palma-play-log "ResetPalmaPlayLog" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (unknown "unknown" :in :int :size 2 :signed 0 :offset 0 :tipc-offset 0)
+     (handle "handle" :in :int :size 8 :signed 0 :offset 8 :tipc-offset 8 :type "nn::hid::PalmaConnectionHandle")))
+   (522 set-is-palma-all-connectable "SetIsPalmaAllConnectable" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (all-connectable "all_connectable" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (523 set-is-palma-paired-connectable "SetIsPalmaPairedConnectable" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (paired-connectable "paired_connectable" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (524 pair-palma "PairPalma" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")))
+   (525 set-palma-boost-mode "SetPalmaBoostMode" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 1 :tipc-in-size 1 :out-size 0
+    :args (
+     (boost "boost" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)))
+   (526 cancel-write-palma-wave-entry "CancelWritePalmaWaveEntry" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")))
+   (527 enable-palma-boost-mode "EnablePalmaBoostMode" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
+    :args (
+     (boost "boost" :in :bool :size 1 :signed 0 :offset 0 :tipc-offset 0)
+     (aruid "aruid" :in :aruid :size 8 :offset 8 :tipc-offset 8)))
+   (528 get-palma-bluetooth-address "GetPalmaBluetoothAddress" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 8
+    :args (
+     (handle "handle" :in :int :size 8 :signed 0 :offset 0 :tipc-offset 0 :type "nn::hid::PalmaConnectionHandle")
+     (address "address" :out :bytes :size 6 :align 1 :offset 0 :type "nn::hid::BtdrvAddress")))
+   (529 set-disallowed-palma-connection "SetDisallowedPalmaConnection" :stub 0 :unsorted 0
+    :pid 1 :na 0 :nb 0 :nx 1 :ncopy 0 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
+    :args (
+     (aruid "aruid" :in :aruid :size 8 :offset 0 :tipc-offset 0)
+     (addresses "addresses" :in :buffer :list :x :index 0 :attr #x9 :fixed-size #x0 :element 6)))
    (1000 set-npad-communication-mode "SetNpadCommunicationMode" :stub 0 :unsorted 0
     :pid 1 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 0
     :args (
