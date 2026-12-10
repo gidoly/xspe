@@ -1,11 +1,10 @@
 maxwell: report 2 is a counter the kit does not count: nothing is written
-maxwell: report semaphore reduction 0 is not done: the payload is written as it is
 maxwell: report semaphore trap 0x10000003 is not done: nothing is written
 release: 1111 EEEEEEEE
 release4: 2222 0 3456789A 12
 report none: 3333 EEEEEEEE
 report zpass: EEEEEEEE
-reduction: 5555
+reduction: EEEF4443
 trap: EEEEEEEE
 compute release: 7777 EEEEEEEE
 zpass enable: 1
@@ -17,5 +16,6 @@ acquire ge: 9999
 done 3, parked 0
 maxwell: a report semaphore acquire in a macro waits from the end of the macro
 done 4, parked 0
-reports 10, uncounted 1, skipped 2, unrun 0, timeouts 0
+red ops: 5 80000000 80000000 A 0 4 F0F5
+reports 21, uncounted 1, skipped 1, unrun 0, timeouts 0
 [exit 0]

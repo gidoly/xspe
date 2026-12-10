@@ -290,7 +290,7 @@ with no known class is counted (`*mx-noclass*`).
 
 * 3D: the counters of the reports (CLEAR_REPORT_VALUE is counted; a
   report of a counter writes nothing, `*mx-reports-uncounted*`), a
-  report semaphore's reduction and trap (`*mx-skipped*`), the inline
+  report semaphore's trap (`*mx-skipped*`), the inline
   indices of a draw (the methods are
   counted; their END draws the vertex range), program slots 0, 2, 3 and
   4, vertex attributes 16 to 31, the textures, samplers and constant

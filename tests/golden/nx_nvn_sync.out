@@ -11,6 +11,16 @@ ok event initial value: 0
 ok q2 parked waiting for event: 1
 ok event signaled to 7: 7
 ok q2 unparked after signal: 0
+ok event after GPU add: 10818100
+ok event after wrapping GPU add: 3
+ok SyncWait behind WaitEvent times out while ev=7: 2
+ok q1 still parked at ev=7: 1
+ok q1 unparked by CPU EventSignal: 0
+ok SyncWait satisfied after CPU EventSignal: 0
+ok q2 parked on GEQUAL wrap wait: 1
+ok event wrapped to 1: 1
+ok q2 unparked on GEQUAL wrap: 0
+ok zero skipped ops or timeouts: (0 0)
 ok bootstrap resolves GetProcAddress: T
 ok GetProcAddress resolves GetTextureHandle: T
 ok GetProcAddress resolves SetLineWidth (f32): T

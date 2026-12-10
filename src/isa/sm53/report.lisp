@@ -22,11 +22,15 @@
 ;;;;                ScarletNX writes made-up counts there, and samples passed from its renderer
 ;;;;   TRAP         an interrupt to the host: nothing is done, counted (*MX-SKIPPED*) and said once
 ;;;;
-;;;; REDUCTION_ENABLE (an atomic operation on the word in place of the write) is not done: the payload is
-;;;; written as it is, counted (*MX-SKIPPED*) and said once, as in ScarletNX. RELEASE's and ACQUIRE's timing
-;;;; bits and FLUSH_DISABLE order the GPU's work: each method here is done before the next, so they change
-;;;; nothing. The compute class's _D has the same fields; its header names RELEASE and TRAP only, and the
-;;;; other two are run as the 3D engine's, as ScarletNX does.
+;;;; REDUCTION_ENABLE applies the atomic reduction operation (RED_ADD,
+;;;; RED_MIN, RED_MAX, RED_INC, RED_DEC, RED_AND, RED_OR, RED_XOR) with
+;;;; REDUCTION_FORMAT (UNSIGNED_32, SIGNED_32) to the 32-bit word at the
+;;;; address instead of overwriting it with the raw payload. RELEASE's and
+;;;; ACQUIRE's timing bits and FLUSH_DISABLE order the GPU's work: each
+;;;; method here is done before the next, so they change nothing. The
+;;;; compute class's _D has the same fields; its header names RELEASE and
+;;;; TRAP only, and the other two are run as the 3D engine's, as ScarletNX
+;;;; does.
 ;;;;
 ;;;; An ACQUIRE that a macro sends waits from the end of the macro: the kit runs each macro to its end,
 ;;;; where ScarletNX stops it at the wait. Said once.
@@ -55,21 +59,36 @@
     (mx-write32 (+ a 12) (ldb (byte 32 32) *maxwell-ticks*)))
   nil)
 
+(defun mx-report-reduce (a payload v)
+  "atomic 32-bit reduction at A with PAYLOAD using SET_REPORT_SEMAPHORE_D's REDUCTION_OP and REDUCTION_FORMAT"
+  (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) payload v))
+  (let ((old (mx-read32 a))
+        (op (mxf :3d set-report-semaphore-d reduction-op v))
+        (signed (mx-is :3d set-report-semaphore-d reduction-format signed-32 v)))
+    (declare (type (unsigned-byte 32) old op))
+    (mx-value-case :3d set-report-semaphore-d reduction-op op
+      ((red-add) (wrap 32 (+ old payload)))
+      ((red-min) (if signed (if (< (sext 32 old) (sext 32 payload)) old payload) (min old payload)))
+      ((red-max) (if signed (if (> (sext 32 old) (sext 32 payload)) old payload) (max old payload)))
+      ((red-inc) (if (>= old payload) 0 (wrap 32 (+ old 1))))
+      ((red-dec) (if (or (= old 0) (> old payload)) payload (- old 1)))
+      ((red-and) (logand old payload))
+      ((red-or) (logior old payload))
+      ((red-xor) (logxor old payload))
+      (otherwise payload))))
+
 (defun mx-report-semaphore (ch hi lo payload v)
   "SET_REPORT_SEMAPHORE_D's value V on channel CH: the operation on the address HI:LO with PAYLOAD"
   (declare (type (unsigned-byte 32) ch hi lo payload v))
   (let ((a (logior (ash (logand hi #xFF) 32) lo))
         (one (if (mx-is :3d set-report-semaphore-d structure-size one-word v) 1 0))
-        (op (mxf :3d set-report-semaphore-d operation v)))
+        (op (mxf :3d set-report-semaphore-d operation v))
+        (reduce (mx-is :3d set-report-semaphore-d reduction-enable true v)))
     (declare (type (unsigned-byte 64) a) (type (unsigned-byte 8) one) (type (unsigned-byte 32) op))
-    (when (and (mx-is :3d set-report-semaphore-d reduction-enable true v)
-               (/= op (mxv :3d set-report-semaphore-d operation acquire)))
-      (setq *mx-skipped* (+ *mx-skipped* 1))
-      (when (mx-say-once 24)
-        (say 0 "maxwell: report semaphore reduction " (udec (mxf :3d set-report-semaphore-d reduction-op v))
-             " is not done: the payload is written as it is")))
     (mx-value-case :3d set-report-semaphore-d operation op
-      ((release) (setq *mx-reports* (+ *mx-reports* 1)) (mx-report-write a payload one))
+      ((release)
+       (setq *mx-reports* (+ *mx-reports* 1))
+       (mx-report-write a (if reduce (mx-report-reduce a payload v) payload) one))
       ((acquire)
        (setq *mx-reports* (+ *mx-reports* 1))
        (when (and (= *mx-in-macro* 1) (mx-say-once 25))
@@ -78,7 +97,9 @@
                 (if (mx-is :3d set-report-semaphore-d comparison ge v) 1 0) *mx-now*))
       ((report-only)
        (if (mx-is :3d set-report-semaphore-d report none v)
-           (progn (setq *mx-reports* (+ *mx-reports* 1)) (mx-report-write a payload one))
+           (progn
+             (setq *mx-reports* (+ *mx-reports* 1))
+             (mx-report-write a (if reduce (mx-report-reduce a payload v) payload) one))
            (progn
              (setq *mx-reports-uncounted* (+ *mx-reports-uncounted* 1))
              (when (mx-say-once 26)

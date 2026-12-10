@@ -4,7 +4,7 @@
 ;;;; src/isa/sm53/report.lisp: SET_REPORT_SEMAPHORE_D (0x6C3) on the address of _A and _B and the payload of _C. A
 ;;;; release of one word and of four (the payload as 64 bits, then the timestamp); a report of NONE (the payload);
 ;;;; a report of a counter the kit does not count (nothing written, said once) after SET_ZPASS_PIXEL_COUNT (0x545),
-;;;; which only stores; a reduction (the payload written as it is) and a trap (nothing), each said once; compute's
+;;;; which only stores; reductions (add, min/max unsigned & signed, inc, dec, and, or, xor) and a trap (nothing, said once); compute's
 ;;;; release; an acquire that waits until the CPU writes the value, and one already met (GE); an acquire that a
 ;;;; macro sends (said once). The values are the class header's fields ([OPENGPUDOC] clb197.h): OPERATION 1:0,
 ;;;; REDUCTION_ENABLE 3, COMPARISON 16, REPORT 27:23, STRUCTURE_SIZE 28 (1: one word).
@@ -88,6 +88,28 @@
 (w (h 1 0 #x6C0 3) 0 #x9070 5 (h 4 0 #xE00 1))
 (run +ch+)
 (format t "done ~D, parked ~D~%" (gget +done+) (mx-parked +ch+))
+
+(defun red (op signed) (logior +one+ (ash 1 3) (ash op 9) (if signed (ash 1 17) 0)))
+(gput #x9080 #x80000000)
+(sem 0 #x9080 5 (red 1 nil))                                 ; red-min unsigned: min(0x80000000, 5) = 5
+(gput #x9084 #x80000000)
+(sem 0 #x9084 5 (red 1 t))                                   ; red-min signed: min(-0x80000000, 5) = 0x80000000
+(gput #x9088 10)
+(sem 0 #x9088 #x80000000 (red 2 nil))                        ; red-max unsigned: max(10, 0x80000000) = 0x80000000
+(gput #x908C 10)
+(sem 0 #x908C #x80000000 (red 2 t))                          ; red-max signed: max(10, -0x80000000) = 10
+(gput #x9090 4)
+(sem 0 #x9090 5 (red 3 nil))                                 ; red-inc(5): 4 -> 5 -> 0
+(sem 0 #x9090 5 (red 3 nil))
+(gput #x9094 0)
+(sem 0 #x9094 5 (red 4 nil))                                 ; red-dec(5): 0 -> 5 -> 4
+(sem 0 #x9094 5 (red 4 nil))
+(gput #x9098 #xFF0F)
+(sem 0 #x9098 #x0FF0 (red 5 nil))                            ; red-and -> 0xF00
+(sem 0 #x9098 #x000A (red 6 nil))                            ; red-or  -> 0xF0A
+(sem 0 #x9098 #xFFFF (red 7 nil))                            ; red-xor -> 0xF0F5
+(run +ch+)
+(pr "red ops" #x9080 7)
 
 (format t "reports ~D, uncounted ~D, skipped ~D, unrun ~D, timeouts ~D~%" *mx-reports* *mx-reports-uncounted*
         *mx-skipped* *mx-unrun* *mx-timeouts*)
