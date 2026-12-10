@@ -181,3 +181,87 @@ IPA_U 24:6 ua
 IPA_U 91:1 uidx
 # OUT: emit (1), cut (2) or both
 OUT 78:2 kind
+# LDG, STG and their -NOU forms: global access kind (73), signed 24-bit offset (40), Ra (24) with .E (90 or 72),
+# uniform UR (LDG 32, STG 64) with .E (72), store data (32)
+LDG 73:3 kind
++LDG 24:8 ra
++LDG 32:6 ur
++LDG 40:24 offset
++LDG 72:1 ue
++LDG 90:1 e
+LDG_NOU 73:3 kind
++LDG_NOU 24:8 ra
++LDG_NOU 40:24 offset
++LDG_NOU 72:1 e
+STG 32:8 data
+STG 73:3 kind
++STG 24:8 ra
++STG 40:24 offset
++STG 64:6 ur
++STG 72:1 ue
++STG 90:1 e
+STG_NOU 32:8 data
+STG_NOU 73:3 kind
++STG_NOU 24:8 ra
++STG_NOU 40:24 offset
++STG_NOU 72:1 e
+# LDS, STS, LDL, STL: shared/local access kind (73), Ra (24), offset (40), stride (78), UR when bit 91 (LDS/LDL 32,
+# STS/STL 64), store data (32)
+LDS 32:6 ur
+LDS 73:3 kind
++LDS 24:8 ra
++LDS 40:24 offset
++LDS 78:2 stride
+STS 32:8 data
+STS 64:6 ur
+STS 73:3 kind
++STS 24:8 ra
++STS 40:24 offset
++STS 78:2 stride
+LDL 32:6 ur
+LDL 73:3 kind
++LDL 24:8 ra
++LDL 40:24 offset
++LDL 78:2 stride
+STL 32:8 data
+STL 64:6 ur
+STL 73:3 kind
++STL 24:8 ra
++STL 40:24 offset
++STL 78:2 stride
+# ATOMG, RED, ATOMS, ATOMS.POPC.INC: atomic op (87), type (73), data (32), Ra (24), offset (40), UR (64) and .E (72)
+# on ATOMG/RED, stride (78) on ATOMS/ATOMS.POPC.INC
+ATOMG 32:8 data
+ATOMG 73:3 kind
+ATOMG 87:4 how
++ATOMG 24:8 ra
++ATOMG 40:24 offset
++ATOMG 64:6 ur
++ATOMG 72:1 e
+ATOMG_NOU 32:8 data
+ATOMG_NOU 73:3 kind
+ATOMG_NOU 87:4 how
++ATOMG_NOU 24:8 ra
++ATOMG_NOU 40:24 offset
++ATOMG_NOU 72:1 e
+RED 32:8 data
+RED 73:3 kind
+RED 87:3 how
++RED 24:8 ra
++RED 40:24 offset
++RED 64:6 ur
++RED 72:1 e
+ATOMS 32:8 data
+ATOMS 64:6 ur
+ATOMS 73:3 kind
+ATOMS 87:4 how
++ATOMS 24:8 ra
++ATOMS 40:24 offset
++ATOMS 78:2 stride
++ATOMS_POPC_INC 24:8 ra
++ATOMS_POPC_INC 40:24 offset
++ATOMS_POPC_INC 78:2 stride
+# BAR: mode (77) and the surrounding zero-checked bits (64-76, 79-91)
+BAR 77:2 mode
+BAR 64:13 bar-lo
+BAR 79:13 bar-hi

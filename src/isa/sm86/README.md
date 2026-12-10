@@ -3,9 +3,9 @@
 
 The Switch 2's GPU runs SM86 shaders: 128-bit instruction words, one warp
 of 32 lanes here. See [docs/a64-from-sail.md](../../../docs/a64-from-sail.md).
-The integer, predicate, attribute and system value instructions have
-their semantics (step s2j); control flow, memory, floats and textures are
-later.
+The integer, predicate, attribute, system value, memory, float and
+control-flow instructions have their semantics; textures and tensor-core
+ops are later.
 
 | File | Contents |
 |---|---|
@@ -15,7 +15,10 @@ later.
 | `gen/stubs.lisp` | not loaded: each form's Sail as a comment and a `(todo)` body |
 | `int.lisp` | IADD3, IMAD (and .WIDE, .HI), IMNMX, SEL, FLO, POPC, BREV, IABS, SGXT, MOV, LEA, LOP3, SHF, PRMT, P2R, R2P, CS2R, R2UR and their uniform forms |
 | `pred.lisp` | ISETP, PLOP3 and their uniform forms; PSETP refused |
-| `io.lisp` | ALD, AST, IPA, IPA.U, S2R, S2UR, ULDC, ULDC.IDX; OUT, ISBERD and ISBEWR refused |
+| `io.lisp` | ALD, AST, IPA, IPA.U, S2R, S2UR, LDC, ULDC, ULDC.IDX; OUT, ISBERD and ISBEWR refused |
+| `fpu.lisp` | FADD, FMUL, FFMA, FMNMX, FSET, FSETP, FSEL, MUFU, F2F, F2I, I2F, FRND |
+| `ldst.lisp` | LDG, STG, LDS, STS, LDL, STL (and `-NOU`), ATOMG, RED, ATOMS, ATOMS.POPC.INC, MEMBAR, BAR |
+| `flow.lisp` | BRA, EXIT, KILL, NOP, DEPBAR, BSSY, BSYNC, BREAK, ERRBAR, WARPSYNC |
 | `exec.lisp` | the executor, the decoder, one warp's step with the guard predicate (a uniform one for the uniform datapath) |
 | `asm.lisp` | `sm86-assemble` (a word from named fields, with NAK's words for the fields not given), `sm86-program` (labels), `sm86-disassemble` |
 
@@ -26,7 +29,10 @@ checks the fields' places against NAK's encoder (XSPE_REGEN).
 HYPOTHESIS (no source fixes them; each file's header says more): LEA's
 negated carry where the shifted value is 0 (the Sail's, NAK differs);
 ALD's and AST's address Ra + ADDR (Maxwell's); R2UR's value where the lanes
-differ (the last active lane's).
+differ (the last active lane's); `ldst.lisp` global/shared/local atomics
+run sequentially per lane (`ATOMS.POPC.INC` reduces active lanes one by
+one), shared/local out-of-bounds wrapping, and `MEMBAR` as a single-lane
+no-op.
 
 Sources ([SCARLETNX], [NAK], docs/refs.md): ScarletNX `src/nx/gpu/shader/sail/sm86.sail`, `sm86.decode` (its
 encodings are Mesa NAK's, MIT, and CuAssembler's records), and the

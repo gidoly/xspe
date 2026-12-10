@@ -140,5 +140,44 @@ iadd3 c[2][8]                        11223344
 @UP0 umov: does not run              00000000
 @UP0 umov: runs                      00000002
 @!UP0 uldc: does not run             00000002
+stg.u64 .E + UR.E lo                 11223344
+stg.u64 .E + UR.E hi                 55667788
+ldg.u64 lo                           11223344
+ldg.u64 hi                           55667788
+ldg.u8 byte 1                        00000033
+ldg.s8 sign-ext                      00000011
+ldg.u16 hi                           00005566
+ldg.s16 hi                           00005566
+stg.nou neg offset                   99AABBCC
+ldg.nou.s16 sign-ext                 FFFF99AA
+ldg.128 clamp R254                   99AABBCC
+ldg.128 RZ keeps R0                  CAFEBABE
+ldg kind 7: refused                  00000002
+sts.64 word 0x21                     A1B2C3D4
+sts.64 word 0x22                     12345678
+sts.nou.u16 word 0x20                BBCC0000
+lds.s8 byte 1                        FFFFFFC3
+lds.u16 hi                           0000A1B2
+stl.u32 local 0x14                   A1B2C3D4
+stl.nou.u8 local 0x10                00000000
+stl.nou.u8 non-zero                  0000CC00
+ldl.s16 local lo                     FFFFC3D4
+lds kind 7: refused                  00000002
+atomg.add old (rd=data)              0000000A
+atomg.add mem                        0000000F
+atomg.nou.min.s32 old                0000000F
+atomg.nou.min.s32 mem                FFFFFFFB
+red.or b91=0 ignores UR              FFFFFFFF
+atomg.add.f32.ftz old                00400000
+atomg.add.f32.ftz mem                3F800000
+atomg how 3: refused                 00000002
+atoms.add old                        00000007
+atoms.add mem                        0000000B
+atoms.nou.exch mem                   00000055
+atoms.popc.inc mem                   00000056
+atoms f32: refused                   00000002
+membar: ok                           00000000
+bar.sync 0: ok                       00000000
+bar mode 1: refused                  00000002
 0 wrong
 [exit 0]
