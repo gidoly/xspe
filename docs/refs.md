@@ -1220,7 +1220,10 @@ they belong to.
   `src/nx/gpu/vk/quad_indices.h` (`snx_quad_triangles`, `snx_quad_indices`)
   and `src/nx/gpu/vk/polygon_edges.h` (`snx_polygon_edges`), quad/quad-strip
   triangle expansion and closed line-loop index rewriting ported to
-  `src/present/pdraw.lisp`.) (Unread write-granule
+  `src/present/pdraw.lisp`; and `src/nx/gpu/shader/sail/sm53_io.sail` and
+  `src/nx/gpu/shader/sail/sm53_io_spirv.h`, vertex (`0x2fc`) and instance
+  (`0x2f8`) identifier attribute mapping ported to `src/isa/sm53/sph.lisp`
+  and `src/isa/spirv/shade.lisp`.) (Unread write-granule
   bump skipping checked at PR #3183 commit
   `7555bd74e83f2f271b5df1bd6207262af969d08d`: `src/nx/gpu/vk/addr_gens.c`
   and `src/nx/gpu/vk/addr_gens.h`, ported to `src/present/texcache.lisp`

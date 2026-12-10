@@ -70,7 +70,10 @@
 ;;;;
 ;;;; The interface (step 9f). A vertex program's input slots are its
 ;;;; generic vectors 0 to 15 that IMAP names (an attribute, location = the
-;;;; vector, as the abstract state's vertex attribute i); its output slots
+;;;; vector, as the abstract state's vertex attribute i), plus the instance id
+;;;; (0x2f8, BuiltIn InstanceIndex; equal to InstanceId when first-instance
+;;;; is 0) and vertex id (0x2fc, BuiltIn VertexIndex) when IMAP names them
+;;;; ([SCARLETNX] sm53_io.sail, sm53_io_spirv.h); its output slots
 ;;;; the position (0x70), the point size (0x6c), the generic vectors 0 to
 ;;;; 31 that OMAP names (a varying, location = the vector), and the 15
 ;;;; legacy varyings (0x280-0x2bc front/back diffuse and specular colours,
@@ -291,6 +294,14 @@
              (shade-iface-input f ins (gfx-code shade-slot attribute) v 0)
              (dotimes (c 4) (mx-sph-in in-map in-scale (+ a (* 4 c)) ins c 0))
              (setq ins (+ ins 1)))))
+       (when (= (mx-sph-input words #x2f8) 1)
+         (shade-iface-input f ins (gfx-code shade-slot instance-id) 0 0)
+         (mx-sph-in in-map in-scale #x2f8 ins 0 0)
+         (setq ins (+ ins 1)))
+       (when (= (mx-sph-input words #x2fc) 1)
+         (shade-iface-input f ins (gfx-code shade-slot vertex-id) 0 0)
+         (mx-sph-in in-map in-scale #x2fc ins 0 0)
+         (setq ins (+ ins 1)))
        ;; the outputs: refuse unplaced ranges; keep point-size, position, generics 0..31 and legacy varyings 0..14
        (let ((gap (min (mx-sph-omap-gap words 0 #x6c)
                        (mx-sph-omap-gap words #x2c0 #x2e8)

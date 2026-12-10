@@ -61,7 +61,9 @@
   frag-coord                            ; fragment input: window x y z, 1/w
   front-facing                          ; fragment input: the primitive faces the viewer
   color                                 ; fragment output: colour target (index = target)
-  depth)                                ; fragment output: depth
+  depth                                 ; fragment output: depth
+  vertex-id                             ; vertex input: VertexIndex (uint bits in every component)
+  instance-id)                          ; vertex input: InstanceIndex (uint bits in every component)
 
 (defgfxenum shade-interp smooth flat noperspective)
 

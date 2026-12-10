@@ -41,6 +41,13 @@ dual output a[0xa0] (A's generic 2)      00000001
 dual output a[0x90] (B's generic 1)      00000001
 dual input a[0x2fc] (B's vertex id)      00000001
 iface vs: taken                          00010000
+iface vs: slot 1 vertex-id               0000000A
+iface vs: in-map[0x2fc]                  00000005
+iface vs+inst: taken                     00000001
+iface vs+inst: slot 1 instance-id        0000000B
+iface vs+inst: in-map[0x2f8]             00000005
+iface vs+inst: slot 2 vertex-id          0000000A
+iface vs+inst: in-map[0x2fc]             00000009
 iface vs, clip 0: output 0x2c0           000012C0
 iface vs, layer: output 0x64             00001064
 iface ps: input 0x2c0                    000022C0
