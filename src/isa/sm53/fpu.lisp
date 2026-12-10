@@ -1,4 +1,4 @@
-;;;; fpu.lisp - SM53 floating point: FADD, FMUL, FFMA, FMNMX, FSETP, FSET, F2F, F2I and I2F on the core's IEEE primitives.
+;;;; fpu.lisp - SM53 floating point: FADD, FMUL, FFMA, FMNMX, FSETP, FSET, FSWZADD, F2F, F2I, I2F and half pairs on the core's IEEE primitives.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Each operation is a primitive of docs/float.md (fadd, fmul, ffma, fcvt,
@@ -36,13 +36,11 @@
 ;;;;   ([PTXISA] 9.7.3: rcp, rsqrt, sqrt, sin, cos, lg2, ex2 .approx.f32),
 ;;;;   and exact at the special values of PTX's tables. RRO is the identity on
 ;;;;   its operand (the Sail): MUFU's SIN, COS and EX2 take its value.
-;;;; * The doubles (DADD, DMUL, DFMA, DMNMX, DSET, DSETP): the Sail's
-;;;;   operations on the primitives of :f64, with the rounding field the Sail
-;;;;   does not read (envytools' dadd, dmul, dfma: DADD's and DMUL's at 39,
-;;;;   DFMA's at 50), and no FTZ.
-;;;;
-;;;; Not written: FSWZADD (it reads the other lanes of a quad, step 9h), the
-;;;; halves' group (HADD2 ..., gap G13).
+;;;; * DADD..DSETP: the Sail's operations on the primitives of :f64, with the
+;;;;   rounding field the Sail does not read, and no FTZ.
+;;;; * FSWZADD, HADD2, HMUL2, HFMA2, HSET2, HSETP2: ported from [SCARLETNX]
+;;;;   sm53_float.sail and emit_float.c (marked HYPOTHESIS where unverified
+;;;;   against GM20B hardware capture).
 
 (in-package :isa.sm53)
 
@@ -498,3 +496,153 @@
 (defsm53 dsetp-r (:doc "DSETP_R") (dsetp-body (dword-r)))
 (defsm53 dsetp-c (:doc "DSETP_C") (dsetp-body (dword-c)))
 (defsm53 dsetp-i (:doc "DSETP_I") (dsetp-body (dword-i)))
+
+;;; ---- FSWZADD ([sm53_float.sail] execute_FSWZADD) --------------------------------
+;;; HYPOTHESIS: derived from [SCARLETNX] sm53_float.sail and forms.c; single-lane
+;;; operands with quad-lane mode selection from bits 28-35 (cross-lane quad
+;;; exchange unmodeled). Modes: 0 a+b, 1 -a+b, 2 a-b, 3 b (no sum).
+(defsm53 fswzadd (:doc "FSWZADD")
+  (let* ((a (daz32 (reg gpr ra) b44))
+         (b (daz32 (reg gpr rb) b44))
+         (q (logand (sm53-lane cpu) 3))
+         (mode (logand (ash f28w8 (- (* 2 q) 6)) 3)))
+    (set-reg gpr rd
+             (if (= mode 3)
+                 b
+                 (let ((lhs (if (= mode 1) (fneg :f32 a) a))
+                       (rhs (if (= mode 2) (fneg :f32 b) b)))
+                   (ftz32 (canon :f32 (fadd :f32 0 lhs rhs)) b44))))))
+
+;;; ---- the halves ([sm53_float.sail] execute_HARITH, execute_HSET2, execute_HSETP2;
+;;;                  emit_float.c) ----------------------------------------------------
+;;; HYPOTHESIS: derived from [SCARLETNX] sm53_float.sail and emit_float.c (no FTZ
+;;; modelled; halves computed as :f32; a NaN converted to F16 becomes +0 as
+;;; emit_float.c half_nan_zero describes; unverified against GM20B hardware capture).
+(defmacro half-imm ()
+  `(let ((lo (logior (ash (bit-field imm 0 9) 6) (ash (bit-at imm 9) 15)))
+         (hi (logior (ash (bit-field imm 10 9) 6) (ash imm-sign 15))))
+     (logior lo (ash hi 16))))
+
+(defmacro half-unpack (x idx) `(fcvt :f32 :f16 0 (bit-field ,x ,(* 16 idx) 16)))
+
+(defmacro with-half-pair ((v0 v1 raw-form swz-form abs-form neg-form) &body body)
+  (let ((r (gensym "RAW")) (s (gensym "SWZ")) (h0 (gensym "H0")) (h1 (gensym "H1")))
+    `(let* ((,r ,raw-form) (,s ,swz-form)
+            (,h0 (if (= ,s 1) ,r (if (= ,s 3) (half-unpack ,r 1) (half-unpack ,r 0))))
+            (,h1 (if (= ,s 0) (half-unpack ,r 1) ,h0))
+            (,v0 (fmod32 ,h0 ,abs-form ,neg-form))
+            (,v1 (fmod32 ,h1 ,abs-form ,neg-form)))
+       (declare (type (unsigned-byte 32) ,v0 ,v1))
+       ,@body)))
+
+(defmacro half-pack-f32 (v)
+  (let ((x (gensym "X")))
+    `(let ((,x ,v)) (if (fnan-p :f32 ,x) 0 (fcvt :f16 :f32 0 ,x)))))
+
+(defmacro half-pair-store (v0 v1 merge-form sat-form)
+  (let ((s0 (gensym "S0")) (s1 (gensym "S1")) (m (gensym "MRG")) (sat-v (gensym "SAT"))
+        (p0 (gensym "P0")) (p1 (gensym "P1")) (old (gensym "OLD")))
+    `(let* ((,sat-v ,sat-form)
+            (,m ,merge-form)
+            (,s0 (gpu-sat :f32 ,v0 ,sat-v))
+            (,s1 (gpu-sat :f32 ,v1 ,sat-v)))
+       (set-reg gpr rd
+                (if (= ,m 1)
+                    (canon :f32 ,s0)
+                    (let ((,p0 (half-pack-f32 ,s0))
+                          (,p1 (half-pack-f32 ,s1))
+                          (,old (reg gpr rd)))
+                      (case ,m
+                        (2 (logior (logand ,old #xFFFF0000) ,p0))
+                        (3 (logior (logand ,old #x0000FFFF) (ash ,p1 16)))
+                        (t (logior ,p0 (ash ,p1 16))))))))))
+
+(defmacro harith-add (raw-a swz-a abs-a neg-a raw-b swz-b abs-b neg-b merge sat)
+  `(with-half-pair (a0 a1 ,raw-a ,swz-a ,abs-a ,neg-a)
+     (with-half-pair (b0 b1 ,raw-b ,swz-b ,abs-b ,neg-b)
+       (half-pair-store (fadd :f32 0 a0 b0) (fadd :f32 0 a1 b1) ,merge ,sat))))
+
+(defmacro hmul-lane (a b prec)
+  (let ((x (gensym "A")) (y (gensym "B")))
+    `(let ((,x ,a) (,y ,b))
+       (if (and (= ,prec 2) (or (fzero-p :f32 ,x) (fzero-p :f32 ,y)))
+           0
+           (fmul :f32 0 ,x ,y)))))
+
+(defmacro harith-mul (raw-a swz-a abs-a neg-a raw-b swz-b abs-b neg-b prec merge sat)
+  `(with-half-pair (a0 a1 ,raw-a ,swz-a ,abs-a ,neg-a)
+     (with-half-pair (b0 b1 ,raw-b ,swz-b ,abs-b ,neg-b)
+       (let ((p ,prec))
+         (half-pair-store (hmul-lane a0 b0 p) (hmul-lane a1 b1 p) ,merge ,sat)))))
+
+(defmacro hfma-lane (a b c prec)
+  (let ((x (gensym "A")) (y (gensym "B")) (z (gensym "C")))
+    `(let ((,x ,a) (,y ,b) (,z ,c))
+       (if (and (= ,prec 2) (or (fzero-p :f32 ,x) (fzero-p :f32 ,y)))
+           ,z
+           (ffma :f32 0 ,x ,y ,z)))))
+
+(defmacro harith-fma (raw-a swz-a raw-b swz-b neg-b raw-c swz-c neg-c prec merge sat)
+  `(with-half-pair (a0 a1 ,raw-a ,swz-a 0 0)
+     (with-half-pair (b0 b1 ,raw-b ,swz-b 0 ,neg-b)
+       (with-half-pair (c0 c1 ,raw-c ,swz-c 0 ,neg-c)
+         (let ((p ,prec))
+           (half-pair-store (hfma-lane a0 b0 c0 p) (hfma-lane a1 b1 c1 p) ,merge ,sat))))))
+
+(defsm53 hadd2-r (:doc "HADD2_R")
+  (harith-add (reg gpr ra) f47w2 b44 b43 (reg gpr rb) f28w2 b30 b31 f49w2 b32))
+(defsm53 hadd2-c (:doc "HADD2_C")
+  (harith-add (reg gpr ra) f47w2 b44 b43 (b-cbuf) 1 b54 imm-sign f49w2 b52))
+(defsm53 hadd2-i (:doc "HADD2_I")
+  (harith-add (reg gpr ra) f47w2 b44 b43 (half-imm) 0 0 0 f49w2 b52))
+(defsm53 hadd2-32i (:doc "HADD2_32I")
+  (harith-add (reg gpr ra) f53w2 0 imm-sign imm32 0 0 0 0 0))
+
+(defsm53 hmul2-r (:doc "HMUL2_R")
+  (harith-mul (reg gpr ra) f47w2 b44 0 (reg gpr rb) f28w2 b30 b31 f39w2 f49w2 b32))
+(defsm53 hmul2-c (:doc "HMUL2_C")
+  (harith-mul (reg gpr ra) f47w2 b44 b43 (b-cbuf) 1 b54 0 f39w2 f49w2 b52))
+(defsm53 hmul2-i (:doc "HMUL2_I")
+  (harith-mul (reg gpr ra) f47w2 b44 b43 (half-imm) 0 0 0 f39w2 f49w2 b52))
+(defsm53 hmul2-32i (:doc "HMUL2_32I")
+  (harith-mul (reg gpr ra) f53w2 0 0 imm32 0 0 0 f55w2 0 0))
+
+(defsm53 hfma2-r (:doc "HFMA2_R")
+  (harith-fma (reg gpr ra) f47w2 (reg gpr rb) f28w2 b31 (reg gpr f39w8) f35w2 b30 f37w2 f49w2 b32))
+(defsm53 hfma2-rc (:doc "HFMA2_RC")
+  (harith-fma (reg gpr ra) f47w2 (reg gpr f39w8) f53w2 imm-sign (b-cbuf) 1 b51 f57w2 f49w2 b52))
+(defsm53 hfma2-cr (:doc "HFMA2_CR")
+  (harith-fma (reg gpr ra) f47w2 (b-cbuf) 1 imm-sign (reg gpr f39w8) f53w2 b51 f57w2 f49w2 b52))
+(defsm53 hfma2-i (:doc "HFMA2_I")
+  (harith-fma (reg gpr ra) f47w2 (half-imm) 0 0 (reg gpr f39w8) f53w2 b51 f57w2 f49w2 b52))
+(defsm53 hfma2-32i (:doc "HFMA2_32I")
+  (harith-fma (reg gpr ra) f53w2 imm32 0 0 (reg gpr rd) 0 b52 f55w2 0 0))
+
+(defmacro hset2-body (raw-b swz-b abs-b neg-b cmp bf-bit)
+  `(with-half-pair (a0 a1 (reg gpr ra) f47w2 b44 b43)
+     (with-half-pair (b0 b1 ,raw-b ,swz-b ,abs-b ,neg-b)
+       (let* ((p (pred-neg f39w3 b42))
+              (t0 (combine f45w2 (fcompare ,cmp a0 b0) p))
+              (t1 (combine f45w2 (fcompare ,cmp a1 b1) p))
+              (truth (if (= ,bf-bit 1) #x3C00 #xFFFF)))
+         (set-reg gpr rd (logior (if (= t0 1) truth 0) (if (= t1 1) (ash truth 16) 0)))))))
+
+(defsm53 hset2-r (:doc "HSET2_R") (hset2-body (reg gpr rb) f28w2 b30 b31 f35w4 b49))
+(defsm53 hset2-c (:doc "HSET2_C") (hset2-body (b-cbuf) 1 0 imm-sign f49w4 b53))
+(defsm53 hset2-i (:doc "HSET2_I") (hset2-body (half-imm) 0 0 0 f49w4 b53))
+
+(defmacro hsetp2-body (raw-b swz-b abs-b neg-b cmp all-bit)
+  `(with-half-pair (a0 a1 (reg gpr ra) f47w2 b44 b43)
+     (with-half-pair (b0 b1 ,raw-b ,swz-b ,abs-b ,neg-b)
+       (let* ((p (pred-neg f39w3 b42))
+              (o0 (combine f45w2 (fcompare ,cmp a0 b0) p))
+              (o1 (combine f45w2 (fcompare ,cmp a1 b1) p)))
+         (if (= ,all-bit 1)
+             (let ((both (logand o0 o1)))
+               (set-pred f3w3 both)
+               (set-pred f0w3 (- 1 both)))
+             (progn (set-pred f3w3 o0) (set-pred f0w3 o1)))))))
+
+(defsm53 hsetp2-r (:doc "HSETP2_R") (hsetp2-body (reg gpr rb) f28w2 b30 b31 f35w4 b49))
+(defsm53 hsetp2-c (:doc "HSETP2_C") (hsetp2-body (b-cbuf) 1 b54 imm-sign f49w4 b53))
+(defsm53 hsetp2-i (:doc "HSETP2_I") (hsetp2-body (half-imm) 0 0 0 f49w4 b53))

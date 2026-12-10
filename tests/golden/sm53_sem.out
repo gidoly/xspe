@@ -157,6 +157,36 @@ r2p byte 1 to CC                 0000000A
 step moves pc                    00003010
 mask: lane 0 inactive            00000001
 mask: lane 1 runs                00000002
-254 encodings, 201 with semantics
+fswzadd mode 2: a - b            BF800000
+fswzadd mode 3: b                40000000
+hadd2-r (1,2)+(3,4)              46004400
+hadd2-r.sat.mrg_h0               46003C00
+hadd2-c (1,2)+2.0f               44004200
+hadd2-i (1,2)+(1,-2)             00004000
+hadd2-32i (1,2)+(3,4)            46004400
+hmul2-r (1,2)*(3,4)              48004200
+hmul2-r.fmz 0*inf                48000000
+hmul2-c (1,2)*2.0f               44004000
+hmul2-i (1,2)*(2,2)              44004000
+hmul2-32i (1,2)*(3,4)            48004200
+hfma2-r (1,2)*(3,4)+(1,1)        48804400
+hfma2-r -> f32                   40800000
+hfma2-rc (1,2)*(3,4)+2           49004500
+hfma2-cr (1,2)*2+(3,4)           48004500
+hfma2-i (1,2)*2+(1,1)            45004200
+hfma2-32i (1,2)*(3,4)+rd         48804400
+hset2-r lt (1,2)<(3,1)           0000FFFF
+hset2-r.bf                       00003C00
+hset2-c gt 2.0f                  FFFF0000
+hset2-i eq (1,3)                 0000FFFF
+hsetp2-r P0                      00000001
+hsetp2-r P1                      00000000
+hsetp2-r.and P0                  00000000
+hsetp2-r.and P1                  00000001
+hsetp2-c P2                      00000000
+hsetp2-c P3                      00000001
+hsetp2-i.and P4                  00000001
+hsetp2-i.and P5                  00000000
+254 encodings, 221 with semantics
 PASS
 [exit 0]

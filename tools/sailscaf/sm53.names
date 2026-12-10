@@ -556,6 +556,24 @@ DSETP_I 0:3 pred-dn
 +F2I_I 56:1 imm-sign
 +I2F_I 20:19 imm
 +I2F_I 56:1 imm-sign
+# FSWZADD and the half pairs (sm53_float.sail)
++FSWZADD 28:8 f28w8
++HADD2_C 20:14 cbuf-offset
++HADD2_I 20:19 imm
++HADD2_I 56:1 imm-sign
++HADD2_32I 20:32 imm32
++HADD2_32I 53:2 f53w2
++HMUL2_C 20:14 cbuf-offset
++HMUL2_I 20:19 imm
++HMUL2_I 56:1 imm-sign
++HMUL2_32I 20:32 imm32
++HMUL2_32I 53:2 f53w2
++HFMA2_I 20:19 imm
++HFMA2_I 56:1 imm-sign
++HSET2_I 20:19 imm
++HSET2_I 56:1 imm-sign
++HSETP2_I 20:19 imm
++HSETP2_I 56:1 imm-sign
 # control flow (sm53_flow.sail): the fields the Sail does not read, as Mesa's GM107 emitter
 # (nv50_ir_emit_gm107.cpp, MIT) and envytools' gm107.c place them: the condition code's test at 0 (emitCond5), a
 # relative target at 20 (24 bits, from the next instruction), an absolute one at 20 (32 bits), the constant buffer
