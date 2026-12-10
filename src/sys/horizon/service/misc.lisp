@@ -1,10 +1,11 @@
-;;;; misc.lisp - nfp:user, nfc:user, aoc:u, pctl, lm, friend, bcat, ns, prepo, chat:u, ntc, stpl:u and ectx:aw: the small services of a console offline, with no NFC device.
+;;;; misc.lisp - nfp:user, nfc:user, aoc:u, pctl, lm, friend, bcat, ns, prepo, chat:u, ntc, stpl:u, ectx:aw, psm, mm:u, nim:eca, irs, btm:u and olsc:u: the small services of a console offline, with no NFC device.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;; Ported from ScarletNX's src/nx/hle/services/misc.c ([SCARLETNX]; its
 ;;;; pctl part as commit 9d371eb8 has it, before ScarletNX answered nn::pctl
-;;;; natively; its lm, friend, bcat, ns, chat, ntc, streamplay and ectx
-;;;; parts as commit 6954af42 have them; its prepo part as commit bd22eecaf8 has it), which is ported from
+;;;; natively; its lm, friend, bcat, ns, chat, ntc, streamplay, ectx, psm,
+;;;; mm:u, nim:eca, irs, btm:u and olsc:u parts as commit 6954af42 have them;
+;;;; its prepo part as commit bd22eecaf8 has it), which is ported from
 ;;;; Eden (src/core/hle/service/nfc/, aoc/addon_content_manager.cpp,
 ;;;; aoc/purchase_event_manager.cpp, pctl/parental_control_service.cpp,
 ;;;; lm/lm.cpp, friend/friend_interface.cpp, bcat/, ns/, prepo/prepo.cpp):
@@ -72,9 +73,24 @@
 ;;;;     read-only shared memory handle with HidSharedMemoryConfig {0x40000, 0}.
 ;;;;   * ectx:aw: CreateContextRegistrar gives an IContextRegistrar (whose
 ;;;;     commands answer success quietly).
+;;;;   * psm: full battery (100%) on regular charger (1); OpenSession gives
+;;;;     an IPsmSession whose BindStateChangeEvent gives an unsignaled event.
+;;;;   * mm:u: up to 64 clock requests per fixed table across sessions
+;;;;     (Initialize/Old, Finalize/Old, SetAndWait/Old, Get/Old); an overflow
+;;;;     keeps issuing monotonic ids that read back 0.
+;;;;   * nim:eca: CreateServerInterface and CreateServerInterface2 give an
+;;;;     IShopServiceAccessServer; CreateAccessorInterface gives an
+;;;;     IShopServiceAccessor.
+;;;;   * irs: GetIrsensorSharedMemoryHandle lazily allocates a 0x8000
+;;;;     read-only shared memory slot with no IR camera writes.
+;;;;   * btm:u: GetCore gives an IBtmUserCore whose BLE events succeed with
+;;;;     an unsignaled event.
+;;;;   * olsc:u: Initialize marks the session open; VerifySaveDataBackupLicenseAsync
+;;;;     returns an IAsyncResult with MembershipRequired (124-5113) and a
+;;;;     signaled event; GetSaveDataBackupSetting reads 0.
 ;;;;
 ;;;; Results: Switchbrew "Error codes": nfp 115, bcat 122, account 124, nfc 127,
-;;;; am 128, ec 164, nifm 110.
+;;;; am 128, ec 164, nifm 110; olsc 179 ([SCARLETNX] result_codes.inc).
 
 (in-package :sys.horizon.service)
 
@@ -87,9 +103,13 @@
 (defconstant rc-bcat-not-found #x47A)              ; 122-2 NotFound
 (defconstant rc-ec-no-purchased-product #x320A4)   ; 164-400 NoPurchasedProductInfoAvailable
 (defconstant rc-nifm-no-internet #x2586E)          ; 110-300 NoInternetConnection
+(defconstant rc-olsc-null-argument #xC8B3)         ; 179-100 NullArgument
+(defconstant rc-olsc-not-initialized #xCAB3)       ; 179-101 NotInitialized
+(defconstant rc-account-membership-required #x27F27C) ; 124-5113 MembershipRequired
 (defconstant nfc-finalized 6)                      ; nn::nfp::DeviceState of a device that is not there
 (defconstant pctl-play-timer-not-configured 7)
 (defconstant bcat-progress-done 9)                 ; nn::bcat::DeliveryCacheProgressStatus::Done
+(defconstant psm-charger-regular 1)                ; nn::psm::ChargerType::RegularCharger
 
 ;; an object of IFACE out into VAR -> the result
 (defmacro misc-give (var iface)
@@ -103,6 +123,14 @@
 ;; a new event for one handle into VAR -> the result
 (defmacro misc-event (var &optional (signaled 0))
   `(progn (setq ,var (event-give ,signaled)) (if (= ,var 0) rc-out-of-handles rc-ok)))
+
+;; a read-only shared memory of SIZE bytes lazily allocated into SLOT, its handle into VAR -> the result
+(defmacro misc-shm (var slot size)
+  `(progn
+     (when (= ,slot shm-max)
+       (setq ,slot (shm-new ,size 1)))
+     (setq ,var (if (= ,slot shm-max) 0 (shm-new-handle ,slot)))
+     (if (= ,var 0) rc-out-of-handles rc-ok)))
 
 ;;; ---- nfp and nfc: no device -----------------------------------------------------------------------
 
@@ -1062,18 +1090,295 @@
 (defipc-command "nn::streamplay::IUserShimScopedObject" 300 "GetHidSharedMemory"
   :outs ((config "nn::streamplay::HidSharedMemoryConfig"))
   :out-handles ((memory copy))
-  (when (= *stpl-shm* shm-max)
-    (setq *stpl-shm* (shm-new +stpl-hid-shm-size+ 1)))
-  (setq memory (if (= *stpl-shm* shm-max) 0 (shm-new-handle *stpl-shm*)))
-  (if (= memory 0)
-      rc-out-of-handles
-      (progn (out-put config 8 +stpl-hid-shm-size+) (out-put (+ config 8) 8 0) rc-ok)))
+  (let ((r (misc-shm memory *stpl-shm* +stpl-hid-shm-size+)))
+    (declare (type (unsigned-byte 32) r))
+    (when (= r rc-ok)
+      (out-put config 8 +stpl-hid-shm-size+)
+      (out-put (+ config 8) 8 0))
+    r))
 
 ;;; ---- ectx: error context registrar ---------------------------------------------------------------
 
 (defipc-command "nn::err::context::IWriterForApplication" 0 "CreateContextRegistrar"
   :out-objects ((registrar "nn::err::context::IContextRegistrar"))
   (misc-give registrar "nn::err::context::IContextRegistrar"))
+
+;;; ---- psm: full battery on regular charger --------------------------------------------------------
+
+(defipc-command "nn::psm::IPsmServer" 0 "GetBatteryChargePercentage"
+  :outs ((percentage u32))
+  (setq percentage 100)
+  rc-ok)
+
+(defipc-command "nn::psm::IPsmServer" 1 "GetChargerType"
+  :outs ((charger-type "nn::psm::ChargerType"))
+  (setq charger-type psm-charger-regular)
+  rc-ok)
+
+(defipc-command "nn::psm::IPsmServer" 4 "IsBatteryChargingEnabled"
+  :outs ((enabled b8))
+  :stub t)
+
+(defipc-command "nn::psm::IPsmServer" 5 "AcquireControllerPowerSupply"
+  :stub t)
+
+(defipc-command "nn::psm::IPsmServer" 7 "OpenSession"
+  :out-objects ((session "nn::psm::IPsmSession"))
+  (misc-give session "nn::psm::IPsmSession"))
+
+(defipc-command "nn::psm::IPsmSession" 0 "BindStateChangeEvent"
+  :out-handles ((event copy))
+  (misc-event event))
+
+;;; ---- mm:u: fixed clock-request table -------------------------------------------------------------
+
+(defconstant mm-requests 64)
+
+(declaim (type (simple-array (unsigned-byte 8) (64)) *mm-used*)
+         (type (simple-array (unsigned-byte 32) (64)) *mm-obj* *mm-id* *mm-module* *mm-current*))
+(defparameter *mm-used* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *mm-obj* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mm-id* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mm-module* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mm-current* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+
+;; mm:u's part of SERVICES-RESET and OBJ-FREED (hooks.lisp)
+(defun mm-reset ()
+  "clear all mm:u clock requests"
+  (dotimes (i mm-requests) (setf (aref *mm-used* i) 0))
+  nil)
+
+(defun mm-obj-freed (o)
+  "drop clock requests owned by session O when its last reference goes"
+  (declare (type (unsigned-byte 32) o))
+  (when (= (aref *obj-iface* o) (iface-of "nn::mmnv::IRequest"))
+    (dotimes (i mm-requests)
+      (when (and (= (aref *mm-used* i) 1) (= (aref *mm-obj* i) o))
+        (setf (aref *mm-used* i) 0))))
+  nil)
+
+(defun mm-find (self by-module key)
+  "slot 0..MM-REQUESTS-1 for session SELF matching MODULE or ID KEY, or MM-REQUESTS"
+  (declare (type (unsigned-byte 32) self by-module key))
+  (dotimes (i mm-requests mm-requests)
+    (when (and (= (aref *mm-used* i) 1)
+               (= (aref *mm-obj* i) self)
+               (= (if (/= by-module 0) (aref *mm-module* i) (aref *mm-id* i)) key))
+      (return i))))
+
+(defun mm-initialize (self module)
+  "allocate a clock request for MODULE on session SELF -> its monotonic request id"
+  (declare (type (unsigned-byte 32) self module))
+  (let ((id (wrap 32 (+ (aref *obj-data* self) 1)))
+        (slot (dotimes (i mm-requests mm-requests) (when (= (aref *mm-used* i) 0) (return i)))))
+    (declare (type (unsigned-byte 32) id slot))
+    (setf (aref *obj-data* self) id)
+    (if (< slot mm-requests)
+        (setf (aref *mm-used* slot) 1
+              (aref *mm-obj* slot) self
+              (aref *mm-id* slot) id
+              (aref *mm-module* slot) module
+              (aref *mm-current* slot) 0)
+        (ipc-say 1 "mm:u: more than " (udec mm-requests) " clock requests, request " (udec id) " is not kept"))
+    id))
+
+(defun mm-finalize (self by-module key)
+  (declare (type (unsigned-byte 32) self by-module key))
+  (let ((slot (mm-find self by-module key)))
+    (declare (type (unsigned-byte 32) slot))
+    (when (< slot mm-requests) (setf (aref *mm-used* slot) 0)))
+  rc-ok)
+
+(defun mm-set (self by-module key setting)
+  (declare (type (unsigned-byte 32) self by-module key setting))
+  (let ((slot (mm-find self by-module key)))
+    (declare (type (unsigned-byte 32) slot))
+    (when (< slot mm-requests) (setf (aref *mm-current* slot) setting)))
+  rc-ok)
+
+(defun mm-get (self by-module key)
+  (declare (type (unsigned-byte 32) self by-module key))
+  (let ((slot (mm-find self by-module key)))
+    (declare (type (unsigned-byte 32) slot))
+    (if (< slot mm-requests) (aref *mm-current* slot) 0)))
+
+(defipc-command "nn::mmnv::IRequest" 0 "InitializeOld"
+  :args ((module "nn::mmnv::Module") (priority "nn::mmnv::Priority") (event-clear-mode u32))
+  (mm-initialize self module)
+  rc-ok)
+
+(defipc-command "nn::mmnv::IRequest" 1 "FinalizeOld"
+  :args ((module "nn::mmnv::Module"))
+  (mm-finalize self 1 module))
+
+(defipc-command "nn::mmnv::IRequest" 2 "SetAndWaitOld"
+  :args ((module "nn::mmnv::Module") (min "nn::mmnv::Setting") (max "nn::mmnv::Setting"))
+  (mm-set self 1 module min))
+
+(defipc-command "nn::mmnv::IRequest" 3 "GetOld"
+  :args ((module "nn::mmnv::Module"))
+  :outs ((current "nn::mmnv::Setting"))
+  (setq current (mm-get self 1 module))
+  rc-ok)
+
+(defipc-command "nn::mmnv::IRequest" 4 "Initialize"
+  :args ((module "nn::mmnv::Module") (priority "nn::mmnv::Priority") (event-clear-mode u32))
+  :outs ((request-id u32))
+  (setq request-id (mm-initialize self module))
+  rc-ok)
+
+(defipc-command "nn::mmnv::IRequest" 5 "Finalize"
+  :args ((request-id u32))
+  (mm-finalize self 0 request-id))
+
+(defipc-command "nn::mmnv::IRequest" 6 "SetAndWait"
+  :args ((request-id u32) (min "nn::mmnv::Setting") (max "nn::mmnv::Setting"))
+  (mm-set self 0 request-id min))
+
+(defipc-command "nn::mmnv::IRequest" 7 "Get"
+  :args ((request-id u32))
+  :outs ((current "nn::mmnv::Setting"))
+  (setq current (mm-get self 0 request-id))
+  rc-ok)
+
+;;; ---- nim:eca: shop access server offline ---------------------------------------------------------
+
+(defipc-command "nn::nim::detail::IShopServiceAccessServerInterface" 0 "CreateServerInterface"
+  :args ((pid pid) (size u64))
+  :handles ((transfer-memory copy))
+  :out-objects ((server "nn::nim::detail::IShopServiceAccessServer"))
+  (misc-give server "nn::nim::detail::IShopServiceAccessServer"))
+
+(defipc-command "nn::nim::detail::IShopServiceAccessServerInterface" 4 "IsLargeResourceAvailable"
+  :args ((pid pid))
+  :outs ((available b8))
+  :stub t)
+
+(defipc-command "nn::nim::detail::IShopServiceAccessServerInterface" 5 "CreateServerInterface2"
+  :args ((pid pid) (size u64))
+  :handles ((transfer-memory copy))
+  :out-objects ((server "nn::nim::detail::IShopServiceAccessServer"))
+  (misc-give server "nn::nim::detail::IShopServiceAccessServer"))
+
+(defipc-command "nn::nim::detail::IShopServiceAccessServer" 0 "CreateAccessorInterface"
+  :args ((type u8))
+  :out-objects ((accessor "nn::nim::detail::IShopServiceAccessor"))
+  (misc-give accessor "nn::nim::detail::IShopServiceAccessor"))
+
+;;; ---- irs: shared memory with no IR camera --------------------------------------------------------
+
+(defconstant +irs-shm-size+ #x8000)
+
+(declaim (type (unsigned-byte 32) *irs-shm*))
+(defparameter *irs-shm* shm-max)
+
+;; irs's part of SERVICES-RESET (hooks.lisp)
+(defun irs-reset ()
+  "reset irsensor's shared memory slot to none"
+  (setq *irs-shm* shm-max)
+  nil)
+
+(defipc-command "nn::irsensor::IIrSensorServer" 303 "DeactivateIrsensor"
+  :args ((aruid aruid))
+  :stub t)
+
+(defipc-command "nn::irsensor::IIrSensorServer" 304 "GetIrsensorSharedMemoryHandle"
+  :args ((aruid aruid))
+  :out-handles ((shared-memory copy))
+  (misc-shm shared-memory *irs-shm* +irs-shm-size+))
+
+(defipc-command "nn::irsensor::IIrSensorServer" 311 "GetNpadIrCameraHandle"
+  :args ((npad-id u32))
+  :outs ((handle "nn::irsensor::IrCameraHandle"))
+  :stub t)
+
+;;; ---- btm:u: core and BLE events ------------------------------------------------------------------
+
+(defmacro btm-give-event (success event)
+  `(progn (setq ,success 1) (misc-event ,event)))
+
+(defipc-command "nn::btm::IBtmUser" 0 "GetCore"
+  :out-objects ((core "nn::btm::IBtmUserCore"))
+  (misc-give core "nn::btm::IBtmUserCore"))
+
+(defipc-command "nn::btm::IBtmUserCore" 0 "AcquireBleScanEvent"
+  :outs ((success b8))
+  :out-handles ((event copy))
+  (btm-give-event success event))
+
+(defipc-command "nn::btm::IBtmUserCore" 17 "AcquireBleConnectionEvent"
+  :outs ((success b8))
+  :out-handles ((event copy))
+  (btm-give-event success event))
+
+(defipc-command "nn::btm::IBtmUserCore" 21 "AcquireBlePairingEvent"
+  :outs ((success b8))
+  :out-handles ((event copy))
+  (btm-give-event success event))
+
+(defipc-command "nn::btm::IBtmUserCore" 26 "AcquireBleServiceDiscoveryEvent"
+  :outs ((success b8))
+  :out-handles ((event copy))
+  (btm-give-event success event))
+
+(defipc-command "nn::btm::IBtmUserCore" 33 "AcquireBleMtuConfigEvent"
+  :outs ((success b8))
+  :out-handles ((event copy))
+  (btm-give-event success event))
+
+;;; ---- olsc:u: no online backup service ------------------------------------------------------------
+
+(defun olsc-check (self uid)
+  "check that session SELF was initialized and UID is non-zero -> rc-ok or error"
+  (declare (type (unsigned-byte 32) self) (type (unsigned-byte 64) uid))
+  (cond ((= (aref *obj-data* self) 0) rc-olsc-not-initialized)
+        ((and (= (wr64 uid) 0) (= (wr64 (+ uid 8)) 0)) rc-olsc-null-argument)
+        (t rc-ok)))
+
+(defipc-command "nn::olsc::srv::IOlscServiceForApplication" 0 "Initialize"
+  :args ((pid pid))
+  (setf (aref *obj-data* self) 1)
+  rc-ok)
+
+(defipc-command "nn::olsc::srv::IOlscServiceForApplication" 10 "VerifySaveDataBackupLicenseAsync"
+  :args ((uid "nn::account::Uid"))
+  :out-objects ((result "nn::olsc::srv::IAsyncResult"))
+  (let ((r (olsc-check self uid)))
+    (declare (type (unsigned-byte 32) r))
+    (if (/= r rc-ok)
+        r
+        (progn
+          (when (ipc-say-once (logior (ash (+ (iface-of "nn::olsc::srv::IOlscServiceForApplication") 1) 16) 10))
+            (ipc-say 1 "olsc: the game checks the license for save data backups, which no online service gives here: it ends with 2124-5113, membership required"))
+          (setq r (misc-give result "nn::olsc::srv::IAsyncResult"))
+          (when (= r rc-ok)
+            (setf (aref *obj-data* (- result 1)) rc-account-membership-required))
+          r))))
+
+(defipc-command "nn::olsc::srv::IOlscServiceForApplication" 13 "GetSaveDataBackupSetting"
+  :args ((uid "nn::account::Uid"))
+  :outs ((setting "nn::olsc::SaveDataBackupSetting"))
+  (setq setting 0)
+  (olsc-check self uid))
+
+(defipc-command "nn::olsc::srv::IOlscServiceForApplication" 14 "SetSaveDataBackupSettingEnabled"
+  :args ((uid "nn::account::Uid") (enabled b8))
+  (olsc-check self uid))
+
+(defipc-command "nn::olsc::srv::IAsyncResult" 0 "GetResult"
+  (aref *obj-data* self))
+
+(defipc-command "nn::olsc::srv::IAsyncResult" 1 "Cancel"
+  rc-ok)
+
+(defipc-command "nn::olsc::srv::IAsyncResult" 2 "IsAvailable"
+  :outs ((available b8))
+  (setq available 1)
+  rc-ok)
+
+(defipc-command "nn::olsc::srv::IAsyncResult" 3 "GetSystemEvent"
+  :out-handles ((event copy))
+  (misc-event event 1))
 
 ;;; the commands with no body here
 
@@ -1096,25 +1401,6 @@
   :buffers ((users #x15 (bytes #x88)) (image #x45))
   :outs ((entry "nn::capsrv::ApplicationAlbumEntry")))
 
-(defipc-command "nn::psm::IPsmServer" 0 "GetBatteryChargePercentage"
-  :outs ((percentage u32)))
-
-(defipc-command "nn::psm::IPsmServer" 1 "GetChargerType"
-  :outs ((charger-type "nn::psm::ChargerType")))
-
-(defipc-command "nn::psm::IPsmServer" 4 "IsBatteryChargingEnabled"
-  :outs ((enabled b8))
-  :stub t)
-
-(defipc-command "nn::psm::IPsmServer" 5 "AcquireControllerPowerSupply"
-  :stub t)
-
-(defipc-command "nn::psm::IPsmServer" 7 "OpenSession"
-  :out-objects ((session "nn::psm::IPsmSession")))
-
-(defipc-command "nn::psm::IPsmSession" 0 "BindStateChangeEvent"
-  :out-handles ((event copy)))
-
 (defipc-command "nn::fatalsrv::IService" 0 "ThrowFatal"
   :args ((result u32) (pid pid)))
 
@@ -1124,33 +1410,6 @@
 (defipc-command "nn::fatalsrv::IService" 2 "ThrowFatalWithCpuContext"
   :args ((result u32) (policy u32) (pid pid))
   :buffers ((context #x15 (bytes #x248))))
-
-(defipc-command "nn::mmnv::IRequest" 0 "InitializeOld"
-  :args ((module "nn::mmnv::Module") (priority "nn::mmnv::Priority") (event-clear-mode u32)))
-
-(defipc-command "nn::mmnv::IRequest" 1 "FinalizeOld"
-  :args ((module "nn::mmnv::Module")))
-
-(defipc-command "nn::mmnv::IRequest" 2 "SetAndWaitOld"
-  :args ((module "nn::mmnv::Module") (min "nn::mmnv::Setting") (max "nn::mmnv::Setting")))
-
-(defipc-command "nn::mmnv::IRequest" 3 "GetOld"
-  :args ((module "nn::mmnv::Module"))
-  :outs ((current "nn::mmnv::Setting")))
-
-(defipc-command "nn::mmnv::IRequest" 4 "Initialize"
-  :args ((module "nn::mmnv::Module") (priority "nn::mmnv::Priority") (event-clear-mode u32))
-  :outs ((request-id u32)))
-
-(defipc-command "nn::mmnv::IRequest" 5 "Finalize"
-  :args ((request-id u32)))
-
-(defipc-command "nn::mmnv::IRequest" 6 "SetAndWait"
-  :args ((request-id u32) (min "nn::mmnv::Setting") (max "nn::mmnv::Setting")))
-
-(defipc-command "nn::mmnv::IRequest" 7 "Get"
-  :args ((request-id u32))
-  :outs ((current "nn::mmnv::Setting")))
 
 (defipc-command "nn::bcat::detail::ipc::IDeliveryCacheDirectoryService" 0 "Open"
   :args ((directory-name "nn::bcat::DirectoryName"))
@@ -1164,82 +1423,3 @@
 (defipc-command "nn::bcat::detail::ipc::IDeliveryCacheDirectoryService" 2 "GetCount"
   :outs ((count i32))
   :stub t)
-
-(defipc-command "nn::nim::detail::IShopServiceAccessServerInterface" 0 "CreateServerInterface"
-  :args ((pid pid) (size u64))
-  :handles ((transfer-memory copy))
-  :out-objects ((server "nn::nim::detail::IShopServiceAccessServer")))
-
-(defipc-command "nn::nim::detail::IShopServiceAccessServerInterface" 4 "IsLargeResourceAvailable"
-  :args ((pid pid))
-  :outs ((available b8))
-  :stub t)
-
-(defipc-command "nn::nim::detail::IShopServiceAccessServerInterface" 5 "CreateServerInterface2"
-  :args ((pid pid) (size u64))
-  :handles ((transfer-memory copy))
-  :out-objects ((server "nn::nim::detail::IShopServiceAccessServer")))
-
-(defipc-command "nn::nim::detail::IShopServiceAccessServer" 0 "CreateAccessorInterface"
-  :args ((type u8))
-  :out-objects ((accessor "nn::nim::detail::IShopServiceAccessor")))
-
-(defipc-command "nn::irsensor::IIrSensorServer" 303 "DeactivateIrsensor"
-  :args ((aruid aruid))
-  :stub t)
-
-(defipc-command "nn::irsensor::IIrSensorServer" 304 "GetIrsensorSharedMemoryHandle"
-  :args ((aruid aruid))
-  :out-handles ((shared-memory copy)))
-
-(defipc-command "nn::irsensor::IIrSensorServer" 311 "GetNpadIrCameraHandle"
-  :args ((npad-id u32))
-  :outs ((handle "nn::irsensor::IrCameraHandle"))
-  :stub t)
-
-(defipc-command "nn::btm::IBtmUser" 0 "GetCore"
-  :out-objects ((core "nn::btm::IBtmUserCore")))
-
-(defipc-command "nn::btm::IBtmUserCore" 0 "AcquireBleScanEvent"
-  :outs ((success b8))
-  :out-handles ((event copy)))
-
-(defipc-command "nn::btm::IBtmUserCore" 17 "AcquireBleConnectionEvent"
-  :outs ((success b8))
-  :out-handles ((event copy)))
-
-(defipc-command "nn::btm::IBtmUserCore" 21 "AcquireBlePairingEvent"
-  :outs ((success b8))
-  :out-handles ((event copy)))
-
-(defipc-command "nn::btm::IBtmUserCore" 26 "AcquireBleServiceDiscoveryEvent"
-  :outs ((success b8))
-  :out-handles ((event copy)))
-
-(defipc-command "nn::btm::IBtmUserCore" 33 "AcquireBleMtuConfigEvent"
-  :outs ((success b8))
-  :out-handles ((event copy)))
-
-(defipc-command "nn::olsc::srv::IOlscServiceForApplication" 0 "Initialize"
-  :args ((pid pid)))
-
-(defipc-command "nn::olsc::srv::IOlscServiceForApplication" 10 "VerifySaveDataBackupLicenseAsync"
-  :args ((uid "nn::account::Uid"))
-  :out-objects ((result "nn::olsc::srv::IAsyncResult")))
-
-(defipc-command "nn::olsc::srv::IOlscServiceForApplication" 13 "GetSaveDataBackupSetting"
-  :args ((uid "nn::account::Uid"))
-  :outs ((setting "nn::olsc::SaveDataBackupSetting")))
-
-(defipc-command "nn::olsc::srv::IOlscServiceForApplication" 14 "SetSaveDataBackupSettingEnabled"
-  :args ((uid "nn::account::Uid") (enabled b8)))
-
-(defipc-command "nn::olsc::srv::IAsyncResult" 0 "GetResult")
-
-(defipc-command "nn::olsc::srv::IAsyncResult" 1 "Cancel")
-
-(defipc-command "nn::olsc::srv::IAsyncResult" 2 "IsAvailable"
-  :outs ((available b8)))
-
-(defipc-command "nn::olsc::srv::IAsyncResult" 3 "GetSystemEvent"
-  :out-handles ((event copy)))

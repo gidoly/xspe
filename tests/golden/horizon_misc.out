@@ -251,5 +251,89 @@ ok: an IContextRegistrar
 ipc: [todo] nn::err::context::IContextRegistrar cmd 0 has no body here: answered as a stub
 Complete: 0 00000000
 ok: IContextRegistrar Complete quiet_ok fallback
+
+---- psm
+sm GetServiceHandle psm: 0
+GetBatteryChargePercentage: 0 00000064
+ok: GetBatteryChargePercentage: 100
+GetChargerType: 0 00000001
+ok: GetChargerType: RegularCharger (1)
+OpenSession: 0 handles 1B8036
+ok: an IPsmSession
+BindStateChangeEvent: 0 handles 1C0037
+ok: psm state event initially unsignaled
+
+---- mm:u
+sm GetServiceHandle mm:u: 0
+InitializeOld: 0
+ok: mm InitializeOld module 3
+SetAndWaitOld: 0
+ok: mm SetAndWaitOld 100
+GetOld: 0 00000064
+ok: mm GetOld -> 100
+FinalizeOld: 0
+ok: mm FinalizeOld
+GetOld: 0 00000000
+ok: mm GetOld after finalize -> 0
+Initialize: 0 00000002
+ok: mm Initialize id
+ok: mm request id non-zero
+SetAndWait: 0
+ok: mm SetAndWait 555
+Get: 0 0000022B
+ok: mm Get -> 555
+Finalize: 0
+ok: mm Finalize id
+Get: 0 00000000
+ok: mm Get after finalize -> 0
+
+---- nim
+sm GetServiceHandle nim:eca: 0
+CreateServerInterface: 0 handles 1D803A
+ok: CreateServerInterface
+CreateServerInterface2: 0 handles 1E003B
+ok: CreateServerInterface2
+CreateAccessorInterface: 0 handles 1E803C
+ok: CreateAccessorInterface
+
+---- irs
+sm GetServiceHandle irs: 0
+GetIrsensorSharedMemoryHandle: 0 handles 1F803E
+ok: MapSharedMemory irs 0x8000: ok
+GetIrsensorSharedMemoryHandle: 0 handles 20003F
+ok: second irs handle reuses slot
+
+---- btm
+sm GetServiceHandle btm:u: 0
+GetCore: 0 handles 210041
+ok: an IBtmUserCore
+AcquireBleScanEvent: 0 00000001 handles 218042
+ok: AcquireBleScanEvent: success and unsignaled
+AcquireBleMtuConfigEvent: 0 00000001 handles 220043
+ok: AcquireBleMtuConfigEvent: success
+
+---- olsc
+sm GetServiceHandle olsc:u: 0
+GetSaveDataBackupSetting uninit: CAB3
+ok: olsc GetSaveDataBackupSetting before Initialize -> NotInitialized
+Initialize: 0
+ok: olsc Initialize
+GetSaveDataBackupSetting null uid: C8B3
+ok: olsc GetSaveDataBackupSetting zero uid -> NullArgument
+GetSaveDataBackupSetting: 0 00000000
+ok: olsc GetSaveDataBackupSetting -> 0
+SetSaveDataBackupSettingEnabled: 0
+ok: olsc SetSaveDataBackupSettingEnabled
+olsc: the game checks the license for save data backups, which no online service gives here: it ends with 2124-5113, membership required
+VerifySaveDataBackupLicenseAsync: 0 handles 230045
+ok: an olsc IAsyncResult
+IAsyncResult GetSystemEvent: 0 handles 238046
+ok: olsc event signaled
+IsAvailable: 0 00000001
+ok: olsc IsAvailable -> 1
+Cancel: 0
+ok: olsc Cancel
+GetResult: 27F27C
+ok: olsc GetResult -> MembershipRequired (2124-5113)
 requests with no body here: 2, to undeclared commands: 0
 [exit 0]

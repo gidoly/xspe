@@ -29,6 +29,8 @@
   (ssl-reset)
   (prepo-reset)
   (stpl-reset)
+  (mm-reset)
+  (irs-reset)
   nil)
 
 (defun services-timers (now)
@@ -78,4 +80,5 @@
   (audio-obj-freed o)
   (ldr-obj-freed o)
   (ssl-obj-freed o)
+  (mm-obj-freed o)
   nil)
