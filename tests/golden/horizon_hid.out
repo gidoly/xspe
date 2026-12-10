@@ -55,8 +55,7 @@ IsSixAxisSensorAtRest: 0 00000001
 GetVibrationDeviceInfo right: 0 00000001 00000002
 GetActualVibrationValue, no controller: 0 00000000 43200000 00000000 43A00000
 GetNpadCommunicationMode: 0 00000000 00000000
-ipc: [todo] nn::hid::IHidServer cmd 3110 has no body here: answered as a stub
-InitializeJcms, not ported: 0
+InitializeJcms, not ported: E401
 
 ---- Palma
 SetPalmaBoostMode 1: 0
@@ -85,6 +84,40 @@ ok: SetPalmaDataBaseIdentificationVersion op 13, ver 7
 ok: remaining Palma 504..529 return ok and set connectable flags
 GetPalmaBluetoothAddress: 0 00000000 00000000
 ok: GetPalmaBluetoothAddress
-samples: 24; requests with no body here: 1, to undeclared commands: 0
+
+---- Jcms and Nmouse
+hid: Jcms's memory has 4096 bytes, 11392 are written
+InitializeJcms small: 2CA
+ok: InitializeJcms too small -> MemoryTooSmall
+hid: Nmouse's memory has 4096 bytes, 36457 are written
+InitializeNmouse small: 2CA
+ok: InitializeNmouse too small -> MemoryTooSmall
+InitializeJcms: 0
+ok: InitializeJcms zeroes memory
+StartJcms: 0
+ok: StartJcms Npad0 type 1 (index 1)
+ok: Jcms index 1 sampled: stamp, sampling num, connected
+StopJcms: 0
+ok: StopJcms clears bit
+FinalizeJcms: 0
+ok: FinalizeJcms releases tmem
+InitializeNmouse2: 0
+ok: InitializeNmouse2 sets handle table and info
+GetNmousePointerRanges: 0 00000780 00000438
+ok: GetNmousePointerRanges -> 1920x1080
+SetNmousePointerRanges: 0
+ok: SetNmousePointerRanges -> 1280x720
+SetNmousePointerPosition: 0
+ok: SetNmousePointerPosition
+EnableShowingCursor: 0
+ok: EnableShowingCursor -> 1
+EnableNmousePointer: 0
+ok: EnableNmousePointer false clears entry 2 enable byte
+SetMouseLibraryVersion: 0
+ok: SetMouseLibraryVersion: ok
+ok: Nmouse clamped pointer for merged & zero for left
+FinalizeNmouse: 0
+ok: FinalizeNmouse releases tmem
+samples: 26; requests with no body here: 0, to undeclared commands: 0
 ok: the hotplug list: npad, 9; hid's entries: 10
 [exit 0]

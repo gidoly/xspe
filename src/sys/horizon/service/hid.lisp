@@ -41,14 +41,23 @@
 ;;;;     and every sensor is at rest. Vibration plays nothing: the values a
 ;;;;     program sends are kept for GetActualVibrationValue.
 ;;;;
+;;;;   * An Ounce's mouse mode (Jcms, Nmouse): InitializeJcms / FinalizeJcms,
+;;;;     StartJcms / StopJcms, InitializeNmouse / InitializeNmouse2 /
+;;;;     FinalizeNmouse, SetNmousePointerRanges / GetNmousePointerRanges,
+;;;;     EnableShowingCursor, SetNmousePointerPosition, EnableNmousePointer,
+;;;;     and SetMouseLibraryVersion, sampling each active Jcms sensor ring
+;;;;     and the five Nmouse pointer rings at HID-SAMPLE into the guest's
+;;;;     transfer memories.
+;;;;
 ;;;; Not ported: hid:sys, Joy-Con splits and merges (one generic pad has no
-;;;; halves), an Ounce's mouse modes (Jcms, Nmouse). Their commands answer
-;;;; with success and zeros, counted and said once (*IPC-TODO*).
+;;;; halves). Their commands answer with success and zeros, counted and
+;;;; said once (*IPC-TODO*).
 ;;;;
 ;;;; Results: Switchbrew "Error codes", module 202.
 
 (in-package :sys.horizon.service)
 
+(defconstant rc-hid-memory-too-small #x2CA)       ; 202-1 MemoryTooSmall
 (defconstant rc-hid-invalid-npad-id #x1589CA)        ; 202-709 InvalidNpadId
 
 ;; nn::hid::NpadStyleTag
@@ -66,15 +75,32 @@
 (defconstant hid-stick-press #x4000)
 (defconstant hid-body-color #xFF323232)
 (defconstant hid-button-color #xFFE6E6E6)
+;; an Ounce's mouse mode ([SCARLETNX] hid.c)
+(defconstant jcms-entry #x2C8)
+(defconstant jcms-indexes 16)
+(defconstant nmouse-lifo #x220)
+(defconstant nmouse-entry #x818)
+(defconstant nmouse-info #x8C40)
+(defconstant nmouse-info-n #x1C)
+(defconstant nmouse-cursor #x8E68)
+(defconstant nmouse-merged 1)
+(defconstant nmouse-left 2)
+(defconstant nmouse-right 4)
+(defconstant mouse-connected 3)                       ; transferable and connected
+(defconstant npad-handheld #x20)
+(defconstant nmice 5)
 
 (declaim (type (unsigned-byte 32) *hid-shm* *hid-xpad-shm* *hid-six-shm* *hid-joysix-shm* *hid-styles-ok* *hid-ids*
-               *hid-tail* *hid-entry*)
-         (type (unsigned-byte 64) *hid-samp* *hid-last* *hid-samples* *hid-hold* *hid-handheld-mode* *hid-comm-mode*)
+               *hid-tail* *hid-entry* *hid-jcms-tmem* *hid-nmouse-tmem* *hid-jcms-on* *hid-mouse-tmp*)
+         (type (unsigned-byte 64) *hid-samp* *hid-last* *hid-samples* *hid-hold* *hid-handheld-mode* *hid-comm-mode*
+               *hid-jcms-addr* *hid-nmouse-addr*)
+         (type (signed-byte 32) *hid-mouse-width* *hid-mouse-height* *hid-mouse-x* *hid-mouse-y*)
          (type (unsigned-byte 8) *hid-sampled* *hid-palma-boost* *hid-palma-all-conn* *hid-palma-paired-conn*)
          (type (simple-array (unsigned-byte 32) (10)) *hid-style* *hid-style-ev* *hid-palma-ev* *hid-palma-op*)
          (type (simple-array (unsigned-byte 8) (10)) *hid-palma-step*)
          (type (simple-array (signed-byte 32) (10)) *hid-palma-db-ver*)
-         (type (simple-array (unsigned-byte 32) (8)) *hid-vibration*))
+         (type (simple-array (unsigned-byte 32) (8)) *hid-vibration*)
+         (type (simple-array (unsigned-byte 32) (5)) *nmouse-type* *nmouse-npad*))
 (defparameter *hid-shm* 0)
 (defparameter *hid-xpad-shm* 0)
 (defparameter *hid-six-shm* 0)
@@ -101,6 +127,22 @@
 (defparameter *hid-palma-db-ver* (make-array 10 :element-type '(signed-byte 32) :initial-element 0))
 ;; the last vibration value of player 1's two motors: four f32 each (amplitude and frequency, low then high)
 (defparameter *hid-vibration* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hid-jcms-tmem* tmem-max)
+(defparameter *hid-nmouse-tmem* tmem-max)
+(defparameter *hid-mouse-tmp* tmem-max)
+(defparameter *hid-jcms-addr* 0)
+(defparameter *hid-nmouse-addr* 0)
+(defparameter *hid-jcms-on* 0)
+(defparameter *hid-mouse-width* 0)
+(defparameter *hid-mouse-height* 0)
+(defparameter *hid-mouse-x* 0)
+(defparameter *hid-mouse-y* 0)
+(defparameter *nmouse-type*
+  (make-array 5 :element-type '(unsigned-byte 32)
+                :initial-contents (list nmouse-merged nmouse-left nmouse-right nmouse-left nmouse-right)))
+(defparameter *nmouse-npad*
+  (make-array 5 :element-type '(unsigned-byte 32)
+                :initial-contents (list 0 0 0 npad-handheld npad-handheld)))
 
 (defun hid-entry (id)
   "the entry of Npad id ID: No1 to No8 0 to 7, Handheld 8, Other 9; HID-ENTRIES for none"
@@ -312,6 +354,52 @@
     (hid-push-empty (+ b ho-debug-pad) (+ 8 hs-debug-pad-state) hs-debug-pad-state)
     (hid-push-empty (+ b ho-mouse ho-mouse-lifo) (+ 8 hs-mouse-state) hs-mouse-state)
     (hid-push-empty (+ b ho-keyboard ho-keyboard-lifo) (+ 8 hs-keyboard-state) hs-keyboard-state))
+  (hid-mouse-update)
+  nil)
+
+(defun hid-nmouse-handle (i)
+  "fixed synthetic handle for Nmouse slot I"
+  (declare (type (unsigned-byte 32) i))
+  (logior #x4E4D000000000000 (+ i 1)))
+
+(defun hid-mouse-update ()
+  "push one sample to active Jcms and Nmouse transfer-memory rings"
+  (when (/= *hid-jcms-addr* 0)
+    (dotimes (i jcms-indexes)
+      (when (logbitp i *hid-jcms-on*)
+        (let* ((lifo (+ *hid-jcms-addr* (* i jcms-entry)))
+               (st (hid-lifo-begin lifo (+ 8 #x20))))
+          (declare (type (unsigned-byte 64) lifo st))
+          (ww64 st 0)
+          (ww64 (+ st 8) *hid-samp*)
+          (ww64 (+ st #x10) 0)
+          (ww32 (+ st #x18) mouse-connected)
+          (ww32 (+ st #x1C) 0)
+          (hid-lifo-end lifo st)))))
+  (when (/= *hid-nmouse-addr* 0)
+    (when (< *hid-mouse-x* 0) (setq *hid-mouse-x* 0))
+    (when (< *hid-mouse-y* 0) (setq *hid-mouse-y* 0))
+    (when (>= *hid-mouse-x* *hid-mouse-width*)
+      (setq *hid-mouse-x* (if (> *hid-mouse-width* 0) (- *hid-mouse-width* 1) 0)))
+    (when (>= *hid-mouse-y* *hid-mouse-height*)
+      (setq *hid-mouse-y* (if (> *hid-mouse-height* 0) (- *hid-mouse-height* 1) 0)))
+    (let ((now-ns (* (clock-now) 1000))
+          (mx (wrap 32 *hid-mouse-x*))
+          (my (wrap 32 *hid-mouse-y*)))
+      (declare (type (unsigned-byte 64) now-ns) (type (unsigned-byte 32) mx my))
+      (dotimes (i nmice)
+        (let* ((lifo (+ *hid-nmouse-addr* nmouse-lifo (* i nmouse-entry)))
+               (st (hid-lifo-begin lifo (+ 8 #x70)))
+               (moves (/= (aref *nmouse-type* i) nmouse-left)))
+          (declare (type (unsigned-byte 64) lifo st))
+          (dotimes (k 14) (ww64 (+ st (* k 8)) 0))
+          (ww64 st now-ns)
+          (ww64 (+ st 8) *hid-samp*)
+          (when moves
+            (ww32 (+ st #x10) mx)
+            (ww32 (+ st #x14) my))
+          (ww32 (+ st #x2C) mouse-connected)
+          (hid-lifo-end lifo st)))))
   nil)
 
 ;; hid's part of SERVICES-TICK (hooks.lisp): a sample once a 60th of a second of the virtual clock passed
@@ -327,7 +415,10 @@
 (defun hid-reset ()
   (setq *hid-styles-ok* style-all *hid-ids* #x3FF *hid-hold* 0 *hid-handheld-mode* 0 *hid-comm-mode* 0
         *hid-samp* 0 *hid-last* 0 *hid-sampled* 0 *hid-samples* 0
-        *hid-palma-boost* 0 *hid-palma-all-conn* 0 *hid-palma-paired-conn* 0)
+        *hid-palma-boost* 0 *hid-palma-all-conn* 0 *hid-palma-paired-conn* 0
+        *hid-jcms-tmem* tmem-max *hid-nmouse-tmem* tmem-max *hid-mouse-tmp* tmem-max
+        *hid-jcms-addr* 0 *hid-nmouse-addr* 0 *hid-jcms-on* 0
+        *hid-mouse-width* 0 *hid-mouse-height* 0 *hid-mouse-x* 0 *hid-mouse-y* 0)
   (dotimes (e hid-entries)
     (setf (aref *hid-palma-ev* e) event-max (aref *hid-palma-op* e) 0
           (aref *hid-palma-step* e) 0 (aref *hid-palma-db-ver* e) 0))
@@ -1007,35 +1098,130 @@
   :args ((width i32) (height i32) (aruid aruid))
   :stub t)
 
+;;; ---- Ounce mouse mode: Jcms & Nmouse ([SCARLETNX] hid.c) ----------------------------------------------
+
+(defun hid-jcms-release ()
+  (when (< *hid-jcms-tmem* tmem-max) (tmem-unref *hid-jcms-tmem*))
+  (setq *hid-jcms-tmem* tmem-max *hid-jcms-addr* 0)
+  nil)
+
+(defun hid-nmouse-release ()
+  (when (< *hid-nmouse-tmem* tmem-max) (tmem-unref *hid-nmouse-tmem*))
+  (setq *hid-nmouse-tmem* tmem-max *hid-nmouse-addr* 0)
+  nil)
+
+(defun hid-mouse-memory (handle size need kind)
+  "validate transfer memory HANDLE for NEED bytes, reference and zero it -> rc-ok (sets *HID-MOUSE-TMP*) or error;
+   KIND 0 is Jcms, 1 is Nmouse"
+  (declare (type (unsigned-byte 32) handle kind) (type (unsigned-byte 64) size need))
+  (let ((m (handle-object handle handle-tmem)))
+    (declare (type (unsigned-byte 32) m))
+    (cond ((= m handle-none) rc-invalid-handle)
+          ((or (< size need) (< (tmem-size m) need))
+           (if (= kind 0)
+               (ipc-say 1 "hid: Jcms's memory has " (udec (tmem-size m)) " bytes, " (udec need) " are written")
+               (ipc-say 1 "hid: Nmouse's memory has " (udec (tmem-size m)) " bytes, " (udec need) " are written"))
+           rc-hid-memory-too-small)
+          (t
+           (tmem-ref m)
+           (let ((a (tmem-at m))
+                 (tail (logand need 7)))
+             (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) tail))
+             (if (= kind 0)
+                 (ipc-say 2 "hid: Jcms at " (hex a 16) ", " (udec size) " bytes")
+                 (ipc-say 2 "hid: Nmouse at " (hex a 16) ", " (udec size) " bytes"))
+             (dotimes (i (ash need -3)) (ww64 (+ a (* i 8)) 0))
+             (dotimes (i tail) (ww8 (+ a (logand need (lognot 7)) i) 0))
+             (setq *hid-mouse-tmp* m)
+             rc-ok)))))
+
+(defun hid-jcms-bit (handle)
+  "bitmask bit for a Jcms handle (Npad at bits 0..7, sensor type at bits 8..15), or 0 past JCMS-INDEXES"
+  (declare (type (unsigned-byte 32) handle))
+  (let ((index (+ (ldb (byte 8 8) handle) (* 2 (ldb (byte 8 0) handle)))))
+    (declare (type (unsigned-byte 32) index))
+    (if (< index jcms-indexes) (ash 1 index) 0)))
+
+(defun hid-nmouse-start (width height size tmem)
+  "initialize Nmouse transfer memory TMEM with screen bounds WIDTH x HEIGHT -> result"
+  (declare (type (signed-byte 32) width height) (type (unsigned-byte 64) size) (type (unsigned-byte 32) tmem))
+  (hid-nmouse-release)
+  (let ((r (hid-mouse-memory tmem size (+ nmouse-cursor 1) 1)))
+    (declare (type (unsigned-byte 32) r))
+    (when (= r rc-ok)
+      (setq *hid-nmouse-tmem* *hid-mouse-tmp*
+            *hid-nmouse-addr* (tmem-at *hid-mouse-tmp*)
+            *hid-mouse-width* width
+            *hid-mouse-height* height
+            *hid-mouse-x* (truncate width 2)
+            *hid-mouse-y* (truncate height 2))
+      (dotimes (i nmice)
+        (let ((entry (+ *hid-nmouse-addr* (* i #x10)))
+              (info (+ *hid-nmouse-addr* nmouse-info (* i nmouse-info-n)))
+              (tp (aref *nmouse-type* i)))
+          (declare (type (unsigned-byte 64) entry info) (type (unsigned-byte 32) tp))
+          (ww64 entry (hid-nmouse-handle i))
+          (ww8 (+ entry 8) 1)
+          (ww32 info tp)
+          (ww8 (+ info 4) 1)
+          (ww32 (+ info 8) (aref *nmouse-npad* i))
+          (ww8 (+ info #xC) (if (/= tp nmouse-merged) 1 0))
+          (ww8 (+ info #x10) 1))))
+    r))
+
 (defipc-command "nn::hid::IHidServer" 3110 "InitializeJcms"
   :args ((aruid aruid) (size u64))
-  :handles ((tmem copy)))
+  :handles ((tmem copy))
+  (hid-jcms-release)
+  (let ((r (hid-mouse-memory tmem size (* jcms-indexes jcms-entry) 0)))
+    (declare (type (unsigned-byte 32) r))
+    (when (= r rc-ok)
+      (setq *hid-jcms-tmem* *hid-mouse-tmp*
+            *hid-jcms-addr* (tmem-at *hid-mouse-tmp*)))
+    r))
 
 (defipc-command "nn::hid::IHidServer" 3111 "FinalizeJcms"
-  :args ((aruid aruid)))
+  :args ((aruid aruid))
+  (hid-jcms-release)
+  (setq *hid-jcms-on* 0)
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 3112 "StartJcms"
-  :args ((handle u32) (aruid aruid)))
+  :args ((handle u32) (aruid aruid))
+  (setq *hid-jcms-on* (logior *hid-jcms-on* (hid-jcms-bit handle)))
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 3113 "StopJcms"
-  :args ((handle u32) (aruid aruid)))
+  :args ((handle u32) (aruid aruid))
+  (setq *hid-jcms-on* (logand *hid-jcms-on* (lognot (hid-jcms-bit handle))))
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 3130 "InitializeNmouse"
   :args ((unknown u8) (width i32) (height i32) (aruid aruid) (size u64))
-  :handles ((tmem copy)))
+  :handles ((tmem copy))
+  (hid-nmouse-start width height size tmem))
 
 (defipc-command "nn::hid::IHidServer" 3131 "FinalizeNmouse"
-  :args ((aruid aruid)))
+  :args ((aruid aruid))
+  (hid-nmouse-release)
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 3132 "SetNmousePointerRanges"
-  :args ((width i32) (height i32) (aruid aruid)))
+  :args ((width i32) (height i32) (aruid aruid))
+  (setq *hid-mouse-width* width *hid-mouse-height* height)
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 3133 "GetNmousePointerRanges"
   :args ((aruid aruid))
-  :outs ((width i32) (height i32)))
+  :outs ((width i32) (height i32))
+  (setq width *hid-mouse-width* height *hid-mouse-height*)
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 3135 "EnableShowingCursor"
-  :args ((enable b8) (aruid aruid)))
+  :args ((enable b8) (aruid aruid))
+  (when (/= *hid-nmouse-addr* 0)
+    (ww8 (+ *hid-nmouse-addr* nmouse-cursor) (if (/= enable 0) 1 0)))
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 3136 "SetNmouseButtonConfigJoyLeftJcms"
   :args ((aruid aruid) (config u64))
@@ -1051,16 +1237,29 @@
 
 (defipc-command "nn::hid::IHidServer" 3139 "InitializeNmouse2"
   :args ((pointer-type u8) (width i32) (height i32) (unknown u32) (aruid aruid) (size u64))
-  :handles ((tmem copy)))
+  :handles ((tmem copy))
+  (hid-nmouse-start width height size tmem))
 
 (defipc-command "nn::hid::IHidServer" 3140 "SetNmousePointerPosition"
-  :args ((x i32) (y i32) (aruid aruid) (handle u64)))
+  :args ((x i32) (y i32) (aruid aruid) (handle u64))
+  (setq *hid-mouse-x* x *hid-mouse-y* y)
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 3141 "EnableNmousePointer"
-  :args ((enable b8) (aruid aruid) (handle u64)))
+  :args ((enable b8) (aruid aruid) (handle u64))
+  (when (/= *hid-nmouse-addr* 0)
+    (let ((v (if (/= enable 0) 1 0)))
+      (declare (type (unsigned-byte 8) v))
+      (dotimes (i nmice)
+        (when (= (hid-nmouse-handle i) handle)
+          (ww8 (+ *hid-nmouse-addr* nmouse-info (* i nmouse-info-n) #x10) v)))))
+  rc-ok)
 
+;; hid keeps it for the mouse library's calls that depend on it; nothing the kit answers does
 (defipc-command "nn::hid::IHidServer" 3150 "SetMouseLibraryVersion"
-  :args ((version u64) (aruid aruid)))
+  :args ((version u64) (aruid aruid))
+  (ipc-say 2 "hid: the mouse library at version " (udec version) " (aruid " (udec aruid) ")")
+  rc-ok)
 
 (defipc-command "nn::hid::IAppletResource" 0 "GetSharedMemoryHandle"
   :out-handles ((shared-memory copy))
