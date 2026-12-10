@@ -116,7 +116,7 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
     set_tests_properties(maxwell_blit2d_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 endif()
 # the GA10F's compute launch (compute.lisp, model/ga10f.lisp, gen/qmd3.lisp): the model's classes, a QMD 3.0 with
-# the values of maxwell_launch's, SEND_SIGNALING_PCAS2_B's SCHEDULE, the dependence counter down and up
+# the values of maxwell_launch's, SEND_SIGNALING_PCAS2_B's scheduling actions, NOP and the dependence counter down and up
 xspe_eval_test(maxwell_qmd3 ${XSPE_CORE} ${sm53_t}/hlebuild.lisp ${sm53_ga10f} ${sm53_t}/qmd3.lisp)
 # the GA10F's 3D engine with the Turing macro unit (macro-mme2.lisp, src/isa/mme2): the upload, the calls, the
 # data RAM and its DMA methods, the barrier of MME_DMA_READ_FIFOED, the sends past 0xFFF and the parameters past the

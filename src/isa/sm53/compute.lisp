@@ -38,9 +38,12 @@
 ;;;;   no program region) and each constant buffer's size in units of 16
 ;;;;   bytes (CONSTANT_BUFFER_SIZE_SHIFTED4). SEND_SIGNALING_PCAS2_B (0xB0)
 ;;;;   takes an action on the QMD at SEND_PCAS_A ([SCARLETNX]
-;;;;   docs/platforms/nx/ounce.md, "Compute QMDs"): SCHEDULE (2) launches it
-;;;;   as above; DECREMENT_DEPENDENCE (7) and INCREMENT_DEPENDENCE (0xC) take
-;;;;   one from or add one to its DEPENDENCE_COUNTER (word 4, bits 14 to 29)
+;;;;   docs/platforms/nx/ounce.md, "Compute QMDs", and [OPENGPUDOC] clc7c0.h):
+;;;;   NOP (0) does nothing; SCHEDULE (2), INVALIDATE_COPY_SCHEDULE (3),
+;;;;   PREFETCH_SCHEDULE (9) and INVALIDATE_PREFETCH_COPY_SCHEDULE (0xA)
+;;;;   launch it as above (no QMD or prefetch cache is kept: each reads the
+;;;;   QMD in memory); DECREMENT_DEPENDENCE (7) and INCREMENT_DEPENDENCE (0xC)
+;;;;   take one from or add one to its DEPENDENCE_COUNTER (word 4, bits 14 to 29)
 ;;;;   in memory. A decrement of 0 and an increment of the largest value are
 ;;;;   refused (counted, said once) and the counter stays: what the hardware
 ;;;;   does there is not known (HYPOTHESIS). A QMD's counter does not hold
@@ -162,7 +165,8 @@
 
   (defmethod-mx :compute send-signaling-pcas2-b (ch v i last)
     (mx-value-case :compute send-signaling-pcas2-b pcas-action (mxf :compute send-signaling-pcas2-b pcas-action v)
-      ((schedule) (mx-launch ch))
+      ((nop) nil)
+      ((schedule invalidate-copy-schedule prefetch-schedule invalidate-prefetch-copy-schedule) (mx-launch ch))
       ((decrement-dependence) (mx-qmd-dependence ch 0))
       ((increment-dependence) (mx-qmd-dependence ch 1))
       (otherwise

@@ -1,6 +1,7 @@
 ;; The GA10F's compute launch (src/isa/sm53/compute.lisp with model/ga10f.lisp): the class numbers of the model's
 ;; tables, then a QMD of version 3.0 in memory ([OPENGPUDOC] clc7c0qmd.h, NVC7C0_QMDV03_00_, gen/qmd3.lisp), the
-;; registers, and SEND_SIGNALING_PCAS2_B (0xB0) with SCHEDULE; the event prints the launch. It is the launch of
+;; registers, and SEND_SIGNALING_PCAS2_B (0xB0) with SCHEDULE, INVALIDATE_COPY_SCHEDULE, PREFETCH_SCHEDULE,
+;; INVALIDATE_PREFETCH_COPY_SCHEDULE and NOP; the event prints the launch. It is the launch of
 ;; maxwell_launch (launch.lisp, the GM20B's QMD 1.7 with the same values, which ScarletNX's mx_dispatch_state
 ;; checks), so its first lines are that test's. Then the dependence counter down and up (DECREMENT_DEPENDENCE 7 and
 ;; INCREMENT_DEPENDENCE 0xC: [SCARLETNX] docs/platforms/nx/ounce.md, "Compute QMDs"), its ends refused, an action
@@ -88,7 +89,13 @@
 (gput (+ +qmd+ 16) (logior #x3 (ash #xFFFF 14) (ash 1 30)))
 (format t "at its largest: up ~D, the word's other bits ~X; down ~D~%" (pcas2 #xC)
         (logand (gget (+ +qmd+ 16)) (lognot (ash #xFFFF 14))) (pcas2 7))
-;;; INVALIDATE (1): not described, counted; SEND_SIGNALING_PCAS_B (#xAF) 2: SCHEDULE launches too
+;;; NOP (0): does nothing; INVALIDATE_COPY_SCHEDULE (3), PREFETCH_SCHEDULE (9) and
+;;; INVALIDATE_PREFETCH_COPY_SCHEDULE (0xA) launch; INVALIDATE (1): not described, counted;
+;;; SEND_SIGNALING_PCAS_B (#xAF) 2: SCHEDULE launches too
+(pcas2 0)
+(pcas2 3)
+(pcas2 9)
+(pcas2 #xA)
 (pcas2 1)
 (w (h 1 1 #xAF 1) 2)
 (run)

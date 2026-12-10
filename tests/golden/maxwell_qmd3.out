@@ -9,11 +9,26 @@ kit:
 maxwell: a QMD's dependence counter would go past its field: it stays
 dependence 2: down 1, down 0, down 0, up 1
 at its largest: up 65535, the word's other bits 40000003; down 65534
+launch ch 24 code 180001200 grid 40 3 2 block 64 4 2 shared 8192 cbs 85
+cb 0 100040000 4096
+cb 2 50000 65536
+cb 7 FF00060000 512
+pools tex 70000 smp 71000 max 1023 511 mode 1 bank 3
+launch ch 24 code 180001200 grid 40 3 2 block 64 4 2 shared 8192 cbs 85
+cb 0 100040000 4096
+cb 2 50000 65536
+cb 7 FF00060000 512
+pools tex 70000 smp 71000 max 1023 511 mode 1 bank 3
+launch ch 24 code 180001200 grid 40 3 2 block 64 4 2 shared 8192 cbs 85
+cb 0 100040000 4096
+cb 2 50000 65536
+cb 7 FF00060000 512
+pools tex 70000 smp 71000 max 1023 511 mode 1 bank 3
 maxwell: SEND_SIGNALING_PCAS2_B's action 1 is not described yet: it and the other such actions are counted
 launch ch 24 code 180001200 grid 40 3 2 block 64 4 2 shared 8192 cbs 85
 cb 0 100040000 4096
 cb 2 50000 65536
 cb 7 FF00060000 512
 pools tex 70000 smp 71000 max 1023 511 mode 1 bank 3
-launches 2, refused 2, actions not described 1, unrun 0
+launches 5, refused 2, actions not described 1, unrun 0
 [exit 0]

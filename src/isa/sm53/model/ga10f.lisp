@@ -17,8 +17,10 @@
 ;;;;     games run with them.
 ;;;;   * the compute launch descriptor, QMD version 3.0 (ounce.md, "Compute
 ;;;;     QMDs"), and SEND_SIGNALING_PCAS2_B (0xB0) with its actions
-;;;;     SCHEDULE (2), DECREMENT_DEPENDENCE (7) and INCREMENT_DEPENDENCE (0xC)
-;;;;     on the QMD's dependence counter (word 4, bits 14 to 29).
+;;;;     NOP (0), SCHEDULE (2), INVALIDATE_COPY_SCHEDULE (3),
+;;;;     PREFETCH_SCHEDULE (9), INVALIDATE_PREFETCH_COPY_SCHEDULE (0xA),
+;;;;     DECREMENT_DEPENDENCE (7) and INCREMENT_DEPENDENCE (0xC) on the QMD's
+;;;;     dependence counter (word 4, bits 14 to 29).
 ;;;;   * nvdrv (src/sys/horizon/service/nvdrv.lisp, nvmem.lisp): the
 ;;;;     characteristics of the 0xC0E04705 request, six TPCs (mask 0x3F) of
 ;;;;     two SMs, the engines' list, the TSG device that groups channel fds
