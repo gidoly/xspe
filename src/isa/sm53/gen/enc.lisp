@@ -248,7 +248,7 @@
 (defsm53enc tlds "1101 fp32:1 01 ttype:4 swz:3 . offset:13 rd2:8 rb:8 pred-not:1 pred:3 ra:8 rd:8" :sail "execute_TLDS" :form 0)
 (defsm53enc texs "1101 fp32:1 00 ttype:4 swz:3 . offset:13 rd2:8 rb:8 pred-not:1 pred:3 ra:8 rd:8" :sail "execute_TEXS" :form 0)
 (defsm53enc tex "11000. lod:3 aoffi:1 ... dc:1 . offset:13 . mask:4 ttype:2 array:1 rb:8 pred-not:1 pred:3 ra:8 rd:8" :sail "execute_TEX" :form 0)
-(defsm53enc tex-b "1101111010... dc:1 . offset:13 . mask:4 ttype:2 array:1 rb:8 pred-not:1 pred:3 ra:8 rd:8" :sail "execute_TEX" :form 1)
+(defsm53enc tex-b "1101111010... dc:1 . ........ lc:1 lod:3 aoffi:1 . mask:4 ttype:2 array:1 rb:8 pred-not:1 pred:3 ra:8 rd:8" :sail "execute_TEX" :form 1)
 (defsm53enc txd "1101111000.................................. pred-not:1 pred:3 ................" :sail "execute_TXD" :form 0)
 (defsm53enc txd-b "1101111001.................................. pred-not:1 pred:3 ................" :sail "execute_TXD" :form 1)
 (defsm53enc txq "1101111101001.. offset:13 . mask:4 ... query:6 .. pred-not:1 pred:3 ra:8 rd:8" :sail "execute_TXQ" :form 0)

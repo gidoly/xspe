@@ -196,9 +196,11 @@
      leaf's bits: a constant a float constant, else OpBitcast of the uint. A
      handle (:handle) is no id: its texture unit + 1 (NAME-HANDLE-UNIT)"
     (cond ((eq kind :handle)
-           (if (and (consp x) (eq (car x) :rf) (gpuxl-io-file-p (second x) :handles))
-               `(,(gpuxl-sym name "HANDLE-UNIT") x (wrap 32 ,(third x)))
-               `(,(gpuxl-sym name "FAIL") x ,+spvxl-why-texture+)))
+           (cond ((and (consp x) (eq (car x) :rf) (gpuxl-io-file-p (second x) :handles))
+                  `(,(gpuxl-sym name "HANDLE-UNIT") x (wrap 32 ,(third x))))
+                 ((and (consp x) (eq (car x) :reg))
+                  `(,(gpuxl-sym name "HANDLE-REG-UNIT") x (wrap 32 ,(second x))))
+                 (t `(,(gpuxl-sym name "FAIL") x ,+spvxl-why-texture+))))
           ((and (eq kind :f32) (integerp x))
            `(progn (setf (,(gpuxl-sym name "FLOATS") x) 1) (isa.spirv::sps-const sh 0 ,(ldb (byte 32 0) x))))
           ((eq kind :f32)
@@ -321,7 +323,7 @@
 
 (defmacro define-spv-translator (name &key isa (host :spv-scalar) hosts
                                            (device-modes '(:nan-preserve :denorm-preserve :denorm-flush))
-                                           names decode guard skip arrays io
+                                           names decode guard skip arrays io track-handle
                                            (code-words 4096) (uniform-range 16384) (combine 1))
   "the run-time translator NAME of ISA's programs onto SPIR-V (see the header); COMBINE, the most
    modifiers one variant sets at once, or the sets of them it plans together (GUEST-FRONT), a variable
@@ -459,6 +461,8 @@
            (corner-slots 0 :type u32) (tex-corner-mask 0 :type u32) (tex-corner-unfit 0 :type u32)
            (tex-word (make-array 20 :element-type '(unsigned-byte 32) :initial-element #xFFFFFFFF)
             :type (simple-array (unsigned-byte 32) (20)))
+           (tex-bindless (make-array 20 :element-type '(unsigned-byte 64) :initial-element 0)
+            :type (simple-array (unsigned-byte 64) (20)))
            ;; the last texture operation of the block being written: its key (what, dim, mode, flags, unit, the
            ;; six operand ids) and its vec4's id, so that its four components are one operation
            (tex-key (make-array 11 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -763,9 +767,32 @@
              (dotimes (k n)
                (when (= (aref (,(s "TEX-WORD") x) k) i) (return-from ,(s "HANDLE-UNIT") (+ (,(s "UNIT-BASE") x) k 1)))
                (when (= (aref (,(s "TEX-WORD") x) k) #xFFFFFFFF)
-                 (setf (aref (,(s "TEX-WORD") x) k) i)
+                 (setf (aref (,(s "TEX-WORD") x) k) i
+                       (aref (,(s "TEX-BINDLESS") x) k) 0)
                  (return-from ,(s "HANDLE-UNIT") (+ (,(s "UNIT-BASE") x) k 1))))
              (,(s "FAIL") x ,+spvxl-why-texture+)))
+
+         (defun ,(s "HANDLE-REG-UNIT") (x r)
+           "the texture unit of a bindless handle in GPR R (via TRACK-HANDLE) -> the unit + 1, 0 when
+            unresolved or the stage's units are all taken (refused)"
+           (declare (type ,(s "XL") x) (type u32 r) (ignorable r))
+           ,(if track-handle
+                `(let ((tag (,track-handle (,(s "CODE") x) (,(s "I-BLOCK") x) (,(s "B-START") x)
+                                           (,(s "B-END") x) (,(s "I-TERM") x) (,(s "I-A") x)
+                                           (,(s "EXITB") x) (,(s "PC") x) r)))
+                   (declare (type (unsigned-byte 64) tag))
+                   (when (= tag 0) (return-from ,(s "HANDLE-REG-UNIT") (,(s "FAIL") x ,+spvxl-why-texture+)))
+                   (let ((n (min (,(s "UNIT-COUNT") x) 20)))
+                     (dotimes (k n)
+                       (when (and (= (aref (,(s "TEX-WORD") x) k) #xFFFFFFFE)
+                                  (= (aref (,(s "TEX-BINDLESS") x) k) tag))
+                         (return-from ,(s "HANDLE-REG-UNIT") (+ (,(s "UNIT-BASE") x) k 1)))
+                       (when (= (aref (,(s "TEX-WORD") x) k) #xFFFFFFFF)
+                         (setf (aref (,(s "TEX-WORD") x) k) #xFFFFFFFE
+                               (aref (,(s "TEX-BINDLESS") x) k) tag)
+                         (return-from ,(s "HANDLE-REG-UNIT") (+ (,(s "UNIT-BASE") x) k 1))))
+                     (,(s "FAIL") x ,+spvxl-why-texture+)))
+                `(,(s "FAIL") x ,+spvxl-why-texture+)))
 
          (defun ,(s "TEX") (x what dim mode flags k u a b c d e)
            "component K's bits of the texture operation WHAT (0 a sample: MODE the level's kind; 1 a fetch; 2 a
@@ -990,7 +1017,9 @@
                    (,(s "P-UNI") x) 0 (,(s "BANK-PTR") x) 0 (,(s "BUF") x) 0 (,(s "GID") x) 0
                    (,(s "BANK-MASK") x) 0 (,(s "SBUF") x) 0)
              (dotimes (i ,out-count) (setf (aref (,(s "OUTS") x) i) 0))
-             (dotimes (i 20) (setf (aref (,(s "TEX-WORD") x) i) #xFFFFFFFF))
+             (dotimes (i 20)
+               (setf (aref (,(s "TEX-WORD") x) i) #xFFFFFFFF
+                     (aref (,(s "TEX-BINDLESS") x) i) 0))
              (setf (,(s "TEX-USED") x) 0 (,(s "TEX-ID") x) 0
                    (,(s "TEX-CORNER-MASK") x) 0 (,(s "TEX-CORNER-UNFIT") x) 0)
              (dotimes (i ,gcount) (setf (aref (,(s "GPR") x) i) 0))

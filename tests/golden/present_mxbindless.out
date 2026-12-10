@@ -1,0 +1,8 @@
+maxwell: a compare function 0x0000 is no value the class header names: using always
+maxwell draws 4
+drawn 4
+unshaded 0
+mov.c tex.b (8,16) C08040FF
+lop.c tex.b (24,16) 102030FF
+ldc tld.b (40,16) 332211FF
+updated cbuf (56,16) 665544FF

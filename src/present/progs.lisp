@@ -48,8 +48,9 @@
   (mask (make-array 512 :element-type 'u64 :initial-element 0) :type (simple-array u64 (512)))
   (extra (make-array 512 :element-type 'u64 :initial-element 0) :type (simple-array u64 (512)))  ; the machine's
   (corner (make-array 512 :element-type 'u32 :initial-element 0) :type (simple-array u32 (512))) ; FS tex_corner_mask
-  ;; 20 words an entry: its texture units (the machine's words)
+  ;; 20 words an entry: its texture units (the machine's words, and optional bindless descriptor tags)
   (units (make-array 10240 :element-type 'u32 :initial-element #xFFFFFFFF) :type (simple-array u32 (10240)))
+  (unit-bindless (make-array 10240 :element-type 'u64 :initial-element 0) :type (simple-array u64 (10240)))
   (count 0 :type u32) (next 0 :type u32)
   (hits 0 :type u32) (made 0 :type u32) (failed 0 :type u32) (written 0 :type u32) (evicted 0 :type u32)
   (last (make-array 6 :element-type 'u32 :initial-element 512) :type (simple-array u32 (6)))
@@ -106,7 +107,9 @@
           (aref (pgc-hash c) i) hash (aref (pgc-start c) i) start (aref (pgc-bytes c) i) bytes
           (aref (pgc-serial c) i) (texcache-range-now start bytes) (aref (pgc-handle c) i) handle (aref (pgc-mask c) i) mask
           (aref (pgc-extra c) i) extra (aref (pgc-corner c) i) 0)
-    (dotimes (u 20) (setf (aref (pgc-units c) (+ (* 20 i) u)) #xFFFFFFFF))
+    (dotimes (u 20)
+      (setf (aref (pgc-units c) (+ (* 20 i) u)) #xFFFFFFFF
+            (aref (pgc-unit-bindless c) (+ (* 20 i) u)) 0))
     (dotimes (s 6)
       (when (= (aref (pgc-last c) s) i) (setf (aref (pgc-last c) s) (+progs-entries+))))
     (when (< stage 6) (setf (aref (pgc-last c) stage) i))
@@ -131,6 +134,11 @@
 (defun progs-set-unit (i u word)
   (declare (type u32 i u word))
   (setf (aref (pgc-units *progs*) (+ (* 20 i) u)) word)
+  nil)
+(defun progs-unit-bindless (i u) (declare (type u32 i u)) (aref (pgc-unit-bindless *progs*) (+ (* 20 i) u)))
+(defun progs-set-unit-bindless (i u tag)
+  (declare (type u32 i u) (type u64 tag))
+  (setf (aref (pgc-unit-bindless *progs*) (+ (* 20 i) u)) tag)
   nil)
 
 (defun progs-say ()

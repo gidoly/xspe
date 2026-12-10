@@ -111,9 +111,9 @@
      (when (logbitp 3 mask) (set-reg gpr r ,c3))))
 
 ;;; one sample's four components, bound to C0 .. C3 around BODY (a depth compare's w is 1.0, the header)
-(defmacro with-sample ((dim lod-kind flags x y z ref lod) &body body)
+(defmacro with-sample-handle ((handle dim lod-kind flags x y z ref lod) &body body)
   (let ((dim (tex-code 'shade-dim dim)) (lod-kind (tex-code 'shade-lod lod-kind)))
-    `(let* ((h (tex-handle)) (tx ,x) (ty ,y) (tz ,z) (tr ,ref) (tl ,lod)
+    `(let* ((h ,handle) (tx ,x) (ty ,y) (tz ,z) (tr ,ref) (tl ,lod)
             (c0 (shade-tex-sample 0 h ,dim ,lod-kind ,flags tx ty tz tr tl))
             (c1 (shade-tex-sample 1 h ,dim ,lod-kind ,flags tx ty tz tr tl))
             (c2 (shade-tex-sample 2 h ,dim ,lod-kind ,flags tx ty tz tr tl))
@@ -123,15 +123,21 @@
        (declare (type (unsigned-byte 32) h tx ty tz tr tl c0 c1 c2 c3))
        ,@body)))
 
-(defmacro with-fetch ((dim flags x y z lod) &body body)
+(defmacro with-sample ((dim lod-kind flags x y z ref lod) &body body)
+  `(with-sample-handle ((tex-handle) ,dim ,lod-kind ,flags ,x ,y ,z ,ref ,lod) ,@body))
+
+(defmacro with-fetch-handle ((handle dim flags x y z lod) &body body)
   (let ((dim (tex-code 'shade-dim dim)))
-    `(let* ((h (tex-handle)) (tx ,x) (ty ,y) (tz ,z) (tl ,lod)
+    `(let* ((h ,handle) (tx ,x) (ty ,y) (tz ,z) (tl ,lod)
             (c0 (shade-tex-fetch 0 h ,dim ,flags tx ty tz tl))
             (c1 (shade-tex-fetch 1 h ,dim ,flags tx ty tz tl))
             (c2 (shade-tex-fetch 2 h ,dim ,flags tx ty tz tl))
             (c3 (shade-tex-fetch 3 h ,dim ,flags tx ty tz tl)))
        (declare (type (unsigned-byte 32) h tx ty tz tl c0 c1 c2 c3))
        ,@body)))
+
+(defmacro with-fetch ((dim flags x y z lod) &body body)
+  `(with-fetch-handle ((tex-handle) ,dim ,flags ,x ,y ,z ,lod) ,@body))
 
 ;;; ---- TEXS ([SCARLETNX] execute_TEXS) --------------------------------------------
 (defmacro texs-form (dim lod-kind flags x y z ref lod)
@@ -198,64 +204,76 @@
              (2 (tld4s-comp 2))
              (t (tld4s-comp 3))))))
 
-;;; ---- TEX ([SCARLETNX] execute_TEX) ----------------------------------------------
-;;; the coordinates from register A (DIMS of them), the level or bias (L 1) and then the reference (DC) from Rb
-(defmacro tex-form (dim dims lod-kind l flags a)
-  `(let ((m0 (reg gpr rb)) (m1 (reg gpr (tex-reg rb 1))))
+;;; ---- TEX, TEX.B ([SCARLETNX] execute_TEX) ---------------------------------------
+;;; the coordinates from register A (DIMS of them), the level or bias (L 1) and then the reference (DC) from
+;;; Rb (or Rb + 1 when bindless, since Rb holds the handle)
+(defmacro tex-form (handle rb-off dim dims lod-kind l flags a)
+  `(let ((m0 (reg gpr ,(if (= rb-off 0) 'rb `(tex-reg rb ,rb-off))))
+         (m1 (reg gpr (tex-reg rb ,(+ rb-off 1)))))
      (declare (type (unsigned-byte 32) m0 m1) (ignorable m0 m1))
-     (with-sample (,dim ,lod-kind ,flags (reg gpr ,a)
-                        ,(if (>= dims 2) `(reg gpr (tex-reg ,a 1)) 0)
-                        ,(cond ((>= dims 3) `(reg gpr (tex-reg ,a 2)))
-                               ((logtest flags 4) '(tex-layer ra))
-                               (t 0))
-                        ,(if (logtest flags 2) (if (= l 1) 'm1 'm0) 0)
-                        ,(if (= l 1) 'm0 0))
+     (with-sample-handle (,handle ,dim ,lod-kind ,flags (reg gpr ,a)
+                                  ,(if (>= dims 2) `(reg gpr (tex-reg ,a 1)) 0)
+                                  ,(cond ((>= dims 3) `(reg gpr (tex-reg ,a 2)))
+                                         ((logtest flags 4) '(tex-layer ra))
+                                         (t 0))
+                                  ,(if (logtest flags 2) (if (= l 1) 'm1 'm0) 0)
+                                  ,(if (= l 1) 'm0 0))
        (tex-mask-write c0 c1 c2 c3))))
 
 ;;; TEX's forms for one level mode: a dimension and the array and depth compare bits
-(defmacro tex-forms (lod-kind l)
+(defmacro tex-forms (handle rb-off lod-kind l)
   `(case (logior (ash ttype 2) (ash array 1) dc)
-     (#b0000 (tex-form dim-1d 1 ,lod-kind ,l 0 ra))
-     (#b0001 (tex-form dim-1d 1 ,lod-kind ,l 2 ra))
-     (#b0100 (tex-form dim-2d 2 ,lod-kind ,l 0 ra))
-     (#b0101 (tex-form dim-2d 2 ,lod-kind ,l 2 ra))
-     (#b0110 (tex-form dim-2d 2 ,lod-kind ,l 4 (tex-reg ra 1)))
-     (#b0111 (tex-form dim-2d 2 ,lod-kind ,l 6 (tex-reg ra 1)))
-     (#b1000 (tex-form dim-3d 3 ,lod-kind ,l 0 ra))
-     (#b1100 (tex-form dim-cube 3 ,lod-kind ,l 0 ra))
-     (#b1101 (tex-form dim-cube 3 ,lod-kind ,l 2 ra))
+     (#b0000 (tex-form ,handle ,rb-off dim-1d 1 ,lod-kind ,l 0 ra))
+     (#b0001 (tex-form ,handle ,rb-off dim-1d 1 ,lod-kind ,l 2 ra))
+     (#b0100 (tex-form ,handle ,rb-off dim-2d 2 ,lod-kind ,l 0 ra))
+     (#b0101 (tex-form ,handle ,rb-off dim-2d 2 ,lod-kind ,l 2 ra))
+     (#b0110 (tex-form ,handle ,rb-off dim-2d 2 ,lod-kind ,l 4 (tex-reg ra 1)))
+     (#b0111 (tex-form ,handle ,rb-off dim-2d 2 ,lod-kind ,l 6 (tex-reg ra 1)))
+     (#b1000 (tex-form ,handle ,rb-off dim-3d 3 ,lod-kind ,l 0 ra))
+     (#b1100 (tex-form ,handle ,rb-off dim-cube 3 ,lod-kind ,l 0 ra))
+     (#b1101 (tex-form ,handle ,rb-off dim-cube 3 ,lod-kind ,l 2 ra))
      ;; a 1D array, a cube array (its layer and three coordinates) and the 3D forms with an array or a compare
+     (t (raise :not-described))))
+
+(defmacro tex-body (handle rb-off)
+  `(case lod
+     (0 (tex-forms ,handle ,rb-off implicit 0))
+     (1 (tex-forms ,handle ,rb-off explicit 0))
+     (2 (tex-forms ,handle ,rb-off bias 1))
+     (3 (tex-forms ,handle ,rb-off explicit 1))
+     ;; LBA and LLA: a level clamp
      (t (raise :not-described))))
 
 (defsm53 tex (:doc "TEX: a texture sample, the components of its mask to Rd ...")
   (cond ((= aoffi 1) (raise :not-described))
-        (t (case lod
-             (0 (tex-forms implicit 0))
-             (1 (tex-forms explicit 0))
-             (2 (tex-forms bias 1))
-             (3 (tex-forms explicit 1))
-             ;; LBA and LLA: a level clamp
-             (t (raise :not-described))))))
+        (t (tex-body (tex-handle) 0))))
 
-;;; ---- TLD ([SCARLETNX] execute_TLD) ----------------------------------------------
-(defmacro tld-form (dim dims)
-  `(with-fetch (,dim 0 (reg gpr ra)
-                     ,(if (>= dims 2) '(reg gpr (tex-reg ra 1)) 0)
-                     ,(if (>= dims 3) '(reg gpr (tex-reg ra 2)) 0)
-                     (if (= lod 1) (reg gpr rb) 0))
+(defsm53 tex-b (:doc "TEX.B: a bindless texture sample by a handle in Rb, the components of its mask to Rd ...")
+  (cond ((or (= aoffi 1) (= lc 1)) (raise :not-described))
+        (t (tex-body (reg gpr rb) 1))))
+
+;;; ---- TLD, TLD.B ([SCARLETNX] execute_TLD) ---------------------------------------
+(defmacro tld-form (handle rb-off dim dims)
+  `(with-fetch-handle (,handle ,dim 0 (reg gpr ra)
+                               ,(if (>= dims 2) '(reg gpr (tex-reg ra 1)) 0)
+                               ,(if (>= dims 3) '(reg gpr (tex-reg ra 2)) 0)
+                               (if (= lod 1) (reg gpr ,(if (= rb-off 0) 'rb `(tex-reg rb ,rb-off))) 0))
      (tex-mask-write c0 c1 c2 c3)))
+
+(defmacro tld-body (handle rb-off)
+  `(case ttype
+     (0 (tld-form ,handle ,rb-off dim-1d 1))
+     (1 (tld-form ,handle ,rb-off dim-2d 2))
+     (2 (tld-form ,handle ,rb-off dim-3d 3))
+     (t (raise :not-described))))
 
 (defsm53 tld (:doc "TLD: a texel fetch, the components of its mask to Rd ...")
   (cond ((or (= aoffi 1) (= ms 1) (= array 1)) (raise :not-described))
-        (t (case ttype
-             (0 (tld-form dim-1d 1))
-             (1 (tld-form dim-2d 2))
-             (2 (tld-form dim-3d 3))
-             (t (raise :not-described))))))
+        (t (tld-body (tex-handle) 0))))
 
-;;; the bindless forms: the handle in a register (later)
-(defsm53 tex-b (:doc "TEX.B: a sample by a handle in a register, not described yet") (raise :not-described))
-(defsm53 tld-b (:doc "TLD.B: a fetch by a handle in a register, not described yet") (raise :not-described))
+(defsm53 tld-b (:doc "TLD.B: a bindless texel fetch by a handle in Rb, the components of its mask to Rd ...")
+  (cond ((or (= aoffi 1) (= ms 1) (= array 1)) (raise :not-described))
+        (t (tld-body (reg gpr rb) 1))))
 
 ;;; ---- TXQ ([SCARLETNX] execute_TXQ, shader_tex_txq) ------------------------------
 ;;; HYPOTHESIS: derived from [SCARLETNX] sm53_tex.sail (query=1 only; unverified against GM20B hardware capture).

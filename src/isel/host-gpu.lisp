@@ -51,10 +51,12 @@
       ;; a float: what a uint leaf is, read as a float (OpBitcast of the
       ;; register's uint; a constant's bits as a float constant)
       (:f32 (gpu-scalar-leaf-p expr :u32 leaves))
-      ;; a texture's handle: a word of a register file at an index known when the instruction is
-      ;; translated (SM53's bound handles); which texture it is, is the translator's (spvxl.lisp)
-      (:handle (and (consp expr) (eq (car expr) :rf) (= (length expr) 3)
-                    (or (integerp (third expr)) (and *static-p* (funcall *static-p* (third expr))))))
+      ;; a texture's handle: a word of a register file (bound) or a GPR (bindless) at an index known
+      ;; when the instruction is translated; which texture it is, is the translator's (spvxl.lisp)
+      (:handle (or (and (consp expr) (eq (car expr) :rf) (= (length expr) 3)
+                        (or (integerp (third expr)) (and *static-p* (funcall *static-p* (third expr)))))
+                   (and (consp expr) (eq (car expr) :reg) (= (length expr) 2)
+                        (or (integerp (second expr)) (and *static-p* (funcall *static-p* (second expr)))))))
       (t nil)))
 
   (defun gpu-scalar-array-word-p (expr)

@@ -568,6 +568,13 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             # the bank's colour and draw 3's varying converted; draw 5's texel comes through exact
             -DUNORM_TOL=1 "-DUNORM_LINES=^(corner|middle) " -P ${present_t}/gpu.cmake)
     set_tests_properties(present_mxdraw PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # bindless SM53 textures (TEX.B via MOV.C / LOP.C OR pair / updated cbuf, TLD.B via LDC)
+    add_test(NAME present_mxbindless
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${present_mx_lisp};${present_t}/mxbindless.lisp" -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_mxbindless.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxbindless -DVALIDATE=ON -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_mxbindless PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # the block linear detile shader, written from mx-bl-offset, against the CPU walk of mx-bl-offset (mxdetile.lisp)
     add_test(NAME present_mxdetile
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
