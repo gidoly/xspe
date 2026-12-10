@@ -134,8 +134,15 @@
               (t -1))))))
 
   (defvar *gpuxl-slots* nil "the slots of the translator being made: ((slot . width) ...)")
+  (defvar *gpuxl-ufiles* nil "the uniform multi-register files of the translator being made: ((name count zero base) ...)")
   (defvar *gpuxl-arrays* nil "the arrays it declares (:ARRAYS)")
   (defvar *gpuxl-io* nil "its interface files (:IO): (:in FILE :out FILE)")
+
+  (defun gpuxl-ufile-entry (f)
+    (find (symbol-name f) *gpuxl-ufiles* :key (lambda (x) (symbol-name (first x))) :test #'string=))
+
+  (defun gpuxl-ufile-index (f)
+    (position (symbol-name f) *gpuxl-ufiles* :key (lambda (x) (symbol-name (first x))) :test #'string=))
 
   (defun gpuxl-io-file-p (f dir)
     "is F (a file's name, any package) the interface file of direction DIR (:in, :out)?"
@@ -301,6 +308,13 @@
                               (push `(when (= ,r 0) (,(gpuxl-sym name "FAIL") x ,+gpuxl-why-plan+)) checks)
                               (push `(,(gpuxl-sym name "SLOT-STORE") x ,(gpuxl-slot-index name (second target)) ,r)
                                     stores))
+                             ((and (eq (car target) :rf) (cddr target) (gpuxl-ufile-entry (second target))
+                                   (not (mentions-p (third target) '(:reg :rf :slot))))
+                              (push r live)
+                              (push `(when (= ,r 0) (,(gpuxl-sym name "FAIL") x ,+gpuxl-why-plan+)) checks)
+                              (push `(,(gpuxl-sym name "UF-STORE") x ,(gpuxl-ufile-index (second target))
+                                      (wrap 32 ,(third target)) ,r)
+                                    stores))
                              ((and (eq (car target) :rf) (cddr target) (gpuxl-io-file-p (second target) :out)
                                    (not (mentions-p (third target) '(:reg :rf :slot))))
                               (push r live)
@@ -314,12 +328,12 @@
                            0)
                          (reverse hints)))))))
 
-  (defun gpuxl-insn-emitter (name fn insn variants end npc arrays why)
+  (defun gpuxl-insn-emitter (name fn insn variants end npc arrays why &optional (width 64))
     "(FN x word pc) for INSN's VARIANTS: the first whose field tests hold
      writes its plans; none -> refused, WHY the reason"
     (let ((fields (insn-fields insn)))
       `(defun ,fn (x word pc)
-         (declare (type ,(gpuxl-sym name "XL") x) (type (unsigned-byte 64) word) (type u64 pc)
+         (declare (type ,(gpuxl-sym name "XL") x) (type (unsigned-byte ,width) word) (type u64 pc)
                   (ignorable word pc))
          (let (,@(gpuxl-bindings name)
                ,@(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) word))) fields))
@@ -428,7 +442,7 @@
                                         (,(s "ARG") x e) (,(s "ARG") x f)))))))))))
           nil))))
 
-  (defun gpuxl-guard-forms (name guard-plan arrays)
+  (defun gpuxl-guard-forms (name guard-plan arrays &optional (width 64))
     "NAME-GUARD-STATIC (the guard's value when the word's fields decide it; -1: read at run time, -2: no
      plan) and NAME-GUARD-EMIT (its id), from the guard's plan; with no guard, 1 and nothing"
     (flet ((s (suffix) (gpuxl-sym name suffix)))
@@ -436,7 +450,7 @@
           (multiple-value-bind (steps roots) (gpuxl-dag (list (cons guard-plan :u32)))
             (let ((tests (gpuxl-static-tests steps)))
               `((defun ,(s "GUARD-STATIC") (word)
-                  (declare (type (unsigned-byte 64) word) (ignorable word))
+                  (declare (type (unsigned-byte ,width) word) (ignorable word))
                   (let* (,@(loop for test in tests for k from 0
                                  collect `(,(intern (format nil "T~D" k) :isel) (if ,test 1 0))))
                     (declare (ignorable ,@(loop for k below (length tests)
@@ -445,9 +459,9 @@
                                    collect (cons test `(= ,(intern (format nil "T~D" k) :isel) 1)))
                              (gpuxl-static-value steps (first roots)) :test #'equal)))
                 (defun ,(s "GUARD-EMIT") (x word)
-                  (declare (type ,(s "XL") x) (type (unsigned-byte 64) word) (ignorable word))
+                  (declare (type ,(s "XL") x) (type (unsigned-byte ,width) word) (ignorable word))
                   (let (,@(gpuxl-bindings name))
                     (declare ,@(gpuxl-hook :declare) (ignorable ,@(gpuxl-hook :bound)))
                     ,(gpuxl-block name steps (remove :none roots) arrays (list (first roots))))))))
-          `((defun ,(s "GUARD-STATIC") (word) (declare (type (unsigned-byte 64) word) (ignore word)) 1)
+          `((defun ,(s "GUARD-STATIC") (word) (declare (type (unsigned-byte ,width) word) (ignore word)) 1)
             (defun ,(s "GUARD-EMIT") (x word) (declare (ignore x word)) 0))))))

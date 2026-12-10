@@ -1,0 +1,87 @@
+;;;; sm86spv.lisp - SM86 integer, uniform and float instructions on SPIR-V's scalar tiles (isel_sm86spv).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Each plan is solved automatically by the generic front (src/isel/front.lisp)
+;;;; against SPIR-V's scalar tiles (src/isel/spv.lisp), verified on random samples,
+;;;; and proved by SAT where supported.
+(in-package :isel)
+
+(defparameter *isa* 'isa.sm86::sm86)
+(defparameter *host* (isel-host :spv-scalar))
+
+;; 1. Integer, predicate and uniform instructions on :spv-scalar (representative forms; sm86xl covers the rest)
+(defparameter *int-names*
+  '(isa.sm86::iadd3-rr isa.sm86::iadd3-ri isa.sm86::iadd3-ur isa.sm86::iadd3-ru
+    isa.sm86::uiadd3-rr
+    isa.sm86::imad-rr isa.sm86::imad-ur isa.sm86::imad-ru
+    isa.sm86::uimad-rr
+    isa.sm86::imad-wide-rr isa.sm86::imad-hi-rr isa.sm86::uimad-hi-rr
+    isa.sm86::imnmx-rr isa.sm86::imnmx-ur isa.sm86::uimnmx-rr
+    isa.sm86::sel-rr isa.sm86::sel-ur isa.sm86::usel-rr
+    isa.sm86::flo-rr isa.sm86::uflo-rr
+    isa.sm86::popc-rr isa.sm86::upopc-rr
+    isa.sm86::brev-rr isa.sm86::ubrev-rr
+    isa.sm86::iabs-rr isa.sm86::iabs-ur
+    isa.sm86::sgxt-rr
+    isa.sm86::mov-rr isa.sm86::mov-ir isa.sm86::mov-ur isa.sm86::umov-ir isa.sm86::umov-ur
+    isa.sm86::lea-rr isa.sm86::lea-ur isa.sm86::ulea-rr
+    isa.sm86::lop3-rr isa.sm86::lop3-ur isa.sm86::ulop3-rr
+    isa.sm86::shf-rr isa.sm86::shf-ri isa.sm86::shf-ur isa.sm86::ushf-rr
+    isa.sm86::prmt-rr isa.sm86::prmt-ur
+    isa.sm86::isetp-rr isa.sm86::isetp-ur isa.sm86::uisetp-rr
+    isa.sm86::plop3 isa.sm86::uplop3
+    isa.sm86::p2r-ir isa.sm86::r2p-ir
+    isa.sm86::cs2r isa.sm86::r2ur))
+
+(defparameter *tilings* (guest-search *isa* *host* :names *int-names*))
+
+(with-isel-host (*host*)
+  (let ((*print-pretty* nil) (*prove-isa* *isa*))
+    (dolist (x *tilings*)
+      (let ((ok 0) (n 0))
+        (dolist (v (cdr x))
+          (multiple-value-bind (o m) (verify-guest-variant *isa* *host* (first x) v 8)
+            (incf ok o) (incf n m)))
+        (format t "~(~A~): ~D plans, verified ~D/~D~%" (first x) (length (cdr x)) ok n)))))
+
+(let ((rows (prove-guest-tilings *isa* *host* *tilings*)) (counts nil))
+  (dolist (row rows)
+    (destructuring-bind (name r us) row
+      (declare (ignore us))
+      (let ((why (and (eq (car r) :unsupported) (stringp (second r))
+                      (subseq (second r) 0 (or (position #\: (second r)) (length (second r)))))))
+        (format t "~(~A~): ~(~A~)~@[ (~A)~]~%" name (car r) why)
+        (incf (getf counts (car r) 0)))))
+  (format t "sm86 int on spv: ~D coverings~{, ~(~A~) ~D~}~%" (length rows) counts))
+
+;; 2. Float instructions across SPIR-V float hosts (representative forms; sm86xl covers the rest)
+(dolist (spec '((:spv-float
+                 (isa.sm86::fadd-rr isa.sm86::fadd-ur isa.sm86::fmul-rr
+                  isa.sm86::fmnmx-rr isa.sm86::fset-rr isa.sm86::fsetp-rr isa.sm86::fsel-rr
+                  isa.sm86::f2i-rr isa.sm86::i2f-rr isa.sm86::frnd-rr))
+                (:spv-float-flush
+                 (isa.sm86::fadd-rr isa.sm86::fmul-rr))
+                (:spv-float-any
+                 (isa.sm86::ffma-rr isa.sm86::fmnmx-rr isa.sm86::mufu-rr))))
+  (destructuring-bind (h names) spec
+    (let* ((host (isel-host h))
+           (tilings (guest-search *isa* host :names names))
+           (*prove-fdir32* t))
+      (format t "== ~(~S~)~%" h)
+      (with-isel-host (host)
+        (let ((*print-pretty* nil) (*prove-isa* *isa*))
+          (dolist (x tilings)
+            (let ((ok 0) (n 0))
+              (dolist (v (cdr x))
+                (multiple-value-bind (o m) (verify-guest-variant *isa* host (first x) v 8)
+                  (incf ok o) (incf n m)))
+              (format t "~(~A~): ~D plans, verified ~D/~D~%" (first x) (length (cdr x)) ok n)))))
+      (let ((proved 0) (unsupported 0) (other 0))
+        (dolist (row (prove-guest-tilings *isa* host tilings))
+          (case (car (second row))
+            (:proved (incf proved))
+            (:unsupported (incf unsupported))
+            (t (incf other))))
+        (format t "~(~S~) proofs: proved ~D, unsupported ~D, not proved ~D~%" h proved unsupported other))
+      (format t "~(~S~) no plan:~{ ~(~A~)~}~%" h
+              (sort (mapcar #'car (remove-if (lambda (x) (some #'third (cdr x))) tilings)) #'string<)))))

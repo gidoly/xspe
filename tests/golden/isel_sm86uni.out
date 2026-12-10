@@ -33,9 +33,9 @@ r2ur: 1 writes, not the same in each lane
     target uniform, value a lane's
 iadd3-ur: 2 writes, not the same in each lane
   (:gpr isa.sm86::rd)
-    target a lane's, value a lane's, its uniform operand (:rf ugpr (wrap 6 isa.sm86::ub))
+    target a lane's, value a lane's, its uniform operand (:rf ugpr isa.sm86::ub)
   (:slot pr 8)
-    target a lane's, value a lane's, its uniform operand (:rf ugpr (wrap 6 isa.sm86::ub))
+    target a lane's, value a lane's, its uniform operand (:rf ugpr isa.sm86::ub)
 iadd3-rr: 2 writes, not the same in each lane
   (:gpr isa.sm86::rd)
     target a lane's, value a lane's

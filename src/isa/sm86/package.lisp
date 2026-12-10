@@ -8,12 +8,12 @@
     #:sm86 #:make-sm86 #:sm86-p #:copy-sm86 #:sm86-r #:sm86-pr #:sm86-local #:sm86-lane #:+warp+
     #:sm86-warp #:make-sm86-warp #:sm86-warp-lanes #:sm86-warp-mask #:sm86-warp-pc #:sm86-warp-exc
     #:*sm86-ur* #:*sm86-up* #:*sm86-cb* #:*sm86-shared*
-    #:sm86-pc #:sm86-npc #:sm86-exc #:sm86-ain #:sm86-aout #:sm86-sv
+    #:sm86-pc #:sm86-npc #:sm86-done #:sm86-killed #:sm86-exc #:sm86-ain #:sm86-aout #:sm86-sv
     #:+exc-none+ #:+exc-illegal+ #:+exc-refused+ #:+attr-words+
     ;; the encodings (defsm.lisp, gen/enc.lisp)
     #:defsm86enc #:defsm86 #:sm86-encoding #:sm86-encodings #:defsm86-alu #:*sm86-uniform-guarded*
     ;; the guest role (exec.lisp)
-    #:sm86-execute #:sm86-decode #:sm86-lane-step #:sm86-warp-step
+    #:sm86-execute #:sm86-decode #:sm86-lane-step #:sm86-warp-start #:sm86-warp-step #:sm86-warp-run
     ;; the assembler (asm.lisp)
     #:sm86-assemble #:sm86-program #:sm86-disassemble
     ;; scheduling cost model (cost/sm86.lisp, cost.lisp)

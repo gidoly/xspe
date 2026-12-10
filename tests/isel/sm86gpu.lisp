@@ -1,0 +1,166 @@
+;;;; sm86gpu.lisp - differential GPU tests: SM86 programs through the interpreter and through SPIR-V (isel_sm86spv_gpu).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Each invocation has 256 words in the harness buffer:
+;;;;   0..60    R0..R60
+;;;;   61..124  UR0..UR63 (UR63 zero)
+;;;;   125..127 PR, UPR, KILLED
+;;;; and outputs in words 128..255. Uniform inputs are shared across a warp's lanes.
+
+(in-package :isel)
+
+(defvar *x86g-dir* (if (boundp '*rsxgpu-dir*) (symbol-value '*rsxgpu-dir*) (symbol-value '*usseval-dir*)))
+(defvar *x86g-seed* 20261210)
+(defun x86g-rnd (bits)
+  (let ((r 0))
+    (loop for i below (ceiling bits 31)
+          do (setq *x86g-seed* (mod (+ (* *x86g-seed* 1103515245) 12345) 2147483648)
+                   r (logior (ash r 31) *x86g-seed*)))
+    (ldb (byte bits 0) r)))
+
+(defconstant +x86g-n+ 64)
+(defconstant +x86g-bank-words+ 4096)
+(defvar *x86g-x* (make-sm86xl-xl))
+(defvar *x86g-xa* (make-sm86xla-xl))
+(defvar *x86g-xf* (make-sm86xlf-xl))
+(defvar *x86g-ldc* (make-sm86io-xl))
+(defvar *x86g-warp* (isa.sm86::make-sm86-warp))
+(defvar *x86g-cases* nil)
+
+(defun x86g-write (name ext words)
+  (with-open-file (f (format nil "~A/~A.~A" *x86g-dir* name ext) :direction :output
+                                                                :element-type '(unsigned-byte 8) :if-exists :supersede)
+    (map nil (lambda (w) (dotimes (b 4) (write-byte (ldb (byte 8 (* 8 b)) w) f))) words)))
+
+(defun x86g-inputs ()
+  "64 invocations' input words (two warps): R0..R60 random per lane, UR0..UR63 and UPR uniform per warp, PR random with PT"
+  (let ((out nil))
+    (dotimes (warp (/ +x86g-n+ 32))
+      (let ((urs (append (loop for u below 63 collect (if (< (x86g-rnd 3) 2) (x86g-rnd 6) (x86g-rnd 32))) (list 0)))
+            (upr (logior #x80 (x86g-rnd 7))))
+        (dotimes (lane 32)
+          (push (append (loop for r below 61 collect (if (< (x86g-rnd 3) 2) (x86g-rnd 6) (x86g-rnd 32)))
+                        urs
+                        (list (logior #x80 (x86g-rnd 7)) upr 0))
+                out))))
+    (nreverse out)))
+
+(defun x86g-run (words inputs)
+  "run WORDS on the SM86 interpreter for each of INPUTS -> 128 output words each"
+  (let ((code #x10000) (out nil) (w *x86g-warp*))
+    (loop for word in words for i from 0
+          do (with-isa (isa.sm86::sm86) (set-mem 128 (+ code (* 16 i)) word)))
+    (loop for base from 0 below +x86g-n+ by 32
+          do (let ((in0 (nth base inputs)))
+               (dotimes (u 64) (setf (aref isa.sm86:*sm86-ur* u) (if (< u 63) (nth (+ 61 u) in0) 0)))
+               (setf isa.sm86:*sm86-up* (nth 126 in0))
+               (dotimes (lane 32)
+                 (let ((cpu (aref (isa.sm86::sm86-warp-lanes w) lane)) (in (nth (+ base lane) inputs)))
+                   (dotimes (r 256) (setf (aref (isa.sm86::sm86-r cpu) r) (if (< r 61) (nth r in) 0)))
+                   (setf (isa.sm86::sm86-pr cpu) (nth 125 in))))
+               (isa.sm86::sm86-warp-start w #xFFFFFFFF code)
+               (isa.sm86::sm86-warp-run w 10000)
+               (dotimes (lane 32)
+                 (let ((cpu (aref (isa.sm86::sm86-warp-lanes w) lane)))
+                   (unless (and (= (isa.sm86::sm86-warp-exc w) 0) (= (isa.sm86::sm86-done cpu) 1))
+                     (error "SM86 interpreter stopped: exc ~D, lane ~D done ~D"
+                            (isa.sm86::sm86-warp-exc w) lane (isa.sm86::sm86-done cpu)))
+                   (push (append (loop for r below 61 collect (aref (isa.sm86::sm86-r cpu) r))
+                                 (loop for u below 64 collect (aref isa.sm86:*sm86-ur* u))
+                                 (list (isa.sm86::sm86-pr cpu) isa.sm86:*sm86-up* (isa.sm86::sm86-killed cpu)))
+                         out)))))
+    (nreverse out)))
+
+(defun x86g-translate (any n harness)
+  (case any
+    ((nil)
+      (let ((m (sm86xl-translate *x86g-x* n 0 harness)))
+        (if (= m 0)
+            (values nil (sm86xl-why *x86g-x*) (sm86xl-fail-pc *x86g-x*) (sm86xl-fail-op *x86g-x*))
+            (loop for i below m collect (aref (sm86xl-words *x86g-x*) i)))))
+    (:fma
+      (let ((m (sm86xlf-translate *x86g-xf* n 0 harness)))
+        (if (= m 0)
+            (values nil (sm86xlf-why *x86g-xf*) (sm86xlf-fail-pc *x86g-xf*) (sm86xlf-fail-op *x86g-xf*))
+            (loop for i below m collect (aref (sm86xlf-words *x86g-xf*) i)))))
+    (t
+      (let ((m (sm86xla-translate *x86g-xa* n 0 harness)))
+        (if (= m 0)
+            (values nil (sm86xla-why *x86g-xa*) (sm86xla-fail-pc *x86g-xa*) (sm86xla-fail-op *x86g-xa*))
+            (loop for i below m collect (aref (sm86xla-words *x86g-xa*) i)))))))
+
+(defun x86g-case (name items &optional kind)
+  (let ((words (x86l-program items)) (any (if (eq kind :kil) nil kind)))
+    (loop for word in words for i from 0
+          do (setf (aref (case any ((nil) (sm86xl-code *x86g-x*)) (:fma (sm86xlf-code *x86g-xf*)) (t (sm86xla-code *x86g-xa*)))
+                         i)
+                   word))
+    (multiple-value-bind (out why pc op) (x86g-translate any (length words) 1)
+      (unless out (error "~A: not translated: why ~D at word ~D (op ~D)" name why pc op))
+      (x86g-write name "spv" out)
+      (format t "~A: ~D words~%" name (length out)))
+    (when (boundp '*usseval-dir*)
+      (when (eq kind :kil) (setf (sm86xl-stage *x86g-x*) (gfx-code shade-stage fragment)))
+      (multiple-value-bind (out why) (x86g-translate any (length words) 0)
+        (unless out (error "~A: not translated as stage: why ~D" name why))
+        (x86g-write (concatenate 'string name "-stage") "spv" out))
+      (setf (sm86xl-stage *x86g-x*) (gfx-code shade-stage vertex)))
+    (dotimes (bank 2)
+      (dotimes (i +x86g-bank-words+) (setf (aref isa.sm86:*sm86-cb* (+ (* bank 16384) i)) (x86g-rnd 32)))
+      (x86g-write name (if (= bank 0) "u0" "u1")
+                  (loop for i below +x86g-bank-words+ collect (aref isa.sm86:*sm86-cb* (+ (* bank 16384) i)))))
+    (let* ((inputs (x86g-inputs)) (outputs (x86g-run words inputs)))
+      (x86g-write name "in" (loop for in in inputs append in append (make-list 128 :initial-element 0)))
+      (x86g-write name "want" (loop for in in inputs for o in outputs append in append o)))
+    (push (format nil "~A ~D ~8,'0X -1 0" name +x86g-n+ #xFFFFFFFF) *x86g-cases*)))
+
+(dolist (p (x86l-programs)) (x86g-case (car p) (cdr p)))
+(dolist (p (x86lk-programs)) (x86g-case (car p) (cdr p) :kil))
+(dolist (p (x86la-programs)) (x86g-case (car p) (cdr p) t))
+(dolist (p (x86lf-programs)) (x86g-case (car p) (cdr p) :fma))
+
+(defun x86g-ldc-case (name items)
+  (let ((words (x86l-program items)) (x *x86g-ldc*) (cb isa.sm86:*sm86-cb*))
+    (loop for word in words for i from 0 do (setf (aref (sm86io-code x) i) word))
+    (setf (sm86io-array-base x) 0)
+    (let ((m (sm86io-translate x (length words) 0 1)))
+      (when (= m 0)
+        (error "~A: not translated: why ~D at word ~D (op ~D)" name (sm86io-why x) (sm86io-fail-pc x) (sm86io-fail-op x)))
+      (x86g-write name "spv" (loop for i below m collect (aref (sm86io-words x) i)))
+      (format t "~A: ~D words~%" name m))
+    (dotimes (i (length cb)) (setf (aref cb i) 0))
+    (let ((table nil) (data nil) (next 36))
+      (dotimes (b 18)
+        (let ((size (if (= b 7) 0 (+ 1 (x86g-rnd 12)))))
+          (push next table)
+          (push size table)
+          (dotimes (w size)
+            (let ((v (x86g-rnd 32)))
+              (push v data)
+              (setf (aref cb (+ (* b 16384) w)) v)))
+          (incf next size)))
+      (x86g-write name "st" (append (reverse table) (reverse data))))
+    (x86g-write name "u0" (make-list 4 :initial-element 0))
+    (x86g-write name "u1" (make-list 4 :initial-element 0))
+    (let* ((inputs (x86g-inputs)) (outputs (x86g-run words inputs)))
+      (x86g-write name "in" (loop for in in inputs append in append (make-list 128 :initial-element 0)))
+      (x86g-write name "want" (loop for in in inputs for o in outputs append in append o)))
+    (push (format nil "~A ~D ~8,'0X -1 0" name +x86g-n+ #xFFFFFFFF) *x86g-cases*)))
+
+(dolist (p (x86l-ldc-programs)) (x86g-ldc-case (car p) (cdr p)))
+
+(defvar *x86g-io* (make-sm86io-xl))
+(when (boundp '*usseval-dir*)
+  (dolist (p (x86l-io-programs))
+    (let* ((a (x86l-program (third p))) (x *x86g-io*))
+      (x86l-io-setup x (second p))
+      (loop for word in a for i from 0 do (setf (aref (sm86io-code x) i) word))
+      (let ((m (sm86io-translate x (length a) 0 0)))
+        (when (= m 0)
+          (error "~A: stage not translated: why ~D at word ~D (op ~D)"
+                 (first p) (sm86io-why x) (sm86io-fail-pc x) (sm86io-fail-op x)))
+        (x86g-write (first p) "spv" (loop for i below m collect (aref (sm86io-words x) i)))))))
+
+(with-open-file (f (format nil "~A/cases" *x86g-dir*) :direction :output :if-exists :supersede)
+  (dolist (c (reverse *x86g-cases*)) (format f "~A~%" c)))
+(format t "~D cases written~%" (length *x86g-cases*))

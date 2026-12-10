@@ -1,0 +1,213 @@
+;;;; sm86xl.lisp - SM86 run-time SPIR-V translators for tests (isel_sm86spv_val, isel_sm86spv_gpu).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Generates run-time SPIR-V translators via DEFINE-SPV-TRANSLATOR (src/isel/spvxl.lisp)
+;;;; from SM86's ISA description and SPIR-V scalar/float tiles:
+;;;;   SM86XL   :exact float policy (:spv-float-flush, :spv-float), integer, uniform, flow, kill
+;;;;   SM86XLA  :any-nan float policy (:spv-float-any) for MUFU and unfused FFMA
+;;;;   SM86XLF  fused hosts (:spv-float-flush-fma, :spv-float-fma) for OpFmaKHR FFMA
+;;;;   SM86IO   stage I/O (ain/aout) and storage-table constant banks (ldc, uldc-idx)
+
+(in-package :isel)
+
+(define-spv-translator sm86xl :isa isa.sm86::sm86 :hosts (:spv-float-flush :spv-float)
+  :decode isa.sm86::sm86-decode :guard isa.sm86::sm86-guard
+  :arrays ((isa.sm86::*sm86-cb* :bank-words 16384 :set 1))
+  :names (isa.sm86::exit isa.sm86::bra isa.sm86::kill
+          isa.sm86::nop isa.sm86::depbar isa.sm86::bssy isa.sm86::bsync isa.sm86::break isa.sm86::errbar
+          isa.sm86::mov-rr isa.sm86::mov-ir isa.sm86::mov-cr isa.sm86::mov-ur
+          isa.sm86::umov-ir isa.sm86::umov-ur
+          isa.sm86::iadd3-rr isa.sm86::iadd3-ri isa.sm86::iadd3-ir isa.sm86::iadd3-cr isa.sm86::iadd3-ur isa.sm86::iadd3-ru
+          isa.sm86::uiadd3-rr isa.sm86::uiadd3-ri isa.sm86::uiadd3-ir
+          isa.sm86::imad-rr isa.sm86::imad-ri isa.sm86::imad-ir isa.sm86::imad-ur
+          isa.sm86::uimad-rr isa.sm86::uimad-ri
+          isa.sm86::imnmx-rr isa.sm86::imnmx-ir isa.sm86::uimnmx-rr
+          isa.sm86::sel-rr isa.sm86::sel-ir isa.sm86::sel-ur isa.sm86::usel-rr isa.sm86::usel-ir
+          isa.sm86::flo-rr isa.sm86::uflo-rr isa.sm86::popc-rr isa.sm86::upopc-rr
+          isa.sm86::brev-rr isa.sm86::ubrev-rr isa.sm86::iabs-rr isa.sm86::sgxt-rr isa.sm86::sgxt-ir
+          isa.sm86::lea-rr isa.sm86::lea-ri isa.sm86::lea-ir isa.sm86::ulea-rr isa.sm86::ulea-ri
+          isa.sm86::lop3-rr isa.sm86::lop3-ri isa.sm86::lop3-ir isa.sm86::ulop3-rr isa.sm86::ulop3-ri
+          isa.sm86::shf-rr isa.sm86::shf-ri isa.sm86::shf-ir isa.sm86::ushf-rr isa.sm86::ushf-ri
+          isa.sm86::prmt-rr isa.sm86::prmt-ir
+          isa.sm86::isetp-rr isa.sm86::isetp-ir isa.sm86::uisetp-rr
+          isa.sm86::plop3 isa.sm86::uplop3 isa.sm86::p2r-ir isa.sm86::r2p-ir isa.sm86::cs2r
+          isa.sm86::uldc
+          isa.sm86::fadd-rr isa.sm86::fadd-ri isa.sm86::fadd-ir isa.sm86::fadd-cr isa.sm86::fadd-ur isa.sm86::fadd-ru
+          isa.sm86::fmul-rr isa.sm86::fmul-ir isa.sm86::fmul-cr isa.sm86::fmul-ur
+          isa.sm86::fmnmx-rr isa.sm86::fmnmx-ir
+          isa.sm86::fset-rr isa.sm86::fset-ir
+          isa.sm86::fsetp-rr isa.sm86::fsetp-ir
+          isa.sm86::fsel-rr isa.sm86::fsel-ir
+          isa.sm86::f2i-rr isa.sm86::i2f-rr isa.sm86::frnd-rr isa.sm86::frnd-ir))
+
+(define-spv-translator sm86xla :isa isa.sm86::sm86 :hosts (:spv-float-any)
+  :decode isa.sm86::sm86-decode :guard isa.sm86::sm86-guard
+  :arrays ((isa.sm86::*sm86-cb* :bank-words 16384 :set 1))
+  :names (isa.sm86::exit isa.sm86::mov-ir isa.sm86::fadd-rr isa.sm86::mufu-rr isa.sm86::ffma-rr))
+
+(define-spv-translator sm86xlf :isa isa.sm86::sm86 :hosts (:spv-float-flush-fma :spv-float-fma)
+  :device-modes (:nan-preserve :denorm-preserve :denorm-flush :fma)
+  :decode isa.sm86::sm86-decode :guard isa.sm86::sm86-guard
+  :arrays ((isa.sm86::*sm86-cb* :bank-words 16384 :set 1))
+  :names (isa.sm86::exit isa.sm86::mov-ir isa.sm86::i2f-rr isa.sm86::ffma-rr isa.sm86::ffma-ri isa.sm86::ffma-cr isa.sm86::ffma-ir))
+
+(define-spv-translator sm86io :isa isa.sm86::sm86 :hosts (:spv-float-flush :spv-float)
+  :decode isa.sm86::sm86-decode :guard isa.sm86::sm86-guard
+  :io (:in isa.sm86::ain :out isa.sm86::aout)
+  :arrays ((isa.sm86::*sm86-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
+  :names (isa.sm86::exit isa.sm86::mov-ir isa.sm86::mov-ur isa.sm86::umov-ir
+          isa.sm86::fadd-rr isa.sm86::fadd-cr isa.sm86::fmul-rr
+          isa.sm86::lop3-ri isa.sm86::ldc isa.sm86::uldc isa.sm86::uldc-idx
+          isa.sm86::ald isa.sm86::ast isa.sm86::ipa isa.sm86::ipa-u))
+
+(defun x86l-program (items)
+  "assemble ITEMS into a list of 128-bit instruction words starting at byte address 0"
+  (coerce (isa.sm86::sm86-program
+           (mapcar (lambda (it)
+                     (if (symbolp it) it (cons (intern (symbol-name (car it)) :isa.sm86) (cdr it))))
+                   items)
+           :code 0)
+          'list))
+
+(defun x86l-programs ()
+  (list
+   (cons "int"
+         '((iadd3-rr :rd 10 :ra 1 :rb 2 :rc 255 :p 0)
+           (iadd3-rr :rd 11 :ra 1 :rb 2 :rc 3 :b-neg 1)
+           (imad-rr :rd 12 :ra 1 :rb 2 :rc 3)
+           (imnmx-rr :rd 13 :ra 1 :rb 2 :signed 1)
+           (sel-rr :rd 14 :ra 1 :rb 2 :pred-s 0)
+           (popc-rr :rd 16 :rb 2)
+           (iabs-rr :rd 18 :rb 1)
+           (lea-rr :rd 20 :ra 1 :rb 2 :shift 3)
+           (lop3-rr :rd 21 :ra 1 :rb 2 :rc 3 :lut #x96)
+           (shf-ir :rd 22 :ra 1 :imm 4 :rc 2 :right 1 :dtype 3)
+           (isetp-rr :ra 1 :rb 2 :cmp 1 :signed 1 :pred-d 1 :pred-dn 2)
+           (cs2r :rd 24 :sr 255)
+           (exit)))
+   (cons "uni"
+         '((umov-ir :rd 5 :imm 17)
+           (uldc :urd 6 :bank 0 :offset 4 :type 4)
+           (uiadd3-rr :rd 7 :ra 5 :rb 6 :rc 63 :p 0)
+           (uimad-rr :rd 8 :ra 5 :rb 6 :rc 7)
+           (ulop3-rr :rd 9 :ra 7 :rb 8 :rc 63 :lut #xC0)
+           (uisetp-rr :ra 7 :rb 8 :cmp 1 :pred-d 1 :pred-dn 2)
+           (usel-rr :rd 10 :ra 7 :rb 8 :pred-s 1)
+           (uldc :urd 11 :bank 0 :offset 8 :type 4 :pred 1)
+           (iadd3-ur :rd 25 :ra 1 :ub 10 :rc 255)
+           (mov-ur :rd 26 :ub 11)
+           (exit)))
+   (cons "flt"
+         '((i2f-rr :rd 20 :rb 1 :f84w2 2 :f75w2 2 :f78w2 0 :b74 1)
+           (i2f-rr :rd 21 :rb 2 :f84w2 2 :f75w2 2 :f78w2 0)
+           (fadd-rr :rd 22 :ra 20 :rb 21)
+           (fmul-rr :rd 23 :ra 20 :rb 21)
+           (fadd-ri :rd 24 :ra 22 :rb 255 :imm #x3F800000)
+           (fadd-cr :rd 25 :ra 22 :cbuf-bank 0 :cbuf-offset 12 :rc 255)
+           (fmnmx-rr :rd 26 :ra 20 :rb 21)
+           (fset-rr :rd 27 :ra 20 :rb 21 :f76w4 1)
+           (fsetp-rr :ra 20 :rb 21 :cmp 1 :pred-d 3 :pred-dn 4)
+           (fsel-rr :rd 28 :ra 20 :rb 21 :f87w3 3)
+           (frnd-rr :rd 29 :rb 24 :f84w2 2 :f75w2 2 :f78w2 3)
+           (exit)))
+   (cons "flow"
+         '((mov-ir :rd 10 :imm 0)
+           (lop3-ri :rd 11 :ra 1 :rb 255 :imm 7 :lut #xA0)
+           (isetp-rr :ra 11 :rb 255 :cmp 4 :pred-d 0)
+           loop
+           (bra :pred 0 :pred-not 1 :target (:to done))
+           (iadd3-ri :rd 10 :ra 10 :rb 11 :imm 0)
+           (iadd3-ri :rd 11 :ra 11 :rb 255 :imm #xFFFFFFFF)
+           (isetp-rr :ra 11 :rb 255 :cmp 4 :pred-d 0)
+           (bra :target (:to loop))
+           done
+           (nop)
+           (depbar)
+           (exit)))
+   (cons "cond-exit"
+         '((isetp-rr :ra 1 :rb 2 :cmp 1 :signed 1 :pred-d 0)
+           (mov-ir :rd 10 :imm 111)
+           (exit :cond 0)
+           (mov-ir :rd 10 :imm 222)
+           (exit)))))
+
+(defun x86lk-programs ()
+  (list
+   (cons "kill-mid"
+         '((isetp-rr :ra 1 :rb 2 :cmp 1 :signed 1 :pred-d 0)
+           (kill :pred 0)
+           (mov-ir :rd 10 :imm 77)
+           (exit :cond 0)
+           (mov-ir :rd 10 :imm 88)
+           (exit)))))
+
+(defun x86la-programs ()
+  (list
+   (cons "mufu"
+         '((mov-ir :rd 20 :imm #x3F800000)
+           (mufu-rr :rd 21 :rb 20 :f74w6 4)   ; RCP(1.0)
+           (mufu-rr :rd 22 :rb 20 :f74w6 3)   ; LG2(1.0)
+           (mufu-rr :rd 23 :rb 20 :f74w6 2)   ; EX2(1.0)
+           (mufu-rr :rd 24 :rb 20 :f74w6 8)   ; SQRT(1.0)
+           (exit)))))
+
+(defun x86lf-programs ()
+  (list
+   (cons "ffma"
+         '((i2f-rr :rd 20 :rb 1 :f84w2 2 :f75w2 2 :f78w2 0 :b74 1)
+           (i2f-rr :rd 21 :rb 2 :f84w2 2 :f75w2 2 :f78w2 0 :b74 1)
+           (i2f-rr :rd 22 :rb 3 :f84w2 2 :f75w2 2 :f78w2 0 :b74 1)
+           (ffma-rr :rd 23 :ra 20 :rb 21 :rc 22)
+           (ffma-ri :rd 24 :ra 20 :rb 21 :imm #x40000000)
+           (exit)))))
+
+(defun x86l-ldc-programs ()
+  (list
+   (cons "ldc-dyn"
+         '((lop3-ri :rd 1 :ra 1 :rb 255 :imm #x7FFC :lut #xA0)
+           (ldc :rd 20 :ra 1 :f54w5 3 :f38w16 16 :f73w3 4)
+           (ldc :rd 21 :ra 1 :f54w5 17 :f38w16 #xFFFC :f73w3 4)
+           (umov-ir :rd 5 :imm 16)
+           (uldc-idx :urd 12 :ua 5 :bank 3 :offset 8 :type 4)
+           (mov-ur :rd 22 :ub 12)
+           (exit)))))
+
+(defun x86l-io-setup (x stage)
+  (declare (type sm86io-xl x) (type u32 stage))
+  (let ((f (sm86io-iface x)))
+    (shade-iface-reset f (if (= stage 0) (gfx-code shade-stage vertex) (gfx-code shade-stage fragment)))
+    (dotimes (i 256) (setf (aref (sm86io-in-map x) i) 0 (aref (sm86io-in-scale x) i) 0))
+    (dotimes (i 128) (setf (aref (sm86io-out-word x) i) 0 (aref (sm86io-out-reg x) i) 0))
+    (setf (sm86io-stage x) (sif-stage f) (sm86io-parts x) 1)
+    (if (= stage 0)
+        (progn
+          (setf (aref (sif-in-kind f) 0) (gfx-code shade-slot attribute) (aref (sif-in-index f) 0) 0)
+          (dotimes (k 4) (setf (aref (sm86io-in-map x) (+ 32 k)) (+ 1 k)))
+          (setf (aref (sif-out-kind f) 0) (gfx-code shade-slot position)
+                (aref (sif-out-kind f) 1) (gfx-code shade-slot varying) (aref (sif-out-index f) 1) 0)
+          (dotimes (k 4)
+            (setf (aref (sm86io-out-word x) k) (+ 29 k)
+                  (aref (sm86io-out-word x) (+ 4 k)) (+ 33 k))))
+        (progn
+          (setf (aref (sif-in-kind f) 0) (gfx-code shade-slot position)
+                (aref (sif-in-kind f) 1) (gfx-code shade-slot varying) (aref (sif-in-index f) 1) 0
+                (aref (sif-in-interp f) 1) (gfx-code shade-interp smooth))
+          (dotimes (k 4)
+            (setf (aref (sm86io-in-map x) (+ 28 k)) (+ 1 k)
+                  (aref (sm86io-in-map x) (+ 32 k)) (+ 5 k)))
+          (setf (aref (sif-out-kind f) 0) (gfx-code shade-slot color) (aref (sif-out-index f) 0) 0)
+          (dotimes (k 4) (setf (aref (sm86io-out-reg x) k) (+ 1 k)))))))
+
+(defun x86l-io-programs ()
+  (list
+   (list "vs-stage" 0
+         '((ald :rd 4 :ra 255 :vtx 255 :addr #x80 :size 3)
+           (ast :ra 255 :data 4 :vtx 255 :addr #x70 :size 3)
+           (ast :ra 255 :data 4 :vtx 255 :addr #x80 :size 3)
+           (exit)))
+   (list "fs-stage" 1
+         '((ipa :rd 0 :ra 0 :roff 255 :attr #x20)
+           (ipa :rd 1 :ra 0 :roff 255 :attr #x21)
+           (ipa :rd 2 :ra 0 :roff 255 :attr #x22)
+           (mov-ir :rd 3 :imm #x3F800000)
+           (exit)))))

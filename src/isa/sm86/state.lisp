@@ -55,6 +55,8 @@
   (lane 0 :type (unsigned-byte 5))
   (pc 0 :type (unsigned-byte 64))
   (npc 0 :type (unsigned-byte 64))
+  (done 0 :type (unsigned-byte 1))
+  (killed 0 :type (unsigned-byte 1))
   (exc 0 :type (unsigned-byte 8))
   ;; the attribute and system value spaces (io.lisp)
   (ain (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -71,7 +73,8 @@
    :type (simple-array sm86 (32)))
   (mask #xFFFFFFFF :type (unsigned-byte 32))
   (pc 0 :type (unsigned-byte 64))
-  (exc 0 :type (unsigned-byte 8)))
+  (exc 0 :type (unsigned-byte 8))
+  (started 0 :type (unsigned-byte 1)))
 
 ;;; what the lanes share
 (declaim (type (simple-array (unsigned-byte 32) (64)) *sm86-ur*)
@@ -98,7 +101,14 @@
   (gpr :count 256 :width 32 :zero 255 :role :gpr :slot sm86-r)
   (pr :width 8 :slot sm86-pr :fields ((p 0 1 :count 8)))
   (ugpr :count 64 :width 32 :zero 63 :slot sm86-ur :uniform t)
-  (upr :width 8 :slot sm86-up :fields ((p 0 1 :count 8)) :uniform t))
+  (upr :width 8 :slot sm86-up :fields ((p 0 1 :count 8)) :uniform t)
+  ;; 1 after EXIT: the lane runs no more (a translator stops there)
+  (done :width 1 :role :end :slot sm86-done)
+  ;; 1 after KILL: the fragment is discarded (a translator's stage discards it at the end)
+  (killed :width 1 :role :discard :slot sm86-killed)
+  ;; the attribute spaces (io.lisp): word a/4 of each
+  (ain :count 256 :width 32 :slot sm86-ain)
+  (aout :count 256 :width 32 :slot sm86-aout))
 
 (defexceptions sm86 :place (sm86-exc cpu)
   :kinds ((:illegal +exc-illegal+) (:not-described +exc-refused+)))

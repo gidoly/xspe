@@ -53,6 +53,9 @@
 (defmacro ain-word (a) `(aref (sm86-ain cpu) (ash ,a -2)))
 (defmacro aout-word (a) `(aref (sm86-aout cpu) (ash ,a -2)))
 
+;; RZ (255) read as 0 so constant-address ALD/AST variants have static attribute bounds.
+(defmacro attr-base (ra) `(if (= ,ra 255) 0 (reg gpr ,ra)))
+
 ;; BODY unless the words from byte address A to A + 4 N are past the space
 (defmacro with-attr ((a n) &body body)
   `(if (> (+ ,a (* 4 ,n)) (* 4 +attr-words+))
@@ -61,7 +64,7 @@
 
 ;;; ---- ALD, AST ---------------------------------------------------------------------
 (defsm86 ald (:doc "ALD: attribute words to registers")
-  (let ((a (logandc2 (wrap 32 (+ (reg gpr ra) addr)) 3)) (n (+ size 1)))
+  (let ((a (logandc2 (wrap 32 (+ (attr-base ra) addr)) 3)) (n (+ size 1)))
     (if (or (/= patch-phys 0) (/= vtx 255))
         (raise :not-described)
         (with-attr (a n)
@@ -70,7 +73,7 @@
                      (if (= output 1) (aout-word (+ a (* 4 k))) (ain-word (+ a (* 4 k))))))))))
 
 (defsm86 ast (:doc "AST: registers to output attribute words")
-  (let ((a (logandc2 (wrap 32 (+ (reg gpr ra) addr)) 3)) (n (+ size 1)))
+  (let ((a (logandc2 (wrap 32 (+ (attr-base ra) addr)) 3)) (n (+ size 1)))
     (if (or (/= patch-phys 0) (/= vtx 255))
         (raise :not-described)
         (with-attr (a n)
@@ -143,6 +146,19 @@
 
 (defsm86 uldc-idx (:doc "ULDC.IDX: a constant at a uniform register's offset into a uniform register")
   (uldc-body (wrap 32 (+ (reg ugpr ua) (sext 16 offset)))))
+
+;;; ---- LDC ([sm86.sail] execute_LDC) ----------------------------------------------
+;; the constant at bank f54w5, byte address Ra + offset (f38w16) for mode 0,
+;; or bank + (Ra >> 16) and (Ra & 0xFFFF) + offset for mode 2 (f78w2)
+(defsm86 ldc (:doc "LDC: a constant at a register's offset")
+  (if (or (and (/= f78w2 0) (/= f78w2 2)) (> f73w3 5))
+      (raise :not-described)
+      (let* ((r (reg gpr ra))
+             (b (if (= f78w2 2) (wrap 5 (+ f54w5 (ash r -16))) f54w5))
+             (a (wrap 32 (+ (if (= f78w2 2) (logand r #xFFFF) r) (sext 16 f38w16)))))
+        (set-reg gpr rd (cbuf-typed b a f73w3))
+        (when (and (= f73w3 5) (/= rd 255))
+          (set-reg gpr (wrap 8 (+ rd 1)) (cbuf b (wrap 32 (+ a 4))))))))
 
 ;;; the instructions whose guard is a uniform predicate: the uniform
 ;;; datapath's ALU forms (DEFSM86-ALU) and ULDC ([SCARLETNX] sm86.h

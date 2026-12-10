@@ -149,8 +149,8 @@
 
           (defun xl-cond-id (x index word pc eff c)
             "the id of the bool: INDEX's guard and its condition of EFF (C its static value)"
-            (declare (type xl-xl x) (type s32 index) (type (unsigned-byte 64) word) (type u64 pc) (type u8 eff)
-                     (type s64 c))
+            (declare (type xl-xl x) (type s32 index) (type (unsigned-byte ,(* 8 bytes)) word) (type u64 pc)
+                     (type u8 eff) (type s64 c))
             (let* ((sh (xl-sh x)) (m (isa.spirv::sps-m sh))
                    (gb (if (= (xl-guard-static word) -1) (xl-bool x (xl-guard-emit x word)) 0))
                    (cb (if (= c -1) (xl-bool x (xl-cond-emit x index word pc eff)) 0)))
@@ -165,7 +165,7 @@
              value (not 0) hold, as the lane ends there; the fragment stage discards the fragment at the
              end (NAME-OUTPUTS), the harness writes the register out as a slot. A stage other than the
              fragment's has no discard: refused (+SPVXL-WHY-FLOW+)"
-            (declare (type xl-xl x) (type s32 index) (type (unsigned-byte 64) word) (type u64 pc))
+            (declare (type xl-xl x) (type s32 index) (type (unsigned-byte ,(* 8 bytes)) word) (type u64 pc))
             (let ((sh (xl-sh x)) (c (xl-combine (xl-guard-static word) (xl-fl-dc x))))
               (declare (type s64 c) (ignorable sh c))
               ,(if disc-k
@@ -277,23 +277,26 @@
                         do (let ((pc (* i ,bytes)))
                              (declare (type u64 pc))
                              (setf (xl-pc x) i (xl-op x) (aref (xl-i-op x) i))
-                             (unless (= (,skip pc 0) 1)
+                             (when ,(if skip `(/= (,skip pc 0) 1) t)
                                (let ((word (aref (xl-code x) i)) (index (aref (xl-i-op x) i)))
-                                 (declare (type (unsigned-byte 64) word) (type s32 index))
+                                 (declare (type (unsigned-byte ,(* 8 bytes)) word) (type s32 index))
                                  (xl-info x index word pc)
                                  (if (= (xl-fl-kind x) 0)
                                      (xl-insn x index word pc)
-                                     ;; a push at run time (a dynamic stack): its target's block
-                                     (let ((c (xl-combine (xl-guard-static word) (xl-fl-pc x))))
-                                       (declare (type s64 c))
-                                       (when (and (= (xl-dynamic x) 1) (/= c 0))
-                                         (xl-dyn-push x (if (= c 1) 0 (xl-cond-id x index word pc ,+xle-push+ (xl-fl-pc x)))
-                                                      (xl-fl-pk x)
-                                                      (aref (xl-i-block x) (xl-index (xl-fl-pt x) n))))))))))
+                                     (progn
+                                       (when (and (= (aref (xl-i-term x) i) ,+xlt-none+) (/= (xl-fl-dc x) 0))
+                                         (xl-discard x index word pc))
+                                       ;; a push at run time (a dynamic stack): its target's block
+                                       (let ((c (xl-combine (xl-guard-static word) (xl-fl-pc x))))
+                                         (declare (type s64 c))
+                                         (when (and (= (xl-dynamic x) 1) (/= c 0))
+                                           (xl-dyn-push x (if (= c 1) 0 (xl-cond-id x index word pc ,+xle-push+ (xl-fl-pc x)))
+                                                        (xl-fl-pk x)
+                                                        (aref (xl-i-block x) (xl-index (xl-fl-pt x) n)))))))))))
                   ;; the branch that ends the block
                   (let ((tm (aref (xl-i-term x) e)) (pc (* e ,bytes)) (word (aref (xl-code x) e))
                         (index (aref (xl-i-op x) e)))
-                    (declare (type u8 tm) (type u64 pc) (type (unsigned-byte 64) word) (type s32 index))
+                    (declare (type u8 tm) (type u64 pc) (type (unsigned-byte ,(* 8 bytes)) word) (type s32 index))
                     (unless (= tm ,+xlt-none+) (xl-info x index word pc))
                     (when (and (/= tm ,+xlt-none+) (/= (xl-fl-dc x) 0)) (xl-discard x index word pc))
                     (let ((raw (case (aref (xl-i-eff x) e)

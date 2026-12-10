@@ -124,7 +124,7 @@
     #:undefined #:undefined-behavior #:model-choice #:*undefined*
     ;; arithmetic helpers moved from the ISAs (bits.lisp): docs/norm.md, topic 7
     #:borrow-out #:sub-overflow #:even-parity #:sats #:satu #:sats-p #:satu-p #:as-int
-    #:avgr #:absdiff #:cls #:bitrev #:mulh #:lut3 #:lut3-expression
+    #:avgr #:absdiff #:cls #:bitrev #:mulh #:lut3 #:lut3-bits #:lut3-expression
     ;; memory and byte order (mem.lisp): docs/norm.md, topic 8
     #:*mem-layout* #:defmem #:find-mem #:mem #:set-mem #:ea #:mem-order
     #:host-ea #:host-ea-r4o28 #:host-mem-alias #:host-map-kind #:defmem-host-map

@@ -1,0 +1,233 @@
+iadd3-rr: 6 plans, verified 0/0
+iadd3-ri: 5 plans, verified 0/0
+iadd3-ur: 6 plans, verified 0/0
+iadd3-ru: 6 plans, verified 0/0
+uiadd3-rr: 5 plans, verified 0/0
+imad-rr: 6 plans, verified 48/48
+imad-ur: 6 plans, verified 12/12
+imad-ru: 6 plans, verified 12/12
+uimad-rr: 5 plans, verified 40/40
+imad-wide-rr: 1 plans, verified 8/8
+imad-hi-rr: 1 plans, verified 8/8
+imnmx-rr: 4 plans, verified 0/0
+imnmx-ur: 4 plans, verified 0/0
+uimnmx-rr: 3 plans, verified 0/0
+sel-rr: 3 plans, verified 24/24
+sel-ur: 3 plans, verified 24/24
+usel-rr: 2 plans, verified 16/16
+flo-rr: 1 plans, verified 8/8
+uflo-rr: 4 plans, verified 32/32
+popc-rr: 3 plans, verified 24/24
+upopc-rr: 2 plans, verified 16/16
+brev-rr: 1 plans, verified 8/8
+ubrev-rr: 1 plans, verified 8/8
+iabs-rr: 2 plans, verified 16/16
+iabs-ur: 2 plans, verified 16/16
+sgxt-rr: 1 plans, verified 8/8
+mov-rr: 2 plans, verified 8/8
+mov-ir: 2 plans, verified 4/4
+mov-ur: 2 plans, verified 16/16
+umov-ir: 1 plans, verified 8/8
+umov-ur: 1 plans, verified 8/8
+lea-rr: 6 plans, verified 42/42
+lea-ur: 6 plans, verified 48/48
+ulea-rr: 5 plans, verified 33/33
+lop3-rr: 2 plans, verified 4/4
+lop3-ur: 2 plans, verified 16/16
+ulop3-rr: 1 plans, verified 1/1
+shf-rr: 1 plans, verified 8/8
+shf-ri: 1 plans, verified 8/8
+shf-ur: 1 plans, verified 8/8
+ushf-rr: 4 plans, verified 16/16
+prmt-rr: 1 plans, verified 4/4
+prmt-ur: 1 plans, verified 8/8
+p2r-ir: 1 plans, verified 8/8
+r2p-ir: 1 plans, verified 8/8
+cs2r: 3 plans, verified 12/12
+r2ur: 1 plans, verified 8/8
+isetp-rr: 4 plans, verified 24/24
+isetp-ur: 4 plans, verified 24/24
+uisetp-rr: 4 plans, verified 24/24
+plop3: 5 plans, verified 40/40
+uplop3: 4 plans, verified 32/32
+iadd3-rr: proved
+iadd3-rr/2: proved
+iadd3-rr/3: proved
+iadd3-rr/4: proved
+iadd3-rr/5: proved
+iadd3-rr/6: proved
+iadd3-ri: proved
+iadd3-ri/2: proved
+iadd3-ri/3: proved
+iadd3-ri/4: proved
+iadd3-ri/5: proved
+iadd3-ur: proved
+iadd3-ur/2: proved
+iadd3-ur/3: proved
+iadd3-ur/4: proved
+iadd3-ur/5: proved
+iadd3-ur/6: proved
+iadd3-ru: proved
+iadd3-ru/2: proved
+iadd3-ru/3: proved
+iadd3-ru/4: proved
+iadd3-ru/5: proved
+iadd3-ru/6: proved
+uiadd3-rr: proved
+uiadd3-rr/2: proved
+uiadd3-rr/3: proved
+uiadd3-rr/4: proved
+uiadd3-rr/5: proved
+imad-rr: proved
+imad-rr/2: proved
+imad-rr/3: proved
+imad-rr/4: proved
+imad-rr/5: proved
+imad-rr/6: proved
+imad-ur: proved
+imad-ur/2: proved
+imad-ur/3: proved
+imad-ur/4: proved
+imad-ur/5: proved
+imad-ur/6: proved
+imad-ru: proved
+imad-ru/2: proved
+imad-ru/3: proved
+imad-ru/4: proved
+imad-ru/5: proved
+imad-ru/6: proved
+uimad-rr: proved
+uimad-rr/2: proved
+uimad-rr/3: proved
+uimad-rr/4: proved
+uimad-rr/5: proved
+imad-wide-rr: proved
+imad-hi-rr: proved
+imnmx-rr: proved
+imnmx-rr/2: proved
+imnmx-rr/3: proved
+imnmx-rr/4: proved
+imnmx-ur: proved
+imnmx-ur/2: proved
+imnmx-ur/3: proved
+imnmx-ur/4: proved
+uimnmx-rr: proved
+uimnmx-rr/2: proved
+uimnmx-rr/3: proved
+sel-rr: proved
+sel-rr/2: proved
+sel-rr/3: proved
+sel-ur: proved
+sel-ur/2: proved
+sel-ur/3: proved
+usel-rr: proved
+usel-rr/2: proved
+flo-rr: proved
+uflo-rr: proved
+uflo-rr/2: proved
+uflo-rr/3: proved
+uflo-rr/4: proved
+popc-rr: proved
+popc-rr/2: proved
+popc-rr/3: proved
+upopc-rr: proved
+upopc-rr/2: proved
+brev-rr: proved
+ubrev-rr: proved
+iabs-rr: proved
+iabs-rr/2: proved
+iabs-ur: proved
+iabs-ur/2: proved
+sgxt-rr: proved
+mov-rr: proved
+mov-rr/2: proved
+mov-ir: proved
+mov-ir/2: proved
+mov-ur: proved
+mov-ur/2: proved
+umov-ir: proved
+umov-ur: proved
+lea-rr: proved
+lea-rr/2: proved
+lea-rr/3: proved
+lea-rr/4: proved
+lea-rr/5: proved
+lea-rr/6: proved
+lea-ur: proved
+lea-ur/2: proved
+lea-ur/3: proved
+lea-ur/4: proved
+lea-ur/5: proved
+lea-ur/6: proved
+ulea-rr: proved
+ulea-rr/2: proved
+ulea-rr/3: proved
+ulea-rr/4: proved
+ulea-rr/5: proved
+lop3-rr: proved
+lop3-rr/2: proved
+lop3-ur: proved
+lop3-ur/2: proved
+ulop3-rr: proved
+shf-rr: proved
+shf-ri: proved
+shf-ur: proved
+ushf-rr: proved
+ushf-rr/2: proved
+ushf-rr/3: proved
+ushf-rr/4: proved
+prmt-rr: proved
+prmt-ur: proved
+p2r-ir: proved
+r2p-ir: proved
+cs2r: proved
+cs2r/2: proved
+cs2r/3: proved
+r2ur: proved
+isetp-rr: proved
+isetp-rr/2: proved
+isetp-rr/3: proved
+isetp-rr/4: proved
+isetp-ur: proved
+isetp-ur/2: proved
+isetp-ur/3: proved
+isetp-ur/4: proved
+uisetp-rr: proved
+uisetp-rr/2: proved
+uisetp-rr/3: proved
+uisetp-rr/4: proved
+plop3: proved
+plop3/2: proved
+plop3/3: proved
+plop3/4: proved
+plop3/5: proved
+uplop3: proved
+uplop3/2: proved
+uplop3/3: proved
+uplop3/4: proved
+sm86 int on spv: 155 coverings, proved 155
+== :spv-float
+fadd-rr: 8 plans, verified 64/64
+fadd-ur: 8 plans, verified 64/64
+fmul-rr: 8 plans, verified 22/22
+fmnmx-rr: 8 plans, verified 64/64
+fset-rr: 8 plans, verified 64/64
+fsetp-rr: 7 plans, verified 56/56
+fsel-rr: 7 plans, verified 56/56
+f2i-rr: 5 plans, verified 2/2
+i2f-rr: 3 plans, verified 0/0
+frnd-rr: 4 plans, verified 0/0
+:spv-float proofs: proved 58, unsupported 0, not proved 8
+:spv-float no plan:
+== :spv-float-flush
+fadd-rr: 2 plans, verified 10/10
+fmul-rr: 2 plans, verified 8/8
+:spv-float-flush proofs: proved 4, unsupported 0, not proved 0
+:spv-float-flush no plan:
+== :spv-float-any
+ffma-rr: 10 plans, verified 80/80
+fmnmx-rr: 8 plans, verified 64/64
+mufu-rr: 4 plans, verified 27/32
+:spv-float-any proofs: proved 9, unsupported 3, not proved 10
+:spv-float-any no plan:
+[exit 0]

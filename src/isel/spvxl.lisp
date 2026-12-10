@@ -220,6 +220,9 @@
           ((and (consp x) (eq (car x) :rf) (cddr x) (gpuxl-io-file-p (second x) :in)
                 (not (mentions-p (third x) '(:reg :rf :slot))))
            `(,(gpuxl-sym name "IN-LOAD") x (wrap 32 ,(third x))))
+          ((and (consp x) (eq (car x) :rf) (cddr x) (gpuxl-ufile-entry (second x))
+                (not (mentions-p (third x) '(:reg :rf :slot))))
+           `(,(gpuxl-sym name "UF-LOAD") x ,(gpuxl-ufile-index (second x)) (wrap 32 ,(third x))))
           ((and (consp x) (eq (car x) :rf) (cddr x) (gpuxl-io-file-p (second x) :out)
                 (not (mentions-p (third x) '(:reg :rf :slot))))
            `(,(gpuxl-sym name "OUT-LOAD") x (wrap 32 ,(third x))))
@@ -241,7 +244,8 @@
           (and (consp op) (not (eq (car op) :array))
                (not (and (eq (car op) :tex) (eq (second op) :query))))
           (and (stringp op) (or (and (> (length op) 3) (string= (subseq op 0 3) "OpF"))
-                                (member op '("OpIsNan" "OpIsInf" "OpBitcast" "OpConvertFToU" "OpConvertFToS")
+                                (member op '("OpIsNan" "OpIsInf" "OpBitcast" "OpConvertSToF"
+                                             "OpConvertUToF" "OpConvertFToS" "OpConvertFToU")
                                         :test #'string=))))))
 
   (defun spvxl-op-form (name key)
@@ -261,6 +265,10 @@
            `(,(gpuxl-sym name "TEX") x ,(ecase what (:sample 0) (:fetch 1) (:gather 2) (:query 3))
              ,dim ,mode ,flags ,k
              ,@(subseq '(a b c d e f) 0 nargs) ,@(make-list (- 6 nargs) :initial-element 0))))
+        ((and (eq kind :u32) (member op '("OpConvertSToF" "OpConvertUToF") :test #'string=))
+         `(isa.spirv:spv-op (isa.spirv::sps-m sh) OpBitcast ,(spvxl-type :u32) :new
+                            ,(spv-emit-step (list* nil op (subseq '(a b c d e f) 0 nargs))
+                                            (lambda (o) (declare (ignore o)) (spvxl-type :f32)))))
         (t
           (spv-emit-step (list* nil op (subseq '(a b c d e f) 0 nargs))
                          (lambda (o) (declare (ignore o)) (spvxl-type kind)))))))
@@ -343,6 +351,18 @@
          (*gpuxl-arrays* arrays)
          (*gpuxl-emitter* (spvxl-emitter))
          (*gpuxl-io* io)
+         (*gpuxl-ufiles*
+          (let ((base 0))
+            (loop for f in (core::find-regs isa nil)
+                  when (and (core::rf-count f) (core::rf-uniform f)
+                            (not (eq (core::rf-role f) :gpr))
+                            (not (member (core::rf-name f) (list (getf io :in) (getf io :out) (getf io :handles))
+                                         :test #'core::same-name-p)))
+                    collect (prog1 (list (guest-slot-sym (core::rf-name f)) (core::rf-count f) (core::rf-zero f) base)
+                              (incf base (core::rf-count f))))))
+         (uf-count (reduce #'+ *gpuxl-ufiles* :key #'second :initial-value 0))
+         (uf-zeros (loop for u in *gpuxl-ufiles*
+                         when (third u) collect (+ (fourth u) (third u))))
          (in-count (gpuxl-io-count isa (getf io :in)))
          (out-count (gpuxl-io-count isa (getf io :out)))
          (*gpuxl-slots* (remove-if (lambda (s) (or (eq (car s) 'npc) (and end (eq (car s) end))))
@@ -350,8 +370,10 @@
          (nslots (length *gpuxl-slots*))
          (disc (gpuxl-discard-slot isa))
          (disc-k (and disc (gpuxl-slot-index name disc)))
-         (hregs (- 128 nslots))
+         (huf (min uf-count (max 0 (- 128 nslots 32))))
+         (hregs (- 128 nslots huf))
          (ctrl (find-control isa nil))
+         (width (core::isa-width (core::find-isa isa)))
          (bytes (getf ctrl :insn-bytes))
          (range uniform-range)
          (guard-plan (and guard (gpuxl-guard-plan isa host-table guard)))
@@ -378,7 +400,7 @@
                         (fn (cond ((null variants) nil)
                                   (old (cdr old))
                                   (t (let ((f (gpuxl-sym name (format nil "I~D-~D" (insn-index insn) k))))
-                                       (push (gpuxl-insn-emitter name f insn variants end 'npc arrays why) fns)
+                                       (push (gpuxl-insn-emitter name f insn variants end 'npc arrays why width) fns)
                                        (push (cons variants f) made)
                                        f)))))
                    (push `(,k ,(cond ((null fn) `(,(gpuxl-sym name "FAIL") x ,why))
@@ -392,7 +414,7 @@
                                      (otherwise (,(gpuxl-sym name "FAIL") x ,why))))
               cases)))
     (flet ((s (suffix) (gpuxl-sym name suffix)))
-     (let* ((guard-fns (gpuxl-guard-forms name guard-plan arrays))
+     (let* ((guard-fns (gpuxl-guard-forms name guard-plan arrays width))
             (rows (reverse *gpuxl-rows*))
             (table (or (loop for r in rows append r) (list 0 0 0 0 0 0 0)))
             (ops (reverse *gpuxl-ops*))
@@ -403,8 +425,8 @@
            (sh (isa.spirv::make-spv-shader) :type isa.spirv::spv-shader)
            (words (isa.spirv::make-spv-words) :type (simple-array (unsigned-byte 32) (,(isa.spirv::spv-total-words))))
            (count 0 :type u32)
-           (code (make-array ,code-words :element-type '(unsigned-byte 64) :initial-element 0)
-            :type (simple-array (unsigned-byte 64) (,code-words)))
+           (code (make-array ,code-words :element-type '(unsigned-byte ,width) :initial-element 0)
+            :type (simple-array (unsigned-byte ,width) (,code-words)))
            (why 0 :type u8) (fail-pc 0 :type u32) (fail-op -1 :type s32)
            ;; the host being tried (an index of the translator's hosts); the
            ;; instructions written under the :any-nan policy's identities; 1
@@ -417,6 +439,8 @@
            ;; Private variables: a register's, a slot's (0: not made yet); a declared array's banks
            (gpr (make-array ,gcount :element-type '(unsigned-byte 32) :initial-element 0)
             :type (simple-array (unsigned-byte 32) (,gcount)))
+           (ufs (make-array ,(max uf-count 1) :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (,(max uf-count 1))))
            (slots (make-array ,(max nslots 1) :element-type '(unsigned-byte 32) :initial-element 0)
             :type (simple-array (unsigned-byte 32) (,(max nslots 1))))
            (banks (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -510,6 +534,38 @@
                  (t (when (= (aref (,(s "GPR") x) r) 0) (setf (aref (,(s "GPR") x) r) (,(s "VAR") x)))
                     (isa.spirv:spv-op (isa.spirv::sps-m (,(s "SH") x)) OpStore (aref (,(s "GPR") x) r) v)
                     0)))
+
+         (defun ,(s "UF-LOAD") (x fi r)
+           (declare (type ,(s "XL") x) (type u32 fi r) (ignorable x fi r))
+           ,(if *gpuxl-ufiles*
+                `(let ((sh (,(s "SH") x)))
+                   (case fi
+                     ,@(loop for (uname cnt z base) in *gpuxl-ufiles* for k from 0
+                             collect `(,k (cond ((>= r ,cnt) (,(s "FAIL") x ,+spvxl-why-file+))
+                                                ,@(and z `(((= r ,z) (isa.spirv::sps-u32 sh 0))))
+                                                (t (let ((slot (+ ,base r)))
+                                                     (when (= (aref (,(s "UFS") x) slot) 0)
+                                                       (setf (aref (,(s "UFS") x) slot) (,(s "VAR") x)))
+                                                     (isa.spirv:spv-op (isa.spirv::sps-m sh) OpLoad (isa.spirv::sps-t-u32 sh) :new
+                                                                       (aref (,(s "UFS") x) slot)))))))
+                     (otherwise (,(s "FAIL") x ,+spvxl-why-file+))))
+                `(,(s "FAIL") x ,+spvxl-why-file+)))
+
+         (defun ,(s "UF-STORE") (x fi r v)
+           (declare (type ,(s "XL") x) (type u32 fi r v) (ignorable x fi r v))
+           ,(if *gpuxl-ufiles*
+                `(case fi
+                   ,@(loop for (uname cnt z base) in *gpuxl-ufiles* for k from 0
+                           collect `(,k (cond ((>= r ,cnt) (,(s "FAIL") x ,+spvxl-why-file+))
+                                              ,@(and z `(((= r ,z) 0)))
+                                              (t (let ((slot (+ ,base r)))
+                                                   (when (= (aref (,(s "UFS") x) slot) 0)
+                                                     (setf (aref (,(s "UFS") x) slot) (,(s "VAR") x)))
+                                                   (isa.spirv:spv-op (isa.spirv::sps-m (,(s "SH") x)) OpStore
+                                                                     (aref (,(s "UFS") x) slot) v)
+                                                   0)))))
+                   (otherwise (,(s "FAIL") x ,+spvxl-why-file+)))
+                `(,(s "FAIL") x ,+spvxl-why-file+)))
 
          (defun ,(s "SLOT-LOAD") (x k)
            (declare (type ,(s "XL") x) (type u32 k))
@@ -858,14 +914,14 @@
          ,@(reverse fns)
 
          (defun ,(s "DISPATCH") (x index word pc)
-           (declare (type ,(s "XL") x) (type s32 index) (type (unsigned-byte 64) word) (type u64 pc))
+           (declare (type ,(s "XL") x) (type s32 index) (type (unsigned-byte ,width) word) (type u64 pc))
            (case index
              ,@(reverse cases)
              (otherwise (,(s "FAIL") x ,+spvxl-why-unlisted+) 0)))
 
          (defun ,(s "INSN") (x index word pc)
            "data instruction INDEX (WORD at byte address PC) under its guard"
-           (declare (type ,(s "XL") x) (type s32 index) (type (unsigned-byte 64) word) (type u64 pc))
+           (declare (type ,(s "XL") x) (type s32 index) (type (unsigned-byte ,width) word) (type u64 pc))
            (let ((g (,(s "GUARD-STATIC") word)) (sh (,(s "SH") x)) (merge 0))
              (declare (type s64 g) (type u32 merge))
              (cond ((= g 0) 0)
@@ -968,7 +1024,11 @@
                (let ((var (cond ((< k ,hregs) (if (and ,(if gzero `(/= k ,gzero) t) (< k ,gcount))
                                                    (aref (,(s "GPR") x) k)
                                                    0))
-                                (t (aref (,(s "SLOTS") x) (- k ,hregs))))))
+                                ,@(when (> huf 0)
+                                    `(((and (>= k ,hregs) (< k ,(+ hregs huf)))
+                                       (let ((u (- k ,hregs)))
+                                         (if (member u ',uf-zeros) 0 (aref (,(s "UFS") x) u))))))
+                                (t (aref (,(s "SLOTS") x) (- k ,(+ hregs huf)))))))
                  (declare (type u32 var))
                  (cond ((and (= out 0) (/= var 0))
                         (isa.spirv:spv-op m OpStore var (isa.spirv:spv-op m OpLoad u32 :new (,(s "HARNESS-AT") x base k))))
@@ -1024,6 +1084,7 @@
              (setf (,(s "TEX-USED") x) 0 (,(s "TEX-ID") x) 0
                    (,(s "TEX-CORNER-MASK") x) 0 (,(s "TEX-CORNER-UNFIT") x) 0)
              (dotimes (i ,gcount) (setf (aref (,(s "GPR") x) i) 0))
+             (dotimes (i ,(max uf-count 1)) (setf (aref (,(s "UFS") x) i) 0))
              (dotimes (i ,(max nslots 1)) (setf (aref (,(s "SLOTS") x) i) 0))
              (dotimes (i 64) (setf (aref (,(s "BANKS") x) i) 0))
              (let* ((m (isa.spirv::sps-m sh))

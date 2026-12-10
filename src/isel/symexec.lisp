@@ -293,7 +293,7 @@
       ;; LUT3 with a table that no assumption fixes: its sum of minterms, each
       ;; a guarded bit of the table, as the cover reads it (a known table is
       ;; folded where the call is simplified, SX-SIMP-CALL)
-      ((and (eq (car form) 'lut3) (= (length form) 6)
+      ((and (member (car form) '(lut3 lut3-bits)) (= (length form) 6)
             (not (integerp (sublis *assume* (sublis (mapcar (lambda (b) (cons (car b) (cadr b))) env)
                                                      (third form))))))
        (sx (macroexpand-1 form) env w))
@@ -440,7 +440,7 @@
       ;; variant assumes: the plain logic operation of that table
       ;; (LUT3-EXPRESSION), so that the cover sees AND, OR, XOR and NOT and no
       ;; table (the Switch 2 plan's H7)
-      ((and (eq (car call) 'lut3) (= (length call) 6) (integerp (second call))
+      ((and (member (car call) '(lut3 lut3-bits)) (= (length call) 6) (integerp (second call))
             (integerp (sublis *assume* (third call))) (<= 0 (sublis *assume* (third call)) 255))
        (lut3-expression (second call) (sublis *assume* (third call)) (fourth call) (fifth call) (sixth call)))
       (t call)))

@@ -48,26 +48,45 @@
 (in-package :isa.sm86)
 
 ;;; an operand with its negation (the Sail's SrcInt): 0 - v
-(defmacro int-neg (v n) `(if (= ,n 1) (wrap 32 (- ,v)) ,v))
-;;; a term of a sum in 33 bits (the Sail's Term64): v, or with its negation
-;;; ~v + 1, or ~v alone with .X
-(defmacro term33 (v n x) `(if (= ,n 1) (+ (logxor ,v #xFFFFFFFF) (- 1 ,x)) ,v))
+(defmacro int-neg (v n) `(if (= ,n 1) (wrap 32 (- 0 ,v)) ,v))
+;;; Two's complement of v (neg = 1, x = 0): (wrap 32 (- 0 v)) + 2^32 * (b2i (= v 0));
+;;; one's complement when x = 1: (logxor v #xFFFFFFFF), zero carry.
+(defmacro term33-lo (v n x)
+  `(if (= ,n 1) (if (= ,x 1) (logxor ,v #xFFFFFFFF) (wrap 32 (- 0 ,v))) ,v))
+(defmacro term33-hi (v n x)
+  `(if (= ,n 1) (if (= ,x 1) 0 (b2i (= ,v 0))) 0))
 
 ;;; ---- IADD3 ----------------------------------------------------------------------
 (defsm86-alu iadd3 (:doc "IADD3: a + b + c, the carries out in p and q, two carries in with .X")
-  (let ((s (+ (term33 op-a neg-a x) (term33 op-b neg-b x) (term33 op-c neg-c x)
-              (* x (+ (pred-at uni carry-1 carry-1-not) (pred-at uni carry-0 carry-0-not))))))
-    (set-dst uni (wrap 32 s))
-    (set-pred-at uni p (b2i (>= s #x100000000)))
-    (set-pred-at uni q (b2i (>= s #x200000000)))))
+  (let* ((a0 (term33-lo op-a neg-a x))
+         (b0 (term33-lo op-b neg-b x))
+         (c0 (term33-lo op-c neg-c x))
+         (s0 (wrap 32 (+ a0 b0)))
+         (k0 (carry-out 32 a0 b0))
+         (s1 (wrap 32 (+ s0 c0)))
+         (k1 (carry-out 32 s0 c0))
+         (cin0 (if (= x 1) (pred-at uni carry-1 carry-1-not) 0))
+         (cin1 (if (= x 1) (pred-at uni carry-0 carry-0-not) 0))
+         (s2 (if (= x 1) (wrap 32 (+ s1 cin0)) s1))
+         (k2 (if (= x 1) (carry-out 32 s1 cin0) 0))
+         (s3 (if (= x 1) (wrap 32 (+ s2 cin1)) s2))
+         (k3 (if (= x 1) (carry-out 32 s2 cin1) 0))
+         (hi (+ (term33-hi op-a neg-a x) (term33-hi op-b neg-b x) (term33-hi op-c neg-c x)))
+         (csum (+ (+ k0 k1) (+ k2 k3) hi)))
+    (set-dst uni s3)
+    (set-pred-at uni p (b2i (/= csum 0)))
+    (set-pred-at uni q (b2i (>= csum 2)))))
 
 ;;; ---- IMAD, IMAD.WIDE, IMAD.HI ---------------------------------------------------
 (defsm86-alu imad (:doc "IMAD: a * b + c, the carry in at 87 with .X")
   (if (/= p 7)
       (raise :not-described)
-      (set-dst uni (wrap 32 (+ (wrap 32 (* (int-neg op-a neg-a) (int-neg op-b neg-b)))
-                           (if (and (= x 1) (= neg-c 1)) (logxor op-c #xFFFFFFFF) (int-neg op-c neg-c))
-                           (* x (pred-at uni carry-1 carry-1-not)))))))
+      (let* ((prod (wrap 32 (* (int-neg op-a neg-a) (int-neg op-b neg-b))))
+             (c0 (if (= x 1)
+                     (if (= neg-c 1) (logxor op-c #xFFFFFFFF) op-c)
+                     (int-neg op-c neg-c)))
+             (s0 (wrap 32 (+ prod c0))))
+        (set-dst uni (if (= x 1) (wrap 32 (+ s0 (pred-at uni carry-1 carry-1-not))) s0)))))
 
 ;; the 64-bit product of a and b with their negations NA and NB, signed with
 ;; SIGNED (DEFSM86-ALU puts the operands in place in a body, not in what a
@@ -96,12 +115,13 @@
 
 ;;; ---- IMNMX, SEL -----------------------------------------------------------------
 (defsm86-alu imnmx (:doc "IMNMX: the minimum of a and b where the predicate at 87 holds, else the maximum")
-  (if (or (/= x 0) (/= pred-x 7) (/= pred-x-not 1) (/= p 7) (/= q 7))
+  (if (or (/= x 0) (/= pred-x 7) (/= p 7) (/= q 7))
       (raise :not-described)
-      (let ((a op-a) (b op-b) (m (pred-at uni pred-s pred-s-not)))
-        (set-dst uni (if (= signed 1)
-                         (wrap 32 (if (= m 1) (min (sext 32 a) (sext 32 b)) (max (sext 32 a) (sext 32 b))))
-                         (if (= m 1) (min a b) (max a b)))))))
+      (let* ((a op-a) (b op-b)
+             (less (if (= signed 1) (b2i (< (sext 32 a) (sext 32 b))) (b2i (< a b)))))
+        (set-dst uni (if (= (pred-at uni pred-s pred-s-not) 1)
+                         (if (= less 1) a b)
+                         (if (= less 1) b a))))))
 
 (defsm86-alu sel (:doc "SEL: a where the predicate at 87 holds, else b")
   (set-dst uni (if (= (pred-at uni pred-s pred-s-not) 1) op-a op-b)))
@@ -121,7 +141,7 @@
   (set-dst uni (bitrev 32 op-b)))
 
 (defsm86-alu iabs (:doc "IABS: the absolute value of b (of -2^31: itself)")
-  (set-dst uni (if (= (bit-at op-b 31) 1) (wrap 32 (- op-b)) op-b)))
+  (set-dst uni (if (= (bit-at op-b 31) 1) (wrap 32 (- 0 op-b)) op-b)))
 
 ;; the low b bits (at most 32) of a, sign or zero extended; 0 bits give 0
 (defsm86-alu sgxt (:doc "SGXT: the low b bits of a, extended")
@@ -141,18 +161,23 @@
          (s0 (if (= hi 1)
                  (if (= shift 0) op-c (wrap 32 (logior (ash op-c shift) (ash a (- shift 32)))))
                  (wrap 32 (ash a shift))))
-         (s1 (if (= neg 1) (wrap 32 (- s0)) s0))
-         (s (+ s1 (int-neg op-b neg-b) (* x (pred-at uni carry-1 carry-1-not)))))
-    (set-dst uni (wrap 32 s))
-    (set-pred-at uni p (b2i (>= s #x100000000)))))
+         (s1 (if (= neg 1) (wrap 32 (- 0 s0)) s0))
+         (b0 (int-neg op-b neg-b))
+         (sum0 (wrap 32 (+ s1 b0)))
+         (k0 (carry-out 32 s1 b0))
+         (cin (if (= x 1) (pred-at uni carry-1 carry-1-not) 0))
+         (sum1 (if (= x 1) (wrap 32 (+ sum0 cin)) sum0))
+         (k1 (if (= x 1) (carry-out 32 sum0 cin) 0)))
+    (set-dst uni sum1)
+    (set-pred-at uni p (logior k0 k1))))
 
 ;;; ---- LOP3 -----------------------------------------------------------------------
-;; core's lut3: the truth table at 72 of a, b and c ([SCARLETNX] lut3.sail
-;; reads it the same way); the predicate at 81 is 1 where the result is not 0
+;; core's lut3-bits: the truth table at 72 of a, b and c ([SCARLETNX] lut3.sail
+;; reads it the same way); the predicate at 81 is 1 where the result is not 0.
 (defsm86-alu lop3 (:doc "LOP3: the truth table of a, b and c")
   (if (or (= pand 1) (/= pred-s-all 15))
       (raise :not-described)
-      (let ((v (lut3 32 lut op-a op-b op-c)))
+      (let ((v (lut3-bits 32 lut op-a op-b op-c)))
         (set-dst uni v)
         (set-pred-at uni pred-d (b2i (/= v 0))))))
 
@@ -162,13 +187,32 @@
 ;; width with W, else is clamped to it; HI gives the high word
 (defsm86-alu shf (:doc "SHF: the funnel shift of (c:a) by b")
   (let* ((width (if (< dtype 2) 64 32))
-         (n (if (= w 1) (logand op-b (- width 1)) (min op-b width)))
-         (v (logior (ash op-c 32) op-a))
-         (r (cond ((= n 64) (if (and (= right 1) (= dtype 0) (= (bit-at op-c 31) 1)) #xFFFFFFFFFFFFFFFF 0))
-                  ((= right 0) (wrap 64 (ash v n)))
-                  ((or (= dtype 0) (= dtype 2)) (wrap 64 (ash (sext 64 v) (- n))))
-                  (t (ash v (- n))))))
-    (set-dst uni (if (= hi 1) (bit-field r 32 32) (wrap 32 r)))))
+         (n (if (= w 1) (logand op-b (- width 1)) (if (< op-b width) op-b width)))
+         (s5 (logand n 31))
+         (r5 (logand (wrap 32 (- 32 n)) 31))
+         (e5 (logand (wrap 32 (- n 32)) 31))
+         (sign (or (= dtype 0) (= dtype 2)))
+         (fill (if (and sign (= (bit-at op-c 31) 1)) #xFFFFFFFF 0))
+         (lo op-a)
+         (hiw op-c))
+    (set-dst uni
+             (if (= right 0)
+                 (if (= hi 1)
+                     (cond ((= n 0) hiw)
+                           ((< n 32) (wrap 32 (logior (wrap 32 (ash hiw s5)) (ash lo (- r5)))))
+                           ((< n 64) (wrap 32 (ash lo e5)))
+                           (t 0))
+                     (cond ((= n 0) lo)
+                           ((< n 32) (wrap 32 (ash lo s5)))
+                           (t 0)))
+                 (if (= hi 1)
+                     (cond ((= n 0) hiw)
+                           ((< n 32) (if sign (wrap 32 (ash (sext 32 hiw) (- s5))) (ash hiw (- s5))))
+                           (t fill))
+                     (cond ((= n 0) lo)
+                           ((< n 32) (wrap 32 (logior (ash lo (- s5)) (wrap 32 (ash hiw r5)))))
+                           ((< n 64) (if sign (wrap 32 (ash (sext 32 hiw) (- e5))) (ash hiw (- e5))))
+                           (t fill)))))))
 
 ;;; ---- PRMT -----------------------------------------------------------------------
 ;; byte k: nibble k of the selector picks a byte of (c:a), and its bit 3
@@ -196,16 +240,16 @@
 
 (defsm86-alu r2p (:doc "R2P: the bits of a byte of a under a mask into P0-P6"
                   :refused (r2p-rr r2p-cr r2p-ur))
-  (let ((m op-b) (v (bit-field op-a (* 8 byte-sel) 8)))
-    (dotimes (i 7)
-      (when (= (bit-at m i) 1) (set-pred i (bit-at v i))))))
+  (let ((m (logand op-b #x7F))
+        (v (bit-field op-a (* 8 byte-sel) 8)))
+    (set-reg pr (logior (logand (reg pr) (- #xFF m)) (logand v m)))))
 
 ;;; ---- CS2R, R2UR -----------------------------------------------------------------
 (defsm86 cs2r (:doc "CS2R: SRZ, zero, into a register or a pair (wide)")
   (if (/= sr 255)
       (raise :not-described)
       (progn (set-reg gpr rd 0)
-             (when (and (= wide 1) (/= rd 255)) (set-reg gpr (wrap 8 (+ rd 1)) 0)))))
+             (when (and (= wide 1) (/= rd 255) (/= rd 254)) (set-reg gpr (wrap 8 (+ rd 1)) 0)))))
 
 ;; HYPOTHESIS: a program gives R2UR a register that is the same in each
 ;; active lane (the Sail: "the register is the same in each invocation");

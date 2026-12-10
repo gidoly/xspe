@@ -258,7 +258,7 @@
        (xlf-rename
         name        `((defun xl-info (x index word pc)
             "INDEX's summary into the FL- slots: FL-KIND 0 data, 1 flow, 2 flow that is refused"
-            (declare (type xl-xl x) (type s32 index) (type (unsigned-byte 64) word) (type u64 pc) (ignorable word pc))
+            (declare (type xl-xl x) (type s32 index) (type (unsigned-byte ,(* 8 bytes)) word) (type u64 pc) (ignorable word pc))
             (setf (xl-fl-kind x) 0 (xl-fl-trap x) 0 (xl-fl-bc x) 0 (xl-fl-treg x) -1 (xl-fl-pc x) 0 (xl-fl-pk x) 0
                   (xl-fl-pt x) 0 (xl-fl-oc x) 0 (xl-fl-ok x) 0 (xl-fl-ec x) 0 (xl-fl-dc x) 0)
             (case index
@@ -269,13 +269,13 @@
 
           (defun xl-target (index word pc regval)
             "INDEX's branch target (a byte address) where its register is REGVAL"
-            (declare (type s32 index) (type (unsigned-byte 64) word) (type u64 pc) (type u32 regval)
+            (declare (type s32 index) (type (unsigned-byte ,(* 8 bytes)) word) (type u64 pc) (type u32 regval)
                      (ignorable word pc regval))
             (case index ,@(reverse targets) (otherwise #xFFFFFFFF)))
 
           (defun xl-cond-emit (x index word pc eff)
             "the id of INDEX's condition of effect EFF (+XLE-BRANCH+ ...), a uint, read at run time"
-            (declare (type xl-xl x) (type s32 index) (type (unsigned-byte 64) word) (type u64 pc) (type u8 eff)
+            (declare (type xl-xl x) (type s32 index) (type (unsigned-byte ,(* 8 bytes)) word) (type u64 pc) (type u8 eff)
                      (ignorable word pc eff))
             (let (,@(gpuxl-bindings name))
               (declare ,@(gpuxl-hook :declare) (ignorable ,@(gpuxl-hook :bound)))
@@ -284,7 +284,7 @@
           (defun xl-gpr-write (index word pc r)
             "the value data instruction INDEX writes to register R where the fields
              decide it; -1 one read at run time, -2 no write of R"
-            (declare (type s32 index) (type (unsigned-byte 64) word) (type u64 pc) (type u32 r) (ignorable word pc r))
+            (declare (type s32 index) (type (unsigned-byte ,(* 8 bytes)) word) (type u64 pc) (type u32 r) (ignorable word pc r))
             (case index ,@(reverse gprs) (otherwise -1)))
 
           (defun xl-combine (g c)
@@ -365,7 +365,7 @@
 
           (defun xl-track (x i index word pc n)
             "the targets of the BRX at word I (INDEX, WORD at PC): its register's values (see the header)"
-            (declare (type xl-xl x) (type u32 i n) (type s32 index) (type (unsigned-byte 64) word) (type u64 pc))
+            (declare (type xl-xl x) (type u32 i n) (type s32 index) (type (unsigned-byte ,(* 8 bytes)) word) (type u64 pc))
             (let ((r (xl-fl-treg x)) (j i) (known 0) (stop 0))
               (declare (type s32 r) (type u32 j) (type u1 known stop))
               (setf (aref (xl-i-vals x) i) (xl-nvals x) (aref (xl-i-nvals x) i) 0)
@@ -376,9 +376,9 @@
                 (setq j (- j 1))
                 (let ((pcj (* j ,bytes)))
                   (declare (type u64 pcj))
-                  (unless (= (,skip pcj 0) 1)
+                  (when ,(if skip `(/= (,skip pcj 0) 1) t)
                     (let* ((w (aref (xl-code x) j)) (op (,decode w)))
-                      (declare (type (unsigned-byte 64) w) (type s32 op))
+                      (declare (type (unsigned-byte ,(* 8 bytes)) w) (type s32 op))
                       (if (< op 0)
                           (setq stop 1)
                           (progn
@@ -403,7 +403,7 @@
           (defun xl-step (x i s index word pc n)
             "flow instruction INDEX at word I with stack S: its successors -> 1 when it
              runs on into word I + 1 (XL-CUR the stack there)"
-            (declare (type xl-xl x) (type u32 i s n) (type s32 index) (type (unsigned-byte 64) word) (type u64 pc))
+            (declare (type xl-xl x) (type u32 i s n) (type s32 index) (type (unsigned-byte ,(* 8 bytes)) word) (type u64 pc))
             (let* ((g (xl-guard-static word))
                    (pc-c (xl-combine g (xl-fl-pc x))) (oc (xl-combine g (xl-fl-oc x)))
                    (bc (xl-combine g (xl-fl-bc x))) (ec (xl-combine g (xl-fl-ec x))) (dc (xl-combine g (xl-fl-dc x)))
@@ -414,8 +414,6 @@
                     ((= g 0) 1)
                     ((= (xl-fl-trap x) 1) (xl-fail x ,+gpuxl-why-trap+) 0)
                     ((or (= pc-c -2) (= oc -2) (= bc -2) (= ec -2) (= dc -2)) (xl-fail x ,+gpuxl-why-plan+) 0)
-                    ;; a discard is written where its instruction ends the lane (the host's end of the block)
-                    ((and (/= dc 0) (= ec 0)) (xl-fail x ,+gpuxl-why-flow+) 0)
                     (t
                      ;; a push: a token on the stack, or (dynamic) its target a block
                      (unless (= pc-c 0)
@@ -495,9 +493,9 @@
                   (let ((pc (* i ,bytes)) (next 1))
                     (declare (type u64 pc) (type u1 next))
                     (setf (xl-pc x) i (xl-op x) -1)
-                    (unless (= (,skip pc 0) 1)
+                    (when ,(if skip `(/= (,skip pc 0) 1) t)
                       (let* ((word (aref (xl-code x) i)) (index (,decode word)))
-                        (declare (type (unsigned-byte 64) word) (type s32 index))
+                        (declare (type (unsigned-byte ,(* 8 bytes)) word) (type s32 index))
                         (setf (xl-op x) index (aref (xl-i-op x) i) index)
                         (if (< index 0)
                             (progn (xl-fail x ,+gpuxl-why-encoding+) (setq next 0))
