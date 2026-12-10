@@ -235,8 +235,9 @@
     (destructuring-bind (op kind nargs) key
       (declare (ignore nargs))
       (or (eq kind :f32)
-          ;; a GLSL.std.450 function: the scalar host's are all on floats (an array's word is a uint)
-          (and (consp op) (not (eq (car op) :array)))
+          ;; a GLSL.std.450 function: the scalar host's are all on floats (an array's word is a uint, a query is uints)
+          (and (consp op) (not (eq (car op) :array))
+               (not (and (eq (car op) :tex) (eq (second op) :query))))
           (and (stringp op) (or (and (> (length op) 3) (string= (subseq op 0 3) "OpF"))
                                 (member op '("OpIsNan" "OpIsInf" "OpBitcast") :test #'string=))))))
 
@@ -254,7 +255,8 @@
         ;; a texture tile (spv.lisp): its unit and operands to NAME-TEX, which writes the operation once
         ((and (consp op) (eq (car op) :tex))
          (destructuring-bind (what dim mode flags k) (cdr op)
-           `(,(gpuxl-sym name "TEX") x ,(ecase what (:sample 0) (:fetch 1) (:gather 2)) ,dim ,mode ,flags ,k
+           `(,(gpuxl-sym name "TEX") x ,(ecase what (:sample 0) (:fetch 1) (:gather 2) (:query 3))
+             ,dim ,mode ,flags ,k
              ,@(subseq '(a b c d e f) 0 nargs) ,@(make-list (- 6 nargs) :initial-element 0))))
         (t
           (spv-emit-step (list* nil op (subseq '(a b c d e f) 0 nargs))
@@ -799,12 +801,15 @@
                        (case what
                          (0 (isa.spirv::sps-tex-sample sh slot dim mode flags ca cb c d e))
                          (1 (isa.spirv::sps-tex-fetch sh slot dim flags a b c d))
-                         (otherwise (isa.spirv::sps-tex-gather sh slot dim flags mode a b c d))))))
+                         (2 (isa.spirv::sps-tex-gather sh slot dim flags mode a b c d))
+                         (otherwise (isa.spirv::sps-tex-query sh slot a))))))
              (if (= (,(s "TEX-ID") x) 0)
                  (,(s "FAIL") x ,+spvxl-why-texture+)
-                 (isa.spirv:spv-op m OpBitcast (isa.spirv::sps-t-u32 sh) :new
-                                   (isa.spirv:spv-op m OpCompositeExtract (isa.spirv::sps-t-f32 sh) :new
-                                                     (,(s "TEX-ID") x) k)))))
+                 (if (= what 3)
+                     (isa.spirv:spv-op m OpCompositeExtract (isa.spirv::sps-t-u32 sh) :new (,(s "TEX-ID") x) k)
+                     (isa.spirv:spv-op m OpBitcast (isa.spirv::sps-t-u32 sh) :new
+                                       (isa.spirv:spv-op m OpCompositeExtract (isa.spirv::sps-t-f32 sh) :new
+                                                         (,(s "TEX-ID") x) k))))))
 
          (defun ,(s "STEP-OP") (x k a b c d e f)
            "operation K of the step table on the ids A .. F -> its id"

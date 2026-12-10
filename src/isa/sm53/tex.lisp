@@ -256,3 +256,16 @@
 ;;; the bindless forms: the handle in a register (later)
 (defsm53 tex-b (:doc "TEX.B: a sample by a handle in a register, not described yet") (raise :not-described))
 (defsm53 tld-b (:doc "TLD.B: a fetch by a handle in a register, not described yet") (raise :not-described))
+
+;;; ---- TXQ ([SCARLETNX] execute_TXQ, shader_tex_txq) ------------------------------
+;;; HYPOTHESIS: derived from [SCARLETNX] sm53_tex.sail (query=1 only; unverified against GM20B hardware capture).
+(defsm53 txq (:doc "TXQ: query a texture's dimensions and mipmap count (width, height, depth/layers, levels)")
+  (if (/= query 1)
+      (raise :not-described)
+      (let* ((h (tex-handle)) (tl (reg gpr ra))
+             (c0 (shade-tex-query 0 h tl))
+             (c1 (shade-tex-query 1 h tl))
+             (c2 (shade-tex-query 2 h tl))
+             (c3 (shade-tex-query 3 h tl)))
+        (declare (type (unsigned-byte 32) h tl c0 c1 c2 c3))
+        (tex-mask-write c0 c1 c2 c3))))

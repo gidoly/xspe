@@ -81,6 +81,7 @@ s2r tid.x                        00000007
 pixld.covmask                    0000000F
 pixld.my_index                   00000002
 pixld 6: illegal                 00000001
+isberd R26 -> R25                DEAD1234
 imul lo                          242D2080
 imul.hi.u32                      0B00EA4E
 imul.hi.u32 0xFFFFFFFE * 3       00000002
@@ -156,6 +157,6 @@ r2p byte 1 to CC                 0000000A
 step moves pc                    00003010
 mask: lane 0 inactive            00000001
 mask: lane 1 runs                00000002
-254 encodings, 199 with semantics
+254 encodings, 201 with semantics
 PASS
 [exit 0]

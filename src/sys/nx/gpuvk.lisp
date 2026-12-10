@@ -176,6 +176,17 @@
              isa.sm53::bfi-i isa.sm53::bfe-i isa.sm53::bfe-r isa.sm53::r2p-i isa.sm53::p2r-i isa.sm53::s2r
              isa.sm53::ldc isa.sm53::ldg isa.sm53::stg isa.sm53::ldl isa.sm53::stl
              isa.sm53::ssy isa.sm53::sync isa.sm53::pbk isa.sm53::brk isa.sm53::brx isa.sm53::kil
+             isa.sm53::cal isa.sm53::jcal isa.sm53::pret isa.sm53::ret isa.sm53::pcnt isa.sm53::pexit isa.sm53::cont
+             isa.sm53::bpt
+             isa.sm53::shl-c isa.sm53::imul-c isa.sm53::imul-i isa.sm53::imul32i
+             isa.sm53::imad-rc isa.sm53::imad-cr isa.sm53::imad-i isa.sm53::imad32i
+             isa.sm53::iadd3-c isa.sm53::imnmx-c
+             isa.sm53::popc-c isa.sm53::popc-i isa.sm53::flo-i
+             isa.sm53::lea-lc isa.sm53::lea-hr isa.sm53::lea-hc isa.sm53::shf-li isa.sm53::shf-ri
+             isa.sm53::icmp-rc isa.sm53::i2i-i isa.sm53::cset
+             isa.sm53::ffma32i isa.sm53::f2f-i isa.sm53::f2i-i isa.sm53::i2f-i
+             isa.sm53::rro-c isa.sm53::rro-i isa.sm53::fcmp-rc isa.sm53::fcmp-i isa.sm53::fchk-c isa.sm53::fchk-i
+             isa.sm53::isberd isa.sm53::txq
              isa.sm53::nop isa.sm53::depbar)))
 ;; in ISEL's package, as the translator's own functions are: DEFSTRUCT interns its constructor and accessors in
 ;; the package of its expansion

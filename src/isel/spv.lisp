@@ -297,8 +297,8 @@
             ;; a texture tile: one component of its operation's vec4, which the translator writes once
             ((and (consp op) (eq (car op) :tex))
              (+ (or (funcall f (ecase (second op) (:sample "OpImageSampleImplicitLod") (:fetch "OpImageFetch")
-                                  (:gather "OpImageGather"))
-                             'isa.spirv::v4f32)
+                                  (:gather "OpImageGather") (:query "OpImageQuerySizeLod"))
+                             (if (eq (second op) :query) 'isa.spirv::v4u32 'isa.spirv::v4f32))
                     16)
                 (or (funcall f "OpCompositeExtract" 'isa.spirv::f32) 1)))
             (t (or (funcall f op (spv-lane-type kind 1)) 1000000)))))
@@ -343,6 +343,11 @@
                                       :params '(h x y z ref) :okinds '(:handle :f32 :f32 :f32 :f32)
                                       :body `(shade-tex-gather ,k h ,dim ,flags ,comp x y z ref))
                                 out))))))
+                (dotimes (k 4)
+                  (push (list :op (list :tex :query 0 0 0 k) :rkind :u32 :lanes 1
+                              :params '(h lod) :okinds '(:handle :u32)
+                              :body `(shade-tex-query ,k h lod))
+                        out))
                 (nreverse out)))))
 
   ;; ---- the storage-buffer window (header, isa/spirv/mem.lisp) -------------------

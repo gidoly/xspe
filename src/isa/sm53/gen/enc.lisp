@@ -251,7 +251,7 @@
 (defsm53enc tex-b "1101111010... dc:1 . offset:13 . mask:4 ttype:2 array:1 rb:8 pred-not:1 pred:3 ra:8 rd:8" :sail "execute_TEX" :form 1)
 (defsm53enc txd "1101111000.................................. pred-not:1 pred:3 ................" :sail "execute_TXD" :form 0)
 (defsm53enc txd-b "1101111001.................................. pred-not:1 pred:3 ................" :sail "execute_TXD" :form 1)
-(defsm53enc txq "1101111101001............................... pred-not:1 pred:3 ................" :sail "execute_TXQ" :form 0)
+(defsm53enc txq "1101111101001.. offset:13 . mask:4 ... query:6 .. pred-not:1 pred:3 ra:8 rd:8" :sail "execute_TXQ" :form 0)
 (defsm53enc txq-b "1101111101010............................... pred-not:1 pred:3 ................" :sail "execute_TXQ" :form 1)
 (defsm53enc tmml "1101111101011............................... pred-not:1 pred:3 ................" :sail "execute_TMML" :form 0)
 (defsm53enc tmml-b "1101111101100............................... pred-not:1 pred:3 ................" :sail "execute_TMML" :form 1)

@@ -41,6 +41,7 @@
   (t-void 0 :type u32) (t-fn 0 :type u32) (t-bool 0 :type u32) (t-f32 0 :type u32) (t-i32 0 :type u32)
   (t-u32 0 :type u32) (t-v2f32 0 :type u32) (t-v3f32 0 :type u32) (t-v4f32 0 :type u32)
   (t-v4bool 0 :type u32) (t-v4i32 0 :type u32) (t-v2u32 0 :type u32) (t-v2i32 0 :type u32) (t-v3u32 0 :type u32)
+  (t-v4u32 0 :type u32)
   (p-priv-v4f32 0 :type u32) (p-priv-v4i32 0 :type u32) (p-priv-i32 0 :type u32) (p-priv-bool 0 :type u32)
   (p-in-v4f32 0 :type u32) (p-out-v4f32 0 :type u32) (p-in-bool 0 :type u32) (p-in-u32 0 :type u32) (p-out-f32 0 :type u32)
   (p-uni-v4f32 0 :type u32) (p-func-v4f32 0 :type u32)
@@ -163,7 +164,7 @@
             (sps-t-v2f32 sh) (spv-op m OpTypeVector :new f32 2) (sps-t-v3f32 sh) (spv-op m OpTypeVector :new f32 3)
             (sps-t-v4f32 sh) v4 (sps-t-v4bool sh) (spv-op m OpTypeVector :new bool 4) (sps-t-v4i32 sh) v4i
             (sps-t-v2u32 sh) (spv-op m OpTypeVector :new u32 2) (sps-t-v2i32 sh) (spv-op m OpTypeVector :new i32 2)
-            (sps-t-v3u32 sh) 0
+            (sps-t-v3u32 sh) 0 (sps-t-v4u32 sh) 0
             (sps-p-priv-v4f32 sh) (spv-op m OpTypePointer :new 'Private v4)
             (sps-p-priv-v4i32 sh) (spv-op m OpTypePointer :new 'Private v4i)
             (sps-p-priv-i32 sh) (spv-op m OpTypePointer :new 'Private i32)
@@ -416,6 +417,12 @@
   (declare (type spv-shader sh))
   (when (= (sps-t-v3u32 sh) 0) (setf (sps-t-v3u32 sh) (spv-op (sps-m sh) OpTypeVector :new (sps-t-u32 sh) 3)))
   (sps-t-v3u32 sh))
+
+(defun sps-v4u32 (sh)
+  "the uvec4 type, declared at its first use"
+  (declare (type spv-shader sh))
+  (when (= (sps-t-v4u32 sh) 0) (setf (sps-t-v4u32 sh) (spv-op (sps-m sh) OpTypeVector :new (sps-t-u32 sh) 4)))
+  (sps-t-v4u32 sh))
 
 (defun sps-harness-at (sh offset)
   "a pointer to vec4 64 g + OFFSET of the harness's storage buffer (g: this invocation)"
@@ -739,6 +746,32 @@
            (spv-op m OpImageDrefGather (sps-t-v4f32 sh) :new si (sps-tex-coords sh dim flags x y z 0) ref))
           (t (spv-op m OpImageGather (sps-t-v4f32 sh) :new si (sps-tex-coords sh dim flags x y z 0)
                      (sps-u32 sh comp))))))
+
+(defun sps-tex-query (sh unit lod)
+  "dimensions and mipmap count (uvec4: width height depth/layers levels) of texture UNIT at level LOD (uint id) ->
+   a uvec4 id, 0 (refused)"
+  (declare (type spv-shader sh) (type u8 unit) (type u32 lod))
+  (let* ((m (sps-m sh))
+         (f (sps-iface sh))
+         (have (/= (aref (sps-sampler-var sh) unit) 0))
+         (dim (if have (aref (sif-sampler-dim f) unit) (gfx-code shade-dim dim-2d)))
+         (flags (if have (aref (sif-sampler-flags f) unit) 0))
+         (shadow (if (logtest flags +shade-sample-shadow+) 1 0))
+         (arrayed (if (logtest flags +shade-sample-array+) 1 0))
+         (si (sps-sampler-of sh unit dim shadow arrayed))
+         (img (spv-op m OpImage (aref (sps-image-type sh) unit) :new si))
+         (is-1d (and (= dim (gfx-code shade-dim dim-1d)) (= arrayed 0)))
+         (has-third (or (= dim (gfx-code shade-dim dim-3d)) (/= arrayed 0)))
+         (sz (spv-op m OpImageQuerySizeLod (cond (is-1d (sps-t-u32 sh))
+                                                 (has-third (sps-v3u32 sh))
+                                                 (t (sps-t-v2u32 sh)))
+                     :new img lod))
+         (w (if is-1d sz (spv-op m OpCompositeExtract (sps-t-u32 sh) :new sz 0)))
+         (h (if is-1d (sps-u32 sh 1) (spv-op m OpCompositeExtract (sps-t-u32 sh) :new sz 1)))
+         (d (if has-third (spv-op m OpCompositeExtract (sps-t-u32 sh) :new sz 2) (sps-u32 sh 1)))
+         (lvls (spv-op m OpImageQueryLevels (sps-t-u32 sh) :new img)))
+    (spv-op m OpCapability 'ImageQuery)
+    (spv-op m OpCompositeConstruct (sps-v4u32 sh) :new w h d lvls)))
 
 (defun sps-texture-size (sh unit)
   "the level-0 size of texture UNIT (already declared) as a vec4 (w h 1 1) of floats"

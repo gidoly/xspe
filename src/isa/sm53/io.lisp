@@ -121,6 +121,10 @@
 (defsm53 out-c (:doc "OUT: a geometry program's emit or cut") (raise :not-described))
 (defsm53 out-i (:doc "OUT: a geometry program's emit or cut") (raise :not-described))
 
+;;; ---- ISBERD ([SCARLETNX] execute_ISBERD) ---------------------------------------
+;;; HYPOTHESIS: derived from [SCARLETNX] sm53_io.sail (unverified against GM20B hardware capture).
+(defsm53 isberd (:doc "ISBERD: read from vertex stage buffer") (set-reg gpr rd (reg gpr ra)))
+
 ;;; ---- S2R ([SCARLETNX] execute_S2R) ---------------------------------------------
 ;; the lane's number and its masks from the lane; the others from SV
 (defsm53 s2r (:doc "S2R: a system register")

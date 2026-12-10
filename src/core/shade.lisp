@@ -502,7 +502,7 @@
 ;;; are pure: the same arguments give the same bits, so a translator takes
 ;;; the four components of one sample from one host sample. Here each is 0;
 ;;; a harness with textures defines them again.
-(declaim (notinline shade-tex-sample shade-tex-fetch shade-tex-gather))
+(declaim (notinline shade-tex-sample shade-tex-fetch shade-tex-gather shade-tex-query))
 
 (defun shade-tex-sample (k handle dim lod-kind flags x y z ref lod)
   "component K of texture HANDLE sampled at X Y Z (REF, LOD: above) -> its bits. Here 0"
@@ -519,6 +519,12 @@
   "component COMP of texel K (of the four a bilinear sample at X Y Z reads, in OpImageGather's order) of HANDLE
    -> its bits (a shadow compare's result with +shade-sample-shadow+). Here 0"
   (declare (type u8 k dim flags comp) (type u32 handle x y z ref) (ignorable k handle dim flags comp x y z ref))
+  0)
+
+(defun shade-tex-query (k handle lod)
+  "component K (0 width, 1 height, 2 depth/layers, 3 mipmap levels) of texture HANDLE at integer level LOD -> its
+   uint bits. Here 0"
+  (declare (type u8 k) (type u32 handle lod) (ignorable k handle lod))
   0)
 
 (defun shade-derivative (sh v axis)

@@ -149,6 +149,9 @@
       (run1 c5 'pixld :rd 1 :ra 255 :mode 1 :pred-d 7) (want "pixld.covmask" (aref (sm53-r c5) 1) #xF)
       (run1 c5 'pixld :rd 1 :ra 255 :mode 5 :pred-d 7) (want "pixld.my_index" (aref (sm53-r c5) 1) 2)
       (run1 c5 'pixld :rd 1 :ra 255 :mode 6 :pred-d 7) (want "pixld 6: illegal" (sm53-exc c5) 1))
+    ;; ISBERD ([sm53_io.sail] execute_ISBERD)
+    (setr 26 #xDEAD1234)
+    (run1 cpu 'isberd :rd 25 :ra 26 :pred 7) (want "isberd R26 -> R25" (r 25) #xDEAD1234)
     ;; IMUL.html, IMAD.html ([sm53_int.sail] execute_IMUL): the low word, the
     ;; high word unsigned, signed and mixed; IMAD's modes and .X
     (setr 30 #x12345678) (setr 31 #x9ABCDEF0) (setr 32 1000) (setr 34 #xFFFFFFFE) (setr 35 3)
