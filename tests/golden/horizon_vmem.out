@@ -93,6 +93,8 @@ CreateTransferMemory of a heap page, no permission: 0
   the heap one block again: 0 1100000000 200000 5 0 3
 CreateTransferMemory, permission R: 0
   the pages: R, Locked: 0 1100000000 2000 5 1 1
+25 CreateTransferMemory handles open simultaneously: T
+  the heap one block after closing all 25: 0 1100000000 200000 5 0 3
 the heap freed: 0 1100000000
 kernel: UnmapTransferMemory is not implemented (as in ScarletNX): NotImplemented
 UnmapTransferMemory: 4201

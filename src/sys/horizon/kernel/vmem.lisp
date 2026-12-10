@@ -712,13 +712,13 @@
 
 ;;; ---- transfer memory ---------------------------------------------------------------------------
 
-(defconstant tmem-max 16)
+(defconstant tmem-max 256)
 (defconstant handle-tmem 5)      ; the handle kind: transfer memory INDEX
-(declaim (type (simple-array (unsigned-byte 64) (16)) *tmem-addr* *tmem-size*)
-         (type (simple-array (unsigned-byte 32) (16)) *tmem-refs*))
-(defparameter *tmem-addr* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *tmem-size* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *tmem-refs* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(declaim (type (simple-array (unsigned-byte 64) (256)) *tmem-addr* *tmem-size*)
+         (type (simple-array (unsigned-byte 32) (256)) *tmem-refs*))
+(defparameter *tmem-addr* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *tmem-size* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *tmem-refs* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *tmem-said* 0)     ; 1 once the log says that UnmapTransferMemory is not implemented
 
 (defun tmem-reset ()

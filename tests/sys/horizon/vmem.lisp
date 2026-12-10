@@ -195,6 +195,12 @@
 (let ((h (x 1)))
   (check "  the pages: R, Locked" (query +h+) (list 0 +h+ #x2000 5 1 1))
   (handle-close h))
+(let ((ts (loop for i below 25
+                collect (list (call #'svc-create-transfer-memory 0 (+ +h+ (* i #x1000)) #x1000 0) (x 1)))))
+  (check "25 CreateTransferMemory handles open simultaneously"
+         (every (lambda (p) (and (= (first p) 0) (/= (second p) 0))) ts) t)
+  (dolist (p ts) (handle-close (second p)))
+  (check "  the heap one block after closing all 25" (query +h+) (list 0 +h+ #x200000 5 0 3)))
 (check "the heap freed" (heap 0) (list 0 +h+))
 ;; UnmapTransferMemory: NotImplemented 33 = 4201, as ScarletNX's stub answers
 (check "UnmapTransferMemory" (call #'svc-unmap-transfer-memory 0 +h+ #x1000) #x4201)
