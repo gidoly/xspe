@@ -138,6 +138,12 @@
   (draw-texture-src-sampler #x428 () ((index 11 0))) (draw-texture-src-texture #x429 () ((index 19 0)))
   (draw-texture-src-x0 #x42A () ((v 31 0))) (draw-texture-src-y0 #x42B () ((v 31 0)))
   (texture-data-cache-3dd #x3DD () ((v 31 0))) (tiled-cache-barrier #x3DF () ((v 31 0))))
+;; AMPERE_B (0xC797, clc797.h) omits 0x982 (0x2608) from the header while retaining the bindless texture bank
+;; register at 0x982 ([SCARLETNX] src/nx/gpu/maxwell/draw_state.c, engines.c) and compute 0xC7C0's 0x982.
+(mx-model-case
+  (:ga10f
+   (define-mx-extra :3d
+     (set-bindless-texture #x982 () ((constant-buffer-slot-select 4 0))))))
 
 (define-mx-unrun :3d
   (set-stream-out-buffer-load-write-pointer 1 0) (set-stream-out-buffer-load-write-pointer 1 1)

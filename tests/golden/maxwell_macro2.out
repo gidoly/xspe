@@ -11,4 +11,5 @@ ok calls: 5
 ok reset: (0 0 0)
 ok ga10f-packed-3d-compute: (17 34 51 68)
 ok tsg-share-syncpt-shim: (85 102 1 1 0)
+ok ga10f-bindless-texture: (21 21 0)
 [exit 0]

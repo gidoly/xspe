@@ -155,3 +155,13 @@
        (list (mx-rcomp +ch2+ #xD02) (mx-rcomp +ch2+ #xD03) (maxwell-syncpt-read +ch2+)
              (mx-read32 (+ #x1000000 (* 4 +ch2+))) *mx-unmapped*)
        '(#x55 #x66 1 1 0))
+
+;; AMPERE_B (0xC797) retains 0x982 SET_BINDLESS_TEXTURE even though clc797.h omits 0x2608
+(let ((unrun *mx-unrun*))
+  (w (h 1 0 #x982 1) #x15)
+  (run)
+  (check "ga10f-bindless-texture"
+         (list (reg-3d +ch+ set-bindless-texture)
+               (mxf :3d set-bindless-texture constant-buffer-slot-select (reg-3d +ch+ set-bindless-texture))
+               (- *mx-unrun* unrun))
+         '(#x15 #x15 0)))
