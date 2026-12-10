@@ -166,6 +166,28 @@ vmad 0x5678 * 0x1003 + 5         0568836D
 vmnmx.min.u32 sat -128 200       00000000
 vmnmx.max with c                 000000C8
 ide: no exc                      00000000
+txq.b width (comp 0)             00109003
+txq.b levels (comp 3)            30109003
+txq.b query 0: refused           00000003
+tld4 2d comp 2 (x)               01022011
+tld4 2d comp 2 (z)               21022011
+tld4.b 2d.array.dc comp 1        01615611
+tld4.b min-lod 1: refused        00000003
+tld4 aoffi 1: refused            00000003
+tld4 aoffi 3: illegal            00000001
+txd 2d (x)                       0102120F
+txd 2d (y)                       1102120F
+txd.b 2d.array (x)               0145454F
+txd aoffi 1: refused             00000003
+tmml 2d (x)                      01004211
+tmml 2d (y)                      11004211
+tmml.b cube (x)                  0300A511
+sust/suld 2d comp 0              CAFE0001
+sust/suld 2d comp 2              BEEF0002
+suatom.add old value             0000000A
+suld.d after suatom+sured        00000010
+suatom op 9: illegal             00000001
+sust.d raw: refused              00000003
 @P0 lane 0 (P0 true) runs        00000001
 @P0 lane 1 (P0 false) does not   00000000
 step moves pc                    00003010
@@ -201,6 +223,6 @@ hsetp2-c P2                      00000000
 hsetp2-c P3                      00000001
 hsetp2-i.and P4                  00000001
 hsetp2-i.and P5                  00000000
-254 encodings, 230 with semantics
+254 encodings, 241 with semantics
 PASS
 [exit 0]
