@@ -71,14 +71,20 @@
                                  ((= kind +texdec-bc5-unorm+) (core:bc5-unorm-texel w0 w1 w2 w3 lx ly))
                                  ((= kind +texdec-bc5-snorm+) (core:bc5-snorm-texel w0 w1 w2 w3 lx ly))
                                  ((= kind +texdec-bc7+) (core:bc7-texel w0 w1 w2 w3 lx ly))
+                                 ((= kind +texdec-etc2-rgb+) (core:etc2-rgb-texel w0 w1 lx ly))
+                                 ((= kind +texdec-etc2-rgb-a1+) (core:etc2-rgb-a1-texel w0 w1 lx ly))
+                                 ((= kind +texdec-etc2-rgba+) (core:etc2-rgba-texel w0 w1 w2 w3 lx ly))
+                                 ((= kind +texdec-eacx2-unorm+) (core:eac-rg11-unorm-texel w0 w1 w2 w3 lx ly))
+                                 ((= kind +texdec-eacx2-snorm+) (core:eac-rg11-snorm-texel w0 w1 w2 w3 lx ly))
                                  (t (core:astc-texel w0 w1 w2 w3 bw bh lx ly (logand flags 1))))))
                  (declare (type (unsigned-byte 32) got want))
                  (unless (= got want) (setq differ (+ differ 1)))))
               ((= mode 1) ; 16-bit R16 compare
                (let ((got (host-vkp-get off 2))
-                     (want (if (= kind +texdec-bc4-snorm+)
-                               (core:bc4-snorm-texel w0 w1 lx ly)
-                               (core:bc4-unorm-texel w0 w1 lx ly))))
+                     (want (cond ((= kind +texdec-bc4-snorm+) (core:bc4-snorm-texel w0 w1 lx ly))
+                                 ((= kind +texdec-eac-unorm+) (core:eac-r11-unorm-texel w0 w1 lx ly))
+                                 ((= kind +texdec-eac-snorm+) (core:eac-r11-snorm-texel w0 w1 lx ly))
+                                 (t (core:bc4-unorm-texel w0 w1 lx ly)))))
                  (declare (type (unsigned-byte 32) got want))
                  (unless (= got want) (setq differ (+ differ 1)))))
               ((= mode 2) ; 64-bit RGBA16F compare (2x u32 words)
@@ -235,6 +241,39 @@
         (setf (aref *td-blk* 0) (logior #x42 (ash #x20 17) (ash (logand #xE0 #x7F) 25))
               (aref *td-blk* 1) (ash #xE0 -7) (aref *td-blk* 2) #x55AA33CC (aref *td-blk* 3) #xF0F00F0F)
         (td-check-u32 "ASTC-8x8-UNORM" +texdec-astc+ 8 8 8 8 0 1 4 rgba8 4 0 0)
+
+        ;; 10. ETC2 and EAC (Individual/T/Planar/PTA/RGBA, EAC R11/RG11 UNORM/SNORM)
+        (present-frame p)
+        (setf (aref *td-blk* 0) #x1CFF00A5 (aref *td-blk* 1) 0
+              (aref *td-blk* 2) #x070800F9 (aref *td-blk* 3) #x0A000C00)
+        (td-check-u32 "ETC2-RGB" +texdec-etc2-rgb+ 8 4 4 4 0 2 2 rgba8 4 0 0)
+
+        (present-frame p)
+        (setf (aref *td-blk* 0) #x00000050 (aref *td-blk* 1) #x04000100)
+        (td-check-u32 "ETC2-RGB-A1" +texdec-etc2-rgb-a1+ 4 4 4 4 0 1 2 rgba8 4 0 0)
+
+        (present-frame p)
+        (setf (aref *td-blk* 0) #xFFFF3DC8 (aref *td-blk* 1) #xFFFFFFFF
+              (aref *td-blk* 2) #x1CFF00A5 (aref *td-blk* 3) 0)
+        (td-check-u32 "ETC2-RGBA" +texdec-etc2-rgba+ 4 4 4 4 0 1 4 rgba8 4 0 0)
+
+        (present-frame p)
+        (setf (aref *td-blk* 0) #xFFFF2064 (aref *td-blk* 1) #xFFFFFFFF)
+        (td-check-u32 "EAC-R11-UNORM" +texdec-eac-unorm+ 4 4 4 4 0 1 2 r16u 2 0 1)
+
+        (present-frame p)
+        (setf (aref *td-blk* 0) #x00000D80 (aref *td-blk* 1) 0)
+        (td-check-u32 "EAC-R11-SNORM" +texdec-eac-snorm+ 4 4 4 4 0 1 2 r16s 2 0 1)
+
+        (present-frame p)
+        (setf (aref *td-blk* 0) #x01002064 (aref *td-blk* 1) #x00000040
+              (aref *td-blk* 2) #xFFFF2064 (aref *td-blk* 3) #xFFFFFFFF)
+        (td-check-u32 "EAC-RG11-UNORM" +texdec-eacx2-unorm+ 4 4 4 4 0 1 4 r16g16u 4 0 0)
+
+        (present-frame p)
+        (setf (aref *td-blk* 0) #x00000D80 (aref *td-blk* 1) 0
+              (aref *td-blk* 2) #x00000D80 (aref *td-blk* 3) 0)
+        (td-check-u32 "EAC-RG11-SNORM" +texdec-eacx2-snorm+ 4 4 4 4 0 1 4 r16g16s 4 0 0)
 
         (texdec-close p)
         (present-close))))

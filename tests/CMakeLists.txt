@@ -233,6 +233,8 @@ xspe_eval_test(core_bc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/bc.lisp ${xsp
 xspe_eval_test(core_bcn ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/bc.lisp ${xspe_tests}/core/bcn.lisp)
 # ASTC LDR blocks decoded across all 14 2D footprints (src/core/astc.lisp), cross-checked against ScarletNX astc.c
 xspe_eval_test(core_astc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/astc.lisp ${xspe_tests}/core/astc.lisp)
+# ETC2 and EAC blocks decoded against Khronos DF 1.3 and ScarletNX etc2_decode.c (src/core/etc.lisp)
+xspe_eval_test(core_etc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/etc.lisp ${xspe_tests}/core/etc.lisp)
 # the audio state's rules (src/core/audio.lisp): resampling, the tables, envelopes, effects, events
 xspe_eval_test(core_audio ${XSPE_CORE} ${xspe_tests}/core/audio.lisp)
 # the resampling rules evaluated and lowered (lower_audrs): the same frames' hashes

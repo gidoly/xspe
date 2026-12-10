@@ -15,3 +15,10 @@ E5B9G9R9 texels 4 differ 0
 ASTC-4x4-UNORM texels 32 differ 0
 ASTC-4x4-SRGB texels 16 differ 0
 ASTC-8x8-UNORM texels 64 differ 0
+ETC2-RGB texels 32 differ 0
+ETC2-RGB-A1 texels 16 differ 0
+ETC2-RGBA texels 16 differ 0
+EAC-R11-UNORM texels 16 differ 0
+EAC-R11-SNORM texels 16 differ 0
+EAC-RG11-UNORM texels 16 differ 0
+EAC-RG11-SNORM texels 16 differ 0

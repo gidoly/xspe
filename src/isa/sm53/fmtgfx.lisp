@@ -162,7 +162,9 @@
       (astc-2d-6x5 "ASTC_6x5" (r g b a)) (astc-2d-6x6 "ASTC_6x6" (r g b a)) (astc-2d-8x5 "ASTC_8x5" (r g b a))
       (astc-2d-8x6 "ASTC_8x6" (r g b a)) (astc-2d-8x8 "ASTC_8x8" (r g b a)) (astc-2d-10x5 "ASTC_10x5" (r g b a))
       (astc-2d-10x6 "ASTC_10x6" (r g b a)) (astc-2d-10x8 "ASTC_10x8" (r g b a)) (astc-2d-10x10 "ASTC_10x10" (r g b a))
-      (astc-2d-12x10 "ASTC_12x10" (r g b a)) (astc-2d-12x12 "ASTC_12x12" (r g b a)))
+      (astc-2d-12x10 "ASTC_12x10" (r g b a)) (astc-2d-12x12 "ASTC_12x12" (r g b a))
+      (etc2-rgb "ETC2_RGB" (r g b 1)) (etc2-rgb-pta "ETC2_RGBA" (r g b a)) (etc2-rgba "ETC2_EAC_RGBA" (r g b a))
+      (eac "EAC_R" (r 0 0 1) :snorm "EAC_R_SNORM") (eacx2 "EAC_RG" (r g 0 1) :snorm "EAC_RG_SNORM"))
     "the block-compressed and shared-exponent texture formats: (name codec channels &key snorm late)")
 
   (defparameter *mx-texture-aliases*

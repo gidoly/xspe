@@ -30,6 +30,7 @@ set(XSPE_PRESENT_VK
     ${CMAKE_CURRENT_LIST_DIR}/detile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/astc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/etc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/texdeck.lisp
     ${CMAKE_CURRENT_LIST_DIR}/texdec.lisp)
 set(XSPE_PRESENT_VD

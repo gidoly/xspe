@@ -121,10 +121,12 @@
                             (if (find c comps :key #'first :test #'string=)
                                 (intern c :isa.vk) d))
                           '("R" "G" "B" "A") '(0 0 0 1))))
-      (cond ((and comp (member comp '("BC" "ASTC LDR") :test #'string=))
+      (cond ((and comp (member comp '("BC" "ASTC LDR" "ETC2" "EAC") :test #'string=))
              (let ((ext (getf plist :extent)))
                (list (cond ((and (string= cls "BC4") (string= num "SNORM")) "BC4_SNORM")
                            ((and (string= cls "BC5") (string= num "SNORM")) "BC5_SNORM")
+                           ((and (string= cls "EAC_R") (string= num "SNORM")) "EAC_R_SNORM")
+                           ((and (string= cls "EAC_RG") (string= num "SNORM")) "EAC_RG_SNORM")
                            ((string= cls "BC6H") (if (string= num "SFLOAT") "BC6H_SF16" "BC6H_UF16"))
                            (t cls))
                      (list (first ext) (second ext) (getf plist :block-size))
@@ -164,7 +166,7 @@
      with the build's FEATURES one the run's device may have: a BC or ASTC LDR format the spec does not
      require"
     (and (equal (gethash :model *vk-format-support*) "spec") (null features)
-         (member (getf plist :compressed) '("BC" "ASTC LDR") :test #'equal)
+         (member (getf plist :compressed) '("BC" "ASTC LDR" "ETC2" "EAC") :test #'equal)
          t))
 
   (defun vk-register-formats ()
