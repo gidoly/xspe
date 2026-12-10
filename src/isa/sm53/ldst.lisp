@@ -116,3 +116,131 @@
         (set-reg gpr rd word))
     (when (= size 5)
       (set-reg gpr (wrap 8 (+ rd 1)) (cbuf b (wrap 32 (+ a 4)))))))
+
+;;; ---- CCTL, CCTLL ([SCARLETNX] sm53_flow.sail execute_HINT) -----------------
+;; Cache control hints have no shader-visible effect ([SCARLETNX] forms.c)
+(defsm53 cctl (:doc "CCTL: cache control hint") nil)
+(defsm53 cctll (:doc "CCTLL: cache control line hint") nil)
+
+;;; ---- AL2P ([SCARLETNX] sm53_io.sail execute_AL2P) --------------------------
+;; Attribute byte address: Ra + zero-extended 11-bit offset. The range predicate
+;; pred-d (44-46) is not described when written ([SCARLETNX] forms.c)
+(defsm53 al2p (:doc "AL2P: attribute address")
+  (if (/= pred-d 7)
+      (raise :not-described)
+      (set-reg gpr rd (wrap 32 (+ (reg gpr ra) f20w11)))))
+
+;;; ---- shared and global atomics ([SCARLETNX] sm53_memory.sail) --------------
+
+;; atomic INC (decrement 0) and DEC (decrement 1) wrap step ([SCARLETNX]
+;; emit_memory.c shader_wrap_step)
+(defmacro atomic-wrap-step (old v decrement)
+  `(if (= ,decrement 0)
+       (if (< ,old ,v) (wrap 32 (+ ,old 1)) 0)
+       (if (or (= ,old 0) (> ,old ,v)) ,v (wrap 32 (- ,old 1)))))
+
+;; 32-bit shared atomic word index: Ra + sign-extended 22-bit word offset * 4
+(defmacro shared-atomic-word-index ()
+  `(ash (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (sext 22 offset) 2)))) -2))
+
+;; 64-bit effective global atomic address: Ra (or pair Ra, Ra+1 when .E = 1)
+;; plus sign-extended 20-bit byte offset ([SCARLETNX] emit_memory.c)
+(defmacro atom-address ()
+  `(wrap 64 (+ (logior (reg gpr ra)
+                       (if (and (= e 1) (< ra 254)) (ash (reg gpr (+ ra 1)) 32) 0))
+               (sext 20 offset))))
+
+;; next register for 64-bit register pairs: RZ stays RZ, R254 + 1 is RZ
+(defmacro next-reg (r) `(if (= ,r 255) 255 (min 255 (+ ,r 1))))
+
+;; integer atomic RMW operation OP (0 ADD, 1 MIN, 2 MAX, 3 INC, 4 DEC, 5 AND,
+;; 6 OR, 7 XOR, 8 EXCH) for SIZE (0 unsigned, 1 signed) on 32-bit word OLD and V
+(defun atomic-int-step (op size old v)
+  (declare (type (unsigned-byte 8) op size) (type (unsigned-byte 32) old v))
+  (case op
+    (0 (rmw-op :add 32 old v))
+    (1 (if (= size 1) (rmw-op :smin 32 old v) (rmw-op :umin 32 old v)))
+    (2 (if (= size 1) (rmw-op :smax 32 old v) (rmw-op :umax 32 old v)))
+    (3 (atomic-wrap-step old v 0))
+    (4 (atomic-wrap-step old v 1))
+    (5 (rmw-op :and 32 old v))
+    (6 (rmw-op :or 32 old v))
+    (7 (rmw-op :xor 32 old v))
+    (8 v)
+    (t old)))
+
+;; ATOMS: shared memory atomic; size 0 U32, 1 S32, 2 U64 (EXCH only, op 8).
+;; HYPOTHESIS: single-lane sequential access on *sm53-shared*
+(defsm53 atoms (:doc "ATOMS: atomic operation on shared memory")
+  (cond ((and (= size 2) (= f52w4 8))
+         (let* ((idx (shared-atomic-word-index))
+                (next-idx (wrap 32 (+ idx 1)))
+                (old-lo (shared-word idx))
+                (old-hi (shared-word next-idx))
+                (new-lo (reg gpr rb))
+                (new-hi (reg gpr (next-reg rb))))
+           (setf (shared-word idx) new-lo
+                 (shared-word next-idx) new-hi)
+           (set-reg gpr rd old-lo)
+           (set-reg gpr (next-reg rd) old-hi)))
+        ((or (> size 1) (> f52w4 8)) (raise :not-described))
+        (t
+         (let* ((idx (shared-atomic-word-index))
+                (old (shared-word idx))
+                (new (atomic-int-step f52w4 size old (reg gpr rb))))
+           (setf (shared-word idx) new)
+           (set-reg gpr rd old)))))
+
+;; ATOM.CAS: 32-bit global compare-and-swap (cmp in Rb, new in Rb + 1);
+;; 64-bit (size = 1) and unpacked layouts (layout /= 0) are not described
+;; ([SCARLETNX] forms.c). HYPOTHESIS: single-lane sequential rmw-mem
+(defsm53 atom-cas (:doc "ATOM.CAS: global atomic compare-and-swap")
+  (if (or (/= size 0) (/= layout 0))
+      (raise :not-described)
+      (let ((ea (atom-address))
+            (cmp (reg gpr rb))
+            (val (reg gpr (next-reg rb))))
+        (global-aligned (ea 4)
+          (set-reg gpr rd (rmw-mem 32 ea :cas val :cmp cmp :atomic nil))))))
+
+;; ATOMS.CAS: 32-bit shared compare-and-swap (op = 4, size = 0; cmp in Rb,
+;; new in Rb + 1) ([SCARLETNX] forms.c). HYPOTHESIS: single-lane sequential
+(defsm53 atoms-cas (:doc "ATOMS.CAS: shared atomic compare-and-swap")
+  (if (or (/= op 4) (/= size 0))
+      (raise :not-described)
+      (let* ((idx (shared-atomic-word-index))
+             (old (shared-word idx))
+             (cmp (reg gpr rb))
+             (val (reg gpr (next-reg rb))))
+        (when (= old cmp) (setf (shared-word idx) val))
+        (set-reg gpr rd old))))
+
+;; RED and ATOM: 32-bit global reduction/atomic; size 0 U32, 1 S32, 3 F32
+;; (ADD or EXCH only; HYPOTHESIS: IEEE F32 add with :rne as SPIR-V OpFAdd,
+;; no FTZ); op 10 on ATOM is SAFEADD (treated as ADD). Other sizes/ops raise
+;; :not-described ([SCARLETNX] forms.c). HYPOTHESIS: single-lane sequential
+(defmacro global-atomic-body (op-form size-form val-form write-old-p)
+  `(let ((op-v ,op-form)
+         (sz ,size-form))
+     (when (= op-v 10) (setq op-v 0))
+     (if (or (and (/= sz 0) (/= sz 1) (/= sz 3))
+             (if (= sz 3) (and (/= op-v 0) (/= op-v 8)) (> op-v 8)))
+         (raise :not-described)
+         (let ((ea (atom-address))
+               (v ,val-form))
+           (global-aligned (ea 4)
+             (let* ((old (mem 32 ea))
+                    (new (if (= sz 3)
+                             (if (= op-v 0)
+                                 (let ((sum (fadd :f32 :rne old v)))
+                                   (if (fnan-p :f32 sum) #x7FFFFFFF sum))
+                                 v)
+                             (atomic-int-step op-v sz old v))))
+               (set-mem 32 ea new)
+               ,@(when write-old-p `((set-reg gpr rd old)))))))))
+
+(defsm53 red (:doc "RED: global atomic reduction")
+  (global-atomic-body f23w3 f20w3 (reg gpr rd) nil))
+
+(defsm53 atom (:doc "ATOM: global atomic operation")
+  (global-atomic-body f52w4 f49w3 (reg gpr rb) t))

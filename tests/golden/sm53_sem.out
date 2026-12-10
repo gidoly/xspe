@@ -223,6 +223,50 @@ hsetp2-c P2                      00000000
 hsetp2-c P3                      00000001
 hsetp2-i.and P4                  00000001
 hsetp2-i.and P5                  00000000
-254 encodings, 241 with semantics
+vote.all P0=1 mask               00000020
+vote.all P0=1 P1                 00000001
+vote.any !P0 mask                00000000
+vote.any !P0 P2                  00000000
+vote.eq !P0 P3                   00000001
+vote mode 3: refused             00000003
+shfl.idx imm: rd                 CAFE0001
+shfl.idx imm: P0                 00000001
+shfl.up reg oob: P1              00000000
+shfl.bfly reg mask: P2           00000001
+bar.sync 0: ok                   00000000
+bar.sync 1: refused              00000003
+cs2r clock lo                    12345678
+cs2r clock hi                    9ABCDEF0
+cs2r srz hi                      00000000
+membar.cta: ok                   00000000
+cctl: ok                         00000000
+cctll: ok                        00000000
+al2p #x100 + #x40                00000140
+al2p pred-d 0: refused           00000003
+atoms.add old                    0000000A
+atoms.add mem                    0000000F
+atoms.min.s32 mem                FFFFFFFE
+atoms.inc wrap mem               00000000
+atoms.dec wrap mem               00000002
+atoms.exch.u64 old lo            00000002
+atoms.exch.u64 old hi            22334455
+atoms.exch.u64 new hi            11223344
+atoms size 3: refused            00000003
+atoms.cas ok: old                00000042
+atoms.cas ok: mem                00000099
+atoms.cas miss: mem              00000099
+atoms.cas u64: refused           00000003
+atom.cas ok: old                 00000064
+atom.cas ok: mem                 0000BEEF
+atom.cas u64: refused            00000003
+red.and mem                      00000007
+red preserves rd                 00000007
+red.add.f32 1.5+2.25             40700000
+red u64: refused                 00000003
+atom.safeadd old                 00000014
+atom.safeadd mem                 00000019
+atom.exch old                    00000019
+atom.exch mem                    00001234
+254 encodings, 254 with semantics
 PASS
 [exit 0]

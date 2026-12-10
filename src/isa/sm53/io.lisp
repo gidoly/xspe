@@ -144,3 +144,71 @@
   (cond ((>= mode 6) (raise :illegal))
         ((or (= mode 0) (/= ra 255) (/= offset 0) (/= pred-d 7)) (raise :not-described))
         (t (set-reg gpr rd (aref (sm53-pix cpu) mode)))))
+
+;;; ---- VOTE, SHFL, BAR, CS2R, MEMBAR ([SCARLETNX] sm53_thread.sail) ---------
+
+;; VOTE: single-lane ballot of the input predicate (39-41, inverted by 42) into
+;; Rd, and ALL (0), ANY (1) or EQ (2) into predicate f45w3; mode 3 is not
+;; described ([SCARLETNX] forms.c). HYPOTHESIS: single-lane ballot (only this
+;; lane active; multi-lane warp ballots require warp-level execution)
+(defsm53 vote (:doc "VOTE: warp predicate vote")
+  (if (= f48w2 3)
+      (raise :not-described)
+      (let* ((val (pred-neg f39w3 b42))
+             (own (ash 1 (sm53-lane cpu)))
+             (mask (if (= val 1) own 0))
+             (res (case f48w2 (0 val) (1 val) (t 1))))
+        (set-pred f45w3 res)
+        (set-reg gpr rd mask))))
+
+;; SHFL: single-lane shuffle ([SCARLETNX] sm53_thread.sail LaneModel()); index
+;; is rb (bits 20-27) or 5-bit immediate (b28 = 1), clamp/seg mask is register
+;; bits 39-46 or 13-bit immediate f34w13 (b29 = 1). Writes valid predicate to
+;; f48w3 and this lane's Ra to Rd. HYPOTHESIS: single-lane model as in
+;; [SCARLETNX] sm53_thread.sail; cross-lane reads require warp-level execution
+(defsm53 shfl (:doc "SHFL: warp lane shuffle")
+  (let* ((index (if (= b28 1) (bit-field rb 0 5) (reg gpr rb)))
+         (mask (if (= b29 1) f34w13 (reg gpr (bit-field f34w13 5 8))))
+         (lane (sm53-lane cpu))
+         (seg (logand (ash mask -8) #x1F))
+         (min-lane (logand lane seg))
+         (max-lane (logior min-lane (logand mask (logxor seg #x1F))))
+         (src (case f30w2
+                (0 (logior min-lane (logand index (logxor seg #x1F))))
+                (1 (wrap 32 (- lane index)))
+                (2 (wrap 32 (+ lane index)))
+                (t (logxor lane index))))
+         (valid (if (= f30w2 1)
+                    (if (>= (- lane min-lane) index) 1 0)
+                    (if (<= src max-lane) 1 0))))
+    (set-pred f48w3 valid)
+    (set-reg gpr rd (reg gpr ra))))
+
+;; BAR: barrier across the warp or workgroup ([SCARLETNX] forms.c accepts only
+;; BAR.SYNC 0 for the whole workgroup: mode & #x9B = #x80, barrier 0 imm or RZ,
+;; thread count 0 imm or RZ). HYPOTHESIS: single-lane sequential execution has no
+;; other lanes to wait on, so BAR.SYNC 0 has no effect; other forms raise
+;; :not-described
+(defsm53 bar (:doc "BAR: barrier synchronization")
+  (if (and (= (logand mode #x9B) #x80)
+           (= ra (if (= bar-imm 1) 0 255))
+           (= count (if (= count-imm 1) 0 255)))
+      nil
+      (raise :not-described)))
+
+;; CS2R: 64-bit system register pair into Rd and Rd + 1 (or zero pair for
+;; SRZ = 255); +sr-clocklo+ #x50 reads #x50/#x51, +sr-globaltimerlo+ #x52
+;; reads #x52/#x53. HYPOTHESIS: 64-bit system values read from consecutive SV
+;; slots rb and rb + 1
+(defconstant +sr-globaltimerlo+ #x52)
+(defconstant +sr-globaltimerhi+ #x53)
+(defsm53 cs2r (:doc "CS2R: 64-bit system register read")
+  (let ((lo (if (= rb 255) 0 (aref (sm53-sv cpu) rb)))
+        (hi (if (= rb 255) 0 (aref (sm53-sv cpu) (+ rb 1)))))
+    (set-reg gpr rd lo)
+    (when (< rd 254) (set-reg gpr (+ rd 1) hi))))
+
+;; MEMBAR: memory ordering fence (f8w2: 0 CTA, 1 GL, 2 SYS). HYPOTHESIS: memory
+;; reads and writes in the single-lane model complete in order, so a fence has
+;; no effect on lane state
+(defsm53 membar (:doc "MEMBAR: memory ordering barrier") nil)

@@ -780,3 +780,30 @@ S2R 20:8 sr
 +TLD4_B 38:2 comp
 +TLD4_B 40:1 min-lod
 +TLD4_B 50:1 dc
+# thread, cache and atomic instructions (sm53_thread.sail, sm53_io.sail, sm53_memory.sail): fields read by the
+# decoder/emitters ([SCARLETNX] forms.c, emit_memory.c) that the Sail primitives leave as C helpers
++SHFL 20:8 rb
++BAR 8:8 ra
++BAR 20:12 count
++BAR 32:8 mode
++BAR 43:1 bar-imm
++BAR 44:1 count-imm
++AL2P 44:3 pred-d
++ATOMS 8:8 ra
++ATOMS 28:2 size
++ATOMS 30:22 offset
++ATOM_CAS 8:8 ra
++ATOM_CAS 28:20 offset
++ATOM_CAS 48:1 e
++ATOM_CAS 49:1 size
++ATOM_CAS 50:2 layout
++ATOMS_CAS 8:8 ra
++ATOMS_CAS 28:2 size
++ATOMS_CAS 30:22 offset
++ATOMS_CAS 52:4 op
++RED 8:8 ra
++RED 28:20 offset
++RED 48:1 e
++ATOM 8:8 ra
++ATOM 28:20 offset
++ATOM 48:1 e
