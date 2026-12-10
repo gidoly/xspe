@@ -144,7 +144,7 @@
   `(progn (declaim (type (simple-array ,type (,n)) ,@names))
           ,@(mapcar (lambda (x)
                       `(defparameter ,x (make-array ,n :element-type ',type
-                                                       :initial-element ,(if (eq type 'single-float) 0.0 0))))
+                                                       :initial-element ,(case type (single-float 0.0) (double-float 0.0d0) (t 0)))))
                     names)))
 
 ;; each slot: in use, and its renderer's rate, samples a frame, mix buffers, voices, mixes and sinks, the revision
