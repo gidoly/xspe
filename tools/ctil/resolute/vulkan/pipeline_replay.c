@@ -396,11 +396,11 @@ static int get_field(RecReader *r, const RecField *f, unsigned char *s, const Re
 		if (*end == '-' || !size)
 			return 0;
 		if (strlen(end) != size * 2 || !(ptr = take(r, size)))
-			return fail(r, "%s: %zu bytes were to be here", f->name, size);
+			return fail(r, "%s: %llu bytes were to be here", f->name, (unsigned long long)size);
 		for (i = 0; i < size; i++) {
 			unsigned v;
 			if (sscanf(end + 2 * i, "%2x", &v) != 1)
-				return fail(r, "%s: byte %zu is not hex", f->name, i);
+				return fail(r, "%s: byte %llu is not hex", f->name, (unsigned long long)i);
 			((unsigned char *)ptr)[i] = (unsigned char)v;
 		}
 		memcpy(at, &ptr, sizeof ptr);

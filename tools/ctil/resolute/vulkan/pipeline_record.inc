@@ -302,7 +302,7 @@ static void rec_put_field(RecBuf *b, const RecField *f, const unsigned char *s, 
 	case RK_SIZE: {
 		size_t v;
 		memcpy(&v, at, sizeof v);
-		rec_put(b, " %zu\n", v);
+		rec_put(b, " %llu\n", (unsigned long long)v);
 		break;
 	}
 	case RK_STR:
@@ -369,7 +369,7 @@ static void rec_put_field(RecBuf *b, const RecField *f, const unsigned char *s, 
 	case RK_BYTES: {
 		size_t size, k;
 		memcpy(&size, s + f->off2, sizeof size);
-		rec_put(b, " %zu", size);
+		rec_put(b, " %llu", (unsigned long long)size);
 		if (!ptr)
 			rec_put(b, " -");
 		else if (size)
