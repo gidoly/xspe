@@ -376,7 +376,7 @@
        (when (> dom 0) (setf (aref *dom-refs* (- dom 1)) (+ (aref *dom-refs* (- dom 1)) 1)))
        (let ((h (session-make o dom)))
          (if (= h 0) rc-out-of-handles (progn (out-move-h h) rc-ok))))
-      (3 (out32 +pointer-buffer+) rc-ok)
+      (3 (out32 (iface-ptrbuf (aref *obj-iface* o))) rc-ok)
       (t (when (ipc-say-once (logior #xFFFE0000 (logand *rq-cmd* #xFFFF)))
            (ipc-say 1 "ipc: control request " (udec *rq-cmd*) ": UnknownMethodId"))
          rc-sf-unknown-method))))

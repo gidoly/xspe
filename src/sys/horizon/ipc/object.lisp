@@ -86,10 +86,15 @@
 
 ;; the last reference to object O went: the service area defines it again,
 ;; to let go of what O's service keeps for it (src/sys/horizon/service/hooks.lisp)
-(declaim (notinline obj-freed))
+(declaim (notinline obj-freed iface-ptrbuf))
 (defun obj-freed (o)
   (declare (type (unsigned-byte 32) o) (ignorable o))
   nil)
+
+(defun iface-ptrbuf (iface)
+  "the server's pointer buffer size of interface IFACE (QueryPointerBufferSize)"
+  (declare (type (unsigned-byte 32) iface) (ignorable iface))
+  +pointer-buffer+)
 
 (defun obj-ref (o)
   (declare (type (unsigned-byte 32) o))

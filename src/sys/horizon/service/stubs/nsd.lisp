@@ -6,17 +6,11 @@
 
 (in-package :sys.horizon.service)
 
-(defipc-interface "nn::nsd::detail::IManager" :services ("nsd:u") :fallback "stub_ok")
-
 (defipc-command "nn::nsd::detail::IManager" 5 "GetSettingUrl"
   :buffers ((buf0 #x16))
   :unserved t :firmware "11.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::nsd::detail::IManager" 10 "GetSettingName"
-  :buffers ((buf0 #x16))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::nsd::detail::IManager" 11 "GetEnvironmentIdentifier"
   :buffers ((buf0 #x16))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
@@ -36,15 +30,6 @@
 (defipc-command "nn::nsd::detail::IManager" 15 "SetChangeEnvironmentIdentifierDisabled"
   :args ((in-raw (bytes #x1 1)))
   :unserved t :firmware "4.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::nsd::detail::IManager" 20 "Resolve"
-  :buffers ((buf0 #x16) (buf1 #x15))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::nsd::detail::IManager" 21 "ResolveEx"
-  :buffers ((buf0 #x16) (buf1 #x15))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::nsd::detail::IManager" 30 "GetNasServiceSetting"
   :buffers ((buf0 #x16) (buf1 #x15))
@@ -102,10 +87,6 @@
 
 (defipc-command "nn::nsd::detail::IManager" 64 "SetWithoutDomainExchangeFqdns"
   :buffers ((buf0 #x5))
-  :unserved t :firmware "10.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::nsd::detail::IManager" 100 "GetApplicationServerEnvironmentType"
-  :outs ((out-raw (bytes #x1 1)))
   :unserved t :firmware "10.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::nsd::detail::IManager" 101 "SetApplicationServerEnvironmentType"

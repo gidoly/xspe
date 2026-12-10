@@ -80,4 +80,30 @@ GetGaiStringErrorRequest 2: 0
 ok: a buffer of 5: cut
 GetCancelHandleRequest: 0 00000001
 ok: the cancel handle
+
+---- nsd:u and nsd:a
+sm GetServiceHandle nsd:u: 0
+sm GetServiceHandle nsd:a: 0
+nsd:u QueryPointerBufferSize: 0 00000000
+ok: nsd pointer buffer size is 0
+sfdnsres QueryPointerBufferSize: 0 00008000
+ok: sfdnsres pointer buffer size stays #x8000
+GetEnvironmentIdentifier: 0
+ok: environment identifier
+GetEnvironmentIdentifier short: 0
+ok: short buffer stays untouched
+Resolve "accounts.%.ndas.srv.nintendo.net": 0
+ok: Resolve %
+Resolve "%.%.%": 0
+ok: Resolve multiple %
+Resolve "plain.example.com": 0
+ok: Resolve plain
+Resolve "": 0
+ok: Resolve empty
+Resolve "%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%": 0
+ok: Resolve 90x '%' truncates at 255
+ResolveEx "probe-%.edenprobe.invalid": 0 00000000
+ok: ResolveEx on nsd:a
+GetApplicationServerEnvironmentType: 0 00000001
+ok: application server environment type Lp
 [exit 0]

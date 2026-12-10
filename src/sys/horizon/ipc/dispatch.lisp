@@ -149,6 +149,16 @@
            ,@(let ((k 0)) (mapcar (lambda (f) (incf k) `(,k (host-write-string ,(first f)))) *ipc-ifaces*))
            (t (host-write-string "?")))
          nil)
+       (defun iface-ptrbuf (n)
+         "the pointer buffer size of interface N (QueryPointerBufferSize)"
+         (declare (type (unsigned-byte 32) n))
+         (case n
+           ,@(let ((k 0) (cases nil))
+               (dolist (f *ipc-ifaces* (nreverse cases))
+                 (incf k)
+                 (let ((pb (getf (second f) :ptrbuf)))
+                   (when pb (push `(,k ,pb) cases)))))
+           (t +pointer-buffer+)))
        (defconstant +iface-count+ ,n))))
 
 (define-ipc-dispatch)
