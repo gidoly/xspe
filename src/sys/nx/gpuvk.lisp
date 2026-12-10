@@ -194,7 +194,8 @@
                ,(op 'fsetp-r) ,(op 'fsetp-c) ,(op 'fsetp-i)
                ,(op 'psetp) ,(op 'csetp) ,(op 'fchk-r) ,(op 'fchk-c) ,(op 'fchk-i)
                ,(op 'r2p-i) ,(op 'ast) ,(op 'stg) ,(op 'stl) ,(op 'sts)
-               ,(op 'out-r) ,(op 'out-c) ,(op 'out-i))
+               ,(op 'out-r) ,(op 'out-c) ,(op 'out-i)
+               ,(op 'bar) ,(op 'membar) ,(op 'cctl) ,(op 'cctll) ,(op 'ide))
               nil)
              ((,(op 'ldc))
               (let ((sz (ldb (byte 3 48) w)))
@@ -206,11 +207,12 @@
                 (< (logand (- reg rd) 255) cnt)))
              ((,(op 'dmul-r) ,(op 'dmul-c) ,(op 'dmul-i)
                ,(op 'dfma-r) ,(op 'dfma-rc) ,(op 'dfma-cr) ,(op 'dfma-i)
-               ,(op 'dadd-r) ,(op 'dadd-c) ,(op 'dadd-i))
+               ,(op 'dadd-r) ,(op 'dadd-c) ,(op 'dadd-i)
+               ,(op 'cs2r))
               (< (logand (- reg rd) 255) 2))
              ((,(op 'ald))
               (< (logand (- reg rd) 255) (+ (ldb (byte 2 47) w) 1)))
-             ((,(op 'tex) ,(op 'tex-b) ,(op 'tld) ,(op 'tld-b) ,(op 'txq))
+             ((,(op 'tex) ,(op 'tex-b) ,(op 'tld) ,(op 'tld-b) ,(op 'txq) ,(op 'txq-b))
               (< (logand (- reg rd) 255) (logcount (ldb (byte 4 31) w))))
              ((,(op 'texs) ,(op 'tlds) ,(op 'tld4s))
               (let ((rd2 (ldb (byte 8 28) w)))
@@ -435,7 +437,7 @@
              isa.sm53::fsetp-r isa.sm53::fset-r isa.sm53::fcmp-r isa.sm53::rro-r isa.sm53::fchk-r isa.sm53::mufu
              isa.sm53::ald isa.sm53::ast isa.sm53::ipa
              isa.sm53::texs isa.sm53::tlds isa.sm53::tld4s isa.sm53::tex isa.sm53::tld
-             isa.sm53::tex-b isa.sm53::tld-b
+             isa.sm53::tex-b isa.sm53::tld-b isa.sm53::txq-b
              ;; FMUL and FSETP with a constant: refusals of step 9f's corpus that need no new feature (F2I and
              ;; ISCADD with a constant have no plan yet: no gain)
              isa.sm53::fmul-c isa.sm53::fsetp-c
@@ -465,7 +467,9 @@
              isa.sm53::ffma32i isa.sm53::f2f-i isa.sm53::f2i-i isa.sm53::i2f-i
              isa.sm53::rro-c isa.sm53::rro-i isa.sm53::fcmp-rc isa.sm53::fcmp-i isa.sm53::fchk-c isa.sm53::fchk-i
              isa.sm53::isberd isa.sm53::txq
-             isa.sm53::nop isa.sm53::depbar)))
+             isa.sm53::al2p isa.sm53::cs2r
+             isa.sm53::nop isa.sm53::depbar isa.sm53::bar isa.sm53::membar
+             isa.sm53::cctl isa.sm53::cctll isa.sm53::ide)))
 ;; in ISEL's package, as the translator's own functions are: DEFSTRUCT interns its constructor and accessors in
 ;; the package of its expansion
 (in-package :isel)
