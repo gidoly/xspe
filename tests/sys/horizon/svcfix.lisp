@@ -17,7 +17,7 @@
 (defun cpu () (aref *k-cpu* *thr-current*))
 (defun call (fn &rest args)
   (let ((c (cpu)))
-    (loop for a in args for i from 0 do (setf (aref (a64-x c) i) a))
+    (loop for a in args for i from 0 do (setf (aref (a64-x c) i) (wrap 64 a)))
     (funcall fn c)
     (aref (a64-x c) 0)))
 (defun hexes (v) (if (listp v) (format nil "~{~X~^ ~}" v) (format nil "~X" v)))
