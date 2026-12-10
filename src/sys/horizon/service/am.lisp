@@ -56,7 +56,10 @@
 ;;;;     that names none), GetDisplayVersion "1.0.0", the save data sizes 64
 ;;;;     MiB each until ExtendSaveData sets them. NotifyRunning: running.
 ;;;;     The pseudo device id: the title's id is not known to the services
-;;;;     yet, so 0, then the first half of acc's uid.
+;;;;     yet, so 0, then the first half of acc's uid. Play statistics
+;;;;     queries (110, 111) zero the output array and answer 0 entries
+;;;;     (no play history is recorded here). Switch 2 startup commands
+;;;;     320 and 321 answer success with no inputs or outputs.
 ;;;;   * The storages: IStorage, IStorageAccessor's size, Read and Write (a
 ;;;;     range past the end: OutOfBounds, not cut); AM-STORAGE-MAX of
 ;;;;     AM-STORAGE-BYTES each, kept until their objects go.
@@ -535,6 +538,13 @@
         (aref *am-save-size* (+ (* d 2) journal))
         am-default-save-size)))
 
+(defun am-clear-play-statistics (statistics statistics-size)
+  "zero the ApplicationPlayStatistics output buffer when non-zero -> 0 entries"
+  (declare (type (unsigned-byte 64) statistics) (type (unsigned-byte 32) statistics-size))
+  (when (/= statistics 0)
+    (dotimes (i statistics-size) (ww8 (+ statistics i) 0)))
+  0)
+
 (defservice amfunc "nn::am::service::IApplicationFunctions"
   (pop-launch-parameter
    (cond ((= kind 1)                              ; the user channel: the last storage unpopped, with its reference
@@ -588,6 +598,12 @@
    (out-put id 8 0)
    (out-put (+ id 8) 8 +acc-uid0+)
    rc-ok)
+  (query-application-play-statistics
+   (setq count (am-clear-play-statistics statistics statistics-size))
+   rc-ok)
+  (query-application-play-statistics-by-uid
+   (setq count (am-clear-play-statistics statistics statistics-size))
+   rc-ok)
   (clear-user-channel
    (dotimes (i *am-chan-count*) (am-storage-unref (aref *am-chan* i)))
    (setq *am-chan-count* 0)
@@ -613,7 +629,9 @@
   (get-notification-storage-channel-event (am-new-event event 0))
   (try-pop-from-notification-storage-channel rc-am-not-available)
   (get-health-warning-disappeared-system-event (am-new-event event 0))
-  (get-unknown-event210 (am-new-event event 0)))
+  (get-unknown-event210 (am-new-event event 0))
+  (unknown320 rc-ok)
+  (unknown321 rc-ok))
 
 (defmacro am-give-applet (var id mode)
   (let ((a (gensym "APPLET")) (r (gensym "RC")))

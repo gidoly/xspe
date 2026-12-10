@@ -110,6 +110,19 @@ ok: a read past the end: OutOfBounds
 IStorageAccessor Write at 0x84: 0
 IStorageAccessor Read at 0x84: 0
 ok: written
+QueryApplicationPlayStatistics: 0 00000000
+ok: play statistics count 0
+ok: play statistics buffer zeroed
+QueryApplicationPlayStatisticsByUid: 0 00000000
+ok: play statistics by uid count 0
+ok: play statistics by uid buffer zeroed
+ipc: [bad request] nn::am::service::IApplicationFunctions cmd 111: pid 0, A 1, B 1, X 0, W 0, copy handles 0, raw 0x08
+QueryApplicationPlayStatisticsByUid bad: 3480B
+ok: QueryApplicationPlayStatisticsByUid short input rejected
+Unknown320: 0
+ok: Unknown320
+Unknown321: 0
+ok: Unknown321
 
 ---- the storages of ILibraryAppletCreator and the user channel, in a domain
 OpenApplicationProxy for a domain: 0 handles 90011

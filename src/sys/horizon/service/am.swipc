@@ -187,8 +187,11 @@ interface nn::am::service::IApplicationFunctions {
                                                           handle<copy, transfer_memory> transfer_memory);
     @stub [101] SetApplicationCopyrightImage(i32 x, i32 y, i32 width, i32 height, i32 window_origin_mode,
                                              buffer<u8, 0x45> image);
-    @stub [110] QueryApplicationPlayStatistics(array<nn::pdm::ApplicationPlayStatistics, 6> statistics,
-                                               array<nn::ApplicationId, 5> application_ids) -> i32 count;
+    [110] QueryApplicationPlayStatistics(array<nn::pdm::ApplicationPlayStatistics, 6> statistics,
+                                         array<nn::ApplicationId, 5> application_ids) -> i32 count;
+    [111] QueryApplicationPlayStatisticsByUid(nn::account::Uid uid,
+                                              array<nn::pdm::ApplicationPlayStatistics, 6> statistics,
+                                              array<nn::ApplicationId, 5> application_ids) -> i32 count;
     [120] ExecuteProgram(u32 kind, u64 value);
     # 6.0.0+: what a program hands the next one it launches, popped as LaunchParameterKind UserChannel
     [121] ClearUserChannel();
@@ -205,6 +208,9 @@ interface nn::am::service::IApplicationFunctions {
     @stub [170] SetHdcpAuthenticationActivated(b8 activated);
     # 20.0.0+, unnamed on Switchbrew; Eden's Unknown210 gives an event
     [210] GetUnknownEvent210() -> handle<copy, event> event;
+    # Switch 2 SDK: called at application startup with no inputs or outputs
+    [320] Unknown320();
+    [321] Unknown321();
     # nn::album::InitializeMovieMaker's: the movie maker, over its work memory
     [1000] CreateMovieMaker(u64 size, handle<copy, transfer_memory> transfer_memory)
         -> object<nn::am::service::IMovieMaker> movie_maker;

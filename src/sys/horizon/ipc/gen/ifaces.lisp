@@ -2289,9 +2289,16 @@
      (height "height" :in :int :size 4 :signed 1 :offset 12 :tipc-offset 12)
      (window-origin-mode "window_origin_mode" :in :int :size 4 :signed 1 :offset 16 :tipc-offset 16)
      (image "image" :in :buffer :list :a :index 0 :attr #x45 :fixed-size #x0 :element 1)))
-   (110 query-application-play-statistics "QueryApplicationPlayStatistics" :stub 1 :unsorted 0
+   (110 query-application-play-statistics "QueryApplicationPlayStatistics" :stub 0 :unsorted 0
     :pid 0 :na 1 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 4
     :args (
+     (statistics "statistics" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 24)
+     (application-ids "application_ids" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 8)
+     (count "count" :out :int :size 4 :signed 1 :offset 0)))
+   (111 query-application-play-statistics-by-uid "QueryApplicationPlayStatisticsByUid" :stub 0 :unsorted 0
+    :pid 0 :na 1 :nb 1 :nx 0 :ncopy 0 :in-objs 0 :in-size 16 :tipc-in-size 16 :out-size 4
+    :args (
+     (uid "uid" :in :bytes :size 16 :align 8 :offset 0 :tipc-offset 0 :type "nn::account::Uid")
      (statistics "statistics" :in :buffer :list :b :index 0 :attr #x6 :fixed-size #x0 :element 24)
      (application-ids "application_ids" :in :buffer :list :a :index 0 :attr #x5 :fixed-size #x0 :element 8)
      (count "count" :out :int :size 4 :signed 1 :offset 0)))
@@ -2347,6 +2354,12 @@
     :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
     :args (
      (event "event" :out :handle :move 0 :index 0)))
+   (320 unknown320 "Unknown320" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
+   (321 unknown321 "Unknown321" :stub 0 :unsorted 0
+    :pid 0 :na 0 :nb 0 :nx 0 :ncopy 0 :in-objs 0 :in-size 0 :tipc-in-size 0 :out-size 0
+    :args ())
    (1000 create-movie-maker "CreateMovieMaker" :stub 0 :unsorted 0
     :pid 0 :na 0 :nb 0 :nx 0 :ncopy 1 :in-objs 0 :in-size 8 :tipc-in-size 8 :out-size 0
     :args (
