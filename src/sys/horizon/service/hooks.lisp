@@ -28,6 +28,7 @@
   (ldr-reset)
   (ssl-reset)
   (prepo-reset)
+  (stpl-reset)
   nil)
 
 (defun services-timers (now)

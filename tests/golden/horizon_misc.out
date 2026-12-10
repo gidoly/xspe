@@ -201,5 +201,55 @@ GetResult: 0
 ok: prepo async GetResult: success
 ClearStorage: 0
 ok: ClearStorage clears counter
-requests with no body here: 1, to undeclared commands: 0
+
+---- chat
+sm GetServiceHandle chat:u: 0
+OpenUserShim: 0 handles 15802A
+ok: an IUserShimScopedObject
+GetChattingEvent: 0 handles 16002B
+ok: chat event initially unsignaled
+
+---- ntc
+sm GetServiceHandle ntc: 0
+SuspendAutonomicTimeCorrection: 0
+ok: SuspendAutonomicTimeCorrection: success
+ResumeAutonomicTimeCorrection: 0
+ok: ResumeAutonomicTimeCorrection: success
+OpenEnsureNetworkClockAvailabilityService: 0 handles 17002D
+StartTask: 0
+ok: ntc StartTask: success
+GetFinishNotificationEvent: 0 handles 17802E
+ok: ntc finish event signaled
+GetResult: 0
+ok: ntc GetResult: success
+Cancel: 0
+ok: ntc Cancel: success
+IsProcessing: 0 00000000
+ok: ntc IsProcessing: 0
+GetServerTime: 0 6955B900 00000000
+ok: ntc GetServerTime: wall seconds
+
+---- stpl
+sm GetServiceHandle stpl:u: 0
+OpenUserShim: 0 handles 188030
+ok: an stpl IUserShimScopedObject
+GetRequiredMemorySize: 0 00009000
+ok: GetRequiredMemorySize (3 guests): 0x9000
+GetWorkBufferSizes: 0 00000000 00000000 00001000 00000000 00001000 00000000 00001000 00000000
+ok: GetWorkBufferSizes: 0, 0x1000, 0x1000, 0x1000
+GetHidSharedMemory: 0 00040000 00000000 00000000 00000000 handles 190031
+ok: GetHidSharedMemory
+ok: GetHidSharedMemory config
+ok: MapSharedMemory 0x40000: ok
+GetHidSharedMemory: 0 handles 198032
+ok: second GetHidSharedMemory handle reuses slot
+
+---- ectx
+sm GetServiceHandle ectx:aw: 0
+CreateContextRegistrar: 0 handles 1A8034
+ok: an IContextRegistrar
+ipc: [todo] nn::err::context::IContextRegistrar cmd 0 has no body here: answered as a stub
+Complete: 0 00000000
+ok: IContextRegistrar Complete quiet_ok fallback
+requests with no body here: 2, to undeclared commands: 0
 [exit 0]

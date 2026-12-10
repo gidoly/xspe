@@ -1,10 +1,10 @@
-;;;; misc.lisp - nfp:user, nfc:user, aoc:u, pctl, lm, friend, bcat, ns and prepo: the small services of a console offline, with no NFC device.
+;;;; misc.lisp - nfp:user, nfc:user, aoc:u, pctl, lm, friend, bcat, ns, prepo, chat:u, ntc, stpl:u and ectx:aw: the small services of a console offline, with no NFC device.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;; Ported from ScarletNX's src/nx/hle/services/misc.c ([SCARLETNX]; its
 ;;;; pctl part as commit 9d371eb8 has it, before ScarletNX answered nn::pctl
-;;;; natively; its lm, friend, bcat and ns parts as commit 6954af42 have
-;;;; them; its prepo part as commit bd22eecaf8 has it), which is ported from
+;;;; natively; its lm, friend, bcat, ns, chat, ntc, streamplay and ectx
+;;;; parts as commit 6954af42 have them; its prepo part as commit bd22eecaf8 has it), which is ported from
 ;;;; Eden (src/core/hle/service/nfc/, aoc/addon_content_manager.cpp,
 ;;;; aoc/purchase_event_manager.cpp, pctl/parental_control_service.cpp,
 ;;;; lm/lm.cpp, friend/friend_interface.cpp, bcat/, ns/, prepo/prepo.cpp):
@@ -59,6 +59,19 @@
 ;;;;     user agreement check defaults disabled and toggles via
 ;;;;     IsUserAgreementCheckEnabled / SetUserAgreementCheckEnabled;
 ;;;;     SendReportWithUser returns a finished IAsyncContext (signaled event).
+;;;;   * chat:u: OpenUserShim gives an IUserShimScopedObject; GetChattingEvent
+;;;;     gives an unsignaled event.
+;;;;   * ntc: OpenEnsureNetworkClockAvailabilityService gives an
+;;;;     IEnsureNetworkClockAvailabilityService whose task finishes at once
+;;;;     (GetFinishNotificationEvent gives a signaled event, IsProcessing
+;;;;     answers false, GetServerTime answers POSIX seconds from
+;;;;     TIME-WALL-SECONDS).
+;;;;   * stpl:u: OpenUserShim gives an IUserShimScopedObject; work buffer
+;;;;     sizes agree with GetRequiredMemorySize (3 * 0x1000 per guest, 0x1000
+;;;;     each for first/second/third) and GetHidSharedMemory returns a 0x40000
+;;;;     read-only shared memory handle with HidSharedMemoryConfig {0x40000, 0}.
+;;;;   * ectx:aw: CreateContextRegistrar gives an IContextRegistrar (whose
+;;;;     commands answer success quietly).
 ;;;;
 ;;;; Results: Switchbrew "Error codes": nfp 115, bcat 122, account 124, nfc 127,
 ;;;; am 128, ec 164, nifm 110.
@@ -87,9 +100,9 @@
            rc-out-of-handles
            (progn (setf (aref *obj-data* ,o) 0) (setq ,var (+ ,o 1)) rc-ok)))))
 
-;; a new event for one handle, never signaled, into VAR -> the result
-(defmacro misc-event (var)
-  `(progn (setq ,var (event-give 0)) (if (= ,var 0) rc-out-of-handles rc-ok)))
+;; a new event for one handle into VAR -> the result
+(defmacro misc-event (var &optional (signaled 0))
+  `(progn (setq ,var (event-give ,signaled)) (if (= ,var 0) rc-out-of-handles rc-ok)))
 
 ;;; ---- nfp and nfc: no device -----------------------------------------------------------------------
 
@@ -957,7 +970,7 @@
 
 (defipc-command "nn::prepo::detail::ipc::IAsyncContext" 0 "GetSystemEvent"
   :out-handles ((event copy))
-  (setq event (event-give 1)) (if (= event 0) rc-out-of-handles rc-ok))
+  (misc-event event 1))
 
 (defipc-command "nn::prepo::detail::ipc::IAsyncContext" 1 "Cancel"
   :stub t)
@@ -965,52 +978,104 @@
 (defipc-command "nn::prepo::detail::ipc::IAsyncContext" 2 "GetResult"
   :stub t)
 
-;;; the commands with no body here
+;;; ---- chat: offline user shim ---------------------------------------------------------------------
 
 (defipc-command "nn::chat::IUserService" 0 "OpenUserShim"
-  :out-objects ((shim "nn::chat::IUserShimScopedObject")))
+  :out-objects ((shim "nn::chat::IUserShimScopedObject"))
+  (misc-give shim "nn::chat::IUserShimScopedObject"))
 
 (defipc-command "nn::chat::IUserShimScopedObject" 1 "GetChattingEvent"
-  :out-handles ((event copy)))
+  :out-handles ((event copy))
+  (misc-event event))
+
+;;; ---- ntc: the network clock, with no network -----------------------------------------------------
 
 (defipc-command "nn::ntc::detail::service::IStaticService" 0 "OpenEnsureNetworkClockAvailabilityService"
   :args ((event-clear-mode u32) (mode u32))
-  :out-objects ((service "nn::ntc::detail::service::IEnsureNetworkClockAvailabilityService")))
+  :out-objects ((service "nn::ntc::detail::service::IEnsureNetworkClockAvailabilityService"))
+  (misc-give service "nn::ntc::detail::service::IEnsureNetworkClockAvailabilityService"))
 
-(defipc-command "nn::ntc::detail::service::IStaticService" 100 "SuspendAutonomicTimeCorrection")
+(defipc-command "nn::ntc::detail::service::IStaticService" 100 "SuspendAutonomicTimeCorrection"
+  rc-ok)
 
-(defipc-command "nn::ntc::detail::service::IStaticService" 101 "ResumeAutonomicTimeCorrection")
+(defipc-command "nn::ntc::detail::service::IStaticService" 101 "ResumeAutonomicTimeCorrection"
+  rc-ok)
 
-(defipc-command "nn::ntc::detail::service::IEnsureNetworkClockAvailabilityService" 0 "StartTask")
+(defipc-command "nn::ntc::detail::service::IEnsureNetworkClockAvailabilityService" 0 "StartTask"
+  rc-ok)
 
+;; signaled: the task is done the moment it starts
 (defipc-command "nn::ntc::detail::service::IEnsureNetworkClockAvailabilityService" 1 "GetFinishNotificationEvent"
-  :out-handles ((event copy)))
+  :out-handles ((event copy))
+  (misc-event event 1))
 
-(defipc-command "nn::ntc::detail::service::IEnsureNetworkClockAvailabilityService" 2 "GetResult")
+(defipc-command "nn::ntc::detail::service::IEnsureNetworkClockAvailabilityService" 2 "GetResult"
+  rc-ok)
 
-(defipc-command "nn::ntc::detail::service::IEnsureNetworkClockAvailabilityService" 3 "Cancel")
+(defipc-command "nn::ntc::detail::service::IEnsureNetworkClockAvailabilityService" 3 "Cancel"
+  rc-ok)
 
 (defipc-command "nn::ntc::detail::service::IEnsureNetworkClockAvailabilityService" 4 "IsProcessing"
-  :outs ((processing b8)))
+  :outs ((processing b8))
+  (setq processing 0)
+  rc-ok)
 
 (defipc-command "nn::ntc::detail::service::IEnsureNetworkClockAvailabilityService" 5 "GetServerTime"
-  :outs ((time i64)))
+  :outs ((time i64))
+  (setq time (time-wall-seconds))
+  rc-ok)
+
+;;; ---- streamplay: agreed work-buffer sizes and HID shared memory ----------------------------------
+
+(defconstant +stpl-work-buffer-size+ #x1000)
+(defconstant +stpl-hid-shm-size+ #x40000)  ; as big as hid's: no guest ever appears in it
+
+(declaim (type (unsigned-byte 32) *stpl-shm*))
+(defparameter *stpl-shm* shm-max)
+
+;; streamplay's part of SERVICES-RESET (hooks.lisp)
+(defun stpl-reset ()
+  "reset streamplay's shared memory slot to none"
+  (setq *stpl-shm* shm-max)
+  nil)
 
 (defipc-command "nn::streamplay::IUserService" 0 "OpenUserShim"
   :args ((version u32))
-  :out-objects ((shim "nn::streamplay::IUserShimScopedObject")))
+  :out-objects ((shim "nn::streamplay::IUserShimScopedObject"))
+  (misc-give shim "nn::streamplay::IUserShimScopedObject"))
 
 (defipc-command "nn::streamplay::IUserShimScopedObject" 1 "GetRequiredMemorySize"
   :args ((type u8) (mode u8) (guests i32))
-  :outs ((size u32)))
+  :outs ((size u32))
+  (setq size (wrap 32 (* guests 3 +stpl-work-buffer-size+)))
+  rc-ok)
 
 (defipc-command "nn::streamplay::IUserShimScopedObject" 9 "GetWorkBufferSizes"
   :args ((type u8) (mode u8))
-  :outs ((common u64) (first u64) (second u64) (third u64)))
+  :outs ((common u64) (first u64) (second u64) (third u64))
+  (setq common 0
+        first +stpl-work-buffer-size+
+        second +stpl-work-buffer-size+
+        third +stpl-work-buffer-size+)
+  rc-ok)
 
 (defipc-command "nn::streamplay::IUserShimScopedObject" 300 "GetHidSharedMemory"
   :outs ((config "nn::streamplay::HidSharedMemoryConfig"))
-  :out-handles ((memory copy)))
+  :out-handles ((memory copy))
+  (when (= *stpl-shm* shm-max)
+    (setq *stpl-shm* (shm-new +stpl-hid-shm-size+ 1)))
+  (setq memory (if (= *stpl-shm* shm-max) 0 (shm-new-handle *stpl-shm*)))
+  (if (= memory 0)
+      rc-out-of-handles
+      (progn (out-put config 8 +stpl-hid-shm-size+) (out-put (+ config 8) 8 0) rc-ok)))
+
+;;; ---- ectx: error context registrar ---------------------------------------------------------------
+
+(defipc-command "nn::err::context::IWriterForApplication" 0 "CreateContextRegistrar"
+  :out-objects ((registrar "nn::err::context::IContextRegistrar"))
+  (misc-give registrar "nn::err::context::IContextRegistrar"))
+
+;;; the commands with no body here
 
 (defipc-command "nn::capsrv::sf::IScreenShotApplicationService" 32 "SetShimLibraryVersion"
   :args ((version u64) (aruid aruid))
@@ -1030,9 +1095,6 @@
   :args ((attribute "nn::capsrv::ScreenShotAttribute") (report-option u32) (applet-resource-user-id u64))
   :buffers ((users #x15 (bytes #x88)) (image #x45))
   :outs ((entry "nn::capsrv::ApplicationAlbumEntry")))
-
-(defipc-command "nn::err::context::IWriterForApplication" 0 "CreateContextRegistrar"
-  :out-objects ((registrar "nn::err::context::IContextRegistrar")))
 
 (defipc-command "nn::psm::IPsmServer" 0 "GetBatteryChargePercentage"
   :outs ((percentage u32)))
