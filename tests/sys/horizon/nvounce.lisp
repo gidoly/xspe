@@ -83,6 +83,12 @@
        (list (io *ctrlgpu* #xC0E04705 #xE0 :cmd 12 :x +x+ :xn #xD0) (got64 0) (wr32 +x+) (wr32 (+ +x+ 4))
              (wr32 (+ +x+ #x5C)) (wr64 (+ +x+ #xA8)) (wr8 (+ +x+ #xD0)) (got 16))
        '(0 #xD0 #x170 #xE #xC797 #x6761313066 #xCC 0))
+(clear-in #xE8) (put64 0 #xD8)
+(bfill +x+ #xE0 #xCC)
+(check "the 0xE8 request (HOS 22.0.0+): 0xD8 bytes of the Ampere's characteristics in the second output"
+       (list (io *ctrlgpu* #xC0E84705 #xE8 :cmd 12 :x +x+ :xn #xD8) (got64 0) (wr32 +x+) (wr32 (+ +x+ 4))
+             (wr32 (+ +x+ #x5C)) (wr64 (+ +x+ #xA8)) (wr64 (+ +x+ #xD0)) (wr8 (+ +x+ #xD8)) (got 16))
+       '(0 #xD8 #x170 #xE #xC797 #x6761313066 0 #xCC 0))
 (check "its classes (2D, 3D, compute, GPFIFO, I2M, copy), SM versions, GPU VA bits (gpu_characteristics_s2)"
        (list (loop for o from #x58 to #x6C by 4 collect (wr32 (+ +x+ o))) (wr32 (+ +x+ #x3C)) (wr32 (+ +x+ #x40))
              (wr32 (+ +x+ #x48)) (wr32 (+ +x+ #x20)))

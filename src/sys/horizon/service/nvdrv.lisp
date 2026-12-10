@@ -80,8 +80,9 @@
 ;;;; as [SCARLETNX] answers a Switch 2 program (nvdrv.c; the cases of
 ;;;; tests/nvdrv_service.c):
 ;;;;
-;;;;   * nvhost-ctrl-gpu: GET_CHARACTERISTICS of 0xE0 bytes (0xC0E04705)
-;;;;     gives the Ampere's 0xD0 bytes in Ioctl3's second output only
+;;;;   * nvhost-ctrl-gpu: GET_CHARACTERISTICS of 0xE0+ bytes (0xC0E04705,
+;;;;     and HOS 22.0.0+'s 0xC0E84705) gives the Ampere's characteristics
+;;;;     (0xD0 or 0xD8 bytes) in Ioctl3's second output only
 ;;;;     (gpu_characteristics_s2), the classes the model's tables'; the
 ;;;;     request of 0xB0 bytes gives the GM20B's still, as ScarletNX's does.
 ;;;;     GET_TPC_MASKS gives six TPCs (0x3F); NUM_VSMS in its read and
@@ -343,10 +344,10 @@
 
 (mx-model-case
  (:ga10f
-  (defun ctrlgpu-characteristics-ga10f (at)
-    "the GA10F's IoctlGpuCharacteristics, 0xD0 bytes at AT: the first 0x70 bytes in the GM20B's layout"
-    (declare (type u32 at))
-    (dotimes (i #xD0) (sd8 (+ at i) 0))
+  (defun ctrlgpu-characteristics-ga10f (at &optional (size #xD0))
+    "the GA10F's IoctlGpuCharacteristics, SIZE bytes (>= 0xD0) at AT: the first 0x70 bytes in the GM20B's layout"
+    (declare (type u32 at size))
+    (dotimes (i (max #xD0 size)) (sd8 (+ at i) 0))
     (sd32 at #x170) (sd32 (+ at 4) #xE) (sd32 (+ at 8) #xA1) (sd32 (+ at 12) 1)    ; arch, impl, rev, one GPC
     (sd64 (+ at 16) #x100000)
     (sd32 (+ at #x20) 6) (sd32 (+ at #x24) #x20) (sd32 (+ at #x2C) #x10000)          ; TPCs a GPC, AXI, compression page
@@ -369,9 +370,11 @@
     "the GA10F's answers that the GM20B's have no place for -> the NvResult, or #xFFFFFFFF for the GM20B's"
     (declare (type u32 cmd n))
     (case (nv-ioctl-cmd cmd)
-      (5 (if (= (nv-ioctl-length cmd) #xE0)                         ; GET_CHARACTERISTICS: the second output only
-             (progn (ctrlgpu-characteristics-ga10f +ga10f-chars+) (sd64 0 #xD0)
-                    (setq *nv-x-off* +ga10f-chars+ *nv-x-len* #xD0) nv-ok)
+      (5 (if (>= (nv-ioctl-length cmd) #xE0)                        ; GET_CHARACTERISTICS: 0xE0 (0xD0) or 0xE8+ (0xD8, HOS 22+)
+             (let ((sz (min (- (nv-ioctl-length cmd) 16) #xD8)))
+               (declare (type u32 sz))
+               (ctrlgpu-characteristics-ga10f +ga10f-chars+ sz) (sd64 0 sz)
+               (setq *nv-x-off* +ga10f-chars+ *nv-x-len* sz) nv-ok)
              #xFFFFFFFF))
       (6 (sd32 16 #x3F) (setq *nv-x-off* 16 *nv-x-len* 4) nv-ok)   ; GET_TPC_MASKS: six TPCs
       (#x13 (if (= (nv-ioctl-dir cmd) 3)                            ; NUM_VSMS: {gpc, tpc} of the twelve SMs

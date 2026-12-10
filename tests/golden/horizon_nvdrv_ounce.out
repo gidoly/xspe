@@ -18,6 +18,7 @@ ok: the channel's close ends its binding
 
 ---- nvhost-ctrl-gpu (test_ioctl3)
 ok: the 0xE0 request: the Ampere's characteristics in the second output only
+ok: the 0xE8 request (HOS 22.0.0+): 0xD8 bytes of the Ampere's characteristics in the second output
 ok: its classes (2D, 3D, compute, GPFIFO, I2M, copy), SM versions, GPU VA bits (gpu_characteristics_s2)
 ok: its ioctl limits (eight u16 at 0x70), the chip's counts and masks
 ok: NUM_VSMS in its read and write form: {gpc, tpc} of twelve SMs in 24 bytes
