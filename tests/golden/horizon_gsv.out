@@ -192,6 +192,16 @@ ok: DestroyGpuMemory
 vi2 GetNotificationEvent: 0 handles B0015
 vi2 OpenDisplay: 0
 ok: vi2 OpenDisplay default
+vi2 OpenDisplay default flags=4: 0
+ok: vi2 OpenDisplay default flags=4
+vi2 CloseDisplay default: 0
+ok: vi2 CloseDisplay default
+vi2 OpenDisplay player1 flags=1: 0
+ok: vi2 OpenDisplay player1 flags=1
+vi2 CloseDisplay player1: 0
+ok: vi2 CloseDisplay player1
+vi2 OpenDisplay unknown: E09
+ok: vi2 OpenDisplay unknown: NotFound
 vi2 GetBufferMaxResolution: 0 00000002 00000000
 ok: max resolution 1080p (code 2)
 vi2 GetDisplayModeCapability: 0 00000001 00000000 00000001 00000000 00000000 00000000

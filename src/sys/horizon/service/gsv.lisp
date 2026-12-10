@@ -1103,10 +1103,9 @@
 (defipc-command "nn::vi2::IVi2Session" 101 "OpenDisplay"
   :args ((request (bytes #xC 1)))
   (let* ((name (wr64 request))
-         (flags (wr32 (+ request 8)))
          (d (vi2-display-index name)))
-    (declare (type (unsigned-byte 64) name) (type (unsigned-byte 32) flags d))
-    (if (or (= d vi2-displays) (and (= name +vi2-default-display+) (/= flags 1)))
+    (declare (type (unsigned-byte 64) name) (type (unsigned-byte 32) d))
+    (if (= d vi2-displays)
         rc-vi2-not-found
         (progn (setf (aref *vi2-disp-refs* d) (+ (aref *vi2-disp-refs* d) 1)) rc-ok))))
 
