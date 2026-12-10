@@ -1033,6 +1033,10 @@
 (defipc-command "nn::am::service::IApplicationFunctions" 321 "Unknown321"
   rc-ok)
 
+(defipc-command "nn::am::service::IApplicationFunctions" 330 "IsLanguageSelectionLimited"
+  :outs ((limited b8))
+  (setq limited 0) rc-ok)
+
 (defipc-command "nn::am::service::IApplicationFunctions" 1000 "CreateMovieMaker"
   :args ((size u64))
   :handles ((transfer-memory copy))

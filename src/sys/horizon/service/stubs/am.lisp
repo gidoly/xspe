@@ -526,10 +526,6 @@
   :objects ((obj0 "xspe::stub::IObject"))
   :unserved t :firmware "20.0.0+" :layout "ns1/23.0.1")
 
-(defipc-command "nn::am::service::IApplicationFunctions" 330 "IsLanguageSelectionLimited"
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "20.2.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::am::service::IApplicationFunctions" 500 "StartContinuousRecordingFlushForDebug"
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))

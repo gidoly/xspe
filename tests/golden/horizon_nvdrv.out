@@ -68,7 +68,7 @@ ok: a poll does not arm
 ok: the next increment signals the other
 ok: its slots go with it
 ok: the 64 slots of a third fd register, each with its own event, none of the kernel's taken
-ok: the table: am's 4, hid's 10, nvdrv's 256 fds of 64 slots and 4 events, vi's 11, then 256 for requests
+ok: the table: am's 4, hid's 10, nvdrv's 256 fds of 64 slots and 4 events, vi's 11, then 640 for requests
 
 ---- nvhost-gpu (test_ioctl2)
 ok: SUBMIT_GPFIFO_EX: three entries, FenceIncrement

@@ -63,7 +63,7 @@
 
 (defconstant handle-process 6)   ; the handle kind: the process (GetInfo 0xF0000001)
 (defconstant handle-reslimit 7)  ; the handle kind: the process's resource limit (GetInfo 9)
-(defconstant +local-region+ (+ +tls-base+ #x8000)) ; GetInfo 20's page: past the 64 TLS blocks
+(defconstant +local-region+ (+ +tls-base+ #x20000)) ; GetInfo 20's page: past the 256 TLS blocks
 (defconstant +thread-limit+ 96)  ; the threads a process may have ([SCARLETNX] kernel_int.h, THREAD_MAX)
 
 (declaim (type (unsigned-byte 8) *info-local-made*) (type (unsigned-byte 32) *info-said*))

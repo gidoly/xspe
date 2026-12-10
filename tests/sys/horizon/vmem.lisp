@@ -51,7 +51,7 @@
 (check "the read-only data" (query #x08003000) '(0 #x08003000 #x2000 3 0 1))
 (check "the data and BSS" (query #x08007FFF) '(0 #x08005000 #x3000 4 0 3))
 (check "the main stack" (query #x07F00000) '(0 #x07F00000 #x100000 #xB 0 3))
-(check "the TLS blocks" (query #x06000200) '(0 #x06000000 #x8000 #xC 0 3))
+(check "the TLS blocks" (query #x06000200) '(0 #x06000000 #x20000 #xC 0 3))
 (check "free after the module" (query #x08008000) (list 0 #x08008000 (- (ash 1 39) #x08008000) 0 0 0))
 (check "past the space" (query (ash 1 39)) (list 0 (ash 1 39) (- (ash 1 64) (ash 1 39)) #x10 0 0))
 (check "QueryMemory into free memory" (call #'svc-query-memory #x10000000 0 #x08000000) #xE601)
@@ -466,4 +466,19 @@
 (setq *k-exit* 0)
 (call #'svc-return-from-exception #xCAFE)
 (check "ReturnFromException: the process ends" *k-exit* 1)
+;; More than 96 threads (thread-max 256, handle-max 512) while GetInfo 24 keeps the 96 limit
+(kernel-reset)
+(setq *thr-current* 0)
+(vm-boot +code-base+)
+(let* ((me (thread-new 0 0 0 44 0))
+       (hs (loop repeat 100
+                 collect (let ((s (thread-new 0 0 0 44 0)))
+                           (if (< s thread-max) (aref *k-handle* s) 0)))))
+  (check "more than 96 threads fit in thread-max" (length hs) 100)
+  (check "all 100 handles name thread slots below thread-max"
+         (and (notany #'zerop hs) (every (lambda (h) (< (handle-object h handle-thread) thread-max)) hs)) t)
+  (check "GetInfo 24 saturates at 0 when live threads pass 96"
+         (list (call #'svc-get-info 0 24 +t-self+ 0) (x 1)) '(0 0))
+  (mapc #'handle-close hs)
+  (handle-close (aref *k-handle* me)))
 (format t "~D wrong~%" *fails*)

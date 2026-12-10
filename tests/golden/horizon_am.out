@@ -123,6 +123,8 @@ Unknown320: 0
 ok: Unknown320
 Unknown321: 0
 ok: Unknown321
+IsLanguageSelectionLimited: 0 00000000
+ok: language selection not limited
 
 ---- the storages of ILibraryAppletCreator and the user channel, in a domain
 OpenApplicationProxy for a domain: 0 handles 90011

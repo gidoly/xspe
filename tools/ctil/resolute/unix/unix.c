@@ -4044,7 +4044,7 @@ void CTIL_N(host_mem_zero)(uint32_t ea, uint32_t bytes)
 
 /* the slots (src/sched/table.lisp, THREAD-MAX), the run loop, then the units
    (UNIT-MAX: what runs without a guest thread, the PS3's SPUs) */
-#define SCHED_SLOTS 64
+#define SCHED_SLOTS 256
 #define SCHED_UNITS 16
 #define SCHED_WHO (SCHED_SLOTS + 1 + SCHED_UNITS)
 

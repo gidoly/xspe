@@ -117,7 +117,7 @@
 ;;; maintainer's answer to question 3 of PR #221). After them come the
 ;;; events that a request makes for one handle or one service object (an
 ;;; event that nobody signals, an am lock accessor's): each has a handle
-;;; or an object that keeps it, so the kernel's 128 handles and IPC's 128
+;;; or an object that keeps it, so the kernel's 512 handles and IPC's 128
 ;;; service objects bound them, and the table is never full.
 
 (defconstant +am-events+ 4)               ; am: the message, sleep lock, applet launchable and resolution events
@@ -126,7 +126,7 @@
 (defconstant +nv-ctrl-slots+ 64)          ; the event slots of an nvhost-ctrl fd
 (defconstant +nv-fd-events+ 4)            ; the events of another fd: ids 1 to 3 (0 is not one)
 (defconstant +vi-events+ (+ 3 8))         ; vi: the vsync, mode change and hotplug events, a buffer queue's for each layer
-(defconstant +ev-requests+ (+ 128 128))   ; the kernel's handles (handle-max), IPC's service objects (obj-max)
+(defconstant +ev-requests+ (+ 512 128))   ; the kernel's handles (handle-max), IPC's service objects (obj-max)
 
 (defconstant +ev-am+ 0)
 (defconstant +ev-hid+ (+ +ev-am+ +am-events+))

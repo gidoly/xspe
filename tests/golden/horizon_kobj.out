@@ -21,7 +21,7 @@ CreateEvent: 0, the writable end's event 17434, the readable end's 17434, refere
   ResetSignal on the writable end: E401
   the readable end closed: references 1; SignalEvent then: 0
   the writable end closed: references 0; SignalEvent then: E401
-CreateEvent with one handle left: D201, the handles then: 127 used of 128
+CreateEvent with one handle left: D201, the handles then: 511 used of 512
 GetCurrentProcessorNumber on thread 0 of core 0: 0
 CancelSynchronization on no handle: E401
 CancelSynchronization of the caller, which does not wait: 0
@@ -30,12 +30,12 @@ CancelSynchronization of the caller, which does not wait: 0
   the next wait, a timeout of 0: EA01, index -1
   through the pseudo-handle, then a signaled event: 0, index 0
   the cancel kept after it: 1
-the table: 17689 slots, the devices' 17433 first; hid's first event 4 kept by hid: references 1
+the table: 18073 slots, the devices' 17433 first; hid's first event 4 kept by hid: references 1
 an unref of a device's event: references 1
-the handle table full of events: 128 handles, the next event at 17562
+the handle table full of events: 512 handles, the next event at 17946
 
 ---- shared memory
-shared memory 0 of 1800 bytes, handle 840000, at 7FF0000000
+shared memory 0 of 1800 bytes, handle 2040000, at 7FF0000000
 Map at an address off a page: CC01
 Map of size 0: CA01
 Map of a size off a page: CA01

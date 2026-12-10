@@ -3,7 +3,7 @@ the text: 0 8000000 3000 3 0 5
 the read-only data: 0 8003000 2000 3 0 1
 the data and BSS: 0 8005000 3000 4 0 3
 the main stack: 0 7F00000 100000 B 0 3
-the TLS blocks: 0 6000000 8000 C 0 3
+the TLS blocks: 0 6000000 20000 C 0 3
 free after the module: 0 8008000 7FF7FF8000 0 0 0
 past the space: 0 8000000000 FFFFFF8000000000 10 0 0
 QueryMemory into free memory: E601
@@ -220,7 +220,7 @@ GetThreadContext3 of the caller: F401
 GetThreadContext3 into free memory: E601
 SetThreadActivity 1: 0
   again: FA01
-  the pick, with the caller waiting: none: 40
+  the pick, with the caller waiting: none: 100
 GetThreadContext3 of the paused thread, not run yet: 0
   x0, its argument; x1; sp; pc, its entry: 7 0 7F00000 8000000
 GetThreadContext3 of the thread inside an SVC: 0
@@ -249,5 +249,8 @@ nx:   info: an assert's text
 Break with reason 0: the process ends: 1
 nx: ReturnFromException 0000CAFE with no exception handler: the process ends
 ReturnFromException: the process ends: 1
+more than 96 threads fit in thread-max: 64
+all 100 handles name thread slots below thread-max: T
+GetInfo 24 saturates at 0 when live threads pass 96: 0 0
 0 wrong
 [exit 0]

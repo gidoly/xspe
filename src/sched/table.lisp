@@ -23,7 +23,7 @@
 
 (in-package :sched)
 
-(defconstant thread-max 64)
+(defconstant thread-max 256)
 
 ;; units: what runs without a guest thread of its own (the PS3's SPUs). The
 ;; deterministic mode runs them between slices (os-slice-done, os-idle-run);
@@ -52,11 +52,11 @@
   "1: this run's guest threads are host threads (a build with the threads-host switch)")
 (defmacro sched-host-mode-p () (if (build-has :threads-host) '(= *sched-host* 1) nil))
 
-(declaim (type (simple-array (unsigned-byte 8) (64)) *thr-state* *thr-fresh* *thr-wait* *thr-mark* *thr-host*
+(declaim (type (simple-array (unsigned-byte 8) (256)) *thr-state* *thr-fresh* *thr-wait* *thr-mark* *thr-host*
                *thr-core*)
-         (type (simple-array (unsigned-byte 64) (64)) *thr-wobj* *thr-deadline* *thr-seq* *thr-stamp*
+         (type (simple-array (unsigned-byte 64) (256)) *thr-wobj* *thr-deadline* *thr-seq* *thr-stamp*
                *thr-warg0* *thr-warg1* *thr-warg2* *thr-mask*)
-         (type (simple-array (signed-byte 32) (64)) *thr-prio*)
+         (type (simple-array (signed-byte 32) (256)) *thr-prio*)
          (type (unsigned-byte 32) *thr-current*)
          (type (unsigned-byte 64) *sched-seq*)
          (type (unsigned-byte 8) *sched-switch*))
@@ -78,28 +78,28 @@
 ;; a call run without the machine lock (the weak-locks switch; host.lisp, sched-host-weak), by slot, each
 ;; element its own host thread's: 0 no such call, 1 the thread is in one and has not taken the lock, 2 it took
 ;; the lock on the way (STRONGLY) and holds it; and what that call returned for the run (a SCHED-STOP- code, or 0)
-(declaim (type (simple-array (unsigned-byte 8) (64)) *thr-weak* *thr-weak-stop*))
-(defparameter *thr-weak* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *thr-weak-stop* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(declaim (type (simple-array (unsigned-byte 8) (256)) *thr-weak* *thr-weak-stop*))
+(defparameter *thr-weak* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *thr-weak-stop* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 (weak-globals :own *thr-weak* *thr-weak-stop*)
 ;; the mode of a run is set before its boot
 (weak-globals :frozen *sched-host*)
 
-(defparameter *thr-state* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *thr-fresh* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *thr-wait* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *thr-mark* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *thr-host* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *thr-core* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *thr-wobj* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *thr-deadline* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *thr-seq* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *thr-stamp* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *thr-warg0* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *thr-warg1* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *thr-warg2* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *thr-mask* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *thr-prio* (make-array 64 :element-type '(signed-byte 32) :initial-element 0))
+(defparameter *thr-state* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *thr-fresh* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *thr-wait* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *thr-mark* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *thr-host* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *thr-core* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *thr-wobj* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *thr-deadline* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *thr-seq* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *thr-stamp* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *thr-warg0* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *thr-warg1* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *thr-warg2* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *thr-mask* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *thr-prio* (make-array 256 :element-type '(signed-byte 32) :initial-element 0))
 (defparameter *thr-current* 0)   ; the slot of the running thread (host mode: of the lock's holder)
 (defparameter *sched-seq* 0)     ; blocking order, for FIFO wake-ups
 (defparameter *sched-switch* 0)  ; 1: end the running thread's slice

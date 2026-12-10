@@ -175,7 +175,7 @@
 (request 4 11 '(#x84 0) :b (list (list (+ +buf+ #x100) 4)) :c (list (list 0 0)))
 (ask *accessor* "IStorageAccessor Read at 0x84" 0)
 (check "written" (wr32 (+ +buf+ #x100)) #x12345678)
-;; Play statistics (110, 111) and Switch 2 startup commands (320, 321)
+;; Play statistics (110, 111) and Switch 2 startup commands (320, 321, 330)
 (ww32 (+ +buf+ #x480) #x12345678)
 (ww32 (+ +buf+ #x484) #x01000000)
 (dotimes (i 6) (ww32 (+ +buf+ #x500 (* 4 i)) #xDEADBEEF))
@@ -195,6 +195,9 @@
 (check "Unknown320" (ask *func* "Unknown320" 0) 0)
 (request 4 321 '())
 (check "Unknown321" (ask *func* "Unknown321" 0) 0)
+(request 4 330 '())
+(ask *func* "IsLanguageSelectionLimited" 1)
+(check "language selection not limited" (logand (reply32 0) 1) 0)
 
 (format t "~%---- the storages of ILibraryAppletCreator and the user channel, in a domain~%")
 ;; a request to domain object OBJ of session H; NRAW raw output words -> the result, with *DOM-OBJ* the first

@@ -48,7 +48,7 @@
 (defparameter *sched-stop* 0)
 (defparameter *sched-ran* 0)             ; instructions run by the current sched-loop
 (defparameter *sched-stamp* 0)           ; slices run, the "last run" order
-(defparameter *sched-last* 64)           ; the slot of the last slice (THREAD-MAX: none)
+(defparameter *sched-last* thread-max)   ; the slot of the last slice (THREAD-MAX: none)
 (defparameter *sched-idle* 0)
 ;; the slot + 1 of the thread whose own stop ended the run (its fault, a call it made), 0 for a stop of the loop's;
 ;; on host threads another thread may have run last, so a report reads this and not *thr-current*

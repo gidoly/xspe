@@ -739,7 +739,7 @@ static inline void CTIL_N(host_mem_write128)(uint32_t ea, CTIL_N(u128) v)
 
 /* the thread machinery's host mode (src/sched/hosts.lisp, host.lisp): a
  * host thread for each guest thread, one machine lock, a condition
- * variable for each slot and one (WHO = 64) for the run loop. unix.c's
+ * variable for each slot and one (WHO = 256) for the run loop. unix.c's
  * host_sched_start runs the entry the description defines with
  * (define-entry ... "sched_thread" ...). */
 int32_t CTIL_N(host_sched_start)(uint32_t slot);

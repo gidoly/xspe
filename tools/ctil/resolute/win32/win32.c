@@ -3628,7 +3628,7 @@ uint32_t CTIL_N(host_code_last_cell)(void)
 
 /* ---- host threads (src/sched/host.lisp) ---- */
 
-#define SCHED_SLOTS 64
+#define SCHED_SLOTS 256
 #define SCHED_UNITS 16
 #define SCHED_WHO (SCHED_SLOTS + 1 + SCHED_UNITS)
 

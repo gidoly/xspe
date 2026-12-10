@@ -89,60 +89,60 @@
 (defconstant wait-ipc 9)         ; SendSyncRequest on a local client session: waiting for server reply
 (defconstant wait-reply 10)      ; ReplyAndReceive: WARG0 the handles, WARG1 how many
 
-(declaim (type (simple-array a64 (64)) *k-cpu*)
-         (type (simple-array (unsigned-byte 64) (64)) *k-entry* *k-arg* *k-stack* *k-tls* *k-id*)
-         (type (simple-array (unsigned-byte 64) (64)) *k-reply-buf* *k-reply-size*)
+(declaim (type (simple-array a64 (256)) *k-cpu*)
+         (type (simple-array (unsigned-byte 64) (256)) *k-entry* *k-arg* *k-stack* *k-tls* *k-id*)
+         (type (simple-array (unsigned-byte 64) (256)) *k-reply-buf* *k-reply-size*)
          (type (unsigned-byte 64) *k-next-id*)
-         (type (simple-array (unsigned-byte 32) (64)) *k-handle*)
-         (type (simple-array (signed-byte 32) (64)) *k-ideal* *k-base-prio*)
-         (type (simple-array (unsigned-byte 32) (64)) *k-lock-owner*)
-         (type (simple-array (unsigned-byte 8) (64)) *k-closed* *k-main* *k-cancel*)
-         (type (simple-array (unsigned-byte 8) (64)) *k-late* *k-suspended*)
+         (type (simple-array (unsigned-byte 32) (256)) *k-handle*)
+         (type (simple-array (signed-byte 32) (256)) *k-ideal* *k-base-prio*)
+         (type (simple-array (unsigned-byte 32) (256)) *k-lock-owner*)
+         (type (simple-array (unsigned-byte 8) (256)) *k-closed* *k-main* *k-cancel*)
+         (type (simple-array (unsigned-byte 8) (256)) *k-late* *k-suspended*)
          (type (unsigned-byte 8) *k-exit* *k-turn* *k-parked* *k-todo*))
-(defparameter *k-cpu* (let ((v (make-array 64))) (dotimes (i 64 v) (setf (aref v i) (make-a64)))))
-(defparameter *k-entry* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *k-arg* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *k-stack* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *k-tls* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *k-reply-buf* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *k-reply-size* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *k-handle* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *k-cpu* (let ((v (make-array 256))) (dotimes (i 256 v) (setf (aref v i) (make-a64)))))
+(defparameter *k-entry* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-arg* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-stack* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-tls* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-reply-buf* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-reply-size* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-handle* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 ;; a thread's id (GetThreadId): the process's threads count from 0x50, the main thread first, as ScarletNX's
 ;; kernel numbers them (hle.c, thread.c); an id is not used again
-(defparameter *k-id* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-id* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-next-id* #x50)
-(defparameter *k-ideal* (make-array 64 :element-type '(signed-byte 32) :initial-element 0))
+(defparameter *k-ideal* (make-array 256 :element-type '(signed-byte 32) :initial-element 0))
 ;; the priority a thread has of its own (CreateThread's, SetThreadPriority's); the machinery's *THR-PRIO* is the one
 ;; it runs at, raised by the threads that wait for its mutexes (sync.lisp, prio-restore)
-(defparameter *k-base-prio* (make-array 64 :element-type '(signed-byte 32) :initial-element 0))
+(defparameter *k-base-prio* (make-array 256 :element-type '(signed-byte 32) :initial-element 0))
 ;; the owner of the mutex a thread waits for (wait-lock), or THREAD-MAX
-(defparameter *k-lock-owner* (make-array 64 :element-type '(unsigned-byte 32) :initial-element thread-max))
-(defparameter *k-closed* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *k-main* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *k-cancel* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: a CancelSynchronization waits for the next wait
+(defparameter *k-lock-owner* (make-array 256 :element-type '(unsigned-byte 32) :initial-element thread-max))
+(defparameter *k-closed* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *k-main* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *k-cancel* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: a CancelSynchronization waits for the next wait
 (defparameter *k-exit* 0)        ; 1: the process asked to end (ExitProcess)
 (defparameter *k-turn* 0)        ; the core the next pick looks at first
-(defparameter *k-late* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: its parked request is late
+(defparameter *k-late* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: its parked request is late
 ;; 1: SetThreadActivity paused the thread. The deterministic mode does not pick it; in the host mode it waits at its
 ;; next SVC (wait-pause)
-(defparameter *k-suspended* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *k-suspended* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *k-parked* 0)      ; 1: the SVC that runs now parked its request (request-park)
 (defparameter *k-todo* 0)        ; 1: the SVC that runs now has no answer for its arguments (info.lisp's GetInfo)
 
 ;;; ---- handles ---------------------------------------------------------------------------------
 
-(defconstant handle-max 128)
+(defconstant handle-max 512)
 (defconstant handle-thread 0)    ; the kinds of object a handle names: a thread slot
 (defconstant handle-session 1)   ; an IPC session (src/sys/horizon/ipc/object.lisp)
 (defconstant handle-none #xFFFFFFFF)   ; handle-object's answer when the handle names no object of the kind
-(declaim (type (simple-array (unsigned-byte 8) (128)) *h-used* *h-kind*)
-         (type (simple-array (unsigned-byte 32) (128)) *h-slot*)   ; an event's index passes 255
-         (type (simple-array (unsigned-byte 16) (128)) *h-serial*)
+(declaim (type (simple-array (unsigned-byte 8) (512)) *h-used* *h-kind*)
+         (type (simple-array (unsigned-byte 32) (512)) *h-slot*)   ; an event's index passes 255
+         (type (simple-array (unsigned-byte 16) (512)) *h-serial*)
          (type (unsigned-byte 16) *h-next*))
-(defparameter *h-used* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *h-slot* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *h-kind* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *h-serial* (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *h-used* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *h-slot* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *h-kind* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *h-serial* (make-array 512 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *h-next* 1)
 
 (defun handle-new-kind (kind index)

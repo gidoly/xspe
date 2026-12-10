@@ -252,12 +252,12 @@
                (length (remove-duplicates (loop for s below 64 collect (slot-ev *third* s))))
                (- free (count 0 sys.horizon.kernel::*ev-refs*))))
        '(64 64 0))
-(check "the table: am's 4, hid's 10, nvdrv's 256 fds of 64 slots and 4 events, vi's 11, then 256 for requests"
+(check "the table: am's 4, hid's 10, nvdrv's 256 fds of 64 slots and 4 events, vi's 11, then 640 for requests"
        (list sys.horizon:+ev-hid+ sys.horizon:+ev-nv-ctrl+ sys.horizon:+ev-nv-fd+ sys.horizon:+ev-vi+
              sys.horizon:+ev-devices+
              sys.horizon.kernel:event-max (= sys.horizon:+ev-requests+
                                              (+ sys.horizon.kernel:handle-max sys.horizon.ipc::obj-max)))
-       '(4 14 16398 17422 17433 17689 t))
+       '(4 14 16398 17422 17433 18073 t))
 (nv-close *third*)
 
 ;;; test_ioctl2: SUBMIT_GPFIFO_EX through Ioctl2
