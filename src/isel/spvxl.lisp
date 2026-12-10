@@ -239,7 +239,8 @@
           (and (consp op) (not (eq (car op) :array))
                (not (and (eq (car op) :tex) (eq (second op) :query))))
           (and (stringp op) (or (and (> (length op) 3) (string= (subseq op 0 3) "OpF"))
-                                (member op '("OpIsNan" "OpIsInf" "OpBitcast") :test #'string=))))))
+                                (member op '("OpIsNan" "OpIsInf" "OpBitcast" "OpConvertFToU" "OpConvertFToS")
+                                        :test #'string=))))))
 
   (defun spvxl-op-form (name key)
     "the form writing operation KEY (op kind nargs) on the ids A B C D"

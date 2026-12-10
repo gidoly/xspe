@@ -52,7 +52,7 @@
           isa.sm53::pcnt isa.sm53::cont isa.sm53::cal isa.sm53::ret isa.sm53::pret isa.sm53::pexit isa.sm53::kil
           isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fmul-r isa.sm53::ffma-r isa.sm53::fmnmx-r
           isa.sm53::fsetp-r isa.sm53::fset-r isa.sm53::fcmp-r isa.sm53::rro-r isa.sm53::fchk-r isa.sm53::mufu
-          isa.sm53::f2f-r isa.sm53::f2f-c
+          isa.sm53::f2f-r isa.sm53::f2f-c isa.sm53::f2i-r isa.sm53::f2i-c
           isa.sm53::nop isa.sm53::depbar))
 
 (define-spv-translator sm53xla :isa isa.sm53::sm53 :hosts (:spv-float-any)
@@ -400,6 +400,57 @@
              (iadd32i :rd 5 :ra 5 :imm32 #xFFFFFFFF)
              (isetp-i :pred-d 1 :pred-dn 7 :ra 5 :imm 1 :cmp 6 :pred-s 7)
              (bra :target (:to :a) :pred 1)
+             (exit)))
+     ;; F2I_R and F2I_C: f32 -> u32/s32/u16/s16 across all 4 rounding modes, NaN/Inf/boundary clamping,
+     ;; subnormals under DenormPreserve, abs-b/neg-b, and constant-buffer operands
+     (cons "f2i"
+           '((mov32i :rd 20 :imm32 #x7FC00000) ; qNaN
+             (mov32i :rd 21 :imm32 #x7F800000) ; +Inf
+             (mov32i :rd 22 :imm32 #xFF800000) ; -Inf
+             (mov32i :rd 23 :imm32 #x00400000) ; +subnormal (Ceil -> 1 under DenormPreserve)
+             (mov32i :rd 24 :imm32 #x47800000) ; 65536.0f (u16 clamp)
+             (mov32i :rd 25 :imm32 #xC7000100) ; -32769.0f (s16 clamp)
+             (mov32i :rd 26 :imm32 #xCF000000) ; -2^31 (-2147483648.0f)
+             (mov32i :rd 27 :imm32 #x4F000000) ; +2^31 (+2147483648.0f)
+             (mov32i :rd 28 :imm32 #xBF000000) ; -0.5f
+             (mov32i :rd 29 :imm32 #x4F800000) ; +2^32 (4294967296.0f)
+             (mov32i :rd 30 :imm32 #x3FC00000) ; +1.5f
+             (mov32i :rd 31 :imm32 #xBFC00000) ; -1.5f
+             (f2i-r :rd 3 :rb 1 :src-fmt 2 :dst-fmt 2 :signed 0 :rnd 0)
+             (f2i-r :rd 4 :rb 1 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 1)
+             (f2i-r :rd 5 :rb 2 :src-fmt 2 :dst-fmt 1 :signed 0 :rnd 2)
+             (f2i-r :rd 6 :rb 2 :src-fmt 2 :dst-fmt 1 :signed 1 :rnd 3 :abs-b 1)
+             (f2i-r :rd 35 :rb 2 :src-fmt 2 :dst-fmt 1 :signed 1 :rnd 3 :neg-b 1)
+             (f2i-c :rd 7 :cbuf-bank 0 :cbuf-offset 4 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 0)
+             (f2i-c :rd 8 :cbuf-bank 0 :cbuf-offset 4 :src-fmt 2 :dst-fmt 1 :signed 0 :rnd 3)
+             (f2i-r :rd 9  :rb 20 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 0)
+             (f2i-r :rd 10 :rb 20 :src-fmt 2 :dst-fmt 1 :signed 1 :rnd 0)
+             (f2i-r :rd 11 :rb 21 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 0)
+             (f2i-r :rd 12 :rb 22 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 0)
+             (f2i-r :rd 13 :rb 23 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 1)
+             (f2i-r :rd 14 :rb 23 :src-fmt 2 :dst-fmt 2 :signed 0 :rnd 1)
+             (f2i-r :rd 15 :rb 24 :src-fmt 2 :dst-fmt 1 :signed 0 :rnd 3)
+             (f2i-r :rd 16 :rb 25 :src-fmt 2 :dst-fmt 1 :signed 1 :rnd 3)
+             (f2i-r :rd 17 :rb 26 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 0)
+             (f2i-r :rd 18 :rb 27 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 0)
+             (f2i-r :rd 19 :rb 28 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 0)
+             (f2i-r :rd 32 :rb 29 :src-fmt 2 :dst-fmt 2 :signed 0 :rnd 0)
+             (f2i-r :rd 33 :rb 30 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 2)
+             (f2i-r :rd 34 :rb 31 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 1)
+             (exit)))
+     ;; F2I with FTZ: plans under DenormFlushToZero (env 0), flushing subnormals before rounding
+     (cons "f2i-ftz"
+           '((mov32i :rd 20 :imm32 #x00400000) ; +subnormal -> +0 -> 0 in Ceil
+             (mov32i :rd 21 :imm32 #x80400000) ; -subnormal -> -0 -> 0 in Floor
+             (f2i-r :rd 3 :rb 1 :src-fmt 2 :dst-fmt 2 :signed 1 :ftz 1 :rnd 0)
+             (f2i-r :rd 4 :rb 2 :src-fmt 2 :dst-fmt 2 :signed 0 :ftz 1 :rnd 1)
+             (f2i-r :rd 5 :rb 1 :src-fmt 2 :dst-fmt 1 :signed 1 :ftz 1 :rnd 2)
+             (f2i-r :rd 6 :rb 2 :src-fmt 2 :dst-fmt 1 :signed 0 :ftz 1 :rnd 3)
+             (f2i-c :rd 7 :cbuf-bank 0 :cbuf-offset 4 :src-fmt 2 :dst-fmt 2 :signed 1 :ftz 1 :rnd 0)
+             (f2i-r :rd 8 :rb 20 :src-fmt 2 :dst-fmt 2 :signed 1 :ftz 1 :rnd 2)
+             (f2i-r :rd 9 :rb 21 :src-fmt 2 :dst-fmt 2 :signed 1 :ftz 1 :rnd 1)
+             (f2i-r :rd 10 :rb 1 :src-fmt 2 :dst-fmt 2 :signed 1 :ftz 1 :neg-b 1 :rnd 0)
+             (f2i-r :rd 11 :rb 2 :src-fmt 2 :dst-fmt 2 :signed 1 :ftz 1 :abs-b 1 :rnd 3)
              (exit)))
      ;; one function that CAL calls from two places, with a RET under a predicate: the stack differs
      ;; between the calls, so it is the stack of each invocation at run time (the fallback)

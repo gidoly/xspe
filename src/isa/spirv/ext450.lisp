@@ -131,23 +131,24 @@
                    :guard ((or (fzero-p (ffmt w) x) (= (fsign (ffmt w) x) 1))
                            (fnonfinite w (fdiv (ffmt w) :rne (fconst (ffmt w) 1.0) (fsqrt (ffmt w) :rne x)))))))
 
-;; the roundings: roundToIntegral, exact
+;; the roundings: roundToIntegral, exact; DenormFlushToZero does not specify
+;; whether input subnormals are flushed (:daz :any)
 (defspv (glsl Trunc) (x)
   "The nearest whole number toward 0. Exact."
-  (:float (w) (fop w (x) (fround-int (ffmt w) :rtz x))))
+  (:float (w) (fop w (x) (fround-int (ffmt w) :rtz x) :daz :any)))
 
-(defspv (glsl Floor) (x) (:float (w) (fop w (x) (fround-int (ffmt w) :rdn x))))
+(defspv (glsl Floor) (x) (:float (w) (fop w (x) (fround-int (ffmt w) :rdn x) :daz :any)))
 
-(defspv (glsl Ceil) (x) (:float (w) (fop w (x) (fround-int (ffmt w) :rup x))))
+(defspv (glsl Ceil) (x) (:float (w) (fop w (x) (fround-int (ffmt w) :rup x) :daz :any)))
 
 (defspv (glsl RoundEven) (x)
   "The nearest whole number, a fraction of 0.5 to the even one. Exact."
-  (:float (w) (fop w (x) (fround-int (ffmt w) :rne x))))
+  (:float (w) (fop w (x) (fround-int (ffmt w) :rne x) :daz :any)))
 
 (defspv (glsl Round) (x)
   "The nearest whole number; 'a fractional part of 0.5 will round in a
    direction chosen by the implementation': to even or away from 0."
-  (:float (w) (fop w (x) (spv-either (fround-int (ffmt w) :rne x) (fround-int (ffmt w) :rna x)))))
+  (:float (w) (fop w (x) (spv-either (fround-int (ffmt w) :rne x) (fround-int (ffmt w) :rna x)) :daz :any)))
 
 ;;; ---- transcendental functions [GLSL450]: Vulkan bounds them by absolute or relative
 ;;; error ([VKSPEC], "Precision and Operation of SPIR-V Instructions"), written as

@@ -71,7 +71,27 @@
       (nan-flushed (f x) (fnan-p f (fdaz f x)) (fnan-p f x))
       (inf-flushed (f x) (finf-p f (fdaz f x)) (finf-p f x))
       ;; Log2's log(1.0) = +0 [GLSL450R17]: core's FLOG2 of 1.0 is +0
-      (log2-one (x) (if (= (feq :f32 x (fconst :f32 1.0)) 1) 0 (flog2 :f32 x)) (flog2 :f32 x)))
+      (log2-one (x) (if (= (feq :f32 x (fconst :f32 1.0)) 1) 0 (flog2 :f32 x)) (flog2 :f32 x))
+      ;; OpConvertFToU / OpConvertFToS: collapse outer Inf/NaN guard and inner integer-bounds check
+      ;; into one range guard matching the IEEE binary32 truncation domain (-1 < x < 2^32, -2^31 <= x < 2^31)
+      (fcvt-u32-guard (v x)
+       (if (or (finf-p :f32 v) (fnan-p :f32 v))
+           (undefined-behavior)
+           (if (<= 0 (fcvt-to-int :f32 :rtz x -1 4294967296) (ones 32))
+               (fcvt-to-int :f32 :rtz x -1 4294967296)
+               (undefined-behavior)))
+       (if (not (and (= (flt :f32 #xBF800000 x) 1) (= (flt :f32 x #x4F800000) 1)))
+           (undefined-behavior)
+           (fcvt-to-int :f32 :rtz x 0 4294967295)))
+      (fcvt-s32-guard (v x)
+       (if (or (finf-p :f32 v) (fnan-p :f32 v))
+           (undefined-behavior)
+           (if (<= -2147483648 (fcvt-to-int :f32 :rtz x -2147483649 2147483648) 2147483647)
+               (wrap 32 (fcvt-to-int :f32 :rtz x -2147483649 2147483648))
+               (undefined-behavior)))
+       (if (not (and (= (fle :f32 #xCF000000 x) 1) (= (flt :f32 x #x4F000000) 1)))
+           (undefined-behavior)
+           (wrap 32 (fcvt-to-int :f32 :rtz x -2147483648 2147483647)))))
     "(name vars pattern replacement): the SPIR-V float semantics under a
      module's float environment (denormals and NaNs preserved) in the
      spelling of the plain primitive; each is an IEEE identity (checked by
@@ -97,21 +117,48 @@
       (multiple-value-bind (params body) (spv-lambda-body l lanes)
         (and params (values params (float-literals body))))))
 
-  (defun spv-tile (op rkind okinds &key fenv (lanes 4) (ops (mapcar (lambda (k) (spv-lane-type k lanes)) okinds)))
+  (defun spv-extract-daz-either (body params)
+    "Rewrite (spv-either v (fdaz f v)) for V in PARAMS inside BODY to V,
+     returning (values new-body daz-vars).  Operations with :daz :any only
+     guarantee flushed-input semantics when V is already free of subnormals."
+    (let ((daz nil))
+      (labels ((walk (x)
+                 (cond ((or (atom x) (eq (car x) 'quote)) x)
+                       ((and (consp x) (symbolp (car x)) (string= (symbol-name (car x)) "SPV-EITHER")
+                             (= (length x) 3) (member (second x) params)
+                             (consp (third x)) (eq (car (third x)) 'fdaz) (= (length (third x)) 3)
+                             (eq (third (third x)) (second x)))
+                        (pushnew (second x) daz)
+                        (second x))
+                       (t (mapcar #'walk x)))))
+        (values (walk body) (nreverse daz)))))
+
+  (defun spv-tile (op rkind okinds &key fenv (lanes 4) (ops (mapcar (lambda (k) (spv-lane-type k lanes)) okinds))
+                                       guarded)
     "the tile of SPIR-V operation OP with result lane RKIND and operand
      lanes OKINDS (nil: as many RKIND lanes as its lane body takes; OPS: the
      operand types its semantics is instantiated with, nil for the result's;
      FENV: the float environment, for a float operation; LANES: 4, or 1 for
-     the scalar operation), or nil when its lane body is not one form or,
-     for a float operation, is undefined"
+     the scalar operation; GUARDED: allow a guarded UB body when only the
+     outer guard holds undefined-behavior), or nil when its lane body is
+     not one form or, for a float operation, is undefined"
     (multiple-value-bind (params body)
         (if fenv
             (spv-float-body op (spv-lane-type rkind lanes) ops fenv lanes)
             (spv-lambda-body (canon (isa.spirv:spv-sem-lambda op (spv-lane-type rkind lanes) :ops ops)) lanes))
-      (and params (not (and fenv (mentions-p body '(undefined undefined-behavior))))
-           (append (list :op op :rkind rkind :params params
-                         :okinds (or okinds (mapcar (constantly rkind) params)) :body body)
-                   (and (= lanes 1) (list :lanes 1))))))
+      (multiple-value-bind (body daz-inputs) (spv-extract-daz-either body params)
+        (and params
+             (or (not fenv)
+                 (and (not (mentions-p body '(isa.spirv::spv-either)))
+                      (or (not (mentions-p body '(undefined undefined-behavior)))
+                          (and guarded (consp body) (eq (car body) 'if) (= (length body) 4)
+                               (consp (third body)) (eq (car (third body)) 'undefined-behavior)
+                               (not (mentions-p (second body) '(undefined undefined-behavior)))
+                               (not (mentions-p (fourth body) '(undefined undefined-behavior)))))))
+             (append (list :op op :rkind rkind :params params
+                           :okinds (or okinds (mapcar (constantly rkind) params)) :body body)
+                     (and daz-inputs (list :daz-inputs daz-inputs))
+                     (and (= lanes 1) (list :lanes 1)))))))
 
   (defun spirv-int-ops (&optional (type 'isa.spirv::v4i32))
     "(name . lambda) of the SPIR-V operations with integer lane semantics on
@@ -214,10 +261,32 @@
   (define-isel-host :spv-int
     :tiles spv-int-tiles :cost spv-tile-cost :operand gpu-operand-value :emitter spv-emit-step)
 
+  (defun spv-daz-flushed-p (expr)
+    "Is binary32 float EXPR provably invariant under FDAZ (zero, normal, Inf, NaN)?"
+    (cond ((integerp expr)
+           (or (= (ldb (byte 31 0) expr) 0) (>= (ldb (byte 8 23) expr) 1)))
+          ((not (consp expr)) nil)
+          ((and (member (car expr) '(fdaz fftz fround-int)) (eq (second expr) :f32)) t)
+          ((and (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) 31))
+           (spv-daz-flushed-p (third expr)))
+          ((and (eq (car expr) 'logxor) (= (length expr) 3) (eql (third expr) #x80000000))
+           (spv-daz-flushed-p (second expr)))
+          ((and (eq (car expr) 'if) (= (length expr) 4))
+           (and (spv-daz-flushed-p (third expr)) (spv-daz-flushed-p (fourth expr))))
+          (t nil)))
+
+  (defun spv-daz-bind-target (tile p k target)
+    "Reject raw subnormal-capable targets on parameters marked :daz-inputs so
+     the cover inserts an explicit flush before Trunc/Floor/Ceil/RoundEven."
+    (declare (ignore k))
+    (if (and (member p (getf tile :daz-inputs)) (not (spv-daz-flushed-p target)))
+        :reject
+        target))
+
   (defun spv-float-host (fenv)
     "the host table of the float tiles under the float environment FENV"
     (list :tiles (lambda () (spv-float-tiles fenv)) :leaf-p #'spv-float-leaf-p :cost #'spv-tile-cost
-          :operand #'gpu-operand-value :emitter #'spv-emit-step))
+          :operand #'gpu-operand-value :bind-target #'spv-daz-bind-target :emitter #'spv-emit-step))
 
   ;; ---- scalar tiles (header) -----------------------------------------------------
 
@@ -270,6 +339,8 @@
                               ;; a fused host's (FENV :fma t): OpFmaKHR, one rounding ([SPVFMA])
                               (and (getf fenv :fma)
                                    (list (spv-tile "OpFmaKHR" :f32 '(:f32 :f32 :f32) :fenv fenv :lanes 1)))
+                              (mapcar (lambda (op) (spv-tile op :u32 '(:f32) :fenv fenv :lanes 1 :guarded t))
+                                      '("OpConvertFToU" "OpConvertFToS"))
                               (list (spv-tile "OpSelect" :f32 '(:bool :f32 :f32) :fenv fenv :lanes 1)
                                     (spv-scalar-bitcast-tile))))))
           (push (cons fenv tiles) *spv-scalar-float-tiles*)
@@ -509,6 +580,7 @@
                                         (spv-image-tiles)))
                      #'spv-scalar-mem-tiles)
           :leaf-p #'gpu-scalar-leaf-p :cost #'spv-scalar-tile-cost :operand #'gpu-operand-value
+          :bind-target #'spv-daz-bind-target
           :write-kind #'gpu-scalar-write-kind
           :alternatives (cond ((not (eq policy :any-nan)) #'gpu-scalar-alternatives)
                               ((getf fenv :fma) #'spv-scalar-any-nan-fused-alternatives)

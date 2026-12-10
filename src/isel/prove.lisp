@@ -443,6 +443,12 @@
      any payload; with nil a host's NaN result is any value")
   (defvar *prove-float-facts* nil "literals: float results DOUBLE-FACTS shows finite are")
   (defvar *prove-run* nil "t while a counterexample is run (RUN-COUNTEREXAMPLE): every input is its value there")
+  (defvar *prove-pre* 1
+    "AIG assumption active during PROVE-SAME so unreachable static branches
+     contradicting ASSUME are skipped without blasting dead unsupported forms")
+  (defvar *blast-path* 1
+    "AIG path condition (*PROVE-PRE* conjoined with enclosing IF tests) used
+     to prune unreachable (undefined-behavior) branches in guarded plans")
   (defvar *prove-run-inputs* nil "alist: leaf -> its value in the counterexample being run")
   (defvar *prove-run-bytes* nil "((space . ((address . byte) ...)) ...): the memory of the counterexample being run")
   (defvar *prove-run-fed* nil "the host float forms the run fed operands whose IEEE result is a NaN: ((form . operands) ...)")
@@ -715,9 +721,25 @@
                (t (unprovable "a variable field size" spec))))))
         ((eq op 'if)
          (let ((c (blast-bool (first args) env)))
-           (cond ((eql c 1) (blast (second args) env need))
-                 ((eql c 0) (blast (or (third args) 0) env need))
-                 (t (bv-mux c (blast (second args) env need) (blast (or (third args) 0) env need) need)))))
+           (flet ((ub-branch-p (br)
+                    (or (equal br '(undefined-behavior))
+                        (and (consp br) (eq (car br) 'undefined)))))
+             (cond ((eql c 1) (blast (second args) env need))
+                   ((eql c 0) (blast (or (third args) 0) env need))
+                   ((and (or (ub-branch-p (second args))
+                             (and (not (eql *blast-path* 1)) (null env) (static-p (first args))))
+                         (eq (aig-sat (aig-and *blast-path* c) 10000) :unsat))
+                    (blast (or (third args) 0) env need))
+                   ((and (or (ub-branch-p (third args))
+                             (and (not (eql *blast-path* 1)) (null env) (static-p (first args))))
+                         (eq (aig-sat (aig-and *blast-path* (logxor 1 c)) 10000) :unsat))
+                    (blast (second args) env need))
+                   (t (bv-mux c
+                              (let ((*blast-path* (aig-and *blast-path* c)))
+                                (blast (second args) env need))
+                              (let ((*blast-path* (aig-and *blast-path* (logxor 1 c))))
+                                (blast (or (third args) 0) env need))
+                              need))))))
         ((member op '(let let*))
          (multiple-value-bind (new names) (blast-bindings op (first args) env)
            (let ((*fexact-bindings* names)) (blast-body (cdr args) new need))))
@@ -725,7 +747,7 @@
         ;; the build solved it: src/lib/hidpath.lisp's composed tables): a mux tree over the index's bits
         ((and (eq op 'aref) (= (length args) 2) (table-constant (first args)))
          (blast-table (table-constant (first args)) (blast (second args) env nil) need x))
-        ((and (member op '(fadd fsub fmul fdiv ffma fsqrt fneg fabs fsign flt fle feq funord int-to-f fcvt-to-int))
+        ((and (member op '(fadd fsub fmul fdiv ffma fsqrt fneg fabs fsign flt fle feq funord fround-int int-to-f fcvt-to-int))
               (keywordp (first args)))
          (blast-float x env))
         ((and (eq op 'fcvt) (keywordp (first args)) (keywordp (second args)) (keywordp (third args)))
@@ -743,9 +765,13 @@
                   env need)))
         ;; a plan node: closed, the same vector wherever the plan uses it at width NEED
         ((and (eq op '%plan-node) (null env))
-         (let ((key (cons (first args) need)))
-           (or (gethash key *prove-node-memo*)
-               (setf (gethash key *prove-node-memo*) (blast (second args) nil need)))))
+         (if (mentions-p (second args) '(undefined undefined-behavior))
+             (blast (second args) nil need)
+             (let ((key (cons (first args) need)))
+               (or (gethash key *prove-node-memo*)
+                   (setf (gethash key *prove-node-memo*)
+                         (let ((*blast-path* *prove-pre*))
+                           (blast (second args) nil need)))))))
         ((eq op 'progn) (blast-body args env need))
         ((eq op 'the) (blast (second args) env need))
         ((eq op 'integer-length) (bv-integer-length (blast (car args) env nil)))
@@ -1066,7 +1092,7 @@
                           (aig-or invalid-product
                                   (aig-and (aig-and inf-product (inf c))
                                            (aig-xor (aig-xor (sign a) (sign b)) (sign c))))))))
-        ((flt fle feq fcvt) (nan operands))
+        ((flt fle feq fcvt fround-int) (nan operands))
         (t (let ((r 0)) (dolist (v operands r) (setq r (aig-or r (bv-fnonfinite v w)))))))))
 
   (defvar *prove-fdir32* nil
@@ -1091,7 +1117,7 @@
                                       (fmul "exact product") (fadd "TwoSum step")
                                       (ffma "exact product of a fused multiply-add")
                                       (int-to-f "exact integer conversion")
-                                      (fcvt-to-int "truncation by the magic number")
+                                      (fcvt-to-int (if (eq (third x) :rtz) "truncation by the magic number" *fexact-fcvt-round-case*))
                                       (fdiv "RTZ quotient by the FMA residual")
                                       (t "sign-bit spelling"))))))))
 
@@ -1159,7 +1185,7 @@
              (when (and (eq op 'fadd) (= (length operands) 2))
                (dolist (v operands)
                  (push (aig-or (aig-or other (logxor 1 (bv-finf v w))) (bv-eq (bv-low result w) v)) *prove-float-facts*)))
-             (when (member op '(fadd fsub fmul fdiv fsqrt ffma))
+             (when (member op '(fadd fsub fmul fdiv fsqrt ffma fround-int))
                ;; and such an operation's NaN cases (BV-FNAN-RESULT: a NaN operand, an invalid one) give a
                ;; NaN (IEEE 754 6.2, 7.2)
                (push (aig-or (logxor 1 other) (bv-fnan result w)) *prove-float-facts*)
@@ -1170,7 +1196,7 @@
            ;; payload the host's), and a comparison's IEEE value
            (let ((out (cond ((not *prove-host*) result)
                             ((not *prove-host-ieee-nan*) (bv-mux other (bv-input rw) result nil))
-                            ((and (= rw w) (member op '(fadd fsub fmul fdiv fsqrt ffma)))
+                            ((and (= rw w) (member op '(fadd fsub fmul fdiv fsqrt ffma fround-int)))
                              (let ((any (bv-input rw)))
                                (push (aig-or (logxor 1 other) (bv-fnan any w)) *prove-float-facts*)
                                (bv-mux other any result nil)))
@@ -1696,12 +1722,18 @@
       (return-from prove-same '(:proved)))
     (flet ((attempt (a b fields assume)
              (with-prover (fields reg-width slots isa)
-               (let* ((va (blast a nil nil)) (vb (let ((*prove-host* t)) (blast b nil nil)))
-                      (pre (if assume (blast-bool assume nil) 1)))
-                 (miter (logxor 1 (bv-eq va vb)) pre
-                        :assume-test assume
-                        :sides (lambda () (list (bv-constant (blast a nil nil))
-                                                (let ((*prove-host* t)) (bv-constant (blast b nil nil))))))))))
+               (let ((pre 1) (pre-exact nil))
+                 (when assume
+                   (let ((*prove-exact* nil))
+                     (setq pre (blast-bool assume nil) pre-exact *prove-exact*)))
+                 (let* ((*prove-pre* pre)
+                        (*blast-path* pre)
+                        (va (blast a nil nil)) (vb (let ((*prove-host* t)) (blast b nil nil))))
+                   (dolist (e (nreverse pre-exact)) (pushnew e *prove-exact* :test #'string=))
+                   (miter (logxor 1 (bv-eq va vb)) pre
+                          :assume-test assume
+                          :sides (lambda () (list (bv-constant (blast a nil nil))
+                                                  (let ((*prove-host* t)) (bv-constant (blast b nil nil)))))))))))
       (let ((r (attempt a b fields assume)))
         ;; unsupported, and a pure function the prover does not know is called: again, one variable per
         ;; distinct call (ABSTRACT-PURE-CALLS); a proof the calls themselves allow stays as it was

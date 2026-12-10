@@ -735,6 +735,11 @@
      (fexact-int-to-f expr)
      (fexact-truncate expr)
      (fexact-rtz-quotient expr)
+     (when (and (consp expr) (eq (car expr) 'fcvt-to-int) (= (length expr) 6)
+                (member (second expr) '(:f32 :f64)) (member (third expr) '(:rne :rdn :rup))
+                (integerp (fifth expr)) (integerp (sixth expr)))
+       (list `(fcvt-to-int ,(second expr) :rtz (fround-int ,(second expr) ,(third expr) ,(fourth expr))
+                           ,(fifth expr) ,(sixth expr))))
      (when (and (consp expr) (= (length expr) 5) (eq (second expr) :f64) (keywordp (third expr))
                (not (eq (third expr) :rne)))
       (let ((rm (third expr)) (a (fourth expr)) (b (fifth expr)))
@@ -777,6 +782,8 @@
   (defparameter *fexact-invalid-case* "invalid by the operands' classes")
   (defparameter *fexact-f32-compare-case* "a single's comparison by its bits"
     "the case the prover cites for FEXACT-F32-COMPARE's spelling (prove.lisp, FLOAT-EXACT-SPELLING)")
+  (defparameter *fexact-fcvt-round-case* "a conversion through roundToIntegral"
+    "the case the prover cites for non-RTZ FCVT-TO-INT (prove.lisp, FLOAT-EXACT-SPELLING)")
 
   (defun fexact-f32-compare (expr)
     "(flt :f32 A B), (fle ...) or (feq ...) of binary32 patterns by their bits: false where either is a
@@ -795,7 +802,8 @@
     "where an operation's rounding mode is in EXPR: 2 in (op fmt rm . args) of
      the arithmetic, 3 in (fcvt to from rm x); nil for another form"
     (and (consp expr)
-         (cond ((and (member (car expr) '(fadd fsub fmul fdiv ffma fsqrt)) (> (length expr) 3)) 2)
+         (cond ((and (member (car expr) '(fadd fsub fmul fdiv ffma fsqrt fround-int fcvt-to-int))
+                     (> (length expr) 3)) 2)
                ((and (eq (car expr) 'fcvt) (= (length expr) 5)) 3)
                (t nil))))
 
@@ -1152,6 +1160,17 @@
                               append (loop for (fmt v) in (list (list :f64 dd) (list :f32 ds) (list :f32 'x))
                                            collect (let ((e `(fcvt-to-int ,fmt :rtz ,v ,lo ,hi)))
                                                      (list e (fexact-truncate-bits e)))))))
+                 (cons *fexact-fcvt-round-case*
+                       (fexact-differences
+                        (loop with ds = '(logior (ash (bit-at x 31) 31)
+                                                 (ash (nth (bit-field y 23 4) '(0 1 126 127 128 149 150 151 189 190 191 192 193 254 255 255))
+                                                      23)
+                                                 (bit-field x 0 23))
+                              for rm in '(:rne :rdn :rup)
+                              append (loop for (lo hi) in '((-2147483648 2147483647) (0 4294967295) (-32768 32767) (0 65535))
+                                           append (loop for v in (list ds 'x)
+                                                        collect (let ((e `(fcvt-to-int :f32 ,rm ,v ,lo ,hi)))
+                                                                  (list e (funcall spell e))))))))
                  (cons "exact integer conversion"
                        (fexact-differences (loop for v in '((sext 32 x) (wrap 32 x))
                                                  collect (let ((e `(int-to-f :f64 :rne ,v))) (list e (funcall spell e))))))

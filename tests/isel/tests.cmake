@@ -514,6 +514,8 @@ xspe_lower_test(struct ${struct_lisp} ${CMAKE_CURRENT_LIST_DIR}/structc.lisp)
 # front: no pair code (step 9); each plan checked on samples and proved, the others counted by reason
 set(sm53spv_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_SM53_GM20B} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV})
 xspe_eval_test(isel_sm53spv ${sm53spv_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53spv.lisp)
+set_property(TEST isel_sm53spv APPEND PROPERTY ENVIRONMENT CTIL_WORKERS=${XSPE_CTIL_WORKERS})
+set_tests_properties(isel_sm53spv PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_eval_test(isel_spvxl_modes ${sm53spv_lisp} ${CMAKE_CURRENT_LIST_DIR}/spvxlmodes.lisp)
 # the generated run-time translator (src/isel/spvxl.lisp, its control flow spvxlf.lisp) on SM53 (sm53xl.lisp):
 # straight code, branches that diverge, loops, BRX, calls and the fallback; lowered to C, its modules'

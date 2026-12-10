@@ -391,6 +391,9 @@
                                   fneg fabs fdefault-nan fapprox fmin fmax fexp2 flog2 fsin fcos))
                 (member (second x) '(:f32 :f64)))
            (if (eq (second x) :f64) 64 32))
+          ((and (eq (car x) 'fcvt-to-int) (= (length x) 6)
+                (integerp (fifth x)) (>= (fifth x) 0) (integerp (sixth x)) (>= (sixth x) (fifth x)))
+           (max 1 (integer-length (sixth x))))
           ;; a flush of a denormal is its operand, or that operand with the bits below the sign cleared
           ((and (member (car x) '(fdaz fftz)) (= (length x) 3)) (uwidth (third x)))
           ((eq (car x) 'logand)

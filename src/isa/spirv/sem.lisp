@@ -208,6 +208,7 @@
        :ulp tenths      the result is within tenths/10 ULP of EXPR (Vulkan
                         precision)
        :inexact t       the result's precision is only inherited
+       :daz :any        under :flush, operands may or may not flush subnormals (default t)
        :guard (test result)  taken instead of EXPR when TEST holds
      A float result gets the output handling: undefined if infinite or NaN
      and either sign for a zero (:fast), denormals maybe flushed (FFTZ)."
@@ -247,7 +248,12 @@
                      body))
            (body (ecase denorm
                    (:preserve body)
-                   (:flush `(let ,(mapcar (lambda (v) `(,v (fdaz ,f ,v))) vars) ,body))
+                   (:flush `(let ,(mapcar (lambda (v)
+                                            `(,v ,(if (eq (getf options :daz t) :any)
+                                                      `(spv-either ,v (fdaz ,f ,v))
+                                                      `(fdaz ,f ,v))))
+                                          vars)
+                              ,body))
                    (:any `(let ,(mapcar (lambda (v) `(,v (spv-either ,v (fdaz ,f ,v)))) vars)
                             ,body)))))
       (spv-tmpl body subst)))
