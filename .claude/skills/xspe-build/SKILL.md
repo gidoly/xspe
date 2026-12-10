@@ -49,7 +49,7 @@ cmake -S . -B build-nx -G Ninja -DXSPE_MACHINE=nx
 | `XSPE_NATIVE_CFLAGS` | `-march=native -mtune=native` | the C flags of each C target |
 | `XSPE_PREFIX` | `kit` | the C prefix and the prefix of the settings (`KIT_*`) |
 | `XSPE_SCARLETNX_DIR` | empty | a ScarletNX checkout: with `XSPE_REGEN`, the input of the tables made from it (SVCs, NIDs, IPC, Sail). On `nx` and `ounce`, its `.cache/cpm` is also where the build finds the shared fonts when `XSPE_PL_FONT_DIR` is empty |
-| `XSPE_PL_FONT_DIR` | empty | the folder of the stand-ins of the Switch's shared fonts (`cmake/plfont.cmake`). Without the files, the configure gives a warning, and pl:u gives no fonts |
+| `XSPE_PL_FONT_DIR` | empty | the folder of the stand-ins of the Switch's shared fonts (`cmake/plfont.cmake`); empty checks `<XSPE_SCARLETNX_DIR>/.cache/cpm` or fetches `cpmfile.json`'s pins into `CPM_SOURCE_CACHE`. Without the files, the configure gives a warning, and pl:u gives no fonts |
 | `XSPE_MESA_DIR`, `XSPE_ENVYTOOLS_DIR` | empty | checkouts of Mesa and envytools: with `XSPE_REGEN`, the test `sm53_witness` checks the SM53 fields against them |
 | `XSPE_REGEN` | `OFF` | fetch the inputs of the generators, and add the `_regen` tests and the regen targets |
 

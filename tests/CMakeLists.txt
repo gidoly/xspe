@@ -510,6 +510,10 @@ add_test(NAME cmake_ps3_font
 add_test(NAME cmake_ctr_font
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}/ctrfont
         -P ${CMAKE_CURRENT_SOURCE_DIR}/ctrfont.cmake)
+# Horizon's shared font stand-ins (cmake/plfont.cmake) without network or with an empty XSPE_PL_FONT_DIR
+add_test(NAME cmake_pl_font
+    COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}/plfont
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/plfont.cmake)
 # cmake/ctr.cmake in two differently named build trees makes identical gen/ctrfont.lisp and lowered C (#816)
 add_test(NAME cmake_ctr_repro
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}/ctrrepro

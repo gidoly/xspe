@@ -3666,11 +3666,12 @@ The OpenHCI controller (src/dev/ohci) is [OHCI], under the PS2 above.
   `src/core/file_sys/system_archive/data/font_nintendo_extended.cpp` of
   Eden's mirror (https://github.com/eden-emulator/mirror) at commit
   `2b87305d319f0bd04da36fb96314934f37b12637` (copyright 2019 yuzu Emulator
-  Project, GPL-2.0-or-later). cmake/plfont.cmake reads them from
-  `XSPE_PL_FONT_DIR` or ScarletNX's package cache, never from git, and
-  tools/plfont (ScarletNX's `src/nx/nn/pl_font.c` at 6954af42, ported) gives
-  each cmap U+E000 to U+E1FF and writes their bytes for the binary: pl:u's
-  shared fonts (src/sys/horizon/service/pl.lisp).
+  Project, GPL-2.0-or-later). Each is pinned in cpmfile.json (`noto-sans-*-subset`,
+  `yuzu-oss-extension`, SHA-512) and cmake/plfont.cmake reads them from
+  `XSPE_PL_FONT_DIR`, ScarletNX's package cache, or the package cache fetched at
+  configure time, never from git; tools/plfont (ScarletNX's `src/nx/nn/pl_font.c`
+  at 6954af42, ported) gives each cmap U+E000 to U+E1FF and writes their bytes
+  for the binary: pl:u's shared fonts (src/sys/horizon/service/pl.lisp).
 - **[3DBREW]** 3DBrew, the Nintendo 3DS wiki, https://www.3dbrew.org/, as
   [SCARLETNX]'s 3DS sources cite it (not read directly for xspe; but
   "Certificates" read 2026-12-08, raw wiki text, for tools/emummc's

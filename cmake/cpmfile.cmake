@@ -4,7 +4,7 @@
 # checked against the entry's SHA-512 -> its path in OUT; or "" in OUT after a warning that names the entry, why it
 # could not be had (the download's status, or the SHA-512 it has) and CONSEQUENCE. For the files a build can go
 # without, as the fonts an HLE serves in place of a console's own (cmake/ctr.cmake, cmake/ps1.cmake, cmake/ps3.cmake),
-# which the machine refuses by name when they are missing. The cache: CPM_SOURCE_CACHE, else its environment
+# which the machine refuses by name when they are missing (or gives a size of 0 in pl:u). The cache: CPM_SOURCE_CACHE, else its environment
 # variable, else <source>/.cache/cpm.
 include_guard(GLOBAL)
 

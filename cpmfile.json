@@ -29,6 +29,36 @@
         "url": "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/SubsetOTF/KR/NotoSansKR-Regular.otf",
         "version": "f8d157532fbfaeda587e826d4cd5b21a49186f7c"
     },
+    "noto-sans-jp-subset": {
+        "hash": "b7e2a42fcbf1ffef244d01ce775fb1a86105f27d48ad5ad62a15d655e46c8bc15055a8fa771138192df1b9961db9416cd3ebc04c740d7b1a33ffec80078a2fa7",
+        "package": "NotoSansJPSubset",
+        "url": "https://raw.githubusercontent.com/scarletnx/ScarletNX/777f377013806bc4cdbbc0306eca6e7e9c835df2/dist/fonts/NotoSansJP-Subset.ttf",
+        "version": "777f377013806bc4cdbbc0306eca6e7e9c835df2"
+    },
+    "noto-sans-sc-subset": {
+        "hash": "ec5c868b02dcf9ee830f01c713f1e68e50acee4aa01131ef97ccca41da8123c0c481320488e7497a51fcf2cc1f09c3761458eea0c0eff6e88e092a36efa582b4",
+        "package": "NotoSansSCSubset",
+        "url": "https://raw.githubusercontent.com/scarletnx/ScarletNX/777f377013806bc4cdbbc0306eca6e7e9c835df2/dist/fonts/NotoSansSC-Subset.ttf",
+        "version": "777f377013806bc4cdbbc0306eca6e7e9c835df2"
+    },
+    "noto-sans-tc-subset": {
+        "hash": "9a1480d788d4ef9028c524e4e826825486981b2138c242855f89b8cc8a9f1c5b22295ef1d40f84585481c16fb036afd2fb95961b6edbd0b8c39439b06e2386dd",
+        "package": "NotoSansTCSubset",
+        "url": "https://raw.githubusercontent.com/scarletnx/ScarletNX/777f377013806bc4cdbbc0306eca6e7e9c835df2/dist/fonts/NotoSansTC-Subset.ttf",
+        "version": "777f377013806bc4cdbbc0306eca6e7e9c835df2"
+    },
+    "noto-sans-kr-subset": {
+        "hash": "c26624e48e304eca027e3b504c94aba0990ce6fff1f92e43f55730c3ec1deea0158c2947219dc9c47d64469dba05a8ac742584a0728b72d4de2f32261dc15e6f",
+        "package": "NotoSansKRSubset",
+        "url": "https://raw.githubusercontent.com/scarletnx/ScarletNX/777f377013806bc4cdbbc0306eca6e7e9c835df2/dist/fonts/NotoSansKR-Subset.ttf",
+        "version": "777f377013806bc4cdbbc0306eca6e7e9c835df2"
+    },
+    "yuzu-oss-extension": {
+        "hash": "cbc7a2ccf7d7bd86adabb642a75d9d0e286a922654f2f570a9fc1baf56324049e6558a31d09d7426ffaa15baefea58bf0ce1028fc13c2dffbb3a44df0764c857",
+        "package": "YuzuOSSExtension",
+        "url": "https://raw.githubusercontent.com/eden-emulator/mirror/2b87305d319f0bd04da36fb96314934f37b12637/src/core/file_sys/system_archive/data/font_nintendo_extended.cpp",
+        "version": "2b87305d319f0bd04da36fb96314934f37b12637"
+    },
     "amd-gcn-ci-isa": {
         "hash": "25901878594d84854d9456393410b81360771beb221b5b95b4373f940968bbc09e9374ca9edc5df17c4c1d8cd870efc7f1d247241ed4bf99435454c9eb128955",
         "package": "AMDGCNISA",

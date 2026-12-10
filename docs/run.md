@@ -651,13 +651,15 @@ A setting is declared where its option would be: `(:setting "--option"
 No system data is needed. pl:u gives the six shared fonts in a shared memory
 of the console's size, 0x1100000 bytes (src/sys/horizon/service/pl.lisp). The
 fonts are the stand-ins that ScarletNX compiles in: Noto Sans JP, SC, TC and
-KR subsets, and yuzu's button glyphs (docs/refs.md [NXFONTS]). The build
-compiles them into the binary (cmake/plfont.cmake, tools/plfont). It reads
-them from the folder `XSPE_PL_FONT_DIR`, or from ScarletNX's package cache
-(`<XSPE_SCARLETNX_DIR>/.cache/cpm`) when that option is empty. A file that is
-not there is a warning at configure time, and the configure goes on. The kit
-then gives those fonts a size of 0, and says so the first time a program asks
-pl:u.
+KR subsets, and yuzu's button glyphs (docs/refs.md [NXFONTS]), each pinned in
+cpmfile.json (`noto-sans-*-subset`, `yuzu-oss-extension`). The build compiles them
+into the binary (cmake/plfont.cmake, tools/plfont): it reads them from
+`XSPE_PL_FONT_DIR`, from ScarletNX's package cache (`<XSPE_SCARLETNX_DIR>/.cache/cpm`),
+or otherwise fetches them at configure time into the package cache
+(`cmake/cpmfile.cmake`). A file that is not there (no network and no cache, or
+missing from `XSPE_PL_FONT_DIR`) is a warning at configure time, and the configure
+goes on. The kit then gives those fonts a size of 0, and says so the first time a
+program asks pl:u.
 
 ## The firmware's flash
 
