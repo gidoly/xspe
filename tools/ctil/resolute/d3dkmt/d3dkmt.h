@@ -53,6 +53,37 @@ int32_t CTIL_N(host_d3dkmt_destroy_device)(uint32_t h_device);
 int32_t CTIL_N(host_d3dkmt_escape)(uint32_t h_adapter, uint32_t h_device, uint32_t h_context, uint32_t esc_type,
 				     uint32_t flags, uint32_t off, uint32_t size);
 
+/* WDDM 2.x/3.x execution, paging, GPU VA, sysmem allocation, monitored fence, and command submission */
+uint32_t CTIL_N(host_d3dkmt_create_context_virtual)(uint32_t h_device, uint32_t node_ordinal, uint32_t engine_affinity,
+						    uint32_t flags, uint32_t pdd_off, uint32_t pdd_size);
+int32_t CTIL_N(host_d3dkmt_destroy_context)(uint32_t h_context);
+int32_t CTIL_N(host_d3dkmt_create_hw_queue)(uint32_t h_hw_context, uint32_t flags, uint32_t pdd_off, uint32_t pdd_size,
+					      uint32_t out_off);
+int32_t CTIL_N(host_d3dkmt_destroy_hw_queue)(uint32_t h_hw_queue);
+int32_t CTIL_N(host_d3dkmt_create_paging_queue)(uint32_t h_device, uint32_t priority, uint32_t phys_idx,
+						uint32_t out_off);
+int32_t CTIL_N(host_d3dkmt_destroy_paging_queue)(uint32_t h_paging_queue);
+int32_t CTIL_N(host_d3dkmt_create_monitored_fence)(uint32_t h_device, uint64_t initial_val, uint32_t engine_affinity,
+						   uint32_t flags, uint32_t out_off);
+int32_t CTIL_N(host_d3dkmt_destroy_sync_object)(uint32_t h_sync);
+int32_t CTIL_N(host_d3dkmt_signal_from_cpu)(uint32_t h_device, uint32_t h_sync, uint64_t fence_val, uint32_t flags);
+int32_t CTIL_N(host_d3dkmt_wait_from_cpu)(uint32_t h_device, uint32_t h_sync, uint64_t fence_val, uint32_t flags);
+int32_t CTIL_N(host_d3dkmt_signal_from_gpu)(uint32_t h_context, uint32_t h_sync, uint64_t fence_val);
+int32_t CTIL_N(host_d3dkmt_wait_from_gpu)(uint32_t h_context, uint32_t h_sync, uint64_t fence_val);
+int32_t CTIL_N(host_d3dkmt_reserve_gpu_va)(uint32_t h_paging_or_adapter, uint64_t base_va, uint64_t min_va,
+					     uint64_t max_va, uint64_t size, uint32_t out_off);
+int32_t CTIL_N(host_d3dkmt_map_gpu_va)(uint32_t h_paging_queue, uint32_t h_alloc, uint64_t offset_pages,
+					 uint64_t size_pages, uint64_t protection, uint32_t out_off);
+int32_t CTIL_N(host_d3dkmt_free_gpu_va)(uint32_t h_adapter, uint64_t base_va, uint64_t size);
+uint32_t CTIL_N(host_d3dkmt_create_alloc_sysmem)(uint32_t h_device, uint64_t size_bytes, uint32_t out_cpu_va_off);
+int32_t CTIL_N(host_d3dkmt_destroy_alloc_sysmem)(uint32_t h_device, uint32_t h_alloc, uint64_t cpu_va);
+uint64_t CTIL_N(host_d3dkmt_read_u64)(uint64_t cpu_va);
+void CTIL_N(host_d3dkmt_write_mem)(uint64_t dst_cpu_va, uint32_t arg_off, uint32_t bytes);
+int32_t CTIL_N(host_d3dkmt_submit_command)(uint64_t commands_va, uint32_t command_len, uint32_t flags,
+					     uint32_t h_context, uint32_t pdd_off, uint32_t pdd_size);
+int32_t CTIL_N(host_d3dkmt_submit_command_to_hw_queue)(uint32_t h_hw_queue, uint64_t fence_id, uint64_t cmd_va,
+						       uint32_t cmd_len, uint32_t pdd_off, uint32_t pdd_size);
+
 /* Diagnostics and monotonic clock */
 int32_t CTIL_N(host_d3dkmt_last_status)(void);
 uint32_t CTIL_N(host_d3dkmt_last_error)(void);

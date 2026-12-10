@@ -8,12 +8,22 @@
     #:d3dkmt-sizeof #:d3dkmt-off #:d3dkmt-put #:d3dkmt-get
     #:*d3dkmt-ref-mode* #:*d3dkmt-ref-vendor* #:*d3dkmt-ref-device* #:*d3dkmt-ref-subsys*
     #:*d3dkmt-ref-rev* #:*d3dkmt-ref-qai-fn* #:*d3dkmt-ref-escape-fn*
+    #:*d3dkmt-ref-fences* #:*d3dkmt-ref-sysmems* #:*d3dkmt-ref-submissions*
     #:d3dkmt-ref-get #:d3dkmt-ref-set #:d3dkmt-ref-set-ascii #:*d3dkmt-ref-status*
     #:d3dkmt-adapter #:make-d3dkmt-adapter
     #:d3da-hadapter #:d3da-hdevice #:d3da-vendor #:d3da-device #:d3da-subsys #:d3da-rev
     #:d3da-bustype #:d3da-luid-lo #:d3da-luid-hi
     #:d3dkmt-open-vendor #:d3dkmt-close #:d3dkmt-query-adapter-info
     #:d3dkmt-escape-on #:d3dkmt-escape
+    #:d3dkmt-create-context-virtual #:d3dkmt-destroy-context
+    #:d3dkmt-create-hw-queue #:d3dkmt-destroy-hw-queue
+    #:d3dkmt-create-paging-queue #:d3dkmt-destroy-paging-queue
+    #:d3dkmt-create-monitored-fence #:d3dkmt-destroy-sync-object
+    #:d3dkmt-signal-from-cpu #:d3dkmt-wait-from-cpu
+    #:d3dkmt-signal-from-gpu #:d3dkmt-wait-from-gpu
+    #:d3dkmt-reserve-gpu-va #:d3dkmt-map-gpu-va #:d3dkmt-free-gpu-va
+    #:d3dkmt-create-alloc-sysmem #:d3dkmt-destroy-alloc-sysmem
+    #:d3dkmt-submit-command #:d3dkmt-submit-command-to-hw-queue
     #:host-d3dkmt-arg-clear #:host-d3dkmt-arg-set8 #:host-d3dkmt-arg-set16
     #:host-d3dkmt-arg-set32 #:host-d3dkmt-arg-set64
     #:host-d3dkmt-arg-get8 #:host-d3dkmt-arg-get16 #:host-d3dkmt-arg-get32 #:host-d3dkmt-arg-get64
@@ -23,7 +33,18 @@
     #:host-d3dkmt-adapter-vendor #:host-d3dkmt-adapter-device
     #:host-d3dkmt-adapter-subsys #:host-d3dkmt-adapter-rev #:host-d3dkmt-adapter-bustype
     #:host-d3dkmt-query-adapter-info #:host-d3dkmt-create-device #:host-d3dkmt-destroy-device
-    #:host-d3dkmt-escape #:host-d3dkmt-last-status #:host-d3dkmt-last-error #:host-d3dkmt-last-bytes
+    #:host-d3dkmt-escape
+    #:host-d3dkmt-create-context-virtual #:host-d3dkmt-destroy-context
+    #:host-d3dkmt-create-hw-queue #:host-d3dkmt-destroy-hw-queue
+    #:host-d3dkmt-create-paging-queue #:host-d3dkmt-destroy-paging-queue
+    #:host-d3dkmt-create-monitored-fence #:host-d3dkmt-destroy-sync-object
+    #:host-d3dkmt-signal-from-cpu #:host-d3dkmt-wait-from-cpu
+    #:host-d3dkmt-signal-from-gpu #:host-d3dkmt-wait-from-gpu
+    #:host-d3dkmt-reserve-gpu-va #:host-d3dkmt-map-gpu-va #:host-d3dkmt-free-gpu-va
+    #:host-d3dkmt-create-alloc-sysmem #:host-d3dkmt-destroy-alloc-sysmem
+    #:host-d3dkmt-read-u64 #:host-d3dkmt-write-mem
+    #:host-d3dkmt-submit-command #:host-d3dkmt-submit-command-to-hw-queue
+    #:host-d3dkmt-last-status #:host-d3dkmt-last-error #:host-d3dkmt-last-bytes
     #:host-d3dkmt-now-ns))
 
 (defpackage :hostisa.d3dkmt.nv
@@ -42,4 +63,15 @@
     #:d3dkmt-nv-query-umdriverprivate #:d3dkmt-nv-query-adapter-info-kmd
     #:d3dkmt-nv-query-vram #:d3dkmt-nv-query-telemetry
     #:d3dkmt-nv-rm-alloc-root #:d3dkmt-nv-rm-control-inline #:d3dkmt-nv-rm-free
+    #:d3dkmt-nv-rm-alloc-inline #:d3dkmt-nv-rm-alloc-device #:d3dkmt-nv-rm-alloc-subdevice
+    #:d3dkmt-nv-rm-alloc-vaspace #:d3dkmt-nv-rm-get-arch-info #:d3dkmt-nv-rm-bind-context-dma
+    #:d3dkmt-nv-gpfifo-encode #:d3dkmt-nv-pb-header
+    #:d3dkmt-nv-exec #:make-d3dkmt-nv-exec
+    #:d3dnvx-hpaging-queue #:d3dnvx-hpaging-sync #:d3dnvx-hfence
+    #:d3dnvx-fence-cpu-va #:d3dnvx-fence-gpu-va
+    #:d3dnvx-hcmd-alloc #:d3dnvx-cmd-cpu-va #:d3dnvx-cmd-gpu-va #:d3dnvx-cmd-bytes
+    #:d3dnvx-hcontext #:d3dnvx-hhw-queue #:d3dnvx-hhw-fence
+    #:d3dnvx-hw-fence-cpu-va #:d3dnvx-hw-fence-gpu-va #:d3dnvx-progress-id
+    #:d3dkmt-nv-exec-open #:d3dkmt-nv-exec-close #:d3dkmt-nv-exec-write-nop
+    #:d3dkmt-nv-exec-submit-hwq #:d3dkmt-nv-exec-sync-fence
     #:host-d3dkmt-nv-admin-open #:host-d3dkmt-nv-admin-close #:host-d3dkmt-nv-admin-ioctl))
