@@ -38,17 +38,61 @@
 (defconstant +no-syncpt+ #xFFFFFFFF)
 
 (declaim (type (simple-array (unsigned-byte 32) (256)) *sp-val* *sp-max*)
+         (type (simple-array (unsigned-byte 64) (256)) *sp-gva*)
          (type (simple-array (unsigned-byte 8) (256)) *sp-used*)
+         (type (unsigned-byte 64) *sp-gva-lo* *sp-gva-hi*)
          (type (unsigned-byte 8) *sp-said*))
 (defparameter *sp-val* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *sp-max* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *sp-gva* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *sp-used* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))   ; a channel has it
+(defparameter *sp-gva-lo* 0)            ; bounding range of active user-syncpoint GPU VAs (0 when none)
+(defparameter *sp-gva-hi* 0)
 (defparameter *sp-said* 0)              ; 1 once "no channel free" is said
 
 (defun mx-syncpt-reset ()
-  (dotimes (i +syncpt-ids+) (setf (aref *sp-val* i) 0 (aref *sp-max* i) 0 (aref *sp-used* i) 0))
-  (setq *sp-said* 0)
+  (dotimes (i +syncpt-ids+)
+    (setf (aref *sp-val* i) 0 (aref *sp-max* i) 0 (aref *sp-gva* i) 0 (aref *sp-used* i) 0))
+  (setq *sp-gva-lo* 0 *sp-gva-hi* 0 *sp-said* 0)
   nil)
+
+(defun mx-syncpt-gva-bounds ()
+  "recompute [*sp-gva-lo*, *sp-gva-hi*) over active user-syncpoint shims"
+  (let ((lo 0) (hi 0))
+    (declare (type (unsigned-byte 64) lo hi))
+    (dotimes (i +syncpt-ids+)
+      (let ((a (aref *sp-gva* i)))
+        (declare (type (unsigned-byte 64) a))
+        (when (/= a 0)
+          (when (or (= lo 0) (< a lo)) (setq lo a))
+          (when (> (+ a #x1000) hi) (setq hi (+ a #x1000))))))
+    (setq *sp-gva-lo* lo *sp-gva-hi* hi))
+  nil)
+
+(defun maxwell-syncpt-gva (id)
+  (declare (type (unsigned-byte 32) id))
+  (if (< id +syncpt-ids+) (aref *sp-gva* id) 0))
+
+(defun maxwell-syncpt-set-gva (id gva)
+  (declare (type (unsigned-byte 32) id) (type (unsigned-byte 64) gva))
+  (when (< id +syncpt-ids+)
+    (setf (aref *sp-gva* id) gva)
+    (mx-syncpt-gva-bounds))
+  nil)
+
+(defun mx-syncpt-shim-find (gva)
+  "syncpoint id whose user-syncpoint page contains GVA, or +NO-SYNCPT+"
+  (declare (type (unsigned-byte 64) gva))
+  (if (or (= *sp-gva-lo* 0) (< gva *sp-gva-lo*) (>= gva *sp-gva-hi*))
+      +no-syncpt+
+      (let ((found +no-syncpt+))
+        (declare (type (unsigned-byte 32) found))
+        (dotimes (i +syncpt-ids+)
+          (let ((base (aref *sp-gva* i)))
+            (declare (type (unsigned-byte 64) base))
+            (when (and (= found +no-syncpt+) (/= base 0) (>= gva base) (< gva (+ base #x1000)))
+              (setq found i))))
+        found)))
 
 (defun maxwell-syncpt-read (id)
   (declare (type (unsigned-byte 32) id))

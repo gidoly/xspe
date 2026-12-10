@@ -115,10 +115,11 @@
 (format t "~%---- nvhost-gpu: OPEN, GET_USER_SYNCPOINT, SET_PREEMPTION_MODE~%")
 (check "OPEN" (io *gpu* #xC0044820 4) 0)
 (clear-in 16) (bfill +out+ 16 #xCC)
-(check "GET_USER_SYNCPOINT: no GPU address, the channel's syncpoint"
-       (list (io *gpu* #xC010481E 16) (got64 0) (= (got64 8) (aref sys.horizon.service::*nvf-chan* *gpu*))
-             (<= 20 (got64 8) 127))
-       '(0 0 t t))
+(check "GET_USER_SYNCPOINT: GPU address in the allocator's range, the channel's syncpoint"
+       (list (io *gpu* #xC010481E 16) (<= +as-size+ (got64 0) (- (ash 1 40) #x10000))
+             (= (got 8) (aref sys.horizon.service::*nvf-chan* *gpu*))
+             (<= 20 (got 8) 127))
+       '(0 t t t))
 (check "its 8-byte form: BadParameter" (io *gpu* #xC008481E 8) 4)
 (clear-in 8) (put 0 1) (put 4 2) (bfill +out+ 8 #xCC)
 (check "SET_PREEMPTION_MODE" (list (io *gpu* #xC008481F 8) (got 0) (got 4)) '(0 1 2))
@@ -146,7 +147,7 @@
 (check "the free ranges start at the first unit, not at the split"
        (list (aref sys.horizon.service::*va-a* 0) sys.horizon.service::va-lo) '(#x10000 #x10000))
 (check "the allocator's own addresses start past the guest's space (AS_SIZE)"
-       (alloc-space 1 #x10000) (list 0 +as-size+))
+       (let ((r (alloc-space 1 #x10000))) (list (first r) (>= (second r) +as-size+))) '(0 t))
 (check "a fixed ALLOC_SPACE at a guest address below it"
        (first (alloc-space (floor +n+ #x1000) #x1000 1 +s+)) 0)
 (defparameter *h* (nvmap-new #x4000 #x10000))

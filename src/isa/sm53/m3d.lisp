@@ -17,7 +17,8 @@
 ;;;;
 ;;;;   * the macro code's upload: 0x45 sets where the next code word goes,
 ;;;;     0x46 is a code word; 0x47 sets the start slot, 0x48 is a macro's
-;;;;     start address (both pointers move by one after each word)
+;;;;     start address (both pointers move by one after each word; on GA10F,
+;;;;     0x45 and 0x48 name 96-bit instruction groups, three words each)
 ;;;;   * the macro calls, methods 0xE00 to 0xFFF: an even method starts a
 ;;;;     call of macro (method - 0xE00) / 2, and each word up to the last
 ;;;;     of its command header's data is a parameter; the call runs at the
@@ -63,15 +64,19 @@
 ;;; ---- the methods ------------------------------------------------------------------------------------------------
 
 (defmethod-mx :3d load-mme-instruction-ram-pointer (ch v i last)
-  (setf (aref *mx-mme-upload* ch) v))
+  (setf (aref *mx-mme-upload* ch) (mx-model-case (:ga10f (wrap 32 (* v 3))) (t v))))
 (defmethod-mx :3d load-mme-instruction-ram (ch v i last)
-  (setf (mx-mme-code ch (aref *mx-mme-upload* ch)) v
-        (aref *mx-mme-upload* ch) (wrap 32 (+ (aref *mx-mme-upload* ch) 1))))
+  (let ((ptr (aref *mx-mme-upload* ch)))
+    (declare (type (unsigned-byte 32) ptr))
+    (setf (mx-mme-code ch ptr) v
+          (aref *mx-mme-upload* ch) (wrap 32 (+ ptr 1)))))
 (defmethod-mx :3d load-mme-start-address-ram-pointer (ch v i last)
   (setf (aref *mx-mme-start-ptr* ch) v))
 (defmethod-mx :3d load-mme-start-address-ram (ch v i last)
-  (setf (mx-mme-start ch (aref *mx-mme-start-ptr* ch)) v
-        (aref *mx-mme-start-ptr* ch) (wrap 32 (+ (aref *mx-mme-start-ptr* ch) 1))))
+  (let ((slot (aref *mx-mme-start-ptr* ch)))
+    (declare (type (unsigned-byte 32) slot))
+    (setf (mx-mme-start ch slot) (mx-model-case (:ga10f (wrap 32 (* v 3))) (t v))
+          (aref *mx-mme-start-ptr* ch) (wrap 32 (+ slot 1)))))
 (defmethod-mx :3d set-mme-shadow-ram-control (ch v i last)
   (setf (aref *mx-shadow-mode* ch) (mxf :3d set-mme-shadow-ram-control mode v)))
 
@@ -100,7 +105,9 @@
                v)
   (setf (reg-3d ch load-constant-buffer-offset) (wrap 32 (+ (reg-3d ch load-constant-buffer-offset) 4))))
 
-(defmethod-mx :3d (call-mme-macro 512) (ch v i last)
+(defun mx-mme-collect-param (ch v i)
+  "collect one parameter V of a macro call on method offset I of channel CH"
+  (declare (type (unsigned-byte 32) ch v i))
   (when (= (aref *mx-mme-collecting* ch) 0)
     (setf (aref *mx-mme-collecting* ch) 1 (aref *mx-mme-index* ch) (ash i -1) (aref *mx-mme-np* ch) 0))
   (if (< (aref *mx-mme-np* ch) +mme-params+)
@@ -108,6 +115,10 @@
       (progn (setq *mx-skipped* (+ *mx-skipped* 1))
              (when (mx-say-once 10)
                (say 0 "maxwell: a macro call's parameters past " (udec +mme-params+) " are dropped"))))
+  nil)
+
+(defmethod-mx :3d (call-mme-macro 512) (ch v i last)
+  (mx-mme-collect-param ch v i)
   (when (= last 1)
     (setf (aref *mx-mme-collecting* ch) 0)
     (setq *mx-in-macro* 1)

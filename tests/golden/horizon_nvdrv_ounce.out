@@ -27,7 +27,7 @@ ok: the 0xB0 request: the GM20B's characteristics, as ScarletNX answers it
 
 ---- nvhost-gpu: OPEN, GET_USER_SYNCPOINT, SET_PREEMPTION_MODE
 ok: OPEN
-ok: GET_USER_SYNCPOINT: no GPU address, the channel's syncpoint
+ok: GET_USER_SYNCPOINT: GPU address in the allocator's range, the channel's syncpoint
 ok: its 8-byte form: BadParameter
 ok: SET_PREEMPTION_MODE
 ok: SET_PREEMPTION_MODE 4-byte form: BadParameter

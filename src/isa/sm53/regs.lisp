@@ -56,8 +56,8 @@
          (type (simple-array (unsigned-byte 32) (16384)) *mx-ri2m* *mx-mme-start*)
          (type (simple-array (unsigned-byte 32) (1048576)) *mx-mme-code* *mx-mme-params*)
          (type (simple-array (unsigned-byte 32) (128)) *mx-mme-upload* *mx-mme-start-ptr* *mx-mme-np*
-               *mx-mme-index* *mx-i2m-len* *mx-i2m-pitch* *mx-i2m-size* *mx-i2m-off* *mx-i2m-x* *mx-i2m-y*
-               *mx-i2m-layer* *mx-i2m-width* *mx-i2m-height* *mx-i2m-blk*)
+               *mx-mme-index* *mx-mme-group* *mx-i2m-len* *mx-i2m-pitch* *mx-i2m-size* *mx-i2m-off*
+               *mx-i2m-x* *mx-i2m-y* *mx-i2m-layer* *mx-i2m-width* *mx-i2m-height* *mx-i2m-blk*)
          (type (simple-array (unsigned-byte 64) (128)) *mx-i2m-addr*)
          (type (simple-array (unsigned-byte 8) (128)) *mx-shadow-mode* *mx-mme-collecting* *mx-i2m-linear*))
 (defparameter *mx-r3d* (make-array 524288 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -73,6 +73,7 @@
 (defparameter *mx-mme-start-ptr* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-mme-np* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-mme-index* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-mme-group* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-mme-collecting* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *mx-shadow-mode* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *mx-i2m-addr* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -97,20 +98,39 @@
 (defmacro mx-r2d (ch m) `(aref *mx-r2d* (+ (* ,ch #x400) ,m)))
 (defmacro mx-rdma (ch m) `(aref *mx-rdma* (+ (* ,ch #x200) ,m)))
 (defmacro mx-ri2m (ch m) `(aref *mx-ri2m* (+ (* ,ch #x80) ,m)))
-(defmacro mx-mme-code (ch pc) `(aref *mx-mme-code* (+ (* ,ch #x2000) (logand ,pc #x1FFF))))
-(defmacro mx-mme-start (ch i) `(aref *mx-mme-start* (+ (* ,ch #x80) (logand ,i #x7F))))
+(defmacro mx-mme-group (ch)
+  `(let ((g (aref *mx-mme-group* ,ch)))
+     (declare (type (unsigned-byte 32) g))
+     (if (= g 0) ,ch (- g 1))))
+(defmacro mx-mme-code (ch pc) `(aref *mx-mme-code* (+ (* (mx-mme-group ,ch) #x2000) (logand ,pc #x1FFF))))
+(defmacro mx-mme-start (ch i) `(aref *mx-mme-start* (+ (* (mx-mme-group ,ch) #x80) (logand ,i #x7F))))
 (defmacro mx-mme-param (ch i) `(aref *mx-mme-params* (+ (* ,ch #x2000) ,i)))
+
+(defun maxwell-channel-share (ch owner)
+  "channel CH shares the MME code and start-address tables of channel OWNER (channels of one TSG)"
+  (declare (type (unsigned-byte 32) ch owner))
+  (when (and (< ch +channels+) (< owner +channels+))
+    (setf (aref *mx-mme-group* ch) (+ (mx-mme-group owner) 1)))
+  nil)
 
 (defun mx-engines-reset (ch)
   "channel CH's engines as at power on: every register 0, no macro, no launch"
   (declare (type (unsigned-byte 32) ch))
+  (let ((grp (mx-mme-group ch))
+        (shared nil))
+    (declare (type (unsigned-byte 32) grp))
+    (dotimes (other +channels+)
+      (when (and (/= other ch) (= (aref *sp-used* other) 1) (= (mx-mme-group other) grp))
+        (setq shared t)))
+    (unless shared
+      (dotimes (i +mme-code-words+) (setf (mx-mme-code ch i) 0))
+      (dotimes (i +mme-starts+) (setf (mx-mme-start ch i) 0)))
+    (setf (aref *mx-mme-group* ch) 0))
   (dotimes (m +m3d-regs+) (setf (mx-r3d ch m) 0 (mx-rcomp ch m) 0))
   (dotimes (m +m3d-shadow-regs+) (setf (mx-r3d-shadow ch m) 0))
   (dotimes (m +twod-regs+) (setf (mx-r2d ch m) 0))
   (dotimes (m +dma-regs+) (setf (mx-rdma ch m) 0))
   (dotimes (m +i2m-regs+) (setf (mx-ri2m ch m) 0))
-  (dotimes (i +mme-code-words+) (setf (mx-mme-code ch i) 0))
-  (dotimes (i +mme-starts+) (setf (mx-mme-start ch i) 0))
   (setf (aref *mx-mme-upload* ch) 0 (aref *mx-mme-start-ptr* ch) 0 (aref *mx-mme-np* ch) 0
         (aref *mx-mme-index* ch) 0 (aref *mx-mme-collecting* ch) 0 (aref *mx-shadow-mode* ch) 0
         (aref *mx-i2m-addr* ch) 0 (aref *mx-i2m-len* ch) 0 (aref *mx-i2m-pitch* ch) 0 (aref *mx-i2m-size* ch) 0

@@ -33,7 +33,8 @@
     ;; the syncpoints and the channels' numbers (syncpt.lisp, puller.lisp)
     #:+syncpt-ids+ #:+syncpt-first+ #:+channels+ #:+no-syncpt+ #:maxwell-syncpt-read #:maxwell-syncpt-max
     #:maxwell-syncpt-reached-p #:maxwell-syncpt-incr #:maxwell-syncpt-promise
-    #:maxwell-syncpt-alloc #:maxwell-syncpt-free #:maxwell-channel-open
+    #:maxwell-syncpt-alloc #:maxwell-syncpt-free #:maxwell-syncpt-gva #:maxwell-syncpt-set-gva
+    #:maxwell-channel-open #:maxwell-channel-share
     #:+jobs+ #:+job-entries+ #:maxwell-reset #:maxwell-submit-begin
     #:maxwell-submit-entry #:maxwell-run #:maxwell-channel-close #:maxwell-method
     #:*maxwell-ticks* #:*mx-methods* #:*mx-unrun* #:*mx-jobs* #:*mx-unmapped* #:*mx-timeouts*

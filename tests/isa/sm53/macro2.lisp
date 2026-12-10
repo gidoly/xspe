@@ -112,3 +112,46 @@
 ;; a channel opens with a data RAM of 0
 (maxwell-reset)
 (check "reset" (list (mx-mme2-dram +ch+ 4) (mx-mme2-dram +ch+ 5) isa.mme2:*mme2-past-params*) '(0 0 0))
+(gmmu-map 0 +guest+ #x10000 0)
+
+;; GA10F 0x45/0x48 instruction-group addressing, :compute (0xC7C0) MME2 dispatch, TSG sharing, and syncpoint shims:
+;; upload two 2-instruction macros packed consecutively at instruction indices 0x100 and 0x102 (without * 3 scaling,
+;; macro 6 at 0x102 would overwrite words 2..5 of macro 5 at 0x100)
+(with-asm
+  (let ((ws5 (isa.mme2::assemble (list (mov2 'r0 'load0 0 'r1 'load1 0) (snd2 #xD00 'r0 #xD01 'r1 1) (nop))))
+        (ws6 (isa.mme2::assemble (list (mov2 'r0 'load0 0 'r1 'load1 0) (snd2 #xD02 'r0 #xD03 'r1 1) (nop)))))
+    ;; Note: 3 instructions each (end=1 on 2nd + trailing nop), so stride is 3 instructions
+    (w (h 1 0 0 1) #xC797 (h 1 1 0 1) #xC7C0)
+    (w (h 1 0 #x45 1) #x100 (h 3 0 #x46 (length ws5)))
+    (wl ws5)
+    (w (h 1 0 #x47 1) 5 (h 1 0 #x48 1) #x100)
+    (w (h 1 0 #x45 1) #x103 (h 3 0 #x46 (length ws6)))
+    (wl ws6)
+    (w (h 1 0 #x47 1) 6 (h 1 0 #x48 1) #x103)
+    ;; call macro 5 on :3d and macro 6 on :compute
+    (w (h 5 0 (+ #xE00 (* 2 5)) 2) #x11 #x22)
+    (w (h 5 1 (+ #xE00 (* 2 6)) 2) #x33 #x44)
+    (run)))
+(check "ga10f-packed-3d-compute"
+       (list (mx-r3d +ch+ #xD00) (mx-r3d +ch+ #xD01) (mx-rcomp +ch+ #xD02) (mx-rcomp +ch+ #xD03))
+       '(#x11 #x22 #x33 #x44))
+
+;; second channel sharing TSG MME tables executes macro 6 on :compute without re-uploading, and syncpoint shims
+(defconstant +ch2+ 22)
+(maxwell-channel-share +ch2+ +ch+)
+(maxwell-syncpt-set-gva +ch2+ #x8000000000)
+(let ((ws (list (h 1 1 0 1) #xC7C0
+                (h 5 1 (+ #xE00 (* 2 6)) 2) #x55 #x66
+                (h 1 1 #x6C0 4) #x80 #x00000000 1 #x1000F010
+                (h 1 0 4 4) 0 +done+ (+ *runs* 1) (logior 2 (ash 1 24))))
+      (va *opb*))
+  (setq *runs* (+ *runs* 1))
+  (loop for x in ws for i from 0 do (gput (+ va (* 4 i)) x))
+  (setq *opb* (+ *opb* (* 4 (length ws))))
+  (maxwell-submit-begin +ch2+ 1 0 +no-syncpt+ 0)
+  (maxwell-submit-entry (logior va (ash (length ws) 42)))
+  (maxwell-run 0))
+(check "tsg-share-syncpt-shim"
+       (list (mx-rcomp +ch2+ #xD02) (mx-rcomp +ch2+ #xD03) (maxwell-syncpt-read +ch2+)
+             (mx-read32 (+ #x1000000 (* 4 +ch2+))) *mx-unmapped*)
+       '(#x55 #x66 1 1 0))

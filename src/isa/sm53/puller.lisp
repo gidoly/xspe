@@ -158,7 +158,9 @@
 
 (defun mx-read32 (gva)
   (declare (type (unsigned-byte 64) gva))
-  (pt-read gmmu 32 gva))
+  (if (and (<= #x1000000 gva) (< gva #x1000300) (= (gmmu-translate gva) 0))
+      (maxwell-syncpt-read (ash (- gva #x1000000) -2))
+      (pt-read gmmu 32 gva)))
 
 (declaim (notinline mx-wrote mx-before-read mx-flush-targets))
 (defun mx-wrote (gva bytes)
@@ -179,10 +181,14 @@
 
 (defun mx-write32 (gva v)
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
-  (let ((refused *mx-unmapped*))
-    (declare (type (unsigned-byte 64) refused))
-    (pt-write gmmu 32 gva v)
-    (when (= refused *mx-unmapped*) (mx-wrote gva 4)))
+  (let ((sid (mx-syncpt-shim-find gva)))
+    (declare (type (unsigned-byte 32) sid))
+    (if (/= sid +no-syncpt+)
+        (when (= (logand gva #xFFF) 0) (maxwell-syncpt-incr sid))
+        (let ((refused *mx-unmapped*))
+          (declare (type (unsigned-byte 64) refused))
+          (pt-write gmmu 32 gva v)
+          (when (= refused *mx-unmapped*) (mx-wrote gva 4)))))
   nil)
 
 (defun mx-read8 (gva)
@@ -458,5 +464,7 @@
                    (mx-job-drop k))
             (setq k (+ k 1)))))
     (mx-channel-reset ch)
-    (when (>= ch +syncpt-first+) (setf (aref *sp-used* ch) 0)))
+    (when (>= ch +syncpt-first+)
+      (setf (aref *sp-used* ch) 0)
+      (maxwell-syncpt-set-gva ch 0)))
   nil)

@@ -1,14 +1,16 @@
-;;;; macro-mme2.lisp - the 3D engine's macro unit on the GA10F (model :macro :mme2): a call on src/isa/mme2.
+;;;; macro-mme2.lisp - the 3D and compute engines' macro unit on the GA10F (model :macro :mme2): a call on src/isa/mme2.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The Switch 2's 3D engine (AMPERE_B, 0xC797) runs its macros on the
-;;;; Turing macro unit (src/isa/mme2): the Switch 2's driver uploads Turing
-;;;; macros with methods 0x45 to 0x48 and calls them with 0xE00 + 2 n
-;;;; ([SCARLETNX] docs/platforms/nx/ounce.md, "The GPU path" and the mesh
-;;;; draws). m3d.lisp's upload and call methods are the same as the GM20B's;
-;;;; this file runs a call. What the unit reaches, as Mesa's simulator of the
-;;;; unit gives it ([MESAMME] mme_tu104_sim.c, its state ops and
-;;;; mme_tu104_state_sim, which Mesa's hardware tests check on a Turing):
+;;;; The Switch 2's 3D (AMPERE_B, 0xC797) and compute (AMPERE_COMPUTE_B,
+;;;; 0xC7C0) engines run macros on the Turing macro unit (src/isa/mme2):
+;;;; the driver uploads Turing macros through 0x45 to 0x48 (in 96-bit
+;;;; instruction group units on GA10F, shared across channels of a TSG)
+;;;; and calls them with 0xE00 + 2 n on either engine ([SCARLETNX]
+;;;; docs/platforms/nx/ounce.md). This file runs calls on both :3d and
+;;;; :compute, routing sends, STATE, and DMA/FIFO methods to the calling
+;;;; engine. What the unit reaches, as Mesa's simulator of the unit gives
+;;;; it ([MESAMME] mme_tu104_sim.c, its state ops and mme_tu104_state_sim,
+;;;; which Mesa's hardware tests check on a Turing):
 ;;;;
 ;;;;   * the code: the channel's code RAM (regs.lisp), from the word that
 ;;;;     LOAD_MME_START_ADDRESS_RAM gave the macro (exec.lisp of mme2)
@@ -73,11 +75,16 @@
 
 (defmacro mx-mme2-dram (ch i) `(aref *mx-mme2-dram* (+ (* ,ch isa.mme2:+mme2-dram-words+) ,i)))
 
-(defun mx-mme2-mem-address (ch)
-  "SET_MME_MEM_ADDRESS_A and _B of channel CH: a GPU address"
-  (declare (type (unsigned-byte 32) ch))
-  (logior (ash (mxf :3d set-mme-mem-address-a upper (reg-3d ch set-mme-mem-address-a)) 32)
-          (reg-3d ch set-mme-mem-address-b)))
+(declaim (type (unsigned-byte 8) *mx-mme2-comp*))
+(defparameter *mx-mme2-comp* 0)          ; 0: :3d engine, 1: :compute engine
+(defun mx-mme2-mem-address (ch comp)
+  "SET_MME_MEM_ADDRESS_A and _B of channel CH on engine COMP (0 :3d, 1 :compute): a GPU address"
+  (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 8) comp))
+  (if (= comp 1)
+      (logior (ash (mxf :compute set-mme-mem-address-a upper (reg-comp ch set-mme-mem-address-a)) 32)
+              (reg-comp ch set-mme-mem-address-b))
+      (logior (ash (mxf :3d set-mme-mem-address-a upper (reg-3d ch set-mme-mem-address-a)) 32)
+              (reg-3d ch set-mme-mem-address-b))))
 
 (defun mx-mme2-skip (bit)
   "a word that the unit drops: counted in *MX-SKIPPED*, said once"
@@ -109,14 +116,20 @@
 
 (defun isa.mme2:mme2-send (method value)
   (declare (type (unsigned-byte 32) method value))
-  (cond ((>= method +m3d-regs+) (mx-mme2-skip 20))
-        ((>= method (mxr :3d call-mme-macro)) (setf (mx-r3d *mx-mme2-ch* method) value))
-        (t (mx-3d-method *mx-mme2-ch* method value 1)))
+  (if (= *mx-mme2-comp* 1)
+      (cond ((>= method +compute-regs+) (mx-mme2-skip 20))
+            ((>= method (mxr :compute call-mme-macro)) (setf (mx-rcomp *mx-mme2-ch* method) value))
+            (t (mx-compute-method *mx-mme2-ch* method value 1)))
+      (cond ((>= method +m3d-regs+) (mx-mme2-skip 20))
+            ((>= method (mxr :3d call-mme-macro)) (setf (mx-r3d *mx-mme2-ch* method) value))
+            (t (mx-3d-method *mx-mme2-ch* method value 1))))
   nil)
 
 (defun isa.mme2:mme2-state (method)
   (declare (type (unsigned-byte 32) method))
-  (if (< method +m3d-regs+) (mx-r3d *mx-mme2-ch* method) 0))
+  (if (= *mx-mme2-comp* 1)
+      (if (< method +compute-regs+) (mx-rcomp *mx-mme2-ch* method) 0)
+      (if (< method +m3d-regs+) (mx-r3d *mx-mme2-ch* method) 0)))
 
 (defun isa.mme2:mme2-dread (index)
   (declare (type (unsigned-byte 32) index))
@@ -128,7 +141,10 @@
   nil)
 
 (defun isa.mme2:mme2-barrier ()
-  (let ((n (reg-3d *mx-mme2-ch* mme-dma-read-fifoed)) (a (mx-mme2-mem-address *mx-mme2-ch*)))
+  (let ((n (if (= *mx-mme2-comp* 1)
+               (reg-comp *mx-mme2-ch* mme-dma-read-fifoed)
+               (reg-3d *mx-mme2-ch* mme-dma-read-fifoed)))
+        (a (mx-mme2-mem-address *mx-mme2-ch* *mx-mme2-comp*)))
     (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) a))
     (when (> n 0)
       (when (> n +mme2-fifo-words+)
@@ -140,33 +156,63 @@
 
 ;;; ---- the data RAM's methods -------------------------------------------------------------------------------------
 
+(defun mx-mme2-dma-read (ch w a v)
+  "copy V words from GPU address A to channel CH's data RAM starting at word W"
+  (declare (type (unsigned-byte 32) ch w v) (type (unsigned-byte 64) a))
+  (dotimes (k v)
+    (if (< (+ w k) isa.mme2:+mme2-dram-words+)
+        (setf (mx-mme2-dram ch (+ w k)) (mx-read32 (+ a (* k 4))))
+        (progn (mx-mme2-skip 21) (return))))
+  nil)
+
+(defun mx-mme2-dma-sync (ch w v)
+  "write sentinel V to channel CH's data RAM at word W"
+  (declare (type (unsigned-byte 32) ch w v))
+  (if (< w isa.mme2:+mme2-dram-words+)
+      (setf (mx-mme2-dram ch w) v)
+      (mx-mme2-skip 21))
+  nil)
+
 (defmethod-mx :3d mme-dma-read (ch v i last)
-  (let ((w (reg-3d ch set-mme-data-ram-address)) (a (mx-mme2-mem-address ch)))
-    (declare (type (unsigned-byte 32) w) (type (unsigned-byte 64) a))
-    (dotimes (k v)
-      (if (< (+ w k) isa.mme2:+mme2-dram-words+)
-          (setf (mx-mme2-dram ch (+ w k)) (mx-read32 (+ a (* k 4))))
-          (progn (mx-mme2-skip 21) (return))))))
+  (mx-mme2-dma-read ch (reg-3d ch set-mme-data-ram-address) (mx-mme2-mem-address ch 0) v))
 
 (defmethod-mx :3d mme-dma-sync (ch v i last)
-  (let ((w (reg-3d ch set-mme-data-ram-address)))
-    (declare (type (unsigned-byte 32) w))
-    (if (< w isa.mme2:+mme2-dram-words+)
-        (setf (mx-mme2-dram ch w) v)
-        (mx-mme2-skip 21))))
+  (mx-mme2-dma-sync ch (reg-3d ch set-mme-data-ram-address) v))
 
 (define-mx-unrun :3d mme-dma-write mme-dma-reduction)
 
+(defmethod-mx :compute mme-dma-read (ch v i last)
+  (mx-mme2-dma-read ch (reg-comp ch set-mme-data-ram-address) (mx-mme2-mem-address ch 1) v))
+
+(defmethod-mx :compute mme-dma-sync (ch v i last)
+  (mx-mme2-dma-sync ch (reg-comp ch set-mme-data-ram-address) v))
+
+(defmethod-mx :compute (call-mme-macro 512) (ch v i last)
+  (mx-mme-collect-param ch v i)
+  (when (= last 1)
+    (setf (aref *mx-mme-collecting* ch) 0)
+    (setq *mx-in-macro* 1)
+    (mx-macro-run-in ch (aref *mx-mme-index* ch) (aref *mx-mme-np* ch) 1)
+    (setq *mx-in-macro* 0)))
+
+(define-mx-unrun :compute mme-dma-write mme-dma-reduction)
+
 ;;; ---- a call -----------------------------------------------------------------------------------------------------
+
+(defun mx-macro-run-in (ch index n comp)
+  "macro INDEX of channel CH over its N parameters on engine COMP (0 3D, 1 compute)"
+  (declare (type (unsigned-byte 32) ch index n) (type (unsigned-byte 8) comp))
+  (setq *mx-mme2-ch* ch *mx-mme2-comp* comp *mx-mme2-next* 0 *mx-mme2-n* n *mx-mme2-from-fifo* 0 *mx-mme2-fifo-n* 0
+        *mx-macros* (+ *mx-macros* 1))
+  (isa.mme2:mme2-start *mx-mme2* (mx-mme-start ch index))
+  (isa.mme2:mme2-run *mx-mme2*)
+  (setq *mx-mme2-comp* 0)
+  nil)
 
 (defun mx-macro-run (ch index n)
   "macro INDEX of channel CH over its N parameters"
   (declare (type (unsigned-byte 32) ch index n))
-  (setq *mx-mme2-ch* ch *mx-mme2-next* 0 *mx-mme2-n* n *mx-mme2-from-fifo* 0 *mx-mme2-fifo-n* 0
-        *mx-macros* (+ *mx-macros* 1))
-  (isa.mme2:mme2-start *mx-mme2* (mx-mme-start ch index))
-  (isa.mme2:mme2-run *mx-mme2*)
-  nil)
+  (mx-macro-run-in ch index n 0))
 
 (defun mx-macro-channel-reset (ch)
   "channel CH's data RAM: 0"

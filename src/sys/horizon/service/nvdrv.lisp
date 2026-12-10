@@ -167,6 +167,8 @@
                    (when (and (= (ash w -56) +nv-park-tag+)
                               (maxwell-syncpt-reached-p (ldb (byte 24 32) w) (ldb (byte 32 0) w)))
                      (request-resume slot)))))
+  (when (/= *nv-sync-shim-cpu* 0)
+    (dotimes (i 192) (ww32 (+ *nv-sync-shim-cpu* (* i 4)) (maxwell-syncpt-read i))))
   (nv-syncpt-hook)
   nil)
 
@@ -422,10 +424,28 @@
   (maxwell-syncpt-free id)
   nil)
 
+(defun nv-tsg-share (fd sp)
+  "if FD is bound to a TSG that another channel FD already joined, share that channel's MME state with SP"
+  (declare (type u32 fd sp))
+  (let ((tsg (aref *nvf-tsg* fd))
+        (shared nil))
+    (declare (type u32 tsg))
+    (when (and (/= tsg 0) (/= sp 0))
+      (dotimes (other nv-fds)
+        (when (and (not shared) (/= other fd) (= (aref *nvf-dev* other) dev-gpu)
+                   (= (aref *nvf-tsg* other) tsg) (/= (aref *nvf-chan* other) 0))
+          (maxwell-channel-share sp (aref *nvf-chan* other))
+          (setq shared t)))))
+  nil)
+
 (defun gpu-channel (fd)
   "the fd's channel, opened on first use -> its number, which is its syncpoint's id, or 0 when none is free"
   (declare (type u32 fd))
-  (when (= (aref *nvf-chan* fd) 0) (setf (aref *nvf-chan* fd) (maxwell-channel-open)))
+  (when (= (aref *nvf-chan* fd) 0)
+    (let ((sp (maxwell-channel-open)))
+      (declare (type u32 sp))
+      (setf (aref *nvf-chan* fd) sp)
+      (when (/= sp 0) (nv-tsg-share fd sp))))
   (aref *nvf-chan* fd))
 
 (defun gpu-submit (fd cmd n extra extra-size)
@@ -469,9 +489,17 @@
      (mx-model-case
       (:ga10f (case (nv-ioctl-cmd cmd)
                 (#x20 nv-ok)                                                ; OPEN
-                (#x1E (if (< n 16)                                          ; GET_USER_SYNCPOINT: no address, the id
+                (#x1E (if (< n 16)                                          ; GET_USER_SYNCPOINT: gpu_va, syncpoint_id, max
                           nv-bad-parameter
-                          (progn (sd64 0 0) (sd64 8 (gpu-channel fd)) nv-ok)))
+                          (let* ((sp (gpu-channel fd))
+                                 (gva (if (= sp 0) 0 (maxwell-syncpt-gva sp))))
+                            (declare (type u32 sp) (type u64 gva))
+                            (when (and (/= sp 0) (= gva 0))
+                              (setq gva (va-alloc va-unit va-unit))
+                              (when (/= gva 0) (maxwell-syncpt-set-gva sp gva)))
+                            (if (= gva 0)
+                                nv-insufficient-memory
+                                (progn (sd64 0 gva) (sd32 8 sp) (sd32 12 (maxwell-syncpt-read sp)) nv-ok)))))
                 (#x1F (if (< n 8) nv-bad-parameter nv-ok))                  ; SET_PREEMPTION_MODE
                 (otherwise (nv-unknown-ioctl cmd))))
       (t (nv-unknown-ioctl cmd))))))
@@ -499,7 +527,9 @@
                     nv-bad-parameter
                     (progn (setf (aref *nvf-tsg* ch) 0 (aref *nvf-subctx* ch) 0) nv-ok)))
                ((/= (aref *nvf-tsg* ch) 0) nv-invalid-state)        ; bound already
-               (t (setf (aref *nvf-tsg* ch) fd (aref *nvf-subctx* ch) sub) nv-ok))))))))
+               (t (setf (aref *nvf-tsg* ch) fd (aref *nvf-subctx* ch) sub)
+                  (when (/= (aref *nvf-chan* ch) 0) (nv-tsg-share ch (aref *nvf-chan* ch)))
+                  nv-ok))))))))
 
 ;;; ---- the fds and the commands ----------------------------------------------------------------------------------
 
@@ -529,7 +559,11 @@
   (declare (type u32 fd))
   (when (and (= (aref *nvf-dev* fd) dev-gpu) (/= (aref *nvf-chan* fd) 0))
     (nv-gpu-run)
-    (maxwell-channel-close (aref *nvf-chan* fd)))
+    (let* ((sp (aref *nvf-chan* fd))
+           (gva (maxwell-syncpt-gva sp)))
+      (declare (type u32 sp) (type u64 gva))
+      (when (/= gva 0) (va-free gva va-unit))
+      (maxwell-channel-close sp)))
   (when (= (aref *nvf-dev* fd) dev-tsg)                ; its channels leave it
     (dotimes (c nv-fds) (when (= (aref *nvf-tsg* c) fd) (setf (aref *nvf-tsg* c) 0 (aref *nvf-subctx* c) 0))))
   (dotimes (k nv-chev) (event-clear (nvfd-event fd k)))
