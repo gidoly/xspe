@@ -51,7 +51,7 @@
     #:aes-set-iv-sector #:aes-ecb-encrypt #:aes-ecb-decrypt #:aes-cbc-encrypt #:aes-cbc-decrypt #:aes-ctr #:aes-xts
     ;; zlib and DEFLATE (inflate.lisp)
     #:inflate #:adler32 #:crc32 #:zlib-inflate #:zlib-deflate #:deflate-fixed
-    #:zstd-frame #:*zstd-used* #:xxh64 #:zstd-e-format #:zstd-e-space #:zstd-e-dict #:zstd-e-check
+    #:zstd-frame #:zbic-frame #:zstd-frame-wide #:zbic-frame-wide #:*zstd-used* #:xxh64 #:zstd-e-format #:zstd-e-space #:zstd-e-dict #:zstd-e-check
     #:keyfile-stage #:keyfile-find #:keyfile-find-name #:keyfile-hex #:*keyfile-len* #:*keyfile-size* #:*keyfile-state*
     ;; PNG (png.lisp)
     #:png-parse #:png-raw-size #:png-decode #:png-crc #:*png-width* #:*png-height* #:*png-depth*

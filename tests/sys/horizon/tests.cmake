@@ -33,6 +33,8 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     set_tests_properties(horizon_load PROPERTIES FIXTURES_REQUIRED horizon_fix)
     xspe_eval_test(horizon_nortld ${hz_files} ${hz_area} ${hz_out}/paths.lisp ${hz_t}/nortld.lisp)
     set_tests_properties(horizon_nortld PROPERTIES FIXTURES_REQUIRED horizon_fix)
+    xspe_eval_test(horizon_zbic ${hz_files} ${hz_area} ${hz_out}/paths.lisp ${hz_t}/zbic.lisp)
+    set_tests_properties(horizon_zbic PROPERTIES FIXTURES_REQUIRED horizon_fix)
     # a game's NSP or XCI read in place (src/sys/horizon/loader/dump.lisp): lib's AES-XTS and CTR against known
     # answers, then mknsp.c's synthetic dumps (made-up keys) loaded as the folder's ExeFS is, their RomFS read
     # through the NCA, an update laid over one, and the refusals, each naming the key or file it lacks
@@ -74,6 +76,10 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQ
         --fs-root ${hz_out}/kitfs ${hz_out}/exefs_nortld)
     set_tests_properties(kit_nx_nortld PROPERTIES FIXTURES_REQUIRED horizon_fix
         PASS_REGULAR_EXPRESSION "${hz_kit_nortld}")
+    add_test(NAME kit_nx_zbic COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
+        --fs-root ${hz_out}/kitfs ${hz_out}/exefs_zbic)
+    set_tests_properties(kit_nx_zbic PROPERTIES FIXTURES_REQUIRED horizon_fix
+        PASS_REGULAR_EXPRESSION "${hz_kit_exefs}")
     # vi's frames are the run's (src/sys/nx/main.lisp, NX-FRAMES): viframe.s queues three frames on the shown
     # layer, each with a fence that is reached, and the summary counts them
     if(XSPE_SERVICES)

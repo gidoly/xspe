@@ -66,6 +66,16 @@ run(${OUT}/nxpack npdm ${OUT}/exefs_nortld/main.npdm)
 run(${OUT}/nxpack nso ${OUT}/nortld_main.elf ${OUT}/exefs2_nortld/main)
 run(${OUT}/nxpack nso ${OUT}/nortld_sdk.elf ${OUT}/exefs2_nortld/sdk)
 run(${OUT}/nxpack npdm2 ${OUT}/exefs2_nortld/main.npdm)
+# an ExeFS whose main is ZBIC-compressed (nso-zbic, flags 0xBF), Switch and Switch 2
+file(MAKE_DIRECTORY ${OUT}/exefs_zbic ${OUT}/exefs2_zbic)
+run(${OUT}/nxpack nso ${OUT}/rtld.elf ${OUT}/exefs_zbic/rtld)
+run(${OUT}/nxpack nso-zbic ${OUT}/main.elf ${OUT}/exefs_zbic/main)
+run(${OUT}/nxpack nso ${OUT}/sub.elf ${OUT}/exefs_zbic/subsdk0)
+run(${OUT}/nxpack npdm ${OUT}/exefs_zbic/main.npdm)
+run(${OUT}/nxpack nso ${OUT}/rtld.elf ${OUT}/exefs2_zbic/rtld)
+run(${OUT}/nxpack nso-zbic ${OUT}/main.elf ${OUT}/exefs2_zbic/main)
+run(${OUT}/nxpack nso ${OUT}/sub.elf ${OUT}/exefs2_zbic/subsdk0)
+run(${OUT}/nxpack npdm2 ${OUT}/exefs2_zbic/main.npdm)
 # the synthetic dumps of the dump loader's tests (mknsp.c, with tools/emummc's ciphers; made-up keys): nsp/ of
 # the Switch's ExeFS, nsp2/ of the Switch 2's
 set(emummc ${SRC}/../../../tools/emummc)

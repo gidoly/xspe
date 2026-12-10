@@ -16,8 +16,10 @@
 ;;;;   7: raw literals, 182 sequences (zstd -1), 1056 bytes, 2824 unpacked
 ;;;;   8: by hand, RLE tables then the same tables repeated, 31 bytes, 14 unpacked
 ;;;;   9: by hand, RLE literals, a tree of direct weights, then the tree again, 93 bytes, 129 unpacked
+;;;;   zbic1: ZBIC frame (Huffman FSE weights, FSE tables, checksum), 1007 bytes, 5373 unpacked
+;;;;   zbic2: by hand ZBIC frame (all three FSE sequence tables with -1 counts), 32 bytes, 8 unpacked
 ;;;; Then XXH64 against xxh64sum's answers ([XXHASH]), a skippable frame, and the refusals: a frame whose checksum
-;;;; is not its content's, one that names a dictionary, one cut short. Each line: what, then ok or WRONG.
+;;;; is not its content's, one that names a dictionary, one cut short, and ZBIC/Zstd magic and header refusals. Each line: what, then ok or WRONG.
 (in-package :lib)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -42,7 +44,9 @@
 (declaim (type (simple-array (unsigned-byte 8) (16)) *zv-badcheck*))
 (declaim (type (simple-array (unsigned-byte 8) (16)) *zv-dict*))
 (declaim (type (simple-array (unsigned-byte 8) (500)) *zv-cut*))
-(declaim (type (simple-array (unsigned-byte 8) (100)) *zv-x100*))
+(declaim (type (simple-array (unsigned-byte 8) (100)) *zv-x100*)
+         (type (simple-array (unsigned-byte 8) (1007)) *zv-zbic1* *zv-zbic-badcheck*)
+         (type (simple-array (unsigned-byte 8) (32)) *zv-zbic2* *zv-zbic-badhdr*))
 (declaim (type u32 *zv-fails*))
 (defparameter *zv-fails* 0)
 (defparameter *zv-x100* (zv-bytes "6c696e6520303a207468652076616c7565206973203020616e6420746865206e65787420697320300a6c696e6520313a207468652076616c75652069732039313920616e6420746865206e657874206973203139300a6c696e6520323a20746865207661"))
@@ -203,6 +207,52 @@
      "324d71e2445ad20d51e2ae31d5e08f96335290176a6aad536a22c6c07ac3592341c04e2ec4aac92497f3cabe197d8c83"
      "00721fdb9b29664d9bef08063ab061721ac6d300c58e1a2b1c0ba53c284cfa8586c72f0c37e2ec71bb95c9a4e3bf4b63"
      "54ec0975f16c38452e139037e566af11cdf116b0"))
+(defparameter *zv-zbic1* (zv-bytes
+     "5a42494364fd130d1f00b24512140461c26901b049a5840cad222d81671856321611fcc4c702aa1b16fe761c7dbcafb4"
+     "82f42c16c3c6cfe5ed3ffe6e7f243c859ddebba4bbb04818d8f61370fc4cda670a9e7d56c07581eda80850f9aa6142ef"
+     "d50608fe3f5f78f667a49d0c6764a7a6e97f4fd71d4c307b67235d99fdff4c3a490e658517e87e97935e1624d458cdf9"
+     "c51c853b45e5af74cce77c228bb272a2f10779a131c663843b52407c9e11288d82546ec1944bb6566851ef41a3f55c2a"
+     "f36645d7763e7f890ebec9b7b41c691dbb690207b5af09845d6f9c23e2b0e3a0e3c6f7c94364861984fd083ec9ab8808"
+     "160f838d8ca48f5a3132c5071944acc8e72aa20f15ca0de301fc422d0509f3de1ba5498560443f70ac7ac3a35f0a33fd"
+     "a28e3a46bbe5b0297827909ac7844ebb7059c1275b90e68b2fd92c3d1871b8c13f06c75a46dfc43e4ceac6e562b461f9"
+     "1f5f7e44183a49a50fd8632a97534a0a8d8d8eb944f7b3c20b4726c48e13d7e48b1c9dba15c12718ed894a6495d3c934"
+     "6f74b9324d71e2445ad20d51e2ae31d5e08f96335290176a6aad536a22c6c07ac3592341c04e2ec4aac92497f3cabe19"
+     "7d8c8300721fdb9b29664d9bef08063ab061721ac6d300c58e1a2b1c0ba53c284cfa8586c72f0c37e2ec71bb95c9a4e3"
+     "bf4b6354ec0975f16c38452e139037e566af11cdf116b049d167aeb4f69ec353294e97a46713bbd52404ae29a018d023"
+     "1ae95cf05e3b882184a022bf9b515e434a636a4e8b6aa9682730fb1b58a551b354c2b7bb1a8e15230569c9338462fc02"
+     "81a01032e6c9af9a923351db2601f6420531965f740b69d6492a9c8f360679fa6c75edc42e18c0fa16f2b22db68c49fa"
+     "7e313733ee3164ba8ca28edc5eb3e3d41527459e61ea4b01e8d28304d845d064a60c30f5702686618fa786baa3e73bb9"
+     "ee548492faa4fe1cee62b7b27c8e72f4edb01d09dfc966043fc737241e81b51878ac06b2259ba2994523082458a9408e"
+     "c3f07387d7398343b00af3a740e0513d0458b48b990515173e688a15803925e43d87b265f8ee0e12970b1c40644bce45"
+     "82d6e09f7884eee9284a69bbd51756cef0f8f7c3a31539f7a4a88bc9740dd801e9da3402dbadff4253141a1d6e01a009"
+     "b696c7161c5c3140a73375e9ca8d48c8eb5956430890b266b0550cc1ccd49f088254dcd71698ee827b2cb134bf2b2daa"
+     "037eb81074882f77580bcbab5da8e37c2ea711bda4769c1a637ca09a3c34e444afa1420fa11130540b80703a8cf65beb"
+     "8122307b98f886094705f123bdcfa7c2ca24ea1c0bc24e86f8be398fe42330df122026fd701261bd90ea18a45b8e3450"
+     "7ac89a8b25f31b806fbd07843c36c61e221a72bc52b5ff8558da22861792fd22450bebe63ff3aad462a8027dc4a11f"))
+(defparameter *zv-zbic2* (zv-bytes "5a4249432008bd0000204142434401a884e4ab7f7683e2c3cf83e1f7cffcff03"))
+(defparameter *zv-zbic-badcheck* (zv-bytes
+     "5a42494364fd130d1f00b24512140461c26901b049a5840cad222d81671856321611fcc4c702aa1b16fe761c7dbcafb4"
+     "82f42c16c3c6cfe5ed3ffe6e7f243c859ddebba4bbb04818d8f61370fc4cda670a9e7d56c07581eda80850f9aa6142ef"
+     "d50608fe3f5f78f667a49d0c6764a7a6e97f4fd71d4c307b67235d99fdff4c3a490e658517e87e97935e1624d458cdf9"
+     "c51c853b45e5af74cce77c228bb272a2f10779a131c663843b52407c9e11288d82546ec1944bb6566851ef41a3f55c2a"
+     "f36645d7763e7f890ebec9b7b41c691dbb690207b5af09845d6f9c23e2b0e3a0e3c6f7c94364861984fd083ec9ab8808"
+     "160f838d8ca48f5a3132c5071944acc8e72aa20f15ca0de301fc422d0509f3de1ba5498560443f70ac7ac3a35f0a33fd"
+     "a28e3a46bbe5b0297827909ac7844ebb7059c1275b90e68b2fd92c3d1871b8c13f06c75a46dfc43e4ceac6e562b461f9"
+     "1f5f7e44183a49a50fd8632a97534a0a8d8d8eb944f7b3c20b4726c48e13d7e48b1c9dba15c12718ed894a6495d3c934"
+     "6f74b9324d71e2445ad20d51e2ae31d5e08f96335290176a6aad536a22c6c07ac3592341c04e2ec4aac92497f3cabe19"
+     "7d8c8300721fdb9b29664d9bef08063ab061721ac6d300c58e1a2b1c0ba53c284cfa8586c72f0c37e2ec71bb95c9a4e3"
+     "bf4b6354ec0975f16c38452e139037e566af11cdf116b049d167aeb4f69ec353294e97a46713bbd52404ae29a018d023"
+     "1ae95cf05e3b882184a022bf9b515e434a636a4e8b6aa9682730fb1b58a551b354c2b7bb1a8e15230569c9338462fc02"
+     "81a01032e6c9af9a923351db2601f6420531965f740b69d6492a9c8f360679fa6c75edc42e18c0fa16f2b22db68c49fa"
+     "7e313733ee3164ba8ca28edc5eb3e3d41527459e61ea4b01e8d28304d845d064a60c30f5702686618fa786baa3e73bb9"
+     "ee548492faa4fe1cee62b7b27c8e72f4edb01d09dfc966043fc737241e81b51878ac06b2259ba2994523082458a9408e"
+     "c3f07387d7398343b00af3a740e0513d0458b48b990515173e688a15803925e43d87b265f8ee0e12970b1c40644bce45"
+     "82d6e09f7884eee9284a69bbd51756cef0f8f7c3a31539f7a4a88bc9740dd801e9da3402dbadff4253141a1d6e01a009"
+     "b696c7161c5c3140a73375e9ca8d48c8eb5956430890b266b0550cc1ccd49f088254dcd71698ee827b2cb134bf2b2daa"
+     "037eb81074882f77580bcbab5da8e37c2ea711bda4769c1a637ca09a3c34e444afa1420fa11130540b80703a8cf65beb"
+     "8122307b98f886094705f123bdcfa7c2ca24ea1c0bc24e86f8be398fe42330df122026fd701261bd90ea18a45b8e3450"
+     "7ac89a8b25f31b806fbd07843c36c61e221a72bc52b5ff8558da22861792fd22450bebe63ff3aad462a8027dc4a11e"))
+(defparameter *zv-zbic-badhdr* (zv-bytes "5a4249432008bd0000204142434401a884e4ab7f7783e2c3cf83e1f7cffcff03"))
 
 (defun zv-ok (good)
   (if good
@@ -221,10 +271,10 @@
   (declare (type u32 ea n))
   (dotimes (i n) (host-write-hex (mem-read 8 (+ ea i)) 2)))
 
-(defmacro zv-check (what vec n size sha)
-  "VEC (N bytes) unpacked: SIZE bytes whose SHA-256 is SHA, all its bytes taken"
+(defmacro zv-check-fn (fn what vec n size sha)
+  "VEC (N bytes) unpacked via FN: SIZE bytes whose SHA-256 is SHA, all its bytes taken"
   (let ((sha-bytes (zv-hex sha)))
-    `(let* ((src (zv-stage ,vec)) (dst (stage-alloc #x80000)) (sum (stage-alloc 32)) (r (zstd-frame src ,n dst #x80000)))
+    `(let* ((src (zv-stage ,vec)) (dst (stage-alloc #x80000)) (sum (stage-alloc 32)) (r (,fn src ,n dst #x80000)))
        (declare (type u32 src dst sum) (type (signed-byte 32) r))
        (host-write-string ,(concatenate 'string what ": "))
        (if (< r 0)
@@ -236,13 +286,19 @@
              (zv-ok (and (= r ,size) (= *zstd-used* ,n)
                          ,@(loop for b in sha-bytes for i from 0 collect `(= (mem-read 8 (+ sum ,i)) ,b)))))))))
 
-(defmacro zv-refused (what vec code)
-  "VEC refused with CODE"
-  `(let* ((src (zv-stage ,vec)) (dst (stage-alloc #x80000)) (r (zstd-frame src ,(length (symbol-value vec)) dst #x80000)))
+(defmacro zv-check (what vec n size sha)
+  `(zv-check-fn zstd-frame ,what ,vec ,n ,size ,sha))
+
+(defmacro zv-refused-fn (fn what vec code)
+  "VEC refused via FN with CODE"
+  `(let* ((src (zv-stage ,vec)) (dst (stage-alloc #x80000)) (r (,fn src ,(length (symbol-value vec)) dst #x80000)))
      (declare (type u32 src dst) (type (signed-byte 32) r))
      (host-write-string ,(concatenate 'string what ": "))
      (host-write-dec r)
      (zv-ok (= r ,code))))
+
+(defmacro zv-refused (what vec code)
+  `(zv-refused-fn zstd-frame ,what ,vec ,code))
 
 (define-entry main "main" ()
   (stage-reset)
@@ -273,9 +329,15 @@
     (host-write-string "a skippable frame: ") (host-write-dec r) (host-write-string " bytes, ")
     (host-write-udec *zstd-used*) (host-write-string " taken")
     (zv-ok (and (= r 0) (= *zstd-used* 12))))
+  (zv-check-fn zbic-frame "ZBIC Huffman literals in 1 stream, FSE tables, checksum" *zv-zbic1* 1007 5373 "80C22A070CE73BB07499BAAC09CEA1C4839D47356D6E2E9469EDE7DA0BA65706")
+  (zv-check-fn zbic-frame "ZBIC FSE sequence tables with -1 counts" *zv-zbic2* 32 8 "3D425D6AD0489BBDD31171AAC99096520BC5AF415A493EF6C8274953F3144BD1")
   (zv-refused "a checksum that is not the content's" *zv-badcheck* zstd-e-check)
   (zv-refused "a dictionary" *zv-dict* zstd-e-dict)
   (zv-refused "a frame cut short" *zv-cut* zstd-e-format)
+  (zv-refused "a ZBIC magic given to zstd-frame" *zv-zbic2* zstd-e-format)
+  (zv-refused-fn zbic-frame "a Zstd magic given to zbic-frame" *zv0* zstd-e-format)
+  (zv-refused-fn zbic-frame "a ZBIC checksum that is not the content's" *zv-zbic-badcheck* zstd-e-check)
+  (zv-refused-fn zbic-frame "a ZBIC FSE header with wrong remaining" *zv-zbic-badhdr* zstd-e-format)
   (if (= *zv-fails* 0)
       (host-write-string "all ok")
       (progn (host-write-udec *zv-fails*) (host-write-string " WRONG")))

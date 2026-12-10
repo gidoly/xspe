@@ -12,7 +12,13 @@ raw literals, 182 sequences (zstd -1): 2824 bytes, 1056 taken, SHA-256 A6A01DE55
 by hand: RLE tables, then the same tables repeated: 14 bytes, 31 taken, SHA-256 AFDC35C0C91F89D9B137AB216769B7D7FC1CA0A274E23C182D8FAAB25024B2D2 ok
 by hand: RLE literals, a tree of direct weights, then the tree again: 129 bytes, 93 taken, SHA-256 B24F02727BA7E758464617050B4A2B65B99A623F9F7D05737E023C4EC1C14DF0 ok
 a skippable frame: 0 bytes, 12 taken ok
+ZBIC Huffman literals in 1 stream, FSE tables, checksum: 5373 bytes, 1007 taken, SHA-256 80C22A070CE73BB07499BAAC09CEA1C4839D47356D6E2E9469EDE7DA0BA65706 ok
+ZBIC FSE sequence tables with -1 counts: 8 bytes, 32 taken, SHA-256 3D425D6AD0489BBDD31171AAC99096520BC5AF415A493EF6C8274953F3144BD1 ok
 a checksum that is not the content's: -4 ok
 a dictionary: -7 ok
 a frame cut short: -2 ok
+a ZBIC magic given to zstd-frame: -2 ok
+a Zstd magic given to zbic-frame: -2 ok
+a ZBIC checksum that is not the content's: -4 ok
+a ZBIC FSE header with wrong remaining: -2 ok
 all ok

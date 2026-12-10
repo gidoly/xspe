@@ -8,12 +8,13 @@
 ;;;; the BSS rounded up to a page (ScarletNX's loader.c, set_size).
 ;;;;
 ;;;; An NSO (Switchbrew "NSO"): the header (0x100 bytes) "NSO0", the flags at
-;;;; 0x0C (bits 0-2: text, ro, data compressed with LZ4; bits 3-5: hashed),
-;;;; for each segment at 0x10 + 0x10 i its file offset, memory offset and
-;;;; size, the BSS size at 0x3C, the module id at 0x40, the compressed sizes
-;;;; at 0x60 + 4 i, the SHA-256 of each at 0xA0 + 0x20 i. The hashes are not
-;;;; checked: lib has no SHA-256 yet. A ZBIC segment (a compression some
-;;;; dumps carry, ScarletNX's zbic.c) is not read: FMT-E-UNSUPPORTED.
+;;;; 0x0C (bits 0-2: text, ro, data compressed with LZ4 or ZBIC; bits 3-5:
+;;;; hashed), for each segment at 0x10 + 0x10 i its file offset, memory
+;;;; offset and size, the BSS size at 0x3C, the module id at 0x40, the
+;;;; compressed sizes at 0x60 + 4 i, the SHA-256 of each at 0xA0 + 0x20 i.
+;;;; The hashes are not checked: lib has no SHA-256 check wired here yet.
+;;;; Compressed segments starting with "ZBIC" use ZBIC (lib's
+;;;; zbic-frame-wide, ScarletNX's zbic.c), otherwise LZ4.
 
 (in-package :sys.horizon)
 
@@ -112,7 +113,11 @@
                              (dst (+ base moff)))
                         (if (logbitp i flags)
                             (let ((stored (f32 f (+ #x60 (* i 4)))))
-                              (when (and (/= n 0) (/= (lz4-decode (+ f foff) stored dst n) n))
+                              (when (and (/= n 0)
+                                         (/= (if (and (>= stored 4) (bytes= (+ f foff) "ZBIC"))
+                                                 (zbic-frame-wide (+ f foff) stored dst n)
+                                                 (lz4-decode (+ f foff) stored dst n))
+                                             n))
                                 (setq bad fmt-e-format)))
                             (dotimes (k n) (ww8 (+ dst k) (mem-read 8 (+ f foff k)))))))
                     (setf (aref *mod-text* m) (f32 f #x14) (aref *mod-text-size* m) (f32 f #x18)

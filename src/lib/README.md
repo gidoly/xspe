@@ -19,7 +19,7 @@ uses it and adds what is its own.
 | `media.lisp` | the media layer's `defhost`s: encoded audio packets to 16-bit PCM, pictures to ARGB, RGBA, RGB or grey pixels with their colour components and model (FFmpeg in the unix resolute's `media.c`); a stand-in decoder for the tests |
 | `inflate.lisp` | zlib (RFC 1950) and DEFLATE (RFC 1951), guest to guest, Adler-32 checked |
 | `deflate.lisp` | DEFLATE and zlib compression, guest to guest: one block of the fixed Huffman codes over an LZ77 hash chain in the 32 KiB window |
-| `zstd.lisp` | Zstandard frames ([RFC8878]) unpacked, guest to guest, their XXH64 checked |
+| `zstd.lisp` | Zstandard frames ([RFC8878]) and ZBIC frames (`zbic-frame`, `zstd-frame-wide`, `zbic-frame-wide`) unpacked, guest to guest (flat or wide), their XXH64 checked |
 | `keyfile.lisp` | a keys file of `name = hex` lines (the Switch's prod.keys and title.keys, the 3DS's aes_keys.txt): staged whole, a key found by its name, the first line of a name taken and a later one with another value said |
 | `png.lisp` | PNG: the chunks (CRCs checked), every colour type and depth, the five filters, Adam7, tRNS; decoded to 8-bit RGBA or ARGB |
 | `elf.lisp` | ELF64 headers, program headers, `elf-check` (for a machine), PT_LOAD segments |

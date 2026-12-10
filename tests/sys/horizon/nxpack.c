@@ -3,8 +3,9 @@
  * (assembled with llvm-mc, linked by ld.lld with module.ld), for the loader's
  * tests. No game content: the inputs are this directory's assembly.
  *
- *   nxpack nro IN.elf OUT.nro    the image, uncompressed, its header at 0x10
- *   nxpack nso IN.elf OUT.nso    the three segments, each one LZ4 block
+ *   nxpack nro IN.elf OUT.nro       the image, uncompressed, its header at 0x10
+ *   nxpack nso IN.elf OUT.nso       the three segments, each one LZ4 block
+ *   nxpack nso-zbic IN.elf OUT.nso  the three segments, each a ZBIC frame (flags 0xBF)
  *   nxpack npdm OUT.npdm         a 64-bit program's NPDM, with an ACI0 and
  *                                a Switch ACID (its magic at 0x200)
  *   nxpack npdm2 OUT.npdm        the same with a Switch 2 ACID: a signature
@@ -154,6 +155,30 @@ static size_t lz4_block(const uint8_t *in, size_t n, uint8_t *out)
 	return op;
 }
 
+/* ZBIC: wrap IN (N bytes) as a ZBIC frame of raw blocks (<= 128 KiB each) into OUT -> its size */
+static size_t zbic_raw_frame(const uint8_t *in, size_t n, uint8_t *out)
+{
+	size_t op = 0, off = 0;
+	memcpy(out, "ZBIC", 4);
+	out[4] = 0x80;                  /* 4-byte content size, no dictionary, no checksum */
+	out[5] = 0x58;                  /* window descriptor */
+	st32(out + 6, (uint32_t)n);
+	op = 10;
+	do {
+		size_t chunk = n - off > 0x20000 ? 0x20000 : n - off;
+		uint32_t last = (off + chunk == n) ? 1u : 0u;
+		uint32_t hdr = (uint32_t)(chunk << 3) | last;   /* type 0 = raw */
+		out[op++] = (uint8_t)hdr;
+		out[op++] = (uint8_t)(hdr >> 8);
+		out[op++] = (uint8_t)(hdr >> 16);
+		if (chunk)
+			memcpy(out + op, in + off, chunk);
+		op += chunk;
+		off += chunk;
+	} while (off < n);
+	return op;
+}
+
 /* the module id: a fixed pattern of this test, not a build's */
 static void module_id(uint8_t *p)
 {
@@ -185,8 +210,8 @@ int main(int argc, char **argv)
 		spit(argv[2], npdm, 0xC0 + magic + 0x40);
 		return 0;
 	}
-	if (argc != 4 || (strcmp(argv[1], "nro") && strcmp(argv[1], "nso"))) {
-		fprintf(stderr, "usage: nxpack nro|nso IN.elf OUT | nxpack npdm|npdm2 OUT\n");
+	if (argc != 4 || (strcmp(argv[1], "nro") && strcmp(argv[1], "nso") && strcmp(argv[1], "nso-zbic"))) {
+		fprintf(stderr, "usage: nxpack nro|nso|nso-zbic IN.elf OUT | nxpack npdm|npdm2 OUT\n");
 		return 1;
 	}
 	read_elf(argv[2], &m);
@@ -204,12 +229,14 @@ int main(int argc, char **argv)
 		module_id(h + 0x40);
 		spit(argv[3], m.image, m.size);
 	} else {
+		int zbic = !strcmp(argv[1], "nso-zbic");
 		uint8_t *out = calloc(1, 0x100 + 3 * (64u << 20) / 16);
 		size_t at = 0x100;
 		memcpy(out, "NSO0", 4);
-		st32(out + 0x0C, 7);            /* the three segments compressed, none hashed */
+		st32(out + 0x0C, zbic ? 0xBFu : 7u);
 		for (int i = 0; i < 3; i++) {
-			size_t z = lz4_block(m.image + m.off[i], m.len[i], out + at);
+			size_t z = zbic ? zbic_raw_frame(m.image + m.off[i], m.len[i], out + at)
+			                : lz4_block(m.image + m.off[i], m.len[i], out + at);
 			st32(out + 0x10 + 0x10 * i, (uint32_t)at);
 			st32(out + 0x14 + 0x10 * i, m.off[i]);
 			st32(out + 0x18 + 0x10 * i, m.len[i]);

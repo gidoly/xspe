@@ -1,0 +1,17 @@
+zbic-frame-wide compressed (-1 counts)       0000000000000008
+  used all input bytes                       0000000000000020
+  wide bytes: ABCDDDDD                       4444444444434241
+  wide room overflow refused                 FFFFFFFFFFFFFFFA
+load ZBIC ExeFS                              0000000000000000
+modules (rtld, main, subsdk0)                0000000000000003
+entry: rtld                                  0000000008000000
+main after rtld                              0000000008003000
+subsdk0 after main                           0000000008006000
+  stopped at svc                             0000000000000002
+  svc #0x7                                   0000000000000007
+  x0: helper_fn(5) = 5 * 3 + 0x40            000000000000004F
+  x1: helper_value through GOT               0000000000000040
+  x2: main own data (RELATIVE)               3333333333333333
+  x3: helper_value (ABS64)                   0000000000000040
+PASS
+[exit 0]

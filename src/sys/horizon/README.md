@@ -13,7 +13,7 @@ port of ScarletNX's HLE (docs/refs.md, [SCARLETNX]).
 | `package.lisp` | `SYS.HORIZON` |
 | `params.lisp` | the address space (39 bits, the core's wide space), the code region from 0x08000000, the threads' TLS blocks, the NPDM defaults, the offset of the ACID's magic (and the other machine's, refused), an NRR's header and if ldr:ro checks its certification's mask and pattern |
 | `loader/lz4.lisp` | the wide space's accesses (`wr8` ... `ww64`), LZ4 blocks decoded from the flat staging area into it |
-| `loader/nso.lisp` | the module table (and a row for a module that ldr:ro maps at run time: `module-place`); an NSO's segments placed, LZ4 or raw (the SHA-256s not checked yet) |
+| `loader/nso.lisp` | the module table (and a row for a module that ldr:ro maps at run time: `module-place`); an NSO's segments placed, LZ4, ZBIC or raw (the SHA-256s not checked yet) |
 | `loader/nro.lisp` | an NRO's image placed (an NRO's assets are not mapped) |
 | `loader/npdm.lisp` | main.npdm: 64-bit, the address space, the main thread's priority, core and stack, the program id; the ACID's magic at this machine's offset, the other machine's NPDM refused by name |
 | `loader/mod0.lisp` | MOD0, the dynamic table, the symbol count (DT_HASH, DT_GNU_HASH, else the tables' gap) |
@@ -56,4 +56,7 @@ module. The test checks that each word gets the base one time, and that
 `kit_nx_nortld` in `nx` builds) loads an ExeFS with no `rtld` whose
 `main` starts with `UDF #1` and whose `sdk` exports `nn::init::Start`,
 checking BSS zeroing, cross-module relocations, and `DT_INIT`/`DT_FINI`
-callback ordering.
+callback ordering. `horizon_zbic` (and `kit_nx_zbic`, `ounce_zbic`,
+`kit_ounce_zbic`) checks `zbic-frame-wide` on a compressed ZBIC frame
+with `-1` counts and loads a ZBIC-compressed ExeFS (`nxpack nso-zbic`,
+flags `0xBF`) through `rtld` to `svc #0x7`.

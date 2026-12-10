@@ -22,6 +22,9 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     xspe_eval_test(ounce_nortld ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_A78C} ${oz_area} ${oz_fix}/paths.lisp
         ${PROJECT_SOURCE_DIR}/tests/sys/horizon/nortld.lisp)
     set_tests_properties(ounce_nortld PROPERTIES FIXTURES_REQUIRED horizon_fix)
+    xspe_eval_test(ounce_zbic ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_A78C} ${oz_area} ${oz_fix}/paths.lisp
+        ${PROJECT_SOURCE_DIR}/tests/sys/horizon/zbic.lisp)
+    set_tests_properties(ounce_zbic PROPERTIES FIXTURES_REQUIRED horizon_fix)
 endif()
 # ounce_counter and lower_ounce_counter, in every build: the 31.25 MHz counter of the build model
 # ouncebuild.lisp gives (XSPE_A64_CNTFRQ in a build of this machine), evaluated and lowered to C with the unix
@@ -96,4 +99,8 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQ
         --fs-root ${CMAKE_CURRENT_BINARY_DIR}/horizon/kitfs ${CMAKE_CURRENT_BINARY_DIR}/horizon/exefs2_nortld)
     set_tests_properties(kit_ounce_nortld PROPERTIES FIXTURES_REQUIRED horizon_fix
         PASS_REGULAR_EXPRESSION "${oz_kit_nortld}")
+    add_test(NAME kit_ounce_zbic COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
+        --fs-root ${CMAKE_CURRENT_BINARY_DIR}/horizon/kitfs ${CMAKE_CURRENT_BINARY_DIR}/horizon/exefs2_zbic)
+    set_tests_properties(kit_ounce_zbic PROPERTIES FIXTURES_REQUIRED horizon_fix
+        PASS_REGULAR_EXPRESSION "${oz_kit_exefs2}")
 endif()
