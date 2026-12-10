@@ -88,8 +88,10 @@
 ;;;;     write form the {gpc, tpc} of twelve SMs, two in each TPC (24 bytes);
 ;;;;     GET_ENGINE_INFO (0x1F) the graphics, the graphics copy and the
 ;;;;     asynchronous copy engines.
-;;;;   * nvhost-gpu: OPEN (0x20) succeeds; GET_USER_SYNCPOINT (0x1E) gives
-;;;;     the channel's syncpoint at 8 and a GPU address of 0.
+;;;;   * nvhost-gpu: OPEN (0x20) succeeds; SET_PREEMPTION_MODE (0x1F) accepts
+;;;;     the graphics and compute preemption modes (8 bytes);
+;;;;     GET_USER_SYNCPOINT (0x1E) gives the channel's syncpoint at 8 and a
+;;;;     GPU address of 0.
 ;;;;   * /dev/nvhost-tsg-gpu: a TSG groups channel fds. BIND_CHANNEL (1) and
 ;;;;     BIND_CHANNEL_EX (0xB, a subcontext below 64 and 16 bytes of 0) bind
 ;;;;     a GPU fd that no TSG has, UNBIND_CHANNEL (2) frees one this TSG has;
@@ -470,6 +472,7 @@
                 (#x1E (if (< n 16)                                          ; GET_USER_SYNCPOINT: no address, the id
                           nv-bad-parameter
                           (progn (sd64 0 0) (sd64 8 (gpu-channel fd)) nv-ok)))
+                (#x1F (if (< n 8) nv-bad-parameter nv-ok))                  ; SET_PREEMPTION_MODE
                 (otherwise (nv-unknown-ioctl cmd))))
       (t (nv-unknown-ioctl cmd))))))
 

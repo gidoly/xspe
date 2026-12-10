@@ -25,10 +25,12 @@ ok: GET_ENGINE_INFO: graphics, copy, async copy (16 bytes each)
 ok: GET_TPC_MASKS: six TPCs
 ok: the 0xB0 request: the GM20B's characteristics, as ScarletNX answers it
 
----- nvhost-gpu: OPEN, GET_USER_SYNCPOINT
+---- nvhost-gpu: OPEN, GET_USER_SYNCPOINT, SET_PREEMPTION_MODE
 ok: OPEN
 ok: GET_USER_SYNCPOINT: no GPU address, the channel's syncpoint
 ok: its 8-byte form: BadParameter
+ok: SET_PREEMPTION_MODE
+ok: SET_PREEMPTION_MODE 4-byte form: BadParameter
 
 ---- nvhost-as-gpu: the GPU addresses below the guest's end (test_gmmu_own_addresses)
 ok: the free ranges start at the first unit, not at the split

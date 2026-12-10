@@ -112,7 +112,7 @@
        (list (io *ctrlgpu* #xC0B04705 #xB0 :cmd 12 :x +x+ :xn #xA0) (wr32 +x+) (got (+ 16 92)) (got (+ 16 100)))
        '(0 #x120 #xB197 #xB06F))
 
-(format t "~%---- nvhost-gpu: OPEN, GET_USER_SYNCPOINT~%")
+(format t "~%---- nvhost-gpu: OPEN, GET_USER_SYNCPOINT, SET_PREEMPTION_MODE~%")
 (check "OPEN" (io *gpu* #xC0044820 4) 0)
 (clear-in 16) (bfill +out+ 16 #xCC)
 (check "GET_USER_SYNCPOINT: no GPU address, the channel's syncpoint"
@@ -120,6 +120,9 @@
              (<= 20 (got64 8) 127))
        '(0 0 t t))
 (check "its 8-byte form: BadParameter" (io *gpu* #xC008481E 8) 4)
+(clear-in 8) (put 0 1) (put 4 2) (bfill +out+ 8 #xCC)
+(check "SET_PREEMPTION_MODE" (list (io *gpu* #xC008481F 8) (got 0) (got 4)) '(0 1 2))
+(check "SET_PREEMPTION_MODE 4-byte form: BadParameter" (io *gpu* #xC004481F 4) 4)
 
 ;;; test_gmmu_own_addresses, through nvhost-as-gpu (ScarletNX's checks are of gmmu_space_alloc, the NVN side)
 (format t "~%---- nvhost-as-gpu: the GPU addresses below the guest's end (test_gmmu_own_addresses)~%")
