@@ -262,7 +262,8 @@
               (multiple-value-bind (best-c best-p)
                   (multiple-value-bind (c p) (cover expr kind nil memo)
                     ;; no cover: the same value with its and-nots as masks (MASK-AND-NOT), the SPU's branch targets
-                    (let ((alt (and (null c) (static-split (simp (mask-and-not expr))))))
+                    (let* ((m (and (null c) (mask-and-not expr)))
+                           (alt (and m (not (equal m expr)) (static-split (simp m)))))
                       (if (and alt (not (equal alt expr))) (cover alt kind nil memo) (values c p))))
                 (cond
                   ;; the engines' pieces model integers of 64 bits or less and main memory's stores

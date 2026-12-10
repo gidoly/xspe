@@ -496,46 +496,8 @@
   ;; differ only where the product is not exact in the format, or is
   ;; subnormal. A fused host (-fma) writes OpFmaKHR, the guest's value.
 
-  (defvar *float-relax-ffma* nil "does FLOAT-RELAX take an FFMA as the rounded product, then the rounded sum?")
-
-  (defun float-relax (expr)
-    "EXPR with the :any-nan policy's identities, inner forms first: (fapprox
-     fmt unit bound x) as X; with *FLOAT-RELAX-FFMA*, (ffma fmt rne a b c)
-     as (fadd fmt rne (fmul fmt rne a b) c), the product flushed ((FDAZ fmt
-     (FFTZ fmt p))) when the three operands are (FDAZ); (if (fnan-p fmt x)
-     nan x), a NaN result made canonical, as X when NAN is a NaN; (if c x x)
-     as X"
-    (if (or (atom expr) (eq (car expr) 'quote))
-        expr
-        (let ((e (mapcar #'float-relax expr)))
-          (cond ((and (eq (car e) 'fapprox) (= (length e) 5)) (fifth e))
-                ((and *float-relax-ffma* (eq (car e) 'ffma) (= (length e) 6) (member (third e) '(0 :rne)))
-                 (destructuring-bind (fmt rm a b c) (cdr e)
-                   ;; operands flushed (FTZ): the device's product is flushed too
-                   (let ((p `(fmul ,fmt ,rm ,a ,b)))
-                     `(fadd ,fmt ,rm ,(if (every (lambda (x) (and (consp x) (eq (car x) 'fdaz))) (list a b c))
-                                          `(fdaz ,fmt (fftz ,fmt ,p))
-                                          p)
-                            ,c))))
-                ((and (eq (car e) 'if) (= (length e) 4) (equal (third e) (fourth e))) (third e))
-                ((and (eq (car e) 'if) (= (length e) 4)
-                      (consp (second e)) (eq (car (second e)) 'fnan-p)
-                      (integerp (third e))
-                      (member (second (second e)) '(:f32 :f64))
-                      (equal (third (second e)) (fourth e))
-                      (fnan-bits-p (second (second e)) (third e)))
-                 (fourth e))
-                (t e)))))
-
-  (defun float-relaxations (expr)
-    "the forms the :any-nan policy also takes for EXPR: FLOAT-RELAX's, where it changes EXPR"
-    (let ((r (float-relax expr)))
-      (if (equal r expr) nil (list r))))
-
-  (defun fnan-bits-p (fmt bits)
-    "is BITS a NaN of FMT?"
-    (multiple-value-bind (e m) (ecase fmt (:f32 (values 8 23)) (:f64 (values 11 52)))
-      (and (= (ldb (byte e m) bits) (1- (ash 1 e))) (/= (ldb (byte m 0) bits) 0))))
+  ;; FLOAT-RELAX, FLOAT-RELAXATIONS, FNAN-BITS-P and *FLOAT-RELAX-FFMA* live in
+  ;; host-gpu.lisp so every GPU host (SPIR-V, DXIL) shares them.
 
   (defun spv-scalar-any-nan-alternatives (expr kind)
     "GPU-SCALAR-ALTERNATIVES and the :any-nan policy's FLOAT-RELAXATIONS, an

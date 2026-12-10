@@ -545,6 +545,12 @@ xspe_eval_test(isel_sm53rdna ${sm53rdna_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53rdna
 # isel_workers): in ctil alone it sits at the cons container's bound, past it with one more key in the front
 set_property(TEST isel_sm53rdna APPEND PROPERTY ENVIRONMENT CTIL_WORKERS=${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm53rdna PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+# SM53's integer, float and constant-buffer instructions on the DXIL host's scalar/float tiles
+# (src/isel/dxil.lisp: :dxil-gpu, :dxil-float, :dxil-float-any) through host-gpu and the generic front.
+set(sm53dxil_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_SM53_GM20B} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL})
+xspe_eval_test(isel_sm53dxil ${sm53dxil_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53dxil.lisp)
+set_property(TEST isel_sm53dxil APPEND PROPERTY ENVIRONMENT CTIL_WORKERS=${XSPE_CTIL_WORKERS})
+set_tests_properties(isel_sm53dxil PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 # the ROCm host's generated translator (src/isel/rdnaxl.lisp, DEFINE-RDNA-TRANSLATOR on the core it shares with
 # SPIR-V's, gpuxl.lisp) lowered to C: its kernels' sizes and hashes and what it refuses (sm53rx.lisp, sm53rxlow.lisp)
 set(sm53rx_lisp ${sm53rdna_lisp} ${PROJECT_SOURCE_DIR}/src/isel/rdnaxl.lisp ${CMAKE_CURRENT_LIST_DIR}/sm53rx.lisp)

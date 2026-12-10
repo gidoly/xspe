@@ -13,7 +13,10 @@
   (export '(dxil-lane-type dxil-tile dxil-int-ops dxil-int-tiles dxil-scalar-int-tiles
             dxil-float-tiles dxil-scalar-float-tiles dxil-tile-cost dxil-scalar-tile-cost
             dxil-operand-value *dxil-float-rules* dxil-float-body dxil-float-leaf-p
-            dxil-float-host dxil-scalar-float-host dxil-emit-plan)))
+            dxil-float-host dxil-scalar-float-host dxil-emit-plan
+            dxil-gpu-bitcast-tile dxil-gpu-int-tiles dxil-gpu-float-tiles
+            dxil-gpu-alternatives dxil-gpu-any-nan-alternatives
+            dxil-gpu-float-host)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
@@ -39,7 +42,25 @@
        (fsqrt :f32 :rne x))
       (dxil-nan-flushed (f x) (fnan-p f (fdaz f x)) (fnan-p f x))
       (dxil-inf-flushed (f x) (finf-p f (fdaz f x)) (finf-p f x))
-      (dxil-log2-one (x) (if (= (feq :f32 x (fconst :f32 1.0)) 1) 0 (flog2 :f32 x)) (flog2 :f32 x)))
+      (dxil-log2-one (x) (if (= (feq :f32 x (fconst :f32 1.0)) 1) 0 (flog2 :f32 x)) (flog2 :f32 x))
+      (dxil-fcvt-u32-guard (v x)
+       (if (or (finf-p :f32 v) (fnan-p :f32 v))
+           (undefined-behavior)
+           (if (<= 0 (fcvt-to-int :f32 :rtz x -1 4294967296) (ones 32))
+               (fcvt-to-int :f32 :rtz x -1 4294967296)
+               (undefined-behavior)))
+       (if (not (and (= (flt :f32 #xBF800000 x) 1) (= (flt :f32 x #x4F800000) 1)))
+           (undefined-behavior)
+           (fcvt-to-int :f32 :rtz x 0 4294967295)))
+      (dxil-fcvt-s32-guard (v x)
+       (if (or (finf-p :f32 v) (fnan-p :f32 v))
+           (undefined-behavior)
+           (if (<= -2147483648 (fcvt-to-int :f32 :rtz x -2147483649 2147483648) 2147483647)
+               (wrap 32 (fcvt-to-int :f32 :rtz x -2147483649 2147483648))
+               (undefined-behavior)))
+       (if (not (and (= (fle :f32 #xCF000000 x) 1) (= (flt :f32 x #x4F800000) 1)))
+           (undefined-behavior)
+           (wrap 32 (fcvt-to-int :f32 :rtz x -2147483648 2147483647)))))
     "Normalization rules for DXIL float semantics, matching *SPV-FLOAT-RULES*.")
 
   (defun apply-dxil-float-rules (x)
@@ -57,13 +78,19 @@
       (multiple-value-bind (params body) (dxil-lambda-body l lanes)
         (and params (values params (float-literals body))))))
 
-  (defun dxil-tile (op rkind okinds &key fenv (lanes 1) (ops (mapcar (lambda (k) (dxil-lane-type k lanes)) okinds)))
+  (defun dxil-tile (op rkind okinds &key fenv (lanes 1) (ops (mapcar (lambda (k) (dxil-lane-type k lanes)) okinds)) guarded)
     "Build a matcher tile from DEFDXIL semantics of OP."
     (multiple-value-bind (params body)
         (if fenv
             (dxil-float-body op (dxil-lane-type rkind lanes) ops fenv lanes)
             (dxil-lambda-body (canon (let-inline (isa.dxil:dxil-sem-lambda op (dxil-lane-type rkind lanes) :ops ops))) lanes))
-      (and params (not (and fenv (mentions-p body '(undefined undefined-behavior))))
+      (and params
+           (or (not fenv)
+               (not (mentions-p body '(undefined undefined-behavior)))
+               (and guarded (consp body) (eq (car body) 'if) (= (length body) 4)
+                    (consp (third body)) (eq (car (third body)) 'undefined-behavior)
+                    (not (mentions-p (second body) '(undefined undefined-behavior)))
+                    (not (mentions-p (fourth body) '(undefined undefined-behavior)))))
            (append (list :op op :rkind rkind :params params
                          :okinds (or okinds (mapcar (constantly rkind) params)) :body body)
                    (and (= lanes 1) (list :lanes 1))))))
@@ -236,6 +263,101 @@
           :leaf-p #'dxil-float-leaf-p
           :cost #'dxil-tile-cost
           :operand #'dxil-operand-value))
+
+  ;; ---- scalar GPU host layer (:dxil-gpu, *dxil-gpu-float-hosts*, over host-gpu.lisp) ----
+
+  (defun dxil-gpu-alternatives (expr kind)
+    "GPU-SCALAR-ALTERNATIVES extended for DXIL, which lacks standalone integer
+     negate, bitwise NOT, and boolean NOT: offer sub(0, a), xor(a, -1), and
+     xor(b, 1)."
+    (let ((out (gpu-scalar-alternatives expr kind)))
+      (when (consp expr)
+        (cond
+          ;; (wrap w (- a)) and (wrap w (- (sext w a))) -> (wrap w (- 0 a))
+          ((and (eq (car expr) 'wrap) (= (length expr) 3) (integerp (second expr))
+                (consp (third expr)) (eq (car (third expr)) '-) (= (length (third expr)) 2))
+           (let* ((w (second expr))
+                  (arg (second (third expr)))
+                  (inner (if (and (consp arg) (eq (car arg) 'sext) (= (length arg) 3) (eql (second arg) w))
+                             (third arg)
+                             arg)))
+             (push `(wrap ,w (- 0 ,inner)) out)))
+          ;; (wrap w (lognot a)) -> (logxor a (1- (ash 1 w)))
+          ((and (eq (car expr) 'wrap) (= (length expr) 3) (integerp (second expr))
+                (consp (third expr)) (eq (car (third expr)) 'lognot) (= (length (third expr)) 2))
+           (push `(logxor ,(second (third expr)) ,(1- (ash 1 (second expr)))) out))
+          ;; (b2i (not b)) -> (logxor (b2i b) 1) when read as :bool
+          ((and (eq kind :bool) (eq (car expr) 'b2i) (= (length expr) 2)
+                (consp (second expr)) (eq (car (second expr)) 'not) (= (length (second expr)) 2))
+           (push `(logxor (b2i ,(second (second expr))) 1) out))))
+      out))
+
+  (defun dxil-gpu-any-nan-alternatives (expr kind)
+    "DXIL-GPU-ALTERNATIVES plus the :any-nan policy's FLOAT-RELAXATIONS and
+     fsub(-0.0, a) for bitwise float negate (valid when NaN payload bits are free)."
+    (let ((out (append (float-relaxations expr) (dxil-gpu-alternatives expr kind))))
+      (when (and (eq kind :f32) (consp expr) (eq (car expr) 'logxor)
+                 (= (length expr) 3) (eql (third expr) #x80000000))
+        (push `(fsub :f32 :rne #x80000000 ,(second expr)) out))
+      out))
+
+  (defvar *dxil-gpu-int-tiles* nil)
+
+  (defun dxil-gpu-int-tiles ()
+    "Scalar DXIL integer tiles for generic GPU guests (currently DXIL-SCALAR-INT-TILES)."
+    (or *dxil-gpu-int-tiles*
+        (setq *dxil-gpu-int-tiles* (dxil-scalar-int-tiles))))
+
+  (defun dxil-gpu-bitcast-tile ()
+    "Bitcast from f32 to u32 so a float result stores into a u32 register."
+    (multiple-value-bind (params body)
+        (dxil-lambda-body (canon (isa.dxil:dxil-sem-lambda "bitcast" 'isa.dxil::i32 :ops '(isa.dxil::f32))) 1)
+      (list :op "bitcast" :rkind :u32 :params params :okinds '(:f32) :body body :lanes 1)))
+
+  (defvar *dxil-gpu-float-tiles* nil)
+
+  (defun dxil-gpu-float-tiles (fenv)
+    "Scalar DXIL float tiles plus FMA, guarded fptoui/fptosi, uitofp/sitofp and bitcast."
+    (or (cdr (assoc fenv *dxil-gpu-float-tiles* :test #'equal))
+        (let ((tiles (append
+                      (dxil-scalar-float-tiles fenv)
+                      (remove nil
+                              (list
+                               (dxil-tile "fma" :f32 '(:f32 :f32 :f32) :fenv fenv :lanes 1)
+                               (dxil-tile "fptoui" :u32 '(:f32) :fenv fenv :lanes 1 :guarded t)
+                               (dxil-tile "fptosi" :u32 '(:f32) :fenv fenv :lanes 1 :guarded t)
+                               (dxil-tile "uitofp" :f32 '(:u32) :lanes 1)
+                               (dxil-tile "sitofp" :f32 '(:u32) :lanes 1)
+                               (dxil-gpu-bitcast-tile))))))
+          (push (cons fenv tiles) *dxil-gpu-float-tiles*)
+          tiles)))
+
+  (define-isel-host :dxil-gpu
+    :tiles dxil-gpu-int-tiles :leaf-p gpu-scalar-leaf-p :cost dxil-scalar-tile-cost
+    :operand gpu-operand-value :write-kind gpu-scalar-write-kind :alternatives dxil-gpu-alternatives)
+
+  (defun dxil-gpu-float-host (fenv &optional (policy :exact))
+    "Host table of DXIL scalar integer + float tiles under float environment FENV and POLICY."
+    (check-type policy (member :exact :any-nan))
+    (list :tiles (lambda () (append (dxil-gpu-int-tiles) (dxil-gpu-float-tiles fenv)))
+          :leaf-p #'gpu-scalar-leaf-p
+          :cost #'dxil-scalar-tile-cost
+          :operand #'gpu-operand-value
+          :write-kind #'gpu-scalar-write-kind
+          :alternatives (ecase policy
+                          (:exact #'dxil-gpu-alternatives)
+                          (:any-nan #'dxil-gpu-any-nan-alternatives))))
+
+  (defvar *dxil-gpu-float-hosts*
+    (loop for (name denorm policy)
+            in '((:dxil-float :preserve :exact)
+                 (:dxil-float-flush :flush :exact)
+                 (:dxil-float-any :preserve :any-nan)
+                 (:dxil-float-flush-any :flush :any-nan))
+          collect (cons name (dxil-gpu-float-host (list :denorm denorm :nan :preserve) policy))))
+
+  (dolist (h *dxil-gpu-float-hosts*)
+    (setq *isel-hosts* (cons h (remove (car h) *isel-hosts* :key #'car))))
 
   ;; ---- DXIL bitcode plan emitter ----
 
