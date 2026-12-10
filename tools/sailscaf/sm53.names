@@ -229,6 +229,12 @@ P2R 41:2 byte-sel
 P2R 40:1 flags
 R2P 41:2 byte-sel
 R2P 40:1 flags
+# video (sm53_int.sail execute_VIDEO, execute_VSETP, execute_VMAD, execute_VMNMX): bits 31-35 of the 16-bit
+# immediate at 20-35 (20-30 are Rb and bsel when bit 50 is set)
++VIDEO 31:5 f31w5
++VSETP 31:5 f31w5
++VMAD 31:5 f31w5
++VMNMX 31:5 f31w5
 # memory
 LDG 20:24 offset
 LDG 48:3 size

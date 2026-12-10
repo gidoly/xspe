@@ -152,6 +152,20 @@ p2r P0-P6                        00000005
 p2r byte 1, mask 3               FFFFFDFF
 r2p byte 1 to P0-P6              000000AA
 r2p byte 1 to CC                 0000000A
+vadd.s8.s16 200->-56 + -2 + 5    FFFFFFCB
+vadd imm16 s16 sat.s32           FFFF8081
+vadd diff mrg.16h                00CA5678
+vabsdiff |-128 - 200| sat.u8     000000FF
+vset.lt.s8.u16.acc               00000006
+vshl.u32 << 32 sat.s32           7FFFFFFF
+vshl.wrap 5 << (40 & 31)         00000500
+vshr.s8 -128 >> 4                FFFFFFF8
+vsetp.lt.s8.u8 P1                00000001
+vsetp.lt.s8.u8 P2                00000000
+vmad 0x5678 * 0x1003 + 5         0568836D
+vmnmx.min.u32 sat -128 200       00000000
+vmnmx.max with c                 000000C8
+ide: no exc                      00000000
 @P0 lane 0 (P0 true) runs        00000001
 @P0 lane 1 (P0 false) does not   00000000
 step moves pc                    00003010
@@ -187,6 +201,6 @@ hsetp2-c P2                      00000000
 hsetp2-c P3                      00000001
 hsetp2-i.and P4                  00000001
 hsetp2-i.and P5                  00000000
-254 encodings, 221 with semantics
+254 encodings, 230 with semantics
 PASS
 [exit 0]

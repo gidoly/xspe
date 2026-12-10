@@ -15,9 +15,6 @@
 ;;;; follows; a form that no source describes is refused (:not-described).
 ;;;; The predicate and condition code moves (PSET, PSETP, CSET, CSETP, P2R,
 ;;;; R2P) are in pred.lisp, after the condition code's test (flow.lisp).
-;;;;
-;;;; Not written yet: the video group (VADD, VABSDIFF, VSET, VSETP, VSHL,
-;;;; VSHR, VMAD, VMNMX) and IDE.
 
 (in-package :isa.sm53)
 
@@ -553,3 +550,164 @@
 (defsm53 i2i-r (:doc "I2I_R") (i2i-body (b-reg)))
 (defsm53 i2i-c (:doc "I2I_C") (i2i-body (b-cbuf)))
 (defsm53 i2i-i (:doc "I2I_I") (i2i-body (b-imm)))
+
+;;; ---- Video group and IDE ([sm53_int.sail] execute_VIDEO, execute_VSETP, execute_VMAD, execute_VMNMX; emit_int.c)
+;; the 16-bit immediate spans rb (20..27), f28w3 (28..30) and f31w5 (31..35)
+(defmacro video-imm16 () `(logior rb (ash f28w3 8) (ash f31w5 11)))
+
+;; a video operand's byte (0..3), halfword (4..5) or full word (6..7), sign extended with sel's bit 3 (emit_int.c shader_vm_select)
+(defmacro vm-select (val sel)
+  (let ((v (gensym "V")) (s (gensym "S")) (lane (gensym "L")) (f (gensym "F")))
+    `(let* ((,v ,val)
+            (,s ,sel)
+            (,lane (logand ,s 7)))
+       (if (>= ,lane 6)
+           ,v
+           (let* ((,f (if (< ,lane 4)
+                          (bit-field ,v (* ,lane 8) 8)
+                          (bit-field ,v (* (- ,lane 4) 16) 16))))
+             (if (= (bit-at ,s 3) 1)
+                 (wrap 32 (sext (if (< ,lane 4) 8 16) ,f))
+                 ,f))))))
+
+;; vm-select widened to a signed 64-bit integer (s33: sign-extended from bit 31 when bit 3 of sel is set)
+(defmacro video-operand (val sel)
+  (let ((s (gensym "S")) (w (gensym "W")))
+    `(let* ((,s ,sel)
+            (,w (vm-select ,val ,s)))
+       (if (= (bit-at ,s 3) 1) (sext 32 ,w) ,w))))
+
+;; compare two 64-bit video values with 3-bit cmp: 0 F, 1 LT, 2 EQ, 3 LE, 4 GT, 5 NE, 6 GE, 7 T
+(defmacro vcompare (cmp left right)
+  (let ((c (gensym "C")) (l (gensym "L")) (r (gensym "R")))
+    `(let ((,c ,cmp) (,l ,left) (,r ,right))
+       (case ,c
+         (0 0)
+         (1 (b2i (< ,l ,r)))
+         (2 (b2i (= ,l ,r)))
+         (3 (b2i (<= ,l ,r)))
+         (4 (b2i (> ,l ,r)))
+         (5 (b2i (/= ,l ,r)))
+         (6 (b2i (>= ,l ,r)))
+         (t 1)))))
+
+;; the end of VADD, VABSDIFF, VSET, VSHL and VSHR (emit_int.c shader_video_finish): optional saturation to the
+;; destination width (16 for mode 0-1, 8 for 2-3, 32 for 4-7) and sign (dsigned), then the secondary operation with
+;; third (0/1 merge into high/low half, 2/3 into byte 0/2, 4 add, 5/6 signed/unsigned min/max, 7 pass).
+;; HYPOTHESIS: PTX's scalar video finish as ScarletNX's Sail and emit_int.c define it; not checked on hardware.
+(defmacro video-finish (res-form third-form mode-form sat-form dsigned-form unonneg-form)
+  (let ((r0 (gensym "R")) (third (gensym "C")) (mode (gensym "M")) (sat (gensym "SAT"))
+        (ds (gensym "DS")) (un (gensym "UN")) (w (gensym "W")) (lo (gensym "LO"))
+        (hi (gensym "HI")) (u (gensym "U")) (r1 (gensym "R1")) (wide (gensym "W3"))
+        (r2 (gensym "R2")) (v (gensym "V")))
+    `(let* ((,r0 ,res-form)
+            (,third ,third-form)
+            (,mode ,mode-form)
+            (,sat ,sat-form)
+            (,ds ,dsigned-form)
+            (,un ,unonneg-form)
+            (,w (cond ((< ,mode 2) 16) ((< ,mode 4) 8) (t 32)))
+            (,lo (if (= ,ds 1) (- (ash 1 (1- ,w))) 0))
+            (,hi (if (= ,ds 1) (1- (ash 1 (1- ,w))) (1- (ash 1 ,w))))
+            (,r1 (if (= ,sat 1)
+                     (if (= ,un 1)
+                         (let ((,u (wrap 64 ,r0)))
+                           (if (> ,u ,hi) ,hi ,r0))
+                         (cond ((< ,r0 ,lo) ,lo) ((> ,r0 ,hi) ,hi) (t ,r0)))
+                     ,r0))
+            (,wide (if (= ,ds 1) (sext 32 ,third) ,third))
+            (,r2 (case ,mode
+                   (4 (sext 64 (wrap 64 (+ ,r1 ,wide))))
+                   (5 (if (> ,r1 ,wide) ,wide ,r1))
+                   (6 (if (> ,r1 ,wide) ,r1 ,wide))
+                   (t ,r1)))
+            (,v (wrap 32 ,r2)))
+       (if (< ,mode 4)
+           (wrap 32 (dpb ,v (byte (if (< ,mode 2) 16 8) (if (or (= ,mode 0) (= ,mode 3)) 16 0)) ,third))
+           ,v))))
+
+;; shared operand fetch and finish for VADD, VABSDIFF, VSET, VSHL, VSHR (sm53_int.sail execute_VIDEO)
+(defmacro video-exec (shift-p sat-form dsigned-form unonneg-form &body body)
+  `(let* ((left (video-operand (reg gpr ra) (+ f36w3 (* 8 b48))))
+          (bsel (+ f28w3 ,(if shift-p 0 '(* 8 b49))))
+          (right (if (= b50 1)
+                     (video-operand (reg gpr rb) bsel)
+                     (video-operand (video-imm16) (+ 4 ,(if shift-p 0 '(* 8 b49)))))))
+     (set-reg gpr rd
+              (video-finish (progn ,@body) (reg gpr f39w8) f51w3 ,sat-form ,dsigned-form ,unonneg-form))))
+
+(defsm53 vadd (:doc "VADD")
+  (video-exec nil b55 b54 0
+    (let ((r (case f56w2 (1 (- left right)) (2 (- right left)) (t (+ left right)))))
+      (if (= f56w2 3) (+ r 1) r))))
+
+(defsm53 vabsdiff (:doc "VABSDIFF")
+  (video-exec nil b55 b54 0
+    (let ((d (- left right)))
+      (if (< d 0) (- d) d))))
+
+(defsm53 vset (:doc "VSET")
+  (video-exec nil 0 0 0
+    (vcompare f54w3 left right)))
+
+(defsm53 vshl (:doc "VSHL")
+  (video-exec t b55 b54 (if (= b48 0) 1 0)
+    (let ((count (if (= b49 1) (logand right 31) (umin right 32))))
+      (sext 64 (wrap 64 (ash left count))))))
+
+(defsm53 vshr (:doc "VSHR")
+  (video-exec t b55 b54 0
+    (let ((count (if (= b49 1) (logand right 31) (umin right 32))))
+      (ash left (- count)))))
+
+;; VSETP: compare independently sign/zero-extended video selects and combine with pred-s
+;; HYPOTHESIS: as ScarletNX's sm53_int.sail defines execute_VSETP; not checked on hardware.
+(defsm53 vsetp (:doc "VSETP")
+  (let* ((left (video-operand (reg gpr ra) (+ f36w3 (* 8 b48))))
+         (right (if (= b50 1)
+                    (video-operand (reg gpr rb) (+ f28w3 (* 8 b49)))
+                    (video-operand (video-imm16) (+ 4 (* 8 b49)))))
+         (test (vcompare (+ f43w2 (* 4 b47)) left right))
+         (p (pred-neg f39w3 b42)))
+    (set-pred f3w3 (combine f45w2 test p))
+    (set-pred f0w3 (combine f45w2 (- 1 test) p))))
+
+;; VMAD: vm-select(a) * vm-select(b) + c (32-bit wrap)
+;; HYPOTHESIS: bits 55-51 and 47 (.PO, .SAT, .CC) are ignored by ScarletNX's Sail and translator and are left out here.
+(defsm53 vmad (:doc "VMAD")
+  (let* ((left (vm-select (reg gpr ra) (+ f36w3 (* 8 b48))))
+         (right (if (= b50 1)
+                    (vm-select (reg gpr rb) (+ f28w3 (* 8 b49)))
+                    (vm-select (video-imm16) (+ 4 (* 8 b49))))))
+    (set-reg gpr rd (wrap 32 (+ (wrap 32 (* left right)) (reg gpr f39w8))))))
+
+;; VMNMX: min/max (imm-sign 1 = max) of vm-select(a) and vm-select(b) (or sign/zero-extended imm16), optional
+;; saturation across signedness mismatch, then merge/add/min/max with c (f51w3)
+;; HYPOTHESIS: as ScarletNX's sm53_int.sail defines execute_VMNMX; not checked on hardware.
+(defsm53 vmnmx (:doc "VMNMX")
+  (let* ((va (vm-select (reg gpr ra) (+ f36w3 (* 8 b48))))
+         (vb (if (= b50 1)
+                 (vm-select (reg gpr rb) (+ f28w3 (* 8 b49)))
+                 (let ((imm (video-imm16)))
+                   (if (= b49 1) (wrap 32 (sext 16 imm)) imm))))
+         (a-cmp (if (= b48 1) (sext 32 va) va))
+         (b-cmp (if (= b49 1) (sext 32 vb) vb))
+         (less (< a-cmp b-cmp))
+         (picked (if (= imm-sign 1) (if less vb va) (if less va vb)))
+         (res-signed (if (= b48 b49) b48 (- 1 imm-sign)))
+         (sat (cond ((and (= b55 1) (= b54 1) (= res-signed 0)) (umin picked #x7FFFFFFF))
+                    ((and (= b55 1) (= b54 0) (= res-signed 1) (= (bit-at picked 31) 1)) 0)
+                    (t picked)))
+         (third (reg gpr f39w8))
+         (v (cond ((< f51w3 4)
+                   (wrap 32 (dpb sat (byte (if (< f51w3 2) 16 8) (if (or (= f51w3 0) (= f51w3 3)) 16 0)) third)))
+                  ((= f51w3 4) (wrap 32 (+ sat third)))
+                  ((or (= f51w3 5) (= f51w3 6))
+                   (let ((cmp (if (= b54 1) (> (sext 32 sat) (sext 32 third)) (< third sat))))
+                     (if (= f51w3 5) (if cmp third sat) (if cmp sat third))))
+                  (t sat))))
+    (set-reg gpr rd v)))
+
+;; IDE: a reconvergence hint with no effect in the shader ([SCARLETNX] sm53_flow.sail execute_HINT)
+;; HYPOTHESIS: ignored on lane state as ScarletNX's Sail and translator do.
+(defsm53 ide (:doc "IDE: a hint with no result") nil)

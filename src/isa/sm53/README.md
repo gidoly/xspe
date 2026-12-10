@@ -21,7 +21,7 @@ description is made.
 | `defsm.lisp` | `defsm53enc` (a generated encoding) and `defsm53` (semantics on it) |
 | `gen/enc.lisp` | every form's encoding, from ScarletNX's Sail and `sm53.decode` (`tools/sailscaf`, `tools/sailscaf/sm53.names`, target `sm53-regen`) |
 | `gen/stubs.lisp` | not loaded, committed: each form's Sail as a comment and a `(todo)` body, to copy into the semantics |
-| `int.lisp` | IADD, IADD32I, IADD3, LOP, LOP32I, LOP3, MOV, MOV32I, SEL, ISETP, ISET, IMNMX, SHL, SHR, BFE, BFI, ISCADD, ISCADD32I, POPC, FLO, IMUL, IMUL32I, IMAD, IMAD32I, XMAD, LEA, LEA.HI, SHF, PRMT, ICMP, I2I; the forms a body refuses (`raise :not-described`) are said at each body, and the choices that rest on a hypothesis are marked |
+| `int.lisp` | IADD, IADD32I, IADD3, LOP, LOP32I, LOP3, MOV, MOV32I, SEL, ISETP, ISET, IMNMX, SHL, SHR, BFE, BFI, ISCADD, ISCADD32I, POPC, FLO, IMUL, IMUL32I, IMAD, IMAD32I, XMAD, LEA, LEA.HI, SHF, PRMT, ICMP, I2I, VADD, VABSDIFF, VSET, VSETP, VSHL, VSHR, VMAD, VMNMX, IDE; the forms a body refuses (`raise :not-described`) are said at each body, and the choices that rest on a hypothesis are marked |
 | `pred.lisp` | PSET, PSETP, CSET, CSETP, P2R, R2P: the predicates and the condition code as values |
 | `ldst.lisp` | LDG, STG, LDS, STS, LDL, STL, LDC |
 | `fpu.lisp` | FADD, FADD32I, FMUL, FMUL32I, FFMA, FFMA32I, FMNMX, FSETP, FSET, FCMP, FCHK, F2F, F2I, I2F, MUFU, RRO and the doubles (DADD, DMUL, DFMA, DMNMX, DSET, DSETP) on the core's IEEE primitives (docs/float.md), with Maxwell's rules around them: the rounding field, FTZ, FMZ, .SAT, the canonical NaN, FMUL's scale; MUFU's functions as core's `fapprox` of their exact values with PTX's bounds ([PTXISA]) |
@@ -90,8 +90,8 @@ The ISA's own helpers (their meaning is Maxwell's): `int-add`,
 `f2f-one`, `f2i-one`, `i2f-one`,
 `pred-neg`, `cbuf`, `shared-word`, `local-word`, `b-reg`, `b-cbuf`,
 `b-imm`, `ldg-address`, `shared-address`, `mul-word`, `imad-body`,
-`xmad-half`, `xmad-body`, `lea-lo`, `lea-hi`, `shf-body`, `prmt-byte`,
-`i2i-sat`.
+`xmad-half`, `xmad-body`, `lea-lo`, `lea-hi`, `shf-body`, `prmt-byte`, `i2i-sat`, `video-imm16`, `vm-select`, `video-operand`,
+`vcompare`, `video-finish`, `video-exec`.
 
 ## The GPU host interface, channels and engines (Maxwell / Ampere)
 
