@@ -1,0 +1,4 @@
+store-check decoded: 17 insns, 80 bytes
+rec-x86-space decoded: ok
+rec-space-wrote: 0
+rec_spui386_space ok

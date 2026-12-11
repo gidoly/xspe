@@ -184,6 +184,9 @@ foreach(f package regmap spui386m hosts emit emitx86 vec space gen genx86 block 
     list(APPEND rec_spu_i386_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
 xspe_eval_test(rec_spui386_ends ${rec_spu_i386_lisp} ${CMAKE_CURRENT_LIST_DIR}/spui386ends.lisp)
+# Lowered IA-32 SPU declared-space call sequence (src/rec/space.lisp, rec-space-store-check)
+xspe_lower_run(rec_spui386_space rec_spui386_space NO_ECL ${rec_spu_i386_lisp}
+    ${CMAKE_CURRENT_LIST_DIR}/spui386space.lisp)
 # A64 recompiled onto x86-64 (src/rec/a64x86.lisp, a64x86m.lisp) against its interpreter (a64diff.lisp), in any
 # build on an x86-64 machine: the blocks are x86-64 code reading the wide space; Horizon's part is
 # tests/rec/a64hz.lisp's

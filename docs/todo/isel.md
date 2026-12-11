@@ -265,7 +265,6 @@ Not in this list: the fold, the call decision, dethunking and hooks (sce-hooks);
 - [#672](https://github.com/scarletnx/xspe/issues/672) — rec: the PS1's R3000A, what still leaves its blocks for the interpreter (`docs/rec.md`)
 - [#690](https://github.com/scarletnx/xspe/issues/690) — isel: SRAV and RORV not covered on x86-64; the 32-bit BMI2 shifts unmatched (the count's normal form)
 - [#699](https://github.com/scarletnx/xspe/issues/699) — isel: the gekko's ppcx86 search finds no plan for rlwinm, srawi, cntlzw, mulhwu, divwu
-- [#729](https://github.com/scarletnx/xspe/issues/729) — rec/space: rec-space-store-check's IA-32 branch is an ERROR that ctil cannot lower (`src/rec/space.lisp`, `src/rec/spui386.lisp`, `src/rec/emit.lisp`)
 - [#757](https://github.com/scarletnx/xspe/issues/757) — isel/rdna: why our RDNA code runs at 0.4-0.55x the driver's in #707's bench (read from the code) (`src/isel/rdnaxl.lisp`)
 - [#797](https://github.com/scarletnx/xspe/issues/797) — isel: the sampled verifier passes utof32 onto VCVTUSI2SS's 32-bit form (`tools/sdmgen`)
 - [#833](https://github.com/scarletnx/xspe/issues/833) — isel: (:imm-plan N) folded as a call ends the search of some A64 scalar shifts (`src/isel/port.lisp:609`)

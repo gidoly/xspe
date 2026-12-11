@@ -34,9 +34,10 @@
 ;;;; 0; the aliases are stored on both paths, so the block goes on with the
 ;;;; same registers whichever was taken.
 ;;;;
-;;;; On IA-32 only the loads are native: a store into the space runs in the
-;;;; interpreter (src/isel/spui386.lisp), so there is no IA-32 call
-;;;; sequence yet.
+;;;; On IA-32 loads are native and rec-space-store-check emits the cdecl call
+;;;; sequence to rec_space_wrote (context is callee-saved EBP, 4-byte stack pad
+;;;; keeps ESP 16-aligned across the 3 pushed arguments); stores into the SPU's
+;;;; local store currently run in the interpreter (src/isel/spui386.lisp).
 ;;;;
 ;;;; A guest whose DEFMEM is the wide space (:space BITS with no :slot: A64,
 ;;;; src/core/mem.lisp) says instead
@@ -83,21 +84,23 @@
          (prefix (concatenate 'string (symbol-name state) "-"))
          (slot (and acc (intern (subseq (symbol-name acc) (length prefix)) (symbol-package state))))
          (filter (getf m :write-filter))
+         (wanted-f (and filter
+                        (find (getf filter :wanted) (gethash state core::*regs*)
+                              :key #'core::rf-name :test #'core::same-name-p)))
          (wanted (and filter
-                      (let ((f (find (getf filter :wanted) (gethash state core::*regs*)
-                                     :key #'core::rf-name :test #'core::same-name-p)))
-                        (unless f
-                          (error "define-rec-space: ~S's :write-filter names ~S, no register file of it (DEFREGS)"
-                                 state (getf filter :wanted)))
-                        (intern (subseq (symbol-name (core::rf-slot f)) (length prefix)) (symbol-package state)))))
+                      (progn (unless wanted-f
+                               (error "define-rec-space: ~S's :write-filter names ~S, no register file of it (DEFREGS)"
+                                      state (getf filter :wanted)))
+                             (intern (subseq (symbol-name (core::rf-slot wanted-f)) (length prefix))
+                                     (symbol-package state)))))
+         (wanted-bits (and wanted-f (core::rf-width wanted-f)))
          (pc-bits (or (getf c :storage) (getf c :addr-width)))
          (next `(wrap ,(getf c :addr-width) (+ *rec-insn-pc* ,(getf c :insn-bytes)))))
     (unless (and (getf m :space) acc hook)
       (error "define-rec-space: ~S declares no space held in its state (DEFMEM :space :slot)" state))
     (flet ((store-pc (off)
              (if (<= pc-bits 32)
-                 `(setq *rec-pos* (x86-emit-mem *rec-code* *rec-pos* (x86-form-index 'mov.r/m32.imm32) 0
-                                                (rec-reg :context) 16 1 ,off 0 ,next))
+                 `(rec-x86-ctx-imm (rec-form mov.r/m32.imm32) ,off ,next)
                  `(rec-store-u64 ,off ,next))))
       `(progn
          (defun rec-x86-space (form reg addr vvvv imm disp)
@@ -115,42 +118,61 @@
            "the write hook's call for the instruction's store (the file's header)"
            (when (= *rec-store-pending* 1)
              (setq *rec-store-pending* 0)
-             (rec-host-case
-              ;; IA-32: no plan stores into a space yet (src/isel/spui386.lisp: a store runs in
-              ;; the interpreter), so no call sequence for the hook
-              :i386 ((error "rec-space-store-check: no native store into a declared space on IA-32 yet"))
-              :x86-64
-              ((let ((skip 0) (saved-dirty *rec-dirty*) (saved-vdirty *rec-vdirty*))
-               ,@(when wanted
-                   ;; the filter's register 0: no page the hook hears of was written
-                   `((rec-x86-ctx-imm (x86-form-index 'cmp.r/m64.imm8) (slot-offset ,state ,wanted) 0)
-                     (rec-x86 (x86-form-index 'je.rel32) 0 0 0 0)
-                     (setq skip *rec-pos*)))
-               (rec-flush-dirty)
-             ;; SysV: membase and context are caller-saved; two pushes keep rsp aligned
-             (rec-x86 (x86-form-index 'push.r64) 0 (rec-reg :membase) 0 0)
-             (rec-x86 (x86-form-index 'push.r64) 0 (rec-reg :context) 0 0)
-             (rec-mov 6 *rec-store-reg*)                              ; esi: the address
-             (rec-mov 7 (rec-reg :context))                           ; rdi: the state
-             (rec-x86 (x86-form-index 'mov.r32.imm32) 0 2 0 *rec-store-bytes*) ; edx: the bytes
-             (rec-x86 (x86-form-index 'mov.r64.imm64) 0 0 0 (entry-address rec-space-wrote))
-             (rec-x86 (x86-form-index 'call.r/m64) 0 0 0 0)
-             (rec-x86 (x86-form-index 'pop.r64) 0 (rec-reg :context) 0 0)
-             (rec-x86 (x86-form-index 'pop.r64) 0 (rec-reg :membase) 0 0)
-             (rec-x86 (x86-form-index 'test.r/m8.r8) 0 0 0 0)         ; the result is a C bool in al
-             (rec-x86 (x86-form-index 'je.rel8) 0 0 0 0)
-             (let ((patch (- *rec-pos* 1)))
-               ,(store-pc '(rec-pc-off))
-               ,(store-pc '(rec-npc-off))
-               (rec-x86 (x86-form-index 'mov.r32.imm32) 0 0 0 (+ *rec-insn-index* 1))
-               (rec-emit-jmp *rec-exit*)
-               (setf (aref *rec-code* patch) (- *rec-pos* (+ patch 1))))
-             ;; the hook may have written any guest register
-             (rec-load-hot)
-             (unless (= skip 0)
-               (setq *rec-dirty* saved-dirty *rec-vdirty* saved-vdirty)
-               (let ((d (- *rec-pos* skip)))
-                 (dotimes (k 4) (setf (aref *rec-code* (+ (- skip 4) k)) (ldb (byte 8 (* 8 k)) d)))))))))
+             (let ((skip 0) (saved-dirty *rec-dirty*) (saved-vdirty *rec-vdirty*))
+               (rec-host-case
+                 :x86-64
+                 (,@(when wanted
+                      ;; the filter's register 0: no page the hook hears of was written
+                      `((rec-x86-ctx-imm (rec-form cmp.r/m64.imm8) (slot-offset ,state ,wanted) 0)
+                        (rec-x86 (rec-form je.rel32) 0 0 0 0)
+                        (setq skip *rec-pos*)))
+                  (rec-flush-dirty)
+                  ;; SysV: membase and context are caller-saved; two pushes keep rsp aligned
+                  (rec-x86 (rec-form push.r64) 0 (rec-reg :membase) 0 0)
+                  (rec-x86 (rec-form push.r64) 0 (rec-reg :context) 0 0)
+                  (rec-mov 6 *rec-store-reg*)                           ; esi: the address
+                  (rec-mov 7 (rec-reg :context))                        ; rdi: the state
+                  (rec-x86 (rec-form mov.r32.imm32) 0 2 0 *rec-store-bytes*) ; edx: the bytes
+                  (rec-x86 (rec-form mov.r64.imm64) 0 0 0 (entry-address rec-space-wrote))
+                  (rec-x86 (rec-form call.r/m64) 0 0 0 0)
+                  (rec-x86 (rec-form pop.r64) 0 (rec-reg :context) 0 0)
+                  (rec-x86 (rec-form pop.r64) 0 (rec-reg :membase) 0 0))
+                 ;; cdecl: 4-byte pad keeps esp 16-aligned across 3 pushed args; context (ebp) is callee-saved
+                 :i386
+                 (,@(when wanted
+                      (if (<= wanted-bits 32)
+                          `((rec-x86-ctx-imm (rec-form cmp.r/m32.imm8) (slot-offset ,state ,wanted) 0)
+                            (rec-x86 (rec-form je.rel32) 0 0 0 0)
+                            (setq skip *rec-pos*))
+                          `((rec-x86-ctx-imm (rec-form cmp.r/m32.imm8) (slot-offset ,state ,wanted) 0)
+                            (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+                            (let ((hi-nz *rec-pos*))
+                              (rec-x86-ctx-imm (rec-form cmp.r/m32.imm8) (+ (slot-offset ,state ,wanted) 4) 0)
+                              (rec-x86 (rec-form je.rel32) 0 0 0 0)
+                              (setq skip *rec-pos*)
+                              (rec-patch-rel32 hi-nz)))))
+                  (rec-flush-dirty)
+                  (rec-x86 (rec-form sub.r/m32.imm8) 0 4 0 4)
+                  (rec-x86 (rec-form push.imm32) 0 0 0 *rec-store-bytes*)
+                  (rec-x86 (rec-form push.r32) 0 *rec-store-reg* 0 0)
+                  (rec-x86 (rec-form push.r32) 0 (rec-reg :context) 0 0)
+                  (rec-x86 (rec-form mov.r32.imm32) 0 0 0 (wrap 32 (entry-address rec-space-wrote)))
+                  (rec-x86 (rec-form call.r/m32) 0 0 0 0)
+                  (rec-x86 (rec-form add.r/m32.imm8) 0 4 0 16)))
+               (rec-x86 (rec-form test.r/m8.r8) 0 0 0 0)                ; the result is a C bool in al
+               (rec-x86 (rec-form je.rel8) 0 0 0 0)
+               (let ((patch (- *rec-pos* 1)))
+                 ,(store-pc '(rec-pc-off))
+                 ,(store-pc '(rec-npc-off))
+                 (rec-x86 (rec-form mov.r32.imm32) 0 0 0 (+ *rec-insn-index* 1))
+                 (rec-emit-jmp *rec-exit*)
+                 (setf (aref *rec-code* patch) (- *rec-pos* (+ patch 1))))
+               ;; the hook may have written any guest register
+               (rec-load-hot)
+               (unless (= skip 0)
+                 (setq *rec-dirty* saved-dirty *rec-vdirty* saved-vdirty)
+                 (let ((d (- *rec-pos* skip)))
+                   (dotimes (k 4) (setf (aref *rec-code* (+ (- skip 4) k)) (ldb (byte 8 (* 8 k)) d)))))))
            nil)))))
 
 (defmacro define-rec-wide-space (state)
