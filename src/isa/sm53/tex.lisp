@@ -43,8 +43,9 @@
 ;;;;          + 1 with an array); the bias or level, then the reference (DC,
 ;;;;          50) from Rb; MASK (31-34) the components, written to Rd, Rd +
 ;;;;          1 ... in order
-;;;;   TLD    TTYPE and ARRAY as TEX, LOD (55) 0 LZ, 1 LL; the integer
-;;;;          coordinates from Ra; the level in Rb; MASK as TEX
+;;;;   TLD    TTYPE and ARRAY as TEX, LOD (55) 0 LZ, 1 LL; the layer in
+;;;;          Ra's bits 15:0, then the integer coordinates from Ra (Ra + 1 with
+;;;;          an array); the level in Rb (Rb + 1 when bindless); MASK as TEX
 ;;;;
 ;;;; A depth compare (DC) gives its result in x, y and z, and 1.0 in w
 ;;;; (HYPOTHESIS: ScarletNX's translator writes so, [SCARLETNX]
@@ -53,12 +54,11 @@
 ;;;; shader_pack_half_rte, for TLDS; PackHalf2x16 for the others, whose
 ;;;; rounding [GLSL450R17] leaves open).
 ;;;;
-;;;; Not described (refused, :not-described): the bindless forms (TEX.B,
-;;;; TLD.B, TLD4.B: the handle in a register), TLD4, TXQ, TMML, TXD and the
-;;;; surfaces (SULD, SUST, SUATOM, SURED), the texel offsets (AOFFI), the
-;;;; multisampled fetches (MS), TEX's LBA and LLA (a level clamp), a TLD of
-;;;; an array (where its layer is read is not checked). TTYPE values no form
-;;;; has raise :illegal.
+;;;; Not described (refused, :not-described): the bindless gather (TLD4.B),
+;;;; TLD4, TXQ (query /= 1), TMML, TXD and the surfaces (SULD, SUST, SUATOM,
+;;;; SURED), the texel offsets (AOFFI), the multisampled fetches (MS), TEX's
+;;;; LBA and LLA (a level clamp), TLD of a 3D or cube array, and TEX.B's LC.
+;;;; TTYPE values no form has raise :illegal.
 
 (in-package :isa.sm53)
 
@@ -253,26 +253,27 @@
         (t (tex-body (reg gpr rb) 1))))
 
 ;;; ---- TLD, TLD.B ([SCARLETNX] execute_TLD) ---------------------------------------
-(defmacro tld-form (handle rb-off dim dims)
-  `(with-fetch-handle (,handle ,dim 0 (reg gpr ra)
-                               ,(if (>= dims 2) '(reg gpr (tex-reg ra 1)) 0)
-                               ,(if (>= dims 3) '(reg gpr (tex-reg ra 2)) 0)
+(defmacro tld-form (handle rb-off dim flags x y z)
+  `(with-fetch-handle (,handle ,dim ,flags ,x ,y ,z
                                (if (= lod 1) (reg gpr ,(if (= rb-off 0) 'rb `(tex-reg rb ,rb-off))) 0))
      (tex-mask-write c0 c1 c2 c3)))
 
 (defmacro tld-body (handle rb-off)
-  `(case ttype
-     (0 (tld-form ,handle ,rb-off dim-1d 1))
-     (1 (tld-form ,handle ,rb-off dim-2d 2))
-     (2 (tld-form ,handle ,rb-off dim-3d 3))
+  `(case (logior (ash ttype 1) array)
+     (#b000 (tld-form ,handle ,rb-off dim-1d 0 (reg gpr ra) 0 0))
+     (#b001 (tld-form ,handle ,rb-off dim-1d 4 (reg gpr (tex-reg ra 1)) 0 (bit-field (reg gpr ra) 0 16)))
+     (#b010 (tld-form ,handle ,rb-off dim-2d 0 (reg gpr ra) (reg gpr (tex-reg ra 1)) 0))
+     (#b011 (tld-form ,handle ,rb-off dim-2d 4 (reg gpr (tex-reg ra 1)) (reg gpr (tex-reg ra 2))
+                      (bit-field (reg gpr ra) 0 16)))
+     (#b100 (tld-form ,handle ,rb-off dim-3d 0 (reg gpr ra) (reg gpr (tex-reg ra 1)) (reg gpr (tex-reg ra 2))))
      (t (raise :not-described))))
 
 (defsm53 tld (:doc "TLD: a texel fetch, the components of its mask to Rd ...")
-  (cond ((or (= aoffi 1) (= ms 1) (= array 1)) (raise :not-described))
+  (cond ((or (= aoffi 1) (= ms 1)) (raise :not-described))
         (t (tld-body (tex-handle) 0))))
 
 (defsm53 tld-b (:doc "TLD.B: a bindless texel fetch by a handle in Rb, the components of its mask to Rd ...")
-  (cond ((or (= aoffi 1) (= ms 1) (= array 1)) (raise :not-described))
+  (cond ((or (= aoffi 1) (= ms 1)) (raise :not-described))
         (t (tld-body (reg gpr rb) 1))))
 
 ;;; ---- TXQ ([SCARLETNX] execute_TXQ, shader_tex_txq) ------------------------------

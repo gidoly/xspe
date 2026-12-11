@@ -18,8 +18,12 @@
   (declare (type (unsigned-byte 32) k handle dim lod-kind flags x y z ref lod) (ignore y z ref lod))
   (logior (ash k 28) (ash dim 24) (ash lod-kind 20) (ash flags 16) (ash (logand handle 255) 8) (logand x 255)))
 
+(defvar *fetch-log* nil)
+
 (defun core::shade-tex-fetch (k handle dim flags x y z lod)
-  (declare (type (unsigned-byte 32) k handle dim flags x y z lod) (ignore y z lod))
+  (declare (type (unsigned-byte 32) k handle dim flags x y z lod))
+  (when (= flags 4)
+    (push (list k handle dim flags x y z lod) *fetch-log*))
   (logior (ash k 28) (ash dim 24) (ash 15 20) (ash flags 16) (ash (logand handle 255) 8) (logand x 255)))
 
 (defconstant +org+ #x10000)
@@ -54,3 +58,102 @@
       (host-write-hex (aref (sm53-r l0) r) 8) (host-newline))))
 
 (main)
+
+;;; Check TLD and TLD.B with array=1 (1D and 2D arrays, lod 0/1, layer low 16 bits of Ra,
+;;; flags=4, write mask, and :not-described refusals for 3D array, ms=1, aoffi=1).
+(defun run-one-tex (insn setup-fn)
+  (let* ((w (make-sm53-warp))
+         (l0 (aref (sm53-warp-lanes w) 0))
+         (prog (sm53-program (list insn (list 'exit)) :code (+ +org+ #x1000))))
+    (setq *fetch-log* nil)
+    (dotimes (i (length prog))
+      (with-isa (sm53) (set-mem 64 (+ +org+ #x1000 (* 8 i)) (aref prog i))))
+    (funcall setup-fn l0)
+    (sm53-warp-start w 1 (+ +org+ #x1000) 0)
+    (sm53-warp-run w 100)
+    (list (sm53-warp-exc w) l0 (nreverse *fetch-log*))))
+
+(defun check-tld-array ()
+  (let ((d1 (tex-code 'shade-dim 'dim-1d))
+        (d2 (tex-code 'shade-dim 'dim-2d)))
+    ;; 1. TLD 1D array, lod=0, mask=5 (x and z -> Rd, Rd+1), ra=30 (#xBEEF0009 -> layer 9), x=r31
+    (destructuring-bind (exc l0 log)
+        (run-one-tex (list 'tld :rd 4 :ra 30 :rb 255 :offset 5 :ttype 0 :array 1 :lod 0 :mask 5)
+                     (lambda (l0)
+                       (setf (aref *sm53-th* 5) #x00200051
+                             (aref (sm53-r l0) 30) #xBEEF0009
+                             (aref (sm53-r l0) 31) #x0000001A
+                             (aref (sm53-r l0) 6) #xDEADBEEF)))
+      (unless (and (= exc 0)
+                   (equal log (list (list 0 #x00200051 d1 4 #x1A 0 9 0)
+                                    (list 1 #x00200051 d1 4 #x1A 0 9 0)
+                                    (list 2 #x00200051 d1 4 #x1A 0 9 0)
+                                    (list 3 #x00200051 d1 4 #x1A 0 9 0)))
+                   (= (aref (sm53-r l0) 4) (logior (ash 0 28) (ash d1 24) (ash 15 20) (ash 4 16) (ash #x51 8) #x1A))
+                   (= (aref (sm53-r l0) 5) (logior (ash 2 28) (ash d1 24) (ash 15 20) (ash 4 16) (ash #x51 8) #x1A))
+                   (= (aref (sm53-r l0) 6) #xDEADBEEF))
+        (error "TLD 1D array lod=0 failed: exc=~S log=~S" exc log)))
+    ;; 2. TLD 2D array, lod=1 (rb=4 -> r4 holds level), ra=0 (#xABCD0003 -> layer 3), x=r1, y=r2, mask=15
+    (destructuring-bind (exc l0 log)
+        (run-one-tex (list 'tld :rd 10 :ra 0 :rb 4 :offset #x1A4 :ttype 1 :array 1 :lod 1 :mask 15)
+                     (lambda (l0)
+                       (setf (aref *sm53-th* #x1A4) #x00300062
+                             (aref (sm53-r l0) 0) #xABCD0003
+                             (aref (sm53-r l0) 1) #x0000002B
+                             (aref (sm53-r l0) 2) #x0000003C
+                             (aref (sm53-r l0) 4) 7)))
+      (unless (and (= exc 0)
+                   (equal log (list (list 0 #x00300062 d2 4 #x2B #x3C 3 7)
+                                    (list 1 #x00300062 d2 4 #x2B #x3C 3 7)
+                                    (list 2 #x00300062 d2 4 #x2B #x3C 3 7)
+                                    (list 3 #x00300062 d2 4 #x2B #x3C 3 7)))
+                   (= (aref (sm53-r l0) 10) (logior (ash 0 28) (ash d2 24) (ash 15 20) (ash 4 16) (ash #x62 8) #x2B))
+                   (= (aref (sm53-r l0) 13) (logior (ash 3 28) (ash d2 24) (ash 15 20) (ash 4 16) (ash #x62 8) #x2B)))
+        (error "TLD 2D array lod=1 failed: exc=~S log=~S" exc log)))
+    ;; 3. TLD.B 1D array, lod=1 (rb=20 -> r20=handle, r21=level)
+    (destructuring-bind (exc l0 log)
+        (run-one-tex (list 'tld-b :rd 14 :ra 8 :rb 20 :ttype 0 :array 1 :lod 1 :mask 3)
+                     (lambda (l0)
+                       (setf (aref (sm53-r l0) 8) #xFFFF000C
+                             (aref (sm53-r l0) 9) #x0000004D
+                             (aref (sm53-r l0) 20) #x00100083
+                             (aref (sm53-r l0) 21) 2
+                             (aref (sm53-r l0) 16) #x12345678)))
+      (unless (and (= exc 0)
+                   (equal log (list (list 0 #x00100083 d1 4 #x4D 0 12 2)
+                                    (list 1 #x00100083 d1 4 #x4D 0 12 2)
+                                    (list 2 #x00100083 d1 4 #x4D 0 12 2)
+                                    (list 3 #x00100083 d1 4 #x4D 0 12 2)))
+                   (= (aref (sm53-r l0) 14) (logior (ash 0 28) (ash d1 24) (ash 15 20) (ash 4 16) (ash #x83 8) #x4D))
+                   (= (aref (sm53-r l0) 15) (logior (ash 1 28) (ash d1 24) (ash 15 20) (ash 4 16) (ash #x83 8) #x4D))
+                   (= (aref (sm53-r l0) 16) #x12345678))
+        (error "TLD.B 1D array lod=1 failed: exc=~S log=~S" exc log)))
+    ;; 4. TLD.B 2D array, lod=0 (rb=20 -> r20=handle, lod ignored=0)
+    (destructuring-bind (exc l0 log)
+        (run-one-tex (list 'tld-b :rd 18 :ra 10 :rb 20 :ttype 1 :array 1 :lod 0 :mask 10)
+                     (lambda (l0)
+                       (setf (aref (sm53-r l0) 10) #x12340007
+                             (aref (sm53-r l0) 11) #x0000005E
+                             (aref (sm53-r l0) 12) #x0000006F
+                             (aref (sm53-r l0) 20) #x00100094
+                             (aref (sm53-r l0) 21) 99)))
+      (unless (and (= exc 0)
+                   (equal log (list (list 0 #x00100094 d2 4 #x5E #x6F 7 0)
+                                    (list 1 #x00100094 d2 4 #x5E #x6F 7 0)
+                                    (list 2 #x00100094 d2 4 #x5E #x6F 7 0)
+                                    (list 3 #x00100094 d2 4 #x5E #x6F 7 0)))
+                   (= (aref (sm53-r l0) 18) (logior (ash 1 28) (ash d2 24) (ash 15 20) (ash 4 16) (ash #x94 8) #x5E))
+                   (= (aref (sm53-r l0) 19) (logior (ash 3 28) (ash d2 24) (ash 15 20) (ash 4 16) (ash #x94 8) #x5E)))
+        (error "TLD.B 2D array lod=0 failed: exc=~S log=~S" exc log)))
+    ;; 5. Refusals: 3D array (ttype=2 array=1), ms=1, aoffi=1 -> must raise :not-described (exc /= 0)
+    (dolist (bad (list (list 'tld :rd 0 :ra 0 :rb 4 :offset 3 :ttype 2 :array 1 :mask 15)
+                       (list 'tld-b :rd 0 :ra 0 :rb 4 :ttype 2 :array 1 :mask 15)
+                       (list 'tld :rd 0 :ra 0 :rb 4 :offset 3 :ttype 1 :array 1 :ms 1 :mask 15)
+                       (list 'tld-b :rd 0 :ra 0 :rb 4 :ttype 1 :array 1 :aoffi 1 :mask 15)))
+      (destructuring-bind (exc l0 log)
+          (run-one-tex bad (lambda (l0) (declare (ignore l0))))
+        (declare (ignore l0 log))
+        (when (= exc 0)
+          (error "Expected :not-described for ~S, got exc=0" bad))))))
+
+(check-tld-array)
