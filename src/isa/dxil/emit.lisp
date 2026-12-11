@@ -36,6 +36,12 @@
 (defconstant +dxil-sem-sv-vertexid+     8)
 (defconstant +dxil-sem-sv-instanceid+   9)
 
+;; Signature element component-type overrides (0 = derive from sysval)
+(defconstant +dxil-cty-default+ 0)
+(defconstant +dxil-cty-f32+     1)
+(defconstant +dxil-cty-u32+     2)
+(defconstant +dxil-cty-i32+     3)
+
 ;; Resource classes and shapes for dxil-add-res / createHandle
 (defconstant +dxil-res-srv+     0)
 (defconstant +dxil-res-uav+     1)
@@ -244,6 +250,8 @@
    :type (simple-array (unsigned-byte 8) (32)))
   (sig-in-rw (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (32)))
+  (sig-in-cty (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (32)))
   (sig-out-n 0 :type (unsigned-byte 8))
   (sig-out-sem (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (32)))
@@ -258,6 +266,8 @@
   (sig-out-mask (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (32)))
   (sig-out-rw (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (32)))
+  (sig-out-cty (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (32)))
   ;; Resource bindings for graphics stages (SRV / CBV / Sampler)
   (res-n 0 :type (unsigned-byte 8))
@@ -766,6 +776,9 @@
         (dxm-sig-out-n m) 0
         (dxm-res-n m) 0
         (dxm-viewid-n m) 0)
+  (dotimes (i 32)
+    (setf (aref (dxm-sig-in-cty m) i) 0
+          (aref (dxm-sig-out-cty m) i) 0))
   0)
 
 (defun dxil-add-res (m kind id reg shape extra)
@@ -814,6 +827,24 @@
             (aref (dxm-sig-out-rw m) i) rw
             (dxm-sig-out-n m) (wrap 8 (+ i 1))))
     i))
+
+(defun dxil-set-sig-in-cty (m id cty)
+  "Override input signature element ID component type (0=default, 1=f32, 2=u32, 3=i32)."
+  (declare (type dxil-module m) (type (unsigned-byte 32) id) (type (unsigned-byte 8) cty))
+  (when (< id +dxil-max-sig+)
+    (setf (aref (dxm-sig-in-cty m) id) cty)
+    (when (/= cty 0)
+      (setf (dxm-has-ext m) 1)))
+  0)
+
+(defun dxil-set-sig-out-cty (m id cty)
+  "Override output signature element ID component type (0=default, 1=f32, 2=u32, 3=i32)."
+  (declare (type dxil-module m) (type (unsigned-byte 32) id) (type (unsigned-byte 8) cty))
+  (when (< id +dxil-max-sig+)
+    (setf (aref (dxm-sig-out-cty m) id) cty)
+    (when (/= cty 0)
+      (setf (dxm-has-ext m) 1)))
+  0)
 
 (defun dxil-set-viewid (m in-scalars out-scalars mask0 mask1 mask2 mask3 mask4 mask5 mask6 mask7)
   (declare (type dxil-module m)
@@ -1302,13 +1333,21 @@
     (65 17)  ; DEPTH -> Depth
     (t 0)))
 
-(defun dxil-sig-comp-ty (sv)
-  (declare (type (unsigned-byte 8) sv))
-  (if (or (= sv 6) (= sv 8) (= sv 9)) 1 3)) ; 1=uint32, 3=float32
+(defun dxil-sig-comp-ty (sv cty)
+  (declare (type (unsigned-byte 8) sv cty))
+  (case cty
+    (1 3) ; f32 -> float32
+    (2 1) ; u32 -> uint32
+    (3 2) ; i32 -> sint32
+    (otherwise (if (or (= sv 6) (= sv 8) (= sv 9)) 1 3)))) ; 1=uint32, 3=float32
 
-(defun dxil-md-comp-ty (sv)
-  (declare (type (unsigned-byte 8) sv))
-  (if (or (= sv 6) (= sv 8) (= sv 9)) 5 9)) ; 5=i32, 9=f32
+(defun dxil-md-comp-ty (sv cty)
+  (declare (type (unsigned-byte 8) sv cty))
+  (case cty
+    (1 9) ; f32
+    (2 5) ; u32
+    (3 4) ; i32
+    (otherwise (if (or (= sv 6) (= sv 8) (= sv 9)) 5 9)))) ; 5=u32, 9=f32
 
 (defun dxil-mask-cols (mask)
   (declare (type (unsigned-byte 8) mask))
@@ -1394,12 +1433,12 @@
       (dxil-const-i32 m (aref (dxm-sig-out-rw m) i))))
   0)
 
-(defun dxil-emit-gfx-sig-elem (m cst-base md-n id sem idx sv interp reg mask rw)
+(defun dxil-emit-gfx-sig-elem (m cst-base md-n id sem idx sv cty interp reg mask rw)
   (declare (type dxil-module m) (type (unsigned-byte 32) cst-base md-n id idx reg)
-           (type (unsigned-byte 8) sem sv interp mask rw))
+           (type (unsigned-byte 8) sem sv cty interp mask rw))
   (let* ((ext (= (dxm-has-ext m) 1))
          (cols (if ext (dxil-mask-cols mask) 4))
-         (md-ty (if ext (dxil-md-comp-ty sv) 9))
+         (md-ty (if ext (dxil-md-comp-ty sv cty) 9))
          (col-val (if (and ext (= sv 65)) #xFF 0))
          (c-id (+ cst-base (dxil-const-i32 m id)))
          (c-idx (+ cst-base (dxil-const-i32 m idx)))
@@ -1601,9 +1640,9 @@
       (setq n (dxil-emit-gfx-sig-elem
                m cst-base n i
                (aref (dxm-sig-in-sem m) i) (aref (dxm-sig-in-idx m) i)
-               (aref (dxm-sig-in-sysval m) i) (aref (dxm-sig-in-interp m) i)
-               (aref (dxm-sig-in-reg m) i) (aref (dxm-sig-in-mask m) i)
-               (aref (dxm-sig-in-rw m) i)))
+               (aref (dxm-sig-in-sysval m) i) (aref (dxm-sig-in-cty m) i)
+               (aref (dxm-sig-in-interp m) i) (aref (dxm-sig-in-reg m) i)
+               (aref (dxm-sig-in-mask m) i) (aref (dxm-sig-in-rw m) i)))
       (setf (aref in-refs i) n))
     (when (> (dxm-sig-in-n m) 0)
       (dxil-rec-hdr m +md-node+ (dxm-sig-in-n m))
@@ -1614,9 +1653,9 @@
       (setq n (dxil-emit-gfx-sig-elem
                m cst-base n i
                (aref (dxm-sig-out-sem m) i) (aref (dxm-sig-out-idx m) i)
-               (aref (dxm-sig-out-sysval m) i) (aref (dxm-sig-out-interp m) i)
-               (aref (dxm-sig-out-reg m) i) (aref (dxm-sig-out-mask m) i)
-               (aref (dxm-sig-out-rw m) i)))
+               (aref (dxm-sig-out-sysval m) i) (aref (dxm-sig-out-cty m) i)
+               (aref (dxm-sig-out-interp m) i) (aref (dxm-sig-out-reg m) i)
+               (aref (dxm-sig-out-mask m) i) (aref (dxm-sig-out-rw m) i)))
       (setf (aref out-refs i) n))
     (when (> (dxm-sig-out-n m) 0)
       (dxil-rec-hdr m +md-node+ (dxm-sig-out-n m))
@@ -2105,10 +2144,10 @@
   (declare (type (unsigned-byte 8) count) (type (simple-array (unsigned-byte 8) (32)) sems))
   (+ 8 (* 32 count) (dxil-sig-str-bytes count sems)))
 
-(defun dxil-out-sig-chunk (m c0 c1 c2 c3 count sems idxs svs regs masks rws is-out)
+(defun dxil-out-sig-chunk (m c0 c1 c2 c3 count sems idxs svs ctys regs masks rws is-out)
   (declare (type dxil-module m)
            (type (unsigned-byte 8) c0 c1 c2 c3 count is-out)
-           (type (simple-array (unsigned-byte 8) (32)) sems svs masks rws)
+           (type (simple-array (unsigned-byte 8) (32)) sems svs ctys masks rws)
            (type (simple-array (unsigned-byte 32) (32)) idxs regs))
   (let ((offs (dxm-tmp-offs m))
         (seen 0)
@@ -2136,7 +2175,7 @@
         (dxil-out-u32 m (aref offs (aref sems i)))
         (dxil-out-u32 m (aref idxs i))
         (dxil-out-u32 m sv)
-        (dxil-out-u32 m (if ext (dxil-sig-comp-ty sv) 3))
+        (dxil-out-u32 m (if ext (dxil-sig-comp-ty sv (aref ctys i)) 3))
         (dxil-out-u32 m (aref regs i))
         (dxil-out-u32 m (logior mk
                                 (ash (if (= is-out 1)
@@ -2248,9 +2287,11 @@
     (dxil-out-fourcc m 83 70 73 48) (dxil-out-u32 m 8) (dxil-out-u32 m 0) (dxil-out-u32 m 0)
     ;; ISG1 & OSG1
     (dxil-out-sig-chunk m 73 83 71 49 n-in (dxm-sig-in-sem m) (dxm-sig-in-idx m)
-                        (dxm-sig-in-sysval m) (dxm-sig-in-reg m) (dxm-sig-in-mask m) (dxm-sig-in-rw m) 0)
+                        (dxm-sig-in-sysval m) (dxm-sig-in-cty m) (dxm-sig-in-reg m)
+                        (dxm-sig-in-mask m) (dxm-sig-in-rw m) 0)
     (dxil-out-sig-chunk m 79 83 71 49 n-out (dxm-sig-out-sem m) (dxm-sig-out-idx m)
-                        (dxm-sig-out-sysval m) (dxm-sig-out-reg m) (dxm-sig-out-mask m) (dxm-sig-out-rw m) 1)
+                        (dxm-sig-out-sysval m) (dxm-sig-out-cty m) (dxm-sig-out-reg m)
+                        (dxm-sig-out-mask m) (dxm-sig-out-rw m) 1)
     ;; PSV0 (PSVRuntimeInfo1 = 48 bytes)
     (dxil-out-fourcc m 80 83 86 48)
     (dxil-out-u32 m psv-sz)
@@ -2303,7 +2344,7 @@
       (let* ((sv (aref (dxm-sig-in-sysval m) i))
              (cols (if ext (dxil-mask-cols (aref (dxm-sig-in-mask m) i)) 4))
              (colbyte (if ext (logior cols #x40) #x44))
-             (cty (if ext (dxil-sig-comp-ty sv) 3)))
+             (cty (if ext (dxil-sig-comp-ty sv (aref (dxm-sig-in-cty m) i)) 3)))
         (dxil-out-u32 m (aref in-stroff i))
         (dxil-out-u32 m (aref sidx-pos i))
         (dxil-out-u32 m (logior 1 (ash (ldb (byte 8 0) (aref (dxm-sig-in-reg m) i)) 8)
@@ -2315,7 +2356,7 @@
              (cols (if ext (dxil-mask-cols (aref (dxm-sig-out-mask m) i)) 4))
              (srow (if (= sv 65) 0 (ldb (byte 8 0) (aref (dxm-sig-out-reg m) i))))
              (colbyte (if (= sv 65) cols (if ext (logior cols #x40) #x44)))
-             (cty (if ext (dxil-sig-comp-ty sv) 3)))
+             (cty (if ext (dxil-sig-comp-ty sv (aref (dxm-sig-out-cty m) i)) 3)))
         (dxil-out-u32 m (aref out-stroff i))
         (dxil-out-u32 m (aref sidx-pos (+ n-in i)))
         (dxil-out-u32 m (logior 1 (ash srow 8)

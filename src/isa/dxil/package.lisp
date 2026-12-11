@@ -20,7 +20,9 @@
     #:+dxil-shape-tex1d+ #:+dxil-shape-tex2d+ #:+dxil-shape-tex3d+ #:+dxil-shape-texcube+
     #:+dxil-shape-tex2darray+
     #:+ty-i1+ #:+ty-i8+ #:+ty-i32+ #:+ty-f32+ #:+ty-f32-ptr+ #:+ty-i32-ptr+
-    #:dxil-init-stage #:dxil-add-sig-in #:dxil-add-sig-out #:dxil-set-viewid #:dxil-set-viewid-arr
+    #:+dxil-cty-default+ #:+dxil-cty-f32+ #:+dxil-cty-u32+ #:+dxil-cty-i32+
+    #:dxil-init-stage #:dxil-add-sig-in #:dxil-add-sig-out
+    #:dxil-set-sig-in-cty #:dxil-set-sig-out-cty #:dxil-set-viewid #:dxil-set-viewid-arr
     #:dxil-add-res #:dxil-emit-create-handle #:dxil-emit-cbuf-load
     #:dxil-emit-sample #:dxil-emit-sample-bias #:dxil-emit-sample-level
     #:dxil-emit-sample-grad #:dxil-emit-sample-cmp #:dxil-emit-sample-cmplz
