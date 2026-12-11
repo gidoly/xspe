@@ -355,6 +355,14 @@
 (declaim (notinline hook-install))
 (defun hook-install () nil)
 
+;; the native nn::audio out and stream timers: empty in mle/service-only builds; src/sys/horizon/nn defines
+;; them again when loaded
+(declaim (notinline nn-audio-tick nn-audio-next-deadline))
+(defun nn-audio-tick (now)
+  (declare (type (unsigned-byte 64) now) (ignorable now))
+  nil)
+(defun nn-audio-next-deadline () no-deadline)
+
 (defun os-call (slot)
   "the SVC thread SLOT stopped on -> 0, or the SCHED-STOP- code that ends the run"
   (declare (type (unsigned-byte 32) slot))

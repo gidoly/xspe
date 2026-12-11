@@ -165,6 +165,19 @@
 (defparameter *hook-attach-event-fn* 0)   ; nn::os::AttachReadableHandleToSystemEvent guest VA
 (defparameter *hook-destroy-event-fn* 0)  ; nn::os::DestroySystemEvent guest VA
 
+(defun hook-attach-handle (event handle)
+  "attach readable kernel handle HANDLE to guest SystemEventType EVENT via
+   nn::os::AttachReadableHandleToSystemEvent -> T on success, NIL otherwise (closing HANDLE) (UNVERIFIED)"
+  (declare (type (unsigned-byte 64) event) (type (unsigned-byte 32) handle))
+  (when (or (= event 0) (= handle 0) (= *hook-attach-event-fn* 0))
+    (when (/= handle 0) (handle-close handle))
+    (return-from hook-attach-handle nil))
+  (if (/= (hook-call-guest *hook-attach-event-fn* event handle 1 1) 0)
+      t
+      (progn
+        (handle-close handle)
+        nil)))
+
 (defun hook-attach-event (event)
   "create a readable kernel event and attach it to guest SystemEventType EVENT -> event index, or event-max
    (UNVERIFIED)"
@@ -178,10 +191,9 @@
       (when (= h 0)
         (event-unref e)
         (return-from hook-attach-event event-max))
-      (if (/= (hook-call-guest *hook-attach-event-fn* event h 1 1) 0)
+      (if (hook-attach-handle event h)
           e
           (progn
-            (handle-close h)
             (event-unref e)
             event-max)))))
 

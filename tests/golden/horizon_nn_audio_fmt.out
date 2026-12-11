@@ -14,4 +14,9 @@ cv mutex try=(0 1) tag=4E584D4E timed=110 post=00000000
 cv rec try=1 cnt=3 after=00000000/0
 aud app=(0 0 0 3F800000) dev=(1 "AudioTvOutput" ch=2 "AudioTvOutput" v=3F000000/3F800000 tune=1)
 aud ev=(fade=0 attach-fn=0 destroy-fn=0)
+audout open=(1 "DeviceOut" bad=299 ok=0 dup=1299 rate=48000 ch=2 fmt=2 st=1 nm="DeviceOut")
+audout play=(st=0/499 v=3F000000/3F800000 ap=1 cnt=1->0 has=1->0 rel=1/0 pl=240 fl=1/1 st_end=1)
+auds vdev=(1 "VirtualAudioIn" 0 "VirtualAudioIn" 0 "VirtualAudioOut" 0 lat=10000000 ch=2)
+auds out=(op=0 w=4 fill=4->0 free=12->16 st=0->2/0 z=T)
+auds in=(op=0 fmt=1/48000 cap=8 st=0/1/0 fill=8->4->0 fr=0 rd=4 s0=0 g=3F400000)
 [exit 0]

@@ -17,7 +17,7 @@ again (the kernel's does nothing), as it does the trap `hook-trap`.
 | File | What |
 |---|---|
 | `package.lisp` | `SYS.HORIZON.NN` |
-| `hook.lisp` | the forms (`defhook-family`, `defhook-struct`, `defhook`), the sites and the threads in a hook, a body's helpers: `hook-tag`, `hook-block`, `hook-block-resume`, `hook-original`, `hook-attach-event`, `hook-destroy-event` |
+| `hook.lisp` | the forms (`defhook-family`, `defhook-struct`, `defhook`), the sites and the threads in a hook, a body's helpers: `hook-tag`, `hook-block`, `hook-block-resume`, `hook-original`, `hook-attach-event`, `hook-attach-handle`, `hook-destroy-event` |
 | `structs.lisp` | the families and the layouts of the structs that the hooks read, for each range of versions |
 | `stubs/` | the functions declared with no body yet, one file for each family |
 | `core.lisp` | os_core: GetCurrentCoreNumber, the thread's core |
@@ -40,6 +40,8 @@ again (the kernel's does nothing), as it does the trap `hook-trap`.
 | `audio.lisp` | nn_audio_in: ListAudioIns names the Switch 2's built-in "Microphone" (`+audio-in-microphone+`, params.lisp; none on the Switch); OpenAudioIn, its form with an event and OpenDefaultAudioIn fail with audio's NotFound (153-1), as the service answered |
 | `audioapplet.lisp` | nn_audio_applet: applet sound registration, volume, fade/event (`SystemEventType*`), summary, and DSP usage queries (`UNVERIFIED`) |
 | `audiodev.lisp` | nn_audio_device: `"AudioTvOutput"` device enumeration, active device/channel queries, output volume, auto-tune state, and `SystemEvent*` notifications (`UNVERIFIED`) |
+| `audioout.lisp` | nn_audio_out: native `AudioOut` pool (48 kHz s16le `"DeviceOut"`, guest struct layout, buffer ring, `RegisterBufferEvent` via `hook-attach-event`/`hook-attach-handle`, host `audio-put` mixing on `nn-audio-tick`) (`UNVERIFIED`) |
+| `audiostream.lisp` | audio_stream: Switch 2 virtual device queries (`"VirtualAudioIn"`/`"VirtualAudioOut"`), `OutputStreamType` format 1..5 playback via `aud-rs` and `audio-put`, and silent `InputStreamType` recording (`UNVERIFIED`) |
 | `gs.lisp` | gs: Switch 2 `nn::gs::sdk::ReadUserImageNv12` copying pitch-linear NV12 (`0xA`) rectangles using the four 16-bit stack arguments, returning `0x100F3` on non-`0xA` descriptors (`UNVERIFIED`) |
 | `diag.lisp` | diag: logs `nn::diag::detail::VAbortImpl` condition, function, file, line, Result (`2xxx-xxxx`), and message format before running `hook-original` (`UNVERIFIED`) |
 | `sync.lisp` | sync: `std::chrono::steady_clock::now` (`clock-now * 1000`), `std::chrono::system_clock::now` (deterministic epoch or host UTC microseconds), and `std::this_thread::sleep_for` via `hook-block` (`UNVERIFIED`) |
@@ -99,8 +101,4 @@ no body here (`*hook-undescribed*`: its own code runs), a second symbol of
 a hooked function (`*hook-aliases*`), a site with no original
 (`*hook-no-original*`), more than 1024 sites (`*hook-full*`).
 
-Not ported yet: operator new and the other declarations with a check line
-(they run their own code), the patterns (`*` in a symbol), the hooks
-of a 32-bit program, the families' checks against the module (ScarletNX's
-`check` lines and the verify mode), `wcstod`/`wcstof`, the bodies of `pl.hook`'s and `audio.hook`'s remaining families (their functions run
-their own code, counted), and the hooks of the other `.hook` files.
+Not ported yet: operator new (`_Znam`/`_Znwm`) and the vector allocator patterns in `stubs/alloc.lisp` (with a check line or `:pattern 1`), `putchar` in `stubs/libc-fmt.lisp` (runs its own code for `horizon_nn_run`), the hooks of a 32-bit program, the families' checks against the module (ScarletNX's `check` lines and the verify mode), and the hooks of the other `.hook` files.
