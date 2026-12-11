@@ -47,7 +47,7 @@
   (defun spv-lane-type (kind &optional (lanes 4))
     "the SPIR-V type of lane KIND: a vector of four, or with LANES 1 the scalar"
     (if (= lanes 1)
-        (ecase kind (:u32 'isa.spirv::i32) (:f32 'isa.spirv::f32) (:bool 'isa.spirv::bool))
+        (ecase kind (:u32 'isa.spirv::i32) (:f32 'isa.spirv::f32) (:f64 'isa.spirv::f64) (:bool 'isa.spirv::bool))
         (ecase kind (:u32 'isa.spirv::v4i32) (:f32 'isa.spirv::v4f32) (:bool 'isa.spirv::v4bool))))
 
   (defun spv-lambda-body (l lanes)
@@ -64,8 +64,8 @@
       (inherited (w x) (isa.spirv::spv-inexact w x) x)
       ;; a guard whose result is the operation's own (x / 0, 1 / sqrt(0))
       (same-result (c x) (if c x x) x)
-      (square-root (x) (if (and (= (fsign :f32 x) 1) (not (fzero-p :f32 x))) (fdefault-nan :f32) (fsqrt :f32 :rne x))
-       (fsqrt :f32 :rne x))
+      (square-root (f x) (if (and (= (fsign f x) 1) (not (fzero-p f x))) (fdefault-nan f) (fsqrt f :rne x))
+       (fsqrt f :rne x))
       ;; the class of a flushed operand (the :flush environment's FDAZ) is the operand's: a
       ;; subnormal flushes to a zero, and neither is a NaN or an infinity
       (nan-flushed (f x) (fnan-p f (fdaz f x)) (fnan-p f x))
@@ -332,6 +332,14 @@
             ((and (equal op "OpConvertUToF")
                   (not (let ((w (gpu-scalar-width target))) (and w (<= w 32)))))
              :reject)
+            ((and (equal op '(:u32x2-to-f64))
+                  (not (let ((w (gpu-scalar-width target))) (and w (<= w 32)))))
+             :reject)
+            ((and (member op '((:f64-to-lo) (:f64-to-hi)) :test #'equal)
+                  (not (or (mentions-p target '(:f64))
+                           (let ((w (uwidth target)))
+                             (and w (> w 32) (not (and (consp target) (member (car target) '(+ - *)))))))))
+             :reject)
             ((or (equal op '(:mulhi "OpUMulExtended"))
                  (and (member op '("OpShiftLeftLogical" "OpShiftRightLogical" "OpShiftRightArithmetic")
                               :test #'equal)
@@ -432,7 +440,45 @@
                                           :body (if (eq (getf fenv :denorm) :flush)
                                                     '(fcvt :f16 :f32 :rne (fdaz :f32 x))
                                                     '(fcvt :f16 :f32 :rne x))
-                                          :lanes 1))))))
+                                          :lanes 1))
+                              ;; 64-bit float operations (tagged :f64 so plan-expr lookup stays distinct from :f32)
+                              (mapcar (lambda (op)
+                                        (let ((tl (spv-tile op :f64 '(:f64 :f64) :fenv fenv :lanes 1)))
+                                          (when tl (list* :op (list :f64 op) (cddr tl)))))
+                                      '("OpFAdd" "OpFSub" "OpFMul" "OpFDiv"))
+                              (mapcar (lambda (op)
+                                        (let ((tl (spv-tile op :f64 '(:f64) :fenv fenv :lanes 1)))
+                                          (when tl (list* :op (list :f64 op) (cddr tl)))))
+                                      '("OpFNegate" (glsl "FAbs") (glsl "Floor") (glsl "Ceil") (glsl "Trunc")
+                                        (glsl "RoundEven") (glsl "Sqrt") (glsl "InverseSqrt")))
+                              (mapcar (lambda (op)
+                                        (let ((tl (spv-tile op :bool '(:f64 :f64) :fenv fenv :lanes 1)))
+                                          (when tl (list* :op (list :f64 op) (cddr tl)))))
+                                      '("OpFOrdEqual" "OpFUnordEqual" "OpFOrdNotEqual" "OpFUnordNotEqual"
+                                        "OpFOrdLessThan" "OpFUnordLessThan"
+                                        "OpFOrdGreaterThan" "OpFUnordGreaterThan"
+                                        "OpFOrdLessThanEqual" "OpFUnordLessThanEqual"
+                                        "OpFOrdGreaterThanEqual" "OpFUnordGreaterThanEqual"))
+                              (mapcar (lambda (op)
+                                        (let ((tl (spv-tile op :bool '(:f64) :fenv fenv :lanes 1)))
+                                          (when tl (list* :op (list :f64 op) (cddr tl)))))
+                                      '("OpIsNan" "OpIsInf"))
+                              (and (getf fenv :fma)
+                                   (let ((tl (spv-tile "OpFmaKHR" :f64 '(:f64 :f64 :f64) :fenv fenv :lanes 1)))
+                                     (and tl (list (list* :op '(:f64 "OpFmaKHR") (cddr tl))))))
+                              (let ((up (spv-tile "OpFConvert" :f64 '(:f32) :fenv fenv :lanes 1))
+                                    (dn (spv-tile "OpFConvert" :f32 '(:f64) :fenv fenv :lanes 1))
+                                    (sel (spv-tile "OpSelect" :f64 '(:bool :f64 :f64) :fenv fenv :lanes 1)))
+                                (remove nil
+                                        (list (and up (list* :op '(:f64 "OpFConvert") (cddr up)))
+                                              (and dn (list* :op '(:f64-to-f32 "OpFConvert") (cddr dn)))
+                                              (and sel (list* :op '(:f64 "OpSelect") (cddr sel)))
+                                              (list :op '(:u32x2-to-f64) :rkind :f64 :params '(lo hi) :okinds '(:u32 :u32)
+                                                    :body '(logior lo (ash hi 32)) :lanes 1)
+                                              (list :op '(:f64-to-lo) :rkind :u32 :params '(d) :okinds '(:f64)
+                                                    :body '(wrap 32 d) :lanes 1)
+                                              (list :op '(:f64-to-hi) :rkind :u32 :params '(d) :okinds '(:f64)
+                                                    :body '(ash d -32) :lanes 1))))))))
           (push (cons fenv tiles) *spv-scalar-float-tiles*)
           tiles)))
 
@@ -461,6 +507,14 @@
                 (or (funcall f "OpCompositeExtract" 'isa.spirv::f32) 1)))
             ((and (consp op) (eq (car op) :f32-to-half))
              (or (funcall f '(glsl "PackHalf2x16") 'isa.spirv::i32) 1))
+            ((and (consp op) (member (car op) '(:f64 :f64-to-f32)))
+             (spv-scalar-tile-cost (second op) kind))
+            ((and (consp op) (eq (car op) :u32x2-to-f64))
+             (+ (or (funcall f "OpCompositeConstruct" 'isa.spirv::v2u32) 1)
+                (or (funcall f '(glsl "PackDouble2x32") 'isa.spirv::f64) 1)))
+            ((and (consp op) (member (car op) '(:f64-to-lo :f64-to-hi)))
+             (+ (or (funcall f '(glsl "UnpackDouble2x32") 'isa.spirv::v2u32) 1)
+                (or (funcall f "OpCompositeExtract" 'isa.spirv::i32) 1)))
             ((and (consp op) (eq (car op) :window))
              (reduce #'+ (mapcar (lambda (o) (or (funcall f o 'isa.spirv::i32) 1000000)) (cdr op))))
             ;; a texture tile: one component of its operation's vec4, which the translator writes once
@@ -629,26 +683,73 @@
         (let ((r (float-literals (float-relax (rewrite expr)))))
           (unless (equal r expr) (list r))))))
 
+  (defun spv-scalar-leaf-p (expr kind leaves)
+    "GPU-SCALAR-LEAF-P plus 64-bit integer constants for :f64 leaves."
+    (or (gpu-scalar-leaf-p expr kind leaves)
+        (and (eq kind :f64) (integerp expr) (<= 0 expr #xFFFFFFFFFFFFFFFF))))
+
+  (defun spv-f64-alternatives (expr kind)
+    "SPIR-V :f64 scalar identities: zero-low-word shift packing, abs/neg, widening fcvt, and unordered compares."
+    (when (consp expr)
+      (let ((out nil))
+        (when (and (eq kind :f64) (mentions-p expr '(fconst)))
+          (let ((fl (float-literals expr)))
+            (unless (equal fl expr) (push fl out))))
+        (cond ((and (eq kind :f64) (eq (car expr) 'ash) (= (length expr) 3) (eql (third expr) 32))
+               (push `(logior 0 (ash ,(second expr) 32)) out))
+              ((and (eq kind :f64) (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) 63))
+               (push `(fabs :f64 ,(third expr)) out))
+              ((and (eq kind :f64) (eq (car expr) 'logxor) (= (length expr) 3)
+                    (or (eql (third expr) #x8000000000000000) (eql (second expr) #x8000000000000000)))
+               (let ((x (if (eql (third expr) #x8000000000000000) (second expr) (third expr))))
+                 (push `(fneg :f64 ,x) out)))
+              ((and (eq kind :f64) (eq (car expr) 'fftz) (eq (second expr) :f64) (= (length expr) 3)
+                    (consp (third expr)) (eq (car (third expr)) 'fcvt)
+                    (eq (second (third expr)) :f64) (member (third (third expr)) '(:f16 :f32)))
+               (push (third expr) out))
+              ((and (eq kind :f64) (eq (car expr) 'fcvt) (= (length expr) 5) (eq (second expr) :f64))
+               (cond ((eq (third expr) :f16)
+                      (push `(fcvt :f64 :f32 :rne (fcvt :f32 :f16 :rne ,(fifth expr))) out))
+                     ((and (eq (third expr) :f32) (not (member (fourth expr) '(0 :rne))))
+                      (push `(fcvt :f64 :f32 :rne ,(fifth expr)) out))))
+              ((and (eq (car expr) 'funord) (eq (second expr) :f64) (= (length expr) 4))
+               (push `(logior (b2i (fnan-p :f64 ,(third expr))) (b2i (fnan-p :f64 ,(fourth expr)))) out))
+              ((and (eq kind :f64) (member (car expr) '(fmin fmax)) (eq (second expr) :f64) (= (length expr) 4))
+               (destructuring-bind (a b) (cddr expr)
+                 (let ((lo (if (eq (car expr) 'fmin) a b)) (hi (if (eq (car expr) 'fmin) b a)))
+                   (push `(if (fnan-p :f64 ,a) #x7FF8000000000000
+                              (if (fnan-p :f64 ,b) #x7FF8000000000000
+                                  (if (= (flt :f64 ,a ,b) 1) ,lo
+                                      (if (= (flt :f64 ,b ,a) 1) ,hi
+                                          (if (= (bit-field (ash ,a -32) 31 1) 1) ,lo ,hi)))))
+                         out)))))
+        out)))
+
+  (defun spv-scalar-exact-alternatives (expr kind)
+    (append (spv-f64-alternatives expr kind) (gpu-scalar-alternatives expr kind)))
+
   (defun spv-scalar-any-nan-alternatives (expr kind)
     "GPU-SCALAR-ALTERNATIVES and the :any-nan policy's FLOAT-RELAXATIONS, an
      FFMA as the rounded product, then the rounded sum (no OpFmaKHR)"
     (let ((*float-relax-ffma* t))
-      (append (float-relaxations expr) (gpu-scalar-alternatives expr kind))))
+      (append (spv-f64-alternatives expr kind) (float-relaxations expr) (gpu-scalar-alternatives expr kind))))
 
   (defun spv-scalar-any-nan-fused-alternatives (expr kind)
     "SPV-SCALAR-ANY-NAN-ALTERNATIVES on a fused host: an FFMA is OpFmaKHR's"
-    (append (float-relaxations expr) (gpu-scalar-alternatives expr kind)))
+    (append (spv-f64-alternatives expr kind) (float-relaxations expr) (gpu-scalar-alternatives expr kind)))
 
   (defun spv-scalar-any-nan-flush-alternatives (expr kind)
     "SPV-SCALAR-ANY-NAN-ALTERNATIVES under :denorm :flush."
     (let ((*float-relax-ffma* t))
-      (append (spv-flush-fapprox-alternatives expr)
+      (append (spv-f64-alternatives expr kind)
+              (spv-flush-fapprox-alternatives expr)
               (float-relaxations expr)
               (gpu-scalar-alternatives expr kind))))
 
   (defun spv-scalar-any-nan-fused-flush-alternatives (expr kind)
     "SPV-SCALAR-ANY-NAN-FUSED-ALTERNATIVES under :denorm :flush."
-    (append (spv-flush-fapprox-alternatives expr)
+    (append (spv-f64-alternatives expr kind)
+            (spv-flush-fapprox-alternatives expr)
             (float-relaxations expr)
             (gpu-scalar-alternatives expr kind)))
 
@@ -703,11 +804,11 @@
                      (lambda () (append (spv-scalar-int-tiles) (spv-window-tiles) (spv-scalar-float-tiles fenv)
                                         (spv-image-tiles)))
                      #'spv-scalar-mem-tiles)
-          :leaf-p #'gpu-scalar-leaf-p :cost #'spv-scalar-tile-cost :operand #'gpu-operand-value
+          :leaf-p #'spv-scalar-leaf-p :cost #'spv-scalar-tile-cost :operand #'gpu-operand-value
           :bind-target #'spv-daz-bind-target
           :write-kind #'gpu-scalar-write-kind
           :combine-ok (and fenv (eq (getf fenv :denorm) :preserve) #'spv-preserve-combine-ok-p)
-          :alternatives (cond ((not (eq policy :any-nan)) #'gpu-scalar-alternatives)
+          :alternatives (cond ((not (eq policy :any-nan)) #'spv-scalar-exact-alternatives)
                               ((and (eq (getf fenv :denorm) :flush) (getf fenv :fma))
                                #'spv-scalar-any-nan-fused-flush-alternatives)
                               ((eq (getf fenv :denorm) :flush)

@@ -189,7 +189,10 @@
 
   (defun spvxl-type (kind)
     (ecase kind
-      (:u32 '(isa.spirv::sps-t-u32 sh)) (:bool '(isa.spirv::sps-t-bool sh)) (:f32 '(isa.spirv::sps-t-f32 sh))))
+      (:u32 '(isa.spirv::sps-t-u32 sh))
+      (:bool '(isa.spirv::sps-t-bool sh))
+      (:f32 '(isa.spirv::sps-t-f32 sh))
+      (:f64 '(isa.spirv::sps-f64 sh))))
 
   (defun spvxl-leaf-form (name x kind arrays)
     "the form writing leaf X (of KIND) -> its id. A float leaf is a uint
@@ -204,6 +207,8 @@
                  (t `(,(gpuxl-sym name "FAIL") x ,+spvxl-why-texture+))))
           ((and (eq kind :f32) (integerp x))
            `(progn (setf (,(gpuxl-sym name "FLOATS") x) 1) (isa.spirv::sps-const sh 0 ,(ldb (byte 32 0) x))))
+          ((and (eq kind :f64) (integerp x))
+           `(progn (setf (,(gpuxl-sym name "FLOATS") x) 1) (isa.spirv::sps-const64 sh ,(ldb (byte 64 0) x))))
           ((eq kind :f32)
            `(progn (setf (,(gpuxl-sym name "FLOATS") x) 1)
                    (isa.spirv:spv-op (isa.spirv::sps-m sh) OpBitcast (isa.spirv::sps-t-f32 sh) :new
@@ -240,10 +245,10 @@
      module declares its float modes)?"
     (destructuring-bind (op kind nargs) key
       (declare (ignore nargs))
-      (or (eq kind :f32)
-          ;; Texture tiles (except queries) and float-to-half packs produce float-dependent results;
+      (or (member kind '(:f32 :f64))
+          ;; Texture tiles (except queries), float-to-half, and double pack/unpack ops are float-dependent;
           ;; :array, :window, :mulhi, and integer GLSL ops stay host-independent.
-          (and (consp op) (or (eq (car op) :f32-to-half)
+          (and (consp op) (or (member (car op) '(:f32-to-half :u32x2-to-f64 :f64-to-lo :f64-to-hi :f64 :f64-to-f32))
                               (and (eq (car op) :tex) (not (eq (second op) :query)))))
           (and (stringp op) (or (and (> (length op) 3) (string= (subseq op 0 3) "OpF"))
                                 (member op '("OpIsNan" "OpIsInf" "OpBitcast" "OpConvertSToF"
@@ -270,6 +275,18 @@
                                (isa.spirv:spv-op (isa.spirv::sps-m sh) OpCompositeConstruct
                                                  (isa.spirv::sps-t-v2f32 sh) :new
                                                  a (isa.spirv::sps-const sh 0 0))))
+        ((and (consp op) (member (car op) '(:f64 :f64-to-f32)))
+         (spvxl-op-form name (list (second op) kind nargs)))
+        ((and (consp op) (eq (car op) :u32x2-to-f64))
+         `(isa.spirv::sps-glsl sh PackDouble2x32 (isa.spirv::sps-f64 sh)
+                               (isa.spirv:spv-op (isa.spirv::sps-m sh) OpCompositeConstruct
+                                                 (isa.spirv::sps-t-v2u32 sh) :new a b)))
+        ((and (consp op) (eq (car op) :f64-to-lo))
+         `(isa.spirv:spv-op (isa.spirv::sps-m sh) OpCompositeExtract (isa.spirv::sps-t-u32 sh) :new
+                            (isa.spirv::sps-glsl sh UnpackDouble2x32 (isa.spirv::sps-t-v2u32 sh) a) 0))
+        ((and (consp op) (eq (car op) :f64-to-hi))
+         `(isa.spirv:spv-op (isa.spirv::sps-m sh) OpCompositeExtract (isa.spirv::sps-t-u32 sh) :new
+                            (isa.spirv::sps-glsl sh UnpackDouble2x32 (isa.spirv::sps-t-v2u32 sh) a) 1))
         ;; a word of a declared array at an index read at run time (gpuxl.lisp's tile): NAME-ARRAY-AT
         ((and (consp op) (eq (car op) :array))
          (let ((k (position (second op) *gpuxl-arrays* :key #'car)))

@@ -498,6 +498,7 @@ set(sm53spv_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_SM53_GM20B} ${XSPE_
 xspe_eval_test(isel_sm53spv ${sm53spv_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53spv.lisp)
 xspe_ctil_opts(TESTS isel_sm53spv OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm53spv PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_eval_test(isel_sm53spv_f64 ${sm53spv_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53spvf64.lisp)
 xspe_eval_test(isel_spvxl_modes ${sm53spv_lisp} ${CMAKE_CURRENT_LIST_DIR}/spvxlmodes.lisp)
 # the generated run-time translator (src/isel/spvxl.lisp, its control flow spvxlf.lisp) on SM53 (sm53xl.lisp):
 # straight code, branches that diverge, loops, BRX, calls and the fallback; lowered to C, its modules'

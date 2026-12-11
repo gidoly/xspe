@@ -212,11 +212,15 @@
        :guard (test result)  taken instead of EXPR when TEST holds
      A float result gets the output handling: undefined if infinite or NaN
      and either sign for a zero (:fast), denormals maybe flushed (FFTZ)."
+    ;; Note: SPV_KHR_float_controls execution modes in shade.lisp target 32-bit floats
+    ;; (DenormFlushToZero 32 / DenormPreserve 32); non-32-bit widths do not flush under :flush.
     (let* ((denorm (getf *spv-fenv* :denorm))
+           (in-denorm (if (and (eq denorm :flush) (/= w 32)) :preserve denorm))
            (nan (getf *spv-fenv* :nan))
            (f (spv-fmt w))
            (kind (getf options :result :float))
            (rw (cond ((eq kind :bool) 1) ((getf options :rw)) (t w)))
+           (out-denorm (if (and (eq denorm :flush) (/= rw 32)) :preserve denorm))
            (rf (if (member kind '(:bool :int)) nil (spv-fmt rw)))
            (core (cond ((getf options :ulp) `(spv-ulp ,rw ,(getf options :ulp) ,expr))
                        ((getf options :inexact) `(spv-inexact ,rw ,expr))
@@ -226,7 +230,7 @@
            ;; infinite or NaN result undefined, a zero of either sign
            (out (if (null rf)
                     core
-                    (let* ((o (ecase denorm
+                    (let* ((o (ecase out-denorm
                                 (:preserve r)
                                 (:flush `(fftz ,rf ,r))
                                 (:any `(spv-either ,r (fftz ,rf ,r)))))
@@ -246,7 +250,7 @@
                           (undefined ,rw)
                           ,body)
                      body))
-           (body (ecase denorm
+           (body (ecase in-denorm
                    (:preserve body)
                    (:flush `(let ,(mapcar (lambda (v)
                                             `(,v ,(if (eq (getf options :daz t) :any)

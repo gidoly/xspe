@@ -120,8 +120,9 @@
 ;;    a directed sum of singles is spelled as Fast2Sum's step (*PROVE-FDIR32*,
 ;;    src/isel/fexact.lisp's argument), as the plan gives it. Then the
 ;;    encodings with no plan, by host. MUFU has no plan under :exact (no
-;;    SPIR-V bound is as tight as its own), FFMA none in a directed rounding
-;;    (step 9's Q3), the doubles none (the scalar host has no f64).
+;;    SPIR-V bound is as tight as its own), FFMA and DFMA none under :exact
+;;    with no OpFmaKHR (step 9's Q3), while F64 arithmetic/min-max/compares
+;;    lower via PackDouble2x32/UnpackDouble2x32.
 (defparameter *float-names*
   '(isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fadd-i isa.sm53::fadd32i
     isa.sm53::fmul-r isa.sm53::fmul32i isa.sm53::ffma-r isa.sm53::fmnmx-r
