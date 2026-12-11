@@ -72,6 +72,43 @@
       (inf-flushed (f x) (finf-p f (fdaz f x)) (finf-p f x))
       ;; Log2's log(1.0) = +0 [GLSL450R17]: core's FLOG2 of 1.0 is +0
       (log2-one (x) (if (= (feq :f32 x (fconst :f32 1.0)) 1) 0 (flog2 :f32 x)) (flog2 :f32 x))
+      ;; Under :flush, the special-value guard results are Inf, NaN or 0 (never subnormal), so fftz is identity
+      (fdiv-zero-fftz (a b)
+       (if (fzero-p :f32 (fdaz :f32 b))
+           (fdiv :f32 :rne (fdaz :f32 a) (fdaz :f32 b))
+           (fftz :f32 (fdiv :f32 :rne (fdaz :f32 a) (fdaz :f32 b))))
+       (fftz :f32 (fdiv :f32 :rne (fdaz :f32 a) (fdaz :f32 b))))
+      (rsqrt-guard-fftz (x)
+       (if (or (fzero-p :f32 (fdaz :f32 x)) (= (fsign :f32 (fdaz :f32 x)) 1))
+           (fdiv :f32 :rne (fconst :f32 1.0) (fsqrt :f32 :rne (fdaz :f32 x)))
+           (fftz :f32 (fdiv :f32 :rne (fconst :f32 1.0) (fsqrt :f32 :rne (fdaz :f32 x)))))
+       (fftz :f32 (fdiv :f32 :rne (fconst :f32 1.0) (fsqrt :f32 :rne (fdaz :f32 x)))))
+      (square-root-fftz (x)
+       (if (and (= (fsign :f32 (fdaz :f32 x)) 1) (not (fzero-p :f32 (fdaz :f32 x))))
+           (fdefault-nan :f32)
+           (fftz :f32 (fsqrt :f32 :rne (fdaz :f32 x))))
+       (fftz :f32 (fsqrt :f32 :rne (fdaz :f32 x))))
+      (exp2-inf-fftz (x)
+       (if (finf-p :f32 x)
+           (fexp2 :f32 (fdaz :f32 x))
+           (fftz :f32 (fexp2 :f32 (fdaz :f32 x))))
+       (fftz :f32 (fexp2 :f32 (fdaz :f32 x))))
+      (log2-guard-fftz (x)
+       (if (or (fzero-p :f32 (fdaz :f32 x)) (= (fsign :f32 (fdaz :f32 x)) 1) (finf-p :f32 x)
+               (= (feq :f32 (fdaz :f32 x) (fconst :f32 1.0)) 1))
+           (flog2 :f32 (fdaz :f32 x))
+           (fftz :f32 (flog2 :f32 (fdaz :f32 x))))
+       (fftz :f32 (flog2 :f32 (fdaz :f32 x))))
+      (sin-inf-fftz (x)
+       (if (finf-p :f32 x)
+           (fsin :f32 (fdaz :f32 x))
+           (fftz :f32 (fsin :f32 (fdaz :f32 x))))
+       (fftz :f32 (fsin :f32 (fdaz :f32 x))))
+      (cos-inf-fftz (x)
+       (if (finf-p :f32 x)
+           (fcos :f32 (fdaz :f32 x))
+           (fftz :f32 (fcos :f32 (fdaz :f32 x))))
+       (fftz :f32 (fcos :f32 (fdaz :f32 x))))
       ;; OpConvertFToU / OpConvertFToS: collapse outer Inf/NaN guard and inner integer-bounds check
       ;; into one range guard matching the IEEE binary32 truncation domain (-1 < x < 2^32, -2^31 <= x < 2^31)
       (fcvt-u32-guard (v x)
@@ -280,14 +317,27 @@
   (defun spv-daz-bind-target (tile p k target)
     "Reject raw subnormal-capable targets on parameters marked :daz-inputs so
      the cover inserts an explicit flush before Trunc/Floor/Ceil/RoundEven,
-     and reject OpConvertUToF targets not provably in [0, 2^32)."
+     reject OpConvertUToF targets not provably in [0, 2^32), and reject
+     potentially negative operands on unsigned shift counts, bitfield
+     offsets/counts, and OpUMulExtended inputs."
     (declare (ignore k))
-    (cond ((and (member p (getf tile :daz-inputs)) (not (spv-daz-flushed-p target)))
-           :reject)
-          ((and (equal (getf tile :op) "OpConvertUToF")
-                (not (let ((w (gpu-scalar-width target))) (and w (<= w 32)))))
-           :reject)
-          (t target)))
+    (let ((op (getf tile :op)))
+      (cond ((and (member p (getf tile :daz-inputs)) (not (spv-daz-flushed-p target)))
+             :reject)
+            ((and (equal op "OpConvertUToF")
+                  (not (let ((w (gpu-scalar-width target))) (and w (<= w 32)))))
+             :reject)
+            ((or (equal op '(:mulhi "OpUMulExtended"))
+                 (and (member op '("OpShiftLeftLogical" "OpShiftRightLogical" "OpShiftRightArithmetic")
+                              :test #'equal)
+                      (eq p (second (getf tile :params))))
+                 (and (member op '("OpBitFieldInsert" "OpBitFieldUExtract" "OpBitFieldSExtract")
+                              :test #'equal)
+                      (member p (cddr (getf tile :params)))))
+             (multiple-value-bind (lo hi) (const-range target)
+               (declare (ignore hi))
+               (if (and lo (>= lo 0)) target :reject)))
+            (t target))))
 
   (defun spv-float-host (fenv)
     "the host table of the float tiles under the float environment FENV"
@@ -312,9 +362,11 @@
                                    ;; cover cleanly through tile-defined-body's outer undefined guard.
                                    (when (and params (string= (car o) "OpBitFieldSExtract"))
                                      (destructuring-bind (base offset count) params
-                                       (setq body `(if (or (= ,count 0) (> (+ ,offset ,count) 32))
+                                       (setq body `(if (> (+ ,offset ,count) 32)
                                                        (undefined 32)
-                                                       (wrap 32 (sext ,count (bit-field ,base ,offset ,count)))))))
+                                                       (if (= ,count 0)
+                                                           0
+                                                           (wrap 32 (sext ,count (bit-field ,base ,offset ,count))))))))
                                    (and params (list :op (car o) :rkind :u32 :params params
                                                      :okinds (mapcar (constantly :u32) params) :body body
                                                      :lanes 1))))
@@ -327,7 +379,17 @@
                              (spv-tile "OpLogicalNot" :bool '(:bool) :ops nil :lanes 1)
                              (spv-tile "OpLogicalAnd" :bool '(:bool :bool) :ops nil :lanes 1)
                              (spv-tile "OpLogicalOr" :bool '(:bool :bool) :ops nil :lanes 1)
-                             (spv-tile "OpLogicalNotEqual" :bool '(:bool :bool) :ops nil :lanes 1)))))))
+                             (spv-tile "OpLogicalNotEqual" :bool '(:bool :bool) :ops nil :lanes 1))
+                       (mapcar (lambda (op) (spv-tile op :u32 '(:u32 :u32) :lanes 1))
+                               '((glsl "UMin") (glsl "UMax") (glsl "SMin") (glsl "SMax")))
+                       (mapcar (lambda (op) (spv-tile op :u32 '(:u32) :lanes 1))
+                               '((glsl "SAbs") (glsl "FindILsb") (glsl "FindUMsb") (glsl "FindSMsb")))
+                       (list (list :op '(:mulhi "OpUMulExtended") :rkind :u32
+                                   :params '(a b) :okinds '(:u32 :u32)
+                                   :body '(bit-field (* a b) 32 32) :lanes 1)
+                             (list :op '(:mulhi "OpSMulExtended") :rkind :u32
+                                   :params '(a b) :okinds '(:u32 :u32)
+                                   :body '(bit-field (* (sext 32 a) (sext 32 b)) 32 32) :lanes 1)))))))
 
   (defvar *spv-scalar-float-tiles* nil "((fenv . tiles) ...)")
 
@@ -358,7 +420,14 @@
                               (mapcar (lambda (op) (spv-tile op :f32 '(:u32) :fenv fenv :lanes 1 :ops '(isa.spirv::i32)))
                                       '("OpConvertSToF" "OpConvertUToF"))
                               (list (spv-tile "OpSelect" :f32 '(:bool :f32 :f32) :fenv fenv :lanes 1)
-                                    (spv-scalar-bitcast-tile))))))
+                                    (spv-scalar-bitcast-tile)
+                                    (list :op '(:half-to-f32) :rkind :f32 :params '(u) :okinds '(:u32)
+                                          :body '(fcvt :f32 :f16 :rne (bit-field u 0 16)) :lanes 1)
+                                    (list :op '(:f32-to-half) :rkind :u32 :params '(x) :okinds '(:f32)
+                                          :body (if (eq (getf fenv :denorm) :flush)
+                                                    '(fcvt :f16 :f32 :rne (fdaz :f32 x))
+                                                    '(fcvt :f16 :f32 :rne x))
+                                          :lanes 1))))))
           (push (cons fenv tiles) *spv-scalar-float-tiles*)
           tiles)))
 
@@ -379,6 +448,14 @@
      (:window op...) the sum of its operations' on uint"
     (let ((f (find-symbol "SPV-OP-COST-UNITS" :isa.spirv)))
       (cond ((not (and f (fboundp f))) 1)
+            ((and (consp op) (eq (car op) :mulhi))
+             (+ (or (funcall f (second op) 'isa.spirv::i32) 1)
+                (or (funcall f "OpCompositeExtract" 'isa.spirv::i32) 1)))
+            ((and (consp op) (eq (car op) :half-to-f32))
+             (+ (or (funcall f '(glsl "UnpackHalf2x16") 'isa.spirv::v2f32) 1)
+                (or (funcall f "OpCompositeExtract" 'isa.spirv::f32) 1)))
+            ((and (consp op) (eq (car op) :f32-to-half))
+             (or (funcall f '(glsl "PackHalf2x16") 'isa.spirv::i32) 1))
             ((and (consp op) (eq (car op) :window))
              (reduce #'+ (mapcar (lambda (o) (or (funcall f o 'isa.spirv::i32) 1000000)) (cdr op))))
             ;; a texture tile: one component of its operation's vec4, which the translator writes once
@@ -515,6 +592,38 @@
   ;; FLOAT-RELAX, FLOAT-RELAXATIONS, FNAN-BITS-P and *FLOAT-RELAX-FFMA* live in
   ;; host-gpu.lisp so every GPU host (SPIR-V, DXIL) shares them.
 
+  (defun spv-flush-fapprox-alternatives (expr)
+    "Under :any-nan + :flush, MUFU hardware flushes denormal operands and results
+     to zero (matching Spir-V DenormFlushToZero)."
+    (labels ((daz-wrap (x)
+               (cond ((integerp x) x)
+                     ((and (consp x) (eq (car x) 'wrap) (eql (second x) 31) (= (length x) 3))
+                      `(fdaz :f32 (fftz :f32 (wrap 31 ,(daz-wrap (third x))))))
+                     ((and (consp x) (eq (car x) 'logxor) (= (length x) 3) (eql (third x) #x80000000))
+                      `(fdaz :f32 (fftz :f32 (logxor ,(daz-wrap (second x)) #x80000000))))
+                     (t `(fdaz :f32 ,x))))
+             (flush-op (x)
+               (cond ((atom x) x)
+                     ((and (member (car x) '(fcos fsin fexp2 flog2)) (eq (second x) :f32) (= (length x) 3))
+                      `(,(car x) :f32 ,(daz-wrap (third x))))
+                     ((and (eq (car x) 'fsqrt) (eq (second x) :f32) (= (length x) 4))
+                      `(fsqrt :f32 ,(third x) ,(daz-wrap (fourth x))))
+                     ((and (eq (car x) 'fdiv) (eq (second x) :f32) (= (length x) 5))
+                      (let ((a (fourth x)) (b (fifth x)))
+                        (if (and (consp b) (eq (car b) 'fsqrt) (eq (second b) :f32))
+                            `(fdiv :f32 ,(third x) ,(float-literals a) ,(flush-op b))
+                            `(fdiv :f32 ,(third x) ,(daz-wrap a) ,(daz-wrap b)))))
+                     (t x)))
+             (rewrite (x)
+               (cond ((or (atom x) (eq (car x) 'quote)) x)
+                     ((and (eq (car x) 'fapprox) (= (length x) 5) (eq (second x) :f32))
+                      (let* ((op (fifth x)) (fo (flush-op op)))
+                        (if (equal fo op) x `(fftz :f32 ,fo))))
+                     (t (cons (rewrite (car x)) (mapcar #'rewrite (cdr x)))))))
+      (when (mentions-p expr '(fapprox))
+        (let ((r (float-literals (float-relax (rewrite expr)))))
+          (unless (equal r expr) (list r))))))
+
   (defun spv-scalar-any-nan-alternatives (expr kind)
     "GPU-SCALAR-ALTERNATIVES and the :any-nan policy's FLOAT-RELAXATIONS, an
      FFMA as the rounded product, then the rounded sum (no OpFmaKHR)"
@@ -524,6 +633,19 @@
   (defun spv-scalar-any-nan-fused-alternatives (expr kind)
     "SPV-SCALAR-ANY-NAN-ALTERNATIVES on a fused host: an FFMA is OpFmaKHR's"
     (append (float-relaxations expr) (gpu-scalar-alternatives expr kind)))
+
+  (defun spv-scalar-any-nan-flush-alternatives (expr kind)
+    "SPV-SCALAR-ANY-NAN-ALTERNATIVES under :denorm :flush."
+    (let ((*float-relax-ffma* t))
+      (append (spv-flush-fapprox-alternatives expr)
+              (float-relaxations expr)
+              (gpu-scalar-alternatives expr kind))))
+
+  (defun spv-scalar-any-nan-fused-flush-alternatives (expr kind)
+    "SPV-SCALAR-ANY-NAN-FUSED-ALTERNATIVES under :denorm :flush."
+    (append (spv-flush-fapprox-alternatives expr)
+            (float-relaxations expr)
+            (gpu-scalar-alternatives expr kind)))
 
   (defun spv-body-mentions-p (form package names)
     "does FORM, an instruction's body as written (INSN-BODY), name an
@@ -548,6 +670,25 @@
     (spv-body-mentions-p form package '("FADD" "FSUB" "FMUL" "FFMA" "FDIV" "FSQRT" "FAPPROX" "FCVT" "INT-TO-F"
                                         "FCVT-TO-INT" "FROUND-INT" "FLT" "FLE" "FEQ" "FUNORD" "FMIN" "FMAX")))
 
+  (defun spv-preserve-combine-ok-p (diff base-effects single-effects)
+    "On :denorm :preserve hosts, skip expensive multi-modifier combinations that emulate
+     denorm flush alongside input-A modifiers (neg-a, abs-a), saturation, or 3+
+     modifiers (handled natively on :flush hosts, keeping single-input pairs like
+     (neg-b ftz) and (ftz int-rnd))."
+    (let ((base-flush (mentions-p base-effects '(fdaz fftz))))
+      (if (and (not base-flush)
+               (some (lambda (a)
+                       (let ((e (cdr (assoc a single-effects :test #'equal))))
+                         (and e (mentions-p e '(fdaz fftz)))))
+                     diff))
+          (and (<= (length diff) 2)
+               (not (some (lambda (a)
+                            (let ((e (cdr (assoc a single-effects :test #'equal))))
+                              (or (and e (mentions-p e '(fsat)))
+                                  (member (symbol-name (car a)) '("NEG-A" "ABS-A") :test #'string=))))
+                          diff)))
+          t)))
+
   (defun spv-scalar-host (&optional fenv (policy :exact))
     "the host table of the SPIR-V view (header): the scalar integer tiles,
      and with the float environment FENV the scalar float tiles, under the
@@ -560,7 +701,12 @@
           :leaf-p #'gpu-scalar-leaf-p :cost #'spv-scalar-tile-cost :operand #'gpu-operand-value
           :bind-target #'spv-daz-bind-target
           :write-kind #'gpu-scalar-write-kind
+          :combine-ok (and fenv (eq (getf fenv :denorm) :preserve) #'spv-preserve-combine-ok-p)
           :alternatives (cond ((not (eq policy :any-nan)) #'gpu-scalar-alternatives)
+                              ((and (eq (getf fenv :denorm) :flush) (getf fenv :fma))
+                               #'spv-scalar-any-nan-fused-flush-alternatives)
+                              ((eq (getf fenv :denorm) :flush)
+                               #'spv-scalar-any-nan-flush-alternatives)
                               ((getf fenv :fma) #'spv-scalar-any-nan-fused-alternatives)
                               (t #'spv-scalar-any-nan-alternatives))
           :emitter #'spv-emit-step
@@ -576,8 +722,8 @@
 
   (define-isel-host :spv-scalar
     :tiles spv-scalar-mem-tiles :leaf-p gpu-scalar-leaf-p :cost spv-scalar-tile-cost
-    :operand gpu-operand-value :write-kind gpu-scalar-write-kind :alternatives gpu-scalar-alternatives
-    :emitter spv-emit-step
+    :operand gpu-operand-value :bind-target spv-daz-bind-target :write-kind gpu-scalar-write-kind
+    :alternatives gpu-scalar-alternatives :emitter spv-emit-step
     :memory (:order :le :read le-mem :write le-store :address-width 32))
 
   ;; the float hosts of the run-time translator (spvxl.lisp): each module

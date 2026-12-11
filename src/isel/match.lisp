@@ -388,8 +388,9 @@
           ((and (member (car x) '(wrap)) (integerp (second x))) (second x))
           ((and (eq (car x) 'ldb) (consp (second x)) (integerp (second (second x)))) (second (second x)))
           ((member (car x) '(b2i bit-at carry-out borrow-out add-overflow sub-overflow even-parity)) 1)
-          ;; a bit field is as wide as it says; a float's sign and a float comparison are one bit
-          ((and (eq (car x) 'bit-field) (integerp (fourth x))) (fourth x))
+          ;; a bit field is as wide as its width, or at most its source's width
+          ((eq (car x) 'bit-field)
+           (or (and (integerp (fourth x)) (fourth x)) (uwidth (second x))))
           ((and (member (car x) '(fsign flt fle feq funord)) (keywordp (second x))) 1)
           ((and (eq (car x) 'fsat) (= (length x) 2)) 32)
           ((and (member (car x) *sized-forms*) (integerp (second x))) (second x))
@@ -402,8 +403,8 @@
           ;; a float primitive's result is a pattern of its format
           ((and (member (car x) '(fconst fadd fsub fmul fdiv ffma fsqrt fround-int int-to-f fcvt fquiet
                                   fneg fabs fdefault-nan fapprox fmin fmax fexp2 flog2 fsin fcos))
-                (member (second x) '(:f32 :f64)))
-           (if (eq (second x) :f64) 64 32))
+                (member (second x) '(:f16 :f32 :f64)))
+           (ecase (second x) (:f16 16) (:f32 32) (:f64 64)))
           ((and (eq (car x) 'fcvt-to-int) (= (length x) 6)
                 (integerp (fifth x)) (>= (fifth x) 0) (integerp (sixth x)) (>= (sixth x) (fifth x)))
            (max 1 (integer-length (sixth x))))

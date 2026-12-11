@@ -241,9 +241,10 @@
     (destructuring-bind (op kind nargs) key
       (declare (ignore nargs))
       (or (eq kind :f32)
-          ;; a GLSL.std.450 function: the scalar host's are all on floats (an array's word or window access is uints, a query is uints)
-          (and (consp op) (not (member (car op) '(:array :window)))
-               (not (and (eq (car op) :tex) (eq (second op) :query))))
+          ;; Texture tiles (except queries) and float-to-half packs produce float-dependent results;
+          ;; :array, :window, :mulhi, and integer GLSL ops stay host-independent.
+          (and (consp op) (or (eq (car op) :f32-to-half)
+                              (and (eq (car op) :tex) (not (eq (second op) :query)))))
           (and (stringp op) (or (and (> (length op) 3) (string= (subseq op 0 3) "OpF"))
                                 (member op '("OpIsNan" "OpIsInf" "OpBitcast" "OpConvertSToF"
                                              "OpConvertUToF" "OpConvertFToS" "OpConvertFToU")
@@ -255,6 +256,20 @@
       (cond
         ((and (consp op) (eq (car op) :window))
          `(,(gpuxl-sym name "FAIL") x ,+spvxl-why-memory+))
+        ((and (consp op) (eq (car op) :mulhi))
+         `(isa.spirv:spv-op (isa.spirv::sps-m sh) OpCompositeExtract (isa.spirv::sps-t-u32 sh) :new
+                            (isa.spirv:spv-op (isa.spirv::sps-m sh) ,(intern (string-upcase (second op)) :isa.spirv)
+                                              (isa.spirv::sps-u32-pair sh) :new a b)
+                            1))
+        ((and (consp op) (eq (car op) :half-to-f32))
+         `(isa.spirv:spv-op (isa.spirv::sps-m sh) OpCompositeExtract (isa.spirv::sps-t-f32 sh) :new
+                            (isa.spirv::sps-glsl sh UnpackHalf2x16 (isa.spirv::sps-t-v2f32 sh) a)
+                            0))
+        ((and (consp op) (eq (car op) :f32-to-half))
+         `(isa.spirv::sps-glsl sh PackHalf2x16 (isa.spirv::sps-t-u32 sh)
+                               (isa.spirv:spv-op (isa.spirv::sps-m sh) OpCompositeConstruct
+                                                 (isa.spirv::sps-t-v2f32 sh) :new
+                                                 a (isa.spirv::sps-const sh 0 0))))
         ;; a word of a declared array at an index read at run time (gpuxl.lisp's tile): NAME-ARRAY-AT
         ((and (consp op) (eq (car op) :array))
          (let ((k (position (second op) *gpuxl-arrays* :key #'car)))
@@ -266,7 +281,7 @@
            `(,(gpuxl-sym name "TEX") x ,(ecase what (:sample 0) (:fetch 1) (:gather 2) (:query 3))
              ,dim ,mode ,flags ,k
              ,@(subseq '(a b c d e f) 0 nargs) ,@(make-list (- 6 nargs) :initial-element 0))))
-        ((and (eq kind :u32) (member op '("OpConvertSToF" "OpConvertUToF") :test #'string=))
+        ((and (eq kind :u32) (member op '("OpConvertSToF" "OpConvertUToF") :test #'equal))
          `(isa.spirv:spv-op (isa.spirv::sps-m sh) OpBitcast ,(spvxl-type :u32) :new
                             ,(spv-emit-step (list* nil op (subseq '(a b c d e f) 0 nargs))
                                             (lambda (o) (declare (ignore o)) (spvxl-type :f32)))))

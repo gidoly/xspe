@@ -81,6 +81,7 @@
      with writes under a contract is first a variant without any of them,
      under all their contracts (CASE-VARIANTS)"
     (let ((variants nil) (*static-memo* (make-hash-table :test 'eq)) (*uwidth-memo* (make-hash-table :test 'eq))
+          (*const-range-memo* (make-hash-table :test 'equal))
           (*simp-memo* (list nil)) (*simp-lane-leaves* (list nil))
           (*plan-cost-scope* (list (insn-name insn))))
       (dolist (item (funcall front insn) (nreverse variants))

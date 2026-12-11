@@ -272,9 +272,11 @@
 (defmacro bfi-body (base-form packed-form)
   `(let* ((base ,base-form)
           (packed ,packed-form)
-          (offset (bit-field packed 0 8))
-          (width (if (< offset 32) (umin (bit-field packed 8 8) (- 32 offset)) 0))
-          (v (if (and (< offset 32) (/= width 0)) (wrap 32 (dpb (reg gpr ra) (byte width offset) base)) base)))
+          (raw-offset (bit-field packed 0 8))
+          ;; Keep offset in [0, 31] in DPB so target bitfield inserts satisfy offset + count <= 32.
+          (offset (logand raw-offset 31))
+          (width (if (< raw-offset 32) (umin (bit-field packed 8 8) (- 32 offset)) 0))
+          (v (if (and (< raw-offset 32) (/= width 0)) (wrap 32 (dpb (reg gpr ra) (byte width offset) base)) base)))
      (when (= cc 1) (cc-logic v 0))
      (set-reg gpr rd v)))
 
@@ -303,7 +305,7 @@
   `(let* ((v0 (if (= inv 1) (not32 ,b-form) ,b-form))
           (v (if (and (= signed 1) (= (bit-at v0 31) 1)) (not32 v0) v0))
           (index (wrap 32 (- 31 (clz 32 v)))))
-     (set-reg gpr rd (if (and (= sh 1) (/= v 0)) (- 31 index) index))))
+     (set-reg gpr rd (if (and (= sh 1) (/= v 0)) (wrap 32 (- 31 index)) index))))
 
 (defsm53 flo-r (:doc "FLO_R") (flo-body (b-reg)))
 (defsm53 flo-c (:doc "FLO_C") (flo-body (b-cbuf)))
@@ -367,7 +369,7 @@
               (addend (case sel
                         (1 (bit-field c 0 16))
                         (2 (bit-field c 16 16))
-                        (4 (wrap 32 (+ (ash b 16) c)))
+                        (4 (wrap 32 (+ (wrap 32 (ash b 16)) c)))
                         (t c)))
               (s (int-add p addend 0 x cc)))
          (set-reg gpr rd (if (= ,mrg-form 1)

@@ -41,7 +41,7 @@
   (t-void 0 :type u32) (t-fn 0 :type u32) (t-bool 0 :type u32) (t-f32 0 :type u32) (t-i32 0 :type u32)
   (t-u32 0 :type u32) (t-v2f32 0 :type u32) (t-v3f32 0 :type u32) (t-v4f32 0 :type u32)
   (t-v4bool 0 :type u32) (t-v4i32 0 :type u32) (t-v2u32 0 :type u32) (t-v2i32 0 :type u32) (t-v3u32 0 :type u32)
-  (t-v4u32 0 :type u32)
+  (t-v4u32 0 :type u32) (t-u32-pair 0 :type u32)
   (p-priv-v4f32 0 :type u32) (p-priv-v4i32 0 :type u32) (p-priv-i32 0 :type u32) (p-priv-bool 0 :type u32)
   (p-in-v4f32 0 :type u32) (p-out-v4f32 0 :type u32) (p-in-bool 0 :type u32) (p-in-u32 0 :type u32) (p-out-f32 0 :type u32)
   (p-uni-v4f32 0 :type u32) (p-func-v4f32 0 :type u32)
@@ -164,7 +164,7 @@
             (sps-t-v2f32 sh) (spv-op m OpTypeVector :new f32 2) (sps-t-v3f32 sh) (spv-op m OpTypeVector :new f32 3)
             (sps-t-v4f32 sh) v4 (sps-t-v4bool sh) (spv-op m OpTypeVector :new bool 4) (sps-t-v4i32 sh) v4i
             (sps-t-v2u32 sh) (spv-op m OpTypeVector :new u32 2) (sps-t-v2i32 sh) (spv-op m OpTypeVector :new i32 2)
-            (sps-t-v3u32 sh) 0 (sps-t-v4u32 sh) 0
+            (sps-t-v3u32 sh) 0 (sps-t-v4u32 sh) 0 (sps-t-u32-pair sh) 0
             (sps-p-priv-v4f32 sh) (spv-op m OpTypePointer :new 'Private v4)
             (sps-p-priv-v4i32 sh) (spv-op m OpTypePointer :new 'Private v4i)
             (sps-p-priv-i32 sh) (spv-op m OpTypePointer :new 'Private i32)
@@ -431,6 +431,13 @@
   (declare (type spv-shader sh))
   (when (= (sps-t-v4u32 sh) 0) (setf (sps-t-v4u32 sh) (spv-op (sps-m sh) OpTypeVector :new (sps-t-u32 sh) 4)))
   (sps-t-v4u32 sh))
+
+(defun sps-u32-pair (sh)
+  "the struct { u32, u32 } type for OpUMulExtended/OpSMulExtended, declared at first use"
+  (declare (type spv-shader sh))
+  (when (= (sps-t-u32-pair sh) 0)
+    (setf (sps-t-u32-pair sh) (spv-op (sps-m sh) OpTypeStruct :new (sps-t-u32 sh) (sps-t-u32 sh))))
+  (sps-t-u32-pair sh))
 
 (defun sps-harness-at (sh offset)
   "a pointer to vec4 64 g + OFFSET of the harness's storage buffer (g: this invocation)"
