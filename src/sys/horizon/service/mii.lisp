@@ -401,3 +401,145 @@
 (defipc-command "nn::mii::detail::IDatabaseService" 22 "SetInterfaceVersion"
   :args ((version u32))
   (setq *mii-iface-version* version) rc-ok)
+
+;;; ---- promoted mii family commands [UNVERIFIED] --------------------------------------------
+
+(defipc-interface "nn::mii::detail::IImageDatabaseService" :prefix "mii-imgdb" :fallback "stub_ok")
+
+(defipc-command "nn::mii::detail::IDatabaseService" 10 "UpdateLatest1"
+  :args ((in-raw (bytes #x48 8)))
+  :outs ((out-raw (bytes #x44 4)))
+  (sysh-zero-out out-raw 68) rc-ok)
+
+(defipc-command "nn::mii::detail::IDatabaseService" 11 "FindIndex"
+  :args ((in-raw (bytes #x11 1)))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::mii::detail::IDatabaseService" 12 "Move"
+  :args ((in-raw (bytes #x14 4)))
+  rc-ok)
+
+(defipc-command "nn::mii::detail::IDatabaseService" 13 "AddOrReplace"
+  :args ((in-raw (bytes #x44 4)))
+  rc-ok)
+
+(defipc-command "nn::mii::detail::IDatabaseService" 14 "Delete"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::mii::detail::IDatabaseService" 15 "DestroyFile"
+  rc-ok)
+
+(defipc-command "nn::mii::detail::IDatabaseService" 16 "DeleteFile"
+  rc-ok)
+
+(defipc-command "nn::mii::detail::IDatabaseService" 17 "Format"
+  rc-ok)
+
+(defipc-command "nn::mii::detail::IDatabaseService" 18 "Import"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::mii::detail::IDatabaseService" 19 "Export"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::mii::detail::IDatabaseService" 20 "IsBrokenDatabaseWithClearFlag"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 0) rc-ok)
+
+(defipc-command "nn::mii::detail::IDatabaseService" 23 "Convert"
+  :args ((in-raw (bytes #x60 8)))
+  :outs ((out-raw (bytes #x58 8)))
+  (sysh-zero-out out-raw 88) rc-ok)
+
+(defipc-command "nn::mii::detail::IDatabaseService" 24 "ConvertCoreDataToCharInfo"
+  :args ((in-raw (bytes #x30 8)))
+  :outs ((out-raw (bytes #x58 8)))
+  (sysh-zero-out out-raw 88) rc-ok)
+
+(defipc-command "nn::mii::detail::IDatabaseService" 25 "ConvertCharInfoToCoreData"
+  :args ((in-raw (bytes #x58 8)))
+  :outs ((out-raw (bytes #x30 8)))
+  (sysh-zero-out out-raw 48) rc-ok)
+
+(defipc-command "nn::mii::detail::IDatabaseService" 26 "Append"
+  :args ((in-raw (bytes #x58 8)))
+  rc-ok)
+
+(defipc-command "nn::mii::detail::IDatabaseService" 27 "ImportMigrationData"
+  :args ((in-raw (bytes #x44 4)))
+  :buffers ((buf0 #x22))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 0 "Initialize"
+  :args ((in-raw (bytes #x1 1)))
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 1) rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 10 "Reload"
+  rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 11 "GetCount"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 12 "IsEmpty"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 1) rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 13 "IsFull"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 0) rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 14 "GetAttribute"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x3A 2)))
+  (sysh-zero-out out-raw 58) rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 15 "LoadImage"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 16 "AddOrUpdateImage"
+  :args ((in-raw (bytes #x3A 2)))
+  :buffers ((buf0 #x5) (buf1 #x5))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 17 "DeleteImages"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 18 "AddImageForMigration"
+  :args ((in-raw (bytes #x3A 2)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 19 "ClearHeaderForMigration"
+  rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 20 "SaveHeaderForMigration"
+  rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 100 "DeleteFile"
+  rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 101 "DestroyFile"
+  rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 102 "ImportFile"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 103 "ExportFile"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::mii::detail::IImageDatabaseService" 104 "ForceInitialize"
+  :args ((in-raw (bytes #x1 1)))
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 1) rc-ok)

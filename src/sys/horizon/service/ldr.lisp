@@ -428,3 +428,65 @@
     (dotimes (k ro-nrr-max) (unless (= (aref *nrr-map* k) 0) (ro-nrr-drop k)))
     (setq *ro-owner* 0))
   nil)
+
+;;; ---- promoted ldr family commands [UNVERIFIED] --------------------------------------------
+
+(declaim
+  (type (unsigned-byte 64) *ldr-arg-size*)
+  (type (unsigned-byte 8) *ldrpm-verify*)
+)
+
+(defparameter *ldr-arg-size* 0)
+(defparameter *ldrpm-verify* 1)
+
+(defun ldr-extra-reset ()
+  "reset ldr batch HLE state at boot (services-reset, hooks.lisp)"
+  (setq *ldr-arg-size* 0 *ldrpm-verify* 1)
+  nil)
+
+(defipc-command "nn::ldr::detail::IDebugMonitorInterface" 0 "SetProgramArgument2"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5))
+  (setq *ldr-arg-size* (wr32 in-raw)) rc-ok)
+
+(defipc-command "nn::ldr::detail::IDebugMonitorInterface" 1 "FlushArguments2"
+  (setq *ldr-arg-size* 0) rc-ok)
+
+(defipc-command "nn::ldr::detail::IDebugMonitorInterface" 2 "GetProcessModuleInfo"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #xA))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (out-put out-raw 4 0) rc-ok)
+
+(defipc-command "nn::ldr::detail::IProcessManagerInterface" 2 "PinProgram"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 1) rc-ok)
+
+(defipc-command "nn::ldr::detail::IProcessManagerInterface" 3 "UnpinProgram"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::ldr::detail::IProcessManagerInterface" 4 "SetEnabledProgramVerification"
+  :args ((in-raw (bytes #x1 1)))
+  (setq *ldrpm-verify* (if (/= (wr8 in-raw) 0) 1 0)) rc-ok)
+
+(defipc-command "nn::ldr::detail::IShellInterface" 0 "SetProgramArgument"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5))
+  (setq *ldr-arg-size* (wr32 in-raw)) rc-ok)
+
+(defipc-command "nn::ldr::detail::IShellInterface" 1 "FlushArguments"
+  (setq *ldr-arg-size* 0) rc-ok)
+
+(defipc-command "nn::ldr::detail::IProcessManagerInterface" 0 "CreateProcess"
+  :args ((in-raw (bytes #x10 8)))
+  :handles ((handle0 copy))
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::ldr::detail::IProcessManagerInterface" 1 "GetProgramInfo"
+  :args ((in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x1A))
+  (sysmisc-zero-buf buf0 buf0-size)
+  rc-ok)

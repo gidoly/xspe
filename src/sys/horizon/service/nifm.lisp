@@ -328,3 +328,285 @@
                         " bytes, under the 4 of an empty list: the list is 0 bytes"))
              (progn (ww32 data #xFFFFFFFF) (setq size 4)))
          rc-ok))
+
+;;; ---- promoted nifm family commands [UNVERIFIED] --------------------------------------------
+
+(declaim
+  (type (unsigned-byte 32) *sh-nifm-emu-def* *sh-nifm-emu-prof* *sh-nifm-net-type*)
+  (type (unsigned-byte 8) *sh-nifm-req-prio* *sh-nifm-sleep*)
+)
+
+(defparameter *sh-nifm-emu-def* 0)
+(defparameter *sh-nifm-emu-prof* 0)
+(defparameter *sh-nifm-net-type* 0)
+(defparameter *sh-nifm-req-prio* 0)
+(defparameter *sh-nifm-sleep* 0)
+
+(defun nifm-extra-reset ()
+  "reset nifm batch HLE state at boot (services-reset, hooks.lisp)"
+  (setq *sh-nifm-emu-def* 0 *sh-nifm-emu-prof* 0 *sh-nifm-net-type* 0 *sh-nifm-req-prio* 0 *sh-nifm-sleep* 0)
+  nil)
+
+(defipc-interface "nn::nifm::detail::INetworkProfile" :prefix "nifm-prof" :fallback "stub_ok")
+
+(defipc-command "nn::nifm::detail::IGeneralService" 6 "EnumerateNetworkInterfaces"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #xA))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 7 "EnumerateNetworkProfiles"
+  :args ((in-raw (bytes #x1 1)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 8 "GetNetworkProfile"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x1A))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 9 "SetNetworkProfile"
+  :buffers ((buf0 #x19 u8 #x301))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 10 "RemoveNetworkProfile"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 11 "GetScanDataOld"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 13 "GetCurrentAccessPointOld"
+  :buffers ((buf0 #x1A))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 14 "CreateTemporaryNetworkProfile"
+  :buffers ((buf0 #x19 u8 #x301))
+  :outs ((out-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::nifm::detail::INetworkProfile"))
+  (sysh-zero-out out-raw 16) (sysmisc-give out-obj0 "nn::nifm::detail::INetworkProfile"))
+
+(defipc-command "nn::nifm::detail::IGeneralService" 23 "PutToSleep"
+  (setq *sh-nifm-sleep* 1) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 24 "WakeUp"
+  (setq *sh-nifm-sleep* 0) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 25 "GetSsidListVersion"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 26 "SetExclusiveClient"
+  :buffers ((buf0 #x19 u8 #x301))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 27 "GetDefaultIpSetting"
+  :buffers ((buf0 #x1A))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 28 "SetDefaultIpSetting"
+  :buffers ((buf0 #x19 u8 #x301))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 29 "SetWirelessCommunicationEnabledForTest"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 30 "SetEthernetCommunicationEnabledForTest"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 31 "GetTelemetorySystemEventReadableHandle"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::nifm::detail::IGeneralService" 32 "GetTelemetryInfo"
+  :buffers ((buf0 #x16))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 35 "GetScanData"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 36 "GetCurrentAccessPoint"
+  :buffers ((buf0 #x1A))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 37 "Shutdown"
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 38 "GetAllowedChannels"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 39 "NotifyApplicationSuspended"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 40 "SetAcceptableNetworkTypeFlag"
+  :args ((in-raw (bytes #x4 4)))
+  (setq *sh-nifm-net-type* (wr32 in-raw)) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 41 "GetAcceptableNetworkTypeFlag"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *sh-nifm-net-type*) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 42 "NotifyConnectionStateChanged"
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 43 "SetWowlDelayedWakeTime"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 44 "IsWiredConnectionAvailable"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 (if (nifm-online-p) 1 0)) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 45 "IsNetworkEmulationFeatureEnabled"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 0) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 46 "SelectActiveNetworkEmulationProfileIdForDebug"
+  :args ((in-raw (bytes #x4 4)))
+  (setq *sh-nifm-emu-prof* (wr32 in-raw)) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 47 "GetScanData_47"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 48 "ResetActiveNetworkEmulationProfileId"
+  (setq *sh-nifm-emu-prof* 0) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 49 "GetActiveNetworkEmulationProfileId"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *sh-nifm-emu-prof*) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 50 "IsRewriteFeatureEnabled"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 0) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 51 "CreateRewriteRule"
+  :args ((in-raw (bytes #x1 1)))
+  :buffers ((buf0 #x15))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 52 "DestroyRewriteRule"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 53 "IsActiveNetworkEmulationProfileIdSelected"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 (if (/= *sh-nifm-emu-prof* 0) 1 0)) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 54 "SelectDefaultNetworkEmulationProfileId"
+  :args ((in-raw (bytes #x4 4)))
+  (setq *sh-nifm-emu-def* (wr32 in-raw)) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 55 "GetDefaultNetworkEmulationProfileId"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *sh-nifm-emu-def*) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 56 "GetNetworkEmulationProfile"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x32))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::nifm::detail::IGeneralService" 57 "SetWowlTcpKeepAliveTimeout"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::INetworkProfile" 0 "Update"
+  :buffers ((buf0 #x19 u8 #x301))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::nifm::detail::INetworkProfile" 1 "PersistOld"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::nifm::detail::INetworkProfile" 2 "Persist"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 8 "SetPriority"
+  :args ((in-raw (bytes #x1 1)))
+  (setq *sh-nifm-req-prio* (wr8 in-raw)) rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 9 "SetNetworkProfileId"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 10 "SetRejectable"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 12 "SetPersistent"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 13 "SetInstant"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 14 "SetSustainable"
+  :args ((in-raw (bytes #x2 2)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 15 "SetRawPriority"
+  :args ((in-raw (bytes #x1 1)))
+  (setq *sh-nifm-req-prio* (wr8 in-raw)) rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 16 "SetGreedy"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 17 "SetSharable"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 18 "SetRequirementByRevision"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 19 "GetRequirement"
+  :outs ((out-raw (bytes #x24 4)))
+  (sysh-zero-out out-raw 36) rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 20 "GetRevision"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 22 "GetAdditionalInfo"
+  :buffers ((buf0 #x16))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 23 "SetKeptInSleep"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 24 "RegisterSocketDescriptor"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 25 "UnregisterSocketDescriptor"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::nifm::detail::IRequest" 26 "GetNetworkAccessStatus"
+  :buffers ((buf0 #x1A))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::nifm::detail::IScanRequest" 4 "SetChannels"
+  :buffers ((buf0 #x9))
+  rc-ok)

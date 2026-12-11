@@ -633,3 +633,138 @@
           ((or (> (- tb ta) (floor #x7FFFFFFFFFFFFFFF +time-ns+)) (< (- tb ta) (- (floor #x7FFFFFFFFFFFFFFF +time-ns+))))
            rc-time-overflowed)
           (t (setq span (* (- tb ta) +time-ns+)) rc-ok))))
+
+;;; ---- promoted time family commands [UNVERIFIED] --------------------------------------------
+
+(declaim
+  (type (unsigned-byte 8) *timeal-enabled*)
+)
+
+(defparameter *timeal-enabled* 0)
+
+(defun time-extra-reset ()
+  "reset time batch HLE state at boot (services-reset, hooks.lisp)"
+  (setq *timeal-enabled* 0)
+  nil)
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 0 "GetStaticServiceAsUser"
+  :out-objects ((out-obj0 "nn::timesrv::detail::service::IStaticService"))
+  (sysmisc-give out-obj0 "nn::timesrv::detail::service::IStaticService" +time-u+))
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 5 "GetStaticServiceAsAdmin"
+  :out-objects ((out-obj0 "nn::timesrv::detail::service::IStaticService"))
+  (sysmisc-give out-obj0 "nn::timesrv::detail::service::IStaticService"))
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 6 "GetStaticServiceAsRepair"
+  :out-objects ((out-obj0 "nn::timesrv::detail::service::IStaticService"))
+  (sysmisc-give out-obj0 "nn::timesrv::detail::service::IStaticService"))
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 9 "GetStaticServiceAsServiceManager"
+  :out-objects ((out-obj0 "nn::timesrv::detail::service::IStaticService"))
+  (sysmisc-give out-obj0 "nn::timesrv::detail::service::IStaticService"))
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 20 "GetStandardSteadyClockCurrentTimePoint"
+  :outs ((out-raw (bytes #x18 8)))
+  (time-put-point out-raw (time-steady)) rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 50 "GetStandardLocalClockOperationEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 51 "GetStandardNetworkClockOperationEventForServiceManager"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 52 "GetEphemeralNetworkClockOperationEventForServiceManager"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 60 "GetStandardUserSystemClockAutomaticCorrectionUpdatedEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 100 "SetStandardSteadyClockBaseTime"
+  :args ((in-raw (bytes #x8 8)))
+  (time-write self))
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 200 "GetClosestAlarmUpdatedEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 201 "CheckAndSignalAlarms"
+  rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 202 "GetClosestAlarmInfo"
+  :outs ((out-raw (bytes #x20 8)))
+  (dotimes (i 4) (out-put (+ out-raw (* 8 i)) 8 0)) rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::IAlarmService" 0 "CreateWakeupAlarm"
+  :out-objects ((out-obj0 "nn::timesrv::detail::service::ISteadyClockAlarm"))
+  (sysmisc-give out-obj0 "nn::timesrv::detail::service::ISteadyClockAlarm"))
+
+(defipc-command "nn::timesrv::detail::service::IAlarmService" 1 "CreateBackgroundTaskAlarm"
+  :out-objects ((out-obj0 "nn::timesrv::detail::service::ISteadyClockAlarm"))
+  (sysmisc-give out-obj0 "nn::timesrv::detail::service::ISteadyClockAlarm"))
+
+(defipc-command "nn::timesrv::detail::service::ISteadyClockAlarm" 0 "GetAlarmEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::timesrv::detail::service::ISteadyClockAlarm" 1 "Enable"
+  :args ((in-raw (bytes #x8 8)))
+  (setq *timeal-enabled* 1) rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::ISteadyClockAlarm" 2 "Disable"
+  (setq *timeal-enabled* 0) rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::ISteadyClockAlarm" 3 "IsEnabled"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *timeal-enabled*) rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::IPowerStateRequestHandler" 0 "GetPowerStateRequestEventReadableHandle"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::timesrv::detail::service::IPowerStateRequestHandler" 1 "GetAndClearPowerStateRequest"
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 0) rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::ISteadyClockAlarm" 10 "CreateWakeLock"
+  :out-objects ((out-obj0 "nn::psc::sf::IPmStateLock"))
+  (sysmisc-give out-obj0 "nn::psc::sf::IPmStateLock"))
+
+(defipc-command "nn::timesrv::detail::service::ISteadyClockAlarm" 11 "DestroyWakeLock"
+  rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 10 "SetupStandardSteadyClockCore"
+  :args ((in-raw (bytes #x30 8)))
+  rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 11 "SetupStandardLocalSystemClockCore"
+  :args ((in-raw (bytes #x28 8)))
+  rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 12 "SetupStandardNetworkSystemClockCore"
+  :args ((in-raw (bytes #x28 8)))
+  rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 13 "SetupStandardUserSystemClockCore"
+  :args ((in-raw (bytes #x20 8)))
+  rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 14 "SetupTimeZoneServiceCore"
+  :args ((in-raw (bytes #x50 8)))
+  :buffers ((buf0 #x21))
+  rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 15 "SetupEphemeralNetworkSystemClockCore"
+  rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::ITimeZoneService" 7 "SetDeviceLocationNameWithTimeZoneRule"
+  :args ((in-raw (bytes #x24 4)))
+  :buffers ((buf0 #x21))
+  rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::ITimeZoneService" 8 "ParseTimeZoneBinary"
+  :buffers ((buf0 #x16) (buf1 #x21))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)

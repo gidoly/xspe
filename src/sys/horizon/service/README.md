@@ -43,9 +43,93 @@ ScarletNX's (`src/nx/hle/services/`, [SCARLETNX]).
 | `ngc.lisp` | `ngc:u` and `ngct:u` with no word list: version 1, nothing found, the text given back |
 | `ldr.lisp` | `ldr:ro`, `ro:1`: the process's session (RegisterProcessHandle, one at a time); the NRRs (64), each a code view of the program's pages (kernel/codemem.lisp), checked as Horizon checks them (magic, size, the certification's program id mask and pattern where the machine knows its layout, the program id, the kind, the hash list) but for the signatures; the NROs (64), the NRO and its BSS code views at the lowest free address with a guard page on either side, the image's header checked, its SHA-256 (lib's) in a registered NRR, its module id not loaded, then text RX, read-only data R, data and BSS RW, and a row of the module table ("nro") for the traces; the unloads, the code gone for the recompiler (OS-CODE-GONE); the session's close unloads all; ro's results |
 | `ssl.lisp` | `ssl`, `ssl:s`: contexts (`CrlImportDateCheck`, up to 32 contexts, 8 connections per context, `ImportServerPki`, `ImportClientPki`, `RegisterInternalPki`), built-in CA terminator (`GetCertificateBufSize` 0x18 bytes, `GetCertificates`), connections (`SetSocketDescriptor` on connected `bsd` sockets, host name, verify/IO/cache/renegotiation/connection options, ALPN validation, `Pending` / `Poll`, `GetCipherInfo`, tracked `SetInterfaceVersion` / empty `FlushSessionCache` (`UNVERIFIED`), and `NetworkDown` on TLS I/O until resolute grows a TLS backend) |
-| `sysmisc.lisp` | Batch E and Batch F promoted system services (`audctl`, `aud:a`/`aud:d`, `audrec:u`, `IAudioSnoopManager`, `bsdcfg`, `ectx:r`/`ectx:w`, `arp:r`/`arp:w`, `dauth:0`, `npns:u`/`npns:s`, `mnpp:app`, `srepo`, `news`, `notif:a`/`notif:s`, `ovln:snd`/`ovln:rcv`, `time:m`/`time:al`/`time:p`, `ldr:pm`/`ldr:dmnt`/`ldr:shel`, `bt`, `cec`, `capmtp`, `es`, `apm:sys`, `clkrst:a`, `fatal:p`, `i2c`, `idle:sys`, `ins:r`/`ins:s`, `irs:sys`, `jit:u`, `ldn:m`/`ldn:s`, `pcv`, `psc:c`/`psc:l`, `ro:dmnt`, `dns:priv`, `chat:wu`, `UNVERIFIED`) |
-| `sysbatch_g.lisp` | Batch G promoted system services completing 39 stub families (`profiler`, `tcap`, `pcm`, `htc:tenv`, `hdcp`, `sasbus`, `fgm`, `dp2hdmi`, `pwm`, `ethc:c`/`ethc:i`, `pinmux`, `regulator`, `avm`, `imf`, `hidbus`, `uart`, `xcd:sys`, `led`, `adraw:a`, `chat:wu`, `pcv:arb`/`pcv:imm`, `mnpp:sys`/`mnpp:web`, `fatal:p`, `capmtp`, `ovln`, `ldr:pm`, `ectx:r`/`ectx:w`, `dauth:0`, `arp:w`, `i2c`, `cec`, `psc`, `fan`, `eupld`, `news`, `rtc`, `tc`, `ts`, `spsm`, `UNVERIFIED`) |
-| `sysbatch_i.lisp` | Batch I promoted signed system/platform/device/network/media commands (`3,755` commands + `145` promoted `defipc-interface` entries across `44` partial stub files including `account`, `am`, `apm`, `audio`, `audioctr`, `bcat`, `bgtc`, `bluetoot`, `bpc`, `btm`, `capsrv`, `clkrst`, `erpt`, `es`, `friends`, `fssrv`, `gpio`, `grcsrv`, `hid`, `lm`, `lp2p`, `migratio`, `ncm`, `ndrm`, `nfp`, `ngc`, `nim`, `npns`, `nv`, `nvdrv`, `olsc`, `omm`, `pctl`, `pdm`, `pl`, `prepo`, `psm`, `settings`, `spl`, `srepo`, `timesrv`, `usb`, `visrv`, `wlan`, keeping all `:nosig t` stubs intact, `UNVERIFIED`) |
+| `syscommon.lisp` | Shared batch service helpers (`sysmisc-give`, `sysmisc-event`, `sysmisc-zero-buf`, `sysh-zero-out`, `sysg-zero-out`, `sysh-move-stub`, `sysh-event-and-obj`, `sysh-events`, `si-seq`) and shared cross-family `tc`/`ts` thermal state (`syscommon-reset`, `UNVERIFIED`) |
+| `anif.lisp` | Promoted `anif` IPC commands (41 commands + 6 promoted interfaces, services `eth:nd`, `wlan:nd`, `bsd:nu`, `UNVERIFIED`) |
+| `aocsrv.lisp` | Promoted `aocsrv` IPC commands (3 commands, `UNVERIFIED`) |
+| `arp.lisp` | Promoted `arp` IPC commands (23 commands, `UNVERIFIED`) |
+| `audioctr.lisp` | Promoted `audioctr` IPC commands (37 commands, `UNVERIFIED`) |
+| `avm.lisp` | Promoted `avm` IPC commands (14 commands, `UNVERIFIED`) |
+| `bcat.lisp` | Promoted `bcat` IPC commands (38 commands + 7 promoted interfaces, `UNVERIFIED`) |
+| `bgtc.lisp` | Promoted `bgtc` IPC commands (16 commands, `UNVERIFIED`) |
+| `bluetoot.lisp` | Promoted `bluetoot` IPC commands (142 commands + 1 promoted interfaces, `UNVERIFIED`) |
+| `bpc.lisp` | Promoted `bpc` IPC commands (8 commands, `UNVERIFIED`) |
+| `btm.lisp` | Promoted `btm` IPC commands (154 commands + 4 promoted interfaces, services `btm:dbg`, `btm:sys`, `UNVERIFIED`) |
+| `capmtp.lisp` | Promoted `capmtp` IPC commands (10 commands, `UNVERIFIED`) |
+| `capsrv.lisp` | Promoted `capsrv` IPC commands (160 commands + 4 promoted interfaces, `UNVERIFIED`) |
+| `cec.lisp` | Promoted `cec` IPC commands (8 commands, `UNVERIFIED`) |
+| `chat.lisp` | Promoted `chat` IPC commands (4 commands, `UNVERIFIED`) |
+| `clkrst.lisp` | Promoted `clkrst` IPC commands (18 commands, `UNVERIFIED`) |
+| `dauth.lisp` | Promoted `dauth` IPC commands (20 commands, `UNVERIFIED`) |
+| `dp2hdmi.lisp` | Promoted `dp2hdmi` IPC commands (10 commands, `UNVERIFIED`) |
+| `erpt.lisp` | Promoted `erpt` IPC commands (25 commands, `UNVERIFIED`) |
+| `err.lisp` | Promoted `err` IPC commands (8 commands, `UNVERIFIED`) |
+| `es.lisp` | Promoted `es` IPC commands (141 commands + 2 promoted interfaces, `UNVERIFIED`) |
+| `eth.lisp` | Promoted `eth` IPC commands (12 commands, `UNVERIFIED`) |
+| `eupld.lisp` | Promoted `eupld` IPC commands (8 commands, `UNVERIFIED`) |
+| `fan.lisp` | Promoted `fan` IPC commands (7 commands, `UNVERIFIED`) |
+| `fatalsrv.lisp` | Promoted `fatalsrv` IPC commands (3 commands, `UNVERIFIED`) |
+| `fgm.lisp` | Promoted `fgm` IPC commands (8 commands, `UNVERIFIED`) |
+| `friends.lisp` | Promoted `friends` IPC commands (94 commands, `UNVERIFIED`) |
+| `gpio.lisp` | Promoted `gpio` IPC commands (26 commands + 2 promoted interfaces, `UNVERIFIED`) |
+| `grcsrv.lisp` | Promoted `grcsrv` IPC commands (13 commands + 2 promoted interfaces, services `grc:d`, `UNVERIFIED`) |
+| `hdcp.lisp` | Promoted `hdcp` IPC commands (4 commands, `UNVERIFIED`) |
+| `hidbus.lisp` | Promoted `hidbus` IPC commands (17 commands, `UNVERIFIED`) |
+| `hshl.lisp` | Promoted `hshl` IPC commands (38 commands + 9 promoted interfaces, services `hshl:sys`, `hshl:set`, `UNVERIFIED`) |
+| `htc.lisp` | Promoted `htc` IPC commands (4 commands, `UNVERIFIED`) |
+| `i2c.lisp` | Promoted `i2c` IPC commands (12 commands, `UNVERIFIED`) |
+| `idle.lisp` | Promoted `idle` IPC commands (6 commands, `UNVERIFIED`) |
+| `imf.lisp` | Promoted `imf` IPC commands (15 commands, `UNVERIFIED`) |
+| `ins.lisp` | Promoted `ins` IPC commands (3 commands, `UNVERIFIED`) |
+| `irsensor.lisp` | Promoted `irsensor` IPC commands (19 commands, `UNVERIFIED`) |
+| `jitsrv.lisp` | Promoted `jitsrv` IPC commands (5 commands, `UNVERIFIED`) |
+| `lbl.lisp` | Promoted `lbl` IPC commands (21 commands, `UNVERIFIED`) |
+| `led.lisp` | Promoted `led` IPC commands (23 commands, `UNVERIFIED`) |
+| `lm.lisp` | Promoted `lm` IPC commands (3 commands, `UNVERIFIED`) |
+| `lp2p.lisp` | Promoted `lp2p` IPC commands (28 commands + 5 promoted interfaces, services `lp2p:m`, `UNVERIFIED`) |
+| `lr.lisp` | Promoted `lr` IPC commands (41 commands, `UNVERIFIED`) |
+| `migratio.lisp` | Promoted `migratio` IPC commands (101 commands + 6 promoted interfaces, `UNVERIFIED`) |
+| `mnpp.lisp` | Promoted `mnpp` IPC commands (13 commands, `UNVERIFIED`) |
+| `ncm.lisp` | Promoted `ncm` IPC commands (71 commands, `UNVERIFIED`) |
+| `ndrm.lisp` | Promoted `ndrm` IPC commands (58 commands + 2 promoted interfaces, services `ndrm:la`, `ndrm:lu`, `UNVERIFIED`) |
+| `news.lisp` | Promoted `news` IPC commands (19 commands, `UNVERIFIED`) |
+| `nfc.lisp` | Promoted `nfc` IPC commands (50 commands + 6 promoted interfaces, services `nfc:sys`, `nfc:mf:u`, `UNVERIFIED`) |
+| `nfp.lisp` | Promoted `nfp` IPC commands (71 commands + 4 promoted interfaces, `UNVERIFIED`) |
+| `nim.lisp` | Promoted `nim` IPC commands (270 commands + 8 promoted interfaces, services `nim:ecas`, `nim:shp`, `UNVERIFIED`) |
+| `notifica.lisp` | Promoted `notifica` IPC commands (29 commands, `UNVERIFIED`) |
+| `npns.lisp` | Promoted `npns` IPC commands (109 commands + 2 promoted interfaces, `UNVERIFIED`) |
+| `ns.lisp` | Promoted `ns` IPC commands (36 commands + 2 promoted interfaces, `UNVERIFIED`) |
+| `nv.lisp` | Promoted `nv` IPC commands (11 commands + 2 promoted interfaces, services `nvgem:c`, `nvgem:cd`, `UNVERIFIED`) |
+| `olsc.lisp` | Promoted `olsc` IPC commands (148 commands + 9 promoted interfaces, services `olsc:s`, `UNVERIFIED`) |
+| `omm.lisp` | Promoted `omm` IPC commands (97 commands + 2 promoted interfaces, `UNVERIFIED`) |
+| `ovln.lisp` | Promoted `ovln` IPC commands (9 commands, `UNVERIFIED`) |
+| `pcie.lisp` | Promoted `pcie` IPC commands (28 commands + 3 promoted interfaces, services `pcie:log`, `UNVERIFIED`) |
+| `pcm.lisp` | Promoted `pcm` IPC commands (4 commands, `UNVERIFIED`) |
+| `pctl.lisp` | Promoted `pctl` IPC commands (99 commands, `UNVERIFIED`) |
+| `pcv.lisp` | Promoted `pcv` IPC commands (4 commands, `UNVERIFIED`) |
+| `pdm.lisp` | Promoted `pdm` IPC commands (26 commands, `UNVERIFIED`) |
+| `pinmux.lisp` | Promoted `pinmux` IPC commands (14 commands, `UNVERIFIED`) |
+| `pm.lisp` | Promoted `pm` IPC commands (23 commands, `UNVERIFIED`) |
+| `powctl.lisp` | Promoted `powctl` IPC commands (58 commands + 2 promoted interfaces, `UNVERIFIED`) |
+| `prepo.lisp` | Promoted `prepo` IPC commands (5 commands, `UNVERIFIED`) |
+| `profiler.lisp` | Promoted `profiler` IPC commands (3 commands, `UNVERIFIED`) |
+| `psc.lisp` | Promoted `psc` IPC commands (19 commands, `UNVERIFIED`) |
+| `psm.lisp` | Promoted `psm` IPC commands (23 commands, `UNVERIFIED`) |
+| `pwm.lisp` | Promoted `pwm` IPC commands (11 commands, `UNVERIFIED`) |
+| `regulato.lisp` | Promoted `regulato` IPC commands (14 commands, `UNVERIFIED`) |
+| `ro.lisp` | Promoted `ro` IPC commands (1 commands, `UNVERIFIED`) |
+| `rtc.lisp` | Promoted `rtc` IPC commands (9 commands, `UNVERIFIED`) |
+| `sasbus.lisp` | Promoted `sasbus` IPC commands (7 commands, `UNVERIFIED`) |
+| `sf.lisp` | Promoted `sf` IPC commands (5 commands + 1 promoted interfaces, `UNVERIFIED`) |
+| `sprofile.lisp` | Promoted `sprofile` IPC commands (22 commands + 8 promoted interfaces, services `spbg:sp`, `UNVERIFIED`) |
+| `spsm.lisp` | Promoted `spsm` IPC commands (14 commands, `UNVERIFIED`) |
+| `srepo.lisp` | Promoted `srepo` IPC commands (38 commands + 1 promoted interfaces, `UNVERIFIED`) |
+| `tc.lisp` | Promoted `tc` IPC commands (11 commands, `UNVERIFIED`) |
+| `tcap.lisp` | Promoted `tcap` IPC commands (3 commands, `UNVERIFIED`) |
+| `ts.lisp` | Promoted `ts` IPC commands (11 commands, `UNVERIFIED`) |
+| `uart.lisp` | Promoted `uart` IPC commands (20 commands, `UNVERIFIED`) |
+| `usb.lisp` | Promoted `usb` IPC commands (90 commands + 14 promoted interfaces, services `usb:hs`, `usb:pd:c`, `usb:pd`, `usb:obsv`, `usb:qdb`, `UNVERIFIED`) |
+| `wlan.lisp` | Promoted `wlan` IPC commands (84 commands + 4 promoted interfaces, services `wlan:p`, `UNVERIFIED`) |
+| `xcd.lisp` | Promoted `xcd` IPC commands (22 commands, `UNVERIFIED`) |
 | `stubs/` | the declarations of the commands with no body yet (`defipc-command`, src/sys/horizon/ipc/README.md "Declarations"), imported once from the user's all_ipc.json and Switch-Ghidra-Guides' IPC dumps ([ALLIPC], [SWGHIDRA], not tracked; stubs/README.md) |
 | `hooks.lisp` | the IPC area's hooks for the services: `services-reset` (each service's reset), `services-timers` (hid's samples, vi's frames and vsync, the audio frames and `audout` buffer ticks), `services-tick` (`nvdrv-tick`, `services-timers`, and the poll of the host sockets for bsd and ldn), `os-expire` and `os-next-deadline` (for deterministic waits on `vi`'s vsync, `audren`'s and `audout`'s events, and GPU turns), `obj-freed` (fsp-srv's slots, am's storages and lock accessors, audio outs and renderers, bsd's descriptors, ldn's objects, nifm's requests, and ssl's contexts and connections back when an object's last reference goes) |
 
@@ -77,7 +161,7 @@ The declarations were first taken from ScarletNX's `.swipc` files
 | `ldr.swipc` | ldr:ro and ro:1's interface: a copy of ScarletNX's at 6954af42 |
 | `ssl.swipc` | `ssl` and `ssl:s`'s interface (`ISslService`, `ISslServiceForSystem`, `ISslContext`, `ISslConnection`): a copy of ScarletNX's at `c2057750` |
 
-Not ported yet: host `users.ini`/Trash persistence for `acc:su`; am's multi-program handover relaunch, audio/recording encoders (movie maker refuses recording with `capsrv` NotSupported; `grc:c`, GPU error handler, and extra self/window/app getters marked `UNVERIFIED`), and the graphics supervisor (`gsv.lisp`); host physical six-axis/bluetooth Joy-Con 2 pairing and runtime FFmpeg bitstream decoding (the HLE state for `hid` split/merge, six-axis LIFOs, touch screen, vibration hold, and `INativeVideoCodec` queues/fences/events is ported and marked `UNVERIFIED`; `hid:sys` answers via `stub_ok`); nvdrv's actual host1x NVDEC/VIC/NVJPG hardware decode/render (ioctls and 32-bit IOVA/syncpoints, Ounce profiler/scheduler/display stubs, and `INvDrvServices` commands are in place as `UNVERIFIED`); vi's show of a frame (the presenter shows no target yet) and its pace (`present_pace`), while `grc` offscreen layers, system/manager display helpers, and Ounce `adraw:a` are ported as `UNVERIFIED` and `vi2` lives in `gsv.lisp`; pl and the remaining stubbed services. Note that Batch A ports (`set` key code maps, `fsp-srv` info readers/extra data/device operator/notifiers/transfer prohibiter/multi-commit manager, and `acc:su`/`IProfileEditor`), Batch B ports (`am` / `grc:c` / `vi` / `adraw:a`), Batch C ports (`hid` multi-player/split+merge/six-axis/touch/vibration-hold, `INativeVideoCodec`), Batch D ports (`nvdrv` host1x channels/Ounce devices/`INvDrvServices`, `misc.lisp` completions, and promoted Batch D stubs), Batch E ports (`audio`/`audin`/`hwopus`, `time`, `ssl`, `bsd`, `ldn`, `nifm`, `sfdnsres`, `mii`, `apm`, `spl`, and `sysmisc.lisp` system services), and Batch F ports (`apm:sys`, `aud:a`/`aud:d`/`audrec:u`/`IAudioSnoopManager`, `clkrst:a`, `fatal:p`, `i2c`, `idle:sys`, `ins`, `irs:sys`, `jit:u`, `ldn:m`/`ldn:s`, `pcv`, `psc:c`/`psc:l`, `ro:dmnt`, `dns:priv`, `chat:wu`, `set` settings size/debug/Mii author/shutdown RTC, `sm` `RegisterClient`/`DetachClient`), and Batch G ports (`sysbatch_g.lisp`, promoting 39 stub families and `UserSession` `314 SetDisplayLayer` in `gsv.lisp`), and Batch H ports (`sysbatch_h.lisp`, promoting 25 completed `nosig = 0` stub families totaling 665 new command implementations + 41 promoted interfaces across `anif`, `aocsrv`, `bsdsocke`, `hshl`, `irsensor`, `lbl`, `ldn`, `lr`, `mii`, `nfc`, `nifm`, `notifica`, `ns`, `nsd`, `pcie`, `pm`, `powctl`, `sf`, `socket`, `sprofile`, and `ssl`, plus pruning 4 already-complete stub files `idle`, `ins`, `jitsrv`, `ro`, leaving 50 partial `:nosig t` stub files), and Batch I ports (`sysbatch_i.lisp`, promoting `3,755` signed stub commands + `145` promoted interfaces across `44` partial stub files while keeping every `:nosig t` stub intact in `stubs/*.lisp`) target both `nx` and `ounce` and are marked `UNVERIFIED` pending live game runs.
+Not ported yet: host `users.ini`/Trash persistence for `acc:su`; am's multi-program handover relaunch, audio/recording encoders (movie maker refuses recording with `capsrv` NotSupported; `grc:c`, GPU error handler, and extra self/window/app getters marked `UNVERIFIED`), and the graphics supervisor (`gsv.lisp`); host physical six-axis/bluetooth Joy-Con 2 pairing and runtime FFmpeg bitstream decoding (the HLE state for `hid` split/merge, six-axis LIFOs, touch screen, vibration hold, and `INativeVideoCodec` queues/fences/events is ported and marked `UNVERIFIED`; `hid:sys` answers via `stub_ok`); nvdrv's actual host1x NVDEC/VIC/NVJPG hardware decode/render (ioctls and 32-bit IOVA/syncpoints, Ounce profiler/scheduler/display stubs, and `INvDrvServices` commands are in place as `UNVERIFIED`); vi's show of a frame (the presenter shows no target yet) and its pace (`present_pace`), while `grc` offscreen layers, system/manager display helpers, and Ounce `adraw:a` are ported as `UNVERIFIED` and `vi2` lives in `gsv.lisp`; pl and the remaining stubbed services. Note that Batch E-I promoted services were reorganized into `syscommon.lisp`, dedicated per-family files (`acc`, `am`, `apm`, `audio`, `bsd`, `fsp`, `hid`, `ldn`, `ldr`, `mii`, `ngc`, `nifm`, `nsd`, `nvdrv`, `pl`, `set`, `sfdnsres`, `spl`, `ssl`, `time`, `vi`), and 86 standalone per-family `<family>.lisp` files matching `stubs/`. Note that Batch A ports (`set` key code maps, `fsp-srv` info readers/extra data/device operator/notifiers/transfer prohibiter/multi-commit manager, and `acc:su`/`IProfileEditor`), Batch B ports (`am` / `grc:c` / `vi` / `adraw:a`), Batch C ports (`hid` multi-player/split+merge/six-axis/touch/vibration-hold, `INativeVideoCodec`), Batch D ports (`nvdrv` host1x channels/Ounce devices/`INvDrvServices`, `misc.lisp` completions, and promoted Batch D stubs), Batch E ports (`audio`/`audin`/`hwopus`, `time`, `ssl`, `bsd`, `ldn`, `nifm`, `sfdnsres`, `mii`, `apm`, `spl`, and `sysmisc.lisp` system services), and Batch F ports (`apm:sys`, `aud:a`/`aud:d`/`audrec:u`/`IAudioSnoopManager`, `clkrst:a`, `fatal:p`, `i2c`, `idle:sys`, `ins`, `irs:sys`, `jit:u`, `ldn:m`/`ldn:s`, `pcv`, `psc:c`/`psc:l`, `ro:dmnt`, `dns:priv`, `chat:wu`, `set` settings size/debug/Mii author/shutdown RTC, `sm` `RegisterClient`/`DetachClient`), and Batch G ports (`sysbatch_g.lisp`, promoting 39 stub families and `UserSession` `314 SetDisplayLayer` in `gsv.lisp`), and Batch H ports (`sysbatch_h.lisp`, promoting 25 completed `nosig = 0` stub families totaling 665 new command implementations + 41 promoted interfaces across `anif`, `aocsrv`, `bsdsocke`, `hshl`, `irsensor`, `lbl`, `ldn`, `lr`, `mii`, `nfc`, `nifm`, `notifica`, `ns`, `nsd`, `pcie`, `pm`, `powctl`, `sf`, `socket`, `sprofile`, and `ssl`, plus pruning 4 already-complete stub files `idle`, `ins`, `jitsrv`, `ro`, leaving 50 partial `:nosig t` stub files), and Batch I ports (`sysbatch_i.lisp`, promoting `3,755` signed stub commands + `145` promoted interfaces across `44` partial stub files while keeping every `:nosig t` stub intact in `stubs/*.lisp`) target both `nx` and `ounce` and are marked `UNVERIFIED` pending live game runs.
 
 Tests: `horizon_ipc` and `horizon_ipc_run` (tests/sys/horizon, src/sys/horizon/ipc/README.md); `horizon_svc_batch`, `horizon_svc_batch_ounce`, `horizon_svc_batch_g`, `horizon_svc_batch_g_ounce`, `horizon_svc_batch_h`, `horizon_svc_batch_h_ounce`, `horizon_svc_batch_i`, and `horizon_svc_batch_i_ounce` (Batch A-I end-to-end `sm:` + IPC checks on `nx` and `ounce`); `horizon_fs` (fsp-srv on a synthetic RomFS,
 save and SD card, with its refusals) and `horizon_fs_run` (`fsread.s`: A64

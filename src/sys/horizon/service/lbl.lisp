@@ -1,0 +1,104 @@
+;;;; lbl.lisp - Horizon lbl IPC service commands and HLE state.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; UNVERIFIED: Offline/default HLE state and IPC handlers for lbl promoted from service/stubs.
+
+(in-package :sys.horizon.service)
+
+(declaim
+  (type (unsigned-byte 32) *sh-lbl-als* *sh-lbl-amap0* *sh-lbl-amap1* *sh-lbl-amap2* *sh-lbl-delay0* *sh-lbl-delay1* *sh-lbl-map0* *sh-lbl-map1* *sh-lbl-map2* *sh-lbl-vr-bright*)
+  (type (unsigned-byte 8) *sh-lbl-vr-on*)
+)
+
+(defparameter *sh-lbl-als* 0)
+(defparameter *sh-lbl-amap0* 0)
+(defparameter *sh-lbl-amap1* 0)
+(defparameter *sh-lbl-amap2* 0)
+(defparameter *sh-lbl-delay0* 0)
+(defparameter *sh-lbl-delay1* 0)
+(defparameter *sh-lbl-map0* 0)
+(defparameter *sh-lbl-map1* 0)
+(defparameter *sh-lbl-map2* 0)
+(defparameter *sh-lbl-vr-bright* #x3F000000)
+(defparameter *sh-lbl-vr-on* 0)
+
+(defun lbl-reset ()
+  "reset lbl batch HLE state at boot (services-reset, hooks.lisp)"
+  (setq *sh-lbl-als* 0 *sh-lbl-amap0* 0 *sh-lbl-amap1* 0 *sh-lbl-amap2* 0 *sh-lbl-delay0* 0 *sh-lbl-delay1* 0 *sh-lbl-map0* 0 *sh-lbl-map1* 0 *sh-lbl-map2* 0 *sh-lbl-vr-bright* #x3F000000 *sh-lbl-vr-on* 0)
+  nil)
+
+(defipc-command "nn::lbl::detail::ILblController" 0 "SaveCurrentSetting"
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 1 "LoadCurrentSetting"
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 9 "EnableDimming"
+  (setq *lbl-dimming* 1) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 10 "DisableDimming"
+  (setq *lbl-dimming* 0) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 12 "EnableAutoBrightnessControl"
+  (setq *lbl-auto* 1) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 13 "DisableAutoBrightnessControl"
+  (setq *lbl-auto* 0) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 15 "SetAmbientLightSensorValue"
+  :args ((in-raw (bytes #x4 4)))
+  (setq *sh-lbl-als* (wr32 in-raw)) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 16 "GetAmbientLightSensorValue"
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 4 *sh-lbl-als*) (out-put (+ out-raw 4) 4 0) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 17 "SetBrightnessReflectionDelayLevel"
+  :args ((in-raw (bytes #x8 8)))
+  (setq *sh-lbl-delay0* (wr32 in-raw) *sh-lbl-delay1* (wr32 (+ in-raw 4))) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 18 "GetBrightnessReflectionDelayLevel"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *sh-lbl-delay0*) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 19 "SetCurrentBrightnessMapping"
+  :args ((in-raw (bytes #xC 4)))
+  (setq *sh-lbl-map0* (wr32 in-raw) *sh-lbl-map1* (wr32 (+ in-raw 4)) *sh-lbl-map2* (wr32 (+ in-raw 8))) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 20 "GetCurrentBrightnessMapping"
+  :outs ((out-raw (bytes #xC 4)))
+  (out-put out-raw 4 *sh-lbl-map0*) (out-put (+ out-raw 4) 4 *sh-lbl-map1*) (out-put (+ out-raw 8) 4 *sh-lbl-map2*) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 21 "SetCurrentAmbientLightSensorMapping"
+  :args ((in-raw (bytes #xC 4)))
+  (setq *sh-lbl-amap0* (wr32 in-raw) *sh-lbl-amap1* (wr32 (+ in-raw 4)) *sh-lbl-amap2* (wr32 (+ in-raw 8))) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 22 "GetCurrentAmbientLightSensorMapping"
+  :outs ((out-raw (bytes #xC 4)))
+  (out-put out-raw 4 *sh-lbl-amap0*) (out-put (+ out-raw 4) 4 *sh-lbl-amap1*) (out-put (+ out-raw 8) 4 *sh-lbl-amap2*) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 23 "IsAmbientLightSensorAvailable"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 1) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 24 "SetCurrentBrightnessSettingForVrMode"
+  :args ((in-raw (bytes #x4 4)))
+  (setq *sh-lbl-vr-bright* (wr32 in-raw)) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 25 "GetCurrentBrightnessSettingForVrMode"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *sh-lbl-vr-bright*) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 26 "EnableVrMode"
+  (setq *sh-lbl-vr-on* 1) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 27 "DisableVrMode"
+  (setq *sh-lbl-vr-on* 0) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 28 "IsVrModeEnabled"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *sh-lbl-vr-on*) rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 29 "IsAutoBrightnessControlSupported"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 1) rc-ok)

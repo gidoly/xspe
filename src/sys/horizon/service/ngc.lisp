@@ -69,3 +69,16 @@
 (defipc-command "nn::ngct::detail::IService" 1 "Filter"
   :buffers ((text #x9) (filtered #xA))
   (ngc-copy text text-size filtered filtered-size))
+
+;;; ---- promoted ngc family commands [UNVERIFIED] --------------------------------------------
+
+(defipc-interface "nn::ngc::t::detail::IService" :prefix "si-ngc-iservice" :fallback "stub_ok")
+
+(defipc-command "nn::ngc::t::detail::IService" 0 "Match"
+  :buffers ((buf0 #x9))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::ngc::t::detail::IService" 1 "Filter"
+  :buffers ((buf0 #xa) (buf1 #x9))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)

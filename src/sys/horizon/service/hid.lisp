@@ -1915,3 +1915,922 @@
 (defipc-command "nn::hid::IActiveVibrationDeviceList" 0 "ActivateVibrationDevice"
   :args ((handle "nn::hid::VibrationDeviceHandle"))
   :stub t)
+
+;;; ---- promoted hid family commands [UNVERIFIED] --------------------------------------------
+
+(declaim
+  (type (unsigned-byte 64) *si-kv-15*)
+  (type (unsigned-byte 8) *si-kv-14*)
+)
+
+(defparameter *si-kv-14* 0)
+(defparameter *si-kv-15* 0)
+
+(defun hid-extra-reset ()
+  "reset hid batch HLE state at boot (services-reset, hooks.lisp)"
+  (setq *si-kv-14* 0 *si-kv-15* 0)
+  nil)
+
+(defipc-interface "nn::hid::IHidDebugServer" :prefix "si-hid-ihiddebugs" :services ("hid:dbg") :fallback "stub_ok")
+
+(defipc-command "nn::hid::IHidDebugServer" 0 "DeactivateDebugPad"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 1 "SetDebugPadAutoPilotState"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 2 "UnsetDebugPadAutoPilotState"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 10 "DeactivateTouchScreen"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 11 "SetTouchScreenAutoPilotState"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 12 "UnsetTouchScreenAutoPilotState"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 13 "GetTouchScreenConfiguration"
+  :args ((pid pid))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 14 "ProcessTouchScreenAutoTune"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 15 "ForceStopTouchScreenManagement"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 16 "ForceRestartTouchScreenManagement"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 17 "IsTouchScreenManaged"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 18 "SetTouchScreenAutoPilotStateWithAruid"
+  :args ((pid pid))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 20 "DeactivateMouse"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 21 "SetMouseAutoPilotState"
+  :args ((in-raw (bytes #x1c 4)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 22 "UnsetMouseAutoPilotState"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 23 "AddMouseSideWheelDelta"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 25 "SetDebugMouseAutoPilotState"
+  :args ((in-raw (bytes #x1c 4)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 26 "UnsetDebugMouseAutoPilotState"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 30 "DeactivateKeyboard"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 31 "SetKeyboardAutoPilotState"
+  :args ((in-raw (bytes #x28 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 32 "UnsetKeyboardAutoPilotState"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 50 "DeactivateXpad"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 60 "ClearNpadSystemCommonPolicy"
+  :args ((pid pid))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 61 "DeactivateNpad_2"
+  :args ((pid pid))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 62 "ForceDisconnectNpad"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 91 "DeactivateGesture"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 110 "DeactivateHomeButton"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 111 "SetHomeButtonAutoPilotState"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 112 "UnsetHomeButtonAutoPilotState"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 120 "DeactivateSleepButton"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 121 "SetSleepButtonAutoPilotState"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 122 "UnsetSleepButtonAutoPilotState"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 130 "DeactivateCaptureButton"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 131 "SetCaptureButtonAutoPilotState"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 132 "UnsetCaptureButtonAutoPilotState"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 133 "SetShiftAccelerometerCalibrationValue"
+  :args ((pid pid) (in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 134 "GetShiftAccelerometerCalibrationValue"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 135 "SetShiftGyroscopeCalibrationValue"
+  :args ((pid pid) (in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 136 "GetShiftGyroscopeCalibrationValue"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 137 "SetSixAxisSensorMode"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 140 "DeactivateConsoleSixAxisSensor"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 141 "GetConsoleSixAxisSensorSamplingFrequency"
+  :args ((pid pid))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 142 "DeactivateSevenSixAxisSensor"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 143 "GetConsoleSixAxisSensorCountStates"
+  :args ((pid pid))
+  :buffers ((buf0 #x22))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 144 "GetAccelerometerFsr"
+  :args ((pid pid))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 145 "SetAccelerometerFsr"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 146 "GetAccelerometerOdr"
+  :args ((pid pid))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 147 "SetAccelerometerOdr"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 148 "GetGyroscopeFsr"
+  :args ((pid pid))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 149 "SetGyroscopeFsr"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 150 "GetGyroscopeOdr"
+  :args ((pid pid))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 151 "SetGyroscopeOdr"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 152 "GetWhoAmI"
+  :args ((pid pid))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 160 "Cmd160"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 161 "Cmd161"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 162 "Cmd162"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 170 "Cmd170"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 171 "Cmd171"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 172 "Cmd172"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 201 "ActivateFirmwareUpdate"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 202 "DeactivateFirmwareUpdate"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 203 "StartFirmwareUpdate"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 204 "GetFirmwareUpdateStage"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 205 "GetFirmwareVersion"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 206 "GetDestinationFirmwareVersion"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 207 "DiscardFirmwareInfoCacheForRevert"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 208 "StartFirmwareUpdateForRevert"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 209 "GetAvailableFirmwareVersionForRevert"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 210 "IsFirmwareUpdatingDevice"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 211 "StartFirmwareUpdateIndividual"
+  :args ((in-raw (bytes #x18 8)))
+  :handles ((handle0 copy))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 212 "GetDetailFirmwareVersion"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 213 "GetFirmwareVersionStringForDevMenu"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x1d 1)))
+  (sysh-zero-out out-raw 29) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 214 "GetDestinationFirmwareVersionStringForDevMenu"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x1d 1)))
+  (sysh-zero-out out-raw 29) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 215 "SetUsbFirmwareForceUpdateEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 216 "SetAllKuinaDevicesToFirmwareUpdateMode"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 217 "StartFirmwareUpdateFromImageSet"
+  :args ((in-raw (bytes #x10 8)))
+  :handles ((handle0 copy))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 221 "UpdateControllerColor"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 222 "ConnectUsbPadsAsync"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 223 "DisconnectUsbPadsAsync"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 224 "UpdateDesignInfo"
+  :args ((in-raw (bytes #x20 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 225 "GetUniquePadDriverState"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x20 8)))
+  (sysh-zero-out out-raw 32) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 226 "GetSixAxisSensorDriverStates"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 227 "GetRxPacketHistory"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x18 8)))
+  (sysh-zero-out out-raw 24) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 228 "AcquireOperationEventHandle"
+  :args ((in-raw (bytes #x8 8)))
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::hid::IHidDebugServer" 229 "ReadSerialFlash"
+  :args ((in-raw (bytes #x18 8)))
+  :handles ((handle0 copy))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 230 "WriteSerialFlash"
+  :args ((in-raw (bytes #x20 8)))
+  :handles ((handle0 copy))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 231 "GetOperationResult"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 232 "EnableShipmentMode"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 233 "ClearPairingInfo"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 234 "GetUniquePadDeviceTypeSetInternal"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 235 "EnableAnalogStickPower"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 236 "RequestKuinaUartClockCal"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 237 "GetKuinaUartClockCal"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 238 "SetKuinaUartClockTrim"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 239 "KuinaLoopbackTest"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 240 "RequestBatteryVoltage"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 241 "GetBatteryVoltage"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x2 2)))
+  (sysh-zero-out out-raw 2) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 242 "GetUniquePadPowerInfo"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #xc 4)))
+  (sysh-zero-out out-raw 12) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 243 "RebootUniquePad"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 244 "RequestKuinaFirmwareVersion"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 245 "GetKuinaFirmwareVersion"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x2 2)))
+  (sysh-zero-out out-raw 2) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 246 "GetVidPid"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 247 "GetAnalogStickCalibrationValue"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #xc 4)))
+  (sysh-zero-out out-raw 12) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 248 "GetUniquePadIdsFull"
+  :buffers ((buf0 #xa))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 249 "ConnectUniquePad"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 250 "IsVirtual"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x2 2)))
+  (sysh-zero-out out-raw 2) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 251 "GetAnalogStickModuleParam"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x24 4)))
+  (sysh-zero-out out-raw 36) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 252 "Cmd252"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 253 "ClearStorageForShipment"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 254 "Cmd254"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 255 "Cmd255"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 256 "Cmd256"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 261 "UpdateDesignInfo12"
+  :args ((in-raw (bytes #x40 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 266 "GetUniquePadButtonCount"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 267 "SetAnalogStickCalibration"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 268 "ResetAnalogStickCalibration"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 323 "UnsetAllAutoPilotVirtualPadState"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 324 "AttachHdlsWorkBuffer"
+  :args ((in-raw (bytes #x8 8)))
+  :handles ((handle0 copy))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 325 "ReleaseHdlsWorkBuffer"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 326 "DumpHdlsNpadAssignmentState"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 327 "DumpHdlsStates"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 328 "ApplyHdlsNpadAssignmentState"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 329 "ApplyHdlsStateList"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 330 "AttachHdlsVirtualDevice"
+  :args ((in-raw (bytes #x14 4)))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 331 "DetachHdlsVirtualDevice"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 332 "SetHdlsState"
+  :args ((in-raw (bytes #x48 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 350 "AddRegisteredDevice"
+  :args ((in-raw (bytes #x58 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 400 "DisableExternalMcuOnNxDevice"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 401 "DisableRailDeviceFiltering"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 402 "EnableWiredPairing"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 403 "EnableShipmentModeAutoClear"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 404 "SetRailEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 500 "SetFactoryInt"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 501 "IsFactoryBootEnabled"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 550 "SetAnalogStickModelDataTemporarily"
+  :args ((in-raw (bytes #x38 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 551 "GetAnalogStickModelData"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x2a 2)))
+  (sysh-zero-out out-raw 42) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 552 "ResetAnalogStickModelData"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 600 "ConvertPadState"
+  :args ((in-raw (bytes #x28 8)))
+  :outs ((out-raw (bytes #x20 8)))
+  (sysh-zero-out out-raw 32) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 601 "IsButtonConfigSupported"
+  :args ((in-raw (bytes #x6 2)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 602 "IsButtonConfigEmbeddedSupported"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 603 "DeleteButtonConfig"
+  :args ((in-raw (bytes #x6 2)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 604 "DeleteButtonConfigEmbedded"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 605 "SetButtonConfigEnabled"
+  :args ((in-raw (bytes #x7 1)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 606 "SetButtonConfigEmbeddedEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  (setq *si-kv-14* (wr8 in-raw)) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 607 "IsButtonConfigEnabled"
+  :args ((in-raw (bytes #x6 2)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 608 "IsButtonConfigEmbeddedEnabled"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *si-kv-14*) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 609 "SetButtonConfigEmbedded"
+  :buffers ((buf0 #x15))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 610 "SetButtonConfigFull"
+  :args ((in-raw (bytes #x6 2)))
+  :buffers ((buf0 #x15))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 611 "SetButtonConfigLeft"
+  :args ((in-raw (bytes #x6 2)))
+  :buffers ((buf0 #x15))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 612 "SetButtonConfigRight"
+  :args ((in-raw (bytes #x6 2)))
+  :buffers ((buf0 #x15))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 613 "GetButtonConfigEmbedded"
+  :buffers ((buf0 #x16))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 614 "GetButtonConfigFull"
+  :args ((in-raw (bytes #x6 2)))
+  :buffers ((buf0 #x16))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 615 "GetButtonConfigLeft"
+  :args ((in-raw (bytes #x6 2)))
+  :buffers ((buf0 #x16))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 616 "GetButtonConfigRight"
+  :args ((in-raw (bytes #x6 2)))
+  :buffers ((buf0 #x16))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 617 "Cmd617"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 618 "Cmd618"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 619 "Cmd619"
+  :args ((in-raw (bytes #x11 1)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 620 "Cmd620"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 621 "Cmd621"
+  :args ((in-raw (bytes #x40 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 622 "Cmd622"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x30 8)))
+  (sysh-zero-out out-raw 48) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 650 "AddButtonPlayData"
+  :args ((in-raw (bytes #x70 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 651 "StartButtonPlayData"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 652 "StopButtonPlayData"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 700 "GetRailAttachEventCount"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 2000 "DeactivateDigitizer"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 2001 "SetDigitizerAutoPilotState"
+  :args ((in-raw (bytes #x44 4)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 2002 "UnsetDigitizerAutoPilotState"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidDebugServer" 3000 "ReloadFirmwareDebugSettings"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 22 "AddMouseWheelDelta"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 26 "ActivateDebugMouse"
+  :args ((pid pid))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 41 "ReleaseXpadIdEventHandle"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 84 "EnableSixAxisSensorUnalteredPassthrough"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 85 "IsSixAxisSensorUnalteredPassthroughEnabled"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 86 "StoreSixAxisSensorCalibrationParameter"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x15))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 87 "LoadSixAxisSensorCalibrationParameter"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x16))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 88 "GetSixAxisSensorIcInformation"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 89 "ResetIsSixAxisSensorDeviceNewlyAssigned"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 92 "SetGestureOutputRanges"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 137 "SetNpadGcAnalogStick8bitRawValue"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 138 "SetSceneIdForPrivateApp"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  (setq *si-kv-15* (wr64 in-raw)) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 139 "GetSceneIdForPrivateApp"
+  :args ((pid pid))
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 *si-kv-15*) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 213 "SendVibrationValueInMode"
+  :args ((pid pid) (in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 220 "IsOunceVibrationDeviceMounted"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 311 "ForceActivateConsoleSixAxisSensor"
+  :args ((pid pid))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 312 "ForceDeactivateConsoleSixAxisSensor"
+  :args ((pid pid))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 320 "EnableNpadImu"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :handles ((handle0 copy))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 321 "DisableNpadImu"
+  :args ((pid pid))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 401 "EnableUsbFullKeyController"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 402 "IsUsbFullKeyControllerConnected"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 403 "HasBattery"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 404 "HasLeftRightBattery"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x2 2)))
+  (sysh-zero-out out-raw 2) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 405 "GetNpadInterfaceType"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 406 "GetNpadLeftRightInterfaceType"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x2 2)))
+  (sysh-zero-out out-raw 2) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 407 "GetNpadOfHighestBatteryLevel"
+  :args ((pid pid))
+  :buffers ((buf0 #x9))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 550 "GetGlGrButtonConfigState"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x2 2)))
+  (sysh-zero-out out-raw 2) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 1005 "EnableNxTouchScreenEmulationForTouchEnter"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 2000 "ActivateDigitizer"
+  :args ((pid pid))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3000 "GetDebugPadGenericPadMap"
+  :buffers ((buf0 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3001 "SetDebugPadGenericPadMap"
+  :buffers ((buf0 #x19 u8 769))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3002 "ResetDebugPadGenericPadMap"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3003 "GetDebugPadKeyboardMap"
+  :outs ((out-raw (bytes #x38 8)))
+  (sysh-zero-out out-raw 56) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3004 "SetDebugPadKeyboardMap"
+  :args ((in-raw (bytes #x38 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3005 "ResetDebugPadKeyboardMap"
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3006 "GetFullKeyGenericPadMap"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3007 "SetFullKeyGenericPadMap"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x19 u8 769))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3008 "ResetFullKeyGenericPadMap"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3009 "GetFullKeyKeyboardMap"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x40 8)))
+  (sysh-zero-out out-raw 64) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3010 "SetFullKeyKeyboardMap"
+  :args ((in-raw (bytes #x44 4)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3011 "ResetFullKeyKeyboardMap"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3012 "GetDebugPadGenericPadMap_3012"
+  :buffers ((buf0 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3013 "SetDebugPadGenericPadMap_3013"
+  :buffers ((buf0 #x19 u8 769))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3014 "GetDebugPadKeyboardMap_3014"
+  :outs ((out-raw (bytes #x68 8)))
+  (sysh-zero-out out-raw 104) rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3015 "SetDebugPadKeyboardMap_3015"
+  :args ((in-raw (bytes #x68 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3142 "RestrictNmousePointer"
+  :args ((pid pid) (in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::hid::IHidServer" 3143 "Cmd3143"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  rc-ok)

@@ -644,3 +644,274 @@
   :args ((pid pid))
   (setq *ldn-proc-pid* pid)
   rc-ok)
+
+;;; ---- promoted ldn family commands [UNVERIFIED] --------------------------------------------
+
+(declaim
+  (type (unsigned-byte 16) *sh-ldn-chan* *sh-ldn-txpwr*)
+  (type (unsigned-byte 32) *sh-ldn-opmode* *sh-ldn-proto* *sh-ldn-state*)
+  (type (unsigned-byte 8) *ldnm-init*)
+)
+
+(defparameter *ldnm-init* 0)
+(defparameter *sh-ldn-chan* 6)
+(defparameter *sh-ldn-opmode* 0)
+(defparameter *sh-ldn-proto* 0)
+(defparameter *sh-ldn-state* 0)
+(defparameter *sh-ldn-txpwr* 0)
+
+(defun ldn-extra-reset ()
+  "reset ldn batch HLE state at boot (services-reset, hooks.lisp)"
+  (setq *ldnm-init* 0 *sh-ldn-chan* 6 *sh-ldn-opmode* 0 *sh-ldn-proto* 0 *sh-ldn-state* 0 *sh-ldn-txpwr* 0)
+  nil)
+
+(defipc-interface "nn::ldn::detail::ISystemLocalCommunicationService" :prefix "ldn-syssvc" :fallback "stub_ok")
+
+(defipc-command "nn::ldn::detail::IMonitorServiceCreator" 0 "CreateMonitorService"
+  :out-objects ((out-obj0 "nn::ldn::detail::IMonitorService"))
+  (sysmisc-give out-obj0 "nn::ldn::detail::IMonitorService"))
+
+(defipc-command "nn::ldn::detail::IMonitorService" 0 "GetState"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *ldnm-init*) rc-ok)
+
+(defipc-command "nn::ldn::detail::IMonitorService" 1 "GetNetworkInfo"
+  :buffers ((buf0 #x1A))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::ldn::detail::IMonitorService" 2 "GetIpv4Address"
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 0) rc-ok)
+
+(defipc-command "nn::ldn::detail::IMonitorService" 3 "GetDisconnectReason"
+  :outs ((out-raw (bytes #x2 2)))
+  (out-put out-raw 2 0) rc-ok)
+
+(defipc-command "nn::ldn::detail::IMonitorService" 4 "GetSecurityParameter"
+  :outs ((out-raw (bytes #x20 8)))
+  (dotimes (i 4) (out-put (+ out-raw (* 8 i)) 8 0)) rc-ok)
+
+(defipc-command "nn::ldn::detail::IMonitorService" 5 "GetNetworkConfig"
+  :outs ((out-raw (bytes #x20 8)))
+  (dotimes (i 4) (out-put (+ out-raw (* 8 i)) 8 0)) rc-ok)
+
+(defipc-command "nn::ldn::detail::IMonitorService" 100 "Initialize"
+  (setq *ldnm-init* 1) rc-ok)
+
+(defipc-command "nn::ldn::detail::IMonitorService" 101 "Finalize"
+  (setq *ldnm-init* 0) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemServiceCreator" 1 "CreateClientProcessMonitor"
+  :out-objects ((out-obj0 "nn::ldn::detail::IClientProcessMonitor"))
+  (sysmisc-give out-obj0 "nn::ldn::detail::IClientProcessMonitor"))
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 0 "GetState_2"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *sh-ldn-state*) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 1 "GetNetworkInfo_2"
+  :buffers ((buf0 #x1A))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 2 "GetIpv4Address_2"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 3 "GetDisconnectReason_2"
+  :outs ((out-raw (bytes #x2 2)))
+  (sysh-zero-out out-raw 2) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 4 "GetSecurityParameter_2"
+  :outs ((out-raw (bytes #x20 8)))
+  (sysh-zero-out out-raw 32) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 5 "GetNetworkConfig_2"
+  :outs ((out-raw (bytes #x20 8)))
+  (sysh-zero-out out-raw 32) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 100 "GetStateChangeEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 101 "GetNetworkInfoAndHistory"
+  :buffers ((buf0 #x1A) (buf1 #xA))
+  (sysmisc-zero-buf buf0 buf0-size) (sysmisc-zero-buf buf1 buf1-size) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 102 "Scan"
+  :args ((in-raw (bytes #x68 8)))
+  :buffers ((buf0 #x22))
+  :outs ((out-raw (bytes #x2 2)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 2) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 103 "ScanPrivate"
+  :args ((in-raw (bytes #x68 8)))
+  :buffers ((buf0 #x22))
+  :outs ((out-raw (bytes #x2 2)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 2) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 104 "SetWirelessControllerPolicy"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 105 "SetWirelessAudioPolicy"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 106 "SetProtocol"
+  :args ((in-raw (bytes #x4 4)))
+  (setq *sh-ldn-proto* (wr32 in-raw)) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 200 "OpenAccessPoint"
+  (setq *sh-ldn-state* 2) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 201 "CloseAccessPoint"
+  (setq *sh-ldn-state* 1) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 202 "CreateNetwork"
+  :args ((in-raw (bytes #x98 8)))
+  (setq *sh-ldn-state* 3) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 203 "CreateNetworkPrivate"
+  :args ((in-raw (bytes #xB8 8)))
+  :buffers ((buf0 #x9))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 204 "DestroyNetwork"
+  (setq *sh-ldn-state* 2) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 205 "Reject"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 206 "SetAdvertiseData"
+  :buffers ((buf0 #x21))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 207 "SetStationAcceptPolicy"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 208 "AddAcceptFilterEntry"
+  :args ((in-raw (bytes #x6 2)))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 209 "ClearAcceptFilter"
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 300 "OpenStation"
+  (setq *sh-ldn-state* 4) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 301 "CloseStation"
+  (setq *sh-ldn-state* 1) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 302 "Connect"
+  :args ((in-raw (bytes #x7C 4)))
+  :buffers ((buf0 #x19 u8 #x301))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 303 "ConnectPrivate"
+  :args ((in-raw (bytes #xC0 8)))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 304 "Disconnect"
+  (setq *sh-ldn-state* 4) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 400 "Initialize_2"
+  :args ((pid pid))
+  (setq *sh-ldn-state* 1) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 401 "Finalize_2"
+  (setq *sh-ldn-state* 0) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 402 "SetOperationMode"
+  :args ((in-raw (bytes #x4 4)))
+  (setq *sh-ldn-opmode* (wr32 in-raw)) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 403 "InitializeWithVersion"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  (setq *sh-ldn-state* 1) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 404 "InitializeWithPriority"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  (setq *sh-ldn-state* 1) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 500 "EnableActionFrame"
+  :args ((in-raw (bytes #x80 8)))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 501 "DisableActionFrame"
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 502 "SendActionFrame"
+  :args ((in-raw (bytes #x14 4)))
+  :buffers ((buf0 #x21))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 503 "RecvActionFrame"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x22))
+  :outs ((out-raw (bytes #x18 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 24) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 505 "SetHomeChannel"
+  :args ((in-raw (bytes #x2 2)))
+  (setq *sh-ldn-chan* (wr16 in-raw)) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 600 "SetTxPower"
+  :args ((in-raw (bytes #x2 2)))
+  (setq *sh-ldn-txpwr* (wr16 in-raw)) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 601 "ResetTxPower"
+  (setq *sh-ldn-txpwr* 0) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemServiceCreator" 0 "CreateSystemLocalCommunicationService"
+  :out-objects ((out-obj0 "nn::ldn::detail::ISystemLocalCommunicationService"))
+  (sysmisc-give out-obj0 "nn::ldn::detail::ISystemLocalCommunicationService"))
+
+(defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 105 "SetWirelessAudioPolicy"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 205 "Reject"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 209 "ClearAcceptFilter"
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 303 "ConnectPrivate"
+  :args ((in-raw (bytes #xC0 8)))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 403 "SetOperationMode"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 500 "EnableActionFrame"
+  :args ((in-raw (bytes #x80 8)))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 501 "DisableActionFrame"
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 502 "SendActionFrame"
+  :args ((in-raw (bytes #x14 4)))
+  :buffers ((buf0 #x21))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 503 "RecvActionFrame"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x22))
+  :outs ((out-raw (bytes #x18 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 24) rc-ok)
+
+(defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 505 "SetHomeChannel"
+  :args ((in-raw (bytes #x2 2)))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 600 "SetTxPower"
+  :args ((in-raw (bytes #x2 2)))
+  rc-ok)
+
+(defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 601 "ResetTxPower"
+  rc-ok)

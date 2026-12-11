@@ -875,3 +875,271 @@
   rc-ok)
 
 (defipc-fallback "bsd_unknown" bsd-unknown)
+
+;;; ---- promoted bsd family commands [UNVERIFIED] --------------------------------------------
+
+(declaim
+  (type (unsigned-byte 64) *sh-sock-core-mask*)
+)
+
+(defparameter *sh-sock-core-mask* 0)
+
+(defun bsd-extra-reset ()
+  "reset bsd batch HLE state at boot (services-reset, hooks.lisp)"
+  (setq *sh-sock-core-mask* 0)
+  nil)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 0 "SetIfUp"
+  :args ((pid pid))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 1 "SetIfUpWithEvent"
+  :args ((pid pid))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 3 "SetIfDown"
+  :args ((pid pid))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 4 "GetIfState"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5))
+  :unsorted t
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 5 "DhcpRenew"
+  :args ((pid pid))
+  :buffers ((buf0 #x5))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0) rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 2 "CancelIf"
+  :args ((pid pid) (in-raw (bytes #x30 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 6 "AddStaticArpEntry"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 7 "RemoveArpEntry"
+  :args ((pid pid))
+  :buffers ((buf0 #x5))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 8 "LookupArpEntry"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 9 "LookupArpEntry2"
+  :args ((pid pid))
+  :buffers ((buf0 #x5))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 10 "ClearArpEntries"
+  :args ((pid pid))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 11 "ClearArpEntries2"
+  :args ((pid pid))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 12 "PrintArpEntries"
+  :args ((pid pid) (in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x5) (buf1 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 13 "Cmd13"
+  :args ((pid pid))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 14 "Cmd14"
+  :args ((pid pid) (in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x5) (buf1 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 15 "Cmd15"
+  :args ((pid pid))
+  :buffers ((buf0 #x5) (buf1 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 16 "Cmd16"
+  :args ((pid pid))
+  :buffers ((buf0 #x5) (buf1 #x6))
+  (sysmisc-zero-buf buf1 buf1-size) rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 17 "Cmd17"
+  :args ((pid pid))
+  :buffers ((buf0 #x5))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 18 "Cmd18"
+  :args ((pid pid))
+  :buffers ((buf0 #x5) (buf1 #x6) (buf2 #x6) (buf3 #x6))
+  (sysmisc-zero-buf buf1 buf1-size) (sysmisc-zero-buf buf2 buf2-size) (sysmisc-zero-buf buf3 buf3-size) rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 19 "Cmd19"
+  :args ((pid pid))
+  :buffers ((buf0 #x5) (buf1 #x6))
+  (sysmisc-zero-buf buf1 buf1-size) rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 20 "Cmd20"
+  :args ((pid pid))
+  :buffers ((buf0 #x5) (buf1 #x6))
+  (sysmisc-zero-buf buf1 buf1-size) rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 21 "Cmd21"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5) (buf1 #x6))
+  (sysmisc-zero-buf buf1 buf1-size) rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 22 "Cmd22"
+  :args ((pid pid))
+  :buffers ((buf0 #x5) (buf1 #x6) (buf2 #x5))
+  (sysmisc-zero-buf buf1 buf1-size) rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 23 "Cmd23"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 24 "Cmd24"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 50 "Cmd50"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 51 "Cmd51"
+  :args ((pid pid))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 52 "Cmd52"
+  :args ((pid pid))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 53 "Cmd53"
+  :args ((pid pid))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 54 "Cmd54"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 55 "Cmd55"
+  :args ((pid pid))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 56 "Cmd56"
+  :args ((pid pid))
+  :buffers ((buf0 #x5) (buf1 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 57 "Cmd57"
+  :args ((pid pid))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 58 "Cmd58"
+  :args ((pid pid))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::bsdsocket::cfg::ServerInterface" 100 "Cmd100"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::socket::sf::IClient" 28 "GetResourceStatistics"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x22) (buf1 #x21))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::socket::sf::IClient" 29 "RecvMMsg"
+  :args ((in-raw (bytes #x20 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::socket::sf::IClient" 30 "SendMMsg"
+  :args ((in-raw (bytes #xC 4)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::socket::sf::IClient" 34 "GetSocketStatistics"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x22))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::socket::sf::IClient" 35 "NifIoctl"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x21) (buf1 #x22))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf1 buf1-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::socket::sf::IClient" 37 "SetSocketBufferAttribute"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::socket::sf::IClient" 38 "Cmd38"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x21))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::socket::sf::IClient" 39 "NoSfEventFd"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::socket::sf::IClient" 40 "ShutdownAllSockets_40"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x21))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::socket::sf::IClient" 41 "Cmd41"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x8 8)))
+  :out-handles ((out-handle0 copy) (out-handle1 copy) (out-handle2 copy) (out-handle3 copy) (out-handle4 copy) (out-handle5 copy))
+  (sysh-zero-out out-raw 8) (sysh-events out-handle0 out-handle1 out-handle2 out-handle3 out-handle4 out-handle5))
+
+(defipc-command "nn::socket::sf::IClient" 42 "SendMMsgNoMem"
+  :buffers ((buf0 #x21) (buf1 #x21) (buf2 #x21) (buf3 #x21) (buf4 #x21) (buf5 #x21) (buf6 #x21) (buf7 #x21))
+  :outs ((out-raw (bytes #x24 4)))
+  (sysh-zero-out out-raw 36) rc-ok)
+
+(defipc-command "nn::socket::sf::IClient" 43 "RecvMMsgNoMem"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x21) (buf1 #x22) (buf2 #x22) (buf3 #x22) (buf4 #x22) (buf5 #x22) (buf6 #x22) (buf7 #x22))
+  :outs ((out-raw (bytes #x24 4)))
+  (sysmisc-zero-buf buf1 buf1-size) (sysmisc-zero-buf buf2 buf2-size) (sysmisc-zero-buf buf3 buf3-size) (sysmisc-zero-buf buf4 buf4-size) (sysmisc-zero-buf buf5 buf5-size) (sysmisc-zero-buf buf6 buf6-size) (sysmisc-zero-buf buf7 buf7-size) (sysh-zero-out out-raw 36) rc-ok)
+
+(defipc-command "nn::socket::sf::IClient" 200 "SetThreadCoreMask"
+  :args ((in-raw (bytes #x8 8)))
+  (setq *sh-sock-core-mask* (wr64 in-raw)) rc-ok)
+
+(defipc-command "nn::socket::sf::IClient" 201 "GetThreadCoreMask"
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 *sh-sock-core-mask*) rc-ok)

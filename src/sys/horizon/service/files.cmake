@@ -8,6 +8,7 @@
 include(${CMAKE_CURRENT_LIST_DIR}/../fs/files.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/syscommon.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rand.lisp
     ${CMAKE_CURRENT_LIST_DIR}/set.lisp
@@ -39,10 +40,92 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/ngc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ldr.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ssl.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sysmisc.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sysbatch_g.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sysbatch_h.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sysbatch_i.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/anif.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/aocsrv.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/arp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/audioctr.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/avm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/bcat.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/bgtc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/bluetoot.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/bpc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/btm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/capmtp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/capsrv.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/cec.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/chat.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/clkrst.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/dauth.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/dp2hdmi.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/erpt.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/err.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/es.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/eth.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/eupld.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/fan.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/fatalsrv.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/fgm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/friends.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gpio.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/grcsrv.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/hdcp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/hidbus.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/hshl.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/htc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/i2c.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/idle.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/imf.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ins.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/irsensor.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/jitsrv.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/lbl.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/led.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/lm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/lp2p.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/lr.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/migratio.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/mnpp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ncm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ndrm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/news.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nfc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nfp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nim.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/notifica.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/npns.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ns.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nv.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/olsc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/omm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ovln.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/pcie.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/pcm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/pctl.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/pcv.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/pdm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/pinmux.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/pm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/powctl.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/prepo.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/profiler.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/psc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/psm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/pwm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/regulato.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ro.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/rtc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sasbus.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sf.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sprofile.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/spsm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/srepo.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/tc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/tcap.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ts.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/uart.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/usb.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/wlan.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/xcd.lisp)
 # the declarations of the commands with no body yet (stubs/README.md)
 include(${CMAKE_CURRENT_LIST_DIR}/stubs/files.cmake)
 list(APPEND XSPE_LISP

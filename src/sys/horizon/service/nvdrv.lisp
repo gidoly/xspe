@@ -1093,3 +1093,34 @@
   (declare (type u64 now) (ignorable now))
   (nv-gpu-kick)
   nil)
+
+;;; ---- promoted nvdrv family commands [UNVERIFIED] --------------------------------------------
+
+(defipc-interface "nns::nvdrv::INvDrvDebugFSServices" :prefix "si-nns-invdrvdebu" :fallback "stub_ok")
+
+(defipc-command "nns::nvdrv::INvDrvDebugFSServices" 0 "DebugFSOpen"
+  :handles ((handle0 copy))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nns::nvdrv::INvDrvDebugFSServices" 1 "DebugFSClose"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nns::nvdrv::INvDrvDebugFSServices" 2 "GetDebugFSKeys"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nns::nvdrv::INvDrvDebugFSServices" 3 "GetDebugFSValue"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5) (buf1 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf1 buf1-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nns::nvdrv::INvDrvDebugFSServices" 4 "SetDebugFSValue"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5) (buf1 #x5))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)

@@ -1950,3 +1950,1344 @@
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x45))
   rc-ok)
+
+;;; ---- promoted am family commands [UNVERIFIED] --------------------------------------------
+
+(declaim
+  (type (unsigned-byte 8) *si-kv-1*)
+)
+
+(defparameter *si-kv-1* 0)
+
+(defun am-extra-reset ()
+  "reset am batch HLE state at boot (services-reset, hooks.lisp)"
+  (setq *si-kv-1* 0)
+  nil)
+
+(defipc-interface "nn::am::service::IApmManager" :prefix "si-am-iapmmanage" :fallback "stub_ok")
+(defipc-interface "nn::am::service::IApmSession" :prefix "si-am-iapmsessio" :fallback "stub_ok")
+(defipc-interface "nn::am::service::IAppletAccessor" :prefix "si-am-iappletacc" :fallback "stub_ok")
+(defipc-interface "nn::am::service::IAppletAlternativeFunctions" :prefix "si-am-iappletalt" :fallback "stub_ok")
+(defipc-interface "nn::am::service::IAppletCommonFunctions" :prefix "si-am-iappletcom" :fallback "stub_ok")
+(defipc-interface "nn::am::service::IApplicationAccessor" :prefix "si-am-iapplicati" :fallback "stub_ok")
+(defipc-interface "nn::am::service::IApplicationCreator" :prefix "si-am-iapplicati-2" :fallback "stub_ok")
+(defipc-interface "nn::am::service::IApplicationObserver" :prefix "si-am-iapplicati-3" :fallback "stub_ok")
+(defipc-interface "nn::am::service::ICradleFirmwareUpdater" :prefix "si-am-icradlefir" :fallback "stub_ok")
+(defipc-interface "nn::am::service::IGlobalStateController" :prefix "si-am-iglobalsta" :fallback "stub_ok")
+(defipc-interface "nn::am::service::IHomeMenuFunctions" :prefix "si-am-ihomemenuf" :fallback "stub_ok")
+(defipc-interface "nn::am::service::ILibraryAppletProxy" :prefix "si-am-ilibraryap" :fallback "stub_ok")
+(defipc-interface "nn::am::service::ILibraryAppletSelfAccessor" :prefix "si-am-ilibraryap-2" :fallback "stub_ok")
+(defipc-interface "nn::am::service::IMovieWriter" :prefix "si-am-imoviewrit" :fallback "stub_ok")
+(defipc-interface "nn::am::service::INotificationReceiver" :prefix "si-am-inotificat" :fallback "stub_ok")
+(defipc-interface "nn::am::service::INotificationSender" :prefix "si-am-inotificat-2" :fallback "stub_ok")
+(defipc-interface "nn::am::service::INxCompatApplicationFunctions" :prefix "si-am-inxcompata" :fallback "stub_ok")
+(defipc-interface "nn::am::service::IOverlayAppletProxy" :prefix "si-am-ioverlayap" :fallback "stub_ok")
+(defipc-interface "nn::am::service::IOverlayFunctions" :prefix "si-am-ioverlayfu" :fallback "stub_ok")
+(defipc-interface "nn::am::service::ISenderService" :prefix "si-am-isenderser" :fallback "stub_ok")
+(defipc-interface "nn::am::service::IStorageChannel" :prefix "si-am-istoragech" :fallback "stub_ok")
+(defipc-interface "nn::am::service::ISystemAppletControllerForDebug" :prefix "si-am-isystemapp" :fallback "stub_ok")
+(defipc-interface "nn::am::service::ISystemAppletProxy" :prefix "si-am-isystemapp-2" :fallback "stub_ok")
+
+(defipc-command "nn::am::service::IAllSystemAppletProxiesService" 100 "OpenSystemAppletProxyOld"
+  :args ((pid pid))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::am::service::ISystemAppletProxy"))
+  (sysmisc-give out-obj0 "nn::am::service::ISystemAppletProxy"))
+
+(defipc-command "nn::am::service::IAllSystemAppletProxiesService" 110 "OpenSystemAppletProxy"
+  :args ((pid pid))
+  :buffers ((buf0 #x15))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::am::service::ISystemAppletProxy"))
+  (sysmisc-give out-obj0 "nn::am::service::ISystemAppletProxy"))
+
+(defipc-command "nn::am::service::IAllSystemAppletProxiesService" 200 "OpenLibraryAppletProxyOld"
+  :args ((pid pid))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::am::service::ILibraryAppletProxy"))
+  (sysmisc-give out-obj0 "nn::am::service::ILibraryAppletProxy"))
+
+(defipc-command "nn::am::service::IAllSystemAppletProxiesService" 201 "OpenLibraryAppletProxy"
+  :args ((pid pid))
+  :buffers ((buf0 #x15))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::am::service::ILibraryAppletProxy"))
+  (sysmisc-give out-obj0 "nn::am::service::ILibraryAppletProxy"))
+
+(defipc-command "nn::am::service::IAllSystemAppletProxiesService" 300 "OpenOverlayAppletProxy"
+  :args ((pid pid))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::am::service::IOverlayAppletProxy"))
+  (sysmisc-give out-obj0 "nn::am::service::IOverlayAppletProxy"))
+
+(defipc-command "nn::am::service::IAllSystemAppletProxiesService" 400 "CreateSelfLibraryAppletCreatorForDevelop"
+  :args ((pid pid))
+  :out-objects ((out-obj0 "nn::am::service::ILibraryAppletCreator"))
+  (sysmisc-give out-obj0 "nn::am::service::ILibraryAppletCreator"))
+
+(defipc-command "nn::am::service::IAllSystemAppletProxiesService" 410 "GetSystemAppletControllerForDebug"
+  :out-objects ((out-obj0 "nn::am::service::ISystemAppletControllerForDebug"))
+  (sysmisc-give out-obj0 "nn::am::service::ISystemAppletControllerForDebug"))
+
+(defipc-command "nn::am::service::IAllSystemAppletProxiesService" 450 "GetSystemProcessCommonFunctions"
+  :out-objects ((out-obj0 "nn::am::service::ISystemProcessCommonFunctions"))
+  (sysmisc-give out-obj0 "nn::am::service::ISystemProcessCommonFunctions"))
+
+(defipc-command "nn::am::service::IAllSystemAppletProxiesService" 460 "Cmd460"
+  :out-objects ((out-obj0 "nn::am::service::IAppletAlternativeFunctions"))
+  (sysmisc-give out-obj0 "nn::am::service::IAppletAlternativeFunctions"))
+
+(defipc-command "nn::am::service::IAllSystemAppletProxiesService" 1000 "GetDebugFunctions"
+  :out-objects ((out-obj0 "nn::am::service::IDebugFunctions"))
+  (sysmisc-give out-obj0 "nn::am::service::IDebugFunctions"))
+
+(defipc-command "nn::am::service::IApmManager" 0 "OpenSession"
+  :out-objects ((out-obj0 "nn::am::service::IApmSession"))
+  (sysmisc-give out-obj0 "nn::am::service::IApmSession"))
+
+(defipc-command "nn::am::service::IApmManager" 1 "GetPerformanceMode"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::am::service::IApmManager" 6 "IsCpuOverclockEnabled"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IApmSession" 0 "SetPerformanceConfiguration"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApmSession" 1 "GetPerformanceConfiguration"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::am::service::IApmSession" 2 "SetCpuOverclockEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletAccessor" 0 "GetAppletStateChangedEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::am::service::IAppletAccessor" 1 "IsCompleted"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IAppletAccessor" 10 "Start"
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletAccessor" 20 "RequestExit"
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletAccessor" 25 "Terminate"
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletAccessor" 30 "GetResult"
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletAlternativeFunctions" 0 "Cmd0"
+  :args ((in-raw (bytes #x1 1)))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::am::service::IAppletAlternativeFunctions" 1 "Cmd1"
+  :args ((in-raw (bytes #xc 4)))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::am::service::IAppletAlternativeFunctions" 2 "Cmd2"
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 0 "SetTerminateResult"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 10 "ReadThemeStorage"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x22))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 11 "WriteThemeStorage"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x21))
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 20 "PushToAppletBoundChannel"
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 21 "TryPopFromAppletBoundChannel"
+  :out-objects ((out-obj0 "nn::am::service::IStorage"))
+  (sysmisc-give out-obj0 "nn::am::service::IStorage"))
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 40 "GetDisplayLogicalResolution"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 42 "SetDisplayMagnification"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 50 "SetHomeButtonDoubleClickEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  (setq *si-kv-1* (wr8 in-raw)) rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 51 "GetHomeButtonDoubleClickEnabled"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *si-kv-1*) rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 52 "IsHomeButtonShortPressedBlocked"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 60 "IsVrModeCurtainRequired"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 61 "IsSleepRequiredByHighTemperature"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 62 "IsSleepRequiredByLowBattery"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 70 "SetCpuBoostRequestPriority"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 80 "SetHandlingCaptureButtonShortPressedMessageEnabledForApplet"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 81 "SetHandlingCaptureButtonLongPressedMessageEnabledForApplet"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 82 "SetBlockingCaptureButtonInEntireSystem"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 90 "OpenNamedChannelAsParent"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::am::service::IStorageChannel"))
+  (sysmisc-give out-obj0 "nn::am::service::IStorageChannel"))
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 91 "OpenNamedChannelAsChild"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::am::service::IStorageChannel"))
+  (sysmisc-give out-obj0 "nn::am::service::IStorageChannel"))
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 100 "SetApplicationCoreUsageMode"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 160 "GetNotificationReceiverService"
+  :out-objects ((out-obj0 "xspe::stub::IObject"))
+  (sysmisc-give out-obj0 "xspe::stub::IObject"))
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 161 "GetNotificationSenderService"
+  :out-objects ((out-obj0 "nn::am::service::ISenderService"))
+  (sysmisc-give out-obj0 "nn::am::service::ISenderService"))
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 300 "GetCurrentApplicationId"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 310 "IsSystemAppletHomeMenu"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 311 "Cmd311"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 320 "SetGpuTimeSliceBoost"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 321 "SetGpuTimeSliceBoostDueToApplication"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 322 "Cmd322"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 330 "Cmd330"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 340 "Cmd340"
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 341 "Cmd341"
+  rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 342 "Cmd342"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 350 "Cmd350"
+  :outs ((out-raw (bytes #x2 2)))
+  (sysh-zero-out out-raw 2) rc-ok)
+
+(defipc-command "nn::am::service::IAppletCommonFunctions" 360 "Cmd360"
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 0 "GetAppletStateChangedEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::am::service::IApplicationAccessor" 1 "IsCompleted"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 10 "Start"
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 20 "RequestExit"
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 25 "Terminate"
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 30 "GetResult"
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 101 "RequestForApplicationToGetForeground"
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 110 "TerminateAllLibraryApplets"
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 111 "AreAnyLibraryAppletsLeft"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 112 "GetCurrentLibraryApplet"
+  :out-objects ((out-obj0 "nn::am::service::IAppletAccessor"))
+  (sysmisc-give out-obj0 "nn::am::service::IAppletAccessor"))
+
+(defipc-command "nn::am::service::IApplicationAccessor" 120 "GetApplicationId"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 121 "PushLaunchParameter"
+  :args ((in-raw (bytes #x4 4)))
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 122 "GetApplicationControlProperty"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 123 "GetApplicationLaunchProperty"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 124 "GetApplicationLaunchRequestInfo"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 130 "SetUsers"
+  :args ((in-raw (bytes #x1 1)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 131 "CheckRightsEnvironmentAvailable"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 132 "GetNsRightsEnvironmentHandle"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 140 "GetDesirableUids"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 150 "ReportApplicationExitTimeout"
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 160 "SetApplicationAttribute"
+  :buffers ((buf0 #x15))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 170 "HasSaveDataAccessPermission"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 180 "PushToFriendInvitationStorageChannel"
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 190 "PushToNotificationStorageChannel"
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 200 "RequestApplicationSoftReset"
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 201 "RestartApplicationTimer"
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 300 "Cmd300"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationAccessor" 301 "Cmd301"
+  :outs ((out-raw (bytes #x20 8)))
+  :out-objects ((out-obj0 "nn::am::service::IStorage"))
+  (sysh-zero-out out-raw 32) (sysmisc-give out-obj0 "nn::am::service::IStorage"))
+
+(defipc-command "nn::am::service::IApplicationAccessor" 310 "Cmd310"
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationCreator" 0 "CreateApplication"
+  :args ((in-raw (bytes #x8 8)))
+  :out-objects ((out-obj0 "nn::am::service::IApplicationAccessor"))
+  (sysmisc-give out-obj0 "nn::am::service::IApplicationAccessor"))
+
+(defipc-command "nn::am::service::IApplicationCreator" 1 "PopLaunchRequestedApplication"
+  :out-objects ((out-obj0 "nn::am::service::IApplicationAccessor"))
+  (sysmisc-give out-obj0 "nn::am::service::IApplicationAccessor"))
+
+(defipc-command "nn::am::service::IApplicationCreator" 10 "CreateSystemApplication"
+  :args ((in-raw (bytes #x8 8)))
+  :out-objects ((out-obj0 "nn::am::service::IApplicationAccessor"))
+  (sysmisc-give out-obj0 "nn::am::service::IApplicationAccessor"))
+
+(defipc-command "nn::am::service::IApplicationCreator" 100 "PopFloatingApplicationForDevelopment"
+  :out-objects ((out-obj0 "nn::am::service::IApplicationAccessor"))
+  (sysmisc-give out-obj0 "nn::am::service::IApplicationAccessor"))
+
+(defipc-command "nn::am::service::IApplicationFunctions" 10 "CreateApplicationAndPushAndRequestToStart"
+  :args ((in-raw (bytes #x8 8)))
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 11 "CreateApplicationAndPushAndRequestToStartForQuest"
+  :args ((in-raw (bytes #x10 8)))
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 12 "CreateApplicationAndRequestToStart"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 13 "CreateApplicationAndRequestToStartForQuest"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 14 "CreateApplicationWithAttributeAndPushAndRequestToStartForQuest"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x15))
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 15 "CreateApplicationWithAttributeAndRequestToStartForQuest"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x15))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 24 "GetLaunchStorageInfoForDebug"
+  :outs ((out-raw (bytes #x2 2)))
+  (sysh-zero-out out-raw 2) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 72 "RequestToSleep"
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 112 "Cmd112"
+  :buffers ((buf0 #x6) (buf1 #x5))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 113 "Cmd113"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x6) (buf1 #x5))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 180 "GetLaunchRequiredVersion"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x40 8)))
+  (sysh-zero-out out-raw 64) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 181 "UpgradeLaunchRequiredVersion"
+  :args ((pid pid) (in-raw (bytes #x48 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 190 "SendServerMaintenanceOverlayNotification"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 220 "SetAudioOutputPolicy"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 300 "CreateMovieWriter"
+  :args ((in-raw (bytes #x8 8)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::am::service::IMovieWriter"))
+  (sysmisc-give out-obj0 "nn::am::service::IMovieWriter"))
+
+(defipc-command "nn::am::service::IApplicationFunctions" 310 "RequestExitApplicationAndTryPopMessage"
+  :args ((in-raw (bytes #x18 8)))
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 500 "StartContinuousRecordingFlushForDebug"
+  :args ((in-raw (bytes #x8 8)))
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::am::service::IApplicationFunctions" 1001 "PrepareForJit"
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationObserver" 1 "Cmd1"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::am::service::IApplicationObserver" 2 "Cmd2"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationObserver" 10 "Cmd10"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationObserver" 20 "Cmd20"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationObserver" 30 "Cmd30"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::am::service::IAudioController" 5 "Cmd5"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 15 "Cmd15"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::am::service::ICommonStateGetter" 40 "GetCradleFwVersion"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 64 "SetTvPowerStateMatchingMode"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 65 "GetApplicationIdByContentActionName"
+  :buffers ((buf0 #x5))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 80 "PerformSystemButtonPressingIfInFocus"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 120 "GetAppletLaunchedHistory"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 400 "ActivateMigrationService"
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 401 "DeactivateMigrationService"
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 500 "DisableSleepTillShutdown"
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 501 "SuppressDisablingSleepTemporarily"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 600 "SetHidInputMagnificationForApplication"
+  :args ((in-raw (bytes #xc 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 610 "Cmd610"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 611 "Cmd611"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 910 "GetLaunchRequiredTick"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 1003 "GetVrLaboGoggleViewport"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 1004 "GetPanelPhysicalSizeForSpecificTitle"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 1005 "GetPanelResolutionForSpecificTitle"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::ICradleFirmwareUpdater" 0 "StartUpdate"
+  rc-ok)
+
+(defipc-command "nn::am::service::ICradleFirmwareUpdater" 1 "FinishUpdate"
+  rc-ok)
+
+(defipc-command "nn::am::service::ICradleFirmwareUpdater" 2 "GetUpdateDeviceStatus"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::am::service::ICradleFirmwareUpdater" 3 "GetUpdateProgress"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::am::service::ICradleFirmwareUpdater" 4 "GetUpdateProgressInfo"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::am::service::ICradleFirmwareUpdater" 5 "GetUpdateProgress2"
+  rc-ok)
+
+(defipc-command "nn::am::service::IGlobalStateController" 0 "RequestToEnterSleep"
+  rc-ok)
+
+(defipc-command "nn::am::service::IGlobalStateController" 1 "EnterSleep"
+  rc-ok)
+
+(defipc-command "nn::am::service::IGlobalStateController" 2 "StartSleepSequence"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IGlobalStateController" 3 "StartShutdownSequence"
+  rc-ok)
+
+(defipc-command "nn::am::service::IGlobalStateController" 4 "StartRebootSequence"
+  rc-ok)
+
+(defipc-command "nn::am::service::IGlobalStateController" 9 "IsAutoPowerDownRequested"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IGlobalStateController" 10 "LoadAndApplyIdlePolicySettings"
+  rc-ok)
+
+(defipc-command "nn::am::service::IGlobalStateController" 11 "NotifyCecSettingsChanged"
+  rc-ok)
+
+(defipc-command "nn::am::service::IGlobalStateController" 12 "SetDefaultHomeButtonLongPressTime"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IGlobalStateController" 13 "UpdateDefaultDisplayResolution"
+  rc-ok)
+
+(defipc-command "nn::am::service::IGlobalStateController" 14 "ShouldSleepOnBoot"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IGlobalStateController" 15 "GetHdcpAuthenticationFailedEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::am::service::IGlobalStateController" 30 "OpenCradleFirmwareUpdater"
+  :out-objects ((out-obj0 "nn::am::service::ICradleFirmwareUpdater"))
+  (sysmisc-give out-obj0 "nn::am::service::ICradleFirmwareUpdater"))
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 10 "RequestToGetForeground"
+  rc-ok)
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 11 "LockForeground"
+  rc-ok)
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 12 "UnlockForeground"
+  rc-ok)
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 20 "PopFromGeneralChannel"
+  :out-objects ((out-obj0 "nn::am::service::IStorage"))
+  (sysmisc-give out-obj0 "nn::am::service::IStorage"))
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 21 "GetPopFromGeneralChannelEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 30 "GetHomeButtonWriterLockAccessor"
+  :out-objects ((out-obj0 "nn::am::service::ILockAccessor"))
+  (sysmisc-give out-obj0 "nn::am::service::ILockAccessor"))
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 31 "GetWriterLockAccessorEx"
+  :args ((in-raw (bytes #x4 4)))
+  :out-objects ((out-obj0 "nn::am::service::ILockAccessor"))
+  (sysmisc-give out-obj0 "nn::am::service::ILockAccessor"))
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 40 "IsSleepEnabled"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 41 "IsRebootEnabled"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 50 "LaunchSystemApplet"
+  rc-ok)
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 51 "LaunchStarter"
+  rc-ok)
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 60 "Cmd60"
+  rc-ok)
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 61 "Cmd61"
+  rc-ok)
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 100 "PopRequestLaunchApplicationForDebug"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 110 "IsForceTerminateApplicationDisabledForDebug"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 200 "LaunchDevMenu"
+  rc-ok)
+
+(defipc-command "nn::am::service::IHomeMenuFunctions" 1000 "SetLastApplicationExitReason"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletAccessor" 80 "RequestForLibraryAppletToGetForeground"
+  rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletAccessor" 81 "GetCurrentChildLibraryApplet"
+  :out-objects ((out-obj0 "nn::am::service::IAppletAccessor"))
+  (sysmisc-give out-obj0 "nn::am::service::IAppletAccessor"))
+
+(defipc-command "nn::am::service::ILibraryAppletAccessor" 102 "PushExtraStorage"
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletProxy" 0 "GetCommonStateGetter"
+  :out-objects ((out-obj0 "nn::am::service::ICommonStateGetter"))
+  (sysmisc-give out-obj0 "nn::am::service::ICommonStateGetter"))
+
+(defipc-command "nn::am::service::ILibraryAppletProxy" 1 "GetSelfController"
+  :out-objects ((out-obj0 "nn::am::service::ISelfController"))
+  (sysmisc-give out-obj0 "nn::am::service::ISelfController"))
+
+(defipc-command "nn::am::service::ILibraryAppletProxy" 2 "GetWindowController"
+  :out-objects ((out-obj0 "nn::am::service::IWindowController"))
+  (sysmisc-give out-obj0 "nn::am::service::IWindowController"))
+
+(defipc-command "nn::am::service::ILibraryAppletProxy" 3 "GetAudioController"
+  :out-objects ((out-obj0 "nn::am::service::IAudioController"))
+  (sysmisc-give out-obj0 "nn::am::service::IAudioController"))
+
+(defipc-command "nn::am::service::ILibraryAppletProxy" 4 "GetDisplayController"
+  :out-objects ((out-obj0 "nn::am::service::IDisplayController"))
+  (sysmisc-give out-obj0 "nn::am::service::IDisplayController"))
+
+(defipc-command "nn::am::service::ILibraryAppletProxy" 10 "GetProcessWindingController"
+  :out-objects ((out-obj0 "nn::am::service::IProcessWindingController"))
+  (sysmisc-give out-obj0 "nn::am::service::IProcessWindingController"))
+
+(defipc-command "nn::am::service::ILibraryAppletProxy" 11 "GetLibraryAppletCreator"
+  :out-objects ((out-obj0 "nn::am::service::ILibraryAppletCreator"))
+  (sysmisc-give out-obj0 "nn::am::service::ILibraryAppletCreator"))
+
+(defipc-command "nn::am::service::ILibraryAppletProxy" 20 "OpenLibraryAppletSelfAccessor"
+  :out-objects ((out-obj0 "nn::am::service::ILibraryAppletSelfAccessor"))
+  (sysmisc-give out-obj0 "nn::am::service::ILibraryAppletSelfAccessor"))
+
+(defipc-command "nn::am::service::ILibraryAppletProxy" 21 "GetAppletCommonFunctions"
+  :out-objects ((out-obj0 "nn::am::service::IAppletCommonFunctions"))
+  (sysmisc-give out-obj0 "nn::am::service::IAppletCommonFunctions"))
+
+(defipc-command "nn::am::service::ILibraryAppletProxy" 22 "GetHomeMenuFunctions"
+  :out-objects ((out-obj0 "nn::am::service::IHomeMenuFunctions"))
+  (sysmisc-give out-obj0 "nn::am::service::IHomeMenuFunctions"))
+
+(defipc-command "nn::am::service::ILibraryAppletProxy" 23 "GetGlobalStateController"
+  :out-objects ((out-obj0 "nn::am::service::IGlobalStateController"))
+  (sysmisc-give out-obj0 "nn::am::service::IGlobalStateController"))
+
+(defipc-command "nn::am::service::ILibraryAppletProxy" 1000 "GetDebugFunctions"
+  :out-objects ((out-obj0 "nn::am::service::IDebugFunctions"))
+  (sysmisc-give out-obj0 "nn::am::service::IDebugFunctions"))
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 0 "PopInData"
+  :out-objects ((out-obj0 "nn::am::service::IStorage"))
+  (sysmisc-give out-obj0 "nn::am::service::IStorage"))
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 1 "PushOutData"
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 2 "PopInteractiveInData"
+  :out-objects ((out-obj0 "nn::am::service::IStorage"))
+  (sysmisc-give out-obj0 "nn::am::service::IStorage"))
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 3 "PushInteractiveOutData"
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 5 "GetPopInDataEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 6 "GetPopInteractiveInDataEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 10 "ExitProcessAndReturn"
+  rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 11 "GetLibraryAppletInfo"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 12 "GetMainAppletIdentityInfo"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 13 "CanUseApplicationCore"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 14 "GetCallerAppletIdentityInfo"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 15 "GetMainAppletApplicationControlProperty"
+  :buffers ((buf0 #x16))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 16 "GetMainAppletStorageId"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 17 "GetCallerAppletIdentityInfoStack"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 18 "GetNextReturnDestinationAppletIdentityInfo"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 19 "GetDesirableKeyboardLayout"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 20 "PopExtraStorage"
+  :out-objects ((out-obj0 "nn::am::service::IStorage"))
+  (sysmisc-give out-obj0 "nn::am::service::IStorage"))
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 25 "GetPopExtraStorageEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 30 "UnpopInData"
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 31 "UnpopExtraStorage"
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 40 "GetIndirectLayerProducerHandle"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 50 "ReportVisibleError"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 51 "ReportVisibleErrorWithErrorContext"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x15))
+  rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 60 "GetMainAppletApplicationDesiredLanguage"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 70 "GetCurrentApplicationId"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 80 "RequestExitToSelf"
+  rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 90 "CreateApplicationAndPushAndRequestToLaunch"
+  :args ((in-raw (bytes #x8 8)))
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 100 "CreateGameMovieTrimmer"
+  :args ((in-raw (bytes #x8 8)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::grcsrv::IGameMovieTrimmer"))
+  (sysmisc-give out-obj0 "nn::grcsrv::IGameMovieTrimmer"))
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 101 "ReserveResourceForMovieOperation"
+  rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 102 "UnreserveResourceForMovieOperation"
+  rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 110 "GetMainAppletAvailableUsers"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 120 "GetLaunchStorageInfoForDebug"
+  :outs ((out-raw (bytes #x2 2)))
+  (sysh-zero-out out-raw 2) rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 130 "GetGpuErrorDetectedSystemEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 140 "SetApplicationMemoryReservation"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 150 "ShouldSetGpuTimeSliceManually"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 160 "GetLibraryAppletInfoEx"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::IMovieWriter" 0 "CreateAmInterface"
+  :out-objects ((out-obj0 "nn::grcsrv::IMovieWriter"))
+  (sysmisc-give out-obj0 "nn::grcsrv::IMovieWriter"))
+
+(defipc-command "nn::am::service::INotificationReceiver" 0 "AddSource"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::INotificationReceiver" 1 "RemoveSource"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::INotificationReceiver" 2 "GetEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::am::service::INotificationReceiver" 3 "Receive"
+  :outs ((out-raw (bytes #x80 8)))
+  (sysh-zero-out out-raw 128) rc-ok)
+
+(defipc-command "nn::am::service::INotificationReceiver" 4 "ReceiveWithTick"
+  :outs ((out-raw (bytes #x88 8)))
+  (sysh-zero-out out-raw 136) rc-ok)
+
+(defipc-command "nn::am::service::INotificationSender" 0 "Send"
+  :args ((in-raw (bytes #x88 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::INotificationSender" 1 "GetUnreceivedMessageCount"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::am::service::INxCompatApplicationFunctions" 2000 "GetGraphicsInterfaceForNxCompat"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::am::service::INxCompatApplicationFunctions" 2001 "Cmd2001"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::INxCompatApplicationFunctions" 2002 "Cmd2002"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::INxCompatApplicationFunctions" 2003 "SetCopyright"
+  :args ((in-raw (bytes #x14 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::INxCompatApplicationFunctions" 2004 "Cmd2004"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::INxCompatApplicationFunctions" 2010 "Cmd2010"
+  :outs ((out-raw (bytes #x2 2)))
+  (sysh-zero-out out-raw 2) rc-ok)
+
+(defipc-command "nn::am::service::INxCompatApplicationFunctions" 2020 "Initialize"
+  rc-ok)
+
+(defipc-command "nn::am::service::INxCompatApplicationFunctions" 2030 "GetVsyncEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::am::service::INxCompatApplicationFunctions" 2040 "GetVsyncTimestamp"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::INxCompatApplicationFunctions" 2050 "Cmd2050"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::INxCompatApplicationFunctions" 2060 "Cmd2060"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::INxCompatApplicationFunctions" 2070 "CreateMovieMaker"
+  :args ((in-raw (bytes #x8 8)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::am::service::IMovieMaker"))
+  (sysmisc-give out-obj0 "nn::am::service::IMovieMaker"))
+
+(defipc-command "nn::am::service::IOverlayAppletProxy" 0 "GetCommonStateGetter"
+  :out-objects ((out-obj0 "nn::am::service::ICommonStateGetter"))
+  (sysmisc-give out-obj0 "nn::am::service::ICommonStateGetter"))
+
+(defipc-command "nn::am::service::IOverlayAppletProxy" 1 "GetSelfController"
+  :out-objects ((out-obj0 "nn::am::service::ISelfController"))
+  (sysmisc-give out-obj0 "nn::am::service::ISelfController"))
+
+(defipc-command "nn::am::service::IOverlayAppletProxy" 2 "GetWindowController"
+  :out-objects ((out-obj0 "nn::am::service::IWindowController"))
+  (sysmisc-give out-obj0 "nn::am::service::IWindowController"))
+
+(defipc-command "nn::am::service::IOverlayAppletProxy" 3 "GetAudioController"
+  :out-objects ((out-obj0 "nn::am::service::IAudioController"))
+  (sysmisc-give out-obj0 "nn::am::service::IAudioController"))
+
+(defipc-command "nn::am::service::IOverlayAppletProxy" 4 "GetDisplayController"
+  :out-objects ((out-obj0 "nn::am::service::IDisplayController"))
+  (sysmisc-give out-obj0 "nn::am::service::IDisplayController"))
+
+(defipc-command "nn::am::service::IOverlayAppletProxy" 10 "GetProcessWindingController"
+  :out-objects ((out-obj0 "nn::am::service::IProcessWindingController"))
+  (sysmisc-give out-obj0 "nn::am::service::IProcessWindingController"))
+
+(defipc-command "nn::am::service::IOverlayAppletProxy" 11 "GetLibraryAppletCreator"
+  :out-objects ((out-obj0 "nn::am::service::ILibraryAppletCreator"))
+  (sysmisc-give out-obj0 "nn::am::service::ILibraryAppletCreator"))
+
+(defipc-command "nn::am::service::IOverlayAppletProxy" 20 "GetOverlayFunctions"
+  :out-objects ((out-obj0 "nn::am::service::IOverlayFunctions"))
+  (sysmisc-give out-obj0 "nn::am::service::IOverlayFunctions"))
+
+(defipc-command "nn::am::service::IOverlayAppletProxy" 21 "GetAppletCommonFunctions"
+  :out-objects ((out-obj0 "nn::am::service::IAppletCommonFunctions"))
+  (sysmisc-give out-obj0 "nn::am::service::IAppletCommonFunctions"))
+
+(defipc-command "nn::am::service::IOverlayAppletProxy" 23 "GetGlobalStateController"
+  :out-objects ((out-obj0 "nn::am::service::IGlobalStateController"))
+  (sysmisc-give out-obj0 "nn::am::service::IGlobalStateController"))
+
+(defipc-command "nn::am::service::IOverlayAppletProxy" 1000 "GetDebugFunctions"
+  :out-objects ((out-obj0 "nn::am::service::IDebugFunctions"))
+  (sysmisc-give out-obj0 "nn::am::service::IDebugFunctions"))
+
+(defipc-command "nn::am::service::IOverlayFunctions" 0 "BeginToWatchShortHomeButtonMessage"
+  rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 1 "EndToWatchShortHomeButtonMessage"
+  rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 2 "GetApplicationIdForLogo"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 3 "SetGpuTimeSliceBoost"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 4 "SetAutoSleepTimeAndDimmingTimeEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 5 "TerminateApplicationAndSetReason"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 6 "SetScreenShotPermissionGlobally"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 10 "StartShutdownSequenceForOverlay"
+  rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 11 "StartRebootSequenceForOverlay"
+  rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 20 "SetHandlingHomeButtonShortPressedEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 21 "SetHandlingTouchScreenInputEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 30 "SetHealthWarningShowingState"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 31 "IsHealthWarningRequired"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 40 "GetApplicationNintendoLogo"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 41 "GetApplicationStartupMovie"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 50 "SetGpuTimeSliceBoostForApplication"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 60 "Cmd60"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 70 "Cmd70"
+  rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 71 "Cmd71"
+  rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 75 "Cmd75"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 90 "SetRequiresGpuResourceUse"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IOverlayFunctions" 101 "BeginToObserveHidInputForDevelop"
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 15 "SetScreenShotAppletIdentityInfo"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 17 "SetControllerFirmwareUpdateSection"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 18 "SetRequiresCaptureButtonShortPressedMessage"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 20 "SetDesirableKeyboardLayout"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 21 "GetScreenShotProgramId"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 22 "GetScreenShotAcdIndex"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 23 "GetScreenShotApparentPlatform"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 24 "GetScreenShotApplicationProperty"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 42 "GetSystemSharedLayerHandle"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 43 "GetSystemSharedBufferHandle"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 45 "SetManagedDisplayLayerSeparationMode"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 46 "SetRecordingLayerCompositionEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 50 "SetHandlesRequestToDisplay"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 51 "ApproveToDisplay"
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 60 "OverrideAutoSleepTimeAndDimmingTime"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 64 "SetInputDetectionSourceSet"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 70 "ReportMultimediaError"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 71 "GetCurrentIlluminanceEx"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 72 "SetInputDetectionPolicy"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 73 "Cmd73"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 80 "SetWirelessPriorityMode"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 200 "Cmd200"
+  :args ((in-raw (bytes #x20 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 210 "Cmd210"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 211 "Cmd211"
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 220 "Cmd220"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 221 "Cmd221"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 230 "Cmd230"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x2 2)))
+  (sysh-zero-out out-raw 2) rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 1000 "GetDebugStorageChannel"
+  :out-objects ((out-obj0 "nn::am::service::IStorageChannel"))
+  (sysmisc-give out-obj0 "nn::am::service::IStorageChannel"))
+
+(defipc-command "nn::am::service::ISelfController" 2402 "Cmd2402"
+  :args ((in-raw (bytes #x2 2)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISenderService" 0 "OpenSender"
+  :args ((in-raw (bytes #x18 8)))
+  :out-objects ((out-obj0 "nn::am::service::INotificationSender"))
+  (sysmisc-give out-obj0 "nn::am::service::INotificationSender"))
+
+(defipc-command "nn::am::service::IStorageChannel" 0 "Push"
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::IStorageChannel" 1 "Unpop"
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::IStorageChannel" 2 "Pop"
+  :out-objects ((out-obj0 "nn::am::service::IStorage"))
+  (sysmisc-give out-obj0 "nn::am::service::IStorage"))
+
+(defipc-command "nn::am::service::IStorageChannel" 3 "GetPopEventHandle"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::am::service::IStorageChannel" 4 "Clear"
+  rc-ok)
+
+(defipc-command "nn::am::service::ISystemAppletControllerForDebug" 1 "RequestLaunchApplicationForDebug"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISystemAppletControllerForDebug" 2 "GetDebugStorageChannel"
+  :out-objects ((out-obj0 "nn::am::service::IStorageChannel"))
+  (sysmisc-give out-obj0 "nn::am::service::IStorageChannel"))
+
+(defipc-command "nn::am::service::ISystemAppletControllerForDebug" 3 "CreateStorageForDebug"
+  :args ((in-raw (bytes #x8 8)))
+  :out-objects ((out-obj0 "nn::am::service::IStorage"))
+  (sysmisc-give out-obj0 "nn::am::service::IStorage"))
+
+(defipc-command "nn::am::service::ISystemAppletControllerForDebug" 4 "CreateCradleFirmwareUpdaterForDebug"
+  :out-objects ((out-obj0 "nn::am::service::ICradleFirmwareUpdater"))
+  (sysmisc-give out-obj0 "nn::am::service::ICradleFirmwareUpdater"))
+
+(defipc-command "nn::am::service::ISystemAppletProxy" 0 "GetCommonStateGetter"
+  :out-objects ((out-obj0 "nn::am::service::ICommonStateGetter"))
+  (sysmisc-give out-obj0 "nn::am::service::ICommonStateGetter"))
+
+(defipc-command "nn::am::service::ISystemAppletProxy" 1 "GetSelfController"
+  :out-objects ((out-obj0 "nn::am::service::ISelfController"))
+  (sysmisc-give out-obj0 "nn::am::service::ISelfController"))
+
+(defipc-command "nn::am::service::ISystemAppletProxy" 2 "GetWindowController"
+  :out-objects ((out-obj0 "nn::am::service::IWindowController"))
+  (sysmisc-give out-obj0 "nn::am::service::IWindowController"))
+
+(defipc-command "nn::am::service::ISystemAppletProxy" 3 "GetAudioController"
+  :out-objects ((out-obj0 "nn::am::service::IAudioController"))
+  (sysmisc-give out-obj0 "nn::am::service::IAudioController"))
+
+(defipc-command "nn::am::service::ISystemAppletProxy" 4 "GetDisplayController"
+  :out-objects ((out-obj0 "nn::am::service::IDisplayController"))
+  (sysmisc-give out-obj0 "nn::am::service::IDisplayController"))
+
+(defipc-command "nn::am::service::ISystemAppletProxy" 10 "GetProcessWindingController"
+  :out-objects ((out-obj0 "nn::am::service::IProcessWindingController"))
+  (sysmisc-give out-obj0 "nn::am::service::IProcessWindingController"))
+
+(defipc-command "nn::am::service::ISystemAppletProxy" 11 "GetLibraryAppletCreator"
+  :out-objects ((out-obj0 "nn::am::service::ILibraryAppletCreator"))
+  (sysmisc-give out-obj0 "nn::am::service::ILibraryAppletCreator"))
+
+(defipc-command "nn::am::service::ISystemAppletProxy" 20 "GetHomeMenuFunctions"
+  :out-objects ((out-obj0 "nn::am::service::IHomeMenuFunctions"))
+  (sysmisc-give out-obj0 "nn::am::service::IHomeMenuFunctions"))
+
+(defipc-command "nn::am::service::ISystemAppletProxy" 21 "GetGlobalStateController"
+  :out-objects ((out-obj0 "nn::am::service::IGlobalStateController"))
+  (sysmisc-give out-obj0 "nn::am::service::IGlobalStateController"))
+
+(defipc-command "nn::am::service::ISystemAppletProxy" 22 "GetApplicationCreator"
+  :out-objects ((out-obj0 "nn::am::service::IApplicationCreator"))
+  (sysmisc-give out-obj0 "nn::am::service::IApplicationCreator"))
+
+(defipc-command "nn::am::service::ISystemAppletProxy" 23 "GetAppletCommonFunctions"
+  :out-objects ((out-obj0 "nn::am::service::IAppletCommonFunctions"))
+  (sysmisc-give out-obj0 "nn::am::service::IAppletCommonFunctions"))
+
+(defipc-command "nn::am::service::ISystemAppletProxy" 1000 "GetDebugFunctions"
+  :out-objects ((out-obj0 "nn::am::service::IDebugFunctions"))
+  (sysmisc-give out-obj0 "nn::am::service::IDebugFunctions"))
+
+(defipc-command "nn::am::service::IWindowController" 0 "CreateWindow"
+  :args ((in-raw (bytes #x4 4)))
+  :out-objects ((out-obj0 "nn::am::service::IAudioController"))
+  (sysmisc-give out-obj0 "nn::am::service::IAudioController"))

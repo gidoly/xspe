@@ -94,3 +94,55 @@
   :args ((mode "nn::apm::PerformanceMode"))
   :outs ((config "nn::apm::PerformanceConfiguration"))
   (setq config (apm-configuration-of (ldb (byte 32 0) mode))) rc-ok)
+
+;;; ---- promoted apm family commands [UNVERIFIED] --------------------------------------------
+
+(declaim
+  (type (unsigned-byte 32) *apmsys-mode*)
+)
+
+(defparameter *apmsys-mode* 0)
+
+(defun apm-extra-reset ()
+  "reset apm batch HLE state at boot (services-reset, hooks.lisp)"
+  (setq *apmsys-mode* 0)
+  nil)
+
+(defipc-command "nn::apm::ISystemManager" 0 "RequestPerformanceMode"
+  :args ((in-raw (bytes #x4 4)))
+  (setq *apmsys-mode* (wr32 in-raw)) rc-ok)
+
+(defipc-command "nn::apm::ISystemManager" 1 "GetPerformanceEvent"
+  :args ((in-raw (bytes #x4 4)))
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::apm::ISystemManager" 2 "GetThrottlingState"
+  :outs ((out-raw (bytes #x28 8)))
+  (dotimes (i 5) (out-put (+ out-raw (* 8 i)) 8 0)) rc-ok)
+
+(defipc-command "nn::apm::ISystemManager" 3 "GetLastThrottlingState"
+  :outs ((out-raw (bytes #x28 8)))
+  (dotimes (i 5) (out-put (+ out-raw (* 8 i)) 8 0)) rc-ok)
+
+(defipc-command "nn::apm::ISystemManager" 4 "ClearLastThrottlingState"
+  rc-ok)
+
+(defipc-command "nn::apm::ISystemManager" 5 "LoadAndApplySettings"
+  rc-ok)
+
+(defipc-command "nn::apm::ISystemManager" 6 "SetCpuBoostMode"
+  :args ((in-raw (bytes #x4 4)))
+  (apm-cpu-boost (wr32 in-raw)) rc-ok)
+
+(defipc-command "nn::apm::ISystemManager" 7 "GetCurrentPerformanceConfiguration"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 (apm-configuration-of *am-docked*)) rc-ok)
+
+(defipc-command "nn::apm::ISystemManager" 8 "GetCurrentPerformanceMode"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *am-docked*) rc-ok)
+
+(defipc-command "nn::apm::ISession" 2 "SetCpuOverclockEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)

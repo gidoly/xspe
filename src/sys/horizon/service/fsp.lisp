@@ -710,3 +710,914 @@
 (defipc-command "nn::fssrv::sf::IFileSystemProxyForLoader" 2 "SetCurrentProcess"
   :args ((pid pid))
   :stub t)
+
+;;; ---- promoted fsp family commands [UNVERIFIED] --------------------------------------------
+
+(declaim
+  (type (unsigned-byte 32) *si-fs-access-log* *si-kv-8*)
+)
+
+(defparameter *si-fs-access-log* 0)
+(defparameter *si-kv-8* 0)
+
+(defun fsp-extra-reset ()
+  "reset fsp batch HLE state at boot (services-reset, hooks.lisp)"
+  (setq *si-fs-access-log* 0 *si-kv-8* 0)
+  nil)
+
+(defipc-interface "nn::fssrv::sf::ISaveDataChunkExporter" :prefix "si-fssrv-isavedatac" :fallback "stub_ok")
+(defipc-interface "nn::fssrv::sf::ISaveDataChunkImporter" :prefix "si-fssrv-isavedatac-2" :fallback "stub_ok")
+(defipc-interface "nn::fssrv::sf::ISaveDataChunkIterator" :prefix "si-fssrv-isavedatac-3" :fallback "stub_ok")
+(defipc-interface "nn::fssrv::sf::ISaveDataDivisionExporter" :prefix "si-fssrv-isavedatad" :fallback "stub_ok")
+(defipc-interface "nn::fssrv::sf::ISaveDataDivisionImporter" :prefix "si-fssrv-isavedatad-2" :fallback "stub_ok")
+(defipc-interface "nn::fssrv::sf::ISaveDataExporter" :prefix "si-fssrv-isavedatae" :fallback "stub_ok")
+(defipc-interface "nn::fssrv::sf::ISaveDataImporter" :prefix "si-fssrv-isavedatai" :fallback "stub_ok")
+(defipc-interface "nn::fssrv::sf::ISaveDataMover" :prefix "si-fssrv-isavedatam" :fallback "stub_ok")
+(defipc-interface "nn::fssrv::sf::ISaveDataTransferManager" :prefix "si-fssrv-isavedatat" :fallback "stub_ok")
+(defipc-interface "nn::fssrv::sf::ISaveDataTransferManagerForRepair" :prefix "si-fssrv-isavedatat-2" :fallback "stub_ok")
+(defipc-interface "nn::fssrv::sf::ISaveDataTransferManagerForSaveDataRepair" :prefix "si-fssrv-isavedatat-3" :fallback "stub_ok")
+(defipc-interface "nn::fssrv::sf::ISaveDataTransferManagerWithDivision" :prefix "si-fssrv-isavedatat-4" :fallback "stub_ok")
+(defipc-interface "nn::fssrv::sf::IWiper" :prefix "si-fssrv-iwiper" :fallback "stub_ok")
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 0 "IsSdCardInserted"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 1 "GetSdCardSpeedMode"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 2 "GetSdCardCid"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 3 "GetSdCardUserAreaSize"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 4 "GetSdCardProtectedAreaSize"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 5 "GetAndClearSdCardErrorInfo"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x18 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 24) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 6 "GetSdCardHostControllerStatus"
+  :outs ((out-raw (bytes #xc 4)))
+  (sysh-zero-out out-raw 12) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 7 "SetSdCardActivationMode"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 8 "TryGetSdCardInfo"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 100 "GetMmcCid"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 101 "GetMmcSpeedMode"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 110 "EraseMmc"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 111 "GetMmcPartitionSize"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 112 "GetMmcPatrolCount"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 113 "GetAndClearMmcErrorInfo"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x18 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 24) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 114 "GetMmcExtendedCsd"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 115 "SuspendMmcPatrol"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 116 "ResumeMmcPatrol"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 117 "EraseMmcWithRange"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 118 "MarkBeforeEraseMmcPartitionUserData"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 119 "CheckAfterEraseMmcPartitionUserData"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 200 "IsGameCardInserted"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 201 "EraseGameCard"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 202 "GetGameCardHandle"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 203 "GetGameCardUpdatePartitionInfo"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 204 "FinalizeGameCardDriver"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 205 "GetGameCardAttribute"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 206 "GetGameCardDeviceCertificate"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 207 "GetGameCardAsicInfo"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x6) (buf1 #x5))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 208 "GetGameCardIdSet"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 209 "WriteToGameCardDirectly"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 210 "SetVerifyWriteEnalbleFlag"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 211 "GetGameCardImageHash"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 212 "GetGameCardDeviceIdForProdCard"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x6) (buf1 #x5))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 213 "EraseAndWriteParamDirectly"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 214 "ReadParamDirectly"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 215 "ForceEraseGameCard"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 216 "GetGameCardErrorInfo"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 217 "GetGameCardErrorReportInfo"
+  :outs ((out-raw (bytes #x40 8)))
+  (sysh-zero-out out-raw 64) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 218 "GetGameCardDeviceId"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 219 "ChallengeCardExistence"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x6) (buf1 #x5) (buf2 #x5))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 220 "GetGameCardCompatibilityType"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 221 "GetGameCardAsicCertificate"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 222 "GetGameCardCardHeader"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 223 "SetGameCardSessionCreationDelay"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 224 "GetGameCardApplicationIdList"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x2 2)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 2) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 225 "RegisterGameCardConfigurationData"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 226 "GetGameCardDetailedErrorReportInfo"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 300 "SetSpeedEmulationMode"
+  :args ((in-raw (bytes #x4 4)))
+  (setq *si-kv-8* (wr32 in-raw)) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 301 "GetSpeedEmulationMode"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *si-kv-8*) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 302 "SetApplicationStorageSpeed"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 303 "SetGameCardClockRateForSpeedEmulation"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 304 "ClearGameCardClockRateForSpeedEmulation"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 400 "SuspendSdmmcControl"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 401 "ResumeSdmmcControl"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 402 "GetSdmmcConnectionStatus"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 500 "SetDeviceSimulationEvent"
+  :args ((in-raw (bytes #x14 4)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IDeviceOperator" 501 "ClearDeviceSimulationEvent"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFile" 6 "OperateRangeWithBuffer"
+  :args ((in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x46) (buf1 #x45))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 10 "OpenFileSystemWithId_10"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x19 u8 769))
+  :out-objects ((out-obj0 "nn::fssrv::sf::IFileSystem"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::IFileSystem"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 13 "InvalidateBisCache"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 21 "DeleteSaveDataFileSystem"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 24 "RegisterSaveDataFileSystemAtomicDeletion"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 29 "IsInitializationMode"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 38 "DetachSdCard"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 39 "ShutdownStorage"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 40 "FixSaveDataCertificate"
+  :args ((in-raw (bytes #xc8 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 57 "ReadSaveDataFileSystemExtraDataBySaveDataSpaceId"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 58 "ReadSaveDataFileSystemExtraData"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 59 "WriteSaveDataFileSystemExtraData"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 64 "OpenSaveDataInternalStorageFileSystem"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::fssrv::sf::IFileSystem"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::IFileSystem"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 65 "UpdateSaveDataMacForDebug"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 66 "WriteSaveDataFileSystemExtraDataWithMask"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x5) (buf1 #x5))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 67 "FindSaveDataWithFilter"
+  :args ((in-raw (bytes #x50 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 68 "OpenSaveDataInfoReaderWithFilter"
+  :args ((in-raw (bytes #x50 8)))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataInfoReader"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataInfoReader"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 69 "ReadSaveDataFileSystemExtraDataBySaveDataAttribute"
+  :args ((in-raw (bytes #x48 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 70 "WriteSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute"
+  :args ((in-raw (bytes #x48 8)))
+  :buffers ((buf0 #x5) (buf1 #x5))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 80 "OpenSaveDataMetaFile"
+  :args ((in-raw (bytes #x48 8)))
+  :out-objects ((out-obj0 "nn::fssrv::sf::IFile"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::IFile"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 81 "OpenSaveDataTransferManager"
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataTransferManager"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataTransferManager"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 82 "OpenSaveDataTransferManagerVersion2"
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataTransferManagerWithDivision"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataTransferManagerWithDivision"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 84 "ListAccessibleSaveDataOwnerId"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 85 "OpenSaveDataTransferManagerForSaveDataRepair"
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataTransferManagerForSaveDataRepair"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataTransferManagerForSaveDataRepair"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 86 "OpenSaveDataMover"
+  :args ((in-raw (bytes #x10 8)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataMover"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataMover"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 87 "OpenSaveDataTransferManagerForRepair"
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataTransferManagerForRepair"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataTransferManagerForRepair"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 88 "OpenSaveDataTransferManagerForSaveDataRepairWithPolicy"
+  :args ((in-raw (bytes #x1 1)))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataTransferManagerForSaveDataRepair"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataTransferManagerForSaveDataRepair"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 101 "OpenBaseFileSystem"
+  :args ((in-raw (bytes #x4 4)))
+  :out-objects ((out-obj0 "nn::fssrv::sf::IFileSystem"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::IFileSystem"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 102 "FormatBaseFileSystem"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 130 "OpenCustomStorageFileSystem"
+  :args ((in-raw (bytes #x4 4)))
+  :out-objects ((out-obj0 "nn::fssrv::sf::IFileSystem"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::IFileSystem"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 207 "OpenDataFileSystemByDataId"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::fssrv::sf::IFileSystem"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::IFileSystem"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 502 "OpenSdCardAwakenReadyEventNotifier"
+  :out-objects ((out-obj0 "nn::fssrv::sf::IEventNotifier"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::IEventNotifier"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 503 "OpenGameCardAwakenReadyEventNotifier"
+  :out-objects ((out-obj0 "nn::fssrv::sf::IEventNotifier"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::IEventNotifier"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 511 "NotifySystemDataUpdateEvent"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 520 "SimulateDeviceDetectionEvent"
+  :args ((in-raw (bytes #xc 4)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 601 "QuerySaveDataTotalSize"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 602 "VerifySaveDataFileSystem"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 603 "CorruptSaveDataFileSystem"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 604 "CreatePaddingFile"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 605 "DeleteAllPaddingFiles"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 606 "GetRightsId"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 607 "RegisterExternalKey"
+  :args ((in-raw (bytes #x20 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 608 "UnregisterAllExternalKey"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 610 "GetRightsIdAndKeyGenerationByPath"
+  :args ((in-raw (bytes #x1 1)))
+  :buffers ((buf0 #x19 u8 769))
+  :outs ((out-raw (bytes #x18 8)))
+  (sysh-zero-out out-raw 24) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 611 "SetCurrentPosixTimeWithTimeDifference"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 612 "GetFreeSpaceSizeForSaveData"
+  :args ((in-raw (bytes #x1 1)))
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 #x400000000) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 613 "VerifySaveDataFileSystemBySaveDataSpaceId"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 614 "CorruptSaveDataFileSystemBySaveDataSpaceId"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 615 "QuerySaveDataInternalStorageTotalSize"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 616 "GetSaveDataCommitId"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 617 "UnregisterExternalKey"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 618 "GetProgramId"
+  :args ((in-raw (bytes #x1 1)))
+  :buffers ((buf0 #x19 u8 769))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 651 "RegisterCpDeviceUniqueKey"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 660 "GetProcessEnvironmentSource"
+  :args ((in-raw (bytes #x1 1)))
+  :buffers ((buf0 #x19 u8 769))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 700 "OpenAccessFailureDetectionEventNotifier"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::fssrv::sf::IEventNotifier"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::IEventNotifier"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 701 "GetAccessFailureDetectionEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 702 "IsAccessFailureDetected"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 710 "ResolveAccessFailure"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 720 "AbandonAccessFailure"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 810 "RegisterProgramIndexMapInfo"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 820 "GetContentStorageInfoIndex"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 1001 "SetSaveDataSize"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 1002 "SetSaveDataRootPath"
+  :buffers ((buf0 #x19 u8 769))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 1016 "FlushAccessLogOnSdCard"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 1017 "OutputApplicationInfoAccessLog"
+  :args ((in-raw (bytes #x20 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 1018 "SetDebugOption"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 1019 "UnsetDebugOption"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 1020 "OpenMemoryStressor"
+  :out-objects ((out-obj0 "xspe::stub::IObject"))
+  (sysmisc-give out-obj0 "xspe::stub::IObject"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 1101 "OverrideSaveDataTransferKeyForTest"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 1110 "CorruptSaveDataFileSystemByOffset"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 1300 "OpenBisWiper"
+  :args ((in-raw (bytes #x8 8)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::fssrv::sf::IWiper"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::IWiper"))
+
+(defipc-command "nn::fssrv::sf::IFileSystemProxy" 1400 "NotifyErrorContextServiceReady"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataChunkExporter" 0 "Pull"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataChunkExporter" 16 "GetRestRawDataSize"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataChunkImporter" 0 "Push"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataChunkIterator" 0 "Next"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataChunkIterator" 1 "IsEnd"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataChunkIterator" 16 "GetId"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionExporter" 0 "SetDivisionCount"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionExporter" 1 "ReadSaveDataExtraData"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionExporter" 16 "OpenSaveDataDiffChunkIterator"
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataChunkIterator"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataChunkIterator"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionExporter" 48 "OpenSaveDataChunkExporter"
+  :args ((in-raw (bytes #x4 4)))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataChunkExporter"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataChunkExporter"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionExporter" 66 "CancelExport"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionExporter" 67 "SuspendExport"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionExporter" 71 "GetInitialDataMac"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionExporter" 72 "FinalizeExport"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionExporter" 73 "GetInitialDataMacKeyGeneration"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionExporter" 74 "GetKeySeed_74"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionExporter" 75 "GetLocalKeySeedPackage"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionExporter" 80 "GetImportInitialDataAad"
+  :outs ((out-raw (bytes #x20 8)))
+  (sysh-zero-out out-raw 32) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionExporter" 81 "SetExportInitialDataAad"
+  :args ((in-raw (bytes #x20 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionExporter" 96 "GetReportInfo"
+  :outs ((out-raw (bytes #x20 8)))
+  (sysh-zero-out out-raw 32) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionImporter" 0 "ReadSaveDataExtraData"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionImporter" 16 "OpenSaveDataDiffChunkIterator"
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataChunkIterator"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataChunkIterator"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionImporter" 32 "InitializeImport"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionImporter" 33 "FinalizeImport"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionImporter" 34 "CancelImport"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionImporter" 35 "GetImportContext"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionImporter" 36 "SuspendImport"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionImporter" 37 "FinalizeImportWithoutSwap"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionImporter" 48 "OpenSaveDataChunkImporter"
+  :args ((in-raw (bytes #x4 4)))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataChunkImporter"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataChunkImporter"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionImporter" 64 "GetImportInitialDataAad"
+  :outs ((out-raw (bytes #x20 8)))
+  (sysh-zero-out out-raw 32) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataDivisionImporter" 80 "GetReportInfo"
+  :outs ((out-raw (bytes #x20 8)))
+  (sysh-zero-out out-raw 32) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataExporter" 0 "GetSaveDataInfo"
+  :buffers ((buf0 #x1a u8 96))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataExporter" 1 "GetRestSize"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataExporter" 16 "Pull"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataExporter" 17 "PullInitialData"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataImporter" 0 "GetSaveDataInfo"
+  :buffers ((buf0 #x1a u8 96))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataImporter" 1 "GetRestSize"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataImporter" 16 "Push"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataImporter" 17 "Finalize"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataMover" 8 "Register"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataMover" 16 "Process"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataMover" 18 "Cancel"
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManager" 0 "GetChallenge"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManager" 16 "SetToken"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManager" 32 "OpenSaveDataExporter"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataExporter"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataExporter"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManager" 64 "OpenSaveDataImporter"
+  :args ((in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x5))
+  :outs ((out-raw (bytes #x8 8)))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataImporter"))
+  (sysh-zero-out out-raw 8) (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataImporter"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerForRepair" 80 "OpenSaveDataExporter"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataDivisionExporter"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataDivisionExporter"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerForRepair" 90 "OpenSaveDataImporter"
+  :args ((in-raw (bytes #x1 1)))
+  :buffers ((buf0 #x5))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataDivisionImporter"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataDivisionImporter"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerForSaveDataRepair" 0 "GetChallenge"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerForSaveDataRepair" 16 "SetKeyPackage"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerForSaveDataRepair" 80 "OpenSaveDataExporterAndGetEncryptedKey"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x6))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataDivisionExporter"))
+  (sysmisc-zero-buf buf0 buf0-size) (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataDivisionExporter"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerForSaveDataRepair" 81 "PrepareOpenSaveDataImporter"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerForSaveDataRepair" 90 "OpenSaveDataImporter"
+  :args ((in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x5) (buf1 #x5))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataDivisionImporter"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataDivisionImporter"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerForSaveDataRepair" 91 "OpenSaveDataImporter2"
+  :args ((in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x5))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataDivisionImporter"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataDivisionImporter"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerForSaveDataRepair" 100 "OpenSaveDataExporterWithKey"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x5))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataDivisionExporter"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataDivisionExporter"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerForSaveDataRepair" 110 "OpenSaveDataImporterWithKey"
+  :args ((in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x5) (buf1 #x5))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataDivisionImporter"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataDivisionImporter"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerWithDivision" 0 "GetChallenge"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerWithDivision" 8 "SetMode"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerWithDivision" 9 "SetAttribute"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerWithDivision" 16 "SetKeySeedPackage"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerWithDivision" 17 "SetLocalKeySeedPackage"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerWithDivision" 32 "OpenSaveDataExporter"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataDivisionExporter"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataDivisionExporter"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerWithDivision" 33 "OpenSaveDataExporterForDiffExport"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x5))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataDivisionExporter"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataDivisionExporter"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerWithDivision" 34 "OpenSaveDataExporterByContext"
+  :buffers ((buf0 #x5))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataDivisionExporter"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataDivisionExporter"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerWithDivision" 63 "OpenSaveDataImporter"
+  :args ((in-raw (bytes #x1 1)))
+  :buffers ((buf0 #x19 u8 512) (buf1 #x5))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataDivisionImporter"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataDivisionImporter"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerWithDivision" 68 "OpenSaveDataImporterByContext"
+  :buffers ((buf0 #x5))
+  :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataDivisionImporter"))
+  (sysmisc-give out-obj0 "nn::fssrv::sf::ISaveDataDivisionImporter"))
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerWithDivision" 69 "CancelSuspendingImport"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerWithDivision" 70 "CancelSuspendingImportByAttribute"
+  :args ((in-raw (bytes #x40 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::ISaveDataTransferManagerWithDivision" 80 "SwapSecondary"
+  :args ((in-raw (bytes #x50 8)))
+  rc-ok)
+
+(defipc-command "nn::fssrv::sf::IWiper" 0 "Startup"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::fssrv::sf::IWiper" 16 "Process_2"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)

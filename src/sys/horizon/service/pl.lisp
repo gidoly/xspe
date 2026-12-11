@@ -130,3 +130,102 @@
     (out-put (+ data 4) 4 (pl-font-off font-type))
     (out-put (+ data 8) 4 (pl-font-size font-type)))
   rc-ok)
+
+;;; ---- promoted pl family commands [UNVERIFIED] --------------------------------------------
+
+(defipc-interface "nn::pl::detail::IPlatformServiceManagerForSystem" :prefix "si-pl-iplatforms" :fallback "stub_ok")
+(defipc-interface "nn::pl::sharedresource::detail::IPlatformSharedResourceManager" :prefix "si-pl-iplatforms-2" :fallback "stub_ok")
+
+(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 100 "RequestApplicationFunctionAuthorization"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 101 "RequestApplicationFunctionAuthorizationByProcessId"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 102 "RequestApplicationFunctionAuthorizationByApplicationId"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 103 "RefreshApplicationFunctionBlackListDebugRecord"
+  rc-ok)
+
+(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 104 "RequestApplicationFunctionAuthorizationByProgramId"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 105 "GetFunctionBlackListSystemVersionToAuthorize"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 106 "GetFunctionBlackListVersion"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 107 "RequestApplicationFunctionAuthorizationByApplicationIdAndProgramId"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 108 "GetRequiredApplicationVersion"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::pl::sharedresource::detail::IPlatformSharedResourceManager" 0 "RequestLoad"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::pl::sharedresource::detail::IPlatformSharedResourceManager" 1 "GetLoadState"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 +pl-loaded+) rc-ok)
+
+(defipc-command "nn::pl::sharedresource::detail::IPlatformSharedResourceManager" 2 "GetSize"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 (pl-font-size (wr32 in-raw))) rc-ok)
+
+(defipc-command "nn::pl::sharedresource::detail::IPlatformSharedResourceManager" 3 "GetSharedMemoryAddressOffset"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 (pl-font-off (wr32 in-raw))) rc-ok)
+
+(defipc-command "nn::pl::sharedresource::detail::IPlatformSharedResourceManager" 4 "GetSharedMemoryNativeHandle"
+  :out-handles ((out-handle0 copy))
+  (setq out-handle0 (pl-handle)) (if (= out-handle0 0) rc-out-of-handles rc-ok))
+
+(defipc-command "nn::pl::sharedresource::detail::IPlatformSharedResourceManager" 5 "GetSharedFontInOrderOfPriority"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6) (buf1 #x6) (buf2 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  (let ((n (pl-in-order buf0 buf0-size buf1 buf1-size buf2 buf2-size))) (sysh-zero-out out-raw 8) (out-put out-raw 1 1) (out-put (+ out-raw 4) 4 n) rc-ok))
+
+(defipc-command "nn::pl::sharedresource::detail::IPlatformSharedResourceManager" 6 "GetSharedFontInOrderOfPriorityForSystem"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6) (buf1 #x6) (buf2 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  (let ((n (pl-in-order buf0 buf0-size buf1 buf1-size buf2 buf2-size))) (sysh-zero-out out-raw 8) (out-put out-raw 1 1) (out-put (+ out-raw 4) 4 n) rc-ok))
+
+(defipc-command "nn::pl::sharedresource::detail::IPlatformSharedResourceManager" 2000 "Cmd2000"
+  :outs ((out-raw (bytes #x4 4)))
+  :out-handles ((out-handle0 copy))
+  (out-put out-raw 4 +pl-shm-size+) (setq out-handle0 (pl-handle)) (if (= out-handle0 0) rc-out-of-handles rc-ok))
+
+(defipc-command "nn::pl::sharedresource::detail::IPlatformSharedResourceManager" 2010 "Cmd2010"
+  :args ((in-raw (bytes #x2 2)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::pl::sharedresource::detail::IPlatformSharedResourceManager" 2020 "Cmd2020"
+  :args ((in-raw (bytes #x9 1)))
+  :buffers ((buf0 #x6) (buf1 #x5))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::pl::sharedresource::detail::IPlatformSharedResourceManager" 2100 "IFontService"
+  :args ((in-raw (bytes #x8 8)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::pl::sharedresource::detail::IFontService"))
+  (sysmisc-give out-obj0 "nn::pl::sharedresource::detail::IFontService"))

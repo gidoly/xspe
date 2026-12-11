@@ -1685,3 +1685,163 @@
         (event-signal (aref *ai-ev* s))))
     (setq flushed started)
     rc-ok))
+
+;;; ---- promoted audio family commands [UNVERIFIED] --------------------------------------------
+
+(declaim
+  (type (unsigned-byte 32) *audrec-state* *audsnoop-cnt*)
+  (type (unsigned-byte 64) *audrec-last-tag*)
+)
+
+(defparameter *audrec-last-tag* 0)
+(defparameter *audrec-state* 1)
+(defparameter *audsnoop-cnt* 0)
+
+(defun audio-extra-reset ()
+  "reset audio batch HLE state at boot (services-reset, hooks.lisp)"
+  (setq *audrec-last-tag* 0 *audrec-state* 1 *audsnoop-cnt* 0)
+  nil)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 0 "RegisterAppletResourceUserId"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 1 "UnregisterAppletResourceUserId"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 2 "RequestSuspendAudio"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 3 "RequestResumeAudio"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 4 "GetAudioOutputProcessMasterVolume"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 #x3F800000) rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 5 "SetAudioOutputProcessMasterVolume"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 6 "GetAudioInputProcessMasterVolume"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 #x3F800000) rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 7 "SetAudioInputProcessMasterVolume"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 8 "GetAudioOutputProcessRecordVolume"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 #x3F800000) rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 9 "SetAudioOutputProcessRecordVolume"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForDebugger" 0 "RequestSuspendAudioForDebug"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForDebugger" 1 "RequestResumeAudioForDebug"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSnoopManager" 0 "GetDspStatistics"
+  :buffers ((buf0 #x16))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSnoopManager" 1 "GetAppletStateSummaries"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (out-put out-raw 4 0) rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSnoopManager" 2 "SetDspStatisticsParameter"
+  :buffers ((buf0 #x15))
+  (setq *audsnoop-cnt* (+ *audsnoop-cnt* 1)) rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSnoopManager" 3 "GetDspStatisticsParameter"
+  :buffers ((buf0 #x16))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorderManager" 0 "OpenFinalOutputRecorder"
+  :args ((in-raw (bytes #x10 8)))
+  :handles ((handle0 copy))
+  :outs ((out-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::audio::detail::IFinalOutputRecorder"))
+  (setq *audrec-state* 1 *audrec-last-tag* 0)
+  (out-put out-raw 4 48000)
+  (out-put (+ out-raw 4) 4 2)
+  (out-put (+ out-raw 8) 4 2)
+  (out-put (+ out-raw 12) 4 *audrec-state*)
+  (sysmisc-give out-obj0 "nn::audio::detail::IFinalOutputRecorder"))
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 0 "GetFinalOutputRecorderState"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *audrec-state*) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 1 "Start_3"
+  (setq *audrec-state* 0) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 2 "Stop_3"
+  (setq *audrec-state* 1) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 3 "AppendFinalOutputRecorderBuffer"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5))
+  (setq *audrec-last-tag* (wr64 in-raw)) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 4 "RegisterBufferEvent_3"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 1))
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 5 "GetReleasedFinalOutputRecorderBuffers"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x10 8)))
+  (let ((n (if (and (/= *audrec-last-tag* 0) (/= buf0 0) (>= buf0-size 8))
+               (progn (ww64 buf0 *audrec-last-tag*) (setq *audrec-last-tag* 0) 1)
+               0)))
+    (declare (type (unsigned-byte 32) n))
+    (out-put out-raw 8 n) (out-put (+ out-raw 8) 8 0) rc-ok))
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 6 "ContainsFinalOutputRecorderBuffer"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 (if (= (wr64 in-raw) *audrec-last-tag*) 1 0)) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 7 "GetFinalOutputRecorderBufferEndTime"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 0) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 8 "AppendFinalOutputRecorderBufferAuto"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x21))
+  (setq *audrec-last-tag* (wr64 in-raw)) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 9 "GetReleasedFinalOutputRecorderBuffersAuto"
+  :buffers ((buf0 #x22))
+  :outs ((out-raw (bytes #x10 8)))
+  (let ((n (if (and (/= *audrec-last-tag* 0) (/= buf0 0) (>= buf0-size 8))
+               (progn (ww64 buf0 *audrec-last-tag*) (setq *audrec-last-tag* 0) 1)
+               0)))
+    (declare (type (unsigned-byte 32) n))
+    (out-put out-raw 8 n) (out-put (+ out-raw 8) 8 0) rc-ok))
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 10 "FlushFinalOutputRecorderBuffers"
+  :outs ((out-raw (bytes #x1 1)))
+  (setq *audrec-last-tag* 0) (out-put out-raw 1 (if (= *audrec-state* 0) 1 0)) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 11 "AttachWorkBuffer"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioDevice" 21 "IsActiveOutputDeviceEstimatedLowLatency"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)

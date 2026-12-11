@@ -554,3 +554,244 @@
     (if (= (aref *ssl-conn-fd* s) -1)
         rc-ssl-no-socket
         (progn (setq state ssl-alpn-no-support size 0) rc-ok))))
+
+;;; ---- promoted ssl family commands [UNVERIFIED] --------------------------------------------
+
+(declaim
+  (type (unsigned-byte 32) *sh-ssl-sysobj-opt* *sh-ssl-timeout*)
+  (type (unsigned-byte 64) *sh-ssl-core-mask*)
+)
+
+(defparameter *sh-ssl-core-mask* 0)
+(defparameter *sh-ssl-sysobj-opt* 1)
+(defparameter *sh-ssl-timeout* 0)
+
+(defun ssl-extra-reset ()
+  "reset ssl batch HLE state at boot (services-reset, hooks.lisp)"
+  (setq *sh-ssl-core-mask* 0 *sh-ssl-sysobj-opt* 1 *sh-ssl-timeout* 0)
+  nil)
+
+(defipc-interface "nn::ssl::sf::ISslContextForSystem" :prefix "ssl-ctxs" :fallback "stub_ok")
+
+(defipc-command "nn::ssl::sf::ISslConnection" 24 "GetVerifyCertErrors"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslConnection" 28 "SetDtlsSocketDescriptor"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslConnection" 29 "GetDtlsHandshakeTimeout"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslConnection" 30 "SetPrivateOption"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslConnection" 31 "SetSrtpCiphers"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslConnection" 32 "GetSrtpCipher"
+  :outs ((out-raw (bytes #x2 2)))
+  (sysh-zero-out out-raw 2) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslConnection" 33 "ExportKeyingMaterial"
+  :buffers ((buf0 #x6) (buf1 #x5) (buf2 #x5))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslConnection" 34 "SetIoTimeout"
+  :args ((in-raw (bytes #x4 4)))
+  (setq *sh-ssl-timeout* (wr32 in-raw)) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslConnection" 35 "GetIoTimeout"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *sh-ssl-timeout*) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslConnection" 36 "GetSessionTicket"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslConnection" 37 "SetSessionTicket"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContext" 6 "RemoveServerPki"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContext" 7 "RemoveClientPki"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContext" 9 "AddPolicyOid"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContext" 10 "ImportCrl"
+  :buffers ((buf0 #x5))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContext" 11 "RemoveCrl"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContext" 12 "ImportClientCertKeyPki"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5) (buf1 #x5))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContext" 13 "GeneratePrivateKeyAndCert"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x6) (buf1 #x6) (buf2 #x5))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysmisc-zero-buf buf1 buf1-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContextForSystem" 0 "SetOption"
+  :args ((in-raw (bytes #x8 8)))
+  (when (= (wr32 in-raw) 1) (setq *sh-ssl-sysobj-opt* (wr32 (+ in-raw 4)))) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContextForSystem" 1 "GetOption"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 (if (= (wr32 in-raw) 1) *sh-ssl-sysobj-opt* 0)) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContextForSystem" 2 "CreateConnection"
+  :out-objects ((out-obj0 "nn::ssl::sf::ISslConnection"))
+  (sysmisc-give out-obj0 "nn::ssl::sf::ISslConnection"))
+
+(defipc-command "nn::ssl::sf::ISslContextForSystem" 3 "GetConnectionCount"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContextForSystem" 4 "ImportServerPki"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContextForSystem" 5 "ImportClientPki"
+  :buffers ((buf0 #x5) (buf1 #x5))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContextForSystem" 6 "RemoveServerPki"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContextForSystem" 7 "RemoveClientPki"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContextForSystem" 8 "RegisterInternalPki"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContextForSystem" 9 "AddPolicyOid"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContextForSystem" 10 "ImportCrl"
+  :buffers ((buf0 #x5))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContextForSystem" 11 "RemoveCrl"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContextForSystem" 12 "ImportClientCertKeyPki"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5) (buf1 #x5))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContextForSystem" 13 "GeneratePrivateKeyAndCert"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x6) (buf1 #x6) (buf2 #x5))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysmisc-zero-buf buf1 buf1-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslContextForSystem" 100 "CreateConnectionEx"
+  :out-objects ((out-obj0 "nn::ssl::sf::ISslConnection"))
+  (sysmisc-give out-obj0 "nn::ssl::sf::ISslConnection"))
+
+(defipc-command "nn::ssl::sf::ISslService" 4 "DebugIoctl"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6) (buf1 #x5))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslService" 7 "SetDebugOption"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslService" 8 "GetDebugOption"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslService" 9 "ClearTls12FallbackFlag"
+  rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslService" 10 "GetCertificateByIndex"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x6) (buf1 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) (sysmisc-zero-buf buf1 buf1-size) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslService" 11 "GetTrustedCertificateCount"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslServiceForSystem" 4 "DebugIoctl"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6) (buf1 #x5))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslServiceForSystem" 7 "SetDebugOption"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslServiceForSystem" 8 "GetDebugOption"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslServiceForSystem" 9 "ClearTls12FallbackFlag"
+  rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslServiceForSystem" 10 "GetCertificateByIndex"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x6) (buf1 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) (sysmisc-zero-buf buf1 buf1-size) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslServiceForSystem" 11 "GetTrustedCertificateCount"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslServiceForSystem" 100 "CreateContextForSystem"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :out-objects ((out-obj0 "nn::ssl::sf::ISslContextForSystem"))
+  (sysmisc-give out-obj0 "nn::ssl::sf::ISslContextForSystem"))
+
+(defipc-command "nn::ssl::sf::ISslServiceForSystem" 101 "SetThreadCoreMask"
+  :args ((in-raw (bytes #x8 8)))
+  (setq *sh-ssl-core-mask* (wr64 in-raw)) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslServiceForSystem" 102 "GetThreadCoreMask"
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 *sh-ssl-core-mask*) rc-ok)
+
+(defipc-command "nn::ssl::sf::ISslServiceForSystem" 103 "VerifySignature"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5) (buf1 #x5) (buf2 #x5))
+  rc-ok)

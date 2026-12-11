@@ -866,3 +866,1387 @@
   :args ((base "nn::account::profile::ProfileBase"))
   :buffers ((user-data #x19 (bytes #x80)) (image #x5))
   (acc-editor-store self base user-data user-data-size image image-size 1))
+
+;;; ---- promoted acc family commands [UNVERIFIED] --------------------------------------------
+
+(defipc-interface "nn::account::IAccountEntityServiceForAccountPolicy" :prefix "si-accou-iaccounten" :services ("acc:e") :fallback "stub_ok")
+(defipc-interface "nn::account::IAccountEntityServiceForApplication" :prefix "si-accou-iaccounten-2" :fallback "stub_ok")
+(defipc-interface "nn::account::IAccountServiceForSystemServiceWithProfileEditor" :prefix "si-accou-iaccountse" :services ("acc:e:u2") :fallback "stub_ok")
+(defipc-interface "nn::account::IBaasAccessTokenAccessor" :prefix "si-accou-ibaasacces" :services ("acc:aa") :fallback "stub_ok")
+(defipc-interface "nn::account::baas::IAsyncContextForLoginForOnlinePlay" :prefix "si-accou-iasynccont" :fallback "stub_ok")
+(defipc-interface "nn::account::baas::IFloatingRegistrationRequest" :prefix "si-accou-ifloatingr" :fallback "stub_ok")
+(defipc-interface "nn::account::baas::IGuestLoginRequest" :prefix "si-accou-iguestlogi" :fallback "stub_ok")
+(defipc-interface "nn::account::detail::INotifier" :prefix "si-accou-inotifier" :fallback "stub_ok")
+(defipc-interface "nn::account::detail::ISessionObject" :prefix "si-accou-isessionob" :fallback "stub_ok")
+(defipc-interface "nn::account::detail::IUserStateManager" :prefix "si-accou-iuserstate" :fallback "stub_ok")
+(defipc-interface "nn::account::http::IOAuthProcedure" :prefix "si-accou-ioauthproc" :fallback "stub_ok")
+(defipc-interface "nn::account::nas::IAuthorizationRequest" :prefix "si-accou-iauthoriza" :fallback "stub_ok")
+(defipc-interface "nn::account::nas::IOAuthProcedureForExternalNsa" :prefix "si-accou-ioauthproc-2" :fallback "stub_ok")
+(defipc-interface "nn::account::nas::IOAuthProcedureForNintendoAccountLinkage" :prefix "si-accou-ioauthproc-3" :fallback "stub_ok")
+(defipc-interface "nn::account::nas::IOAuthProcedureForUserRegistration" :prefix "si-accou-ioauthproc-4" :fallback "stub_ok")
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 0 "GetUserCount"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 1 "GetUserExistence"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 2 "ListAllUsers"
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 3 "ListOpenUsers"
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 4 "GetLastOpenedUser"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 5 "GetProfile"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::account::profile::IProfile"))
+  (sysmisc-give out-obj0 "nn::account::profile::IProfile"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 6 "GetProfileDigest"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 50 "IsUserRegistrationRequestPermitted"
+  :args ((pid pid))
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 1) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 51 "TrySelectUserWithoutInteractionDeprecated"
+  :args ((in-raw (bytes #x1 1)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 52 "TrySelectUserWithoutInteraction"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 99 "DebugActivateOpenContextRetention"
+  :out-objects ((out-obj0 "nn::account::detail::ISessionObject"))
+  (sysmisc-give out-obj0 "nn::account::detail::ISessionObject"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 100 "GetUserRegistrationNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 101 "GetUserStateChangeNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 102 "GetBaasAccountManagerForSystemService"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::account::baas::IManagerForSystemService"))
+  (sysmisc-give out-obj0 "nn::account::baas::IManagerForSystemService"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 103 "GetBaasUserAvailabilityChangeNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 104 "GetProfileUpdateNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 105 "CheckNetworkServiceAvailabilityAsync"
+  :args ((pid pid))
+  :buffers ((buf0 #x19 u8 769))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 106 "GetProfileSyncNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 110 "StoreSaveDataThumbnail"
+  :args ((in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 111 "ClearSaveDataThumbnail"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 112 "LoadSaveDataThumbnail"
+  :args ((in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 113 "GetSaveDataThumbnailExistence"
+  :args ((in-raw (bytes #x18 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 120 "ListOpenUsersInApplication"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 130 "ActivateOpenContextRetention"
+  :args ((in-raw (bytes #x8 8)))
+  :out-objects ((out-obj0 "nn::account::detail::ISessionObject"))
+  (sysmisc-give out-obj0 "nn::account::detail::ISessionObject"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 140 "ListQualifiedUsers"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 151 "EnsureSignedDeviceIdentifierCacheForNintendoAccountAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 152 "LoadSignedDeviceIdentifierCacheForNintendoAccount"
+  :buffers ((buf0 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 170 "GetNasOp2MembershipStateChangeNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 200 "BeginUserRegistration"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 201 "CompleteUserRegistration"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 202 "CancelUserRegistration"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 203 "DeleteUser"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 204 "SetUserPosition"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 205 "GetProfileEditor"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::account::profile::IProfileEditor"))
+  (sysmisc-give out-obj0 "nn::account::profile::IProfileEditor"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 206 "CompleteUserRegistrationForcibly"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 210 "CreateFloatingRegistrationRequest"
+  :args ((in-raw (bytes #x4 4)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::account::baas::IFloatingRegistrationRequest"))
+  (sysmisc-give out-obj0 "nn::account::baas::IFloatingRegistrationRequest"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 211 "CreateProcedureToRegisterUserWithNintendoAccount"
+  :args ((in-raw (bytes #x4 4)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+  (sysmisc-give out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 212 "ResumeProcedureToRegisterUserWithNintendoAccount"
+  :args ((in-raw (bytes #x14 4)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+  (sysmisc-give out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 213 "CreateProcedureToCreateUserWithNintendoAccount"
+  :args ((in-raw (bytes #x4 4)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+  (sysmisc-give out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 214 "ResumeProcedureToCreateUserWithNintendoAccount"
+  :args ((in-raw (bytes #x14 4)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+  (sysmisc-give out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 215 "ResumeProcedureToCreateUserWithNintendoAccountAfterApplyResponse"
+  :args ((in-raw (bytes #x14 4)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+  (sysmisc-give out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 230 "AuthenticateServiceAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 250 "GetBaasAccountAdministrator"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::account::baas::IAdministrator"))
+  (sysmisc-give out-obj0 "nn::account::baas::IAdministrator"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 251 "SynchronizeNetworkServiceAccountsSnapshotAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 290 "ProxyProcedureForGuestLoginWithNintendoAccount"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::account::nas::IOAuthProcedureForExternalNsa"))
+  (sysmisc-give out-obj0 "nn::account::nas::IOAuthProcedureForExternalNsa"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 291 "ProxyProcedureForFloatingRegistrationWithNintendoAccount"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::account::nas::IOAuthProcedureForExternalNsa"))
+  (sysmisc-give out-obj0 "nn::account::nas::IOAuthProcedureForExternalNsa"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 292 "ProxyProcedureForDeviceMigrationAuthenticatingOperatingUser"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "xspe::stub::IObject"))
+  (sysmisc-give out-obj0 "xspe::stub::IObject"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 293 "ProxyProcedureForDeviceMigrationDownload"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "xspe::stub::IObject"))
+  (sysmisc-give out-obj0 "xspe::stub::IObject"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 299 "SuspendBackgroundDaemon"
+  :out-objects ((out-obj0 "nn::account::detail::ISessionObject"))
+  (sysmisc-give out-obj0 "nn::account::detail::ISessionObject"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 350 "CreateDeviceMigrationUserExportRequest"
+  :args ((in-raw (bytes #x1 1)))
+  :out-objects ((out-obj0 "xspe::stub::IObject"))
+  (sysmisc-give out-obj0 "xspe::stub::IObject"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 351 "UploadNasCredential"
+  :args ((in-raw (bytes #x18 8)))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 352 "CreateDeviceMigrationUserImportRequest"
+  :args ((in-raw (bytes #x4 4)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "xspe::stub::IObject"))
+  (sysmisc-give out-obj0 "xspe::stub::IObject"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 353 "DeleteUserMigrationSaveData"
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 400 "SetPinCode"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 401 "GetPinCodeLength"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 403 "GetPinCodeParity"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #xa))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 404 "VerifyPinCode"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x5))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 405 "IsPinCodeVerificationForbidden"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 410 "GetPinCodeErrorCount"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 413 "SetPinCodeErrorCount"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 420 "SetStartPenaltyTime"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x19 u8 769))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 421 "GetStartPenaltyTime"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 900 "SetUserUnqualifiedForDebug"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 901 "UnsetUserUnqualifiedForDebug"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 902 "ListUsersUnqualifiedForDebug"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #xa))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 910 "RefreshFirmwareSettingsForDebug"
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 997 "DebugInvalidateTokenCacheForUser"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 998 "DebugSetUserStateClose"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 999 "DebugSetUserStateOpen"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 1000 "CreateIAccountEntityServiceForApplication"
+  :out-objects ((out-obj0 "nn::account::IAccountEntityServiceForApplication"))
+  (sysmisc-give out-obj0 "nn::account::IAccountEntityServiceForApplication"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 1100 "CreateIUserStateManager"
+  :out-objects ((out-obj0 "nn::account::detail::IUserStateManager"))
+  (sysmisc-give out-obj0 "nn::account::detail::IUserStateManager"))
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 10050 "IsUserRegistrationRequestPermittedForAccountPolicy"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 10105 "CheckNetworkServiceAvailabilityAsyncForAccountPolicy"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x19 u8 769))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 0 "GetUserCount"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 1 "GetUserExistence"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 2 "ListAllUsers"
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 3 "ListOpenUsers"
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 4 "GetLastOpenedUser"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 5 "GetProfile"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::account::profile::IProfile"))
+  (sysmisc-give out-obj0 "nn::account::profile::IProfile"))
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 6 "GetProfileDigest"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 50 "IsUserRegistrationRequestPermitted"
+  :args ((pid pid))
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 1) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 51 "TrySelectUserWithoutInteractionDeprecated"
+  :args ((in-raw (bytes #x1 1)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 52 "TrySelectUserWithoutInteraction"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 99 "DebugActivateOpenContextRetention"
+  :out-objects ((out-obj0 "nn::account::detail::ISessionObject"))
+  (sysmisc-give out-obj0 "nn::account::detail::ISessionObject"))
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 100 "InitializeApplicationInfoV0"
+  :args ((pid pid))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 101 "GetBaasAccountManagerForApplication"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::account::baas::IManagerForApplication"))
+  (sysmisc-give out-obj0 "nn::account::baas::IManagerForApplication"))
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 102 "AuthenticateApplicationAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 103 "CheckNetworkServiceAvailabilityAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 110 "StoreSaveDataThumbnail"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 111 "ClearSaveDataThumbnail"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 120 "CreateGuestLoginRequest"
+  :args ((in-raw (bytes #x4 4)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::account::baas::IGuestLoginRequest"))
+  (sysmisc-give out-obj0 "nn::account::baas::IGuestLoginRequest"))
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 130 "LoadOpenContext"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::account::baas::IManagerForApplication"))
+  (sysmisc-give out-obj0 "nn::account::baas::IManagerForApplication"))
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 131 "ListOpenContextStoredUsers"
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 140 "InitializeApplicationInfoV1"
+  :args ((pid pid))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 141 "ListQualifiedUsers"
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 150 "IsUserAccountSwitchLocked"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 160 "InitializeApplicationInfoV2"
+  :args ((pid pid))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 10050 "IsUserRegistrationRequestPermittedForAccountPolicy"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 10100 "InitializeApplicationInfoV0ForAccountPolicy"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 10140 "InitializeApplicationInfoV1ForAccountPolicy"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountEntityServiceForApplication" 10160 "InitializeApplicationInfoV2ForAccountPolicy"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 99 "DebugActivateOpenContextRetention"
+  :out-objects ((out-obj0 "nn::account::detail::ISessionObject"))
+  (sysmisc-give out-obj0 "nn::account::detail::ISessionObject"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 100 "GetUserRegistrationNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 101 "GetUserStateChangeNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 103 "GetBaasUserAvailabilityChangeNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 104 "GetProfileUpdateNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 105 "CheckNetworkServiceAvailabilityAsync"
+  :args ((pid pid))
+  :buffers ((buf0 #x19 u8 769))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 106 "GetProfileSyncNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 111 "ClearSaveDataThumbnail"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 112 "LoadSaveDataThumbnail"
+  :args ((in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 113 "GetSaveDataThumbnailExistence"
+  :args ((in-raw (bytes #x18 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 120 "ListOpenUsersInApplication"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 130 "ActivateOpenContextRetention"
+  :args ((in-raw (bytes #x8 8)))
+  :out-objects ((out-obj0 "nn::account::detail::ISessionObject"))
+  (sysmisc-give out-obj0 "nn::account::detail::ISessionObject"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 151 "EnsureSignedDeviceIdentifierCacheForNintendoAccountAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 152 "LoadSignedDeviceIdentifierCacheForNintendoAccount"
+  :buffers ((buf0 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 170 "GetNasOp2MembershipStateChangeNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 202 "CancelUserRegistration"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 206 "CompleteUserRegistrationForcibly"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 210 "CreateFloatingRegistrationRequest"
+  :args ((in-raw (bytes #x4 4)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::account::baas::IFloatingRegistrationRequest"))
+  (sysmisc-give out-obj0 "nn::account::baas::IFloatingRegistrationRequest"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 211 "CreateProcedureToRegisterUserWithNintendoAccount"
+  :args ((in-raw (bytes #x4 4)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+  (sysmisc-give out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 212 "ResumeProcedureToRegisterUserWithNintendoAccount"
+  :args ((in-raw (bytes #x14 4)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+  (sysmisc-give out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 213 "CreateProcedureToCreateUserWithNintendoAccount"
+  :args ((in-raw (bytes #x4 4)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+  (sysmisc-give out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 214 "ResumeProcedureToCreateUserWithNintendoAccount"
+  :args ((in-raw (bytes #x14 4)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+  (sysmisc-give out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 215 "ResumeProcedureToCreateUserWithNintendoAccountAfterApplyResponse"
+  :args ((in-raw (bytes #x14 4)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+  (sysmisc-give out-obj0 "nn::account::nas::IOAuthProcedureForUserRegistration"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 230 "AuthenticateServiceAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 251 "SynchronizeNetworkServiceAccountsSnapshotAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 290 "ProxyProcedureForGuestLoginWithNintendoAccount"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::account::nas::IOAuthProcedureForExternalNsa"))
+  (sysmisc-give out-obj0 "nn::account::nas::IOAuthProcedureForExternalNsa"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 291 "ProxyProcedureForFloatingRegistrationWithNintendoAccount"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::account::nas::IOAuthProcedureForExternalNsa"))
+  (sysmisc-give out-obj0 "nn::account::nas::IOAuthProcedureForExternalNsa"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 292 "ProxyProcedureForDeviceMigrationAuthenticatingOperatingUser"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "xspe::stub::IObject"))
+  (sysmisc-give out-obj0 "xspe::stub::IObject"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 293 "ProxyProcedureForDeviceMigrationDownload"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "xspe::stub::IObject"))
+  (sysmisc-give out-obj0 "xspe::stub::IObject"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 299 "SuspendBackgroundDaemon"
+  :out-objects ((out-obj0 "nn::account::detail::ISessionObject"))
+  (sysmisc-give out-obj0 "nn::account::detail::ISessionObject"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 350 "CreateDeviceMigrationUserExportRequest"
+  :args ((in-raw (bytes #x1 1)))
+  :out-objects ((out-obj0 "xspe::stub::IObject"))
+  (sysmisc-give out-obj0 "xspe::stub::IObject"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 351 "UploadNasCredential"
+  :args ((in-raw (bytes #x18 8)))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 352 "CreateDeviceMigrationUserImportRequest"
+  :args ((in-raw (bytes #x4 4)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "xspe::stub::IObject"))
+  (sysmisc-give out-obj0 "xspe::stub::IObject"))
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 353 "DeleteUserMigrationSaveData"
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 400 "SetPinCode"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 403 "GetPinCodeParity"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #xa))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 404 "VerifyPinCode"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x5))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 405 "IsPinCodeVerificationForbidden"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 410 "GetPinCodeErrorCount"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 413 "SetPinCodeErrorCount"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 420 "SetStartPenaltyTime"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x19 u8 769))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 421 "GetStartPenaltyTime"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 900 "SetUserUnqualifiedForDebug"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 901 "UnsetUserUnqualifiedForDebug"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 902 "ListUsersUnqualifiedForDebug"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #xa))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 910 "RefreshFirmwareSettingsForDebug"
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 997 "DebugInvalidateTokenCacheForUser"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 998 "DebugSetUserStateClose"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForAdministrator" 999 "DebugSetUserStateOpen"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForApplication" 99 "DebugActivateOpenContextRetention"
+  :out-objects ((out-obj0 "nn::account::detail::ISessionObject"))
+  (sysmisc-give out-obj0 "nn::account::detail::ISessionObject"))
+
+(defipc-command "nn::account::IAccountServiceForApplication" 102 "AuthenticateApplicationAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountServiceForApplication" 103 "CheckNetworkServiceAvailabilityAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountServiceForApplication" 120 "CreateGuestLoginRequest"
+  :args ((in-raw (bytes #x4 4)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::account::baas::IGuestLoginRequest"))
+  (sysmisc-give out-obj0 "nn::account::baas::IGuestLoginRequest"))
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 99 "DebugActivateOpenContextRetention"
+  :out-objects ((out-obj0 "nn::account::detail::ISessionObject"))
+  (sysmisc-give out-obj0 "nn::account::detail::ISessionObject"))
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 100 "GetUserRegistrationNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 101 "GetUserStateChangeNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 103 "GetBaasUserAvailabilityChangeNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 104 "GetProfileUpdateNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 105 "CheckNetworkServiceAvailabilityAsync"
+  :args ((pid pid))
+  :buffers ((buf0 #x19 u8 769))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 106 "GetProfileSyncNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 111 "ClearSaveDataThumbnail"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 112 "LoadSaveDataThumbnail"
+  :args ((in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 113 "GetSaveDataThumbnailExistence"
+  :args ((in-raw (bytes #x18 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 120 "ListOpenUsersInApplication"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 130 "ActivateOpenContextRetention"
+  :args ((in-raw (bytes #x8 8)))
+  :out-objects ((out-obj0 "nn::account::detail::ISessionObject"))
+  (sysmisc-give out-obj0 "nn::account::detail::ISessionObject"))
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 151 "EnsureSignedDeviceIdentifierCacheForNintendoAccountAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 152 "LoadSignedDeviceIdentifierCacheForNintendoAccount"
+  :buffers ((buf0 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 170 "GetNasOp2MembershipStateChangeNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 403 "GetPinCodeParity"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #xa))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 404 "VerifyPinCode"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x5))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 405 "IsPinCodeVerificationForbidden"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 997 "DebugInvalidateTokenCacheForUser"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 998 "DebugSetUserStateClose"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemService" 999 "DebugSetUserStateOpen"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 0 "GetUserCount"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 1 "GetUserExistence"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 2 "ListAllUsers"
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 3 "ListOpenUsers"
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 4 "GetLastOpenedUser"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 5 "GetProfile"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::account::profile::IProfile"))
+  (sysmisc-give out-obj0 "nn::account::profile::IProfile"))
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 6 "GetProfileDigest"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 50 "IsUserRegistrationRequestPermitted"
+  :args ((pid pid))
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 1) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 51 "TrySelectUserWithoutInteractionDeprecated"
+  :args ((in-raw (bytes #x1 1)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 52 "TrySelectUserWithoutInteraction"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 99 "DebugActivateOpenContextRetention"
+  :out-objects ((out-obj0 "nn::account::detail::ISessionObject"))
+  (sysmisc-give out-obj0 "nn::account::detail::ISessionObject"))
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 100 "GetUserRegistrationNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 101 "GetUserStateChangeNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 102 "GetBaasAccountManagerForSystemService"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::account::baas::IManagerForSystemService"))
+  (sysmisc-give out-obj0 "nn::account::baas::IManagerForSystemService"))
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 103 "GetBaasUserAvailabilityChangeNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 104 "GetProfileUpdateNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 105 "CheckNetworkServiceAvailabilityAsync"
+  :args ((pid pid))
+  :buffers ((buf0 #x19 u8 769))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 106 "GetProfileSyncNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 110 "StoreSaveDataThumbnail"
+  :args ((in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 111 "ClearSaveDataThumbnail"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 112 "LoadSaveDataThumbnail"
+  :args ((in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 113 "GetSaveDataThumbnailExistence"
+  :args ((in-raw (bytes #x18 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 120 "ListOpenUsersInApplication"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 130 "ActivateOpenContextRetention"
+  :args ((in-raw (bytes #x8 8)))
+  :out-objects ((out-obj0 "nn::account::detail::ISessionObject"))
+  (sysmisc-give out-obj0 "nn::account::detail::ISessionObject"))
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 140 "ListQualifiedUsers"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 151 "EnsureSignedDeviceIdentifierCacheForNintendoAccountAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 152 "LoadSignedDeviceIdentifierCacheForNintendoAccount"
+  :buffers ((buf0 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 170 "GetNasOp2MembershipStateChangeNotifier"
+  :out-objects ((out-obj0 "nn::account::detail::INotifier"))
+  (sysmisc-give out-obj0 "nn::account::detail::INotifier"))
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 205 "GetProfileEditor"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::account::profile::IProfileEditor"))
+  (sysmisc-give out-obj0 "nn::account::profile::IProfileEditor"))
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 401 "GetPinCodeLength"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 403 "GetPinCodeParity"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #xa))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 404 "VerifyPinCode"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x5))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 405 "IsPinCodeVerificationForbidden"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 997 "DebugInvalidateTokenCacheForUser"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 998 "DebugSetUserStateClose"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IAccountServiceForSystemServiceWithProfileEditor" 999 "DebugSetUserStateOpen"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::IBaasAccessTokenAccessor" 0 "EnsureCacheAsync"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::IBaasAccessTokenAccessor" 1 "LoadCache"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::IBaasAccessTokenAccessor" 2 "GetDeviceAccountId"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::account::baas::IAsyncContextForLoginForOnlinePlay" 0 "GetSystemEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::account::baas::IAsyncContextForLoginForOnlinePlay" 1 "Cancel"
+  rc-ok)
+
+(defipc-command "nn::account::baas::IAsyncContextForLoginForOnlinePlay" 2 "HasDone"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::baas::IAsyncContextForLoginForOnlinePlay" 3 "GetResult"
+  rc-ok)
+
+(defipc-command "nn::account::baas::IAsyncContextForLoginForOnlinePlay" 100 "GetNetworkServiceLicenseInfoForOnlinePlay"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::baas::IFloatingRegistrationRequest" 0 "GetSessionId"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::baas::IFloatingRegistrationRequest" 12 "GetAccountId"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::account::baas::IFloatingRegistrationRequest" 13 "GetLinkedNintendoAccountId"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::account::baas::IFloatingRegistrationRequest" 14 "GetNickname"
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::baas::IFloatingRegistrationRequest" 15 "GetProfileImage"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::baas::IFloatingRegistrationRequest" 21 "LoadIdTokenCache"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::baas::IFloatingRegistrationRequest" 100 "RegisterUser"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::baas::IFloatingRegistrationRequest" 101 "RegisterUserWithUid"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::account::baas::IFloatingRegistrationRequest" 102 "RegisterNetworkServiceAccountAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::baas::IFloatingRegistrationRequest" 103 "RegisterNetworkServiceAccountWithUidAsync"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::baas::IFloatingRegistrationRequest" 110 "SetSystemProgramIdentification"
+  :args ((pid pid))
+  :buffers ((buf0 #x19 u8 769))
+  rc-ok)
+
+(defipc-command "nn::account::baas::IFloatingRegistrationRequest" 111 "EnsureIdTokenCacheAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::baas::IGuestLoginRequest" 0 "GetSessionId"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::baas::IGuestLoginRequest" 12 "GetAccountId"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::account::baas::IGuestLoginRequest" 13 "GetLinkedNintendoAccountId"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::account::baas::IGuestLoginRequest" 14 "GetNickname"
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::baas::IGuestLoginRequest" 15 "GetProfileImage"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::baas::IGuestLoginRequest" 16 "GetProfileLargeImage"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::baas::IGuestLoginRequest" 21 "LoadIdTokenCache"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::baas::IManagerForApplication" 150 "CreateAuthorizationRequest"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x19 u8 769))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::account::nas::IAuthorizationRequest"))
+  (sysmisc-give out-obj0 "nn::account::nas::IAuthorizationRequest"))
+
+(defipc-command "nn::account::baas::IManagerForApplication" 170 "LoadNetworkServiceLicenseKindAsync"
+  :out-objects ((out-obj0 "nn::account::baas::IAsyncContextForLoginForOnlinePlay"))
+  (sysmisc-give out-obj0 "nn::account::baas::IAsyncContextForLoginForOnlinePlay"))
+
+(defipc-command "nn::account::detail::INotifier" 0 "GetSystemEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::account::detail::ISessionObject" 999 "Dummy"
+  rc-ok)
+
+(defipc-command "nn::account::detail::IUserStateManager" 100 "EnableQualificationLimitation"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x9))
+  rc-ok)
+
+(defipc-command "nn::account::detail::IUserStateManager" 101 "DisableQualificationLimitation"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::account::detail::IUserStateManager" 110 "SelectQualifiedUsers"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #xa) (buf1 #x9))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::detail::IUserStateManager" 900 "SetUserUnqualifiedForDebug"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::detail::IUserStateManager" 901 "UnsetUserUnqualifiedForDebug"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::account::detail::IUserStateManager" 902 "ListUsersUnqualifiedForDebug"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #xa))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::http::IOAuthProcedure" 0 "PrepareAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::http::IOAuthProcedure" 1 "GetRequest"
+  :buffers ((buf0 #x1a) (buf1 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) (sysmisc-zero-buf buf1 buf1-size) rc-ok)
+
+(defipc-command "nn::account::http::IOAuthProcedure" 2 "ApplyResponse"
+  :buffers ((buf0 #x9))
+  rc-ok)
+
+(defipc-command "nn::account::http::IOAuthProcedure" 3 "ApplyResponseAsync"
+  :buffers ((buf0 #x9))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::http::IOAuthProcedure" 10 "Suspend"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::nas::IAuthorizationRequest" 0 "GetSessionId"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::nas::IAuthorizationRequest" 10 "InvokeWithoutInteractionAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::nas::IAuthorizationRequest" 19 "IsAuthorized"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::nas::IAuthorizationRequest" 20 "GetAuthorizationCode"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::nas::IAuthorizationRequest" 21 "GetIdToken"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::nas::IAuthorizationRequest" 22 "GetState"
+  :buffers ((buf0 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForExternalNsa" 0 "PrepareAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::nas::IOAuthProcedureForExternalNsa" 1 "GetRequest"
+  :buffers ((buf0 #x1a) (buf1 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) (sysmisc-zero-buf buf1 buf1-size) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForExternalNsa" 2 "ApplyResponse"
+  :buffers ((buf0 #x9))
+  rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForExternalNsa" 3 "ApplyResponseAsync"
+  :buffers ((buf0 #x9))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::nas::IOAuthProcedureForExternalNsa" 10 "Suspend"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForExternalNsa" 100 "GetAccountId"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForExternalNsa" 101 "GetLinkedNintendoAccountId"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForExternalNsa" 102 "GetNickname"
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForExternalNsa" 103 "GetProfileImage"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForExternalNsa" 104 "GetProfileLargeImage"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForExternalNsa" 1000 "GetRequestForMoving"
+  :buffers ((buf0 #x1a) (buf1 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) (sysmisc-zero-buf buf1 buf1-size) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForNintendoAccountLinkage" 0 "PrepareAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::nas::IOAuthProcedureForNintendoAccountLinkage" 1 "GetRequest"
+  :buffers ((buf0 #x1a) (buf1 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) (sysmisc-zero-buf buf1 buf1-size) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForNintendoAccountLinkage" 2 "ApplyResponse"
+  :buffers ((buf0 #x9))
+  rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForNintendoAccountLinkage" 3 "ApplyResponseAsync"
+  :buffers ((buf0 #x9))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::nas::IOAuthProcedureForNintendoAccountLinkage" 10 "Suspend"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForNintendoAccountLinkage" 100 "GetRequestWithTheme"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x1a) (buf1 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) (sysmisc-zero-buf buf1 buf1-size) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForNintendoAccountLinkage" 101 "IsNetworkServiceAccountReplaced"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForNintendoAccountLinkage" 200 "ApplyAsyncWithAuthorizedToken"
+  :buffers ((buf0 #x9) (buf1 #x9) (buf2 #x9))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 0 "PrepareAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 1 "GetRequest"
+  :buffers ((buf0 #x1a) (buf1 #x1a))
+  (sysmisc-zero-buf buf0 buf0-size) (sysmisc-zero-buf buf1 buf1-size) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 2 "ApplyResponse"
+  :buffers ((buf0 #x9))
+  rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 3 "ApplyResponseAsync"
+  :buffers ((buf0 #x9))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 10 "Suspend"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 100 "GetAccountId"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 101 "GetLinkedNintendoAccountId"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 102 "GetNickname"
+  :buffers ((buf0 #xa))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 103 "GetProfileImage"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 104 "GetProfileLargeImage"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 110 "RegisterUserAsync"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 111 "GetUid"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 200 "ApplyResponseForUserCreationAsync"
+  :buffers ((buf0 #x9))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 205 "SuspendAfterApplyResponse"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 210 "IsProfileAvailable"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 220 "RegisterUserAsyncWithoutProfile"
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 221 "RegisterUserWithProfileAsync"
+  :args ((in-raw (bytes #x21 1)))
+  :buffers ((buf0 #x5))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::nas::IOAuthProcedureForUserRegistration" 230 "RegisterUserWithLargeImageProfileAsync"
+  :args ((in-raw (bytes #x21 1)))
+  :buffers ((buf0 #x5))
+  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
+  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+
+(defipc-command "nn::account::profile::IProfile" 40 "GetStableUserId"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::profile::IProfileEditor" 40 "GetStableUserId"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::account::profile::IProfileEditor" 110 "StoreWithLargeImage"
+  :args ((in-raw (bytes #x38 8)))
+  :buffers ((buf0 #x19 u8 769) (buf1 #x5))
+  rc-ok)

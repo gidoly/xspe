@@ -79,3 +79,107 @@
   :outs ((type u8))
   (setq type +nsd-env-type-lp+)
   rc-ok)
+
+;;; ---- promoted nsd family commands [UNVERIFIED] --------------------------------------------
+
+(declaim
+  (type (unsigned-byte 8) *sh-nsd-chg-disabled* *sh-nsd-env-type*)
+)
+
+(defparameter *sh-nsd-chg-disabled* 0)
+(defparameter *sh-nsd-env-type* 1)
+
+(defun nsd-reset ()
+  "reset nsd batch HLE state at boot (services-reset, hooks.lisp)"
+  (setq *sh-nsd-chg-disabled* 0 *sh-nsd-env-type* 1)
+  nil)
+
+(defipc-command "nn::nsd::detail::IManager" 5 "GetSettingUrl"
+  :buffers ((buf0 #x16))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 10 "GetSettingName"
+  :buffers ((buf0 #x16))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 12 "GetDeviceId"
+  :outs ((out-raw (bytes #x10 8)))
+  (sysh-zero-out out-raw 16) rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 13 "DeleteSettings"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 14 "ImportSettings"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5) (buf1 #x6))
+  (sysmisc-zero-buf buf1 buf1-size) rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 15 "SetChangeEnvironmentIdentifierDisabled"
+  :args ((in-raw (bytes #x1 1)))
+  (setq *sh-nsd-chg-disabled* (if (/= (wr8 in-raw) 0) 1 0)) rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 30 "GetNasServiceSetting"
+  :buffers ((buf0 #x16) (buf1 #x15))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 31 "GetNasServiceSettingEx"
+  :buffers ((buf0 #x16) (buf1 #x15))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 40 "GetNasRequestFqdn"
+  :buffers ((buf0 #x16))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 41 "GetNasRequestFqdnEx"
+  :buffers ((buf0 #x16))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 42 "GetNasApiFqdn"
+  :buffers ((buf0 #x16))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 43 "GetNasApiFqdnEx"
+  :buffers ((buf0 #x16))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 50 "GetCurrentSetting"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 51 "WriteTestParameter"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 52 "ReadTestParameter"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 60 "ReadSaveDataFromFsForTest"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 61 "WriteSaveDataToFsForTest"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 62 "DeleteSaveDataOfFsForTest"
+  rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 63 "IsChangeEnvironmentIdentifierDisabled"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *sh-nsd-chg-disabled*) rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 64 "SetWithoutDomainExchangeFqdns"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 101 "SetApplicationServerEnvironmentType"
+  :args ((in-raw (bytes #x1 1)))
+  (setq *sh-nsd-env-type* (wr8 in-raw)) rc-ok)
+
+(defipc-command "nn::nsd::detail::IManager" 102 "DeleteApplicationServerEnvironmentType"
+  (setq *sh-nsd-env-type* 1) rc-ok)

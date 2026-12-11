@@ -330,3 +330,46 @@
   :buffers ((options #x5))
   :outs ((ret i32) (bsd-errno u32))
   (setq ret 0 bsd-errno 0) rc-ok)
+
+;;; ---- promoted sfdnsres family commands [UNVERIFIED] --------------------------------------------
+
+(defipc-command "nn::socket::resolver::IPrivateResolver" 0 "Cmd0"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::socket::resolver::IPrivateResolver" 1 "Cmd1"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0) rc-ok)
+
+(defipc-command "nn::socket::resolver::IPrivateResolver" 2 "Cmd2"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::socket::resolver::IResolver" 0 "SetDnsAddressesPrivateRequest"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::socket::resolver::IResolver" 1 "GetDnsAddressPrivateRequest"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::socket::resolver::IResolver" 7 "GetNameInfoRequest"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5) (buf1 #x6) (buf2 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  (sysmisc-zero-buf buf1 buf1-size) (sysmisc-zero-buf buf2 buf2-size) (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::socket::resolver::IResolver" 13 "GetNameInfoRequestWithOptions"
+  :args ((pid pid) (in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x5) (buf1 #x6) (buf2 #x6) (buf3 #x21))
+  :outs ((out-raw (bytes #xC 4)))
+  (sysmisc-zero-buf buf1 buf1-size) (sysmisc-zero-buf buf2 buf2-size) (sysh-zero-out out-raw 12) rc-ok)
+
+(defipc-command "nn::socket::resolver::IResolver" 15 "ResolverGetOptionRequest"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5) (buf1 #x6))
+  :outs ((out-raw (bytes #xC 4)))
+  (sysmisc-zero-buf buf1 buf1-size) (sysh-zero-out out-raw 12) rc-ok)
