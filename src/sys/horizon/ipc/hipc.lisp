@@ -63,6 +63,7 @@
          (type (unsigned-byte 8) *rq-has-pid* *rq-ncopy* *rq-domain* *rq-nin-obj* *rq-tipc* *rq-close*)
          (type (simple-array (unsigned-byte 32) (8)) *rq-copy* *rq-in-obj*)
          (type (simple-array (unsigned-byte 64) (40)) *rq-buf-addr* *rq-buf-size*)
+         (type (simple-array (unsigned-byte 32) (40)) *rq-buf-flags*)
          (type (simple-array (unsigned-byte 8) (5)) *rq-nbuf*))
 (defparameter *rq-msg* 0)        ; the message's guest address
 (defparameter *rq-size* 0)       ; the client's buffer's size
@@ -78,6 +79,7 @@
 (defparameter *rq-copy* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *rq-buf-addr* (make-array 40 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *rq-buf-size* (make-array 40 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rq-buf-flags* (make-array 40 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *rq-nbuf* (make-array 5 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *rq-kernel-rc* 0)  ; the kernel's refusal
 (defparameter *rq-header-rc* 0)  ; sf's refusal of the headers, answered at once
@@ -135,13 +137,14 @@
   (declare (type (unsigned-byte 64) addr size))
   (and (/= size 0) (or (>= addr +as-size+) (> size (- +as-size+ addr)) (not (vm-mapped addr size)))))
 
-(defun rq-buf-add (list addr size)
-  "a descriptor of LIST: the first 8 are kept"
-  (declare (type (unsigned-byte 32) list) (type (unsigned-byte 64) addr size))
+(defun rq-buf-add (list addr size flags)
+  "a descriptor of LIST with FLAGS: the first 8 are kept (UNVERIFIED)"
+  (declare (type (unsigned-byte 32) list flags) (type (unsigned-byte 64) addr size))
   (let ((n (aref *rq-nbuf* list)))
     (when (< n 8)
-      (setf (aref *rq-buf-addr* (+ (* list 8) n)) addr (aref *rq-buf-size* (+ (* list 8) n)) size
-            (aref *rq-nbuf* list) (+ n 1))))
+      (let ((slot (+ (* list 8) n)))
+        (setf (aref *rq-buf-addr* slot) addr (aref *rq-buf-size* slot) size
+              (aref *rq-buf-flags* slot) flags (aref *rq-nbuf* list) (+ n 1)))))
   nil)
 
 (defun parse-hipc ()
@@ -175,19 +178,21 @@
            (dotimes (i nx)
              (let* ((d0 (msg32 off)) (d1 (msg32 (+ off 4)))
                     (addr (logior d1 (ash (ldb (byte 4 12) d0) 32) (ash (ldb (byte 3 6) d0) 36)))
-                    (size (ash d0 -16)))
-               (declare (type (unsigned-byte 32) d0 d1) (type (unsigned-byte 64) addr size))
+                    (size (ash d0 -16))
+                    (flags (logior (logand d0 63) (ash (ldb (byte 3 9) d0) 6))))
+               (declare (type (unsigned-byte 32) d0 d1 flags) (type (unsigned-byte 64) addr size))
                (when (and (= bad 0) (out-of-space addr size)) (setq bad rc-invalid-current-memory))
-               (rq-buf-add buf-x addr size)
+               (rq-buf-add buf-x addr size flags)
                (setq off (+ off 8))))
            ;; A, B, W: mapped buffers
            (dotimes (i (+ na nb nw))
              (let* ((d0 (msg32 off)) (d1 (msg32 (+ off 4))) (d2 (msg32 (+ off 8)))
                     (addr (logior d1 (ash (ash d2 -28) 32) (ash (ldb (byte 22 2) d2) 36)))
-                    (size (logior d0 (ash (ldb (byte 4 24) d2) 32))))
-               (declare (type (unsigned-byte 32) d0 d1 d2) (type (unsigned-byte 64) addr size))
+                    (size (logior d0 (ash (ldb (byte 4 24) d2) 32)))
+                    (flags (logand d2 3)))
+               (declare (type (unsigned-byte 32) d0 d1 d2 flags) (type (unsigned-byte 64) addr size))
                (when (and (= bad 0) (out-of-space addr size)) (setq bad rc-invalid-current-memory))
-               (rq-buf-add (cond ((< i na) buf-a) ((< i (+ na nb)) buf-b) (t buf-w)) addr size)
+               (rq-buf-add (cond ((< i na) buf-a) ((< i (+ na nb)) buf-b) (t buf-w)) addr size flags)
                (setq off (+ off 12))))
            ;; C: the receive list
            (dotimes (i nc)
@@ -196,7 +201,7 @@
                     (size (ash d1 -16)))
                (declare (type (unsigned-byte 32) d0 d1) (type (unsigned-byte 64) addr size))
                (when (and (= bad 0) (out-of-space addr size)) (setq bad rc-invalid-current-memory))
-               (rq-buf-add buf-c addr size)))
+               (rq-buf-add buf-c addr size 0)))
            (when (and (= bad 0) (/= nc 0) (/= rloff 0) (< rl *rq-raw-end*))
              (setq bad rc-invalid-combination))))
     (setq *rq-kernel-rc* bad)

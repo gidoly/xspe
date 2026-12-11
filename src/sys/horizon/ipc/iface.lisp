@@ -108,8 +108,8 @@ native_window and native_window_size)"
       (multiple-value-bind (addr size)
           (if (member list '(:auto-in :auto-out))
               (let ((map (if (eq list :auto-in) 'buf-a 'buf-b)) (ptr (if (eq list :auto-in) 'buf-x 'buf-c)))
-                (values `(if (/= (rq-buf ,map ,i) 0) (rq-buf ,map ,i) (rq-buf ,ptr ,j))
-                        `(if (/= (rq-buf ,map ,i) 0) (rq-buf-size ,map ,i) (rq-buf-size ,ptr ,j))))
+                (values `(rq-buf-auto ,map ,i ,ptr ,j)
+                        `(rq-buf-auto-size ,map ,i ,ptr ,j)))
               (values `(rq-buf ,(list-const list) ,i) `(rq-buf-size ,(list-const list) ,i)))
         (values addr (if (and fixed (/= fixed 0)) `(min ,fixed ,size) size)))))
 

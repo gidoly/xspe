@@ -1,3 +1,4 @@
+subb-edge 00000000 FFFFFFFF carry 0
 mme: a macro ran 5000000 instructions and is cut off
 cut 1 steps 5000001 running 0
 cut 2 steps 5000001 running 0

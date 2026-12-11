@@ -164,5 +164,13 @@ ConnectToNamedPort, 8 chars before a free page (no NUL): E601
 ConnectToNamedPort, NUL before a free page: 0
 a request on the closed handle: InvalidHandle: E401
    00000004 00000808
+buf flags & auto (mapped): 145 0 20 0
+buf auto (fallback to X): 40 48 145
+misplaced C receive list: InvalidCombination: E801
+   00000004 0020080A
+ConnectToNamedPort "set": 0, handle 48002
+domain 9 objects: InvalidInObjectCount: 0
+   00000000 0000000C 00000000 00000000 00000000 00000000 00000000 00000000 4F434653 00000000 0001D60A 00001234
+20 concurrent domains converted: 20
 requests with no body here: 0, to undeclared commands: 2
 [exit 0]

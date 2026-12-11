@@ -43,7 +43,7 @@
   (dotimes (i 8) (setf (aref (mme-r cpu) i) 0))
   (setf (aref (mme-r cpu) 1) first
         (mme-flags cpu) 0 (mme-maddr cpu) 0 (mme-pc cpu) pc (mme-npc cpu) (wrap 32 (+ pc 1)) (mme-nnpc cpu) 0
-        (mme-slot cpu) 0 (mme-took cpu) 0 (mme-exiting cpu) 0 (mme-running cpu) 1 (mme-exc cpu) 0)
+        (mme-slot cpu) 0 (mme-took cpu) 0 (mme-exiting cpu) 0 (mme-running cpu) 1 (mme-paused cpu) 0 (mme-exc cpu) 0)
   (setq *mme-steps* 0)
   nil)
 
@@ -69,11 +69,17 @@
       (step-end)))
   nil)
 
+(defun mme-pause (cpu)
+  "pause a running macro after the current step (UNVERIFIED, ScarletNX ch->park)"
+  (declare (type mme cpu))
+  (setf (mme-paused cpu) 1)
+  nil)
+
 (defun mme-run (cpu)
-  "the macro runs until it ends, or is cut off past +MME-STEPS+ instructions"
+  "the macro runs until it ends, pauses, or is cut off past +MME-STEPS+ instructions"
   (declare (type mme cpu))
   (loop
-    (when (= (mme-running cpu) 0) (return))
+    (when (or (= (mme-running cpu) 0) (/= (mme-paused cpu) 0)) (return))
     (setq *mme-steps* (+ *mme-steps* 1))
     (when (> *mme-steps* +mme-steps+)
       (setf (mme-running cpu) 0)
@@ -83,3 +89,9 @@
       (return))
     (mme-step cpu))
   nil)
+
+(defun mme-resume (cpu)
+  "resume a paused macro from its saved state (UNVERIFIED, ScarletNX mme_resume)"
+  (declare (type mme cpu))
+  (setf (mme-paused cpu) 0)
+  (mme-run cpu))

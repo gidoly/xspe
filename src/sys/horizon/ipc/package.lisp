@@ -21,9 +21,12 @@
     #:ipc-reset #:services-reset #:services-tick #:ipc-say #:obj-new #:obj-ref #:obj-unref #:obj-freed #:obj-max #:session-new
     #:*obj-iface* #:*obj-data* #:*obj-refs* #:*obj-name*
     #:*ipc-todo* #:*ipc-unknown* #:ipc-not-served-record #:not-served-say #:*ipc-nns*
+    #:dom-max #:dom-objects
     ;; a request (hipc.lisp, cmif.lisp): what a service's body reads and writes
     #:ipc-request #:+msg-size+ #:+process-id+ #:*rq-tipc* #:*rq-raw* #:*rq-raw-size* #:*rq-ncopy* #:*rq-nbuf*
     #:buf-a #:buf-b #:buf-w #:buf-x #:buf-c #:raw-read #:out-put #:*rp-size* #:ipc-say-once #:ipc-bad-request
+    #:rq-buf #:rq-buf-size #:rq-buf-flags #:rq-buf-auto #:rq-buf-auto-size #:rq-buf-auto-flags
+    #:rq-copy-h #:ipc-in-obj
     ;; the interfaces (iface.lisp, ifaces.lisp, dispatch.lisp)
     #:defipc-interface #:defipc-command #:defipc-type #:iface-of #:service-iface #:iface-say-name #:+iface-count+
     ;; a service's other names and the fallbacks of its interfaces (iface.lisp, cmif.lisp)

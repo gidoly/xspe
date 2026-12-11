@@ -105,9 +105,10 @@
   (progn (set-reg-field flags carry (if (>= av bv) 1 0))
          (wrap 32 (- av bv))))
 (defalu subb 3 "Subtract with borrow: one more taken when the carry is clear"
-  (let ((borrow (- 1 (reg-field flags carry))))
-    (declare (type (unsigned-byte 1) borrow))
-    (set-reg-field flags carry (if (>= av (+ bv borrow)) 1 0))
+  (let* ((borrow (- 1 (reg-field flags carry)))
+         (sub (+ (the (unsigned-byte 33) bv) borrow)))
+    (declare (type (unsigned-byte 1) borrow) (type (unsigned-byte 33) sub))
+    (set-reg-field flags carry (if (>= av sub) 1 0))
     (wrap 32 (- av bv borrow))))
 (defalu xor 8 "Exclusive or" (logxor av bv))
 (defalu or 9 "Or" (logior av bv))

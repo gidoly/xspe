@@ -16,7 +16,7 @@ unit (`src/isa/mme2`).
 | `package.lisp` | `ISA.MME` |
 | `state.lisp` | `defisa mme` (32-bit words): R0 to R7 (R0 reads 0), the carry, the method address (method and increment), pc, npc and nnpc with one delay slot, the hooks `mme-fetch`, `mme-param`, `mme-send` and `mme-read` |
 | `insn.lisp` | the instructions: the ALU (add, add with carry, subtract, subtract with borrow, xor, or, and, and-not, nand), add immediate, the three bitfield operations, a register read, the branch; the eight result operations |
-| `exec.lisp` | the executor and the decoder, `mme-start`, `mme-step` (the exit bit, the delay slots), `mme-run` with a cut at `+mme-steps+` |
+| `exec.lisp` | the executor and the decoder, `mme-start`, `mme-step` (the exit bit, the delay slots), `mme-run` with a cut at `+mme-steps+`, `mme-pause` and `mme-resume` (`UNVERIFIED`) |
 
 ## The machine
 

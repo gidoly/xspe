@@ -58,8 +58,8 @@
 
 (defconstant obj-max 128)        ; service objects of the process
 (defconstant ses-max 64)         ; sessions: each has a handle, and the table has 128
-(defconstant dom-max 16)         ; domains: one for each session that converted, shared by its clones
-(defconstant dom-objects 64)     ; the objects of one domain
+(defconstant dom-max 64)         ; UNVERIFIED: domains: one per session that converted (ScarletNX DOMAIN_MAX)
+(defconstant dom-objects 128)    ; UNVERIFIED: objects of one domain (matching OBJ-MAX; ScarletNX DOMAIN_OBJECTS)
 (defconstant +pointer-buffer+ #x8000) ; the server's pointer buffer, QueryPointerBufferSize's answer
 
 ;;; ---- service objects -------------------------------------------------------------------------
@@ -112,12 +112,12 @@
 ;;; ---- domains ---------------------------------------------------------------------------------
 
 ;; a domain's objects: *DOM-OBJ* (d * DOM-OBJECTS + id - 1) holds the object's index + 1, 0 a hole
-(declaim (type (simple-array (unsigned-byte 32) (16)) *dom-refs*)
-         (type (simple-array (unsigned-byte 16) (16)) *dom-n*)
-         (type (simple-array (unsigned-byte 16) (1024)) *dom-obj*))
-(defparameter *dom-refs* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dom-n* (make-array 16 :element-type '(unsigned-byte 16) :initial-element 0))
-(defparameter *dom-obj* (make-array 1024 :element-type '(unsigned-byte 16) :initial-element 0))
+(declaim (type (simple-array (unsigned-byte 32) (64)) *dom-refs*)
+         (type (simple-array (unsigned-byte 16) (64)) *dom-n*)
+         (type (simple-array (unsigned-byte 16) (8192)) *dom-obj*))
+(defparameter *dom-refs* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *dom-n* (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *dom-obj* (make-array 8192 :element-type '(unsigned-byte 16) :initial-element 0))
 
 (defun dom-new (root)
   "a domain whose object 1 is ROOT, which takes a reference to it ->

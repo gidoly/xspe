@@ -9,4 +9,7 @@ mme: the word 0x00000106 at 0x0000 is no instruction: it is skipped, and the mac
 ok no instruction, then a send: (((512 1)) 1)
 mme: the word 0x001A9340 at 0x0002 is no instruction: it is skipped, and the macro goes on
 ok ALU codes 13 and 21: (NIL 7 0 2 0)
+ok subb and addc 32-bit edge: (1 0 4294967295 4294967294 4294967295 1)
+ok exit and branch slot rules: ((256 10) (256 20) (256 30))
+ok pause and resume: ((1 1 11 0 2) 0 0 12 ((1024 11) (1025 12)) 3)
 [exit 0]

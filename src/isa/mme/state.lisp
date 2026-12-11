@@ -44,6 +44,7 @@
   (took 0 :type (unsigned-byte 8))      ; 1: this step took a branch, with or without a delay slot
   (exiting 0 :type (unsigned-byte 8))   ; 1: the next instruction is the delay slot of an exit
   (running 0 :type (unsigned-byte 8))   ; 1: a macro runs
+  (paused 0 :type (unsigned-byte 8))    ; UNVERIFIED: 1: paused between steps (ScarletNX ch->park)
   (exc 0 :type (unsigned-byte 8)))      ; a pending exception, polled by the step
 
 (defconstant +mme-exc-none+ 0)

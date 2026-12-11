@@ -111,3 +111,53 @@
                   (addi 1 0 0 0 0))
              (r 2) (r 3) *mme-illegal* *mme-alu-zero*)
        (if (build-has :mme-alu-zero) '(((#x300 0)) 0 0 0 2) '(nil 7 0 2 0)))
+
+;; subb borrow overflow (bv = 0xFFFFFFFF, borrow = 1) and addc 34-bit overflow
+(check "subb and addc 32-bit edge"
+       (progn (run #xFFFFFFFF '(#xFFFFFFFF)
+                   (alu 0 2 0 0 0 0)                        ; r2 = 0xFFFFFFFF
+                   (alu 1 3 0 2 2 0)                        ; r3 = 0 - 0xFFFFFFFF = 1, carry 0 (borrow)
+                   (alu 1 4 0 2 3 0)                        ; r4 = 0 - 0xFFFFFFFF - 1 = 0, carry 0 (borrow)
+                   (alu 1 5 1 2 3 0)                        ; r5 = 0xFFFFFFFF - 0xFFFFFFFF - 1 = 0xFFFFFFFF, carry 0
+                   (alu 1 6 1 2 0 0)                        ; r6 = 0xFFFFFFFF + 0xFFFFFFFF = 0xFFFFFFFE, carry 1
+                   (alu 1 7 1 2 1 1)                        ; r7 = 0xFFFFFFFF + 0xFFFFFFFF + 1 = 0xFFFFFFFF, carry 1
+                   (addi 1 0 0 0 0))
+              (list (r 3) (r 4) (r 5) (r 6) (r 7) (mme-flags *cpu*)))
+       '(1 0 #xFFFFFFFF #xFFFFFFFE #xFFFFFFFF 1))
+
+;; exit + branch rules: taken branch ignores exit bit, exit's delay slot can itself take a branch with a slot
+(check "exit and branch slot rules"
+       (run 0 nil
+            (addi 2 0 0 #x100 0)                            ; 0: maddr = 0x100
+            (br 0 0 1 3 1)                                  ; 1: taken annulled branch to 4 with exit=1 (ignored!)
+            (addi 4 0 0 99 0)                               ; 2: skipped
+            (addi 4 0 0 88 0)                               ; 3: skipped
+            (br 0 0 0 2 0)                                  ; 4: taken branch with delay slot -> 6
+            (addi 4 0 0 10 1)                               ; 5: in delay slot with exit=1 (ignored!)
+            (addi 4 0 0 20 1)                               ; 6: exit=1 -> runs 7 as exit delay slot
+            (br 0 0 0 2 0)                                  ; 7: exit's delay slot is taken branch -> 9, runs 8 first!
+            (addi 4 0 0 30 0)                               ; 8: branch's delay slot runs before exit stops!
+            (addi 4 0 0 77 0))                              ; 9: not reached
+       '((#x100 10) (#x100 20) (#x100 30)))
+
+;; pause and resume between steps (between exit and its delay slot)
+(check "pause and resume"
+       (let ((saved (symbol-function 'mme-send)))
+         (unwind-protect
+              (progn
+                (setf (symbol-function 'mme-send)
+                      (lambda (m v)
+                        (setq *sent* (append *sent* (list (list m v))))
+                        (when (= m #x400) (mme-pause *cpu*))))
+                (dotimes (i 64) (setf (aref *code* i) 0))
+                (setf (aref *code* 0) (addi 2 0 0 #x1400 0)  ; method = 0x400, incr = 1
+                      (aref *code* 1) (addi 4 2 0 11 1)     ; sends 0x400=11 -> pauses before delay slot!
+                      (aref *code* 2) (addi 4 3 2 1 0))     ; exit's delay slot runs -> sends 0x401=12
+                (setq *params* nil *sent* nil)
+                (mme-start *cpu* 0 0)
+                (mme-run *cpu*)
+                (let ((mid (list (mme-running *cpu*) (mme-paused *cpu*) (r 2) (r 3) *mme-steps*)))
+                  (mme-resume *cpu*)
+                  (list mid (mme-running *cpu*) (mme-paused *cpu*) (r 3) *sent* *mme-steps*)))
+           (setf (symbol-function 'mme-send) saved)))
+       '((1 1 11 0 2) 0 0 12 ((#x400 11) (#x401 12)) 3))

@@ -67,7 +67,7 @@ the arguments are not known: no check, success, no data; it cannot have a
 body. src/sys/horizon/service/stubs holds the
 declarations imported from [ALLIPC] and [SWGHIDRA], which are not tracked.
 
-Limits: 128 service objects, 64 sessions, 16 domains of 64 objects.
+Limits: 128 service objects, 64 sessions, 64 domains of 128 objects (UNVERIFIED).
 
 Not done yet: the binary's use of the kernel.
 One difference from the console, as in ScarletNX: sf closes the session

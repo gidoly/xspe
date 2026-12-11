@@ -212,4 +212,48 @@
   (when (/= (aref (a64-x cpu) 1) 0) (handle-close (aref (a64-x cpu) 1))))
 (request 4 3 '() :c (list (list +buf+ #x100)))
 (send *setsys* "a request on the closed handle: InvalidHandle" 2)
+
+;;; ---- parity additions: buffer flags, autoselect, raw-read bounds, 64 domains, header edge cases ----
+
+(request 4 0 '() :a (list (list +buf+ #x20)) :x (list (list (+ +buf+ #x40) #x48 #x145)))
+(ipc-request *set* +msg+ +msg-size+)
+(format t "buf flags & auto (mapped): ~X ~X ~X ~X~%"
+        (rq-buf-flags buf-x 0) (- (rq-buf-auto buf-a 0 buf-x 0) +buf+)
+        (rq-buf-auto-size buf-a 0 buf-x 0) (raw-read #xFFFFFFFF 4))
+
+(request 4 0 '() :a (list (list 0 0)) :x (list (list (+ +buf+ #x40) #x48 #x145)))
+(ipc-request *set* +msg+ +msg-size+)
+(format t "buf auto (fallback to X): ~X ~X ~X~%"
+        (- (rq-buf-auto buf-a 0 buf-x 0) +buf+) (rq-buf-auto-size buf-a 0 buf-x 0)
+        (rq-buf-auto-flags buf-a 0 buf-x 0))
+
+;; receive list inside raw data (rloff=2 -> rl=8 < raw-end): InvalidCombination
+(request 4 0 '(1 2) :c (list (list +buf+ #x20)))
+(put32 (+ +msg+ 4) (logior (logand (wr32 (+ +msg+ 4)) (lognot (ash #x7FF 20))) (ash 2 20)))
+(send *set* "misplaced C receive list: InvalidCombination" 2)
+
+;; domain message with 9 input objects on a live domain object: InvalidInObjectCount
+(let ((d (connect "set")))
+  (request 5 0 '())
+  (ipc-request d +msg+ +msg-size+)
+  (request 4 0 '() :domain '(1) :in-objs '(1 1 1 1 1 1 1 1 1))
+  (send d "domain 9 objects: InvalidInObjectCount" 12)
+  (handle-close d))
+
+;; > 16 concurrent domains (dom-max = 64)
+(let ((hs nil) (ok 0))
+  (dotimes (i 20)
+    (let ((cpu (aref *k-cpu* 0)))
+      (loop for c across "set" for k from 0 do (ww8 (+ +name+ k) (char-code c)))
+      (ww8 (+ +name+ 3) 0)
+      (setf (aref (a64-x cpu) 1) +name+ (aref (a64-x cpu) 0) 0)
+      (svc-connect-to-named-port cpu)
+      (let ((h (aref (a64-x cpu) 1)))
+        (push h hs)
+        (request 5 0 '())
+        (when (= (ipc-request h +msg+ +msg-size+) 0)
+          (when (= (wr32 (+ +msg+ 24)) 0) (incf ok))))))
+  (dolist (h hs) (handle-close h))
+  (format t "20 concurrent domains converted: ~D~%" ok))
+
 (format t "requests with no body here: ~D, to undeclared commands: ~D~%" *ipc-todo* *ipc-unknown*)

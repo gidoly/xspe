@@ -187,7 +187,7 @@
 (defun raw-read (off n)
   "N bytes (at most 8) of the raw data at OFF, little-endian: 0 when they are not all there"
   (declare (type (unsigned-byte 32) off n))
-  (if (> (+ off n) *rq-raw-size*)
+  (if (or (> off *rq-raw-size*) (> n (- *rq-raw-size* off)))
       0
       (let ((v 0))
         (declare (type (unsigned-byte 64) v))
@@ -203,6 +203,27 @@
 (defun rq-buf-size (list i)
   (declare (type (unsigned-byte 32) list i))
   (if (< i (aref *rq-nbuf* list)) (aref *rq-buf-size* (+ (* list 8) i)) 0))
+
+(defun rq-buf-flags (list i)
+  "the flags of descriptor I of LIST, 0 past its end (UNVERIFIED)"
+  (declare (type (unsigned-byte 32) list i))
+  (if (< i (aref *rq-nbuf* list)) (aref *rq-buf-flags* (+ (* list 8) i)) 0))
+
+(defun rq-buf-auto (map i ptr j)
+  "an AutoSelect buffer's address: mapped descriptor I when non-zero, else pointer J (UNVERIFIED)"
+  (declare (type (unsigned-byte 32) map i ptr j))
+  (let ((a (rq-buf map i)))
+    (if (/= a 0) a (rq-buf ptr j))))
+
+(defun rq-buf-auto-size (map i ptr j)
+  "an AutoSelect buffer's size (UNVERIFIED)"
+  (declare (type (unsigned-byte 32) map i ptr j))
+  (if (/= (rq-buf map i) 0) (rq-buf-size map i) (rq-buf-size ptr j)))
+
+(defun rq-buf-auto-flags (map i ptr j)
+  "an AutoSelect buffer's flags (UNVERIFIED)"
+  (declare (type (unsigned-byte 32) map i ptr j))
+  (if (/= (rq-buf map i) 0) (rq-buf-flags map i) (rq-buf-flags ptr j)))
 
 (defun rq-copy-h (i)
   "copy handle I of the request, 0 when it sent none"

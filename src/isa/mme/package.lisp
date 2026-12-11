@@ -6,9 +6,9 @@
   (:export
     ;; the state (state.lisp)
     #:mme #:make-mme #:mme-r #:mme-flags #:mme-maddr #:mme-pc #:mme-npc #:mme-nnpc #:mme-slot #:mme-took
-    #:mme-exiting #:mme-running #:mme-exc #:+mme-steps+
+    #:mme-exiting #:mme-running #:mme-paused #:mme-exc #:+mme-steps+
     ;; what a macro reaches outside its unit: the engine defines them again
     #:mme-fetch #:mme-param #:mme-send #:mme-read
     ;; the guest role (exec.lisp)
-    #:mme-execute #:mme-decode #:mme-start #:mme-step #:mme-run #:*mme-illegal* #:*mme-cut* #:*mme-steps*
-    #:*mme-alu-zero*))
+    #:mme-execute #:mme-decode #:mme-start #:mme-step #:mme-run #:mme-pause #:mme-resume
+    #:*mme-illegal* #:*mme-cut* #:*mme-steps* #:*mme-alu-zero*))
