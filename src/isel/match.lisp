@@ -340,7 +340,7 @@
     "a function (x) -> n when the leaf X is known to lie in [0, 2^n) (a
      64-bit guest register (:reg r), say), or nil")
 
-  (defvar *sized-forms* (list 'bswap 'mem-read 'wmem-read 'smem-read)
+  (defvar *sized-forms* (list 'bswap 'bitrev 'mem-read 'wmem-read 'smem-read)
     "forms (f n ...) whose value is an N-bit unsigned value; a pair's
      front-end adds its host's memory reads")
 
