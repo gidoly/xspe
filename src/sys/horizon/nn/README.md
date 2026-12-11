@@ -27,7 +27,12 @@ again (the kernel's does nothing), as it does the trap `hook-trap`.
 | `libc.lisp` | libc: memcpy and memmove (one body, memmove's: the source's bytes as they were before the copy, also when the ranges overlap), memset (the value's low 8 bits) |
 | `libcstr.lisp` | libc_str: the string and memory functions (memcmp, memchr, memset_s, the str* functions, strtok and strtok_r), as the SDK's musl does them in the C locale: a comparison gives the difference of the first bytes that differ |
 | `libcnum.lisp` | libc_str: the character classes, tolower and toupper, atoi and its kin, strtol and its kin (errno's cases run the function's own code), abs, div and ldiv, ffs, htonl and htons, rand, srand and rand_r, as musl does them in the C locale |
+| `libcwide.lisp` | libc_wide: 32-bit UTF-32 wide strings, wide memory, ASCII wide character classes and case, wcstol and its kin (`UNVERIFIED`) |
 | `pl.lisp` | nn_pl: `GetBuiltInFontData`, `GetBuiltInFontDataSet`, `RequestSharedFontLoad`, `GetSharedFontLoadState`, `GetSharedFontSize`, `GetSharedFontAddress`, `GetSharedFontInOrderOfPriority`, `GetSharedFontInOrderOfPriorityForSystem`, and `GetSharedFont`, mapping the kernel's shared fonts via `shm-map-free` (`kernel/shmem.lisp`) and falling back to `hook-original` when no font backing is present (`UNVERIFIED`) |
+| `ngc.lisp` | nn_ngc: `nn::ngc::ProfanityFilter` without an `ngc:u` session or word lists, validating UTF-8 and UTF-16 text (`UNVERIFIED`) |
+| `pctl.lisp` | nn_pctl: `nn::pctl` without a `pctl` session, answering unrestricted parental control queries (`UNVERIFIED`) |
+| `nsd.lisp` | nn_nsd: `nn::nsd` without an `nsd:u` session, resolving `%` to retail environment `"lp1"` (`UNVERIFIED`) |
+| `prepo.lisp` | nn_prepo: `nn::prepo` `PlayReport` validation, clearing, and 900-per-90-minute rate limit without `prepo:u` (`UNVERIFIED`) |
 | `audio.lisp` | nn_audio_in: ListAudioIns names the Switch 2's built-in "Microphone" (`+audio-in-microphone+`, params.lisp; none on the Switch); OpenAudioIn, its form with an event and OpenDefaultAudioIn fail with audio's NotFound (153-1), as the service answered |
 | `gs.lisp` | gs: Switch 2 `nn::gs::sdk::ReadUserImageNv12` copying pitch-linear NV12 (`0xA`) rectangles using the four 16-bit stack arguments, returning `0x100F3` on non-`0xA` descriptors (`UNVERIFIED`) |
 | `diag.lisp` | diag: logs `nn::diag::detail::VAbortImpl` condition, function, file, line, Result (`2xxx-xxxx`), and message format before running `hook-original` (`UNVERIFIED`) |
@@ -92,5 +97,5 @@ comparison function yet), operator new and the other declarations with a check l
 (they run their own code), the patterns (`*` in a symbol), the hooks with a float
 argument or result (the A64 description has no FP registers), the hooks
 of a 32-bit program, the families' checks against the module (ScarletNX's
-`check` lines and the verify mode), the bodies of `pl.hook`'s and `audio.hook`'s other families (their functions run
+`check` lines and the verify mode), `wcstod`/`wcstof`, the bodies of `pl.hook`'s and `audio.hook`'s other families (their functions run
 their own code, counted), and the hooks of the other `.hook` files.

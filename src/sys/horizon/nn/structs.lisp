@@ -27,6 +27,10 @@
 (defhook-family nn-audio-device)
 (defhook-family nn-audio-in)
 (defhook-family nn-audio-applet)
+(defhook-family nn-ngc)
+(defhook-family nn-pctl)
+(defhook-family nn-nsd)
+(defhook-family nn-prepo)
 (defhook-family device)
 (defhook-family memory-pool)
 (defhook-family buffer)
@@ -47,3 +51,9 @@
   :fields ((auto-clear :bool #x0) (initialized :bool #x1) (waiter :u32 #x4)))
 (defhook-struct "nn::audio::AudioOut" nn-audio-audio-out 0 :key :any :lo #x000000 :hi #xFFFFFFFF :size #x110
   :fields ((sample-rate :u32 #x0) (channel-count :u32 #x4) (sample-format :u32 #x8) (state :u32 #xC) (name :u8 #x10)))
+(defhook-struct "nn::prepo::PlayReport" nn-prepo-play-report 0 :key :sdk :lo #x000000 :hi #x0F0000 :size #x38
+  :fields ((buffer :addr #x20) (capacity :u64 #x28) (used :u64 #x30)))
+(defhook-struct "nn::prepo::PlayReport" nn-prepo-play-report 1 :key :sdk :lo #x0F0000 :hi #xFFFFFFFF :size #x40
+  :fields ((buffer :addr #x28) (capacity :u64 #x30) (used :u64 #x38)))
+(defhook-struct "nn::prepo::AsyncContext" nn-prepo-async-context 0 :key :sdk :lo #x0F0000 :hi #xFFFFFFFF :size #x10
+  :fields ((object :addr #x0) (result :u32 #x8)))

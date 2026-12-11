@@ -380,6 +380,8 @@ set(XSPE_LISP)
 include(${PROJECT_SOURCE_DIR}/src/sys/horizon/nn/files.cmake)
 xspe_eval_test(horizon_nn_s2_nx ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${XSPE_LISP} ${hz_t}/nns2.lisp)
+xspe_eval_test(horizon_nn_batch ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${XSPE_LISP} ${hz_t}/nnbatch.lisp)
 set(XSPE_LISP ${XSPE_LISP_SAVED})
 # nvdrv (src/sys/horizon/service/nvdrv.lisp, nvmem.lisp) through sm, with the cases and values of ScarletNX's
 # nvdrv_service.c, and a pushbuffer that a GPU channel of src/isa/sm53 runs

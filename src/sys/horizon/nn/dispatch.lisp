@@ -436,6 +436,7 @@
   (pl-nn-reset)
   (gs-reset)
   (codec-reset)
+  (prepo-reset)                                                         ; play report rate-limit rings empty
   (dotimes (m *mod-count*)
     (setf (aref *hook-mod-sdk* m) (module-version m 1) (aref *hook-mod-movie* m) (module-version m 3))
     (let ((base (aref *mod-base* m)))

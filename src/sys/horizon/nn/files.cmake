@@ -15,7 +15,12 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/libc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/libcstr.lisp
     ${CMAKE_CURRENT_LIST_DIR}/libcnum.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/libcwide.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pl.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ngc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/pctl.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nsd.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/prepo.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audio.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/diag.lisp

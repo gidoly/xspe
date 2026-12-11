@@ -101,16 +101,29 @@
 
 ;;; ---- numbers from text ----------------------------------------------------------------------------------------
 
+(defun scan-char (p step)
+  "one character byte at P (STEP 1 char, STEP 4 UTF-32 wchar clamped below 255)"
+  (declare (type (unsigned-byte 64) p) (type (unsigned-byte 32) step))
+  (if (= step 1)
+      (wr8 p)
+      (let ((w (wr32 p)))
+        (declare (type (unsigned-byte 32) w))
+        (wrap 8 (if (< w 256) w 255)))))
+
 (defun space-byte-p (c)
   (declare (type (unsigned-byte 8) c))
   (or (= c 32) (and (>= c 9) (<= c 13))))
 
-(defun skip-space (s)
-  (declare (type (unsigned-byte 64) s))
+(defun skip-space-step (s step)
+  (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) step))
   (let ((p s))
     (declare (type (unsigned-byte 64) p))
-    (loop while (space-byte-p (wr8 p)) do (setq p (+ p 1)))
+    (loop while (space-byte-p (scan-char p step)) do (setq p (+ p step)))
     p))
+
+(defun skip-space (s)
+  (declare (type (unsigned-byte 64) s))
+  (skip-space-step s 1))
 
 (defun digit-value (c)
   "the value of the byte C as a digit of a base up to 36, 99 for none"
@@ -143,29 +156,28 @@
   :family libc-str :ret :i64 :args ((s :addr))
   (num-ato s 64))
 
-(defun num-scan (s base sgn)
-  "strtol's (SGN 1) or strtoul's (SGN 0) value of the string S in BASE, as
-   64 bits, its end in *NUM-END*; *NUM-BAD* 1 when it is out of range or
-   the base is bad (errno's cases)"
-  (declare (type (unsigned-byte 64) s) (type (signed-byte 32) base) (type (unsigned-byte 32) sgn))
+(defun num-scan-step (s base sgn step)
+  "strtol/wcstol (SGN 1) or strtoul/wcstoul (SGN 0) of S in BASE with char stride STEP"
+  (declare (type (unsigned-byte 64) s) (type (signed-byte 32) base) (type (unsigned-byte 32) sgn step))
   (setq *num-bad* 0 *num-end* s)
   (if (or (< base 0) (= base 1) (> base 36))
       (progn (setq *num-bad* 1) 0)
-      (let ((p (skip-space s)) (neg 0) (b (wrap 32 base)) (y 0) (any 0) (over 0))
+      (let ((p (skip-space-step s step)) (neg 0) (b (wrap 32 base)) (y 0) (any 0) (over 0))
         (declare (type (unsigned-byte 64) p y) (type (unsigned-byte 32) neg b any over))
-        (cond ((= (wr8 p) 45) (setq neg 1 p (+ p 1)))
-              ((= (wr8 p) 43) (setq p (+ p 1))))
-        (when (and (or (= b 0) (= b 16)) (= (wr8 p) 48) (= (logior (wr8 (+ p 1)) 32) 120)
-                   (< (digit-value (wr8 (+ p 2))) 16))
-          (setq b 16 p (+ p 2)))
-        (when (= b 0) (setq b (if (= (wr8 p) 48) 8 10)))
-        (loop while (< (digit-value (wr8 p)) b)
-              do (let ((d (digit-value (wr8 p))))
+        (cond ((= (scan-char p step) 45) (setq neg 1 p (+ p step)))
+              ((= (scan-char p step) 43) (setq p (+ p step))))
+        (when (and (or (= b 0) (= b 16)) (= (scan-char p step) 48)
+                   (= (logior (scan-char (+ p step) step) 32) 120)
+                   (< (digit-value (scan-char (+ p (* step 2)) step)) 16))
+          (setq b 16 p (+ p (* step 2))))
+        (when (= b 0) (setq b (if (= (scan-char p step) 48) 8 10)))
+        (loop while (< (digit-value (scan-char p step)) b)
+              do (let ((d (digit-value (scan-char p step))))
                    (declare (type (unsigned-byte 32) d))
                    (if (> y (floor (- #xFFFFFFFFFFFFFFFF d) b))
                        (setq over 1)
                        (setq y (+ (* y b) d)))
-                   (setq any 1 p (+ p 1))))
+                   (setq any 1 p (+ p step))))
         (when (= any 1) (setq *num-end* p))
         (when (or (= over 1)
                   (and (= sgn 1) (= neg 0) (> y #x7FFFFFFFFFFFFFFF))
@@ -173,14 +185,25 @@
           (setq *num-bad* 1))
         (if (= neg 1) (wrap 64 (- 0 y)) y))))
 
+(defun num-scan (s base sgn)
+  "strtol's (SGN 1) or strtoul's (SGN 0) value of the string S in BASE, as
+   64 bits, its end in *NUM-END*; *NUM-BAD* 1 when it is out of range or
+   the base is bad (errno's cases)"
+  (declare (type (unsigned-byte 64) s) (type (signed-byte 32) base) (type (unsigned-byte 32) sgn))
+  (num-scan-step s base sgn 1))
+
 ;; the value, its end at END (when not 0); errno's cases to the function's own code
-(defun num-strto (cpu s end base sgn)
-  (declare (type a64 cpu) (type (unsigned-byte 64) s end) (type (signed-byte 32) base) (type (unsigned-byte 32) sgn))
-  (let ((v (num-scan s base sgn)))
+(defun num-strto-step (cpu s end base sgn step)
+  (declare (type a64 cpu) (type (unsigned-byte 64) s end) (type (signed-byte 32) base) (type (unsigned-byte 32) sgn step))
+  (let ((v (num-scan-step s base sgn step)))
     (declare (type (unsigned-byte 64) v))
     (if (= *num-bad* 1)
         (progn (hook-original cpu) 0)
         (progn (when (/= end 0) (ww64 end *num-end*)) v))))
+
+(defun num-strto (cpu s end base sgn)
+  (declare (type a64 cpu) (type (unsigned-byte 64) s end) (type (signed-byte 32) base) (type (unsigned-byte 32) sgn))
+  (num-strto-step cpu s end base sgn 1))
 
 (defhook libc-strtol "strtol"
   :family libc-str :ret :i64 :args ((s :addr) (end :addr) (base :i32))
