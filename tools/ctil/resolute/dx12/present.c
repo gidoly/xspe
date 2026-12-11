@@ -93,6 +93,8 @@ static struct {
 	uint32_t smp_tbl_count[DX12P_IN_FLIGHT];
 	uint32_t smp_tbl_keys[DX12P_IN_FLIGHT][DX12P_SMP_TABLES_PER_SLOT][20];
 	int heaps_bound;
+	uint32_t srv_root_slot;
+	uint32_t smp_root_slot;
 	void *shaders[DX12P_MAX_SHADERS];
 	uint32_t nshaders;
 	ID3D12RootSignature *root_sig;
@@ -482,6 +484,8 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 	memset(&P, 0, sizeof P);
 	P.width = width;
 	P.height = height;
+	P.srv_root_slot = 2u;
+	P.smp_root_slot = 3u;
 
 	if (CTIL_N(dx12_enable_debug_layer)() != 0)
 		return -1;
@@ -1253,6 +1257,12 @@ void CTIL_N(host_dx12p_sampler_free)(uint32_t smp_id)
 		P.smp_def_used[smp_id - 1u] = 0;
 }
 
+void CTIL_N(host_dx12p_texture_slots)(uint32_t srv_slot, uint32_t smp_slot)
+{
+	P.srv_root_slot = srv_slot;
+	P.smp_root_slot = smp_slot;
+}
+
 void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, const uint32_t *smp_ids)
 {
 	uint32_t eff_srv[20], eff_smp[20], u, s, tbl_idx;
@@ -1330,8 +1340,8 @@ void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, co
 	smp_base = DX12P_MAX_PERSIST_SAMPLERS + s * 896u + tbl_idx * 20u;
 	smp_gpu = heap_gpu_at(P.sampler_heap, P.sampler_inc, smp_base);
 
-	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, 2, srv_gpu);
-	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, 3, smp_gpu);
+	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, P.srv_root_slot, srv_gpu);
+	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, P.smp_root_slot, smp_gpu);
 }
 
 uint64_t CTIL_N(host_dx12p_shader_make)(const uint8_t *bytes, uint32_t len)

@@ -1,1 +1,1 @@
-show=1 errs=0 drawn=2 unshaded=0 left=#xFF0000FF bg=#x000000FF right=#x00FF00FF
+show=1 errs=0 drawn=7 unshaded=0 left=#xFF0000FF bg=#x000000FF right=#x00FF00FF scis=#xFF0000FF tex=#xC08040FF bltex=#x40E020FF blend_ok=1

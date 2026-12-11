@@ -57,6 +57,7 @@
     (destructuring-bind (op kind nargs) key
       (declare (ignore nargs))
       (or (eq kind :f32)
+          (and (consp op) (eq (car op) :tex) (not (eq (second op) :query)))
           (and (stringp op)
                (or (and (> (length op) 1) (char-equal (char op 0) #\f))
                    (member op '("sqrt" "rsqrt" "exp" "log" "sin" "cos" "isnan" "isinf"
@@ -66,7 +67,12 @@
   (defun dxilxl-leaf-form (name x kind arrays)
     "Form producing SSA value reference for matcher leaf X of KIND."
     (flet ((s (suffix) (gpuxl-sym name suffix)))
-      (cond ((eq kind :handle) `(,(s "FAIL") x ,+dxilxl-why-texture+))
+      (cond ((eq kind :handle)
+             (cond ((and (consp x) (eq (car x) :rf) (gpuxl-io-file-p (second x) :handles))
+                    `(,(s "HANDLE-UNIT") x (wrap 32 ,(third x))))
+                   ((and (consp x) (eq (car x) :reg))
+                    `(,(s "HANDLE-REG-UNIT") x (wrap 32 ,(second x))))
+                   (t `(,(s "FAIL") x ,+dxilxl-why-texture+))))
             ((and (eq kind :f32) (integerp x))
              `(progn (setf (,(s "FLOATS") x) 1)
                      (,(s "CONST-F32") x ,(ldb (byte 32 0) x))))
@@ -108,7 +114,10 @@
         ((and (consp op) (eq (car op) :array))
          `(,(gpuxl-sym name "FAIL") x ,+dxilxl-why-range+))
         ((and (consp op) (eq (car op) :tex))
-         `(,(gpuxl-sym name "FAIL") x ,+dxilxl-why-texture+))
+         (destructuring-bind (what dim mode flags k) (cdr op)
+           `(,(gpuxl-sym name "TEX") x ,(ecase what (:sample 0) (:fetch 1) (:gather 2) (:query 3))
+             ,dim ,mode ,flags ,k
+             ,@(subseq '(a b c d e f) 0 nargs) ,@(make-list (- 6 nargs) :initial-element 0))))
         (t
          (let* ((inst (isa.dxil:dxil-find-inst op))
                 (ikind (isa.dxil::dxili-kind inst))
@@ -153,7 +162,7 @@
           :bind (lambda (name) `((m (,(gpuxl-sym name "M") x))))
           :declare '((type isa.dxil:dxil-module m))
           :bound '(m)
-          :begin (lambda (name) (declare (ignore name)) nil)))
+          :begin (lambda (name) `((setf (,(gpuxl-sym name "TEX-ID") x) 0)))))
 
   (defun dxilxl-array-cost (decl)
     (declare (ignore decl))
@@ -241,7 +250,7 @@
            nil))))
 
   (defmacro define-dxil-translator (name &key isa (host :dxil-gpu) hosts names decode guard skip arrays io
-                                              (code-words 4096) (uniform-range 8256) (combine 1))
+                                              track-handle (code-words 4096) (uniform-range 8256) (combine 1))
     "Define a static-Lisp run-time translator NAME from guest ISA onto DXIL bitcode."
     (let* ((combine (if (and combine (symbolp combine)) (symbol-value combine) combine))
            (entries (dxilxl-entries (or hosts (list host))))
@@ -363,6 +372,29 @@
                   :type (simple-array (unsigned-byte 32) (,(max out-count 1))))
                  (out-used (make-array ,(max out-count 1) :element-type '(unsigned-byte 8) :initial-element 0)
                   :type (simple-array (unsigned-byte 8) (,(max out-count 1))))
+                 ;; Texture unit state (t0..t19 / s0..s19)
+                 (unit-base 0 :type u8) (unit-count 20 :type u8) (tex-used 0 :type u32)
+                 (tex-word (make-array 20 :element-type '(unsigned-byte 32) :initial-element #xFFFFFFFF)
+                  :type (simple-array (unsigned-byte 32) (20)))
+                 (tex-bindless (make-array 20 :element-type '(unsigned-byte 64) :initial-element 0)
+                  :type (simple-array (unsigned-byte 64) (20)))
+                 (tex-dim (make-array 20 :element-type '(unsigned-byte 8) :initial-element 0)
+                  :type (simple-array (unsigned-byte 8) (20)))
+                 (tex-flags (make-array 20 :element-type '(unsigned-byte 8) :initial-element 0)
+                  :type (simple-array (unsigned-byte 8) (20)))
+                 (tex-has-dim (make-array 20 :element-type '(unsigned-byte 8) :initial-element 0)
+                  :type (simple-array (unsigned-byte 8) (20)))
+                 (tex-need-smp (make-array 20 :element-type '(unsigned-byte 8) :initial-element 0)
+                  :type (simple-array (unsigned-byte 8) (20)))
+                 (tex-need-cmp (make-array 20 :element-type '(unsigned-byte 8) :initial-element 0)
+                  :type (simple-array (unsigned-byte 8) (20)))
+                 (srv-handles (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0)
+                  :type (simple-array (unsigned-byte 32) (20)))
+                 (smp-handles (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0)
+                  :type (simple-array (unsigned-byte 32) (20)))
+                 (tex-key (make-array 11 :element-type '(unsigned-byte 32) :initial-element 0)
+                  :type (simple-array (unsigned-byte 32) (11)))
+                 (tex-id 0 :type u32)
                  ;; Multi-part state
                  (parts 1 :type u8) (cur-part 0 :type u8)
                  (part-entry (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -539,6 +571,162 @@
                                                        #x40000000))))))))
                    (otherwise (,(s "FAIL") x ,+dxilxl-why-range+))))
 
+               (defun ,(s "HANDLE-UNIT") (x i)
+                 "Allocate or look up DXIL texture unit slot for handle file word I -> unit + 1 (0 on overflow)."
+                 (declare (type ,(s "XL") x) (type u32 i))
+                 (let ((n (min (,(s "UNIT-COUNT") x) 20)))
+                   (dotimes (k n)
+                     (when (= (aref (,(s "TEX-WORD") x) k) i)
+                       (return-from ,(s "HANDLE-UNIT") (logior (+ (,(s "UNIT-BASE") x) k 1) #x40000000)))
+                     (when (= (aref (,(s "TEX-WORD") x) k) #xFFFFFFFF)
+                       (setf (aref (,(s "TEX-WORD") x) k) i
+                             (aref (,(s "TEX-BINDLESS") x) k) 0)
+                       (return-from ,(s "HANDLE-UNIT") (logior (+ (,(s "UNIT-BASE") x) k 1) #x40000000))))
+                   (,(s "FAIL") x ,+dxilxl-why-texture+)))
+
+               (defun ,(s "HANDLE-REG-UNIT") (x r)
+                 "Allocate or look up DXIL texture unit slot for bindless handle GPR R -> unit + 1 (0 on failure)."
+                 (declare (type ,(s "XL") x) (type u32 r) (ignorable r))
+                 ,(if track-handle
+                      `(let ((tag (,track-handle (,(s "CODE") x) (,(s "I-BLOCK") x) (,(s "B-START") x)
+                                                 (,(s "B-END") x) (,(s "I-TERM") x) (,(s "I-A") x)
+                                                 (,(s "EXITB") x) (,(s "PC") x) r)))
+                         (declare (type (unsigned-byte 64) tag))
+                         (when (= tag 0) (return-from ,(s "HANDLE-REG-UNIT") (,(s "FAIL") x ,+dxilxl-why-texture+)))
+                         (let ((n (min (,(s "UNIT-COUNT") x) 20)))
+                           (dotimes (k n)
+                             (when (and (= (aref (,(s "TEX-WORD") x) k) #xFFFFFFFE)
+                                        (= (aref (,(s "TEX-BINDLESS") x) k) tag))
+                               (return-from ,(s "HANDLE-REG-UNIT") (logior (+ (,(s "UNIT-BASE") x) k 1) #x40000000)))
+                             (when (= (aref (,(s "TEX-WORD") x) k) #xFFFFFFFF)
+                               (setf (aref (,(s "TEX-WORD") x) k) #xFFFFFFFE
+                                     (aref (,(s "TEX-BINDLESS") x) k) tag)
+                               (return-from ,(s "HANDLE-REG-UNIT") (logior (+ (,(s "UNIT-BASE") x) k 1) #x40000000))))
+                           (,(s "FAIL") x ,+dxilxl-why-texture+)))
+                      `(,(s "FAIL") x ,+dxilxl-why-texture+)))
+
+               (defun ,(s "TEX-NOTE") (x what dim mode flags u)
+                 "Record and validate Pass-1 resource requirements for texture op WHAT on 1-based unit U."
+                 (declare (type ,(s "XL") x) (type u32 what dim mode flags u))
+                 (when (or (= u 0) (> u 20))
+                   (return-from ,(s "TEX-NOTE") (,(s "FAIL") x ,+dxilxl-why-texture+)))
+                 (let ((slot (- u 1))
+                       (frag (= (,(s "STAGE") x) (gfx-code shade-stage fragment)))
+                       (f (,(s "IFACE") x)))
+                   (declare (type u32 slot) (type shade-iface f))
+                   (when (and (/= what 3) (logtest flags +shade-sample-array+))
+                     (return-from ,(s "TEX-NOTE") (,(s "FAIL") x ,+dxilxl-why-texture+)))
+                   (cond
+                     ((= what 0)
+                      (when (or (= mode (gfx-code shade-lod gradient))
+                                (and (not frag) (= mode (gfx-code shade-lod bias))))
+                        (return-from ,(s "TEX-NOTE") (,(s "FAIL") x ,+dxilxl-why-texture+))))
+                     ((= what 1)
+                      (when (= dim (gfx-code shade-dim dim-cube))
+                        (return-from ,(s "TEX-NOTE") (,(s "FAIL") x ,+dxilxl-why-texture+))))
+                     ((= what 2)
+                      (when (or (= dim (gfx-code shade-dim dim-1d)) (= dim (gfx-code shade-dim dim-3d)))
+                        (return-from ,(s "TEX-NOTE") (,(s "FAIL") x ,+dxilxl-why-texture+)))))
+                   (unless (= what 3)
+                     (when (= (aref (,(s "TEX-HAS-DIM") x) slot) 1)
+                       (when (or (/= (aref (,(s "TEX-DIM") x) slot) dim)
+                                 (/= (logand (aref (,(s "TEX-FLAGS") x) slot) +shade-sample-shadow+)
+                                     (logand flags +shade-sample-shadow+)))
+                         (return-from ,(s "TEX-NOTE") (,(s "FAIL") x ,+dxilxl-why-texture+))))
+                     (setf (aref (,(s "TEX-HAS-DIM") x) slot) 1
+                           (aref (,(s "TEX-DIM") x) slot) dim
+                           (aref (,(s "TEX-FLAGS") x) slot) flags
+                           (aref (sif-sampler-dim f) slot) dim
+                           (aref (sif-sampler-flags f) slot) flags))
+                   (when (or (= what 0) (= what 2))
+                     (setf (aref (,(s "TEX-NEED-SMP") x) slot) 1))
+                   (when (logtest flags +shade-sample-shadow+)
+                     (setf (aref (,(s "TEX-NEED-CMP") x) slot) 1))
+                   (setf (,(s "TEX-USED") x) (logior (,(s "TEX-USED") x) (ash 1 slot))))
+                 #x40000000)
+
+               (defun ,(s "TEX") (x what dim mode flags k u a b c d e)
+                 "Emit or reuse component K of DXIL texture operation WHAT on 1-based unit U -> SSA vref."
+                 (declare (type ,(s "XL") x) (type u32 what dim mode flags k u a b c d e))
+                 (when (or (= u 0) (> u 20))
+                   (return-from ,(s "TEX") (,(s "FAIL") x ,+dxilxl-why-texture+)))
+                 (let ((m (,(s "M") x))
+                       (key (,(s "TEX-KEY") x))
+                       (same 1)
+                       (slot (- u 1)))
+                   (declare (type isa.dxil:dxil-module m) (type u32 same slot))
+                   (unless (= (,(s "TEX-ID") x) 0)
+                     (when (or (/= (aref key 0) what) (/= (aref key 1) dim) (/= (aref key 2) mode)
+                               (/= (aref key 3) flags) (/= (aref key 4) u) (/= (aref key 5) a)
+                               (/= (aref key 6) b) (/= (aref key 7) c) (/= (aref key 8) d)
+                               (/= (aref key 9) e))
+                       (setq same 0)))
+                   (when (or (= (,(s "TEX-ID") x) 0) (= same 0))
+                     (let* ((srv (aref (,(s "SRV-HANDLES") x) slot))
+                            (smp (aref (,(s "SMP-HANDLES") x) slot))
+                            (frag (= (,(s "STAGE") x) (gfx-code shade-stage fragment)))
+                            (shadow (logtest flags +shade-sample-shadow+)))
+                       (declare (type u32 srv smp))
+                       (setf (aref key 0) what (aref key 1) dim (aref key 2) mode (aref key 3) flags
+                             (aref key 4) u (aref key 5) a (aref key 6) b (aref key 7) c
+                             (aref key 8) d (aref key 9) e
+                             (,(s "TEX-ID") x)
+                             (case what
+                               (0
+                                (let* ((kind (if (and (not frag) (= mode (gfx-code shade-lod implicit)))
+                                                 (gfx-code shade-lod explicit)
+                                                 mode))
+                                       (lod-v (if (= mode kind) e (isa.dxil:dxil-const-f32 m 0)))
+                                       (c0 a)
+                                       (c1 (if (= dim (gfx-code shade-dim dim-1d))
+                                               (isa.dxil:dxil-const-f32 m #x3F000000)
+                                               b))
+                                       (c2 (if (or (= dim (gfx-code shade-dim dim-3d))
+                                                   (= dim (gfx-code shade-dim dim-cube)))
+                                               c
+                                               (isa.dxil:dxil-const-undef m isa.dxil:+ty-f32+)))
+                                       (c3 (isa.dxil:dxil-const-undef m isa.dxil:+ty-f32+)))
+                                  (declare (type u8 kind) (type u32 lod-v c0 c1 c2 c3))
+                                  (if shadow
+                                      (if (= kind (gfx-code shade-lod implicit))
+                                          (isa.dxil:dxil-emit-sample-cmp m srv smp c0 c1 c2 c3 d)
+                                          (isa.dxil:dxil-emit-sample-cmplz m srv smp c0 c1 c2 c3 d))
+                                      (case kind
+                                        (0 (isa.dxil:dxil-emit-sample m srv smp c0 c1 c2 c3))
+                                        (1 (isa.dxil:dxil-emit-sample-bias m srv smp c0 c1 c2 c3 lod-v))
+                                        (t (isa.dxil:dxil-emit-sample-level m srv smp c0 c1 c2 c3 lod-v))))))
+                               (1
+                                (let ((c0 a)
+                                      (c1 (if (= dim (gfx-code shade-dim dim-1d)) (isa.dxil:dxil-const-i32 m 0) b))
+                                      (c2 (if (= dim (gfx-code shade-dim dim-3d)) c (isa.dxil:dxil-const-i32 m 0))))
+                                  (isa.dxil:dxil-emit-texture-load m srv d c0 c1 c2)))
+                               (2
+                                (let ((c0 a)
+                                      (c1 b)
+                                      (c2 (if (= dim (gfx-code shade-dim dim-cube))
+                                              c
+                                              (isa.dxil:dxil-const-undef m isa.dxil:+ty-f32+)))
+                                      (c3 (isa.dxil:dxil-const-undef m isa.dxil:+ty-f32+)))
+                                  (if shadow
+                                      (isa.dxil:dxil-emit-texture-gather-cmp m srv smp c0 c1 c2 c3 mode d)
+                                      (isa.dxil:dxil-emit-texture-gather m srv smp c0 c1 c2 c3 mode))))
+                               (otherwise
+                                (isa.dxil:dxil-emit-get-dimensions m srv a))))))
+                   (cond ((= what 3)
+                          (if (and (= k 2) (/= (aref (,(s "TEX-DIM") x) slot) (gfx-code shade-dim dim-3d)))
+                              (isa.dxil:dxil-const-i32 m 1)
+                              (isa.dxil:dxil-emit-extractval m isa.dxil:+ty-i32+ (,(s "TEX-ID") x) k)))
+                         ((and (= what 0) (logtest flags +shade-sample-shadow+))
+                          (if (= k 3)
+                              (isa.dxil:dxil-const-i32 m #x3F800000)
+                              (isa.dxil:dxil-emit-cast
+                               m isa.dxil::+cast-bitcast+ isa.dxil:+ty-i32+
+                               (isa.dxil:dxil-emit-extractval m isa.dxil:+ty-f32+ (,(s "TEX-ID") x) 0))))
+                         (t
+                          (isa.dxil:dxil-emit-cast
+                           m isa.dxil::+cast-bitcast+ isa.dxil:+ty-i32+
+                           (isa.dxil:dxil-emit-extractval m isa.dxil:+ty-f32+ (,(s "TEX-ID") x) k))))))
+
                (defun ,(s "STEP-OP") (x k a b c d e f)
                  (declare (type ,(s "XL") x) (type u32 k a b c d e f) (ignorable a b c d e f))
                  (let ((m (,(s "M") x)))
@@ -546,7 +734,14 @@
                    (when (= (,(s "DRY") x) 1)
                      (case k
                        ,@(loop for key in ops for i from 0
-                               when (dxilxl-float-op-p key)
+                               for op = (first key)
+                               when (and (consp op) (eq (car op) :tex))
+                                 collect `(,i (progn
+                                                ,@(when (not (eq (second op) :query))
+                                                    `((setf (,(s "FLOATS") x) 1)))
+                                                (,(s "TEX-NOTE") x ,(ecase (second op) (:sample 0) (:fetch 1) (:gather 2) (:query 3))
+                                                 ,(third op) ,(fourth op) ,(fifth op) (logand a #xBFFFFFFF))))
+                               when (and (not (and (consp op) (eq (car op) :tex))) (dxilxl-float-op-p key))
                                  collect `(,i (setf (,(s "FLOATS") x) 1) #x40000000))
                        (otherwise 0))
                      (return-from ,(s "STEP-OP") #x40000000))
@@ -702,14 +897,33 @@
                  (declare (type ,(s "XL") x))
                  (let* ((m (,(s "M") x))
                         (c0 (isa.dxil:dxil-const-i32 m 0))
-                        (cb-id 0))
-                   (declare (type isa.dxil:dxil-module m) (type u32 c0 cb-id))
+                        (cb-id 0)
+                        (srv-id 0)
+                        (smp-id 0))
+                   (declare (type isa.dxil:dxil-module m) (type u32 c0 cb-id srv-id smp-id))
                    (dotimes (b 48)
                      (when (logbitp b (,(s "BANK-MASK") x))
                        (isa.dxil:dxil-add-res m isa.dxil:+dxil-res-cbv+ cb-id b 0 ,range)
                        (setf (aref (,(s "BANKS") x) b)
                              (isa.dxil:dxil-emit-create-handle m isa.dxil:+dxil-res-cbv+ cb-id b))
                        (setq cb-id (+ cb-id 1))))
+                   (dotimes (slot 20)
+                     (when (logbitp slot (,(s "TEX-USED") x))
+                       (let* ((dim (aref (,(s "TEX-DIM") x) slot))
+                              (shape (cond ((= dim (gfx-code shade-dim dim-3d)) isa.dxil:+dxil-shape-tex3d+)
+                                           ((= dim (gfx-code shade-dim dim-cube)) isa.dxil:+dxil-shape-texcube+)
+                                           (t isa.dxil:+dxil-shape-tex2d+))))
+                         (declare (type u8 dim shape))
+                         (isa.dxil:dxil-add-res m isa.dxil:+dxil-res-srv+ srv-id slot shape 0)
+                         (setf (aref (,(s "SRV-HANDLES") x) slot)
+                               (isa.dxil:dxil-emit-create-handle m isa.dxil:+dxil-res-srv+ srv-id slot))
+                         (setq srv-id (+ srv-id 1))
+                         (when (= (aref (,(s "TEX-NEED-SMP") x) slot) 1)
+                           (isa.dxil:dxil-add-res m isa.dxil:+dxil-res-smp+ smp-id slot 0
+                                                  (aref (,(s "TEX-NEED-CMP") x) slot))
+                           (setf (aref (,(s "SMP-HANDLES") x) slot)
+                                 (isa.dxil:dxil-emit-create-handle m isa.dxil:+dxil-res-smp+ smp-id slot))
+                           (setq smp-id (+ smp-id 1))))))
                    (dotimes (r ,gcount)
                      (when (= (aref (,(s "GPR-USED") x) r) 1)
                        (setf (aref (,(s "GPR") x) r) (isa.dxil:dxil-emit-alloca m isa.dxil:+ty-i32+))))
@@ -772,12 +986,23 @@
                    (setf (,(s "HARNESS") x) harness
                          (,(s "WHY") x) 0 (,(s "FAIL-PC") x) 0 (,(s "FAIL-OP") x) -1 (,(s "COUNT") x) 0
                          (,(s "FLOATS") x) 0 (,(s "RELAXED") x) 0 (,(s "BANK-MASK") x) 0
+                         (,(s "TEX-USED") x) 0 (,(s "TEX-ID") x) 0
                          (,(s "DYNAMIC") x) 0 (,(s "ANY-DYNAMIC") x) 0)
                    (dotimes (i ,gcount) (setf (aref (,(s "GPR") x) i) 0 (aref (,(s "GPR-USED") x) i) 0))
                    (dotimes (i ,(max uf-count 1)) (setf (aref (,(s "UFS") x) i) 0 (aref (,(s "UF-USED") x) i) 0))
                    (dotimes (i ,(max nslots 1)) (setf (aref (,(s "SLOTS") x) i) 0 (aref (,(s "SLOT-USED") x) i) 0))
                    (dotimes (i ,(max out-count 1)) (setf (aref (,(s "OUTS") x) i) 0 (aref (,(s "OUT-USED") x) i) 0))
                    (dotimes (i 64) (setf (aref (,(s "BANKS") x) i) 0))
+                   (dotimes (i 20)
+                     (setf (aref (,(s "TEX-WORD") x) i) #xFFFFFFFF
+                           (aref (,(s "TEX-BINDLESS") x) i) 0
+                           (aref (,(s "TEX-DIM") x) i) 0
+                           (aref (,(s "TEX-FLAGS") x) i) 0
+                           (aref (,(s "TEX-HAS-DIM") x) i) 0
+                           (aref (,(s "TEX-NEED-SMP") x) i) 0
+                           (aref (,(s "TEX-NEED-CMP") x) i) 0
+                           (aref (,(s "SRV-HANDLES") x) i) 0
+                           (aref (,(s "SMP-HANDLES") x) i) 0))
                    ;; Pass 1: discover control flow and record live allocas/CBVs/output flags
                    (setf (,(s "DRY") x) 1)
                    (,(s "WALK") x)

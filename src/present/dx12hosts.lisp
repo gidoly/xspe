@@ -140,6 +140,10 @@
   (dx12p-trace "sampler-free" smp-id)
   nil)
 
+(defhost host-dx12p-texture-slots ((srv-slot u32) (smp-slot u32)) nil
+  (dx12p-trace "texture-slots" srv-slot smp-slot)
+  nil)
+
 (defhost host-dx12p-bind-textures ((mask u32)
                                    (srv-ids (simple-array (unsigned-byte 32) (20)))
                                    (smp-ids (simple-array (unsigned-byte 32) (20))))

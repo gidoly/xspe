@@ -105,9 +105,14 @@
 (defconstant +ty-fn-sample-cmp+ 53) ; sampleBias / sampleCmp
 (defconstant +ty-fn-sample-grad+ 54) ; sampleGrad
 (defconstant +ty-fn-discard+    55) ; discard
-(defconstant +ty-gfx-ext-count+ 56)
+(defconstant +ty-dims+          56) ; dx.types.Dimensions = { i32, i32, i32, i32 }
+(defconstant +ty-fn-texload+    57) ; textureLoad
+(defconstant +ty-fn-getdims+    58) ; getDimensions
+(defconstant +ty-fn-gather+     59) ; textureGather
+(defconstant +ty-fn-gather-cmp+ 60) ; textureGatherCmp
+(defconstant +ty-gfx-ext-count+ 61)
 
-;; Intrinsic slot IDs (in dxm-fn-used bitmask, indices 0..26)
+;; Intrinsic slot IDs (in dxm-fn-used bitmask, indices 0..31)
 (defconstant +dfn-createhandle+    0)
 (defconstant +dfn-bufferload+      1)
 (defconstant +dfn-bufferstore+     2)
@@ -136,7 +141,11 @@
 (defconstant +dfn-sample-cmplz+    25)
 (defconstant +dfn-discard+         26)
 (defconstant +dfn-threadid+        27)
-(defconstant +dfn-count+           28)
+(defconstant +dfn-textureload+     28)
+(defconstant +dfn-getdims+         29)
+(defconstant +dfn-gather+          30)
+(defconstant +dfn-gather-cmp+      31)
+(defconstant +dfn-count+           32)
 
 ;; Buffered instruction kinds
 (defconstant +ins-binop+       1)
@@ -899,6 +908,45 @@
                      c-op srv smp c0 c1 c2 c3 c-off c-off c-off cmp
                      0 0 0 0 0 0 0)))
 
+(defun dxil-emit-texture-load (m srv mip c0 c1 c2)
+  (declare (type dxil-module m) (type (unsigned-byte 32) srv mip c0 c1 c2))
+  (setf (dxm-has-ext m) 1)
+  (dxil-mark-fn m +dfn-textureload+)
+  (let ((c-op (dxil-const-i32 m +dxop-textureload+))
+        (c-off (dxil-const-undef m +ty-i32+)))
+    (dxil-push-ins m +ins-call+ +dfn-textureload+ +ty-fn-texload+ 1 9
+                   c-op srv mip c0 c1 c2 c-off c-off c-off)))
+
+(defun dxil-emit-get-dimensions (m srv mip)
+  (declare (type dxil-module m) (type (unsigned-byte 32) srv mip))
+  (setf (dxm-has-ext m) 1)
+  (dxil-mark-fn m +dfn-getdims+)
+  (let ((c-op (dxil-const-i32 m +dxop-getdimensions+)))
+    (dxil-push-ins m +ins-call+ +dfn-getdims+ +ty-fn-getdims+ 1 3
+                   c-op srv mip 0 0 0 0 0 0)))
+
+(defun dxil-emit-texture-gather (m srv smp c0 c1 c2 c3 comp)
+  (declare (type dxil-module m) (type (unsigned-byte 32) srv smp c0 c1 c2 c3 comp))
+  (setf (dxm-has-ext m) 1)
+  (dxil-mark-fn m +dfn-gather+)
+  (let ((c-op (dxil-const-i32 m +dxop-texturegather+))
+        (c-off (dxil-const-undef m +ty-i32+))
+        (c-cmp (dxil-const-i32 m comp)))
+    (dxil-push-ins18 m +ins-call+ +dfn-gather+ +ty-fn-gather+ 1 10
+                     c-op srv smp c0 c1 c2 c3 c-off c-off c-cmp
+                     0 0 0 0 0 0 0 0)))
+
+(defun dxil-emit-texture-gather-cmp (m srv smp c0 c1 c2 c3 comp cmp)
+  (declare (type dxil-module m) (type (unsigned-byte 32) srv smp c0 c1 c2 c3 comp cmp))
+  (setf (dxm-has-ext m) 1)
+  (dxil-mark-fn m +dfn-gather-cmp+)
+  (let ((c-op (dxil-const-i32 m +dxop-texturegathercmp+))
+        (c-off (dxil-const-undef m +ty-i32+))
+        (c-cmp (dxil-const-i32 m comp)))
+    (dxil-push-ins18 m +ins-call+ +dfn-gather-cmp+ +ty-fn-gather-cmp+ 1 11
+                     c-op srv smp c0 c1 c2 c3 c-off c-off c-cmp cmp
+                     0 0 0 0 0 0 0)))
+
 (defun dxil-emit-discard (m cond-vref)
   (declare (type dxil-module m) (type (unsigned-byte 32) cond-vref))
   (setf (dxm-has-ext m) 1)
@@ -1065,7 +1113,30 @@
       (dotimes (i 3) (dxil-rec-op m +ty-i32+))
       (dotimes (i 7) (dxil-rec-op m +ty-f32+))
       ;; 55: discard : void (i32, i1)
-      (dxil-rec4 m +type-function+ 0 +ty-void+ +ty-i32+ +ty-i1+)))
+      (dxil-rec4 m +type-function+ 0 +ty-void+ +ty-i32+ +ty-i1+)
+      ;; 56: dx.types.Dimensions = { i32, i32, i32, i32 }
+      (dxil-rec-str m +type-struct-name+ "dx.types.Dimensions")
+      (dxil-rec5 m +type-struct-named+ 0 +ty-i32+ +ty-i32+ +ty-i32+ +ty-i32+)
+      ;; 57: textureLoad : ResRet.f32 (i32, handle, i32, i32, i32, i32, i32, i32, i32)
+      (dxil-rec-hdr m +type-function+ 11)
+      (dxil-rec-op m 0) (dxil-rec-op m +ty-resret-f32+)
+      (dxil-rec-op m +ty-i32+) (dxil-rec-op m +ty-handle+)
+      (dotimes (i 7) (dxil-rec-op m +ty-i32+))
+      ;; 58: getDimensions : Dimensions (i32, handle, i32)
+      (dxil-rec5 m +type-function+ 0 +ty-dims+ +ty-i32+ +ty-handle+ +ty-i32+)
+      ;; 59: textureGather (10 args)
+      (dxil-rec-hdr m +type-function+ 12)
+      (dxil-rec-op m 0) (dxil-rec-op m +ty-resret-f32+)
+      (dxil-rec-op m +ty-i32+) (dxil-rec-op m +ty-handle+) (dxil-rec-op m +ty-handle+)
+      (dotimes (i 4) (dxil-rec-op m +ty-f32+))
+      (dotimes (i 3) (dxil-rec-op m +ty-i32+))
+      ;; 60: textureGatherCmp (11 args)
+      (dxil-rec-hdr m +type-function+ 13)
+      (dxil-rec-op m 0) (dxil-rec-op m +ty-resret-f32+)
+      (dxil-rec-op m +ty-i32+) (dxil-rec-op m +ty-handle+) (dxil-rec-op m +ty-handle+)
+      (dotimes (i 4) (dxil-rec-op m +ty-f32+))
+      (dotimes (i 3) (dxil-rec-op m +ty-i32+))
+      (dxil-rec-op m +ty-f32+)))
     (dxil-exit-block m)))
 
 (defun dxil-emit-fn-decl (m fn-ty is-proto paramattr)
@@ -1092,6 +1163,10 @@
     (23 +ty-fn-sample-grad+) (24 +ty-fn-sample-cmp+) (25 +ty-fn-sample+)
     (26 +ty-fn-discard+)
     (27 +ty-fn-u1i+)
+    (28 +ty-fn-texload+)
+    (29 +ty-fn-getdims+)
+    (30 +ty-fn-gather+)
+    (31 +ty-fn-gather-cmp+)
     (t +ty-fn-u1i+)))
 
 (defun dxil-fn-attr-of (slot)
@@ -1100,7 +1175,9 @@
     ((or (= slot +dfn-createhandle+) (= slot +dfn-bufferload+)
          (= slot +dfn-cbuf-load+) (= slot +dfn-sample+) (= slot +dfn-sample-bias+)
          (= slot +dfn-sample-level+) (= slot +dfn-sample-grad+)
-         (= slot +dfn-sample-cmp+) (= slot +dfn-sample-cmplz+)) 2)
+         (= slot +dfn-sample-cmp+) (= slot +dfn-sample-cmplz+)
+         (= slot +dfn-textureload+) (= slot +dfn-getdims+)
+         (= slot +dfn-gather+) (= slot +dfn-gather-cmp+)) 2)
     ((or (= slot +dfn-bufferstore+) (= slot +dfn-atomic-bin+)
          (= slot +dfn-atomic-cas+) (= slot +dfn-barrier+)
          (= slot +dfn-storeoutput+) (= slot +dfn-discard+)) 3)
@@ -1136,7 +1213,11 @@
     (24 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.sampleCmp.f32"))
     (25 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.sampleCmpLevelZero.f32"))
     (26 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.discard"))
-    (27 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.threadId.i32")))
+    (27 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.threadId.i32"))
+    (28 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.textureLoad.f32"))
+    (29 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.getDimensions"))
+    (30 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.textureGather.f32"))
+    (31 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.textureGatherCmp.f32")))
   0)
 
 (defun dxil-resolve-vref (m vref cst-base)

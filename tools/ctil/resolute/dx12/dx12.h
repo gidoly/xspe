@@ -534,6 +534,7 @@ void CTIL_N(host_dx12p_srv_free)(uint32_t srv_id);
 uint64_t CTIL_N(host_dx12p_sampler_create)(const Dx12SamplerDesc *desc);
 uint32_t CTIL_N(host_dx12p_sampler_make)(uint64_t p_desc);
 void CTIL_N(host_dx12p_sampler_free)(uint32_t smp_id);
+void CTIL_N(host_dx12p_texture_slots)(uint32_t srv_slot, uint32_t smp_slot);
 void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, const uint32_t *smp_ids);
 uint64_t CTIL_N(host_dx12p_shader_make)(const uint8_t *bytes, uint32_t len);
 void CTIL_N(host_dx12p_shader_free)(uint64_t handle);

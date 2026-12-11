@@ -23,6 +23,8 @@
     #:dxil-add-res #:dxil-emit-create-handle #:dxil-emit-cbuf-load
     #:dxil-emit-sample #:dxil-emit-sample-bias #:dxil-emit-sample-level
     #:dxil-emit-sample-grad #:dxil-emit-sample-cmp #:dxil-emit-sample-cmplz
+    #:dxil-emit-texture-load #:dxil-emit-get-dimensions
+    #:dxil-emit-texture-gather #:dxil-emit-texture-gather-cmp
     #:dxil-emit-discard #:dxil-emit-derivx #:dxil-emit-derivy
     #:dxil-emit-load-input #:dxil-emit-load-input-i32 #:dxil-emit-store-output
     #:dxil-emit-alloca #:dxil-emit-load #:dxil-emit-store

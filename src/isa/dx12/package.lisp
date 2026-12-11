@@ -93,4 +93,4 @@
     #:dx12-emit-clear-rtv #:dx12-emit-clear-dsv #:dx12-emit-draw #:dx12-emit-draw-indexed
     #:dx12-emit-empty-root-signature #:dx12-emit-graphics-pipeline #:dx12-emit-state
     #:dx12-address-mode #:dx12-filter #:dx12-swizzle-component #:dx12-shader-component-mapping
-    #:dx12-emit-sampler #:dx12-emit-srv #:dx12/create-sampler))
+    #:dx12-fill-sampler-desc #:dx12-emit-sampler #:dx12-emit-srv #:dx12/create-sampler))

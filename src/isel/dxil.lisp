@@ -222,10 +222,12 @@
           tiles)))
 
   (defun dxil-scalar-tile-cost (op kind)
-    (let ((f (find-symbol "DXIL-OP-COST-UNITS" :isa.dxil)))
-      (if (and f (fboundp f))
-          (or (funcall f op (dxil-lane-type kind 1)) 1000000)
-          1)))
+    (if (consp op)
+        1
+        (let ((f (find-symbol "DXIL-OP-COST-UNITS" :isa.dxil)))
+          (if (and f (fboundp f))
+              (or (funcall f op (dxil-lane-type kind 1)) 1000000)
+              1))))
 
   (defun dxil-tile-cost (op kind)
     (let ((f (find-symbol "DXIL-OP-COST-UNITS" :isa.dxil)))
@@ -315,9 +317,41 @@
       (list :op "bitcast" :rkind :u32 :params params :okinds '(:f32) :body body :lanes 1)))
 
   (defvar *dxil-gpu-float-tiles* nil)
+  (defvar *dxil-gpu-tex-tiles* nil)
+
+  (defun dxil-gpu-tex-tiles ()
+    "DXIL texture sample/fetch/gather/query tiles over core's SHADE-TEX-* forms."
+    (or *dxil-gpu-tex-tiles*
+        (setq *dxil-gpu-tex-tiles*
+              (let ((out nil))
+                (dotimes (dim 4)
+                  (dolist (flags '(0 2 4 6))
+                    (dotimes (k 4)
+                      (dolist (lod-kind '(0 1 2))
+                        (push (list :op (list :tex :sample dim lod-kind flags k) :rkind :u32 :lanes 1
+                                    :params '(h x y z ref lod) :okinds '(:handle :f32 :f32 :f32 :f32 :f32)
+                                    :body `(shade-tex-sample ,k h ,dim ,lod-kind ,flags x y z ref lod))
+                              out))
+                      (when (member flags '(0 4))
+                        (push (list :op (list :tex :fetch dim 0 flags k) :rkind :u32 :lanes 1
+                                    :params '(h x y z lod) :okinds '(:handle :u32 :u32 :u32 :u32)
+                                    :body `(shade-tex-fetch ,k h ,dim ,flags x y z lod))
+                              out))
+                      (when (member flags '(0 2))
+                        (dotimes (comp 4)
+                          (push (list :op (list :tex :gather dim comp flags k) :rkind :u32 :lanes 1
+                                      :params '(h x y z ref) :okinds '(:handle :f32 :f32 :f32 :f32)
+                                      :body `(shade-tex-gather ,k h ,dim ,flags ,comp x y z ref))
+                                out))))))
+                (dotimes (k 4)
+                  (push (list :op (list :tex :query 0 0 0 k) :rkind :u32 :lanes 1
+                              :params '(h lod) :okinds '(:handle :u32)
+                              :body `(shade-tex-query ,k h lod))
+                        out))
+                (nreverse out)))))
 
   (defun dxil-gpu-float-tiles (fenv)
-    "Scalar DXIL float tiles plus FMA, guarded fptoui/fptosi, uitofp/sitofp and bitcast."
+    "Scalar DXIL float tiles plus FMA, guarded fptoui/fptosi, uitofp/sitofp, bitcast, and textures."
     (or (cdr (assoc fenv *dxil-gpu-float-tiles* :test #'equal))
         (let ((tiles (append
                       (dxil-scalar-float-tiles fenv)
@@ -328,7 +362,8 @@
                                (dxil-tile "fptosi" :u32 '(:f32) :fenv fenv :lanes 1 :guarded t)
                                (dxil-tile "uitofp" :f32 '(:u32) :lanes 1)
                                (dxil-tile "sitofp" :f32 '(:u32) :lanes 1)
-                               (dxil-gpu-bitcast-tile))))))
+                               (dxil-gpu-bitcast-tile)))
+                      (dxil-gpu-tex-tiles))))
           (push (cons fenv tiles) *dxil-gpu-float-tiles*)
           tiles)))
 

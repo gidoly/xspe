@@ -66,18 +66,18 @@
           (ash (dx12-swizzle-component sa 3) 9)
           (ash 1 12)))
 
-(defun dx12-emit-sampler (a device g i cpu-handle)
-  "allocate a Dx12SamplerDesc from core:gfx sampler I and call host_dx12_create_sampler"
-  (let* ((desc (dx12-alloc a "Dx12SamplerDesc"))
-         (cmp-en (gfx-ref g sampler i compare-enable))
+(defun dx12-fill-sampler-desc (a desc g i &optional (force-cmp 0))
+  "populate Dx12SamplerDesc at arena address DESC from core:gfx sampler I"
+  (let* ((cmp-en (if (/= force-cmp 0) 1 (gfx-ref g sampler i compare-enable)))
          (aniso (gfx-ref g sampler i anisotropy))
          (flt (dx12-filter (gfx-ref g sampler i min-filter)
                            (gfx-ref g sampler i mag-filter)
                            (gfx-ref g sampler i mipmap-mode)
                            aniso cmp-en))
-         (cmp (if (zerop cmp-en)
-                  (dx12-value "D3D12_COMPARISON_FUNC_NEVER")
-                  (gfx->dx12 compare-op (gfx-ref g sampler i compare))))
+         (cmp-src (gfx-ref g sampler i compare))
+         (cmp (cond ((zerop cmp-en) (dx12-value "D3D12_COMPARISON_FUNC_NEVER"))
+                    ((/= (gfx-ref g sampler i compare-enable) 0) (gfx->dx12 compare-op cmp-src))
+                    (t (dx12-value "D3D12_COMPARISON_FUNC_LESS_EQUAL"))))
          (max-aniso (if (> aniso 1.0) (min 16 (max 1 (truncate aniso))) 1))
          (max-lod (if (= (gfx-ref g sampler i mipmap-mode) (gfx-code mipmap-mode none))
                       0.0
@@ -96,6 +96,12 @@
               :border-color[3] (gfx-ref g sampler i border-a)
               :min-lod (gfx-ref g sampler i min-lod)
               :max-lod max-lod)
+    desc))
+
+(defun dx12-emit-sampler (a device g i cpu-handle)
+  "allocate a Dx12SamplerDesc from core:gfx sampler I and call host_dx12_create_sampler"
+  (let ((desc (dx12-alloc a "Dx12SamplerDesc")))
+    (dx12-fill-sampler-desc a desc g i 0)
     (host-dx12-create-sampler device desc cpu-handle)
     desc))
 

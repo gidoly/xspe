@@ -51,10 +51,11 @@
   :hosts (:dxil-float-flush :dxil-float)
   :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
   :combine isa.sm53::*sm53-modifier-sets*
-  :io (:in isa.sm53::ain :out isa.sm53::aout)
+  :io (:in isa.sm53::ain :out isa.sm53::aout :handles isa.sm53::th)
   :arrays ((isa.sm53::*sm53-cb* :bank-words 16384))
   :names (isa.sm53::exit isa.sm53::mov32i isa.sm53::mov-c isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fmul-r
-          isa.sm53::lop32i isa.sm53::ald isa.sm53::ast isa.sm53::ipa isa.sm53::kil))
+          isa.sm53::lop32i isa.sm53::ald isa.sm53::ast isa.sm53::ipa isa.sm53::kil
+          isa.sm53::texs isa.sm53::tlds isa.sm53::txq isa.sm53::tld4s))
 
 (defun dx-u32-le (buf off)
   (logior (aref buf off) (ash (aref buf (+ off 1)) 8)
@@ -210,7 +211,43 @@
       (let ((len (sm53dio-translate xio n 0 0)))
         (when (= len 0) (error "ps-stage: failed why=~D" (sm53dio-why xio)))
         (dx-check-container "ps-stage" (sm53dio-words xio) len)
-        (format t "ps-stage: ok (~D bytes)~%" len))))
+        (format t "ps-stage: ok (~D bytes)~%" len)))
+
+    ;; PS texture emission: texs (2D sample, 2D depth compare), tlds (textureLoad), txq (getDimensions), tld4s (gather)
+    (setf (sm53dio-unit-base xio) 0 (sm53dio-unit-count xio) 16)
+    (dolist (tc '(("ps-texs-2d"
+                   ((ipa :rd 0 :ra 255 :attr #x80 :mode 0 :pred-d 7)
+                    (ipa :rd 1 :ra 255 :attr #x84 :mode 0 :pred-d 7)
+                    (texs :rd 0 :ra 0 :rb 1 :rd2 2 :offset 0 :swz 4 :ttype 1 :fp32 1)
+                    (exit)))
+                  ("ps-texs-dc"
+                   ((ipa :rd 0 :ra 255 :attr #x80 :mode 0 :pred-d 7)
+                    (ipa :rd 1 :ra 255 :attr #x84 :mode 0 :pred-d 7)
+                    (ipa :rd 4 :ra 255 :attr #x88 :mode 0 :pred-d 7)
+                    (texs :rd 0 :ra 0 :rb 4 :rd2 2 :offset 0 :swz 4 :ttype 4 :fp32 1)
+                    (exit)))
+                  ("ps-tlds"
+                   ((mov32i :rd 4 :imm32 1)
+                    (mov32i :rd 5 :imm32 2)
+                    (tlds :rd 0 :ra 4 :rb 5 :rd2 2 :offset 0 :swz 4 :ttype 2 :fp32 1)
+                    (exit)))
+                  ("ps-txq"
+                   ((mov32i :rd 4 :imm32 0)
+                    (txq :rd 0 :ra 4 :offset 0 :query 1 :mask #xF)
+                    (exit)))
+                  ("ps-tld4s"
+                   ((ipa :rd 0 :ra 255 :attr #x80 :mode 0 :pred-d 7)
+                    (ipa :rd 1 :ra 255 :attr #x84 :mode 0 :pred-d 7)
+                    (tld4s :rd 0 :ra 0 :rb 1 :rd2 2 :offset 0 :swz 4 :comp 0 :dc 0 :f16 0)
+                    (exit)))))
+      (let* ((tname (first tc))
+             (words (dx-prog (second tc)))
+             (n (length words)))
+        (dotimes (i n) (setf (aref (sm53dio-code xio) i) (aref words i)))
+        (let ((len (sm53dio-translate xio n 0 0)))
+          (when (= len 0) (error "~A: failed why=~D" tname (sm53dio-why xio)))
+          (dx-check-container tname (sm53dio-words xio) len)
+          (format t "~A: ok (~D bytes, tex-used ~X)~%" tname len (sm53dio-tex-used xio))))))
 
   ;; 4. Expected refusal checks (word 0 is SM53 scheduling word; word 1 = 0 is invalid encoding)
   (setf (aref (sm53dxl-code xl) 0) 0 (aref (sm53dxl-code xl) 1) 0)
