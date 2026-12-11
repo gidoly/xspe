@@ -6,6 +6,29 @@
 
 (in-package :sys.horizon.service)
 
+(defipc-interface "nn::appletdraw::sfif::IAppletRoot" :services ("adraw:a") :fallback "stub_ok") ; ounceOnly
+(defipc-interface "nn::appletdraw::sfif::IAppletSession" :fallback "stub_ok")
+(defipc-interface "nn::appletdraw::sfif::IResourceSession" :fallback "stub_ok")
+
+(defipc-command "nn::appletdraw::sfif::IAppletRoot" 1 "OpenResourceSession"
+  :args ((pid pid))
+  :out-objects ((out-obj0 "nn::appletdraw::sfif::IResourceSession"))
+  :unserved t :firmware "0.0.0+" :layout "ns2/23.0.1")
+
+(defipc-command "nn::appletdraw::sfif::IAppletRoot" 2 "OpenAppletSession"
+  :args ((pid pid))
+  :out-objects ((out-obj0 "nn::appletdraw::sfif::IAppletSession"))
+  :unserved t :firmware "0.0.0+" :layout "ns2/23.0.1")
+
+(defipc-command "nn::appletdraw::sfif::IAppletSession" 1 "Ping"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  :unserved t :firmware "0.0.0+" :layout "ns2/23.0.1")
+
+(defipc-command "nn::appletdraw::sfif::IAppletSession" 2 "GetEvent"
+  :out-handles ((out-handle0 copy))
+  :unserved t :firmware "0.0.0+" :layout "ns2/23.0.1")
+
 (defipc-command "nn::appletdraw::sfif::IAppletSession" 3 "Cmd3"
   :handles ((handle0 copy))
   :unserved t :firmware "20.1.1+" :layout "ns2/23.0.1")
@@ -80,6 +103,11 @@
 
 (defipc-command "nn::appletdraw::sfif::IAppletSession" 8004 "Cmd8004"
   :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x8 8)))
+  :unserved t :firmware "0.0.0+" :layout "ns2/23.0.1")
+
+(defipc-command "nn::appletdraw::sfif::IResourceSession" 1 "Ping"
+  :args ((in-raw (bytes #x8 8)))
   :outs ((out-raw (bytes #x8 8)))
   :unserved t :firmware "0.0.0+" :layout "ns2/23.0.1")
 

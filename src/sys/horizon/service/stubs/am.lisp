@@ -17,6 +17,7 @@
 (defipc-interface "nn::am::service::IApplicationProxyServiceForNxCompat" :fallback "stub_ok") ; ounceOnly
 (defipc-interface "nn::am::service::ICradleFirmwareUpdater" :fallback "stub_ok")
 (defipc-interface "nn::am::service::IGlobalStateController" :fallback "stub_ok")
+(defipc-interface "nn::am::service::IGpuErrorHandler" :fallback "stub_ok")
 (defipc-interface "nn::am::service::IHomeMenuFunctions" :fallback "stub_ok")
 (defipc-interface "nn::am::service::ILibraryAppletProxy" :fallback "stub_ok")
 (defipc-interface "nn::am::service::ILibraryAppletSelfAccessor" :fallback "stub_ok")
@@ -443,8 +444,40 @@
   :outs ((out-raw (bytes #x2 2)))
   :unserved t :firmware "2.0.0+" :layout "ns1/23.0.1")
 
+(defipc-command "nn::am::service::IApplicationFunctions" 29 "GetCacheStorageMax"
+  :outs ((out-raw (bytes #x10 8)))
+  :unserved t :firmware "11.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::IApplicationFunctions" 30 "BeginBlockingHomeButtonShortAndLongPressed"
+  :args ((in-raw (bytes #x8 8)))
+  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::IApplicationFunctions" 31 "EndBlockingHomeButtonShortAndLongPressed"
+  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::IApplicationFunctions" 36 "GetLimitedApplicationLicense"
+  :outs ((out-raw (bytes #x1 1)))
+  :unserved t :firmware "14.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::IApplicationFunctions" 65 "IsGamePlayRecordingSupported"
+  :outs ((out-raw (bytes #x1 1)))
+  :unserved t :firmware "3.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::IApplicationFunctions" 70 "RequestToShutdown"
+  :unserved t :firmware "3.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::IApplicationFunctions" 71 "RequestToReboot"
+  :unserved t :firmware "3.0.0+" :layout "ns1/23.0.1")
+
 (defipc-command "nn::am::service::IApplicationFunctions" 72 "RequestToSleep"
   :unserved t :firmware "10.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::IApplicationFunctions" 80 "ExitAndRequestToShowThanksMessage"
+  :unserved t :firmware "4.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::IApplicationFunctions" 102 "SetApplicationCopyrightVisibility"
+  :args ((in-raw (bytes #x1 1)))
+  :unserved t :firmware "5.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::am::service::IApplicationFunctions" 112 "Cmd112"
   :buffers ((buf0 #x6) (buf1 #x5))
@@ -457,6 +490,10 @@
   :outs ((out-raw (bytes #x4 4)))
   :unserved t :firmware "20.0.0+" :layout "ns1/23.0.1")
 
+(defipc-command "nn::am::service::IApplicationFunctions" 131 "SetDelayTimeToAbortOnGpuError"
+  :args ((in-raw (bytes #x8 8)))
+  :unserved t :firmware "11.0.0+" :layout "ns1/23.0.1")
+
 (defipc-command "nn::am::service::IApplicationFunctions" 180 "GetLaunchRequiredVersion"
   :args ((pid pid) (in-raw (bytes #x8 8)))
   :outs ((out-raw (bytes #x40 8)))
@@ -468,6 +505,10 @@
 
 (defipc-command "nn::am::service::IApplicationFunctions" 190 "SendServerMaintenanceOverlayNotification"
   :args ((in-raw (bytes #x10 8)))
+  :unserved t :firmware "11.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::IApplicationFunctions" 200 "GetLastApplicationExitReason"
+  :outs ((out-raw (bytes #x4 4)))
   :unserved t :firmware "11.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::am::service::IApplicationFunctions" 220 "SetAudioOutputPolicy"
@@ -523,9 +564,27 @@
   :args ((in-raw (bytes #x10 8)))
   :unserved t :firmware "20.0.0+" :layout "ns1/23.0.1")
 
+(defipc-command "nn::am::service::ICommonStateGetter" 3 "AllowToEnterSleep"
+  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ICommonStateGetter" 4 "DisallowToEnterSleep"
+  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ICommonStateGetter" 7 "GetCradleStatus"
+  :outs ((out-raw (bytes #x1 1)))
+  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ICommonStateGetter" 14 "GetWakeupCount"
+  :outs ((out-raw (bytes #x8 8)))
+  :unserved t :firmware "11.0.0+" :layout "ns1/23.0.1")
+
 (defipc-command "nn::am::service::ICommonStateGetter" 15 "Cmd15"
   :out-handles ((out-handle0 copy))
   :unserved t :firmware "19.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ICommonStateGetter" 20 "PushToGeneralChannel"
+  :objects ((obj0 "xspe::stub::IObject"))
+  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::am::service::ICommonStateGetter" 40 "GetCradleFwVersion"
   :outs ((out-raw (bytes #x10 8)))
@@ -544,10 +603,26 @@
   :args ((in-raw (bytes #x4 4)))
   :unserved t :firmware "6.0.0+" :layout "ns1/23.0.1")
 
+(defipc-command "nn::am::service::ICommonStateGetter" 90 "SetPerformanceConfigurationChangedNotification"
+  :args ((in-raw (bytes #x1 1)))
+  :unserved t :firmware "7.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ICommonStateGetter" 100 "SetHandlingHomeButtonShortPressedEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  :unserved t :firmware "9.1.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ICommonStateGetter" 110 "OpenMyGpuErrorHandler"
+  :out-objects ((out-obj0 "nn::am::service::IGpuErrorHandler"))
+  :unserved t :firmware "11.0.0+" :layout "ns1/23.0.1")
+
 (defipc-command "nn::am::service::ICommonStateGetter" 120 "GetAppletLaunchedHistory"
   :buffers ((buf0 #x6))
   :outs ((out-raw (bytes #x4 4)))
   :unserved t :firmware "13.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ICommonStateGetter" 200 "GetOperationModeSystemInfo"
+  :outs ((out-raw (bytes #x4 4)))
+  :unserved t :firmware "7.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::am::service::ICommonStateGetter" 400 "ActivateMigrationService"
   :unserved t :firmware "10.0.0+" :layout "ns1/23.0.1")
@@ -561,6 +636,14 @@
 (defipc-command "nn::am::service::ICommonStateGetter" 501 "SuppressDisablingSleepTemporarily"
   :args ((in-raw (bytes #x8 8)))
   :unserved t :firmware "11.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ICommonStateGetter" 502 "IsSleepEnabled"
+  :outs ((out-raw (bytes #x1 1)))
+  :unserved t :firmware "12.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ICommonStateGetter" 503 "IsDisablingSleepSuppressed"
+  :outs ((out-raw (bytes #x1 1)))
+  :unserved t :firmware "12.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::am::service::ICommonStateGetter" 600 "SetHidInputMagnificationForApplication"
   :args ((in-raw (bytes #xC 4)))
@@ -921,6 +1004,22 @@
   :out-objects ((out-obj0 "nn::am::service::ICradleFirmwareUpdater"))
   :unserved t :firmware "12.0.0+" :layout "ns1/23.0.1")
 
+(defipc-command "nn::am::service::IGpuErrorHandler" 100 "GetManualGpuErrorInfoSize"
+  :outs ((out-raw (bytes #x8 8)))
+  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::IGpuErrorHandler" 101 "GetManualGpuErrorInfo"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::IGpuErrorHandler" 102 "GetManualGpuErrorDetectionSystemEvent"
+  :out-handles ((out-handle0 copy))
+  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::IGpuErrorHandler" 103 "FinishManualGpuErrorHandling"
+  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
+
 (defipc-command "nn::am::service::IHomeMenuFunctions" 10 "RequestToGetForeground"
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
@@ -992,6 +1091,22 @@
 
 (defipc-command "nn::am::service::ILibraryAppletAccessor" 102 "PushExtraStorage"
   :objects ((obj0 "xspe::stub::IObject"))
+  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ILibraryAppletAccessor" 110 "NeedsToExitProcess"
+  :outs ((out-raw (bytes #x1 1)))
+  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ILibraryAppletAccessor" 160 "GetIndirectLayerConsumerHandle"
+  :args ((pid pid))
+  :outs ((out-raw (bytes #x8 8)))
+  :unserved t :firmware "2.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ILibraryAppletCreator" 1 "TerminateAllLibraryApplets"
+  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ILibraryAppletCreator" 2 "AreAnyLibraryAppletsLeft"
+  :outs ((out-raw (bytes #x1 1)))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::am::service::ILibraryAppletProxy" 0 "GetCommonStateGetter"
@@ -1485,9 +1600,24 @@
   :args ((in-raw (bytes #x10 8)))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
+(defipc-command "nn::am::service::ISelfController" 61 "SetMediaPlaybackState"
+  :args ((in-raw (bytes #x1 1)))
+  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
+
 (defipc-command "nn::am::service::ISelfController" 64 "SetInputDetectionSourceSet"
   :args ((in-raw (bytes #x4 4)))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ISelfController" 65 "ReportUserIsActive"
+  :unserved t :firmware "2.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ISelfController" 66 "GetCurrentIlluminance"
+  :outs ((out-raw (bytes #x4 4)))
+  :unserved t :firmware "3.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ISelfController" 67 "IsIlluminanceAvailable"
+  :outs ((out-raw (bytes #x1 1)))
+  :unserved t :firmware "3.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::am::service::ISelfController" 70 "ReportMultimediaError"
   :args ((in-raw (bytes #x4 4)))
@@ -1509,6 +1639,10 @@
 (defipc-command "nn::am::service::ISelfController" 80 "SetWirelessPriorityMode"
   :args ((in-raw (bytes #x4 4)))
   :unserved t :firmware "4.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ISelfController" 130 "SetRecordVolumeMuted"
+  :args ((in-raw (bytes #x1 1)))
+  :unserved t :firmware "13.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::am::service::ISelfController" 200 "Cmd200"
   :args ((in-raw (bytes #x20 8)))
@@ -1537,6 +1671,22 @@
 (defipc-command "nn::am::service::ISelfController" 1000 "GetDebugStorageChannel"
   :out-objects ((out-obj0 "nn::am::service::IStorageChannel"))
   :unserved t :firmware "7.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::ISelfController" 2100 "SetRecordingLayerEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  :unserved t :firmware "0.0.0+ ounceOnly" :layout "ns2/23.0.1")
+
+(defipc-command "nn::am::service::ISelfController" 2200 "SetSharingLayerEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  :unserved t :firmware "0.0.0+ ounceOnly" :layout "ns2/23.0.1")
+
+(defipc-command "nn::am::service::ISelfController" 2300 "SetCopyrightLayerEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  :unserved t :firmware "0.0.0+ ounceOnly" :layout "ns2/23.0.1")
+
+(defipc-command "nn::am::service::ISelfController" 2401 "SetStreamPlayMirroringAudioEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  :unserved t :firmware "0.0.0+ ounceOnly" :layout "ns2/23.0.1")
 
 (defipc-command "nn::am::service::ISelfController" 2402 "Cmd2402"
   :args ((in-raw (bytes #x2 2)))
@@ -1639,3 +1789,15 @@
   :args ((in-raw (bytes #x4 4)))
   :out-objects ((out-obj0 "nn::am::service::IAudioController"))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::IWindowController" 2 "GetAppletResourceUserIdOfCallerApplet"
+  :outs ((out-raw (bytes #x8 8)))
+  :unserved t :firmware "6.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::IWindowController" 20 "SetAppletWindowVisibility"
+  :args ((in-raw (bytes #x1 1)))
+  :unserved t :firmware "7.0.0+" :layout "ns1/23.0.1")
+
+(defipc-command "nn::am::service::IWindowController" 21 "SetAppletGpuTimeSlice"
+  :args ((in-raw (bytes #x8 8)))
+  :unserved t :firmware "7.0.0+" :layout "ns1/23.0.1")

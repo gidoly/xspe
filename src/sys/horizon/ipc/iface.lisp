@@ -413,6 +413,7 @@ native_window and native_window_size)"
                ;; a copy: the interface's plist is its form's constant
                (setf (second e) (copy-list (second e))
                      (getf (second e) :commands) (append cmds (list entry))))
+              ((eql (getf (nthcdr 3 entry) :unserved) 1) nil)
               ((not (equal old entry)) (error "IPC: ~A: command ~D is declared twice" iface (first entry))))))))
 
 (defmacro defipc-type (name spec)

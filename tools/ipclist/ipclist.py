@@ -370,10 +370,18 @@ def collect(dirs):
         p, body = plist(form[4:])
         unsorted = bool(p.get("unsorted"))
         outs = raw_size(p.get("outs", []), types, unsorted)
-        ifaces[form[1]]["commands"].append({
+        entry = {
             "id": form[2], "name": form[3], "body": bool(body),
             "in": raw_size(p.get("args", []), types, unsorted), "out": -(-outs // 4) * 4,
-            "prototype": {k: to_json(v) for k, v in p.items()}})
+            "prototype": {k: to_json(v) for k, v in p.items()}}
+        cmds = ifaces[form[1]]["commands"]
+        idx = next((i for i, c in enumerate(cmds) if c["id"] == form[2]), None)
+        if idx is not None:
+            if p.get("unserved"):
+                continue
+            cmds[idx] = entry
+        else:
+            cmds.append(entry)
     for svc, name in aliases:
         ifaces[name]["services"].append(svc)
     for form in ctr_pending:
