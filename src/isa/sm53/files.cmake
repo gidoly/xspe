@@ -17,6 +17,7 @@
 # build loads that ISA before this one); the other files are every model's.
 # XSPE_SM53_GM20B and XSPE_SM53_GA10F are each model's files, whatever the build
 # loads: a test names the model it is written for.
+set(XSPE_PAIR_NAME_sm53 mx)
 file(GLOB xspe_sm53_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_sm53_models REPLACE "\\.lisp$" "")
 if(DEFINED XSPE_SM53_MODEL AND NOT DEFINED CACHE{XSPE_SM53_MODEL})

@@ -56,6 +56,10 @@ areas, before `src/isel` (whose pairs use it).
 |---|---|
 | `gsvk.lisp` | the package `GSVK`: the GS's 4 MiB local memory as the raster memory 32 bits wide, the gs-swizzle layouts as `sx` forms, host to local transfers unpacked by a shader from their words (bulk data), pages uploaded from the machine's copy, the display circuits' picture made into the output image, read backs; the primitives the abstract state holds (`gs-corners`) queued and drawn in batches (sprites, triangles, points: `gsvk-flush`, a pixel walking the batch's primitives in order) or by a dispatch each (lines, primitives drawn in bands), the reference's pixel pipeline in `sx` with the GPU's floats for its float steps (`gsvk-open`, `gsvk-xfer-*`, `gsvk-upload-pages`, `gsvk-draw`, `gsvk-picture`, `gsvk-read`) |
 
+| The Maxwell's DX12 pair (`src/isel`) | Role |
+|---|---|
+| `mxdx12.lisp` | the package `MXDX12` (`XSPE_GPU=dx12`): SM53-to-DXIL shader translation (`isel:define-dxil-translator mxdxil`), bindless handle tracking, dedicated VS/PS root signature, target/texture/sampler caches, CBV/vertex/index staging, and draws/clears onto `dx12*.lisp`, wired by thin machine event hooks in `src/sys/nx/gpudx12.lisp` |
+
 The PS3 machine defines `rsx-event` again over `present-clear`,
 `present-draw` and `present-flip` (`src/sys/ps3/present.lisp`); the PS1
 and the PS2 show the pictures their display circuits make

@@ -721,9 +721,9 @@ if(WIN32)
             -P ${present_t}/dx12gpu.cmake)
     set_tests_properties(present_dx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE)
 endif()
-# Switch / Maxwell 3D over Direct3D 12 + DXIL (src/sys/nx/gpudx12.lisp)
+# Switch / Maxwell 3D over Direct3D 12 + DXIL (src/isel/mxdx12.lisp + src/sys/nx/gpudx12.lisp)
 set(present_mx_dx12_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_SM53_GM20B} ${XSPE_DX12} ${XSPE_DXIL}
-    ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${XSPE_PRESENT_DX12}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${XSPE_PRESENT_DX12} ${XSPE_ISEL_MXDX12}
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpudx12.lisp)
 xspe_eval_test(present_mxdx12_trace ${present_mx_dx12_lisp} ${present_t}/mxdx12.lisp ${present_t}/mxdx12trace.lisp)
 set_property(TEST present_mxdx12_trace APPEND PROPERTY ENVIRONMENT CTIL_WORKERS=${XSPE_CTIL_WORKERS})
