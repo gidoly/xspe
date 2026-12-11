@@ -26,6 +26,14 @@
               (if (eq (host-entry *host* :write-kind) #'gpu-scalar-write-kind) :write-kind
                   (error ":dxil-gpu :write-kind mismatch"))))
 
+;; 1b. The UAV buffer window's word load and store (src/isel/dxil.lisp).
+(let ((*print-pretty* nil))
+  (destructuring-bind (load store) (sublis '((addr . (:reg a)) (value . (:reg b))) (dxil-window-tiles))
+    (format t "window load spec==body: ~(~A~)~%" (car (prove-same (getf load :spec) (getf load :body))))
+    (format t "window store spec==body: ~(~A~)~%" (car (prove-store-same (getf store :spec) (getf store :body))))
+    (format t "window unaligned load (refuted): ~(~A~)~%"
+            (car (prove-same (getf load :spec) '(le-mem 32 (wrap 32 (:reg a))))))))
+
 ;; 2. Run all worker-map search & SAT proof batches before sequential/parallel
 ;;    sampling so Win32 worker spawning never replays sampling loops.
 (defparameter *names*
@@ -51,7 +59,8 @@
     isa.sm53::icmp-r isa.sm53::icmp-rc isa.sm53::icmp-cr isa.sm53::icmp-i
     isa.sm53::i2i-r isa.sm53::i2i-c isa.sm53::i2i-i
     isa.sm53::pset isa.sm53::psetp isa.sm53::cset isa.sm53::csetp
-    isa.sm53::p2r-r isa.sm53::p2r-c isa.sm53::p2r-i isa.sm53::r2p-r isa.sm53::r2p-c isa.sm53::r2p-i))
+    isa.sm53::p2r-r isa.sm53::p2r-c isa.sm53::p2r-i isa.sm53::r2p-r isa.sm53::r2p-c isa.sm53::r2p-i
+    isa.sm53::ldg isa.sm53::stg))
 
 (defparameter *tilings* (guest-search *isa* *host* :names *names*))
 (defparameter *int-rows* (prove-guest-tilings *isa* *host* *tilings*))
@@ -60,7 +69,7 @@
   '(isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fadd-i isa.sm53::fadd32i
     isa.sm53::fmul-r isa.sm53::fmul32i isa.sm53::ffma-r isa.sm53::fmnmx-r
     isa.sm53::fsetp-r isa.sm53::fset-r isa.sm53::fcmp-r isa.sm53::rro-r isa.sm53::fchk-r
-    isa.sm53::mufu isa.sm53::f2f-r isa.sm53::f2i-r isa.sm53::dadd-r))
+    isa.sm53::mufu isa.sm53::f2f-r isa.sm53::f2i-r isa.sm53::i2f-r isa.sm53::dadd-r))
 
 (defparameter *float-results*
   (loop for h in '(:dxil-float :dxil-float-any)

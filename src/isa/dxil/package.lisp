@@ -18,6 +18,7 @@
     #:+dxil-sem-psize+ #:+dxil-sem-sv-vertexid+
     #:+dxil-res-srv+ #:+dxil-res-uav+ #:+dxil-res-cbv+ #:+dxil-res-smp+
     #:+dxil-shape-tex1d+ #:+dxil-shape-tex2d+ #:+dxil-shape-tex3d+ #:+dxil-shape-texcube+
+    #:+dxil-shape-tex2darray+
     #:+ty-i1+ #:+ty-i8+ #:+ty-i32+ #:+ty-f32+ #:+ty-f32-ptr+ #:+ty-i32-ptr+
     #:dxil-init-stage #:dxil-add-sig-in #:dxil-add-sig-out #:dxil-set-viewid #:dxil-set-viewid-arr
     #:dxil-add-res #:dxil-emit-create-handle #:dxil-emit-cbuf-load
@@ -31,8 +32,9 @@
     #:dxil-emit-br #:dxil-emit-br-cond #:dxil-emit-ret-void #:dxil-begin-block
     #:dxil-emit-extractval #:dxil-emit-dxop1
     #:dxil-const-i32 #:dxil-const-f32 #:dxil-const-i1 #:dxil-const-i8 #:dxil-const-i64 #:dxil-const-undef
-    #:dxil-emit-uav-load #:dxil-emit-uav-load-vref
-    #:dxil-emit-uav-store #:dxil-emit-uav-store-vref
+    #:dxil-emit-uav-load #:dxil-emit-uav-load-vref #:dxil-emit-uav-load-handle
+    #:dxil-emit-uav-store #:dxil-emit-uav-store-vref #:dxil-emit-uav-store-handle
+    #:dxil-emit-barrier
     #:dxil-emit-thread-id #:dxil-emit-inst
     #:dxil-emit-binop #:dxil-emit-cmp2 #:dxil-emit-select #:dxil-emit-cast
     #:dxil-space-read #:dxil-space-write #:dxil-barrier))

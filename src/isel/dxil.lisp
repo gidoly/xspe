@@ -15,6 +15,7 @@
             dxil-operand-value *dxil-float-rules* dxil-float-body dxil-float-leaf-p
             dxil-float-host dxil-scalar-float-host dxil-emit-plan
             dxil-gpu-bitcast-tile dxil-gpu-int-tiles dxil-gpu-float-tiles
+            dxil-window-tiles dxil-gpu-mem-tiles dxil-gpu-tex-tiles
             dxil-gpu-alternatives dxil-gpu-any-nan-alternatives
             dxil-gpu-float-host)))
 
@@ -222,12 +223,12 @@
           tiles)))
 
   (defun dxil-scalar-tile-cost (op kind)
-    (if (consp op)
-        1
-        (let ((f (find-symbol "DXIL-OP-COST-UNITS" :isa.dxil)))
-          (if (and f (fboundp f))
-              (or (funcall f op (dxil-lane-type kind 1)) 1000000)
-              1))))
+    (let ((f (find-symbol "DXIL-OP-COST-UNITS" :isa.dxil)))
+      (cond ((not (and f (fboundp f))) 1)
+            ((and (consp op) (eq (car op) :window))
+             (reduce #'+ (mapcar (lambda (o) (or (funcall f o 'isa.dxil::i32) 1000000)) (cdr op))))
+            ((consp op) 1)
+            (t (or (funcall f op (dxil-lane-type kind 1)) 1000000)))))
 
   (defun dxil-tile-cost (op kind)
     (let ((f (find-symbol "DXIL-OP-COST-UNITS" :isa.dxil)))
@@ -291,24 +292,91 @@
           ;; (b2i (not b)) -> (logxor (b2i b) 1) when read as :bool
           ((and (eq kind :bool) (eq (car expr) 'b2i) (= (length expr) 2)
                 (consp (second expr)) (eq (car (second expr)) 'not) (= (length (second expr)) 2))
-           (push `(logxor (b2i ,(second (second expr))) 1) out))))
+           (push `(logxor (b2i ,(second (second expr))) 1) out))
+          ;; (- 1 x) on a 1-bit predicate -> (logxor x 1) for DXIL boolean xor
+          ((and (eq (car expr) '-) (= (length expr) 3)
+                (eql (second expr) 1) (eql (uwidth (third expr)) 1))
+           (push `(logxor ,(third expr) 1) out))))
       out))
 
   (defun dxil-gpu-any-nan-alternatives (expr kind)
-    "DXIL-GPU-ALTERNATIVES plus the :any-nan policy's FLOAT-RELAXATIONS and
-     fsub(-0.0, a) for bitwise float negate (valid when NaN payload bits are free)."
+    "DXIL-GPU-ALTERNATIVES plus the :any-nan policy's FLOAT-RELAXATIONS,
+     fsub(-0.0, a) for bitwise float negate, and NaN-pair canonicalization relaxation."
     (let ((out (append (float-relaxations expr) (dxil-gpu-alternatives expr kind))))
       (when (and (eq kind :f32) (consp expr) (eq (car expr) 'logxor)
                  (= (length expr) 3) (eql (third expr) #x80000000))
         (push `(fsub :f32 :rne #x80000000 ,(second expr)) out))
+      (when (and (eq kind :f32) (consp expr) (eq (car expr) 'if) (= (length expr) 4)
+                 (consp (second expr)) (eq (car (second expr)) 'if)
+                 (consp (second (second expr))) (eq (car (second (second expr))) 'fnan-p)
+                 (consp (third (second expr))) (eq (car (third (second expr))) 'fnan-p)
+                 (null (fourth (second expr)))
+                 (integerp (third expr)) (fnan-bits-p :f32 (third expr)))
+        (push (fourth expr) out))
       out))
 
   (defvar *dxil-gpu-int-tiles* nil)
 
   (defun dxil-gpu-int-tiles ()
-    "Scalar DXIL integer tiles for generic GPU guests (currently DXIL-SCALAR-INT-TILES)."
+    "Scalar DXIL integer tiles for generic GPU guests, including bounded bitfield tiles."
     (or *dxil-gpu-int-tiles*
-        (setq *dxil-gpu-int-tiles* (dxil-scalar-int-tiles))))
+        (setq *dxil-gpu-int-tiles*
+              (append
+               (dxil-scalar-int-tiles)
+               (list
+                (list :op "ubfe" :rkind :u32 :params '(w o a) :okinds '(:u32 :u32 :u32) :lanes 1
+                      :body '(if (or (= w 0) (> o 31) (> w 31) (> (+ o w) 32)) (undefined 32)
+                                 (bit-field a o w)))
+                (list :op "ibfe" :rkind :u32 :params '(w o a) :okinds '(:u32 :u32 :u32) :lanes 1
+                      :body '(if (or (= w 0) (> o 31) (> w 31) (> (+ o w) 32)) (undefined 32)
+                                 (wrap 32 (sext w (bit-field a o w)))))
+                (list :op "bfi" :rkind :u32 :params '(w o ins base) :okinds '(:u32 :u32 :u32 :u32) :lanes 1
+                      :body '(if (or (> o 31) (> w 31) (> (+ o w) 32)) (undefined 32)
+                                 (dpb ins (byte w o) base))))))))
+
+  (defun dxil-window-address (a)
+    "Word index lshr(a, 2) for the 32-bit RWStructuredBuffer window."
+    (let ((shr (canon (isa.dxil:dxil-sem-lambda "lshr" 'isa.dxil::i32))))
+      (sublis (mapcar #'cons (second shr) (list a 2)) (car (last shr)))))
+
+  (defun dxil-window-form (form)
+    "Translate DXIL-SPACE-READ / -WRITE on :uav into LE-MEM / LE-STORE."
+    (cond ((atom form) form)
+          ((and (eq (car form) 'isa.dxil::dxil-space-read) (eq (second form) :uav))
+           `(le-mem ,(third form) (ash ,(dxil-window-form (fourth form)) 2)))
+          ((and (eq (car form) 'isa.dxil::dxil-space-write) (eq (second form) :uav))
+           `(le-store ,(third form) (ash ,(dxil-window-form (fourth form)) 2) ,(dxil-window-form (fifth form))))
+          (t (mapcar #'dxil-window-form form))))
+
+  (defvar *dxil-window-tiles* nil)
+
+  (defun dxil-window-tiles ()
+    "Word load and store tiles over a 32-bit UAV buffer window."
+    (or *dxil-window-tiles*
+        (setq *dxil-window-tiles*
+              (let* ((addr (dxil-window-address 'addr))
+                     (load (isa.dxil:dxil-sem-lambda "bufferload" 'isa.dxil::i32 :ops '(isa.dxil::i32)))
+                     (store (isa.dxil:dxil-sem-lambda "bufferstore" 'isa.dxil::void
+                                                      :ops '(isa.dxil::i32 isa.dxil::i32))))
+                (list (list :op '(:window "lshr" "bufferload") :rkind :u32
+                            :params '(addr) :okinds '(:u32) :lanes 1
+                            :spec (dxil-window-form (sublis (list (cons (first (second load)) addr))
+                                                            (car (last load))))
+                            :body '(le-mem 32 (logand (wrap 32 addr) #xFFFFFFFC)))
+                      (list :op '(:window "lshr" "bufferstore") :rkind :effect
+                            :params '(addr value) :okinds '(:u32 :u32) :lanes 1
+                            :spec (dxil-window-form
+                                   (sublis (list (cons (first (second store)) addr)
+                                                 (cons (second (second store)) 'value))
+                                           (car (last store))))
+                            :body '(le-store 32 (logand (wrap 32 addr) #xFFFFFFFC) (wrap 32 value))))))))
+
+  (defvar *dxil-gpu-mem-tiles* nil)
+
+  (defun dxil-gpu-mem-tiles ()
+    "Scalar DXIL integer tiles plus global UAV window load/store tiles."
+    (or *dxil-gpu-mem-tiles*
+        (setq *dxil-gpu-mem-tiles* (append (dxil-gpu-int-tiles) (dxil-window-tiles)))))
 
   (defun dxil-gpu-bitcast-tile ()
     "Bitcast from f32 to u32 so a float result stores into a u32 register."
@@ -368,17 +436,19 @@
           tiles)))
 
   (define-isel-host :dxil-gpu
-    :tiles dxil-gpu-int-tiles :leaf-p gpu-scalar-leaf-p :cost dxil-scalar-tile-cost
-    :operand gpu-operand-value :write-kind gpu-scalar-write-kind :alternatives dxil-gpu-alternatives)
+    :tiles dxil-gpu-mem-tiles :leaf-p gpu-scalar-leaf-p :cost dxil-scalar-tile-cost
+    :operand gpu-operand-value :write-kind gpu-scalar-write-kind :alternatives dxil-gpu-alternatives
+    :memory (:order :le :read le-mem :write le-store :address-width 32))
 
   (defun dxil-gpu-float-host (fenv &optional (policy :exact))
-    "Host table of DXIL scalar integer + float tiles under float environment FENV and POLICY."
+    "Host table of DXIL scalar integer + window + float tiles under float environment FENV and POLICY."
     (check-type policy (member :exact :any-nan))
-    (list :tiles (lambda () (append (dxil-gpu-int-tiles) (dxil-gpu-float-tiles fenv)))
+    (list :tiles (lambda () (append (dxil-gpu-mem-tiles) (dxil-gpu-float-tiles fenv)))
           :leaf-p #'gpu-scalar-leaf-p
           :cost #'dxil-scalar-tile-cost
           :operand #'gpu-operand-value
           :write-kind #'gpu-scalar-write-kind
+          :memory '(:order :le :read le-mem :write le-store :address-width 32)
           :alternatives (ecase policy
                           (:exact #'dxil-gpu-alternatives)
                           (:any-nan #'dxil-gpu-any-nan-alternatives))))

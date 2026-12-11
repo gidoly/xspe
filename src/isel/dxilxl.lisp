@@ -110,9 +110,13 @@
       (declare (ignore nargs))
       (cond
         ((and (consp op) (eq (car op) :window))
-         `(,(gpuxl-sym name "FAIL") x ,+dxilxl-why-memory+))
+         (if (string-equal (third op) "bufferload")
+             `(,(gpuxl-sym name "WINDOW-LOAD") x a)
+             `(,(gpuxl-sym name "WINDOW-STORE") x a b)))
         ((and (consp op) (eq (car op) :array))
-         `(,(gpuxl-sym name "FAIL") x ,+dxilxl-why-range+))
+         (let ((k (position (second op) *gpuxl-arrays* :key #'car)))
+           (unless k (error "define-dxil-translator ~S: undeclared array ~S" name (second op)))
+           `(,(gpuxl-sym name "ARRAY-AT") x ,k a)))
         ((and (consp op) (eq (car op) :tex))
          (destructuring-bind (what dim mode flags k) (cdr op)
            `(,(gpuxl-sym name "TEX") x ,(ecase what (:sample 0) (:fetch 1) (:gather 2) (:query 3))
@@ -164,9 +168,13 @@
           :bound '(m)
           :begin (lambda (name) `((setf (,(gpuxl-sym name "TEX-ID") x) 0)))))
 
+  (defun dxilxl-array-banks (decl)
+    "Number of constant banks exposed for dynamic indexing on array DECL (default 4, max 18)."
+    (let ((n (or (getf (cdr decl) :banks) 4)))
+      (and (integerp n) (<= 1 n 18) n)))
+
   (defun dxilxl-array-cost (decl)
-    (declare (ignore decl))
-    1000000)
+    (if (dxilxl-array-banks decl) 4 1000000))
 
   (defun dxilxl-entries (hosts)
     "Resolve HOSTS into (name table fenv policy) tuples."
@@ -395,6 +403,9 @@
                  (tex-key (make-array 11 :element-type '(unsigned-byte 32) :initial-element 0)
                   :type (simple-array (unsigned-byte 32) (11)))
                  (tex-id 0 :type u32)
+                 ;; Global buffer window UAV state
+                 (win-used 0 :type u1)
+                 (win-handle 0 :type u32)
                  ;; Multi-part state
                  (parts 1 :type u8) (cur-part 0 :type u8)
                  (part-entry (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -571,6 +582,100 @@
                                                        #x40000000))))))))
                    (otherwise (,(s "FAIL") x ,+dxilxl-why-range+))))
 
+               (defun ,(s "ARRAY-AT") (x a i)
+                 "Word I (runtime SSA vref) of declared array A -> SSA i32 vref."
+                 (declare (type ,(s "XL") x) (type u32 a i))
+                 (case a
+                   ,@(loop for decl in arrays for k from 0
+                           for bank-words = (getf (cdr decl) :bank-words)
+                           for banks = (dxilxl-array-banks decl)
+                           collect
+                           (if (and banks (integerp bank-words) (> bank-words 0) (= (logcount bank-words) 1))
+                               (let ((shift (1- (integer-length bank-words)))
+                                     (mask (1- bank-words))
+                                     (max-words (floor range 4)))
+                                 `(,k (cond ((= (,(s "DRY") x) 1)
+                                             (dotimes (b ,banks)
+                                               (setf (,(s "BANK-MASK") x) (logior (,(s "BANK-MASK") x) (ash 1 b))))
+                                             #x40000000)
+                                            (t
+                                             (let* ((m (,(s "M") x))
+                                                    (c0 (isa.dxil:dxil-const-i32 m 0))
+                                                    (bank (isa.dxil:dxil-emit-binop
+                                                           m isa.dxil::+binop-lshr+ isa.dxil:+ty-i32+
+                                                           i (isa.dxil:dxil-const-i32 m ,shift)))
+                                                    (w (isa.dxil:dxil-emit-binop
+                                                        m isa.dxil::+binop-and+ isa.dxil:+ty-i32+
+                                                        i (isa.dxil:dxil-const-i32 m ,mask)))
+                                                    (vec (isa.dxil:dxil-emit-binop
+                                                          m isa.dxil::+binop-lshr+ isa.dxil:+ty-i32+
+                                                          w (isa.dxil:dxil-const-i32 m 2)))
+                                                    (comp (isa.dxil:dxil-emit-binop
+                                                           m isa.dxil::+binop-and+ isa.dxil:+ty-i32+
+                                                           w (isa.dxil:dxil-const-i32 m 3)))
+                                                    (in-w (isa.dxil:dxil-emit-cmp2
+                                                           m isa.dxil::+icmp-ult+ isa.dxil:+ty-i1+
+                                                           w (isa.dxil:dxil-const-i32 m ,max-words)))
+                                                    (c-vec (isa.dxil:dxil-emit-select m isa.dxil:+ty-i32+ in-w vec c0))
+                                                    (eq1 (isa.dxil:dxil-emit-cmp2
+                                                          m isa.dxil::+icmp-eq+ isa.dxil:+ty-i1+
+                                                          comp (isa.dxil:dxil-const-i32 m 1)))
+                                                    (eq2 (isa.dxil:dxil-emit-cmp2
+                                                          m isa.dxil::+icmp-eq+ isa.dxil:+ty-i1+
+                                                          comp (isa.dxil:dxil-const-i32 m 2)))
+                                                    (eq3 (isa.dxil:dxil-emit-cmp2
+                                                          m isa.dxil::+icmp-eq+ isa.dxil:+ty-i1+
+                                                          comp (isa.dxil:dxil-const-i32 m 3)))
+                                                    (acc c0))
+                                               (declare (type isa.dxil:dxil-module m)
+                                                        (type u32 c0 bank w vec comp in-w c-vec eq1 eq2 eq3 acc))
+                                               (dotimes (b ,banks)
+                                                 (let* ((ret (isa.dxil:dxil-emit-cbuf-load
+                                                              m (aref (,(s "BANKS") x) b) c-vec))
+                                                        (w0 (isa.dxil:dxil-emit-cast
+                                                             m isa.dxil::+cast-bitcast+ isa.dxil:+ty-i32+
+                                                             (isa.dxil:dxil-emit-extractval m isa.dxil:+ty-f32+ ret 0)))
+                                                        (w1 (isa.dxil:dxil-emit-cast
+                                                             m isa.dxil::+cast-bitcast+ isa.dxil:+ty-i32+
+                                                             (isa.dxil:dxil-emit-extractval m isa.dxil:+ty-f32+ ret 1)))
+                                                        (w2 (isa.dxil:dxil-emit-cast
+                                                             m isa.dxil::+cast-bitcast+ isa.dxil:+ty-i32+
+                                                             (isa.dxil:dxil-emit-extractval m isa.dxil:+ty-f32+ ret 2)))
+                                                        (w3 (isa.dxil:dxil-emit-cast
+                                                             m isa.dxil::+cast-bitcast+ isa.dxil:+ty-i32+
+                                                             (isa.dxil:dxil-emit-extractval m isa.dxil:+ty-f32+ ret 3)))
+                                                        (s23 (isa.dxil:dxil-emit-select m isa.dxil:+ty-i32+ eq3 w3 w2))
+                                                        (s13 (isa.dxil:dxil-emit-select m isa.dxil:+ty-i32+ eq2 s23 w1))
+                                                        (val (isa.dxil:dxil-emit-select m isa.dxil:+ty-i32+ eq1 s13 w0))
+                                                        (hit (isa.dxil:dxil-emit-cmp2
+                                                              m isa.dxil::+icmp-eq+ isa.dxil:+ty-i1+
+                                                              bank (isa.dxil:dxil-const-i32 m b))))
+                                                   (declare (type u32 ret w0 w1 w2 w3 s23 s13 val hit))
+                                                   (setq acc (isa.dxil:dxil-emit-select
+                                                              m isa.dxil:+ty-i32+ hit val acc))))
+                                               (isa.dxil:dxil-emit-select m isa.dxil:+ty-i32+ in-w acc c0))))))
+                               `(,k (,(s "FAIL") x ,+dxilxl-why-range+))))
+                   (otherwise (,(s "FAIL") x ,+dxilxl-why-range+))))
+
+               (defun ,(s "WINDOW-LOAD") (x addr)
+                 "Load 32-bit word from global UAV buffer window at 4-byte-aligned address ADDR."
+                 (declare (type ,(s "XL") x) (type u32 addr))
+                 (let* ((m (,(s "M") x))
+                        (widx (isa.dxil:dxil-emit-binop m isa.dxil::+binop-lshr+ isa.dxil:+ty-i32+
+                                                        addr (isa.dxil:dxil-const-i32 m 2))))
+                   (declare (type isa.dxil:dxil-module m) (type u32 widx))
+                   (isa.dxil:dxil-emit-uav-load-handle m (,(s "WIN-HANDLE") x) widx)))
+
+               (defun ,(s "WINDOW-STORE") (x addr val)
+                 "Store 32-bit VAL into global UAV buffer window at 4-byte-aligned address ADDR."
+                 (declare (type ,(s "XL") x) (type u32 addr val))
+                 (let* ((m (,(s "M") x))
+                        (widx (isa.dxil:dxil-emit-binop m isa.dxil::+binop-lshr+ isa.dxil:+ty-i32+
+                                                        addr (isa.dxil:dxil-const-i32 m 2))))
+                   (declare (type isa.dxil:dxil-module m) (type u32 widx))
+                   (isa.dxil:dxil-emit-uav-store-handle m (,(s "WIN-HANDLE") x) widx val)
+                   0))
+
                (defun ,(s "HANDLE-UNIT") (x i)
                  "Allocate or look up DXIL texture unit slot for handle file word I -> unit + 1 (0 on overflow)."
                  (declare (type ,(s "XL") x) (type u32 i))
@@ -614,7 +719,8 @@
                        (frag (= (,(s "STAGE") x) (gfx-code shade-stage fragment)))
                        (f (,(s "IFACE") x)))
                    (declare (type u32 slot) (type shade-iface f))
-                   (when (and (/= what 3) (logtest flags +shade-sample-array+))
+                   (when (and (/= what 3) (logtest flags +shade-sample-array+)
+                              (/= dim (gfx-code shade-dim dim-2d)))
                      (return-from ,(s "TEX-NOTE") (,(s "FAIL") x ,+dxilxl-why-texture+)))
                    (cond
                      ((= what 0)
@@ -682,7 +788,8 @@
                                                (isa.dxil:dxil-const-f32 m #x3F000000)
                                                b))
                                        (c2 (if (or (= dim (gfx-code shade-dim dim-3d))
-                                                   (= dim (gfx-code shade-dim dim-cube)))
+                                                   (= dim (gfx-code shade-dim dim-cube))
+                                                   (logtest flags +shade-sample-array+))
                                                c
                                                (isa.dxil:dxil-const-undef m isa.dxil:+ty-f32+)))
                                        (c3 (isa.dxil:dxil-const-undef m isa.dxil:+ty-f32+)))
@@ -698,12 +805,16 @@
                                (1
                                 (let ((c0 a)
                                       (c1 (if (= dim (gfx-code shade-dim dim-1d)) (isa.dxil:dxil-const-i32 m 0) b))
-                                      (c2 (if (= dim (gfx-code shade-dim dim-3d)) c (isa.dxil:dxil-const-i32 m 0))))
+                                      (c2 (if (or (= dim (gfx-code shade-dim dim-3d))
+                                                  (logtest flags +shade-sample-array+))
+                                              c
+                                              (isa.dxil:dxil-const-i32 m 0))))
                                   (isa.dxil:dxil-emit-texture-load m srv d c0 c1 c2)))
                                (2
                                 (let ((c0 a)
                                       (c1 b)
-                                      (c2 (if (= dim (gfx-code shade-dim dim-cube))
+                                      (c2 (if (or (= dim (gfx-code shade-dim dim-cube))
+                                                  (logtest flags +shade-sample-array+))
                                               c
                                               (isa.dxil:dxil-const-undef m isa.dxil:+ty-f32+)))
                                       (c3 (isa.dxil:dxil-const-undef m isa.dxil:+ty-f32+)))
@@ -741,6 +852,10 @@
                                                     `((setf (,(s "FLOATS") x) 1)))
                                                 (,(s "TEX-NOTE") x ,(ecase (second op) (:sample 0) (:fetch 1) (:gather 2) (:query 3))
                                                  ,(third op) ,(fourth op) ,(fifth op) (logand a #xBFFFFFFF))))
+                               when (and (consp op) (eq (car op) :window))
+                                 collect `(,i (progn (setf (,(s "WIN-USED") x) 1) #x40000000))
+                               when (and (consp op) (eq (car op) :array))
+                                 collect `(,i (,(s "ARRAY-AT") x ,(or (position (second op) arrays :key #'car) 0) 0))
                                when (and (not (and (consp op) (eq (car op) :tex))) (dxilxl-float-op-p key))
                                  collect `(,i (setf (,(s "FLOATS") x) 1) #x40000000))
                        (otherwise 0))
@@ -907,10 +1022,20 @@
                        (setf (aref (,(s "BANKS") x) b)
                              (isa.dxil:dxil-emit-create-handle m isa.dxil:+dxil-res-cbv+ cb-id b))
                        (setq cb-id (+ cb-id 1))))
+                   (when (= (,(s "WIN-USED") x) 1)
+                     (let ((win-id (if (= (,(s "HARNESS") x) 1) 1 0)))
+                       (declare (type u32 win-id))
+                       (isa.dxil:dxil-add-res m isa.dxil:+dxil-res-uav+ win-id win-id 12 0)
+                       (setf (,(s "WIN-HANDLE") x)
+                             (isa.dxil:dxil-emit-create-handle m isa.dxil:+dxil-res-uav+ win-id win-id))))
                    (dotimes (slot 20)
                      (when (logbitp slot (,(s "TEX-USED") x))
                        (let* ((dim (aref (,(s "TEX-DIM") x) slot))
-                              (shape (cond ((= dim (gfx-code shade-dim dim-3d)) isa.dxil:+dxil-shape-tex3d+)
+                              (tflags (aref (,(s "TEX-FLAGS") x) slot))
+                              (shape (cond ((and (= dim (gfx-code shade-dim dim-2d))
+                                                 (logtest tflags +shade-sample-array+))
+                                            isa.dxil:+dxil-shape-tex2darray+)
+                                           ((= dim (gfx-code shade-dim dim-3d)) isa.dxil:+dxil-shape-tex3d+)
                                            ((= dim (gfx-code shade-dim dim-cube)) isa.dxil:+dxil-shape-texcube+)
                                            (t isa.dxil:+dxil-shape-tex2d+))))
                          (declare (type u8 dim shape))
@@ -987,6 +1112,7 @@
                          (,(s "WHY") x) 0 (,(s "FAIL-PC") x) 0 (,(s "FAIL-OP") x) -1 (,(s "COUNT") x) 0
                          (,(s "FLOATS") x) 0 (,(s "RELAXED") x) 0 (,(s "BANK-MASK") x) 0
                          (,(s "TEX-USED") x) 0 (,(s "TEX-ID") x) 0
+                         (,(s "WIN-USED") x) 0 (,(s "WIN-HANDLE") x) 0
                          (,(s "DYNAMIC") x) 0 (,(s "ANY-DYNAMIC") x) 0)
                    (dotimes (i ,gcount) (setf (aref (,(s "GPR") x) i) 0 (aref (,(s "GPR-USED") x) i) 0))
                    (dotimes (i ,(max uf-count 1)) (setf (aref (,(s "UFS") x) i) 0 (aref (,(s "UF-USED") x) i) 0))

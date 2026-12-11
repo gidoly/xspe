@@ -33,13 +33,11 @@
 
 (defdxil fmin (a b)
   "Minimum of a and b; if one operand is NaN, returns the other (dx.op.binary, opcode 36)."
-  (:float (w) (fop w (a b) (cond ((fnan-p (ffmt w) a) b) ((fnan-p (ffmt w) b) a)
-                                 ((= (flt (ffmt w) b a) 1) b) (t a)))))
+  (:float (w) (fop w (a b) (if (fnan-p (ffmt w) a) b (if (fnan-p (ffmt w) b) a (if (= (flt (ffmt w) b a) 1) b a))))))
 
 (defdxil fmax (a b)
   "Maximum of a and b; if one operand is NaN, returns the other (dx.op.binary, opcode 35)."
-  (:float (w) (fop w (a b) (cond ((fnan-p (ffmt w) a) b) ((fnan-p (ffmt w) b) a)
-                                 ((= (flt (ffmt w) a b) 1) b) (t a)))))
+  (:float (w) (fop w (a b) (if (fnan-p (ffmt w) a) b (if (fnan-p (ffmt w) b) a (if (= (flt (ffmt w) a b) 1) b a))))))
 
 (defdxil fmad (a b c)
   "a * b + c (dx.op.tertiary, opcode 46)."
