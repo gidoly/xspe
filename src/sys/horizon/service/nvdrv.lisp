@@ -571,6 +571,7 @@
     (dotimes (c nv-fds) (when (= (aref *nvf-tsg* c) fd) (setf (aref *nvf-tsg* c) 0 (aref *nvf-subctx* c) 0))))
   (dotimes (k nv-chev) (event-clear (nvfd-event fd k)))
   (dotimes (s nv-slots) (event-clear (nvev-event fd s)))
+  (as-fd-reset fd)
   (setf (aref *nvev-reg* fd) 0 (aref *nvev-armed* fd) 0 (aref *nvf-dev* fd) dev-none (aref *nvf-chan* fd) 0 (aref *nvf-user* fd) 0
         (aref *nvf-tsg* fd) 0 (aref *nvf-subctx* fd) 0)
   nil)
@@ -591,7 +592,7 @@
         (when (/= in 0) (dotimes (i nin) (setf (aref *nv-d* i) (wr8 (+ in i)))))
         (setq *nv-x-off* 0 *nv-x-len* 0)
         (setq r (cond ((= dev dev-nvmap) (ioctl-nvmap cmd))
-                      ((= dev dev-as) (ioctl-as cmd n))
+                      ((= dev dev-as) (ioctl-as fd cmd n))
                       ((= dev dev-ctrl) (ioctl-ctrl fd cmd n))
                       ((= dev dev-ctrlgpu) (ioctl-ctrlgpu cmd n))
                       ((= dev dev-gpu)

@@ -173,8 +173,24 @@
 (as 9 40)
 (clear-in 64) (as 8 64)
 (check "GET_VA_REGIONS after ALLOC_AS_EX with a zero split: the whole range as 4 KiB pages"
-       (list (got64 16) (got 24) (got64 32) (got64 40) (got64 56))
-       (list #x8000000 #x1000 (ash (- #xC000000000 #x8000000) -12) #xC000000000 0))
+       (list (got 8) (got64 16) (got 24) (got64 32) (got64 40) (got64 56))
+       (list 24 #x8000000 #x1000 (ash (- #xC000000000 #x8000000) -12) #xC000000000 0))
+(clear-in 64) (bfill +x+ 48 #xCC)
+(check "GET_VA_REGIONS Ioctl3 with a zero split writes 24 bytes in the second output"
+       (list (io *as* #xC0404108 64 :cmd 12 :x +x+ :xn 48) (got 8) (wr64 +x+) (wr32 (+ +x+ 8))
+             (wr64 (+ +x+ 16)) (wr8 (+ +x+ 24)))
+       (list 0 24 #x8000000 #x1000 (ash (- #xC000000000 #x8000000) -12) #xCC))
+(defparameter *as2* (first (nv-open "/dev/nvhost-as-gpu")))
+(clear-in 64) (put 0 4) (put 4 1) (put64 16 #x8000000) (put64 24 #xA000000000)
+(io *as2* #x40284109 40)
+(clear-in 64) (bfill +x+ 48 #xCC)
+(check "a second nvhost-as-gpu fd keeps its own zero-split range and 24-byte GET_VA_REGIONS"
+       (list (io *as2* #xC0404108 64 :cmd 12 :x +x+ :xn 48) (got 8) (wr64 +x+) (wr32 (+ +x+ 8))
+             (wr64 (+ +x+ 16)) (wr8 (+ +x+ 24))
+             (progn (clear-in 64) (as 8 64) (list (got 8) (got64 32))))
+       (list 0 24 #x8000000 #x1000 (ash (- #xA000000000 #x8000000) -12) #xCC
+             (list 24 (ash (- #xC000000000 #x8000000) -12))))
+(nv-close *as2*)
 
 (format t "~%---- nvhost-as-gpu: GET_SYNC_RO_MAP and syncpoint shim~%")
 (clear-in 16) (bfill +out+ 16 #xCC)
