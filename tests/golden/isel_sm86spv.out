@@ -225,9 +225,27 @@ fmul-rr: 2 plans, verified 8/8
 :spv-float-flush proofs: proved 4, unsupported 0, not proved 0
 :spv-float-flush no plan:
 == :spv-float-any
-ffma-rr: 10 plans, verified 80/80
+ffma-rr: 10 plans, verified 78/80
 fmnmx-rr: 8 plans, verified 64/64
-mufu-rr: 4 plans, verified 27/32
+mufu-rr: 4 plans, verified 28/32
 :spv-float-any proofs: proved 9, unsupported 3, not proved 10
 :spv-float-any no plan:
+== wave2 memory and barriers
+ldg-nou: 3 plans, verified 24/24
+stg-nou: 1 plans, verified 0/0
+membar: 1 plans, verified 8/8
+bar: 1 plans, verified 0/0
+ldg-nou: proved
+ldg-nou/2: proved
+ldg-nou/3: proved
+stg-nou: proved
+membar: proved
+bar: proved
+wave2 memory and barriers: 6 coverings, proved 6
+== wave2 textures
+txq: 1 plans, verified 1/1
+txq-b: 2 plans, verified 2/2
+txq-u: 1 plans, verified 1/1
+wave2 textures proofs: proved 0, unsupported 4, not proved 0
+wave2 textures no plan:
 [exit 0]

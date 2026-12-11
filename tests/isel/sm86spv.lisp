@@ -33,7 +33,9 @@
     isa.sm86::p2r-ir isa.sm86::r2p-ir
     isa.sm86::cs2r isa.sm86::r2ur))
 
-(defparameter *tilings* (guest-search *isa* *host* :names *int-names*))
+(defparameter *tilings*
+  (let ((*seed* *seed*))
+    (pair-search "sm86spv int" (lambda () (guest-search *isa* *host* :names *int-names*)))))
 
 (with-isel-host (*host*)
   (let ((*print-pretty* nil) (*prove-isa* *isa*))
@@ -65,7 +67,9 @@
                  (isa.sm86::ffma-rr isa.sm86::fmnmx-rr isa.sm86::mufu-rr))))
   (destructuring-bind (h names) spec
     (let* ((host (isel-host h))
-           (tilings (guest-search *isa* host :names names))
+           (tilings (let ((*seed* *seed*))
+                      (pair-search (format nil "sm86spv ~(~A~)" h)
+                                   (lambda () (guest-search *isa* host :names names)))))
            (*prove-fdir32* t))
       (format t "== ~(~S~)~%" h)
       (with-isel-host (host)
@@ -85,3 +89,46 @@
         (format t "~(~S~) proofs: proved ~D, unsupported ~D, not proved ~D~%" h proved unsupported other))
       (format t "~(~S~) no plan:~{ ~(~A~)~}~%" h
               (sort (mapcar #'car (remove-if (lambda (x) (some #'third (cdr x))) tilings)) #'string<)))))
+
+;; 3. Wave 2: barriers, global memory and bound/bindless/uniform texture instructions
+(let* ((names '(isa.sm86::bar isa.sm86::membar isa.sm86::ldg-nou isa.sm86::stg-nou))
+       (tilings (let ((*seed* *seed*))
+                  (pair-search "sm86spv wave2-mem" (lambda () (guest-search *isa* *host* :names names)))))
+       (total 0) (proved 0))
+  (format t "== wave2 memory and barriers~%")
+  (dolist (x tilings)
+    (let ((*print-pretty* nil) (*prove-isa* *isa*) (ok 0) (n 0))
+      (dolist (v (cdr x))
+        (multiple-value-bind (o m) (verify-guest-variant *isa* *host* (first x) v 8)
+          (incf ok o) (incf n m)))
+      (format t "~(~A~): ~D plans, verified ~D/~D~%" (first x) (length (cdr x)) ok n)))
+  (dolist (row (let ((*prove-isa* *isa*)) (prove-guest-tilings *isa* *host* tilings)))
+    (incf total)
+    (when (eq (first (second row)) :proved) (incf proved))
+    (format t "~(~A~): ~(~A~)~%" (first row) (first (second row))))
+  (format t "wave2 memory and barriers: ~D coverings, proved ~D~%" total proved))
+
+(let* ((host (gpuxl-array-host (isel-host :spv-float)
+                               '((isa.sm86::*sm86-cb* :storage t :banks 18))
+                               (lambda (a) (declare (ignore a)) 500)))
+       (names '(isa.sm86::txq isa.sm86::txq-b isa.sm86::txq-u))
+       (tilings (let ((*seed* *seed*))
+                  (pair-search "sm86spv wave2-tex" (lambda () (guest-search *isa* host :names names))))))
+  (format t "== wave2 textures~%")
+  (dolist (x tilings)
+    (let ((covered (remove-if-not #'third (cdr x))))
+      (format t "~(~A~): ~D plans, verified ~D/~D~%" (car x) (length covered)
+              (count-if (lambda (v)
+                          (let ((*print-pretty* nil) (*prove-isa* *isa*))
+                            (multiple-value-bind (o m) (verify-guest-variant *isa* host (first x) v 8) (= o m))))
+                        (cdr x))
+              (length (cdr x)))))
+  (let ((proved 0) (unsupported 0) (other 0))
+    (dolist (row (let ((*prove-isa* *isa*)) (prove-guest-tilings *isa* host tilings)))
+      (case (first (second row))
+        (:proved (incf proved))
+        (:unsupported (incf unsupported))
+        (t (incf other))))
+    (format t "wave2 textures proofs: proved ~D, unsupported ~D, not proved ~D~%" proved unsupported other))
+  (format t "wave2 textures no plan:~{ ~(~A~)~}~%"
+          (sort (mapcar #'car (remove-if (lambda (x) (some #'third (cdr x))) tilings)) #'string<)))

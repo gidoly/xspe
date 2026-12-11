@@ -38,7 +38,8 @@
           isa.sm86::fset-rr isa.sm86::fset-ir
           isa.sm86::fsetp-rr isa.sm86::fsetp-ir
           isa.sm86::fsel-rr isa.sm86::fsel-ir
-          isa.sm86::f2i-rr isa.sm86::i2f-rr isa.sm86::frnd-rr isa.sm86::frnd-ir))
+          isa.sm86::f2i-rr isa.sm86::i2f-rr isa.sm86::frnd-rr isa.sm86::frnd-ir
+          isa.sm86::bar isa.sm86::membar isa.sm86::ldg isa.sm86::ldg-nou))
 
 (define-spv-translator sm86xla :isa isa.sm86::sm86 :hosts (:spv-float-any)
   :decode isa.sm86::sm86-decode :guard isa.sm86::sm86-guard
@@ -59,6 +60,14 @@
           isa.sm86::fadd-rr isa.sm86::fadd-cr isa.sm86::fmul-rr
           isa.sm86::lop3-ri isa.sm86::ldc isa.sm86::uldc isa.sm86::uldc-idx
           isa.sm86::ald isa.sm86::ast isa.sm86::ipa isa.sm86::ipa-u))
+
+(define-spv-translator sm86tex :isa isa.sm86::sm86 :hosts (:spv-float)
+  :decode isa.sm86::sm86-decode :guard isa.sm86::sm86-guard
+  :io (:in isa.sm86::ain :out isa.sm86::aout)
+  :arrays ((isa.sm86::*sm86-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
+  :names (isa.sm86::exit isa.sm86::mov-ir isa.sm86::ipa
+          isa.sm86::txq isa.sm86::txq-b isa.sm86::txq-u
+          isa.sm86::tex isa.sm86::tld isa.sm86::tld4))
 
 (defun x86l-program (items)
   "assemble ITEMS into a list of 128-bit instruction words starting at byte address 0"
@@ -129,6 +138,12 @@
            (mov-ir :rd 10 :imm 111)
            (exit :cond 0)
            (mov-ir :rd 10 :imm 222)
+           (exit)))
+   (cons "bar"
+         '((iadd3-rr :rd 10 :ra 1 :rb 2 :rc 255 :p 0)
+           (bar :mode 0 :bar-hi 0 :bar-lo 0)
+           (membar)
+           (iadd3-rr :rd 11 :ra 10 :rb 2 :rc 255 :p 0)
            (exit)))))
 
 (defun x86lk-programs ()
@@ -210,4 +225,25 @@
            (ipa :rd 1 :ra 0 :roff 255 :attr #x21)
            (ipa :rd 2 :ra 0 :roff 255 :attr #x22)
            (mov-ir :rd 3 :imm #x3F800000)
+           (exit)))))
+
+(defun x86l-tex-programs ()
+  (list
+   (list "io-txq" 1
+         '((txq :rd 0 :ra 255 :rd2 2 :query 0 :mask 15 :handle 4)
+           (exit)))
+   (list "io-tex" 1
+         '((ipa :rd 4 :ra 0 :roff 255 :attr #x20)
+           (ipa :rd 5 :ra 0 :roff 255 :attr #x21)
+           (tex :rd 0 :ra 4 :rb 5 :rd2 2 :mask 15 :dim 1 :lod 0 :f16 0 :dc 0 :aoffi 0 :scr 0 :handle 0)
+           (exit)))
+   (list "io-tld" 1
+         '((mov-ir :rd 6 :imm 1)
+           (mov-ir :rd 7 :imm 2)
+           (tld :rd 0 :ra 6 :rb 7 :rd2 2 :mask 15 :dim 1 :lod 1 :f16 0 :ms 0 :aoffi 0 :scr 0 :handle 4)
+           (exit)))
+   (list "io-tld4" 1
+         '((ipa :rd 4 :ra 0 :roff 255 :attr #x20)
+           (ipa :rd 5 :ra 0 :roff 255 :attr #x21)
+           (tld4 :rd 0 :ra 4 :rb 5 :rd2 2 :mask 15 :dim 1 :comp 1 :f16 0 :dc 0 :aoffi 0 :scr 0 :handle 0)
            (exit)))))

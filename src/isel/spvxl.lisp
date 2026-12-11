@@ -196,7 +196,8 @@
      leaf's bits: a constant a float constant, else OpBitcast of the uint. A
      handle (:handle) is no id: its texture unit + 1 (NAME-HANDLE-UNIT)"
     (cond ((eq kind :handle)
-           (cond ((and (consp x) (eq (car x) :rf) (gpuxl-io-file-p (second x) :handles))
+           (cond ((or (and (consp x) (eq (car x) :rf) (gpuxl-io-file-p (second x) :handles))
+                      (gpuxl-array-word-p x))
                   `(,(gpuxl-sym name "HANDLE-UNIT") x (wrap 32 ,(third x))))
                  ((and (consp x) (eq (car x) :reg))
                   `(,(gpuxl-sym name "HANDLE-REG-UNIT") x (wrap 32 ,(second x))))
@@ -240,8 +241,8 @@
     (destructuring-bind (op kind nargs) key
       (declare (ignore nargs))
       (or (eq kind :f32)
-          ;; a GLSL.std.450 function: the scalar host's are all on floats (an array's word is a uint, a query is uints)
-          (and (consp op) (not (eq (car op) :array))
+          ;; a GLSL.std.450 function: the scalar host's are all on floats (an array's word or window access is uints, a query is uints)
+          (and (consp op) (not (member (car op) '(:array :window)))
                (not (and (eq (car op) :tex) (eq (second op) :query))))
           (and (stringp op) (or (and (> (length op) 3) (string= (subseq op 0 3) "OpF"))
                                 (member op '("OpIsNan" "OpIsInf" "OpBitcast" "OpConvertSToF"
@@ -341,8 +342,12 @@
          (entries (spvxl-entries (or hosts (list host)) device-modes))
          (host-table (second (first entries)))
          ;; each host with a tile for each declared array (gpuxl.lisp): a word at an index read at run time
-         (all-tilings (mapcar (lambda (e) (guest-search isa (gpuxl-array-host (second e) arrays #'spvxl-array-cost)
-                                                        :names names :combine combine))
+         (all-tilings (mapcar (lambda (e)
+                                (pair-search (format nil "spvxl ~(~A~) ~(~A~) ~(~A~)"
+                                                     name (core::isa-key (core::find-isa isa)) (first e))
+                                             (lambda ()
+                                               (guest-search isa (gpuxl-array-host (second e) arrays #'spvxl-array-cost)
+                                                             :names names :combine combine))))
                               entries))
          (gfile (gpuxl-gpr-file isa))
          (gcount (core::rf-count gfile))
