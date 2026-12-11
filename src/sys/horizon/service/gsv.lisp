@@ -76,17 +76,22 @@
 ;;;;     ScarletNX's).
 ;;;;
 ;;;; Not ported yet (each a command with no body: a stub, counted and said
-;;;; once): the codec's commands (the decode waits for the codec step of
-;;;; the plan). A command that no interface declares is refused
-;;;; (UnknownMethodId), as ScarletNX's gsv_user_unknown and
+;;;; once): UserSession 1111..1113 and 1501..1502 (the same in ScarletNX).
+;;;; INativeVideoCodec (3, 6, 8, 101, 109, 115, 200, 201, 207, 210, 212,
+;;;; 213, 311, 314) is ported (HLE syncpoint/queue/fence state without a
+;;;; host video decoder; UNVERIFIED). A command that no interface declares is
+;;;; refused (UnknownMethodId), as ScarletNX's gsv_user_unknown and
 ;;;; gsv_kuser_unknown do after their log.
 
 (in-package :sys.horizon.service)
 
 (defconstant rc-camera-device-not-detected #x7C4)    ; 452-3 DeviceNotDetected
 (defconstant rc-codec-bad-argument #x17726F)         ; 111-3001
+(defconstant rc-codec-bad-state #x17746F)            ; 111-3002
 (defconstant rc-codec-not-found #x17766F)            ; 111-3003
 (defconstant rc-codec-no-room #x17786F)              ; 111-3004
+(defconstant rc-codec-input-full #x1C266F)           ; 111-3603
+(defconstant rc-codec-output-empty #x1C286F)         ; 111-3604
 
 (defconstant rc-vi2-out-of-resource #x809)             ; 9-4 OutOfResource
 (defconstant rc-vi2-invalid-argument #xA09)            ; 9-5 InvalidArgument
@@ -106,8 +111,24 @@
 (defconstant vi2-presents 16)                        ; pending VI2 client buffer presents
 (defconstant +vi2-default-display+ #x00746C7561666564) ; "default"
 
+;; INativeVideoCodec (ScarletNX native_video.h, UNVERIFIED)
+(defconstant nvideo-codecs 8)
+(defconstant nvideo-images 16)
+(defconstant nvideo-inputs 16)
+(defconstant nvideo-outputs 16)
+(defconstant nvideo-props 16)
+(defconstant nvideo-new 0)
+(defconstant nvideo-initialized 1)
+(defconstant nvideo-configured 2)
+(defconstant nvideo-mime-none 0)
+(defconstant nvideo-mime-vp9 1)
+(defconstant nvideo-mime-vp8 2)
+(defconstant nvideo-mime-h264 3)
+(defconstant nvideo-mime-av1 4)
+
 (declaim (type (unsigned-byte 32) *gsv-memories* *gsv-images* *gsv-gpu-memories*
                *gsv-sync-req-ev* *gsv-sync-comp-ev* *vi2-event* *vi2-client-slots*)
+         (type (unsigned-byte 8) *gsv-decoder-ready* *gsv-encoder-ready*)
          (type (unsigned-byte 64) *gsv-sync-rw* *gsv-sync-ro* *vi2-rates-on* *gsv-map-va*)
          (type (simple-array (unsigned-byte 64) (4096)) *gsv-mem-size* *gsv-mem-cpu* *gsv-mem-bound*
                *gsv-gpu-start* *gsv-gpu-end*)
@@ -127,7 +148,18 @@
          (type (simple-array (unsigned-byte 8) (16)) *vi2-p-used*)
          (type (simple-array (unsigned-byte 32) (16)) *vi2-p-w* *vi2-p-h* *vi2-p-pitch* *vi2-p-bhl*
                *vi2-p-client* *vi2-p-slot* *vi2-p-fid* *vi2-p-fval*)
-         (type (simple-array (unsigned-byte 64) (16)) *vi2-p-cpu* *vi2-p-bytes*))
+         (type (simple-array (unsigned-byte 64) (16)) *vi2-p-cpu* *vi2-p-bytes*)
+         (type (simple-array (unsigned-byte 32) (8)) *nv-c-obj* *nv-c-codec* *nv-c-infmt* *nv-c-outfmt*
+               *nv-c-mime* *nv-c-tmem* *nv-c-w* *nv-c-h* *nv-c-fps* *nv-c-cap* *nv-c-ev* *nv-c-syncpt*
+               *nv-c-issued* *nv-c-next-fence* *nv-c-in-head* *nv-c-in-cnt* *nv-c-out-head* *nv-c-out-cnt*
+               *nv-c-frames*)
+         (type (simple-array (unsigned-byte 8) (8)) *nv-c-encoder* *nv-c-state* *nv-c-started* *nv-c-eos*)
+         (type (simple-array (unsigned-byte 64) (8)) *nv-c-work* *nv-c-eos-ts*)
+         (type (simple-array (unsigned-byte 32) (128)) *nv-img-id* *nv-img-fence* *nv-img-wait-id*
+               *nv-img-wait-val* *nv-in-size*)
+         (type (simple-array (unsigned-byte 8) (128)) *nv-img-queued* *nv-in-eos*)
+         (type (simple-array (unsigned-byte 64) (128)) *nv-in-ts*)
+         (type (simple-array (unsigned-byte 32) (2048)) *nv-out-props*))
 (defparameter *gsv-memories* 0)                      ; the native memories made: the next is this + 1
 (defparameter *gsv-images* 0)                        ; the native images made, the pools' too
 (defparameter *gsv-gpu-memories* 0)
@@ -184,12 +216,49 @@
 (defparameter *vi2-p-slot* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *vi2-p-fid* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *vi2-p-fval* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gsv-decoder-ready* 0)
+(defparameter *gsv-encoder-ready* 0)
+(defparameter *nv-c-obj* (make-array 8 :element-type '(unsigned-byte 32) :initial-element obj-max))
+(defparameter *nv-c-encoder* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nv-c-state* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nv-c-started* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nv-c-eos* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nv-c-eos-ts* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nv-c-codec* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-c-infmt* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-c-outfmt* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-c-mime* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-c-tmem* (make-array 8 :element-type '(unsigned-byte 32) :initial-element tmem-max))
+(defparameter *nv-c-work* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nv-c-w* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-c-h* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-c-fps* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-c-cap* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-c-ev* (make-array 8 :element-type '(unsigned-byte 32) :initial-element event-max))
+(defparameter *nv-c-syncpt* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-c-issued* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-c-next-fence* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-c-in-head* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-c-in-cnt* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-c-out-head* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-c-out-cnt* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-c-frames* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-img-id* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-img-fence* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-img-queued* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nv-img-wait-id* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-img-wait-val* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-in-ts* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nv-in-size* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nv-in-eos* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nv-out-props* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
 
 ;; gsv's part of SERVICES-RESET (hooks.lisp): no memory, image or pool made
 (defun gsv-reset ()
   (setq *gsv-memories* 0 *gsv-images* 0 *gsv-gpu-memories* 0 *gsv-sync-rw* 0 *gsv-sync-ro* 0
         *gsv-sync-req-ev* event-max *gsv-sync-comp-ev* event-max
-        *vi2-event* event-max *vi2-client-slots* 0 *vi2-rates-on* 0 *gsv-map-va* +nvideo-va-first+)
+        *vi2-event* event-max *vi2-client-slots* 0 *vi2-rates-on* 0 *gsv-map-va* +nvideo-va-first+
+        *gsv-decoder-ready* 0 *gsv-encoder-ready* 0)
   (dotimes (i gsv-handles)
     (setf (aref *gsv-mem-size* i) 0 (aref *gsv-mem-cpu* i) 0 (aref *gsv-mem-bound* i) 0
           (aref *gsv-gpu-start* i) 0 (aref *gsv-gpu-end* i) 0
@@ -212,6 +281,20 @@
     (setf (aref *vi2-grp-ev* i) event-max (aref *vi2-grp-vsync* i) 0
           (aref *vi2-grp-refresh* i) 0 (aref *vi2-grp-hdr* i) 0))
   (dotimes (i vi2-presents) (setf (aref *vi2-p-used* i) 0))
+  (dotimes (i nvideo-codecs)
+    (setf (aref *nv-c-obj* i) obj-max (aref *nv-c-encoder* i) 0 (aref *nv-c-state* i) nvideo-new
+          (aref *nv-c-started* i) 0 (aref *nv-c-eos* i) 0 (aref *nv-c-eos-ts* i) 0
+          (aref *nv-c-codec* i) 0 (aref *nv-c-infmt* i) 0 (aref *nv-c-outfmt* i) 0
+          (aref *nv-c-mime* i) nvideo-mime-none (aref *nv-c-tmem* i) tmem-max (aref *nv-c-work* i) 0
+          (aref *nv-c-w* i) 0 (aref *nv-c-h* i) 0 (aref *nv-c-fps* i) 0 (aref *nv-c-cap* i) 0
+          (aref *nv-c-ev* i) event-max (aref *nv-c-syncpt* i) 0 (aref *nv-c-issued* i) 0
+          (aref *nv-c-next-fence* i) 0 (aref *nv-c-in-head* i) 0 (aref *nv-c-in-cnt* i) 0
+          (aref *nv-c-out-head* i) 0 (aref *nv-c-out-cnt* i) 0 (aref *nv-c-frames* i) 0))
+  (dotimes (i 128)
+    (setf (aref *nv-img-id* i) 0 (aref *nv-img-fence* i) 0 (aref *nv-img-queued* i) 0
+          (aref *nv-img-wait-id* i) #xFFFFFFFF (aref *nv-img-wait-val* i) 0
+          (aref *nv-in-ts* i) 0 (aref *nv-in-size* i) 0 (aref *nv-in-eos* i) 0))
+  (dotimes (i 2048) (setf (aref *nv-out-props* i) 0))
   nil)
 
 (declaim (notinline gsv-count-shown))
@@ -728,6 +811,7 @@
   rc-ok)
 
 (defipc-command "nn::gsv::UserSession" 901 "InitializeVideoDecoder"
+  (setq *gsv-decoder-ready* 1)
   rc-ok)
 
 (defipc-command "nn::gsv::UserSession" 902 "OpenVideoDecoderContext"
@@ -735,6 +819,7 @@
   (gsv-session context "nn::gsv::INativeVideoContext" 0))
 
 (defipc-command "nn::gsv::UserSession" 903 "FinalizeVideoDecoder"
+  (setq *gsv-decoder-ready* 0)
   rc-ok)
 
 (defipc-command "nn::gsv::UserSession" 905 "OpenVideoDecoderContextWithFlag"
@@ -767,6 +852,7 @@
   (gsv-requirements size alignment preference count))
 
 (defipc-command "nn::gsv::UserSession" 1001 "InitializeVideoEncoder"
+  (setq *gsv-encoder-ready* 1)
   rc-ok)
 
 (defipc-command "nn::gsv::UserSession" 1002 "OpenVideoEncoderContext"
@@ -774,6 +860,7 @@
   (gsv-session context "nn::gsv::INativeVideoContext" 1))
 
 (defipc-command "nn::gsv::UserSession" 1003 "FinalizeVideoEncoder"
+  (setq *gsv-encoder-ready* 0)
   rc-ok)
 
 (defipc-command "nn::gsv::UserSession" 1201 "CreateChatContext"
@@ -1136,9 +1223,34 @@
         (setf (aref *vi2-p-used* k) 0))))
   nil)
 
+(declaim (notinline gsv-codec-reset-fields))
+
+(defmacro gsv-open-codec (var enc)
+  "allocate a native video codec slot and session object into VAR -> rc-ok / error"
+  (let ((slot (gensym "SLOT")) (o (gensym "OBJ")) (h (gensym "H")))
+    `(let ((,slot (dotimes (i nvideo-codecs nvideo-codecs)
+                    (when (= (aref *nv-c-obj* i) obj-max) (return i)))))
+       (declare (type (unsigned-byte 32) ,slot))
+       (if (= ,slot nvideo-codecs)
+           rc-codec-no-room
+           (let ((,o (obj-new (iface-of "nn::gsv::INativeVideoCodec") 0)))
+             (declare (type (unsigned-byte 32) ,o))
+             (if (= ,o obj-max)
+                 rc-out-of-handles
+                 (progn
+                   (gsv-codec-reset-fields ,slot)
+                   (setf (aref *nv-c-obj* ,slot) ,o
+                         (aref *nv-c-encoder* ,slot) (if (/= ,enc 0) 1 0)
+                         (aref *obj-data* ,o) ,slot)
+                   (let ((,h (session-new ,o)))
+                     (declare (type (unsigned-byte 32) ,h))
+                     (if (= ,h 0)
+                         (progn (setf (aref *nv-c-obj* ,slot) obj-max) rc-out-of-handles)
+                         (progn (setq ,var ,h) rc-ok))))))))))
+
 (defipc-command "nn::gsv::INativeVideoContext" 1 "CreateCodec"
   :out-handles ((codec move))
-  (gsv-session codec "nn::gsv::INativeVideoCodec" (aref *obj-data* self)))
+  (gsv-open-codec codec (aref *obj-data* self)))
 
 (defipc-command "nn::vi2::IVi2Session" 1 "GetNotificationLimit"
   :outs ((limit u32))
@@ -1495,55 +1607,451 @@
 (defipc-fallback "gsv_user_unknown" gsv-unknown)
 (defipc-fallback "gsv_kuser_unknown" gsv-unknown)
 
-;;; the commands with no body here
+;;; ---- INativeVideoCodec ([SCARLETNX] native_video.c, native_video_core.c; UNVERIFIED) -----------------------
 
+(defun gsv-codec-reset-fields (s)
+  "clear state of codec slot S without releasing kernel handles"
+  (declare (type (unsigned-byte 32) s))
+  (setf (aref *nv-c-state* s) nvideo-new (aref *nv-c-started* s) 0
+        (aref *nv-c-eos* s) 0 (aref *nv-c-eos-ts* s) 0
+        (aref *nv-c-codec* s) 0 (aref *nv-c-infmt* s) 0 (aref *nv-c-outfmt* s) 0
+        (aref *nv-c-mime* s) nvideo-mime-none (aref *nv-c-tmem* s) tmem-max (aref *nv-c-work* s) 0
+        (aref *nv-c-w* s) 0 (aref *nv-c-h* s) 0 (aref *nv-c-fps* s) 0 (aref *nv-c-cap* s) 0
+        (aref *nv-c-ev* s) event-max (aref *nv-c-syncpt* s) 0 (aref *nv-c-issued* s) 0
+        (aref *nv-c-next-fence* s) 0 (aref *nv-c-in-head* s) 0 (aref *nv-c-in-cnt* s) 0
+        (aref *nv-c-out-head* s) 0 (aref *nv-c-out-cnt* s) 0 (aref *nv-c-frames* s) 0)
+  (let ((base (* s nvideo-images)))
+    (declare (type (unsigned-byte 32) base))
+    (dotimes (i nvideo-images)
+      (setf (aref *nv-img-id* (+ base i)) 0 (aref *nv-img-fence* (+ base i)) 0
+            (aref *nv-img-queued* (+ base i)) 0 (aref *nv-img-wait-id* (+ base i)) #xFFFFFFFF
+            (aref *nv-img-wait-val* (+ base i)) 0
+            (aref *nv-in-ts* (+ base i)) 0 (aref *nv-in-size* (+ base i)) 0
+            (aref *nv-in-eos* (+ base i)) 0)))
+  nil)
+
+(defun gsv-codec-reset (s)
+  "return codec slot S to newly-created state, releasing its syncpoint, transfer memory, and event"
+  (declare (type (unsigned-byte 32) s))
+  (let ((sp (aref *nv-c-syncpt* s))
+        (tm (aref *nv-c-tmem* s))
+        (ev (aref *nv-c-ev* s)))
+    (declare (type (unsigned-byte 32) sp tm ev))
+    (when (/= sp 0) (nv-syncpt-free sp))
+    (when (< tm tmem-max) (tmem-unref tm))
+    (when (< ev event-max) (event-unref ev)))
+  (gsv-codec-reset-fields s)
+  nil)
+
+(defun gsv-obj-freed (o)
+  "release any INativeVideoCodec slot owned by freed object O"
+  (declare (type (unsigned-byte 32) o))
+  (dotimes (i nvideo-codecs)
+    (when (= (aref *nv-c-obj* i) o)
+      (gsv-codec-reset i)
+      (setf (aref *nv-c-obj* i) obj-max)))
+  nil)
+
+(defun gsv-codec-slot (self)
+  (declare (type (unsigned-byte 32) self))
+  (aref *obj-data* self))
+
+(defun gsv-codec-submission-ev (s)
+  "signal submission event of codec S while the input ring has room, else clear it"
+  (declare (type (unsigned-byte 32) s))
+  (let ((ev (aref *nv-c-ev* s)))
+    (declare (type (unsigned-byte 32) ev))
+    (when (< ev event-max)
+      (if (< (aref *nv-c-in-cnt* s) nvideo-inputs)
+          (event-signal ev)
+          (event-clear ev))))
+  nil)
+
+(defun gsv-mime-match-p (addr size str)
+  (declare (type (unsigned-byte 64) addr size))
+  (let ((n (length str)))
+    (declare (type (unsigned-byte 32) n))
+    (and (or (= size n) (and (= size (+ n 1)) (= (wr8 (+ addr n)) 0)))
+         (dotimes (i n t)
+           (unless (= (wr8 (+ addr i)) (char-code (char str i))) (return nil))))))
+
+(defun gsv-nvideo-mime (addr size)
+  "parse codec MIME type at guest ADDR (SIZE bytes) -> NVIDEO-MIME-*"
+  (declare (type (unsigned-byte 64) addr size))
+  (cond ((gsv-mime-match-p addr size "video/vp9") nvideo-mime-vp9)
+        ((or (gsv-mime-match-p addr size "video/x-vnd.on2.vp8")
+             (gsv-mime-match-p addr size "video/vp8")) nvideo-mime-vp8)
+        ((gsv-mime-match-p addr size "video/avc") nvideo-mime-h264)
+        ((gsv-mime-match-p addr size "video/av1") nvideo-mime-av1)
+        (t nvideo-mime-none)))
+
+(defun gsv-video-fence (s value dst)
+  (declare (type (unsigned-byte 32) s value dst))
+  (out-put dst 4 (wrap 32 (lognot (aref *nv-c-syncpt* s))))
+  (out-put (+ dst 4) 4 0)
+  (out-put (+ dst 8) 8 value)
+  (out-put (+ dst 16) 8 0)
+  (out-put (+ dst 24) 8 0)
+  nil)
+
+(defun gsv-nv-image-idx (s id)
+  "index 0..15 of image ID in codec S, or NVIDEO-IMAGES when not registered"
+  (declare (type (unsigned-byte 32) s id))
+  (let ((base (* s nvideo-images)))
+    (declare (type (unsigned-byte 32) base))
+    (dotimes (i nvideo-images nvideo-images)
+      (when (= (aref *nv-img-id* (+ base i)) id) (return i)))))
+
+(defun gsv-nv-image-next (s)
+  "lowest-fence queued image index 0..15 in codec S, or NVIDEO-IMAGES"
+  (declare (type (unsigned-byte 32) s))
+  (if (= (aref *nv-c-out-cnt* s) nvideo-outputs)
+      nvideo-images
+      (let ((base (* s nvideo-images))
+            (issued (aref *nv-c-issued* s))
+            (best nvideo-images)
+            (best-d #xFFFFFFFF))
+        (declare (type (unsigned-byte 32) base issued best best-d))
+        (dotimes (i nvideo-images best)
+          (let ((idx (+ base i)))
+            (declare (type (unsigned-byte 32) idx))
+            (when (and (/= (aref *nv-img-id* idx) 0) (= (aref *nv-img-queued* idx) 1))
+              (let ((d (wrap 32 (- (aref *nv-img-fence* idx) issued))))
+                (declare (type (unsigned-byte 32) d))
+                (when (or (= best nvideo-images) (< d best-d))
+                  (setq best i best-d d)))))))))
+
+(defun gsv-nv-write-props (s img-slot img-id ts eos)
+  (declare (type (unsigned-byte 32) s img-id eos) (type (unsigned-byte 64) ts))
+  (let* ((slot (mod (+ (aref *nv-c-out-head* s) (aref *nv-c-out-cnt* s)) nvideo-outputs))
+         (pbase (* (+ (* s nvideo-outputs) slot) nvideo-props))
+         (ns (* ts 1000)))
+    (declare (type (unsigned-byte 32) slot pbase) (type (unsigned-byte 64) ns))
+    (dotimes (k nvideo-props) (setf (aref *nv-out-props* (+ pbase k)) 0))
+    (setf (aref *nv-out-props* pbase) img-id
+          (aref *nv-out-props* (+ pbase 1)) (aref *nv-c-w* s)
+          (aref *nv-out-props* (+ pbase 2)) (aref *nv-c-h* s)
+          (aref *nv-out-props* (+ pbase 3)) (aref *nv-c-w* s)
+          (aref *nv-out-props* (+ pbase 4)) (aref *nv-c-h* s)
+          (aref *nv-out-props* (+ pbase 6)) (ldb (byte 32 0) ns)
+          (aref *nv-out-props* (+ pbase 7)) (ldb (byte 32 32) ns)
+          (aref *nv-out-props* (+ pbase 8)) (if (/= eos 0) 1 0))
+    (setf (aref *nv-c-out-cnt* s) (+ (aref *nv-c-out-cnt* s) 1))
+    (let* ((idx (+ (* s nvideo-images) img-slot))
+           (inc (wrap 32 (- (aref *nv-img-fence* idx) (aref *nv-c-issued* s))))
+           (sp (aref *nv-c-syncpt* s)))
+      (declare (type (unsigned-byte 32) idx inc sp))
+      (setf (aref *nv-c-issued* s) (aref *nv-img-fence* idx)
+            (aref *nv-img-queued* idx) 0
+            (aref *nv-img-wait-id* idx) #xFFFFFFFF)
+      (when (/= sp 0)
+        (dotimes (k inc) (maxwell-syncpt-incr sp))
+        (gsv-syncpt-changed))))
+  nil)
+
+(defun gsv-codec-kick (s)
+  "UNVERIFIED: consume queued input packets into queued images when codec S is started (no host FFmpeg)"
+  (declare (type (unsigned-byte 32) s))
+  (when (and (= (aref *nv-c-state* s) nvideo-configured) (= (aref *nv-c-started* s) 1))
+    (loop while (> (aref *nv-c-in-cnt* s) 0) do
+      (let ((img (gsv-nv-image-next s)))
+        (declare (type (unsigned-byte 32) img))
+        (when (= img nvideo-images) (return))
+        (let* ((head (aref *nv-c-in-head* s))
+               (iidx (+ (* s nvideo-inputs) head))
+               (ts (aref *nv-in-ts* iidx))
+               (eos (aref *nv-in-eos* iidx))
+               (img-id (aref *nv-img-id* (+ (* s nvideo-images) img))))
+          (declare (type (unsigned-byte 32) head iidx eos img-id) (type (unsigned-byte 64) ts))
+          (setf (aref *nv-in-ts* iidx) 0 (aref *nv-in-size* iidx) 0 (aref *nv-in-eos* iidx) 0
+                (aref *nv-c-in-head* s) (mod (+ head 1) nvideo-inputs)
+                (aref *nv-c-in-cnt* s) (- (aref *nv-c-in-cnt* s) 1)
+                (aref *nv-c-frames* s) (+ (aref *nv-c-frames* s) 1))
+          (gsv-nv-write-props s img img-id ts eos)
+          (gsv-codec-submission-ev s)))))
+  nil)
+
+(defun gsv-codec-init (s tm size codec infmt outfmt)
+  (declare (type (unsigned-byte 32) s tm codec infmt outfmt) (type (unsigned-byte 64) size))
+  (unless (= (aref *nv-c-state* s) nvideo-new) (gsv-codec-reset s))
+  (setf (aref *nv-c-state* s) nvideo-initialized
+        (aref *nv-c-tmem* s) tm
+        (aref *nv-c-work* s) size
+        (aref *nv-c-codec* s) codec
+        (aref *nv-c-infmt* s) infmt
+        (aref *nv-c-outfmt* s) outfmt)
+  rc-ok)
+
+(defun gsv-codec-init-tmem (self memory size codec infmt outfmt)
+  (declare (type (unsigned-byte 32) self memory codec infmt outfmt) (type (unsigned-byte 64) size))
+  (let ((s (gsv-codec-slot self))
+        (m (handle-object memory handle-tmem)))
+    (declare (type (unsigned-byte 32) s m))
+    (cond ((>= s nvideo-codecs) rc-codec-bad-state)
+          ((= m handle-none) rc-invalid-handle)
+          ((> size (tmem-size m)) rc-codec-bad-argument)
+          (t (tmem-ref m)
+             (gsv-codec-init s m size codec infmt outfmt)))))
+
+;; UNVERIFIED
 (defipc-command "nn::gsv::INativeVideoCodec" 3 "GetSubmissionEvent"
-  :out-handles ((event copy)))
+  :out-handles ((event copy))
+  (let* ((s (gsv-codec-slot self))
+         (ev (if (< s nvideo-codecs) (aref *nv-c-ev* s) event-max)))
+    (declare (type (unsigned-byte 32) s ev))
+    (if (= ev event-max)
+        rc-codec-bad-state
+        (let ((h (event-new-handle ev)))
+          (declare (type (unsigned-byte 32) h))
+          (if (= h 0) rc-out-of-handles (progn (setq event h) rc-ok))))))
 
-(defipc-command "nn::gsv::INativeVideoCodec" 6 "Start")
+;; UNVERIFIED
+(defipc-command "nn::gsv::INativeVideoCodec" 6 "Start"
+  (let ((s (gsv-codec-slot self)))
+    (declare (type (unsigned-byte 32) s))
+    (if (or (>= s nvideo-codecs) (/= (aref *nv-c-state* s) nvideo-configured))
+        rc-codec-bad-state
+        (progn
+          (setf (aref *nv-c-started* s) 1)
+          (gsv-codec-kick s)
+          rc-ok))))
 
-(defipc-command "nn::gsv::INativeVideoCodec" 8 "Flush")
+;; UNVERIFIED
+(defipc-command "nn::gsv::INativeVideoCodec" 8 "Flush"
+  (let ((s (gsv-codec-slot self)))
+    (declare (type (unsigned-byte 32) s))
+    (if (or (>= s nvideo-codecs) (/= (aref *nv-c-state* s) nvideo-configured))
+        rc-codec-bad-state
+        (progn (gsv-codec-kick s) rc-ok))))
 
+;; UNVERIFIED
 (defipc-command "nn::gsv::INativeVideoCodec" 101 "Configure"
   :args ((configuration "nn::gsv::VideoConfiguration"))
   :buffers ((mime #x5))
-  :outs ((reserved u64)))
+  :outs ((reserved u64))
+  (let ((s (gsv-codec-slot self))
+        (w (wr32 configuration))
+        (h (wr32 (+ configuration 4)))
+        (fps (wr32 (+ configuration 8)))
+        (cap (wr32 (+ configuration 12))))
+    (declare (type (unsigned-byte 32) s w h fps cap))
+    (cond ((or (>= s nvideo-codecs)
+               (/= (aref *nv-c-state* s) nvideo-initialized)
+               (/= (aref *nv-c-encoder* s) 0))
+           rc-codec-bad-state)
+          ((or (= mime 0) (= mime-size 0) (> mime-size 64) (not (vm-mapped mime mime-size)))
+           rc-codec-bad-argument)
+          ((or (= w 0) (= h 0) (> w 8192) (> h 8192))
+           rc-codec-bad-argument)
+          (t
+           (let* ((kind (gsv-nvideo-mime mime mime-size))
+                  (eff-kind (if (and (= kind nvideo-mime-none) (= (aref *nv-c-codec* s) 0)) nvideo-mime-h264 kind)))
+             (declare (type (unsigned-byte 32) kind eff-kind))
+             (if (= eff-kind nvideo-mime-none)
+                 rc-codec-bad-argument
+                 (let ((ev (event-new 0)))
+                   (declare (type (unsigned-byte 32) ev))
+                   (if (= ev event-max)
+                       rc-codec-no-room
+                       (progn
+                         (setf (aref *nv-c-ev* s) ev
+                               (aref *nv-c-mime* s) eff-kind
+                               (aref *nv-c-w* s) w (aref *nv-c-h* s) h
+                               (aref *nv-c-fps* s) fps (aref *nv-c-cap* s) cap
+                               (aref *nv-c-state* s) nvideo-configured)
+                         (gsv-codec-submission-ev s)
+                         (setq reserved 0)
+                         rc-ok)))))))))
 
+;; UNVERIFIED
 (defipc-command "nn::gsv::INativeVideoCodec" 109 "Submit"
   :args ((timestamp u64) (eos u8))
   :buffers ((input #x5))
   :outs ((consumed u64))
-  :unsorted t)
+  :unsorted t
+  (let ((s (gsv-codec-slot self)))
+    (declare (type (unsigned-byte 32) s))
+    (cond ((or (>= s nvideo-codecs) (/= (aref *nv-c-state* s) nvideo-configured))
+           rc-codec-bad-state)
+          ((or (> input-size #x7FFFFFFF) (and (> input-size 0) (not (vm-mapped input input-size))))
+           rc-codec-bad-argument)
+          ((and (/= eos 0) (= input-size 0) (/= (aref *nv-c-in-cnt* s) 0)
+                (/= (aref *nv-in-eos* (+ (* s nvideo-inputs)
+                                         (mod (+ (aref *nv-c-in-head* s) (aref *nv-c-in-cnt* s) -1)
+                                              nvideo-inputs)))
+                    0))
+           (setq consumed 0) rc-ok)
+          (t
+           (let ((need (+ (if (/= input-size 0) 1 0) (if (/= eos 0) 1 0))))
+             (declare (type (unsigned-byte 32) need))
+             (if (> (+ (aref *nv-c-in-cnt* s) need) nvideo-inputs)
+                 (progn (gsv-codec-submission-ev s) rc-codec-input-full)
+                 (progn
+                   (when (/= input-size 0)
+                     (let* ((cnt (aref *nv-c-in-cnt* s))
+                            (slot (mod (+ (aref *nv-c-in-head* s) cnt) nvideo-inputs))
+                            (idx (+ (* s nvideo-inputs) slot)))
+                       (declare (type (unsigned-byte 32) cnt slot idx))
+                       (setf (aref *nv-in-ts* idx) timestamp
+                             (aref *nv-in-size* idx) (wrap 32 input-size)
+                             (aref *nv-in-eos* idx) 0
+                             (aref *nv-c-in-cnt* s) (+ cnt 1))))
+                   (when (/= eos 0)
+                     (let* ((cnt (aref *nv-c-in-cnt* s))
+                            (slot (mod (+ (aref *nv-c-in-head* s) cnt) nvideo-inputs))
+                            (idx (+ (* s nvideo-inputs) slot)))
+                       (declare (type (unsigned-byte 32) cnt slot idx))
+                       (setf (aref *nv-in-ts* idx) timestamp
+                             (aref *nv-in-size* idx) 0
+                             (aref *nv-in-eos* idx) 1
+                             (aref *nv-c-in-cnt* s) (+ cnt 1))))
+                   (gsv-codec-kick s)
+                   (gsv-codec-submission-ev s)
+                   (setq consumed input-size)
+                   rc-ok)))))))
 
-(defipc-command "nn::gsv::INativeVideoCodec" 115 "Finalize")
+;; UNVERIFIED
+(defipc-command "nn::gsv::INativeVideoCodec" 115 "Finalize"
+  (let ((s (gsv-codec-slot self)))
+    (declare (type (unsigned-byte 32) s))
+    (when (< s nvideo-codecs) (gsv-codec-reset s)))
+  rc-ok)
 
+;; UNVERIFIED
 (defipc-command "nn::gsv::INativeVideoCodec" 200 "InitializeWithTransferMemory"
   :args ((size u64) (codec u32) (input-format u32) (output-format u32))
   :handles ((memory copy))
-  :unsorted t)
+  :unsorted t
+  (gsv-codec-init-tmem self memory size codec input-format output-format))
 
+;; UNVERIFIED
 (defipc-command "nn::gsv::INativeVideoCodec" 201 "InitializeH264WithTransferMemory"
   :args ((size u64) (codec u32) (input-format u32) (output-format u32) (extra u32))
   :handles ((memory copy))
-  :unsorted t)
+  :unsorted t
+  (gsv-codec-init-tmem self memory size codec input-format output-format))
 
-(defipc-command "nn::gsv::INativeVideoCodec" 207 "Stop")
+;; UNVERIFIED
+(defipc-command "nn::gsv::INativeVideoCodec" 207 "Stop"
+  (let ((s (gsv-codec-slot self)))
+    (declare (type (unsigned-byte 32) s))
+    (if (or (>= s nvideo-codecs) (/= (aref *nv-c-state* s) nvideo-configured))
+        rc-codec-bad-state
+        (progn
+          (setf (aref *nv-c-in-head* s) 0 (aref *nv-c-in-cnt* s) 0
+                (aref *nv-c-started* s) 0 (aref *nv-c-eos* s) 0)
+          (gsv-codec-submission-ev s)
+          rc-ok))))
 
+;; UNVERIFIED
 (defipc-command "nn::gsv::INativeVideoCodec" 210 "InitializeWithProcess"
   :args ((size u64) (codec u32) (input-format u32) (output-format u32))
   :handles ((process copy))
-  :unsorted t)
+  :unsorted t
+  (let ((s (gsv-codec-slot self)))
+    (declare (type (unsigned-byte 32) s))
+    (if (>= s nvideo-codecs)
+        rc-codec-bad-state
+        (gsv-codec-init s tmem-max size codec input-format output-format))))
 
+;; UNVERIFIED
 (defipc-command "nn::gsv::INativeVideoCodec" 212 "UnregisterImage"
-  :args ((image u32) (reserved (bytes #x1C 4))))
+  :args ((image u32) (reserved (bytes #x1C 4)))
+  (let ((s (gsv-codec-slot self)))
+    (declare (type (unsigned-byte 32) s))
+    (if (or (>= s nvideo-codecs) (= image 0))
+        rc-codec-not-found
+        (let ((i (gsv-nv-image-idx s image)))
+          (declare (type (unsigned-byte 32) i))
+          (if (= i nvideo-images)
+              rc-codec-not-found
+              (let ((idx (+ (* s nvideo-images) i)))
+                (declare (type (unsigned-byte 32) idx))
+                (setf (aref *nv-img-id* idx) 0 (aref *nv-img-fence* idx) 0
+                      (aref *nv-img-queued* idx) 0 (aref *nv-img-wait-id* idx) #xFFFFFFFF
+                      (aref *nv-img-wait-val* idx) 0)
+                rc-ok))))))
 
+;; UNVERIFIED
 (defipc-command "nn::gsv::INativeVideoCodec" 213 "GetOutputProperties"
-  :outs ((properties (bytes #x40 4))))
+  :outs ((properties (bytes #x40 4)))
+  (let ((s (gsv-codec-slot self)))
+    (declare (type (unsigned-byte 32) s))
+    (if (or (>= s nvideo-codecs) (= (aref *nv-c-out-cnt* s) 0))
+        rc-codec-output-empty
+        (let* ((head (aref *nv-c-out-head* s))
+               (pbase (* (+ (* s nvideo-outputs) head) nvideo-props)))
+          (declare (type (unsigned-byte 32) head pbase))
+          (dotimes (k nvideo-props)
+            (out-put (+ properties (* 4 k)) 4 (aref *nv-out-props* (+ pbase k))))
+          (setf (aref *nv-c-out-head* s) (mod (+ head 1) nvideo-outputs)
+                (aref *nv-c-out-cnt* s) (- (aref *nv-c-out-cnt* s) 1))
+          (gsv-codec-kick s)
+          rc-ok))))
 
+;; UNVERIFIED
 (defipc-command "nn::gsv::INativeVideoCodec" 311 "RegisterImage"
   :args ((image u32) (reserved (bytes #xC 4)))
-  :outs ((fence "nn::gsv::VideoFence")))
+  :outs ((fence "nn::gsv::VideoFence"))
+  (let ((s (gsv-codec-slot self)))
+    (declare (type (unsigned-byte 32) s))
+    (cond ((or (>= s nvideo-codecs) (= (aref *nv-c-state* s) nvideo-new)) rc-codec-bad-state)
+          ((or (= image 0) (= (gsv-pool-of image) gsv-pools)) rc-codec-not-found)
+          ((/= (gsv-nv-image-idx s image) nvideo-images) rc-codec-bad-state)
+          (t
+           (let ((free (gsv-nv-image-idx s 0)))
+             (declare (type (unsigned-byte 32) free))
+             (if (= free nvideo-images)
+                 rc-codec-no-room
+                 (let ((sp (aref *nv-c-syncpt* s)))
+                   (declare (type (unsigned-byte 32) sp))
+                   (when (= sp 0)
+                     (setq sp (nv-syncpt-alloc))
+                     (when (/= sp 0)
+                       (let ((val (maxwell-syncpt-read sp)))
+                         (declare (type (unsigned-byte 32) val))
+                         (setf (aref *nv-c-syncpt* s) sp
+                               (aref *nv-c-issued* s) val
+                               (aref *nv-c-next-fence* s) val))))
+                   (if (= sp 0)
+                       rc-codec-no-room
+                       (let* ((val (wrap 32 (+ (aref *nv-c-next-fence* s) 1)))
+                              (idx (+ (* s nvideo-images) free)))
+                         (declare (type (unsigned-byte 32) val idx))
+                         (setf (aref *nv-c-next-fence* s) val
+                               (aref *nv-img-id* idx) image
+                               (aref *nv-img-fence* idx) val
+                               (aref *nv-img-queued* idx) 1
+                               (aref *nv-img-wait-id* idx) #xFFFFFFFF
+                               (aref *nv-img-wait-val* idx) 0)
+                         (gsv-video-fence s val fence)
+                         (gsv-codec-kick s)
+                         rc-ok)))))))))
 
+;; UNVERIFIED
 (defipc-command "nn::gsv::INativeVideoCodec" 314 "ReleaseImage"
   :args ((image u32) (reserved u32) (wait "nn::gsv::NativeSyncHandle") (reserved2 u64))
-  :outs ((fence "nn::gsv::VideoFence")))
+  :outs ((fence "nn::gsv::VideoFence"))
+  (let ((s (gsv-codec-slot self)))
+    (declare (type (unsigned-byte 32) s))
+    (if (or (>= s nvideo-codecs) (= image 0))
+        rc-codec-not-found
+        (let ((i (gsv-nv-image-idx s image)))
+          (declare (type (unsigned-byte 32) i))
+          (if (= i nvideo-images)
+              rc-codec-not-found
+              (let ((idx (+ (* s nvideo-images) i)))
+                (declare (type (unsigned-byte 32) idx))
+                (when (= (aref *nv-img-queued* idx) 0)
+                  (let ((val (wrap 32 (+ (aref *nv-c-next-fence* s) 1)))
+                        (wid (wrap 32 (lognot (wr32 wait))))
+                        (wval (wr32 (+ wait 8))))
+                    (declare (type (unsigned-byte 32) val wid wval))
+                    (setf (aref *nv-c-next-fence* s) val
+                          (aref *nv-img-queued* idx) 1
+                          (aref *nv-img-fence* idx) val
+                          (aref *nv-img-wait-id* idx) (if (< wid 192) wid #xFFFFFFFF)
+                          (aref *nv-img-wait-val* idx) wval)))
+                (gsv-video-fence s (aref *nv-img-fence* idx) fence)
+                (gsv-codec-kick s)
+                rc-ok))))))

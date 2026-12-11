@@ -217,7 +217,7 @@
 (defipc-interface "nn::hid::IHidSystemServer" :services ("hid:sys") :fallback "stub_ok")
 (defipc-interface "nns::nvdrv::INvDrvServices" :services ("nvdrv" "nvdrv:a" "nvdrv:s" "nvdrv:t") :fallback "stub_ok" :prefix "nvdrv")
 (defipc-interface "nn::gsv::INativeVideoContext" :fallback "ipc_unknown" :prefix "gsvvideo")
-(defipc-interface "nn::gsv::INativeVideoCodec" :fallback "ipc_unknown")
+(defipc-interface "nn::gsv::INativeVideoCodec" :fallback "ipc_unknown" :prefix "gsvcodec")
 (defipc-interface "nn::gsv::UserSession" :fallback "gsv_user_unknown" :prefix "gsvu")
 (defipc-interface "nn::gsv::CameraSession" :fallback "gsv_camera_none" :prefix "gsvcam")
 (defipc-interface "nn::gsv::GraphicsFrameSession" :fallback "stub_ok" :prefix "gsvframe")

@@ -262,4 +262,54 @@ GetDefaultDisplayResolution, TV 2160: 0 00000F00 00000870
 ok: 3840x2160 in the dock
 GetDefaultDisplayResolution, handheld: 0 00000500 000002D0
 ok: 1280x720 in the hands
+
+---- INativeVideoCodec (UNVERIFIED)
+CreateNativeMemory 4 MiB for video: 0 00000003
+BindNativeMemory vmem: 0
+ok: BindNativeMemory video
+CreateVideoImagePool codec: 0 00000005
+Codec Init bad size: 17726F
+ok: InitializeWithTransferMemory bad size -> BadArgument
+Codec Init ok: 0
+ok: InitializeWithTransferMemory ok
+Codec Configure: 0 00000000 00000000
+ok: Configure VP9 640x360
+Codec Configure again: 17746F
+ok: Configure after configured -> BadState
+Codec GetSubmissionEvent: 0 handles D0019
+ok: submission event signaled
+Codec GetOutputProperties empty: 1C286F
+ok: GetOutputProperties empty -> OutputEmpty
+Codec RegisterImage img0: 0 FFFFFFEA 00000000 00000001 00000000 00000000 00000000 00000000 00000000
+ok: RegisterImage fence 1 and valid encoded syncpt
+Codec RegisterImage img1: 0 FFFFFFEA 00000000 00000002 00000000 00000000 00000000 00000000 00000000
+ok: RegisterImage img1 fence 2
+Codec Submit stopped: 0 00000004 00000000
+ok: Submit packet while stopped
+ok: consumed 4
+Codec Start: 0
+ok: Codec Start drains input
+Codec GetOutputProperties frame 0: 0 00000005 00000280 00000168 00000280 00000168 00000000 0012D450 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+ok: output props img0 640x360 1234us eos=0
+Codec ReleaseImage img0: 0 FFFFFFEA 00000000 00000003 00000000 00000000 00000000 00000000 00000000
+ok: ReleaseImage img0 -> fence 3
+Codec Submit eos: 0 00000000 00000000
+ok: Submit EOS packet
+Codec GetOutputProperties eos: 0 00000006 00000280 00000168 00000280 00000168 00000000 0056A3B0 00000000 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+ok: output props img1 eos=1
+Codec Flush: 0
+ok: Codec Flush
+Codec Stop: 0
+ok: Codec Stop
+Codec Unregister bad: 17766F
+ok: UnregisterImage img0
+Codec Unreg: 0
+ok: UnregisterImage img0 ok
+Codec Finalize: 0
+ok: Codec Finalize
+Codec InitProcess: 0
+ok: InitializeWithProcess after Finalize
+Codec Finalize 2: 0
+DestroyVideoImagePool codec: 0
+DestroyNativeMemory video: 0
 [exit 0]

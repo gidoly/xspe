@@ -85,4 +85,5 @@
   (ldr-obj-freed o)
   (ssl-obj-freed o)
   (mm-obj-freed o)
+  (gsv-obj-freed o)
   nil)

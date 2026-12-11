@@ -274,6 +274,68 @@
       (check "FinalizeNmouse releases tmem" (list (ask *hid* "FinalizeNmouse" 0) sys.horizon.service::*hid-nmouse-addr*) '(0 0))
       (sys.horizon.kernel::handle-close nm-tm))))
 
+(format t "~%---- six-axis, touch, split/merge, and vibration hold (UNVERIFIED)~%")
+(set-pad (ash 1 32) #x80808080)
+(request 4 100 (list #x1F 0 0 0) :pid t)
+(ask *hid* "SetSupportedNpadStyleSet all" 0)
+(ww32 +buf+ 0) (ww32 (+ +buf+ 4) 1)
+(request 4 102 '(0 0) :pid t :x (list (list +buf+ 8 0)))
+(ask *hid* "SetSupportedNpadIdType No1 No2" 0)
+(clock-skip 16667)
+(services-tick (clock-now))
+(let* ((sa (lifo #x1758))
+       (st (+ sa #x20 (* (wr64 (+ sa #x10)) #x68) 8)))
+  (check "full-key six-axis LIFO resting pose (acc.z=-1, dir.xx=1, attr=1)"
+         (list (wr64 (+ sa 8)) (wr32 (+ st #x18)) (wr32 (+ st #x34)) (wr32 (+ st #x58)))
+         '(17 #xBF800000 #x3F800000 1)))
+(setf (aref sys.horizon.service::*hid-motion-valid* 0) 1
+      (aref sys.horizon.service::*hid-motion-acc* 2) -1.0f0
+      (aref sys.horizon.service::*hid-motion-gyro* 2) 1.0f0)
+(clock-skip 16667)
+(services-tick (clock-now))
+(request 4 82 (list #x20000 0 0 0) :pid t)
+(check "IsSixAxisSensorAtRest false while rotating" (list (ask *hid* "AtRest rotating" 1) (reply32 0)) '(0 0))
+(setf (aref sys.horizon.service::*hid-motion-valid* 0) 0
+      (aref sys.horizon.service::*hid-motion-gyro* 2) 0.0f0)
+(request 4 82 (list #x20000 0 0 0) :pid t)
+(check "IsSixAxisSensorAtRest true when cleared" (list (ask *hid* "AtRest cleared" 1) (reply32 0)) '(0 1))
+;; Joy-Con Dual split -> Left (No1) + Right (No2), then Dual again
+(setf (aref sys.horizon.service::*hid-pad-kind* 0) sys.horizon.service::hid-pad-joy-dual)
+(request 4 133 (list 0 0 0 0 0 0) :pid t)
+(check "split Joy-Dual onto No1 + No2"
+       (list (ask *hid* "SetNpadJoyAssignmentModeSingleWithDestination" 2)
+             (reply32 0) (reply32 1) (wr32 +npad0+) (wr32 (+ +npad0+ #x5000)))
+       '(0 1 1 #x8 #x10))
+(request 4 211 (list #x100 0 0 0) :pid t)
+(check "IsVibrationDeviceMounted on split No2" (list (ask *hid* "Mounted No2" 1) (reply32 0)) '(0 1))
+(request 4 201 (list #x100 (core::f32-bits 0.5f0) (core::f32-bits 160.0f0)
+                     (core::f32-bits 0.25f0) (core::f32-bits 320.0f0) 0 0 0) :pid t)
+(ask *hid* "SendVibrationValue No2" 0)
+(request 4 202 (list #x100 0 0 0) :pid t)
+(check "GetActualVibrationValue No2 & peak hold"
+       (list (ask *hid* "GetActualVibrationValue No2" 4)
+             (reply32 0) (reply32 2)
+             (aref sys.horizon.service::*hid-rumble-peak* 1))
+       (list 0 (core::f32-bits 0.5f0) (core::f32-bits 0.25f0) (logior 32767 (ash 16383 16))))
+(request 4 124 (list 0 0 0 0) :pid t)
+(check "SetNpadJoyAssignmentModeDual restores JoyDual"
+       (list (ask *hid* "SetNpadJoyAssignmentModeDual" 0) (wr32 +npad0+) (wr32 (+ +npad0+ #x5000)))
+       '(0 #x4 0))
+;; Merge Left (slot 0) + Right (slot 1): sample connection first, then merge
+(ref-hid-set 1 (ash 1 14))
+(clock-skip 16667)
+(services-tick (clock-now))
+(setf (aref sys.horizon.service::*hid-pad-kind* 0) sys.horizon.service::hid-pad-joy-left
+      (aref sys.horizon.service::*hid-pad-kind* 1) sys.horizon.service::hid-pad-joy-right)
+(request 4 125 (list 0 1 0 0) :pid t)
+(check "MergeSingleJoyAsDualJoy combines No1 + No2"
+       (list (ask *hid* "MergeSingleJoyAsDualJoy" 0) (wr32 +npad0+) (wr32 (+ +npad0+ #x5000)))
+       '(0 #x4 0))
+(request 4 122 (list 0 0 0 0) :pid t)
+(check "SetNpadJoyAssignmentModeSingleByDefault unmerges"
+       (list (ask *hid* "SingleByDefault unmerge" 0) (wr32 +npad0+) (wr32 (+ +npad0+ #x5000)))
+       '(0 #x8 #x10))
+
 (format t "samples: ~D; requests with no body here: ~D, to undeclared commands: ~D~%"
         sys.horizon.service::*hid-samples* *ipc-todo* *ipc-unknown*)
 

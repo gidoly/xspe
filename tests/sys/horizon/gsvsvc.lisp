@@ -397,3 +397,78 @@
 (request 4 60 '())
 (ask *state* "GetDefaultDisplayResolution, handheld" 2)
 (check "1280x720 in the hands" (list (reply32 0) (reply32 1)) '(1280 720))
+
+(format t "~%---- INativeVideoCodec (UNVERIFIED)~%")
+(let ((cpu (aref sys.horizon.kernel::*k-cpu* 0)))
+  (setf (aref (a64-x cpu) 1) (+ *gsv-heap* #x30000)
+        (aref (a64-x cpu) 2) #x10000
+        (aref (a64-x cpu) 3) 3)
+  (sys.horizon.kernel::svc-create-transfer-memory cpu)
+  (let ((codec-tm (aref (a64-x cpu) 1)))
+    (tipc *gsv* 111 (list 0 #x400000 0) "CreateNativeMemory 4 MiB for video" 1)
+    (let ((vmem (tout32 0)))
+      (check "BindNativeMemory video" (tipc *gsv* 423 (bind423 vmem #x90000000 #x400000) "BindNativeMemory vmem" 0) 0)
+      (tipc *gsv* 911 (append *nv12-640* (list 2 vmem)) "CreateVideoImagePool codec" 1)
+      (let ((img0 (tout32 0)))
+        (check "InitializeWithTransferMemory bad size -> BadArgument"
+               (tipc-ex *codec* 200 (list #x20000 0 0 0 0) "Codec Init bad size" 0 :copy (list codec-tm)) #x17726F)
+        (check "InitializeWithTransferMemory ok"
+               (tipc-ex *codec* 200 (list #x10000 0 0 0 0) "Codec Init ok" 0 :copy (list codec-tm)) 0)
+        (let ((mime-addr (+ +buf+ #x8000)))
+          (loop for ch across "video/vp9" for i from 0 do (ww8 (+ mime-addr i) (char-code ch)))
+          (ww8 (+ mime-addr 9) 0)
+          (check "Configure VP9 640x360"
+                 (tipc-ex *codec* 101 (list 640 360 30 #x10000 0 0 0 0) "Codec Configure" 2
+                          :a (list (list mime-addr 10)))
+                 0)
+          (ww8 mime-addr (char-code #\x))
+          (check "Configure after configured -> BadState"
+                 (tipc-ex *codec* 101 (list 640 360 30 #x10000 0 0 0 0) "Codec Configure again" 0
+                          :a (list (list mime-addr 10)))
+                 #x17746F))
+        (tipc *codec* 3 '() "Codec GetSubmissionEvent" 0)
+        (check "submission event signaled" (poll *handles*) "0, index 0")
+        (check "GetOutputProperties empty -> OutputEmpty"
+               (tipc *codec* 213 '() "Codec GetOutputProperties empty" 0) #x1C286F)
+        (tipc *codec* 311 (list img0 0 0 0) "Codec RegisterImage img0" 8)
+        (let ((enc-sp (tout32 0)) (f1 (tout64 2)))
+          (check "RegisterImage fence 1 and valid encoded syncpt"
+                 (list (> enc-sp 0) f1) '(t 1))
+          (tipc *codec* 311 (list (+ img0 1) 0 0 0) "Codec RegisterImage img1" 8)
+          (check "RegisterImage img1 fence 2" (tout64 2) 2)
+          (ww32 (+ +buf+ #x8100) #x11223344)
+          (check "Submit packet while stopped"
+                 (tipc-ex *codec* 109 (list 1234 0 0) "Codec Submit stopped" 2
+                          :a (list (list (+ +buf+ #x8100) 4)))
+                 0)
+          (check "consumed 4" (tout64 0) 4)
+          (check "Codec Start drains input" (tipc *codec* 6 '() "Codec Start" 0) 0)
+          (tipc *codec* 213 '() "Codec GetOutputProperties frame 0" 16)
+          (check "output props img0 640x360 1234us eos=0"
+                 (list (tout32 0) (tout32 1) (tout32 2) (tout64 6) (tout32 8))
+                 (list img0 640 360 1234000 0))
+          (check "ReleaseImage img0 -> fence 3"
+                 (progn (tipc *codec* 314 (list img0 0 #xFFFFFFFF 0 0 0 0 0) "Codec ReleaseImage img0" 8)
+                        (tout64 2))
+                 3)
+          (check "Submit EOS packet"
+                 (tipc-ex *codec* 109 (list 5678 0 1) "Codec Submit eos" 2
+                          :a (list (list (+ +buf+ #x8100) 0)))
+                 0)
+          (tipc *codec* 213 '() "Codec GetOutputProperties eos" 16)
+          (check "output props img1 eos=1"
+                 (list (tout32 0) (tout64 6) (tout32 8))
+                 (list (+ img0 1) 5678000 1))
+          (check "Codec Flush" (tipc *codec* 8 '() "Codec Flush" 0) 0)
+          (check "Codec Stop" (tipc *codec* 207 '() "Codec Stop" 0) 0)
+          (check "UnregisterImage img0" (tipc *codec* 212 (make-list 8 :initial-element 0) "Codec Unregister bad" 0)
+                 #x17766F)
+          (check "UnregisterImage img0 ok" (tipc *codec* 212 (cons img0 (make-list 7 :initial-element 0)) "Codec Unreg" 0)
+                 0)
+          (check "Codec Finalize" (tipc *codec* 115 '() "Codec Finalize" 0) 0)
+          (check "InitializeWithProcess after Finalize"
+                 (tipc-ex *codec* 210 (list #x10000 0 0 0 0) "Codec InitProcess" 0 :copy (list #xFFFF8001)) 0)
+          (tipc *codec* 115 '() "Codec Finalize 2" 0))
+        (tipc *gsv* 912 (list img0) "DestroyVideoImagePool codec" 0))
+      (tipc *gsv* 112 (list vmem) "DestroyNativeMemory video" 0))
+    (sys.horizon.kernel::handle-close codec-tm)))

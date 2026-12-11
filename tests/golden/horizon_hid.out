@@ -118,6 +118,28 @@ ok: SetMouseLibraryVersion: ok
 ok: Nmouse clamped pointer for merged & zero for left
 FinalizeNmouse: 0
 ok: FinalizeNmouse releases tmem
-samples: 26; requests with no body here: 0, to undeclared commands: 0
+
+---- six-axis, touch, split/merge, and vibration hold (UNVERIFIED)
+SetSupportedNpadStyleSet all: 0
+SetSupportedNpadIdType No1 No2: 0
+ok: full-key six-axis LIFO resting pose (acc.z=-1, dir.xx=1, attr=1)
+AtRest rotating: 0 00000000
+ok: IsSixAxisSensorAtRest false while rotating
+AtRest cleared: 0 00000001
+ok: IsSixAxisSensorAtRest true when cleared
+SetNpadJoyAssignmentModeSingleWithDestination: 0 00000001 00000001
+ok: split Joy-Dual onto No1 + No2
+Mounted No2: 0 00000001
+ok: IsVibrationDeviceMounted on split No2
+SendVibrationValue No2: 0
+GetActualVibrationValue No2: 0 3F000000 43200000 3E800000 43A00000
+ok: GetActualVibrationValue No2 & peak hold
+SetNpadJoyAssignmentModeDual: 0
+ok: SetNpadJoyAssignmentModeDual restores JoyDual
+MergeSingleJoyAsDualJoy: 0
+ok: MergeSingleJoyAsDualJoy combines No1 + No2
+SingleByDefault unmerge: 0
+ok: SetNpadJoyAssignmentModeSingleByDefault unmerges
+samples: 29; requests with no body here: 0, to undeclared commands: 0
 ok: the hotplug list: npad, 9; hid's entries: 10
 [exit 0]
