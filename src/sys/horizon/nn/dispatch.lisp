@@ -286,12 +286,111 @@
     (setq *label-part* n)
     h))
 
-(defun pc-relative-p (w)
-  "the A64 word W reads the pc: ADR, ADRP, B, BL, B.cond, CBZ, CBNZ, TBZ, TBNZ, a literal load"
-  (declare (type (unsigned-byte 32) w))
-  (or (= (logand w #x1F000000) #x10000000) (= (logand w #x7C000000) #x14000000)
-      (= (logand w #xFF000010) #x54000000) (= (logand w #x7E000000) #x34000000)
-      (= (logand w #x7E000000) #x36000000) (= (logand w #x3B000000) #x18000000)))
+(defun hook-ldr-lit-x (reg word-off)
+  "encode A64 `ldr Xreg, [pc + word-off*4]`"
+  (declare (type (unsigned-byte 32) reg) (type (signed-byte 32) word-off))
+  (logior #x58000000 (ash (logand word-off #x7FFFF) 5) (logand reg 31)))
+
+(defun hook-br (reg)
+  "encode A64 `br Xreg`"
+  (declare (type (unsigned-byte 32) reg))
+  (logior #xD61F0000 (ash (logand reg 31) 5)))
+
+(defun hook-emit-step (tr first-word ret-addr jmp)
+  "write 24-byte trampoline step at TR: FIRST-WORD then indirect BR Xjmp to RET-ADDR"
+  (declare (type (unsigned-byte 64) tr ret-addr) (type (unsigned-byte 32) first-word jmp))
+  (ww32 tr first-word)
+  (ww32 (+ tr 4) (hook-ldr-lit-x jmp 3))
+  (ww32 (+ tr 8) (hook-br jmp))
+  (ww32 (+ tr 12) #xD503201F)                                           ; nop
+  (ww64 (+ tr 16) ret-addr)
+  1)
+
+(defun hook-emit-cond-branch (tr reloc-br next-pc target)
+  "write 40-byte conditional branch trampoline at TR: RELOC-BR -> +16, else NEXT-PC"
+  (declare (type (unsigned-byte 64) tr next-pc target) (type (unsigned-byte 32) reloc-br))
+  (ww32 tr reloc-br)
+  (ww32 (+ tr 4) (hook-ldr-lit-x 17 5))                                 ; -> +24
+  (ww32 (+ tr 8) (hook-br 17))
+  (ww32 (+ tr 12) #xD503201F)                                           ; nop
+  (ww32 (+ tr 16) (hook-ldr-lit-x 17 4))                                ; -> +32
+  (ww32 (+ tr 20) (hook-br 17))
+  (ww64 (+ tr 24) next-pc)
+  (ww64 (+ tr 32) target)
+  1)
+
+(defun hook-write-tramp (tr addr w)
+  "emit relocated trampoline at TR (<= 48 bytes) for entry instruction W at ADDR -> 1 ok, 0 refused"
+  (declare (type (unsigned-byte 64) tr addr) (type (unsigned-byte 32) w))
+  (let ((next-pc (wrap 64 (+ addr 4))))
+    (declare (type (unsigned-byte 64) next-pc))
+    (cond
+      ((= (logand w #x1F000000) #x10000000)                            ; ADR / ADRP
+       (let* ((imm21 (logior (ash (ldb (byte 19 5) w) 2) (ldb (byte 2 29) w)))
+              (target (wrap 64 (if (logbitp 31 w)
+                                   (+ (logand addr (lognot #xFFF)) (sext 33 (ash imm21 12)))
+                                   (+ addr (sext 21 imm21)))))
+              (rd (ldb (byte 5 0) w)))
+         (declare (type (unsigned-byte 32) imm21 rd) (type (unsigned-byte 64) target))
+         (if (= rd 31)
+             (hook-emit-step tr #xD503201F next-pc 17)
+             (let ((jmp (if (= rd 17) 16 17)))
+               (declare (type (unsigned-byte 32) jmp))
+               (ww32 tr (hook-ldr-lit-x rd 4))
+               (ww32 (+ tr 4) (hook-ldr-lit-x jmp 5))
+               (ww32 (+ tr 8) (hook-br jmp))
+               (ww32 (+ tr 12) #xD503201F)
+               (ww64 (+ tr 16) target)
+               (ww64 (+ tr 24) next-pc)
+               1))))
+      ((= (logand w #x7C000000) #x14000000)                            ; B / BL
+       (let ((target (wrap 64 (+ addr (sext 28 (ash (ldb (byte 26 0) w) 2))))))
+         (declare (type (unsigned-byte 64) target))
+         (if (logbitp 31 w)
+             (progn (ww32 tr (hook-ldr-lit-x 30 4))
+                    (ww32 (+ tr 4) (hook-ldr-lit-x 17 5))
+                    (ww32 (+ tr 8) (hook-br 17))
+                    (ww32 (+ tr 12) #xD503201F)
+                    (ww64 (+ tr 16) next-pc)
+                    (ww64 (+ tr 24) target)
+                    1)
+             (progn (ww32 tr (hook-ldr-lit-x 17 2))
+                    (ww32 (+ tr 4) (hook-br 17))
+                    (ww64 (+ tr 8) target)
+                    1))))
+      ((= (logand w #xFF000010) #x54000000)                            ; B.cond
+       (let ((target (wrap 64 (+ addr (sext 21 (ash (ldb (byte 19 5) w) 2))))))
+         (declare (type (unsigned-byte 64) target))
+         (hook-emit-cond-branch tr (logior (logand w #xFF00001F) (ash 4 5)) next-pc target)))
+      ((= (logand w #x7E000000) #x34000000)                            ; CBZ / CBNZ
+       (let ((target (wrap 64 (+ addr (sext 21 (ash (ldb (byte 19 5) w) 2))))))
+         (declare (type (unsigned-byte 64) target))
+         (hook-emit-cond-branch tr (logior (logand w #xFF00001F) (ash 4 5)) next-pc target)))
+      ((= (logand w #x7E000000) #x36000000)                            ; TBZ / TBNZ
+       (let ((target (wrap 64 (+ addr (sext 16 (ash (ldb (byte 14 5) w) 2))))))
+         (declare (type (unsigned-byte 64) target))
+         (hook-emit-cond-branch tr (logior (logand w #xFFF8001F) (ash 4 5)) next-pc target)))
+      ((= (logand w #x3B000000) #x18000000)                            ; literal loads / PRFM
+       (let* ((v (logbitp 26 w))
+              (opc (ldb (byte 2 30) w))
+              (rt (ldb (byte 5 0) w))
+              (ea (wrap 64 (+ addr (sext 21 (ash (ldb (byte 19 5) w) 2))))))
+         (declare (type (unsigned-byte 32) opc rt) (type (unsigned-byte 64) ea))
+         (cond ((and v (= opc 3)) 0)                                    ; unallocated SIMD literal
+               ((and (not v) (= opc 3)) (hook-emit-step tr #xD503201F next-pc 17))
+               (t (let ((ld-base (if v
+                                     (case opc (0 #xBD400220) (1 #xFD400220) (t #x3DC00220))
+                                     (case opc (0 #xB9400220) (1 #xF9400220) (t #xB9800220))))
+                        (jmp (if (and (not v) (= rt 17)) 16 17)))
+                    (declare (type (unsigned-byte 32) ld-base jmp))
+                    (ww32 tr (hook-ldr-lit-x 17 4))
+                    (ww32 (+ tr 4) (logior ld-base rt))
+                    (ww32 (+ tr 8) (hook-ldr-lit-x jmp 4))
+                    (ww32 (+ tr 12) (hook-br jmp))
+                    (ww64 (+ tr 16) ea)
+                    (ww64 (+ tr 24) next-pc)
+                    1)))))
+      (t (hook-emit-step tr w next-pc 17)))))
 
 (defun hook-select (first m)
   "the entry of the symbol whose entries begin at FIRST that holds for
@@ -315,14 +414,9 @@
            (setq *hook-aliases* (+ *hook-aliases* 1)))
           ((>= *hook-sites* hook-site-max) (setq *hook-full* (+ *hook-full* 1)))
           (t (let* ((site *hook-sites*) (tr (hook-tramp-at site)))
-               (if (pc-relative-p w)
-                   (setf (aref *hook-site-tramp* site) 0 *hook-no-original* (+ *hook-no-original* 1))
-                   (progn (ww32 tr w)
-                          (ww32 (+ tr 4) #x58000071)                   ; ldr x17, #12
-                          (ww32 (+ tr 8) #xD61F0220)                   ; br x17
-                          (ww32 (+ tr 12) 0)
-                          (ww64 (+ tr 16) (+ addr 4))
-                          (setf (aref *hook-site-tramp* site) 1)))
+               (if (= (hook-write-tramp tr addr w) 1)
+                   (setf (aref *hook-site-tramp* site) 1)
+                   (setf (aref *hook-site-tramp* site) 0 *hook-no-original* (+ *hook-no-original* 1)))
                (setf (aref *hook-site-addr* site) addr (aref *hook-site-entry* site) k)
                (ww32 addr (hook-svc-word (+ +hook-trap+ 1 site)))
                (setq *hook-sites* (+ site 1)))))

@@ -2,7 +2,7 @@ hooks: 2 functions take their hook, 1 declared run their own code, 0 of no versi
 sites                                        00000002
   the module's SDK version                   00090300
   declared, their own code                   00000001
-  no original                                00000001
+  no original                                00000000
   aliases                                    00000000
 site 0: the trap
 site 1: the trap

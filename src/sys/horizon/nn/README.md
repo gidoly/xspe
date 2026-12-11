@@ -92,13 +92,13 @@ thread returns to X30. A body that waits uses the kernel's wait, with no
 SVC: `hook-block` returns from the function when the thread is woken,
 and `hook-block-resume` runs the body again (`svc #0x8000`, the hook
 area's resume word). `hook-retry` calls the function again after the
-other threads' turn (a spinlock that the SDK's own code holds). `hook-original` runs the function's own code, through
-the trampoline; a function whose first instruction reads the pc has none.
+other threads' turn (a spinlock that the SDK's own code holds). `hook-original` runs the function's own code through
+its 48-byte trampoline in `+hook-base+`, relocating PC-relative entry instructions (`ADR`/`ADRP`, `B`/`BL`, `B.cond`, `CBZ`/`CBNZ`, `TBZ`/`TBNZ`, and GPR/SIMD literal `LDR`/`PRFM`) using `X17` (and `X16` if literal `LDR` targets `X17`).
 
 Each refusal is counted, and said once: a symbol none of whose variants
 holds for the module's version (`*hook-missed*`), a declared function with
 no body here (`*hook-undescribed*`: its own code runs), a second symbol of
-a hooked function (`*hook-aliases*`), a site with no original
+a hooked function (`*hook-aliases*`), an unallocated literal encoding
 (`*hook-no-original*`), more than 1024 sites (`*hook-full*`).
 
 Not ported yet: operator new (`_Znam`/`_Znwm`) and the vector allocator patterns in `stubs/alloc.lisp` (with a check line or `:pattern 1`), `putchar` in `stubs/libc-fmt.lisp` (runs its own code for `horizon_nn_run`), the hooks of a 32-bit program, the families' checks against the module (ScarletNX's `check` lines and the verify mode), and the hooks of the other `.hook` files.

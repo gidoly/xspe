@@ -54,13 +54,12 @@
 ;;;; first instruction, kept in the site's trampoline, then a jump back past
 ;;;; the trap.
 ;;;;
-;;;; The hook area (+HOOK-BASE+, params.lisp) holds a resume word (an SVC
-;;;; of +HOOK-TRAP+) and a trampoline of 32 bytes for each site: the first
-;;;; instruction, `ldr x17, #12`, `br x17`, and the address after the trap.
-;;;; X17 (IP1) is the register AAPCS64 gives a veneer, which no caller keeps
-;;;; across a call. A first instruction that reads the pc (ADR, ADRP, a
-;;;; branch, a literal load) cannot move: that site has no original
-;;;; (counted, said once).
+;;;; The hook area (+HOOK-BASE+, params.lisp) holds resume SVCs (+0, +4) and
+;;;; a 48-byte trampoline slot for each site: the first instruction (relocated
+;;;; when PC-relative via X17, or X16 when a literal load targets X17), followed
+;;;; by a jump back past the trap (`ldr x17, lit; br x17`). X17 (IP1) and X16
+;;;; (IP0) are the intra-procedure-call registers AAPCS64 reserves for veneers.
+;;;; Unallocated encodings keep *HOOK-NO-ORIGINAL*.
 
 (in-package :sys.horizon.nn)
 
@@ -152,7 +151,7 @@
 
 (defun hook-tramp-at (site)
   (declare (type (unsigned-byte 32) site))
-  (+ +hook-base+ (* 32 (+ site 1))))
+  (+ +hook-base+ (* 48 (+ site 1))))
 
 (declaim (notinline hook-call-guest))
 (defun hook-call-guest (fn a0 a1 a2 a3)

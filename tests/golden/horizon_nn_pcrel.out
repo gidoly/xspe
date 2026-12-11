@@ -1,0 +1,43 @@
+free hook entry present: ok
+ADR X9 stop: ok
+ADR X9 value: ok
+ADR X17 stop: ok
+ADR X17 preserved over jmp: ok
+ADR XZR stop: ok
+ADR XZR keeps SP intact: ok
+ADRP +2 pages: ok
+ADRP -3 pages: ok
+B forward reached target: ok
+B leaves X30 untouched: ok
+B backward reached target: ok
+BL stop: ok
+BL callee X0: ok
+BL returned to addr+4 (X2): ok
+BL set X30 = addr+4: ok
+B.EQ taken: ok
+B.EQ not taken: ok
+CBZ X17 taken: ok
+CBZ X17 not taken: ok
+CBNZ W3 not taken when low32=0: ok
+CBNZ W3 taken backward: ok
+TBZ X17 #35 taken: ok
+TBZ X17 #35 not taken: ok
+TBNZ W4 #5 taken: ok
+TBNZ W4 #5 not taken: ok
+LDR W5 literal: ok
+LDR W5 negative literal offset: ok
+LDR X6 literal: ok
+LDR X17 literal preserved over jmp=X16: ok
+LDRSW X7 literal sign-extended: ok
+PRFM literal -> fallthrough ok: ok
+LDR S2 literal: ok
+LDR D3 literal: ok
+LDR Q4 literal (128-bit): ok
+Unallocated SIMD literal hook-write-tramp returns 0: ok
+hooks: a function whose first instruction reads the pc has no original code to run: the call returns
+Unallocated increments *hook-no-original*: ok
+Unallocated installs hook site: ok
+Unallocated leaves tramp slot empty: ok
+Unallocated returns cleanly via X30: ok
+pcrel_fails=0
+[exit 0]
