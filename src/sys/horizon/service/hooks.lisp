@@ -9,6 +9,7 @@
 
 (defun services-reset ()
   "the services' state as on a console fresh from the factory"
+  (sm-reset)
   (set-reset)
   (fsp-reset)
   (time-reset)

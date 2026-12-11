@@ -75,12 +75,14 @@
 
 ;; the system's language, and set:sys's settings for the run
 (declaim (type (unsigned-byte 32) *set-language* *set-color-set* *set-vibration* *set-keyboard-layout*)
+         (type (signed-byte 64) *set-shutdown-rtc*)
          (type (unsigned-byte 8) *set-lock-screen* *set-quest* *set-battery-percentage* *set-speaker-auto-mute*
                *set-layout-set*))
 (defparameter *set-language* 1)
 (defparameter *set-color-set* 0)            ; nn::settings::system::ColorSet: 0 BasicWhite
 (defparameter *set-vibration* #x3F800000)   ; the volume, an f32's bits: 1.0
 (defparameter *set-keyboard-layout* 0)
+(defparameter *set-shutdown-rtc* 0)
 (defparameter *set-lock-screen* 0)
 (defparameter *set-quest* 0)
 (defparameter *set-battery-percentage* 1)
@@ -90,8 +92,9 @@
 ;; set's part of SERVICES-RESET (hooks.lisp)
 (defun set-reset ()
   "set:sys's settings as on a console fresh from the factory"
-  (setq *set-color-set* 0 *set-vibration* #x3F800000 *set-keyboard-layout* 0 *set-lock-screen* 0
-        *set-quest* 0 *set-battery-percentage* 1 *set-speaker-auto-mute* 0 *set-layout-set* 0)
+  (setq *set-color-set* 0 *set-vibration* #x3F800000 *set-keyboard-layout* 0 *set-shutdown-rtc* 0
+        *set-lock-screen* 0 *set-quest* 0 *set-battery-percentage* 1 *set-speaker-auto-mute* 0
+        *set-layout-set* 0)
   nil)
 
 (defun set-language ()
@@ -864,10 +867,11 @@
   :args ((volume f32))
   (setq *set-vibration* volume) rc-ok)
 
+;; UNVERIFIED: empty settings store -> size 0
 (defipc-command "nn::settings::ISystemSettingsServer" 37 "GetSettingsItemValueSize"
   :buffers ((name #x19 (bytes #x48)) (key #x19 (bytes #x48)))
   :outs ((size u64))
-  :stub t)
+  (setq size 0) rc-ok)
 
 (defipc-command "nn::settings::ISystemSettingsServer" 38 "GetSettingsItemValue"
   :buffers ((name #x19 (bytes #x48)) (key #x19 (bytes #x48)) (value #x6))
@@ -892,17 +896,18 @@
   :args ((flag b8))
   (setq *set-quest* (if (/= flag 0) 1 0)) rc-ok)
 
+;; UNVERIFIED: retail debug flag off, zero Mii author id (matches mii.lisp), tracked shutdown RTC
 (defipc-command "nn::settings::ISystemSettingsServer" 62 "GetDebugModeFlag"
   :outs ((debug b8))
-  :stub t)
+  (setq debug 0) rc-ok)
 
 (defipc-command "nn::settings::ISystemSettingsServer" 90 "GetMiiAuthorId"
   :outs ((id "nn::util::Uuid"))
-  :stub t)
+  (out-put id 8 0) (out-put (+ id 8) 8 0) rc-ok)
 
 (defipc-command "nn::settings::ISystemSettingsServer" 91 "SetShutdownRtcValue"
   :args ((value i64))
-  :stub t)
+  (setq *set-shutdown-rtc* value) rc-ok)
 
 (defipc-command "nn::settings::ISystemSettingsServer" 99 "GetBatteryPercentageFlag"
   :outs ((flag b8))

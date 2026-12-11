@@ -1,0 +1,268 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+
+---- Batch F: sm client registration
+sm RegisterClient: 0
+ok: sm RegisterClient
+
+---- Batch A+F: set & set:sys
+sm GetServiceHandle set: 0
+sm GetServiceHandle set:sys: 0
+set GetKeyCodeMap: 0
+ok: set GetKeyCodeMap
+set GetKeyCodeMap2: 0
+ok: set GetKeyCodeMap2
+ok: key code maps match and populated
+GetSettingsItemValueSize: 0 00000000 00000000
+ok: set:sys GetSettingsItemValueSize
+GetDebugModeFlag: 0 00000000
+ok: set:sys GetDebugModeFlag
+GetMiiAuthorId: 0 00000000 00000000 00000000 00000000
+ok: set:sys GetMiiAuthorId
+SetShutdownRtcValue: 0
+ok: set:sys SetShutdownRtcValue
+
+---- Batch A: fsp-srv & acc:su
+sm GetServiceHandle fsp-srv: 0
+OpenSaveDataInfoReader: 0 handles 28002
+OpenSaveDataTransferProhibiter: 0 handles 30003
+OpenDeviceOperator: 0 handles 38004
+OpenSdCardDetectionEventNotifier: 0 handles 40005
+IEventNotifier GetEventHandle: 0 handles 48006
+OpenMultiCommitManager: 0 handles 50007
+ok: fsp info/prohibiter/devop/notifier/commit handles
+ReadSaveDataExtraMask: 0
+ok: ReadSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute
+Commit: 0
+ok: IMultiCommitManager Commit empty
+sm GetServiceHandle acc:su: 0
+nx: the services' random bytes are a SplitMix64 sequence seeded with the virtual clock, 0 us (no console's generator to read)
+BeginUserRegistration: 0 7B1D4DAF E220A839 A1B965F4 AE789E6A
+ok: BeginUserRegistration
+CompleteUserRegistration: 0
+ok: CompleteUserRegistration
+SetUserPosition: 0
+ok: SetUserPosition
+DeleteUser: 0
+ok: DeleteUser
+
+---- Batch B: am, grc:c, vi:m, adraw:a
+sm GetServiceHandle appletOE: 0
+OpenApplicationProxy: 0 handles 70003
+GetCommonStateGetter: 0 handles 78004
+OpenMyGpuErrorHandler: 0 handles 80005
+GetSelfController: 0 handles 88006
+GetApplicationFunctions: 0 handles 90007
+CreateMovieMaker: 0 handles 98008
+GetGrcMovieMaker: 0 handles A0009
+GetManualGpuErrorInfoSize: 0 00000000 00000000
+ok: GetManualGpuErrorInfoSize
+FinishManualGpuErrorHandling: 0
+ok: FinishManualGpuErrorHandling
+GetGraphicsSupervisor: 0 handles A800A
+ok: GetGraphicsSupervisor nx vs ounce
+GetLayerHandle: 0 00000001 00000000
+ok: IMovieMaker GetLayerHandle
+OpenOffscreenLayer: 0 00000002
+ok: OpenOffscreenLayer
+CloseOffscreenLayer: 0
+ok: CloseOffscreenLayer
+sm GetServiceHandle grc:c: 0
+OpenContinuousRecorder: 0 handles B8002
+OpenOffscreenRecorder: 0 handles C0003
+StopRecording: 0
+ok: IContinuousRecorder StopRecording
+SetOffscreenRecordingMarker: 0
+ok: IGrcService SetOffscreenRecordingMarker
+sm GetServiceHandle vi:m: 0
+GetDisplayService: 0 handles D0002
+GetManagerDisplayService: 0 handles D8003
+sm GetServiceHandle adraw:a: 0
+adraw OpenResourceSession: 0 handles E8005
+adraw OpenAppletSession: 0 handles F0006
+GetDisplayResolution: 0 00000500 00000000 000002D0 00000000
+ok: IManagerDisplayService GetDisplayResolution
+IResourceSession Ping: 0 9ABCDEF0 12345678
+ok: adraw IResourceSession Ping
+IAppletSession Ping: 0 87654321 0FEDCBA9
+ok: adraw IAppletSession Ping
+IAppletSession GetEvent: 0 handles F8007
+ok: adraw IAppletSession GetEvent
+
+---- Batch D+E: nvdrv, audin:u, spl, ssl, time, nsd, misc
+sm GetServiceHandle nvdrv: 0
+GetStatus: 0 04000000 04000000 00100000 00100000 00000000 00000000 00000000 00000000 00000000
+ok: nvdrv GetStatus
+SetAruidWithoutCheck: 0 00000000
+ok: nvdrv SetAruidWithoutCheck
+DumpStatus: 0
+ok: nvdrv DumpStatus
+SetGfxMargin: 0
+ok: nvdrv SetGraphicsFirmwareMemoryMarginEnabled
+Open nvhost-nvdec: 0 00000001 00000000
+ok: nvhost-nvdec opened
+nvdec GET_SYNCPOINT: 0 00000000
+ok: nvdec GET_SYNCPOINT
+nvdec Close: 0
+ok: nvdec Close
+sm GetServiceHandle audin:u: 0
+ListAudioIns: 0 00000001
+ok: audin:u ListAudioIns nx vs ounce
+sm GetServiceHandle spl:: 0
+GetConfig(4): 0 00000005 00000000
+ok: spl GetConfig ConfigItem 4 nx vs ounce
+GetConfig(5): 0 00000001 00000000
+ok: spl GetConfig(5) production
+sm GetServiceHandle ssl: 0
+SetInterfaceVersion: 0
+ok: ssl SetInterfaceVersion
+FlushSessionCache: 0 00000000
+ok: ssl FlushSessionCache
+sm GetServiceHandle time:u: 0
+GetStandardSteadyClock: 0 handles 128002
+IsRtcResetDetected: 0 00000000
+ok: ISteadyClock IsRtcResetDetected
+GetSetupResultValue: 0 00000000
+ok: ISteadyClock GetSetupResultValue
+GetAutoCorrectionUpdatedTime: 0 00000000 00000000 0B31C977 4E4C2A5F A9B3D284 6D1F0E54
+ok: IStaticService GetStandardUserSystemClockAutomaticCorrectionUpdatedTime
+sm GetServiceHandle nsd:u: 0
+nsd Resolve: 0
+ok: nsd:u Resolve
+GetAppServerEnvType: 0 00000001
+ok: nsd:u GetApplicationServerEnvironmentType
+sm GetServiceHandle pm:bm: 0
+sm GetServiceHandle clkrst: 0
+sm GetServiceHandle spsm: 0
+sm GetServiceHandle lbl: 0
+sm GetServiceHandle omm: 0
+sm GetServiceHandle rtc: 0
+sm GetServiceHandle tc: 0
+sm GetServiceHandle bpc: 0
+sm GetServiceHandle eupld:c: 0
+sm GetServiceHandle bgtc:sc: 0
+sm GetServiceHandle prepo:u: 0
+GetBootMode: 0 00000000
+ok: pm:bm GetBootMode
+clkrst OpenSession: 0 handles 19000C
+SetClockRate: 0
+ok: clkrst SetClockRate
+GetClockRate: 0 05F5E100
+ok: clkrst GetClockRate
+GetCurrentState: 0 00000000
+ok: spsm GetCurrentState
+GetCurrentBrightness: 0 3F000000
+ok: lbl GetCurrentBrightnessSetting
+GetOperationMode: 0 00000001
+ok: omm GetOperationMode
+GetResetDetected: 0 00000000
+ok: rtc GetResetDetected
+GetSkinTemp: 0 000088B8
+ok: tc GetSkinTemperatureMilliC
+GetAcOk: 0 00000001
+ok: bpc GetAcOk
+GetAutoUpload: 0 00000000
+ok: eupld:c GetAutoUpload
+GetState: 0 00000000
+ok: bgtc:sc GetState
+GetTransmissionStatus: 0 00000000
+ok: prepo:u GetTransmissionStatus
+
+---- Batch E+F: sysmisc services
+sm GetServiceHandle bsdcfg: 0
+sm GetServiceHandle audctl: 0
+sm GetServiceHandle notif:s: 0
+sm GetServiceHandle time:al: 0
+sm GetServiceHandle time:m: 0
+sm GetServiceHandle apm:sys: 0
+sm GetServiceHandle aud:a: 0
+sm GetServiceHandle aud:d: 0
+sm GetServiceHandle audrec:u: 0
+sm GetServiceHandle clkrst:a: 0
+sm GetServiceHandle fatal:p: 0
+sm GetServiceHandle i2c: 0
+sm GetServiceHandle idle:sys: 0
+sm GetServiceHandle ins:r: 0
+sm GetServiceHandle ins:s: 0
+sm GetServiceHandle irs:sys: 0
+sm GetServiceHandle jit:u: 0
+sm GetServiceHandle ldn:m: 0
+sm GetServiceHandle ldn:s: 0
+sm GetServiceHandle psc:c: 0
+sm GetServiceHandle psc:l: 0
+sm GetServiceHandle ro:dmnt: 0
+sm GetServiceHandle dns:priv: 0
+GetIfState: 0
+ok: bsdcfg GetIfState
+GetTargetVolume: 0 3F800000
+ok: audctl GetTargetVolume
+GetNotificationCount: 0 00000000
+ok: notif:s GetNotificationCount
+time:al CreateWakeupAlarm: 0 handles 250018
+Alarm Enable: 0
+ok: time:al Enable
+Alarm IsEnabled: 0 00000001
+ok: time:al IsEnabled
+GetSteadyTimePoint: 0 00000000 00000000 0B31C977 4E4C2A5F A9B3D284 6D1F0E54
+ok: time:m GetStandardSteadyClockCurrentTimePoint
+SetCpuBoostMode: 0
+ok: apm:sys SetCpuBoostMode
+GetCurPerfCfg: 0 92220009
+ok: apm:sys GetCurrentPerformanceConfiguration
+SetCpuBoostMode Normal: 0
+GetOutMasterVol: 0 3F800000
+ok: aud:a GetAudioOutputProcessMasterVolume
+SuspendAudioForDebug: 0
+ok: aud:d RequestSuspendAudioForDebug
+OpenFinalOutputRecorder: 0 handles 258018
+Recorder Start: 0
+ok: IFinalOutputRecorder Start
+Recorder GetState: 0 00000000
+ok: IFinalOutputRecorder GetState
+Recorder Stop: 0
+ok: IFinalOutputRecorder Stop
+ReleaseControl: 0
+ok: clkrst:a ReleaseControl
+fatal:p GetFatalEvent: 0 handles 260018
+ok: fatal:p GetFatalEvent
+i2c OpenSession: 0 handles 268018
+i2c SetRetryPolicy: 0
+ok: i2c ISession SetRetryPolicy
+IsAutoPowerDownRequested: 0 00000000
+ok: idle:sys IsAutoPowerDownRequested
+GetInputSourceState: 0 00000000 00000000
+ok: ins:r GetInputSourceState
+ins:s GetNotifyEvent: 0 handles 270018
+ok: ins:s GetNotifyEvent
+irs:sys SetAruid: 0
+ok: irs:sys SetAppletResourceUserId
+jit:u CreateJitEnvironment: 0 handles 278018
+IJitEnvironment Control: 0 00000000
+ok: jit:u Control
+ldn:m CreateMonitorService: 0 handles 280018
+ldn:m Initialize: 0
+ok: ldn:m Initialize
+ldn:m GetState: 0 00000001
+ok: ldn:m GetState
+ldn:m Finalize: 0
+ok: ldn:m Finalize
+ldn:s CreateClientProcessMonitor: 0 handles 288018
+ok: ldn:s CreateClientProcessMonitor
+DispatchRequest: 0
+ok: psc:c DispatchRequest
+psc:c GetState: 0 00000003
+ok: psc:c GetState
+psc:l Lock: 0
+ok: psc:l Lock
+psc:c IsStateLocked: 0 00000001
+ok: psc:c IsStateLocked
+psc:l Unlock: 0
+ok: psc:l Unlock
+ro:dmnt GetProcessModuleInfo: 0 00000000
+ok: ro:dmnt GetProcessModuleInfo
+dns:priv Cmd0: 0
+ok: dns:priv Cmd0
+sm DetachClient: 0
+ok: sm DetachClient
+ok: no todo and expected undeclared commands
+requests with no body here: 0, to undeclared commands: 0
+[exit 0]

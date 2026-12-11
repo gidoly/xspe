@@ -39,6 +39,13 @@
 (defconstant rc-sm-not-registered #xE15)           ; 21-7 NotRegistered
 (defconstant rc-sm-not-allowed #x1015)             ; 21-8 NotAllowed
 
+(declaim (type (unsigned-byte 64) *sm-client-pid*))
+(defparameter *sm-client-pid* 0)
+
+(defun sm-reset ()
+  (setq *sm-client-pid* 0)
+  nil)
+
 (defun sm-name (a)
   "the 8 bytes of a name at A as sm reads them -> the word, or 0 for a name sm refuses"
   (declare (type (unsigned-byte 64) a))
@@ -77,9 +84,10 @@
         (t (ipc-say 1 "sm: the program unregisters " (sm-say-name w) ", which the kit serves: NotAllowed")
            rc-sm-not-allowed)))
 
+;; UNVERIFIED: tracked client registration/detachment
 (defipc-command "nn::sm::detail::IUserInterface" 0 "RegisterClient"
   :args ((pid pid))
-  :stub t)
+  (setq *sm-client-pid* pid) rc-ok)
 
 (defipc-command "nn::sm::detail::IUserInterface" 1 "GetServiceHandle"
   :args ((name "nn::sm::ServiceName"))
@@ -116,6 +124,7 @@
          (sm-unregister (sm-name (+ *rq-raw* (- *rq-raw-size* 8)))))
         (t (ipc-bad-request self))))
 
+;; UNVERIFIED: tracked client detachment
 (defipc-command "nn::sm::detail::IUserInterface" 4 "DetachClient"
   :args ((pid pid))
-  :stub t)
+  (when (= *sm-client-pid* pid) (setq *sm-client-pid* 0)) rc-ok)

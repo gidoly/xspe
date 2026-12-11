@@ -1,4 +1,4 @@
-;;;; sysmisc.lisp - Batch E promoted system services (audctl, bsdcfg, ectx:r/w, arp, dauth, fgm, npns, mnpp, srepo, news, notif, ovln, time:m/al/p, ldr:pm/dmnt/shel, bt, cec, capmtp, es).
+;;;; sysmisc.lisp - Batch E/F promoted system services (audctl, bsdcfg, ectx:r/w, arp, dauth, fgm, npns, mnpp, srepo, news, notif, ovln, time:m/al/p, ldr:pm/dmnt/shel, bt, cec, capmtp, es, apm:sys, aud:a/d, audrec:u, audsnoop, clkrst:a, fatal:p, i2c, idle:sys, ins, irs:sys, jit:u, ldn:m/s, pcv, psc:c/l, ro:dmnt, dns:priv, chat:wu shim).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; UNVERIFIED: HLE state and offline/default responses promoted from service/stubs for both nx and ounce.
 
@@ -10,11 +10,13 @@
          (type (simple-array (unsigned-byte 8) (16)) *audctl-mute*)
          (type (simple-array (unsigned-byte 32) (4)) *audctl-mode*)
          (type (unsigned-byte 32) *audctl-default-target* *audctl-output-target* *audctl-hp-level*
-               *bt-enabled* *npns-state* *dauth-elic-unused*)
+               *bt-enabled* *npns-state* *dauth-elic-unused* *audrec-state* *audsnoop-cnt*
+               *pscc-state* *apmsys-mode*)
          (type (unsigned-byte 8) *audctl-input-force* *audctl-mono* *timeal-enabled* *capmtp-enabled*
-               *capmtp-connected* *ldrpm-verify*)
+               *capmtp-connected* *ldrpm-verify* *pscl-locked* *ldnm-init*)
          (type (unsigned-byte 64) *arp-next-id* *arp-last-id* *arp-launch-0* *arp-launch-1*
-               *arp-proc-0* *arp-proc-1* *mnpp-pid* *notifa-pid* *ldr-arg-size* *srepo-wd-id*))
+               *arp-proc-0* *arp-proc-1* *mnpp-pid* *notifa-pid* *ldr-arg-size* *srepo-wd-id*
+               *audrec-last-tag*))
 
 (defparameter *audctl-vol* (make-array 16 :element-type '(unsigned-byte 32) :initial-element #x3F800000))
 (defparameter *audctl-mute* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -27,10 +29,16 @@
 (defparameter *bt-enabled* 0)
 (defparameter *npns-state* 0)
 (defparameter *dauth-elic-unused* 0)
+(defparameter *audrec-state* 1)
+(defparameter *audsnoop-cnt* 0)
+(defparameter *pscc-state* 0)
+(defparameter *apmsys-mode* 0)
 (defparameter *timeal-enabled* 0)
 (defparameter *capmtp-enabled* 0)
 (defparameter *capmtp-connected* 0)
 (defparameter *ldrpm-verify* 1)
+(defparameter *pscl-locked* 0)
+(defparameter *ldnm-init* 0)
 (defparameter *arp-next-id* 0)
 (defparameter *arp-last-id* 0)
 (defparameter *arp-launch-0* 0)
@@ -41,19 +49,22 @@
 (defparameter *notifa-pid* 0)
 (defparameter *ldr-arg-size* 0)
 (defparameter *srepo-wd-id* 0)
+(defparameter *audrec-last-tag* 0)
 
 (defun sysmisc-reset ()
-  "reset Batch E system service state at boot (services-reset, hooks.lisp)"
+  "reset Batch E/F system service state at boot (services-reset, hooks.lisp)"
   (dotimes (i 16)
     (setf (aref *audctl-vol* i) #x3F800000
           (aref *audctl-mute* i) 0))
   (dotimes (i 4) (setf (aref *audctl-mode* i) 1))
   (setq *audctl-default-target* 1 *audctl-output-target* 1 *audctl-hp-level* 0
         *audctl-input-force* 0 *audctl-mono* 0 *bt-enabled* 0 *npns-state* 0
-        *dauth-elic-unused* 0 *timeal-enabled* 0 *capmtp-enabled* 0 *capmtp-connected* 0
-        *ldrpm-verify* 1 *arp-next-id* 0 *arp-last-id* 0 *arp-launch-0* 0 *arp-launch-1* 0
-        *arp-proc-0* 0 *arp-proc-1* 0 *mnpp-pid* 0 *notifa-pid* 0 *ldr-arg-size* 0
-        *srepo-wd-id* 0)
+        *dauth-elic-unused* 0 *audrec-state* 1 *audsnoop-cnt* 0 *pscc-state* 0
+        *apmsys-mode* 0 *timeal-enabled* 0 *capmtp-enabled* 0 *capmtp-connected* 0
+        *ldrpm-verify* 1 *pscl-locked* 0 *ldnm-init* 0 *arp-next-id* 0 *arp-last-id* 0
+        *arp-launch-0* 0 *arp-launch-1* 0 *arp-proc-0* 0 *arp-proc-1* 0
+        *mnpp-pid* 0 *notifa-pid* 0 *ldr-arg-size* 0 *srepo-wd-id* 0
+        *audrec-last-tag* 0)
   nil)
 
 (defmacro sysmisc-give (var iface &optional obj-name)
@@ -896,3 +907,452 @@
   :buffers ((buf0 #x6))
   :outs ((out-raw (bytes #x4 4)))
   (out-put out-raw 4 0) rc-ok)
+
+;;; ---- apm:sys (nn::apm::ISystemManager) [UNVERIFIED] --------------------------------------------
+
+(defipc-command "nn::apm::ISystemManager" 0 "RequestPerformanceMode"
+  :args ((in-raw (bytes #x4 4)))
+  (setq *apmsys-mode* (wr32 in-raw)) rc-ok)
+
+(defipc-command "nn::apm::ISystemManager" 1 "GetPerformanceEvent"
+  :args ((in-raw (bytes #x4 4)))
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::apm::ISystemManager" 2 "GetThrottlingState"
+  :outs ((out-raw (bytes #x28 8)))
+  (dotimes (i 5) (out-put (+ out-raw (* 8 i)) 8 0)) rc-ok)
+
+(defipc-command "nn::apm::ISystemManager" 3 "GetLastThrottlingState"
+  :outs ((out-raw (bytes #x28 8)))
+  (dotimes (i 5) (out-put (+ out-raw (* 8 i)) 8 0)) rc-ok)
+
+(defipc-command "nn::apm::ISystemManager" 4 "ClearLastThrottlingState"
+  rc-ok)
+
+(defipc-command "nn::apm::ISystemManager" 5 "LoadAndApplySettings"
+  rc-ok)
+
+(defipc-command "nn::apm::ISystemManager" 6 "SetCpuBoostMode"
+  :args ((in-raw (bytes #x4 4)))
+  (apm-cpu-boost (wr32 in-raw)) rc-ok)
+
+(defipc-command "nn::apm::ISystemManager" 7 "GetCurrentPerformanceConfiguration"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 (apm-configuration-of *am-docked*)) rc-ok)
+
+(defipc-command "nn::apm::ISystemManager" 8 "GetCurrentPerformanceMode"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *am-docked*) rc-ok)
+
+;;; ---- aud:a / aud:d / audrec:u / audsnoop [UNVERIFIED] -------------------------------------------
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 0 "RegisterAppletResourceUserId"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 1 "UnregisterAppletResourceUserId"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 2 "RequestSuspendAudio"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 3 "RequestResumeAudio"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 4 "GetAudioOutputProcessMasterVolume"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 #x3F800000) rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 5 "SetAudioOutputProcessMasterVolume"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 6 "GetAudioInputProcessMasterVolume"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 #x3F800000) rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 7 "SetAudioInputProcessMasterVolume"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 8 "GetAudioOutputProcessRecordVolume"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 #x3F800000) rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 9 "SetAudioOutputProcessRecordVolume"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForDebugger" 0 "RequestSuspendAudioForDebug"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSystemManagerForDebugger" 1 "RequestResumeAudioForDebug"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSnoopManager" 0 "GetDspStatistics"
+  :buffers ((buf0 #x16))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSnoopManager" 1 "GetAppletStateSummaries"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (out-put out-raw 4 0) rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSnoopManager" 2 "SetDspStatisticsParameter"
+  :buffers ((buf0 #x15))
+  (setq *audsnoop-cnt* (+ *audsnoop-cnt* 1)) rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioSnoopManager" 3 "GetDspStatisticsParameter"
+  :buffers ((buf0 #x16))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorderManager" 0 "OpenFinalOutputRecorder"
+  :args ((in-raw (bytes #x10 8)))
+  :handles ((handle0 copy))
+  :outs ((out-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::audio::detail::IFinalOutputRecorder"))
+  (setq *audrec-state* 1 *audrec-last-tag* 0)
+  (out-put out-raw 4 48000)
+  (out-put (+ out-raw 4) 4 2)
+  (out-put (+ out-raw 8) 4 2)
+  (out-put (+ out-raw 12) 4 *audrec-state*)
+  (sysmisc-give out-obj0 "nn::audio::detail::IFinalOutputRecorder"))
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 0 "GetFinalOutputRecorderState"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *audrec-state*) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 1 "Start_3"
+  (setq *audrec-state* 0) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 2 "Stop_3"
+  (setq *audrec-state* 1) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 3 "AppendFinalOutputRecorderBuffer"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5))
+  (setq *audrec-last-tag* (wr64 in-raw)) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 4 "RegisterBufferEvent_3"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 1))
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 5 "GetReleasedFinalOutputRecorderBuffers"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x10 8)))
+  (let ((n (if (and (/= *audrec-last-tag* 0) (/= buf0 0) (>= buf0-size 8))
+               (progn (ww64 buf0 *audrec-last-tag*) (setq *audrec-last-tag* 0) 1)
+               0)))
+    (declare (type (unsigned-byte 32) n))
+    (out-put out-raw 8 n) (out-put (+ out-raw 8) 8 0) rc-ok))
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 6 "ContainsFinalOutputRecorderBuffer"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 (if (= (wr64 in-raw) *audrec-last-tag*) 1 0)) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 7 "GetFinalOutputRecorderBufferEndTime"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 0) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 8 "AppendFinalOutputRecorderBufferAuto"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x21))
+  (setq *audrec-last-tag* (wr64 in-raw)) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 9 "GetReleasedFinalOutputRecorderBuffersAuto"
+  :buffers ((buf0 #x22))
+  :outs ((out-raw (bytes #x10 8)))
+  (let ((n (if (and (/= *audrec-last-tag* 0) (/= buf0 0) (>= buf0-size 8))
+               (progn (ww64 buf0 *audrec-last-tag*) (setq *audrec-last-tag* 0) 1)
+               0)))
+    (declare (type (unsigned-byte 32) n))
+    (out-put out-raw 8 n) (out-put (+ out-raw 8) 8 0) rc-ok))
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 10 "FlushFinalOutputRecorderBuffers"
+  :outs ((out-raw (bytes #x1 1)))
+  (setq *audrec-last-tag* 0) (out-put out-raw 1 (if (= *audrec-state* 0) 1 0)) rc-ok)
+
+(defipc-command "nn::audio::detail::IFinalOutputRecorder" 11 "AttachWorkBuffer"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+;;; ---- clkrst:a / fatal:p / pcv / ro:dmnt / dns:priv / chat:wu shim [UNVERIFIED] -------------------
+
+(defipc-command "nn::clkrst::IArbitrationManager" 0 "ReleaseControl_2"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::fatalsrv::IPrivateService" 0 "GetFatalEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::fatalsrv::IPrivateService" 10 "GetFatalContext"
+  :buffers ((buf0 #x16))
+  :outs ((out-raw (bytes #x10 8)))
+  (sysmisc-zero-buf buf0 buf0-size) (out-put out-raw 8 0) (out-put (+ out-raw 8) 8 0) rc-ok)
+
+(defipc-command "nn::pcv::detail::IPcvService" 26 "GetFuseInfo"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #xA))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (out-put out-raw 4 0) rc-ok)
+
+(defipc-command "nn::pcv::detail::IPcvService" 27 "GetDramId"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0) rc-ok)
+
+(defipc-command "nn::ro::detail::IDebugMonitorInterface" 0 "GetProcessModuleInfo"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (out-put out-raw 4 0) rc-ok)
+
+(defipc-command "nn::socket::resolver::IPrivateResolver" 0 "Cmd0"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::socket::resolver::IPrivateResolver" 1 "Cmd1"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0) rc-ok)
+
+(defipc-command "nn::socket::resolver::IPrivateResolver" 2 "Cmd2"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::chat::IWebUserShimScopedObject" 1 "Cmd1"
+  :buffers ((buf0 #x32))
+  :outs ((out-raw (bytes #x43 1)))
+  (dotimes (i #x43) (out-put (+ out-raw i) 1 0)) rc-ok)
+
+(defipc-command "nn::chat::IWebUserShimScopedObject" 2 "Cmd2"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::chat::IWebUserShimScopedObject" 3 "Cmd3"
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 0) rc-ok)
+
+;;; ---- i2c / idle:sys / ins:r / ins:s / irs:sys / jit:u [UNVERIFIED] ------------------------------
+
+(defipc-command "nn::i2c::IManager" 0 "OpenSessionForDev_2"
+  :args ((in-raw (bytes #x10 8)))
+  :out-objects ((out-obj0 "nn::i2c::ISession"))
+  (sysmisc-give out-obj0 "nn::i2c::ISession"))
+
+(defipc-command "nn::i2c::IManager" 1 "OpenSession_2"
+  :args ((in-raw (bytes #x4 4)))
+  :out-objects ((out-obj0 "nn::i2c::ISession"))
+  (sysmisc-give out-obj0 "nn::i2c::ISession"))
+
+(defipc-command "nn::i2c::IManager" 4 "OpenSession2_2"
+  :args ((in-raw (bytes #x4 4)))
+  :out-objects ((out-obj0 "nn::i2c::ISession"))
+  (sysmisc-give out-obj0 "nn::i2c::ISession"))
+
+(defipc-command "nn::i2c::ISession" 10 "Send"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x21))
+  rc-ok)
+
+(defipc-command "nn::i2c::ISession" 11 "Receive"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x22))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::i2c::ISession" 12 "ExecuteCommandList"
+  :buffers ((buf0 #x22) (buf1 #x9))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::i2c::ISession" 13 "SetRetryPolicy_2"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::idle::detail::IPolicyManagerSystem" 0 "GetAutoPowerDownEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::idle::detail::IPolicyManagerSystem" 1 "IsAutoPowerDownRequested100302"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 0) rc-ok)
+
+(defipc-command "nn::idle::detail::IPolicyManagerSystem" 2 "Cmd2"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 0) rc-ok)
+
+(defipc-command "nn::idle::detail::IPolicyManagerSystem" 3 "SetHandlingContext"
+  :args ((in-raw (bytes #x30 8)))
+  rc-ok)
+
+(defipc-command "nn::idle::detail::IPolicyManagerSystem" 4 "LoadAndApplySettings"
+  rc-ok)
+
+(defipc-command "nn::idle::detail::IPolicyManagerSystem" 5 "ReportUserIsActive"
+  rc-ok)
+
+(defipc-command "nn::ins::IReceiverManager" 0 "GetInputSourceState"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 0) rc-ok)
+
+(defipc-command "nn::ins::IReceiverManager" 1 "GetTriggerTargetEvent"
+  :args ((in-raw (bytes #x10 8)))
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::ins::ISenderManager" 0 "GetNotifyEvent"
+  :args ((in-raw (bytes #x10 8)))
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::irsensor::IIrSensorSystemServer" 500 "SetAppletResourceUserId"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::irsensor::IIrSensorSystemServer" 501 "RegisterAppletResourceUserId"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::irsensor::IIrSensorSystemServer" 502 "UnregisterAppletResourceUserId"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::irsensor::IIrSensorSystemServer" 503 "EnableAppletToGetInput"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::jitsrv::IJitService" 0 "CreateJitEnvironment"
+  :args ((in-raw (bytes #x10 8)))
+  :handles ((handle0 copy) (handle1 copy) (handle2 copy))
+  :out-objects ((out-obj0 "nn::jitsrv::IJitEnvironment"))
+  (sysmisc-give out-obj0 "nn::jitsrv::IJitEnvironment"))
+
+(defipc-command "nn::jitsrv::IJitEnvironment" 0 "GenerateCode"
+  :args ((in-raw (bytes #x50 8)))
+  :buffers ((buf0 #x5) (buf1 #x6))
+  :outs ((out-raw (bytes #x28 8)))
+  (dotimes (i 5) (out-put (+ out-raw (* 8 i)) 8 0)) rc-ok)
+
+(defipc-command "nn::jitsrv::IJitEnvironment" 1 "Control"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5) (buf1 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0) rc-ok)
+
+(defipc-command "nn::jitsrv::IJitEnvironment" 1000 "LoadPlugin"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5) (buf1 #x5))
+  :handles ((handle0 copy))
+  rc-ok)
+
+(defipc-command "nn::jitsrv::IJitEnvironment" 1001 "GetCodeAddress"
+  :outs ((out-raw (bytes #x10 8)))
+  (out-put out-raw 8 0) (out-put (+ out-raw 8) 8 0) rc-ok)
+
+;;; ---- ldn:m / ldn:s / psc:c / psc:l [UNVERIFIED] -------------------------------------------------
+
+(defipc-command "nn::ldn::detail::IMonitorServiceCreator" 0 "CreateMonitorService"
+  :out-objects ((out-obj0 "nn::ldn::detail::IMonitorService"))
+  (sysmisc-give out-obj0 "nn::ldn::detail::IMonitorService"))
+
+(defipc-command "nn::ldn::detail::IMonitorService" 0 "GetState"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *ldnm-init*) rc-ok)
+
+(defipc-command "nn::ldn::detail::IMonitorService" 1 "GetNetworkInfo"
+  :buffers ((buf0 #x1A))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::ldn::detail::IMonitorService" 2 "GetIpv4Address"
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 0) rc-ok)
+
+(defipc-command "nn::ldn::detail::IMonitorService" 3 "GetDisconnectReason"
+  :outs ((out-raw (bytes #x2 2)))
+  (out-put out-raw 2 0) rc-ok)
+
+(defipc-command "nn::ldn::detail::IMonitorService" 4 "GetSecurityParameter"
+  :outs ((out-raw (bytes #x20 8)))
+  (dotimes (i 4) (out-put (+ out-raw (* 8 i)) 8 0)) rc-ok)
+
+(defipc-command "nn::ldn::detail::IMonitorService" 5 "GetNetworkConfig"
+  :outs ((out-raw (bytes #x20 8)))
+  (dotimes (i 4) (out-put (+ out-raw (* 8 i)) 8 0)) rc-ok)
+
+(defipc-command "nn::ldn::detail::IMonitorService" 100 "Initialize"
+  (setq *ldnm-init* 1) rc-ok)
+
+(defipc-command "nn::ldn::detail::IMonitorService" 101 "Finalize"
+  (setq *ldnm-init* 0) rc-ok)
+
+(defipc-command "nn::ldn::detail::ISystemServiceCreator" 1 "CreateClientProcessMonitor"
+  :out-objects ((out-obj0 "nn::ldn::detail::IClientProcessMonitor"))
+  (sysmisc-give out-obj0 "nn::ldn::detail::IClientProcessMonitor"))
+
+(defipc-command "nn::psc::sf::IPmControl" 0 "Initialize"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::psc::sf::IPmControl" 1 "DispatchRequest"
+  :args ((in-raw (bytes #xC 4)))
+  (setq *pscc-state* (wr32 in-raw)) rc-ok)
+
+(defipc-command "nn::psc::sf::IPmControl" 2 "GetResult"
+  rc-ok)
+
+(defipc-command "nn::psc::sf::IPmControl" 3 "GetState"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *pscc-state*) rc-ok)
+
+(defipc-command "nn::psc::sf::IPmControl" 4 "Cancel"
+  rc-ok)
+
+(defipc-command "nn::psc::sf::IPmControl" 6 "GetModuleInformation"
+  :buffers ((buf0 #x6) (buf1 #x6))
+  :outs ((out-raw (bytes #x28 8)))
+  (sysmisc-zero-buf buf0 buf0-size)
+  (sysmisc-zero-buf buf1 buf1-size)
+  (dotimes (i 5) (out-put (+ out-raw (* 8 i)) 8 0))
+  rc-ok)
+
+(defipc-command "nn::psc::sf::IPmControl" 7 "SetRandomDelay"
+  :args ((in-raw (bytes #xC 4)))
+  rc-ok)
+
+(defipc-command "nn::psc::sf::IPmControl" 10 "GetStateLockUpdateEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::psc::sf::IPmControl" 11 "IsStateLocked"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *pscl-locked*) rc-ok)
+
+(defipc-command "nn::psc::sf::IPmStateLock" 0 "Initialize_3"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::psc::sf::IPmStateLock" 1 "Lock"
+  (setq *pscl-locked* 1) rc-ok)
+
+(defipc-command "nn::psc::sf::IPmStateLock" 2 "Unlock"
+  (setq *pscl-locked* 0) rc-ok)
+
+(defipc-command "nn::psc::sf::IPmStateLock" 3 "IsLocked"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *pscl-locked*) rc-ok)
+
+(defipc-command "nn::psc::sf::IPmStateLock" 4 "GetRelatedState"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *pscc-state*) rc-ok)
