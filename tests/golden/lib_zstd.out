@@ -21,5 +21,7 @@ a ZBIC magic given to zstd-frame: -2 ok
 a Zstd magic given to zbic-frame: -2 ok
 a ZBIC checksum that is not the content's: -4 ok
 a ZBIC FSE header with wrong remaining: -2 ok
+a compressed block missing Sequences_Section: -2 ok
+an RLE literals block missing its byte: -2 ok
 all ok
 [exit 0]

@@ -350,9 +350,11 @@
 
 (defmacro fse-rle (sym nb base)
   "the table of one symbol, read from *ZS-IN*: every state that symbol, no bits"
-  `(progn (setf (aref ,sym 0) (mem-read 8 *zs-in*) (aref ,nb 0) 0 (aref ,base 0) 0)
-          (setq *zs-in* (+ *zs-in* 1))
-          1))
+  `(if (>= *zs-in* *zs-end*)
+       0
+       (progn (setf (aref ,sym 0) (mem-read 8 *zs-in*) (aref ,nb 0) 0 (aref ,base 0) 0)
+              (setq *zs-in* (+ *zs-in* 1))
+              1)))
 
 ;;; ---- Huffman literals -------------------------------------------------------------------------
 
@@ -461,34 +463,42 @@
 (defun zs-literals (block-end)
   "the block's literals section at *ZS-IN* into *ZS-LIT* (*ZS-NLIT* of them) -> 1, else 0"
   (declare (type u32 block-end))
+  (when (>= *zs-in* block-end) (return-from zs-literals 0))
   (let* ((h (mem-read 8 *zs-in*)) (type (logand h 3)) (form (logand (ash h -2) 3)) (regen 0) (comp 0) (streams 1))
     (declare (type u32 h type form regen comp streams))
     (if (< type 2)
         ;; raw or RLE: the size in 5, 12 or 20 bits
-        (progn
+        (let ((hdr (case form ((0 2) 1) (1 2) (t 3))))
+          (declare (type u32 hdr))
+          (when (> (+ *zs-in* hdr) block-end) (return-from zs-literals 0))
           (case form
-            ((0 2) (setq regen (ash h -3) *zs-in* (+ *zs-in* 1)))
-            (1 (setq regen (ash (mem-read 16 *zs-in* :le) -4) *zs-in* (+ *zs-in* 2)))
-            (t (setq regen (ash (logior (mem-read 16 *zs-in* :le) (ash (mem-read 8 (+ *zs-in* 2)) 16)) -4)
-                     *zs-in* (+ *zs-in* 3))))
+            ((0 2) (setq regen (ash h -3)))
+            (1 (setq regen (ash (mem-read 16 *zs-in* :le) -4)))
+            (t (setq regen (ash (logior (mem-read 16 *zs-in* :le) (ash (mem-read 8 (+ *zs-in* 2)) 16)) -4))))
+          (setq *zs-in* (+ *zs-in* hdr))
           (cond ((> regen zstd-block-max) 0)
                 ((= type 0)
                  (if (> (+ *zs-in* regen) block-end)
                      0
                      (progn (guest-move *zs-lit* *zs-in* regen) (setq *zs-in* (+ *zs-in* regen) *zs-nlit* regen) 1)))
+                ((>= *zs-in* block-end) 0)
                 (t (let ((b (mem-read 8 *zs-in*)))
                      (dotimes (i regen) (mem-write 8 (+ *zs-lit* i) b))
                      (setq *zs-in* (+ *zs-in* 1) *zs-nlit* regen)
                      1))))
         ;; compressed (2) or with the last block's tree (3): sizes of 10, 14 or 18 bits, one or four streams
-        (let ((w (mem-read 32 *zs-in* :le)))
-          (declare (type u32 w))
-          (case form
-            (0 (setq streams 1 regen (logand (ash w -4) #x3FF) comp (logand (ash w -14) #x3FF) *zs-in* (+ *zs-in* 3)))
-            (1 (setq streams 4 regen (logand (ash w -4) #x3FF) comp (logand (ash w -14) #x3FF) *zs-in* (+ *zs-in* 3)))
-            (2 (setq streams 4 regen (logand (ash w -4) #x3FFF) comp (logand (ash w -18) #x3FFF) *zs-in* (+ *zs-in* 4)))
-            (t (setq streams 4 regen (logand (ash w -4) #x3FFFF)
-                     comp (logior (ash w -22) (ash (mem-read 8 (+ *zs-in* 4)) 10)) *zs-in* (+ *zs-in* 5))))
+        (let ((hdr (case form ((0 1) 3) (2 4) (t 5))))
+          (declare (type u32 hdr))
+          (when (> (+ *zs-in* hdr) block-end) (return-from zs-literals 0))
+          (let ((w (mem-read 32 *zs-in* :le)))
+            (declare (type u32 w))
+            (case form
+              (0 (setq streams 1 regen (logand (ash w -4) #x3FF) comp (logand (ash w -14) #x3FF)))
+              (1 (setq streams 4 regen (logand (ash w -4) #x3FF) comp (logand (ash w -14) #x3FF)))
+              (2 (setq streams 4 regen (logand (ash w -4) #x3FFF) comp (logand (ash w -18) #x3FFF)))
+              (t (setq streams 4 regen (logand (ash w -4) #x3FFFF)
+                       comp (logior (ash w -22) (ash (mem-read 8 (+ *zs-in* 4)) 10)))))
+            (setq *zs-in* (+ *zs-in* hdr)))
           (let ((end (+ *zs-in* comp)) (ok 1))
             (declare (type u32 end ok))
             (when (or (> end block-end) (> regen zstd-block-max)) (setq ok 0))
@@ -564,62 +574,71 @@
   "the block's sequences section at *ZS-IN* run: each sequence's literals copied, then its match from the output
    -> 1, else 0"
   (declare (type u32 block-end))
+  (when (>= *zs-in* block-end) (return-from zs-sequences 0))
   (let* ((b0 (mem-read 8 *zs-in*)) (count 0) (ok 1))
     (declare (type u32 b0 count ok))
     (setq *zs-lit-at* 0)
     (cond ((= b0 0) (setq *zs-in* (+ *zs-in* 1)))
           ((< b0 128) (setq count b0 *zs-in* (+ *zs-in* 1)))
-          ((< b0 255) (setq count (+ (ash (- b0 128) 8) (mem-read 8 (+ *zs-in* 1))) *zs-in* (+ *zs-in* 2)))
-          (t (setq count (+ (mem-read 16 (+ *zs-in* 1) :le) #x7F00) *zs-in* (+ *zs-in* 3))))
-    (when (> count 0)
-      (let ((modes (mem-read 8 *zs-in*)))
-        (declare (type u32 modes))
-        (setq *zs-in* (+ *zs-in* 1))
-        (when (/= (logand modes 3) 0) (setq ok 0))
-        (when (= ok 1) (setq ok (seq-table (ash modes -6) *ll-sym* *ll-nb* *ll-base* *ll-al* *zs-ll-default* 9 35)))
-        (when (= ok 1) (setq ok (seq-table (logand (ash modes -4) 3) *of-sym* *of-nb* *of-base* *of-al* *zs-of-default* 8 31)))
-        (when (= ok 1) (setq ok (seq-table (logand (ash modes -2) 3) *ml-sym* *ml-nb* *ml-base* *ml-al* *zs-ml-default* 9 52)))
-        (when (or (> *zs-in* block-end) (= *zs-error* 1) (= (zb-init *zs-in* (- block-end *zs-in*)) 0)) (setq ok 0))
-        (when (= ok 1)
-          (let ((ll-state (zb-read *ll-al*)) (of-state (zb-read *of-al*)) (ml-state (zb-read *ml-al*)))
-            (declare (type u32 ll-state of-state ml-state))
-            (dotimes (k count)
-              (when (= ok 1)
-                (let* ((of-code (aref *of-sym* of-state)) (ml-code (aref *ml-sym* ml-state))
-                       (ll-code (aref *ll-sym* ll-state)) (ofv 0) (ml 0) (ll 0) (offset 0))
-                  (declare (type u32 of-code ml-code ll-code ofv ml ll offset))
-                  (if (or (> of-code 31) (> ml-code 52) (> ll-code 35))
-                      (setq ok 0)
-                      (progn
-                        ;; the extra bits: the offset's, the match's, the literals'
-                        (setq ofv (wrap 32 (+ (ash 1 of-code) (zb-read of-code)))
-                              ml (+ (aref *ml-baseline* ml-code) (zb-read (aref *ml-extra* ml-code)))
-                              ll (+ (aref *ll-baseline* ll-code) (zb-read (aref *ll-extra* ll-code))))
-                        ;; the repeated offsets [RFC8878] 3.1.1.5
-                        (if (> ofv 3)
-                            (setq offset (- ofv 3) *zs-rep3* *zs-rep2* *zs-rep2* *zs-rep1* *zs-rep1* offset)
-                            (let ((i (if (= ll 0) (+ ofv 1) ofv)))
-                              (declare (type u32 i))
-                              (case i
-                                (1 (setq offset *zs-rep1*))
-                                (2 (setq offset *zs-rep2* *zs-rep2* *zs-rep1* *zs-rep1* offset))
-                                (3 (setq offset *zs-rep3* *zs-rep3* *zs-rep2* *zs-rep2* *zs-rep1* *zs-rep1* offset))
-                                (t (setq offset (wrap 32 (- *zs-rep1* 1)) *zs-rep3* *zs-rep2* *zs-rep2* *zs-rep1*
-                                         *zs-rep1* offset)))))
-                        (if (or (= offset 0) (= (zs-copy-literals ll) 0) (> offset (- *zs-out* *zs-out-start*))
-                                (> ml (- *zs-out-end* *zs-out*)))
-                            (setq ok 0)
-                            (progn
-                              ;; byte by byte: a match may read what it writes
-                              (dotimes (i ml) (zs-out-w8 (+ *zs-out* i) (zs-out-r8 (- (+ *zs-out* i) offset))))
-                              (setq *zs-out* (+ *zs-out* ml))))
-                        ;; the next states: the literals length's, the match length's, the offset's; none after the last
-                        (when (< (+ k 1) count)
-                          (setq ll-state (+ (aref *ll-base* ll-state) (zb-read (aref *ll-nb* ll-state)))
-                                ml-state (+ (aref *ml-base* ml-state) (zb-read (aref *ml-nb* ml-state)))
-                                of-state (+ (aref *of-base* of-state) (zb-read (aref *of-nb* of-state))))))))))
-            ;; the stream read exactly
-            (when (/= *zb-pos* 0) (setq ok 0))))))
+          ((< b0 255)
+           (if (> (+ *zs-in* 2) block-end)
+               (setq ok 0 *zs-in* block-end)
+               (setq count (+ (ash (- b0 128) 8) (mem-read 8 (+ *zs-in* 1))) *zs-in* (+ *zs-in* 2))))
+          (t
+           (if (> (+ *zs-in* 3) block-end)
+               (setq ok 0 *zs-in* block-end)
+               (setq count (+ (mem-read 16 (+ *zs-in* 1) :le) #x7F00) *zs-in* (+ *zs-in* 3)))))
+    (when (and (= ok 1) (> count 0))
+      (if (>= *zs-in* block-end)
+          (setq ok 0)
+          (let ((modes (mem-read 8 *zs-in*)))
+            (declare (type u32 modes))
+            (setq *zs-in* (+ *zs-in* 1))
+            (when (/= (logand modes 3) 0) (setq ok 0))
+            (when (= ok 1) (setq ok (seq-table (ash modes -6) *ll-sym* *ll-nb* *ll-base* *ll-al* *zs-ll-default* 9 35)))
+            (when (= ok 1) (setq ok (seq-table (logand (ash modes -4) 3) *of-sym* *of-nb* *of-base* *of-al* *zs-of-default* 8 31)))
+            (when (= ok 1) (setq ok (seq-table (logand (ash modes -2) 3) *ml-sym* *ml-nb* *ml-base* *ml-al* *zs-ml-default* 9 52)))
+            (when (or (> *zs-in* block-end) (= *zs-error* 1) (= (zb-init *zs-in* (- block-end *zs-in*)) 0)) (setq ok 0))
+            (when (= ok 1)
+              (let ((ll-state (zb-read *ll-al*)) (of-state (zb-read *of-al*)) (ml-state (zb-read *ml-al*)))
+                (declare (type u32 ll-state of-state ml-state))
+                (dotimes (k count)
+                  (when (= ok 1)
+                    (let* ((of-code (aref *of-sym* of-state)) (ml-code (aref *ml-sym* ml-state))
+                           (ll-code (aref *ll-sym* ll-state)) (ofv 0) (ml 0) (ll 0) (offset 0))
+                      (declare (type u32 of-code ml-code ll-code ofv ml ll offset))
+                      (if (or (> of-code 31) (> ml-code 52) (> ll-code 35))
+                          (setq ok 0)
+                          (progn
+                            ;; the extra bits: the offset's, the match's, the literals'
+                            (setq ofv (wrap 32 (+ (ash 1 of-code) (zb-read of-code)))
+                                  ml (+ (aref *ml-baseline* ml-code) (zb-read (aref *ml-extra* ml-code)))
+                                  ll (+ (aref *ll-baseline* ll-code) (zb-read (aref *ll-extra* ll-code))))
+                            ;; the repeated offsets [RFC8878] 3.1.1.5
+                            (if (> ofv 3)
+                                (setq offset (- ofv 3) *zs-rep3* *zs-rep2* *zs-rep2* *zs-rep1* *zs-rep1* offset)
+                                (let ((i (if (= ll 0) (+ ofv 1) ofv)))
+                                  (declare (type u32 i))
+                                  (case i
+                                    (1 (setq offset *zs-rep1*))
+                                    (2 (setq offset *zs-rep2* *zs-rep2* *zs-rep1* *zs-rep1* offset))
+                                    (3 (setq offset *zs-rep3* *zs-rep3* *zs-rep2* *zs-rep2* *zs-rep1* *zs-rep1* offset))
+                                    (t (setq offset (wrap 32 (- *zs-rep1* 1)) *zs-rep3* *zs-rep2* *zs-rep2* *zs-rep1*
+                                             *zs-rep1* offset)))))
+                            (if (or (= offset 0) (= (zs-copy-literals ll) 0) (> offset (- *zs-out* *zs-out-start*))
+                                    (> ml (- *zs-out-end* *zs-out*)))
+                                (setq ok 0)
+                                (progn
+                                  ;; byte by byte: a match may read what it writes
+                                  (dotimes (i ml) (zs-out-w8 (+ *zs-out* i) (zs-out-r8 (- (+ *zs-out* i) offset))))
+                                  (setq *zs-out* (+ *zs-out* ml))))
+                            ;; the next states: the literals length's, the match length's, the offset's; none after the last
+                            (when (< (+ k 1) count)
+                              (setq ll-state (+ (aref *ll-base* ll-state) (zb-read (aref *ll-nb* ll-state)))
+                                    ml-state (+ (aref *ml-base* ml-state) (zb-read (aref *ml-nb* ml-state)))
+                                    of-state (+ (aref *of-base* of-state) (zb-read (aref *of-nb* of-state))))))))))
+                ;; the stream read exactly
+                (when (/= *zb-pos* 0) (setq ok 0)))))))
     (setq *zs-in* block-end)
     ;; the literals after the last sequence
     (when (= ok 1) (setq ok (zs-copy-literals (- *zs-nlit* *zs-lit-at*))))

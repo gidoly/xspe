@@ -253,6 +253,8 @@
      "8122307b98f886094705f123bdcfa7c2ca24ea1c0bc24e86f8be398fe42330df122026fd701261bd90ea18a45b8e3450"
      "7ac89a8b25f31b806fbd07843c36c61e221a72bc52b5ff8558da22861792fd22450bebe63ff3aad462a8027dc4a11e"))
 (defparameter *zv-zbic-badhdr* (zv-bytes "5a4249432008bd0000204142434401a884e4ab7f7783e2c3cf83e1f7cffcff03"))
+(defparameter *zv-trunc-seq* (zv-bytes "28b52ffd20011500000861"))
+(defparameter *zv-trunc-rle* (zv-bytes "28b52ffd20010d000009"))
 
 (defun zv-ok (good)
   (if good
@@ -338,6 +340,8 @@
   (zv-refused-fn zbic-frame "a Zstd magic given to zbic-frame" *zv0* zstd-e-format)
   (zv-refused-fn zbic-frame "a ZBIC checksum that is not the content's" *zv-zbic-badcheck* zstd-e-check)
   (zv-refused-fn zbic-frame "a ZBIC FSE header with wrong remaining" *zv-zbic-badhdr* zstd-e-format)
+  (zv-refused "a compressed block missing Sequences_Section" *zv-trunc-seq* zstd-e-format)
+  (zv-refused "an RLE literals block missing its byte" *zv-trunc-rle* zstd-e-format)
   (if (= *zv-fails* 0)
       (host-write-string "all ok")
       (progn (host-write-udec *zv-fails*) (host-write-string " WRONG")))

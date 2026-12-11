@@ -378,7 +378,7 @@
     (when (and (= (aref *net-used* i) 1) (net-host-p i))
       (net-host-drop i))
     (setf (aref *net-used* i) 0))
-  (setq *net-error* 0 *net-changes* 0 *net-said* 0 *net-raw-lost* 0 *net-bind-a4* 0)
+  (setq *net-error* 0 *net-changes* 0 *net-said* 0 *net-raw-lost* 0 *net-bind-a4* 0 *net-poll-count* 0)
   (net-addr-none)
   nil)
 
@@ -528,7 +528,6 @@
         ((net-raw-p id) (net-raw-send id n to))
         ((and (= to 1) (= (aref *net-type* id) +net-dgram+) (not (net-family-ok-p id))) (net-fail +e-afnosupport+))
         ((net-host-p id) (net-host-send id src n flags to))
-        ((and (= to 1) (= (aref *net-type* id) +net-dgram+) (not (net-family-ok-p id))) (net-fail +e-afnosupport+))
         (t (let ((a (if (and (= to 1) (= (aref *net-type* id) +net-dgram+)) (net-loop-a4) 0)))
              (declare (type u32 a))
              (if (= a #xFFFFFFFF)
