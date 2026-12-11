@@ -62,6 +62,16 @@ set(XSPE_LISP ${XSPE_LISP_SAVED})
 xspe_eval_test(ounce_nvn ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/sm53/hlebuild.lisp ${XSPE_LIB}
     ${XSPE_A64_A78C} ${XSPE_MME2} ${XSPE_SM53_GA10F} ${oz_area_svc} ${oz_nvn_kern} ${oz_nvn_nn}
     ${PROJECT_SOURCE_DIR}/tests/sys/nx/nvnhelp.lisp ${CMAKE_CURRENT_LIST_DIR}/nvn.lisp)
+# ounce_sm86vk, in every build: Switch 2 (GA10F / SM86) shaders wired onto the Vulkan presenter
+# (src/sys/ounce/sm86vk.lisp after src/sys/nx/gpuvk.lisp), clearing, drawing, caching, dual VertexA+B,
+# bindless texture tracking, and SPH4 / translator refusals against the reference Vulkan device.
+xspe_eval_test(ounce_sm86vk ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/sm53/hlebuild.lisp ${XSPE_LIB}
+    ${XSPE_MME2} ${XSPE_SM53_GA10F} ${XSPE_SM86} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
+    ${XSPE_ISEL_SM86SPV} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK}
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk.lisp ${PROJECT_SOURCE_DIR}/src/sys/ounce/sm86vk.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86vk.lisp)
+set_property(TEST ounce_sm86vk APPEND PROPERTY ENVIRONMENT CTIL_WORKERS=${XSPE_CTIL_WORKERS})
+set_tests_properties(ounce_sm86vk PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 # In a build of the Switch 2 (XSPE_MACHINE=ounce): the emulator binary loads
 # the NRO and the Switch 2 ExeFS, which run on the kernel to their
 # ExitProcess (without the kernel, the A64 interpreter runs them to that

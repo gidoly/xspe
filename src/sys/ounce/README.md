@@ -129,8 +129,12 @@ The shared kernel's messages start with `nx:` in this build too
 src/isa/sm53/model/ga10f.lisp; question 5 of the plan, answer a): the
 `sm53` guest of this build has the Ampere's class tables (AMPERE_B,
 AMPERE_COMPUTE_B, AMPERE_DMA_COPY_B, the GPFIFO class 0xC76F) and the
-launch descriptor QMD 3.0, from NVIDIA's headers ([OPENGPUDOC]). The
-shaders are still read as SM53 until their own step; the 3D engine's
+launch descriptor QMD 3.0, from NVIDIA's headers ([OPENGPUDOC]). In
+Vulkan builds (`src/sys/ounce/sm86vk.lisp`), draws replace `gpuvk.lisp`'s
+SM53 shader step by reading 32-word SPH v4 headers and 128-bit SM86
+instructions via `isel:sm86spv` (`src/isel/sm86spv.lisp`) and emitting
+modules through the presenter while reusing `gpuvk.lisp`'s clears,
+targets, constant data blocks, and unit/bindless binding; the 3D engine's
 macros run on the Turing macro unit (src/isa/mme2, with its data RAM and
 the MME DMA methods: src/isa/sm53/macro-mme2.lisp). With the model, nvdrv answers as ScarletNX's
 does for the Switch 2 ([SCARLETNX] `src/nx/hle/services/nvdrv.c`): the
@@ -156,7 +160,10 @@ the refusal of the Switch's ExeFS by name; a build of `nx` has
 machine's parameters against ScarletNX's values (`info.lisp`;
 `horizon_getinfo` has the Switch's), and `ounce_counter` and
 `lower_ounce_counter` read CNTFRQ_EL0 and the counter with the build model
-of this machine (`ouncebuild.lisp`), evaluated and lowered.
+of this machine (`ouncebuild.lisp`), evaluated and lowered; `ounce_sm86vk`
+drives Switch 2 clears and draws (`ga10f`, `mme2`, SM86 shaders,
+SPH v4 dual vertex programs, bindless textures, and refusals) through
+`sm86vk.lisp` on the reference Vulkan device.
 
 ## Plan
 
@@ -164,9 +171,10 @@ The Switch 2's plan, after this step: LSE (done: src/isa/a64/lse.lisp),
 the A78C's EL0 model and its features (done: the a78c model), nvdrv and
 the Ampere GPU model (done: `ga10f`), the Turing macros (done:
 src/isa/mme2), GPU presenter and NVN hooks wiring (done: `gpuvk.lisp` /
-`gpudx12.lisp` and `XSPE_NN_HOOK_AREAS sys/nx/nvn`), FP16, the T239's
-fine GMMU, the Switch 2's remaining services, then SM86 to SPIR-V and any
-NVN2 extensions.
+`gpudx12.lisp` and `XSPE_NN_HOOK_AREAS sys/nx/nvn`), FP16 (done: `a78c.lisp`),
+SM86 to SPIR-V core and `ounce` draw wiring (done: `src/isel/sm86spv.lisp` and
+`src/sys/ounce/sm86vk.lisp`), the T239's fine GMMU, the Switch 2's remaining
+services, and any NVN2 extensions.
 
 ## The command line
 

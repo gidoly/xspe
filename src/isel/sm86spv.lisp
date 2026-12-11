@@ -33,6 +33,7 @@
             sm86spv-array-base sm86spv-bank-mask
             sm86spv-unit-base sm86spv-unit-count sm86spv-tex-used
             sm86spv-tex-word sm86spv-tex-bindless
+            sm86spv-sh sm86spv-module sm86spv-corner-slots sm86spv-tex-corner-mask
             sm86spv-setup-sph4 sm86spv-setup-dual-vs))
 
   (defparameter *sm86spv-names*
@@ -134,15 +135,24 @@
         (progn (setf (sm86spv-why x) +spvxl-why-interface+) 0)
         (progn (setf (sm86spv-stage x) stage (sm86spv-parts x) parts) 1))))
 
+(declaim (type (simple-array (unsigned-byte 32) (32)) *sm86spv-dual-sph*))
+(defvar *sm86spv-dual-sph* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+
 (defun sm86spv-setup-dual-vs (x sph-a entry-a end-a sph-b entry-b end-b)
   "Configure SM86SPV-XL X for a dual vertex shader (VertexA + VertexB) using SPH4 headers SPH-A and SPH-B."
   (declare (type sm86spv-xl x)
            (type (simple-array (unsigned-byte 32) (32)) sph-a sph-b)
            (type (unsigned-byte 32) entry-a end-a entry-b end-b))
-  (let ((merged (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)))
+  (let ((merged *sm86spv-dual-sph*))
+    (dotimes (i 32) (setf (aref merged i) 0))
     (isa.sm86:sm86-sph4-dual sph-a sph-b merged)
     (setf (aref (sm86spv-part-entry x) 0) entry-a
           (aref (sm86spv-part-end x) 0) end-a
           (aref (sm86spv-part-entry x) 1) entry-b
           (aref (sm86spv-part-end x) 1) end-b)
     (sm86spv-setup-sph4 x merged (gfx-code shade-stage vertex) 2)))
+
+(defun sm86spv-module (x)
+  "Return the underlying SPIR-V module of SM86SPV-XL X."
+  (declare (type sm86spv-xl x))
+  (isa.spirv::sps-m (sm86spv-sh x)))

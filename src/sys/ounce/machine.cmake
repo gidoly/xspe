@@ -32,7 +32,7 @@ endif()
 if(XSPE_SM53_MODEL STREQUAL "gm20b")
     set(XSPE_GUESTS a64 mme sm53)
 else()
-    set(XSPE_GUESTS a64 mme2 sm53)
+    set(XSPE_GUESTS a64 mme2 sm53 sm86)
 endif()
 set(XSPE_MACHINE_GPUS vk dx12)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A64's, as on the Switch (src/sys/nx/machine.cmake,
