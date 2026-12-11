@@ -106,7 +106,7 @@
 ;; a descriptor's slot: its session's object + 1 (0: free), its number, the state's socket it names
 (declaim (type (simple-array (unsigned-byte 32) (256)) *bsd-owner* *bsd-fd* *bsd-sock*)
          (type (unsigned-byte 32) *bsd-changes* *bsd-said*)
-         (type (unsigned-byte 64) *bsd-parked* *bsd-late*))
+         (type (unsigned-byte 64) *bsd-parked* *bsd-late* *bsd-monitor-pid*))
 (defparameter *bsd-owner* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *bsd-fd* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *bsd-sock* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -114,6 +114,7 @@
 (defparameter *bsd-said* 0)
 (defparameter *bsd-parked* 0)          ; the calls that parked
 (defparameter *bsd-late* 0)            ; the parked calls whose time ran out
+(defparameter *bsd-monitor-pid* 0)
 
 (defun bsd-say-once (bit)
   (declare (type (unsigned-byte 32) bit))
@@ -124,7 +125,7 @@
   (dotimes (i bsd-slots) (setf (aref *bsd-owner* i) 0))
   (net-reset)
   (loopnet-reset)
-  (setq *bsd-changes* 0 *bsd-said* 0 *bsd-parked* 0 *bsd-late* 0)
+  (setq *bsd-changes* 0 *bsd-said* 0 *bsd-parked* 0 *bsd-late* 0 *bsd-monitor-pid* 0)
   nil)
 
 (defun bsd-release (s)
@@ -637,9 +638,10 @@
   :outs ((bsd-errno u32))
   (setq bsd-errno 0) rc-ok)
 
+;; UNVERIFIED: record monitored process id
 (defipc-command "nn::socket::sf::IClient" 1 "StartMonitoring"
   :args ((pid pid))
-  :stub t)
+  (setq *bsd-monitor-pid* pid) rc-ok)
 
 (defipc-command "nn::socket::sf::IClient" 2 "Socket"
   :args ((domain i32) (type i32) (protocol i32))
@@ -679,9 +681,12 @@
       (progn (setq ret -1 bsd-errno 0) rc-ok)                              ; Eden: no entries, -1 and errno 0
       (bsd-reply (bsd-poll self nfds timeout fds-in fds-in-size fds-out fds-out-size) ret bsd-errno)))
 
+;; UNVERIFIED: sysctl tree absent -> EOPNOTSUPP (ScarletNX bsd.c)
 (defipc-command "nn::socket::sf::IClient" 7 "Sysctl"
   :buffers ((name #x21) (old-value #x22) (new-value #x21))
-  :outs ((ret i32) (bsd-errno u32) (old-length u32)))
+  :outs ((ret i32) (bsd-errno u32) (old-length u32))
+  (setq old-length 0)
+  (bsd-reply (- bsd-eopnotsupp) ret bsd-errno))
 
 (defipc-command "nn::socket::sf::IClient" 8 "Recv"
   :args ((fd i32) (flags i32))
@@ -837,15 +842,17 @@
       (bsd-with (s fd) ret bsd-errno
         (bsd-reply (bsd-new self (aref *bsd-sock* s)) ret bsd-errno))))
 
+;; UNVERIFIED: EventFd unsupported on current net backend -> EOPNOTSUPP; RegisterResourceStatisticsName -> 0
 (defipc-command "nn::socket::sf::IClient" 31 "EventFd"
   :args ((initval u64) (flags u32))
-  :outs ((ret i32) (bsd-errno u32)))
+  :outs ((ret i32) (bsd-errno u32))
+  (bsd-reply (- bsd-eopnotsupp) ret bsd-errno))
 
 (defipc-command "nn::socket::sf::IClient" 32 "RegisterResourceStatisticsName"
   :args ((pid pid))
   :buffers ((name #x21))
   :outs ((ret i32) (bsd-errno u32))
-  :stub t)
+  (setq ret 0 bsd-errno 0) rc-ok)
 
 (defipc-command "nn::socket::sf::IClient" 33 "RegisterClientShared"
   :args ((config "nn::socket::sf::LibraryConfigData") (pid pid) (work-buffer-size u64))

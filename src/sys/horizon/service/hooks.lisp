@@ -32,6 +32,7 @@
   (mm-reset)
   (irs-reset)
   (misc-extra-reset)
+  (sysmisc-reset)
   nil)
 
 (defun services-timers (now)

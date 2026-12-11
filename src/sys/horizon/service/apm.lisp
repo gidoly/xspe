@@ -81,9 +81,10 @@
   :outs ((mode "nn::apm::PerformanceMode"))
   (setq mode *am-docked*) rc-ok)
 
+;; UNVERIFIED: CPU overclock disabled by default
 (defipc-command "nn::apm::IManager" 6 "IsCpuOverclockEnabled"
   :outs ((enabled b8))
-  :stub t)
+  (setq enabled 0) rc-ok)
 
 (defipc-command "nn::apm::ISession" 0 "SetPerformanceConfiguration"
   :args ((mode "nn::apm::PerformanceMode") (config "nn::apm::PerformanceConfiguration"))

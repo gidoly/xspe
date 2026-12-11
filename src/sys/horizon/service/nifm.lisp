@@ -42,17 +42,27 @@
 (defconstant nifm-applet-net-connect #x0F)         ; nn::applet::AppletId
 (defconstant nifm-profile-size #x17C)              ; nn::nifm::detail::sf::NetworkProfileData
 
-(declaim (type (simple-array (unsigned-byte 8) (16)) *nifm-used* *nifm-state*)
+(declaim (type (simple-array (unsigned-byte 8) (16)) *nifm-used* *nifm-state* *nifm-confirm-opt*)
+         (type (simple-array (signed-byte 32) (16)) *nifm-req-preset*)
          (type (simple-array (unsigned-byte 32) (32)) *nifm-ev*)
-         (type (simple-array (unsigned-byte 8) (380)) *nifm-buf*))
+         (type (simple-array (unsigned-byte 8) (380)) *nifm-buf*)
+         (type (unsigned-byte 8) *nifm-wifi-req* *nifm-eth-req* *nifm-bg-enabled*))
 (defparameter *nifm-used* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *nifm-state* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 1))
+(defparameter *nifm-confirm-opt* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nifm-req-preset* (make-array 16 :element-type '(signed-byte 32) :initial-element 0))
 (defparameter *nifm-ev* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)) ; 2 a request
 (defparameter *nifm-buf* (make-array 380 :element-type '(unsigned-byte 8) :initial-element 0)) ; the profile
+(defparameter *nifm-wifi-req* 1)
+(defparameter *nifm-eth-req* 1)
+(defparameter *nifm-bg-enabled* 1)
 
 ;; nifm's part of SERVICES-RESET (hooks.lisp)
 (defun nifm-reset ()
-  (dotimes (s nifm-max) (setf (aref *nifm-used* s) 0 (aref *nifm-state* s) nifm-req-invalid))
+  (dotimes (s nifm-max)
+    (setf (aref *nifm-used* s) 0 (aref *nifm-state* s) nifm-req-invalid
+          (aref *nifm-confirm-opt* s) 0 (aref *nifm-req-preset* s) 0))
+  (setq *nifm-wifi-req* 1 *nifm-eth-req* 1 *nifm-bg-enabled* 1)
   nil)
 
 ;; the last reference to object O went: a request's slot and its two events
@@ -204,13 +214,14 @@
              (dotimes (i 9) (out-put (+ dns-setting i) 1 (aref *nifm-buf* (+ #xD i))))
              rc-ok)))
 
+;; UNVERIFIED: tracked wireless/ethernet/background flags and scan/request setters
 (defipc-command "nn::nifm::detail::IGeneralService" 16 "SetWirelessCommunicationEnabled"
   :args ((enabled b8))
-  :stub t)
+  (setq *nifm-wifi-req* (if (/= enabled 0) 1 0)) rc-ok)
 
 (defipc-command "nn::nifm::detail::IGeneralService" 17 "IsWirelessCommunicationEnabled"
   :outs ((enabled b8))
-  (setq enabled (if (nifm-online-p) 1 0)) rc-ok)
+  (setq enabled (if (and (/= *nifm-wifi-req* 0) (nifm-online-p)) 1 0)) rc-ok)
 
 ;; the interface's type, the signal bars and the state
 (defipc-command "nn::nifm::detail::IGeneralService" 18 "GetInternetConnectionStatus"
@@ -221,11 +232,11 @@
 
 (defipc-command "nn::nifm::detail::IGeneralService" 19 "SetEthernetCommunicationEnabled"
   :args ((enabled b8))
-  :stub t)
+  (setq *nifm-eth-req* (if (/= enabled 0) 1 0)) rc-ok)
 
 (defipc-command "nn::nifm::detail::IGeneralService" 20 "IsEthernetCommunicationEnabled"
   :outs ((enabled b8))
-  (setq enabled (if (nifm-online-p) 1 0)) rc-ok)
+  (setq enabled (if (and (/= *nifm-eth-req* 0) (nifm-online-p)) 1 0)) rc-ok)
 
 (defipc-command "nn::nifm::detail::IGeneralService" 21 "IsAnyInternetRequestAccepted"
   :buffers ((client-id #x19 (bytes 4)))
@@ -237,22 +248,22 @@
   (setq accepted (if (nifm-online-p) 1 0)) rc-ok)
 
 (defipc-command "nn::nifm::detail::IGeneralService" 33 "ConfirmSystemAvailability"
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::nifm::detail::IGeneralService" 34 "SetBackgroundRequestEnabled"
   :args ((enabled b8))
-  :stub t)
+  (setq *nifm-bg-enabled* (if (/= enabled 0) 1 0)) rc-ok)
 
-;; a scan that is over at once and found nothing
+;; UNVERIFIED: a scan that is over at once and found nothing
 (defipc-command "nn::nifm::detail::IScanRequest" 0 "Submit"
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::nifm::detail::IScanRequest" 1 "IsProcessing"
   :outs ((processing b8))
-  :stub t)
+  (setq processing 0) rc-ok)
 
 (defipc-command "nn::nifm::detail::IScanRequest" 2 "GetResult"
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::nifm::detail::IScanRequest" 3 "GetSystemEventReadableHandle"
   :out-handles ((event copy))
@@ -288,17 +299,20 @@
     (event-signal (aref *nifm-ev* (* 2 s)))
     rc-ok))
 
+;; UNVERIFIED: request requirement/preset/confirmation option tracking
 (defipc-command "nn::nifm::detail::IRequest" 5 "SetRequirement"
   :args ((requirement "nn::nifm::Requirement"))
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::nifm::detail::IRequest" 6 "SetRequirementPreset"
   :args ((preset i32))
-  :stub t)
+  (setf (aref *nifm-req-preset* (aref *obj-data* self)) preset)
+  rc-ok)
 
 (defipc-command "nn::nifm::detail::IRequest" 11 "SetConnectionConfirmationOption"
   :args ((option i8))
-  :stub t)
+  (setf (aref *nifm-confirm-opt* (aref *obj-data* self)) (ldb (byte 8 0) option))
+  rc-ok)
 
 ;; the applet that tells the player why a request was refused: the network connection applet in the
 ;; foreground, with an empty list of storages, a u32 of FFFFFFFF (a list of none when the buffer cannot hold

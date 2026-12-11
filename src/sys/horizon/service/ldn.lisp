@@ -90,30 +90,39 @@
 (defconstant ldn-reason-by-user 1)
 (defconstant ldn-reason-destroyed 3)
 
-(declaim (type (simple-array (unsigned-byte 8) (4)) *ldn-used* *ldn-state* *ldn-host* *ldn-connecting*)
-         (type (simple-array (unsigned-byte 32) (4)) *ldn-ev* *ldn-adv-size*)
+(declaim (type (simple-array (unsigned-byte 8) (4)) *ldn-used* *ldn-state* *ldn-host* *ldn-connecting*
+               *ldn-accept-policy* *ldn-filter-count*)
+         (type (simple-array (unsigned-byte 32) (4)) *ldn-ev* *ldn-adv-size* *ldn-ctrl-restrict* *ldn-protocol*)
          (type (simple-array (unsigned-byte 16) (4)) *ldn-reason*)
          (type (simple-array (unsigned-byte 8) (1536)) *ldn-adv*)
          (type (unsigned-byte 8) *ldn-said-connect* *ldn-addr-loop*)
-         (type (unsigned-byte 32) *ldn-found*))
+         (type (unsigned-byte 32) *ldn-found*)
+         (type (unsigned-byte 64) *ldn-proc-pid*))
 (defparameter *ldn-used* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ldn-state* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ldn-host* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: its network is up
 (defparameter *ldn-connecting* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: Connect waits
+(defparameter *ldn-accept-policy* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ldn-filter-count* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ldn-ev* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ldn-adv-size* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ldn-ctrl-restrict* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ldn-protocol* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ldn-reason* (make-array 4 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *ldn-adv* (make-array 1536 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ldn-said-connect* 0)
 (defparameter *ldn-addr-loop* 0)       ; the run's --ldn-addr: 0 iface, 1 loop (src/sys/nx/main.lisp)
 (defparameter *ldn-found* 0)           ; the networks the last Scan gave
+(defparameter *ldn-proc-pid* 0)
 
 ;; ldn's part of SERVICES-RESET (hooks.lisp), after bsd's: the state's reset closed the transports' sockets
 (defun ldn-reset ()
   (dotimes (s ldn-max)
     (ldn-forget s)
-    (setf (aref *ldn-used* s) 0 (aref *ldn-state* s) ldn-none (aref *ldn-host* s) 0 (aref *ldn-connecting* s) 0))
-  (setq *ldn-said-connect* 0)
+    (setf (aref *ldn-used* s) 0 (aref *ldn-state* s) ldn-none (aref *ldn-host* s) 0 (aref *ldn-connecting* s) 0
+          (aref *ldn-accept-policy* s) 0 (aref *ldn-filter-count* s) 0
+          (aref *ldn-ctrl-restrict* s) 0 (aref *ldn-protocol* s) 0))
+  (setq *ldn-said-connect* 0 *ldn-proc-pid* 0)
   nil)
 
 (defun ldn-teardown (s)
@@ -499,13 +508,22 @@
   :outs ((count i16))
   (let ((rc (ldn-scan-cmd (aref *obj-data* self) filter networks networks-size))) (setq count *ldn-found*) rc))
 
+;; UNVERIFIED: wireless controller restriction & protocol state tracking
 (defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 104 "SetWirelessControllerRestriction"
   :args ((restriction u32))
-  :stub t)
+  (let ((s (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) s))
+    (if (= (aref *ldn-state* s) ldn-none)
+        rc-ldn-invalid-state
+        (progn (setf (aref *ldn-ctrl-restrict* s) restriction) rc-ok))))
 
 (defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 106 "SetProtocol"
   :args ((protocol u32))
-  :stub t)
+  (let ((s (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) s))
+    (if (= (aref *ldn-state* s) ldn-none)
+        rc-ldn-invalid-state
+        (progn (setf (aref *ldn-protocol* s) protocol) rc-ok))))
 
 (defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 200 "OpenAccessPoint"
   (let ((s (aref *obj-data* self)))
@@ -555,13 +573,26 @@
                (ldn-lan-sync s))
              rc-ok))))
 
+;; UNVERIFIED: station accept policy & filter count tracking
 (defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 207 "SetStationAcceptPolicy"
   :args ((policy u8))
-  :stub t)
+  (let ((s (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) s))
+    (cond ((and (/= (aref *ldn-state* s) ldn-ap-opened) (/= (aref *ldn-state* s) ldn-ap-created))
+           rc-ldn-invalid-state)
+          ((> policy 2) rc-ldn-invalid-argument)
+          (t (setf (aref *ldn-accept-policy* s) policy) rc-ok))))
 
 (defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 208 "AddAcceptFilterEntry"
   :args ((mac "nn::ldn::MacAddress"))
-  :stub t)
+  (let ((s (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) s))
+    (if (and (/= (aref *ldn-state* s) ldn-ap-opened) (/= (aref *ldn-state* s) ldn-ap-created))
+        rc-ldn-invalid-state
+        (progn
+          (when (< (aref *ldn-filter-count* s) 8)
+            (setf (aref *ldn-filter-count* s) (+ (aref *ldn-filter-count* s) 1)))
+          rc-ok))))
 
 (defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 300 "OpenStation"
   (let ((s (aref *obj-data* self)))
@@ -608,8 +639,8 @@
   :args ((version i32) (pid pid))
   (ldn-init (aref *obj-data* self)))
 
-;;; the commands with no body here
-
+;; UNVERIFIED: client process monitor registration
 (defipc-command "nn::ldn::detail::IClientProcessMonitor" 0 "RegisterClient"
   :args ((pid pid))
-  :stub t)
+  (setq *ldn-proc-pid* pid)
+  rc-ok)

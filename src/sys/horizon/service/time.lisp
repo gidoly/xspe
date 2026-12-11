@@ -410,9 +410,10 @@
   :outs ((time-point "nn::time::SteadyClockTimePoint"))
   (time-put-point time-point (time-steady)) rc-ok)
 
+;; UNVERIFIED: steady clock test/internal/RTC query implementations + promoted time handlers
 (defipc-command "nn::timesrv::detail::service::ISteadyClock" 2 "GetTestOffset"
   :outs ((offset "nn::TimeSpanType"))
-  :stub t)
+  (setq offset 0) rc-ok)
 
 (defipc-command "nn::timesrv::detail::service::ISteadyClock" 3 "SetTestOffset"
   :args ((offset "nn::TimeSpanType"))
@@ -420,11 +421,19 @@
 
 (defipc-command "nn::timesrv::detail::service::ISteadyClock" 100 "GetRtcValue"
   :outs ((value i64))
-  :stub t)
+  (setq value (time-wall-seconds)) rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::ISteadyClock" 101 "IsRtcResetDetected"
+  :outs ((detected b8))
+  (setq detected 0) rc-ok)
+
+(defipc-command "nn::timesrv::detail::service::ISteadyClock" 102 "GetSetupResultValue"
+  :outs ((result u32))
+  (setq result 0) rc-ok)
 
 (defipc-command "nn::timesrv::detail::service::ISteadyClock" 200 "GetInternalOffset"
   :outs ((offset "nn::TimeSpanType"))
-  :stub t)
+  (setq offset 0) rc-ok)
 
 (defipc-command "nn::timesrv::detail::service::ITimeZoneService" 0 "GetDeviceLocationName"
   :outs ((name "nn::time::LocationName"))
@@ -566,6 +575,11 @@
 (defipc-command "nn::timesrv::detail::service::IStaticService" 200 "IsStandardNetworkSystemClockAccuracySufficient"
   :outs ((sufficient b8))
   (setq sufficient 1) rc-ok)
+
+;; UNVERIFIED: last automatic correction update time (steady clock time point at boot)
+(defipc-command "nn::timesrv::detail::service::IStaticService" 201 "GetStandardUserSystemClockAutomaticCorrectionUpdatedTime"
+  :outs ((time-point "nn::time::SteadyClockTimePoint"))
+  (time-put-point time-point 0) rc-ok)
 
 ;; the context's time when the steady clock started counting
 (defipc-command "nn::timesrv::detail::service::IStaticService" 300 "CalculateMonotonicSystemClockBaseTimePoint"

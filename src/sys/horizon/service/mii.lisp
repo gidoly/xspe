@@ -302,14 +302,18 @@
     (declare (type (unsigned-byte 32) o))
     (if (= o obj-max) rc-out-of-handles (progn (setq database (+ o 1)) rc-ok))))
 
+(declaim (type (unsigned-byte 32) *mii-iface-version*))
+(defparameter *mii-iface-version* 0)
+
+;; UNVERIFIED: fixed database never updates and holds 11 < 100 entries
 (defipc-command "nn::mii::detail::IDatabaseService" 0 "IsUpdated"
   :args ((source-flag i32))
   :outs ((updated b8))
-  :stub t)
+  (setq updated 0) rc-ok)
 
 (defipc-command "nn::mii::detail::IDatabaseService" 1 "IsFullDatabase"
   :outs ((full b8))
-  :stub t)
+  (setq full 0) rc-ok)
 
 (defipc-command "nn::mii::detail::IDatabaseService" 2 "GetCount"
   :args ((source-flag i32))
@@ -393,5 +397,7 @@
         (progn (setq index -1) rc-mii-not-found)
         (progn (setq index d) rc-ok))))
 
+;; UNVERIFIED: tracked Mii database interface version
 (defipc-command "nn::mii::detail::IDatabaseService" 22 "SetInterfaceVersion"
-  :args ((version u32)))
+  :args ((version u32))
+  (setq *mii-iface-version* version) rc-ok)

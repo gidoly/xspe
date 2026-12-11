@@ -118,6 +118,8 @@
 (defconstant audout-buffers 64)                         ; queued + released buffers per IAudioOut
 (defconstant audout-max 32)                             ; max open IAudioOut sessions
 (defconstant audout-buffer-size #x28)                   ; sizeof nn::audio::AudioOutBuffer
+(defconstant audin-max 16)                              ; max open IAudioIn sessions
+(defconstant audin-buffers 64)                          ; queued + released buffers per IAudioIn
 
 (declaim (type (unsigned-byte 32) *audio-volume*) (type (unsigned-byte 8) *audio-auto-tune*)
          (type (simple-array (unsigned-byte 32) (640)) *audio-device-ev*))
@@ -197,6 +199,21 @@
 (defparameter *ao-pcm* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *ao-frames* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
 
+;; UNVERIFIED: the audio ins: fixed pool of 16 slots, 64 buffer ring entries each (audin:u)
+(declaim (type (simple-array (unsigned-byte 8) (16)) *ai-used* *ai-started*)
+         (type (simple-array (unsigned-byte 32) (16)) *ai-channels* *ai-gain* *ai-ev*
+               *ai-first* *ai-nrel* *ai-nqueued*)
+         (type (simple-array (unsigned-byte 64) (1024)) *ai-tag*))
+(defparameter *ai-used* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ai-started* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ai-channels* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 2))
+(defparameter *ai-gain* (make-array 16 :element-type '(unsigned-byte 32) :initial-element audio-volume-one))
+(defparameter *ai-ev* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ai-first* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ai-nrel* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ai-nqueued* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ai-tag* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+
 (defun audout-reset ()
   "reset all audio out slots"
   (dotimes (s audout-max)
@@ -218,6 +235,26 @@
       (when (/= e event-max) (event-unref e))))
   nil)
 
+;; UNVERIFIED: reset / free / silent ring helpers for audin:u
+(defun audin-reset ()
+  "reset all audio in slots"
+  (dotimes (s audin-max)
+    (setf (aref *ai-used* s) 0 (aref *ai-started* s) 0 (aref *ai-channels* s) 2
+          (aref *ai-gain* s) audio-volume-one (aref *ai-ev* s) event-max
+          (aref *ai-first* s) 0 (aref *ai-nrel* s) 0 (aref *ai-nqueued* s) 0))
+  nil)
+
+(defun audin-free (s)
+  "free audio in slot S and drop its buffer event"
+  (declare (type (unsigned-byte 32) s))
+  (when (and (< s audin-max) (= (aref *ai-used* s) 1))
+    (let ((e (aref *ai-ev* s)))
+      (declare (type (unsigned-byte 32) e))
+      (setf (aref *ai-used* s) 0 (aref *ai-started* s) 0 (aref *ai-nrel* s) 0
+            (aref *ai-nqueued* s) 0 (aref *ai-ev* s) event-max)
+      (when (/= e event-max) (event-unref e))))
+  nil)
+
 (defun audren-reset ()
   "no renderer open, the audio clock from 0"
   (dotimes (o 128) (setf (aref *ar-open* o) 0 (aref *ar-ev* o) event-max))
@@ -232,6 +269,7 @@
   (dotimes (i hwopus-pool) (setf (aref *hwopus-dec-used* i) 0))
   (audren-reset)
   (audout-reset)
+  (audin-reset)
   nil)
 
 ;; audio's part of OBJ-FREED (hooks.lisp): a device's events go with it
@@ -241,6 +279,8 @@
     (dotimes (i audio-device-events) (event-unref (aref *audio-device-ev* (+ (* o audio-device-events) i)))))
   (when (= (aref *obj-iface* o) (iface-of "nn::audio::detail::IAudioOut"))
     (audout-free (aref *obj-data* o)))
+  (when (= (aref *obj-iface* o) (iface-of "nn::audio::detail::IAudioIn"))
+    (audin-free (aref *obj-data* o)))
   ;; a decoder's slot and its stream decoders go back to the pool
   (when (= (aref *obj-iface* o) (iface-of "nn::codec::detail::IHardwareOpusDecoder"))
     (hwopus-free (aref *obj-data* o)))
@@ -286,6 +326,11 @@
   (declare (type (unsigned-byte 64) a size))
   (audio-write-cstr a size "DeviceOut"))
 
+(defun audin-write-name (a size)
+  "the audio in device name at A, zero-padded to SIZE bytes (0x100 at most)"
+  (declare (type (unsigned-byte 64) a size))
+  (audio-write-cstr a size "DeviceIn"))
+
 (defun audio-list-names (a size)
   "the device's name into a list of names at A of SIZE bytes -> the names written"
   (declare (type (unsigned-byte 64) a size))
@@ -309,6 +354,117 @@
   "whether the requested device name at A (SIZE bytes) is empty or DeviceOut"
   (declare (type (unsigned-byte 64) a size))
   (or (= a 0) (= size 0) (= (wr8 a) 0) (audio-cstr-p a size "DeviceOut")))
+
+;; UNVERIFIED: audin:u device name + silent capture pool helpers
+(defun audin-list-names (a size)
+  "list available audio in devices into A of SIZE bytes -> count (+AUDIO-IN-MICROPHONE+)"
+  (declare (type (unsigned-byte 64) a size))
+  (if (or (= +audio-in-microphone+ 0) (= a 0) (< size audio-name-size))
+      0
+      (progn (audin-write-name a size) 1)))
+
+(defun audin-name-ok-p (a size)
+  "whether the requested input device name at A (SIZE bytes) is empty, DeviceIn or VirtualAudioIn"
+  (declare (type (unsigned-byte 64) a size))
+  (or (= a 0) (= size 0) (= (wr8 a) 0)
+      (audio-cstr-p a size "DeviceIn")
+      (audio-cstr-p a size "VirtualAudioIn")))
+
+(declaim (type (unsigned-byte 32) *ai-made* *ai-ch-made*))
+(defparameter *ai-made* 0)
+(defparameter *ai-ch-made* 2)
+
+(defun audin-open (svc-name params name name-size name-out name-out-size)
+  "UNVERIFIED: open a silent IAudioIn slot for PARAMS -> result, populating *AI-MADE* and *AI-CH-MADE*"
+  (declare (type (unsigned-byte 64) svc-name params name name-size name-out name-out-size))
+  (setq *ai-made* 0 *ai-ch-made* 2)
+  (when (not (audin-name-ok-p name name-size))
+    (return-from audin-open rc-audio-not-found))
+  (let ((slot audin-max))
+    (declare (type (unsigned-byte 32) slot))
+    (dotimes (i audin-max)
+      (when (and (= slot audin-max) (= (aref *ai-used* i) 0)) (setq slot i)))
+    (when (= slot audin-max)
+      (return-from audin-open rc-audio-too-many-open))
+    (let ((e (event-new 0)))
+      (declare (type (unsigned-byte 32) e))
+      (when (= e event-max)
+        (return-from audin-open rc-out-of-handles))
+      (let ((o (obj-new (iface-of "nn::audio::detail::IAudioIn") svc-name)))
+        (declare (type (unsigned-byte 32) o))
+        (when (= o obj-max)
+          (event-unref e)
+          (return-from audin-open rc-out-of-handles))
+        (let* ((req-ch (audio-r16 (+ params 4)))
+               (ch (case req-ch ((1 2) req-ch) (otherwise 2))))
+          (declare (type (unsigned-byte 32) req-ch ch))
+          (setf (aref *obj-data* o) slot
+                (aref *ai-used* slot) 1
+                (aref *ai-started* slot) 0
+                (aref *ai-channels* slot) ch
+                (aref *ai-gain* slot) audio-volume-one
+                (aref *ai-ev* slot) e
+                (aref *ai-first* slot) 0
+                (aref *ai-nrel* slot) 0
+                (aref *ai-nqueued* slot) 0)
+          (audin-write-name name-out name-out-size)
+          (setq *ai-made* (+ o 1) *ai-ch-made* ch)
+          rc-ok)))))
+
+(defun audin-release-all (s)
+  "move all queued audio in buffers on slot S to released -> count moved"
+  (declare (type (unsigned-byte 32) s))
+  (let ((n (aref *ai-nqueued* s)))
+    (declare (type (unsigned-byte 32) n))
+    (setf (aref *ai-nrel* s) (+ (aref *ai-nrel* s) n)
+          (aref *ai-nqueued* s) 0)
+    n))
+
+(defun audin-append (s tag buf buf-size)
+  "UNVERIFIED: append an AudioInBuffer at BUF with TAG to slot S, filling mapped PCM with silence"
+  (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) tag buf buf-size))
+  (when (= buf 0) (return-from audin-append rc-audio-operation-failed))
+  (when (>= (+ (aref *ai-nrel* s) (aref *ai-nqueued* s)) audin-buffers)
+    (return-from audin-append rc-audio-buffer-ring-full))
+  (let ((samples 0) (cap 0) (dsize 0) (doff 0))
+    (declare (type (unsigned-byte 64) samples cap dsize doff))
+    (when (>= buf-size #x20)
+      (setq samples (wr64 (+ buf 8))
+            cap (wr64 (+ buf 16))
+            dsize (wr64 (+ buf 24)))
+      (when (>= buf-size audout-buffer-size)
+        (setq doff (wr64 (+ buf 32)))))
+    (let* ((idx (+ (* s audin-buffers)
+                   (mod (+ (aref *ai-first* s) (aref *ai-nrel* s) (aref *ai-nqueued* s)) audin-buffers)))
+           (off (if (> doff cap) 0 doff))
+           (nbytes (if (< dsize #x100000) dsize #x100000)))
+      (declare (type (unsigned-byte 32) idx) (type (unsigned-byte 64) off nbytes))
+      (when (and (/= samples 0) (> nbytes 0) (<= off cap) (<= dsize (- cap off)) (vm-mapped (+ samples off) nbytes))
+        (dotimes (i nbytes) (ww8 (+ samples off i) 0)))
+      (setf (aref *ai-tag* idx) tag
+            (aref *ai-nqueued* s) (+ (aref *ai-nqueued* s) 1))
+      (when (= (aref *ai-started* s) 1)
+        (audin-release-all s)
+        (when (/= (aref *ai-ev* s) event-max) (event-signal (aref *ai-ev* s))))
+      rc-ok)))
+
+(defun audin-released (s tags tags-size)
+  "pop released audio in buffer tags into TAGS (TAGS-SIZE bytes) -> count popped"
+  (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) tags tags-size))
+  (when (= (aref *ai-started* s) 1) (audin-release-all s))
+  (when (= tags 0) (return-from audin-released 0))
+  (let* ((slots (floor tags-size 8))
+         (max-out (if (< slots audin-buffers) slots audin-buffers))
+         (base (* s audin-buffers))
+         (n 0))
+    (declare (type (unsigned-byte 64) slots max-out) (type (unsigned-byte 32) base n))
+    (dotimes (k slots) (ww64 (+ tags (* k 8)) 0))
+    (loop while (and (> (aref *ai-nrel* s) 0) (< n max-out)) do
+      (ww64 (+ tags (* n 8)) (aref *ai-tag* (+ base (aref *ai-first* s))))
+      (setf (aref *ai-first* s) (mod (+ (aref *ai-first* s) 1) audin-buffers)
+            (aref *ai-nrel* s) (- (aref *ai-nrel* s) 1))
+      (setq n (+ n 1)))
+    n))
 
 (defmacro audio-give-iface (var iface)
   (let ((o (gensym "OBJ")))
@@ -990,8 +1146,15 @@
   :buffers ((input #x21) (output #x22) (performance #x22))
   (audren-update self input input-size output output-size))
 
+;; UNVERIFIED: manual-execution render step when renderer is started
 (defipc-command "nn::audio::detail::IAudioRenderer" 11 "ExecuteAudioRendererRendering"
-  :stub t)
+  (when (and (= (aref *ar-open* self) 1) (= (aref *ar-state* self) audren-started))
+    (ard-host-begin)
+    (ard-frame (aref *ar-slot* self))
+    (ard-host-add (aref *ar-slot* self))
+    (ard-host-end)
+    (setf (aref *ar-frames* self) (wrap 64 (+ (aref *ar-frames* self) 1))))
+  rc-ok)
 
 (defipc-command "nn::audio::detail::IAudioRenderer" 12 "SetVoiceDropParameter"
   :args ((parameter f32))
@@ -1078,18 +1241,20 @@
   :out-handles ((event copy))
   (audio-event-out event self 3))
 
+;; UNVERIFIED: release notification id acknowledged
 (defipc-command "nn::audio::detail::IAudioDevice" 16 "ReleaseAudioInputDeviceNotification"
   :args ((id u64))
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::audio::detail::IAudioDevice" 17 "AcquireAudioOutputDeviceNotification"
   :args ((id u64))
   :out-handles ((event copy))
   (audio-event-out event self 4))
 
+;; UNVERIFIED: release notification id acknowledged
 (defipc-command "nn::audio::detail::IAudioDevice" 18 "ReleaseAudioOutputDeviceNotification"
   :args ((id u64))
-  :stub t)
+  rc-ok)
 
 ;; the auto-tune mode only changes what the getter answers
 (defipc-command "nn::audio::detail::IAudioDevice" 19 "SetAudioDeviceOutputVolumeAutoTuneEnabled"
@@ -1313,18 +1478,20 @@
   :outs ((consumed u32) (samples u32))
   (hwopus-decode-command 0))
 
+;; UNVERIFIED: SetContext accepted no-op up to SDK 4 (ScarletNX codec.c)
 (defipc-command "nn::codec::detail::IHardwareOpusDecoder" 1 "SetContext"
   :buffers ((context #x5))
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::codec::detail::IHardwareOpusDecoder" 2 "DecodeInterleavedForMultiStreamOld"
   :buffers ((input #x5) (output #x6 (bytes 2)))
   :outs ((consumed u32) (samples u32))
   (hwopus-decode-command 0))
 
+;; UNVERIFIED: SetContextForMultiStream accepted no-op (ScarletNX codec.c)
 (defipc-command "nn::codec::detail::IHardwareOpusDecoder" 3 "SetContextForMultiStream"
   :buffers ((context #x5))
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::codec::detail::IHardwareOpusDecoder" 4 "DecodeInterleavedWithPerfOld"
   :buffers ((input #x5) (output #x46 (bytes 2)))
@@ -1360,40 +1527,161 @@
   :outs ((consumed u32) (samples u32) (perf-us u64))
   (hwopus-decode-command reset perf-us))
 
-;;; the commands with no body here
+;;; ---- audin:u (IAudioInManager, IAudioIn) [UNVERIFIED] --------------------------------------------
 
 (defipc-command "nn::audio::detail::IAudioInManager" 0 "ListAudioIns"
   :buffers ((names #x6 (bytes #x100)))
   :outs ((count u32))
-  :stub t)
+  (setq count (audin-list-names names names-size)) rc-ok)
 
 (defipc-command "nn::audio::detail::IAudioInManager" 1 "OpenAudioIn"
   :args ((params "nn::audio::AudioInParameter") (aruid aruid))
   :buffers ((name #x5 (bytes #x100)) (name-out #x6 (bytes #x100)))
   :handles ((process copy))
   :outs ((sample-rate u32) (channel-count u32) (sample-format u32) (state u32))
-  :out-objects ((in "nn::audio::detail::IAudioIn")))
+  :out-objects ((in "nn::audio::detail::IAudioIn"))
+  (let ((r (audin-open (aref *obj-name* self) params name name-size name-out name-out-size)))
+    (declare (type (unsigned-byte 32) r))
+    (setq sample-rate audout-rate channel-count *ai-ch-made* sample-format audout-pcm-int16
+          state audren-stopped in *ai-made*)
+    r))
 
 (defipc-command "nn::audio::detail::IAudioInManager" 2 "ListAudioInsAuto"
   :buffers ((names #x22 (bytes #x100)))
   :outs ((count u32))
-  :stub t)
+  (setq count (audin-list-names names names-size)) rc-ok)
 
 (defipc-command "nn::audio::detail::IAudioInManager" 3 "OpenAudioInAuto"
   :args ((params "nn::audio::AudioInParameter") (aruid aruid))
   :buffers ((name #x21 (bytes #x100)) (name-out #x22 (bytes #x100)))
   :handles ((process copy))
   :outs ((sample-rate u32) (channel-count u32) (sample-format u32) (state u32))
-  :out-objects ((in "nn::audio::detail::IAudioIn")))
+  :out-objects ((in "nn::audio::detail::IAudioIn"))
+  (let ((r (audin-open (aref *obj-name* self) params name name-size name-out name-out-size)))
+    (declare (type (unsigned-byte 32) r))
+    (setq sample-rate audout-rate channel-count *ai-ch-made* sample-format audout-pcm-int16
+          state audren-stopped in *ai-made*)
+    r))
 
 (defipc-command "nn::audio::detail::IAudioInManager" 4 "ListAudioInsAutoFiltered"
   :buffers ((names #x22 (bytes #x100)))
   :outs ((count u32))
-  :stub t)
+  (setq count (audin-list-names names names-size)) rc-ok)
 
 (defipc-command "nn::audio::detail::IAudioInManager" 5 "OpenAudioInProtocolSpecified"
   :args ((protocol "nn::audio::AudioInProtocol") (params "nn::audio::AudioInParameter") (aruid aruid))
   :buffers ((name #x21 (bytes #x100)) (name-out #x22 (bytes #x100)))
   :handles ((process copy))
   :outs ((sample-rate u32) (channel-count u32) (sample-format u32) (state u32))
-  :out-objects ((in "nn::audio::detail::IAudioIn")))
+  :out-objects ((in "nn::audio::detail::IAudioIn"))
+  (let ((r (audin-open (aref *obj-name* self) params name name-size name-out name-out-size)))
+    (declare (type (unsigned-byte 32) r))
+    (setq sample-rate audout-rate channel-count *ai-ch-made* sample-format audout-pcm-int16
+          state audren-stopped in *ai-made*)
+    r))
+
+(defipc-command "nn::audio::detail::IAudioIn" 0 "GetAudioInState"
+  :outs ((state u32))
+  (setq state (if (= (aref *ai-started* (aref *obj-data* self)) 1) audren-started audren-stopped))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioIn" 1 "Start"
+  (let ((s (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) s))
+    (if (= (aref *ai-started* s) 1)
+        rc-audio-operation-failed
+        (progn
+          (setf (aref *ai-started* s) 1)
+          (when (and (/= (audin-release-all s) 0) (/= (aref *ai-ev* s) event-max))
+            (event-signal (aref *ai-ev* s)))
+          rc-ok))))
+
+(defipc-command "nn::audio::detail::IAudioIn" 2 "Stop"
+  (let ((s (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) s))
+    (when (= (aref *ai-started* s) 1)
+      (setf (aref *ai-started* s) 0)
+      (audin-release-all s)
+      (when (/= (aref *ai-ev* s) event-max) (event-signal (aref *ai-ev* s))))
+    rc-ok))
+
+(defipc-command "nn::audio::detail::IAudioIn" 3 "AppendAudioInBuffer"
+  :args ((tag u64))
+  :buffers ((buffer #x5 (bytes #x28)))
+  (audin-append (aref *obj-data* self) tag buffer buffer-size))
+
+(defipc-command "nn::audio::detail::IAudioIn" 4 "RegisterBufferEvent"
+  :out-handles ((event copy))
+  (let ((e (aref *ai-ev* (aref *obj-data* self))))
+    (declare (type (unsigned-byte 32) e))
+    (setq event (if (>= e event-max) 0 (event-new-handle e)))
+    (if (= event 0) rc-out-of-handles rc-ok)))
+
+(defipc-command "nn::audio::detail::IAudioIn" 5 "GetReleasedAudioInBuffers"
+  :buffers ((tags #x6 (bytes 8)))
+  :outs ((count u32))
+  (setq count (audin-released (aref *obj-data* self) tags tags-size))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioIn" 6 "ContainsAudioInBuffer"
+  :args ((tag u64))
+  :outs ((contains b8))
+  (let* ((s (aref *obj-data* self))
+         (total (+ (aref *ai-nrel* s) (aref *ai-nqueued* s)))
+         (base (* s audin-buffers))
+         (found 0))
+    (declare (type (unsigned-byte 32) s total base found))
+    (dotimes (i total)
+      (when (= (aref *ai-tag* (+ base (mod (+ (aref *ai-first* s) i) audin-buffers))) tag)
+        (setq found 1)))
+    (setq contains found)
+    rc-ok))
+
+(defipc-command "nn::audio::detail::IAudioIn" 7 "AppendUacInBuffer"
+  :args ((tag u64))
+  :buffers ((buffer #x5 (bytes #x28)))
+  :handles ((event copy))
+  (audin-append (aref *obj-data* self) tag buffer buffer-size))
+
+(defipc-command "nn::audio::detail::IAudioIn" 8 "AppendAudioInBufferAuto"
+  :args ((tag u64))
+  :buffers ((buffer #x21 (bytes #x28)))
+  (audin-append (aref *obj-data* self) tag buffer buffer-size))
+
+(defipc-command "nn::audio::detail::IAudioIn" 9 "GetReleasedAudioInBuffersAuto"
+  :buffers ((tags #x22 (bytes 8)))
+  :outs ((count u32))
+  (setq count (audin-released (aref *obj-data* self) tags tags-size))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioIn" 10 "AppendUacInBufferAuto"
+  :args ((tag u64))
+  :buffers ((buffer #x21 (bytes #x28)))
+  :handles ((event copy))
+  (audin-append (aref *obj-data* self) tag buffer buffer-size))
+
+(defipc-command "nn::audio::detail::IAudioIn" 11 "GetAudioInBufferCount"
+  :outs ((count u32))
+  (setq count (aref *ai-nqueued* (aref *obj-data* self)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioIn" 12 "SetDeviceGain"
+  :args ((gain f32))
+  (setf (aref *ai-gain* (aref *obj-data* self)) gain)
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioIn" 13 "GetDeviceGain"
+  :outs ((gain f32))
+  (setq gain (aref *ai-gain* (aref *obj-data* self)))
+  rc-ok)
+
+(defipc-command "nn::audio::detail::IAudioIn" 14 "FlushAudioInBuffers"
+  :outs ((flushed b8))
+  (let* ((s (aref *obj-data* self))
+         (started (aref *ai-started* s)))
+    (declare (type (unsigned-byte 32) s) (type (unsigned-byte 8) started))
+    (when (= started 1)
+      (when (and (/= (audin-release-all s) 0) (/= (aref *ai-ev* s) event-max))
+        (event-signal (aref *ai-ev* s))))
+    (setq flushed started)
+    rc-ok))

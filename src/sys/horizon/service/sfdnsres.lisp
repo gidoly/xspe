@@ -292,9 +292,10 @@
   :outs ((cancel-handle u32))
   (setq cancel-handle 1) rc-ok)
 
+;; UNVERIFIED: synchronous DNS requests complete before cancel; options accepted
 (defipc-command "nn::socket::resolver::IResolver" 9 "CancelRequest"
   :args ((cancel-handle u32) (pid pid))
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::socket::resolver::IResolver" 10 "GetHostByNameRequestWithOptions"
   :args ((use-nsd-resolve u32) (cancel-handle u32) (pid pid))
@@ -323,8 +324,9 @@
           size (if (= gai 0) (dns-size) 0))
     rc-ok))
 
+;; UNVERIFIED: option setter acknowledged with errno 0
 (defipc-command "nn::socket::resolver::IResolver" 14 "ResolverSetOptionRequest"
   :args ((unknown u32) (pid pid))
   :buffers ((options #x5))
   :outs ((ret i32) (bsd-errno u32))
-  :stub t)
+  (setq ret 0 bsd-errno 0) rc-ok)

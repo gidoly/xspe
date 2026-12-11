@@ -14,6 +14,12 @@
 
 (in-package :sys.horizon.service)
 
+(defconstant rc-spl-invalid-argument #xCA1A)    ; 26-101 InvalidArgument
+;; UNVERIFIED: retail hardware ConfigItem values across nx (+cores+ 4) and ounce (+cores+ 6)
+(defconstant spl-hw-type (if (= +cores+ 6) 5 0)) ; Icosa on Switch, Switch 2 on Ounce (UNVERIFIED)
+(defconstant spl-hw-state-production 1)
+(defconstant spl-device-id #x0102030405060708)
+
 (defun spl-random-bytes (a size)
   "SIZE random bytes at A"
   (declare (type (unsigned-byte 64) a size))
@@ -29,10 +35,17 @@
   :buffers ((data #x6))
   (if (= data 0) rc-ok (spl-random-bytes data data-size)))
 
+;; UNVERIFIED: retail SPL ConfigItem answers for Switch and Switch 2
 (defipc-command "nn::spl::detail::IGeneralInterface" 0 "GetConfig"
   :args ((config-item u32))
   :outs ((value u64))
-  :stub t)
+  (setq value
+        (case config-item
+          (4 spl-hw-type)
+          (5 spl-hw-state-production)
+          (7 spl-device-id)
+          (otherwise 0)))
+  rc-ok)
 
 (defipc-command "nn::spl::detail::IGeneralInterface" 7 "GenerateRandomBytes"
   :buffers ((data #xA))

@@ -80,7 +80,7 @@
                *ssl-conn-cache-mode* *ssl-conn-reneg* *ssl-conn-verify-err* *ssl-conn-host-len*)
          (type (simple-array (signed-byte 32) (64)) *ssl-conn-fd*)
          (type (simple-array (unsigned-byte 8) (16384)) *ssl-conn-host*)
-         (type (unsigned-byte 32) *ssl-contexts* *ssl-said*))
+         (type (unsigned-byte 32) *ssl-contexts* *ssl-said* *ssl-iface-version*))
 (defparameter *ssl-ctx-used* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ssl-ctx-conns* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ssl-ctx-crl-date* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 1))
@@ -99,6 +99,7 @@
 (defparameter *ssl-conn-host* (make-array 16384 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ssl-contexts* 0)
 (defparameter *ssl-said* 0)
+(defparameter *ssl-iface-version* 0)
 
 (defun ssl-reset ()
   "reset ssl and ssl:s state at boot (services-reset, hooks.lisp)"
@@ -109,7 +110,7 @@
   (dotimes (i ssl-conn-max)
     (setf (aref *ssl-conn-used* i) 0 (aref *ssl-conn-fd* i) -1
           (aref *ssl-conn-opts* i) 0 (aref *ssl-conn-host-len* i) 0))
-  (setq *ssl-contexts* 0 *ssl-said* 0)
+  (setq *ssl-contexts* 0 *ssl-said* 0 *ssl-iface-version* 0)
   nil)
 
 (defun ssl-obj-freed (o)
@@ -272,15 +273,16 @@
   :outs ((size u32))
   (setq size ssl-cert-info-size) rc-ok)
 
+;; UNVERIFIED: tracked SSL interface version and empty TLS session cache flush
 (defipc-command "nn::ssl::sf::ISslService" 5 "SetInterfaceVersion"
   :args ((version u32))
-  :stub t)
+  (setq *ssl-iface-version* version) rc-ok)
 
 (defipc-command "nn::ssl::sf::ISslService" 6 "FlushSessionCache"
   :args ((type u32))
   :buffers ((host #x5))
   :outs ((count u32))
-  :stub t)
+  (setq count 0) rc-ok)
 (defipc-command "nn::ssl::sf::ISslServiceForSystem" 0 "CreateContext"
   :args ((ssl-version "nn::ssl::sf::SslVersion") (pid pid))
   :out-objects ((context "nn::ssl::sf::ISslContext"))
@@ -305,15 +307,16 @@
   :outs ((size u32))
   (setq size ssl-cert-info-size) rc-ok)
 
+;; UNVERIFIED: tracked SSL interface version and empty TLS session cache flush (ssl:s)
 (defipc-command "nn::ssl::sf::ISslServiceForSystem" 5 "SetInterfaceVersion"
   :args ((version u32))
-  :stub t)
+  (setq *ssl-iface-version* version) rc-ok)
 
 (defipc-command "nn::ssl::sf::ISslServiceForSystem" 6 "FlushSessionCache"
   :args ((type u32))
   :buffers ((host #x5))
   :outs ((count u32))
-  :stub t)
+  (setq count 0) rc-ok)
 
 (defipc-command "nn::ssl::sf::ISslContext" 0 "SetOption"
   :args ((option "nn::ssl::sf::ContextOption") (value i32))
@@ -491,8 +494,9 @@
   :outs ((mode "nn::ssl::sf::SessionCacheMode"))
   (setq mode (aref *ssl-conn-cache-mode* (aref *obj-data* self))) rc-ok)
 
+;; UNVERIFIED: FlushSessionCache on connection
 (defipc-command "nn::ssl::sf::ISslConnection" 19 "FlushSessionCache"
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::ssl::sf::ISslConnection" 20 "SetRenegotiationMode"
   :args ((mode "nn::ssl::sf::RenegotiationMode"))
