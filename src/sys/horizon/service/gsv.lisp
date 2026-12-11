@@ -725,6 +725,10 @@
   :out-handles ((session copy))
   (gsv-session session "nn::vi2::IVi2Session"))
 
+;; UNVERIFIED: Switch 2 fefw calls UserSession 314 before SetDisplayLayerImage (315).
+(defipc-command "nn::gsv::UserSession" 314 "SetDisplayLayer"
+  rc-ok)
+
 (defipc-command "nn::gsv::UserSession" 315 "SetDisplayLayerImage"
   :args ((layer-id u32) (image-handle u32))
   (if (and (/= layer-id 0) (/= image-handle 0) (<= image-handle *gsv-images*)) rc-ok rc-invalid-current-memory))

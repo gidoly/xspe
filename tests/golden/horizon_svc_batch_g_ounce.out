@@ -1,0 +1,170 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+sm RegisterClient: 0
+ok: sm RegisterClient
+
+---- Batch G: SM-named services
+sm GetServiceHandle chat:wu: 0
+sm GetServiceHandle pcv:arb: 0
+sm GetServiceHandle pcv:imm: 0
+sm GetServiceHandle mnpp:sys: 0
+sm GetServiceHandle mnpp:web: 0
+sm GetServiceHandle htc:tenv: 0
+sm GetServiceHandle ethc:c: 0
+sm GetServiceHandle ethc:i: 0
+sm GetServiceHandle xcd:sys: 0
+sm GetServiceHandle fatal:p: 0
+sm GetServiceHandle ectx:w: 0
+sm GetServiceHandle dauth:0: 0
+sm GetServiceHandle arp:w: 0
+sm GetServiceHandle i2c: 0
+sm GetServiceHandle psc:m: 0
+sm GetServiceHandle fan: 0
+sm GetServiceHandle eupld:c: 0
+sm GetServiceHandle eupld:r: 0
+sm GetServiceHandle rtc: 0
+sm GetServiceHandle tc: 0
+sm GetServiceHandle ts: 0
+sm GetServiceHandle spsm: 0
+sm GetServiceHandle ldr:pm: 0
+sm GetServiceHandle adraw:a: 0
+chat:wu Cmd1: 0
+ok: chat:wu Cmd1
+pcv:arb ReleaseControl: 0
+ok: pcv:arb ReleaseControl
+pcv:imm SetClockRate: 0
+ok: pcv:imm SetClockRate
+mnpp:sys Cmd0: 0
+ok: mnpp:sys Cmd0
+mnpp:web Cmd10: 0 00000000
+ok: mnpp:web Cmd10
+htc:tenv GetServiceInterface: 0 handles D0019
+htc GetVariableLength: 0
+ok: htc:tenv IService GetVariableLength
+ethc:c GetMacAddress: 0
+ok: ethc:c GetMacAddress
+ethc:i GetInterfaceCount: 0
+ok: ethc:i GetInterfaceCount
+xcd:sys LeftRail: 0 00000000 00000000
+ok: xcd:sys GetAwakeTriggerReasonForLeftRail
+IService Cmd3: 0
+ok: fatal:p/IService Cmd3
+ectx:w CreateContextRegistrar: 0 handles E001A
+IContextRegistrar Complete: 0 00000000
+ok: ectx IContextRegistrar Complete
+dauth Cmd22: 0 00000000 00000000
+ok: dauth:0 LoadApplicationNetworkServiceClientConfigCache
+arp:w RegCtrl: 0
+ok: arp:w RegisterApplicationControlProperty
+i2c HasDevice: 0
+ok: i2c HasDevice
+psc:m GetPmModule: 0 handles E801A
+IPmModule GetRequest: 0 00000000 00000000
+ok: IPmModule GetRequest
+IPmModule Ack: 0
+ok: IPmModule Acknowledge
+fan OpenController: 0 handles F001A
+fan EnableFan: 0
+ok: fan EnableFan
+fan GetRpm: 0 00000BB8
+ok: fan GetRpm
+fan DisableFan: 0
+ok: fan DisableFan
+fan GetRpm: 0 00000000
+ok: fan GetRpm disabled
+eupld:c SetUrl: 0
+ok: eupld:c SetUrl
+eupld:r UploadAll: 0
+ok: eupld:r UploadAll
+rtc SetTimeInSeconds: 0
+ok: rtc SetTimeInSeconds
+rtc ClearResetDetected: 0
+ok: rtc ClearResetDetected
+tc IsActionAllowed: 0 00000001
+ok: tc IsActionAllowed
+tc EnableVirtualTemperature: 0
+tc SetVirtualTemperature: 0
+ts OpenSession_2: 0 handles F801A
+ts GetTempWithError: 0 0000A410
+ok: ts GetTemperatureWithError (virtual)
+tc DisableVirtualTemperature: 0
+spsm SetWakeReason: 0
+ok: spsm SetWakeReasonOverride
+spsm GetLastWakeReason: 0 00000007
+ok: spsm GetLastWakeReason
+ldr:pm GetProgramInfo: 0
+ok: ldr:pm GetProgramInfo
+adraw:a OpenAppletSession: 0 handles 10001A
+adraw GetFBInfo: 0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+ok: adraw GetFrameBufferInfo
+
+---- Batch G: Direct interface checks
+pwm OpenSession: 0 handles 198013
+pwm SetPeriod: 0
+pwm GetPeriod: 0 0000C350 00000000
+ok: pwm GetPeriod
+pinmux OpenSession: 0 handles 1A0013
+pinmux SetPinAssignment: 0
+pinmux GetPinAssignment: 0 00000063
+ok: pinmux GetPinAssignment
+regulator OpenSession: 0 handles 1A8013
+regulator RequestVoltageInMicroVolt: 0
+regulator GetVoltageInMicroVolt: 0 00124F80
+ok: regulator GetVoltageInMicroVolt
+led OpenController: 0 handles 1B0013
+led StartLighting: 0
+led SetConstantBrightness: 0
+led GetConstantBrightness: 0 0000004B
+ok: led GetConstantBrightness
+led IsLighting: 0 00000001
+ok: led IsLighting
+uart CreatePortSession: 0 handles 1B8013
+uart OpenPort: 0 00000001
+ok: uart OpenPort
+uart GetWritableLength: 0 00001000
+ok: uart GetWritableLength
+hidbus GetBusHandle: 0 00000001 00000000
+ok: hidbus GetBusHandle
+hdcp SetCurrentHdcpMode: 0
+hdcp GetCurrentHdcpMode: 0 00000003
+ok: hdcp GetCurrentHdcpMode
+dp2hdmi GetFirmwareVersion: 0 00000001 00000000 00000000 00000000
+ok: dp2hdmi GetFirmwareVersion
+avm GetVersionListImporter: 0 handles 1C0013
+avm Flush: 0
+ok: avm Flush
+imf CreateSession: 0 handles 1C8013
+imf TerminateComposition: 0
+ok: imf TerminateComposition
+prof Start: 0
+ok: profiler StartSignalingEvent
+tcap SetOperationMode: 0
+ok: tcap SetOperationMode
+pcm IsSupported: 0
+ok: pcm IsSupported
+sasbus OpenSession: 0 handles 1D0013
+sasbus Stop: 0
+ok: sasbus StopPeriodicReceiveMode
+cec GetHdcpServiceObject: 0 handles 1D8013
+ok: cec GetHdcpServiceObject
+news Cmd30500: 0 handles 1E0013
+ok: news Cmd30500 stub obj
+capmtp GetConnState: 0 00000000
+ok: capmtp GetConnectionStateChangeEvent
+ovln Receive: 0 00000000 00000000 00000000 00000000
+ok: ovln IReceiver Receive
+
+---- Batch G: gsv UserSession 314 (ounce) / refusal (nx)
+sm GetServiceHandle appletOE: 0
+OpenApplicationProxy: 0 handles 1F0002
+GetSelfController: 0 handles 1F8003
+am GetGraphicsSupervisor: 0 handles 200004
+gsv UserSession 314: 0
+ok: gsv UserSession 314 SetDisplayLayer
+ipc: [unknown] nn::gsv::UserSession cmd 999 -> UnknownMethodId
+gsv UserSession 999: 1BA0A
+ok: gsv UserSession 999 UnknownMethodId
+sm DetachClient: 0
+ok: sm DetachClient
+ok: no todo and 1 expected unknown
+requests with no body here: 0, to undeclared commands: 1
+[exit 0]

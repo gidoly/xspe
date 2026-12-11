@@ -34,6 +34,7 @@
   (irs-reset)
   (misc-extra-reset)
   (sysmisc-reset)
+  (sysbatch-g-reset)
   nil)
 
 (defun services-timers (now)
