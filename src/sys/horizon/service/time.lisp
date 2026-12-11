@@ -63,16 +63,12 @@
 
 (defconstant +time-u+ #x753A656D6974)          ; "time:u" as sm reads it
 (defconstant +time-ns+ 1000000000)
-(defconstant +time-deterministic-epoch+ 1767225600) ; 2026-01-01 00:00:00 UTC
 (defconstant +time-initial-year+ 2019)         ; set:sys's standard_user_clock_initial_year on 12.1.0
 (defconstant +time-source-lo+ #x4E4C2A5F0B31C977) ; the steady clock's source id: a version 4 UUID, fixed
 (defconstant +time-source-hi+ #x6D1F0E54A9B3D284)
 (defconstant +time-rule-magic+ #x5A584E53)     ; "SNXZ"
 (defconstant +time-utc+ #x435455)              ; "UTC"
 (defconstant +time-shm-size+ #x1000)
-
-;; the host's clock (src/sys/ps3/lv2/hosts.lisp has it; clock 1 is the epoch's microseconds)
-(defhost host-time-usec ((clock u32)) u64 0)
 
 (declaim (type (signed-byte 64) *time-context-offset*)
          (type (unsigned-byte 32) *time-shm* *time-said*))

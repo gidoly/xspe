@@ -76,6 +76,7 @@
 (defun shm-reset ()
   (dotimes (i shm-max) (setf (aref *shm-refs* i) 0 (aref *shm-size* i) 0 (aref *shm-perm* i) 0 (aref *shm-addr* i) 0))
   (setq *shm-said* 0)
+  (pl-reset)
   nil)
 
 (defun shm-backing (s)
@@ -178,3 +179,98 @@
                    (setf (aref *shm-addr* s) 0)
                    (shm-unref s)
                    rc-ok))))))
+
+(defun shm-mapped-at (s)
+  "guest VA where shared memory slot S is mapped, or 0"
+  (declare (type (unsigned-byte 32) s))
+  (if (< s shm-max) (aref *shm-addr* s) 0))
+
+(defun shm-map-free (s perm)
+  "map shared memory S with PERM into the lowest free guest address -> its VA, or 0 (kshmem_map_free, UNVERIFIED)"
+  (declare (type (unsigned-byte 32) s perm))
+  (when (or (>= s shm-max) (= (aref *shm-refs* s) 0) (/= (aref *shm-addr* s) 0)
+            (and (/= perm 1) (/= perm 3)) (/= (logand perm (lognot (aref *shm-perm* s))) 0))
+    (return-from shm-map-free 0))
+  (let* ((pages (shm-pages s))
+         (addr (vm-find-free pages 0)))
+    (declare (type (unsigned-byte 32) pages) (type (unsigned-byte 64) addr))
+    (when (= addr 0) (return-from shm-map-free 0))
+    (build-case (:shm-alias (host-wmem-alias addr (shm-backing s) pages))
+                (t (shm-copy (shm-backing s) addr pages)))
+    (when (= (vm-change addr pages 7 ms-shared perm ma-all 0) 0)
+      (build-case (:shm-alias (host-wmem-unalias addr pages)) (t nil))
+      (return-from shm-map-free 0))
+    (setf (aref *shm-addr* s) addr (aref *shm-refs* s) (+ (aref *shm-refs* s) 1))
+    addr))
+
+;;; ---- the shared fonts backing (pl:u and nn::pl share this large slot) -----------------------------------------
+
+(defconstant +pl-shm-size+ #x1100000)     ; what the SDK maps ([SCARLETNX] pl.c, PL_SHM_SIZE)
+(defconstant +pl-decrypted+ #x7F9A0218)   ; a .bfttf's first word decrypted, the header's first word
+(defconstant +pl-key+ #x49621806)         ; 0x36F81A1E (a .bfttf's first word) XOR +pl-decrypted+
+(defconstant +pl-fonts+ 6)                ; nn::pl::SharedFontType: Standard, ChineseSimplified,
+                                          ; ExtendedChineseSimplified, ChineseTraditional, Korean, NintendoExtended
+
+;; the stand-in of shared font TYPE (0 to 5) that the build compiled in: its bytes -> their count, 0 for none.
+;; The reference has a small one of each type: 10 + TYPE bytes, a TrueType file's first word then TYPE
+(defhost host-pl-font-size ((type u32)) u32
+  (if (< type 6) (+ 10 type) 0))
+;; its bytes at TO in the wide space
+(defhost host-pl-font-copy ((type u32) (to u64)) nil
+  (dotimes (i (host-pl-font-size type))
+    (host-wmem-write8 (+ to i) (case i (1 1) ((0 2 3) 0) (t type))))
+  nil)
+
+(declaim (type (simple-array (unsigned-byte 32) (6)) *pl-off* *pl-size*)
+         (type (unsigned-byte 32) *pl-shm* *pl-made*))
+(defparameter *pl-off* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *pl-size* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *pl-shm* shm-max)           ; the shared memory's slot, SHM-MAX for none
+(defparameter *pl-made* 0)                ; 1 once the first command made it (or found no slot)
+
+(defun pl-reset ()
+  "the shared fonts' memory and table as at boot"
+  (setq *pl-shm* shm-max *pl-made* 0)
+  (dotimes (i +pl-fonts+) (setf (aref *pl-off* i) 0 (aref *pl-size* i) 0))
+  nil)
+
+(defun pl-place (at type size)
+  "font TYPE's SIZE bytes at AT of the shared memory, behind its header -> where the next font goes, AT when it does
+   not fit"
+  (declare (type (unsigned-byte 32) at type size))
+  (let ((padded (logand (+ size 3) (lognot 3))) (p (+ (shm-at *pl-shm*) at)))
+    (declare (type (unsigned-byte 64) padded p))
+    (if (> (+ padded 8) (- +pl-shm-size+ at))
+        at
+        (progn
+          (ww32 p (bswap 32 +pl-decrypted+))
+          (ww32 (+ p 4) (bswap 32 (logxor padded +pl-key+)))
+          (host-pl-font-copy type (+ p 8))
+          (setf (aref *pl-off* type) (+ at 8) (aref *pl-size* type) size)
+          (+ at 8 padded)))))
+
+(defun pl-make ()
+  "the shared memory and its fonts, at pl's first use -> 1, or 0 when no slot was free"
+  (when (= *pl-made* 0)
+    (setq *pl-made* 1 *pl-shm* (shm-new +pl-shm-size+ 1))
+    (if (= *pl-shm* shm-max)
+        (say 0 "pl: no shared memory is free for the shared fonts")
+        (let ((at 0) (missing 0))
+          (declare (type (unsigned-byte 32) at missing))
+          (dotimes (type +pl-fonts+)
+            (if (and (= type 2) (/= (aref *pl-size* 1) 0))
+                (setf (aref *pl-off* 2) (aref *pl-off* 1) (aref *pl-size* 2) (aref *pl-size* 1))
+                (let ((size (host-pl-font-size type)))
+                  (declare (type (unsigned-byte 32) size))
+                  (if (= size 0)
+                      (setq missing (+ missing 1))
+                      (let ((next (pl-place at type size)))
+                        (declare (type (unsigned-byte 32) next))
+                        (if (= next at)
+                            (say 0 "pl: shared font " (udec type) " (" (udec size)
+                                 " bytes) does not fit in the shared memory: it has none")
+                            (setq at next)))))))
+          (when (> missing 0)
+            (say 0 "pl: the build has no stand-in for " (udec missing) " of the six shared fonts "
+                 "(cmake/plfont.cmake, XSPE_PL_FONT_DIR): they have a size of 0")))))
+  (if (= *pl-shm* shm-max) 0 1))

@@ -161,6 +161,29 @@
   (declare (type (unsigned-byte 64) fn a0 a1 a2 a3) (ignorable fn a0 a1 a2 a3))
   0)
 
+(declaim (type (unsigned-byte 64) *hook-attach-event-fn*))
+(defparameter *hook-attach-event-fn* 0)  ; nn::os::AttachReadableHandleToSystemEvent guest VA
+
+(defun hook-attach-event (event)
+  "create a readable kernel event and attach it to guest SystemEventType EVENT -> event index, or event-max
+   (UNVERIFIED)"
+  (declare (type (unsigned-byte 64) event))
+  (when (= *hook-attach-event-fn* 0) (return-from hook-attach-event event-max))
+  (let ((e (event-new 0)))
+    (declare (type (unsigned-byte 32) e))
+    (when (= e event-max) (return-from hook-attach-event event-max))
+    (let ((h (event-new-handle e)))
+      (declare (type (unsigned-byte 32) h))
+      (when (= h 0)
+        (event-unref e)
+        (return-from hook-attach-event event-max))
+      (if (or (= event 0) (/= (hook-call-guest *hook-attach-event-fn* event h 1 1) 0))
+          e
+          (progn
+            (handle-close h)
+            (event-unref e)
+            event-max)))))
+
 ;;; ---- a body's helpers --------------------------------------------------------------------------------------
 
 (defun hook-tag ()

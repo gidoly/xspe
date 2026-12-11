@@ -20,7 +20,7 @@
     #:+ev-hid+ #:+ev-nv-ctrl+ #:+ev-nv-fd+ #:+vi-events+ #:+ev-vi+ #:+ev-devices+ #:+event-max+
     #:+audio-in-microphone+ #:+am-graphics-supervisor+ #:*am-gsv-other*
     ;; the wide space (loader/lz4.lisp)
-    #:wr8 #:wr32 #:wr64 #:ww8 #:ww32 #:ww64 #:lz4-decode
+    #:wr8 #:wr16 #:wr32 #:wr64 #:ww8 #:ww16 #:ww32 #:ww64 #:lz4-decode
     ;; the module table (loader/nso.lisp, nro.lisp, mod0.lisp)
     #:*mod-count* #:*mod-base* #:*mod-size* #:*mod-text* #:*mod-text-size* #:*mod-ro* #:*mod-ro-size*
     #:*mod-data* #:*mod-data-size* #:*mod-bss* #:*mod-mod0* #:*mod-dynamic* #:*mod-bss-start* #:*mod-bss-end*

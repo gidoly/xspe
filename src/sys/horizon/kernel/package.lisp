@@ -26,7 +26,9 @@
     ;; events (event.lisp) and shared memory (shmem.lisp), which the services keep and hand out
     #:handle-event #:handle-wevent #:event-max #:event-new #:event-new-handle #:event-new-writable #:event-give #:event-signal #:event-clear
     #:event-signaled-p #:event-unref #:sync-waiting-event-p #:event-signal-hook
-    #:handle-shmem #:shm-max #:shm-new #:shm-new-handle #:shm-at #:shm-unref
+    #:handle-shmem #:shm-max #:shm-new #:shm-new-handle #:shm-at #:shm-mapped-at #:shm-unref #:shm-map-free
+    #:+pl-shm-size+ #:+pl-fonts+ #:*pl-off* #:*pl-size* #:*pl-shm* #:pl-make #:pl-reset
+    #:host-time-usec #:+time-deterministic-epoch+
     #:handle-tmem #:tmem-max #:tmem-at #:tmem-size #:tmem-ref #:tmem-unref
     ;; the memory map (vmem.lisp): the check of an IPC user buffer, the heap a program sets and the line the end of a
     ;; run gives it

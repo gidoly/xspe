@@ -18,9 +18,11 @@
 
 (defmacro wa (a) `(ldb (byte +aspace-bits+ 0) ,a))
 (defmacro wr8 (a) `(wmem-read 8 (wa ,a)))
+(defmacro wr16 (a) `(wmem-read 16 (wa ,a)))
 (defmacro wr32 (a) `(wmem-read 32 (wa ,a)))
 (defmacro wr64 (a) `(wmem-read 64 (wa ,a)))
 (defmacro ww8 (a v) `(wmem-write 8 (wa ,a) ,v))
+(defmacro ww16 (a v) `(wmem-write 16 (wa ,a) ,v))
 (defmacro ww32 (a v) `(wmem-write 32 (wa ,a) ,v))
 (defmacro ww64 (a v) `(wmem-write 64 (wa ,a) ,v))
 

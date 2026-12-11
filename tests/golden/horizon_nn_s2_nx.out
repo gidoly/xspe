@@ -6,8 +6,45 @@ ListAudioIns with no array: 0
 OpenAudioIn: 299
 OpenAudioIn with an event: 299
 OpenDefaultAudioIn: 299
-hooks: nn::pl's GetBuiltInFontData: the hooks do not map pl:u's shared fonts yet, so it gives none
-GetBuiltInFontData: 0
-hooks: nn::pl's GetBuiltInFontDataSet: the hooks do not map pl:u's shared fonts yet, so it gives none
-GetBuiltInFontDataSet: 1, the count 0
+pl: the shared fonts are at 0x0008000000 in the game, read only
+ok: nn::pl GetBuiltInFontData
+ok: nn::pl GetBuiltInFontData flag
+ok: nn::pl GetBuiltInFontData addr
+ok: nn::pl GetBuiltInFontData size
+ok: nn::pl GetBuiltInFontDataSet ok
+ok: nn::pl GetBuiltInFontDataSet count
+ok: nn::pl GetBuiltInFontSize 1
+ok: nn::pl GetSharedFontSize 2 equals 1
+ok: nn::pl GetSharedFontAddress 0
+ok: nn::pl GetSharedFontLoadState 0
+ok: nn::pl GetSharedFont ok
+ok: nn::pl GetSharedFont count
+ok: nn::gs ReadUserImageNv12 rc
+ok: nn::gs NV12 Y row0
+ok: nn::gs NV12 Y row1
+ok: nn::gs NV12 UV row0
+nn::gs: ReadUserImageNv12 of descriptor type 0x0B: nothing read
+ok: nn::gs bad descriptor
+ok: nn::sync steady_clock::now
+ok: nn::sync system_clock::now
+ok: nn::codec work buffer size
+ok: nn::codec free buffers
+codec: SDK exports no AttachReadableHandleToSystemEvent for hwopus manager
+ok: nn::codec manager init without AttachEvent
+ok: nn::codec decoder init
+ok: nn::codec enqueue
+ok: nn::codec consumed bytes
+ok: nn::codec waiting count
+ok: nn::codec executing count
+ok: nn::codec completed count before execute
+ok: nn::codec manager execute
+ok: nn::codec waiting after execute
+ok: nn::codec completed after execute
+ok: nn::codec dequeue
+ok: nn::codec dequeued samples
+ok: nn::codec PCM silence edges
+ok: nn::codec completed after dequeue
+ok: nn::codec enqueue 2
+ok: nn::codec waiting after reset
+ok: nn::codec dequeue after finalize
 [exit 0]

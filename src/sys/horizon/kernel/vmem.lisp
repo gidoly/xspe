@@ -810,3 +810,35 @@
         (say 0 "nx: [program] " (text buf (wrap 32 n))))
       (setq *stage-top* top))
     rc-ok))
+
+;; the kernel's region: 1 GiB right after the stack region, as LAYOUT39 has it and as the larger heap and alias
+;; regions move it (mem.c)
+(defconstant +kern-region-base+ (+ +stack-region-base+ +stack-region-size+))
+(defconstant +kern-region-size+ (ash 1 30))
+
+(defun vm-overlaps (a size base rsize)
+  (declare (type (unsigned-byte 64) a size base rsize))
+  (and (/= rsize 0) (< a (+ base rsize)) (< base (+ a size))))
+
+(defun vm-find-free (size guard)
+  "the lowest free address from the ASLR region's start of SIZE bytes with GUARD free bytes on either side,
+   outside the heap, alias and kernel regions -> it, or 0 when there is none"
+  (declare (type (unsigned-byte 64) size guard))
+  (let ((c (+ +aslr-region-base+ guard)) (found 0))
+    (declare (type (unsigned-byte 64) c found))
+    (when (> size 0)
+      (loop while (and (= found 0) (< c +as-end+) (<= (+ size guard) (- +as-end+ c))) do
+        (cond ((vm-overlaps c size +heap-region-base+ +heap-region-size+)
+               (setq c (+ +heap-region-base+ +heap-region-size+ guard)))
+              ((vm-overlaps c size +alias-region-base+ +alias-region-size+)
+               (setq c (+ +alias-region-base+ +alias-region-size+ guard)))
+              ((vm-overlaps c size +kern-region-base+ +kern-region-size+)
+               (setq c (+ +kern-region-base+ +kern-region-size+ guard)))
+              (t
+               (let* ((hi (+ c size guard)) (i (vm-index (- c guard))) (next 0))
+                 (declare (type (unsigned-byte 64) hi next) (type (unsigned-byte 32) i))
+                 (loop while (and (= next 0) (< i *vm-count*) (< (aref *vm-addr* i) hi)) do
+                   (when (/= (aref *vm-state* i) ms-free) (setq next (+ (vm-end i) guard)))
+                   (setq i (+ i 1)))
+                 (if (= next 0) (setq found c) (setq c next)))))))
+    found))

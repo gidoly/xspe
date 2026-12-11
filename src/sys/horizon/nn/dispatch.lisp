@@ -415,11 +415,17 @@
           (host-newline))))
   stub)
 
+(defmacro hook-attach-match-p (addr h len)
+  (let ((sym "_ZN2nn2os33AttachReadableHandleToSystemEventEPNS0_15SystemEventTypeEjbNS0_14EventClearModeE"))
+    `(and (= ,h ,(hook-fnv sym))
+          (= ,len ,(length sym))
+          (bytes-at-p ,addr ,sym))))
+
 (defun hook-install ()
   "hook every described function the program's modules export -> the sites made"
   (setq *hook-sites* 0 *hook-missed* 0 *hook-undescribed* 0 *hook-aliases* 0 *hook-no-original* 0
         *hook-full* 0 *hook-no-original-said* 0 *hook-site* 0 *hook-resumed* 0 *hook-pc-set* 0
-        *hook-depth* 0 *hook-on-kcpu* 0 *hook-call-depth* 0)
+        *hook-depth* 0 *hook-on-kcpu* 0 *hook-call-depth* 0 *hook-attach-event-fn* 0)
   (dotimes (i hook-entry-max) (setf (aref *hook-calls* i) 0 (aref *hook-entry-stub* i) 0))
   (dotimes (i thread-max) (setf (aref *hook-resume* i) 0))
   (ww32 +hook-base+ (hook-svc-word +hook-trap+))                        ; the resume word
@@ -427,6 +433,9 @@
   (alloc-reset)                                                         ; the allocator's window empty
   (libc-reset)                                                          ; strtok at no string
   (libc-num-reset)                                                      ; rand at its first seed
+  (pl-nn-reset)
+  (gs-reset)
+  (codec-reset)
   (dotimes (m *mod-count*)
     (setf (aref *hook-mod-sdk* m) (module-version m 1) (aref *hook-mod-movie* m) (module-version m 3))
     (let ((base (aref *mod-base* m)))
@@ -434,8 +443,12 @@
         (let* ((s (+ base (aref *mod-symtab* m) (* i +sym-size+)))
                (info (wr8 (+ s 4))) (shndx (ash (wr32 (+ s 4)) -16)) (value (wr64 (+ s 8))))
           (when (and (= (logand info 15) 2) (or (= (ash info -4) 1) (= (ash info -4) 2)) (/= shndx 0) (/= value 0))
-            (let* ((h (hook-name-hash (+ base (aref *mod-strtab* m) (wr32 s)))) (first (hook-find h *label-part*)))
-              (declare (type (signed-byte 32) first))
+            (let* ((name-addr (+ base (aref *mod-strtab* m) (wr32 s)))
+                   (h (hook-name-hash name-addr))
+                   (first (hook-find h *label-part*)))
+              (declare (type (unsigned-byte 64) name-addr h) (type (signed-byte 32) first))
+              (when (and (= *hook-attach-event-fn* 0) (hook-attach-match-p name-addr h *label-part*))
+                (setq *hook-attach-event-fn* (+ base value)))
               (when (>= first 0)
                 (let ((k (hook-select first m)))
                   (declare (type (signed-byte 32) k))

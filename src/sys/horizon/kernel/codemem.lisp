@@ -106,15 +106,6 @@
 (defconstant msf-can-code-memory #x2000000)
 (defconstant ma-permission-locked #x10)
 
-;; the kernel's region: 1 GiB right after the stack region, as LAYOUT39 has it and as the larger heap and alias
-;; regions move it (mem.c)
-(defconstant +kern-region-base+ (+ +stack-region-base+ +stack-region-size+))
-(defconstant +kern-region-size+ (ash 1 30))
-
-(defun vm-overlaps (a size base rsize)
-  (declare (type (unsigned-byte 64) a size base rsize))
-  (and (/= rsize 0) (< a (+ base rsize)) (< base (+ a size))))
-
 (defun cm-can-contain (a size)
   "a range where a state other than Normal and Stack may go (can_contain): in the space from the code region's
    start, outside the heap and alias regions"
@@ -382,23 +373,7 @@
    page on either side, outside the heap and alias regions and the kernel's region (ScarletNX's mem.c,
    code_find_nl) -> it, or 0 when there is none"
   (declare (type (unsigned-byte 64) size))
-  (let ((c (+ +aslr-region-base+ #x1000)) (found 0))
-    (declare (type (unsigned-byte 64) c found))
-    (loop while (and (= found 0) (< c +as-end+) (<= (+ size #x1000) (- +as-end+ c))) do
-      (cond ((vm-overlaps c size +heap-region-base+ +heap-region-size+)
-             (setq c (+ +heap-region-base+ +heap-region-size+ #x1000)))
-            ((vm-overlaps c size +alias-region-base+ +alias-region-size+)
-             (setq c (+ +alias-region-base+ +alias-region-size+ #x1000)))
-            ((vm-overlaps c size +kern-region-base+ +kern-region-size+)
-             (setq c (+ +kern-region-base+ +kern-region-size+ #x1000)))
-            (t
-             (let* ((hi (+ c size #x1000)) (i (vm-index (- c #x1000))) (next 0))
-               (declare (type (unsigned-byte 64) hi next) (type (unsigned-byte 32) i))
-               (loop while (and (= next 0) (< i *vm-count*) (< (aref *vm-addr* i) hi)) do
-                 (when (/= (aref *vm-state* i) ms-free) (setq next (+ (vm-end i) #x1000)))
-                 (setq i (+ i 1)))
-               (if (= next 0) (setq found c) (setq c next))))))
-    found))
+  (vm-find-free size #x1000))
 
 ;;; ---- code memory -------------------------------------------------------------------------------
 
