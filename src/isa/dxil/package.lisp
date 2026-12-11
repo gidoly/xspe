@@ -21,15 +21,17 @@
     #:+dxil-shape-tex2darray+
     #:+ty-i1+ #:+ty-i8+ #:+ty-i32+ #:+ty-f32+ #:+ty-f32-ptr+ #:+ty-i32-ptr+
     #:+dxil-cty-default+ #:+dxil-cty-f32+ #:+dxil-cty-u32+ #:+dxil-cty-i32+
+    #:+dxil-elem-f32+ #:+dxil-elem-i32+ #:+dxil-elem-u32+
     #:dxil-init-stage #:dxil-add-sig-in #:dxil-add-sig-out
     #:dxil-set-sig-in-cty #:dxil-set-sig-out-cty #:dxil-set-viewid #:dxil-set-viewid-arr
     #:dxil-add-res #:dxil-emit-create-handle #:dxil-emit-cbuf-load
     #:dxil-emit-sample #:dxil-emit-sample-bias #:dxil-emit-sample-level
     #:dxil-emit-sample-grad #:dxil-emit-sample-cmp #:dxil-emit-sample-cmplz
-    #:dxil-emit-texture-load #:dxil-emit-get-dimensions
-    #:dxil-emit-texture-gather #:dxil-emit-texture-gather-cmp
+    #:dxil-emit-texture-load #:dxil-emit-texture-load-i32 #:dxil-emit-get-dimensions
+    #:dxil-emit-texture-gather #:dxil-emit-texture-gather-i32 #:dxil-emit-texture-gather-cmp
     #:dxil-emit-discard #:dxil-emit-derivx #:dxil-emit-derivy
-    #:dxil-emit-load-input #:dxil-emit-load-input-i32 #:dxil-emit-store-output
+    #:dxil-emit-load-input #:dxil-emit-load-input-i32
+    #:dxil-emit-store-output #:dxil-emit-store-output-i32
     #:dxil-emit-alloca #:dxil-emit-load #:dxil-emit-store
     #:dxil-emit-br #:dxil-emit-br-cond #:dxil-emit-ret-void #:dxil-begin-block
     #:dxil-emit-extractval #:dxil-emit-dxop1

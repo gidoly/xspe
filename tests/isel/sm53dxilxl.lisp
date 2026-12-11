@@ -97,7 +97,7 @@
   :track-handle sm53dx-track-handle
   :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :banks 4))
   :names (isa.sm53::exit isa.sm53::mov32i isa.sm53::mov-c isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fmul-r
-          isa.sm53::lop32i isa.sm53::ldc isa.sm53::ald isa.sm53::ast isa.sm53::ipa isa.sm53::kil
+          isa.sm53::iadd-r isa.sm53::lop32i isa.sm53::ldc isa.sm53::ald isa.sm53::ast isa.sm53::ipa isa.sm53::kil
           isa.sm53::i2f-r
           isa.sm53::texs isa.sm53::tlds isa.sm53::txq isa.sm53::tld4s
           isa.sm53::tex isa.sm53::tld isa.sm53::tld4
@@ -604,7 +604,57 @@
         (let ((len (sm53dio-translate xio n 0 0)))
           (when (= len 0) (error "~A: failed why=~D" tname (sm53dio-why xio)))
           (dx-check-container tname (sm53dio-words xio) len)
-          (format t "~A: ok (~D bytes, tex-used ~X)~%" tname len (sm53dio-tex-used xio))))))
+          (format t "~A: ok (~D bytes, tex-used ~X)~%" tname len (sm53dio-tex-used xio)))))
+
+    ;; Wave 9: Integer SV_Target0 (UINT32 / SINT32) + integer SRVs (tlds, txq, tld4s, tex/texs lowered)
+    (dolist (tc '(("ps-int-rt-tex-uint" 1 1
+                   ((mov32i :rd 4 :imm32 1)
+                    (mov32i :rd 5 :imm32 2)
+                    (mov32i :rd 6 :imm32 0)
+                    (tlds :rd 8 :ra 4 :rb 5 :rd2 2 :offset 0 :swz 4 :ttype 2 :fp32 1)
+                    (txq :rd 12 :ra 6 :offset 0 :query 1 :mask #xF)
+                    (mov32i :rd 16 :imm32 #x3E800000)
+                    (mov32i :rd 17 :imm32 #x3F000000)
+                    (tex :rd 20 :ra 16 :rb 255 :offset 0 :ttype 1 :mask 15)
+                    (tld4s :rd 0 :ra 16 :rb 17 :rd2 2 :offset 0 :swz 4 :comp 0 :dc 0 :f16 0)
+                    (iadd-r :rd 0 :ra 0 :rb 8)
+                    (iadd-r :rd 1 :ra 1 :rb 12)
+                    (iadd-r :rd 2 :ra 2 :rb 20)
+                    (exit)))
+                  ("ps-int-rt-tex-sint" 2 2
+                   ((mov32i :rd 4 :imm32 0)
+                    (mov32i :rd 5 :imm32 0)
+                    (mov32i :rd 6 :imm32 0)
+                    (tld :rd 8 :ra 4 :rb 6 :lod 1 :offset 0 :ttype 1 :mask 15)
+                    (mov32i :rd 12 :imm32 #x3E800000)
+                    (mov32i :rd 13 :imm32 #x3E800000)
+                    (texs :rd 0 :ra 12 :rb 13 :rd2 2 :offset 0 :swz 4 :ttype 1 :fp32 1)
+                    (iadd-r :rd 0 :ra 0 :rb 8)
+                    (iadd-r :rd 1 :ra 1 :rb 9)
+                    (exit)))))
+      (let* ((tname (first tc))
+             (rt-ty (second tc))
+             (tex-ty (third tc))
+             (words (dx-prog (fourth tc)))
+             (n (length words)))
+        (setf (sm53dio-out-rt-types xio) rt-ty
+              (sm53dio-tex-types xio) tex-ty)
+        (dotimes (i n) (setf (aref (sm53dio-code xio) i) (aref words i)))
+        (let ((len (sm53dio-translate xio n 0 0)))
+          (when (= len 0) (error "~A: failed why=~D" tname (sm53dio-why xio)))
+          (dx-check-container tname (sm53dio-words xio) len)
+          (format t "~A: ok (~D bytes, tex-used ~X)~%" tname len (sm53dio-tex-used xio)))))
+    (let ((words (dx-prog '((ipa :rd 4 :ra 255 :attr #x80 :mode 0 :pred-d 7)
+                            (ipa :rd 5 :ra 255 :attr #x84 :mode 0 :pred-d 7)
+                            (mov32i :rd 6 :imm32 #x3F800000)
+                            (texs :rd 0 :ra 4 :rb 6 :rd2 2 :offset 0 :swz 4 :ttype 12 :fp32 1)
+                            (exit)))))
+      (setf (sm53dio-out-rt-types xio) 1 (sm53dio-tex-types xio) 1)
+      (dotimes (i (length words)) (setf (aref (sm53dio-code xio) i) (aref words i)))
+      (unless (and (= (sm53dio-translate xio (length words) 0 0) 0)
+                   (= (sm53dio-why xio) +dxilxl-why-texture+))
+        (error "expected integer cube sample refusal"))
+      (setf (sm53dio-out-rt-types xio) 0 (sm53dio-tex-types xio) 0)))
 
   ;; 4. Expected refusal checks (word 0 is SM53 scheduling word; word 1 = 0 is invalid encoding)
   (setf (aref (sm53dxl-code xl) 0) 0 (aref (sm53dxl-code xl) 1) 0)
