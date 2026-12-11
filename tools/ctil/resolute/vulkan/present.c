@@ -1139,6 +1139,7 @@ static int make_device(void)
 	f2.features.shaderClipDistance = KIT_VK_FEATURE_SHADER_CLIP_DISTANCE; /* translated vertex programs */
 	/* the GS's rasterizer (raster.lisp's 32-bit memory) needs it; asked of this device, not the build's */
 	vkGetPhysicalDeviceFeatures(P.pd, &has);
+	f2.features.independentBlend = has.independentBlend;
 	f2.features.shaderInt64 = has.shaderInt64;
 	P.int64 = has.shaderInt64 == VK_TRUE;
 	f2.features.shaderFloat64 = has.shaderFloat64;

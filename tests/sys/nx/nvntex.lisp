@@ -48,7 +48,7 @@
 (defun trap (name &rest args)
   "call the stub that NAME's lookup gave, with ARGS in X0.., from 0x400000 -> X0"
   (let ((cpu (make-a64)) (stub (lookup name)))
-    (loop for a in args for i from 0 do (setf (aref (a64-x cpu) i) a))
+    (loop for a in args for i from 0 do (setf (aref (a64-x cpu) i) (wrap 64 a)))
     (setf (aref (a64-x cpu) 30) #x400000)
     (hook-trap cpu (ldb (byte 16 5) (nr32 stub)))
     (aref (a64-x cpu) 0)))

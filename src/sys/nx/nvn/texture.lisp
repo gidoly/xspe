@@ -191,10 +191,6 @@
 
 ;;; ---- the texture's description, as the builder and the texture keep it -------------------------------------
 
-(defun nvn-tex-linear-p (flags)
-  (declare (type (unsigned-byte 32) flags))
-  (if (/= (logand flags (logior +nvn-tex-flag-linear+ +nvn-tex-flag-linear-rt+)) 0) 1 0))
-
 (defun nvn-tex-swizzle-of (sw)
   "the channels SetSwizzle gave (r | g << 3 | b << 6 | a << 9), R G B A when it gave none"
   (declare (type (unsigned-byte 32) sw))
@@ -284,13 +280,6 @@
 
 ;;; ---- the layout of mem.lisp: a texture's block height, its layers and levels -------------------------------
 
-(defun nvn-tex-bh (bits h)
-  "the block height (log2 of the GOBs) of a texture H rows high: the packaged layout's, else mem.lisp's"
-  (declare (type (unsigned-byte 32) bits h))
-  (let ((pkg (logand bits +nvn-tex-block-h+)))
-    (declare (type (unsigned-byte 32) pkg))
-    (if (> pkg 0) (- pkg 1) (nvn-tex-block-height-log2 h))))
-
 (defun nvn-tex-pitch (fmt flags stride w)
   "a pitch texture's row bytes: the stride, else the row aligned to 32 (128 for LINEAR_RENDER_TARGET)"
   (declare (type (unsigned-byte 32) fmt flags stride w))
@@ -301,34 +290,6 @@
              (row (* (nvn-tex-block-bytes fmt) (floor (+ w bw -1) bw))))
         (declare (type (unsigned-byte 32) bw al row))
         (logand (+ row al -1) (lognot (- al 1))))))
-
-(defun nvn-tex-layer-size (fmt flags stride bits w h)
-  "the bytes of one layer (or slice) of level 0, as mem.lisp lays it out"
-  (declare (type (unsigned-byte 32) fmt flags stride bits w h))
-  (let ((bpp (nvn-fmt-bpp fmt)))
-    (declare (type (unsigned-byte 32) bpp))
-    (if (= (nvn-tex-linear-p flags) 1)
-        (* (if (> stride 0) stride (* (max 1 w) bpp)) (max 1 h))
-        (mx-bl-size (* (max 1 w) bpp) (max 1 h) 1 (nvn-tex-bh bits (max 1 h)) 0))))
-
-(defun nvn-tex-level-offset (fmt flags bits w h level)
-  "where LEVEL starts in a layer: the levels before it, each with its own block height (the texture's, shrunk to
-   the level's rows), as the GPU lays out the levels a header describes; 0 for a pitch texture"
-  (declare (type (unsigned-byte 32) fmt flags bits w h level))
-  (if (= (nvn-tex-linear-p flags) 1)
-      0
-      (let ((bh (nvn-tex-bh bits (max 1 h)))
-            (bpp (nvn-fmt-bpp fmt))
-            (off 0))
-        (declare (type (unsigned-byte 32) bh bpp) (type (unsigned-byte 64) off))
-        (dotimes (i (min level 15))
-          (let* ((lw (max 1 (ash w (- i))))
-                 (lh (max 1 (ash h (- i))))
-                 (lbh bh))
-            (declare (type (unsigned-byte 32) lw lh lbh))
-            (loop while (and (> lbh 0) (<= lh (ash 8 (- lbh 1)))) do (setq lbh (- lbh 1)))
-            (setq off (+ off (mx-bl-size (* lw bpp) lh 1 lbh 0)))))
-        off)))
 
 (defun nvn-tex-view-offset (fmt flags stride bits w h v)
   "where view V's first level and layer start in the storage (ScarletNX's view_offset); 0 for no view"
@@ -446,9 +407,8 @@
         (+ base (* y (if (> stride 0) stride (* w (nvn-fmt-bpp fmt)))) x)
         (let* ((lw (max 1 (ash w (- level))))
                (lh (max 1 (ash h (- level))))
-               (lbh (nvn-tex-bh bits h)))
+               (lbh (nvn-tex-level-bh bits h lh)))
           (declare (type (unsigned-byte 32) lw lh lbh))
-          (loop while (and (> lbh 0) (<= lh (ash 8 (- lbh 1)))) do (setq lbh (- lbh 1)))
           (+ base (nvn-tex-level-offset fmt flags bits w h level)
              (mx-bl-offset x y 0 (* lw (nvn-fmt-bpp fmt)) lh lbh 0))))))
 

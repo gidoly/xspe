@@ -136,6 +136,14 @@
         (unless (= (aref (pr-cfs p) i) 0)
           (host-vk-destroy-shader-module (pr-device p) (aref (pr-cfs p) i) 0)
           (setf (aref (pr-cfs p) i) 0)))
+      (dotimes (i 3)
+        (unless (= (aref (pr-cvs p) i) 0)
+          (host-vk-destroy-shader-module (pr-device p) (aref (pr-cvs p) i) 0)
+          (setf (aref (pr-cvs p) i) 0)))
+      (dotimes (i 8)
+        (unless (= (aref (pr-cifs p) i) 0)
+          (host-vk-destroy-shader-module (pr-device p) (aref (pr-cifs p) i) 0)
+          (setf (aref (pr-cifs p) i) 0)))
       (host-vkp-close)
       (setf (pr-open p) 0 (pr-cb p) 0))
     nil))
@@ -585,26 +593,38 @@
 (defun present-clear-masked (p g att mask x y w h)
   "the clear event of G on colour attachment ATT, of the channels in MASK (bits R G B A) only,
    in the rectangle X Y W H of the rendering: two triangles of the clear colour drawn with
-   that colour write mask (the placeholder vertex shader, a fragment shader that writes
-   every attachment; the other attachments' masks are 0)"
+   that colour write mask (matching float, UINT or SINT shader pair; the other attachments'
+   masks are 0)"
   (declare (type present p) (type gfx g) (type u8 att) (type u4 mask) (type u32 x y w h))
   (when (= mask 0)                                      ; no channel: nothing to write
     (setf (pr-skipped p) (+ (pr-skipped p) 1))
     (return-from present-clear-masked nil))
   (let* ((n (max 1 (min 4 (gfx-ref *present-gfx* color-target count))))   ; the rendering's attachments
-         (fs (if (= n 1) (pr-fs p) (aref (pr-cfs p) n))))
-    (when (= fs 0)
-      (setq fs (present-shader-module *present-arena* (pr-device p) n))
+         (nk (vk-format-numeric-kind (present-surface-vk-format (gfx-ref g color-target att format))))
+         (vs (if (= nk 0) (pr-vs p) (aref (pr-cvs p) nk)))
+         (cidx (if (= nk 0) 0 (+ (* (- nk 1) 4) att)))
+         (fs (cond ((/= nk 0) (aref (pr-cifs p) cidx))
+                   ((= n 1) (pr-fs p))
+                   (t (aref (pr-cfs p) n)))))
+    (declare (type u8 nk cidx) (type u64 vs fs))
+    (when (and (/= nk 0) (= vs 0))
+      (setq vs (present-shader-module *present-arena* (pr-device p) 0 nk))
       (vka-reset *present-arena*)
-      (setf (aref (pr-cfs p) n) fs))
+      (setf (aref (pr-cvs p) nk) vs))
     (when (= fs 0)
+      (setq fs (present-shader-module *present-arena* (pr-device p) n nk att))
+      (vka-reset *present-arena*)
+      (if (= nk 0)
+          (setf (aref (pr-cfs p) n) fs)
+          (setf (aref (pr-cifs p) cidx) fs)))
+    (when (or (= vs 0) (= fs 0))
       (host-write-string "present: the masked clear's shader module was not made: a clear of channels #x")
       (host-write-hex mask 1)
       (host-write-string " (bits R G B A) is not drawn")
       (host-newline)
       (setf (pr-skipped p) (+ (pr-skipped p) 1))
       (return-from present-clear-masked nil))
-    (present-clear-quad p g att mask 0 0 fs x y w h (gfx-ref g clear layer)))
+    (present-clear-quad p g att mask 0 0 vs fs nk x y w h (gfx-ref g clear layer)))
   nil)
 
 (defun present-clear-stencil (p g smask x y w h layer)
@@ -612,31 +632,35 @@
   (declare (type present p) (type gfx g) (type u32 smask x y w h layer))
   (let ((sref (logand (gfx-ref g clear stencil) #xFF)))
     (declare (type u32 sref))
-    (present-clear-quad p g 0 0 smask sref (pr-fs p) x y w h layer))
+    (present-clear-quad p g 0 0 smask sref (pr-vs p) (pr-fs p) 0 x y w h layer))
   nil)
 
-(defun present-clear-quad (p g att color-mask stencil-mask stencil-ref fs x y w h layer)
+(defun present-clear-quad (p g att color-mask stencil-mask stencil-ref vs fs nk x y w h layer)
   "execute a masked colour or stencil clear quad draw, opening a single-layer view when LAYER > 0"
-  (declare (type present p) (type gfx g) (type u8 att) (type u4 color-mask)
-           (type u32 stencil-mask stencil-ref x y w h layer) (type u64 fs))
+  (declare (type present p) (type gfx g) (type u8 att nk) (type u4 color-mask)
+           (type u32 stencil-mask stencil-ref x y w h layer) (type u64 vs fs))
   (if (= layer 0)
-      (present-clear-draw p g att color-mask stencil-mask stencil-ref fs x y w h)
+      (present-clear-draw p g att color-mask stencil-mask stencil-ref vs fs nk x y w h)
       (progn
         (present-clear-begin-layer p g *present-gfx* layer)
-        (present-clear-draw p g att color-mask stencil-mask stencil-ref fs x y w h)
+        (present-clear-draw p g att color-mask stencil-mask stencil-ref vs fs nk x y w h)
         (present-end-pass p)))
   nil)
 
-(defun present-clear-draw (p g att mask stencil-mask stencil-ref fs x y w h)
-  "PRESENT-CLEAR-MASKED / PRESENT-CLEAR-STENCIL draw, with the fragment shader FS"
-  (declare (type present p) (type gfx g) (type u8 att) (type u4 mask) (type u32 stencil-mask stencil-ref x y w h)
-           (type u64 fs))
+(defun present-clear-draw (p g att mask stencil-mask stencil-ref vs fs nk x y w h)
+  "PRESENT-CLEAR-MASKED / PRESENT-CLEAR-STENCIL draw, with vertex shader VS, fragment shader FS and numeric kind NK"
+  (declare (type present p) (type gfx g) (type u8 att nk) (type u4 mask)
+           (type u32 stencil-mask stencil-ref x y w h) (type u64 vs fs))
   (let* ((cg *present-clear-gfx*) (a *present-arena*) (cb (pr-cb p))
          (pw (float (pr-pass-width p) 1.0)) (ph (float (pr-pass-height p) 1.0))
          (x0 (- (/ (* 2.0 (float x 1.0)) pw) 1.0)) (x1 (- (/ (* 2.0 (float (+ x w) 1.0)) pw) 1.0))
          (y0 (- (/ (* 2.0 (float y 1.0)) ph) 1.0)) (y1 (- (/ (* 2.0 (float (+ y h) 1.0)) ph) 1.0))
          (r (gfx-ref g clear r)) (gr (gfx-ref g clear g)) (b (gfx-ref g clear b)) (al (gfx-ref g clear a))
-         (rgba (vk-value VK_FORMAT_R32G32B32A32_SFLOAT)))
+         (rgba (vk-value VK_FORMAT_R32G32B32A32_SFLOAT))
+         (colfmt (case nk
+                   (1 (vk-value VK_FORMAT_R32G32B32A32_UINT))
+                   (2 (vk-value VK_FORMAT_R32G32B32A32_SINT))
+                   (otherwise rgba))))
     ;; the pipeline: the rendering's formats, the clear's shaders and vertices, its write mask
     (present-copy-gfx cg g)
     (dotimes (i 8)
@@ -646,11 +670,12 @@
             (gfx-ref cg blend i write-enable) 1
             (gfx-ref cg blend i write-mask) (if (and (= i att) (/= mask 0)) mask 0)))
     (setf (gfx-ref cg color-target count) (gfx-ref *present-gfx* color-target count)
+          (gfx-ref cg blend count) (gfx-ref *present-gfx* color-target count)
           (gfx-ref cg depth-target format)
           (if (= (pr-pass-depth p) 0) 0 (present-surface-vk-format (gfx-ref g depth-target format)))
           (gfx-ref cg depth-target stencil-format)
           (if (= (pr-pass-depth p) 0) 0 (present-surface-vk-format (gfx-ref g depth-target stencil-format)))
-          (gfx-ref cg program (gfx-code shade-stage vertex) identity) (pr-vs p) (gfx-ref cg program (gfx-code shade-stage fragment) identity) fs
+          (gfx-ref cg program (gfx-code shade-stage vertex) identity) vs (gfx-ref cg program (gfx-code shade-stage fragment) identity) fs
           (gfx-ref cg primitive topology) (gfx-code topology triangle-list) (gfx-ref cg primitive restart) 0
           (gfx-ref cg vertex-binding count) 1 (gfx-ref cg vertex-binding 0 stride) 32
           (gfx-ref cg vertex-binding 0 input-rate) (gfx-code input-rate vertex) (gfx-ref cg vertex-binding 0 divisor) 1
@@ -678,7 +703,7 @@
     (setf (gfx-ref cg vertex-attribute 0 enable) 1 (gfx-ref cg vertex-attribute 0 binding) 0
           (gfx-ref cg vertex-attribute 0 format) rgba (gfx-ref cg vertex-attribute 0 offset) 0
           (gfx-ref cg vertex-attribute 3 enable) 1 (gfx-ref cg vertex-attribute 3 binding) 0
-          (gfx-ref cg vertex-attribute 3 format) rgba (gfx-ref cg vertex-attribute 3 offset) 16)
+          (gfx-ref cg vertex-attribute 3 format) colfmt (gfx-ref cg vertex-attribute 3 offset) 16)
     (let ((pipeline (present-pipeline p cg)) (at (present-align p)))
       (when (or (= pipeline 0) (> (+ at (* 6 32)) (pr-upload-size p)))
         (setf (pr-skipped p) (+ (pr-skipped p) 1))

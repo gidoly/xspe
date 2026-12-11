@@ -241,6 +241,51 @@
         ((<= h 64) 3)
         (t 4)))
 
+(defun nvn-tex-linear-p (flags)
+  (declare (type (unsigned-byte 32) flags))
+  (if (/= (logand flags (logior +nvn-tex-flag-linear+ +nvn-tex-flag-linear-rt+)) 0) 1 0))
+
+(defun nvn-tex-bh (bits h)
+  "the block height (log2 of the GOBs) of a texture H rows high: the packaged layout's, else mem.lisp's"
+  (declare (type (unsigned-byte 32) bits h))
+  (let ((pkg (logand bits +nvn-tex-block-h+)))
+    (declare (type (unsigned-byte 32) pkg))
+    (if (> pkg 0) (- pkg 1) (nvn-tex-block-height-log2 h))))
+
+(defun nvn-tex-level-bh (bits h lh)
+  "the block height (log2 of GOBs) of a level LH rows high inside a texture of height H"
+  (declare (type (unsigned-byte 32) bits h lh))
+  (let ((bh (nvn-tex-bh bits (max 1 h))))
+    (declare (type (unsigned-byte 32) bh))
+    (loop while (and (> bh 0) (<= lh (ash 8 (- bh 1)))) do (setq bh (- bh 1)))
+    bh))
+
+(defun nvn-tex-layer-size (fmt flags stride bits w h)
+  "the bytes of one layer (or slice) of level 0, as mem.lisp lays it out"
+  (declare (type (unsigned-byte 32) fmt flags stride bits w h))
+  (let ((bpp (nvn-fmt-bpp fmt)))
+    (declare (type (unsigned-byte 32) bpp))
+    (if (= (nvn-tex-linear-p flags) 1)
+        (* (if (> stride 0) stride (* (max 1 w) bpp)) (max 1 h))
+        (mx-bl-size (* (max 1 w) bpp) (max 1 h) 1 (nvn-tex-bh bits (max 1 h)) 0))))
+
+(defun nvn-tex-level-offset (fmt flags bits w h level)
+  "where LEVEL starts in a layer: the levels before it, each with its own block height (the texture's, shrunk to
+   the level's rows), as the GPU lays out the levels a header describes; 0 for a pitch texture"
+  (declare (type (unsigned-byte 32) fmt flags bits w h level))
+  (if (= (nvn-tex-linear-p flags) 1)
+      0
+      (let ((bpp (nvn-fmt-bpp fmt))
+            (off 0))
+        (declare (type (unsigned-byte 32) bpp) (type (unsigned-byte 64) off))
+        (dotimes (i (min level 15))
+          (let* ((lw (max 1 (ash w (- i))))
+                 (lh (max 1 (ash h (- i))))
+                 (lbh (nvn-tex-level-bh bits h lh)))
+            (declare (type (unsigned-byte 32) lw lh lbh))
+            (setq off (+ off (mx-bl-size (* lw bpp) lh 1 lbh 0)))))
+        off)))
+
 (defun nvn-texture-builder-get-storage-alignment (b)
   (declare (type (unsigned-byte 64) b))
   (let ((flags (nr32 (+ b +texb-flags+))))

@@ -1,0 +1,3 @@
+kinds: unorm 0 uint 1 sint 2 ds 0
+shaders: uvs 1 ufs 1 svs 1 sfs 1
+[exit 0]

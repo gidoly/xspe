@@ -528,6 +528,7 @@ xspe_eval_test(present_mxtrace ${present_mx_lisp} ${present_t}/mxgpu.lisp ${pres
 # on the real device
 xspe_eval_test(present_mxdrawt ${present_mx_lisp} ${present_t}/mxdraw.lisp ${present_t}/mxdrawt.lisp)
 xspe_eval_test(present_mxcleart ${present_mx_lisp} ${present_t}/mxclear.lisp ${present_t}/mxcleart.lisp)
+xspe_eval_test(present_clearintt ${XSPE_CORE} ${present_t}/clearintfmt.lisp ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK} ${present_t}/clearintt.lisp)
 # local only: the build's SM53 translator on a folder of ScarletNX corpus files, counts only (sm53corp.lisp); the
 # programs come from games, so the test runs only where XSPE_TEST_SM53_CORPUS names such a folder, and nothing of it
 # goes into git
@@ -625,6 +626,14 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_mxwriteback.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mxwriteback -DVALIDATE=ON -P ${present_t}/gpu.cmake)
     set_tests_properties(present_mxwriteback PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # masked colour clears on UINT and SINT targets (UINT/SINT shader pair & Flat varyings)
+    add_test(NAME present_clearint
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${present_t}/clearintfmt.lisp;${XSPE_SPIRV};${XSPE_VK};${XSPE_PRESENT_VK};${present_t}/clearint.lisp"
+            -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_clearint.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/clearint -DVALIDATE=ON -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_clearint PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # GPU compute decode shaders (src/present/texdec.lisp): execute BC1..BC7, E5B9G9R9 and ASTC on the device
     add_test(NAME present_texdec_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}

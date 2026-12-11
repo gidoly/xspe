@@ -1,0 +1,8 @@
+uint masked (2,2) 0709C809
+uint unmasked (12,2) 0700C800
+sint masked (2,2) 321E14F6
+sint unmasked (12,2) FF1E14FB
+mrt att1 masked (12,2) 4401AA00
+mrt att1 unmasked (2,2) 03010200
+clears 6
+skipped 0

@@ -616,6 +616,25 @@
       t)
      (otherwise nil)))
 
+(defmacro vk-format-numeric-kind (vkformat)
+  "numeric kind of a colour VKFORMAT: 0 float/norm, 1 UINT, 2 SINT"
+  `(case ,vkformat
+     ,@(flet ((kind-group (tag code)
+                (let ((codes (loop for f in *texfmts*
+                                   for fs = (and (tf-host f) (not (tf-codec f)) (tf-words f) (texfmt-fields f))
+                                   when (and fs
+                                             (not (find-if (lambda (fl)
+                                                             (member (symbol-name (first fl)) '("D" "S") :test #'string=))
+                                                           fs))
+                                             (every (lambda (fl)
+                                                      (or (string= (symbol-name (first fl)) "X")
+                                                          (string= (symbol-name (third fl)) tag)))
+                                                    fs))
+                                     collect (tf-code f))))
+                  (when codes `((,codes ,code))))))
+         (nconc (kind-group "UINT" 1) (kind-group "SINT" 2)))
+     (otherwise 0)))
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun vk-format-report (&optional (stream *standard-output*))
     "every guest format's plan per use: host, transform, cost, view swizzle"

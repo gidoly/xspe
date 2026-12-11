@@ -10,6 +10,11 @@
   ;; the masked clear's fragment shaders by the rendering's attachments (2..4; 1 is FS), made at first use
   (cfs (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (5)))
+  ;; integer masked clear shaders (num-kind 1 UINT, 2 SINT): vertex by kind, fragment by (kind - 1) * 4 + att
+  (cvs (make-array 3 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (3)))
+  (cifs (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (8)))
   ;; pass target memo and open-pass serial (ScarletNX#3173 continuation path, [SCARLETNX])
   (pass-serial 0 :type u64)
   (pass-cached 0 :type u1)
