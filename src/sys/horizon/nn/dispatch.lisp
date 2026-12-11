@@ -421,7 +421,7 @@
         *hook-full* 0 *hook-no-original-said* 0 *hook-site* 0 *hook-resumed* 0 *hook-pc-set* 0
         *hook-depth* 0 *hook-on-kcpu* 0 *hook-call-depth* 0)
   (dotimes (i hook-entry-max) (setf (aref *hook-calls* i) 0 (aref *hook-entry-stub* i) 0))
-  (dotimes (i 64) (setf (aref *hook-resume* i) 0))
+  (dotimes (i thread-max) (setf (aref *hook-resume* i) 0))
   (ww32 +hook-base+ (hook-svc-word +hook-trap+))                        ; the resume word
   (ww32 (+ +hook-base+ 4) (hook-svc-word +hook-call-ret+))              ; the guest-callback return sentinel
   (alloc-reset)                                                         ; the allocator's window empty

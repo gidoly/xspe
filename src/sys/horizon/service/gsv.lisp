@@ -1667,13 +1667,16 @@
           (event-clear ev))))
   nil)
 
-(defun gsv-mime-match-p (addr size str)
-  (declare (type (unsigned-byte 64) addr size))
-  (let ((n (length str)))
-    (declare (type (unsigned-byte 32) n))
-    (and (or (= size n) (and (= size (+ n 1)) (= (wr8 (+ addr n)) 0)))
-         (dotimes (i n t)
-           (unless (= (wr8 (+ addr i)) (char-code (char str i))) (return nil))))))
+(defmacro gsv-mime-match-p (addr size str)
+  "check whether guest MIME string at ADDR (SIZE bytes, with optional trailing NUL) matches literal STR"
+  (let ((a (gensym "ADDR"))
+        (s (gensym "SIZE"))
+        (n (length str)))
+    `(let ((,a ,addr) (,s ,size))
+       (declare (type (unsigned-byte 64) ,a ,s))
+       (and (or (= ,s ,n) (and (= ,s ,(1+ n)) (= (wr8 (+ ,a ,n)) 0)))
+            ,@(loop for i below n
+                    collect `(= (wr8 (+ ,a ,i)) ,(char-code (char str i))))))))
 
 (defun gsv-nvideo-mime (addr size)
   "parse codec MIME type at guest ADDR (SIZE bytes) -> NVIDEO-MIME-*"

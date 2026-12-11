@@ -121,9 +121,7 @@
 
 (declaim (type (unsigned-byte 32) *hook-sites* *hook-site* *hook-resumed* *hook-woke* *hook-pc-set*)
          (type (simple-array (unsigned-byte 64) (1024)) *hook-site-addr*)
-         (type (simple-array (unsigned-byte 32) (1024)) *hook-site-entry* *hook-site-tramp*)
-         (type (simple-array (unsigned-byte 32) (64)) *hook-resume*)
-         (type (simple-array (unsigned-byte 64) (512)) *hook-save*))
+         (type (simple-array (unsigned-byte 32) (1024)) *hook-site-entry* *hook-site-tramp*))
 (defparameter *hook-sites* 0)       ; the functions hooked
 (defparameter *hook-site-addr* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *hook-site-entry* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -132,8 +130,17 @@
 (defparameter *hook-resumed* 0)     ; 1: the body runs again after its wait
 (defparameter *hook-woke* 0)        ; then: the result that ended the wait
 (defparameter *hook-pc-set* 0)      ; 1: the body chose where the thread goes on
-(defparameter *hook-resume* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)) ; site + 1, by thread
-(defparameter *hook-save* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))  ; X0-X7, by thread
+
+(defmacro def-hook-thread-tables ()
+  "Per-thread hook resume state sized to SCHED:THREAD-MAX slots (8 saved A64 regs each)."
+  (let ((n (symbol-value 'thread-max))
+        (save (* (symbol-value 'thread-max) 8)))
+    `(progn
+       (declaim (type (simple-array (unsigned-byte 32) (,n)) *hook-resume*)
+                (type (simple-array (unsigned-byte 64) (,save)) *hook-save*))
+       (defparameter *hook-resume* (make-array ,n :element-type '(unsigned-byte 32) :initial-element 0)) ; site + 1, by thread
+       (defparameter *hook-save* (make-array ,save :element-type '(unsigned-byte 64) :initial-element 0))))) ; X0-X7, by thread
+(def-hook-thread-tables)
 
 (declaim (type (unsigned-byte 32) *hook-no-original-said*))
 (defparameter *hook-no-original-said* 0)

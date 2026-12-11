@@ -1,0 +1,10 @@
+*hook-resume* capacity equals thread-max: ok
+*hook-save* capacity equals 8 * thread-max: ok
+slot 64 resume site saved: ok
+slot 64 wait state: ok
+slot 64 x0..x7 saved: ok
+slot 255 resume site saved: ok
+slot 255 wait state: ok
+slot 255 x0..x7 saved: ok
+hook-install clears high *hook-resume* slots: ok
+[exit 0]

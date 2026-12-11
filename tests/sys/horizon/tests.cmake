@@ -234,6 +234,9 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     # of a doubleword, and malloc's pages in the memory map (svcfix.lisp, with the nn hooks' allocator)
     xspe_eval_test(horizon_svc_fixes ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel} ${hz_nn}
         ${hz_t}/svcfix.lisp)
+    # per-thread hook resume state past thread slot 63 (nnhookthr.lisp, src/sys/horizon/nn/hook.lisp)
+    xspe_eval_test(horizon_nn_hook_threads ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel} ${hz_nn}
+        ${hz_t}/nnhookthr.lisp)
     # the nn hooks' memory functions (src/sys/horizon/nn/libc.lisp): nnlibc.s's memcpy and memmove, with
     # ranges that overlap both ways, and memset
     xspe_eval_test(horizon_nnlibc_run ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel} ${hz_nn}
