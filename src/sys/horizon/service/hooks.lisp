@@ -31,6 +31,7 @@
   (stpl-reset)
   (mm-reset)
   (irs-reset)
+  (misc-extra-reset)
   nil)
 
 (defun services-timers (now)

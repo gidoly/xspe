@@ -116,20 +116,41 @@
 (defconstant dev-gpu 5)
 (defconstant dev-other 6)
 (defconstant dev-tsg 7)                 ; the GA10F's /dev/nvhost-tsg-gpu
+;; UNVERIFIED: ScarletNX host1x channels (nvhost-nvdec, nvhost-vic, nvhost-nvjpg, nvhost-nvenc, nvhost-msenc)
+;; and Ounce / Horizon control/profiler paths
+(defconstant dev-nvdec 8)
+(defconstant dev-vic 9)
+(defconstant dev-nvjpg 10)
+(defconstant dev-nvenc 11)
+(defconstant dev-msenc 12)
+(defconstant dev-prof 13)
+(defconstant dev-sched 14)
+(defconstant dev-nvdisp 15)
+(defconstant h1x-syncpts 16)
 (defconstant nv-slots +nv-ctrl-slots+)  ; a ctrl fd's event slots
 (defconstant nv-chev +nv-fd-events+)    ; another fd's events, ids 1 to 3
 
 (declaim (type (simple-array u8 (256)) *nvf-dev* *nvf-subctx*)
          (type (simple-array u32 (256)) *nvf-tsg*)
          (type (simple-array u32 (256)) *nvf-chan*)
+         (type (simple-array u32 (4096)) *nvf-h1x-sp*)
          (type (simple-array u64 (256)) *nvf-user* *nvev-reg* *nvev-armed*)
          (type (simple-array u32 (16384)) *nvev-id* *nvev-thresh*)
+         (type (simple-array u8 (128)) *nv-sess-init*)
+         (type (simple-array u64 (128)) *nv-sess-aruid*)
          (type u64 *nv-short-waits* *nv-parked-waits* *nv-late-waits*))
 (defparameter *nvf-dev* (make-array 256 :element-type 'u8 :initial-element 0))
 (defparameter *nvf-chan* (make-array 256 :element-type 'u32 :initial-element 0))     ; a GPU fd's channel
+(defparameter *nvf-h1x-sp* (make-array 4096 :element-type 'u32 :initial-element 0)) ; host1x channel syncpoints
 (defparameter *nvf-user* (make-array 256 :element-type 'u64 :initial-element 0))
 (defparameter *nvf-tsg* (make-array 256 :element-type 'u32 :initial-element 0))      ; a GPU fd's TSG fd, 0: none
 (defparameter *nvf-subctx* (make-array 256 :element-type 'u8 :initial-element 0))    ; and its subcontext
+(defparameter *nv-sess-init* (make-array 128 :element-type 'u8 :initial-element 0))
+(defparameter *nv-sess-aruid* (make-array 128 :element-type 'u64 :initial-element 0))
+
+(defun dev-h1x-p (dev)
+  (declare (type u8 dev))
+  (and (>= dev dev-nvdec) (<= dev dev-msenc)))
 (defparameter *nvev-id* (make-array 16384 :element-type 'u32 :initial-element 0))
 (defparameter *nvev-thresh* (make-array 16384 :element-type 'u32 :initial-element 0))
 (defparameter *nvev-reg* (make-array 256 :element-type 'u64 :initial-element 0))     ; a ctrl fd's slots registered
@@ -310,6 +331,7 @@
              (when (= r nv-ok) (mx-flush-targets))
              (when (>= n 16) (sd32 12 (maxwell-syncpt-read id)))
              r))
+          ((#x17 #x18) nv-ok)                                               ; MODULE_MUTEX, MODULE_REGRDWR (UNVERIFIED)
           (#x1A (sd32 4 (maxwell-syncpt-max id)) nv-ok)                     ; SYNCPT_READ_MAX
           (#x1B nv-config-var-not-found)                                    ; GET_CONFIG: a production console's
           (#x1C (nvev-disarm fd id) nv-ok)                                  ; EVENT_CLEAR_WAIT
@@ -538,6 +560,97 @@
                   (when (/= (aref *nvf-chan* ch) 0) (nv-tsg-share ch (aref *nvf-chan* ch)))
                   nv-ok))))))))
 
+;;; ---- host1x channels: /dev/nvhost-nvdec, /dev/nvhost-vic, /dev/nvhost-nvjpg (UNVERIFIED) ------------------------
+
+(defun h1x-owns-syncpt-p (fd id)
+  (declare (type u32 fd id))
+  (if (= id 0)
+      nil
+      (let ((base (* fd h1x-syncpts)) (found nil))
+        (declare (type u32 base))
+        (dotimes (i h1x-syncpts found)
+          (when (= (aref *nvf-h1x-sp* (+ base i)) id) (setq found t))))))
+
+(defun h1x-get-syncpt (fd n)
+  (declare (type u32 fd n))
+  (if (< n 8)
+      nv-bad-parameter
+      (let ((idx (d32 0)))
+        (declare (type u32 idx))
+        (if (>= idx h1x-syncpts)
+            nv-bad-parameter
+            (let* ((slot (+ (* fd h1x-syncpts) idx))
+                   (sp (aref *nvf-h1x-sp* slot)))
+              (declare (type u32 slot sp))
+              (when (= sp 0)
+                (setq sp (nv-syncpt-alloc))
+                (setf (aref *nvf-h1x-sp* slot) sp))
+              (if (= sp 0)
+                  nv-insufficient-memory
+                  (progn (sd32 4 sp) nv-ok)))))))
+
+(defun h1x-map-buffer (n)
+  (declare (type u32 n))
+  (if (< n 12)
+      nv-bad-parameter
+      (let ((count (min (d32 0) (floor (- n 12) 8)))
+            (r nv-ok))
+        (declare (type u32 count r))
+        (dotimes (i count)
+          (let* ((at (+ 12 (* 8 i)))
+                 (e (h1x-iova-map (d32 at))))
+            (declare (type u32 at e))
+            (sd32 (+ at 4) *h1x-iova-out*)
+            (when (and (/= e nv-ok) (= r nv-ok)) (setq r e))))
+        r)))
+
+(defun h1x-submit (fd n)
+  "validate host1x submit buffers/syncpoints, advance syncpoints immediately (no decoder yet) and fill fences"
+  (declare (type u32 fd n))
+  (if (< n #x10)
+      nv-bad-parameter
+      (let* ((ncb (d32 0)) (nrel (d32 4)) (ninc (d32 8)) (nfe (d32 12))
+             (o-inc (+ #x10 (* 16 ncb) (* 20 nrel)))
+             (o-fe (+ o-inc (* 20 ninc))))
+        (declare (type u64 ncb nrel ninc nfe o-inc o-fe))
+        (if (> o-fe n)
+            nv-bad-parameter
+            (let ((foreign nil))
+              (dotimes (i ninc)
+                (unless (h1x-owns-syncpt-p fd (d32 (+ o-inc (* 20 i))))
+                  (setq foreign t)))
+              (if foreign
+                  nv-bad-parameter
+                  (progn
+                    (dotimes (i ninc)
+                      (let* ((id (d32 (+ o-inc (* 20 i))))
+                             (cnt (min (d32 (+ o-inc (* 20 i) 4)) 65536)))
+                        (declare (type u32 id cnt))
+                        (dotimes (_ cnt) (maxwell-syncpt-incr id))
+                        (when (and (< i nfe) (<= (+ o-fe (* 4 (+ i 1))) n))
+                          (sd32 (+ o-fe (* 4 i)) (maxwell-syncpt-read id)))))
+                    (when (> ninc 0) (nv-events-check) (nv-gpu-kick))
+                    nv-ok)))))))
+
+(defun ioctl-host1x (fd cmd n)
+  (declare (type u32 fd cmd n))
+  (let ((grp (nv-ioctl-group cmd))
+        (nr (nv-ioctl-cmd cmd)))
+    (declare (type u32 grp nr))
+    (cond
+      ((and (= grp #x48) (= nr 1)) nv-ok)                             ; SET_NVMAP_FD
+      ((= grp 0)
+       (case nr
+         (1 (h1x-submit fd n))                                          ; SUBMIT
+         (2 (h1x-get-syncpt fd n))                                      ; GET_SYNCPOINT
+         (3 (if (< n 8) nv-bad-parameter (progn (sd32 4 0) nv-ok)))     ; GET_WAITBASE
+         (7 nv-ok)                                                      ; SET_SUBMIT_TIMEOUT
+         (9 (h1x-map-buffer n))                                         ; MAP_BUFFER
+         (#xA nv-ok)                                                    ; UNMAP_BUFFER
+         (#x23 (when (>= n 8) (sd32 0 614400000) (sd32 4 0)) nv-ok)     ; GET_CLK_RATE
+         (otherwise (nv-unknown-ioctl cmd))))
+      (t (nv-unknown-ioctl cmd)))))
+
 ;;; ---- the fds and the commands ----------------------------------------------------------------------------------
 
 (defun nv-path-byte (path size i)
@@ -559,6 +672,14 @@
         ((nv-path-is path size "/dev/nvhost-ctrl-gpu") dev-ctrlgpu)
         ((nv-path-is path size "/dev/nvhost-gpu") dev-gpu)
         ((and (mx-model-has :tsg) (nv-path-is path size "/dev/nvhost-tsg-gpu")) dev-tsg)
+        ((nv-path-is path size "/dev/nvhost-nvdec") dev-nvdec)
+        ((nv-path-is path size "/dev/nvhost-vic") dev-vic)
+        ((nv-path-is path size "/dev/nvhost-nvjpg") dev-nvjpg)
+        ((nv-path-is path size "/dev/nvhost-nvenc") dev-nvenc)
+        ((nv-path-is path size "/dev/nvhost-msenc") dev-msenc)
+        ((nv-path-is path size "/dev/nvhost-prof-gpu") dev-prof)
+        ((nv-path-is path size "/dev/nvhost-sched-gpu") dev-sched)
+        ((nv-path-is path size "/dev/nvdisp-ctrl") dev-nvdisp)
         (t dev-other)))
 
 (defun nv-close (fd)
@@ -571,6 +692,15 @@
       (declare (type u32 sp) (type u64 gva))
       (when (/= gva 0) (va-free gva va-unit))
       (maxwell-channel-close sp)))
+  (when (dev-h1x-p (aref *nvf-dev* fd))
+    (let ((base (* fd h1x-syncpts)))
+      (declare (type u32 base))
+      (dotimes (i h1x-syncpts)
+        (let ((sp (aref *nvf-h1x-sp* (+ base i))))
+          (declare (type u32 sp))
+          (when (/= sp 0)
+            (nv-syncpt-free sp)
+            (setf (aref *nvf-h1x-sp* (+ base i)) 0))))))
   (when (= (aref *nvf-dev* fd) dev-tsg)                ; its channels leave it
     (dotimes (c nv-fds) (when (= (aref *nvf-tsg* c) fd) (setf (aref *nvf-tsg* c) 0 (aref *nvf-subctx* c) 0))))
   (dotimes (k nv-chev) (event-clear (nvfd-event fd k)))
@@ -590,7 +720,7 @@
              (n (nv-ioctl-length cmd)) (r nv-ok))
         (declare (type u8 dev) (type u64 nin nout) (type u32 n r))
         (when (= n 0) (setq n (min (max in-size out-size) nv-scratch)))
-        (when (or (= dev dev-as) (= dev dev-gpu)) (setq n (min (max n in-size) nv-scratch)))
+        (when (or (= dev dev-as) (= dev dev-gpu) (dev-h1x-p dev)) (setq n (min (max n in-size) nv-scratch)))
         ;; the scratch zeroed as far as a handler reads or writes it (ScarletNX zeroes the whole of it)
         (dotimes (i (min (max n nout #x200) nv-scratch)) (setf (aref *nv-d* i) 0))
         (when (/= in 0) (dotimes (i nin) (setf (aref *nv-d* i) (wr8 (+ in i)))))
@@ -602,6 +732,8 @@
                       ((= dev dev-gpu)
                        (ioctl-gpu fd cmd n (if (= extra-out 0) extra 0) (if (= extra-out 0) extra-size 0)))
                       ((= dev dev-tsg) (mx-model-case (:ga10f (ioctl-tsg fd cmd)) (t nv-ok)))
+                      ((dev-h1x-p dev) (ioctl-host1x fd cmd n))
+                      ((or (= dev dev-prof) (= dev dev-sched) (= dev dev-nvdisp)) nv-ok)
                       (t (nv-unknown-ioctl cmd))))
         ;; a parked request writes nothing: it comes again
         (when (and (/= out 0) (= *k-parked* 0)) (dotimes (i nout) (ww8 (+ out i) (aref *nv-d* i))))
@@ -638,11 +770,14 @@
       (setq error nv-invalid-state))
   rc-ok)
 
+;; UNVERIFIED: INvDrvServices session initialization, shared memory, status and aruid management
 (defipc-command "nns::nvdrv::INvDrvServices" 3 "Initialize"
   :args ((transfer-memory-size u32))
   :handles ((process copy) (transfer-memory copy))
   :outs ((error u32))
-  :stub t)
+  (when (< self obj-max) (setf (aref *nv-sess-init* self) 1))
+  (setq error nv-ok)
+  rc-ok)
 
 ;; a ctrl fd's ids name its event slots, another device's ids 1 to 3 its own events
 (defipc-command "nns::nvdrv::INvDrvServices" 4 "QueryEvent"
@@ -664,30 +799,42 @@
   :args ((fd u32) (nvmap-handle u32))
   :handles ((transfer-memory copy))
   :outs ((error u32))
-  :stub t)
+  (setq error (if (and (< fd nv-fds) (/= (aref *nvf-dev* fd) dev-none)) nv-ok nv-invalid-state))
+  rc-ok)
 
 (defipc-command "nns::nvdrv::INvDrvServices" 6 "GetStatus"
   :outs ((status "nns::nvdrv::NvDrvStatus") (error u32))
-  :stub t)
+  (dotimes (i 8) (out-put (+ status (* i 4)) 4 0))
+  (out-put status 4 #x04000000)
+  (out-put (+ status 4) 4 #x04000000)
+  (out-put (+ status 8) 4 #x00100000)
+  (out-put (+ status 12) 4 #x00100000)
+  (setq error nv-ok)
+  rc-ok)
 
 (defipc-command "nns::nvdrv::INvDrvServices" 7 "SetAruidWithoutCheck"
   :args ((aruid "nn::applet::AppletResourceUserId"))
   :outs ((error u32))
-  :stub t)
+  (when (< self obj-max) (setf (aref *nv-sess-aruid* self) aruid))
+  (setq error nv-ok)
+  rc-ok)
 
 (defipc-command "nns::nvdrv::INvDrvServices" 8 "SetAruid"
   :args ((aruid aruid))
   :outs ((error u32))
-  :stub t)
+  (when (< self obj-max) (setf (aref *nv-sess-aruid* self) aruid))
+  (setq error nv-ok)
+  rc-ok)
 
 (defipc-command "nns::nvdrv::INvDrvServices" 9 "DumpStatus"
-  :stub t)
+  rc-ok)
 
 (defipc-command "nns::nvdrv::INvDrvServices" 10 "InitializeDevtools"
   :args ((size u32))
   :handles ((transfer-memory copy))
   :outs ((error u32))
-  :stub t)
+  (setq error nv-ok)
+  rc-ok)
 
 (defipc-command "nns::nvdrv::INvDrvServices" 11 "Ioctl2"
   :args ((fd u32) (request u32))
@@ -703,12 +850,14 @@
 
 (defipc-command "nns::nvdrv::INvDrvServices" 13 "SetGraphicsFirmwareMemoryMarginEnabled"
   :args ((enabled u64))
-  :stub t)
+  rc-ok)
 
 (defun nvdrv-reset ()
   (dotimes (fd nv-fds)
     (setf (aref *nvf-dev* fd) dev-none (aref *nvf-chan* fd) 0 (aref *nvev-reg* fd) 0 (aref *nvev-armed* fd) 0
           (aref *nvf-tsg* fd) 0 (aref *nvf-subctx* fd) 0))
+  (dotimes (i 4096) (setf (aref *nvf-h1x-sp* i) 0))
+  (dotimes (i obj-max) (setf (aref *nv-sess-init* i) 0 (aref *nv-sess-aruid* i) 0))
   (setq *nv-said* 0 *nv-short-waits* 0 *nv-parked-waits* 0 *nv-late-waits* 0
         *nv-gpu-kick* 0 *nv-gpu-look* 0 *nv-gpu-turns* 0)
   (maxwell-reset)

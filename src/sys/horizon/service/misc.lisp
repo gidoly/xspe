@@ -106,10 +106,24 @@
 (defconstant rc-olsc-null-argument #xC8B3)         ; 179-100 NullArgument
 (defconstant rc-olsc-not-initialized #xCAB3)       ; 179-101 NotInitialized
 (defconstant rc-account-membership-required #x27F27C) ; 124-5113 MembershipRequired
+(defconstant rc-capsrv-album-out-of-range #x10CE)    ; 206-8 AlbumOutOfRange (UNVERIFIED)
 (defconstant nfc-finalized 6)                      ; nn::nfp::DeviceState of a device that is not there
 (defconstant pctl-play-timer-not-configured 7)
 (defconstant bcat-progress-done 9)                 ; nn::bcat::DeliveryCacheProgressStatus::Done
 (defconstant psm-charger-regular 1)                ; nn::psm::ChargerType::RegularCharger
+(defconstant +caps-rgba-bytes+ (* 1280 720 4))     ; 1280x720 RGBA screenshot size (UNVERIFIED)
+
+(defun misc-zero-buf (addr size)
+  "zero guest buffer [ADDR, ADDR + SIZE) when ADDR is non-zero"
+  (declare (type (unsigned-byte 64) addr size))
+  (when (/= addr 0) (dotimes (i size) (ww8 (+ addr i) 0)))
+  nil)
+
+(defun misc-zero-raw (off n)
+  "write N zero bytes at raw reply offset OFF"
+  (declare (type (unsigned-byte 32) off n))
+  (dotimes (i n) (out-put (+ off i) 1 0))
+  nil)
 
 ;; an object of IFACE out into VAR -> the result
 (defmacro misc-give (var iface)
@@ -400,11 +414,13 @@
   :out-handles ((event copy))
   (misc-event event))
 
+;; UNVERIFIED: offline AOC / EC stubs returning consistent no-DLC / not-mounted / ok answers
 (defipc-command "nn::aocsrv::detail::IAddOnContentManager" 9 "GetAddOnContentLostErrorCode"
   :args ((pid pid))
   :buffers ((indices #x5 (bytes 4)))
   :outs ((error-code (bytes 8 4)))
-  :stub t)
+  (misc-zero-raw error-code 8)
+  rc-ok)
 
 (defipc-command "nn::aocsrv::detail::IAddOnContentManager" 10 "GetAddOnContentListChangedEventWithProcessId"
   :args ((pid pid))
@@ -413,20 +429,21 @@
 
 (defipc-command "nn::aocsrv::detail::IAddOnContentManager" 11 "NotifyMountAddOnContent"
   :args ((data-id "nn::ncm::DataId") (pid pid))
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::aocsrv::detail::IAddOnContentManager" 12 "NotifyUnmountAddOnContent"
   :args ((data-id "nn::ncm::DataId") (pid pid))
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::aocsrv::detail::IAddOnContentManager" 13 "IsAddOnContentMountedForDebug"
   :args ((data-id "nn::ncm::DataId") (pid pid))
   :outs ((mounted b8))
-  :stub t)
+  (setq mounted 0)
+  rc-ok)
 
 (defipc-command "nn::aocsrv::detail::IAddOnContentManager" 50 "CheckAddOnContentMountStatus"
   :args ((pid pid))
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::aocsrv::detail::IAddOnContentManager" 100 "CreateEcPurchasedEventManager"
   :out-objects ((manager "nn::ec::IPurchaseEventManager"))
@@ -444,17 +461,17 @@
 (defipc-command "nn::aocsrv::detail::IAddOnContentManager" 200 "SetRequiredAddOnContentsOnContentsAvailabilityTransition"
   :args ((pid pid))
   :buffers ((indices #x5 (bytes 4)))
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::ec::IPurchaseEventManager" 0 "SetDefaultDeliveryTarget"
   :args ((pid pid))
   :buffers ((indices #x5 (bytes 4)))
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::ec::IPurchaseEventManager" 1 "SetDeliveryTarget"
   :args ((unknown u64))
   :buffers ((indices #x5 (bytes 4)))
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::ec::IPurchaseEventManager" 2 "GetPurchasedEventReadableHandle"
   :out-handles ((event copy))
@@ -496,34 +513,92 @@
   :out-objects ((service "nn::pctl::detail::ipc::IParentalControlService"))
   (misc-give service "nn::pctl::detail::ipc::IParentalControlService"))
 
+;; UNVERIFIED: unrestricted parental controls answers matching ScarletNX pctl
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1 "Initialize"
-  :stub t)
+  (setf (aref *obj-data* self) 1)
+  rc-ok)
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1001 "CheckFreeCommunicationPermission"
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1002 "ConfirmLaunchApplicationPermission"
   :args ((application-id "nn::ncm::ApplicationId") (nacp-flag b8))
   :buffers ((restriction-bitset #x9))
-  :stub t)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1003 "ConfirmResumeApplicationPermission"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x9))
+  rc-ok)
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1004 "ConfirmSnsPostPermission"
-  :stub t)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1006 "IsRestrictionTemporaryUnlocked"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 0)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1010 "IsRestrictedSystemSettingsEntered"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 0)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1012 "GetRestrictedFeatures"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1013 "ConfirmStereoVisionPermission"
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1014 "ConfirmPlayableApplicationVideoOld"
+  :buffers ((buf0 #x9))
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1015 "ConfirmPlayableApplicationVideo"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x9))
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1016 "ConfirmShowNewsPermission"
+  :buffers ((buf0 #x9))
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1017 "EndFreeCommunication"
+  rc-ok)
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1018 "IsFreeCommunicationAvailable"
-  :stub t)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1019 "ConfirmLaunchApplicationPermission_1019"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x9))
+  rc-ok)
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1031 "IsRestrictionEnabled"
   :outs ((enabled b8))
-  :stub t)
+  (setq enabled 0)
+  rc-ok)
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1032 "GetSafetyLevel"
   :outs ((safety-level i32))
-  :stub t)
+  (setq safety-level 0)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1033 "SetSafetyLevel"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1035 "GetCurrentSettings"
+  :outs ((out-raw (bytes #x3 1)))
+  (misc-zero-raw out-raw 3)
+  rc-ok)
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1039 "GetFreeCommunicationApplicationListCount"
   :outs ((count i32))
-  :stub t)
+  (setq count 0)
+  rc-ok)
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1065 "IsStereoVisionPermitted"
   :outs ((permitted b8))
@@ -531,7 +606,8 @@
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1403 "IsPairingActive"
   :outs ((active b8))
-  :stub t)
+  (setq active 0)
+  rc-ok)
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1432 "GetSynchronizationEvent"
   :out-handles ((event copy))
@@ -539,7 +615,8 @@
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1453 "IsPlayTimerEnabled"
   :outs ((enabled b8))
-  :stub t)
+  (setq enabled 0)
+  rc-ok)
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1457 "GetPlayTimerEventToRequestSuspension"
   :out-handles ((event copy))
@@ -682,24 +759,25 @@
         (progn (setq event (event-new-handle (- ev 1)))
                (if (= event 0) rc-out-of-handles rc-ok)))))
 
+(defipc-command "nn::friends::detail::ipc::IFriendService" 1 "Cancel"
+  (friend-done self)
+  rc-ok)
+
 (defipc-command "nn::friends::detail::ipc::IFriendService" 10100 "GetFriendListIds"
   :args ((offset i32) (uid "nn::account::Uid") (filter "nn::friends::detail::ipc::SizedFriendFilter") (pid pid))
   :buffers ((ids #xA (bytes 8)))
   :outs ((count i32))
-  :stub t
   (setq count 0) (friend-done self) rc-ok)
 
 (defipc-command "nn::friends::detail::ipc::IFriendService" 10101 "GetFriendList"
   :args ((offset i32) (uid "nn::account::Uid") (filter "nn::friends::detail::ipc::SizedFriendFilter") (pid pid))
   :buffers ((friends #x6 (bytes #x200)))
   :outs ((count i32))
-  :stub t
   (setq count 0) (friend-done self) rc-ok)
 
 (defipc-command "nn::friends::detail::ipc::IFriendService" 10102 "UpdateFriendInfo"
   :args ((uid "nn::account::Uid") (pid pid))
   :buffers ((ids #x9 (bytes 8)) (friends #x6 (bytes #x200)))
-  :stub t
   (friend-done self) rc-ok)
 
 (defipc-command "nn::friends::detail::ipc::IFriendService" 10120 "CheckFriendListAvailability"
@@ -707,27 +785,48 @@
   :outs ((available b8))
   (setq available 1) (friend-done self) rc-ok)
 
+(defipc-command "nn::friends::detail::ipc::IFriendService" 10121 "EnsureFriendListAvailable"
+  :args ((in-raw (bytes #x10 8)))
+  (friend-done self)
+  rc-ok)
+
 (defipc-command "nn::friends::detail::ipc::IFriendService" 10400 "GetBlockedUserListIds"
   :args ((offset i32) (uid "nn::account::Uid"))
   :buffers ((ids #xA (bytes 8)))
   :outs ((count i32))
-  :stub t
   (setq count 0) (friend-done self) rc-ok)
+
+(defipc-command "nn::friends::detail::ipc::IFriendService" 10420 "CheckBlockedUserListAvailability"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 1)
+  (friend-done self)
+  rc-ok)
+
+(defipc-command "nn::friends::detail::ipc::IFriendService" 10421 "EnsureBlockedUserListAvailable"
+  :args ((in-raw (bytes #x10 8)))
+  (friend-done self)
+  rc-ok)
 
 (defipc-command "nn::friends::detail::ipc::IFriendService" 10600 "DeclareOpenOnlinePlaySession"
   :args ((uid "nn::account::Uid"))
-  :stub t
   (friend-done self) rc-ok)
 
 (defipc-command "nn::friends::detail::ipc::IFriendService" 10601 "DeclareCloseOnlinePlaySession"
   :args ((uid "nn::account::Uid"))
-  :stub t
   (friend-done self) rc-ok)
 
 (defipc-command "nn::friends::detail::ipc::IFriendService" 10700 "GetPlayHistoryRegistrationKey"
   :args ((include-local b8) (uid "nn::account::Uid"))
   :buffers ((key #x1A (bytes #x40)))
-  (dotimes (i key-size) (ww8 (+ key i) 0))
+  (misc-zero-buf key key-size)
+  (friend-done self)
+  rc-ok)
+
+(defipc-command "nn::friends::detail::ipc::IFriendService" 10701 "GetPlayHistoryRegistrationKeyWithNetworkServiceAccountId"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x1A))
+  (misc-zero-buf buf0 buf0-size)
   (friend-done self)
   rc-ok)
 
@@ -803,10 +902,13 @@
   :out-objects ((directory "nn::bcat::detail::ipc::IDeliveryCacheDirectoryService"))
   (misc-give directory "nn::bcat::detail::ipc::IDeliveryCacheDirectoryService"))
 
+;; UNVERIFIED: empty delivery cache enumerations and not-found file reads
 (defipc-command "nn::bcat::detail::ipc::IDeliveryCacheStorageService" 10 "EnumerateDeliveryCacheDirectory"
   :buffers ((directories #x6 (bytes #x20)))
   :outs ((count i32))
-  :stub t)
+  (misc-zero-buf directories directories-size)
+  (setq count 0)
+  rc-ok)
 
 (defipc-command "nn::bcat::detail::ipc::IDeliveryCacheFileService" 0 "Open"
   :args ((directory-name "nn::bcat::DirectoryName") (file-name "nn::bcat::FileName"))
@@ -816,15 +918,18 @@
   :args ((offset i64))
   :buffers ((data #x6))
   :outs ((size u64))
-  :stub t)
+  (setq size 0)
+  rc-bcat-not-found)
 
 (defipc-command "nn::bcat::detail::ipc::IDeliveryCacheFileService" 2 "GetSize"
   :outs ((size i64))
-  :stub t)
+  (setq size 0)
+  rc-bcat-not-found)
 
 (defipc-command "nn::bcat::detail::ipc::IDeliveryCacheFileService" 3 "GetDigest"
   :outs ((digest "nn::bcat::Digest"))
-  :stub t)
+  (misc-zero-raw digest 16)
+  rc-bcat-not-found)
 
 (defipc-command "nn::bcat::detail::ipc::INotifierService" 0 "GetEvent"
   :out-handles ((event copy))
@@ -935,8 +1040,9 @@
   :buffers ((event-id #x9) (report #x5))
   (prepo-save-report))
 
+;; UNVERIFIED: prepo offline transmission, SendReport (22.0.0+) and storage usage queries
 (defipc-command "nn::prepo::detail::ipc::IPrepoService" 10200 "RequestImmediateTransmission"
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::prepo::detail::ipc::IPrepoService" 10300 "GetTransmissionStatus"
   :outs ((status i32))
@@ -953,6 +1059,15 @@
   :out-objects ((context "nn::prepo::detail::ipc::IAsyncContext"))
   (prepo-save-report)
   (misc-give context "nn::prepo::detail::ipc::IAsyncContext"))
+
+(defipc-command "nn::prepo::detail::ipc::IPrepoService" 10501 "SendReport"
+  :args ((pid pid) (in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x9))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::prepo::detail::ipc::IAsyncContext"))
+  :unsorted t
+  (prepo-save-report)
+  (misc-give out-obj0 "nn::prepo::detail::ipc::IAsyncContext"))
 
 (defipc-command "nn::prepo::detail::ipc::IPrepoService" 20100 "SaveSystemReportOld"
   :args ((application-id "nn::ApplicationId"))
@@ -982,7 +1097,12 @@
   (setq *prepo-report-count* 0) rc-ok)
 
 (defipc-command "nn::prepo::detail::ipc::IPrepoService" 30200 "ClearStatistics"
-  :stub t)
+  rc-ok)
+
+(defipc-command "nn::prepo::detail::ipc::IPrepoService" 30300 "GetStorageUsage"
+  :outs ((out-raw (bytes #x10 8)))
+  (misc-zero-raw out-raw 16)
+  rc-ok)
 
 (defipc-command "nn::prepo::detail::ipc::IPrepoService" 40100 "IsUserAgreementCheckEnabled"
   :outs ((enabled b8))
@@ -994,17 +1114,18 @@
 
 (defipc-command "nn::prepo::detail::ipc::IPrepoService" 90100 "GetStorageUsageOld"
   :outs ((system-used u64) (application-used u64))
-  :stub t)
+  (setq system-used 0 application-used 0)
+  rc-ok)
 
 (defipc-command "nn::prepo::detail::ipc::IAsyncContext" 0 "GetSystemEvent"
   :out-handles ((event copy))
   (misc-event event 1))
 
 (defipc-command "nn::prepo::detail::ipc::IAsyncContext" 1 "Cancel"
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::prepo::detail::ipc::IAsyncContext" 2 "GetResult"
-  :stub t)
+  rc-ok)
 
 ;;; ---- chat: offline user shim ---------------------------------------------------------------------
 
@@ -1115,16 +1236,35 @@
   (setq charger-type psm-charger-regular)
   rc-ok)
 
+;; UNVERIFIED: full regular-charger power/battery defaults
 (defipc-command "nn::psm::IPsmServer" 4 "IsBatteryChargingEnabled"
   :outs ((enabled b8))
-  :stub t)
+  (setq enabled 1)
+  rc-ok)
 
 (defipc-command "nn::psm::IPsmServer" 5 "AcquireControllerPowerSupply"
-  :stub t)
+  rc-ok)
+
+(defipc-command "nn::psm::IPsmServer" 6 "ReleaseControllerPowerSupply"
+  rc-ok)
 
 (defipc-command "nn::psm::IPsmServer" 7 "OpenSession"
   :out-objects ((session "nn::psm::IPsmSession"))
   (misc-give session "nn::psm::IPsmSession"))
+
+(defipc-command "nn::psm::IPsmServer" 12 "GetBatteryVoltageState"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0)
+  rc-ok)
+
+(defipc-command "nn::psm::IPsmServer" 14 "IsEnoughPowerSupplied"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 1)
+  rc-ok)
+
+(defipc-command "nn::psm::IPsmServer" 16 "GetBatteryChargeInfoEvent"
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0))
 
 (defipc-command "nn::psm::IPsmSession" 0 "BindStateChangeEvent"
   :out-handles ((event copy))
@@ -1252,7 +1392,8 @@
 (defipc-command "nn::nim::detail::IShopServiceAccessServerInterface" 4 "IsLargeResourceAvailable"
   :args ((pid pid))
   :outs ((available b8))
-  :stub t)
+  (setq available 0)
+  rc-ok)
 
 (defipc-command "nn::nim::detail::IShopServiceAccessServerInterface" 5 "CreateServerInterface2"
   :args ((pid pid) (size u64))
@@ -1280,7 +1421,7 @@
 
 (defipc-command "nn::irsensor::IIrSensorServer" 303 "DeactivateIrsensor"
   :args ((aruid aruid))
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::irsensor::IIrSensorServer" 304 "GetIrsensorSharedMemoryHandle"
   :args ((aruid aruid))
@@ -1290,7 +1431,8 @@
 (defipc-command "nn::irsensor::IIrSensorServer" 311 "GetNpadIrCameraHandle"
   :args ((npad-id u32))
   :outs ((handle "nn::irsensor::IrCameraHandle"))
-  :stub t)
+  (out-put handle 4 npad-id)
+  rc-ok)
 
 ;;; ---- btm:u: core and BLE events ------------------------------------------------------------------
 
@@ -1382,44 +1524,511 @@
 
 ;;; the commands with no body here
 
+;;; ---- capsrv, fatalsrv and bcat directory completions + promoted Horizon stubs (UNVERIFIED) -------------
+
+(defun caps-save-entry (image-size entry)
+  "validate screenshot RGBA size and populate synthetic ApplicationAlbumEntry metadata (no host JPEG write)"
+  (declare (type (unsigned-byte 64) image-size) (type (unsigned-byte 32) entry))
+  (if (< image-size +caps-rgba-bytes+)
+      rc-capsrv-album-out-of-range
+      (progn
+        (misc-zero-raw entry #x20)
+        (out-put entry 8 #x1000)
+        (out-put (+ entry 8) 8 *npdm-title*)
+        (out-put (+ entry 16) 8 (time-wall-seconds))
+        (out-put (+ entry 24) 4 1)
+        rc-ok)))
+
 (defipc-command "nn::capsrv::sf::IScreenShotApplicationService" 32 "SetShimLibraryVersion"
   :args ((version u64) (aruid aruid))
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::capsrv::sf::IScreenShotApplicationService" 203 "SaveScreenShotEx0"
   :args ((attribute "nn::capsrv::ScreenShotAttribute") (report-option u32) (aruid aruid))
   :buffers ((image #x45))
-  :outs ((entry "nn::capsrv::ApplicationAlbumEntry")))
+  :outs ((entry "nn::capsrv::ApplicationAlbumEntry"))
+  (caps-save-entry image-size entry))
 
 (defipc-command "nn::capsrv::sf::IScreenShotApplicationService" 205 "SaveScreenShotEx1"
   :args ((attribute "nn::capsrv::ScreenShotAttribute") (report-option u32) (aruid aruid))
   :buffers ((data #x15 (bytes #x404)) (image #x45))
-  :outs ((entry "nn::capsrv::ApplicationAlbumEntry")))
+  :outs ((entry "nn::capsrv::ApplicationAlbumEntry"))
+  (caps-save-entry image-size entry))
 
 (defipc-command "nn::capsrv::sf::IScreenShotApplicationService" 210 "SaveScreenShotEx2"
   :args ((attribute "nn::capsrv::ScreenShotAttribute") (report-option u32) (applet-resource-user-id u64))
   :buffers ((users #x15 (bytes #x88)) (image #x45))
-  :outs ((entry "nn::capsrv::ApplicationAlbumEntry")))
+  :outs ((entry "nn::capsrv::ApplicationAlbumEntry"))
+  (caps-save-entry image-size entry))
+
+(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 32 "SetShimLibraryVersion"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :unsorted t
+  rc-ok)
+
+(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 102 "GetAlbumFileList0AafeAruidDeprecated"
+  :args ((pid pid) (in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  :unsorted t
+  (misc-zero-buf buf0 buf0-size)
+  (out-put out-raw 8 0)
+  rc-ok)
+
+(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 145 "GetAlbumFileList5AaeAruid"
+  :args ((pid pid) (in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  :unsorted t
+  (misc-zero-buf buf0 buf0-size)
+  (out-put out-raw 8 0)
+  rc-ok)
+
+(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 146 "GetAlbumFileList6AaeUidAruid"
+  :args ((pid pid) (in-raw (bytes #x28 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  :unsorted t
+  (misc-zero-buf buf0 buf0-size)
+  (out-put out-raw 8 0)
+  rc-ok)
+
+(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 147 "GetAllAlbumFileList5AaeAruid"
+  :args ((pid pid) (in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  :unsorted t
+  (misc-zero-buf buf0 buf0-size)
+  (out-put out-raw 8 0)
+  rc-ok)
+
+(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 60002 "OpenAccessorSessionForApplication"
+  :args ((pid pid) (in-raw (bytes #x30 8)))
+  :out-objects ((out-obj0 "nn::capsrv::sf::IAlbumAccessorApplicationSession"))
+  :unsorted t
+  (misc-give out-obj0 "nn::capsrv::sf::IAlbumAccessorApplicationSession"))
+
+(defun fatal-log (result policy)
+  "format and log a Horizon fatal result as 2000+module-desc"
+  (declare (type (unsigned-byte 32) result policy))
+  (ipc-say 0 "fatal: error " (udec (+ 2000 (logand result #x1FF))) "-"
+           (udec (logand (ash result -9) #x1FFF))
+           " (result 0x" (hex result 8) ", policy " (udec policy) ")")
+  nil)
 
 (defipc-command "nn::fatalsrv::IService" 0 "ThrowFatal"
-  :args ((result u32) (pid pid)))
+  :args ((result u32) (pid pid))
+  (fatal-log result 0)
+  rc-ok)
 
 (defipc-command "nn::fatalsrv::IService" 1 "ThrowFatalWithPolicy"
-  :args ((result u32) (policy u32) (pid pid)))
+  :args ((result u32) (policy u32) (pid pid))
+  (fatal-log result policy)
+  rc-ok)
 
 (defipc-command "nn::fatalsrv::IService" 2 "ThrowFatalWithCpuContext"
   :args ((result u32) (policy u32) (pid pid))
-  :buffers ((context #x15 (bytes #x248))))
+  :buffers ((context #x15 (bytes #x248)))
+  (fatal-log result policy)
+  (when (and (/= context 0) (>= context-size #x108))
+    (ipc-say 0 "fatal: fp=0x" (hex (wr64 (+ context #xE8)) 16)
+             " lr=0x" (hex (wr64 (+ context #xF0)) 16)
+             " sp=0x" (hex (wr64 (+ context #xF8)) 16)
+             " pc=0x" (hex (wr64 (+ context #x100)) 16)))
+  rc-ok)
 
 (defipc-command "nn::bcat::detail::ipc::IDeliveryCacheDirectoryService" 0 "Open"
   :args ((directory-name "nn::bcat::DirectoryName"))
-  :stub t)
+  rc-bcat-not-found)
 
 (defipc-command "nn::bcat::detail::ipc::IDeliveryCacheDirectoryService" 1 "Read"
   :buffers ((entries #x6 (bytes #x38)))
   :outs ((count i32))
-  :stub t)
+  (misc-zero-buf entries entries-size)
+  (setq count 0)
+  rc-ok)
 
 (defipc-command "nn::bcat::detail::ipc::IDeliveryCacheDirectoryService" 2 "GetCount"
   :outs ((count i32))
-  :stub t)
+  (setq count 0)
+  rc-ok)
+
+;;; ---- erpt, pdm, pm, lr, ncm (UNVERIFIED) ---------------------------------------------------------
+
+(defipc-command "nn::erpt::sf::IContext" 0 "SubmitContext"
+  :buffers ((buf0 #x5) (buf1 #x5))
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 1 "CreateReportV0"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5) (buf1 #x5) (buf2 #x5))
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 2 "SetInitialLaunchSettingsCompletionTime"
+  :args ((in-raw (bytes #x20 8)))
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 3 "ClearInitialLaunchSettingsCompletionTime"
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 5 "CreateReportWithAdditionalContext"
+  :args ((in-raw (bytes #xC 4)))
+  :buffers ((buf0 #x5) (buf1 #x5) (buf2 #x5) (buf3 #x5) (buf4 #x5) (buf5 #x5))
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 6 "SubmitMultipleContext"
+  :buffers ((buf0 #x5) (buf1 #x5) (buf2 #x5))
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 7 "RegisterRunningApplicationInfo"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 8 "UnregisterRunningApplicationInfo"
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 9 "SubmitAttachment"
+  :buffers ((buf0 #x5) (buf1 #x5))
+  :outs ((out-raw (bytes #x14 4)))
+  (misc-zero-raw out-raw 20)
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 11 "CreateReportV1"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5) (buf1 #x5) (buf2 #x5))
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 12 "CreateReport"
+  :args ((in-raw (bytes #xC 4)))
+  :buffers ((buf0 #x5) (buf1 #x5) (buf2 #x5))
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::ISession" 0 "OpenReport"
+  :out-objects ((out-obj0 "nn::erpt::sf::IReport"))
+  (misc-give out-obj0 "nn::erpt::sf::IReport"))
+
+(defipc-command "nn::erpt::sf::ISession" 1 "OpenManager"
+  :out-objects ((out-obj0 "nn::erpt::sf::IManager"))
+  (misc-give out-obj0 "nn::erpt::sf::IManager"))
+
+(defipc-command "nn::erpt::sf::ISession" 2 "OpenAttachment"
+  :out-objects ((out-obj0 "nn::erpt::sf::IAttachment"))
+  (misc-give out-obj0 "nn::erpt::sf::IAttachment"))
+
+(defipc-command "nn::erpt::sf::IManager" 0 "GetReportList"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x6))
+  (misc-zero-buf buf0 buf0-size)
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IManager" 1 "GetEvent"
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0))
+
+(defipc-command "nn::pdm::detail::IQueryService" 0 "QueryAppletEvent"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (misc-zero-buf buf0 buf0-size)
+  (out-put out-raw 4 0)
+  rc-ok)
+
+(defipc-command "nn::pdm::detail::IQueryService" 4 "QueryPlayStatisticsByApplicationId"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x48 8)))
+  (misc-zero-raw out-raw #x48)
+  rc-ok)
+
+(defipc-command "nn::pdm::detail::IQueryService" 5 "QueryPlayStatisticsByApplicationIdAndUserAccountId"
+  :args ((in-raw (bytes #x20 8)))
+  :outs ((out-raw (bytes #x48 8)))
+  (misc-zero-raw out-raw #x48)
+  rc-ok)
+
+(defipc-command "nn::pdm::detail::IQueryService" 8 "QueryPlayEvent"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (misc-zero-buf buf0 buf0-size)
+  (out-put out-raw 4 0)
+  rc-ok)
+
+(defipc-command "nn::pm::detail::IBootModeInterface" 0 "GetBootMode"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0)
+  rc-ok)
+
+(defipc-command "nn::pm::detail::IInformationInterface" 0 "GetProgramId"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 *npdm-title*)
+  rc-ok)
+
+(defipc-command "nn::lr::ILocationResolverManager" 0 "OpenLocationResolver"
+  :args ((in-raw (bytes #x1 1)))
+  :out-objects ((out-obj0 "nn::lr::ILocationResolver"))
+  (misc-give out-obj0 "nn::lr::ILocationResolver"))
+
+(defipc-command "nn::lr::ILocationResolverManager" 1 "OpenRegisteredLocationResolver"
+  :out-objects ((out-obj0 "nn::lr::IRegisteredLocationResolver"))
+  (misc-give out-obj0 "nn::lr::IRegisteredLocationResolver"))
+
+(defipc-command "nn::lr::ILocationResolverManager" 3 "OpenAddOnContentLocationResolver"
+  :out-objects ((out-obj0 "nn::lr::IAddOnContentLocationResolver"))
+  (misc-give out-obj0 "nn::lr::IAddOnContentLocationResolver"))
+
+(defipc-command "nn::ncm::IContentManager" 4 "OpenContentStorage"
+  :args ((in-raw (bytes #x1 1)))
+  :out-objects ((out-obj0 "nn::ncm::IContentStorage"))
+  (misc-give out-obj0 "nn::ncm::IContentStorage"))
+
+(defipc-command "nn::ncm::IContentManager" 5 "OpenContentMetaDatabase"
+  :args ((in-raw (bytes #x1 1)))
+  :out-objects ((out-obj0 "nn::ncm::IContentMetaDatabase"))
+  (misc-give out-obj0 "nn::ncm::IContentMetaDatabase"))
+
+;;; ---- clkrst, spsm, lbl, omm, rtc, ts, tc, fan, bpc, psc, eupld, bgtc (UNVERIFIED) ----------------
+
+(declaim (type (simple-array (unsigned-byte 32) (128)) *clkrst-rates*)
+         (type (simple-array (unsigned-byte 8) (128)) *clkrst-enabled*)
+         (type (unsigned-byte 32) *lbl-brightness* *fan-speed*)
+         (type (unsigned-byte 8) *lbl-backlight-on* *lbl-dimming* *lbl-auto* *tc-mode* *tc-fan-ctrl* *eupld-auto*))
+(defparameter *clkrst-rates* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *clkrst-enabled* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 1))
+(defparameter *lbl-brightness* #x3F000000)       ; 0.5f default brightness
+(defparameter *lbl-backlight-on* 1)
+(defparameter *lbl-dimming* 1)
+(defparameter *lbl-auto* 0)
+(defparameter *fan-speed* 0)
+(defparameter *tc-mode* 0)
+(defparameter *tc-fan-ctrl* 1)
+(defparameter *eupld-auto* 0)
+
+(defun misc-extra-reset ()
+  "reset Batch D promoted misc service state"
+  (dotimes (i 128) (setf (aref *clkrst-rates* i) 0 (aref *clkrst-enabled* i) 1))
+  (setq *lbl-brightness* #x3F000000
+        *lbl-backlight-on* 1
+        *lbl-dimming* 1
+        *lbl-auto* 0
+        *fan-speed* 0
+        *tc-mode* 0
+        *tc-fan-ctrl* 1
+        *eupld-auto* 0)
+  nil)
+
+(defipc-command "nn::clkrst::IClkrstManager" 0 "OpenSession"
+  :args ((in-raw (bytes #x8 8)))
+  :out-objects ((out-obj0 "nn::clkrst::IClkrstSession"))
+  (let ((r (misc-give out-obj0 "nn::clkrst::IClkrstSession")))
+    (when (= r rc-ok)
+      (let ((slot (- out-obj0 1)))
+        (declare (type (unsigned-byte 32) slot))
+        (setf (aref *clkrst-rates* slot) #x60000000 (aref *clkrst-enabled* slot) 1)))
+    r))
+
+(defipc-command "nn::clkrst::IClkrstSession" 0 "EnableClock"
+  (when (< self obj-max) (setf (aref *clkrst-enabled* self) 1))
+  rc-ok)
+
+(defipc-command "nn::clkrst::IClkrstSession" 1 "DisableClock"
+  (when (< self obj-max) (setf (aref *clkrst-enabled* self) 0))
+  rc-ok)
+
+(defipc-command "nn::clkrst::IClkrstSession" 6 "GetModuleState"
+  :outs ((out-raw (bytes #xC 4)))
+  (misc-zero-raw out-raw 12)
+  (out-put out-raw 1 (if (< self obj-max) (aref *clkrst-enabled* self) 1))
+  (out-put (+ out-raw 4) 4 (if (< self obj-max) (aref *clkrst-rates* self) #x60000000))
+  rc-ok)
+
+(defipc-command "nn::clkrst::IClkrstSession" 7 "SetClockRate"
+  :args ((in-raw (bytes #x4 4)))
+  (when (< self obj-max) (setf (aref *clkrst-rates* self) (wr32 in-raw)))
+  rc-ok)
+
+(defipc-command "nn::clkrst::IClkrstSession" 8 "GetClockRate"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 (if (< self obj-max) (aref *clkrst-rates* self) #x60000000))
+  rc-ok)
+
+(defipc-command "nn::spsm::detail::IPowerStateInterface" 0 "GetCurrentState"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0)                         ; Awake
+  rc-ok)
+
+(defipc-command "nn::spsm::detail::IPowerStateInterface" 4 "GetNotificationMessageEventHandle"
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0))
+
+(defipc-command "nn::spsm::detail::IPowerStateInterface" 5 "ReceiveNotificationMessage"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0)
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 2 "SetCurrentBrightnessSetting"
+  :args ((in-raw (bytes #x4 4)))
+  (setq *lbl-brightness* (wr32 in-raw))
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 3 "GetCurrentBrightnessSetting"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *lbl-brightness*)
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 4 "ApplyCurrentBrightnessSettingToBacklight"
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 5 "GetBrightnessSettingAppliedToBacklight"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *lbl-brightness*)
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 6 "SwitchBacklightOn"
+  :args ((in-raw (bytes #x8 8)))
+  (setq *lbl-backlight-on* 1)
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 7 "SwitchBacklightOff"
+  :args ((in-raw (bytes #x8 8)))
+  (setq *lbl-backlight-on* 0)
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 8 "GetBacklightSwitchStatus"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *lbl-backlight-on*)
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 11 "IsDimmingEnabled"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *lbl-dimming*)
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 14 "IsAutoBrightnessControlEnabled"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *lbl-auto*)
+  rc-ok)
+
+(defipc-command "nn::omm::detail::IOperationModeManager" 0 "GetOperationMode"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *am-docked*)
+  rc-ok)
+
+(defipc-command "nn::omm::detail::IOperationModeManager" 1 "GetOperationModeChangeEvent"
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0))
+
+(defipc-command "nn::omm::detail::IOperationModeManager" 5 "GetCradleStatus"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *am-docked*)
+  rc-ok)
+
+(defipc-command "nn::omm::detail::IOperationModeManager" 11 "GetDefaultDisplayResolution"
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 4 (if (/= *am-docked* 0) 1920 1280))
+  (out-put (+ out-raw 4) 4 (if (/= *am-docked* 0) 1080 720))
+  rc-ok)
+
+(defipc-command "nn::rtc::IRtcManager" 0 "GetTimeInSeconds"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 (time-wall-seconds))
+  rc-ok)
+
+(defipc-command "nn::rtc::IRtcManager" 3 "GetResetDetected"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 0)
+  rc-ok)
+
+(defipc-command "nn::ts::server::ISession" 0 "GetTemperatureRange"
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 4 0)
+  (out-put (+ out-raw 4) 4 90000)
+  rc-ok)
+
+(defipc-command "nn::ts::server::ISession" 4 "GetTemperature"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 35000)                     ; 35 C in milli-C
+  rc-ok)
+
+(defipc-command "nn::tc::IManager" 0 "SetOperationMode"
+  :args ((in-raw (bytes #x4 4)))
+  (setq *tc-mode* (logand (wr32 in-raw) #xFF))
+  rc-ok)
+
+(defipc-command "nn::tc::IManager" 8 "IsFanControlEnabled"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *tc-fan-ctrl*)
+  rc-ok)
+
+(defipc-command "nn::tc::IManager" 9 "GetSkinTemperatureMilliC"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 35000)
+  rc-ok)
+
+(defipc-command "nn::fan::detail::IManager" 0 "OpenController"
+  :args ((in-raw (bytes #x4 4)))
+  :out-objects ((out-obj0 "nn::fan::detail::IController"))
+  (misc-give out-obj0 "nn::fan::detail::IController"))
+
+(defipc-command "nn::fan::detail::IController" 0 "SetRotationSpeedLevel"
+  :args ((in-raw (bytes #x4 4)))
+  (setq *fan-speed* (wr32 in-raw))
+  rc-ok)
+
+(defipc-command "nn::fan::detail::IController" 1 "GetRotationSpeedLevel"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *fan-speed*)
+  rc-ok)
+
+(defipc-command "nn::bpc::IBoardPowerControlManager" 4 "GetAcOk"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 1)
+  rc-ok)
+
+(defipc-command "nn::psc::sf::IPmService" 0 "GetPmModule"
+  :out-objects ((out-obj0 "nn::psc::sf::IPmModule"))
+  (misc-give out-obj0 "nn::psc::sf::IPmModule"))
+
+(defipc-command "nn::psc::sf::IPmModule" 0 "Initialize_2"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5))
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0))
+
+(defipc-command "nn::eupld::sf::IControl" 3 "SetAutoUpload"
+  :args ((in-raw (bytes #x8 8)))
+  (setq *eupld-auto* (if (/= (wr8 in-raw) 0) 1 0))
+  rc-ok)
+
+(defipc-command "nn::eupld::sf::IControl" 4 "GetAutoUpload"
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 *eupld-auto*)
+  rc-ok)
+
+(defipc-command "nn::eupld::sf::IRequest" 0 "Initialize"
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0 1))
+
+(defipc-command "nn::bgtc::IStateControlService" 1 "GetState"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0)
+  rc-ok)
+
+(defipc-command "nn::bgtc::IStateControlService" 2 "GetStateChangedEvent"
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0))
+
+(defipc-command "nn::bgtc::ITaskService" 3 "GetTriggerEvent"
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0))
+
+(defipc-command "nn::bgtc::ITaskService" 14 "GetScheduleEvent"
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0))
+
+(defipc-command "nn::bgtc::ITaskService" 101 "GetOperationMode"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *am-docked*)
+  rc-ok)

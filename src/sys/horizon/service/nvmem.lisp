@@ -84,6 +84,7 @@
 
 ;; an ioctl's number: the command in bits 7:0, its group in 15:8, its argument's size in 29:16, the direction in 31:30
 (defmacro nv-ioctl-cmd (c) `(ldb (byte 8 0) ,c))
+(defmacro nv-ioctl-group (c) `(ldb (byte 8 8) ,c))
 (defmacro nv-ioctl-length (c) `(ldb (byte 14 16) ,c))
 (defmacro nv-ioctl-dir (c) `(ldb (byte 2 30) ,c))
 
@@ -152,6 +153,7 @@
 (defun nvh-retire (h)
   "the last reference and pin gone: the number goes to the end of the free list"
   (declare (type u32 h))
+  (h1x-iova-forget h)
   (setf (aref *nvh-alive* h) 0 (aref *nvh-alloc* h) 0 (aref *nvh-free* *nvh-nfree*) h)
   (setq *nvh-nfree* (+ *nvh-nfree* 1))
   nil)
@@ -622,9 +624,101 @@
     (#x14 (as-remap fd n))
     (otherwise (nv-unknown-ioctl cmd))))
 
+;;; ---- host1x 32-bit IOVA table (ScarletNX host1x.c; UNVERIFIED) ---------------------------------------------------
+;;; NVDEC, VIC and NVJPG address guest memory through 32-bit IOVAs in [0x10000000, 0x100000000), allocated in 64 KiB
+;;; pages with one trailing guard page and forgotten when nvmap retires the handle.
+
+(defconstant +h1x-iova-base+ #x10000000)
+(defconstant +h1x-iova-end+ #x100000000)
+(defconstant +h1x-iova-page+ #x10000)
+(defconstant +h1x-iova-slots+ 1024)
+
+(declaim (type (simple-array u64 (1024)) *h1x-iova* *h1x-span* *h1x-addr*)
+         (type (simple-array u32 (1024)) *h1x-size* *h1x-handle*)
+         (type u32 *h1x-niova* *h1x-iova-out*))
+(defparameter *h1x-iova* (make-array 1024 :element-type 'u64 :initial-element 0))
+(defparameter *h1x-span* (make-array 1024 :element-type 'u64 :initial-element 0))
+(defparameter *h1x-addr* (make-array 1024 :element-type 'u64 :initial-element 0))
+(defparameter *h1x-size* (make-array 1024 :element-type 'u32 :initial-element 0))
+(defparameter *h1x-handle* (make-array 1024 :element-type 'u32 :initial-element 0))
+(defparameter *h1x-niova* 0)
+(defparameter *h1x-iova-out* 0)
+
+(defun h1x-iova-remove (idx)
+  (declare (type u32 idx))
+  (let ((last (- *h1x-niova* 1)))
+    (declare (type u32 last))
+    (loop for k from idx below last do
+      (setf (aref *h1x-iova* k) (aref *h1x-iova* (+ k 1))
+            (aref *h1x-span* k) (aref *h1x-span* (+ k 1))
+            (aref *h1x-addr* k) (aref *h1x-addr* (+ k 1))
+            (aref *h1x-size* k) (aref *h1x-size* (+ k 1))
+            (aref *h1x-handle* k) (aref *h1x-handle* (+ k 1))))
+    (setq *h1x-niova* last))
+  nil)
+
+(defun h1x-iova-forget (h)
+  "drop any host1x 32-bit IOVA mappings backed by nvmap handle H (UNVERIFIED)"
+  (declare (type u32 h))
+  (let ((i 0))
+    (declare (type u32 i))
+    (loop while (< i *h1x-niova*) do
+      (if (= (aref *h1x-handle* i) h) (h1x-iova-remove i) (setq i (+ i 1)))))
+  nil)
+
+(defun h1x-iova-map (h)
+  "map nvmap handle H into host1x's 32-bit IOVA table, writing the 32-bit IOVA into *H1X-IOVA-OUT* (UNVERIFIED)"
+  (declare (type u32 h))
+  (setq *h1x-iova-out* 0)
+  (let ((addr (if (nvh-live-p h) (aref *nvh-addr* h) 0))
+        (size (if (nvh-live-p h) (aref *nvh-size* h) 0))
+        (alloc (if (nvh-live-p h) (aref *nvh-alloc* h) 0)))
+    (declare (type u64 addr) (type u32 size alloc))
+    (cond
+      ((or (= alloc 0) (= addr 0) (= size 0)) nv-bad-parameter)
+      (t
+       (let ((existing -1))
+         (dotimes (i *h1x-niova*)
+           (when (and (= existing -1) (= (aref *h1x-handle* i) h))
+             (if (and (= (aref *h1x-addr* i) addr) (= (aref *h1x-size* i) size))
+                 (setq existing i)
+                 (progn (h1x-iova-remove i) (return)))))
+         (if (>= existing 0)
+             (progn (setq *h1x-iova-out* (ldb (byte 32 0) (aref *h1x-iova* existing))) nv-ok)
+             (if (= *h1x-niova* +h1x-iova-slots+)
+                 nv-insufficient-memory
+                 (let ((span (+ (logand (+ size (- +h1x-iova-page+ 1)) (lognot (- +h1x-iova-page+ 1)))
+                                +h1x-iova-page+))
+                       (at +h1x-iova-base+)
+                       (pos *h1x-niova*))
+                   (declare (type u64 span at) (type u32 pos))
+                   (dotimes (i *h1x-niova*)
+                     (when (>= (- (aref *h1x-iova* i) at) span)
+                       (setq pos i)
+                       (return))
+                     (setq at (+ (aref *h1x-iova* i) (aref *h1x-span* i))))
+                   (if (or (> at +h1x-iova-end+) (< (- +h1x-iova-end+ at) span))
+                       nv-insufficient-memory
+                       (progn
+                         (loop for k from *h1x-niova* above pos do
+                           (setf (aref *h1x-iova* k) (aref *h1x-iova* (- k 1))
+                                 (aref *h1x-span* k) (aref *h1x-span* (- k 1))
+                                 (aref *h1x-addr* k) (aref *h1x-addr* (- k 1))
+                                 (aref *h1x-size* k) (aref *h1x-size* (- k 1))
+                                 (aref *h1x-handle* k) (aref *h1x-handle* (- k 1))))
+                         (setf (aref *h1x-iova* pos) at
+                               (aref *h1x-span* pos) span
+                               (aref *h1x-addr* pos) addr
+                               (aref *h1x-size* pos) size
+                               (aref *h1x-handle* pos) h)
+                         (setq *h1x-niova* (+ *h1x-niova* 1)
+                               *h1x-iova-out* (ldb (byte 32 0) at))
+                         nv-ok))))))))))
+
 (defun nvmem-reset ()
   (setq *nvh-next* 1 *nvh-nfree* 0 *va-n* 0 *gm-n* 0 *as-big-bits* 16 *as-start* as-default-start
-        *as-end* as-default-end *as-split* va-base *nv-sync-shim-cpu* 0)
+        *as-end* as-default-end *as-split* va-base *nv-sync-shim-cpu* 0
+        *h1x-niova* 0 *h1x-iova-out* 0)
   (dotimes (h nvmap-handles) (setf (aref *nvh-alive* h) 0))
   (dotimes (fd 256) (setf (aref *as-fd-set* fd) 0))
   (va-insert 0 va-lo va-end)
