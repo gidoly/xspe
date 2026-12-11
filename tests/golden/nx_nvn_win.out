@@ -74,6 +74,13 @@ ok nvnQueuePresentTexture: T
 ok hook-trap ran GetNumTextures: 0
 ok X0 is the count: 3
 ok the pc back at X30: 4194304
+ok HDR window hooks resolved: T
+nvn: a window builder's color space is kept for its getter (the textures' format says what frames hold)
+ok WindowBuilder ColorSpace roundtrip: 2
+ok WindowBuilder HDR content roundtrip: (1145569280 1128792064)
+nvn: window 1000012200: 0 textures, the first 0x0 format 00, present interval 1
+ok WindowInitialize copies HDR content metadata + color space: (2 1145569280 1128792064)
+ok WindowSetHdrContentMetadata roundtrip: (1150681088 1135542272)
 ok window syncpoint freed: 0
 ok window magic cleared: 0
 [exit 0]

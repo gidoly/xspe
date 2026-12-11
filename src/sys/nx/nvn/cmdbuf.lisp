@@ -8,6 +8,7 @@
 (defun nvn-cmd-initialize (cb dev)
   (declare (type (unsigned-byte 64) cb dev))
   (nvn-zero cb #x90)
+  (nvn-comp-ubo-clear cb)
   (nw32 (+ cb +cb-magic+) +nvn-magic-cmd+)
   (nw64 (+ cb +cb-device+) dev)
   ;; the two memory callback switches are on as a command buffer starts, as ScarletNX has them
@@ -16,6 +17,7 @@
 
 (defun nvn-cmd-finalize (cb)
   (declare (type (unsigned-byte 64) cb))
+  (nvn-comp-ubo-clear cb)
   (nw32 (+ cb +cb-magic+) 0)
   (nw32 (+ cb +cb-recording+) 0)
   nil)

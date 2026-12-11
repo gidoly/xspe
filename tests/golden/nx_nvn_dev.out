@@ -12,6 +12,7 @@ ok refusals counted: 2
 ok API major: 53
 ok API minor: 105
 ok UBO align: 256
+ok extra device info queries: (5 1 1 1 5 1 1)
 ok texture handle: 4566548743
 ok separate tex handle: 4294967333
 ok separate smp handle: 18874368

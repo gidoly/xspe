@@ -36,13 +36,10 @@
         0)))
 
 (defun nvn-bind-said (stage deferred)
-  "say once that a deferred bind reads its handles as recorded, and that a compute bind is not in the QMD"
-  (declare (type (signed-byte 32) stage) (type (unsigned-byte 32) deferred))
+  "say once that a deferred bind reads its handles as recorded"
+  (declare (type (signed-byte 32) stage) (type (unsigned-byte 32) deferred) (ignore stage))
   (when (and (= deferred 1) (nvn-say-once 41))
     (say 0 "nvn: a deferred bind reads its handles or buffer ranges as it is recorded, not as the GPU runs it"))
-  (when (and (= stage +nvn-stage-compute+) (nvn-say-once 42))
-    (say 0 "nvn: a bind to the compute stage is in the compute driver banks, which DispatchCompute does not bind "
-         "in its QMD yet"))
   nil)
 
 (defun nvn-emit-bank-handles (cb stage base first n handles)

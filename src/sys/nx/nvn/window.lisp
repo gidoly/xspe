@@ -44,8 +44,12 @@
 (defconstant +winb-count+ 32)              ; i16
 (defconstant +winb-active+ 34)             ; i16: 0 for all of them
 (defconstant +winb-interval+ 36)           ; i32
+;; Ounce (API 231) builder fields past 0x2c (fits 0x60, ScarletNX NvnWindowBuilderHdr): UNVERIFIED
+(defconstant +winb-color-space+ #x2C)      ; i32
+(defconstant +winb-hdr+ #x30)              ; 12 x f32 (display[0..9], content[10..11])
+(defconstant +win-hdr-words+ 13)           ; color_space (1) + hdr[12]
 
-;; NVNwindow (fits 0x148, as ScarletNX's NvnWindow; these fields use 0xC0 bytes)
+;; NVNwindow (fits 0x148, as ScarletNX's NvnWindow; these fields use 0xC0 bytes; +0x148..+0x17c on Ounce API 231)
 (defconstant +win-magic+ 0)
 (defconstant +win-count+ 4)                ; i32
 (defconstant +win-interval+ 8)             ; i32
@@ -61,6 +65,8 @@
 (defconstant +win-value+ 112)              ; 4 x u32: ... reaches this value (syncpoint 0: free now)
 (defconstant +win-sync+ 128)               ; an NVNsync (0x20): the presents' fence
 (defconstant +win-wait+ 160)               ; an NVNsync (0x20): QueueAcquireTexture's wait, never finalized
+(defconstant +win-color-space+ #x148)      ; i32 (Ounce API 231, ScarletNX NVN_WIN_HDR)
+(defconstant +win-hdr+ #x14C)              ; 12 x f32
 
 (defconstant +win-textures-max+ 4)
 
@@ -75,9 +81,11 @@
 ;;; ---- NVNwindowBuilder --------------------------------------------------------------------------------------
 
 (defun nvn-window-builder-set-defaults (b)
-  "no textures, all of them active, a present interval of 1"
+  "no textures, all of them active, a present interval of 1 (and zero Ounce HDR metadata on GA10F or once used)"
   (declare (type (unsigned-byte 64) b))
   (nvn-zero b #x2c)
+  (when (or (/= *nvn-win-hdr-used* 0) (mx-model-case (:ga10f t) (t nil)))
+    (nvn-zero (+ b +winb-color-space+) (* 4 +win-hdr-words+)))
   (nw32 (+ b +winb-interval+) 1)
   nil)
 
@@ -151,6 +159,9 @@
   (nw32 (+ w +win-active+) (nr16 (+ b +winb-active+)))
   (nw64 (+ w +win-native+) *nvn-win-native*)
   (dotimes (i +win-textures-max+) (nw64 (+ w +win-texture+ (* 8 i)) (nr64 (+ b +winb-texture+ (* 8 i)))))
+  (when (or (/= *nvn-win-hdr-used* 0) (mx-model-case (:ga10f t) (t nil)))
+    (dotimes (i +win-hdr-words+)
+      (nw32 (+ w +win-color-space+ (* 4 i)) (nr32 (+ b +winb-color-space+ (* 4 i))))))
   (nvn-sync-initialize (+ w +win-sync+) *nvn-win-device*)
   (let ((t0 (nr64 (+ w +win-texture+))))
     (declare (type (unsigned-byte 64) t0))
@@ -359,6 +370,22 @@
 (defhook nvn-window-builder-get-present-interval "nvnWindowBuilderGetPresentInterval"
   :family window :ret :i32 :args ((b :addr))
   (nvn-window-builder-get-present-interval b))
+(defhook nvn-window-builder-set-color-space "nvnWindowBuilderSetColorSpace"
+  :family window :ret :void :args ((b :addr) (space :i32))
+  (setq *nvn-win-hdr-used* 1)
+  (when (and (/= space 0) (nvn-say-once 68))
+    (say 0 "nvn: a window builder's color space is kept for its getter (the textures' format says what frames hold)"))
+  (nw32 (+ b +winb-color-space+) (wrap 32 space)) 0)
+(defhook nvn-window-builder-get-color-space "nvnWindowBuilderGetColorSpace"
+  :family window :ret :i32 :args ((b :addr))
+  (nr32 (+ b +winb-color-space+)))
+(defhook nvn-window-builder-set-hdr-content-metadata "nvnWindowBuilderSetHdrContentMetadata"
+  :family window :ret :void :args ((b :addr) (max-cll :f32) (max-fall :f32))
+  (setq *nvn-win-hdr-used* 1)
+  (nw32 (+ b +winb-hdr+ 40) max-cll) (nw32 (+ b +winb-hdr+ 44) max-fall) 0)
+(defhook nvn-window-builder-get-hdr-content-metadata "nvnWindowBuilderGetHdrContentMetadata"
+  :family window :ret :void :args ((b :addr) (max-cll :addr) (max-fall :addr))
+  (nw32 max-cll (nr32 (+ b +winb-hdr+ 40))) (nw32 max-fall (nr32 (+ b +winb-hdr+ 44))) 0)
 
 (defhook nvn-window-initialize "nvnWindowInitialize"
   :family window :ret :bool :args ((w :addr) (b :addr))
@@ -390,6 +417,13 @@
 (defhook nvn-window-get-crop "nvnWindowGetCrop"
   :family window :ret :void :args ((w :addr) (rect :addr))
   (nvn-window-get-crop w rect))
+(defhook nvn-window-set-hdr-content-metadata "nvnWindowSetHdrContentMetadata"
+  :family window :ret :void :args ((w :addr) (max-cll :f32) (max-fall :f32))
+  (setq *nvn-win-hdr-used* 1)
+  (nw32 (+ w +win-hdr+ 40) max-cll) (nw32 (+ w +win-hdr+ 44) max-fall) 0)
+(defhook nvn-window-get-hdr-content-metadata "nvnWindowGetHdrContentMetadata"
+  :family window :ret :void :args ((w :addr) (max-cll :addr) (max-fall :addr))
+  (nw32 max-cll (nr32 (+ w +win-hdr+ 40))) (nw32 max-fall (nr32 (+ w +win-hdr+ 44))) 0)
 (defhook nvn-window-acquire-texture "nvnWindowAcquireTexture"
   :family window :ret :i32 :args ((w :addr) (sync :addr) (index :addr))
   (nvn-window-acquire-texture w sync index))

@@ -151,6 +151,12 @@
              (list (nr32 (+ +t-pool-mem+ #x31000)) (nr32 (+ +t-pool-mem+ #x31040)))
              '(#xC1000000 #xC0000000)))
 
+  ;; 6. WriteTexelsStrided refuses negative row/image strides cleanly
+  (nw32 (+ +t-pool-mem+ #x10000) #x77777777)
+  (nvn-texture-texels src-tex 0 reg (+ +t-pool-mem+ #x10000) -4 0 1)
+  (nvn-texture-texels src-tex 0 reg (+ +t-pool-mem+ #x10000) 0 -16 1)
+  (t-check "negative stride texel write ignored" (nr32 (+ +t-pool-mem+ #x12000)) #xA0000000)
+
   (nvn-cmd-finalize cb)
   (nvn-queue-finalize q)
   (nvn-device-finalize dev))

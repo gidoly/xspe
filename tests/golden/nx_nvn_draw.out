@@ -10,4 +10,10 @@ ok draw elements base vertex event: (DRAW 1 12 0 7 0 4 268436224 268435712 26843
 ok instanced draw instance 0: (DRAW 0 3 0 0 10 3 268436224 268435712 268436736)
 ok instanced draw instance 1: (DRAW 0 3 0 0 11 3 268436224 268435712 268436736)
 ok compute dispatch launch event: (LAUNCH 268437248 4 2 1 8 4 1 256)
+ok compute QMD banks 0 and 2 valid + bindless slot: (T T T T 2)
+ok compute UBOs in QMD slots 3 and 7: (268451840 768 268455936 256)
+ok Ounce control sections accepted (compute + mesh): 1
+ok Ounce compute block + shared + mesh address: (268460032 524304 268435458 268464128)
+nvn: ProgramSetShaders refused Ounce stage 9
+ok Ounce stage > 7 refused: 0
 [exit 0]

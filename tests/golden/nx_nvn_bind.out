@@ -3,7 +3,6 @@ ok bank 2 words 0..7, bank 0 point size: (0 7 1157627392)
 nvn: a deferred bind reads its handles or buffer ranges as it is recorded, not as the GPU runs it
 nvn: a handle bound past the driver bank's 2560 bytes (slot 400): not written
 nvn: a bind of 33 handles, not 0 to 32: not written
-nvn: a bind to the compute stage is in the compute driver banks, which DispatchCompute does not bind in its QMD yet
 nvn: BindVertexBuffers of 2 from 15, past the 16 streams: not bound
 ok combined texture: vertex slot 3: 4294967301
 ok combined textures: fragment slots 1 2: (17 34)
@@ -32,4 +31,5 @@ ok subpixel precision bias: viewports 0 and 15: (1283 1283)
 lookups: 69 names, 0 give 0
 ok trap: row stride, image stride (-16), callback, data, switches, recording: (4096 18446744073709551600 134218019 150996054 1 0)
 ok trap: recording: 1
+ok compute UBO tracking (slots 1, 3, 4): (67108864 512 83886080 256 100663296 128)
 [exit 0]

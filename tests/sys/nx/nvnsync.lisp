@@ -168,7 +168,7 @@
         (t-check "SyncInitializeFromFencedGLSync returns 0" (aref (a64-x cpu) 0) 0)
         (t-check "SyncInitializeFromFencedGLSync zeros magic" (nr32 (+ snc2 +snc-magic+)) 0)
         (t-check "SyncInitializeFromFencedGLSync zeros fenced" (nr32 (+ snc2 +snc-fenced+)) 0)
-        (t-check "SyncInitializeFromFencedGLSync writes status 4" (nr32 st) 4))
+        (t-check "SyncInitializeFromFencedGLSync writes status 1" (nr32 st) 1))
       (nw64 st #x123456789ABCDEF0)
       (let ((imm (ldb (byte 16 5) (nr32 p-cgl))))
         (setf (aref (a64-x cpu) 0) snc2

@@ -136,8 +136,23 @@
 
 ;;; ---- compute dispatch (QMD 1.7 on GM20B, QMD 3.0 on GA10F) -------------------------------------------------
 
+(defun nvn-qmd-set-cb (qmd i addr size)
+  "enable QMD constant buffer slot I at ADDR of SIZE bytes (QMD 1.7 on GM20B, QMD 3.0 shifted4 on GA10F)"
+  (declare (type (unsigned-byte 64) qmd addr size) (type (unsigned-byte 32) i))
+  (mx-write32 (+ qmd 80) (logior (mx-read32 (+ qmd 80)) (ash 1 i)))
+  (mx-model-case
+   (:ga10f
+    (mx-write32 (+ qmd (* 4 (+ 32 (* 2 i)))) (ldb (byte 32 0) addr))
+    (mx-write32 (+ qmd (* 4 (+ 33 (* 2 i))))
+                (logior (ldb (byte 17 32) addr) (ash (ash (min (+ size 15) #x1FFF0) -4) 19))))
+   (t
+    (mx-write32 (+ qmd (* 4 (+ 29 (* 2 i)))) (ldb (byte 32 0) addr))
+    (mx-write32 (+ qmd (* 4 (+ 30 (* 2 i))))
+                (logior (ldb (byte 8 32) addr) (ash (min size #x1FFFF) 15)))))
+  nil)
+
 (defun nvn-cmd-dispatch-compute (cb gx gy gz)
-  "build a Maxwell compute QMD in scratch memory and emit SEND_PCAS_A + SEND_SIGNALING_PCAS_B (SCHEDULE)"
+  "build a Maxwell/Ampere compute QMD in scratch memory, bind banks/UBOs, and emit SEND_PCAS_A + SCHEDULE"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) gx gy gz))
   (let ((code (nr64 (+ cb +cb-comp-code+))))
     (declare (type (unsigned-byte 64) code))
@@ -182,7 +197,17 @@
                       (mxq-with cta-thread-dimension2 bz (mx-read32 (+ qmd (* 4 (mxq-word cta-thread-dimension2))))))
           (mx-write32 (+ qmd (* 4 (mxq-word shared-memory-size)))
                       (mxq-with shared-memory-size sh (mx-read32 (+ qmd (* 4 (mxq-word shared-memory-size))))))
-          ;; emit SEND_PCAS_A (qmd >> 8) and schedule launch
+          ;; bind compute driver banks (0: storage buffers, 2: handles) and compute uniform buffers (slots 3..7)
+          (nvn-qmd-set-cb qmd 0 (nvn-bank-gpu +nvn-stage-compute+ 0) +bank0-bytes+)
+          (nvn-qmd-set-cb qmd 2 (nvn-bank-gpu +nvn-stage-compute+ 2) +bank2-bytes+)
+          (dotimes (u +nvn-comp-ubo-slots+)
+            (let ((ua (nvn-comp-ubo-addr cb u))
+                  (us (nvn-comp-ubo-size cb u)))
+              (declare (type (unsigned-byte 64) ua us))
+              (when (and (/= ua 0) (> us 0))
+                (nvn-qmd-set-cb qmd (+ 3 u) ua us))))
+          ;; emit SET_BINDLESS_TEXTURE (bank 2), SEND_PCAS_A (qmd >> 8) and schedule launch
+          (nvn-emit-imm cb +nvn-sub-compute+ (mxr :compute set-bindless-texture) 2)
           (nvn-emit-1 cb +nvn-sub-compute+ (mxr :compute send-pcas-a) (wrap 32 (ash qmd -8)))
           (mx-model-case
            (:ga10f

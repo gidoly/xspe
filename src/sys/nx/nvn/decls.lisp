@@ -13,32 +13,15 @@
 (defhook nvn-sync-initialize-from-nv-rm-sync-nvx "nvnSyncInitializeFromNvRmSyncNVX"
   :family sync :ret :bool :args ((s :addr) (d :addr) (nvrm :addr)))
 
-(defhook nvn-window-builder-get-color-space "nvnWindowBuilderGetColorSpace"
-  :family window :ret :i32 :args ((b :addr)))
-
-(defhook nvn-window-builder-get-hdr-content-metadata "nvnWindowBuilderGetHdrContentMetadata"
-  :family window :ret :void :args ((b :addr) (max-cll :addr) (max-fall :addr)))
-
+;; 11-argument HDR display metadata hooks stay declared here until nn/dispatch.lisp handles :stack args.
 (defhook nvn-window-builder-get-hdr-display-metadata "nvnWindowBuilderGetHdrDisplayMetadata"
   :family window :ret :void :args ((b :addr) (rx :addr) (ry :addr) (gx :addr) (gy :addr) (bx :addr) (by :addr) (wx :addr) (wy :addr) (min :addr) (max :addr)))
-
-(defhook nvn-window-builder-set-color-space "nvnWindowBuilderSetColorSpace"
-  :family window :ret :void :args ((b :addr) (space :i32)))
-
-(defhook nvn-window-builder-set-hdr-content-metadata "nvnWindowBuilderSetHdrContentMetadata"
-  :family window :ret :void :args ((b :addr) (max-cll :f32) (max-fall :f32)))
 
 (defhook nvn-window-builder-set-hdr-display-metadata "nvnWindowBuilderSetHdrDisplayMetadata"
   :family window :ret :void :args ((b :addr) (rx :f32) (ry :f32) (gx :f32) (gy :f32) (bx :f32) (by :f32) (wx :f32) (wy :f32) (min :f32) (max :f32)))
 
-(defhook nvn-window-get-hdr-content-metadata "nvnWindowGetHdrContentMetadata"
-  :family window :ret :void :args ((w :addr) (max-cll :addr) (max-fall :addr)))
-
 (defhook nvn-window-get-hdr-display-metadata "nvnWindowGetHdrDisplayMetadata"
   :family window :ret :void :args ((w :addr) (rx :addr) (ry :addr) (gx :addr) (gy :addr) (bx :addr) (by :addr) (wx :addr) (wy :addr) (min :addr) (max :addr)))
-
-(defhook nvn-window-set-hdr-content-metadata "nvnWindowSetHdrContentMetadata"
-  :family window :ret :void :args ((w :addr) (max-cll :f32) (max-fall :f32)))
 
 (defhook nvn-window-set-hdr-display-metadata "nvnWindowSetHdrDisplayMetadata"
   :family window :ret :void :args ((w :addr) (rx :f32) (ry :f32) (gx :f32) (gy :f32) (bx :f32) (by :f32) (wx :f32) (wy :f32) (min :f32) (max :f32)))

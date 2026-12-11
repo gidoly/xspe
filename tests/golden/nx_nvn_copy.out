@@ -7,4 +7,5 @@ ok mip view B2T -> T2B pixels: (2952790016 2952790079 2969567232 2969567247 2986
 ok T2B MIRROR_Y pixels: (2684354564 2684354563)
 ok T2T MIRROR_X pixels: (2684354563 2684354564)
 ok B2T MIRROR_Z + image stride slices: (3238002688 3221225472)
+ok negative stride texel write ignored: 2684354560
 [exit 0]

@@ -36,6 +36,10 @@
   (t-check "API minor" (nr32 out) 105)
   (nvn-device-get-integer dev #x04 out)
   (t-check "UBO align" (nr32 out) #x100)
+  (t-check "extra device info queries"
+           (mapcar (lambda (q) (nvn-device-get-integer dev q out) (nr32 out))
+                   '(#x31 #x32 #x43 #x45 #x46 #x57 #x61))
+           '(5 1 1 1 5 1 1))
   ;; handles
   (t-check "texture handle" (nvn-device-get-texture-handle dev #x107 #x103) #x110300107)
   (t-check "separate tex handle" (nvn-device-get-separate-texture-handle dev #x25) #x100000025)
