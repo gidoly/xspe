@@ -73,6 +73,13 @@
     #:d3dkmt-nv-rm-alloc-vaspace #:d3dkmt-nv-rm-get-arch-info #:d3dkmt-nv-rm-bind-context-dma
     #:d3dkmt-nv-gpfifo-encode #:d3dkmt-nv-pb-header
     #:d3dkmt-nv-pb-emit-sem-release #:d3dkmt-nv-pb-emit-i2m
+    #:d3dkmt-nv-arg-set-bits
+    #:d3dkmt-nv-qmd3-init #:d3dkmt-nv-qmd3-set-cbuf #:d3dkmt-nv-qmd3-set-release0
+    #:d3dkmt-nv-pb-emit-compute-init #:d3dkmt-nv-pb-emit-qmd-launch
+    #:d3dkmt-nv-sm89-emit-s2r #:d3dkmt-nv-sm89-emit-mov-cr #:d3dkmt-nv-sm89-emit-mov-ir
+    #:d3dkmt-nv-sm89-emit-iadd3-rr
+    #:d3dkmt-nv-sm89-emit-stg #:d3dkmt-nv-sm89-emit-exit
+    #:d3dkmt-nv-sm89-build-add-tid-kernel
     #:d3dkmt-nv-exec #:make-d3dkmt-nv-exec
     #:d3dnvx-hpaging-queue #:d3dnvx-hpaging-sync #:d3dnvx-hfence
     #:d3dnvx-fence-cpu-va #:d3dnvx-fence-gpu-va
