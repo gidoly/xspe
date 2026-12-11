@@ -283,14 +283,16 @@ its code is compiled in:
 | `x11_core` | unix | the x11_xcb (or x11_xlib) window's XCB connection, the core events |
 | `ainput` | Android app (API 21+) | the activity's AInputQueue drained in the pump; unbuffered dispatch from API 30 (`android/ainput.c`, [docs/android.md](android.md#input)) |
 | `evdev` | rooted Android, Linux, FreeBSD | `/dev/input/event*` (or `KIT_INPUT_DEV`), non-blocking reads, CLOCK_MONOTONIC stamps, `KIT_INPUT_GRAB=1` to grab (`unix/evdev.c`) |
-| `rawinput` | Windows | Win32's raw input with the win_raw window host: the keyboard (set 1 to usages), the keyboard as pad 0, the mouse as the touch panels, and XInput gamepads in slots 0..3 (below) |
+| `rawinput` | Windows | Win32's raw input with the win_raw window host: the keyboard (set 1 to usages), the keyboard as pad 0, and the mouse as the touch panels (`win32/hidraw.c`, below) |
+| `rawinput_xinput` | Windows | the same plus direct-linked XInput gamepads in slots 0..3 (`win32/hidraw.c`, `win32/hidxinput.c`, below) |
+| `rawinput_xinput_dll` | Windows | the same plus dynamically loaded XInput gamepads (`xinput1_4.dll` → `xinput1_3.dll` → `xinput9_1_0.dll`) with Guide button support (`CTIL_XINPUT_DLL`, below) |
 | `none` | unix, dos, android | nothing connected but slot 0, nothing pressed: tests and headless runs; the pad script still drives slot 0 |
 | `sdl` | | an alias: `sdl3` |
 | `android` | | an alias: `ainput` in an app, `evdev` rooted |
 | `x11` | | an alias: `x11_raw`, then `x11_xinput`, then `x11_core` (the first that pairs with the window) |
+| `auto` | | an alias: on Windows `rawinput_xinput` when an XInput library is found, else `rawinput` (on other hosts: `x11_raw`, `x11_xinput`, `x11_core`, `sdl3`, `dos`, `ainput`, `evdev`, `none`) |
 
-Default: `x11` with an X11 window host, `sdl` when SDL 3 is found, `dos` on MS-DOS, `android` on Android, else
-`none`. An X11 input back end reads its window's connection, so configure refuses a mismatched pair: the
+Default: `x11` with an X11 window host, `auto` with `win_raw` (or on Windows without SDL 3), `sdl` when SDL 3 is found, `dos` on MS-DOS, `android` on Android, else `none`. An X11 input back end reads its window's connection, and the `rawinput*` back ends read `win_raw`'s window messages, so configure refuses a mismatched pair: the
 `x11_raw*` input needs the `x11_raw` window, and `x11_xinput` / `x11_core` need `x11_xcb` or `x11_xlib` (XCB's
 connection, through XGetXCBConnection for Xlib). Configure prints what a
 name resolves to. A row is added to `cmake/switch.cmake`'s
@@ -426,23 +428,27 @@ up), slot 1 (no stick) and slot 0 connected.
 
 ### The rawinput back end
 
-tools/ctil/resolute/win32/hidraw.c, `XSPE_INPUT_HOST=rawinput`, the default on Windows without SDL 3. It needs the
-win_raw window host (configure refuses another): WM_INPUT comes to winwin.c's window procedure, on its pump thread
+tools/ctil/resolute/win32/hidraw.c (`XSPE_INPUT_HOST=rawinput`, `rawinput_xinput`, or `rawinput_xinput_dll`;
+`auto` resolves to `rawinput_xinput` when an XInput library is found, else `rawinput`). It needs the `win_raw`
+window host (configure refuses another): `WM_INPUT` comes to winwin.c's window procedure, on its pump thread
 [W32-RAW].
 - **The devices**: the keyboard (usage page 01h, usage 06h) and the mouse (02h), registered for window 0 with
   neither RIDEV_INPUTSINK nor RIDEV_NOLEGACY. The input is the run's only while one of its windows has the focus,
   as SDL's is. The legacy messages stay, so the window menu, Alt+F4 and the cursor's place still work.
 - **The keyboard**: MakeCode is the set-1 code, with RI_KEY_E0, RI_KEY_E1 and RI_KEY_BREAK. The dos back end's
   hidset1.h gives the usage. The pump thread writes the key array in place and queues the events (one writer, one
-  reader, release and acquire order); `hidb_pump` has nothing to do.
+  reader, release and acquire order); `hidb_pump` has nothing to do in `rawinput` alone.
 - **The mouse**: the left button is panel 0, the right button panel 1. The place is the cursor's, through
   window.c's `win_point` (the screen under the cursor, in any window).
-- **The gamepads**: slots `0..3` polled in `hidb_pump` through XInput (`xinput1_4.dll`, then `xinput1_3.dll`,
-  then `xinput9_1_0.dll`, loaded dynamically via `LoadLibraryA`; ordinal 100 `XInputGetStateEx` first for the
-  Guide button, then `XInputGetState`). Stick Y axes invert from XInput's Y-up to Y-down (clamping `-32768`),
-  triggers scale `0..255` to `0..32767` (with `> 16384` setting `L2`/`R2`), `dwPacketNumber` changes update
-  `hidb_stamp(slot)`, and slot 0 merges `ctil_hid_keypad` over any controller. Checked deterministically
-  on Windows by `hid_win32_xinput` (`tests/lib/hidwin32.c`).
+- **The gamepads** (`rawinput_xinput` and `rawinput_xinput_dll`, `win32/hidxinput.c`, `CTIL_XINPUT`): slots `0..3`
+  polled in `hidb_pump` through XInput. `rawinput_xinput` links the XInput library directly (`<xinput.h>`,
+  `XInputGetState`); `rawinput_xinput_dll` defines `CTIL_XINPUT_DLL` and loads `xinput1_4.dll` → `xinput1_3.dll` →
+  `xinput9_1_0.dll` via `LoadLibraryA`, trying ordinal 100 (`XInputGetStateEx`) first for the Guide button before
+  falling back to `XInputGetState`. Stick Y axes invert from XInput's Y-up to Y-down (clamping `-32768`), triggers
+  scale `0..255` to `0..32767` (with `> 16384` setting `L2`/`R2`), `dwPacketNumber` changes update `hidb_stamp(slot)`,
+  and slot 0 merges `ctil_hid_keypad` over any controller (in `rawinput` alone, slot 0 uses `ctil_hid_keypad`
+  alone and slots `1..3` stay disconnected). Checked on Windows by `hid_win32_rawinput`, `hid_win32_xinput`, and
+  `hid_win32_xinput_dll` (`tests/lib/hidwin32.c`).
 
 ## The pad script
 

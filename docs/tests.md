@@ -159,9 +159,10 @@ cross-checks, with the label `oracle`:
   differ by `+-1` per interior channel, which the run prints line by line;
   every other line, counts, buffer words, texels carried through and
   `00`/`FF` included, must match exactly (`present_unorm_check`).
-* **Input** (`hid_win32_xinput` on Windows): tests Win32 XInput gamepad polling, button/stick/trigger mapping,
-  slot 0 keyboard-as-pad merging, and per-slot `dwPacketNumber` timestamp updates (`tests/lib/hidwin32.c`,
-  [docs/hid.md](hid.md)).
+* **Input** (`hid_win32_rawinput`, `hid_win32_xinput`, `hid_win32_xinput_dll` on Windows): tests Win32 rawinput
+  alone, direct-linked `rawinput_xinput`, and dynamically loaded `rawinput_xinput_dll` XInput polling,
+  button/stick/trigger mapping, slot 0 keyboard-as-pad merging, and per-slot `dwPacketNumber` timestamp
+  updates (`tests/lib/hidwin32.c`, [docs/hid.md](hid.md)).
 * **ROCm** (`rdna_hsa`, `rdna_sem_gpu`, `isel_sm53rdna_gpu`, `rdna_kit_gpu`): the ROCm host's kernels run through
   ROCm's HSA runtime (the hsa resolute, `tools/ctil/resolute/hsa`, which opens it with `dlopen`: under
   `tests/isel/hsarun.c`, and under a lowered kit in `rdna_kit_gpu`) from `-DXSPE_ROCM_DIR=<prefix>` (with

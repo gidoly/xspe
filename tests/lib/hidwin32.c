@@ -1,10 +1,12 @@
-/* hidwin32.c - unit test for Win32 XInput gamepad polling and mapping (tools/ctil/resolute/win32/hidraw.c).
+/* hidwin32.c - unit tests for Win32 rawinput, direct-linked XInput, and dynamic-DLL XInput.
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
+#ifndef CTIL_PREFIX
 #define CTIL_PREFIX t_
+#endif
 #include "ctilrt.h"
 #include "hid.h"
 #include "../window/window.h"
@@ -37,13 +39,75 @@ int CTIL_N(win_point)(uint32_t w, uint32_t x, uint32_t y, uint32_t ww, uint32_t 
 	return -1;
 }
 
+#ifndef CTIL_INPUT_EXTERN
 #define CTIL_INPUT_EXTERN
+#endif
+
+#if !defined(TEST_LINK_XINPUT)
 #include "../win32/hidraw.c"
+#ifdef CTIL_XINPUT
+#include "../win32/hidxinput.c"
+#endif
+#endif
 #include "../hid/hid.c"
 
 static int failed;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); \
 	printf("\n"); failed++; } } while (0)
+
+#if defined(TEST_RAW_ONLY)
+
+int main(void)
+{
+	uint32_t d = 0;
+	int16_t ax[6];
+	uint64_t sample;
+
+	CTIL_N(hidb_pump)();
+	CHECK(mock_now_calls == 0, "rawinput pump called win_now_ns (%u times)", mock_now_calls);
+	CHECK(CTIL_N(hidb_pad)(0, &d, ax) == 0 && d == 0, "rawinput slot 0 failed");
+	CHECK(CTIL_N(hidb_pad)(1, &d, ax) == -1 && d == 0, "rawinput slot 1 connected");
+	CHECK(CTIL_N(hidb_pad)(4, &d, ax) == -1 && d == 0, "rawinput slot 4 connected");
+
+	/* Slot 0 uses keyboard-as-pad and keyboard timestamp only. */
+	kb_down[0x28] = 1;
+	kb_down[0x1A] = 1;
+	__atomic_store_n(&stamp, 2500000ull, __ATOMIC_RELEASE);
+	sample = CTIL_N(host_hid_sample)(0);
+	CHECK((sample >> 32 & 1) == 1 && (sample & 0xFFFFFFFFu) == CTIL_HID_START,
+	      "rawinput sample(0) = 0x%llx", (unsigned long long)sample);
+	CHECK(CTIL_N(host_hid_axis)(0, 1) == -32768, "rawinput ax1 = %d", CTIL_N(host_hid_axis)(0, 1));
+	CHECK(CTIL_N(host_hid_stamp)(0) == 2500000ull, "rawinput stamp(0) = %llu",
+	      (unsigned long long)CTIL_N(host_hid_stamp)(0));
+	CHECK(CTIL_N(hidb_stamp)(1) == 0, "rawinput stamp(1) nonzero");
+	kb_down[0x28] = 0;
+	kb_down[0x1A] = 0;
+
+	printf("hid_win32_rawinput: %s\n", failed ? "FAILED" : "ok");
+	return failed != 0;
+}
+
+#elif defined(TEST_LINK_XINPUT)
+
+int main(void)
+{
+	uint32_t d = 0;
+	int16_t ax[6];
+	uint64_t sample;
+
+	/* Separate-TU direct-linked XInput (hidraw.c + hidxinput.c + linked XInput import lib). */
+	CTIL_N(hidb_pump)();
+	CHECK(CTIL_N(hidb_pad)(0, &d, ax) == 0, "direct xinput slot 0 failed");
+	CHECK(CTIL_N(hidb_pad)(4, &d, ax) == -1 && d == 0, "direct xinput slot 4 connected");
+	sample = CTIL_N(host_hid_sample)(0);
+	CHECK((sample >> 32 & 1) == 1, "direct xinput sample(0) disconnected");
+	CHECK(CTIL_N(hidb_stamp)(4) == 0, "direct xinput slot 4 stamp nonzero");
+
+	printf("hid_win32_xinput: %s\n", failed ? "FAILED" : "ok");
+	return failed != 0;
+}
+
+#else /* CTIL_XINPUT + CTIL_XINPUT_DLL */
 
 static struct xinput_state mock_slots[XINPUT_SLOTS];
 static uint8_t mock_present[XINPUT_SLOTS];
@@ -169,6 +233,8 @@ int main(void)
 	sample = CTIL_N(host_hid_sample)(2);
 	CHECK(sample == 0, "disconnected slot 2 sample = 0x%llx", (unsigned long long)sample);
 
-	printf("hid_win32_xinput: %s\n", failed ? "FAILED" : "ok");
+	printf("hid_win32_xinput_dll: %s\n", failed ? "FAILED" : "ok");
 	return failed != 0;
 }
+
+#endif

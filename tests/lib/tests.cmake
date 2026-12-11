@@ -150,14 +150,36 @@ add_executable(lib_hiddos_c ${CMAKE_CURRENT_LIST_DIR}/hiddos.c)
 target_include_directories(lib_hiddos_c PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
     ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/hid ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/dos)
 add_test(NAME lib_hiddos_c COMMAND lib_hiddos_c)
-# the Windows rawinput back end's XInput gamepad polling and mapping (tools/ctil/resolute/win32/hidraw.c)
+# the Windows rawinput back ends (tools/ctil/resolute/win32/hidraw.c, hidxinput.c):
+# rawinput alone, direct-linked rawinput_xinput, and dynamic-DLL rawinput_xinput_dll
 if(WIN32)
-    add_executable(hid_win32_xinput ${CMAKE_CURRENT_LIST_DIR}/hidwin32.c)
-    target_include_directories(hid_win32_xinput PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+    set(hid_win32_inc ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
         ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/hid ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32)
-    target_compile_options(hid_win32_xinput PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
-    target_link_libraries(hid_win32_xinput PRIVATE user32)
-    add_test(NAME hid_win32_xinput COMMAND hid_win32_xinput)
+
+    add_executable(hid_win32_rawinput ${CMAKE_CURRENT_LIST_DIR}/hidwin32.c)
+    target_include_directories(hid_win32_rawinput PRIVATE ${hid_win32_inc})
+    target_compile_definitions(hid_win32_rawinput PRIVATE TEST_RAW_ONLY)
+    target_compile_options(hid_win32_rawinput PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    target_link_libraries(hid_win32_rawinput PRIVATE user32)
+    add_test(NAME hid_win32_rawinput COMMAND hid_win32_rawinput)
+
+    if(XSPE_XINPUT_LIB)
+        add_executable(hid_win32_xinput ${CMAKE_CURRENT_LIST_DIR}/hidwin32.c
+            ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32/hidraw.c
+            ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32/hidxinput.c)
+        target_include_directories(hid_win32_xinput PRIVATE ${hid_win32_inc})
+        target_compile_definitions(hid_win32_xinput PRIVATE TEST_LINK_XINPUT CTIL_PREFIX=t_ CTIL_INPUT_EXTERN CTIL_XINPUT)
+        target_compile_options(hid_win32_xinput PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+        target_link_libraries(hid_win32_xinput PRIVATE user32 ${XSPE_XINPUT_LIB})
+        add_test(NAME hid_win32_xinput COMMAND hid_win32_xinput)
+    endif()
+
+    add_executable(hid_win32_xinput_dll ${CMAKE_CURRENT_LIST_DIR}/hidwin32.c)
+    target_include_directories(hid_win32_xinput_dll PRIVATE ${hid_win32_inc})
+    target_compile_definitions(hid_win32_xinput_dll PRIVATE CTIL_XINPUT CTIL_XINPUT_DLL)
+    target_compile_options(hid_win32_xinput_dll PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    target_link_libraries(hid_win32_xinput_dll PRIVATE user32)
+    add_test(NAME hid_win32_xinput_dll COMMAND hid_win32_xinput_dll)
 endif()
 # the dos back end's set-1 table (tools/ctil/resolute/dos/hidset1.h, committed) made again from src/dev/ps2's
 # (tools/hidgen/set1.lisp) and required to be the same
