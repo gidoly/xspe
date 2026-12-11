@@ -115,7 +115,7 @@
 (defconstant +ty-tex2darray-ptr+  62)
 (defconstant +ty-gfx-ext-count+   63)
 
-;; Intrinsic slot IDs (in dxm-fn-used bitmask, indices 0..31)
+;; Intrinsic slot IDs (in dxm-fn-used bitmask, indices 0..33)
 (defconstant +dfn-createhandle+    0)
 (defconstant +dfn-bufferload+      1)
 (defconstant +dfn-bufferstore+     2)
@@ -148,7 +148,9 @@
 (defconstant +dfn-getdims+         29)
 (defconstant +dfn-gather+          30)
 (defconstant +dfn-gather-cmp+      31)
-(defconstant +dfn-count+           32)
+(defconstant +dfn-groupid+         32)
+(defconstant +dfn-tid-in-group+    33)
+(defconstant +dfn-count+           34)
 
 ;; Buffered instruction kinds
 (defconstant +ins-binop+       1)
@@ -212,9 +214,9 @@
   (ins-vid (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (8192)))
   ;; Function usage & UAV state
-  (fn-used 0 :type (unsigned-byte 32))
-  (fn-vid (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (32)))
+  (fn-used 0 :type (unsigned-byte 64))
+  (fn-vid (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))
   (uav-count 0 :type (unsigned-byte 32))
   (uav-handle-vref 0 :type (unsigned-byte 32))
   (has-uav-handle 0 :type (unsigned-byte 1))
@@ -663,6 +665,37 @@
   (declare (type dxil-module m) (type (unsigned-byte 32) comp))
   (dxil-emit-dxop1 m +dfn-threadid+ +ty-fn-u1i+ +dxop-threadid+ (dxil-const-i32 m comp)))
 
+(defun dxil-emit-group-id (m comp)
+  "Emit dx.op.groupId.i32 for dispatch component COMP (0=x, 1=y, 2=z)."
+  (declare (type dxil-module m) (type (unsigned-byte 32) comp))
+  (dxil-emit-dxop1 m +dfn-groupid+ +ty-fn-u1i+ +dxop-groupid+ (dxil-const-i32 m comp)))
+
+(defun dxil-emit-thread-id-in-group (m comp)
+  "Emit dx.op.threadIdInGroup.i32 for thread component COMP (0=x, 1=y, 2=z)."
+  (declare (type dxil-module m) (type (unsigned-byte 32) comp))
+  (dxil-emit-dxop1 m +dfn-tid-in-group+ +ty-fn-u1i+ +dxop-threadidingroup+ (dxil-const-i32 m comp)))
+
+(defun dxil-emit-atomic-binop (m h op idx-vref val-vref)
+  "Emit atomicBinOp.i32 (OP 0..8) on UAV handle H at element IDX-VREF with VAL-VREF -> old i32."
+  (declare (type dxil-module m) (type (unsigned-byte 32) h op idx-vref val-vref))
+  (let ((c-op (dxil-const-i32 m +dxop-atomicbinop+))
+        (c-atom (dxil-const-i32 m op))
+        (c-0 (dxil-const-i32 m 0))
+        (c-undef (dxil-const-undef m +ty-i32+)))
+    (dxil-mark-fn m +dfn-atomic-bin+)
+    (dxil-push-ins m +ins-call+ +dfn-atomic-bin+ +ty-fn-atb+ 1 7
+                   c-op h c-atom idx-vref c-0 c-undef val-vref 0 0)))
+
+(defun dxil-emit-atomic-cas (m h idx-vref cmp-vref val-vref)
+  "Emit atomicCompareExchange.i32 on UAV handle H at element IDX-VREF comparing CMP-VREF -> old i32."
+  (declare (type dxil-module m) (type (unsigned-byte 32) h idx-vref cmp-vref val-vref))
+  (let ((c-op (dxil-const-i32 m +dxop-atomiccmpxchg+))
+        (c-0 (dxil-const-i32 m 0))
+        (c-undef (dxil-const-undef m +ty-i32+)))
+    (dxil-mark-fn m +dfn-atomic-cas+)
+    (dxil-push-ins m +ins-call+ +dfn-atomic-cas+ +ty-fn-atcas+ 1 7
+                   c-op h idx-vref c-0 c-undef cmp-vref val-vref 0 0)))
+
 (defun dxil-emit-ret-void (m)
   (declare (type dxil-module m))
   (setf (dxm-has-ret m) 1
@@ -1048,9 +1081,9 @@
   (dxil-rec-op m 0) (dxil-rec-op m +ty-i32+) (dxil-rec-op m +ty-i32+) (dxil-rec-op m +ty-handle+)
   (dotimes (i 5) (dxil-rec-op m +ty-i32+))
   ;; 26: atomicCompareExchange.i32
-  (dxil-rec-hdr m +type-function+ 10)
+  (dxil-rec-hdr m +type-function+ 9)
   (dxil-rec-op m 0) (dxil-rec-op m +ty-i32+) (dxil-rec-op m +ty-i32+) (dxil-rec-op m +ty-handle+)
-  (dotimes (i 6) (dxil-rec-op m +ty-i32+))
+  (dotimes (i 5) (dxil-rec-op m +ty-i32+))
   ;; 27: barrier
   (dxil-rec4 m +type-function+ 0 +ty-void+ +ty-i32+ +ty-i32+)
   ;; 28: tertiary.f64
@@ -1193,6 +1226,8 @@
     (29 +ty-fn-getdims+)
     (30 +ty-fn-gather+)
     (31 +ty-fn-gather-cmp+)
+    (32 +ty-fn-u1i+)
+    (33 +ty-fn-u1i+)
     (t +ty-fn-u1i+)))
 
 (defun dxil-fn-attr-of (slot)
@@ -1243,7 +1278,9 @@
     (28 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.textureLoad.f32"))
     (29 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.getDimensions"))
     (30 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.textureGather.f32"))
-    (31 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.textureGatherCmp.f32")))
+    (31 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.textureGatherCmp.f32"))
+    (32 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.groupId.i32"))
+    (33 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.threadIdInGroup.i32")))
   0)
 
 (defun dxil-resolve-vref (m vref cst-base)

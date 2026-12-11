@@ -32,16 +32,17 @@
           isa.sm53::sel-r isa.sm53::isetp-r isa.sm53::isetp-c isa.sm53::isetp-i
           isa.sm53::iset-r isa.sm53::iset-i isa.sm53::imnmx-r
           isa.sm53::shl-i isa.sm53::shr-i isa.sm53::shf-li isa.sm53::shf-ri
-          isa.sm53::iscadd-r isa.sm53::popc-r isa.sm53::flo-i
-          isa.sm53::imul-r isa.sm53::imad-r isa.sm53::xmad-r isa.sm53::lea-lr
+          isa.sm53::iscadd-r isa.sm53::iscadd32i isa.sm53::popc-r isa.sm53::flo-i
+          isa.sm53::imul-r isa.sm53::imul32i isa.sm53::imad-r isa.sm53::imad32i
+          isa.sm53::xmad-r isa.sm53::lea-lr
           isa.sm53::icmp-r isa.sm53::i2i-r isa.sm53::pset isa.sm53::psetp isa.sm53::r2p-i
           isa.sm53::ldc
           isa.sm53::bra isa.sm53::brx isa.sm53::ssy isa.sm53::sync
           isa.sm53::pbk isa.sm53::brk
           isa.sm53::cal isa.sm53::ret isa.sm53::kil
           isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fmul-r
-          isa.sm53::fsetp-r isa.sm53::fset-r isa.sm53::fcmp-r isa.sm53::rro-r
-          isa.sm53::f2f-r isa.sm53::f2i-r isa.sm53::i2f-r
+          isa.sm53::fsetp-r isa.sm53::fset-r isa.sm53::fcmp-r isa.sm53::fchk-r isa.sm53::rro-r
+          isa.sm53::f2f-r isa.sm53::f2i-r isa.sm53::i2f-r isa.sm53::i2f-c
           isa.sm53::nop isa.sm53::depbar isa.sm53::bar isa.sm53::membar))
 
 (define-dxil-translator sm53dxla :isa isa.sm53::sm53
@@ -49,18 +50,53 @@
   :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
   :combine isa.sm53::*sm53-modifier-sets*
   :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :banks 4))
-  :names (isa.sm53::exit isa.sm53::mov32i isa.sm53::fadd-r isa.sm53::mufu isa.sm53::ffma-r isa.sm53::fmnmx-r))
+  :names (isa.sm53::exit isa.sm53::mov32i isa.sm53::fadd-r isa.sm53::mufu isa.sm53::ffma-r isa.sm53::ffma-i isa.sm53::fmnmx-r))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defconstant +sm53dx-mov32i-op+
+    (isa.sm53::sm53-decode (isa.sm53::sm53-assemble 'isa.sm53::mov32i :rd 0 :imm32 0))))
+
+(defun sm53dx-track-handle (code i-block b-start b-end i-term i-a exitb pc reg)
+  (declare (type (simple-array (unsigned-byte 64) (4096)) code)
+           (type (simple-array (unsigned-byte 32) (4096)) i-block i-a)
+           (type (simple-array (unsigned-byte 8) (4096)) i-term)
+           (type (simple-array (unsigned-byte 32) (#.+scfg-blocks+)) b-start b-end)
+           (type (unsigned-byte 32) exitb pc reg)
+           (ignore b-end i-term i-a exitb))
+  (when (or (= pc 0) (= reg 255)) (return-from sm53dx-track-handle 0))
+  (let* ((b (aref i-block pc))
+         (start (aref b-start b))
+         (i (if (> pc start) (- pc 1) #xFFFFFFFF)))
+    (declare (type (unsigned-byte 32) b start i))
+    (unless (= i #xFFFFFFFF)
+      (loop
+        (when (/= (logand i 3) 0)
+          (let* ((w (aref code i))
+                 (idx (isa.sm53::sm53-decode w))
+                 (rd (ldb (byte 8 0) w)))
+            (declare (type (unsigned-byte 64) w) (type (unsigned-byte 32) idx rd))
+            (when (= rd reg)
+              (return-from sm53dx-track-handle
+                (if (= idx +sm53dx-mov32i-op+)
+                    (logior #x8000000000000000 (ldb (byte 32 20) w))
+                    0)))))
+        (when (<= i start) (return))
+        (setq i (- i 1))))
+    0))
 
 (define-dxil-translator sm53dio :isa isa.sm53::sm53
   :hosts (:dxil-float-flush :dxil-float)
   :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
   :combine isa.sm53::*sm53-modifier-sets*
   :io (:in isa.sm53::ain :out isa.sm53::aout :handles isa.sm53::th)
+  :track-handle sm53dx-track-handle
   :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :banks 4))
   :names (isa.sm53::exit isa.sm53::mov32i isa.sm53::mov-c isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fmul-r
           isa.sm53::lop32i isa.sm53::ldc isa.sm53::ald isa.sm53::ast isa.sm53::ipa isa.sm53::kil
+          isa.sm53::i2f-r
           isa.sm53::texs isa.sm53::tlds isa.sm53::txq isa.sm53::tld4s
-          isa.sm53::tex isa.sm53::tld isa.sm53::tld4))
+          isa.sm53::tex isa.sm53::tld isa.sm53::tld4
+          isa.sm53::tex-b isa.sm53::tld-b isa.sm53::txq-b isa.sm53::tld4-b))
 
 (defun dx-u32-le (buf off)
   (logior (aref buf off) (ash (aref buf (+ off 1)) 8)
@@ -177,6 +213,17 @@
                  (ldc :rd 3 :ra 0 :bank 0 :offset 0 :size 4 :dyn 1)
                  (iadd-r :rd 0 :ra 2 :rb 3)
                  (exit)))
+  (dx-run-case "cs-math" xl
+               '((mov32i :rd 2 :imm32 #x12345678)
+                 (imul32i :rd 3 :ra 2 :imm32 7)
+                 (mov32i :rd 4 :imm32 9)
+                 (imad32i :rd 4 :ra 3 :imm32 13)
+                 (iscadd32i :rd 7 :ra 4 :imm32 5 :shift 2)
+                 (fchk-r :pred-d 1 :rb 2)
+                 (iadd-i :rd 5 :ra 7 :imm 1 :pred 1)
+                 (i2f-c :rd 6 :cbuf-bank 0 :cbuf-offset 8 :src-fmt 2 :dst-fmt 2 :rnd 0 :sel 0)
+                 (iadd-r :rd 0 :ra 5 :rb 6)
+                 (exit)))
   ;; Direct window UAV + barrier DXIL emission check (u0 + u1 + dx.op.barrier)
   (let* ((m (isa.dxil:make-dxil-module)))
     (isa.dxil:dxil-init-stage m isa.dxil:+dxil-stage-cs+)
@@ -196,12 +243,35 @@
         (dx-check-container "cs-win-bar" (isa.dxil:dxm-out m) k)
         (format t "cs-win-bar: ok (~D bytes)~%" k))))
 
-  ;; 2. :dxil-float-any (MUFU + FFMA + FMNMX)
+  ;; Direct groupId + threadIdInGroup + atomicBinOp + atomicCompareExchange DXIL emission check
+  (let* ((m (isa.dxil:make-dxil-module)))
+    (isa.dxil:dxil-init-stage m isa.dxil:+dxil-stage-cs+)
+    (let* ((h0 (isa.dxil::dxil-ensure-uav-handle m))
+           (win-idx (isa.dxil:dxil-add-res m isa.dxil:+dxil-res-uav+ 1 1 12 0))
+           (h1 (isa.dxil:dxil-emit-create-handle m isa.dxil:+dxil-res-uav+ 1 1))
+           (tid (isa.dxil:dxil-emit-thread-id m 0))
+           (gid (isa.dxil:dxil-emit-group-id m 0))
+           (lid (isa.dxil:dxil-emit-thread-id-in-group m 0))
+           (val (isa.dxil:dxil-emit-binop m isa.dxil::+binop-add+ isa.dxil:+ty-i32+ gid lid))
+           (old-add (isa.dxil:dxil-emit-atomic-binop m h1 0 tid val))
+           (old-cas (isa.dxil:dxil-emit-atomic-cas m h1 tid old-add val))
+           (res (isa.dxil:dxil-emit-binop m isa.dxil::+binop-xor+ isa.dxil:+ty-i32+ old-add old-cas)))
+      (declare (ignore win-idx))
+      (isa.dxil:dxil-emit-barrier m 9)
+      (isa.dxil:dxil-emit-uav-store-handle m h0 tid res)
+      (isa.dxil:dxil-emit-ret-void m)
+      (let ((k (isa.dxil:dxil-finish m)))
+        (when (= k 0) (error "cs-win-atomics: dxil-finish failed"))
+        (dx-check-container "cs-win-atomics" (isa.dxil:dxm-out m) k)
+        (format t "cs-win-atomics: ok (~D bytes)~%" k))))
+
+  ;; 2. :dxil-float-any (MUFU + FFMA + FFMA_I + FMNMX)
   (let* ((words (dx-prog '((mov32i :rd 0 :imm32 #x3F800000)
                            (mov32i :rd 1 :imm32 #x40000000)
                            (mufu :rd 2 :ra 0 :fn 3)
                            (ffma-r :rd 3 :ra 2 :rb 1 :rc 0)
-                           (fmnmx-r :rd 4 :ra 3 :rb 1 :pred-s 7)
+                           (ffma-i :rd 5 :ra 3 :imm #x3F000 :rc 1)
+                           (fmnmx-r :rd 4 :ra 5 :rb 1 :pred-s 7)
                            (exit))))
          (n (length words)))
     (dotimes (i n) (setf (aref (sm53dxla-code xla) i) (aref words i)))
@@ -249,6 +319,67 @@
         (when (= len 0) (error "vs-ldc: failed why=~D" (sm53dio-why xio)))
         (dx-check-container "vs-ldc" (sm53dio-words xio) len)
         (format t "vs-ldc: ok (~D bytes)~%" len)))
+
+    ;; VS SV_VertexID (0x2FC) + SV_ClipDistance (0x2C0) + SV_Position (0x70)
+    (shade-iface-reset f (gfx-code shade-stage vertex))
+    (setf (sm53dio-stage xio) (sif-stage f) (sm53dio-parts xio) 1)
+    (shade-iface-input f 0 (gfx-code shade-slot vertex-id) 0 0)
+    (shade-iface-output f 0 (gfx-code shade-slot position) 0)
+    (shade-iface-output f 1 (gfx-code shade-slot clip-distance) 0)
+    (dotimes (i 256) (setf (aref (sm53dio-in-map xio) i) 0 (aref (sm53dio-in-scale xio) i) 0))
+    (dotimes (i 128) (setf (aref (sm53dio-out-word xio) i) 0 (aref (sm53dio-out-reg xio) i) 0))
+    (setf (aref (sm53dio-in-map xio) #xBF) 1
+          (aref (sm53dio-out-word xio) 4) (+ 1 #xB0))
+    (dotimes (c 4) (setf (aref (sm53dio-out-word xio) c) (+ 1 28 c)))
+    (let* ((words (dx-prog '((ald :rd 0 :ra 255 :offset #x2FC :size 0 :rc 255)
+                             (i2f-r :rd 4 :rb 0 :src-fmt 2 :dst-fmt 2 :rnd 0 :sel 0)
+                             (mov32i :rd 1 :imm32 0)
+                             (mov32i :rd 2 :imm32 0)
+                             (mov32i :rd 3 :imm32 #x3F800000)
+                             (ast :rd 4 :ra 255 :offset #x70 :size 0 :rc 255)
+                             (ast :rd 1 :ra 255 :offset #x74 :size 0 :rc 255)
+                             (ast :rd 2 :ra 255 :offset #x78 :size 0 :rc 255)
+                             (ast :rd 3 :ra 255 :offset #x7C :size 0 :rc 255)
+                             (ast :rd 4 :ra 255 :offset #x2C0 :size 0 :rc 255)
+                             (exit))))
+           (n (length words)))
+      (dotimes (i n) (setf (aref (sm53dio-code xio) i) (aref words i)))
+      (let ((len (sm53dio-translate xio n 0 0)))
+        (when (= len 0) (error "vs-vertid: failed why=~D" (sm53dio-why xio)))
+        (dx-check-container "vs-vertid" (sm53dio-words xio) len)
+        (format t "vs-vertid: ok (~D bytes)~%" len)))
+
+    ;; PS noperspective varying + SV_IsFrontFace + SV_Depth + SV_Target0
+    (shade-iface-reset f (gfx-code shade-stage fragment))
+    (setf (sm53dio-stage xio) (sif-stage f) (sm53dio-parts xio) 1)
+    (shade-iface-input f 0 (gfx-code shade-slot frag-coord) 0 0)
+    (shade-iface-input f 1 (gfx-code shade-slot varying) 0 (gfx-code shade-interp noperspective))
+    (shade-iface-input f 2 (gfx-code shade-slot front-facing) 0 0)
+    (shade-iface-output f 0 (gfx-code shade-slot color) 0)
+    (shade-iface-output f 1 (gfx-code shade-slot depth) 0)
+    (dotimes (i 256) (setf (aref (sm53dio-in-map xio) i) 0 (aref (sm53dio-in-scale xio) i) 0))
+    (dotimes (i 128) (setf (aref (sm53dio-out-word xio) i) 0 (aref (sm53dio-out-reg xio) i) 0))
+    (dotimes (c 4)
+      (setf (aref (sm53dio-in-map xio) (+ 28 c)) (+ 1 c)
+            (aref (sm53dio-in-map xio) (+ 32 c)) (+ 1 4 c)
+            (aref (sm53dio-out-reg xio) c) (+ 1 c)))
+    (setf (aref (sm53dio-in-map xio) 36) (+ 1 8)
+          (aref (sm53dio-out-reg xio) 4) (+ 1 4))
+    (let* ((words (dx-prog '((ipa :rd 0 :ra 255 :attr #x80 :mode 0 :pred-d 7)
+                             (ipa :rd 1 :ra 255 :attr #x84 :mode 0 :pred-d 7)
+                             (ipa :rd 5 :ra 255 :attr #x90 :mode 0 :pred-d 7)
+                             (i2f-r :rd 6 :rb 5 :src-fmt 2 :dst-fmt 2 :rnd 0 :sel 0)
+                             (fadd-r :rd 0 :ra 0 :rb 6)
+                             (mov32i :rd 2 :imm32 0)
+                             (mov32i :rd 3 :imm32 #x3F800000)
+                             (fmul-r :rd 4 :ra 1 :rb 3)
+                             (exit))))
+           (n (length words)))
+      (dotimes (i n) (setf (aref (sm53dio-code xio) i) (aref words i)))
+      (let ((len (sm53dio-translate xio n 0 0)))
+        (when (= len 0) (error "ps-fface-depth: failed why=~D" (sm53dio-why xio)))
+        (dx-check-container "ps-fface-depth" (sm53dio-words xio) len)
+        (format t "ps-fface-depth: ok (~D bytes)~%" len)))
 
     ;; PS: varying 0 (0x80..0x84) -> SV_Target0 from R0-R3, with conditional KIL
     (shade-iface-reset f (gfx-code shade-stage fragment))
@@ -318,6 +449,64 @@
                     (tld4 :rd 0 :ra 4 :rb 255 :offset 0 :ttype 1 :comp 1 :mask 15)
                     (fadd-r :rd 0 :ra 0 :rb 8)
                     (fadd-r :rd 1 :ra 1 :rb 12)
+                    (exit)))
+                  ("ps-tex-3d"
+                   ((ipa :rd 4 :ra 255 :attr #x80 :mode 0 :pred-d 7)
+                    (ipa :rd 5 :ra 255 :attr #x84 :mode 0 :pred-d 7)
+                    (mov32i :rd 6 :imm32 #x3F000000)
+                    (tex :rd 0 :ra 4 :rb 255 :offset 0 :ttype 2 :mask 15)
+                    (mov32i :rd 7 :imm32 1)
+                    (mov32i :rd 8 :imm32 2)
+                    (mov32i :rd 9 :imm32 0)
+                    (tld :rd 10 :ra 7 :rb 9 :lod 1 :offset 0 :ttype 2 :mask 15)
+                    (txq :rd 14 :ra 9 :offset 0 :query 1 :mask #xF)
+                    (fadd-r :rd 0 :ra 0 :rb 10)
+                    (exit)))
+                  ("ps-tex-cube"
+                   ((ipa :rd 4 :ra 255 :attr #x80 :mode 0 :pred-d 7)
+                    (ipa :rd 5 :ra 255 :attr #x84 :mode 0 :pred-d 7)
+                    (mov32i :rd 6 :imm32 #x3F800000)
+                    (mov32i :rd 7 :imm32 0)
+                    (texs :rd 8 :ra 4 :rb 6 :rd2 255 :offset 0 :swz 4 :ttype 12 :fp32 1)
+                    (texs :rd 10 :ra 4 :rb 6 :rd2 255 :offset 0 :swz 4 :ttype 13 :fp32 1)
+                    (tld4 :rd 0 :ra 4 :rb 255 :offset 1 :ttype 3 :comp 0 :mask 15)
+                    (fadd-r :rd 0 :ra 0 :rb 8)
+                    (fadd-r :rd 1 :ra 1 :rb 10)
+                    (exit)))
+                  ("ps-tex-bias-level"
+                   ((ipa :rd 4 :ra 255 :attr #x80 :mode 0 :pred-d 7)
+                    (ipa :rd 5 :ra 255 :attr #x84 :mode 0 :pred-d 7)
+                    (mov32i :rd 6 :imm32 #x3F000000)
+                    (mov32i :rd 7 :imm32 #x3FC00000)
+                    (tex :rd 8 :ra 4 :rb 6 :lod 2 :offset 0 :ttype 1 :mask 15)
+                    (tex :rd 12 :ra 4 :rb 7 :lod 3 :offset 0 :ttype 1 :mask 15)
+                    (texs :rd 0 :ra 4 :rb 6 :rd2 255 :offset 1 :swz 4 :ttype 6 :fp32 1)
+                    (fadd-r :rd 0 :ra 0 :rb 8)
+                    (fadd-r :rd 1 :ra 1 :rb 12)
+                    (exit)))
+                  ("ps-tex-2darray-txq"
+                   ((mov32i :rd 2 :imm32 1)
+                    (ipa :rd 3 :ra 255 :attr #x80 :mode 0 :pred-d 7)
+                    (ipa :rd 4 :ra 255 :attr #x84 :mode 0 :pred-d 7)
+                    (tex :rd 0 :ra 2 :rb 255 :offset 0 :ttype 1 :array 1 :mask 15)
+                    (mov32i :rd 5 :imm32 0)
+                    (txq :rd 8 :ra 5 :offset 0 :query 1 :mask #xF)
+                    (exit)))
+                  ("ps-tex-bindless"
+                   ((ipa :rd 4 :ra 255 :attr #x80 :mode 0 :pred-d 7)
+                    (ipa :rd 5 :ra 255 :attr #x84 :mode 0 :pred-d 7)
+                    (mov32i :rd 10 :imm32 #x10)
+                    (mov32i :rd 12 :imm32 #x20)
+                    (mov32i :rd 14 :imm32 #x10)
+                    (mov32i :rd 15 :imm32 0)
+                    (mov32i :rd 6 :imm32 1)
+                    (mov32i :rd 7 :imm32 2)
+                    (tex-b :rd 8 :ra 4 :rb 10 :ttype 1 :mask 15)
+                    (tld-b :rd 16 :ra 6 :rb 12 :ttype 1 :mask 15)
+                    (txq-b :rd 20 :ra 14 :query 1 :mask #xF)
+                    (tld4-b :rd 0 :ra 4 :rb 10 :ttype 1 :comp 1 :mask 15)
+                    (fadd-r :rd 0 :ra 0 :rb 8)
+                    (fadd-r :rd 1 :ra 1 :rb 16)
                     (exit)))))
       (let* ((tname (first tc))
              (words (dx-prog (second tc)))
