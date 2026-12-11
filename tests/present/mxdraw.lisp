@@ -44,14 +44,14 @@
         (let ((b (+ lo (* k w))))
           (setf (nth (ash b -5) words) (logior (nth (ash b -5) words) (ash v (logand b 31))))))))
 
-  (defun vtg-sph (imap-generic0 omap-position omap-generic0 &optional omap-clip0)
+  (defun vtg-sph (imap-generic0 omap-position omap-generic0 &optional omap-ps-s)
     "a vertex program's header (type 1, shader type 1)"
     (let ((w (make-list 20 :initial-element 0)))
       (setf (nth 0 w) (logior 1 (ash 1 10)))
       (when imap-generic0 (sph-bits w :vtg 'generic-imap-x 4))
       (when omap-position (sph-bits w :vtg 'omap-position-x 4))
       (when omap-generic0 (sph-bits w :vtg 'generic-omap-x 4))
-      (when omap-clip0 (sph-bits w :vtg 'omap-clip-distance0 1))
+      (when omap-ps-s (sph-bits w :vtg 'omap-point-sprite-s 1))
       w))
 
   (defun ps-sph ()

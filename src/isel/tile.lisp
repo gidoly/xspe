@@ -452,7 +452,10 @@
              (let ((x (simp (second g))) (n (third g)) (strict (eq (car g) '>)))
                (if (integerp x)
                    (if strict (<= x n) (< x n))
-                   (let ((w (uwidth x))) (and w (if strict (<= (1- (ash 1 w)) n) (<= (ash 1 w) n)))))))
+                   (or (let ((w (uwidth x))) (and w (if strict (<= (1- (ash 1 w)) n) (<= (ash 1 w) n))))
+                       (multiple-value-bind (lo hi) (const-range x)
+                         (declare (ignore lo))
+                         (and hi (if strict (<= hi n) (< hi n))))))))
             (t nil))))
 
   (defun tiles-for (expr)

@@ -48,9 +48,17 @@ iface vs+inst: slot 1 instance-id        0000000B
 iface vs+inst: in-map[0x2f8]             00000005
 iface vs+inst: slot 2 vertex-id          0000000A
 iface vs+inst: in-map[0x2fc]             00000009
-iface vs, clip 0: output 0x2c0           000012C0
+iface vs, clip 0: accepted               00010000
+iface vs, clip 0: taken                  00000001
+iface vs, clip 0: slot 2 clip-distance   00000005
+iface vs, clip 0: slot 2 idx 0           00000000
+iface vs, clip 0: ow[8] (0x2c0)          000000B1
 iface vs, layer: output 0x64             00001064
 iface ps: input 0x2c0                    000022C0
+iface ps, point-coord 0x2e0/0x2e4: taken 00000001
+iface ps, point-coord: slot 2 point-coord 0000000C
+iface ps, point-coord: in-map[0x2e0]     00000009
+iface ps, point-coord: in-map[0x2e4]     0000000A
 iface ps as a vertex program: the type   00004000
 iface ps, two interpolations at 0x80     00003080
 iface vs legacy: taken                   00000001

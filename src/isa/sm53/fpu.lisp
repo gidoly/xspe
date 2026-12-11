@@ -299,9 +299,10 @@
           (sa (if (and (= abs-b 1) (< s 0)) (sext ,width (wrap ,width (- s))) s))
           (si (if (= neg-b 1) (sext ,width (wrap ,width (- sa))) sa))
           ;; unsigned: the magnitude converted with the mode mirrored where
-          ;; neg-b negates it (RM and RP; RN and RZ are symmetric), then negated
+          ;; neg-b negates it (RM and RP; RN and RZ are symmetric), then negated;
+          ;; when raw is 0, int-to-f is +0 in every mode, so urm depends only on neg-b/rnd.
           (flip (and (= neg-b 1) (/= raw 0)))
-          (urm (rm-of (if flip (case rnd (1 2) (2 1) (t rnd)) rnd)))
+          (urm (rm-of (if (= neg-b 1) (case rnd (1 2) (2 1) (t rnd)) rnd)))
           (rm (rm-of rnd)))
      (case dst-fmt
        (1 (set-reg gpr rd (canon :f16 (if (= signed 1) (int-to-f :f16 rm si)

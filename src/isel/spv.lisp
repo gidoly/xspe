@@ -266,7 +266,9 @@
     (cond ((integerp expr)
            (or (= (ldb (byte 31 0) expr) 0) (>= (ldb (byte 8 23) expr) 1)))
           ((not (consp expr)) nil)
-          ((and (member (car expr) '(fdaz fftz fround-int)) (eq (second expr) :f32)) t)
+          ((and (member (car expr) '(fdaz fftz fround-int int-to-f)) (eq (second expr) :f32)) t)
+          ((and (member (car expr) '(fneg fabs)) (eq (second expr) :f32) (= (length expr) 3))
+           (spv-daz-flushed-p (third expr)))
           ((and (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) 31))
            (spv-daz-flushed-p (third expr)))
           ((and (eq (car expr) 'logxor) (= (length expr) 3) (eql (third expr) #x80000000))
@@ -277,11 +279,15 @@
 
   (defun spv-daz-bind-target (tile p k target)
     "Reject raw subnormal-capable targets on parameters marked :daz-inputs so
-     the cover inserts an explicit flush before Trunc/Floor/Ceil/RoundEven."
+     the cover inserts an explicit flush before Trunc/Floor/Ceil/RoundEven,
+     and reject OpConvertUToF targets not provably in [0, 2^32)."
     (declare (ignore k))
-    (if (and (member p (getf tile :daz-inputs)) (not (spv-daz-flushed-p target)))
-        :reject
-        target))
+    (cond ((and (member p (getf tile :daz-inputs)) (not (spv-daz-flushed-p target)))
+           :reject)
+          ((and (equal (getf tile :op) "OpConvertUToF")
+                (not (let ((w (gpu-scalar-width target))) (and w (<= w 32)))))
+           :reject)
+          (t target)))
 
   (defun spv-float-host (fenv)
     "the host table of the float tiles under the float environment FENV"
@@ -301,6 +307,14 @@
                       (append
                        (mapcar (lambda (o)
                                  (multiple-value-bind (params body) (spv-lambda-body (cdr o) 1)
+                                   ;; OpBitFieldSExtract's DEFSPV binds (let ((f ...))) and spells sext
+                                   ;; with logbitp; normalize it to (sext count ...) so guest sext forms
+                                   ;; cover cleanly through tile-defined-body's outer undefined guard.
+                                   (when (and params (string= (car o) "OpBitFieldSExtract"))
+                                     (destructuring-bind (base offset count) params
+                                       (setq body `(if (or (= ,count 0) (> (+ ,offset ,count) 32))
+                                                       (undefined 32)
+                                                       (wrap 32 (sext ,count (bit-field ,base ,offset ,count)))))))
                                    (and params (list :op (car o) :rkind :u32 :params params
                                                      :okinds (mapcar (constantly :u32) params) :body body
                                                      :lanes 1))))
@@ -341,6 +355,8 @@
                                    (list (spv-tile "OpFmaKHR" :f32 '(:f32 :f32 :f32) :fenv fenv :lanes 1)))
                               (mapcar (lambda (op) (spv-tile op :u32 '(:f32) :fenv fenv :lanes 1 :guarded t))
                                       '("OpConvertFToU" "OpConvertFToS"))
+                              (mapcar (lambda (op) (spv-tile op :f32 '(:u32) :fenv fenv :lanes 1 :ops '(isa.spirv::i32)))
+                                      '("OpConvertSToF" "OpConvertUToF"))
                               (list (spv-tile "OpSelect" :f32 '(:bool :f32 :f32) :fenv fenv :lanes 1)
                                     (spv-scalar-bitcast-tile))))))
           (push (cons fenv tiles) *spv-scalar-float-tiles*)

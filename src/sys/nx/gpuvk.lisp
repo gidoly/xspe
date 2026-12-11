@@ -541,6 +541,17 @@
 (define-mx-integer mx-color-integer :color)
 (define-mx-integer mx-texture-integer :texture)
 
+(defmacro mx-say-op (op)
+  "write SM53 instruction index OP's lowercase mnemonic"
+  (let ((g (gensym "OP")))
+    `(let ((,g ,op))
+       (declare (type (signed-byte 32) ,g))
+       (case ,g
+         ,@(loop for i in (isa-insn-list 'sm53)
+                 collect `(,(insn-index i) (host-write-string ,(string-downcase (symbol-name (insn-name i))))))
+         (otherwise (host-write-string "?")))
+       nil)))
+
 (defun mx-vk-translate (p stage a b &optional (key 0))
   "the module of STAGE's program at GPU address B (A its VertexA, 0 for none), translated with KEY -> its cache
    entry, its handle 0 when it failed (*MX-XL*'s reason)"
@@ -622,8 +633,13 @@
                   (3 (say 0 "two interpolations in the generic vector at 0x" (hex (logand r #xFFF) 3)))
                   (4 (say 0 "the header's type is not the stage's"))
                   (otherwise (say 0 "more than 32 slots"))))
-              (say 0 "maxwell: the program at 0x" (hex b 10) " (stage " (udec stage) ") is not translated: reason "
-                   (udec (isel::mxspv-why x)) " at word " (udec (isel::mxspv-fail-pc x)))))
+              (progn
+                (say 0 "maxwell: the program at 0x" (hex b 10) " (stage " (udec stage) ") is not translated: reason "
+                     (udec (isel::mxspv-why x)) " at word " (udec (isel::mxspv-fail-pc x)))
+                (when (>= lib:*fmt-verbose* 2)
+                  (say-on 2 "maxwell:   op ")
+                  (mx-say-op (isel::mxspv-fail-op x))
+                  (say 2 " word 0x" (hex (aref (isel::mxspv-code x) (isel::mxspv-fail-pc x)) 16))))))
         i))))
 
 (defun mx-vk-program (p ch stage &optional (corner 0))

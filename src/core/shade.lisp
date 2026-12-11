@@ -63,7 +63,8 @@
   color                                 ; fragment output: colour target (index = target)
   depth                                 ; fragment output: depth
   vertex-id                             ; vertex input: VertexIndex (uint bits in every component)
-  instance-id)                          ; vertex input: InstanceIndex (uint bits in every component)
+  instance-id                           ; vertex input: InstanceIndex (uint bits in every component)
+  point-coord)                          ; fragment input: PointCoord (x, y, 0, 1)
 
 (defgfxenum shade-interp smooth flat noperspective)
 

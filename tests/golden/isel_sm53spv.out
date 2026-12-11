@@ -674,5 +674,10 @@ f2i-r abs-b=1 signed=1 on :spv-float: combine 1 0 variants, the sets 2; verified
 f2i-r ftz=1 signed=1 on :spv-float-flush: combine 1 0 variants, the sets 3; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
 f2i-r ftz=1 neg-b=1 signed=1 on :spv-float-flush: combine 1 0 variants, the sets 1; verified 8/8, proved
 f2i-c ftz=1 signed=1 on :spv-float-flush: combine 1 0 variants, the sets 3; verified 8/8, proved; verified 8/8, proved; verified 8/8, proved
+i2f-r signed=1 on :spv-float: combine 1 1 variants, the sets 2; verified 8/8, proved; verified 8/8, proved
+i2f-r neg-b=1 signed=1 on :spv-float: combine 1 0 variants, the sets 1; verified 8/8, proved
+i2f-r neg-b=1 signed=0 on :spv-float: combine 1 1 variants, the sets 1; verified 8/8, proved
+i2f-c signed=1 on :spv-float: combine 1 1 variants, the sets 2; verified 8/8, proved; verified 8/8, proved
+i2f-i neg-b=1 signed=1 on :spv-float: combine 1 0 variants, the sets 1; verified 8/8, proved
 texs fp32=1 rd2=255 on :spv-float: combine 1 0 variants, the sets 1; verified 8/8, unsupported
 [exit 0]

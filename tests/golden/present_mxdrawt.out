@@ -3,7 +3,7 @@ maxwell: a compare function 0x0000 is no value the class header names: using alw
 maxwell: the program at 0x0000301000 (stage 0) is not translated: reason 1 at word 7
 maxwell: a draw is not drawn: a program of it is not translated to SPIR-V (counted by reason)
 maxwell: a texture or sampler index past its pool's largest is refused (counted)
-maxwell: the program at 0x0000301C00 (stage 0) is not translated: reason 255, the header's output word at 0x2C0 has no place
+maxwell: the program at 0x0000301C00 (stage 0) is not translated: reason 255, the header's output word at 0x2E0 has no place
 maxwell draws 7
 drawn 4
 presenter draws 4
@@ -28,4 +28,6 @@ model: clears 1 draws 4, last draw count 3, attachment 0 write mask #xF
 mxspv ftz: ok 1, modes-missing 1, denorm-cap 0, denorm-mode 0
 mxspv vs 0x280: iface 1, ok 1, loc17 1
 mxspv ps 0x280: iface 1, ok 1, loc17 1
+mxspv vs 0x2c0: iface 1, ok 1, builtin3 1
+mxspv ps 0x2e0: iface 1, ok 1, builtin16 1
 [exit 0]

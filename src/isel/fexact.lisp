@@ -802,7 +802,7 @@
     "where an operation's rounding mode is in EXPR: 2 in (op fmt rm . args) of
      the arithmetic, 3 in (fcvt to from rm x); nil for another form"
     (and (consp expr)
-         (cond ((and (member (car expr) '(fadd fsub fmul fdiv ffma fsqrt fround-int fcvt-to-int))
+         (cond ((and (member (car expr) '(fadd fsub fmul fdiv ffma fsqrt fround-int int-to-f fcvt-to-int))
                      (> (length expr) 3)) 2)
                ((and (eq (car expr) 'fcvt) (= (length expr) 5)) 3)
                (t nil))))

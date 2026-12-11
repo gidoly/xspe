@@ -75,7 +75,8 @@
     (cond ((atom x) nil)
           ((eq (car x) 'quote) nil)
           ((member (car x) '(fnan-p finf-p fzero-p fsign flt fle feq funord fadd fsub fmul fdiv ffma fsqrt
-                             fneg fabs fdaz fftz fsat fmin fmax fexp2 flog2 fsin fcos fapprox fconst))
+                             fneg fabs fdaz fftz fsat fmin fmax fexp2 flog2 fsin fcos fapprox fconst
+                             int-to-f fcvt fcvt-to-int fround-int))
            t)
           (t (some #'gpu-float-form-p (cdr x)))))
 
@@ -124,6 +125,32 @@
                   (eql (second (second (third expr))) 32)
                   (integerp (third (third expr))) (< -32 (third (third expr)) 0))
              (cons `(wrap 32 (ash ,(second (third expr)) (- ,(- (third (third expr)))))) out))
+            ;; OpSNegate reads (sext 32 x) after simp stripped the redundant sign extension under wrap 32
+            ((and (eq kind :u32) (consp expr) (eq (car expr) 'wrap) (eql (second expr) 32)
+                  (consp (third expr)) (eq (car (third expr)) '-) (= (length (third expr)) 2)
+                  (not (and (consp (second (third expr))) (eq (car (second (third expr))) 'sext))))
+             (cons `(wrap 32 (- (sext 32 ,(second (third expr))))) out))
+            ;; (sext k (- x)) mod 2^k = OpBitFieldSExtract of (wrap 32 (- x)) at bits 0..k-1
+            ((and (eq kind :u32) (consp expr) (eq (car expr) 'wrap) (eql (second expr) 32)
+                  (consp (third expr)) (eq (car (third expr)) 'sext) (= (length (third expr)) 3)
+                  (integerp (second (third expr))) (< 0 (second (third expr)) 32)
+                  (consp (third (third expr))) (eq (car (third (third expr))) '-)
+                  (= (length (third (third expr))) 2))
+             (let ((k (second (third expr))) (x (second (third (third expr)))))
+               (cons `(wrap 32 (sext ,k (bit-field (wrap 32 (- ,x)) 0 ,k))) out)))
+            ;; narrow (sext k x) inside int-to-f -> OpConvertSToF of wrapped OpBitFieldSExtract,
+            ;; or narrow (sext 64 x) when x is statically within signed 32-bit range
+            ((and (consp expr) (eq (car expr) 'int-to-f) (= (length expr) 4)
+                  (consp (fourth expr)) (eq (car (fourth expr)) 'sext) (= (length (fourth expr)) 3)
+                  (integerp (second (fourth expr)))
+                  (or (< 0 (second (fourth expr)) 32)
+                      (and (> (second (fourth expr)) 32)
+                           (multiple-value-bind (lo hi) (const-range (third (fourth expr)))
+                             (and lo (>= lo (- (ash 1 31))) (< hi (ash 1 31)))))))
+             (let ((k (second (fourth expr))) (x (third (fourth expr))))
+               (cons `(int-to-f ,(second expr) ,(third expr)
+                                ,(if (< k 32) `(sext 32 (wrap 32 (sext ,k ,x))) `(sext 32 (wrap 32 ,x))))
+                     out)))
             ;; a choice on a test (a float's class, a comparison): OpSelect's condition is the test as a bool
             ((and (consp expr) (eq (car expr) 'if) (= (length expr) 4)
                   (not (and (consp (second expr)) (eq (car (second expr)) '=) (eql (third (second expr)) 1)))
