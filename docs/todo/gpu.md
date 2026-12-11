@@ -94,8 +94,6 @@ Build models (`docs/build-models.md`). Branch `dynbuild`, worktree `~/lisp-ps3-d
 3. **Metal has no dynamic form.** Baselines and dynamic builds take the spec tables (apple7).
 4. **The mobile and Apple generic GPU cost models have one member each** (`vkmobile` = Mali-G715, `applegpu` =
    M5). Measure an Adreno and an older Apple GPU through ucas, then run `tools/costmean/costmean.py`.
-5. **The run-time floor refusal is untested.** No conforming device here is below the floor. A test could build a
-   dynamic present with a raised floor (a test-only `vklimits.h`) and check the refusal message.
 
 ## Open GitHub issues
 

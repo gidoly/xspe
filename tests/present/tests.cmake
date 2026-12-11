@@ -32,6 +32,16 @@ add_test(NAME present_bans_runtime
         -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bans_runtime -P ${present_t}/bans_runtime.cmake)
 set_tests_properties(present_bans_runtime PROPERTIES RUN_SERIAL TRUE)  # its live part opens the GPU
+# XSPE_VK_LIMITS=dynamic floor refusal (<prefix>_vk_rt_fill against stand-in devices, and present.c against a
+# raised-floor dynamic vklimits.h on a live GPU when Vulkan exists)
+add_test(NAME present_vk_floor_refusal
+    COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX} -DSRC=${PROJECT_SOURCE_DIR}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t} -DGEN=${XSPE_GEN_DIR}
+        -DSPEC=${PROJECT_SOURCE_DIR}/src/isa/vk/gen/limits.lisp -DAPI=1.3
+        -DVKDEVICE=${PROJECT_SOURCE_DIR}/cmake/vkdevice.cmake -DBANS=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/vulkan/bans.h
+        -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/floor_refusal -P ${present_t}/floor_refusal.cmake)
+set_tests_properties(present_vk_floor_refusal PROPERTIES RUN_SERIAL TRUE)
 # gpu.cmake's UNORM_TOL=1 pixel-probe comparison helper: interior +-1 allowed, exact/bounds/count mismatches fail
 add_test(NAME present_unorm_check
     COMMAND ${CMAKE_COMMAND} -DGPU_CMAKE=${present_t}/gpu.cmake -DOUT=${CMAKE_CURRENT_BINARY_DIR}/unorm_check

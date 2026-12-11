@@ -151,7 +151,7 @@ cross-checks, with the label `oracle`:
   (`tests/input.cmake`): empty, what needs it is left out and configure says so; a path
   that does not exist stops configure, naming the variable and its value. Nothing is
   skipped at run time for a missing input.
-* **Vulkan** (`vk_layout`, `vk_resolute`, `present_gpu`, `present_sdl3`)
+* **Vulkan** (`vk_layout`, `vk_resolute`, `present_gpu`, `present_sdl3`, `present_vk_floor_refusal`)
   run where the headers, the library or a device are found. A GPU test
   whose pixels come from a float-to-UNORM8 conversion passes `-DUNORM_TOL=1`
   and `-DUNORM_LINES=<regex>` to `tests/present/gpu.cmake`: a line the regex
