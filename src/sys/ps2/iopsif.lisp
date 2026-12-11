@@ -479,7 +479,7 @@
                  ;; psize, src, dest, size): the data first, then the packet with its cid
                  (unless (or (= size 0) (= dst 0) (= (ee-addr dst) 0))
                    (guest-move (ee-addr dst) (iop-cstr a3) size))
-                 (let ((s *sifq-stage*) (n (min 16 (ash (+ (logand a2 #xFF) 3) -2))))
+                 (let ((s *sifq-stage*) (n (min +sifq-words+ (ash (+ (logand a2 #xFF) 3) -2))))
                    (dotimes (w n) (setf (aref s w) (iop-mem32 (+ a1 (* 4 w)))))
                    (setf (aref s 0) (logior (logand a2 #xFF) (ash size 8)) (aref s 1) dst (aref s 2) a0)
                    (sifq-push n))

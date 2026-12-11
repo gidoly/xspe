@@ -85,7 +85,7 @@
 
 (defun sif-packet (n)
   "the Nth packet queued for the EE from the last (0 the last): its first 12 words"
-  (let ((slot (* 16 (logand (wrap 32 (- *sifq-tail* 1 n)) 63))))
+  (let ((slot (* +sifq-words+ (logand (wrap 32 (- *sifq-tail* 1 n)) 63))))
     (loop for i below 12 collect (aref *sifq* (+ slot i)))))
 
 (defun ee-bytes (a n) (loop for i below n collect (ram-read8 (+ a i))))
@@ -186,7 +186,27 @@
                (list *iop-mods* (iop-server-of-sid #x12345) (aref *ithr-status* 1) (iop-free-sizes 0))
                (list 0 -1 0 *free0*))
         (send-packet (list 36 0 #x80000009 0 #x11 #x40000 #x22 #x33 #x12345))
-        (check "and a bind of the module's server: none" (subseq (sif-packet 0) 8 11) '(#x80000009 0 0)))))
+        (check "and a bind of the module's server: none" (subseq (sif-packet 0) 8 11) '(#x80000009 0 0))
+        ;; SendCmd of 112 bytes (28 words) and 255 bytes (64 words) at slot 63: full packet copied and delivered
+        (dotimes (w 64) (iop-mem-write32 (+ #x180000 (* 4 w)) (+ #xA000 w)))
+        (iop-mem-write32 #x190010 0) (iop-mem-write32 #x190014 0)
+        (iop-set-gpr 5 #x180000) (iop-set-gpr 7 0) (iop-set-gpr 29 #x190000)
+        (setq *sif-ee-recv* (ee-addr #x1F0000))
+        (dolist (case '((112 28 #x80000055 "SendCmd 112 bytes at slot 63")
+                        (255 64 #x80000066 "SendCmd 255 bytes at slot 63")))
+          (let ((bytes (first case)) (words (second case)) (cid (third case)) (label (fourth case)))
+            (dotimes (i +sifq-words+) (setf (aref *sifq* i) (+ #xCAFE0000 i)))
+            (setq *sifq-head* 63 *sifq-tail* 63 *sif-busy* 0)
+            (iop-set-gpr 4 cid) (iop-set-gpr 6 bytes)
+            (iop-sifcmd 12)
+            (sif-deliver)
+            (check label
+                   (list (ram-read32 *sif-ee-recv*) (ram-read32 (+ *sif-ee-recv* 8))
+                         (ram-read32 (+ *sif-ee-recv* (* 4 (- words 1))))
+                         (aref *sifq* 0) (aref *sifq* (- +sifq-words+ 1)))
+                   (list bytes cid (+ #xA000 (- words 1)) #xCAFE0000 (+ #xCAFE0000 (- +sifq-words+ 1))))))
+        (dotimes (i +sifq-words+) (setf (aref *sifq* i) 0))
+        (setq *sifq-head* 0 *sifq-tail* 0 *sif-busy* 0 *sif-ee-recv* 0))))
   nil)
 
 (iopsif-main)

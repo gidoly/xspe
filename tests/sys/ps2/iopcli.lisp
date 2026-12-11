@@ -67,7 +67,7 @@
 
 (defun sif-packet (n)
   "the Nth packet queued for the EE from the last (0 the last): its first 14 words"
-  (let ((slot (* 16 (logand (wrap 32 (- *sifq-tail* 1 n)) 63))))
+  (let ((slot (* +sifq-words+ (logand (wrap 32 (- *sifq-tail* 1 n)) 63))))
     (loop for i below 14 collect (aref *sifq* (+ slot i)))))
 
 (defun send-packet (words)

@@ -30,18 +30,19 @@
 (in-package :sys.ps2)
 
 (defconstant +sif-cmd-buf+ #x0001F000)    ; the IOP's command buffer (SUBADDR)
+(defconstant +sifq-words+ 64 "words per queued SIF0 packet slot (8-bit psize 0..255 bytes -> 0..64 words)")
 (defconstant +rpc-recv+ #xDEADBEF0)
 (defconstant +rpc-xor+ #xACACACAC)
 
 (declaim (type (unsigned-byte 32) *sif-ee-recv* *sif-data* *sif-data-size* *sif-mainaddr* *sifq-head*
                *sifq-tail* *sif-busy* *iop-modules* *iop-calls* *iop-unknown*)
-         (type (simple-array (unsigned-byte 32) (1024)) *sifq*)
+         (type (simple-array (unsigned-byte 32) (4096)) *sifq*)
          (type (simple-array (unsigned-byte 32) (8)) *sif-sreg*))
 (defparameter *sif-ee-recv* 0)            ; the EE's command buffer (physical)
 (defparameter *sif-data* 0)               ; where the last RPC's data were sent from (physical)
 (defparameter *sif-data-size* 0)
 (defparameter *sif-mainaddr* 0)
-(defparameter *sifq* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)) ; 64 packets of 16 words
+(defparameter *sifq* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)) ; 64 packets of 64 words
 (defparameter *sifq-head* 0)
 (defparameter *sifq-tail* 0)
 (defparameter *sif-busy* 0)               ; 1: a packet delivered and not yet taken
@@ -79,14 +80,14 @@
 
 ;;; ---- packets to the EE ----------------------------------------------------------------------
 
-(declaim (type (simple-array (unsigned-byte 32) (16)) *sifq-stage*))
-(defparameter *sifq-stage* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(declaim (type (simple-array (unsigned-byte 32) (64)) *sifq-stage*))
+(defparameter *sifq-stage* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun sifq-push (words)
   "queue a packet of WORDS words (in *SIFQ-STAGE*)"
   (declare (type (unsigned-byte 32) words))
-  (let ((slot (* 16 (logand *sifq-tail* 63))))
-    (dotimes (i 16) (setf (aref *sifq* (+ slot i)) (if (< i words) (aref *sifq-stage* i) 0)))
+  (let ((slot (* +sifq-words+ (logand *sifq-tail* 63))))
+    (dotimes (i +sifq-words+) (setf (aref *sifq* (+ slot i)) (if (< i words) (aref *sifq-stage* i) 0)))
     (setq *sifq-tail* (wrap 32 (+ *sifq-tail* 1))))
   nil)
 
@@ -107,7 +108,8 @@
    again after the last one (sceSifSetDChain), as the IOP's DMA lands nothing before; a handler that only cleared
    the header's size has not taken it"
   (when (and (= *sif-busy* 0) (/= *sifq-head* *sifq-tail*) (/= *sif-ee-recv* 0))
-    (let ((slot (* 16 (logand *sifq-head* 63))) (words (ceiling (logand (aref *sifq* (* 16 (logand *sifq-head* 63))) #xFF) 4)))
+    (let* ((slot (* +sifq-words+ (logand *sifq-head* 63)))
+           (words (min +sifq-words+ (ceiling (logand (aref *sifq* slot) #xFF) 4))))
       (when (>= *kern-log* 2)
         (say 0 "sif: to the EE, command " (hex (aref *sifq* (+ slot 2)) 8) " (" (udec (* 4 words)) " bytes), "
              (udec (wrap 32 (- *sifq-tail* *sifq-head* 1))) " more waiting"))

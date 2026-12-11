@@ -70,7 +70,7 @@
   (coerce (loop for i from 0 for c = (ram-read8 (+ +iop-flat+ (logand a #x1FFFFF) i)) until (= c 0) collect (code-char c))
           'string))
 
-(defun lf-last () (let ((slot (* 16 (logand (wrap 32 (- *sifq-tail* 1)) 63)))) (aref *sifq* (+ slot 4))))
+(defun lf-last () (let ((slot (* +sifq-words+ (logand (wrap 32 (- *sifq-tail* 1)) 63)))) (aref *sifq* (+ slot 4))))
 
 (defun ioplf-main ()
   (stage-reset)

@@ -18,4 +18,6 @@ ok the next call: its func on the same stack, not 64 bytes under it
 ok a call whose func waits on an event flag: answered, its own RPC_END
 ok after an IOP reset: no module, no server, no thread, sysmem as at the start
 ok and a bind of the module's server: none
+ok SendCmd 112 bytes at slot 63
+ok SendCmd 255 bytes at slot 63
 [exit 0]

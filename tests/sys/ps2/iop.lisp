@@ -120,7 +120,7 @@
 
 (defun sif-last ()
   "the last packet queued to the EE: its first 4 words"
-  (let ((slot (* 16 (logand (wrap 32 (- *sifq-tail* 1)) 63))))
+  (let ((slot (* +sifq-words+ (logand (wrap 32 (- *sifq-tail* 1)) 63))))
     (loop for i below 4 collect (aref *sifq* (+ slot i)))))
 
 (defun reply (n) (ram-words +reply+ n))
@@ -258,8 +258,30 @@
   (check "SMFLAG: SIFINIT, CMDINIT and BOOTEND, both ways" (list (io-read32 #x1000F230) (sif-get-reg 4))
          '(#x70000 #x70000))
   (sif-two-packets)
+  (sif-large-packets)
   (setq *iop-fileio-version* 1000 *fio-reply* 0)
   nil)
+
+(defun sif-large-packets ()
+  "a 112-byte (28-word) and a 255-byte (64-word) packet queued at slot 63 deliver cleanly without trapping or touching slot 0"
+  (setq *sif-ee-recv* (ee-addr #x1F0000))
+  (dolist (case '((112 28 #x80000033 "112-byte (28-word) packet at slot 63")
+                  (255 64 #x80000044 "255-byte (64-word) packet at slot 63")))
+    (let ((bytes (first case)) (words (second case)) (cid (third case)) (label (fourth case))
+          (s *sifq-stage*))
+      (dotimes (i +sifq-words+) (setf (aref *sifq* i) (+ #xCAFE0000 i)))
+      (setq *sifq-head* 63 *sifq-tail* 63 *sif-busy* 0)
+      (dotimes (i words) (setf (aref s i) (+ #x2100 i)))
+      (setf (aref s 0) bytes (aref s 1) 0 (aref s 2) cid)
+      (sifq-push words)
+      (sif-deliver)
+      (check label
+             (list (ram-read32 *sif-ee-recv*) (ram-read32 (+ *sif-ee-recv* 8))
+                   (ram-read32 (+ *sif-ee-recv* (* 4 (- words 1))))
+                   (aref *sifq* 0) (aref *sifq* (- +sifq-words+ 1)) *sifq-head* *sifq-tail*)
+             (list bytes cid (+ #x2100 (- words 1)) #xCAFE0000 (+ #xCAFE0000 (- +sifq-words+ 1)) 64 64))))
+  (dotimes (i +sifq-words+) (setf (aref *sifq* i) 0))
+  (setq *sifq-head* 0 *sifq-tail* 0 *sif-busy* 0 *sif-ee-recv* 0))
 
 (defun sif-two-packets ()
   "two packets for the EE queued at once: the second lands only after the EE sets its DMA chain again (its
