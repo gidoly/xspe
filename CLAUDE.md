@@ -81,6 +81,11 @@ rules that sessions get wrong, and it points to the skills that hold the procedu
   with an option. Read them only in a resolute (`CTIL_ENV`), never in the description.
 - File names have 8 characters at most where possible. Each Lisp file starts with `;;;; name.lisp - one line` and
   the SPDX line. Each area has one package (`ISA.PPC`, `SYS.PS3.LV2`), named for what it is.
+- **Port `nx` and `ounce` in batches from ScarletNX (`UNVERIFIED`).** Port changes for `nx` and `ounce` from
+  older commits of ScarletNX (`xspe-port-scarletnx`). Mark each ported part `UNVERIFIED` until a run tests it.
+  Port related items in large batches, as done for `sm53` and `sm86`. Run the build and tests once after a batch
+  to save time and reach a boot sooner. Keep host GPU and CPU details in `src/present/`, `src/isel/` and
+  `src/hostisa/`, not in `src/sys/`.
 
 ## Host back ends, solvers and build models
 
