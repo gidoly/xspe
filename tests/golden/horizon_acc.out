@@ -82,7 +82,23 @@ acc:su GetBaasAccountAdministrator: 0 handles 50009
 IsLinkedWithNintendoAccount: 0 00000000
 IAdministrator 290: 28F07C
 ok: the online account's page: UnderMaintenance
-ipc: [todo] nn::account::IAccountServiceForAdministrator cmd 200 has no body here: answered as a stub
-acc:su BeginUserRegistration, not ported: 0 00000000 00000000 00000000 00000000
-requests with no body here: 1, to undeclared commands: 1
+nx: the services' random bytes are a SplitMix64 sequence seeded with the virtual clock, 0 us (no console's generator to read)
+acc:su BeginUserRegistration: 0 7B1D4DAF E220A839 A1B965F4 AE789E6A
+acc:su CompleteUserRegistration: 0
+acc:su GetUserCount after register: 0 00000002
+ok: two users
+acc:su GetProfileEditor: 0 handles 5800A
+IProfileEditor Store: 0
+IProfileEditor GetBase: 0 7B1D4DAF E220A839 A1B965F4 AE789E6A 5C2AAD80 00000000 63696C41 00000065 00000000 00000000 00000000 00000000 00000000 00000000
+ok: stored nickname Alice
+IProfileEditor StoreWithImage: 0
+IProfileEditor GetImageSize: 0 00000004
+ok: custom image size
+acc:su SetUserPosition 0: 0
+acc:su DeleteUser playing: C87C
+ok: DeleteUser playing user: UserNotExist
+acc:su DeleteUser registered: 0
+acc:su GetUserCount after delete: 0 00000001
+ok: back to one user
+requests with no body here: 0, to undeclared commands: 1
 [exit 0]

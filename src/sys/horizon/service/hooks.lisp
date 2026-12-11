@@ -70,6 +70,10 @@
 (defun nv-syncpt-hook ()
   (gsv-syncpt-changed))
 
+(defun fsp-save-size (type journal)
+  (declare (type (unsigned-byte 32) type journal))
+  (am-save-size type journal))
+
 (defun obj-freed (o)
   (declare (type u32 o))
   (fsp-obj-freed o)

@@ -60,9 +60,9 @@ set GetAvailableLanguageCodeCount2: 0
    00000000 00000009 00000000 00000000 4F434653 00000000 00000000 00001234 00000012 DEADBEEF DEADBEEF DEADBEEF
 set GetRegionCode: 0
    00000000 00000009 00000000 00000000 4F434653 00000000 00000000 00001234 00000001 DEADBEEF DEADBEEF DEADBEEF
-ipc: [todo] nn::settings::ISettingsServer cmd 7 has no body here: answered as a stub
-set GetKeyCodeMap (no body here): 0
+set GetKeyCodeMap: 0
    00000000 00000008 00000000 00000000 4F434653 00000000 00000000 00001234
+   buffer 03000001 00000005 00000064 00000003
 set GetDeviceNickName: 0
    00000000 00000008 00000000 00000000 4F434653 00000000 00000000 00001234
    buffer 65707378 00000000 00000000
@@ -164,5 +164,5 @@ ConnectToNamedPort, 8 chars before a free page (no NUL): E601
 ConnectToNamedPort, NUL before a free page: 0
 a request on the closed handle: InvalidHandle: E401
    00000004 00000808
-requests with no body here: 1, to undeclared commands: 2
+requests with no body here: 0, to undeclared commands: 2
 [exit 0]

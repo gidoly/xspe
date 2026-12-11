@@ -34,14 +34,34 @@
 ;;;;     read past its end is OutOfRange.
 ;;;;   * IFileSystem, IFile and IDirectory: src/sys/horizon/fs/files.lisp.
 ;;;;
-;;;; Not ported yet: the save data info readers (60, 61, 62) and their extra
-;;;; data (71), the device operator (400), the event notifiers (500, 501,
-;;;; 510), the multi-commit manager (1200), the transfer prohibiter (83):
-;;;; answered as stubs, counted and said once.
+;;;;   * OpenSaveDataInfoReader (60, 61, 62): ISaveDataInfoReader whose
+;;;;     ReadSaveDataInfo answers 0 entries (UNVERIFIED, from ScarletNX).
+;;;;   * ReadSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute (71):
+;;;;     attribute, owner and am's sizes masked into extra_data
+;;;;     (UNVERIFIED, from ScarletNX).
+;;;;   * OpenDeviceOperator (400), OpenSaveDataTransferProhibiter (83),
+;;;;     Open*DetectionEventNotifier / OpenSystemDataUpdateEventNotifier
+;;;;     (500, 501, 510) and OpenMultiCommitManager (1200): sub-objects and
+;;;;     unsignaled detection events, IMultiCommitManager Add/Commit across
+;;;;     up to 10 open file systems (UNVERIFIED, from ScarletNX).
 
 (in-package :sys.horizon.service)
 
+(defconstant rc-fs-invalid-argument #x2EE202)                    ; 2-6001 InvalidArgument
+(defconstant rc-fs-multi-commit-has-overlapping-targets #x327E02) ; 2-6463 MultiCommitHasOverlappingTargets
+(defconstant rc-fs-multi-commit-file-system-limit #x346C02)       ; 2-6710 MultiCommitFileSystemLimit
+(defconstant +fs-multi-commit-max+ 10)
+(defconstant +fs-extra-data-size+ #x200)
+(defconstant +fs-extra-owner+ #x40)
+(defconstant +fs-extra-available+ #x58)
+(defconstant +fs-extra-journal+ #x60)
+
 (defparameter *fsp-said* 0)   ; bit 0: no RomFS said
+
+(declaim (notinline fsp-save-size))
+(defun fsp-save-size (type journal)
+  (declare (type (unsigned-byte 32) type journal) (ignorable type journal))
+  0)
 
 (defun fsp-reset ()
   (fs-files-reset)
@@ -55,8 +75,42 @@
   (let ((i (aref *obj-iface* o)) (d (aref *obj-data* o)))
     (cond ((= i (iface-of "nn::fssrv::sf::IFileSystem")) (fss-close d))
           ((= i (iface-of "nn::fssrv::sf::IFile")) (file-close d))
-          ((= i (iface-of "nn::fssrv::sf::IDirectory")) (dir-close d))))
+          ((= i (iface-of "nn::fssrv::sf::IDirectory")) (dir-close d))
+          ((= i (iface-of "nn::fssrv::sf::IEventNotifier")) (event-unref d))))
   nil)
+
+;; UNVERIFIED: ported from ScarletNX fs.c
+(defmacro fsp-give-plain (var iface)
+  (let ((o (gensym "OBJ")))
+    `(let ((,o (obj-new (iface-of ,iface) 0)))
+       (declare (type u32 ,o))
+       (if (= ,o obj-max) rc-out-of-handles (progn (setq ,var (+ ,o 1)) rc-ok)))))
+
+;; UNVERIFIED: ported from ScarletNX fs.c
+(defmacro fsp-give-notifier (var)
+  (let ((e (gensym "EV")) (o (gensym "OBJ")))
+    `(let ((,e (event-new 0)))
+       (declare (type u32 ,e))
+       (if (= ,e event-max)
+           rc-out-of-handles
+           (let ((,o (obj-new (iface-of "nn::fssrv::sf::IEventNotifier") 0)))
+             (declare (type u32 ,o))
+             (if (= ,o obj-max)
+                 (progn (event-unref ,e) rc-out-of-handles)
+                 (progn (setf (aref *obj-data* ,o) ,e) (setq ,var (+ ,o 1)) rc-ok)))))))
+
+;; UNVERIFIED: byte I of nn::fs::SaveDataExtraData (ScarletNX fs.c)
+(defun fsp-extra-byte (attribute i owner available journal)
+  (declare (type u64 attribute owner available journal) (type u32 i))
+  (cond ((< i 8) (ldb (byte 8 (* 8 i)) owner))
+        ((< i #x40) (wr8 (+ attribute i)))
+        ((and (>= i +fs-extra-owner+) (< i (+ +fs-extra-owner+ 8)))
+         (ldb (byte 8 (* 8 (- i +fs-extra-owner+))) owner))
+        ((and (>= i +fs-extra-available+) (< i (+ +fs-extra-available+ 8)))
+         (ldb (byte 8 (* 8 (- i +fs-extra-available+))) available))
+        ((and (>= i +fs-extra-journal+) (< i (+ +fs-extra-journal+ 8)))
+         (ldb (byte 8 (* 8 (- i +fs-extra-journal+))) journal))
+        (t 0)))
 
 ;; an object of IFACE that keeps the storage's slot SLOT (FS-NONE: none was
 ;; free), into the output VAR -> the result; the slot closed with CLOSE when
@@ -238,23 +292,42 @@
   :out-objects ((filesystem "nn::fssrv::sf::IFileSystem"))
   (fsp-give filesystem "nn::fssrv::sf::IFileSystem" (fss-open-save (wr8 (+ attribute #x20)) attribute) fss-close))
 
+;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 60 "OpenSaveDataInfoReader"
-  :out-objects ((reader "nn::fssrv::sf::ISaveDataInfoReader")))
+  :out-objects ((reader "nn::fssrv::sf::ISaveDataInfoReader"))
+  (fsp-give-plain reader "nn::fssrv::sf::ISaveDataInfoReader"))
 
+;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 61 "OpenSaveDataInfoReaderBySaveDataSpaceId"
   :args ((space-id "nn::fs::SaveDataSpaceId"))
-  :out-objects ((reader "nn::fssrv::sf::ISaveDataInfoReader")))
+  :out-objects ((reader "nn::fssrv::sf::ISaveDataInfoReader"))
+  (fsp-give-plain reader "nn::fssrv::sf::ISaveDataInfoReader"))
 
+;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 62 "OpenSaveDataInfoReaderOnlyCacheStorage"
-  :out-objects ((reader "nn::fssrv::sf::ISaveDataInfoReader")))
+  :out-objects ((reader "nn::fssrv::sf::ISaveDataInfoReader"))
+  (fsp-give-plain reader "nn::fssrv::sf::ISaveDataInfoReader"))
 
+;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 71 "ReadSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute"
   :args ((space-id "nn::fs::SaveDataSpaceId") (attribute "nn::fs::SaveDataAttribute"))
-  :buffers ((extra-data #x6) (mask #x5)))
+  :buffers ((extra-data #x6) (mask #x5))
+  (let* ((prog (wr64 attribute))
+         (type (wr8 (+ attribute #x20)))
+         (owner (if (and (/= type 0) (= prog 0)) *npdm-title* prog))
+         (available (fsp-save-size type 0))
+         (journal (fsp-save-size type 1))
+         (n (min +fs-extra-data-size+ (min extra-data-size mask-size))))
+    (declare (type u64 prog owner available journal n) (type u32 type))
+    (dotimes (i n)
+      (ww8 (+ extra-data i) (logand (fsp-extra-byte attribute i owner available journal) (wr8 (+ mask i)))))
+    rc-ok))
 
+;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 83 "OpenSaveDataTransferProhibiter"
   :args ((application-id "nn::ncm::ApplicationId"))
-  :out-objects ((prohibiter "nn::fssrv::sf::ISaveDataTransferProhibiter")))
+  :out-objects ((prohibiter "nn::fssrv::sf::ISaveDataTransferProhibiter"))
+  (fsp-give-plain prohibiter "nn::fssrv::sf::ISaveDataTransferProhibiter"))
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 100 "OpenImageDirectoryFileSystem"
   :args ((storage-id u32))
@@ -304,17 +377,25 @@
   :out-objects ((storage "nn::fssrv::sf::IStorage"))
   rc-fs-partition-not-found)
 
+;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 400 "OpenDeviceOperator"
-  :out-objects ((device-operator "nn::fssrv::sf::IDeviceOperator")))
+  :out-objects ((device-operator "nn::fssrv::sf::IDeviceOperator"))
+  (fsp-give-plain device-operator "nn::fssrv::sf::IDeviceOperator"))
 
+;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 500 "OpenSdCardDetectionEventNotifier"
-  :out-objects ((notifier "nn::fssrv::sf::IEventNotifier")))
+  :out-objects ((notifier "nn::fssrv::sf::IEventNotifier"))
+  (fsp-give-notifier notifier))
 
+;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 501 "OpenGameCardDetectionEventNotifier"
-  :out-objects ((notifier "nn::fssrv::sf::IEventNotifier")))
+  :out-objects ((notifier "nn::fssrv::sf::IEventNotifier"))
+  (fsp-give-notifier notifier))
 
+;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 510 "OpenSystemDataUpdateEventNotifier"
-  :out-objects ((notifier "nn::fssrv::sf::IEventNotifier")))
+  :out-objects ((notifier "nn::fssrv::sf::IEventNotifier"))
+  (fsp-give-notifier notifier))
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 620 "SetSdCardEncryptionSeed"
   :args ((seed "nn::fs::EncryptionSeed"))
@@ -373,8 +454,10 @@
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 1013 "UnsetSaveDataRootPath"
   :stub t)
 
+;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 1200 "OpenMultiCommitManager"
-  :out-objects ((manager "nn::fssrv::sf::IMultiCommitManager")))
+  :out-objects ((manager "nn::fssrv::sf::IMultiCommitManager"))
+  (fsp-give-plain manager "nn::fssrv::sf::IMultiCommitManager"))
 
 ;;; ---- IStorage: the RomFS, or a system data's (its object's data: 0, or sysdata.lisp's) -------
 
@@ -561,20 +644,46 @@
   (setq count (dir-count (aref *obj-data* self)))
   rc-ok)
 
+;; UNVERIFIED: ported from ScarletNX fs.c
+(defipc-command "nn::fssrv::sf::IEventNotifier" 0 "GetEventHandle"
+  :out-handles ((event copy))
+  (let ((h (event-new-handle (aref *obj-data* self))))
+    (declare (type u32 h))
+    (if (= h 0) rc-out-of-handles (progn (setq event h) rc-ok))))
+
+;; UNVERIFIED: ported from ScarletNX fs.c
+(defipc-command "nn::fssrv::sf::IMultiCommitManager" 1 "Add"
+  :objects ((filesystem "nn::fssrv::sf::IFileSystem"))
+  (if (or (= filesystem 0)
+          (/= (aref *obj-iface* (- filesystem 1)) (iface-of "nn::fssrv::sf::IFileSystem")))
+      rc-fs-invalid-argument
+      (let* ((slot (aref *obj-data* (- filesystem 1)))
+             (bit (ash 1 slot))
+             (added (aref *obj-data* self))
+             (n 0))
+        (declare (type u32 slot bit added n))
+        (dotimes (i fss-max)
+          (when (/= (logand added (ash 1 i)) 0) (setq n (+ n 1))))
+        (cond ((/= (logand added bit) 0) rc-fs-multi-commit-has-overlapping-targets)
+              ((>= n +fs-multi-commit-max+) rc-fs-multi-commit-file-system-limit)
+              (t (setf (aref *obj-data* self) (logior added bit)) rc-ok)))))
+
+;; UNVERIFIED: ported from ScarletNX fs.c
+(defipc-command "nn::fssrv::sf::IMultiCommitManager" 2 "Commit"
+  (let ((added (aref *obj-data* self))
+        (missing 0))
+    (declare (type u32 added missing))
+    (dotimes (i fss-max)
+      (when (and (/= (logand added (ash 1 i)) 0) (= (aref *fss-used* i) 0))
+        (setq missing 1)))
+    (if (/= missing 0) rc-fs-path-not-found rc-ok)))
+
 ;;; the commands with no body here
 
 (defipc-command "nn::fssrv::sf::ISaveDataInfoReader" 0 "ReadSaveDataInfo"
   :buffers ((infos #x6 (bytes #x60)))
   :outs ((count i64))
   :stub t)
-
-(defipc-command "nn::fssrv::sf::IEventNotifier" 0 "GetEventHandle"
-  :out-handles ((event copy)))
-
-(defipc-command "nn::fssrv::sf::IMultiCommitManager" 1 "Add"
-  :objects ((filesystem "nn::fssrv::sf::IFileSystem")))
-
-(defipc-command "nn::fssrv::sf::IMultiCommitManager" 2 "Commit")
 
 (defipc-command "nn::fssrv::sf::IProgramRegistry" 0 "RegisterProgram"
   :args ((process-id u64) (program-id u64) (storage-id u8) (data-size i64) (desc-size i64))

@@ -1,4 +1,4 @@
-;;;; acc.lisp - acc:u0, acc:u1 and acc:su: the console's one user, its profile, a network service account with no server.
+;;;; acc.lisp - acc:u0, acc:u1 and acc:su: the console's users, their profiles, a network service account with no server.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;; Ported from ScarletNX's src/nx/hle/services/acc.c and
@@ -10,18 +10,15 @@
 ;;;; The interfaces are declared here (DEFIPC-COMMAND), as
 ;;;; ScarletNX's acc.swipc first declared them (src/sys/horizon/ipc/ifaces.lisp).
 ;;;;
-;;;;   * One user: ScarletNX's first, uid 0123456789ABCDEF FEDCBA9876543210
-;;;;     (its two halves, little-endian, as the program keeps them),
-;;;;     nickname "Player", its profile last changed 2019-01-01. It is open
-;;;;     since the launch: the open users, the last opened, the qualified
-;;;;     users, and TrySelectUserWithoutInteraction's choice (one user, so
-;;;;     no selector). A list is the users, then zeros to the buffer's end.
-;;;;   * GetProfile and GetBaasAccountManager*: InvalidUserId for a uid no
-;;;;     user has. The profile's user data (icon, colours) is zeros, the
-;;;;     default. The user's picture is ScarletNX's for a user with none of
-;;;;     its own, a JPEG of 256x256 (accpic.lisp): GetImageSize answers its
-;;;;     size, and LoadImage writes as much of it as the buffer holds and
-;;;;     answers its whole size.
+;;;;   * Users (up to 8 in memory for the run): starts with ScarletNX's
+;;;;     first user, uid 0123456789ABCDEF FEDCBA9876543210 (its two halves,
+;;;;     little-endian, as the program keeps them), nickname "Player",
+;;;;     profile last changed 2019-01-01, open since launch. A list is the
+;;;;     users in order, then zeros to the buffer's end.
+;;;;   * GetProfile, GetProfileEditor and GetBaasAccountManager*:
+;;;;     InvalidUserId for a uid no user has. Profile user_data (0x80 bytes)
+;;;;     starts zero; a user's picture is its stored JPEG (up to 128 KiB)
+;;;;     or ScarletNX's default JPEG of 256x256 (accpic.lisp).
 ;;;;   * The network service account: an id made from the uid as Eden makes
 ;;;;     it (the first half xor the second turned left by one bit), no id
 ;;;;     token (LoadIdTokenCache, 19.0.0+, 0x100 zeros at most; the
@@ -31,18 +28,20 @@
 ;;;;   * ListOpenContextStoredUsers: none until StoreOpenContext.
 ;;;;   * IsUserAccountSwitchLocked: 0. ScarletNX reads it from the game's
 ;;;;     control.nacp, which the kit does not read yet.
-;;;;   * StoreSaveDataThumbnail: checked (a uid, 256x144 RGBA) and not kept.
-;;;;
-;;;; Not ported: acc:su's registration, deletion, order and profile editor
-;;;; (200 to 205), which write ScarletNX's users.ini: answered with success
-;;;; and zeros, counted and said once (*IPC-TODO*).
+;;;;   * StoreSaveDataThumbnail: checked (a uid, application id on acc:su,
+;;;;     256x144 RGBA) and not kept.
+;;;;   * acc:su (200 to 205) and IProfileEditor (0, 1, 10, 11, 100, 101):
+;;;;     registration, deletion, ordering and profile editing in memory for
+;;;;     the run (no host users.ini / trash persistence yet) (UNVERIFIED).
 ;;;;
 ;;;; Results: Switchbrew "Error codes", module 124.
 
 (in-package :sys.horizon.service)
 
 (defconstant rc-acc-invalid-user-id #x287C)        ; 124-20 InvalidUserId
+(defconstant rc-acc-invalid-application #x2C7C)   ; 124-22 InvalidApplication
 (defconstant rc-acc-invalid-array-length #x407C)   ; 124-32 InvalidArrayLength
+(defconstant rc-acc-user-not-exist #xC87C)         ; 124-100 UserNotExist
 (defconstant rc-acc-under-maintenance #x28F07C)    ; 124-5249 UnderMaintenance
 
 (defconstant +acc-uid0+ #x0123456789ABCDEF)
@@ -51,55 +50,141 @@
 (defconstant +acc-last-edit+ 1546300800)            ; 2019-01-01 00:00:00 UTC
 (defconstant +acc-thumbnail-size+ #x24000)          ; a save's thumbnail: 256x144 RGBA
 (defconstant +acc-empty-token+ #x100)
+(defconstant +acc-users-max+ 8)
+(defconstant +acc-nick-max+ 32)
+(defconstant +acc-user-data-size+ #x80)
+(defconstant +acc-picture-max+ #x20000)
 
-(declaim (type (unsigned-byte 8) *acc-context-stored*))
+;; UNVERIFIED: multi-user state for acc/acc:su (ScarletNX acc.c / users.c)
+(declaim (type (unsigned-byte 8) *acc-context-stored*)
+         (type (unsigned-byte 32) *acc-user-count* *acc-selected*)
+         (type (simple-array (unsigned-byte 64) (8)) *acc-uids0* *acc-uids1*)
+         (type (simple-array (unsigned-byte 8) (8)) *acc-nick-len*)
+         (type (simple-array (unsigned-byte 8) (256)) *acc-nick*)
+         (type (simple-array (unsigned-byte 8) (1024)) *acc-user-data*)
+         (type (simple-array (unsigned-byte 32) (8)) *acc-pic-size*)
+         (type (simple-array (unsigned-byte 8) (1048576)) *acc-pic-data*)
+         (type (simple-array (unsigned-byte 64) (128)) *acc-obj-uid0* *acc-obj-uid1*))
 (defparameter *acc-context-stored* 0)
+(defparameter *acc-user-count* 1)
+(defparameter *acc-selected* 0)
+(defparameter *acc-uids0* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *acc-uids1* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *acc-nick-len* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *acc-nick* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *acc-user-data* (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *acc-pic-size* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *acc-pic-data* (make-array 1048576 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *acc-obj-uid0* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *acc-obj-uid1* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
+
+(defun acc-init-slot0 ()
+  "initialize slot 0 as ScarletNX's default Player user"
+  (setf (aref *acc-uids0* 0) +acc-uid0+
+        (aref *acc-uids1* 0) +acc-uid1+
+        (aref *acc-nick-len* 0) 6
+        (aref *acc-pic-size* 0) 0)
+  (dotimes (i +acc-nick-max+)
+    (setf (aref *acc-nick* i) (if (< i 6) (ldb (byte 8 (* 8 i)) +acc-nickname+) 0)))
+  (dotimes (i +acc-user-data-size+)
+    (setf (aref *acc-user-data* i) 0))
+  nil)
 
 ;; acc's part of SERVICES-RESET (hooks.lisp)
 (defun acc-reset ()
-  (setq *acc-context-stored* 0)
+  (setq *acc-context-stored* 0
+        *acc-user-count* 1
+        *acc-selected* 0)
+  (dotimes (i +acc-users-max+)
+    (setf (aref *acc-uids0* i) 0
+          (aref *acc-uids1* i) 0
+          (aref *acc-nick-len* i) 0
+          (aref *acc-pic-size* i) 0))
+  (dotimes (i obj-max)
+    (setf (aref *acc-obj-uid0* i) 0 (aref *acc-obj-uid1* i) 0))
+  (acc-init-slot0)
   nil)
+
+(acc-init-slot0)
+
+(defun acc-find-uid (u0 u1)
+  "index of user with UID (U0, U1), or +ACC-USERS-MAX+"
+  (declare (type (unsigned-byte 64) u0 u1))
+  (dotimes (i *acc-user-count* +acc-users-max+)
+    (when (and (= (aref *acc-uids0* i) u0) (= (aref *acc-uids1* i) u1))
+      (return i))))
 
 (defun acc-user-at-p (a)
-  "the uid at guest address A is the user's"
+  "the uid at guest address A belongs to an existing user"
   (declare (type (unsigned-byte 64) a))
-  (and (= (wr64 a) +acc-uid0+) (= (wr64 (+ a 8)) +acc-uid1+)))
+  (< (acc-find-uid (wr64 a) (wr64 (+ a 8))) +acc-users-max+))
 
-(defun acc-list (buf size n)
-  "the user N times (0 or 1) into the list at BUF of SIZE bytes, then zeros"
-  (declare (type (unsigned-byte 64) buf size) (type (unsigned-byte 32) n))
+(defun acc-obj-user (o)
+  "user index kept by IPC object O, or +ACC-USERS-MAX+"
+  (declare (type (unsigned-byte 32) o))
+  (acc-find-uid (aref *acc-obj-uid0* o) (aref *acc-obj-uid1* o)))
+
+(defun acc-list (buf size mode)
+  "write users into BUF of SIZE bytes then zeros: MODE 0 none, 1 all users, 2 open (selected) user"
+  (declare (type (unsigned-byte 64) buf size) (type (unsigned-byte 32) mode))
   (dotimes (i size) (ww8 (+ buf i) 0))
-  (when (and (= n 1) (>= size 16))
-    (ww64 buf +acc-uid0+)
-    (ww64 (+ buf 8) +acc-uid1+))
+  (let ((max-fit (ash size -4)))
+    (declare (type (unsigned-byte 64) max-fit))
+    (cond ((= mode 1)
+           (dotimes (i (min *acc-user-count* max-fit))
+             (ww64 (+ buf (* 16 i)) (aref *acc-uids0* i))
+             (ww64 (+ buf (* 16 i) 8) (aref *acc-uids1* i))))
+          ((= mode 2)
+           (when (>= max-fit 1)
+             (ww64 buf (aref *acc-uids0* *acc-selected*))
+             (ww64 (+ buf 8) (aref *acc-uids1* *acc-selected*))))))
   nil)
 
-(defun acc-put-uid (off)
-  (declare (type (unsigned-byte 32) off))
-  (out-put off 8 +acc-uid0+)
-  (out-put (+ off 8) 8 +acc-uid1+)
+(defun acc-put-uid-at (off u0 u1)
+  (declare (type (unsigned-byte 32) off) (type (unsigned-byte 64) u0 u1))
+  (out-put off 8 u0)
+  (out-put (+ off 8) 8 u1)
   nil)
 
-(defun acc-put-base (off)
-  "the ProfileBase (0x38 bytes) at offset OFF of the reply's data"
-  (declare (type (unsigned-byte 32) off))
-  (acc-put-uid off)
+(defun acc-put-uid (off slot)
+  (declare (type (unsigned-byte 32) off slot))
+  (acc-put-uid-at off (aref *acc-uids0* slot) (aref *acc-uids1* slot)))
+
+(defun acc-put-base-slot (off slot)
+  "the ProfileBase (0x38 bytes) of user SLOT at offset OFF of the reply's data"
+  (declare (type (unsigned-byte 32) off slot))
+  (acc-put-uid off slot)
   (out-put (+ off 16) 8 +acc-last-edit+)
-  (out-put (+ off 24) 8 +acc-nickname+)
-  (dotimes (i 3) (out-put (+ off 32 (* 8 i)) 8 0))
+  (dotimes (k 4)
+    (let ((w 0) (base (+ (* slot +acc-nick-max+) (* k 8))))
+      (declare (type (unsigned-byte 64) w) (type (unsigned-byte 32) base))
+      (dotimes (b 8)
+        (setq w (logior w (ash (aref *acc-nick* (+ base b)) (* 8 b)))))
+      (out-put (+ off 24 (* k 8)) 8 w)))
   nil)
 
-(defun acc-account-id ()
-  (logxor +acc-uid0+ (logior (ldb (byte 64 0) (ash +acc-uid1+ 1)) (ash +acc-uid1+ -63))))
+(defun acc-account-id (o)
+  (declare (type (unsigned-byte 32) o))
+  (let ((u0 (aref *acc-obj-uid0* o))
+        (u1 (aref *acc-obj-uid1* o)))
+    (declare (type (unsigned-byte 64) u0 u1))
+    (logxor u0 (logior (ldb (byte 64 0) (ash u1 1)) (ash u1 -63)))))
 
 ;; an object of IFACE out into VAR, for the user at UID -> the result
 (defmacro acc-give (var uid iface)
-  (let ((o (gensym "OBJ")))
-    `(if (not (acc-user-at-p ,uid))
-         rc-acc-invalid-user-id
-         (let ((,o (obj-new (iface-of ,iface) (aref *obj-name* self))))
-           (declare (type (unsigned-byte 32) ,o))
-           (if (= ,o obj-max) rc-out-of-handles (progn (setq ,var (+ ,o 1)) rc-ok))))))
+  (let ((u0 (gensym "U0")) (u1 (gensym "U1")) (o (gensym "OBJ")))
+    `(let ((,u0 (wr64 ,uid)) (,u1 (wr64 (+ ,uid 8))))
+       (declare (type (unsigned-byte 64) ,u0 ,u1))
+       (if (= (acc-find-uid ,u0 ,u1) +acc-users-max+)
+           rc-acc-invalid-user-id
+           (let ((,o (obj-new (iface-of ,iface) (aref *obj-name* self))))
+             (declare (type (unsigned-byte 32) ,o))
+             (if (= ,o obj-max)
+                 rc-out-of-handles
+                 (progn
+                   (setf (aref *acc-obj-uid0* ,o) ,u0 (aref *acc-obj-uid1* ,o) ,u1)
+                   (setq ,var (+ ,o 1))
+                   rc-ok)))))))
 
 (defmacro acc-async (var)
   (let ((o (gensym "OBJ")))
@@ -124,7 +209,7 @@
 
 (defipc-command "nn::account::IAccountServiceForApplication" 0 "GetUserCount"
   :outs ((count i32))
-  (setq count 1) rc-ok)
+  (setq count *acc-user-count*) rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForApplication" 1 "GetUserExistence"
   :args ((uid "nn::account::Uid"))
@@ -137,11 +222,11 @@
 
 (defipc-command "nn::account::IAccountServiceForApplication" 3 "ListOpenUsers"
   :buffers ((users #xA (bytes #x10)))
-  (acc-list users users-size 1) rc-ok)
+  (acc-list users users-size 2) rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForApplication" 4 "GetLastOpenedUser"
   :outs ((uid "nn::account::Uid"))
-  (acc-put-uid uid) rc-ok)
+  (acc-put-uid uid *acc-selected*) rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForApplication" 5 "GetProfile"
   :args ((uid "nn::account::Uid"))
@@ -161,16 +246,18 @@
 (defipc-command "nn::account::IAccountServiceForApplication" 51 "TrySelectUserWithoutInteractionDeprecated"
   :args ((is-network-service-account-required b8))
   :outs ((uid "nn::account::Uid"))
-  (acc-put-uid uid) rc-ok)
+  (if (= *acc-user-count* 1) (acc-put-uid uid 0) (acc-put-uid-at uid 0 0))
+  rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForApplication" 52 "TrySelectUserWithoutInteraction"
   :args ((is-network-service-account-required b8))
   :outs ((uid "nn::account::Uid"))
-  (acc-put-uid uid) rc-ok)
+  (if (= *acc-user-count* 1) (acc-put-uid uid 0) (acc-put-uid-at uid 0 0))
+  rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForApplication" 60 "ListOpenContextStoredUsersOld"
   :buffers ((users #xA (bytes #x10)))
-  (acc-list users users-size *acc-context-stored*) rc-ok)
+  (acc-list users users-size (if (/= *acc-context-stored* 0) 2 0)) rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForApplication" 100 "InitializeApplicationInfoV0"
   :args ((pid pid))
@@ -197,7 +284,7 @@
 
 (defipc-command "nn::account::IAccountServiceForApplication" 131 "ListOpenContextStoredUsers"
   :buffers ((users #xA (bytes #x10)))
-  (acc-list users users-size *acc-context-stored*) rc-ok)
+  (acc-list users users-size (if (/= *acc-context-stored* 0) 2 0)) rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForApplication" 140 "InitializeApplicationInfo"
   :args ((pid pid))
@@ -217,7 +304,7 @@
 
 (defipc-command "nn::account::IAccountServiceForSystemService" 0 "GetUserCount"
   :outs ((count i32))
-  (setq count 1) rc-ok)
+  (setq count *acc-user-count*) rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForSystemService" 1 "GetUserExistence"
   :args ((uid "nn::account::Uid"))
@@ -230,11 +317,11 @@
 
 (defipc-command "nn::account::IAccountServiceForSystemService" 3 "ListOpenUsers"
   :buffers ((users #xA (bytes #x10)))
-  (acc-list users users-size 1) rc-ok)
+  (acc-list users users-size 2) rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForSystemService" 4 "GetLastOpenedUser"
   :outs ((uid "nn::account::Uid"))
-  (acc-put-uid uid) rc-ok)
+  (acc-put-uid uid *acc-selected*) rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForSystemService" 5 "GetProfile"
   :args ((uid "nn::account::Uid"))
@@ -254,16 +341,18 @@
 (defipc-command "nn::account::IAccountServiceForSystemService" 51 "TrySelectUserWithoutInteractionDeprecated"
   :args ((is-network-service-account-required b8))
   :outs ((uid "nn::account::Uid"))
-  (acc-put-uid uid) rc-ok)
+  (if (= *acc-user-count* 1) (acc-put-uid uid 0) (acc-put-uid-at uid 0 0))
+  rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForSystemService" 52 "TrySelectUserWithoutInteraction"
   :args ((is-network-service-account-required b8))
   :outs ((uid "nn::account::Uid"))
-  (acc-put-uid uid) rc-ok)
+  (if (= *acc-user-count* 1) (acc-put-uid uid 0) (acc-put-uid-at uid 0 0))
+  rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForSystemService" 60 "ListOpenContextStoredUsersOld"
   :buffers ((users #xA (bytes #x10)))
-  (acc-list users users-size *acc-context-stored*) rc-ok)
+  (acc-list users users-size (if (/= *acc-context-stored* 0) 2 0)) rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForSystemService" 102 "GetBaasAccountManagerForSystemService"
   :args ((uid "nn::account::Uid"))
@@ -283,9 +372,223 @@
   :outs ((length u32))
   (setq length 0) rc-ok)
 
+;; UNVERIFIED: multi-user & acc:su helpers ported from ScarletNX acc.c / users.c
+(defun acc-swap-slots (a b)
+  (declare (type (unsigned-byte 32) a b))
+  (when (/= a b)
+    (let ((u0 (aref *acc-uids0* a))
+          (u1 (aref *acc-uids1* a))
+          (nl (aref *acc-nick-len* a))
+          (ps (aref *acc-pic-size* a))
+          (pmax (max (aref *acc-pic-size* a) (aref *acc-pic-size* b))))
+      (declare (type (unsigned-byte 64) u0 u1) (type (unsigned-byte 8) nl) (type (unsigned-byte 32) ps pmax))
+      (setf (aref *acc-uids0* a) (aref *acc-uids0* b)
+            (aref *acc-uids1* a) (aref *acc-uids1* b)
+            (aref *acc-nick-len* a) (aref *acc-nick-len* b)
+            (aref *acc-pic-size* a) (aref *acc-pic-size* b)
+            (aref *acc-uids0* b) u0
+            (aref *acc-uids1* b) u1
+            (aref *acc-nick-len* b) nl
+            (aref *acc-pic-size* b) ps)
+      (dotimes (i +acc-nick-max+)
+        (let* ((ia (+ (* a +acc-nick-max+) i))
+               (ib (+ (* b +acc-nick-max+) i))
+               (t0 (aref *acc-nick* ia)))
+          (declare (type (unsigned-byte 32) ia ib) (type (unsigned-byte 8) t0))
+          (setf (aref *acc-nick* ia) (aref *acc-nick* ib) (aref *acc-nick* ib) t0)))
+      (dotimes (i +acc-user-data-size+)
+        (let* ((ia (+ (* a +acc-user-data-size+) i))
+               (ib (+ (* b +acc-user-data-size+) i))
+               (t0 (aref *acc-user-data* ia)))
+          (declare (type (unsigned-byte 32) ia ib) (type (unsigned-byte 8) t0))
+          (setf (aref *acc-user-data* ia) (aref *acc-user-data* ib) (aref *acc-user-data* ib) t0)))
+      (dotimes (i pmax)
+        (let* ((ia (+ (* a +acc-picture-max+) i))
+               (ib (+ (* b +acc-picture-max+) i))
+               (t0 (aref *acc-pic-data* ia)))
+          (declare (type (unsigned-byte 32) ia ib) (type (unsigned-byte 8) t0))
+          (setf (aref *acc-pic-data* ia) (aref *acc-pic-data* ib) (aref *acc-pic-data* ib) t0)))
+      (cond ((= *acc-selected* a) (setq *acc-selected* b))
+            ((= *acc-selected* b) (setq *acc-selected* a)))))
+  nil)
+
+(defun acc-nickname-valid-p (a)
+  "check UTF-8, control chars, length 1..32, no leading/trailing space (ScarletNX users.c)"
+  (declare (type (unsigned-byte 64) a))
+  (let ((n 0))
+    (declare (type (unsigned-byte 32) n))
+    (dotimes (i +acc-nick-max+)
+      (when (= (wr8 (+ a i)) 0) (return))
+      (setq n (+ n 1)))
+    (if (or (= n 0) (= (wr8 a) #x20) (= (wr8 (+ a (- n 1))) #x20))
+        nil
+        (let ((i 0) (ok 1))
+          (declare (type (unsigned-byte 32) i ok))
+          (loop while (and (< i n) (= ok 1)) do
+            (let ((c (wr8 (+ a i))))
+              (declare (type (unsigned-byte 32) c))
+              (cond ((< c #x80)
+                     (when (or (< c #x20) (= c #x7F)) (setq ok 0))
+                     (setq i (+ i 1)))
+                    (t
+                     (let ((follow 0) (code 0))
+                       (declare (type (unsigned-byte 32) follow code))
+                       (cond ((and (>= c #xC2) (<= c #xDF)) (setq follow 1 code (logand c #x1F)))
+                             ((and (>= c #xE0) (<= c #xEF)) (setq follow 2 code (logand c #x0F)))
+                             ((and (>= c #xF0) (<= c #xF4)) (setq follow 3 code (logand c #x07)))
+                             (t (setq ok 0)))
+                       (when (= ok 1)
+                         (if (<= (- n i) follow)
+                             (setq ok 0)
+                             (progn
+                               (dotimes (k follow)
+                                 (let ((b (wr8 (+ a i 1 k))))
+                                   (declare (type (unsigned-byte 32) b))
+                                   (if (/= (logand b #xC0) #x80)
+                                       (setq ok 0)
+                                       (setq code (logior (ash code 6) (logand b #x3F))))))
+                               (when (and (= ok 1)
+                                          (or (and (= follow 2) (< code #x800))
+                                              (and (= follow 3) (or (< code #x10000) (> code #x10FFFF)))
+                                              (and (>= code #xD800) (<= code #xDFFF))
+                                              (and (>= code #x80) (<= code #x9F))))
+                                 (setq ok 0))
+                               (setq i (+ i follow 1))))))))))
+          (= ok 1)))))
+
+(defun acc-begin-registration (out-uid)
+  (declare (type (unsigned-byte 32) out-uid))
+  (if (>= *acc-user-count* +acc-users-max+)
+      rc-acc-user-not-exist
+      (let ((u0 0) (u1 0) (slot *acc-user-count*))
+        (declare (type (unsigned-byte 64) u0 u1) (type (unsigned-byte 32) slot))
+        (loop
+          (setq u0 (logior (logand (rand64) #xFFFFFFFFFFFF0FFF) #x4000)
+                u1 (logior (logand (rand64) #x3FFFFFFFFFFFFFFF) #x8000000000000000))
+          (when (= (acc-find-uid u0 u1) +acc-users-max+) (return)))
+        (setf (aref *acc-uids0* slot) u0
+              (aref *acc-uids1* slot) u1
+              (aref *acc-nick-len* slot) 6
+              (aref *acc-pic-size* slot) 0)
+        (dotimes (i +acc-nick-max+)
+          (setf (aref *acc-nick* (+ (* slot +acc-nick-max+) i))
+                (if (< i 6) (ldb (byte 8 (* 8 i)) +acc-nickname+) 0)))
+        (dotimes (i +acc-user-data-size+)
+          (setf (aref *acc-user-data* (+ (* slot +acc-user-data-size+) i)) 0))
+        (setq *acc-user-count* (+ *acc-user-count* 1))
+        (acc-put-uid-at out-uid u0 u1)
+        rc-ok)))
+
+(defun acc-delete-user (uid)
+  (declare (type (unsigned-byte 64) uid))
+  (let ((slot (acc-find-uid (wr64 uid) (wr64 (+ uid 8)))))
+    (declare (type (unsigned-byte 32) slot))
+    (cond ((= slot +acc-users-max+) rc-acc-invalid-user-id)
+          ((= slot *acc-selected*) rc-acc-user-not-exist)
+          (t
+           (loop for i from slot below (- *acc-user-count* 1) do (acc-swap-slots i (+ i 1)))
+           (setq *acc-user-count* (- *acc-user-count* 1))
+           (setf (aref *acc-uids0* *acc-user-count*) 0
+                 (aref *acc-uids1* *acc-user-count*) 0
+                 (aref *acc-nick-len* *acc-user-count*) 0
+                 (aref *acc-pic-size* *acc-user-count*) 0)
+           rc-ok))))
+
+(defun acc-set-user-position (pos uid)
+  (declare (type (unsigned-byte 64) pos uid))
+  (let ((slot (acc-find-uid (wr64 uid) (wr64 (+ uid 8)))))
+    (declare (type (unsigned-byte 32) slot))
+    (when (and (< slot +acc-users-max+) (< pos *acc-user-count*))
+      (let ((dst (ldb (byte 32 0) pos)))
+        (declare (type (unsigned-byte 32) dst))
+        (loop while (> slot dst) do
+          (acc-swap-slots slot (- slot 1))
+          (setq slot (- slot 1)))
+        (loop while (< slot dst) do
+          (acc-swap-slots slot (+ slot 1))
+          (setq slot (+ slot 1)))))
+    rc-ok))
+
+(defun acc-profile-get (self user-data user-data-size base)
+  (declare (type (unsigned-byte 32) self base) (type (unsigned-byte 64) user-data user-data-size))
+  (let ((slot (acc-obj-user self)))
+    (declare (type (unsigned-byte 32) slot))
+    (if (= slot +acc-users-max+)
+        rc-acc-invalid-user-id
+        (let ((off (* slot +acc-user-data-size+)))
+          (declare (type (unsigned-byte 32) off))
+          (dotimes (i (min user-data-size +acc-user-data-size+))
+            (ww8 (+ user-data i) (aref *acc-user-data* (+ off i))))
+          (acc-put-base-slot base slot)
+          rc-ok))))
+
+(defun acc-profile-get-base (self base)
+  (declare (type (unsigned-byte 32) self base))
+  (let ((slot (acc-obj-user self)))
+    (declare (type (unsigned-byte 32) slot))
+    (if (= slot +acc-users-max+)
+        rc-acc-invalid-user-id
+        (progn (acc-put-base-slot base slot) rc-ok))))
+
+(defun acc-profile-image-size (self)
+  (declare (type (unsigned-byte 32) self))
+  (let ((slot (acc-obj-user self)))
+    (declare (type (unsigned-byte 32) slot))
+    (if (and (< slot +acc-users-max+) (> (aref *acc-pic-size* slot) 0))
+        (aref *acc-pic-size* slot)
+        acc-picture-size)))
+
+(defun acc-profile-load-image (self image image-size)
+  (declare (type (unsigned-byte 32) self) (type (unsigned-byte 64) image image-size))
+  (let ((slot (acc-obj-user self)))
+    (declare (type (unsigned-byte 32) slot))
+    (if (and (< slot +acc-users-max+) (> (aref *acc-pic-size* slot) 0))
+        (let ((sz (aref *acc-pic-size* slot)) (off (* slot +acc-picture-max+)))
+          (declare (type (unsigned-byte 32) sz off))
+          (dotimes (i (min image-size sz))
+            (ww8 (+ image i) (aref *acc-pic-data* (+ off i))))
+          sz)
+        (progn
+          (dotimes (i (min image-size acc-picture-size))
+            (ww8 (+ image i) (aref *acc-picture* i)))
+          acc-picture-size))))
+
+(defun acc-editor-store (self base user-data user-data-size image image-size has-image)
+  (declare (type (unsigned-byte 32) self has-image) (type (unsigned-byte 64) base user-data user-data-size image image-size))
+  (let ((slot (acc-obj-user self)))
+    (declare (type (unsigned-byte 32) slot))
+    (cond ((= slot +acc-users-max+) rc-acc-invalid-user-id)
+          ((< user-data-size +acc-user-data-size+) rc-acc-invalid-array-length)
+          ((and (/= has-image 0) (> image-size +acc-picture-max+)) rc-acc-invalid-array-length)
+          ((or (/= (wr64 base) (aref *acc-uids0* slot))
+               (/= (wr64 (+ base 8)) (aref *acc-uids1* slot)))
+           rc-acc-invalid-user-id)
+          ((not (acc-nickname-valid-p (+ base 24))) rc-acc-user-not-exist)
+          (t
+           (let ((noff (* slot +acc-nick-max+))
+                 (doff (* slot +acc-user-data-size+))
+                 (ended 0)
+                 (nlen 0))
+             (declare (type (unsigned-byte 32) noff doff ended nlen))
+             (dotimes (i +acc-nick-max+)
+               (let ((b (if (= ended 0) (wr8 (+ base 24 i)) 0)))
+                 (declare (type (unsigned-byte 8) b))
+                 (if (= b 0) (setq ended 1) (setq nlen (+ nlen 1)))
+                 (setf (aref *acc-nick* (+ noff i)) (if (= ended 0) b 0))))
+             (setf (aref *acc-nick-len* slot) nlen)
+             (dotimes (i +acc-user-data-size+)
+               (setf (aref *acc-user-data* (+ doff i)) (wr8 (+ user-data i))))
+             (when (/= has-image 0)
+               (let ((poff (* slot +acc-picture-max+)))
+                 (declare (type (unsigned-byte 32) poff))
+                 (setf (aref *acc-pic-size* slot) (ldb (byte 32 0) image-size))
+                 (dotimes (i image-size)
+                   (setf (aref *acc-pic-data* (+ poff i)) (wr8 (+ image i))))))
+             rc-ok)))))
+
 (defipc-command "nn::account::IAccountServiceForAdministrator" 0 "GetUserCount"
   :outs ((count i32))
-  (setq count 1) rc-ok)
+  (setq count *acc-user-count*) rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForAdministrator" 1 "GetUserExistence"
   :args ((uid "nn::account::Uid"))
@@ -298,11 +601,11 @@
 
 (defipc-command "nn::account::IAccountServiceForAdministrator" 3 "ListOpenUsers"
   :buffers ((users #xA (bytes #x10)))
-  (acc-list users users-size 1) rc-ok)
+  (acc-list users users-size 2) rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForAdministrator" 4 "GetLastOpenedUser"
   :outs ((uid "nn::account::Uid"))
-  (acc-put-uid uid) rc-ok)
+  (acc-put-uid uid *acc-selected*) rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForAdministrator" 5 "GetProfile"
   :args ((uid "nn::account::Uid"))
@@ -322,16 +625,18 @@
 (defipc-command "nn::account::IAccountServiceForAdministrator" 51 "TrySelectUserWithoutInteractionDeprecated"
   :args ((is-network-service-account-required b8))
   :outs ((uid "nn::account::Uid"))
-  (acc-put-uid uid) rc-ok)
+  (if (= *acc-user-count* 1) (acc-put-uid uid 0) (acc-put-uid-at uid 0 0))
+  rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForAdministrator" 52 "TrySelectUserWithoutInteraction"
   :args ((is-network-service-account-required b8))
   :outs ((uid "nn::account::Uid"))
-  (acc-put-uid uid) rc-ok)
+  (if (= *acc-user-count* 1) (acc-put-uid uid 0) (acc-put-uid-at uid 0 0))
+  rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForAdministrator" 60 "ListOpenContextStoredUsersOld"
   :buffers ((users #xA (bytes #x10)))
-  (acc-list users users-size *acc-context-stored*) rc-ok)
+  (acc-list users users-size (if (/= *acc-context-stored* 0) 2 0)) rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForAdministrator" 102 "GetBaasAccountManagerForSystemService"
   :args ((uid "nn::account::Uid"))
@@ -341,27 +646,37 @@
 (defipc-command "nn::account::IAccountServiceForAdministrator" 110 "StoreSaveDataThumbnail"
   :args ((uid "nn::account::Uid") (application-id "nn::ApplicationId"))
   :buffers ((image #x5))
-  (acc-thumbnail uid image-size))
+  (if (= application-id 0) rc-acc-invalid-application (acc-thumbnail uid image-size)))
 
 (defipc-command "nn::account::IAccountServiceForAdministrator" 140 "ListQualifiedUsers"
   :buffers ((users #xA (bytes #x10)))
   (acc-list users users-size 1) rc-ok)
 
+;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::IAccountServiceForAdministrator" 200 "BeginUserRegistration"
-  :outs ((uid "nn::account::Uid")))
+  :outs ((uid "nn::account::Uid"))
+  (acc-begin-registration uid))
 
+;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::IAccountServiceForAdministrator" 201 "CompleteUserRegistration"
-  :args ((uid "nn::account::Uid")))
+  :args ((uid "nn::account::Uid"))
+  (if (acc-user-at-p uid) rc-ok rc-acc-invalid-user-id))
 
+;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::IAccountServiceForAdministrator" 203 "DeleteUser"
-  :args ((uid "nn::account::Uid")))
+  :args ((uid "nn::account::Uid"))
+  (acc-delete-user uid))
 
+;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::IAccountServiceForAdministrator" 204 "SetUserPosition"
-  :args ((position u64) (uid "nn::account::Uid")))
+  :args ((position u64) (uid "nn::account::Uid"))
+  (acc-set-user-position position uid))
 
+;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::IAccountServiceForAdministrator" 205 "GetProfileEditor"
   :args ((uid "nn::account::Uid"))
-  :out-objects ((editor "nn::account::profile::IProfileEditor")))
+  :out-objects ((editor "nn::account::profile::IProfileEditor"))
+  (acc-give editor uid "nn::account::profile::IProfileEditor"))
 
 (defipc-command "nn::account::IAccountServiceForAdministrator" 250 "GetBaasAccountAdministrator"
   :args ((uid "nn::account::Uid"))
@@ -372,30 +687,23 @@
   :outs ((length u32))
   (setq length 0) rc-ok)
 
-(defun acc-load-picture (image image-size)
-  "the picture at IMAGE, as much as IMAGE-SIZE bytes hold -> its whole size"
-  (declare (type (unsigned-byte 64) image image-size))
-  (dotimes (i (min image-size acc-picture-size))
-    (ww8 (+ image i) (aref *acc-picture* i)))
-  acc-picture-size)
-
 (defipc-command "nn::account::profile::IProfile" 0 "Get"
   :buffers ((user-data #x1A (bytes #x80)))
   :outs ((base "nn::account::profile::ProfileBase"))
-  (dotimes (i (min user-data-size #x80)) (ww8 (+ user-data i) 0)) (acc-put-base base) rc-ok)
+  (acc-profile-get self user-data user-data-size base))
 
 (defipc-command "nn::account::profile::IProfile" 1 "GetBase"
   :outs ((base "nn::account::profile::ProfileBase"))
-  (acc-put-base base) rc-ok)
+  (acc-profile-get-base self base))
 
 (defipc-command "nn::account::profile::IProfile" 10 "GetImageSize"
   :outs ((size u32))
-  (setq size acc-picture-size) rc-ok)
+  (setq size (acc-profile-image-size self)) rc-ok)
 
 (defipc-command "nn::account::profile::IProfile" 11 "LoadImage"
   :buffers ((image #x6))
   :outs ((size u32))
-  (setq size (acc-load-picture image image-size)) rc-ok)
+  (setq size (acc-profile-load-image self image image-size)) rc-ok)
 
 (defipc-command "nn::account::profile::IProfile" 20 "GetLargeImageSize"
   :outs ((size u32))
@@ -416,7 +724,7 @@
 
 (defipc-command "nn::account::baas::IManagerForApplication" 1 "GetAccountId"
   :outs ((id "nn::account::NetworkServiceAccountId"))
-  (setq id (acc-account-id)) rc-ok)
+  (setq id (acc-account-id self)) rc-ok)
 
 (defipc-command "nn::account::baas::IManagerForApplication" 2 "EnsureIdTokenCacheAsync"
   :out-objects ((context "nn::account::detail::IAsyncContext"))
@@ -438,7 +746,7 @@
   :outs ((id u64))
   (dotimes (i base-size) (ww8 (+ base i) 0))
   (dotimes (i extra-size) (ww8 (+ extra i) 0))
-  (setq id (acc-account-id))
+  (setq id (acc-account-id self))
   rc-ok)
 
 ;; what a program does before ExecuteProgram: the open user kept for the next one
@@ -450,7 +758,7 @@
 
 (defipc-command "nn::account::baas::IManagerForSystemService" 1 "GetAccountId"
   :outs ((id "nn::account::NetworkServiceAccountId"))
-  (setq id (acc-account-id)) rc-ok)
+  (setq id (acc-account-id self)) rc-ok)
 
 (defipc-command "nn::account::baas::IManagerForSystemService" 2 "EnsureIdTokenCacheAsync"
   :out-objects ((context "nn::account::detail::IAsyncContext"))
@@ -512,21 +820,27 @@
 (defipc-fallback "acc_system_manager_other" acc-system-manager-other)
 (defipc-fallback "acc_administrator_other" acc-administrator-other)
 
-;;; the commands with no body here
-
+;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::profile::IProfileEditor" 0 "Get"
   :buffers ((user-data #x1A (bytes #x80)))
-  :outs ((base "nn::account::profile::ProfileBase")))
+  :outs ((base "nn::account::profile::ProfileBase"))
+  (acc-profile-get self user-data user-data-size base))
 
+;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::profile::IProfileEditor" 1 "GetBase"
-  :outs ((base "nn::account::profile::ProfileBase")))
+  :outs ((base "nn::account::profile::ProfileBase"))
+  (acc-profile-get-base self base))
 
+;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::profile::IProfileEditor" 10 "GetImageSize"
-  :outs ((size u32)))
+  :outs ((size u32))
+  (setq size (acc-profile-image-size self)) rc-ok)
 
+;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::profile::IProfileEditor" 11 "LoadImage"
   :buffers ((image #x6))
-  :outs ((size u32)))
+  :outs ((size u32))
+  (setq size (acc-profile-load-image self image image-size)) rc-ok)
 
 (defipc-command "nn::account::profile::IProfileEditor" 20 "GetLargeImageSize"
   :outs ((size u32))
@@ -541,10 +855,14 @@
   :outs ((id (bytes #x10 1)))
   :stub t)
 
+;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::profile::IProfileEditor" 100 "Store"
   :args ((base "nn::account::profile::ProfileBase"))
-  :buffers ((user-data #x19 (bytes #x80))))
+  :buffers ((user-data #x19 (bytes #x80)))
+  (acc-editor-store self base user-data user-data-size 0 0 0))
 
+;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::profile::IProfileEditor" 101 "StoreWithImage"
   :args ((base "nn::account::profile::ProfileBase"))
-  :buffers ((user-data #x19 (bytes #x80)) (image #x5)))
+  :buffers ((user-data #x19 (bytes #x80)) (image #x5))
+  (acc-editor-store self base user-data user-data-size image image-size 1))

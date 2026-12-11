@@ -74,9 +74,10 @@ IsSdCardAccessible: 0
    00000000 00001234 00000001
 GetProgramIndexForAccessLog: 0
    00000000 00001234 00000000 00000001
-ipc: [todo] nn::fssrv::sf::IFileSystemProxy cmd 60 has no body here: answered as a stub
-OpenSaveDataInfoReader (not ported: a stub): 0
-   00000000 00001234
+OpenSaveDataInfoReader: 0
+   00000000 (a handle)
+ReadSaveDataInfo: 0
+   00000000 00001234 00000000
 
 ---- IStorage of the RomFS
 OpenDataStorageByCurrentProcess: 0
@@ -495,5 +496,25 @@ Read 0 bytes: 0
    00000000
 Read 1 byte: OutOfRange: 0
    00177A02
+
+---- Batch A: extra data, info readers, notifiers, device operator, multi-commit
+OpenSaveDataInfoReader: 0
+   00000000 (a handle)
+OpenDeviceOperator: 0
+   00000000 (a handle)
+OpenSaveDataTransferProhibiter: 0
+   00000000 (a handle)
+OpenSdCardDetectionEventNotifier: 0
+   00000000 (a handle)
+IEventNotifier GetEventHandle: 0
+   00000000
+ReadSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute: 0
+   00000000
+   extra owner 000AB000 01000000 available 04000000 00000000
+ConvertCurrentObjectToDomain: 0
+   00000000
+IMultiCommitManager Add: 00000000
+IMultiCommitManager Add duplicate: 00327E02
+IMultiCommitManager Commit: 00000000
 sessions left: 0
 [exit 0]
