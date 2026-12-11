@@ -327,10 +327,13 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     else()
         set(xspe_gpu_limits_target vk_limits)
     endif()
+    set(kit_rsp ${XSPE_GEN_DIR}/kit.rsp)
+    include(${PROJECT_SOURCE_DIR}/cmake/rsp.cmake)
+    xspe_write_rsp(${kit_rsp} ${kit_lisp} ${XSPE_MAIN})
     add_custom_command(OUTPUT ${kit_c}
         COMMAND ${CMAKE_COMMAND} -E env CTIL_WORKERS=${XSPE_CTIL_WORKERS} XSPE_SEARCH_CACHE=${xspe_search_cache}
-            $<TARGET_FILE:ctil> --emit ${kit_c} ${xspe_ctil_cache_args} -R ${xspe_resolutes} --prefix ${XSPE_PREFIX} ${kit_lisp} ${XSPE_MAIN}
-        DEPENDS ctil ${xspe_gpu_limits_target} ${kit_lisp} ${XSPE_MAIN} ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
+            $<TARGET_FILE:ctil> --emit ${kit_c} ${xspe_ctil_cache_args} -R ${xspe_resolutes} --prefix ${XSPE_PREFIX} @${kit_rsp}
+        DEPENDS ctil ${xspe_gpu_limits_target} ${kit_rsp} ${kit_lisp} ${XSPE_MAIN} ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
         COMMENT "ctil: the ${XSPE_MACHINE} machine to C"
         VERBATIM)
     if(XSPE_PLATFORM STREQUAL "dos")

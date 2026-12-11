@@ -519,8 +519,8 @@ endif()
 # the Switch's 3D engine through the presenter (src/sys/nx/gpuvk.lisp): two clears, one of some channels, and a
 # draw that is refused (mxgpu.lisp); in ctil --eval against the reference device and model (mxtrace.lisp), and on the
 # real device
-set(present_mx_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_SM53_GM20B} ${XSPE_SPIRV} ${XSPE_ISEL_CORE}
-    ${XSPE_ISEL_SPV} ${XSPE_VK_PINNED} ${XSPE_PRESENT}
+set(present_mx_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_MME}
+    ${XSPE_SM53_GM20B} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_VK_PINNED} ${XSPE_PRESENT}
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk.lisp)
 xspe_eval_test(present_mxtrace ${present_mx_lisp} ${present_t}/mxgpu.lisp ${present_t}/mxtrace.lisp)
 # the first draws (step 9f): SM53 programs translated at run time, cached, drawn; a dual vertex program; a program
@@ -722,9 +722,9 @@ if(WIN32)
     set_tests_properties(present_dx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE)
 endif()
 # Switch / Maxwell 3D over Direct3D 12 + DXIL (src/isel/mxdx12.lisp + src/sys/nx/gpudx12.lisp)
-set(present_mx_dx12_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_SM53_GM20B} ${XSPE_DX12} ${XSPE_DXIL}
-    ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${XSPE_PRESENT_DX12} ${XSPE_ISEL_MXDX12}
-    ${PROJECT_SOURCE_DIR}/src/sys/nx/gpudx12.lisp)
+set(present_mx_dx12_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_MME}
+    ${XSPE_SM53_GM20B} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${XSPE_PRESENT_DX12}
+    ${XSPE_ISEL_MXDX12} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpudx12.lisp)
 xspe_eval_test(present_mxdx12_trace ${present_mx_dx12_lisp} ${present_t}/mxdx12.lisp ${present_t}/mxdx12trace.lisp)
 set_property(TEST present_mxdx12_trace APPEND PROPERTY ENVIRONMENT CTIL_WORKERS=${XSPE_CTIL_WORKERS})
 set_tests_properties(present_mxdx12_trace PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})

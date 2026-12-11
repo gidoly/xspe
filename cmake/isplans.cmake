@@ -26,8 +26,11 @@ if(DEFINED CACHE)
         list(APPEND cache --cache-max ${CACHE_MAX})
     endif()
 endif()
-execute_process(COMMAND ${CTIL} --eval ${cache} ${INPUT} ${SCRIPT}
+include(${CMAKE_CURRENT_LIST_DIR}/rsp.cmake)
+xspe_write_rsp(${OUT}.rsp ${INPUT} ${SCRIPT})
+execute_process(COMMAND ${CTIL} --eval ${cache} @${OUT}.rsp
     OUTPUT_FILE ${OUT}.tmp RESULT_VARIABLE rc ERROR_VARIABLE err)
+file(REMOVE ${OUT}.rsp)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "isplans: ctil failed: ${err}")
 endif()

@@ -19,6 +19,10 @@
  *                                    their table for ctil's evaluator
  *                                    (engine.h, docs/ctil.md "Engines")
  *
+ *   @FILE                          read whitespace-separated arguments from
+ *                                    FILE (single/double quotes kept, @FILE
+ *                                    may nest up to 8 levels)
+ *
  * --cache DIR: a run with the same inputs as one DIR keeps takes its output from there and evaluates
  * nothing; another is kept there when it ends well (runcache.c). --cache-max MIB: the most DIR's results
  * may take (0, the default: no limit).
@@ -39,9 +43,177 @@ static void usage(void)
 	fputs("usage: ctil --read FILE...\n"
 	      "       ctil --eval [--cache DIR [--cache-max MIB]] [-P PRELUDE] FILE...\n"
 	      "       ctil --emit OUT.c [--cache DIR [--cache-max MIB]] [-P PRELUDE] [-R RESOLUTES] [--prefix NAME]\n"
-	      "                         [--engine ENGINE] FILE...\n",
+	      "                         [--engine ENGINE] FILE...\n"
+	      "       @FILE reads whitespace-separated arguments from FILE (quotes kept)\n",
 	      stderr);
 	exit(2);
+}
+
+typedef struct {
+	char **v;
+	int n, cap;
+} rsp_vec;
+
+static rsp_vec rsp_owned;
+
+static void rsp_free(void)
+{
+	int i;
+	for (i = 0; i < rsp_owned.n; i++)
+		free(rsp_owned.v[i]);
+	free(rsp_owned.v);
+	rsp_owned.v = NULL;
+	rsp_owned.n = rsp_owned.cap = 0;
+}
+
+static void rsp_push(rsp_vec *out, char *s)
+{
+	if (out->n == out->cap) {
+		int cap = out->cap ? out->cap * 2 : 32;
+		char **v = realloc(out->v, (size_t)cap * sizeof *v);
+		if (!v) {
+			fputs("ctil: out of memory reading response file\n", stderr);
+			exit(1);
+		}
+		out->v = v;
+		out->cap = cap;
+	}
+	out->v[out->n++] = s;
+}
+
+static int rsp_space(unsigned char c)
+{
+	return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f';
+}
+
+/* read a whole @FILE into one buffer and register it for cleanup on exit */
+static char *rsp_slurp(const char *path)
+{
+	FILE *f = fopen(path, "rb");
+	char *buf = NULL;
+	size_t len = 0, cap = 0;
+	if (!f) {
+		fprintf(stderr, "ctil: cannot open response file %s\n", path);
+		exit(1);
+	}
+	for (;;) {
+		size_t got;
+		if (len + 4096 + 1 > cap) {
+			size_t ncap = cap ? cap * 2 : 8192;
+			char *nbuf;
+			while (ncap < len + 4096 + 1)
+				ncap *= 2;
+			nbuf = realloc(buf, ncap);
+			if (!nbuf) {
+				free(buf);
+				fclose(f);
+				fprintf(stderr, "ctil: out of memory reading response file %s\n", path);
+				exit(1);
+			}
+			buf = nbuf;
+			cap = ncap;
+		}
+		got = fread(buf + len, 1, 4096, f);
+		len += got;
+		if (got < 4096)
+			break;
+	}
+	if (ferror(f)) {
+		free(buf);
+		fclose(f);
+		fprintf(stderr, "ctil: error reading response file %s\n", path);
+		exit(1);
+	}
+	fclose(f);
+	if (!buf) {
+		buf = malloc(1);
+		if (!buf) {
+			fputs("ctil: out of memory reading response file\n", stderr);
+			exit(1);
+		}
+	}
+	buf[len] = '\0';
+	rsp_push(&rsp_owned, buf);
+	return buf;
+}
+
+/* expand @FILE into out; quotes (' and ") keep whitespace without altering backslashes */
+static void rsp_expand_file(rsp_vec *out, const char *path, int depth)
+{
+	char *buf, *p;
+	if (!*path) {
+		fputs("ctil: empty response file '@'\n", stderr);
+		exit(2);
+	}
+	if (depth >= 8) {
+		fprintf(stderr, "ctil: response files nested past 8: %s\n", path);
+		exit(2);
+	}
+	buf = rsp_slurp(path);
+	p = buf;
+	if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF)
+		p += 3;
+	while (*p) {
+		char *tok, *w;
+		char q = 0;
+		while (*p && rsp_space((unsigned char)*p))
+			p++;
+		if (!*p)
+			break;
+		tok = w = p;
+		while (*p) {
+			if (!q) {
+				if (rsp_space((unsigned char)*p)) {
+					p++;
+					break;
+				}
+				if (*p == '"' || *p == '\'')
+					q = *p++;
+				else
+					*w++ = *p++;
+			} else {
+				if (*p == q) {
+					p++;
+					q = 0;
+				} else
+					*w++ = *p++;
+			}
+		}
+		if (q) {
+			fprintf(stderr, "ctil: unterminated quote in response file %s\n", path);
+			exit(2);
+		}
+		*w = '\0';
+		if (tok[0] == '@')
+			rsp_expand_file(out, tok + 1, depth + 1);
+		else
+			rsp_push(out, tok);
+	}
+}
+
+/* expand any @FILE arguments after worker_boot keeps the compact command line for Windows child workers */
+static void expand_rsp(int *argcp, char ***argvp)
+{
+	int i, argc = *argcp;
+	char **argv = *argvp;
+	rsp_vec out = { NULL, 0, 0 };
+	for (i = 1; i < argc; i++)
+		if (argv[i][0] == '@')
+			break;
+	if (i == argc)
+		return;
+	atexit(rsp_free);
+	rsp_push(&out, argv[0]);
+	for (i = 1; i < argc; i++) {
+		if (argv[i][0] == '@')
+			rsp_expand_file(&out, argv[i] + 1, 0);
+		else
+			rsp_push(&out, argv[i]);
+	}
+	rsp_push(&out, NULL);
+	*argcp = out.n - 1;
+	*argvp = out.v;
+	rsp_push(&rsp_owned, (char *)out.v);
 }
 
 /* --cache-max's MiB: a whole number from 0 */
@@ -93,6 +265,9 @@ int main(int argc, char **argv)
 		usage();
 	ctil_argv0 = argv[0];
 	worker_boot(argc, argv);
+	expand_rsp(&argc, &argv);
+	if (argc < 2)
+		usage();
 	gc_init(&top);
 	lisp_init_symbols();
 	add_feature(":CTIL");

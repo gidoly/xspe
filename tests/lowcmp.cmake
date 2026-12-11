@@ -43,8 +43,11 @@ set(ctil_cache_args)
 if(NOT "$ENV{XSPE_CTIL_RUN_CACHE}" STREQUAL "")
     set(ctil_cache_args --cache $ENV{XSPE_CTIL_RUN_CACHE} --cache-max $ENV{XSPE_CTIL_RUN_CACHE_MAX})
 endif()
-execute_process(COMMAND ${CTIL} --emit ${OUT}/${NAME}.c ${ctil_cache_args} ${ctil_prefix} ${lisp}
+include(${CMAKE_CURRENT_LIST_DIR}/../cmake/rsp.cmake)
+xspe_write_rsp(${OUT}/${NAME}.rsp ${lisp})
+execute_process(COMMAND ${CTIL} --emit ${OUT}/${NAME}.c ${ctil_cache_args} ${ctil_prefix} @${OUT}/${NAME}.rsp
     ERROR_VARIABLE err RESULT_VARIABLE rc)
+file(REMOVE ${OUT}/${NAME}.rsp)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit failed: ${err}")
 endif()

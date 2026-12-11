@@ -4,9 +4,12 @@
 # compare stdout (plus optional golden file).
 include(${CMAKE_CURRENT_LIST_DIR}/../prefix.cmake)
 file(MAKE_DIRECTORY "${OUT}")
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/rsp.cmake)
+xspe_write_rsp("${OUT}/dx12_gpu.rsp" ${INPUT})
 
-execute_process(COMMAND ${CTIL} --emit "${OUT}/dx12_gpu.c" -R win32,dx12 ${ctil_prefix} ${INPUT}
+execute_process(COMMAND ${CTIL} --emit "${OUT}/dx12_gpu.c" -R win32,dx12 ${ctil_prefix} "@${OUT}/dx12_gpu.rsp"
     ERROR_VARIABLE err RESULT_VARIABLE rc)
+file(REMOVE "${OUT}/dx12_gpu.rsp")
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit failed (${rc}): ${err}")
 endif()

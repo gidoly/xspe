@@ -148,8 +148,11 @@ else()
     set(plat_libs ${VKLIB} -lm -pthread)
     set(out_bin ${OUT}/present)
 endif()
-execute_process(COMMAND ${CTIL} --emit ${OUT}/present.c -R ${plat_res},vulkan ${ctil_prefix} ${INPUT}
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/rsp.cmake)
+xspe_write_rsp(${OUT}/present.rsp ${INPUT})
+execute_process(COMMAND ${CTIL} --emit ${OUT}/present.c -R ${plat_res},vulkan ${ctil_prefix} @${OUT}/present.rsp
     ERROR_VARIABLE err RESULT_VARIABLE rc)
+file(REMOVE ${OUT}/present.rsp)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit failed: ${err}")
 endif()

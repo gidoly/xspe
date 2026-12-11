@@ -4,9 +4,12 @@
 # MTL_DEBUG_LAYER=1, and compare stdout (plus optional golden file).
 include(${CMAKE_CURRENT_LIST_DIR}/../prefix.cmake)
 file(MAKE_DIRECTORY "${OUT}")
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/rsp.cmake)
+xspe_write_rsp("${OUT}/mtl_gpu.rsp" ${INPUT})
 
-execute_process(COMMAND ${CTIL} --emit "${OUT}/mtl_gpu.c" -R unix,metal ${ctil_prefix} ${INPUT}
+execute_process(COMMAND ${CTIL} --emit "${OUT}/mtl_gpu.c" -R unix,metal ${ctil_prefix} "@${OUT}/mtl_gpu.rsp"
     ERROR_VARIABLE err RESULT_VARIABLE rc)
+file(REMOVE "${OUT}/mtl_gpu.rsp")
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit failed (${rc}): ${err}")
 endif()

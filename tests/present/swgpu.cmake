@@ -15,8 +15,11 @@
 include(${CMAKE_CURRENT_LIST_DIR}/../prefix.cmake)
 file(MAKE_DIRECTORY ${OUT}/sw ${OUT}/vk)
 set(flags -std=c99 -ffp-contract=off -O2 -w ${cc_prefix})
-execute_process(COMMAND ${CTIL} --emit ${OUT}/sw/sw.c -R unix,screen ${ctil_prefix} ${SWINPUT}
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/rsp.cmake)
+xspe_write_rsp(${OUT}/sw/sw.rsp ${SWINPUT})
+execute_process(COMMAND ${CTIL} --emit ${OUT}/sw/sw.c -R unix,screen ${ctil_prefix} @${OUT}/sw/sw.rsp
     ERROR_VARIABLE err RESULT_VARIABLE rc)
+file(REMOVE ${OUT}/sw/sw.rsp)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit (sw) failed: ${err}")
 endif()
@@ -45,8 +48,10 @@ endif()
 if(NOT TOL)
     set(TOL 1)
 endif()
-execute_process(COMMAND ${CTIL} --emit ${OUT}/vk/vk.c -R unix,vulkan ${ctil_prefix} ${VKINPUT}
+xspe_write_rsp(${OUT}/vk/vk.rsp ${VKINPUT})
+execute_process(COMMAND ${CTIL} --emit ${OUT}/vk/vk.c -R unix,vulkan ${ctil_prefix} @${OUT}/vk/vk.rsp
     ERROR_VARIABLE err RESULT_VARIABLE rc)
+file(REMOVE ${OUT}/vk/vk.rsp)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit (vk) failed: ${err}")
 endif()

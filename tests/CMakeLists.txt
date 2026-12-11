@@ -20,6 +20,7 @@ xspe_vk_pinned(XSPE_VK_PINNED ${xspe_vk_test_limits})
 # vklimits.h; the GPU tests that run it are the *_dyn ones (tests/present/tests.cmake)
 xspe_vk_pinned(XSPE_VK_PINNED_DYN dynamic)
 file(MAKE_DIRECTORY ${PROJECT_BINARY_DIR}/tests/golden)
+include(${PROJECT_SOURCE_DIR}/cmake/rsp.cmake)
 
 # The ECL oracle (off by default): every xspe_eval_test and xspe_lower_test
 # also runs as <name>_ecl, the same files loaded in ECL, which must print the
@@ -94,6 +95,9 @@ if(CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32)
     add_test(NAME eval_runcache COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DMOVED=$<TARGET_FILE:ctil_moved>
         "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/runcache -P ${xspe_tests}/eval/runcache.cmake)
 endif()
+# ctil @response-file expansion (tools/ctil/src/main.c): quoting, nested @files, >32KB Windows cmdlines with workers, and errors
+add_test(NAME ctil_rspfile COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+    "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rspfile -P ${xspe_tests}/eval/rspfile.cmake)
 file(GLOB eval_rejects RELATIVE ${xspe_tests}/eval ${xspe_tests}/eval/err_*.lisp)
 foreach(f ${eval_rejects})
     get_filename_component(t ${f} NAME_WE)
@@ -413,7 +417,9 @@ function(xspe_search_fixture fixture)
         endforeach()
     endforeach()
     if(xspe_search_cache)
-        add_test(NAME ${fixture} COMMAND $<TARGET_FILE:ctil> --eval ${fx_INPUT})
+        set(fx_rsp ${CMAKE_CURRENT_BINARY_DIR}/rsp/${fixture}.rsp)
+        xspe_write_rsp(${fx_rsp} ${fx_INPUT})
+        add_test(NAME ${fixture} COMMAND $<TARGET_FILE:ctil> --eval @${fx_rsp})
         set_tests_properties(${fixture} PROPERTIES FIXTURES_SETUP ${fixture} PROCESSORS ${XSPE_CTIL_WORKERS}
             ENVIRONMENT CTIL_WORKERS=${XSPE_CTIL_WORKERS})
         set_property(TEST ${fx_TESTS} APPEND PROPERTY FIXTURES_REQUIRED ${fixture})
@@ -1085,7 +1091,7 @@ endif()
 if(xspe_ctil_cache AND kit_c)
     add_test(NAME kit_runcache
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DKIT=${kit_c} -DWORKERS=${XSPE_CTIL_WORKERS}
-            "-DARGS=-R;${xspe_resolutes};--prefix;${XSPE_PREFIX};${kit_lisp};${XSPE_MAIN}"
+            "-DARGS=-R;${xspe_resolutes};--prefix;${XSPE_PREFIX};@${kit_rsp}"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/kitcache -P ${xspe_tests}/kitcache.cmake)
 endif()
 
