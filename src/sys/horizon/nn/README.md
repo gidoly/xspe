@@ -17,7 +17,7 @@ again (the kernel's does nothing), as it does the trap `hook-trap`.
 | File | What |
 |---|---|
 | `package.lisp` | `SYS.HORIZON.NN` |
-| `hook.lisp` | the forms (`defhook-family`, `defhook-struct`, `defhook`), the sites and the threads in a hook, a body's helpers: `hook-tag`, `hook-block`, `hook-block-resume`, `hook-original`, `hook-attach-event` |
+| `hook.lisp` | the forms (`defhook-family`, `defhook-struct`, `defhook`), the sites and the threads in a hook, a body's helpers: `hook-tag`, `hook-block`, `hook-block-resume`, `hook-original`, `hook-attach-event`, `hook-destroy-event` |
 | `structs.lisp` | the families and the layouts of the structs that the hooks read, for each range of versions |
 | `stubs/` | the functions declared with no body yet, one file for each family |
 | `core.lisp` | os_core: GetCurrentCoreNumber, the thread's core |
@@ -27,8 +27,8 @@ again (the kernel's does nothing), as it does the trap `hook-trap`.
 | `libc.lisp` | libc: memcpy and memmove (one body, memmove's: the source's bytes as they were before the copy, also when the ranges overlap), memset (the value's low 8 bits) |
 | `libcstr.lisp` | libc_str: the string and memory functions (memcmp, memchr, memset_s, the str* functions, strtok and strtok_r), as the SDK's musl does them in the C locale: a comparison gives the difference of the first bytes that differ |
 | `libcnum.lisp` | libc_str: the character classes, tolower and toupper, atoi and its kin, strtol and its kin (errno's cases run the function's own code), abs, div and ldiv, ffs, htonl and htons, rand, srand and rand_r, as musl does them in the C locale |
-| `libcwide.lisp` | libc_wide: 32-bit UTF-32 wide strings, wide memory, ASCII wide character classes and case, wcstol and its kin (`UNVERIFIED`) |
-| `libcfp.lisp` | libc_str: IEEE-754 float math (`fabs`, `frexp`, `ldexp`, `modf`), `__fpclassifyf`, `strtod`/`strtof`/`atof`, and `qsort`/`bsearch` via `hook-call-guest` (`UNVERIFIED`) |
+| `libcwide.lisp` | libc_wide: 32-bit UTF-32 wide strings, wide memory, ASCII wide character classes and case, wcstol and its kin (`wcstod`/`wcstof` live in `libcfp.lisp`) (`UNVERIFIED`) |
+| `libcfp.lisp` | libc_str / libc_wide: IEEE-754 float math (`fabs`, `frexp`, `ldexp`, `modf`), `__fpclassifyf`, `strtod`/`strtof`/`atof`, `wcstod`/`wcstof`, and `qsort`/`bsearch` via `hook-call-guest` (`UNVERIFIED`) |
 | `libcfmt.lisp` | libc_fmt: `snprintf`, `sprintf`, `vsnprintf`, `vsprintf`, `printf`, `vprintf`, `puts`, `perror`, `sscanf`, and `vsscanf` via AAPCS64 varargs/`va_list` (`putchar` stays in `stubs/libc-fmt.lisp`) (`UNVERIFIED`) |
 | `libcxxstr.lisp` | string: 64-bit libc++ `std::__1::basic_string<char>` construction, SSO/long buffer management via `_Znwm`/`_ZdlPv`, assignment, edits, comparison, and search (`UNVERIFIED`) |
 | `condvar.lisp` | cond_var: `std::__1::mutex`, `std::__1::recursive_mutex`, `std::__1::condition_variable`, and `pthread_cond_*` on Horizon kernel waits (`UNVERIFIED`) |
@@ -38,13 +38,13 @@ again (the kernel's does nothing), as it does the trap `hook-trap`.
 | `nsd.lisp` | nn_nsd: `nn::nsd` without an `nsd:u` session, resolving `%` to retail environment `"lp1"` (`UNVERIFIED`) |
 | `prepo.lisp` | nn_prepo: `nn::prepo` `PlayReport` validation, clearing, and 900-per-90-minute rate limit without `prepo:u` (`UNVERIFIED`) |
 | `audio.lisp` | nn_audio_in: ListAudioIns names the Switch 2's built-in "Microphone" (`+audio-in-microphone+`, params.lisp; none on the Switch); OpenAudioIn, its form with an event and OpenDefaultAudioIn fail with audio's NotFound (153-1), as the service answered |
-| `audioapplet.lisp` | nn_audio_applet: non-event applet sound registration, volume, fade, summary, and DSP usage queries (`UNVERIFIED`) |
-| `audiodev.lisp` | nn_audio_device: `"AudioTvOutput"` device enumeration, active device/channel queries, output volume, and auto-tune state (`UNVERIFIED`) |
+| `audioapplet.lisp` | nn_audio_applet: applet sound registration, volume, fade/event (`SystemEventType*`), summary, and DSP usage queries (`UNVERIFIED`) |
+| `audiodev.lisp` | nn_audio_device: `"AudioTvOutput"` device enumeration, active device/channel queries, output volume, auto-tune state, and `SystemEvent*` notifications (`UNVERIFIED`) |
 | `gs.lisp` | gs: Switch 2 `nn::gs::sdk::ReadUserImageNv12` copying pitch-linear NV12 (`0xA`) rectangles using the four 16-bit stack arguments, returning `0x100F3` on non-`0xA` descriptors (`UNVERIFIED`) |
 | `diag.lisp` | diag: logs `nn::diag::detail::VAbortImpl` condition, function, file, line, Result (`2xxx-xxxx`), and message format before running `hook-original` (`UNVERIFIED`) |
 | `sync.lisp` | sync: `std::chrono::steady_clock::now` (`clock-now * 1000`), `std::chrono::system_clock::now` (deterministic epoch or host UTC microseconds), and `std::this_thread::sleep_for` via `hook-block` (`UNVERIFIED`) |
 | `codec.lisp` | codec: Switch 2 `nn::codec` hwacod `HardwareOpusDecoderManager` and `HardwareOpusDecoder` pool decoding packets via `lib.opus` into completion rings, signaling the attached manager event (`hook-attach-event`), with `hook-original` fallback for non-hwacod `Reset`/`Finalize` (`UNVERIFIED`) |
-| `dispatch.lisp` | made from the table and the bodies at transpile time: the lookup of a symbol by its FNV-1a hash, the choice of the variant of a module's version, the run of a body; the SDK version of a module's middleware label; the install (including `nn::os::AttachReadableHandleToSystemEvent` and `_Znwm`/`_ZdlPv` lookup); the trap |
+| `dispatch.lisp` | made from the table and the bodies at transpile time: the lookup of a symbol by its FNV-1a hash, the choice of the variant of a module's version, the run of a body (`X0-X7`, `V0-V7`, and `:stack` arguments); the SDK version of a module's middleware label; the install (including `AttachReadableHandleToSystemEvent`, `DestroySystemEvent`, and `_Znwm`/`_ZdlPv` lookup); the trap |
 
 ## Declarations
 
@@ -80,11 +80,12 @@ The table is sorted by symbol, a symbol's entries by their first version.
 ## The mechanism
 
 At the install, each function a module exports whose entry is described
-(a body, integer types, at most 8 arguments, no pattern) gets `svc #(0x8001 + site)` at its
+(a body, no pattern, no `:check`) gets `svc #(0x8001 + site)` at its
 entry, and its first instruction goes into the site's trampoline in the
 hook area (`+hook-base+`, params.lisp). The kernel gives each SVC of
 0x8000 or above to the hooks (`os-call`, kernel/thread.lisp): the body runs
-with the arguments in X0-X7 ([AAPCS64]), its result goes to X0, and the
+with the arguments read from `X0-X7`, `V0-V7`, and `:stack` slots above
+`X31` (`SP`) ([AAPCS64]), its result goes to `X0` or `V0`, and the
 thread returns to X30. A body that waits uses the kernel's wait, with no
 SVC: `hook-block` returns from the function when the thread is woken,
 and `hook-block-resume` runs the body again (`svc #0x8000`, the hook

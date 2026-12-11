@@ -107,4 +107,9 @@
   (let ((v (hk/libc-wcstol *cpu* wa end 0)))
     (format t "wide wcstol=~D rem=~C~%"
             (if (logbitp 63 v) (- v #x10000000000000000) v)
-            (code-char (wr32 (wr64 end))))))
+            (code-char (wr32 (wr64 end)))))
+  (put-wstr wa "  -12.5! ")
+  (let ((wd (hk/libc-wcstod *cpu* wa end)))
+    (put-wstr wb "0.25")
+    (format t "wide wcstod=~16,'0X rem=~C wcstof=~8,'0X~%"
+            wd (code-char (wr32 (wr64 end))) (hk/libc-wcstof *cpu* wb 0))))

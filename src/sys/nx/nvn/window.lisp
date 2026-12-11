@@ -379,6 +379,28 @@
 (defhook nvn-window-builder-get-color-space "nvnWindowBuilderGetColorSpace"
   :family window :ret :i32 :args ((b :addr))
   (nr32 (+ b +winb-color-space+)))
+(defhook nvn-window-builder-set-hdr-display-metadata "nvnWindowBuilderSetHdrDisplayMetadata"
+  :family window :ret :void
+  :args ((b :addr) (rx :f32) (ry :f32) (gx :f32) (gy :f32) (bx :f32) (by :f32) (wx :f32) (wy :f32) (min :f32) (max :f32))
+  (setq *nvn-win-hdr-used* 1)
+  (nw32 (+ b +winb-hdr+) rx) (nw32 (+ b +winb-hdr+ 4) ry)
+  (nw32 (+ b +winb-hdr+ 8) gx) (nw32 (+ b +winb-hdr+ 12) gy)
+  (nw32 (+ b +winb-hdr+ 16) bx) (nw32 (+ b +winb-hdr+ 20) by)
+  (nw32 (+ b +winb-hdr+ 24) wx) (nw32 (+ b +winb-hdr+ 28) wy)
+  (nw32 (+ b +winb-hdr+ 32) min) (nw32 (+ b +winb-hdr+ 36) max) 0)
+(defhook nvn-window-builder-get-hdr-display-metadata "nvnWindowBuilderGetHdrDisplayMetadata"
+  :family window :ret :void
+  :args ((b :addr) (rx :addr) (ry :addr) (gx :addr) (gy :addr) (bx :addr) (by :addr) (wx :addr) (wy :addr) (min :addr) (max :addr))
+  (when (/= rx 0) (nw32 rx (nr32 (+ b +winb-hdr+))))
+  (when (/= ry 0) (nw32 ry (nr32 (+ b +winb-hdr+ 4))))
+  (when (/= gx 0) (nw32 gx (nr32 (+ b +winb-hdr+ 8))))
+  (when (/= gy 0) (nw32 gy (nr32 (+ b +winb-hdr+ 12))))
+  (when (/= bx 0) (nw32 bx (nr32 (+ b +winb-hdr+ 16))))
+  (when (/= by 0) (nw32 by (nr32 (+ b +winb-hdr+ 20))))
+  (when (/= wx 0) (nw32 wx (nr32 (+ b +winb-hdr+ 24))))
+  (when (/= wy 0) (nw32 wy (nr32 (+ b +winb-hdr+ 28))))
+  (when (/= min 0) (nw32 min (nr32 (+ b +winb-hdr+ 32))))
+  (when (/= max 0) (nw32 max (nr32 (+ b +winb-hdr+ 36)))) 0)
 (defhook nvn-window-builder-set-hdr-content-metadata "nvnWindowBuilderSetHdrContentMetadata"
   :family window :ret :void :args ((b :addr) (max-cll :f32) (max-fall :f32))
   (setq *nvn-win-hdr-used* 1)
@@ -417,6 +439,28 @@
 (defhook nvn-window-get-crop "nvnWindowGetCrop"
   :family window :ret :void :args ((w :addr) (rect :addr))
   (nvn-window-get-crop w rect))
+(defhook nvn-window-set-hdr-display-metadata "nvnWindowSetHdrDisplayMetadata"
+  :family window :ret :void
+  :args ((w :addr) (rx :f32) (ry :f32) (gx :f32) (gy :f32) (bx :f32) (by :f32) (wx :f32) (wy :f32) (min :f32) (max :f32))
+  (setq *nvn-win-hdr-used* 1)
+  (nw32 (+ w +win-hdr+) rx) (nw32 (+ w +win-hdr+ 4) ry)
+  (nw32 (+ w +win-hdr+ 8) gx) (nw32 (+ w +win-hdr+ 12) gy)
+  (nw32 (+ w +win-hdr+ 16) bx) (nw32 (+ w +win-hdr+ 20) by)
+  (nw32 (+ w +win-hdr+ 24) wx) (nw32 (+ w +win-hdr+ 28) wy)
+  (nw32 (+ w +win-hdr+ 32) min) (nw32 (+ w +win-hdr+ 36) max) 0)
+(defhook nvn-window-get-hdr-display-metadata "nvnWindowGetHdrDisplayMetadata"
+  :family window :ret :void
+  :args ((w :addr) (rx :addr) (ry :addr) (gx :addr) (gy :addr) (bx :addr) (by :addr) (wx :addr) (wy :addr) (min :addr) (max :addr))
+  (when (/= rx 0) (nw32 rx (nr32 (+ w +win-hdr+))))
+  (when (/= ry 0) (nw32 ry (nr32 (+ w +win-hdr+ 4))))
+  (when (/= gx 0) (nw32 gx (nr32 (+ w +win-hdr+ 8))))
+  (when (/= gy 0) (nw32 gy (nr32 (+ w +win-hdr+ 12))))
+  (when (/= bx 0) (nw32 bx (nr32 (+ w +win-hdr+ 16))))
+  (when (/= by 0) (nw32 by (nr32 (+ w +win-hdr+ 20))))
+  (when (/= wx 0) (nw32 wx (nr32 (+ w +win-hdr+ 24))))
+  (when (/= wy 0) (nw32 wy (nr32 (+ w +win-hdr+ 28))))
+  (when (/= min 0) (nw32 min (nr32 (+ w +win-hdr+ 32))))
+  (when (/= max 0) (nw32 max (nr32 (+ w +win-hdr+ 36)))) 0)
 (defhook nvn-window-set-hdr-content-metadata "nvnWindowSetHdrContentMetadata"
   :family window :ret :void :args ((w :addr) (max-cll :f32) (max-fall :f32))
   (setq *nvn-win-hdr-used* 1)

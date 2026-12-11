@@ -157,4 +157,11 @@
             u0 r0 gv (wr32 vol) nd (get-cstr devs) ch (get-cstr act)
             (hk/nnaudio-get-device-output-volume *cpu* devs)
             (hk/nnaudio-get-device-output-volume *cpu* bad)
-            (hk/nnaudio-is-device-auto-tune *cpu*))))
+            (hk/nnaudio-is-device-auto-tune *cpu*)))
+  (let ((fe (hk/nnaudio-applet-fade-event *cpu* 1 0 0))
+        (evbuf (+ +base+ #x860)))
+    (hk/nnaudio-acquire-device-notification *cpu* evbuf)
+    (hk/nnaudio-acquire-device-output-event *cpu* evbuf)
+    (hk/nnaudio-release-device-notification *cpu* evbuf)
+    (format t "aud ev=(fade=~D attach-fn=~D destroy-fn=~D)~%"
+            fe *hook-attach-event-fn* *hook-destroy-event-fn*)))

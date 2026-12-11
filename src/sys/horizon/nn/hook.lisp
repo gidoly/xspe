@@ -161,14 +161,15 @@
   (declare (type (unsigned-byte 64) fn a0 a1 a2 a3) (ignorable fn a0 a1 a2 a3))
   0)
 
-(declaim (type (unsigned-byte 64) *hook-attach-event-fn*))
-(defparameter *hook-attach-event-fn* 0)  ; nn::os::AttachReadableHandleToSystemEvent guest VA
+(declaim (type (unsigned-byte 64) *hook-attach-event-fn* *hook-destroy-event-fn*))
+(defparameter *hook-attach-event-fn* 0)   ; nn::os::AttachReadableHandleToSystemEvent guest VA
+(defparameter *hook-destroy-event-fn* 0)  ; nn::os::DestroySystemEvent guest VA
 
 (defun hook-attach-event (event)
   "create a readable kernel event and attach it to guest SystemEventType EVENT -> event index, or event-max
    (UNVERIFIED)"
   (declare (type (unsigned-byte 64) event))
-  (when (= *hook-attach-event-fn* 0) (return-from hook-attach-event event-max))
+  (when (or (= event 0) (= *hook-attach-event-fn* 0)) (return-from hook-attach-event event-max))
   (let ((e (event-new 0)))
     (declare (type (unsigned-byte 32) e))
     (when (= e event-max) (return-from hook-attach-event event-max))
@@ -177,12 +178,18 @@
       (when (= h 0)
         (event-unref e)
         (return-from hook-attach-event event-max))
-      (if (or (= event 0) (/= (hook-call-guest *hook-attach-event-fn* event h 1 1) 0))
+      (if (/= (hook-call-guest *hook-attach-event-fn* event h 1 1) 0)
           e
           (progn
             (handle-close h)
             (event-unref e)
             event-max)))))
+
+(defun hook-destroy-event (event)
+  "destroy guest SystemEventType EVENT via nn::os::DestroySystemEvent when exported -> T or NIL (UNVERIFIED)"
+  (declare (type (unsigned-byte 64) event))
+  (and (/= event 0) (/= *hook-destroy-event-fn* 0)
+       (/= (hook-call-guest *hook-destroy-event-fn* event 0 0 0) 0)))
 
 ;;; ---- a body's helpers --------------------------------------------------------------------------------------
 

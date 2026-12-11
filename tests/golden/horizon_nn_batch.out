@@ -13,4 +13,5 @@ prepo send ctx=(0 0) status=0
 wide class=(1 1 1) case=0 cmp=-1 len=3
 wide cat="AbCabc" tol=a tou=Z
 wide wcstol=-42 rem=!
+wide wcstod=C029000000000000 rem=! wcstof=3E800000
 [exit 0]

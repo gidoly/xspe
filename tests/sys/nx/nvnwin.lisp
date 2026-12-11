@@ -245,6 +245,66 @@
     (t-check "WindowSetHdrContentMetadata roundtrip"
              (list (nr32 (+ outf 40)) (nr32 (+ outf 44)))
              (list (f32-bits 1200.0) (f32-bits 350.0)))
+    (let ((p-bd (nvn-device-get-proc-address dev (t-put-cstr (+ strbuf 448) "nvnWindowBuilderSetHdrDisplayMetadata")))
+          (p-bgd (nvn-device-get-proc-address dev (t-put-cstr (+ strbuf 512) "nvnWindowBuilderGetHdrDisplayMetadata")))
+          (p-wd (nvn-device-get-proc-address dev (t-put-cstr (+ strbuf 576) "nvnWindowSetHdrDisplayMetadata")))
+          (p-wgd (nvn-device-get-proc-address dev (t-put-cstr (+ strbuf 640) "nvnWindowGetHdrDisplayMetadata")))
+          (sp (+ +t-obj-base+ #x2500))
+          (wh2 (+ +t-obj-base+ #x2600)))
+      (t-check "HDR display 11-arg hooks resolved" (every (lambda (a) (/= a 0)) (list p-bd p-bgd p-wd p-wgd)) t)
+      (setf (aref (a64-x cpu) 0) wbh
+            (aref (a64-v cpu) 0) (f32-bits 0.68) (aref (a64-v cpu) 1) (f32-bits 0.32)
+            (aref (a64-v cpu) 2) (f32-bits 0.265) (aref (a64-v cpu) 3) (f32-bits 0.69)
+            (aref (a64-v cpu) 4) (f32-bits 0.15) (aref (a64-v cpu) 5) (f32-bits 0.06)
+            (aref (a64-v cpu) 6) (f32-bits 0.3127) (aref (a64-v cpu) 7) (f32-bits 0.329)
+            (aref (a64-x cpu) 31) sp
+            (aref (a64-x cpu) 30) #x400000)
+      (nw32 sp (f32-bits 0.05))
+      (nw32 (+ sp 8) (f32-bits 1000.0))
+      (hook-trap cpu (ldb (byte 16 5) (nr32 p-bd)))
+      (setf (aref (a64-x cpu) 0) wbh
+            (aref (a64-x cpu) 1) outf (aref (a64-x cpu) 2) (+ outf 4)
+            (aref (a64-x cpu) 3) (+ outf 8) (aref (a64-x cpu) 4) (+ outf 12)
+            (aref (a64-x cpu) 5) (+ outf 16) (aref (a64-x cpu) 6) (+ outf 20)
+            (aref (a64-x cpu) 7) (+ outf 24)
+            (aref (a64-x cpu) 31) sp
+            (aref (a64-x cpu) 30) #x400000)
+      (nw64 sp (+ outf 28))
+      (nw64 (+ sp 8) (+ outf 32))
+      (nw64 (+ sp 16) (+ outf 36))
+      (hook-trap cpu (ldb (byte 16 5) (nr32 p-bgd)))
+      (t-check "WindowBuilder HDR display 11-arg roundtrip"
+               (list (nr32 outf) (nr32 (+ outf 28)) (nr32 (+ outf 32)) (nr32 (+ outf 36)))
+               (list (f32-bits 0.68) (f32-bits 0.329) (f32-bits 0.05) (f32-bits 1000.0)))
+      (nvn-window-initialize wh2 wbh)
+      (t-check "WindowInitialize copies HDR display :stack words"
+               (list (nr32 (+ wh2 +win-hdr+)) (nr32 (+ wh2 +win-hdr+ 32)) (nr32 (+ wh2 +win-hdr+ 36)))
+               (list (f32-bits 0.68) (f32-bits 0.05) (f32-bits 1000.0)))
+      (setf (aref (a64-x cpu) 0) wh2
+            (aref (a64-v cpu) 0) (f32-bits 0.64) (aref (a64-v cpu) 1) (f32-bits 0.33)
+            (aref (a64-v cpu) 2) (f32-bits 0.30) (aref (a64-v cpu) 3) (f32-bits 0.60)
+            (aref (a64-v cpu) 4) (f32-bits 0.15) (aref (a64-v cpu) 5) (f32-bits 0.06)
+            (aref (a64-v cpu) 6) (f32-bits 0.3127) (aref (a64-v cpu) 7) (f32-bits 0.329)
+            (aref (a64-x cpu) 31) sp
+            (aref (a64-x cpu) 30) #x400000)
+      (nw32 sp (f32-bits 0.1))
+      (nw32 (+ sp 8) (f32-bits 400.0))
+      (hook-trap cpu (ldb (byte 16 5) (nr32 p-wd)))
+      (setf (aref (a64-x cpu) 0) wh2
+            (aref (a64-x cpu) 1) outf (aref (a64-x cpu) 2) (+ outf 4)
+            (aref (a64-x cpu) 3) (+ outf 8) (aref (a64-x cpu) 4) (+ outf 12)
+            (aref (a64-x cpu) 5) (+ outf 16) (aref (a64-x cpu) 6) (+ outf 20)
+            (aref (a64-x cpu) 7) (+ outf 24)
+            (aref (a64-x cpu) 31) sp
+            (aref (a64-x cpu) 30) #x400000)
+      (nw64 sp (+ outf 28))
+      (nw64 (+ sp 8) (+ outf 32))
+      (nw64 (+ sp 16) (+ outf 36))
+      (hook-trap cpu (ldb (byte 16 5) (nr32 p-wgd)))
+      (t-check "Window HDR display 11-arg roundtrip"
+               (list (nr32 outf) (nr32 (+ outf 28)) (nr32 (+ outf 32)) (nr32 (+ outf 36)))
+               (list (f32-bits 0.64) (f32-bits 0.329) (f32-bits 0.1) (f32-bits 400.0)))
+      (nvn-window-finalize wh2))
     (nvn-window-finalize wh))
 
   ;; 8. the finalize: the presents' syncpoint back to nvdrv

@@ -1,11 +1,10 @@
-;;;; audiodev.lisp - nn::audio's audio device queries and volume/auto-tune state (non-event bodies).
+;;;; audiodev.lisp - nn::audio's audio device queries, volume/auto-tune state, and device notifications.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;; After ScarletNX's src/nx/nn/audio.c and audio.hook ([SCARLETNX]). *(UNVERIFIED)*
 ;;;;
-;;;; Implements all non-event nn-audio-device hooks from stubs/nn-audio-device.lisp; the
-;;;; seven Acquire*/Release*Notification forms taking SystemEvent* remain in
-;;;; stubs/nn-audio-device.lisp.
+;;;; Implements all nn-audio-device hooks (including Acquire*/Release*Notification taking
+;;;; SystemEvent* via hook-attach-event and hook-destroy-event).
 
 (in-package :sys.horizon.nn)
 
@@ -85,3 +84,44 @@
   :family nn-audio-device :ret :void :args ((enabled :bool))
   (setq *nn-audio-auto-tune* (if (/= enabled 0) 1 0))
   nil)
+
+(defun audiodev-attach (event signaled)
+  "attach a kernel event to guest SystemEvent EVENT (signaled when SIGNALED /= 0) (UNVERIFIED)"
+  (declare (type (unsigned-byte 64) event) (type (unsigned-byte 8) signaled))
+  (when (/= event 0)
+    (let ((e (hook-attach-event event)))
+      (declare (type (unsigned-byte 32) e))
+      (when (/= e event-max)
+        (when (/= signaled 0) (event-signal e))
+        (event-unref e))))
+  nil)
+
+(defhook nnaudio-acquire-device-notification "_ZN2nn5audio35AcquireAudioInputDeviceNotificationEPNS_2os11SystemEventE"
+  :family nn-audio-device :ret :void :args ((event :addr))
+  (audiodev-attach event 0))
+
+(defhook nnaudio-acquire-device-notification "_ZN2nn5audio36AcquireAudioOutputDeviceNotificationEPNS_2os11SystemEventE"
+  :family nn-audio-device :ret :void :args ((event :addr)))
+
+(defhook nnaudio-release-device-notification "_ZN2nn5audio35ReleaseAudioInputDeviceNotificationEPNS_2os11SystemEventE"
+  :family nn-audio-device :ret :void :args ((event :addr))
+  (hook-destroy-event event)
+  nil)
+
+(defhook nnaudio-release-device-notification "_ZN2nn5audio36ReleaseAudioOutputDeviceNotificationEPNS_2os11SystemEventE"
+  :family nn-audio-device :ret :void :args ((event :addr)))
+
+(defhook nnaudio-acquire-device-switch-event "_ZN2nn5audio36AcquireAudioDeviceSwitchNotificationEPNS_2os11SystemEventE"
+  :family nn-audio-device :ret :void :args ((event :addr))
+  :a32 1
+  (audiodev-attach event 1))
+
+(defhook nnaudio-acquire-device-input-event "_ZN2nn5audio38AcquireAudioDeviceNotificationForInputEPNS_2os11SystemEventE"
+  :family nn-audio-device :ret :void :args ((event :addr))
+  :a32 1
+  (audiodev-attach event 1))
+
+(defhook nnaudio-acquire-device-output-event "_ZN2nn5audio39AcquireAudioDeviceNotificationForOutputEPNS_2os11SystemEventE"
+  :family nn-audio-device :ret :void :args ((event :addr))
+  :a32 1
+  (audiodev-attach event 1))

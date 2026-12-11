@@ -5,13 +5,13 @@
 ;;;; (hook_label_version, hook_select) ([SCARLETNX]).
 ;;;;
 ;;;; Loaded after every DEFHOOK. At transpile time each entry of the table
-;;;; becomes a branch of HOOK-RUN, which reads its arguments and calls its
-;;;; body, and its symbol a branch of HOOK-FIND, by the FNV-1a hash of the
-;;;; name ([FNV]); no table at run time. An entry is described when its
-;;;; handler has a body, its types are integers, it has at most 8
-;;;; arguments (none on the stack) and no check line (a check of the
-;;;; module's code, which the kit does not make yet); the others stay
-;;;; declarations, and their functions run their own code.
+;;;; becomes a branch of HOOK-RUN, which reads its arguments (X0-X7, V0-V7,
+;;;; and :stack slots above X31/SP per AAPCS64) and calls its body, and its
+;;;; symbol a branch of HOOK-FIND, by the FNV-1a hash of the name ([FNV]);
+;;;; no table at run time. An entry is described when its handler has a body,
+;;;; no pattern, and no check line (a check of the module's code, which the
+;;;; kit does not make yet); the others stay declarations, and their
+;;;; functions run their own code.
 ;;;;
 ;;;; (hook-install), after the loader relocated the program: for each
 ;;;; module, its SDK version from its middleware label in its read-only
@@ -30,10 +30,14 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun hook-arg-form (type place)
-    "the argument of TYPE at PLACE: (:x N) X<N> (integer/pointer/bool) or (:v N) V<N> (float/double)"
+    "the argument of TYPE at PLACE: (:x N) X<N>, (:v N) V<N>, or (:stack OFF) [SP + OFF]"
     (ecase (first place)
       (:v (if (eq type :f32) `(wrap 32 (aref (a64-v cpu) ,(second place))) `(wrap 64 (aref (a64-v cpu) ,(second place)))))
-      (:x (hook-narrow type `(aref (a64-x cpu) ,(second place))))))
+      (:x (hook-narrow type `(aref (a64-x cpu) ,(second place))))
+      (:stack (let ((addr `(+ (aref (a64-x cpu) 31) ,(second place))))
+                (cond ((eq type :f32) `(wr32 ,addr))
+                      ((eq type :f64) `(wr64 ,addr))
+                      (t (hook-narrow type `(wr64 ,addr))))))))
 
   (defun hook-decl-list ()
     "the declarations in the table's order: by symbol, a symbol's by their first version"
@@ -44,12 +48,9 @@
     (find (getf (second decl) :handler) *hook-bodies* :key #'first))
 
   (defun hook-described-decl-p (decl)
-    "DECL has a body, no pattern, no check line, and fits in X0-X7 and V0-V7"
-    (let* ((p (second decl))
-           (args (getf p :args))
-           (nfp (count-if (lambda (a) (hook-float-p (second a))) args))
-           (nint (- (length args) nfp)))
-      (and (hook-body-of decl) (= (getf p :pattern) 0) (<= nint 8) (<= nfp 8) (null (getf p :check))
+    "DECL has a body, no pattern, no check line, and is installable (supports X0-X7, V0-V7, and :stack args)"
+    (let ((p (second decl)))
+      (and (hook-body-of decl) (= (getf p :pattern) 0) (null (getf p :check))
            (not (eq (getf p :via) :none)))))
 
   (defun hook-fn-name (handler layouts)
@@ -421,6 +422,12 @@
           (= ,len ,(length sym))
           (bytes-at-p ,addr ,sym))))
 
+(defmacro hook-destroy-match-p (addr h len)
+  (let ((sym "_ZN2nn2os18DestroySystemEventEPNS0_15SystemEventTypeE"))
+    `(and (= ,h ,(hook-fnv sym))
+          (= ,len ,(length sym))
+          (bytes-at-p ,addr ,sym))))
+
 (defconstant +fnv-znwm+ #.(hook-fnv "_Znwm"))
 (defconstant +fnv-zdlpv+ #.(hook-fnv "_ZdlPv"))
 
@@ -429,7 +436,7 @@
   (setq *hook-sites* 0 *hook-missed* 0 *hook-undescribed* 0 *hook-aliases* 0 *hook-no-original* 0
         *hook-full* 0 *hook-no-original-said* 0 *hook-site* 0 *hook-resumed* 0 *hook-pc-set* 0
         *hook-depth* 0 *hook-on-kcpu* 0 *hook-call-depth* 0 *hook-attach-event-fn* 0
-        *hook-sym-new* 0 *hook-sym-delete* 0)
+        *hook-destroy-event-fn* 0 *hook-sym-new* 0 *hook-sym-delete* 0)
   (dotimes (i hook-entry-max) (setf (aref *hook-calls* i) 0 (aref *hook-entry-stub* i) 0))
   (dotimes (i thread-max) (setf (aref *hook-resume* i) 0))
   (ww32 +hook-base+ (hook-svc-word +hook-trap+))                        ; the resume word
@@ -455,6 +462,8 @@
               (declare (type (unsigned-byte 64) name-addr h) (type (signed-byte 32) first))
               (when (and (= *hook-attach-event-fn* 0) (hook-attach-match-p name-addr h *label-part*))
                 (setq *hook-attach-event-fn* (+ base value)))
+              (when (and (= *hook-destroy-event-fn* 0) (hook-destroy-match-p name-addr h *label-part*))
+                (setq *hook-destroy-event-fn* (+ base value)))
               (when (and (= *hook-sym-new* 0) (= h +fnv-znwm+) (= *label-part* 5) (bytes-at-p name-addr "_Znwm"))
                 (setq *hook-sym-new* (+ base value)))
               (when (and (= *hook-sym-delete* 0) (= h +fnv-zdlpv+) (= *label-part* 6) (bytes-at-p name-addr "_ZdlPv"))

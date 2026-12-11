@@ -1,11 +1,10 @@
-;;;; audioapplet.lisp - nn::audio's applet-manager sound control and DSP usage queries (non-event bodies).
+;;;; audioapplet.lisp - nn::audio's applet-manager sound control, fade events, and DSP usage queries.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;; After ScarletNX's src/nx/nn/audio.c and audio.hook ([SCARLETNX]). *(UNVERIFIED)*
 ;;;;
-;;;; Implements all non-event nn-audio-applet hooks from stubs/nn-audio-applet.lisp; the
-;;;; six RequestResume*/RequestSuspend* forms taking a SystemEventType* remain in
-;;;; stubs/nn-audio-applet.lisp.
+;;;; Implements all nn-audio-applet hooks (including the six RequestResume*/RequestSuspend*
+;;;; forms taking a SystemEventType* via hook-attach-event, signaled immediately as fade completes).
 
 (in-package :sys.horizon.nn)
 
@@ -142,3 +141,29 @@
 
 (defhook nnaudio-applet-set-volume "_ZN2nn5audio36SetAudioRenderersProcessRecordVolumeENS_6applet20AppletResourceUserIdEfNS_8TimeSpanE"
   :family nn-audio-applet :ret :u32 :args ((user :u64) (volume :f32) (fade :i64)))
+
+(defhook nnaudio-applet-fade-event "_ZN2nn5audio21RequestResumeAudioInsENS_6applet20AppletResourceUserIdENS_8TimeSpanEPNS_2os15SystemEventTypeE"
+  :family nn-audio-applet :ret :u32 :args ((user :u64) (fade :i64) (event :addr))
+  (declare (ignore user fade))
+  (when (/= event 0)
+    (let ((e (hook-attach-event event)))
+      (declare (type (unsigned-byte 32) e))
+      (when (/= e event-max)
+        (event-signal e)
+        (event-unref e))))
+  0)
+
+(defhook nnaudio-applet-fade-event "_ZN2nn5audio22RequestResumeAudioOutsENS_6applet20AppletResourceUserIdENS_8TimeSpanEPNS_2os15SystemEventTypeE"
+  :family nn-audio-applet :ret :u32 :args ((user :u64) (fade :i64) (event :addr)))
+
+(defhook nnaudio-applet-fade-event "_ZN2nn5audio22RequestSuspendAudioInsENS_6applet20AppletResourceUserIdENS_8TimeSpanEPNS_2os15SystemEventTypeE"
+  :family nn-audio-applet :ret :u32 :args ((user :u64) (fade :i64) (event :addr)))
+
+(defhook nnaudio-applet-fade-event "_ZN2nn5audio23RequestSuspendAudioOutsENS_6applet20AppletResourceUserIdENS_8TimeSpanEPNS_2os15SystemEventTypeE"
+  :family nn-audio-applet :ret :u32 :args ((user :u64) (fade :i64) (event :addr)))
+
+(defhook nnaudio-applet-fade-event "_ZN2nn5audio27RequestResumeAudioRenderersENS_6applet20AppletResourceUserIdENS_8TimeSpanEPNS_2os15SystemEventTypeE"
+  :family nn-audio-applet :ret :u32 :args ((user :u64) (fade :i64) (event :addr)))
+
+(defhook nnaudio-applet-fade-event "_ZN2nn5audio28RequestSuspendAudioRenderersENS_6applet20AppletResourceUserIdENS_8TimeSpanEPNS_2os15SystemEventTypeE"
+  :family nn-audio-applet :ret :u32 :args ((user :u64) (fade :i64) (event :addr)))

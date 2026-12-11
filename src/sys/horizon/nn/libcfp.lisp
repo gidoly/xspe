@@ -1,11 +1,11 @@
-;;;; libcfp.lisp - libc_str: IEEE-754 float math, fpclassifyf, strtod/strtof/atof, and qsort/bsearch.
+;;;; libcfp.lisp - libc_str / libc_wide: IEEE-754 float math, fpclassifyf, strtod/strtof/atof, wcstod/wcstof, and qsort/bsearch.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
-;;;; After ScarletNX's src/nx/nn/libc_std.c ([SCARLETNX]). *(UNVERIFIED)*
+;;;; After ScarletNX's src/nx/nn/libc_std.c and libc_wide.c ([SCARLETNX]). *(UNVERIFIED)*
 ;;;;
-;;;; Completes all remaining hooks from stubs/libc-str.lisp:
+;;;; Completes all remaining float hooks from stubs/libc-str.lisp and stubs/libc-wide.lisp:
 ;;;;   * fabs, frexp, ldexp, modf, __fpclassifyf on IEEE-754 binary32/binary64 bit patterns.
-;;;;   * strtod, strtof, atof in the C locale (exact decimal parse for moderate finite values,
+;;;;   * strtod, strtof, atof, wcstod, and wcstof in the C locale (exact decimal parse for moderate finite values,
 ;;;;     signed Inf/NaN, and hook-original fallback for hex floats / >15-digit precision / ERANGE).
 ;;;;   * qsort and bsearch invoking the guest comparison callback via hook-call-guest.
 
@@ -111,14 +111,17 @@
 ;;; ---- floating-point decimal parsing ----------------------------------------------------------------------------
 
 (defun fp-ascii-lower (c)
-  (declare (type (unsigned-byte 8) c))
+  (declare (type (unsigned-byte 32) c))
   (if (and (>= c 65) (<= c 90)) (+ c 32) c))
 
-(defun fp-match-ci-p (p a b c)
-  (declare (type (unsigned-byte 64) p) (type (unsigned-byte 8) a b c))
-  (and (= (fp-ascii-lower (wr8 p)) a)
-       (= (fp-ascii-lower (wr8 (+ p 1))) b)
-       (= (fp-ascii-lower (wr8 (+ p 2))) c)))
+(defmacro fp-ch (p step)
+  `(if (= ,step 4) (wr32 ,p) (wr8 ,p)))
+
+(defun fp-match-ci-p (p a b c step)
+  (declare (type (unsigned-byte 64) p) (type (unsigned-byte 8) a b c step))
+  (and (= (fp-ascii-lower (fp-ch p step)) a)
+       (= (fp-ascii-lower (fp-ch (+ p step) step)) b)
+       (= (fp-ascii-lower (fp-ch (+ p (* 2 step)) step)) c)))
 
 (defun fp-pow10-f64 (k)
   "exact binary64 bits of 10^K for 0 <= K <= 15"
@@ -130,85 +133,96 @@
       (setq n (* n 10)))
     (int-to-f :f64 :rne n)))
 
-(defun fp-parse-float (cpu s end single-p)
-  "parse C-locale floating text at S -> (:f64 or :f32) bit pattern; writes *END when END /= 0"
-  (declare (type a64 cpu) (type (unsigned-byte 64) s end) (type (unsigned-byte 8) single-p))
+(defun fp-parse-float (cpu s end single-p step)
+  "parse C-locale floating text at S with code-unit STEP (1 byte or 4 wchar_t) -> (:f64 or :f32) bits; writes *END when END /= 0"
+  (declare (type a64 cpu) (type (unsigned-byte 64) s end) (type (unsigned-byte 8) single-p step))
   (let ((p s)
         (neg 0))
     (declare (type (unsigned-byte 64) p) (type (unsigned-byte 8) neg))
-    (loop while (or (= (wr8 p) 32) (and (>= (wr8 p) 9) (<= (wr8 p) 13))) do (setq p (+ p 1)))
-    (cond ((= (wr8 p) 45) (setq neg 1 p (+ p 1)))
-          ((= (wr8 p) 43) (setq p (+ p 1))))
+    (loop while (let ((c (fp-ch p step)))
+                  (declare (type (unsigned-byte 32) c))
+                  (or (= c 32) (and (>= c 9) (<= c 13))))
+          do (setq p (+ p step)))
+    (cond ((= (fp-ch p step) 45) (setq neg 1 p (+ p step)))
+          ((= (fp-ch p step) 43) (setq p (+ p step))))
     ;; Inf / Infinity
-    (when (fp-match-ci-p p 105 110 102)
-      (setq p (+ p 3))
-      (when (and (= (fp-ascii-lower (wr8 p)) 105)
-                 (= (fp-ascii-lower (wr8 (+ p 1))) 110)
-                 (= (fp-ascii-lower (wr8 (+ p 2))) 105)
-                 (= (fp-ascii-lower (wr8 (+ p 3))) 116)
-                 (= (fp-ascii-lower (wr8 (+ p 4))) 121))
-        (setq p (+ p 5)))
+    (when (fp-match-ci-p p 105 110 102 step)
+      (setq p (+ p (* 3 step)))
+      (when (and (= (fp-ascii-lower (fp-ch p step)) 105)
+                 (= (fp-ascii-lower (fp-ch (+ p step) step)) 110)
+                 (= (fp-ascii-lower (fp-ch (+ p (* 2 step)) step)) 105)
+                 (= (fp-ascii-lower (fp-ch (+ p (* 3 step)) step)) 116)
+                 (= (fp-ascii-lower (fp-ch (+ p (* 4 step)) step)) 121))
+        (setq p (+ p (* 5 step))))
       (when (/= end 0) (ww64 end p))
       (return-from fp-parse-float
         (if (/= single-p 0) (logior (ash neg 31) #x7F800000) (logior (ash neg 63) +f64-exp-mask+))))
     ;; NaN[(chars)]
-    (when (fp-match-ci-p p 110 97 110)
-      (setq p (+ p 3))
-      (when (= (wr8 p) 40)
-        (let ((q (+ p 1)))
+    (when (fp-match-ci-p p 110 97 110 step)
+      (setq p (+ p (* 3 step)))
+      (when (= (fp-ch p step) 40)
+        (let ((q (+ p step)))
           (declare (type (unsigned-byte 64) q))
-          (loop while (let ((c (wr8 q)))
-                        (declare (type (unsigned-byte 8) c))
+          (loop while (let ((c (fp-ch q step)))
+                        (declare (type (unsigned-byte 32) c))
                         (or (and (>= c 48) (<= c 57))
                             (and (>= c 65) (<= c 90))
                             (and (>= c 97) (<= c 122))
                             (= c 95)))
-                do (setq q (+ q 1)))
-          (when (= (wr8 q) 41) (setq p (+ q 1)))))
+                do (setq q (+ q step)))
+          (when (= (fp-ch q step) 41) (setq p (+ q step)))))
       (when (/= end 0) (ww64 end p))
       (return-from fp-parse-float
         (if (/= single-p 0) (logior (ash neg 31) #x7FC00000) (logior (ash neg 63) #x7FF8000000000000))))
     ;; Hex float: delegate to original guest code when hooked
-    (when (and (= (wr8 p) 48) (= (fp-ascii-lower (wr8 (+ p 1))) 120)
+    (when (and (= (fp-ch p step) 48) (= (fp-ascii-lower (fp-ch (+ p step) step)) 120)
                (> *hook-depth* 0) (= (aref *hook-site-tramp* *hook-site*) 1))
       (hook-original cpu)
       (return-from fp-parse-float 0))
     ;; Decimal mantissa + exponent
     (let ((mant 0) (sig 0) (any 0) (exp10 0))
       (declare (type (unsigned-byte 64) mant) (type (unsigned-byte 32) sig any) (type (signed-byte 32) exp10))
-      (loop while (and (>= (wr8 p) 48) (<= (wr8 p) 57)) do
-        (let ((d (- (wr8 p) 48)))
-          (declare (type (unsigned-byte 32) d))
-          (setq any 1)
-          (cond ((and (= sig 0) (= d 0)) nil)
-                ((< sig 15) (setq mant (+ (* mant 10) d) sig (+ sig 1)))
-                (t (setq sig (+ sig 1) exp10 (+ exp10 1)))))
-        (setq p (+ p 1)))
-      (when (= (wr8 p) 46)                                         ; '.'
-        (let ((fp (+ p 1)))
+      (loop while (let ((c (fp-ch p step)))
+                    (declare (type (unsigned-byte 32) c))
+                    (and (>= c 48) (<= c 57)))
+            do (let ((d (- (fp-ch p step) 48)))
+                 (declare (type (unsigned-byte 32) d))
+                 (setq any 1)
+                 (cond ((and (= sig 0) (= d 0)) nil)
+                       ((< sig 15) (setq mant (+ (* mant 10) d) sig (+ sig 1)))
+                       (t (setq sig (+ sig 1) exp10 (+ exp10 1)))))
+               (setq p (+ p step)))
+      (when (= (fp-ch p step) 46)                                   ; '.'
+        (let ((fp (+ p step)))
           (declare (type (unsigned-byte 64) fp))
-          (when (or (= any 1) (and (>= (wr8 fp) 48) (<= (wr8 fp) 57)))
+          (when (or (= any 1) (let ((c (fp-ch fp step)))
+                                (declare (type (unsigned-byte 32) c))
+                                (and (>= c 48) (<= c 57))))
             (setq p fp)
-            (loop while (and (>= (wr8 p) 48) (<= (wr8 p) 57)) do
-              (let ((d (- (wr8 p) 48)))
-                (declare (type (unsigned-byte 32) d))
-                (setq any 1)
-                (cond ((and (= sig 0) (= d 0)) (setq exp10 (- exp10 1)))
-                      ((< sig 15) (setq mant (+ (* mant 10) d) sig (+ sig 1) exp10 (- exp10 1)))
-                      (t (setq sig (+ sig 1)))))
-              (setq p (+ p 1))))))
+            (loop while (let ((c (fp-ch p step)))
+                          (declare (type (unsigned-byte 32) c))
+                          (and (>= c 48) (<= c 57)))
+                  do (let ((d (- (fp-ch p step) 48)))
+                       (declare (type (unsigned-byte 32) d))
+                       (setq any 1)
+                       (cond ((and (= sig 0) (= d 0)) (setq exp10 (- exp10 1)))
+                             ((< sig 15) (setq mant (+ (* mant 10) d) sig (+ sig 1) exp10 (- exp10 1)))
+                             (t (setq sig (+ sig 1)))))
+                     (setq p (+ p step))))))
       (when (= any 0)
         (when (/= end 0) (ww64 end s))
         (return-from fp-parse-float 0))
-      (when (= (fp-ascii-lower (wr8 p)) 101)                       ; 'e'/'E'
-        (let ((ep (+ p 1)) (eneg 0) (ev 0) (eany 0))
+      (when (= (fp-ascii-lower (fp-ch p step)) 101)                  ; 'e'/'E'
+        (let ((ep (+ p step)) (eneg 0) (ev 0) (eany 0))
           (declare (type (unsigned-byte 64) ep) (type (unsigned-byte 8) eneg eany) (type (signed-byte 32) ev))
-          (cond ((= (wr8 ep) 45) (setq eneg 1 ep (+ ep 1)))
-                ((= (wr8 ep) 43) (setq ep (+ ep 1))))
-          (loop while (and (>= (wr8 ep) 48) (<= (wr8 ep) 57)) do
-            (setq eany 1)
-            (when (< ev 100000) (setq ev (+ (* ev 10) (- (wr8 ep) 48))))
-            (setq ep (+ ep 1)))
+          (cond ((= (fp-ch ep step) 45) (setq eneg 1 ep (+ ep step)))
+                ((= (fp-ch ep step) 43) (setq ep (+ ep step))))
+          (loop while (let ((c (fp-ch ep step)))
+                        (declare (type (unsigned-byte 32) c))
+                        (and (>= c 48) (<= c 57)))
+                do (setq eany 1)
+                   (when (< ev 100000) (setq ev (+ (* ev 10) (- (fp-ch ep step) 48))))
+                   (setq ep (+ ep step)))
           (when (/= eany 0)
             (setq p ep exp10 (+ exp10 (if (= eneg 1) (- ev) ev))))))
       ;; High precision / large exponents delegate to original libc when hooked for exact rounding + ERANGE
@@ -225,31 +239,39 @@
               (let ((rem exp10))
                 (declare (type (signed-byte 32) rem))
                 (loop while (> rem 0) do
-                  (let ((step (if (> rem 15) 15 rem)))
-                    (declare (type (unsigned-byte 32) step))
-                    (setq d (fmul :f64 :rne d (fp-pow10-f64 step)) rem (- rem step))))))
+                  (let ((step10 (if (> rem 15) 15 rem)))
+                    (declare (type (unsigned-byte 32) step10))
+                    (setq d (fmul :f64 :rne d (fp-pow10-f64 step10)) rem (- rem step10))))))
             (when (< exp10 0)
               (let ((rem (- exp10)))
                 (declare (type (signed-byte 32) rem))
                 (loop while (> rem 0) do
-                  (let ((step (if (> rem 15) 15 rem)))
-                    (declare (type (unsigned-byte 32) step))
-                    (setq d (fdiv :f64 :rne d (fp-pow10-f64 step)) rem (- rem step))))))
+                  (let ((step10 (if (> rem 15) 15 rem)))
+                    (declare (type (unsigned-byte 32) step10))
+                    (setq d (fdiv :f64 :rne d (fp-pow10-f64 step10)) rem (- rem step10))))))
             (let ((res (logior (ash neg 63) d)))
               (declare (type (unsigned-byte 64) res))
               (if (/= single-p 0) (fcvt :f32 :f64 :rne res) res)))))))
 
 (defhook libc-strtod "strtod"
   :family libc-str :ret :f64 :args ((s :addr) (end :addr))
-  (fp-parse-float cpu s end 0))
+  (fp-parse-float cpu s end 0 1))
 
 (defhook libc-strtof "strtof"
   :family libc-str :ret :f32 :args ((s :addr) (end :addr))
-  (fp-parse-float cpu s end 1))
+  (fp-parse-float cpu s end 1 1))
 
 (defhook libc-atof "atof"
   :family libc-str :ret :f64 :args ((s :addr))
-  (fp-parse-float cpu s 0 0))
+  (fp-parse-float cpu s 0 0 1))
+
+(defhook libc-wcstod "wcstod"
+  :family libc-wide :ret :f64 :args ((s :addr) (end :addr))
+  (fp-parse-float cpu s end 0 4))
+
+(defhook libc-wcstof "wcstof"
+  :family libc-wide :ret :f32 :args ((s :addr) (end :addr))
+  (fp-parse-float cpu s end 1 4))
 
 ;;; ---- qsort and bsearch via hook-call-guest ---------------------------------------------------------------------
 

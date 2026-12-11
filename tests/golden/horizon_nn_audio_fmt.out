@@ -13,4 +13,5 @@ str long="abcxxxx" copied=(6 "bcxxxx") rfind=6
 cv mutex try=(0 1) tag=4E584D4E timed=110 post=00000000
 cv rec try=1 cnt=3 after=00000000/0
 aud app=(0 0 0 3F800000) dev=(1 "AudioTvOutput" ch=2 "AudioTvOutput" v=3F000000/3F800000 tune=1)
+aud ev=(fade=0 attach-fn=0 destroy-fn=0)
 [exit 0]

@@ -5,7 +5,7 @@
 ;;;;
 ;;;; Switch's wchar_t is 32-bit UCS-4/UTF-32 in guest memory, independent of
 ;;;; the host's wchar_t width (16-bit on Windows). Character classes and case
-;;;; cover ASCII/C locale; wcstod/wcstof stay in stubs/libc-wide.lisp.
+;;;; cover ASCII/C locale; wcstod/wcstof live in libcfp.lisp.
 
 (in-package :sys.horizon.nn)
 
