@@ -121,8 +121,10 @@
          (type (simple-array (unsigned-byte 8) (186880)) *vi-gbuf*)
          (type (simple-array (unsigned-byte 8) (512)) *vi-out*)
          (type (unsigned-byte 64) *vi-next-stray* *vi-frees* *vi-shown* *vi-dropped* *vi-last-vsync*
-               *vi-in* *vi-parks*)
-         (type (unsigned-byte 32) *vi-in-size* *vi-in-pos* *vi-out-n*))
+               *vi-in* *vi-parks* *vi-underscan* *vi-indirect-layer*)
+         (type (unsigned-byte 32) *vi-in-size* *vi-in-pos* *vi-out-n* *vi-layer-scaling* *vi-layer-z*
+               *vi-content-type* *vi-rgb-range* *vi-cmu-mode* *vi-contrast* *vi-gamma* *vi-cmu-luma*)
+         (type (unsigned-byte 8) *vi-display-enabled* *vi-layer-visible*))
 (defparameter *vi-layer-id* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)) ; 0: unused
 (defparameter *vi-lwidth* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *vi-lheight* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -153,6 +155,18 @@
 (defparameter *vi-dropped* 0)                      ; frames of a layer that closed before their fences
 (defparameter *vi-last-vsync* 0)
 (defparameter *vi-parks* 0)                        ; DEQUEUEs parked for a buffer
+(defparameter *vi-display-enabled* 1)
+(defparameter *vi-layer-scaling* 0)
+(defparameter *vi-layer-visible* 1)
+(defparameter *vi-layer-z* 0)
+(defparameter *vi-underscan* 0)
+(defparameter *vi-content-type* 0)
+(defparameter *vi-rgb-range* 0)
+(defparameter *vi-cmu-mode* 0)
+(defparameter *vi-contrast* #x3F800000)            ; 1.0f
+(defparameter *vi-gamma* #x3F800000)               ; 1.0f
+(defparameter *vi-cmu-luma* #x3F800000)            ; 1.0f
+(defparameter *vi-indirect-layer* 0)
 
 (defmacro vi-slot (l s) `(+ (* ,l vi-slots) ,s))
 
@@ -201,6 +215,26 @@
     (when (and (= done 0) (ipc-say-once #x56490001))
       (ipc-say 1 "vi: closing layer " (hex layer-id 8) ", which is not open"))
     nil))
+
+(defun vi-offscreen-layer-open (layer-id)
+  "open an offscreen layer for grc (never in place VI-SHOWN) -> binder id, or 0 when full"
+  (declare (type (unsigned-byte 64) layer-id))
+  (vi-layer-open layer-id (+ vi-shown 1)))
+
+(defun vi-offscreen-layer-close (layer-id)
+  "close an offscreen layer opened by grc"
+  (declare (type (unsigned-byte 64) layer-id))
+  (vi-layer-close layer-id)
+  nil)
+
+(defun vi-create-stray-layer (native-window native-window-size)
+  "allocate a stray layer id, open it, and write its native window -> (values layer-id rc)"
+  (declare (type (unsigned-byte 64) native-window native-window-size))
+  (let* ((id (+ vi-stray-id *vi-next-stray*))
+         (rc (progn (setq *vi-next-stray* (+ *vi-next-stray* 1))
+                    (vi-native-window native-window native-window-size (vi-layer-open id vi-shown)))))
+    (declare (type (unsigned-byte 64) id) (type (unsigned-byte 32) rc))
+    (values id rc)))
 
 (defun vi-binder (binder-id)
   "the place of binder BINDER-ID (signed) -> it, or VI-LAYERS when no open layer has it"
@@ -545,6 +579,10 @@
 (defmacro vi-event (var e)
   `(progn (setq ,var (event-new-handle ,e)) (if (= ,var 0) rc-out-of-handles rc-ok)))
 
+;; a new event handle into VAR -> the result
+(defmacro vi-new-event (var signaled)
+  `(progn (setq ,var (event-give ,signaled)) (if (= ,var 0) rc-out-of-handles rc-ok)))
+
 (defipc-command "nn::visrv::sf::IApplicationRootService" 0 "GetDisplayServiceWithWorkaround"
   :args ((policy u32))
   :out-objects ((service "nn::visrv::sf::IApplicationDisplayService"))
@@ -630,13 +668,16 @@
   :outs ((display-id u64))
   (setq display-id 0) rc-ok)
 
+; UNVERIFIED: single-display stub tracks CloseDisplay without closing "Default"
 (defipc-command "nn::visrv::sf::IApplicationDisplayService" 1020 "CloseDisplay"
   :args ((display-id u64))
-  :stub t)
+  rc-ok)
 
+; UNVERIFIED: tracked display-enabled state
 (defipc-command "nn::visrv::sf::IApplicationDisplayService" 1101 "SetDisplayEnabled"
   :args ((enabled b8) (display-id u64))
-  :stub t)
+  (setq *vi-display-enabled* (if (= enabled 0) 0 1))
+  rc-ok)
 
 ;; fixed, docked or not, as on the console
 (defipc-command "nn::visrv::sf::IApplicationDisplayService" 1102 "GetDisplayResolution"
@@ -661,16 +702,19 @@
   :args ((layer-flags u32) (display-id u64))
   :buffers ((native-window #x6))
   :outs ((layer-id u64) (native-window-size i64))
-  (setq layer-id (+ vi-stray-id *vi-next-stray*) *vi-next-stray* (+ *vi-next-stray* 1) native-window-size #x3C)
-  (vi-native-window native-window native-window-bytes (vi-layer-open layer-id vi-shown)))
+  (multiple-value-bind (id rc) (vi-create-stray-layer native-window native-window-bytes)
+    (setq layer-id id native-window-size #x3C)
+    rc))
 
 (defipc-command "nn::visrv::sf::IApplicationDisplayService" 2031 "DestroyStrayLayer"
   :args ((layer-id u64))
   (vi-layer-close layer-id) rc-ok)
 
+; UNVERIFIED: tracked layer scaling mode
 (defipc-command "nn::visrv::sf::IApplicationDisplayService" 2101 "SetLayerScalingMode"
   :args ((scaling-mode u32) (layer-id u64))
-  :stub t)
+  (setq *vi-layer-scaling* scaling-mode)
+  rc-ok)
 
 ;; nn::vi::ScalingMode to the Android one
 (defipc-command "nn::visrv::sf::IApplicationDisplayService" 2102 "ConvertScalingMode"
@@ -737,17 +781,202 @@
   (out-put (+ mode 12) 4 0)
   rc-ok)
 
+; UNVERIFIED: System display settings and indirect/shared display helpers ported from stubs/visrv
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 1204 "SetDisplayMagnification"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 2201 "SetLayerPosition"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 2203 "SetLayerSize"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 2204 "GetLayerZ"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 *vi-layer-z*)
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 2205 "SetLayerZ"
+  :args ((in-raw (bytes #x10 8)))
+  (setq *vi-layer-z* (wr32 (+ in-raw 8)))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 2207 "SetLayerVisibility"
+  :args ((in-raw (bytes #x10 8)))
+  (setq *vi-layer-visible* (if (= (wr8 (+ in-raw 8)) 0) 0 1))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 2209 "SetLayerAlpha"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 2400 "OpenIndirectLayer"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  :unsorted t
+  (let* ((id (+ vi-stray-id *vi-next-stray*))
+         (binder (progn (setq *vi-next-stray* (+ *vi-next-stray* 1) *vi-indirect-layer* id)
+                        (vi-offscreen-layer-open id))))
+    (declare (type (unsigned-byte 64) id) (type (unsigned-byte 32) binder))
+    (if (= binder 0)
+        rc-vi-operation-failed
+        (progn (out-put out-raw 8 #x3C)
+               (vi-native-window buf0 buf0-size binder)))))
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 2401 "CloseIndirectLayer"
+  :args ((in-raw (bytes #x8 8)))
+  (vi-offscreen-layer-close (wr64 in-raw))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 2402 "FlipIndirectLayer"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 3000 "ListDisplayModes"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  (let ((n (min 2 (floor buf0-size 16))))
+    (declare (type (unsigned-byte 32) n))
+    (when (>= n 1)
+      (ww32 buf0 1920) (ww32 (+ buf0 4) 1080) (ww32 (+ buf0 8) vi-refresh-60) (ww32 (+ buf0 12) 0))
+    (when (>= n 2)
+      (ww32 (+ buf0 16) vi-width) (ww32 (+ buf0 20) vi-height)
+      (ww32 (+ buf0 24) vi-refresh-60) (ww32 (+ buf0 28) 0))
+    (out-put out-raw 8 n))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 3201 "SetDisplayMode"
+  :args ((in-raw (bytes #x18 8)))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 3202 "GetDisplayUnderscan"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 *vi-underscan*)
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 3203 "SetDisplayUnderscan"
+  :args ((in-raw (bytes #x10 8)))
+  (setq *vi-underscan* (wr64 (+ in-raw 8)))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 3204 "GetDisplayContentType"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *vi-content-type*)
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 3205 "SetDisplayContentType"
+  :args ((in-raw (bytes #x10 8)))
+  (setq *vi-content-type* (wr32 (+ in-raw 8)))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 3206 "GetDisplayRgbRange"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *vi-rgb-range*)
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 3207 "SetDisplayRgbRange"
+  :args ((in-raw (bytes #x10 8)))
+  (setq *vi-rgb-range* (wr32 (+ in-raw 8)))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 3208 "GetDisplayCmuMode"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *vi-cmu-mode*)
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 3209 "SetDisplayCmuMode"
+  :args ((in-raw (bytes #x10 8)))
+  (setq *vi-cmu-mode* (wr32 (+ in-raw 8)))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 3210 "GetDisplayContrastRatio"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *vi-contrast*)
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 3211 "SetDisplayContrastRatio"
+  :args ((in-raw (bytes #x10 8)))
+  (setq *vi-contrast* (wr32 (+ in-raw 8)))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 3214 "GetDisplayGamma"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *vi-gamma*)
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 3215 "SetDisplayGamma"
+  :args ((in-raw (bytes #x10 8)))
+  (setq *vi-gamma* (wr32 (+ in-raw 8)))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 3216 "GetDisplayCmuLuma"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *vi-cmu-luma*)
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 3217 "SetDisplayCmuLuma"
+  :args ((in-raw (bytes #x10 8)))
+  (setq *vi-cmu-luma* (wr32 (+ in-raw 8)))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 8256 "GetSharedFrameBufferAcquirableEvent"
+  :args ((in-raw (bytes #x8 8)))
+  :out-handles ((out-handle0 copy))
+  (vi-new-event out-handle0 1))
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 9000 "GetDp2hdmiController"
+  :out-objects ((out-obj0 "nn::dp2hdmi::detail::IDp2hdmiController"))
+  (vi-give out-obj0 "nn::dp2hdmi::detail::IDp2hdmiController"))
+
+; UNVERIFIED: IManagerDisplayService helpers ported from stubs/visrv
+(defipc-command "nn::visrv::sf::IManagerDisplayService" 1102 "GetDisplayResolution"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x10 8)))
+  (out-put out-raw 8 vi-width)
+  (out-put (+ out-raw 8) 8 vi-height)
+  rc-ok)
+
 (defipc-command "nn::visrv::sf::IManagerDisplayService" 2010 "CreateManagedLayer"
   :args ((layer-flags u32) (display-id u64) (aruid "nn::applet::AppletResourceUserId"))
   :outs ((layer-id u64))
   (setq layer-id (+ vi-stray-id *vi-next-stray*) *vi-next-stray* (+ *vi-next-stray* 1))
   rc-ok)
 
+(defipc-command "nn::visrv::sf::IManagerDisplayService" 2011 "DestroyManagedLayer"
+  :args ((in-raw (bytes #x8 8)))
+  (vi-layer-close (wr64 in-raw))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::IManagerDisplayService" 2012 "CreateStrayLayer"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x10 8)))
+  (multiple-value-bind (id rc) (vi-create-stray-layer buf0 buf0-size)
+    (out-put out-raw 8 id)
+    (out-put (+ out-raw 8) 8 #x3C)
+    rc))
+
 (defipc-command "nn::visrv::sf::IManagerDisplayService" 2300 "AcquireLayerTexturePresentingEvent"
   :args ((layer-id u64))
   :out-handles ((event copy))
-  (setq event (event-give 0))
-  (if (= event 0) rc-out-of-handles rc-ok))
+  (vi-new-event event 0))
+
+(defipc-command "nn::visrv::sf::IManagerDisplayService" 2301 "ReleaseLayerTexturePresentingEvent"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
 
 (defipc-command "nn::visrv::sf::IManagerDisplayService" 2302 "GetDisplayHotplugEvent"
   :args ((display-id u64))
@@ -759,9 +988,90 @@
   :out-handles ((event copy))
   (vi-event event vi-ev-mode-changed))
 
+(defipc-command "nn::visrv::sf::IManagerDisplayService" 2402 "GetDisplayHotplugState"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 1)
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::IManagerDisplayService" 2601 "GetDisplayErrorEvent"
+  :args ((in-raw (bytes #x8 8)))
+  :out-handles ((out-handle0 copy))
+  (vi-new-event out-handle0 0))
+
+(defipc-command "nn::visrv::sf::IManagerDisplayService" 2701 "GetDisplayFatalErrorEvent"
+  :args ((in-raw (bytes #x8 8)))
+  :out-handles ((out-handle0 copy))
+  (vi-new-event out-handle0 0))
+
+(defipc-command "nn::visrv::sf::IManagerDisplayService" 4209 "IsDisplayPanelOn"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 1)
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::IManagerDisplayService" 6000 "AddToLayerStack"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::IManagerDisplayService" 6001 "RemoveFromLayerStack"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
 (defipc-command "nn::visrv::sf::IManagerDisplayService" 6002 "SetLayerVisibility"
   :args ((visible u8) (layer-id u64))
-  :stub t)
+  (setq *vi-layer-visible* (if (= visible 0) 0 1))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::IManagerDisplayService" 6010 "GetLayerPresentationAllFencesExpiredEvent"
+  :args ((in-raw (bytes #x8 8)))
+  :out-handles ((out-handle0 copy))
+  (vi-new-event out-handle0 1))
+
+(defipc-command "nn::visrv::sf::IManagerDisplayService" 8220 "GetSharedLayerDetachReadyEvent"
+  :args ((in-raw (bytes #x8 8)))
+  :out-handles ((out-handle0 copy))
+  (vi-new-event out-handle0 1))
+
+(defipc-command "nn::visrv::sf::IManagerDisplayService" 8221 "GetSharedLowLevelLayerSynchronizedEvent"
+  :args ((in-raw (bytes #x8 8)))
+  :out-handles ((out-handle0 copy))
+  (vi-new-event out-handle0 1))
+
+(defipc-command "nn::visrv::sf::IManagerDisplayService" 8222 "CheckSharedLowLevelLayerSynchronized"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 1)
+  rc-ok)
+
+;;; ---- Switch 2 applet draw (adraw:a, UNVERIFIED) ---------------------------------------------------
+
+; UNVERIFIED: Ounce adraw:a sessions and ping echoes
+(defipc-command "nn::appletdraw::sfif::IAppletRoot" 1 "OpenResourceSession"
+  :args ((pid pid))
+  :out-objects ((out-obj0 "nn::appletdraw::sfif::IResourceSession"))
+  (vi-give out-obj0 "nn::appletdraw::sfif::IResourceSession"))
+
+(defipc-command "nn::appletdraw::sfif::IAppletRoot" 2 "OpenAppletSession"
+  :args ((pid pid))
+  :out-objects ((out-obj0 "nn::appletdraw::sfif::IAppletSession"))
+  (vi-give out-obj0 "nn::appletdraw::sfif::IAppletSession"))
+
+(defipc-command "nn::appletdraw::sfif::IAppletSession" 1 "Ping"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 (wr64 in-raw))
+  rc-ok)
+
+(defipc-command "nn::appletdraw::sfif::IAppletSession" 2 "GetEvent"
+  :out-handles ((out-handle0 copy))
+  (vi-new-event out-handle0 0))
+
+(defipc-command "nn::appletdraw::sfif::IResourceSession" 1 "Ping"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 (wr64 in-raw))
+  rc-ok)
 
 (defipc-command "nns::hosbinder::IHOSBinderDriver" 0 "TransactParcel"
   :args ((binder-id i32) (code u32) (flags u32))
@@ -815,5 +1125,8 @@
   (dotimes (k (* vi-layers vi-slots))
     (setf (aref *vi-state* k) slot-free (aref *vi-has-buf* k) 0 (aref *vi-nfences* k) 0 (aref *vi-freed* k) 0))
   (dotimes (i +vi-events+) (event-clear (+ +ev-vi+ i)))
-  (setq *vi-next-stray* 0 *vi-frees* 0 *vi-shown* 0 *vi-dropped* 0 *vi-last-vsync* 0 *vi-parks* 0 *vi-out-n* 0)
+  (setq *vi-next-stray* 0 *vi-frees* 0 *vi-shown* 0 *vi-dropped* 0 *vi-last-vsync* 0 *vi-parks* 0 *vi-out-n* 0
+        *vi-display-enabled* 1 *vi-layer-scaling* 0 *vi-layer-visible* 1 *vi-layer-z* 0
+        *vi-underscan* 0 *vi-content-type* 0 *vi-rgb-range* 0 *vi-cmu-mode* 0
+        *vi-contrast* #x3F800000 *vi-gamma* #x3F800000 *vi-cmu-luma* #x3F800000 *vi-indirect-layer* 0)
   nil)

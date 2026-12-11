@@ -81,8 +81,15 @@
 ;;;;     PopInteractiveOutData. RequestExit and Terminate mark the applet
 ;;;;     completed and signal its state event.
 ;;;;
-;;;; Not ported: ExecuteProgram and the movie maker. Their commands
-;;;; answer with success and zeros, counted and said once (*IPC-TODO*).
+;;;;   * The movie maker & grc:c (UNVERIFIED): CreateMovieMaker allocates
+;;;;     an offscreen layer handle and IMovieMaker hands out grcsrv's
+;;;;     IMovieMaker, whose video proxy and offscreen layers open/close on
+;;;;     vi's non-shown layer slots (1..7), while recording calls refuse with
+;;;;     capsrv's NotSupported (#x7FECE). ExecuteProgram validates kind/index
+;;;;     (refusing kind 1 or >= 256 with TitleIdNotFound) and stops execution
+;;;;     like Exit (multi-program handover not wired yet). Additional state/
+;;;;     control getters, GPU error handler, and Ounce layer/audio flags are
+;;;;     ported and marked UNVERIFIED.
 ;;;;
 ;;;; Results: Switchbrew "Error codes", module 128.
 
@@ -90,9 +97,12 @@
 
 (defconstant rc-am-not-available #x480)            ; 128-2 NotAvailable
 (defconstant rc-am-no-messages #x680)              ; 128-3 NoMessages
+(defconstant rc-am-exec-title-not-found #x4A80) ; 128-37 TitleIdNotFound (misc.lisp also defines rc-am-title-id-not-found)
 (defconstant rc-am-out-of-bounds #x3EE80)          ; 128-503 OutOfBounds
 (defconstant rc-am-opened-as-wrong-type #x3FE80)   ; 128-511 OpenedAsWrongType
 (defconstant rc-am-memory-allocation-failed #x4B080) ; 128-600 MemoryAllocationFailed
+(defconstant rc-capsrv-not-supported #x7FECE)      ; 206-1023 NotSupported (offscreen movie recording)
+(defconstant rc-am-vi-op-failed #x272)             ; 114-1 OperationFailed (open offscreen layer)
 
 (defconstant am-msg-focus-state-changed 15)
 (defconstant am-msg-performance-mode-changed 31)
@@ -125,9 +135,14 @@
 
 (declaim (type (simple-array (unsigned-byte 32) (16)) *am-msgs*)
          (type (unsigned-byte 32) *am-head* *am-count* *am-msg-ev* *am-sleep-ev* *am-launch-ev* *am-res-ev*
-               *am-idle-extension* *am-main-volume* *am-library-volume* *am-docked* *am-tv-2160*)
-         (type (unsigned-byte 8) *am-vr* *am-vr3d* *am-auto-sleep-disabled* *am-preselected-popped*)
-         (type (unsigned-byte 64) *am-next-layer*)
+               *am-idle-extension* *am-main-volume* *am-library-volume* *am-docked* *am-tv-2160*
+               *am-program* *am-started-by* *am-execute* *am-exit-locked* *am-fatal-section*
+               *am-terminate-result* *am-screenshot-perm* *am-album-orient* *am-gpu-err-delay*)
+         (type (unsigned-byte 8) *am-vr* *am-vr3d* *am-auto-sleep-disabled* *am-preselected-popped*
+               *am-sleep-allowed* *am-perf-notify* *am-album-notify* *am-fg-rights* *am-win-visible*
+               *am-rec-layer* *am-share-layer* *am-copy-layer* *am-rtc-audio* *am-mirror-audio*
+               *am-copyright-vis* *am-media-playing* *am-rec-muted*)
+         (type (unsigned-byte 64) *am-next-layer* *am-movie-layer* *am-gpu-slice*)
          (type (simple-array (unsigned-byte 64) (4)) *am-save-size*)
          (type (simple-array (unsigned-byte 8) (2)) *am-save-extended*)
          (type (simple-array (unsigned-byte 32) (32)) *am-st-refs* *am-st-tmem*)
@@ -161,6 +176,30 @@
 (defparameter *am-auto-sleep-disabled* 0)
 (defparameter *am-preselected-popped* 0)
 (defparameter *am-next-layer* 1)
+(defparameter *am-movie-layer* 0)
+(defparameter *am-program* 0)
+(defparameter *am-started-by* 0)
+(defparameter *am-execute* 0)
+(defparameter *am-sleep-allowed* 1)
+(defparameter *am-perf-notify* 0)
+(defparameter *am-exit-locked* 0)
+(defparameter *am-fatal-section* 0)
+(defparameter *am-terminate-result* 0)
+(defparameter *am-screenshot-perm* 0)
+(defparameter *am-album-orient* 0)
+(defparameter *am-album-notify* 0)
+(defparameter *am-fg-rights* 0)
+(defparameter *am-win-visible* 1)
+(defparameter *am-gpu-slice* 0)
+(defparameter *am-gpu-err-delay* 0)
+(defparameter *am-copyright-vis* 1)
+(defparameter *am-media-playing* 0)
+(defparameter *am-rec-muted* 0)
+(defparameter *am-rec-layer* 0)
+(defparameter *am-share-layer* 0)
+(defparameter *am-copy-layer* 0)
+(defparameter *am-rtc-audio* 0)
+(defparameter *am-mirror-audio* 0)
 (defparameter *am-save-size* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)) ; account, device: normal, journal
 (defparameter *am-save-extended* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *am-st-refs* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -204,7 +243,13 @@
 ;; performance mode is set (the SDK reads it on that message)
 (defun am-reset ()
   (setq *am-head* 0 *am-count* 0 *am-idle-extension* 0 *am-vr* 0 *am-vr3d* 0 *am-auto-sleep-disabled* 0
-        *am-preselected-popped* 0 *am-chan-count* 0 *am-next-layer* 1 *am-main-volume* am-volume-one *am-library-volume* am-volume-one)
+        *am-preselected-popped* 0 *am-chan-count* 0 *am-next-layer* 1 *am-movie-layer* 0
+        *am-program* 0 *am-started-by* 0 *am-execute* 0 *am-sleep-allowed* 1 *am-perf-notify* 0
+        *am-exit-locked* 0 *am-fatal-section* 0 *am-terminate-result* 0 *am-screenshot-perm* 0
+        *am-album-orient* 0 *am-album-notify* 0 *am-fg-rights* 0 *am-win-visible* 1 *am-gpu-slice* 0
+        *am-gpu-err-delay* 0 *am-copyright-vis* 1 *am-media-playing* 0 *am-rec-muted* 0
+        *am-rec-layer* 0 *am-share-layer* 0 *am-copy-layer* 0 *am-rtc-audio* 0 *am-mirror-audio* 0
+        *am-main-volume* am-volume-one *am-library-volume* am-volume-one)
   (dotimes (i 4) (setf (aref *am-save-size* i) 0))
   (dotimes (i 2) (setf (aref *am-save-extended* i) 0))
   (dotimes (i am-storage-max)
@@ -629,6 +674,67 @@
   :outs ((enabled b8))
   (setq enabled *am-vr3d*) rc-ok)
 
+; UNVERIFIED: additional ICommonStateGetter & IGpuErrorHandler commands ported from stubs/am
+(defipc-command "nn::am::service::ICommonStateGetter" 3 "AllowToEnterSleep"
+  (setq *am-sleep-allowed* 1) rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 4 "DisallowToEnterSleep"
+  (setq *am-sleep-allowed* 0) rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 7 "GetCradleStatus"
+  :outs ((out-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 14 "GetWakeupCount"
+  :outs ((out-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 20 "PushToGeneralChannel"
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 90 "SetPerformanceConfigurationChangedNotification"
+  :args ((in-raw (bytes #x1 1)))
+  (setq *am-perf-notify* (if (= (wr8 in-raw) 0) 0 1))
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 100 "SetHandlingHomeButtonShortPressedEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 110 "OpenMyGpuErrorHandler"
+  :out-objects ((out-obj0 "nn::am::service::IGpuErrorHandler"))
+  (am-give out-obj0 "nn::am::service::IGpuErrorHandler"))
+
+(defipc-command "nn::am::service::ICommonStateGetter" 200 "GetOperationModeSystemInfo"
+  :outs ((out-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 502 "IsSleepEnabled"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *am-sleep-allowed*)
+  rc-ok)
+
+(defipc-command "nn::am::service::ICommonStateGetter" 503 "IsDisablingSleepSuppressed"
+  :outs ((out-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IGpuErrorHandler" 100 "GetManualGpuErrorInfoSize"
+  :outs ((out-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IGpuErrorHandler" 101 "GetManualGpuErrorInfo"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IGpuErrorHandler" 102 "GetManualGpuErrorDetectionSystemEvent"
+  :out-handles ((out-handle0 copy))
+  (am-new-event out-handle0 0))
+
+(defipc-command "nn::am::service::IGpuErrorHandler" 103 "FinishManualGpuErrorHandling"
+  rc-ok)
+
 (defipc-command "nn::am::service::ILockAccessor" 1 "TryLock"
   :args ((return-handle b8))
   :outs ((is-locked b8))
@@ -658,25 +764,27 @@
 (defipc-command "nn::am::service::ISelfController" 0 "Exit"
   (ipc-say 1 "am: the application exited") (setq *k-exit* 1) (sched-kill-all) rc-ok)
 
+; UNVERIFIED: tracked exit lock and fatal section counters
 (defipc-command "nn::am::service::ISelfController" 1 "LockExit"
-  :stub t)
+  (setq *am-exit-locked* (+ *am-exit-locked* 1)) rc-ok)
 
 (defipc-command "nn::am::service::ISelfController" 2 "UnlockExit"
-  :stub t)
+  (when (> *am-exit-locked* 0) (setq *am-exit-locked* (- *am-exit-locked* 1))) rc-ok)
 
 (defipc-command "nn::am::service::ISelfController" 3 "EnterFatalSection"
-  :stub t)
+  (setq *am-fatal-section* (+ *am-fatal-section* 1)) rc-ok)
 
 (defipc-command "nn::am::service::ISelfController" 4 "LeaveFatalSection"
-  :stub t)
+  (when (> *am-fatal-section* 0) (setq *am-fatal-section* (- *am-fatal-section* 1))) rc-ok)
 
 (defipc-command "nn::am::service::ISelfController" 9 "GetLibraryAppletLaunchableEvent"
   :out-handles ((event copy))
   (am-event event *am-launch-ev*))
 
+; UNVERIFIED: tracked screenshot permission
 (defipc-command "nn::am::service::ISelfController" 10 "SetScreenShotPermission"
   :args ((permission u32))
-  :stub t)
+  (setq *am-screenshot-perm* permission) rc-ok)
 
 (defipc-command "nn::am::service::ISelfController" 11 "SetOperationModeChangedNotification"
   :args ((enabled b8))
@@ -698,9 +806,10 @@
   :args ((enabled b8))
   :stub t)
 
+; UNVERIFIED: tracked album orientation
 (defipc-command "nn::am::service::ISelfController" 19 "SetAlbumImageOrientation"
   :args ((orientation u32))
-  :stub t)
+  (setq *am-album-orient* orientation) rc-ok)
 
 (defipc-command "nn::am::service::ISelfController" 40 "CreateManagedDisplayLayer"
   :outs ((layer-id u64))
@@ -739,34 +848,83 @@
   :out-handles ((event copy))
   (am-new-event event 1))
 
+; UNVERIFIED: tracked album/screenshot/media/illuminance/Ounce flags
 (defipc-command "nn::am::service::ISelfController" 100 "SetAlbumImageTakenNotificationEnabled"
   :args ((enabled b8))
-  :stub t)
+  (setq *am-album-notify* (if (= enabled 0) 0 1)) rc-ok)
 
 (defipc-command "nn::am::service::ISelfController" 110 "SetApplicationAlbumUserData"
   :buffers ((data #x21))
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::am::service::ISelfController" 120 "SaveCurrentScreenshot"
   :args ((option i32))
-  :stub t)
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 61 "SetMediaPlaybackState"
+  :args ((in-raw (bytes #x1 1)))
+  (setq *am-media-playing* (if (= (wr8 in-raw) 0) 0 1)) rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 65 "ReportUserIsActive"
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 66 "GetCurrentIlluminance"
+  :outs ((out-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 67 "IsIlluminanceAvailable"
+  :outs ((out-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 130 "SetRecordVolumeMuted"
+  :args ((in-raw (bytes #x1 1)))
+  (setq *am-rec-muted* (if (= (wr8 in-raw) 0) 0 1)) rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 2100 "SetRecordingLayerEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  (setq *am-rec-layer* (if (= (wr8 in-raw) 0) 0 1)) rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 2200 "SetSharingLayerEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  (setq *am-share-layer* (if (= (wr8 in-raw) 0) 0 1)) rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 2300 "SetCopyrightLayerEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  (setq *am-copy-layer* (if (= (wr8 in-raw) 0) 0 1)) rc-ok)
 
 (defipc-command "nn::am::service::ISelfController" 2400 "SetRtcScreenSharingAudioEnabled"
   :args ((enabled b8))
-  :stub t)
+  (setq *am-rtc-audio* (if (= enabled 0) 0 1)) rc-ok)
+
+(defipc-command "nn::am::service::ISelfController" 2401 "SetStreamPlayMirroringAudioEnabled"
+  :args ((in-raw (bytes #x1 1)))
+  (setq *am-mirror-audio* (if (= (wr8 in-raw) 0) 0 1)) rc-ok)
 
 (defipc-command "nn::am::service::IWindowController" 1 "GetAppletResourceUserId"
   :outs ((aruid "nn::applet::AppletResourceUserId"))
   (setq aruid +process-id+) rc-ok)
 
+; UNVERIFIED: tracked foreground rights, window visibility, GPU time slice
+(defipc-command "nn::am::service::IWindowController" 2 "GetAppletResourceUserIdOfCallerApplet"
+  :outs ((out-raw (bytes #x8 8)))
+  rc-ok)
+
 (defipc-command "nn::am::service::IWindowController" 10 "AcquireForegroundRights"
-  :stub t)
+  (setq *am-fg-rights* 1) rc-ok)
 
 (defipc-command "nn::am::service::IWindowController" 11 "ReleaseForegroundRights"
-  :stub t)
+  (setq *am-fg-rights* 0) rc-ok)
 
 (defipc-command "nn::am::service::IWindowController" 12 "RejectToChangeIntoBackground"
-  :stub t)
+  rc-ok)
+
+(defipc-command "nn::am::service::IWindowController" 20 "SetAppletWindowVisibility"
+  :args ((in-raw (bytes #x1 1)))
+  (setq *am-win-visible* (if (= (wr8 in-raw) 0) 0 1)) rc-ok)
+
+(defipc-command "nn::am::service::IWindowController" 21 "SetAppletGpuTimeSlice"
+  :args ((in-raw (bytes #x8 8)))
+  (setq *am-gpu-slice* (wr64 in-raw)) rc-ok)
 
 (defun am-volume (v)
   "the f32 V's bits clamped to 0.0 to 1.0 (a NaN or a negative to 0)"
@@ -843,18 +1001,20 @@
                               (am-storage-put32 s 20 (ldb (byte 32 32) +acc-uid1+))
                               rc-ok))))))))
 
+; UNVERIFIED: EnsureSaveData needs 0 additional space
 (defipc-command "nn::am::service::IApplicationFunctions" 20 "EnsureSaveData"
   :args ((uid "nn::account::Uid"))
   :outs ((required-size u64))
-  :stub t)
+  (setq required-size 0) rc-ok)
 
 (defipc-command "nn::am::service::IApplicationFunctions" 21 "GetDesiredLanguage"
   :outs ((code "nn::settings::LanguageCode"))
   (out-put code 8 (aref *set-code* (set-language))) rc-ok)
 
+; UNVERIFIED: tracked terminate result
 (defipc-command "nn::am::service::IApplicationFunctions" 22 "SetTerminateResult"
   :args ((result u32))
-  :stub t)
+  (setq *am-terminate-result* result) rc-ok)
 
 (defipc-command "nn::am::service::IApplicationFunctions" 23 "GetDisplayVersion"
   :outs ((version "nn::oe::DisplayVersion"))
@@ -890,21 +1050,37 @@
   :outs ((normal-size i64) (journal-size i64))
   (setq normal-size #xFFFFFFF journal-size #xFFFFFFF) rc-ok)
 
+; UNVERIFIED: home-button blocking, license selection, device save max
+(defipc-command "nn::am::service::IApplicationFunctions" 29 "GetCacheStorageMax"
+  :outs ((out-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 30 "BeginBlockingHomeButtonShortAndLongPressed"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 31 "EndBlockingHomeButtonShortAndLongPressed"
+  rc-ok)
+
 (defipc-command "nn::am::service::IApplicationFunctions" 32 "BeginBlockingHomeButton"
   :args ((timeout-ns i64))
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::am::service::IApplicationFunctions" 33 "EndBlockingHomeButton"
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::am::service::IApplicationFunctions" 34 "SelectApplicationLicense"
   :buffers ((types #x5))
   :outs ((type "nn::oe::ApplicationLicenseType"))
-  :stub t)
+  (setq type 0) rc-ok)
 
 (defipc-command "nn::am::service::IApplicationFunctions" 35 "GetDeviceSaveDataSizeMax"
   :outs ((normal-size i64) (journal-size i64))
-  :stub t)
+  (setq normal-size #xFFFFFFF journal-size #xFFFFFFF) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 36 "GetLimitedApplicationLicense"
+  :outs ((out-raw (bytes #x1 1)))
+  rc-ok)
 
 (defipc-command "nn::am::service::IApplicationFunctions" 37 "GetLimitedApplicationLicenseUpgradableEvent"
   :out-handles ((event copy))
@@ -950,6 +1126,24 @@
   :buffers ((image #x45))
   :stub t)
 
+; UNVERIFIED: recording unsupported, shutdown/reboot/thanks exit cleanly, copyright/gpu-delay tracked
+(defipc-command "nn::am::service::IApplicationFunctions" 65 "IsGamePlayRecordingSupported"
+  :outs ((out-raw (bytes #x1 1)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 70 "RequestToShutdown"
+  (ipc-say 1 "am: RequestToShutdown") (setq *k-exit* 1) (sched-kill-all) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 71 "RequestToReboot"
+  (ipc-say 1 "am: RequestToReboot") (setq *k-exit* 1) (sched-kill-all) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 80 "ExitAndRequestToShowThanksMessage"
+  (ipc-say 1 "am: ExitAndRequestToShowThanksMessage") (setq *k-exit* 1) (sched-kill-all) rc-ok)
+
+(defipc-command "nn::am::service::IApplicationFunctions" 102 "SetApplicationCopyrightVisibility"
+  :args ((in-raw (bytes #x1 1)))
+  (setq *am-copyright-vis* (if (= (wr8 in-raw) 0) 0 1)) rc-ok)
+
 (defipc-command "nn::am::service::IApplicationFunctions" 110 "QueryApplicationPlayStatistics"
   :buffers ((statistics #x6 (bytes #x18)) (application-ids #x5 (bytes 8)))
   :outs ((count i32))
@@ -963,8 +1157,21 @@
   (setq count (am-clear-play-statistics statistics statistics-size))
   rc-ok)
 
+; UNVERIFIED: multi-program handover launcher not wired yet; kind 0 (< 256) and kind 2 record target program index and stop the current run like Exit, while kind 1 and out-of-range kinds return rc-am-title-id-not-found
 (defipc-command "nn::am::service::IApplicationFunctions" 120 "ExecuteProgram"
-  :args ((kind u32) (value u64)))
+  :args ((kind u32) (value u64))
+  (cond ((or (and (= kind 0) (< value 256)) (= kind 2))
+         (let ((idx (if (= kind 2) *am-program* value)))
+           (declare (type (unsigned-byte 64) idx))
+           (setq *am-execute* (+ idx 1))
+           (ipc-say 1 "am: program " (udec *am-program*) " requests program " (udec idx)
+                    " (ExecuteProgram kind " (udec kind) "); ending run")
+           (setq *k-exit* 1)
+           (sched-kill-all)
+           rc-ok))
+        (t
+         (ipc-say 1 "am: ExecuteProgram kind " (udec kind) " value " (udec value) " refused (TitleIdNotFound)")
+         rc-am-exec-title-not-found)))
 
 (defipc-command "nn::am::service::IApplicationFunctions" 121 "ClearUserChannel"
   (dotimes (i *am-chan-count*) (am-storage-unref (aref *am-chan* i)))
@@ -989,7 +1196,7 @@
 
 (defipc-command "nn::am::service::IApplicationFunctions" 123 "GetPreviousProgramIndex"
   :outs ((index i32))
-  (setq index -1) rc-ok)
+  (setq index (- *am-started-by* 1)) rc-ok)
 
 (defipc-command "nn::am::service::IApplicationFunctions" 124 "EnableApplicationAllThreadDumpOnCrash"
   :args ((enabled b8))
@@ -998,6 +1205,11 @@
 (defipc-command "nn::am::service::IApplicationFunctions" 130 "GetGpuErrorDetectedSystemEvent"
   :out-handles ((event copy))
   (am-new-event event 0))
+
+; UNVERIFIED: tracked GPU error abort delay
+(defipc-command "nn::am::service::IApplicationFunctions" 131 "SetDelayTimeToAbortOnGpuError"
+  :args ((in-raw (bytes #x8 8)))
+  (setq *am-gpu-err-delay* (wr32 in-raw)) rc-ok)
 
 (defipc-command "nn::am::service::IApplicationFunctions" 140 "GetFriendInvitationStorageChannelEvent"
   :out-handles ((event copy))
@@ -1023,6 +1235,11 @@
   :args ((activated b8))
   :stub t)
 
+; UNVERIFIED: last application exit reason (0: normal)
+(defipc-command "nn::am::service::IApplicationFunctions" 200 "GetLastApplicationExitReason"
+  :outs ((out-raw (bytes #x4 4)))
+  rc-ok)
+
 (defipc-command "nn::am::service::IApplicationFunctions" 210 "GetUnknownEvent210"
   :out-handles ((event copy))
   (am-new-event event 0))
@@ -1037,10 +1254,17 @@
   :outs ((limited b8))
   (setq limited 0) rc-ok)
 
+;; nn::album::InitializeMovieMaker (ScarletNX am.c): checks transfer memory, allocates an offscreen layer handle
 (defipc-command "nn::am::service::IApplicationFunctions" 1000 "CreateMovieMaker"
   :args ((size u64))
   :handles ((transfer-memory copy))
-  :out-objects ((movie-maker "nn::am::service::IMovieMaker")))
+  :out-objects ((movie-maker "nn::am::service::IMovieMaker"))
+  (let ((m (handle-object transfer-memory handle-tmem)))
+    (declare (type (unsigned-byte 32) m))
+    (if (= m handle-none)
+        rc-invalid-handle
+        (progn (setq *am-movie-layer* *am-next-layer* *am-next-layer* (+ *am-next-layer* 1))
+               (am-give movie-maker "nn::am::service::IMovieMaker")))))
 
 (defmacro am-give-applet (var id mode)
   (let ((a (gensym "APPLET")) (r (gensym "RC")))
@@ -1072,6 +1296,22 @@
   :args ((applet-id u32) (library-applet-mode u32))
   :out-objects ((accessor "nn::am::service::ILibraryAppletAccessor"))
   (am-give-applet accessor applet-id library-applet-mode))
+
+; UNVERIFIED: TerminateAllLibraryApplets and AreAnyLibraryAppletsLeft
+(defipc-command "nn::am::service::ILibraryAppletCreator" 1 "TerminateAllLibraryApplets"
+  (dotimes (a am-applet-max)
+    (when (= (aref *am-ap-used* a) 1) (am-applet-finish a)))
+  rc-ok)
+
+(defipc-command "nn::am::service::ILibraryAppletCreator" 2 "AreAnyLibraryAppletsLeft"
+  :outs ((out-raw (bytes #x1 1)))
+  (let ((left 0))
+    (declare (type (unsigned-byte 8) left))
+    (dotimes (a am-applet-max)
+      (when (and (= (aref *am-ap-used* a) 1) (= (aref *am-ap-completed* a) 0))
+        (setq left 1)))
+    (out-put out-raw 1 left))
+  rc-ok)
 
 (defipc-command "nn::am::service::ILibraryAppletCreator" 3 "CreateLibraryAppletEx"
   :args ((applet-id u32) (library-applet-mode u32) (thread-id u64))
@@ -1443,8 +1683,18 @@
     (out-put (+ info 4) 4 (aref *am-ap-mode* a))
     rc-ok))
 
+; UNVERIFIED: NeedsToExitProcess and GetIndirectLayerConsumerHandle
+(defipc-command "nn::am::service::ILibraryAppletAccessor" 110 "NeedsToExitProcess"
+  :outs ((out-raw (bytes #x1 1)))
+  rc-ok)
+
 (defipc-command "nn::am::service::ILibraryAppletAccessor" 150 "RequestForAppletToGetForeground"
   :stub t)
+
+(defipc-command "nn::am::service::ILibraryAppletAccessor" 160 "GetIndirectLayerConsumerHandle"
+  :args ((pid pid))
+  :outs ((out-raw (bytes #x8 8)))
+  rc-ok)
 
 (defipc-command "nn::am::service::ILibraryAppletAccessor" 170 "GetUnknown170Event"
   :out-handles ((event copy))
@@ -1518,64 +1768,185 @@
                (setq size (aref *am-st-size* s) transfer-memory h)
                rc-ok))))
 
-;;; the commands with no body here
+;;; ---- movie maker and grc:c (offscreen layers; recording refused with capsrv NotSupported) -------
+
+(defun am-movie-refused (command layer-handle)
+  "a movie recording command refused with capsrv's NotSupported (ScarletNX am_movie_refused)"
+  (declare (type string command) (type (unsigned-byte 64) layer-handle))
+  (when (ipc-say-once #x47524301)
+    (ipc-say 1 "am: no movie is recorded here: " (host-write-string command) " of layer " (udec layer-handle)
+             " answers capsrv's NotSupported"))
+  rc-capsrv-not-supported)
 
 (defipc-command "nn::am::service::IMovieMaker" 0 "GetGrcMovieMaker"
-  :out-objects ((movie-maker "nn::grcsrv::IMovieMaker")))
+  :out-objects ((movie-maker "nn::grcsrv::IMovieMaker"))
+  (am-give movie-maker "nn::grcsrv::IMovieMaker"))
 
 (defipc-command "nn::am::service::IMovieMaker" 1 "GetLayerHandle"
-  :outs ((layer-handle u64)))
+  :outs ((layer-handle u64))
+  (setq layer-handle *am-movie-layer*) rc-ok)
 
 (defipc-command "nn::grcsrv::IMovieMaker" 2 "CreateVideoProxy"
-  :out-objects ((proxy "nns::hosbinder::IHOSBinderDriver")))
+  :out-objects ((proxy "nns::hosbinder::IHOSBinderDriver"))
+  (am-give proxy "nns::hosbinder::IHOSBinderDriver"))
 
 (defipc-command "nn::grcsrv::IMovieMaker" 9 "SetAlbumShimLibraryVersion"
-  :args ((version u64)))
+  :args ((version u64))
+  rc-ok)
 
 (defipc-command "nn::grcsrv::IMovieMaker" 10 "OpenOffscreenLayer"
   :args ((layer-handle u64))
-  :outs ((binder-id i32)))
+  :outs ((binder-id i32))
+  (let ((b (vi-offscreen-layer-open layer-handle)))
+    (declare (type (unsigned-byte 32) b))
+    (if (= b 0)
+        (progn (ipc-say 1 "am: no vi layer place free for movie maker layer " (udec layer-handle))
+               rc-am-vi-op-failed)
+        (progn (setq binder-id b) rc-ok))))
 
 (defipc-command "nn::grcsrv::IMovieMaker" 11 "CloseOffscreenLayer"
-  :args ((layer-handle u64)))
+  :args ((layer-handle u64))
+  (vi-offscreen-layer-close layer-handle) rc-ok)
 
 (defipc-command "nn::grcsrv::IMovieMaker" 20 "StartOffscreenRecording"
-  :args ((layer-handle u64)))
+  :args ((layer-handle u64))
+  (am-movie-refused "StartOffscreenRecording" layer-handle))
 
 (defipc-command "nn::grcsrv::IMovieMaker" 21 "AbortOffscreenRecording"
-  :args ((layer-handle u64)))
+  :args ((layer-handle u64))
+  (am-movie-refused "AbortOffscreenRecording" layer-handle))
 
 (defipc-command "nn::grcsrv::IMovieMaker" 22 "RequestOffscreenRecordingFinishReady"
-  :args ((layer-handle u64)))
+  :args ((layer-handle u64))
+  (am-movie-refused "RequestOffscreenRecordingFinishReady" layer-handle))
 
 (defipc-command "nn::grcsrv::IMovieMaker" 23 "CompleteOffscreenRecordingFinish"
   :args ((layer-handle u64))
-  :buffers ((data #x5)))
+  :buffers ((data #x5))
+  (am-movie-refused "CompleteOffscreenRecordingFinish" layer-handle))
 
 (defipc-command "nn::grcsrv::IMovieMaker" 24 "StartOffscreenRecordingEx"
-  :args ((layer-handle u64) (parameter "nn::grcsrv::OffscreenRecordingParameter")))
+  :args ((layer-handle u64) (parameter "nn::grcsrv::OffscreenRecordingParameter"))
+  (am-movie-refused "StartOffscreenRecordingEx" layer-handle))
 
 (defipc-command "nn::grcsrv::IMovieMaker" 25 "CompleteOffscreenRecordingFinishEx0"
   :args ((layer-handle u64) (thumbnail-width i32) (thumbnail-height i32))
-  :buffers ((data #x5) (thumbnail #x5)))
+  :buffers ((data #x5) (thumbnail #x5))
+  (am-movie-refused "CompleteOffscreenRecordingFinishEx0" layer-handle))
 
 (defipc-command "nn::grcsrv::IMovieMaker" 26 "CompleteOffscreenRecordingFinishEx1"
   :args ((layer-handle u64) (thumbnail-width i32) (thumbnail-height i32))
   :buffers ((data #x5) (thumbnail #x5))
-  :outs ((entry (bytes #x20 8))))
+  :outs ((entry (bytes #x20 8)))
+  (am-movie-refused "CompleteOffscreenRecordingFinishEx1" layer-handle))
 
 (defipc-command "nn::grcsrv::IMovieMaker" 30 "GetOffscreenLayerError"
-  :args ((layer-handle u64)))
+  :args ((layer-handle u64))
+  rc-ok)
 
 (defipc-command "nn::grcsrv::IMovieMaker" 41 "EncodeOffscreenLayerAudioSample"
   :args ((layer-handle u64))
   :buffers ((sample #x5))
-  :outs ((encoded-size u64)))
+  :outs ((encoded-size u64))
+  (am-movie-refused "EncodeOffscreenLayerAudioSample" layer-handle))
 
 (defipc-command "nn::grcsrv::IMovieMaker" 50 "GetOffscreenLayerRecordingFinishReadyEvent"
   :args ((layer-handle u64))
-  :out-handles ((event copy)))
+  :out-handles ((event copy))
+  (am-new-event event 0))
 
 (defipc-command "nn::grcsrv::IMovieMaker" 52 "GetOffscreenLayerAudioEncodeReadyEvent"
   :args ((layer-handle u64))
-  :out-handles ((event copy)))
+  :out-handles ((event copy))
+  (am-new-event event 0))
+
+; UNVERIFIED: grc:c service sub-interfaces and offscreen recorder commands ported from stubs/grcsrv
+(defipc-command "nn::grcsrv::IGrcService" 1 "OpenContinuousRecorder"
+  :args ((in-raw (bytes #x28 8)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::grcsrv::IContinuousRecorder"))
+  (am-give out-obj0 "nn::grcsrv::IContinuousRecorder"))
+
+(defipc-command "nn::grcsrv::IGrcService" 2 "OpenGameMovieTrimmer"
+  :args ((in-raw (bytes #x8 8)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::grcsrv::IGameMovieTrimmer"))
+  (am-give out-obj0 "nn::grcsrv::IGameMovieTrimmer"))
+
+(defipc-command "nn::grcsrv::IGrcService" 3 "OpenOffscreenRecorder"
+  :args ((in-raw (bytes #x8 8)))
+  :handles ((handle0 copy))
+  :out-objects ((out-obj0 "nn::grcsrv::IOffscreenRecorder"))
+  (am-give out-obj0 "nn::grcsrv::IOffscreenRecorder"))
+
+(defipc-command "nn::grcsrv::IGrcService" 10 "Cmd10"
+  :args ((in-raw (bytes #x20 8)))
+  :out-objects ((out-obj0 "nn::grcsrv::IContinuousRecorder"))
+  (am-give out-obj0 "nn::grcsrv::IContinuousRecorder"))
+
+(defipc-command "nn::grcsrv::IGrcService" 101 "CreateMovieMaker"
+  :args ((in-raw (bytes #x18 8)))
+  :out-objects ((out-obj0 "nn::grcsrv::IMovieMaker"))
+  (am-give out-obj0 "nn::grcsrv::IMovieMaker"))
+
+(defipc-command "nn::grcsrv::IGrcService" 9903 "SetOffscreenRecordingMarker"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::grcsrv::IOffscreenRecorder" 201 "CreateOffscreenLayer"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (let* ((layer *am-next-layer*)
+         (b (progn (setq *am-next-layer* (+ *am-next-layer* 1))
+                   (vi-offscreen-layer-open layer))))
+    (declare (type (unsigned-byte 64) layer) (type (unsigned-byte 32) b))
+    (if (= b 0)
+        rc-am-vi-op-failed
+        (progn (out-put out-raw 8 layer) rc-ok))))
+
+(defipc-command "nn::grcsrv::IOffscreenRecorder" 202 "DestroyOffscreenLayer"
+  :args ((in-raw (bytes #x8 8)))
+  (vi-offscreen-layer-close (wr64 in-raw)) rc-ok)
+
+(defipc-command "nn::grcsrv::IContinuousRecorder" 2 "StopRecording"
+  rc-ok)
+
+(defipc-command "nn::grcsrv::IContinuousRecorder" 4 "UpdateRecordingStartTick"
+  rc-ok)
+
+(defipc-command "nn::grcsrv::IContinuousRecorder" 10 "GetNotFlushingEvent"
+  :out-handles ((out-handle0 copy))
+  (am-new-event out-handle0 1))
+
+(defipc-command "nn::grcsrv::IContinuousRecorder" 11 "StartFlush"
+  :buffers ((buf0 #x15))
+  rc-ok)
+
+(defipc-command "nn::grcsrv::IContinuousRecorder" 12 "CancelFlush"
+  rc-ok)
+
+(defipc-command "nn::grcsrv::IContinuousRecorder" 13 "ResetFlushTime"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::grcsrv::IContinuousRecorder" 14 "StartFlushWithEvent"
+  :buffers ((buf0 #x15))
+  :out-handles ((out-handle0 copy))
+  (am-new-event out-handle0 1))
+
+(defipc-command "nn::grcsrv::IGameMovieTrimmer" 1 "BeginTrim"
+  :args ((in-raw (bytes #x48 8)))
+  rc-ok)
+
+(defipc-command "nn::grcsrv::IGameMovieTrimmer" 2 "EndTrim"
+  :outs ((out-raw (bytes #x40 8)))
+  rc-ok)
+
+(defipc-command "nn::grcsrv::IGameMovieTrimmer" 10 "GetNotTrimmingEvent"
+  :out-handles ((out-handle0 copy))
+  (am-new-event out-handle0 1))
+
+(defipc-command "nn::grcsrv::IGameMovieTrimmer" 20 "SetThumbnailRgba"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x45))
+  rc-ok)
