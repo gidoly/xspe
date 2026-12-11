@@ -12,30 +12,6 @@
 (defipc-interface "nn::erpt::sf::IReport" :fallback "stub_ok")
 (defipc-interface "nn::erpt::sf::ISession" :services ("erpt:r") :fallback "stub_ok")
 
-(defipc-command "nn::erpt::sf::IAttachment" 0 "Open"
-  :args ((in-raw (bytes #x14 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::erpt::sf::IAttachment" 1 "Read"
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::erpt::sf::IAttachment" 2 "SetFlags"
-  :args ((in-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::erpt::sf::IAttachment" 3 "GetFlags"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::erpt::sf::IAttachment" 4 "Close"
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::erpt::sf::IAttachment" 5 "GetSize"
-  :outs ((out-raw (bytes #x8 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::erpt::sf::IContext" 0 "SubmitContext"
   :buffers ((buf0 #x5) (buf1 #x5))
   :unserved t :firmware "0.0.0+" :layout "ns1/22.5.0")
@@ -76,11 +52,6 @@
   :outs ((out-raw (bytes #x14 4)))
   :unserved t :firmware "8.0.0+" :layout "ns1/22.5.0")
 
-(defipc-command "nn::erpt::sf::IContext" 10 "CreateReportWithAttachments"
-  :args ((in-raw (bytes #xC 4)))
-  :buffers ((buf0 #x5) (buf1 #x5) (buf2 #x5))
-  :unserved t :firmware "8.0.0+" :layout "ns1/22.5.0")
-
 (defipc-command "nn::erpt::sf::IContext" 11 "CreateReportV1"
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x5) (buf1 #x5) (buf2 #x5))
@@ -91,34 +62,6 @@
   :buffers ((buf0 #x5) (buf1 #x5) (buf2 #x5))
   :unserved t :firmware "17.0.0+" :layout "ns1/22.5.0")
 
-(defipc-command "nn::erpt::sf::IContext" 13 "SubmitAttachmentWithLz4Compression"
-  :buffers ((buf0 #x5) (buf1 #x5))
-  :outs ((out-raw (bytes #x14 4)))
-  :unserved t :firmware "20.0.0+" :layout "ns1/22.5.0")
-
-(defipc-command "nn::erpt::sf::IContext" 14 "CreateReportWithSpecifiedReprotId"
-  :args ((in-raw (bytes #x20 8)))
-  :buffers ((buf0 #x5) (buf1 #x5) (buf2 #x5) (buf3 #x5))
-  :unserved t :firmware "20.0.0+" :layout "ns1/22.5.0")
-
-(defipc-command "nn::erpt::sf::IContext" 20 "RegisterRunningApplet"
-  :args ((in-raw (bytes #x8 8)))
-  :unserved t :firmware "12.0.0+" :layout "ns1/22.5.0")
-
-(defipc-command "nn::erpt::sf::IContext" 21 "UnregisterRunningApplet"
-  :args ((in-raw (bytes #x8 8)))
-  :unserved t :firmware "12.0.0+" :layout "ns1/22.5.0")
-
-(defipc-command "nn::erpt::sf::IContext" 22 "UpdateAppletSuspendedDuration"
-  :args ((in-raw (bytes #x10 8)))
-  :unserved t :firmware "12.0.0+" :layout "ns1/22.5.0")
-
-(defipc-command "nn::erpt::sf::IContext" 30 "InvalidateForcedShutdownDetection"
-  :unserved t :firmware "12.0.0+" :layout "ns1/22.5.0")
-
-(defipc-command "nn::erpt::sf::IContext" 40 "WaitForReportCreation"
-  :unserved t :firmware "21.0.0+" :layout "ns1/22.5.0")
-
 (defipc-command "nn::erpt::sf::IManager" 0 "GetReportList"
   :args ((in-raw (bytes #x4 4)))
   :buffers ((buf0 #x6))
@@ -128,54 +71,8 @@
   :out-handles ((out-handle0 copy))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
-(defipc-command "nn::erpt::sf::IManager" 2 "CleanupReports"
-  :unserved t :firmware "4.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::erpt::sf::IManager" 3 "DeleteReport"
-  :args ((in-raw (bytes #x14 4)))
-  :unserved t :firmware "5.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::erpt::sf::IManager" 4 "GetStorageUsageStatistics"
-  :args ((in-raw (bytes #x1 1)))
-  :outs ((out-raw (bytes #x38 8)))
-  :unserved t :firmware "5.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::erpt::sf::IManager" 5 "GetAttachmentList"
   :unserved t :nosig t :firmware "8.0.0-19.0.1")
-
-(defipc-command "nn::erpt::sf::IManager" 6 "GetAttachmentList_6"
-  :args ((in-raw (bytes #x14 4)))
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "20.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::erpt::sf::IManager" 10 "GetReportSizeMax"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "20.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::erpt::sf::IReport" 0 "Open"
-  :args ((in-raw (bytes #x14 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::erpt::sf::IReport" 1 "Read"
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::erpt::sf::IReport" 2 "SetFlags"
-  :args ((in-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::erpt::sf::IReport" 3 "GetFlags"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::erpt::sf::IReport" 4 "Close"
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::erpt::sf::IReport" 5 "GetSize"
-  :outs ((out-raw (bytes #x8 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::erpt::sf::ISession" 0 "OpenReport"
   :out-objects ((out-obj0 "nn::erpt::sf::IReport"))

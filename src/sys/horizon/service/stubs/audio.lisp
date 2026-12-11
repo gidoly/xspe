@@ -50,10 +50,6 @@
 (defipc-command "nn::audio::detail::IAudioDebugManager" 3 "CpuProfilerStop"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::detail::IAudioDevice" 21 "IsActiveOutputDeviceEstimatedLowLatency"
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "21.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::audio::detail::IAudioIn" 0 "GetAudioInState"
   :outs ((out-raw (bytes #x4 4)))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")

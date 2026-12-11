@@ -20,49 +20,10 @@
   :out-objects ((out-obj0 "nn::clkrst::IClkrstSession"))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
-(defipc-command "nn::clkrst::IClkrstManager" 1 "GetTemperatureThresholds"
-  :args ((in-raw (bytes #x4 4)))
-  :buffers ((buf0 #x22))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::clkrst::IClkrstManager" 2 "NotifyTemperature"
-  :args ((in-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::clkrst::IClkrstManager" 3 "GetClkrstStateTable"
-  :args ((in-raw (bytes #x4 4)))
-  :buffers ((buf0 #x22))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::clkrst::IClkrstManager" 4 "GetClkrstStateTableUpdateEvent"
-  :out-handles ((out-handle0 copy))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::clkrst::IClkrstManager" 5 "GetClkrstStateTableCount"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::clkrst::IClkrstManager" 6 "PrintClockTree"
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::clkrst::IClkrstSession" 0 "EnableClock"
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::clkrst::IClkrstSession" 1 "DisableClock"
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::clkrst::IClkrstSession" 2 "AssertReset"
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::clkrst::IClkrstSession" 3 "DeassertReset"
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::clkrst::IClkrstSession" 4 "EnablePower"
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::clkrst::IClkrstSession" 5 "DisablePower"
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::clkrst::IClkrstSession" 6 "GetModuleState"
@@ -76,37 +37,6 @@
 (defipc-command "nn::clkrst::IClkrstSession" 8 "GetClockRate"
   :outs ((out-raw (bytes #x4 4)))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::clkrst::IClkrstSession" 9 "SetMinimumVoltageClockRate"
-  :args ((in-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::clkrst::IClkrstSession" 10 "GetPossibleClockRates"
-  :args ((in-raw (bytes #x4 4)))
-  :buffers ((buf0 #x22))
-  :outs ((out-raw (bytes #x8 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::clkrst::IClkrstSession" 11 "GetDvfsTable"
-  :args ((in-raw (bytes #x4 4)))
-  :buffers ((buf0 #x22) (buf1 #x22))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::clkrst::IClkrstSession" 12 "IsParentClock"
-  :args ((in-raw (bytes #x4 4)))
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "14.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::clkrst::IClkrstSession" 13 "SetParentClock"
-  :args ((in-raw (bytes #x4 4)))
-  :unserved t :firmware "14.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::clkrst::IClkrstSession" 14 "Cmd14"
-  :unserved t :firmware "18.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::clkrst::IClkrstSession" 15 "Cmd15"
-  :unserved t :firmware "18.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::clkrst::IImmediateManager" 0 "OpenSession"
   :unserved t :nosig t :firmware "0.0.0+")

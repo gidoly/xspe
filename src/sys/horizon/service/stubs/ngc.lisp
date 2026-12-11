@@ -13,15 +13,6 @@
 (defipc-command "nn::ngc::t::detail::INotifier" 0 "GetSystemEvent"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::ngc::t::detail::IService" 0 "Match"
-  :buffers ((buf0 #x9))
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::ngc::t::detail::IService" 1 "Filter"
-  :buffers ((buf0 #xA) (buf1 #x9))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::ngc::t::detail::IServiceWithManagementApi" 0 "Match"
   :unserved t :nosig t :firmware "0.0.0+")
 

@@ -57,13 +57,6 @@
   :outs ((out-raw (bytes #x1 1)))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
-(defipc-command "nn::timesrv::detail::service::ISteadyClockAlarm" 10 "CreateWakeLock"
-  :out-objects ((out-obj0 "nn::psc::sf::IPmStateLock"))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::timesrv::detail::service::ISteadyClockAlarm" 11 "DestroyWakeLock"
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 0 "GetStaticServiceAsUser"
   :out-objects ((out-obj0 "nn::timesrv::detail::service::IStaticService"))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
@@ -78,30 +71,6 @@
 
 (defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 9 "GetStaticServiceAsServiceManager"
   :out-objects ((out-obj0 "nn::timesrv::detail::service::IStaticService"))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 10 "SetupStandardSteadyClockCore"
-  :args ((in-raw (bytes #x30 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 11 "SetupStandardLocalSystemClockCore"
-  :args ((in-raw (bytes #x28 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 12 "SetupStandardNetworkSystemClockCore"
-  :args ((in-raw (bytes #x28 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 13 "SetupStandardUserSystemClockCore"
-  :args ((in-raw (bytes #x20 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 14 "SetupTimeZoneServiceCore"
-  :args ((in-raw (bytes #x50 8)))
-  :buffers ((buf0 #x21))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 15 "SetupEphemeralNetworkSystemClockCore"
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 20 "GetStandardSteadyClockCurrentTimePoint"
@@ -138,12 +107,3 @@
 (defipc-command "nn::timesrv::detail::service::ITimeServiceManager" 202 "GetClosestAlarmInfo"
   :outs ((out-raw (bytes #x20 8)))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::timesrv::detail::service::ITimeZoneService" 7 "SetDeviceLocationNameWithTimeZoneRule"
-  :args ((in-raw (bytes #x24 4)))
-  :buffers ((buf0 #x21))
-  :unserved t :firmware "SetDeviceLocationNameWithTimeZoneRule 9.0.0+; SetDeviceLocationNameWithTimeZoneRule 9.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::timesrv::detail::service::ITimeZoneService" 8 "ParseTimeZoneBinary"
-  :buffers ((buf0 #x16) (buf1 #x21))
-  :unserved t :firmware "ParseTimeZoneBinary 9.0.0+; ParseTimeZoneBinary 9.0.0+" :layout "ns1/23.0.1")

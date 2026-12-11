@@ -425,6 +425,11 @@ xspe_eval_test(horizon_svc_batch_h ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz
     ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/svcbatch_h.lisp)
 xspe_eval_test(horizon_svc_batch_h_ounce ${XSPE_CORE} ${hz_t}/hlebuild.lisp ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_ounce}
     ${hz_kernel_ounce} ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/svcbatch_h.lisp)
+# consolidated Batch I checks across nx and ounce (UNVERIFIED)
+xspe_eval_test(horizon_svc_batch_i ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/svcbatch_i.lisp)
+xspe_eval_test(horizon_svc_batch_i_ounce ${XSPE_CORE} ${hz_t}/hlebuild.lisp ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_ounce}
+    ${hz_kernel_ounce} ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/svcbatch_i.lisp)
 # vi (src/sys/horizon/service/vi.lisp) through sm: the display, a layer's native window and its buffer queue's binder
 # transactions, with the cases and values of ScarletNX's vi_service.c, then a DEQUEUE that parks
 xspe_eval_test(horizon_vi ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}

@@ -17,27 +17,6 @@
   :outs ((out-raw (bytes #x10 8)))
   :unserved t :firmware "6.0.0+" :layout "ns1/23.0.1")
 
-(defipc-command "nn::prepo::detail::ipc::IPrepoService" 30400 "GetStatistics"
-  :buffers ((buf0 #x16))
-  :unserved t :firmware "6.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::prepo::detail::ipc::IPrepoService" 30401 "GetThroughputHistory"
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "6.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::prepo::detail::ipc::IPrepoService" 30500 "GetLastUploadError"
-  :unserved t :firmware "6.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::prepo::detail::ipc::IPrepoService" 30600 "GetApplicationUploadSummary"
-  :outs ((out-raw (bytes #x10 8)))
-  :unserved t :firmware "10.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::prepo::detail::ipc::IPrepoService" 50100 "ReadAllApplicationReportFiles"
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x8 8)))
-  :unserved t :firmware "10.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::prepo::detail::ipc::IPrepoService" 90101 "Cmd90101"
   :unserved t :nosig t :firmware "1.0.0+")
 

@@ -26,16 +26,3 @@
 
 (defipc-command "nn::lm::ILogGetter" 100 "CreateDevNotificationReceiver"
   :unserved t :nosig t :firmware "20.0.0+")
-
-(defipc-command "nn::lm::ILogger" 1 "SetDestination"
-  :args ((in-raw (bytes #x4 4)))
-  :unserved t :firmware "3.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::lm::ILogger" 2 "TransmitHashedLog"
-  :buffers ((buf0 #x21))
-  :unserved t :firmware "20.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::lm::ILogger" 3 "DevNotify"
-  :args ((in-raw (bytes #x28 8)))
-  :buffers ((buf0 #x21))
-  :unserved t :firmware "20.0.0+" :layout "ns1/23.0.1")

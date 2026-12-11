@@ -27,10 +27,6 @@
 (defipc-command "nn::apm::IManagerPrivileged" 0 "OpenSession"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::apm::ISession" 2 "SetCpuOverclockEnabled"
-  :args ((in-raw (bytes #x1 1)))
-  :unserved t :firmware "SetCpuOverclockEnabled 8.0.0+; SetCpuOverclockEnabled 8.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::apm::ISystemManager" 0 "RequestPerformanceMode"
   :args ((in-raw (bytes #x4 4)))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")

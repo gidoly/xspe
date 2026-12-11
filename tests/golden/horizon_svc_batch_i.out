@@ -1,0 +1,133 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+
+---- Batch I: sm: named services & promoted interfaces ----
+sm RegisterClient: 0
+ok: sm RegisterClient
+sm GetServiceHandle psm: 0
+sm GetServiceHandle bgtc:sc: 0
+sm GetServiceHandle bgtc:t: 0
+sm GetServiceHandle bpc: 0
+sm GetServiceHandle audctl: 0
+sm GetServiceHandle omm: 0
+sm GetServiceHandle fsp-srv: 0
+sm GetServiceHandle set:sys: 0
+sm GetServiceHandle acc:e: 0
+sm GetServiceHandle spl:: 0
+sm GetServiceHandle spl:es: 0
+sm GetServiceHandle pctl: 0
+sm GetServiceHandle nim:shp: 0
+sm GetServiceHandle olsc:s: 0
+sm GetServiceHandle btm:sys: 0
+sm GetServiceHandle usb:pd: 0
+sm GetServiceHandle clkrst: 0
+sm GetServiceHandle prepo:u: 0
+sm GetServiceHandle wlan:p: 0
+psm GetRawBatt: 0 00000000 40590000
+ok: psm GetRawBatteryChargePercentage
+psm GetBattAge: 0 00000000 40590000
+ok: psm GetBatteryAgePercentage
+psm GetChargeInfo: 0 000186A0 00000000 00000000 00000000 00000001 00000000 000061A8 00001068 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+ok: psm GetBatteryChargeInfoFields
+psm DisableCharging: 0
+ok: psm DisableBatteryCharging
+psm EnableCharging: 0
+ok: psm EnableBatteryCharging
+bgtc EnterHalf: 0
+ok: bgtc:sc NotifyEnteringHalfAwake
+bgtc IsHalf: 0 00000001
+ok: bgtc:t IsInHalfAwake
+bgtc IsFull: 0 00000000
+ok: bgtc:t IsInFullAwake (while half)
+bgtc LeaveHalf: 0
+bgtc IsFull: 0 00000001
+ok: bgtc:t IsInFullAwake
+bgtc SchedTask: 0
+bgtc GetSchedIntv: 0 0000003C
+ok: bgtc:t GetScheduledTaskInterval
+bpc WakeReason: 0 00000000
+ok: bpc GetWakeupReason
+bpc PwrBtn: 0 00000000
+ok: bpc GetPowerButton
+bpc RtcReset: 0
+ok: bpc SetUpRtcResetOnShutdown
+audctl SetMasterVol: 0
+audctl GetMasterVol: 0 3F400000
+ok: audctl GetSystemOutputMasterVolume
+audctl SetAutoMute: 0
+audctl IsAutoMute: 0 00000001
+ok: audctl IsSpeakerAutoMuteEnabled
+audctl GetActiveTgt: 0 00000001
+ok: audctl GetActiveOutputTarget
+gpio OpenSession: 0 handles D801A
+ok: gpio OpenSession obj
+gpio SetDirection: 0
+gpio GetDirection: 0 00000001
+ok: gpio GetDirection
+gpio SetDebounceEnabled: 0
+gpio GetDebounceEnabled: 0 00000001
+ok: gpio GetDebounceEnabled
+gpio GetMaxDebounce: 0 000000FF
+ok: gpio GetMaxDebounceTime
+gpio BindInterrupt: 0 handles E001B
+ok: gpio BindInterrupt handle
+pl:res GetLoadState: 0 00000001
+ok: pl:res GetLoadState
+pl:res InOrder: 0 00000001 00000006
+ok: pl:res GetSharedFontInOrderOfPriority
+pl:res GetSharedMem: 0 handles E801A
+ok: pl:res GetSharedMemoryNativeHandle
+omm EnableAV: 0
+ok: omm EnableAudioVisual
+omm GetOpSysInfo: 0 00000000
+ok: omm GetOperationModeSystemInfo
+fsp FreeSave: 0 00000000 00000004
+ok: fsp GetFreeSpaceSizeForSaveData
+set GetProductModel: 0 00000001
+ok: set:sys GetProductModel
+set SetBluetoothEnableFlag: 0
+set GetBtFlag: 0 00000000
+ok: set:sys GetBluetoothEnableFlag
+set GetNfcFlag: 0 00000001
+ok: set:sys GetNfcEnableFlag
+set GetAutoUpdFlag: 0 00000001
+ok: set:sys GetAutoUpdateEnableFlag
+acc:e IsRegPermitted: 0 00000001
+ok: acc:e IsUserRegistrationRequestPermitted
+erpt MaxSize: 0 00040000
+ok: erpt IManager GetReportSizeMax
+spl IsDev: 0 00000000
+ok: spl IsDevelopment
+spl:es GetConfig: 0 00000000 00000000
+ok: spl:es GetConfig
+pctl CreateService: 0 handles F001A
+pctl ReqPairing: 0 00000000 00000000 handles F801B
+ok: pctl RequestPairingAsync
+ok: pctl async event signaled
+nim ReqDevAuthToken: 0 handles 10001A 10801B
+ok: nim RequestDeviceAuthenticationToken
+ok: nim RequestDeviceAuthenticationToken obj
+ok: nim async handle signaled
+olsc:s GetTransferTaskListController: 0 handles 11001A
+ok: olsc:s GetTransferTaskListController
+btm:sys GetCore: 0 handles 11801A
+btm IsRadioEn: 0 00000001
+ok: btm:sys IsRadioEnabled
+usb:pd OpenSession: 0 handles 12001A
+ok: usb:pd OpenSession
+clkrst StateTblCnt: 0 00000000
+ok: clkrst GetClkrstStateTableCount
+prepo GetUploadSum: 0 00000000 00000000 00000000 00000000
+ok: prepo GetApplicationUploadSummary
+srepo BufUsage: 0 00000000 00000000 00000000 00000000
+ok: srepo GetBufferUsageInfo
+es DelCommonTickets: 0
+ok: es DeleteAllCommonTicket
+ncm MemReport: 0
+ok: ncm GetMemoryReport
+wlan:p CreateWirelessCommunicationService: 0 handles 12801A
+ok: wlan:p CreateWirelessCommunicationService
+sm DetachClient: 0
+ok: sm DetachClient
+ok: no todo and no unexpected unknown
+requests with no body here: 0, to undeclared commands: 0
+[exit 0]

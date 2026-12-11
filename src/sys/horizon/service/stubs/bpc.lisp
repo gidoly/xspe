@@ -11,36 +11,12 @@
 (defipc-interface "nn::bpc::IRtcManager" :services ("bpc:r") :fallback "stub_ok")
 (defipc-interface "nn::bpc::IWakeupConfigManager" :services ("bpc:w") :fallback "stub_ok")
 
-(defipc-command "nn::bpc::IBoardPowerControlManager" 0 "ShutdownSystem"
-  :unserved t :firmware "ShutdownSystem 0.0.0+; ShutdownSystem 0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::bpc::IBoardPowerControlManager" 1 "RebootSystem"
-  :unserved t :firmware "RebootSystem 0.0.0+; RebootSystem 0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::bpc::IBoardPowerControlManager" 2 "GetWakeupReason"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "GetWakeupReason 0.0.0+; GetWakeupReason 0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::bpc::IBoardPowerControlManager" 3 "GetShutdownReason"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "GetShutdownReason 0.0.0+; GetShutdownReason 0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::bpc::IBoardPowerControlManager" 4 "GetAcOk"
   :outs ((out-raw (bytes #x1 1)))
   :unserved t :firmware "GetAcOk 0.0.0+; GetAcOk 0.0.0+" :layout "ns1/23.0.1")
 
-(defipc-command "nn::bpc::IBoardPowerControlManager" 5 "GetPowerEvent"
-  :args ((in-raw (bytes #x4 4)))
-  :out-handles ((out-handle0 copy))
-  :unserved t :firmware "GetPowerEvent 0.0.0+; GetPowerEvent 0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::bpc::IBoardPowerControlManager" 6 "GetSleepButtonState"
   :unserved t :nosig t :firmware "2.0.0-13.2.1")
-
-(defipc-command "nn::bpc::IBoardPowerControlManager" 7 "GetPowerButtonEvent"
-  :args ((in-raw (bytes #x4 4)))
-  :out-handles ((out-handle0 copy))
-  :unserved t :firmware "2.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::bpc::IBoardPowerControlManager" 8 "CreateWakeupTimer"
   :unserved t :nosig t :firmware "2.0.0-9.2.0")
@@ -59,13 +35,6 @@
 
 (defipc-command "nn::bpc::IBoardPowerControlManager" 13 "CleanAllWakeupTimers"
   :unserved t :nosig t :firmware "3.0.0-9.2.0")
-
-(defipc-command "nn::bpc::IBoardPowerControlManager" 14 "GetPowerButton"
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "6.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::bpc::IBoardPowerControlManager" 15 "SetUpRtcResetOnShutdown"
-  :unserved t :firmware "10.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::bpc::IPowerButtonManager" 0 "GetSleepButtonState"
   :unserved t :nosig t :firmware "0.0.0+")
