@@ -283,7 +283,7 @@ its code is compiled in:
 | `x11_core` | unix | the x11_xcb (or x11_xlib) window's XCB connection, the core events |
 | `ainput` | Android app (API 21+) | the activity's AInputQueue drained in the pump; unbuffered dispatch from API 30 (`android/ainput.c`, [docs/android.md](android.md#input)) |
 | `evdev` | rooted Android, Linux, FreeBSD | `/dev/input/event*` (or `KIT_INPUT_DEV`), non-blocking reads, CLOCK_MONOTONIC stamps, `KIT_INPUT_GRAB=1` to grab (`unix/evdev.c`) |
-| `rawinput` | Windows | Win32's raw input with the win_raw window host: the keyboard (set 1 to usages), the keyboard as pad 0, the mouse as the touch panels (below) |
+| `rawinput` | Windows | Win32's raw input with the win_raw window host: the keyboard (set 1 to usages), the keyboard as pad 0, the mouse as the touch panels, and XInput gamepads in slots 0..3 (below) |
 | `none` | unix, dos, android | nothing connected but slot 0, nothing pressed: tests and headless runs; the pad script still drives slot 0 |
 | `sdl` | | an alias: `sdl3` |
 | `android` | | an alias: `ainput` in an app, `evdev` rooted |
@@ -437,7 +437,12 @@ win_raw window host (configure refuses another): WM_INPUT comes to winwin.c's wi
   reader, release and acquire order); `hidb_pump` has nothing to do.
 - **The mouse**: the left button is panel 0, the right button panel 1. The place is the cursor's, through
   window.c's `win_point` (the screen under the cursor, in any window).
-- **Not done: gamepads.** Their reports need the HID parser (HidP_GetUsages) or XInput.
+- **The gamepads**: slots `0..3` polled in `hidb_pump` through XInput (`xinput1_4.dll`, then `xinput1_3.dll`,
+  then `xinput9_1_0.dll`, loaded dynamically via `LoadLibraryA`; ordinal 100 `XInputGetStateEx` first for the
+  Guide button, then `XInputGetState`). Stick Y axes invert from XInput's Y-up to Y-down (clamping `-32768`),
+  triggers scale `0..255` to `0..32767` (with `> 16384` setting `L2`/`R2`), `dwPacketNumber` changes update
+  `hidb_stamp(slot)`, and slot 0 merges `ctil_hid_keypad` over any controller. Checked deterministically
+  on Windows by `hid_win32_xinput` (`tests/lib/hidwin32.c`).
 
 ## The pad script
 

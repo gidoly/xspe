@@ -46,8 +46,7 @@ Every exact float kind passes on the UHD 630; BC1-7 and E5B9G9R9 decoders match.
    tearing. (b) Read the mode's 15/16-bpp field positions instead of assuming them: small, do it now.
 3. **Banked VBE 1.2** (for example the GD5430). Proposal: leave it out; a run on such a card says once that the
    picture is not shown.
-4. **Gamepads on Windows.** Proposal: XInput, not raw HID reports.
-5. **`KIT_VK_GPU`.** The user asked for it; the agent kept the documented `KIT_VK_DEVICE` (docs/run.md)
+4. **`KIT_VK_GPU`.** The user asked for it; the agent kept the documented `KIT_VK_DEVICE` (docs/run.md)
    instead. Ask the user: (a) add `KIT_VK_GPU` as an alias of `KIT_VK_DEVICE`, (b) rename to `KIT_VK_GPU`,
    (c) keep `KIT_VK_DEVICE` only.
 

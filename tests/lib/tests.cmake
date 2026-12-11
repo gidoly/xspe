@@ -150,6 +150,15 @@ add_executable(lib_hiddos_c ${CMAKE_CURRENT_LIST_DIR}/hiddos.c)
 target_include_directories(lib_hiddos_c PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
     ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/hid ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/dos)
 add_test(NAME lib_hiddos_c COMMAND lib_hiddos_c)
+# the Windows rawinput back end's XInput gamepad polling and mapping (tools/ctil/resolute/win32/hidraw.c)
+if(WIN32)
+    add_executable(hid_win32_xinput ${CMAKE_CURRENT_LIST_DIR}/hidwin32.c)
+    target_include_directories(hid_win32_xinput PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/hid ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32)
+    target_compile_options(hid_win32_xinput PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    target_link_libraries(hid_win32_xinput PRIVATE user32)
+    add_test(NAME hid_win32_xinput COMMAND hid_win32_xinput)
+endif()
 # the dos back end's set-1 table (tools/ctil/resolute/dos/hidset1.h, committed) made again from src/dev/ps2's
 # (tools/hidgen/set1.lisp) and required to be the same
 list(JOIN XSPE_CORE "|" hid_core)
