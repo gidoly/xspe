@@ -314,3 +314,56 @@
                   (snd2 #xD02 'r3 #xD03 'r6 1)
                   (nop)))
        (sends #xD00 #x42 #xD01 #x500 #xD02 1 #xD03 0))
+;; predicate with IMM and IMMPAIR reads slot 0 immediates (imm0 / imm1), HYPOTHESIS
+(check "pred imm and immpair"
+       (run "pred-imm" nil
+            (list (mov2 'r0 'imm 10 'r1 'imm 20)
+                  (ins :pmode 'tfuu :pred 'imm :d0 'r0 :a0 'imm :i0 1 :d1 'r1 :a1 'imm :i1 2)
+                  (ins :pmode 'tfuu :pred 'immpair :d0 'r0 :a0 'imm :i0 3 :d1 'r1 :a1 'imm :i1 0)
+                  (snd2 #xD00 'r0 #xD01 'r1 1) (nop)))
+       (sends #xD00 3 #xD01 2))
+;; 32-bit ALU edges: 32-bit MULU carry into ADDC, SUBB borrow wrap, CLZ(0)=32, shifts >= 32, MERGE at bit 31
+(check "alu 32-bit edges"
+       (run "alu-edge" '(#xFFFFFFFF #x80000000 32)
+            (list (mov2 'r0 'load0 0 'r1 'load1 0) (mov 'r2 'load0 0)
+                  (ins :op0 'mulu :d0 'r3 :a0 'r0 :b0 'r0 :i0 2
+                       :op1 'addc :d1 'r4 :a1 'immpair :b1 'imm :i1 3)
+                  (ins :op0 'sub :d0 'r5 :a0 'zero :b0 'imm :i0 1 :op1 'subb :d1 'r6 :a1 'zero :b1 'r0)
+                  (ins :op0 'clz :d0 'r7 :a0 'zero :op1 'sra :d1 'r8 :a1 'r1 :b1 'imm :i1 31)
+                  (ins :op0 'sll :d0 'r9 :a0 'imm :i0 7 :b0 'r2 :op1 'srl :d1 'r10 :a1 'imm :i1 9 :b1 'r2)
+                  (ins :op0 'merge :d0 'r11 :a0 'zero :b0 'r0 :i0 (logior (ash 31 10) (ash 31 5)))
+                  (snd2 #xD00 'r4 #xD01 'r6) (snd2 #xD02 'r7 #xD03 'r8)
+                  (snd2 #xD04 'r9 #xD05 'r10) (snd #xD06 'r11 1) (nop)))
+       (sends #xD00 3 #xD01 0 #xD02 32 #xD03 #xFFFFFFFF #xD04 7 #xD05 9 #xD06 #x80000000))
+;; LOOP with imm=1 (zero body instructions) exits loop after 1 step without spinning
+(check "loop imm 1"
+       (run "loop-imm1" nil
+            (list (mov 'r0 'imm 5)
+                  (ins :op0 'loop :a0 'r0 :i0 1)
+                  (snd #xD00 'r0 1) (nop)))
+       (sends #xD00 5))
+;; pause and resume between bundles
+(check "pause and resume"
+       (let ((saved (symbol-function 'mme2-send)))
+         (unwind-protect
+              (progn
+                (setf (symbol-function 'mme2-send)
+                      (lambda (m v)
+                        (setq *sent* (append *sent* (list (list m v))))
+                        (when (= m #xD10) (mme2-pause *cpu*))))
+                (dotimes (i 256) (setf (aref *code* i) 0))
+                (loop for x in (list (ins :d0 'r0 :a0 'imm :i0 7 :i1 #x2D10 :m0 'imm1 :e0 'alu0)
+                                     (ins :d0 'r1 :a0 'r0 :b0 'imm :i0 5 :e0 'alu0 :end 1)
+                                     (nop))
+                      for k from 0
+                      do (dotimes (j 3)
+                           (setf (aref *code* (+ (* 3 k) (word-of j))) (ldb (byte 32 (* 32 j)) x))))
+                (setq *params* nil *sent* nil)
+                (mme2-start *cpu* 0)
+                (mme2-run *cpu*)
+                (let ((mid (list (mme2-running *cpu*) (mme2-paused *cpu*) (r 0) (r 1) (mme2-method *cpu*)
+                                 (mme2-incr *cpu*) *mme2-steps*)))
+                  (mme2-resume *cpu*)
+                  (list mid (mme2-running *cpu*) (mme2-paused *cpu*) (r 1) *sent* *mme2-steps*)))
+           (setf (symbol-function 'mme2-send) saved)))
+       (list '(1 1 7 0 #xD12 2 1) 0 0 12 (sends #xD10 7 #xD12 12) 3))

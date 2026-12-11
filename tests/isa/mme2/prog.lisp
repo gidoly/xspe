@@ -10,8 +10,9 @@
 (defparameter *params* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *next* 0)
 (defparameter *spin* 0)                 ; 1: every word of the code is the JAL to itself
+(defparameter *pause-at* 0)             ; method that triggers mme2-pause (0: none)
 (declaim (type (simple-array (unsigned-byte 32) (64)) *code*) (type (simple-array (unsigned-byte 32) (8)) *params*)
-         (type (unsigned-byte 32) *next* *spin*))
+         (type (unsigned-byte 32) *next* *spin* *pause-at*))
 
 (defun mme2-fetch (w)
   (declare (type (unsigned-byte 32) w))
@@ -27,7 +28,10 @@
   (host-write-hex m 4)
   (host-write-string " ")
   (host-write-hex v 8)
-  (host-newline))
+  (host-newline)
+  (when (and (/= *pause-at* 0) (= m *pause-at*))
+    (setq *pause-at* 0)
+    (mme2-pause *cpu*)))
 
 (defvar *cpu* (make-mme2))
 (declaim (type mme2 *cpu*))
@@ -65,6 +69,26 @@
              #x00000003 #x18080000 #x31C00300 #x00000003 #x18C00000 #x31810300 #x00000003 #x18C00000 #xF00C5F00
              #x00000003 #x18C00000 #x318C0300 #x00000003 #x18C00000 #x00108300 #x00000003 #x18C00000 #x72210300
              #x2C343407 #x01C00340 #x300C0300 #x00340003 #x18C00340 #xB02C0301 #x00000003 #x18C00000 #x318C0300)
+  (run-words "carry" (#xFFFFFFFF 1 5 7)
+             #x00000003 #x1D080000 #x31C00300 #x00000003 #x1D180000 #x31C10300 #x00000000 #x62284000 #x02020300
+             #x00000000 #x4338C000 #x06230B00 #x00000000 #x2048C000 #x04340B00 #x2C343407 #x05C00340 #x304C0300
+             #x2C34340F #x07C00340 #xB06C0300 #x2C343417 #x09C00341 #x308C0301 #x00000003 #x18C00000 #x318C0300)
+  (setq *pause-at* #xD02)
+  (run-words "pause-resume" (#xFFFFFFFF 1 5 7)
+             #x00000003 #x1D080000 #x31C00300 #x00000003 #x1D180000 #x31C10300 #x00000000 #x62284000 #x02020300
+             #x00000000 #x4338C000 #x06230B00 #x00000000 #x2048C000 #x04340B00 #x2C343407 #x05C00340 #x304C0300
+             #x2C34340F #x07C00340 #xB06C0300 #x2C343417 #x09C00341 #x308C0301 #x00000003 #x18C00000 #x318C0300)
+  (host-write-string "paused ")
+  (host-write-dec (mme2-paused *cpu*))
+  (host-write-string " running ")
+  (host-write-dec (mme2-running *cpu*))
+  (host-newline)
+  (mme2-resume *cpu*)
+  (host-write-string "resumed ")
+  (host-write-dec (mme2-paused *cpu*))
+  (host-write-string " running ")
+  (host-write-dec (mme2-running *cpu*))
+  (host-newline)
   (setq *spin* 1)
   (mme2-start *cpu* 0)
   (mme2-run *cpu*)

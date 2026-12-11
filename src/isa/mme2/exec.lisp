@@ -36,8 +36,8 @@
   (dotimes (i 24) (setf (aref (mme2-r cpu) i) 0))
   (setf (mme2-carry cpu) 0 (mme2-load0 cpu) 0 (mme2-load1 cpu) 0 (mme2-res0 cpu) 0 (mme2-res1 cpu) 0
         (mme2-method cpu) 0 (mme2-incr cpu) 0 (mme2-base cpu) base (mme2-ip cpu) 0 (mme2-next cpu) 0
-        (mme2-ending cpu) 0 (mme2-took cpu) 0 (mme2-running cpu) 1 (mme2-loop-count cpu) 0 (mme2-loop-start cpu) 0
-        (mme2-loop-end cpu) 0)
+        (mme2-ending cpu) 0 (mme2-took cpu) 0 (mme2-running cpu) 1 (mme2-paused cpu) 0 (mme2-loop-count cpu) 0
+        (mme2-loop-start cpu) 0 (mme2-loop-end cpu) 0)
   (setq *mme2-steps* 0)
   nil)
 
@@ -50,11 +50,17 @@
     (step-end))
   nil)
 
+(defun mme2-pause (cpu)
+  "pause a running macro after the current step (UNVERIFIED)"
+  (declare (type mme2 cpu))
+  (setf (mme2-paused cpu) 1)
+  nil)
+
 (defun mme2-run (cpu)
-  "the macro runs until it ends, or is cut off past +MME2-STEPS+ instructions"
+  "the macro runs until it ends, pauses, or is cut off past +MME2-STEPS+ instructions"
   (declare (type mme2 cpu))
   (loop
-    (when (= (mme2-running cpu) 0) (return))
+    (when (or (= (mme2-running cpu) 0) (/= (mme2-paused cpu) 0)) (return))
     (setq *mme2-steps* (+ *mme2-steps* 1))
     (when (> *mme2-steps* +mme2-steps+)
       (setf (mme2-running cpu) 0)
@@ -64,6 +70,12 @@
       (return))
     (mme2-step cpu))
   nil)
+
+(defun mme2-resume (cpu)
+  "resume a paused macro from its saved state (UNVERIFIED)"
+  (declare (type mme2 cpu))
+  (setf (mme2-paused cpu) 0)
+  (mme2-run cpu))
 
 (defun mme2-counts-reset ()
   "the unit's counts as at power on"

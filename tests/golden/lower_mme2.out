@@ -15,6 +15,22 @@ loop-5
 send 0D00 00000005
 send 0D01 00000019
 send 0D02 00000001
+carry
+send 0D00 00000000
+send 0D01 0000000D
+send 0D02 FFFFFFFE
+send 0D03 00000001
+send 0D04 00000002
+send 0D05 FFFFFFFE
+pause-resume
+send 0D00 00000000
+send 0D01 0000000D
+send 0D02 FFFFFFFE
+send 0D03 00000001
+paused 1 running 1
+send 0D04 00000002
+send 0D05 FFFFFFFE
+resumed 0 running 0
 mme2: a macro ran 5000000 instructions and is cut off
 cut 1 steps 5000001 running 0
 cut 2 steps 5000001 running 0

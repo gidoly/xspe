@@ -64,7 +64,8 @@
 ;;;;     past ZERO (25 to 31) writes nothing; an output source with no
 ;;;;     meaning (RESERVED, 11 to 15) does nothing. Each is counted
 ;;;;     (*MME2-ILLEGAL*) and said once
-;;;;   * the predicate's register IMM or IMMPAIR reads ALU 0's immediate
+;;;;   * the predicate's register IMM or IMMPAIR reads ALU 0's or ALU 1's immediate
+;;;;     (slot 0 operand decoding)
 ;;;;   * MERGE with a destination bit from 32 up leaves the first source
 ;;;;   * a LOOP inside a loop starts the new loop (Mesa allows none)
 ;;;;   * EXTENDED with other values does nothing (counted, *MME2-EXTENDED*)
@@ -157,13 +158,22 @@
          (op (intern (concatenate 'string p "OP")))
          (imm (if (= slot 0) 'imm0 'imm1))
          (ops
-           `((add (let ((s (+ x y))) (set-reg carry (ash s -32)) (wrap 32 s)))
-             (addc (wrap 32 (+ x y (reg carry))))
+           `((add (let ((s (+ (the (unsigned-byte 33) x) y)))
+                    (declare (type (unsigned-byte 33) s))
+                    (set-reg carry (ash s -32))
+                    (wrap 32 s)))
+             (addc (wrap 32 (+ (the (unsigned-byte 34) x) y (reg carry))))
              (sub (progn (set-reg carry (if (< x y) 1 0)) (wrap 32 (- x y))))
              (subb (wrap 32 (- x y (reg carry))))
-             (mul (let ((p (wrap 64 (* (sext 32 x) (sext 32 y))))) (set-reg carry (ash p -32)) (wrap 32 p)))
+             (mul (let ((p (wrap 64 (* (sext 32 x) (sext 32 y)))))
+                    (declare (type (unsigned-byte 64) p))
+                    (set-reg carry (ash p -32))
+                    (wrap 32 p)))
              (mulh (reg carry))
-             (mulu (let ((p (* x y))) (set-reg carry (ash p -32)) (wrap 32 p)))
+             (mulu (let ((p (* (the (unsigned-byte 64) x) y)))
+                     (declare (type (unsigned-byte 64) p))
+                     (set-reg carry (ash p -32))
+                     (wrap 32 p)))
              (extended (progn (if (and (= x #x1000) (= y 1))
                                   (mme2-barrier)
                                   (progn (setq *mme2-extended* (+ *mme2-extended* 1))
@@ -183,8 +193,8 @@
                       (declare (type (unsigned-byte 6) dpos) (type (unsigned-byte 5) size spos))
                       (if (>= dpos 32)
                           x
-                          (wrap 32 (logior (logand x (wrap 32 (lognot (ash (ones size) dpos))))
-                                           (ash (logand (ash y (- spos)) (ones size)) dpos))))))
+                          (wrap 32 (logior (logand x (wrap 32 (lognot (wrap 32 (ash (ones size) dpos)))))
+                                           (wrap 32 (ash (logand (ash y (- spos)) (ones size)) dpos)))))))
              (slt (mme2-set (< (sext 32 x) (sext 32 y))))
              (sltu (mme2-set (< x y)))
              (sle (mme2-set (<= (sext 32 x) (sext 32 y))))
@@ -272,7 +282,7 @@
     (setf (mme2-load1 cpu) (mme2-param)))
   (let ((runs (if (= pred-mode (mme2-code pred uuuu))
                   15
-                  ;; a predicate register IMM or IMMPAIR reads ALU 0's immediate (the header)
+                  ;; a predicate register IMM/IMMPAIR reads via slot 0 (imm0/imm1)
                   (mme2-runs pred-mode (mme2-src 0 pred)))))
     (declare (type (unsigned-byte 4) runs))
     (let ((run0 (= (bit-at runs 0) 1))

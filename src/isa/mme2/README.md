@@ -19,7 +19,7 @@ through seven hooks.
 | `gen/enc.lisp` | made by `tools/mme2gen` from Mesa's `mme_tu104.h` and `mme_tu104.c` ([MESAMME]) and committed: the 96 bits' fields, the three words' order in memory, the codes of the predicate modes, the registers, the ALU operations and the output sources, the data RAM's size |
 | `state.lisp` | `defisa mme2` (96-bit instructions): R0 to R23, the carry, the two loads and the two ALU results, the method and its increment, the instruction pointer, the loop, the end; the hooks `mme2-fetch`, `mme2-param`, `mme2-send`, `mme2-state`, `mme2-dread`, `mme2-dwrite` and `mme2-barrier` |
 | `insn.lisp` | the one instruction (`bundle`): the loads, the predicate, ALU 0 and ALU 1 (32 operations), output 0 and output 1, the end and the loop. Its header gives each rule and the HYPOTHESIS list |
-| `exec.lisp` | the executor and the decoder, `mme2-insn-at` (three words of the code), `mme2-start`, `mme2-step`, `mme2-run` with a cut at `+mme2-steps+` |
+| `exec.lisp` | the executor and the decoder, `mme2-insn-at` (three words of the code), `mme2-start`, `mme2-step`, `mme2-run` with a cut at `+mme2-steps+`, `mme2-pause` and `mme2-resume` (`UNVERIFIED`) |
 
 ## The machine
 
