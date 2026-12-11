@@ -40,7 +40,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/ldr.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ssl.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sysmisc.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sysbatch_g.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/sysbatch_g.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sysbatch_h.lisp)
 # the declarations of the commands with no body yet (stubs/README.md)
 include(${CMAKE_CURRENT_LIST_DIR}/stubs/files.cmake)
 list(APPEND XSPE_LISP

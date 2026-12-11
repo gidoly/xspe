@@ -35,6 +35,7 @@
   (misc-extra-reset)
   (sysmisc-reset)
   (sysbatch-g-reset)
+  (sysbatch-h-reset)
   nil)
 
 (defun services-timers (now)

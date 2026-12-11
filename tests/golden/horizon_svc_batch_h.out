@@ -1,0 +1,189 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+
+---- Batch H: sm: named services ----
+sm RegisterClient: 0
+ok: sm RegisterClient
+sm GetServiceHandle aoc:u: 0
+sm GetServiceHandle lbl: 0
+sm GetServiceHandle nsd:u: 0
+sm GetServiceHandle irs: 0
+sm GetServiceHandle notif:s: 0
+sm GetServiceHandle pm:bm: 0
+sm GetServiceHandle pm:dmnt: 0
+sm GetServiceHandle pm:shell: 0
+sm GetServiceHandle bsdcfg: 0
+sm GetServiceHandle sfdnsres: 0
+sm GetServiceHandle bsd:u: 0
+sm GetServiceHandle lr: 0
+sm GetServiceHandle mii:u: 0
+sm GetServiceHandle nfc:sys: 0
+sm GetServiceHandle nfc:mf:u: 0
+sm GetServiceHandle ldn:s: 0
+sm GetServiceHandle nifm:u: 0
+sm GetServiceHandle ssl:s: 0
+sm GetServiceHandle spbg:sp: 0
+sm GetServiceHandle eth:nd: 0
+sm GetServiceHandle bsd:nu: 0
+sm GetServiceHandle hshl:sys: 0
+sm GetServiceHandle hshl:set: 0
+sm GetServiceHandle pcie:log: 0
+aoc SetupHostAddOnContent: 0
+ok: aoc SetupHostAddOnContent
+aoc GetRegAocPath: 0
+ok: aoc GetRegisteredAddOnContentPath
+aoc UpdateCachedList: 0
+ok: aoc UpdateCachedList
+lbl EnableDimming: 0
+lbl SetAmbientLightSensorValue: 0
+lbl GetALS: 0 42C80000 00000000
+ok: lbl GetAmbientLightSensorValue
+lbl SetCurrentBrightnessSettingForVrMode: 0
+lbl GetVrBright: 0 3F400000
+ok: lbl GetCurrentBrightnessSettingForVrMode
+lbl EnableVrMode: 0
+lbl IsVrModeEnabled: 0 00000001
+ok: lbl IsVrModeEnabled
+lbl IsALSAvail: 0 00000001
+ok: lbl IsAmbientLightSensorAvailable
+lbl IsAutoSupported: 0 00000001
+ok: lbl IsAutoBrightnessControlSupported
+nsd SetChangeEnvDisabled: 0
+nsd IsChangeEnvDisabled: 0 00000001
+ok: nsd IsChangeEnvDisabled
+nsd GetSettingUrl: 0
+ok: nsd GetSettingUrl
+nsd GetDeviceId: 0 00000000 00000000 00000000 00000000
+ok: nsd GetDeviceId
+irs ActivateIrsensor: 0
+ok: irs ActivateIrsensor
+irs RunMomentProcessor: 0
+ok: irs RunMomentProcessor
+irs StopImageProcessor: 0
+ok: irs StopImageProcessor
+notifs RegAlarm: 0 00000001
+ok: notifs RegisterAlarmSetting
+notifs SetPresSetting: 0
+notifs GetPresSetting: 0 11223344 00000000 00000000 00000000
+ok: notifs GetPresSetting
+notifs IsDeletable: 0 00000001
+ok: notifs IsAlarmSettingDeletable
+pm:bm SetMaintenanceBoot: 0
+ok: pm:bm SetMaintenanceBoot
+pm:shell LaunchProgram: 0 00000002 00000000
+ok: pm:shell LaunchProgram
+pm:shell GetAppPid: 0 00000002 00000000
+ok: pm:shell GetAppPidForShell
+pm:dmnt GetProcessId: 0 00000002 00000000
+ok: pm:dmnt GetProcessId
+pm:shell GetBootFinishedEventHandle: 0 handles D0019
+ok: pm:shell boot event handle
+bsdcfg SetIfDown: 0
+ok: bsdcfg SetIfDown
+bsdcfg DhcpRenew: 0 00000000
+ok: bsdcfg DhcpRenew
+dns SetDnsPrivate: 0
+ok: sfdnsres SetDnsAddressesPrivateRequest
+bsd:u SetThreadCoreMask: 0
+bsd:u GetThreadCoreMask: 0 0000000F 00000000
+ok: bsd:u GetThreadCoreMask
+lr SetEnabled: 0
+ok: lr SetEnabled
+lr OpenLocationResolver: 0 handles D8019
+lr ResolveProgramPath: 0
+ok: lr ResolveProgramPath
+mii:u GetDatabaseService: 0 handles E0019
+mii IsBrokenDb: 0 00000000
+ok: mii IsBrokenDatabaseWithClearFlag
+nfc:sys CreateSystemInterface: 0 handles E8019
+nfc:sys Initialize: 0
+nfc:sys GetState: 0 00000001
+ok: nfc:sys GetState
+nfc:sys SetNfcEnabled: 0
+nfc:sys IsNfcEnabled: 0 00000001
+ok: nfc:sys IsNfcEnabled
+nfc:mf:u CreateUserInterface: 0 handles F0019
+nfc:mf:u Initialize: 0
+nfc:mf:u GetState: 0 00000001
+ok: nfc:mf:u GetState
+ldn:s CreateSystemLocalCommunicationService: 0 handles F8019
+ldn:s Initialize_2: 0
+ldn:s OpenAccessPoint: 0
+ldn:s GetState_2: 0 00000002
+ok: ldn:s GetState_2
+nifm:u CreateGeneralService: 0 handles 100019
+nifm SetAcceptableNetworkTypeFlag: 0
+nifm GetNetFlag: 0 00000003
+ok: nifm GetAcceptableNetworkTypeFlag
+nifm CreateRequest: 0 handles 10801A
+nifm IRequest SetPriority: 0
+ok: nifm IRequest SetPriority
+ssl:s CreateContextForSystem: 0 handles 110019
+ssl:s SetOption: 0
+ssl:s GetOption: 0 00000000
+ok: ssl:s GetOption
+ssl:s SetThreadCoreMask: 0
+ssl:s GetThreadCoreMask: 0 00000005 00000000
+ok: ssl:s GetThreadCoreMask
+spbg:sp OpenBgAgentController: 0 handles 118019
+sprofile ReqDownload: 0
+ok: sprofile RequestDefaultProfileDownload
+eth:nd CreateDriverService: 0 handles 120019
+anif GetDriverInfo: 0 00000000 00000000
+ok: anif GetDriverInfo
+anif OpenNetworkInterface: 0 handles 12801A
+anif SetMtu: 0
+ok: anif SetMtu
+anif GetRxQueue: 0 00000000 handles 13001B 13801C 14001D
+ok: anif GetRxQueue
+bsd:nu CreateUserService: 0 handles 148019
+anif Assign: 0 handles 15001A
+ok: anif Assign
+hshl:set OpenChargeSession: 0 handles 158019
+hshl SetBatteryPct: 0
+ok: hshl SetBatteryPercentage
+hshl GetBatteryPct: 0 00000057
+ok: hshl:sys GetBatteryPercentage
+hshl:set SetClockRate: 0
+hshl GetClockRate: 0 000F9060 00000000
+ok: hshl:sys GetClockRate
+pcie:log GetLoggedState: 0 00000000
+ok: pcie:log GetLoggedState
+
+---- Batch H: Direct interface checks ----
+imgdb Init: 0 00000001
+ok: mii IImageDatabaseService Initialize
+imgdb IsEmpty: 0 00000001
+ok: mii IImageDatabaseService IsEmpty
+nfc:am CreateAmInterface: 0 handles 198008
+nfc IAm Init: 0
+ok: nfc IAm Initialize
+ns OpenSystemUpdateControl: 0 handles 1A0008
+ns HasDownloaded: 0 00000000
+ok: ns HasDownloaded
+ns ReqCheck: 0 handles 1A8009 1B000A
+ok: ns RequestCheckLatestUpdate
+pcie RegDriver: 0 handles 1B8008 1C0009
+ok: pcie RegisterClassDriver
+powctl OpenSession_3: 0 handles 1C8008
+powctl SetChargeVolt: 0
+powctl GetChargeVolt: 0 000010FE
+ok: powctl GetChargeVolt
+powctl GetVbat: 0 00001004
+ok: powctl GetBatteryVoltageInMilliVolt
+sf ConvDomain: 0 00000001
+ok: sf IHipcManager ConvertCurrentObjectToDomain
+sf QueryPtrBuf: 0 00001000
+ok: sf IHipcManager QueryPointerBufferSize
+sf CloneCurrentObject: 0 handles 1D0008
+ok: sf CloneCurrentObject handle
+sprofile OpenProfileReader: 0 handles 1D8008
+sprofile OpenProfileUpdateObserver: 0 handles 1E0009
+sprof GetU64: 0 00000000 00000000
+ok: sprofile IProfileReader GetUnsigned64
+sprofile GetEvent: 0 handles 1E800A
+ok: sprofile GetEvent handle
+sm DetachClient: 0
+ok: sm DetachClient
+ok: no todo and no unexpected unknown
+requests with no body here: 0, to undeclared commands: 0
+[exit 0]

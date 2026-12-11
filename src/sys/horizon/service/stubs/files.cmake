@@ -6,8 +6,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/account.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ahid.lisp
     ${CMAKE_CURRENT_LIST_DIR}/am.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/anif.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/aocsrv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/apm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audio.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audioctr.lisp
@@ -15,7 +13,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/bgtc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bluetoot.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bpc.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/bsdsocke.lisp
     ${CMAKE_CURRENT_LIST_DIR}/btm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/capsrv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/clkrst.lisp
@@ -26,52 +23,30 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/gpio.lisp
     ${CMAKE_CURRENT_LIST_DIR}/grcsrv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hid.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/hshl.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/idle.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/ins.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/irsensor.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/jitsrv.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/lbl.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/ldn.lisp
     ${CMAKE_CURRENT_LIST_DIR}/lm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/lp2p.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/lr.lisp
     ${CMAKE_CURRENT_LIST_DIR}/migratio.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/mii.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ncm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ndd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ndrm.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/nfc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nfp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ngc.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/nifm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nim.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/notifica.lisp
     ${CMAKE_CURRENT_LIST_DIR}/npns.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/ns.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/nsd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvdrv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/olsc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/omm.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/pcie.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pctl.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pdm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pl.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/pm.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/powctl.lisp
     ${CMAKE_CURRENT_LIST_DIR}/prepo.lisp
     ${CMAKE_CURRENT_LIST_DIR}/psm.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/ro.lisp
     ${CMAKE_CURRENT_LIST_DIR}/settings.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sf.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/socket.lisp
     ${CMAKE_CURRENT_LIST_DIR}/spl.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sprofile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/srepo.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/ssl.lisp
     ${CMAKE_CURRENT_LIST_DIR}/timesrv.lisp
     ${CMAKE_CURRENT_LIST_DIR}/tma.lisp
     ${CMAKE_CURRENT_LIST_DIR}/usb.lisp
