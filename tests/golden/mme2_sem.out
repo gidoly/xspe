@@ -171,4 +171,5 @@ mme2: EXTENDED 0x00000077 0x00000077 is not the barrier and does nothing
 ok past the data RAM, EXTENDED: (((3328 0)) 2 1)
 ok a loop in a loop: ((3328 274))
 ok a parameter past the last: (((3328 4) (3329 0)) 1)
+ok branch end-next: ((3328 2) (3328 1) (3328 0) (3329 3329))
 [exit 0]

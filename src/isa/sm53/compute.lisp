@@ -46,10 +46,12 @@
 ;;;;   take one from or add one to its DEPENDENCE_COUNTER (word 4, bits 14 to 29)
 ;;;;   in memory. A decrement of 0 and an increment of the largest value are
 ;;;;   refused (counted, said once) and the counter stays: what the hardware
-;;;;   does there is not known (HYPOTHESIS). A QMD's counter does not hold
-;;;;   its launch back, and no QMD acts on its dependents (DEPENDENT_QMD0 and
-;;;;   1) when it ends: the launch runs nothing yet. The other actions are
-;;;;   counted and named once (*MX-PCAS-UNRUN*).
+;;;;   does there is not known (HYPOTHESIS). A QMD scheduled with a non-zero
+;;;;   DEPENDENCE_COUNTER waits until DECREMENT_DEPENDENCE drops it to 0, then
+;;;;   launches and runs its enabled semaphore releases (RELEASE0 to 2) and
+;;;;   dependent QMD actions (DEPENDENT_QMD0 and 1 on DEPENDENT_QMD0_POINTER).
+;;;;   The launch still runs no shader code yet. The other actions are counted
+;;;;   and named once (*MX-PCAS-UNRUN*).
 ;;;; * The inline-to-memory class (0xA140): its 0x80 registers and the
 ;;;;   upload block.
 ;;;; * The 2D engine (0x902D): its 0x400 registers. The blit that
@@ -68,15 +70,21 @@
 
 ;;; ---- the launch ---------------------------------------------------------------------------------------------------
 
+(defconstant +mx-qmd-waits+ 256)
 (declaim (type (simple-array (unsigned-byte 32) (64)) *mx-qmd*)
          (type (simple-array (unsigned-byte 32) (3)) *mx-launch-grid* *mx-launch-block*)
          (type (simple-array (unsigned-byte 64) (8)) *mx-launch-cb-addr*)
          (type (simple-array (unsigned-byte 32) (8)) *mx-launch-cb-size*)
+         (type (simple-array (unsigned-byte 32) (256)) *mx-qmd-wait-ch*)
+         (type (simple-array (unsigned-byte 64) (256)) *mx-qmd-wait-at*)
          (type (unsigned-byte 64) *mx-launch-code* *mx-launch-tex-pool* *mx-launch-smp-pool* *mx-launches*
                *mx-launch-unscheduled*)
          (type (unsigned-byte 32) *mx-launch-shared* *mx-launch-cb-on* *mx-launch-tex-max* *mx-launch-smp-max*
-               *mx-launch-smp-mode* *mx-launch-tex-bank*))
+               *mx-launch-smp-mode* *mx-launch-tex-bank* *mx-qmd-wait-n*))
 (defparameter *mx-qmd* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)) ; QMD 1.7, 3.0: 256 bytes
+(defparameter *mx-qmd-wait-n* 0)
+(defparameter *mx-qmd-wait-ch* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-qmd-wait-at* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-launch-code* 0)       ; the program's GPU address
 (defparameter *mx-launch-grid* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))  ; blocks
 (defparameter *mx-launch-block* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0)) ; threads
@@ -93,11 +101,96 @@
 (defparameter *mx-launches* 0)          ; launches given
 (defparameter *mx-launch-unscheduled* 0) ; SEND_SIGNALING_PCAS_B writes without SCHEDULE
 
-(defun mx-launch (ch)
-  "the launch of the QMD that channel CH's SEND_PCAS_A names: the launch record, then the event"
+(defun mx-qmd-wait-find (at)
+  "index of pending QMD at GPU address AT, or +MX-QMD-WAITS+ when absent"
+  (declare (type (unsigned-byte 64) at))
+  (let ((i 0))
+    (declare (type (unsigned-byte 32) i))
+    (loop
+      (when (>= i *mx-qmd-wait-n*) (return +mx-qmd-waits+))
+      (when (= (aref *mx-qmd-wait-at* i) at) (return i))
+      (setq i (+ i 1)))))
+
+(defun mx-qmd-wait-drop (idx)
+  "remove entry IDX from the pending QMD table, preserving FIFO order"
+  (declare (type (unsigned-byte 32) idx))
+  (let ((n (- *mx-qmd-wait-n* 1)))
+    (declare (type (unsigned-byte 32) n))
+    (dotimes (k (- n idx))
+      (let ((i (+ idx k)))
+        (declare (type (unsigned-byte 32) i))
+        (setf (aref *mx-qmd-wait-ch* i) (aref *mx-qmd-wait-ch* (+ i 1))
+              (aref *mx-qmd-wait-at* i) (aref *mx-qmd-wait-at* (+ i 1)))))
+    (setq *mx-qmd-wait-n* n))
+  nil)
+
+(defun mx-qmd-wait-add (ch at)
+  "record channel CH's QMD at GPU address AT as waiting on its dependence counter"
+  (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) at))
+  (when (and (= (mx-qmd-wait-find at) +mx-qmd-waits+) (< *mx-qmd-wait-n* +mx-qmd-waits+))
+    (setf (aref *mx-qmd-wait-ch* *mx-qmd-wait-n*) ch
+          (aref *mx-qmd-wait-at* *mx-qmd-wait-n*) at)
+    (setq *mx-qmd-wait-n* (+ *mx-qmd-wait-n* 1)))
+  nil)
+
+(defun mx-launch-channel-reset (ch)
+  "drop any pending QMDs belonging to channel CH (mx-channel-reset)"
   (declare (type (unsigned-byte 32) ch))
-  (let ((at (ash (mxf :compute send-pcas-a qmd-address-shifted8 (reg-comp ch send-pcas-a)) 8)) (q *mx-qmd*))
-    (declare (type (unsigned-byte 64) at))
+  (let ((i 0))
+    (declare (type (unsigned-byte 32) i))
+    (loop
+      (when (>= i *mx-qmd-wait-n*) (return))
+      (if (= (aref *mx-qmd-wait-ch* i) ch)
+          (mx-qmd-wait-drop i)
+          (setq i (+ i 1)))))
+  nil)
+
+(declaim (notinline mx-qmd-schedule mx-qmd-dep-at))
+
+(mx-model-case
+ (:ga10f
+  (defun mx-qmd-complete (ch q)
+    "run QMD Q's enabled semaphore releases (RELEASE0 to 2) and dependent QMD actions (DEPENDENT_QMD0 and 1)"
+    (declare (type (unsigned-byte 32) ch) (type (simple-array (unsigned-byte 32) (64)) q))
+    (macrolet ((rel (k)
+                 (flet ((sym (s) (intern (format nil "RELEASE~D-~A" k s) :isa.sm53)))
+                   `(when (= (mxq q ,(sym "ENABLE")) 1)
+                      (let* ((a (logior (ash (logand (mxq q ,(sym "ADDRESS-UPPER")) #xFF) 32)
+                                        (mxq q ,(sym "ADDRESS-LOWER"))))
+                             (lo (mxq q ,(sym "PAYLOAD-LOWER")))
+                             (hi (if (= (mxq q ,(sym "PAYLOAD64B")) 1) (mxq q ,(sym "PAYLOAD-UPPER")) 0))
+                             (sz (mxq q ,(sym "STRUCTURE-SIZE")))
+                             (val (if (= (mxq q ,(sym "REDUCTION-ENABLE")) 1)
+                                      (mx-sem-reduce a lo (mxq q ,(sym "REDUCTION-OP"))
+                                                     (= (mxq q ,(sym "REDUCTION-FORMAT"))
+                                                        (mxqv ,(sym "REDUCTION-FORMAT") signed)))
+                                      lo)))
+                        (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) lo hi sz val))
+                        (mx-sem-write a val hi sz))))))
+      (rel 0) (rel 1) (rel 2))
+    ;; Save dependent fields before actions re-enter *mx-qmd*.
+    (let ((dep-at (ash (mxq q dependent-qmd0-pointer) 8))
+          (en0 (mxq q dependent-qmd0-enable))
+          (act0 (mxq q dependent-qmd0-action))
+          (en1 (mxq q dependent-qmd1-enable))
+          (act1 (mxq q dependent-qmd1-action)))
+      (declare (type (unsigned-byte 64) dep-at) (type (unsigned-byte 32) en0 act0 en1 act1))
+      (flet ((run-dep (en act)
+               (declare (type (unsigned-byte 32) en act))
+               (when (= en 1)
+                 (cond ((or (= act (mxqv dependent-qmd0-action qmd-schedule))
+                            (= act (mxqv dependent-qmd0-action qmd-invalidate-copy-schedule)))
+                        (mx-qmd-schedule ch dep-at))
+                       ((= act (mxqv dependent-qmd0-action qmd-decrement-dependence))
+                        (mx-qmd-dep-at ch dep-at 0))))))
+        (run-dep en0 act0)
+        (run-dep en1 act1)))
+    nil)))
+
+(defun mx-launch-at (ch at)
+  "launch the QMD at GPU address AT on channel CH: record, event, and on GA10F completion actions"
+  (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) at))
+  (let ((q *mx-qmd*))
     (dotimes (k 64) (setf (aref q k) (mx-read32 (+ at (* 4 k)))))
     (setq *mx-launch-code* (mx-model-case
                             (:ga10f (mx-addr (mxq q program-address-upper) (mxq q program-address-lower)))
@@ -130,12 +223,34 @@
                                                                   (t (mxq q constant-buffer-size i)))
                                                    0))))
     (setq *mx-launches* (+ *mx-launches* 1))
-    (mx-event ch +mx-event-launch+))
+    (mx-event ch +mx-event-launch+)
+    (mx-model-case (:ga10f (mx-qmd-complete ch q))))
   nil)
+
+(defun mx-qmd-schedule (ch at)
+  "schedule the QMD at AT on channel CH: launch now if ready, else park until dependence-counter hits 0"
+  (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) at))
+  (mx-model-case
+   (:ga10f
+    (let ((dep (mxq-in dependence-counter (mx-read32 (+ at (* 4 (mxq-word dependence-counter)))))))
+      (declare (type (unsigned-byte 32) dep))
+      (if (= dep 0)
+          (let ((idx (mx-qmd-wait-find at)))
+            (declare (type (unsigned-byte 32) idx))
+            (when (< idx +mx-qmd-waits+) (mx-qmd-wait-drop idx))
+            (mx-launch-at ch at))
+          (mx-qmd-wait-add ch at))))
+   (t (mx-launch-at ch at)))
+  nil)
+
+(defun mx-pcas-addr (ch)
+  "40-bit QMD GPU address named by channel CH's SEND_PCAS_A"
+  (declare (type (unsigned-byte 32) ch))
+  (ash (mxf :compute send-pcas-a qmd-address-shifted8 (reg-comp ch send-pcas-a)) 8))
 
 (defmethod-mx :compute send-signaling-pcas-b (ch v i last)
   (if (mx-is :compute send-signaling-pcas-b schedule true v)
-      (mx-launch ch)
+      (mx-qmd-schedule ch (mx-pcas-addr ch))
       (progn (setq *mx-launch-unscheduled* (+ *mx-launch-unscheduled* 1))
              (when (mx-say-once 45)
                (say 0 "maxwell: a SEND_SIGNALING_PCAS_B without SCHEDULE only invalidates: no launch")))))
@@ -148,27 +263,37 @@
 
 (mx-model-case
  (:ga10f
-  (defun mx-qmd-dependence (ch up)
-    "the dependence counter of the QMD at channel CH's SEND_PCAS_A, one up (UP 1) or down (UP 0), in memory"
-    (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 8) up))
-    (let* ((at (+ (ash (mxf :compute send-pcas-a qmd-address-shifted8 (reg-comp ch send-pcas-a)) 8)
-                  (* 4 (mxq-word dependence-counter))))
-           (word (mx-read32 at))
+  (defun mx-qmd-dep-at (ch at up)
+    "change the dependence counter of the QMD at GPU address AT one up (UP 1) or down (UP 0); launch if scheduled and 0"
+    (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) at) (type (unsigned-byte 8) up) (ignorable ch))
+    (let* ((waddr (+ at (* 4 (mxq-word dependence-counter))))
+           (word (mx-read32 waddr))
            (n (mxq-in dependence-counter word)))
-      (declare (type (unsigned-byte 64) at) (type (unsigned-byte 32) word n))
+      (declare (type (unsigned-byte 64) waddr) (type (unsigned-byte 32) word n))
       (if (if (= up 1) (= n (mxq-max dependence-counter)) (= n 0))
           (progn (setq *mx-dep-refused* (+ *mx-dep-refused* 1))
                  (when (mx-say-once 18)
                    (say 0 "maxwell: a QMD's dependence counter would go past its field: it stays")))
-          (mx-write32 at (mxq-with dependence-counter (if (= up 1) (+ n 1) (- n 1)) word))))
+          (let ((next (if (= up 1) (+ n 1) (- n 1))))
+            (declare (type (unsigned-byte 32) next))
+            (mx-write32 waddr (mxq-with dependence-counter next word))
+            (when (and (= up 0) (= next 0))
+              (let ((idx (mx-qmd-wait-find at)))
+                (declare (type (unsigned-byte 32) idx))
+                (when (< idx +mx-qmd-waits+)
+                  (let ((wch (aref *mx-qmd-wait-ch* idx)))
+                    (declare (type (unsigned-byte 32) wch))
+                    (mx-qmd-wait-drop idx)
+                    (mx-launch-at wch at))))))))
     nil)
 
   (defmethod-mx :compute send-signaling-pcas2-b (ch v i last)
     (mx-value-case :compute send-signaling-pcas2-b pcas-action (mxf :compute send-signaling-pcas2-b pcas-action v)
       ((nop) nil)
-      ((schedule invalidate-copy-schedule prefetch-schedule invalidate-prefetch-copy-schedule) (mx-launch ch))
-      ((decrement-dependence) (mx-qmd-dependence ch 0))
-      ((increment-dependence) (mx-qmd-dependence ch 1))
+      ((schedule invalidate-copy-schedule prefetch-schedule invalidate-prefetch-copy-schedule)
+       (mx-qmd-schedule ch (mx-pcas-addr ch)))
+      ((decrement-dependence) (mx-qmd-dep-at ch (mx-pcas-addr ch) 0))
+      ((increment-dependence) (mx-qmd-dep-at ch (mx-pcas-addr ch) 1))
       (otherwise
        (setq *mx-pcas-unrun* (+ *mx-pcas-unrun* 1))
        (when (mx-say-once 19)
@@ -177,7 +302,7 @@
 
 (defun mx-launch-reset ()
   "the launches' counts as at power on (maxwell-reset)"
-  (setq *mx-launches* 0 *mx-launch-unscheduled* 0 *mx-pcas-unrun* 0 *mx-dep-refused* 0)
+  (setq *mx-launches* 0 *mx-launch-unscheduled* 0 *mx-pcas-unrun* 0 *mx-dep-refused* 0 *mx-qmd-wait-n* 0)
   nil)
 
 (defmethod-mx :i2m launch-dma (ch v i last)

@@ -74,14 +74,15 @@
     (46 #x60000) (47 #x010000FF) (48 #x80001200) (49 1)))
 ;;; the registers: SET_TEX_HEADER_POOL_A to _C (#x55D to #x55F) #x7_0000, 1023; SET_TEX_SAMPLER_POOL_A to _C (#x557
 ;;; to #x559) #x7_1000, 511; SET_BINDLESS_TEXTURE (#x982) 3; SEND_PCAS_A (#xAD) #x300 (#x30000 >> 8);
-;;; SEND_SIGNALING_PCAS2_B (#xB0) 2: SCHEDULE
+;;; SEND_SIGNALING_PCAS2_B (#xB0) 2: SCHEDULE (held while DEPENDENCE_COUNTER is 2; fires when decremented to 0)
 (defparameter *regs*
   '((#x55D 0) (#x55E #x70000) (#x55F 1023) (#x557 0) (#x558 #x71000) (#x559 511) (#x982 3) (#xAD #x300) (#xB0 2)))
 (dolist (p *qmd*) (gput (+ +qmd+ (* 4 (first p))) (second p)))
 (dolist (p *regs*) (w (h 1 1 (first p) 1) (second p)))
 (run)
 
-;;; the dependence counter: down twice to 0, down again (refused, said once), up; at its largest, up (refused)
+;;; the dependence counter: down twice to 0 (second decrement launches the parked QMD), down again (refused, said once),
+;;; up; at its largest, up (refused)
 (defun dep () (ldb (byte 16 14) (gget (+ +qmd+ 16))))
 (defun pcas2 (action) (w (h 1 1 #xB0 1) action) (run) (dep))
 (format t "kit:~%")
@@ -89,9 +90,11 @@
 (gput (+ +qmd+ 16) (logior #x3 (ash #xFFFF 14) (ash 1 30)))
 (format t "at its largest: up ~D, the word's other bits ~X; down ~D~%" (pcas2 #xC)
         (logand (gget (+ +qmd+ 16)) (lognot (ash #xFFFF 14))) (pcas2 7))
+;;; clear dependence-counter to 0 so immediate-launch actions below fire on SCHEDULE;
 ;;; NOP (0): does nothing; INVALIDATE_COPY_SCHEDULE (3), PREFETCH_SCHEDULE (9) and
 ;;; INVALIDATE_PREFETCH_COPY_SCHEDULE (0xA) launch; INVALIDATE (1): not described, counted;
 ;;; SEND_SIGNALING_PCAS_B (#xAF) 2: SCHEDULE launches too
+(gput (+ +qmd+ 16) 0)
 (pcas2 0)
 (pcas2 3)
 (pcas2 9)
@@ -101,3 +104,49 @@
 (run)
 (format t "launches ~D, refused ~D, actions not described ~D, unrun ~D~%" *mx-launches* *mx-dep-refused*
         *mx-pcas-unrun* *mx-unrun*)
+
+;;; QMD completion: RELEASE0 (one-word), RELEASE1 (two-words 64-bit with red-add), RELEASE2 (four-words) and
+;;; DEPENDENT_QMD0 (DECREMENT_DEPENDENCE chaining QMD A -> QMD B)
+(defconstant +qmd-a+ #x31000)
+(defconstant +qmd-b+ #x32000)
+(defconstant +rel0+ #x40000)
+(defconstant +rel1+ #x40010)
+(defconstant +rel2+ #x40020)
+(defconstant +relb+ #x40040)
+(gput +rel1+ 10)
+(dolist (p (list (list 4 (ash 2 14))
+                 (list 15 (ash +qmd-b+ -8))
+                 (list 16 9)                                  ; dependent-qmd0 enable=1, action=4 (decrement-dependence)
+                 (list 24 +rel0+)
+                 (list 25 (logior (ash 1 30) (ash 1 23)))     ; release0 enable=1, one-word
+                 (list 26 #xCAFEBABE)
+                 (list 28 +rel1+)
+                 ;; release1 enable=1, two-words, payload64b=1, reduction-enable=1, red-add (0), unsigned (0)
+                 (list 29 (logior (ash 2 30) (ash 1 29) (ash 1 26) (ash 1 23)))
+                 (list 30 32)
+                 (list 31 #x12345678)
+                 (list 52 +rel2+)
+                 (list 53 (ash 1 23))                         ; release2 enable=1, four-words
+                 (list 54 #x55667788)
+                 (list 48 #x80002000) (list 49 1)))
+  (gput (+ +qmd-a+ (* 4 (first p))) (second p)))
+(dolist (p (list (list 4 (ash 1 14))
+                 (list 24 +relb+)
+                 (list 25 (logior (ash 1 30) (ash 1 23)))
+                 (list 26 #x99887766)
+                 (list 48 #x80003000) (list 49 1)))
+  (gput (+ +qmd-b+ (* 4 (first p))) (second p)))
+(setq *maxwell-ticks* #x1122334455667788)
+(w (h 1 1 #xAD 1) (ash +qmd-a+ -8) (h 1 1 #xB0 1) 3
+   (h 1 1 #xAD 1) (ash +qmd-b+ -8) (h 1 1 #xB0 1) 3
+   (h 1 1 #xAD 1) (ash +qmd-a+ -8) (h 1 1 #xB0 1) 7)
+(run)
+(format t "chain after 1st dec: rel0 ~X qmd-b-dep ~D launches ~D~%"
+        (gget +rel0+) (ldb (byte 16 14) (gget (+ +qmd-b+ 16))) *mx-launches*)
+;; second decrement drops QMD A 1->0 -> fires QMD A (releases 0..2), decrements QMD B 1->0 -> fires QMD B
+(w (h 1 1 #xAD 1) (ash +qmd-a+ -8) (h 1 1 #xB0 1) 7)
+(run)
+(format t "chain after 2nd dec: rel0 ~X rel1 ~X ~X rel2 ~X ~X ~X ~X relb ~X qmd-b-dep ~D launches ~D~%"
+        (gget +rel0+) (gget +rel1+) (gget (+ +rel1+ 4))
+        (gget +rel2+) (gget (+ +rel2+ 4)) (gget (+ +rel2+ 8)) (gget (+ +rel2+ 12))
+        (gget +relb+) (ldb (byte 16 14) (gget (+ +qmd-b+ 16))) *mx-launches*)

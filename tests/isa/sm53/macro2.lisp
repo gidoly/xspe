@@ -165,3 +165,14 @@
                (mxf :3d set-bindless-texture constant-buffer-slot-select (reg-3d +ch+ set-bindless-texture))
                (- *mx-unrun* unrun))
          '(#x15 #x15 0)))
+
+;; :compute (0xC7C0) uploads macros directly via 0x45..0x48 and calls them via 0xE00 + 2n
+(with-asm
+  (let ((ws7 (isa.mme2::assemble (list (mov2 'r0 'load0 0 'r1 'load1 0) (snd2 #xD04 'r0 #xD05 'r1 1) (nop)))))
+    (w (h 1 1 0 1) #xC7C0)
+    (w (h 1 1 #x45 1) #x120 (h 3 1 #x46 (length ws7)))
+    (wl ws7)
+    (w (h 1 1 #x47 1) 7 (h 1 1 #x48 1) #x120)
+    (w (h 5 1 (+ #xE00 (* 2 7)) 2) #x77 #x88)
+    (run)))
+(check "compute-upload-0x45" (list (mx-rcomp +ch+ #xD04) (mx-rcomp +ch+ #xD05)) '(#x77 #x88))

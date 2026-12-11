@@ -63,20 +63,40 @@
 
 ;;; ---- the methods ------------------------------------------------------------------------------------------------
 
-(defmethod-mx :3d load-mme-instruction-ram-pointer (ch v i last)
-  (setf (aref *mx-mme-upload* ch) (mx-model-case (:ga10f (wrap 32 (* v 3))) (t v))))
-(defmethod-mx :3d load-mme-instruction-ram (ch v i last)
+(defun mx-mme-set-ptr (ch v)
+  "set channel CH's MME code upload word pointer from register value V"
+  (declare (type (unsigned-byte 32) ch v))
+  (setf (aref *mx-mme-upload* ch) (mx-model-case (:ga10f (wrap 32 (* v 3))) (t v)))
+  nil)
+
+(defun mx-mme-load-code (ch v)
+  "write code word V at channel CH's upload pointer and advance it"
+  (declare (type (unsigned-byte 32) ch v))
   (let ((ptr (aref *mx-mme-upload* ch)))
     (declare (type (unsigned-byte 32) ptr))
     (setf (mx-mme-code ch ptr) v
-          (aref *mx-mme-upload* ch) (wrap 32 (+ ptr 1)))))
-(defmethod-mx :3d load-mme-start-address-ram-pointer (ch v i last)
-  (setf (aref *mx-mme-start-ptr* ch) v))
-(defmethod-mx :3d load-mme-start-address-ram (ch v i last)
+          (aref *mx-mme-upload* ch) (wrap 32 (+ ptr 1))))
+  nil)
+
+(defun mx-mme-set-start-ptr (ch v)
+  "set channel CH's MME start-address slot pointer to V"
+  (declare (type (unsigned-byte 32) ch v))
+  (setf (aref *mx-mme-start-ptr* ch) v)
+  nil)
+
+(defun mx-mme-load-start (ch v)
+  "bind the next macro start slot of channel CH to V and advance the slot pointer"
+  (declare (type (unsigned-byte 32) ch v))
   (let ((slot (aref *mx-mme-start-ptr* ch)))
     (declare (type (unsigned-byte 32) slot))
     (setf (mx-mme-start ch slot) (mx-model-case (:ga10f (wrap 32 (* v 3))) (t v))
-          (aref *mx-mme-start-ptr* ch) (wrap 32 (+ slot 1)))))
+          (aref *mx-mme-start-ptr* ch) (wrap 32 (+ slot 1))))
+  nil)
+
+(defmethod-mx :3d load-mme-instruction-ram-pointer (ch v i last) (mx-mme-set-ptr ch v))
+(defmethod-mx :3d load-mme-instruction-ram (ch v i last) (mx-mme-load-code ch v))
+(defmethod-mx :3d load-mme-start-address-ram-pointer (ch v i last) (mx-mme-set-start-ptr ch v))
+(defmethod-mx :3d load-mme-start-address-ram (ch v i last) (mx-mme-load-start ch v))
 (defmethod-mx :3d set-mme-shadow-ram-control (ch v i last)
   (setf (aref *mx-shadow-mode* ch) (mxf :3d set-mme-shadow-ram-control mode v)))
 

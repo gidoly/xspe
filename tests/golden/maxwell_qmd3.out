@@ -1,11 +1,11 @@
 classes 3d C797 compute C7C0 i2m A140 2d 902D dma C7B5 gpfifo C76F
 methods send-pcas-a AD pcas-b AF pcas2-b B0, dependence counter in word 4, at most 65535
+kit:
 launch ch 24 code 180001200 grid 40 3 2 block 64 4 2 shared 8192 cbs 85
 cb 0 100040000 4096
 cb 2 50000 65536
 cb 7 FF00060000 512
 pools tex 70000 smp 71000 max 1023 511 mode 1 bank 3
-kit:
 maxwell: a QMD's dependence counter would go past its field: it stays
 dependence 2: down 1, down 0, down 0, up 1
 at its largest: up 65535, the word's other bits 40000003; down 65534
@@ -31,4 +31,10 @@ cb 2 50000 65536
 cb 7 FF00060000 512
 pools tex 70000 smp 71000 max 1023 511 mode 1 bank 3
 launches 5, refused 2, actions not described 1, unrun 0
+chain after 1st dec: rel0 0 qmd-b-dep 1 launches 5
+launch ch 24 code 180002000 grid 0 0 0 block 0 0 0 shared 0 cbs 0
+pools tex 70000 smp 71000 max 1023 511 mode 0 bank 3
+launch ch 24 code 180003000 grid 0 0 0 block 0 0 0 shared 0 cbs 0
+pools tex 70000 smp 71000 max 1023 511 mode 0 bank 3
+chain after 2nd dec: rel0 CAFEBABE rel1 2A 12345678 rel2 55667788 0 55667788 11223344 relb 99887766 qmd-b-dep 0 launches 7
 [exit 0]

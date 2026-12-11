@@ -287,3 +287,12 @@
        (list (run "past-param" '(4) (list (mov2 'r0 'load0 0 'r1 'load1 0) (snd2 #xD00 'r0 #xD01 'r1 1) (nop)))
              *mme2-past-params*)
        (list (sends #xD00 4 #xD01 0) 1))
+;; end-next on a taken conditional branch does not stop the loop; on fall-through it ends after the next instruction
+(check "branch end-next"
+       (run "branch-end-next" '(3)
+            (list (mov 'r0 'load0 0)
+                  (ins :op0 'sub :d0 'r0 :a0 'r0 :b0 'imm :i0 1 :i1 #xD00 :m1 'imm1 :e1 'alu0)
+                  (ins :op0 'beq :a0 'r0 :b0 'zero :i0 (logand -1 #x1FFF) :end 1)
+                  (ins :i0 #xD01 :m0 'imm0 :e0 'imm0 :end 1)
+                  (ins :i0 #xD02 :m0 'imm0 :e0 'imm0)))
+       (sends #xD00 2 #xD00 1 #xD00 0 #xD01 #xD01))

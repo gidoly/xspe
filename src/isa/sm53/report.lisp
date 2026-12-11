@@ -49,23 +49,27 @@
   (setq *mx-reports* 0 *mx-reports-uncounted* 0)
   nil)
 
+(defun mx-sem-write (a lo hi sz)
+  "write semaphore at A: SZ=1 one word LO; SZ=2 two words LO/HI; SZ=0 four words (LO, HI, *MAXWELL-TICKS*)"
+  (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) lo hi sz))
+  (mx-write32 a lo)
+  (unless (= sz 1)
+    (mx-write32 (+ a 4) hi)
+    (when (= sz 0)
+      (mx-write32 (+ a 8) (ldb (byte 32 0) *maxwell-ticks*))
+      (mx-write32 (+ a 12) (ldb (byte 32 32) *maxwell-ticks*))))
+  nil)
+
 (defun mx-report-write (a payload one)
   "the payload at A: one word when ONE is 1, else the payload as 64 bits and the timestamp"
   (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) payload) (type (unsigned-byte 8) one))
-  (mx-write32 a payload)
-  (when (= one 0)
-    (mx-write32 (+ a 4) 0)
-    (mx-write32 (+ a 8) (ldb (byte 32 0) *maxwell-ticks*))
-    (mx-write32 (+ a 12) (ldb (byte 32 32) *maxwell-ticks*)))
-  nil)
+  (mx-sem-write a payload 0 one))
 
-(defun mx-report-reduce (a payload v)
-  "atomic 32-bit reduction at A with PAYLOAD using SET_REPORT_SEMAPHORE_D's REDUCTION_OP and REDUCTION_FORMAT"
-  (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) payload v))
-  (let ((old (mx-read32 a))
-        (op (mxf :3d set-report-semaphore-d reduction-op v))
-        (signed (mx-is :3d set-report-semaphore-d reduction-format signed-32 v)))
-    (declare (type (unsigned-byte 32) old op))
+(defun mx-sem-reduce (a payload op signed)
+  "atomic 32-bit reduction OP (SIGNED non-nil: signed-32) at A with PAYLOAD"
+  (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) payload op))
+  (let ((old (mx-read32 a)))
+    (declare (type (unsigned-byte 32) old))
     (mx-value-case :3d set-report-semaphore-d reduction-op op
       ((red-add) (wrap 32 (+ old payload)))
       ((red-min) (if signed (if (< (sext 32 old) (sext 32 payload)) old payload) (min old payload)))
@@ -76,6 +80,12 @@
       ((red-or) (logior old payload))
       ((red-xor) (logxor old payload))
       (otherwise payload))))
+
+(defun mx-report-reduce (a payload v)
+  "atomic 32-bit reduction at A with PAYLOAD using SET_REPORT_SEMAPHORE_D's REDUCTION_OP and REDUCTION_FORMAT"
+  (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) payload v))
+  (mx-sem-reduce a payload (mxf :3d set-report-semaphore-d reduction-op v)
+                 (mx-is :3d set-report-semaphore-d reduction-format signed-32 v)))
 
 (defun mx-report-semaphore (ch hi lo payload v)
   "SET_REPORT_SEMAPHORE_D's value V on channel CH: the operation on the address HI:LO with PAYLOAD"

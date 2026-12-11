@@ -36,7 +36,7 @@
   (dotimes (i 24) (setf (aref (mme2-r cpu) i) 0))
   (setf (mme2-carry cpu) 0 (mme2-load0 cpu) 0 (mme2-load1 cpu) 0 (mme2-res0 cpu) 0 (mme2-res1 cpu) 0
         (mme2-method cpu) 0 (mme2-incr cpu) 0 (mme2-base cpu) base (mme2-ip cpu) 0 (mme2-next cpu) 0
-        (mme2-ending cpu) 0 (mme2-running cpu) 1 (mme2-loop-count cpu) 0 (mme2-loop-start cpu) 0
+        (mme2-ending cpu) 0 (mme2-took cpu) 0 (mme2-running cpu) 1 (mme2-loop-count cpu) 0 (mme2-loop-start cpu) 0
         (mme2-loop-end cpu) 0)
   (setq *mme2-steps* 0)
   nil)

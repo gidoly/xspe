@@ -47,6 +47,7 @@
   (ip 0 :type (unsigned-byte 16))        ; the instruction being executed, from the macro's start
   (next 0 :type (unsigned-byte 16))      ; the next one
   (ending 0 :type (unsigned-byte 8))     ; 1: the instruction before had end-next, this one is the last
+  (took 0 :type (unsigned-byte 8))       ; 1: a conditional branch in this instruction was taken
   (running 0 :type (unsigned-byte 8))    ; 1: a macro runs
   (loop-count 0 :type (unsigned-byte 32)) ; the iterations of the loop still to run after this one
   (loop-start 0 :type (unsigned-byte 16)) ; the LOOP instruction: the body starts after it

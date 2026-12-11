@@ -144,7 +144,8 @@
      (when (if ,test (= (bit-at ,imm 15) 1) (= (bit-at ,imm 15) 0))
        (if (= (logand ,imm #x1FFF) #x1000)
            (setf (mme2-running cpu) 0)
-           (branch-to (pc-rel (sext 13 (logand ,imm #x1FFF))))))
+           (progn (setf (mme2-took cpu) 1)
+                  (branch-to (pc-rel (sext 13 (logand ,imm #x1FFF)))))))
      0))
 
 (defmacro mme2-set (test) `(if ,test #xFFFFFFFF 0))
@@ -263,6 +264,7 @@
 
 (defmme2 bundle
   (:doc "One instruction: the parameters, the predicate, ALU 0, ALU 1, output 0, output 1, the end (the header)")
+  (setf (mme2-took cpu) 0)
   (when (or (mme2-names (mme2-code reg load0) pred alu0-src0 alu0-src1 alu1-src0 alu1-src1)
             (mme2-names (mme2-code out-op load0) out0-mthd out0-emit out1-mthd out1-emit))
     (setf (mme2-load0 cpu) (mme2-param)))
@@ -281,7 +283,7 @@
   (if (or (= (mme2-ending cpu) 1) (= (mme2-running cpu) 0))
       (setf (mme2-running cpu) 0)
       (progn
-        (setf (mme2-ending cpu) end-next)
+        (setf (mme2-ending cpu) (if (= (mme2-took cpu) 0) end-next 0))
         (when (and (> (mme2-loop-count cpu) 0) (= (mme2-ip cpu) (mme2-loop-end cpu)))
           (setf (mme2-loop-count cpu) (- (mme2-loop-count cpu) 1))
           (branch-to (wrap 16 (+ (mme2-loop-start cpu) 1))))))

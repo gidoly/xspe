@@ -187,6 +187,11 @@
 (defmethod-mx :compute mme-dma-sync (ch v i last)
   (mx-mme2-dma-sync ch (reg-comp ch set-mme-data-ram-address) v))
 
+(defmethod-mx :compute load-mme-instruction-ram-pointer (ch v i last) (mx-mme-set-ptr ch v))
+(defmethod-mx :compute load-mme-instruction-ram (ch v i last) (mx-mme-load-code ch v))
+(defmethod-mx :compute load-mme-start-address-ram-pointer (ch v i last) (mx-mme-set-start-ptr ch v))
+(defmethod-mx :compute load-mme-start-address-ram (ch v i last) (mx-mme-load-start ch v))
+
 (defmethod-mx :compute (call-mme-macro 512) (ch v i last)
   (mx-mme-collect-param ch v i)
   (when (= last 1)

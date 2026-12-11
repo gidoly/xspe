@@ -213,6 +213,7 @@
   (dotimes (i +puller-methods+) (setf (mx-puller ch i) 0))
   (mx-engines-reset ch)
   (mx-3d-reset ch)                      ; m3d.lisp: the registers' defaults
+  (mx-launch-channel-reset ch)          ; compute.lisp: pending QMDs of this channel
   (mx-macro-channel-reset ch)           ; the model's macro unit (macro-<unit>.lisp)
   nil)
 
