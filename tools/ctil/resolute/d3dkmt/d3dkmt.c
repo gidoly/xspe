@@ -332,7 +332,40 @@ struct wddm_d3dddi_allocationinfo2 {
 	uint64_t gpu_virtual_address;
 	uint32_t priority;
 	uint32_t pad2;
-	uint64_t reserved[6];
+	uint64_t reserved[5];
+};
+
+struct wddm_d3dkmt_lock2 {
+	uint32_t h_device;
+	uint32_t h_allocation;
+	uint32_t flags;
+	uint32_t pad0;
+	uint64_t p_data;
+};
+
+struct wddm_d3dkmt_unlock2 {
+	uint32_t h_device;
+	uint32_t h_allocation;
+};
+
+struct wddm_d3dddi_makeresident {
+	uint32_t h_paging_queue;
+	uint32_t num_allocations;
+	uint64_t allocation_list;
+	uint64_t priority_list;
+	uint32_t flags;
+	uint32_t pad0;
+	uint64_t paging_fence_value;
+	uint64_t num_bytes_to_trim;
+};
+
+struct wddm_d3dkmt_evict {
+	uint32_t h_device;
+	uint32_t num_allocations;
+	uint64_t allocation_list;
+	uint32_t flags;
+	uint32_t pad0;
+	uint64_t num_bytes_to_trim;
 };
 
 struct wddm_d3dkmt_createstdalloc {
@@ -417,6 +450,10 @@ typedef int32_t(WINAPI *pfn_map_va_t)(struct wddm_d3dddi_map_gpu_va *);
 typedef int32_t(WINAPI *pfn_free_va_t)(const struct wddm_d3dkmt_free_gpu_va *);
 typedef int32_t(WINAPI *pfn_create_alloc2_t)(struct wddm_d3dkmt_createallocation *);
 typedef int32_t(WINAPI *pfn_destroy_alloc2_t)(const struct wddm_d3dkmt_destroyallocation2 *);
+typedef int32_t(WINAPI *pfn_lock2_t)(struct wddm_d3dkmt_lock2 *);
+typedef int32_t(WINAPI *pfn_unlock2_t)(const struct wddm_d3dkmt_unlock2 *);
+typedef int32_t(WINAPI *pfn_make_resident_t)(struct wddm_d3dddi_makeresident *);
+typedef int32_t(WINAPI *pfn_evict_t)(struct wddm_d3dkmt_evict *);
 typedef int32_t(WINAPI *pfn_submit_cmd_t)(const struct wddm_d3dkmt_submitcommand *);
 typedef int32_t(WINAPI *pfn_submit_hwq_t)(const struct wddm_d3dkmt_submitcommand_hwq *);
 
@@ -444,6 +481,10 @@ static pfn_map_va_t p_map_gpu_va;
 static pfn_free_va_t p_free_gpu_va;
 static pfn_create_alloc2_t p_create_alloc2;
 static pfn_destroy_alloc2_t p_destroy_alloc2;
+static pfn_lock2_t p_lock2;
+static pfn_unlock2_t p_unlock2;
+static pfn_make_resident_t p_make_resident;
+static pfn_evict_t p_evict;
 static pfn_submit_cmd_t p_submit_command;
 static pfn_submit_hwq_t p_submit_hw_queue;
 
@@ -496,6 +537,10 @@ static int load_d3dkmt(void)
 	p_free_gpu_va = (pfn_free_va_t)(uintptr_t)GetProcAddress(gdi_mod, "D3DKMTFreeGpuVirtualAddress");
 	p_create_alloc2 = (pfn_create_alloc2_t)(uintptr_t)GetProcAddress(gdi_mod, "D3DKMTCreateAllocation2");
 	p_destroy_alloc2 = (pfn_destroy_alloc2_t)(uintptr_t)GetProcAddress(gdi_mod, "D3DKMTDestroyAllocation2");
+	p_lock2 = (pfn_lock2_t)(uintptr_t)GetProcAddress(gdi_mod, "D3DKMTLock2");
+	p_unlock2 = (pfn_unlock2_t)(uintptr_t)GetProcAddress(gdi_mod, "D3DKMTUnlock2");
+	p_make_resident = (pfn_make_resident_t)(uintptr_t)GetProcAddress(gdi_mod, "D3DKMTMakeResident");
+	p_evict = (pfn_evict_t)(uintptr_t)GetProcAddress(gdi_mod, "D3DKMTEvict");
 	p_submit_command = (pfn_submit_cmd_t)(uintptr_t)GetProcAddress(gdi_mod, "D3DKMTSubmitCommand");
 	p_submit_hw_queue = (pfn_submit_hwq_t)(uintptr_t)GetProcAddress(gdi_mod, "D3DKMTSubmitCommandToHwQueue");
 	return 1;
@@ -696,8 +741,9 @@ static int32_t sync_gpu_op(pfn_sync_gpu_t pfn, uint32_t h_context, uint32_t h_sy
 	return last_nt_status;
 }
 
-uint32_t CTIL_N(host_d3dkmt_create_context_virtual)(uint32_t h_device, uint32_t node_ordinal, uint32_t engine_affinity,
-						    uint32_t flags, uint32_t pdd_off, uint32_t pdd_size)
+uint32_t CTIL_N(host_d3dkmt_create_context_virtual_hint)(uint32_t h_device, uint32_t node_ordinal,
+							 uint32_t engine_affinity, uint32_t flags,
+							 uint32_t client_hint, uint32_t pdd_off, uint32_t pdd_size)
 {
 	struct wddm_d3dkmt_createcontextvirtual ccv;
 	unsigned char *pdd = pdd_size ? CTIL_N(d3dkmt_arg_at)(pdd_off, pdd_size) : NULL;
@@ -714,10 +760,18 @@ uint32_t CTIL_N(host_d3dkmt_create_context_virtual)(uint32_t h_device, uint32_t 
 	ccv.node_ordinal = node_ordinal;
 	ccv.engine_affinity = engine_affinity;
 	ccv.flags = flags;
+	ccv.client_hint = client_hint;
 	ccv.p_private_driver_data = (uint64_t)(uintptr_t)pdd;
 	ccv.private_driver_data_size = pdd_size;
 	last_nt_status = p_create_context_virtual(&ccv);
 	return last_nt_status == 0 ? ccv.h_context : 0;
+}
+
+uint32_t CTIL_N(host_d3dkmt_create_context_virtual)(uint32_t h_device, uint32_t node_ordinal, uint32_t engine_affinity,
+						    uint32_t flags, uint32_t pdd_off, uint32_t pdd_size)
+{
+	return CTIL_N(host_d3dkmt_create_context_virtual_hint)(h_device, node_ordinal, engine_affinity, flags, 0u,
+							       pdd_off, pdd_size);
 }
 
 int32_t CTIL_N(host_d3dkmt_destroy_context)(uint32_t h_context)
@@ -831,9 +885,11 @@ int32_t CTIL_N(host_d3dkmt_signal_from_cpu)(uint32_t h_device, uint32_t h_sync, 
 	return last_nt_status;
 }
 
-int32_t CTIL_N(host_d3dkmt_wait_from_cpu)(uint32_t h_device, uint32_t h_sync, uint64_t fence_val, uint32_t flags)
+int32_t CTIL_N(host_d3dkmt_wait_from_cpu_timeout)(uint32_t h_device, uint32_t h_sync, uint64_t fence_val,
+						    uint32_t flags, uint32_t timeout_ms)
 {
 	struct wddm_d3dkmt_wait_cpu wc;
+	HANDLE ev = NULL;
 	if (!load_d3dkmt() || !p_wait_cpu) {
 		last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
 		return last_nt_status;
@@ -848,8 +904,34 @@ int32_t CTIL_N(host_d3dkmt_wait_from_cpu)(uint32_t h_device, uint32_t h_sync, ui
 	wc.object_handle_array = (uint64_t)(uintptr_t)&h_sync;
 	wc.fence_value_array = (uint64_t)(uintptr_t)&fence_val;
 	wc.flags = flags;
+	if (timeout_ms != 0xFFFFFFFFu) {
+		ev = CreateEventA(NULL, FALSE, FALSE, NULL);
+		if (!ev) {
+			last_win32_err = GetLastError();
+			last_nt_status = D3DKMT_STATUS_INVALID_PARAM;
+			return last_nt_status;
+		}
+		wc.h_async_event = (uint64_t)(uintptr_t)ev;
+	}
 	last_nt_status = p_wait_cpu(&wc);
+	if (ev) {
+		if (last_nt_status == 0) {
+			DWORD wr = WaitForSingleObject(ev, timeout_ms);
+			if (wr == WAIT_TIMEOUT) {
+				last_nt_status = (int32_t)0x00000102;
+			} else if (wr != WAIT_OBJECT_0) {
+				last_win32_err = GetLastError();
+				last_nt_status = D3DKMT_STATUS_INVALID_PARAM;
+			}
+		}
+		CloseHandle(ev);
+	}
 	return last_nt_status;
+}
+
+int32_t CTIL_N(host_d3dkmt_wait_from_cpu)(uint32_t h_device, uint32_t h_sync, uint64_t fence_val, uint32_t flags)
+{
+	return CTIL_N(host_d3dkmt_wait_from_cpu_timeout)(h_device, h_sync, fence_val, flags, 0xFFFFFFFFu);
 }
 
 int32_t CTIL_N(host_d3dkmt_signal_from_gpu)(uint32_t h_context, uint32_t h_sync, uint64_t fence_val)
@@ -972,6 +1054,114 @@ uint32_t CTIL_N(host_d3dkmt_create_alloc_sysmem)(uint32_t h_device, uint64_t siz
 	return ai.h_allocation;
 }
 
+uint32_t CTIL_N(host_d3dkmt_create_alloc2_pdd)(uint32_t h_device, uint32_t flags, uint32_t pdd_off, uint32_t pdd_size)
+{
+	struct wddm_d3dddi_allocationinfo2 ai;
+	struct wddm_d3dkmt_createallocation ca;
+	unsigned char *pdd = pdd_size ? CTIL_N(d3dkmt_arg_at)(pdd_off, pdd_size) : NULL;
+	if (!load_d3dkmt() || !p_create_alloc2) {
+		last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
+		return 0;
+	}
+	if (!h_device) {
+		last_nt_status = D3DKMT_STATUS_INVALID_PARAM;
+		return 0;
+	}
+	memset(&ai, 0, sizeof ai);
+	memset(&ca, 0, sizeof ca);
+	ai.p_private_driver_data = (uint64_t)(uintptr_t)pdd;
+	ai.private_driver_data_size = pdd_size;
+	ca.h_device = h_device;
+	ca.num_allocations = 1u;
+	ca.p_allocation_info2 = (uint64_t)(uintptr_t)&ai;
+	ca.flags = flags;
+	last_nt_status = p_create_alloc2(&ca);
+	return last_nt_status == 0 ? ai.h_allocation : 0;
+}
+
+int32_t CTIL_N(host_d3dkmt_lock2)(uint32_t h_device, uint32_t h_alloc, uint32_t flags, uint32_t out_cpu_va_off)
+{
+	struct wddm_d3dkmt_lock2 lk;
+	unsigned char *out = CTIL_N(d3dkmt_arg_at)(out_cpu_va_off, 8u);
+	if (!load_d3dkmt() || !p_lock2) {
+		last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
+		return last_nt_status;
+	}
+	if (!h_device || !h_alloc) {
+		last_nt_status = D3DKMT_STATUS_INVALID_PARAM;
+		return last_nt_status;
+	}
+	memset(&lk, 0, sizeof lk);
+	lk.h_device = h_device;
+	lk.h_allocation = h_alloc;
+	lk.flags = flags;
+	last_nt_status = p_lock2(&lk);
+	memcpy(out, &lk.p_data, 8);
+	return last_nt_status;
+}
+
+int32_t CTIL_N(host_d3dkmt_unlock2)(uint32_t h_device, uint32_t h_alloc)
+{
+	struct wddm_d3dkmt_unlock2 ul;
+	if (!load_d3dkmt() || !p_unlock2) {
+		last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
+		return last_nt_status;
+	}
+	if (!h_device || !h_alloc) {
+		last_nt_status = D3DKMT_STATUS_INVALID_PARAM;
+		return last_nt_status;
+	}
+	ul.h_device = h_device;
+	ul.h_allocation = h_alloc;
+	last_nt_status = p_unlock2(&ul);
+	return last_nt_status;
+}
+
+int32_t CTIL_N(host_d3dkmt_make_resident)(uint32_t h_paging_queue, uint32_t allocs_off, uint32_t count,
+					    uint32_t flags, uint32_t out_off)
+{
+	struct wddm_d3dddi_makeresident mr;
+	unsigned char *list = count ? CTIL_N(d3dkmt_arg_at)(allocs_off, count * 4u) : NULL;
+	unsigned char *out = CTIL_N(d3dkmt_arg_at)(out_off, (uint32_t)sizeof mr);
+	if (!load_d3dkmt() || !p_make_resident) {
+		last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
+		return last_nt_status;
+	}
+	if (!h_paging_queue || !count) {
+		last_nt_status = D3DKMT_STATUS_INVALID_PARAM;
+		return last_nt_status;
+	}
+	memset(&mr, 0, sizeof mr);
+	mr.h_paging_queue = h_paging_queue;
+	mr.num_allocations = count;
+	mr.allocation_list = (uint64_t)(uintptr_t)list;
+	mr.flags = flags;
+	last_nt_status = p_make_resident(&mr);
+	memcpy(out, &mr, sizeof mr);
+	return last_nt_status;
+}
+
+int32_t CTIL_N(host_d3dkmt_evict)(uint32_t h_device, uint32_t allocs_off, uint32_t count, uint32_t flags)
+{
+	struct wddm_d3dkmt_evict ev;
+	unsigned char *list = count ? CTIL_N(d3dkmt_arg_at)(allocs_off, count * 4u) : NULL;
+	if (!load_d3dkmt() || !p_evict) {
+		last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
+		return last_nt_status;
+	}
+	if (!h_device || !count) {
+		last_nt_status = D3DKMT_STATUS_INVALID_PARAM;
+		return last_nt_status;
+	}
+	memset(&ev, 0, sizeof ev);
+	ev.h_device = h_device;
+	ev.num_allocations = count;
+	ev.allocation_list = (uint64_t)(uintptr_t)list;
+	ev.flags = flags;
+	last_nt_status = p_evict(&ev);
+	return last_nt_status;
+}
+
 int32_t CTIL_N(host_d3dkmt_destroy_alloc_sysmem)(uint32_t h_device, uint32_t h_alloc, uint64_t cpu_va)
 {
 	struct wddm_d3dkmt_destroyallocation2 da;
@@ -1000,12 +1190,21 @@ uint64_t CTIL_N(host_d3dkmt_read_u64)(uint64_t cpu_va)
 	return *(volatile const uint64_t *)(uintptr_t)cpu_va;
 }
 
+void CTIL_N(host_d3dkmt_read_mem)(uint32_t arg_off, uint64_t src_cpu_va, uint32_t bytes)
+{
+	unsigned char *dst = CTIL_N(d3dkmt_arg_at)(arg_off, bytes);
+	if (src_cpu_va && bytes)
+		memcpy(dst, (const void *)(uintptr_t)src_cpu_va, bytes);
+}
+
 void CTIL_N(host_d3dkmt_write_mem)(uint64_t dst_cpu_va, uint32_t arg_off, uint32_t bytes)
 {
 	unsigned char *src = CTIL_N(d3dkmt_arg_at)(arg_off, bytes);
 	if (dst_cpu_va && bytes)
 		memcpy((void *)(uintptr_t)dst_cpu_va, src, bytes);
 }
+
+uint32_t CTIL_N(host_d3dkmt_current_pid)(void) { return (uint32_t)GetCurrentProcessId(); }
 
 int32_t CTIL_N(host_d3dkmt_submit_command)(uint64_t commands_va, uint32_t command_len, uint32_t flags,
 					     uint32_t h_context, uint32_t pdd_off, uint32_t pdd_size)
@@ -1111,17 +1310,25 @@ int32_t CTIL_N(host_d3dkmt_escape)(uint32_t h_adapter, uint32_t h_device, uint32
 	return last_nt_status;
 }
 
-uint32_t CTIL_N(host_d3dkmt_create_context_virtual)(uint32_t h_device, uint32_t node_ordinal, uint32_t engine_affinity,
-						    uint32_t flags, uint32_t pdd_off, uint32_t pdd_size)
+uint32_t CTIL_N(host_d3dkmt_create_context_virtual_hint)(uint32_t h_device, uint32_t node_ordinal,
+							 uint32_t engine_affinity, uint32_t flags,
+							 uint32_t client_hint, uint32_t pdd_off, uint32_t pdd_size)
 {
 	(void)h_device;
 	(void)node_ordinal;
 	(void)engine_affinity;
 	(void)flags;
+	(void)client_hint;
 	if (pdd_size)
 		(void)CTIL_N(d3dkmt_arg_at)(pdd_off, pdd_size);
 	last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
 	return 0;
+}
+uint32_t CTIL_N(host_d3dkmt_create_context_virtual)(uint32_t h_device, uint32_t node_ordinal, uint32_t engine_affinity,
+						    uint32_t flags, uint32_t pdd_off, uint32_t pdd_size)
+{
+	return CTIL_N(host_d3dkmt_create_context_virtual_hint)(h_device, node_ordinal, engine_affinity, flags, 0u,
+							       pdd_off, pdd_size);
 }
 int32_t CTIL_N(host_d3dkmt_destroy_context)(uint32_t h_context)
 {
@@ -1188,14 +1395,20 @@ int32_t CTIL_N(host_d3dkmt_signal_from_cpu)(uint32_t h_device, uint32_t h_sync, 
 	last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
 	return last_nt_status;
 }
-int32_t CTIL_N(host_d3dkmt_wait_from_cpu)(uint32_t h_device, uint32_t h_sync, uint64_t fence_val, uint32_t flags)
+int32_t CTIL_N(host_d3dkmt_wait_from_cpu_timeout)(uint32_t h_device, uint32_t h_sync, uint64_t fence_val,
+						    uint32_t flags, uint32_t timeout_ms)
 {
 	(void)h_device;
 	(void)h_sync;
 	(void)fence_val;
 	(void)flags;
+	(void)timeout_ms;
 	last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
 	return last_nt_status;
+}
+int32_t CTIL_N(host_d3dkmt_wait_from_cpu)(uint32_t h_device, uint32_t h_sync, uint64_t fence_val, uint32_t flags)
+{
+	return CTIL_N(host_d3dkmt_wait_from_cpu_timeout)(h_device, h_sync, fence_val, flags, 0xFFFFFFFFu);
 }
 int32_t CTIL_N(host_d3dkmt_signal_from_gpu)(uint32_t h_context, uint32_t h_sync, uint64_t fence_val)
 {
@@ -1253,6 +1466,15 @@ uint32_t CTIL_N(host_d3dkmt_create_alloc_sysmem)(uint32_t h_device, uint64_t siz
 	last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
 	return 0;
 }
+uint32_t CTIL_N(host_d3dkmt_create_alloc2_pdd)(uint32_t h_device, uint32_t flags, uint32_t pdd_off, uint32_t pdd_size)
+{
+	(void)h_device;
+	(void)flags;
+	if (pdd_size)
+		(void)CTIL_N(d3dkmt_arg_at)(pdd_off, pdd_size);
+	last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
+	return 0;
+}
 int32_t CTIL_N(host_d3dkmt_destroy_alloc_sysmem)(uint32_t h_device, uint32_t h_alloc, uint64_t cpu_va)
 {
 	(void)h_device;
@@ -1261,16 +1483,58 @@ int32_t CTIL_N(host_d3dkmt_destroy_alloc_sysmem)(uint32_t h_device, uint32_t h_a
 	last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
 	return last_nt_status;
 }
+int32_t CTIL_N(host_d3dkmt_lock2)(uint32_t h_device, uint32_t h_alloc, uint32_t flags, uint32_t out_cpu_va_off)
+{
+	(void)h_device;
+	(void)h_alloc;
+	(void)flags;
+	(void)CTIL_N(d3dkmt_arg_at)(out_cpu_va_off, 8u);
+	last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
+	return last_nt_status;
+}
+int32_t CTIL_N(host_d3dkmt_unlock2)(uint32_t h_device, uint32_t h_alloc)
+{
+	(void)h_device;
+	(void)h_alloc;
+	last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
+	return last_nt_status;
+}
+int32_t CTIL_N(host_d3dkmt_make_resident)(uint32_t h_paging_queue, uint32_t allocs_off, uint32_t count,
+					    uint32_t flags, uint32_t out_off)
+{
+	(void)h_paging_queue;
+	(void)flags;
+	if (count)
+		(void)CTIL_N(d3dkmt_arg_at)(allocs_off, count * 4u);
+	(void)CTIL_N(d3dkmt_arg_at)(out_off, 48u);
+	last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
+	return last_nt_status;
+}
+int32_t CTIL_N(host_d3dkmt_evict)(uint32_t h_device, uint32_t allocs_off, uint32_t count, uint32_t flags)
+{
+	(void)h_device;
+	(void)flags;
+	if (count)
+		(void)CTIL_N(d3dkmt_arg_at)(allocs_off, count * 4u);
+	last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
+	return last_nt_status;
+}
 uint64_t CTIL_N(host_d3dkmt_read_u64)(uint64_t cpu_va)
 {
 	(void)cpu_va;
 	return 0;
+}
+void CTIL_N(host_d3dkmt_read_mem)(uint32_t arg_off, uint64_t src_cpu_va, uint32_t bytes)
+{
+	(void)src_cpu_va;
+	(void)CTIL_N(d3dkmt_arg_at)(arg_off, bytes);
 }
 void CTIL_N(host_d3dkmt_write_mem)(uint64_t dst_cpu_va, uint32_t arg_off, uint32_t bytes)
 {
 	(void)dst_cpu_va;
 	(void)CTIL_N(d3dkmt_arg_at)(arg_off, bytes);
 }
+uint32_t CTIL_N(host_d3dkmt_current_pid)(void) { return 0; }
 int32_t CTIL_N(host_d3dkmt_submit_command)(uint64_t commands_va, uint32_t command_len, uint32_t flags,
 					     uint32_t h_context, uint32_t pdd_off, uint32_t pdd_size)
 {

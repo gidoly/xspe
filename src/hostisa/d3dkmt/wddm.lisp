@@ -107,6 +107,16 @@
   (p_allocation_info2 :u64) (flags :u32) (_pad2 :u32) (h_private_runtime_resource_handle :u64))
 (defwddm-struct d3dkmt_destroyallocation2 "D3DKMT_DESTROYALLOCATION2"
   (hdevice :u32) (hresource :u32) (p_allocation_list :u64) (allocation_count :u32) (flags :u32))
+(defwddm-struct d3dkmt_lock2 "D3DKMT_LOCK2"
+  (hdevice :u32) (hallocation :u32) (flags :u32) (_pad0 :u32) (p_data :u64))
+(defwddm-struct d3dkmt_unlock2 "D3DKMT_UNLOCK2"
+  (hdevice :u32) (hallocation :u32))
+(defwddm-struct d3dddi_makeresident "D3DDDI_MAKERESIDENT"
+  (hpaging_queue :u32) (num_allocations :u32) (allocation_list :u64) (priority_list :u64)
+  (flags :u32) (_pad0 :u32) (paging_fence_value :u64) (num_bytes_to_trim :u64))
+(defwddm-struct d3dkmt_evict "D3DKMT_EVICT"
+  (hdevice :u32) (num_allocations :u32) (allocation_list :u64) (flags :u32) (_pad0 :u32)
+  (num_bytes_to_trim :u64))
 (defwddm-struct d3dkmt_submitcommand "D3DKMT_SUBMITCOMMAND"
   (commands :u64) (command_length :u32) (flags :u32) (present_history_token :u64)
   (broadcast_context_count :u32) (broadcast_context :u32 64) (_pad0 :u32)
@@ -179,10 +189,13 @@
       ("D3DDDI_ALLOCATION_PROTECTION_WRITE" 1)
       ("D3DKMT_STANDARDALLOCATIONTYPE_EXISTINGHEAP" 1)
       ("D3DKMT_CREATEALLOCATIONFLAGS_EXISTING_SYSMEM" #x00000020)
+      ("D3DKMT_CREATEALLOCATIONFLAGS_ZEROED" #x00004000)
       ("D3DKMT_CREATEALLOCATIONFLAGS_STANDARD_ALLOCATION" #x00010000)
+      ("D3DKMT_CLIENTHINT_CUDA" 5)
       ("D3DKMT_SUBMITCOMMANDFLAGS_NULL_RENDERING" 1)
       ;; Common NTSTATUS codes
       ("NT_STATUS_SUCCESS" 0)
+      ("NT_STATUS_TIMEOUT" #x00000102)
       ("NT_STATUS_PENDING" #x00000103)
       ("NT_STATUS_INVALID_PARAMETER" #xC000000D)
       ("NT_STATUS_NO_SUCH_DEVICE" #xC000000E)
@@ -206,6 +219,7 @@
 (defvar *d3dkmt-ref-rev* #xA1)
 (defvar *d3dkmt-ref-qai-fn* nil "optional evaluated callback (hadapter qai-type off size) -> NTSTATUS")
 (defvar *d3dkmt-ref-escape-fn* nil "optional evaluated callback (hadapter hdevice hcontext esc-type flags off size) -> NTSTATUS")
+(defvar *d3dkmt-ref-submit-hwq-fn* nil "optional evaluated callback (hhw-queue fence-id cmd-va cmd-len pdd-off pdd-size) -> NTSTATUS")
 (defvar *d3dkmt-ref-arg* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *d3dkmt-ref-status* 0)
 (defvar *d3dkmt-ref-err* 0)
@@ -213,8 +227,11 @@
 (defvar *d3dkmt-ref-ns* 1000000000)
 (defvar *d3dkmt-ref-next-handle* #x40000010)
 (defvar *d3dkmt-ref-gpu-va* #x10000000)
-(defvar *d3dkmt-ref-fences* nil "list of (hsync cpu-va val)")
+(defvar *d3dkmt-ref-fences* nil "list of (hsync cpu-va val gpu-va)")
 (defvar *d3dkmt-ref-sysmems* nil "list of (hallocation cpu-va byte-vec)")
+(defvar *d3dkmt-ref-gpu-maps* nil "list of (gpu-va size-bytes halloc)")
+(defvar *d3dkmt-ref-hwqs* nil "list of (hhw-queue fence-gpu-va ring-gpu-va)")
+(defvar *d3dkmt-ref-paging-syncs* nil "alist of (hpaging-queue . hsync)")
 (defvar *d3dkmt-ref-submissions* nil "list of (kind handle va len fence-id)")
 
 (defun d3dkmt-ref-alloc-handle ()
@@ -225,11 +242,53 @@
          (slot (1+ (length *d3dkmt-ref-fences*)))
          (cpu-va (+ #x7E1000000000 (* slot 8)))
          (gpu-va (+ #x20000 (* slot 8))))
-    (push (list h cpu-va initial-val) *d3dkmt-ref-fences*)
+    (push (list h cpu-va initial-val gpu-va) *d3dkmt-ref-fences*)
     (values h cpu-va gpu-va)))
 
-(defun d3dkmt-ref-fence-entry (h-or-va &key by-va)
-  (find h-or-va *d3dkmt-ref-fences* :key (if by-va #'second #'first) :test #'=))
+(defun d3dkmt-ref-fence-entry (h-or-va &key by-va by-gpu-va)
+  (find h-or-va *d3dkmt-ref-fences* :key (cond (by-va #'second) (by-gpu-va #'fourth) (t #'first)) :test #'=))
+
+(defun d3dkmt-ref-gpu-slice (gpu-va bytes)
+  (let ((gm (find-if (lambda (m)
+                       (and (>= gpu-va (first m))
+                            (<= (+ (- gpu-va (first m)) bytes) (second m))))
+                     *d3dkmt-ref-gpu-maps*)))
+    (when gm
+      (let ((me (find (third gm) *d3dkmt-ref-sysmems* :key #'first :test #'=)))
+        (when me
+          (let ((off (- gpu-va (first gm)))
+                (vec (third me)))
+            (when (<= (+ off bytes) (length vec))
+              (values vec off))))))))
+
+(defun d3dkmt-ref-gpu-read-u32 (gpu-va)
+  (multiple-value-bind (vec off) (d3dkmt-ref-gpu-slice gpu-va 4)
+    (if vec
+        (let ((v 0)) (dotimes (i 4 v) (setq v (logior v (ash (aref vec (+ off i)) (* 8 i))))))
+        (let ((fe (d3dkmt-ref-fence-entry gpu-va :by-gpu-va t)))
+          (if fe (ldb (byte 32 0) (third fe)) 0)))))
+
+(defun d3dkmt-ref-gpu-write-u32 (gpu-va val)
+  (let ((fe (d3dkmt-ref-fence-entry gpu-va :by-gpu-va t)))
+    (when fe
+      (setf (third fe) (logand val #xFFFFFFFF))
+      (return-from d3dkmt-ref-gpu-write-u32 t)))
+  (multiple-value-bind (vec off) (d3dkmt-ref-gpu-slice gpu-va 4)
+    (when vec
+      (dotimes (i 4) (setf (aref vec (+ off i)) (ldb (byte 8 (* 8 i)) val)))
+      t)))
+
+(defun d3dkmt-ref-gpu-read-u64 (gpu-va)
+  (logior (d3dkmt-ref-gpu-read-u32 gpu-va)
+          (ash (d3dkmt-ref-gpu-read-u32 (+ gpu-va 4)) 32)))
+
+(defun d3dkmt-ref-gpu-write-u64 (gpu-va val)
+  (let ((fe (d3dkmt-ref-fence-entry gpu-va :by-gpu-va t)))
+    (when fe
+      (setf (third fe) val)
+      (return-from d3dkmt-ref-gpu-write-u64 t)))
+  (and (d3dkmt-ref-gpu-write-u32 gpu-va (ldb (byte 32 0) val))
+       (d3dkmt-ref-gpu-write-u32 (+ gpu-va 4) (ldb (byte 32 32) val))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun d3dkmt-ref-get (off bytes)
@@ -311,12 +370,15 @@
 (defhost host-d3dkmt-escape ((hadapter u32) (hdevice u32) (hcontext u32) (esc-type u32) (flags u32)
                              (off u32) (size u32)) s32
   (d3dkmt-ref-escape hadapter hdevice hcontext esc-type flags off size))
-(defhost host-d3dkmt-create-context-virtual ((hdevice u32) (node-ordinal u32) (engine-affinity u32)
-                                             (flags u32) (pdd-off u32) (pdd-size u32)) u32
-  (declare (ignore hdevice node-ordinal engine-affinity flags pdd-off pdd-size))
+(defhost host-d3dkmt-create-context-virtual-hint ((hdevice u32) (node-ordinal u32) (engine-affinity u32)
+                                                  (flags u32) (client-hint u32) (pdd-off u32) (pdd-size u32)) u32
+  (declare (ignore hdevice node-ordinal engine-affinity flags client-hint pdd-off pdd-size))
   (if (not (eq *d3dkmt-ref-mode* :none))
       (progn (setq *d3dkmt-ref-status* 0) (d3dkmt-ref-alloc-handle))
       (progn (setq *d3dkmt-ref-status* #xC00000BB) 0)))
+(defhost host-d3dkmt-create-context-virtual ((hdevice u32) (node-ordinal u32) (engine-affinity u32)
+                                             (flags u32) (pdd-off u32) (pdd-size u32)) u32
+  (host-d3dkmt-create-context-virtual-hint hdevice node-ordinal engine-affinity flags 0 pdd-off pdd-size))
 (defhost host-d3dkmt-destroy-context ((hcontext u32)) s32
   (declare (ignore hcontext))
   (if (not (eq *d3dkmt-ref-mode* :none)) 0 (sext 32 #xC00000BB)))
@@ -326,7 +388,9 @@
   (if (eq *d3dkmt-ref-mode* :none)
       (sext 32 #xC00000BB)
       (multiple-value-bind (hsync cpu-va gpu-va) (d3dkmt-ref-make-fence 0)
-        (let ((hq (d3dkmt-ref-alloc-handle)))
+        (let ((hq (d3dkmt-ref-alloc-handle))
+              (ring-va (if (>= pdd-size #x20) (d3dkmt-ref-get (+ pdd-off #x18) 8) 0)))
+          (push (list hq gpu-va ring-va) *d3dkmt-ref-hwqs*)
           (d3dkmt-ref-set (+ out-off (d3dkmt-off "d3dkmt_createhwqueue" "hhw_queue")) 4 hq)
           (d3dkmt-ref-set (+ out-off (d3dkmt-off "d3dkmt_createhwqueue" "hhw_queue_progress_fence")) 4 hsync)
           (d3dkmt-ref-set (+ out-off (d3dkmt-off "d3dkmt_createhwqueue" "fence_cpu_va")) 8 cpu-va)
@@ -343,6 +407,7 @@
       (multiple-value-bind (hsync cpu-va gpu-va) (d3dkmt-ref-make-fence 0)
         (declare (ignore gpu-va))
         (let ((hpq (d3dkmt-ref-alloc-handle)))
+          (push (cons hpq hsync) *d3dkmt-ref-paging-syncs*)
           (d3dkmt-ref-set (+ out-off (d3dkmt-off "d3dkmt_createpagingqueue" "hpaging_queue")) 4 hpq)
           (d3dkmt-ref-set (+ out-off (d3dkmt-off "d3dkmt_createpagingqueue" "hsync_object")) 4 hsync)
           (d3dkmt-ref-set (+ out-off (d3dkmt-off "d3dkmt_createpagingqueue" "fence_cpu_va")) 8 cpu-va)
@@ -372,13 +437,23 @@
       ((eq *d3dkmt-ref-mode* :none) (sext 32 #xC00000BB))
       (e (setf (third e) fence-val) (setq *d3dkmt-ref-status* 0) 0)
       (t (sext 32 #xC000000D)))))
-(defhost host-d3dkmt-wait-from-cpu ((hdevice u32) (hsync u32) (fence-val u64) (flags u32)) s32
+(defhost host-d3dkmt-wait-from-cpu-timeout ((hdevice u32) (hsync u32) (fence-val u64) (flags u32)
+                                            (timeout-ms u32)) s32
   (declare (ignore hdevice flags))
   (let ((e (d3dkmt-ref-fence-entry hsync)))
     (cond
       ((eq *d3dkmt-ref-mode* :none) (sext 32 #xC00000BB))
-      (e (when (< (third e) fence-val) (setf (third e) fence-val)) (setq *d3dkmt-ref-status* 0) 0)
+      ((and e (= timeout-ms #xFFFFFFFF))
+       (when (< (third e) fence-val) (setf (third e) fence-val))
+       (setq *d3dkmt-ref-status* 0)
+       0)
+      (e
+       (let ((st (if (>= (third e) fence-val) 0 #x00000102)))
+         (setq *d3dkmt-ref-status* st)
+         st))
       (t (sext 32 #xC000000D)))))
+(defhost host-d3dkmt-wait-from-cpu ((hdevice u32) (hsync u32) (fence-val u64) (flags u32)) s32
+  (host-d3dkmt-wait-from-cpu-timeout hdevice hsync fence-val flags #xFFFFFFFF))
 (defhost host-d3dkmt-signal-from-gpu ((hcontext u32) (hsync u32) (fence-val u64)) s32
   (declare (ignore hcontext))
   (let ((e (d3dkmt-ref-fence-entry hsync)))
@@ -404,10 +479,15 @@
   (declare (ignore hpaging-queue halloc offset-pages protection))
   (if (eq *d3dkmt-ref-mode* :none)
       (sext 32 #xC00000BB)
-      (let ((va *d3dkmt-ref-gpu-va*))
-        (incf *d3dkmt-ref-gpu-va* (* (max 1 size-pages) 4096))
+      (let* ((va *d3dkmt-ref-gpu-va*)
+             (sz (* (max 1 size-pages) 4096))
+             (psync (cdr (assoc hpaging-queue *d3dkmt-ref-paging-syncs* :test #'=)))
+             (fe (and psync (d3dkmt-ref-fence-entry psync)))
+             (pf (if fe (incf (third fe)) 1)))
+        (incf *d3dkmt-ref-gpu-va* sz)
+        (push (list va sz halloc) *d3dkmt-ref-gpu-maps*)
         (d3dkmt-ref-set (+ out-off (d3dkmt-off "d3dddi_mapgpuvirtualaddress" "virtual_address")) 8 va)
-        (d3dkmt-ref-set (+ out-off (d3dkmt-off "d3dddi_mapgpuvirtualaddress" "paging_fence_value")) 8 1)
+        (d3dkmt-ref-set (+ out-off (d3dkmt-off "d3dddi_mapgpuvirtualaddress" "paging_fence_value")) 8 pf)
         0)))
 (defhost host-d3dkmt-free-gpu-va ((hadapter u32) (base-va u64) (size u64)) s32
   (declare (ignore hadapter base-va size))
@@ -431,6 +511,42 @@
       (progn
         (setq *d3dkmt-ref-sysmems* (remove halloc *d3dkmt-ref-sysmems* :key #'first :test #'=))
         0)))
+(defhost host-d3dkmt-create-alloc2-pdd ((hdevice u32) (flags u32) (pdd-off u32) (pdd-size u32)) u32
+  (declare (ignore hdevice flags))
+  (if (eq *d3dkmt-ref-mode* :none)
+      (progn (setq *d3dkmt-ref-status* #xC00000BB) 0)
+      (let* ((h (d3dkmt-ref-alloc-handle))
+             (sz (if (>= pdd-size #x24) (max 4096 (d3dkmt-ref-get (+ pdd-off #x20) 4)) 65536))
+             (slot (1+ (length *d3dkmt-ref-sysmems*)))
+             (cpu-va (+ #x7E2000000000 (* slot #x100000)))
+             (vec (make-array sz :element-type '(unsigned-byte 8) :initial-element 0)))
+        (push (list h cpu-va vec) *d3dkmt-ref-sysmems*)
+        (setq *d3dkmt-ref-status* 0)
+        h)))
+(defhost host-d3dkmt-lock2 ((hdevice u32) (halloc u32) (flags u32) (out-cpu-va-off u32)) s32
+  (declare (ignore hdevice flags))
+  (if (eq *d3dkmt-ref-mode* :none)
+      (sext 32 #xC00000BB)
+      (let ((me (find halloc *d3dkmt-ref-sysmems* :key #'first :test #'=)))
+        (if me
+            (progn (d3dkmt-ref-set out-cpu-va-off 8 (second me)) (setq *d3dkmt-ref-status* 0) 0)
+            (sext 32 #xC000000D)))))
+(defhost host-d3dkmt-unlock2 ((hdevice u32) (halloc u32)) s32
+  (declare (ignore hdevice halloc))
+  (if (not (eq *d3dkmt-ref-mode* :none)) 0 (sext 32 #xC00000BB)))
+(defhost host-d3dkmt-make-resident ((hpaging-queue u32) (allocs-off u32) (count u32)
+                                    (flags u32) (out-off u32)) s32
+  (declare (ignore hpaging-queue allocs-off count flags))
+  (if (eq *d3dkmt-ref-mode* :none)
+      (sext 32 #xC00000BB)
+      (progn
+        (d3dkmt-ref-set (+ out-off (d3dkmt-off "d3dddi_makeresident" "paging_fence_value")) 8 0)
+        (d3dkmt-ref-set (+ out-off (d3dkmt-off "d3dddi_makeresident" "num_bytes_to_trim")) 8 0)
+        (setq *d3dkmt-ref-status* 0)
+        0)))
+(defhost host-d3dkmt-evict ((hdevice u32) (allocs-off u32) (count u32) (flags u32)) s32
+  (declare (ignore hdevice allocs-off count flags))
+  (if (not (eq *d3dkmt-ref-mode* :none)) 0 (sext 32 #xC00000BB)))
 (defhost host-d3dkmt-read-u64 ((cpu-va u64)) u64
   (let ((fe (d3dkmt-ref-fence-entry cpu-va :by-va t)))
     (if fe
@@ -443,13 +559,28 @@
               (let ((off (- cpu-va (second me))) (vec (third me)) (v 0))
                 (dotimes (i 8 v) (setq v (logior v (ash (aref vec (+ off i)) (* 8 i))))))
               0)))))
-(defhost host-d3dkmt-write-mem ((dst-cpu-va u64) (arg-off u32) (bytes u32)) nil
-  (let ((me (find dst-cpu-va *d3dkmt-ref-sysmems* :key #'second :test #'=)))
+(defhost host-d3dkmt-read-mem ((arg-off u32) (src-cpu-va u64) (bytes u32)) nil
+  (let ((me (find-if (lambda (s)
+                       (and (>= src-cpu-va (second s))
+                            (<= (+ (- src-cpu-va (second s)) bytes) (length (third s)))))
+                     *d3dkmt-ref-sysmems*)))
     (when me
-      (let ((vec (third me)))
-        (dotimes (i (min bytes (length vec)))
-          (setf (aref vec i) (aref *d3dkmt-ref-arg* (+ arg-off i)))))))
+      (let ((off (- src-cpu-va (second me))) (vec (third me)))
+        (dotimes (i bytes)
+          (setf (aref *d3dkmt-ref-arg* (+ arg-off i)) (aref vec (+ off i)))))))
   nil)
+(defhost host-d3dkmt-write-mem ((dst-cpu-va u64) (arg-off u32) (bytes u32)) nil
+  (let ((me (find-if (lambda (s)
+                       (and (>= dst-cpu-va (second s))
+                            (<= (+ (- dst-cpu-va (second s)) bytes) (length (third s)))))
+                     *d3dkmt-ref-sysmems*)))
+    (when me
+      (let ((off (- dst-cpu-va (second me))) (vec (third me)))
+        (dotimes (i bytes)
+          (setf (aref vec (+ off i)) (aref *d3dkmt-ref-arg* (+ arg-off i)))))))
+  nil)
+(defhost host-d3dkmt-current-pid () u32
+  (if (not (eq *d3dkmt-ref-mode* :none)) 1234 0))
 (defhost host-d3dkmt-submit-command ((commands-va u64) (command-len u32) (flags u32) (hcontext u32)
                                      (pdd-off u32) (pdd-size u32)) s32
   (declare (ignore flags pdd-off pdd-size))
@@ -461,13 +592,15 @@
         0)))
 (defhost host-d3dkmt-submit-command-to-hw-queue ((hhw-queue u32) (fence-id u64) (cmd-va u64) (cmd-len u32)
                                                  (pdd-off u32) (pdd-size u32)) s32
-  (declare (ignore pdd-off pdd-size))
   (if (eq *d3dkmt-ref-mode* :none)
       (sext 32 #xC00000BB)
-      (progn
-        (push (list :hwqueue hhw-queue cmd-va cmd-len fence-id) *d3dkmt-ref-submissions*)
-        (setq *d3dkmt-ref-status* 0)
-        0)))
+      (let ((st (if *d3dkmt-ref-submit-hwq-fn*
+                    (funcall *d3dkmt-ref-submit-hwq-fn* hhw-queue fence-id cmd-va cmd-len pdd-off pdd-size)
+                    0)))
+        (when (= st 0)
+          (push (list :hwqueue hhw-queue cmd-va cmd-len fence-id) *d3dkmt-ref-submissions*))
+        (setq *d3dkmt-ref-status* st)
+        st)))
 (defhost host-d3dkmt-last-status () s32 (sext 32 *d3dkmt-ref-status*))
 (defhost host-d3dkmt-last-error () u32 *d3dkmt-ref-err*)
 (defhost host-d3dkmt-last-bytes () u32 *d3dkmt-ref-bytes*)
@@ -556,6 +689,12 @@
   (declare (type d3dkmt-adapter a) (type u32 node-ordinal engine-affinity flags pdd-off pdd-size))
   (host-d3dkmt-create-context-virtual (d3da-hdevice a) node-ordinal engine-affinity flags pdd-off pdd-size))
 
+(defun d3dkmt-create-context-virtual-hint (a node-ordinal engine-affinity flags client-hint pdd-off pdd-size)
+  "Create a WDDM virtual context with D3DKMT_CLIENTHINT on adapter A -> hContext or 0."
+  (declare (type d3dkmt-adapter a) (type u32 node-ordinal engine-affinity flags client-hint pdd-off pdd-size))
+  (host-d3dkmt-create-context-virtual-hint (d3da-hdevice a) node-ordinal engine-affinity flags client-hint
+                                           pdd-off pdd-size))
+
 (defun d3dkmt-destroy-context (hcontext)
   "Destroy a WDDM context handle."
   (declare (type u32 hcontext))
@@ -601,6 +740,11 @@
   (declare (type d3dkmt-adapter a) (type u32 hsync flags) (type u64 fence-val))
   (host-d3dkmt-wait-from-cpu (d3da-hdevice a) hsync fence-val flags))
 
+(defun d3dkmt-wait-from-cpu-timeout (a hsync fence-val flags timeout-ms)
+  "Wait up to TIMEOUT-MS on CPU until monitored fence HSYNC reaches FENCE-VAL -> NTSTATUS."
+  (declare (type d3dkmt-adapter a) (type u32 hsync flags timeout-ms) (type u64 fence-val))
+  (host-d3dkmt-wait-from-cpu-timeout (d3da-hdevice a) hsync fence-val flags timeout-ms))
+
 (defun d3dkmt-signal-from-gpu (hcontext hsync fence-val)
   "Submit GPU fence signal of HSYNC to FENCE-VAL on HCONTEXT -> NTSTATUS."
   (declare (type u32 hcontext hsync) (type u64 fence-val))
@@ -630,6 +774,31 @@
   "Allocate ExistingSysMem WDDM allocation on A, writing CPU VA u64 at OUT-CPU-VA-OFF -> hAllocation or 0."
   (declare (type d3dkmt-adapter a) (type u64 size-bytes) (type u32 out-cpu-va-off))
   (host-d3dkmt-create-alloc-sysmem (d3da-hdevice a) size-bytes out-cpu-va-off))
+
+(defun d3dkmt-create-alloc2-pdd (a flags pdd-off pdd-size)
+  "Create a WDDM D3DKMTCreateAllocation2 with driver-private allocation data -> hAllocation or 0."
+  (declare (type d3dkmt-adapter a) (type u32 flags pdd-off pdd-size))
+  (host-d3dkmt-create-alloc2-pdd (d3da-hdevice a) flags pdd-off pdd-size))
+
+(defun d3dkmt-lock2 (a halloc flags out-cpu-va-off)
+  "Lock allocation HALLOC on A for CPU access, writing CPU VA u64 at OUT-CPU-VA-OFF -> NTSTATUS."
+  (declare (type d3dkmt-adapter a) (type u32 halloc flags out-cpu-va-off))
+  (host-d3dkmt-lock2 (d3da-hdevice a) halloc flags out-cpu-va-off))
+
+(defun d3dkmt-unlock2 (a halloc)
+  "Unlock allocation HALLOC on A -> NTSTATUS."
+  (declare (type d3dkmt-adapter a) (type u32 halloc))
+  (host-d3dkmt-unlock2 (d3da-hdevice a) halloc))
+
+(defun d3dkmt-make-resident (hpaging-queue allocs-off count flags out-off)
+  "Make COUNT allocations at ALLOCS-OFF resident on HPAGING-QUEUE, writing d3dddi_makeresident at OUT-OFF -> NTSTATUS."
+  (declare (type u32 hpaging-queue allocs-off count flags out-off))
+  (host-d3dkmt-make-resident hpaging-queue allocs-off count flags out-off))
+
+(defun d3dkmt-evict (a allocs-off count flags)
+  "Evict COUNT allocations at ALLOCS-OFF on A -> NTSTATUS."
+  (declare (type d3dkmt-adapter a) (type u32 allocs-off count flags))
+  (host-d3dkmt-evict (d3da-hdevice a) allocs-off count flags))
 
 (defun d3dkmt-destroy-alloc-sysmem (a halloc cpu-va)
   "Destroy ExistingSysMem allocation HALLOC and free backing memory CPU-VA."
