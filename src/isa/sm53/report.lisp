@@ -87,6 +87,7 @@
     (declare (type (unsigned-byte 64) a) (type (unsigned-byte 8) one) (type (unsigned-byte 32) op))
     (mx-value-case :3d set-report-semaphore-d operation op
       ((release)
+       (mx-flush-targets)
        (setq *mx-reports* (+ *mx-reports* 1))
        (mx-report-write a (if reduce (mx-report-reduce a payload v) payload) one))
       ((acquire)

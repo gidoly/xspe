@@ -1135,6 +1135,7 @@ static int make_device(void)
 	f2.features.textureCompressionBC = KIT_VK_FEATURE_TEXTURE_COMPRESSION_BC;
 	f2.features.textureCompressionASTC_LDR = KIT_VK_FEATURE_TEXTURE_COMPRESSION_ASTC_LDR;
 	f12.samplerMirrorClampToEdge = KIT_VK_FEATURE_SAMPLER_MIRROR_CLAMP_TO_EDGE;
+	f12.samplerFilterMinmax = KIT_VK_FEATURE_SAMPLER_FILTER_MINMAX;
 	f2.features.shaderClipDistance = KIT_VK_FEATURE_SHADER_CLIP_DISTANCE; /* translated vertex programs */
 	/* the GS's rasterizer (raster.lisp's 32-bit memory) needs it; asked of this device, not the build's */
 	vkGetPhysicalDeviceFeatures(P.pd, &has);
@@ -3272,9 +3273,10 @@ void CTIL_N(host_vkp_image_use)(uint32_t image, uint32_t use)
 }
 
 /* record a copy of the upload buffer at OFFSET (tightly packed rows) into LEVEL, LAYER (or the
-   3D level's DEPTH slices) of IMAGE; the image is moved to transfer destination first */
-void CTIL_N(host_vkp_texture_copy)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width,
-	uint32_t height, uint32_t depth, uint32_t offset)
+   3D level's DEPTH slices) of IMAGE; ASPECT (0 = image's depth/color default, else VkImageAspectFlags).
+   The image is moved to transfer destination first */
+void CTIL_N(host_vkp_texture_copy_aspect)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width,
+	uint32_t height, uint32_t depth, uint32_t offset, uint32_t aspect)
 {
 	struct target *t;
 	VkBufferImageCopy c;
@@ -3284,7 +3286,8 @@ void CTIL_N(host_vkp_texture_copy)(uint32_t image, uint32_t level, uint32_t laye
 	CTIL_N(host_vkp_image_use)(image, 3);
 	memset(&c, 0, sizeof c);
 	c.bufferOffset = offset % P.up_chunk;
-	c.imageSubresource.aspectMask = t->depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+	c.imageSubresource.aspectMask = aspect ? (VkImageAspectFlags)aspect
+					       : (t->depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT);
 	c.imageSubresource.mipLevel = level;
 	c.imageSubresource.baseArrayLayer = layer;
 	c.imageSubresource.layerCount = 1;
@@ -3292,6 +3295,12 @@ void CTIL_N(host_vkp_texture_copy)(uint32_t image, uint32_t level, uint32_t laye
 	c.imageExtent.height = height;
 	c.imageExtent.depth = depth ? depth : 1;
 	vkCmdCopyBufferToImage(P.cb[P.slot], P.up_buf[up_index(offset)], t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+}
+
+void CTIL_N(host_vkp_texture_copy)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width,
+	uint32_t height, uint32_t depth, uint32_t offset)
+{
+	CTIL_N(host_vkp_texture_copy_aspect)(image, level, layer, width, height, depth, offset, 0);
 }
 
 /* BYTES of guest memory at EA into the upload buffer at OFFSET, every SWAP bytes reversed (0, 1: none) */
@@ -3424,10 +3433,10 @@ void CTIL_N(host_vkp_put_guest_strided)(uint32_t offset, uint32_t ea, uint32_t c
 	}
 }
 
-/* record a copy of WIDTH x HEIGHT texels of level 0, layer 0 of IMAGE (its depth aspect for a
-   depth image) to the write-back buffer at OFFSET -> 0, or -1 when it does not fit */
-int32_t CTIL_N(host_vkp_read_image)(uint32_t image, uint32_t width, uint32_t height, uint32_t offset,
-	uint32_t texel_bytes)
+/* record a copy of WIDTH x HEIGHT texels of level 0, layer 0 of IMAGE (ASPECT 0 = default depth/color,
+   else VkImageAspectFlags) to the write-back buffer at OFFSET -> 0, or -1 when it does not fit */
+int32_t CTIL_N(host_vkp_read_image_aspect)(uint32_t image, uint32_t width, uint32_t height, uint32_t offset,
+	uint32_t texel_bytes, uint32_t aspect)
 {
 	struct target *t;
 	VkBufferImageCopy c;
@@ -3441,7 +3450,8 @@ int32_t CTIL_N(host_vkp_read_image)(uint32_t image, uint32_t width, uint32_t hei
 	CTIL_N(host_vkp_image_use)(image, 2);
 	memset(&c, 0, sizeof c);
 	c.bufferOffset = offset;
-	c.imageSubresource.aspectMask = t->depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+	c.imageSubresource.aspectMask = aspect ? (VkImageAspectFlags)aspect
+					       : (t->depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT);
 	c.imageSubresource.layerCount = 1;
 	c.imageExtent.width = width;
 	c.imageExtent.height = height;
@@ -3450,6 +3460,12 @@ int32_t CTIL_N(host_vkp_read_image)(uint32_t image, uint32_t width, uint32_t hei
 	barrier(P.cb[P.slot], t->image, t->format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, was);
 	t->layout = was;
 	return 0;
+}
+
+int32_t CTIL_N(host_vkp_read_image)(uint32_t image, uint32_t width, uint32_t height, uint32_t offset,
+	uint32_t texel_bytes)
+{
+	return CTIL_N(host_vkp_read_image_aspect)(image, width, height, offset, texel_bytes, 0);
 }
 
 /* wait until the GPU has run every submitted frame (the write-back buffer is then filled); the older slot first

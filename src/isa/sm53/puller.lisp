@@ -283,6 +283,7 @@
       (1 (mx-park ch +park-semaphore+ a payload 0 now))         ; ACQUIRE
       (4 (mx-park ch +park-semaphore+ a payload 1 now))         ; ACQ_GEQ
       (2                                                        ; RELEASE
+       (mx-flush-targets)
        (mx-write32 a payload)
        (unless (logbitp 24 v)            ; 16 bytes: the payload, 0, the timestamp
          (mx-write32 (+ a 4) 0)

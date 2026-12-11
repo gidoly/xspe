@@ -219,6 +219,7 @@
   region-clamp region-repeat)                           ; the GS's CLAMP, the PS1's texture window: see sampler
 (defgfxenum filter nearest linear convolution)          ; convolution: the RSX's quincunx/gaussian
 (defgfxenum mipmap-mode nearest linear none)            ; none: level 0 only (RSX, GL's non-mip filters)
+(defgfxenum reduction-mode average min max)             ; weighted average, minimum, maximum (Vulkan 1.2)
 ;; how primitives cover pixels and attributes interpolate: Vulkan's (pixel centres, the top-left
 ;; rule, perspective-correct); the PS1's (spans stepped by a 16.16 DDA from the top vertex, pixels
 ;; whose top-left corner is inside, attributes in 20.12 from the first vertex:
@@ -602,6 +603,7 @@
     (min-filter (enum filter)) (mag-filter (enum filter)) (mipmap-mode (enum mipmap-mode))
     (lod-bias f32) (min-lod f32) (max-lod f32 1000.0) (anisotropy f32 1.0)
     (compare-enable u1) (compare (enum compare-op))
+    (reduction (enum reduction-mode))
     (border-r f32) (border-g f32) (border-b f32) (border-a f32)
     ;; region-clamp: coordinates clamp to [U0, U1] (texels); region-repeat:
     ;; u becomes (u AND U0) OR U1 (the GS's CLAMP; the PS1's texture window:

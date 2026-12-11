@@ -7,7 +7,6 @@ p1 ib-binds 7
 p1 ib-kept 5
 p1 ib-why-cb 1
 p1 ib-why-type 1
-maxwell: a sampler's reduction filter (minimum, maximum) is not in the abstract state: averaged
 tex-part-hits 1
 tex-part-misses 3
 tex-part-why-write 1

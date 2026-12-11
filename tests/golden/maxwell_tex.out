@@ -23,13 +23,12 @@ unit 0 kind 1 format 18116 (key 108) address 123456000 layout 10 tile 2 pitch 10
 sampler 0 address 0 1 2 compare 0 0 filter 1 1 1 lod -1500 0 13000 anisotropy 16000 border 0 0 0 0
 unit 1 kind 1 format 18121 (key 38C) address 200001000 layout 0 tile 0 pitch 256 size 100 50 1 levels 1 swizzle 3 4 1 2 srgb 0 unnormalized 1
 sampler 1 address 3 3 3 compare 0 0 filter 0 0 2 lod 0 0 0 anisotropy 1000 border 1000 500 250 1000
-maxwell: a sampler's reduction filter (minimum, maximum) is not in the abstract state: averaged
 unit 2 kind 2 format 1814D (key 11D) address 300000000 layout 10 tile 11 pitch 32 size 32 32 8 levels 1 swizzle 3 1 1 2 srgb 0 unnormalized 0
 sampler 2 address 5 4 6 compare 0 0 filter 0 0 0 lod 0 0 0 anisotropy 1000 border 0 0 0 0
 maxwell: a sampler's VCAA magnification filter is not in the abstract state: linear
 unit 3 kind 3 format 18155 (key 24) address 310000000 layout 10 tile 0 pitch 128 size 64 64 1 levels 7 swizzle 3 4 5 6 srgb 0 unnormalized 0
 sampler 3 address 7 7 7 compare 0 0 filter 1 1 1 lod 0 1000 6000 anisotropy 4000 border 0 0 0 0
-unit 4 kind 4 format 1815D (key 29) address 320000000 layout 10 tile 4 pitch 512 size 128 128 1 levels 1 swizzle 3 3 3 3 srgb 0 unnormalized 0
+unit 4 kind 4 format 18162 (key 29) address 320000000 layout 10 tile 4 pitch 512 size 128 128 1 levels 1 swizzle 3 3 3 3 srgb 0 unnormalized 0
 sampler 4 address 2 2 2 compare 1 3 filter 1 1 2 lod 0 0 0 anisotropy 1000 border 0 0 0 0
 maxwell: an array or buffer texture is refused: the abstract state has no texture layers (counted)
 unit 5 refused (0)
@@ -40,17 +39,16 @@ sampler 6 address 0 0 0 compare 0 0 filter 1 1 2 lod 0 0 0 anisotropy 1000 borde
 maxwell: a texture whose components' data types differ is refused (counted)
 unit 7 refused (0)
 sampler 7 address 0 0 0 compare 0 0 filter 1 1 2 lod 0 0 0 anisotropy 1000 border 0 0 0 0
-maxwell: a texture of a format with no description (fmtgfx.lisp) is refused (counted)
-unit 8 refused (0)
+unit 8 kind 1 format 1815D (key 6) address 0 layout 10 tile 0 pitch 16 size 8 8 1 levels 1 swizzle 3 4 5 6 srgb 0 unnormalized 0
 sampler 8 address 0 0 0 compare 0 0 filter 1 1 2 lod 0 0 0 anisotropy 1000 border 0 0 0 0
 maxwell: a multisampled texture is refused (counted)
 unit 9 refused (0)
 sampler 9 address 0 0 0 compare 0 0 filter 1 1 2 lod 0 0 0 anisotropy 1000 border 0 0 0 0
-derived 5 refused 5
+derived 6 refused 4
 unit 12 kind 1 format 18116 (key 108) address 123456000 layout 10 tile 2 pitch 1024 size 256 128 1 levels 9 swizzle 3 4 5 6 srgb 7 unnormalized 0
 sampler 12 address 0 1 2 compare 0 0 filter 1 1 1 lod -1500 0 13000 anisotropy 16000 border 0 0 0 0
 maxwell: a texture or sampler index past its pool's largest is refused (counted)
 unit 13 refused (0)
 sampler 13 address 0 0 0 compare 0 0 filter 0 0 0 lod 0 0 1000000 anisotropy 1000 border 0 0 0 0
-derived 6 refused 6
+derived 7 refused 5
 [exit 0]

@@ -38,6 +38,7 @@ xspe_eval_test(vk_gpus ${XSPE_CORE} ${XSPE_SPIRV} ${vk_gpu_models} ${XSPE_VK} ${
 
 # semantics applied to the reference model, pipeline bake and bind, costs
 xspe_eval_test(vk_sem ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/sem.lisp)
+xspe_eval_test(vk_sampler ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/state.lisp ${vk_dir}/sampler.lisp)
 xspe_eval_test(vk_cost ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/cost.lisp)
 # the sampling primitives' meaning: nearest and linear on a 2 x 2 texture
 xspe_eval_test(vk_sample ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/sample.lisp)

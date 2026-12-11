@@ -114,9 +114,24 @@
 (defhook nvn-buffer-get-memory-offset "nvnBufferGetMemoryOffset"
   :family buffer :ret :isize :args ((buf :addr))
   (nr64 (+ buf +buf-offset+)))
+(defun nvn-buffer-sync-range (buf offset size write-p)
+  "notify GPU caches of a CPU flush (WRITE-P = t) or read (WRITE-P = nil) over [OFFSET, OFFSET+SIZE) of buffer BUF"
+  (declare (type (unsigned-byte 64) buf size) (type (signed-byte 64) offset))
+  (when (and (/= buf 0) (= (nr32 (+ buf +buf-magic+)) +nvn-magic-buf+))
+    (let ((off64 (wrap 64 offset))
+          (bsz (nr64 (+ buf +buf-size+)))
+          (pool (nr64 (+ buf +buf-pool+)))
+          (poff (nr64 (+ buf +buf-offset+))))
+      (declare (type (unsigned-byte 64) off64 bsz pool poff))
+      (when (< off64 bsz)
+        (let ((span (min (if (> size 0) size bsz) (- bsz off64))))
+          (declare (type (unsigned-byte 64) span))
+          (nvn-pool-sync-range pool (wrap 64 (+ poff off64)) span write-p)))))
+  0)
+
 (defhook nvn-buffer-flush-mapped-range "nvnBufferFlushMappedRange"
   :family buffer :ret :void :args ((buf :addr) (offset :isize) (size :usize))
-  0)
+  (nvn-buffer-sync-range buf offset size t))
 (defhook nvn-buffer-invalidate-mapped-range "nvnBufferInvalidateMappedRange"
   :family buffer :ret :void :args ((buf :addr) (offset :isize) (size :usize))
-  0)
+  (nvn-buffer-sync-range buf offset size nil))

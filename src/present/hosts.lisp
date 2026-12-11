@@ -207,6 +207,11 @@
   (present-ref-trace "texture-copy" image level layer width height depth offset)
   nil)
 
+(defhost host-vkp-texture-copy-aspect ((image u32) (level u32) (layer u32) (width u32) (height u32) (depth u32)
+                                       (offset u32) (aspect u32)) nil
+  (present-ref-trace "texture-copy-aspect" image level layer width height depth offset aspect)
+  nil)
+
 ;; BYTES of guest memory at EA into the upload buffer at OFFSET, every SWAP
 ;; bytes reversed (0 or 1: as they are)
 (defhost host-vkp-put-guest ((offset u32) (ea u32) (bytes u32) (swap u32)) nil
@@ -247,6 +252,11 @@
 ;; does not fit
 (defhost host-vkp-read-image ((image u32) (width u32) (height u32) (offset u32) (texel-bytes u32)) s32
   (present-ref-trace "read-image" image width height offset texel-bytes)
+  0)
+
+(defhost host-vkp-read-image-aspect ((image u32) (width u32) (height u32) (offset u32) (texel-bytes u32)
+                                     (aspect u32)) s32
+  (present-ref-trace "read-image-aspect" image width height offset texel-bytes aspect)
   0)
 
 ;; wait for the GPU to finish what was submitted: the write-back buffer is then filled

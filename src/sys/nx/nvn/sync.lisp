@@ -15,10 +15,10 @@
   1)
 
 (defun nvn-sync-initialize-from-fenced-glsync (sync dev gl-sync status)
-  "OpenGL interop sync: no OpenGL here, zero SYNC, write status 1 if non-null, return 0 (NVN_FALSE)"
+  "OpenGL interop sync: no OpenGL here, zero SYNC, write status 4 if non-null, return 0 (NVN_FALSE)"
   (declare (type (unsigned-byte 64) sync dev status) (type (unsigned-byte 32) gl-sync) (ignore dev gl-sync))
   (unless (= sync 0) (nvn-zero sync #x20))
-  (unless (= status 0) (nw32 status 1))
+  (unless (= status 0) (nw32 status 4))
   (when (nvn-say-once 67)
     (say 0 "nvn: the program asked for an OpenGL sync, which the kit has no OpenGL for"))
   0)

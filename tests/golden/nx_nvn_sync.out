@@ -38,7 +38,7 @@ ok hook-trap handled SyncInitializeFromFencedGLSync: 0
 ok SyncInitializeFromFencedGLSync returns 0: 0
 ok SyncInitializeFromFencedGLSync zeros magic: 0
 ok SyncInitializeFromFencedGLSync zeros fenced: 0
-ok SyncInitializeFromFencedGLSync writes status 1: 1
+ok SyncInitializeFromFencedGLSync writes status 4: 4
 ok hook-trap handled SyncCreateGLSync: 0
 ok SyncCreateGLSync returns 4: 4
 ok SyncCreateGLSync leaves output untouched: 1311768467463790320

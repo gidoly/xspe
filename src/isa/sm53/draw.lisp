@@ -195,6 +195,7 @@
 (defconstant +mx-event-draw+ 1)
 (defconstant +mx-event-clear+ 2)
 (defconstant +mx-event-launch+ 3)       ; compute.lisp
+(defconstant +mx-event-draw-texture+ 4) ; DRAW_TEXTURE (0x420..0x42B)
 (defconstant +mx-scissor-full+ #x10000) ; a scissor that is off: the 16-bit coordinates' range
 
 (declaim (type gfx *mx-gfx*)
@@ -210,8 +211,8 @@
 
 (declaim (notinline mx-event))
 (defun mx-event (ch kind)
-  "a draw (+MX-EVENT-DRAW+), a clear (+MX-EVENT-CLEAR+) or a compute launch (+MX-EVENT-LAUNCH+) of channel CH, with
-   *MX-GFX* (or compute.lisp's *MX-LAUNCH-...*) its state: a consumer defines this again"
+  "a draw (+MX-EVENT-DRAW+), a clear (+MX-EVENT-CLEAR+), a compute launch (+MX-EVENT-LAUNCH+), or a
+   texture draw (+MX-EVENT-DRAW-TEXTURE+) of channel CH, with *MX-GFX* its state: a consumer defines this again"
   (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 8) kind) (ignorable ch kind))
   nil)
 
@@ -937,6 +938,14 @@
               (gs clear layer) layer)
         (setq *mx-clears* (+ *mx-clears* 1))
         (mx-event ch +mx-event-clear+))))
+
+(defmethod-mx :3d draw-texture-src-y0 (ch v i last)
+  (declare (ignore v i last))
+  (if (not (mx-render-on-p ch))
+      (setq *mx-render-off* (+ *mx-render-off* 1))
+      (progn
+        (setq *mx-draws* (+ *mx-draws* 1))
+        (mx-event ch +mx-event-draw-texture+))))
 
 (defun mx-draw-reset ()
   "the draws' state as at power on (maxwell-reset)"

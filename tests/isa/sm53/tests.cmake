@@ -153,6 +153,7 @@ xspe_eval_test(maxwell_sph ${XSPE_CORE} ${sm53_gm20b} ${sm53_t}/sph.lisp)
 # units; txref.c prints ScarletNX's tic_decode and tsc_decode of the same words (with a checkout), which must give the
 # lines of maxwell_tex.out before "kit:"
 xspe_eval_test(maxwell_tex ${XSPE_CORE} ${sm53_gm20b} ${sm53_t}/tic.lisp)
+xspe_eval_test(maxwell_ticred ${XSPE_CORE} ${sm53_gm20b} ${sm53_t}/ticred.lisp)
 if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
     add_test(NAME maxwell_tex_scarletnx
         COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DSRC=${sm53_t}/txref.c -DLISP=${sm53_t}/tic.lisp

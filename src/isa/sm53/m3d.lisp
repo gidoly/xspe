@@ -148,7 +148,7 @@
 (define-mx-unrun :3d
   (set-stream-out-buffer-load-write-pointer 1 0) (set-stream-out-buffer-load-write-pointer 1 1)
   (set-stream-out-buffer-load-write-pointer 1 2) (set-stream-out-buffer-load-write-pointer 1 3)
-  draw-texture-src-y0 draw-inline-index4x8
+  draw-inline-index4x8
   clear-report-value draw-inline-index draw-inline-index2x16)
 
 ;;; ---- the shadow RAM in front of the dispatch ----------------------------------------------------------------------

@@ -1,0 +1,7 @@
+tsc red 0 -> 0 warned=0
+tsc red 1 -> 1 warned=0
+tsc red 2 -> 2 warned=0
+tsc red 3 -> 0 warned=0
+draw-tex: unrun=0 draws=1 render-off=1 events=(4)
+flushes=2 sem3d=77 semp=88
+[exit 0]
