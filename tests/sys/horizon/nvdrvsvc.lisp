@@ -427,6 +427,103 @@
       (check "the SVC again: Success in X0, the value back"
              (list (progn (svc-send-sync-request (cpu0)) (aref (isa.a64:a64-x (cpu0)) 0)) (got 12)) '(0 7))
       (check "no wait was answered Timeout at once" sys.horizon.service::*nv-short-waits* 0)))
+
+;;; ---- host1x channels (/dev/nvhost-nvdec, /dev/nvhost-vic, /dev/nvhost-ctrl-vic) + IOVA + DMA decode (UNVERIFIED) ----
+(format t "~%---- host1x channels: NVDEC, VIC, IOVA table, command stream, syncpoints~%")
+(let* ((nvdec (first (nv-open "/dev/nvhost-nvdec")))
+       (vic   (first (nv-open "/dev/nvhost-vic")))
+       (vctl  (first (nv-open "/dev/nvhost-ctrl-vic")))
+       (h-cb  (nvmap-new #x1000 #x30000))
+       (h-st  (nvmap-new #x1000 #x31000))
+       (h-pic (nvmap-new #x1000 #x32000))
+       (h-b2  (nvmap-new #x20000 #x40000)))
+  (check "host1x device kinds + ctrl-vic"
+         (list (aref sys.horizon.service::*nvf-dev* nvdec)
+               (aref sys.horizon.service::*nvf-dev* vic)
+               (aref sys.horizon.service::*nvf-dev* vctl))
+         '(8 9 16))
+  ;; GET_CLK_RATE & SET_CLK_RATE on channel and host1x ctrl
+  (clear-in 8)
+  (check "GET_CLK_RATE on vic and nvhost-ctrl-vic"
+         (list (io vic #xC0080023 8) (got 0) (io vctl #xC0080023 8) (got 0) (io vctl #x40080024 8))
+         '(0 614400000 0 614400000 0))
+  ;; GET_SYNCPOINT & GET_WAITBASE
+  (clear-in 8) (put 0 0) (io nvdec #xC0080002 8)
+  (let ((sp-dec (got 4)))
+    (clear-in 8) (put 0 0) (io nvdec #xC0080002 8)
+    (let ((sp-dec2 (got 4)))
+      (clear-in 8) (put 0 16)
+      (check "GET_SYNCPOINT stable + out-of-range BadParameter + GET_WAITBASE 0"
+             (list (<= 20 sp-dec 127) (= sp-dec sp-dec2) (io nvdec #xC0080002 8)
+                   (progn (clear-in 8) (io nvdec #xC0080003 8)) (got 4))
+             '(t t 4 0 0))
+      ;; MAP_BUFFER IOVA table + iova_ptr bounds + forget on nvmap FREE
+      (clear-in 28)
+      (put 0 2) (put 12 h-st) (put 20 h-b2)
+      (io nvdec #xC01C0009 28)
+      (let ((iova-st (got 16)) (iova-b2 (got 24)))
+        (clear-in 28)
+        (put 0 1) (put 12 h-pic)
+        (io nvdec #xC01C0009 28)
+        (let ((iova-pic (got 16)))
+          (check "MAP_BUFFER allocates 64 KiB-aligned IOVAs with trailing guard page"
+                 (list (= iova-st #x10000000) (= iova-b2 #x10020000)
+                       (= (sys.horizon.service::h1x-iova-guest iova-st 16) #x31000)
+                       (= (sys.horizon.service::h1x-iova-guest (+ iova-st #xFFF) 1) #x31FFF)
+                       (sys.horizon.service::h1x-iova-guest (+ iova-st #xFFF) 2)
+                       (sys.horizon.service::h1x-iova-guest (+ iova-st #x1000) 1))
+                 '(t t t t 0 0))
+          ;; Write H.264 4x3 MB dims into pic buffer at #x64 / #x68
+          (ww32 (+ #x32000 #x64) 4)
+          (ww32 (+ #x32000 #x68) 3)
+          ;; Build host1x command stream at #x30000 for NVDEC:
+          ;;   SET_METHOD0=0x80 (CODEC_ID), SET_METHOD1=3 (H264)
+          ;;   SET_METHOD0=0x101 (PICTURE_INFO), SET_METHOD1=(iova-pic >> 8)
+          ;;   SET_METHOD0=0x109 (FRAME_STATS), SET_METHOD1=(iova-st >> 8)
+          ;;   SET_METHOD0=0xC0 (EXECUTE), SET_METHOD1=0
+          (dotimes (i 16) (ww32 (+ #x31000 (* i 4)) #xCCCCCCCC))
+          (let ((words (list (logior (ash 1 28) (ash #x10 16) 2) #x80 3
+                             (logior (ash 1 28) (ash #x10 16) 2) #x101 (ash iova-pic -8)
+                             (logior (ash 1 28) (ash #x10 16) 2) #x109 (ash iova-st -8)
+                             (logior (ash 1 28) (ash #x10 16) 2) #xC0 0)))
+            (loop for w in words for i from 0 do (ww32 (+ #x30000 (* 4 i)) w))
+            ;; First reject foreign syncpoint increment (id = 99 not owned by nvdec)
+            (clear-in #x40)
+            (put 0 1) (put 8 1) (put 12 1)
+            (put #x10 h-cb) (put #x14 0) (put #x18 (length words))
+            (put #x20 99) (put #x24 1)
+            (check "host1x SUBMIT foreign syncpoint refused BadParameter"
+                   (io nvdec #xC0400001 #x40) 4)
+            ;; Valid submit: 1 CB, 1 syncpt_incr (sp-dec += 2), 1 fence
+            (clear-in #x40)
+            (put 0 1) (put 8 1) (put 12 1)
+            (put #x10 h-cb) (put #x14 0) (put #x18 (length words))
+            (put #x20 sp-dec) (put #x24 2)
+            (check "host1x NVDEC SUBMIT runs stream, writes nvdec_status_s, advances syncpt"
+                   (list (io nvdec #xC0400001 #x40)
+                         (got #x34)
+                         (sp sp-dec)
+                         sys.horizon.service::*h1x-nvdec-jobs*
+                         (wr32 #x31000) (wr32 #x31004) (wr32 #x31008) (wr32 #x3100C))
+                   '(0 2 2 1 12 0 100000 0))
+            ;; VIC submit: get syncpoint, submit 1 immediate/incrementing Execute
+            (clear-in 8) (put 0 0) (io vic #xC0080002 8)
+            (let ((sp-vic (got 4))
+                  (vwords (list (logior (ash 1 28) (ash #x10 16) 2) #xC0 0)))
+              (loop for w in vwords for i from 0 do (ww32 (+ #x30100 (* 4 i)) w))
+              (clear-in #x40)
+              (put 0 1) (put 8 1) (put 12 1)
+              (put #x10 h-cb) (put #x14 #x100) (put #x18 (length vwords))
+              (put #x20 sp-vic) (put #x24 1)
+              (check "host1x VIC SUBMIT runs stream and counts VIC job"
+                     (list (io vic #xC0400001 #x40) (got #x34) (sp sp-vic) sys.horizon.service::*h1x-vic-jobs*)
+                     '(0 1 1 1)))))))
+  ;; Free nvmap handles -> drops IOVAs cleanly; close host1x fds -> frees syncpoints cleanly
+  (nvfree h-cb) (nvfree h-st) (nvfree h-pic) (nvfree h-b2)
+  (check "nvmap FREE clears host1x IOVA table"
+         sys.horizon.service::*h1x-niova* 0)
+  (nv-close vctl) (nv-close vic) (nv-close nvdec)))
+
 (defparameter *taken* (loop for i from 0 below 120
                             for fd = (first (nv-open "/dev/nvhost-gpu"))
                             collect (progn (clear-in 32) (io fd #xC020481A 32) (got 12))))

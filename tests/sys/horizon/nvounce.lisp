@@ -231,3 +231,30 @@
   (nv-close g2)
   (nv-close g1)
   (nv-close g0))
+
+(format t "~%---- Ounce parity batch: NUM_VSMS read, VSMS_MAPPING, ALLOC_GPFIFO_EX, FREE_SPACE shim, host1x~%")
+(clear-in 8) (bfill +out+ 8 #xCC)
+(check "GA10F NUM_VSMS read-only returns 12"
+       (list (io *ctrlgpu* #x80084713 8) (got 0) (got 4))
+       '(0 12 0))
+(clear-in 24) (bfill +x+ 24 #xCC)
+(check "GA10F VSMS_MAPPING RW returns 24 bytes across 6 TPCs"
+       (list (io *ctrlgpu* #xC0184714 24 :cmd 12 :x +x+ :xn 24) (wr8 +x+) (wr8 (+ +x+ 22)) (wr8 (+ +x+ 23)))
+       '(0 0 0 5))
+(clear-in 32)
+(check "ALLOC_GPFIFO_EX (0x18) returns channel syncpoint fence"
+       (list (io *gpu* #xC0204818 32) (= (got 12) (aref sys.horizon.service::*nvf-chan* *gpu*)))
+       '(0 t))
+(let ((shim2 (nvmap-new #x1000 #x22000)))
+  (clear-in 40) (put 0 1) (put 8 shim2) (put64 24 #x1000) (put64 32 #x1000000)
+  (as 6 40)
+  (check "FREE_SPACE covering 0x1000000 clears syncpoint shim"
+         (list (/= sys.horizon.service::*nv-sync-shim-cpu* 0)
+               (free-space #x1000000 1 #x1000)
+               sys.horizon.service::*nv-sync-shim-cpu*)
+         '(t 0 0))
+  (clear-in 24) (put 0 shim2) (io *nvmap* #xC0180105 24))
+(let ((ov (first (nv-open "/dev/nvhost-vic"))))
+  (check "Ounce opens /dev/nvhost-vic and closes cleanly"
+         (list (dev ov) (nv-close ov))
+         '(9 0)))

@@ -52,4 +52,11 @@ ok: UNMAP_BUFFER clears the syncpoint shim CPU page
 
 ---- nvhost-tsg-gpu: subcontext MME isolation
 ok: different subcontexts in one TSG keep separate MME groups; same subcontext shares
+
+---- Ounce parity batch: NUM_VSMS read, VSMS_MAPPING, ALLOC_GPFIFO_EX, FREE_SPACE shim, host1x
+ok: GA10F NUM_VSMS read-only returns 12
+ok: GA10F VSMS_MAPPING RW returns 24 bytes across 6 TPCs
+ok: ALLOC_GPFIFO_EX (0x18) returns channel syncpoint fence
+ok: FREE_SPACE covering 0x1000000 clears syncpoint shim
+ok: Ounce opens /dev/nvhost-vic and closes cleanly
 [exit 0]

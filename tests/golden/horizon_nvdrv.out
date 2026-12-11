@@ -117,6 +117,16 @@ ok: EVENT_WAIT again: Success, the value at 12
 ok: through the SVC: the request parks, and X0 keeps the session handle for the SVC that runs again
 ok: the SVC again: Success in X0, the value back
 ok: no wait was answered Timeout at once
+
+---- host1x channels: NVDEC, VIC, IOVA table, command stream, syncpoints
+ok: host1x device kinds + ctrl-vic
+ok: GET_CLK_RATE on vic and nvhost-ctrl-vic
+ok: GET_SYNCPOINT stable + out-of-range BadParameter + GET_WAITBASE 0
+ok: MAP_BUFFER allocates 64 KiB-aligned IOVAs with trailing guard page
+ok: host1x SUBMIT foreign syncpoint refused BadParameter
+ok: host1x NVDEC SUBMIT runs stream, writes nvdec_status_s, advances syncpt
+ok: host1x VIC SUBMIT runs stream and counts VIC job
+ok: nvmap FREE clears host1x IOVA table
 maxwell: all 108 channels are open (NVIDIA's stream library has room for 128 syncpoint ids): a channel is not opened
 ok: each channel its own syncpoint, 20 to 127, then none
 [exit 0]

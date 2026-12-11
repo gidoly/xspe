@@ -150,6 +150,9 @@
   (declare (type u64 cpu size))
   (and (<= size nv-as-size) (<= cpu (- nv-as-size size))))
 
+(declaim (type u32 *nvmap-last-size*))
+(defparameter *nvmap-last-size* 0)
+
 (defun nvh-retire (h)
   "the last reference and pin gone: the number goes to the end of the free list"
   (declare (type u32 h))
@@ -472,7 +475,12 @@
   (let ((gva (d64 0)) (size (* (d32 8) (d32 12))))
     (declare (type u64 gva size))
     (if (gva-ok-p gva size)
-        (progn (gmmu-unmap gva size 0 0) (gmap-cut gva size) (va-free gva size) nv-ok)
+        (progn (gmmu-unmap gva size 0 0)
+               (gmap-cut gva size)
+               (va-free gva size)
+               (when (and (/= *nv-sync-shim-cpu* 0) (<= gva #x1000000) (> (+ gva size) #x1000000))
+                 (setq *nv-sync-shim-cpu* 0))
+               nv-ok)
         nv-bad-parameter)))
 
 (defun as-unmap-buffer (base)
@@ -600,7 +608,11 @@
              (gva (ash (d32 (+ o 12)) bits)) (size (ash (d32 (+ o 16)) bits)))
         (declare (type u32 o h) (type u64 gva size))
         (cond ((not (gva-ok-p gva size)))
-              ((= h 0) (gmmu-unmap gva size 0 0) (gmap-cut gva size))
+              ((= h 0)
+               (gmmu-unmap gva size 0 0)
+               (gmap-cut gva size)
+               (when (and (/= *nv-sync-shim-cpu* 0) (<= gva #x1000000) (> (+ gva size) #x1000000))
+                 (setq *nv-sync-shim-cpu* 0)))
               ((not (and (nvh-live-p h) (= (aref *nvh-alloc* h) 1))))
               (t (let ((cpu (+ (aref *nvh-addr* h) (ash (d32 (+ o 8)) bits))))
                    (declare (type u64 cpu))
@@ -715,10 +727,74 @@
                                *h1x-iova-out* (ldb (byte 32 0) at))
                          nv-ok))))))))))
 
+(defun h1x-iova-guest (iova len)
+  "guest address for [IOVA, IOVA + LEN) when a single host1x IOVA mapping holds all of it, or 0 (UNVERIFIED)"
+  (declare (type u64 iova len))
+  (if (or (= len 0) (= *h1x-niova* 0))
+      0
+      (let ((lo 0) (hi *h1x-niova*))
+        (declare (type u32 lo hi))
+        (loop while (< lo hi) do
+          (let ((mid (+ lo (ash (- hi lo) -1))))
+            (declare (type u32 mid))
+            (if (<= (aref *h1x-iova* mid) iova)
+                (setq lo (+ mid 1))
+                (setq hi mid))))
+        (if (= lo 0)
+            0
+            (let* ((k (- lo 1))
+                   (base (aref *h1x-iova* k))
+                   (sz (aref *h1x-size* k))
+                   (off (- iova base)))
+              (declare (type u32 k) (type u64 base sz off))
+              (if (and (< off sz) (<= len (- sz off)))
+                  (wrap 64 (+ (aref *h1x-addr* k) off))
+                  0))))))
+
+(defun nvmap-get-info (h)
+  "guest address of allocated live nvmap handle H, or 0 when missing/unallocated; writes size to *NVMAP-LAST-SIZE* (UNVERIFIED)"
+  (declare (type u32 h))
+  (if (and (nvh-live-p h) (= (aref *nvh-alloc* h) 1))
+      (progn (setq *nvmap-last-size* (aref *nvh-size* h)) (aref *nvh-addr* h))
+      (progn (setq *nvmap-last-size* 0) 0)))
+
+(defun nvmap-addr-by-id (id)
+  "guest address of live nvmap handle ID, or 0 (UNVERIFIED)"
+  (declare (type u32 id))
+  (if (nvh-live-p id) (aref *nvh-addr* id) 0))
+
+(defun nvmap-handle-new (addr size)
+  "create and allocate an nvmap handle for guest ADDR of SIZE bytes -> handle, or 0 (UNVERIFIED)"
+  (declare (type u64 addr size))
+  (if (or (= size 0) (> size #xFFFFFFFF) (not (page-aligned-p addr)) (not (cpu-ok-p addr size)))
+      0
+      (let ((h 0))
+        (declare (type u32 h))
+        (sd32 0 (ldb (byte 32 0) size))
+        (if (/= (nvmap-create) nv-ok)
+            0
+            (progn
+              (setq h (d32 4))
+              (dotimes (i 32) (sd8 i 0))
+              (sd32 0 h)
+              (sd64 24 addr)
+              (if (= (nvmap-alloc) nv-ok)
+                  h
+                  (progn (sd32 0 h) (nvmap-free) 0)))))))
+
+(defun nvmap-handle-drop (h)
+  "release one reference on nvmap handle H (UNVERIFIED)"
+  (declare (type u32 h))
+  (when (/= h 0)
+    (dotimes (i 24) (sd8 i 0))
+    (sd32 0 h)
+    (nvmap-free))
+  nil)
+
 (defun nvmem-reset ()
   (setq *nvh-next* 1 *nvh-nfree* 0 *va-n* 0 *gm-n* 0 *as-big-bits* 16 *as-start* as-default-start
         *as-end* as-default-end *as-split* va-base *nv-sync-shim-cpu* 0
-        *h1x-niova* 0 *h1x-iova-out* 0)
+        *h1x-niova* 0 *h1x-iova-out* 0 *nvmap-last-size* 0)
   (dotimes (h nvmap-handles) (setf (aref *nvh-alive* h) 0))
   (dotimes (fd 256) (setf (aref *as-fd-set* fd) 0))
   (va-insert 0 va-lo va-end)
