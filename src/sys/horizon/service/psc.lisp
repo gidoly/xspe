@@ -91,3 +91,15 @@
 (defipc-command "nn::psc::sf::IPmModule" 4 "AcknowledgeEx"
   :args ((in-raw (bytes #x4 4)))
   rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::psc::sf::IPmService" 0 "GetPmModule"
+  :out-objects ((out-obj0 "nn::psc::sf::IPmModule"))
+  (misc-give out-obj0 "nn::psc::sf::IPmModule"))
+
+(defipc-command "nn::psc::sf::IPmModule" 0 "Initialize_2"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5))
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0))

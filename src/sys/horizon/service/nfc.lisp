@@ -1,8 +1,21 @@
 ;;;; nfc.lisp - Horizon nfc IPC service commands and HLE state.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Copyright 2026 the ScarletNX contributors
+;;;; Ported from ScarletNX's src/nx/hle/services/misc.c ([SCARLETNX]), which is
+;;;; ported from Eden (src/core/hle/service/):
+;;;; SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+;;;; SPDX-FileCopyrightText: Copyright 2018, 2022, 2024 yuzu Emulator Project (GPL-2.0-or-later)
 ;;;; UNVERIFIED: Offline/default HLE state and IPC handlers for nfc promoted from service/stubs.
 
 (in-package :sys.horizon.service)
+
+(defconstant rc-nfc-device-not-found #x807F)
+
+(defconstant rc-nfc-not-initialized #x9A7F)
+
+(defun nfc-device (self)
+  (declare (type (unsigned-byte 32) self))
+  (if (/= (aref *obj-data* self) 0) rc-nfc-device-not-found rc-nfc-not-initialized))
 
 (declaim
   (type (unsigned-byte 32) *sh-nfc-mf-state* *sh-nfc-sys-state*)
@@ -244,3 +257,83 @@
 (defipc-command "nn::nfc::mifare::detail::IUserManager" 0 "CreateUserInterface"
   :out-objects ((out-obj0 "nn::nfc::mifare::detail::IUser"))
   (sysmisc-give out-obj0 "nn::nfc::mifare::detail::IUser"))
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::nfc::detail::IUserManager" 0 "CreateUserInterface"
+  :out-objects ((user "nn::nfc::detail::IUser"))
+  (misc-give user "nn::nfc::detail::IUser"))
+
+(defipc-command "nn::nfc::detail::IUser" 0 "InitializeOld"
+  :args ((applet-resource-user-id u64) (pid pid))
+  :buffers ((mcu-version-data #x5))
+  (setf (aref *obj-data* self) 1) rc-ok)
+
+(defipc-command "nn::nfc::detail::IUser" 1 "FinalizeOld"
+  (setf (aref *obj-data* self) 0) rc-ok)
+
+(defipc-command "nn::nfc::detail::IUser" 2 "GetStateOld"
+  :outs ((state u32))
+  (setq state (aref *obj-data* self)) rc-ok)
+
+(defipc-command "nn::nfc::detail::IUser" 3 "IsNfcEnabledOld"
+  :outs ((enabled b8))
+  (setq enabled 1) rc-ok)
+
+(defipc-command "nn::nfc::detail::IUser" 400 "Initialize"
+  :args ((applet-resource-user-id u64) (pid pid))
+  :buffers ((mcu-version-data #x5))
+  (setf (aref *obj-data* self) 1) rc-ok)
+
+(defipc-command "nn::nfc::detail::IUser" 401 "Finalize"
+  (setf (aref *obj-data* self) 0) rc-ok)
+
+(defipc-command "nn::nfc::detail::IUser" 402 "GetState"
+  :outs ((state u32))
+  (setq state (aref *obj-data* self)) rc-ok)
+
+(defipc-command "nn::nfc::detail::IUser" 403 "IsNfcEnabled"
+  :outs ((enabled b8))
+  (setq enabled 1) rc-ok)
+
+(defipc-command "nn::nfc::detail::IUser" 404 "ListDevices"
+  :buffers ((devices #xA (bytes 8)))
+  :outs ((count i32))
+  (nfc-device self))
+
+(defipc-command "nn::nfc::detail::IUser" 405 "GetDeviceState"
+  :args ((device-handle "nn::nfc::DeviceHandle"))
+  :outs ((state u32))
+  (setq state nfc-finalized) rc-ok)
+
+(defipc-command "nn::nfc::detail::IUser" 406 "GetNpadId"
+  :args ((device-handle "nn::nfc::DeviceHandle"))
+  :outs ((npad-id u32))
+  (nfc-device self))
+
+(defipc-command "nn::nfc::detail::IUser" 407 "AttachAvailabilityChangeEvent"
+  :out-handles ((event copy))
+  (misc-event event))
+
+(defipc-command "nn::nfc::detail::IUser" 408 "StartDetection"
+  :args ((device-handle "nn::nfc::DeviceHandle") (protocol u32))
+  (nfc-device self))
+
+(defipc-command "nn::nfc::detail::IUser" 409 "StopDetection"
+  :args ((device-handle "nn::nfc::DeviceHandle"))
+  (nfc-device self))
+
+(defipc-command "nn::nfc::detail::IUser" 410 "GetTagInfo"
+  :args ((device-handle "nn::nfc::DeviceHandle"))
+  :buffers ((info #x1A (bytes #x58)))
+  (nfc-device self))
+
+(defipc-command "nn::nfc::detail::IUser" 411 "AttachActivateEvent"
+  :args ((device-handle "nn::nfc::DeviceHandle"))
+  :out-handles ((event copy))
+  (nfc-device self))
+
+(defipc-command "nn::nfc::detail::IUser" 412 "AttachDeactivateEvent"
+  :args ((device-handle "nn::nfc::DeviceHandle"))
+  :out-handles ((event copy))
+  (nfc-device self))

@@ -413,3 +413,25 @@
 (defipc-command "nn::omm::srv::IDisplayLayerControl" 900 "Cmd900"
   :buffers ((buf0 #x45))
   rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::omm::detail::IOperationModeManager" 0 "GetOperationMode"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *am-docked*)
+  rc-ok)
+
+(defipc-command "nn::omm::detail::IOperationModeManager" 1 "GetOperationModeChangeEvent"
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0))
+
+(defipc-command "nn::omm::detail::IOperationModeManager" 5 "GetCradleStatus"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *am-docked*)
+  rc-ok)
+
+(defipc-command "nn::omm::detail::IOperationModeManager" 11 "GetDefaultDisplayResolution"
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 4 (if (/= *am-docked* 0) 1920 1280))
+  (out-put (+ out-raw 4) 4 (if (/= *am-docked* 0) 1080 720))
+  rc-ok)

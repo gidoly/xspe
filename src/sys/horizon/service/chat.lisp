@@ -1,5 +1,7 @@
 ;;;; chat.lisp - Horizon chat IPC service commands and HLE state.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Copyright 2026 the ScarletNX contributors
+;;;; Ported from ScarletNX's src/nx/hle/services/misc.c ([SCARLETNX])
 ;;;; UNVERIFIED: Offline/default HLE state and IPC handlers for chat promoted from service/stubs.
 
 (in-package :sys.horizon.service)
@@ -19,3 +21,13 @@
 
 (defipc-command "nn::chat::IWebUserService" 1 "Cmd1"
   rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::chat::IUserService" 0 "OpenUserShim"
+  :out-objects ((shim "nn::chat::IUserShimScopedObject"))
+  (misc-give shim "nn::chat::IUserShimScopedObject"))
+
+(defipc-command "nn::chat::IUserShimScopedObject" 1 "GetChattingEvent"
+  :out-handles ((event copy))
+  (misc-event event))

@@ -45,3 +45,10 @@
 
 (defipc-command "nn::bpc::IBoardPowerControlManager" 15 "SetUpRtcResetOnShutdown"
   (setq *si-bpc-rtc-reset* 1) rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::bpc::IBoardPowerControlManager" 4 "GetAcOk"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 1)
+  rc-ok)

@@ -1,5 +1,5 @@
-;; apm, nfp:user, aoc:u and pctl (src/sys/horizon/service/apm.lisp and
-;; misc.lisp) through sm, as Amberlith's apm, nfp, aoc and pctl cases ask
+;; apm, nfp:user, aoc:u and pctl (src/sys/horizon/service/{apm,nfp,aocsrv,pctl}.lisp
+;; and sibling per-family files) through sm, as Amberlith's apm, nfp, aoc and pctl cases ask
 ;; them. Each "ok" line checks a value against ScarletNX's misc.c (at
 ;; 6954af42; its pctl part at 9d371eb8) in TV mode.
 (in-package :sys.horizon.ipc)

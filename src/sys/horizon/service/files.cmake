@@ -29,7 +29,10 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/mii.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ldnlan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ldn.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/misc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ectx.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/mm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ntc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/stpl.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nifm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sfdnsres.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nsd.lisp

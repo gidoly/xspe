@@ -1,5 +1,10 @@
 ;;;; ns.lisp - Horizon ns IPC service commands and HLE state.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Copyright 2026 the ScarletNX contributors
+;;;; Ported from ScarletNX's src/nx/hle/services/misc.c ([SCARLETNX]), which is
+;;;; ported from Eden (src/core/hle/service/):
+;;;; SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+;;;; SPDX-FileCopyrightText: Copyright 2018, 2022, 2024 yuzu Emulator Project (GPL-2.0-or-later)
 ;;;; UNVERIFIED: Offline/default HLE state and IPC handlers for ns promoted from service/stubs.
 
 (in-package :sys.horizon.service)
@@ -157,3 +162,49 @@
 (defipc-command "nn::ns::detail::ISystemUpdateInterface" 18 "GetSendSystemUpdateProgress"
   :outs ((out-raw (bytes #x10 8)))
   (sysh-zero-out out-raw 16) rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::ns::detail::IServiceGetterInterface" 7988 "GetDynamicRightsInterface"
+  :out-objects ((iface "nn::ns::detail::IDynamicRightsInterface"))
+  (misc-give iface "nn::ns::detail::IDynamicRightsInterface"))
+
+(defipc-command "nn::ns::detail::IServiceGetterInterface" 7989 "GetReadOnlyApplicationControlDataInterface"
+  :out-objects ((iface "nn::ns::detail::IReadOnlyApplicationControlDataInterface"))
+  (misc-give iface "nn::ns::detail::IReadOnlyApplicationControlDataInterface"))
+
+(defipc-command "nn::ns::detail::IServiceGetterInterface" 7991 "GetReadOnlyApplicationRecordInterface"
+  :out-objects ((iface "nn::ns::detail::IReadOnlyApplicationRecordInterface"))
+  (misc-give iface "nn::ns::detail::IReadOnlyApplicationRecordInterface"))
+
+(defipc-command "nn::ns::detail::IServiceGetterInterface" 7992 "GetECommerceInterface"
+  :out-objects ((iface "nn::ns::detail::IECommerceInterface"))
+  (misc-give iface "nn::ns::detail::IECommerceInterface"))
+
+(defipc-command "nn::ns::detail::IServiceGetterInterface" 7993 "GetApplicationVersionInterface"
+  :out-objects ((iface "nn::ns::detail::IApplicationVersionInterface"))
+  (misc-give iface "nn::ns::detail::IApplicationVersionInterface"))
+
+(defipc-command "nn::ns::detail::IServiceGetterInterface" 7994 "GetFactoryResetInterface"
+  :out-objects ((iface "nn::ns::detail::IFactoryResetInterface"))
+  (misc-give iface "nn::ns::detail::IFactoryResetInterface"))
+
+(defipc-command "nn::ns::detail::IServiceGetterInterface" 7995 "GetAccountProxyInterface"
+  :out-objects ((iface "nn::ns::detail::IAccountProxyInterface"))
+  (misc-give iface "nn::ns::detail::IAccountProxyInterface"))
+
+(defipc-command "nn::ns::detail::IServiceGetterInterface" 7996 "GetApplicationManagerInterface"
+  :out-objects ((iface "nn::ns::detail::IApplicationManagerInterface"))
+  (misc-give iface "nn::ns::detail::IApplicationManagerInterface"))
+
+(defipc-command "nn::ns::detail::IServiceGetterInterface" 7997 "GetDownloadTaskInterface"
+  :out-objects ((iface "nn::ns::detail::IDownloadTaskInterface"))
+  (misc-give iface "nn::ns::detail::IDownloadTaskInterface"))
+
+(defipc-command "nn::ns::detail::IServiceGetterInterface" 7998 "GetContentManagementInterface"
+  :out-objects ((iface "nn::ns::detail::IContentManagementInterface"))
+  (misc-give iface "nn::ns::detail::IContentManagementInterface"))
+
+(defipc-command "nn::ns::detail::IServiceGetterInterface" 7999 "GetDocumentInterface"
+  :out-objects ((iface "nn::ns::detail::IDocumentInterface"))
+  (misc-give iface "nn::ns::detail::IDocumentInterface"))

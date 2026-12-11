@@ -4,6 +4,18 @@
 
 (in-package :sys.horizon.service)
 
+(declaim (type (unsigned-byte 32) *lbl-brightness*))
+
+(declaim (type (unsigned-byte 8) *lbl-backlight-on* *lbl-dimming* *lbl-auto*))
+
+(defparameter *lbl-brightness* #x3F000000)
+
+(defparameter *lbl-backlight-on* 1)
+
+(defparameter *lbl-dimming* 1)
+
+(defparameter *lbl-auto* 0)
+
 (declaim
   (type (unsigned-byte 32) *sh-lbl-als* *sh-lbl-amap0* *sh-lbl-amap1* *sh-lbl-amap2* *sh-lbl-delay0* *sh-lbl-delay1* *sh-lbl-map0* *sh-lbl-map1* *sh-lbl-map2* *sh-lbl-vr-bright*)
   (type (unsigned-byte 8) *sh-lbl-vr-on*)
@@ -24,6 +36,7 @@
 (defun lbl-reset ()
   "reset lbl batch HLE state at boot (services-reset, hooks.lisp)"
   (setq *sh-lbl-als* 0 *sh-lbl-amap0* 0 *sh-lbl-amap1* 0 *sh-lbl-amap2* 0 *sh-lbl-delay0* 0 *sh-lbl-delay1* 0 *sh-lbl-map0* 0 *sh-lbl-map1* 0 *sh-lbl-map2* 0 *sh-lbl-vr-bright* #x3F000000 *sh-lbl-vr-on* 0)
+  (setq *lbl-brightness* #x3F000000 *lbl-backlight-on* 1 *lbl-dimming* 1 *lbl-auto* 0)
   nil)
 
 (defipc-command "nn::lbl::detail::ILblController" 0 "SaveCurrentSetting"
@@ -102,3 +115,48 @@
 (defipc-command "nn::lbl::detail::ILblController" 29 "IsAutoBrightnessControlSupported"
   :outs ((out-raw (bytes #x1 1)))
   (out-put out-raw 1 1) rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::lbl::detail::ILblController" 2 "SetCurrentBrightnessSetting"
+  :args ((in-raw (bytes #x4 4)))
+  (setq *lbl-brightness* (wr32 in-raw))
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 3 "GetCurrentBrightnessSetting"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *lbl-brightness*)
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 4 "ApplyCurrentBrightnessSettingToBacklight"
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 5 "GetBrightnessSettingAppliedToBacklight"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *lbl-brightness*)
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 6 "SwitchBacklightOn"
+  :args ((in-raw (bytes #x8 8)))
+  (setq *lbl-backlight-on* 1)
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 7 "SwitchBacklightOff"
+  :args ((in-raw (bytes #x8 8)))
+  (setq *lbl-backlight-on* 0)
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 8 "GetBacklightSwitchStatus"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *lbl-backlight-on*)
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 11 "IsDimmingEnabled"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *lbl-dimming*)
+  rc-ok)
+
+(defipc-command "nn::lbl::detail::ILblController" 14 "IsAutoBrightnessControlEnabled"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 *lbl-auto*)
+  rc-ok)

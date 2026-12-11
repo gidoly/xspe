@@ -197,3 +197,18 @@
 (defipc-command "nn::lr::IRegisteredLocationResolver" 9 "RefreshExcluding"
   :buffers ((buf0 #x5))
   rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::lr::ILocationResolverManager" 0 "OpenLocationResolver"
+  :args ((in-raw (bytes #x1 1)))
+  :out-objects ((out-obj0 "nn::lr::ILocationResolver"))
+  (misc-give out-obj0 "nn::lr::ILocationResolver"))
+
+(defipc-command "nn::lr::ILocationResolverManager" 1 "OpenRegisteredLocationResolver"
+  :out-objects ((out-obj0 "nn::lr::IRegisteredLocationResolver"))
+  (misc-give out-obj0 "nn::lr::IRegisteredLocationResolver"))
+
+(defipc-command "nn::lr::ILocationResolverManager" 3 "OpenAddOnContentLocationResolver"
+  :out-objects ((out-obj0 "nn::lr::IAddOnContentLocationResolver"))
+  (misc-give out-obj0 "nn::lr::IAddOnContentLocationResolver"))

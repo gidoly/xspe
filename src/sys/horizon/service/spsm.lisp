@@ -72,3 +72,19 @@
 (defipc-command "nn::spsm::detail::IPowerStateInterface" 16 "SetWakeupAlarm"
   :args ((in-raw (bytes #x8 8)))
   (setq *sg-spsm-alarm* (wr64 in-raw)) rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::spsm::detail::IPowerStateInterface" 0 "GetCurrentState"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0)                         ; Awake
+  rc-ok)
+
+(defipc-command "nn::spsm::detail::IPowerStateInterface" 4 "GetNotificationMessageEventHandle"
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0))
+
+(defipc-command "nn::spsm::detail::IPowerStateInterface" 5 "ReceiveNotificationMessage"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0)
+  rc-ok)

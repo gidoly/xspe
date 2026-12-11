@@ -78,3 +78,27 @@
 (defipc-command "nn::bgtc::ITaskService" 200 "EnableStayHalfAwake"
   :args ((in-raw (bytes #x1 1)))
   (setq *si-bgtc-stay-half* (wr8 in-raw)) rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::bgtc::IStateControlService" 1 "GetState"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0)
+  rc-ok)
+
+(defipc-command "nn::bgtc::IStateControlService" 2 "GetStateChangedEvent"
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0))
+
+(defipc-command "nn::bgtc::ITaskService" 3 "GetTriggerEvent"
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0))
+
+(defipc-command "nn::bgtc::ITaskService" 14 "GetScheduleEvent"
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0))
+
+(defipc-command "nn::bgtc::ITaskService" 101 "GetOperationMode"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 *am-docked*)
+  rc-ok)

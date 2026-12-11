@@ -1,5 +1,7 @@
 ;;;; nim.lisp - Horizon nim IPC service commands and HLE state.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Copyright 2026 the ScarletNX contributors
+;;;; Ported from ScarletNX's src/nx/hle/services/misc.c ([SCARLETNX])
 ;;;; UNVERIFIED: Offline/default HLE state and IPC handlers for nim promoted from service/stubs.
 
 (in-package :sys.horizon.service)
@@ -1447,3 +1449,28 @@
 
 (defipc-command "nn::nim::detail::IShopServiceManager" 601 "NotifyFinishInitialLaunch"
   rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::nim::detail::IShopServiceAccessServerInterface" 0 "CreateServerInterface"
+  :args ((pid pid) (size u64))
+  :handles ((transfer-memory copy))
+  :out-objects ((server "nn::nim::detail::IShopServiceAccessServer"))
+  (misc-give server "nn::nim::detail::IShopServiceAccessServer"))
+
+(defipc-command "nn::nim::detail::IShopServiceAccessServerInterface" 4 "IsLargeResourceAvailable"
+  :args ((pid pid))
+  :outs ((available b8))
+  (setq available 0)
+  rc-ok)
+
+(defipc-command "nn::nim::detail::IShopServiceAccessServerInterface" 5 "CreateServerInterface2"
+  :args ((pid pid) (size u64))
+  :handles ((transfer-memory copy))
+  :out-objects ((server "nn::nim::detail::IShopServiceAccessServer"))
+  (misc-give server "nn::nim::detail::IShopServiceAccessServer"))
+
+(defipc-command "nn::nim::detail::IShopServiceAccessServer" 0 "CreateAccessorInterface"
+  :args ((type u8))
+  :out-objects ((accessor "nn::nim::detail::IShopServiceAccessor"))
+  (misc-give accessor "nn::nim::detail::IShopServiceAccessor"))

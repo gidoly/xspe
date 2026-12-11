@@ -1,8 +1,23 @@
 ;;;; olsc.lisp - Horizon olsc IPC service commands and HLE state.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Copyright 2026 the ScarletNX contributors
+;;;; Ported from ScarletNX's src/nx/hle/services/misc.c ([SCARLETNX])
 ;;;; UNVERIFIED: Offline/default HLE state and IPC handlers for olsc promoted from service/stubs.
 
 (in-package :sys.horizon.service)
+
+(defconstant rc-olsc-null-argument #xC8B3)
+
+(defconstant rc-olsc-not-initialized #xCAB3)
+
+(defconstant rc-account-membership-required #x27F27C)
+
+(defun olsc-check (self uid)
+  "check that session SELF was initialized and UID is non-zero -> rc-ok or error"
+  (declare (type (unsigned-byte 32) self) (type (unsigned-byte 64) uid))
+  (cond ((= (aref *obj-data* self) 0) rc-olsc-not-initialized)
+        ((and (= (wr64 uid) 0) (= (wr64 (+ uid 8)) 0)) rc-olsc-null-argument)
+        (t rc-ok)))
 
 (defipc-interface "nn::olsc::srv::IAsyncDataTransferPolicyRequest" :prefix "si-olsc-iasyncdata" :fallback "stub_ok")
 (defipc-interface "nn::olsc::srv::IAsyncListData" :prefix "si-olsc-iasynclist" :fallback "stub_ok")
@@ -668,3 +683,50 @@
   :args ((in-raw (bytes #x1 1)))
   :outs ((out-raw (bytes #x38 8)))
   (sysh-zero-out out-raw 56) rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::olsc::srv::IOlscServiceForApplication" 0 "Initialize"
+  :args ((pid pid))
+  (setf (aref *obj-data* self) 1)
+  rc-ok)
+
+(defipc-command "nn::olsc::srv::IOlscServiceForApplication" 10 "VerifySaveDataBackupLicenseAsync"
+  :args ((uid "nn::account::Uid"))
+  :out-objects ((result "nn::olsc::srv::IAsyncResult"))
+  (let ((r (olsc-check self uid)))
+    (declare (type (unsigned-byte 32) r))
+    (if (/= r rc-ok)
+        r
+        (progn
+          (when (ipc-say-once (logior (ash (+ (iface-of "nn::olsc::srv::IOlscServiceForApplication") 1) 16) 10))
+            (ipc-say 1 "olsc: the game checks the license for save data backups, which no online service gives here: it ends with 2124-5113, membership required"))
+          (setq r (misc-give result "nn::olsc::srv::IAsyncResult"))
+          (when (= r rc-ok)
+            (setf (aref *obj-data* (- result 1)) rc-account-membership-required))
+          r))))
+
+(defipc-command "nn::olsc::srv::IOlscServiceForApplication" 13 "GetSaveDataBackupSetting"
+  :args ((uid "nn::account::Uid"))
+  :outs ((setting "nn::olsc::SaveDataBackupSetting"))
+  (setq setting 0)
+  (olsc-check self uid))
+
+(defipc-command "nn::olsc::srv::IOlscServiceForApplication" 14 "SetSaveDataBackupSettingEnabled"
+  :args ((uid "nn::account::Uid") (enabled b8))
+  (olsc-check self uid))
+
+(defipc-command "nn::olsc::srv::IAsyncResult" 0 "GetResult"
+  (aref *obj-data* self))
+
+(defipc-command "nn::olsc::srv::IAsyncResult" 1 "Cancel"
+  rc-ok)
+
+(defipc-command "nn::olsc::srv::IAsyncResult" 2 "IsAvailable"
+  :outs ((available b8))
+  (setq available 1)
+  rc-ok)
+
+(defipc-command "nn::olsc::srv::IAsyncResult" 3 "GetSystemEvent"
+  :out-handles ((event copy))
+  (misc-event event 1))

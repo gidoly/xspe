@@ -1,8 +1,22 @@
 ;;;; irsensor.lisp - Horizon irsensor IPC service commands and HLE state.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Copyright 2026 the ScarletNX contributors
+;;;; Ported from ScarletNX's src/nx/hle/services/misc.c ([SCARLETNX])
 ;;;; UNVERIFIED: Offline/default HLE state and IPC handlers for irsensor promoted from service/stubs.
 
 (in-package :sys.horizon.service)
+
+(defconstant +irs-shm-size+ #x8000)
+
+(declaim (type (unsigned-byte 32) *irs-shm*))
+
+(defparameter *irs-shm* shm-max)
+
+;; irs's part of SERVICES-RESET (hooks.lisp)
+(defun irs-reset ()
+  "reset irsensor's shared memory slot to none"
+  (setq *irs-shm* shm-max)
+  nil)
 
 (declaim
   (type (unsigned-byte 32) *sh-irs-func*)
@@ -97,3 +111,20 @@
 (defipc-command "nn::irsensor::IIrSensorServer" 319 "ActivateIrsensorWithFunctionLevel"
   :args ((pid pid) (in-raw (bytes #x8 8)))
   (setq *sh-irs-active* 1 *sh-irs-func* (wr32 in-raw)) rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::irsensor::IIrSensorServer" 303 "DeactivateIrsensor"
+  :args ((aruid aruid))
+  rc-ok)
+
+(defipc-command "nn::irsensor::IIrSensorServer" 304 "GetIrsensorSharedMemoryHandle"
+  :args ((aruid aruid))
+  :out-handles ((shared-memory copy))
+  (misc-shm shared-memory *irs-shm* +irs-shm-size+))
+
+(defipc-command "nn::irsensor::IIrSensorServer" 311 "GetNpadIrCameraHandle"
+  :args ((npad-id u32))
+  :outs ((handle "nn::irsensor::IrCameraHandle"))
+  (out-put handle 4 npad-id)
+  rc-ok)

@@ -1,8 +1,13 @@
 ;;;; btm.lisp - Horizon btm IPC service commands and HLE state.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Copyright 2026 the ScarletNX contributors
+;;;; Ported from ScarletNX's src/nx/hle/services/misc.c ([SCARLETNX])
 ;;;; UNVERIFIED: Offline/default HLE state and IPC handlers for btm promoted from service/stubs.
 
 (in-package :sys.horizon.service)
+
+(defmacro btm-give-event (success event)
+  `(progn (setq ,success 1) (misc-event ,event)))
 
 (declaim
   (type (unsigned-byte 32) *si-kv-4*)
@@ -692,3 +697,34 @@
 (defipc-command "nn::btm::IBtmUserCore" 37 "UnregisterBleGattDataPath_2"
   :args ((pid pid) (in-raw (bytes #x18 8)))
   rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::btm::IBtmUser" 0 "GetCore"
+  :out-objects ((core "nn::btm::IBtmUserCore"))
+  (misc-give core "nn::btm::IBtmUserCore"))
+
+(defipc-command "nn::btm::IBtmUserCore" 0 "AcquireBleScanEvent"
+  :outs ((success b8))
+  :out-handles ((event copy))
+  (btm-give-event success event))
+
+(defipc-command "nn::btm::IBtmUserCore" 17 "AcquireBleConnectionEvent"
+  :outs ((success b8))
+  :out-handles ((event copy))
+  (btm-give-event success event))
+
+(defipc-command "nn::btm::IBtmUserCore" 21 "AcquireBlePairingEvent"
+  :outs ((success b8))
+  :out-handles ((event copy))
+  (btm-give-event success event))
+
+(defipc-command "nn::btm::IBtmUserCore" 26 "AcquireBleServiceDiscoveryEvent"
+  :outs ((success b8))
+  :out-handles ((event copy))
+  (btm-give-event success event))
+
+(defipc-command "nn::btm::IBtmUserCore" 33 "AcquireBleMtuConfigEvent"
+  :outs ((success b8))
+  :out-handles ((event copy))
+  (btm-give-event success event))

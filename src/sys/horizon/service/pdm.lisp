@@ -126,3 +126,33 @@
   :buffers ((buf0 #x6) (buf1 #x5))
   :outs ((out-raw (bytes #x4 4)))
   (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::pdm::detail::IQueryService" 0 "QueryAppletEvent"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (misc-zero-buf buf0 buf0-size)
+  (out-put out-raw 4 0)
+  rc-ok)
+
+(defipc-command "nn::pdm::detail::IQueryService" 4 "QueryPlayStatisticsByApplicationId"
+  :args ((in-raw (bytes #x10 8)))
+  :outs ((out-raw (bytes #x48 8)))
+  (misc-zero-raw out-raw #x48)
+  rc-ok)
+
+(defipc-command "nn::pdm::detail::IQueryService" 5 "QueryPlayStatisticsByApplicationIdAndUserAccountId"
+  :args ((in-raw (bytes #x20 8)))
+  :outs ((out-raw (bytes #x48 8)))
+  (misc-zero-raw out-raw #x48)
+  rc-ok)
+
+(defipc-command "nn::pdm::detail::IQueryService" 8 "QueryPlayEvent"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x4 4)))
+  (misc-zero-buf buf0 buf0-size)
+  (out-put out-raw 4 0)
+  rc-ok)

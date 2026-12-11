@@ -59,3 +59,17 @@
 (defipc-command "nn::rtc::IRtcManager" 15 "Cmd15"
   :args ((in-raw (bytes #x4 4)))
   rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::rtc::IRtcManager" 0 "GetTimeInSeconds"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 (time-wall-seconds))
+  rc-ok)
+
+(defipc-command "nn::rtc::IRtcManager" 3 "GetResetDetected"
+  :args ((in-raw (bytes #x4 4)))
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 0)
+  rc-ok)

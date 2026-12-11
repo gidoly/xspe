@@ -1,8 +1,12 @@
 ;;;; psm.lisp - Horizon psm IPC service commands and HLE state.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Copyright 2026 the ScarletNX contributors
+;;;; Ported from ScarletNX's src/nx/hle/services/misc.c ([SCARLETNX])
 ;;;; UNVERIFIED: Offline/default HLE state and IPC handlers for psm promoted from service/stubs.
 
 (in-package :sys.horizon.service)
+
+(defconstant psm-charger-regular 1)
 
 (declaim
   (type (unsigned-byte 8) *si-psm-charging-en* *si-psm-fast-chg* *si-psm-power-emu*)
@@ -99,3 +103,49 @@
 (defipc-command "nn::psm::IPsmSession" 5 "Cmd5"
   :args ((in-raw (bytes #x1 1)))
   rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::psm::IPsmServer" 0 "GetBatteryChargePercentage"
+  :outs ((percentage u32))
+  (setq percentage 100)
+  rc-ok)
+
+(defipc-command "nn::psm::IPsmServer" 1 "GetChargerType"
+  :outs ((charger-type "nn::psm::ChargerType"))
+  (setq charger-type psm-charger-regular)
+  rc-ok)
+
+;; UNVERIFIED: full regular-charger power/battery defaults
+(defipc-command "nn::psm::IPsmServer" 4 "IsBatteryChargingEnabled"
+  :outs ((enabled b8))
+  (setq enabled 1)
+  rc-ok)
+
+(defipc-command "nn::psm::IPsmServer" 5 "AcquireControllerPowerSupply"
+  rc-ok)
+
+(defipc-command "nn::psm::IPsmServer" 6 "ReleaseControllerPowerSupply"
+  rc-ok)
+
+(defipc-command "nn::psm::IPsmServer" 7 "OpenSession"
+  :out-objects ((session "nn::psm::IPsmSession"))
+  (misc-give session "nn::psm::IPsmSession"))
+
+(defipc-command "nn::psm::IPsmServer" 12 "GetBatteryVoltageState"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0)
+  rc-ok)
+
+(defipc-command "nn::psm::IPsmServer" 14 "IsEnoughPowerSupplied"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 1)
+  rc-ok)
+
+(defipc-command "nn::psm::IPsmServer" 16 "GetBatteryChargeInfoEvent"
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0))
+
+(defipc-command "nn::psm::IPsmSession" 0 "BindStateChangeEvent"
+  :out-handles ((event copy))
+  (misc-event event))

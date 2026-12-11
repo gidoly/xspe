@@ -109,3 +109,16 @@
   :args ((in-raw (bytes #x8 8)))
   :outs ((out-raw (bytes #x8 8)))
   (out-put out-raw 8 *sh-pm-pid*) rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::pm::detail::IBootModeInterface" 0 "GetBootMode"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0)
+  rc-ok)
+
+(defipc-command "nn::pm::detail::IInformationInterface" 0 "GetProgramId"
+  :args ((in-raw (bytes #x8 8)))
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 8 *npdm-title*)
+  rc-ok)

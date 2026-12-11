@@ -1435,7 +1435,7 @@ they belong to.
   `src/nx/hle/services/misc.c`'s lm part (OpenLogger, the log packet's
   fields; ported from Eden's `src/core/hle/service/lm/lm.cpp`, copyright
   2026 Eden Emulator Project, yuzu Emulator Project, GPL-2.0-or-later)
-  (src/sys/horizon/service/misc.lisp).
+  (src/sys/horizon/service/lm.lisp).
   At commit `370c8620c268312a4236352a08c70dee89b90097`, the last before
   ScarletNX answered the audio device and hwopus natively,
   `src/nx/hle/services/audio.c` (audren:u's work buffer size by revision,

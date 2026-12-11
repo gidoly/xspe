@@ -1,8 +1,23 @@
 ;;;; pctl.lisp - Horizon pctl IPC service commands and HLE state.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Copyright 2026 the ScarletNX contributors
+;;;; Ported from ScarletNX's src/nx/hle/services/misc.c ([SCARLETNX]), which is
+;;;; ported from Eden (src/core/hle/service/):
+;;;; SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+;;;; SPDX-FileCopyrightText: Copyright 2018, 2022, 2024 yuzu Emulator Project (GPL-2.0-or-later)
 ;;;; UNVERIFIED: Offline/default HLE state and IPC handlers for pctl promoted from service/stubs.
 
 (in-package :sys.horizon.service)
+
+(defconstant pctl-play-timer-not-configured 7)
+
+(defun pctl-play-timer (off)
+  "the play timer's display at OFF of the reply as nobody configured it"
+  (declare (type (unsigned-byte 32) off))
+  (out-put off 8 pctl-play-timer-not-configured)
+  (out-put (+ off 8) 8 0)
+  (out-put (+ off 16) 8 0)
+  rc-ok)
 
 (declaim
   (type (unsigned-byte 32) *si-kv-18*)
@@ -434,3 +449,137 @@
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 195101 "SetPlayTimerSettingsForDebug"
   :args ((in-raw (bytes #x44 4)))
   rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlServiceFactory" 0 "CreateService"
+  :args ((pid pid))
+  :out-objects ((service "nn::pctl::detail::ipc::IParentalControlService"))
+  (misc-give service "nn::pctl::detail::ipc::IParentalControlService"))
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlServiceFactory" 1 "CreateServiceWithoutInitialize"
+  :args ((pid pid))
+  :out-objects ((service "nn::pctl::detail::ipc::IParentalControlService"))
+  (misc-give service "nn::pctl::detail::ipc::IParentalControlService"))
+
+;; UNVERIFIED: unrestricted parental controls answers matching ScarletNX pctl
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1 "Initialize"
+  (setf (aref *obj-data* self) 1)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1001 "CheckFreeCommunicationPermission"
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1002 "ConfirmLaunchApplicationPermission"
+  :args ((application-id "nn::ncm::ApplicationId") (nacp-flag b8))
+  :buffers ((restriction-bitset #x9))
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1003 "ConfirmResumeApplicationPermission"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x9))
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1004 "ConfirmSnsPostPermission"
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1006 "IsRestrictionTemporaryUnlocked"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 0)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1010 "IsRestrictedSystemSettingsEntered"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 0)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1012 "GetRestrictedFeatures"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 0)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1013 "ConfirmStereoVisionPermission"
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1014 "ConfirmPlayableApplicationVideoOld"
+  :buffers ((buf0 #x9))
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1015 "ConfirmPlayableApplicationVideo"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x9))
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1016 "ConfirmShowNewsPermission"
+  :buffers ((buf0 #x9))
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1017 "EndFreeCommunication"
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1018 "IsFreeCommunicationAvailable"
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1019 "ConfirmLaunchApplicationPermission_1019"
+  :args ((in-raw (bytes #x10 8)))
+  :buffers ((buf0 #x9))
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1031 "IsRestrictionEnabled"
+  :outs ((enabled b8))
+  (setq enabled 0)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1032 "GetSafetyLevel"
+  :outs ((safety-level i32))
+  (setq safety-level 0)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1033 "SetSafetyLevel"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1035 "GetCurrentSettings"
+  :outs ((out-raw (bytes #x3 1)))
+  (misc-zero-raw out-raw 3)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1039 "GetFreeCommunicationApplicationListCount"
+  :outs ((count i32))
+  (setq count 0)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1065 "IsStereoVisionPermitted"
+  :outs ((permitted b8))
+  (setq permitted 1) rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1403 "IsPairingActive"
+  :outs ((active b8))
+  (setq active 0)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1432 "GetSynchronizationEvent"
+  :out-handles ((event copy))
+  (misc-event event))
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1453 "IsPlayTimerEnabled"
+  :outs ((enabled b8))
+  (setq enabled 0)
+  rc-ok)
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1457 "GetPlayTimerEventToRequestSuspension"
+  :out-handles ((event copy))
+  (misc-event event))
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1459 "GetPlayTimerRemainingTimeDisplayInfo"
+  :outs ((info "nn::pctl::PlayTimerRemainingTimeDisplayInfo"))
+  (pctl-play-timer info))
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1460 "Unknown1460"
+  :args ((unknown u8))
+  :outs ((info "nn::pctl::PlayTimerRemainingTimeDisplayInfo"))
+  (pctl-play-timer info))
+
+(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1473 "GetUnlinkedEvent"
+  :out-handles ((event copy))
+  (misc-event event))

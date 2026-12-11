@@ -55,3 +55,16 @@
 (defipc-command "nn::ts::server::ISession" 7 "GetTemperatureWithError"
   :outs ((out-raw (bytes #x4 4)))
   (out-put out-raw 4 (if (/= *sg-tc-virt-en* 0) *sg-tc-virt-temp* 35000)) rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::ts::server::ISession" 0 "GetTemperatureRange"
+  :outs ((out-raw (bytes #x8 8)))
+  (out-put out-raw 4 0)
+  (out-put (+ out-raw 4) 4 90000)
+  rc-ok)
+
+(defipc-command "nn::ts::server::ISession" 4 "GetTemperature"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 35000)                     ; 35 C in milli-C
+  rc-ok)

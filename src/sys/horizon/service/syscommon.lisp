@@ -82,3 +82,43 @@
   "reset cross-family Horizon service state at boot (services-reset, hooks.lisp)"
   (setq *sg-tc-virt-en* 0 *sg-tc-virt-temp* 35000)
   nil)
+;;; ---- shared misc constants & helpers ----------------------------------------------------------
+
+
+
+(defconstant rc-nifm-no-internet #x2586E)
+
+(defconstant nfc-finalized 6)
+
+(defun misc-zero-buf (addr size)
+  "zero guest buffer [ADDR, ADDR + SIZE) when ADDR is non-zero"
+  (declare (type (unsigned-byte 64) addr size))
+  (when (/= addr 0) (dotimes (i size) (ww8 (+ addr i) 0)))
+  nil)
+
+(defun misc-zero-raw (off n)
+  "write N zero bytes at raw reply offset OFF"
+  (declare (type (unsigned-byte 32) off n))
+  (dotimes (i n) (out-put (+ off i) 1 0))
+  nil)
+
+;; an object of IFACE out into VAR -> the result
+(defmacro misc-give (var iface)
+  (let ((o (gensym "OBJ")))
+    `(let ((,o (obj-new (iface-of ,iface) (aref *obj-name* self))))
+       (declare (type (unsigned-byte 32) ,o))
+       (if (= ,o obj-max)
+           rc-out-of-handles
+           (progn (setf (aref *obj-data* ,o) 0) (setq ,var (+ ,o 1)) rc-ok)))))
+
+;; a new event for one handle into VAR -> the result
+(defmacro misc-event (var &optional (signaled 0))
+  `(progn (setq ,var (event-give ,signaled)) (if (= ,var 0) rc-out-of-handles rc-ok)))
+
+;; a read-only shared memory of SIZE bytes lazily allocated into SLOT, its handle into VAR -> the result
+(defmacro misc-shm (var slot size)
+  `(progn
+     (when (= ,slot shm-max)
+       (setq ,slot (shm-new ,size 1)))
+     (setq ,var (if (= ,slot shm-max) 0 (shm-new-handle ,slot)))
+     (if (= ,var 0) rc-out-of-handles rc-ok)))

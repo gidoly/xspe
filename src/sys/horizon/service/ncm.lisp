@@ -324,3 +324,15 @@
   :args ((in-raw (bytes #x11 1)))
   :outs ((out-raw (bytes #x8 8)))
   (sysh-zero-out out-raw 8) rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::ncm::IContentManager" 4 "OpenContentStorage"
+  :args ((in-raw (bytes #x1 1)))
+  :out-objects ((out-obj0 "nn::ncm::IContentStorage"))
+  (misc-give out-obj0 "nn::ncm::IContentStorage"))
+
+(defipc-command "nn::ncm::IContentManager" 5 "OpenContentMetaDatabase"
+  :args ((in-raw (bytes #x1 1)))
+  :out-objects ((out-obj0 "nn::ncm::IContentMetaDatabase"))
+  (misc-give out-obj0 "nn::ncm::IContentMetaDatabase"))

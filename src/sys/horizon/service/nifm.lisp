@@ -32,7 +32,7 @@
 ;;;; settings), the Tracy zones.
 ;;;;
 ;;;; Results: Switchbrew "Error codes", module 110 (rc-nifm-no-internet,
-;;;; misc.lisp).
+;;;; syscommon.lisp).
 
 (in-package :sys.horizon.service)
 

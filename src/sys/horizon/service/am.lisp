@@ -97,7 +97,7 @@
 
 (defconstant rc-am-not-available #x480)            ; 128-2 NotAvailable
 (defconstant rc-am-no-messages #x680)              ; 128-3 NoMessages
-(defconstant rc-am-exec-title-not-found #x4A80) ; 128-37 TitleIdNotFound (misc.lisp also defines rc-am-title-id-not-found)
+(defconstant rc-am-exec-title-not-found #x4A80) ; 128-37 TitleIdNotFound (aocsrv.lisp also defines rc-am-title-id-not-found)
 (defconstant rc-am-out-of-bounds #x3EE80)          ; 128-503 OutOfBounds
 (defconstant rc-am-opened-as-wrong-type #x3FE80)   ; 128-511 OpenedAsWrongType
 (defconstant rc-am-memory-allocation-failed #x4B080) ; 128-600 MemoryAllocationFailed

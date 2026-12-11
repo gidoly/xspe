@@ -1,8 +1,27 @@
 ;;;; capsrv.lisp - Horizon capsrv IPC service commands and HLE state.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Copyright 2026 the ScarletNX contributors
+;;;; Ported from ScarletNX's src/nx/hle/services/misc.c ([SCARLETNX])
 ;;;; UNVERIFIED: Offline/default HLE state and IPC handlers for capsrv promoted from service/stubs.
 
 (in-package :sys.horizon.service)
+
+(defconstant rc-capsrv-album-out-of-range #x10CE)
+
+(defconstant +caps-rgba-bytes+ (* 1280 720 4))
+
+(defun caps-save-entry (image-size entry)
+  "validate screenshot RGBA size and populate synthetic ApplicationAlbumEntry metadata (no host JPEG write)"
+  (declare (type (unsigned-byte 64) image-size) (type (unsigned-byte 32) entry))
+  (if (< image-size +caps-rgba-bytes+)
+      rc-capsrv-album-out-of-range
+      (progn
+        (misc-zero-raw entry #x20)
+        (out-put entry 8 #x1000)
+        (out-put (+ entry 8) 8 *npdm-title*)
+        (out-put (+ entry 16) 8 (time-wall-seconds))
+        (out-put (+ entry 24) 4 1)
+        rc-ok)))
 
 (declaim
   (type (unsigned-byte 32) *si-kv-5*)
@@ -823,3 +842,74 @@
   :buffers ((buf0 #x15) (buf1 #x15))
   :outs ((out-raw (bytes #x20 8)))
   (sysh-zero-out out-raw 32) rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::capsrv::sf::IScreenShotApplicationService" 32 "SetShimLibraryVersion"
+  :args ((version u64) (aruid aruid))
+  rc-ok)
+
+(defipc-command "nn::capsrv::sf::IScreenShotApplicationService" 203 "SaveScreenShotEx0"
+  :args ((attribute "nn::capsrv::ScreenShotAttribute") (report-option u32) (aruid aruid))
+  :buffers ((image #x45))
+  :outs ((entry "nn::capsrv::ApplicationAlbumEntry"))
+  (caps-save-entry image-size entry))
+
+(defipc-command "nn::capsrv::sf::IScreenShotApplicationService" 205 "SaveScreenShotEx1"
+  :args ((attribute "nn::capsrv::ScreenShotAttribute") (report-option u32) (aruid aruid))
+  :buffers ((data #x15 (bytes #x404)) (image #x45))
+  :outs ((entry "nn::capsrv::ApplicationAlbumEntry"))
+  (caps-save-entry image-size entry))
+
+(defipc-command "nn::capsrv::sf::IScreenShotApplicationService" 210 "SaveScreenShotEx2"
+  :args ((attribute "nn::capsrv::ScreenShotAttribute") (report-option u32) (applet-resource-user-id u64))
+  :buffers ((users #x15 (bytes #x88)) (image #x45))
+  :outs ((entry "nn::capsrv::ApplicationAlbumEntry"))
+  (caps-save-entry image-size entry))
+
+(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 32 "SetShimLibraryVersion"
+  :args ((pid pid) (in-raw (bytes #x8 8)))
+  :unsorted t
+  rc-ok)
+
+(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 102 "GetAlbumFileList0AafeAruidDeprecated"
+  :args ((pid pid) (in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  :unsorted t
+  (misc-zero-buf buf0 buf0-size)
+  (out-put out-raw 8 0)
+  rc-ok)
+
+(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 145 "GetAlbumFileList5AaeAruid"
+  :args ((pid pid) (in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  :unsorted t
+  (misc-zero-buf buf0 buf0-size)
+  (out-put out-raw 8 0)
+  rc-ok)
+
+(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 146 "GetAlbumFileList6AaeUidAruid"
+  :args ((pid pid) (in-raw (bytes #x28 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  :unsorted t
+  (misc-zero-buf buf0 buf0-size)
+  (out-put out-raw 8 0)
+  rc-ok)
+
+(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 147 "GetAllAlbumFileList5AaeAruid"
+  :args ((pid pid) (in-raw (bytes #x18 8)))
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x8 8)))
+  :unsorted t
+  (misc-zero-buf buf0 buf0-size)
+  (out-put out-raw 8 0)
+  rc-ok)
+
+(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 60002 "OpenAccessorSessionForApplication"
+  :args ((pid pid) (in-raw (bytes #x30 8)))
+  :out-objects ((out-obj0 "nn::capsrv::sf::IAlbumAccessorApplicationSession"))
+  :unsorted t
+  (misc-give out-obj0 "nn::capsrv::sf::IAlbumAccessorApplicationSession"))

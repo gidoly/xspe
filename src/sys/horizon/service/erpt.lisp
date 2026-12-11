@@ -118,3 +118,75 @@
 (defipc-command "nn::erpt::sf::IReport" 5 "GetSize"
   :outs ((out-raw (bytes #x8 8)))
   (sysh-zero-out out-raw 8) rc-ok)
+
+;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
+
+(defipc-command "nn::erpt::sf::IContext" 0 "SubmitContext"
+  :buffers ((buf0 #x5) (buf1 #x5))
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 1 "CreateReportV0"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5) (buf1 #x5) (buf2 #x5))
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 2 "SetInitialLaunchSettingsCompletionTime"
+  :args ((in-raw (bytes #x20 8)))
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 3 "ClearInitialLaunchSettingsCompletionTime"
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 5 "CreateReportWithAdditionalContext"
+  :args ((in-raw (bytes #xC 4)))
+  :buffers ((buf0 #x5) (buf1 #x5) (buf2 #x5) (buf3 #x5) (buf4 #x5) (buf5 #x5))
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 6 "SubmitMultipleContext"
+  :buffers ((buf0 #x5) (buf1 #x5) (buf2 #x5))
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 7 "RegisterRunningApplicationInfo"
+  :args ((in-raw (bytes #x10 8)))
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 8 "UnregisterRunningApplicationInfo"
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 9 "SubmitAttachment"
+  :buffers ((buf0 #x5) (buf1 #x5))
+  :outs ((out-raw (bytes #x14 4)))
+  (misc-zero-raw out-raw 20)
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 11 "CreateReportV1"
+  :args ((in-raw (bytes #x8 8)))
+  :buffers ((buf0 #x5) (buf1 #x5) (buf2 #x5))
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IContext" 12 "CreateReport"
+  :args ((in-raw (bytes #xC 4)))
+  :buffers ((buf0 #x5) (buf1 #x5) (buf2 #x5))
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::ISession" 0 "OpenReport"
+  :out-objects ((out-obj0 "nn::erpt::sf::IReport"))
+  (misc-give out-obj0 "nn::erpt::sf::IReport"))
+
+(defipc-command "nn::erpt::sf::ISession" 1 "OpenManager"
+  :out-objects ((out-obj0 "nn::erpt::sf::IManager"))
+  (misc-give out-obj0 "nn::erpt::sf::IManager"))
+
+(defipc-command "nn::erpt::sf::ISession" 2 "OpenAttachment"
+  :out-objects ((out-obj0 "nn::erpt::sf::IAttachment"))
+  (misc-give out-obj0 "nn::erpt::sf::IAttachment"))
+
+(defipc-command "nn::erpt::sf::IManager" 0 "GetReportList"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x6))
+  (misc-zero-buf buf0 buf0-size)
+  rc-ok)
+
+(defipc-command "nn::erpt::sf::IManager" 1 "GetEvent"
+  :out-handles ((out-handle0 copy))
+  (misc-event out-handle0))
