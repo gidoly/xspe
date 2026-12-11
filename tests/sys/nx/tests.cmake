@@ -5,7 +5,7 @@
 # The machine's files without its presenter glue (gpuvk.lisp, which needs the
 # Maxwell ISA and the presenter, since 0c32d8b6): these tests drive no GPU.
 set(nx_t_machine ${XSPE_NX})
-list(FILTER nx_t_machine EXCLUDE REGEX "/gpuvk\\.lisp$")
+list(FILTER nx_t_machine EXCLUDE REGEX "/gpu(vk|dx12)\\.lisp$")
 if(XSPE_SOC)
     xspe_eval_test(nx_soc ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${XSPE_HORIZON} ${nx_t_machine}
         ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_BT} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_TEGRA}

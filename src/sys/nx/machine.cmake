@@ -6,6 +6,7 @@
 # area (src/sys/horizon: the loader, later the kernel and the services) comes
 # first, XSPE_MACHINE_BASE, with its parameters (src/sys/horizon/params.lisp, XSPE_HORIZON_PARAMS).
 set(XSPE_GUESTS a64 mme sm53)
+set(XSPE_MACHINE_GPUS vk dx12)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A64's, src/rec/a64<host>m.lisp, the program's
 # EL0 code under Horizon (src/rec/a64x86.lisp); an instruction with no plan through its interpreter.
 # -DXSPE_MACHINE_INTERP=ON or --interp interprets. Not in lle (below): the a57 model's exception levels, MMU

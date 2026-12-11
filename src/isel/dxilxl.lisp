@@ -136,7 +136,7 @@
               ;; and is permitted under :any-nan hosts; exact hosts refuse.
               (cond ((and (eq kind :f32) (= code isa.dxil::+dxop-fma+))
                      (if any-nan-envs
-                         `(if (member (,(gpuxl-sym name "ENV") x) ',any-nan-envs)
+                         `(if (or ,@(mapcar (lambda (e) `(= (,(gpuxl-sym name "ENV") x) ,e)) any-nan-envs))
                               (isa.dxil::dxil-emit-dxop3 m isa.dxil::+dfn-tertiary-f32+ isa.dxil::+ty-fn-t3f+
                                                           isa.dxil::+dxop-fmad+ a b c)
                               (progn (,(gpuxl-sym name "FAIL") x ,+dxilxl-why-float+) 0))
