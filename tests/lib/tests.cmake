@@ -114,8 +114,9 @@ foreach(b store free)
 endforeach()
 # what a test of a guest pad's solve loads after the machine (tests/lib/hidprove.lisp: the prover, then
 # HID-CHECK-PAD); lib's tests come before every machine's
-set(XSPE_HID_PROVE ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${PROJECT_SOURCE_DIR}/src/isel/fexact.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/prove.lisp ${CMAKE_CURRENT_LIST_DIR}/hidprove.lisp)
+set(XSPE_HID_PROVE ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${PROJECT_SOURCE_DIR}/src/isel/satcore.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/fexact.lisp ${PROJECT_SOURCE_DIR}/src/isel/prove.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/hidprove.lisp)
 # the sdl3 input back end's latency (hidlat.c, docs/hid.md "Latency"): a virtual gamepad of SDL's own, its button
 # changed 2000 times, each seen by the guest's first read after it; the times printed (label bench)
 if(XSPE_SDL3_INCLUDE AND XSPE_SDL3_LIBRARY)

@@ -14,7 +14,7 @@
   "run SVC FN on thread SLOT with ARGS in X0.. -> W0"
   (let ((was *thr-current*))
     (setq *thr-current* slot)
-    (loop for a in args for i from 0 do (setf (aref (a64-x (cpu slot)) i) a))
+    (loop for a in args for i from 0 do (setf (aref (a64-x (cpu slot)) i) (wrap 64 a)))
     (funcall fn (cpu slot))
     (setq *thr-current* was)
     (wrap 32 (xreg slot 0))))
@@ -25,7 +25,7 @@
     (loop for h in hs for i from 0 do (ww32 (+ +handles+ (* 4 i)) h))
     (setf (aref (a64-x (cpu slot)) 1) +handles+
           (aref (a64-x (cpu slot)) 2) (length hs)
-          (aref (a64-x (cpu slot)) 3) timeout)
+          (aref (a64-x (cpu slot)) 3) (wrap 64 timeout))
     (svc-wait-synchronization (cpu slot))
     (setq *thr-current* was)
     (format nil "~X, index ~D" (wrap 32 (xreg slot 0)) (sext 32 (wrap 32 (xreg slot 1))))))
@@ -39,7 +39,7 @@
           (setf (aref (a64-x (cpu slot)) 1) +handles+
                 (aref (a64-x (cpu slot)) 2) (length hs)
                 (aref (a64-x (cpu slot)) 3) reply
-                (aref (a64-x (cpu slot)) 4) timeout)
+                (aref (a64-x (cpu slot)) 4) (wrap 64 timeout))
           (svc-reply-and-receive (cpu slot)))
         (progn
           (setf (aref (a64-x (cpu slot)) 1) ubuf
@@ -47,7 +47,7 @@
                 (aref (a64-x (cpu slot)) 3) +handles+
                 (aref (a64-x (cpu slot)) 4) (length hs)
                 (aref (a64-x (cpu slot)) 5) reply
-                (aref (a64-x (cpu slot)) 6) timeout)
+                (aref (a64-x (cpu slot)) 6) (wrap 64 timeout))
           (svc-reply-and-receive-with-user-buffer (cpu slot))))
     (setq *thr-current* was)
     (format nil "~X, index ~D" (wrap 32 (xreg slot 0)) (sext 32 (wrap 32 (xreg slot 1))))))
@@ -160,7 +160,7 @@
        (ch (wrap 32 (xreg *t0* 2))))
   (declare (ignore rc))
   (check "ReplyAndReceive 0 handles timeout 0: TimedOut" (rnr *t1* '() 0 0) "EA01, index -1")
-  (setf (aref (a64-x (cpu *t1*)) 1) +handles+ (aref (a64-x (cpu *t1*)) 2) -1
+  (setf (aref (a64-x (cpu *t1*)) 1) +handles+ (aref (a64-x (cpu *t1*)) 2) (wrap 64 -1)
         (aref (a64-x (cpu *t1*)) 3) 0 (aref (a64-x (cpu *t1*)) 4) 0)
   (let ((was *thr-current*)) (setq *thr-current* *t1*) (svc-reply-and-receive (cpu *t1*)) (setq *thr-current* was))
   (check "ReplyAndReceive num_handles -1: OutOfRange" (wrap 32 (xreg *t1* 0)) #xEE01)
