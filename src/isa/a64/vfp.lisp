@@ -3,11 +3,11 @@
 ;;;;
 ;;;; As vint.lisp, on fp.lisp's rules under FPCR (A64's Advanced SIMD
 ;;;; uses FPCR as its scalar FP does: no standard FPSCR value). sz 0 is
-;;;; single precision, 1 double; a vector of doubles needs Q 1. The forms
-;;;; on half precision (FEAT_FP16) are not the A57's ([A57TRM]) and are not
-;;;; in the roots. Each element is computed in order, its flags raised as
-;;;; it is. FMAXV, FMINV, FMAXNMV and FMINNMV reduce as the Sail's Reduce
-;;;; does: op(op(e0, e1), op(e2, e3)).
+;;;; single precision, 1 double; a vector of doubles needs Q 1. Under
+;;;; :fp16, separate half-precision encodings provide 16-bit scalar and
+;;;; vector forms. Each element is computed in order, its flags raised
+;;;; as it is. FMAXV, FMINV, FMAXNMV and FMINNMV reduce as the Sail's
+;;;; Reduce does: op(op(e0, e1), op(e2, e3)).
 
 (in-package :isa.a64)
 
@@ -92,14 +92,17 @@
 (deffv ucvtf-advsimd-int ucvtf-advsimd-int-int-simd (fp fp-from-ufixed fmt c x 0 (fp-rm c)) :two t)
 
 ;; _shift_conv_float, _shift_conv_int: FCVTZS, FCVTZU, SCVTF, UCVTF (fixed
-;; point): immh 01xx single, 1xxx double (0001 and 001x undefined: 001x is
-;; FEAT_FP16's), fbits 2 esize - immh:immb
+;; point): immh 001x half (under :fp16), 01xx single, 1xxx double (0001
+;; undefined), fbits 2 esize - immh:immb
 (defmacro fix-body (vector expr)
-  (flet ((at (fmt) (let ((es (if (eq fmt :f32) 32 64)))
+  (flet ((at (fmt) (let ((es (ecase fmt (:f16 16) (:f32 32) (:f64 64))))
                      `(,(if vector 'a64-vmap 'smap) ,es ((x rn)) ,(sublis (list (cons 'fmt fmt) (cons 'esize es)) expr)))))
-    `(by-immh ,(if vector :vector :scalar) (32 64)
+    `(by-immh ,(if vector :vector :scalar) ,(if (a64-has :fp16) '(16 32 64) '(32 64))
        (let ((c (reg fpcr)) (fbits (rshift esize)))
-         (if (= esize 32) ,(at :f32) ,(at :f64))))))
+         (case esize
+           ,@(when (a64-has :fp16) `((16 ,(at :f16))))
+           (32 ,(at :f32))
+           (t ,(at :f64)))))))
 (defmacro deffix (sname vname expr)
   `(progn (defa64 ,sname (:doc ,(format nil "~(~A~) (scalar, fixed-point)" sname)) (fix-body nil ,expr))
           (defa64 ,vname (:doc ,(format nil "~(~A~) (vector, fixed-point)" sname)) (fix-body t ,expr))))
@@ -180,3 +183,134 @@
 (deffelt fmulx-advsimd-elt fmulx-advsimd-elt-fp-simd (fp fp-mulx fmt c x sc))
 (deffelt fmla-advsimd-elt fmla-advsimd-elt-fp-simd (fp fp-muladd fmt c z x sc))
 (deffelt fmls-advsimd-elt fmls-advsimd-elt-fp-simd (fp fp-muladd fmt c z (fneg fmt x) sc))
+
+;;; ---- FEAT_FP16: Advanced SIMD half precision ---------------------------------------------------
+(when-a64-has (:fp16)
+(defmacro fv3-16 (expr) `(let ((c (reg fpcr))) (declare (ignorable c)) (a64-vmap 16 ((x rn) (y rm) (z rd)) ,expr)))
+(defmacro fs3-16 (expr) `(let ((c (reg fpcr))) (declare (ignorable c)) (smap 16 ((x rn) (y rm) (z rd)) ,expr)))
+(defmacro fv2-16 (expr) `(let ((c (reg fpcr))) (declare (ignorable c)) (a64-vmap 16 ((x rn)) ,expr)))
+(defmacro fs2-16 (expr) `(let ((c (reg fpcr))) (declare (ignorable c)) (smap 16 ((x rn)) ,expr)))
+(defmacro deffv16 (sname vname expr &key (two nil))
+  (let ((s (if two 'fs2-16 'fs3-16)) (v (if two 'fv2-16 'fv3-16)))
+    `(progn ,@(when sname `((defa64 ,sname (:doc ,(format nil "~(~A~) (scalar, fp16)" sname)) (,s ,expr))))
+            (defa64 ,vname (:doc ,(format nil "~(~A~) (vector, fp16)" vname)) (,v ,expr)))))
+
+;; three same
+(deffv16 nil fadd-advsimd-fp16 (fp fp-add :f16 c x y))
+(deffv16 nil fsub-advsimd-fp16 (fp fp-sub :f16 c x y))
+(deffv16 nil fmul-advsimd-vec-fp16 (fp fp-mul :f16 c x y))
+(deffv16 nil fdiv-advsimd-fp16 (fp fp-div :f16 c x y))
+(deffv16 nil fmax-advsimd-fp16 (fp fp-maxmin :f16 c x y 1))
+(deffv16 nil fmin-advsimd-fp16 (fp fp-maxmin :f16 c x y 0))
+(deffv16 nil fmaxnm-advsimd-fp16 (fp fp-maxminnum :f16 c x y 1))
+(deffv16 nil fminnm-advsimd-fp16 (fp fp-maxminnum :f16 c x y 0))
+(deffv16 nil fmla-advsimd-vec-fp16 (fp fp-muladd :f16 c z x y))
+(deffv16 nil fmls-advsimd-vec-fp16 (fp fp-muladd :f16 c z (fneg :f16 x) y))
+(deffv16 fmulx-advsimd-vec-fp16 fmulx-advsimd-vec-fp16-extended-simd (fp fp-mulx :f16 c x y))
+(deffv16 fabd-advsimd-fp16 fabd-advsimd-fp16-simd (fabs :f16 (fp fp-sub :f16 c x y)))
+(deffv16 frecps-advsimd-fp16 frecps-advsimd-fp16-simd (fp fp-recip-step :f16 c x y))
+(deffv16 frsqrts-advsimd-fp16 frsqrts-advsimd-fp16-simd (fp fp-rsqrt-step :f16 c x y))
+(deffv16 fcmeq-advsimd-reg-fp16 fcmeq-advsimd-reg-fp16-simd (mask-if 16 (= (fp fp-cmp :f16 c x y 0) 1)))
+(deffv16 fcmge-advsimd-reg-fp16 fcmge-advsimd-reg-fp16-simd (mask-if 16 (= (fp fp-cmp :f16 c x y 1) 1)))
+(deffv16 fcmgt-advsimd-reg-fp16 fcmgt-advsimd-reg-fp16-simd (mask-if 16 (= (fp fp-cmp :f16 c x y 2) 1)))
+(deffv16 facge-advsimd-fp16 facge-advsimd-fp16-simd (mask-if 16 (= (fp fp-cmp :f16 c (fabs :f16 x) (fabs :f16 y) 1) 1)))
+(deffv16 facgt-advsimd-fp16 facgt-advsimd-fp16-simd (mask-if 16 (= (fp fp-cmp :f16 c (fabs :f16 x) (fabs :f16 y) 2) 1)))
+
+;; compares against zero
+(deffv16 fcmeq-advsimd-zero-fp16 fcmeq-advsimd-zero-fp16-bulk-simd (mask-if 16 (= (fp fp-cmp :f16 c x 0 0) 1)) :two t)
+(deffv16 fcmge-advsimd-zero-fp16 fcmge-advsimd-zero-fp16-bulk-simd (mask-if 16 (= (fp fp-cmp :f16 c x 0 1) 1)) :two t)
+(deffv16 fcmgt-advsimd-zero-fp16 fcmgt-advsimd-zero-fp16-bulk-simd (mask-if 16 (= (fp fp-cmp :f16 c x 0 2) 1)) :two t)
+(deffv16 fcmle-advsimd-fp16 fcmle-advsimd-fp16-bulk-simd (mask-if 16 (= (fp fp-cmp :f16 c 0 x 1) 1)) :two t)
+(deffv16 fcmlt-advsimd-fp16 fcmlt-advsimd-fp16-lessthan-simd (mask-if 16 (= (fp fp-cmp :f16 c 0 x 2) 1)) :two t)
+
+;; one source
+(deffv16 nil fabs-advsimd-fp16 (fabs :f16 x) :two t)
+(deffv16 nil fneg-advsimd-fp16 (fneg :f16 x) :two t)
+(deffv16 nil fsqrt-advsimd-fp16 (fp fp-sqrt :f16 c x) :two t)
+(deffv16 nil frintn-advsimd-fp16 (fp fp-round-int :f16 c x 0 0) :two t)
+(deffv16 nil frinta-advsimd-fp16 (fp fp-round-int :f16 c x 1 0) :two t)
+(deffv16 nil frintp-advsimd-fp16 (fp fp-round-int :f16 c x 3 0) :two t)
+(deffv16 nil frintm-advsimd-fp16 (fp fp-round-int :f16 c x 4 0) :two t)
+(deffv16 nil frintz-advsimd-fp16 (fp fp-round-int :f16 c x 2 0) :two t)
+(deffv16 nil frintx-advsimd-fp16 (fp fp-round-int :f16 c x (fp-rm c) 1) :two t)
+(deffv16 nil frinti-advsimd-fp16 (fp fp-round-int :f16 c x (fp-rm c) 0) :two t)
+(deffv16 frecpe-advsimd-fp16 frecpe-advsimd-fp16-simd (fp fp-recip-est :f16 c x) :two t)
+(deffv16 frsqrte-advsimd-fp16 frsqrte-advsimd-fp16-simd (fp fp-rsqrt-est :f16 c x) :two t)
+(defa64 frecpx-advsimd-fp16 (:doc "frecpx (fp16)") (fs2-16 (fp fp-recpx :f16 c x)))
+
+;; integer conversions
+(defmacro deffcvt16 (sname vname rm u)
+  `(deffv16 ,sname ,vname (fp fp-to-fixed :f16 c x 0 ,u ,rm 16) :two t))
+(deffcvt16 fcvtns-advsimd-fp16 fcvtns-advsimd-fp16-bulk-simd 0 0)
+(deffcvt16 fcvtnu-advsimd-fp16 fcvtnu-advsimd-fp16-bulk-simd 0 1)
+(deffcvt16 fcvtms-advsimd-fp16 fcvtms-advsimd-fp16-bulk-simd 4 0)
+(deffcvt16 fcvtmu-advsimd-fp16 fcvtmu-advsimd-fp16-bulk-simd 4 1)
+(deffcvt16 fcvtps-advsimd-fp16 fcvtps-advsimd-fp16-bulk-simd 3 0)
+(deffcvt16 fcvtpu-advsimd-fp16 fcvtpu-advsimd-fp16-bulk-simd 3 1)
+(deffcvt16 fcvtzs-advsimd-int-fp16 fcvtzs-advsimd-int-fp16-bulk-simd 2 0)
+(deffcvt16 fcvtzu-advsimd-int-fp16 fcvtzu-advsimd-int-fp16-bulk-simd 2 1)
+(deffcvt16 fcvtas-advsimd-fp16 fcvtas-advsimd-fp16-tieaway-simd 1 0)
+(deffcvt16 fcvtau-advsimd-fp16 fcvtau-advsimd-fp16-tieaway-simd 1 1)
+(deffv16 scvtf-advsimd-int-fp16 scvtf-advsimd-int-fp16-int-simd (fp fp-from-sfixed :f16 c (sext 16 x) 0 (fp-rm c)) :two t)
+(deffv16 ucvtf-advsimd-int-fp16 ucvtf-advsimd-int-fp16-int-simd (fp fp-from-ufixed :f16 c x 0 (fp-rm c)) :two t)
+
+;; pairwise (vector and scalar; scalar sz 1 is undefined)
+(defmacro fpair-16 (expr) `(let ((c (reg fpcr))) (vpair 16 (x y) ,expr)))
+(defa64 faddp-advsimd-vec-fp16 (:doc "faddp (vector, fp16)") (fpair-16 (fp fp-add :f16 c x y)))
+(defa64 fmaxp-advsimd-vec-fp16 (:doc "fmaxp (vector, fp16)") (fpair-16 (fp fp-maxmin :f16 c x y 1)))
+(defa64 fminp-advsimd-vec-fp16 (:doc "fminp (vector, fp16)") (fpair-16 (fp fp-maxmin :f16 c x y 0)))
+(defa64 fmaxnmp-advsimd-vec-fp16 (:doc "fmaxnmp (vector, fp16)") (fpair-16 (fp fp-maxminnum :f16 c x y 1)))
+(defa64 fminnmp-advsimd-vec-fp16 (:doc "fminnmp (vector, fp16)") (fpair-16 (fp fp-maxminnum :f16 c x y 0)))
+(defmacro fpair-s16 (expr)
+  `(if (= sz 1)
+       (raise :illegal)
+       (let* ((c (reg fpcr)) (a (vreg rn)) (x (el 16 a 0)) (y (el 16 a 1)))
+         (set-v rd 16 ,expr))))
+(defa64 faddp-advsimd-pair-fp16 (:doc "faddp (scalar, fp16)") (fpair-s16 (fp fp-add :f16 c x y)))
+(defa64 fmaxp-advsimd-pair-fp16 (:doc "fmaxp (scalar, fp16)") (fpair-s16 (fp fp-maxmin :f16 c x y 1)))
+(defa64 fminp-advsimd-pair-fp16 (:doc "fminp (scalar, fp16)") (fpair-s16 (fp fp-maxmin :f16 c x y 0)))
+(defa64 fmaxnmp-advsimd-pair-fp16 (:doc "fmaxnmp (scalar, fp16)") (fpair-s16 (fp fp-maxminnum :f16 c x y 1)))
+(defa64 fminnmp-advsimd-pair-fp16 (:doc "fminnmp (scalar, fp16)") (fpair-s16 (fp fp-maxminnum :f16 c x y 0)))
+
+;; across lanes (4H for Q 0, 8H binary tree for Q 1)
+(defmacro freduce-16 (op max)
+  `(let* ((c (reg fpcr)) (a (vreg rn))
+          (lo (fp ,op :f16 c
+                  (fp ,op :f16 c (el 16 a 0) (el 16 a 1) ,max)
+                  (fp ,op :f16 c (el 16 a 2) (el 16 a 3) ,max)
+                  ,max)))
+     (if (= q 0)
+         (set-v rd 16 lo)
+         (let ((hi (fp ,op :f16 c
+                       (fp ,op :f16 c (el 16 a 4) (el 16 a 5) ,max)
+                       (fp ,op :f16 c (el 16 a 6) (el 16 a 7) ,max)
+                       ,max)))
+           (set-v rd 16 (fp ,op :f16 c lo hi ,max))))))
+(defa64 fmaxv-advsimd-fp16 (:doc "fmaxv (fp16)") (freduce-16 fp-maxmin 1))
+(defa64 fminv-advsimd-fp16 (:doc "fminv (fp16)") (freduce-16 fp-maxmin 0))
+(defa64 fmaxnmv-advsimd-fp16 (:doc "fmaxnmv (fp16)") (freduce-16 fp-maxminnum 1))
+(defa64 fminnmv-advsimd-fp16 (:doc "fminnmv (fp16)") (freduce-16 fp-maxminnum 0))
+
+;; by element: Rm in V0..V15 (rm:4), index H:L:M (0..7)
+(defmacro with-felt16 (vector expr)
+  `(let* ((c (reg fpcr))
+          (sc (el 16 (vreg rm) (logior (ash h 2) (ash l 1) m))))
+     ,(if vector
+          `(a64-vmap 16 ((x rn) (z rd)) ,expr)
+          `(smap 16 ((x rn) (z rd)) ,expr))))
+(defmacro deffelt16 (sname vname expr)
+  `(progn (defa64 ,sname (:doc ,(format nil "~(~A~) (scalar, by element, fp16)" sname)) (with-felt16 nil ,expr))
+          (defa64 ,vname (:doc ,(format nil "~(~A~) (vector, by element, fp16)" vname)) (with-felt16 t ,expr))))
+(deffelt16 fmul-advsimd-elt-fp16 fmul-advsimd-elt-fp16-simd (fp fp-mul :f16 c x sc))
+(deffelt16 fmulx-advsimd-elt-fp16 fmulx-advsimd-elt-fp16-simd (fp fp-mulx :f16 c x sc))
+(deffelt16 fmla-advsimd-elt-fp16 fmla-advsimd-elt-fp16-simd (fp fp-muladd :f16 c z x sc))
+(deffelt16 fmls-advsimd-elt-fp16 fmls-advsimd-elt-fp16-simd (fp fp-muladd :f16 c z (fneg :f16 x) sc))
+
+;; FMOV (vector, half-precision immediate)
+(defa64 fmov-advsimd-fp16 (:doc "fmov (vector, fp16 immediate)")
+  (let ((imm (replicate 64
+                        (vfp-expand-imm 16 (logior (ash a 7) (ash b 6) (ash c 5) (ash d 4)
+                                                   (ash e 3) (ash f 2) (ash g 1) h))
+                        16)))
+    (a64-vmap 64 () imm)))
+) ; when-a64-has

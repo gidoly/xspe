@@ -34,15 +34,15 @@
 ;;;; strips to: 39, Horizon's address space of a 64-bit process, with no
 ;;;; top-byte ignore ([SCARLETNX] nx.sail, Strip).
 ;;;;
-;;;; Not here yet: FEAT_FP16 (the half-precision arithmetic, the next step
-;;;; of the plan). The A78C has FEAT_PAN and FEAT_UAO, which add nothing at
-;;;; EL0. It has no FEAT_JSCVT (FJCVTZS), FEAT_FCMA, FEAT_DIT or MSR SSBS
-;;;; (PFR1's SSBS is 1: PSTATE.SSBS without the MSR and MRS forms), so they
-;;;; stay undefined (tests/isa/a64/undef.lisp).
+;;;; What is here: ARMv8.0-A + LSE, RDM, DotProd, FP16, FlagM, RAS, PAuth2
+;;;; with QARMA5, RCpc/RCpc2, LOR. The A78C also has FEAT_PAN and FEAT_UAO,
+;;;; which add nothing at EL0. It has no FEAT_JSCVT (FJCVTZS), FEAT_FCMA,
+;;;; FEAT_DIT or MSR SSBS (PFR1's SSBS is 1: PSTATE.SSBS without the MSR
+;;;; and MRS forms), so they stay undefined (tests/isa/a64/undef.lisp).
 
 (in-package :isa.a64)
 
 (defmodel a78c :family a64 :isa a64
-  :doc "A64 at EL0 on the Cortex-A78C under an HLE system: LSE, RDM, DotProd, FlagM, RAS, PAuth2 with QARMA5 (keys from the system), RCpc, LOR"
-  :features (:lor :rcpc :rcpc2 :lse :rdm :dotprod :flagm :ras :pauth :pauth2 :qarma5)
+  :doc "A64 at EL0 on the Cortex-A78C under an HLE system: LSE, RDM, DotProd, FP16, FlagM, RAS, PAuth2 with QARMA5 (keys from the system), RCpc, LOR"
+  :features (:lor :rcpc :rcpc2 :lse :rdm :dotprod :fp16 :flagm :ras :pauth :pauth2 :qarma5)
   :va-bits 39)

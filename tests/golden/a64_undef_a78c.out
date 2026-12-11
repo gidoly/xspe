@@ -19,6 +19,14 @@ braa x1, x2 (pauth)                      D71F0822 runs
 blraaz x1 (pauth)                        D63F083F runs
 retab (pauth)                            D65F0FFF runs
 ldraa x1, [x3, #8] (pauth)               F8201461 runs
+fadd h0, h1, h2 (fp16)                   1EE22820 runs
+fmov h0, w1 (fp16)                       1EE70020 runs
+fadd v0.8h, v1.8h, v2.8h (fp16)          4E421420 runs
+faddp h0, v1.2h (fp16)                   5E30D820 runs
+fmaxv h0, v1.4h (fp16)                   0E30F820 runs
+fmul v0.8h, v1.8h, v2.h[7] (fp16)        4F329820 runs
+fmov v0.4h, #1.0 (fp16)                  0F03FE00 runs
+fcvtzs v0.4h, v1.4h, #4 (fp16)           0F1CFC20 runs
 paciasp                                  D503233F runs
 autiasp                                  D50323BF runs
 pacia1716                                D503211F runs
@@ -43,5 +51,7 @@ mrs x0, ssbs (no MRS SSBS)               D53B42C0 undefined
 msr dit, #1 (dit)                        D503415F undefined
 msr pan, #1 (at EL0)                     D500419F undefined
 msr uao, #1 (at EL0)                     D500417F undefined
+faddp h0, v1.2s? sz=1 (reserved)         5E70D820 undefined
+fcvtzu immh=0 o2=1 (unallocated)         2F03FE00 undefined
 PASS
 [exit 0]

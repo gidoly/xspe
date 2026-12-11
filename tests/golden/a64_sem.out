@@ -221,6 +221,6 @@ ldraa x1, [x2, #-4096]!              1122334455667788
   x2                                 0000000000009000
 ldrab x3, [sp, #8]                   99AABBCCDDEEFF00
   sp                                 0000000000009100
-833 encodings, 932 with semantics
+933 encodings, 1032 with semantics
 PASS
 [exit 0]

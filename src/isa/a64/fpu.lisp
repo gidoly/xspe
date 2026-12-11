@@ -15,12 +15,14 @@
 
 (in-package :isa.a64)
 
-;; (by-ftype body...): BODY for ftype 00 and 01, FMT in it :f32 or :f64 and
-;; FW 32 or 64; ftype 10 and 11 undefined
+;; (by-ftype body...): BODY for ftype 00, 01, and (under :fp16) 11, FMT in it
+;; :f32, :f64 or :f16 and FW 32, 64 or 16; other ftypes undefined
 (defmacro by-ftype (&body body)
   `(case ftype
      (0 ,@(sublis '((fmt . :f32) (fw . 32)) body))
      (1 ,@(sublis '((fmt . :f64) (fw . 64)) body))
+     ,@(when (a64-has :fp16)
+         `((3 ,@(sublis '((fmt . :f16) (fw . 16)) body))))
      (t (raise :illegal))))
 
 ;;; ---- one source: FMOV (register), FABS, FNEG, FSQRT ---------------------------------
@@ -89,7 +91,7 @@
 ;; VFPExpandImm(imm8): sign imm8<7>; the exponent NOT(imm8<6>), imm8<6>
 ;; repeated E - 3 times, imm8<5:4>; the fraction imm8<3:0> at its top
 (defmacro vfp-expand-imm (fw imm8)
-  (let ((e (if (= fw 32) 8 11)) (f (if (= fw 32) 23 52)) (v (gensym "I")))
+  (let ((e (ecase fw (16 5) (32 8) (64 11))) (f (ecase fw (16 10) (32 23) (64 52))) (v (gensym "I")))
     `(let ((,v ,imm8))
        (logior (ash (bit-at ,v 7) ,(- fw 1))
                (ash (logior (ash (- 1 (bit-at ,v 6)) ,(- e 1))
@@ -169,14 +171,22 @@
 ;; (ftype 10, X only: the D[1] forms), opcode<0> (bit 16) the direction (1:
 ;; to the V register). A W register goes with ftype 00, an X with 01; a top
 ;; half write keeps the low half
-(defa64x fmov-float-gen-w2s fmov-float-gen-32 ((19 0) (16 1)) (:doc "fmov sd, wn")
-  (if (= ftype 0) (set-v rd 32 (xreg rn 32)) (raise :illegal)))
-(defa64x fmov-float-gen-s2w fmov-float-gen-32 ((19 0) (16 0)) (:doc "fmov wd, sn")
-  (if (= ftype 0) (set-x rd 32 (vget rn 32)) (raise :illegal)))
-(defa64x fmov-float-gen-x2d fmov-float-gen-64 ((19 0) (16 1)) (:doc "fmov dd, xn")
-  (if (= ftype 1) (set-v rd 64 (xreg rn 64)) (raise :illegal)))
-(defa64x fmov-float-gen-d2x fmov-float-gen-64 ((19 0) (16 0)) (:doc "fmov xd, dn")
-  (if (= ftype 1) (set-x rd 64 (vget rn 64)) (raise :illegal)))
+(defa64x fmov-float-gen-w2s fmov-float-gen-32 ((19 0) (16 1)) (:doc "fmov sd/hd, wn")
+  (cond ((= ftype 0) (set-v rd 32 (xreg rn 32)))
+        ((= ftype 3) (feature-case (:fp16 (set-v rd 16 (wrap 16 (xreg rn 32)))) (t (raise :illegal))))
+        (t (raise :illegal))))
+(defa64x fmov-float-gen-s2w fmov-float-gen-32 ((19 0) (16 0)) (:doc "fmov wd, sn/hn")
+  (cond ((= ftype 0) (set-x rd 32 (vget rn 32)))
+        ((= ftype 3) (feature-case (:fp16 (set-x rd 32 (vget rn 16))) (t (raise :illegal))))
+        (t (raise :illegal))))
+(defa64x fmov-float-gen-x2d fmov-float-gen-64 ((19 0) (16 1)) (:doc "fmov dd/hd, xn")
+  (cond ((= ftype 1) (set-v rd 64 (xreg rn 64)))
+        ((= ftype 3) (feature-case (:fp16 (set-v rd 16 (wrap 16 (xreg rn 64)))) (t (raise :illegal))))
+        (t (raise :illegal))))
+(defa64x fmov-float-gen-d2x fmov-float-gen-64 ((19 0) (16 0)) (:doc "fmov xd, dn/hn")
+  (cond ((= ftype 1) (set-x rd 64 (vget rn 64)))
+        ((= ftype 3) (feature-case (:fp16 (set-x rd 64 (vget rn 16))) (t (raise :illegal))))
+        (t (raise :illegal))))
 (defa64x fmov-float-gen-x2top fmov-float-gen-64 ((19 1) (16 1)) (:doc "fmov vd.d[1], xn")
   (if (= ftype 2) (set-reg vreg rd (logior (ash (xreg rn 64) 64) (vget rd 64))) (raise :illegal)))
 (defa64x fmov-float-gen-top2x fmov-float-gen-64 ((19 1) (16 0)) (:doc "fmov xd, vn.d[1]")

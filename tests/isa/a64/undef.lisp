@@ -12,7 +12,7 @@
 (defvar *fails* 0)
 (defvar *cpu* (make-a64))
 ;; does this build's model have the A78C's features after ARMv8.0?
-(defvar *a78c* (a64-has :lor :rcpc :rcpc2 :lse :rdm :dotprod :flagm :ras :pauth))
+(defvar *a78c* (a64-has :lor :rcpc :rcpc2 :lse :rdm :dotprod :fp16 :flagm :ras :pauth))
 
 (defun x (n) (aref (a64-x *cpu*) n))
 (defun setx (n v) (setf (aref (a64-x *cpu*) n) v))
@@ -52,7 +52,15 @@
              ("braa x1, x2 (pauth)" #xD71F0822)
              ("blraaz x1 (pauth)" #xD63F083F)
              ("retab (pauth)" #xD65F0FFF)
-             ("ldraa x1, [x3, #8] (pauth)" #xF8201461)))
+             ("ldraa x1, [x3, #8] (pauth)" #xF8201461)
+             ("fadd h0, h1, h2 (fp16)" #x1EE22820)
+             ("fmov h0, w1 (fp16)" #x1EE70020)
+             ("fadd v0.8h, v1.8h, v2.8h (fp16)" #x4E421420)
+             ("faddp h0, v1.2h (fp16)" #x5E30D820)
+             ("fmaxv h0, v1.4h (fp16)" #x0E30F820)
+             ("fmul v0.8h, v1.8h, v2.h[7] (fp16)" #x4F329820)
+             ("fmov v0.4h, #1.0 (fp16)" #x0F03FE00)
+             ("fcvtzs v0.4h, v1.4h, #4 (fp16)" #x0F1CFC20)))
   (check (first c) (second c) (not *a78c*)))
 
 ;;; ---- hints: NOPs in ARMv8.0, so they run in both ---------------------------------
@@ -92,7 +100,9 @@
              ("msr dit, #1 (dit)" #xD503415F)
              ;; the A78C has PAN and UAO, which EL0 cannot write
              ("msr pan, #1 (at EL0)" #xD500419F)
-             ("msr uao, #1 (at EL0)" #xD500417F)))
+             ("msr uao, #1 (at EL0)" #xD500417F)
+             ("faddp h0, v1.2s? sz=1 (reserved)" #x5E70D820)
+             ("fcvtzu immh=0 o2=1 (unallocated)" #x2F03FE00)))
   (check (first c) (second c) t))
 
 (format t "~:[FAIL (~D)~;PASS~]~%" (= *fails* 0) *fails*)

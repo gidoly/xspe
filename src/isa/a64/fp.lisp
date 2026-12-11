@@ -50,6 +50,8 @@
 
 ;; C's controls
 (defmacro fz-p (c) `(= (bit-at ,c 24) 1))
+(defmacro fz16-p (c) `(= (bit-at ,c 19) 1))
+(defmacro fp-flush-p (fmt c) (if (eq fmt :f16) `(fz16-p ,c) `(fz-p ,c)))
 (defmacro dn-p (c) `(= (bit-at ,c 25) 1))
 (defmacro ahp-p (c) `(= (bit-at ,c 26) 1))
 ;; FPRoundingMode(C) as a primitive's code: RN 0 (:rne), RP 3 (:rup), RM 4 (:rdn), RZ 2 (:rtz)
@@ -58,12 +60,13 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun fp-suffix-name (name w) (intern (format nil "~A-~D" (symbol-name name) w) :isa.a64)))
 
-;; (deffp name (args) body...): NAME-32 and NAME-64 of (cpu c args...), each
-;; argument a value of the format's width, or (name type); FMT, W, SIGN,
+;; (deffp name (args) body...): NAME-16 (under :fp16), NAME-32 and NAME-64 of (cpu c args...),
+;; each argument a value of the format's width, or (name type); FMT, W, SIGN,
 ;; EBITS (the exponent's width) and FBITS (the fraction's) in BODY are the format's
 (defmacro deffp (name (&rest args) &body body)
   `(progn
-     ,@(loop for (fmt w eb fb) in '((:f32 32 8 23) (:f64 64 11 52))
+     ,@(loop for (fmt w eb fb) in (append (when (a64-has :fp16) '((:f16 16 5 10)))
+                                          '((:f32 32 8 23) (:f64 64 11 52)))
              collect `(defun ,(fp-suffix-name name w) (cpu c ,@(mapcar (lambda (a) (if (consp a) (first a) a)) args))
                         (declare (type a64 cpu) (type (unsigned-byte 32) c)
                                  ,@(mapcar (lambda (a) (if (consp a)
@@ -75,17 +78,19 @@
                                           (cons 'ebits eb) (cons 'fbits-of fb))
                                     body))))))
 
-;; (fp name fmt args...): NAME-32 or NAME-64
+;; (fp name fmt args...): NAME-16, NAME-32 or NAME-64
 (defmacro fp (name fmt &rest args)
-  `(,(fp-suffix-name name (ecase fmt (:f32 32) (:f64 64))) cpu ,@args))
+  `(,(fp-suffix-name name (ecase fmt (:f16 16) (:f32 32) (:f64 64))) cpu ,@args))
 
 ;;; ---- the pieces ----------------------------------------------------------------------
 
-;; FPUnpack's flush: a subnormal X under C.FZ reads as a zero of its sign, IDC
+;; FPUnpack's flush: a subnormal X under C.FZ (or C.FZ16 for f16, without IDC) reads as a zero of its sign
 (defmacro fp-in (fmt c x)
   (let ((v (gensym "X")))
     `(let ((,v ,x))
-       (if (and (fz-p ,c) (fsubnormal-p ,fmt ,v)) (progn (fp-raise 128) (fdaz ,fmt ,v)) ,v))))
+       (if (and (fp-flush-p ,fmt ,c) (fsubnormal-p ,fmt ,v))
+           ,(if (eq fmt :f16) `(fdaz :f16 ,v) `(progn (fp-raise 128) (fdaz ,fmt ,v)))
+           ,v))))
 
 ;; FPProcessNaN of X (a NaN): quiet, IOC for a signalling one; DN: the default NaN
 (defmacro fp-nan1 (fmt c x)
@@ -115,11 +120,11 @@
   (let ((v (gensym "R")) (f (gensym "FL")))
     (if (build-has :hle)
         `(let ((,v ,r))
-           (if (and (fz-p ,c) (or (fsubnormal-p ,fmt ,v) (/= (logand ,fl 8) 0)))
+           (if (and (fp-flush-p ,fmt ,c) (or (fsubnormal-p ,fmt ,v) (/= (logand ,fl 8) 0)))
                (logand ,v ,(ash 1 (reduce #'+ (float-format fmt))))
                ,v))
         `(let ((,v ,r) (,f ,fl))
-           (if (and (fz-p ,c) (or (fsubnormal-p ,fmt ,v) (/= (logand ,f 8) 0)))
+           (if (and (fp-flush-p ,fmt ,c) (or (fsubnormal-p ,fmt ,v) (/= (logand ,f 8) 0)))
                (progn (fp-raise 8) (logand ,v ,(ash 1 (reduce #'+ (float-format fmt)))))
                (progn (fp-raise ,f) ,v))))))
 
@@ -231,36 +236,56 @@
 
 ;; 2^K as a value of the format (|K| < the bias)
 (defmacro fp-pow2 (fmt k)
-  (ecase fmt (:f32 `(ash (+ 127 ,k) 23)) (:f64 `(ash (+ 1023 ,k) 52))))
+  (ecase fmt
+    (:f16 `(ash (+ 15 ,k) 10))
+    (:f32 `(ash (+ 127 ,k) 23))
+    (:f64 `(ash (+ 1023 ,k) 52))))
 
 ;; FPToFixed: A times 2^FBITS rounded in RM (a core code) to an integer of
 ;; WIDTH (32 or 64) bits, signed unless UNSIGNED, saturated (IOC, no IXC);
-;; a NaN gives 0 (IOC); IXC where inexact. The product is exact, or an
-;; infinity where the integer saturates anyway. The result is the
+;; a NaN gives 0 (IOC); IXC where inexact. For f16 (bias 15 < FBITS <= 64),
+;; widen losslessly to f64 before scaling by 2^FBITS. The result is the
 ;; integer's WIDTH-bit pattern
+(defmacro fp-to-fixed-impl (fmt c a fbits unsigned rm width)
+  (let ((cfmt (if (eq fmt :f16) :f64 fmt)))
+    `(let* ((x (fp-in ,fmt ,c ,a))
+            (d ,(if (eq fmt :f16)
+                    '(if (fnan-p :f16 x) (fp-convert-nan :f64 :f16 x) (fcvt :f64 :f16 :rne x))
+                    'x))
+            (v (if (= ,fbits 0) d (fmul ,cfmt :rne d (fp-pow2 ,cfmt ,fbits)))))
+       (macrolet ((cvt (lo hi wd)
+                    `(progn (fp-raise (fflags fcvt-to-int ,',cfmt ,',rm v ,lo ,hi))
+                            (wrap ,wd (fcvt-to-int ,',cfmt ,',rm v ,lo ,hi)))))
+         (case ,width
+           (16 (if (= ,unsigned 1) (cvt 0 #xFFFF 16) (cvt -32768 32767 16)))
+           (32 (if (= ,unsigned 1) (cvt 0 #xFFFFFFFF 32) (cvt -2147483648 2147483647 32)))
+           (t (if (= ,unsigned 1)
+                  (cvt 0 #xFFFFFFFFFFFFFFFF 64)
+                  (cvt -9223372036854775808 9223372036854775807 64))))))))
+
 (deffp fp-to-fixed (a (fbits (unsigned-byte 7)) (unsigned bit) (rm (unsigned-byte 3)) (width (unsigned-byte 7)))
-  (let* ((x (fp-in fmt c a))
-         (v (if (= fbits 0) x (fmul fmt :rne x (fp-pow2 fmt fbits)))))
-    (macrolet ((cvt (lo hi wd)
-                 `(progn (fp-raise (fflags fcvt-to-int fmt rm v ,lo ,hi))
-                         (wrap ,wd (fcvt-to-int fmt rm v ,lo ,hi)))))
-      (if (= unsigned 1)
-          (if (= width 32) (cvt 0 #xFFFFFFFF 32) (cvt 0 #xFFFFFFFFFFFFFFFF 64))
-          (if (= width 32)
-              (cvt -2147483648 2147483647 32)
-              (cvt -9223372036854775808 9223372036854775807 64))))))
+  (fp-to-fixed-impl fmt c a fbits unsigned rm width))
 
 ;; FixedToFP: the integer I divided by 2^FBITS, rounded once in RM: I
-;; rounds, then the scale by 2^-FBITS is exact (no result of a 64-bit
-;; integer is near the subnormals); I signed (FP-FROM-SFIXED) or unsigned
+;; rounds, then the scale by 2^-FBITS is exact for f32/f64 (no result of a
+;; 64-bit integer is near the subnormals); for f16, round I to odd in f64,
+;; scale by 2^-FBITS losslessly, then convert to f16 via fp-out so FZ16/OFC
+;; apply once with no double rounding. I signed (FP-FROM-SFIXED) or unsigned
+(defmacro fp-from-fixed-impl (fmt c i fbits rm)
+  (if (eq fmt :f16)
+      `(let* ((fl (fflags int-to-f :f64 :rtz ,i))
+              (r (int-to-f :f64 :rtz ,i))
+              (odd (if (/= (logand fl 16) 0) (logior r 1) r))
+              (s (if (= ,fbits 0) odd (fmul :f64 :rne odd (fp-pow2 :f64 (- ,fbits))))))
+         (fp-out :f16 ,c (fcvt :f16 :f64 ,rm s) (fflags fcvt :f16 :f64 ,rm s :tiny :before)))
+      `(let ((v (int-to-f ,fmt ,rm ,i)))
+         (fp-raise (fflags int-to-f ,fmt ,rm ,i))
+         (if (= ,fbits 0) v (fmul ,fmt :rne v (fp-pow2 ,fmt (- ,fbits)))))))
+
 (deffp fp-from-sfixed ((i (signed-byte 64)) (fbits (unsigned-byte 7)) (rm (unsigned-byte 3)))
-  (let ((v (int-to-f fmt rm i)))
-    (fp-raise (fflags int-to-f fmt rm i))
-    (if (= fbits 0) v (fmul fmt :rne v (fp-pow2 fmt (- fbits))))))
+  (fp-from-fixed-impl fmt c i fbits rm))
 (deffp fp-from-ufixed ((i (unsigned-byte 64)) (fbits (unsigned-byte 7)) (rm (unsigned-byte 3)))
-  (let ((v (int-to-f fmt rm i)))
-    (fp-raise (fflags int-to-f fmt rm i))
-    (if (= fbits 0) v (fmul fmt :rne v (fp-pow2 fmt (- fbits))))))
+  (fp-from-fixed-impl fmt c i fbits rm))
 
 ;; FPConvertNaN: the NaN X of FROM's format in TO's: its sign, the quiet bit,
 ;; the fraction's high bits
@@ -384,8 +409,8 @@
              (if (or (= rm 0) (and (= rm 3) (= sgn 0)) (and (= rm 4) (/= sgn 0)))
                  (logior sgn (finfinity fmt 0))
                  (logior sgn (- (finfinity fmt 0) 1)))))
-          ;; 2^(bias - 1) and up under FZ: the result would be subnormal
-          ((and (fz-p c) (>= e (- (ash 1 ebits) 3))) (fp-raise 8) sgn)
+          ;; 2^(bias - 1) and up under FZ / FZ16: the result would be subnormal
+          ((and (fp-flush-p fmt c) (>= e (- (ash 1 ebits) 3))) (fp-raise 8) sgn)
           (t
            (let* ((ex (if (/= e 0) e (if (= (bit-at frac (- fbits-of 1)) 0) -1 0)))
                   ;; the fraction, normalized where A is subnormal

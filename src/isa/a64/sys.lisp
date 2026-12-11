@@ -40,6 +40,7 @@
 (defconstant +a57-ctr+ #x8444C004)
 (defconstant +a57-dczid+ 4)
 (defconstant +a57-fpcr-mask+ #x07C00000)
+(defconstant +fp16-fpcr-fz16+ #x00080000)
 (defconstant +a57-fpsr-mask+ #xF800009F)
 
 ;; the counter: monotonic at HZ ticks a second, the build's +A64-CNTFRQ+.
@@ -299,7 +300,11 @@
     (t
      (let ((key (sysreg-key o0 op1 crn crm op2)) (v (xreg rt 64)))
        (cond ((= key (sysreg 3 4 2 0)) (set-reg nzcv (bit-field v 28 4)))
-             ((= key (sysreg 3 4 4 0)) (setf (a64-fpcr cpu) (logand (wrap 32 v) +a57-fpcr-mask+)))
+             ((= key (sysreg 3 4 4 0))
+              (setf (a64-fpcr cpu)
+                    (logand (wrap 32 v)
+                            (feature-case (:fp16 (logior +a57-fpcr-mask+ +fp16-fpcr-fz16+))
+                                          (t +a57-fpcr-mask+)))))
              ((= key (sysreg 3 4 4 1)) (setf (a64-fpsr cpu) (logand (wrap 32 v) +a57-fpsr-mask+)))
              ((= key (sysreg 3 13 0 2)) (setf (a64-tpidr cpu) v))
              (t (raise :illegal)))))))
