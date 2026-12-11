@@ -1,0 +1,65 @@
+modifier-sets count                      00000008
+btag mode                                00000004
+btag op                                  00000001
+btag bank1                               00000003
+btag off1                                0000000C
+btag imm                                 00100000
+vs4 input attr0.x                        00000001
+vs4 input vertex-id                      00000001
+vs4 output point-size                    00000001
+vs4 output position.x                    00000001
+vs4 output clip0                         00000001
+vs4 iface ok                             00000001
+vs4 in0 attribute                        00000001
+vs4 in2 vertex-id                        0000000A
+vs4 out0 point-size                      00000004
+vs4 out3 clip0                           00000005
+vs4 in-map 0x80                          00000001
+vs4 in-map 0x2F8                         00000005
+vs4 in-map 0x2FC                         00000009
+vs4 out-word clip0                       000000B1
+dual ctrl word from B                    020C0481
+dual iface ok                            00000001
+dual out1 varying                        00000002
+fs4 iface ok                             00000001
+fs4 in0 frag-coord                       00000006
+fs4 in1 smooth                           00000000
+fs4 out2 depth                           00000009
+fs4 smooth in-scale 0x80                 00000020
+fs4 flat in-scale 0x90                   00000000
+fs4 point-coord in-map                   0000000D
+fs4 depth out-reg                        0000000A
+refuse output gap                        00000000
+refuse output kind                       00000001
+refuse input gap                         00000000
+refuse input kind                        00000002
+refuse interp mix                        00000000
+refuse interp kind                       00000003
+refuse wrong stage                       00000000
+refuse type kind                         00000004
+refuse room                              00000000
+refuse room kind                         00000005
+track mov-cr mode                        00000001
+track mov-cr bank1                       00000003
+track mov-cr off1                        00000010
+track uldc+mov-ur mode                   00000001
+track uldc+mov-ur bank1                  00000002
+track uldc+mov-ur off1                   00000008
+track ldc+lop3 mode                      00000004
+track ldc+lop3 bank1                     00000001
+track ldc+lop3 off1                      00000008
+track ldc+lop3 imm                       00100000
+track lop3+lop3 imm                      00102000
+track r2ur+iadd3-ri mode                 00000004
+track r2ur+iadd3-ri op                   00000001
+track r2ur+iadd3-ri bank1                00000002
+track r2ur+iadd3-ri off1                 00000007
+track r2ur+iadd3-ri imm                  00000020
+track mixed OR+ADD -> 0                  00000000
+track shf-ir mode                        00000003
+track shf-ir imm                         00000120
+track cfg pred bank1                     00000001
+track cfg pred off1                      00000007
+track guarded write -> 0                 00000000
+track unwritten reg -> 0                 00000000
+[exit 0]

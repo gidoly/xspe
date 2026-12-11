@@ -599,6 +599,15 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     set_property(TEST isel_sm86spv_gpu APPEND PROPERTY ENVIRONMENT CTIL_WORKERS=${XSPE_CTIL_WORKERS})
     set_tests_properties(isel_sm86spv_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endif()
+# SM86 -> SPIR-V translator core (src/isel/sm86spv.lisp): SPH v4 vertex/dual-VS/fragment interfaces,
+# combined modifiers, bindless handle tracking, and runtime refusals, validated through spirv-val
+set(sm86spv_core_lisp ${sm86spv_lisp} ${XSPE_ISEL_SM86SPV})
+add_test(NAME isel_sm86spv_core_val
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DVAL=${XSPE_SPIRV_VAL} -DSPV_ENV=vulkan1.2
+        "-DINPUT=${sm86spv_core_lisp};${CMAKE_CURRENT_LIST_DIR}/sm86spvcore.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sm86coreval -P ${CMAKE_CURRENT_LIST_DIR}/usseval.cmake)
+set_property(TEST isel_sm86spv_core_val APPEND PROPERTY ENVIRONMENT CTIL_WORKERS=${XSPE_CTIL_WORKERS})
+set_tests_properties(isel_sm86spv_core_val PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 # a pair's plan search past its limit stops, the pair and the limit said, where a build would seem
 # to hang (src/isel/front.lisp, pair-search)
 xspe_eval_test(isel_pairsearch ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}

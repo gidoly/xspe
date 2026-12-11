@@ -26,10 +26,9 @@ instructions have their semantics.
 | `tensor.lisp` | HFMA2.MMA, MOVM, LDSM, HMMA (`UNVERIFIED` warp matrix fragments) |
 | `exec.lisp` | the executor, the decoder, one warp's step with the guard predicate (a uniform one for the uniform datapath) |
 | `asm.lisp` | `sm86-assemble` (a word from named fields, with NAK's words for the fields not given), `sm86-program` (labels), `sm86-disassemble` |
+| `host.lisp` | SPIR-V host support: `*sm86-modifier-sets*`, bindless handle tracking (`sm86-track-handle`, `sm86-btag-*`) across `mov`/`umov`/`r2ur`/`ldc`/`uldc`/`lop3`/`iadd3`/`shf` and CFG predecessors, and 32-word SPH v4 interface mapping (`sm86-sph4-input`, `sm86-sph4-output`, `sm86-sph4-dual`, `sm86-sph4-iface`) |
 
-The SPH of version 4 (32 words) is in src/isa/sm53 (`gen/sph.lisp`,
-`sph.lisp`: `mx-sph4-input`, `mx-sph4-output`). The test sm86_enc_nak
-checks the fields' places against NAK's encoder (XSPE_REGEN).
+Standalone 32-word SPH v4 stage mapping is in `host.lisp` (`sm86-sph4-*`); `src/isa/sm53` (`gen/sph.lisp`, `sph.lisp`: `mx-sph4-input`, `mx-sph4-output`) carries Maxwell's matching definitions when SM53 is loaded. The test `sm86_enc_nak` checks the fields' places against NAK's encoder (`XSPE_REGEN`), and `sm86_host` checks SPH v4 interfaces and bindless handle tracking.
 
 HYPOTHESIS (no source fixes them; each file's header says more): LEA's
 negated carry where the shifted value is 0 (the Sail's, NAK differs);

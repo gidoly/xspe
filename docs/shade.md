@@ -436,6 +436,7 @@ The translator is generated from SM53's description (`define-spv-translator`,
 | `present_swgpu_grv`, `present_swgpu_grv_reset` | the software rasterizer's frame with both programs compiled, byte for byte the interpreters'; the reset compiles them again |
 | `lower_recurse`, `lower_condmod` | the ctil fixes the translator needed |
 | `lower_sm53spv`, `isel_sm53spv_val` | SM53's translator: stage programs with their interfaces (`SM53IO`: ALD, AST, IPA, the colour from registers, a dual vertex program, an unmapped word; TEXS, TEX with two units, TLDS and TLD4S), through `spirv-val` |
+| `isel_sm86spv_core_val`, `sm86_host` | SM86's translator core (`src/isel/sm86spv.lisp`, `src/isa/sm86/host.lisp`): 32-word SPH v4 vertex/dual-VS/fragment interfaces, combined modifiers, bindless handle tracking (`TXQ.B`, `TEX.B`, `TLD4.B`) and refusals, through `spirv-val` |
 | `present_mxdrawt`, `present_mxdraw` | the Switch's first draws: translated, cached, a dual vertex program, a branch refused, a textured draw (TEXS by a bound handle), a handle with no header refused |
 | `sm53spv_corpus` | local only: the build's translator on a ScarletNX shader corpus (`XSPE_TEST_SM53_CORPUS`), counts |
 
