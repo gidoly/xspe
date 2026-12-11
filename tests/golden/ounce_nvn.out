@@ -1,0 +1,19 @@
+ok gpu gpfifo class is ga10f: 51055
+ok gpu model has tsg: T
+ok cpu model is a78c (lse): T
+ok bootstrap nvnDeviceGetProcAddress nonzero: T
+ok proc nvnDeviceInitialize nonzero: T
+ok proc nvnQueuePresentTexture nonzero: T
+ok proc unknown is 0: 0
+nvn: [trace] thread 0, nvnDeviceGetProcAddress nvnNonExistentFunc -> 0, lr 0000000000 (no module): no hook has the name
+nvn: [trace] lookups: 1 gave a function, 1 gave 0
+ok trace counted found: 1
+ok trace counted zero: 1
+nvn: window 1000010840: 2 textures, the first 64x64 format 25, present interval 1
+ok window initialize: 1
+ok acquire result: 0
+ok acquire texture 0: 0
+nvn: the first present, texture 0 of window 1000010840
+ok present shows texture 0: (268566528 64 64)
+ok vi counts presented frame: 1
+[exit 0]

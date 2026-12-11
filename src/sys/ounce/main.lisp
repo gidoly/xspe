@@ -169,6 +169,7 @@
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us) (ignorable real-us))
+  (nvn-lookups-say)                                     ; at --log 4, when no frame was shown
   (build-case (:services (horizon-summary)))
   (say 0 "run: instructions " (udec *ounce-insns*) ", frames " (udec (ounce-frames)))
   (rec-say-summary))

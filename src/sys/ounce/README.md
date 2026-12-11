@@ -10,11 +10,12 @@
 ([SCARLETNX] `docs/platforms/nx/ounce.md`), the reference for each of its
 facts here (docs/refs.md).
 
-The first two steps of the Switch 2's plan are done: the machine, its
-build and its loader, then the system's parameters (the regions and the
-memory that GetInfo gives, the 31.25 MHz counter). A Switch 2 program loads and runs on Horizon's
-kernel as a Switch program does on `nx`, with the Cortex-A78C's CPU
-model (below) and the Switch's GPU descriptions.
+The Switch 2 machine (`ounce`) runs Horizon's loader and system
+parameters (`params.lisp`: regions, GetInfo values, 31.25 MHz counter),
+the Cortex-A78C CPU model (`a78c`, below), the GA10F/MME2 GPU and
+Switch presenter (`gpuvk.lisp` / `gpudx12.lisp`), and the NVN HLE hooks
+(`src/sys/nx/nvn` in `hle`). A Switch 2 program loads and runs on Horizon's
+kernel as a Switch program does on `nx`.
 
 ```sh
 cmake -S . -B build-ounce -G Ninja -DXSPE_MACHINE=ounce && cmake --build build-ounce
@@ -27,10 +28,10 @@ A game's NSP or XCI is read in place, with the user's keys, as on `nx`
 
 | File | What |
 |---|---|
-| `machine.cmake`, `files.cmake` | the guests, the CPU model, the modes and the areas; Horizon's area first (`XSPE_MACHINE_BASE sys/horizon`) with this machine's `params.lisp` (`XSPE_HORIZON_PARAMS`) |
+| `machine.cmake`, `files.cmake` | the guests, the CPU model, `XSPE_MACHINE_GPUS` (`vk`, `dx12`), `XSPE_NN_HOOK_AREAS` (`sys/nx/nvn`), and the areas; Horizon's area first (`XSPE_MACHINE_BASE sys/horizon`) with this machine's `params.lisp` (`XSPE_HORIZON_PARAMS`), then `../nx/gpuvk.lisp` (or `../nx/gpudx12.lisp` when `-DXSPE_GPU=dx12`) |
 | `params.lisp` | the Switch 2's constants of the shared area (in `SYS.HORIZON`): the ACID's magic at 0x300 and the Switch's at 0x200 refused, an NRR's fields 0x180 bytes further on, the regions and the application pool that GetInfo gives; the other values are the Switch's for now |
 | `package.lisp` | `SYS.OUNCE` and its exports |
-| `main.lisp` | the binary's entry, from `src/sys/nx/main.lisp` with no lle mode: an NRO, an NSP or XCI, or an ExeFS loaded, then run on the kernel |
+| `main.lisp` | the binary's entry, from `src/sys/nx/main.lisp` with no lle mode: an NRO, an NSP or XCI, or an ExeFS loaded, then run on the kernel, reporting presented frames (`*VI-SHOWN*`) and `--log 4` NVN lookups (`nvn-lookups-say`) |
 
 ## The machine
 
@@ -39,7 +40,7 @@ The modes (`XSPE_MODE`, docs/design.md "HLE, MLE and LLE"):
 | Mode | What runs | Areas |
 |---|---|---|
 | `mle` | a program (a game or homebrew) on Horizon's kernel and SwIPC services as xspe answers them | the `services` switch: src/sys/horizon/kernel |
-| `hle` (the default) | as mle, with the nn hooks of the game's SDK functions, commercial games only | the `services` and `hle` switches: src/sys/horizon/nn after the kernel |
+| `hle` (the default) | as mle, with the nn hooks of the game's SDK functions (including `sys/nx/nvn`), commercial games only | the `services` and `hle` switches: src/sys/horizon/nn (`XSPE_NN_HOOK_AREAS sys/nx/nvn`) after the kernel |
 
 There is no `lle` mode: xspe has no description of the T239 and no boot
 chain to run on it.
@@ -53,14 +54,16 @@ the next step. A Switch build loads `el0`, the Cortex-A57's instructions, so
 that each build gives UNDEF where its console does (`a64_undef_a78c`,
 `a64_undef_el0`).
 
-**The GPU's guests are the Switch's for now, but for the macro unit:**
+**The GPU's guests and presenter:**
 `mme2` (the Turing macro unit, which the model `ga10f` names; `mme`
-with `-DXSPE_SM53_MODEL=gm20b`) and `sm53`. The Switch 2 has an Ampere
-GPU (GA10F) with SM86 shaders and Turing's macro unit ([SCARLETNX]). SM86
-comes in a later step and replaces the Switch's in `machine.cmake`. Until
-then the GPU's programs are read as the Switch's, which a Switch 2 program
-does not write, and nothing of the GPU is shown (the Switch's `gpuvk.lisp` is
-not loaded).
+with `-DXSPE_SM53_MODEL=gm20b`) and `sm53`. `machine.cmake` declares
+`XSPE_MACHINE_GPUS` (`vk` `dx12`) and `XSPE_NN_HOOK_AREAS sys/nx/nvn`, and
+`files.cmake` loads `../nx/gpuvk.lisp` (or `../nx/gpudx12.lisp` when
+`-DXSPE_GPU=dx12`) so GPU channels and NVN calls drive presentation and
+count frames via `*VI-SHOWN*`. The Switch 2 has an Ampere GPU (GA10F)
+with SM86 shaders and Turing's macro unit ([SCARLETNX]); SM86 comes in a
+later step and replaces SM53 shader translation, so until then shader
+programs are still translated through the Switch's SM53 presenter glue.
 
 ## The NPDM: which machine a program is for
 
@@ -158,11 +161,12 @@ of this machine (`ouncebuild.lisp`), evaluated and lowered.
 ## Plan
 
 The Switch 2's plan, after this step: LSE (done: src/isa/a64/lse.lisp),
-the A78C's EL0 model and its features (done: the a78c model), FP16, nvdrv
-and the Ampere GPU model, the T239's
-GOB and GMMU, the Turing macros (done: src/isa/mme2), the Switch 2's
-services (gsv), then SM86
-to SPIR-V and the NVN2 hooks.
+the A78C's EL0 model and its features (done: the a78c model), nvdrv and
+the Ampere GPU model (done: `ga10f`), the Turing macros (done:
+src/isa/mme2), GPU presenter and NVN hooks wiring (done: `gpuvk.lisp` /
+`gpudx12.lisp` and `XSPE_NN_HOOK_AREAS sys/nx/nvn`), FP16, the T239's
+fine GMMU, the Switch 2's remaining services, then SM86 to SPIR-V and any
+NVN2 extensions.
 
 ## The command line
 

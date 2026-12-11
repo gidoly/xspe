@@ -46,6 +46,22 @@ set(XSPE_LISP ${XSPE_LISP_SAVED})
 set(XSPE_HORIZON_PARAMS ${oz_params_build})
 xspe_eval_test(ounce_getinfo ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${oz_area_svc} ${hz_kernel_ipc}
     ${CMAKE_CURRENT_LIST_DIR}/info.lisp ${PROJECT_SOURCE_DIR}/tests/sys/horizon/getinfo.lisp)
+# ounce_nvn, in every build: NVN hooks (src/sys/nx/nvn through src/sys/horizon/nn with
+# XSPE_NN_HOOK_AREAS sys/nx/nvn) on ounce's parameters, Cortex-A78C, MME2 and GA10F GPU model
+set(XSPE_LISP_SAVED ${XSPE_LISP})
+set(XSPE_LISP)
+include(${PROJECT_SOURCE_DIR}/src/sys/horizon/kernel/files.cmake)
+set(oz_nvn_kern ${XSPE_LISP})
+set(XSPE_LISP)
+set(XSPE_NN_HOOK_AREAS_SAVED ${XSPE_NN_HOOK_AREAS})
+set(XSPE_NN_HOOK_AREAS sys/nx/nvn)
+include(${PROJECT_SOURCE_DIR}/src/sys/horizon/nn/files.cmake)
+set(XSPE_NN_HOOK_AREAS ${XSPE_NN_HOOK_AREAS_SAVED})
+set(oz_nvn_nn ${XSPE_LISP})
+set(XSPE_LISP ${XSPE_LISP_SAVED})
+xspe_eval_test(ounce_nvn ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/sm53/hlebuild.lisp ${XSPE_LIB}
+    ${XSPE_A64_A78C} ${XSPE_MME2} ${XSPE_SM53_GA10F} ${oz_area_svc} ${oz_nvn_kern} ${oz_nvn_nn}
+    ${PROJECT_SOURCE_DIR}/tests/sys/nx/nvnhelp.lisp ${CMAKE_CURRENT_LIST_DIR}/nvn.lisp)
 # In a build of the Switch 2 (XSPE_MACHINE=ounce): the emulator binary loads
 # the NRO and the Switch 2 ExeFS, which run on the kernel to their
 # ExitProcess (without the kernel, the A64 interpreter runs them to that

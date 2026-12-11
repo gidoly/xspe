@@ -34,6 +34,7 @@ if(XSPE_SM53_MODEL STREQUAL "gm20b")
 else()
     set(XSPE_GUESTS a64 mme2 sm53)
 endif()
+set(XSPE_MACHINE_GPUS vk dx12)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A64's, as on the Switch (src/sys/nx/machine.cmake,
 # src/rec/a64x86.lisp); -DXSPE_MACHINE_INTERP=ON or --interp interprets
 set(XSPE_MACHINE_REC a64)
@@ -69,10 +70,12 @@ set(XSPE_A64_PAC_KEYS "" CACHE STRING
     "PAC keys Horizon gives: APIAKeyHi_EL1 APIAKeyLo_EL1 .. APGAKeyHi_EL1 APGAKeyLo_EL1, ten in hex; empty: none")
 set(XSPE_A64_PAC_ENABLE "" CACHE STRING "SCTLR_EL1's PAC enable bits Horizon sets: of EnIA EnIB EnDA EnDB")
 # the kernel, IPC, the services and the file system (src/sys/horizon/kernel)
-# in mle and hle; the nn hooks (src/sys/horizon/nn) on them in hle
+# in mle and hle; the nn hooks (src/sys/horizon/nn, which loads the NVN hooks
+# of XSPE_NN_HOOK_AREAS, src/sys/nx/nvn, before its dispatch) on them in hle
 set(XSPE_MACHINE_AREAS sys/horizon/kernel sys/horizon/nn)
 set(XSPE_MACHINE_SERVICE_AREAS sys/horizon/kernel)
 set(XSPE_MACHINE_HLE_AREAS sys/horizon/nn)
+set(XSPE_NN_HOOK_AREAS sys/nx/nvn)
 # the kernel's threads on host threads, unless a run is --deterministic (src/sched)
 set(XSPE_THREADS_HOST ON)
 # the binary only: the entry
