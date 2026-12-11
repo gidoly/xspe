@@ -6,4 +6,12 @@ ok progs check invalidated
 ok progs counts
 ok partial 4-page write: +1 bumped, +3 skipped
 ok randomized: 3093 stale reads caught, none made invalid without a write, skipped > 0
+ok texcache hash & serial
+ok texcache invalidate marks fresh and written
+ok tile size <=16MiB kept whole
+ok tile size 8192x4096x8
+ok tile size 8192x8192x8
+ok tex frag no-alpha has no OpKill
+ok tex frag alpha-greater emits OpKill & OpFOrdGreaterThan
+ok retire shader clears kept & matching pipeline
 [exit 0]

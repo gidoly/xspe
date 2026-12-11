@@ -3273,11 +3273,11 @@ void CTIL_N(host_vkp_image_use)(uint32_t image, uint32_t use)
 	t->layout = want;
 }
 
-/* record a copy of the upload buffer at OFFSET (tightly packed rows) into LEVEL, LAYER (or the
-   3D level's DEPTH slices) of IMAGE; ASPECT (0 = image's depth/color default, else VkImageAspectFlags).
+/* record a copy of the upload buffer at OFFSET (tightly packed rows) into LEVEL, LAYER, box (X, Y, Z)
+   WIDTH x HEIGHT x DEPTH of IMAGE; ASPECT (0 = image's depth/color default, else VkImageAspectFlags).
    The image is moved to transfer destination first */
-void CTIL_N(host_vkp_texture_copy_aspect)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width,
-	uint32_t height, uint32_t depth, uint32_t offset, uint32_t aspect)
+void CTIL_N(host_vkp_texture_copy_box)(uint32_t image, uint32_t level, uint32_t layer, uint32_t x, uint32_t y,
+	uint32_t z, uint32_t width, uint32_t height, uint32_t depth, uint32_t offset, uint32_t aspect)
 {
 	struct target *t;
 	VkBufferImageCopy c;
@@ -3292,10 +3292,22 @@ void CTIL_N(host_vkp_texture_copy_aspect)(uint32_t image, uint32_t level, uint32
 	c.imageSubresource.mipLevel = level;
 	c.imageSubresource.baseArrayLayer = layer;
 	c.imageSubresource.layerCount = 1;
+	c.imageOffset.x = (int32_t)x;
+	c.imageOffset.y = (int32_t)y;
+	c.imageOffset.z = (int32_t)z;
 	c.imageExtent.width = width;
 	c.imageExtent.height = height;
 	c.imageExtent.depth = depth ? depth : 1;
 	vkCmdCopyBufferToImage(P.cb[P.slot], P.up_buf[up_index(offset)], t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+}
+
+/* record a copy of the upload buffer at OFFSET (tightly packed rows) into LEVEL, LAYER (or the
+   3D level's DEPTH slices) of IMAGE; ASPECT (0 = image's depth/color default, else VkImageAspectFlags).
+   The image is moved to transfer destination first */
+void CTIL_N(host_vkp_texture_copy_aspect)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width,
+	uint32_t height, uint32_t depth, uint32_t offset, uint32_t aspect)
+{
+	CTIL_N(host_vkp_texture_copy_box)(image, level, layer, 0, 0, 0, width, height, depth, offset, aspect);
 }
 
 void CTIL_N(host_vkp_texture_copy)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width,
@@ -3434,10 +3446,10 @@ void CTIL_N(host_vkp_put_guest_strided)(uint32_t offset, uint32_t ea, uint32_t c
 	}
 }
 
-/* record a copy of WIDTH x HEIGHT texels of level 0, layer 0 of IMAGE (ASPECT 0 = default depth/color,
-   else VkImageAspectFlags) to the write-back buffer at OFFSET -> 0, or -1 when it does not fit */
-int32_t CTIL_N(host_vkp_read_image_aspect)(uint32_t image, uint32_t width, uint32_t height, uint32_t offset,
-	uint32_t texel_bytes, uint32_t aspect)
+/* record a copy of WIDTH x HEIGHT texels at (X, Y) of level 0, layer 0 of IMAGE (ASPECT 0 = default
+   depth/color, else VkImageAspectFlags) to the write-back buffer at OFFSET -> 0, or -1 when it does not fit */
+int32_t CTIL_N(host_vkp_read_image_rect)(uint32_t image, uint32_t x, uint32_t y, uint32_t width, uint32_t height,
+	uint32_t offset, uint32_t texel_bytes, uint32_t aspect)
 {
 	struct target *t;
 	VkBufferImageCopy c;
@@ -3454,6 +3466,8 @@ int32_t CTIL_N(host_vkp_read_image_aspect)(uint32_t image, uint32_t width, uint3
 	c.imageSubresource.aspectMask = aspect ? (VkImageAspectFlags)aspect
 					       : (t->depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT);
 	c.imageSubresource.layerCount = 1;
+	c.imageOffset.x = (int32_t)x;
+	c.imageOffset.y = (int32_t)y;
 	c.imageExtent.width = width;
 	c.imageExtent.height = height;
 	c.imageExtent.depth = 1;
@@ -3461,6 +3475,14 @@ int32_t CTIL_N(host_vkp_read_image_aspect)(uint32_t image, uint32_t width, uint3
 	barrier(P.cb[P.slot], t->image, t->format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, was);
 	t->layout = was;
 	return 0;
+}
+
+/* record a copy of WIDTH x HEIGHT texels of level 0, layer 0 of IMAGE (ASPECT 0 = default depth/color,
+   else VkImageAspectFlags) to the write-back buffer at OFFSET -> 0, or -1 when it does not fit */
+int32_t CTIL_N(host_vkp_read_image_aspect)(uint32_t image, uint32_t width, uint32_t height, uint32_t offset,
+	uint32_t texel_bytes, uint32_t aspect)
+{
+	return CTIL_N(host_vkp_read_image_rect)(image, 0, 0, width, height, offset, texel_bytes, aspect);
 }
 
 int32_t CTIL_N(host_vkp_read_image)(uint32_t image, uint32_t width, uint32_t height, uint32_t offset,

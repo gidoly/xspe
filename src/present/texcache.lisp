@@ -71,6 +71,10 @@
    :type (simple-array (unsigned-byte 64) (256)))
   (serial (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (256)))
+  (hash (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (256)))
+  (check-serial (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (256)))
   (image (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (256)))
   (bucket (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -93,7 +97,8 @@
     (dotimes (b (+texcache-buckets+))
       (setf (aref (tcx-bucket c) b) 0
             (aref (tcx-asked c) b) 0))
-    (dotimes (i (+texcache-entries+)) (setf (aref (tcx-image c) i) 0))
+    (dotimes (i (+texcache-entries+))
+      (setf (aref (tcx-image c) i) 0 (aref (tcx-hash c) i) 0 (aref (tcx-check-serial c) i) 0))
     (setf (tcx-count c) 0 (tcx-next c) 0 (tcx-now c) 1 (tcx-hits c) 0 (tcx-uploads c) 0 (tcx-written c) 0
           (tcx-evicted c) 0 (tcx-bumped c) 0 (tcx-skipped c) 0))
   nil)
@@ -198,6 +203,8 @@
                (aref (tcx-address c) i) address (aref (tcx-format c) i) format (aref (tcx-size c) i) size
                (aref (tcx-layout c) i) lt (aref (tcx-pitch c) i) pitch (aref (tcx-bytes c) i) bytes
                (aref (tcx-serial c) i) 0
+               (aref (tcx-hash c) i) 0
+               (aref (tcx-check-serial c) i) 0
                *texcache-fresh* 1)
          i)))))
 
@@ -217,6 +224,31 @@
 (defun texcache-set-image (i image)
   (declare (type (unsigned-byte 32) i image))
   (setf (aref (tcx-image *texcache*) i) image)
+  nil)
+
+(defun texcache-hash (i)
+  (declare (type (unsigned-byte 32) i))
+  (aref (tcx-hash *texcache*) i))
+
+(defun texcache-set-hash (i hash)
+  (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) hash))
+  (setf (aref (tcx-hash *texcache*) i) hash)
+  nil)
+
+(defun texcache-check-serial (i)
+  (declare (type (unsigned-byte 32) i))
+  (aref (tcx-check-serial *texcache*) i))
+
+(defun texcache-set-check-serial (i serial)
+  (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) serial))
+  (setf (aref (tcx-check-serial *texcache*) i) serial)
+  nil)
+
+(defun texcache-invalidate (i)
+  "mark cached texture entry I stale so the caller re-uploads it"
+  (declare (type (unsigned-byte 32) i) (ignore i))
+  (let ((c *texcache*))
+    (setf *texcache-fresh* 1 (tcx-written c) (+ (tcx-written c) 1)))
   nil)
 
 (defun texcache-say ()

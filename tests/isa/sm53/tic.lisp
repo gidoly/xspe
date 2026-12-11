@@ -31,7 +31,7 @@
 ;;; refused: a 2D array; zero
   (#x58D24908 #x0 #x600000 #x0 #x280000F #x8003000F #x0 #x0
    #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0)
-;;; refused: the one-D buffer form; zero
+;;; one-D buffer (header-version 0), 1024 x 1 linear at #x4000; zero sampler
   (#x7FF8F #x4000 #x0 #x0 #x30003FF #x0 #x0 #x0
    #x0 #x0 #x0 #x0 #x0 #x0 #x0 #x0)
 ;;; refused: R unorm and G snorm; zero
@@ -125,4 +125,10 @@
   (unit gfx 12 (mx-derive-texture +ch+ 12 (logior 5 (ash 2 20))))
   (setf (reg-3d +ch+ set-sampler-binding) (mxv :3d set-sampler-binding v via-header-binding))
   (unit gfx 13 (mx-derive-texture +ch+ 13 (logior 5 (ash 2 20)))))
+(format t "derived ~D refused ~D~%" *mx-tex-derived* *mx-tex-refused*)
+;;; colour-key header-version (4) is refused; high-address 1D buffer works; width > 65535 refused
+(let ((gfx *mx-gfx*))
+  (unit gfx 14 (mx-tic-texture gfx 14 (words '(#x58D24908 #x0 #x800000 #x0 #x800007 #x80000007 #x0 #x0))))
+  (unit gfx 15 (mx-tic-texture gfx 15 (words '(#x7FF8F #x1234 #x1 #x0 #x30000FF #x0 #x0 #x0))))
+  (unit gfx 14 (mx-tic-texture gfx 14 (words '(#x7FF8F #x1234 #x1 #x1 #x3000009 #x0 #x0 #x0)))))
 (format t "derived ~D refused ~D~%" *mx-tex-derived* *mx-tex-refused*)

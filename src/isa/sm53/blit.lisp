@@ -271,6 +271,7 @@
                        (declare (type (signed-byte 64) x))
                        (mx-blit-pixel ch x y (mx-blit-sample (+ ox (* (+ (* 2 (- x dx0)) 1) du)) sw) sy bs bd
                                       sfmt dfmt dbase sbase)))))
+               (mx-wrote dbase (mx-blit-span ch "DST" bd))
                (setq *mx-blit-pixels* (+ *mx-blit-pixels* (* (- x1 x0) (- y1 y0))))))
            (setq *mx-blits* (+ *mx-blits* 1)))))
   nil)

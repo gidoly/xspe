@@ -9,10 +9,14 @@
     #:present-frame #:present-frame-end #:present-end-pass #:present-pass #:present-clear #:present-pipeline #:present-pipeline-key
     #:present-copy-gfx #:present-align #:present-skip #:present-mix #:present-surface-vk-format
     #:present-image-attach #:present-max-images #:present-gpu-open #:present-gpu-close #:present-target-forget
+    #:present-retire-shader #:present-texture-fs #:present-read-tile-w #:present-read-tile-h
+    #:present-read-rect #:present-read-depth-stencil-rect #:present-reserve-upload
+    #:texcache-hash #:texcache-set-hash #:texcache-check-serial
+    #:texcache-set-check-serial #:texcache-invalidate
     #:present-video-mode #:present-fit-rect #:pr-aspect-w #:pr-aspect-h
     ;; the texture-environment stages as shaders (envshade.lisp)
     #:present-env-key #:present-env-module #:present-gx-key #:present-gx-module #:present-gx-copy-key
-    #:present-gx-copy-module
+    #:present-gx-copy-module #:present-texture-shader-module
     ;; a pair's caches (paircache.lisp)
     #:pair-cache #:make-pair-cache #:pair-cache-open #:pair-cache-close #:pair-module-find #:pair-module-store
     #:pair-module-at #:define-pair-module #:pair-sampler #:pair-view #:pair-forget-views #:pair-dummy #:pair-texture-find
@@ -55,8 +59,9 @@
     #:host-vkp-put8 #:host-vkp-put16 #:host-vkp-put32 #:host-vkp-put-words #:host-vkp-put-span #:+put-span-words+ #:host-vkp-put-span64 #:+put-span64-words+ #:host-vkp-frame-begin #:host-vkp-pass-barrier
     #:host-vkp-frame-end #:host-vkp-pixel #:host-vkp-dump #:host-vkp-texture #:host-vkp-image-free
     #:host-vkp-image-handle #:host-vkp-image-use #:host-vkp-texture-copy #:host-vkp-texture-copy-aspect
+    #:host-vkp-texture-copy-box
     #:host-vkp-put-guest #:host-vkp-put-guest-strided #:host-vkp-put-constants #:host-vkp-put-indices
-    #:host-vkp-read-image #:host-vkp-read-image-aspect #:host-vkp-wait #:host-vkp-get-guest #:host-vkp-get #:host-vkp-hash-rgb
+    #:host-vkp-read-image #:host-vkp-read-image-aspect #:host-vkp-read-image-rect #:host-vkp-wait #:host-vkp-get-guest #:host-vkp-get #:host-vkp-hash-rgb
     #:host-vkp-hash-later #:host-vkp-hashes #:host-vkp-hash-take #:host-vkp-bind-programs #:host-vkp-bind-gcn
     #:host-vkp-shade-debug #:host-vkp-flush #:host-vkp-raster-open #:host-vkp-raster-pipeline
     #:host-vkp-raster-dispatch #:host-vkp-raster-upload #:host-vkp-raster-read #:host-vkp-raster-output

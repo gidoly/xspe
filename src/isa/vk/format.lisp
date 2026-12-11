@@ -241,7 +241,9 @@
           (when plan
             (let ((c (+ (texfmt-cost plan)
                         (if (and (eq use :texture) (not (member :filter (getf (tf-props h) :features)))) 128 0)
-                        (if (and (eq use :depth) (texfmt-field guest 's) (not (getf (tf-props h) :stencil)))
+                        (if (and (texfmt-field guest 'd) (not (texfmt-field h 'd))) 512 0)
+                        (if (and (member use '(:depth :texture :shadow))
+                                 (texfmt-field guest 's) (not (getf (tf-props h) :stencil)))
                             256 0)
                         (if (eq (getf plan :aspect) :stencil) (getf (tf-props h) :bytes 0) 0))))
               (when (or (null best) (< c best-cost))

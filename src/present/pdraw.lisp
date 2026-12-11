@@ -375,7 +375,9 @@
     (let ((handle (vk-emit-graphics-pipeline *present-arena* (pr-device p) (pr-layout p) gfx (present-dynamic))))
       (vka-reset *present-arena*)
       (unless (= handle 0)
-        (present-pipeline-store p key handle))
+        (present-pipeline-store p key handle
+                                (gfx-ref gfx program (gfx-code shade-stage vertex) identity)
+                                (gfx-ref gfx program (gfx-code shade-stage fragment) identity)))
       handle)))
 
 (defun present-draw (p gfx vs fs)

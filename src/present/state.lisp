@@ -58,6 +58,10 @@
       :type (simple-array (unsigned-byte 64) (1024)))
      (pipe-handle (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
       :type (simple-array (unsigned-byte 64) (1024)))
+     (pipe-vs (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
+      :type (simple-array (unsigned-byte 64) (1024)))
+     (pipe-fs (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
+      :type (simple-array (unsigned-byte 64) (1024)))
      (pipe-count 0 :type u32)
      (pipe-next 0 :type u32)
      ;; objects retired from caches: delayed destruction across in-flight frames
@@ -67,6 +71,12 @@
      (pipe-retired-prev (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
       :type (simple-array (unsigned-byte 64) (1024)))
      (pipe-retired-prev-count 0 :type u32)
+     (mod-retired (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
+      :type (simple-array (unsigned-byte 64) (512)))
+     (mod-retired-count 0 :type u32)
+     (mod-retired-prev (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
+      :type (simple-array (unsigned-byte 64) (512)))
+     (mod-retired-prev-count 0 :type u32)
      (pipeline 0 :type u64)               ; bound in this frame
      ;; the picture a machine made itself
      (pic-image 0 :type u32) (pic-width 0 :type u32) (pic-height 0 :type u32)

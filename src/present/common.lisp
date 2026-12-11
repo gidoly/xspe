@@ -72,7 +72,8 @@
         (pr-draws p) 0 (pr-clears p) 0 (pr-skipped p) 0 (pr-pic-image p) 0 (pr-pic-width p) 0
         (pr-pic-height p) 0 (pr-no-format p) 0 (pr-no-format-said p) 0 (pr-aspect-w p) 0 (pr-aspect-h p) 0
         (pr-place p) 0 (pr-in-flight p) 1 (pr-slot p) 0 (pr-upload-limit p) 0
-        (pr-pipe-retired-count p) 0 (pr-pipe-retired-prev-count p) 0)
+        (pr-pipe-retired-count p) 0 (pr-pipe-retired-prev-count p) 0
+        (pr-mod-retired-count p) 0 (pr-mod-retired-prev-count p) 0)
   (dotimes (i 8) (setf (aref (pr-skip-why p) i) 0 (aref (pr-no-format-codes p) i) 0))
   (dotimes (i 4) (setf (aref (pr-pass-color p) i) 0))
   (dotimes (i (present-targets)) (setf (aref (pr-target-layers p) i) 1))
@@ -194,18 +195,20 @@
   (declare (type present p))
   (or (< (pr-pipe-count p) (present-pipelines)) (< (pr-pipe-retired-count p) (present-pipelines))))
 
-(defun present-pipeline-store (p key handle)
+(defun present-pipeline-store (p key handle &optional (vs 0) (fs 0))
   "keep HANDLE under KEY: in a free slot, else in the next by round robin, whose pipeline is retired (destroyed when
    the next frame begins, the GPU done with this one)"
-  (declare (type present p) (type u64 key handle))
+  (declare (type present p) (type u64 key handle vs fs))
   (let ((slot (if (< (pr-pipe-count p) (present-pipelines))
                   (prog1 (pr-pipe-count p) (setf (pr-pipe-count p) (+ (pr-pipe-count p) 1)))
                   (let ((s (pr-pipe-next p)))
-                    (setf (pr-pipe-next p) (mod (+ s 1) (present-pipelines))
-                          (aref (pr-pipe-retired p) (pr-pipe-retired-count p)) (aref (pr-pipe-handle p) s)
-                          (pr-pipe-retired-count p) (+ (pr-pipe-retired-count p) 1))
+                    (setf (pr-pipe-next p) (mod (+ s 1) (present-pipelines)))
+                    (unless (= (aref (pr-pipe-handle p) s) 0)
+                      (setf (aref (pr-pipe-retired p) (pr-pipe-retired-count p)) (aref (pr-pipe-handle p) s)
+                            (pr-pipe-retired-count p) (+ (pr-pipe-retired-count p) 1)))
                     s))))
-    (setf (aref (pr-pipe-key p) slot) key (aref (pr-pipe-handle p) slot) handle)
+    (setf (aref (pr-pipe-key p) slot) key (aref (pr-pipe-handle p) slot) handle
+          (aref (pr-pipe-vs p) slot) vs (aref (pr-pipe-fs p) slot) fs)
     nil))
 
 (defun present-skip (p why)

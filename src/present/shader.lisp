@@ -115,15 +115,31 @@
     (isa.spirv:spv-op m OpFunctionEnd))
   nil)
 
-(defun present-texture-fragment-shader (m)
-  "the fragment shader sampling set 0 binding 0 at interpolated UV (location 0) -> attachment 0"
-  (declare (type isa.spirv::spv-module m))
+(defun present-texture-compare (m boolt op a b cfalse ctrue)
+  "a SPIR-V bool id: A op B (gfx compare-op OP) on f32 ids A and B"
+  (declare (type isa.spirv::spv-module m) (type u32 boolt op a b cfalse ctrue))
+  (case op
+    (0 cfalse)
+    (1 (isa.spirv:spv-op m OpFOrdLessThan boolt :new a b))
+    (2 (isa.spirv:spv-op m OpFOrdEqual boolt :new a b))
+    (3 (isa.spirv:spv-op m OpFOrdLessThanEqual boolt :new a b))
+    (4 (isa.spirv:spv-op m OpFOrdGreaterThan boolt :new a b))
+    (5 (isa.spirv:spv-op m OpFOrdNotEqual boolt :new a b))
+    (6 (isa.spirv:spv-op m OpFOrdGreaterThanEqual boolt :new a b))
+    (otherwise ctrue)))
+
+(defun present-texture-fragment-shader (m &optional (alpha-test 0) (compare 7))
+  "the fragment shader sampling set 0 binding 0 at interpolated UV (location 0) -> attachment 0;
+   when ALPHA-TEST is 1 and COMPARE < 7, discard when c.a fails COMPARE against interpolated uv4.z"
+  (declare (type isa.spirv::spv-module m) (type u8 alpha-test compare))
   (present-spv-clear m)
   (isa.spirv:spv-op m OpCapability 'Shader)
   (isa.spirv:spv-op m OpMemoryModel 'Logical 'GLSL450)
-  (let* ((main (isa.spirv::spv-id m))
+  (let* ((test-p (and (= alpha-test 1) (< compare 7)))
+         (main (isa.spirv::spv-id m))
          (void (isa.spirv:spv-op m OpTypeVoid :new))
          (fn (isa.spirv:spv-op m OpTypeFunction :new void))
+         (boolt (if test-p (isa.spirv:spv-op m OpTypeBool :new) 0))
          (f32 (isa.spirv:spv-op m OpTypeFloat :new 32))
          (v2 (isa.spirv:spv-op m OpTypeVector :new f32 2))
          (v4 (isa.spirv:spv-op m OpTypeVector :new f32 4))
@@ -135,7 +151,10 @@
          (uv-in (isa.spirv:spv-op-in m :types OpVariable in :new 'Input))
          (smp (isa.spirv:spv-op-in m :types OpVariable psampled :new 'UniformConstant))
          (o0 (isa.spirv:spv-op-in m :types OpVariable out :new 'Output))
-         (zero (isa.spirv:spv-op m OpConstant f32 :new 0)))
+         (zero (isa.spirv:spv-op m OpConstant f32 :new 0))
+         (cfalse (if (and test-p (= compare 0)) (isa.spirv:spv-op m OpConstantFalse boolt :new) 0))
+         (ctrue 0))
+    (declare (type u32 main void fn boolt f32 v2 v4 in out image sampled psampled uv-in smp o0 zero cfalse ctrue))
     (isa.spirv:spv-op m OpEntryPoint 'Fragment main "main" uv-in o0)
     (isa.spirv:spv-op m OpExecutionMode main 'OriginUpperLeft)
     (isa.spirv:spv-op m OpDecorate uv-in 'Location 0)
@@ -150,26 +169,50 @@
            (uv2 (isa.spirv:spv-op m OpCompositeConstruct v2 :new u v))
            (si (isa.spirv:spv-op m OpLoad sampled :new smp))
            (c (isa.spirv:spv-op m OpImageSampleExplicitLod v4 :new si uv2 'Lod zero)))
+      (when test-p
+        (let* ((a (isa.spirv:spv-op m OpCompositeExtract f32 :new c 3))
+               (ref (isa.spirv:spv-op m OpCompositeExtract f32 :new uv4 2))
+               (pass (present-texture-compare m boolt compare a ref cfalse ctrue))
+               (kill (isa.spirv::spv-id m))
+               (merge (isa.spirv::spv-id m)))
+          (isa.spirv:spv-op m OpSelectionMerge merge 'None)
+          (isa.spirv:spv-op m OpBranchConditional pass merge kill)
+          (isa.spirv:spv-op m OpLabel kill)
+          (isa.spirv:spv-op m OpKill)
+          (isa.spirv:spv-op m OpLabel merge)))
       (isa.spirv:spv-op m OpStore o0 c))
     (isa.spirv:spv-op m OpReturn)
     (isa.spirv:spv-op m OpFunctionEnd))
   nil)
 
+(defun present-emit-spv-module (a device m)
+  "assemble M from *PRESENT-SPV* into a shader module on DEVICE using arena A -> handle, 0 on failure"
+  (declare (type vk-arena a) (type (unsigned-byte 64) device) (type isa.spirv::spv-module m))
+  (let* ((words *present-spv-words*)
+         (n (isa.spirv:spv-finish m words #x00010000)))
+    (if (= n 0)
+        0
+        (let ((code (vk-alloc a "uint32_t" n)))
+          (if (= (vka-overflow a) 1)
+              0
+              (progn
+                (dotimes (i n)
+                  (vk-set a "uint32_t" (vk-elt "uint32_t" code i) (aref words i)))
+                (vk-emit-shader-module a device code (* 4 n))))))))
+
 (defun present-shader-module (a device kind &optional (num-kind 0) (att 0))
   "the vertex shader (KIND 0), the fragment shader to KIND colour attachments (1 to 4) or attachment ATT for
    integer targets, or the textured quad fragment shader (KIND 5) as a module -> its handle, 0 on failure"
   (declare (type vk-arena a) (type (unsigned-byte 64) device) (type u8 kind num-kind att))
-  (let ((m *present-spv*) (words *present-spv-words*))
+  (let ((m *present-spv*))
     (cond ((= kind 0) (present-vertex-shader m num-kind))
           ((= kind 5) (present-texture-fragment-shader m))
           (t (present-fragment-shader m (min kind 4) num-kind att)))
-    (let ((n (isa.spirv:spv-finish m words #x00010000)))
-      (if (= n 0)
-          0
-          (let ((code (vk-alloc a "uint32_t" n)))
-            (if (= (vka-overflow a) 1)
-                0
-                (progn
-                  (dotimes (i n)
-                    (vk-set a "uint32_t" (vk-elt "uint32_t" code i) (aref words i)))
-                  (vk-emit-shader-module a device code (* 4 n)))))))))
+    (present-emit-spv-module a device m)))
+
+(defun present-texture-shader-module (a device alpha-test compare)
+  "textured quad fragment shader with optional alpha test (ALPHA-TEST 1, COMPARE 0..7) -> handle, 0 on failure"
+  (declare (type vk-arena a) (type (unsigned-byte 64) device) (type u8 alpha-test compare))
+  (let ((m *present-spv*))
+    (present-texture-fragment-shader m alpha-test compare)
+    (present-emit-spv-module a device m)))

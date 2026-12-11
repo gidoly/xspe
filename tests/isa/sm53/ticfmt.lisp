@@ -72,3 +72,15 @@
                    (gs texture 0 swizzle-b) (gs texture 0 swizzle-a))
              (list (gfx-code component-swizzle b) (gfx-code component-swizzle g)
                    (gfx-code component-swizzle r) (gfx-code component-swizzle a))))
+
+;; 4. Combined depth/stencil texture formats prefer depth+stencil Vulkan formats over float color when available
+(let ((ds-hosts (mapcar #'texfmt-find '("VK_FORMAT_R32_SFLOAT" "VK_FORMAT_R32G32_SFLOAT"
+                                        "VK_FORMAT_D24_UNORM_S8_UINT" "VK_FORMAT_D32_SFLOAT_S8_UINT"))))
+  (dolist (pair '(("MX-TX-Z24S8" "VK_FORMAT_D24_UNORM_S8_UINT")
+                  ("MX-TX-S8Z24" "VK_FORMAT_D24_UNORM_S8_UINT")
+                  ("MX-TX-ZF32-X24S8" "VK_FORMAT_D32_SFLOAT_S8_UINT")))
+    (let* ((tf (texfmt-find (first pair)))
+           (plan (and tf (isa.vk::vk-plan-over tf :texture ds-hosts))))
+      (tic-check (concatenate 'string (first pair) " -> " (second pair))
+                 (and plan (tf-name (getf plan :host)))
+                 (second pair)))))

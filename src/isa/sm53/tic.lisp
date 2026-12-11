@@ -84,7 +84,7 @@
   (setq *mx-tex-refused* (+ *mx-tex-refused* 1))
   (when (mx-say-once (+ 48 why))
     (case why
-      (0 (say 0 "maxwell: a texture header of the one-D buffer or a colour key form is refused (counted)"))
+      (0 (say 0 "maxwell: a texture header of a colour key form is refused (counted)"))
       (1 (say 0 "maxwell: an array or buffer texture is refused: the abstract state has no texture layers (counted)"))
       (2 (say 0 "maxwell: a texture of a format with no description (fmtgfx.lisp) is refused (counted)"))
       (3 (say 0 "maxwell: a texture whose components' data types differ is refused (counted)"))
@@ -122,16 +122,20 @@
   (declare (type gfx gfx) (type (unsigned-byte 32) u) (type (simple-array (unsigned-byte 32) (8)) tic))
   (let* ((version (mxt :tic-bl tic header-version))
          (bl (= version (mxtv :tic-bl header-version select-blocklinear)))
+         (buf (= version (mxtv :tic-bl header-version select-one-d-buffer)))
          (type (mxt :tic-bl tic texture-type))
          (comps (mxt :tic-bl tic components))
          (rt (mxt :tic-bl tic r-data-type))
          (code (mx-texture-texfmt (logior comps (ash rt 7)))))
     (declare (type (unsigned-byte 32) version type comps rt code))
     (cond
-      ((not (or bl (= version (mxtv :tic-bl header-version select-pitch)))) (mx-tex-refuse gfx u 0))
-      ((not (or (= type (mxtv :tic-bl texture-type one-d)) (= type (mxtv :tic-bl texture-type two-d))
-                (= type (mxtv :tic-bl texture-type two-d-no-mipmap)) (= type (mxtv :tic-bl texture-type three-d))
-                (= type (mxtv :tic-bl texture-type cubemap))))
+      ((not (or bl buf (= version (mxtv :tic-bl header-version select-pitch)))) (mx-tex-refuse gfx u 0))
+      ((if buf
+           (not (or (= type (mxtv :tic-bl texture-type one-d-buffer))
+                    (= type (mxtv :tic-bl texture-type one-d))))
+           (not (or (= type (mxtv :tic-bl texture-type one-d)) (= type (mxtv :tic-bl texture-type two-d))
+                    (= type (mxtv :tic-bl texture-type two-d-no-mipmap)) (= type (mxtv :tic-bl texture-type three-d))
+                    (= type (mxtv :tic-bl texture-type cubemap)))))
        (mx-tex-refuse gfx u 1))
       ((= code 0) (mx-tex-refuse gfx u 2))
       ((and (not (mx-tic-any-type-p comps))
@@ -141,40 +145,53 @@
       ((and bl (/= (mxt :tic-bl tic multi-sample-count) (mxtv :tic-bl multi-sample-count mode-1x1)))
        (mx-tex-refuse gfx u 4))
       (t
-       (let ((width (+ 1 (mxt :tic-bl tic width-minus-one))))
+       (let ((width (if buf
+                        (+ 1 (logior (mxt :tic-1d tic width-minus-one-bits15to0)
+                                     (ash (mxt :tic-1d tic width-minus-one-bits31to16) 16)))
+                        (+ 1 (mxt :tic-bl tic width-minus-one)))))
          (declare (type (unsigned-byte 32) width))
+         (when (> width #xFFFF)
+           (return-from mx-tic-texture (mx-tex-refuse gfx u 1)))
          (setf (gs texture u enable) 1
                (gs texture u kind) (cond ((= type (mxtv :tic-bl texture-type three-d)) (gfx-code texture-kind d3))
                                          ((= type (mxtv :tic-bl texture-type cubemap)) (gfx-code texture-kind cube))
                                          (t (gfx-code texture-kind d2)))
                (gs texture u format) code
-               (gs texture u address) (if bl
-                                          (logior (ash (mxt :tic-bl tic address-bits47to32) 32)
-                                                  (ash (mxt :tic-bl tic address-bits31to9) 9))
-                                          (logior (ash (mxt :tic-pitch tic address-bits47to32) 32)
-                                                  (ash (mxt :tic-pitch tic address-bits31to5) 5)))
+               (gs texture u address) (cond (bl
+                                             (logior (ash (mxt :tic-bl tic address-bits47to32) 32)
+                                                     (ash (mxt :tic-bl tic address-bits31to9) 9)))
+                                            (buf
+                                             (logior (ash (mxt :tic-1d tic address-bits47to32) 32)
+                                                     (mxt :tic-1d tic address-bits31to0)))
+                                            (t
+                                             (logior (ash (mxt :tic-pitch tic address-bits47to32) 32)
+                                                     (ash (mxt :tic-pitch tic address-bits31to5) 5))))
                (gs texture u layout) (if bl (gfx-code texture-layout block-linear) (gfx-code texture-layout linear))
                (gs texture u tile-mode) (if bl
                                             (logior (mxt :tic-bl tic gobs-per-block-height)
                                                     (ash (mxt :tic-bl tic gobs-per-block-depth) 4))
                                             0)
-               (gs texture u pitch) (if bl
-                                        (mx-tex-row-bytes comps width)
-                                        (ash (mxt :tic-pitch tic pitch-bits20to5) 5))
+               (gs texture u pitch) (cond (bl (mx-tex-row-bytes comps width))
+                                          (buf (* width (mx-tex-bytes comps)))
+                                          (t (ash (mxt :tic-pitch tic pitch-bits20to5) 5)))
                (gs texture u width) width
-               (gs texture u height) (+ 1 (mxt :tic-bl tic height-minus-one))
+               (gs texture u height) (if buf 1 (+ 1 (mxt :tic-bl tic height-minus-one)))
                (gs texture u depth) (if (= type (mxtv :tic-bl texture-type three-d))
                                         (+ 1 (mxt :tic-bl tic depth-minus-one))
                                         1)
-               (gs texture u levels) (if (= type (mxtv :tic-bl texture-type two-d-no-mipmap))
+               (gs texture u levels) (if (or buf (= type (mxtv :tic-bl texture-type two-d-no-mipmap)))
                                          1
                                          (+ 1 (mxt :tic-bl tic max-mip-level)))
                (gs texture u swizzle-r) (mx-tic-swizzle (mxt :tic-bl tic x-source))
                (gs texture u swizzle-g) (mx-tic-swizzle (mxt :tic-bl tic y-source))
                (gs texture u swizzle-b) (mx-tic-swizzle (mxt :tic-bl tic z-source))
                (gs texture u swizzle-a) (mx-tic-swizzle (mxt :tic-bl tic w-source))
-               (gs texture u srgb) (if (= (mxt :tic-bl tic s-r-g-b-conversion) 1) 7 0)
-               (gs texture u unnormalized) (if (= (mxt :tic-bl tic normalized-coords) 1) 0 1))
+               (gs texture u srgb) (if (= (if buf
+                                              (mxt :tic-1d tic s-r-g-b-conversion)
+                                              (mxt :tic-bl tic s-r-g-b-conversion))
+                                          1)
+                                       7 0)
+               (gs texture u unnormalized) (if (or buf (/= (mxt :tic-bl tic normalized-coords) 1)) 1 0))
          (setq *mx-tex-derived* (+ *mx-tex-derived* 1))
          1)))))
 
