@@ -80,11 +80,26 @@
 (declaim (type (simple-array (unsigned-byte 32) (64)) *sm86-ur*)
          (type (unsigned-byte 8) *sm86-up*)
          (type (simple-array (unsigned-byte 32) (524288)) *sm86-cb*)
-         (type (simple-array (unsigned-byte 32) (25600)) *sm86-shared*))
+         (type (simple-array (unsigned-byte 32) (25600)) *sm86-shared*)
+         (type (unsigned-byte 32) *sm86-warp-active* *sm86-warp-p0*)
+         (type (simple-array (unsigned-byte 32) (32))
+               *sm86-warp-r0* *sm86-warp-r1* *sm86-warp-r2* *sm86-warp-r3*
+               *sm86-warp-b0* *sm86-warp-b1*))
 (defvar *sm86-ur* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *sm86-up* #x80)                 ; UP0-UP6 at bits 0-6, UPT at bit 7 (always 1)
 (defvar *sm86-cb* (make-array (* 32 16384) :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *sm86-shared* (make-array 25600 :element-type '(unsigned-byte 32) :initial-element 0))
+;; Pre-step per-lane snapshots captured by SM86-WARP-STEP for warp collectives
+;; and matrix ops (SHFL, VOTE, UVOTE, MATCH, REDUX, MOVM, LDSM, HMMA).
+;; *SM86-WARP-ACTIVE* is 0 outside SM86-WARP-STEP (single-lane execution).
+(defvar *sm86-warp-active* 0)
+(defvar *sm86-warp-p0* 0)
+(defvar *sm86-warp-r0* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *sm86-warp-r1* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *sm86-warp-r2* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *sm86-warp-r3* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *sm86-warp-b0* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *sm86-warp-b1* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 ;; the slots of the uniform files: the warp's arrays, whichever lane runs
 (defmacro sm86-ur (cpu) (declare (ignore cpu)) '*sm86-ur*)
 (defmacro sm86-up (cpu) (declare (ignore cpu)) '*sm86-up*)

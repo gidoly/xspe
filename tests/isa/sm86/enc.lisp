@@ -13,13 +13,12 @@
   (format t "iadd3-rr: ~A~%" (sm86-encoding 'iadd3-rr))
   (format t "~:[FAIL~;PASS~]~%" (and (= fails 0) (= (length names) (length (remove-duplicates names))))))
 
-;; the warp step: HMMA (opcode #x23C, sm86.decode), which has no semantics
-;; yet, raises :illegal in the first active lane and keeps the pc; guarded
-;; by !PT it runs in no lane
+;; the warp step: unencoded opcode #x000 raises :illegal in the first
+;; active lane and keeps the pc; guarded by !PT it runs in no lane
 (let ((w (make-sm86-warp)))
   (with-isa (sm86)
-    (set-mem 128 #x4000 (logior #x23C (ash 7 12)))
-    (set-mem 128 #x4010 (logior #x23C (ash 7 12) (ash 1 15))))
+    (set-mem 128 #x4000 (logior #x000 (ash 7 12)))
+    (set-mem 128 #x4010 (logior #x000 (ash 7 12) (ash 1 15))))
   (setf (sm86-warp-pc w) #x4000 (sm86-warp-mask w) 6)
   (sm86-warp-step w)
   (format t "illegal: exc ~D pc ~X lane1 exc ~D lane2 exc ~D~%" (sm86-warp-exc w) (sm86-warp-pc w)

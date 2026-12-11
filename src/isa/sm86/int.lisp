@@ -230,13 +230,25 @@
                              (ash (prmt-byte a c sel 2) 16) (ash (prmt-byte a c sel 3) 24))))))
 
 ;;; ---- P2R, UP2UR, R2P ------------------------------------------------------------
-;; P2R: a with the bits of the mask b at byte byte-sel from P0-P6 and PT (or
-;; UP0-UP6 and UPT). The register forms of the mask are refused
+;; P2R: a with the bits of the mask b at byte byte-sel from P0-P6 and PT;
+;; UP2UR: uniform equivalent from UP0-UP6 and UPT. Register-mask forms are refused.
 (defsm86-alu p2r (:doc "P2R: the predicates under a mask into a byte of a"
-                  :refused (p2r-rr p2r-cr p2r-ur up2ur-rr up2ur-ri))
+                  :refused (p2r-rr p2r-cr p2r-ur))
   (let* ((m (wrap 8 op-b)) (sh (* 8 byte-sel))
          (prs (logand m (logior #x80 (if (= uni 1) (reg upr) (reg pr))))))
     (set-dst uni (wrap 32 (logior (logand op-a (lognot (ash m sh))) (ash prs sh))))))
+
+;; UP2UR uses encoding form 1 of execute_P2R (not prefixed U<BASE>, so declared directly).
+(sm86-uniform-guard up2ur-rr up2ur-ri up2ur-ir)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (setq *sm86-ualu* (union '(up2ur-rr up2ur-ri up2ur-ir) *sm86-ualu*)))
+
+(defsm86 up2ur-rr (:doc "UP2UR: refused with a register mask") (raise :not-described))
+(defsm86 up2ur-ri (:doc "UP2UR: refused with a register mask") (raise :not-described))
+(defsm86 up2ur-ir (:doc "UP2UR: uniform predicates under an immediate mask into a byte of a")
+  (let* ((m (wrap 8 imm)) (sh (* 8 byte-sel))
+         (prs (logand m (logior #x80 (reg upr)))))
+    (set-dst 1 (wrap 32 (logior (logand (reg ugpr (wrap 6 ra)) (lognot (ash m sh))) (ash prs sh))))))
 
 (defsm86-alu r2p (:doc "R2P: the bits of a byte of a under a mask into P0-P6"
                   :refused (r2p-rr r2p-cr r2p-ur))

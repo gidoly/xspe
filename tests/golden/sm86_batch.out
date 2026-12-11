@@ -1,0 +1,62 @@
+up2ur.b1 UP0-1                       00000300
+up2ur -rr: refused                   00000002
+up2ur -ri: refused                   00000002
+lepc lo                              9ABCDEF0
+lepc hi                              12345678
+bmov.r RZ ok                         00000000
+bmov.r R4: refused                   00000002
+bmov.bi B3 ok                        00000000
+bmov.bi B16: refused                 00000002
+bmov.bl B5 ok                        00000000
+bmov.bl B28: refused                 00000002
+stub.set: refused                    00000002
+stub.end: refused                    00000002
+dadd 1.5 + 2.25 lo                   00000000
+dadd 1.5 + 2.25 hi                   400E0000
+dadd -ri: refused                    00000002
+dmul 1.5 * 2.25 hi                   400B0000
+dmul -ir: refused                    00000002
+dfma 1.5*2.25+1.0 hi                 40118000
+dfma -ri: refused                    00000002
+f2f64 f32->f64 hi                    3FF80000
+f2f64 f64->f32                       3FC00000
+f2f64 -ir: refused                   00000002
+f2i64 2^32 lo                        00000000
+f2i64 2^32 hi                        00000001
+i2f64 RN                             4F800000
+i2f64 RP                             4F800001
+i2f64 -ur: refused                   00000002
+hadd2 (1,2)+(4,3)                    45004500
+hadd2.f32 low=5.0                    40A00000
+hmul2 (2,3)*(2,0.5)                  3E004400
+hmnmx2 min                           3800BC00
+hfma2 a*b+c                          00004700
+hfma2.h0_nh1                         4600C400
+hfma2.relu (-1,3)                    42000000
+hsetp2.lt low P0                     00000001
+hsetp2.lt high P1                    00000000
+f2fp.pack_ab (1.0,2.0)               3C004000
+f2fp.bf16 (1.5,-2.0)                 3FC0C000
+f2fp.merge_c.h1                      1234C000
+i2fp -5 s32                          C0A00000
+i2fp -ir: refused                    00000002
+f2ip u8 pack                         CAFEFF00
+fswzadd lane 3 mode 0                40400000
+hfma2.mma -ri                        40003C00
+hfma2.mma non-RZ: refused            00000002
+warp shfl.bfly l0                    00000065
+warp shfl.bfly l1                    00000064
+warp vote.any ballot                 0000000A
+warp vote.any P2                     00000001
+warp uvote.all UR5                   0000000A
+warp uvote.all UP2                   00000000
+warp match.any l0                    00000005
+warp match.any l1                    0000000A
+warp redux.sum UR6                   0000002E
+warp movm l0                         00040000
+warp ldsm l0                         00000000
+warp ldsm l3                         00000003
+warp hmma m16n8k8 d0=8.0             41000000
+warp hmma m16n8k8 d3=8.0             41000000
+0 wrong
+[exit 0]

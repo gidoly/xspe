@@ -5,6 +5,8 @@ xspe_eval_test(sm86_enc ${XSPE_CORE} ${XSPE_SM86} ${sm86_t}/enc.lisp)
 # the integer, predicate and attribute semantics (int.lisp, pred.lisp, io.lisp) on sample values, the refusals, and
 # the uniform guard on the lane step
 xspe_eval_test(sm86_sem ${XSPE_CORE} ${XSPE_SM86} ${sm86_t}/sem.lisp)
+# the batch of UP2UR, LEPC, BMOV, STUB, FP64, FP16x2, warp and tensor ops
+xspe_eval_test(sm86_batch ${XSPE_CORE} ${XSPE_SM86} ${sm86_t}/batch.lisp)
 # our own program from the assembler on two lanes, evaluated and lowered to C (lower_sm86), with the same output
 xspe_eval_test(sm86_prog ${XSPE_CORE} ${XSPE_SM86} ${sm86_t}/prog.lisp ${sm86_t}/run.lisp)
 xspe_lower_test(sm86 ${XSPE_CORE} ${XSPE_SM86} ${sm86_t}/prog.lisp)

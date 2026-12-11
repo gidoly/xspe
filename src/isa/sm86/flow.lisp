@@ -44,3 +44,25 @@
 (defsm86 warpsync-ir (:doc "WARPSYNC_IR: warp barrier") nil)
 (defsm86 warpsync-cr (:doc "WARPSYNC_CR: warp barrier") nil)
 (defsm86 warpsync-ur (:doc "WARPSYNC_UR: warp barrier") nil)
+
+;;; ---- LEPC, STUB_SET, STUB_END, BMOV ([sm86.sail] execute_LEPC/STUB/BMOV) -----
+
+;; UNVERIFIED: PC written for R[rd..rd+1]; Sail uses 16 * InsnIndex(), SM86 stores byte PC.
+(defsm86 lepc (:doc "LEPC: load effective instruction PC into 64-bit register pair")
+  (let ((pc (sm86-pc cpu)))
+    (set-reg gpr rd (wrap 32 pc))
+    (when (< rd 254) (set-reg gpr (wrap 8 (+ rd 1)) (wrap 32 (ash pc -32))))))
+
+;; UNVERIFIED: Geometry shader exit stubs refused outside a geometry stage.
+(defsm86 stub-set (:doc "STUB_SET: refused outside geometry shaders") (raise :not-described))
+(defsm86 stub-end (:doc "STUB_END: refused outside geometry shaders") (raise :not-described))
+
+;; UNVERIFIED: BMOV convergence barrier state is not modeled; RZ / B0..B15 clears succeed cleanly.
+(defsm86 bmov-r (:doc "BMOV.32 R, B: no-op into RZ, refused into other GPRs")
+  (if (= rd 255) nil (raise :not-described)))
+
+(defsm86 bmov-bi (:doc "BMOV.32 B, imm: convergence barrier clear (< 16), refused for state regs")
+  (if (< ra 16) nil (raise :not-described)))
+
+(defsm86 bmov-bl (:doc "BMOV.32 B, R/B: convergence barrier move (< 16), refused for state regs")
+  (if (< rd 16) nil (raise :not-described)))
