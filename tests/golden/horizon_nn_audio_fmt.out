@@ -1,0 +1,16 @@
+fp fabs=400C000000000000 cls=(0 1 2 3 4)
+fp frexp=(3FE8000000000000 3) (3FE0000000000000 -1073)
+fp ldexp=(4018000000000000 0000000000000001)
+fp modf=(C008000000000000 BFD0000000000000)
+fp strtod=C029000000000000 end=!
+fp strtof=3E800000 atof=3FD0000000000000
+fmt snprintf=(34 "-42 0x2a hi   0x0000000000001234 %")
+fmt vsnprintf=(7 "v=99/hi")
+fmt puts=hi
+fmt sscanf=3 vals=(42 "abc" -16 n=12)
+str sso="abcDEF" cmp=1 find=3 at0=a
+str long="abcxxxx" copied=(6 "bcxxxx") rfind=6
+cv mutex try=(0 1) tag=4E584D4E timed=110 post=00000000
+cv rec try=1 cnt=3 after=00000000/0
+aud app=(0 0 0 3F800000) dev=(1 "AudioTvOutput" ch=2 "AudioTvOutput" v=3F000000/3F800000 tune=1)
+[exit 0]

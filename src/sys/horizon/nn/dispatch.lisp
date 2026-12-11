@@ -421,11 +421,15 @@
           (= ,len ,(length sym))
           (bytes-at-p ,addr ,sym))))
 
+(defconstant +fnv-znwm+ #.(hook-fnv "_Znwm"))
+(defconstant +fnv-zdlpv+ #.(hook-fnv "_ZdlPv"))
+
 (defun hook-install ()
   "hook every described function the program's modules export -> the sites made"
   (setq *hook-sites* 0 *hook-missed* 0 *hook-undescribed* 0 *hook-aliases* 0 *hook-no-original* 0
         *hook-full* 0 *hook-no-original-said* 0 *hook-site* 0 *hook-resumed* 0 *hook-pc-set* 0
-        *hook-depth* 0 *hook-on-kcpu* 0 *hook-call-depth* 0 *hook-attach-event-fn* 0)
+        *hook-depth* 0 *hook-on-kcpu* 0 *hook-call-depth* 0 *hook-attach-event-fn* 0
+        *hook-sym-new* 0 *hook-sym-delete* 0)
   (dotimes (i hook-entry-max) (setf (aref *hook-calls* i) 0 (aref *hook-entry-stub* i) 0))
   (dotimes (i thread-max) (setf (aref *hook-resume* i) 0))
   (ww32 +hook-base+ (hook-svc-word +hook-trap+))                        ; the resume word
@@ -437,6 +441,7 @@
   (gs-reset)
   (codec-reset)
   (prepo-reset)                                                         ; play report rate-limit rings empty
+  (audiodev-reset)                                                      ; audio device volume and auto-tune defaults
   (dotimes (m *mod-count*)
     (setf (aref *hook-mod-sdk* m) (module-version m 1) (aref *hook-mod-movie* m) (module-version m 3))
     (let ((base (aref *mod-base* m)))
@@ -450,6 +455,10 @@
               (declare (type (unsigned-byte 64) name-addr h) (type (signed-byte 32) first))
               (when (and (= *hook-attach-event-fn* 0) (hook-attach-match-p name-addr h *label-part*))
                 (setq *hook-attach-event-fn* (+ base value)))
+              (when (and (= *hook-sym-new* 0) (= h +fnv-znwm+) (= *label-part* 5) (bytes-at-p name-addr "_Znwm"))
+                (setq *hook-sym-new* (+ base value)))
+              (when (and (= *hook-sym-delete* 0) (= h +fnv-zdlpv+) (= *label-part* 6) (bytes-at-p name-addr "_ZdlPv"))
+                (setq *hook-sym-delete* (+ base value)))
               (when (>= first 0)
                 (let ((k (hook-select first m)))
                   (declare (type (signed-byte 32) k))

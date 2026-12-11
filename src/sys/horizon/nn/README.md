@@ -28,17 +28,23 @@ again (the kernel's does nothing), as it does the trap `hook-trap`.
 | `libcstr.lisp` | libc_str: the string and memory functions (memcmp, memchr, memset_s, the str* functions, strtok and strtok_r), as the SDK's musl does them in the C locale: a comparison gives the difference of the first bytes that differ |
 | `libcnum.lisp` | libc_str: the character classes, tolower and toupper, atoi and its kin, strtol and its kin (errno's cases run the function's own code), abs, div and ldiv, ffs, htonl and htons, rand, srand and rand_r, as musl does them in the C locale |
 | `libcwide.lisp` | libc_wide: 32-bit UTF-32 wide strings, wide memory, ASCII wide character classes and case, wcstol and its kin (`UNVERIFIED`) |
+| `libcfp.lisp` | libc_str: IEEE-754 float math (`fabs`, `frexp`, `ldexp`, `modf`), `__fpclassifyf`, `strtod`/`strtof`/`atof`, and `qsort`/`bsearch` via `hook-call-guest` (`UNVERIFIED`) |
+| `libcfmt.lisp` | libc_fmt: `snprintf`, `sprintf`, `vsnprintf`, `vsprintf`, `printf`, `vprintf`, `puts`, `perror`, `sscanf`, and `vsscanf` via AAPCS64 varargs/`va_list` (`putchar` stays in `stubs/libc-fmt.lisp`) (`UNVERIFIED`) |
+| `libcxxstr.lisp` | string: 64-bit libc++ `std::__1::basic_string<char>` construction, SSO/long buffer management via `_Znwm`/`_ZdlPv`, assignment, edits, comparison, and search (`UNVERIFIED`) |
+| `condvar.lisp` | cond_var: `std::__1::mutex`, `std::__1::recursive_mutex`, `std::__1::condition_variable`, and `pthread_cond_*` on Horizon kernel waits (`UNVERIFIED`) |
 | `pl.lisp` | nn_pl: `GetBuiltInFontData`, `GetBuiltInFontDataSet`, `RequestSharedFontLoad`, `GetSharedFontLoadState`, `GetSharedFontSize`, `GetSharedFontAddress`, `GetSharedFontInOrderOfPriority`, `GetSharedFontInOrderOfPriorityForSystem`, and `GetSharedFont`, mapping the kernel's shared fonts via `shm-map-free` (`kernel/shmem.lisp`) and falling back to `hook-original` when no font backing is present (`UNVERIFIED`) |
 | `ngc.lisp` | nn_ngc: `nn::ngc::ProfanityFilter` without an `ngc:u` session or word lists, validating UTF-8 and UTF-16 text (`UNVERIFIED`) |
 | `pctl.lisp` | nn_pctl: `nn::pctl` without a `pctl` session, answering unrestricted parental control queries (`UNVERIFIED`) |
 | `nsd.lisp` | nn_nsd: `nn::nsd` without an `nsd:u` session, resolving `%` to retail environment `"lp1"` (`UNVERIFIED`) |
 | `prepo.lisp` | nn_prepo: `nn::prepo` `PlayReport` validation, clearing, and 900-per-90-minute rate limit without `prepo:u` (`UNVERIFIED`) |
 | `audio.lisp` | nn_audio_in: ListAudioIns names the Switch 2's built-in "Microphone" (`+audio-in-microphone+`, params.lisp; none on the Switch); OpenAudioIn, its form with an event and OpenDefaultAudioIn fail with audio's NotFound (153-1), as the service answered |
+| `audioapplet.lisp` | nn_audio_applet: non-event applet sound registration, volume, fade, summary, and DSP usage queries (`UNVERIFIED`) |
+| `audiodev.lisp` | nn_audio_device: `"AudioTvOutput"` device enumeration, active device/channel queries, output volume, and auto-tune state (`UNVERIFIED`) |
 | `gs.lisp` | gs: Switch 2 `nn::gs::sdk::ReadUserImageNv12` copying pitch-linear NV12 (`0xA`) rectangles using the four 16-bit stack arguments, returning `0x100F3` on non-`0xA` descriptors (`UNVERIFIED`) |
 | `diag.lisp` | diag: logs `nn::diag::detail::VAbortImpl` condition, function, file, line, Result (`2xxx-xxxx`), and message format before running `hook-original` (`UNVERIFIED`) |
 | `sync.lisp` | sync: `std::chrono::steady_clock::now` (`clock-now * 1000`), `std::chrono::system_clock::now` (deterministic epoch or host UTC microseconds), and `std::this_thread::sleep_for` via `hook-block` (`UNVERIFIED`) |
 | `codec.lisp` | codec: Switch 2 `nn::codec` hwacod `HardwareOpusDecoderManager` and `HardwareOpusDecoder` pool decoding packets via `lib.opus` into completion rings, signaling the attached manager event (`hook-attach-event`), with `hook-original` fallback for non-hwacod `Reset`/`Finalize` (`UNVERIFIED`) |
-| `dispatch.lisp` | made from the table and the bodies at transpile time: the lookup of a symbol by its FNV-1a hash, the choice of the variant of a module's version, the run of a body; the SDK version of a module's middleware label; the install (including `nn::os::AttachReadableHandleToSystemEvent` lookup); the trap |
+| `dispatch.lisp` | made from the table and the bodies at transpile time: the lookup of a symbol by its FNV-1a hash, the choice of the variant of a module's version, the run of a body; the SDK version of a module's middleware label; the install (including `nn::os::AttachReadableHandleToSystemEvent` and `_Znwm`/`_ZdlPv` lookup); the trap |
 
 ## Declarations
 
@@ -92,10 +98,8 @@ no body here (`*hook-undescribed*`: its own code runs), a second symbol of
 a hooked function (`*hook-aliases*`), a site with no original
 (`*hook-no-original*`), more than 1024 sites (`*hook-full*`).
 
-Not ported yet: qsort and bsearch (a body cannot call the program's
-comparison function yet), operator new and the other declarations with a check line
-(they run their own code), the patterns (`*` in a symbol), the hooks with a float
-argument or result (the A64 description has no FP registers), the hooks
+Not ported yet: operator new and the other declarations with a check line
+(they run their own code), the patterns (`*` in a symbol), the hooks
 of a 32-bit program, the families' checks against the module (ScarletNX's
-`check` lines and the verify mode), `wcstod`/`wcstof`, the bodies of `pl.hook`'s and `audio.hook`'s other families (their functions run
+`check` lines and the verify mode), `wcstod`/`wcstof`, the bodies of `pl.hook`'s and `audio.hook`'s remaining families (their functions run
 their own code, counted), and the hooks of the other `.hook` files.

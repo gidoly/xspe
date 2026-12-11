@@ -6,9 +6,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/nn-audio-out.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audio-stream.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nn-audio-device.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/string.lisp
     ${CMAKE_CURRENT_LIST_DIR}/alloc.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/cond-var.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/libc-str.lisp
     ${CMAKE_CURRENT_LIST_DIR}/libc-wide.lisp
     ${CMAKE_CURRENT_LIST_DIR}/libc-fmt.lisp)
