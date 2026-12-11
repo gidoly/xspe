@@ -1142,6 +1142,9 @@ if(Python3_Interpreter_FOUND)
     # trees; then the build's own binary, each option and setting its --help lists
     add_test(NAME docs_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-docs.py)
     add_test(NAME ci_check_docs COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-docs.py)
+    # the sys/ boundary guard (tools/ci/check-sys.py): keeps GPU/CPU host backend specifics out of src/sys/
+    add_test(NAME sys_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-sys.py)
+    add_test(NAME ci_check_sys COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-sys.py)
     # tools/vkcost's scripts: aggregate.py joins runs of one case set, device and driver and refuses the rest;
     # fit.py and summarize.py take a partial run
     add_test(NAME vkcost_scripts COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/vkcost/test_scripts.py)

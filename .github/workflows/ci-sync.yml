@@ -4,7 +4,8 @@
 # forge from GITHUB_SERVER_URL / FORGE_URL / git origin.
 #
 # Runs:
-# - tools/ci unit tests (test-todo-sync.py, test-check-docs.py, test-suite-set.py, test-affected-tests.py)
+# - tools/ci unit tests (test-todo-sync.py, test-check-docs.py, test-check-sys.py, test-suite-set.py, test-affected-tests.py)
+# - tools/ci/check-sys.py: enforces keeping host GPU/CPU backend specifics out of src/sys/
 # - tools/ci/check-docs.py --docs-only: relative links and anchors across README.md, docs/, src/, tools/ and tests/,
 #   docs/*.md ## Index sections, README.md front-page coverage, docs/processors.md vs src/isa/, and docs/tools.md vs
 #   tools/ (scoped with --docs-only while pre-existing src/run/machine.lisp and resolute setting mismatches remain)
@@ -51,8 +52,12 @@ jobs:
         run: |
           python3 tools/ci/test-todo-sync.py
           python3 tools/ci/test-check-docs.py
+          python3 tools/ci/test-check-sys.py
           python3 tools/ci/test-suite-set.py
           python3 tools/ci/test-affected-tests.py
+
+      - name: Sys boundary check (backend specifics out of src/sys)
+        run: python3 tools/ci/check-sys.py
 
       - name: Documentation sync (links, indexes, README, tools, processors)
         run: python3 tools/ci/check-docs.py --docs-only

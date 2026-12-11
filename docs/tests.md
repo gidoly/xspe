@@ -12,6 +12,7 @@
 * [Continuous integration](#continuous-integration)
 * [The tests a change reaches](#the-tests-a-change-reaches)
 * [The documentation's check](#the-documentations-check)
+* [The sys/ boundary check](#the-sys-boundary-check)
 
 The tests are configured only in a tree given `-DXSPE_ENABLE_TESTING=ON`: a new tree takes OFF, so a
 user's build makes no test target and registers no test (configure says so once). A tree configured before
@@ -365,3 +366,15 @@ hyphen (the run's time and scheduler, the commit, the host, the device, the
 cost models), a ps2 build's and a ps3 build's title whole, and the first
 part within 32 characters; it runs in each machine's build with that
 build's words.
+
+## The sys/ boundary check
+
+`tools/ci/check-sys.py` keeps host GPU and CPU backend specifics out of
+`src/sys/`: host lowering belongs in `src/isel/` or `src/present/`.
+Two tests run it (`tests/CMakeLists.txt`), and each failure names its
+file and line:
+
+| Test | |
+|---|---|
+| `sys_check` | the checkout (`src/sys/`): rejects new host-backend-named `.lisp` files outside `LEGACY_BACKEND_FILES`, new `if`/`elseif` branches on `XSPE_GPU` or `XSPE_HOST` in `.cmake` files outside `LEGACY_CMAKE_BRANCHES`, new non-comment/non-string host API package references (`isa.vk`, `isa.spirv`, `isa.dx12`, `isa.dxil`, `isa.mtl`, `isa.air`, `isa.i915`, `isa.amdgpu`, `isa.adreno`, `isa.cuda`, `isa.voodoo`, `hostisa.d3dkmt*`, `hostisa.gpu`) outside `LEGACY_BACKEND_FILES` and `LEGACY_HOST_API_FILES`, and stale allowlist entries once legacy files are removed |
+| `ci_check_sys` | the check itself (`tools/ci/test-check-sys.py`): clean synthetic trees, host-backend filenames, CMake `XSPE_GPU`/`XSPE_HOST` branches, Lisp host API references, and stale allowlist detection |

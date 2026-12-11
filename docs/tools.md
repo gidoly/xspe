@@ -126,7 +126,7 @@ project").
 
 | Tool | What it does | Document |
 |---|---|---|
-| `tools/ci` | `check-docs.py` holds the documentation to the checkout (`--docs-only` for links, indexes, front page, processors and tools); `todo-sync.py` cross-checks `docs/todo.md`, `docs/todo/*.md` and `docs/todo/archive.md` links against GitHub or Forgejo (`git.scarletnx.dev`) issues, wired into `.github/workflows/ci-sync.yml` (fast PR/push check); `suite-set.py` chooses the tests a change needs in continuous integration; `affected-tests.py` names the tests of a configured tree that a commit range reaches; each has its own test beside it | [tests.md](tests.md), "The documentation's check", "Continuous integration" and "The tests a change reaches"; [todo.md](todo.md) |
+| `tools/ci` | `check-docs.py` holds the documentation to the checkout (`--docs-only` for links, indexes, front page, processors and tools); `check-sys.py` enforces keeping host GPU/CPU backend specifics out of `src/sys/`; `todo-sync.py` cross-checks `docs/todo.md`, `docs/todo/*.md` and `docs/todo/archive.md` links against GitHub or Forgejo (`git.scarletnx.dev`) issues, wired into `.github/workflows/ci-sync.yml` (fast PR/push check); `suite-set.py` chooses the tests a change needs in continuous integration; `affected-tests.py` names the tests of a configured tree that a commit range reaches; each has its own test beside it | [tests.md](tests.md), "The documentation's check", "The sys/ boundary check", "Continuous integration" and "The tests a change reaches"; [todo.md](todo.md) |
 
 ## The projects beside xspe
 
