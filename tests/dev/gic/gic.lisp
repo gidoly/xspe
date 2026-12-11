@@ -69,7 +69,7 @@
   (let ((g (make-gic)))
     (gic-reset g)
     (exo-init g 0)                                         ; every interrupt group 1, PMR 80h, group 0 on
-    (gic-dist-write g 0 0 (+ #x80 8) (lognot (ash 1 1)) +all+) ; SPI 65 to group 0
+    (gic-dist-write g 0 0 (+ #x80 8) (logxor +all+ (ash 1 1)) +all+) ; SPI 65 to group 0
     (gic-dist-write g 0 1 0 1 +all+)
     (check "GICD_CTLR: non-secure view bit 0 is the group 1 enable; secure sees both"
            (list (gic-dist-read g 0 1 0) (gic-dist-read g 0 0 0)) '(1 3))

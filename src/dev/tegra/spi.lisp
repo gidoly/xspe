@@ -107,7 +107,7 @@
   (setf (tspi-r c #x00) #x43D00000 (tspi-r c #x0C) #x20202020 (tspi-r c #x10) #x00FF0000
         (tspi-r c #x190) #x0FFF0000)
   (setf (tspi-txr c) 0 (tspi-txn c) 0 (tspi-rxr c) 0 (tspi-rxn c) 0 (tspi-err c) 0 (tspi-running c) 0
-        (tspi-left c) 0 (tspi-done c) 0 (tspi-txk c) 0 (tspi-rxk c) 0 (tspi-rxw c) 0)
+        (tspi-left c) 0 (tspi-done c) 0 (tspi-txw c) 0 (tspi-txk c) 0 (tspi-rxk c) 0 (tspi-rxw c) 0)
   (spi-deselect (tspi-bus c))
   nil)
 
@@ -283,8 +283,8 @@
                                         (logand (dev-merge old v mask) #x00FF0000)))))
         ((= off #x14)
          (setf (tspi-err c) (logand (tspi-err c) (wrap 32 (lognot (logand v mask #xC00001F0)))))
-         (when (logbitp 15 (logand v mask)) (setf (tspi-rxn c) 0 (tspi-rxr c) 0))
-         (when (logbitp 14 (logand v mask)) (setf (tspi-txn c) 0 (tspi-txr c) 0)))
+         (when (logbitp 15 (logand v mask)) (setf (tspi-rxn c) 0 (tspi-rxr c) 0 (tspi-rxk c) 0 (tspi-rxw c) 0))
+         (when (logbitp 14 (logand v mask)) (setf (tspi-txn c) 0 (tspi-txr c) 0 (tspi-txk c) 0)))
         ((= off #x20)
          (dev-store c off v mask)
          (when (logbitp 31 (tspi-r c off))

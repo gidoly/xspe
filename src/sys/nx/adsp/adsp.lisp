@@ -66,6 +66,7 @@
   (setq *adsp-stop* 0 *adsp-in* 0 *adsp-out* 0 *adsp-ptmr-div* 0 *adsp-gtmr-div* 0)
   (gic-reset *adsp-gic*)
   (dev-reset *adsp-scu*)
+  (ape-adsp-wfi 0)
   nil)
 
 ;;; ---- the private region -------------------------------------------------------------------------
@@ -140,7 +141,7 @@
         ((< a #xC00000) (aram-read32 a))
         ((< a #xC02000) (adsp-periph-read (logand a #x1FFC)))
         ((< a #xC03000) (pl310-read (logand a #xFFC)))
-        (t (ape-read32 a))))
+        (t (ape-read32-lines a))))
 
 (defun adsp-word-write (a v mask)
   (declare (type u32 a v mask))
@@ -238,7 +239,8 @@
       (if (= run 1)
           (progn (adsp-reset)
                  (say 1 "nx adsp: out of reset, its reset vector " (hex (dev-reg *amc* #x720) 8)))
-          (say 1 "nx adsp: held in reset after " (udec *adsp-insns*) " instructions")))
+          (progn (ape-adsp-wfi 0)
+                 (say 1 "nx adsp: held in reset after " (udec *adsp-insns*) " instructions"))))
     (when (and (= run 1) (= *adsp-stop* 0))
       (let ((c *adsp*))
         (adsp-lines)

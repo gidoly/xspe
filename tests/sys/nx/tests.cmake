@@ -18,6 +18,14 @@ if(XSPE_CCPLEX)
         ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_BT} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_TEGRA}
         ${XSPE_SOC} ${XSPE_CCPLEX} ${CMAKE_CURRENT_LIST_DIR}/ccplex.lisp)
 endif()
+# The APE and its ADSP (src/sys/nx/soc/ape.lisp, src/sys/nx/adsp): reset lines,
+# shared mailboxes, hardware semaphores, TSC latch, ARAM aperture, Cortex-A9
+# execution, WFI reporting and private timer PPIs.
+if(XSPE_ADSP)
+    xspe_eval_test(nx_adsp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${XSPE_A32} ${XSPE_HORIZON} ${nx_t_machine}
+        ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_BT} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_TEGRA}
+        ${XSPE_SOC} ${XSPE_CCPLEX} ${XSPE_ADSP} ${CMAKE_CURRENT_LIST_DIR}/adsp.lisp)
+endif()
 # The NVN hooks' layer in hle (src/sys/nx/nvn, loaded through src/sys/horizon/nn):
 # per-call-family tests checking the Maxwell methods emitted and their execution
 # through src/isa/sm53 and sys/horizon/nn's single hook mechanism.

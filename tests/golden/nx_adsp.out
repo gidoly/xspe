@@ -1,0 +1,14 @@
+ok ape reset: mailbox empty SPIs raised in AGIC
+ok ape reset: ADSP_STATUS not in WFI
+ok adsp pl310: ID and cache type
+ok ape mailbox: TAG=1 sets full SPI and forwards AGIC -> CCPLEX SPI 102
+ok ape mailbox: TAG=0 restores empty SPI and clears CCPLEX SPI 102
+ok ape sema: CPU owns sem 0, ADSP request queued
+ok ape sema: release passes ownership to waiting ADSP
+ok ape TSC: high-then-low latch sequence
+nx adsp: out of reset, its reset vector 00401000
+ok adsp exec: ARAM store via MOVW/MOVT/STR + WFI raises ADSP_STATUS and AGIC SPI 84
+ok adsp ptmr: expires and asserts ADSP GIC PPI 29
+nx adsp: held in reset after 6 instructions
+ok adsp hold in reset: clears ADSP_STATUS WFI bit and AGIC SPI 84
+[exit 0]

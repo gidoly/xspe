@@ -66,6 +66,7 @@
   (setf (dev-reg *pl310* 0) #x410000C9 (dev-reg *pl310* 4) #x9E440440)
   (setq *ape-sema-owner* 0 *ape-sema-cpu-req* 0 *ape-sema-adsp-req* 0 *ape-lines* 0 *ape-tsc-lo* 0
         *ape-adsp-wfi* 0 *ape-out* 0)
+  (ape-lines)
   nil)
 
 ;;; ---- the lines ----------------------------------------------------------------------------------
@@ -80,7 +81,7 @@
     (unless (= v *ape-lines*)
       (dotimes (k 8)
         (unless (= (ldb (byte 1 k) v) (ldb (byte 1 k) *ape-lines*))
-          (gic-spi *agic* (+ 32 k) (ldb (byte 1 k) v))))
+          (gic-spi *agic* (+ 32 32 k) (ldb (byte 1 k) v))))
       (setq *ape-lines* v)))
   (let ((o (logior (gic-irq *agic* 0) (ash (gic-fiq *agic* 0) 1))))
     (unless (= o *ape-out*)
@@ -94,7 +95,7 @@
   (declare (type u32 w))
   (unless (= w *ape-adsp-wfi*)
     (setq *ape-adsp-wfi* w)
-    (gic-spi *agic* 84 w)
+    (gic-spi *agic* (+ 32 84) w)
     (ape-lines))
   nil)
 
