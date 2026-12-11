@@ -29,7 +29,6 @@ LEGACY_BACKEND_FILES = frozenset({
     'src/sys/n64/showvd.lisp',
     'src/sys/nx/gpudx12.lisp',
     'src/sys/nx/gpuvk.lisp',
-    'src/sys/ounce/sm86vk.lisp',  # remove once refactor/sm86vk-to-isel lands
     'src/sys/ps3/presenta8.lisp',
     'src/sys/ps3/presenta8mem.lisp',
     'src/sys/ps3/presentam.lisp',
@@ -48,7 +47,7 @@ LEGACY_HOST_API_FILES = frozenset({
 LEGACY_CMAKE_BRANCHES = frozenset({
     'src/sys/n64/machine.cmake',
     'src/sys/nx/files.cmake',
-    'src/sys/ounce/files.cmake',  # remove once refactor/sm86vk-to-isel lands
+    'src/sys/ounce/files.cmake',  # still branches on XSPE_GPU for ../nx/gpudx12.lisp vs ../nx/gpuvk.lisp
     'src/sys/ps3/files.cmake',
 })
 

@@ -215,9 +215,10 @@ if(XSPE_GPU_HAS_RASTER AND NOT XSPE_GPU_HAS_VK AND NOT XSPE_GPU STREQUAL "adreno
 endif()
 # a pair that needs another guest of the build too: XSPE_ISEL_NEEDS_<PAIR>, those guests (pm4vk is
 # Liverpool's command processor with its GCN programs: the PS5's PM4, with RDNA, goes without it; rdnavk
-# is the PS5's draws, RDNA's programs with gfx10's PM4)
+# is the PS5's draws, RDNA's programs with gfx10's PM4; sm86vk reads Switch 2 SM86 shaders through sm53's GMMU)
 set(XSPE_ISEL_NEEDS_PM4VK gcn)
 set(XSPE_ISEL_NEEDS_RDNAVK pm4)
+set(XSPE_ISEL_NEEDS_SM86VK sm53)
 foreach(guest ${XSPE_GUESTS})
     xspe_pair_name(${guest} g)
     foreach(host ${XSPE_GPU_ISAS} ${XSPE_HOST})
