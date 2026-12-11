@@ -172,4 +172,5 @@ ok past the data RAM, EXTENDED: (((3328 0)) 2 1)
 ok a loop in a loop: ((3328 274))
 ok a parameter past the last: (((3328 4) (3329 0)) 1)
 ok branch end-next: ((3328 2) (3328 1) (3328 0) (3329 3329))
+ok parallel ALU GPR read + carry: ((3328 66) (3329 1280) (3330 1) (3331 0))
 [exit 0]

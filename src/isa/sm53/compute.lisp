@@ -68,6 +68,27 @@
   (mx-report-semaphore ch (reg-comp ch set-report-semaphore-a) (reg-comp ch set-report-semaphore-b)
                        (reg-comp ch set-report-semaphore-c) v))
 
+(mx-model-case
+ (:ga10f
+  (defmethod-mx :compute report-semaphore-execute (ch v i last)
+    (mx-sem-exec ch
+                 (reg-comp ch set-report-semaphore-address-upper)
+                 (reg-comp ch set-report-semaphore-address-lower)
+                 (reg-comp ch set-report-semaphore-payload-lower)
+                 (reg-comp ch set-report-semaphore-payload-upper)
+                 (mxf :compute report-semaphore-execute operation v)
+                 (mx-value-case :compute report-semaphore-execute structure-size
+                                (mxf :compute report-semaphore-execute structure-size v)
+                                ((semaphore-four-words) 0)
+                                ((semaphore-one-word) 1)
+                                ((semaphore-two-words) 2)
+                                (otherwise 0))
+                 (mxf :compute report-semaphore-execute reduction-enable v)
+                 (mxf :compute report-semaphore-execute reduction-op v)
+                 (mx-is :compute report-semaphore-execute reduction-format signed v)
+                 (mxf :compute report-semaphore-execute payload-size64 v)
+                 t 0 v))))
+
 ;;; ---- the launch ---------------------------------------------------------------------------------------------------
 
 (defconstant +mx-qmd-waits+ 256)

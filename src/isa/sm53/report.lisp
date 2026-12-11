@@ -35,8 +35,9 @@
 ;;;; An ACQUIRE that a macro sends waits from the end of the macro: the kit runs each macro to its end,
 ;;;; where ScarletNX stops it at the wait. Said once.
 ;;;;
-;;;; SET_ZPASS_PIXEL_COUNT (0x545) enables the count of samples passed, which a REPORT_ONLY of ZPASS_PIXEL_CNT
-;;;; reads. The kit keeps no count, so the method only stores its value; the report says what is not done.
+;;;; SET_ZPASS_PIXEL_COUNT (0x545) enables the count of samples passed, and CLEAR_REPORT_VALUE (0x54C) clears a
+;;;; counter before a REPORT_ONLY of ZPASS_PIXEL_CNT or another counter reads it. The kit keeps no count, so both
+;;;; methods only store their values; the report says what is not done.
 
 (in-package :isa.sm53)
 
@@ -125,3 +126,56 @@
 (defmethod-mx :3d set-report-semaphore-d (ch v i last)
   (mx-report-semaphore ch (reg-3d ch set-report-semaphore-a) (reg-3d ch set-report-semaphore-b)
                        (reg-3d ch set-report-semaphore-c) v))
+
+(defun mx-sem-exec (ch hi lo p-lo p-hi op sz red red-op red-signed p64 rep-none rep-code v)
+  "GA10F REPORT_SEMAPHORE_EXECUTE on channel CH: OP (0 release, 1 acquire, 2 report-only, 3 trap),
+   SZ (0 four words, 1 one word, 2 two words), optional 64-bit payload (P64 != 0 -> P-HI:P-LO) and reduction"
+  (declare (type (unsigned-byte 32) ch hi lo p-lo p-hi op sz red red-op rep-code v))
+  (let* ((a (logior (ash (logand hi #xFF) 32) lo))
+         (hi-w (if (/= p64 0) p-hi 0))
+         (wlo (if (/= red 0) (mx-sem-reduce a p-lo red-op red-signed) p-lo)))
+    (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) hi-w wlo))
+    (case op
+      (0 (mx-flush-targets)
+         (setq *mx-reports* (+ *mx-reports* 1))
+         (mx-sem-write a wlo hi-w sz))
+      (1 (setq *mx-reports* (+ *mx-reports* 1))
+         (when (and (= *mx-in-macro* 1) (mx-say-once 25))
+           (say 0 "maxwell: a report semaphore acquire in a macro waits from the end of the macro"))
+         (mx-park ch +park-semaphore+ a p-lo 0 *mx-now*))
+      (2 (if rep-none
+             (progn
+               (setq *mx-reports* (+ *mx-reports* 1))
+               (mx-sem-write a wlo hi-w sz))
+             (progn
+               (setq *mx-reports-uncounted* (+ *mx-reports-uncounted* 1))
+               (when (mx-say-once 26)
+                 (say 0 "maxwell: report " (udec rep-code)
+                      " is a counter the kit does not count: nothing is written")))))
+      (3 (setq *mx-skipped* (+ *mx-skipped* 1))
+         (when (mx-say-once 27)
+           (say 0 "maxwell: report semaphore trap 0x" (hex v 8) " is not done: nothing is written")))))
+  nil)
+
+(mx-model-case
+ (:ga10f
+  (defmethod-mx :3d report-semaphore-execute (ch v i last)
+    (mx-sem-exec ch
+                 (reg-3d ch set-report-semaphore-address-upper)
+                 (reg-3d ch set-report-semaphore-address-lower)
+                 (reg-3d ch set-report-semaphore-payload-lower)
+                 (reg-3d ch set-report-semaphore-payload-upper)
+                 (mxf :3d report-semaphore-execute operation v)
+                 (mx-value-case :3d report-semaphore-execute structure-size
+                                (mxf :3d report-semaphore-execute structure-size v)
+                                ((semaphore-four-words) 0)
+                                ((semaphore-one-word) 1)
+                                ((semaphore-two-words) 2)
+                                (otherwise 0))
+                 (mxf :3d report-semaphore-execute reduction-enable v)
+                 (mxf :3d report-semaphore-execute reduction-op v)
+                 (mx-is :3d report-semaphore-execute reduction-format signed v)
+                 (mxf :3d report-semaphore-execute payload-size64 v)
+                 (mx-is :3d report-semaphore-execute report none v)
+                 (mxf :3d report-semaphore-execute report v)
+                 v))))

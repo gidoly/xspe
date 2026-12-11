@@ -176,3 +176,27 @@
     (w (h 5 1 (+ #xE00 (* 2 7)) 2) #x77 #x88)
     (run)))
 (check "compute-upload-0x45" (list (mx-rcomp +ch+ #xD04) (mx-rcomp +ch+ #xD05)) '(#x77 #x88))
+
+;; GA10F CLEAR_REPORT_VALUE (0x54C) and REPORT_SEMAPHORE_EXECUTE (0x5A) on :3d and :compute
+(let ((unrun0 *mx-unrun*)
+      (unc0 *mx-reports-uncounted*))
+  (dotimes (i 12) (gput (+ #xA000 (* 4 i)) #xEEEEEEEE))
+  (gput #xA014 #x10)
+  (w (h 1 0 #x54C 1) 1)
+  ;; :3d two-word 64-bit release: payload 0x12345678:0xCAFEBABE, structure-size = 2 (two-words), payload-size64 = 1
+  (w (h 1 0 #x56 5) #xCAFEBABE #x12345678 #xA000 0 (logior (ash 2 13) (ash 1 27)))
+  ;; :3d report-only ZPASS_PIXEL_CNT64 (report 21 = 0x15): uncounted, writes nothing
+  (w (h 1 0 #x56 5) #x4444 0 #xA010 0 (logior 2 (ash 21 7) (ash 1 13)))
+  ;; :3d one-word release with red-add reduction: 0x10 + 0x25 = 0x35
+  (w (h 1 0 #x56 5) #x25 0 #xA014 0 (logior (ash 1 13) (ash 1 20)))
+  ;; :compute two-word 64-bit release: payload 0xBEEF0002:0xDEAD0001, structure-size = 2 (bits 4:3), payload-size64 = 1 (bit 12)
+  (w (h 1 1 #x56 5) #xDEAD0001 #xBEEF0002 #xA020 0 (logior (ash 2 3) (ash 1 12)))
+  (run)
+  (check "ga10f-clear-and-report-exec"
+         (list (reg-3d +ch+ clear-report-value)
+               (- *mx-unrun* unrun0)
+               (mx-read32 #xA000) (mx-read32 #xA004) (mx-read32 #xA008)
+               (mx-read32 #xA010) (- *mx-reports-uncounted* unc0)
+               (mx-read32 #xA014)
+               (mx-read32 #xA020) (mx-read32 #xA024) (mx-read32 #xA028))
+         '(1 0 #xCAFEBABE #x12345678 #xEEEEEEEE #xEEEEEEEE 1 #x35 #xDEAD0001 #xBEEF0002 #xEEEEEEEE)))

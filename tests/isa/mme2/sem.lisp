@@ -296,3 +296,21 @@
                   (ins :i0 #xD01 :m0 'imm0 :e0 'imm0 :end 1)
                   (ins :i0 #xD02 :m0 'imm0 :e0 'imm0)))
        (sends #xD00 2 #xD00 1 #xD00 0 #xD01 #xD01))
+;; ALU 0 and ALU 1 read their GPR operands in parallel (ALU 1 sees pre-instruction R5, not ALU 0's write to R5),
+;; while ALU 0 still forwards CARRY to ALU 1 (ADDC)
+(check "parallel ALU GPR read + carry"
+       (run "alu-parallel" '(#x42 #xFFFFFFFF 1 #x500)
+            (list (mov2 'r5 'imm #x100 'r8 'load0 0)
+                  (mov2 'r0 'load0 0 'r1 'load1 0)
+                  ;; ALU 0 writes R5 = #x500; ALU 1 uses R5 (#x100 before ALU 0 writes it) as DWRITE address
+                  (ins :op0 'add :d0 'r5 :a0 'load0 :b0 'zero
+                       :op1 'dwrite :a1 'r5 :b1 'r8)
+                  ;; ALU 0 sets CARRY = 1 (0xFFFFFFFF + 1); ALU 1 reads CARRY via ADDC
+                  (ins :op0 'add :d0 'r2 :a0 'r0 :b0 'r1
+                       :op1 'addc :d1 'r3 :a1 'zero :b1 'zero)
+                  (ins :op0 'dread :d0 'r4 :a0 'imm :i0 #x100)
+                  (ins :op0 'dread :d0 'r6 :a0 'imm :i0 #x500)
+                  (snd2 #xD00 'r4 #xD01 'r5)
+                  (snd2 #xD02 'r3 #xD03 'r6 1)
+                  (nop)))
+       (sends #xD00 #x42 #xD01 #x500 #xD02 1 #xD03 0))

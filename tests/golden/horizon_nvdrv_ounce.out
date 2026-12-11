@@ -49,4 +49,7 @@ ok: GET_SYNC_RO_MAP returns 0x1000000, stride 4, count 192
 ok: MAP_BUFFER_EX at 0x1000000 binds the syncpoint shim CPU page
 ok: syncpoint shim tracks syncpoint value at id * 4
 ok: UNMAP_BUFFER clears the syncpoint shim CPU page
+
+---- nvhost-tsg-gpu: subcontext MME isolation
+ok: different subcontexts in one TSG keep separate MME groups; same subcontext shares
 [exit 0]

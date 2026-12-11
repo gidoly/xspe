@@ -13,4 +13,6 @@ ok ga10f-packed-3d-compute: (17 34 51 68)
 ok tsg-share-syncpt-shim: (85 102 1 1 0)
 ok ga10f-bindless-texture: (21 21 0)
 ok compute-upload-0x45: (119 136)
+maxwell: report 21 is a counter the kit does not count: nothing is written
+ok ga10f-clear-and-report-exec: (1 0 3405691582 305419896 4008636142 4008636142 1 53 3735879681 3203334146 4008636142)
 [exit 0]

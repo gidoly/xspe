@@ -21,8 +21,9 @@
 ;;;;      part, T runs it when the predicate's register is 0, F when it is
 ;;;;      not 0 (Mesa's load_pred: a part runs when its letter is not the
 ;;;;      register's own, T for not 0 and F for 0; its pred_alu hardware test)
-;;;;   3. ALU 0, then ALU 1 (ALU 1 reads what ALU 0 wrote), then output 0,
-;;;;      then output 1
+;;;;   3. ALU 0 and ALU 1 read their registers in parallel (ALU 0 forwards carry
+;;;;      to ALU 1, and writes its register before ALU 1 writes), then output
+;;;;      0, then output 1
 ;;;;   4. the end: if the instruction before had end-next, or a branch took
 ;;;;      the exit, the macro ends here. Else the last instruction of a loop
 ;;;;      with iterations left goes back to the first after its LOOP
@@ -150,12 +151,11 @@
 
 (defmacro mme2-set (test) `(if ,test #xFFFFFFFF 0))
 
-(defmacro mme2-alu (slot)
-  "ALU SLOT (0 or 1): its result to its destination and to its result for the outputs"
+(defmacro mme2-alu-eval (slot x y)
+  "compute ALU SLOT (0 or 1) from operands X and Y -> result (stores carry, outputs/branches/DRAM side effects)"
   (let* ((p (if (= slot 0) "ALU0-" "ALU1-"))
-         (op (intern (concatenate 'string p "OP"))) (dst (intern (concatenate 'string p "DST")))
-         (s0 (intern (concatenate 'string p "SRC0"))) (s1 (intern (concatenate 'string p "SRC1")))
-         (imm (if (= slot 0) 'imm0 'imm1)) (res (if (= slot 0) 'mme2-res0 'mme2-res1))
+         (op (intern (concatenate 'string p "OP")))
+         (imm (if (= slot 0) 'imm0 'imm1))
          (ops
            `((add (let ((s (+ x y))) (set-reg carry (ash s -32)) (wrap 32 s)))
              (addc (wrap 32 (+ x y (reg carry))))
@@ -204,12 +204,11 @@
              (dwrite (progn (if (< x +mme2-dram-words+) (mme2-dwrite x y) (mme2-past-dram)) 0)))))
     (dolist (e (mme2-enum 'alu-op))
       (unless (assoc (first e) ops) (error "the MME2 ALU operation ~S has no body in insn.lisp" (first e))))
-    `(let* ((x (mme2-src ,slot ,s0)) (y (mme2-src ,slot ,s1))
+    `(let* ((x ,x) (y ,y)
             (r (case ,op ,@(mapcar (lambda (o) `(,(mme2-code-of 'alu-op (first o)) ,(second o))) ops)
                      (otherwise 0))))
        (declare (type (unsigned-byte 32) x y r))
-       (setf (,res cpu) r)
-       (mme2-dst ,dst r))))
+       r)))
 
 (defun mme2-past-dram ()
   "a data RAM index past its end: counted, said once"
@@ -276,8 +275,20 @@
                   ;; a predicate register IMM or IMMPAIR reads ALU 0's immediate (the header)
                   (mme2-runs pred-mode (mme2-src 0 pred)))))
     (declare (type (unsigned-byte 4) runs))
-    (when (= (bit-at runs 0) 1) (mme2-alu 0))
-    (when (= (bit-at runs 1) 1) (mme2-alu 1))
+    (let ((run0 (= (bit-at runs 0) 1))
+          (run1 (= (bit-at runs 1) 1))
+          (x1 0)
+          (y1 0))
+      (declare (type (unsigned-byte 32) x1 y1))
+      ;; ALU 0 and ALU 1 read their GPR operands from the pre-instruction register file in parallel,
+      ;; while ALU 0 still sets CARRY (ADDC/SUBB/MULH) and both update RES0/RES1 before outputs run.
+      (when run0 (setf (mme2-res0 cpu) (mme2-alu-eval 0 (mme2-src 0 alu0-src0) (mme2-src 0 alu0-src1))))
+      (when run1 (setq x1 (mme2-src 1 alu1-src0) y1 (mme2-src 1 alu1-src1)))
+      (when run0 (mme2-dst alu0-dst (mme2-res0 cpu)))
+      (when run1
+        (let ((r1 (mme2-alu-eval 1 x1 y1)))
+          (setf (mme2-res1 cpu) r1)
+          (mme2-dst alu1-dst r1))))
     (when (= (bit-at runs 2) 1) (mme2-out 0))
     (when (= (bit-at runs 3) 1) (mme2-out 1)))
   (if (or (= (mme2-ending cpu) 1) (= (mme2-running cpu) 0))

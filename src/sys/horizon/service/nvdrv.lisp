@@ -454,7 +454,7 @@
   nil)
 
 (defun nv-tsg-share (fd sp)
-  "if FD is bound to a TSG that another channel FD already joined, share that channel's MME state with SP"
+  "if FD is bound to a TSG that another channel FD in the same subcontext already joined, share its MME state with SP"
   (declare (type u32 fd sp))
   (let ((tsg (aref *nvf-tsg* fd))
         (shared nil))
@@ -462,7 +462,8 @@
     (when (and (/= tsg 0) (/= sp 0))
       (dotimes (other nv-fds)
         (when (and (not shared) (/= other fd) (= (aref *nvf-dev* other) dev-gpu)
-                   (= (aref *nvf-tsg* other) tsg) (/= (aref *nvf-chan* other) 0))
+                   (= (aref *nvf-tsg* other) tsg) (= (aref *nvf-subctx* other) (aref *nvf-subctx* fd))
+                   (/= (aref *nvf-chan* other) 0))
           (maxwell-channel-share sp (aref *nvf-chan* other))
           (setq shared t)))))
   nil)

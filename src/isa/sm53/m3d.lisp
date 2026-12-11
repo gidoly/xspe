@@ -169,7 +169,7 @@
   (set-stream-out-buffer-load-write-pointer 1 0) (set-stream-out-buffer-load-write-pointer 1 1)
   (set-stream-out-buffer-load-write-pointer 1 2) (set-stream-out-buffer-load-write-pointer 1 3)
   draw-inline-index4x8
-  clear-report-value draw-inline-index draw-inline-index2x16)
+  draw-inline-index draw-inline-index2x16)
 
 ;;; ---- the shadow RAM in front of the dispatch ----------------------------------------------------------------------
 
