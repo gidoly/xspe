@@ -13,16 +13,16 @@ port of ScarletNX's HLE (docs/refs.md, [SCARLETNX]).
 | `package.lisp` | `SYS.HORIZON` |
 | `params.lisp` | the address space (39 bits, the core's wide space), the code region from 0x08000000, the threads' TLS blocks, the NPDM defaults, the offset of the ACID's magic (and the other machine's, refused), an NRR's header and if ldr:ro checks its certification's mask and pattern |
 | `loader/lz4.lisp` | the wide space's accesses (`wr8` ... `ww64`), LZ4 blocks decoded from the flat staging area into it |
-| `loader/nso.lisp` | the module table (and a row for a module that ldr:ro maps at run time: `module-place`); an NSO's segments placed, LZ4, ZBIC or raw (the SHA-256s not checked yet) |
-| `loader/nro.lisp` | an NRO's image placed (an NRO's assets are not mapped) |
-| `loader/npdm.lisp` | main.npdm: 64-bit, the address space, the main thread's priority, core and stack, the program id; the ACID's magic at this machine's offset, the other machine's NPDM refused by name |
-| `loader/mod0.lisp` | MOD0, the dynamic table, the symbol count (DT_HASH, DT_GNU_HASH, else the tables' gap) |
-| `loader/relocate.lisp` | what rtld does: RELA, REL, RELR and the jump slots of every module, RELATIVE, ABS64, GLOB_DAT, JUMP_SLOT, symbols bound across modules in load order; called when an ExeFS has no rtld and module 0 starts with UDF |
+| `loader/nso.lisp` | the module table (with `DT_INIT_ARRAY`/`DT_FINI_ARRAY` and 32-byte build IDs) and a row for a module that ldr:ro maps at run time: `module-place`; an NSO's non-overlapping segments below 4 GiB placed, LZ4, ZBIC or raw (the SHA-256s not checked yet) |
+| `loader/nro.lisp` | an NRO's image, build ID, and optional `control.nacp` asset span (`nro-assets`) |
+| `loader/npdm.lisp` | main.npdm: 64-bit, the address space, the main thread's priority, core and stack, the program id; the ACID's magic at this machine's offset (`*npdm-ounce*` at 0x300), the other machine's NPDM refused by name |
+| `loader/mod0.lisp` | MOD0, the dynamic table (`DT_INIT_ARRAY`/`DT_FINI_ARRAY`), bounds-checked image/hash parsing, the symbol count |
+| `loader/relocate.lisp` | what rtld does: RELA, REL, RELR and the jump slots of every module, RELATIVE, ABS64, ABS32, GLOB_DAT, JUMP_SLOT, symbol visibility (`st_other`), weak undefined handling, symbols bound across modules in load order; called when an ExeFS has no rtld and module 0 starts with UDF |
 | `loader/pfs.lisp` | a partition's file table, PFS0 (an NSP's, an ExeFS's) or HFS0 (a gamecard's), staged |
 | `loader/keys.lisp` | the user's prod.keys and title.keys, read in place (the options, else where ScarletNX reads them: `host-nx-keys-path`), a key by its name or made from the master keys and sources; the common tickets' title keys; a file's bytes zeroed after the load, no key ever said |
 | `loader/nca.lisp` | an NCA: its header decrypted (AES-XTS, NCA3 and NCA2; a decrypted one as it is), its key (the key area's, or a title key), its sections decrypted as they are read (AES-CTR); an NCA0, an AES-XTS, sparse or compressed section refused by name |
 | `loader/dump.lisp` | an NSP or an XCI read in place: its program's NCA (the lowest title of the Program NCAs that are not an update's), its ExeFS, its RomFS; an update's (`--update`, or in the dump) laid over it, its RomFS through its relocation and AES-CTR-EX tables (LibHac's bucket trees, as ScarletNX ports them) |
-| `loader/program.lisp` | a program: an NRO, an ExeFS (main.npdm, rtld, main, subsdk0-9, sdk), or the ExeFS of an NSP's or XCI's program (`program-load-image`: the machine's IMAGE, any of them); NROs and rtld ExeFSs relocate themselves, while a multi-module ExeFS with no rtld (UDF at module 0 +0) is relocated and bootstrapped into `nn::init::Start` |
+| `loader/program.lisp` | a program: an NRO, an ExeFS (main.npdm, rtld, main, subsdk0-9, sdk), or the ExeFS of an NSP's or XCI's program (`program-load-image`: the machine's IMAGE, any of them); NROs and rtld ExeFSs relocate themselves, while a multi-module ExeFS with no rtld (UDF at module 0 +0) is relocated and bootstrapped with `DT_INIT`/`DT_INIT_ARRAY`/`DT_FINI_ARRAY`/`DT_FINI` into `nn::init::Start` |
 
 A loader reads each file into the flat space's staging area (lib's
 `stage-alloc`, `host-file-read`) and writes the program into the wide

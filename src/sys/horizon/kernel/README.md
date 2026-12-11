@@ -20,7 +20,8 @@ on it (`boot.lisp`).
 | `vmem.lisp` | the process's memory map: blocks of state, permission and attribute, from the boot's modules, main stack and TLS blocks; `vm-find-free` scanning free ASLR pages; the account of the memory it uses (GetInfo 7 and 22), and the line the run's summary gives the heap a program set (`vm-say-heap`: the heap apart from the total it was told, each size exact); `vm-mapped` and `vm-mapped-run` for mapped-range checks; SetHeapSize, SetMemoryPermission, SetMemoryAttribute, SetGpuMemoryAttribute, QueryMemory; MapMemory and UnmapMemory (a copy); MapPhysicalMemory and UnmapPhysicalMemory, in the alias region, in the account; the check of an IPC user buffer; transfer memory (kind `handle-tmem`); OutputDebugString, of the bytes the map lets the program read. The map is a record only: the wide space has no permissions. It has 8192 blocks at most, a limit of xspe, not of the console: a change past it answers OutOfResource, and the log names the limit and the change |
 | `codemem.lisp` | the views of the process's own memory: MapProcessMemory and UnmapProcessMemory (SharedCode), MapProcessCodeMemory and UnmapProcessCodeMemory (AliasCode, with the table of code views that a part unmap cuts), SetProcessMemoryPermission; code memory (kind `handle-codemem`): CreateCodeMemory and ControlCodeMemory (the owner and the slave). Each view is a copy, written back at the unmap, as ScarletNX's without its alias pool; the map and unmap of a code view and the lowest free address for views (`cm-map-code`, `cm-unmap-code`, `cm-find-free`) are ldr:ro's too (src/sys/horizon/service/ldr.lisp) |
 | `shmem.lisp` | shared memory that the services write and the program maps (kind `handle-shmem`), its bytes in a backing block (`+shm-base+`): eight of 1 MiB, then one of 0x1100000 bytes for pl's shared fonts (`pl-make`, `*pl-shm*`, `*pl-off*`, `*pl-size*` shared with `service/pl.lisp` and `nn/pl.lisp`); MapSharedMemory, UnmapSharedMemory, and `shm-map-free` (`UNVERIFIED`, mapping a shared memory at a free ASLR address for nn hooks): mle copies the block to the mapping and back, hle makes the mapping a second view of the block (the `shm-alias` switch, core's `host-wmem-alias`, `src/core/mem.lisp`) |
-| `info.lisp` | GetInfo: each id and subtype that ScarletNX's `svc_mem.c` and `svc.c` answer, with the same values: the core and priority masks, the alias, heap, stack and ASLR regions, the total and the used memory, the NPDM's system resource size, its use and program id, the local region, the free thread count, the page size, the random entropy (11), the resource limit (9) and the current process (0xF0000001) as handles (kinds `handle-reslimit` and `handle-process`), the tick counts and IsSvcPermitted, from the machine's parameters (`params.lisp`: the Switch's or the Switch 2's); another id is InvalidEnumValue, said |
+| `info.lisp` | GetInfo, GetSystemInfo, GetProcessInfo, SetProcessActivity, TerminateProcess, CreateResourceLimit, SetResourceLimitLimitValue, and ResetSignal (`UNVERIFIED` batch parity from ScarletNX's `svc_mem.c` and `svc.c`) |
+| `svc_extra.lisp` | `UNVERIFIED` batch SVCs: SetUnsafeLimit, MapPhysicalMemoryUnsafe, UnmapPhysicalMemoryUnsafe, MapInsecureMemory, UnmapInsecureMemory, QueryProcessMemory, CreateInterruptEvent, ReadWriteRegister, and SleepSystem |
 | `dispatch.lisp` | the SVC dispatch, made from the `defsvc` forms |
 | `boot.lisp` | a binary's launch on the kernel (`horizon-boot`: the kernel, IPC and the services reset, the file system's launch, the nn hooks' install, the main thread) and its run (`horizon-run`; a stop is said, and a deadlock names each thread that waits, its wait kind and the word or address it waits on: `horizon-say-waits`) and its lines in the run's summary (`horizon-summary`, which the machine's `machine-summary` calls however the run ended: the services the program asked for that the kit does not serve, `not-served-say`, and the heap the program set, `vm-say-heap`), loaded after every area |
 
@@ -34,10 +35,11 @@ interrupt flag cleared), CloseHandle (of a thread or a session), ExitProcess, Br
 ArbitrateUnlock, WaitProcessWideKeyAtomic, SignalProcessWideKey,
 WaitForAddress, SignalToAddress, WaitSynchronization (on threads and
 events), CancelSynchronization, CreateEvent, SignalEvent, ClearEvent, ResetSignal, MapSharedMemory, UnmapSharedMemory,
-GetInfo (each id that ScarletNX answers), GetResourceLimitLimitValue,
-GetResourceLimitCurrentValue and GetResourceLimitPeakValue (`info.lisp`), SetHeapSize,
-SetMemoryPermission, SetMemoryAttribute, SetGpuMemoryAttribute, QueryMemory, MapMemory, UnmapMemory,
-MapPhysicalMemory, UnmapPhysicalMemory, MapProcessMemory, UnmapProcessMemory,
+GetInfo (each id that ScarletNX answers), GetSystemInfo, GetProcessInfo, SetProcessActivity, TerminateProcess, CreateResourceLimit, GetResourceLimitLimitValue,
+SetResourceLimitLimitValue, GetResourceLimitCurrentValue and GetResourceLimitPeakValue (`info.lisp`), SetHeapSize,
+SetMemoryPermission, SetMemoryAttribute, SetGpuMemoryAttribute, QueryMemory, QueryProcessMemory, MapMemory, UnmapMemory,
+MapPhysicalMemory, UnmapPhysicalMemory, SetUnsafeLimit, MapPhysicalMemoryUnsafe, UnmapPhysicalMemoryUnsafe, MapInsecureMemory, UnmapInsecureMemory,
+CreateInterruptEvent, ReadWriteRegister, SleepSystem, MapProcessMemory, UnmapProcessMemory,
 SetProcessMemoryPermission, MapProcessCodeMemory, UnmapProcessCodeMemory,
 CreateCodeMemory, ControlCodeMemory,
 CreateTransferMemory, UnmapTransferMemory (NotImplemented, as ScarletNX), FlushEntireDataCache, FlushDataCache,
@@ -47,8 +49,8 @@ text in the log, through the staging area). Their
 checks, results and their order are ScarletNX's (`svc.c`, `sync.c`, ported
 from Eden), with the process's defaults before an NPDM says: cores 0-3,
 priorities 4-63. IPC (src/sys/horizon/ipc, with the services of src/sys/horizon/service,
-loaded inside this area before `dispatch.lisp`) adds ConnectToNamedPort, SendSyncRequest and
-SendSyncRequestWithUserBuffer; its sessions
+loaded inside this area before `dispatch.lisp`) adds ConnectToNamedPort, ManageNamedPort, SendSyncRequest,
+SendSyncRequestLight, ReplyAndReceiveLight, SendSyncRequestWithUserBuffer, and SendAsyncRequestWithUserBuffer; its sessions
 are handles of the kind `handle-session`, and CloseHandle frees one
 (`handle-closed`, which the IPC area defines again).
 
@@ -92,4 +94,4 @@ switch); `horizon_alias` and `lower_horizon_alias` check those shared pages
 on the reference and on the unix resolute. `horizon_nvdrv` (the services'
 tests) parks a request and lets it come again. With the request parked with no
 deadline and a second thread on an address, it runs the threads: the run stops
-at once as a deadlock, and the report names both waits.
+at once as a deadlock, and the report names both waits. `horizon_kern_fs_ldr_batch` checks the `UNVERIFIED` batch of SVCs, light sessions, named ports, loader relocations/arrays, and FS paths.

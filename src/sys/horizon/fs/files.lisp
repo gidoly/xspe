@@ -203,13 +203,16 @@
 
 (defun fss-save-path (p kind attr short)
   "the host path of the save of nn::fs::SaveDataType KIND at flat P (room
-   for ROOT-MAX bytes), its SaveDataAttribute at wide ATTR (the user id at 8
-   and 16, read for a user's save only); SHORT 1 on a host with 8.3 names
-   (see FSS-OPEN-SAVE) -> its length"
+   for ROOT-MAX bytes), its SaveDataAttribute at wide ATTR (program id at
+   0, user id at 8 and 16, system save id at 24); SHORT 1 on a host with
+   8.3 names (see FSS-OPEN-SAVE) -> its length"
   (declare (type u32 p kind short) (type u64 attr))
-  (let ((len (put-literal p "/nx/save/")))
-    (declare (type u32 len))
-    (setq len (+ len (put-id (+ p len) *npdm-title* short)))
+  (let ((len (put-literal p "/nx/save/"))
+        (tid (cond ((and (/= attr 0) (/= (wr64 attr) 0)) (wr64 attr))
+                   ((and (= kind 0) (/= attr 0) (/= (wr64 (+ attr #x18)) 0)) (wr64 (+ attr #x18)))
+                   (t *npdm-title*))))
+    (declare (type u32 len) (type u64 tid))
+    (setq len (+ len (put-id (+ p len) tid short)))
     (mem-write 8 (+ p len) 47)
     (setq len (+ len 1))
     (if (= kind 1)
@@ -431,19 +434,19 @@
       ((= size 0) rc-ok)
       ((= (logand (aref *file-mode* f) 1) 0) rc-fs-read-unpermitted)
       ((> off end) rc-fs-out-of-range)
-      (t (let ((n (min size (- end off))) (done 0) (top *stage-top*) (buf (stage-alloc fs-chunk)) (h (aref *file-h* f)))
-           (declare (type u64 n done) (type u32 h))
+      (t (let ((n (min size (- end off))) (done 0) (top *stage-top*) (buf (stage-alloc fs-chunk)) (h (aref *file-h* f)) (r rc-ok))
+           (declare (type u64 n done) (type u32 h r))
            (host-fs-seek h off 0)
            (loop while (< done n) do
              (let ((got (host-fs-read h buf (min fs-chunk (- n done)))))
                (declare (type (signed-byte 64) got))
-               (if (<= got 0)
-                   (setq n done)
-                   (progn (copy-to-wide buf (+ dst done) (wrap 64 got))
-                          (setq done (+ done got))))))
+               (cond ((< got 0) (setq r rc-fs-usable-space-not-enough n done))
+                     ((= got 0) (setq n done))
+                     (t (copy-to-wide buf (+ dst done) (wrap 64 got))
+                        (setq done (+ done got))))))
            (setq *stage-top* top)
            (setq *fs-out* done)
-           rc-ok)))))
+           r)))))
 
 (defun copy-from-wide (src dst n)
   "N bytes of the wide space at SRC to the flat space at DST"
@@ -544,14 +547,15 @@
         (declare (type (signed-byte 32) e))
         (if (< e 0)
             (setq more 0)
-            (let* ((at (+ dst (* n dir-entry-size))) (nl (logand e #xFFFF)) (dir (/= (logand e host-fs-dirent-dir) 0)))
+            (let* ((at (+ dst (* n dir-entry-size))) (nl (min (logand e #xFFFF) #x2FF))
+                   (dir (/= (logand e host-fs-dirent-dir) 0)))
               (setf (aref *dir-next* d) (+ (wrap 32 *fs-out*) 1))
               (zero-wide at dir-entry-size)
               (dotimes (i nl) (ww8 (+ at i) (mem-read 8 (+ p len 1 i))))
               (ww8 (+ at #x304) (if dir 0 1))
               (unless dir
                 (mem-write 8 (+ p len) 47)
-                (ww64 (+ at #x308) (wrap 64 (max 0 (host-fs-stat p (+ len 1 nl))))))
+                (ww64 (+ at #x308) (wrap 64 (max 0 (host-fs-stat p (+ len 1 (logand e #xFFFF)))))))
               (setq n (+ n 1))))))
     (setq *stage-top* top)
     n))

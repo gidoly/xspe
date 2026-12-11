@@ -31,6 +31,10 @@
 (defconstant dt-relsz 18)
 (defconstant dt-pltrel 20)
 (defconstant dt-jmprel 23)
+(defconstant dt-init-array 25)
+(defconstant dt-fini-array 26)
+(defconstant dt-init-arraysz 27)
+(defconstant dt-fini-arraysz 28)
 (defconstant dt-relrsz 35)
 (defconstant dt-relr 36)
 (defconstant dt-gnu-hash #x6FFFFEF5)
@@ -45,24 +49,33 @@
         (- mod0 (- #x100000000 raw))
         (+ mod0 raw))))
 
-(defun gnu-hash-count (base h)
-  "the symbol count of DT_GNU_HASH at offset H: past the last chain's end"
-  (declare (type u64 base h))
-  (let* ((nbuckets (wr32 (+ base h))) (symoffset (wr32 (+ base h 4))) (bloom (wr32 (+ base h 8)))
-         (buckets (+ h 16 (* 8 bloom))) (chains (+ buckets (* 4 nbuckets))) (last 0))
-    (declare (type u64 last))
-    (dotimes (i nbuckets) (setq last (max last (wr32 (+ base buckets (* 4 i))))))
-    (if (< last symoffset)
-        symoffset
-        (progn
-          (loop while (= (logand (wr32 (+ base chains (* 4 (- last symoffset)))) 1) 0)
-                do (setq last (+ last 1)))
-          (+ last 1)))))
+(defun gnu-hash-count (base h image)
+  "the symbol count of DT_GNU_HASH at offset H: past the last chain's end, guarded against IMAGE bytes"
+  (declare (type u64 base h image))
+  (if (> (+ h 16) image)
+      0
+      (let* ((nbuckets (wr32 (+ base h))) (symoffset (wr32 (+ base h 4))) (bloom (wr32 (+ base h 8)))
+             (buckets (+ h 16 (* 8 bloom))) (chains (+ buckets (* 4 nbuckets))) (last 0))
+        (declare (type u64 last))
+        (if (> (+ buckets (* 4 nbuckets)) image)
+            0
+            (progn
+              (dotimes (i nbuckets) (setq last (max last (wr32 (+ base buckets (* 4 i))))))
+              (if (< last symoffset)
+                  symoffset
+                  (progn
+                    (loop while (and (<= (+ chains (* 4 (- last symoffset)) 4) image)
+                                     (= (logand (wr32 (+ base chains (* 4 (- last symoffset)))) 1) 0))
+                          do (setq last (+ last 1)))
+                    (+ last 1))))))))
 
 (defun mod0-read (m)
   "read module M's MOD0 and dynamic table into its row -> FMT-OK or FMT-E-FORMAT"
   (declare (type u32 m))
-  (let* ((base (aref *mod-base* m)) (image (- (+ (aref *mod-data* m) (aref *mod-data-size* m)) 0))
+  (let* ((base (aref *mod-base* m))
+         (image (max (+ (aref *mod-text* m) (aref *mod-text-size* m))
+                     (+ (aref *mod-ro* m) (aref *mod-ro-size* m))
+                     (+ (aref *mod-data* m) (aref *mod-data-size* m))))
          (mod0 (wr32 (+ base 4))) (hash 0) (gnu 0))
     (declare (type u64 hash gnu))
     (if (or (> (+ mod0 #x18) image) (not (= (wr32 (+ base mod0)) #x30444F4D)))   ; "MOD0"
@@ -99,11 +112,15 @@
                             ((= tag dt-pltrel) (setf (aref *mod-pltrel* m) v))
                             ((= tag dt-init) (setf (aref *mod-init* m) v))
                             ((= tag dt-fini) (setf (aref *mod-fini* m) v))
+                            ((= tag dt-init-array) (setf (aref *mod-init-array* m) v))
+                            ((= tag dt-init-arraysz) (setf (aref *mod-init-arraysz* m) v))
+                            ((= tag dt-fini-array) (setf (aref *mod-fini-array* m) v))
+                            ((= tag dt-fini-arraysz) (setf (aref *mod-fini-arraysz* m) v))
                             ((and (= tag dt-gnu-hash) (= gnu 0)) (setq gnu (+ v 1)))))
                     (setq e (+ e 16))))
                 (setf (aref *mod-nsyms* m)
-                      (cond ((/= hash 0) (wr32 (+ base (- hash 1) 4)))
-                            ((/= gnu 0) (gnu-hash-count base (- gnu 1)))
+                      (cond ((and (/= hash 0) (<= (+ (- hash 1) 8) image)) (wr32 (+ base (- hash 1) 4)))
+                            ((/= gnu 0) (gnu-hash-count base (- gnu 1) image))
                             ((> (aref *mod-strtab* m) (aref *mod-symtab* m))
                              (floor (- (aref *mod-strtab* m) (aref *mod-symtab* m)) +sym-size+))
                             (t 0)))

@@ -1,0 +1,48 @@
+---- Kernel SVCs (process/info/reslimit/irq/reg) ----
+ResetSignal process handle -> InvalidState: 64001
+ResetSignal bad handle -> InvalidHandle: 58369
+CreateEvent ok: 0
+ResetSignal unsignaled event -> InvalidState: 64001
+SignalEvent ok: 0
+ResetSignal signaled event -> ok: 0
+ResetSignal again -> InvalidState: 64001
+GetSystemInfo(0,0,0) == vm-total: (0 T)
+GetSystemInfo(0,0,1..3): (0 268435456 0 402653184 0 134217728)
+GetSystemInfo(1,0,0) == vm-used: (0 T)
+GetSystemInfo(2,0,0..1): (0 1 0 80)
+GetSystemInfo refusals: (58369 59393 61441)
+GetProcessInfo(self, 0) -> state 2: (0 2)
+GetProcessInfo refusals: (58369 61441)
+SetProcessActivity + TerminateProcess: (0 1 0 0 61441 0 58369)
+CreateResourceLimit ok: (0 T)
+SetResourceLimitLimitValue & GetResourceLimitLimitValue: (0 0 2097152 60929)
+SetResourceLimitLimitValue on process reslimit handle -> InvalidState: 64001
+CreateInterruptEvent ok + refusals: (0 T 61441 61441)
+ReadWriteRegister & SleepSystem: (0 0 1)
+
+---- Unsafe Physical Memory, Insecure Memory & QueryProcessMemory ----
+SetUnsafeLimit alignment + set: (51713 0)
+MapPhysicalMemoryUnsafe heap overlap + limit + map + QueryProcessMemory + unmap: (56321 67585 0 0 536870912 8192 5 3 0 0)
+MapInsecureMemory + UnmapInsecureMemory: (56321 0 0 5 0 54273)
+
+---- Light Sessions, Named Ports & SendAsyncRequestWithUserBuffer ----
+ManageNamedPort ok + dup Busy + max_sessions<=0: (0 T 62465 60929)
+ManageNamedPort re-register after close: 0
+Light session server receives X1..X7: (0 0 257 263)
+Light session reply delivered to client X1..X7: (0 513 519)
+SendAsyncRequestWithUserBuffer ok & valid event: (0 T 0)
+
+---- Loader Batch (NSO overlap, MOD0 arrays, ABS32, symbol visibility/weak) ----
+nso-load overlapping segments rejected: -2
+mod0-read success + init/fini arrays parsed: (0 4 16640 16 16672 8)
+st_other STV_HIDDEN visibility across vs inside module: (0 T T T)
+relocate-all ABS32 + weak undefined: (2 0 0 T)
+bootstrap-no-rtld ok: 0
+bootstrap-no-rtld ran init_array[0..1], fini_array[0], svc #7: (17 34 51 2)
+
+---- Filesystem Batch (SaveDataAttribute program_id / system_save_data_id) ----
+fss-save-path system_save_data_id: "/nx/save/8000000000000120/system"
+fss-save-path explicit program_id + uid: "/nx/save/0100aabb00001000/user.112233445566778899aabbccddeeff00"
+
+PASS
+[exit 0]

@@ -66,9 +66,18 @@
 (defconstant +local-region+ (+ +tls-base+ #x20000)) ; GetInfo 20's page: past the 256 TLS blocks
 (defconstant +thread-limit+ 96)  ; the threads a process may have ([SCARLETNX] kernel_int.h, THREAD_MAX)
 
-(declaim (type (unsigned-byte 8) *info-local-made*) (type (unsigned-byte 32) *info-said*))
+(defconstant +reslimit-custom-max+ 8)
+(declaim (type (unsigned-byte 8) *info-local-made* *process-activity* *reslimit-next*)
+         (type (unsigned-byte 32) *info-said*)
+         (type (simple-array (unsigned-byte 64) (40)) *reslimit-limits*))
 (defparameter *info-local-made* 0)
+(defparameter *process-activity* 0)
+(defparameter *reslimit-next* 1)
 (defparameter *info-said* 0)
+(defparameter *reslimit-limits* (make-array 40 :element-type '(unsigned-byte 64) :initial-element 0))
+
+(declaim (notinline svc-extra-reset))
+(defun svc-extra-reset () nil)
 
 (defun info-known-p (id)
   "1 when ID asks of the process (a subtype 0 and the process's handle), else 0"
@@ -139,7 +148,11 @@
 (defparameter *info-entropy* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *info-entropy-made* 0)
 
-(defun info-reset () (setq *info-entropy-made* 0 *info-local-made* 0 *info-said* 0) nil)
+(defun info-reset ()
+  (setq *info-entropy-made* 0 *info-local-made* 0 *info-said* 0 *process-activity* 0 *reslimit-next* 1)
+  (dotimes (i 40) (setf (aref *reslimit-limits* i) 0))
+  (svc-extra-reset)
+  nil)
 
 (defun info-entropy (i)
   "the entropy's word I, 0 to 3"
@@ -229,30 +242,112 @@
         ((= (handle-object h handle-reslimit) handle-none) rc-invalid-handle)
         (t rc-ok)))
 
-(defun reslimit-value (which limit)
-  "the value of resource WHICH (0 to 4): its limit when LIMIT is 1, else its use"
-  (declare (type (unsigned-byte 32) which limit))
+(defun reslimit-value (idx which limit)
+  "the value of resource WHICH (0 to 4) for resource limit slot IDX: its limit when LIMIT is 1, else its use"
+  (declare (type (unsigned-byte 32) idx which limit))
   (if (= limit 1)
-      (case which (0 (vm-total)) (1 +thread-limit+) (2 800) (3 256) (t 64))
+      (if (and (> idx 0) (< idx +reslimit-custom-max+))
+          (aref *reslimit-limits* (+ (* idx 5) which))
+          (case which (0 (vm-total)) (1 +thread-limit+) (2 800) (3 256) (t 64)))
       (case which (0 (vm-used)) (1 (info-live-threads)) (t 0))))
 
 ;; svcGetResourceLimitLimitValue
 (defsvc get-resource-limit-limit-value
   (let ((r (reslimit-check resource-limit-handle which)))
     (declare (type (unsigned-byte 32) r))
-    (when (= r rc-ok) (setq out-limit-value (sext 64 (reslimit-value which 1))))
+    (when (= r rc-ok)
+      (let ((idx (handle-object resource-limit-handle handle-reslimit)))
+        (declare (type (unsigned-byte 32) idx))
+        (setq out-limit-value (sext 64 (reslimit-value idx which 1)))))
     r))
 
 ;; svcGetResourceLimitCurrentValue
 (defsvc get-resource-limit-current-value
   (let ((r (reslimit-check resource-limit-handle which)))
     (declare (type (unsigned-byte 32) r))
-    (when (= r rc-ok) (setq out-current-value (sext 64 (reslimit-value which 0))))
+    (when (= r rc-ok)
+      (let ((idx (handle-object resource-limit-handle handle-reslimit)))
+        (declare (type (unsigned-byte 32) idx))
+        (setq out-current-value (sext 64 (reslimit-value idx which 0)))))
     r))
 
 ;; svcGetResourceLimitPeakValue
 (defsvc get-resource-limit-peak-value
   (let ((r (reslimit-check resource-limit-handle which)))
     (declare (type (unsigned-byte 32) r))
-    (when (= r rc-ok) (setq out-peak-value (sext 64 (reslimit-value which 0))))
+    (when (= r rc-ok)
+      (let ((idx (handle-object resource-limit-handle handle-reslimit)))
+        (declare (type (unsigned-byte 32) idx))
+        (setq out-peak-value (sext 64 (reslimit-value idx which 0)))))
     r))
+
+;; svcCreateResourceLimit (0x7D) [UNVERIFIED]
+(defsvc create-resource-limit
+  (let* ((idx *reslimit-next*)
+         (h (handle-new-kind handle-reslimit idx)))
+    (declare (type (unsigned-byte 32) idx h))
+    (if (= h 0)
+        rc-out-of-handles
+        (progn
+          (setf (aref *reslimit-limits* (* idx 5)) (vm-total)
+                (aref *reslimit-limits* (+ (* idx 5) 1)) +thread-limit+
+                (aref *reslimit-limits* (+ (* idx 5) 2)) 800
+                (aref *reslimit-limits* (+ (* idx 5) 3)) 256
+                (aref *reslimit-limits* (+ (* idx 5) 4)) 64)
+          (setq *reslimit-next* (if (>= (+ idx 1) +reslimit-custom-max+) 1 (+ idx 1)))
+          (setq out-handle h)
+          rc-ok))))
+
+;; svcSetResourceLimitLimitValue (0x7E) [UNVERIFIED]
+(defsvc set-resource-limit-limit-value
+  (let ((r (reslimit-check resource-limit-handle which)))
+    (declare (type (unsigned-byte 32) r))
+    (cond ((/= r rc-ok) r)
+          ((< limit-value 0) rc-out-of-range)
+          (t (let ((idx (handle-object resource-limit-handle handle-reslimit)))
+               (declare (type (unsigned-byte 32) idx))
+               (if (and (> idx 0) (< idx +reslimit-custom-max+))
+                   (progn (setf (aref *reslimit-limits* (+ (* idx 5) which)) (wrap 64 limit-value)) rc-ok)
+                   rc-invalid-state))))))
+
+;; svcResetSignal (0x17): readable event, or process handle (InvalidState when not signaled, [SCARLETNX] svc.c) [UNVERIFIED]
+(defsvc reset-signal
+  (let ((e (handle-object handle handle-event)))
+    (cond ((/= e handle-none)
+           (if (not (event-signaled-p e)) rc-invalid-state (progn (event-clear e) rc-ok)))
+          ((info-process-handle-p handle) rc-invalid-state)
+          (t rc-invalid-handle))))
+
+;; svcGetSystemInfo (0x6F) [UNVERIFIED]
+(defsvc get-system-info
+  (cond ((/= handle 0) rc-invalid-handle)
+        ((= info-type 0)
+         (if (> info-subtype 3)
+             rc-invalid-combination
+             (progn (setq out (case info-subtype (0 (vm-total)) (1 #x10000000) (2 #x18000000) (t #x8000000)))
+                    rc-ok)))
+        ((= info-type 1)
+         (if (> info-subtype 3)
+             rc-invalid-combination
+             (progn (setq out (if (= info-subtype 0) (vm-used) 0)) rc-ok)))
+        ((= info-type 2)
+         (if (> info-subtype 1)
+             rc-invalid-combination
+             (progn (setq out (if (= info-subtype 1) #x50 1)) rc-ok)))
+        (t rc-invalid-enum-value)))
+
+;; svcGetProcessInfo (0x7C) [UNVERIFIED]
+(defsvc get-process-info
+  (cond ((not (info-process-handle-p process-handle)) rc-invalid-handle)
+        ((= info-type 0) (setq out-info 2) rc-ok)
+        (t rc-invalid-enum-value)))
+
+;; svcSetProcessActivity (0x4F) [UNVERIFIED]
+(defsvc set-process-activity
+  (cond ((> process-activity 1) rc-invalid-enum-value)
+        ((not (info-process-handle-p process-handle)) rc-invalid-handle)
+        (t (setq *process-activity* (wrap 8 process-activity)) rc-ok)))
+
+;; svcTerminateProcess (0x7B) [UNVERIFIED]
+(defsvc terminate-process
+  (if (not (info-process-handle-p process-handle)) rc-invalid-handle rc-ok))

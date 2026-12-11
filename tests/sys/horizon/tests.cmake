@@ -298,6 +298,9 @@ xspe_eval_test(horizon_kobj_hle ${XSPE_CORE} ${hz_t}/hlebuild.lisp ${XSPE_LIB} $
 # local IPC session pairs and ports (src/sys/horizon/kernel/session.lisp)
 xspe_eval_test(horizon_session ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/session.lisp)
+# UNVERIFIED batch test for new kernel SVCs, light sessions/named ports, loader init/fini arrays & relocs, and FS saves
+xspe_eval_test(horizon_kern_fs_ldr_batch ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${hz_t}/kern_fs_ldr_batch.lisp)
 # GetInfo (src/sys/horizon/kernel/info.lisp) with the Switch's parameters: the regions and the memory, each
 # against ScarletNX's value (infonx.lisp), the refusals, and an id with no answer here (ounce_getinfo, in
 # tests/sys/ounce, has the Switch 2's)

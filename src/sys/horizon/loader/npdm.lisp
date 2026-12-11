@@ -21,13 +21,14 @@
 
 (in-package :sys.horizon)
 
-(declaim (type u8 *npdm-is64* *npdm-aspace* *npdm-prio* *npdm-core*)
+(declaim (type u8 *npdm-is64* *npdm-aspace* *npdm-prio* *npdm-core* *npdm-ounce*)
          (type u32 *npdm-stack* *npdm-name* *npdm-sysres*)
          (type u64 *npdm-title* *npdm-core-mask* *npdm-prio-mask*))
 (defparameter *npdm-is64* 1)
 (defparameter *npdm-aspace* 3)
 (defparameter *npdm-prio* 44)
 (defparameter *npdm-core* 0)
+(defparameter *npdm-ounce* 0)
 (defparameter *npdm-stack* +stack-size-default+)
 (defparameter *npdm-title* 0)
 (defparameter *npdm-name* 0)    ; the staged NPDM's name field (16 bytes), or 0
@@ -36,8 +37,8 @@
 (defparameter *npdm-prio-mask* #xFFFFFFFFFFFFFFF0)     ; priorities 4-63 until ThreadInfo capability says
 
 (defun npdm-default ()
-  (setq *npdm-is64* 1 *npdm-aspace* 3 *npdm-prio* 44 *npdm-core* 0 *npdm-stack* +stack-size-default+
-        *npdm-title* 0 *npdm-name* 0 *npdm-sysres* 0
+  (setq *npdm-is64* 1 *npdm-aspace* 3 *npdm-prio* 44 *npdm-core* 0 *npdm-ounce* 0
+        *npdm-stack* +stack-size-default+ *npdm-title* 0 *npdm-name* 0 *npdm-sysres* 0
         *npdm-core-mask* #xF *npdm-prio-mask* #xFFFFFFFFFFFFFFF0))
 
 (defmacro say-acid-other ()
@@ -53,6 +54,9 @@
    FMT-OK; the other machine's -> FMT-E-UNSUPPORTED (said); else FMT-E-FORMAT"
   (declare (type u32 f size))
   (let ((acid (f32 f #x78)) (acid-size (f32 f #x7C)))
+    (when (and (/= acid-size 0) (<= acid size) (<= acid-size (- size acid))
+               (npdm-acid-at f acid acid-size #x300))
+      (setq *npdm-ounce* 1))
     (cond ((= acid-size 0) fmt-ok)
           ((or (> acid size) (> acid-size (- size acid))) fmt-e-format)
           ((npdm-acid-at f acid acid-size +acid-magic+) fmt-ok)

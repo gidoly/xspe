@@ -15,7 +15,7 @@ no IPC. The behaviour is ScarletNX's `src/nx/hle/filesystem/fs.c` and
 | `path.lisp` | fs's results; a guest's path read from its buffer and normalized (separators, `.`, `..`, the refusals) into one of two slots |
 | `romfs.lisp` | the game's RomFS: a dump's, decrypted from its NCA as it is read (src/sys/horizon/loader/dump.lisp), an NRO's, among its assets, read in place from the NRO's file (`romfs-init-nro`), its folder's `romfs.bin` read in place, or an image made from its `romfs/` folder (the header and tables in the staging area, sized when the folder is read; each file's data read from its host file) |
 | `sysdata.lisp` | the system data a program opens by its id (fsp-srv's OpenDataStorageByDataId): the MiiModel (0100000000000802, `src/lib/mii`'s six files) in a RomFS image made at its first open, any other id an archive with no file |
-| `files.lisp` | the file systems of folders: the saves (`/nx/save/<title>/<kind>`) and the SD card (`/nx/sdmc`) below the platform's file system root, their open files and directories |
+| `files.lisp` | the file systems of folders: the saves (`/nx/save/<title>/<kind>`, with explicit `SaveDataAttribute` `program_id` / `system_save_data_id` support) and the SD card (`/nx/sdmc`) below the platform's file system root, their open files, clipped directory entry reads, and I/O errors |
 
 The RomFS's tables are sized when its folder is read: a first walk counts
 the folders, the files and the bytes of their names, then one region of
@@ -54,4 +54,4 @@ work: issue #156.
 Tests: `horizon_fs` and `horizon_fs_run` (tests/sys/horizon,
 src/sys/horizon/service/README.md); `horizon_fs_big`, a RomFS of 4201
 files, checked by a reader in the test; `kit_nx_game`, the binary on a game
-folder (its RomFS mounted, its temporary storage emptied).
+folder (its RomFS mounted, its temporary storage emptied); `horizon_kern_fs_ldr_batch` covers explicit `SaveDataAttribute` id resolution.

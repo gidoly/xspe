@@ -42,15 +42,19 @@
 ;; (nvdrv 1, vi 2, bsd 3, ldn 4)
 (defconstant ksess-park-tag 5)
 
+(defconstant sync-light-session #x40000)
+
 (declaim (type (simple-array (unsigned-byte 8) (64))
                *ksess-used* *ksess-light* *ksess-srv-open* *ksess-cli-open* *ksess-state*)
          (type (simple-array (unsigned-byte 32) (64)) *ksess-client* *ksess-port*)
          (type (simple-array (unsigned-byte 64) (64)) *ksess-msg-buf* *ksess-msg-size*)
+         (type (simple-array (unsigned-byte 64) (448)) *ksess-light-regs*)
          (type (simple-array (unsigned-byte 8) (16))
-               *kport-used* *kport-light* *kport-srv-open* *kport-cli-open*)
+               *kport-used* *kport-light* *kport-srv-open* *kport-cli-open* *kport-named-used*)
          (type (simple-array (unsigned-byte 32) (16))
                *kport-max-sess* *kport-active* *kport-qhead* *kport-qtail* *kport-qlen*)
          (type (simple-array (unsigned-byte 32) (1024)) *kport-queue*)
+         (type (simple-array (unsigned-byte 8) (192)) *kport-names*)
          (type (unsigned-byte 32) *ksess-new-srv* *ksess-new-cli*)
          (type (signed-byte 32) *ksess-reply-idx*))
 
@@ -63,11 +67,14 @@
 (defparameter *ksess-port* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ksess-msg-buf* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *ksess-msg-size* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *ksess-light-regs* (make-array 448 :element-type '(unsigned-byte 64) :initial-element 0))
 
 (defparameter *kport-used* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *kport-light* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *kport-srv-open* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *kport-cli-open* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *kport-named-used* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *kport-names* (make-array 192 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *kport-max-sess* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *kport-active* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *kport-qhead* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -89,8 +96,11 @@
   (dotimes (i kport-max)
     (setf (aref *kport-used* i) 0 (aref *kport-light* i) 0
           (aref *kport-srv-open* i) 0 (aref *kport-cli-open* i) 0
+          (aref *kport-named-used* i) 0
           (aref *kport-max-sess* i) 0 (aref *kport-active* i) 0
           (aref *kport-qhead* i) 0 (aref *kport-qtail* i) 0 (aref *kport-qlen* i) 0))
+  (dotimes (i 448) (setf (aref *ksess-light-regs* i) 0))
+  (dotimes (i 192) (setf (aref *kport-names* i) 0))
   (dotimes (i 1024) (setf (aref *kport-queue* i) 0))
   (setq *ksess-new-srv* 0 *ksess-new-cli* 0 *ksess-reply-idx* -1)
   nil)
@@ -187,9 +197,15 @@
           (ksess-resume-senders s))
         (progn
           (setf (aref *ksess-cli-open* s) 0)
-          (when (= kind handle-client-session)
-            (ksess-wake-reply s)
-            (sync-wake (+ sync-server-session s)))))
+          (cond ((= kind handle-client-session)
+                 (ksess-wake-reply s)
+                 (sync-wake (+ sync-server-session s)))
+                ((= kind handle-light-client-session)
+                 (dotimes (w thread-max)
+                   (when (and (= (aref *thr-state* w) thread-waiting)
+                              (= (aref *thr-wait* w) wait-reply)
+                              (= (aref *thr-wobj* w) (+ sync-light-session s)))
+                     (sched-wake w rc-session-closed)))))))
     (when (and (= (aref *ksess-srv-open* s) 0) (= (aref *ksess-cli-open* s) 0))
       (let ((p (aref *ksess-port* s)))
         (declare (type (unsigned-byte 32) p))
@@ -215,7 +231,7 @@
               (handle-close sh))))
         (setf (aref *kport-cli-open* p) 0))
     (when (and (= (aref *kport-srv-open* p) 0) (= (aref *kport-cli-open* p) 0))
-      (setf (aref *kport-used* p) 0 (aref *kport-active* p) 0
+      (setf (aref *kport-used* p) 0 (aref *kport-named-used* p) 0 (aref *kport-active* p) 0
             (aref *kport-qhead* p) 0 (aref *kport-qtail* p) 0 (aref *kport-qlen* p) 0)))
   nil)
 
@@ -396,3 +412,122 @@
                  (sync-wake (+ sync-server-port p))
                  (setq out-handle *ksess-new-cli*)))
              r)))))
+
+;; svcSendSyncRequestLight (0x20) [UNVERIFIED]
+(defsvc send-sync-request-light
+  (let ((s (handle-object session-handle handle-light-client-session)))
+    (declare (type (unsigned-byte 32) s))
+    (cond ((= s handle-none) rc-invalid-handle)
+          ((= (aref *ksess-srv-open* s) 0) rc-session-closed)
+          ((/= (aref *ksess-state* s) ksess-idle)
+           (request-park (logior (ash ksess-park-tag 56) s) 0)
+           rc-ok)
+          (t
+           (let ((me *thr-current*) (base (* s 7)))
+             (declare (type (unsigned-byte 32) me base))
+             (dotimes (i 7) (setf (aref *ksess-light-regs* (+ base i)) (aref (a64-x cpu) (+ i 1))))
+             (setf (aref *ksess-client* s) me (aref *ksess-state* s) ksess-pending)
+             (sched-block me wait-ipc s 0)
+             (dotimes (w thread-max)
+               (when (and (= (aref *thr-state* w) thread-waiting)
+                          (= (aref *thr-wait* w) wait-reply)
+                          (= (aref *thr-wobj* w) (+ sync-light-session s)))
+                 (let ((scpu (aref *k-cpu* w)))
+                   (dotimes (i 7) (setf (aref (a64-x scpu) (+ i 1)) (aref *ksess-light-regs* (+ base i)))))
+                 (setf (aref *ksess-state* s) ksess-active)
+                 (sched-wake w rc-ok)
+                 (return)))
+             rc-ok)))))
+
+;; svcReplyAndReceiveLight (0x42) [UNVERIFIED]
+(defsvc reply-and-receive-light
+  (let ((s (handle-object handle handle-light-server-session)))
+    (declare (type (unsigned-byte 32) s))
+    (cond ((= s handle-none) rc-invalid-handle)
+          (t
+           (let ((reply-rc rc-ok) (base (* s 7)))
+             (declare (type (unsigned-byte 32) reply-rc base))
+             (when (= (aref *ksess-state* s) ksess-active)
+               (let ((cli (aref *ksess-client* s)))
+                 (declare (type (unsigned-byte 32) cli))
+                 (if (= (aref *ksess-cli-open* s) 0)
+                     (setq reply-rc rc-session-closed)
+                     (when (< cli thread-max)
+                       (let ((ccpu (aref *k-cpu* cli)))
+                         (dotimes (i 7) (setf (aref (a64-x ccpu) (+ i 1)) (aref (a64-x cpu) (+ i 1)))))
+                       (sched-wake cli rc-ok)))
+                 (setf (aref *ksess-client* s) thread-max (aref *ksess-state* s) ksess-idle)
+                 (ksess-resume-senders s)))
+             (cond ((/= reply-rc rc-ok) reply-rc)
+                   ((= (aref *ksess-state* s) ksess-pending)
+                    (dotimes (i 7) (setf (aref (a64-x cpu) (+ i 1)) (aref *ksess-light-regs* (+ base i))))
+                    (setf (aref *ksess-state* s) ksess-active)
+                    rc-ok)
+                   ((= (aref *ksess-cli-open* s) 0) rc-session-closed)
+                   (t
+                    (sched-block *thr-current* wait-reply (+ sync-light-session s) 0)
+                    (setf (aref *thr-warg0* *thr-current*) 0 (aref *thr-warg1* *thr-current*) 0)
+                    rc-ok)))))))
+
+;; svcManageNamedPort (0x71) [UNVERIFIED]
+(defsvc manage-named-port
+  (cond ((<= max-sessions 0) rc-out-of-range)
+        ((not (vm-mapped name 1)) rc-invalid-pointer)
+        (t
+         (let ((n 0) (bad 0))
+           (declare (type (unsigned-byte 32) n) (type (unsigned-byte 8) bad))
+           (loop while (< n 12) do
+             (if (not (vm-mapped (+ name n) 1))
+                 (progn (setq bad 1) (return))
+                 (let ((c (wr8 (+ name n))))
+                   (when (= c 0) (return))
+                   (setq n (+ n 1)))))
+           (cond ((= bad 1) rc-invalid-pointer)
+                 ((or (= n 0) (= n 12)) rc-out-of-range)
+                 (t
+                  (let ((dup 0))
+                    (declare (type (unsigned-byte 8) dup))
+                    (dotimes (k kport-max)
+                      (when (= (aref *kport-named-used* k) 1)
+                        (let ((eq 1))
+                          (dotimes (i 12)
+                            (when (/= (aref *kport-names* (+ (* k 12) i)) (if (< i n) (wr8 (+ name i)) 0))
+                              (setq eq 0)))
+                          (when (= eq 1) (setq dup 1)))))
+                    (if (= dup 1)
+                        rc-busy
+                        (let ((p (dotimes (i kport-max kport-max)
+                                   (when (= (aref *kport-used* i) 0)
+                                     (setf (aref *kport-used* i) 1 (aref *kport-light* i) 0
+                                           (aref *kport-srv-open* i) 1 (aref *kport-cli-open* i) 0
+                                           (aref *kport-named-used* i) 1
+                                           (aref *kport-max-sess* i) max-sessions (aref *kport-active* i) 0
+                                           (aref *kport-qhead* i) 0 (aref *kport-qtail* i) 0 (aref *kport-qlen* i) 0)
+                                     (dotimes (j 12)
+                                       (setf (aref *kport-names* (+ (* i 12) j)) (if (< j n) (wr8 (+ name j)) 0)))
+                                     (return i)))))
+                          (declare (type (unsigned-byte 32) p))
+                          (if (= p kport-max)
+                              rc-out-of-resource
+                              (let ((sh (handle-new-kind handle-server-port p)))
+                                (declare (type (unsigned-byte 32) sh))
+                                (if (= sh 0)
+                                    (progn (setf (aref *kport-used* p) 0 (aref *kport-named-used* p) 0)
+                                           rc-out-of-handles)
+                                    (progn (setq out-server-handle sh) rc-ok)))))))))))))
+
+;; svcSendAsyncRequestWithUserBuffer (0x23) [UNVERIFIED]
+(defsvc send-async-request-with-user-buffer
+  (let ((r (vm-ipc-user-buffer message-buffer message-buffer-size)))
+    (declare (type (unsigned-byte 32) r))
+    (if (/= r rc-ok)
+        r
+        (let ((s (handle-object session-handle handle-client-session)))
+          (declare (type (unsigned-byte 32) s))
+          (cond ((= s handle-none) rc-invalid-handle)
+                ((= (aref *ksess-srv-open* s) 0) rc-session-closed)
+                (t (let ((eh (event-give 1)))
+                     (declare (type (unsigned-byte 32) eh))
+                     (if (= eh 0)
+                         rc-out-of-handles
+                         (progn (setq out-event-handle eh) rc-ok)))))))))

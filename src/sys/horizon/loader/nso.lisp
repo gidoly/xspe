@@ -38,7 +38,12 @@
   *mod-data-size* *mod-bss* *mod-mod0* *mod-dynamic* *mod-bss-start* *mod-bss-end* *mod-eh-start*
   *mod-eh-end* *mod-symtab* *mod-strtab* *mod-strsz* *mod-nsyms* *mod-name* *mod-namelen*
   *mod-rela* *mod-relasz* *mod-rel* *mod-relsz* *mod-relr* *mod-relrsz* *mod-jmprel* *mod-pltrelsz*
-  *mod-pltrel* *mod-init* *mod-fini*)
+  *mod-pltrel* *mod-init* *mod-fini* *mod-init-array* *mod-init-arraysz* *mod-fini-array* *mod-fini-arraysz*
+  *mod-build-id-0* *mod-build-id-1* *mod-build-id-2* *mod-build-id-3*)
+
+(defun mod-f64 (f off)
+  (declare (type u32 f off))
+  (logior (f32 f off) (ash (f32 f (+ off 4)) 32)))
 
 (declaim (type u32 *mod-count*) (type u64 *mod-next*))
 (defparameter *mod-count* 0)
@@ -92,7 +97,7 @@
       fmt-e-format
       (let ((flags (f32 f #x0C)) (image 0) (bad 0))
         (declare (type u64 image) (type (signed-byte 32) bad))
-        ;; the segments: inside the file, the image their end
+        ;; the segments: inside the file, non-overlapping, under 4 GiB, the image their end
         (dotimes (i 3)
           (let* ((foff (f32 f (+ #x10 (* i #x10))))
                  (moff (f32 f (+ #x14 (* i #x10))))
@@ -100,6 +105,14 @@
                  (stored (if (logbitp i flags) (f32 f (+ #x60 (* i 4))) n)))
             (when (> (+ foff stored) size) (setq bad fmt-e-format))
             (setq image (max image (+ moff n)))))
+        (when (> image #xFFFFFFFF) (setq bad fmt-e-format))
+        (dotimes (i 3)
+          (let ((mi (f32 f (+ #x14 (* i #x10)))) (ni (f32 f (+ #x18 (* i #x10)))))
+            (dotimes (j 3)
+              (when (< i j)
+                (let ((mj (f32 f (+ #x14 (* j #x10)))) (nj (f32 f (+ #x18 (* j #x10)))))
+                  (when (and (/= ni 0) (/= nj 0) (< mi (+ mj nj)) (< mj (+ mi ni)))
+                    (setq bad fmt-e-format)))))))
         (if (/= bad 0)
             bad
             (let ((m (module-add +mod-nso+ name namelen image (f32 f #x3C))))
@@ -122,5 +135,7 @@
                             (dotimes (k n) (ww8 (+ dst k) (mem-read 8 (+ f foff k)))))))
                     (setf (aref *mod-text* m) (f32 f #x14) (aref *mod-text-size* m) (f32 f #x18)
                           (aref *mod-ro* m) (f32 f #x24) (aref *mod-ro-size* m) (f32 f #x28)
-                          (aref *mod-data* m) (f32 f #x34) (aref *mod-data-size* m) (f32 f #x38))
+                          (aref *mod-data* m) (f32 f #x34) (aref *mod-data-size* m) (f32 f #x38)
+                          (aref *mod-build-id-0* m) (mod-f64 f #x40) (aref *mod-build-id-1* m) (mod-f64 f #x48)
+                          (aref *mod-build-id-2* m) (mod-f64 f #x50) (aref *mod-build-id-3* m) (mod-f64 f #x58))
                     (if (/= bad 0) bad m))))))))

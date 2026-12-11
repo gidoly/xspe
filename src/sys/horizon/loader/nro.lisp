@@ -36,7 +36,9 @@
                        (dotimes (k image) (ww8 (+ base k) (mem-read 8 (+ f k))))
                        (setf (aref *mod-text* m) text (aref *mod-text-size* m) text-size
                              (aref *mod-ro* m) ro (aref *mod-ro-size* m) ro-size
-                             (aref *mod-data* m) data (aref *mod-data-size* m) data-size)
+                             (aref *mod-data* m) data (aref *mod-data-size* m) data-size
+                             (aref *mod-build-id-0* m) (mod-f64 f #x40) (aref *mod-build-id-1* m) (mod-f64 f #x48)
+                             (aref *mod-build-id-2* m) (mod-f64 f #x50) (aref *mod-build-id-3* m) (mod-f64 f #x58))
                        m))))))))
 
 ;; An NRO's assets follow its image (Switchbrew "NRO", the asset section): "ASET", its version, then the
@@ -44,10 +46,13 @@
 ;; all). The RomFS's place in the file and the file's path are kept here; fs-launch mounts it, read in place
 ;; (src/sys/horizon/fs/romfs.lisp, romfs-init-nro). Slot 0 of the path is unused when its length is 0: none.
 (defconstant nro-path-max 512)
-(declaim (type (unsigned-byte 64) *nro-romfs-off* *nro-romfs-size*) (type (unsigned-byte 32) *nro-path-len*)
+(declaim (type (unsigned-byte 64) *nro-romfs-off* *nro-romfs-size* *nro-nacp-off* *nro-nacp-size*)
+         (type (unsigned-byte 32) *nro-path-len*)
          (type (simple-array (unsigned-byte 8) (512)) *nro-path*))
 (defparameter *nro-romfs-off* 0)
 (defparameter *nro-romfs-size* 0)
+(defparameter *nro-nacp-off* 0)
+(defparameter *nro-nacp-size* 0)
 (defparameter *nro-path* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *nro-path-len* 0)
 
@@ -56,15 +61,18 @@
   (logior (f32 f off) (ash (f32 f (+ off 4)) 32)))
 
 (defun nro-assets (f size name namelen)
-  "the RomFS among the assets of the NRO of SIZE bytes staged at F, whose file is named by the NAMELEN bytes
+  "the NACP and RomFS among the assets of the NRO of SIZE bytes staged at F, whose file is named by the NAMELEN bytes
    at NAME: kept for the launch, or none"
   (declare (type u32 f size) (type u64 name namelen))
-  (setq *nro-romfs-off* 0 *nro-romfs-size* 0 *nro-path-len* 0)
+  (setq *nro-romfs-off* 0 *nro-romfs-size* 0 *nro-nacp-off* 0 *nro-nacp-size* 0 *nro-path-len* 0)
   (let ((image (f32 f #x18)))
     (declare (type u32 image))
     (when (and (<= (+ image #x38) size) (bytes= (+ f image) "ASET"))
-      (let ((off (nro-f64 f (+ image #x28))) (len (nro-f64 f (+ image #x30))))
-        (declare (type (unsigned-byte 64) off len))
+      (let ((noff (nro-f64 f (+ image #x18))) (nlen (nro-f64 f (+ image #x20)))
+            (off (nro-f64 f (+ image #x28))) (len (nro-f64 f (+ image #x30))))
+        (declare (type (unsigned-byte 64) noff nlen off len))
+        (when (and (/= nlen 0) (<= (+ image noff nlen) size))
+          (setq *nro-nacp-off* (+ image noff) *nro-nacp-size* nlen))
         (cond ((= len 0) nil)
               ((> (+ image off len) size)
                (say 0 "nx: the NRO's RomFS, " (udec len) " bytes at " (udec off) " of its assets, passes its file ("

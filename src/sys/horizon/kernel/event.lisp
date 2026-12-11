@@ -158,9 +158,4 @@
         rc-invalid-handle
         (progn (event-clear e) rc-ok))))
 
-;; svcResetSignal
-(defsvc reset-signal
-  (let ((e (handle-object handle handle-event)))
-    (cond ((= e handle-none) rc-invalid-handle)
-          ((not (event-signaled-p e)) rc-invalid-state)
-          (t (event-clear e) rc-ok))))
+;; svcResetSignal is defined in info.lisp (handles both readable events and process handles).
