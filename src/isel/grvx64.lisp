@@ -327,6 +327,8 @@
 ;;; ---- run time: the state of one compile
 
 (defconstant +gx-code-max+ 16384)
+(defconstant +gx-pool-max+ 1024)
+(defconstant +gx-fix-max+ 1024)
 (defconstant +gx-slots+ 768 "ymm slots of the frame's spill area")
 (defconstant +gx-slot-exec+ 0 "the lanes that run, a mask (the driver writes it)")
 (defconstant +gx-slot-cover+ 1 "the lanes covered, a mask (the driver writes it)")
@@ -498,7 +500,7 @@
   "the 4 bytes before *GX-PC* are patched to TO (a rel32 or a RIP-relative disp32: from *GX-PC*)"
   (declare (type u32 to))
   (when (= *gx-mode* 1)
-    (if (>= *gx-nfix* 1024)
+    (if (>= *gx-nfix* +gx-fix-max+)
         (gx-refuse 3)
         (setf (aref *gx-fix-at* *gx-nfix*) *gx-pc* (aref *gx-fix-to* *gx-nfix*) to *gx-nfix* (+ *gx-nfix* 1))))
   nil)
@@ -512,7 +514,7 @@
       (when (>= i *gx-npool*) (return))
       (when (= (aref *gx-pool* i) v) (return-from gx-pool-dword i))
       (setq i (+ i 1)))
-    (when (>= *gx-npool* 1024) (gx-refuse 3) (return-from gx-pool-dword 0))
+    (when (>= *gx-npool* +gx-pool-max+) (gx-refuse 3) (return-from gx-pool-dword 0))
     (setf (aref *gx-pool* *gx-npool*) v)
     (setq *gx-npool* (+ *gx-npool* 1))
     (- *gx-npool* 1)))
@@ -529,18 +531,18 @@
   (gx-mem (gx-f isa.x86::vmovdqu.ymm/m256.ymm) r (gx-vb) (gx-slot s) 0 0))
 
 (defun gx-jump (form)
-  "a jump (je, jne, jmp rel32) -> the fix-up's index, its target set by GX-LABEL-AT"
+  "a jump (je, jne, jmp rel32) -> the fix-up's index, its target set by GX-LAND, or +GRV-NONE+ when refused"
   (declare (type u32 form))
   (gx-emit form 0 0 0 0)
   (let ((k *gx-nfix*))
     (declare (type u32 k))
     (gx-fix 0)
-    k))
+    (if (and (= *gx-mode* 1) (>= k +gx-fix-max+)) +grv-none+ k)))
 
 (defun gx-land (k)
   "jump K's target: here"
   (declare (type u32 k))
-  (when (= *gx-mode* 1) (setf (aref *gx-fix-to* k) *gx-pc*))
+  (when (and (= *gx-mode* 1) (< k +gx-fix-max+)) (setf (aref *gx-fix-to* k) *gx-pc*))
   nil)
 
 ;;; ---- registers: a cache of the values, each in its slot of the frame when it must be
@@ -785,7 +787,7 @@
     (let ((j (gx-jump (gx-f isa.x86::jmp.rel32))))
       (declare (type u32 j))
       ;; the exit's place is known at the end: a fix-up to code position 0 marks it
-      (when (= *gx-mode* 1) (setf (aref *gx-fix-to* j) #xFFFFFFFF)))
+      (when (and (= *gx-mode* 1) (< j +gx-fix-max+)) (setf (aref *gx-fix-to* j) #xFFFFFFFF)))
     (when (= *gx-mode* 1) (setf (aref *gx-resume* id) *gx-pc*))
     (setq *gx-ncall* (+ *gx-ncall* 1))
     (gx-boundary)
@@ -1082,7 +1084,7 @@
       (gx-emit (gx-f isa.x86::ret) 0 0 0 0)
       ;; the dispatch: edx k + 1 goes on after call out k
       (gx-land d)
-      (dotimes (c *gx-ncall*)
+      (dotimes (c (min *gx-ncall* +gx-calls-max+))
         (gx-emit (gx-f isa.x86::cmp.r/m32.imm32) 0 2 0 (+ c 1))
         (gx-emit (gx-f isa.x86::je.rel32) 0 0 0 0)
         (gx-fix (aref *gx-resume* c)))

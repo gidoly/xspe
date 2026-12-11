@@ -49,19 +49,13 @@ map's window inline in every access.
    and u32s). Until it is fixed the test skips graphs with a θ, and the presenter (`psv-theta-p`,
    `src/sys/ps3/presentswgrv.lisp`) runs such programs on VP-RUN. Next: a small θ graph in grvx64.lisp's own
    test (a bool and a counter carried, lanes leaving at different trips) against grvrun.
-8. **Random flow program 72 traps in RSXGRV-VP-GRAPH** (index out of bounds, reported at ctil
-   prelude.lisp:182, a SETF expansion) with `rsxgrvx64.lisp`'s generator; `isel_rsxgrv`'s generator never hit it.
-   This could crash the presenter. Reproduce: `cmake -DXSPE_TEST_RSXGRV_VP=ON build-sw`,
-   `~/.cache/xspe-kitgate.sh ctest -R '^isel_rsxgrv_vp$'` in build-sw, then run
-   `build-sw/tests/lower/isel_rsxgrv_vp` under lldb (`lldb --batch -o run -o bt`) for the C function; that run
-   was stopped before it finished. Likely an `*RV-...*` table indexed by a target past slot 543 or a level at
-   the limit (`rv-loop`, `rv-range`, `rv-mark-range`).
-9. **Then** finish `isel_rsxgrv_vp`: an empty golden `tests/golden/isel_rsxgrv_vp.out` written from the run
+8. **Finish `isel_rsxgrv_vp`:** handle or expect oversized random-flow graphs that refuse with code size
+   (reason 3 in `grvx64-compile`), add a golden `tests/golden/isel_rsxgrv_vp.out` written from the run
    (operations and random programs already match VP-RUN at native after the cbank fix), and run it with
    `present_swgpu_grv` and `isel_grvx64` in build-v1 and build-v3 (`~/.cache/xspe-kitgate.sh ninja -C <dir>`
    first). Not yet done at v1 or v3 for any of the VP work. present_swgpu_grv(_reset) were not rerun after the
    cbank fix and the loop guard; the reset golden's "compiled 2" may change if the scene's VP has a loop.
-10. **VP decisions, each with a proposal:** branches are predication; add γs that skip untaken regions only when
+9. **VP decisions, each with a proposal:** branches are predication; add γs that skip untaken regions only when
     a profile shows it matters. Dynamic cbank (a0-relative c[]) is a call-out; a VPGATHERDD plan on AVX2. BRA
     stays refused (Cg does not emit it). The cache key hashes all 2176 program words plus start and limit; keep
     it unless the per-draw hash shows in a profile. BRB/CLB bits are run-time values, not in the key; keep (one
