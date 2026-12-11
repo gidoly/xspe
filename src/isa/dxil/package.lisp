@@ -15,7 +15,7 @@
     #:+dxil-stage-cs+ #:+dxil-stage-vs+ #:+dxil-stage-ps+
     #:+dxil-sem-texcoord+ #:+dxil-sem-sv-position+ #:+dxil-sem-color+ #:+dxil-sem-sv-target+
     #:+dxil-sem-sv-depth+ #:+dxil-sem-sv-isfrontface+ #:+dxil-sem-sv-clipdistance+
-    #:+dxil-sem-psize+ #:+dxil-sem-sv-vertexid+
+    #:+dxil-sem-psize+ #:+dxil-sem-sv-vertexid+ #:+dxil-sem-sv-instanceid+
     #:+dxil-res-srv+ #:+dxil-res-uav+ #:+dxil-res-cbv+ #:+dxil-res-smp+
     #:+dxil-shape-tex1d+ #:+dxil-shape-tex2d+ #:+dxil-shape-tex3d+ #:+dxil-shape-texcube+
     #:+dxil-shape-tex2darray+

@@ -34,6 +34,7 @@
 (defconstant +dxil-sem-sv-clipdistance+ 6)
 (defconstant +dxil-sem-psize+           7)
 (defconstant +dxil-sem-sv-vertexid+     8)
+(defconstant +dxil-sem-sv-instanceid+   9)
 
 ;; Resource classes and shapes for dxil-add-res / createHandle
 (defconstant +dxil-res-srv+     0)
@@ -1295,6 +1296,7 @@
     (1 3)    ; POS -> Position
     (2 6)    ; CLIPDST -> ClipDistance
     (6 1)    ; VERTID -> VertexID
+    (8 2)    ; INSTID -> InstanceID
     (9 13)   ; ISFRONTFACE -> IsFrontFace
     (64 16)  ; TARGET -> Target
     (65 17)  ; DEPTH -> Depth
@@ -1302,11 +1304,11 @@
 
 (defun dxil-sig-comp-ty (sv)
   (declare (type (unsigned-byte 8) sv))
-  (if (or (= sv 6) (= sv 9)) 1 3)) ; 1=uint32, 3=float32
+  (if (or (= sv 6) (= sv 8) (= sv 9)) 1 3)) ; 1=uint32, 3=float32
 
 (defun dxil-md-comp-ty (sv)
   (declare (type (unsigned-byte 8) sv))
-  (if (or (= sv 6) (= sv 9)) 5 9)) ; 5=i32, 9=f32
+  (if (or (= sv 6) (= sv 8) (= sv 9)) 5 9)) ; 5=i32, 9=f32
 
 (defun dxil-mask-cols (mask)
   (declare (type (unsigned-byte 8) mask))
@@ -1327,7 +1329,8 @@
     (5 (dxil-rec-str m +md-string+ "SV_IsFrontFace"))
     (6 (dxil-rec-str m +md-string+ "SV_ClipDistance"))
     (7 (dxil-rec-str m +md-string+ "PSIZE"))
-    (t (dxil-rec-str m +md-string+ "SV_VertexID")))
+    (8 (dxil-rec-str m +md-string+ "SV_VertexID"))
+    (t (dxil-rec-str m +md-string+ "SV_InstanceID")))
   0)
 
 (defun dxil-tex-ptr-ty (shape)
@@ -2048,7 +2051,7 @@
   (declare (type (unsigned-byte 8) code))
   (case code
     (0 9) (1 12) (2 6) (3 10)
-    (4 9) (5 15) (6 16) (7 6) (t 12))) ; includes trailing NUL
+    (4 9) (5 15) (6 16) (7 6) (8 12) (t 14))) ; includes trailing NUL
 
 (defun dxil-out-sem-str (m code)
   (declare (type dxil-module m) (type (unsigned-byte 8) code))
@@ -2077,9 +2080,13 @@
        (dxil-out-byte m 110) (dxil-out-byte m 99) (dxil-out-byte m 101) (dxil-out-byte m 0))
     (7 (dxil-out-byte m 80) (dxil-out-byte m 83) (dxil-out-byte m 73) (dxil-out-byte m 90)
        (dxil-out-byte m 69) (dxil-out-byte m 0))
-    (t (dxil-out-byte m 83) (dxil-out-byte m 86) (dxil-out-byte m 95) (dxil-out-byte m 86)
+    (8 (dxil-out-byte m 83) (dxil-out-byte m 86) (dxil-out-byte m 95) (dxil-out-byte m 86)
        (dxil-out-byte m 101) (dxil-out-byte m 114) (dxil-out-byte m 116) (dxil-out-byte m 101)
-       (dxil-out-byte m 120) (dxil-out-byte m 73) (dxil-out-byte m 68) (dxil-out-byte m 0)))
+       (dxil-out-byte m 120) (dxil-out-byte m 73) (dxil-out-byte m 68) (dxil-out-byte m 0))
+    (t (dxil-out-byte m 83) (dxil-out-byte m 86) (dxil-out-byte m 95) (dxil-out-byte m 73)
+       (dxil-out-byte m 110) (dxil-out-byte m 115) (dxil-out-byte m 116) (dxil-out-byte m 97)
+       (dxil-out-byte m 110) (dxil-out-byte m 99) (dxil-out-byte m 101) (dxil-out-byte m 73)
+       (dxil-out-byte m 68) (dxil-out-byte m 0)))
   0)
 
 (defun dxil-sig-str-bytes (count sems)

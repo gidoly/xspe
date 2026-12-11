@@ -313,8 +313,9 @@
   :arrays ((isa.sm53::*sm53-cb* :bank-words 16384))
   :names (isa.sm53::exit isa.sm53::nop isa.sm53::depbar
           isa.sm53::mov-r isa.sm53::mov-c isa.sm53::mov-i isa.sm53::mov32i
-          isa.sm53::iadd-r isa.sm53::iadd-c isa.sm53::iadd-i isa.sm53::iadd32i isa.sm53::iadd3-r
-          isa.sm53::iscadd-r isa.sm53::iscadd32i
+          isa.sm53::iadd-r isa.sm53::iadd-c isa.sm53::iadd-i isa.sm53::iadd32i
+          isa.sm53::iadd3-r isa.sm53::iadd3-c isa.sm53::iadd3-i
+          isa.sm53::iscadd-r isa.sm53::iscadd-c isa.sm53::iscadd-i isa.sm53::iscadd32i
           isa.sm53::lop-r isa.sm53::lop-c isa.sm53::lop-i isa.sm53::lop32i isa.sm53::lop3-c
           isa.sm53::sel-r isa.sm53::sel-c isa.sm53::sel-i
           isa.sm53::iset-r isa.sm53::iset-c isa.sm53::iset-i
@@ -322,23 +323,37 @@
           isa.sm53::imnmx-r isa.sm53::imnmx-c isa.sm53::imnmx-i
           isa.sm53::shl-r isa.sm53::shl-c isa.sm53::shl-i
           isa.sm53::shr-r isa.sm53::shr-c isa.sm53::shr-i
-          isa.sm53::shf-li isa.sm53::shf-ri isa.sm53::popc-r
-          isa.sm53::imul-r isa.sm53::imad-r isa.sm53::icmp-r isa.sm53::i2i-r isa.sm53::i2f-r isa.sm53::i2f-c
-          isa.sm53::pset isa.sm53::psetp isa.sm53::cset isa.sm53::csetp isa.sm53::r2p-i
-          isa.sm53::bra isa.sm53::brx isa.sm53::ssy isa.sm53::sync
-          isa.sm53::pbk isa.sm53::brk isa.sm53::cal isa.sm53::ret isa.sm53::kil
+          isa.sm53::shf-li isa.sm53::shf-rr isa.sm53::shf-ri
+          isa.sm53::popc-r isa.sm53::popc-c isa.sm53::popc-i
+          isa.sm53::flo-i isa.sm53::bfe-i isa.sm53::bfi-i
+          isa.sm53::imul-r isa.sm53::imul-c isa.sm53::imul-i isa.sm53::imul32i
+          isa.sm53::imad-r isa.sm53::imad-rc isa.sm53::imad-cr isa.sm53::imad-i isa.sm53::imad32i
+          isa.sm53::xmad-r isa.sm53::xmad-rc isa.sm53::xmad-cr isa.sm53::xmad-i
+          isa.sm53::lea-lr isa.sm53::lea-lc isa.sm53::lea-li isa.sm53::lea-hr isa.sm53::lea-hc
+          isa.sm53::icmp-r isa.sm53::icmp-rc isa.sm53::icmp-cr isa.sm53::icmp-i
+          isa.sm53::i2i-r isa.sm53::i2i-c isa.sm53::i2i-i
+          isa.sm53::i2f-r isa.sm53::i2f-c isa.sm53::i2f-i
+          isa.sm53::pset isa.sm53::psetp isa.sm53::cset isa.sm53::csetp
+          isa.sm53::r2p-i
+          isa.sm53::bra isa.sm53::brx isa.sm53::jmp isa.sm53::jmx
+          isa.sm53::ssy isa.sm53::sync isa.sm53::pbk isa.sm53::brk
+          isa.sm53::cal isa.sm53::jcal isa.sm53::pret isa.sm53::ret
+          isa.sm53::pcnt isa.sm53::pexit isa.sm53::cont isa.sm53::kil
+          isa.sm53::bar isa.sm53::membar isa.sm53::cctl isa.sm53::cctll isa.sm53::bpt
           isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fadd-i isa.sm53::fadd32i
           isa.sm53::fmul-r isa.sm53::fmul-c isa.sm53::fmul-i isa.sm53::fmul32i
           isa.sm53::ffma-r isa.sm53::ffma-rc isa.sm53::ffma-cr isa.sm53::ffma-i isa.sm53::ffma32i
           isa.sm53::fmnmx-r isa.sm53::fmnmx-c isa.sm53::fmnmx-i
           isa.sm53::fset-r isa.sm53::fset-c isa.sm53::fset-i
           isa.sm53::fsetp-r isa.sm53::fsetp-c isa.sm53::fsetp-i
-          isa.sm53::fcmp-r isa.sm53::fcmp-cr isa.sm53::rro-r isa.sm53::mufu
-          isa.sm53::f2f-r isa.sm53::f2f-c isa.sm53::f2i-r isa.sm53::f2i-c
-          isa.sm53::ald isa.sm53::ast isa.sm53::ipa isa.sm53::isberd
+          isa.sm53::fcmp-r isa.sm53::fcmp-rc isa.sm53::fcmp-cr isa.sm53::fcmp-i
+          isa.sm53::fchk-r isa.sm53::fchk-c isa.sm53::fchk-i
+          isa.sm53::rro-r isa.sm53::rro-c isa.sm53::rro-i isa.sm53::mufu
+          isa.sm53::f2f-r isa.sm53::f2f-c isa.sm53::f2f-i isa.sm53::f2i-r isa.sm53::f2i-c
+          isa.sm53::ldc isa.sm53::al2p isa.sm53::ald isa.sm53::ast isa.sm53::ipa isa.sm53::isberd
           isa.sm53::texs isa.sm53::tlds isa.sm53::tld4s
           isa.sm53::tex isa.sm53::tld isa.sm53::tex-b isa.sm53::tld-b
-          isa.sm53::txq-b))
+          isa.sm53::txq isa.sm53::txq-b))
 
 (in-package :mxdx12)
 

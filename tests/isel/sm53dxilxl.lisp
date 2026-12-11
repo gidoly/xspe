@@ -27,23 +27,28 @@
   :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :banks 4))
   :names (isa.sm53::exit
           isa.sm53::mov-r isa.sm53::mov-c isa.sm53::mov-i isa.sm53::mov32i
-          isa.sm53::iadd-r isa.sm53::iadd-c isa.sm53::iadd-i isa.sm53::iadd32i isa.sm53::iadd3-r
+          isa.sm53::iadd-r isa.sm53::iadd-c isa.sm53::iadd-i isa.sm53::iadd32i
+          isa.sm53::iadd3-r isa.sm53::iadd3-i
           isa.sm53::lop-r isa.sm53::lop-c isa.sm53::lop3-c isa.sm53::lop32i
           isa.sm53::sel-r isa.sm53::isetp-r isa.sm53::isetp-c isa.sm53::isetp-i
           isa.sm53::iset-r isa.sm53::iset-i isa.sm53::imnmx-r
-          isa.sm53::shl-i isa.sm53::shr-i isa.sm53::shf-li isa.sm53::shf-ri
-          isa.sm53::iscadd-r isa.sm53::iscadd32i isa.sm53::popc-r isa.sm53::flo-i
-          isa.sm53::imul-r isa.sm53::imul32i isa.sm53::imad-r isa.sm53::imad32i
-          isa.sm53::xmad-r isa.sm53::lea-lr
-          isa.sm53::icmp-r isa.sm53::i2i-r isa.sm53::pset isa.sm53::psetp isa.sm53::r2p-i
-          isa.sm53::ldc
+          isa.sm53::shl-i isa.sm53::shr-i isa.sm53::shf-li isa.sm53::shf-rr isa.sm53::shf-ri
+          isa.sm53::iscadd-r isa.sm53::iscadd-i isa.sm53::iscadd32i
+          isa.sm53::popc-r isa.sm53::popc-i isa.sm53::flo-i
+          isa.sm53::bfe-i isa.sm53::bfi-i
+          isa.sm53::imul-r isa.sm53::imul-i isa.sm53::imul32i isa.sm53::imad-r isa.sm53::imad-i isa.sm53::imad32i
+          isa.sm53::xmad-r isa.sm53::xmad-i isa.sm53::lea-lr isa.sm53::lea-hr isa.sm53::icmp-r isa.sm53::icmp-i
+          isa.sm53::i2i-r isa.sm53::pset isa.sm53::psetp isa.sm53::r2p-i
+          isa.sm53::ldc isa.sm53::al2p
           isa.sm53::bra isa.sm53::brx isa.sm53::ssy isa.sm53::sync
           isa.sm53::pbk isa.sm53::brk
           isa.sm53::cal isa.sm53::ret isa.sm53::kil
           isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fmul-r
-          isa.sm53::fsetp-r isa.sm53::fset-r isa.sm53::fcmp-r isa.sm53::fchk-r isa.sm53::rro-r
+          isa.sm53::fsetp-r isa.sm53::fset-r isa.sm53::fcmp-r isa.sm53::fcmp-i
+          isa.sm53::fchk-r isa.sm53::rro-r isa.sm53::rro-i
           isa.sm53::f2f-r isa.sm53::f2i-r isa.sm53::i2f-r isa.sm53::i2f-c
-          isa.sm53::nop isa.sm53::depbar isa.sm53::bar isa.sm53::membar))
+          isa.sm53::nop isa.sm53::depbar isa.sm53::bar isa.sm53::membar
+          isa.sm53::cctl isa.sm53::cctll isa.sm53::bpt))
 
 (define-dxil-translator sm53dxla :isa isa.sm53::sm53
   :hosts (:dxil-float-any)
@@ -224,6 +229,25 @@
                  (i2f-c :rd 6 :cbuf-bank 0 :cbuf-offset 8 :src-fmt 2 :dst-fmt 2 :rnd 0 :sel 0)
                  (iadd-r :rd 0 :ra 5 :rb 6)
                  (exit)))
+  (dx-run-case "cs-wave7" xl
+               '((mov32i :rd 1 :imm32 #x12345678)
+                 (mov32i :rd 2 :imm32 #x00000808)
+                 (iadd3-i :rd 3 :ra 1 :imm 9 :rc 2)
+                 (iscadd-i :rd 4 :ra 3 :imm 3 :shift 2)
+                 (popc-i :rd 5 :imm #x555)
+                 (imul-i :rd 10 :ra 3 :imm 5 :a-signed 0 :b-signed 0 :hi 0)
+                 (imad-i :rd 11 :ra 10 :imm 7 :rc 4 :a-signed 0 :b-signed 0 :hi 0 :mode 0)
+                 (xmad-i :rd 12 :ra 1 :imm16 #x0003 :rc 2)
+                 (lea-hr :rd 13 :ra 1 :rb 2 :rc 3 :shift 0 :pred-d 7)
+                 (icmp-i :rd 15 :ra 5 :imm 4 :rc 13 :cmp 4 :signed 0)
+                 (rro-i :rd 16 :imm #x3F800)
+                 (fcmp-i :rd 17 :ra 16 :imm #x40000 :rc 15 :cmp 4 :ftz 1)
+                 (al2p :rd 18 :ra 17 :f20w11 #x10 :pred-d 7)
+                 (cctl)
+                 (cctll)
+                 (bpt)
+                 (iadd-r :rd 0 :ra 12 :rb 18)
+                 (exit)))
   ;; Direct window UAV + barrier DXIL emission check (u0 + u1 + dx.op.barrier)
   (let* ((m (isa.dxil:make-dxil-module)))
     (isa.dxil:dxil-init-stage m isa.dxil:+dxil-stage-cs+)
@@ -348,6 +372,40 @@
         (when (= len 0) (error "vs-vertid: failed why=~D" (sm53dio-why xio)))
         (dx-check-container "vs-vertid" (sm53dio-words xio) len)
         (format t "vs-vertid: ok (~D bytes)~%" len)))
+
+    ;; VS SV_VertexID (0x2FC) + SV_InstanceID (0x2F8) + SV_Position (0x70) + PSIZE (0x6C)
+    (shade-iface-reset f (gfx-code shade-stage vertex))
+    (setf (sm53dio-stage xio) (sif-stage f) (sm53dio-parts xio) 1)
+    (shade-iface-input f 0 (gfx-code shade-slot vertex-id) 0 0)
+    (shade-iface-input f 1 (gfx-code shade-slot instance-id) 0 0)
+    (shade-iface-output f 0 (gfx-code shade-slot position) 0)
+    (shade-iface-output f 1 (gfx-code shade-slot point-size) 0)
+    (dotimes (i 256) (setf (aref (sm53dio-in-map xio) i) 0 (aref (sm53dio-in-scale xio) i) 0))
+    (dotimes (i 128) (setf (aref (sm53dio-out-word xio) i) 0 (aref (sm53dio-out-reg xio) i) 0))
+    (setf (aref (sm53dio-in-map xio) #xBF) 1
+          (aref (sm53dio-in-map xio) #xBE) (+ 1 4)
+          (aref (sm53dio-out-word xio) 4) (+ 1 27))
+    (dotimes (c 4) (setf (aref (sm53dio-out-word xio) c) (+ 1 28 c)))
+    (let* ((words (dx-prog '((ald :rd 0 :ra 255 :offset #x2FC :size 0 :rc 255)
+                             (ald :rd 1 :ra 255 :offset #x2F8 :size 0 :rc 255)
+                             (i2f-r :rd 2 :rb 0 :src-fmt 2 :dst-fmt 2 :rnd 0 :sel 0)
+                             (i2f-r :rd 3 :rb 1 :src-fmt 2 :dst-fmt 2 :rnd 0 :sel 0)
+                             (fadd-r :rd 4 :ra 2 :rb 3)
+                             (mov32i :rd 5 :imm32 0)
+                             (mov32i :rd 6 :imm32 #x3F800000)
+                             (mov32i :rd 7 :imm32 #x40800000)
+                             (ast :rd 4 :ra 255 :offset #x70 :size 0 :rc 255)
+                             (ast :rd 5 :ra 255 :offset #x74 :size 0 :rc 255)
+                             (ast :rd 5 :ra 255 :offset #x78 :size 0 :rc 255)
+                             (ast :rd 6 :ra 255 :offset #x7C :size 0 :rc 255)
+                             (ast :rd 7 :ra 255 :offset #x6C :size 0 :rc 255)
+                             (exit))))
+           (n (length words)))
+      (dotimes (i n) (setf (aref (sm53dio-code xio) i) (aref words i)))
+      (let ((len (sm53dio-translate xio n 0 0)))
+        (when (= len 0) (error "vs-instanceid: failed why=~D" (sm53dio-why xio)))
+        (dx-check-container "vs-instanceid" (sm53dio-words xio) len)
+        (format t "vs-instanceid: ok (~D bytes)~%" len)))
 
     ;; PS noperspective varying + SV_IsFrontFace + SV_Depth + SV_Target0
     (shade-iface-reset f (gfx-code shade-stage fragment))

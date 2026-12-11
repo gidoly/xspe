@@ -215,6 +215,10 @@
                           (setf (aref (,(s "SIG-IN-I32") x) slot) 1
                                 (aref (,(s "SIG-IN") x) slot)
                                 (isa.dxil:dxil-add-sig-in m isa.dxil:+dxil-sem-sv-vertexid+ 0 6 0 in-reg #x01 1)))
+                         ((= k (gfx-code shade-slot instance-id))
+                          (setf (aref (,(s "SIG-IN-I32") x) slot) 1
+                                (aref (,(s "SIG-IN") x) slot)
+                                (isa.dxil:dxil-add-sig-in m isa.dxil:+dxil-sem-sv-instanceid+ 0 8 0 in-reg #x01 1)))
                          ((= k (gfx-code shade-slot front-facing))
                           (setf (aref (,(s "SIG-IN-I32") x) slot) 1
                                 (aref (,(s "SIG-IN") x) slot)
@@ -244,6 +248,10 @@
                          ((= k (gfx-code shade-slot clip-distance))
                           (setf (aref (,(s "SIG-OUT") x) slot)
                                 (isa.dxil:dxil-add-sig-out m isa.dxil:+dxil-sem-sv-clipdistance+ idx 2 2 out-reg #x01 1))
+                          (setq out-reg (+ out-reg 1) out-scalars (+ out-scalars 4)))
+                         ((= k (gfx-code shade-slot point-size))
+                          (setf (aref (,(s "SIG-OUT") x) slot)
+                                (isa.dxil:dxil-add-sig-out m isa.dxil:+dxil-sem-psize+ 0 0 2 out-reg #x01 1))
                           (setq out-reg (+ out-reg 1) out-scalars (+ out-scalars 4)))
                          ((= k (gfx-code shade-slot depth))
                           (setf (aref (,(s "SIG-OUT") x) slot)
@@ -1025,7 +1033,8 @@
                        (declare (type u32 sig) (type u8 kind))
                        (unless (= sig #xFFFFFFFF)
                          (let ((k-lim (if (or (= kind (gfx-code shade-slot depth))
-                                              (= kind (gfx-code shade-slot clip-distance)))
+                                              (= kind (gfx-code shade-slot clip-distance))
+                                              (= kind (gfx-code shade-slot point-size)))
                                           1 4)))
                            (declare (type u32 k-lim))
                            (dotimes (k k-lim)
