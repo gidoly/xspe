@@ -8,21 +8,23 @@
 (in-package :isa.sm53)
 
 (defun mx-wrote (gva bytes)
-  "guest GPU memory write notification (texture cache invalidation)"
+  "guest GPU memory write notification (texture and render-target cache invalidation)"
   (declare (type (unsigned-byte 64) gva bytes))
   (present::texcache-wrote gva bytes)
+  (mxdx12:mx-dx12-wrote gva bytes)
   nil)
 
 (defun mx-before-read (gva bytes)
-  "hook before GPU reads guest memory at [GVA, GVA + BYTES)"
-  (declare (type (unsigned-byte 64) gva bytes) (ignorable gva bytes))
+  "hook before GPU or CPU reads guest memory at [GVA, GVA + BYTES)"
+  (declare (type (unsigned-byte 64) gva bytes))
+  (mxdx12:mx-dx12-before-read gva bytes)
   nil)
 
 (defun mx-flush-targets ()
-  "flush pending DX12 presenter work"
+  "write back dirty render targets and flush pending DX12 presenter work"
   (let ((p present:*present*))
     (when (and p (/= (present:pr-open p) 0))
-      (present:present-flush p)))
+      (mxdx12:mx-dx12-flush-targets p)))
   nil)
 
 (defun mx-event (ch kind)

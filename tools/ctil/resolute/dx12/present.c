@@ -118,6 +118,7 @@ static struct {
 	uint32_t wb_h;
 	uint32_t wb_texel_bytes;
 	uint32_t wb_pitch;
+	uint32_t wb_fp_off;
 	uint64_t wb_total_bytes;
 	/* Offscreen frame readback buffer + host copy */
 	ID3D12Resource *read_buf;
@@ -224,6 +225,7 @@ static void format_block_info(DXGI_FORMAT fmt, uint32_t *bw, uint32_t *bh, uint3
 	case DXGI_FORMAT_B5G5R5A1_UNORM:
 	case DXGI_FORMAT_B4G4R4A4_UNORM:
 	case 191u: /* DXGI_FORMAT_A4B4G4R4_UNORM */
+	case DXGI_FORMAT_R16_TYPELESS:
 		*bw = 1u;
 		*bh = 1u;
 		*bbytes = 2u;
@@ -312,10 +314,11 @@ static void finish_pending_wb(void)
 	empty_wr.Begin = 0;
 	empty_wr.End = 0;
 	if (SUCCEEDED(ID3D12Resource_Map(P.wb_staging, 0, &rr, &mapped)) && mapped) {
-		const uint8_t *src = (const uint8_t *)mapped;
+		const uint8_t *src = (const uint8_t *)mapped + P.wb_fp_off;
 		uint8_t *dst = P.wb_ptr + P.wb_off;
+		uint32_t copy_bytes = row_bytes <= P.wb_pitch ? row_bytes : P.wb_pitch;
 		for (y = 0; y < P.wb_h; y++)
-			memcpy(dst + (size_t)y * row_bytes, src + (size_t)y * P.wb_pitch, row_bytes);
+			memcpy(dst + (size_t)y * row_bytes, src + (size_t)y * P.wb_pitch, copy_bytes);
 		ID3D12Resource_Unmap(P.wb_staging, 0, &empty_wr);
 	}
 	P.wb_pending = 0;
@@ -941,6 +944,20 @@ uint32_t CTIL_N(host_dx12p_image)(uint32_t width, uint32_t height, uint32_t form
 	return CTIL_N(host_dx12p_image_clear)(width, height, format, NULL);
 }
 
+static int is_stencil_srv_format(DXGI_FORMAT fmt)
+{
+	return fmt == DXGI_FORMAT_X24_TYPELESS_G8_UINT || fmt == DXGI_FORMAT_X32_TYPELESS_G8X24_UINT;
+}
+
+static uint32_t depth_copy_bytes(DXGI_FORMAT fmt, uint32_t aspect)
+{
+	if (aspect)
+		return 1u;
+	if (fmt == DXGI_FORMAT_D16_UNORM)
+		return 2u;
+	return 4u;
+}
+
 uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t depth, uint32_t layers, uint32_t levels,
 	uint32_t format, uint32_t flags)
 {
@@ -948,7 +965,9 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 	D3D12_RESOURCE_DESC rd;
 	D3D12_SHADER_RESOURCE_VIEW_DESC srv;
 	DXGI_FORMAT fmt = (DXGI_FORMAT)format;
-	DXGI_FORMAT res_fmt = srv_format_for_depth(fmt);
+	int is_depth = is_depth_format(fmt);
+	DXGI_FORMAT res_fmt = is_depth ? depth_typeless_format(fmt) : fmt;
+	DXGI_FORMAT srv_fmt = srv_format_for_depth(fmt);
 	ID3D12Resource *res = NULL;
 	struct dx12p_target *t;
 	uint32_t idx;
@@ -957,6 +976,8 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 	HRESULT hr;
 
 	if (!P.open || !P.dev || width == 0 || height == 0 || res_fmt == DXGI_FORMAT_UNKNOWN)
+		return 0;
+	if (is_depth && is_3d)
 		return 0;
 	idx = alloc_image_slot();
 	if (idx >= DX12P_MAX_IMAGES)
@@ -976,7 +997,9 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 	rd.SampleDesc.Count = 1;
 	rd.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 	rd.Flags = D3D12_RESOURCE_FLAG_NONE;
-	if (flags & 1u)
+	if (is_depth)
+		rd.Flags |= D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+	else if (flags & 1u)
 		rd.Flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
 	hr = ID3D12Device_CreateCommittedResource(P.dev, &hp, D3D12_HEAP_FLAG_NONE, &rd,
@@ -994,13 +1017,13 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 	t->d = is_3d ? (depth ? depth : 1u) : 1u;
 	t->layers = is_3d ? 1u : (layers ? layers : 1u);
 	t->levels = levels ? levels : 1u;
-	t->fmt = res_fmt;
+	t->fmt = fmt;
 	t->state = D3D12_RESOURCE_STATE_COPY_DEST;
-	t->is_depth = 0;
+	t->is_depth = is_depth;
 	t->flags = flags | 8u;
 
 	memset(&srv, 0, sizeof srv);
-	srv.Format = res_fmt;
+	srv.Format = srv_fmt;
 	srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 	if (is_3d) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
@@ -1020,8 +1043,17 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 	ID3D12Device_CreateShaderResourceView(P.dev, res, &srv, heap_cpu_at(P.srv_cpu_heap, P.srv_inc, idx));
 	t->has_srv = 1;
 	if (flags & 1u) {
-		ID3D12Device_CreateRenderTargetView(P.dev, res, NULL, heap_cpu_at(P.rtv_heap, P.rtv_inc, idx));
-		t->has_rtv = 1;
+		if (is_depth) {
+			D3D12_DEPTH_STENCIL_VIEW_DESC dsv;
+			memset(&dsv, 0, sizeof dsv);
+			dsv.Format = fmt;
+			dsv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+			ID3D12Device_CreateDepthStencilView(P.dev, res, &dsv, heap_cpu_at(P.dsv_heap, P.dsv_inc, idx));
+			t->has_dsv = 1;
+		} else {
+			ID3D12Device_CreateRenderTargetView(P.dev, res, NULL, heap_cpu_at(P.rtv_heap, P.rtv_inc, idx));
+			t->has_rtv = 1;
+		}
 	}
 	CTIL_N(dx12_poll_debug_messages)("host_dx12p_texture_srv");
 	return idx + 1u;
@@ -1118,26 +1150,57 @@ void CTIL_N(host_dx12p_image_use)(uint32_t image, uint32_t use)
 	transition_target(t, want);
 }
 
-void CTIL_N(host_dx12p_texture_copy)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width, uint32_t height,
-	uint32_t depth, uint32_t offset)
+uint32_t CTIL_N(host_dx12p_tex_stage_used)(void)
+{
+	return P.tex_stage_used;
+}
+
+void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_t layer, uint32_t x, uint32_t y,
+	uint32_t z, uint32_t width, uint32_t height, uint32_t depth, uint32_t offset, uint32_t aspect)
 {
 	struct dx12p_target *t;
 	D3D12_TEXTURE_COPY_LOCATION dst, src;
+	D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
+	DXGI_FORMAT copy_fmt;
 	uint32_t bw, bh, bbytes, row_blocks, row_count, d, src_row_bytes, dst_row_pitch, total_bytes, staged_off;
-	uint32_t z, y;
+	uint32_t zi, yi, plane_stride, fp_w, fp_h;
 	const uint8_t *src_base;
 
 	if (!P.open || !P.upload_ptr || !P.tex_stage_ptr || image == 0 || image > P.nimg ||
 	    !P.img[image - 1u].res || width == 0 || height == 0)
 		return;
 	t = &P.img[image - 1u];
-	format_block_info(t->fmt, &bw, &bh, &bbytes);
 	d = depth ? depth : 1u;
-	row_blocks = (width + bw - 1u) / bw;
-	row_count = (height + bh - 1u) / bh;
-	src_row_bytes = row_blocks * bbytes;
-	dst_row_pitch = (src_row_bytes + 255u) & ~255u;
-	total_bytes = dst_row_pitch * row_count * d;
+	if (t->is_depth) {
+		D3D12_RESOURCE_DESC box_rd = ID3D12Resource_GetDesc(t->res);
+		UINT num_rows = 0;
+		UINT64 rb64 = 0, tb64 = 0;
+		box_rd.Width = width;
+		box_rd.Height = height;
+		box_rd.DepthOrArraySize = 1;
+		box_rd.MipLevels = 1;
+		ID3D12Device_GetCopyableFootprints(P.dev, &box_rd, aspect ? 1u : 0u, 1, 0, &fp, &num_rows, &rb64,
+						   &tb64);
+		copy_fmt = fp.Footprint.Format;
+		fp_w = fp.Footprint.Width;
+		fp_h = fp.Footprint.Height;
+		row_count = (uint32_t)num_rows;
+		src_row_bytes = width * depth_copy_bytes(t->fmt, aspect);
+		dst_row_pitch = fp.Footprint.RowPitch;
+		total_bytes = dst_row_pitch * row_count * d;
+	} else {
+		if (aspect)
+			return;
+		copy_fmt = t->fmt;
+		format_block_info(t->fmt, &bw, &bh, &bbytes);
+		row_blocks = (width + bw - 1u) / bw;
+		row_count = (height + bh - 1u) / bh;
+		src_row_bytes = row_blocks * bbytes;
+		dst_row_pitch = (src_row_bytes + 255u) & ~255u;
+		total_bytes = dst_row_pitch * row_count * d;
+		fp_w = (bw > 1u) ? (row_blocks * bw) : width;
+		fp_h = (bh > 1u) ? (row_count * bh) : height;
+	}
 	if ((uint64_t)offset + (uint64_t)src_row_bytes * row_count * d > P.upload_size)
 		return;
 	if (!P.recording)
@@ -1149,32 +1212,83 @@ void CTIL_N(host_dx12p_texture_copy)(uint32_t image, uint32_t level, uint32_t la
 		return;
 	}
 	src_base = P.upload_ptr + offset;
-	for (z = 0; z < d; z++) {
-		for (y = 0; y < row_count; y++) {
-			const uint8_t *srow = src_base + ((size_t)z * row_count + y) * src_row_bytes;
-			uint8_t *drow = P.tex_stage_ptr + staged_off + ((size_t)z * row_count + y) * dst_row_pitch;
+	for (zi = 0; zi < d; zi++) {
+		for (yi = 0; yi < row_count; yi++) {
+			const uint8_t *srow = src_base + ((size_t)zi * row_count + yi) * src_row_bytes;
+			uint8_t *drow = P.tex_stage_ptr + staged_off + ((size_t)zi * row_count + yi) * dst_row_pitch;
 			memcpy(drow, srow, src_row_bytes);
 		}
 	}
 	P.tex_stage_used = staged_off + total_bytes;
 
 	CTIL_N(host_dx12p_image_use)(image, 3);
+	plane_stride = t->levels * ((t->flags & 2u) || t->d > 1u ? 1u : t->layers);
 	memset(&dst, 0, sizeof dst);
 	dst.pResource = t->res;
 	dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-	dst.SubresourceIndex = level + layer * t->levels;
+	dst.SubresourceIndex = (aspect ? 1u : 0u) * plane_stride + level + layer * t->levels;
 
 	memset(&src, 0, sizeof src);
 	src.pResource = P.tex_stage_buf;
 	src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
 	src.PlacedFootprint.Offset = staged_off;
-	src.PlacedFootprint.Footprint.Format = t->fmt;
-	src.PlacedFootprint.Footprint.Width = (bw > 1u) ? (row_blocks * bw) : width;
-	src.PlacedFootprint.Footprint.Height = (bh > 1u) ? (row_count * bh) : height;
+	src.PlacedFootprint.Footprint.Format = copy_fmt;
+	src.PlacedFootprint.Footprint.Width = fp_w;
+	src.PlacedFootprint.Footprint.Height = fp_h;
 	src.PlacedFootprint.Footprint.Depth = d;
 	src.PlacedFootprint.Footprint.RowPitch = dst_row_pitch;
 
-	ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dst, 0, 0, 0, &src, NULL);
+	ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dst, x, y, z, &src, NULL);
+}
+
+void CTIL_N(host_dx12p_texture_copy)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width, uint32_t height,
+	uint32_t depth, uint32_t offset)
+{
+	CTIL_N(host_dx12p_texture_copy_box)(image, level, layer, 0, 0, 0, width, height, depth, offset, 0);
+}
+
+void CTIL_N(host_dx12p_copy_image_rect)(uint32_t dst_image, uint32_t src_image, uint32_t sx, uint32_t sy,
+	uint32_t width, uint32_t height)
+{
+	struct dx12p_target *dst, *src;
+	D3D12_TEXTURE_COPY_LOCATION dloc, sloc;
+	D3D12_BOX box;
+	D3D12_RESOURCE_STATES prev_dst, prev_src;
+	if (!P.open || dst_image == 0 || dst_image > P.nimg || src_image == 0 || src_image > P.nimg || width == 0 ||
+	    height == 0)
+		return;
+	dst = &P.img[dst_image - 1u];
+	src = &P.img[src_image - 1u];
+	if (!dst->res || !src->res)
+		return;
+	if (!P.recording)
+		CTIL_N(host_dx12p_frame_begin)();
+	prev_dst = dst->state;
+	prev_src = src->state;
+	transition_target(dst, D3D12_RESOURCE_STATE_COPY_DEST);
+	transition_target(src, D3D12_RESOURCE_STATE_COPY_SOURCE);
+	memset(&dloc, 0, sizeof dloc);
+	dloc.pResource = dst->res;
+	dloc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	memset(&sloc, 0, sizeof sloc);
+	sloc.pResource = src->res;
+	sloc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	box.left = sx;
+	box.top = sy;
+	box.front = 0;
+	box.right = sx + width;
+	box.bottom = sy + height;
+	box.back = 1;
+	ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dloc, 0, 0, 0, &sloc, &box);
+	if (dst->is_depth && src->is_depth &&
+	    (dst->fmt == DXGI_FORMAT_D24_UNORM_S8_UINT || dst->fmt == DXGI_FORMAT_D32_FLOAT_S8X24_UINT) &&
+	    dst->fmt == src->fmt) {
+		dloc.SubresourceIndex = 1;
+		sloc.SubresourceIndex = 1;
+		ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dloc, 0, 0, 0, &sloc, &box);
+	}
+	transition_target(dst, prev_dst);
+	transition_target(src, prev_src);
 }
 
 uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t view_type, uint32_t mapping,
@@ -1184,6 +1298,7 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 	D3D12_SHADER_RESOURCE_VIEW_DESC srv;
 	uint32_t s;
 	DXGI_FORMAT fmt;
+	int is_stencil;
 	if (!P.open || !P.dev || !P.srv_cpu_heap || image == 0 || image > P.nimg || !P.img[image - 1u].res)
 		return 0;
 	for (s = 0; s < DX12P_MAX_SRV_VIEWS; s++) {
@@ -1193,7 +1308,10 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 	if (s >= DX12P_MAX_SRV_VIEWS)
 		return 0;
 	t = &P.img[image - 1u];
-	fmt = format ? srv_format_for_depth((DXGI_FORMAT)format) : srv_format_for_depth(t->fmt);
+	fmt = format ? (is_stencil_srv_format((DXGI_FORMAT)format) ? (DXGI_FORMAT)format
+								   : srv_format_for_depth((DXGI_FORMAT)format))
+		     : srv_format_for_depth(t->fmt);
+	is_stencil = is_stencil_srv_format(fmt);
 	memset(&srv, 0, sizeof srv);
 	srv.Format = fmt;
 	srv.Shader4ComponentMapping = mapping ? mapping : D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
@@ -1203,9 +1321,18 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 	} else if (view_type == 2u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
 		srv.TextureCube.MipLevels = levels ? levels : t->levels;
+	} else if (view_type == 3u) {
+		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE1D;
+		srv.Texture1D.MipLevels = levels ? levels : t->levels;
+	} else if (view_type == 4u) {
+		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+		srv.Texture2DArray.MipLevels = levels ? levels : t->levels;
+		srv.Texture2DArray.ArraySize = t->layers;
+		srv.Texture2DArray.PlaneSlice = is_stencil ? 1u : 0u;
 	} else {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
 		srv.Texture2D.MipLevels = levels ? levels : t->levels;
+		srv.Texture2D.PlaneSlice = is_stencil ? 1u : 0u;
 	}
 	ID3D12Device_CreateShaderResourceView(
 		P.dev, t->res, &srv, heap_cpu_at(P.srv_cpu_heap, P.srv_inc, DX12P_MAX_IMAGES + s));
@@ -1629,13 +1756,14 @@ void CTIL_N(host_dx12p_flush)(void)
 	P.slot = (s + 1u) % DX12P_IN_FLIGHT;
 }
 
-int32_t CTIL_N(host_dx12p_read_image)(uint32_t image, uint32_t width, uint32_t height, uint32_t offset,
-	uint32_t texel_bytes)
+int32_t CTIL_N(host_dx12p_read_image_rect)(uint32_t image, uint32_t x, uint32_t y, uint32_t width, uint32_t height,
+	uint32_t offset, uint32_t texel_bytes, uint32_t plane)
 {
 	struct dx12p_target *t;
-	D3D12_RESOURCE_DESC rd;
+	D3D12_RESOURCE_DESC rd, tile_rd;
 	D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
 	D3D12_TEXTURE_COPY_LOCATION dst_loc, src_loc;
+	D3D12_BOX box;
 	D3D12_RESOURCE_STATES prev;
 	UINT num_rows = 0;
 	UINT64 row_bytes = 0, total_bytes = 0;
@@ -1646,7 +1774,15 @@ int32_t CTIL_N(host_dx12p_read_image)(uint32_t image, uint32_t width, uint32_t h
 		return -1;
 	t = &P.img[image - 1u];
 	rd = ID3D12Resource_GetDesc(t->res);
-	ID3D12Device_GetCopyableFootprints(P.dev, &rd, 0, 1, 0, &fp, &num_rows, &row_bytes, &total_bytes);
+	tile_rd = rd;
+	tile_rd.Width = width;
+	tile_rd.Height = height;
+	tile_rd.DepthOrArraySize = 1;
+	tile_rd.MipLevels = 1;
+	ID3D12Device_GetCopyableFootprints(P.dev, &tile_rd, plane ? 1u : 0u, 1, 0, &fp, &num_rows, &row_bytes,
+					   &total_bytes);
+	if (total_bytes == 0)
+		return -1;
 	if (ensure_wb_staging(total_bytes) != 0)
 		return -1;
 
@@ -1658,11 +1794,18 @@ int32_t CTIL_N(host_dx12p_read_image)(uint32_t image, uint32_t width, uint32_t h
 	dst_loc.pResource = P.wb_staging;
 	dst_loc.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
 	dst_loc.PlacedFootprint = fp;
+	dst_loc.PlacedFootprint.Offset = 0;
 	memset(&src_loc, 0, sizeof src_loc);
 	src_loc.pResource = t->res;
 	src_loc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-	src_loc.SubresourceIndex = 0;
-	ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dst_loc, 0, 0, 0, &src_loc, NULL);
+	src_loc.SubresourceIndex = plane ? 1u : 0u;
+	box.left = x;
+	box.top = y;
+	box.front = 0;
+	box.right = x + width;
+	box.bottom = y + height;
+	box.back = 1;
+	ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dst_loc, 0, 0, 0, &src_loc, &box);
 	transition_target(t, prev);
 
 	P.wb_pending = 1;
@@ -1671,8 +1814,15 @@ int32_t CTIL_N(host_dx12p_read_image)(uint32_t image, uint32_t width, uint32_t h
 	P.wb_h = height;
 	P.wb_texel_bytes = texel_bytes;
 	P.wb_pitch = fp.Footprint.RowPitch;
+	P.wb_fp_off = 0;
 	P.wb_total_bytes = total_bytes;
 	return 0;
+}
+
+int32_t CTIL_N(host_dx12p_read_image)(uint32_t image, uint32_t width, uint32_t height, uint32_t offset,
+	uint32_t texel_bytes)
+{
+	return CTIL_N(host_dx12p_read_image_rect)(image, 0, 0, width, height, offset, texel_bytes, 0);
 }
 
 uint32_t CTIL_N(host_dx12p_pixel)(uint32_t x, uint32_t y)

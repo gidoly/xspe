@@ -169,7 +169,7 @@ static HMODULE dx12_load_dxil_dll(void)
 	HMODULE dll;
 	WIN32_FIND_DATAA fd;
 	HANDLE fh;
-	char best[MAX_PATH];
+	char best[512];
 	best[0] = '\0';
 	if (env && env[0]) {
 		dll = LoadLibraryA(env);
@@ -181,11 +181,12 @@ static HMODULE dx12_load_dxil_dll(void)
 		do {
 			if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] >= '0' &&
 			    fd.cFileName[0] <= '9') {
-				char cand[MAX_PATH];
-				snprintf(cand, sizeof cand,
-					 "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\%s\\x64\\dxil.dll",
-					 fd.cFileName);
-				if (GetFileAttributesA(cand) != INVALID_FILE_ATTRIBUTES) {
+				char cand[512];
+				int n = snprintf(cand, sizeof cand,
+						 "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\%s\\x64\\dxil.dll",
+						 fd.cFileName);
+				if (n > 0 && (size_t)n < sizeof cand &&
+				    GetFileAttributesA(cand) != INVALID_FILE_ATTRIBUTES) {
 					if (!best[0] || strcmp(cand, best) > 0)
 						snprintf(best, sizeof best, "%s", cand);
 				}

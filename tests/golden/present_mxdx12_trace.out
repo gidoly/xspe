@@ -1,3 +1,3 @@
 maxwell dx12: a draw was refused (reason 2)
-PASS: present_mxdx12_trace drawn=5 unshaded=1 clears=1 tex=2 draws=5
+PASS: present_mxdx12_trace drawn=7 unshaded=1 clears=1 tex=3 draws=7
 [exit 0]

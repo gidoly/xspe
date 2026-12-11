@@ -528,6 +528,11 @@ void CTIL_N(host_dx12p_image_free)(uint32_t image);
 void CTIL_N(host_dx12p_image_use)(uint32_t image, uint32_t use);
 void CTIL_N(host_dx12p_texture_copy)(uint32_t image, uint32_t level, uint32_t layer, uint32_t width, uint32_t height,
 	uint32_t depth, uint32_t offset);
+void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_t layer, uint32_t x, uint32_t y,
+	uint32_t z, uint32_t width, uint32_t height, uint32_t depth, uint32_t offset, uint32_t aspect);
+void CTIL_N(host_dx12p_copy_image_rect)(uint32_t dst_image, uint32_t src_image, uint32_t sx, uint32_t sy,
+	uint32_t width, uint32_t height);
+uint32_t CTIL_N(host_dx12p_tex_stage_used)(void);
 uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t view_type, uint32_t mapping,
 	uint32_t levels);
 void CTIL_N(host_dx12p_srv_free)(uint32_t srv_id);
@@ -556,6 +561,8 @@ void CTIL_N(host_dx12p_wait)(void);
 void CTIL_N(host_dx12p_flush)(void);
 int32_t CTIL_N(host_dx12p_read_image)(uint32_t image, uint32_t width, uint32_t height, uint32_t offset,
 	uint32_t texel_bytes);
+int32_t CTIL_N(host_dx12p_read_image_rect)(uint32_t image, uint32_t x, uint32_t y, uint32_t width, uint32_t height,
+	uint32_t offset, uint32_t texel_bytes, uint32_t plane);
 uint32_t CTIL_N(host_dx12p_pixel)(uint32_t x, uint32_t y);
 int32_t CTIL_N(host_dx12p_dump)(const char *path);
 uint32_t CTIL_N(host_dx12p_format_features)(uint32_t format);
