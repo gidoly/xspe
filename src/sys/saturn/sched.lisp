@@ -28,7 +28,7 @@
 
 ;; Dual SH-2 processors
 (declaim (type sh *msh2* *ssh2*)
-         (type u8 *active-sh2* *ssh2-on* *saturn-stop*)
+         (type u8 *active-sh2* *ssh2-on* *saturn-stop* *frame-done*)
          (type u32 *scanline* *cpi*)
          (type u64 *insns* *frames* *frame-limit* *insn-limit*))
 (defvar *msh2* (make-sh))
@@ -42,6 +42,7 @@
 (defparameter *frame-limit* 0)
 (defparameter *insn-limit* 0)
 (defparameter *saturn-stop* 0)          ; 0: running, 1: limit, 2: fault
+(defparameter *frame-done* 0)
 
 (defun saturn-clock-usec ()
   (floor (* *now* 1000000) +cpu-hz+))

@@ -110,6 +110,7 @@
   (declare (type u64 until) (ignorable until))
   (let ((cpu *cpu*))
     (declare (type cdc48 cpu))
+    (setq *insn-limit* *opt-insns*)
     (c1604-run +slice+)
     (setq *slices* (+ *slices* 1))
     (cond

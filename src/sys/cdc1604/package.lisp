@@ -5,7 +5,7 @@
   (:use :cl :core :lib :isa.cdc48)
   (:export
     ;; CPU, storage and run state (io.lisp, loop.lisp)
-    #:*cpu* #:*insns* #:*slices* #:*loaded* #:*c1604-stop*
+    #:*cpu* #:*insns* #:*slices* #:*loaded* #:*insn-limit* #:*slice-limit* #:*c1604-stop*
     #:c1604-word #:c1604-set-word #:c1604-power-on #:c1604-step #:c1604-run
     ;; equipment, channels and console/paper-tape buffers (io.lisp)
     #:*selected-equip* #:*tty-host-echo* #:*tty-out* #:*tty-out-len*

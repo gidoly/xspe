@@ -8,7 +8,7 @@
     #:*msh2* #:*ssh2* #:*active-sh2* #:*ssh2-on*
     #:*now* #:*insns* #:*frames* #:*scanline* #:*frame-limit* #:*insn-limit* #:*saturn-stop*
     #:+cpu-hz+ #:+line-cycles+ #:+lines-per-frame+
-    #:saturn-clock-usec #:saturn-reset #:saturn-run
+    #:saturn-clock-usec #:saturn-reset #:saturn-step #:saturn-run-frame #:saturn-run
     ;; memory backing addresses (sched.lisp, bus.lisp)
     #:+bios-base+ #:+wraml-base+ #:+wramh-base+ #:+vdp1-vram+ #:+vdp1-fb+
     #:+vdp2-vram+ #:+vdp2-cram+ #:+scsp-ram+ #:+bup-ram+ #:+screen+
