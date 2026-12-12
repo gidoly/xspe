@@ -235,6 +235,10 @@
   :dwarf ("X0" "X1" "X2" "X3" "X4" "X5" "X6" "X7" "X8" "X9" "X10" "X11" "X12" "X13" "X14" "X15" "X16" "X17"
           "X18" "X19" "X20" "X21" "X22" "X23" "X24" "X25" "X26" "X27" "X28" "X29" "X30" "X31"))
 
+(defabi-isa sh
+  :gprs ("R0" "R1" "R2" "R3" "R4" "R5" "R6" "R7" "R8" "R9" "R10" "R11" "R12" "R13" "R14" "R15")
+  :dwarf ("R0" "R1" "R2" "R3" "R4" "R5" "R6" "R7" "R8" "R9" "R10" "R11" "R12" "R13" "R14" "R15"))
+
 ;;; ---- the ABIs ----------------------------------------------------------------------------------
 
 ;; no convention: the machine's programs give no facts (header)
@@ -312,7 +316,7 @@
   :sp "ESP" :grows :down :align 16 :red-zone 0
   :fp "EBP" :fp-optional t :link :stack
   :args (:int ())
-  :results (:int ("EAX" "EDX"))
+  :results (:int ("EAX" "EDX") :float ("ST0"))
   :callee-saved ("EBX" "EBP" "ESI" "EDI")
 ;; Itanium with 4-byte pointers ([ITANIUMCXX]; __offset_flags is a long: 4 bytes)
   :object-model
@@ -330,6 +334,35 @@
    :names ("1" "2" "3" "4" "5" "6" "7" "8" "9" "N" "S" "Z")
    :untyped-vtables t
    :symbols (:vtable "_ZTV" :typeinfo "_ZTI" :name "_ZTS")))
+
+;; 32-bit PowerPC EABI / SVR4: GameCube (Gekko), Wii (Broadway), Wii U (Espresso). R1 is SP (8-byte
+;; aligned under EABI, 16 under SVR4), LR is the link register, R2/R13 are the small-data bases
+;; (_SDA2_BASE_ / _SDA_BASE_), R3-R10 integer args, F1-F8 float args, R3/R3:R4 integer result, F1 float result.
+(defabi ppc32-eabi :isa ppc :ref "[PPC32PEM] *(unverified: from memory)*"
+  :word-bits 32
+  :sp "R1" :grows :down :align 8 :red-zone 0
+  :fp "R31" :fp-optional t :link :lr
+  :args (:int ("R3" "R4" "R5" "R6" "R7" "R8" "R9" "R10")
+         :float ("F1" "F2" "F3" "F4" "F5" "F6" "F7" "F8"))
+  :results (:int ("R3" "R4") :float ("F1"))
+  :callee-saved ("R14" "R15" "R16" "R17" "R18" "R19" "R20" "R21" "R22" "R23" "R24" "R25" "R26" "R27" "R28"
+                 "R29" "R30" "R31")
+  :reserved ((:sda2 "R2") (:sda "R13"))
+  :object-model nil)
+
+;; SuperH ELF (GCC / Renesas): Saturn (SH-2), Dreamcast (SH-4). R15 is SP, R14 optional FP, PR the link
+;; register, R4-R7 integer args, FR4-FR11 single-precision float args (even pairs DR4/DR6/DR8/DR10 for
+;; doubles), R0/R0:R1 integer result, FR0/FR0:FR1 float result.
+(defabi sh-elf :isa sh :ref "[SH4SM] *(unverified: from memory)*"
+  :word-bits 32
+  :float-bits 32
+  :sp "R15" :grows :down :align 4 :red-zone 0
+  :fp "R14" :fp-optional t :link :pr
+  :args (:int ("R4" "R5" "R6" "R7")
+         :float ("FR4" "FR5" "FR6" "FR7" "FR8" "FR9" "FR10" "FR11"))
+  :results (:int ("R0" "R1") :float ("FR0" "FR1"))
+  :callee-saved ("R8" "R9" "R10" "R11" "R12" "R13" "R14")
+  :object-model nil)
 
 ;; AAPCS64: the Switch (horizon) guest and the A64 host. X29 is the frame record's, X30 the link (both the
 ;; frame's, kept by its record, not by a callee as a value); X16/X17 a veneer's; X18 the platform's
@@ -469,3 +502,32 @@
   :results (:int ("X10" "X11") :float ("F10" "F11"))
   :callee-saved ("X8" "X9" "X18" "X19" "X20" "X21" "X22" "X23" "X24" "X25" "X26" "X27")
   :reserved ((:zero "X0") (:gp "X3") (:tls "X4")))
+
+;; 32-bit PowerPC EABI / SVR4: GameCube (Gekko), Wii (Broadway), Wii U (Espresso). R1 is SP (8-byte
+;; aligned under EABI, 16 under SVR4), LR is the link register, R2/R13 are the small-data bases
+;; (_SDA2_BASE_ / _SDA_BASE_), R3-R10 integer args, F1-F8 float args, R3/R3:R4 integer result, F1 float result.
+(defabi ppc32-eabi :isa ppc :ref "[PPC32PEM] *(unverified: from memory)*"
+  :word-bits 32
+  :sp "R1" :grows :down :align 8 :red-zone 0
+  :fp "R31" :fp-optional t :link :lr
+  :args (:int ("R3" "R4" "R5" "R6" "R7" "R8" "R9" "R10")
+         :float ("F1" "F2" "F3" "F4" "F5" "F6" "F7" "F8"))
+  :results (:int ("R3" "R4") :float ("F1"))
+  :callee-saved ("R14" "R15" "R16" "R17" "R18" "R19" "R20" "R21" "R22" "R23" "R24" "R25" "R26" "R27" "R28"
+                 "R29" "R30" "R31")
+  :reserved ((:sda2 "R2") (:sda "R13"))
+  :object-model nil)
+
+;; SuperH ELF (GCC / Renesas): Saturn (SH-2), Dreamcast (SH-4). R15 is SP, R14 optional FP, PR the link
+;; register, R4-R7 integer args, FR4-FR11 single-precision float args (even pairs DR4/DR6/DR8/DR10 for
+;; doubles), R0/R0:R1 integer result, FR0/FR0:FR1 float result.
+(defabi sh-elf :isa sh :ref "[SH4SM] *(unverified: from memory)*"
+  :word-bits 32
+  :float-bits 32
+  :sp "R15" :grows :down :align 4 :red-zone 0
+  :fp "R14" :fp-optional t :link :pr
+  :args (:int ("R4" "R5" "R6" "R7")
+         :float ("FR4" "FR5" "FR6" "FR7" "FR8" "FR9" "FR10" "FR11"))
+  :results (:int ("R0" "R1") :float ("FR0" "FR1"))
+  :callee-saved ("R8" "R9" "R10" "R11" "R12" "R13" "R14")
+  :object-model nil)

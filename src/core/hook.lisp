@@ -62,6 +62,20 @@
 ;;;;                  slot as an integer of its size, a larger one by its address
 ;;;;                  (:addr); a variadic call's float also goes in the integer
 ;;;;                  register of its slot, which the hook does not read yet
+;;;;   :sysv-i386     (:stack OFFSET) byte offset above the return address (ESP+4),
+;;;;                  4-byte aligned (4 bytes for 32-bit/pointer/f32, 8 bytes for
+;;;;                  u64/i64/f64); result in EAX (:gpr 0), EDX:EAX (:rr 0), or
+;;;;                  ST(0) (:st 0) ([I386PSABI]; cdecl / Xbox / IA-32)
+;;;;   :ppc32-eabi    (:r N) the Nth of R3-R10, (:rr N) an even pair (R3:R4 .. R9:R10),
+;;;;                  (:f N) the Nth of F1-F8, (:stack OFFSET) byte offset above
+;;;;                  the 8-byte linkage area (R1+8; 8-byte aligned for 64-bit);
+;;;;                  result in R3 (:r 0), R3:R4 (:rr 0), or F1 (:f 0) ([PPC32PEM];
+;;;;                  GameCube, Wii, Wii U)
+;;;;   :sh-elf        (:r N) the Nth of R4-R7, (:rr N) a consecutive pair, (:s N)
+;;;;                  the Nth of FR4-FR11, (:d N) an even pair (DR4..DR10), (:stack
+;;;;                  OFFSET) byte offset above R15 (4-byte aligned); result in R0
+;;;;                  (:r 0), R0:R1 (:rr 0), FR0 (:s 0), or DR0 (:d 0) ([SH4SM];
+;;;;                  Saturn, Dreamcast)
 ;;;;
 ;;;; A typed argument is read as its type says (HOOK-NARROW): a uN
 ;;;; zero-extended from its N bits, an iN sign-extended, a bool 0 or 1.
@@ -527,22 +541,195 @@
                       (prog1 (if (< w n) (list :r w) (list :stack (* 4 w))) (incf w)))))
               args)))
 
+  (defun hook-layout-sysv32 (args)
+    ;; cdecl / System V i386: all arguments on the stack above the return address (ESP+4), 4-byte aligned
+    ;; (u64/i64/f64 occupy 8 bytes, all other types including pointers occupy 4 bytes) ([I386PSABI])
+    (let ((off 0))
+      (mapcar (lambda (a)
+                (let ((ty (second a)))
+                  (prog1 (list :stack off)
+                    (incf off (if (member ty '(:u64 :i64 :f64)) 8 4)))))
+              args)))
+
+  (defun hook-layout-ppc32-eabi (args)
+    ;; 32-bit PowerPC EABI / SVR4: R3-R10 (:r 0..7) for ints, even pairs (:rr 0/2/4/6) for u64/i64,
+    ;; F1-F8 (:f 0..7) for f32/f64, overflow to stack above the 8-byte linkage area (8-byte aligned for 64-bit)
+    (let ((ni 0) (nf 0) (nsaa 0)
+          (maxi (hook-abi-count 'ppc32-eabi :int))
+          (maxf (hook-abi-count 'ppc32-eabi :float)))
+      (flet ((on-stack (ty)
+               (let ((wide (member ty '(:u64 :i64 :f64))))
+                 (when wide (setq nsaa (logand (+ nsaa 7) (lognot 7))))
+                 (prog1 (list :stack nsaa) (incf nsaa (if wide 8 4))))))
+        (mapcar (lambda (a)
+                  (let ((ty (second a)))
+                    (cond ((hook-float-p ty)
+                           (if (< nf maxf)
+                               (prog1 (list :f nf) (incf nf))
+                               (on-stack ty)))
+                          ((member ty '(:u64 :i64))
+                           (setq ni (logand (+ ni 1) (lognot 1)))
+                           (if (<= (+ ni 2) maxi)
+                               (prog1 (list :rr ni) (incf ni 2))
+                               (progn (setq ni maxi) (on-stack ty))))
+                          ((< ni maxi) (prog1 (list :r ni) (incf ni)))
+                          (t (on-stack ty)))))
+                args))))
+
+  (defun hook-layout-sh-elf (args)
+    ;; SuperH ELF (GCC / Renesas): R4-R7 (:r 0..3) for ints, consecutive pairs (:rr n) for u64/i64,
+    ;; FR4-FR11 (:s 0..7) for f32 and even pairs DR4..DR10 (:d 0..3) for f64, overflow to 4-byte aligned stack
+    (let ((ni 0) (nsaa 0)
+          (maxi (hook-abi-count 'sh-elf :int))
+          (maxf (hook-abi-count 'sh-elf :float))
+          (free (make-list (hook-abi-count 'sh-elf :float) :initial-element t))
+          (flt-on-stack nil))
+      (flet ((on-stack (ty)
+               (prog1 (list :stack nsaa)
+                 (incf nsaa (if (member ty '(:u64 :i64 :f64)) 8 4)))))
+        (mapcar (lambda (a)
+                  (let ((ty (second a)))
+                    (cond ((and (hook-float-p ty) (not flt-on-stack))
+                           (let ((found (if (eq ty :f32)
+                                            (position t free)
+                                            (loop for k from 0 below maxf by 2
+                                                  when (and (nth k free) (nth (1+ k) free)) return k))))
+                             (cond ((and found (eq ty :f32))
+                                    (setf (nth found free) nil) (list :s found))
+                                   (found
+                                    (setf (nth found free) nil (nth (1+ found) free) nil)
+                                    (list :d (floor found 2)))
+                                   (t (setq free (make-list maxf :initial-element nil) flt-on-stack t)
+                                      (on-stack ty)))))
+                          ((hook-float-p ty) (on-stack ty))
+                          ((member ty '(:u64 :i64))
+                           (if (<= (+ ni 2) maxi)
+                               (prog1 (list :rr ni) (incf ni 2))
+                               (progn (setq ni maxi) (on-stack ty))))
+                          ((< ni maxi) (prog1 (list :r ni) (incf ni)))
+                          (t (on-stack ty)))))
+                args))))
+
   (defun hook-layout (abi args &optional variadic)
     "the place of each of ARGS ((NAME TYPE) ...) in ABI's call (ABI a DEFABI name, a keyword)"
     (ecase abi
       (:aapcs64 (hook-layout-aapcs64 args))
       (:sysv-x86-64 (hook-layout-sysv64 args))
+      (:sysv-i386 (hook-layout-sysv32 args))
       (:win64 (hook-layout-win64 args))
       (:aapcs32 (hook-layout-aapcs32 args variadic))
-      (:mips-o32 (hook-layout-o32 args))))
+      (:mips-o32 (hook-layout-o32 args))
+      (:ppc32-eabi (hook-layout-ppc32-eabi args))
+      (:sh-elf (hook-layout-sh-elf args))))
 
   (defun hook-ret-place (abi ret &optional variadic)
     "the place of a result of type RET in ABI's call, NIL for :void"
     (cond ((eq ret :void) nil)
           ((eq abi :aapcs64) (if (hook-float-p ret) '(:v 0) '(:x 0)))
           ((member abi '(:sysv-x86-64 :win64)) (if (hook-float-p ret) '(:xmm 0) '(:gpr 0)))
+          ((eq abi :sysv-i386) (cond ((hook-float-p ret) '(:st 0))
+                                     ((member ret '(:u64 :i64)) '(:rr 0))
+                                     (t '(:gpr 0))))
           ((eq abi :aapcs32) (cond ((and (hook-float-p ret) (not variadic)) (if (eq ret :f32) '(:s 0) '(:d 0)))
                                    ((member ret '(:u64 :i64)) '(:rr 0))
                                    (t '(:r 0))))
           ((eq abi :mips-o32) (if (member ret '(:u64 :i64)) '(:rr 0) '(:r 0)))
-          (t (error "hook-ret-place: no ABI ~S" abi)))))
+          ((eq abi :ppc32-eabi) (cond ((hook-float-p ret) '(:f 0))
+                                      ((member ret '(:u64 :i64)) '(:rr 0))
+                                      (t '(:r 0))))
+          ((eq abi :sh-elf) (cond ((eq ret :f32) '(:s 0))
+                                  ((eq ret :f64) '(:d 0))
+                                  ((member ret '(:u64 :i64)) '(:rr 0))
+                                  (t '(:r 0))))
+          (t (error "hook-ret-place: no ABI ~S" abi))))
+
+  ;; ---- shared SWI/SVC/syscall declarative hook helpers
+
+  (defun hook-declare-syscall (where name abi at selector handler plist
+                               &key (selector-mask #xFF) (outcomes '(:go)) bases)
+    "Validate and record a :via :address syscall/SWI hook declaration NAME for ABI at entry AT with
+     SELECTOR (REG-OR-:IMM NUM...). Returns the full declared plist."
+    (let ((full (list* :abi abi :via :address :at at
+                       :selector selector
+                       :handler handler :ret (getf plist :ret) :args (getf plist :args)
+                       :variadic (or (getf plist :variadic) 0)
+                       :effects (or (getf plist :effects) :any)
+                       :install (hook-check-install where plist '(:thunk) :thunk)
+                       :outcomes (hook-check-outcomes where plist outcomes)
+                       (append (when selector-mask (list :selector-mask selector-mask))
+                               (hook-clobbers-given plist)))))
+      (hook-check-proto where plist)
+      (hook-check-via where (list :via :address) '(:address) :address)
+      (hook-check-at where full abi bases)
+      (hook-declare name full)
+      full))
+
+  (defun hook-swi-arg-form (place reg-fn stack-fn &optional arg-fn)
+    "Turn a HOOK-LAYOUT PLACE into a guest-state read form via ARG-FN, or REG-FN / STACK-FN."
+    (if arg-fn
+        (funcall arg-fn place)
+        (ecase (first place)
+          ((:r :gpr :x) (funcall reg-fn (second place)))
+          (:stack (funcall stack-fn (second place)))))))
+
+(defmacro define-swi-hook-macro (macro-name &key abi at (selector :imm) (selector-mask #xFF)
+                                            prefix package (outcomes '(:go))
+                                            (cpu-sym 'cpu) (cpu-type t)
+                                            (arg-type 'u32)
+                                            arg-form reg-form stack-form ret-form)
+  "Define a declarative SWI/SVC hook macro MACRO-NAME backed by HOOK-DECLARE-SYSCALL, HOOK-LAYOUT
+   and HOOK-RET-PLACE. Each invocation (MACRO-NAME SWI-NUMS NAME :ret ... :args ... body...)
+   registers the hook in *HOOK-DECLS* and emits a handler DEFUN taking CPU-SYM."
+  (let ((swi-nums (gensym "SWI-NUMS"))
+        (name (gensym "NAME"))
+        (proto-and-body (gensym "PROTO-AND-BODY"))
+        (plist (gensym "PLIST"))
+        (body (gensym "BODY"))
+        (nums (gensym "NUMS"))
+        (where (gensym "WHERE"))
+        (h (gensym "HANDLER"))
+        (args (gensym "ARGS"))
+        (ret (gensym "RET"))
+        (ret-place (gensym "RET-PLACE"))
+        (a (gensym "ARG"))
+        (place (gensym "PLACE")))
+    `(defmacro ,macro-name (,swi-nums ,name &rest ,proto-and-body)
+       (multiple-value-bind (,plist ,body) (hook-split ,proto-and-body)
+         (let* ((,nums (if (listp ,swi-nums) ,swi-nums (list ,swi-nums)))
+                (,where (format nil "~A (SWI ~{~2,'0X~^ ~})" ,name ,nums))
+                (,h (intern (format nil "~A~2,'0X" ,prefix (first ,nums)) ,package))
+                (,args (getf ,plist :args))
+                (,ret (getf ,plist :ret)))
+           (hook-declare-syscall ,where ,name ,abi ,at (cons ,selector ,nums) ,h ,plist
+                                 :selector-mask ,selector-mask :outcomes ',outcomes)
+           (let ((,ret-place (hook-ret-place ,abi ,ret)))
+             `(defun ,,h (,',cpu-sym)
+                ,@',(when (not (eq cpu-type t)) `((declare (type ,cpu-type ,cpu-sym) (ignorable ,cpu-sym))))
+                ,@',(when (eq cpu-type t) `((declare (ignorable ,cpu-sym))))
+                (let ,(loop for ,a in ,args for ,place in (hook-layout ,abi ,args)
+                            collect (list (first ,a)
+                                          (hook-swi-arg-form ,place ,reg-form ,stack-form ,arg-form)))
+                  ,@(when ,args
+                      `((declare (type ,',arg-type ,@(mapcar #'first ,args))
+                                 (ignorable ,@(mapcar #'first ,args)))))
+                  ,(if ,ret-place
+                       (funcall ,ret-form ,ret-place `(progn ,@,body))
+                       `(progn ,@,body)))
+                nil)))))))
+
+(defmacro define-swi-dispatch (fn-name &key abi at (mask #xFF)
+                                       (cpu-sym 'cpu) (cpu-type t)
+                                       (num-sym 'num) (num-type 'u32)
+                                       doc prologue otherwise)
+  "Generate a SWI/SVC dispatcher DEFUN FN-NAME from core's hook table (HOOK-SYSCALLS ABI AT)."
+  (let ((entry (if (symbolp at) (symbol-value at) at)))
+    `(defun ,fn-name (,cpu-sym ,num-sym)
+       ,@(when doc (list doc))
+       (declare ,@(when (not (eq cpu-type t)) `((type ,cpu-type ,cpu-sym)))
+                (type ,num-type ,num-sym))
+       ,@prologue
+       (case ,(if mask `(logand ,num-sym ,mask) num-sym)
+         ,@(loop for (v nil p) in (hook-syscalls abi entry)
+                 collect `((,v) (,(getf p :handler) ,cpu-sym)))
+         (otherwise ,@otherwise))
+       nil)))

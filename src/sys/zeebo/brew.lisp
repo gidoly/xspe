@@ -71,49 +71,20 @@
   (declare (type u8 r g b))
   (logior (ash (ash r -3) 11) (ash (ash g -2) 5) (ash b -3)))
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *brew-outcomes* '(:go :ended)
-    "the outcomes a BREW hook's body may have, :go its normal return")
-
-  (defun brew-handler (nums)
-    (intern (format nil "BREW/SWI-~2,'0X" (first nums)) :sys.zeebo))
-
-  (defun brew-arg-form (place)
-    (ecase (first place)
-      (:r `(aref (arm-r cpu) ,(second place)))
-      (:stack `(zb-read32 (wrap 32 (+ (aref (arm-r cpu) 13) ,(second place))))))))
-
-(defmacro defbrew (swi-nums name &rest proto-and-body)
-  "Declare BREW SWI hook NAME for SWI number(s) SWI-NUMS in the shared hook grammar (:aapcs32)."
-  (multiple-value-bind (plist body) (hook-split proto-and-body)
-    (let* ((nums (if (listp swi-nums) swi-nums (list swi-nums)))
-           (where (format nil "~A (SWI ~{~2,'0X~^ ~})" name nums))
-           (h (brew-handler nums))
-           (args (getf plist :args))
-           (ret (getf plist :ret))
-           (full (list* :abi :aapcs32 :via :address :at +brew-stub-base+
-                        :selector (cons :imm nums) :selector-mask #xFF
-                        :handler h :ret ret :args args :variadic (or (getf plist :variadic) 0)
-                        :effects (or (getf plist :effects) :any)
-                        :install (hook-check-install where plist '(:thunk) :thunk)
-                        :outcomes (hook-check-outcomes where plist *brew-outcomes*)
-                        (hook-clobbers-given plist))))
-      (hook-check-proto where plist)
-      (hook-check-via where (list :via :address) '(:address) :address)
-      (hook-check-at where full :aapcs32 nil)
-      (hook-declare name full)
-      (let ((ret-place (hook-ret-place :aapcs32 ret)))
-        `(defun ,h (cpu)
-           (declare (type arm cpu) (ignorable cpu))
-           (let ,(loop for a in args for place in (hook-layout :aapcs32 args)
-                       collect (list (first a) (brew-arg-form place)))
-             ,@(when args
-                 `((declare (type u32 ,@(mapcar #'first args))
-                            (ignorable ,@(mapcar #'first args)))))
-             ,(if ret-place
-                  `(setf (aref (arm-r cpu) ,(second ret-place)) (wrap 32 (progn ,@body)))
-                  `(progn ,@body)))
-           nil)))))
+(define-swi-hook-macro defbrew
+  :abi :aapcs32
+  :at +brew-stub-base+
+  :selector :imm
+  :selector-mask #xFF
+  :prefix "BREW/SWI-"
+  :package :sys.zeebo
+  :outcomes (:go :ended)
+  :cpu-sym cpu
+  :cpu-type arm
+  :arg-type u32
+  :reg-form (lambda (idx) `(aref (arm-r cpu) ,idx))
+  :stack-form (lambda (off) `(zb-read32 (wrap 32 (+ (aref (arm-r cpu) 13) ,off))))
+  :ret-form (lambda (place val) `(setf (aref (arm-r cpu) ,(second place)) (wrap 32 ,val))))
 
 ;;; ---- Shared COM AddRef / Release across IShell, IDisplay, IHeap, ISound, IGLES ----
 
@@ -216,17 +187,13 @@
   (zeebo-present-frame)
   1)
 
-(defmacro define-brew-dispatch ()
-  "Generate BREW-SVC from core's hook table (HOOK-SYSCALLS :aapcs32 +BREW-STUB-BASE+)."
-  `(defun brew-svc (cpu num)
-     "Dispatch BREW vtable / SWI call NUM on CPU."
-     (declare (type arm cpu) (type u32 num))
-     (setq *brew-calls* (+ *brew-calls* 1))
-     (case (logand num #xFF)
-       ,@(loop for (v nil p) in (hook-syscalls :aapcs32 +brew-stub-base+)
-               collect `((,v) (,(getf p :handler) cpu)))
-       (otherwise
-        (setf (aref (arm-r cpu) 0) #xFFFFFFFF)))
-     nil))
-
-(define-brew-dispatch)
+(define-swi-dispatch brew-svc
+  :abi :aapcs32
+  :at +brew-stub-base+
+  :mask #xFF
+  :cpu-sym cpu
+  :cpu-type arm
+  :num-sym num
+  :doc "Dispatch BREW vtable / SWI call NUM on CPU."
+  :prologue ((setq *brew-calls* (+ *brew-calls* 1)))
+  :otherwise ((setf (aref (arm-r cpu) 0) #xFFFFFFFF)))

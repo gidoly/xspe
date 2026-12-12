@@ -16,9 +16,16 @@ ppc64-elf (PPC): sp R1 = 1, dwarf 1, align 16, red zone 288; fp NIL; link LR
 aapcs32 (A32): sp R13 = 13, dwarf 13, align 8, red zone 0; fp NIL; link R14
   args R0 R1 R2 R3 / S0 S1 S2 S3 S4 S5 S6 S7 S8 S9 S10 S11 S12 S13 S14 S15; results R0 R1
   callee-saved R4 R5 R6 R7 R8 R9 R10 R11; fixed R13 R9
+ppc32-eabi (PPC): sp R1 = 1, dwarf 1, align 8, red zone 0; fp R31 optional; link LR
+  args R3 R4 R5 R6 R7 R8 R9 R10 / F1 F2 F3 F4 F5 F6 F7 F8; results R3 R4
+  callee-saved R14 R15 R16 R17 R18 R19 R20 R21 R22 R23 R24 R25 R26 R27 R28 R29 R30 R31; fixed R1 R2 R13
+sh-elf (SH): sp R15 = 15, dwarf 15, align 4, red zone 0; fp R14 optional; link PR
+  args R4 R5 R6 R7 / FR4 FR5 FR6 FR7 FR8 FR9 FR10 FR11; results R0 R1
+  callee-saved R8 R9 R10 R11 R12 R13 R14; fixed R15
 the integer arguments by number (sysv-x86-64): 7 6 2 1 8 9
 hosts: sysv-x86-64 sysv-i386 aapcs64
 abi-dwarf sysv-x86-64 :sp 7, abi-number aapcs64 :link 30
 none: sp NIL, fp NIL, link NIL, args NIL, results NIL, callee-saved NIL, fixed NIL, align NIL
 a build model that names no ABI: none
+float results: sysv-i386 ST0; ppc32-eabi F1; sh-elf FR0 FR1
 [exit 0]

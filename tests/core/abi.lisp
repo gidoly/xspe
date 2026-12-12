@@ -4,7 +4,7 @@
 
 (in-package :core)
 
-(dolist (name '(sysv-x86-64 sysv-i386 aapcs64 mips-o32 ppc64-elf aapcs32))
+(dolist (name '(sysv-x86-64 sysv-i386 aapcs64 mips-o32 ppc64-elf aapcs32 ppc32-eabi sh-elf))
   (format t "~(~A~) (~A): sp ~A = ~D, dwarf ~D, align ~D, red zone ~D; fp ~A~:[~; optional~]; link ~A~%"
           name (abi name :isa) (abi name :sp) (abi-reg-number name (abi name :sp)) (abi-reg-dwarf name (abi name :sp))
           (abi name :align) (abi name :red-zone) (abi name :fp) (abi name :fp-optional) (abi name :link))
@@ -21,3 +21,5 @@
         (abi 'none :sp) (abi 'none :fp) (abi 'none :link) (abi-args 'none :int) (abi-results 'none :int)
         (abi 'none :callee-saved) (abi-fixed-regs 'none) (abi 'none :align))
 (format t "a build model that names no ABI: ~(~A~)~%" (abi-of-build))
+(format t "float results: sysv-i386 ~{~A~^ ~}; ppc32-eabi ~{~A~^ ~}; sh-elf ~{~A~^ ~}~%"
+        (abi-results 'sysv-i386 :float) (abi-results 'ppc32-eabi :float) (abi-results 'sh-elf :float))

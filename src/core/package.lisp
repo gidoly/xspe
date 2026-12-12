@@ -180,6 +180,7 @@
     #:hook-type-p #:hook-int-bits #:hook-signed-p #:hook-float-p #:hook-wide-p #:hook-lisp-type #:hook-narrow
     #:hook-split #:hook-check-proto #:hook-declare #:hook-decls-of #:hook-struct-fields #:hook-subst-fields
     #:hook-layout #:hook-ret-place #:hook-clobbers #:hook-abi-caller-saved #:hook-clobbers-given #:hook-u64-arg
+    #:hook-declare-syscall #:hook-swi-arg-form #:define-swi-hook-macro #:define-swi-dispatch
     ;; signature matching: code patterns found by one built tree (sigmatch.lisp)
     #:sigmatch-hex #:sigmatch-tree #:sigmatch-forms #:defsigmatch
     ;; declared call effects and side-effect metadata (call.lisp)
