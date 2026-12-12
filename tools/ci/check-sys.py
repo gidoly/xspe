@@ -11,7 +11,10 @@ Rules enforced across src/sys/:
      packages (isa.vk, isa.spirv, isa.dx12, isa.dxil, isa.mtl, isa.air, isa.i915,
      isa.amdgpu, isa.adreno, isa.cuda, isa.voodoo, hostisa.d3dkmt*, hostisa.gpu)
      outside LEGACY_BACKEND_FILES and LEGACY_HOST_API_FILES.
-  4. Monotonic shrinking: every entry in the legacy allowlists must still exist
+  4. No new hand-rolled *frame-done* frame loops in src/sys/*/loop.lisp outside
+     LEGACY_FRAME_LOOP_FILES; use lib:run-until-frame-end (src/lib/sched.lisp)
+     and declarative hooks (define-hook, src/core/hook.lisp).
+  5. Monotonic shrinking: every entry in the legacy allowlists must still exist
      and still trigger the rule that exempted it; stale entries fail with a
      removal prompt.
 """
@@ -51,6 +54,8 @@ LEGACY_CMAKE_BRANCHES = frozenset({
     'src/sys/ps3/files.cmake',
 })
 
+LEGACY_FRAME_LOOP_FILES = frozenset()
+
 BACKEND_STEM_RE = re.compile(
     r'(?:'
     r'(?:vk|dx12|dxil|spirv|spv|mtl|metal|i915|amdgpu|voodoo|adreno|d3dkmt|swgrv|grvx64)$'
@@ -69,6 +74,13 @@ HOST_API_RE = re.compile(
 
 CMAKE_IF_START_RE = re.compile(r'(?<![A-Za-z0-9_])(?:if|elseif)\s*\(', re.IGNORECASE)
 CMAKE_GPU_HOST_RE = re.compile(r'\b(?:XSPE_GPU|XSPE_HOST)\b')
+
+FRAME_DONE_RE = re.compile(r'(?<![A-Za-z0-9_.*+-])\*frame-done\*(?![A-Za-z0-9_.*+-])', re.IGNORECASE)
+LISP_LOOP_RE = re.compile(r'\(\s*loop(?:\s|$|\()', re.IGNORECASE)
+RUN_UNTIL_FRAME_END_RE = re.compile(
+    r'(?<![A-Za-z0-9_.*+-])(?:lib:+)?run-until-frame-end(?![A-Za-z0-9_.*+-])',
+    re.IGNORECASE,
+)
 
 
 class Failures:
@@ -177,6 +189,20 @@ def find_lisp_host_api_refs(text):
     return hits
 
 
+def find_handrolled_frame_loop(text):
+    """Return line_no of the first (loop ...) if text hand-rolls a *frame-done* loop without run-until-frame-end."""
+    stripped = strip_lisp_comments_and_strings(text)
+    if RUN_UNTIL_FRAME_END_RE.search(stripped):
+        return 0
+    if not FRAME_DONE_RE.search(stripped):
+        return 0
+    m = LISP_LOOP_RE.search(stripped)
+    if not m:
+        return 0
+    starts = _line_starts(stripped)
+    return _line_of(starts, m.start())
+
+
 def strip_cmake_comments(text):
     """Replace CMake # and #[[...]] comments outside double-quoted strings with spaces, preserving newlines."""
     out = []
@@ -260,6 +286,7 @@ def check(
     legacy_backend_files=LEGACY_BACKEND_FILES,
     legacy_host_api_files=LEGACY_HOST_API_FILES,
     legacy_cmake_branches=LEGACY_CMAKE_BRANCHES,
+    legacy_frame_loop_files=LEGACY_FRAME_LOOP_FILES,
     check_stale=True,
 ):
     failures = Failures()
@@ -277,6 +304,7 @@ def check(
                 'host-backend-named .lisp file under src/sys/; place host lowering in src/isel/ '
                 'or src/present/',
             )
+        text = None
         if rel not in legacy_backend_files and rel not in legacy_host_api_files:
             text = path.read_text(encoding='utf-8', errors='replace')
             hits = find_lisp_host_api_refs(text)
@@ -287,6 +315,17 @@ def check(
                     line,
                     f'references host API package {pkg} inside src/sys/; keep host backend '
                     'specifics out of sys/',
+                )
+        if path.name == 'loop.lisp' and rel not in legacy_frame_loop_files:
+            if text is None:
+                text = path.read_text(encoding='utf-8', errors='replace')
+            loop_line = find_handrolled_frame_loop(text)
+            if loop_line:
+                failures.add(
+                    rel,
+                    loop_line,
+                    'hand-rolls a *frame-done* loop in src/sys/; use lib:run-until-frame-end '
+                    '(src/lib/sched.lisp)',
                 )
 
     for path in in_order(sys_dir.rglob('*.cmake')):
@@ -328,6 +367,15 @@ def check(
                 text = path.read_text(encoding='utf-8', errors='replace')
                 if not find_cmake_gpu_host_branches(text):
                     failures.add(rel, 0, 'stale LEGACY_CMAKE_BRANCHES entry (no XSPE_GPU/XSPE_HOST branch remains; drop from allowlist)')
+
+        for rel in sorted(legacy_frame_loop_files):
+            path = root / rel
+            if not path.is_file():
+                failures.add(rel, 0, 'stale LEGACY_FRAME_LOOP_FILES entry (file removed; drop from allowlist)')
+            else:
+                text = path.read_text(encoding='utf-8', errors='replace')
+                if not find_handrolled_frame_loop(text):
+                    failures.add(rel, 0, 'stale LEGACY_FRAME_LOOP_FILES entry (uses run-until-frame-end or no longer hand-rolls *frame-done* loop; drop from allowlist)')
 
     return failures
 

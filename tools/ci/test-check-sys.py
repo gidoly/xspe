@@ -58,7 +58,17 @@ def run_cli(root, *extra):
     return done.returncode, [l for l in done.stdout.splitlines() if l.strip()]
 
 
-def expect_case(name, files, want_substr, *, allow_backend=(), allow_api=(), allow_cmake=(), cli_no_stale=False):
+def expect_case(
+    name,
+    files,
+    want_substr,
+    *,
+    allow_backend=(),
+    allow_api=(),
+    allow_cmake=(),
+    allow_frame_loop=(),
+    cli_no_stale=False,
+):
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         write_tree(root, CLEAN_TREE)
@@ -71,6 +81,7 @@ def expect_case(name, files, want_substr, *, allow_backend=(), allow_api=(), all
                 legacy_backend_files=frozenset(allow_backend),
                 legacy_host_api_files=frozenset(allow_api),
                 legacy_cmake_branches=frozenset(allow_cmake),
+                legacy_frame_loop_files=frozenset(allow_frame_loop),
             )
             lines = list(failures)
             rc = 1 if failures else 0
@@ -147,6 +158,35 @@ def main():
             {},
             'src/sys/foo/files.cmake: stale LEGACY_CMAKE_BRANCHES entry',
             allow_cmake=('src/sys/foo/files.cmake',),
+        ),
+        expect_case(
+            'hand-rolled *frame-done* loop in loop.lisp',
+            {'src/sys/foo/loop.lisp': '(defun foo-run ()\n  (loop (when (/= *frame-done* 0) (return))))\n'},
+            'src/sys/foo/loop.lisp:2: hand-rolls a *frame-done* loop',
+            cli_no_stale=True,
+        ),
+        expect_case(
+            'loop.lisp using run-until-frame-end passes',
+            {
+                'src/sys/foo/loop.lisp': (
+                    '(defun foo-run ()\n'
+                    '  (run-until-frame-end (*stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)\n'
+                    '    (foo-step)))\n'
+                )
+            },
+            '',
+        ),
+        expect_case(
+            'stale LEGACY_FRAME_LOOP_FILES entry (migrated loop.lisp)',
+            {
+                'src/sys/foo/loop.lisp': (
+                    '(defun foo-run ()\n'
+                    '  (run-until-frame-end (*stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)\n'
+                    '    (foo-step)))\n'
+                )
+            },
+            'src/sys/foo/loop.lisp: stale LEGACY_FRAME_LOOP_FILES entry',
+            allow_frame_loop=('src/sys/foo/loop.lisp',),
         ),
     ]
     bad = [c for c in cases if c]

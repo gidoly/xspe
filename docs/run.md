@@ -1219,6 +1219,16 @@ Save states work for the three machines: the PS1's state is its
 packages' globals (`sys.ps1`, `sys.ps1.bios`: the CPU, the devices, the
 GPU with VRAM) with guest memory (RAM); the PS2's `sys.ps2`'s.
 
+New machines should build on the shared frame-loop and hook primitives rather
+than duplicating them in `src/sys/<machine>/loop.lisp`: use
+`lib:run-until-frame-end` (`src/lib/sched.lisp`) for frame-paced step loops
+(with `lib:define-event-slots` for cycle-scheduled device events when needed),
+and declare HLE/BIOS/OS call interceptions with `define-hook`
+(`src/core/hook.lisp`, as in `src/sys/ps1`, `src/sys/xbox`, and
+`src/sys/horizon`) instead of ad-hoc PC or SWI dispatch tables.
+`tools/ci/check-sys.py` rejects new hand-rolled `*frame-done*` loops under
+`src/sys/`.
+
 ## The PS3
 
 The default build (`-DXSPE_MACHINE=ps3`, src/sys/ps3): the PPU and the SPUs

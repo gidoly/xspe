@@ -1,0 +1,6 @@
+normal: stop=0 fd=0 insns=3 frames=1 ended=1
+frame-limit: stop=1 fd=0 insns=2 frames=1 ended=1
+insn-limit: stop=1 fd=0 insns=4 frames=0 ended=0
+fault-preserved: stop=2 fd=0 insns=1 frames=1 ended=0
+exit-preserved: stop=3 fd=0 insns=1 frames=1 ended=1
+[exit 0]

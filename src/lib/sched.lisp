@@ -81,8 +81,8 @@
 ;; (run-until-frame-end (STOP FRAME-DONE INSNS INSN-LIMIT FRAMES FRAME-LIMIT) STEP AT-FRAME-END...):
 ;; a machine's run of one frame, its variables named: STEP over and over until STOP is set or
 ;; FRAME-DONE is (a device ends the frame), STOP set to 1 once INSNS reaches INSN-LIMIT (0: none);
-;; then, if the frame ended, FRAME-DONE cleared and AT-FRAME-END run, and STOP set to 1 once FRAMES
-;; reaches FRAME-LIMIT (0: none). STEP may stop the run itself, setting STOP and returning from
+;; then, if the frame ended, FRAME-DONE cleared and AT-FRAME-END run, and STOP set to 1 (when still 0)
+;; once FRAMES reaches FRAME-LIMIT (0: none). STEP may stop the run itself, setting STOP and returning from
 ;; the loop with (return). The Game Boy and the Atari 2600 run this way (src/sys/*/loop.lisp).
 (defmacro run-until-frame-end ((stop frame-done insns insn-limit frames frame-limit) step &body at-frame-end)
   `(progn
@@ -95,6 +95,6 @@
      (when (/= ,frame-done 0)
        (setq ,frame-done 0)
        ,@at-frame-end)
-     (when (and (/= ,frame-limit 0) (>= ,frames ,frame-limit))
+     (when (and (= ,stop 0) (/= ,frame-limit 0) (>= ,frames ,frame-limit))
        (setq ,stop 1))
      nil))

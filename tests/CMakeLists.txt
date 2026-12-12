@@ -612,6 +612,9 @@ foreach(area
         sys/dc
         sys/saturn
         sys/threedo
+        sys/pce
+        sys/towns
+        sys/ngage
         sys/zeebo
         sys/nx
         sys/ps4
@@ -632,6 +635,7 @@ foreach(area
         sys/q35
         sys/subleq
         sys/cy18
+        sys/cy865
         sys/cdc1604
         sys/adsp
         sys/cdsp

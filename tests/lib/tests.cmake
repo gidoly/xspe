@@ -248,3 +248,5 @@ foreach(chip opl2 opl3 spkr)
         ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${PROJECT_SOURCE_DIR}/src/isel/fexact.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/prove.lisp ${CMAKE_CURRENT_LIST_DIR}/synprove.lisp)
 endforeach()
+# run-until-frame-end (src/lib/sched.lisp): frame completion, insn/frame limits, and preserving fault/exit stop codes
+xspe_eval_test(lib_sched ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/sched.lisp)
