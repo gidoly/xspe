@@ -27,17 +27,7 @@
   (let ((cpu *cpu*))
     (declare (type m68k cpu))
     (run-until-frame-end (*ng-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
-        (progn
-          (neogeo-step cpu)
-          (when (>= (m68k-stop cpu) 2)
-            (if (= (m68k-stop cpu) 3)
-                (say 0 "run: the 68000 stopped at " (hex (m68k-pc cpu) 6)
-                     ": a step the description refuses (opcode "
-                     (hex (ng-peek16 (logand (m68k-pc cpu) #xFFFFFF)) 4)
-                     ", refusal " (udec (m68k-refused cpu)) ")")
-                (say 0 "run: the 68000 halted at " (hex (m68k-pc cpu) 6) ": a double bus fault"))
-            (setq *ng-stop* 2)
-            (return)))
+        (m68k-step-or-fault cpu (neogeo-step cpu) ng-peek16 *ng-stop*)
       (pad-set 0 (logand (host-pad-state 0) #xFFFF))
       (pad-set 1 (logand (host-pad-state 1) #xFFFF))))
   nil)

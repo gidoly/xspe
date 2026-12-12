@@ -8,11 +8,9 @@
 ;;;; loop.lisp intercepts +exc-syscall-code+, calls (cafe-dispatch cpu id), clears ppu-exc and
 ;;;; advances pc to +4 (blr) so control returns cleanly to the caller with r3/r4 set.
 ;;;;
-;;;; Hooks are declared once via DEFCAFE on src/core/hook.lisp (prototype validation, hook-declare,
-;;;; and hook-syscalls dispatch generation), which generates both CAFE-LOOKUP-IMPORT and
-;;;; CAFE-DISPATCH. Note: src/core/abi.lisp and src/core/hook.lisp do not yet define a 32-bit
-;;;; PowerPC EABI (:ppc32-eabi), so DEFCAFE currently registers under :abi :none with explicit
-;;;; PowerPC EABI clobbers and local r3..r10 / r3:r4 marshalling.
+;;;; Hooks are declared once via DEFCAFE on src/core/hook.lisp (prototype validation,
+;;;; hook-declare-syscall, hook-layout, hook-ret-place, and define-swi-dispatch on :ppc32-eabi),
+;;;; which generates both CAFE-LOOKUP-IMPORT and CAFE-DISPATCH.
 
 (in-package :sys.wiiu)
 
@@ -176,13 +174,28 @@
   (defun cafe-handler-sym (id)
     (intern (format nil "CAFE/ID-~2,'0D" id) :sys.wiiu))
 
-  (defun cafe-clobbers-for-ret (ret)
-    (cond ((eq ret :void) nil)
-          ((member ret '(:u64 :i64)) '("R3" "R4"))
-          (t '("R3")))))
+  (defun cafe-arg-form (place)
+    "Turn a :ppc32-eabi HOOK-LAYOUT PLACE into an Espresso guest-state read form."
+    (ecase (first place)
+      (:r `(wrap 32 (aref (ppu-gpr cpu) ,(+ 3 (second place)))))
+      (:rr `(logior (ash (wrap 32 (aref (ppu-gpr cpu) ,(+ 3 (second place)))) 32)
+                    (wrap 32 (aref (ppu-gpr cpu) ,(+ 4 (second place))))))
+      (:stack `(wiiu-read32 (translate-ea (wrap 32 (+ (wrap 32 (aref (ppu-gpr cpu) 1)) 8 ,(second place))) 0)))))
+
+  (defun cafe-ret-form (place form)
+    "Turn a :ppc32-eabi HOOK-RET-PLACE PLACE and body FORM into an Espresso result write."
+    (cond ((null place) form)
+          ((eq (first place) :r)
+           `(setf (aref (ppu-gpr cpu) ,(+ 3 (second place))) (wrap 32 ,form)))
+          ((eq (first place) :rr)
+           `(let ((res ,form))
+              (declare (type u64 res))
+              (setf (aref (ppu-gpr cpu) ,(+ 3 (second place))) (ldb (byte 32 32) res)
+                    (aref (ppu-gpr cpu) ,(+ 4 (second place))) (ldb (byte 32 0) res))))
+          (t (error "DEFCAFE: unsupported :ppc32-eabi return place ~S" place)))))
 
 (defmacro defcafe (id-form names &rest proto-and-body)
-  "Declare Cafe OS HLE hook for thunk ID-FORM and import symbol(s) NAMES on src/core/hook.lisp."
+  "Declare Cafe OS HLE hook for thunk ID-FORM and import symbol(s) NAMES on src/core/hook.lisp (:ppc32-eabi)."
   (multiple-value-bind (plist body) (hook-split proto-and-body)
     (let* ((id (if (integerp id-form) id-form (symbol-value id-form)))
            (sym-names (if (listp names) names (list names)))
@@ -191,38 +204,22 @@
            (h (cafe-handler-sym id))
            (args (getf plist :args))
            (ret (getf plist :ret))
-           (clobbers (or (hook-clobbers-given plist)
-                         (list :clobbers (cafe-clobbers-for-ret ret))))
-           (full (list* :abi :none :via :address :at +hle-thunk-base+
-                        :selector (list :imm id)
-                        :handler h :ret ret :args args :variadic (or (getf plist :variadic) 0)
-                        :effects (or (getf plist :effects) :any)
-                        :install (hook-check-install where plist '(:thunk) :thunk)
-                        :outcomes (hook-check-outcomes where plist *cafe-outcomes*)
-                        clobbers)))
-      (hook-check-proto where plist)
-      (hook-check-via where (list :via :address) '(:address) :address)
-      (hook-check-at where full :none nil)
-      (hook-declare primary full)
+           (ret-place (hook-ret-place :ppc32-eabi ret)))
+      (hook-declare-syscall where primary :ppc32-eabi +hle-thunk-base+
+                            (list :imm id) h plist
+                            :selector-mask nil :outcomes *cafe-outcomes*)
       (dolist (s sym-names)
         (let ((hv (cafe-fnv32-string s)))
           (setq *cafe-imports* (acons hv id (remove hv *cafe-imports* :key #'car)))))
       `(defun ,h (cpu)
          (declare (type ppu cpu) (ignorable cpu))
-         (let ,(loop for a in args for i from 0
-                     collect (list (first a) `(wrap 32 (aref (ppu-gpr cpu) ,(+ 3 i)))))
+         (let ,(loop for a in args for place in (hook-layout :ppc32-eabi args)
+                     collect (list (first a) (cafe-arg-form place)))
            ,@(when args
-               `((declare (type u32 ,@(mapcar #'first args))
+               `((declare ,@(loop for a in args
+                                  collect `(type ,(if (member (second a) '(:u64 :i64)) 'u64 'u32) ,(first a)))
                           (ignorable ,@(mapcar #'first args)))))
-           ,(cond ((eq ret :void)
-                   `(progn ,@body))
-                  ((member ret '(:u64 :i64))
-                   `(let ((res (progn ,@body)))
-                      (declare (type u64 res))
-                      (setf (aref (ppu-gpr cpu) 3) (ldb (byte 32 32) res)
-                            (aref (ppu-gpr cpu) 4) (ldb (byte 32 0) res))))
-                  (t
-                   `(setf (aref (ppu-gpr cpu) 3) (wrap 32 (progn ,@body))))))
+           ,(cafe-ret-form ret-place `(progn ,@body)))
          nil))))
 
 (defcafe +cafe-exit+ ("_Exit" "OSExitThread") :ret :void :args ((code :u32)) :outcomes (:ended)
@@ -364,8 +361,8 @@
 (defcafe +cafe-procui-shutdown+ "ProcUIShutdown" :ret :u32 :args ()
   0)
 
-(defmacro define-cafe-dispatch ()
-  "Generate CAFE-LOOKUP-IMPORT and CAFE-DISPATCH from core's hook table."
+(defmacro define-cafe-imports ()
+  "Generate CAFE-LOOKUP-IMPORT and CAFE-REGISTER-IMPORT from DEFCAFE's import hash table."
   `(progn
      (defun cafe-lookup-import (name-backing-addr)
        "Map a Cafe OS import symbol name at NAME-BACKING-ADDR to its HLE function ID."
@@ -379,16 +376,18 @@
      (defun cafe-register-import (name-backing-addr)
        "Return the guest thunk address for Cafe OS import symbol at NAME-BACKING-ADDR."
        (declare (type u32 name-backing-addr))
-       (cafe-thunk-addr (cafe-lookup-import name-backing-addr)))
-     (defun cafe-dispatch (cpu id)
-       "Execute Cafe OS HLE function ID on Espresso CPU, updating r3/r4 per PowerPC EABI."
-       (declare (type ppu cpu) (type u32 id))
-       (setq *cafe-calls* (+ *cafe-calls* 1))
-       (case id
-         ,@(loop for (v nil p) in (hook-syscalls :none +hle-thunk-base+)
-                 collect `((,v) (,(getf p :handler) cpu)))
-         (otherwise
-          (setf (aref (ppu-gpr cpu) 3) 0)))
-       nil)))
+       (cafe-thunk-addr (cafe-lookup-import name-backing-addr)))))
 
-(define-cafe-dispatch)
+(define-cafe-imports)
+
+(define-swi-dispatch cafe-dispatch
+  :abi :ppc32-eabi
+  :at +hle-thunk-base+
+  :mask nil
+  :cpu-sym cpu
+  :cpu-type ppu
+  :num-sym id
+  :num-type u32
+  :doc "Execute Cafe OS HLE function ID on Espresso CPU, updating r3/r4 per PowerPC EABI."
+  :prologue ((setq *cafe-calls* (+ *cafe-calls* 1)))
+  :otherwise ((setf (aref (ppu-gpr cpu) 3) 0)))

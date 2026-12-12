@@ -31,15 +31,7 @@
   (let ((cpu *cpu*))
     (declare (type m68k cpu))
     (run-until-frame-end (*md-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
-        (progn
-          (md-step-block cpu)
-          (when (>= (m68k-stop cpu) 2)
-            (if (= (m68k-stop cpu) 3)
-                (say 0 "run: the 68000 stopped at " (hex (m68k-pc cpu) 6) ": a step the description refuses (opcode "
-                     (hex (md-peek16 (logand (m68k-pc cpu) #xFFFFFF)) 4) ", refusal " (udec (m68k-refused cpu)) ")")
-                (say 0 "run: the 68000 halted at " (hex (m68k-pc cpu) 6) ": a double bus fault"))
-            (setq *md-stop* 2)
-            (return)))
+        (m68k-step-or-fault cpu (md-step-block cpu) md-peek16 *md-stop*)
       (pad-set 0 (host-hid-sample 0))
       (pad-set 1 (host-hid-sample 1))
       (cart-save))))

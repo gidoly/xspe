@@ -198,3 +198,35 @@
     (set-reg a 7 sp)
     (setf (m68k-pc cpu) pc (m68k-npc cpu) pc))
   0)
+
+(defun m68k-report-stop (cpu opcode)
+  "log why CPU stopped (stop 2: double bus fault, stop 3: refused step with OPCODE)"
+  (declare (type m68k cpu) (type (unsigned-byte 16) opcode))
+  (if (= (m68k-stop cpu) 3)
+      (progn
+        (host-write-string "run: the 68000 stopped at ")
+        (host-write-hex (m68k-pc cpu) 6)
+        (host-write-string ": a step the description refuses (opcode ")
+        (host-write-hex opcode 4)
+        (host-write-string ", refusal ")
+        (host-write-udec (m68k-refused cpu))
+        (host-write-string ")")
+        (host-newline))
+      (progn
+        (host-write-string "run: the 68000 halted at ")
+        (host-write-hex (m68k-pc cpu) 6)
+        (host-write-string ": a double bus fault")
+        (host-newline)))
+  nil)
+
+(defmacro m68k-step-or-fault (cpu step-form peek16-fn stop-var)
+  "execute STEP-FORM on CPU; if the 68000 halted or refused (stop >= 2), log why,
+   set STOP-VAR to 2, and (return) from the enclosing loop."
+  `(progn
+     ,step-form
+     (when (>= (m68k-stop ,cpu) 2)
+       (m68k-report-stop ,cpu (if (= (m68k-stop ,cpu) 3)
+                                  (,peek16-fn (logand (m68k-pc ,cpu) #xFFFFFF))
+                                  0))
+       (setq ,stop-var 2)
+       (return))))

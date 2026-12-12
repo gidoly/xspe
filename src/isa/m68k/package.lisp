@@ -20,7 +20,7 @@
     ;; the encodings (defm68k.lisp, gen/opcodes.lisp)
     #:defm68kenc #:defm68k #:m68k-encoding #:m68k-encodings
     ;; the guest role (exec.lisp, exc.lisp, asm.lisp), per model: m68000-step, m68040-run ...
-    #:m68k-reset #:m68k-assemble #:m68k-load-program
+    #:m68k-reset #:m68k-report-stop #:m68k-step-or-fault #:m68k-assemble #:m68k-load-program
     #:+ivec-autovector+ #:+ivec-spurious+ #:+ivec-uninitialized+
     ;; a machine's bus (bus.lisp, XSPE_M68K_BUS), defined again by the machine
     #:m68k-bus-read8 #:m68k-bus-read16 #:m68k-bus-read32 #:m68k-bus-write8 #:m68k-bus-write16 #:m68k-bus-write32
