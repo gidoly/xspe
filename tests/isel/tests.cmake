@@ -650,6 +650,10 @@ set(sm86spv_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SM86} ${XSPE_SPIRV} ${XSPE_ISEL
 xspe_eval_test(isel_sm86spv ${sm86spv_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm86spv.lisp)
 xspe_ctil_opts(TESTS isel_sm86spv OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm86spv PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+# SM86 binary64 (FP64) SPIR-V coverage and Wave 2 module emission
+xspe_eval_test(isel_sm86spv_f64 ${sm86spv_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm86spvf64.lisp)
+xspe_ctil_opts(TESTS isel_sm86spv_f64 OPTS --workers ${XSPE_CTIL_WORKERS})
+set_tests_properties(isel_sm86spv_f64 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 add_test(NAME isel_sm86spv_val
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_sm86spv_val.rsp -DVAL=${XSPE_SPIRV_VAL} -DSPV_ENV=vulkan1.2
         "-DINPUT=${sm86spv_lisp};${CMAKE_CURRENT_LIST_DIR}/sm86xl.lisp;${CMAKE_CURRENT_LIST_DIR}/sm86gpu.lisp"

@@ -15,8 +15,8 @@
 ;;;;   * Unmapped memory loads (LDG/LDG.NOU, +SPVXL-WHY-MEMORY+)
 ;;;;   * Global stores (STG/STG.NOU), bindless constant buffers (cbuf-cx=1), unsupported modifiers (+SPVXL-WHY-PLAN+)
 ;;;;   * Unresolved bindless or uniform-register texture handles (+SPVXL-WHY-TEXTURE+)
-;;;;   * Deferred groups (not in *SM86SPV-NAMES*, +SPVXL-WHY-UNLISTED+): FP64, packed
-;;;;     FP16x2 arithmetic, warp collectives, tensor cores, TXD/TMML/surfaces.
+;;;;   * Deferred groups (not in *SM86SPV-NAMES*, +SPVXL-WHY-UNLISTED+): F2I64/I2F64,
+;;;;     packed FP16x2 arithmetic, warp collectives, tensor cores, TXD/TMML/surfaces.
 
 (in-package :isel)
 
@@ -88,6 +88,13 @@
       isa.sm86::f2i-rr isa.sm86::f2i-cr isa.sm86::f2i-ur
       isa.sm86::i2f-rr isa.sm86::i2f-cr isa.sm86::i2f-ur
       isa.sm86::frnd-rr isa.sm86::frnd-ir isa.sm86::frnd-cr isa.sm86::frnd-ur
+      ;; double-precision floating point (binary64, Float64 capability)
+      isa.sm86::dadd-rr isa.sm86::dadd-rc isa.sm86::dadd-ir
+      isa.sm86::dadd-cr isa.sm86::dadd-ur isa.sm86::dadd-ru
+      isa.sm86::dmul-rr isa.sm86::dmul-cr isa.sm86::dmul-ur
+      isa.sm86::dfma-rr isa.sm86::dfma-rc isa.sm86::dfma-cr
+      isa.sm86::dfma-ur isa.sm86::dfma-ru
+      isa.sm86::f2f64-rr isa.sm86::f2f64-cr isa.sm86::f2f64-ur
       ;; constant buffers and stage I/O
       isa.sm86::ldc isa.sm86::uldc isa.sm86::uldc-idx
       isa.sm86::ald isa.sm86::ast isa.sm86::ipa

@@ -1,8 +1,8 @@
-iadd3-rr: 6 plans, verified 0/0
-iadd3-ri: 5 plans, verified 0/0
-iadd3-ur: 6 plans, verified 0/0
-iadd3-ru: 6 plans, verified 0/0
-uiadd3-rr: 5 plans, verified 0/0
+iadd3-rr: 6 plans, verified 48/48
+iadd3-ri: 5 plans, verified 40/40
+iadd3-ur: 6 plans, verified 48/48
+iadd3-ru: 6 plans, verified 48/48
+uiadd3-rr: 5 plans, verified 40/40
 imad-rr: 6 plans, verified 48/48
 imad-ur: 6 plans, verified 12/12
 imad-ru: 6 plans, verified 12/12
@@ -19,7 +19,7 @@ flo-rr: 1 plans, verified 8/8
 uflo-rr: 4 plans, verified 32/32
 popc-rr: 3 plans, verified 24/24
 upopc-rr: 2 plans, verified 16/16
-brev-rr: 1 plans, verified 8/8
+brev-rr: 2 plans, verified 16/16
 ubrev-rr: 1 plans, verified 8/8
 iabs-rr: 2 plans, verified 16/16
 iabs-ur: 2 plans, verified 16/16
@@ -35,19 +35,19 @@ ulea-rr: 5 plans, verified 33/33
 lop3-rr: 2 plans, verified 4/4
 lop3-ur: 2 plans, verified 16/16
 ulop3-rr: 1 plans, verified 1/1
-shf-rr: 1 plans, verified 8/8
-shf-ri: 1 plans, verified 8/8
-shf-ur: 1 plans, verified 8/8
-ushf-rr: 4 plans, verified 16/16
+shf-rr: 5 plans, verified 40/40
+shf-ri: 5 plans, verified 36/36
+shf-ur: 5 plans, verified 40/40
+ushf-rr: 4 plans, verified 32/32
 prmt-rr: 1 plans, verified 4/4
 prmt-ur: 1 plans, verified 8/8
-p2r-ir: 1 plans, verified 8/8
+p2r-ir: 2 plans, verified 16/16
 r2p-ir: 1 plans, verified 8/8
 cs2r: 3 plans, verified 12/12
 r2ur: 1 plans, verified 8/8
-isetp-rr: 4 plans, verified 24/24
-isetp-ur: 4 plans, verified 24/24
-uisetp-rr: 4 plans, verified 24/24
+isetp-rr: 4 plans, verified 32/32
+isetp-ur: 4 plans, verified 32/32
+uisetp-rr: 4 plans, verified 32/32
 plop3: 5 plans, verified 40/40
 uplop3: 4 plans, verified 32/32
 iadd3-rr: proved
@@ -133,6 +133,7 @@ popc-rr/3: proved
 upopc-rr: proved
 upopc-rr/2: proved
 brev-rr: proved
+brev-rr/2: proved
 ubrev-rr: proved
 iabs-rr: proved
 iabs-rr/2: proved
@@ -170,8 +171,20 @@ lop3-ur: proved
 lop3-ur/2: proved
 ulop3-rr: proved
 shf-rr: proved
+shf-rr/2: proved
+shf-rr/3: proved
+shf-rr/4: proved
+shf-rr/5: proved
 shf-ri: proved
+shf-ri/2: proved
+shf-ri/3: proved
+shf-ri/4: proved
+shf-ri/5: proved
 shf-ur: proved
+shf-ur/2: proved
+shf-ur/3: proved
+shf-ur/4: proved
+shf-ur/5: proved
 ushf-rr: proved
 ushf-rr/2: proved
 ushf-rr/3: proved
@@ -179,6 +192,7 @@ ushf-rr/4: proved
 prmt-rr: proved
 prmt-ur: proved
 p2r-ir: proved
+p2r-ir/2: proved
 r2p-ir: proved
 cs2r: proved
 cs2r/2: proved
@@ -205,7 +219,7 @@ uplop3: proved
 uplop3/2: proved
 uplop3/3: proved
 uplop3/4: proved
-sm86 int on spv: 155 coverings, proved 155
+sm86 int on spv: 169 coverings, proved 169
 == :spv-float
 fadd-rr: 8 plans, verified 64/64
 fadd-ur: 8 plans, verified 64/64
@@ -217,7 +231,7 @@ fsel-rr: 7 plans, verified 56/56
 f2i-rr: 5 plans, verified 2/2
 i2f-rr: 3 plans, verified 0/0
 frnd-rr: 4 plans, verified 0/0
-:spv-float proofs: proved 58, unsupported 0, not proved 8
+:spv-float proofs: proved 54, unsupported 4, not proved 8
 :spv-float no plan:
 == :spv-float-flush
 fadd-rr: 2 plans, verified 10/10
@@ -225,10 +239,10 @@ fmul-rr: 2 plans, verified 8/8
 :spv-float-flush proofs: proved 4, unsupported 0, not proved 0
 :spv-float-flush no plan:
 == :spv-float-any
-ffma-rr: 10 plans, verified 78/80
+ffma-rr: 10 plans, verified 74/80
 fmnmx-rr: 8 plans, verified 64/64
-mufu-rr: 4 plans, verified 28/32
-:spv-float-any proofs: proved 9, unsupported 3, not proved 10
+mufu-rr: 5 plans, verified 33/40
+:spv-float-any proofs: proved 9, unsupported 4, not proved 10
 :spv-float-any no plan:
 == wave2 memory and barriers
 ldg-nou: 3 plans, verified 24/24

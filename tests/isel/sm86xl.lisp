@@ -39,6 +39,7 @@
           isa.sm86::fsetp-rr isa.sm86::fsetp-ir
           isa.sm86::fsel-rr isa.sm86::fsel-ir
           isa.sm86::f2i-rr isa.sm86::i2f-rr isa.sm86::frnd-rr isa.sm86::frnd-ir
+          isa.sm86::dadd-rr isa.sm86::dmul-rr isa.sm86::f2f64-rr
           isa.sm86::bar isa.sm86::membar isa.sm86::ldg isa.sm86::ldg-nou))
 
 (define-spv-translator sm86xla :isa isa.sm86::sm86 :hosts (:spv-float-any)
@@ -118,6 +119,15 @@
            (fsetp-rr :ra 20 :rb 21 :cmp 1 :pred-d 3 :pred-dn 4)
            (fsel-rr :rd 28 :ra 20 :rb 21 :f87w3 3)
            (frnd-rr :rd 29 :rb 24 :f84w2 2 :f75w2 2 :f78w2 3)
+           (exit)))
+   (cons "fp64"
+         '((i2f-rr :rd 20 :rb 1 :f84w2 2 :f75w2 2 :f78w2 0 :b74 1)
+           (i2f-rr :rd 21 :rb 2 :f84w2 2 :f75w2 2 :f78w2 0 :b74 1)
+           (f2f64-rr :rd 22 :rb 20 :f75w2 3 :f84w2 2 :f78w2 0 :b80 0)
+           (f2f64-rr :rd 24 :rb 21 :f75w2 3 :f84w2 2 :f78w2 0 :b80 0)
+           (dadd-rr :rd 26 :ra 22 :rc 24 :a-neg 1)
+           (dmul-rr :rd 28 :ra 26 :rb 24 :b-abs 1)
+           (f2f64-rr :rd 30 :rb 28 :f75w2 2 :f84w2 3 :f78w2 0 :b80 0)
            (exit)))
    (cons "flow"
          '((mov-ir :rd 10 :imm 0)

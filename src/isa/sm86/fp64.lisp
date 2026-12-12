@@ -18,14 +18,14 @@
 
 (defmacro f64-pair (lo hi)
   "Combine low and high 32-bit words into a 64-bit IEEE double pattern."
-  `(logior (ash (wrap 32 ,hi) 32) (wrap 32 ,lo)))
+  `(logior ,lo (ash ,hi 32)))
 
 (defmacro set-dst-pair (val)
-  "Write 64-bit value VAL to GPR pair rd, rd + 1 (writes past 254 dropped)."
+  "Write 64-bit value VAL to GPR pair rd, rd + 1 (writes to RZ dropped)."
   (let ((v (gensym "V")))
     `(let ((,v ,val))
        (set-reg gpr rd (wrap 32 ,v))
-       (when (< rd 254) (set-reg gpr (+ rd 1) (wrap 32 (ash ,v -32)))))))
+       (unless (= rd 255) (set-reg gpr (wrap 8 (+ rd 1)) (ash ,v -32))))))
 
 ;; UNVERIFIED: Hardware DADD non-RNE rounding and edge NaN payloads uncaptured.
 (defsm86-alu dadd (:doc "DADD: 64-bit floating-point addition (second operand in C)"

@@ -52,6 +52,28 @@
       (spvc-write-spv "sm86-mod-flow" x m)
       (spvc-check= "mod-flow floats" (sm86spv-floats x) 1)))
 
+  ;; 1b. Compute harness: binary64 (FP64) arithmetic and F2F64 with Float64 capability
+  (let ((words (spvc-asm
+                '((f2f64-rr :rd 4 :rb 1 :f75w2 3 :f84w2 2 :f78w2 0 :b80 0)
+                  (f2f64-rr :rd 6 :rb 2 :f75w2 3 :f84w2 2 :f78w2 0 :b80 0)
+                  (dadd-rr :rd 8 :ra 4 :rc 6 :a-neg 1)
+                  (dmul-rr :rd 10 :ra 8 :rb 6 :b-abs 1)
+                  (dfma-rr :rd 12 :ra 8 :rb 10 :rc 4 :b-neg 1)
+                  (f2f64-rr :rd 14 :rb 12 :f75w2 2 :f84w2 3 :f78w2 0 :b80 0)
+                  (exit)))))
+    (loop for w in words for i from 0 do (setf (aref (sm86spv-code x) i) w))
+    (let ((m (sm86spv-translate x (length words) 0 1))
+          (has-f64 nil))
+      (spvc-write-spv "sm86-fp64-flow" x m)
+      (loop with at = 5 while (< at m)
+            for w = (aref (sm86spv-words x) at)
+            for len = (ash w -16) for op = (logand w #xFFFF)
+            do (when (and (= op 17) (= (aref (sm86spv-words x) (+ at 1)) 10))
+                 (setq has-f64 t))
+               (incf at len))
+      (spvc-check= "fp64-flow floats" (sm86spv-floats x) 1)
+      (spvc-check= "fp64-flow cap-f64" has-f64 t)))
+
   ;; 2. Control flow: isetp, divergent bra, bssy/bsync, warpsync
   (let ((words (spvc-asm
                 '((isetp-rr :ra 1 :rb 2 :cmp 1 :signed 1 :pred-d 1 :pred-dn 2)
