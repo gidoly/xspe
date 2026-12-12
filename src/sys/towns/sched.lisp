@@ -29,7 +29,7 @@
                *frame-limit* *insn-limit* *hash-every* *next-vblank*
                *unmapped-reads* *unmapped-writes* *port-unmapped*)
          (type u32 *exit-code* *console-len*)
-         (type u8 *towns-stop*)
+         (type u8 *towns-stop* *frame-done*)
          (type (simple-array u8 (4096)) *console-buf*))
 
 (defparameter *cpu* (make-i386))
@@ -43,6 +43,7 @@
 (defparameter *hash-every* 0)
 (defparameter *next-vblank* +frame-ticks+)
 (defparameter *towns-stop* 0)                ; 0=go, 1=frame/insn limit, 2=exit, 3=fault
+(defparameter *frame-done* 0)                ; 1=frame slice ended; cleared by run-until-frame-end
 (defparameter *exit-code* 0)
 (defparameter *unmapped-reads* 0)
 (defparameter *unmapped-writes* 0)
@@ -56,7 +57,7 @@
 
 (defun sched-reset ()
   (setq *ticks* 0 *insns* 0 *frames* 0 *vblanks* 0 *int-calls* 0
-        *next-vblank* +frame-ticks+ *towns-stop* 0 *exit-code* 0
+        *next-vblank* +frame-ticks+ *towns-stop* 0 *frame-done* 0 *exit-code* 0
         *unmapped-reads* 0 *unmapped-writes* 0 *port-unmapped* 0
         *console-len* 0)
   (dotimes (i 4096) (setf (aref *console-buf* i) 0))

@@ -76,10 +76,8 @@
            (when (/= (logand (aref *vdc-regs* #x0F) #x10) 0)
              (vdc-run-satb-dma))        ; auto VRAM->SATB DMA on VBlank
            (vdc-raise #x20 #x08)        ; VBlank IRQ
-           (setq *frames* (+ *frames* 1))
-           (pce-frame)
-           (when (and (> *frame-limit* 0) (>= *frames* *frame-limit*))
-             (setq *pce-stop* 1)))
+           (setq *frames* (+ *frames* 1) *frame-done* 1)
+           (pce-frame))
           ((>= *scanline* +lines-per-frame+)
            (setq *scanline* 0))))
   nil)

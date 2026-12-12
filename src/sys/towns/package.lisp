@@ -12,7 +12,7 @@
    #:+screen-w+ #:+screen-h+ #:+screen-pixels+
    ;; scheduler & state
    #:*cpu* #:*ticks* #:*insns* #:*frames* #:*vblanks* #:*int-calls*
-   #:*towns-stop* #:*exit-code* #:*frame-limit* #:*insn-limit* #:*hash-every*
+   #:*towns-stop* #:*frame-done* #:*exit-code* #:*frame-limit* #:*insn-limit* #:*hash-every*
    #:*unmapped-reads* #:*unmapped-writes* #:*port-unmapped*
    #:*console-buf* #:*console-len*
    #:*ram* #:*vram* #:*sram* #:*fb*

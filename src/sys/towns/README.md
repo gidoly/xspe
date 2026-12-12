@@ -28,8 +28,9 @@ the unified IA-32 system-level CPU in `src/isa/x86/ia32` (`XSPE_I386_BUS`, `XSPE
   and Video mode (`FDA0h`).
 - **Towns OS / Phar Lap HLE (`dos.lisp`, `loader.lisp`):**
   - Loaders for Phar Lap `.EXP` (`MP` and `P3`), IA-32 `ELF32`, and raw flat 32-bit binaries.
-  - Real IDT trap gates dispatching `INT 21h` (console output, time, DOS/Towns OS version, heap
-    allocation, clean exit) and `INT 90h` TBIOS (screen/VRAM query, VBlank/present, joypad read).
+  - Real IDT trap gates dispatching declarative `src/core/hook.lisp` (`deftowns-int` / `hook-syscalls`)
+    handlers for `INT 21h` (console output, time, DOS/Towns OS version, heap allocation, clean exit)
+    and `INT 90h` TBIOS (screen/VRAM query, VBlank/present, joypad read).
 
 ## Tests
 

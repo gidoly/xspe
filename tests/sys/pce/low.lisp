@@ -96,7 +96,7 @@
   (mem-write 8 (+ +rom-base+ #x1FFE) #x00) (mem-write 8 (+ +rom-base+ #x1FFF) #xE0)
   (pce-power-on)
   (setq *frame-limit* 3 *insn-limit* 0)
-  (pce-run)
+  (loop while (= *pce-stop* 0) do (pce-run))
   (let ((sz (pce-size))
         (h (pce-frame-hash)))
     (declare (type u32 sz) (type u64 h))

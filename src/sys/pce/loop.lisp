@@ -5,7 +5,7 @@
 
 (defun pce-reset ()
   "Reset all PC Engine hardware, clearing Work RAM, VRAM and SATB."
-  (setq *cycles* 0 *insns* 0 *frames* 0 *scanline* 0 *line-cyc* 0 *pce-stop* 0)
+  (setq *cycles* 0 *insns* 0 *frames* 0 *scanline* 0 *line-cyc* 0 *pce-stop* 0 *frame-done* 0)
   (dotimes (i #x2000) (mem-write 8 (+ +ram-base+ i) 0))
   (dotimes (i #x10000) (mem-write 8 (+ +vram-base+ i) 0))
   (dotimes (i #x200) (mem-write 8 (+ +satb-base+ i) 0))
@@ -21,16 +21,19 @@
   (isa.m6502::huc6280-reset *cpu*)
   nil)
 
+(defun pce-step (cpu)
+  (declare (type m6502 cpu))
+  (isa.m6502::huc6280-step cpu)
+  (setq *insns* (wrap 64 (+ *insns* 1)))
+  nil)
+
 (defun pce-run ()
+  "Run until a frame ends or a limit stops it."
   (let ((cpu *cpu*))
     (declare (type m6502 cpu))
-    (loop
-      (when (/= *pce-stop* 0) (return))
-      (isa.m6502::huc6280-step cpu)
-      (setq *insns* (+ *insns* 1))
-      (when (/= (m6502-exc cpu) 0)
-        (setq *pce-stop* 2)
-        (return))
-      (when (and (> *insn-limit* 0) (>= *insns* *insn-limit*))
-        (setq *pce-stop* 1))))
-  nil)
+    (run-until-frame-end (*pce-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
+        (progn
+          (pce-step cpu)
+          (when (/= (m6502-exc cpu) 0)
+            (setq *pce-stop* 2)
+            (return))))))

@@ -20,11 +20,12 @@
 (defconstant +stage-base+ #x00400000)   ; HuCard loader staging buffer
 
 (declaim (type m6502 *cpu*)
-         (type u8 *pce-stop*)
+         (type u8 *pce-stop* *frame-done*)
          (type u32 *scanline* *line-cyc* *rom-size*)
          (type u64 *cycles* *insns* *frames* *frame-limit* *insn-limit*))
 (defvar *cpu* (make-m6502))
 (defparameter *pce-stop* 0)             ; 0: running, 1: limit, 2: fault
+(defparameter *frame-done* 0)           ; 1: a frame ended at VBlank; cleared by run-until-frame-end
 (defparameter *scanline* 0)
 (defparameter *line-cyc* 0)
 (defparameter *rom-size* 0)

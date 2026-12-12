@@ -106,101 +106,171 @@
           (i386-eflags cpu) (logior new-eflags 2)))
   nil)
 
-(defun dos-int21 (cpu)
-  "Handle Towns OS / Phar Lap DOS-Extender INT 21h service calls."
-  (declare (type i386 cpu))
-  (let* ((eax (aref (i386-gprs cpu) 0))
-         (ecx (aref (i386-gprs cpu) 1))
-         (edx (aref (i386-gprs cpu) 2))
-         (ebx (aref (i386-gprs cpu) 3))
-         (ah (logand (ash eax -8) #xFF))
-         (al (logand eax #xFF))
-         (cf 0))
-    (declare (type u32 eax ecx edx ebx) (type u8 ah al cf))
-    (cond
-      ;; AH=02h: write character in DL to console
-      ((= ah #x02)
-       (console-putc (logand edx #xFF))
-       (setf (aref (i386-gprs cpu) 0) (logior (logand eax #xFFFFFF00) (logand edx #xFF))))
-      ;; AH=09h: write '$'-terminated string at EDX
-      ((= ah #x09)
-       (let ((p edx))
-         (declare (type u32 p))
-         (dotimes (i 1024)
-           (let ((c (lin-read p 1)))
-             (declare (type u8 c))
-             (when (or (= c #x24) (= c 0)) (return))
-             (console-putc c)
-             (setq p (wrap 32 (+ p 1)))))))
-      ;; AH=2Ch: get time (deterministic from frame count)
-      ((= ah #x2C)
-       (let* ((sec (mod (floor *frames* +frame-hz+) 60))
-              (cs (floor (* (mod *frames* +frame-hz+) 100) +frame-hz+)))
-         (declare (type u32 sec cs))
-         (setf (aref (i386-gprs cpu) 1) 0
-               (aref (i386-gprs cpu) 2) (logior (ash sec 8) (logand cs #xFF)))))
-      ;; AH=30h: get DOS / Towns OS version (5.0, OEM "TO")
-      ((= ah #x30)
-       (setf (aref (i386-gprs cpu) 0) #x00000005
-             (aref (i386-gprs cpu) 3) #x0000544F
-             (aref (i386-gprs cpu) 1) 0))
-      ;; AH=40h: write ECX bytes from EDX to handle EBX (stdout=1 / stderr=2)
-      ((= ah #x40)
-       (if (or (= ebx 1) (= ebx 2))
-           (let ((n (min ecx 1024)))
-             (declare (type u32 n))
-             (dotimes (i n)
-               (console-putc (lin-read (wrap 32 (+ edx i)) 1)))
-             (setf (aref (i386-gprs cpu) 0) n))
-           (progn (setq cf 1) (setf (aref (i386-gprs cpu) 0) 6))))
-      ;; AH=48h: allocate EBX paragraphs (16 bytes each) from extended heap
-      ((= ah #x48)
-       (let* ((bytes (wrap 32 (ash (max ebx 1) 4)))
-              (aligned (logand (+ *heap-ptr* 15) #xFFFFFFF0)))
-         (declare (type u32 bytes aligned))
-         (if (<= (+ aligned bytes) +heap-top+)
-             (progn
-               (setq *heap-ptr* (+ aligned bytes))
-               (setf (aref (i386-gprs cpu) 0) aligned))
-             (progn
-               (setq cf 1)
-               (setf (aref (i386-gprs cpu) 0) 8
-                     (aref (i386-gprs cpu) 3) (ash (- +heap-top+ *heap-ptr*) -4))))))
-      ;; AH=4Ch: terminate process with return code AL
-      ((= ah #x4C)
-       (setq *exit-code* al *towns-stop* 2))
-      (t
-       ;; Unhandled DOS function: set CF and return error 1 (invalid function)
-       (setq cf 1)
-       (setf (aref (i386-gprs cpu) 0) 1)))
-    (dos-iretd cpu cf))
-  nil)
+;;; ---- declarative INT 21h / INT 90h HLE hooks (src/core/hook.lisp) -----------------------------
+;;; Each Towns OS / Phar Lap (INT 21h) and TBIOS (INT 90h) service is declared with DEFTOWNS-INT
+;;; in core's shared hook grammar (:abi :sysv-i386, :via :address at the IDT trap gate address,
+;;; :selector ("EAX" (ash ah 8)) with :selector-mask #xFF00). DEFINE-TOWNS-INT-DISPATCH generates
+;;; DOS-INT21 and DOS-INT90 from HOOK-SYSCALLS.
 
-(defun dos-int90 (cpu)
-  "Handle FM Towns TBIOS INT 90h minimal HLE services."
-  (declare (type i386 cpu))
-  (let* ((eax (aref (i386-gprs cpu) 0))
-         (ah (logand (ash eax -8) #xFF)))
-    (declare (type u32 eax) (type u8 ah))
-    (cond
-      ;; AH=00h: query screen geometry and VRAM/Sprite RAM bases
-      ((= ah #x00)
-       (setf (aref (i386-gprs cpu) 0) *fb-w*
-             (aref (i386-gprs cpu) 3) *fb-h*
-             (aref (i386-gprs cpu) 1) +vram-base+
-             (aref (i386-gprs cpu) 2) +sram-base+))
-      ;; AH=01h: present frame / wait VBlank -> return frame count in EAX
-      ((= ah #x01)
-       (setq *frames* (+ *frames* 1) *vblanks* (+ *vblanks* 1))
-       (towns-present-frame)
-       (setf (aref (i386-gprs cpu) 0) (wrap 32 *vblanks*)))
-      ;; AH=02h: read joypads -> AL=pad1, AH=pad2
-      ((= ah #x02)
-       (setf (aref (i386-gprs cpu) 0) (logior *pad1* (ash *pad2* 8))))
-      (t
-       (setf (aref (i386-gprs cpu) 0) 0)))
-    (dos-iretd cpu 0))
-  nil)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *towns-int-entries*
+    `((:dos   ,(+ +trap-base+ (* #x21 4)) #x21)
+      (:tbios ,(+ +trap-base+ (* #x90 4)) #x90))
+    "(TABLE ENTRY VECTOR): each HLE interrupt table's IDT trap gate address and vector number")
+  (defparameter *towns-int-outcomes* '(:go :error :exit)
+    "outcomes of an HLE interrupt body: :go (CF=0), :error (CF=1), :exit (process terminated)")
+
+  (defun towns-int-handler (table ah)
+    (intern (format nil "HLE-~A-~2,'0X" (symbol-name table) ah) :sys.towns)))
+
+(defmacro deftowns-int (table ah name &rest proto-and-body)
+  "Declare Towns OS / TBIOS interrupt handler NAME for AH on TABLE (:dos = INT 21h, :tbios = INT 90h)
+   in the shared hook grammar (src/core/hook.lisp) and define its body."
+  (multiple-value-bind (plist body) (hook-split proto-and-body)
+    (let* ((spec (or (assoc table *towns-int-entries*)
+                     (error "deftowns-int ~A: unknown table ~S" name table)))
+           (entry (second spec))
+           (vec (third spec))
+           (where (format nil "~A (INT ~2,'0Xh AH=~2,'0Xh)" name vec ah))
+           (h (towns-int-handler table ah))
+           (full (list* :abi :sysv-i386 :via :address :at entry
+                        :selector (list "EAX" (ash ah 8)) :selector-mask #xFF00
+                        :handler h :ret (or (getf plist :ret) :void) :args (getf plist :args)
+                        :effects (or (getf plist :effects) :any)
+                        :install (hook-check-install where plist '(:thunk) :thunk)
+                        :outcomes (hook-check-outcomes where plist *towns-int-outcomes*)
+                        (hook-clobbers-given plist))))
+      (hook-check-proto where full)
+      (hook-check-via where (list :via :address) '(:address) :address)
+      (hook-check-at where full :sysv-i386 nil)
+      (hook-declare name full)
+      `(defun ,h (cpu)
+         (declare (type i386 cpu) (ignorable cpu))
+         (let ((eax (aref (i386-gprs cpu) 0))
+               (ecx (aref (i386-gprs cpu) 1))
+               (edx (aref (i386-gprs cpu) 2))
+               (ebx (aref (i386-gprs cpu) 3)))
+           (declare (type u32 eax ecx edx ebx) (ignorable eax ecx edx ebx))
+           (macrolet ((int-error () '(return-from ,h 1))
+                      (int-exit (code)
+                        (list 'progn (list 'setq '*exit-code* code '*towns-stop* 2) '(return-from ,h 0))))
+             ,@body))
+         0))))
+
+;;; ---- Towns OS / Phar Lap INT 21h services -----------------------------------------------------
+
+(deftowns-int :dos #x02 "dos.putchar" :ret :u32
+  ;; Write character in DL to console; return character in AL.
+  (console-putc (logand edx #xFF))
+  (setf (aref (i386-gprs cpu) 0) (logior (logand eax #xFFFFFF00) (logand edx #xFF))))
+
+(deftowns-int :dos #x09 "dos.puts" :ret :void
+  ;; Write '$'-terminated string at EDX.
+  (let ((p edx))
+    (declare (type u32 p))
+    (dotimes (i 1024)
+      (let ((c (lin-read p 1)))
+        (declare (type u8 c))
+        (when (or (= c #x24) (= c 0)) (return))
+        (console-putc c)
+        (setq p (wrap 32 (+ p 1)))))))
+
+(deftowns-int :dos #x2C "dos.get_time" :ret :void :clobbers ("ECX" "EDX")
+  ;; Get time (deterministic from frame count).
+  (let* ((sec (mod (floor *frames* +frame-hz+) 60))
+         (cs (floor (* (mod *frames* +frame-hz+) 100) +frame-hz+)))
+    (declare (type u32 sec cs))
+    (setf (aref (i386-gprs cpu) 1) 0
+          (aref (i386-gprs cpu) 2) (logior (ash sec 8) (logand cs #xFF)))))
+
+(deftowns-int :dos #x30 "dos.get_version" :ret :u32 :clobbers ("EAX" "EBX" "ECX")
+  ;; Get DOS / Towns OS version (5.0, OEM "TO").
+  (setf (aref (i386-gprs cpu) 0) #x00000005
+        (aref (i386-gprs cpu) 3) #x0000544F
+        (aref (i386-gprs cpu) 1) 0))
+
+(deftowns-int :dos #x40 "dos.write" :ret :u32 :outcomes (:error)
+  ;; Write ECX bytes from EDX to handle EBX (stdout=1 / stderr=2).
+  (if (or (= ebx 1) (= ebx 2))
+      (let ((n (min ecx 1024)))
+        (declare (type u32 n))
+        (dotimes (i n)
+          (console-putc (lin-read (wrap 32 (+ edx i)) 1)))
+        (setf (aref (i386-gprs cpu) 0) n))
+      (progn
+        (setf (aref (i386-gprs cpu) 0) 6)
+        (int-error))))
+
+(deftowns-int :dos #x48 "dos.alloc" :ret :u32 :clobbers ("EAX" "EBX") :outcomes (:error)
+  ;; Allocate EBX paragraphs (16 bytes each) from extended heap.
+  (let* ((bytes (wrap 32 (ash (max ebx 1) 4)))
+         (aligned (logand (+ *heap-ptr* 15) #xFFFFFFF0)))
+    (declare (type u32 bytes aligned))
+    (if (<= (+ aligned bytes) +heap-top+)
+        (progn
+          (setq *heap-ptr* (+ aligned bytes))
+          (setf (aref (i386-gprs cpu) 0) aligned))
+        (progn
+          (setf (aref (i386-gprs cpu) 0) 8
+                (aref (i386-gprs cpu) 3) (ash (- +heap-top+ *heap-ptr*) -4))
+          (int-error)))))
+
+(deftowns-int :dos #x4C "dos.exit" :ret :void :outcomes (:exit)
+  ;; Terminate process with return code AL.
+  (int-exit (logand eax #xFF)))
+
+;;; ---- FM Towns TBIOS INT 90h services ----------------------------------------------------------
+
+(deftowns-int :tbios #x00 "tbios.query_screen" :ret :u32 :clobbers ("EAX" "EBX" "ECX" "EDX")
+  ;; Query screen geometry and VRAM/Sprite RAM bases.
+  (setf (aref (i386-gprs cpu) 0) *fb-w*
+        (aref (i386-gprs cpu) 3) *fb-h*
+        (aref (i386-gprs cpu) 1) +vram-base+
+        (aref (i386-gprs cpu) 2) +sram-base+))
+
+(deftowns-int :tbios #x01 "tbios.present" :ret :u32
+  ;; Present frame / wait VBlank -> return frame count in EAX.
+  (setq *frames* (+ *frames* 1) *vblanks* (+ *vblanks* 1))
+  (towns-present-frame)
+  (setf (aref (i386-gprs cpu) 0) (wrap 32 *vblanks*)))
+
+(deftowns-int :tbios #x02 "tbios.read_pads" :ret :u32
+  ;; Read joypads -> AL=pad1, AH=pad2.
+  (setf (aref (i386-gprs cpu) 0) (logior *pad1* (ash *pad2* 8))))
+
+;;; ---- Generated dispatch tables from HOOK-SYSCALLS ---------------------------------------------
+
+(defmacro define-towns-int-dispatch ()
+  "Generate DOS-INT21 and DOS-INT90 from the declared :sysv-i386 hooks (HOOK-SYSCALLS)."
+  (let ((dos-entry (second (assoc :dos *towns-int-entries*)))
+        (tbios-entry (second (assoc :tbios *towns-int-entries*))))
+    `(progn
+       (defun dos-int21 (cpu)
+         "Handle Towns OS / Phar Lap DOS-Extender INT 21h service calls."
+         (declare (type i386 cpu))
+         (let* ((sel (logand (aref (i386-gprs cpu) 0) #xFF00))
+                (cf (the u8
+                         (case sel
+                           ,@(loop for (v nil p) in (hook-syscalls :sysv-i386 dos-entry)
+                                   collect `((,v) (,(getf p :handler) cpu)))
+                           (t (setf (aref (i386-gprs cpu) 0) 1) 1)))))
+           (declare (type u32 sel) (type u8 cf))
+           (dos-iretd cpu cf))
+         nil)
+       (defun dos-int90 (cpu)
+         "Handle FM Towns TBIOS INT 90h minimal HLE services."
+         (declare (type i386 cpu))
+         (let* ((sel (logand (aref (i386-gprs cpu) 0) #xFF00))
+                (cf (the u8
+                         (case sel
+                           ,@(loop for (v nil p) in (hook-syscalls :sysv-i386 tbios-entry)
+                                   collect `((,v) (,(getf p :handler) cpu)))
+                           (t (setf (aref (i386-gprs cpu) 0) 0) 0)))))
+           (declare (type u32 sel) (type u8 cf))
+           (dos-iretd cpu cf))
+         nil))))
+
+(define-towns-int-dispatch)
 
 (defun dos-handle-int (cpu vec)
   "Dispatch IDT trap gate for interrupt vector VEC."

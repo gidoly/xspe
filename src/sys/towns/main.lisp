@@ -41,7 +41,7 @@
 (defun machine-run (until)
   (declare (type u64 until) (ignore until))
   (setq *frame-limit* (wrap 64 (+ *frames* 1)) *insn-limit* *opt-insns* *towns-stop* 0)
-  (towns-run)
+  (towns-run-frame)
   (cond ((= *towns-stop* 2) +run-exit+)
         ((= *towns-stop* 3) +run-fault+)
         (t +run-go+)))

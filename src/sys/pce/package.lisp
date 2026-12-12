@@ -5,9 +5,9 @@
   (:use :cl :core :lib :isa.m6502)
   (:export
     ;; CPU and clock (sched.lisp, loop.lisp)
-    #:*cpu* #:*now* #:*cycles* #:*insns* #:*frames* #:*scanline* #:*frame-limit* #:*insn-limit* #:*pce-stop*
+    #:*cpu* #:*now* #:*cycles* #:*insns* #:*frames* #:*scanline* #:*frame-limit* #:*insn-limit* #:*pce-stop* #:*frame-done*
     #:+cpu-hz+ #:+screen-w+ #:+screen-h+
-    #:pce-clock-usec #:pce-reset #:pce-power-on #:pce-run
+    #:pce-clock-usec #:pce-reset #:pce-power-on #:pce-step #:pce-run
     ;; memory & I/O (sched.lisp, bus.lisp)
     #:+rom-base+ #:+ram-base+ #:+bram-base+ #:+vram-base+ #:+screen+
     #:*rom-size* #:*irq-disable* #:*irq-status* #:*timer-counter* #:*timer-reload* #:*timer-enable*

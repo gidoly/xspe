@@ -75,14 +75,5 @@
   "run until a frame ends, a limit is reached, or the ARM60 faults"
   (let ((cpu *cpu*))
     (declare (type arm cpu))
-    (loop
-      (when (or (/= *td-stop* 0) (/= *frame-done* 0)) (return))
-      (when (and (/= *insn-limit* 0) (>= *insns* *insn-limit*))
-        (setq *td-stop* 1)
-        (return))
-      (td-step cpu))
-    (when (/= *frame-done* 0)
-      (setq *frame-done* 0))
-    (when (and (/= *frame-limit* 0) (>= *frames* *frame-limit*))
-      (setq *td-stop* 1)))
-  nil)
+    (run-until-frame-end (*td-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
+        (td-step cpu))))
