@@ -120,6 +120,30 @@
 (defun mx-tic-texture (gfx u tic)
   "unit U of GFX from the texture header TIC -> 1, or 0 (refused: the unit off)"
   (declare (type gfx gfx) (type (unsigned-byte 32) u) (type (simple-array (unsigned-byte 32) (8)) tic))
+  (when (= (logior (aref tic 0) (aref tic 1) (aref tic 2) (aref tic 3)
+                   (aref tic 4) (aref tic 5) (aref tic 6) (aref tic 7))
+           0)
+    (let ((zero (gfx-code component-swizzle zero)))
+      (declare (type (unsigned-byte 8) zero))
+      (setf (gs texture u enable) 1
+            (gs texture u kind) (gfx-code texture-kind d2)
+            (gs texture u format) (mx-texture-texfmt (logior #x08 (ash 2 7)))
+            (gs texture u address) 0
+            (gs texture u layout) (gfx-code texture-layout linear)
+            (gs texture u tile-mode) 0
+            (gs texture u pitch) 4
+            (gs texture u width) 1
+            (gs texture u height) 1
+            (gs texture u depth) 1
+            (gs texture u levels) 1
+            (gs texture u swizzle-r) zero
+            (gs texture u swizzle-g) zero
+            (gs texture u swizzle-b) zero
+            (gs texture u swizzle-a) zero
+            (gs texture u srgb) 0
+            (gs texture u unnormalized) 0))
+    (setq *mx-tex-derived* (+ *mx-tex-derived* 1))
+    (return-from mx-tic-texture 1))
   (let* ((version (mxt :tic-bl tic header-version))
          (bl (= version (mxtv :tic-bl header-version select-blocklinear)))
          (buf (= version (mxtv :tic-bl header-version select-one-d-buffer)))

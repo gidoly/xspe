@@ -9,8 +9,8 @@ nvn: depth mode 42 is invalid: keeping 1
 ok invalid origin kept: 1
 ok invalid depth kept: 1
 ok refusals counted: 2
-ok API major: 53
-ok API minor: 105
+ok API major: 55
+ok API minor: 8
 ok UBO align: 256
 ok extra device info queries: (5 1 1 1 5 1 1)
 ok texture handle: 4566548743

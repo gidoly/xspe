@@ -180,6 +180,43 @@
     (t-check "Ounce stage > 7 refused" (nvn-program-set-shaders oprog 1 (+ osdata 16)) 0)
     (nvn-program-finalize oprog))
 
+  ;; Queue initializes zpass pixel counter enabled, and indirect draws expand from GPU memory
+  (t-check "queue enables zpass pixel count"
+           (isa.sm53::mx-r3d (nvn-queue-channel q) (mxr :3d set-zpass-pixel-count)) 1)
+  (let ((ind-a (+ gva #x8000))
+        (ind-e (+ gva #x8100))
+        (cnt-g (+ gva #x8200)))
+    ;; DrawArraysIndirect: count=6, inst=2, first=1, baseInst=5
+    (mx-write32 ind-a 6) (mx-write32 (+ ind-a 4) 2) (mx-write32 (+ ind-a 8) 1) (mx-write32 (+ ind-a 12) 5)
+    ;; Second arrays entry at +24 (stride 24): count=3, inst=1, first=4, baseInst=9
+    (mx-write32 (+ ind-a 24) 3) (mx-write32 (+ ind-a 28) 1) (mx-write32 (+ ind-a 32) 4) (mx-write32 (+ ind-a 36) 9)
+    ;; DrawElementsIndirect: count=12, inst=1, firstIdx=2, baseVtx=7, baseInst=3
+    (mx-write32 ind-e 12) (mx-write32 (+ ind-e 4) 1) (mx-write32 (+ ind-e 8) 2)
+    (mx-write32 (+ ind-e 12) 7) (mx-write32 (+ ind-e 16) 3)
+    ;; Indirect draw count = 2
+    (mx-write32 cnt-g 2)
+    (setq *t-events* nil)
+    (nvn-cmd-begin-recording cb)
+    (nvn-ctl-write-ind cb +nvn-ind-arrays+ 4 0 ind-a 0 0 1 0)
+    (nvn-ctl-write-ind cb +nvn-ind-elements+ 5 1 ind-e (+ gva #x2000) 0 1 0)
+    (nvn-ctl-write-ind cb +nvn-ind-multi-arrays+ 4 0 ind-a 0 cnt-g 2 24)
+    (nw64 handles (nvn-cmd-end-recording cb))
+    (nvn-queue-submit-commands q 1 handles)
+    (nvn-queue-finish q)
+    (t-check "indirect draw event count" (length *t-events*) 6)
+    (t-check "indirect arrays inst 0" (nth 0 *t-events*)
+             (list :draw (gfx-code draw-kind direct) 6 1 0 5 (gfx-code topology triangle-list)
+                   (+ gva #x300) (+ gva #x100) (+ gva #x500)))
+    (t-check "indirect arrays inst 1" (nth 1 *t-events*)
+             (list :draw (gfx-code draw-kind direct) 6 1 0 6 (gfx-code topology triangle-list)
+                   (+ gva #x300) (+ gva #x100) (+ gva #x500)))
+    (t-check "indirect elements" (nth 2 *t-events*)
+             (list :draw (gfx-code draw-kind indexed) 12 0 7 3 (gfx-code topology triangle-strip)
+                   (+ gva #x300) (+ gva #x100) (+ gva #x500)))
+    (t-check "multi indirect arrays draw 1" (nth 5 *t-events*)
+             (list :draw (gfx-code draw-kind direct) 3 4 0 9 (gfx-code topology triangle-list)
+                   (+ gva #x300) (+ gva #x100) (+ gva #x500))))
+
   (nvn-program-finalize prog)
   (nvn-cmd-finalize cb)
   (nvn-queue-finalize q)

@@ -31,9 +31,9 @@
   (t-check "refusals counted" *nvn-refused* 2)
   ;; GetInteger
   (nvn-device-get-integer dev #x00 out)
-  (t-check "API major" (nr32 out) 53)
+  (t-check "API major" (nr32 out) 55)
   (nvn-device-get-integer dev #x01 out)
-  (t-check "API minor" (nr32 out) 105)
+  (t-check "API minor" (nr32 out) 8)
   (nvn-device-get-integer dev #x04 out)
   (t-check "UBO align" (nr32 out) #x100)
   (t-check "extra device info queries"
