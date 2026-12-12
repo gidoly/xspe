@@ -108,4 +108,8 @@
 (format t "kit:~%")
 (case-of #xD0000 4 (2 #x60 4 1 0 #xD0000 0 #x60 64 8 1 0 0 0) (2 #x6C 0) (2 #x6D #x11111111))
 (case-of #xD0000 4 (4 #x1C3 #x60) (4 #x100 0 #x10000 0 #xD0000 0 0 4 1) (4 #xC0 #x280))
+;; 9: unaligned non-16-byte copy from pitch (#x10003, pitch 32) to block linear (#xE0000, ox=5, oy=0), 21x3
+(case-of #xE0000 32 (4 #x1C3 #x10 32 16 1 0 #x00000005) (4 #x100 0 #x10003 0 #xE0000 32 0 21 3) (4 #xC0 #x280))
+;; 10: overlapping backward copy (#x10FF8 -> #x10FF9, 24 bytes) crossing the #x11000 page boundary
+(case-of #x10FF8 8 (4 #x100 0 #x10FF8 0 #x10FF9 0 0 24 1) (4 #xC0 #x180))
 (format t "copies ~D, refused ~D, unrun ~D~%" *mx-dma-copies* *mx-refused* *mx-unrun*)

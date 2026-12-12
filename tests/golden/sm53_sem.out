@@ -267,6 +267,17 @@ atom.safeadd old                 00000014
 atom.safeadd mem                 00000019
 atom.exch old                    00000019
 atom.exch mem                    00001234
+lop.cc preserves C/O             0000000C
+lop.cc.x zf stays 0              0000000C
+lop32i.cc.x preserves C/O/ZF     0000000D
+lop3.cc preserves C/O            0000000C
+iset.cc clears C/O               00000002
+imnmx.cc clears C/O              00000002
+bfe.cc clears C/O                00000000
+bfi.cc clears C/O                00000000
+i2i.cc clears C/O                00000000
+pset.cc clears C/O               00000002
+cset.cc clears C/O               00000002
 254 encodings, 254 with semantics
 PASS
 [exit 0]

@@ -53,9 +53,20 @@
            of (add-overflow 32 ,a ,b ,cin)))
        ,s)))
 
-;; Z and S of a logic result, with x (.X) the old Z ANDed in; C and O keep
-;; their values (registers.c shader_flags_logic_extended)
+;; Z and S of a logic result, with C and O cleared (registers.c shader_flags_logic)
+;; UNVERIFIED: derived from ScarletNX registers.c (shader_flags_logic clears cc_c/cc_o for FlagsLogic callers)
 (defmacro cc-logic (v x)
+  (let ((r (gensym "V")))
+    `(let ((,r ,v))
+       (set-reg-fields cc zf (if (= ,x 1) (logand (b2i (= ,r 0)) (reg-field cc zf)) (b2i (= ,r 0)))
+                          sf (bit-at ,r 31)
+                          cf 0
+                          of 0))))
+
+;; Z and S of a logic result, with x (.X) the old Z ANDed in; C and O keep
+;; their values (registers.c shader_flags_logic_extended, for LOP/LOP32I/LOP3)
+;; UNVERIFIED: derived from ScarletNX registers.c (shader_flags_logic_extended)
+(defmacro cc-logic-ext (v x)
   (let ((r (gensym "V")))
     `(let ((,r ,v))
        (set-reg-fields cc zf (if (= ,x 1) (logand (b2i (= ,r 0)) (reg-field cc zf)) (b2i (= ,r 0)))
@@ -139,7 +150,7 @@
 (defmacro lop-body (b-form)
   `(let ((v (lop-value ,b-form)))
      (set-reg gpr rd v)
-     (when (= cc 1) (cc-logic v x))
+     (when (= cc 1) (cc-logic-ext v x))
      (lop-predicate v)))
 
 (defsm53 lop-r (:doc "LOP_R") (lop-body (b-reg)))
@@ -148,7 +159,7 @@
 (defsm53 lop32i (:doc "LOP32I")
   (let ((v (lop-value imm32)))
     (set-reg gpr rd v)
-    (when (= cc 1) (cc-logic v x))))
+    (when (= cc 1) (cc-logic-ext v x))))
 
 ;;; ---- LOP3 ([sm53_int.sail] execute_LOP3; lut3.sail) --------------------------
 ;; core's lut3-bits: bit i of the result is bit (4 a_i + 2 b_i + c_i) of lut, the
@@ -157,16 +168,16 @@
 (defsm53 lop3-r (:doc "LOP3_R")
   (let ((v (lut3-bits 32 lut (reg gpr ra) (b-reg) (reg gpr rc))))
     (set-reg gpr rd v)
-    (when (= cc 1) (cc-logic v x))
+    (when (= cc 1) (cc-logic-ext v x))
     (lop-predicate v)))
 (defsm53 lop3-c (:doc "LOP3_C")
   (let ((v (lut3-bits 32 lut (reg gpr ra) (b-cbuf) (reg gpr rc))))
     (set-reg gpr rd v)
-    (when (= cc 1) (cc-logic v x))))
+    (when (= cc 1) (cc-logic-ext v x))))
 (defsm53 lop3-i (:doc "LOP3_I")
   (let ((v (lut3-bits 32 lut (reg gpr ra) (b-imm) (reg gpr rc))))
     (set-reg gpr rd v)
-    (when (= cc 1) (cc-logic v x))))
+    (when (= cc 1) (cc-logic-ext v x))))
 
 ;;; ---- MOV, MOV32I, SEL ([sm53_int.sail] execute_MOV, execute_MOV32I, execute_SEL) ---
 ;; MOV writes only with the mask 1 or 15 (the translator's reading: a mask of
