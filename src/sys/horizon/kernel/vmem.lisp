@@ -393,15 +393,21 @@
   "the memory the process uses: its modules, its main stack, its heap, its physical memory, its system resource"
   (+ *vm-code* *vm-stack* *vm-heap* *vm-phys* *npdm-sysres*))
 
-(defun vm-total ()
-  "the total memory: the application pool, at most the heap region (info.lisp's GetInfo 6)"
+(defun vm-pool-reach ()
+  "the application pool, at most the heap region (svc_mem.c's reach(mem_total()))"
   (min +application-pool+ +heap-region-size+))
+
+(defun vm-total ()
+  "the total memory: the pool reach, never below what the process already holds (info.lisp's GetInfo 6)"
+  (let ((reach (vm-pool-reach)) (used (vm-used)))
+    (declare (type (unsigned-byte 64) reach used))
+    (if (> reach used) reach used)))
 
 ;;; ---- the heap ----------------------------------------------------------------------------------
 
 (defun vm-budget ()
   "what the heap and the physical memory may use between them (svc_mem.c's heap_budget)"
-  (let ((fixed (+ *vm-code* *vm-stack* *npdm-sysres*)) (total (vm-total)))
+  (let ((fixed (+ *vm-code* *vm-stack* *npdm-sysres*)) (total (vm-pool-reach)))
     (declare (type (unsigned-byte 64) fixed total))
     (if (< fixed total) (- total fixed) 0)))
 

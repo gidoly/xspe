@@ -290,7 +290,7 @@
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 53 "OpenReadOnlySaveDataFileSystem"
   :args ((space-id "nn::fs::SaveDataSpaceId") (attribute "nn::fs::SaveDataAttribute"))
   :out-objects ((filesystem "nn::fssrv::sf::IFileSystem"))
-  (fsp-give filesystem "nn::fssrv::sf::IFileSystem" (fss-open-save (wr8 (+ attribute #x20)) attribute) fss-close))
+  (fsp-give filesystem "nn::fssrv::sf::IFileSystem" (fss-open-save-ro (wr8 (+ attribute #x20)) attribute) fss-close))
 
 ;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 60 "OpenSaveDataInfoReader"

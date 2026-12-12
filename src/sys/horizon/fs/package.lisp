@@ -26,7 +26,7 @@
     ;; the system data by its id (sysdata.lisp)
     #:sysdata-open #:sysdata-size #:sysdata-read #:sysdata-reset #:+sd-none+ #:+sd-miimodel+ #:+sd-empty+
     ;; the file systems of folders, their files and directories (files.lisp)
-    #:fss-max #:file-max #:dir-max #:fs-none #:fss-open-save #:fss-open-sd #:fss-close #:fs-create #:fs-remove
+    #:fss-max #:file-max #:dir-max #:fs-none #:fss-open-save #:fss-open-save-ro #:fss-open-sd #:fss-close #:fs-create #:fs-remove
     #:fs-rename #:fs-entry-type #:fs-file-open #:fs-dir-open #:fs-time-stamp #:*fs-out* #:file-read #:file-write
     #:file-flush #:file-set-size #:file-size #:file-close #:dir-read #:dir-count #:dir-close #:fs-files-reset
     #:fs-free-space #:fs-total-space #:*fss-used* #:*file-used* #:*dir-used*

@@ -524,13 +524,15 @@
 
 (defconstant +fnv-znwm+ #.(hook-fnv "_Znwm"))
 (defconstant +fnv-zdlpv+ #.(hook-fnv "_ZdlPv"))
+(defconstant +fnv-prepo-add+ #.(hook-fnv "_ZN2nn5prepo10PlayReport3AddEPKcRKNS0_10Any64BitIdE"))
+(defconstant +len-prepo-add+ #.(length "_ZN2nn5prepo10PlayReport3AddEPKcRKNS0_10Any64BitIdE"))
 
 (defun hook-install ()
   "hook every described function the program's modules export -> the sites made"
   (setq *hook-sites* 0 *hook-missed* 0 *hook-undescribed* 0 *hook-aliases* 0 *hook-no-original* 0
         *hook-full* 0 *hook-no-original-said* 0 *hook-site* 0 *hook-resumed* 0 *hook-pc-set* 0
         *hook-depth* 0 *hook-on-kcpu* 0 *hook-call-depth* 0 *hook-attach-event-fn* 0
-        *hook-destroy-event-fn* 0 *hook-sym-new* 0 *hook-sym-delete* 0)
+        *hook-destroy-event-fn* 0 *hook-sym-new* 0 *hook-sym-delete* 0 *hook-sym-prepo-add* 0)
   (dotimes (i hook-entry-max) (setf (aref *hook-calls* i) 0 (aref *hook-entry-stub* i) 0))
   (dotimes (i thread-max) (setf (aref *hook-resume* i) 0))
   (ww32 +hook-base+ (hook-svc-word +hook-trap+))                        ; the resume word
@@ -564,6 +566,9 @@
                 (setq *hook-sym-new* (+ base value)))
               (when (and (= *hook-sym-delete* 0) (= h +fnv-zdlpv+) (= *label-part* 6) (bytes-at-p name-addr "_ZdlPv"))
                 (setq *hook-sym-delete* (+ base value)))
+              (when (and (= *hook-sym-prepo-add* 0) (= h +fnv-prepo-add+) (= *label-part* +len-prepo-add+)
+                         (bytes-at-p name-addr "_ZN2nn5prepo10PlayReport3AddEPKcRKNS0_10Any64BitIdE"))
+                (setq *hook-sym-prepo-add* (+ base value)))
               (when (>= first 0)
                 (let ((k (hook-select first m)))
                   (declare (type (signed-byte 32) k))
@@ -674,11 +679,15 @@
                  nil)
                 (t
                  (setq done 1))))))
-    ;; restore A64 registers and outer hook dispatch state unconditionally
-    (dotimes (i 32)
-      (setf (aref (a64-x cpu) i) (aref *hook-call-x* (+ base i))
-            (aref (a64-v cpu) i) (logior (aref *hook-call-v-lo* (+ base i))
-                                         (ash (aref *hook-call-v-hi* (+ base i)) 64))))
+    ;; restore A64 registers and outer hook dispatch state unconditionally, preserving callee X0 on clean RET
+    (let ((ret-x0 (aref (a64-x cpu) 0)))
+      (declare (type (unsigned-byte 64) ret-x0))
+      (dotimes (i 32)
+        (setf (aref (a64-x cpu) i) (aref *hook-call-x* (+ base i))
+              (aref (a64-v cpu) i) (logior (aref *hook-call-v-lo* (+ base i))
+                                           (ash (aref *hook-call-v-hi* (+ base i)) 64))))
+      (when (= ok 1)
+        (setf (aref (a64-x cpu) 0) ret-x0)))
     (setf (a64-pc cpu) (aref *hook-call-pc* d)
           (a64-npc cpu) (aref *hook-call-npc* d)
           (a64-nzcv cpu) (aref *hook-call-nzcv* d)

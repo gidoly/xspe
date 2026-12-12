@@ -31,9 +31,9 @@ digits: `/nx/save/01000000/000ab000/user/01234567/89abcdef/...`. The map is
 the same on each run, and no two ids share a path.
 
 Not ported yet: the journal of a save (Commit has nothing to do), the
-save's size and extra data, a read-only save that refuses writes, the
+save's size and extra data, the
 mods' RomFS laid over the game's (an update's is, in a dump:
-src/sys/horizon/loader/dump.lisp).
+src/sys/horizon/loader/dump.lisp). Read-only saves (`OpenReadOnlySaveDataFileSystem`) refuse writes with `WriteUnpermitted`.
 
 The launch (`fs-launch`, files.lisp): the step that boots the kernel in the
 kit binary (src/sys/horizon/kernel/boot.lisp, from src/sys/nx/main.lisp)
