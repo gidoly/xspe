@@ -60,6 +60,15 @@ SetIdleTimeDetectionExtension 7: 0
 GetIdleTimeDetectionExtension: 0 00000007
 ok: kept
 SetFocusHandlingMode, a stub: 0
+SetAlbumImageOrientation 0: 0
+ok: SetAlbumImageOrientation 0
+SetAlbumImageOrientation 3: 0
+ok: SetAlbumImageOrientation 3
+SetAlbumImageOrientation -1: 0
+ok: SetAlbumImageOrientation -1
+ipc: [bad request] nn::am::service::ISelfController cmd 19: pid 0, A 0, B 0, X 0, W 0, copy handles 0, raw 0x00
+SetAlbumImageOrientation missing arg: 3480B
+ok: SetAlbumImageOrientation empty raw: InvalidCmifRequest
 GetWindowController: 0 handles 6800C
 GetAppletResourceUserId: 0 00000051 00000000
 ok: the process's id

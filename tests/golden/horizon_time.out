@@ -68,6 +68,19 @@ ToPosixTimeWithMyRule 2024-13-01: 70A74
 ok: month 13: InvalidPointer
 ToCalendarTime with no rule: 70A74
 ok: a rule with no magic: InvalidPointer
+time:u SetDeviceLocationNameWithTimeZoneRule: 274
+ok: time:u SetDeviceLocationNameWithTimeZoneRule: NoCapability
+LoadTimeZoneRule Etc/GMT-9: 0
+ok: LoadTimeZoneRule Etc/GMT-9: offset +32400, abbrev +09
+ToCalendarTime 1709219045 (Etc/GMT-9): 0 010307E8 00050400 00000005 0000003C 0039302B 00000000 00000000 00007E90
+ok: 2024-03-01 00:04:05 +09, Friday, day 60, offset 32400
+ToPosixTime 2024-03-01 00:04:05 (Etc/GMT-9): 0 00000001
+ok: round-trips to 1709219045
+LoadTimeZoneRule Etc/GMT+12: 0
+ok: LoadTimeZoneRule Etc/GMT+12: offset -43200, abbrev -12
+ToCalendarTime 1709219045 (-0030): 0 1D0207E8 0005220E 00000004 0000003B 3330302D 00000030 00000000 FFFFF8F8
+ToCalendarTime 1709219045 (+0530): 0 1D0207E8 00052214 00000004 0000003B 3335302B 00000030 00000000 00004D58
+ok: zone abbreviation sign follows offset
 
 ---- the shared memory
 GetSharedMemoryNativeHandle: 0 handles 48008

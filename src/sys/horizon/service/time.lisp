@@ -71,6 +71,7 @@
 (defconstant +time-source-hi+ #x6D1F0E54A9B3D284)
 (defconstant +time-rule-magic+ #x5A584E53)     ; "SNXZ"
 (defconstant +time-utc+ #x435455)              ; "UTC"
+(defconstant +time-no-rule+ #x7FFFFFFF)
 (defconstant +time-shm-size+ #x1000)
 
 (declaim (type (signed-byte 64) *time-context-offset*)
@@ -164,9 +165,10 @@
     (logior (ldb (byte 16 0) y) (ash m 16) (ash d 24) (ash (floor secs 3600) 32)
             (ash (mod (floor secs 60) 60) 40) (ash (mod secs 60) 48))))
 
-(defun time-put-calendar (calendar info tm offset)
+(defun time-put-calendar (calendar info tm offset &optional (abbrev +time-utc+))
   "the CalendarTime and CalendarAdditionalInfo of posix time TM at the reply's offsets -> the result"
-  (declare (type (unsigned-byte 32) calendar info) (type (signed-byte 64) tm offset))
+  (declare (type (unsigned-byte 32) calendar info) (type (signed-byte 64) tm offset)
+           (type (unsigned-byte 64) abbrev))
   (let ((w (time-calendar tm offset)))
     (declare (type (unsigned-byte 64) w))
     (if (= *time-range* 1)
@@ -174,7 +176,7 @@
         (progn (out-put calendar 8 w)
                (out-put info 4 *time-dow*)
                (out-put (+ info 4) 4 *time-doy*)
-               (out-put (+ info 8) 8 +time-utc+)
+               (out-put (+ info 8) 8 abbrev)
                (out-put (+ info 16) 1 0)
                (out-put (+ info 20) 4 (ldb (byte 32 0) offset))
                rc-ok))))
@@ -201,9 +203,44 @@
        (and ,@(loop for c across s for k from 0 collect `(= (wr8 (+ ,e ,k)) ,(char-code c)))
             (= (wr8 (+ ,e ,(length s))) 0)))))
 
-(defun time-known-name-p (a)
+(defun time-rule-abbrev (offset)
+  "the 8-byte zone abbreviation word for OFFSET seconds east of UTC, signed by OFFSET's sign ([SCARLETNX] f07da5d61)"
+  (declare (type (signed-byte 64) offset))
+  (if (= offset 0)
+      +time-utc+
+      (let* ((neg (< offset 0))
+             (secs (if neg (- offset) offset))
+             (hh (mod (floor secs 3600) 100))
+             (mm (mod (floor secs 60) 60))
+             (sign (if neg 45 43))
+             (w (logior sign
+                        (ash (+ 48 (floor hh 10)) 8)
+                        (ash (+ 48 (mod hh 10)) 16))))
+        (declare (type (unsigned-byte 64) secs hh mm sign w))
+        (if (/= (mod offset 3600) 0)
+            (logior w (ash (+ 48 (floor mm 10)) 24) (ash (+ 48 (mod mm 10)) 32))
+            w))))
+
+(defun time-find-rule-offset (a)
+  "UTC offset in seconds for the location name at A, or +TIME-NO-RULE+ when unknown"
   (declare (type (unsigned-byte 64) a))
-  (or (time-name-is a "UTC") (time-name-is a "Etc/UTC") (time-name-is a "GMT") (time-name-is a "Etc/GMT")))
+  (cond ((or (time-name-is a "UTC") (time-name-is a "Etc/UTC") (time-name-is a "GMT") (time-name-is a "Etc/GMT"))
+         0)
+        ((and (= (wr8 a) 69) (= (wr8 (+ a 1)) 116) (= (wr8 (+ a 2)) 99) (= (wr8 (+ a 3)) 47) ; "Etc/"
+              (= (wr8 (+ a 4)) 71) (= (wr8 (+ a 5)) 77) (= (wr8 (+ a 6)) 84))                ; "GMT"
+         (let ((sgn (wr8 (+ a 7))) (d0 (wr8 (+ a 8))) (d1 (wr8 (+ a 9))))
+           (declare (type (unsigned-byte 8) sgn d0 d1))
+           (if (and (or (= sgn 43) (= sgn 45)) (>= d0 48) (<= d0 57))
+               (let ((val (cond ((= d1 0) (- d0 48))
+                                ((and (> d0 48) (>= d1 48) (<= d1 57) (= (wr8 (+ a 10)) 0))
+                                 (+ (* (- d0 48) 10) (- d1 48)))
+                                (t 99))))
+                 (declare (type (signed-byte 64) val))
+                 (cond ((and (= sgn 43) (<= val 12)) (* (- val) 3600))
+                       ((and (= sgn 45) (>= val 1) (<= val 14)) (* val 3600))
+                       (t +time-no-rule+)))
+               +time-no-rule+)))
+        (t +time-no-rule+)))
 
 (defun time-put-name (off)
   "the location \"UTC\" at offset OFF of the reply's data, NUL-padded to 0x24 bytes"
@@ -480,13 +517,15 @@
 (defipc-command "nn::timesrv::detail::service::ITimeZoneService" 4 "LoadTimeZoneRule"
   :args ((name "nn::time::LocationName"))
   :buffers ((rule #x16 (bytes #x4000)))
-  (cond ((not (time-known-name-p name)) rc-time-not-found)
-        ((< rule-size 16) rc-time-invalid-pointer)
-        (t (dotimes (i rule-size) (ww8 (+ rule i) 0))
-           (ww32 rule +time-rule-magic+)
-           (ww32 (+ rule 4) 0)
-           (ww32 (+ rule 8) +time-utc+)
-           rc-ok)))
+  (let ((off (time-find-rule-offset name)))
+    (declare (type (signed-byte 64) off))
+    (cond ((= off +time-no-rule+) rc-time-not-found)
+          ((< rule-size 16) rc-time-invalid-pointer)
+          (t (dotimes (i rule-size) (ww8 (+ rule i) 0))
+             (ww32 rule +time-rule-magic+)
+             (ww32 (+ rule 4) (ldb (byte 32 0) off))
+             (ww64 (+ rule 8) (time-rule-abbrev off))
+             rc-ok))))
 
 (defipc-command "nn::timesrv::detail::service::ITimeZoneService" 5 "GetTimeZoneRuleVersion"
   :outs ((version "nn::time::TimeZoneRuleVersion"))
@@ -509,7 +548,7 @@
   :buffers ((rule #x15 (bytes #x4000)))
   :outs ((calendar "nn::time::CalendarTime") (info "nn::time::sf::CalendarAdditionalInfo"))
   (if (time-rule-ok rule rule-size)
-      (time-put-calendar calendar info time (sext 32 (wr32 (+ rule 4))))
+      (time-put-calendar calendar info time (sext 32 (wr32 (+ rule 4))) (wr64 (+ rule 8)))
       rc-time-invalid-pointer))
 
 (defipc-command "nn::timesrv::detail::service::ITimeZoneService" 101 "ToCalendarTimeWithMyRule"
@@ -786,7 +825,7 @@
 (defipc-command "nn::timesrv::detail::service::ITimeZoneService" 7 "SetDeviceLocationNameWithTimeZoneRule"
   :args ((in-raw (bytes #x24 4)))
   :buffers ((buf0 #x21))
-  rc-ok)
+  (time-write self))
 
 (defipc-command "nn::timesrv::detail::service::ITimeZoneService" 8 "ParseTimeZoneBinary"
   :buffers ((buf0 #x16) (buf1 #x21))

@@ -293,12 +293,40 @@
       (aref sys.horizon.service::*hid-motion-gyro* 2) 1.0f0)
 (clock-skip 16667)
 (services-tick (clock-now))
+(let* ((sa (lifo #x1758))
+       (st (+ sa #x20 (* (wr64 (+ sa #x10)) #x68) 8))
+       (gz (core:bits-f32 (wr32 (+ st #x24))))
+       (az (core:bits-f32 (wr32 (+ st #x30))))
+       (d01 (core:bits-f32 (wr32 (+ st #x38))))
+       (d10 (core:bits-f32 (wr32 (+ st #x40))))
+       (d22 (core:bits-f32 (wr32 (+ st #x54)))))
+  (check "six-axis gyro/angle in turns and Z-rotation row axes"
+         (list (< 0.15f0 gz 0.17f0) (< 0.002f0 az 0.0035f0)
+               (> d01 0.01f0) (< d10 -0.01f0) (> d22 0.99f0))
+         '(t t t t t)))
 (request 4 82 (list #x20000 0 0 0) :pid t)
 (check "IsSixAxisSensorAtRest false while rotating" (list (ask *hid* "AtRest rotating" 1) (reply32 0)) '(0 0))
 (setf (aref sys.horizon.service::*hid-motion-valid* 0) 0
       (aref sys.horizon.service::*hid-motion-gyro* 2) 0.0f0)
 (request 4 82 (list #x20000 0 0 0) :pid t)
 (check "IsSixAxisSensorAtRest true when cleared" (list (ask *hid* "AtRest cleared" 1) (reply32 0)) '(0 1))
+(clock-skip 16667)
+(services-tick (clock-now))
+(setf (aref sys.horizon.service::*hid-motion-valid* 0) 1
+      (aref sys.horizon.service::*hid-motion-acc* 1) 1.0f0
+      (aref sys.horizon.service::*hid-motion-acc* 2) 0.0f0)
+(clock-skip 16667)
+(services-tick (clock-now))
+(let* ((sa (lifo #x1758))
+       (st (+ sa #x20 (* (wr64 (+ sa #x10)) #x68) 8))
+       (d12 (core:bits-f32 (wr32 (+ st #x48))))
+       (d21 (core:bits-f32 (wr32 (+ st #x50)))))
+  (check "six-axis tilted acc.y=+1 aligns direction matrix row/col"
+         (list (< d12 -0.99f0) (> d21 0.99f0))
+         '(t t)))
+(setf (aref sys.horizon.service::*hid-motion-valid* 0) 0
+      (aref sys.horizon.service::*hid-motion-acc* 1) 0.0f0
+      (aref sys.horizon.service::*hid-motion-acc* 2) -1.0f0)
 ;; Joy-Con Dual split -> Left (No1) + Right (No2), then Dual again
 (setf (aref sys.horizon.service::*hid-pad-kind* 0) sys.horizon.service::hid-pad-joy-dual)
 (request 4 133 (list 0 0 0 0 0 0) :pid t)
@@ -317,6 +345,25 @@
              (reply32 0) (reply32 2)
              (aref sys.horizon.service::*hid-rumble-peak* 1))
        (list 0 (core::f32-bits 0.5f0) (core::f32-bits 0.25f0) (logior 32767 (ash 16383 16))))
+(request 4 201 (list #x100 0 (core::f32-bits 160.0f0) 0 (core::f32-bits 320.0f0) 0 0 0) :pid t)
+(ask *hid* "SendVibrationValue No2 zero" 0)
+(request 4 202 (list #x100 0 0 0) :pid t)
+(check "GetActualVibrationValue zero keeps peak hold"
+       (list (ask *hid* "GetActualVibrationValue No2 zero" 4)
+             (reply32 0) (reply32 2)
+             (aref sys.horizon.service::*hid-rumble-peak* 1))
+       (list 0 0 0 (logior 32767 (ash 16383 16))))
+(setf (aref sys.horizon.service::*hid-rumble-peak* 1) 0)
+(request 4 201 (list #x100 (core::f32-bits 1.0f0) (core::f32-bits 160.0f0)
+                     (core::f32-bits 0.25f0) (core::f32-bits 320.0f0) 0 0 0) :pid t)
+(ask *hid* "SendVibrationValue No2 strong low" 0)
+(request 4 201 (list #x100 (core::f32-bits 0.25f0) (core::f32-bits 160.0f0)
+                     (core::f32-bits 0.75f0) (core::f32-bits 320.0f0) 0 0 0) :pid t)
+(ask *hid* "SendVibrationValue No2 strong high" 0)
+(check "vibration peak holds strongest per band"
+       (aref sys.horizon.service::*hid-rumble-peak* 1)
+       (logior 65535 (ash 49151 16)))
+(setf (aref sys.horizon.service::*hid-rumble-peak* 1) 0)
 (request 4 124 (list 0 0 0 0) :pid t)
 (check "SetNpadJoyAssignmentModeDual restores JoyDual"
        (list (ask *hid* "SetNpadJoyAssignmentModeDual" 0) (wr32 +npad0+) (wr32 (+ +npad0+ #x5000)))
