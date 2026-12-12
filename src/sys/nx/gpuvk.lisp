@@ -453,7 +453,11 @@
              isa.sm53::xmad-i isa.sm53::xmad-cr isa.sm53::xmad-rc isa.sm53::iscadd-i isa.sm53::iscadd-c
              isa.sm53::iadd3-i isa.sm53::imnmx-i isa.sm53::icmp-i isa.sm53::icmp-cr isa.sm53::lea-li isa.sm53::shf-rr
              isa.sm53::shr-r isa.sm53::shr-c isa.sm53::iset-i isa.sm53::iset-c
-             isa.sm53::bfi-i isa.sm53::bfe-i isa.sm53::bfe-r isa.sm53::r2p-i isa.sm53::p2r-i isa.sm53::s2r
+             isa.sm53::bfi-i isa.sm53::bfi-r isa.sm53::bfi-rc isa.sm53::bfi-cr
+             isa.sm53::bfe-i isa.sm53::bfe-r isa.sm53::bfe-c
+             isa.sm53::prmt-r isa.sm53::prmt-rc isa.sm53::prmt-cr isa.sm53::prmt-i
+             isa.sm53::r2p-i isa.sm53::r2p-r isa.sm53::r2p-c
+             isa.sm53::p2r-i isa.sm53::p2r-r isa.sm53::p2r-c isa.sm53::s2r
              isa.sm53::ldc isa.sm53::ldg isa.sm53::stg isa.sm53::ldl isa.sm53::stl
              isa.sm53::ssy isa.sm53::sync isa.sm53::pbk isa.sm53::brk isa.sm53::brx isa.sm53::kil
              isa.sm53::cal isa.sm53::jcal isa.sm53::pret isa.sm53::ret isa.sm53::pcnt isa.sm53::pexit isa.sm53::cont
@@ -465,8 +469,13 @@
              isa.sm53::lea-lc isa.sm53::lea-hr isa.sm53::lea-hc isa.sm53::shf-li isa.sm53::shf-ri
              isa.sm53::icmp-rc isa.sm53::i2i-i isa.sm53::cset
              isa.sm53::ffma32i isa.sm53::f2f-i isa.sm53::f2i-i isa.sm53::i2f-i
+             isa.sm53::dadd-c isa.sm53::dadd-i isa.sm53::dmul-c isa.sm53::dmul-i
+             isa.sm53::dfma-rc isa.sm53::dfma-cr isa.sm53::dfma-i
+             isa.sm53::dmnmx-r isa.sm53::dmnmx-c isa.sm53::dmnmx-i
+             isa.sm53::dset-r isa.sm53::dset-c isa.sm53::dset-i
+             isa.sm53::dsetp-r isa.sm53::dsetp-c isa.sm53::dsetp-i
              isa.sm53::rro-c isa.sm53::rro-i isa.sm53::fcmp-rc isa.sm53::fcmp-i isa.sm53::fchk-c isa.sm53::fchk-i
-             isa.sm53::isberd isa.sm53::txq
+             isa.sm53::isberd isa.sm53::txq isa.sm53::tld4 isa.sm53::tld4-b
              isa.sm53::al2p isa.sm53::cs2r
              isa.sm53::nop isa.sm53::depbar isa.sm53::bar isa.sm53::membar
              isa.sm53::cctl isa.sm53::cctll isa.sm53::ide)))
@@ -511,6 +520,7 @@
 (defun mx-vk-key (ch stage &optional (key 0))
   "the hash of what the translation of STAGE reads besides its words:
    vertex: attr numeric kinds (bits 0..31) | vertex tex kinds (bits 32..39) | fixed point-size mode (bits 40..41)
+           | viewport swizzle nibbles (bits 44..59) | viewport swizzle active (bit 60)
    fragment: corner slots (bits 0..15) | colour target kinds (bits 16..23) | alpha-test op (bits 24..26) | fragment tex kinds (bits 32..63)"
   (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 8) stage)
            (type (unsigned-byte 64) key) (ignorable ch stage))
@@ -538,7 +548,8 @@
         0)))
 
 (defun mx-vk-vs-base-key (ch)
-  "bitmask of enabled vertex attribute numeric kinds (bits 0..31) plus fixed point-size mode (bits 40..41)"
+  "bitmask of enabled vertex attribute numeric kinds (bits 0..31), fixed point-size mode (bits 40..41),
+   and non-default viewport coordinate swizzle (bits 44..59, bit 60 active)"
   (declare (type (unsigned-byte 32) ch))
   (let ((gfx *mx-gfx*) (key 0))
     (declare (type (unsigned-byte 64) key))
@@ -552,6 +563,13 @@
       (declare (type (unsigned-byte 8) fps))
       (unless (= fps 0)
         (setq key (logior key (ash fps 40)))))
+    (when (= (mxf :3d set-viewport-scale-offset enable (reg-3d ch set-viewport-scale-offset)) 1)
+      (let ((sw (logand (reg-3d ch set-viewport-coordinate-swizzle 0) #x7777))
+            (id (mxw :3d set-viewport-coordinate-swizzle (x pos-x) (y pos-y) (z pos-z) (w pos-w)))
+            (ny (mxw :3d set-viewport-coordinate-swizzle (x pos-x) (y neg-y) (z pos-z) (w pos-w))))
+        (declare (type (unsigned-byte 32) sw id ny))
+        (when (and (/= sw id) (/= sw ny))
+          (setq key (logior key (ash sw 44) (ash 1 60))))))
     key))
 
 (defun mx-vk-fs-base-key ()
@@ -648,11 +666,15 @@
          (v4f32 (isa.spirv::sps-t-v4f32 sh))
          (v4i32 (isa.spirv::sps-t-v4i32 sh))
          (v4u32 (isa.spirv::sps-t-v4u32 sh))
+         (f32 (isa.spirv::sps-t-f32 sh))
+         (swz-on (if (and (= stage (gfx-code shade-stage vertex)) (= (ldb (byte 1 60) key) 1)) 1 0))
+         (swz (if (= swz-on 1) (ldb (byte 16 44) key) 0))
+         (pos-var 0)
          (need-v4u32 0)
          (need-in-u 0) (need-in-i 0) (need-out-u 0) (need-out-i 0)
          (in-n 0) (out-n 0) (has-tex 0))
-    (declare (type (unsigned-byte 32) v4f32 v4i32 v4u32 in-n out-n)
-             (type (unsigned-byte 8) need-v4u32 need-in-u need-in-i need-out-u need-out-i has-tex))
+    (declare (type (unsigned-byte 32) v4f32 v4i32 v4u32 f32 swz pos-var in-n out-n)
+             (type (unsigned-byte 8) swz-on need-v4u32 need-in-u need-in-i need-out-u need-out-i has-tex))
     (dotimes (u 20)
       (setf (aref (msi-unit-var st) u) 0 (aref (msi-unit-img st) u) 0
             (aref (msi-unit-si st) u) 0 (aref (msi-unit-pt st) u) 0 (aref (msi-unit-vt st) u) 0))
@@ -673,7 +695,15 @@
                     (setq in-n (+ in-n 1))
                     (if (= nk 1)
                         (progn (setq need-in-u 1) (when (= v4u32 0) (setq need-v4u32 1)))
-                        (setq need-in-i 1))))))))))
+                        (setq need-in-i 1)))))))))
+      (when (= swz-on 1)
+        (dotimes (s 32)
+          (let ((vid (aref (isa.spirv::sps-out-var sh) s)))
+            (declare (type (unsigned-byte 32) vid))
+            (when (and (/= vid 0) (= (aref (sif-out-kind f) s) (gfx-code shade-slot position)))
+              (setq pos-var vid))))
+        (when (or (= v4f32 0) (= f32 0))
+          (setq pos-var 0))))
     (when (= stage (gfx-code shade-stage fragment))
       (dotimes (s 32)
         (let ((vid (aref (isa.spirv::sps-out-var sh) s)))
@@ -702,7 +732,7 @@
             (setf (aref (msi-unit-var st) u) vid (aref (msi-unit-vt st) u) nk)
             (setq has-tex 1)
             (when (and (= nk 1) (= v4u32 0)) (setq need-v4u32 1))))))
-    (when (and (= in-n 0) (= out-n 0) (= has-tex 0))
+    (when (and (= in-n 0) (= out-n 0) (= has-tex 0) (= pos-var 0))
       (return-from mx-spv-adapt-int orig-n))
     (when (>= (isa.spirv::spvm-bound m) 32768)
       (return-from mx-spv-adapt-int 0))
@@ -864,7 +894,7 @@
                                   do (setf (aref cbuf (+ cn j)) (aref code (+ idx j))))
                             (when (< res 32768) (setf (aref (msi-id-si-unit st) res) (+ u 1)))
                             (setq cn (+ cn wc) done 1))))))
-                   ((and (= op (isa.spirv::spv-opcode OpStore)) (>= wc 3) (> out-n 0))
+                   ((and (= op (isa.spirv::spv-opcode OpStore)) (>= wc 3) (or (> out-n 0) (/= pos-var 0)))
                     (let ((ptr (aref code (+ idx 1))) (val (aref code (+ idx 2))))
                       (declare (type (unsigned-byte 32) ptr val))
                       (dotimes (k out-n)
@@ -879,7 +909,38 @@
                             (setf (aref cbuf cn) w0 (aref cbuf (+ cn 1)) ptr (aref cbuf (+ cn 2)) tmp)
                             (loop for j of-type (unsigned-byte 32) from 3 below wc
                                   do (setf (aref cbuf (+ cn j)) (aref code (+ idx j))))
-                            (setq cn (+ cn wc) done 1))))))
+                            (setq cn (+ cn wc) done 1))))
+                      (when (and (= done 0) (/= pos-var 0) (= ptr pos-var))
+                        (when (> (+ cn wc 46) 65536) (return-from mx-spv-adapt-int 0))
+                        (let ((c0 0) (c1 0) (c2 0) (c3 0) (res (isa.spirv::spv-id m)))
+                          (declare (type (unsigned-byte 32) c0 c1 c2 c3 res))
+                          (dotimes (comp 4)
+                            (let* ((nib (logand (ash swz (* -4 comp)) 7))
+                                   (src (ash nib -1))
+                                   (neg (logand nib 1))
+                                   (ext (isa.spirv::spv-id m))
+                                   (out-id ext))
+                              (declare (type (unsigned-byte 32) nib src neg ext out-id))
+                              (setf (aref cbuf cn) (logior (ash 5 16) (isa.spirv::spv-opcode OpCompositeExtract))
+                                    (aref cbuf (+ cn 1)) f32 (aref cbuf (+ cn 2)) ext
+                                    (aref cbuf (+ cn 3)) val (aref cbuf (+ cn 4)) src)
+                              (setq cn (+ cn 5))
+                              (when (= neg 1)
+                                (setq out-id (isa.spirv::spv-id m))
+                                (setf (aref cbuf cn) (logior (ash 4 16) (isa.spirv::spv-opcode OpFNegate))
+                                      (aref cbuf (+ cn 1)) f32 (aref cbuf (+ cn 2)) out-id
+                                      (aref cbuf (+ cn 3)) ext)
+                                (setq cn (+ cn 4)))
+                              (case comp (0 (setq c0 out-id)) (1 (setq c1 out-id)) (2 (setq c2 out-id)) (otherwise (setq c3 out-id)))))
+                          (setf (aref cbuf cn) (logior (ash 7 16) (isa.spirv::spv-opcode OpCompositeConstruct))
+                                (aref cbuf (+ cn 1)) v4f32 (aref cbuf (+ cn 2)) res
+                                (aref cbuf (+ cn 3)) c0 (aref cbuf (+ cn 4)) c1
+                                (aref cbuf (+ cn 5)) c2 (aref cbuf (+ cn 6)) c3)
+                          (setq cn (+ cn 7))
+                          (setf (aref cbuf cn) w0 (aref cbuf (+ cn 1)) ptr (aref cbuf (+ cn 2)) res)
+                          (loop for j of-type (unsigned-byte 32) from 3 below wc
+                                do (setf (aref cbuf (+ cn j)) (aref code (+ idx j))))
+                          (setq cn (+ cn wc) done 1)))))
                    ((and (= has-tex 1) (= op (isa.spirv::spv-opcode OpImage)) (= wc 4))
                     (let ((res (aref code (+ idx 2))) (si (aref code (+ idx 3))))
                       (declare (type (unsigned-byte 32) res si))
@@ -1024,7 +1085,8 @@
                    (declare (type (unsigned-byte 32) n))
                    (when (and (/= n 0)
                               (if (= stage (gfx-code shade-stage vertex))
-                                  (/= (logand key #x000000FFFFFFFFFF) 0)
+                                  (or (/= (logand key #x000000FFFFFFFFFF) 0)
+                                      (= (ldb (byte 1 60) key) 1))
                                   (/= (logand key #xFFFFFFFF00FF0000) 0)))
                      (setq n (mx-spv-adapt-int (,(slot "SH") x) stage key (,(slot "WORDS") x) n))
                      (when (= n 0) (setf (,(slot "WHY") x) 254)))
@@ -2688,12 +2750,19 @@
 (defun mx-vk-note-target-writes (p)
   "bump write generation and record layout/envelope of every active attachment image in the current pass"
   (declare (type present:present p))
-  (let* ((c *mx-vk-units*) (gfx *mx-gfx*) (n (min 4 (gs color-target count))))
+  (let* ((c *mx-vk-units*) (gfx *mx-gfx*) (n (min 4 (gs color-target count)))
+         (deferred (and (= (present::pr-pass-open p) 0) (= (present::pr-pclear-valid p) 1)))
+         (colors (if deferred (present::pr-pclear-color p) (present:pr-pass-color p)))
+         (pass-d (if deferred (present::pr-pclear-depth p) (present:pr-pass-depth p))))
+    (declare (type (unsigned-byte 32) pass-d))
     (dotimes (i n)
-      (let ((img (aref (present:pr-pass-color p) i))
+      (let ((img (aref colors i))
             (addr (gs attachment i address)))
         (declare (type (unsigned-byte 32) img) (type (unsigned-byte 64) addr))
-        (when (and (/= img 0) (< img (present:present-max-images)) (< addr #x0001000000000000))
+        (when (and (/= img 0) (< img (present:present-max-images)) (< addr #x0001000000000000)
+                   (or (not deferred)
+                       (let ((ti (mx-vk-target-at p addr)))
+                         (and (/= ti 0) (= (aref (present:pr-target-image p) (- ti 1)) img)))))
           (setf (aref (mvu-rt-write-gen c) img) (+ (aref (mvu-rt-write-gen c) img) 1)
                 (aref (mvu-rt-layout c) img) (gs attachment i layout)
                 (aref (mvu-rt-pitch c) img) (gs attachment i pitch)
@@ -2713,10 +2782,13 @@
                        (type (unsigned-byte 64) span))
               (when (< addr (mvu-rt-min c)) (setf (mvu-rt-min c) addr))
               (when (> (+ addr span) (mvu-rt-max c)) (setf (mvu-rt-max c) (+ addr span))))))))
-    (let ((d (present:pr-pass-depth p))
+    (let ((d pass-d)
           (da (gs depth-attachment address)))
       (declare (type (unsigned-byte 32) d) (type (unsigned-byte 64) da))
-      (when (and (/= d 0) (< d (present:present-max-images)) (< da #x0001000000000000))
+      (when (and (/= d 0) (< d (present:present-max-images)) (< da #x0001000000000000)
+                 (or (not deferred)
+                     (let ((ti (mx-vk-target-at p da)))
+                       (and (/= ti 0) (= (aref (present:pr-target-image p) (- ti 1)) d)))))
         (setf (aref (mvu-rt-write-gen c) d) (+ (aref (mvu-rt-write-gen c) d) 1)
               (aref (mvu-rt-layout c) d) (gs depth-attachment layout)
               (aref (mvu-rt-pitch c) d) (gs depth-attachment pitch)
@@ -3782,7 +3854,9 @@
     (gfx-clear-masked cg 1 0 #xF 0.0 0.0 0.0 0.0 1.0 0 0 0 pw ph)
     (setf (gfx-ref cg clear layer) 0)
     (present:present-clear p cg)
-    (let ((cov-img (aref (present:pr-pass-color p) 0))
+    (let ((cov-img (if (and (= (present::pr-pass-open p) 0) (= (present::pr-pclear-valid p) 1))
+                       (aref (present::pr-pclear-color p) 0)
+                       (aref (present:pr-pass-color p) 0)))
           (need-color (or (= a2c 1) (= c2c 0) (> n-ct 1) (/= mod-mode 0) (= (gs depth write) 1)))
           (tmp-imgs (mvu-cov-tmp-imgs c))
           (ct-kinds 0))

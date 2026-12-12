@@ -446,4 +446,104 @@
 (chk "tex-oob-refuse" (and (= (mxgfx-sync-texture +ch+ *g* 0 #x000000FF) 0)
                            (= (gfx-ref *g* texture 0 enable) 0)))
 
+;;; ---- 5. Wave 2 extensions: 32 vertex attributes, swizzle, conservative, stream-out, condition, array/buffer textures, dispatch
+
+;; 32 vertex attributes: attr 17 = ru32 (uint), attr 18 = r32i (sint) -> bits 34..35 = 1, 36..37 = 2
+(setf (gfx-ref *g* vertex-attribute 17 enable) 1
+      (gfx-ref *g* vertex-attribute 17 binding) 1
+      (gfx-ref *g* vertex-attribute 17 format)
+      (isa.sm53::mx-color-texfmt (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::ru32))
+      (gfx-ref *g* vertex-attribute 18 enable) 1
+      (gfx-ref *g* vertex-attribute 18 binding) 1
+      (gfx-ref *g* vertex-attribute 18 format)
+      (isa.sm53::mx-color-texfmt (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::rs32)))
+(chk "attr32-types" (= (mxgfx-attr-types *g*) (logior #x24 (ash 1 34) (ash 2 36))))
+
+;; Wave 2 viewport swizzle (+y, +x, -z, +w), conservative raster, stream-out, and conditional render
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-viewport-coordinate-swizzle 0)
+          (isa.sm53:mxw :3d isa.sm53::set-viewport-coordinate-swizzle
+                        (isa.sm53::x isa.sm53::pos-y) (isa.sm53::y isa.sm53::pos-x)
+                        (isa.sm53::z isa.sm53::neg-z) (isa.sm53::w isa.sm53::pos-w)))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-conservative-raster) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-stream-output) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-stream-out-buffer-enable 0) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-stream-out-buffer-address-a 0) #x1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-stream-out-buffer-address-b 0) #x40000000)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-stream-out-buffer-size 0) 8192)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-stream-out-buffer-load-write-pointer 0) 64)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-stream-out-control-stride 0) 32)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-render-enable-a) #x2)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-render-enable-b) #x50000000)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-render-enable-c)
+          (isa.sm53:mxv :3d isa.sm53::set-render-enable-c isa.sm53::mode isa.sm53::render-if-not-equal))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-render-enable-override)
+          (isa.sm53:mxv :3d isa.sm53::set-render-enable-override isa.sm53::mode isa.sm53::use-render-enable))
+(run-pb)
+(mxgfx-sync-viewports +ch+ *g*)
+(mxgfx-sync-raster +ch+ *g*)
+(mxgfx-sync-stream-out +ch+ *g*)
+(mxgfx-sync-condition +ch+ *g*)
+(chk "vp-swizzle" (and (= (gfx-ref *g* viewport 0 swizzle-x) (gfx-code viewport-swizzle positive-y))
+                       (= (gfx-ref *g* viewport 0 swizzle-y) (gfx-code viewport-swizzle positive-x))
+                       (= (gfx-ref *g* viewport 0 swizzle-z) (gfx-code viewport-swizzle negative-z))
+                       (= (gfx-ref *g* viewport 0 swizzle-w) (gfx-code viewport-swizzle positive-w))))
+(chk "conservative" (= (gfx-ref *g* raster conservative) (gfx-code conservative-raster overestimate)))
+(chk "stream-out" (and (= (gfx-ref *g* stream-out enable) 1)
+                       (= (gfx-ref *g* stream-out-buffer 0 address) #x140000000)
+                       (= (gfx-ref *g* stream-out-buffer 0 offset) 64)
+                       (= (gfx-ref *g* stream-out-buffer 0 size) 8192)
+                       (= (gfx-ref *g* stream-out-buffer 0 stride) 32)))
+(chk "condition" (and (= (gfx-ref *g* condition mode) (gfx-code condition-mode not-equal))
+                      (= (gfx-ref *g* condition invert) 1)
+                      (= (gfx-ref *g* condition address) #x250000000)))
+
+;; Wave 2 2D array texture TIC with base-level=2, 4 layers, and 4x samples
+(let ((tw (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+      (sw (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)))
+  (setf (isa.sm53::mxt :tic-bl tw isa.sm53::components) (isa.sm53::mxtv :tic-bl isa.sm53::components isa.sm53::sizes-a8b8g8r8)
+        (isa.sm53::mxt :tic-bl tw isa.sm53::r-data-type) (isa.sm53::mxtv :tic-bl isa.sm53::r-data-type isa.sm53::num-unorm)
+        (isa.sm53::mxt :tic-bl tw isa.sm53::g-data-type) (isa.sm53::mxtv :tic-bl isa.sm53::g-data-type isa.sm53::num-unorm)
+        (isa.sm53::mxt :tic-bl tw isa.sm53::b-data-type) (isa.sm53::mxtv :tic-bl isa.sm53::b-data-type isa.sm53::num-unorm)
+        (isa.sm53::mxt :tic-bl tw isa.sm53::a-data-type) (isa.sm53::mxtv :tic-bl isa.sm53::a-data-type isa.sm53::num-unorm)
+        (isa.sm53::mxt :tic-bl tw isa.sm53::x-source) (isa.sm53::mxtv :tic-bl isa.sm53::x-source isa.sm53::in-r)
+        (isa.sm53::mxt :tic-bl tw isa.sm53::y-source) (isa.sm53::mxtv :tic-bl isa.sm53::y-source isa.sm53::in-g)
+        (isa.sm53::mxt :tic-bl tw isa.sm53::z-source) (isa.sm53::mxtv :tic-bl isa.sm53::z-source isa.sm53::in-b)
+        (isa.sm53::mxt :tic-bl tw isa.sm53::w-source) (isa.sm53::mxtv :tic-bl isa.sm53::w-source isa.sm53::in-a)
+        (isa.sm53::mxt :tic-bl tw isa.sm53::address-bits31to9) (ash #x600000 -9)
+        (isa.sm53::mxt :tic-bl tw isa.sm53::address-bits47to32) 0
+        (isa.sm53::mxt :tic-bl tw isa.sm53::header-version) (isa.sm53::mxtv :tic-bl isa.sm53::header-version isa.sm53::select-blocklinear)
+        (isa.sm53::mxt :tic-bl tw isa.sm53::texture-type) (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::two-d-array)
+        (isa.sm53::mxt :tic-bl tw isa.sm53::width-minus-one) 63
+        (isa.sm53::mxt :tic-bl tw isa.sm53::height-minus-one) 63
+        (isa.sm53::mxt :tic-bl tw isa.sm53::depth-minus-one) 3
+        (isa.sm53::mxt :tic-bl tw isa.sm53::max-mip-level) 5
+        (isa.sm53::mxt :tic-bl tw isa.sm53::res-view-min-mip-level) 2
+        (isa.sm53::mxt :tic-bl tw isa.sm53::multi-sample-count) (isa.sm53::mxtv :tic-bl isa.sm53::multi-sample-count isa.sm53::mode-2x2)
+        (isa.sm53::mxt :tic-bl tw isa.sm53::normalized-coords) 1)
+  (dotimes (i 8)
+    (gput (+ +tic-pool+ (* 4 32) (* i 4)) (aref tw i))
+    (gput (+ +tsc-pool+ (* 4 32) (* i 4)) (aref sw i)))
+  (chk "tex-d2-array" (and (= (mxgfx-sync-texture +ch+ *g* 1 (logior 4 (ash 4 20))) 1)
+                           (= (gfx-ref *g* texture 1 kind) (gfx-code texture-kind d2-array))
+                           (= (gfx-ref *g* texture 1 layers) 4)
+                           (= (gfx-ref *g* texture 1 base-level) 2)
+                           (= (gfx-ref *g* texture 1 samples) 4))))
+
+;; Wave 2 compute dispatch & dispatch-indirect
+(mxgfx-dispatch *g* 8 4 2 64 2 1 4096 1 0 0)
+(chk "dispatch-direct" (and (= (gfx-ref *g* dispatch kind) (gfx-code dispatch-kind direct))
+                            (= (gfx-ref *g* dispatch x) 8)
+                            (= (gfx-ref *g* dispatch y) 4)
+                            (= (gfx-ref *g* dispatch z) 2)
+                            (= (gfx-ref *g* dispatch block-x) 64)
+                            (= (gfx-ref *g* dispatch block-y) 2)
+                            (= (gfx-ref *g* dispatch shared-memory) 4096)
+                            (= (gfx-ref *g* dispatch base-x) 1)))
+(mxgfx-dispatch-indirect *g* #x800000 128 32 4 1 2048)
+(chk "dispatch-indirect" (and (= (gfx-ref *g* dispatch kind) (gfx-code dispatch-kind indirect))
+                              (= (gfx-ref *g* dispatch buffer) #x800000)
+                              (= (gfx-ref *g* dispatch offset) 128)
+                              (= (gfx-ref *g* dispatch block-x) 32)
+                              (= (gfx-ref *g* dispatch shared-memory) 2048)))
+
 (format t "isel_mxgfx: ~D checks, ~D fails~%" *checks* *fails*)
