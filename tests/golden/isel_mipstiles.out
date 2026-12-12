@@ -1,0 +1,20 @@
+r5900 tiles: 97 total (61 base, 36 zero-reg aliases), gpr-width 64
+r5900 soundness: 72 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+  addu insn=addu tied=NIL fixed=nil body=(wrap 64 (sext 32 (+ isa.mips::rs isa.mips::rt)))
+  subu/rs0 insn=subu tied=NIL fixed=((isa.mips::rs . 0)) body=(wrap 64 (sext 32 (- isa.mips::rt)))
+  dsubu/rs0 insn=dsubu tied=NIL fixed=((isa.mips::rs . 0)) body=(wrap 64 (- isa.mips::rt))
+  nor/rt0 insn=nor tied=NIL fixed=((isa.mips::rt . 0)) body=(wrap 64 (lognot isa.mips::rs))
+  addiu/rs0 insn=addiu tied=NIL fixed=((isa.mips::rs . 0)) body=(wrap 64 (sext 16 isa.mips::imm))
+  ori/rs0 insn=ori tied=NIL fixed=((isa.mips::rs . 0)) body=isa.mips::imm
+  addu/rt0 insn=addu tied=NIL fixed=((isa.mips::rt . 0)) body=(wrap 64 (sext 32 isa.mips::rs))
+  sltu/rs0 insn=sltu tied=NIL fixed=((isa.mips::rs . 0)) body=(b2i (< 0 isa.mips::rt))
+  movn insn=movn tied=2 fixed=nil body=(if (/= isa.mips::rt 0) isa.mips::rs isa.mips::rd)
+r3000a tiles: 47 total (29 base, 18 zero-reg aliases), gpr-width 32
+r3000a soundness: 42 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+  addu insn=addu tied=NIL fixed=nil body=(wrap 32 (+ isa.mips::rs isa.mips::rt))
+  subu/rs0 insn=subu tied=NIL fixed=((isa.mips::rs . 0)) body=(wrap 32 (- isa.mips::rt))
+  nor/rt0 insn=nor tied=NIL fixed=((isa.mips::rt . 0)) body=(wrap 32 (lognot isa.mips::rs))
+  addiu/rs0 insn=addiu tied=NIL fixed=((isa.mips::rs . 0)) body=(wrap 32 (sext 16 isa.mips::imm))
+  ori/rs0 insn=ori tied=NIL fixed=((isa.mips::rs . 0)) body=isa.mips::imm
+  sltu/rs0 insn=sltu tied=NIL fixed=((isa.mips::rs . 0)) body=(b2i (< 0 (wrap 32 isa.mips::rt)))
+[exit 0]

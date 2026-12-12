@@ -41,9 +41,18 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(mips-bind-target))
+  (export '(mips-gpr-width mips-tiles mips-tile-of mips-tile-cost mips-host mips-bind-target))
 
-  ;; ---- the normal form -----------------------------------------------------------
+  ;; ---- register width and zero register from DEFREGS -----------------------------
+
+  (defun mips-gpr-width (isa)
+    "the GPR width of MIPS model ISA, derived from its DEFREGS (:gpr)"
+    (or (host-gpr-width isa) 64))
+
+  (defun mips-zero-reg (isa)
+    "the hardwired zero register index of MIPS model ISA from DEFREGS (:zero), or nil"
+    (let ((f (find :gpr (core::find-regs isa) :key #'core::rf-role)))
+      (and f (or (core::rf-zero-reads f) (core::rf-zero f)))))
 
   ;; ---- operands a tile reads only modulo 2^32 ------------------------------------
 
@@ -68,23 +77,172 @@
                               (t (reduce #'maxu (mapcar (lambda (y) (sub y nil)) (cdr x)) :initial-value 0)))))
                  r)))))
 
-  (defun mips-host (isa)
-    "the host table of MIPS model ISA: a DEFINSN host's (INSN-HOST), with
-     MIPS-BIND-TARGET"
-    (insn-host isa :bind-target #'mips-bind-target))
+  ;; ---- deriving MIPS tiles from DEFINSNs (base + zero-register aliases) ----------
 
-  (defun mips-bind-target (tile var kind sub)
-    "what a tile's operand VAR of KIND bound to SUB must cover: SUB itself
-     when it is a register value or a field; when the tile reads VAR only
-     modulo 2^32, the 32-bit result (wrap 64 (sext 32 SUB)) (any register
-     with SUB's low 32 bits would do); else :reject"
-    (cond ((not (eq kind :i64)) sub)
-          ((and (consp sub) (or (eq (car sub) :reg)
-                                (and (eq (car sub) 'wrap) (eql (second sub) 64))))
-           sub)
-          (t (let ((u (mod-uses var (getf tile :body))))
-               (cond ((and (integerp u) (<= u 32))
-                      (let ((*uwidth-leaf* (lambda (x) (and (consp x) (eq (car x) :reg) 64))))
-                        (simp (width-tidy `(wrap 64 (sext 32 ,sub))))))
-                     ((and (integerp u) (<= u 64)) `(wrap 64 ,sub))
-                     (t :reject)))))))
+  (defun mips-fold-zero (x)
+    "exact algebraic identities for 0 after substituting a hardwired zero register"
+    (if (or (atom x) (eq (car x) 'quote))
+        x
+        (let ((x (cons (car x) (mapcar #'mips-fold-zero (cdr x)))))
+          (case (car x)
+            (- (if (and (= (length x) 3) (eql (second x) 0)) `(- ,(third x)) x))
+            ((+ logior logxor)
+             (let ((args (remove 0 (cdr x))))
+               (cond ((null args) 0) ((null (cdr args)) (car args)) (t (cons (car x) args)))))
+            (logand (if (member 0 (cdr x)) 0 x))
+            (t x)))))
+
+  (defun mips-build-tile (isa insn &optional op fixed)
+    "derive one tile from MIPS DEFINSN INSN with FIXED ((field . val) ...) assignments,
+     recording :insn, :dest, :tied, :fixed, :fields, and :raw for soundness verification"
+    (let* ((zreg (mips-zero-reg isa))
+           (base (remove-if (lambda (a) (assoc (car a) fixed)) (guest-assumptions insn)))
+           (assume (append fixed base))
+           (zsub (loop for (f . v) in fixed
+                       when (and zreg (eql v zreg))
+                         collect (cons (list :reg f) 0))))
+      (multiple-value-bind (w0 traps) (guest-writes insn assume :traps t)
+        (let* ((w (latest-writes w0))
+               (key (and w (result-key (first w) isa)))
+               (e0 (and w (cdr (first w))))
+               (e-raw (if zsub (sublis zsub e0 :test #'equal) e0))
+               (e (if zsub (mips-fold-zero e-raw) e-raw))
+               (traps (if zsub
+                          (mapcar (lambda (tr) (mips-fold-zero (sublis zsub tr :test #'equal))) traps)
+                          traps)))
+          (when (and (= (length w) 1) (not (eq e :unknown)) (consp key) (not (member :unknown traps))
+                     (not (reads-other-state-p e isa))
+                     (notany (lambda (tr) (reads-other-state-p tr isa)) traps)
+                     (result-key-p key e))
+            (let* ((store (eq (car key) :effect))
+                   (files (operand-files isa))
+                   (body (width-normal e insn key))
+                   (tr (mapcar (lambda (x) (width-normal `(b2i ,x) insn)) traps))
+                   (regs (loop for f in (insn-fields insn)
+                               when (and (not (assoc (first f) fixed))
+                                         (or (tree-has (list :reg (first f)) body)
+                                             (tree-has (list :reg (first f)) tr)))
+                                 collect (first f)))
+                   (fregs (loop for f in (insn-fields insn)
+                                for file = (and (not (assoc (first f) fixed))
+                                                (not (member (first f) regs))
+                                                (find-if (lambda (fl)
+                                                           (or (tree-has (list :rf fl (first f)) body)
+                                                               (tree-has (list :rf fl (first f)) tr)))
+                                                         files))
+                                when file collect (cons (first f) file)))
+                   (imms (loop for f in (insn-fields insn)
+                               when (and (not (assoc (first f) fixed))
+                                         (not (member (first f) regs))
+                                         (not (assoc (first f) fregs))
+                                         (or (tree-has (first f) body) (tree-has (first f) tr)))
+                                 collect f))
+                   (vars (append (mapcar (lambda (r) (cons (list :reg r) r)) regs)
+                                 (mapcar (lambda (r) (cons (list :rf (cdr r) (car r)) (car r))) fregs)))
+                   (dest (and (eq (car key) :reg) (second key)))
+                   (tied (and dest (position dest regs)))
+                   (params (append regs (mapcar #'car fregs) (mapcar #'first imms))))
+              (list :op (or op (insn-name insn))
+                    :rkind (cond (store :effect) ((eq (car key) :rf) (file-kind (second key) isa)) (t :i64))
+                    :params params
+                    :okinds (append (mapcar (lambda (r) (declare (ignore r)) :i64) regs)
+                                    (mapcar (lambda (r) (file-kind (cdr r) isa)) fregs)
+                                    (mapcar (lambda (f) (list :field (third f))) imms))
+                    :body (sublis vars body :test #'equal)
+                    :raw (sublis vars e-raw :test #'equal)
+                    :traps (sublis vars tr :test #'equal)
+                    :insn (insn-name insn)
+                    :dest dest
+                    :tied tied
+                    :fixed fixed
+                    :fields params)))))))
+
+  (defun mips-trivial-alias-p (body params okinds)
+    "T when a zero-register alias collapses to a constant or a single-register identity pass-through"
+    (or (integerp body)
+        (and (= (length params) 1) (eq (first okinds) :i64)
+             (or (eq body (first params))
+                 (and (consp body) (eq (car body) 'wrap) (eq (third body) (first params)))))))
+
+  (defvar *mips-tiles* (make-hash-table :test 'eq) "a MIPS model ISA -> its derived tiles")
+  (defvar *mips-tile-index* (make-hash-table :test 'eq) "a MIPS model ISA -> (op -> tile) hash table")
+
+  (defun mips-tiles (isa)
+    "all tiles of MIPS model ISA derived from its DEFINSNs: every single-result base
+     instruction plus non-trivial zero-register aliases (derived from DEFREGS :zero)"
+    (or (gethash isa *mips-tiles*)
+        (let ((insns (isa-insn-list isa))
+              (zreg (mips-zero-reg isa))
+              (seen (make-hash-table :test #'equal))
+              (idx (make-hash-table :test #'equal))
+              (base nil)
+              (aliases nil))
+          (dolist (i insns)
+            (let ((tl (mips-build-tile isa i)))
+              (when tl
+                (push tl base)
+                (setf (gethash (cons (getf tl :body) (getf tl :okinds)) seen) t))))
+          (setq base (nreverse base))
+          (when zreg
+            (dolist (tl base)
+              (when (and (eq (getf tl :rkind) :i64) (null (getf tl :traps)))
+                (let ((insn (find-insn isa (getf tl :insn))))
+                  (loop for p in (getf tl :params) for k in (getf tl :okinds)
+                        when (and (eq k :i64) (not (eq p (getf tl :dest))))
+                          do (let* ((aop (intern (format nil "~A/~A~D"
+                                                         (symbol-name (insn-name insn))
+                                                         (symbol-name p) zreg)
+                                                 (symbol-package (insn-name insn))))
+                                    (atl (mips-build-tile isa insn aop (list (cons p zreg)))))
+                               (when (and atl (null (getf atl :traps))
+                                          (not (mips-trivial-alias-p (getf atl :body)
+                                                                     (getf atl :params)
+                                                                     (getf atl :okinds)))
+                                          (not (gethash (cons (getf atl :body) (getf atl :okinds)) seen)))
+                                 (setf (gethash (cons (getf atl :body) (getf atl :okinds)) seen) t)
+                                 (push atl aliases))))))))
+          (let ((all (append base (nreverse aliases))))
+            (dolist (tl all) (setf (gethash (getf tl :op) idx) tl))
+            (setf (gethash isa *mips-tile-index*) idx
+                  (gethash isa *mips-tiles*) all)))))
+
+  (defun mips-tile-of (isa op)
+    "O(1) lookup of tile OP in MIPS model ISA"
+    (mips-tiles isa)
+    (gethash op (gethash isa *mips-tile-index*)))
+
+  (defun mips-tile-cost (isa)
+    "the cost of a tile of MIPS model ISA: 1, 2 for one that can trap"
+    (lambda (op kind)
+      (declare (ignore kind))
+      (let ((tl (mips-tile-of isa op)))
+        (if (and tl (getf tl :traps)) 2 1))))
+
+  (defun mips-bind-target (tile var kind sub &optional (w 64))
+    "what a tile's operand VAR of KIND bound to SUB must cover: on a 32-bit MIPS
+     host, WIDTH-BIND-TARGET 32; on a 64-bit MIPS host, SUB itself when it is a
+     register value or a field, (wrap 64 (sext 32 SUB)) when the tile reads VAR
+     only modulo 2^32, (wrap 64 SUB) when modulo 2^64, else :reject"
+    (if (= w 32)
+        (funcall (width-bind-target 32) tile var kind sub)
+        (cond ((not (eq kind :i64)) sub)
+              ((and (consp sub) (or (eq (car sub) :reg)
+                                    (and (eq (car sub) 'wrap) (eql (second sub) w))))
+               sub)
+              (t (let ((u (mod-uses var (getf tile :body))))
+                   (cond ((and (integerp u) (<= u 32))
+                          (let ((*uwidth-leaf* (lambda (x) (and (consp x) (eq (car x) :reg) w))))
+                            (simp (width-tidy `(wrap ,w (sext 32 ,sub))))))
+                         ((and (integerp u) (<= u w)) `(wrap ,w ,sub))
+                         (t :reject)))))))
+
+  (defun mips-host (isa)
+    "the host table of MIPS model ISA: derived DEFINSN tiles, cost, and
+     DEFREGS-derived GPR width bind target"
+    (let ((w (mips-gpr-width isa)))
+      (insn-host isa
+                 :tiles (lambda () (mips-tiles isa))
+                 :cost (mips-tile-cost isa)
+                 :bind-target (if (= w 32)
+                                  (width-bind-target 32)
+                                  (lambda (tile var kind sub) (mips-bind-target tile var kind sub w)))))))

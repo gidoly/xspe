@@ -1,0 +1,13 @@
+m68020 tiles: 82 total (80 clobbering :ccr), gpr-width 32
+m68020 soundness: 82 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+  addl.ea.d insn=addl.ea.d tied=0 fixed=((isa.m68k::em . 0)) clobbers=(:ccr) body=(wrap 32 (+ isa.m68k::dx isa.m68k::er))
+  addb.ea.d insn=addb.ea.d tied=0 fixed=((isa.m68k::em . 0)) clobbers=(:ccr) body=(wrap 32 (dpb (wrap 8 (+ isa.m68k::dx isa.m68k::er)) (byte 8 0) isa.m68k::dx))
+  extl.d insn=extl.d tied=0 fixed=nil clobbers=(:ccr) body=(wrap 32 (sext 16 isa.m68k::dy))
+  swap.d insn=swap.d tied=0 fixed=nil clobbers=(:ccr) body=(rotl 32 isa.m68k::dy 16)
+  moveq.i.d insn=moveq.i.d tied=NIL fixed=nil clobbers=(:ccr) body=(wrap 32 (sext 8 isa.m68k::my))
+  st.ea insn=st.ea tied=0 fixed=((isa.m68k::em . 0)) clobbers=nil body=(wrap 32 (dpb 255 (byte 8 0) isa.m68k::er))
+m68000 tiles: 81 total (79 clobbering :ccr), gpr-width 32
+m68000 soundness: 81 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+m68060 tiles: 82 total (80 clobbering :ccr), gpr-width 32
+m68060 soundness: 82 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+[exit 0]

@@ -1,0 +1,13 @@
+sh2 tiles: 49 total (10 clobbering :sr), gpr-width 32
+sh2 soundness: 32 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+  add.m.n insn=add.m.n tied=0 clobbers=nil body=(wrap 32 (+ isa.sh::n isa.sh::m))
+  addv.m.n insn=addv.m.n tied=0 clobbers=(:sr) body=(wrap 32 (+ isa.sh::n isa.sh::m))
+  neg.m.n insn=neg.m.n tied=NIL clobbers=nil body=(wrap 32 (- isa.sh::m))
+  swap.b.m.n insn=swap.b.m.n tied=NIL clobbers=nil body=(logior (ash (bit-field isa.sh::m 16 16) 16) (ash (bit-field isa.sh::m 0 8) 8) (bit-field isa.sh::m 8 8))
+  shll.n insn=shll.n tied=0 clobbers=(:sr) body=(wrap 32 (ash isa.sh::n 1))
+  mov.i.n insn=mov.i.n tied=NIL clobbers=nil body=(wrap 32 (sext 8 isa.sh::i))
+sh1 tiles: 48 total (9 clobbering :sr), gpr-width 32
+sh1 soundness: 31 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+sh4 tiles: 34 total (9 clobbering :sr), gpr-width 32
+sh4 soundness: 34 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+[exit 0]

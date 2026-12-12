@@ -28,7 +28,11 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(m68k-insn-result m68k-host m68k-tiles))
+  (export '(m68k-gpr-width m68k-insn-result m68k-host m68k-tiles m68k-tile-of))
+
+  (defun m68k-gpr-width (isa)
+    "the GPR width of 680x0 model ISA, derived from its DEFREGS (:gpr)"
+    (or (host-gpr-width isa) 32))
 
   (defun ccr-write-p (w)
     "is W (a symexec write) a write of a condition code: (:place (:flag sr f))?"
@@ -50,19 +54,83 @@
                        (and (eq (car key) :effect) (eq (second key) 'mem-write) (consp e))))
           (values key e traps ccr)))))
 
+  (defun m68k-fixed-fields (insn)
+    "the DEFSPECIFIERS mode-field assignments ((field . mode) ...) under which
+     INSN's tile was derived (e.g. em = 0, dm = 0 for data-register direct mode)"
+    (loop for f in (insn-fields insn)
+          when (guest-mode-field-p insn (first f))
+            collect (cons (first f) (first (guest-mode-field-modes insn (first f))))))
+
+  (defun m68k-build-tile (insn)
+    "derive one tile from 680x0 DEFINSN INSN in a single GUEST-WRITES pass,
+     recording :insn, :dest, :tied, :fixed, :fields, :raw, and :clobbers (:ccr)"
+    (multiple-value-bind (key e traps ccr) (m68k-insn-result insn)
+      (when key
+        (let* ((store (eq (car key) :effect))
+               (isa (insn-isa insn))
+               (files (operand-files isa))
+               (fixed (m68k-fixed-fields insn))
+               (body (width-normal e insn key))
+               (tr (mapcar (lambda (x) (width-normal `(b2i ,x) insn)) traps))
+               (regs (loop for f in (insn-fields insn)
+                           when (and (not (assoc (first f) fixed))
+                                     (or (tree-has (list :reg (first f)) body)
+                                         (tree-has (list :reg (first f)) tr)))
+                             collect (first f)))
+               (fregs (loop for f in (insn-fields insn)
+                            for file = (and (not (assoc (first f) fixed))
+                                            (not (member (first f) regs))
+                                            (find-if (lambda (fl)
+                                                       (or (tree-has (list :rf fl (first f)) body)
+                                                           (tree-has (list :rf fl (first f)) tr)))
+                                                     files))
+                            when file collect (cons (first f) file)))
+               (imms (loop for f in (insn-fields insn)
+                           when (and (not (assoc (first f) fixed))
+                                     (not (member (first f) regs))
+                                     (not (assoc (first f) fregs))
+                                     (or (tree-has (first f) body) (tree-has (first f) tr)))
+                             collect f))
+               (vars (append (mapcar (lambda (r) (cons (list :reg r) r)) regs)
+                             (mapcar (lambda (r) (cons (list :rf (cdr r) (car r)) (car r))) fregs)))
+               (dest (and (eq (car key) :reg) (second key)))
+               (tied (and dest (position dest regs)))
+               (params (append regs (mapcar #'car fregs) (mapcar #'first imms)))
+               (tl (list :op (insn-name insn)
+                         :rkind (cond (store :effect) ((eq (car key) :rf) (file-kind (second key) isa)) (t :i64))
+                         :params params
+                         :okinds (append (mapcar (lambda (r) (declare (ignore r)) :i64) regs)
+                                         (mapcar (lambda (r) (file-kind (cdr r) isa)) fregs)
+                                         (mapcar (lambda (f) (list :field (third f))) imms))
+                         :body (sublis vars body :test #'equal)
+                         :raw (sublis vars e :test #'equal)
+                         :traps (sublis vars tr :test #'equal)
+                         :insn (insn-name insn)
+                         :dest dest
+                         :tied tied
+                         :fixed fixed
+                         :fields params)))
+          (if ccr (append tl (list :clobbers '(:ccr))) tl)))))
+
   (defvar *m68k-tiles* (make-hash-table :test 'eq) "a model's ISA -> its tiles")
+  (defvar *m68k-tile-index* (make-hash-table :test 'eq) "a model's ISA -> (op -> tile) hash table")
 
   (defun m68k-tiles (isa)
-    "the tiles of 680x0 model ISA, each with :clobbers (:ccr) when its
-     instruction writes the CCR"
+    "the tiles of 680x0 model ISA derived from its DEFINSNs, each with :clobbers (:ccr)
+     when its instruction writes the CCR"
     (or (gethash isa *m68k-tiles*)
-        (setf (gethash isa *m68k-tiles*)
-              (loop for i in (isa-insn-list isa)
-                    for tl = (insn-tile i #'m68k-insn-result)
-                    when tl
-                      collect (if (nth-value 3 (m68k-insn-result i))
-                                  (append tl (list :clobbers '(:ccr)))
-                                  tl)))))
+        (let ((ts (loop for i in (isa-insn-list isa)
+                        for tl = (m68k-build-tile i)
+                        when tl collect tl))
+              (idx (make-hash-table :test #'equal)))
+          (dolist (tl ts) (setf (gethash (getf tl :op) idx) tl))
+          (setf (gethash isa *m68k-tile-index*) idx
+                (gethash isa *m68k-tiles*) ts))))
+
+  (defun m68k-tile-of (isa op)
+    "O(1) lookup of tile OP in 680x0 model ISA"
+    (m68k-tiles isa)
+    (gethash op (gethash isa *m68k-tile-index*)))
 
   (defun m68k-tile-cost (isa)
     "a tile's price: its instruction's semantics under core's generic CPU
@@ -70,11 +138,14 @@
     (let ((m (intern (symbol-name isa) :keyword)))
       (lambda (op kind)
         (declare (ignore kind))
-        (let ((tl (find op (m68k-tiles isa) :key (lambda (x) (getf x :op)))))
+        (let ((tl (m68k-tile-of isa op)))
           (+ (or (isa.m68k:m68k-insn-cost-units m op) 1)
              (if (and tl (getf tl :traps)) 2 0))))))
 
   (defun m68k-host (isa)
-    "the host table (tile.lisp) of 680x0 model ISA: a DEFINSN host's, with
-     its tiles (CCR writes apart) and prices"
-    (insn-host isa :tiles (lambda () (m68k-tiles isa)) :cost (m68k-tile-cost isa))))
+    "the host table (tile.lisp) of 680x0 model ISA: derived DEFINSN tiles (CCR
+     writes apart), generic CPU prices, and DEFREGS-derived GPR width bind target"
+    (insn-host isa
+               :tiles (lambda () (m68k-tiles isa))
+               :cost (m68k-tile-cost isa)
+               :bind-target (width-bind-target (m68k-gpr-width isa)))))

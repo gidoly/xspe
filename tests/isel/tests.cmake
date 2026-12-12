@@ -265,6 +265,9 @@ xspe_eval_test(isel_x86tileof ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/x86t
 if(NOT XSPE_MIPS_BUS)
     xspe_eval_test(isel_mips ${XSPE_CORE} ${XSPE_MIPS} ${XSPE_ISEL_CORE} ${XSPE_ISEL_MIPS} ${XSPE_ISEL_MIPSMIPS}
         ${CMAKE_CURRENT_LIST_DIR}/mipssets.lisp ${CMAKE_CURRENT_LIST_DIR}/mips.lisp)
+    # MIPS host tiles derived from src/isa/mips DEFINSNs (src/isel/mips.lisp): semantic soundness and encode/decode round-trip
+    xspe_eval_test(isel_mipstiles ${XSPE_CORE} ${XSPE_MIPS} ${XSPE_ISEL_CORE} ${XSPE_ISEL_MIPS}
+        ${CMAKE_CURRENT_LIST_DIR}/mipstiles.lisp)
     # R3000A -> IA-32 (src/isel/i386.lisp, mipsi386.lisp): each model's tiles, priced by its cost model (i486:
     # intel486, i586: p5, i686: p6); every covering sampled and proved; the forms of the plans, each in the
     # model. Then the host map (:xor k) of the build model: the XOR in the access plans
@@ -358,6 +361,9 @@ xspe_eval_test(isel_spui386 ${XSPE_CORE} ${XSPE_SPU} ${isel_spu_i386} ${PROJECT_
 xspe_m68k_files(isel_m68k_files "m68000;m68020;m68060")
 xspe_eval_test(isel_m68k ${XSPE_CORE} ${isel_m68k_files} ${XSPE_ISEL_CORE} ${XSPE_ISEL_M68K} ${XSPE_ISEL_M68KM68K}
     ${CMAKE_CURRENT_LIST_DIR}/m68k.lisp)
+# 680x0 host tiles derived from src/isa/m68k DEFINSNs (src/isel/m68k.lisp): semantic soundness and encode/decode round-trip
+xspe_eval_test(isel_m68ktiles ${XSPE_CORE} ${isel_m68k_files} ${XSPE_ISEL_CORE} ${XSPE_ISEL_M68K}
+    ${CMAKE_CURRENT_LIST_DIR}/m68ktiles.lisp)
 # m68000 -> x86-64: the 68000 plans the Mega Drive recompiler takes (*m68k-x86-groups*), checked on 50 random
 # inputs and proved by SAT (exact register results and 16-bit SR/CCR updates)
 xspe_m68k_files(isel_m68kx86_files "m68000")
@@ -369,6 +375,9 @@ xspe_ctil_opts(TESTS isel_m68kx86 OPTS --workers ${XSPE_CTIL_WORKERS})
 # (src/isel/sh.lisp, shsh.lisp), every covering against the guest instruction on random inputs
 xspe_eval_test(isel_sh ${XSPE_CORE} ${XSPE_SH} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SH} ${XSPE_ISEL_SHSH}
     ${CMAKE_CURRENT_LIST_DIR}/sh.lisp)
+# SuperH host tiles derived from src/isa/sh DEFINSNs (src/isel/sh.lisp): semantic soundness and encode/decode round-trip
+xspe_eval_test(isel_shtiles ${XSPE_CORE} ${XSPE_SH} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SH}
+    ${CMAKE_CURRENT_LIST_DIR}/shtiles.lisp)
 # PDP-11 -> PDP-11: the J-11 as its own host and as the LSI-11's, the 11/70 as its own
 # (src/isel/p11.lisp, p11p11.lisp), every covering against the guest instruction on random inputs
 xspe_eval_test(isel_p11 ${XSPE_CORE} ${XSPE_PDP11} ${XSPE_ISEL_CORE} ${XSPE_ISEL_P11} ${XSPE_ISEL_P11P11}
