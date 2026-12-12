@@ -19,7 +19,8 @@
   (cond ((/= (logand address +page-mask+) 0) rc-invalid-address)
         ((or (= size 0) (/= (logand size +page-mask+) 0)) rc-invalid-size)
         ((or (<= (wrap 64 (+ address size)) address) (not (vm-in-space address size))) rc-invalid-current-memory)
-        ((or (vm-overlaps address size +heap-region-base+ +heap-region-size+)
+        ((or (not (vm-in-region address size +aslr-region-base+ (- +as-end+ +aslr-region-base+)))
+             (vm-overlaps address size +heap-region-base+ +heap-region-size+)
              (vm-overlaps address size +alias-region-base+ +alias-region-size+))
          rc-invalid-memory-region)
         (t rc-ok)))
@@ -34,7 +35,7 @@
   (let ((r (vm-check-unsafe address size)))
     (declare (type (unsigned-byte 32) r))
     (cond ((/= r rc-ok) r)
-          ((> (+ *phys-unsafe-mapped* size) *unsafe-limit*) rc-limit-reached)
+          ((or (> size *unsafe-limit*) (> *phys-unsafe-mapped* (- *unsafe-limit* size))) rc-limit-reached)
           ((not (vm-range-ok address size ms-free 0 perm-any 0 0)) rc-invalid-current-memory)
           ((= (vm-change address size 7 ms-normal perm-rw ma-all 0) 0) rc-out-of-resource)
           (t (setq *phys-unsafe-mapped* (+ *phys-unsafe-mapped* size)) rc-ok))))
@@ -99,7 +100,6 @@
 
 ;; svcReadWriteRegister (0x4E) [UNVERIFIED]
 (defsvc read-write-register
-  address mask value
   (setq out-value 0)
   rc-ok)
 

@@ -239,6 +239,8 @@
               (setq q (+ q 1)))
             (cond ((= (wr8 q) 42)
                    (setq width (sext 32 (wrap 32 (fmt-arg-int cpu))) q (+ q 1))
+                   ;; INT32_MIN has no positive opposite: error (-1) as in ScarletNX libc_fmt.c
+                   (when (= width -2147483648) (return-from fmt-run #xFFFFFFFF))
                    (when (< width 0) (setq left 1 width (- width))))
                   ((and (>= (wr8 q) 48) (<= (wr8 q) 57))
                    (setq q (fmt-skip-digits-val q) width *fmt-width*)))

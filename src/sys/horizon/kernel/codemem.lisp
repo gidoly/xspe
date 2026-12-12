@@ -218,16 +218,6 @@
            rc-invalid-current-memory)
           (t (cm-set-code-perm address size perm)))))
 
-(defun cv-slot (nth)
-  "the NTH free entry of the table of code views (0 the first), or CV-MAX"
-  (declare (type (unsigned-byte 32) nth))
-  (let ((k 0) (found cv-max))
-    (declare (type (unsigned-byte 32) k found))
-    (dotimes (i cv-max)
-      (when (and (= found cv-max) (= (aref *cv-size* i) 0))
-        (if (= k nth) (setq found i) (setq k (+ k 1)))))
-    found))
-
 (defun cv-view-ok (a size mask)
   "every block of [A, A + SIZE) AliasCode or AliasCodeData, with no attribute out of MASK (code_view_ok)"
   (declare (type (unsigned-byte 64) a size) (type (unsigned-byte 32) mask))
@@ -239,6 +229,30 @@
         (setq ok 0))
       (setq i (+ i 1)))
     (= ok 1)))
+
+(defun cv-views-prune ()
+  "forget code views whose destination is no longer a code view (views_prune)"
+  (dotimes (i cv-max)
+    (when (and (/= (aref *cv-size* i) 0)
+               (not (cv-view-ok (aref *cv-dst* i) (aref *cv-size* i) ma-all)))
+      (setf (aref *cv-dst* i) 0 (aref *cv-src* i) 0 (aref *cv-size* i) 0)))
+  nil)
+
+(defun cv-slot (nth)
+  "the NTH free entry of the table of code views (0 the first), pruning stale ones first, or CV-MAX"
+  (declare (type (unsigned-byte 32) nth))
+  (let ((k 0) (found cv-max))
+    (declare (type (unsigned-byte 32) k found))
+    (dotimes (i cv-max)
+      (when (and (= found cv-max) (= (aref *cv-size* i) 0))
+        (if (= k nth) (setq found i) (setq k (+ k 1)))))
+    (when (= found cv-max)
+      (cv-views-prune)
+      (setq k 0)
+      (dotimes (i cv-max)
+        (when (and (= found cv-max) (= (aref *cv-size* i) 0))
+          (if (= k nth) (setq found i) (setq k (+ k 1))))))
+    found))
 
 (defun cv-owned (dst src size)
   "each page of [DST, DST + SIZE) is, by the entry that holds it, SRC's page at the same offset (code_pages_owned)"

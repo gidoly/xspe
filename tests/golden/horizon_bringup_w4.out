@@ -1,0 +1,60 @@
+svc SetHeapSize(2 MiB) rc                        0
+svc SetMemoryAttribute uncached rc               0
+svc CreateCodeMemory on uncached source rc       54273
+svc SetMemoryAttribute clear uncached rc         0
+svc CreateCodeMemory rc                          0
+svc ControlCodeMemory MapToOwner rc              0
+svc ControlCodeMemory MapToSlave rc              0
+svc SetProcessMemoryPermission(X=4) rc           55297
+svc SetProcessMemoryPermission(W=2) rc           55297
+svc SetProcessMemoryPermission(WX=6) rc          55297
+cm-map-code 3 pages rc                           0
+svc SetProcessMemoryPermission(RX=5) on code view rc 0
+cm-unmap-code middle page rc                     0
+cm-set-code-perm split first page rc             0
+cm-set-code-perm split last page rc              0
+cv-views-prune across 140 stale views            T
+svc SetProcessMemoryPermission on free addr rc   54273
+svc ControlCodeMemory UnmapFromSlave rc          0
+svc ControlCodeMemory UnmapFromOwner rc          0
+pl-make gave shm handle                          T
+svc MapSharedMemory below ASLR rc                56321
+svc MapSharedMemory in heap rc                   56321
+svc MapSharedMemory valid ASLR rc                0
+svc MapSharedMemory same handle twice rc         64001
+svc UnmapSharedMemory below ASLR rc              56321
+svc UnmapSharedMemory valid ASLR rc              0
+svc MapSharedMemory occupied ASLR page rc        54273
+svc MapPhysicalMemoryUnsafe below ASLR rc        56321
+svc MapInsecureMemory below ASLR rc              56321
+svc MapPhysicalMemoryUnsafe overflow rc          T
+svc MapPhysicalMemoryUnsafe above limit=0 rc     67585
+svc MapPhysicalMemoryUnsafe valid rc             0
+svc UnmapPhysicalMemoryUnsafe valid rc           0
+svc MapInsecureMemory valid rc                   0
+svc UnmapInsecureMemory valid rc                 0
+snprintf %*d with INT32_MIN rc                   -1
+snprintf %*d negative width -5                   (6 "7    |")
+strtod C-locale -12.5                            13846598529327300608
+strtof C-locale 0.25                             1048576000
+prepo AddSessionId hook decl sdk range           (T 589824 4294967295)
+hooks: 3 functions take their hook, 1 declared run their own code, 0 of no version that holds, 0 aliases
+hook-install resolves *hook-sym-prepo-add*       1358954832
+alloc-adrp-page negative offset                  1358966784
+alloc-object-call direct vtable call             T
+alloc-object-call tail depth 1                   T
+alloc-object-call tail depth 2                   T
+alloc-object-call tail depth 3 rejected          NIL
+alloc-object-call chained loads (da73815b8)      T
+alloc-object-call non-vtable indirect rejected   NIL
+alloc-vector-shape direct _ZdlPv                 T
+alloc-vector-shape PLT stub _ZdlPv               T
+alloc-vector-shape loop rejected                 NIL
+alloc-new-shape direct _Znwm                     T
+alloc-kept without malloc sym returns 0          0
+alloc-heap-by-block detected                     T
+hooks: module 0 uses a block-indexed heap at 0x0052000180: operator new keeps its own code
+alloc-new-shape refuses heap-by-block module     NIL
+alloc-kept detects malloc object-call (1)        1
+w4 fails=0
+[exit 0]

@@ -144,6 +144,13 @@
         ((<= (wrap 64 (+ a size)) a) rc-invalid-current-memory)
         (t rc-ok)))
 
+(defun shm-can-contain (a size)
+  "a range where shared memory may go (can_contain(MS_SHARED)): in the ASLR region, outside heap and alias regions"
+  (declare (type (unsigned-byte 64) a size))
+  (and (vm-in-region a size +aslr-region-base+ (- +as-end+ +aslr-region-base+))
+       (not (vm-overlaps a size +heap-region-base+ +heap-region-size+))
+       (not (vm-overlaps a size +alias-region-base+ +alias-region-size+))))
+
 ;; svcMapSharedMemory
 (defsvc map-shared-memory
   (let ((r (shm-check-range address size)))
@@ -151,19 +158,25 @@
           ((and (/= map-perm 1) (/= map-perm 3)) rc-invalid-new-memory-permission)
           (t
            (let ((s (handle-object shmem-handle handle-shmem)))
-             (cond ((= s handle-none) rc-invalid-handle)
-                   ((/= (logand map-perm (lognot (aref *shm-perm* s))) 0) rc-invalid-new-memory-permission)
-                   ((/= (aref *shm-addr* s) 0) rc-invalid-state)
-                   (t
-                    (when (and (/= size (shm-pages s)) (= (logand *shm-said* 1) 0))
-                      (setq *shm-said* (logior *shm-said* 1))
-                      (say 1 "kernel: the program maps a shared memory of " (hex (shm-pages s) 8) " bytes as "
-                           (hex size 8) ": its own size is mapped"))
-                    (build-case (:shm-alias (host-wmem-alias address (shm-backing s) (shm-pages s)))
-                                (t (shm-copy (shm-backing s) address (shm-pages s))))
-                    (setf (aref *shm-addr* s) address (aref *shm-refs* s) (+ (aref *shm-refs* s) 1))
-                    (vm-change address (shm-pages s) 7 ms-shared map-perm ma-all 0)
-                    rc-ok)))))))
+             (if (= s handle-none)
+                 rc-invalid-handle
+                 (let* ((whole (shm-pages s))
+                        (map-size (max size whole)))
+                   (declare (type (unsigned-byte 64) whole map-size))
+                   (cond ((not (shm-can-contain address map-size)) rc-invalid-memory-region)
+                         ((/= (logand map-perm (lognot (aref *shm-perm* s))) 0) rc-invalid-new-memory-permission)
+                         ((/= (aref *shm-addr* s) 0) rc-invalid-state)
+                         ((not (vm-range-ok address whole ms-free 0 perm-any 0 0)) rc-invalid-current-memory)
+                         (t
+                          (when (and (/= size whole) (= (logand *shm-said* 1) 0))
+                            (setq *shm-said* (logior *shm-said* 1))
+                            (say 1 "kernel: the program maps a shared memory of " (hex whole 8) " bytes as "
+                                 (hex size 8) ": its own size is mapped"))
+                          (build-case (:shm-alias (host-wmem-alias address (shm-backing s) whole))
+                                      (t (shm-copy (shm-backing s) address whole)))
+                          (setf (aref *shm-addr* s) address (aref *shm-refs* s) (+ (aref *shm-refs* s) 1))
+                          (vm-change address whole 7 ms-shared map-perm ma-all 0)
+                          rc-ok)))))))))
 
 ;; svcUnmapSharedMemory
 (defsvc unmap-shared-memory
@@ -172,6 +185,7 @@
         r
         (let ((s (handle-object shmem-handle handle-shmem)))
           (cond ((= s handle-none) rc-invalid-handle)
+                ((not (shm-can-contain address (max size (shm-pages s)))) rc-invalid-memory-region)
                 ((or (= (aref *shm-addr* s) 0) (/= (aref *shm-addr* s) address)) rc-invalid-current-memory)
                 (t (build-case (:shm-alias (host-wmem-unalias address (shm-pages s)))
                                (t (shm-copy address (shm-backing s) (shm-pages s))))
