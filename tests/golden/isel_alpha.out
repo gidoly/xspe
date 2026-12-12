@@ -1,4 +1,4 @@
-ev67 -> ev67: 180 ev67 tiles (prices: the model's latency tables)
+ev67 -> ev67: 220 ev67 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
 addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -182,7 +182,7 @@ itoff [1004] (%1 itoff (reg ra)) when (/= fc 31) verified 50/50
 ev67: 180 instructions with one register result or a store, 180 covered
 not covered:
 405 others: no result to cover (control flow, other state, a trap held in the shadow)
-ev4 -> ev67: 180 ev67 tiles (prices: the model's latency tables)
+ev4 -> ev67: 220 ev67 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
 addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -339,7 +339,7 @@ stg [1003] (%1 stg (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg 
 ev4: 153 instructions with one register result or a store, 153 covered
 not covered:
 349 others: no result to cover (control flow, other state, a trap held in the shadow)
-ev56 -> ev67: 180 ev67 tiles (prices: the model's latency tables)
+ev56 -> ev67: 220 ev67 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
 addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -502,7 +502,7 @@ stg [1003] (%1 stg (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg 
 ev56: 159 instructions with one register result or a store, 159 covered
 not covered:
 349 others: no result to cover (control flow, other state, a trap held in the shadow)
-ev5 -> ev5: 153 ev5 tiles (prices: the model's latency tables)
+ev5 -> ev5: 192 ev5 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
 addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50

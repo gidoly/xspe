@@ -1,0 +1,14 @@
+6502 mos6502 tiles: 97 total, gpr-width 8
+  soundness: 21 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+  lda-imm rkind=:a insn=lda-imm body=(WRAP 8 ISA.M6502::IMM)
+  lda-zp rkind=:a insn=lda-zp body=(MEM-READ 8 (WRAP 8 ISA.M6502::ZP))
+  sta-abs rkind=:effect insn=sta-abs body=(MEM-WRITE 8 (WRAP 16 ISA.M6502::ADDR) (WRAP 8 A))
+  and-imm rkind=:a insn=and-imm body=(WRAP 8 (LOGAND A ISA.M6502::IMM))
+  ora-imm rkind=:a insn=ora-imm body=(WRAP 8 (LOGIOR (WRAP 8 A) ISA.M6502::IMM))
+  eor-imm rkind=:a insn=eor-imm body=(WRAP 8 (LOGXOR (WRAP 8 A) ISA.M6502::IMM))
+  asl-acc rkind=:a insn=asl-acc body=(WRAP 8 (ASH A 1))
+  lsr-acc rkind=:a insn=lsr-acc body=(WRAP 8 (ASH A -1))
+  inx-imp rkind=:x insn=inx-imp body=(WRAP 8 (+ X 1))
+  tax-imp rkind=:x insn=tax-imp body=(WRAP 8 A)
+  sbx-imm rkind=:x insn=sbx-imm body=(WRAP 8 (- (LOGAND A X) ISA.M6502::IMM))
+[exit 0]

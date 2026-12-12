@@ -67,6 +67,9 @@ endif()
 xspe_m6502_files(isel_m65_l mos6502 OFF)
 xspe_eval_test(isel_m65 ${XSPE_CORE} ${isel_m65_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_M65} ${XSPE_ISEL_M65M65}
     ${CMAKE_CURRENT_LIST_DIR}/m65.lisp)
+# 6502 host tiles derived from src/isa/m6502 DEFOP/DEFINSNs (src/isel/m65.lisp): semantic soundness and encode/decode round-trip
+xspe_eval_test(isel_m65tiles ${XSPE_CORE} ${isel_m65_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_M65}
+    ${CMAKE_CURRENT_LIST_DIR}/m65tiles.lisp)
 # REGISTER-FIELD-NAMES made once per ISA, the 6502's empty answer too
 # CDC 12-bit -> CDC 12-bit: one description as guest and host (src/isel/c12.lisp,
 # c12c12.lisp), each model's tiles priced by its times; the 160's code on the
@@ -388,10 +391,16 @@ xspe_eval_test(isel_shtiles ${XSPE_CORE} ${XSPE_SH} ${XSPE_ISEL_CORE} ${XSPE_ISE
 # (src/isel/p11.lisp, p11p11.lisp), every covering against the guest instruction on random inputs
 xspe_eval_test(isel_p11 ${XSPE_CORE} ${XSPE_PDP11} ${XSPE_ISEL_CORE} ${XSPE_ISEL_P11} ${XSPE_ISEL_P11P11}
     ${CMAKE_CURRENT_LIST_DIR}/p11.lisp)
+# PDP-11 host tiles derived from src/isa/pdp11 DEFINSNs (src/isel/p11.lisp): semantic soundness and encode/decode round-trip
+xspe_eval_test(isel_p11tiles ${XSPE_CORE} ${XSPE_PDP11} ${XSPE_ISEL_CORE} ${XSPE_ISEL_P11}
+    ${CMAKE_CURRENT_LIST_DIR}/p11tiles.lisp)
 # Alpha -> Alpha: the EV67 as its own host and as the EV4's and the EV56's, the EV5 as its own
 # (src/isel/alpha.lisp, alphaalpha.lisp), every covering against the guest instruction on random inputs
 xspe_eval_test(isel_alpha ${XSPE_CORE} ${XSPE_ALPHA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_ALPHA} ${XSPE_ISEL_ALPHAALPHA}
     ${CMAKE_CURRENT_LIST_DIR}/alpha.lisp)
+# Alpha host tiles derived from src/isa/alpha DEFINSNs and DEFREGS :zero aliases (src/isel/alpha.lisp): soundness and round-trip
+xspe_eval_test(isel_alphatiles ${XSPE_CORE} ${XSPE_ALPHA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_ALPHA}
+    ${CMAKE_CURRENT_LIST_DIR}/alphatiles.lisp)
 # JVM -> JVM: SE 21 as its own host and as JDK 1.0.2's (src/isel/jvm.lisp, jvmjvm.lisp)
 xspe_jvm_files(isel_jvm_l "jdk102;se21")
 xspe_eval_test(isel_jvmtiles ${XSPE_CORE} ${isel_jvm_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_JVM}

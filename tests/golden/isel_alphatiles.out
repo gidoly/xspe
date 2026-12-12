@@ -1,0 +1,17 @@
+Alpha ev67 tiles: 220 total (180 base, 40 zero-reg aliases), gpr-width 64
+  soundness: 200 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+Alpha ev56 tiles: 199 total (159 base, 40 zero-reg aliases), gpr-width 64
+  soundness: 179 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+Alpha ev5 tiles: 192 total (153 base, 39 zero-reg aliases), gpr-width 64
+  soundness: 177 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+Alpha ev4 tiles: 192 total (153 base, 39 zero-reg aliases), gpr-width 64
+  soundness: 177 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+  addq insn=addq fixed=nil body=(WRAP 64 (+ ISA.ALPHA::RA ISA.ALPHA::RB))
+  subq/ra31 insn=subq fixed=((isa.alpha::ra . 31)) body=(WRAP 64 (- ISA.ALPHA::RB))
+  subl/ra31 insn=subl fixed=((isa.alpha::ra . 31)) body=(WRAP 64 (SEXT 32 (- ISA.ALPHA::RB)))
+  ornot/ra31 insn=ornot fixed=((isa.alpha::ra . 31)) body=(WRAP 64 (LOGNOT ISA.ALPHA::RB))
+  addl/ra31 insn=addl fixed=((isa.alpha::ra . 31)) body=(WRAP 64 (SEXT 32 ISA.ALPHA::RB))
+  lda/rb31 insn=lda fixed=((isa.alpha::rb . 31)) body=(WRAP 64 (SEXT 16 ISA.ALPHA::DISP))
+  ldah/rb31 insn=ldah fixed=((isa.alpha::rb . 31)) body=(WRAP 64 (* 65536 (SEXT 16 ISA.ALPHA::DISP)))
+  cpysn/fa31 insn=cpysn fixed=((isa.alpha::fa . 31)) body=(LOGIOR 9223372036854775808 (WRAP 63 ISA.ALPHA::FB))
+[exit 0]

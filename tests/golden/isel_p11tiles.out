@@ -1,0 +1,19 @@
+PDP-11 j11 tiles: 25 total, gpr-width 16
+  soundness: 25 tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+PDP-11 lsi11 tiles: 24 total, gpr-width 16
+  soundness: 24 tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+PDP-11 pdp1170 tiles: 25 total, gpr-width 16
+  soundness: 25 tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+  mov insn=mov clobbers=(:psw) body=ISA.PDP11::SS
+  movb insn=movb clobbers=(:psw) body=(WRAP 16 (SEXT 8 ISA.PDP11::SS))
+  add insn=add clobbers=(:psw) body=(WRAP 16 (+ ISA.PDP11::SS ISA.PDP11::DD))
+  sub insn=sub clobbers=(:psw) body=(WRAP 16 (- ISA.PDP11::DD ISA.PDP11::SS))
+  bic insn=bic clobbers=(:psw) body=(LOGAND ISA.PDP11::DD (WRAP 16 (LOGNOT ISA.PDP11::SS)))
+  bis insn=bis clobbers=(:psw) body=(LOGIOR ISA.PDP11::DD ISA.PDP11::SS)
+  clr insn=clr clobbers=(:psw) body=0
+  com insn=com clobbers=(:psw) body=(WRAP 16 (LOGNOT ISA.PDP11::DD))
+  neg insn=neg clobbers=(:psw) body=(WRAP 16 (- ISA.PDP11::DD))
+  swab insn=swab clobbers=(:psw) body=(LOGIOR (ASH (WRAP 8 ISA.PDP11::DD) 8) (BIT-FIELD ISA.PDP11::DD 8 8))
+  xor insn=xor clobbers=(:psw) body=(LOGXOR ISA.PDP11::R ISA.PDP11::DD)
+  ash insn=ash clobbers=(:psw) body=(WRAP 16 (ASH (SEXT 16 ISA.PDP11::R) (SEXT 6 ISA.PDP11::SS)))
+[exit 0]

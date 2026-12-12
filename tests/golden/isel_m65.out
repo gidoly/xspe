@@ -1,4 +1,4 @@
-mos6502 tiles: 74 (the cost of a tile: its cycles)
+mos6502 tiles: 97 (the cost of a tile: its cycles)
 lda-imm [2] (%1 lda-imm imm) verified 50/50
 lda-zp [3] (%1 lda-zp zp) verified 50/50
 lda-zpx [4] (%1 lda-zpx (reg +rx+) zp) verified 50/50
@@ -55,7 +55,23 @@ eor-absy [4] (%1 eor-absy (reg +ra+) (reg +ry+) addr) verified 50/50
 eor-indx [6] (%1 eor-indx (reg +ra+) (reg +rx+) zp) verified 50/50
 eor-indy [5] (%1 eor-indy (reg +ra+) (reg +ry+) zp) verified 50/50
 asl-acc [2] (%1 asl-acc (reg +ra+)) verified 50/50
+asl-zp [5] (%1 asl-zp zp) verified 50/50
+asl-zpx [6] (%1 asl-zpx (reg +rx+) zp) verified 50/50
+asl-abs [6] (%1 asl-abs addr) verified 50/50
+asl-absx [7] (%1 asl-absx (reg +rx+) addr) verified 50/50
 lsr-acc [2] (%1 lsr-acc (reg +ra+)) verified 50/50
+lsr-zp [5] (%1 lsr-zp zp) verified 50/50
+lsr-zpx [6] (%1 lsr-zpx (reg +rx+) zp) verified 50/50
+lsr-abs [6] (%1 lsr-abs addr) verified 50/50
+lsr-absx [7] (%1 lsr-absx (reg +rx+) addr) verified 50/50
+inc-zp [5] (%1 inc-zp zp) verified 50/50
+inc-zpx [6] (%1 inc-zpx (reg +rx+) zp) verified 50/50
+inc-abs [6] (%1 inc-abs addr) verified 50/50
+inc-absx [7] (%1 inc-absx (reg +rx+) addr) verified 50/50
+dec-zp [5] (%1 dec-zp zp) verified 50/50
+dec-zpx [6] (%1 dec-zpx (reg +rx+) zp) verified 50/50
+dec-abs [6] (%1 dec-abs addr) verified 50/50
+dec-absx [7] (%1 dec-absx (reg +rx+) addr) verified 50/50
 inx-imp [2] (%1 inx-imp (reg +rx+)) verified 50/50
 iny-imp [2] (%1 iny-imp (reg +ry+)) verified 50/50
 dex-imp [2] (%1 dex-imp (reg +rx+)) verified 50/50
@@ -64,6 +80,13 @@ tax-imp [2] (%1 tax-imp (reg +ra+)) verified 50/50
 tay-imp [2] (%1 tay-imp (reg +ra+)) verified 50/50
 txa-imp [2] (%1 txa-imp (reg +rx+)) verified 50/50
 tya-imp [2] (%1 tya-imp (reg +ry+)) verified 50/50
+dcp-zp [5] (%1 dcp-zp zp) verified 50/50
+dcp-zpx [6] (%1 dcp-zpx (reg +rx+) zp) verified 50/50
+dcp-abs [6] (%1 dcp-abs addr) verified 50/50
+dcp-absx [7] (%1 dcp-absx (reg +rx+) addr) verified 50/50
+dcp-absy [7] (%1 dcp-absy (reg +ry+) addr) verified 50/50
+dcp-indx [8] (%1 dcp-indx (reg +rx+) zp) verified 50/50
+dcp-indy [8] (%1 dcp-indy (reg +ry+) zp) verified 50/50
 sax-zp [3] (%1 sax-zp (reg +ra+) (reg +rx+) zp) verified 50/50
 sax-zpy [4] (%1 sax-zpy (reg +ra+) (reg +rx+) (reg +ry+) zp) verified 50/50
 sax-abs [4] (%1 sax-abs (reg +ra+) (reg +rx+) addr) verified 50/50
@@ -73,6 +96,6 @@ anc-imm-2b [2] (%1 and-imm (reg +ra+) imm) verified 50/50
 alr-imm [2] (%1 alr-imm (reg +ra+) imm) verified 50/50
 sbx-imm [2] (%1 sbx-imm (reg +ra+) (reg +rx+) imm) verified 50/50
 ane-imm [2] (%1 ane-imm (reg +ra+) (reg +rx+) imm) verified 50/50
-74 instructions with one result, 74 covered
+97 instructions with one result, 97 covered
 not covered:
 [exit 0]
