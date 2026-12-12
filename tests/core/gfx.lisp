@@ -1,0 +1,118 @@
+;; tests/core/gfx.lisp - abstract graphics state (src/core/gfx.lisp):
+;; 32 vertex attributes, array/buffer texture kinds and subresources,
+;; viewport swizzle, conservative rasterization, stream-out, conditional
+;; rendering, and compute dispatch operations.
+
+(in-package :core)
+
+(setq *print-pretty* nil)
+
+(let ((g (make-gfx)))
+  ;; 1. Vertex attributes: 32 slots (0..31)
+  (let ((f (regs-file 'gfx 'vertex-attribute-enable)))
+    (format t "vertex-attribute count ~D width ~D~%" (rf-count f) (rf-width f)))
+  (setf (gfx-ref g vertex-attribute 0 enable) 1
+        (gfx-ref g vertex-attribute 0 binding) 0
+        (gfx-ref g vertex-attribute 0 format) #x100
+        (gfx-ref g vertex-attribute 0 offset) 0
+        (gfx-ref g vertex-attribute 16 enable) 1
+        (gfx-ref g vertex-attribute 16 binding) 4
+        (gfx-ref g vertex-attribute 16 format) #x200
+        (gfx-ref g vertex-attribute 16 offset) 16
+        (gfx-ref g vertex-attribute 31 enable) 1
+        (gfx-ref g vertex-attribute 31 binding) 15
+        (gfx-ref g vertex-attribute 31 format) #x300
+        (gfx-ref g vertex-attribute 31 offset) 64)
+  (format t "attr0 ~D ~D #x~X ~D | attr16 ~D ~D #x~X ~D | attr31 ~D ~D #x~X ~D~%"
+          (gfx-ref g vertex-attribute 0 enable) (gfx-ref g vertex-attribute 0 binding)
+          (gfx-ref g vertex-attribute 0 format) (gfx-ref g vertex-attribute 0 offset)
+          (gfx-ref g vertex-attribute 16 enable) (gfx-ref g vertex-attribute 16 binding)
+          (gfx-ref g vertex-attribute 16 format) (gfx-ref g vertex-attribute 16 offset)
+          (gfx-ref g vertex-attribute 31 enable) (gfx-ref g vertex-attribute 31 binding)
+          (gfx-ref g vertex-attribute 31 format) (gfx-ref g vertex-attribute 31 offset))
+
+  ;; 2. Texture kinds and array/subresource/multisample fields
+  (format t "texture-kinds ~D ~D ~D ~D ~D ~D ~D ~D ~D ~D ~D~%"
+          (gfx-code texture-kind none) (gfx-code texture-kind d2) (gfx-code texture-kind d3)
+          (gfx-code texture-kind cube) (gfx-code texture-kind d2-shadow) (gfx-code texture-kind cube-shadow)
+          (gfx-code texture-kind d2-array) (gfx-code texture-kind cube-array)
+          (gfx-code texture-kind d2-array-shadow) (gfx-code texture-kind cube-array-shadow)
+          (gfx-code texture-kind buffer))
+  (format t "tex0 defaults layers=~D base-layer=~D base-level=~D samples=~D~%"
+          (gfx-ref g texture 0 layers) (gfx-ref g texture 0 base-layer)
+          (gfx-ref g texture 0 base-level) (gfx-ref g texture 0 samples))
+  (setf (gfx-ref g texture 2 kind) (gfx-code texture-kind d2-array)
+        (gfx-ref g texture 2 layers) 64
+        (gfx-ref g texture 2 base-layer) 4
+        (gfx-ref g texture 2 base-level) 2
+        (gfx-ref g texture 2 samples) 4)
+  (format t "tex2 kind=~D layers=~D base-layer=~D base-level=~D samples=~D~%"
+          (gfx-ref g texture 2 kind) (gfx-ref g texture 2 layers)
+          (gfx-ref g texture 2 base-layer) (gfx-ref g texture 2 base-level)
+          (gfx-ref g texture 2 samples))
+
+  ;; 3. Viewport coordinate swizzle
+  (format t "vp0 swizzle default ~D ~D ~D ~D~%"
+          (gfx-ref g viewport 0 swizzle-x) (gfx-ref g viewport 0 swizzle-y)
+          (gfx-ref g viewport 0 swizzle-z) (gfx-ref g viewport 0 swizzle-w))
+  (setf (gfx-ref g viewport 15 swizzle-x) (gfx-code viewport-swizzle negative-x)
+        (gfx-ref g viewport 15 swizzle-y) (gfx-code viewport-swizzle negative-y)
+        (gfx-ref g viewport 15 swizzle-z) (gfx-code viewport-swizzle positive-w)
+        (gfx-ref g viewport 15 swizzle-w) (gfx-code viewport-swizzle positive-z))
+  (format t "vp15 swizzle ~D ~D ~D ~D~%"
+          (gfx-ref g viewport 15 swizzle-x) (gfx-ref g viewport 15 swizzle-y)
+          (gfx-ref g viewport 15 swizzle-z) (gfx-ref g viewport 15 swizzle-w))
+
+  ;; 4. Conservative rasterization
+  (format t "conservative default=~D codes=~D ~D ~D~%"
+          (gfx-ref g raster conservative)
+          (gfx-code conservative-raster disabled)
+          (gfx-code conservative-raster overestimate)
+          (gfx-code conservative-raster underestimate))
+  (setf (gfx-ref g raster conservative) (gfx-code conservative-raster overestimate))
+  (format t "conservative set=~D~%" (gfx-ref g raster conservative))
+
+  ;; 5. Stream-out / transform feedback
+  (setf (gfx-ref g stream-out enable) 1
+        (gfx-ref g stream-out-buffer 3 address) #x10002000
+        (gfx-ref g stream-out-buffer 3 buffer) 7
+        (gfx-ref g stream-out-buffer 3 offset) 256
+        (gfx-ref g stream-out-buffer 3 size) 4096
+        (gfx-ref g stream-out-buffer 3 stride) 32)
+  (format t "stream-out en=~D buf3 addr=#x~X buf=~D off=~D sz=~D stride=~D~%"
+          (gfx-ref g stream-out enable) (gfx-ref g stream-out-buffer 3 address)
+          (gfx-ref g stream-out-buffer 3 buffer) (gfx-ref g stream-out-buffer 3 offset)
+          (gfx-ref g stream-out-buffer 3 size) (gfx-ref g stream-out-buffer 3 stride))
+
+  ;; 6. Conditional rendering / predication
+  (format t "condition default mode=~D codes=~D ~D ~D ~D ~D~%"
+          (gfx-ref g condition mode)
+          (gfx-code condition-mode always) (gfx-code condition-mode never)
+          (gfx-code condition-mode non-zero) (gfx-code condition-mode equal)
+          (gfx-code condition-mode not-equal))
+  (setf (gfx-ref g condition mode) (gfx-code condition-mode non-zero)
+        (gfx-ref g condition invert) 1
+        (gfx-ref g condition address) #x20004000
+        (gfx-ref g condition buffer) 9
+        (gfx-ref g condition offset) 64)
+  (format t "condition mode=~D inv=~D addr=#x~X buf=~D off=~D~%"
+          (gfx-ref g condition mode) (gfx-ref g condition invert)
+          (gfx-ref g condition address) (gfx-ref g condition buffer)
+          (gfx-ref g condition offset))
+
+  ;; 7. Compute dispatch operations
+  (setf (gfx-ref g dispatch block-x) 8
+        (gfx-ref g dispatch block-y) 8
+        (gfx-ref g dispatch block-z) 1
+        (gfx-ref g dispatch shared-memory) 2048)
+  (gfx-dispatch g 16 8 2)
+  (format t "dispatch1 serial=~D kind=~D grid=(~D ~D ~D) base=(~D ~D ~D) block=(~D ~D ~D) smem=~D~%"
+          (gfx-ref g dispatch serial) (gfx-ref g dispatch kind)
+          (gfx-ref g dispatch x) (gfx-ref g dispatch y) (gfx-ref g dispatch z)
+          (gfx-ref g dispatch base-x) (gfx-ref g dispatch base-y) (gfx-ref g dispatch base-z)
+          (gfx-ref g dispatch block-x) (gfx-ref g dispatch block-y) (gfx-ref g dispatch block-z)
+          (gfx-ref g dispatch shared-memory))
+  (gfx-dispatch-indirect g 42 128)
+  (format t "dispatch2 serial=~D kind=~D buf=~D off=~D~%"
+          (gfx-ref g dispatch serial) (gfx-ref g dispatch kind)
+          (gfx-ref g dispatch buffer) (gfx-ref g dispatch offset)))

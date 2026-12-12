@@ -202,8 +202,15 @@
 (defgfxenum descriptor-type sampler combined-image-sampler sampled-image storage-image uniform-texel-buffer
   storage-texel-buffer uniform-buffer storage-buffer uniform-buffer-dynamic storage-buffer-dynamic input-attachment)
 (defgfxenum draw-kind direct indexed indirect indexed-indirect)
-;; textures and samplers
-(defgfxenum texture-kind none d2 d3 cube d2-shadow cube-shadow) ; 1D is d2 with height 1
+(defgfxenum dispatch-kind direct indirect)
+;; viewport coordinate swizzle (Vulkan's VkViewportCoordinateSwizzleNV order)
+(defgfxenum viewport-swizzle positive-x negative-x positive-y negative-y positive-z negative-z positive-w negative-w)
+;; conservative rasterization mode (Vulkan's VkConservativeRasterizationModeEXT order)
+(defgfxenum conservative-raster disabled overestimate underestimate)
+;; conditional rendering predicate: unconditional, never, non-zero value, or two 64-bit values equal/not-equal
+(defgfxenum condition-mode always never non-zero equal not-equal)
+;; textures and samplers: 1D is d2 with height 1; 1D array is d2-array with height 1
+(defgfxenum texture-kind none d2 d3 cube d2-shadow cube-shadow d2-array cube-array d2-array-shadow cube-array-shadow buffer)
 ;; texfmt.lisp: rows, Z order, the GS's local memory (by the format's size; -s PSMCT16S's block
 ;; order, -z the Z formats' blocks, -zs PSMZ16S's); amd-tiled: Liverpool's tile mode TILE-MODE
 ;; (src/isa/pm4/tile.lisp); morton-yx: Z order with y in bit 0 (the PS Vita's swizzled textures and
@@ -319,11 +326,13 @@
     (identity u64) (prefix u64))
   (vertex-binding (:index 16 :count t :part :vertex-input)
     (stride u32) (input-rate (enum input-rate)) (divisor u32 1))
-  (vertex-attribute (:index 16 :part :vertex-input)     ; element i = shader location i
+  (vertex-attribute (:index 32 :part :vertex-input)     ; element i = shader location i
     (enable u1) (binding u8) (format u32) (offset u32))
   ;; where it lands
   (viewport (:index 16 :count t :part :pre-rasterization)
-    (x f32) (y f32) (width f32) (height f32) (min-depth f32) (max-depth f32 1.0))
+    (x f32) (y f32) (width f32) (height f32) (min-depth f32) (max-depth f32 1.0)
+    (swizzle-x (enum viewport-swizzle) 0) (swizzle-y (enum viewport-swizzle) 2)
+    (swizzle-z (enum viewport-swizzle) 4) (swizzle-w (enum viewport-swizzle) 6))
   (scissor (:index 16 :count t :part :pre-rasterization)
     (x s32) (y s32) (width u32) (height u32))
   (raster (:part :pre-rasterization)
@@ -337,7 +346,11 @@
     (rules (enum raster-rules))                         ; coverage and interpolation
     (dither u1)                                         ; the dither matrix added before a narrow target
     (dither-rule (enum dither-rule)) (dither-size u8 4) ; how, and a 4 x 4 or a 2 x 2 matrix
-    (line-skip u8))                                     ; 0 every line, 2 even lines skipped, 3 odd (GS SCANMSK)
+    (line-skip u8)                                      ; 0 every line, 2 even lines skipped, 3 odd (GS SCANMSK)
+    (conservative (enum conservative-raster)))          ; conservative rasterization mode (VK_EXT_conservative_rasterization)
+  ;; transform feedback / stream-out: captures post-geometry vertices into up to 4 output buffers
+  (stream-out (:part :pre-rasterization)
+    (enable u1))
   ;; the coordinates of immediate vertices (below): OFFSET is what the GPU
   ;; adds to a vertex as it receives it (the PS1's drawing offset; the GS's
   ;; XYOFFSET, negated), already added to IMMEDIATE's x and y; positions
@@ -559,6 +572,12 @@
     (frequency u32) (modulo u1))
   (index (:binding t)
     (buffer u64) (offset u64) (size u64) (type (enum index-type)) (address u64))
+  ;; transform feedback / stream-out target buffers (up to 4 streams)
+  (stream-out-buffer (:index 4 :binding t)
+    (buffer u64) (offset u64) (size u64) (address u64) (stride u32))
+  ;; conditional rendering / predication: skips draws and clears based on memory/query state
+  (condition (:binding t)
+    (mode (enum condition-mode)) (invert u1) (address u64) (buffer u64) (offset u64))
   ;; the constant buffers the programs read (Vulkan's uniform buffers):
   ;; element i in the guest's numbering (the Switch: bind group s's slot k
   ;; at 18 s + k, the groups vertex, tessellation control and evaluation,
@@ -592,6 +611,7 @@
   (texture (:index 20 :binding t)
     (enable u1) (kind (enum texture-kind)) (format u32) (address u64) (layout (enum texture-layout))
     (pitch u32) (width u16) (height u16) (depth u16 1) (levels u8 1) (border u1)
+    (layers u16 1) (base-layer u16) (base-level u8) (samples u8 1)
     (swizzle-r (enum component-swizzle) 4) (swizzle-g (enum component-swizzle) 5)
     (swizzle-b (enum component-swizzle) 6) (swizzle-a (enum component-swizzle) 7)
     (srgb u4) (unnormalized u1) (control u16)
@@ -634,7 +654,14 @@
     (attachment u8) (r f32) (g f32) (b f32) (a f32) (depth f32) (stencil u32)
     (x s32) (y s32) (width u32) (height u32))
   (flip (:event t)                                      ; an image shown: display buffer BUFFER
-    (serial u32) (buffer u8) (address u64) (width u32) (height u32) (pitch u32) (format u32)))
+    (serial u32) (buffer u8) (address u64) (width u32) (height u32) (pitch u32) (format u32))
+  (dispatch (:event t)                                  ; a compute workgroup dispatch
+    (serial u32) (kind (enum dispatch-kind))
+    (x u32) (y u32) (z u32)
+    (base-x u32) (base-y u32) (base-z u32)
+    (block-x u32) (block-y u32) (block-z u32)
+    (shared-memory u32)
+    (buffer u64) (offset u64)))
 
 ;;; ---- for matchers ----------------------------------------------------------------------------------
 
@@ -779,6 +806,19 @@
   (setf (gs flip buffer) buffer (gs flip address) address (gs flip width) width (gs flip height) height
         (gs flip pitch) pitch (gs flip format) format)
   (setf (gs flip serial) (wrap 32 (+ (gs flip serial) 1))))
+
+(defgfxop dispatch ((x u32) (y u32) (z u32))
+  "A compute dispatch of an (X, Y, Z) workgroup grid with the current compute program and bindings"
+  (setf (gs dispatch kind) (gfx-code dispatch-kind direct)
+        (gs dispatch x) x (gs dispatch y) y (gs dispatch z) z
+        (gs dispatch base-x) 0 (gs dispatch base-y) 0 (gs dispatch base-z) 0)
+  (setf (gs dispatch serial) (wrap 32 (+ (gs dispatch serial) 1))))
+
+(defgfxop dispatch-indirect ((buffer u64) (offset u64))
+  "A compute dispatch whose (X, Y, Z) workgroup grid is read from BUFFER at OFFSET"
+  (setf (gs dispatch kind) (gfx-code dispatch-kind indirect)
+        (gs dispatch buffer) buffer (gs dispatch offset) offset)
+  (setf (gs dispatch serial) (wrap 32 (+ (gs dispatch serial) 1))))
 
 ;;; ---- topologies a host does not have -----------------------------------------------------------
 ;;;
