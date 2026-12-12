@@ -180,8 +180,18 @@
 ;;; ---- frames, images, renderings ------------------------------------------------------------------
 
 (defun present-frame (p)
-  "begin a frame unless one is being recorded"
+  "begin a frame unless one is being recorded; flush first when the active slot's upload space is nearly full"
   (declare (type present p))
+  (when (/= (pr-cb p) 0)
+    (let* ((half (if (= (pr-in-flight p) 2) (ash (pr-upload-total p) -1) (pr-upload-total p)))
+           (base (if (and (= (pr-in-flight p) 2) (= (pr-slot p) 1)) half 0))
+           (slot-size (- (pr-upload-limit p) base))
+           (headroom (min (* 20 1024 1024) (ash slot-size -2))))
+      (declare (type u32 half base slot-size headroom))
+      (when (and (> (pr-upload p) base)
+                 (> headroom 0)
+                 (< (- (pr-upload-limit p) (pr-upload p)) headroom))
+        (present-flush p))))
   (when (= (pr-cb p) 0)
     (let* ((half (if (= (pr-in-flight p) 2) (ash (pr-upload-total p) -1) (pr-upload-total p)))
            (base (if (and (= (pr-in-flight p) 2) (= (pr-slot p) 1)) half 0))

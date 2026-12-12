@@ -1,0 +1,29 @@
+ok quad-list fill -> triangle-list
+ok quad-list line -> line-list
+ok quad-strip line -> line-list
+ok polygon fill -> triangle-fan
+ok polygon line -> line-strip
+ok quad-list line alloc
+ok quad-list line count
+ok quad-list line type u32
+ok quad-list line bytes
+ok quad-strip 2 quads line count
+ok quad-strip 2 quads line bytes
+ok polygon line alloc
+ok polygon line count
+ok polygon < 3 vertices is empty
+ok u16 custom restart alloc
+ok u16 custom restart widened to u32
+ok u16 custom restart count
+ok u16 custom restart bytes
+ok u32 custom restart alloc
+ok u32 custom restart type u32
+ok u32 custom restart count
+ok divisor=3 staged buffer
+ok divisor=3 expanded bytes
+ok divisor=3 first-instance=3 staged buffer
+ok divisor=3 first-instance=3 expanded bytes
+ok divisor=0 staged buffer
+ok divisor=0 expanded bytes
+ok present-frame auto-flushes near upload limit
+[exit 0]
