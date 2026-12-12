@@ -160,7 +160,7 @@
 (declaim (type (simple-array u32 (2176)) *vxt-program*) (type (simple-array u32 (1872)) *vxt-consts*)
          (type (simple-array u32 (8192)) *vxt-frame* *vxt-ref*) (type (simple-array u32 (4096)) *vxt-banks*)
          (type (simple-array u32 (512)) *vxt-in*) (type (simple-array u32 (24)) *vxt-special* *vxt-edge*)
-         (type u32 *vxt-seed* *vxt-bad* *vxt-lanes* *vxt-refused* *vxt-lines* *vxt-loops*))
+         (type u32 *vxt-seed* *vxt-bad* *vxt-lanes* *vxt-refused* *vxt-lines*))
 (defvar *vxt-program* (make-array 2176 :element-type 'u32 :initial-element 0))
 (defvar *vxt-consts* (make-array 1872 :element-type 'u32 :initial-element 0))
 (defvar *vxt-frame* (make-array 8192 :element-type 'u32 :initial-element 0))
@@ -184,7 +184,6 @@
 (defparameter *vxt-lanes* 0)
 (defparameter *vxt-refused* 0)
 (defparameter *vxt-lines* 0)
-(defparameter *vxt-loops* 0)
 (defvar *vxt-sh* (make-shade))
 
 (defun vxt-random ()
@@ -210,13 +209,6 @@
       (aref *vxt-edge* (mod (vxt-random) 24))
       (fmul :f32 :rne (fsub :f32 :rne (int-to-f :f32 :rne (mod (vxt-random) 2401)) #x44960000) #x3F000000)))
 
-(defun vxt-theta-p ()
-  "1 when the graph made has a θ"
-  (let ((r 0))
-    (declare (type u32 r))
-    (dotimes (x *grv-n*) (when (= (aref *grv-kind* x) (grv-kind "theta")) (setq r 1)))
-    r))
-
 (defun vxt-program (p)
   "program P's graph and code -> its entry, or +GRV-NONE+ (said)"
   (declare (type u32 p))
@@ -228,13 +220,9 @@
       (progn (host-write-string " refused: ") (rsxgrv-why-say *rsxgrv-why*)
              (setq *vxt-refused* (+ *vxt-refused* 1))
              +grv-none+)
-      (let ((e (if (= (vxt-theta-p) 1) +grv-none+ (grvx64-compile))))
+      (let ((e (grvx64-compile)))
         (declare (type u32 e))
-        (when (= (vxt-theta-p) 1)
-          ;; a loop's θ is not compiled right yet: docs/todo.md, "The CPU shader path (grvx64)"
-          (host-write-string ": a loop, not run")
-          (setq *vxt-loops* (+ *vxt-loops* 1)))
-        (when (and (= e +grv-none+) (= (vxt-theta-p) 0))
+        (when (= e +grv-none+)
           (host-write-string " the back end refused, why ") (host-write-udec *grvx64-why*)
           (setq *vxt-bad* (+ *vxt-bad* 1)))
         e)))
@@ -311,8 +299,6 @@
   (host-write-udec *vxt-lanes*)
   (host-write-string ", programs refused ")
   (host-write-udec *vxt-refused*)
-  (host-write-string ", loops not run ")
-  (host-write-udec *vxt-loops*)
   (host-write-string ", wrong ")
   (host-write-udec *vxt-bad*)
   (host-newline))

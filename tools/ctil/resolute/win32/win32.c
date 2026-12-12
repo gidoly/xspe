@@ -3359,6 +3359,7 @@ bad:
 #define CODE_FULL 0xFFFFFFFFu
 static uint8_t *code_base;
 static size_t code_used;
+static uint32_t code_resets;
 
 void CTIL_N(host_code_reset)(void)
 {
@@ -3371,6 +3372,7 @@ void CTIL_N(host_code_reset)(void)
 		FlushInstructionCache(GetCurrentProcess(), code_base, code_used);
 	}
 	code_used = 0;
+	__atomic_add_fetch(&code_resets, 1, __ATOMIC_RELEASE);
 }
 
 uint32_t CTIL_N(host_code_used)(void)
@@ -3491,6 +3493,33 @@ uint32_t CTIL_N(host_code_run_vu)(uint32_t entry, void *cpu)
 uint32_t CTIL_N(host_code_run_wide)(uint32_t entry, void *cpu)
 {
 	return code_run(entry, cpu, code_wide_base("CTIL_N(host_code_run_wide)"));
+}
+
+/* a grv graph's kernel (src/isel/grvx64.lisp): shares the code region with recompiled blocks */
+uint32_t CTIL_N(host_code_commit_grv)(const uint8_t *buf, uint32_t len)
+{
+	uint32_t at;
+	AcquireSRWLockExclusive(&rec_lock);
+	at = CTIL_N(host_code_commit)(buf, len);
+	ReleaseSRWLockExclusive(&rec_lock);
+	return at;
+}
+
+uint32_t CTIL_N(host_code_epoch_grv)(void)
+{
+	return __atomic_load_n(&code_resets, __ATOMIC_ACQUIRE);
+}
+
+uint32_t CTIL_N(host_code_run_grv)(uint32_t entry, uint32_t *frame, const uint32_t *banks, uint32_t resume)
+{
+#if defined(__x86_64__)
+	uint32_t (__attribute__((sysv_abi)) *fn)(uint32_t *, const uint32_t *, uint32_t);
+#else
+	uint32_t (*fn)(uint32_t *, const uint32_t *, uint32_t);
+#endif
+	void *p = code_base + entry;
+	memcpy(&fn, &p, sizeof fn);
+	return fn(frame, banks, resume);
 }
 
 #define CODE_LINKS (1u << 20)
@@ -4025,6 +4054,127 @@ int main(int argc, char **argv)
 	CTIL_N(main)();
 	fflush(stdout);
 	return exit_status;
+}
+
+/* ---- independent loops' workers (unix.h: host_par_for / host_par_worker) ---- */
+static SRWLOCK par_lock = SRWLOCK_INIT;
+static SRWLOCK par_mu = SRWLOCK_INIT;
+static CONDITION_VARIABLE par_go = CONDITION_VARIABLE_INIT;
+static CONDITION_VARIABLE par_idle = CONDITION_VARIABLE_INIT;
+static uint32_t par_workers;
+static uint64_t par_gen;
+static uint32_t par_busy;
+static ctil_par_fn par_job_fn;
+static void *par_job_ctx;
+static uint32_t par_job_n, par_next;
+static __thread uint32_t par_me;
+static __thread uint32_t par_inside;
+
+static void par_run(ctil_par_fn fn, void *ctx, uint32_t n)
+{
+	uint32_t i;
+	par_inside = 1;
+	while ((i = __atomic_fetch_add(&par_next, 1, __ATOMIC_RELAXED)) < n)
+		fn(ctx, i);
+	par_inside = 0;
+}
+
+static DWORD WINAPI par_worker_main(LPVOID arg)
+{
+	uint64_t seen = 0;
+	par_me = (uint32_t)(uintptr_t)arg;
+	AcquireSRWLockExclusive(&par_mu);
+	for (;;) {
+		while (par_gen == seen)
+			SleepConditionVariableSRW(&par_go, &par_mu, INFINITE, 0);
+		seen = par_gen;
+		ReleaseSRWLockExclusive(&par_mu);
+		par_run(par_job_fn, par_job_ctx, par_job_n);
+		AcquireSRWLockExclusive(&par_mu);
+		if (--par_busy == 0)
+			WakeConditionVariable(&par_idle);
+	}
+	return 0;
+}
+
+static uint32_t par_size(void)
+{
+	static uint32_t size;
+	const char *e;
+	long w = 0;
+	if (size)
+		return size;
+	e = getenv(CTIL_ENV("PAR_WORKERS"));
+	if (e && *e)
+		w = strtol(e, NULL, 10);
+	if (w <= 0) {
+		SYSTEM_INFO si;
+		GetSystemInfo(&si);
+		w = (long)si.dwNumberOfProcessors;
+		if (w <= 0)
+			w = 1;
+	}
+	if (w > CTIL_PAR_WORKERS_MAX)
+		w = CTIL_PAR_WORKERS_MAX;
+	size = (uint32_t)w;
+	return size;
+}
+
+static void par_make(uint32_t w)
+{
+	uint32_t k;
+	par_workers = 1;
+	for (k = 1; k < w; k++) {
+		HANDLE h = CreateThread(NULL, 0, par_worker_main, (LPVOID)(uintptr_t)k, 0, NULL);
+		if (h) {
+			CloseHandle(h);
+			par_workers++;
+		}
+	}
+}
+
+void CTIL_N(host_par_for)(ctil_par_fn fn, void *ctx, uint32_t n)
+{
+	uint32_t i;
+	if (n == 0)
+		return;
+	if (par_inside || n == 1) {
+		uint32_t was = par_inside;
+		par_inside = 1;
+		for (i = 0; i < n; i++)
+			fn(ctx, i);
+		par_inside = was;
+		return;
+	}
+	AcquireSRWLockExclusive(&par_lock);
+	if (par_workers == 0)
+		par_make(par_size());
+	if (par_workers == 1) {
+		ReleaseSRWLockExclusive(&par_lock);
+		par_next = 0;
+		par_run(fn, ctx, n);
+		return;
+	}
+	AcquireSRWLockExclusive(&par_mu);
+	par_job_fn = fn;
+	par_job_ctx = ctx;
+	par_job_n = n;
+	par_next = 0;
+	par_busy = par_workers - 1;
+	par_gen++;
+	WakeAllConditionVariable(&par_go);
+	ReleaseSRWLockExclusive(&par_mu);
+	par_run(fn, ctx, n);
+	AcquireSRWLockExclusive(&par_mu);
+	while (par_busy != 0)
+		SleepConditionVariableSRW(&par_idle, &par_mu, INFINITE, 0);
+	ReleaseSRWLockExclusive(&par_mu);
+	ReleaseSRWLockExclusive(&par_lock);
+}
+
+uint32_t CTIL_N(host_par_worker)(void)
+{
+	return par_me;
 }
 
 /* the abstract window state: its transitions and the none back end (the others in their own file) */

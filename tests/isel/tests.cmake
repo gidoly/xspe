@@ -164,8 +164,8 @@ if(XSPE_ISEL_X86 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
         ${CMAKE_CURRENT_LIST_DIR}/grvx64bounds.lisp)
     # RSX vertex programs as graphs (src/isel/rsxgrv.lisp) through the CPU back end, eight lanes a call, against
     # VP-RUN word for word: operations, address registers, random programs, loops, calls, the stack, the limit.
-    # WIP, off by default (docs/todo.md, "The CPU shader path (grvx64)"): loops are skipped, and oversized random
-    # flow programs (72, 75, 81, 83, 96) refuse with code size. -DXSPE_TEST_RSXGRV_VP=ON builds it.
+    # WIP, off by default (docs/todo/isel.md, "The CPU shader path (grvx64)"): oversized random flow programs
+    # refuse with code size (reason 3), and there is no golden yet. -DXSPE_TEST_RSXGRV_VP=ON builds it.
     if(XSPE_TEST_RSXGRV_VP)
     xspe_lower_run(isel_rsxgrv_vp isel_rsxgrv_vp ${XSPE_CORE} ${XSPE_X86_BUILD} ${XSPE_RSX} ${XSPE_ISEL_CORE}
         ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/x86class.lisp

@@ -41,21 +41,13 @@ map's window inline in every access.
    FCVT-TO-INT. Proposal: add FCVT-TO-INT to the bit-blaster, so SAT proves it.
 6. **A dynamic CPU build uses the v1 class** (4 lanes) with no run-time dispatch. Proposal: keep it until a
    measurement shows a gain.
-7. **VP loops through grvx64 (θ).** Branch grvx64, test `tests/isel/rsxgrvx64.lisp` (`isel_rsxgrv_vp`, off
-   unless `-DXSPE_TEST_RSXGRV_VP=ON`). The VP graphs are right on grvrun (`isel_rsxgrv`: 0 differences, loops
-   included), but compiled by grvx64 a loop gives wrong outputs: test programs 63-65 (the counting loop with
-   BRB) leave o[0] at its reset value (0 0 0 1) in some lanes, and program 70 (entry inside a loop) never ends.
-   The fault is in `gx-theta` (`src/isel/grvx64.lisp`) or in how the VP graph's θ carries on/pend/steps (bools
-   and u32s). Until it is fixed the test skips graphs with a θ, and the presenter (`psv-theta-p`,
-   `src/sys/ps3/presentswgrv.lisp`) runs such programs on VP-RUN. Next: a small θ graph in grvx64.lisp's own
-   test (a bool and a counter carried, lanes leaving at different trips) against grvrun.
-8. **Finish `isel_rsxgrv_vp`:** handle or expect oversized random-flow graphs that refuse with code size
-   (reason 3 in `grvx64-compile`), add a golden `tests/golden/isel_rsxgrv_vp.out` written from the run
-   (operations and random programs already match VP-RUN at native after the cbank fix), and run it with
-   `present_swgpu_grv` and `isel_grvx64` in build-v1 and build-v3 (`~/.cache/xspe-kitgate.sh ninja -C <dir>`
-   first). Not yet done at v1 or v3 for any of the VP work. present_swgpu_grv(_reset) were not rerun after the
-   cbank fix and the loop guard; the reset golden's "compiled 2" may change if the scene's VP has a loop.
-9. **VP decisions, each with a proposal:** branches are predication; add γs that skip untaken regions only when
+7. **Finish `isel_rsxgrv_vp`:** operations, random programs, and compiled loops (programs 63–71 and compiled
+   random-flow loops) now match `VP-RUN` at native (AVX2) and `x86-64-v1` (SSE2), and `present_swgpu_grv` /
+   `present_swgpu_grv_reset` pass with loops enabled (`vertex programs compiled 2, vertex programs refused 0`).
+   Remaining: handle or expect oversized random-flow graphs that refuse with code size (reason 3 in
+   `grvx64-compile`), add a golden `tests/golden/isel_rsxgrv_vp.out` (or per-level goldens if v1/v3 refuse counts
+   differ), and enable it by default.
+8. **VP decisions, each with a proposal:** branches are predication; add γs that skip untaken regions only when
     a profile shows it matters. Dynamic cbank (a0-relative c[]) is a call-out; a VPGATHERDD plan on AVX2. BRA
     stays refused (Cg does not emit it). The cache key hashes all 2176 program words plus start and limit; keep
     it unless the per-draw hash shows in a profile. BRB/CLB bits are run-time values, not in the key; keep (one

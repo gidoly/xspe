@@ -27,7 +27,7 @@
 ;;;; place control joins. A sample, or a kind no form lowers (fex2, flg2, fsin, fcos, the divisions, popcnt,
 ;;;; clz), is a call out: the code returns to its driver (GRVX64-RUN), which answers it and calls again at
 ;;;; the point after it. The code is in the code region (host-code-commit-grv) and run by
-;;;; host-code-run-grv (the unix resolute).
+;;;; host-code-run-grv (the unix and win32 resolutes).
 ;;;;
 ;;;; Every x86-64 level: the text above says AVX2's forms, the build's class (x86class.lisp) maps each to its
 ;;;; own (four lanes a register below AVX2, the frame's eight run as two groups: GRVX64-RUN). A float kind's
@@ -440,7 +440,7 @@
          (type (simple-array u32 (1024)) *gx-pool* *gx-fix-at* *gx-fix-to*)
          (type (simple-array u32 (256)) *gx-resume*)
          (type u32 *gx-pc* *gx-mode* *gx-p* *gx-age* *gx-why* *gx-npool* *gx-nfix* *gx-ncall* *gx-exec* *gx-depth*
-               *gx-why-kind*))
+               *gx-why-kind* *gx-theta-max*))
 (defvar *gx-code* (make-array 16384 :element-type 'u8 :initial-element 0))
 (defvar *gx-pos* (make-array 65536 :element-type 'u32 :initial-element 0) "a value's position (walk 0)")
 (defvar *gx-end* (make-array 65536 :element-type 'u32 :initial-element 0) "its last use")
@@ -469,6 +469,7 @@
 (defparameter *gx-ncall* 0)
 (defparameter *gx-exec* 0 "the slot of the mask the current region runs under")
 (defparameter *gx-depth* 0)
+(defparameter *gx-theta-max* 0 "top slots reserved for θ next values and continue mask (never handed out as homes)")
 
 (declaim (type u32 *grvx64-call-out*))
 (defparameter *grvx64-call-out* +grv-none+
@@ -562,10 +563,10 @@
   "value X's slot (taken now if it has none)"
   (declare (type u32 x))
   (when (= (aref *gx-home* x) 0)
-    (let ((s +gx-slot-homes+))
-      (declare (type u32 s))
+    (let ((s +gx-slot-homes+) (limit (if (< *gx-theta-max* +gx-slots+) (- +gx-slots+ *gx-theta-max*) 0)))
+      (declare (type u32 s limit))
       (loop
-        (when (>= s +gx-slots+) (gx-refuse 4) (return))
+        (when (>= s limit) (gx-refuse 4) (return))
         (when (< (aref *gx-slot-end* s) *gx-p*)
           (setf (aref *gx-slot-end* s) (max (aref *gx-end* x) *gx-p*) (aref *gx-home* x) s)
           (return))
@@ -580,20 +581,20 @@
   nil)
 
 (defun gx-spill (r)
-  "register R's value to its slot when it is not there and is read later"
+  "register R's value to its slot when it is not there and is read at or after *GX-P*"
   (declare (type u32 r))
   (when (= (aref *gx-reg-state* r) 2)
     (let ((x (aref *gx-reg-node* r)))
       (declare (type u32 x))
-      (when (> (aref *gx-end* x) *gx-p*)
+      (when (>= (aref *gx-end* x) *gx-p*)
         (gx-store-slot r (gx-home-of x)))
       (setf (aref *gx-reg-state* r) 1)))
   nil)
 
 (defun gx-boundary ()
   "a place control comes to from elsewhere: every value read later in its slot, no register holds one"
-  (dotimes (r 16) (gx-spill r) (gx-forget-reg r))
   (setq *gx-p* (+ *gx-p* 1))
+  (dotimes (r 16) (gx-spill r) (gx-forget-reg r))
   nil)
 
 (defun gx-alloc ()
@@ -967,13 +968,17 @@
       (gx-unpin-release m))
     (setq *gx-depth* (+ *gx-depth* 1))
     (gx-boundary)
-    (setq top *gx-pc* *gx-exec* sa)
-    (gx-region r)
-    (setq *gx-p* (+ *gx-p* 1))
-    ;; the next values: each to a slot of its own first (one may read another's argument), then each
-    ;; carried value takes it in the lanes going on
-    (let ((tmp0 *gx-p*))
-      (declare (type u32 tmp0) (ignorable tmp0))
+    (let ((skip 0))
+      (declare (type u32 skip))
+      (let ((m (gx-mask sa)))
+        (declare (type u32 m))
+        (gx-any m)
+        (gx-unpin-release m))
+      (setq skip (gx-jump (gx-f isa.x86::je.rel32)))
+      (setq top *gx-pc* *gx-exec* sa)
+      (gx-region r)
+      (setq *gx-p* (+ *gx-p* 1))
+      ;; the next values and the continue mask: read before any carried value's slot is overwritten
       (dotimes (k n)
         (let ((o (gr-theta-out th k)) (nx (grv-result r k)))
           (declare (type u32 o nx))
@@ -982,6 +987,11 @@
               (declare (type u32 v))
               (gx-store-slot v (gx-theta-tmp k))
               (gx-unpin-release v)))))
+      (let ((p (gx-value (grv-result r n))) (m (gx-mask sa)))
+        (declare (type u32 p m))
+        (gx-op isa.x86::vpand.ymm.ymm.ymm/m256 m m p)
+        (gx-store-slot m (gx-theta-tmp n))
+        (gx-unpin-release p) (gx-unpin-release m))
       (dotimes (k n)
         (let ((o (gr-theta-out th k)) (nx (grv-result r k)))
           (declare (type u32 o nx))
@@ -992,17 +1002,17 @@
               (gx-load-slot nv (gx-theta-tmp k))
               (gx-blend-regs old old nv m)
               (gx-store-value old o)
-              (gx-unpin-release old) (gx-unpin-release nv) (gx-unpin-release m))))))
-    ;; the lanes going on: those whose predicate holds
-    (let ((p (gx-value (grv-result r n))) (m (gx-mask sa)))
-      (declare (type u32 p m))
-      (gx-op isa.x86::vpand.ymm.ymm.ymm/m256 m m p)
-      (gx-store-slot m sa)
-      (gx-any m)
-      (gx-unpin-release p) (gx-unpin-release m))
-    (gx-boundary)
-    (gx-emit (gx-f isa.x86::jne.rel32) 0 0 0 0)
-    (gx-fix top)
+              (gx-unpin-release old) (gx-unpin-release nv) (gx-unpin-release m)))))
+      (gx-boundary)
+      ;; the lanes going on: those whose predicate held
+      (let ((m (gx-mask (gx-theta-tmp n))))
+        (declare (type u32 m))
+        (gx-store-slot m sa)
+        (gx-any m)
+        (gx-unpin-release m))
+      (gx-emit (gx-f isa.x86::jne.rel32) 0 0 0 0)
+      (gx-fix top)
+      (gx-land skip))
     (setq *gx-depth* (- *gx-depth* 1) *gx-exec* e)
     ;; what lives across the loop and is read in it lives to its end
     (when (= *gx-mode* 0)
@@ -1016,10 +1026,12 @@
   nil)
 
 (defun gx-theta-tmp (k)
-  "the slot of a θ's next value K (the top slots: a θ's next values are written and read right away)"
+  "the slot of a θ's next value K (the top *GX-THETA-MAX* slots, kept apart from GX-HOME-OF)"
   (declare (type u32 k))
-  (when (>= k 64) (gx-refuse 4))
-  (- +gx-slots+ 1 (logand k 63)))
+  (when (or (>= k *gx-theta-max*) (>= k (- +gx-slots+ +gx-slot-homes+)))
+    (gx-refuse 4)
+    (return-from gx-theta-tmp (- +gx-slots+ 1)))
+  (- +gx-slots+ 1 k))
 
 (defun gx-node (x)
   "node X written (or numbered)"
@@ -1118,7 +1130,7 @@
 
 ;; a kernel: uint32_t kernel(uint32_t *frame, const uint32_t *banks, uint32_t resume) -> 0 done, or call
 ;; out k + 1 (its facts in the frame's +GF-CTL+); RESUME 0 the start, k + 1 after call out k.
-;;   (host-code-commit-grv buf len)  LEN bytes of BUF into the recompiler's code region (the unix resolute's,
+;;   (host-code-commit-grv buf len)  LEN bytes of BUF into the recompiler's code region (the unix/win32 resolute's,
 ;;                                   as src/rec/hosts.lisp's host-code-commit, its lock taken) -> the
 ;;                                   entry, or FFFFFFFFh: the region is full
 ;;   (host-code-run-grv entry frame banks resume)   the kernel at ENTRY called
@@ -1146,7 +1158,7 @@
 
 (defun grvx64-compile ()
   "the graph (its roots given) as AVX2 code in the code region -> its entry, or +GRV-NONE+ (*GRVX64-WHY*)"
-  (setq *gx-why* 0 *gx-why-kind* 0)
+  (setq *gx-why* 0 *gx-why-kind* 0 *gx-theta-max* 0)
   (grv-dead)
   (grvrun-outs)
   (gr-outs-link)
@@ -1156,13 +1168,23 @@
   ;; initial value on (GRVRUN-OUTS)
   (dotimes (th *grv-n*)
     (when (and (grv-live-p th) (= (aref *grv-kind* th) (grv-kind "theta")))
-      (let ((args (aref *grv-rg-args* (wrap 32 (aref *grv-imm* th)))))
-        (declare (type u32 args))
-        (dotimes (k (aref *grv-nargs* th))
+      (let ((args (aref *grv-rg-args* (wrap 32 (aref *grv-imm* th)))) (n (aref *grv-nargs* th)))
+        (declare (type u32 args n))
+        (when (> (+ n 1) *gx-theta-max*) (setq *gx-theta-max* (+ n 1)))
+        (dotimes (k n)
           (let ((a (aref *grv-args* (+ args k))) (o (gr-theta-out th k)))
             (declare (type u32 a o))
             (unless (= a +grv-none+)
               (setf (aref *gx-alias* a) (if (= o +grv-none+) (grv-arg-of th k) o))))))))
+  (when (> *gx-theta-max* (- +gx-slots+ +gx-slot-homes+)) (gx-refuse 4))
+  ;; resolve alias chains (an inner θ passing an outer θ's arg unchanged)
+  (dotimes (x *grv-n*)
+    (let ((y (aref *gx-alias* x)))
+      (declare (type u32 y))
+      (loop
+        (when (= (aref *gx-alias* y) y) (return))
+        (setq y (aref *gx-alias* y)))
+      (setf (aref *gx-alias* x) y)))
   (gx-walk 0)
   (gx-walk 1)
   (let ((len (if (= *gx-why* 0) (gx-finish) 0)))

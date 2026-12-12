@@ -246,6 +246,7 @@
       (gr-region r act frame banks)
       (let ((p (grv-result r n)) (next 0))
         (declare (type u32 p next))
+        (dotimes (l 8) (when (and (logbitp l act) (= (gr-v p l) 1)) (setq next (logior next (ash 1 l)))))
         (dotimes (k n)
           (let ((a (aref *grv-args* (+ args k))) (res (grv-result r k)) (o (gr-theta-out th k)))
             (declare (type u32 a res o))
@@ -259,7 +260,6 @@
             (unless (or (= a +grv-none+) (= o +grv-none+))
               (dotimes (l 8)
                 (when (logbitp l act) (setf (gr-v a l) (gr-v o l)))))))
-        (dotimes (l 8) (when (and (logbitp l act) (= (gr-v p l) 1)) (setq next (logior next (ash 1 l)))))
         (setq act next))))
   nil)
 

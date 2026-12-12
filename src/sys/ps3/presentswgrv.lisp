@@ -44,14 +44,6 @@
 (defparameter *psv-compiled* 0 "vertex programs compiled")
 (defparameter *psv-refused* 0 "vertex programs refused: VP-RUN")
 
-(defun psv-theta-p ()
-  "1 when the graph made has a θ"
-  (let ((r 0))
-    (declare (type u32 r))
-    (dotimes (x isel::*grv-n*)
-      (when (= (aref isel::*grv-kind* x) (isel::grv-kind "theta")) (setq r 1)))
-    r))
-
 (defun psv-program-ready ()
   "the draw's vertex program as code: found by its hash or made; the draw's constants in bank 0"
   (setq *psv-entry* isel::+grv-none+)
@@ -63,9 +55,7 @@
       (when (= (aref *psv-hash* i) h) (setq found (aref *psv-entry-of* i)) (return))
       (setq i (+ i 1)))
     (when (>= i *psv-n*)
-      ;; a loop's θ is not compiled right yet (docs/todo.md, "The CPU shader path"): VP-RUN runs those
-      (setq found (if (and (= (isel::rsxgrv-vp-graph *ps3sw-program* *ps3sw-vp-start* +ps3sw-vp-limit+) 1)
-                           (= (psv-theta-p) 0))
+      (setq found (if (= (isel::rsxgrv-vp-graph *ps3sw-program* *ps3sw-vp-start* +ps3sw-vp-limit+) 1)
                       (isel::grvx64-compile)
                       isel::+grv-none+))
       (if (= found isel::+grv-none+) (setq *psv-refused* (+ *psv-refused* 1)) (setq *psv-compiled* (+ *psv-compiled* 1)))
