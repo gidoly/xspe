@@ -216,7 +216,15 @@
 (defipc-command "nn::pl::sharedresource::detail::IPlatformSharedResourceManager" 2010 "Cmd2010"
   :args ((in-raw (bytes #x2 2)))
   :outs ((out-raw (bytes #x10 8)))
-  (sysh-zero-out out-raw 16) rc-ok)
+  (let ((font-type (wr8 in-raw)))
+    (declare (type (unsigned-byte 8) font-type))
+    (sysh-zero-out out-raw 16)
+    (when (/= (pl-font-size font-type) 0)
+      (out-put out-raw 1 1)
+      (out-put (+ out-raw 4) 1 1)
+      (out-put (+ out-raw 8) 4 (pl-font-off font-type))
+      (out-put (+ out-raw 12) 4 (pl-font-size font-type))))
+  rc-ok)
 
 (defipc-command "nn::pl::sharedresource::detail::IPlatformSharedResourceManager" 2020 "Cmd2020"
   :args ((in-raw (bytes #x9 1)))

@@ -1,0 +1,52 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+
+---- 1. vi vsync period and TV mode events
+sm GetServiceHandle vi:m: 0
+GetDisplayService: 0 handles 18002
+GetManagerDisplayService: 0 handles 20003
+GetDisplayVsyncEvent: 0 handles 28004
+GetDisplayHotplugEvent: 0 handles 30005
+GetDisplayModeChangedEvent: 0 handles 38006
+ok: no shown layer: 60 Hz period
+OpenLayer Default 1: 0 0000003C 00000000
+ok: interval 1: 60 Hz
+ok: interval 0: 120 Hz
+ok: interval -1: 240 Hz
+ok: interval -2: 360 Hz
+ok: interval -3: 480 Hz
+ok: interval -9 clamped to -3: 480 Hz
+ok: interval 0 at +8000 us: vsync not yet
+ok: interval 0 at +8333 us: vsync signaled
+ok: TV mode change signals hotplug and mode-changed
+ok: steady TV mode does not re-signal hotplug or mode-changed
+
+---- 2. friends promoted commands signal completion event
+sm GetServiceHandle friend:u: 0
+CreateFriendService: 0 handles 48008
+GetCompletionEvent: 0 handles 50009
+ok: completion event starts unsignaled
+GetFriendCount: 0 00000000
+ok: GetFriendCount signals completion event
+SyncFriendList: 0
+ok: SyncFriendList signals completion event
+RequestSyncFriendList: 0
+ok: RequestSyncFriendList signals completion event
+GetBlockedUserListV1: 0 00000000
+ok: GetBlockedUserListV1 signals completion event
+
+---- 3. pl IPlatformSharedResourceManager cmd 2010
+sm GetServiceHandle pl:u: 0
+IPlatformServiceManager GetBuiltInFontData 0: 0 00000001 00000001 00000008 0000000A
+IPlatformSharedResourceManager Cmd2010 0: 0 00000001 00000001 00000008 0000000A
+ok: sharedresource Cmd2010 matches IPlatformServiceManager
+ok: sharedresource Cmd2010 font 0 found and nonzero size
+IPlatformSharedResourceManager Cmd2010 invalid: 0 00000000 00000000 00000000 00000000
+ok: sharedresource Cmd2010 invalid font returns zeros
+
+---- 4. loader/npdm zero stack fallback and ACI0 overflow check
+ok: npdm with stack=0 succeeds and uses default stack
+ok: npdm with wrapping aci+aci_size is refused
+
+---- 5. loader/dump romfs mode state
+ok: dump-reset clears *dump-romfs-mode*
+[exit 0]
