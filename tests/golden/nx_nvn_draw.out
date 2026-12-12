@@ -16,4 +16,10 @@ ok Ounce control sections accepted (compute + mesh): 1
 ok Ounce compute block + shared + mesh address: (268460032 524304 268435458 268464128)
 nvn: ProgramSetShaders refused Ounce stage 9
 ok Ounce stage > 7 refused: 0
+ok queue enables zpass pixel count: 1
+ok indirect draw event count: 6
+ok indirect arrays inst 0: (DRAW 0 6 1 0 5 3 268436224 268435712 268436736)
+ok indirect arrays inst 1: (DRAW 0 6 1 0 6 3 268436224 268435712 268436736)
+ok indirect elements: (DRAW 1 12 0 7 3 4 268436224 268435712 268436736)
+ok multi indirect arrays draw 1: (DRAW 0 3 4 0 9 3 268436224 268435712 268436736)
 [exit 0]

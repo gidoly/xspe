@@ -21,7 +21,6 @@ ok clear texture: event count and slice addresses: (4 T T T)
 ok clear texture: rect, mask and UI values: (4 2 16 8 15 T T 5 17 34 51 68)
 ok clear texture: MME shadow RAM restored RT and clear colour: (T 128 64 213 1 8388608 17 68)
 lookups: 39 names, 0 give 0
-nvn: an indirect draw or dispatch needs a macro of the macro unit: not run
 nvn: DrawTransformFeedback needs a macro of the macro unit: not run
 nvn: a mesh draw is work of the Switch 2's GPU: not run
 nvn: push constants are work of the Switch 2's GPU: not run

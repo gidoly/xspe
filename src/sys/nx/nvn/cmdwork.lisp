@@ -200,6 +200,15 @@
                         (nvn-ctl-flush-seg cb)
                         (nvn-ctl-write cb +nvn-ctl-call+ 0 (nr64 (+ cur 8)))
                         (setq cur (+ cur 16)))
+                       ((= tag +nvn-ctl-jump+)
+                        (setq cur (nr64 (+ cur 8))))
+                       ((= tag +nvn-ctl-ind+)
+                        (let ((meta (nr32 (+ cur 4))))
+                          (declare (type (unsigned-byte 32) meta))
+                          (nvn-ctl-write-ind cb (ldb (byte 4 0) meta) (ldb (byte 8 8) meta) (ldb (byte 2 16) meta)
+                                             (nr64 (+ cur 8)) (nr64 (+ cur 16)) (nr64 (+ cur 24))
+                                             (nr32 (+ cur 32)) (nr32 (+ cur 36))))
+                        (setq cur (+ cur 48)))
                        (t (setq cur 0)))))))
   nil)
 
@@ -404,16 +413,20 @@
 
 (defhook nvn-command-buffer-draw-arrays-indirect "nvnCommandBufferDrawArraysIndirect"
   :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ind :u64))
-  (nvn-cmd-not-run 57 0))
+  (nvn-ctl-write-ind cb +nvn-ind-arrays+ (wrap 32 prim) 0 ind 0 0 1 0))
 (defhook nvn-command-buffer-draw-elements-indirect "nvnCommandBufferDrawElementsIndirect"
   :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ty :i32) (ib :u64) (ind :u64))
-  (nvn-cmd-not-run 57 0))
+  (nvn-ctl-write-ind cb +nvn-ind-elements+ (wrap 32 prim) (wrap 32 ty) ind ib 0 1 0))
 (defhook nvn-command-buffer-multi-draw-arrays-indirect-count "nvnCommandBufferMultiDrawArraysIndirectCount"
   :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ind :u64) (count :u64) (mx :i32) (stride :isize))
-  (nvn-cmd-not-run 57 0))
+  (when (> mx 0)
+    (nvn-ctl-write-ind cb +nvn-ind-multi-arrays+ (wrap 32 prim) 0 ind 0 count (wrap 32 mx)
+                       (wrap 32 (max 0 stride)))))
 (defhook nvn-command-buffer-multi-draw-elements-indirect-count "nvnCommandBufferMultiDrawElementsIndirectCount"
   :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ty :i32) (ib :u64) (ind :u64) (count :u64) (mx :i32) (stride :isize))
-  (nvn-cmd-not-run 57 0))
+  (when (> mx 0)
+    (nvn-ctl-write-ind cb +nvn-ind-multi-elements+ (wrap 32 prim) (wrap 32 ty) ind ib count (wrap 32 mx)
+                       (wrap 32 (max 0 stride)))))
 (defhook nvn-command-buffer-dispatch-compute-indirect "nvnCommandBufferDispatchComputeIndirect"
   :family command-buffer :ret :void :args ((cb :addr) (ind :u64))
   (nvn-cmd-not-run 57 0))
