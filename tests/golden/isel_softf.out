@@ -1,0 +1,70 @@
+host detection:
+  rv64i (W=64): has-fadd=NIL has-fmul=NIL needs-fadd=T needs-fmul=T needs-ffma=T
+  cdc6600 (W=60): has-fadd=NIL has-fmul=NIL needs-fadd=T needs-fmul=T needs-ffma=T
+  x86-64 (W=64): has-fadd=T has-fmul=T needs-fadd=NIL needs-fmul=NIL needs-ffma=NIL
+  x86-64 softf-cover-expr fadd: NIL
+rv64i: IEEE binary32 lowered to 64-bit integer tiles
+  basis SAT proofs: 18/18 proved
+  fneg: 34/34 exact (16 tiles)
+  fabs: 34/34 exact (11 tiles)
+  feq: 196/196 exact (60 tiles)
+  flt: 196/196 exact (57 tiles)
+  fle: 196/196 exact (58 tiles)
+  funord: 196/196 exact (37 tiles)
+  fadd rne: 331/331 exact (780 tiles)
+  fadd rtz: 331/331 exact (776 tiles)
+  fadd rup: 331/331 exact (790 tiles)
+  fadd rdn: 331/331 exact (792 tiles)
+  fsub rne: 331/331 exact (785 tiles)
+  fsub rtz: 331/331 exact (781 tiles)
+  fsub rup: 331/331 exact (795 tiles)
+  fsub rdn: 331/331 exact (793 tiles)
+  fmul rne: 331/331 exact (564 tiles)
+  fmul rtz: 331/331 exact (562 tiles)
+  fmul rup: 331/331 exact (569 tiles)
+  fmul rdn: 331/331 exact (568 tiles)
+  ffma rne: 365/365 exact (1039 tiles)
+  ffma rtz: 365/365 exact (1035 tiles)
+  ffma rup: 365/365 exact (1049 tiles)
+  ffma rdn: 365/365 exact (1051 tiles)
+  int-to-f s32 rne: 12/12 exact (278 tiles)
+  int-to-f u32 rne: 12/12 exact (266 tiles)
+  fcvt-to-int s32 rtz: 34/34 exact (249 tiles)
+  fcvt-to-int u32 rtz: 34/34 exact (245 tiles)
+  fcvt-to-int s32 rne: 34/34 exact (251 tiles)
+  fcvt-to-int u32 rne: 34/34 exact (247 tiles)
+  expr ffma vs fadd(fmul): (1+2^-23)^2-(1+2^-22) -> #x28800000 vs #x00000000 (ref #x28800000 vs #x00000000); max*2-max -> #x7F7FFFFF vs #x7F800000
+  host tiles used (ffma): add addi and lui or slli srai srli sub xor xori
+cdc6600: IEEE binary32 lowered to 60-bit integer tiles
+  basis SAT proofs: 16/16 proved
+  fneg: 34/34 exact (15 tiles)
+  fabs: 34/34 exact (9 tiles)
+  feq: 196/196 exact (61 tiles)
+  flt: 196/196 exact (57 tiles)
+  fle: 196/196 exact (59 tiles)
+  funord: 196/196 exact (38 tiles)
+  fadd rne: 331/331 exact (1441 tiles)
+  fadd rtz: 331/331 exact (1437 tiles)
+  fadd rup: 331/331 exact (1449 tiles)
+  fadd rdn: 331/331 exact (1452 tiles)
+  fsub rne: 331/331 exact (1447 tiles)
+  fsub rtz: 331/331 exact (1443 tiles)
+  fsub rup: 331/331 exact (1455 tiles)
+  fsub rdn: 331/331 exact (1453 tiles)
+  fmul rne: 331/331 exact (981 tiles)
+  fmul rtz: 331/331 exact (979 tiles)
+  fmul rup: 331/331 exact (985 tiles)
+  fmul rdn: 331/331 exact (984 tiles)
+  ffma rne: 365/365 exact (1856 tiles)
+  ffma rtz: 365/365 exact (1852 tiles)
+  ffma rup: 365/365 exact (1864 tiles)
+  ffma rdn: 365/365 exact (1867 tiles)
+  int-to-f s32 rne: 12/12 exact (470 tiles)
+  int-to-f u32 rne: 12/12 exact (449 tiles)
+  fcvt-to-int s32 rtz: 34/34 exact (383 tiles)
+  fcvt-to-int u32 rtz: 34/34 exact (378 tiles)
+  fcvt-to-int s32 rne: 34/34 exact (385 tiles)
+  fcvt-to-int u32 rne: 34/34 exact (380 tiles)
+  expr ffma vs fadd(fmul): (1+2^-23)^2-(1+2^-22) -> #x28800000 vs #x00000000 (ref #x28800000 vs #x00000000); max*2-max -> #x7F7FFFFF vs #x7F800000
+  host tiles used (ffma): ax bxand bxor bxxor ix ixs lx mx sx-xk
+[exit 0]

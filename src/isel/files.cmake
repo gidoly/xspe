@@ -42,6 +42,8 @@ set(XSPE_ISEL_GRV ${CMAKE_CURRENT_LIST_DIR}/fmodel${XSPE_FLOAT_MODEL}.lisp ${CMA
 # host APIs as command ISAs (docs/hostisa.md): the declarations and the frame's solver, after XSPE_ISEL_CORE's
 # package.lisp; each back end's table is src/hostisa/<option>/<host>.lisp
 set(XSPE_ISEL_HOSTISA ${CMAKE_CURRENT_LIST_DIR}/hostisa.lisp)
+# IEEE 754 primitives lowered to integer tile plans for hosts without hardware IEEE float tiles (softf.lisp)
+set(XSPE_ISEL_SOFTF ${CMAKE_CURRENT_LIST_DIR}/softf.lisp)
 set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/egcore.lisp

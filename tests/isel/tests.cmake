@@ -715,6 +715,12 @@ xspe_eval_test(isel_plancost ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_I
 # the float exact cases (src/isel/fexact.lisp): facts, conditions, sampled checks in every mode,
 # and the prover's float questions
 xspe_eval_test(isel_fexact ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/fexact.lisp)
+# IEEE 754 binary32 primitives lowered to pure integer tile plans on hosts without IEEE float tiles
+# (src/isel/softf.lisp): integer-only RV64I (64-bit) and CDC 6600 (60-bit ones'-complement), SAT-proved
+# host integer bases, bit-for-bit exact against core/float.lisp across edge cases and rounding modes
+xspe_cdc60_files(isel_softf_c60 "cdc6600" ON)
+xspe_eval_test(isel_softf ${XSPE_CORE} ${XSPE_RV64} ${isel_softf_c60} ${XSPE_X86} ${XSPE_ISEL_CORE}
+    ${XSPE_ISEL_SOFTF} ${XSPE_ISEL_RV64} ${XSPE_ISEL_C60} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${CMAKE_CURRENT_LIST_DIR}/softf.lisp)
 # what the cover knows of an exact expression's width, and the widths a choice's test gives to what
 # its branches read (match.lisp's UWIDTH, tile.lisp's CONST-RANGE, TEST-RANGES, RANGE-ASSUME)
 xspe_eval_test(isel_ranges ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/ranges.lisp)
