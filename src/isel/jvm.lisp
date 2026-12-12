@@ -43,9 +43,13 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(jvm-stack-normal jvm-insn-result jvm-tiles jvm-host jvm-moves jvm-why-not))
+  (export '(jvm-stack-normal jvm-insn-result jvm-gpr-width jvm-tiles jvm-tile-of jvm-host jvm-moves jvm-why-not))
 
   (defun jvm-sym (name) (intern name :isa.jvm))
+
+  (defun jvm-gpr-width (isa)
+    "the slot width of JVM model ISA from its DEFREGS (:role :gpr)"
+    (or (host-gpr-width isa) 32))
 
   (defun jvm-rf-p (x name)
     (and (consp x) (eq (car x) :rf) (string= (symbol-name (second x)) name)))
@@ -141,10 +145,13 @@
       (labels ((walk (y) (cond ((atom y) nil)
                                ((eq (car y) 'quote) nil)
                                ((eq (car y) :reg) (pushnew (second y) regs))
-                               (t (mapc #'walk (cdr y))))))
+                               (t (walk (car y)) (walk (cdr y))))))
         (walk x))
       (flet ((depth (r) (let ((n (symbol-name r)))
-                          (if (char= (char n 0) #\S) (parse-integer n :start 1) -1))))
+                          (if (and (> (length n) 1) (char= (char n 0) #\S)
+                                   (every #'digit-char-p (subseq n 1)))
+                              (parse-integer n :start 1)
+                              -1))))
         (sort regs #'> :key #'depth))))
 
   (defun jvm-tile (insn)
@@ -153,33 +160,54 @@
     (multiple-value-bind (key e traps delta) (jvm-insn-result insn)
       (when (and key (or (eq (car key) :effect) (jvm-top-p key delta)))
         (let* ((store (eq (car key) :effect))
-               (*uwidth-leaf* (lambda (x) (cond ((and (consp x) (eq (car x) :reg)) 32)
+               (w (jvm-gpr-width (insn-isa insn)))
+               (*uwidth-leaf* (lambda (x) (cond ((and (consp x) (eq (car x) :reg)) w)
                                                 ((symbolp x) (third (find x (insn-fields insn) :key #'first)))
                                                 (t nil))))
+               (raw-expr (if store
+                             (list (first e) (second e) (third e) `(wrap ,(second e) ,(fourth e)))
+                             `(wrap ,w ,e)))
                (body (if store
                          (list (first e) (second e) (simp (third e)) (simp `(wrap ,(second e) ,(fourth e))))
-                         (simp `(wrap 32 ,e))))
+                         (simp `(wrap ,w ,e))))
                (tr (mapcar (lambda (x) (simp `(b2i ,x))) traps))
                (regs (jvm-operands (list body tr)))
                (imms (loop for f in (insn-fields insn)
-                           when (or (tree-has (first f) body) (tree-has (first f) tr)) collect f))
+                           when (and (not (member (first f) regs))
+                                     (or (tree-has (first f) body) (tree-has (first f) tr)))
+                             collect f))
+               (reg-fields (loop for r in regs
+                                 when (find r (insn-fields insn) :key #'first) collect r))
                (vars (mapcar (lambda (r) (cons (list :reg r) r)) regs)))
           (list :op (insn-name insn)
+                :insn (insn-name insn)
                 :rkind (if store :effect :i64)
                 :params (append regs (mapcar #'first imms))
+                :fields (append reg-fields (mapcar #'first imms))
                 :okinds (append (mapcar (lambda (r) (declare (ignore r)) :i64) regs)
                                 (mapcar (lambda (f) (list :field (third f))) imms))
                 :body (sublis vars body :test #'equal)
+                :raw (let-inline (sublis vars raw-expr :test #'equal))
                 :traps (sublis vars tr :test #'equal)
                 :pops (count-if (lambda (r) (char= (char (symbol-name r) 0) #\S)) regs)
                 :delta delta)))))
 
   (defvar *jvm-tiles* (make-hash-table :test 'eq) "a model's ISA -> its tiles")
+  (defvar *jvm-tile-index* (make-hash-table :test 'eq) "a model's ISA -> hash table of :op -> tile")
 
   (defun jvm-tiles (isa)
     "the stack tiles of JVM model ISA"
     (or (gethash isa *jvm-tiles*)
-        (setf (gethash isa *jvm-tiles*) (remove nil (mapcar #'jvm-tile (isa-insn-list isa))))))
+        (let ((ts (remove nil (mapcar #'jvm-tile (isa-insn-list isa))))
+              (idx (make-hash-table :test 'eq)))
+          (dolist (tl ts) (setf (gethash (getf tl :op) idx) tl))
+          (setf (gethash isa *jvm-tile-index*) idx
+                (gethash isa *jvm-tiles*) ts))))
+
+  (defun jvm-tile-of (isa op)
+    "the stack tile OP of JVM model ISA in O(1), or nil"
+    (jvm-tiles isa)
+    (gethash op (gethash isa *jvm-tile-index*)))
 
   (defun jvm-moves (isa)
     "the instructions of ISA whose one write is a local (istore, iinc): (name local value)"
@@ -189,11 +217,17 @@
             collect (list (insn-name i) (second key) e)))
 
   (defun jvm-host (isa)
-    "the host table (tile.lisp) of JVM model ISA: its stack tiles, every
-     tile 1 (2 for one that can trap)"
-    (list :tiles (lambda () (jvm-tiles isa)) :leaf-p #'insn-leaf-p
-          :cost (lambda (op kind)
-                  (declare (ignore kind))
-                  (let ((tl (find op (jvm-tiles isa) :key (lambda (x) (getf x :op)))))
-                    (if (and tl (getf tl :traps)) 2 1)))
-          :operand #'insn-operand-value)))
+    "the host table (tile.lisp) of JVM model ISA: its stack tiles, width facts
+     from DEFREGS (HOST-GPR-WIDTH), every tile 1 (2 for one that can trap)"
+    (let ((w (jvm-gpr-width isa)))
+      (list :tiles (lambda () (jvm-tiles isa))
+            :leaf-p #'insn-leaf-p
+            :cost (lambda (op kind)
+                    (declare (ignore kind))
+                    (let ((tl (jvm-tile-of isa op)))
+                      (if (and tl (getf tl :traps)) 2 1)))
+            :bind-target (width-bind-target w)
+            :operand (lambda (kind x)
+                       (cond ((eq kind :i64) `(wrap ,w ,x))
+                             ((and (consp kind) (eq (car kind) :field)) `(wrap ,(second kind) ,x))
+                             (t x)))))))

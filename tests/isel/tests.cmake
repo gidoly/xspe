@@ -386,6 +386,12 @@ xspe_eval_test(isel_p11 ${XSPE_CORE} ${XSPE_PDP11} ${XSPE_ISEL_CORE} ${XSPE_ISEL
 # (src/isel/alpha.lisp, alphaalpha.lisp), every covering against the guest instruction on random inputs
 xspe_eval_test(isel_alpha ${XSPE_CORE} ${XSPE_ALPHA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_ALPHA} ${XSPE_ISEL_ALPHAALPHA}
     ${CMAKE_CURRENT_LIST_DIR}/alpha.lisp)
+# JVM -> JVM: SE 21 as its own host and as JDK 1.0.2's (src/isel/jvm.lisp, jvmjvm.lisp)
+xspe_jvm_files(isel_jvm_l "jdk102;se21")
+xspe_eval_test(isel_jvmtiles ${XSPE_CORE} ${isel_jvm_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_JVM}
+    ${CMAKE_CURRENT_LIST_DIR}/jvmtiles.lisp)
+xspe_eval_test(isel_jvm ${XSPE_CORE} ${isel_jvm_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_JVM} ${XSPE_ISEL_JVMJVM}
+    ${CMAKE_CURRENT_LIST_DIR}/jvm.lisp)
 # USSE programs (the PS Vita's shaders) -> SPIR-V (src/isel/ussespv*.lisp): the plans, each covering against the
 # USSE semantics on samples; the translator evaluated and lowered (the same modules); spirv-val on its modules; the
 # interpreter against the device (the RSX's runner, gpurun.c)

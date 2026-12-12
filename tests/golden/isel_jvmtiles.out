@@ -1,0 +1,18 @@
+JVM se21 tiles: 77 stack tiles, 20 local moves, gpr-width 32
+  soundness: 0 semantic mismatches, 0 encode/decode mismatches, 0 lookup mismatches
+JVM jdk102 tiles: 77 stack tiles, 20 local moves, gpr-width 32
+  soundness: 0 semantic mismatches, 0 encode/decode mismatches, 0 lookup mismatches
+  iadd insn=iadd fields=nil pops=2 delta=-1 traps=0 body=(WRAP 32 (+ ISA.JVM::S2 ISA.JVM::S1))
+  idiv insn=idiv fields=nil pops=2 delta=-1 traps=1 body=(WRAP 32 (TRUNCATE (SEXT 32 ISA.JVM::S2) (SEXT 32 ISA.JVM::S1)))
+  ishr insn=ishr fields=nil pops=2 delta=-1 traps=0 body=(WRAP 32 (ASH (SEXT 32 ISA.JVM::S2) (- (LOGAND ISA.JVM::S1 31))))
+  bipush insn=bipush fields=(isa.jvm::value) pops=0 delta=+1 traps=0 body=(WRAP 32 (SEXT 8 ISA.JVM::VALUE))
+  sipush insn=sipush fields=(isa.jvm::value) pops=0 delta=+1 traps=0 body=(WRAP 32 (SEXT 16 ISA.JVM::VALUE))
+  iload insn=iload fields=(isa.jvm::index) pops=0 delta=+1 traps=0 body=ISA.JVM::INDEX
+  wide-iload insn=wide-iload fields=(isa.jvm::index) pops=0 delta=+1 traps=0 body=ISA.JVM::INDEX
+  l2i insn=l2i fields=nil pops=2 delta=-1 traps=0 body=(WRAP 32 (LOGIOR ISA.JVM::S2 (ASH ISA.JVM::S1 32)))
+  fadd insn=fadd fields=nil pops=2 delta=-1 traps=0 body=(FADD :F32 :RNE ISA.JVM::S2 ISA.JVM::S1)
+  iaload insn=iaload fields=nil pops=2 delta=-1 traps=2 body=(MEM-READ 32 (WRAP 32 (+ ISA.JVM::S2 ISA.JVM:+OBJ-HEADER+ (ASH ISA.JVM::S1 2))))
+  iastore insn=iastore fields=nil pops=3 delta=-3 traps=2 body=(MEM-WRITE 32 (WRAP 32 (+ ISA.JVM::S3 ISA.JVM:+OBJ-HEADER+ (ASH ISA.JVM::S2 2))) ISA.JVM::S1)
+  bastore insn=bastore fields=nil pops=3 delta=-3 traps=2 body=(MEM-WRITE 8 (WRAP 32 (+ ISA.JVM::S3 ISA.JVM:+OBJ-HEADER+ (ASH ISA.JVM::S2 0))) (IF (= (MEM-READ 32 (+ ISA.JVM::S3 ISA.JVM:+OBJ-KLASS+)) ISA.JVM:+T-BOOLEAN+) (LOGAND ISA.JVM::S1 1) (WRAP 8 ISA.JVM::S1)))
+  arraylength insn=arraylength fields=nil pops=1 delta=+0 traps=1 body=(MEM-READ 32 (WRAP 32 (+ ISA.JVM::S1 ISA.JVM:+OBJ-LENGTH+)))
+[exit 0]
