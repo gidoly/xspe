@@ -11,6 +11,9 @@
 (defconstant +prepo-limit-ns+ 5400000000000)        ; 90 minutes in ns
 (defconstant +prepo-event-id+ 32)
 
+(declaim (type (unsigned-byte 64) *hook-sym-prepo-add*))
+(defparameter *hook-sym-prepo-add* 0)
+
 (defmacro def-prepo-rings ()
   `(progn
      (declaim (type (unsigned-byte 64) *prepo-saved* *prepo-sent*)
@@ -141,6 +144,23 @@
            (ww64 (+ out (field nn-prepo-async-context object)) 0)
            (ww32 (+ out (field nn-prepo-async-context result)) 0))))
   nil)
+
+(defhook nnprepo-add-session-id "_ZN2nn5prepo12AddSessionIdEPNS0_10PlayReportEPKc"
+  :family nn-prepo :ret :u32 :args ((report :addr) (key :addr))
+  :key :sdk :lo #x090000 :hi #xFFFFFFFF
+  (if (and (/= *hook-sym-prepo-add* 0) (/= *hook-on-kcpu* 0))
+      (let* ((kcpu (aref *k-cpu* *thr-current*))
+             (sp (aref (a64-x kcpu) 31))
+             (id (logand (wrap 64 (- sp 8)) (lognot 15))))
+        (declare (type a64 kcpu) (type (unsigned-byte 64) sp id))
+        (ww64 id 0)
+        (setf (aref (a64-x kcpu) 31) id)
+        (let ((ok (hook-call-guest *hook-sym-prepo-add* report key id 0))
+              (res (wrap 32 (aref (a64-x kcpu) 0))))
+          (declare (type (unsigned-byte 32) ok res))
+          (setf (aref (a64-x kcpu) 31) sp)
+          (if (/= ok 0) res 0)))
+      0))
 
 (defhook nnprepo-request-immediate-transmission "_ZN2nn5prepo28RequestImmediateTransmissionEv"
   :family nn-prepo :ret :u32 :args ()

@@ -36,7 +36,7 @@ again (the kernel's does nothing), as it does the trap `hook-trap`.
 | `ngc.lisp` | nn_ngc: `nn::ngc::ProfanityFilter` without an `ngc:u` session or word lists, validating UTF-8 and UTF-16 text (`UNVERIFIED`) |
 | `pctl.lisp` | nn_pctl: `nn::pctl` without a `pctl` session, answering unrestricted parental control queries (`UNVERIFIED`) |
 | `nsd.lisp` | nn_nsd: `nn::nsd` without an `nsd:u` session, resolving `%` to retail environment `"lp1"` (`UNVERIFIED`) |
-| `prepo.lisp` | nn_prepo: `nn::prepo` `PlayReport` validation, clearing, and 900-per-90-minute rate limit without `prepo:u` (`UNVERIFIED`) |
+| `prepo.lisp` | nn_prepo: `nn::prepo` `PlayReport` validation, clearing, `AddSessionId` (via `PlayReport::Add`), and 900-per-90-minute rate limit without `prepo:u` (`UNVERIFIED`) |
 | `audio.lisp` | nn_audio_in: ListAudioIns names the Switch 2's built-in "Microphone" (`+audio-in-microphone+`, params.lisp; none on the Switch); OpenAudioIn, its form with an event and OpenDefaultAudioIn fail with audio's NotFound (153-1), as the service answered |
 | `audioapplet.lisp` | nn_audio_applet: applet sound registration, volume, fade/event (`SystemEventType*`), summary, and DSP usage queries (`UNVERIFIED`) |
 | `audiodev.lisp` | nn_audio_device: `"AudioTvOutput"` device enumeration, active device/channel queries, output volume, auto-tune state, and `SystemEvent*` notifications (`UNVERIFIED`) |

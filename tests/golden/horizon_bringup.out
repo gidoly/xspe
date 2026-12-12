@@ -1,0 +1,49 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+---- vmem total clamp
+ok normal vm-total equals pool reach
+ok clamped vm-total equals vm-used when used > reach
+ok vm-budget stays 0 when fixed >= reach
+ok GetInfo 6 matches clamped vm-used
+ok GetInfo 21 does not underflow
+---- audout data_offset
+sm GetServiceHandle audout:u: 0
+OpenAudioOut: 0 0000BB80 00000002 00000002 00000001 handles 18002
+AppendAudioOutBuffer: 0
+ok AppendAudioOutBuffer accepts bad data_offset 1
+AppendAudioOutBuffer: 0
+ok AppendAudioOutBuffer accepts bad data_offset 2
+AppendAudioOutBuffer: 0
+ok AppendAudioOutBuffer accepts bad data_offset FFFFFFFF
+AppendAudioOutBuffer: 0
+ok AppendAudioOutBuffer accepts bad data_offset CDCDCDCDCDCDCDCD
+ok all 4 queued audout entries use samples at offset 0
+---- fsp read-only save
+sm GetServiceHandle fsp-srv: 0
+OpenSaveDataFileSystem: 0 handles 28004
+CreateFile: 0
+ok writable save CreateFile /ro.dat
+OpenFile: 0 handles 30005
+ok writable save OpenFile /ro.dat RW
+Write: 0
+ok writable save IFile Write
+OpenReadOnlySaveDataFileSystem: 0 handles 38004
+OpenFile R: 0 handles 40005
+ok read-only save OpenFile mode=1 succeeds
+Read: 0 00000004 00000000
+ok read-only save IFile Read succeeds
+OpenFile W: 307602
+ok read-only save OpenFile mode=2 refused
+OpenFile RW: 307602
+ok read-only save OpenFile mode=3 refused
+CreateFile: 307602
+ok read-only save CreateFile refused
+CreateDirectory: 307602
+ok read-only save CreateDirectory refused
+DeleteFile: 307602
+ok read-only save DeleteFile refused
+RenameFile: 307602
+ok read-only save RenameFile refused
+---- nn::prepo::AddSessionId
+ok AddSessionId without PlayReport::Add returns 0
+ok AddSessionId calls PlayReport::Add with zero Any64BitId and restores SP
+[exit 0]

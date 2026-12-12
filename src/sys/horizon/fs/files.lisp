@@ -73,7 +73,7 @@
 
 (declaim (type (simple-array u8 (1536)) *fss-root*)
          (type (simple-array u32 (16)) *fss-root-len* *dir-path-len* *dir-mode* *dir-next*)
-         (type (simple-array u8 (16)) *fss-used* *dir-used*)
+         (type (simple-array u8 (16)) *fss-used* *fss-readonly* *dir-used*)
          (type (simple-array u8 (32)) *file-used*)
          (type (simple-array u32 (32)) *file-h* *file-mode*)
          (type (simple-array u8 (14080)) *dir-path*)
@@ -81,6 +81,7 @@
 (defparameter *fss-root* (make-array 1536 :element-type 'u8 :initial-element 0))
 (defparameter *fss-root-len* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *fss-used* (make-array 16 :element-type 'u8 :initial-element 0))
+(defparameter *fss-readonly* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *file-used* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *file-h* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *file-mode* (make-array 32 :element-type 'u32 :initial-element 0))
@@ -98,7 +99,7 @@
   (dotimes (i file-max)
     (when (= (aref *file-used* i) 1) (host-fs-close (aref *file-h* i)))
     (setf (aref *file-used* i) 0))
-  (dotimes (i fss-max) (setf (aref *fss-used* i) 0))
+  (dotimes (i fss-max) (setf (aref *fss-used* i) 0 (aref *fss-readonly* i) 0))
   (dotimes (i dir-max) (setf (aref *dir-used* i) 0))
   (setq *fs-full* 0)
   nil)
@@ -166,7 +167,7 @@
     (declare (type u32 r))
     (dotimes (i fss-max)
       (when (and (= r fs-none) (= (aref *fss-used* i) 0)) (setq r i)))
-    (if (= r fs-none) (fs-say-full 1 0 fss-max) (setf (aref *fss-used* r) 1))
+    (if (= r fs-none) (fs-say-full 1 0 fss-max) (setf (aref *fss-used* r) 1 (aref *fss-readonly* r) 0))
     r))
 
 (defun fss-root-literal (k ea)
@@ -244,6 +245,14 @@
         (setq *stage-top* top)))
     r))
 
+(defun fss-open-save-ro (kind attr)
+  "a read-only save of nn::fs::SaveDataType KIND -> a file system that refuses writes, or FS-NONE"
+  (declare (type u32 kind) (type u64 attr))
+  (let ((r (fss-open-save kind attr)))
+    (declare (type u32 r))
+    (when (/= r fs-none) (setf (aref *fss-readonly* r) 1))
+    r))
+
 (defun fss-open-sd ()
   "the SD card -> a file system, or FS-NONE"
   (let ((r (fss-new)))
@@ -256,7 +265,7 @@
 
 (defun fss-close (r)
   (declare (type u32 r))
-  (when (< r fss-max) (setf (aref *fss-used* r) 0))
+  (when (< r fss-max) (setf (aref *fss-used* r) 0 (aref *fss-readonly* r) 0))
   nil)
 
 ;;; ---- entries ------------------------------------------------------------------------------
@@ -271,6 +280,7 @@
 (defun fs-create (fss dir size)
   "a file of SIZE bytes (DIR 0) or a folder (DIR 1) at path slot 0 -> a result"
   (declare (type u32 fss dir) (type u64 size))
+  (when (= (aref *fss-readonly* fss) 1) (return-from fs-create rc-fs-write-unpermitted))
   (let* ((top *stage-top*) (p (fs-stage-path fss 0)) (len *fs-path-len*) (r rc-ok))
     (declare (type u32 len r))
     (cond
@@ -332,6 +342,7 @@
   "path slot 0 removed: HOW 0 a file, 1 an empty folder, 2 a folder with
    what it holds, 3 what a folder holds -> a result"
   (declare (type u32 fss how))
+  (when (= (aref *fss-readonly* fss) 1) (return-from fs-remove rc-fs-write-unpermitted))
   (let* ((top *stage-top*) (p (fs-stage-path fss 0)) (len *fs-path-len*) (k (fs-kind p len)) (r rc-ok))
     (declare (type u32 len k r))
     (cond
@@ -362,6 +373,7 @@
 (defun fs-rename (fss dir)
   "path slot 0 renamed to path slot 1, a file (DIR 0) or a folder (DIR 1) -> a result"
   (declare (type u32 fss dir))
+  (when (= (aref *fss-readonly* fss) 1) (return-from fs-rename rc-fs-write-unpermitted))
   (let* ((top *stage-top*) (f (fs-stage-path fss 0)) (flen *fs-path-len*)
          (d (fs-stage-path fss 1)) (dlen *fs-path-len*) (r rc-ok))
     (declare (type u32 flen dlen r))
@@ -401,23 +413,26 @@
   "the file at path slot 0 opened with nn::fs::OpenMode MODE: its slot in
    *FS-OUT* -> a result"
   (declare (type u32 fss mode))
-  (if (or (= (logand mode 3) 0) (/= (logand mode (lognot 7)) 0))
-      rc-fs-invalid-mode-for-file-open
-      (let* ((top *stage-top*) (p (fs-stage-path fss 0)) (len *fs-path-len*) (r rc-ok) (f fs-none))
-        (declare (type u32 len r f))
-        (dotimes (i file-max)
-          (when (and (= f fs-none) (= (aref *file-used* i) 0)) (setq f i)))
-        (cond
-          ((/= (fs-kind p len) 1) (setq r rc-fs-path-not-found))
-          ((= f fs-none) (fs-say-full 2 1 file-max) (setq r rc-out-of-handles))
-          (t (let ((h (host-fs-open p len (if (/= (logand mode 2) 0) host-fs-o-rdwr 0))))
-               (declare (type (signed-byte 32) h))
-               (if (< h 0)
-                   (setq r (fs-rc h))
-                   (setf (aref *file-used* f) 1 (aref *file-h* f) h (aref *file-mode* f) mode)))))
-        (setq *stage-top* top)
-        (setq *fs-out* f)
-        r)))
+  (cond
+    ((or (= (logand mode 3) 0) (/= (logand mode (lognot 7)) 0))
+     rc-fs-invalid-mode-for-file-open)
+    ((and (= (aref *fss-readonly* fss) 1) (/= (logand mode 2) 0))
+     rc-fs-write-unpermitted)
+    (t (let* ((top *stage-top*) (p (fs-stage-path fss 0)) (len *fs-path-len*) (r rc-ok) (f fs-none))
+         (declare (type u32 len r f))
+         (dotimes (i file-max)
+           (when (and (= f fs-none) (= (aref *file-used* i) 0)) (setq f i)))
+         (cond
+           ((/= (fs-kind p len) 1) (setq r rc-fs-path-not-found))
+           ((= f fs-none) (fs-say-full 2 1 file-max) (setq r rc-out-of-handles))
+           (t (let ((h (host-fs-open p len (if (/= (logand mode 2) 0) host-fs-o-rdwr 0))))
+                (declare (type (signed-byte 32) h))
+                (if (< h 0)
+                    (setq r (fs-rc h))
+                    (setf (aref *file-used* f) 1 (aref *file-h* f) h (aref *file-mode* f) mode)))))
+         (setq *stage-top* top)
+         (setq *fs-out* f)
+         r))))
 
 (defun file-size (f)
   (declare (type u32 f))
