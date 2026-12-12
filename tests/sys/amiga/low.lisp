@@ -61,9 +61,11 @@
   (ami-write16 #x018018 #xDC01) (ami-write16 #x01801A #xFF00) ; WAIT vpos=220
   (ami-write16 #x01801C #x0180) (ami-write16 #x01801E #x00F0) ; COLOR00 = green
   (ami-write16 #x018020 #xFFFF) (ami-write16 #x018022 #xFFFE) ; END
-  (setq *ami-entry* #x010000 *ami-image-kind* 1 *frame-limit* 3 *insn-limit* 0)
+  (setq *ami-entry* #x010000 *ami-image-kind* 1 *insn-limit* 0)
   (amiga-boot)
-  (amiga-run)
+  (dotimes (f 3)
+    (setq *frame-limit* (+ *frames* 1) *amiga-stop* 0)
+    (amiga-run))
   (let ((sz (amiga-size))
         (h (amiga-frame-hash)))
     (declare (type u32 sz) (type u64 h))

@@ -16,9 +16,7 @@
           *frame-done* 1)
     (cia-vblank)
     (paula-raise-irq #x0020)            ; VERTB IRQ (bit 5, Level 3)
-    (amiga-frame)
-    (when (and (> *frame-limit* 0) (>= *frames* *frame-limit*))
-      (setq *amiga-stop* 1)))
+    (amiga-frame))
   (sched-in ev-scanline +line-cycles+)
   nil)
 
@@ -46,14 +44,18 @@
   nil)
 
 (defun amiga-run ()
+  "run until a frame ends, a limit is reached, or the 68000 halts/refuses"
   (let ((cpu *cpu*))
     (declare (type m68k cpu))
-    (loop
-      (when (/= *amiga-stop* 0) (return))
-      (amiga-step cpu)
-      (when (>= (m68k-stop cpu) 2)
-        (setq *amiga-stop* 2)
-        (return))
-      (when (and (> *insn-limit* 0) (>= *insns* *insn-limit*))
-        (setq *amiga-stop* 1))))
+    (run-until-frame-end (*amiga-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
+        (progn
+          (amiga-step cpu)
+          (when (>= (m68k-stop cpu) 2)
+            (if (= (m68k-stop cpu) 3)
+                (say 0 "run: the 68000 stopped at $" (hex (m68k-pc cpu) 6)
+                     ": refused (opcode $" (hex (ami-peek16 (logand (m68k-pc cpu) #xFFFFFF)) 4)
+                     ", refusal " (udec (m68k-refused cpu)) ")")
+                (say 0 "run: the 68000 halted at $" (hex (m68k-pc cpu) 6) ": double bus fault"))
+            (setq *amiga-stop* 2)
+            (return)))))
   nil)
