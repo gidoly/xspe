@@ -1,0 +1,66 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+
+---- 1. loader/relocate symbol resolution and RELR bounds
+ok: symbol-resolve local/weak/undef status
+ok: relocate-symbol JUMP_SLOT vs ABS64/GLOB_DAT vs weak
+ok: relocate-relr honors module size boundary
+
+---- 2. loader/mod0 signed displacement, BSS bounds and GNU hash
+ok: valid MOD0 reads ok
+ok: mod0-field underflow refused
+ok: mod0-read rejects bss_end > module size
+ok: gnu-hash-count empty buckets returns symoffset
+ok: gnu-hash-count last < symoffset returns 0
+ok: gnu-hash-count unterminated chain returns 0
+
+---- 3. loader/nca, npdm, dump section scan
+ok: npdm > 0x4000 refused
+ok: nca-any-encrypted-p false and nca-key-setup ok for CRYPT_NONE
+ok: dump-find-section locates PFS0 in section 2
+ok: nca-any-encrypted-p true for CRYPT_CTR
+
+---- 4. fsp-srv parity fixes
+sm GetServiceHandle fsp-srv: 0
+SetCurrentProcess: 0
+OpenDeviceOperator: 0 handles 18002
+IDeviceOperator IsSdCardInserted: 0 00000001
+ok: IsSdCardInserted returns 1
+OpenFileSystemWithId_10: 7D202
+ok: OpenFileSystemWithId_10 returns PartitionNotFound
+OpenSaveDataInternalStorageFileSystem: 7D202
+ok: OpenSaveDataInternalStorageFileSystem returns PartitionNotFound
+OpenSaveDataMetaFile: 202
+ok: OpenSaveDataMetaFile returns PathNotFound
+OpenBaseFileSystem: 7D202
+ok: OpenBaseFileSystem returns PartitionNotFound
+OpenCustomStorageFileSystem: 7D202
+ok: OpenCustomStorageFileSystem returns PartitionNotFound
+OpenDataFileSystemByDataId: 7D202
+ok: OpenDataFileSystemByDataId returns PartitionNotFound
+OpenSdCardAwakenReadyEventNotifier: 0 handles 20003
+GetEventHandle 502: 0 handles 28004
+OpenGameCardAwakenReadyEventNotifier: 0 handles 30005
+GetEventHandle 503: 0 handles 38006
+OpenAccessFailureDetectionEventNotifier: 0 handles 40007
+GetEventHandle 700: 0 handles 48008
+ok: IEventNotifier 502/503/700 give distinct valid handles
+
+---- 5. vi SET_PREALLOCATED_BUFFER parcel length clamping
+sm GetServiceHandle vi:m: 0
+GetDisplayService: 0 handles 5800A
+GetRelayService: 0 handles 6000B
+OpenLayer Default 1: 0 0000003C 00000000
+SET_PREALLOCATED_BUFFER short parcel: 0
+ok: short SET_PREALLOCATED_BUFFER succeeds with clamped read
+
+---- 6. audio/audrdsp parity checks
+sm GetServiceHandle audren:u: 0
+OpenAudioRendererForManualExecution: 0 handles 7000D
+Start manual renderer: 0
+ok: manual renderer skipped by auto audren-tick
+ok: 32kHz 160 frames resampled to 240 stereo frames (480 samples)
+sm GetServiceHandle audout:u: 0
+OpenAudioOut 4ch: 0 0000BB80 00000004 00000002 00000001 handles 8000F
+ok: audout-append rejects unmapped non-zero buffer
+ok: audout-mix-pcm 4ch and 6ch complete
+[exit 0]

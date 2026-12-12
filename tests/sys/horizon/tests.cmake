@@ -448,6 +448,8 @@ xspe_eval_test(horizon_vi ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc
     ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/visvc.lisp)
 xspe_eval_test(horizon_bringup_w3 ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/bringup_w3.lisp)
+xspe_eval_test(horizon_bringup_w6 ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/bringup_w6.lisp)
 xspe_eval_test(horizon_vishow ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/vishow.lisp)
 # HID's shared memory layout (src/sys/horizon/service/hidlay.lisp), and its golden file against

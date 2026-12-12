@@ -94,24 +94,55 @@
               (setq found (+ base (wr64 (+ s 8))) done 1))))))
     found))
 
-(defun symbol-value-of (m index)
-  "S of module M's symbol INDEX: its definition in some module, or 0"
+(defun symbol-resolve (m index)
+  "resolve module M's symbol INDEX -> (values addr status) where status is 0=found, 1=weak-unresolved, 2=unresolved"
   (declare (type u32 m) (type u64 index))
   (if (or (= index 0) (>= index (aref *mod-nsyms* m)))
-      0
+      (values 0 2)
       (let* ((base (aref *mod-base* m)) (s (+ base (aref *mod-symtab* m) (* index +sym-size+)))
              (shndx (ash (wr32 (+ s 4)) -16)) (bind (ash (wr8 (+ s 4)) -4))
              (other (logand (wr8 (+ s 5)) 3)))
         (cond ((and (/= shndx 0) (= bind 0))
-               (+ base (wr64 (+ s 8))))                  ; a local symbol: its own
+               (values (+ base (wr64 (+ s 8))) 0))        ; a local symbol: its own
               ((/= other 0)
                (let ((a (symbol-find-in m (+ base (aref *mod-strtab* m) (wr32 s)))))
-                 (when (and (= a 0) (/= bind +stb-weak+)) (setq *rel-unresolved* (+ *rel-unresolved* 1)))
-                 a))
+                 (cond ((/= a 0) (values a 0))
+                       ((= bind +stb-weak+) (values 0 1))
+                       (t (setq *rel-unresolved* (+ *rel-unresolved* 1))
+                          (values 0 2)))))
               (t
                (let ((a (symbol-find (+ base (aref *mod-strtab* m) (wr32 s)))))
-                 (when (and (= a 0) (/= bind +stb-weak+)) (setq *rel-unresolved* (+ *rel-unresolved* 1)))
-                 a))))))
+                 (cond ((/= a 0) (values a 0))
+                       ((= bind +stb-weak+) (values 0 1))
+                       (t (setq *rel-unresolved* (+ *rel-unresolved* 1))
+                          (values 0 2)))))))))
+
+(defun symbol-value-of (m index)
+  "S of module M's symbol INDEX: its definition in some module, or 0"
+  (declare (type u32 m) (type u64 index))
+  (multiple-value-bind (a status) (symbol-resolve m index)
+    (declare (ignore status))
+    a))
+
+(defun relocate-symbol (m offset type sym addend)
+  "apply one symbol relocation (ABS64, ABS32, GLOB_DAT, JUMP_SLOT) of module M at OFFSET"
+  (declare (type u32 m) (type u64 offset type sym addend))
+  (let ((base (aref *mod-base* m)))
+    (multiple-value-bind (addr status) (symbol-resolve m sym)
+      (declare (type u64 addr) (type (unsigned-byte 8) status))
+      (cond ((<= status 1)
+             ;; Found (status 0) -> addr + addend; unresolved weak (status 1) -> addend
+             (if (= type +r-abs32+)
+                 (ww32 (+ base offset) (wrap 32 (+ addr addend)))
+                 (ww64 (+ base offset) (wrap 64 (+ addr addend)))))
+            ;; UNVERIFIED: derived from ScarletNX relocate.c (link_one) —
+            ;; unresolved non-weak JUMP_SLOT keeps base + lazy PLT0 stub; ABS64/ABS32/GLOB_DAT stay untouched
+            ((= type +r-jump-slot+)
+             (ww64 (+ base offset) (wrap 64 (+ base (wr64 (+ base offset))))))))
+    (cond ((or (= type +r-abs64+) (= type +r-abs32+)) (setq *rel-abs* (+ *rel-abs* 1)))
+          ((= type +r-glob-dat+) (setq *rel-glob* (+ *rel-glob* 1)))
+          ((= type +r-jump-slot+) (setq *rel-jump* (+ *rel-jump* 1)))))
+  nil)
 
 (defun relocate-one (m offset type sym addend)
   "apply one relocation of module M at OFFSET"
@@ -121,18 +152,8 @@
       (cond ((= type +r-relative+)
              (ww64 (+ base offset) (wrap 64 (+ base addend)))
              (setq *rel-relative* (+ *rel-relative* 1)))
-            ((= type +r-abs64+)
-             (ww64 (+ base offset) (wrap 64 (+ (symbol-value-of m sym) addend)))
-             (setq *rel-abs* (+ *rel-abs* 1)))
-            ((= type +r-abs32+)
-             (ww32 (+ base offset) (wrap 32 (+ (symbol-value-of m sym) addend)))
-             (setq *rel-abs* (+ *rel-abs* 1)))
-            ((= type +r-glob-dat+)
-             (ww64 (+ base offset) (wrap 64 (+ (symbol-value-of m sym) addend)))
-             (setq *rel-glob* (+ *rel-glob* 1)))
-            ((= type +r-jump-slot+)
-             (ww64 (+ base offset) (wrap 64 (+ (symbol-value-of m sym) addend)))
-             (setq *rel-jump* (+ *rel-jump* 1)))
+            ((or (= type +r-abs64+) (= type +r-abs32+) (= type +r-glob-dat+) (= type +r-jump-slot+))
+             (relocate-symbol m offset type sym addend))
             ((= type 0) nil)
             (t (setq *rel-unknown* (+ *rel-unknown* 1)))))))
 
@@ -149,20 +170,24 @@
 
 (defun relocate-relr (m)
   (declare (type u32 m))
-  (let ((base (aref *mod-base* m)) (where 0))
-    (declare (type u64 where))
+  (let ((base (aref *mod-base* m)) (mod-size (aref *mod-size* m)) (where 0))
+    (declare (type u64 mod-size where))
     (dotimes (i (floor (aref *mod-relrsz* m) 8))
       (let ((e (wr64 (+ base (aref *mod-relr* m) (* 8 i)))))
         (if (= (logand e 1) 0)
             (progn
-              (ww64 (+ base e) (wrap 64 (+ base (wr64 (+ base e)))))
-              (setq *rel-relr* (+ *rel-relr* 1) where (+ e 8)))
+              (when (< (+ e 8) (+ mod-size 1))
+                (ww64 (+ base e) (wrap 64 (+ base (wr64 (+ base e)))))
+                (setq *rel-relr* (+ *rel-relr* 1)))
+              (setq where (+ e 8)))
             (progn
               (dotimes (k 63)
                 (when (logbitp (+ k 1) e)
-                  (let ((p (+ base where (* 8 k))))
-                    (ww64 p (wrap 64 (+ base (wr64 p))))
-                    (setq *rel-relr* (+ *rel-relr* 1)))))
+                  (let ((off (+ where (* 8 k))))
+                    (declare (type u64 off))
+                    (when (< (+ off 8) (+ mod-size 1))
+                      (ww64 (+ base off) (wrap 64 (+ base (wr64 (+ base off)))))
+                      (setq *rel-relr* (+ *rel-relr* 1))))))
               (setq where (+ where (* 63 8)))))))))
 
 (defun relocate-reset ()

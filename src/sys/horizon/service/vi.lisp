@@ -529,8 +529,10 @@
                    (if (or (< v #x84) (> (+ *vi-in-pos* #x84) *vi-in-size*))
                        (when (ipc-say-once #x56490005)
                          (ipc-say 1 "vi: a graphic buffer of " (hex v 4) " bytes, too few: the slot is cleared"))
-                       (let* ((n (min v vi-gbuf)) (a (parcel-skip n)))
-                         (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) a))
+                       (let* ((avail (if (> *vi-in-size* *vi-in-pos*) (- *vi-in-size* *vi-in-pos*) 0))
+                              (n (min v vi-gbuf avail))
+                              (a (parcel-skip n)))
+                         (declare (type (unsigned-byte 32) avail n) (type (unsigned-byte 64) a))
                          (when (/= a 0)
                            (dotimes (i n) (setf (aref *vi-gbuf* (+ (* k vi-gbuf) i)) (wr8 (+ a i)))))
                          (setf (aref *vi-has-buf* k) 1

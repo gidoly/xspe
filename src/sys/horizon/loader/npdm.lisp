@@ -99,7 +99,7 @@
   "read the NPDM of SIZE bytes staged at F -> FMT-OK, or FMT-E-FORMAT"
   (declare (type u32 f size))
   (npdm-default)
-  (if (or (< size #x80) (not (bytes= f "META")))
+  (if (or (< size #x80) (> size #x4000) (not (bytes= f "META")))
       fmt-e-format
       (let ((aci (f32 f #x70)) (aci-size (f32 f #x74)))
         (if (or (> aci size) (> aci-size (- size aci)) (< aci-size #x18) (not (bytes= (+ f aci) "ACI0")))

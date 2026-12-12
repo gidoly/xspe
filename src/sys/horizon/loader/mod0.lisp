@@ -41,13 +41,18 @@
 (defconstant +sym-size+ 24)
 
 ;; MOD0's field at AT from MOD0, a signed offset (UNSIGNED-OK: a negative one
-;; past the module's start is read unsigned)
+;; past the module's start is read unsigned; returns #xFFFFFFFFFFFFFFFF when a signed
+;; displacement points before the module base)
 (defun mod0-field (base mod0 at unsigned-ok)
   (declare (type u64 base mod0 at) (type u8 unsigned-ok))
   (let ((raw (wr32 (+ base mod0 at))))
-    (if (and (logbitp 31 raw) (or (= unsigned-ok 0) (<= (- #x100000000 raw) mod0)))
-        (- mod0 (- #x100000000 raw))
-        (+ mod0 raw))))
+    (if (not (logbitp 31 raw))
+        (+ mod0 raw)
+        (let ((mag (- #x100000000 raw)))
+          (declare (type u64 mag))
+          (cond ((<= mag mod0) (- mod0 mag))
+                ((/= unsigned-ok 0) (+ mod0 raw))
+                (t #xFFFFFFFFFFFFFFFF))))))
 
 (defun gnu-hash-count (base h image)
   "the symbol count of DT_GNU_HASH at offset H: past the last chain's end, guarded against IMAGE bytes"
@@ -61,13 +66,14 @@
             0
             (progn
               (dotimes (i nbuckets) (setq last (max last (wr32 (+ base buckets (* 4 i))))))
-              (if (< last symoffset)
-                  symoffset
-                  (progn
-                    (loop while (and (<= (+ chains (* 4 (- last symoffset)) 4) image)
-                                     (= (logand (wr32 (+ base chains (* 4 (- last symoffset)))) 1) 0))
-                          do (setq last (+ last 1)))
-                    (+ last 1))))))))
+              (cond ((= last 0) symoffset)
+                    ((< last symoffset) 0)
+                    (t (let ((found nil))
+                         (loop while (and (not found) (<= (+ chains (* 4 (- last symoffset)) 4) image)) do
+                           (if (/= (logand (wr32 (+ base chains (* 4 (- last symoffset)))) 1) 0)
+                               (setq found t)
+                               (setq last (+ last 1))))
+                         (if found (+ last 1) 0)))))))))
 
 (defun mod0-read (m)
   "read module M's MOD0 and dynamic table into its row -> FMT-OK or FMT-E-FORMAT"
@@ -80,16 +86,23 @@
     (declare (type u64 hash gnu))
     (if (or (> (+ mod0 #x18) image) (not (= (wr32 (+ base mod0)) #x30444F4D)))   ; "MOD0"
         fmt-ok
-        (progn
+        (let ((dyn (mod0-field base mod0 4 0))
+              (bss-s (mod0-field base mod0 8 0))
+              (bss-e (mod0-field base mod0 12 1))
+              (eh-s (mod0-field base mod0 16 0))
+              (eh-e (mod0-field base mod0 20 0)))
+          (declare (type u64 dyn bss-s bss-e eh-s eh-e))
           (setf (aref *mod-mod0* m) mod0
-                (aref *mod-dynamic* m) (mod0-field base mod0 4 0)
-                (aref *mod-bss-start* m) (mod0-field base mod0 8 0)
-                (aref *mod-bss-end* m) (mod0-field base mod0 12 1)
-                (aref *mod-eh-start* m) (mod0-field base mod0 16 0)
-                (aref *mod-eh-end* m) (mod0-field base mod0 20 0))
-          (if (>= (aref *mod-dynamic* m) image)
+                (aref *mod-dynamic* m) dyn
+                (aref *mod-bss-start* m) bss-s
+                (aref *mod-bss-end* m) bss-e
+                (aref *mod-eh-start* m) eh-s
+                (aref *mod-eh-end* m) eh-e)
+          ;; UNVERIFIED: derived from ScarletNX loader.c (read_mod0) — validate BSS and .eh_frame_hdr bounds
+          (if (or (>= dyn image) (> bss-s bss-e) (> bss-e (aref *mod-size* m))
+                  (> eh-s eh-e) (> eh-e image))
               fmt-e-format
-              (let ((e (+ base (aref *mod-dynamic* m))) (seen 0))
+              (let ((e (+ base dyn)) (seen 0))
                 (declare (type u64 e seen))
                 (loop
                   (let ((tag (wr64 e)) (v (wr64 (+ e 8))))

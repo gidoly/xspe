@@ -741,7 +741,7 @@
 
 (defipc-command "nn::fssrv::sf::IDeviceOperator" 0 "IsSdCardInserted"
   :outs ((out-raw (bytes #x1 1)))
-  (sysh-zero-out out-raw 1) rc-ok)
+  (out-put out-raw 1 1) rc-ok)
 
 (defipc-command "nn::fssrv::sf::IDeviceOperator" 1 "GetSdCardSpeedMode"
   :outs ((out-raw (bytes #x8 8)))
@@ -1001,7 +1001,7 @@
   :args ((in-raw (bytes #x10 8)))
   :buffers ((buf0 #x19 u8 769))
   :out-objects ((out-obj0 "nn::fssrv::sf::IFileSystem"))
-  (sysmisc-give out-obj0 "nn::fssrv::sf::IFileSystem"))
+  rc-fs-partition-not-found)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 13 "InvalidateBisCache"
   rc-ok)
@@ -1046,7 +1046,7 @@
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 64 "OpenSaveDataInternalStorageFileSystem"
   :args ((in-raw (bytes #x10 8)))
   :out-objects ((out-obj0 "nn::fssrv::sf::IFileSystem"))
-  (sysmisc-give out-obj0 "nn::fssrv::sf::IFileSystem"))
+  rc-fs-partition-not-found)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 65 "UpdateSaveDataMacForDebug"
   :args ((in-raw (bytes #x10 8)))
@@ -1081,7 +1081,7 @@
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 80 "OpenSaveDataMetaFile"
   :args ((in-raw (bytes #x48 8)))
   :out-objects ((out-obj0 "nn::fssrv::sf::IFile"))
-  (sysmisc-give out-obj0 "nn::fssrv::sf::IFile"))
+  rc-fs-path-not-found)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 81 "OpenSaveDataTransferManager"
   :out-objects ((out-obj0 "nn::fssrv::sf::ISaveDataTransferManager"))
@@ -1119,7 +1119,7 @@
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 101 "OpenBaseFileSystem"
   :args ((in-raw (bytes #x4 4)))
   :out-objects ((out-obj0 "nn::fssrv::sf::IFileSystem"))
-  (sysmisc-give out-obj0 "nn::fssrv::sf::IFileSystem"))
+  rc-fs-partition-not-found)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 102 "FormatBaseFileSystem"
   :args ((in-raw (bytes #x4 4)))
@@ -1128,20 +1128,20 @@
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 130 "OpenCustomStorageFileSystem"
   :args ((in-raw (bytes #x4 4)))
   :out-objects ((out-obj0 "nn::fssrv::sf::IFileSystem"))
-  (sysmisc-give out-obj0 "nn::fssrv::sf::IFileSystem"))
+  rc-fs-partition-not-found)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 207 "OpenDataFileSystemByDataId"
   :args ((in-raw (bytes #x10 8)))
   :out-objects ((out-obj0 "nn::fssrv::sf::IFileSystem"))
-  (sysmisc-give out-obj0 "nn::fssrv::sf::IFileSystem"))
+  rc-fs-partition-not-found)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 502 "OpenSdCardAwakenReadyEventNotifier"
   :out-objects ((out-obj0 "nn::fssrv::sf::IEventNotifier"))
-  (sysmisc-give out-obj0 "nn::fssrv::sf::IEventNotifier"))
+  (fsp-give-notifier out-obj0))
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 503 "OpenGameCardAwakenReadyEventNotifier"
   :out-objects ((out-obj0 "nn::fssrv::sf::IEventNotifier"))
-  (sysmisc-give out-obj0 "nn::fssrv::sf::IEventNotifier"))
+  (fsp-give-notifier out-obj0))
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 511 "NotifySystemDataUpdateEvent"
   rc-ok)
@@ -1240,7 +1240,7 @@
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 700 "OpenAccessFailureDetectionEventNotifier"
   :args ((in-raw (bytes #x10 8)))
   :out-objects ((out-obj0 "nn::fssrv::sf::IEventNotifier"))
-  (sysmisc-give out-obj0 "nn::fssrv::sf::IEventNotifier"))
+  (fsp-give-notifier out-obj0))
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 701 "GetAccessFailureDetectionEvent"
   :out-handles ((out-handle0 copy))
