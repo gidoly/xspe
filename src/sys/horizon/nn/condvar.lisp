@@ -17,6 +17,9 @@
 (defconstant +guest-clock-monotonic+ 1)
 (defconstant +condvar-epoch-usec+ 1767225600000000)
 
+(declaim (type (simple-array (unsigned-byte 8) (256)) *condvar-timed-out*))
+(defparameter *condvar-timed-out* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+
 (defun condvar-wall-ns ()
   (let ((usec (if (sched-host-mode-p)
                   (sys.horizon.service::host-time-usec 1)
@@ -63,15 +66,30 @@
 
 (defun condvar-wait-on (cpu cv m usec timed-p)
   (declare (type a64 cpu) (type (unsigned-byte 64) cv m usec) (type (unsigned-byte 8) timed-p))
-  (cond ((hook-resumed)
-         (let ((ok (= (hook-woke) rc-ok)))
-           (unless ok (lock-enter cpu m 0))
-           (if (= timed-p 0) 0 (if ok 0 +guest-etimedout+))))
-        ((and (/= timed-p 0) (= usec 0))
-         +guest-etimedout+)
-        (t
-         (cv-wait-on cpu cv m (if (= timed-p 0) 0 usec) (if (= timed-p 0) 0 1))
-         0)))
+  (let ((me *thr-current*))
+    (declare (type (unsigned-byte 32) me))
+    (cond ((hook-resumed)
+           (if (/= (aref *condvar-timed-out* me) 0)
+               (progn
+                 (setf (aref *condvar-timed-out* me) 0)
+                 +guest-etimedout+)
+               (let ((ok (= (hook-woke) rc-ok)))
+                 (if ok
+                     0
+                     (if (= timed-p 0)
+                         (progn (lock-enter cpu m 0) 0)
+                         (if (lock-enter cpu m 1)
+                             +guest-etimedout+
+                             (progn
+                               (setf (aref *condvar-timed-out* me) 1)
+                               +guest-etimedout+)))))))
+          ((and (/= timed-p 0) (= usec 0))
+           (setf (aref *condvar-timed-out* me) 0)
+           +guest-etimedout+)
+          (t
+           (setf (aref *condvar-timed-out* me) 0)
+           (cv-wait-on cpu cv m (if (= timed-p 0) 0 usec) (if (= timed-p 0) 0 1))
+           0))))
 
 ;;; ---- std::__1::mutex -------------------------------------------------------------------------------------------
 

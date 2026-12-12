@@ -64,7 +64,6 @@
 (defconstant handle-process 6)   ; the handle kind: the process (GetInfo 0xF0000001)
 (defconstant handle-reslimit 7)  ; the handle kind: the process's resource limit (GetInfo 9)
 (defconstant +local-region+ (+ +tls-base+ #x20000)) ; GetInfo 20's page: past the 256 TLS blocks
-(defconstant +thread-limit+ 96)  ; the threads a process may have ([SCARLETNX] kernel_int.h, THREAD_MAX)
 
 (defconstant +reslimit-custom-max+ 8)
 (declaim (type (unsigned-byte 8) *info-local-made* *process-activity* *reslimit-next*)
@@ -97,23 +96,26 @@
   +local-region+)
 
 (defun info-live-threads ()
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (dotimes (i thread-max n)
-      (unless (or (= (aref *thr-state* i) thread-free) (= (aref *thr-state* i) thread-zombie)) (setq n (+ n 1))))))
+  (thread-live-count))
+
+(defun info-process-total ()
+  "the process's total memory, never below what it already holds ([SCARLETNX] svc_mem.c, process_memory_total)"
+  (let ((total (vm-total)) (used (vm-used)))
+    (declare (type (unsigned-byte 64) total used))
+    (if (> total used) total used)))
 
 (defun info-of-process (id)
   "the answer to the process's GetInfo ID, one INFO-KNOWN-P answers"
   (declare (type (unsigned-byte 32) id))
-  (let ((total (vm-total)))
-    (declare (type (unsigned-byte 64) total))
+  (let ((total (info-process-total)) (used (vm-used)))
+    (declare (type (unsigned-byte 64) total used))
     (case id
       (2 +alias-region-base+)
       (3 +alias-region-size+)
       (4 +heap-region-base+)
       (5 +heap-region-size+)
       (6 total)
-      (7 (vm-used))
+      (7 used)
       (12 +aslr-region-base+)
       (13 (- +aslr-region-end+ +aslr-region-base+))
       (14 +stack-region-base+)
@@ -121,13 +123,13 @@
       (16 *npdm-sysres*)
       (18 *npdm-title*)
       (21 (- total (min total *npdm-sysres*)))
-      (22 (- (vm-used) *npdm-sysres*))
+      (22 (- used (min used *npdm-sysres*)))
       (23 1)
       (0 *npdm-core-mask*)
       (1 *npdm-prio-mask*)
-      (17 (let ((used (ash (- (vm-used) (min (vm-used) *npdm-sysres*)) -9)))
-            (declare (type (unsigned-byte 64) used))
-            (min (logand (+ used #xFFFF) (lognot #xFFFF)) *npdm-sysres*)))
+      (17 (let ((sys (ash (- used (min used *npdm-sysres*)) -9)))
+            (declare (type (unsigned-byte 64) sys))
+            (min (logand (+ sys #xFFFF) (lognot #xFFFF)) *npdm-sysres*)))
       (20 (info-local-region))
       (24 (let ((live (info-live-threads))) (if (< live +thread-limit+) (- +thread-limit+ live) 0)))
       (33 #x1000)
@@ -248,7 +250,7 @@
   (if (= limit 1)
       (if (and (> idx 0) (< idx +reslimit-custom-max+))
           (aref *reslimit-limits* (+ (* idx 5) which))
-          (case which (0 (vm-total)) (1 +thread-limit+) (2 800) (3 256) (t 64)))
+          (case which (0 (info-process-total)) (1 +thread-limit+) (2 800) (3 256) (t 64)))
       (case which (0 (vm-used)) (1 (info-live-threads)) (t 0))))
 
 ;; svcGetResourceLimitLimitValue
@@ -289,7 +291,7 @@
     (if (= h 0)
         rc-out-of-handles
         (progn
-          (setf (aref *reslimit-limits* (* idx 5)) (vm-total)
+          (setf (aref *reslimit-limits* (* idx 5)) (info-process-total)
                 (aref *reslimit-limits* (+ (* idx 5) 1)) +thread-limit+
                 (aref *reslimit-limits* (+ (* idx 5) 2)) 800
                 (aref *reslimit-limits* (+ (* idx 5) 3)) 256

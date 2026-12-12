@@ -56,9 +56,12 @@
 (defconstant rc-busy #xF401)                   ; 122
 (defconstant rc-session-closed #xF601)         ; 123
 (defconstant rc-invalid-state #xFA01)          ; 125
+(defconstant rc-thread-limit-reached #x10801)  ; 132 (LimitReached)
 (defconstant rc-message-too-large #x20801)     ; 260
 
 ;;; ---- the process's limits ------------------------------------------------------------------
+
+(defconstant +thread-limit+ 96)                ; Switch 1 application thread limit ([SCARLETNX] kernel_int.h, THREAD_MAX)
 
 (defconstant +pseudo-thread+ #xFFFF8000)       ; the calling thread
 (defconstant +tls-size+ #x200)                 ; a thread's TLS block (Switchbrew "Thread Local Storage")
@@ -196,6 +199,14 @@
 (defun free-slot ()
   (dotimes (i thread-max thread-max)
     (when (= (aref *thr-state* i) thread-free) (return i))))
+
+(defun thread-live-count ()
+  "number of live threads (created, ready, or waiting; neither free nor zombie)"
+  (let ((n 0))
+    (declare (type (unsigned-byte 32) n))
+    (dotimes (i thread-max n)
+      (unless (or (= (aref *thr-state* i) thread-free) (= (aref *thr-state* i) thread-zombie))
+        (setq n (+ n 1))))))
 
 (defun thread-new (entry arg stack prio core)
   "a thread, not started, with a handle -> its slot, or THREAD-MAX when no
@@ -500,15 +511,19 @@
 
 ;;; ---- the thread SVCs -------------------------------------------------------------------------
 
-;; svcCreateThread: a core of the process's (-2 its default), a priority it may use, then the thread
+;; svcCreateThread: a core of the process's (-2 its default), a priority it may use, then the thread.
+;; On Switch 1 (+acid-magic+ = #x200), live threads past +thread-limit+ (96) answer LimitReached
+;; ([SCARLETNX] thread.c / svc.c); a full slot table answers OutOfResource, and a full handle table OutOfHandles.
 (defsvc create-thread
   (let ((core (if (= core-id -2) *npdm-core* core-id)))
     (declare (type (signed-byte 32) core))
     (cond ((or (< core 0) (>= core +cores+) (not (logbitp core *npdm-core-mask*))) rc-invalid-core-id)
           ((not (prio-ok priority)) rc-invalid-priority)
+          ((and (= +acid-magic+ #x200) (>= (thread-live-count) +thread-limit+)) rc-thread-limit-reached)
+          ((= (free-slot) thread-max) rc-out-of-resource)
           (t (let ((slot (thread-new func arg stack-bottom priority core)))
                (if (= slot thread-max)
-                   rc-out-of-resource
+                   rc-out-of-handles
                    (progn (setq out-handle (aref *k-handle* slot)) rc-ok)))))))
 
 ;; svcStartThread: a thread that was created and not started

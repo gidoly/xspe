@@ -63,8 +63,11 @@
                (cond ((= v 0) (when (word-cas a 0 tag) (setq done 1)))
                      ((= (logand v (lognot +handle-wait+)) tag) (setq done 1)) ; held: the SDK's Enter takes it as taken
                      ((or (/= (logand v +handle-wait+) 0) (word-cas a v (logior v +handle-wait+)))
-                      (if (= resume 1) (hook-block-resume cpu wait-lock a 0) (hook-block cpu wait-lock a 0))
-                      (setf (aref *thr-warg1* *thr-current*) tag)
+                      (let ((owner (thread-object (logand v (lognot +handle-wait+)))))
+                        (declare (type (unsigned-byte 32) owner))
+                        (if (= resume 1) (hook-block-resume cpu wait-lock a 0) (hook-block cpu wait-lock a 0))
+                        (setf (aref *thr-warg1* *thr-current*) tag)
+                        (when (< owner thread-max) (mutex-wait *thr-current* owner)))
                       (setq done 2)))))
     (= done 1)))
 
@@ -82,8 +85,9 @@
   (declare (type a64 cpu) (type (unsigned-byte 64) cv lock usec) (type (unsigned-byte 32) resume))
   (let ((key (logand cv (lognot 3))) (me *thr-current*) (tag (hook-tag)))
     (declare (type (unsigned-byte 64) key) (type (unsigned-byte 32) me tag))
+    ;; mark the CV key before handing the mutex on so a thread waking on the mutex cannot miss the waiter
+    (when (vm-mapped key 4) (ww32 key 1))
     (mutex-hand-on lock)
-    (ww32 key 1)
     (if (= resume 1) (hook-block-resume cpu wait-cv key usec) (hook-block cpu wait-cv key usec))
     (setf (aref *thr-warg0* me) lock (aref *thr-warg1* me) tag)
     nil))

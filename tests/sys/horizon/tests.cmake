@@ -395,6 +395,8 @@ xspe_eval_test(horizon_nn_audio_fmt ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${h
     ${XSPE_LISP} ${hz_t}/nnaudiofmt.lisp)
 xspe_eval_test(horizon_bringup ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${XSPE_LISP} ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/bringup.lisp)
+xspe_eval_test(horizon_bringup_w2 ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${XSPE_LISP} ${hz_t}/bringup_w2.lisp)
 set(XSPE_LISP ${XSPE_LISP_SAVED})
 # nvdrv (src/sys/horizon/service/nvdrv.lisp, nvmem.lisp) through sm, with the cases and values of ScarletNX's
 # nvdrv_service.c, and a pushbuffer that a GPU channel of src/isa/sm53 runs

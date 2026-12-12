@@ -295,12 +295,14 @@
       (when (/= samples-out 0) (ww32 samples-out n))
       0)))
 
+;; rounded up to a 4 KiB page as every Horizon SDK does ([SCARLETNX] nn/codec.c, WORK_PAGE)
 (defhook codec-manager-work-size "_ZN2nn5codec43GetHardwareOpusDecoderManagerWorkBufferSizeEiiNS_8TimeSpanEii"
   :family codec :ret :u64 :args ((rate :i32) (channels :i32) (frame :i64) (decoders :i32) (buffers :i32))
-  (let ((nd (if (> decoders 0) decoders 1))
-        (nb (if (> buffers 0) buffers 1)))
-    (declare (type (unsigned-byte 64) nd nb))
-    (+ #x10000 (* nd #x1000) (* nb #x100))))
+  (let* ((nd (if (> decoders 0) decoders 1))
+         (nb (if (> buffers 0) buffers 1))
+         (raw (+ #x10000 (* nd #x1000) (* nb #x100))))
+    (declare (type (unsigned-byte 64) nd nb raw))
+    (logand (+ raw #xFFF) (lognot #xFFF))))
 
 (defhook codec-manager-init "_ZN2nn5codec36InitializeHardwareOpusDecoderManagerEPNS0_30HardwareOpusDecoderManagerTypeEPNS_2os15SystemEventTypeEiiNS_8TimeSpanEiiPvm"
   :family codec :ret :u32

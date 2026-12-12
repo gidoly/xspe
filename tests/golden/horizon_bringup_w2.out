@@ -1,0 +1,30 @@
+GetInfo(22) equals baseline used minus sysres: ok
+GetInfo(6) never reports total < used: ok
+GetInfo(21) uses floored total minus sysres: ok
+GetInfo(22) equals used minus sysres: ok
+ResourceLimit(Memory) matches floored total: ok
+95 extra threads succeed up to 96 live: ok
+97th svcCreateThread returns LimitReached: ok
+svcCreateThread succeeds after a thread exits: ok
+svcCreateThread returns OutOfHandles when handle table is full: ok
+thread 1 acquires uncontended lock: ok
+lock word holds thread 1 handle: ok
+thread 2 blocks on contended lock: ok
+thread 2 is waiting on wait-lock: ok
+thread 1 priority boosted to 20: ok
+cv key marked 1: ok
+lock handed to thread 2: ok
+thread 2 woken ready: ok
+thread 1 base priority restored to 44: ok
+thread 1 waiting on CV: ok
+thread 2 acquires mutex while thread 1 waits: ok
+mutex held by thread 2: ok
+thread 1 blocked reacquiring contended mutex: ok
+contended timeout flag recorded: ok
+thread 1 woken with mutex: ok
+contended pthread_cond_timedwait returns ETIMEDOUT: ok
+contended timeout flag cleared: ok
+work buffer size (1 dec, 1 buf) rounded up to 0x12000: ok
+work buffer size (2 dec, 16 buf) exact 0x13000: ok
+work buffer size (1 dec, 17 buf) rounded up to 0x13000: ok
+[exit 0]

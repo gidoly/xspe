@@ -89,7 +89,7 @@
       (pcm (+ +scratch+ #x2000))
       (silence '(0 0 0 3 0 0 0 0 #xF8 #xFF #xFF)))
   (check-eq "nn::codec work buffer size"
-            (hk/codec-manager-work-size *cpu* 48000 2 20000000 4 8) #x14800)
+            (hk/codec-manager-work-size *cpu* 48000 2 20000000 4 8) #x15000)
   (check-eq "nn::codec free buffers" (hk/codec-manager-free-buffers *cpu* mgr) 256)
   (check-eq "nn::codec manager init without AttachEvent"
             (hk/codec-manager-init *cpu* mgr evt 48000 2 20000000 4 8 0) #x1EE6F)
