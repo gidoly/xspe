@@ -269,21 +269,24 @@
 ;; cut at the word's end; cc the logic flags. The forms: R base Rc, packed
 ;; Rb; RC base the constant, packed Rc; CR base Rc, packed the constant; I
 ;; base Rc, packed the immediate
-(defmacro bfi-body (base-form packed-form)
+(defmacro bfi-body (base-form packed-form &optional static-packed)
   `(let* ((base ,base-form)
           (packed ,packed-form)
           (raw-offset (bit-field packed 0 8))
           ;; Keep offset in [0, 31] in DPB so target bitfield inserts satisfy offset + count <= 32.
-          (offset (logand raw-offset 31))
-          (width (if (< raw-offset 32) (umin (bit-field packed 8 8) (- 32 offset)) 0))
-          (v (if (and (< raw-offset 32) (/= width 0)) (wrap 32 (dpb (reg gpr ra) (byte width offset) base)) base)))
+          ;; For immediate packed operands, guarding on (< raw-offset 32) lets static-split fold offset directly.
+          (offset ,(if static-packed '(if (< raw-offset 32) raw-offset 0) '(logand raw-offset 31)))
+          (width (umin (bit-field packed 8 8) (- 32 offset)))
+          (v (if (< raw-offset 32)
+                 (if (= width 0) base (wrap 32 (dpb (reg gpr ra) (byte width offset) base)))
+                 base)))
      (when (= cc 1) (cc-logic v 0))
      (set-reg gpr rd v)))
 
 (defsm53 bfi-r (:doc "BFI_R") (bfi-body (reg gpr rc) (b-reg)))
 (defsm53 bfi-rc (:doc "BFI_RC") (bfi-body (b-cbuf) (reg gpr rc)))
 (defsm53 bfi-cr (:doc "BFI_CR") (bfi-body (reg gpr rc) (b-cbuf)))
-(defsm53 bfi-i (:doc "BFI_I") (bfi-body (reg gpr rc) (b-imm)))
+(defsm53 bfi-i (:doc "BFI_I") (bfi-body (reg gpr rc) (b-imm) t))
 
 ;;; ---- ISCADD, ISCADD32I ([sm53_int.sail] execute_ISCADD) ----------------------
 ;; (a << shift) + b, IADD's negation (avg) and flags (cc), no .X; ISCADD32I

@@ -22,14 +22,15 @@
   :device-modes (:nan-preserve :denorm-preserve :denorm-flush)
   :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
   :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
-  :names (isa.sm53::exit isa.sm53::fadd-r))
+  :names (isa.sm53::exit isa.sm53::fadd-r isa.sm53::i2f-r isa.sm53::bfi-i))
 
 (define-spv-translator spvxlm-exact :isa isa.sm53::sm53
   :hosts (:spv-float-flush :spv-float)
   :device-modes (:nan-preserve)
   :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
+  :io (:handles isa.sm53::th)
   :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
-  :names (isa.sm53::exit isa.sm53::fadd-r))
+  :names (isa.sm53::exit isa.sm53::fadd-r isa.sm53::txq))
 
 (defun spvxlm-ext-name (words at len)
   "decode the null-terminated OpExtension string starting at AT+1"
@@ -105,6 +106,26 @@
                                           (spvxlm-exact-modes-missing x) (spvxlm-exact-floats x) (spvxlm-exact-words x))))))))
     (funcall (second spec) prog-ftz "ftz")
     (funcall (second spec) prog-preserve "preserve")))
+
+;; Sub-32-bit signed I2F (S8/S16 -> F32), immediate BFI_I with offset+width < 32, and :spv-scalar texture tiles.
+(let ((prog-i2f-s8 (isa.sm53::sm53-program '((isa.sm53::i2f-r :rd 0 :rb 3 :signed 1 :src-fmt 0 :dst-fmt 2 :rnd 0)
+                                              (isa.sm53::exit))))
+      (prog-i2f-s16 (isa.sm53::sm53-program '((isa.sm53::i2f-r :rd 0 :rb 3 :signed 1 :src-fmt 1 :dst-fmt 2 :rnd 0)
+                                               (isa.sm53::exit))))
+      (prog-bfi-i (isa.sm53::sm53-program '((isa.sm53::bfi-i :rd 0 :ra 7 :rc 6 :imm #x0808 :imm-sign 0 :cc 0)
+                                             (isa.sm53::exit))))
+      (prog-txq (isa.sm53::sm53-program '((isa.sm53::txq :rd 0 :ra 1 :query 1 :mask 1 :offset 0)
+                                           (isa.sm53::exit)))))
+  (dolist (pair (list (cons "i2f-s8" prog-i2f-s8) (cons "i2f-s16" prog-i2f-s16) (cons "bfi-i" prog-bfi-i)))
+    (let ((x (make-spvxlm-all-xl)))
+      (loop for w across (cdr pair) for i from 0 do (setf (aref (spvxlm-all-code x) i) w))
+      (let ((n (spvxlm-all-translate x (length (cdr pair)) 0 0)))
+        (format t "all ~A: ok ~D why ~D~%" (car pair) (if (> n 0) 1 0) (spvxlm-all-why x)))))
+  (let ((x (make-spvxlm-exact-xl)))
+    (setf (spvxlm-exact-unit-count x) 4)
+    (loop for w across prog-txq for i from 0 do (setf (aref (spvxlm-exact-code x) i) w))
+    (let ((n (spvxlm-exact-translate x (length prog-txq) 0 0)))
+      (format t "exact txq: ok ~D why ~D~%" (if (> n 0) 1 0) (spvxlm-exact-why x)))))
 
 ;; Mutable guest word arrays (*sm53-cb*): not a constant table, 32-bit elements under ctil,
 ;; and narrower (31-bit, fabs) wraps preserved while 32-bit wraps prove redundant.

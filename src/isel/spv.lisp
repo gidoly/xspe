@@ -392,7 +392,18 @@
                              (spv-tile "OpLogicalNot" :bool '(:bool) :ops nil :lanes 1)
                              (spv-tile "OpLogicalAnd" :bool '(:bool :bool) :ops nil :lanes 1)
                              (spv-tile "OpLogicalOr" :bool '(:bool :bool) :ops nil :lanes 1)
-                             (spv-tile "OpLogicalNotEqual" :bool '(:bool :bool) :ops nil :lanes 1))
+                             (spv-tile "OpLogicalNotEqual" :bool '(:bool :bool) :ops nil :lanes 1)
+                             ;; Non-zero count specialization of OpBitFieldSExtract so constant-width
+                             ;; sign extensions (e.g. I2F S8/S16) match without an explicit (= count 0) guard.
+                             (list :op "OpBitFieldSExtract" :rkind :u32 :lanes 1
+                                   :params '(isa.spirv::base isa.spirv::offset isa.spirv::count)
+                                   :okinds '(:u32 :u32 :u32)
+                                   :body '(if (or (= isa.spirv::count 0)
+                                                  (> (+ isa.spirv::offset isa.spirv::count) 32))
+                                              (undefined 32)
+                                              (wrap 32 (sext isa.spirv::count
+                                                             (bit-field isa.spirv::base isa.spirv::offset
+                                                                        isa.spirv::count))))))
                        (mapcar (lambda (op) (spv-tile op :u32 '(:u32 :u32) :lanes 1))
                                '((glsl "UMin") (glsl "UMax") (glsl "SMin") (glsl "SMax")))
                        (mapcar (lambda (op) (spv-tile op :u32 '(:u32) :lanes 1))
@@ -725,30 +736,43 @@
                          out)))))
         out)))
 
+  (defun spv-i2f-alternatives (expr kind)
+    "Widen sub-32-bit signed integers in int-to-f to 32-bit sext so OpConvertSToF matches."
+    (declare (ignore kind))
+    (when (and (consp expr) (eq (car expr) 'int-to-f) (= (length expr) 4)
+               (member (second expr) '(:f32 :f64))
+               (consp (fourth expr)) (eq (car (fourth expr)) 'sext)
+               (integerp (second (fourth expr))) (< (second (fourth expr)) 32))
+      (list `(int-to-f ,(second expr) ,(third expr) (sext 32 (wrap 32 ,(fourth expr)))))))
+
   (defun spv-scalar-exact-alternatives (expr kind)
-    (append (spv-f64-alternatives expr kind) (gpu-scalar-alternatives expr kind)))
+    (append (spv-i2f-alternatives expr kind) (spv-f64-alternatives expr kind) (gpu-scalar-alternatives expr kind)))
 
   (defun spv-scalar-any-nan-alternatives (expr kind)
     "GPU-SCALAR-ALTERNATIVES and the :any-nan policy's FLOAT-RELAXATIONS, an
      FFMA as the rounded product, then the rounded sum (no OpFmaKHR)"
     (let ((*float-relax-ffma* t))
-      (append (spv-f64-alternatives expr kind) (float-relaxations expr) (gpu-scalar-alternatives expr kind))))
+      (append (spv-i2f-alternatives expr kind) (spv-f64-alternatives expr kind) (float-relaxations expr)
+              (gpu-scalar-alternatives expr kind))))
 
   (defun spv-scalar-any-nan-fused-alternatives (expr kind)
     "SPV-SCALAR-ANY-NAN-ALTERNATIVES on a fused host: an FFMA is OpFmaKHR's"
-    (append (spv-f64-alternatives expr kind) (float-relaxations expr) (gpu-scalar-alternatives expr kind)))
+    (append (spv-i2f-alternatives expr kind) (spv-f64-alternatives expr kind) (float-relaxations expr)
+            (gpu-scalar-alternatives expr kind)))
 
   (defun spv-scalar-any-nan-flush-alternatives (expr kind)
     "SPV-SCALAR-ANY-NAN-ALTERNATIVES under :denorm :flush."
     (let ((*float-relax-ffma* t))
-      (append (spv-f64-alternatives expr kind)
+      (append (spv-i2f-alternatives expr kind)
+              (spv-f64-alternatives expr kind)
               (spv-flush-fapprox-alternatives expr)
               (float-relaxations expr)
               (gpu-scalar-alternatives expr kind))))
 
   (defun spv-scalar-any-nan-fused-flush-alternatives (expr kind)
     "SPV-SCALAR-ANY-NAN-FUSED-ALTERNATIVES under :denorm :flush."
-    (append (spv-f64-alternatives expr kind)
+    (append (spv-i2f-alternatives expr kind)
+            (spv-f64-alternatives expr kind)
             (spv-flush-fapprox-alternatives expr)
             (float-relaxations expr)
             (gpu-scalar-alternatives expr kind)))
@@ -822,9 +846,9 @@
   (defvar *spv-scalar-mem-tiles* nil)
 
   (defun spv-scalar-mem-tiles ()
-    "the scalar integer tiles and the window's"
+    "the scalar integer tiles, the window's, and the texture tiles"
     (or *spv-scalar-mem-tiles*
-        (setq *spv-scalar-mem-tiles* (append (spv-scalar-int-tiles) (spv-window-tiles)))))
+        (setq *spv-scalar-mem-tiles* (append (spv-scalar-int-tiles) (spv-window-tiles) (spv-image-tiles)))))
 
   (define-isel-host :spv-scalar
     :tiles spv-scalar-mem-tiles :leaf-p gpu-scalar-leaf-p :cost spv-scalar-tile-cost

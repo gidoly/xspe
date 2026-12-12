@@ -6,5 +6,9 @@ all ftz: ok 1 modes-missing 0 floats 1 caps (NAN DENORM-FLUSH) modes (NAN DENORM
 all preserve: ok 1 modes-missing 0 floats 1 caps (NAN DENORM-PRESERVE) modes (NAN DENORM-PRESERVE) ext 1
 exact ftz: ok 0 why 9
 exact preserve: ok 0 why 9
+all i2f-s8: ok 1 why 0
+all i2f-s16: ok 1 why 0
+all bfi-i: ok 1 why 0
+exact txq: ok 1 why 0
 cb array: width 32, const nil, wrap31 kept t, wrap31=word refuted, wrap32=word proved
 [exit 0]
