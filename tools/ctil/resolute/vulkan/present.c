@@ -148,6 +148,7 @@ struct target {
 
 #define RASTER_PIPES 16 /* the rasterizers' compute pipelines kept (raster.lisp makes 4, gsvk.lisp 9) */
 #define FRAMES_IN_FLIGHT 2 /* double-buffered command buffers, fences, pools, and retire lists */
+#define QUERY_POOL_CAP 256 /* occlusion queries per frame-in-flight slot */
 
 /* The queue has two users in a window, the frame's thread and the display's (show_thread), and Vulkan wants
    its submits, presents and waits one at a time: each takes this lock for the call alone. */
@@ -298,6 +299,16 @@ static struct {
 	VkPipelineLayout comp_layout;
 	VkDescriptorPool comp_pool[FRAMES_IN_FLIGHT];
 	uint32_t comp_sets[FRAMES_IN_FLIGHT];
+	/* occlusion queries (ZPASS_PIXEL_CNT / SAMPLES_PASSED) */
+	int occ_precise;
+	VkQueryPool qpool[FRAMES_IN_FLIGHT];
+	uint32_t q_used[FRAMES_IN_FLIGHT];
+	uint32_t q_base[FRAMES_IN_FLIGHT];
+	uint32_t q_dirty[FRAMES_IN_FLIGHT];
+	uint64_t q_slot_gen[FRAMES_IN_FLIGHT];
+	uint64_t q_gen;
+	uint64_t q_accum;
+	uint32_t q_active;
 } P;
 
 static void fail(const char *what, VkResult r)
@@ -656,10 +667,26 @@ static void hash_push(uint64_t h)
 	P.hash_n++;
 }
 
-/* slot S's fence was waited for: what its frame freed, and the hash of the picture it copied */
+/* slot S's fence was waited for: what its frame freed, occlusion query results, and the hash of the picture it copied */
 static void slot_done(uint32_t s)
 {
 	drain_retire(s);
+	if (P.qpool[s] && P.q_used[s] > 0) {
+		if (P.q_slot_gen[s] == P.q_gen && P.q_base[s] < P.q_used[s]) {
+			uint32_t n = P.q_used[s] - P.q_base[s];
+			uint64_t vals[QUERY_POOL_CAP];
+			if (vkGetQueryPoolResults(P.dev, P.qpool[s], P.q_base[s], n,
+						  (size_t)n * sizeof(uint64_t), vals, sizeof(uint64_t),
+						  VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS) {
+				uint32_t k;
+				for (k = 0; k < n; k++)
+					P.q_accum += vals[k];
+			}
+		}
+		P.q_used[s] = 0;
+		P.q_base[s] = 0;
+		P.q_dirty[s] = 1;
+	}
 	if (P.hash_px[s]) {
 		hash_push(hash_rgb(P.wb_ptr + HASH_AREA(s), P.hash_px[s]));
 		P.hash_px[s] = 0;
@@ -1140,6 +1167,9 @@ static int make_device(void)
 	/* the GS's rasterizer (raster.lisp's 32-bit memory) needs it; asked of this device, not the build's */
 	vkGetPhysicalDeviceFeatures(P.pd, &has);
 	f2.features.independentBlend = has.independentBlend;
+	f2.features.largePoints = has.largePoints;
+	f2.features.occlusionQueryPrecise = has.occlusionQueryPrecise;
+	P.occ_precise = has.occlusionQueryPrecise == VK_TRUE;
 	f2.features.shaderInt64 = has.shaderInt64;
 	P.int64 = has.shaderInt64 == VK_TRUE;
 	f2.features.shaderFloat64 = has.shaderFloat64;
@@ -1644,8 +1674,16 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	fi.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
 	{
 		uint32_t s;
-		for (s = 0; s < FRAMES_IN_FLIGHT; s++)
+		VkQueryPoolCreateInfo qi;
+		memset(&qi, 0, sizeof qi);
+		qi.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+		qi.queryType = VK_QUERY_TYPE_OCCLUSION;
+		qi.queryCount = QUERY_POOL_CAP;
+		for (s = 0; s < FRAMES_IN_FLIGHT; s++) {
 			vkCreateFence(P.dev, &fi, NULL, &P.fence[s]);
+			if (vkCreateQueryPool(P.dev, &qi, NULL, &P.qpool[s]) == VK_SUCCESS)
+				P.q_dirty[s] = 1;
+		}
 	}
 	if (make_upload())
 		return -1;
@@ -1755,9 +1793,12 @@ void CTIL_N(host_vkp_close)(void)
 			vkDestroyDescriptorPool(P.dev, P.tex_pool[i], NULL);
 	if (P.tex_layout)
 		vkDestroyDescriptorSetLayout(P.dev, P.tex_layout, NULL);
-	for (i = 0; i < FRAMES_IN_FLIGHT; i++)
+	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
+		if (P.qpool[i])
+			vkDestroyQueryPool(P.dev, P.qpool[i], NULL);
 		if (P.fence[i])
 			vkDestroyFence(P.dev, P.fence[i], NULL);
+	}
 	vkDestroyCommandPool(P.dev, P.pool, NULL);
 #ifdef PRESENT_WINDOW
 	if (P.window) {
@@ -2177,6 +2218,17 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 	bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 	bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 	vkBeginCommandBuffer(P.cb[s], &bi);
+	if (P.qpool[s]) {
+		if (P.q_used[s] > 0) {
+			P.q_used[s] = 0;
+			P.q_base[s] = 0;
+			P.q_dirty[s] = 1;
+		}
+		if (P.q_dirty[s]) {
+			vkCmdResetQueryPool(P.cb[s], P.qpool[s], 0, QUERY_POOL_CAP);
+			P.q_dirty[s] = 0;
+		}
+	}
 	memset(&mb, 0, sizeof mb);
 	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
 	mb.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_HOST_WRITE_BIT;
@@ -4133,4 +4185,52 @@ void CTIL_N(host_vkp_flush)(void)
 	P.submitted[s] = (queue_submit(&si, P.fence[s]) == VK_SUCCESS);
 	if (P.in_flight > 1u)
 		P.slot ^= 1u;
+}
+
+uint32_t CTIL_N(host_vkp_query_begin)(void)
+{
+	uint32_t s = P.slot;
+	if (!P.open || !P.recording || !P.qpool[s] || P.q_active || P.q_used[s] >= QUERY_POOL_CAP)
+		return 0;
+	if (P.q_used[s] == 0) {
+		P.q_slot_gen[s] = P.q_gen;
+		P.q_base[s] = 0;
+	}
+	vkCmdBeginQuery(P.cb[s], P.qpool[s], P.q_used[s],
+			P.occ_precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
+	P.q_active = 1;
+	return 1;
+}
+
+void CTIL_N(host_vkp_query_end)(void)
+{
+	uint32_t s = P.slot;
+	if (!P.q_active)
+		return;
+	vkCmdEndQuery(P.cb[s], P.qpool[s], P.q_used[s]);
+	P.q_used[s]++;
+	P.q_active = 0;
+}
+
+uint32_t CTIL_N(host_vkp_query_room)(void)
+{
+	uint32_t s = P.slot;
+	if (!P.open || !P.qpool[s] || P.q_used[s] >= QUERY_POOL_CAP)
+		return 0;
+	return QUERY_POOL_CAP - P.q_used[s];
+}
+
+void CTIL_N(host_vkp_query_clear)(void)
+{
+	P.q_accum = 0;
+	P.q_gen++;
+	if (P.recording) {
+		P.q_slot_gen[P.slot] = P.q_gen;
+		P.q_base[P.slot] = P.q_used[P.slot];
+	}
+}
+
+uint64_t CTIL_N(host_vkp_query_read)(void)
+{
+	return P.q_accum;
 }

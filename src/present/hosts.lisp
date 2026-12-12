@@ -338,6 +338,21 @@
   (present-ref-trace "flush")
   nil)
 
+;; occlusion queries (SAMPLES_PASSED): begin/end inside a rendering, remaining slots, clear, read accumulated sum
+(defhost host-vkp-query-begin () u32
+  (present-ref-trace "query-begin")
+  0)
+(defhost host-vkp-query-end () nil
+  (present-ref-trace "query-end")
+  nil)
+(defhost host-vkp-query-room () u32
+  0)
+(defhost host-vkp-query-clear () nil
+  (present-ref-trace "query-clear")
+  nil)
+(defhost host-vkp-query-read () u64
+  0)
+
 ;;; ---- the rasterizers' memory (raster.lisp) ------------------------------------------------------
 ;;; An R16_UINT or R32_UINT image a GPU's own memory is kept in, written by
 ;;; compute shaders whose parameters are blocks of the upload buffer (bulk

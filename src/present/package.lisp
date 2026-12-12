@@ -29,7 +29,7 @@
     #:pr-target-address #:pr-target-count #:pr-target-format #:pr-target-width #:pr-target-height
     #:pr-target-image #:pr-frames #:pr-uploads #:pr-draws #:pr-clears #:pr-skipped #:pr-skip-why
     #:pr-pass-serial #:pr-pass-hits #:pr-kept-valid #:pr-kept-key #:pr-kept-pipeline
-    #:pr-cont-taken #:pr-cont-why #:pr-ib-binds #:pr-ib-kept #:pr-ib-why
+    #:pr-cont-taken #:pr-cont-why #:pr-ib-binds #:pr-ib-kept #:pr-ib-why #:pr-zpass-count
     ;; pictures a machine makes itself (picture.lisp)
     #:present-surface-depth-p
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
@@ -68,7 +68,9 @@
     #:host-vkp-put-guest #:host-vkp-put-guest-strided #:host-vkp-put-constants #:host-vkp-put-indices
     #:host-vkp-read-image #:host-vkp-read-image-aspect #:host-vkp-read-image-rect #:host-vkp-wait #:host-vkp-get-guest #:host-vkp-get #:host-vkp-hash-rgb
     #:host-vkp-hash-later #:host-vkp-hashes #:host-vkp-hash-take #:host-vkp-bind-programs #:host-vkp-bind-gcn
-    #:host-vkp-shade-debug #:host-vkp-flush #:host-vkp-raster-open #:host-vkp-raster-pipeline
+    #:host-vkp-shade-debug #:host-vkp-flush
+    #:host-vkp-query-begin #:host-vkp-query-end #:host-vkp-query-room #:host-vkp-query-clear #:host-vkp-query-read
+    #:host-vkp-raster-open #:host-vkp-raster-pipeline
     #:host-vkp-raster-dispatch #:host-vkp-raster-upload #:host-vkp-raster-read #:host-vkp-raster-output
     #:host-vkp-shader-int64 #:host-vkp-shader-float64 #:host-vkp-raster-data-range
     #:host-vkp-compute-pipeline #:host-vkp-compute-dispatch #:host-vkp-upload-to-guest

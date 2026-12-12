@@ -57,7 +57,9 @@
   (ib-cb 0 :type u64) (ib-buf 0 :type u64) (ib-off 0 :type u64) (ib-type 0 :type u8)
   (ib-binds 0 :type u64) (ib-kept 0 :type u64)
   (ib-why (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (5))))
+   :type (simple-array (unsigned-byte 64) (5)))
+  ;; occlusion query active for the next draw (SAMPLES_PASSED / ZPASS_PIXEL_CNT)
+  (zpass-count 0 :type u1))
 
 (declaim (type present *present*) (type vk-arena *present-arena*) (type gfx *present-gfx*))
 (defvar *present* (make-present))

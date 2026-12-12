@@ -41,6 +41,7 @@
     #:*mx-skipped* #:*mx-words* #:*mx-njobs*
     #:mx-parked #:mx-sub-class #:mx-puller #:mx-read8 #:mx-write8 #:mx-read32 #:mx-write32
     #:mx-wrote #:mx-before-read #:mx-flush-targets
+    #:mx-query-zpass-p #:mx-query-zpass #:mx-query-zpass-clear
     ;; the engines' register files and their state (regs.lisp)
     #:+m3d-regs+ #:+m3d-shadow-regs+ #:+compute-regs+ #:+i2m-regs+ #:+twod-regs+ #:+dma-regs+ #:+mme-code-words+
     #:+mme-starts+ #:+mme-params+ #:mx-r3d #:mx-rcomp #:mx-ri2m #:mx-r2d #:mx-rdma #:mx-r3d-shadow #:mx-mme-code

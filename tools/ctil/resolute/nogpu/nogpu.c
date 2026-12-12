@@ -620,6 +620,29 @@ void CTIL_N(host_vkp_flush)(void)
 {
 }
 
+uint32_t CTIL_N(host_vkp_query_begin)(void)
+{
+	return 0;
+}
+
+void CTIL_N(host_vkp_query_end)(void)
+{
+}
+
+uint32_t CTIL_N(host_vkp_query_room)(void)
+{
+	return 0;
+}
+
+void CTIL_N(host_vkp_query_clear)(void)
+{
+}
+
+uint64_t CTIL_N(host_vkp_query_read)(void)
+{
+	return 0;
+}
+
 int32_t CTIL_N(host_vkp_raster_open)(uint32_t width, uint32_t height, uint32_t bits)
 {
 	(void)width;

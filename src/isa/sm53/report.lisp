@@ -45,6 +45,20 @@
 (defparameter *mx-reports* 0)              ; report semaphore operations done
 (defparameter *mx-reports-uncounted* 0)    ; reports of a counter the kit does not count: nothing written
 
+(declaim (notinline mx-query-zpass-p mx-query-zpass mx-query-zpass-clear))
+
+(defun mx-query-zpass-p ()
+  "1 when a GPU presenter backs ZPASS_PIXEL_CNT occlusion queries; redefined by src/sys/nx/gpuvk.lisp"
+  0)
+
+(defun mx-query-zpass ()
+  "read the accumulated ZPASS_PIXEL_CNT sample count; redefined by src/sys/nx/gpuvk.lisp"
+  0)
+
+(defun mx-query-zpass-clear ()
+  "clear the ZPASS_PIXEL_CNT sample count; redefined by src/sys/nx/gpuvk.lisp"
+  nil)
+
 (defun mx-report-reset ()
   "the counts as at power on"
   (setq *mx-reports* 0 *mx-reports-uncounted* 0)
@@ -108,15 +122,23 @@
        (mx-park ch +park-semaphore+ a payload
                 (if (mx-is :3d set-report-semaphore-d comparison ge v) 1 0) *mx-now*))
       ((report-only)
-       (if (mx-is :3d set-report-semaphore-d report none v)
-           (progn
-             (setq *mx-reports* (+ *mx-reports* 1))
-             (mx-report-write a (if reduce (mx-report-reduce a payload v) payload) one))
-           (progn
-             (setq *mx-reports-uncounted* (+ *mx-reports-uncounted* 1))
-             (when (mx-say-once 26)
-               (say 0 "maxwell: report " (udec (mxf :3d set-report-semaphore-d report v))
-                    " is a counter the kit does not count: nothing is written")))))
+       (cond ((mx-is :3d set-report-semaphore-d report none v)
+              (setq *mx-reports* (+ *mx-reports* 1))
+              (mx-report-write a (if reduce (mx-report-reduce a payload v) payload) one))
+             ((and (= (mx-query-zpass-p) 1)
+                   (or (mx-is :3d set-report-semaphore-d report zpass-pixel-cnt v)
+                       (mx-is :3d set-report-semaphore-d report zpass-pixel-cnt64 v)))
+              (let* ((cnt (mx-query-zpass))
+                     (rlo (ldb (byte 32 0) cnt))
+                     (rhi (ldb (byte 32 32) cnt)))
+                (declare (type (unsigned-byte 64) cnt) (type (unsigned-byte 32) rlo rhi))
+                (setq *mx-reports* (+ *mx-reports* 1))
+                (mx-sem-write a (if reduce (mx-report-reduce a rlo v) rlo) rhi one)))
+             (t
+              (setq *mx-reports-uncounted* (+ *mx-reports-uncounted* 1))
+              (when (mx-say-once 26)
+                (say 0 "maxwell: report " (udec (mxf :3d set-report-semaphore-d report v))
+                     " is a counter the kit does not count: nothing is written")))))
       ((trap)
        (setq *mx-skipped* (+ *mx-skipped* 1))
        (when (mx-say-once 27)
@@ -126,6 +148,11 @@
 (defmethod-mx :3d set-report-semaphore-d (ch v i last)
   (mx-report-semaphore ch (reg-3d ch set-report-semaphore-a) (reg-3d ch set-report-semaphore-b)
                        (reg-3d ch set-report-semaphore-c) v))
+
+(defmethod-mx :3d clear-report-value (ch v i last)
+  (when (mx-is :3d clear-report-value type zpass-pixel-cnt v)
+    (mx-query-zpass-clear))
+  nil)
 
 (defun mx-sem-exec (ch hi lo p-lo p-hi op sz red red-op red-signed p64 rep-none rep-code v)
   "GA10F REPORT_SEMAPHORE_EXECUTE on channel CH: OP (0 release, 1 acquire, 2 report-only, 3 trap),
@@ -143,15 +170,21 @@
          (when (and (= *mx-in-macro* 1) (mx-say-once 25))
            (say 0 "maxwell: a report semaphore acquire in a macro waits from the end of the macro"))
          (mx-park ch +park-semaphore+ a p-lo 0 *mx-now*))
-      (2 (if rep-none
-             (progn
-               (setq *mx-reports* (+ *mx-reports* 1))
-               (mx-sem-write a wlo hi-w sz))
-             (progn
-               (setq *mx-reports-uncounted* (+ *mx-reports-uncounted* 1))
-               (when (mx-say-once 26)
-                 (say 0 "maxwell: report " (udec rep-code)
-                      " is a counter the kit does not count: nothing is written")))))
+      (2 (cond (rep-none
+                (setq *mx-reports* (+ *mx-reports* 1))
+                (mx-sem-write a wlo hi-w sz))
+               ((and (= (mx-query-zpass-p) 1) (or (= rep-code 2) (= rep-code #x15)))
+                (let* ((cnt (mx-query-zpass))
+                       (rlo (ldb (byte 32 0) cnt))
+                       (rhi (ldb (byte 32 32) cnt)))
+                  (declare (type (unsigned-byte 64) cnt) (type (unsigned-byte 32) rlo rhi))
+                  (setq *mx-reports* (+ *mx-reports* 1))
+                  (mx-sem-write a (if (/= red 0) (mx-sem-reduce a rlo red-op red-signed) rlo) rhi sz)))
+               (t
+                (setq *mx-reports-uncounted* (+ *mx-reports-uncounted* 1))
+                (when (mx-say-once 26)
+                  (say 0 "maxwell: report " (udec rep-code)
+                       " is a counter the kit does not count: nothing is written")))))
       (3 (setq *mx-skipped* (+ *mx-skipped* 1))
          (when (mx-say-once 27)
            (say 0 "maxwell: report semaphore trap 0x" (hex v 8) " is not done: nothing is written")))))
