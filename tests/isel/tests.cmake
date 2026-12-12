@@ -964,3 +964,7 @@ set_tests_properties(isel_vux86 PROPERTIES TIMEOUT 3600
     PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_vux86 OPTS --workers ${XSPE_CTIL_WORKERS})
 set_property(TEST isel_vux86 APPEND PROPERTY LABELS slow)
+# Backend-neutral Maxwell 3D -> core:gfx state sync, operations, and interface helpers (src/isel/mxgfx.lisp)
+xspe_eval_test(isel_mxgfx ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_SM53_GM20B}
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${PROJECT_SOURCE_DIR}/src/isel/mxgfx.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/mxgfx.lisp)
