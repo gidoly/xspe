@@ -47,7 +47,8 @@
 ;;;; semantics body against the composition of the host tiles' bodies (each
 ;;;; also found by symexec); symexec itself is trusted. An operation outside
 ;;;; the vocabulary below makes the question :UNSUPPORTED, never a proof.
-;;;; Floats are not bit-blasted: see docs/meta.md, "Floats".
+;;;; Float arithmetic is uninterpreted except for exact bit operations
+;;;; (signs, NaN tests, FCVT-TO-INT and FROUND-INT): see docs/meta.md, "Floats".
 
 (in-package :isel)
 
@@ -348,6 +349,7 @@
      and its arithmetic operation whose IEEE result is a NaN gives a NaN,
      any payload; with nil a host's NaN result is any value")
   (defvar *prove-float-facts* nil "literals: float results DOUBLE-FACTS shows finite are")
+  (defvar *prove-fround-nans* nil "((fmt rm-code a-bits any) ...): deterministic host NaN outputs for BLAST-FROUND-INT")
   (defvar *prove-run* nil "t while a counterexample is run (RUN-COUNTEREXAMPLE): every input is its value there")
   (defvar *prove-pre* 1
     "AIG assumption active during PROVE-SAME so unreachable static branches
@@ -940,10 +942,12 @@
   ;; says of a NaN in a comparison: two values are unordered when one is a
   ;; NaN (FUNORD), and a value equals itself unless it is one (FEQ of one
   ;; operand twice), on either side: a test of the operand's bits is no
-  ;; operation a host form could do otherwise. An operation is first spelled by
-  ;; the exact cases (fexact.lisp), whose conditions are read off the
-  ;; expression; a proof holds modulo those cases, and *PROVE-EXACT* names the
-  ;; ones it used.
+  ;; operation a host form could do otherwise. FCVT-TO-INT and FROUND-INT on
+  ;; binary32 and binary64 are bit-blasted directly (exact IEEE 754 shift,
+  ;; rounding, and saturation, matching core/float.lisp). Any other operation
+  ;; is first spelled by the exact cases (fexact.lisp), whose conditions are
+  ;; read off the expression; a proof holds modulo those cases, and
+  ;; *PROVE-EXACT* names the ones it used.
 
   (defun float-width (fmt) (case fmt (:f64 64) (:f32 32) (t nil)))
 
@@ -1018,14 +1022,187 @@
           ((and (eq (car x) 'fsub) (= (length x) 5))
            (values `(fadd ,(second x) ,(third x) ,(fourth x) (fneg ,(second x) ,(fifth x))) nil))
           ((fexact-f32-compare x) (values (fexact-f32-compare x) *fexact-f32-compare-case*))
+          ((eq (car x) 'fcvt-to-int)
+           (when (and (= (length x) 6) (not (integerp (fourth x)))
+                      (integerp (fifth x)) (integerp (sixth x)) (<= (fifth x) (sixth x)))
+             (let ((alt (first (fexact-truncate x))))
+               (and alt (values alt "truncation by the magic number")))))
           (t (let ((alt (first (fexact-alternatives x))))
                (and alt (values alt (case (car x)
                                       (fmul "exact product") (fadd "TwoSum step")
                                       (ffma "exact product of a fused multiply-add")
                                       (int-to-f "exact integer conversion")
-                                      (fcvt-to-int (if (eq (third x) :rtz) "truncation by the magic number" *fexact-fcvt-round-case*))
                                       (fdiv "RTZ quotient by the FMA residual")
                                       (t "sign-bit spelling"))))))))
+
+  (defun prove-rounding-mode (rm env)
+    "RM as a rounding mode code 0..4 (:rne :rna :rtz :rup :rdn), or nil"
+    (cond ((integerp rm) (and (<= 0 rm 4) rm))
+          ((keywordp rm) (position rm '(:rne :rna :rtz :rup :rdn)))
+          (t (let ((k (field-const rm env))) (and k (<= 0 k 4) k)))))
+
+  (defun bv-ieee-inc (rm sign lsb rbit sticky)
+    "the literal: 1 if a magnitude cut after LSB, with round bit RBIT and sticky
+     bit STICKY below, rounds up in magnitude in rounding mode RM (0..4:
+     :rne :rna :rtz :rup :rdn), matching core's IEEE-INC"
+    (case rm
+      (0 (aig-and rbit (aig-or sticky lsb)))
+      (1 rbit)
+      (2 0)
+      (3 (aig-and (aig-or rbit sticky) (logxor 1 sign)))
+      (t (aig-and (aig-or rbit sticky) sign))))
+
+  (defun bv-rshift-sticky (m s sbits)
+    "Right-shift the unsigned N-bit literal array M by the low SBITS bits of
+     exact vector S, returning (values q rbit sticky): Q is the N-bit quotient
+     array, RBIT the highest shifted-out bit (weight 1/2), and STICKY the OR of
+     all bits below RBIT."
+    (let* ((n (length m)) (x m) (r 0) (st 0))
+      (dotimes (j sbits (values x r st))
+        (let* ((step (ash 1 j))
+               (sel (bv-bit s j))
+               (old-x x)
+               (new-r (if (<= step n) (svref old-x (1- step)) 0))
+               (dropped (aig-or st r)))
+          (dotimes (i (min (1- step) n))
+            (setq dropped (aig-or dropped (svref old-x i))))
+          (setq x (bv-make n (lambda (i)
+                               (aig-mux sel (if (< (+ i step) n) (svref old-x (+ i step)) 0)
+                                        (svref old-x i))))
+                r (aig-mux sel new-r r)
+                st (aig-mux sel dropped st))))))
+
+  (defun blast-fcvt-to-int (x env w)
+    "Exact IEEE-754 bit-blasting of (fcvt-to-int FMT RM A LO HI) for binary32
+     and binary64, matching core's IEEE-TO-INT: 0 for NaN; LO or HI by sign for
+     infinities and magnitudes >= 2^K (K = max(|LO|,|HI|)'s bit length, < 126);
+     exact rounded magnitude via BV-RSHIFT-STICKY and BV-IEEE-INC otherwise,
+     signed and saturated to [LO, HI]."
+    (unless (= (length x) 6)
+      (unprovable "a malformed fcvt-to-int" x))
+    (let* ((rm (prove-rounding-mode (third x) env))
+           (lo (field-const (fifth x) env))
+           (hi (field-const (sixth x) env)))
+      (unless (and rm lo hi (< (abs lo) (ash 1 126)) (< (abs hi) (ash 1 126)))
+        (unprovable "a conversion with unsupported mode or bounds" x))
+      (multiple-value-bind (wm we bias) (if (= w 64) (values 52 11 1023) (values 23 8 127))
+        (let* ((k (max (integer-length (abs lo)) (integer-length (abs hi))))
+               (a (bv-low (blast (fourth x) env w) w))
+               (sign (bv-bit a (1- w)))
+               (frac (bv-make wm (lambda (i) (bv-bit a i))))
+               (frac-nz 0)
+               (be (bv-make (1+ we) (lambda (i) (if (< i we) (bv-bit a (+ wm i)) 0))))
+               (be-zero (bv-zerop be))
+               (be-max 1))
+          (dotimes (i wm) (setq frac-nz (aig-or frac-nz (svref frac i))))
+          (dotimes (i we) (setq be-max (aig-and be-max (svref be i))))
+          (let* ((is-nan (aig-and be-max frac-nz))
+                 (is-zero (aig-and be-zero (logxor 1 frac-nz)))
+                 (ge-k (logxor 1 (bv-lt be (bv-const (+ bias k)))))
+                 (lt-half (bv-lt be (bv-const (1- bias))))
+                 (tiny-mag (bv-unsigned (vector (aig-and (logxor 1 is-zero) (bv-ieee-inc rm sign 0 0 1)))))
+                 (m (bv-make (1+ wm) (lambda (i) (if (< i wm) (svref frac i) 1))))
+                 (s (bv-sub (bv-const (+ bias wm)) be nil))
+                 (mag-frac
+                   (multiple-value-bind (q rbit sticky) (bv-rshift-sticky m s (integer-length (1+ wm)))
+                     (let* ((inc (bv-ieee-inc rm sign (svref q 0) rbit sticky))
+                            (fw (min k wm))
+                            (qu (bv-make (+ fw 2) (lambda (i) (if (< i fw) (svref q i) 0)))))
+                       (bv-add qu (bv-const 0) inc (+ fw 2)))))
+                 (mag (if (> k wm)
+                          (let* ((sh (bv-sub be (bv-const (+ bias wm)) nil))
+                                 (shbits (integer-length (1- (- k wm))))
+                                 (u (bv-make k (lambda (i) (if (<= i wm) (svref m i) 0)))))
+                            (dotimes (j shbits)
+                              (let* ((step (ash 1 j)) (sel (bv-bit sh j)) (old u))
+                                (setq u (bv-make k (lambda (i)
+                                                     (aig-mux sel (if (< i step) 0 (svref old (- i step)))
+                                                              (svref old i)))))))
+                            (let ((mag-int (bv-unsigned u))
+                                  (ge-wm (logxor 1 (bv-lt be (bv-const (+ bias wm))))))
+                              (bv-mux lt-half tiny-mag (bv-mux ge-wm mag-int mag-frac nil) nil)))
+                          (bv-mux lt-half tiny-mag mag-frac nil)))
+                 (v (bv-mux sign (bv-neg mag nil) mag nil))
+                 (v-lo (bv-const lo))
+                 (v-hi (bv-const hi))
+                 (clamped (bv-mux (bv-lt v v-lo) v-lo (bv-mux (bv-lt v-hi v) v-hi v nil) nil))
+                 (sat (bv-mux sign v-lo v-hi nil))
+                 (non-nan (bv-mux ge-k sat clamped nil)))
+            (bv-trim (bv-mux is-nan (bv-const 0) non-nan nil)))))))
+
+  (defun blast-fround-int (x env w)
+    "Exact IEEE-754 bit-blasting of (fround-int FMT RM A) for binary32 and
+     binary64, matching core's IEEE-ROUND-INT (roundToIntegral). On NaN:
+     guest gives core's default NaN; host gives an arbitrary NaN (IEEE 754 6.2)."
+    (unless (= (length x) 4)
+      (unprovable "a malformed fround-int" x))
+    (let ((rm (prove-rounding-mode (third x) env)))
+      (unless rm (unprovable "a fround-int with unsupported rounding mode" x))
+      (multiple-value-bind (wm we bias dnan)
+          (if (= w 64) (values 52 11 1023 #x7FF8000000000000) (values 23 8 127 #x7FC00000))
+        (let* ((a (bv-low (blast (fourth x) env w) w))
+               (sign (bv-bit a (1- w)))
+               (frac (bv-make wm (lambda (i) (bv-bit a i))))
+               (frac-nz 0)
+               (be (bv-make (1+ we) (lambda (i) (if (< i we) (bv-bit a (+ wm i)) 0))))
+               (be-zero (bv-zerop be))
+               (be-max 1))
+          (dotimes (i wm) (setq frac-nz (aig-or frac-nz (svref frac i))))
+          (dotimes (i we) (setq be-max (aig-and be-max (svref be i))))
+          (let* ((is-nan (aig-and be-max frac-nz))
+                 (is-zero (aig-and be-zero (logxor 1 frac-nz)))
+                 (ge-wm (logxor 1 (bv-lt be (bv-const (+ bias wm)))))
+                 (keep (aig-or is-zero ge-wm))
+                 (lt-one (bv-lt be (bv-const bias)))
+                 (eq-half (bv-eq be (bv-const (1- bias))))
+                 (inc-small (bv-ieee-inc rm sign 0 eq-half (aig-mux eq-half frac-nz 1)))
+                 (res-small (bv-make (1+ w)
+                              (lambda (i)
+                                (cond ((< i wm) 0)
+                                      ((< i (1- w)) (if (logbitp (- i wm) bias) inc-small 0))
+                                      ((= i (1- w)) sign)
+                                      (t 0)))))
+                 (m (bv-make (1+ wm) (lambda (i) (if (< i wm) (svref frac i) 1))))
+                 (s (bv-sub (bv-const (+ bias wm)) be nil))
+                 (sbits (integer-length (1+ wm)))
+                 (inc-mid
+                   (multiple-value-bind (q rbit sticky) (bv-rshift-sticky m s sbits)
+                     (bv-ieee-inc rm sign (svref q 0) rbit sticky)))
+                 (step (let ((v (bv-make (1+ wm) (lambda (i) (if (= i 0) 1 0)))))
+                         (dotimes (j sbits v)
+                           (let* ((k (ash 1 j)) (sel (bv-bit s j)) (old v))
+                             (setq v (bv-make (1+ wm) (lambda (i)
+                                                        (aig-mux sel (if (< i k) 0 (svref old (- i k)))
+                                                                 (svref old i)))))))))
+                 (below (let ((b (make-array (1+ wm) :initial-element 0)))
+                          (loop for i from (1- wm) downto 0
+                                do (setf (svref b i) (aig-or (svref b (1+ i)) (svref step (1+ i)))))
+                          b))
+                 (body-base (bv-make w (lambda (i)
+                                         (cond ((< i wm) (aig-and (svref frac i) (logxor 1 (svref below i))))
+                                               ((< i (1- w)) (svref be (- i wm)))
+                                               (t 0)))))
+                 (body-inc (bv-make w (lambda (i) (if (<= i wm) (aig-and inc-mid (svref step i)) 0))))
+                 (body (bv-add body-base body-inc 0 (1- w)))
+                 (res-mid (bv-make (1+ w)
+                            (lambda (i)
+                              (cond ((< i (1- w)) (svref body i))
+                                    ((= i (1- w)) sign)
+                                    (t 0)))))
+                 (non-nan (bv-mux keep a (bv-mux lt-one res-small res-mid nil) nil))
+                 (nan-val (if (not *prove-host*)
+                              (bv-const dnan)
+                              (let ((hit (find-if (lambda (e)
+                                                    (and (eq (first e) (second x)) (eql (second e) rm)
+                                                         (lits-equal (third e) a)))
+                                                  *prove-fround-nans*)))
+                                (if hit
+                                    (fourth hit)
+                                    (let ((any (bv-input w)))
+                                      (push (aig-or (logxor 1 is-nan) (bv-fnan any w)) *prove-float-facts*)
+                                      (push (list (second x) rm a any) *prove-fround-nans*)
+                                      any))))))
+            (bv-low (bv-mux is-nan nan-val non-nan nil) w))))))
 
   (defun blast-float (x env)
     (let* ((op (car x)) (fmt (second x)) (w (float-width fmt)))
@@ -1036,13 +1213,11 @@
           (when case (pushnew case *prove-exact* :test #'string=))
           (return-from blast-float (blast alt env nil))))
       (case op
-        ;; an integer converted: a function of the integer (BLAST-INT-TO-F); a float truncated to an
-        ;; integer, by its bits (FEXACT-TRUNCATE-BITS), where no spelling above was taken
+        ;; an integer converted: a function of the integer (BLAST-INT-TO-F); conversions to integer
+        ;; and roundToIntegral: exact IEEE-754 bit-blasting (BLAST-FCVT-TO-INT, BLAST-FROUND-INT)
         (int-to-f (blast-int-to-f x env w))
-        (fcvt-to-int (let ((bits (fexact-truncate-bits x)))
-                       (unless bits (unprovable "a conversion with no exact spelling" x))
-                       (pushnew *fexact-truncate-bits-case* *prove-exact* :test #'string=)
-                       (blast bits env nil)))
+        (fcvt-to-int (blast-fcvt-to-int x env w))
+        (fround-int (blast-fround-int x env w))
         (fneg (let ((v (blast (third x) env w)))
                 (bv-make (1+ w) (lambda (i) (cond ((= i (1- w)) (logxor 1 (bv-bit v i))) ((< i w) (bv-bit v i)) (t 0))))))
         (fabs (let ((v (blast (third x) env w)))
@@ -1180,7 +1355,9 @@
   (defun run-float (x env w)
     "float form X of constants (a counterexample run): the core's primitive"
     (let* ((op (car x)) (fmt (second x))
-           (rm (and (keywordp (third x)) (third x)))
+           (rm (and (or (keywordp (third x))
+                        (and (integerp (third x)) (member op '(fadd fsub fmul fdiv ffma fsqrt fround-int int-to-f fcvt-to-int))))
+                    (third x)))
            (vals (loop for a in (if rm (cdddr x) (cddr x)) for i from 0
                        collect (let ((k (bv-constant (blast a env nil))))
                                  (unless k (throw 'prove-run "a float operand that is no constant"))
@@ -1191,8 +1368,8 @@
       ;; a host form fed what its tile does not hold for (BLAST-FLOAT's free value): operands
       ;; whose IEEE result is a NaN, or a comparison's NaN operand
       (when (and *prove-host* (member op (if *prove-host-ieee-nan*
-                                             '(fadd fsub fmul fdiv ffma fsqrt)
-                                             '(fadd fsub fmul fdiv ffma fsqrt flt fle feq))))
+                                             '(fadd fsub fmul fdiv ffma fsqrt fround-int)
+                                             '(fadd fsub fmul fdiv ffma fsqrt fround-int flt fle feq))))
         (flet ((nan (k) (let ((fw (if (= w 64) 52 23)))
                           (and (= (ldb (byte (if (= w 64) 11 8) fw) k) (if (= w 64) 2047 255))
                                (/= (ldb (byte fw 0) k) 0)))))
@@ -1204,10 +1381,10 @@
             (push (cons (list op fmt rm) vals) *prove-run-fed*)
             (when *prove-run-other*
               (return-from run-float
-                ;; under *PROVE-HOST-IEEE-NAN* another NaN: the sign flipped
+                ;; under *PROVE-HOST-IEEE-NAN* (or fround-int) another NaN: the sign flipped
                 (bv-const (logxor (eval `(,op ,fmt ,@(and rm (list rm)) ,@vals))
                                   (cond ((member op '(flt fle feq)) 1)
-                                        (*prove-host-ieee-nan* (ash 1 (1- w)))
+                                        ((or *prove-host-ieee-nan* (eq op 'fround-int)) (ash 1 (1- w)))
                                         (t (1- (ash 1 w)))))))))))
       (bv-const (eval `(,op ,fmt ,@(and rm (list rm)) ,@vals)))))
 
@@ -1543,7 +1720,7 @@
     `(let ((*prove-fields* ,fields) (*prove-reg-width* ,reg-width) (*prove-slots* ,slots)
            (*prove-isa* ,isa) (*prove-inputs* nil) (*prove-bytes* nil) (*prove-space-bytes* nil)
            (*prove-floats* nil) (*fexact-bindings* nil) (*prove-exact* nil) (*prove-float-facts* nil)
-           (*prove-host* nil) (*prove-node-memo* (make-hash-table :test 'equal)))
+           (*prove-fround-nans* nil) (*prove-host* nil) (*prove-node-memo* (make-hash-table :test 'equal)))
        (aig-reset)
        (catch 'unprovable ,@body)))
 

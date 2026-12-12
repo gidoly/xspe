@@ -267,12 +267,8 @@
       ;; a half's field read by H2F, which masks its operand
       (rsxgrv-h2f-lo (a) (fcvt :f32 :f16 :rne (ldb (byte 16 0) a)) (fcvt :f32 :f16 :rne (logand a 65535)))
       (rsxgrv-h2f-hi (a) (fcvt :f32 :f16 :rne (ldb (byte 16 16) a)) (fcvt :f32 :f16 :rne (logand (ash a (- 16)) 65535)))
-      ;; a rounding to the nearest integer: the nearest whole number (FROUND), then F2I's. Derived (the
-      ;; bit-blaster has no FCVT-TO-INT): float.lisp's IEEE-TO-INT is the saturation of round_rm(value), and
-      ;; IEEE-ROUND-INT gives round_rm(value) exactly (|value| < 2^23: a whole number below 2^24, exact;
-      ;; else the value is whole already); toward zero a whole number is itself; an infinity stays itself
-      ;; and saturates either way; a NaN gives a NaN, whose conversion is 0 in every mode. The test checks
-      ;; it on IEEE's special values and random ones too
+      ;; a rounding to the nearest integer: the nearest whole number (FROUND), then F2I's;
+      ;; proved by SAT via BLAST-FCVT-TO-INT and BLAST-FROUND-INT in prove.lisp
       (rsxgrv-rne-int (a) (wrap 32 (fcvt-to-int :f32 :rne a -2147483648 2147483647))
                       (wrap 32 (fcvt-to-int :f32 :rtz (fround-int :f32 :rne a) -2147483648 2147483647)))
       (rsxgrv-fne (a b) (- 1 (logior (funord :f32 a b) (feq :f32 a b)))

@@ -66,6 +66,16 @@ a * b = b * a (32-bit operands, 64-bit product), no search: proved
 mulhw's high word from a 64-bit product read as signed, no search: proved
 two FPR fields name one register when they are equal: proved
 a GPR and an FPR of one number (false): refuted
+f32 fcvt-to-int rne = fcvt-to-int :rtz of fround-int rne: proved
+f32 fcvt-to-int rna = fcvt-to-int :rtz of fround-int rna: proved
+f32 fcvt-to-int rtz = fcvt-to-int :rtz of fround-int rtz: proved
+f32 fcvt-to-int rup = fcvt-to-int :rtz of fround-int rup: proved
+f32 fcvt-to-int rdn = fcvt-to-int :rtz of fround-int rdn: proved
+f32 fcvt-to-int :rne = :rtz (false): refuted
+f32 fcvt-to-int :rne = :rna (false): refuted
+f32 fcvt-to-int :rne unsigned = fcvt-to-int :rtz of fround-int :rne: proved
+f64 fcvt-to-int :rne = fcvt-to-int :rtz of fround-int :rne: proved
+f64 fcvt-to-int :rne = :rna (false): refuted
 a: proved
 ai: proved
 sf: proved

@@ -247,6 +247,33 @@
       (prove-same '(:fpr fa) '(:fpr fb) :fields '((fa . 5) (fb . 5)) :assume '(= fa fb) :isa 'isa.ppc::ppu))
 (show "a GPR and an FPR of one number (false)"
       (list (car (prove-same '(:reg fa) '(:fpr fa) :fields '((fa . 5)) :isa 'isa.ppc::ppu))))
+;; float-to-integer conversion and round-to-integral (binary32 and binary64):
+;; bit-blasted directly so SAT proves every rounding mode and refutes wrong ones
+(dolist (rm '(:rne :rna :rtz :rup :rdn))
+  (show (format nil "f32 fcvt-to-int ~(~A~) = fcvt-to-int :rtz of fround-int ~(~A~)" rm rm)
+        (prove-same `(wrap 32 (fcvt-to-int :f32 ,rm a -2147483648 2147483647))
+                    `(wrap 32 (fcvt-to-int :f32 :rtz (fround-int :f32 ,rm a) -2147483648 2147483647))
+                    :fields '((a . 32)))))
+(show "f32 fcvt-to-int :rne = :rtz (false)"
+      (list (car (prove-same '(wrap 32 (fcvt-to-int :f32 :rne a -2147483648 2147483647))
+                             '(wrap 32 (fcvt-to-int :f32 :rtz a -2147483648 2147483647))
+                             :fields '((a . 32))))))
+(show "f32 fcvt-to-int :rne = :rna (false)"
+      (list (car (prove-same '(wrap 32 (fcvt-to-int :f32 :rne a -2147483648 2147483647))
+                             '(wrap 32 (fcvt-to-int :f32 :rna a -2147483648 2147483647))
+                             :fields '((a . 32))))))
+(show "f32 fcvt-to-int :rne unsigned = fcvt-to-int :rtz of fround-int :rne"
+      (prove-same '(wrap 32 (fcvt-to-int :f32 :rne a 0 4294967295))
+                  '(wrap 32 (fcvt-to-int :f32 :rtz (fround-int :f32 :rne a) 0 4294967295))
+                  :fields '((a . 32))))
+(show "f64 fcvt-to-int :rne = fcvt-to-int :rtz of fround-int :rne"
+      (prove-same '(wrap 64 (fcvt-to-int :f64 :rne a -9223372036854775808 9223372036854775807))
+                  '(wrap 64 (fcvt-to-int :f64 :rtz (fround-int :f64 :rne a) -9223372036854775808 9223372036854775807))
+                  :fields '((a . 64))))
+(show "f64 fcvt-to-int :rne = :rna (false)"
+      (list (car (prove-same '(wrap 64 (fcvt-to-int :f64 :rne a -9223372036854775808 9223372036854775807))
+                             '(wrap 64 (fcvt-to-int :f64 :rna a -9223372036854775808 9223372036854775807))
+                             :fields '((a . 64))))))
 
 ;; 3. every covering of the pairs: SPU -> SPIR-V, then PowerPC -> x86-64, each
 ;;    variant of each PPU instruction under its guards, every write it makes

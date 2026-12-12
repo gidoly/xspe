@@ -141,15 +141,7 @@
     (let ((res (if (and (eq (car pattern) 'fcvt) (equal (butlast pattern) (butlast replacement)))
                    (prove-same (car (last pattern)) (car (last replacement)) :fields (mapcar (lambda (v) (cons v 32)) vars))
                    (prove-same pattern replacement :fields (mapcar (lambda (v) (cons v 32)) vars)))))
-      ;; a conversion to an integer (no bit-blasting of it): derived in rsxgrv.lisp, checked here
-      (if (and (eq (car res) :unsupported) (mentions-p pattern '(fcvt-to-int)))
-          (let ((f (eval `(lambda ,vars (list ,pattern ,replacement)))) (bad 0))
-            (dolist (x (append *rgt-specials* (loop repeat 20000 collect (rgt-value))
-                               (loop for e from 100 below 160 append (list (ash e 23) (+ (ash e 23) #x400000)
-                                                                           (+ (ash e 23) #x400001) (logior #x80000000 (ash e 23) #x400000)))))
-              (let ((v (funcall f x))) (unless (= (first v) (second v)) (incf bad))))
-            (format t "rewrite ~(~A~): derived, ~D values differ~%" name bad))
-          (format t "rewrite ~(~A~): ~(~A~)~%" name (car res))))))
+      (format t "rewrite ~(~A~): ~(~A~)~%" name (car res)))))
 (dolist (r *rsxgrv-spellings*)
   (destructuring-bind (name vars form spelling) r
     (format t "spelling ~(~A~): ~(~A~)~%" name

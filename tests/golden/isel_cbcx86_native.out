@@ -284,10 +284,10 @@ itof32: proved, host float results no NaN
 itof64: proved, host float results no NaN
 utof32: proved, host float results no NaN
 utof64: proved, host float results no NaN
-ftoi32: proved, by the exact cases: a truncation to an integer by the operand's bits (0 of 4200 sampled differ)
-ftoi64: proved, by the exact cases: a truncation to an integer by the operand's bits (0 of 4200 sampled differ)
-ftou32: proved, by the exact cases: a truncation to an integer by the operand's bits (0 of 4200 sampled differ)
-ftou64: proved, by the exact cases: a truncation to an integer by the operand's bits (0 of 4200 sampled differ)
+ftoi32: proved
+ftoi64: proved
+ftou32: proved
+ftou64: proved
 lda8: proved
 lda16: proved
 lda32: proved
