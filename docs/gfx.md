@@ -58,6 +58,8 @@ The graphics state is a machine, declared the way an ISA is:
 | `clear aspects attachment r g b a depth stencil x y width height` | a clear of a rectangle of the targets |
 | `clear-masked ... mask ...` | a clear of the colour channels in `mask` only |
 | `flip buffer address width height pitch format` | an image in guest memory shown: a display buffer |
+| `dispatch x y z` | a compute workgroup grid dispatch (`(x, y, z)` groups) with the current compute program and bindings |
+| `dispatch-indirect buffer offset` | a compute dispatch whose `(x, y, z)` grid dimensions are read from `buffer` at `offset` |
 | `texel format address` | a texture's texel, read through its format: its canonical value |
 | `vertex-element format address` | a vertex attribute's element, read through its format |
 | `write-back format address` | a target's pixel, stored in guest memory, as the guest reads it back |
@@ -124,10 +126,22 @@ aliased `line-width`, `provoking-vertex`, `point-size`, rules `vulkan`),
 `alpha-test`; `blend` (up to 8 targets, per-target or common equations,
 per-target or single write mask), `blend-constant`, and `logic-op`;
 `primitive`, up to 16 `vertex-binding`/`vertex-buffer` streams (limit on
-GM20B, size on GA10F), `vertex-attribute` 0..15 (`fmtgfx.lisp` texel formats
-with R/B swap; 16..31 counted), `index`, `program` (vertex with VertexA
-`prefix`, fragment), 90 `constant-buffer` slots (cbuf.lisp), and `texture` /
+GM20B, size on GA10F), up to 32 `vertex-attribute` slots (0..31; `fmtgfx.lisp`
+texel formats with R/B swap), `index`, `program` (vertex with VertexA
+`prefix`, fragment, tessellation, geometry, compute), 90 `constant-buffer` slots (cbuf.lisp), and `texture` /
 `sampler` units from the channel's TIC/TSC pools (tex.lisp).
+Modern GPUs (Maxwell, Ampere, Vulkan, D3D12) also share five backend-neutral
+concepts in the state: per-viewport coordinate swizzles (`viewport swizzle-x`
+through `swizzle-w`, `viewport-swizzle` in `VK_NV_viewport_swizzle` order,
+defaulting to `+x +y +z +w`), conservative rasterization (`raster conservative`:
+`disabled`, `overestimate`, `underestimate`), transform feedback / stream-out
+(`stream-out enable` and up to 4 `stream-out-buffer` targets with guest
+`address`, host `buffer`/`offset`/`size`, and `stride`), conditional rendering /
+predication (`condition`: `mode` `always`, `never`, `non-zero`, `equal`,
+`not-equal`, with `invert` and guest `address` or host `buffer`/`offset`), and
+compute dispatches (`dispatch` event with `x`/`y`/`z`, `base-x`/`base-y`/`base-z`,
+dynamic workgroup `block-x`/`block-y`/`block-z`, `shared-memory`, and indirect
+`buffer`/`offset`, driven by `gfx-dispatch` and `gfx-dispatch-indirect`).
 The Xbox's NV2A (src/isa/nv2a, kelvin.lisp) writes its register combiners as
 `rc-stage` (up to 8 general stages: the colour and alpha input and output
 words and the two constants of each stage, in the Kelvin class's own words)
@@ -212,7 +226,12 @@ fog unit (the Voodoo's A_COLORBEFOREFOG, a destination factor).
 ### Texels
 
 A texture is a format (`texfmt.lisp` code), an address, a layout, a pitch
-and a size. Indexed formats (`index4`, `index8`, `index8h`, `index4hl`,
+and a size, with `kind` (`none`, `d2`, `d3`, `cube`, `d2-shadow`,
+`cube-shadow`, `d2-array`, `cube-array`, `d2-array-shadow`,
+`cube-array-shadow`, `buffer`; 1D is `d2` with height 1, 1D array is
+`d2-array` with height 1), mipmap and array subresource range (`levels`,
+`base-level`, `layers`, `base-layer`), and multisample count (`samples`,
+default 1). Indexed formats (`index4`, `index8`, `index8h`, `index4hl`,
 `index4hh`) look up a CLUT (`clut-format`, `clut-address`, `clut-offset`:
 the GS's CLUT buffer holds what was loaded from local memory; a presenter
 uploads the buffer, or makes the loads itself from its own copy of local

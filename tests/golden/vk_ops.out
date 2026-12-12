@@ -1,4 +1,4 @@
-machine gfx: state gfx, 414 registers
+machine gfx: state gfx, 448 registers
   primitive-topology count NIL width 8 (primitive topology)
   viewport-x count 16 width 32 (viewport x)
   viewport-count count NIL width 8 (viewport count)
@@ -16,6 +16,10 @@ clear-masked (aspects attachment mask r g b a depth stencil x y width height): w
 descriptor (binding type view sampler layout): writes ((descriptor bound) (descriptor type) (descriptor view) (descriptor sampler) (descriptor layout))
   made by (("vkCmdPushDescriptorSet" NIL) ("vkCmdBindDescriptorSets" NIL))
 flip (buffer address width height pitch format): writes ((flip buffer) (flip address) (flip width) (flip height) (flip pitch) (flip format) (flip serial))
+  made by NIL
+dispatch (x y z): writes ((dispatch kind) (dispatch x) (dispatch y) (dispatch z) (dispatch base-x) (dispatch base-y) (dispatch base-z) (dispatch serial))
+  made by NIL
+dispatch-indirect (buffer offset): writes ((dispatch kind) (dispatch buffer) (dispatch offset) (dispatch serial))
   made by NIL
 texel (format address): a format primitive, matched per format for :texture :shadow (rsx_fmtdiff)
 vertex-element (format address): a format primitive, matched per format for :vertex (rsx_fmtdiff)
