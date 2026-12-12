@@ -157,6 +157,29 @@
   (nvn-texture-texels src-tex 0 reg (+ +t-pool-mem+ #x10000) 0 -16 1)
   (t-check "negative stride texel write ignored" (nr32 (+ +t-pool-mem+ #x12000)) #xA0000000)
 
+  ;; 7. WriteTexelsStrided rejects 64-bit span overflow, CopyBufferToTexture rejects negative copy stride,
+  ;; and CallCommands ignores negative count
+  (let ((ovreg (+ +t-obj-base+ #x800)))
+    (nw32 ovreg 0) (nw32 (+ ovreg 4) 0) (nw32 (+ ovreg 8) 0)
+    (nw32 (+ ovreg 12) 4) (nw32 (+ ovreg 16) 2) (nw32 (+ ovreg 20) 20)
+    (nvn-texture-texels src-tex 0 ovreg (+ +t-pool-mem+ #x10000) 0 #x1000000000000000 1)
+    (t-check "64-bit span overflow texel write ignored" (nr32 (+ +t-pool-mem+ #x12000)) #xA0000000))
+
+  (let ((dma-before *mx-dma-copies*))
+    (nvn-cmd-begin-recording cb)
+    (nvn-cmd-call-commands cb #xFFFFFFFF (+ +t-obj-base+ #x820))
+    (nw32 (+ cb +cb-row-stride+) #xFFFFFFF0)
+    (nvn-cmd-copy-buffer-to-texture cb (+ gva #x10000) src-tex 0 reg 0)
+    (nw32 (+ cb +cb-row-stride+) 0)
+    (nw32 (+ cb +cb-image-stride+) #xFFFFFFE0)
+    (nvn-cmd-copy-buffer-to-texture cb (+ gva #x10000) src-tex 0 reg 0)
+    (nw32 (+ cb +cb-image-stride+) 0)
+    (nw64 handles (nvn-cmd-end-recording cb))
+    (nvn-queue-submit-commands q 1 handles)
+    (nvn-queue-finish q)
+    (t-check "negative copy strides ignored" (- *mx-dma-copies* dma-before) 0)
+    (t-check "src-tex unchanged after rejected copies" (nr32 (+ +t-pool-mem+ #x12000)) #xA0000000))
+
   (nvn-cmd-finalize cb)
   (nvn-queue-finalize q)
   (nvn-device-finalize dev))

@@ -32,5 +32,7 @@ nvn: a descriptor 4 registered outside its pool of 4 (the first; the others are 
 IDs 4 and -1 of 4: nothing written: 55
 header 3: a cube map (type CUBEMAP, depth 1): 58D24908 10000200 600000 70008 E980000F 8000000F 3000000 0
 header 3: the cube map as an image (2D_ARRAY, depth 6): 58D24908 10000200 1600000 70008 EA80000F 8005000F 3000000 0
+compressed 64x64 RGBA_DXT1 2-level storage size: A00
+texture pool offset > 32 bits rejected: 0
 lookups: 68 names, 0 give 0
 [exit 0]

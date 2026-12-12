@@ -236,6 +236,15 @@
 (trap "nvnTexturePoolRegisterImage" +tp+ 3 (+ +tx+ #x200) 0)
 (apply #'show "header 3: the cube map as an image (2D_ARRAY, depth 6)" (words (+ +mem+ #x1060) 8))
 
+;; compressed RGBA_DXT1 (4x4 block, 8 bytes/block) storage size and pool 32-bit offset guard
+(trap "nvnTextureBuilderSetDefaults" +b+)
+(trap "nvnTextureBuilderSetTarget" +b+ 2)
+(trap "nvnTextureBuilderSetSize2D" +b+ 64 64)
+(trap "nvnTextureBuilderSetLevels" +b+ 2)
+(trap "nvnTextureBuilderSetFormat" +b+ #x42)
+(show "compressed 64x64 RGBA_DXT1 2-level storage size" (trap "nvnTextureBuilderGetStorageSize" +b+))
+(show "texture pool offset > 32 bits rejected" (trap "nvnTexturePoolInitialize" +tp+ +mp+ #x100000000 4))
+
 ;;; ---- the lookups ------------------------------------------------------------------------------------------
 
 (defvar *names*

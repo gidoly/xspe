@@ -95,29 +95,68 @@
     (16 (mxv :3d set-anti-alias samples mode-4x4))
     (otherwise (mxv :3d set-anti-alias samples mode-1x1))))
 
+(defun nvn-mx-vattr-size (bits comps)
+  "component-bit-widths encoding for NVN R/RG/RGB/RGBA/RGBX vertex attributes"
+  (declare (type (unsigned-byte 32) bits comps))
+  (case bits
+    (0 (case comps (1 #x1D) (2 #x18) (3 #x13) (otherwise #x0A)))
+    (1 (case comps (1 #x1B) (2 #x0F) (3 #x05) (otherwise #x03)))
+    (otherwise (case comps (1 #x12) (2 #x04) (3 #x02) (otherwise #x01)))))
+
+(defun nvn-mx-vattr-kind (i)
+  "numerical-type encoding (1=snorm, 2=unorm, 3=sint, 4=uint, 7=float) for the 12 formats per component count"
+  (declare (type (unsigned-byte 32) i))
+  (case i
+    ((0 5) 2)
+    ((1 6) 1)
+    ((2 7 10) 4)
+    ((3 8 11) 3)
+    (otherwise 7)))
+
+(defun nvn-mx-vattr-width (i)
+  "byte-width step (0=8b, 1=16b, 2=32b) for the 12 formats per component count"
+  (declare (type (unsigned-byte 32) i))
+  (cond ((< i 4) 0)
+        ((< i 9) 1)
+        (t 2)))
+
 (defun nvn-mx-vattr-fmt (fmt)
-  "NVNformat -> packed (component-bit-widths << 21 | numerical-type << 27) for SET_VERTEX_ATTRIBUTE_A, or 0"
+  "NVNformat -> packed (component-bit-widths << 21 | numerical-type << 27 | swap << 30) for SET_VERTEX_ATTRIBUTE_A,
+   or 0 for a format no vertex attribute takes"
   (declare (type (unsigned-byte 32) fmt))
-  (case fmt
-    (#x0A (logior (ash #x12 21) (ash 7 27))) ; R32F
-    (#x16 (logior (ash #x04 21) (ash 7 27))) ; RG32F
-    (#x22 (logior (ash #x02 21) (ash 7 27))) ; RGB32F
-    (#x2E (logior (ash #x01 21) (ash 7 27))) ; RGBA32F
-    (#x11 (logior (ash #x0F 21) (ash 7 27))) ; RG16F
-    (#x29 (logior (ash #x03 21) (ash 7 27))) ; RGBA16F
-    (#x25 (logior (ash #x0A 21) (ash 2 27))) ; RGBA8 UNORM
-    (#x26 (logior (ash #x0A 21) (ash 1 27))) ; RGBA8 SNORM
-    (#x27 (logior (ash #x0A 21) (ash 4 27))) ; RGBA8 UINT
-    (#x28 (logior (ash #x0A 21) (ash 3 27))) ; RGBA8 SINT
-    (#x01 (logior (ash #x1D 21) (ash 2 27))) ; R8 UNORM
-    (#x0D (logior (ash #x18 21) (ash 2 27))) ; RG8 UNORM
-    (#x06 (logior (ash #x1B 21) (ash 2 27))) ; R16 UNORM
-    (#x12 (logior (ash #x0F 21) (ash 2 27))) ; RG16 UNORM
-    (#x2A (logior (ash #x03 21) (ash 2 27))) ; RGBA16 UNORM
-    (#x0B (logior (ash #x12 21) (ash 4 27))) ; R32UI
-    (#x0C (logior (ash #x12 21) (ash 3 27))) ; R32I
-    (#x3D (logior (ash #x30 21) (ash 2 27))) ; RGB10A2 UNORM
-    (otherwise 0)))
+  (cond ((and (>= fmt #x01) (<= fmt #x30))
+         (let* ((d (- fmt #x01))
+                (i (mod d 12))
+                (comps (+ (floor d 12) 1)))
+           (declare (type (unsigned-byte 32) d i comps))
+           (logior (ash (nvn-mx-vattr-size (nvn-mx-vattr-width i) comps) 21)
+                   (ash (nvn-mx-vattr-kind i) 27))))
+        ((and (>= fmt #x51) (<= fmt #x68)) ; R8_UI2F..RGBA32_I2F: 6 scaled formats per component count
+         (let* ((d (- fmt #x51))
+                (i (mod d 6))
+                (comps (+ (floor d 6) 1))
+                (kind (if (oddp i) 6 5))
+                (bits (ash i -1)))
+           (declare (type (unsigned-byte 32) d i comps kind bits))
+           (logior (ash (nvn-mx-vattr-size bits comps) 21)
+                   (ash kind 27))))
+        ((and (>= fmt #x6D) (<= fmt #x78)) ; RGBX8..RGBX32I
+         (let ((i (- fmt #x6D)))
+           (declare (type (unsigned-byte 32) i))
+           (logior (ash (nvn-mx-vattr-size (nvn-mx-vattr-width i) 4) 21)
+                   (ash (nvn-mx-vattr-kind i) 27))))
+        (t
+         (case fmt
+           (#x3D (logior (ash #x30 21) (ash 2 27))) ; RGB10A2
+           (#x69 (logior (ash #x30 21) (ash 1 27))) ; RGB10A2SN
+           (#x3E (logior (ash #x30 21) (ash 4 27))) ; RGB10A2UI
+           (#x6A (logior (ash #x30 21) (ash 3 27))) ; RGB10A2I
+           (#x6B (logior (ash #x30 21) (ash 5 27))) ; RGB10A2_UI2F
+           (#x6C (logior (ash #x30 21) (ash 6 27))) ; RGB10A2_I2F
+           (#x3F (logior (ash #x31 21) (ash 7 27))) ; R11G11B10F
+           (#x38 (logior (ash #x0A 21) (ash 2 27))) ; RGBA8_SRGB
+           (#x9A (logior (ash #x0A 21) (ash 2 27) (ash 1 30))) ; BGRA8 (swap R and B)
+           (otherwise 0)))))
 
 (defun nvn-mx-cb-group (stage)
   "NVNshaderStage (0=V 1=F 2=G 3=TC 4=TE) -> Maxwell 3D BIND_GROUP_CONSTANT_BUFFER group (0=V 1=TC 2=TE 3=G 4=F)"
@@ -507,7 +546,7 @@
 
 (defun nvn-cmd-bind-vertex-attrib-state (cb num-attribs attribs)
   (declare (type (unsigned-byte 64) cb attribs) (type (unsigned-byte 32) num-attribs))
-  (let ((n (min 32 num-attribs)))
+  (let ((n (if (< num-attribs #x80000000) (min 32 num-attribs) 0)))
     (declare (type (unsigned-byte 32) n))
     (when (> n 0)
       (nvn-emit-inc cb +nvn-sub-3d+ (mxr :3d set-vertex-attribute-a 0) n)
@@ -541,7 +580,7 @@
 
 (defun nvn-cmd-bind-vertex-stream-state (cb num-streams streams)
   (declare (type (unsigned-byte 64) cb streams) (type (unsigned-byte 32) num-streams))
-  (let ((n (min 16 num-streams)))
+  (let ((n (if (< num-streams #x80000000) (min 16 num-streams) 0)))
     (declare (type (unsigned-byte 32) n))
     (dotimes (i n)
       (let ((stride (nr32 (+ streams (* 8 i))))
@@ -622,15 +661,20 @@
          (half-h (* 0.5 (float h 1.0)))
          (sy (if (nvn-cb-origin-upper-left-p cb) (- half-h) half-h))
          (tx (+ (float x 1.0) sx))
-         (ty (+ (float y 1.0) half-h)))
-    (declare (type single-float sx half-h sy tx ty))
+         (ty (+ (float y 1.0) half-h))
+         (cx (min #xFFFF (max 0 x)))
+         (cy (min #xFFFF (max 0 y)))
+         (cw (min #xFFFF (max 0 w)))
+         (ch (min #xFFFF (max 0 h))))
+    (declare (type single-float sx half-h sy tx ty)
+             (type (unsigned-byte 32) cx cy cw ch))
     (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-viewport-scale-offset) 1)
     (nvn-emit-2 cb +nvn-sub-3d+ (mxr :3d set-viewport-scale-x 0) (f32-bits sx) (f32-bits sy))
     (nvn-emit-2 cb +nvn-sub-3d+ (mxr :3d set-viewport-offset-x 0) (f32-bits tx) (f32-bits ty))
     (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-viewport-clip-horizontal 0)
-                (logior (logand x #xFFFF) (ash (logand w #xFFFF) 16)))
+                (logior cx (ash cw 16)))
     (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-viewport-clip-vertical 0)
-                (logior (logand y #xFFFF) (ash (logand h #xFFFF) 16))))
+                (logior cy (ash ch 16))))
   nil)
 
 (defun nvn-cmd-set-depth-range (cb near-bits far-bits)
@@ -649,14 +693,12 @@
 
 (defun nvn-cmd-set-scissor (cb x y w h)
   (declare (type (unsigned-byte 64) cb) (type (signed-byte 32) x y w h))
-  (let ((x0 (max 0 x)) (y0 (max 0 y))
-        (x1 (max 0 (+ x w))) (y1 (max 0 (+ y h))))
-    (declare (type (signed-byte 32) x0 y0 x1 y1))
+  (let ((x0 (min #xFFFF (max 0 x))) (y0 (min #xFFFF (max 0 y)))
+        (x1 (min #xFFFF (max 0 (+ x w)))) (y1 (min #xFFFF (max 0 (+ y h)))))
+    (declare (type (unsigned-byte 32) x0 y0 x1 y1))
     (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-scissor-enable 0) 1)
-    (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-scissor-horizontal 0)
-                (logior (logand x0 #xFFFF) (ash (logand x1 #xFFFF) 16)))
-    (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-scissor-vertical 0)
-                (logior (logand y0 #xFFFF) (ash (logand y1 #xFFFF) 16))))
+    (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-scissor-horizontal 0) (logior x0 (ash x1 16)))
+    (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-scissor-vertical 0) (logior y0 (ash y1 16))))
   nil)
 
 (defun nvn-cmd-set-blend-color (cb color-addr)
@@ -772,7 +814,7 @@
   "bind colour targets COLORS[0..num-colors-1] and optional DEPTH-STENCIL, writing Maxwell 3D target & clip methods"
   (declare (type (unsigned-byte 64) cb colors color-views depth-stencil ds-view)
            (type (unsigned-byte 32) num-colors))
-  (let ((n (min 8 num-colors))
+  (let ((n (if (< num-colors #x80000000) (min 8 num-colors) 0))
         (ct-sel 0)
         (clip-w 0)
         (clip-h 0))

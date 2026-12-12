@@ -15,5 +15,6 @@ sampler 2: the sampler: 4266E1 1E807E2 BC480100 FF00000 3F000000 0 3F800000 3E80
 sampler 3 from the builder: the same words: 1
 nvn: a descriptor 4 registered outside its pool of 4 (the first; the others are not said)
 ID 4 of 4: nothing written: 55
+sampler pool offset > 32 bits rejected: 0
 lookups: 43 names, 0 give 0
 [exit 0]

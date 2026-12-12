@@ -129,6 +129,7 @@
 (nw32 (+ +mem+ #x2080) #x55)
 (trap "nvnSamplerPoolRegisterSampler" +sp+ 4 +smp+)
 (show "ID 4 of 4: nothing written" (nr32 (+ +mem+ #x2080)))
+(show "sampler pool offset > 32 bits rejected" (trap "nvnSamplerPoolInitialize" +sp+ +mp+ #x100000000 4))
 
 ;;; ---- the lookups ------------------------------------------------------------------------------------------
 

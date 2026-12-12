@@ -28,20 +28,24 @@
 ;;; ---- CopyBufferToTexture & CopyTextureToBuffer & CopyTextureToTexture helpers ------------------------------
 
 (defun nvn-copy-pitch (cb row-bytes)
-  "the buffer's bytes from a row to the next: CB's copy row stride (SetCopyRowStride, cmdstate.lisp) when it is
-   above 0, else the rows packed (ROW-BYTES)"
+  "the buffer's bytes from a row to the next: CB's copy row stride (SetCopyRowStride, cmdstate.lisp) when above 0,
+   else ROW-BYTES; 0 when the stride is negative"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) row-bytes))
   (let ((s (nr32 (+ cb +cb-row-stride+))))
     (declare (type (unsigned-byte 32) s))
-    (if (and (> s 0) (< s #x80000000)) s row-bytes)))
+    (cond ((= s 0) row-bytes)
+          ((< s #x80000000) s)
+          (t 0))))
 
 (defun nvn-copy-image-stride (cb row-bytes rows)
   "the buffer's bytes from a slice to the next: CB's copy image stride (SetCopyImageStride) when above 0, else
-   ROW-BYTES * ROWS"
+   ROW-BYTES * ROWS; 0 when the stride is negative"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) row-bytes rows))
   (let ((s (nr32 (+ cb +cb-image-stride+))))
     (declare (type (unsigned-byte 32) s))
-    (if (and (> s 0) (< s #x80000000)) s (* row-bytes rows))))
+    (cond ((= s 0) (* (the (unsigned-byte 64) row-bytes) rows))
+          ((< s #x80000000) (the (unsigned-byte 64) s))
+          (t 0))))
 
 (defun nvn-copy-raw-2d-fmt (bpb)
   "byte-preserving Maxwell 2D format code for BPB bytes per element/block (1, 2, 4, 8, 16), else 0"
@@ -237,41 +241,52 @@
                (type (unsigned-byte 32) pitch bpb uw uh ld lbh base-layer eff-fmt)
                (type (signed-byte 32) ux uy rz urw urh rd)
                (ignore eff-fmt))
-      (when (and (/= base-gva 0) (> urw 0) (> urh 0) (> rd 0))
-        (let* ((row-bytes (* urw bpb))
-               (buf-pitch (nvn-copy-pitch cb row-bytes))
-               (slice-bytes (nvn-copy-image-stride cb buf-pitch urh))
-               (mir-x (/= (logand flags +nvn-copy-mirror-x+) 0))
-               (mir-y (/= (logand flags +nvn-copy-mirror-y+) 0))
-               (mir-z (/= (logand flags +nvn-copy-mirror-z+) 0))
-               (fmt-2d (nvn-copy-raw-2d-fmt bpb))
-               (use-2d (and mir-x (/= fmt-2d 0))))
-          (declare (type (unsigned-byte 32) row-bytes buf-pitch slice-bytes fmt-2d))
-          (dotimes (slice rd)
-            (let* ((buf-gva (+ buf (* slice slice-bytes)))
-                   (tslice (+ rz (if mir-z (- rd 1 slice) slice)))
-                   (tex-base (if is-3d
-                                 (if linear
-                                     (nvn-copy-bl-addr base-gva level-off tslice layer-sz)
-                                     (+ base-gva level-off))
-                                 (nvn-copy-bl-addr base-gva level-off (+ base-layer tslice) layer-sz)))
-                   (td (if (and is-3d (not linear)) ld 1))
-                   (tl (if (and is-3d (not linear)) tslice 0)))
-              (declare (type (unsigned-byte 64) buf-gva tex-base)
-                       (type (unsigned-byte 32) tslice td tl))
-              (if use-2d
-                  (if to-tex-p
-                      (nvn-copy-emit-2d cb fmt-2d t 0 1 0 buf-pitch urw urh buf-gva 0 0 urw urh
-                                        fmt-2d linear lbh td tl pitch uw uh tex-base ux uy urw urh flags)
-                      (let ((s-gva (if (and is-3d (not linear) (> tl 0))
-                                       (+ tex-base (* tl (mx-bl-size (* uw bpb) uh 1 lbh 0)))
-                                       tex-base)))
-                        (declare (type (unsigned-byte 64) s-gva))
-                        (nvn-copy-emit-2d cb fmt-2d linear lbh 1 0 pitch uw uh s-gva ux uy urw urh
-                                          fmt-2d t 0 1 0 buf-pitch urw urh buf-gva 0 0 urw urh flags)))
-                  (nvn-copy-emit-dma-slice cb to-tex-p buf-gva buf-pitch tex-base
-                                           (if linear pitch row-bytes) bpb linear lbh
-                                           uw uh td tl ux uy row-bytes urh mir-y))))))))
+      (when (and (/= base-gva 0) (> bpb 0) (> urw 0) (> urh 0) (> rd 0))
+        (let ((row-bytes64 (* (the (unsigned-byte 64) urw) bpb)))
+          (declare (type (unsigned-byte 64) row-bytes64))
+          (when (<= row-bytes64 #xFFFFFFFF)
+            (let* ((row-bytes (the (unsigned-byte 32) row-bytes64))
+                   (buf-pitch (nvn-copy-pitch cb row-bytes))
+                   (slice-bytes (if (> buf-pitch 0) (nvn-copy-image-stride cb buf-pitch urh) 0))
+                   (urh1 (the (unsigned-byte 64) (- urh 1)))
+                   (rd1 (the (unsigned-byte 64) (- rd 1)))
+                   (rows-span (* (the (unsigned-byte 64) buf-pitch) urh1))
+                   (limit-rows (- #xFFFFFFFFFFFFFFFF row-bytes))
+                   (mir-x (/= (logand flags +nvn-copy-mirror-x+) 0))
+                   (mir-y (/= (logand flags +nvn-copy-mirror-y+) 0))
+                   (mir-z (/= (logand flags +nvn-copy-mirror-z+) 0))
+                   (fmt-2d (nvn-copy-raw-2d-fmt bpb))
+                   (use-2d (and mir-x (/= fmt-2d 0))))
+              (declare (type (unsigned-byte 32) row-bytes buf-pitch fmt-2d)
+                       (type (unsigned-byte 64) slice-bytes urh1 rd1 rows-span limit-rows))
+              (when (and (> buf-pitch 0) (> slice-bytes 0)
+                         (<= rows-span limit-rows)
+                         (or (= rd1 0) (<= slice-bytes (floor (- limit-rows rows-span) rd1))))
+                (dotimes (slice rd)
+                  (let* ((buf-gva (+ buf (* slice slice-bytes)))
+                         (tslice (+ rz (if mir-z (- rd 1 slice) slice)))
+                         (tex-base (if is-3d
+                                       (if linear
+                                           (nvn-copy-bl-addr base-gva level-off tslice layer-sz)
+                                           (+ base-gva level-off))
+                                       (nvn-copy-bl-addr base-gva level-off (+ base-layer tslice) layer-sz)))
+                         (td (if (and is-3d (not linear)) ld 1))
+                         (tl (if (and is-3d (not linear)) tslice 0)))
+                    (declare (type (unsigned-byte 64) buf-gva tex-base)
+                             (type (unsigned-byte 32) tslice td tl))
+                    (if use-2d
+                        (if to-tex-p
+                            (nvn-copy-emit-2d cb fmt-2d t 0 1 0 buf-pitch urw urh buf-gva 0 0 urw urh
+                                              fmt-2d linear lbh td tl pitch uw uh tex-base ux uy urw urh flags)
+                            (let ((s-gva (if (and is-3d (not linear) (> tl 0))
+                                             (+ tex-base (* tl (mx-bl-size (* uw bpb) uh 1 lbh 0)))
+                                             tex-base)))
+                              (declare (type (unsigned-byte 64) s-gva))
+                              (nvn-copy-emit-2d cb fmt-2d linear lbh 1 0 pitch uw uh s-gva ux uy urw urh
+                                                fmt-2d t 0 1 0 buf-pitch urw urh buf-gva 0 0 urw urh flags)))
+                        (nvn-copy-emit-dma-slice cb to-tex-p buf-gva buf-pitch tex-base
+                                                 (if linear pitch row-bytes) bpb linear lbh
+                                                 uw uh td tl ux uy row-bytes urh mir-y)))))))))))
   nil)
 
 (defun nvn-cmd-copy-buffer-to-texture (cb src dst-tex dst-view dst-region flags)

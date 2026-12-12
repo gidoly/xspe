@@ -8,4 +8,7 @@ ok T2B MIRROR_Y pixels: (2684354564 2684354563)
 ok T2T MIRROR_X pixels: (2684354563 2684354564)
 ok B2T MIRROR_Z + image stride slices: (3238002688 3221225472)
 ok negative stride texel write ignored: 2684354560
+ok 64-bit span overflow texel write ignored: 2684354560
+ok negative copy strides ignored: 0
+ok src-tex unchanged after rejected copies: 2684354560
 [exit 0]

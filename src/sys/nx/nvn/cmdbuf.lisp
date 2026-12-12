@@ -99,11 +99,12 @@
   "record CALL entries for NUM-COMMANDS handles from guest array HANDLES"
   (declare (type (unsigned-byte 64) cb handles) (type (unsigned-byte 32) num-commands))
   (nvn-ctl-flush-seg cb)
-  (dotimes (i num-commands)
-    (let ((h (nr64 (+ handles (* 8 i)))))
-      (declare (type (unsigned-byte 64) h))
-      (when (/= h 0)
-        (nvn-ctl-write cb +nvn-ctl-call+ 0 h))))
+  (when (and (> num-commands 0) (< num-commands #x80000000))
+    (dotimes (i num-commands)
+      (let ((h (nr64 (+ handles (* 8 i)))))
+        (declare (type (unsigned-byte 64) h))
+        (when (/= h 0)
+          (nvn-ctl-write cb +nvn-ctl-call+ 0 h)))))
   nil)
 
 (defun nvn-cmd-barrier (cb barrier)
