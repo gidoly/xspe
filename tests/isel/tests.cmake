@@ -110,6 +110,9 @@ xspe_eval_test(isel_synth ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/synth.li
 # the run-time RVSDG's store (src/isel/grv.lisp): hash-consing, folding, dead nodes, uniformity
 xspe_eval_test(isel_grv ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${CMAKE_CURRENT_LIST_DIR}/grv.lisp)
+# shared grv backend pass helpers (src/isel/grvpass.lisp): nested alias compression, theta cycle/predicate checks, gamma predicates
+xspe_eval_test(isel_grvpass ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${CMAKE_CURRENT_LIST_DIR}/grvpass.lisp)
 # grv's expansions (src/isel/grvexp.lisp): each against its kind's fold, on special and random operands
 xspe_eval_test(isel_grvexp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${CMAKE_CURRENT_LIST_DIR}/grvexp.lisp)

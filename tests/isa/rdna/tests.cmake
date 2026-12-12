@@ -218,6 +218,7 @@ if(EXISTS ${rdna_grvplans})
         ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
         ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
     xspe_eval_test(isel_grvrdna ${rdna_grv_base} ${rdna_t}/grvk.lisp)
+    xspe_eval_test(rdna_grvtheta ${rdna_grv_base} ${rdna_t}/grvtheta.lisp)
     xspe_lower_test(grvrdna ${rdna_grv_base} ${rdna_t}/grvlow.lisp)
     set(rdna_grv_gs ${XSPE_CORE} ${XSPE_GS} ${XSPE_RDNA_GFX1036}
         ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}

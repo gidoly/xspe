@@ -1,0 +1,38 @@
+;;;; grvtheta.lisp - regression test of shared grvpass theta lowering on Adreno ir3 (nested alias chaining, carried continue predicate, swap cycle + invariant output).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :present)
+
+(defun agk-run-theta (n)
+  (let* ((in #x1000) (out #x4000) (out2 #x8000) (bad 0)
+         (ninstr (progn (grvk-build-theta) (isel::grvadreno-compile)))
+         (mem (make-array #x4000 :initial-element 0)) (bases (vector 0 0 0 0)))
+    (when (= ninstr 0)
+      (format t "adreno grvtheta: refused, why ~D~%" isel::*grvadreno-why*)
+      (return-from agk-run-theta 0))
+    (let ((blk (list n in out 1 1000 out2 0 0)))
+      (loop for v in blk for k from 0 do (setf (aref mem (+ (ash +grvk-block+ -2) k)) v)))
+    (let ((consts (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)))
+      (setf (aref consts 0) +grvk-block+ (aref consts 1) n (aref consts 2) in (aref consts 3) out
+            (aref consts 4) 1 (aref consts 5) 1000 (aref consts 6) out2)
+      (let ((code (make-array ninstr)))
+        (dotimes (i ninstr) (setf (aref code i) (aref isel::*ad-code* i)))
+        (dolist (d (isa.adreno::ir3-check-delays code ninstr))
+          (format t "adreno grvtheta: delay violation ~S~%" d)
+          (incf bad))
+        (when (= (isa.adreno::ir3-exec code ninstr (ceiling n 64) 64 consts mem bases) 0)
+          (format t "adreno grvtheta: ir3-exec failed~%")
+          (return-from agk-run-theta 0))))
+    (dotimes (w (+ n 16))
+      (let ((got (aref mem (+ (ash out -2) w)))
+            (got2 (aref mem (+ (ash out2 -2) w)))
+            (want (if (< w n) (grvk-want-theta 0 w) 0))
+            (want2 (if (< w n) (grvk-want-theta 1 w) 0)))
+        (unless (and (= got want) (= got2 want2))
+          (when (< bad 8) (format t "adreno grvtheta: lane ~D ~8,'0X ~8,'0X, want ~8,'0X ~8,'0X~%" w got got2 want want2))
+          (incf bad))))
+    (format t "adreno grvtheta over ~D lanes: ~D wrong~%" n bad)
+    (if (= bad 0) 1 0)))
+
+(agk-run-theta 37)
+(agk-run-theta 130)

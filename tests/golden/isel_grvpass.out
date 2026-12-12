@@ -1,0 +1,21 @@
+nested-alias: overflow 0: 1
+nested-alias: i0 -> root: 1
+nested-alias: depth-2 keep1 -> root: 1
+nested-alias: depth-3 keep2 -> root: 1
+nested-alias: invariant own-out-p 0: 1
+nested-alias: invariant carry-p 0: 1
+nested-alias: max-carry 4: 1
+pred-clob: carried bool pred detected: 1
+pred-clob: fresh compare pred not clobbered: 1
+move-kind: swap read is stage-temp (2): 1
+move-kind: computed next is direct (1): 1
+move-kind: invariant slot skipped (0): 1
+move-kind: counter next is direct (1): 1
+liveness: outer value extended to loop end: 1
+liveness: carried out extended to loop end: 1
+gamma: pure small gamma is sel-p: 1
+gamma: impure gamma not sel-p: 1
+gamma: pure states-same-p 1: 1
+gamma: impure states-same-p 0: 1
+gamma: differing out own-out-p 1, folded out own-out-p 0: 1
+[exit 0]

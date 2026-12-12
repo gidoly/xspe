@@ -1,0 +1,35 @@
+open /dev/dri/renderD128: fd 3
+ioctl DRM_IOCTL_VERSION (C0406400) on fd 3: version_major=0 version_minor=0 version_patchlevel=0 name_len=40 name=7F0000000100 date_len=0 date=0 desc_len=0 desc=0
+ioctl DRM_IOCTL_I915_GEM_CONTEXT_CREATE_EXT (C010646D) on fd 3: ctx_id=0 flags=0 extensions=0
+ioctl DRM_IOCTL_I915_GEM_CONTEXT_SETPARAM (C0186475) on fd 3: ctx_id=1 size=0 param=8 value=0
+ioctl DRM_IOCTL_I915_GEM_CONTEXT_SETPARAM (C0186475) on fd 3: ctx_id=1 size=0 param=5 value=1
+ioctl DRM_IOCTL_I915_GEM_CREATE (C010645B) on fd 3: size=10000 handle=0 pad=0
+ioctl DRM_IOCTL_I915_GEM_MMAP_OFFSET (C0206464) on fd 3: handle=1 pad=0 offset=0 flags=1 extensions=0
+ioctl DRM_IOCTL_I915_GEM_CREATE (C010645B) on fd 3: size=10000 handle=0 pad=0
+ioctl DRM_IOCTL_I915_GEM_MMAP_OFFSET (C0206464) on fd 3: handle=2 pad=0 offset=0 flags=1 extensions=0
+ioctl DRM_IOCTL_I915_GEM_CREATE (C010645B) on fd 3: size=10000 handle=0 pad=0
+ioctl DRM_IOCTL_I915_GEM_MMAP_OFFSET (C0206464) on fd 3: handle=3 pad=0 offset=0 flags=1 extensions=0
+ioctl DRM_IOCTL_I915_GEM_EXECBUFFER2 (80406469) on fd 3: buffers_ptr=7F0000000100 buffer_count=3 batch_start_offset=0 batch_len=158 dr1=0 dr4=0 num_cliprects=0 cliprects_ptr=0 flags=40801 rsvd1=1 rsvd2=0
+  object 0: handle=1 relocation_count=0 relocs_ptr=0 alignment=0 offset=1000000 flags=10 rsvd1=0 rsvd2=0
+  object 1: handle=2 relocation_count=0 relocs_ptr=0 alignment=0 offset=2000000 flags=14 rsvd1=0 rsvd2=0
+  object 2: handle=3 relocation_count=0 relocs_ptr=0 alignment=0 offset=3000000 flags=14 rsvd1=0 rsvd2=0
+  PIPE_CONTROL (6 dwords)
+  PIPELINE_SELECT (1 dwords)
+  PIPE_CONTROL (6 dwords)
+  STATE_BASE_ADDRESS (19 dwords)
+  PIPE_CONTROL (6 dwords)
+  MEDIA_VFE_STATE (9 dwords)
+  PIPE_CONTROL (6 dwords)
+  MEDIA_CURBE_LOAD (4 dwords)
+  MEDIA_INTERFACE_DESCRIPTOR_LOAD (4 dwords)
+  GPGPU_WALKER (15 dwords): 00000000 00000000 00000000 40000000 00000000 00000000 00000003 00000000 00000000 00000001 00000000 00000001 0000FFFF FFFFFFFF
+  the EU guest ran 3 threads, 648 instructions, 0 data port faults
+  MEDIA_STATE_FLUSH (2 dwords)
+  PIPE_CONTROL (6 dwords)
+  MI_BATCH_BUFFER_END
+ioctl DRM_IOCTL_I915_GEM_WAIT (C010646C) on fd 3: bo_handle=1 flags=0 timeout_ns=3B9ACA00
+i915 grvtheta over 37 lanes: 0 wrong
+ioctl DRM_IOCTL_GEM_CLOSE (80086409) on fd 3: handle=1 pad=0
+ioctl DRM_IOCTL_GEM_CLOSE (80086409) on fd 3: handle=2 pad=0
+ioctl DRM_IOCTL_GEM_CLOSE (80086409) on fd 3: handle=3 pad=0
+[exit 0]

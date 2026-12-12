@@ -149,6 +149,7 @@ if(DEFINED XSPE_ISEL_I915)
     # two kernels (SX and grv's regions) lowered to the EU, the batch checked, run on the EU guest
     if(EXISTS ${i915_grvplans})
         xspe_eval_test(i915_grv ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_src}/euexec.lisp ${i915_grv} ${i915_t}/grv.lisp)
+        xspe_eval_test(i915_grvtheta ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_src}/euexec.lisp ${i915_grv} ${i915_t}/grvtheta.lisp)
     endif()
     # the same kernels on the device (not a ctest): build the target i915_grvdev, run build/tests/i915_grvdev
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/i915_grvdev.c

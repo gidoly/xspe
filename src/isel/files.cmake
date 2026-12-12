@@ -38,7 +38,7 @@ set(XSPE_ISEL_FMODEL_UNSAFE ${CMAKE_CURRENT_LIST_DIR}/fmodelunsafe.lisp)
 # the run-time RVSDG (grv.lisp, docs/meta.md): loaded by the back ends that build it, after XSPE_ISEL_CORE's
 # package.lisp: an i915 kit's (below)
 set(XSPE_ISEL_GRV ${CMAKE_CURRENT_LIST_DIR}/fmodel${XSPE_FLOAT_MODEL}.lisp ${CMAKE_CURRENT_LIST_DIR}/grv.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/grvexp.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/grvexp.lisp ${CMAKE_CURRENT_LIST_DIR}/grvpass.lisp)
 # host APIs as command ISAs (docs/hostisa.md): the declarations and the frame's solver, after XSPE_ISEL_CORE's
 # package.lisp; each back end's table is src/hostisa/<option>/<host>.lisp
 set(XSPE_ISEL_HOSTISA ${CMAKE_CURRENT_LIST_DIR}/hostisa.lisp)
