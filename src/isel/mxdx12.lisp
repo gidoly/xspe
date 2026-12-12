@@ -316,7 +316,8 @@
           isa.sm53::iadd-r isa.sm53::iadd-c isa.sm53::iadd-i isa.sm53::iadd32i
           isa.sm53::iadd3-r isa.sm53::iadd3-c isa.sm53::iadd3-i
           isa.sm53::iscadd-r isa.sm53::iscadd-c isa.sm53::iscadd-i isa.sm53::iscadd32i
-          isa.sm53::lop-r isa.sm53::lop-c isa.sm53::lop-i isa.sm53::lop32i isa.sm53::lop3-c
+          isa.sm53::lop-r isa.sm53::lop-c isa.sm53::lop-i isa.sm53::lop32i
+          isa.sm53::lop3-r isa.sm53::lop3-c isa.sm53::lop3-i
           isa.sm53::sel-r isa.sm53::sel-c isa.sm53::sel-i
           isa.sm53::iset-r isa.sm53::iset-c isa.sm53::iset-i
           isa.sm53::isetp-r isa.sm53::isetp-c isa.sm53::isetp-i
@@ -352,8 +353,8 @@
           isa.sm53::f2f-r isa.sm53::f2f-c isa.sm53::f2f-i isa.sm53::f2i-r isa.sm53::f2i-c
           isa.sm53::ldc isa.sm53::al2p isa.sm53::ald isa.sm53::ast isa.sm53::ipa isa.sm53::isberd
           isa.sm53::texs isa.sm53::tlds isa.sm53::tld4s
-          isa.sm53::tex isa.sm53::tld isa.sm53::tex-b isa.sm53::tld-b
-          isa.sm53::txq isa.sm53::txq-b))
+          isa.sm53::tex isa.sm53::tld isa.sm53::tld4 isa.sm53::txq
+          isa.sm53::tex-b isa.sm53::tld-b isa.sm53::tld4-b isa.sm53::txq-b))
 
 (in-package :mxdx12)
 
@@ -1683,6 +1684,16 @@
   (declare (type (unsigned-byte 32) comps))
   (case comps (#x29 0) (#x2B 3) (#x30 4) (otherwise -1)))
 
+(defun mx-dx12-tex-dxf (code comps)
+  "host DXGI format for guest texture CODE (TIC COMPONENTS COMPS), preserving native depth/stencil formats"
+  (declare (type (unsigned-byte 32) code comps))
+  (case comps
+    ((#x29 #x2A #x2B) (isa.dx12:dx12-value "DXGI_FORMAT_D24_UNORM_S8_UINT"))
+    (#x2F (isa.dx12:dx12-value "DXGI_FORMAT_D32_FLOAT"))
+    (#x30 (isa.dx12:dx12-value "DXGI_FORMAT_D32_FLOAT_S8X24_UINT"))
+    (#x3A (isa.dx12:dx12-value "DXGI_FORMAT_D16_UNORM"))
+    (otherwise (isa.dx12:dx12-format-of code :texture))))
+
 (defmacro mx-dx12-gget (bytes base off)
   (case bytes
     (1 `(mx-gpu-read8 (wrap 64 (+ ,base ,off))))
@@ -1896,16 +1907,18 @@
            (d3 (= kind (gfx-code texture-kind d3)))
            (is-cube (or (= kind (gfx-code texture-kind cube))
                         (= kind (gfx-code texture-kind cube-shadow))))
-           (layers (if is-cube 6 1))
-           (dxf0 (isa.dx12:dx12-format-of code :texture))
-           (xfm (isa.dx12:dx12-format-transform code :texture))
+           (raw-d (gs texture u depth))
+           (d (if d3 raw-d 1))
+           (layers (cond (is-cube 6) ((not d3) (max 1 raw-d)) (t 1)))
+           (comps (logand (mx-texfmt-gpu code) #x7F))
+           (ds-repack (or (= comps #x29) (= comps #x2A) (= comps #x2B) (= comps #x30)))
+           (dxf0 (mx-dx12-tex-dxf code comps))
+           (xfm (if ds-repack 1 (isa.dx12:dx12-format-transform code :texture)))
            (srgb-bit (if (/= (gs texture u srgb) 0) 1 0))
            (srgb-dxf (if (/= srgb-bit 0) (isa.dx12:dx12-srgb-format dxf0) 0))
            (host-dxf (if (/= srgb-dxf 0) srgb-dxf dxf0))
-           (comps (logand (mx-texfmt-gpu code) #x7F))
            (w (gs texture u width))
            (h (gs texture u height))
-           (d (gs texture u depth))
            (levels (mx-dx12-tex-levels w h d is-cube (gs texture u levels)))
            (wb (mx-tex-row-bytes comps w))
            (rows (mx-tex-block-rows comps h))
@@ -1923,7 +1936,7 @@
            (host-bpp (if (/= xfm 0) (isa.dx12:dx12-format-host-bytes code :texture) 0))
            (depth-p (isa.dx12:dx12-depth-format-p host-dxf))
            (d32s8 (= host-dxf (isa.dx12:dx12-value "DXGI_FORMAT_D32_FLOAT_S8X24_UINT")))
-           (copy-bpp (if (/= xfm 0) (if d32s8 4 host-bpp) 0))
+           (copy-bpp (if ds-repack 4 (if (/= xfm 0) (if d32s8 4 host-bpp) 0)))
            (st-off (mx-dx12-stencil-offset comps))
            (has-ds-stencil (and (/= st-off -1)
                                 (or (= host-dxf (isa.dx12:dx12-value "DXGI_FORMAT_D24_UNORM_S8_UINT"))
@@ -1935,15 +1948,15 @@
            (slots (max 1 (present:host-dx12p-in-flight)))
            (ring-slice (if (= total-ring 0) (* 16 1024 1024) (floor total-ring slots)))
            (st-slice-stage (* (wrap 64 (logand (+ w 255) (lognot 255))) h)))
-      (declare (type (unsigned-byte 32) code kind layers dxf0 xfm srgb-bit srgb-dxf host-dxf comps
-                     w h d levels wb rows tile bh bd pitch gbytes host-bpp copy-bpp
+      (declare (type (unsigned-byte 32) code kind raw-d d layers dxf0 xfm srgb-bit srgb-dxf host-dxf comps
+                     w h levels wb rows tile bh bd pitch gbytes host-bpp copy-bpp
                      host-wb total-ring slots ring-slice)
                (type (signed-byte 32) st-off)
                (type (unsigned-byte 64) gva layer-stride size slice-upload slice-stage st-slice-stage))
       (cond ((or (= host-dxf 0) (= w 0) (= h 0) (= wb 0) (= rows 0) (= size 0)
                  (and (/= xfm 0) (or (= gbytes 0) (= copy-bpp 0))))
              (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 0)))
-            ((and is-cube (or (/= w h) (/= d 1)))
+            ((and is-cube (or (/= w h) (/= raw-d 1)))
              (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 1)))
             ((or (= slice-upload 0)
                  (> slice-upload ring-slice)
@@ -1962,7 +1975,7 @@
                                  tdxf
                                  host-dxf)))
               (declare (type (unsigned-byte 32) alias-dxf))
-              (when (and (not d3) (not is-cube) (= d 1) (= levels 1)
+              (when (and (not d3) (not is-cube) (= layers 1) (= d 1) (= levels 1)
                          (/= tdxf 0) (= tdxf alias-dxf) (<= w rw) (<= h rh)
                          (not (mx-dx12-target-attached-p gfx rt-img)))
                 (when (and (= w rw) (= h rh))
@@ -1973,7 +1986,8 @@
                     (declare (type (unsigned-byte 32) crop))
                     (when (/= crop 0)
                       (return-from mx-dx12-texture-at crop)))))))))
-      (let* ((tkey (logior tile (ash srgb-bit 24) (ash (if is-cube 1 0) 25)))
+      (let* ((tkey (logior tile (ash (if (> layers 1) (logand layers #xFFFF) 0) 8)
+                           (ash srgb-bit 24) (ash (if is-cube 1 0) 25)))
              (i (present::texcache-find gva code w h d levels
                                        (gs texture u layout) tkey pitch size)))
         (declare (type (unsigned-byte 32) tkey i))
@@ -2049,17 +2063,27 @@
                                                               (+ (* z lpitch lrows) (* y lpitch) (* x gbytes))))))
                                          (uoff (wrap 32 (+ at (* copy-bpp (+ x (* y lw) (* zi lw lh)))))))
                                      (declare (type (unsigned-byte 64) src) (type (unsigned-byte 32) uoff))
-                                     (if (= xfm 1)
-                                         (macrolet ((rd (bytes off) `(mx-dx12-gget ,bytes src ,off))
-                                                    (wr (bytes off val) `(mx-dx12-uput ,bytes uoff ,off ,val copy-bpp)))
-                                           (isa.dx12:dx12-repack code :texture rd wr))
-                                         (let ((k 0))
-                                           (declare (type (unsigned-byte 32) k))
-                                           (loop while (< k copy-bpp) do
-                                             (dotimes (b xfm)
-                                               (present:present-put8 (wrap 32 (+ uoff k b))
-                                                                     (mx-gpu-read8 (wrap 64 (+ src k (- xfm 1 b))))))
-                                             (setq k (+ k xfm)))))))))))
+                                     (cond
+                                       (ds-repack
+                                        (let ((raw32 (mx-gpu-read32 src)))
+                                          (declare (type (unsigned-byte 32) raw32))
+                                          (present:present-put32 uoff
+                                                                 (case comps
+                                                                   (#x29 (ldb (byte 24 8) raw32))
+                                                                   ((#x2A #x2B) (logand raw32 #xFFFFFF))
+                                                                   (otherwise raw32)))))
+                                       ((= xfm 1)
+                                        (macrolet ((rd (bytes off) `(mx-dx12-gget ,bytes src ,off))
+                                                   (wr (bytes off val) `(mx-dx12-uput ,bytes uoff ,off ,val copy-bpp)))
+                                          (isa.dx12:dx12-repack code :texture rd wr)))
+                                       (t
+                                        (let ((k 0))
+                                          (declare (type (unsigned-byte 32) k))
+                                          (loop while (< k copy-bpp) do
+                                            (dotimes (b xfm)
+                                              (present:present-put8 (wrap 32 (+ uoff k b))
+                                                                    (mx-gpu-read8 (wrap 64 (+ src k (- xfm 1 b))))))
+                                            (setq k (+ k xfm))))))))))))
                           (bl
                            (mx-dx12-put-bl-slice at level-gva lwb lrows z0 batch-d lrows lbh lbd))
                           ((= lpitch lwb)
@@ -2135,6 +2159,49 @@
           (1 (setq c1 v))
           (2 (setq c2 v))
           (otherwise (setq c3 v)))))
+    (isa.dx12:dx12-shader-component-mapping c0 c1 c2 c3)))
+
+(defun mx-dx12-stencil-component (comps)
+  "canonical component-swizzle of the stencil channel in TIC COMPONENTS code COMPS, or 0 for none"
+  (declare (type (unsigned-byte 32) comps))
+  (case comps
+    ((#x0E #x29) (gfx-code component-swizzle r))
+    ((#x0D #x2B #x30) (gfx-code component-swizzle g))
+    (otherwise 0)))
+
+(defun mx-dx12-reads-stencil-p (gfx u comps)
+  "non-nil when unit U of GFX samples the stencil channel of a depth/stencil format"
+  (declare (type gfx gfx) (type (unsigned-byte 32) u comps))
+  (let ((sc (mx-dx12-stencil-component comps)))
+    (declare (type (unsigned-byte 32) sc))
+    (and (/= sc 0) (= (gs texture u swizzle-r) sc))))
+
+(defun mx-dx12-stencil-srv-format (dxf)
+  "DXGI uint stencil SRV format corresponding to depth-stencil format DXF, or 0 if none"
+  (declare (type (unsigned-byte 32) dxf))
+  (cond ((= dxf (isa.dx12:dx12-value "DXGI_FORMAT_D24_UNORM_S8_UINT"))
+         (isa.dx12:dx12-value "DXGI_FORMAT_X24_TYPELESS_G8_UINT"))
+        ((= dxf (isa.dx12:dx12-value "DXGI_FORMAT_D32_FLOAT_S8X24_UINT"))
+         (isa.dx12:dx12-value "DXGI_FORMAT_X32_TYPELESS_G8X24_UINT"))
+        (t 0)))
+
+(defun mx-dx12-depth-swizzle (gfx u sc stencil-p)
+  "packed D3D12 Shader4ComponentMapping for depth (.r) or stencil (.g in DXGI) SRV of unit U"
+  (declare (type gfx gfx) (type (unsigned-byte 32) u sc))
+  (let ((c0 0) (c1 0) (c2 0) (c3 0))
+    (declare (type (unsigned-byte 32) c0 c1 c2 c3))
+    (dotimes (o 4)
+      (let* ((s (case o (0 (gs texture u swizzle-r)) (1 (gs texture u swizzle-g))
+                  (2 (gs texture u swizzle-b)) (otherwise (gs texture u swizzle-a))))
+             (v (cond (stencil-p
+                       (cond ((= s sc) (gfx-code component-swizzle g))
+                             ((= s (gfx-code component-swizzle one)) (gfx-code component-swizzle one))
+                             (t (gfx-code component-swizzle zero))))
+                      ((= s (gfx-code component-swizzle zero)) (gfx-code component-swizzle zero))
+                      ((= s (gfx-code component-swizzle one)) (gfx-code component-swizzle one))
+                      (t (gfx-code component-swizzle r)))))
+        (declare (type (unsigned-byte 32) s v))
+        (case o (0 (setq c0 v)) (1 (setq c1 v)) (2 (setq c2 v)) (otherwise (setq c3 v)))))
     (isa.dx12:dx12-shader-component-mapping c0 c1 c2 c3)))
 
 (defun mx-dx12-srv (image format view-type mapping levels)
@@ -2256,12 +2323,27 @@
     (declare (type (unsigned-byte 32) ubase ucount) (type (unsigned-byte 64) key))
     (dotimes (k ucount key)
       (let* ((u (+ ubase k))
-             (word (present::progs-unit entry u)))
-        (declare (type (unsigned-byte 32) u word))
-        (unless (or (= word #xFFFFFFFF) (logtest (ldb (byte 8 16) word) +shade-sample-array+))
+             (word (present::progs-unit entry u))
+             (flags (ldb (byte 8 16) word))
+             (dim (ldb (byte 8 24) word)))
+        (declare (type (unsigned-byte 32) u word flags dim))
+        (unless (or (= word #xFFFFFFFF)
+                    (and (logtest flags +shade-sample-array+) (/= dim (gfx-code shade-dim dim-2d))))
           (when (/= (mx-derive-texture ch u (mx-dx12-unit-handle ch stage entry u word)) 0)
-            (let ((nk (mx-dx12-texture-kind (gs texture u format))))
-              (declare (type (unsigned-byte 8) nk))
+            (let* ((code (gs texture u format))
+                   (comps (logand (mx-texfmt-gpu code) #x7F))
+                   (dxf0 (mx-dx12-tex-dxf code comps))
+                   (rt-img (mx-dx12-target-at (gs texture u address)))
+                   (tslot (if (= rt-img 0) (+mx-dx12-targets+) (mx-dx12-target-slot-of rt-img)))
+                   (tdxf (if (< tslot (+mx-dx12-targets+)) (aref (mxdtc-dxgifmt *mx-dx12-tcache*) tslot) 0))
+                   (dxf (if (and (or (= comps #x0D) (= comps #x0E))
+                                 (= tdxf (isa.dx12:dx12-value "DXGI_FORMAT_D24_UNORM_S8_UINT")))
+                            tdxf dxf0))
+                   (reads-stencil (and (/= (mx-dx12-stencil-srv-format dxf) 0)
+                                       (mx-dx12-reads-stencil-p gfx u comps)))
+                   (nk (if reads-stencil 1 (mx-dx12-texture-kind code))))
+              (declare (type (unsigned-byte 32) code comps dxf0 rt-img tslot tdxf dxf)
+                       (type (unsigned-byte 8) nk))
               (when (/= nk 0)
                 (setq key (logior key (ash nk (* 2 u))))))))))))
 
@@ -2273,37 +2355,47 @@
          (flags (ldb (byte 8 16) word))
          (dim (ldb (byte 8 24) word))
          (shadow (logtest flags +shade-sample-shadow+))
-         (image (if (logtest flags +shade-sample-array+)
+         (is-array (logtest flags +shade-sample-array+))
+         (image (if (and is-array (/= dim (gfx-code shade-dim dim-2d)))
                     0
                     (mx-dx12-texture-at p ch u (mx-dx12-unit-handle ch stage entry u word)))))
     (declare (type (unsigned-byte 32) flags dim image))
     (when (= image 0)
       (return-from mx-dx12-unit 7))
     (let* ((code (gs texture u format))
-           (dxf0 (isa.dx12:dx12-format-of code :texture))
+           (comps (logand (mx-texfmt-gpu code) #x7F))
+           (dxf0 (mx-dx12-tex-dxf code comps))
            (srgb-dxf (if (/= (gs texture u srgb) 0) (isa.dx12:dx12-srgb-format dxf0) 0))
            (host-dxf (if (/= srgb-dxf 0) srgb-dxf dxf0))
            (tslot (mx-dx12-target-slot-of image))
            (tdxf (if (< tslot (+mx-dx12-targets+)) (aref (mxdtc-dxgifmt *mx-dx12-tcache*) tslot) 0))
-           (srv-dxf (if (and (/= tdxf 0) (isa.dx12:dx12-depth-format-p tdxf)) tdxf host-dxf))
-           (depth (isa.dx12:dx12-depth-format-p srv-dxf))
+           (base-dxf (if (and (/= tdxf 0) (isa.dx12:dx12-depth-format-p tdxf)) tdxf host-dxf))
+           (depth (isa.dx12:dx12-depth-format-p base-dxf))
+           (st-dxf (mx-dx12-stencil-srv-format base-dxf))
+           (reads-stencil (and depth (/= st-dxf 0) (mx-dx12-reads-stencil-p gfx u comps)))
+           (srv-dxf (if reads-stencil st-dxf base-dxf))
+           (mapping (if depth
+                        (mx-dx12-depth-swizzle gfx u (mx-dx12-stencil-component comps) reads-stencil)
+                        (mx-dx12-swizzle code u)))
            (kind (gs texture u kind))
            (d3 (= kind (gfx-code texture-kind d3)))
            (is-cube (or (= kind (gfx-code texture-kind cube))
                         (= kind (gfx-code texture-kind cube-shadow))))
-           (view-type (cond (d3 1) (is-cube 2) (t 0)))
+           (view-type (cond (d3 1) (is-cube 2) (is-array 4) (t 0)))
            (tex-kind (mx-dx12-texture-kind code))
-           (int-p (if (/= tex-kind 0) 1 0))
+           (int-p (if (or reads-stencil (/= tex-kind 0)) 1 0))
            (levels (mx-dx12-tex-levels (gs texture u width) (gs texture u height)
                                        (gs texture u depth) is-cube (gs texture u levels))))
       (declare (type (unsigned-byte 8) tex-kind int-p)
-               (type (unsigned-byte 32) code dxf0 srgb-dxf host-dxf tslot tdxf srv-dxf kind view-type levels))
+               (type (unsigned-byte 32) code comps dxf0 srgb-dxf host-dxf tslot tdxf base-dxf
+                     st-dxf srv-dxf mapping kind view-type levels))
       (cond ((or (and shadow (or (not depth) (/= int-p 0)))
+                 (and is-array (or d3 is-cube))
                  (not (eq d3 (= dim (gfx-code shade-dim dim-3d))))
                  (not (eq is-cube (= dim (gfx-code shade-dim dim-cube)))))
              7)
             (t
-             (let ((srv (mx-dx12-srv image srv-dxf view-type (mx-dx12-swizzle code u) levels))
+             (let ((srv (mx-dx12-srv image srv-dxf view-type mapping levels))
                    (smp (mx-dx12-sampler p u (if shadow 1 0) int-p)))
                (declare (type (unsigned-byte 32) srv smp))
                (if (or (= srv 0) (= smp 0))
@@ -2444,9 +2536,15 @@
           (let* ((addr (gfx-ref gfx vertex-buffer b address))
                  (sz (gfx-ref gfx vertex-buffer b size))
                  (stride (gfx-ref gfx vertex-binding b stride))
-                 (need (max 16 (* (max 16 stride) max-v)))
+                 (inst-p (= (gfx-ref gfx vertex-binding b input-rate) (gfx-code input-rate instance)))
+                 (elem-cnt (if inst-p
+                               (+ (gfx-ref gfx draw first-instance)
+                                  (max 1 (ceiling (max 1 (gfx-ref gfx draw instances))
+                                                  (max 1 (gfx-ref gfx vertex-binding b divisor)))))
+                               max-v))
+                 (need (max 16 (* (max 16 stride) elem-cnt)))
                  (bytes (min #x100000 (if (and (> sz 0) (<= sz #x100000)) sz need))))
-            (declare (type (unsigned-byte 64) addr sz) (type (unsigned-byte 32) stride need bytes))
+            (declare (type (unsigned-byte 64) addr sz) (type (unsigned-byte 32) stride elem-cnt need bytes))
             (if (= addr 0)
                 (return-from mx-dx12-prepare-inputs 0)
                 (let ((off (mx-dx12-reserve-upload present:*present* bytes 16 0)))

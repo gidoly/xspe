@@ -296,7 +296,27 @@
           ;; (- 1 x) on a 1-bit predicate -> (logxor x 1) for DXIL boolean xor
           ((and (eq (car expr) '-) (= (length expr) 3)
                 (eql (second expr) 1) (eql (uwidth (third expr)) 1))
-           (push `(logxor ,(third expr) 1) out))))
+           (push `(logxor ,(third expr) 1) out))
+          ;; (wrap 32 (dpb ins (byte w o) base)) with static, if-free w >= 0 and o in [0, 31]
+          ;; -> shift-and-mask so BFI_I covers when w can reach 32 or exceeds dx.op.bfi's static bound
+          ((and (eq kind :u32) (eq (car expr) 'wrap) (eql (second expr) 32) (= (length expr) 3)
+                (consp (third expr)) (eq (car (third expr)) 'dpb) (= (length (third expr)) 4)
+                (consp (third (third expr))) (eq (car (third (third expr))) 'byte)
+                (= (length (third (third expr))) 3)
+                *static-p*
+                (let* ((d (third expr)) (w (second (third d))) (o (third (third d))))
+                  (and (funcall *static-p* w) (funcall *static-p* o)
+                       (not (mentions-p w '(if))) (not (mentions-p o '(if)))
+                       (multiple-value-bind (lo hi) (const-range o)
+                         (and lo (>= lo 0) (<= hi 31)))
+                       (multiple-value-bind (wlo whi) (const-range w)
+                         (declare (ignore whi))
+                         (and wlo (>= wlo 0))))))
+           (let* ((d (third expr)) (ins (second d)) (w (second (third d))) (o (third (third d))) (base (fourth d))
+                  (mask `(wrap 32 (ash (- (ash 1 ,w) 1) ,o))))
+             (push `(logior (logand ,base (wrap 32 (lognot ,mask)))
+                            (logand (wrap 32 (ash ,ins ,o)) ,mask))
+                   out)))))
       out))
 
   (defun dxil-gpu-any-nan-alternatives (expr kind)

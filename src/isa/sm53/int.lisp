@@ -151,20 +151,20 @@
     (when (= cc 1) (cc-logic v x))))
 
 ;;; ---- LOP3 ([sm53_int.sail] execute_LOP3; lut3.sail) --------------------------
-;; core's lut3: bit i of the result is bit (4 a_i + 2 b_i + c_i) of lut, the
-;; truth table of a, b and c. cc with x as LOP's; the register form's predicate
-;; as LOP's
+;; core's lut3-bits: bit i of the result is bit (4 a_i + 2 b_i + c_i) of lut, the
+;; truth table of a, b and c (branchless so arbitrary lut solves in one plan).
+;; cc with x as LOP's; the register form's predicate as LOP's
 (defsm53 lop3-r (:doc "LOP3_R")
-  (let ((v (lut3 32 lut (reg gpr ra) (b-reg) (reg gpr rc))))
+  (let ((v (lut3-bits 32 lut (reg gpr ra) (b-reg) (reg gpr rc))))
     (set-reg gpr rd v)
     (when (= cc 1) (cc-logic v x))
     (lop-predicate v)))
 (defsm53 lop3-c (:doc "LOP3_C")
-  (let ((v (lut3 32 lut (reg gpr ra) (b-cbuf) (reg gpr rc))))
+  (let ((v (lut3-bits 32 lut (reg gpr ra) (b-cbuf) (reg gpr rc))))
     (set-reg gpr rd v)
     (when (= cc 1) (cc-logic v x))))
 (defsm53 lop3-i (:doc "LOP3_I")
-  (let ((v (lut3 32 lut (reg gpr ra) (b-imm) (reg gpr rc))))
+  (let ((v (lut3-bits 32 lut (reg gpr ra) (b-imm) (reg gpr rc))))
     (set-reg gpr rd v)
     (when (= cc 1) (cc-logic v x))))
 
@@ -442,11 +442,15 @@
                           ((= safe 0) ,(if left 'hi 'lo))
                           ((< safe 32)
                            ,(if left
-                                '(wrap 32 (logior (ash hi safe) (ash lo (- safe 32))))
-                                '(wrap 32 (logior (ash lo (- safe)) (ash hi (- 32 safe))))))
+                                '(logior (wrap 32 (ash hi (logand safe 31)))
+                                         (ash lo (- (logand (- 32 safe) 31))))
+                                '(logior (ash lo (- (logand safe 31)))
+                                         (wrap 32 (ash hi (logand (- 32 safe) 31))))))
                           (t ,(if left
-                                  '(wrap 32 (ash lo (- safe 32)))
-                                  '(if (= ms 3) (wrap 32 (ash (sext 32 hi) (- 32 safe))) (ash hi (- 32 safe)))))))))))
+                                  '(wrap 32 (ash lo (logand (- safe 32) 31)))
+                                  '(if (= ms 3)
+                                       (wrap 32 (ash (sext 32 hi) (- (logand (- safe 32) 31))))
+                                       (ash hi (- (logand (- safe 32) 31))))))))))))
 
 (defsm53 shf-lr (:doc "SHF_LR") (shf-body (b-reg) max-shift t))
 (defsm53 shf-li (:doc "SHF_LI") (shf-body imm (bit-field imm 17 2) t))

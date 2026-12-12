@@ -29,7 +29,7 @@
           isa.sm53::mov-r isa.sm53::mov-c isa.sm53::mov-i isa.sm53::mov32i
           isa.sm53::iadd-r isa.sm53::iadd-c isa.sm53::iadd-i isa.sm53::iadd32i
           isa.sm53::iadd3-r isa.sm53::iadd3-i
-          isa.sm53::lop-r isa.sm53::lop-c isa.sm53::lop3-c isa.sm53::lop32i
+          isa.sm53::lop-r isa.sm53::lop-c isa.sm53::lop3-r isa.sm53::lop3-c isa.sm53::lop3-i isa.sm53::lop32i
           isa.sm53::sel-r isa.sm53::isetp-r isa.sm53::isetp-c isa.sm53::isetp-i
           isa.sm53::iset-r isa.sm53::iset-i isa.sm53::imnmx-r
           isa.sm53::shl-i isa.sm53::shr-i isa.sm53::shf-li isa.sm53::shf-rr isa.sm53::shf-ri
@@ -38,7 +38,7 @@
           isa.sm53::bfe-i isa.sm53::bfi-i
           isa.sm53::imul-r isa.sm53::imul-i isa.sm53::imul32i isa.sm53::imad-r isa.sm53::imad-i isa.sm53::imad32i
           isa.sm53::xmad-r isa.sm53::xmad-i isa.sm53::lea-lr isa.sm53::lea-hr isa.sm53::icmp-r isa.sm53::icmp-i
-          isa.sm53::i2i-r isa.sm53::pset isa.sm53::psetp isa.sm53::r2p-i
+          isa.sm53::i2i-r isa.sm53::pset isa.sm53::psetp isa.sm53::cset isa.sm53::csetp isa.sm53::r2p-i
           isa.sm53::ldc isa.sm53::al2p
           isa.sm53::bra isa.sm53::brx isa.sm53::ssy isa.sm53::sync
           isa.sm53::pbk isa.sm53::brk
@@ -247,6 +247,20 @@
                  (cctll)
                  (bpt)
                  (iadd-r :rd 0 :ra 12 :rb 18)
+                 (exit)))
+  (dx-run-case "cs-wave10" xl
+               '((mov32i :rd 1 :imm32 #x12345678)
+                 (mov32i :rd 2 :imm32 #x00000408)
+                 (mov32i :rd 3 :imm32 #xAABBCCDD)
+                 (lop3-i :rd 4 :ra 1 :rc 3 :imm #x33 :lut #xAC)
+                 (lop3-r :rd 10 :ra 1 :rb 2 :rc 4 :lut #x96 :pred-d 7)
+                 (bfe-i :rd 5 :ra 10 :imm #x0408 :signed 0 :rev 0)
+                 (bfi-i :rd 6 :ra 1 :rc 5 :imm #x0408)
+                 (shf-li :rd 7 :ra 6 :rc 3 :imm 4 :w 0 :xmode 0)
+                 (shf-ri :rd 8 :ra 7 :rc 3 :imm 4 :w 0 :xmode 0)
+                 (csetp :pred-d 0 :pred-dn 7 :pred-s 7 :bop 0 :cc-test 2)
+                 (cset :rd 9 :pred-s 7 :bop 0 :bf 0 :cc-test 2)
+                 (iadd-r :rd 0 :ra 8 :rb 9)
                  (exit)))
   ;; Direct window UAV + barrier DXIL emission check (u0 + u1 + dx.op.barrier)
   (let* ((m (isa.dxil:make-dxil-module)))
@@ -596,6 +610,24 @@
                     (tld4-b :rd 0 :ra 4 :rb 10 :ttype 1 :comp 1 :mask 15)
                     (fadd-r :rd 0 :ra 0 :rb 8)
                     (fadd-r :rd 1 :ra 1 :rb 16)
+                    (exit)))
+                  ("ps-tex-1d"
+                   ((ipa :rd 4 :ra 255 :attr #x80 :mode 0 :pred-d 7)
+                    (mov32i :rd 6 :imm32 1)
+                    (mov32i :rd 7 :imm32 0)
+                    (tex :rd 8 :ra 4 :rb 255 :offset 0 :ttype 0 :mask 15)
+                    (tld :rd 12 :ra 6 :rb 255 :offset 0 :ttype 0 :mask 15)
+                    (txq :rd 16 :ra 7 :offset 0 :query 1 :mask #xF)
+                    (i2f-r :rd 17 :rb 17 :src-fmt 2 :dst-fmt 2 :rnd 0 :sel 0)
+                    (fadd-r :rd 0 :ra 8 :rb 12)
+                    (fadd-r :rd 1 :ra 9 :rb 17)
+                    (exit)))
+                  ("ps-tld-2darray"
+                   ((mov32i :rd 2 :imm32 1)
+                    (mov32i :rd 3 :imm32 1)
+                    (mov32i :rd 4 :imm32 2)
+                    (mov32i :rd 8 :imm32 0)
+                    (tld :rd 0 :ra 2 :rb 8 :lod 1 :offset 0 :ttype 1 :array 1 :mask 15)
                     (exit)))))
       (let* ((tname (first tc))
              (words (dx-prog (second tc)))
@@ -631,6 +663,29 @@
                     (texs :rd 0 :ra 12 :rb 13 :rd2 2 :offset 0 :swz 4 :ttype 1 :fp32 1)
                     (iadd-r :rd 0 :ra 0 :rb 8)
                     (iadd-r :rd 1 :ra 1 :rb 9)
+                    (exit)))
+                  ("ps-tex-1d-uint" 1 1
+                   ((mov32i :rd 4 :imm32 1)
+                    (mov32i :rd 5 :imm32 0)
+                    (tld :rd 8 :ra 4 :rb 255 :offset 0 :ttype 0 :mask 15)
+                    (txq :rd 12 :ra 5 :offset 0 :query 1 :mask #xF)
+                    (mov32i :rd 16 :imm32 #x3E800000)
+                    (tex :rd 0 :ra 16 :rb 255 :offset 0 :ttype 0 :mask 15)
+                    (iadd-r :rd 0 :ra 0 :rb 8)
+                    (iadd-r :rd 1 :ra 1 :rb 13)
+                    (exit)))
+                  ("ps-int-tld-2darray" 1 1
+                   ((mov32i :rd 2 :imm32 1)
+                    (mov32i :rd 3 :imm32 0)
+                    (mov32i :rd 4 :imm32 0)
+                    (mov32i :rd 8 :imm32 0)
+                    (tld :rd 12 :ra 2 :rb 8 :lod 1 :offset 0 :ttype 1 :array 1 :mask 15)
+                    (mov32i :rd 16 :imm32 1)
+                    (mov32i :rd 17 :imm32 #x3E800000)
+                    (mov32i :rd 18 :imm32 #x3E800000)
+                    (tex :rd 0 :ra 16 :rb 255 :offset 0 :ttype 1 :array 1 :mask 15)
+                    (iadd-r :rd 0 :ra 0 :rb 12)
+                    (iadd-r :rd 1 :ra 1 :rb 13)
                     (exit)))))
       (let* ((tname (first tc))
              (rt-ty (second tc))
