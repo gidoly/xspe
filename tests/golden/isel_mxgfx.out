@@ -1,0 +1,3 @@
+maxwell: a texture or sampler index past its pool's largest is refused (counted)
+isel_mxgfx: 53 checks, 0 fails
+[exit 0]

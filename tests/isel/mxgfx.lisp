@@ -1,0 +1,449 @@
+;;;; mxgfx.lisp - test suite for src/isel/mxgfx.lisp (backend-neutral Maxwell 3D -> core:gfx bridge).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isel)
+
+(host-wmem-reserve 39)
+
+(defconstant +guest+ #x1000000000)
+(defconstant +pb+ #x2000)
+(defconstant +cb-vs+ #x4000)
+(defconstant +cb-fs+ #x5000)
+(defconstant +tic-pool+ #x6000)
+(defconstant +tsc-pool+ #x7000)
+(defconstant +shader-a+ #x8000)
+(defconstant +shader-b+ #x9000)
+(defconstant +ch+ 7)
+
+(isa.sm53:maxwell-reset)
+(isa.sm53:gmmu-map 0 +guest+ #x20000 0)
+
+(defun gput (gva v)
+  (wmem-write 32 (isa.sm53:gmmu-translate gva) v))
+
+(defvar *pb-pos* +pb+)
+(defvar *words* nil)
+(defun emit-w (&rest ws) (setq *words* (append *words* ws)))
+(defun emit-reg (m v)
+  (emit-w (isa.sm53:pb-header isa.sm53:+pb-increasing+ 0 m 1) v))
+
+(defun run-pb ()
+  (let ((va *pb-pos*) (n (length *words*)))
+    (loop for x in *words* for i from 0 do (gput (+ va (* 4 i)) x))
+    (setq *pb-pos* (+ *pb-pos* (* 4 n)) *words* nil)
+    (isa.sm53:maxwell-submit-begin +ch+ 1 0 isa.sm53:+no-syncpt+ 0)
+    (isa.sm53:maxwell-submit-entry (logior va (ash n 42)))
+    (isa.sm53:maxwell-run 0)))
+
+(defvar *checks* 0)
+(defvar *fails* 0)
+(defun chk (name cond)
+  (setq *checks* (+ *checks* 1))
+  (unless cond
+    (setq *fails* (+ *fails* 1))
+    (format t "FAIL: ~A~%" name)))
+
+;;; ---- 1. Bind 3D class & program full Maxwell 3D register state via pushbuffer ----------------------
+
+;; Bind subchannel 0 to 3D class
+(emit-reg isa.sm53:+p-bind-object+ isa.sm53:+class-3d+)
+
+;; Surface clip: 1280x720 at (0, 0)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-surface-clip-horizontal)
+          (isa.sm53:mxw :3d isa.sm53::set-surface-clip-horizontal (isa.sm53::x 0) (isa.sm53::width 1280)))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-surface-clip-vertical)
+          (isa.sm53:mxw :3d isa.sm53::set-surface-clip-vertical (isa.sm53::y 0) (isa.sm53::height 720)))
+
+;; Color target 0: A8B8G8R8 block-linear (bh=4, bd=0), layers=2, addr=0x20000000
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-target-a 0) 0)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-target-b 0) #x20000000)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-target-width 0) 1280)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-target-height 0) 720)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-target-format 0)
+          (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::a8b8g8r8))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-target-memory 0)
+          (isa.sm53:mxw :3d isa.sm53::set-color-target-memory
+                        (isa.sm53::block-height 4) (isa.sm53::block-depth 0)
+                        (isa.sm53::layout isa.sm53::blocklinear)))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-target-third-dimension 0) 2)
+
+;; Color target 1: R32U (uint) linear pitch=5120, addr=0x21000000
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-target-a 1) 0)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-target-b 1) #x21000000)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-target-width 1) 5120)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-target-height 1) 720)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-target-format 1)
+          (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::ru32))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-target-memory 1)
+          (isa.sm53:mxw :3d isa.sm53::set-color-target-memory (isa.sm53::layout isa.sm53::pitch)))
+
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-ct-select)
+          (isa.sm53:mxw :3d isa.sm53::set-ct-select (isa.sm53::target-count 2)
+                        (isa.sm53::target0 0) (isa.sm53::target1 1)))
+
+;; Depth-stencil target: Z24S8 block-linear (bh=3, bd=0), addr=0x30000000
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-zt-select) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-zt-a) 0)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-zt-b) #x30000000)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-zt-format)
+          (isa.sm53:mxv :3d isa.sm53::set-zt-format isa.sm53::v isa.sm53::z24s8))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-zt-size-a) 1280)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-zt-block-size)
+          (isa.sm53:mxw :3d isa.sm53::set-zt-block-size (isa.sm53::height 3) (isa.sm53::depth 0)))
+
+;; Viewport 0: scale (640, 360, 0.5), offset (640, 360, 0.5), swizzle +x -y +z +w, z-clip [-w, w]
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-viewport-scale-offset) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-viewport-z-clip)
+          (isa.sm53:mxv :3d isa.sm53::set-viewport-z-clip isa.sm53::range isa.sm53::negative-w-to-positive-w))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-viewport-scale-x 0) (f32-bits 640.0))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-viewport-scale-y 0) (f32-bits 360.0))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-viewport-scale-z 0) (f32-bits 0.5))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-viewport-offset-x 0) (f32-bits 640.0))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-viewport-offset-y 0) (f32-bits 360.0))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-viewport-offset-z 0) (f32-bits 0.5))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-viewport-coordinate-swizzle 0)
+          (isa.sm53:mxw :3d isa.sm53::set-viewport-coordinate-swizzle
+                        (isa.sm53::x isa.sm53::pos-x) (isa.sm53::y isa.sm53::neg-y)
+                        (isa.sm53::z isa.sm53::pos-z) (isa.sm53::w isa.sm53::pos-w)))
+
+;; Scissor 0 enabled: [10, 650) x [20, 380); Scissor 1 disabled
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-scissor-enable 0) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-scissor-horizontal 0)
+          (isa.sm53:mxw :3d isa.sm53::set-scissor-horizontal (isa.sm53::xmin 10) (isa.sm53::xmax 650)))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-scissor-vertical 0)
+          (isa.sm53:mxw :3d isa.sm53::set-scissor-vertical (isa.sm53::ymin 20) (isa.sm53::ymax 380)))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-scissor-enable 1) 0)
+
+;; Rasterizer: enabled, cull back, CW + flip-y -> CCW, fill front / line back, line width 2.5, point size 4.0
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-raster-enable) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::ogl-set-cull) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::ogl-set-cull-face)
+          (isa.sm53:mxv :3d isa.sm53::ogl-set-cull-face isa.sm53::v isa.sm53::back))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::ogl-set-front-face)
+          (isa.sm53:mxv :3d isa.sm53::ogl-set-front-face isa.sm53::v isa.sm53::cw))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-window-origin)
+          (isa.sm53:mxw :3d isa.sm53::set-window-origin (isa.sm53::mode 1) (isa.sm53::flip-y 1)))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-front-polygon-mode)
+          (isa.sm53:mxv :3d isa.sm53::set-front-polygon-mode isa.sm53::v isa.sm53::fill))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-back-polygon-mode)
+          (isa.sm53:mxv :3d isa.sm53::set-back-polygon-mode isa.sm53::v isa.sm53::line))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-anti-aliased-line) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-line-width-float) (f32-bits 2.5))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-point-size) (f32-bits 4.0))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-poly-offset-fill) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-depth-bias) (f32-bits 1.5))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-slope-scale-depth-bias) (f32-bits 2.0))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-anti-alias)
+          (isa.sm53:mxv :3d isa.sm53::set-anti-alias isa.sm53::samples isa.sm53::mode-2x2))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-anti-alias-alpha-control)
+          (isa.sm53:mxw :3d isa.sm53::set-anti-alias-alpha-control (isa.sm53::alpha-to-coverage 1)))
+
+;; Depth & two-sided stencil & alpha test
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-depth-test) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-depth-write) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-depth-func)
+          (isa.sm53:mxv :3d isa.sm53::set-depth-func isa.sm53::v isa.sm53::ogl-lequal))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-depth-bounds-test) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-depth-bounds-min) (f32-bits 0.125))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-depth-bounds-max) (f32-bits 0.875))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-stencil-test) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-two-sided-stencil-test) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-stencil-func)
+          (isa.sm53:mxv :3d isa.sm53::set-stencil-func isa.sm53::v isa.sm53::ogl-equal))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-stencil-op-zpass)
+          (isa.sm53:mxv :3d isa.sm53::set-stencil-op-zpass isa.sm53::v isa.sm53::ogl-replace))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-stencil-func-ref) #x5A)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-stencil-mask) #xF0)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-back-stencil-func)
+          (isa.sm53:mxv :3d isa.sm53::set-back-stencil-func isa.sm53::v isa.sm53::ogl-notequal))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-back-stencil-op-fail)
+          (isa.sm53:mxv :3d isa.sm53::set-back-stencil-op-fail isa.sm53::v isa.sm53::ogl-invert))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-back-stencil-func-ref) #xA5)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-alpha-test) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-alpha-func)
+          (isa.sm53:mxv :3d isa.sm53::set-alpha-func isa.sm53::v isa.sm53::ogl-greater))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-alpha-ref) (f32-bits 0.5))
+
+;; Blend: per-target enabled, RT0 alpha blend (src-alpha / 1-src-alpha), write-mask 0x7, blend-const
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-blend-state-per-target) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-blend 0) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-blend-per-target-color-op 0)
+          (isa.sm53:mxv :3d isa.sm53::set-blend-per-target-color-op isa.sm53::v isa.sm53::ogl-func-add))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-blend-per-target-color-source-coeff 0)
+          (isa.sm53:mxv :3d isa.sm53::set-blend-per-target-color-source-coeff isa.sm53::v isa.sm53::ogl-src-alpha))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-blend-per-target-color-dest-coeff 0)
+          (isa.sm53:mxv :3d isa.sm53::set-blend-per-target-color-dest-coeff isa.sm53::v isa.sm53::ogl-one-minus-src-alpha))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-ct-write 0)
+          (isa.sm53:mxw :3d isa.sm53::set-ct-write (isa.sm53::r-enable 1) (isa.sm53::g-enable 1)
+                        (isa.sm53::b-enable 1) (isa.sm53::a-enable 0)))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-blend-const-red) (f32-bits 0.25))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-blend-const-alpha) (f32-bits 0.75))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-logic-op) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-logic-op-func)
+          (isa.sm53:mxv :3d isa.sm53::set-logic-op-func isa.sm53::v isa.sm53::xor))
+
+;; Programs: region 0x100000, VertexA at +0x100, VertexB at +0x200, Fragment at +0x400
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-program-region-a) 0)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-program-region-b) #x100000)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-pipeline-shader 0) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-pipeline-program 0) #x100)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-pipeline-shader 1) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-pipeline-program 1) #x200)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-pipeline-shader 5) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-pipeline-program 5) #x400)
+
+;; Vertex stream 0 (stride 32, vertex rate) & stream 1 (stride 16, instanced divisor 2)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-vertex-stream-a-format 0)
+          (isa.sm53:mxw :3d isa.sm53::set-vertex-stream-a-format (isa.sm53::enable 1) (isa.sm53::stride 32)))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-vertex-stream-a-location-b 0) #x400000)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-vertex-stream-limit-a-b 0) #x4003FF)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-vertex-stream-a-format 1)
+          (isa.sm53:mxw :3d isa.sm53::set-vertex-stream-a-format (isa.sm53::enable 1) (isa.sm53::stride 16)))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-vertex-stream-instance-a 1) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-vertex-stream-a-frequency 1) 2)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-vertex-stream-a-location-b 1) #x410000)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-vertex-stream-limit-a-b 1) #x4100FF)
+
+;; Vertex attributes: 0 = R32G32B32 float, 1 = R32 uint, 2 = R16G16 sint
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-vertex-attribute-a 0)
+          (isa.sm53:mxw :3d isa.sm53::set-vertex-attribute-a (isa.sm53::stream 0) (isa.sm53::offset 0)
+                        (isa.sm53::source isa.sm53::active)
+                        (isa.sm53::component-bit-widths isa.sm53::r32-g32-b32)
+                        (isa.sm53::numerical-type isa.sm53::num-float)))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-vertex-attribute-a 1)
+          (isa.sm53:mxw :3d isa.sm53::set-vertex-attribute-a (isa.sm53::stream 0) (isa.sm53::offset 12)
+                        (isa.sm53::source isa.sm53::active)
+                        (isa.sm53::component-bit-widths isa.sm53::r32)
+                        (isa.sm53::numerical-type isa.sm53::num-uint)))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-vertex-attribute-a 2)
+          (isa.sm53:mxw :3d isa.sm53::set-vertex-attribute-a (isa.sm53::stream 1) (isa.sm53::offset 0)
+                        (isa.sm53::source isa.sm53::active)
+                        (isa.sm53::component-bit-widths isa.sm53::r16-g16)
+                        (isa.sm53::numerical-type isa.sm53::num-sint)))
+
+;; Index buffer: u16, primitive restart enabled with 0xFFFF
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-index-buffer-b) #x500000)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-index-buffer-d) #x5001FF)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-index-buffer-e)
+          (isa.sm53:mxv :3d isa.sm53::set-index-buffer-e isa.sm53::index-size isa.sm53::two-bytes))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-da-primitive-restart) 1)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-da-primitive-restart-index) #xFFFF)
+
+;; Constant buffers: bind VS bank 1 at +cb-vs+ (256B) and FS bank 2 at +cb-fs+ (256B)
+(gput (+ +cb-vs+ 8) #x00300005)   ; word 2: tic=5, tsc=3
+(gput (+ +cb-fs+ 12) #x00100002)  ; word 3: tic=2, tsc=1
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-constant-buffer-selector-a) 256)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-constant-buffer-selector-b) 0)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-constant-buffer-selector-c) +cb-vs+)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::bind-group-constant-buffer 0)
+          (isa.sm53:mxw :3d isa.sm53::bind-group-constant-buffer (isa.sm53::valid isa.sm53::true) (isa.sm53::shader-slot 1)))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-constant-buffer-selector-c) +cb-fs+)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::bind-group-constant-buffer 4)
+          (isa.sm53:mxw :3d isa.sm53::bind-group-constant-buffer (isa.sm53::valid isa.sm53::true) (isa.sm53::shader-slot 2)))
+
+;; TIC/TSC pools for mxgfx-sync-texture
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-tex-header-pool-a) 0)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-tex-header-pool-b) +tic-pool+)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-tex-header-pool-c) 16)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-tex-sampler-pool-a) 0)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-tex-sampler-pool-b) +tsc-pool+)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-tex-sampler-pool-c) 16)
+
+;; Clear values & control
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-clear-value 0) (f32-bits 0.1))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-clear-value 1) (f32-bits 0.2))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-clear-value 2) (f32-bits 0.3))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-color-clear-value 3) (f32-bits 1.0))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-z-clear-value) (f32-bits 1.0))
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-stencil-clear-value) #x33)
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-clear-surface-control)
+          (isa.sm53:mxw :3d isa.sm53::set-clear-surface-control
+                        (isa.sm53::use-scissor0 isa.sm53::true)
+                        (isa.sm53::respect-stencil-mask isa.sm53::true)))
+
+(run-pb)
+
+;;; ---- 2. Sync into a fresh core:gfx struct and verify every group -----------------------------------
+
+(defparameter *g* (make-gfx))
+(mxgfx-sync +ch+ *g* (gfx-code topology triangle-list))
+
+;; Targets & pass
+(chk "rt-count" (= (gfx-ref *g* color-target count) 2))
+(chk "rt0-addr" (= (gfx-ref *g* attachment 0 address) #x20000000))
+(chk "rt0-bl" (= (gfx-ref *g* attachment 0 layout) (gfx-code texture-layout block-linear)))
+(chk "rt0-tile" (= (gfx-ref *g* attachment 0 tile-mode) 4))
+(chk "rt1-addr" (= (gfx-ref *g* attachment 1 address) #x21000000))
+(chk "rt1-lin" (= (gfx-ref *g* attachment 1 layout) (gfx-code texture-layout linear)))
+(chk "rt1-pitch" (= (gfx-ref *g* attachment 1 pitch) 5120))
+(chk "zt-addr" (= (gfx-ref *g* depth-attachment address) #x30000000))
+(chk "zt-stencil" (/= (gfx-ref *g* depth-target stencil-format) 0))
+(chk "pass-dims" (and (= (gfx-ref *g* pass width) 1280) (= (gfx-ref *g* pass height) 720)
+                      (= (gfx-ref *g* pass layers) 2)))
+
+;; Viewports & scissors (before normalization: -y swizzle gives y=720, height=-720)
+(chk "vp0-neg-y" (and (= (f32-bits (gfx-ref *g* viewport 0 y)) (f32-bits 720.0))
+                      (= (f32-bits (gfx-ref *g* viewport 0 height)) (f32-bits -720.0))))
+(chk "vp0-depth" (and (= (f32-bits (gfx-ref *g* viewport 0 min-depth)) (f32-bits 0.0))
+                      (= (f32-bits (gfx-ref *g* viewport 0 max-depth)) (f32-bits 1.0))))
+(chk "vp-neg1" (= (gfx-ref *g* raster depth-negative-one) 1))
+(chk "sc0" (and (= (gfx-ref *g* scissor 0 x) 10) (= (gfx-ref *g* scissor 0 y) 20)
+                (= (gfx-ref *g* scissor 0 width) 640) (= (gfx-ref *g* scissor 0 height) 360)))
+(chk "sc1-off" (and (= (gfx-ref *g* scissor 1 width) #x10000) (= (gfx-ref *g* scissor 1 height) #x10000)))
+
+;; Viewport normalization helper
+(defparameter *g-norm* (make-gfx))
+(mxgfx-copy *g-norm* *g*)
+(mxgfx-normalize-viewports *g-norm*)
+(chk "vp0-norm" (and (= (f32-bits (gfx-ref *g-norm* viewport 0 y)) (f32-bits 0.0))
+                     (= (f32-bits (gfx-ref *g-norm* viewport 0 height)) (f32-bits 720.0))))
+
+;; Raster, depth-bias, multisample
+(chk "rs-cull" (= (gfx-ref *g* raster cull-mode) (gfx-code cull-mode back)))
+(chk "rs-front-flipped" (= (gfx-ref *g* raster front-face) (gfx-code front-face counter-clockwise)))
+(chk "rs-poly" (and (= (gfx-ref *g* raster polygon-mode-front) (gfx-code polygon-mode fill))
+                    (= (gfx-ref *g* raster polygon-mode-back) (gfx-code polygon-mode line))))
+(chk "rs-line-point" (and (= (f32-bits (gfx-ref *g* raster line-width)) (f32-bits 2.5))
+                          (= (f32-bits (gfx-ref *g* raster point-size)) (f32-bits 4.0))))
+(chk "rs-bias" (and (= (gfx-ref *g* depth-bias enable) 1)
+                    (= (f32-bits (gfx-ref *g* depth-bias constant)) (f32-bits 1.5))
+                    (= (f32-bits (gfx-ref *g* depth-bias slope)) (f32-bits 2.0))))
+(chk "ms-4x" (and (= (gfx-ref *g* multisample samples) 4) (= (gfx-ref *g* multisample alpha-to-coverage) 1)))
+
+;; Depth & two-sided stencil
+(chk "depth-test" (and (= (gfx-ref *g* depth test) 1) (= (gfx-ref *g* depth write) 1)
+                       (= (gfx-ref *g* depth compare) (gfx-code compare-op less-or-equal))
+                       (= (gfx-ref *g* depth bounds-test) 1)))
+(chk "stencil-front" (and (= (gfx-ref *g* stencil test) 1)
+                          (= (gfx-ref *g* stencil-face 0 compare) (gfx-code compare-op equal))
+                          (= (gfx-ref *g* stencil-face 0 pass-op) (gfx-code stencil-op replace))
+                          (= (gfx-ref *g* stencil-face 0 reference) #x5A)
+                          (= (gfx-ref *g* stencil-face 0 write-mask) #xF0)))
+(chk "stencil-back" (and (= (gfx-ref *g* stencil-face 1 compare) (gfx-code compare-op not-equal))
+                         (= (gfx-ref *g* stencil-face 1 fail-op) (gfx-code stencil-op invert))
+                         (= (gfx-ref *g* stencil-face 1 reference) #xA5)))
+(chk "alpha-test" (and (= (gfx-ref *g* alpha-test enable) 1)
+                       (= (gfx-ref *g* alpha-test compare) (gfx-code compare-op greater))
+                       (= (f32-bits (gfx-ref *g* alpha-test reference)) (f32-bits 0.5))))
+
+;; Blend & logic-op
+(chk "blend0" (and (= (gfx-ref *g* blend 0 enable) 1)
+                   (= (gfx-ref *g* blend 0 src-color) (gfx-code blend-factor src-alpha))
+                   (= (gfx-ref *g* blend 0 dst-color) (gfx-code blend-factor one-minus-src-alpha))
+                   (= (gfx-ref *g* blend 0 write-mask) 7)))
+(chk "blend-const" (and (= (f32-bits (gfx-ref *g* blend-constant r)) (f32-bits 0.25))
+                        (= (f32-bits (gfx-ref *g* blend-constant a)) (f32-bits 0.75))))
+(chk "logic-op" (and (= (gfx-ref *g* logic-op enable) 1) (= (gfx-ref *g* logic-op op) (gfx-code logic-op xor))))
+
+;; Programs, vertex input, index buffer
+(chk "progs" (and (= (gfx-ref *g* program (gfx-code shade-stage vertex) prefix) #x100100)
+                  (= (gfx-ref *g* program (gfx-code shade-stage vertex) identity) #x100200)
+                  (= (gfx-ref *g* program (gfx-code shade-stage fragment) identity) #x100400)))
+(chk "vb" (and (= (gfx-ref *g* vertex-binding count) 2)
+               (= (gfx-ref *g* vertex-binding 0 stride) 32)
+               (= (gfx-ref *g* vertex-binding 1 input-rate) (gfx-code input-rate instance))
+               (= (gfx-ref *g* vertex-binding 1 divisor) 2)
+               (= (gfx-ref *g* vertex-buffer 0 size) #x400)))
+(chk "idx" (and (= (gfx-ref *g* index address) #x500000)
+                (= (gfx-ref *g* index size) #x200)
+                (= (gfx-ref *g* index type) (gfx-code index-type uint16))
+                (= (gfx-ref *g* primitive restart) 1)
+                (= (gfx-ref *g* primitive restart-index) #xFFFF)))
+
+;;; ---- 3. Operations: draw, draw-indirect, clear-surface, flip, render-off ---------------------------
+
+(let ((s0 (gfx-ref *g* draw serial))
+      (tri (isa.sm53:mxv :3d isa.sm53::begin isa.sm53::op isa.sm53::triangles)))
+  (chk "draw-direct" (and (= (mxgfx-draw +ch+ *g* 0 tri 3 36 2 0 5) 1)
+                          (= (gfx-ref *g* draw serial) (+ s0 1))
+                          (= (gfx-ref *g* draw kind) (gfx-code draw-kind direct))
+                          (= (gfx-ref *g* draw count) 36)
+                          (= (gfx-ref *g* draw instances) 2)
+                          (= (gfx-ref *g* draw first) 3)
+                          (= (gfx-ref *g* draw first-instance) 5)))
+  (chk "draw-indexed" (and (= (mxgfx-draw +ch+ *g* 1 tri 6 120 1 #xFFFFFFFC 0) 1)
+                           (= (gfx-ref *g* draw serial) (+ s0 2))
+                           (= (gfx-ref *g* draw kind) (gfx-code draw-kind indexed))
+                           (= (gfx-ref *g* draw vertex-offset) -4)))
+  (chk "draw-indirect" (and (= (mxgfx-draw-indirect +ch+ *g* 1 tri #x700000 64 4 20) 1)
+                            (= (gfx-ref *g* draw serial) (+ s0 3))
+                            (= (gfx-ref *g* draw kind) (gfx-code draw-kind indexed-indirect))
+                            (= (gfx-ref *g* draw buffer) #x700000)
+                            (= (gfx-ref *g* draw offset) 64)
+                            (= (gfx-ref *g* draw draw-count) 4)
+                            (= (gfx-ref *g* draw stride) 20))))
+
+;; Clear surface with scissor0 clip, RGBA mask 0x5 (R+B), Z+S, layer 1, respect stencil mask 0xF0
+(let ((cs (isa.sm53:mxw :3d isa.sm53::clear-surface
+                        (isa.sm53::z-enable 1) (isa.sm53::stencil-enable 1)
+                        (isa.sm53::r-enable 1) (isa.sm53::g-enable 0)
+                        (isa.sm53::b-enable 1) (isa.sm53::a-enable 0)
+                        (isa.sm53::mrt-select 0) (isa.sm53::rt-array-index 1))))
+  (chk "clear-surface" (and (= (mxgfx-clear-surface +ch+ *g* cs) 1)
+                            (= (gfx-ref *g* clear aspects) 7)
+                            (= (gfx-ref *g* clear write-mask) 5)
+                            (= (gfx-ref *g* clear stencil-mask) #xF0)
+                            (= (gfx-ref *g* clear layer) 1)
+                            (= (gfx-ref *g* clear x) 10) (= (gfx-ref *g* clear y) 20)
+                            (= (gfx-ref *g* clear width) 640) (= (gfx-ref *g* clear height) 360))))
+
+;; Render enable override = NEVER_RENDER suppresses draws & clears
+(emit-reg (isa.sm53:mxr :3d isa.sm53::set-render-enable-override)
+          (isa.sm53:mxv :3d isa.sm53::set-render-enable-override isa.sm53::mode isa.sm53::never-render))
+(run-pb)
+(let ((ds (gfx-ref *g* draw serial)) (cs (gfx-ref *g* clear serial)))
+  (chk "render-off-draw" (and (= (mxgfx-draw +ch+ *g* 0 4 0 3 1 0 0) 0) (= (gfx-ref *g* draw serial) ds)))
+  (chk "render-off-clear" (and (= (mxgfx-clear-surface +ch+ *g* #x3F) 0) (= (gfx-ref *g* clear serial) cs))))
+
+;; Flip with NvColorFormat -> canonical texfmt
+(mxgfx-flip *g* 1 #x20000000 1280 720 5120 1)
+(chk "flip-event" (and (= (gfx-ref *g* flip buffer) 1)
+                       (= (gfx-ref *g* flip address) #x20000000)
+                       (= (gfx-ref *g* flip width) 1280)
+                       (= (gfx-ref *g* flip height) 720)
+                       (= (gfx-ref *g* flip format) (mxgfx-nv-color-texfmt 1))
+                       (/= (gfx-ref *g* flip format) 0)))
+
+;;; ---- 4. Interface helpers: numeric types, bindless tags, mip geometry, hashing ---------------------
+
+;; attr0=float(0), attr1=uint(1), attr2=sint(2) -> bits: (1<<2) | (2<<4) = 0x24
+(chk "attr-types" (= (mxgfx-attr-types *g*) #x24))
+;; rt0=unorm(0), rt1=uint(1) -> bits: (1<<2) = 0x4
+(chk "rt-types" (= (mxgfx-rt-types *g*) #x4))
+(chk "idx-bytes" (and (= (mxgfx-index-bytes (gfx-code index-type uint8)) 1)
+                      (= (mxgfx-index-bytes (gfx-code index-type uint16)) 2)
+                      (= (mxgfx-index-bytes (gfx-code index-type uint32)) 4)))
+(chk "topo-direct" (and (= (mxgfx-topology-direct-p (gfx-code topology triangle-list)) 1)
+                        (= (mxgfx-topology-direct-p (gfx-code topology patch-list)) 0)
+                        (= (mxgfx-topology-direct-p (gfx-code topology triangle-list-with-adjacency)) 0)))
+
+;; Bindless handle tags & constant-buffer evaluation
+(let* ((t-vs (mxgfx-btag-make 1 0 1 2 0 0 0))           ; VS c[1][8] = 0x00300005
+       (t-fs (mxgfx-btag-make 1 0 2 3 0 0 0))           ; FS c[2][12] = 0x00100002
+       (t-imm (mxgfx-btag-make 3 0 0 0 0 0 #x00000010))
+       (t-or (mxgfx-combine-tags 0 t-vs t-imm))
+       (t-add (mxgfx-combine-tags 1 t-fs t-imm)))
+  (chk "cbuf-vs" (= (mxgfx-eval-bindless *g* (gfx-code shade-stage vertex) t-vs) #x00300005))
+  (chk "cbuf-fs" (= (mxgfx-eval-bindless *g* (gfx-code shade-stage fragment) t-fs) #x00100002))
+  (chk "btag-or" (= (mxgfx-eval-bindless *g* (gfx-code shade-stage vertex) t-or) #x00300015))
+  (chk "btag-add" (= (mxgfx-eval-bindless *g* (gfx-code shade-stage fragment) t-add) #x00100012)))
+
+;; Mip block-height/depth shrinking & target span
+(chk "mip-bh" (and (= (mxgfx-mip-bh 4 256 0) 4) (= (mxgfx-mip-bh 4 32 1) 2) (= (mxgfx-mip-bh 4 4 2) 0)))
+(chk "mip-bd" (and (= (mxgfx-mip-bd 3 8 0) 3) (= (mxgfx-mip-bd 3 2 1) 1)))
+(chk "span-lin" (= (mxgfx-target-span 1280 720 5120 (gfx-code texture-layout linear) 0 4) (* 5120 720)))
+(chk "span-bl" (> (mxgfx-target-span 1280 720 5120 (gfx-code texture-layout block-linear) 4 4) 0))
+
+;; Program hashing
+(gput +shader-b+ #x11223344)
+(gput (+ +shader-b+ 4) #x55667788)
+(gput +shader-a+ #xAABBCCDD)
+(let ((h-single (mxgfx-program-hash +shader-b+ 2 0 0))
+      (h-dual (mxgfx-program-hash +shader-b+ 2 +shader-a+ 1)))
+  (chk "prog-hash" (and (/= h-single 0) (/= h-dual 0) (/= h-single h-dual))))
+
+;; Texture sync out-of-range pool index refuses cleanly
+(chk "tex-oob-refuse" (and (= (mxgfx-sync-texture +ch+ *g* 0 #x000000FF) 0)
+                           (= (gfx-ref *g* texture 0 enable) 0)))
+
+(format t "isel_mxgfx: ~D checks, ~D fails~%" *checks* *fails*)
