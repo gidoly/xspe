@@ -56,7 +56,7 @@
 (declaim (type (simple-array (signed-byte 32) (2)) *dump-h*)
          (type (simple-array u32 (2)) *dump-kind* *dump-table* *dump-path* *dump-path-len*)
          (type (simple-array u64 (2)) *dump-base*)
-         (type u32 *program-dump* *exefs-table* *dump-patch* *dump-romfs* *bk-reloc* *bk-reloc-n*
+         (type u32 *program-dump* *exefs-table* *dump-patch* *dump-romfs* *dump-romfs-mode* *bk-reloc* *bk-reloc-n*
                *bk-sub* *bk-sub-n* *dump-update* *dump-update-len* *dump-staged-size*)
          (type (signed-byte 32) *dump-error*)
          (type u64 *exefs-at* *dump-romfs-at* *dump-romfs-size* *bk-end* *bk-data-end* *bk-sub-end* *dump-xci-at*
@@ -75,6 +75,7 @@
 (defparameter *exefs-table* 0)        ; the ExeFS's table, staged
 (defparameter *exefs-at* 0)           ; and where its partition starts in section 0
 (defparameter *dump-romfs* 0)         ; 1: the program has a RomFS
+(defparameter *dump-romfs-mode* 0)    ; 0: base slot 0 direct, 1: BKTR update over slot 0, 2: update slot 1 direct
 (defparameter *dump-romfs-at* 0)      ; the RomFS's offset in section 1 (the virtual one, with an update)
 (defparameter *dump-romfs-size* 0)
 (defparameter *bk-reloc* 0)           ; an update's relocation entries, staged, and their count
@@ -101,8 +102,8 @@
     (setf (aref *dump-h* c) -1 (aref *dump-kind* c) dump-none (aref *dump-table* c) 0 (aref *dump-base* c) 0
           (aref *dump-path-len* c) 0))
   (setq *program-dump* 0 *dump-error* fmt-ok *dump-patch* 0 *exefs-table* 0 *exefs-at* 0 *dump-romfs* 0
-        *dump-romfs-at* 0 *dump-romfs-size* 0 *bk-reloc* 0 *bk-reloc-n* 0 *bk-end* 0 *bk-sub* 0 *bk-sub-n* 0
-        *bk-data-end* 0 *bk-sub-end* 0)
+        *dump-romfs-mode* 0 *dump-romfs-at* 0 *dump-romfs-size* 0 *bk-reloc* 0 *bk-reloc-n* 0 *bk-end* 0
+        *bk-sub* 0 *bk-sub-n* 0 *bk-data-end* 0 *bk-sub-end* 0)
   (nca-reset)
   (keys-reset))
 
@@ -398,7 +399,7 @@
 (defun dump-sec-read (k sec off ea n)
   "N bytes at OFF of slot K's section SEC to EA, as it reads: an update's section 1 through its tables -> 0, or -1"
   (declare (type u32 k sec ea n) (type u64 off))
-  (if (and (= k 1) (= sec 1) (= *dump-patch* 1)) (bk-read off ea n) (nca-read k sec off ea n)))
+  (if (and (= k 1) (= sec 1) (= *dump-romfs-mode* 1)) (bk-read off ea n) (nca-read k sec off ea n)))
 
 (defun say-nca-key (k)
   "where slot K's key came from, as part of a line"
@@ -508,17 +509,32 @@
                  (when (= r fmt-ok)
                    (cond
                      ((= *dump-patch* 1)
-                      (when (nca-sec-present 1 1)
-                        (cond ((/= (dump-section-check 1 1 3) 0) (setq r fmt-e-format))
-                              ((/= (dump-section-check 0 1 3) 0)
-                               (say-on 0 "dump: ") (say-nca 0) (say 0 " has no RomFS for its update to read")
-                               (setq r fmt-e-format))
-                              ((/= (dump-sec-verify 0 1) 0) (setq r fmt-e-decrypt))
-                              (t (setq r (dump-update-tables))
-                                 (when (and (= r fmt-ok) (/= (dump-sec-verify 1 1) 0)) (setq r fmt-e-decrypt))
-                                 (setq *dump-romfs* (if (= r fmt-ok) 1 0)
-                                       *dump-romfs-at* (at64 (nca-fsh 1 1) #x90)
-                                       *dump-romfs-size* (at64 (nca-fsh 1 1) #x98))))))
+                      (cond
+                        ((and (nca-sec-present 1 1) (= (nca-sec-crypt 1 1) 4))
+                         (cond ((/= (dump-section-check 1 1 3) 0) (setq r fmt-e-format))
+                               ((/= (dump-section-check 0 1 3) 0)
+                                (say-on 0 "dump: ") (say-nca 0) (say 0 " has no RomFS for its update to read")
+                                (setq r fmt-e-format))
+                               ((/= (dump-sec-verify 0 1) 0) (setq r fmt-e-decrypt))
+                               (t (setq r (dump-update-tables))
+                                  (when (= r fmt-ok)
+                                    (setq *dump-romfs-mode* 1)
+                                    (when (/= (dump-sec-verify 1 1) 0) (setq r fmt-e-decrypt)))
+                                  (setq *dump-romfs* (if (= r fmt-ok) 1 0)
+                                        *dump-romfs-at* (at64 (nca-fsh 1 1) #x90)
+                                        *dump-romfs-size* (at64 (nca-fsh 1 1) #x98)))))
+                        ((nca-sec-present 1 1)
+                         (cond ((/= (dump-section-check 1 1 3) 0) (setq r fmt-e-format))
+                               ((/= (dump-sec-verify 1 1) 0) (setq r fmt-e-decrypt))
+                               (t (setq *dump-romfs* 1 *dump-romfs-mode* 2
+                                        *dump-romfs-at* (at64 (nca-fsh 1 1) #x90)
+                                        *dump-romfs-size* (at64 (nca-fsh 1 1) #x98)))))
+                        ((nca-sec-present 0 1)
+                         (cond ((/= (dump-section-check 0 1 3) 0) (setq r fmt-e-format))
+                               ((/= (dump-sec-verify 0 1) 0) (setq r fmt-e-decrypt))
+                               (t (setq *dump-romfs* 1 *dump-romfs-mode* 0
+                                        *dump-romfs-at* (at64 (nca-fsh 0 1) #x90)
+                                        *dump-romfs-size* (at64 (nca-fsh 0 1) #x98)))))))
                      ((nca-sec-present 0 1)
                       (cond ((/= (dump-section-check 0 1 3) 0) (setq r fmt-e-format))
                             ((/= (dump-sec-verify 0 1) 0) (setq r fmt-e-decrypt))
@@ -550,6 +566,6 @@
 (defun dump-romfs-read (off ea n)
   "N bytes at OFF of the program's RomFS to EA (the caller checked the range) -> 0, or -1 (said)"
   (declare (type u64 off) (type u32 ea n))
-  (if (= *dump-patch* 1)
-      (bk-read (+ *dump-romfs-at* off) ea n)
-      (nca-read 0 1 (+ *dump-romfs-at* off) ea n)))
+  (cond ((= *dump-romfs-mode* 1) (bk-read (+ *dump-romfs-at* off) ea n))
+        ((= *dump-romfs-mode* 2) (nca-read 1 1 (+ *dump-romfs-at* off) ea n))
+        (t (nca-read 0 1 (+ *dump-romfs-at* off) ea n))))
