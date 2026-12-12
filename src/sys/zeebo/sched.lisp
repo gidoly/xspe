@@ -36,14 +36,13 @@
 (defconstant +screen-h+ 240)
 
 (declaim (type arm *cpu*)
-         (type u64 *ticks* *insns* *frames* *vblanks* *brew-calls*
-               *frame-limit* *insn-limit* *hash-every* *next-vblank*
+         (type u64 *insns* *frames* *vblanks* *brew-calls*
+               *frame-limit* *insn-limit* *hash-every*
                *unmapped-reads* *unmapped-writes*)
          (type u32 *exit-code*)
-         (type u8 *zeebo-stop*))
+         (type u8 *zeebo-stop* *frame-done* *frame-presented*))
 
 (defparameter *cpu* (make-arm))
-(defparameter *ticks* 0)
 (defparameter *insns* 0)
 (defparameter *frames* 0)
 (defparameter *vblanks* 0)
@@ -51,18 +50,16 @@
 (defparameter *frame-limit* 0)
 (defparameter *insn-limit* 0)
 (defparameter *hash-every* 0)
-(defparameter *next-vblank* +frame-ticks+)
 (defparameter *zeebo-stop* 0)                ; 0=go, 1=limit, 2=exit, 3=fault
+(defparameter *frame-done* 0)
+(defparameter *frame-presented* 0)
 (defparameter *exit-code* 0)
 (defparameter *unmapped-reads* 0)
 (defparameter *unmapped-writes* 0)
 
+(defconstant ev-vblank 0)
+(define-event-slots ev-count 1 run-event)
+
 (defun zeebo-clock-usec ()
   "Virtual elapsed time in microseconds."
-  (floor (* *ticks* 1000000) +cpu-hz+))
-
-(defun sched-reset ()
-  (setq *ticks* 0 *insns* 0 *frames* 0 *vblanks* 0 *brew-calls* 0
-        *next-vblank* +frame-ticks+ *zeebo-stop* 0 *exit-code* 0
-        *unmapped-reads* 0 *unmapped-writes* 0)
-  nil)
+  (floor (* *now* 1000000) +cpu-hz+))

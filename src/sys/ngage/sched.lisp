@@ -20,12 +20,13 @@
 (defconstant +stage-base+ #x20000000)   ; Loader staging buffer
 
 (declaim (type arm *cpu*)
-         (type u8 *ngage-stop*)
+         (type u8 *ngage-stop* *frame-done*)
          (type u32 *cpi* *exit-code*)
          (type u64 *insns* *frames* *frame-limit* *insn-limit*))
 (defvar *cpu* (make-arm))
 (defparameter *cpi* 1)
 (defparameter *ngage-stop* 0)           ; 0: running, 1: limit, 2: guest exit, 3: fault
+(defparameter *frame-done* 0)
 (defparameter *exit-code* 0)
 (defparameter *insns* 0)
 (defparameter *frames* 0)

@@ -6,12 +6,14 @@ The N-Gage machine built on `src/isa/a32` (ARMv4T `arm7tdmi` model, routed throu
 ## What is described
 
 - **CPU (`sched.lisp`, `loop.lisp`):** 104 MHz ARMv4T (A32 + T16 Thumb-1) with 60 Hz LCD refresh
-  scheduling and `+exc-syscall+` interception for Symbian OS 6.1 (EKA1) executive `SWI` calls.
+  scheduling (`src/lib/sched.lisp`'s `define-event-slots` and `run-until-frame-end`) and
+  `+exc-syscall+` interception for Symbian OS 6.1 (EKA1) executive `SWI` calls.
 - **Memory map & MMIO (`bus.lisp`, `hw.lisp`):** 16 MiB SDRAM (`00000000h`), 1 MiB LCD framebuffer
   RAM (`04000000h`), 16 MiB E32 code/XIP window (`10000000h`), Symbian HLE thunk area (`0F000000h`),
   and hardware MMIO (`FF000000h`: LCD control/format/VBL, keypad state, 64 Hz tick counter, audio
   PCM status, machine UID `101F8C19h`).
-- **Symbian OS 6.1 HLE (`symbian.lisp`):** Executive `SWI` handlers for `UserExit`, `TickCount`,
+- **Symbian OS 6.1 HLE (`symbian.lisp`):** Declarative `:aapcs32` executive `SWI` hooks
+  (`defsymbian` / `define-symbian-dispatch` on `src/core/hook.lisp`) for `UserExit`, `TickCount`,
   `UserAfter`, `HalGet`, `ChunkCreate`/`User::Alloc`, `ScreenFlush`, `KeypadRead`, `DebugPrint`,
   `AudioOpen`/`AudioWrite`, `ScreenSetPixel`, and `ScreenClear`.
 - **Display (`present.lisp`, `show.lisp`):** 176x208 LCD scan-out supporting 12-bit RGB444,

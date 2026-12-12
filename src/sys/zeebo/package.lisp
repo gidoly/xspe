@@ -13,7 +13,7 @@
    #:+clsid-display+ #:+clsid-heap+ #:+clsid-sound+ #:+clsid-gles+
    #:+screen-w+ #:+screen-h+
    ;; scheduler & state
-   #:*cpu* #:*ticks* #:*insns* #:*frames* #:*vblanks* #:*brew-calls*
+   #:*cpu* #:*now* #:*next-event* #:*insns* #:*frames* #:*vblanks* #:*frame-done* #:*brew-calls*
    #:*zeebo-stop* #:*exit-code* #:*frame-limit* #:*insn-limit* #:*hash-every*
    #:*unmapped-reads* #:*unmapped-writes*
    #:zeebo-clock-usec

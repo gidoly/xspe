@@ -5,11 +5,10 @@
 
 (defun vsync-event ()
   (setq *lcd-vbl* (wrap 32 (+ *lcd-vbl* 1))
-        *frames* (+ *frames* 1))
+        *frames* (+ *frames* 1)
+        *frame-done* 1)
   (ngage-frame)
   (sched-in ev-vsync +frame-cycles+)
-  (when (and (> *frame-limit* 0) (>= *frames* *frame-limit*))
-    (setq *ngage-stop* 1))
   nil)
 
 (defun run-event (slot)
@@ -18,7 +17,7 @@
   nil)
 
 (defun ngage-reset ()
-  (setq *now* 0 *insns* 0 *frames* 0 *ngage-stop* 0 *exit-code* 0)
+  (setq *now* 0 *insns* 0 *frames* 0 *ngage-stop* 0 *frame-done* 0 *exit-code* 0)
   (sched-reset)
   (bus-reset)
   (hw-reset)
@@ -73,18 +72,24 @@
              (setq *ngage-stop* 3)))))
   nil)
 
-(defun ngage-run ()
+(defun ngage-run-frame ()
   (let ((cpu *cpu*)
         (cpi *cpi*))
     (declare (type arm cpu) (type u32 cpi))
-    (loop
-      (when (/= *ngage-stop* 0) (return))
-      (arm-step cpu)
-      (ngage-handle-exc cpu)
-      (setq *insns* (+ *insns* 1)
-            *now* (+ *now* cpi))
-      (when (and (> *insn-limit* 0) (>= *insns* *insn-limit*))
-        (setq *ngage-stop* 1))
-      (when (>= *now* *next-event*)
-        (run-events))))
+    (run-until-frame-end (*ngage-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
+        (progn
+          (arm-step cpu)
+          (ngage-handle-exc cpu)
+          (setq *insns* (+ *insns* 1)
+                *now* (+ *now* cpi))
+          (when (>= *now* *next-event*)
+            (run-events)))))
+  nil)
+
+(defun ngage-run ()
+  (loop while (= *ngage-stop* 0) do
+    (when (and (> *frame-limit* 0) (>= *frames* *frame-limit*))
+      (setq *ngage-stop* 1)
+      (return))
+    (ngage-run-frame))
   nil)

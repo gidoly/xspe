@@ -7,7 +7,9 @@ The Zeebo machine (`-DXSPE_MACHINE=zeebo`, target `kit.zeebo.arm11.hle`), built 
 ## Implemented hardware and HLE
 
 - **CPU (`machine.cmake`, `sched.lisp`, `loop.lisp`):** `arm11` (ARM1136EJ-S class, 528 MHz,
-  60 Hz frame cadence) over `XSPE_A32_BUS`, entering modules with `R0 = IShell*` and `R1 = classId`.
+  60 Hz frame cadence driven by `src/lib/sched.lisp`'s `define-event-slots` and
+  `run-until-frame-end`) over `XSPE_A32_BUS`, entering modules with `R0 = IShell*` and
+  `R1 = classId`.
 - **Memory map (`bus.lisp`):**
   - `00000000h..01FFFFFFh`: 32 MiB application SDRAM (code at `00100000h`, heap at `00800000h`,
     stack at `01EF0000h`, BREW interface objects/vtables at `01F00000h`, ARM trampolines at `01F10000h`)
@@ -18,8 +20,9 @@ The Zeebo machine (`-DXSPE_MACHINE=zeebo`, target `kit.zeebo.arm11.hle`), built 
   analogue stick registers, monotonic microsecond timer, VIC status/mask/acknowledge, PCM audio
   sample tracking, and Adreno 130 identification/status registers.
 - **BREW vtable & SWI HLE (`brew.lisp`, `loader.lisp`):**
-  - Real in-memory COM-style vtables backed by ARM `SWI; BX LR` trampolines for `IShell`
-    (`CreateInstance`, `GetDeviceInfo`, `GetUpTimeMS`, `CloseApplet`), `IDisplay`
+  - Real in-memory COM-style vtables backed by ARM `SWI; BX LR` trampolines, with declarative
+    `:aapcs32` syscall-like hooks (`defbrew` / `define-brew-dispatch` on `src/core/hook.lisp`) for
+    `IShell` (`CreateInstance`, `GetDeviceInfo`, `GetUpTimeMS`, `CloseApplet`), `IDisplay`
     (`GetDeviceBitmap`, `ClearScreen`, `FillRect`, `Update`), `IHeap` (`Malloc`, `Free`),
     `ISound` (`WritePCM`), and `IGLES` (`glClearColor`, `glClear`, `glDrawRect`, `eglSwapBuffers`).
   - Loaders for BREW `.MOD` (`BREW` container), little-endian ARM `ELF32`, and raw flat ARMv6 images.

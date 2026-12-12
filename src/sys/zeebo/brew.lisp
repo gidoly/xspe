@@ -71,105 +71,162 @@
   (declare (type u8 r g b))
   (logior (ash (ash r -3) 11) (ash (ash g -2) 5) (ash b -3)))
 
-(defun brew-svc (cpu num)
-  "Dispatch BREW vtable / SWI call NUM on CPU."
-  (declare (type arm cpu) (type u32 num))
-  (setq *brew-calls* (+ *brew-calls* 1))
-  (let ((r0 (aref (arm-r cpu) 0))
-        (r1 (aref (arm-r cpu) 1))
-        (r2 (aref (arm-r cpu) 2))
-        (r3 (aref (arm-r cpu) 3)))
-    (declare (type u32 r0 r1 r2 r3) (ignorable r0))
-    (case num
-      ;; ---- IShell ----
-      (#x10 (setf (aref (arm-r cpu) 0) 2))         ; AddRef
-      (#x11 (setf (aref (arm-r cpu) 0) 1))         ; Release
-      (#x12                                           ; CreateInstance(pIShell, clsId, ppObj)
-       (let ((ptr (case r1
-                    (#.+clsid-display+ +idisplay-ptr+)
-                    (#.+clsid-heap+    +iheap-ptr+)
-                    (#.+clsid-sound+   +isound-ptr+)
-                    (#.+clsid-gles+    +igles-ptr+)
-                    (otherwise 0))))
-         (declare (type u32 ptr))
-         (if (/= ptr 0)
-             (progn (when (/= r2 0) (zb-write32 r2 ptr))
-                    (setf (aref (arm-r cpu) 0) 0)) ; SUCCESS
-             (setf (aref (arm-r cpu) 0) 1))))      ; ECLASSNOTSUPPORT
-      (#x13                                           ; GetDeviceInfo(pIShell, pInfo)
-       (when (/= r1 0)
-         (zb-write32 r1 *mdp-w*)
-         (zb-write32 (wrap 32 (+ r1 4)) *mdp-h*)
-         (zb-write32 (wrap 32 (+ r1 8)) +ram-size+)
-         (zb-write32 (wrap 32 (+ r1 12)) *brew-class-id*))
-       (setf (aref (arm-r cpu) 0) 0))
-      (#x14                                           ; GetUpTimeMS(pIShell)
-       (setf (aref (arm-r cpu) 0) (wrap 32 (floor (zeebo-clock-usec) 1000))))
-      (#x15                                           ; CloseApplet(pIShell, exitCode)
-       (setq *exit-code* r1 *zeebo-stop* 2)
-       (setf (aref (arm-r cpu) 0) 0))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *brew-outcomes* '(:go :ended)
+    "the outcomes a BREW hook's body may have, :go its normal return")
 
-      ;; ---- IDisplay ----
-      (#x20 (setf (aref (arm-r cpu) 0) 2))         ; AddRef
-      (#x21 (setf (aref (arm-r cpu) 0) 1))         ; Release
-      (#x22                                           ; GetDeviceBitmap(pIDisplay) -> VRAM base
-       (setf (aref (arm-r cpu) 0) *mdp-fb-addr*))
-      (#x23                                           ; ClearScreen(pIDisplay, rgb565)
-       (fb-fill-rect 0 0 *mdp-w* *mdp-h* (logand r1 #xFFFF))
-       (setf (aref (arm-r cpu) 0) 0))
-      (#x24                                           ; FillRect(pIDisplay, x|y<<16, w|h<<16, rgb565)
-       (fb-fill-rect (logand r1 #xFFFF) (ash r1 -16)
-                     (logand r2 #xFFFF) (ash r2 -16)
-                     (logand r3 #xFFFF))
-       (setf (aref (arm-r cpu) 0) 0))
-      (#x25                                           ; Update(pIDisplay)
-       (setq *frames* (+ *frames* 1) *vblanks* (+ *vblanks* 1)
-             *vic-status* (logior *vic-status* 1))
-       (zeebo-present-frame)
-       (setf (aref (arm-r cpu) 0) (wrap 32 *frames*)))
+  (defun brew-handler (nums)
+    (intern (format nil "BREW/SWI-~2,'0X" (first nums)) :sys.zeebo))
 
-      ;; ---- IHeap ----
-      (#x30 (setf (aref (arm-r cpu) 0) 2))
-      (#x31 (setf (aref (arm-r cpu) 0) 1))
-      (#x32                                           ; Malloc(pIHeap, size)
-       (let* ((sz (logand (+ (max r1 16) 15) #xFFFFFFF0))
-              (ptr *brew-heap*))
-         (declare (type u32 sz ptr))
-         (if (<= (+ ptr sz) +heap-top+)
-             (progn (setq *brew-heap* (+ ptr sz))
-                    (setf (aref (arm-r cpu) 0) ptr))
-             (setf (aref (arm-r cpu) 0) 0))))
-      (#x33 (setf (aref (arm-r cpu) 0) 0))         ; Free
+  (defun brew-arg-form (place)
+    (ecase (first place)
+      (:r `(aref (arm-r cpu) ,(second place)))
+      (:stack `(zb-read32 (wrap 32 (+ (aref (arm-r cpu) 13) ,(second place))))))))
 
-      ;; ---- ISound ----
-      (#x40 (setf (aref (arm-r cpu) 0) 2))
-      (#x41 (setf (aref (arm-r cpu) 0) 1))
-      (#x42                                           ; WritePCM(pISound, buf, samples)
-       (setq *audio-samples* (wrap 32 (+ *audio-samples* r2)))
-       (setf (aref (arm-r cpu) 0) *audio-samples*))
+(defmacro defbrew (swi-nums name &rest proto-and-body)
+  "Declare BREW SWI hook NAME for SWI number(s) SWI-NUMS in the shared hook grammar (:aapcs32)."
+  (multiple-value-bind (plist body) (hook-split proto-and-body)
+    (let* ((nums (if (listp swi-nums) swi-nums (list swi-nums)))
+           (where (format nil "~A (SWI ~{~2,'0X~^ ~})" name nums))
+           (h (brew-handler nums))
+           (args (getf plist :args))
+           (ret (getf plist :ret))
+           (full (list* :abi :aapcs32 :via :address :at +brew-stub-base+
+                        :selector (cons :imm nums) :selector-mask #xFF
+                        :handler h :ret ret :args args :variadic (or (getf plist :variadic) 0)
+                        :effects (or (getf plist :effects) :any)
+                        :install (hook-check-install where plist '(:thunk) :thunk)
+                        :outcomes (hook-check-outcomes where plist *brew-outcomes*)
+                        (hook-clobbers-given plist))))
+      (hook-check-proto where plist)
+      (hook-check-via where (list :via :address) '(:address) :address)
+      (hook-check-at where full :aapcs32 nil)
+      (hook-declare name full)
+      (let ((ret-place (hook-ret-place :aapcs32 ret)))
+        `(defun ,h (cpu)
+           (declare (type arm cpu) (ignorable cpu))
+           (let ,(loop for a in args for place in (hook-layout :aapcs32 args)
+                       collect (list (first a) (brew-arg-form place)))
+             ,@(when args
+                 `((declare (type u32 ,@(mapcar #'first args))
+                            (ignorable ,@(mapcar #'first args)))))
+             ,(if ret-place
+                  `(setf (aref (arm-r cpu) ,(second ret-place)) (wrap 32 (progn ,@body)))
+                  `(progn ,@body)))
+           nil)))))
 
-      ;; ---- IGLES (Adreno 130 GLES 1.x HLE) ----
-      (#x50 (setf (aref (arm-r cpu) 0) 2))
-      (#x51 (setf (aref (arm-r cpu) 0) 1))
-      (#x52                                           ; glClearColor(pIGLES, r8, g8, b8)
-       (setq *gles-clear-rgb565* (rgb888-to-rgb565 (logand r1 #xFF) (logand r2 #xFF) (logand r3 #xFF)))
-       (setf (aref (arm-r cpu) 0) 0))
-      (#x53                                           ; glClear(pIGLES, mask)
-       (fb-fill-rect 0 0 *mdp-w* *mdp-h* (logand *gles-clear-rgb565* #xFFFF))
-       (setq *gles-draws* (+ *gles-draws* 1))
-       (setf (aref (arm-r cpu) 0) 0))
-      (#x54                                           ; glDrawRect(pIGLES, x|y<<16, w|h<<16, rgb565)
-       (fb-fill-rect (logand r1 #xFFFF) (ash r1 -16)
-                     (logand r2 #xFFFF) (ash r2 -16)
-                     (logand r3 #xFFFF))
-       (setq *gles-draws* (+ *gles-draws* 1))
-       (setf (aref (arm-r cpu) 0) 0))
-      (#x55                                           ; eglSwapBuffers(pIGLES)
-       (setq *frames* (+ *frames* 1) *vblanks* (+ *vblanks* 1)
-             *vic-status* (logior *vic-status* 1))
-       (zeebo-present-frame)
-       (setf (aref (arm-r cpu) 0) 1))
+;;; ---- Shared COM AddRef / Release across IShell, IDisplay, IHeap, ISound, IGLES ----
 
-      (otherwise
-       (setf (aref (arm-r cpu) 0) #xFFFFFFFF))))
-  nil)
+(defbrew (#x10 #x20 #x30 #x40 #x50) "IBase::AddRef" :ret :u32 :args ((self :addr))
+  2)
+
+(defbrew (#x11 #x21 #x31 #x41 #x51) "IBase::Release" :ret :u32 :args ((self :addr))
+  1)
+
+;;; ---- IShell ----
+
+(defbrew #x12 "IShell::CreateInstance" :ret :u32 :args ((self :addr) (clsid :u32) (pp-obj :addr))
+  (let ((ptr (case clsid
+               (#.+clsid-display+ +idisplay-ptr+)
+               (#.+clsid-heap+    +iheap-ptr+)
+               (#.+clsid-sound+   +isound-ptr+)
+               (#.+clsid-gles+    +igles-ptr+)
+               (otherwise 0))))
+    (declare (type u32 ptr))
+    (if (/= ptr 0)
+        (progn (when (/= pp-obj 0) (zb-write32 pp-obj ptr)) 0)  ; SUCCESS
+        1)))                                                     ; ECLASSNOTSUPPORT
+
+(defbrew #x13 "IShell::GetDeviceInfo" :ret :u32 :args ((self :addr) (p-info :addr))
+  (when (/= p-info 0)
+    (zb-write32 p-info *mdp-w*)
+    (zb-write32 (wrap 32 (+ p-info 4)) *mdp-h*)
+    (zb-write32 (wrap 32 (+ p-info 8)) +ram-size+)
+    (zb-write32 (wrap 32 (+ p-info 12)) *brew-class-id*))
+  0)
+
+(defbrew #x14 "IShell::GetUpTimeMS" :ret :u32 :args ((self :addr))
+  (wrap 32 (floor (zeebo-clock-usec) 1000)))
+
+(defbrew #x15 "IShell::CloseApplet" :ret :u32 :args ((self :addr) (code :u32)) :outcomes (:ended)
+  (setq *exit-code* code *zeebo-stop* 2)
+  0)
+
+;;; ---- IDisplay ----
+
+(defbrew #x22 "IDisplay::GetDeviceBitmap" :ret :addr :args ((self :addr))
+  *mdp-fb-addr*)
+
+(defbrew #x23 "IDisplay::ClearScreen" :ret :u32 :args ((self :addr) (rgb565 :u32))
+  (fb-fill-rect 0 0 *mdp-w* *mdp-h* (logand rgb565 #xFFFF))
+  0)
+
+(defbrew #x24 "IDisplay::FillRect" :ret :u32 :args ((self :addr) (xy :u32) (wh :u32) (rgb565 :u32))
+  (fb-fill-rect (logand xy #xFFFF) (ash xy -16)
+                (logand wh #xFFFF) (ash wh -16)
+                (logand rgb565 #xFFFF))
+  0)
+
+(defbrew #x25 "IDisplay::Update" :ret :u32 :args ((self :addr))
+  (setq *frames* (+ *frames* 1) *vblanks* (+ *vblanks* 1)
+        *vic-status* (logior *vic-status* 1))
+  (zeebo-present-frame)
+  (wrap 32 *frames*))
+
+;;; ---- IHeap ----
+
+(defbrew #x32 "IHeap::Malloc" :ret :addr :args ((self :addr) (size :u32))
+  (let* ((sz (logand (+ (max size 16) 15) #xFFFFFFF0))
+         (ptr *brew-heap*))
+    (declare (type u32 sz ptr))
+    (if (<= (+ ptr sz) +heap-top+)
+        (progn (setq *brew-heap* (+ ptr sz)) ptr)
+        0)))
+
+(defbrew #x33 "IHeap::Free" :ret :u32 :args ((self :addr) (ptr :addr))
+  0)
+
+;;; ---- ISound ----
+
+(defbrew #x42 "ISound::WritePCM" :ret :u32 :args ((self :addr) (buf :addr) (samples :u32))
+  (setq *audio-samples* (wrap 32 (+ *audio-samples* samples)))
+  *audio-samples*)
+
+;;; ---- IGLES (Adreno 130 GLES 1.x HLE) ----
+
+(defbrew #x52 "IGLES::glClearColor" :ret :u32 :args ((self :addr) (r8 :u32) (g8 :u32) (b8 :u32))
+  (setq *gles-clear-rgb565* (rgb888-to-rgb565 (logand r8 #xFF) (logand g8 #xFF) (logand b8 #xFF)))
+  0)
+
+(defbrew #x53 "IGLES::glClear" :ret :u32 :args ((self :addr) (mask :u32))
+  (fb-fill-rect 0 0 *mdp-w* *mdp-h* (logand *gles-clear-rgb565* #xFFFF))
+  (setq *gles-draws* (+ *gles-draws* 1))
+  0)
+
+(defbrew #x54 "IGLES::glDrawRect" :ret :u32 :args ((self :addr) (xy :u32) (wh :u32) (rgb565 :u32))
+  (fb-fill-rect (logand xy #xFFFF) (ash xy -16)
+                (logand wh #xFFFF) (ash wh -16)
+                (logand rgb565 #xFFFF))
+  (setq *gles-draws* (+ *gles-draws* 1))
+  0)
+
+(defbrew #x55 "IGLES::eglSwapBuffers" :ret :u32 :args ((self :addr))
+  (setq *frames* (+ *frames* 1) *vblanks* (+ *vblanks* 1)
+        *vic-status* (logior *vic-status* 1))
+  (zeebo-present-frame)
+  1)
+
+(defmacro define-brew-dispatch ()
+  "Generate BREW-SVC from core's hook table (HOOK-SYSCALLS :aapcs32 +BREW-STUB-BASE+)."
+  `(defun brew-svc (cpu num)
+     "Dispatch BREW vtable / SWI call NUM on CPU."
+     (declare (type arm cpu) (type u32 num))
+     (setq *brew-calls* (+ *brew-calls* 1))
+     (case (logand num #xFF)
+       ,@(loop for (v nil p) in (hook-syscalls :aapcs32 +brew-stub-base+)
+               collect `((,v) (,(getf p :handler) cpu)))
+       (otherwise
+        (setf (aref (arm-r cpu) 0) #xFFFFFFFF)))
+     nil))
+
+(define-brew-dispatch)

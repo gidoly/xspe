@@ -42,5 +42,6 @@
 (defun zeebo-show () nil)
 
 (defun zeebo-present-frame ()
+  (setq *frame-presented* 1)
   (picture-frame-end *frames* 1 zeebo-show *hash-every* zeebo-frame-hash (zeebo-size))
   nil)

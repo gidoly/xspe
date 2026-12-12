@@ -3,7 +3,23 @@
 
 (in-package :sys.zeebo)
 
+(defun vblank-event ()
+  (when (and (= *frame-presented* 0) (/= *zeebo-stop* 3))
+    (setq *frames* (+ *frames* 1) *vblanks* (+ *vblanks* 1))
+    (zeebo-present-frame))
+  (setq *frame-presented* 0 *frame-done* 1)
+  (sched-in ev-vblank +frame-ticks+)
+  nil)
+
+(defun run-event (slot)
+  (declare (type u8 slot) (ignore slot))
+  (vblank-event)
+  nil)
+
 (defun zeebo-reset ()
+  (setq *now* 0 *insns* 0 *frames* 0 *vblanks* 0 *brew-calls* 0
+        *zeebo-stop* 0 *frame-done* 0 *frame-presented* 0 *exit-code* 0
+        *unmapped-reads* 0 *unmapped-writes* 0)
   (sched-reset)
   (hw-reset)
   (bus-reset)
@@ -14,6 +30,7 @@
         (arm-exc *cpu*) 0
         (arm-fpscr *cpu*) #x03C00000)
   (setq *entry-pc* +code-base+ *image-fmt* 0 *image-size* 0)
+  (sched-in ev-vblank +frame-ticks+)
   nil)
 
 (defun zeebo-boot ()
@@ -41,13 +58,12 @@
     (declare (type u32 pc))
     (setf (arm-exc *cpu*) 0)
     (arm-step *cpu*)
-    (setq *insns* (+ *insns* 1) *ticks* (+ *ticks* 1))
+    (setq *insns* (+ *insns* 1) *now* (+ *now* 1))
     (let ((exc (arm-exc *cpu*)))
       (declare (type u32 exc))
       (cond
         ((= exc 0) *zeebo-stop*)
-        ;; SVC / SWI (+exc-syscall+ = 3)
-        ((= exc 3)
+        ((= exc +exc-syscall+)
          (let ((imm (if thumb
                         (zb-read8 pc)
                         (logand (zb-read32 pc) #xFFFFFF))))
@@ -62,19 +78,12 @@
          3)))))
 
 (defun zeebo-run-frame ()
-  (let ((target *next-vblank*)
-        (before-frames *frames*))
-    (declare (type u64 target before-frames))
-    (loop while (and (< *ticks* target) (= *zeebo-stop* 0)) do
-      (when (and (> *insn-limit* 0) (>= *insns* *insn-limit*))
-        (setq *zeebo-stop* 1)
-        (return))
-      (when (>= (zeebo-step) 2)
-        (return)))
-    (setq *next-vblank* (+ target +frame-ticks+))
-    (when (and (= *frames* before-frames) (/= *zeebo-stop* 3))
-      (setq *frames* (+ *frames* 1) *vblanks* (+ *vblanks* 1))
-      (zeebo-present-frame)))
+  (run-until-frame-end (*zeebo-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
+      (progn
+        (when (>= (zeebo-step) 2)
+          (return))
+        (when (>= *now* *next-event*)
+          (run-events))))
   *zeebo-stop*)
 
 (defun zeebo-run ()
