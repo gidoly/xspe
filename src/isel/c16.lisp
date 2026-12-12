@@ -43,16 +43,25 @@
           ((and (consp key) (eq (car key) :effect) (member (second key) '(mem-write smem-write))) :effect)
           (t nil)))
 
+  (defun c16-ovf-write-p (w)
+    "is W a write of the CDC 1700 OVERFLOW indicator ((:place (cdc16-ovf cpu)))?"
+    (let ((key (car w)))
+      (and (consp key) (eq (car key) :place) (consp (second key))
+           (eq (car (second key)) 'isa.cdc16:cdc16-ovf))))
+
   (defun c16-insn-result (insn)
     "-> the place INSN writes under C16-ASSUME ((:reg 0) A, (:reg 1) Q, or (:effect
-     mem-write)) and its value; nil when it is no tile"
+     mem-write)), its value, and clobbered indicators (:ovf); nil when it is no tile"
     (let ((w (guest-writes insn (c16-assume insn))))
-      (let ((w (and (listp w) (every #'consp w) (every (lambda (x) (consp (car x))) w) w)))
-        (when (= (length w) 1)
-          (let ((key (car (first w))) (e (cdr (first w))))
+      (let* ((ok (and (listp w) (every #'consp w) (every (lambda (x) (consp (car x))) w)))
+             (ovf (and ok (some #'c16-ovf-write-p w)))
+             (rest (and ok (remove-if #'c16-ovf-write-p w))))
+        (when (= (length rest) 1)
+          (let ((key (car (first rest))) (e (cdr (first rest))))
             (when (and (not (eq e :unknown)) (c16-place key) (not (reads-other-state-p e))
+                       (not (tree-has 'isa.cdc16:cdc16-ovf e))
                        (or (not (eq (c16-place key) :effect)) (consp e)))
-              (values key e)))))))
+              (values key e (and ovf '(:ovf)))))))))
 
   (defparameter *c16-memory* '(:order :le :read le-mem :write le-store :address-width 64))
 
@@ -62,7 +71,7 @@
 
   (defun c16-tile (insn)
     "the tile of CDC 16-bit instruction INSN under C16-ASSUME, or nil"
-    (multiple-value-bind (key e) (c16-insn-result insn)
+    (multiple-value-bind (key e clobbers) (c16-insn-result insn)
       (when key
         (let* ((body (simp (c16-memory-model e (insn-isa insn))))
                (reads-a (tree-has '(:reg 0) body))
@@ -75,7 +84,7 @@
                 :okinds (append (and reads-a '(:a)) (and reads-q '(:q))
                                 (mapcar (lambda (f) (list :field (third f))) imms))
                 :body (sublis '(((:reg 0) . a) ((:reg 1) . q)) body :test #'equal)
-                :clobbers nil
+                :clobbers clobbers
                 :traps nil)))))
 
   (defvar *c16-tiles* (make-hash-table :test 'eq) "a model's ISA -> its tiles")
@@ -84,6 +93,17 @@
     "the tiles of CDC 16-bit model ISA"
     (or (gethash isa *c16-tiles*)
         (setf (gethash isa *c16-tiles*) (remove nil (mapcar #'c16-tile (isa-insn-list isa))))))
+
+  (defun c16-gpr-width (isa)
+    "GPR width of CDC 16-bit model ISA, derived from DEFREGS (HOST-GPR-WIDTH)"
+    (or (host-gpr-width isa) 16))
+
+  (defun c16-bind-target (w)
+    "bind target for CDC 16-bit A/Q operands of width W"
+    (lambda (tile var kind sub)
+      (if (member kind '(:a :q))
+          (funcall (width-bind-target w) tile var :i64 sub)
+          sub)))
 
   (defun c16-leaf-p (expr kind fields)
     "is EXPR a free operand of KIND: A for :a, Q for :q, or a field or constant that fits (:field w)"
@@ -94,9 +114,10 @@
 
   (defun c16-host (isa)
     "the host table (tile.lisp) of CDC 16-bit model ISA"
-    (let ((m (c16-model-of isa)))
+    (let ((m (c16-model-of isa)) (w (c16-gpr-width isa)))
       (list :tiles (lambda () (c16-tiles isa))
             :leaf-p #'c16-leaf-p
             :memory *c16-memory*
             :cost (lambda (op kind) (declare (ignore kind)) (or (isa.cdc16:cdc16-insn-cost-units m op) 1))
-            :operand (lambda (kind x) (if (member kind '(:a :q)) `(wrap 16 ,x) (insn-operand-value kind x)))))))
+            :bind-target (c16-bind-target w)
+            :operand (lambda (kind x) (if (member kind '(:a :q)) `(wrap ,w ,x) (insn-operand-value kind x)))))))

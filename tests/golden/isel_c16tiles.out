@@ -1,0 +1,3 @@
+C16 cdc1700: 15 derived tiles (gpr-width 16), 8 scalar checked: 0 semantic mismatches, 0 encode/decode mismatches
+C16 cy18: 15 derived tiles (gpr-width 16), 8 scalar checked: 0 semantic mismatches, 0 encode/decode mismatches
+[exit 0]

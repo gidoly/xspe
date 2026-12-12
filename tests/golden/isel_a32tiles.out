@@ -1,0 +1,5 @@
+A32 v7a arm: 158 derived tiles (gpr-width 32), 126 scalar checked: 0 semantic mismatches, 0 encode/decode mismatches
+A32 v7a thumb: 205 derived tiles (gpr-width 32), 151 scalar checked: 0 semantic mismatches, 0 encode/decode mismatches
+A32 v5te arm: 78 derived tiles (gpr-width 32), 46 scalar checked: 0 semantic mismatches, 0 encode/decode mismatches
+A32 v5te thumb: 36 derived tiles (gpr-width 32), 22 scalar checked: 0 semantic mismatches, 0 encode/decode mismatches
+[exit 0]

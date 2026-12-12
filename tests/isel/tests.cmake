@@ -74,6 +74,8 @@ xspe_eval_test(isel_m65 ${XSPE_CORE} ${isel_m65_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL
 xspe_cdc12_files(isel_c12_l "cdc160;cdc160a;pp6000;pp170" ON)
 xspe_eval_test(isel_c12 ${XSPE_CORE} ${isel_c12_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C12} ${XSPE_ISEL_C12C12}
     ${CMAKE_CURRENT_LIST_DIR}/c12.lisp)
+xspe_eval_test(isel_c12tiles ${XSPE_CORE} ${isel_c12_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C12}
+    ${CMAKE_CURRENT_LIST_DIR}/c12tiles.lisp)
 # CDC 60-bit -> CDC 60-bit (src/isel/c60.lisp, c60c60.lisp): the 6600 and the
 # 865 on themselves, the 6600's code on the 865
 xspe_cdc60_files(isel_c60_l "cdc6600;cyber865" ON)
@@ -84,11 +86,15 @@ xspe_eval_test(isel_c60 ${XSPE_CORE} ${isel_c60_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL
 xspe_cdc48_files(isel_c48_l "cdc1604" ON)
 xspe_eval_test(isel_c48 ${XSPE_CORE} ${isel_c48_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C48} ${XSPE_ISEL_C48C48}
     ${CMAKE_CURRENT_LIST_DIR}/c48.lisp)
+xspe_eval_test(isel_c48tiles ${XSPE_CORE} ${isel_c48_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C48}
+    ${CMAKE_CURRENT_LIST_DIR}/c48tiles.lisp)
 # CDC 16-bit -> CDC 16-bit (src/isel/c16.lisp, c16c16.lisp): the 1700 on itself,
 # and the Cyber 18 on itself, A, Q and store results in the storage mode
 xspe_cdc16_files(isel_c16_l "cdc1700;cy18" ON)
 xspe_eval_test(isel_c16 ${XSPE_CORE} ${isel_c16_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C16} ${XSPE_ISEL_C16C16}
     ${CMAKE_CURRENT_LIST_DIR}/c16.lisp)
+xspe_eval_test(isel_c16tiles ${XSPE_CORE} ${isel_c16_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C16}
+    ${CMAKE_CURRENT_LIST_DIR}/c16tiles.lisp)
 xspe_eval_test(isel_regnames ${XSPE_CORE} ${isel_m65_l} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/regnames.lisp)
 # RV64 -> RV64: one description as guest and host (src/isel/rv64.lisp,
 # rv64rv64.lisp), every covering against the guest instruction on random inputs
@@ -432,6 +438,10 @@ endif()
 xspe_eval_test(isel_pica ${XSPE_CORE} ${XSPE_PICA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PICA} ${CMAKE_CURRENT_LIST_DIR}/pica.lisp)
 # the PS1's blend modes matched onto the PICA's blend unit (PICA-BLEND-MATCH): searched, proved by SAT
 xspe_eval_test(isel_picabl ${XSPE_CORE} ${XSPE_PICA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PICA} ${CMAKE_CURRENT_LIST_DIR}/picabl.lisp)
+# AArch32 host tiles derived from src/isa/a32 DEFINSNs (src/isel/a32.lisp): semantic soundness and encode/decode round-trip
+xspe_isa_with_models(isel_a32_host a32 ${PROJECT_SOURCE_DIR}/src/isa/a32 "v7a;v5te" ${XSPE_A32})
+xspe_eval_test(isel_a32tiles ${XSPE_CORE} ${isel_a32_host} ${PROJECT_SOURCE_DIR}/src/isa/a32/cost.lisp
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_A32} ${CMAKE_CURRENT_LIST_DIR}/a32tiles.lisp)
 # AArch32 -> x86-64 (src/isel/a32x86.lisp): the plans of the instructions
 # a32names.lisp lists, checked on samples, the conditions' plans, and each
 # covering proved by SAT (a32x86p.lisp); on the Vita's model, a9, whatever the

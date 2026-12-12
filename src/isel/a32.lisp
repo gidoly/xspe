@@ -102,6 +102,46 @@
           ((keywordp (car x)) nil)
           (t (every #'static-free-p (cdr x)))))
 
+  (defun a32-reads-state-p (x)
+    "does X read an unmodelled AArch32 state struct slot (ARM-PC, ARM-CPSR, etc.) or a fixed register
+     such as SP ((:reg 13)) that is not a field operand?"
+    (let ((readers (a32-readers)))
+      (labels ((walk (e)
+                 (and (consp e) (not (eq (car e) 'quote))
+                      (or (member (car e) readers)
+                          (and (eq (car e) :reg) (integerp (second e)))
+                          (some #'walk (cdr e))))))
+        (walk x))))
+
+  (defun a32-latest-writes (w)
+    "W (symexec's writes, latest first) keeping the latest write per register/place while preserving every
+     :effect write so multi-store instructions (STRD) are never collapsed into a single store"
+    (let ((seen nil))
+      (loop for x in w
+            if (and (consp (car x)) (eq (caar x) :effect))
+              collect x
+            else unless (member (car x) seen :test #'equal)
+              collect (progn (push (car x) seen) x))))
+
+  (defun a32-form-shadowed-p (insn fixed)
+    "is INSN specialized with FIXED fields shadowed by a more-specific DEFINSN in its ISA?"
+    (let ((eff-mask (insn-mask insn))
+          (eff-match (insn-match insn))
+          (base-pop (logcount (insn-mask insn))))
+      (dolist (fv fixed)
+        (let ((fi (find (car fv) (insn-fields insn) :key #'first)))
+          (when fi
+            (let ((m (ash (1- (ash 1 (third fi))) (second fi))))
+              (setq eff-mask (logior eff-mask m)
+                    eff-match (logior (logandc2 eff-match m)
+                                      (ash (logand (cdr fv) (1- (ash 1 (third fi)))) (second fi))))))))
+      (some (lambda (other)
+              (and (not (eq other insn))
+                   (> (logcount (insn-mask other)) base-pop)
+                   (= (logand (insn-mask other) eff-mask) (insn-mask other))
+                   (= (logand eff-match (insn-mask other)) (insn-match other))))
+            (isa-insn-list (insn-isa insn)))))
+
   (defun a32-host-result (insn assume)
     "-> the key of INSN's one write under ASSUME besides the CPSR's flags ((:reg f) or (:effect
      mem-write)), its value, the trap conditions, and whether it writes a flag; nil when it writes
@@ -110,7 +150,7 @@
         (let ((*pure-fns* (a32-readers)) (*assume* assume))
           (symexec-traps (a32-canon insn 0)))
       (let* ((flags (some #'a32-cpsr-flag-write-p w0))
-             (w (latest-writes (remove-if #'a32-cpsr-flag-write-p w0)))
+             (w (a32-latest-writes (remove-if #'a32-cpsr-flag-write-p w0)))
              (key (car (first w))) (e (cdr (first w)))
              (regs (guest-register-fields insn))
              (fixed (remove-if (lambda (a) (member (car a) regs)) assume))
@@ -119,7 +159,9 @@
         (when (and (= (length w) 1) (not (eq e :unknown)) (consp key) (not (member :unknown traps))
                    (not (member t traps))
                    (not (reads-other-state-p e)) (notany #'reads-other-state-p traps)
-                   (not (tree-has 'pc e))
+                   (not (tree-has 'pc e)) (not (a32-reads-state-p e))
+                   (notany #'a32-reads-state-p traps)
+                   (not (a32-form-shadowed-p insn fixed))
                    (or (and (eq (car key) :reg) (symbolp (second key)))
                        (and (eq (car key) :effect) (eq (second key) 'mem-write) (consp e))))
           (values key e traps flags)))))
@@ -177,13 +219,18 @@
                (if (getf tl :traps) 2 0))
             1))))
 
+  (defun a32-gpr-width ()
+    "AArch32 GPR width from DEFREGS (HOST-GPR-WIDTH)"
+    (or (host-gpr-width 'isa.a32::a32) 32))
+
   (defun a32-leaf-p (expr kind leaves)
     "a register operand: a guest register (:reg f), or a value known when the instruction is translated
-     (STATIC-P) of 32 bits, which is loaded (A32-LEAF-COST); an immediate field: what INSN-LEAF-P takes"
-    (or (insn-leaf-p expr kind leaves)
-        (and (eq kind :i64) (static-p expr)
-             (multiple-value-bind (lo hi) (const-range expr)
-               (and lo (>= lo (- (ash 1 31))) (< hi (ash 1 32)))))))
+     (STATIC-P) of GPR width, which is loaded (A32-LEAF-COST); an immediate field: what INSN-LEAF-P takes"
+    (let ((w (a32-gpr-width)))
+      (or (insn-leaf-p expr kind leaves)
+          (and (eq kind :i64) (static-p expr)
+               (multiple-value-bind (lo hi) (const-range expr)
+                 (and lo (>= lo (- (ash 1 (1- w)))) (< hi (ash 1 w))))))))
 
   (defun a32-leaf-cost (model set)
     "a static value as a register operand costs its load: MOVW and MOVT where the set has them (ARMv6T2

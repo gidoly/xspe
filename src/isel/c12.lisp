@@ -89,11 +89,23 @@
 
   (defvar *c12-tiles* (make-hash-table :test 'eq) "a model's ISA -> its tiles")
 
+  (defun c12-gpr-width (isa)
+    "accumulator width of CDC 12-bit model ISA, derived from DEFREGS (HOST-GPR-WIDTH)"
+    (or (host-gpr-width isa)
+        (isa.cdc12:cdc12-model-prop (c12-model-of isa) :awidth)))
+
+  (defun c12-bind-target (w)
+    "bind target for CDC 12-bit accumulator operands of width W"
+    (lambda (tile var kind sub)
+      (if (eq kind :a)
+          (funcall (width-bind-target w) tile var :i64 sub)
+          sub)))
+
   (defun c12-tiles (isa)
     "the tiles of CDC 12-bit model ISA"
     (or (gethash isa *c12-tiles*)
         (setf (gethash isa *c12-tiles*)
-              (let ((w (isa.cdc12:cdc12-model-prop (c12-model-of isa) :awidth)))
+              (let ((w (c12-gpr-width isa)))
                 (remove nil (mapcar (lambda (i) (c12-tile i w)) (isa-insn-list isa)))))))
 
   (defun c12-leaf-p (expr kind fields)
@@ -104,9 +116,10 @@
 
   (defun c12-host (isa)
     "the host table (tile.lisp) of CDC 12-bit model ISA"
-    (let ((m (c12-model-of isa)) (w (isa.cdc12:cdc12-model-prop (c12-model-of isa) :awidth)))
+    (let ((m (c12-model-of isa)) (w (c12-gpr-width isa)))
       (list :tiles (lambda () (c12-tiles isa))
             :leaf-p #'c12-leaf-p
             :memory *c12-memory*
             :cost (lambda (op kind) (declare (ignore kind)) (or (isa.cdc12:cdc12-insn-cost-units m op) 1))
+            :bind-target (c12-bind-target w)
             :operand (lambda (kind x) (if (eq kind :a) `(wrap ,w ,x) (insn-operand-value kind x)))))))

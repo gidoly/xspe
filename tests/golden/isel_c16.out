@@ -1,29 +1,39 @@
-cdc1700 -> cdc1700: 10 cdc1700 tiles (prices: the manual's averages)
+cdc1700 -> cdc1700: 15 cdc1700 tiles (prices: the manual's averages)
 lda [22] (%1 lda w) verified 50/50
 ldq [22] (%1 ldq w) verified 50/50
+add [22] (%1 add (reg 0) w) verified 50/50
+sub [22] (%1 sub (reg 0) w) verified 50/50
+adq [22] (%1 adq (reg 1) w) verified 50/50
 and [22] (%1 and (reg 0) w) verified 50/50
 eor [22] (%1 eor (reg 0) w) verified 50/50
+ina [11] (%1 ina (reg 0) d) verified 50/50
+inq [11] (%1 inq (reg 1) d) verified 50/50
 ena [11] (%1 ena d) verified 50/50
 enq [11] (%1 enq d) verified 50/50
 ars [11] (%1 ars (reg 0) k) verified 50/50
 qrs [11] (%1 qrs (reg 1) k) verified 50/50
 als [11] (%1 als (reg 0) k) verified 50/50
 qls [11] (%1 qls (reg 1) k) verified 50/50
-cdc1700: 10 instructions with one result in the storage mode, 10 covered
+cdc1700: 15 instructions with one result in the storage mode, 15 covered
 not covered:
-48 others: no one result (P, skips, indicators, two places)
-cy18 -> cy18: 10 cy18 tiles (prices: the manual's averages)
+43 others: no one result (P, skips, indicators, two places)
+cy18 -> cy18: 15 cy18 tiles (prices: the manual's averages)
 lda [22] (%1 lda w) verified 50/50
 ldq [22] (%1 ldq w) verified 50/50
+add [22] (%1 add (reg 0) w) verified 50/50
+sub [22] (%1 sub (reg 0) w) verified 50/50
+adq [22] (%1 adq (reg 1) w) verified 50/50
 and [22] (%1 and (reg 0) w) verified 50/50
 eor [22] (%1 eor (reg 0) w) verified 50/50
+ina [11] (%1 ina (reg 0) d) verified 50/50
+inq [11] (%1 inq (reg 1) d) verified 50/50
 ena [11] (%1 ena d) verified 50/50
 enq [11] (%1 enq d) verified 50/50
 ars [11] (%1 ars (reg 0) k) verified 50/50
 qrs [11] (%1 qrs (reg 1) k) verified 50/50
 als [11] (%1 als (reg 0) k) verified 50/50
 qls [11] (%1 qls (reg 1) k) verified 50/50
-cy18: 10 instructions with one result in the storage mode, 10 covered
+cy18: 15 instructions with one result in the storage mode, 15 covered
 not covered:
-105 others: no one result (P, skips, indicators, two places)
+100 others: no one result (P, skips, indicators, two places)
 [exit 0]

@@ -1,0 +1,5 @@
+C12 cdc160: 23 derived tiles (gpr-width 12), 9 scalar checked: 0 semantic mismatches, 0 encode/decode mismatches
+C12 cdc160a: 27 derived tiles (gpr-width 12), 20 scalar checked: 0 semantic mismatches, 0 encode/decode mismatches
+C12 pp6000: 27 derived tiles (gpr-width 18), 12 scalar checked: 0 semantic mismatches, 0 encode/decode mismatches
+C12 pp170: 27 derived tiles (gpr-width 18), 12 scalar checked: 0 semantic mismatches, 0 encode/decode mismatches
+[exit 0]
