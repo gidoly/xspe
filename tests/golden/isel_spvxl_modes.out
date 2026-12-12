@@ -11,4 +11,9 @@ all i2f-s16: ok 1 why 0
 all bfi-i: ok 1 why 0
 exact txq: ok 1 why 0
 cb array: width 32, const nil, wrap31 kept t, wrap31=word refuted, wrap32=word proved
+nan-only-flush ftz: ok 1 why 0 flush-missing 1 uless 3 sel 3
+nan-only-flush preserve: ok 1 why 0 flush-missing 0 uless 0 sel 0
+nan-only-flush chain: ok 1 why 0 flush-missing 1 uless 9 sel 9
+all-flush ftz: ok 1 why 0 flush-missing 0 uless 0 sel 0
+all-flush chain: ok 1 why 0 flush-missing 0 uless 0 sel 0
 [exit 0]

@@ -8,7 +8,7 @@
   :device-modes (:nan-preserve)
   :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
   :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
-  :names (isa.sm53::exit isa.sm53::fadd-r))
+  :names (isa.sm53::exit isa.sm53::fadd-r isa.sm53::fmul-i))
 
 (define-spv-translator spvxlm-none :isa isa.sm53::sm53
   :hosts (:spv-float-flush-any :spv-float-any)
@@ -22,7 +22,7 @@
   :device-modes (:nan-preserve :denorm-preserve :denorm-flush)
   :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
   :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
-  :names (isa.sm53::exit isa.sm53::fadd-r isa.sm53::i2f-r isa.sm53::bfi-i))
+  :names (isa.sm53::exit isa.sm53::fadd-r isa.sm53::i2f-r isa.sm53::bfi-i isa.sm53::fmul-i))
 
 (define-spv-translator spvxlm-exact :isa isa.sm53::sm53
   :hosts (:spv-float-flush :spv-float)
@@ -138,3 +138,45 @@
                  `(wrap 31 (aref ,a (:reg a))))
           (car (prove-same `(wrap 31 (aref ,a (:reg a))) `(aref ,a (:reg a))))
           (car (prove-same `(wrap 32 (aref ,a (:reg a))) `(aref ,a (:reg a))))))
+
+;; Software FTZ fallback when :denorm :flush host lacks :denorm-flush device mode.
+(defun spvxlm-flush-counts (words n)
+  "Count OpULessThan and OpSelect instructions emitted in WORDS[0..N)."
+  (let ((uless 0) (sel 0))
+    (loop with at = 5 while (< at n)
+          for w = (aref words at)
+          for len = (ash w -16)
+          for op = (logand w #xFFFF)
+          do (cond ((= op (isa.spirv::spv-opcode isa.spirv::OpULessThan)) (incf uless))
+                   ((= op (isa.spirv::spv-opcode isa.spirv::OpSelect)) (incf sel)))
+             (incf at len))
+    (values uless sel)))
+
+(defun spvxlm-check-flush (label tag n why fm words)
+  (multiple-value-bind (uless sel) (spvxlm-flush-counts words n)
+    (format t "~A ~A: ok ~D why ~D flush-missing ~D uless ~D sel ~D~%"
+            label tag (if (> n 0) 1 0) (if (> n 0) 0 why) fm uless sel)))
+
+(let ((prog-ftz (isa.sm53::sm53-program '((isa.sm53::fadd-r :rd 4 :ra 1 :rb 2 :ftz 1) (isa.sm53::exit))))
+      (prog-preserve (isa.sm53::sm53-program '((isa.sm53::fadd-r :rd 4 :ra 1 :rb 2) (isa.sm53::exit))))
+      (prog-chain (isa.sm53::sm53-program '((isa.sm53::fmul-i :rd 0 :ra 1 :imm 126976 :fmz 1)
+                                            (isa.sm53::fmul-i :rd 0 :ra 0 :imm 126976 :fmz 1)
+                                            (isa.sm53::fmul-i :rd 0 :ra 0 :imm 342016 :fmz 1)
+                                            (isa.sm53::exit)))))
+  (flet ((run-nan (p tag)
+           (let ((x (make-spvxlm-nan-xl)))
+             (loop for w across p for i from 0 do (setf (aref (spvxlm-nan-code x) i) w))
+             (let ((n (spvxlm-nan-translate x (length p) 0 0)))
+               (spvxlm-check-flush "nan-only-flush" tag n (spvxlm-nan-why x)
+                                   (spvxlm-nan-flush-missing x) (spvxlm-nan-words x)))))
+         (run-all (p tag)
+           (let ((x (make-spvxlm-all-xl)))
+             (loop for w across p for i from 0 do (setf (aref (spvxlm-all-code x) i) w))
+             (let ((n (spvxlm-all-translate x (length p) 0 0)))
+               (spvxlm-check-flush "all-flush" tag n (spvxlm-all-why x)
+                                   (spvxlm-all-flush-missing x) (spvxlm-all-words x))))))
+    (run-nan prog-ftz "ftz")
+    (run-nan prog-preserve "preserve")
+    (run-nan prog-chain "chain")
+    (run-all prog-ftz "ftz")
+    (run-all prog-chain "chain")))

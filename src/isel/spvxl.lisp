@@ -206,13 +206,23 @@
                   `(,(gpuxl-sym name "HANDLE-REG-UNIT") x (wrap 32 ,(second x))))
                  (t `(,(gpuxl-sym name "FAIL") x ,+spvxl-why-texture+))))
           ((and (eq kind :f32) (integerp x))
-           `(progn (setf (,(gpuxl-sym name "FLOATS") x) 1) (isa.spirv::sps-const sh 0 ,(ldb (byte 32 0) x))))
+           (let ((bits (ldb (byte 32 0) x)))
+             (if (and (/= (ldb (byte 31 0) bits) 0) (= (ldb (byte 8 23) bits) 0))
+                 `(progn (setf (,(gpuxl-sym name "FLOATS") x) 1)
+                         (isa.spirv::sps-const sh 0
+                                               (if (= (,(gpuxl-sym name "FLUSH-MISSING") x) 1)
+                                                   ,(logand bits #x80000000)
+                                                   ,bits)))
+                 `(progn (setf (,(gpuxl-sym name "FLOATS") x) 1) (isa.spirv::sps-const sh 0 ,bits)))))
           ((and (eq kind :f64) (integerp x))
            `(progn (setf (,(gpuxl-sym name "FLOATS") x) 1) (isa.spirv::sps-const64 sh ,(ldb (byte 64 0) x))))
           ((eq kind :f32)
-           `(progn (setf (,(gpuxl-sym name "FLOATS") x) 1)
-                   (isa.spirv:spv-op (isa.spirv::sps-m sh) OpBitcast (isa.spirv::sps-t-f32 sh) :new
-                                     ,(spvxl-leaf-form name x :u32 arrays))))
+           `(let ((u ,(spvxl-leaf-form name x :u32 arrays)))
+              (declare (type u32 u))
+              (setf (,(gpuxl-sym name "FLOATS") x) 1)
+              (if (= (,(gpuxl-sym name "FLUSH-MISSING") x) 1)
+                  (,(gpuxl-sym name "FLUSH-U32-TO-F32") x u)
+                  (isa.spirv:spv-op (isa.spirv::sps-m sh) OpBitcast (isa.spirv::sps-t-f32 sh) :new u))))
           ((integerp x) (if (eq kind :bool)
                             `(isa.spirv::sps-const sh 4 ,(if (= x 0) 0 1))
                             `(isa.spirv::sps-u32 sh ,(ldb (byte 32 0) x))))
@@ -254,6 +264,13 @@
                                 (member op '("OpIsNan" "OpIsInf" "OpBitcast" "OpConvertSToF"
                                              "OpConvertUToF" "OpConvertFToS" "OpConvertFToU")
                                         :test #'string=))))))
+
+  (defun spvxl-f32-exact-op-p (op)
+    "Does f32 operation OP preserve non-subnormal invariants without explicit FTZ?"
+    (or (member op '("OpFNegate" "OpSelect" "OpConvertSToF" "OpConvertUToF") :test #'equal)
+        (equal op '(:half-to-f32))
+        (and (consp op) (eq (car op) :glsl)
+             (member (second op) '("FAbs" "Trunc" "Floor" "Ceil" "RoundEven") :test #'equal))))
 
   (defun spvxl-op-form (name key)
     "the form writing operation KEY (op kind nargs) on the ids A B C D"
@@ -302,9 +319,21 @@
          `(isa.spirv:spv-op (isa.spirv::sps-m sh) OpBitcast ,(spvxl-type :u32) :new
                             ,(spv-emit-step (list* nil op (subseq '(a b c d e f) 0 nargs))
                                             (lambda (o) (declare (ignore o)) (spvxl-type :f32)))))
+        ((and (eq kind :f32) (equal op "OpBitcast"))
+         `(if (= (,(gpuxl-sym name "FLUSH-MISSING") x) 1)
+              (,(gpuxl-sym name "FLUSH-U32-TO-F32") x a)
+              ,(spv-emit-step (list* nil op (subseq '(a b c d e f) 0 nargs))
+                              (lambda (o) (declare (ignore o)) (spvxl-type :f32)))))
         (t
-          (spv-emit-step (list* nil op (subseq '(a b c d e f) 0 nargs))
-                         (lambda (o) (declare (ignore o)) (spvxl-type kind)))))))
+         (let ((step (spv-emit-step (list* nil op (subseq '(a b c d e f) 0 nargs))
+                                    (lambda (o) (declare (ignore o)) (spvxl-type kind)))))
+           (if (and (eq kind :f32) (not (spvxl-f32-exact-op-p op)))
+               `(let ((res ,step))
+                  (declare (type u32 res))
+                  (if (= (,(gpuxl-sym name "FLUSH-MISSING") x) 1)
+                      (,(gpuxl-sym name "FLUSH-F32") x res)
+                      res))
+               step))))))
 
   (defun spvxl-emitter ()
     "what the generated core (gpuxl.lisp) takes from this host: a leaf's form, and the shade builder SH that
@@ -468,7 +497,7 @@
            ;; the host being tried (an index of the translator's hosts); the
            ;; instructions written under the :any-nan policy's identities; 1
            ;; when the module declares a float mode the device lacks (hle)
-           (env 0 :type u8) (relaxed 0 :type u32) (modes-missing 0 :type u1)
+           (env 0 :type u8) (relaxed 0 :type u32) (modes-missing 0 :type u1) (flush-missing 0 :type u1)
            ;; 1 when the module computes with a float: only then it declares the float modes
            (floats 0 :type u1)
            ;; the word and the instruction being translated
@@ -999,6 +1028,23 @@
                                        (isa.spirv:spv-op m OpCompositeExtract (isa.spirv::sps-t-f32 sh) :new
                                                          (,(s "TEX-ID") x) k))))))
 
+         (defun ,(s "FLUSH-U32-TO-F32") (x u)
+           "flush a binary32 subnormal in uint id U to signed zero -> float id"
+           (declare (type ,(s "XL") x) (type u32 u))
+           (let* ((sh (,(s "SH") x)) (m (isa.spirv::sps-m sh))
+                  (u32 (isa.spirv::sps-t-u32 sh))
+                  (abs (isa.spirv:spv-op m OpBitwiseAnd u32 :new u (isa.spirv::sps-u32 sh #x7FFFFFFF)))
+                  (sub (isa.spirv:spv-op m OpULessThan (isa.spirv::sps-t-bool sh) :new abs (isa.spirv::sps-u32 sh #x00800000)))
+                  (sgn (isa.spirv:spv-op m OpBitwiseAnd u32 :new u (isa.spirv::sps-u32 sh #x80000000)))
+                  (res (isa.spirv:spv-op m OpSelect u32 :new sub sgn u)))
+             (isa.spirv:spv-op m OpBitcast (isa.spirv::sps-t-f32 sh) :new res)))
+
+         (defun ,(s "FLUSH-F32") (x f)
+           "flush a binary32 subnormal in float id F to signed zero -> float id"
+           (declare (type ,(s "XL") x) (type u32 f))
+           (let* ((sh (,(s "SH") x)) (m (isa.spirv::sps-m sh)))
+             (,(s "FLUSH-U32-TO-F32") x (isa.spirv:spv-op m OpBitcast (isa.spirv::sps-t-u32 sh) :new f))))
+
          (defun ,(s "STEP-OP") (x k a b c d e f)
            "operation K of the step table on the ids A .. F -> its id"
            (declare (type ,(s "XL") x) (type u32 k a b c d e f) (ignorable a b c d e f))
@@ -1176,6 +1222,13 @@
                      (otherwise 0))
                    (,(s "MODES-MISSING") x)
                    (case env ,@(loop for e in entries for k from 0 collect `(,k ,(fifth e))) (otherwise 0))
+                   (,(s "FLUSH-MISSING") x)
+                   (case env ,@(loop for e in entries for k from 0
+                                     collect `(,k ,(if (and (eq (getf (third e) :denorm) :flush)
+                                                            (not (member :denorm-flush device-modes)))
+                                                       1
+                                                       0)))
+                     (otherwise 0))
                    (,(s "RELAXED") x) 0)
              (setf (isa.spirv::sps-harness sh) harness
                    (,(s "WHY") x) 0 (,(s "FAIL-PC") x) 0 (,(s "FAIL-OP") x) -1 (,(s "COUNT") x) 0
@@ -1215,7 +1268,7 @@
                (if (= harness 1) (,(s "HARNESS-IO") x 1) (progn (,(s "DISCARD-END") x) (,(s "OUTPUTS") x))))
              (when (= (,(s "FLOATS") x) 0)
                (setf (isa.spirv::sps-nan-preserve sh) 0 (isa.spirv::sps-denorm sh) 0 (isa.spirv::sps-fma sh) 0
-                     (,(s "MODES-MISSING") x) 0))
+                     (,(s "MODES-MISSING") x) 0 (,(s "FLUSH-MISSING") x) 0))
              (let ((k (isa.spirv::sps-finish sh (,(s "WORDS") x))))
                (setf (,(s "COUNT") x) (if (= (,(s "WHY") x) 0) k 0))
                (,(s "COUNT") x))))
