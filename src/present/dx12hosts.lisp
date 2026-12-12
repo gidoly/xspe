@@ -18,6 +18,8 @@
 (defvar *present-dx12-next-smp* 1)
 (defvar *present-dx12-next-shader* #x80000)
 (defvar *present-dx12-upload* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
+(defvar *present-dx12-img-fmt* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *present-dx12-img-size* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun present-dx12-trace-reset (&optional trace)
   (setq *present-dx12-trace* (if trace (list :start) nil)
@@ -29,6 +31,8 @@
         *present-dx12-next-smp* 1
         *present-dx12-next-shader* #x80000)
   (fill *present-dx12-upload* 0)
+  (fill *present-dx12-img-fmt* 0)
+  (fill *present-dx12-img-size* 0)
   nil)
 
 (defun dx12p-trace (name &rest args)
@@ -85,8 +89,21 @@
 (defhost host-dx12p-image ((width u32) (height u32) (format u32)) u32
   (let ((id *present-dx12-next-img*))
     (incf *present-dx12-next-img*)
+    (when (< id (length *present-dx12-img-fmt*))
+      (setf (aref *present-dx12-img-fmt* id) format
+            (aref *present-dx12-img-size* id) (logior (logand width #xFFFF) (ash (logand height #xFFFF) 16))))
     (dx12p-trace "image" id width height format)
     id))
+
+(defhost host-dx12p-image-format ((image u32)) u32
+  (if (and (> image 0) (< image (length *present-dx12-img-fmt*)))
+      (aref *present-dx12-img-fmt* image)
+      0))
+
+(defhost host-dx12p-image-size ((image u32)) u32
+  (if (and (> image 0) (< image (length *present-dx12-img-size*)))
+      (aref *present-dx12-img-size* image)
+      0))
 
 (defhost host-dx12p-image-view ((image u32)) u64
   (+ #x20000 (* image #x100)))
@@ -100,6 +117,9 @@
 (defhost host-dx12p-texture ((width u32) (height u32) (depth u32) (layers u32) (levels u32) (format u32) (flags u32)) u32
   (let ((id *present-dx12-next-img*))
     (incf *present-dx12-next-img*)
+    (when (< id (length *present-dx12-img-fmt*))
+      (setf (aref *present-dx12-img-fmt* id) format
+            (aref *present-dx12-img-size* id) (logior (logand width #xFFFF) (ash (logand height #xFFFF) 16))))
     (dx12p-trace "texture" id width height depth layers levels format flags)
     id))
 

@@ -69,7 +69,7 @@ xspe_eval_test(ounce_nvn ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/sm53/hlebu
 xspe_eval_test(ounce_sm86vk ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/sm53/hlebuild.lisp ${XSPE_LIB}
     ${XSPE_MME2} ${XSPE_SM53_GA10F} ${XSPE_SM86} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
     ${XSPE_ISEL_SM86SPV} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK}
-    ${XSPE_ISEL_SM86VK} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk.lisp
+    ${XSPE_ISEL_SM86VK} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86vk.lisp)
 xspe_ctil_opts(TESTS ounce_sm86vk OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(ounce_sm86vk PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
