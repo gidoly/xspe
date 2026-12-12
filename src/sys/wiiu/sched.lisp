@@ -9,7 +9,7 @@
 
 ;; Three Espresso cores (PIR 0, 1, 2); Cafe OS runs user main on Core 1 by default.
 (declaim (type ppu *core0* *core1* *core2*)
-         (type u8 *core-id* *wiiu-stop* *dec-pending*)
+         (type u8 *core-id* *wiiu-stop* *frame-done* *dec-pending*)
          (type u32 *cpi* *exit-code*)
          (type u64 *insns* *frames* *frame-limit* *insn-limit*))
 (defvar *core0* (make-ppu))
@@ -22,6 +22,7 @@
 (defparameter *frame-limit* 0)          ; 0: unlimited
 (defparameter *insn-limit* 0)           ; 0: unlimited
 (defparameter *wiiu-stop* 0)            ; 0: running; 1: limit; 2: guest exit; 3: fault
+(defparameter *frame-done* 0)           ; 1: a frame ended (vsync-event / cafe-present-flip)
 (defparameter *exit-code* 0)
 (defparameter *dec-pending* 0)
 

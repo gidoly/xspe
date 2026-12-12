@@ -106,7 +106,7 @@
       (wiiu-write32 (+ #x02000000 (* i 4)) (aref *wiiu-prog* i))))
   (setq *wiiu-entry* #x02000000 *frame-limit* 0 *insn-limit* 20000)
   (wiiu-boot)
-  (wiiu-run)
+  (loop while (= *wiiu-stop* 0) do (wiiu-run))
   (let ((sz (wiiu-size))
         (h (wiiu-frame-hash)))
     (declare (type u32 sz) (type u64 h))

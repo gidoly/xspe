@@ -40,7 +40,7 @@
   "power on: the CPU and the devices; memory (MEM1, ARAM, the locked cache) holds what it holds, 0 in a
    fresh process (the console's would be undefined)"
   (cpu-reset *cpu*)
-  (setq *now* 0 *insns* 0 *frames* 0 *gc-stop* 0 *dec-pending* 0 *io-unknown-count* 0 *exc-said* 0)
+  (setq *now* 0 *insns* 0 *frames* 0 *gc-stop* 0 *frame-done* 0 *dec-pending* 0 *io-unknown-count* 0 *exc-said* 0)
   (dotimes (i 64) (setf (aref *io-unknown-seen* i) 0))
   (sched-reset)
   (pi-reset)
@@ -140,15 +140,13 @@
       (>= (+ *now* (* left *cpi*)) *next-event*)))
 
 (defun gc-run ()
-  "run the machine until *GC-STOP* says why it stopped"
+  "run the machine until a field ends, a limit is reached, or a fault stops it"
   (let ((cpu *cpu*) (cpi *cpi*))
     (declare (type u32 cpi))
-    (loop
-      (when (/= *gc-stop* 0) (return))
-      (if (= (take-interrupt cpu) 0)
-          (gc-steps cpu cpi)
-          (setq *now* (+ *now* cpi)))
-      (when (>= *now* *next-event*) (run-events))
-      (when (and (/= *insn-limit* 0) (>= *insns* *insn-limit*) (= *gc-stop* 0))
-        (setq *gc-stop* 1))))
+    (run-until-frame-end (*gc-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
+        (progn
+          (if (= (take-interrupt cpu) 0)
+              (gc-steps cpu cpi)
+              (setq *now* (+ *now* cpi)))
+          (when (and (= *gc-stop* 0) (>= *now* *next-event*)) (run-events)))))
   nil)

@@ -76,8 +76,7 @@
   "a field ended: the pads' poll, the frame, the picture shown and hashed"
   (declare (type u8 bottom) (ignore bottom))
   (si-poll-field)
-  (setq *frames* (+ *frames* 1))
+  (setq *frames* (+ *frames* 1)
+        *frame-done* 1)
   (picture-frame-end *frames* *present-every* gc-show *hash-every* gc-frame-hash (xfb-picture-size))
-  (when (and (/= *frame-limit* 0) (>= *frames* *frame-limit*) (= *gc-stop* 0))
-    (setq *gc-stop* 1))
   nil)

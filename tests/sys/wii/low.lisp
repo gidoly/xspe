@@ -158,7 +158,7 @@
     (host-newline))
   (dol-boot)
   (setq *frame-limit* 4 *hash-every* 2)
-  (gc-run)
+  (loop while (= *gc-stop* 0) do (gc-run))
   (say 0 "stop " (udec *gc-stop*) ", fields " (udec *frames*)
        ", pvr " (hex (mem-read 32 #x10200000) 8)
        ", mem2fn " (udec (mem-read 32 #x10200004))

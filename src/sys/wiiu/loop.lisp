@@ -9,10 +9,9 @@
   "Periodic 60 Hz TV VSync event: updates VBL count, schedules next VSync and runs frame hook."
   (latte-raise-vsync)
   (sched-in ev-vsync +frame-cycles+)
-  (setq *frames* (+ *frames* 1))
+  (setq *frames* (+ *frames* 1)
+        *frame-done* 1)
   (wiiu-frame)
-  (when (and (> *frame-limit* 0) (>= *frames* *frame-limit*))
-    (setq *wiiu-stop* 1))
   nil)
 
 (defun run-event (slot)
@@ -24,7 +23,7 @@
 
 (defun wiiu-reset ()
   "Power-on reset of all three Espresso cores, Latte/Hollywood MMIO, bus, Cafe OS HLE and scheduler."
-  (setq *now* 0 *insns* 0 *frames* 0 *wiiu-stop* 0 *exit-code* 0 *dec-pending* 0)
+  (setq *now* 0 *insns* 0 *frames* 0 *wiiu-stop* 0 *frame-done* 0 *exit-code* 0 *dec-pending* 0)
   (sched-reset)
   (bus-reset)
   (latte-reset)
@@ -77,20 +76,17 @@
   nil)
 
 (defun wiiu-run ()
-  "Run Espresso until *frame-limit*, *insn-limit*, guest exit (*wiiu-stop*=2) or fault (*wiiu-stop*=3)."
+  "Run Espresso until a frame ends, *frame-limit*, *insn-limit*, guest exit (*wiiu-stop*=2) or fault (*wiiu-stop*=3)."
   (let ((cpi *cpi*))
     (declare (type u32 cpi))
-    (loop
-      (when (/= *wiiu-stop* 0) (return))
-      (let ((cpu (cur-cpu)))
-        (declare (type ppu cpu))
-        (when (= (wiiu-take-interrupt cpu) 0)
-          (ppu-step cpu)
-          (wiiu-handle-exception cpu))
-        (setq *insns* (+ *insns* 1)
-              *now* (+ *now* cpi))
-        (when (and (> *insn-limit* 0) (>= *insns* *insn-limit*))
-          (setq *wiiu-stop* 1))
-        (when (>= *now* *next-event*)
-          (run-events)))))
+    (run-until-frame-end (*wiiu-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
+        (let ((cpu (cur-cpu)))
+          (declare (type ppu cpu))
+          (when (= (wiiu-take-interrupt cpu) 0)
+            (ppu-step cpu)
+            (wiiu-handle-exception cpu))
+          (setq *insns* (+ *insns* 1)
+                *now* (+ *now* cpi))
+          (when (and (= *wiiu-stop* 0) (>= *now* *next-event*))
+            (run-events)))))
   nil)

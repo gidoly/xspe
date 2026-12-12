@@ -28,13 +28,14 @@
 (defvar *cpu* (make-ppu))
 
 (declaim (type u64 *insns* *frames* *frame-limit* *insn-limit*)
-         (type u32 *cpi*) (type u8 *gc-stop* *dec-pending*))
+         (type u32 *cpi*) (type u8 *gc-stop* *frame-done* *dec-pending*))
 (defparameter *cpi* 1)                 ; core cycles an instruction
 (defparameter *insns* 0)
 (defparameter *frames* 0)              ; fields the VI completed
 (defparameter *frame-limit* 0)         ; 0: none
 (defparameter *insn-limit* 0)          ; 0: none
 (defparameter *gc-stop* 0)             ; 1: a limit; 2: the program's end; 3: a fault (said)
+(defparameter *frame-done* 0)          ; 1: a field ended (vi-field-done -> run-until-frame-end)
 (defparameter *dec-pending* 0)         ; 1: the decrementer's exception waits for MSR[EE]
 
 ;;; ---- events --------------------------------------------------------------------------------

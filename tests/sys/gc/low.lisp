@@ -102,7 +102,7 @@
     (host-newline))
   (dol-boot)
   (setq *frame-limit* 4 *hash-every* 2)
-  (gc-run)
+  (loop while (= *gc-stop* 0) do (gc-run))
   (say 0 "stop " (udec *gc-stop*) ", fields " (udec *frames*) ", pc " (hex (wrap 32 (ppu-pc *cpu*)) 8)
        ", msr " (hex (ppu-msr *cpu*) 8) ", VI interrupts " (udec (mem-read 32 #x100))
        ", decrementer interrupts " (udec (mem-read 32 #x104)))

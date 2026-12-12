@@ -1,12 +1,18 @@
-;;;; cafe.lisp - Cafe OS HLE (coreinit, gx2, vpad, proc_ui) via 8-byte sc;blr import thunks.
+;;;; cafe.lisp - Cafe OS HLE (coreinit, gx2, vpad, proc_ui) via declarative hooks and 8-byte sc;blr thunks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Each registered Cafe OS symbol gets a fixed thunk slot at (+ +hle-thunk-base+ (* id 8)):
 ;;;;   +0: 44000002h  (sc)
 ;;;;   +4: 4E800020h  (blr)
 ;;;; When Espresso executes sc inside [+hle-thunk-base+, +hle-thunk-base+ + +hle-thunk-size+),
-;;;; loop.lisp intercepts +exc-syscall+, calls (cafe-dispatch cpu id), clears ppu-exc and
+;;;; loop.lisp intercepts +exc-syscall-code+, calls (cafe-dispatch cpu id), clears ppu-exc and
 ;;;; advances pc to +4 (blr) so control returns cleanly to the caller with r3/r4 set.
+;;;;
+;;;; Hooks are declared once via DEFCAFE on src/core/hook.lisp (prototype validation, hook-declare,
+;;;; and hook-syscalls dispatch generation), which generates both CAFE-LOOKUP-IMPORT and
+;;;; CAFE-DISPATCH. Note: src/core/abi.lisp and src/core/hook.lisp do not yet define a 32-bit
+;;;; PowerPC EABI (:ppc32-eabi), so DEFCAFE currently registers under :abi :none with explicit
+;;;; PowerPC EABI clobbers and local r3..r10 / r3:r4 marshalling.
 
 (in-package :sys.wiiu)
 
@@ -94,64 +100,6 @@
               p (wrap 32 (+ p 1))
               n (+ n 1))))))
 
-(defmacro cafe-hash-case (h &rest clauses)
-  `(case ,h
-     ,@(mapcar (lambda (c)
-                 (if (eq (car c) t)
-                     c
-                     `(,(cafe-fnv32-string (car c)) ,(second c))))
-               clauses)))
-
-(defun cafe-lookup-import (name-backing-addr)
-  "Map a Cafe OS import symbol name at NAME-BACKING-ADDR to its HLE function ID."
-  (declare (type u32 name-backing-addr))
-  (let ((h (cafe-fnv32-guest name-backing-addr)))
-    (declare (type u32 h))
-    (cafe-hash-case h
-      ("_Exit" +cafe-exit+)
-      ("OSExitThread" +cafe-exit+)
-      ("OSGetCoreId" +cafe-os-get-core-id+)
-      ("OSGetCoreCount" +cafe-os-get-core-count+)
-      ("OSGetTime" +cafe-os-get-time+)
-      ("OSGetSystemTime" +cafe-os-get-time+)
-      ("OSGetTick" +cafe-os-get-tick+)
-      ("OSGetSystemTick" +cafe-os-get-tick+)
-      ("OSReport" +cafe-os-report+)
-      ("OSAllocFromSystem" +cafe-os-alloc+)
-      ("MEMAllocFromDefaultHeap" +cafe-os-alloc+)
-      ("MEMAllocFromDefaultHeapEx" +cafe-os-alloc+)
-      ("OSFreeToSystem" +cafe-os-free+)
-      ("MEMFreeToDefaultHeap" +cafe-os-free+)
-      ("OSScreenInit" +cafe-os-screen-init+)
-      ("OSScreenGetBufferSizeEx" +cafe-os-screen-get-buf-size+)
-      ("OSScreenSetBufferEx" +cafe-os-screen-set-buf+)
-      ("OSScreenEnableEx" +cafe-os-screen-enable+)
-      ("OSScreenClearBufferEx" +cafe-os-screen-clear+)
-      ("OSScreenPutPixelEx" +cafe-os-screen-put-pixel+)
-      ("OSScreenFlipBuffersEx" +cafe-os-screen-flip+)
-      ("GX2Init" +cafe-gx2-init+)
-      ("GX2Shutdown" +cafe-gx2-shutdown+)
-      ("GX2SetTVBuffer" +cafe-gx2-set-tv-buf+)
-      ("GX2SetDRCBuffer" +cafe-gx2-set-drc-buf+)
-      ("GX2SetTVEnable" +cafe-gx2-set-tv-enable+)
-      ("GX2SetDRCEnable" +cafe-gx2-set-drc-enable+)
-      ("GX2CopyColorBufferToScanBuffer" +cafe-gx2-copy-color+)
-      ("GX2SwapScanBuffers" +cafe-gx2-swap+)
-      ("GX2Flush" +cafe-gx2-flush+)
-      ("GX2WaitForVsync" +cafe-gx2-wait-vsync+)
-      ("GX2GetSwapStatus" +cafe-gx2-get-swap-status+)
-      ("VPADInit" +cafe-vpad-init+)
-      ("VPADRead" +cafe-vpad-read+)
-      ("ProcUIInit" +cafe-procui-init+)
-      ("ProcUIProcessMessages" +cafe-procui-process+)
-      ("ProcUIShutdown" +cafe-procui-shutdown+)
-      (t +cafe-unknown-stub+))))
-
-(defun cafe-register-import (name-backing-addr)
-  "Return the guest thunk address for Cafe OS import symbol at NAME-BACKING-ADDR."
-  (declare (type u32 name-backing-addr))
-  (cafe-thunk-addr (cafe-lookup-import name-backing-addr)))
-
 ;;; ---- HLE helpers ---------------------------------------------------------------------------
 
 (defun cafe-alloc (size align)
@@ -211,129 +159,236 @@
   "Commit a display flip: increment swap/flip counters, run presenter/hash hook, advance frame."
   (setq *gx2-swap-count* (+ *gx2-swap-count* 1)
         *gx2-flip-count* (+ *gx2-flip-count* 1)
-        *frames* (+ *frames* 1))
+        *frames* (+ *frames* 1)
+        *frame-done* 1)
   (latte-raise-vsync)
   (wiiu-frame)
-  (when (and (> *frame-limit* 0) (>= *frames* *frame-limit*))
-    (setq *wiiu-stop* 1))
   nil)
 
-(defun cafe-dispatch (cpu id)
-  "Execute Cafe OS HLE function ID on Espresso CPU, updating r3/r4 per PowerPC EABI."
-  (declare (type ppu cpu) (type u32 id))
-  (let ((r3 (wrap 32 (aref (ppu-gpr cpu) 3)))
-        (r4 (wrap 32 (aref (ppu-gpr cpu) 4)))
-        (r5 (wrap 32 (aref (ppu-gpr cpu) 5)))
-        (r6 (wrap 32 (aref (ppu-gpr cpu) 6))))
-    (declare (type u32 r3 r4 r5 r6))
-    (setq *cafe-calls* (+ *cafe-calls* 1))
-    (case id
-      (#.+cafe-exit+
-       (setq *exit-code* r3 *wiiu-stop* 2))
-      (#.+cafe-os-get-core-id+
-       (setf (aref (ppu-gpr cpu) 3) (aref (ppu-spr cpu) +spr-pir+)))
-      (#.+cafe-os-get-core-count+
-       (setf (aref (ppu-gpr cpu) 3) 3))
-      (#.+cafe-os-get-time+
-       (let ((tb (ppu-timebase)))
-         (declare (type u64 tb))
-         (setf (aref (ppu-gpr cpu) 3) (ldb (byte 32 32) tb)
-               (aref (ppu-gpr cpu) 4) (ldb (byte 32 0) tb))))
-      (#.+cafe-os-get-tick+
-       (setf (aref (ppu-gpr cpu) 3) (wrap 32 (ppu-timebase))))
-      (#.+cafe-os-report+
-       (cafe-capture-report r3)
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-os-alloc+
-       (setf (aref (ppu-gpr cpu) 3) (cafe-alloc r3 r4)))
-      (#.+cafe-os-free+
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-os-screen-init+
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-os-screen-get-buf-size+
-       (let ((sz (if (= r3 0) (* *tv-fb-stride* *tv-fb-h* 4) (* *drc-fb-stride* *drc-fb-h* 4))))
-         (declare (type u32 sz))
-         (setf (aref (ppu-gpr cpu) 3) sz)))
-      (#.+cafe-os-screen-set-buf+
-       (if (= r3 0)
-           (setq *tv-fb-addr* r4 *tv-fb-fmt* +tv-fmt-rgba8888+)
-           (setq *drc-fb-addr* r4))
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-os-screen-enable+
-       (if (= r3 0)
-           (setq *tv-enabled* (if (/= r4 0) 1 0))
-           (setq *drc-enabled* (if (/= r4 0) 1 0)))
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-os-screen-clear+
-       (cafe-screen-clear r3 r4)
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-os-screen-put-pixel+
-       (cafe-screen-put-pixel r3 r4 r5 r6)
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-os-screen-flip+
-       (when (= r3 0) (cafe-present-flip))
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-gx2-init+
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-gx2-shutdown+
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-gx2-set-tv-buf+
-       (setq *tv-fb-addr* r3)
-       (case r5
-         (0 (setq *tv-fb-w* 640 *tv-fb-h* 480 *tv-fb-stride* 640))
-         (1 (setq *tv-fb-w* 854 *tv-fb-h* 480 *tv-fb-stride* 854))
-         (2 (setq *tv-fb-w* 1280 *tv-fb-h* 720 *tv-fb-stride* 1280))
-         (3 (setq *tv-fb-w* 1920 *tv-fb-h* 1080 *tv-fb-stride* 1920)))
-       (when (= r6 #x08) (setq *tv-fb-fmt* +tv-fmt-rgb565+))
-       (when (= r6 #x1A) (setq *tv-fb-fmt* +tv-fmt-rgba8888+))
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-gx2-set-drc-buf+
-       (setq *drc-fb-addr* r3)
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-gx2-set-tv-enable+
-       (setq *tv-enabled* (if (/= r3 0) 1 0))
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-gx2-set-drc-enable+
-       (setq *drc-enabled* (if (/= r3 0) 1 0))
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-gx2-copy-color+
-       ;; GX2ColorBuffer.surface.imagePtr is at offset +0x2C in GX2Surface
-       (when (/= r3 0)
-         (let ((img (wiiu-read32 (translate-ea (wrap 32 (+ r3 #x2C)) 0))))
-           (declare (type u32 img))
-           (when (/= img 0)
-             (if (= r4 1) (setq *tv-fb-addr* img) (setq *drc-fb-addr* img)))))
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-gx2-swap+
-       (cafe-present-flip)
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-gx2-flush+
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-gx2-wait-vsync+
-       (latte-raise-vsync)
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-gx2-get-swap-status+
-       (when (/= r3 0) (wiiu-write32 (translate-ea r3 0) (wrap 32 *gx2-swap-count*)))
-       (when (/= r4 0) (wiiu-write32 (translate-ea r4 0) (wrap 32 *gx2-flip-count*)))
-       (when (/= r5 0) (wiiu-write32 (translate-ea r5 0) (wrap 32 (ppu-timebase))))
-       (when (/= r6 0) (wiiu-write32 (translate-ea r6 0) *vbl-count*))
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-vpad-init+
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-vpad-read+
-       ;; Write VPADStatus: hold at +0, trigger at +4, release at +8; error=0 at *r6
-       (when (and (/= r4 0) (> r5 0))
-         (wiiu-write32 (translate-ea r4 0) *vpad-hold*)
-         (wiiu-write32 (translate-ea (wrap 32 (+ r4 4)) 0) 0)
-         (wiiu-write32 (translate-ea (wrap 32 (+ r4 8)) 0) 0))
-       (when (/= r6 0) (wiiu-write32 (translate-ea r6 0) 0))
-       (setf (aref (ppu-gpr cpu) 3) 1))
-      (#.+cafe-procui-init+
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (#.+cafe-procui-process+
-       (setf (aref (ppu-gpr cpu) 3) 0)) ; PROCUI_STATUS_IN_FOREGROUND
-      (#.+cafe-procui-shutdown+
-       (setf (aref (ppu-gpr cpu) 3) 0))
-      (t
-       (setf (aref (ppu-gpr cpu) 3) 0))))
+;;; ---- declarative Cafe OS HLE hooks (src/core/hook.lisp) ------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *cafe-outcomes* '(:go :ended)
+    "the outcomes a Cafe OS HLE hook's body may have, :go its normal return")
+  (defvar *cafe-imports* nil
+    "((fnv32-hash . id) ...) collected by DEFCAFE for CAFE-LOOKUP-IMPORT")
+
+  (defun cafe-handler-sym (id)
+    (intern (format nil "CAFE/ID-~2,'0D" id) :sys.wiiu))
+
+  (defun cafe-clobbers-for-ret (ret)
+    (cond ((eq ret :void) nil)
+          ((member ret '(:u64 :i64)) '("R3" "R4"))
+          (t '("R3")))))
+
+(defmacro defcafe (id-form names &rest proto-and-body)
+  "Declare Cafe OS HLE hook for thunk ID-FORM and import symbol(s) NAMES on src/core/hook.lisp."
+  (multiple-value-bind (plist body) (hook-split proto-and-body)
+    (let* ((id (if (integerp id-form) id-form (symbol-value id-form)))
+           (sym-names (if (listp names) names (list names)))
+           (primary (first sym-names))
+           (where (format nil "~A (Cafe ID ~D)" primary id))
+           (h (cafe-handler-sym id))
+           (args (getf plist :args))
+           (ret (getf plist :ret))
+           (clobbers (or (hook-clobbers-given plist)
+                         (list :clobbers (cafe-clobbers-for-ret ret))))
+           (full (list* :abi :none :via :address :at +hle-thunk-base+
+                        :selector (list :imm id)
+                        :handler h :ret ret :args args :variadic (or (getf plist :variadic) 0)
+                        :effects (or (getf plist :effects) :any)
+                        :install (hook-check-install where plist '(:thunk) :thunk)
+                        :outcomes (hook-check-outcomes where plist *cafe-outcomes*)
+                        clobbers)))
+      (hook-check-proto where plist)
+      (hook-check-via where (list :via :address) '(:address) :address)
+      (hook-check-at where full :none nil)
+      (hook-declare primary full)
+      (dolist (s sym-names)
+        (let ((hv (cafe-fnv32-string s)))
+          (setq *cafe-imports* (acons hv id (remove hv *cafe-imports* :key #'car)))))
+      `(defun ,h (cpu)
+         (declare (type ppu cpu) (ignorable cpu))
+         (let ,(loop for a in args for i from 0
+                     collect (list (first a) `(wrap 32 (aref (ppu-gpr cpu) ,(+ 3 i)))))
+           ,@(when args
+               `((declare (type u32 ,@(mapcar #'first args))
+                          (ignorable ,@(mapcar #'first args)))))
+           ,(cond ((eq ret :void)
+                   `(progn ,@body))
+                  ((member ret '(:u64 :i64))
+                   `(let ((res (progn ,@body)))
+                      (declare (type u64 res))
+                      (setf (aref (ppu-gpr cpu) 3) (ldb (byte 32 32) res)
+                            (aref (ppu-gpr cpu) 4) (ldb (byte 32 0) res))))
+                  (t
+                   `(setf (aref (ppu-gpr cpu) 3) (wrap 32 (progn ,@body))))))
+         nil))))
+
+(defcafe +cafe-exit+ ("_Exit" "OSExitThread") :ret :void :args ((code :u32)) :outcomes (:ended)
+  (setq *exit-code* code *wiiu-stop* 2)
   nil)
+
+(defcafe +cafe-os-get-core-id+ "OSGetCoreId" :ret :u32 :args ()
+  (aref (ppu-spr cpu) +spr-pir+))
+
+(defcafe +cafe-os-get-core-count+ "OSGetCoreCount" :ret :u32 :args ()
+  3)
+
+(defcafe +cafe-os-get-time+ ("OSGetTime" "OSGetSystemTime") :ret :u64 :args ()
+  (ppu-timebase))
+
+(defcafe +cafe-os-get-tick+ ("OSGetTick" "OSGetSystemTick") :ret :u32 :args ()
+  (wrap 32 (ppu-timebase)))
+
+(defcafe +cafe-os-report+ "OSReport" :ret :u32 :args ((fmt :addr)) :variadic 1
+  (cafe-capture-report fmt)
+  0)
+
+(defcafe +cafe-os-alloc+ ("OSAllocFromSystem" "MEMAllocFromDefaultHeap" "MEMAllocFromDefaultHeapEx")
+  :ret :addr :args ((size :u32) (align :u32))
+  (cafe-alloc size align))
+
+(defcafe +cafe-os-free+ ("OSFreeToSystem" "MEMFreeToDefaultHeap") :ret :u32 :args ((ptr :addr))
+  0)
+
+(defcafe +cafe-os-screen-init+ "OSScreenInit" :ret :u32 :args ()
+  0)
+
+(defcafe +cafe-os-screen-get-buf-size+ "OSScreenGetBufferSizeEx" :ret :u32 :args ((disp :u32))
+  (if (= disp 0) (* *tv-fb-stride* *tv-fb-h* 4) (* *drc-fb-stride* *drc-fb-h* 4)))
+
+(defcafe +cafe-os-screen-set-buf+ "OSScreenSetBufferEx" :ret :u32 :args ((disp :u32) (addr :addr))
+  (if (= disp 0)
+      (setq *tv-fb-addr* addr *tv-fb-fmt* +tv-fmt-rgba8888+)
+      (setq *drc-fb-addr* addr))
+  0)
+
+(defcafe +cafe-os-screen-enable+ "OSScreenEnableEx" :ret :u32 :args ((disp :u32) (enable :u32))
+  (if (= disp 0)
+      (setq *tv-enabled* (if (/= enable 0) 1 0))
+      (setq *drc-enabled* (if (/= enable 0) 1 0)))
+  0)
+
+(defcafe +cafe-os-screen-clear+ "OSScreenClearBufferEx" :ret :u32 :args ((disp :u32) (colour :u32))
+  (cafe-screen-clear disp colour)
+  0)
+
+(defcafe +cafe-os-screen-put-pixel+ "OSScreenPutPixelEx"
+  :ret :u32 :args ((disp :u32) (x :u32) (y :u32) (colour :u32))
+  (cafe-screen-put-pixel disp x y colour)
+  0)
+
+(defcafe +cafe-os-screen-flip+ "OSScreenFlipBuffersEx" :ret :u32 :args ((disp :u32))
+  (when (= disp 0) (cafe-present-flip))
+  0)
+
+(defcafe +cafe-gx2-init+ "GX2Init" :ret :u32 :args ()
+  0)
+
+(defcafe +cafe-gx2-shutdown+ "GX2Shutdown" :ret :u32 :args ()
+  0)
+
+(defcafe +cafe-gx2-set-tv-buf+ "GX2SetTVBuffer"
+  :ret :u32 :args ((addr :addr) (size :u32) (mode :u32) (fmt :u32))
+  (setq *tv-fb-addr* addr)
+  (case mode
+    (0 (setq *tv-fb-w* 640 *tv-fb-h* 480 *tv-fb-stride* 640))
+    (1 (setq *tv-fb-w* 854 *tv-fb-h* 480 *tv-fb-stride* 854))
+    (2 (setq *tv-fb-w* 1280 *tv-fb-h* 720 *tv-fb-stride* 1280))
+    (3 (setq *tv-fb-w* 1920 *tv-fb-h* 1080 *tv-fb-stride* 1920)))
+  (when (= fmt #x08) (setq *tv-fb-fmt* +tv-fmt-rgb565+))
+  (when (= fmt #x1A) (setq *tv-fb-fmt* +tv-fmt-rgba8888+))
+  0)
+
+(defcafe +cafe-gx2-set-drc-buf+ "GX2SetDRCBuffer" :ret :u32 :args ((addr :addr))
+  (setq *drc-fb-addr* addr)
+  0)
+
+(defcafe +cafe-gx2-set-tv-enable+ "GX2SetTVEnable" :ret :u32 :args ((enable :u32))
+  (setq *tv-enabled* (if (/= enable 0) 1 0))
+  0)
+
+(defcafe +cafe-gx2-set-drc-enable+ "GX2SetDRCEnable" :ret :u32 :args ((enable :u32))
+  (setq *drc-enabled* (if (/= enable 0) 1 0))
+  0)
+
+(defcafe +cafe-gx2-copy-color+ "GX2CopyColorBufferToScanBuffer"
+  :ret :u32 :args ((cbuf :addr) (target :u32))
+  ;; GX2ColorBuffer.surface.imagePtr is at offset +0x2C in GX2Surface
+  (when (/= cbuf 0)
+    (let ((img (wiiu-read32 (translate-ea (wrap 32 (+ cbuf #x2C)) 0))))
+      (declare (type u32 img))
+      (when (/= img 0)
+        (if (= target 1) (setq *tv-fb-addr* img) (setq *drc-fb-addr* img)))))
+  0)
+
+(defcafe +cafe-gx2-swap+ "GX2SwapScanBuffers" :ret :u32 :args ()
+  (cafe-present-flip)
+  0)
+
+(defcafe +cafe-gx2-flush+ "GX2Flush" :ret :u32 :args ()
+  0)
+
+(defcafe +cafe-gx2-wait-vsync+ "GX2WaitForVsync" :ret :u32 :args ()
+  (latte-raise-vsync)
+  0)
+
+(defcafe +cafe-gx2-get-swap-status+ "GX2GetSwapStatus"
+  :ret :u32 :args ((swap-ptr :addr) (flip-ptr :addr) (time-ptr :addr) (vbl-ptr :addr))
+  (when (/= swap-ptr 0) (wiiu-write32 (translate-ea swap-ptr 0) (wrap 32 *gx2-swap-count*)))
+  (when (/= flip-ptr 0) (wiiu-write32 (translate-ea flip-ptr 0) (wrap 32 *gx2-flip-count*)))
+  (when (/= time-ptr 0) (wiiu-write32 (translate-ea time-ptr 0) (wrap 32 (ppu-timebase))))
+  (when (/= vbl-ptr 0) (wiiu-write32 (translate-ea vbl-ptr 0) *vbl-count*))
+  0)
+
+(defcafe +cafe-vpad-init+ "VPADInit" :ret :u32 :args ()
+  0)
+
+(defcafe +cafe-vpad-read+ "VPADRead"
+  :ret :u32 :args ((chan :u32) (buf :addr) (count :u32) (err-ptr :addr))
+  ;; Write VPADStatus: hold at +0, trigger at +4, release at +8; error=0 at *err-ptr
+  (when (and (/= buf 0) (> count 0))
+    (wiiu-write32 (translate-ea buf 0) *vpad-hold*)
+    (wiiu-write32 (translate-ea (wrap 32 (+ buf 4)) 0) 0)
+    (wiiu-write32 (translate-ea (wrap 32 (+ buf 8)) 0) 0))
+  (when (/= err-ptr 0) (wiiu-write32 (translate-ea err-ptr 0) 0))
+  1)
+
+(defcafe +cafe-procui-init+ "ProcUIInit" :ret :u32 :args ()
+  0)
+
+(defcafe +cafe-procui-process+ "ProcUIProcessMessages" :ret :u32 :args ()
+  0) ; PROCUI_STATUS_IN_FOREGROUND
+
+(defcafe +cafe-procui-shutdown+ "ProcUIShutdown" :ret :u32 :args ()
+  0)
+
+(defmacro define-cafe-dispatch ()
+  "Generate CAFE-LOOKUP-IMPORT and CAFE-DISPATCH from core's hook table."
+  `(progn
+     (defun cafe-lookup-import (name-backing-addr)
+       "Map a Cafe OS import symbol name at NAME-BACKING-ADDR to its HLE function ID."
+       (declare (type u32 name-backing-addr))
+       (let ((h (cafe-fnv32-guest name-backing-addr)))
+         (declare (type u32 h))
+         (case h
+           ,@(loop for (hv . id) in (reverse *cafe-imports*)
+                   collect `((,hv) ,id))
+           (otherwise +cafe-unknown-stub+))))
+     (defun cafe-register-import (name-backing-addr)
+       "Return the guest thunk address for Cafe OS import symbol at NAME-BACKING-ADDR."
+       (declare (type u32 name-backing-addr))
+       (cafe-thunk-addr (cafe-lookup-import name-backing-addr)))
+     (defun cafe-dispatch (cpu id)
+       "Execute Cafe OS HLE function ID on Espresso CPU, updating r3/r4 per PowerPC EABI."
+       (declare (type ppu cpu) (type u32 id))
+       (setq *cafe-calls* (+ *cafe-calls* 1))
+       (case id
+         ,@(loop for (v nil p) in (hook-syscalls :none +hle-thunk-base+)
+                 collect `((,v) (,(getf p :handler) cpu)))
+         (otherwise
+          (setf (aref (ppu-gpr cpu) 3) 0)))
+       nil)))
+
+(define-cafe-dispatch)

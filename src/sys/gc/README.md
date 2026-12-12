@@ -35,14 +35,14 @@ PowerPC manual's ([PPC32PEM]); each file says which it takes and what it leaves 
 | `bus.lisp` | the memory map behind the BATs: MEM1, the locked cache, the devices' registers by width; the CPU's accesses (`ppc-bus-*`) |
 | `dol.lisp` | the DOL and `.iso`/`.gcm` disc loader (HLE apploader boot of the main DOL, FST and `bi2.bin`), and the CPU and low memory as the IPL leaves them |
 | `present.lisp` | the picture: the XFB to RGB (BT.601), its hash (`src/lib/picture.lisp`), each field's end |
-| `loop.lisp` | the run loop: interrupts, the Gekko's steps, exceptions to their vectors, events |
+| `loop.lisp` | the run loop (`run-until-frame-end` from `src/lib/sched.lisp`): interrupts, the Gekko's steps, exceptions to their vectors, events |
 | `show.lisp`, `main.lisp` | the binary only: the picture through the presenter (`src/lib/picture.lisp`); the entry, its options and its summary (the run interface, `src/run/machine.lisp`) |
 
 ## What it shares
 
 The Gekko is the PowerPC description's `gekko` model (`src/isa/ppc`, the PS3's Cell's instructions
 with a 32-bit width, the 750's operating environment and paired singles), its accesses through the
-`ppc-bus` switch as the MIPS and AArch32 machines' are. The event slots, the picture's hash, its
+`ppc-bus` switch as the MIPS and AArch32 machines' are. The event slots, the frame run loop (`run-until-frame-end`), the picture's hash, its
 showing and a frame's end are `src/lib`'s, which the N64 and the PS1 use too; the command line, the run loop, save
 states and the summary's line of times are the run interface's (`src/run`); the window, the pads and
 the picture are the presenter's (`src/present`). The DSP's instructions are `src/isa/gcdsp`
