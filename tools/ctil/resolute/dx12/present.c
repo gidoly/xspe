@@ -1066,6 +1066,22 @@ uint64_t CTIL_N(host_dx12p_image_handle)(uint32_t image)
 	return (uint64_t)(uintptr_t)P.img[image - 1u].res;
 }
 
+uint32_t CTIL_N(host_dx12p_image_format)(uint32_t image)
+{
+	if (!P.open || image == 0 || image > P.nimg || !P.img[image - 1u].res)
+		return 0;
+	return (uint32_t)P.img[image - 1u].fmt;
+}
+
+uint32_t CTIL_N(host_dx12p_image_size)(uint32_t image)
+{
+	struct dx12p_target *t;
+	if (!P.open || image == 0 || image > P.nimg || !P.img[image - 1u].res)
+		return 0;
+	t = &P.img[image - 1u];
+	return (t->w & 0xFFFFu) | ((t->h & 0xFFFFu) << 16);
+}
+
 uint64_t CTIL_N(host_dx12p_image_view)(uint32_t image)
 {
 	struct dx12p_target *t;
@@ -1126,7 +1142,8 @@ void CTIL_N(host_dx12p_image_use)(uint32_t image, uint32_t use)
 		want = t->is_depth ? D3D12_RESOURCE_STATE_DEPTH_WRITE : D3D12_RESOURCE_STATE_RENDER_TARGET;
 		break;
 	case 1:
-		want = t->is_depth ? (D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)
+		want = t->is_depth ? (D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
+				      D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)
 				   : (D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
 				      D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 		break;

@@ -518,6 +518,8 @@ void CTIL_N(host_dx12p_show_rect)(uint32_t x, uint32_t y, uint32_t w, uint32_t h
 uint32_t CTIL_N(host_dx12p_image)(uint32_t width, uint32_t height, uint32_t format);
 uint32_t CTIL_N(host_dx12p_image_clear)(uint32_t width, uint32_t height, uint32_t format,
 	const Dx12ClearValue *clear_val);
+uint32_t CTIL_N(host_dx12p_image_format)(uint32_t image);
+uint32_t CTIL_N(host_dx12p_image_size)(uint32_t image);
 uint64_t CTIL_N(host_dx12p_image_view)(uint32_t image);
 uint64_t CTIL_N(host_dx12p_image_srv_cpu)(uint32_t image);
 uint64_t CTIL_N(host_dx12p_image_srv_gpu)(uint32_t image);

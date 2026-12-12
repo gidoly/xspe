@@ -35,6 +35,18 @@
   (vs-len 0 :type u32)
   (ps-ptr 0 :type u64)
   (ps-len 0 :type u32)
+  (clear-vs-ptr 0 :type u64)
+  (clear-vs-len 0 :type u32)
+  (clear-ps-u-ptr 0 :type u64)
+  (clear-ps-u-len 0 :type u32)
+  (clear-ps-i-ptr 0 :type u64)
+  (clear-ps-i-len 0 :type u32)
+  (tex-vs-ptr 0 :type u64)
+  (tex-vs-len 0 :type u32)
+  (tex-ps-ptr (make-array 9 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (9)))
+  (tex-ps-len (make-array 9 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (9)))
   (pso 0 :type u64)
   (pipe-key (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (512)))
@@ -61,9 +73,10 @@
   (picture-h 0 :type u32)
   (picture-put-idx 0 :type u32))
 
-(declaim (type present *present*) (type core:gfx *present-gfx*))
+(declaim (type present *present*) (type core:gfx *present-gfx* *present-clear-gfx*))
 (defvar *present* (make-present))
 (defvar *present-gfx* (make-gfx))
+(defvar *present-clear-gfx* (make-gfx))
 
 (declaim (notinline present-gpu-open present-gpu-close))
 (defun present-gpu-open (p) (declare (type present p) (ignorable p)) nil)
@@ -131,9 +144,17 @@
   (declare (type present p) (type u64 ptr))
   (cond ((= ptr (pr-vs-ptr p)) (pr-vs-len p))
         ((= ptr (pr-ps-ptr p)) (pr-ps-len p))
-        (t (dotimes (i (pr-shader-count p) 0)
-             (when (= (aref (pr-shader-ptr p) i) ptr)
-               (return (aref (pr-shader-len p) i)))))))
+        ((= ptr (pr-clear-vs-ptr p)) (pr-clear-vs-len p))
+        ((= ptr (pr-clear-ps-u-ptr p)) (pr-clear-ps-u-len p))
+        ((= ptr (pr-clear-ps-i-ptr p)) (pr-clear-ps-i-len p))
+        ((= ptr (pr-tex-vs-ptr p)) (pr-tex-vs-len p))
+        (t
+         (dotimes (i 9)
+           (when (= (aref (pr-tex-ps-ptr p) i) ptr)
+             (return-from present-shader-size (aref (pr-tex-ps-len p) i))))
+         (dotimes (i (pr-shader-count p) 0)
+           (when (= (aref (pr-shader-ptr p) i) ptr)
+             (return (aref (pr-shader-len p) i)))))))
 
 (defun present-reset-upload (p)
   (declare (type present p))
@@ -180,7 +201,18 @@
             (pr-picture-w p) 0
             (pr-picture-h p) 0
             (pr-vs-ptr p) 0
-            (pr-ps-ptr p) 0)
+            (pr-ps-ptr p) 0
+            (pr-clear-vs-ptr p) 0
+            (pr-clear-vs-len p) 0
+            (pr-clear-ps-u-ptr p) 0
+            (pr-clear-ps-u-len p) 0
+            (pr-clear-ps-i-ptr p) 0
+            (pr-clear-ps-i-len p) 0
+            (pr-tex-vs-ptr p) 0
+            (pr-tex-vs-len p) 0)
+      (dotimes (i 9)
+        (setf (aref (pr-tex-ps-ptr p) i) 0
+              (aref (pr-tex-ps-len p) i) 0))
       (dotimes (i 5)
         (setf (aref (pr-skip-why p) i) 0))
       (present-dx12-ensure-shaders p)
@@ -198,7 +230,14 @@
           (setf (aref (pr-pipe-handle p) i) 0)))
       (present-destroy-retired p)
       (present-destroy-retired p)
-      (setf (pr-pso p) 0 (pr-pipe-count p) 0 (pr-pipe-next p) 0)
+      (setf (pr-pso p) 0 (pr-pipe-count p) 0 (pr-pipe-next p) 0
+            (pr-clear-vs-ptr p) 0 (pr-clear-vs-len p) 0
+            (pr-clear-ps-u-ptr p) 0 (pr-clear-ps-u-len p) 0
+            (pr-clear-ps-i-ptr p) 0 (pr-clear-ps-i-len p) 0
+            (pr-tex-vs-ptr p) 0 (pr-tex-vs-len p) 0)
+      (dotimes (i 9)
+        (setf (aref (pr-tex-ps-ptr p) i) 0
+              (aref (pr-tex-ps-len p) i) 0))
       (when (/= (pr-picture-img p) 0)
         (host-dx12p-image-free (pr-picture-img p))
         (setf (pr-picture-img p) 0))
@@ -265,7 +304,11 @@
           (pr-pso p) 0
           (pr-frame-slot p) (mod (+ (pr-frame-slot p) 1) (max 1 (host-dx12p-in-flight)))))
   nil)
-(defun present-pass-barrier () (host-dx12p-pass-barrier))
+(defun present-pass-barrier ()
+  (let ((p *present*))
+    (when (= (pr-cmd p) 0)
+      (present-frame p)))
+  (host-dx12p-pass-barrier))
 
 (defun present-bind-cbv (slot offset)
   (declare (type u32 slot offset))
@@ -282,7 +325,12 @@
 (defun present-target-free (img) (declare (type u32 img)) (host-dx12p-image-free img))
 (defun present-target-handle (img) (declare (type u32 img)) (host-dx12p-image-handle img))
 (defun present-target-view (img) (declare (type u32 img)) (host-dx12p-image-view img))
-(defun present-target-use (img use) (declare (type u32 img use)) (host-dx12p-image-use img use))
+(defun present-target-use (img use)
+  (declare (type u32 img use))
+  (let ((p *present*))
+    (when (= (pr-cmd p) 0)
+      (present-frame p)))
+  (host-dx12p-image-use img use))
 
 (defun present-upload (size align)
   "Reserve SIZE bytes aligned to ALIGN in the current frame's upload ring chunk."
@@ -304,6 +352,105 @@
 (defun present-upload-gpu-va (off) (declare (type u32 off)) (host-dx12p-upload-gpu-va off))
 (defun present-shader-stage-arena () (pr-shader-arena *present*))
 
+(defun dx12-format-int-kind (fmt)
+  "0=float/norm, 1=UINT, 2=SINT for a DXGI_FORMAT render target."
+  (declare (type u32 fmt))
+  (cond ((or (= fmt (dx12-value "DXGI_FORMAT_R8_UINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R16_UINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R8G8_UINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R32_UINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R16G16_UINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R8G8B8A8_UINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R10G10B10A2_UINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R32G32_UINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R16G16B16A16_UINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R32G32B32_UINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R32G32B32A32_UINT")))
+         1)
+        ((or (= fmt (dx12-value "DXGI_FORMAT_R8_SINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R16_SINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R8G8_SINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R32_SINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R16G16_SINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R8G8B8A8_SINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R32G32_SINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R16G16B16A16_SINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R32G32B32_SINT"))
+             (= fmt (dx12-value "DXGI_FORMAT_R32G32B32A32_SINT")))
+         2)
+        (t 0)))
+
+(defun present-dx12-clear-int (p cmd color-img fmt ikind r g b a x y w h)
+  "Bit-exact integer RTV clear via a fullscreen DXIL triangle (preserves all 32-bit UINT/SINT bits)."
+  (declare (type present p) (type u64 cmd) (type u32 color-img fmt x y w h) (type u8 ikind)
+           (type single-float r g b a))
+  (when (= (present-dx12-ensure-clear-shaders p) 0)
+    (dx12-emit-clear-rtv (pr-arena p) cmd (host-dx12p-image-view color-img) r g b a x y w h)
+    (return-from present-dx12-clear-int 0))
+  (let* ((sz (host-dx12p-image-size color-img))
+         (iw (max 1 (ldb (byte 16 0) sz)))
+         (ih (max 1 (ldb (byte 16 16) sz)))
+         (off (present-upload 256 256))
+         (cg *present-clear-gfx*))
+    (declare (type u32 sz iw ih off))
+    (present-put32 (wrap 32 (+ off 0)) (f32-bits r))
+    (present-put32 (wrap 32 (+ off 4)) (f32-bits g))
+    (present-put32 (wrap 32 (+ off 8)) (f32-bits b))
+    (present-put32 (wrap 32 (+ off 12)) (f32-bits a))
+    (dotimes (i 8)
+      (setf (gfx-ref cg color-target i format) 0
+            (gfx-ref cg attachment i view) 0
+            (gfx-ref cg blend i enable) 0
+            (gfx-ref cg blend i write-enable) 1
+            (gfx-ref cg blend i write-mask) 0))
+    (dotimes (i 16)
+      (setf (gfx-ref cg vertex-attribute i enable) 0))
+    (setf (gfx-ref cg color-target count) 1
+          (gfx-ref cg color-target 0 format) fmt
+          (gfx-ref cg attachment 0 view) (host-dx12p-image-view color-img)
+          (gfx-ref cg depth-target format) 0
+          (gfx-ref cg depth-target stencil-format) 0
+          (gfx-ref cg depth-attachment view) 0
+          (gfx-ref cg program 0 identity) (pr-clear-vs-ptr p)
+          (gfx-ref cg program 1 identity) (if (= ikind 2) (pr-clear-ps-i-ptr p) (pr-clear-ps-u-ptr p))
+          (gfx-ref cg primitive topology) (gfx-code topology triangle-list)
+          (gfx-ref cg raster polygon-mode-front) (gfx-code polygon-mode fill)
+          (gfx-ref cg raster cull-mode) (gfx-code cull-mode none)
+          (gfx-ref cg raster front-face) (gfx-code front-face counter-clockwise)
+          (gfx-ref cg raster depth-clip) 1
+          (gfx-ref cg depth-bias enable) 0
+          (gfx-ref cg depth test) 0
+          (gfx-ref cg depth write) 0
+          (gfx-ref cg stencil test) 0
+          (gfx-ref cg logic-op enable) 0
+          (gfx-ref cg multisample samples) 1
+          (gfx-ref cg multisample alpha-to-coverage) 0
+          (gfx-ref cg multisample sample-mask) #xFFFFFFFF
+          (gfx-ref cg blend count) 1
+          (gfx-ref cg blend 0 enable) 0
+          (gfx-ref cg blend 0 write-enable) 1
+          (gfx-ref cg blend 0 write-mask) #xF
+          (gfx-ref cg vertex-binding count) 0
+          (gfx-ref cg viewport count) 1
+          (gfx-ref cg viewport 0 x) 0.0
+          (gfx-ref cg viewport 0 y) 0.0
+          (gfx-ref cg viewport 0 width) (float iw 1.0)
+          (gfx-ref cg viewport 0 height) (float ih 1.0)
+          (gfx-ref cg viewport 0 min-depth) 0.0
+          (gfx-ref cg viewport 0 max-depth) 1.0
+          (gfx-ref cg scissor count) 1
+          (gfx-ref cg scissor 0 x) (if (> w 0) x 0)
+          (gfx-ref cg scissor 0 y) (if (> w 0) y 0)
+          (gfx-ref cg scissor 0 width) (if (> w 0) w iw)
+          (gfx-ref cg scissor 0 height) (if (> w 0) h ih))
+    (present-pass cg)
+    (let ((pso (present-pipeline cg)))
+      (declare (type u64 pso))
+      (when (/= pso 0)
+        (present-bind-cbv 0 off)
+        (dx12-emit-draw cmd (gfx-code topology triangle-list) 0 3 1 0))))
+  0)
+
 (defun present-clear (color-img depth-img r g b a depth stencil x y w h aspects)
   "Clear COLOR-IMG (RTV) and/or DEPTH-IMG (DSV) on the active DX12 command list."
   (declare (type u32 color-img depth-img stencil x y w h aspects)
@@ -313,7 +460,12 @@
          (ar (pr-arena p)))
     (when (and (/= color-img 0) (/= (logand aspects 1) 0))
       (host-dx12p-image-use color-img 0)
-      (dx12-emit-clear-rtv ar cmd (host-dx12p-image-view color-img) r g b a x y w h))
+      (let* ((fmt (host-dx12p-image-format color-img))
+             (ikind (dx12-format-int-kind fmt)))
+        (declare (type u32 fmt) (type u8 ikind))
+        (if (/= ikind 0)
+            (present-dx12-clear-int p cmd color-img fmt ikind r g b a x y w h)
+            (dx12-emit-clear-rtv ar cmd (host-dx12p-image-view color-img) r g b a x y w h))))
     (when (and (/= depth-img 0) (/= (logand aspects 6) 0))
       (host-dx12p-image-use depth-img 0)
       (dx12-emit-clear-dsv ar cmd (host-dx12p-image-view depth-img) aspects depth stencil x y w h))
@@ -368,7 +520,8 @@
     (setq h (present-mix h (gfx-depth-target-format g)))
     (setq h (present-mix h (gfx-multisample-alpha-to-coverage g)))
     (setq h (present-mix h (gfx-multisample-sample-mask g)))
-    (setq h (present-mix h (max 1 (gfx-multisample-samples g))))
+    ;; Targets are currently single-sampled (SampleDesc.Count = 1), so key PSO sample count to 1.
+    (setq h (present-mix h 1))
     (dotimes (c 8)
       (setq h (present-mix h (gfx-ref g color-target c format)))
       (let ((wmask (if (zerop (gfx-ref g blend c write-enable)) 0 (logand (gfx-ref g blend c write-mask) #xF))))
@@ -418,9 +571,12 @@
           (setf (aref (pr-skip-why p) 4) (wrap 64 (+ (aref (pr-skip-why p) 4) 1)))
           (return-from present-pipeline 0))
         (let ((vs-sz (present-shader-size p (gfx-ref g program 0 identity)))
-              (ps-sz (present-shader-size p (gfx-ref g program 1 identity))))
-          (declare (type u32 vs-sz ps-sz))
-          (setq pso (dx12-emit-graphics-pipeline ar (pr-device p) (pr-root-sig p) g vs-sz ps-sz)))
+              (ps-sz (present-shader-size p (gfx-ref g program 1 identity)))
+              (saved-samples (gfx-multisample-samples g)))
+          (declare (type u32 vs-sz ps-sz) (type u8 saved-samples))
+          (setf (gfx-multisample-samples g) 1)
+          (setq pso (dx12-emit-graphics-pipeline ar (pr-device p) (pr-root-sig p) g vs-sz ps-sz))
+          (setf (gfx-multisample-samples g) saved-samples))
         (when (= pso 0)
           (setf (pr-skipped p) (wrap 64 (+ (pr-skipped p) 1)))
           (setf (aref (pr-skip-why p) 4) (wrap 64 (+ (aref (pr-skip-why p) 4) 1)))

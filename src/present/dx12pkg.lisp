@@ -15,6 +15,7 @@
     #:pr-device #:pr-queue #:pr-root-sig #:pr-srv-heap #:pr-sampler-heap
     #:pr-cmd #:pr-draws #:pr-skipped #:pr-skip-why #:pr-uploads
     #:pr-arena #:pr-shader-arena #:pr-vs-ptr #:pr-vs-len #:pr-ps-ptr #:pr-ps-len
+    #:pr-clear-vs-ptr #:pr-clear-ps-u-ptr #:pr-clear-ps-i-ptr #:pr-tex-vs-ptr
     #:pr-pso #:pr-upload-off #:pr-frame-slot #:pr-picture-img #:pr-picture-w #:pr-picture-h
     ;; presenter lifecycle & run-layer interface
     #:present-open #:present-close #:present-poll #:present-video-mode #:present-shot
@@ -30,6 +31,7 @@
     #:present-pixel #:present-dump #:present-debug-errors
     ;; built-in DXIL shaders (dx12shader.lisp)
     #:present-dx12-ensure-shaders #:present-dx12-build-vs #:present-dx12-build-ps
+    #:present-dx12-ensure-clear-shaders #:present-dx12-ensure-tex-vs #:present-dx12-texture-ps
     ;; generic texture cache (texcache.lisp) and program cache (progs.lisp)
     #:+texcache-entries+ #:*texcache* #:*texcache-fresh* #:*texcache-evicted*
     #:texcache-reset #:texcache-wrote #:texcache-range-valid #:texcache-now #:texcache-range-now #:texcache-valid
@@ -46,7 +48,8 @@
     #:host-dx12p-debug-errors #:host-dx12p-poll
     #:host-dx12p-title #:host-dx12p-title-fact #:host-dx12p-video-mode
     #:host-dx12p-surface-size #:host-dx12p-show-rect
-    #:host-dx12p-image #:host-dx12p-image-view #:host-dx12p-image-srv-cpu #:host-dx12p-image-srv-gpu
+    #:host-dx12p-image #:host-dx12p-image-format #:host-dx12p-image-size
+    #:host-dx12p-image-view #:host-dx12p-image-srv-cpu #:host-dx12p-image-srv-gpu
     #:host-dx12p-texture #:host-dx12p-image-handle #:host-dx12p-image-free #:host-dx12p-image-use
     #:host-dx12p-texture-copy
     #:host-dx12p-srv-make #:host-dx12p-srv-free #:host-dx12p-sampler-make #:host-dx12p-sampler-free
