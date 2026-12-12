@@ -32,10 +32,10 @@ sm89 -> sm89: 30 coverings, 20 proved, 0 refuted, 0 unknown, 10 unsupported
 (iadd3-rr (rc . 255) (b-neg . 1)): proved
 (iadd3-rr (ra . 255) (rc . 255) (b-neg . 1)): proved
 iadd3-rr: proved
-iabs-rr: proved
 (imnmx-rr (signed . 0) (pred-s-not . 0)): proved
 (imnmx-rr (signed . 0) (pred-s-not . 1)): proved
 (imnmx-rr (signed . 1) (pred-s-not . 0)): proved
 (imnmx-rr (signed . 1) (pred-s-not . 1)): proved
+iabs-rr: proved
 sm89 scalar tile alternatives: 8 coverings, 8 proved, 0 refuted, 0 unknown, 0 unsupported
 [exit 0]

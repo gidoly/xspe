@@ -859,6 +859,8 @@ add_test(NAME isel_dxilspv_val
 set_tests_properties(isel_dxilspv_val PROPERTIES LABELS golden)
 
 # SM89 <-> SM89: identity pair covering, verification, and SAT proofs
+xspe_eval_test(isel_sm89tiles ${XSPE_CORE} ${XSPE_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
+    ${CMAKE_CURRENT_LIST_DIR}/sm89tiles.lisp)
 xspe_eval_test(isel_sm89 ${XSPE_CORE} ${XSPE_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_SM89SM89}
     ${CMAKE_CURRENT_LIST_DIR}/sm89.lisp)
 xspe_eval_test(isel_prove_sm89 ${XSPE_CORE} ${XSPE_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_SM89SM89}

@@ -1,0 +1,14 @@
+sm89 DEFREGS: gpr-width 32, zero-reg 255
+sm89 scalar tiles: 46 total (30 :u32, 16 :bool), 46 checked: 0 semantic mismatches, 0 encode/decode mismatches, 0 lookup mismatches
+sm89 insn tiles: 59 total, 59 pure checked: 0 semantic mismatches, 0 encode/decode mismatches, 0 lookup mismatches
+  isa.sm89::iadd3-rr insn=iadd3-rr dest=rd fields=(isa.sm89::ra isa.sm89::rb isa.sm89::rc) body=(wrap 32 (+ a b c))
+  (isa.sm89::iadd3-rr (:rc . 255)) insn=iadd3-rr dest=rd fields=(isa.sm89::ra isa.sm89::rb) body=(wrap 32 (+ a b))
+  (isa.sm89::iadd3-rr (:rc . 255) (:b-neg . 1)) insn=iadd3-rr dest=rd fields=(isa.sm89::ra isa.sm89::rb) body=(wrap 32 (+ a (+ (logxor b 4294967295) 1)))
+  (isa.sm89::iadd3-rr (:ra . 255) (:rc . 255) (:b-neg . 1)) insn=iadd3-rr dest=rd fields=(isa.sm89::rb) body=(wrap 32 (+ (logxor b 4294967295) 1))
+  (isa.sm89::imad-rr (:rc . 255)) insn=imad-rr dest=rd fields=(isa.sm89::ra isa.sm89::rb) body=(wrap 32 (* a b))
+  (isa.sm89::lop3-rr (:lut . 192) (:rc . 255)) insn=lop3-rr dest=rd fields=(isa.sm89::ra isa.sm89::rb) body=(logand a b)
+  (isa.sm89::shf-rr (:dtype . 2) (:right . 0) (:hi . 0) (:w . 0) (:rc . 255)) insn=shf-rr dest=rd fields=(isa.sm89::ra isa.sm89::rb) body=(if (= (min b 32) 64) 0 (wrap 32 (ash a (min b 32))))
+  (isa.sm89::isetp-rr (:cmp . 1) (:signed . 0)) insn=isetp-rr dest=pred-d fields=(isa.sm89::ra isa.sm89::rb) body=(b2i (< a b))
+  (isa.sm89::plop3 (:lut0-lo . 7) (:lut0-hi . 1) (:lut1 . 0) (:pred-b . 7) (:pred-c . 7)) insn=plop3 dest=pred-d fields=(isa.sm89::pred-a) body=(logxor pa 1)
+  isa.sm89::sel-rr insn=sel-rr dest=rd fields=(isa.sm89::ra isa.sm89::rb isa.sm89::pred-s) body=(if (= ps 1) a b)
+[exit 0]

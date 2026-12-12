@@ -11,9 +11,11 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(*sm89-neutral-fields* *sm89-scalar-tile-specs*
+            sm89-gpr-width sm89-zero-reg
             sm89-operand-value sm89-tile-cost sm89-scalar-tile-cost
-            sm89-scalar-leaf-p sm89-derive-body sm89-scalar-tiles
-            sm89-insn-tiles sm89-insn-host
+            sm89-scalar-leaf-p sm89-derive-body sm89-derive-scalar-tiles
+            sm89-scalar-tiles sm89-tile-of
+            sm89-insn-tiles sm89-insn-tile-of sm89-insn-host
             sm89-strip-undef sm89-core-alternatives
             sm89-prove-scalar-plan sm89-match-scalar)))
 
@@ -32,14 +34,24 @@
       (isa.sm89::c-uniform . 0) (isa.sm89::sr . 255) (isa.sm89::wide . 0))
     "Neutral SM89 field defaults that disable side predicate writes, carry-ins, negations, and raises.")
 
+  (defun sm89-gpr-width ()
+    "GPR bit width of SM89, derived from DEFREGS (:gpr)."
+    (or (host-gpr-width 'isa.sm89::sm89) 32))
+
+  (defun sm89-zero-reg ()
+    "Hardwired zero GPR index of SM89 (RZ = 255), derived from DEFREGS (:zero)."
+    (let ((f (find :gpr (core::find-regs 'isa.sm89::sm89) :key #'core::rf-role)))
+      (and f (or (core::rf-zero-reads f) (core::rf-zero f)))))
+
   (defun sm89-operand-value (kind expr)
-    "Value view of an SM89 operand of KIND: 32-bit GPRs, 1-bit predicates, or field bits."
-    (case kind
-      ((:u32 :i32 :i64) `(wrap 32 ,expr))
-      (:bool `(wrap 1 ,expr))
-      (t (if (and (consp kind) (eq (car kind) :field))
-             `(wrap ,(second kind) ,expr)
-             expr))))
+    "Value view of an SM89 operand of KIND: GPRs at DEFREGS width, 1-bit predicates, or field bits."
+    (let ((w (sm89-gpr-width)))
+      (case kind
+        ((:u32 :i32 :i64) `(wrap ,w ,expr))
+        (:bool `(wrap 1 ,expr))
+        (t (if (and (consp kind) (eq (car kind) :field))
+               `(wrap ,(second kind) ,expr)
+               expr)))))
 
   (defun sm89-tile-cost (op &optional kind)
     "Instruction cost in DocumentSASS SM89-SASS cost units for OP (symbol or (symbol . fields))."
@@ -51,12 +63,13 @@
     (sm89-tile-cost op kind))
 
   (defun sm89-scalar-leaf-p (expr kind leaves)
-    "True when EXPR is a valid SM89 scalar leaf of KIND (:u32 GPR/32-bit imm or :bool predicate)."
-    (or (and (eq kind :u32)
-             (or (member expr leaves)
-                 (and (integerp expr) (<= (- #x80000000) expr) (< expr #x100000000))))
-        (and (eq kind :bool)
-             (or (member expr leaves) (eql expr 0) (eql expr 1)))))
+    "True when EXPR is a valid SM89 scalar leaf of KIND (:u32 GPR/imm at DEFREGS width or :bool predicate)."
+    (let ((w (sm89-gpr-width)))
+      (or (and (eq kind :u32)
+               (or (member expr leaves)
+                   (and (integerp expr) (<= (- (ash 1 (1- w))) expr) (< expr (ash 1 w)))))
+          (and (eq kind :bool)
+               (or (member expr leaves) (eql expr 0) (eql expr 1))))))
 
   (defun sm89-find-insn (name)
     (let ((isa (core:find-isa 'isa.sm89::sm89)))
@@ -76,13 +89,19 @@
              (ldb (byte (first args) 0) (second args)))
             ((and (eq op 'wrap) (= (length args) 2) (eql (first args) 64) (equal (second args) '(sext 32 0)))
              0)
-            ((and (eq op 'wrap) (= (length args) 2) (eql (first args) 32)
+            ((and (eq op 'wrap) (= (length args) 2) (eql (first args) (sm89-gpr-width))
                   (symbolp (second args)) (member (second args) '(a b c)))
              (second args))
             ((and (eq op 'bit-field) (= (length args) 3) (integerp (second args)) (integerp (third args))
                   (consp (first args)) (eq (car (first args)) 'wrap) (integerp (second (first args)))
                   (<= (+ (second args) (third args)) (second (first args))))
              (list 'bit-field (third (first args)) (second args) (third args)))
+            ((and (eq op 'min) (= (length args) 2) (integerp (first args)) (integerp (second args)))
+             (min (first args) (second args)))
+            ((and (eq op '>) (= (length args) 2) (integerp (first args)) (integerp (second args)))
+             (> (first args) (second args)))
+            ((and (eq op 'and) (member nil args)) nil)
+            ((and (eq op 'if) (= (length args) 3) (null (first args))) (third args))
             ((and (eq op 'logxor) (= (length args) 2) (eql (second args) 0)) (first args))
             ((and (eq op 'logand) (member 0 args :test #'eql)) 0)
             ((and pred-p (eq op 'logand))
@@ -116,20 +135,30 @@
               (t b)))
           b)))
 
+  (defun sm89-neutral-assumptions (fields assume pred-p)
+    "Build assumption alist combining ASSUME, target dest, active predicate slots, and neutral defaults."
+    (let* ((sel-pred (and (not pred-p) (member 'isa.sm89::pred-s fields)
+                          (not (member 'isa.sm89::signed fields))
+                          (not (assoc 'isa.sm89::pred-s assume))))
+           (plop-pred (and pred-p (member 'isa.sm89::pred-a fields) (member 'isa.sm89::pred-b fields)))
+           (extra (append assume
+                          (and pred-p '((isa.sm89::pred-d . 1)))
+                          (and (not pred-p) (member 'isa.sm89::rd fields) '((isa.sm89::rd . 0)))
+                          (and sel-pred '((isa.sm89::pred-s . 1)))
+                          (and plop-pred
+                               (append (unless (assoc 'isa.sm89::pred-a assume) '((isa.sm89::pred-a . 1)))
+                                       (unless (assoc 'isa.sm89::pred-b assume) '((isa.sm89::pred-b . 2)))))))
+           (defaults (remove-if-not (lambda (p) (member (car p) fields)) *sm89-neutral-fields*))
+           (out nil))
+      (dolist (p (append extra defaults) (nreverse out))
+        (unless (assoc (car p) out) (push p out)))))
+
   (defun sm89-derive-body (insn-name assume params-map &key pred)
     "Derive clean core-vocabulary tile body directly from INSN-NAME's DEFSM89 semantics."
     (let* ((insn (sm89-find-insn insn-name))
            (fields (mapcar #'car (core::insn-fields insn)))
-           (extra (append assume
-                          (and pred '((isa.sm89::pred-d . 1)))
-                          (and (not pred) (member 'isa.sm89::rd fields) '((isa.sm89::rd . 0)))
-                          (when (eq insn-name 'isa.sm89::sel-rr) '((isa.sm89::pred-s . 1)))
-                          (when (eq insn-name 'isa.sm89::plop3)
-                            '((isa.sm89::pred-a . 1) (isa.sm89::pred-b . 2)))))
-           (defaults (remove-if-not (lambda (p) (member (car p) fields)) *sm89-neutral-fields*))
-           (asm (let ((out nil))
-                  (dolist (p (append extra defaults) (nreverse out))
-                    (unless (assoc (car p) out) (push p out)))))
+           (zreg (sm89-zero-reg))
+           (asm (sm89-neutral-assumptions fields assume pred))
            (ws (guest-writes insn asm))
            (target (find-if (lambda (w)
                               (equal (car w) (if pred
@@ -139,133 +168,216 @@
       (unless target
         (error "sm89-derive-body: no target write for ~S under ~S" insn-name asm))
       (sm89-simplify-pred-expr
-       (sublis params-map (subst 0 '(:reg 255) (sublis asm (cdr target) :test #'equal) :test #'equal) :test #'equal)
+       (sublis params-map (subst 0 (list :reg zreg) (sublis asm (cdr target) :test #'equal) :test #'equal)
+               :test #'equal)
        pred)))
 
-  (defun sm89-make-spec (op insn assume rkind params okinds map &key pred)
-    (list :op op :insn insn :assume assume :rkind rkind
-          :params params :okinds okinds :map map :pred pred))
+  (defun sm89-pure-scalar-expr-p (expr field-syms)
+    "True when EXPR is a pure scalar integer/predicate core expression with no unbound fields,
+     floating-point ops, memory accesses, or unmodelled state readers."
+    (cond
+      ((eq expr :unknown) nil)
+      ((keywordp expr) nil)
+      ((symbolp expr)
+       (and (not (member expr field-syms))
+            (let ((nm (symbol-name expr)))
+              (and (not (and (>= (length nm) 5) (string= nm "SM89-" :end1 5)))
+                   (not (and (>= (length nm) 6) (string= nm "*SM89-" :end1 6)))))))
+      ((atom expr) t)
+      ((eq (car expr) 'quote) t)
+      ((member (car expr) '(:reg :rf :flag :place mem-read mem-write aref undefined undefined-behavior
+                            core::fadd core::fsub core::fmul core::fdiv core::ffma core::fsqrt
+                            core::fcvt-to-int core::fcvt-from-int core::fcvt-float core::fcmp
+                            core::fmin core::fmax core::fabs core::fneg))
+       nil)
+      (t (every (lambda (x) (sm89-pure-scalar-expr-p x field-syms)) (cdr expr)))))
 
-  (defparameter *sm89-scalar-tile-specs*
-    (let* ((mab '(((:reg isa.sm89::ra) . a) ((:reg isa.sm89::rb) . b)))
-           (mabc '(((:reg isa.sm89::ra) . a) ((:reg isa.sm89::rb) . b) ((:reg isa.sm89::rc) . c)))
-           (ma '(((:reg isa.sm89::ra) . a)))
-           (mb '(((:reg isa.sm89::rb) . b)))
-           (mcb '(((:reg isa.sm89::rc) . a) ((:reg isa.sm89::rb) . b)))
-           (mpab '(((:flag isa.sm89::pr isa.sm89::p 1) . pa)
-                   ((:flag isa.sm89::pr isa.sm89::p 2) . pb))))
-      (append
-       (list
-        (sm89-make-spec 'isa.sm89::cs2r 'isa.sm89::cs2r nil :u32 nil nil nil)
-        (sm89-make-spec 'isa.sm89::mov-rr 'isa.sm89::mov-rr nil :u32 '(b) '(:u32) mb)
-        (sm89-make-spec '(isa.sm89::iadd3-rr (:rc . 255)) 'isa.sm89::iadd3-rr
-                        '((isa.sm89::rc . 255)) :u32 '(a b) '(:u32 :u32) mab)
-        (sm89-make-spec '(isa.sm89::iadd3-rr (:rc . 255) (:b-neg . 1)) 'isa.sm89::iadd3-rr
-                        '((isa.sm89::rc . 255) (isa.sm89::b-neg . 1)) :u32 '(a b) '(:u32 :u32) mab)
-        (sm89-make-spec '(isa.sm89::iadd3-rr (:ra . 255) (:rc . 255) (:b-neg . 1)) 'isa.sm89::iadd3-rr
-                        '((isa.sm89::ra . 255) (isa.sm89::rc . 255) (isa.sm89::b-neg . 1)) :u32 '(b) '(:u32) mb)
-        (sm89-make-spec 'isa.sm89::iadd3-rr 'isa.sm89::iadd3-rr nil :u32 '(a b c) '(:u32 :u32 :u32) mabc)
-        (sm89-make-spec '(isa.sm89::imad-rr (:rc . 255)) 'isa.sm89::imad-rr
-                        '((isa.sm89::rc . 255)) :u32 '(a b) '(:u32 :u32) mab)
-        (sm89-make-spec 'isa.sm89::imad-rr 'isa.sm89::imad-rr nil :u32 '(a b c) '(:u32 :u32 :u32) mabc)
-        (sm89-make-spec '(isa.sm89::imad-hi-rr (:rc . 255) (:signed . 0)) 'isa.sm89::imad-hi-rr
-                        '((isa.sm89::rc . 255) (isa.sm89::signed . 0)) :u32 '(a b) '(:u32 :u32) mab)
-        (sm89-make-spec '(isa.sm89::imad-hi-rr (:rc . 255) (:signed . 1)) 'isa.sm89::imad-hi-rr
-                        '((isa.sm89::rc . 255) (isa.sm89::signed . 1)) :u32 '(a b) '(:u32 :u32) mab)
-        (sm89-make-spec 'isa.sm89::iabs-rr 'isa.sm89::iabs-rr nil :u32 '(b) '(:u32) mb))
-       (loop for s in '(0 1) append
-             (loop for pnot in '(0 1)
-                   collect (sm89-make-spec `(isa.sm89::imnmx-rr (:signed . ,s) (:pred-s-not . ,pnot))
-                                           'isa.sm89::imnmx-rr
-                                           `((isa.sm89::signed . ,s) (isa.sm89::pred-s-not . ,pnot))
-                                           :u32 '(a b) '(:u32 :u32) mab)))
+  (defun sm89-scalar-candidate-p (insn fields)
+    "True when SM89 DEFINSN INSN with field names FIELDS is a lane scalar register-only candidate."
+    (and (not (member (insn-name insn) isa.sm89::*sm89-ualu*))
+         (or (member 'isa.sm89::rd fields) (member 'isa.sm89::pred-d fields))
+         (not (intersection fields
+                            '(isa.sm89::imm isa.sm89::cbuf-bank isa.sm89::cbuf-offset
+                              isa.sm89::ub isa.sm89::uc isa.sm89::f32w8 isa.sm89::f64w8
+                              isa.sm89::f72w8 isa.sm89::mode)))))
+
+  (defun sm89-scalar-specializations (fields pred-p zreg)
+    "Derive mode and zero-register specialization alists from an instruction's DEFINSN field signature."
+    (cond
+      ;; 3-input GPR LUT: AND/OR/XOR (rc=RZ) and NOT (rb=rc=RZ)
+      ((member 'isa.sm89::lut fields)
        (loop for (lut . unary) in '((#xC0) (#xFC) (#x3C) (#x0F . t))
-             collect (sm89-make-spec
-                      (if unary
-                          `(isa.sm89::lop3-rr (:lut . ,lut) (:rb . 255) (:rc . 255))
-                          `(isa.sm89::lop3-rr (:lut . ,lut) (:rc . 255)))
-                      'isa.sm89::lop3-rr
-                      (if unary
-                          `((isa.sm89::lut . ,lut) (isa.sm89::rb . 255) (isa.sm89::rc . 255))
-                          `((isa.sm89::lut . ,lut) (isa.sm89::rc . 255)))
-                      :u32 (if unary '(a) '(a b)) (if unary '(:u32) '(:u32 :u32)) (if unary ma mab)))
-       (list
-        (sm89-make-spec '(isa.sm89::shf-rr (:dtype . 2) (:right . 0) (:hi . 0) (:w . 0) (:rc . 255))
-                        'isa.sm89::shf-rr
-                        '((isa.sm89::dtype . 2) (isa.sm89::right . 0) (isa.sm89::hi . 0)
-                          (isa.sm89::w . 0) (isa.sm89::rc . 255))
-                        :u32 '(a b) '(:u32 :u32) mab)
-        (sm89-make-spec '(isa.sm89::shf-rr (:dtype . 3) (:right . 1) (:hi . 1) (:w . 0) (:ra . 255))
-                        'isa.sm89::shf-rr
-                        '((isa.sm89::dtype . 3) (isa.sm89::right . 1) (isa.sm89::hi . 1)
-                          (isa.sm89::w . 0) (isa.sm89::ra . 255))
-                        :u32 '(a b) '(:u32 :u32) mcb)
-        (sm89-make-spec '(isa.sm89::shf-rr (:dtype . 0) (:right . 1) (:hi . 1) (:w . 0) (:ra . 255))
-                        'isa.sm89::shf-rr
-                        '((isa.sm89::dtype . 0) (isa.sm89::right . 1) (isa.sm89::hi . 1)
-                          (isa.sm89::w . 0) (isa.sm89::ra . 255))
-                        :u32 '(a b) '(:u32 :u32) mcb)
-        (sm89-make-spec 'isa.sm89::brev-rr 'isa.sm89::brev-rr nil :u32 '(b) '(:u32) mb)
-        (sm89-make-spec '(isa.sm89::popc-rr (:inv . 0)) 'isa.sm89::popc-rr
-                        '((isa.sm89::inv . 0)) :u32 '(b) '(:u32) mb)
-        (sm89-make-spec '(isa.sm89::flo-rr (:sh . 0) (:signed . 0) (:inv . 0)) 'isa.sm89::flo-rr
-                        '((isa.sm89::sh . 0) (isa.sm89::signed . 0) (isa.sm89::inv . 0)) :u32 '(b) '(:u32) mb)
-        (sm89-make-spec '(isa.sm89::flo-rr (:sh . 0) (:signed . 1) (:inv . 0)) 'isa.sm89::flo-rr
-                        '((isa.sm89::sh . 0) (isa.sm89::signed . 1) (isa.sm89::inv . 0)) :u32 '(b) '(:u32) mb)
-        (sm89-make-spec '(isa.sm89::flo-rr (:sh . 1) (:signed . 0) (:inv . 0)) 'isa.sm89::flo-rr
-                        '((isa.sm89::sh . 1) (isa.sm89::signed . 0) (isa.sm89::inv . 0)) :u32 '(b) '(:u32) mb)
-        (sm89-make-spec '(isa.sm89::sgxt-rr (:signed . 0)) 'isa.sm89::sgxt-rr
-                        '((isa.sm89::signed . 0)) :u32 '(a b) '(:u32 :u32) mab)
-        (sm89-make-spec '(isa.sm89::sgxt-rr (:signed . 1)) 'isa.sm89::sgxt-rr
-                        '((isa.sm89::signed . 1)) :u32 '(a b) '(:u32 :u32) mab)
-        (sm89-make-spec 'isa.sm89::sel-rr 'isa.sm89::sel-rr nil
-                        :u32 '(a b ps) '(:u32 :u32 :bool)
-                        '(((:reg isa.sm89::ra) . a) ((:reg isa.sm89::rb) . b)
-                          ((:flag isa.sm89::pr isa.sm89::p 1) . ps))))
+             collect (if unary
+                         `((isa.sm89::lut . ,lut) (isa.sm89::rb . ,zreg) (isa.sm89::rc . ,zreg))
+                         `((isa.sm89::lut . ,lut) (isa.sm89::rc . ,zreg)))))
+      ;; 3-input predicate LUT: unary NOT first so (logxor x 1) prefers unary PLOP3, then AND/OR/XOR
+      ((and (member 'isa.sm89::lut0-lo fields) (member 'isa.sm89::lut0-hi fields) (member 'isa.sm89::lut1 fields))
+       (loop for (lut . unary) in '((#x0F . t) (#xC0) (#xFC) (#x3C))
+             for lo = (ldb (byte 3 0) lut)
+             for hi = (ash lut -3)
+             collect (if unary
+                         `((isa.sm89::lut0-lo . ,lo) (isa.sm89::lut0-hi . ,hi) (isa.sm89::lut1 . 0)
+                           (isa.sm89::pred-b . 7) (isa.sm89::pred-c . 7))
+                         `((isa.sm89::lut0-lo . ,lo) (isa.sm89::lut0-hi . ,hi) (isa.sm89::lut1 . 0)
+                           (isa.sm89::pred-c . 7)))))
+      ;; Funnel shift: clamped 32-bit SHL (rc=RZ), SHR.U (ra=RZ), SHR.S (ra=RZ)
+      ((and (member 'isa.sm89::dtype fields) (member 'isa.sm89::right fields)
+            (member 'isa.sm89::hi fields) (member 'isa.sm89::w fields))
+       (list `((isa.sm89::dtype . 2) (isa.sm89::right . 0) (isa.sm89::hi . 0) (isa.sm89::w . 0) (isa.sm89::rc . ,zreg))
+             `((isa.sm89::dtype . 3) (isa.sm89::right . 1) (isa.sm89::hi . 1) (isa.sm89::w . 0) (isa.sm89::ra . ,zreg))
+             `((isa.sm89::dtype . 0) (isa.sm89::right . 1) (isa.sm89::hi . 1) (isa.sm89::w . 0) (isa.sm89::ra . ,zreg))))
+      ;; Predicate integer comparison: signed in {0,1} x non-constant cmp in {1..6}
+      ((and pred-p (member 'isa.sm89::cmp fields) (member 'isa.sm89::signed fields))
        (loop for s in '(0 1) append
              (loop for c in '(1 2 3 4 5 6)
-                   collect (sm89-make-spec `(isa.sm89::isetp-rr (:cmp . ,c) (:signed . ,s))
-                                           'isa.sm89::isetp-rr
-                                           `((isa.sm89::cmp . ,c) (isa.sm89::signed . ,s))
-                                           :bool '(a b) '(:u32 :u32) mab :pred t)))
-       (list
-        ;; Unary not.pred before binary plop3 so (logxor x 1) prefers unary PLOP3
-        (sm89-make-spec '(isa.sm89::plop3 (:lut0-lo . 7) (:lut0-hi . 1) (:lut1 . 0) (:pred-b . 7) (:pred-c . 7))
-                        'isa.sm89::plop3
-                        '((isa.sm89::lut0-lo . 7) (isa.sm89::lut0-hi . 1) (isa.sm89::lut1 . 0)
-                          (isa.sm89::pred-b . 7) (isa.sm89::pred-c . 7))
-                        :bool '(pa) '(:bool) '(((:flag isa.sm89::pr isa.sm89::p 1) . pa)) :pred t)
-        (sm89-make-spec '(isa.sm89::plop3 (:lut0-lo . 0) (:lut0-hi . #x18) (:lut1 . 0) (:pred-c . 7))
-                        'isa.sm89::plop3
-                        '((isa.sm89::lut0-lo . 0) (isa.sm89::lut0-hi . #x18) (isa.sm89::lut1 . 0)
-                          (isa.sm89::pred-c . 7))
-                        :bool '(pa pb) '(:bool :bool) mpab :pred t)
-        (sm89-make-spec '(isa.sm89::plop3 (:lut0-lo . 4) (:lut0-hi . #x1F) (:lut1 . 0) (:pred-c . 7))
-                        'isa.sm89::plop3
-                        '((isa.sm89::lut0-lo . 4) (isa.sm89::lut0-hi . #x1F) (isa.sm89::lut1 . 0)
-                          (isa.sm89::pred-c . 7))
-                        :bool '(pa pb) '(:bool :bool) mpab :pred t)
-        (sm89-make-spec '(isa.sm89::plop3 (:lut0-lo . 4) (:lut0-hi . 7) (:lut1 . 0) (:pred-c . 7))
-                        'isa.sm89::plop3
-                        '((isa.sm89::lut0-lo . 4) (isa.sm89::lut0-hi . 7) (isa.sm89::lut1 . 0)
-                          (isa.sm89::pred-c . 7))
-                        :bool '(pa pb) '(:bool :bool) mpab :pred t)))))
+                   collect `((isa.sm89::cmp . ,c) (isa.sm89::signed . ,s)))))
+      ;; Leading-bit / CLZ: sh=0 unsigned/signed, sh=1 unsigned
+      ((and (member 'isa.sm89::sh fields) (member 'isa.sm89::signed fields) (member 'isa.sm89::inv fields))
+       '(((isa.sm89::sh . 0) (isa.sm89::signed . 0) (isa.sm89::inv . 0))
+         ((isa.sm89::sh . 0) (isa.sm89::signed . 1) (isa.sm89::inv . 0))
+         ((isa.sm89::sh . 1) (isa.sm89::signed . 0) (isa.sm89::inv . 0))))
+      ;; Popcount with non-inverted input
+      ((member 'isa.sm89::inv fields)
+       '(((isa.sm89::inv . 0))))
+      ;; Min/Max with signedness and predicate sense
+      ((and (member 'isa.sm89::signed fields) (member 'isa.sm89::pred-s fields) (member 'isa.sm89::pred-s-not fields))
+       (loop for s in '(0 1) append
+             (loop for pnot in '(0 1)
+                   collect `((isa.sm89::signed . ,s) (isa.sm89::pred-s-not . ,pnot)))))
+      ;; Signed 3-operand high multiply: rc=RZ, signed in {0,1}
+      ((and (member 'isa.sm89::signed fields) (member 'isa.sm89::rc fields))
+       (loop for s in '(0 1)
+             collect `((isa.sm89::rc . ,zreg) (isa.sm89::signed . ,s))))
+      ;; Signed/unsigned bitfield extend
+      ((member 'isa.sm89::signed fields)
+       '(((isa.sm89::signed . 0))
+         ((isa.sm89::signed . 1))))
+      ;; 3-input adder with b-neg and dual carry-out: ADD, SUB, NEG via RZ + base 3-add
+      ((and (member 'isa.sm89::ra fields) (member 'isa.sm89::rb fields) (member 'isa.sm89::rc fields)
+            (member 'isa.sm89::b-neg fields) (member 'isa.sm89::q fields))
+       (list `((isa.sm89::rc . ,zreg))
+             `((isa.sm89::rc . ,zreg) (isa.sm89::b-neg . 1))
+             `((isa.sm89::ra . ,zreg) (isa.sm89::rc . ,zreg) (isa.sm89::b-neg . 1))
+             nil))
+      ;; 3-input multiply-add: MUL via rc=RZ + base MAD
+      ((and (member 'isa.sm89::ra fields) (member 'isa.sm89::rb fields) (member 'isa.sm89::rc fields))
+       (list `((isa.sm89::rc . ,zreg))
+             nil))
+      ;; Base instruction without mode/zero-reg specializations
+      (t (list nil))))
 
+  (defun sm89-trap-dead-p (tr asm)
+    "True when trap condition TR is statically false under ASM."
+    (and (not (eq tr :unknown))
+         (let ((v (simp (sublis asm tr :test #'equal))))
+           (cond ((or (null v) (eql v 0)) t)
+                 ((sm89-pure-scalar-expr-p v nil)
+                  (let ((has-var nil))
+                    (labels ((scan (x)
+                               (cond ((consp x) (unless (eq (car x) 'quote) (mapc #'scan (cdr x))))
+                                     ((and (symbolp x) (not (member x '(t nil)))) (setq has-var t)))))
+                      (scan v))
+                    (and (not has-var)
+                         (let ((r (eval v))) (or (null r) (eql r 0))))))
+                 (t nil)))))
+
+  (defun sm89-build-scalar-tile (insn fields assume pred-p zreg)
+    "Derive one SM89 scalar tile from DEFINSN INSN under ASSUME via GUEST-WRITES, or NIL."
+    (let* ((asm (sm89-neutral-assumptions fields assume pred-p))
+           (dest-key (if pred-p
+                         '(:place (:flag isa.sm89::pr isa.sm89::p isa.sm89::pred-d))
+                         '(:reg isa.sm89::rd))))
+      (multiple-value-bind (w0 traps) (guest-writes insn asm :traps t)
+        (let* ((w (latest-writes w0))
+               (target (and (= (length w) 1) (equal (caar w) dest-key) (car w))))
+          (when (and target (every (lambda (tr) (sm89-trap-dead-p tr asm)) traps)
+                     (not (eq (cdr target) :unknown)))
+            (let* ((e0 (subst 0 (list :reg zreg) (sublis asm (cdr target) :test #'equal) :test #'equal))
+                   (ra-zero-p (and (eql (cdr (assoc 'isa.sm89::ra assume)) zreg)
+                                   (tree-has '(:reg isa.sm89::rc) e0)))
+                   (params nil) (okinds nil) (op-fields nil) (pmap nil))
+              (flet ((add-op (place param kind field)
+                       (when (tree-has place e0)
+                         (push param params)
+                         (push kind okinds)
+                         (push field op-fields)
+                         (push (cons place param) pmap))))
+                (if ra-zero-p
+                    (progn
+                      (add-op '(:reg isa.sm89::rc) 'a :u32 'isa.sm89::rc)
+                      (add-op '(:reg isa.sm89::rb) 'b :u32 'isa.sm89::rb))
+                    (progn
+                      (add-op '(:reg isa.sm89::ra) 'a :u32 'isa.sm89::ra)
+                      (add-op '(:reg isa.sm89::rb) 'b :u32 'isa.sm89::rb)
+                      (add-op '(:reg isa.sm89::rc) 'c :u32 'isa.sm89::rc)))
+                (when (eql (cdr (assoc 'isa.sm89::pred-s asm)) 1)
+                  (add-op '(:flag isa.sm89::pr isa.sm89::p 1) 'ps :bool 'isa.sm89::pred-s))
+                (when (eql (cdr (assoc 'isa.sm89::pred-a asm)) 1)
+                  (add-op '(:flag isa.sm89::pr isa.sm89::p 1) 'pa :bool 'isa.sm89::pred-a))
+                (when (eql (cdr (assoc 'isa.sm89::pred-b asm)) 2)
+                  (add-op '(:flag isa.sm89::pr isa.sm89::p 2) 'pb :bool 'isa.sm89::pred-b)))
+              (setq params (nreverse params)
+                    okinds (nreverse okinds)
+                    op-fields (nreverse op-fields)
+                    pmap (nreverse pmap))
+              (let ((raw (sublis pmap e0 :test #'equal)))
+                (when (sm89-pure-scalar-expr-p raw fields)
+                  (let ((body (sm89-simplify-pred-expr raw pred-p)))
+                    (when (sm89-pure-scalar-expr-p body fields)
+                      (let ((op (if assume
+                                    (cons (insn-name insn)
+                                          (mapcar (lambda (p)
+                                                    (cons (intern (symbol-name (car p)) :keyword) (cdr p)))
+                                                  assume))
+                                    (insn-name insn))))
+                        (list :op op
+                              :rkind (if pred-p :bool :u32)
+                              :params params
+                              :okinds okinds
+                              :body body
+                              :raw raw
+                              :insn (insn-name insn)
+                              :dest (if pred-p 'isa.sm89::pred-d 'isa.sm89::rd)
+                              :fields op-fields
+                              :fixed assume
+                              :assume assume
+                              :map pmap
+                              :pred pred-p
+                              :lanes 1))))))))))))
+
+  (defvar *sm89-scalar-tile-specs* nil
+    "Automatically derived SM89 scalar tile specifications (populated by SM89-SCALAR-TILES).")
   (defvar *sm89-scalar-tiles* nil)
+  (defvar *sm89-scalar-tile-index* nil "O(1) hash table mapping SM89 scalar tile :op -> tile.")
+
+  (defun sm89-derive-scalar-tiles ()
+    "Derive all SM89 scalar (:u32 / :bool) host tiles automatically from (ISA-INSN-LIST 'ISA.SM89::SM89)."
+    (let ((zreg (sm89-zero-reg))
+          (out nil))
+      (dolist (insn (isa-insn-list 'isa.sm89::sm89) (nreverse out))
+        (let ((fields (mapcar #'car (insn-fields insn))))
+          (when (sm89-scalar-candidate-p insn fields)
+            (let ((pred-p (and (member 'isa.sm89::pred-d fields)
+                               (not (member 'isa.sm89::rd fields)))))
+              (dolist (assume (sm89-scalar-specializations fields pred-p zreg))
+                (let ((tl (sm89-build-scalar-tile insn fields assume pred-p zreg)))
+                  (when tl (push tl out))))))))))
 
   (defun sm89-scalar-tiles ()
-    "Build and cache the SM89 scalar (:u32 / :bool) tiles derived from DEFSM89."
+    "Build and cache the SM89 scalar (:u32 / :bool) tiles derived automatically from DEFSM89."
     (or *sm89-scalar-tiles*
-        (setq *sm89-scalar-tiles*
-              (mapcar (lambda (spec)
-                        (list :op (getf spec :op)
-                              :rkind (getf spec :rkind)
-                              :params (getf spec :params)
-                              :okinds (getf spec :okinds)
-                              :body (sm89-derive-body (getf spec :insn) (getf spec :assume)
-                                                      (getf spec :map) :pred (getf spec :pred))
-                              :lanes 1))
-                      *sm89-scalar-tile-specs*))))
+        (let ((tiles (sm89-derive-scalar-tiles))
+              (idx (make-hash-table :test 'equal)))
+          (dolist (tl tiles)
+            (setf (gethash (getf tl :op) idx) tl))
+          (setq *sm89-scalar-tile-index* idx
+                *sm89-scalar-tile-specs* tiles
+                *sm89-scalar-tiles* tiles))))
+
+  (defun sm89-tile-of (op)
+    "O(1) lookup of an SM89 scalar tile by :op."
+    (sm89-scalar-tiles)
+    (gethash op *sm89-scalar-tile-index*))
 
   (define-isel-host :sm89
     :tiles sm89-scalar-tiles
@@ -274,15 +386,82 @@
     :operand sm89-operand-value)
 
   (defvar *sm89-insn-tiles* nil)
+  (defvar *sm89-insn-tile-index* nil "O(1) hash table mapping SM89 DEFINSN tile :op -> tile.")
+
+  (defun sm89-build-insn-tile (insn)
+    "Derive one single-result DEFINSN tile for SM89 with :insn, :dest, :tied, :fields, and :raw metadata."
+    (let* ((isa 'isa.sm89::sm89)
+           (assume (guest-assumptions insn)))
+      (multiple-value-bind (w0 traps) (guest-writes insn assume :traps t)
+        (let* ((w (latest-writes w0))
+               (key (and w (result-key (first w) isa)))
+               (e (and w (cdr (first w)))))
+          (when (and (= (length w) 1) (not (eq e :unknown)) (consp key) (not (member :unknown traps))
+                     (not (reads-other-state-p e isa))
+                     (notany (lambda (tr) (reads-other-state-p tr isa)) traps)
+                     (result-key-p key e))
+            (let* ((store (eq (car key) :effect))
+                   (files (operand-files isa))
+                   (body (width-normal e insn key))
+                   (tr (mapcar (lambda (x) (width-normal `(b2i ,x) insn)) traps))
+                   (regs (loop for f in (insn-fields insn)
+                               when (or (tree-has (list :reg (first f)) body)
+                                        (tree-has (list :reg (first f)) tr))
+                                 collect (first f)))
+                   (fregs (loop for f in (insn-fields insn)
+                                for file = (and (not (member (first f) regs))
+                                                (find-if (lambda (fl)
+                                                           (or (tree-has (list :rf fl (first f)) body)
+                                                               (tree-has (list :rf fl (first f)) tr)))
+                                                         files))
+                                when file collect (cons (first f) file)))
+                   (imms (loop for f in (insn-fields insn)
+                               when (and (not (member (first f) regs))
+                                         (not (assoc (first f) fregs))
+                                         (or (tree-has (first f) body) (tree-has (first f) tr)))
+                                 collect f))
+                   (vars (append (mapcar (lambda (r) (cons (list :reg r) r)) regs)
+                                 (mapcar (lambda (r) (cons (list :rf (cdr r) (car r)) (car r))) fregs)))
+                   (dest (and (eq (car key) :reg) (second key)))
+                   (tied (and dest (position dest regs)))
+                   (params (append regs (mapcar #'car fregs) (mapcar #'first imms))))
+              (list :op (insn-name insn)
+                    :rkind (cond (store :effect) ((eq (car key) :rf) (file-kind (second key) isa)) (t :i64))
+                    :params params
+                    :okinds (append (mapcar (lambda (r) (declare (ignore r)) :i64) regs)
+                                    (mapcar (lambda (r) (file-kind (cdr r) isa)) fregs)
+                                    (mapcar (lambda (f) (list :field (third f))) imms))
+                    :body (sublis vars body :test #'equal)
+                    :raw (sublis vars e :test #'equal)
+                    :traps (sublis vars tr :test #'equal)
+                    :insn (insn-name insn)
+                    :dest dest
+                    :tied tied
+                    :fixed assume
+                    :fields params)))))))
 
   (defun sm89-insn-tiles ()
-    "Single-GPR DEFINSN tiles of SM89 for identity pair covering."
+    "Single-GPR DEFINSN tiles of SM89 for identity pair covering, with metadata and O(1) index."
     (or *sm89-insn-tiles*
-        (setq *sm89-insn-tiles* (insn-tiles 'isa.sm89::sm89))))
+        (let ((tiles (remove nil (mapcar #'sm89-build-insn-tile (isa-insn-list 'isa.sm89::sm89))))
+              (idx (make-hash-table :test 'equal)))
+          (dolist (tl tiles)
+            (setf (gethash (getf tl :op) idx) tl))
+          (setq *sm89-insn-tile-index* idx
+                *sm89-insn-tiles* tiles))))
+
+  (defun sm89-insn-tile-of (op)
+    "O(1) lookup of an SM89 DEFINSN tile by :op."
+    (sm89-insn-tiles)
+    (gethash op *sm89-insn-tile-index*))
 
   (defun sm89-insn-host ()
     "SM89 DEFINSN host plist priced by DocumentSASS SM89-SASS cost model."
-    (insn-host 'isa.sm89::sm89 :tiles #'sm89-insn-tiles :cost #'sm89-tile-cost :operand #'sm89-operand-value))
+    (insn-host 'isa.sm89::sm89
+               :tiles #'sm89-insn-tiles
+               :cost #'sm89-tile-cost
+               :bind-target (width-bind-target (sm89-gpr-width))
+               :operand #'sm89-operand-value))
 
   ;; ---- Host-agnostic scalar core equivalences + SAT-verified CEGIS matcher ----
 
@@ -361,7 +540,7 @@
            (push `(logior (logand ,a (wrap 32 (lognot ,m))) ,v) extra))))
       (append extra base)))
 
-  (defun sm89-kind-width (k) (ecase k (:u32 32) (:bool 1)))
+  (defun sm89-kind-width (k) (ecase k (:u32 (sm89-gpr-width)) (:bool 1)))
 
   (defun sm89-prove-scalar-plan (def-body plan host rkind fields &optional assume)
     "Verify all tile undefinedness guards in PLAN and prove (wrap W DEF-BODY) = PLAN via PROVE-SAME."
@@ -391,7 +570,8 @@
                                        (gs (sublis (mapcar #'cons (getf tl :params) ce) g)))
                                   (eq (car (prove-same `(b2i ,gs) 0 :fields fields :assume assume)) :proved))))))))
         (when (guards-ok plan)
-          (prove-same `(wrap ,w ,def-body) `(wrap ,w ,(raw-expr plan)) :fields fields :assume assume)))))
+          (prove-same `(wrap ,w ,def-body) `(wrap ,w ,(sm89-fold-const (simp (raw-expr plan)) (eq rkind :bool)))
+                      :fields fields :assume assume)))))
 
   (defun sm89-cegis-match (def-body rkind params okinds assume host)
     "Shape-blind depth-2 bottom-up CEGIS search over HOST tiles, verified by PROVE-SAME."
