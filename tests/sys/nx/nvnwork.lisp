@@ -245,6 +245,17 @@
                      (mx-r3d ch (mxr :3d set-color-clear-value 0))
                      (mx-r3d ch (mxr :3d set-color-clear-value 3)))
                (list t 128 64 #xD5 1 (ash 128 16) #x11 #x44))))
+  (t-check "timestamp top counter report/clear"
+           (list (nvn-counter-report #x10) (nvn-counter-clear #x10)) '(0 0))
+  (let ((w0 *nvn-words-written*))
+    (nvn-cmd-clear-buffer 0 #x1000 16 #x1)
+    (nvn-cmd-clear-buffer cb 0 16 #x1)
+    (nvn-cmd-draw-texture 0 1 (+ +t-obj-base+ #x800) (+ +t-obj-base+ #x800))
+    (nvn-cmd-report-counter cb 0 0)
+    (nvn-cmd-report-value cb 1 0)
+    (nvn-cmd-copy-commands cb 0 0)
+    (nvn-cmd-copy-commands cb -1 (+ +t-obj-base+ #x900))
+    (t-check "work null/empty guards emit nothing" *nvn-words-written* w0))
   (nvn-cmd-finalize cb)
   (nvn-queue-finalize q))
 

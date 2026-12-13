@@ -40,6 +40,10 @@
            (mapcar (lambda (q) (nvn-device-get-integer dev q out) (nr32 out))
                    '(#x31 #x32 #x43 #x45 #x46 #x57 #x61))
            '(5 1 1 1 5 1 1))
+  (t-check "memory pool and queue alignment queries"
+           (mapcar (lambda (q) (nvn-device-get-integer dev q out) (nr32 out))
+                   '(#x3A #x3C #x51 #x5B #x5D))
+           '(#x10000 4 #x10000 #x1000 #x1000))
   ;; handles
   (t-check "texture handle" (nvn-device-get-texture-handle dev #x107 #x103) #x110300107)
   (t-check "separate tex handle" (nvn-device-get-separate-texture-handle dev #x25) #x100000025)
@@ -81,4 +85,18 @@
              '(64 32 #x25))
     (t-check "tex gpu addr" (nvn-texture-get-texture-address tex) (+ gva #x1000)))
   (nvn-memory-pool-finalize mp)
-  (nvn-device-finalize dev))
+  (let ((t0 (nvn-device-get-current-timestamp-in-nanoseconds dev)))
+    (sched:clock-skip 1000)
+    (t-check "timestamp advances with virtual clock"
+             (- (nvn-device-get-current-timestamp-in-nanoseconds dev) t0)
+             1000000))
+  (setq *maxwell-ticks* #x100000000000000)
+  (t-check "large timestamp no overflow"
+           (nvn-device-get-current-timestamp-in-nanoseconds dev)
+           (nvn-ns-of-ticks #x100000000000000))
+  (t-check "null device init refused" (nvn-device-initialize 0 devb) 0)
+  (nvn-device-get-integer dev #x00 0)
+  (nvn-device-finalize (+ dev #x100))
+  (t-check "other device finalize keeps active device" (= *nvn-device* dev) t)
+  (nvn-device-finalize dev)
+  (t-check "device finalize clears active device" *nvn-device* 0))

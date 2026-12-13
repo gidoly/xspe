@@ -13,6 +13,7 @@ ok API major: 55
 ok API minor: 8
 ok UBO align: 256
 ok extra device info queries: (5 1 1 1 5 1 1)
+ok memory pool and queue alignment queries: (65536 4 65536 4096 4096)
 ok texture handle: 4566548743
 ok separate tex handle: 4294967333
 ok separate smp handle: 18874368
@@ -33,4 +34,9 @@ ok tex size BL: 8192
 ok tex init: 1
 ok tex dims: (64 32 37)
 ok tex gpu addr: 268439552
+ok timestamp advances with virtual clock: 1000000
+ok large timestamp no overflow: 117281240296106666
+ok null device init refused: 0
+ok other device finalize keeps active device: T
+ok device finalize clears active device: 0
 [exit 0]

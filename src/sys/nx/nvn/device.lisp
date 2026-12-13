@@ -23,6 +23,8 @@
 (defun nvn-device-initialize (dev builder)
   "initialize NVNdevice DEV from NVNdeviceBuilder BUILDER -> 1"
   (declare (type (unsigned-byte 64) dev builder))
+  (when (or (= dev 0) (= builder 0))
+    (return-from nvn-device-initialize 0))
   (nw32 (+ dev +dev-magic+) +nvn-magic-dev+)
   (nw32 (+ dev +dev-flags+) (nr32 (+ builder +devb-flags+)))
   (nw32 (+ dev +dev-origin+) +nvn-origin-lower-left+)
@@ -32,7 +34,10 @@
 
 (defun nvn-device-finalize (dev)
   (declare (type (unsigned-byte 64) dev))
-  (nw32 (+ dev +dev-magic+) 0)
+  (unless (= dev 0)
+    (nw32 (+ dev +dev-magic+) 0)
+    (when (= *nvn-device* dev)
+      (setq *nvn-device* 0)))
   nil)
 
 (defun nvn-device-set-window-origin-mode (dev mode)
@@ -121,9 +126,9 @@
     (#x37 128)        ; SHADER_SCRATCH_MEMORY_COMPUTE_SCALE_FACTOR_MINIMUM
     (#x38 #x20)       ; LINEAR_TEXTURE_STRIDE_ALIGNMENT
     (#x39 #x80)       ; LINEAR_RENDER_TARGET_STRIDE_ALIGNMENT
-    (#x3A #x1000)     ; MEMORY_POOL_PAGE_SIZE
+    (#x3A #x10000)    ; MEMORY_POOL_PAGE_SIZE (UNVERIFIED: derived from ScarletNX nvn_object.c)
     (#x3B 1)          ; SUPPORTS_ZERO_FROM_UNMAPPED_VIRTUAL_POOL_PAGES
-    (#x3C #x100)      ; UNIFORM_BUFFER_UPDATE_ALIGNMENT
+    (#x3C 4)          ; UNIFORM_BUFFER_UPDATE_ALIGNMENT (UNVERIFIED: derived from ScarletNX nvn_object.c)
     (#x3D 16384)      ; MAX_TEXTURE_SIZE
     (#x3E #x8000000)  ; MAX_BUFFER_TEXTURE_SIZE
     (#x3F 2048)       ; MAX_3D_TEXTURE_SIZE
@@ -144,7 +149,7 @@
     (#x4E #x400)      ; SHADER_CODE_MEMORY_POOL_PADDING_SIZE
     (#x4F 32)         ; MAX_PATCH_SIZE
     (#x50 #x1000)     ; QUEUE_COMMAND_MEMORY_GRANULARITY
-    (#x51 #x1000)     ; QUEUE_COMMAND_MEMORY_MIN_SIZE
+    (#x51 #x10000)    ; QUEUE_COMMAND_MEMORY_MIN_SIZE (UNVERIFIED: derived from ScarletNX nvn_object.c)
     (#x52 #x10000)    ; QUEUE_COMMAND_MEMORY_DEFAULT_SIZE
     (#x53 #x100)      ; QUEUE_COMPUTE_MEMORY_GRANULARITY
     (#x54 #x4000)     ; QUEUE_COMPUTE_MEMORY_MIN_SIZE
@@ -153,9 +158,9 @@
     (#x57 1)          ; SUPPORTS_FRAGMENT_SHADER_INTERLOCK
     (#x58 4)          ; MAX_TEXTURES_PER_WINDOW
     (#x59 2)          ; MIN_TEXTURES_PER_WINDOW
-    (#x5B #x100)      ; QUEUE_CONTROL_MEMORY_MIN_SIZE
+    (#x5B #x1000)     ; QUEUE_CONTROL_MEMORY_MIN_SIZE (UNVERIFIED: derived from ScarletNX nvn_object.c)
     (#x5C #x4000)     ; QUEUE_CONTROL_MEMORY_DEFAULT_SIZE
-    (#x5D #x100)      ; QUEUE_CONTROL_MEMORY_GRANULARITY
+    (#x5D #x1000)     ; QUEUE_CONTROL_MEMORY_GRANULARITY (UNVERIFIED: derived from ScarletNX nvn_object.c)
     (#x5E 128)        ; SEPARATE_TEXTURE_BINDINGS_PER_STAGE
     (#x5F 32)         ; SEPARATE_SAMPLER_BINDINGS_PER_STAGE
     (#x60 65535)      ; DEBUG_GROUPS_MAX_DOMAIN_ID
@@ -170,7 +175,8 @@
 
 (defun nvn-device-get-integer (dev what out)
   (declare (type (unsigned-byte 64) dev out) (type (unsigned-byte 32) what) (ignore dev))
-  (nw32 out (nvn-device-info-value what))
+  (unless (= out 0)
+    (nw32 out (nvn-device-info-value what)))
   nil)
 
 (defun nvn-device-get-texture-handle (dev tex-id smp-id)
@@ -192,5 +198,9 @@
 
 (defun nvn-device-get-current-timestamp-in-nanoseconds (dev)
   (declare (type (unsigned-byte 64) dev) (ignore dev))
-  ;; *maxwell-ticks* is 614.4 MHz (384/625 of ns), so ns = ticks * 625 / 384
-  (floor (* *maxwell-ticks* 625) 384))
+  ;; Keep *maxwell-ticks* synchronized with the Horizon virtual clock (614.4 MHz = 384/625 ns^-1) so
+  ;; device clock queries match ReportCounter(TIMESTAMP) and avoid 64-bit product overflow via nvn-ns-of-ticks.
+  (let ((ticks (max *maxwell-ticks* (sys.horizon.service::gpu-ticks))))
+    (declare (type (unsigned-byte 64) ticks))
+    (setq *maxwell-ticks* ticks)
+    (nvn-ns-of-ticks ticks)))

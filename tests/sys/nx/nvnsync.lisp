@@ -178,6 +178,25 @@
         (t-check "SyncCreateGLSync returns 4" (aref (a64-x cpu) 0) 4)
         (t-check "SyncCreateGLSync leaves output untouched" (nr64 st) #x123456789ABCDEF0))))
 
+  ;; 5. null guards, live clock sync on EventSignal, and non-zero timeout fallback outside kcpu
+  (t-check "null sync init refused" (nvn-sync-initialize 0 dev) 0)
+  (t-check "null sync wait fails" (nvn-sync-wait 0 0) +nvn-sync-failed+)
+  (t-check "null event init refused" (nvn-event-initialize 0 evb) 0)
+  (t-check "null event get returns 0" (nvn-event-get-value 0) 0)
+  (sched:clock-skip 500)
+  (nvn-event-signal ev +nvn-event-signal-write+ 7)
+  (t-check "EventSignal synced maxwell-ticks to clock" *maxwell-ticks* (sys.horizon.service::gpu-ticks))
+  (nvn-cmd-begin-recording cb)
+  (nvn-cmd-wait-event cb ev +nvn-event-wait-equal+ 9)
+  (nvn-cmd-fence-sync cb snc 0 0)
+  (nw64 handles (nvn-cmd-end-recording cb))
+  (nvn-queue-submit-commands q1 1 handles)
+  (t-check "SyncWait max timeout outside kcpu expires"
+           (nvn-sync-wait snc #xffffffffffffffff) +nvn-sync-timeout-expired+)
+  (nvn-event-signal ev +nvn-event-signal-write+ 9)
+  (t-check "SyncWait satisfied after signal"
+           (nvn-sync-wait snc #xffffffffffffffff) +nvn-sync-already-signaled+)
+
   (nvn-event-finalize ev)
   (nvn-sync-finalize snc)
   (nvn-cmd-finalize cb)
