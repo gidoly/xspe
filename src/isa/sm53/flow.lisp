@@ -116,14 +116,19 @@
 
 ;; CAL and JCAL: push the next instruction as a call token, then go to the target
 (defsm53 cal (:doc "CAL: a call to a relative target")
-  (unless-cbuf-form
-    (let ((to (rel-target)))
-      (crs-push +crs-call+ (link-address))
-      (when (= (sm53-exc cpu) 0) (branch-to to)))))
-(defsm53 jcal (:doc "JCAL: a call to an absolute target")
-  (unless-cbuf-form
+  (let ((to (pc-rel (if (= cbuf-form 1)
+                        ;; UNVERIFIED: derived from ScarletNX sm53_flow.sail (IndirectTarget cbuf-form=1)
+                        (sext 32 (cbuf (ldb (byte 5 16) target) (ldb (byte 16 0) target)))
+                        (sext 24 target)))))
     (crs-push +crs-call+ (link-address))
-    (when (= (sm53-exc cpu) 0) (branch-to (abs-target addr)))))
+    (when (= (sm53-exc cpu) 0) (branch-to to))))
+(defsm53 jcal (:doc "JCAL: a call to an absolute target")
+  (let ((off (if (= cbuf-form 1)
+                 ;; UNVERIFIED: derived from ScarletNX sm53_flow.sail (IndirectTarget cbuf-form=1)
+                 (cbuf (ldb (byte 5 16) addr) (ldb (byte 16 0) addr))
+                 addr)))
+    (crs-push +crs-call+ (link-address))
+    (when (= (sm53-exc cpu) 0) (branch-to (abs-target off)))))
 
 ;;; ---- the pops ([SCARLETNX] execute_POP, execute_RET) ---------------------------
 (defsm53 sync (:doc "SYNC: to the nearest SYNC token") (when-flow cc-test (crs-pop +crs-sync+)))
@@ -133,10 +138,21 @@
 
 ;;; ---- the branches ([SCARLETNX] execute_BRA, execute_JMP, execute_BRX) ------------
 (defsm53 bra (:doc "BRA: a relative branch") (unless-cbuf-form (when-flow cc-test (branch-to (rel-target)))))
-(defsm53 jmp (:doc "JMP: an absolute branch") (unless-cbuf-form (when-flow cc-test (branch-to (abs-target addr)))))
+(defsm53 jmp (:doc "JMP: an absolute branch")
+  (when-flow cc-test
+    (branch-to (abs-target (if (= cbuf-form 1)
+                               ;; UNVERIFIED: derived from ScarletNX sm53_flow.sail (IndirectTarget cbuf-form=1)
+                               (cbuf (ldb (byte 5 16) addr) (ldb (byte 16 0) addr))
+                               addr)))))
 ;; JMX: the absolute target plus Ra
 (defsm53 jmx (:doc "JMX: an absolute branch by a register")
-  (unless-cbuf-form (when-flow cc-test (branch-to (abs-target (wrap 32 (+ addr (reg gpr ra))))))))
+  (when-flow cc-test
+    (branch-to (abs-target
+                 (wrap 32
+                   (if (= cbuf-form 1)
+                       ;; UNVERIFIED: derived from ScarletNX sm53_flow.sail (IndirectTarget cbuf-form=1 jmx adds Ra twice)
+                       (+ (cbuf (ldb (byte 5 16) addr) (wrap 32 (+ (ldb (byte 16 0) addr) (reg gpr ra)))) (reg gpr ra))
+                       (+ addr (reg gpr ra))))))))
 ;; BRX: Ra plus the signed offset, from the next instruction; the low 3 bits
 ;; dropped (an instruction is 8 bytes; HYPOTHESIS: the hardware drops them,
 ;; [SCARLETNX] divides by 8 toward zero)
@@ -146,8 +162,31 @@
       (branch-to (logandc2 (pc-rel (+ (sext 32 (reg gpr ra)) (sext 24 target))) 7)))))
 
 ;;; ---- the ends ([SCARLETNX] execute_EXIT, execute_KIL) ---------------------------
-;; EXIT: the lane ends
-(defsm53 exit (:doc "EXIT: the lane ends") (when-flow cc-test (setf (sm53-done cpu) 1) nil))
+;; EXIT: to the nearest EXIT token if one is pushed, else the lane ends
+(defsm53 exit (:doc "EXIT: pop an exit token if present, else the lane ends")
+  (when-flow cc-test
+    (crs-pop +crs-exit+)
+    (setf (sm53-done cpu) 1)
+    nil))
+
+;; LLE override: EXIT without an enclosing PEXIT ends the lane instead of trapping :crs,
+;; while keeping guest-flow's (:pop +crs-exit+) + (:end) summary from DEFSM53 EXIT above.
+(defun sm53/exit (cpu insn)
+  (declare (type sm53 cpu) (type (unsigned-byte 64) insn))
+  (let ((cc-test (ldb (byte 5 0) insn)))
+    (declare (type (unsigned-byte 5) cc-test))
+    (with-isa (sm53)
+      (when-flow cc-test
+        (let ((at 0) (found 0))
+          (declare (type u32 at) (type (unsigned-byte 1) found))
+          (dotimes (i (sm53-crs-depth cpu))
+            (when (= (aref (sm53-crs-kind cpu) i) +crs-exit+)
+              (setf at i found 1)))
+          (if (= found 1)
+              (progn (setf (sm53-crs-depth cpu) at)
+                     (branch-to (aref (sm53-crs-target cpu) at)))
+              (setf (sm53-done cpu) 1)))
+        nil))))
 ;; KIL: the fragment is discarded and the lane ends. The hardware keeps it
 ;; as a helper lane for its quad's derivatives, which only an instruction
 ;; that reads other lanes sees (not described yet)

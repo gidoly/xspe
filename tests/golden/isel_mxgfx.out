@@ -1,5 +1,5 @@
 maxwell: a texture or sampler index past its pool's largest is refused (counted)
 maxwell: method 0x0E4 of class 0xB197 acts, but is not described yet: its calls are counted
 maxwell: a viewport swizzle other than +x +y +z +w or +x -y +z +w: it is taken as +x +y +z +w
-isel_mxgfx: 61 checks, 0 fails
+isel_mxgfx: 63 checks, 0 fails
 [exit 0]

@@ -138,6 +138,33 @@
 (defprog *p-crs* #x16000 ((sync) (exit)))
 (defprog *p-cbuf* #x17000 ((bra :cbuf-form 1) (exit)))
 
+;; 7. PEXIT and EXIT: PEXIT pushes an EXIT token; conditional and unconditional EXIT pop it and jump
+;; to AFTER, where all lanes reconverge before the outer EXIT (with no token left) ends the warp.
+(defprog *p-pexit* #x18000
+  ((mov32i :rd 1 :imm32 2)
+   (isetp-r :ra 0 :rb 1 :cmp 1 :signed 1 :pred-s 7 :pred-d 0 :pred-dn 7)
+   (pexit :target (:to after))
+   (exit :pred 0)
+   (mov32i :rd 2 :imm32 #x22)
+   (exit)
+   after
+   (iadd32i :rd 3 :ra 2 :imm32 #x100)
+   (exit)))
+
+;; 8. CAL, JCAL, JMP and JMX with cbuf-form 1: target offset or address loaded from constant buffer bank 1.
+(defprog *p-cbuf-flow* #x19000
+  ((cal :cbuf-form 1 :target #x10000)
+   (jcal :cbuf-form 1 :addr #x10004)
+   (jmp :cbuf-form 1 :addr #x10008)
+   (mov32i :rd 15 :imm32 #xBAD)
+   (jmx :cbuf-form 1 :ra 255 :addr #x1000C)
+   (mov32i :rd 16 :imm32 #x11)
+   (ret)
+   (mov32i :rd 17 :imm32 #x22)
+   (ret)
+   (exit))
+  :region #x18F00)
+
 (defvar *warp* (make-sm53-warp))
 (declaim (type sm53-warp *warp*))
 
@@ -190,6 +217,12 @@
   (run-case "exit" *p-exit* #x14000 0 8)
   (run-case "jump" *p-jump* #x15000 #x14F00 9 11 12 13)
   (run-case "crs" *p-crs* #x16000 0 1)
-  (run-case "cbuf" *p-cbuf* #x17000 0 1))
+  (run-case "cbuf" *p-cbuf* #x17000 0 1)
+  (run-case "pexit" *p-pexit* #x18000 0 2 3)
+  (setf (aref *sm53-cb* (+ (* 1 16384) 0)) #x28
+        (aref *sm53-cb* (+ (* 1 16384) 1)) #x150
+        (aref *sm53-cb* (+ (* 1 16384) 2)) #x130
+        (aref *sm53-cb* (+ (* 1 16384) 3)) #x168)
+  (run-case "cbuf-flow" *p-cbuf-flow* #x19000 #x18F00 15 16 17))
 
 #-ctil (main)

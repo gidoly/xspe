@@ -527,7 +527,19 @@
                            (= (gfx-ref *g* texture 1 kind) (gfx-code texture-kind d2-array))
                            (= (gfx-ref *g* texture 1 layers) 4)
                            (= (gfx-ref *g* texture 1 base-level) 2)
-                           (= (gfx-ref *g* texture 1 samples) 4))))
+                           (= (gfx-ref *g* texture 1 samples) 4)))
+  ;; Depth-compare on 2D array and cubemap array must yield d2-array-shadow / cube-array-shadow
+  (setf (isa.sm53::mxt :tsc sw isa.sm53::depth-compare) 1)
+  (dotimes (i 8) (gput (+ +tsc-pool+ (* 4 32) (* i 4)) (aref sw i)))
+  (chk "tex-d2-array-shadow" (and (= (mxgfx-sync-texture +ch+ *g* 1 (logior 4 (ash 4 20))) 1)
+                                  (= (gfx-ref *g* texture 1 kind) (gfx-code texture-kind d2-array-shadow))
+                                  (= (gfx-ref *g* sampler 1 compare-enable) 1)))
+  (setf (isa.sm53::mxt :tic-bl tw isa.sm53::texture-type) (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::cubemap-array)
+        (isa.sm53::mxt :tic-bl tw isa.sm53::depth-minus-one) 1)
+  (dotimes (i 8) (gput (+ +tic-pool+ (* 4 32) (* i 4)) (aref tw i)))
+  (chk "tex-cube-array-shadow" (and (= (mxgfx-sync-texture +ch+ *g* 2 (logior 4 (ash 4 20))) 1)
+                                    (= (gfx-ref *g* texture 2 kind) (gfx-code texture-kind cube-array-shadow))
+                                    (= (gfx-ref *g* texture 2 layers) 12))))
 
 ;; Wave 2 compute dispatch & dispatch-indirect
 (mxgfx-dispatch *g* 8 4 2 64 2 1 4096 1 0 0)

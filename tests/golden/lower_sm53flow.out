@@ -38,3 +38,13 @@ cbuf: steps 1 exc 3 pc 17008
   lane 1 r1=0 depth 0 done 0 killed 0
   lane 2 r1=0 depth 0 done 0 killed 0
   lane 3 r1=0 depth 0 done 0 killed 0
+pexit: steps 8 exc 0 pc 18050
+  lane 0 r2=0 r3=100 depth 0 done 1 killed 0
+  lane 1 r2=0 r3=100 depth 0 done 1 killed 0
+  lane 2 r2=22 r3=122 depth 0 done 1 killed 0
+  lane 3 r2=22 r3=122 depth 0 done 1 killed 0
+cbuf-flow: steps 9 exc 0 pc 19068
+  lane 0 r15=0 r16=11 r17=22 depth 0 done 1 killed 0
+  lane 1 r15=0 r16=11 r17=22 depth 0 done 1 killed 0
+  lane 2 r15=0 r16=11 r17=22 depth 0 done 1 killed 0
+  lane 3 r15=0 r16=11 r17=22 depth 0 done 1 killed 0
