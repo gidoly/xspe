@@ -54,6 +54,7 @@
   * [Storage controllers (src/dev/storage/ata)](#storage-controllers-srcdevstorageata)
   * [File formats and algorithms](#file-formats-and-algorithms)
   * [The Q35 PC (src/sys/q35, the i386 system level, src/dev/irq/i8259 and the other PC devices)](#the-q35-pc-srcsysq35-the-i386-system-level-srcdevirqi8259-and-the-other-pc-devices)
+  * [The Dell Dimension XPS H266 (src/sys/xpsh266, the pentium2 model)](#the-dell-dimension-xps-h266-srcsysxpsh266-the-pentium2-model)
   * [ACPI tables and AML (src/lib/acpi, tools/acpi)](#acpi-tables-and-aml-srclibacpi-toolsacpi)
   * [Microsoft Xbox (src/sys/xbox, src/lib/xdvdfs.lisp)](#microsoft-xbox-srcsysxbox-srclibxdvdfslisp)
   * [Xbox 360 (src/sys/x360, src/isa/ppc/model/xenon.lisp)](#xbox-360-srcsysx360-srcisappcmodelxenonlisp)
