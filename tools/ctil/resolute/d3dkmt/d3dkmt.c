@@ -1190,6 +1190,19 @@ uint64_t CTIL_N(host_d3dkmt_read_u64)(uint64_t cpu_va)
 	return *(volatile const uint64_t *)(uintptr_t)cpu_va;
 }
 
+uint32_t CTIL_N(host_d3dkmt_read_u32)(uint64_t cpu_va)
+{
+	if (!cpu_va)
+		return 0;
+	return *(volatile const uint32_t *)(uintptr_t)cpu_va;
+}
+
+void CTIL_N(host_d3dkmt_write_u32)(uint64_t cpu_va, uint32_t val)
+{
+	if (cpu_va)
+		*(volatile uint32_t *)(uintptr_t)cpu_va = val;
+}
+
 void CTIL_N(host_d3dkmt_read_mem)(uint32_t arg_off, uint64_t src_cpu_va, uint32_t bytes)
 {
 	unsigned char *dst = CTIL_N(d3dkmt_arg_at)(arg_off, bytes);
@@ -1523,6 +1536,16 @@ uint64_t CTIL_N(host_d3dkmt_read_u64)(uint64_t cpu_va)
 {
 	(void)cpu_va;
 	return 0;
+}
+uint32_t CTIL_N(host_d3dkmt_read_u32)(uint64_t cpu_va)
+{
+	(void)cpu_va;
+	return 0;
+}
+void CTIL_N(host_d3dkmt_write_u32)(uint64_t cpu_va, uint32_t val)
+{
+	(void)cpu_va;
+	(void)val;
 }
 void CTIL_N(host_d3dkmt_read_mem)(uint32_t arg_off, uint64_t src_cpu_va, uint32_t bytes)
 {

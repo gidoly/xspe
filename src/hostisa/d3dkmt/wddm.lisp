@@ -547,33 +547,42 @@
 (defhost host-d3dkmt-evict ((hdevice u32) (allocs-off u32) (count u32) (flags u32)) s32
   (declare (ignore hdevice allocs-off count flags))
   (if (not (eq *d3dkmt-ref-mode* :none)) 0 (sext 32 #xC00000BB)))
+(defun d3dkmt-ref-sysmem-entry (cpu-va bytes)
+  (find-if (lambda (s)
+             (and (>= cpu-va (second s))
+                  (<= (+ (- cpu-va (second s)) bytes) (length (third s)))))
+           *d3dkmt-ref-sysmems*))
+
 (defhost host-d3dkmt-read-u64 ((cpu-va u64)) u64
   (let ((fe (d3dkmt-ref-fence-entry cpu-va :by-va t)))
     (if fe
         (third fe)
-        (let ((me (find-if (lambda (s)
-                             (and (>= cpu-va (second s))
-                                  (<= (+ (- cpu-va (second s)) 8) (length (third s)))))
-                           *d3dkmt-ref-sysmems*)))
+        (let ((me (d3dkmt-ref-sysmem-entry cpu-va 8)))
           (if me
               (let ((off (- cpu-va (second me))) (vec (third me)) (v 0))
                 (dotimes (i 8 v) (setq v (logior v (ash (aref vec (+ off i)) (* 8 i))))))
               0)))))
+(defhost host-d3dkmt-read-u32 ((cpu-va u64)) u32
+  (let ((me (d3dkmt-ref-sysmem-entry cpu-va 4)))
+    (if me
+        (let ((off (- cpu-va (second me))) (vec (third me)) (v 0))
+          (dotimes (i 4 v) (setq v (logior v (ash (aref vec (+ off i)) (* 8 i))))))
+        0)))
+(defhost host-d3dkmt-write-u32 ((cpu-va u64) (val u32)) nil
+  (let ((me (d3dkmt-ref-sysmem-entry cpu-va 4)))
+    (when me
+      (let ((off (- cpu-va (second me))) (vec (third me)))
+        (dotimes (i 4) (setf (aref vec (+ off i)) (ldb (byte 8 (* 8 i)) val))))))
+  nil)
 (defhost host-d3dkmt-read-mem ((arg-off u32) (src-cpu-va u64) (bytes u32)) nil
-  (let ((me (find-if (lambda (s)
-                       (and (>= src-cpu-va (second s))
-                            (<= (+ (- src-cpu-va (second s)) bytes) (length (third s)))))
-                     *d3dkmt-ref-sysmems*)))
+  (let ((me (d3dkmt-ref-sysmem-entry src-cpu-va bytes)))
     (when me
       (let ((off (- src-cpu-va (second me))) (vec (third me)))
         (dotimes (i bytes)
           (setf (aref *d3dkmt-ref-arg* (+ arg-off i)) (aref vec (+ off i)))))))
   nil)
 (defhost host-d3dkmt-write-mem ((dst-cpu-va u64) (arg-off u32) (bytes u32)) nil
-  (let ((me (find-if (lambda (s)
-                       (and (>= dst-cpu-va (second s))
-                            (<= (+ (- dst-cpu-va (second s)) bytes) (length (third s)))))
-                     *d3dkmt-ref-sysmems*)))
+  (let ((me (d3dkmt-ref-sysmem-entry dst-cpu-va bytes)))
     (when me
       (let ((off (- dst-cpu-va (second me))) (vec (third me)))
         (dotimes (i bytes)

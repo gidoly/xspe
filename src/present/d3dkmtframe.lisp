@@ -3,24 +3,38 @@
 ;;;;
 ;;;; Opens the NVIDIA WDDM adapter directly through shared D3DKMT gdi32.dll thunks and NVIDIA escapes
 ;;;; (src/hostisa/d3dkmt/{wddm,nv}.lisp, tools/ctil/resolute/{d3dkmt,d3dkmt_nv}), queries chip/SM arch,
-;;;; driver identity, VRAM and telemetry ([NVDRIVER-WIN] wddm.rs), and shows pictures on the platform's
-;;;; screen (vdhosts.lisp).
+;;;; driver identity, VRAM and telemetry ([NVDRIVER-WIN] wddm.rs), runs an NVC9C0/SM89 compute execution
+;;;; queue for GPU clears and compute dispatches, and shows pictures on the platform's screen (vdhosts.lisp).
 
 (in-package :present)
 
-(defconstant +d3dkmt-pic-max+ 2073600 "1920 x 1080")
-(declaim (type u8 *d3dkmt-open* *d3dkmt-screen* *d3dkmt-gpu*)
+(defconstant +d3dkmt-pic-max+ 4194304 "2048 x 2048")
+(defconstant +d3dkmt-nvx-bytes+ #x10000 "64 KiB requested -> 128 KiB mapped GPU command, code, QMD and staging allocation")
+(defconstant +d3dkmt-nvx-fill-off+ #x0000 "pre-uploaded SM89 2D fill/masked-clear kernel (432B)")
+(defconstant +d3dkmt-nvx-kern-off+ #x0400 "caller SM89 kernel slot (3 KiB)")
+(defconstant +d3dkmt-nvx-cb0-off+ #x1000 "NVC9C0 constant buffer 0 slot (512B)")
+(defconstant +d3dkmt-nvx-qmd-off+ #x1800 "NVC9C0 QMD v3.00 slot (256B)")
+(defconstant +d3dkmt-nvx-pb-off+ #x2000 "pushbuffer staging slot (8 KiB)")
+(defconstant +d3dkmt-nvx-buf-off+ #x4000 "GPU staging buffer offset (112 KiB)")
+(defconstant +d3dkmt-nvx-buf-cap+ #x1C000 "GPU staging buffer capacity in bytes (112 KiB)")
+
+(declaim (type u8 *d3dkmt-open* *d3dkmt-screen* *d3dkmt-gpu* *d3dkmt-exec-open*)
          (type u32 *d3dkmt-pic-w* *d3dkmt-pic-h* *d3dkmt-shown-w* *d3dkmt-shown-h*
-               *d3dkmt-clears* *d3dkmt-skipped* *d3dkmt-uploads*)
+               *d3dkmt-clears* *d3dkmt-nv-gpu-clears* *d3dkmt-nv-fallback-clears*
+               *d3dkmt-nv-dispatches* *d3dkmt-skipped* *d3dkmt-uploads*)
          (type u64 *d3dkmt-frames*))
 (defparameter *d3dkmt-open* 0)
 (defparameter *d3dkmt-screen* 0)
 (defparameter *d3dkmt-gpu* 0)
+(defparameter *d3dkmt-exec-open* 0)
 (defparameter *d3dkmt-pic-w* 0)
 (defparameter *d3dkmt-pic-h* 0)
 (defparameter *d3dkmt-shown-w* 640)
 (defparameter *d3dkmt-shown-h* 480)
 (defparameter *d3dkmt-clears* 0)
+(defparameter *d3dkmt-nv-gpu-clears* 0)
+(defparameter *d3dkmt-nv-fallback-clears* 0)
+(defparameter *d3dkmt-nv-dispatches* 0)
 (defparameter *d3dkmt-skipped* 0)
 (defparameter *d3dkmt-uploads* 0)
 (defparameter *d3dkmt-frames* 0)
@@ -30,14 +44,221 @@
 (defmacro pr-skipped (p) (declare (ignore p)) '*d3dkmt-skipped*)
 (defmacro pr-uploads (p) (declare (ignore p)) '*d3dkmt-uploads*)
 
-(declaim (type (simple-array u32 (2073600)) *d3dkmt-pic*))
-(defvar *d3dkmt-pic* (make-array 2073600 :element-type 'u32 :initial-element 0))
+(declaim (type (simple-array u32 (4194304)) *d3dkmt-pic*))
+(defvar *d3dkmt-pic* (make-array 4194304 :element-type 'u32 :initial-element 0))
 (defvar *d3dkmt-nv-ctx* (make-d3dkmt-nv))
-(declaim (type d3dkmt-nv *d3dkmt-nv-ctx*))
+(defvar *d3dkmt-nv-exec* (make-d3dkmt-nv-exec))
+(declaim (type d3dkmt-nv *d3dkmt-nv-ctx*)
+         (type d3dkmt-nv-exec *d3dkmt-nv-exec*))
+
+(defun d3dkmt-bswap32 (v)
+  "Byte-swap a 32-bit integer between big-endian guest layout and little-endian GPU layout."
+  (declare (type u32 v))
+  (logior (ash (logand v #xFF) 24)
+          (ash (logand v #xFF00) 8)
+          (logand (ash v -8) #xFF00)
+          (logand (ash v -24) #xFF)))
+
+(declaim (notinline present-nv-pack-color present-nv-pack-mask))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun d3dkmt-color-texfmt-p (f)
+    "True when F in core:*texfmts* is a plain 1-word 32-bit colour format (no depth/stencil, no codec)."
+    (let* ((wo (and (null (tf-codec f)) (= (texfmt-block-bytes f) 4) (core::texfmt-word-offsets f)))
+           (fields (and (= (length wo) 1) (= (second (first wo)) 32) (third (first wo)))))
+      (and fields
+           (some (lambda (fl) (member (symbol-name (first fl)) '("R" "G" "B" "A") :test #'string=)) fields)
+           (notany (lambda (fl) (member (symbol-name (first fl)) '("D" "S") :test #'string=)) fields)
+           (texfmt-store-form f (lambda (k) (nth k '(r g b a))) (lambda (o b expr) (declare (ignore o b)) expr)
+                              :channels '(r g b a)))))
+
+  (defun d3dkmt-texfmt-big-endian-p (f)
+    "True when texel format F stores its 32-bit word in guest big-endian order."
+    (not (eq (getf (tf-props f) :endian (if (tf-host f) :little :big)) :little)))
+
+  (defun d3dkmt-texfmt-mask-arms (f ch mask4-sym)
+    "Build a 32-bit write-mask form for F from 4-bit RGBA MASK4-SYM (bits 0..3 = R,G,B,A)."
+    (let ((hi 32) (parts nil))
+      (dolist (fl (third (first (core::texfmt-word-offsets f))))
+        (setq hi (- hi (second fl)))
+        (let* ((fn (symbol-name (first fl)))
+               (fmask (ash (1- (ash 1 (second fl))) hi))
+               (bit-idx (position fn '("R" "G" "B" "A") :test #'string=)))
+          (declare (ignore ch))
+          (cond
+            (bit-idx (push `(if (logbitp ,bit-idx ,mask4-sym) ,fmask 0) parts))
+            (t (push `(if (= ,mask4-sym #xF) ,fmask 0) parts)))))
+      (let ((raw `(logior 0 ,@(nreverse parts))))
+        (if (d3dkmt-texfmt-big-endian-p f) `(d3dkmt-bswap32 ,raw) raw)))))
+
+(defmacro define-d3dkmt-clear-pack ()
+  "Derive PRESENT-NV-PACK-COLOR and PRESENT-NV-PACK-MASK from core:*texfmts* for 32-bit colour formats."
+  (let ((color-arms nil)
+        (mask-arms nil)
+        (seen nil))
+    (dolist (f *texfmts*)
+      (let ((store (d3dkmt-color-texfmt-p f)))
+        (when (and store (not (member (tf-code f) seen :test #'=)))
+          (push (tf-code f) seen)
+          (let ((code (tf-code f))
+                (be (d3dkmt-texfmt-big-endian-p f)))
+            (push `(,code ,(if be `(d3dkmt-bswap32 ,store) store)) color-arms)
+            (push `(,code ,(d3dkmt-texfmt-mask-arms f (tf-channels f) 'mask4)) mask-arms)))))
+    `(progn
+       (defun present-nv-pack-color (fmt r g b a)
+         "Pack single-float bit patterns R G B A into little-endian 32-bit pixel for FMT -> u32."
+         (declare (type u32 fmt r g b a))
+         (declare (ignorable r g b a))
+         (case fmt ,@(nreverse color-arms) (otherwise 0)))
+       (defun present-nv-pack-mask (fmt mask4)
+         "Pack 4-bit RGBA colour write mask into little-endian 32-bit pixel mask for FMT -> u32 (0 = unsupported)."
+         (declare (type u32 fmt mask4))
+         (declare (ignorable mask4))
+         (case fmt ,@(nreverse mask-arms) (otherwise 0))))))
+
+(define-d3dkmt-clear-pack)
+
+(defun present-nv-exec ()
+  "Return the presenter's NVIDIA WDDM compute execution context."
+  *d3dkmt-nv-exec*)
+
+(defun present-nv-gpu ()
+  "Return 1 when the NVIDIA WDDM adapter and NVC9C0/SM89 compute execution queue are open, else 0."
+  (if (and (= *d3dkmt-gpu* 1) (= *d3dkmt-exec-open* 1)) 1 0))
+
+(defun present-nv-kern-cpu ()
+  "CPU VA of the presenter's 3 KiB SM89 user kernel staging slot (0 if exec closed)."
+  (if (= *d3dkmt-exec-open* 1) (+ (d3dnvx-cmd-cpu-va *d3dkmt-nv-exec*) +d3dkmt-nvx-kern-off+) 0))
+
+(defun present-nv-cb0-cpu ()
+  "CPU VA of the presenter's 512B constant buffer 0 slot (0 if exec closed)."
+  (if (= *d3dkmt-exec-open* 1) (+ (d3dnvx-cmd-cpu-va *d3dkmt-nv-exec*) +d3dkmt-nvx-cb0-off+) 0))
+
+(defun present-nv-buf-cpu ()
+  "CPU VA of the presenter's ~4 MiB mapped GPU staging buffer (0 if exec closed)."
+  (if (= *d3dkmt-exec-open* 1) (+ (d3dnvx-cmd-cpu-va *d3dkmt-nv-exec*) +d3dkmt-nvx-buf-off+) 0))
+
+(defun present-nv-buf-gpu ()
+  "GPU VA of the presenter's ~4 MiB mapped GPU staging buffer (0 if exec closed)."
+  (if (= *d3dkmt-exec-open* 1) (+ (d3dnvx-cmd-gpu-va *d3dkmt-nv-exec*) +d3dkmt-nvx-buf-off+) 0))
+
+(defun d3dkmt-nv-launch-qmd (prog-gpu gx gy gz bx by bz cb0-bytes gpr-count shared-bytes)
+  "Configure NVC9C0 QMD v3.00 for PROG-GPU + c[0] at +cb0-off+, launch via HwQueue, and wait hw-fence -> 1 or 0."
+  (declare (type u64 prog-gpu) (type u32 gx gy gz bx by bz cb0-bytes gpr-count shared-bytes))
+  (when (= (present-nv-gpu) 0) (return-from d3dkmt-nv-launch-qmd 0))
+  (let* ((ex *d3dkmt-nv-exec*)
+         (g *d3dkmt-nv-ctx*)
+         (cmd-cpu (d3dnvx-cmd-cpu-va ex))
+         (cmd-gpu (d3dnvx-cmd-gpu-va ex))
+         (cb0-gpu (+ cmd-gpu +d3dkmt-nvx-cb0-off+))
+         (qmd-cpu (+ cmd-cpu +d3dkmt-nvx-qmd-off+))
+         (qmd-gpu (+ cmd-gpu +d3dkmt-nvx-qmd-off+))
+         (pb-cpu (+ cmd-cpu +d3dkmt-nvx-pb-off+))
+         (fid (+ (d3dnvx-progress-id ex) 1)))
+    (declare (type d3dkmt-nv-exec ex) (type d3dkmt-nv g)
+             (type u64 cmd-cpu cmd-gpu cb0-gpu qmd-cpu qmd-gpu pb-cpu fid))
+    (host-d3dkmt-arg-clear)
+    (d3dkmt-nv-qmd3-init 0 prog-gpu gx gy gz bx by bz gpr-count)
+    (when (> cb0-bytes 0)
+      (d3dkmt-nv-qmd3-set-cbuf 0 0 cb0-gpu cb0-bytes))
+    (when (> shared-bytes 0)
+      (d3dkmt-nv-qmd3-set-shared 0 shared-bytes 1))
+    (host-d3dkmt-write-mem qmd-cpu 0 256)
+    (host-d3dkmt-arg-clear)
+    (d3dkmt-nv-pb-emit-compute-init 0)
+    (d3dkmt-nv-pb-emit-qmd-launch 24 qmd-gpu)
+    (d3dkmt-nv-pb-emit-sem-release 48 (d3dnvx-hw-fence-gpu-va ex) (wrap 32 fid))
+    (host-d3dkmt-write-mem pb-cpu 0 68)
+    (let ((st (d3dkmt-nv-exec-submit-pb ex +d3dkmt-nvx-pb-off+ 68)))
+      (declare (type s32 st))
+      (when (/= st 0) (return-from d3dkmt-nv-launch-qmd 0)))
+    (when (= (d3dkmt-nv-exec-wait-hw-fence ex g fid 2000) 0)
+      (return-from d3dkmt-nv-launch-qmd 0))
+    (setq *d3dkmt-nv-dispatches* (wrap 32 (+ *d3dkmt-nv-dispatches* 1)))
+    1))
+
+(defun present-nv-compute (gx gy gz bx by bz cb0-bytes &optional (gpr-count 32) (shared-bytes 0))
+  "Execute caller-uploaded SM89 kernel at +kern-off+ with c[0] at +cb0-off+ on RTX 4090 -> 1 or 0."
+  (declare (type u32 gx gy gz bx by bz cb0-bytes gpr-count shared-bytes))
+  (when (= (present-nv-gpu) 0) (return-from present-nv-compute 0))
+  (d3dkmt-nv-launch-qmd (+ (d3dnvx-cmd-gpu-va *d3dkmt-nv-exec*) +d3dkmt-nvx-kern-off+)
+                        gx gy gz bx by bz cb0-bytes gpr-count shared-bytes))
+
+(defun present-nv-fill-gpu (dst-gpu width height pitch-dwords val write-mask)
+  "Launch the pre-uploaded SM89 2D fill/masked-clear kernel on GPU buffer DST-GPU -> 1 or 0."
+  (declare (type u64 dst-gpu) (type u32 width height pitch-dwords val write-mask))
+  (when (or (= (present-nv-gpu) 0) (= dst-gpu 0) (= width 0) (= height 0) (< pitch-dwords width))
+    (return-from present-nv-fill-gpu 0))
+  (let* ((ex *d3dkmt-nv-exec*)
+         (cb0-cpu (+ (d3dnvx-cmd-cpu-va ex) +d3dkmt-nvx-cb0-off+))
+         (fill-gpu (+ (d3dnvx-cmd-gpu-va ex) +d3dkmt-nvx-fill-off+))
+         (bx 256)
+         (gx (wrap 32 (ash (+ (wrap 64 width) 255) -8))))
+    (declare (type d3dkmt-nv-exec ex) (type u64 cb0-cpu fill-gpu) (type u32 bx gx))
+    (host-d3dkmt-arg-clear)
+    (host-d3dkmt-arg-set64 0 dst-gpu)
+    (host-d3dkmt-arg-set32 8 width)
+    (host-d3dkmt-arg-set32 12 pitch-dwords)
+    (host-d3dkmt-arg-set32 16 bx)
+    (host-d3dkmt-arg-set32 20 val)
+    (host-d3dkmt-arg-set32 24 write-mask)
+    (host-d3dkmt-write-mem cb0-cpu 0 256)
+    (d3dkmt-nv-launch-qmd fill-gpu gx height 1 bx 1 1 256 24 0)))
+
+(defun present-nv-fill-guest (addr width height pitch-bytes val write-mask)
+  "Execute 2D 32-bit fill/masked-clear on RTX 4090 through staging buffer and write back to guest RAM -> 1 or 0."
+  (declare (type u32 addr width height pitch-bytes val write-mask))
+  (let ((row-bytes (wrap 64 (* (wrap 64 width) 4))))
+    (declare (type u64 row-bytes))
+    (when (or (= (present-nv-gpu) 0) (= addr 0) (= width 0) (= height 0)
+              (/= (logand pitch-bytes 3) 0) (< (wrap 64 pitch-bytes) row-bytes)
+              (> row-bytes +d3dkmt-nvx-buf-cap+))
+      (return-from present-nv-fill-guest 0))
+    (let* ((stage-cpu (present-nv-buf-cpu))
+           (stage-gpu (present-nv-buf-gpu))
+           (chunk-max (wrap 32 (floor +d3dkmt-nvx-buf-cap+ row-bytes)))
+           (y 0))
+      (declare (type u64 stage-cpu stage-gpu) (type u32 chunk-max y))
+      (loop while (< y height) do
+        (let* ((rem (- height y))
+               (rows (if (< rem chunk-max) rem chunk-max))
+               (rmw (/= write-mask #xFFFFFFFF)))
+          (declare (type u32 rem rows))
+          (when rmw
+            (let ((r 0))
+              (declare (type u32 r))
+              (loop while (< r rows) do
+                (let ((gea-row (wrap 32 (+ (wrap 64 addr) (* (wrap 64 (+ y r)) (wrap 64 pitch-bytes)))))
+                      (stg-row (+ stage-cpu (* (wrap 64 r) row-bytes)))
+                      (c 0))
+                  (declare (type u32 gea-row c) (type u64 stg-row))
+                  (loop while (< c width) do
+                    (host-d3dkmt-write-u32 (+ stg-row (* (wrap 64 c) 4))
+                                           (mem-read 32 (wrap 32 (+ gea-row (* c 4))) :le))
+                    (incf c)))
+                (incf r))))
+          (when (= (present-nv-fill-gpu stage-gpu width rows width val write-mask) 0)
+            (return-from present-nv-fill-guest 0))
+          (let ((r 0))
+            (declare (type u32 r))
+            (loop while (< r rows) do
+              (let ((gea-row (wrap 32 (+ (wrap 64 addr) (* (wrap 64 (+ y r)) (wrap 64 pitch-bytes)))))
+                    (stg-row (+ stage-cpu (* (wrap 64 r) row-bytes)))
+                    (c 0))
+                (declare (type u32 gea-row c) (type u64 stg-row))
+                (loop while (< c width) do
+                  (mem-write 32 (wrap 32 (+ gea-row (* c 4)))
+                             (host-d3dkmt-read-u32 (+ stg-row (* (wrap 64 c) 4))) :le)
+                  (incf c)))
+              (incf r)))
+          (incf y rows)))
+      1)))
 
 (defun d3dkmt-nv-gpu-open ()
-  "Open the NVIDIA WDDM adapter via D3DKMT and query identity, SM arch, VRAM and telemetry -> 1, or 0."
-  (let ((g *d3dkmt-nv-ctx*))
+  "Open the NVIDIA WDDM adapter via D3DKMT, query identity/VRAM/telemetry, and initialize NVC9C0 exec -> 1, or 0."
+  (let ((g *d3dkmt-nv-ctx*)
+        (ex *d3dkmt-nv-exec*))
+    (setq *d3dkmt-exec-open* 0)
     (when (= (d3dkmt-nv-open g) 0)
       (host-write-string "present: d3dkmt_nv: no NVIDIA WDDM adapter opened (status ")
       (host-write-hex (wrap 32 (host-d3dkmt-last-status)) 8)
@@ -48,6 +269,18 @@
     (d3dkmt-nv-query-adapter-info-kmd g)
     (d3dkmt-nv-query-vram g)
     (d3dkmt-nv-query-telemetry g)
+    (if (= (d3dkmt-nv-exec-open ex g +d3dkmt-nvx-bytes+) 1)
+        (progn
+          (host-d3dkmt-arg-clear)
+          (let ((kbytes (d3dkmt-nv-sm89-build-fill-kernel 0)))
+            (declare (type u32 kbytes))
+            (host-d3dkmt-write-mem (+ (d3dnvx-cmd-cpu-va ex) +d3dkmt-nvx-fill-off+) 0 kbytes))
+          (setq *d3dkmt-exec-open* 1))
+        (progn
+          (host-write-string "present: d3dkmt_nv: exec-open failed (status ")
+          (host-write-hex (wrap 32 (host-d3dkmt-last-status)) 8)
+          (host-write-string ")")
+          (host-newline)))
     (host-write-string "present: d3dkmt_nv: device ")
     (host-write-hex (d3dnv-vendor g) 4)
     (host-write-string ":")
@@ -58,7 +291,8 @@
     (host-write-udec (d3dnv-drv-ver g))
     (host-write-string " vram ")
     (host-write-udec (floor (d3dnv-total-vram-kb g) 1024))
-    (host-write-string " MiB")
+    (host-write-string " MiB compute ")
+    (host-write-string (if (= *d3dkmt-exec-open* 1) "ready" "off"))
     (host-newline)
     1))
 
@@ -71,15 +305,61 @@
     (declare (type s32 r))
     (unless (= r 0)
       (return-from present-open r)))
-  (setq *d3dkmt-open* 1 *d3dkmt-screen* 1 *d3dkmt-frames* 0 *d3dkmt-clears* 0 *d3dkmt-skipped* 0)
+  (setq *d3dkmt-open* 1 *d3dkmt-screen* 1 *d3dkmt-frames* 0
+        *d3dkmt-clears* 0 *d3dkmt-nv-gpu-clears* 0 *d3dkmt-nv-fallback-clears* 0
+        *d3dkmt-nv-dispatches* 0 *d3dkmt-skipped* 0 *d3dkmt-uploads* 0)
   (setf (pr-open *present*) 1 (pr-frames *present*) 0)
   (setq *d3dkmt-gpu* (d3dkmt-nv-gpu-open))
   0)
 
+;; UNVERIFIED: PRESENT-NV-PACK-COLOR / PRESENT-NV-PACK-MASK only tested on RTX 4090 for RGBA8888;
+;; other core:*texfmts* 32-bit layouts and big-endian swaps are unverified on silicon.
 (defun present-clear (p gfx)
-  "Record a clear (D3DKMT channel pushbuffer clears are not wired in this backend step yet)."
-  (declare (ignore p gfx))
+  "Execute a linear 32-bit colour clear from GFX on the RTX 4090 when supported, else count fallback."
+  (declare (type present p) (type gfx gfx) (ignore p))
   (setq *d3dkmt-clears* (wrap 32 (+ *d3dkmt-clears* 1)))
+  (let* ((aspects (gfx-ref gfx clear aspects))
+         (att (gfx-ref gfx clear attachment))
+         (wmask4 (gfx-ref gfx clear write-mask))
+         (pass-w (gfx-ref gfx pass width))
+         (pass-h (gfx-ref gfx pass height))
+         (cx (gfx-ref gfx clear x))
+         (cy (gfx-ref gfx clear y))
+         (cw (gfx-ref gfx clear width))
+         (ch (gfx-ref gfx clear height)))
+    (declare (type u32 aspects att wmask4 pass-w pass-h cw ch) (type s32 cx cy))
+    (when (or (= (present-nv-gpu) 0) (= (logand aspects 1) 0) (= wmask4 0) (>= att 8))
+      (setq *d3dkmt-nv-fallback-clears* (wrap 32 (+ *d3dkmt-nv-fallback-clears* 1)))
+      (return-from present-clear nil))
+    (let* ((addr (gfx-ref gfx attachment att address))
+           (pitch (gfx-ref gfx attachment att pitch))
+           (layout (gfx-ref gfx attachment att layout))
+           (fmt (gfx-ref gfx color-target att format))
+           (wmask32 (present-nv-pack-mask fmt wmask4)))
+      (declare (type u64 addr) (type u32 pitch layout fmt wmask32))
+      (when (or (= addr 0) (> addr #xFFFFFFFF) (= pitch 0) (/= layout 0) (= wmask32 0))
+        (setq *d3dkmt-nv-fallback-clears* (wrap 32 (+ *d3dkmt-nv-fallback-clears* 1)))
+        (return-from present-clear nil))
+      (let* ((x0 (if (< cx 0) 0 (wrap 32 cx)))
+             (y0 (if (< cy 0) 0 (wrap 32 cy)))
+             (x1 (if (> pass-w 0) (min pass-w (wrap 32 (+ (wrap 64 x0) (wrap 64 cw)))) (wrap 32 (+ (wrap 64 x0) (wrap 64 cw)))))
+             (y1 (if (> pass-h 0) (min pass-h (wrap 32 (+ (wrap 64 y0) (wrap 64 ch)))) (wrap 32 (+ (wrap 64 y0) (wrap 64 ch)))))
+             (rw (if (> x1 x0) (- x1 x0) 0))
+             (rh (if (> y1 y0) (- y1 y0) 0)))
+        (declare (type u32 x0 y0 x1 y1 rw rh))
+        (when (or (= rw 0) (= rh 0))
+          (setq *d3dkmt-nv-fallback-clears* (wrap 32 (+ *d3dkmt-nv-fallback-clears* 1)))
+          (return-from present-clear nil))
+        (let* ((ea (wrap 32 (+ addr (* (wrap 64 y0) (wrap 64 pitch)) (* (wrap 64 x0) 4))))
+               (val (present-nv-pack-color fmt
+                                           (f32-bits (gfx-ref gfx clear r))
+                                           (f32-bits (gfx-ref gfx clear g))
+                                           (f32-bits (gfx-ref gfx clear b))
+                                           (f32-bits (gfx-ref gfx clear a)))))
+          (declare (type u32 ea val))
+          (if (= (present-nv-fill-guest ea rw rh pitch val wmask32) 1)
+              (setq *d3dkmt-nv-gpu-clears* (wrap 32 (+ *d3dkmt-nv-gpu-clears* 1)))
+              (setq *d3dkmt-nv-fallback-clears* (wrap 32 (+ *d3dkmt-nv-fallback-clears* 1))))))))
   nil)
 
 (defun present-skip (p reason)
@@ -88,15 +368,37 @@
   (setq *d3dkmt-skipped* (wrap 32 (+ *d3dkmt-skipped* 1)))
   nil)
 
-(declaim (notinline present-pair-summary))
-(defun present-pair-summary ()
-  "Print counts when closing."
+(defun present-frame (p)
+  (declare (ignore p))
+  nil)
+
+(defun present-frame-end (p)
+  (declare (ignore p))
+  nil)
+
+(defun present-flush (p)
+  (declare (ignore p))
+  nil)
+
+(declaim (notinline present-pair-summary present-nv-status))
+(defun present-nv-status ()
+  "Print detailed D3DKMT NVIDIA compute and clear counters."
   (host-write-string "present: d3dkmt_nv: gpu ")
   (host-write-string (if (= *d3dkmt-gpu* 1) "on" "off"))
+  (host-write-string ", compute ")
+  (host-write-string (if (= *d3dkmt-exec-open* 1) "on" "off"))
   (host-write-string ", clears ") (host-write-udec *d3dkmt-clears*)
+  (host-write-string " (gpu ") (host-write-udec *d3dkmt-nv-gpu-clears*)
+  (host-write-string ", fallback ") (host-write-udec *d3dkmt-nv-fallback-clears*)
+  (host-write-string "), dispatches ") (host-write-udec *d3dkmt-nv-dispatches*)
   (host-write-string ", draws skipped ") (host-write-udec *d3dkmt-skipped*)
   (host-write-string ", frames ") (host-write-udec *d3dkmt-frames*)
   (host-newline)
+  nil)
+
+(defun present-pair-summary ()
+  "Print counts when closing."
+  (present-nv-status)
   nil)
 
 (defun present-video-mode (width height aspect-w aspect-h)
@@ -108,7 +410,7 @@
 
 (defun present-picture (width height)
   (declare (type u32 width height))
-  (if (or (= *d3dkmt-open* 0) (= width 0) (= height 0) (> width 1920) (> (* width height) +d3dkmt-pic-max+))
+  (if (or (= *d3dkmt-open* 0) (= width 0) (= height 0) (> width 2048) (> (* width height) +d3dkmt-pic-max+))
       0
       (progn (setq *d3dkmt-pic-w* width *d3dkmt-pic-h* height) 1)))
 
@@ -155,6 +457,9 @@
 (defun present-close ()
   (when (= *d3dkmt-open* 1)
     (present-pair-summary)
+    (when (= *d3dkmt-exec-open* 1)
+      (d3dkmt-nv-exec-close *d3dkmt-nv-exec* *d3dkmt-nv-ctx*)
+      (setq *d3dkmt-exec-open* 0))
     (d3dkmt-nv-close *d3dkmt-nv-ctx*)
     (when (= *d3dkmt-screen* 1) (host-scr-close))
     (setq *d3dkmt-open* 0 *d3dkmt-screen* 0 *d3dkmt-gpu* 0)

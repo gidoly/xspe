@@ -17,7 +17,9 @@
             sm89-scalar-tiles sm89-tile-of
             sm89-insn-tiles sm89-insn-tile-of sm89-insn-host
             sm89-strip-undef sm89-core-alternatives
-            sm89-prove-scalar-plan sm89-match-scalar)))
+            sm89-prove-scalar-plan sm89-match-scalar
+            *sm89-float-neutral-fields* sm89-float-tiles sm89-float-host
+            sm89-float-normalize sm89-match-float)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
@@ -34,6 +36,13 @@
       (isa.sm89::c-uniform . 0) (isa.sm89::sr . 255) (isa.sm89::wide . 0))
     "Neutral SM89 field defaults that disable side predicate writes, carry-ins, negations, and raises.")
 
+  (defparameter *sm89-float-neutral-fields*
+    '((isa.sm89::ftz . 0) (isa.sm89::sat . 0) (isa.sm89::fmz . 0) (isa.sm89::scale . 0)
+      (isa.sm89::a-abs . 0) (isa.sm89::b-abs . 0) (isa.sm89::c-abs . 0)
+      (isa.sm89::nan . 0) (isa.sm89::xorsign . 0) (isa.sm89::b90 . 0) (isa.sm89::f87w3 . 7)
+      (isa.sm89::hsel . 0) (isa.sm89::ntz . 0) (isa.sm89::rnd . 0) (isa.sm89::width . 0))
+    "Neutral FP32 SM89 field defaults applied only to float tiles during emission.")
+
   (defun sm89-gpr-width ()
     "GPR bit width of SM89, derived from DEFREGS (:gpr)."
     (or (host-gpr-width 'isa.sm89::sm89) 32))
@@ -47,7 +56,7 @@
     "Value view of an SM89 operand of KIND: GPRs at DEFREGS width, 1-bit predicates, or field bits."
     (let ((w (sm89-gpr-width)))
       (case kind
-        ((:u32 :i32 :i64) `(wrap ,w ,expr))
+        ((:u32 :f32 :i32 :i64) `(wrap ,w ,expr))
         (:bool `(wrap 1 ,expr))
         (t (if (and (consp kind) (eq (car kind) :field))
                `(wrap ,(second kind) ,expr)
@@ -540,7 +549,7 @@
            (push `(logior (logand ,a (wrap 32 (lognot ,m))) ,v) extra))))
       (append extra base)))
 
-  (defun sm89-kind-width (k) (ecase k (:u32 (sm89-gpr-width)) (:bool 1)))
+  (defun sm89-kind-width (k) (ecase k (:u32 (sm89-gpr-width)) (:f32 (sm89-gpr-width)) (:bool 1)))
 
   (defun sm89-prove-scalar-plan (def-body plan host rkind fields &optional assume)
     "Verify all tile undefinedness guards in PLAN and prove (wrap W DEF-BODY) = PLAN via PROVE-SAME."
@@ -731,3 +740,195 @@
           (when splan
             (return-from sm89-match-scalar (values scost splan :proved)))))
       (values nil nil :unmatched))))
+
+  ;; ---- SM89 FP32 float tiles (:sm89-float host, derived from DEFSM89 FPU semantics) ----
+
+  (defparameter *sm89-float-rules*
+    `((sm89-fapprox (k n x) (fapprox :f32 k n x) x)
+      (sm89-fsub (a b) (fsub :f32 :rne a b) (fadd :f32 :rne a (logxor b #x80000000)))
+      (sm89-fmin (a b) (cond ((fnan-p :f32 a) b) ((fnan-p :f32 b) a) ((= (flt :f32 b a) 1) b) (t a))
+                 (fminnum :f32 a b))
+      (sm89-fmax (a b) (cond ((fnan-p :f32 a) b) ((fnan-p :f32 b) a) ((= (flt :f32 a b) 1) b) (t a))
+                 (fmaxnum :f32 a b))
+      (sm89-fmin-nan-c (a b) (if (or (fnan-p :f32 a) (fnan-p :f32 b)) (fdefault-nan :f32)
+                                 (if (= (flt :f32 b a) 1) b a))
+                       (fminnum-nan :f32 a b))
+      (sm89-fmax-nan-c (a b) (if (or (fnan-p :f32 a) (fnan-p :f32 b)) (fdefault-nan :f32)
+                                 (if (= (flt :f32 a b) 1) b a))
+                       (fmaxnum-nan :f32 a b))
+      (sm89-fmin-nan-s (a b) (if (if (fnan-p :f32 a) (fnan-p :f32 a) (fnan-p :f32 b)) (fdefault-nan :f32)
+                                 (fminnum :f32 a b))
+                       (fminnum-nan :f32 a b))
+      (sm89-fmax-nan-s (a b) (if (if (fnan-p :f32 a) (fnan-p :f32 a) (fnan-p :f32 b)) (fdefault-nan :f32)
+                                 (fmaxnum :f32 a b))
+                       (fmaxnum-nan :f32 a b))
+      (sm89-f2u-lo (a) (fcvt-to-int :f32 :rtz a -1 4294967296) (fcvt-to-int :f32 :rtz a 0 4294967295))
+      (sm89-f2s-lo (a) (fcvt-to-int :f32 :rtz a -2147483649 2147483648)
+                   (fcvt-to-int :f32 :rtz a -2147483648 2147483647))
+      (sm89-f2i-nan (a r) (if (fnan-p :f32 a) 0 r) r)
+      (sm89-pred-id (x) (if (= x 1) 1 0) x)
+      (sm89-pred-not (x) (if (= x 0) 1 0) (- 1 x))
+      (sm89-pred-or (x y) (if (or (= x 1) (= y 1)) 1 0) (logior y x))
+      (sm89-pred-or-c (x y) (if (if (= x 1) (= x 1) (= y 1)) 1 0) (logior y x))
+      (sm89-pred-nor (x y) (if (and (= x 0) (= y 0)) 1 0) (- 1 (logior y x)))
+      (sm89-pred-nor-c (x y) (if (if (= x 0) (= y 0) nil) 1 0) (- 1 (logior y x)))
+      (sm89-fsel-pred (p a b) (if (= (if (= p 7) 1 (:flag isa.sm89::pr isa.sm89::p p)) 1) a b)
+                      (if (= p 1) a b)))
+    "Symmetric core-vocabulary normalizations bridging CUDA/PTX float forms and SM89 FPU tiles.")
+
+  (defun sm89-float-normalize (expr)
+    "Strip nested undefined-behavior guards, evaluate float literals, and normalize FP32 forms."
+    (labels ((undef-p (y) (and (consp y) (member (car y) '(undefined undefined-behavior))))
+             (strip-u (x)
+               (cond ((and (consp x) (eq (car x) 'if) (= (length x) 4) (undef-p (third x)))
+                      (strip-u (fourth x)))
+                     ((and (consp x) (eq (car x) 'if) (= (length x) 4) (undef-p (fourth x)))
+                      (strip-u (third x)))
+                     (t x)))
+             (rew (x)
+               (let ((x (if (and (consp x) (not (eq (car x) 'quote))) (mapcar #'rew x) x)))
+                 (dolist (r *sm89-float-rules* x)
+                   (destructuring-bind (name vars pat rep) r
+                     (declare (ignore name))
+                     (let ((b (unify pat x vars nil)))
+                       (unless (eq b :fail)
+                         (return (rew (sublis b rep))))))))))
+      (canon (rew (float-literals (canon (strip-u expr)))))))
+
+  (defun sm89-float-leaf-p (expr kind leaves)
+    "True when EXPR is a valid SM89 FP32/GPR/predicate leaf of KIND."
+    (let ((w (sm89-gpr-width)))
+      (or (and (member kind '(:u32 :f32))
+               (or (member expr leaves)
+                   (and (integerp expr) (<= (- (ash 1 (1- w))) expr) (< expr (ash 1 w)))))
+          (and (eq kind :bool)
+               (or (member expr leaves) (eql expr 0) (eql expr 1))))))
+
+  (defun sm89-derive-float-tile (insn-name assume param-specs rkind &optional pred-p)
+    "Derive one SM89 FP32 tile specification directly from DEFSM89 semantics."
+    (let* ((fields (mapcar #'car param-specs))
+           (okinds (mapcar #'cdr param-specs))
+           (params (loop for f in fields collect (intern (symbol-name f) :isel)))
+           (pmap (loop for f in fields for p in params for k in okinds
+                       collect (cons (if (eq k :bool) '(:flag isa.sm89::pr isa.sm89::p 1) (list :reg f)) p)))
+           (asm (sm89-neutral-assumptions fields assume pred-p))
+           (raw (sm89-derive-body insn-name asm pmap :pred pred-p))
+           (body (sm89-float-normalize raw))
+           (op (cons insn-name
+                     (mapcar (lambda (p) (cons (intern (symbol-name (car p)) :keyword) (cdr p)))
+                             assume))))
+      (list :op op :rkind rkind :params params :okinds okinds :body body
+            :raw raw :insn insn-name :dest (if pred-p 'isa.sm89::pred-d 'isa.sm89::rd)
+            :fields fields :fixed assume :assume assume)))
+
+  (defvar *sm89-float-tiles* nil)
+
+  (defun sm89-derive-float-tiles ()
+    "Derive SM89 FP32 scalar tiles from FADD, FMUL, FFMA, FMNMX, FSEL, MUFU, FRND, FSETP, F2I, I2F."
+    (let ((out nil))
+      (dolist (spec
+               `((isa.sm89::fadd-rr ((isa.sm89::scale . 0) (isa.sm89::ftz . 0) (isa.sm89::rnd . 0) (isa.sm89::sat . 0)
+                                     (isa.sm89::c-neg . 0) (isa.sm89::c-abs . 0) (isa.sm89::a-abs . 0) (isa.sm89::a-neg . 0)
+                                     (isa.sm89::rc . 255) (isa.sm89::b-neg . 0) (isa.sm89::b-abs . 0))
+                                    ((isa.sm89::ra . :f32) (isa.sm89::rb . :f32)) :f32 nil)
+                 (isa.sm89::fadd-rr ((isa.sm89::scale . 0) (isa.sm89::ftz . 0) (isa.sm89::rnd . 0) (isa.sm89::sat . 0)
+                                     (isa.sm89::c-neg . 0) (isa.sm89::c-abs . 0) (isa.sm89::a-abs . 0) (isa.sm89::a-neg . 0)
+                                     (isa.sm89::rc . 255) (isa.sm89::b-neg . 1) (isa.sm89::b-abs . 0))
+                                    ((isa.sm89::ra . :f32) (isa.sm89::rb . :f32)) :f32 nil)
+                 (isa.sm89::fmul-rr ((isa.sm89::scale . 4) (isa.sm89::ftz . 0) (isa.sm89::rnd . 0) (isa.sm89::sat . 0)
+                                     (isa.sm89::fmz . 0) (isa.sm89::a-abs . 0) (isa.sm89::a-neg . 0) (isa.sm89::b-neg . 0) (isa.sm89::b-abs . 0))
+                                    ((isa.sm89::ra . :f32) (isa.sm89::rb . :f32)) :f32 nil)
+                 (isa.sm89::ffma-rr ((isa.sm89::ftz . 0) (isa.sm89::rnd . 0) (isa.sm89::sat . 0) (isa.sm89::fmz . 0)
+                                     (isa.sm89::c-neg . 0) (isa.sm89::c-abs . 0) (isa.sm89::a-abs . 0) (isa.sm89::a-neg . 0)
+                                     (isa.sm89::b-neg . 0) (isa.sm89::b-abs . 0))
+                                    ((isa.sm89::ra . :f32) (isa.sm89::rb . :f32) (isa.sm89::rc . :f32)) :f32 nil)
+                 (isa.sm89::fmnmx-rr ((isa.sm89::pred-s . 7) (isa.sm89::pred-s-not . 1) (isa.sm89::xorsign . 0)
+                                      (isa.sm89::nan . 0) (isa.sm89::ftz . 0) (isa.sm89::a-abs . 0) (isa.sm89::a-neg . 0)
+                                      (isa.sm89::b-neg . 0) (isa.sm89::b-abs . 0))
+                                     ((isa.sm89::ra . :f32) (isa.sm89::rb . :f32)) :f32 nil)
+                 (isa.sm89::fmnmx-rr ((isa.sm89::pred-s . 7) (isa.sm89::pred-s-not . 0) (isa.sm89::xorsign . 0)
+                                      (isa.sm89::nan . 0) (isa.sm89::ftz . 0) (isa.sm89::a-abs . 0) (isa.sm89::a-neg . 0)
+                                      (isa.sm89::b-neg . 0) (isa.sm89::b-abs . 0))
+                                     ((isa.sm89::ra . :f32) (isa.sm89::rb . :f32)) :f32 nil)
+                 (isa.sm89::fmnmx-rr ((isa.sm89::pred-s . 7) (isa.sm89::pred-s-not . 1) (isa.sm89::xorsign . 0)
+                                      (isa.sm89::nan . 1) (isa.sm89::ftz . 0) (isa.sm89::a-abs . 0) (isa.sm89::a-neg . 0)
+                                      (isa.sm89::b-neg . 0) (isa.sm89::b-abs . 0))
+                                     ((isa.sm89::ra . :f32) (isa.sm89::rb . :f32)) :f32 nil)
+                 (isa.sm89::fmnmx-rr ((isa.sm89::pred-s . 7) (isa.sm89::pred-s-not . 0) (isa.sm89::xorsign . 0)
+                                      (isa.sm89::nan . 1) (isa.sm89::ftz . 0) (isa.sm89::a-abs . 0) (isa.sm89::a-neg . 0)
+                                      (isa.sm89::b-neg . 0) (isa.sm89::b-abs . 0))
+                                     ((isa.sm89::ra . :f32) (isa.sm89::rb . :f32)) :f32 nil)
+                 (isa.sm89::fsel-rr ((isa.sm89::b90 . 0) (isa.sm89::f87w3 . 7) (isa.sm89::a-abs . 0)
+                                     (isa.sm89::a-neg . 1) (isa.sm89::b-neg . 0) (isa.sm89::b-abs . 0) (isa.sm89::rb . 255))
+                                    ((isa.sm89::ra . :f32)) :f32 nil)
+                 (isa.sm89::fsel-rr ((isa.sm89::b90 . 0) (isa.sm89::f87w3 . 7) (isa.sm89::a-abs . 1)
+                                     (isa.sm89::a-neg . 0) (isa.sm89::b-neg . 0) (isa.sm89::b-abs . 0) (isa.sm89::rb . 255))
+                                    ((isa.sm89::ra . :f32)) :f32 nil)
+                 (isa.sm89::fsel-rr ((isa.sm89::b90 . 0) (isa.sm89::f87w3 . 1) (isa.sm89::a-abs . 0) (isa.sm89::a-neg . 0)
+                                     (isa.sm89::b-neg . 0) (isa.sm89::b-abs . 0))
+                                    ((isa.sm89::ra . :f32) (isa.sm89::rb . :f32) (isa.sm89::f87w3 . :bool)) :f32 nil)
+                 (isa.sm89::f2i-rr ((isa.sm89::srcfmt . 2) (isa.sm89::ftz . 0) (isa.sm89::rnd . 3) (isa.sm89::ntz . 1)
+                                    (isa.sm89::dstfmt-hi . 2) (isa.sm89::dstfmt-lo . 0)
+                                    (isa.sm89::b-neg . 0) (isa.sm89::b-abs . 0) (isa.sm89::hsel . 0))
+                                   ((isa.sm89::rb . :f32)) :u32 nil)
+                 (isa.sm89::f2i-rr ((isa.sm89::srcfmt . 2) (isa.sm89::ftz . 0) (isa.sm89::rnd . 3) (isa.sm89::ntz . 1)
+                                    (isa.sm89::dstfmt-hi . 2) (isa.sm89::dstfmt-lo . 1)
+                                    (isa.sm89::b-neg . 0) (isa.sm89::b-abs . 0) (isa.sm89::hsel . 0))
+                                   ((isa.sm89::rb . :f32)) :u32 nil)
+                 (isa.sm89::i2f-rr ((isa.sm89::srcfmt-hi . 2) (isa.sm89::srcfmt-lo . 0) (isa.sm89::rnd . 0)
+                                    (isa.sm89::dstfmt . 2) (isa.sm89::hsel . 0))
+                                   ((isa.sm89::rb . :u32)) :f32 nil)
+                 (isa.sm89::i2f-rr ((isa.sm89::srcfmt-hi . 2) (isa.sm89::srcfmt-lo . 1) (isa.sm89::rnd . 0)
+                                    (isa.sm89::dstfmt . 2) (isa.sm89::hsel . 0))
+                                   ((isa.sm89::rb . :u32)) :f32 nil)))
+        (push (apply #'sm89-derive-float-tile spec) out))
+      (dolist (mufuop '(0 1 2 3 4 5 8))
+        (push (sm89-derive-float-tile
+               'isa.sm89::mufu-rr
+               `((isa.sm89::mufuop . ,mufuop) (isa.sm89::width . 0) (isa.sm89::b-neg . 0)
+                 (isa.sm89::b-abs . 0) (isa.sm89::hsel . 0))
+               '((isa.sm89::rb . :f32)) :f32 nil)
+              out))
+      (dolist (rnd '(0 1 2 3))
+        (push (sm89-derive-float-tile
+               'isa.sm89::frnd-rr
+               `((isa.sm89::fmt-hi . 2) (isa.sm89::fmt-lo . 2) (isa.sm89::ftz . 0)
+                 (isa.sm89::rnd . ,rnd) (isa.sm89::b-neg . 0) (isa.sm89::b-abs . 0) (isa.sm89::hsel . 0))
+               '((isa.sm89::rb . :f32)) :f32 nil)
+              out))
+      (dolist (cmp '(1 2 3 4 5 6 7 8 9 10 11 12 13 14))
+        (push (sm89-derive-float-tile
+               'isa.sm89::fsetp-rr
+               `((isa.sm89::pred-s . 7) (isa.sm89::pred-s-not . 0) (isa.sm89::pred-dn . 7)
+                 (isa.sm89::ftz . 0) (isa.sm89::cmp . ,cmp) (isa.sm89::bop . 0)
+                 (isa.sm89::a-abs . 0) (isa.sm89::a-neg . 0) (isa.sm89::b-neg . 0) (isa.sm89::b-abs . 0))
+               '((isa.sm89::ra . :f32) (isa.sm89::rb . :f32)) :bool t)
+              out))
+      (nreverse out)))
+
+  (defun sm89-float-tiles ()
+    "Build and cache the SM89 FP32 float/predicate tiles derived from DEFSM89."
+    (or *sm89-float-tiles* (setq *sm89-float-tiles* (sm89-derive-float-tiles))))
+
+  (define-isel-host :sm89-float
+    :tiles sm89-float-tiles
+    :leaf-p sm89-float-leaf-p
+    :cost sm89-scalar-tile-cost
+    :operand sm89-operand-value)
+
+  (defun sm89-float-host ()
+    (list :tiles #'sm89-float-tiles
+          :leaf-p #'sm89-float-leaf-p
+          :cost #'sm89-scalar-tile-cost
+          :operand #'sm89-operand-value))
+
+  (defun sm89-match-float (def-body rkind params)
+    "Match normalized FP32 core body DEF-BODY onto :sm89-float via BURS COVER -> (values cost plan status)."
+    (let ((host (sm89-float-host)))
+      (with-isel-host (host)
+        (let ((*alternatives* #'sm89-core-alternatives))
+          (multiple-value-bind (cost plan)
+              (cover (explicit-conditions def-body) rkind params (make-hash-table :test 'equal))
+            (if plan
+                (values cost plan :matched)
+                (values nil nil :unmatched)))))))

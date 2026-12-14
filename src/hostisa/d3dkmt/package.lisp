@@ -48,7 +48,8 @@
     #:host-d3dkmt-reserve-gpu-va #:host-d3dkmt-map-gpu-va #:host-d3dkmt-free-gpu-va
     #:host-d3dkmt-create-alloc-sysmem #:host-d3dkmt-create-alloc2-pdd #:host-d3dkmt-destroy-alloc-sysmem
     #:host-d3dkmt-lock2 #:host-d3dkmt-unlock2 #:host-d3dkmt-make-resident #:host-d3dkmt-evict
-    #:host-d3dkmt-read-u64 #:host-d3dkmt-read-mem #:host-d3dkmt-write-mem #:host-d3dkmt-current-pid
+    #:host-d3dkmt-read-u64 #:host-d3dkmt-read-u32 #:host-d3dkmt-write-u32
+    #:host-d3dkmt-read-mem #:host-d3dkmt-write-mem #:host-d3dkmt-current-pid
     #:host-d3dkmt-submit-command #:host-d3dkmt-submit-command-to-hw-queue
     #:host-d3dkmt-last-status #:host-d3dkmt-last-error #:host-d3dkmt-last-bytes
     #:host-d3dkmt-now-ns))
@@ -90,6 +91,7 @@
     #:d3dkmt-nv-sm89-build-add-tid-kernel #:d3dkmt-nv-sm89-build-warp-shfl-bfly-kernel
     #:d3dkmt-nv-sm89-build-grid-atomg-kernel
     #:d3dkmt-nv-sm89-build-shfl-xor-kernel #:d3dkmt-nv-sm89-build-ldg-add-kernel
+    #:d3dkmt-nv-sm89-build-fill-kernel
     #:d3dkmt-nv-exec #:make-d3dkmt-nv-exec
     #:d3dnvx-hpaging-queue #:d3dnvx-hpaging-sync #:d3dnvx-hfence
     #:d3dnvx-fence-cpu-va #:d3dnvx-fence-gpu-va

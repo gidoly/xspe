@@ -48,4 +48,5 @@ setp.ne.pred -> ((%1 (ISA.SM89::ISETP-RR (:CMP . 5) (:SIGNED . 0)) ISA.CUDA::A I
 selp -> ((%1 ISA.SM89::SEL-RR ISA.CUDA::A ISA.CUDA::B ISA.CUDA::C)) (cost 2006, PROVED)
 cuda->sm89: 44/48 int/pred proved by SAT
 cuda->sm89 translate: ok (352 bytes, 22 words, result #xBCD56)
+cuda->sm89 float: ok (40/40 matched, 272 bytes, 17 words, result #x0)
 [exit 0]

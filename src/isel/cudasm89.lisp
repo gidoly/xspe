@@ -10,8 +10,9 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(cudasm89-int-ops cudasm89-match-int cudasm89-tilings
-            cudasm89-prove-all cuda->sm89-translate print-cudasm89-tilings)))
+  (export '(cudasm89-int-ops cudasm89-float-ops cudasm89-match-int cudasm89-match-float
+            cudasm89-tilings cudasm89-float-tilings cudasm89-prove-all cudasm89-prove-float
+            cuda->sm89-translate print-cudasm89-tilings)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
@@ -44,6 +45,91 @@
                                  :skip-cegis (cudasm89-divrem-p def-body))
             (setf (gethash key *cudasm89-match-cache*) (list cost plan status))
             (values cost plan status))))))
+
+  (defparameter *cudasm89-float-specs*
+    '(("add.f"          :f32  (:f32 :f32))
+      ("sub.f"          :f32  (:f32 :f32))
+      ("mul.f"          :f32  (:f32 :f32))
+      ("neg.f"          :f32  (:f32))
+      ("abs.f"          :f32  (:f32))
+      ("fma.rn.f"       :f32  (:f32 :f32 :f32))
+      ("min.f"          :f32  (:f32 :f32))
+      ("max.f"          :f32  (:f32 :f32))
+      ("min.nan.f"      :f32  (:f32 :f32))
+      ("max.nan.f"      :f32  (:f32 :f32))
+      ("sqrt.approx.f"  :f32  (:f32))
+      ("rsqrt.approx.f" :f32  (:f32))
+      ("rcp.approx.f"   :f32  (:f32))
+      ("ex2.approx.f"   :f32  (:f32))
+      ("lg2.approx.f"   :f32  (:f32))
+      ("sin.approx.f"   :f32  (:f32))
+      ("cos.approx.f"   :f32  (:f32))
+      ("cvt.rni.f"      :f32  (:f32))
+      ("cvt.rmi.f"      :f32  (:f32))
+      ("cvt.rpi.f"      :f32  (:f32))
+      ("cvt.rzi.f"      :f32  (:f32))
+      ("setp.eq.f"      :bool (:f32 :f32))
+      ("setp.ne.f"      :bool (:f32 :f32))
+      ("setp.lt.f"      :bool (:f32 :f32))
+      ("setp.le.f"      :bool (:f32 :f32))
+      ("setp.gt.f"      :bool (:f32 :f32))
+      ("setp.ge.f"      :bool (:f32 :f32))
+      ("setp.equ.f"     :bool (:f32 :f32))
+      ("setp.neu.f"     :bool (:f32 :f32))
+      ("setp.ltu.f"     :bool (:f32 :f32))
+      ("setp.leu.f"     :bool (:f32 :f32))
+      ("setp.gtu.f"     :bool (:f32 :f32))
+      ("setp.geu.f"     :bool (:f32 :f32))
+      ("setp.num.f"     :bool (:f32 :f32))
+      ("setp.nan.f"     :bool (:f32 :f32))
+      ("cvt.rzi.u.f"    :u32  (:f32))
+      ("cvt.rzi.s.f"    :u32  (:f32))
+      ("cvt.rn.f.u"     :f32  (:u32))
+      ("cvt.rn.f.s"     :f32  (:u32))
+      ("selp"           :f32  (:f32 :f32 :bool)))
+    "CUDA/PTX FP32 scalar ops lowered onto SM89 FPU/MUFU/FSETP/FSEL/F2I/I2F/FRND instructions.")
+
+  (defun cudasm89-float-ops ()
+    "Return (op rkind okinds) specs for CUDA/PTX FP32 scalar operations."
+    *cudasm89-float-specs*)
+
+  (defvar *cudasm89-float-cache* (make-hash-table :test 'equal))
+
+  (defun cudasm89-match-float (op rkind okinds)
+    "Match CUDA/PTX FP32/predicate/conversion op onto :sm89-float; returns (values cost plan status)."
+    (let* ((key (list op rkind okinds))
+           (hit (gethash key *cudasm89-float-cache*)))
+      (when hit (return-from cudasm89-match-float (values (first hit) (second hit) (third hit))))
+      (let* ((fenv '(:denorm :preserve :nan :preserve))
+             (rtype (cuda-lane-type rkind 1))
+             (cuda-ops (mapcar (lambda (k) (cuda-lane-type k 1)) okinds)))
+        (multiple-value-bind (params body)
+            (if (string= op "selp")
+                (let ((lam (canon (let-inline (isa.cuda:cuda-sem-lambda op rtype :ops cuda-ops)))))
+                  (values (second lam) (third lam)))
+                (cuda-float-body op rtype cuda-ops fenv 1))
+          (if (not params)
+              (values nil nil :unmatched)
+              (let ((norm (sm89-float-normalize body)))
+                (multiple-value-bind (cost plan status) (sm89-match-float norm rkind params)
+                  (setf (gethash key *cudasm89-float-cache*) (list cost plan status))
+                  (values cost plan status))))))))
+
+  (defun cudasm89-float-tilings ()
+    "Compute SM89 tilings for every op in *CUDASM89-FLOAT-SPECS*."
+    (mapcar (lambda (spec)
+              (destructuring-bind (op rkind okinds) spec
+                (multiple-value-bind (cost plan status) (cudasm89-match-float op rkind okinds)
+                  (list op rkind okinds cost plan status))))
+            (cudasm89-float-ops)))
+
+  ;; UNVERIFIED: FP32 cudasm89 tiles are matched against sm89-float-normalize (oracle-verified via
+  ;; sm89-lane-step vs cuda-eval) rather than bit-vector SAT-proved or executed on silicon.
+  (defun cudasm89-prove-float ()
+    "Return (values matched total results) for all CUDA FP32 scalar -> SM89 tilings."
+    (let* ((results (cudasm89-float-tilings))
+           (matched (count :matched results :key #'sixth)))
+      (values matched (length results) results)))
 
   (defun cudasm89-tilings ()
     "Cover every CUDA scalar int/pred tile onto SM89."
@@ -144,14 +230,20 @@
                                     (core::insn-fields
                                      (find insn-name (core::isa-insns (core:find-isa 'isa.sm89::sm89))
                                            :key #'core::insn-name))))
-               (fields (loop for p in *sm89-neutral-fields*
+               (neutral-pool (if (member insn-name '(isa.sm89::fadd-rr isa.sm89::fmul-rr isa.sm89::ffma-rr
+                                                     isa.sm89::fmnmx-rr isa.sm89::fsel-rr isa.sm89::mufu-rr
+                                                     isa.sm89::frnd-rr isa.sm89::fsetp-rr isa.sm89::f2i-rr
+                                                     isa.sm89::i2f-rr))
+                                 (append *sm89-neutral-fields* *sm89-float-neutral-fields*)
+                                 *sm89-neutral-fields*))
+               (fields (loop for p in neutral-pool
                              when (member (car p) insn-fields) collect (cons (car p) (cdr p))))
                (deps nil))
           (flet ((set-f (sym val)
-                   (let ((c (assoc sym fields)))
+                   (let ((c (assoc (symbol-name sym) fields :key #'symbol-name :test #'string=)))
                      (if c (setf (cdr c) val) (push (cons sym val) fields))))
                  (bind-arg (sym val kind)
-                   (let ((c (assoc sym fields)))
+                   (let ((c (assoc (symbol-name sym) fields :key #'symbol-name :test #'string=)))
                      (if c (setf (cdr c) val) (push (cons sym val) fields)))
                    (push (list kind val) deps)))
             (dolist (p fixed) (set-f (car p) (cdr p)))
@@ -165,11 +257,18 @@
                (bind-arg 'isa.sm89::ra (first arg-regs) :reg)
                (bind-arg 'isa.sm89::rb (second arg-regs) :reg)
                (bind-arg 'isa.sm89::pred-s (third arg-regs) :pred))
+              ((eq insn-name 'isa.sm89::fsel-rr)
+               (bind-arg 'isa.sm89::ra (first arg-regs) :reg)
+               (when (third arg-regs)
+                 (bind-arg 'isa.sm89::rb (second arg-regs) :reg)
+                 (bind-arg 'isa.sm89::f87w3 (third arg-regs) :pred)))
               ((and (eq insn-name 'isa.sm89::shf-rr) (eql (cdr (assoc 'isa.sm89::ra fixed)) 255))
                (bind-arg 'isa.sm89::rc (first arg-regs) :reg)
                (bind-arg 'isa.sm89::rb (second arg-regs) :reg))
               ((or (member insn-name '(isa.sm89::iabs-rr isa.sm89::brev-rr isa.sm89::popc-rr
-                                       isa.sm89::flo-rr isa.sm89::mov-rr))
+                                       isa.sm89::flo-rr isa.sm89::mov-rr
+                                       isa.sm89::mufu-rr isa.sm89::frnd-rr
+                                       isa.sm89::f2i-rr isa.sm89::i2f-rr))
                    (and (eq insn-name 'isa.sm89::iadd3-rr) (eql (cdr (assoc 'isa.sm89::ra fixed)) 255)))
                (bind-arg 'isa.sm89::rb (first arg-regs) :reg))
               (t
@@ -198,11 +297,19 @@
           (declare (ignore i)) (isa.sm89:sm89-alloc-pred mod)))
       (dolist (entry ops)
         (destructuring-bind (dst op rkind okinds args) entry
-          (let ((plan (nth-value 1 (cudasm89-match-int op rkind okinds))))
+          (let* ((float-p (or (eq rkind :f32) (member :f32 okinds)))
+                 (plan (nth-value 1 (if float-p
+                                        (cudasm89-match-float op rkind okinds)
+                                        (cudasm89-match-int op rkind okinds)))))
             (unless plan
               (error "CUDA->SM89-TRANSLATE: no SM89 plan for CUDA op ~S" op))
-            (let* ((lam (isa.cuda:cuda-sem-lambda op (cuda-lane-type rkind 1)
-                                                  :ops (mapcar (lambda (k) (cuda-lane-type k 1)) okinds)))
+            (let* ((fenv (and float-p (not (string= op "selp")) '(:denorm :preserve :nan :preserve)))
+                   (lam (if fenv
+                            (isa.cuda:cuda-sem-lambda op (cuda-lane-type rkind 1)
+                                                      :ops (mapcar (lambda (k) (cuda-lane-type k 1)) okinds)
+                                                      :fenv fenv)
+                            (isa.cuda:cuda-sem-lambda op (cuda-lane-type rkind 1)
+                                                      :ops (mapcar (lambda (k) (cuda-lane-type k 1)) okinds))))
                    (leaf-map (mapcar (lambda (p a k)
                                        (cons p
                                              (or (cdr (assoc a env :test #'equal))

@@ -402,6 +402,8 @@
 (defmacro d3dkmt-nv-put (base struct field value) `(d3dkmt-put ,base ,struct ,field ,value))
 (defmacro d3dkmt-nv-get (base struct field) `(d3dkmt-get ,base ,struct ,field))
 
+(defconstant +d3dkmt-nv-ring-entries+ 1024) ; 1024 GPFIFO entries (CreateHwQueue #x20 = 0x2000 bytes / 8B)
+
 ;;; ---- NVIDIA Win32 admin IOCTL defhost & reference simulator -----------------------------------------
 
 (defvar *d3dkmt-nv-ref-device* #x2684)
@@ -803,9 +805,10 @@
   (let* ((hwq (find hhw-queue *d3dkmt-ref-hwqs* :key #'first :test #'=))
          (ring-va (if hwq (third hwq) 0))
          (put (d3dkmt-ref-get (+ pdd-off #x78) 4)))
-    (when (or (= ring-va 0) (= put 0))
+    (when (or (= ring-va 0) (>= put +d3dkmt-nv-ring-entries+))
       (return-from nv-ref-exec-hwq (sext 32 #xC000000D)))
-    (let* ((gp (d3dkmt-ref-gpu-read-u64 (+ ring-va (* (1- put) 8))))
+    (let* ((slot (if (= put 0) (1- +d3dkmt-nv-ring-entries+) (1- put)))
+           (gp (d3dkmt-ref-gpu-read-u64 (+ ring-va (* slot 8))))
            (pb-va (logand gp #xFFFFFFFFFF))
            (pb-dwords (ldb (byte 21 42) gp))
            (idx 0)
@@ -859,7 +862,10 @@
                                       (= act (d3dkmt-nv-const "NVC9C0_PCAS2_PREFETCH_SCHEDULE"))
                                       (= act (d3dkmt-nv-const "NVC9C0_PCAS2_INVALIDATE_PREFETCH_COPY_SCHEDULE")))
                               (nv-ref-exec-qmd3 qmd-va)))))))))
-                (incf idx cnt)))))))
+                (incf idx cnt))))))
+    (let ((fe (d3dkmt-ref-fence-entry (second hwq) :by-gpu-va t)))
+      (when (and fe (< (third fe) fence-id))
+        (setf (third fe) fence-id))))
   0)
 
 (defun d3dkmt-nv-ref-enable (&optional (arch-id #x0190) (device-id #x2684))
@@ -1825,6 +1831,55 @@ atom[0] += 1 (ATOMG); even tid_x executes RED.E.ADD atom[4] += (gidx + bias); ou
     (incf p (d3dkmt-nv-sm89-emit-exit p 0 15))
     (- p arg-off)))
 
+(defun d3dkmt-nv-sm89-build-fill-kernel (arg-off)
+  "Emit 27-insn SM89 2D rectangle 32-bit fill/masked-clear kernel -> 432 (bytes).
+c[0][0..8]=dst_va, c[0][8]=width, c[0][12]=pitch_dwords, c[0][16]=bx, c[0][20]=val, c[0][24]=write_mask.
+For each (x < width, y = ctaid.y): dst[y*pitch + x] = (val & mask) | (old & ~mask), skipping LDG when mask == ~0."
+  (declare (type u32 arg-off))
+  (let ((p arg-off)
+        (bra-oob-p 0)
+        (bra-mask-p 0)
+        (store-p 0)
+        (exit-p 0))
+    (declare (type u32 p bra-oob-p bra-mask-p store-p exit-p))
+    (incf p (d3dkmt-nv-sm89-emit-s2r p 6 (d3dkmt-nv-const "NV_SM89_SR_TID_X") 0 15))
+    (incf p (d3dkmt-nv-sm89-emit-s2r p 7 (d3dkmt-nv-const "NV_SM89_SR_CTAID_X") 0 15))
+    (incf p (d3dkmt-nv-sm89-emit-s2r p 8 (d3dkmt-nv-const "NV_SM89_SR_CTAID_Y") 0 15))
+    (incf p (d3dkmt-nv-sm89-emit-mov-cr p 2 0 #x00 7 15))               ; R2 = dst_va lo
+    (incf p (d3dkmt-nv-sm89-emit-mov-cr p 3 0 #x04 7 15))               ; R3 = dst_va hi
+    (incf p (d3dkmt-nv-sm89-emit-mov-cr p 9 0 #x08 7 15))               ; R9 = width
+    (incf p (d3dkmt-nv-sm89-emit-mov-cr p 10 0 #x0C 7 15))              ; R10 = pitch_dwords
+    (incf p (d3dkmt-nv-sm89-emit-mov-cr p 11 0 #x10 7 15))              ; R11 = bx
+    (incf p (d3dkmt-nv-sm89-emit-mov-cr p 12 0 #x14 7 15))              ; R12 = val
+    (incf p (d3dkmt-nv-sm89-emit-mov-cr p 13 0 #x18 7 15))              ; R13 = write_mask
+    (incf p (d3dkmt-nv-sm89-emit-imad-rr p 14 7 11 6 1 15))             ; R14 = x = ctaid.x*bx + tid.x (wait bar 0)
+    (incf p (d3dkmt-nv-sm89-emit-isetp-rr p 0 7 (d3dkmt-nv-const "NV_SM89_ICMP_GE") 14 9 0 0 7 0 15)) ; P0 = (x >= width)
+    (setq bra-oob-p p)
+    (incf p 16)
+    (incf p (d3dkmt-nv-sm89-emit-imad-rr p 15 8 10 14 0 15))            ; R15 = y*pitch + x
+    (incf p (d3dkmt-nv-sm89-emit-shf-ir p 16 15 2 255 0 0 0 15))        ; R16 = byte_off lo
+    (incf p (d3dkmt-nv-sm89-emit-shf-ir p 17 15 30 255 1 0 0 15))       ; R17 = byte_off hi
+    (incf p (d3dkmt-nv-sm89-emit-iadd3-rr p 2 2 16 255 0 15))           ; R2 = new_lo
+    (incf p (d3dkmt-nv-sm89-emit-isetp-rr p 1 7 (d3dkmt-nv-const "NV_SM89_ICMP_LT") 2 16 0 0 7 0 15)) ; P1 = carry
+    (incf p (d3dkmt-nv-sm89-emit-iadd3-rr p 3 3 17 255 0 15))           ; R3 = new_hi
+    (incf p (d3dkmt-nv-sm89-emit-mov-ir p 18 1 15))                     ; R18 = 1
+    (let ((carry-p p))
+      (declare (type u32 carry-p))
+      (incf p (d3dkmt-nv-sm89-emit-iadd3-rr p 3 3 18 255 0 15))
+      (d3dkmt-nv-sm89-set-guard carry-p 1 0))                           ; [@P1] R3 += 1
+    (incf p (d3dkmt-nv-sm89-emit-isetp-ir p 2 7 (d3dkmt-nv-const "NV_SM89_ICMP_EQ") 13 #xFFFFFFFF 0 0 7 0 15)) ; P2 = full mask
+    (setq bra-mask-p p)
+    (incf p 16)
+    (incf p (d3dkmt-nv-sm89-emit-ldg p 19 2 0 4 0 0 15))                ; R19 = old
+    (incf p (d3dkmt-nv-sm89-emit-lop3-rr p 12 12 13 19 #xE2 1 15))      ; (val & mask) | (old & ~mask)
+    (setq store-p p)
+    (incf p (d3dkmt-nv-sm89-emit-stg p 2 12 0 4 0 7 15))
+    (setq exit-p p)
+    (incf p (d3dkmt-nv-sm89-emit-exit p 0 15))
+    (d3dkmt-nv-sm89-emit-bra bra-oob-p 0 0 (sext 32 (ash (- exit-p (+ bra-oob-p 16)) -2)) 0 15)
+    (d3dkmt-nv-sm89-emit-bra bra-mask-p 2 0 (sext 32 (ash (- store-p (+ bra-mask-p 16)) -2)) 0 15)
+    (- p arg-off)))
+
 (defun d3dkmt-nv-free-mapped-alloc (a halloc cpu-va gpu-va size-bytes)
   "Unmap GPU VA, unlock and destroy an NVDX allocation created via CreateAllocation2 + Lock2."
   (declare (type d3dkmt-adapter a) (type u32 halloc size-bytes) (type u64 cpu-va gpu-va))
@@ -2008,7 +2063,7 @@ Writes (halloc:u32, pad:u32, cpu_va:u64, gpu_va:u64) at OUT-OFF (24 bytes)."
     (host-d3dkmt-arg-set32 #x0C (d3dkmt-nv-const "NVXX_SUBSIG"))
     (host-d3dkmt-arg-set32 #x10 #x00000A00)
     (host-d3dkmt-arg-set64 #x18 (d3dnvx-ring-gpu-va e))
-    (host-d3dkmt-arg-set32 #x20 #x00002000)
+    (host-d3dkmt-arg-set32 #x20 (* +d3dkmt-nv-ring-entries+ 8)) ; ring size in bytes (8192B = 1024 entries)
     (host-d3dkmt-arg-set32 #x24 (d3dnvx-hring-alloc e))
     (setq st (d3dkmt-create-hw-queue (d3dnvx-hcontext e) 1 0 #x00B4 256))
     (when (/= st 0) (d3dkmt-nv-exec-close e g) (return-from d3dkmt-nv-exec-open 0))
@@ -2044,16 +2099,27 @@ Writes (halloc:u32, pad:u32, cpu_va:u64, gpu_va:u64) at OUT-OFF (24 bytes)."
   (when (or (= pb-bytes 0) (/= (logand pb-off 3) 0) (/= (logand pb-bytes 3) 0)
             (> (+ (wrap 64 pb-off) (wrap 64 pb-bytes)) (wrap 64 (d3dnvx-cmd-bytes e))))
     (return-from d3dkmt-nv-exec-submit-pb (d3dkmt-const "NT_STATUS_INVALID_PARAMETER")))
-  (let* ((max-entries (ash (d3dnvx-ring-bytes e) -3))
-         (slot (d3dnvx-ring-put e)))
-    (declare (type u32 max-entries slot))
-    (when (>= slot max-entries)
+  (let* ((ring-max (ash (d3dnvx-ring-bytes e) -3))
+         (ring-entries (if (< ring-max +d3dkmt-nv-ring-entries+) ring-max +d3dkmt-nv-ring-entries+))
+         (slot (if (= ring-entries 0) 0 (rem (d3dnvx-ring-put e) ring-entries))))
+    (declare (type u32 ring-max ring-entries slot))
+    (when (= ring-entries 0)
       (return-from d3dkmt-nv-exec-submit-pb (d3dkmt-const "NT_STATUS_INVALID_PARAMETER")))
     (let* ((pb-gpu (+ (d3dnvx-cmd-gpu-va e) (wrap 64 pb-off)))
            (gp (d3dkmt-nv-gpfifo-encode (d3dkmt-nv-const "NV_GPFIFO_FMT_TURING") pb-gpu pb-bytes 0))
-           (put (1+ slot))
-           (fid (+ (d3dnvx-progress-id e) 1)))
-      (declare (type u64 pb-gpu gp fid) (type u32 put))
+           (put (if (= (1+ slot) ring-entries) 0 (1+ slot)))
+           (fid (+ (d3dnvx-progress-id e) 1))
+           (fva (d3dnvx-hw-fence-cpu-va e)))
+      (declare (type u64 pb-gpu gp fid fva) (type u32 put))
+      ;; Wait until the prior owner of SLOT has retired before overwriting the GPFIFO entry
+      (when (and (> fid (wrap 64 ring-entries)) (/= fva 0))
+        (let ((need (- fid (wrap 64 ring-entries)))
+              (spins 0))
+          (declare (type u64 need) (type u32 spins))
+          (loop while (and (< (host-d3dkmt-read-u64 fva) need) (< spins 2000000)) do
+            (incf spins))
+          (when (< (host-d3dkmt-read-u64 fva) need)
+            (return-from d3dkmt-nv-exec-submit-pb (d3dkmt-const "NT_STATUS_TIMEOUT")))))
       (host-d3dkmt-arg-clear)
       (host-d3dkmt-arg-set64 0 gp)
       (host-d3dkmt-write-mem (+ (d3dnvx-ring-cpu-va e) (wrap 64 (* slot 8))) 0 8)

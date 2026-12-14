@@ -89,6 +89,8 @@ int32_t CTIL_N(host_d3dkmt_make_resident)(uint32_t h_paging_queue, uint32_t allo
 					    uint32_t flags, uint32_t out_off);
 int32_t CTIL_N(host_d3dkmt_evict)(uint32_t h_device, uint32_t allocs_off, uint32_t count, uint32_t flags);
 uint64_t CTIL_N(host_d3dkmt_read_u64)(uint64_t cpu_va);
+uint32_t CTIL_N(host_d3dkmt_read_u32)(uint64_t cpu_va);
+void CTIL_N(host_d3dkmt_write_u32)(uint64_t cpu_va, uint32_t val);
 void CTIL_N(host_d3dkmt_read_mem)(uint32_t arg_off, uint64_t src_cpu_va, uint32_t bytes);
 void CTIL_N(host_d3dkmt_write_mem)(uint64_t dst_cpu_va, uint32_t arg_off, uint32_t bytes);
 uint32_t CTIL_N(host_d3dkmt_current_pid)(void);
