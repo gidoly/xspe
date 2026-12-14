@@ -34,8 +34,11 @@
 ;; Sail does not read and emit_memory.c does) makes Ra a pair, Ra + 1 the
 ;; high word; MEM takes it at 64 bits, and the core's memory the low 32
 ;; (state.lisp)
+(defmacro reg+ (r k) `(if (= ,r 255) 255 (min 255 (+ ,r ,k))))
+(defmacro next-reg (r) `(reg+ ,r 1))
+
 (defmacro ldg-address ()
-  `(+ (logior (reg gpr ra) (if (= e 1) (ash (reg gpr (wrap 8 (+ ra 1))) 32) 0)) (sext 24 offset)))
+  `(+ (logior (reg gpr ra) (if (= e 1) (ash (reg gpr (next-reg ra)) 32) 0)) (sext 24 offset)))
 
 ;; the low bits of an address that an access of SIZE must have clear: 0 for a
 ;; byte, 1 for a halfword, 3, 7 and 15 for 32, 64 and 128 bits
@@ -55,16 +58,20 @@
     (global-aligned (ea size)
       (if (< size 4)
           (set-reg gpr rd (subword-get (mem 32 (logand ea (lognot 3))) ea size))
-          (dotimes (k (size-words size))
-            (set-reg gpr (wrap 8 (+ rd k)) (mem 32 (+ ea (* k 4)))))))))
+          ;; UNVERIFIED: derived from ScarletNX sm53_memory.sail (word-aligned base for size >= 4)
+          (let ((base (logand ea (lognot 3))))
+            (dotimes (k (size-words size))
+              (set-reg gpr (reg+ rd k) (mem 32 (+ base (* k 4))))))))))
 
 (defsm53 stg (:doc "STG")
   (let ((ea (ldg-address)))
     (case size
       ((0 1) (set-mem 8 ea (wrap 8 (reg gpr rd))))
       ((2 3) (set-mem 16 ea (wrap 16 (reg gpr rd))))
-      (t (dotimes (k (size-words size))
-           (set-mem 32 (+ ea (* k 4)) (reg gpr (wrap 8 (+ rd k)))))))))
+      ;; UNVERIFIED: derived from ScarletNX sm53_memory.sail (word-aligned base for size >= 4)
+      (t (let ((base (logand ea (lognot 3))))
+           (dotimes (k (size-words size))
+             (set-mem 32 (+ base (* k 4)) (reg gpr (reg+ rd k)))))))))
 
 ;;; ---- LDS, STS: shared memory ([sm53_memory.sail] execute_LDS) ---------------
 ;; Ra plus the signed 24-bit offset (RZ: the offset alone, as RZ reads 0),
@@ -76,14 +83,14 @@
     (if (< size 4)
         (set-reg gpr rd (subword-get (shared-word (ash a -2)) a size))
         (dotimes (k (size-words size))
-          (set-reg gpr (wrap 8 (+ rd k)) (shared-word (+ (ash a -2) k)))))))
+          (set-reg gpr (reg+ rd k) (shared-word (+ (ash a -2) k)))))))
 
 (defsm53 sts (:doc "STS")
   (let ((a (shared-address)))
     (if (< size 4)
         (setf (shared-word (ash a -2)) (subword-put (shared-word (ash a -2)) a size (reg gpr rd)))
         (dotimes (k (size-words size))
-          (setf (shared-word (+ (ash a -2) k)) (reg gpr (wrap 8 (+ rd k))))))))
+          (setf (shared-word (+ (ash a -2) k)) (reg gpr (reg+ rd k)))))))
 
 ;;; ---- LDL, STL: the lane's local memory ([sm53_memory.sail] execute_LDL) -----
 (defsm53 ldl (:doc "LDL")
@@ -91,14 +98,14 @@
     (if (< size 4)
         (set-reg gpr rd (subword-get (local-word (ash a -2)) a size))
         (dotimes (k (size-words size))
-          (set-reg gpr (wrap 8 (+ rd k)) (local-word (+ (ash a -2) k)))))))
+          (set-reg gpr (reg+ rd k) (local-word (+ (ash a -2) k)))))))
 
 (defsm53 stl (:doc "STL")
   (let ((a (shared-address)))
     (if (< size 4)
         (setf (local-word (ash a -2)) (subword-put (local-word (ash a -2)) a size (reg gpr rd)))
         (dotimes (k (size-words size))
-          (setf (local-word (+ (ash a -2) k)) (reg gpr (wrap 8 (+ rd k))))))))
+          (setf (local-word (+ (ash a -2) k)) (reg gpr (reg+ rd k)))))))
 
 ;;; ---- LDC: constant memory ([sm53_memory.sail] execute_LDC) ------------------
 ;; the word of c[bank] at Ra plus the signed 16-bit offset; with dyn (bit
@@ -115,7 +122,7 @@
         (set-reg gpr rd (subword-get word a size))
         (set-reg gpr rd word))
     (when (= size 5)
-      (set-reg gpr (wrap 8 (+ rd 1)) (cbuf b (wrap 32 (+ a 4)))))))
+      (set-reg gpr (next-reg rd) (cbuf b (wrap 32 (+ a 4)))))))
 
 ;;; ---- CCTL, CCTLL ([SCARLETNX] sm53_flow.sail execute_HINT) -----------------
 ;; Cache control hints have no shader-visible effect ([SCARLETNX] forms.c)
@@ -147,11 +154,10 @@
 ;; plus sign-extended 20-bit byte offset ([SCARLETNX] emit_memory.c)
 (defmacro atom-address ()
   `(wrap 64 (+ (logior (reg gpr ra)
-                       (if (and (= e 1) (< ra 254)) (ash (reg gpr (+ ra 1)) 32) 0))
+                       (if (= e 1) (ash (reg gpr (next-reg ra)) 32) 0))
                (sext 20 offset))))
 
-;; next register for 64-bit register pairs: RZ stays RZ, R254 + 1 is RZ
-(defmacro next-reg (r) `(if (= ,r 255) 255 (min 255 (+ ,r 1))))
+;; 64-bit register pair indexing helper (next-reg / reg+) is defined above.
 
 ;; integer atomic RMW operation OP (0 ADD, 1 MIN, 2 MAX, 3 INC, 4 DEC, 5 AND,
 ;; 6 OR, 7 XOR, 8 EXCH) for SIZE (0 unsigned, 1 signed) on 32-bit word OLD and V

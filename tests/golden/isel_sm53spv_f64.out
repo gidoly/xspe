@@ -1,10 +1,10 @@
-dadd-r on :spv-float-flush: 7 plans, verified 28/28
-dmul-r on :spv-float-flush: 3 plans, verified 12/12
-dmnmx-r on :spv-float-flush: 7 plans, verified 56/56
-dsetp-r on :spv-float-flush: 6 plans, verified 48/48
-dset-r on :spv-float-flush: 9 plans, verified 72/72
-dfma-r on :spv-float-flush-any: 4 plans, verified 16/16
-dfma-r on :spv-float-flush-fma: 4 plans, verified 16/16
+dadd-r on :spv-float-flush: 9 plans, verified 40/40
+dmul-r on :spv-float-flush: 5 plans, verified 24/24
+dmnmx-r on :spv-float-flush: 9 plans, verified 72/72
+dsetp-r on :spv-float-flush: 8 plans, verified 64/64
+dset-r on :spv-float-flush: 11 plans, verified 88/88
+dfma-r on :spv-float-flush-any: 7 plans, verified 31/32
+dfma-r on :spv-float-flush-fma: 7 plans, verified 32/32
 mufu64h: fn6=yes fn7=yes
 f2f-r (2->3) verified 8/8
 f2f-r (3->2) verified 8/8

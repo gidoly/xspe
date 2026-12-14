@@ -64,10 +64,14 @@ f2i.s16 40000 00007FFF ok
 f2i.s16 -40000 FFFF8000 ok
 f2i.u16 70000 0000FFFF ok
 f2i.s32 floor -2^-149 FFFFFFFF ok
+f2i.s32 even -2^-149 00000000 ok
+f2i.s32 trunc -2^-149 00000000 ok
 f2i.s32.ftz floor -2^-149 00000000 ok
 f2i.s64 2^40: low 00000000 ok
 f2i.s64 2^40: high 00000100 ok
 f2i.s64 NaN: high 80000000 ok
+f2i.s64 rd=255 clamp: rz 00000000 ok
+f2i.s32 rb=255 (F64 rz): 0 00000000 ok
 f2i.s32 trunc 1.5 (an F64) 00000001 ok
 i2f.s32 2^24+1 rn 4B800000 ok
 i2f.s32 2^24+1 rp 4B800001 ok

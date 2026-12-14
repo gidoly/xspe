@@ -16,4 +16,7 @@ nan-only-flush preserve: ok 1 why 0 flush-missing 0 uless 0 sel 0
 nan-only-flush chain: ok 1 why 0 flush-missing 1 uless 9 sel 9
 all-flush ftz: ok 1 why 0 flush-missing 0 uless 0 sel 0
 all-flush chain: ok 1 why 0 flush-missing 0 uless 0 sel 0
+texq retry: ok 1 env 0 why 0
+texq preserve-f2i: ok 1 env 1 why 0
+texq flush-f2i: ok 1 env 0 why 0
 [exit 0]

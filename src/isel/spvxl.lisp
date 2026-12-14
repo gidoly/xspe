@@ -555,6 +555,14 @@
             :type (simple-array (unsigned-byte 32) (20)))
            (tex-bindless (make-array 20 :element-type '(unsigned-byte 64) :initial-element 0)
             :type (simple-array (unsigned-byte 64) (20)))
+           ;; texture units seen in TXQ before their first sample/fetch/gather, so TRANSLATE-ENV
+           ;; can pre-declare their real (dim, flags) on retry instead of TXQ defaulting to 2D
+           (pre-dim (make-array 20 :element-type '(unsigned-byte 8) :initial-element #xFF)
+            :type (simple-array (unsigned-byte 8) (20)))
+           (pre-flags (make-array 20 :element-type '(unsigned-byte 8) :initial-element 0)
+            :type (simple-array (unsigned-byte 8) (20)))
+           (txq-seen 0 :type u32)
+           (txq-retry 0 :type u1)
            ;; the last texture operation of the block being written: its key (what, dim, mode, flags, unit, the
            ;; six operand ids) and its vec4's id, so that its four components are one operation
            (tex-key (make-array 11 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -1001,6 +1009,15 @@
              (when (or (= (,(s "TEX-ID") x) 0) (= same 0))
                (let ((slot (- u 1)) (ca a) (cb b))
                  (declare (type u32 slot ca cb))
+                 (if (= what 3)
+                     (when (and (< slot 20) (= (aref (,(s "PRE-DIM") x) slot) #xFF))
+                       (setf (,(s "TXQ-SEEN") x) (logior (,(s "TXQ-SEEN") x) (ash 1 slot))))
+                     (when (and (< slot 20) (= (aref (,(s "PRE-DIM") x) slot) #xFF)
+                                (logbitp slot (,(s "TXQ-SEEN") x)))
+                       (setf (aref (,(s "PRE-DIM") x) slot) dim
+                             (aref (,(s "PRE-FLAGS") x) slot) flags)
+                       (when (or (/= dim (gfx-code shade-dim dim-2d)) (/= flags 0))
+                         (setf (,(s "TXQ-RETRY") x) 1))))
                  (when (or (/= what 0) (/= dim (gfx-code shade-dim dim-2d))
                            (logtest flags (logior +shade-sample-shadow+ +shade-sample-array+ +shade-sample-project+)))
                    (setf (,(s "TEX-CORNER-UNFIT") x) (logior (,(s "TEX-CORNER-UNFIT") x) (ash 1 slot))))
@@ -1195,7 +1212,11 @@
            (declare (type ,(s "XL") x) (type u1 harness))
            (let* ((sh (,(s "SH") x)) (env (,(s "ENV") x)))
              (declare (type u8 env) (ignorable env))
-             (isa.spirv::sps-begin sh (if (= harness 1) (gfx-code shade-stage vertex) (,(s "STAGE") x)))
+             (dotimes (i 20)
+               (setf (aref (,(s "PRE-DIM") x) i) #xFF
+                     (aref (,(s "PRE-FLAGS") x) i) 0))
+             (dotimes (pass 21 0)
+               (isa.spirv::sps-begin sh (if (= harness 1) (gfx-code shade-stage vertex) (,(s "STAGE") x)))
              (let ((f (isa.spirv::sps-iface sh)) (g (,(s "IFACE") x)))
                (dotimes (i 32)
                  (setf (aref (sif-in-kind f) i) (aref (sif-in-kind g) i) (aref (sif-in-index f) i) (aref (sif-in-index g) i)
@@ -1239,7 +1260,8 @@
                (setf (aref (,(s "TEX-WORD") x) i) #xFFFFFFFF
                      (aref (,(s "TEX-BINDLESS") x) i) 0))
              (setf (,(s "TEX-USED") x) 0 (,(s "TEX-ID") x) 0
-                   (,(s "TEX-CORNER-MASK") x) 0 (,(s "TEX-CORNER-UNFIT") x) 0)
+                   (,(s "TEX-CORNER-MASK") x) 0 (,(s "TEX-CORNER-UNFIT") x) 0
+                   (,(s "TXQ-SEEN") x) 0 (,(s "TXQ-RETRY") x) 0)
              (dotimes (i ,gcount) (setf (aref (,(s "GPR") x) i) 0))
              (dotimes (i ,(max uf-count 1)) (setf (aref (,(s "UFS") x) i) 0))
              (dotimes (i ,(max nslots 1)) (setf (aref (,(s "SLOTS") x) i) 0))
@@ -1251,6 +1273,10 @@
                (isa.spirv::sps-call sh body)
                (isa.spirv::sps-call sh fini)
                (isa.spirv::sps-begin-function sh body)
+               (dotimes (s 20)
+                 (let ((pd (aref (,(s "PRE-DIM") x) s)))
+                   (when (/= pd #xFF)
+                     (isa.spirv::sps-tex-unit sh s pd (aref (,(s "PRE-FLAGS") x) s)))))
                (,(s "WALK") x)
                (let ((cap (if (and (= (,(s "STAGE") x) (gfx-code shade-stage fragment)) (= harness 0))
                               (logand (,(s "TEX-USED") x) (lognot (,(s "TEX-CORNER-UNFIT") x)))
@@ -1266,12 +1292,13 @@
                (when (= harness 1) (,(s "HARNESS-IO") x 0))
                (isa.spirv::sps-begin-function sh fini)
                (if (= harness 1) (,(s "HARNESS-IO") x 1) (progn (,(s "DISCARD-END") x) (,(s "OUTPUTS") x))))
-             (when (= (,(s "FLOATS") x) 0)
-               (setf (isa.spirv::sps-nan-preserve sh) 0 (isa.spirv::sps-denorm sh) 0 (isa.spirv::sps-fma sh) 0
-                     (,(s "MODES-MISSING") x) 0 (,(s "FLUSH-MISSING") x) 0))
-             (let ((k (isa.spirv::sps-finish sh (,(s "WORDS") x))))
-               (setf (,(s "COUNT") x) (if (= (,(s "WHY") x) 0) k 0))
-               (,(s "COUNT") x))))
+             (unless (and (< pass 20) (= (,(s "TXQ-RETRY") x) 1) (= (,(s "WHY") x) ,+spvxl-why-texture+))
+               (when (= (,(s "FLOATS") x) 0)
+                 (setf (isa.spirv::sps-nan-preserve sh) 0 (isa.spirv::sps-denorm sh) 0 (isa.spirv::sps-fma sh) 0
+                       (,(s "MODES-MISSING") x) 0 (,(s "FLUSH-MISSING") x) 0))
+               (let ((k (isa.spirv::sps-finish sh (,(s "WORDS") x))))
+                 (setf (,(s "COUNT") x) (if (= (,(s "WHY") x) 0) k 0))
+                 (return (,(s "COUNT") x)))))))
 
          (defun ,(s "TRANSLATE") (x n entry harness)
            "words ENTRY .. N - 1 of NAME-CODE, one part -> NAME-TRANSLATE-PARTS's"

@@ -207,7 +207,9 @@
 (defmacro word-r () `(reg gpr rb))
 (defmacro word-c () `(b-cbuf))
 (defmacro word-i () `(fb-imm))
-(defmacro dword-r () `(logior (reg gpr rb) (ash (reg gpr (wrap 8 (+ rb 1))) 32)))
+(defmacro fpu-next-reg (r) `(if (= ,r 255) 255 (min 255 (+ ,r 1))))
+
+(defmacro dword-r () `(logior (reg gpr rb) (ash (reg gpr (fpu-next-reg rb)) 32)))
 (defmacro dword-c () `(logior (cbuf cbuf-bank (* cbuf-offset 4)) (ash (cbuf cbuf-bank (+ (* cbuf-offset 4) 4)) 32)))
 (defmacro dword-i () `(ash (fb-imm) 32))
 
@@ -216,7 +218,7 @@
   (let ((x (gensym "V")))
     `(let ((,x ,v))
        (set-reg gpr rd (wrap 32 ,x))
-       (set-reg gpr (wrap 8 (+ rd 1)) (ash ,x -32)))))
+       (set-reg gpr (fpu-next-reg rd) (ash ,x -32)))))
 
 ;; FMT's operand modifiers and FTZ
 (defmacro fmod-f (fmt x absolute negate ftz)
@@ -258,7 +260,7 @@
 ;; bit alone from an F64 or into 64 bits (PTX's cvt). A 16-bit result is
 ;; extended to the word by its sign; a 64-bit one is Rd and Rd + 1.
 (defmacro f2i-one (fmt src)
-  `(let* ((x (fmod-f ,fmt ,src abs-b neg-b ftz))
+  `(let* ((x (fmod-f ,fmt ,src abs-b neg-b (if (or (= ftz 1) (and (eq ,fmt :f32) (or (= rnd 0) (= rnd 3)))) 1 0)))
           (nan (fnan-p ,fmt x))
           (rm (rm-of rnd)))
      (case dst-fmt
@@ -425,8 +427,8 @@
 ;; (DoubleSource). A NaN result is the canonical NaN #x7FFFFFFFFFFFFFFF
 ;; (fpu.lisp's rule for a double; HYPOTHESIS: PTX keeps a double's NaN
 ;; payload, [PTXISA] 9.7.3).
-(defmacro dword-a () `(logior (reg gpr ra) (ash (reg gpr (wrap 8 (+ ra 1))) 32)))
-(defmacro dword-rc () `(logior (reg gpr rc) (ash (reg gpr (wrap 8 (+ rc 1))) 32)))
+(defmacro dword-a () `(logior (reg gpr ra) (ash (reg gpr (fpu-next-reg ra)) 32)))
+(defmacro dword-rc () `(logior (reg gpr rc) (ash (reg gpr (fpu-next-reg rc)) 32)))
 (defmacro negd (x neg) `(if (= ,neg 1) (fneg :f64 ,x) ,x))
 
 ;; DADD: abs-a (46), neg-a (48), abs-b (49), neg-b (45), rnd (39)

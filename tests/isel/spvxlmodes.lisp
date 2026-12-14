@@ -32,6 +32,15 @@
   :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
   :names (isa.sm53::exit isa.sm53::fadd-r isa.sm53::txq))
 
+(define-spv-translator spvxlm-texq :isa isa.sm53::sm53
+  :hosts (:spv-float-flush-any :spv-float-any)
+  :device-modes (:nan-preserve :denorm-preserve :denorm-flush)
+  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
+  :combine isa.sm53::*sm53-modifier-sets*
+  :io (:handles isa.sm53::th)
+  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
+  :names (isa.sm53::exit isa.sm53::fadd-r isa.sm53::f2i-r isa.sm53::txq isa.sm53::tex))
+
 (defun spvxlm-ext-name (words at len)
   "decode the null-terminated OpExtension string starting at AT+1"
   (let ((chars nil))
@@ -180,3 +189,24 @@
     (run-nan prog-chain "chain")
     (run-all prog-ftz "ftz")
     (run-all prog-chain "chain")))
+
+;; TXQ before non-2D TEX triggers TXQ-RETRY pre-declaration, and :f32 rnd=3 F2I pairs with both ftz=0 and ftz=1.
+(let ((prog-txq-retry (isa.sm53::sm53-program '((isa.sm53::txq :rd 0 :ra 1 :query 1 :offset 0 :mask 15)
+                                                (isa.sm53::tex :rd 4 :ra 2 :rb 255 :offset 0 :ttype 2 :array 0 :mask 15)
+                                                (isa.sm53::exit))))
+      (prog-pres-f2i (isa.sm53::sm53-program '((isa.sm53::fadd-r :rd 4 :ra 1 :rb 2)
+                                               (isa.sm53::f2i-r :rd 5 :rb 4 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 3)
+                                               (isa.sm53::exit))))
+      (prog-ftz-f2i (isa.sm53::sm53-program '((isa.sm53::fadd-r :rd 4 :ra 1 :rb 2 :ftz 1)
+                                              (isa.sm53::f2i-r :rd 5 :rb 4 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 3)
+                                              (isa.sm53::exit)))))
+  (flet ((run-texq (tag prog)
+           (let ((x (make-spvxlm-texq-xl)))
+             (setf (spvxlm-texq-unit-count x) 4)
+             (loop for w across prog for i from 0 do (setf (aref (spvxlm-texq-code x) i) w))
+             (let ((n (spvxlm-texq-translate x (length prog) 0 0)))
+               (format t "texq ~A: ok ~D env ~D why ~D~%" tag (if (> n 0) 1 0)
+                       (spvxlm-texq-env x) (spvxlm-texq-why x))))))
+    (run-texq "retry" prog-txq-retry)
+    (run-texq "preserve-f2i" prog-pres-f2i)
+    (run-texq "flush-f2i" prog-ftz-f2i)))

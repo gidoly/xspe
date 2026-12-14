@@ -14,8 +14,12 @@
 ;;   7 TLD.B 2D (ttype 1), Rb R20 (handle #x77), R21 (level), mask 0011 (x and y), Rd R18: R18 component 0, R19 component 1
 (in-package :isa.sm53)
 
+(defvar *sample-log* nil)
+
 (defun core::shade-tex-sample (k handle dim lod-kind flags x y z ref lod)
-  (declare (type (unsigned-byte 32) k handle dim lod-kind flags x y z ref lod) (ignore y z ref lod))
+  (declare (type (unsigned-byte 32) k handle dim lod-kind flags x y z ref lod))
+  (when (logtest flags 4)
+    (push (list k handle dim lod-kind flags x y z ref lod) *sample-log*))
   (logior (ash k 28) (ash dim 24) (ash lod-kind 20) (ash flags 16) (ash (logand handle 255) 8) (logand x 255)))
 
 (defvar *fetch-log* nil)
@@ -65,7 +69,7 @@
   (let* ((w (make-sm53-warp))
          (l0 (aref (sm53-warp-lanes w) 0))
          (prog (sm53-program (list insn (list 'exit)) :code (+ +org+ #x1000))))
-    (setq *fetch-log* nil)
+    (setq *fetch-log* nil *sample-log* nil)
     (dotimes (i (length prog))
       (with-isa (sm53) (set-mem 64 (+ +org+ #x1000 (* 8 i)) (aref prog i))))
     (funcall setup-fn l0)
@@ -157,3 +161,64 @@
           (error "Expected :not-described for ~S, got exc=0" bad))))))
 
 (check-tld-array)
+
+(defun check-tex-1d-array ()
+  (let ((d1 (tex-code 'shade-dim 'dim-1d))
+        (imp (tex-code 'shade-lod 'implicit))
+        (exp (tex-code 'shade-lod 'explicit)))
+    ;; 1. TEX 1D array, lod=0, mask=5 (x and z), ra=30 (#xBEEF0009 -> layer 9), coord=r31
+    (destructuring-bind (exc l0 log)
+        (run-one-tex (list 'tex :rd 4 :ra 30 :rb 255 :offset 5 :ttype 0 :array 1 :dc 0 :lod 0 :mask 5)
+                     (lambda (l0)
+                       (setf (aref *sm53-th* 5) #x00200051
+                             (aref (sm53-r l0) 30) #xBEEF0009
+                             (aref (sm53-r l0) 31) #x3F00001A
+                             (aref (sm53-r l0) 6) #xDEADBEEF)))
+      (declare (ignore log))
+      (let ((slog (nreverse *sample-log*)))
+        (unless (and (= exc 0)
+                     (equal slog (list (list 0 #x00200051 d1 imp 4 #x3F00001A 0 #x41100000 0 0)
+                                       (list 1 #x00200051 d1 imp 4 #x3F00001A 0 #x41100000 0 0)
+                                       (list 2 #x00200051 d1 imp 4 #x3F00001A 0 #x41100000 0 0)
+                                       (list 3 #x00200051 d1 imp 4 #x3F00001A 0 #x41100000 0 0)))
+                     (= (aref (sm53-r l0) 4) (logior (ash 0 28) (ash d1 24) (ash imp 20) (ash 4 16) (ash #x51 8) #x1A))
+                     (= (aref (sm53-r l0) 5) (logior (ash 2 28) (ash d1 24) (ash imp 20) (ash 4 16) (ash #x51 8) #x1A))
+                     (= (aref (sm53-r l0) 6) #xDEADBEEF))
+          (error "TEX 1D array lod=0 failed: exc=~S slog=~S" exc slog))))
+    ;; 2. TEX 1D array with depth compare (dc=1), lod=3 (explicit: m0=r20 lod, m1=r21 ref), mask=9 (x, w)
+    (destructuring-bind (exc l0 log)
+        (run-one-tex (list 'tex :rd 8 :ra 30 :rb 20 :offset 6 :ttype 0 :array 1 :dc 1 :lod 3 :mask 9)
+                     (lambda (l0)
+                       (setf (aref *sm53-th* 6) #x00200062
+                             (aref (sm53-r l0) 30) #xABCD0004
+                             (aref (sm53-r l0) 31) #x3F80002B
+                             (aref (sm53-r l0) 20) #x40000000
+                             (aref (sm53-r l0) 21) #x3F0000CC)))
+      (declare (ignore log))
+      (let ((slog (nreverse *sample-log*)))
+        (unless (and (= exc 0)
+                     (equal slog (list (list 0 #x00200062 d1 exp 6 #x3F80002B 0 #x40800000 #x3F0000CC #x40000000)
+                                       (list 1 #x00200062 d1 exp 6 #x3F80002B 0 #x40800000 #x3F0000CC #x40000000)
+                                       (list 2 #x00200062 d1 exp 6 #x3F80002B 0 #x40800000 #x3F0000CC #x40000000)))
+                     (= (aref (sm53-r l0) 8) (logior (ash 0 28) (ash d1 24) (ash exp 20) (ash 6 16) (ash #x62 8) #x2B))
+                     (= (aref (sm53-r l0) 9) #x3F800000))
+          (error "TEX 1D array DC lod=3 failed: exc=~S slog=~S" exc slog))))
+    ;; 3. TEX.B 1D array, lod=0 (rb=20 handle)
+    (destructuring-bind (exc l0 log)
+        (run-one-tex (list 'tex-b :rd 12 :ra 8 :rb 20 :ttype 0 :array 1 :dc 0 :lod 0 :mask 3)
+                     (lambda (l0)
+                       (setf (aref (sm53-r l0) 8) #xFFFF000C
+                             (aref (sm53-r l0) 9) #x3F40004D
+                             (aref (sm53-r l0) 20) #x00200083)))
+      (declare (ignore log))
+      (let ((slog (nreverse *sample-log*)))
+        (unless (and (= exc 0)
+                     (equal slog (list (list 0 #x00200083 d1 imp 4 #x3F40004D 0 #x41400000 0 0)
+                                       (list 1 #x00200083 d1 imp 4 #x3F40004D 0 #x41400000 0 0)
+                                       (list 2 #x00200083 d1 imp 4 #x3F40004D 0 #x41400000 0 0)
+                                       (list 3 #x00200083 d1 imp 4 #x3F40004D 0 #x41400000 0 0)))
+                     (= (aref (sm53-r l0) 12) (logior (ash 0 28) (ash d1 24) (ash imp 20) (ash 4 16) (ash #x83 8) #x4D))
+                     (= (aref (sm53-r l0) 13) (logior (ash 1 28) (ash d1 24) (ash imp 20) (ash 4 16) (ash #x83 8) #x4D)))
+          (error "TEX.B 1D array lod=0 failed: exc=~S slog=~S" exc slog))))))
+
+(check-tex-1d-array)

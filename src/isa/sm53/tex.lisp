@@ -225,6 +225,9 @@
   `(case (logior (ash ttype 2) (ash array 1) dc)
      (#b0000 (tex-form ,handle ,rb-off dim-1d 1 ,lod-kind ,l 0 ra))
      (#b0001 (tex-form ,handle ,rb-off dim-1d 1 ,lod-kind ,l 2 ra))
+     ;; UNVERIFIED: derived from ScarletNX emit_texture.c (1D_ARRAY / 1D_ARRAY.DC coordinate/layer layout)
+     (#b0010 (tex-form ,handle ,rb-off dim-1d 1 ,lod-kind ,l 4 (tex-reg ra 1)))
+     (#b0011 (tex-form ,handle ,rb-off dim-1d 1 ,lod-kind ,l 6 (tex-reg ra 1)))
      (#b0100 (tex-form ,handle ,rb-off dim-2d 2 ,lod-kind ,l 0 ra))
      (#b0101 (tex-form ,handle ,rb-off dim-2d 2 ,lod-kind ,l 2 ra))
      (#b0110 (tex-form ,handle ,rb-off dim-2d 2 ,lod-kind ,l 4 (tex-reg ra 1)))
@@ -232,7 +235,7 @@
      (#b1000 (tex-form ,handle ,rb-off dim-3d 3 ,lod-kind ,l 0 ra))
      (#b1100 (tex-form ,handle ,rb-off dim-cube 3 ,lod-kind ,l 0 ra))
      (#b1101 (tex-form ,handle ,rb-off dim-cube 3 ,lod-kind ,l 2 ra))
-     ;; a 1D array, a cube array (its layer and three coordinates) and the 3D forms with an array or a compare
+     ;; a cube array (its layer and three coordinates) and the 3D forms with an array or a compare
      (t (raise :not-described))))
 
 (defmacro tex-body (handle rb-off)
