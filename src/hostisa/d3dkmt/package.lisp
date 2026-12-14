@@ -82,8 +82,12 @@
     #:d3dkmt-nv-sm89-set-guard
     #:d3dkmt-nv-sm89-emit-s2r #:d3dkmt-nv-sm89-emit-mov-cr #:d3dkmt-nv-sm89-emit-mov-ir
     #:d3dkmt-nv-sm89-emit-iadd3-rr #:d3dkmt-nv-sm89-emit-imad-rr
+    #:d3dkmt-nv-sm89-emit-sel-rr #:d3dkmt-nv-sm89-emit-imnmx-rr #:d3dkmt-nv-sm89-emit-prmt-rr
+    #:d3dkmt-nv-sm89-emit-fadd-rr #:d3dkmt-nv-sm89-emit-fmul-rr #:d3dkmt-nv-sm89-emit-ffma-rr
+    #:d3dkmt-nv-sm89-emit-f2i-rr #:d3dkmt-nv-sm89-emit-i2f-rr
     #:d3dkmt-nv-sm89-emit-isetp-ir #:d3dkmt-nv-sm89-emit-isetp-rr #:d3dkmt-nv-sm89-emit-bra
-    #:d3dkmt-nv-sm89-emit-shf-ir #:d3dkmt-nv-sm89-emit-lop3-rr #:d3dkmt-nv-sm89-emit-shfl-ii
+    #:d3dkmt-nv-sm89-emit-shf-ir #:d3dkmt-nv-sm89-emit-shf-rr
+    #:d3dkmt-nv-sm89-emit-lop3-rr #:d3dkmt-nv-sm89-emit-shfl-ii
     #:d3dkmt-nv-sm89-emit-ldg #:d3dkmt-nv-sm89-emit-stg
     #:d3dkmt-nv-sm89-emit-lds #:d3dkmt-nv-sm89-emit-sts
     #:d3dkmt-nv-sm89-emit-atomg-nou #:d3dkmt-nv-sm89-emit-red
@@ -92,7 +96,13 @@
     #:d3dkmt-nv-sm89-build-grid-atomg-kernel
     #:d3dkmt-nv-sm89-build-shfl-xor-kernel #:d3dkmt-nv-sm89-build-ldg-add-kernel
     #:d3dkmt-nv-sm89-build-fill-kernel
+    #:d3dkmt-nv-sm89-build-blit-kernel #:d3dkmt-nv-sm89-build-tri-kernel
     #:d3dkmt-nv-exec #:make-d3dkmt-nv-exec
+    #:d3dkmt-nv-buf #:make-d3dkmt-nv-buf
+    #:d3dnvb-halloc #:d3dnvb-cpu-va #:d3dnvb-gpu-va #:d3dnvb-bytes #:d3dnvb-resident
+    #:d3dkmt-nv-buf-open #:d3dkmt-nv-buf-close
+    #:d3dkmt-nv-buf-write-u32 #:d3dkmt-nv-buf-read-u32
+    #:d3dkmt-nv-exec-wait-current
     #:d3dnvx-hpaging-queue #:d3dnvx-hpaging-sync #:d3dnvx-hfence
     #:d3dnvx-fence-cpu-va #:d3dnvx-fence-gpu-va
     #:d3dnvx-hring-alloc #:d3dnvx-ring-cpu-va #:d3dnvx-ring-gpu-va #:d3dnvx-ring-bytes #:d3dnvx-ring-put

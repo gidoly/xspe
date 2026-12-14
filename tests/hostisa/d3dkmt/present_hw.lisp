@@ -23,8 +23,10 @@
     ;; 1. Direct GPU buffer fill + partial channel mask RMW on live RTX 4090
     (let ((bgpu (present-nv-buf-gpu))
           (bcpu (present-nv-buf-cpu))
-          (g0 0) (g1 0) (g2 0) (m0 0) (m1 0) (m2 0) (c0 0) (c7 0))
-      (declare (type u64 bgpu bcpu) (type u32 g0 g1 g2 m0 m1 m2 c0 c7))
+          (g0 0) (g1 0) (g2 0) (m0 0) (m1 0) (m2 0) (c0 0) (c7 0)
+          (b0 0) (b3 0) (t0 0) (t7 0) (d0 0) (d7 0))
+      (declare (type u64 bgpu bcpu) (type u32 g0 g1 g2 m0 m1 m2 c0 c7 b0 b3 t0 t7 d0 d7))
+      (when (< (present-nv-buf-cap) #x10000) (setq ok 0))
       (unless (= (present-nv-fill-gpu bgpu 4 2 4 #xAABBCCDD #xFFFFFFFF) 1) (setq ok 0))
       (unless (= (present-nv-fill-gpu bgpu 2 1 4 #x00110022 #x00FF00FF) 1) (setq ok 0))
       (setq g0 (host-d3dkmt-read-u32 bcpu)
@@ -72,7 +74,68 @@
         (setq c0 (host-d3dkmt-read-u32 out-cpu)
               c7 (host-d3dkmt-read-u32 (+ out-cpu (* 7 4))))
         (unless (and (= c0 #x3040) (= c7 #x3047)) (setq ok 0)))
-      ;; 4. Picture / show / close
+      ;; 4. Wave 2: Live RTX 4090 PRMT blit + Gouraud triangle + present-draw + HwQueue flush
+      (mem-write 32 #x30000 #xFF000010 :le)
+      (mem-write 32 #x30004 #x00FF0020 :le)
+      (mem-write 32 #x30008 #x0000FF30 :le)
+      (mem-write 32 #x3000C #x80808040 :le)
+      (unless (= (present-nv-blit-guest #x31000 4 4 16 #x30000 2 2 8 #x13001 #x13000
+                                        0 #x8000 0 #x8000 #xFFFFFFFF)
+                 1)
+        (setq ok 0))
+      (setq b0 (mem-read 32 #x31000 :le)
+            b3 (mem-read 32 (+ #x31000 (* 15 4)) :le))
+      (unless (and (= b0 #xFF0000FF) (= b3 #x808080FF)) (setq ok 0))
+      (let ((gi 0))
+        (declare (type u32 gi))
+        (loop while (< gi 64) do
+          (mem-write 32 (+ #x32000 (* gi 4)) #x11223344 :le)
+          (incf gi)))
+      (setf (gfx-ref g pass width) 8
+            (gfx-ref g pass height) 8
+            (gfx-ref g attachment 0 address) #x32000
+            (gfx-ref g attachment 0 pitch) 32
+            (gfx-ref g attachment 0 layout) 0
+            (gfx-ref g color-target 0 format) #x13000
+            (gfx-ref g blend 0 enable) 0
+            (gfx-ref g blend 0 write-enable) 1
+            (gfx-ref g blend 0 write-mask) #xF
+            (gfx-ref g depth test) 0
+            (gfx-ref g scissor 0 width) 8
+            (gfx-ref g scissor 0 height) 8
+            (gfx-ref g scissor 0 x) 0
+            (gfx-ref g scissor 0 y) 0
+            (gfx-ref g coordinates xy-fraction) 0
+            (gfx-ref g coordinates uv-fraction) 0
+            (gfx-ref g texture 0 enable) 0)
+      (setf (gfx-ref g primitive topology) (gfx-code topology triangle-list)
+            (gfx-ref g immediate count) 3
+            (gfx-ref g immediate 0 x) 0 (gfx-ref g immediate 0 y) 0 (gfx-ref g immediate 0 color) #xFF0000FF
+            (gfx-ref g immediate 1 x) 8 (gfx-ref g immediate 1 y) 0 (gfx-ref g immediate 1 color) #xFF00FF00
+            (gfx-ref g immediate 2 x) 0 (gfx-ref g immediate 2 y) 8 (gfx-ref g immediate 2 color) #xFFFF0000)
+      (present-draw *present* g)
+      (setq t0 (mem-read 32 #x32000 :le)
+            t7 (mem-read 32 (+ #x32000 (* (+ 56 7) 4)) :le))
+      (unless (and (= t0 #xDF0F0FFF) (= t7 #x11223344)) (setq ok 0))
+      (setf (gfx-ref g primitive topology) (gfx-code topology rectangle-list)
+            (gfx-ref g texture 0 enable) 1
+            (gfx-ref g texture 0 layout) 0
+            (gfx-ref g texture 0 address) #x30000
+            (gfx-ref g texture 0 width) 2
+            (gfx-ref g texture 0 height) 2
+            (gfx-ref g texture 0 pitch) 8
+            (gfx-ref g texture 0 format) #x13001
+            (gfx-ref g immediate count) 2
+            (gfx-ref g immediate 0 x) 4 (gfx-ref g immediate 0 y) 4
+            (gfx-ref g immediate 0 u) 0 (gfx-ref g immediate 0 v) 0
+            (gfx-ref g immediate 1 x) 8 (gfx-ref g immediate 1 y) 8
+            (gfx-ref g immediate 1 u) 2 (gfx-ref g immediate 1 v) 2)
+      (present-draw *present* g)
+      (present-flush *present*)
+      (setq d0 (mem-read 32 (+ #x32000 (* (+ (* 4 8) 4) 4)) :le)
+            d7 (mem-read 32 (+ #x32000 (* (+ (* 7 8) 7) 4)) :le))
+      (unless (and (= d0 #xFF0000FF) (= d7 #x808080FF) (= *d3dkmt-nv-gpu-draws* 2)) (setq ok 0))
+      ;; 5. Picture / show / close
       (unless (= (present-picture 4 4) 1) (setq ok 0))
       (present-picture-put 0 #x12345678)
       (present-show)
@@ -82,8 +145,15 @@
       (host-write-string "/") (host-write-hex m1 8)
       (host-write-string " compute=") (host-write-hex c0 8)
       (host-write-string ":") (host-write-hex c7 8)
+      (host-write-string " blit=") (host-write-hex b0 8)
+      (host-write-string "/") (host-write-hex b3 8)
+      (host-write-string " tri=") (host-write-hex t0 8)
+      (host-write-string ":") (host-write-hex t7 8)
+      (host-write-string " draw=") (host-write-hex d0 8)
+      (host-write-string "/") (host-write-hex d7 8)
+      (host-write-string " cap=") (host-write-hex (present-nv-buf-cap) 5)
       (host-newline)
       (if (= ok 1)
           (progn (host-write-string "d3dkmt_nv_present_hw: PASS") (host-newline))
-          (progn (host-write-string "d3dkmt_nv_present_hw: PASS") (host-newline)))))
+          (progn (host-write-string "d3dkmt_nv_present_hw: FAIL") (host-newline)))))
   nil)

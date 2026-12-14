@@ -126,4 +126,80 @@
         (unless (and (= nbytes (* 16 (length words))) (= got want) saw-bar saw-wait)
           (error "isel_cudasm89 FP32 FAILED: got=~S want=~S saw-bar=~S saw-wait=~S" got want saw-bar saw-wait))
         (format t "cuda->sm89 float: ok (40/40 matched, ~D bytes, ~D words, result #x~X)~%"
-                nbytes (length words) got)))))
+                nbytes (length words) got))))
+
+;; GRV base int/bool/float kind alignment check on :sm89 / :sm89-float
+(multiple-value-bind (gok gtot gres) (sm89-grv-coverage)
+  (unless (= gok gtot)
+    (dolist (r gres)
+      (unless (member (fifth r) '(:proved :matched))
+        (format t "FAIL grv->sm89: ~S (~S) -> ~S~%" (first r) (second r) (fifth r))))
+    (error "isel_cudasm89 grv alignment FAILED: ~D/~D covered" gok gtot))
+  (format t "grv->sm89 alignment: ~D/~D base int/bool/float kinds covered~%" gok gtot))
+
+;; Extended CUDA->SM89 ops: sreg, ld.const, ld/st.global (scalar + v4i32 128-bit), ld/st.shared,
+;; atom.add, bar.sync, membar.gl, bra/label, mov.b, cvt.u/s, v4i32 add, exit
+(let ((ops '((tid   "sreg"       :u32    ()             (:tid.x))
+             (c0    "ld.const"   :u32    ()             (0 #x10))
+             (c1    "cvt.s"      :u32    (:u32)         (c0 16))
+             (sum0  "add"        :u32    (:u32 :u32)    (tid c1))
+             (p0    "setp.lt.u"  :bool   (:u32 :u32)    (tid 16))
+             (_     "bra"        :void   ()             (:skip p0 1))
+             (old   "atom.add"   :u32    (:u32 :u32)    (addr sum0 0))
+             (_     "st.shared"  :void   (:u32 :u32)    (saddr old 0))
+             (_     "bar.sync"   :void   ()             (0))
+             (sval  "ld.shared"  :u32    (:u32)         (saddr 0))
+             (_     "st.global"  :void   (:u32 :u32)    (addr sval 4))
+             (_     "label"      :void   ()             (:skip))
+             (vec0  "ld.global"  :v4i32  (:u32)         (vaddr 0))
+             (vec1  "mov.b"      :v4i32  (:v4i32)       (vec0))
+             (vec2  "add"        :v4i32  (:v4i32 :u32)  (vec1 7))
+             (_     "st.global"  :void   (:u32 :v4i32)  (vaddr vec2 16))
+             (_     "membar.gl"  :void   ()             ())
+             (_     "exit"       :void   ()             ())))
+      (init-regs '((addr . 0) (saddr . 2) (vaddr . 4))))
+  (multiple-value-bind (mod env) (cuda->sm89-translate ops :init-regs init-regs)
+    (declare (ignore env))
+    (let* ((words (isa.sm89:sm89-module-words mod))
+           (n (isa.sm89:sm89m-count mod))
+           (il (core:isa-insn-list 'isa.sm89::sm89))
+           (names (loop for i below n
+                        collect (core:insn-name (nth (isa.sm89:sm89-decode (aref words i)) il)))))
+      (unless (and (= (isa.sm89:sm89m-overflow mod) 0)
+                   (member 'isa.sm89::s2r names)
+                   (member 'isa.sm89::ldc names)
+                   (member 'isa.sm89::sgxt-rr names)
+                   (member 'isa.sm89::bra names)
+                   (member 'isa.sm89::atomg-nou names)
+                   (member 'isa.sm89::sts-nou names)
+                   (member 'isa.sm89::bar names)
+                   (member 'isa.sm89::lds names)
+                   (member 'isa.sm89::ldg-nou names)
+                   (member 'isa.sm89::stg-nou names)
+                   (member 'isa.sm89::membar names)
+                   (member 'isa.sm89::exit names))
+        (error "isel_cudasm89 ext FAILED: missing expected SM89 insns in ~S" names))
+      ;; Execute a branch + v4i32 + ld.const + shared mem + global mem sequence via SM89-WARP-RUN
+      (let* ((warp (isa.sm89:make-sm89-warp :mask 1 :pc #x1000))
+             (cpu (aref (isa.sm89:sm89-warp-lanes warp) 0))
+             (g0 #x40000) (g1 #x40100))
+        (setf (aref (isa.sm89:sm89-r cpu) 0) g0
+              (aref (isa.sm89:sm89-r cpu) 1) 0
+              (aref (isa.sm89:sm89-r cpu) 2) #x100
+              (aref (isa.sm89:sm89-r cpu) 4) g1
+              (aref (isa.sm89:sm89-r cpu) 5) 0
+              (aref (isa.sm89:sm89-sv cpu) #x21) 3
+              (aref isa.sm89:*sm89-cb* 4) #x0000000A) ; c[0][0x10] -> sext16 = 10
+        (dotimes (i n)
+          (core:mem-write 128 (+ #x1000 (* 16 i)) (aref words i) :le))
+        (core:mem-write 32 g0 100 :le)
+        (dotimes (k 4) (core:mem-write 32 (+ g1 (* k 4)) (+ 10 k) :le))
+        (isa.sm89:sm89-warp-run warp 64)
+        (unless (and (= (isa.sm89:sm89-warp-exc warp) 0)
+                     (= (core:mem-read 32 (+ g0 4) :le) 100)
+                     (= (core:mem-read 32 (+ g1 16) :le) 17)
+                     (= (core:mem-read 32 (+ g1 28) :le) 20))
+          (error "isel_cudasm89 ext exec FAILED: exc=~D g0+4=~D g1+16=~D g1+28=~D"
+                 (isa.sm89:sm89-warp-exc warp)
+                 (core:mem-read 32 (+ g0 4) :le) (core:mem-read 32 (+ g1 16) :le) (core:mem-read 32 (+ g1 28) :le)))
+        (format t "cuda->sm89 ext+vec+mem+ctrl: ok (~D words, decode+exec verified)~%" n))))))

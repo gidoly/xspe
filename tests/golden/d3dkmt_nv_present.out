@@ -1,4 +1,4 @@
 present: d3dkmt_nv: device 10DE:2684 (sm89) driver 62147 vram 24564 MiB compute ready
-present: d3dkmt_nv: gpu on, compute on, clears 3 (gpu 2, fallback 1), dispatches 5, draws skipped 0, frames 1
+present: d3dkmt_nv: gpu on, compute on, clears 3 (gpu 2, fallback 1), dispatches 8, draws skipped 0, frames 1
 d3dkmt_nv_present: PASS
 [exit 0]

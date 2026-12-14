@@ -30,11 +30,13 @@
   0)
 
 (defmacro cuda-put-lit (m str)
-  "Expand a compile-time literal string STR into byte writes to module M."
+  "Expand a compile-time literal string STR into byte writes to module M (LF-normalized)."
   (let ((mm (gensym "M")))
     `(let ((,mm ,m))
        ,@(loop for i below (length str)
-               collect `(cuda-put-byte ,mm ,(char-code (char str i))))
+               for ch = (char str i)
+               unless (char= ch #\Return)
+                 collect `(cuda-put-byte ,mm ,(char-code ch)))
        0)))
 
 (defun cuda-put-u32 (m v)

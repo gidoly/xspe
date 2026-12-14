@@ -45,5 +45,5 @@ ISA.SM89::CS2R -> NIL (cost 0, PROVED)
 (ISA.SM89::PLOP3 (:LUT0-LO . 4) (:LUT0-HI . 31) (:LUT1 . 0) (:PRED-C . 7)) -> ((%1 "or.pred" PA PB)) (cost 1000, PROVED)
 (ISA.SM89::PLOP3 (:LUT0-LO . 4) (:LUT0-HI . 7) (:LUT1 . 0) (:PRED-C . 7)) -> ((%1 "xor.pred" PA PB)) (cost 1000, PROVED)
 sm89->cuda: 46/46 int/pred proved by SAT
-sm89->cuda translate: ok (435 bytes)
+sm89->cuda translate: ok (427 bytes)
 [exit 0]

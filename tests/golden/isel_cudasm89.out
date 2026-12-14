@@ -49,4 +49,6 @@ selp -> ((%1 ISA.SM89::SEL-RR ISA.CUDA::A ISA.CUDA::B ISA.CUDA::C)) (cost 2006, 
 cuda->sm89: 44/48 int/pred proved by SAT
 cuda->sm89 translate: ok (352 bytes, 22 words, result #xBCD56)
 cuda->sm89 float: ok (40/40 matched, 272 bytes, 17 words, result #x0)
+grv->sm89 alignment: 54/54 base int/bool/float kinds covered
+cuda->sm89 ext+vec+mem+ctrl: ok (30 words, decode+exec verified)
 [exit 0]

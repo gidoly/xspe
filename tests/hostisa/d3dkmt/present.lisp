@@ -13,11 +13,18 @@
              (format t "FAIL ~A: got ~S expected ~S~%" name got exp))))
     (chk "open" (present-open 64 64 2) 0)
     (chk "nv-gpu" (present-nv-gpu) 1)
-    ;; Pack colour and mask derived from core:*texfmts* (#x13000 = a8b8g8r8, big-endian)
+    ;; Pack colour and mask derived from core:*texfmts* (#x13000 = a8b8g8r8, #x13001 = x8b8g8r8, #x13002 = a1b5g5r5)
     (let ((pcol (present-nv-pack-color #x13000 (f32-bits 1.0) (f32-bits 0.5) (f32-bits 0.25) (f32-bits 1.0)))
-          (pmask (present-nv-pack-mask #x13000 #x5)))
+          (pmask (present-nv-pack-mask #x13000 #x5))
+          (p16 (present-nv-pack-color16 #x13002 (f32-bits 1.0) (f32-bits 0.0) (f32-bits 0.0) (f32-bits 1.0)))
+          (sel (present-nv-prmt-compose (logand (present-nv-prmt-sel #x13001 1) #xFFFF)
+                                        (logand (present-nv-prmt-sel #x13000 0) #xFFFF))))
       (chk "pack-a8b8g8r8" pcol #xFF8040FF)
-      (chk "mask-rb" pmask #xFF00FF00))
+      (chk "mask-rb" pmask #xFF00FF00)
+      (chk "pack16-a1b5g5r5" p16 #x1F80)
+      (chk "prmt-comp" sel #x3210)
+      (chk "aor-x8b8g8r8" (present-nv-prmt-alpha-or #x13001 1) #xFF000000)
+      (chk "stg-64k" (present-nv-buf-cap) #x10000))
     ;; Direct GPU buffer 2D fill + masked RMW via SM89 fill-kernel on :nv ref
     (let ((bgpu (present-nv-buf-gpu))
           (bcpu (present-nv-buf-cpu)))
@@ -51,6 +58,66 @@
     (present-clear *present* g)
     (chk "clears-gpu" *d3dkmt-nv-gpu-clears* 2)
     (chk "clears-fb" *d3dkmt-nv-fallback-clears* 1)
+    ;; Wave 2: 2D scaled PRMT blit in guest RAM (#x13001 opaque x8b8g8r8 -> #x13000 a8b8g8r8)
+    (mem-write 32 #x30000 #xFF000010 :le) ; BE x=10, B=00, G=00, R=FF
+    (mem-write 32 #x30004 #x00FF0020 :le) ; BE x=20, B=00, G=FF, R=00
+    (mem-write 32 #x30008 #x0000FF30 :le) ; BE x=30, B=FF, G=00, R=00
+    (mem-write 32 #x3000C #x80808040 :le) ; BE x=40, B=80, G=80, R=80
+    (chk "blit-guest"
+         (present-nv-blit-guest #x31000 4 4 16 #x30000 2 2 8 #x13001 #x13000
+                                0 #x8000 0 #x8000 #xFFFFFFFF)
+         1)
+    (chk "blit-00" (mem-read 32 #x31000 :le) #xFF0000FF)
+    (chk "blit-33" (mem-read 32 (+ #x31000 (* 15 4)) :le) #x808080FF)
+    ;; Wave 2: Direct GPU Gouraud triangle rasterizer
+    (dotimes (i 64)
+      (mem-write 32 (+ #x32000 (* i 4)) #x11223344 :le))
+    (setf (gfx-ref g pass width) 8
+          (gfx-ref g pass height) 8
+          (gfx-ref g attachment 0 address) #x32000
+          (gfx-ref g attachment 0 pitch) 32
+          (gfx-ref g attachment 0 layout) 0
+          (gfx-ref g color-target 0 format) #x13000
+          (gfx-ref g blend 0 enable) 0
+          (gfx-ref g blend 0 write-enable) 1
+          (gfx-ref g blend 0 write-mask) #xF
+          (gfx-ref g depth test) 0
+          (gfx-ref g scissor 0 width) 8
+          (gfx-ref g scissor 0 height) 8
+          (gfx-ref g scissor 0 x) 0
+          (gfx-ref g scissor 0 y) 0
+          (gfx-ref g coordinates xy-fraction) 0
+          (gfx-ref g coordinates uv-fraction) 0
+          (gfx-ref g texture 0 enable) 0)
+    (setf (gfx-ref g primitive topology) (gfx-code topology triangle-list)
+          (gfx-ref g immediate count) 3
+          (gfx-ref g immediate 0 x) 0 (gfx-ref g immediate 0 y) 0 (gfx-ref g immediate 0 color) #xFF0000FF
+          (gfx-ref g immediate 1 x) 8 (gfx-ref g immediate 1 y) 0 (gfx-ref g immediate 1 color) #xFF00FF00
+          (gfx-ref g immediate 2 x) 0 (gfx-ref g immediate 2 y) 8 (gfx-ref g immediate 2 color) #xFFFF0000)
+    (present-draw *present* g)
+    ;; Inside (0,0) pixel center (0.5, 0.5): R=223 (#xDF), G=15 (#x0F), B=15 (#x0F), A=255 (#xFF) -> #xDF0F0FFF
+    (chk "draw-tri-00" (mem-read 32 #x32000 :le) #xDF0F0FFF)
+    (chk "draw-tri-77-out" (mem-read 32 (+ #x32000 (* (+ 56 7) 4)) :le) #x11223344)
+    ;; Wave 2: Textured rectangle-list via present-draw -> BLIT kernel
+    (setf (gfx-ref g primitive topology) (gfx-code topology rectangle-list)
+          (gfx-ref g texture 0 enable) 1
+          (gfx-ref g texture 0 layout) 0
+          (gfx-ref g texture 0 address) #x30000
+          (gfx-ref g texture 0 width) 2
+          (gfx-ref g texture 0 height) 2
+          (gfx-ref g texture 0 pitch) 8
+          (gfx-ref g texture 0 format) #x13001
+          (gfx-ref g immediate count) 2
+          (gfx-ref g immediate 0 x) 4 (gfx-ref g immediate 0 y) 4
+          (gfx-ref g immediate 0 u) 0 (gfx-ref g immediate 0 v) 0
+          (gfx-ref g immediate 1 x) 8 (gfx-ref g immediate 1 y) 8
+          (gfx-ref g immediate 1 u) 2 (gfx-ref g immediate 1 v) 2)
+    (present-draw *present* g)
+    (chk "draw-tex-rect-44" (mem-read 32 (+ #x32000 (* (+ (* 4 8) 4) 4)) :le) #xFF0000FF)
+    (chk "draw-tex-rect-77" (mem-read 32 (+ #x32000 (* (+ (* 7 8) 7) 4)) :le) #x808080FF)
+    (present-flush *present*)
+    (chk "draws-gpu" *d3dkmt-nv-gpu-draws* 2)
+    (chk "draws-pr" (pr-draws *present*) 2)
     ;; Direct SM89 user kernel dispatch via present-nv-compute
     (host-d3dkmt-arg-clear)
     (let ((kb (d3dkmt-nv-sm89-build-add-tid-kernel 0))
