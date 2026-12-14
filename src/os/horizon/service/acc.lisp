@@ -782,6 +782,43 @@
   :outs ((license u32) (expiration i64))
   (setq license 0 expiration 0) rc-ok)
 
+(defipc-command "nn::account::baas::IAdministrator" 0 "CheckAvailability"
+  rc-ok)
+
+(defipc-command "nn::account::baas::IAdministrator" 1 "GetAccountId"
+  :outs ((id "nn::account::NetworkServiceAccountId"))
+  (setq id (acc-account-id self)) rc-ok)
+
+(defipc-command "nn::account::baas::IAdministrator" 2 "EnsureIdTokenCacheAsync"
+  :out-objects ((context "nn::account::detail::IAsyncContext"))
+  (acc-async context))
+
+(defipc-command "nn::account::baas::IAdministrator" 3 "LoadIdTokenCacheDeprecated"
+  :buffers ((token #x6))
+  :outs ((size u32))
+  (setq size (acc-token token token-size 0)) rc-ok)
+
+(defipc-command "nn::account::baas::IAdministrator" 4 "LoadIdTokenCache"
+  :buffers ((token #x6))
+  :outs ((size u32))
+  (setq size (acc-token token token-size 1)) rc-ok)
+
+(defipc-command "nn::account::baas::IAdministrator" 120 "GetNintendoAccountId"
+  :outs ((id u64))
+  (setq id (acc-account-id self)) rc-ok)
+
+(defipc-command "nn::account::baas::IAdministrator" 130 "GetNintendoAccountUserResourceCache"
+  :buffers ((base #x1A) (extra #x6))
+  :outs ((id u64))
+  (dotimes (i base-size) (ww8 (+ base i) 0))
+  (dotimes (i extra-size) (ww8 (+ extra i) 0))
+  (setq id (acc-account-id self))
+  rc-ok)
+
+(defipc-command "nn::account::baas::IAdministrator" 140 "GetNetworkServiceLicenseCache"
+  :outs ((license u32) (expiration i64))
+  (setq license 0 expiration 0) rc-ok)
+
 (defipc-command "nn::account::baas::IAdministrator" 141 "RefreshNetworkServiceLicenseCacheAsync"
   :out-objects ((context "nn::account::detail::IAsyncContext"))
   (acc-async context))
@@ -789,6 +826,10 @@
 (defipc-command "nn::account::baas::IAdministrator" 143 "GetNetworkServiceLicenseCacheEx"
   :outs ((license u32) (expiration i64))
   (setq license 0 expiration 0) rc-ok)
+
+(defipc-command "nn::account::baas::IAdministrator" 200 "IsRegistered"
+  :outs ((registered b8))
+  (setq registered 1) rc-ok)
 
 (defipc-command "nn::account::baas::IAdministrator" 250 "IsLinkedWithNintendoAccount"
   :outs ((linked b8))
@@ -1036,7 +1077,7 @@
 (defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 205 "GetProfileEditor"
   :args ((in-raw (bytes #x10 8)))
   :out-objects ((out-obj0 "nn::account::profile::IProfileEditor"))
-  (sysmisc-give out-obj0 "nn::account::profile::IProfileEditor"))
+  (acc-give out-obj0 in-raw "nn::account::profile::IProfileEditor"))
 
 (defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 206 "CompleteUserRegistrationForcibly"
   :args ((in-raw (bytes #x10 8)))
@@ -1085,7 +1126,7 @@
 (defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 250 "GetBaasAccountAdministrator"
   :args ((in-raw (bytes #x10 8)))
   :out-objects ((out-obj0 "nn::account::baas::IAdministrator"))
-  (sysmisc-give out-obj0 "nn::account::baas::IAdministrator"))
+  (acc-give out-obj0 in-raw "nn::account::baas::IAdministrator"))
 
 (defipc-command "nn::account::IAccountEntityServiceForAccountPolicy" 251 "SynchronizeNetworkServiceAccountsSnapshotAsync"
   :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
@@ -1230,29 +1271,29 @@
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 0 "GetUserCount"
   :outs ((out-raw (bytes #x4 4)))
-  (sysh-zero-out out-raw 4) rc-ok)
+  (out-put out-raw 4 *acc-user-count*) rc-ok)
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 1 "GetUserExistence"
   :args ((in-raw (bytes #x10 8)))
   :outs ((out-raw (bytes #x1 1)))
-  (sysh-zero-out out-raw 1) rc-ok)
+  (out-put out-raw 1 (if (acc-user-at-p in-raw) 1 0)) rc-ok)
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 2 "ListAllUsers"
   :buffers ((buf0 #xa))
-  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+  (acc-list buf0 buf0-size 1) rc-ok)
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 3 "ListOpenUsers"
   :buffers ((buf0 #xa))
-  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+  (acc-list buf0 buf0-size 2) rc-ok)
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 4 "GetLastOpenedUser"
   :outs ((out-raw (bytes #x10 8)))
-  (sysh-zero-out out-raw 16) rc-ok)
+  (acc-put-uid out-raw *acc-selected*) rc-ok)
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 5 "GetProfile"
   :args ((in-raw (bytes #x10 8)))
   :out-objects ((out-obj0 "nn::account::profile::IProfile"))
-  (sysmisc-give out-obj0 "nn::account::profile::IProfile"))
+  (acc-give out-obj0 in-raw "nn::account::profile::IProfile"))
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 6 "GetProfileDigest"
   :args ((in-raw (bytes #x10 8)))
@@ -1267,12 +1308,14 @@
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 51 "TrySelectUserWithoutInteractionDeprecated"
   :args ((in-raw (bytes #x1 1)))
   :outs ((out-raw (bytes #x10 8)))
-  (sysh-zero-out out-raw 16) rc-ok)
+  (if (= *acc-user-count* 1) (acc-put-uid out-raw 0) (acc-put-uid-at out-raw 0 0))
+  rc-ok)
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 52 "TrySelectUserWithoutInteraction"
   :args ((in-raw (bytes #x8 8)))
   :outs ((out-raw (bytes #x10 8)))
-  (sysh-zero-out out-raw 16) rc-ok)
+  (if (= *acc-user-count* 1) (acc-put-uid out-raw 0) (acc-put-uid-at out-raw 0 0))
+  rc-ok)
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 99 "DebugActivateOpenContextRetention"
   :out-objects ((out-obj0 "nn::account::detail::ISessionObject"))
@@ -1285,20 +1328,20 @@
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 101 "GetBaasAccountManagerForApplication"
   :args ((in-raw (bytes #x10 8)))
   :out-objects ((out-obj0 "nn::account::baas::IManagerForApplication"))
-  (sysmisc-give out-obj0 "nn::account::baas::IManagerForApplication"))
+  (acc-give out-obj0 in-raw "nn::account::baas::IManagerForApplication"))
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 102 "AuthenticateApplicationAsync"
   :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
-  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+  (acc-async out-obj0))
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 103 "CheckNetworkServiceAvailabilityAsync"
   :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
-  (sysmisc-give out-obj0 "nn::account::detail::IAsyncContext"))
+  (acc-async out-obj0))
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 110 "StoreSaveDataThumbnail"
   :args ((in-raw (bytes #x10 8)))
   :buffers ((buf0 #x5))
-  rc-ok)
+  (acc-thumbnail in-raw buf0-size))
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 111 "ClearSaveDataThumbnail"
   :args ((in-raw (bytes #x10 8)))
@@ -1313,11 +1356,11 @@
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 130 "LoadOpenContext"
   :args ((in-raw (bytes #x10 8)))
   :out-objects ((out-obj0 "nn::account::baas::IManagerForApplication"))
-  (sysmisc-give out-obj0 "nn::account::baas::IManagerForApplication"))
+  (acc-give out-obj0 in-raw "nn::account::baas::IManagerForApplication"))
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 131 "ListOpenContextStoredUsers"
   :buffers ((buf0 #xa))
-  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+  (acc-list buf0 buf0-size (if (/= *acc-context-stored* 0) 2 0)) rc-ok)
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 140 "InitializeApplicationInfoV1"
   :args ((pid pid))
@@ -1325,7 +1368,7 @@
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 141 "ListQualifiedUsers"
   :buffers ((buf0 #xa))
-  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+  (acc-list buf0 buf0-size 1) rc-ok)
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 150 "IsUserAccountSwitchLocked"
   :outs ((out-raw (bytes #x1 1)))

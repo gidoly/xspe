@@ -401,11 +401,14 @@
       *cpug-rst*
       (let* ((sc (car-set-clr off))
              (v (dev-read *car* (if (= sc #xFFFF) off (ldb (byte 16 0) sc)))))
-        (if (and (or (= off #x80) (= off #x90) (= off #xA0) (= off #xB0) (= off #xC0) (= off #xD0) (= off #xE0) (= off #xE8)
-                     (= off #x5A4) (= off #x5E8))
-                 (logbitp 30 v))
-            (logior v (ash 1 27))
-            v))))
+        (cond ((and (or (= off #x80) (= off #x90) (= off #xA0) (= off #xB0) (= off #xC0) (= off #xD0) (= off #xE0) (= off #xE8)
+                        (= off #x5A4) (= off #x5E8))
+                    (logbitp 30 v))
+               (logior v (ash 1 27)))
+              ;; PLLE_MISC (ECh) bit 11 is PLLE_LOCK when PLLE_BASE (E8h) is enabled ([T210TRM] 5.2.35)
+              ((and (= off #xEC) (logtest (dev-read *car* #xE8) #xC0000000))
+               (logior v (ash 1 11)))
+              (t v)))))
 
 (defun car-set-clr (off)
   "the register a SET or CLR register at OFF acts on, and 1 for SET, 0 for CLR; #xFFFF when OFF is neither"

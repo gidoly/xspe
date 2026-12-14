@@ -79,6 +79,13 @@
   (check "GICC_PMR secure" (soc-read32 #x50042004) #x80)
   (check "GICC_IIDR: the GIC-400's" (soc-read32 #x500420FC) #x0202143B))
 
+(defun test-car-plle ()
+  (soc-reset)
+  (w32 #x600060EC #x1)
+  (check "CAR PLLE_MISC: unlocked while PLLE_BASE disabled" (logbitp 11 (soc-read32 #x600060EC)) nil)
+  (w32 #x600060E8 #x80000000)
+  (check "CAR PLLE_MISC: PLLE_LOCK set when PLLE_BASE enabled" (logbitp 11 (soc-read32 #x600060EC)) t))
+
 (defun test-tzram ()
   (soc-reset)
   (w32 #x7C01FFFC #xC0FFEE11)
@@ -237,4 +244,5 @@
 (test-tzram)
 (test-sysctr)
 (test-gic-window)
+(test-car-plle)
 (format t "nx_soc: all passed~%")

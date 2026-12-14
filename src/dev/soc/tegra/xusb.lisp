@@ -73,8 +73,8 @@
         (setf (dev-reg (txusb-block x b) off) (aref *xusb-regs* (+ (* 4 k) 2))
               (aref (txusb-wm x) (+ (* b +dev-words+) (logand (ash off -2) (- +dev-words+ 1))))
               (aref *xusb-regs* (+ (* 4 k) 3)))))
-  ;; gen/xusb.lisp omits port arrays after port 0: copy port 0's PORTSC..PORTHLPMC template to ports 1..8
-  ;; *(UNVERIFIED: port reset values beyond port 0 assumed identical to port 0)*
+  ;; gen/xusb.lisp omits port arrays after port 0: copy port 0's PORTSC..PORTHLPMC template (#x420..#x42C)
+  ;; to ports 1..8 ([XHCI] 5.4.8 PORTSC.PP=1; UNVERIFIED: Tegra-specific reset bits beyond port 0 assumed identical)
   (let ((xhci (txusb-xhci x)))
     (loop for p from 1 below 9 do
       (dotimes (r 4)
@@ -178,6 +178,16 @@
           ;; xHCI USBSTS (24h): HSE (2), EINT (3), PCD (4), SRE (10) are RW1C
           ((and (= b 3) (= off #x24))
            (dev-clear-bits d #x24 (logand v mask #x41C)))
+          ;; xHCI PORTSC (420h + 16*p, 0 <= p < 9): PED (1) and CSC..CEC (23:17) are RW1C ([XHCI] 5.4.8);
+          ;; PR (4) and WPR (31) clear at once when no device is attached (CCS 0 = 0; UNVERIFIED)
+          ((and (= b 3) (>= off #x420) (< off #x4B0) (= (logand off #xF) 0))
+           (dev-clear-bits d off (logand v mask #x00FE0002))
+           (let* ((wm (logand mask (aref (txusb-wm x) (+ (* 3 +dev-words+) (logand (ash off -2) (- +dev-words+ 1))))))
+                  (cur (dev-reg d off))
+                  (nxt (dev-merge cur v (logand wm (lognot #x00FE0002)))))
+             (when (= (logand nxt 1) 0)
+               (setq nxt (logand nxt (lognot #x80000010))))
+             (setf (dev-reg d off) nxt)))
           (t
            (let ((wm (logand mask (aref (txusb-wm x) (+ (* b +dev-words+) (logand (ash off -2) (- +dev-words+ 1)))))))
              (setf (dev-reg d off) (dev-merge (dev-reg d off) v wm)))

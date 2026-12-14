@@ -395,4 +395,43 @@
 (check "olsc GetResult -> MembershipRequired (2124-5113)"
        (ask *olsc-res* "GetResult" 0) #x27F27C)
 
+(format t "~%---- apm:sys and clkrst~%")
+(defparameter *apmsys* (open-service "apm:sys"))
+(request 4 6 '(1))
+(check "apm:sys SetCpuBoostMode FastLoad" (ask *apmsys* "apm:sys SetCpuBoostMode" 0) 0)
+(request 4 7 '())
+(check "apm:sys GetCurrentPerformanceConfiguration -> Config13"
+       (list (ask *apmsys* "apm:sys GetCurrentPerformanceConfiguration" 1) (reply32 0))
+       '(0 #x92220009))
+(request 4 8 '())
+(check "apm:sys GetCurrentPerformanceMode -> Boost"
+       (list (ask *apmsys* "apm:sys GetCurrentPerformanceMode" 1) (reply32 0))
+       '(0 1))
+(defparameter *clkrst* (open-service "clkrst"))
+(defparameter *clk-ses* (ask-h *clkrst* 0 '(0 0) "clkrst OpenSession"))
+(request 4 1 '())
+(ask *clk-ses* "DisableClock" 0)
+(request 4 2 '())
+(ask *clk-ses* "AssertReset" 0)
+(request 4 5 '())
+(ask *clk-ses* "DisablePower" 0)
+(request 4 7 '(204000000))
+(ask *clk-ses* "SetClockRate" 0)
+(request 4 9 '(12000000))
+(ask *clk-ses* "SetMinimumVoltageClockRate" 0)
+(request 4 6 '())
+(check "clkrst GetModuleState"
+       (list (ask *clk-ses* "GetModuleState" 3) (logand (reply32 0) #xFFFFFF) (reply32 1) (reply32 2))
+       '(0 #x000100 204000000 12000000))
+(request 4 0 '())
+(ask *clk-ses* "EnableClock" 0)
+(request 4 3 '())
+(ask *clk-ses* "DeassertReset" 0)
+(request 4 4 '())
+(ask *clk-ses* "EnablePower" 0)
+(request 4 6 '())
+(check "clkrst GetModuleState restored"
+       (list (ask *clk-ses* "GetModuleState" 3) (logand (reply32 0) #xFFFFFF))
+       '(0 #x010001))
+
 (format t "requests with no body here: ~D, to undeclared commands: ~D~%" *ipc-todo* *ipc-unknown*)

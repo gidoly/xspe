@@ -4,17 +4,22 @@
 
 (in-package :os.horizon.service)
 
-(declaim (type (simple-array (unsigned-byte 32) (128)) *clkrst-rates*))
+(declaim (type (simple-array (unsigned-byte 32) (128)) *clkrst-rates* *clkrst-min-volt*))
 
-(declaim (type (simple-array (unsigned-byte 8) (128)) *clkrst-enabled*))
+(declaim (type (simple-array (unsigned-byte 8) (128)) *clkrst-enabled* *clkrst-reset* *clkrst-power*))
 
 (defparameter *clkrst-rates* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *clkrst-min-volt* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defparameter *clkrst-enabled* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 1))
+(defparameter *clkrst-reset* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *clkrst-power* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 1))
 
 (defun clkrst-reset ()
-  "reset clkrst rate/enable tables at boot (services-reset, hooks.lisp)"
-  (dotimes (i 128) (setf (aref *clkrst-rates* i) 0 (aref *clkrst-enabled* i) 1))
+  "reset clkrst rate/enable/reset/power tables at boot (services-reset, hooks.lisp)"
+  (dotimes (i 128)
+    (setf (aref *clkrst-rates* i) 0 (aref *clkrst-min-volt* i) 0
+          (aref *clkrst-enabled* i) 1 (aref *clkrst-reset* i) 0 (aref *clkrst-power* i) 1))
   nil)
 
 (defipc-command "nn::clkrst::IArbitrationManager" 0 "ReleaseControl_2"
@@ -49,19 +54,24 @@
   rc-ok)
 
 (defipc-command "nn::clkrst::IClkrstSession" 2 "AssertReset"
+  (when (< self 128) (setf (aref *clkrst-reset* self) 1))
   rc-ok)
 
 (defipc-command "nn::clkrst::IClkrstSession" 3 "DeassertReset"
+  (when (< self 128) (setf (aref *clkrst-reset* self) 0))
   rc-ok)
 
 (defipc-command "nn::clkrst::IClkrstSession" 4 "EnablePower"
+  (when (< self 128) (setf (aref *clkrst-power* self) 1))
   rc-ok)
 
 (defipc-command "nn::clkrst::IClkrstSession" 5 "DisablePower"
+  (when (< self 128) (setf (aref *clkrst-power* self) 0))
   rc-ok)
 
 (defipc-command "nn::clkrst::IClkrstSession" 9 "SetMinimumVoltageClockRate"
   :args ((in-raw (bytes #x4 4)))
+  (when (< self 128) (setf (aref *clkrst-min-volt* self) (wr32 in-raw)))
   rc-ok)
 
 (defipc-command "nn::clkrst::IClkrstSession" 10 "GetPossibleClockRates"
@@ -100,30 +110,36 @@
     (when (= r rc-ok)
       (let ((slot (- out-obj0 1)))
         (declare (type (unsigned-byte 32) slot))
-        (setf (aref *clkrst-rates* slot) #x60000000 (aref *clkrst-enabled* slot) 1)))
+        (when (< slot 128)
+          (setf (aref *clkrst-rates* slot) #x60000000 (aref *clkrst-min-volt* slot) 0
+                (aref *clkrst-enabled* slot) 1 (aref *clkrst-reset* slot) 0 (aref *clkrst-power* slot) 1))))
     r))
 
 (defipc-command "nn::clkrst::IClkrstSession" 0 "EnableClock"
-  (when (< self obj-max) (setf (aref *clkrst-enabled* self) 1))
+  (when (< self 128) (setf (aref *clkrst-enabled* self) 1))
   rc-ok)
 
 (defipc-command "nn::clkrst::IClkrstSession" 1 "DisableClock"
-  (when (< self obj-max) (setf (aref *clkrst-enabled* self) 0))
+  (when (< self 128) (setf (aref *clkrst-enabled* self) 0))
   rc-ok)
 
 (defipc-command "nn::clkrst::IClkrstSession" 6 "GetModuleState"
   :outs ((out-raw (bytes #xC 4)))
+  ;; UNVERIFIED: flags layout beyond clock_enabled(+0) and clock_rate(+4)
   (misc-zero-raw out-raw 12)
-  (out-put out-raw 1 (if (< self obj-max) (aref *clkrst-enabled* self) 1))
-  (out-put (+ out-raw 4) 4 (if (< self obj-max) (aref *clkrst-rates* self) #x60000000))
+  (out-put out-raw 1 (if (< self 128) (aref *clkrst-enabled* self) 1))
+  (out-put (+ out-raw 1) 1 (if (< self 128) (aref *clkrst-reset* self) 0))
+  (out-put (+ out-raw 2) 1 (if (< self 128) (aref *clkrst-power* self) 1))
+  (out-put (+ out-raw 4) 4 (if (< self 128) (aref *clkrst-rates* self) #x60000000))
+  (out-put (+ out-raw 8) 4 (if (< self 128) (aref *clkrst-min-volt* self) 0))
   rc-ok)
 
 (defipc-command "nn::clkrst::IClkrstSession" 7 "SetClockRate"
   :args ((in-raw (bytes #x4 4)))
-  (when (< self obj-max) (setf (aref *clkrst-rates* self) (wr32 in-raw)))
+  (when (< self 128) (setf (aref *clkrst-rates* self) (wr32 in-raw)))
   rc-ok)
 
 (defipc-command "nn::clkrst::IClkrstSession" 8 "GetClockRate"
   :outs ((out-raw (bytes #x4 4)))
-  (out-put out-raw 4 (if (< self obj-max) (aref *clkrst-rates* self) #x60000000))
+  (out-put out-raw 4 (if (< self 128) (aref *clkrst-rates* self) #x60000000))
   rc-ok)

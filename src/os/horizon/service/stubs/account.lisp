@@ -79,27 +79,6 @@
 (defipc-command "nn::account::IBaasAccessTokenAccessor" 51 "UnregisterNotificationTokenAsync"
   :unserved t :nosig t :firmware "1.0.0-6.2.0")
 
-(defipc-command "nn::account::baas::IAdministrator" 0 "CheckAvailability"
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::account::baas::IAdministrator" 1 "GetAccountId"
-  :outs ((out-raw (bytes #x8 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::account::baas::IAdministrator" 2 "EnsureIdTokenCacheAsync"
-  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::account::baas::IAdministrator" 3 "LoadIdTokenCacheDeprecated"
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "LoadIdTokenCache 1.0.0-18.1.0; LoadIdTokenCacheDeprecated 19.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::account::baas::IAdministrator" 4 "LoadIdTokenCache"
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "19.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::account::baas::IAdministrator" 100 "SetSystemProgramIdentification"
   :args ((pid pid))
   :buffers ((buf0 #x19 u8 #x301))
@@ -126,18 +105,9 @@
   :outs ((out-raw (bytes #x4 4)))
   :unserved t :firmware "6.1.0+" :layout "ns1/23.0.1")
 
-(defipc-command "nn::account::baas::IAdministrator" 120 "GetNintendoAccountId"
-  :outs ((out-raw (bytes #x8 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::account::baas::IAdministrator" 121 "CalculateNintendoAccountAuthenticationFingerprint"
   :outs ((out-raw (bytes #x20 8)))
   :unserved t :firmware "9.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::account::baas::IAdministrator" 130 "GetNintendoAccountUserResourceCache"
-  :buffers ((buf0 #x1A) (buf1 #x6))
-  :outs ((out-raw (bytes #x8 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::account::baas::IAdministrator" 131 "RefreshNintendoAccountUserResourceCacheAsync"
   :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
@@ -169,10 +139,6 @@
   :outs ((out-raw (bytes #x8 8)))
   :unserved t :firmware "19.0.0+" :layout "ns1/23.0.1")
 
-(defipc-command "nn::account::baas::IAdministrator" 140 "GetNetworkServiceLicenseCache"
-  :outs ((out-raw (bytes #x10 8)))
-  :unserved t :firmware "5.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::account::baas::IAdministrator" 142 "RefreshNetworkServiceLicenseCacheAsyncIfSecondsElapsed"
   :args ((in-raw (bytes #x4 4)))
   :outs ((out-raw (bytes #x1 1)))
@@ -203,10 +169,6 @@
   :args ((in-raw (bytes #x10 8)))
   :out-objects ((out-obj0 "xspe::stub::IObject"))
   :unserved t :firmware "20.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::account::baas::IAdministrator" 200 "IsRegistered"
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::account::baas::IAdministrator" 201 "RegisterAsync"
   :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))

@@ -102,6 +102,8 @@ ok se KEYTABLE_ACCESS: at reset a key reads back
 ok se KEYTABLE_ACCESS: a protected key reads 0
 ok se KEYTABLE_ACCESS: sticky, 7 bits
 ok se KEYTABLE_ACCESS: KEYUPDATE off drops the write
+ok se KEYTABLE_DST: KEYUPDATE off drops RNG to slot 4
+ok se KEYTABLE_DST: RNG writes key to slot 6 when allowed
 ok se security registers at reset
 ok se SE_SECURITY: PERKEY_SETTING sticky, SOFT_SETTING free
 ok se CRYPTO_SECURITY_PERKEY: sticky, 16 bits
@@ -155,4 +157,5 @@ tegra xusb: the host's Falcon started at boot vector 00000000, firmware at 00000
 ok xusb falcon HLE: HCSPARAMS1 9 ports, CNR cleared, HCH set
 ok xusb USBCMD.RS clears USBSTS.HCH
 ok xusb USBCMD.HCRST self-clears, sets HCH, preserves ready CNR
+ok xusb PORTSC: RW1C cleared, empty PR cleared, PP kept
 [exit 0]

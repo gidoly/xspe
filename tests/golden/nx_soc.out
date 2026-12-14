@@ -55,5 +55,7 @@ ok GICD_ITARGETSR0 through the bus: the accessing CPU's bit
 ok GICC_PMR 80h read non-secure: shifted left, 0
 ok GICC_PMR secure
 ok GICC_IIDR: the GIC-400's
+ok CAR PLLE_MISC: unlocked while PLLE_BASE disabled
+ok CAR PLLE_MISC: PLLE_LOCK set when PLLE_BASE enabled
 nx_soc: all passed
 [exit 0]

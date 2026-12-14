@@ -10,6 +10,45 @@ ok: other bytes
 sm GetServiceHandle spl:: 0
 spl: GenerateRandomBytes 32: 0
 ok: bytes written
+spl: GetConfig HardwareType: 0 00000000 00000000
+ok: HardwareType Icosa
+spl: GetConfig DeviceId: 0 05060708 01020304
+ok: DeviceId
+sm GetServiceHandle spl:es: 0
+spl:es GenerateRandomBytes 32: 0
+ok: spl:es RNG non-zero
+spl:es GetConfig SecurityEngineInterruptNumber: 0 0000005A 00000000
+ok: SE interrupt 90
+spl:es SetConfig MemoryMode: 0
+spl: GetConfig MemoryMode shared: 0 11223344 00000000
+ok: MemoryMode shared
+sm GetServiceHandle spl:fs: 0
+spl:es SetBootReason: 0
+spl:fs GetBootReason: 0 A5A55A5A
+ok: BootReason shared
+AllocateAesKeySlot: 0 00000000
+AllocateAesKeySlot: 0 00000001
+AllocateAesKeySlot: 0 00000002
+AllocateAesKeySlot: 0 00000003
+AllocateAesKeySlot: 0 00000004
+AllocateAesKeySlot: 0 00000005
+ok: allocate 6 keyslots
+AllocateAesKeySlot full: CC1A
+ok: 7th allocation: OutOfKeySlots
+DeallocateAesKeySlot 2: 0
+DeallocateAesKeySlot twice: CA1A
+ok: double deallocate: InvalidArgument
+Reallocate freed slot: 0 00000002
+ok: reused slot 2
+LoadPreparedAesKey slot 2: 0
+ComputeCtr SP 800-38A F.5.1: 0
+ok: CTR matches F.5.1
+ComputeCmac RFC 4493 0 bytes: 0 29691DBB 283759E9 127DA37F 4667759B
+ok: CMAC 0 bytes
+ComputeCmac RFC 4493 16 bytes: 0 B4160A07 44414D6B 9DDD9BF7 7C284AD0
+ok: CMAC 16 bytes
+ComputeCmac RFC 4493 40 bytes: 0 4767A6DF 30E69ADE 6132CA30 27C89714
+ok: CMAC 40 bytes
 
 ---- ngc
 sm GetServiceHandle ngc:u: 0

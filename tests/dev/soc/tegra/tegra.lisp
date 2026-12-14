@@ -483,6 +483,14 @@
     (tse-write s #x31C (logior (ash 4 4) 0) +all+)
     (tse-write s #x320 #x22222222 +all+)
     (check "se KEYTABLE_ACCESS: KEYUPDATE off drops the write" (tse-read s #x320) 0)
+    (tse-write s #x330 (ash 4 8) +all+)
+    (se-run s (logior (ash 2 12) (ash 2 2)) (ash 1 3) (make-list 16 :initial-element 0))
+    (tse-write s #x31C (logior (ash 4 4) 0) +all+)
+    (check "se KEYTABLE_DST: KEYUPDATE off drops RNG to slot 4" (tse-read s #x320) 0)
+    (tse-write s #x330 (ash 6 8) +all+)
+    (se-run s (logior (ash 2 12) (ash 2 2)) (ash 1 3) (make-list 16 :initial-element 0))
+    (tse-write s #x31C (logior (ash 6 4) 0) +all+)
+    (check "se KEYTABLE_DST: RNG writes key to slot 6 when allowed" (/= (tse-read s #x320) 0) t)
     ;; the security registers: at reset, then sticky (SOFT_SETTING free)
     (check "se security registers at reset"
            (mapcar (lambda (o) (tse-read s o)) '(#x000 #x004 #x280 #x40C #x410 #x414))
@@ -668,7 +676,11 @@
     (check "xusb USBCMD.RS clears USBSTS.HCH" (txusb-read x 3 #x24) 0)
     (txusb-write x 3 #x20 2 +all+)
     (check "xusb USBCMD.HCRST self-clears, sets HCH, preserves ready CNR"
-           (list (txusb-read x 3 #x20) (txusb-read x 3 #x24) (txusb-read x 3 #x430)) '(0 1 #x200))))
+           (list (txusb-read x 3 #x20) (txusb-read x 3 #x24) (txusb-read x 3 #x430)) '(0 1 #x200))
+    ;; PORTSC RW1C bits (CSC/PED) clear when written 1; empty-port PR clears at once
+    (setf (dev-reg (txusb-xhci x) #x430) #x00220202)
+    (txusb-write x 3 #x430 #x00220212 +all+)
+    (check "xusb PORTSC: RW1C cleared, empty PR cleared, PP kept" (txusb-read x 3 #x430) #x200)))
 
 (defun tegra-main ()
   (host-wmem-reserve 39)
