@@ -143,3 +143,45 @@
   :outs ((out-raw (bytes #x4 4)))
   (out-put out-raw 4 (if (< self 128) (aref *clkrst-rates* self) #x60000000))
   rc-ok)
+
+;; UNVERIFIED: IImmediateManager commands promoted from stubs/clkrst.lisp
+(defipc-interface "nn::clkrst::IImmediateManager" :prefix "clkrstimm" :fallback "stub_ok")
+
+(defipc-command "nn::clkrst::IImmediateManager" 0 "OpenSession"
+  :args ((in-raw (bytes #x8 8)))
+  :out-objects ((out-obj0 "nn::clkrst::IClkrstSession"))
+  (let ((r (misc-give out-obj0 "nn::clkrst::IClkrstSession")))
+    (when (= r rc-ok)
+      (let ((slot (- out-obj0 1)))
+        (declare (type (unsigned-byte 32) slot))
+        (when (< slot 128)
+          (setf (aref *clkrst-rates* slot) #x60000000 (aref *clkrst-min-volt* slot) 0
+                (aref *clkrst-enabled* slot) 1 (aref *clkrst-reset* slot) 0 (aref *clkrst-power* slot) 1))))
+    r))
+
+(defipc-command "nn::clkrst::IImmediateManager" 1 "GetTemperatureThresholds"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x22))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::clkrst::IImmediateManager" 2 "NotifyTemperature"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::clkrst::IImmediateManager" 3 "GetClkrstStateTable"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x22))
+  :outs ((out-raw (bytes #x4 4)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::clkrst::IImmediateManager" 4 "GetClkrstStateTableUpdateEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::clkrst::IImmediateManager" 5 "GetClkrstStateTableCount"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::clkrst::IImmediateManager" 6 "PrintClockTree"
+  rc-ok)

@@ -10,24 +10,3 @@
 (defipc-interface "nn::clkrst::IClkrstManager" :fallback "stub_ok")
 (defipc-interface "nn::clkrst::IClkrstSession" :fallback "stub_ok")
 (defipc-interface "nn::clkrst::IImmediateManager" :fallback "stub_ok")
-
-(defipc-command "nn::clkrst::IImmediateManager" 0 "OpenSession"
-  :unserved t :nosig t :firmware "0.0.0+")
-
-(defipc-command "nn::clkrst::IImmediateManager" 1 "GetTemperatureThresholds"
-  :unserved t :nosig t :firmware "0.0.0+")
-
-(defipc-command "nn::clkrst::IImmediateManager" 2 "NotifyTemperature"
-  :unserved t :nosig t :firmware "0.0.0+")
-
-(defipc-command "nn::clkrst::IImmediateManager" 3 "GetClkrstStateTable"
-  :unserved t :nosig t :firmware "0.0.0+")
-
-(defipc-command "nn::clkrst::IImmediateManager" 4 "GetClkrstStateTableUpdateEvent"
-  :unserved t :nosig t :firmware "0.0.0+")
-
-(defipc-command "nn::clkrst::IImmediateManager" 5 "GetClkrstStateTableCount"
-  :unserved t :nosig t :firmware "0.0.0+")
-
-(defipc-command "nn::clkrst::IImmediateManager" 6 "PrintClockTree"
-  :unserved t :nosig t :firmware "0.0.0+")

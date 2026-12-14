@@ -772,8 +772,46 @@
   :outs ((size u32))
   (setq size (acc-token token token-size 1)) rc-ok)
 
+;; UNVERIFIED: baas::IManagerForSystemService offline cache/async commands promoted from stubs/account.lisp
+(defipc-command "nn::account::baas::IManagerForSystemService" 120 "GetNintendoAccountId"
+  :outs ((id u64))
+  (setq id (acc-account-id self)) rc-ok)
+
+(defipc-command "nn::account::baas::IManagerForSystemService" 131 "RefreshNintendoAccountUserResourceCacheAsync"
+  :out-objects ((context "nn::account::detail::IAsyncContext"))
+  (acc-async context))
+
+(defipc-command "nn::account::baas::IManagerForSystemService" 132 "RefreshNintendoAccountUserResourceCacheAsyncIfSecondsElapsed"
+  :args ((elapsed u32))
+  :outs ((needed b8))
+  :out-objects ((context "nn::account::detail::IAsyncContext"))
+  (setq needed 1)
+  (acc-async context))
+
+(defipc-command "nn::account::baas::IManagerForSystemService" 134 "RefreshNintendoAccountVerificationUrlCacheAsync"
+  :out-objects ((context "nn::account::detail::IAsyncContext"))
+  (acc-async context))
+
+(defipc-command "nn::account::baas::IManagerForSystemService" 135 "RefreshNintendoAccountVerificationUrlCacheAsyncIfSecondsElapsed"
+  :args ((elapsed u32))
+  :outs ((needed b8))
+  :out-objects ((context "nn::account::detail::IAsyncContext"))
+  (setq needed 1)
+  (acc-async context))
+
+(defipc-command "nn::account::baas::IManagerForSystemService" 140 "GetNetworkServiceLicenseCache"
+  :outs ((license u32) (expiration i64))
+  (setq license 0 expiration 0) rc-ok)
+
 (defipc-command "nn::account::baas::IManagerForSystemService" 141 "RefreshNetworkServiceLicenseCacheAsync"
   :out-objects ((context "nn::account::detail::IAsyncContext"))
+  (acc-async context))
+
+(defipc-command "nn::account::baas::IManagerForSystemService" 142 "RefreshNetworkServiceLicenseCacheAsyncIfSecondsElapsed"
+  :args ((elapsed u32))
+  :outs ((needed b8))
+  :out-objects ((context "nn::account::detail::IAsyncContext"))
+  (setq needed 1)
   (acc-async context))
 
 (defipc-command "nn::account::baas::IManagerForSystemService" 143 "GetNetworkServiceLicenseCacheEx"
@@ -813,12 +851,42 @@
   (setq id (acc-account-id self))
   rc-ok)
 
+;; UNVERIFIED: baas::IAdministrator offline cache/async commands promoted from stubs/account.lisp
+(defipc-command "nn::account::baas::IAdministrator" 131 "RefreshNintendoAccountUserResourceCacheAsync"
+  :out-objects ((context "nn::account::detail::IAsyncContext"))
+  (acc-async context))
+
+(defipc-command "nn::account::baas::IAdministrator" 132 "RefreshNintendoAccountUserResourceCacheAsyncIfSecondsElapsed"
+  :args ((elapsed u32))
+  :outs ((needed b8))
+  :out-objects ((context "nn::account::detail::IAsyncContext"))
+  (setq needed 1)
+  (acc-async context))
+
+(defipc-command "nn::account::baas::IAdministrator" 134 "RefreshNintendoAccountVerificationUrlCacheAsync"
+  :out-objects ((context "nn::account::detail::IAsyncContext"))
+  (acc-async context))
+
+(defipc-command "nn::account::baas::IAdministrator" 135 "RefreshNintendoAccountVerificationUrlCacheAsyncIfSecondsElapsed"
+  :args ((elapsed u32))
+  :outs ((needed b8))
+  :out-objects ((context "nn::account::detail::IAsyncContext"))
+  (setq needed 1)
+  (acc-async context))
+
 (defipc-command "nn::account::baas::IAdministrator" 140 "GetNetworkServiceLicenseCache"
   :outs ((license u32) (expiration i64))
   (setq license 0 expiration 0) rc-ok)
 
 (defipc-command "nn::account::baas::IAdministrator" 141 "RefreshNetworkServiceLicenseCacheAsync"
   :out-objects ((context "nn::account::detail::IAsyncContext"))
+  (acc-async context))
+
+(defipc-command "nn::account::baas::IAdministrator" 142 "RefreshNetworkServiceLicenseCacheAsyncIfSecondsElapsed"
+  :args ((elapsed u32))
+  :outs ((needed b8))
+  :out-objects ((context "nn::account::detail::IAsyncContext"))
+  (setq needed 1)
   (acc-async context))
 
 (defipc-command "nn::account::baas::IAdministrator" 143 "GetNetworkServiceLicenseCacheEx"
@@ -833,12 +901,17 @@
   :outs ((linked b8))
   (setq linked 0) rc-ok)
 
+(defipc-command "nn::account::baas::IAdministrator" 401 "RefreshServiceEntryRequirementCacheForOnlinePlayAsync"
+  :args ((in-raw (bytes #x8 8)))
+  :out-objects ((context "nn::account::detail::IAsyncContext"))
+  (acc-async context))
+
 (defipc-command "nn::account::detail::IAsyncContext" 0 "GetSystemEvent"
   :out-handles ((event copy))
   (setq event (event-give 1)) (if (= event 0) rc-out-of-handles rc-ok))
 
 (defipc-command "nn::account::detail::IAsyncContext" 1 "Cancel"
-  :stub t)
+  rc-ok)
 
 (defipc-command "nn::account::detail::IAsyncContext" 2 "HasDone"
   :outs ((done b8))

@@ -13,4 +13,14 @@ ok adsp AMISC mailbox + private watchdog PPI 30
 nx adsp: held in reset after 7 instructions
 ok adsp hold in reset: clears ADSP_STATUS WFI bit and AGIC SPI 84
 ok adsp-power-reset resets instruction count and watchdog status
+ok adsp mmu: section, 4K small page, 64K large page, supersection, TTBR1 split
+ok adsp mmu: write through 4K small page hits PA
+nx adsp: MMU fault 5 (read) at VA 40000040
+ok adsp mmu: unmapped read sets DFSR=5 and DFAR
+nx adsp: MMU fault 9 (read) at VA 10100040
+ok adsp mmu: domain no-access read sets DFSR=9 and DFAR
+nx adsp: MMU fault 13 (write) at VA 10200040
+ok adsp mmu: write to priv-RO section sets DFSR=0x80D and keeps PA intact
+ok adsp mmu: CP15 AT updates PAR for mapped and faulted VAs
+ok adsp mmu: A9 executes instructions and stores via mapped VA
 [exit 0]

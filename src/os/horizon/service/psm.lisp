@@ -9,16 +9,19 @@
 (defconstant psm-charger-regular 1)
 
 (declaim
-  (type (unsigned-byte 8) *si-psm-charging-en* *si-psm-fast-chg* *si-psm-power-emu*)
+  (type (unsigned-byte 8) *si-psm-charging-en* *si-psm-fast-chg* *si-psm-power-emu* *si-psm-vdd50-en* *si-psm-vdd50-state*)
 )
 
 (defparameter *si-psm-charging-en* 1)
 (defparameter *si-psm-fast-chg* 1)
 (defparameter *si-psm-power-emu* 0)
+(defparameter *si-psm-vdd50-en* 0)
+(defparameter *si-psm-vdd50-state* 0)
 
 (defun psm-reset ()
   "reset psm batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *si-psm-charging-en* 1 *si-psm-fast-chg* 1 *si-psm-power-emu* 0)
+  (setq *si-psm-charging-en* 1 *si-psm-fast-chg* 1 *si-psm-power-emu* 0
+        *si-psm-vdd50-en* 0 *si-psm-vdd50-state* 0)
   nil)
 
 (defipc-command "nn::psm::IPsmServer" 2 "EnableBatteryCharging"
@@ -149,3 +152,19 @@
 (defipc-command "nn::psm::IPsmSession" 0 "BindStateChangeEvent"
   :out-handles ((event copy))
   (misc-event event))
+
+;; UNVERIFIED: psm:manu commands promoted from stubs/psm.lisp
+(defipc-interface "nn::psm::IPsmManufactureServer" :prefix "psmmanu" :services ("psm:manu") :fallback "stub_ok")
+
+(defipc-command "nn::psm::IPsmManufactureServer" 0 "EnableVdd50StateControl"
+  (setq *si-psm-vdd50-en* 1)
+  rc-ok)
+
+(defipc-command "nn::psm::IPsmManufactureServer" 1 "DisableVdd50StateControl"
+  (setq *si-psm-vdd50-en* 0)
+  rc-ok)
+
+(defipc-command "nn::psm::IPsmManufactureServer" 2 "SetVdd50State"
+  :args ((state u8))
+  (setq *si-psm-vdd50-state* (if (/= state 0) 1 0))
+  rc-ok)

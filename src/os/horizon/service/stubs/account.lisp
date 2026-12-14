@@ -109,41 +109,15 @@
   :outs ((out-raw (bytes #x20 8)))
   :unserved t :firmware "9.0.0+" :layout "ns1/23.0.1")
 
-(defipc-command "nn::account::baas::IAdministrator" 131 "RefreshNintendoAccountUserResourceCacheAsync"
-  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::account::baas::IAdministrator" 132 "RefreshNintendoAccountUserResourceCacheAsyncIfSecondsElapsed"
-  :args ((in-raw (bytes #x4 4)))
-  :outs ((out-raw (bytes #x1 1)))
-  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::account::baas::IAdministrator" 133 "GetNintendoAccountVerificationUrlCache"
   :buffers ((buf0 #xA))
   :outs ((out-raw (bytes #x10 8)))
-  :unserved t :firmware "9.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::account::baas::IAdministrator" 134 "RefreshNintendoAccountVerificationUrlCacheAsync"
-  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
-  :unserved t :firmware "9.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::account::baas::IAdministrator" 135 "RefreshNintendoAccountVerificationUrlCacheAsyncIfSecondsElapsed"
-  :args ((in-raw (bytes #x4 4)))
-  :outs ((out-raw (bytes #x1 1)))
-  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
   :unserved t :firmware "9.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::account::baas::IAdministrator" 136 "GetNintendoAccountUserResourceCache_136"
   :buffers ((buf0 #x1A) (buf1 #x6))
   :outs ((out-raw (bytes #x8 8)))
   :unserved t :firmware "19.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::account::baas::IAdministrator" 142 "RefreshNetworkServiceLicenseCacheAsyncIfSecondsElapsed"
-  :args ((in-raw (bytes #x4 4)))
-  :outs ((out-raw (bytes #x1 1)))
-  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
-  :unserved t :firmware "5.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::account::baas::IAdministrator" 150 "CreateAuthorizationRequest"
   :args ((in-raw (bytes #x4 4)))
@@ -252,11 +226,6 @@
   :outs ((out-raw (bytes #x1 1)))
   :unserved t :firmware "6.1.0+" :layout "ns1/23.0.1")
 
-(defipc-command "nn::account::baas::IAdministrator" 401 "RefreshServiceEntryRequirementCacheForOnlinePlayAsync"
-  :args ((in-raw (bytes #x8 8)))
-  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
-  :unserved t :firmware "6.1.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::account::baas::IAdministrator" 900 "GetAuthenticationInfoForWin"
   :buffers ((buf0 #x6))
   :outs ((out-raw (bytes #x10 8)))
@@ -299,10 +268,6 @@
   :outs ((out-raw (bytes #x4 4)))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
-(defipc-command "nn::account::baas::IManagerForSystemService" 120 "GetNintendoAccountId"
-  :outs ((out-raw (bytes #x8 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::account::baas::IManagerForSystemService" 121 "CalculateNintendoAccountAuthenticationFingerprint"
   :outs ((out-raw (bytes #x20 8)))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
@@ -312,45 +277,15 @@
   :outs ((out-raw (bytes #x8 8)))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
-(defipc-command "nn::account::baas::IManagerForSystemService" 131 "RefreshNintendoAccountUserResourceCacheAsync"
-  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::account::baas::IManagerForSystemService" 132 "RefreshNintendoAccountUserResourceCacheAsyncIfSecondsElapsed"
-  :args ((in-raw (bytes #x4 4)))
-  :outs ((out-raw (bytes #x1 1)))
-  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::account::baas::IManagerForSystemService" 133 "GetNintendoAccountVerificationUrlCache"
   :buffers ((buf0 #xA))
   :outs ((out-raw (bytes #x10 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::account::baas::IManagerForSystemService" 134 "RefreshNintendoAccountVerificationUrlCacheAsync"
-  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::account::baas::IManagerForSystemService" 135 "RefreshNintendoAccountVerificationUrlCacheAsyncIfSecondsElapsed"
-  :args ((in-raw (bytes #x4 4)))
-  :outs ((out-raw (bytes #x1 1)))
-  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
   :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::account::baas::IManagerForSystemService" 136 "GetNintendoAccountUserResourceCache_136"
   :buffers ((buf0 #x1A) (buf1 #x6))
   :outs ((out-raw (bytes #x8 8)))
   :unserved t :firmware "19.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::account::baas::IManagerForSystemService" 140 "GetNetworkServiceLicenseCache"
-  :outs ((out-raw (bytes #x10 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::account::baas::IManagerForSystemService" 142 "RefreshNetworkServiceLicenseCacheAsyncIfSecondsElapsed"
-  :args ((in-raw (bytes #x4 4)))
-  :outs ((out-raw (bytes #x1 1)))
-  :out-objects ((out-obj0 "nn::account::detail::IAsyncContext"))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::account::baas::IManagerForSystemService" 150 "CreateAuthorizationRequest"
   :args ((in-raw (bytes #x4 4)))

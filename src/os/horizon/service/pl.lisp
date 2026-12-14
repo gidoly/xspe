@@ -136,6 +136,44 @@
 (defipc-interface "nn::pl::detail::IPlatformServiceManagerForSystem" :prefix "si-pl-iplatforms" :fallback "stub_ok")
 (defipc-interface "nn::pl::sharedresource::detail::IPlatformSharedResourceManager" :prefix "si-pl-iplatforms-2" :fallback "stub_ok")
 
+(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 0 "RequestLoad"
+  :args ((font-type u32))
+  rc-ok)
+
+(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 1 "GetLoadState"
+  :args ((font-type u32))
+  :outs ((state u32))
+  (setq state +pl-loaded+) rc-ok)
+
+(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 2 "GetSize"
+  :args ((font-type u32))
+  :outs ((size u32))
+  (setq size (pl-font-size font-type)) rc-ok)
+
+(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 3 "GetSharedMemoryAddressOffset"
+  :args ((font-type u32))
+  :outs ((offset u32))
+  (setq offset (pl-font-off font-type)) rc-ok)
+
+(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 4 "GetSharedMemoryNativeHandle"
+  :out-handles ((shared-memory copy))
+  (setq shared-memory (pl-handle))
+  (if (= shared-memory 0) rc-out-of-handles rc-ok))
+
+(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 5 "GetSharedFontInOrderOfPriority"
+  :args ((language-code "nn::settings::LanguageCode"))
+  :buffers ((font-codes #x6 (bytes 4)) (offsets #x6 (bytes 4)) (sizes #x6 (bytes 4)))
+  :outs ((loaded b8) (count u32))
+  (setq count (pl-in-order font-codes font-codes-size offsets offsets-size sizes sizes-size) loaded 1)
+  rc-ok)
+
+(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 6 "GetSharedFontInOrderOfPriorityForSystem"
+  :args ((language-code "nn::settings::LanguageCode"))
+  :buffers ((font-codes #x6 (bytes 4)) (offsets #x6 (bytes 4)) (sizes #x6 (bytes 4)))
+  :outs ((loaded b8) (count u32))
+  (setq count (pl-in-order font-codes font-codes-size offsets offsets-size sizes sizes-size) loaded 1)
+  rc-ok)
+
 (defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 100 "RequestApplicationFunctionAuthorization"
   :args ((pid pid) (in-raw (bytes #x8 8)))
   rc-ok)

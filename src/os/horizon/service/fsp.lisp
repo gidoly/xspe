@@ -57,6 +57,9 @@
 (defconstant +fs-extra-journal+ #x60)
 
 (defparameter *fsp-said* 0)   ; bit 0: no RomFS said
+(defparameter *fsp-sd-accessible* 1)
+(defparameter *fsp-access-log-mode* 0)
+(defparameter *fsp-auto-save-disabled* 0)
 
 (declaim (notinline fsp-save-size))
 (defun fsp-save-size (type journal)
@@ -66,7 +69,7 @@
 (defun fsp-reset ()
   (fs-files-reset)
   (sysdata-reset)
-  (setq *fsp-said* 0)
+  (setq *fsp-said* 0 *fsp-sd-accessible* 1 *fsp-access-log-mode* 0 *fsp-auto-save-disabled* 0)
   nil)
 
 ;; the last reference to object O went: its slot of the storage's tables back
@@ -394,29 +397,35 @@
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 630 "SetSdCardAccessibility"
   :args ((accessible b8))
-  :stub t)
+  (setq *fsp-sd-accessible* (if (/= accessible 0) 1 0))
+  rc-ok)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 631 "IsSdCardAccessible"
   :outs ((accessible b8))
-  (setq accessible 1) rc-ok)
+  (setq accessible *fsp-sd-accessible*) rc-ok)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 632 "TestExternalKey"
   :stub t)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 800 "GetAndClearErrorInfo"
   :outs ((info "nn::fs::FileSystemProxyErrorInfo"))
-  :stub t)
+  ;; UNVERIFIED: offline HLE zeroes FileSystemProxyErrorInfo (0x80 bytes)
+  (sysh-zero-out info #x80)
+  rc-ok)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 1003 "DisableAutoSaveDataCreation"
-  :stub t)
+  (setq *fsp-auto-save-disabled* 1)
+  rc-ok)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 1004 "SetGlobalAccessLogMode"
   :args ((mode u32))
-  :stub t)
+  (setq *fsp-access-log-mode* mode)
+  rc-ok)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 1005 "GetGlobalAccessLogMode"
   :outs ((mode u32))
-  :stub t)
+  (setq mode *fsp-access-log-mode*)
+  rc-ok)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 1006 "OutputAccessLogToSdCard"
   :buffers ((log #x5))
@@ -431,7 +440,9 @@
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 1009 "GetAndClearMemoryReportInfo"
   :outs ((info "nn::fs::MemoryReportInfo"))
-  :stub t)
+  ;; UNVERIFIED: offline HLE zeroes MemoryReportInfo (0x80 bytes)
+  (sysh-zero-out info #x80)
+  rc-ok)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 1011 "GetProgramIndexForAccessLog"
   :outs ((program-index u32) (program-count u32))
@@ -440,7 +451,9 @@
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 1012 "GetFsStackUsage"
   :args ((type u32))
   :outs ((usage u32))
-  :stub t)
+  ;; UNVERIFIED: zero stack usage reported in offline HLE
+  (setq usage 0)
+  rc-ok)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 1013 "UnsetSaveDataRootPath"
   :stub t)

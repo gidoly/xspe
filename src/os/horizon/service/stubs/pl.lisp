@@ -10,27 +10,6 @@
 (defipc-interface "nn::pl::sharedresource::detail::IFontService" :fallback "stub_ok") ; ounceOnly
 (defipc-interface "nn::pl::sharedresource::detail::IPlatformSharedResourceManager" :fallback "stub_ok")
 
-(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 0 "RequestLoad"
-  :unserved t :nosig t :firmware "1.0.0-15.0.1")
-
-(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 1 "GetLoadState"
-  :unserved t :nosig t :firmware "1.0.0-15.0.1")
-
-(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 2 "GetSize"
-  :unserved t :nosig t :firmware "1.0.0-15.0.1")
-
-(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 3 "GetSharedMemoryAddressOffset"
-  :unserved t :nosig t :firmware "1.0.0-15.0.1")
-
-(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 4 "GetSharedMemoryNativeHandle"
-  :unserved t :nosig t :firmware "1.0.0-15.0.1")
-
-(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 5 "GetSharedFontInOrderOfPriority"
-  :unserved t :nosig t :firmware "1.0.0-15.0.1")
-
-(defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 6 "GetSharedFontInOrderOfPriorityForSystem"
-  :unserved t :nosig t :firmware "4.0.0-15.0.1")
-
 (defipc-command "nn::pl::detail::IPlatformServiceManagerForSystem" 1000 "LoadNgWordDataForPlatformRegionChina"
   :unserved t :nosig t :firmware "9.0.0-20.5.0")
 

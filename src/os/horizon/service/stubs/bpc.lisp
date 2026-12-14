@@ -32,27 +32,6 @@
 (defipc-command "nn::bpc::IBoardPowerControlManager" 13 "CleanAllWakeupTimers"
   :unserved t :nosig t :firmware "3.0.0-9.2.0")
 
-(defipc-command "nn::bpc::IPowerButtonManager" 0 "GetSleepButtonState"
-  :unserved t :nosig t :firmware "0.0.0+")
-
-(defipc-command "nn::bpc::IPowerButtonManager" 1 "GetPowerButtonEvent"
-  :unserved t :nosig t :firmware "0.0.0+")
-
-(defipc-command "nn::bpc::IRtcManager" 0 "GetRtcTime"
-  :unserved t :nosig t :firmware "0.0.0+")
-
-(defipc-command "nn::bpc::IRtcManager" 1 "SetRtcTime"
-  :unserved t :nosig t :firmware "0.0.0+")
-
-(defipc-command "nn::bpc::IRtcManager" 2 "GetRtcResetDetected"
-  :unserved t :nosig t :firmware "0.0.0+")
-
-(defipc-command "nn::bpc::IRtcManager" 3 "ClearRtcResetDetected"
-  :unserved t :nosig t :firmware "2.0.0+")
-
-(defipc-command "nn::bpc::IRtcManager" 4 "SetUpRtcResetOnShutdown"
-  :unserved t :nosig t :firmware "3.0.0+")
-
 (defipc-command "nn::bpc::IWakeupConfigManager" 0 "CreateWakeupTimer"
   :unserved t :nosig t :firmware "0.0.0+")
 

@@ -63,7 +63,7 @@
 ;;;; Its interrupt (DEV-IRQ): INT_STATUS (010h) and INT_ENABLE (00Ch) share
 ;;;; a bit.
 ;;;;
-;;;; Refused, said once: 192-bit keys, SHA modes other than SHA-256, RSA,
+;;;; Refused, said once: unsupported AES key sizes (>2), SHA modes other than SHA-224/-256, RSA,
 ;;;; and the context save.
 
 (in-package :dev.soc.tegra)
@@ -234,13 +234,13 @@
   (declare (type tegra-se s) (type u32 rng))
   (let* ((cfg (tse-r s #x14)) (cc (tse-r s #x304)) (enc (ldb (byte 1 8) cc))
          (mode (if (= enc 1) (ldb (byte 8 24) cfg) (ldb (byte 8 16) cfg)))
-         (bits (cond ((= mode 0) 128) ((= mode 2) 256) (t 0)))
+         (bits (cond ((= mode 0) 128) ((= mode 1) 192) ((= mode 2) 256) (t 0)))
          (input (ldb (byte 2 3) cc)) (xor (ldb (byte 2 1) cc)) (vct (ldb (byte 2 5) cc))
          (slot (ldb (byte 4 24) cc)) (dst (ldb (byte 3 2) cfg))
          (blocks (+ (ldb (byte 20 0) (tse-r s #x318)) 1))
          (blk (tse-blk s)) (mem (tse-stage s)) (out (+ (tse-stage s) 32)))
     (cond ((and (= bits 0) (= rng 0))
-           (dev-refuse s 0 "tegra se: 192-bit AES keys are not described") (tse-fail s))
+           (dev-refuse s 0 "tegra se: unsupported AES key size " (udec mode)) (tse-fail s))
           ((> dst 3) (dev-refuse s 1 "tegra se: the RSA destinations are not described") (tse-fail s))
           (t
            (when (= rng 0) (tse-load-key s slot bits))
@@ -295,17 +295,26 @@
            (tse-done s))))
   nil)
 
+(defun sha224-init (h)
+  "initialize H with the FIPS 180-4 5.3.2 SHA-224 initial hash values (UNVERIFIED on Tegra hardware)"
+  (declare (type (simple-array (unsigned-byte 32) (8)) h))
+  (setf (aref h 0) #xC1059ED8 (aref h 1) #x367CD507 (aref h 2) #x3070DD17 (aref h 3) #xF70E5939
+        (aref h 4) #xFFC00B31 (aref h 5) #x68581511 (aref h 6) #x64F98FA7 (aref h 7) #xBEFA4FA4)
+  nil)
+
 (defun tse-sha (s)
-  "SHA-256 over the IN list's bytes"
+  "SHA-224 (mode 4) or SHA-256 (mode 5) over the IN list's bytes"
   (declare (type tegra-se s))
-  (let* ((cfg (tse-r s #x14)) (ll (tse-r s #x18)) (n (if (= ll 0) 0 (tse-ll-bytes s ll)))
+  (let* ((cfg (tse-r s #x14)) (mode (ldb (byte 8 24) cfg))
+         (ll (tse-r s #x18)) (n (if (= ll 0) 0 (tse-ll-bytes s ll)))
          (total (logior (tse-r s #x204) (ash (tse-r s #x208) 32)))
          (left (logior (tse-r s #x214) (ash (tse-r s #x218) 32)))
          (last (<= left (* 8 n))) (buf (tse-stage s)) (k 0))
-    (if (/= (ldb (byte 8 24) cfg) 5)
-        (progn (dev-refuse s 2 "tegra se: SHA modes other than SHA-256 are not described") (tse-fail s))
+    (if (and (/= mode 4) (/= mode 5))
+        (progn (dev-refuse s 2 "tegra se: SHA modes other than SHA-224/-256 are not described") (tse-fail s))
         (progn
-          (when (logbitp 0 (tse-r s #x200)) (sha256-init (tse-hash s)))
+          (when (logbitp 0 (tse-r s #x200))
+            (if (= mode 4) (sha224-init (tse-hash s)) (sha256-init (tse-hash s))))
           (loop while (>= (- n k) 64) do
             (tse-in s k buf 64) (sha256-block (tse-hash s) buf) (setq k (+ k 64)))
           (if last
@@ -318,7 +327,8 @@
                 (dotimes (i 8) (mem-write 8 (+ buf 56 i) (ldb (byte 8 (* 8 (- 7 i))) total)))
                 (sha256-block (tse-hash s) buf))
               (when (/= k n) (dev-refuse s 3 "tegra se: a SHA part that is not whole blocks and not the last")))
-          (dotimes (i 8) (setf (tse-r s (+ #x30 (* 4 i))) (aref (tse-hash s) i)))
+          (dotimes (i 8)
+            (setf (tse-r s (+ #x30 (* 4 i))) (if (and (= mode 4) (= i 7)) 0 (aref (tse-hash s) i))))
           (tse-done s))))
   nil)
 

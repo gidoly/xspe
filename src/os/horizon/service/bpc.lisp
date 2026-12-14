@@ -5,14 +5,17 @@
 (in-package :os.horizon.service)
 
 (declaim
-  (type (unsigned-byte 8) *si-bpc-rtc-reset*)
+  (type (unsigned-byte 8) *si-bpc-rtc-reset* *si-bpc-rtc-on-shutdown*)
+  (type (unsigned-byte 64) *si-bpc-rtc-time*)
 )
 
 (defparameter *si-bpc-rtc-reset* 0)
+(defparameter *si-bpc-rtc-on-shutdown* 0)
+(defparameter *si-bpc-rtc-time* 0)
 
 (defun bpc-reset ()
   "reset bpc batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *si-bpc-rtc-reset* 0)
+  (setq *si-bpc-rtc-reset* 0 *si-bpc-rtc-on-shutdown* 0 *si-bpc-rtc-time* 0)
   nil)
 
 (defipc-command "nn::bpc::IBoardPowerControlManager" 0 "ShutdownSystem"
@@ -51,4 +54,41 @@
 (defipc-command "nn::bpc::IBoardPowerControlManager" 4 "GetAcOk"
   :outs ((out-raw (bytes #x1 1)))
   (out-put out-raw 1 1)
+  rc-ok)
+
+;; UNVERIFIED: bpc:b and bpc:r commands promoted from stubs/bpc.lisp
+(defipc-interface "nn::bpc::IPowerButtonManager" :prefix "bpcpwr" :services ("bpc:b") :fallback "stub_ok")
+(defipc-interface "nn::bpc::IRtcManager" :prefix "bpcrtc" :services ("bpc:r") :fallback "stub_ok")
+
+(defipc-command "nn::bpc::IPowerButtonManager" 0 "GetSleepButtonState"
+  :outs ((out-raw (bytes #x1 1)))
+  (sysh-zero-out out-raw 1)
+  rc-ok)
+
+(defipc-command "nn::bpc::IPowerButtonManager" 1 "GetPowerButtonEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::bpc::IRtcManager" 0 "GetRtcTime"
+  :outs ((time u64))
+  (setq time (if (/= *si-bpc-rtc-time* 0) *si-bpc-rtc-time* (time-wall-seconds)))
+  rc-ok)
+
+(defipc-command "nn::bpc::IRtcManager" 1 "SetRtcTime"
+  :args ((time u64))
+  (setq *si-bpc-rtc-time* time)
+  rc-ok)
+
+(defipc-command "nn::bpc::IRtcManager" 2 "GetRtcResetDetected"
+  :outs ((detected b8))
+  (setq detected *si-bpc-rtc-reset*)
+  rc-ok)
+
+(defipc-command "nn::bpc::IRtcManager" 3 "ClearRtcResetDetected"
+  (setq *si-bpc-rtc-reset* 0)
+  rc-ok)
+
+(defipc-command "nn::bpc::IRtcManager" 4 "SetUpRtcResetOnShutdown"
+  :args ((enabled b8))
+  (setq *si-bpc-rtc-on-shutdown* (if (/= enabled 0) 1 0))
   rc-ok)

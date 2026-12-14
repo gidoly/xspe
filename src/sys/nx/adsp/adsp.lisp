@@ -23,7 +23,10 @@
 ;;;;   702C_0000h-702F_FFFFh  the APE's registers (sys/nx/soc/ape.lisp), the ADSP their master
 ;;;;   the rest               DRAM through the SMMU, the APE's client (MC_SMMU_APE_ASID, AB8h: [T210TRM] 18)
 ;;;;
-;;;; The ADSP's own MMU is not described: an address is its physical one. Turning it on (SCTLR.M) is said once.
+;;;; The ADSP's MMU implements ARMv7-A short-descriptor translation ([ARMv7AR] B3.5) when SCTLR.M is set:
+;;;; TTBR0/TTBR1 split by TTBCR.N/PD0/PD1, 1 MiB sections, 16 MiB supersections, 64 KiB large pages, and
+;;;; 4 KiB small pages, with DACR domain checks, AP[2:0]/AFE permission checks, and CP15 AT (PAR) lookups.
+;;;; Cacheability/shareability/XN attributes and SCTLR.AFE are *unverified* against live audio firmware.
 ;;;; The timers count the ADSP's instructions (its PERIPHCLK here), divided by their prescalers: the global
 ;;;; timer is interrupt 27, the private timer 29, of the A9's controller; the AGIC's CPU interface 1 reaches
 ;;;; the A9 as its legacy nFIQ (28) and nIRQ (31), and straight to the core while the A9's CPU interface is
@@ -172,19 +175,134 @@
   (declare (type u32 a))
   (or (< a #x01000000) (and (>= a #x702C0000) (< a #x70300000))))
 
+(defun adsp-phys-read (pa size)
+  "SIZE bytes (1, 2, 4) at physical address PA (aligned to SIZE)"
+  (declare (type u32 pa size))
+  (if (adsp-direct-p pa)
+      (dev-lane-value (adsp-word-read (logand pa #xFFFFFFFC)) pa size)
+      (soc-read (tmc-translate *mc* #xAB8 pa) size)))
+
+(defun adsp-phys-write (pa size v)
+  "SIZE bytes (1, 2, 4) of V to physical address PA (aligned to SIZE)"
+  (declare (type u32 pa size v))
+  (if (adsp-direct-p pa)
+      (adsp-word-write (logand pa #xFFFFFFFC) (wrap 32 (ash v (dev-lane-shift pa))) (dev-lane-mask pa size))
+      (soc-write (tmc-translate *mc* #xAB8 pa) size v))
+  nil)
+
+(defun adsp-ap-allowed-p (ap2 ap10 afe write-p user-p)
+  "check ARMv7-A short-descriptor AP[2:0] permissions; returns (values allowed-p af-fault-p) (UNVERIFIED: AFE)"
+  (declare (type u32 ap2 ap10))
+  (if afe
+      (if (= (logand ap10 1) 0)
+          (values nil t)
+          (let ((allow-user (logbitp 1 ap10))
+                (allow-write (= ap2 0)))
+            (values (and (or (not user-p) allow-user) (or (not write-p) allow-write)) nil)))
+      (let ((ap (logior (ash ap2 2) ap10)))
+        (declare (type u32 ap))
+        (values (case ap
+                  (1 (not user-p))
+                  (2 (or (not user-p) (not write-p)))
+                  (3 t)
+                  (5 (and (not user-p) (not write-p)))
+                  ((6 7) (not write-p))
+                  (t nil))
+                nil))))
+
+(defun adsp-mmu-translate (va write-p user-p)
+  "translate ADSP virtual address VA via ARMv7-A short-descriptor tables -> (values pa fault-status)"
+  (declare (type u32 va))
+  (let* ((cp (arm-cp15 *adsp*))
+         (sctlr (aref cp +cp15-control+))
+         (ttbcr (aref cp +cp15-ttbcr+))
+         (dacr (aref cp +cp15-dacr+))
+         (n (ldb (byte 3 0) ttbcr))
+         (afe (logbitp 29 sctlr))
+         (use-ttbr1 (and (> n 0) (/= (ldb (byte n (- 32 n)) va) 0))))
+    (declare (type u32 sctlr ttbcr dacr n))
+    (when (if use-ttbr1 (logbitp 5 ttbcr) (logbitp 4 ttbcr))
+      (return-from adsp-mmu-translate (values 0 5)))
+    (let* ((l1-base (if use-ttbr1
+                        (logand (aref cp +cp15-ttbr1+) #xFFFFC000)
+                        (logand (aref cp +cp15-ttbr0+) (logand #xFFFFFFFF (lognot (- (ash 1 (- 14 n)) 1))))))
+           (l1-idx (if use-ttbr1 (ldb (byte 12 20) va) (ldb (byte (- 12 n) 20) va)))
+           (desc (adsp-phys-read (wrap 32 (+ l1-base (* 4 l1-idx))) 4))
+           (kind (logand desc 3)))
+      (declare (type u32 l1-base l1-idx desc kind))
+      (cond
+        ((= kind 2)
+         (let* ((super (logbitp 18 desc))
+                (dom (if super 0 (ldb (byte 4 5) desc)))
+                (dmode (ldb (byte 2 (* 2 dom)) dacr)))
+           (declare (type u32 dom dmode))
+           (when (or (= dmode 0) (= dmode 2))
+             (return-from adsp-mmu-translate (values 0 9)))
+           (when (= dmode 1)
+             (multiple-value-bind (ok af)
+                 (adsp-ap-allowed-p (ldb (byte 1 15) desc) (ldb (byte 2 10) desc) afe write-p user-p)
+               (unless ok
+                 (return-from adsp-mmu-translate (values 0 (if af 3 13))))))
+           (values (if super
+                       (logior (logand desc #xFF000000) (logand va #x00FFFFFF))
+                       (logior (logand desc #xFFF00000) (logand va #x000FFFFF)))
+                   0)))
+        ((= kind 1)
+         (let* ((dom (ldb (byte 4 5) desc))
+                (dmode (ldb (byte 2 (* 2 dom)) dacr)))
+           (declare (type u32 dom dmode))
+           (when (or (= dmode 0) (= dmode 2))
+             (return-from adsp-mmu-translate (values 0 11)))
+           (let* ((l2 (adsp-phys-read (wrap 32 (+ (logand desc #xFFFFFC00) (* 4 (ldb (byte 8 12) va)))) 4))
+                  (l2-kind (logand l2 3)))
+             (declare (type u32 l2 l2-kind))
+             (when (= l2-kind 0)
+               (return-from adsp-mmu-translate (values 0 7)))
+             (when (= dmode 1)
+               (multiple-value-bind (ok af)
+                   (adsp-ap-allowed-p (ldb (byte 1 9) l2) (ldb (byte 2 4) l2) afe write-p user-p)
+                 (unless ok
+                   (return-from adsp-mmu-translate (values 0 (if af 6 15))))))
+             (values (if (= l2-kind 1)
+                         (logior (logand l2 #xFFFF0000) (logand va #x0000FFFF))
+                         (logior (logand l2 #xFFFFF000) (logand va #x00000FFF)))
+                     0))))
+        (t (values 0 5))))))
+
+(defun adsp-mmu-fault (va write-p fs)
+  "record a short-descriptor translation/domain/permission fault in DFSR and DFAR (UNVERIFIED)"
+  (declare (type u32 va fs))
+  (let ((cp (arm-cp15 *adsp*)))
+    (setf (aref cp +cp15-dfsr+) (logior (if write-p #x800 0) (logand fs #xF))
+          (aref cp +cp15-far+) va))
+  (when (< *adsp-mmu-said* 8)
+    (setq *adsp-mmu-said* (+ *adsp-mmu-said* 1))
+    (if write-p
+        (say 1 "nx adsp: MMU fault " (udec fs) " (write) at VA " (hex va 8))
+        (say 1 "nx adsp: MMU fault " (udec fs) " (read) at VA " (hex va 8))))
+  nil)
+
 (defun adsp-read (a size)
   "SIZE bytes (1, 2, 4) at the ADSP's address A (aligned to SIZE; ADSP-STEP has set *APE-MASTER*)"
   (declare (type u32 a size))
-  (if (adsp-direct-p a)
-      (dev-lane-value (adsp-word-read (logand a #xFFFFFFFC)) a size)
-      (soc-read (tmc-translate *mc* #xAB8 a) size)))
+  (if (logbitp 0 (aref (arm-cp15 *adsp*) +cp15-control+))
+      (multiple-value-bind (pa fs)
+          (adsp-mmu-translate a nil (= (logand (arm-cpsr *adsp*) #x1F) #x10))
+        (if (= fs 0)
+            (adsp-phys-read pa size)
+            (progn (adsp-mmu-fault a nil fs) 0)))
+      (adsp-phys-read a size)))
 
 (defun adsp-write (a size v)
   "SIZE bytes (1, 2, 4) of V to the ADSP's address A (aligned to SIZE)"
   (declare (type u32 a size v))
-  (if (adsp-direct-p a)
-      (adsp-word-write (logand a #xFFFFFFFC) (wrap 32 (ash v (dev-lane-shift a))) (dev-lane-mask a size))
-      (soc-write (tmc-translate *mc* #xAB8 a) size v))
+  (if (logbitp 0 (aref (arm-cp15 *adsp*) +cp15-control+))
+      (multiple-value-bind (pa fs)
+          (adsp-mmu-translate a t (= (logand (arm-cpsr *adsp*) #x1F) #x10))
+        (if (= fs 0)
+            (adsp-phys-write pa size v)
+            (adsp-mmu-fault a t fs)))
+      (adsp-phys-write a size v))
   nil)
 
 (defun adsp-read-any (a size)
@@ -207,12 +325,14 @@
 ;;; ---- CP15's hook -------------------------------------------------------------------------------------
 
 (defun arm-cp15-written (cpu key value)
-  "the ADSP's CP15 (the a9sys is the build's only model with CP15): its MMU turned on is said once"
+  "the ADSP's CP15: update PAR on stage-1 AT translations (c7, c8, 0..3) when the MMU is enabled"
   (declare (type arm cpu) (type (unsigned-byte 16) key) (type (unsigned-byte 32) value) (ignore cpu))
-  (when (and (= key #x0100) (logbitp 0 value) (= *adsp-mmu-said* 0))
-    (setq *adsp-mmu-said* 1)
-    (say 1 "nx adsp: the firmware turns its MMU on (SCTLR " (hex value 8) ", TTBR0 "
-         (hex (aref (arm-cp15 *adsp*) +cp15-ttbr0+) 8) "): not described, addresses stay physical (said once)"))
+  (let ((cp (arm-cp15 *adsp*)))
+    (when (and (= (logand key #xFFFC) #x0780) (logbitp 0 (aref cp +cp15-control+)))
+      (multiple-value-bind (pa fs)
+          (adsp-mmu-translate (logand value #xFFFFF000) (logbitp 0 key) (logbitp 1 key))
+        (setf (aref cp isa.a32::+cp15-par+)
+              (if (= fs 0) (logand pa #xFFFFF000) (logior 1 (ash fs 1)))))))
   nil)
 
 ;;; ---- the step ------------------------------------------------------------------------------------------

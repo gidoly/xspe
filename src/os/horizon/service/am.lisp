@@ -202,6 +202,12 @@
 (defparameter *am-copy-layer* 0)
 (defparameter *am-rtc-audio* 0)
 (defparameter *am-mirror-audio* 0)
+(defparameter *am-opmode-notify* 0)
+(defparameter *am-focus-notify* 0)
+(defparameter *am-focus-bg* 0)
+(defparameter *am-focus-suspend* 0)
+(defparameter *am-restart-msg* 0)
+(defparameter *am-oof-suspend* 0)
 (defparameter *am-save-size* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)) ; account, device: normal, journal
 (defparameter *am-save-extended* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *am-st-refs* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -251,6 +257,8 @@
         *am-album-orient* 0 *am-album-notify* 0 *am-fg-rights* 0 *am-win-visible* 1 *am-gpu-slice* 0
         *am-gpu-err-delay* 0 *am-copyright-vis* 1 *am-media-playing* 0 *am-rec-muted* 0
         *am-rec-layer* 0 *am-share-layer* 0 *am-copy-layer* 0 *am-rtc-audio* 0 *am-mirror-audio* 0
+        *am-opmode-notify* 0 *am-focus-notify* 0 *am-focus-bg* 0 *am-focus-suspend* 0
+        *am-restart-msg* 0 *am-oof-suspend* 0
         *am-main-volume* am-volume-one *am-library-volume* am-volume-one)
   (dotimes (i 4) (setf (aref *am-save-size* i) 0))
   (dotimes (i 2) (setf (aref *am-save-extended* i) 0))
@@ -545,7 +553,8 @@
 
 (defipc-command "nn::am::service::ICommonStateGetter" 2 "GetThisAppletKind"
   :outs ((kind "nn::am::service::AppletKind"))
-  :stub t)
+  ;; UNVERIFIED: normal application applet kind (0)
+  (setq kind 0) rc-ok)
 
 (defipc-command "nn::am::service::ICommonStateGetter" 5 "GetOperationMode"
   :outs ((mode u8))
@@ -558,7 +567,8 @@
 
 (defipc-command "nn::am::service::ICommonStateGetter" 8 "GetBootMode"
   :outs ((mode u8))
-  :stub t)
+  ;; UNVERIFIED: normal boot mode (0)
+  (setq mode 0) rc-ok)
 
 ; Normal, Boost: Boost when docked, as apm says
 (defipc-command "nn::am::service::ICommonStateGetter" 9 "GetCurrentFocusState"
@@ -644,11 +654,13 @@
   (apm-cpu-boost mode) rc-ok)
 
 (defipc-command "nn::am::service::ICommonStateGetter" 67 "CancelCpuBoostMode"
-  :stub t)
+  ;; UNVERIFIED: reset Boost mode configuration back to Normal (Config7)
+  (apm-cpu-boost 0) rc-ok)
 
 (defipc-command "nn::am::service::ICommonStateGetter" 68 "GetBuiltInDisplayType"
   :outs ((type i32))
-  :stub t)
+  ;; UNVERIFIED: standard built-in display type (0)
+  (setq type 0) rc-ok)
 
 ;; apm's configuration of the mode the console runs in
 (defipc-command "nn::am::service::ICommonStateGetter" 91 "GetCurrentPerformanceConfiguration"
@@ -787,23 +799,26 @@
 
 (defipc-command "nn::am::service::ISelfController" 11 "SetOperationModeChangedNotification"
   :args ((enabled b8))
-  :stub t)
+  (setq *am-opmode-notify* (if (/= enabled 0) 1 0)) rc-ok)
 
 (defipc-command "nn::am::service::ISelfController" 12 "SetPerformanceModeChangedNotification"
   :args ((enabled b8))
-  :stub t)
+  (setq *am-perf-notify* (if (/= enabled 0) 1 0)) rc-ok)
 
 (defipc-command "nn::am::service::ISelfController" 13 "SetFocusHandlingMode"
   :args ((notify b8) (background b8) (suspend b8))
-  :stub t)
+  (setq *am-focus-notify* (if (/= notify 0) 1 0)
+        *am-focus-bg* (if (/= background 0) 1 0)
+        *am-focus-suspend* (if (/= suspend 0) 1 0))
+  rc-ok)
 
 (defipc-command "nn::am::service::ISelfController" 14 "SetRestartMessageEnabled"
   :args ((enabled b8))
-  :stub t)
+  (setq *am-restart-msg* (if (/= enabled 0) 1 0)) rc-ok)
 
 (defipc-command "nn::am::service::ISelfController" 16 "SetOutOfFocusSuspendingEnabled"
   :args ((enabled b8))
-  :stub t)
+  (setq *am-oof-suspend* (if (/= enabled 0) 1 0)) rc-ok)
 
 (defipc-command "nn::am::service::ISelfController" 19 "SetAlbumImageOrientation"
   :args ((orientation u32))
@@ -3337,3 +3352,145 @@
   :args ((in-raw (bytes #x4 4)))
   :out-objects ((out-obj0 "nn::am::service::IAudioController"))
   (sysmisc-give out-obj0 "nn::am::service::IAudioController"))
+
+;;; ---- IDisplayController and IProcessWindingController promoted from stubs/am.lisp [UNVERIFIED] ----
+
+(defipc-command "nn::am::service::IDisplayController" 0 "GetLastForegroundCaptureImage"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 1 "UpdateLastForegroundCaptureImage"
+  rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 2 "GetLastApplicationCaptureImage"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 3 "GetCallerAppletCaptureImage"
+  :buffers ((buf0 #x6))
+  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 4 "UpdateCallerAppletCaptureImage"
+  rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 5 "GetLastForegroundCaptureImageEx"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 6 "GetLastApplicationCaptureImageEx"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 7 "GetCallerAppletCaptureImageEx"
+  :buffers ((buf0 #x6))
+  :outs ((out-raw (bytes #x1 1)))
+  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 1) rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 8 "TakeScreenShotOfOwnLayer"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 9 "CopyBetweenCaptureBuffers"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 10 "AcquireLastApplicationCaptureBuffer"
+  :out-handles ((out-handle0 copy))
+  (am-new-event out-handle0 0))
+
+(defipc-command "nn::am::service::IDisplayController" 11 "ReleaseLastApplicationCaptureBuffer"
+  rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 12 "AcquireLastForegroundCaptureBuffer"
+  :out-handles ((out-handle0 copy))
+  (am-new-event out-handle0 0))
+
+(defipc-command "nn::am::service::IDisplayController" 13 "ReleaseLastForegroundCaptureBuffer"
+  rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 14 "AcquireCallerAppletCaptureBuffer"
+  :out-handles ((out-handle0 copy))
+  (am-new-event out-handle0 0))
+
+(defipc-command "nn::am::service::IDisplayController" 15 "ReleaseCallerAppletCaptureBuffer"
+  rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 16 "AcquireLastApplicationCaptureBufferEx"
+  :outs ((out-raw (bytes #x1 1)))
+  :out-handles ((out-handle0 copy))
+  (sysh-zero-out out-raw 1) (am-new-event out-handle0 0))
+
+(defipc-command "nn::am::service::IDisplayController" 17 "AcquireLastForegroundCaptureBufferEx"
+  :outs ((out-raw (bytes #x1 1)))
+  :out-handles ((out-handle0 copy))
+  (sysh-zero-out out-raw 1) (am-new-event out-handle0 0))
+
+(defipc-command "nn::am::service::IDisplayController" 18 "AcquireCallerAppletCaptureBufferEx"
+  :outs ((out-raw (bytes #x1 1)))
+  :out-handles ((out-handle0 copy))
+  (sysh-zero-out out-raw 1) (am-new-event out-handle0 0))
+
+(defipc-command "nn::am::service::IDisplayController" 20 "ClearCaptureBuffer"
+  :args ((in-raw (bytes #xC 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 21 "ClearAppletTransitionBuffer"
+  :args ((in-raw (bytes #x4 4)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 22 "AcquireLastApplicationCaptureSharedBuffer"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 23 "ReleaseLastApplicationCaptureSharedBuffer"
+  rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 24 "AcquireLastForegroundCaptureSharedBuffer"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 25 "ReleaseLastForegroundCaptureSharedBuffer"
+  rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 26 "AcquireCallerAppletCaptureSharedBuffer"
+  :outs ((out-raw (bytes #x8 8)))
+  (sysh-zero-out out-raw 8) rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 27 "ReleaseCallerAppletCaptureSharedBuffer"
+  rc-ok)
+
+(defipc-command "nn::am::service::IDisplayController" 28 "TakeScreenShotOfOwnLayerEx"
+  :args ((in-raw (bytes #x8 8)))
+  rc-ok)
+
+(defipc-command "nn::am::service::IProcessWindingController" 0 "GetLaunchReason"
+  :outs ((out-raw (bytes #x4 4)))
+  (sysh-zero-out out-raw 4) rc-ok)
+
+(defipc-command "nn::am::service::IProcessWindingController" 11 "OpenCallingLibraryApplet"
+  :out-objects ((out-obj0 "nn::am::service::ILibraryAppletAccessor"))
+  (am-give out-obj0 "nn::am::service::ILibraryAppletAccessor"))
+
+(defipc-command "nn::am::service::IProcessWindingController" 21 "PushContext"
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::IProcessWindingController" 22 "PopContext"
+  :out-objects ((out-obj0 "nn::am::service::IStorage"))
+  (am-give out-obj0 "nn::am::service::IStorage"))
+
+(defipc-command "nn::am::service::IProcessWindingController" 23 "CancelWindingReservation"
+  rc-ok)
+
+(defipc-command "nn::am::service::IProcessWindingController" 30 "WindAndDoReserved"
+  rc-ok)
+
+(defipc-command "nn::am::service::IProcessWindingController" 40 "ReserveToStartAndWaitAndUnwindThis"
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)
+
+(defipc-command "nn::am::service::IProcessWindingController" 41 "ReserveToStartAndWait"
+  :objects ((obj0 "xspe::stub::IObject"))
+  rc-ok)

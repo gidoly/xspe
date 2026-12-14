@@ -63,4 +63,107 @@ sm GetServiceHandle audout:u: 0
 OpenAudioOut 4ch: 0 0000BB80 00000004 00000002 00000001 handles 8000F
 ok: audout-append rejects unmapped non-zero buffer
 ok: audout-mix-pcm 4ch and 6ch complete
+
+---- 7. ngc ProfanityFilterOption 0x18-byte request compatibility
+sm GetServiceHandle ngc:u: 0
+ngc Check 0x18: 0 00000000
+ok: ngc Check accepts 0x18-byte request
+ngc Mask 0x18: 0 00000000
+ok: ngc Mask accepts 0x18-byte request
+
+---- 8. fsp-srv promoted configuration and info handlers
+SetSdCardAccessibility 0: 0
+IsSdCardAccessible 0: 0 00000000
+ok: IsSdCardAccessible tracks SetSdCardAccessibility
+SetSdCardAccessibility 1: 0
+SetGlobalAccessLogMode 3: 0
+GetGlobalAccessLogMode: 0 00000003
+ok: GetGlobalAccessLogMode returns 3
+DisableAutoSaveDataCreation: 0
+ok: DisableAutoSaveDataCreation ok
+GetAndClearErrorInfo: 0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+ok: GetAndClearErrorInfo zeroes 0x80 bytes
+GetAndClearMemoryReportInfo: 0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+ok: GetAndClearMemoryReportInfo zeroes 0x80 bytes
+GetFsStackUsage: 0 00000000
+ok: GetFsStackUsage returns 0
+
+---- 9. promoted apm, bpc:b/bpc:r, clkrst, psm:manu, and pl:sys handlers
+sm GetServiceHandle apm: 0
+apm GetCurrentPerformanceConfiguration: 0 00020003
+ok: apm IManager GetCurrentPerformanceConfiguration
+apm GetThrottlingState: 0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+ok: apm IManager GetThrottlingState
+IManagerPrivileged OpenSession: 0 handles A0013
+apm priv GetPerformanceConfiguration: 0 00020003
+ok: IManagerPrivileged session GetPerformanceConfiguration
+sm GetServiceHandle bpc:b: 0
+GetSleepButtonState: 0 00000000
+ok: bpc:b GetSleepButtonState
+GetPowerButtonEvent: 0 handles B0015
+ok: bpc:b GetPowerButtonEvent valid
+sm GetServiceHandle bpc:r: 0
+GetRtcTime initial: 0 6955B900 00000000
+ok: bpc:r GetRtcTime non-zero wall clock
+SetRtcTime: 0
+GetRtcTime after set: 0 12345678 00000000
+ok: bpc:r GetRtcTime reads set value
+GetRtcResetDetected: 0 00000000
+ok: bpc:r GetRtcResetDetected
+SetUpRtcResetOnShutdown: 0
+ok: bpc:r SetUpRtcResetOnShutdown
+sm GetServiceHandle psm:manu: 0
+EnableVdd50StateControl: 0
+ok: psm:manu EnableVdd50StateControl
+SetVdd50State: 0
+ok: psm:manu SetVdd50State
+DisableVdd50StateControl: 0
+ok: psm:manu DisableVdd50StateControl
+clkrst IImmediateManager OpenSession: 0 handles D0019
+clkrst SetClockRate: 0
+clkrst GetClockRate: 0 2FAF0800
+ok: clkrst IImmediateManager session SetClockRate/GetClockRate
+pl:sys RequestLoad: 0
+ok: pl:sys RequestLoad
+pl:sys GetLoadState: 0 00000001
+ok: pl:sys GetLoadState=1
+pl:sys GetSharedMemoryNativeHandle: 0 handles E001B
+ok: pl:sys GetSharedMemoryNativeHandle valid
+
+---- 10. am and acc promoted/stub handlers
+sm GetServiceHandle appletOE: 0
+OpenApplicationProxy: 0 handles F001D
+GetCommonStateGetter: 0 handles F801E
+GetSelfController: 0 handles 10001F
+GetDisplayController: 0 handles 108020
+GetProcessWindingController: 0 handles 110021
+GetThisAppletKind: 0 00000000 00000000
+ok: am GetThisAppletKind=0
+GetBootMode: 0 00000000
+ok: am GetBootMode=0
+GetBuiltInDisplayType: 0 00000000
+ok: am GetBuiltInDisplayType=0
+SetCpuBoostMode 1: 0
+CancelCpuBoostMode: 0
+GetCurrentPerformanceConfiguration: 0 00020003
+ok: am CancelCpuBoostMode restores Config7
+SetFocusHandlingMode: 0
+ok: am SetFocusHandlingMode updates state
+AcquireLastApplicationCaptureBuffer: 0 handles 118022
+ok: am IDisplayController AcquireLastApplicationCaptureBuffer
+AcquireLastApplicationCaptureSharedBuffer: 0 00000000 00000000
+ok: am IDisplayController AcquireLastApplicationCaptureSharedBuffer
+GetLaunchReason: 0 00000000
+ok: am IProcessWindingController GetLaunchReason
+sm GetServiceHandle acc:su: 0
+GetBaasAccountManagerForSystemService: 0 handles 128024
+GetBaasAccountAdministrator: 0 handles 130025
+GetNintendoAccountId: 0 6503A9CE FC9A3057
+ok: acc baas sys GetNintendoAccountId non-zero
+RefreshNintendoAccountUserResourceCacheAsyncIfSecondsElapsed: 0 handles 138026
+ok: acc baas sys RefreshIfSecondsElapsed returns needed=1 and async
+IAsyncContext Cancel: 0
+ok: acc IAsyncContext Cancel
+RefreshServiceEntryRequirementCacheForOnlinePlayAsync: 0 handles 140027
+ok: acc baas adm RefreshServiceEntryRequirementCacheForOnlinePlayAsync
 [exit 0]

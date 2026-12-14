@@ -146,3 +146,33 @@
 (defipc-command "nn::apm::ISession" 2 "SetCpuOverclockEnabled"
   :args ((in-raw (bytes #x1 1)))
   rc-ok)
+
+;; UNVERIFIED: IManager throttling/config & IManagerPrivileged OpenSession promoted from stubs/apm.lisp
+(defipc-interface "nn::apm::IManagerPrivileged" :prefix "apmpriv" :fallback "stub_ok")
+
+(defipc-command "nn::apm::IManager" 2 "GetThrottlingState"
+  :outs ((out-raw (bytes #x28 8)))
+  (dotimes (i 5) (out-put (+ out-raw (* 8 i)) 8 0))
+  rc-ok)
+
+(defipc-command "nn::apm::IManager" 3 "GetLastThrottlingState"
+  :outs ((out-raw (bytes #x28 8)))
+  (dotimes (i 5) (out-put (+ out-raw (* 8 i)) 8 0))
+  rc-ok)
+
+(defipc-command "nn::apm::IManager" 4 "ClearLastThrottlingState"
+  rc-ok)
+
+(defipc-command "nn::apm::IManager" 5 "LoadAndApplySettings"
+  rc-ok)
+
+(defipc-command "nn::apm::IManager" 7 "GetCurrentPerformanceConfiguration"
+  :outs ((config "nn::apm::PerformanceConfiguration"))
+  (setq config (apm-configuration-of *am-docked*))
+  rc-ok)
+
+(defipc-command "nn::apm::IManagerPrivileged" 0 "OpenSession"
+  :out-objects ((session "nn::apm::ISession"))
+  (let ((o (obj-new (iface-of "nn::apm::ISession") (aref *obj-name* self))))
+    (declare (type (unsigned-byte 32) o))
+    (if (= o obj-max) rc-out-of-handles (progn (setq session (+ o 1)) rc-ok))))

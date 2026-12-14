@@ -62,5 +62,8 @@ ok CAR PLLC_BASE enable sets LOCK bit 27
 ok MC CLIENT_HOTRESET_STATUS/1 read expected reset masks
 ok XUSB PORTSC port 0..1 template match and WPR/PR clear at once with no device
 ok XUSB device EP_HALT change latches EP_STCHG
+ok SE AES-192 ECB encrypt matches FIPS-197 C.2
+ok SE AES-192 ECB decrypt recovers plaintext
+ok SE SHA-224("abc") matches FIPS 180-4
 nx_soc: all passed
 [exit 0]
