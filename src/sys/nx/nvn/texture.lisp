@@ -558,7 +558,7 @@
             (/= (nr32 (+ slot 8)) o2) (/= (nr32 (+ slot 12)) o3)
             (/= (nr32 (+ slot 16)) o4) (/= (nr32 (+ slot 20)) o5)
             (/= (nr32 (+ slot 24)) o6) (/= (nr32 (+ slot 28)) o7))
-    (when (/= *mx-njobs* 0) (maxwell-run *nvn-now*))
+    (when (/= *mx-njobs* 0) (nvn-sync-gpu-run))
     (nw32 slot o0)
     (nw32 (+ slot 4) o1)
     (nw32 (+ slot 8) o2)

@@ -79,8 +79,8 @@
 
 (defun nvn-banks-bind-words (gva i)
   "write at word I of GVA the methods that bind the graphics stages' banks to constant buffers 0 and 2, name
-   constant buffer 2 for the handles, and initialize the default [0.0, 1.0] depth range of viewports 0..14
-   (leaving word count within queue.lisp's 512-byte inline init buffer) -> the next word"
+   constant buffer 2 for the handles, and initialize the default [0.0, 1.0] depth range of viewports 0..15
+   (67 + 64 = 131 words total, within queue.lisp's 640-byte inline init buffer) -> the next word"
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) i))
   (let ((n i)
         (dmode (if (/= *nvn-device* 0) (nr32 (+ *nvn-device* +dev-depth-mode+)) +nvn-depth-minus-w+)))
@@ -104,9 +104,9 @@
                 (put (pb-header +pb-inline+ +nvn-sub-3d+ (mxr :3d bind-group-constant-buffer grp)
                                 (logior 1 (ash bank 4))))))))
         (put (pb-header +pb-inline+ +nvn-sub-3d+ (mxr :3d set-bindless-texture) 2))
-        ;; NVN initializes viewports to depth range [0.0, 1.0] (ScarletNX nvn_draw.c), so SetViewport
-        ;; without SetDepthRange keeps a non-collapsed Z transform; 15 viewports fit 67 + 60 = 127 words.
-        (dotimes (j 15)
+        ;; NVN initializes all 16 viewports to depth range [0.0, 1.0] (ScarletNX nvn_draw.c), so SetViewport
+        ;; without SetDepthRange keeps a non-collapsed Z transform; 16 viewports fit 67 + 64 = 131 words.
+        (dotimes (j 16)
           (put (pb-header +pb-increasing+ +nvn-sub-3d+ (mxr :3d set-viewport-scale-z j) 1))
           (put sz)
           (put (pb-header +pb-increasing+ +nvn-sub-3d+ (mxr :3d set-viewport-offset-z j) 1))

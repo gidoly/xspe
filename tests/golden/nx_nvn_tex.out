@@ -34,5 +34,10 @@ header 3: a cube map (type CUBEMAP, depth 1): 58D24908 10000200 600000 70008 E98
 header 3: the cube map as an image (2D_ARRAY, depth 6): 58D24908 10000200 1600000 70008 EA80000F 8005000F 3000000 0
 compressed 64x64 RGBA_DXT1 2-level storage size: A00
 texture pool offset > 32 bits rejected: 0
+1D_ARRAY 64x4 RGBA8 storage size: 2000
+CUBEMAP 16x16 RGBA8 storage size: 1800
+2D_MULTISAMPLE 64x32 4x RGBA8 storage size: 8000
+SPARSE 64x32 RGBA8 align and size: 10000 10000
+BUFFER 100 RGBA8 align and size: 4 190
 lookups: 68 names, 0 give 0
 [exit 0]

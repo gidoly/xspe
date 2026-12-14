@@ -30,6 +30,10 @@
                  (mx-r3d ch (mxr :3d set-viewport-scale-z 14))
                  (mx-r3d ch (mxr :3d set-viewport-offset-z 14)))
            (list (f32-bits 0.5) (f32-bits 0.5) (f32-bits 0.5) (f32-bits 0.5)))
+  (t-check "init MINUS_W default depth range vp 15"
+           (list (mx-r3d ch (mxr :3d set-viewport-scale-z 15))
+                 (mx-r3d ch (mxr :3d set-viewport-offset-z 15)))
+           (list (f32-bits 0.5) (f32-bits 0.5)))
 
   ;; build state objects
   (nvn-blend-state-set-defaults blend)
@@ -339,6 +343,10 @@
                      (mx-r3d ch2 (mxr :3d set-viewport-offset-z 0))
                      (mx-r3d ch2 (mxr :3d set-viewport-scale-z 14))
                      (mx-r3d ch2 (mxr :3d set-viewport-offset-z 14)))
-               (list (f32-bits 1.0) 0 (f32-bits 1.0) 0)))
+               (list (f32-bits 1.0) 0 (f32-bits 1.0) 0))
+      (t-check "init ZERO_TO_ONE default depth range vp 15"
+               (list (mx-r3d ch2 (mxr :3d set-viewport-scale-z 15))
+                     (mx-r3d ch2 (mxr :3d set-viewport-offset-z 15)))
+               (list (f32-bits 1.0) 0)))
     (nvn-queue-finalize q2))
   (nvn-device-finalize dev))

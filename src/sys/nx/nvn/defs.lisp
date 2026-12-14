@@ -108,6 +108,7 @@
 (defconstant +nvn-poly-fill+ 2)
 
 ;; texture flags & targets
+(defconstant +nvn-tex-flag-sparse+ #x20)
 (defconstant +nvn-tex-flag-linear+ #x10)
 (defconstant +nvn-tex-flag-linear-rt+ #x40)
 (defconstant +nvn-tex-target-1d+ 0)
@@ -115,8 +116,12 @@
 (defconstant +nvn-tex-target-3d+ 2)
 (defconstant +nvn-tex-target-1d-array+ 3)
 (defconstant +nvn-tex-target-2d-array+ 4)
+(defconstant +nvn-tex-target-2d-ms+ 5)
+(defconstant +nvn-tex-target-2d-ms-array+ 6)
+(defconstant +nvn-tex-target-rect+ 7)
 (defconstant +nvn-tex-target-cube+ 8)
 (defconstant +nvn-tex-target-cube-array+ 9)
+(defconstant +nvn-tex-target-buffer+ #xA)
 
 ;; barrier bits
 (defconstant +nvn-barrier-order-primitives+ #x01)

@@ -7,33 +7,8 @@
 (in-package :sys.nx.nvn)
 
 ;;; ---- NVNsync -----------------------------------------------------------------------------------------------
-
-(declaim (type (simple-array (unsigned-byte 8) (256)) *nvn-sync-wait-armed* *nvn-sync-wait-inf*)
-         (type (simple-array (unsigned-byte 32) (256)) *nvn-sync-wait-sp* *nvn-sync-wait-val*)
-         (type (simple-array (unsigned-byte 64) (256)) *nvn-sync-wait-until*))
-(defparameter *nvn-sync-wait-armed* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *nvn-sync-wait-inf* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *nvn-sync-wait-sp* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *nvn-sync-wait-val* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *nvn-sync-wait-until* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
-
-(defun nvn-sync-wake-waiters ()
-  "resume any sleeping NVNsync waiter threads whose syncpoint threshold has now been reached"
-  (dotimes (slot sched:thread-max)
-    (when (and (= (aref *nvn-sync-wait-armed* slot) 1)
-               (= (aref sched:*thr-state* slot) sched:thread-waiting)
-               (maxwell-syncpt-reached-p (aref *nvn-sync-wait-sp* slot) (aref *nvn-sync-wait-val* slot)))
-      (setf (aref *nvn-sync-wait-armed* slot) 0)
-      (sched:sched-resume slot)))
-  nil)
-
-(defun nvn-sync-gpu-run ()
-  "sync *maxwell-ticks* with the Horizon clock, run Maxwell channels, check nvdrv events and wake NVN waiters"
-  (setq *maxwell-ticks* (max *maxwell-ticks* (os.horizon.service::gpu-ticks)))
-  (maxwell-run (sched:clock-now))
-  (os.horizon.service::nv-events-check)
-  (nvn-sync-wake-waiters)
-  nil)
+;;; *nvn-sync-wait-*, nvn-sync-wake-waiters and nvn-sync-gpu-run live in queue.lisp so queue/window/texture
+;;; submissions all advance *maxwell-ticks*/*nvn-now* and wake syncpoint waiters consistently.
 
 (defun nvn-sync-initialize (sync dev)
   (declare (type (unsigned-byte 64) sync dev) (ignore dev))

@@ -436,7 +436,7 @@
                        (wrap 32 (max 0 stride)))))
 (defhook nvn-command-buffer-dispatch-compute-indirect "nvnCommandBufferDispatchComputeIndirect"
   :family command-buffer :ret :void :args ((cb :addr) (ind :u64))
-  (nvn-cmd-not-run 57 0))
+  (nvn-cmd-dispatch-compute-indirect cb ind))
 (defhook nvn-command-buffer-draw-transform-feedback "nvnCommandBufferDrawTransformFeedback"
   :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (control :u64))
   (nvn-cmd-not-run 58 1))

@@ -47,6 +47,8 @@ ok null sync wait fails: 3
 ok null event init refused: 0
 ok null event get returns 0: 0
 ok EventSignal synced maxwell-ticks to clock: 307200
+ok QueueFlush synced *nvn-now* to clock: T
+ok QueueFlush synced maxwell-ticks to clock: 430080
 ok SyncWait max timeout outside kcpu expires: 2
 ok SyncWait satisfied after signal: 0
 [exit 0]
