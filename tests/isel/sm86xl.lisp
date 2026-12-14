@@ -11,6 +11,7 @@
 (in-package :isel)
 
 (define-spv-translator sm86xl :isa isa.sm86::sm86 :hosts (:spv-float-flush :spv-float)
+  :combine isa.sm86:*sm86-modifier-sets*
   :decode isa.sm86::sm86-decode :guard isa.sm86::sm86-guard
   :arrays ((isa.sm86::*sm86-cb* :bank-words 16384 :set 1))
   :names (isa.sm86::exit isa.sm86::bra isa.sm86::kill
@@ -21,14 +22,17 @@
           isa.sm86::uiadd3-rr isa.sm86::uiadd3-ri isa.sm86::uiadd3-ir
           isa.sm86::imad-rr isa.sm86::imad-ri isa.sm86::imad-ir isa.sm86::imad-ur
           isa.sm86::uimad-rr isa.sm86::uimad-ri
+          isa.sm86::imad-wide-rr isa.sm86::imad-wide-ur isa.sm86::uimad-wide-rr
+          isa.sm86::imad-hi-rr isa.sm86::imad-hi-ir isa.sm86::imad-hi-ur
           isa.sm86::imnmx-rr isa.sm86::imnmx-ir isa.sm86::uimnmx-rr
           isa.sm86::sel-rr isa.sm86::sel-ir isa.sm86::sel-ur isa.sm86::usel-rr isa.sm86::usel-ir
-          isa.sm86::flo-rr isa.sm86::uflo-rr isa.sm86::popc-rr isa.sm86::upopc-rr
-          isa.sm86::brev-rr isa.sm86::ubrev-rr isa.sm86::iabs-rr isa.sm86::sgxt-rr isa.sm86::sgxt-ir
+          isa.sm86::flo-rr isa.sm86::flo-ur isa.sm86::uflo-rr isa.sm86::popc-rr isa.sm86::upopc-rr
+          isa.sm86::brev-rr isa.sm86::ubrev-rr isa.sm86::iabs-rr
+          isa.sm86::sgxt-rr isa.sm86::sgxt-ir isa.sm86::sgxt-ur isa.sm86::usgxt-rr
           isa.sm86::lea-rr isa.sm86::lea-ri isa.sm86::lea-ir isa.sm86::ulea-rr isa.sm86::ulea-ri
           isa.sm86::lop3-rr isa.sm86::lop3-ri isa.sm86::lop3-ir isa.sm86::ulop3-rr isa.sm86::ulop3-ri
           isa.sm86::shf-rr isa.sm86::shf-ri isa.sm86::shf-ir isa.sm86::ushf-rr isa.sm86::ushf-ri
-          isa.sm86::prmt-rr isa.sm86::prmt-ir
+          isa.sm86::prmt-rr isa.sm86::prmt-ir isa.sm86::prmt-ur isa.sm86::uprmt-rr
           isa.sm86::isetp-rr isa.sm86::isetp-ir isa.sm86::uisetp-rr
           isa.sm86::plop3 isa.sm86::uplop3 isa.sm86::p2r-ir isa.sm86::r2p-ir isa.sm86::cs2r
           isa.sm86::uldc
@@ -38,7 +42,7 @@
           isa.sm86::fset-rr isa.sm86::fset-ir
           isa.sm86::fsetp-rr isa.sm86::fsetp-ir
           isa.sm86::fsel-rr isa.sm86::fsel-ir
-          isa.sm86::f2i-rr isa.sm86::i2f-rr isa.sm86::frnd-rr isa.sm86::frnd-ir
+          isa.sm86::f2i-rr isa.sm86::i2f-rr isa.sm86::i2fp-rr isa.sm86::i2fp-ur isa.sm86::frnd-rr isa.sm86::frnd-ir
           isa.sm86::dadd-rr isa.sm86::dmul-rr isa.sm86::f2f64-rr
           isa.sm86::bar isa.sm86::membar isa.sm86::ldg isa.sm86::ldg-nou))
 
@@ -94,6 +98,27 @@
            (shf-ir :rd 22 :ra 1 :imm 4 :rc 2 :right 1 :dtype 3)
            (isetp-rr :ra 1 :rb 2 :cmp 1 :signed 1 :pred-d 1 :pred-dn 2)
            (cs2r :rd 24 :sr 255)
+           (exit)))
+   (cons "int-w2"
+         '((imad-wide-rr :rd 10 :ra 1 :rb 2 :rc 3 :p 0 :signed 0)
+           (imad-wide-rr :rd 12 :ra 1 :rb 2 :rc 3 :p 1 :signed 1 :x 1 :carry-1 0 :carry-1-not 0)
+           (uimad-wide-rr :rd 12 :ra 5 :rb 6 :rc 8 :p 0)
+           (imad-hi-rr :rd 14 :ra 1 :rb 2 :rc 3 :p 2 :signed 0 :x 1 :carry-1 1 :carry-1-not 0)
+           (imad-hi-rr :rd 15 :ra 1 :rb 2 :rc 3 :p 3 :signed 1 :c-neg 1)
+           (flo-rr :rd 16 :rb 1 :signed 0)
+           (flo-rr :rd 17 :rb 1 :signed 1 :sh 1)
+           (flo-rr :rd 18 :rb 255 :signed 0 :sh 1)
+           (uflo-rr :rd 14 :rb 5 :signed 1)
+           (sgxt-rr :rd 19 :ra 1 :rb 2 :signed 0)
+           (sgxt-rr :rd 20 :ra 1 :rb 2 :signed 1)
+           (sgxt-rr :rd 21 :ra 1 :rb 255 :signed 1)
+           (sgxt-ir :rd 22 :ra 1 :imm 12 :signed 0)
+           (prmt-rr :rd 23 :ra 1 :rb 2 :rc 3 :mode 0)
+           (prmt-ur :rd 24 :ra 1 :ub 5 :rc 3 :mode 0)
+           (uprmt-rr :rd 15 :ra 5 :rb 6 :rc 7 :mode 0)
+           (i2fp-rr :rd 25 :rb 1 :f75w2 2 :f84w2 2 :b74 1 :f78w2 0)
+           (i2fp-rr :rd 26 :rb 1 :f75w2 2 :f84w2 1 :b74 1 :f60w2 2 :f78w2 0)
+           (i2fp-rr :rd 27 :rb 2 :f75w2 2 :f84w2 0 :b74 0 :f60w2 1 :f78w2 0)
            (exit)))
    (cons "uni"
          '((umov-ir :rd 5 :imm 17)
@@ -234,6 +259,12 @@
          '((ipa :rd 0 :ra 0 :roff 255 :attr #x20)
            (ipa :rd 1 :ra 0 :roff 255 :attr #x21)
            (ipa :rd 2 :ra 0 :roff 255 :attr #x22)
+           (mov-ir :rd 3 :imm #x3F800000)
+           (exit)))
+   (list "fs-ipau" 1
+         '((ipa-u :rd 0 :ua 63 :attr #x20 :uidx 1 :roff 255 :pred-d 7)
+           (ipa-u :rd 1 :ua 63 :attr #x21 :uidx 1 :roff 255 :pred-d 7)
+           (ipa-u :rd 2 :ua 63 :attr #x22 :uidx 1 :roff 255 :pred-d 7)
            (mov-ir :rd 3 :imm #x3F800000)
            (exit)))))
 

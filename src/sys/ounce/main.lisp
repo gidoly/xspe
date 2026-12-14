@@ -82,6 +82,9 @@
 
 (defun machine-size () (+ 1280 (* 65536 720)))
 
+(defun machine-title-id ()
+  (title-hex *npdm-title* 16))
+
 ;; the frames shown: with the kernel, vi's count (src/os/horizon/service/vi.lisp, *VI-SHOWN*), as the Switch's
 ;; (src/sys/nx/main.lisp, NX-FRAMES); with no kernel, none. vi's variable is found when this expands
 (defmacro ounce-frames ()

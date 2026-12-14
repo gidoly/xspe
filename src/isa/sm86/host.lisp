@@ -22,7 +22,8 @@
 (defparameter *sm86-modifier-sets*
   '((b-neg sat) (c-neg sat) (a-neg sat)
     (b-neg ftz) (c-neg ftz) (ftz sat)
-    (b-abs b-neg) (b72 f75w2))
+    (b-abs b-neg) (b72 f75w2)
+    (signed x) (signed c-neg) (signed sh))
   "Field modifier pairs planned together by GUEST-FRONT (:combine).")
 
 ;;; ---- Bindless texture handle tracker ([SCARLETNX] sm86_translate.c) -------------

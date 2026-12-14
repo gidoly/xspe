@@ -55,15 +55,24 @@
       isa.sm86::imad-rr isa.sm86::imad-ri isa.sm86::imad-rc
       isa.sm86::imad-ir isa.sm86::imad-cr isa.sm86::imad-ur isa.sm86::imad-ru
       isa.sm86::uimad-rr isa.sm86::uimad-ri isa.sm86::uimad-ir
+      isa.sm86::imad-wide-rr isa.sm86::imad-wide-rc isa.sm86::imad-wide-ir
+      isa.sm86::imad-wide-cr isa.sm86::imad-wide-ur isa.sm86::imad-wide-ru
+      isa.sm86::uimad-wide-rr isa.sm86::uimad-wide-ir
+      isa.sm86::imad-hi-rr isa.sm86::imad-hi-ri isa.sm86::imad-hi-rc
+      isa.sm86::imad-hi-ir isa.sm86::imad-hi-cr isa.sm86::imad-hi-ur isa.sm86::imad-hi-ru
       isa.sm86::imnmx-rr isa.sm86::imnmx-ir isa.sm86::imnmx-cr isa.sm86::imnmx-ur
       isa.sm86::uimnmx-rr isa.sm86::uimnmx-ri isa.sm86::uimnmx-ir
       isa.sm86::sel-rr isa.sm86::sel-ir isa.sm86::sel-cr isa.sm86::sel-ur
       isa.sm86::usel-rr isa.sm86::usel-ir
+      isa.sm86::flo-rr isa.sm86::flo-cr isa.sm86::flo-ur
+      isa.sm86::uflo-rr isa.sm86::uflo-ri
       isa.sm86::popc-rr isa.sm86::popc-cr isa.sm86::popc-ur
       isa.sm86::upopc-rr isa.sm86::upopc-ri
       isa.sm86::brev-rr isa.sm86::brev-ir isa.sm86::brev-cr isa.sm86::brev-ur
       isa.sm86::ubrev-rr isa.sm86::ubrev-ir
       isa.sm86::iabs-rr isa.sm86::iabs-ir isa.sm86::iabs-cr isa.sm86::iabs-ur
+      isa.sm86::sgxt-rr isa.sm86::sgxt-ir isa.sm86::sgxt-cr isa.sm86::sgxt-ur
+      isa.sm86::usgxt-rr isa.sm86::usgxt-ri isa.sm86::usgxt-ir
       isa.sm86::lea-rr isa.sm86::lea-ri isa.sm86::lea-rc
       isa.sm86::lea-ir isa.sm86::lea-cr isa.sm86::lea-ur isa.sm86::lea-ru
       isa.sm86::ulea-rr isa.sm86::ulea-ri isa.sm86::ulea-ir
@@ -73,6 +82,9 @@
       isa.sm86::shf-rr isa.sm86::shf-ri isa.sm86::shf-rc
       isa.sm86::shf-ir isa.sm86::shf-cr isa.sm86::shf-ur isa.sm86::shf-ru
       isa.sm86::ushf-rr isa.sm86::ushf-ri isa.sm86::ushf-ir
+      isa.sm86::prmt-rr isa.sm86::prmt-ri isa.sm86::prmt-rc
+      isa.sm86::prmt-ir isa.sm86::prmt-cr isa.sm86::prmt-ur isa.sm86::prmt-ru
+      isa.sm86::uprmt-rr isa.sm86::uprmt-ri isa.sm86::uprmt-ir
       ;; predicates and system register transfers
       isa.sm86::isetp-rr isa.sm86::isetp-ir isa.sm86::isetp-cr isa.sm86::isetp-ur
       isa.sm86::uisetp-rr isa.sm86::uisetp-ir
@@ -96,6 +108,7 @@
       isa.sm86::f2f-rr isa.sm86::f2f-cr isa.sm86::f2f-ur
       isa.sm86::f2i-rr isa.sm86::f2i-cr isa.sm86::f2i-ur
       isa.sm86::i2f-rr isa.sm86::i2f-cr isa.sm86::i2f-ur
+      isa.sm86::i2fp-rr isa.sm86::i2fp-cr isa.sm86::i2fp-ur
       isa.sm86::frnd-rr isa.sm86::frnd-ir isa.sm86::frnd-cr isa.sm86::frnd-ur
       ;; double-precision floating point (binary64, Float64 capability)
       isa.sm86::dadd-rr isa.sm86::dadd-rc isa.sm86::dadd-ir
@@ -106,7 +119,7 @@
       isa.sm86::f2f64-rr isa.sm86::f2f64-cr isa.sm86::f2f64-ur
       ;; constant buffers and stage I/O
       isa.sm86::ldc isa.sm86::uldc isa.sm86::uldc-idx
-      isa.sm86::ald isa.sm86::ast isa.sm86::ipa
+      isa.sm86::ald isa.sm86::ast isa.sm86::ipa isa.sm86::ipa-u
       ;; barriers and memory (memory loads/stores raise +spvxl-why-memory+ at run time)
       isa.sm86::bar isa.sm86::membar
       isa.sm86::ldg isa.sm86::ldg-nou isa.sm86::stg isa.sm86::stg-nou

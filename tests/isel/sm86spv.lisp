@@ -15,19 +15,19 @@
     isa.sm86::uiadd3-rr
     isa.sm86::imad-rr isa.sm86::imad-ur isa.sm86::imad-ru
     isa.sm86::uimad-rr
-    isa.sm86::imad-wide-rr isa.sm86::imad-hi-rr isa.sm86::uimad-hi-rr
+    isa.sm86::uimad-wide-rr isa.sm86::imad-hi-rr isa.sm86::uimad-hi-rr
     isa.sm86::imnmx-rr isa.sm86::imnmx-ur isa.sm86::uimnmx-rr
     isa.sm86::sel-rr isa.sm86::sel-ur isa.sm86::usel-rr
     isa.sm86::flo-rr isa.sm86::uflo-rr
     isa.sm86::popc-rr isa.sm86::upopc-rr
     isa.sm86::brev-rr isa.sm86::ubrev-rr
     isa.sm86::iabs-rr isa.sm86::iabs-ur
-    isa.sm86::sgxt-rr
+    isa.sm86::sgxt-rr isa.sm86::sgxt-ir isa.sm86::usgxt-rr
     isa.sm86::mov-rr isa.sm86::mov-ir isa.sm86::mov-ur isa.sm86::umov-ir isa.sm86::umov-ur
     isa.sm86::lea-rr isa.sm86::lea-ur isa.sm86::ulea-rr
     isa.sm86::lop3-rr isa.sm86::lop3-ur isa.sm86::ulop3-rr
     isa.sm86::shf-rr isa.sm86::shf-ri isa.sm86::shf-ur isa.sm86::ushf-rr
-    isa.sm86::prmt-rr isa.sm86::prmt-ur
+    isa.sm86::prmt-rr isa.sm86::prmt-ur isa.sm86::uprmt-rr
     isa.sm86::isetp-rr isa.sm86::isetp-ur isa.sm86::uisetp-rr
     isa.sm86::plop3 isa.sm86::uplop3
     isa.sm86::p2r-ir isa.sm86::r2p-ir
@@ -60,7 +60,7 @@
 (dolist (spec '((:spv-float
                  (isa.sm86::fadd-rr isa.sm86::fadd-ur isa.sm86::fmul-rr
                   isa.sm86::fmnmx-rr isa.sm86::fset-rr isa.sm86::fsetp-rr isa.sm86::fsel-rr
-                  isa.sm86::f2i-rr isa.sm86::i2f-rr isa.sm86::frnd-rr))
+                  isa.sm86::f2i-rr isa.sm86::i2f-rr isa.sm86::i2fp-rr isa.sm86::frnd-rr))
                 (:spv-float-flush
                  (isa.sm86::fadd-rr isa.sm86::fmul-rr))
                 (:spv-float-any
@@ -132,3 +132,20 @@
     (format t "wave2 textures proofs: proved ~D, unsupported ~D, not proved ~D~%" proved unsupported other))
   (format t "wave2 textures no plan:~{ ~(~A~)~}~%"
           (sort (mapcar #'car (remove-if (lambda (x) (some #'third (cdr x))) tilings)) #'string<)))
+
+;; 64-bit destination pair writes (rd, rd+1) verified by random sampling (like FP64 pairs in sm86spvf64):
+;; prove-guest-tilings leaves rd unconstrained and hits the hardware-unused rd=254 (rd+1=RZ) edge.
+(let* ((names '(isa.sm86::imad-wide-rr isa.sm86::imad-wide-rc
+                isa.sm86::imad-wide-ir isa.sm86::imad-wide-cr
+                isa.sm86::imad-wide-ur isa.sm86::imad-wide-ru))
+       (tilings (let ((*seed* *seed*))
+                  (pair-search "sm86spv wide-int" (lambda () (guest-search *isa* *host* :names names))))))
+  (format t "== wide int pairs~%")
+  (with-isel-host (*host*)
+    (let ((*print-pretty* nil) (*prove-isa* *isa*))
+      (dolist (x tilings)
+        (let ((ok 0) (n 0))
+          (dolist (v (cdr x))
+            (multiple-value-bind (o m) (verify-guest-variant *isa* *host* (first x) v 8)
+              (incf ok o) (incf n m)))
+          (format t "~(~A~): ~D plans, verified ~D/~D~%" (first x) (length (cdr x)) ok n))))))

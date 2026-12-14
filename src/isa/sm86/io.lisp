@@ -87,11 +87,15 @@
       (set-reg gpr rd (ain-word (* 4 attr)))))
 
 (defsm86 ipa-u (:doc "IPA.U: an input attribute word at a uniform register's address")
-  (let ((a (logandc2 (wrap 32 (+ (reg ugpr ua) (* 4 attr))) 3)))
-    (if (or (/= uidx 1) (/= roff 255) (> freq 1) (> loc 1) (/= pred-d 7))
-        (raise :not-described)
-        (with-attr (a 1)
-          (set-reg gpr rd (ain-word a))))))
+  (if (or (/= uidx 1) (/= roff 255) (> freq 1) (> loc 1) (/= pred-d 7))
+      (raise :not-described)
+      (if (= ua 63)
+          ;; UNVERIFIED: IPA.U with URZ (ua=63) verified via spirv-val only; Switch 2 hardware capture unverified.
+          ;; attr is 8-bit, so (* 4 attr) <= 1020 is within the 1024-byte input space
+          (set-reg gpr rd (ain-word (* 4 attr)))
+          (let ((a (logandc2 (wrap 32 (+ (reg ugpr ua) (* 4 attr))) 3)))
+            (with-attr (a 1)
+              (set-reg gpr rd (ain-word a)))))))
 
 ;;; ---- OUT, ISBERD, ISBEWR ------------------------------------------------------------
 (defmacro sm86-out-body (stream-expr)

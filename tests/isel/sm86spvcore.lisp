@@ -52,6 +52,23 @@
       (spvc-write-spv "sm86-mod-flow" x m)
       (spvc-check= "mod-flow floats" (sm86spv-floats x) 1)))
 
+  ;; 1a. Compute harness: wide/high IMAD, FLO, SGXT, PRMT, I2FP
+  (let ((words (spvc-asm
+                '((imad-wide-rr :rd 4 :ra 1 :rb 2 :rc 3 :p 0)
+                  (uimad-wide-rr :rd 2 :ra 0 :rb 1 :rc 4 :p 1)
+                  (imad-hi-rr :rd 6 :ra 1 :rb 2 :rc 3 :p 2 :signed 1 :c-neg 1)
+                  (flo-rr :rd 7 :rb 1 :signed 1 :sh 1)
+                  (uflo-rr :rd 4 :rb 0)
+                  (sgxt-rr :rd 8 :ra 1 :rb 2 :signed 1)
+                  (sgxt-ir :rd 9 :ra 1 :imm 16 :signed 0)
+                  (prmt-rr :rd 10 :ra 1 :rb 2 :rc 3 :mode 0)
+                  (prmt-ur :rd 11 :ra 1 :ub 0 :rc 3 :mode 0)
+                  (uprmt-rr :rd 6 :ra 0 :rb 1 :rc 2 :mode 0)
+                  (i2fp-rr :rd 12 :rb 1 :f75w2 2 :f84w2 2 :b74 1 :f78w2 0)
+                  (exit)))))
+    (loop for w in words for i from 0 do (setf (aref (sm86spv-code x) i) w))
+    (spvc-write-spv "sm86-int-w2" x (sm86spv-translate x (length words) 0 1)))
+
   ;; 1b. Compute harness: binary64 (FP64) arithmetic and F2F64 with Float64 capability
   (let ((words (spvc-asm
                 '((f2f64-rr :rd 4 :rb 1 :f75w2 3 :f84w2 2 :f78w2 0 :b80 0)
@@ -176,6 +193,18 @@
     (check-refusal "ldg-memory" '((ldg :rd 0 :ra 1 :kind 4 :e 0 :ue 0 :ur 63 :offset 0) (exit)) +spvxl-why-memory+)
     (check-refusal "stg-plan" '((stg :ra 1 :data 2 :kind 4 :e 0 :ue 0 :ur 63 :offset 0) (exit)) +spvxl-why-plan+)
     (check-refusal "hmma-unlisted" '((hmma) (exit)) +spvxl-why-unlisted+)
-    (check-refusal "cbuf-cx-plan" '((mov-cr :rd 2 :cbuf-bank 0 :cbuf-offset 0 :cbuf-cx 1 :lanes 15) (exit)) +spvxl-why-plan+)))
+    (check-refusal "cbuf-cx-plan" '((mov-cr :rd 2 :cbuf-bank 0 :cbuf-offset 0 :cbuf-cx 1 :lanes 15) (exit)) +spvxl-why-plan+)
+    (check-refusal "ipa-u-dyn-ua" '((ipa-u :rd 4 :ua 0 :attr #x20 :uidx 1 :roff 255 :pred-d 7) (exit)) +spvxl-why-plan+))
+  ;; 7. FS IPA.U with URZ (ua=63)
+  (let ((fs-sph (spvc-sph4 0 #x000C5482 5 #x80000000 6 #xAA 18 #xF)))
+    (spvc-check= "fs setup for ipa-u" (sm86spv-setup-sph4 x fs-sph (gfx-code shade-stage fragment)) 1)
+    (let ((words (spvc-asm
+                  '((ipa-u :rd 0 :ua 63 :attr #x20 :uidx 1 :roff 255 :pred-d 7)
+                    (ipa-u :rd 1 :ua 63 :attr #x21 :uidx 1 :roff 255 :pred-d 7)
+                    (mov-ir :rd 2 :imm 0)
+                    (mov-ir :rd 3 :imm #x3F800000)
+                    (exit)))))
+      (loop for w in words for i from 0 do (setf (aref (sm86spv-code x) i) w))
+      (spvc-write-spv "sm86-fs-ipau" x (sm86spv-translate x (length words) 0 0)))))
 
 (format t "PASS: sm86spvcore~%")

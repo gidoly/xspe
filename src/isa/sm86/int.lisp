@@ -88,30 +88,47 @@
              (s0 (wrap 32 (+ prod c0))))
         (set-dst uni (if (= x 1) (wrap 32 (+ s0 (pred-at uni carry-1 carry-1-not))) s0)))))
 
-;; the 64-bit product of a and b with their negations NA and NB, signed with
-;; SIGNED (DEFSM86-ALU puts the operands in place in a body, not in what a
-;; macro of it expands to: the operands are arguments)
-(defmacro product64 (a na b nb)
-  `(let ((x (int-neg ,a ,na)) (y (int-neg ,b ,nb)))
-     (if (= signed 1) (wrap 64 (* (sext 32 x) (sext 32 y))) (* x y))))
+;; 64-bit product split into 32-bit limbs (SPIR-V has no 64-bit integer path in spvxl)
+(defmacro product32 (a na b nb)
+  `(let* ((x (int-neg ,a ,na)) (y (int-neg ,b ,nb))
+          (lo (wrap 32 (* x y)))
+          (hi (if (= signed 1)
+                  (bit-field (* (sext 32 x) (sext 32 y)) 32 32)
+                  (bit-field (* x y) 32 32))))
+     (values lo hi)))
 
 (defsm86-alu imad-wide (:doc "IMAD.WIDE: a * b + the pair at c into a pair, the carry out in p"
                         :refused (imad-wide-ri uimad-wide-ri))
-  (let* ((m (product64 op-a neg-a op-b neg-b))
-         (c (logior (ash op-c-next 32) op-c))
-         (cin (* x (pred-at uni carry-1 carry-1-not)))
-         (s (wrap 64 (+ m c cin))))
-    (set-pred-at uni p (carry-out 64 m c cin))
-    (set-dst uni (wrap 32 s))
-    (set-dst-next uni (bit-field s 32 32))))
+  (multiple-value-bind (mlo mhi) (product32 op-a neg-a op-b neg-b)
+    (let* ((cin (if (= x 1) (pred-at uni carry-1 carry-1-not) 0))
+           (s0 (wrap 32 (+ mlo op-c)))
+           (k0 (carry-out 32 mlo op-c))
+           (slo (if (= x 1) (wrap 32 (+ s0 cin)) s0))
+           (k1 (if (= x 1) (carry-out 32 s0 cin) 0))
+           (cmid (logior k0 k1))
+           (h0 (wrap 32 (+ mhi op-c-next)))
+           (hk0 (carry-out 32 mhi op-c-next))
+           (shi (wrap 32 (+ h0 cmid)))
+           (hk1 (carry-out 32 h0 cmid)))
+      (set-pred-at uni p (logior hk0 hk1))
+      (set-dst uni slo)
+      (set-dst-next uni shi))))
 
 (defsm86-alu imad-hi (:doc "IMAD.HI: the high word of a * b + c (c in the 64-bit sum), the carry out in p")
-  (let* ((m (product64 op-a neg-a op-b neg-b))
-         (c0 (int-neg op-c neg-c))
-         (c (if (= signed 1) (wrap 64 (sext 32 c0)) c0))
-         (cin (* x (pred-at uni carry-1 carry-1-not))))
-    (set-pred-at uni p (carry-out 64 m c cin))
-    (set-dst uni (bit-field (+ m c cin) 32 32))))
+  (multiple-value-bind (mlo mhi) (product32 op-a neg-a op-b neg-b)
+    (let* ((c0 (int-neg op-c neg-c))
+           (chi (if (and (= signed 1) (= (bit-at c0 31) 1)) #xFFFFFFFF 0))
+           (cin (if (= x 1) (pred-at uni carry-1 carry-1-not) 0))
+           (s0 (wrap 32 (+ mlo c0)))
+           (k0 (carry-out 32 mlo c0))
+           (k1 (if (= x 1) (carry-out 32 s0 cin) 0))
+           (cmid (logior k0 k1))
+           (h0 (wrap 32 (+ mhi chi)))
+           (hk0 (carry-out 32 mhi chi))
+           (shi (wrap 32 (+ h0 cmid)))
+           (hk1 (carry-out 32 h0 cmid)))
+      (set-pred-at uni p (logior hk0 hk1))
+      (set-dst uni shi))))
 
 ;;; ---- IMNMX, SEL -----------------------------------------------------------------
 (defsm86-alu imnmx (:doc "IMNMX: the minimum of a and b where the predicate at 87 holds, else the maximum")
@@ -130,9 +147,10 @@
 ;; the highest bit set of b (inverted first with inv), signed: the highest
 ;; bit that differs from the sign; .SHIFTAMT (sh) gives 31 less it
 (defsm86-alu flo (:doc "FLO: the highest bit set, or that differs from the sign")
-  (let* ((v (if (= inv 1) (wrap 32 (lognot op-b)) op-b))
-         (z (clz 32 (if (and (= signed 1) (= (bit-at v 31) 1)) (wrap 32 (lognot v)) v))))
-    (set-dst uni (cond ((= z 32) #xFFFFFFFF) ((= sh 1) z) (t (- 31 z))))))
+  (let* ((v0 (if (= inv 1) (wrap 32 (lognot op-b)) op-b))
+         (v (if (and (= signed 1) (= (bit-at v0 31) 1)) (wrap 32 (lognot v0)) v0))
+         (index (wrap 32 (- 31 (clz 32 v)))))
+    (set-dst uni (if (and (= sh 1) (/= v 0)) (wrap 32 (- 31 index)) index))))
 
 (defsm86-alu popc (:doc "POPC: the bits set of b, inverted first with inv")
   (set-dst uni (popcnt 32 (if (= inv 1) (wrap 32 (lognot op-b)) op-b))))
@@ -145,9 +163,10 @@
 
 ;; the low b bits (at most 32) of a, sign or zero extended; 0 bits give 0
 (defsm86-alu sgxt (:doc "SGXT: the low b bits of a, extended")
-  (let* ((n (min op-b 32)) (v (wrap n op-a)))
-    (set-dst uni (if (and (= signed 1) (> n 0) (= (bit-at v (- n 1)) 1))
-                     (wrap 32 (logior v (ash #xFFFFFFFF n)))
+  (let* ((n (if (< op-b 32) op-b 32))
+         (v (bit-field op-a 0 n)))
+    (set-dst uni (if (= signed 1)
+                     (if (= n 0) 0 (wrap 32 (sext n v)))
                      v))))
 
 ;;; ---- MOV, UMOV ------------------------------------------------------------------
@@ -218,16 +237,16 @@
 ;; byte k: nibble k of the selector picks a byte of (c:a), and its bit 3
 ;; spreads that byte's sign. Modes 1-7 are refused (the Sail's)
 (defmacro prmt-byte (a c sel k)
-  `(let* ((nib (bit-field ,sel ,(* 4 k) 4))
-          (v (bit-field (if (= (bit-at nib 2) 1) ,c ,a) (* 8 (bit-field nib 0 2)) 8)))
-     (if (= (bit-at nib 3) 1) (* 255 (bit-at v 7)) v)))
+  `(let* ((src (if (= (bit-at ,sel ,(+ (* 4 k) 2)) 1) ,c ,a))
+          (v (bit-field src (ash (bit-field ,sel ,(* 4 k) 2) 3) 8)))
+     (if (= (bit-at ,sel ,(+ (* 4 k) 3)) 1) (if (= (bit-at v 7) 1) #xFF 0) v)))
 
 (defsm86-alu prmt (:doc "PRMT: the bytes of (c:a) that the selector b picks")
   (if (/= mode 0)
       (raise :not-described)
       (let ((a op-a) (sel op-b) (c op-c))
-        (set-dst uni (logior (prmt-byte a c sel 0) (ash (prmt-byte a c sel 1) 8)
-                             (ash (prmt-byte a c sel 2) 16) (ash (prmt-byte a c sel 3) 24))))))
+        (set-dst uni (logior (logior (prmt-byte a c sel 0) (ash (prmt-byte a c sel 1) 8))
+                             (logior (ash (prmt-byte a c sel 2) 16) (ash (prmt-byte a c sel 3) 24)))))))
 
 ;;; ---- P2R, UP2UR, R2P ------------------------------------------------------------
 ;; P2R: a with the bits of the mask b at byte byte-sel from P0-P6 and PT;
