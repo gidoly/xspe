@@ -50,11 +50,13 @@
 ;;;;     channel (kind 1): the last storage that UnpopToUserChannel copied
 ;;;;     there (8 at most, else MemoryAllocationFailed), until
 ;;;;     ClearUserChannel; no other program ran before
-;;;;     (GetPreviousProgramIndex -1); any other kind, NotAvailable. With no
-;;;;     control.nacp read by the kit yet: GetDesiredLanguage answers the
-;;;;     system's language (set's *SET-LANGUAGE*, ns's choice for a game
-;;;;     that names none), GetDisplayVersion "1.0.0", the save data sizes 64
-;;;;     MiB each until ExtendSaveData sets them. NotifyRunning: running.
+;;;;     (GetPreviousProgramIndex -1); any other kind, NotAvailable. From the
+;;;;     program's control.nacp (when loaded, else defaults):
+;;;;     GetDesiredLanguage answers the system's language or ns's fallback
+;;;;     matching SupportedLanguageFlag (0: all), GetDisplayVersion the NACP's
+;;;;     display version or "1.0.0", and GetSaveDataSize ExtendSaveData's size
+;;;;     else the NACP's account/device sizes (64 MiB without NACP).
+;;;;     NotifyRunning: running.
 ;;;;     The pseudo device id: the title's id is not known to the services
 ;;;;     yet, so 0, then the first half of acc's uid. Play statistics
 ;;;;     queries (110, 111) zero the output array and answer 0 entries
@@ -674,7 +676,6 @@
   :outs ((enabled b8))
   (setq enabled *am-vr3d*) rc-ok)
 
-; UNVERIFIED: additional ICommonStateGetter & IGpuErrorHandler commands ported from stubs/am
 (defipc-command "nn::am::service::ICommonStateGetter" 3 "AllowToEnterSleep"
   (setq *am-sleep-allowed* 1) rc-ok)
 
@@ -764,7 +765,6 @@
 (defipc-command "nn::am::service::ISelfController" 0 "Exit"
   (ipc-say 1 "am: the application exited") (setq *k-exit* 1) (sched-kill-all) rc-ok)
 
-; UNVERIFIED: tracked exit lock and fatal section counters
 (defipc-command "nn::am::service::ISelfController" 1 "LockExit"
   (setq *am-exit-locked* (+ *am-exit-locked* 1)) rc-ok)
 
@@ -781,7 +781,6 @@
   :out-handles ((event copy))
   (am-event event *am-launch-ev*))
 
-; UNVERIFIED: tracked screenshot permission
 (defipc-command "nn::am::service::ISelfController" 10 "SetScreenShotPermission"
   :args ((permission u32))
   (setq *am-screenshot-perm* permission) rc-ok)
@@ -806,7 +805,6 @@
   :args ((enabled b8))
   :stub t)
 
-; UNVERIFIED: tracked album orientation
 (defipc-command "nn::am::service::ISelfController" 19 "SetAlbumImageOrientation"
   :args ((orientation u32))
   (setq *am-album-orient* orientation) rc-ok)
@@ -848,7 +846,6 @@
   :out-handles ((event copy))
   (am-new-event event 1))
 
-; UNVERIFIED: tracked album/screenshot/media/illuminance/Ounce flags
 (defipc-command "nn::am::service::ISelfController" 100 "SetAlbumImageTakenNotificationEnabled"
   :args ((enabled b8))
   (setq *am-album-notify* (if (= enabled 0) 0 1)) rc-ok)
@@ -957,13 +954,68 @@
   :stub t)
 
 (defun am-save-size (type journal)
-  "the save data's size of TYPE (1 the account's, 3 the device's): ExtendSaveData's, else 64 MiB, the size of
-   each type with no NACP"
+  "the save data's size of TYPE (1 the account's, 3 the device's): ExtendSaveData's, else the control.nacp's
+   account/device save size when loaded, else 64 MiB with no NACP"
   (declare (type (unsigned-byte 32) type journal))
   (let ((d (if (= type 3) 1 0)))
-    (if (and (or (= type 1) (= type 3)) (= (aref *am-save-extended* d) 1))
-        (aref *am-save-size* (+ (* d 2) journal))
-        am-default-save-size)))
+    (cond ((and (or (= type 1) (= type 3)) (= (aref *am-save-extended* d) 1))
+           (aref *am-save-size* (+ (* d 2) journal)))
+          ((not (nacp-present-p)) am-default-save-size)
+          ((or (= type 1) (= type 3))
+           (nacp-u64 (+ #x3080 (if (= type 3) 16 0) (* journal 8))))
+          (t 0))))
+
+(declaim (type (simple-array (signed-byte 8) (18)) *am-app-language* *am-settings-language*)
+         (type (simple-array (signed-byte 8) (288)) *am-lang-priority*))
+(defparameter *am-app-language*
+  (make-array 18 :element-type '(signed-byte 8)
+                 :initial-contents '(2 0 3 4 7 6 14 12 8 10 11 13 1 9 5 14 13 15)))
+(defparameter *am-settings-language*
+  (make-array 18 :element-type '(signed-byte 8)
+                 :initial-contents '(1 12 0 2 3 14 5 4 8 13 9 10 7 16 15 17 -1 -1)))
+(defparameter *am-lang-priority*
+  (make-array 288 :element-type '(signed-byte 8)
+                  :initial-contents
+                  '(0 1 5 9 3 4 6 7 8 10 11 2 14 13 12 16 17 -1
+                    1 0 3 4 6 7 8 10 11 5 9 2 14 13 12 16 17 -1
+                    2 0 1 5 9 3 4 6 7 8 10 11 14 13 12 16 17 -1
+                    3 9 1 0 4 6 7 8 10 11 5 2 14 13 12 16 17 -1
+                    4 1 0 3 6 7 8 10 11 5 9 2 14 13 12 16 17 -1
+                    5 6 0 1 10 9 3 7 4 8 11 2 14 13 12 16 17 -1
+                    6 5 1 0 3 4 7 8 10 11 9 2 14 13 12 16 17 -1
+                    7 1 0 3 4 6 8 10 11 5 9 2 14 13 12 16 17 -1
+                    8 1 0 3 4 6 7 10 11 5 9 2 14 13 12 16 17 -1
+                    9 3 0 1 5 6 4 7 8 10 11 2 14 13 12 16 17 -1
+                    10 1 0 3 4 6 7 8 11 5 9 2 14 13 12 16 17 -1
+                    11 1 0 3 4 6 7 8 10 5 9 2 14 13 12 16 17 -1
+                    12 0 1 5 9 3 4 6 7 8 10 11 2 14 13 16 17 -1
+                    13 14 0 1 2 5 9 3 4 6 7 8 10 11 12 16 17 -1
+                    14 13 0 1 2 5 9 3 4 6 7 8 10 11 12 16 17 -1
+                    15 10 5 0 1 2 3 4 6 7 8 9 11 12 14 13 16 17)))
+
+(defun am-desired-language (lang supported)
+  "the settings language shown for SupportedLanguageFlag bits SUPPORTED: system LANG if supported (or flags 0),
+   else the first supported fallback in ns's priority table ([SCARLETNX] am.c)"
+  (declare (type (unsigned-byte 32) lang supported))
+  (let* ((l (if (>= lang set-languages) 1 lang))
+         (row (* (aref *am-app-language* l) 18)))
+    (declare (type (unsigned-byte 32) l) (type (signed-byte 32) row))
+    (dotimes (i 18 l)
+      (let ((app (aref *am-lang-priority* (+ row i))))
+        (when (< app 0) (return l))
+        (let ((sl (aref *am-settings-language* app)))
+          (when (and (>= sl 0) (or (= supported 0) (logbitp app supported)))
+            (return (if (= i 0) l sl))))))))
+
+(defun am-write-display-version (dst)
+  "write the 16-byte NUL-terminated DisplayVersion into DST: from control.nacp (#x3060), else \"1.0.0\""
+  (declare (type (unsigned-byte 32) dst))
+  (if (<= #x3070 *nacp-size*)
+      (progn (dotimes (i 15) (out-put (+ dst i) 1 (nacp-u8 (+ #x3060 i))))
+             (out-put (+ dst 15) 1 0))
+      (progn (out-put dst 8 am-display-version)
+             (out-put (+ dst 8) 8 0)))
+  nil)
 
 (defun am-clear-play-statistics (statistics statistics-size)
   "zero the ApplicationPlayStatistics output buffer when non-zero -> 0 entries"
@@ -1001,7 +1053,6 @@
                               (am-storage-put32 s 20 (ldb (byte 32 32) +acc-uid1+))
                               rc-ok))))))))
 
-; UNVERIFIED: EnsureSaveData needs 0 additional space
 (defipc-command "nn::am::service::IApplicationFunctions" 20 "EnsureSaveData"
   :args ((uid "nn::account::Uid"))
   :outs ((required-size u64))
@@ -1009,17 +1060,16 @@
 
 (defipc-command "nn::am::service::IApplicationFunctions" 21 "GetDesiredLanguage"
   :outs ((code "nn::settings::LanguageCode"))
-  (out-put code 8 (aref *set-code* (set-language))) rc-ok)
+  (out-put code 8 (aref *set-code* (am-desired-language (set-language) (nacp-u32 #x302C))))
+  rc-ok)
 
-; UNVERIFIED: tracked terminate result
 (defipc-command "nn::am::service::IApplicationFunctions" 22 "SetTerminateResult"
   :args ((result u32))
   (setq *am-terminate-result* result) rc-ok)
 
 (defipc-command "nn::am::service::IApplicationFunctions" 23 "GetDisplayVersion"
   :outs ((version "nn::oe::DisplayVersion"))
-  (out-put version 8 am-display-version)
-  (out-put (+ version 8) 8 0)
+  (am-write-display-version version)
   rc-ok)
 
 (defipc-command "nn::am::service::IApplicationFunctions" 25 "ExtendSaveData"
@@ -1126,7 +1176,7 @@
   :buffers ((image #x45))
   :stub t)
 
-; UNVERIFIED: recording unsupported, shutdown/reboot/thanks exit cleanly, copyright/gpu-delay tracked
+; UNVERIFIED: shutdown/reboot/thanks exit cleanly (unexercised handover paths)
 (defipc-command "nn::am::service::IApplicationFunctions" 65 "IsGamePlayRecordingSupported"
   :outs ((out-raw (bytes #x1 1)))
   rc-ok)
@@ -1206,7 +1256,6 @@
   :out-handles ((event copy))
   (am-new-event event 0))
 
-; UNVERIFIED: tracked GPU error abort delay
 (defipc-command "nn::am::service::IApplicationFunctions" 131 "SetDelayTimeToAbortOnGpuError"
   :args ((in-raw (bytes #x8 8)))
   (setq *am-gpu-err-delay* (wr32 in-raw)) rc-ok)
@@ -1235,7 +1284,6 @@
   :args ((activated b8))
   :stub t)
 
-; UNVERIFIED: last application exit reason (0: normal)
 (defipc-command "nn::am::service::IApplicationFunctions" 200 "GetLastApplicationExitReason"
   :outs ((out-raw (bytes #x4 4)))
   rc-ok)
@@ -1297,7 +1345,6 @@
   :out-objects ((accessor "nn::am::service::ILibraryAppletAccessor"))
   (am-give-applet accessor applet-id library-applet-mode))
 
-; UNVERIFIED: TerminateAllLibraryApplets and AreAnyLibraryAppletsLeft
 (defipc-command "nn::am::service::ILibraryAppletCreator" 1 "TerminateAllLibraryApplets"
   (dotimes (a am-applet-max)
     (when (= (aref *am-ap-used* a) 1) (am-applet-finish a)))
@@ -1683,7 +1730,6 @@
     (out-put (+ info 4) 4 (aref *am-ap-mode* a))
     rc-ok))
 
-; UNVERIFIED: NeedsToExitProcess and GetIndirectLayerConsumerHandle
 (defipc-command "nn::am::service::ILibraryAppletAccessor" 110 "NeedsToExitProcess"
   :outs ((out-raw (bytes #x1 1)))
   rc-ok)

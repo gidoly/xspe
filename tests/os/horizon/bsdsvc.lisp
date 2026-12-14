@@ -241,3 +241,17 @@
 (check "a raw socket of protocol 0" (bsd *bsds* "Socket(AF_INET, SOCK_RAW, 0)" 2 '(2 3 0)) '(0 0))
 (check "its descriptors are its own: 0 again, and DuplicateSocket gives 1"
        (bsd *bsds* "DuplicateSocket" 27 '(0 0 0 0)) '(1 0))
+(request 4 1 '(0 0) :pid t)
+(check "StartMonitoring" (list (ask *bsd* "StartMonitoring" 0) os.horizon.service::*bsd-monitor-pid*) '(0 81))
+(ww32 +in+ 1) (ww32 (+ +in+ 4) 1)
+(check "Sysctl -> -1 / EOPNOTSUPP"
+       (bsd *bsd* "Sysctl" 7 '() :a (list (list +in+ 8) (list 0 0)) :x (list (list 0 0 0) (list 0 0 1))
+            :b (list (list +out+ 16)) :c (list (list 0 0)))
+       '(-1 95))
+(check "EventFd -> -1 / EOPNOTSUPP"
+       (bsd *bsd* "EventFd" 31 '(0 0 0 0))
+       '(-1 95))
+(put-string +in+ "res" 4)
+(check "RegisterResourceStatisticsName -> 0"
+       (bsd *bsd* "RegisterResourceStatisticsName" 32 '(0 0) :pid t :a (list (list +in+ 4)) :x (list (list 0 0 0)))
+       '(0 0))

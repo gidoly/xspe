@@ -125,6 +125,12 @@ ok: acc:e GetBaasAccountAdministrator invalid uid
 acc:e GetProfileEditor: 0 handles 7000D
 acc:e IProfileEditor GetBase: 0 89ABCDEF 01234567 76543210 FEDCBA98 5C2AAD80 00000000 79616C50 00007265 00000000 00000000 00000000 00000000 00000000 00000000
 ok: acc:e profile nickname
+NACP IsUserAccountSwitchLocked: 0 00000001
+ok: NACP user_account_switch_lock -> 1
+sm GetServiceHandle acc:e: 0
+CreateIAccountEntityServiceForApplication: 0 handles 8000F
+acc:e IsUserAccountSwitchLocked: 0 00000001
+ok: NACP acc:e IAccountEntityServiceForApplication IsUserAccountSwitchLocked -> 1
 sm GetServiceHandle acc:e:u1: 0
 acc:e:u1 GetUserCount: 0 00000001
 ok: acc:e:u1 GetUserCount

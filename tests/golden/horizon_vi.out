@@ -75,6 +75,62 @@ OpenLayer Default 2: 0 0000003C 00000000
 ok: transaction 1: the reply's header
 ok: a layer opened again: binder 1, its slots empty
 
+---- display/layer settings, indirect & manager services
+SetDisplayEnabled 0: 0
+ok: SetDisplayEnabled 0
+SetDisplayEnabled 1: 0
+ok: SetDisplayEnabled 1
+SetLayerScalingMode 2: 0
+ok: SetLayerScalingMode 2
+CloseDisplay: 0
+ok: CloseDisplay
+GetSystemDisplayService: 0 handles 48008
+SetLayerZ 7: 0
+GetLayerZ: 0 00000007 00000000
+ok: GetLayerZ -> 7
+Sys SetLayerVisibility 0: 0
+ok: ISystemDisplayService SetLayerVisibility 0
+ListDisplayModes: 0 00000002 00000000
+ok: ListDisplayModes
+SetDisplayUnderscan 5: 0
+GetDisplayUnderscan: 0 00000005 00000000
+ok: GetDisplayUnderscan 5
+SetDisplayContentType 2: 0
+GetDisplayContentType: 0 00000002
+ok: GetDisplayContentType 2
+SetDisplayRgbRange 1: 0
+GetDisplayRgbRange: 0 00000001
+ok: GetDisplayRgbRange 1
+SetDisplayCmuMode 3: 0
+GetDisplayCmuMode: 0 00000003
+ok: GetDisplayCmuMode 3
+SetDisplayContrastRatio 100: 0
+GetDisplayContrastRatio: 0 00000064
+ok: GetDisplayContrastRatio 100
+SetDisplayGamma 220: 0
+GetDisplayGamma: 0 000000DC
+ok: GetDisplayGamma 220
+SetDisplayCmuLuma 50: 0
+GetDisplayCmuLuma: 0 00000032
+ok: GetDisplayCmuLuma 50
+OpenIndirectLayer: 0 0000003C 00000000
+ok: OpenIndirectLayer
+FlipIndirectLayer: 0
+ok: FlipIndirectLayer
+CloseIndirectLayer: 0
+ok: CloseIndirectLayer
+CreateManagedLayer: 0 00010002 00000000
+ok: CreateManagedLayer
+Mgr SetLayerVisibility 1: 0
+ok: IManagerDisplayService SetLayerVisibility 1
+GetDisplayHotplugState: 0 00000001
+ok: GetDisplayHotplugState
+IsDisplayPanelOn: 0 00000001
+ok: IsDisplayPanelOn
+vi: closing layer 00010002, which is not open
+DestroyManagedLayer: 0
+ok: DestroyManagedLayer
+
 ---- deterministic vsync wait
 ok: a wait on GetDisplayVsyncEvent with no deadline jumps to vsync, signals and wakes thread 0
 [exit 0]

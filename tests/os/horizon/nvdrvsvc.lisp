@@ -517,7 +517,51 @@
               (put #x20 sp-vic) (put #x24 1)
               (check "host1x VIC SUBMIT runs stream and counts VIC job"
                      (list (io vic #xC0400001 #x40) (got #x34) (sp sp-vic) os.horizon.service::*h1x-vic-jobs*)
-                     '(0 1 1 1)))))))
+                     '(0 1 1 1)))
+            ;; NVJPG submit exercising SETCLASS (0), NONINCR (2), MASK (3), IMM (4), and CH_CLASS_CONTROL (0x4E/0x50)
+            (let ((nvjpg (first (nv-open "/dev/nvhost-nvjpg"))))
+              (clear-in 8) (put 0 0) (io nvjpg #xC0080002 8)
+              (let* ((sp-jpg (got 4))
+                     (jwords (list
+                              ;; SETCLASS cls=#x01 (host1x control) mask=0: 0x00000040
+                              (logior (ash 0 28) (ash 1 6))
+                              ;; IMM method=#x4E val=sp-jpg threshold 0
+                              (logior (ash 4 28) (ash #x4E 16) 0)
+                              ;; IMM method=#x50 val=sp-jpg (already reached)
+                              (logior (ash 4 28) (ash #x50 16) sp-jpg)
+                              ;; SETCLASS cls=#xC0 (NVJPG) mask=0
+                              (logior (ash 0 28) (ash #xC0 6))
+                              ;; MASK method=#x10 mask=#x3 -> reg #x10 (method), #x11 (value) with payload 0
+                              (logior (ash 3 28) (ash #x10 16) #x3) #xC0 0
+                              ;; NONINCR method=#x11 count=2 -> 0 then 0
+                              (logior (ash 2 28) (ash #x11 16) 2) 0 0)))
+                (loop for w in jwords for i from 0 do (ww32 (+ #x30200 (* 4 i)) w))
+                (clear-in #x40)
+                (put 0 1) (put 8 1) (put 12 1)
+                (put #x10 h-cb) (put #x14 #x200) (put #x18 (length jwords))
+                (put #x20 sp-jpg) (put #x24 1)
+                (check "host1x NVJPG SUBMIT runs opcodes 0/2/3/4 and counts 3 NVJPG triggers"
+                       (list (io nvjpg #xC0400001 #x40) (sp sp-jpg) os.horizon.service::*h1x-nvjpg-jobs*)
+                       '(0 1 3)))
+              (nv-close nvjpg))
+            ;; host1x UNMAP_BUFFER (#xA)
+            (clear-in 16) (put 0 1) (put 8 h-b2)
+            (check "host1x UNMAP_BUFFER accepts unmap ioctl"
+                   (io nvdec #xC014000A 16)
+                   0)))))
+  ;; INvDrvServices session lifecycle + ctrl 0x17/0x18
+  (request 4 3 (list #x10000) :copy (list #xFFFF8001 0))
+  (check "INvDrvServices Initialize" (list (ask *nv* "Initialize" 1) (reply32 0)) '(0 0))
+  (request 4 5 (list *ctrl* 1) :copy (list 0))
+  (check "INvDrvServices MapSharedMem" (list (ask *nv* "MapSharedMem" 1) (reply32 0)) '(0 0))
+  (request 4 8 (words64 #x77) :pid t)
+  (check "INvDrvServices SetAruid" (list (ask *nv* "SetAruid" 1) (reply32 0)) '(0 0))
+  (request 4 10 (list #x10000) :copy (list 0))
+  (check "INvDrvServices InitializeDevtools" (list (ask *nv* "InitializeDevtools" 1) (reply32 0)) '(0 0))
+  (clear-in 8)
+  (check "nvhost-ctrl MODULE_MUTEX (0x17) & REGRDWR (0x18)"
+         (list (ctl *ctrl* #xC0080017 8) (ctl *ctrl* #xC0080018 8))
+         '(0 0))
   ;; Free nvmap handles -> drops IOVAs cleanly; close host1x fds -> frees syncpoints cleanly
   (nvfree h-cb) (nvfree h-st) (nvfree h-pic) (nvfree h-b2)
   (check "nvmap FREE clears host1x IOVA table"

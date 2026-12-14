@@ -274,7 +274,7 @@
       (check "FinalizeNmouse releases tmem" (list (ask *hid* "FinalizeNmouse" 0) os.horizon.service::*hid-nmouse-addr*) '(0 0))
       (os.horizon.kernel::handle-close nm-tm))))
 
-(format t "~%---- six-axis, touch, split/merge, and vibration hold (UNVERIFIED)~%")
+(format t "~%---- six-axis, touch, split/merge, and vibration hold~%")
 (set-pad (ash 1 32) #x80808080)
 (request 4 100 (list #x1F 0 0 0) :pid t)
 (ask *hid* "SetSupportedNpadStyleSet all" 0)
@@ -382,6 +382,56 @@
 (check "SetNpadJoyAssignmentModeSingleByDefault unmerges"
        (list (ask *hid* "SingleByDefault unmerge" 0) (wr32 +npad0+) (wr32 (+ +npad0+ #x5000)))
        '(0 #x8 #x10))
+
+;; SetNpadJoyAssignmentModeSingle keep-right=1 keeps Right Joy-Con on No1 and Left on No2, then pad disconnect drops split
+(setf (aref *ref-hid-connected* 1) 0)
+(clock-skip 16667)
+(services-tick (clock-now))
+(setf (aref os.horizon.service::*hid-pad-kind* 0) os.horizon.service::hid-pad-joy-dual)
+(request 4 123 (list 0 0 0 0 1 0) :pid t)
+(check "SetNpadJoyAssignmentModeSingle keep-right=1 puts JoyRight on No1, JoyLeft on No2"
+       (list (ask *hid* "SetNpadJoyAssignmentModeSingle keep-right" 0) (wr32 +npad0+) (wr32 (+ +npad0+ #x5000)))
+       '(0 #x10 #x8))
+(set-pad 0 #x80808080)
+(clock-skip 16667)
+(services-tick (clock-now))
+(check "disconnect drops split assignment and No2"
+       (list (aref os.horizon.service::*hid-split* 0) (wr32 +npad0+) (wr32 (+ +npad0+ #x5000)))
+       '(0 0 0))
+(set-pad (ash 1 32) #x80808080)
+(clock-skip 16667)
+(services-tick (clock-now))
+
+;; Touch screen sampling: down (Started), start-clear tick, held move, lift (Ended), and lifted empty
+(let* ((orig-ptr (fdefinition 'lib:host-pointer))
+       (cur-ptr 0)
+       (tlifo (+ +va+ os.horizon.service::ho-touchscreen os.horizon.service::ho-touch-lifo)))
+  (unwind-protect
+      (progn
+        (setf (fdefinition 'lib:host-pointer)
+              (lambda (panel) (declare (ignore panel)) cur-ptr))
+        (flet ((touch-snap ()
+                 (let ((st (+ tlifo #x20 (* (wr64 (+ tlifo #x10)) os.horizon.service::hs-touch-storage) 8)))
+                   (list (wr32 (+ st os.horizon.service::ho-touch-count))
+                         (wr32 (+ st os.horizon.service::ho-touch-touches os.horizon.service::ho-touch-attribute))
+                         (wr32 (+ st os.horizon.service::ho-touch-touches os.horizon.service::ho-touch-finger))
+                         (wr32 (+ st os.horizon.service::ho-touch-touches os.horizon.service::ho-touch-x))
+                         (wr32 (+ st os.horizon.service::ho-touch-touches os.horizon.service::ho-touch-y))))))
+          (setq cur-ptr (logior (ash 1 32) (ash #x8000 16) #x4000))
+          (clock-skip 16667) (services-tick (clock-now))
+          (check "touch down: Started at (640, 180)" (touch-snap) '(1 1 0 640 180))
+          ;; One tick after start clears Started attribute while keeping coordinate (hid_touch.c)
+          (clock-skip 16667) (services-tick (clock-now))
+          (check "touch hold: Started cleared at (640, 180)" (touch-snap) '(1 0 0 640 180))
+          (setq cur-ptr (logior (ash 1 32) (ash #xC000 16) #x8000))
+          (clock-skip 16667) (services-tick (clock-now))
+          (check "touch move: Held at (960, 360)" (touch-snap) '(1 0 0 960 360))
+          (setq cur-ptr 0)
+          (clock-skip 16667) (services-tick (clock-now))
+          (check "touch lift: Ended at (960, 360)" (touch-snap) '(1 2 0 960 360))
+          (clock-skip 16667) (services-tick (clock-now))
+          (check "touch gone: count 0" (first (touch-snap)) 0)))
+    (setf (fdefinition 'lib:host-pointer) orig-ptr)))
 
 (format t "samples: ~D; requests with no body here: ~D, to undeclared commands: ~D~%"
         os.horizon.service::*hid-samples* *ipc-todo* *ipc-unknown*)

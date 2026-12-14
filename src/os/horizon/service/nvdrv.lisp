@@ -116,8 +116,8 @@
 (defconstant dev-gpu 5)
 (defconstant dev-other 6)
 (defconstant dev-tsg 7)                 ; the GA10F's /dev/nvhost-tsg-gpu
-;; UNVERIFIED: ScarletNX host1x channels (nvhost-nvdec, nvhost-vic, nvhost-nvjpg, nvhost-nvenc, nvhost-msenc)
-;; and Ounce / Horizon control/profiler paths
+;; ScarletNX host1x channels (nvhost-nvdec, nvhost-vic, nvhost-nvjpg verified; nvhost-nvenc, nvhost-msenc
+;; and Ounce / Horizon control/profiler paths UNVERIFIED)
 (defconstant dev-nvdec 8)
 (defconstant dev-vic 9)
 (defconstant dev-nvjpg 10)
@@ -347,7 +347,7 @@
              (when (= r nv-ok) (mx-flush-targets))
              (when (>= n 16) (sd32 12 (maxwell-syncpt-read id)))
              r))
-          ((#x17 #x18) nv-ok)                                               ; MODULE_MUTEX, MODULE_REGRDWR (UNVERIFIED)
+          ((#x17 #x18) nv-ok)                                               ; MODULE_MUTEX, MODULE_REGRDWR
           (#x1A (sd32 4 (maxwell-syncpt-max id)) nv-ok)                     ; SYNCPT_READ_MAX
           (#x1B nv-config-var-not-found)                                    ; GET_CONFIG: a production console's
           (#x1C (nvev-disarm fd id) nv-ok)                                  ; EVENT_CLEAR_WAIT
@@ -583,13 +583,13 @@
                   (when (/= (aref *nvf-chan* ch) 0) (nv-tsg-share ch (aref *nvf-chan* ch)))
                   nv-ok))))))))
 
-;;; ---- host1x channels: /dev/nvhost-nvdec, /dev/nvhost-vic, /dev/nvhost-nvjpg (UNVERIFIED) ------------------------
+;;; ---- host1x channels: /dev/nvhost-nvdec, /dev/nvhost-vic, /dev/nvhost-nvjpg ---------------------------------------
 
 (defconstant +h1x-cb-words+ #x100000)
 (defconstant +h1x-job-words+ (ash 1 24))
 
 (defun h1x-chan-alloc (dev)
-  "allocate a host1x channel slot for DEV -> 1 + slot, or 0 when full (UNVERIFIED)"
+  "allocate a host1x channel slot for DEV -> 1 + slot, or 0 when full"
   (declare (type u8 dev))
   (let ((slot 0))
     (declare (type u8 slot))
@@ -608,7 +608,7 @@
     slot))
 
 (defun h1x-chan-free (fd)
-  "release host1x channel slot held by FD (UNVERIFIED)"
+  "release host1x channel slot held by FD"
   (declare (type u32 fd))
   (let ((s (aref *nvf-h1x-ch* fd)))
     (declare (type u8 s))
@@ -669,7 +669,7 @@
     (if (< diff (- (ash range -1))) (wrap 32 (+ tval range)) tval)))
 
 (defun h1x-control-method (ch method v)
-  "execute CH_CLASS_CONTROL method METHOD with payload V on channel CH (UNVERIFIED)"
+  "execute CH_CLASS_CONTROL method METHOD with payload V on channel CH"
   (declare (type u32 ch method v))
   (case method
     (#x08 (let ((id (ash v -24))
@@ -681,7 +681,7 @@
   nil)
 
 (defun h1x-nvdec-execute (ch)
-  "complete an NVDEC Execute trigger by writing nvdec_status_s (UNVERIFIED)"
+  "complete an NVDEC Execute trigger by writing nvdec_status_s"
   (declare (type u32 ch))
   (let* ((base (* ch +h1x-regs+))
          (app (aref *h1x-regs* (+ base #x80)))
@@ -708,13 +708,13 @@
   nil)
 
 (defun h1x-vic-execute (ch)
-  "complete a VIC Execute trigger and account completed VIC job (UNVERIFIED)"
+  "complete a VIC Execute trigger and account completed VIC job"
   (declare (type u32 ch) (ignorable ch))
   (setq *h1x-vic-jobs* (+ *h1x-vic-jobs* 1))
   nil)
 
 (defun h1x-execute-command (dev ch method v)
-  "dispatch one host1x word command to CONTROL or engine registers via THI (UNVERIFIED)"
+  "dispatch one host1x word command to CONTROL or engine registers via THI"
   (declare (type u8 dev) (type u32 ch method v))
   (cond ((= (aref *h1x-cls* ch) #x01) (h1x-control-method ch method v))
         ((= method #x10) (setf (aref *h1x-method* ch) v))
@@ -729,7 +729,7 @@
   nil)
 
 (defun h1x-run-words (dev ch addr words)
-  "interpret WORDS little-endian host1x opcodes from guest ADDR on DEV channel CH (UNVERIFIED)"
+  "interpret WORDS little-endian host1x opcodes from guest ADDR on DEV channel CH"
   (declare (type u8 dev) (type u32 ch words) (type u64 addr))
   (let ((i 0))
     (declare (type u32 i))
@@ -765,7 +765,7 @@
   nil)
 
 (defun h1x-submit (fd n)
-  "validate host1x submit buffers/syncpoints, promise fences, run valid command buffers, and advance syncpoints (UNVERIFIED)"
+  "validate host1x submit buffers/syncpoints, promise fences, run valid command buffers, and advance syncpoints"
   (declare (type u32 fd n))
   (if (< n #x10)
       nv-bad-parameter
@@ -991,7 +991,6 @@
       (setq error nv-invalid-state))
   rc-ok)
 
-;; UNVERIFIED: INvDrvServices session initialization, shared memory, status and aruid management
 (defipc-command "nns::nvdrv::INvDrvServices" 3 "Initialize"
   :args ((transfer-memory-size u32))
   :handles ((process copy) (transfer-memory copy))

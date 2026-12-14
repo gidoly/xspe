@@ -83,4 +83,29 @@ CreateRequest: D201
 ok: a 17th: out of handles
 CreateRequest: 0 handles D8006
 ok: one closed: a request again
+SetWireless 0: 0
+ok: SetWirelessCommunicationEnabled(0)
+IsWireless 0: 0 00000000
+ok: IsWirelessCommunicationEnabled -> 0
+SetEthernet 1: 0
+ok: SetEthernetCommunicationEnabled(1)
+IsEthernet offline: 0 00000000
+ok: IsEthernetCommunicationEnabled -> 0 offline
+ConfirmSystemAvailability: 0
+ok: ConfirmSystemAvailability
+SetBackgroundRequestEnabled: 0
+ok: SetBackgroundRequestEnabled
+IScanRequest Submit: 0
+ok: IScanRequest Submit
+IScanRequest IsProcessing: 0 00000000
+ok: IScanRequest IsProcessing -> 0
+IScanRequest GetResult: 0
+ok: IScanRequest GetResult
+CreateRequest options: 0 handles E000B
+SetRequirement: 0
+ok: IRequest SetRequirement
+SetRequirementPreset: 0
+ok: IRequest SetRequirementPreset
+SetConnectionConfirmationOption: 0
+ok: IRequest SetConnectionConfirmationOption
 [exit 0]

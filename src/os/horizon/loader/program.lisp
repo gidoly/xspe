@@ -33,8 +33,52 @@
 
 ;; the staged copy of the host file named by the LEN bytes at PATH -> its
 ;; address in the flat space, its size in *STAGED-SIZE*; 0 when it is missing
-(declaim (type u32 *staged-size*))
+(declaim (type u32 *staged-size* *nacp-size*)
+         (type (simple-array u8 (#x4000)) *nacp-bytes*))
 (defparameter *staged-size* 0)
+(defconstant +nacp-max+ #x4000)
+(defparameter *nacp-bytes* (make-array #x4000 :element-type 'u8 :initial-element 0))
+(defparameter *nacp-size* 0)
+
+(defun nacp-reset ()
+  "clear any loaded control.nacp bytes"
+  (setq *nacp-size* 0)
+  nil)
+
+(defun nacp-stage-set (f size)
+  "copy up to +NACP-MAX+ bytes of control.nacp staged at flat F into *NACP-BYTES*"
+  (declare (type u32 f size))
+  (let ((n (min size +nacp-max+)))
+    (declare (type u32 n))
+    (dotimes (i n) (setf (aref *nacp-bytes* i) (mem-read 8 (+ f i))))
+    (setq *nacp-size* n))
+  nil)
+
+(defun nacp-present-p ()
+  "T when a control.nacp was loaded for the program"
+  (/= *nacp-size* 0))
+
+(defun nacp-u8 (off)
+  "the byte at OFF of *NACP-BYTES*, or 0 when absent or past *NACP-SIZE*"
+  (declare (type u32 off))
+  (if (< off *nacp-size*) (aref *nacp-bytes* off) 0))
+
+(defun nacp-u32 (off)
+  "little-endian u32 at OFF of *NACP-BYTES*, or 0 when absent or past *NACP-SIZE*"
+  (declare (type u32 off))
+  (if (<= (+ off 4) *nacp-size*)
+      (logior (aref *nacp-bytes* off)
+              (ash (aref *nacp-bytes* (+ off 1)) 8)
+              (ash (aref *nacp-bytes* (+ off 2)) 16)
+              (ash (aref *nacp-bytes* (+ off 3)) 24))
+      0))
+
+(defun nacp-u64 (off)
+  "little-endian u64 at OFF of *NACP-BYTES*, or 0 when absent or past *NACP-SIZE*"
+  (declare (type u32 off))
+  (if (<= (+ off 8) *nacp-size*)
+      (logior (nacp-u32 off) (ash (nacp-u32 (+ off 4)) 32))
+      0))
 
 (defun stage-file (path len)
   (declare (type u32 path len))
@@ -208,12 +252,16 @@
   (declare (type u32 path len))
   (setq *program-dump* 0)
   (module-reset)
+  (nacp-reset)
   (npdm-default)
   (let ((f (stage-file path len)))
     (if (= f 0)
         fmt-e-io
         (let ((m (nro-load f *staged-size* path len)))
-          (when (>= m 0) (nro-assets f *staged-size* path len))
+          (when (>= m 0)
+            (nro-assets f *staged-size* path len)
+            (when (> *nro-nacp-size* 0)
+              (nacp-stage-set (wrap 32 (+ f *nro-nacp-off*)) (wrap 32 *nro-nacp-size*))))
           (if (< m 0) m (program-finish))))))
 
 
@@ -287,6 +335,10 @@
     (load-exefs-module "subsdk8" r)
     (load-exefs-module "subsdk9" r)
     (load-exefs-module "sdk" r)
+    (when (= r fmt-ok)
+      (let ((top *stage-top*))
+        (load-exefs-file "control.nacp" r (nacp-stage-set f size))
+        (setq *stage-top* top)))
     (cond ((/= r fmt-ok) r)
           ((= *mod-count* 0) fmt-e-notfound)
           ((= *npdm-is64* 0) fmt-e-unsupported)        ; a 32-bit program: A32 is another ISA's work
@@ -305,13 +357,35 @@
           (setq *stage-top* top)
           (if (>= e 0) 0 1)))))
 
+(defun load-game-dir-nacp (dir len)
+  "when ExeFS had no control.nacp, try its parent game folder's control.nacp (ScarletNX layout)"
+  (declare (type u32 dir len))
+  (let* ((k (game-dir-len dir len))
+         (glen (if (> k 0) k 1))
+         (sep (if (and (> k 0) (path-sep-p (mem-read 8 (+ dir (- k 1))))) 0 1))
+         (top *stage-top*)
+         (p (stage-alloc (+ glen sep 12))))
+    (declare (type u32 k glen sep top p))
+    (when (/= p 0)
+      (if (> k 0) (guest-move p dir k) (mem-write 8 p 46))
+      (when (= sep 1) (mem-write 8 (+ p glen) 47))
+      (put-literal (+ p glen sep) "control.nacp")
+      (let ((f (stage-file p (+ glen sep 12))))
+        (declare (type u32 f))
+        (when (/= f 0) (nacp-stage-set f *staged-size*)))
+      (setq *stage-top* top)))
+  nil)
+
 (defun program-load-exefs (dir len)
   (declare (type u32 dir len))
   (module-reset)
+  (nacp-reset)
   (npdm-default)
   (setq *exefs-dump* 0 *exefs-dir* dir *exefs-dir-len* len *program-dump* 0)
   (let ((r (program-load-modules)))
     (declare (type (signed-byte 32) r))
+    (when (and (= r fmt-ok) (= *nacp-size* 0))
+      (load-game-dir-nacp dir len))
     (if (and (= r fmt-e-notfound) (= (host-path-missing-p dir len) 1))
         fmt-e-io
         r)))
@@ -321,6 +395,7 @@
    (DUMP-OPTIONS) or in it -> FMT-OK or a FMT-E- code (said)"
   (declare (type u32 p n))
   (module-reset)
+  (nacp-reset)
   (npdm-default)
   (let ((r (dump-load p n)))
     (declare (type (signed-byte 32) r))

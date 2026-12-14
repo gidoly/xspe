@@ -26,8 +26,8 @@
 ;;;;     (an IAsyncContext whose event is signaled), no license, no online
 ;;;;     account (the system's pages that read one: UnderMaintenance).
 ;;;;   * ListOpenContextStoredUsers: none until StoreOpenContext.
-;;;;   * IsUserAccountSwitchLocked: 0. ScarletNX reads it from the game's
-;;;;     control.nacp, which the kit does not read yet.
+;;;;   * IsUserAccountSwitchLocked: read from the program's control.nacp
+;;;;     (#x3026), or 0 when absent.
 ;;;;   * StoreSaveDataThumbnail: checked (a uid, application id on acc:su,
 ;;;;     256x144 RGBA) and not kept.
 ;;;;   * acc:su (200 to 205) and IProfileEditor (0, 1, 10, 11, 100, 101):
@@ -55,7 +55,6 @@
 (defconstant +acc-user-data-size+ #x80)
 (defconstant +acc-picture-max+ #x20000)
 
-;; UNVERIFIED: multi-user state for acc/acc:su (ScarletNX acc.c / users.c)
 (declaim (type (unsigned-byte 8) *acc-context-stored*)
          (type (unsigned-byte 32) *acc-user-count* *acc-selected*)
          (type (simple-array (unsigned-byte 64) (8)) *acc-uids0* *acc-uids1*)
@@ -294,9 +293,13 @@
   :buffers ((users #xA (bytes #x10)))
   (acc-list users users-size 1) rc-ok)
 
+(defun acc-user-account-switch-locked ()
+  "1 when control.nacp locks account switching (#x3026), else 0"
+  (if (/= (nacp-u8 #x3026) 0) 1 0))
+
 (defipc-command "nn::account::IAccountServiceForApplication" 150 "IsUserAccountSwitchLocked"
   :outs ((locked b8))
-  (setq locked 0) rc-ok)
+  (setq locked (acc-user-account-switch-locked)) rc-ok)
 
 (defipc-command "nn::account::IAccountServiceForApplication" 160 "InitializeApplicationInfoV2"
   :args ((pid pid))
@@ -372,7 +375,7 @@
   :outs ((length u32))
   (setq length 0) rc-ok)
 
-;; UNVERIFIED: multi-user & acc:su helpers ported from ScarletNX acc.c / users.c
+;;; ---- multi-user & acc:su helpers (ScarletNX acc.c / users.c) ------------------------------------
 (defun acc-swap-slots (a b)
   (declare (type (unsigned-byte 32) a b))
   (when (/= a b)
@@ -652,27 +655,22 @@
   :buffers ((users #xA (bytes #x10)))
   (acc-list users users-size 1) rc-ok)
 
-;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::IAccountServiceForAdministrator" 200 "BeginUserRegistration"
   :outs ((uid "nn::account::Uid"))
   (acc-begin-registration uid))
 
-;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::IAccountServiceForAdministrator" 201 "CompleteUserRegistration"
   :args ((uid "nn::account::Uid"))
   (if (acc-user-at-p uid) rc-ok rc-acc-invalid-user-id))
 
-;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::IAccountServiceForAdministrator" 203 "DeleteUser"
   :args ((uid "nn::account::Uid"))
   (acc-delete-user uid))
 
-;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::IAccountServiceForAdministrator" 204 "SetUserPosition"
   :args ((position u64) (uid "nn::account::Uid"))
   (acc-set-user-position position uid))
 
-;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::IAccountServiceForAdministrator" 205 "GetProfileEditor"
   :args ((uid "nn::account::Uid"))
   :out-objects ((editor "nn::account::profile::IProfileEditor"))
@@ -861,23 +859,19 @@
 (defipc-fallback "acc_system_manager_other" acc-system-manager-other)
 (defipc-fallback "acc_administrator_other" acc-administrator-other)
 
-;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::profile::IProfileEditor" 0 "Get"
   :buffers ((user-data #x1A (bytes #x80)))
   :outs ((base "nn::account::profile::ProfileBase"))
   (acc-profile-get self user-data user-data-size base))
 
-;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::profile::IProfileEditor" 1 "GetBase"
   :outs ((base "nn::account::profile::ProfileBase"))
   (acc-profile-get-base self base))
 
-;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::profile::IProfileEditor" 10 "GetImageSize"
   :outs ((size u32))
   (setq size (acc-profile-image-size self)) rc-ok)
 
-;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::profile::IProfileEditor" 11 "LoadImage"
   :buffers ((image #x6))
   :outs ((size u32))
@@ -896,13 +890,11 @@
   :outs ((id (bytes #x10 1)))
   :stub t)
 
-;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::profile::IProfileEditor" 100 "Store"
   :args ((base "nn::account::profile::ProfileBase"))
   :buffers ((user-data #x19 (bytes #x80)))
   (acc-editor-store self base user-data user-data-size 0 0 0))
 
-;; UNVERIFIED: ported from ScarletNX acc.c
 (defipc-command "nn::account::profile::IProfileEditor" 101 "StoreWithImage"
   :args ((base "nn::account::profile::ProfileBase"))
   :buffers ((user-data #x19 (bytes #x80)) (image #x5))
@@ -1372,7 +1364,7 @@
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 150 "IsUserAccountSwitchLocked"
   :outs ((out-raw (bytes #x1 1)))
-  (sysh-zero-out out-raw 1) rc-ok)
+  (out-put out-raw 1 (acc-user-account-switch-locked)) rc-ok)
 
 (defipc-command "nn::account::IAccountEntityServiceForApplication" 160 "InitializeApplicationInfoV2"
   :args ((pid pid))

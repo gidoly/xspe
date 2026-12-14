@@ -757,7 +757,6 @@
     #xFF #x20 #x00 #x00 #x2E #x00 #x00 #x00 #x00 #x10 #x3C #x00 #x3E #x00 #x00 #x00 #x00 #x00 #x00 #x00 #x00 #x00 #x00 #x00
     #x00 #x00 #x00 #x00 #x00 #x00 #x00 #x00 #x00 #x10 #x3D #x00 #x3D #x00 #x3D)))
 
-;; UNVERIFIED: ported from ScarletNX set.c / key_code_map.inc
 (defun set-key-code-map (a size)
   "the language's key code map (0x1000 bytes, zero-padded) into A of SIZE bytes"
   (declare (type (unsigned-byte 64) a size))
@@ -810,7 +809,6 @@
   (setq count set-languages)
   rc-ok)
 
-;; UNVERIFIED: ported from ScarletNX set.c
 (defipc-command "nn::settings::ISettingsServer" 7 "GetKeyCodeMap"
   :buffers ((map #x16 (bytes #x1000)))
   (set-key-code-map map map-size)
@@ -821,7 +819,6 @@
   (setq quest *set-quest*)
   rc-ok)
 
-;; UNVERIFIED: ported from ScarletNX set.c
 (defipc-command "nn::settings::ISettingsServer" 9 "GetKeyCodeMap2"
   :buffers ((map #x16 (bytes #x1000)))
   (set-key-code-map map map-size)
@@ -867,7 +864,6 @@
   :args ((volume f32))
   (setq *set-vibration* volume) rc-ok)
 
-;; UNVERIFIED: empty settings store -> size 0
 (defipc-command "nn::settings::ISystemSettingsServer" 37 "GetSettingsItemValueSize"
   :buffers ((name #x19 (bytes #x48)) (key #x19 (bytes #x48)))
   :outs ((size u64))
@@ -896,7 +892,6 @@
   :args ((flag b8))
   (setq *set-quest* (if (/= flag 0) 1 0)) rc-ok)
 
-;; UNVERIFIED: retail debug flag off, zero Mii author id (matches mii.lisp), tracked shutdown RTC
 (defipc-command "nn::settings::ISystemSettingsServer" 62 "GetDebugModeFlag"
   :outs ((debug b8))
   (setq debug 0) rc-ok)

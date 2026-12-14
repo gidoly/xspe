@@ -671,12 +671,11 @@
   :outs ((display-id u64))
   (setq display-id 0) rc-ok)
 
-; UNVERIFIED: single-display stub tracks CloseDisplay without closing "Default"
+; single-display handler tracks CloseDisplay without closing "Default"
 (defipc-command "nn::visrv::sf::IApplicationDisplayService" 1020 "CloseDisplay"
   :args ((display-id u64))
   rc-ok)
 
-; UNVERIFIED: tracked display-enabled state
 (defipc-command "nn::visrv::sf::IApplicationDisplayService" 1101 "SetDisplayEnabled"
   :args ((enabled b8) (display-id u64))
   (setq *vi-display-enabled* (if (= enabled 0) 0 1))
@@ -713,7 +712,6 @@
   :args ((layer-id u64))
   (vi-layer-close layer-id) rc-ok)
 
-; UNVERIFIED: tracked layer scaling mode
 (defipc-command "nn::visrv::sf::IApplicationDisplayService" 2101 "SetLayerScalingMode"
   :args ((scaling-mode u32) (layer-id u64))
   (setq *vi-layer-scaling* scaling-mode)
@@ -784,7 +782,6 @@
   (out-put (+ mode 12) 4 0)
   rc-ok)
 
-; UNVERIFIED: System display settings and indirect/shared display helpers ported from stubs/visrv
 (defipc-command "nn::visrv::sf::ISystemDisplayService" 1204 "SetDisplayMagnification"
   :args ((in-raw (bytes #x18 8)))
   rc-ok)
@@ -944,7 +941,6 @@
   :out-objects ((out-obj0 "nn::dp2hdmi::detail::IDp2hdmiController"))
   (vi-give out-obj0 "nn::dp2hdmi::detail::IDp2hdmiController"))
 
-; UNVERIFIED: IManagerDisplayService helpers ported from stubs/visrv
 (defipc-command "nn::visrv::sf::IManagerDisplayService" 1102 "GetDisplayResolution"
   :args ((in-raw (bytes #x8 8)))
   :outs ((out-raw (bytes #x10 8)))

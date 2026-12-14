@@ -50,11 +50,11 @@
 ;;;;     transfer memories.
 ;;;;
 ;;;; Not ported: hid:sys command bodies (IHidSystemServer answers via stub_ok
-;;;; and :unserved declarations, matching ScarletNX). Ported (marked
-;;;; UNVERIFIED): 8-player controller sources, Joy-Con split/merge and
-;;;; Switch 2 native/mouse extensions, six-axis sensor LIFOs and at-rest
-;;;; checks (hid_motion.c), touch screen LIFO sampling (hid_touch.c), and
-;;;; 8x2 motor vibration tracking with peak hold.
+;;;; and :unserved declarations, matching ScarletNX). Ported: 8-player
+;;;; controller sources, Joy-Con split/merge and Switch 2 native/mouse
+;;;; extensions, six-axis sensor LIFOs and at-rest checks (hid_motion.c),
+;;;; touch screen LIFO sampling (hid_touch.c), and 8x2 motor vibration
+;;;; tracking with peak hold.
 ;;;;
 ;;;; Results: Switchbrew "Error codes", module 202.
 
@@ -79,7 +79,7 @@
 (defconstant hid-stick-press #x4000)
 (defconstant hid-body-color #xFF323232)
 (defconstant hid-button-color #xFFE6E6E6)
-;; Joy-Con split/merge, styles and six-axis offsets ([SCARLETNX] hid.c, hid_motion.c, hid_touch.c; UNVERIFIED)
+;; Joy-Con split/merge, styles and six-axis offsets ([SCARLETNX] hid.c, hid_motion.c, hid_touch.c)
 (defconstant hid-pad-full-key 0)
 (defconstant hid-pad-joy-dual 1)
 (defconstant hid-pad-joy-left 2)
@@ -165,7 +165,7 @@
 (defparameter *hid-palma-op* (make-array 10 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *hid-palma-step* (make-array 10 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *hid-palma-db-ver* (make-array 10 :element-type '(signed-byte 32) :initial-element 0))
-;; 8 players x 2 motors x 4 f32 words ([SCARLETNX] hid.h; UNVERIFIED)
+;; 8 players x 2 motors x 4 f32 words ([SCARLETNX] hid.h)
 (defparameter *hid-vibration* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *hid-rumble-peak* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *hid-pad-in* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -288,7 +288,7 @@
   (and (= *am-docked* 0) (= *hid-detached* 0)))
 
 (defun hid-take-input ()
-  "refresh all 8 controller slots from HOST-HID-SAMPLE, resetting split/merge/motion on pad changes (UNVERIFIED)"
+  "refresh all 8 controller slots from HOST-HID-SAMPLE, resetting split/merge/motion on pad changes"
   (dotimes (p hid-pads)
     (let* ((raw (host-hid-sample p))
            (was-conn (logbitp 32 (aref *hid-pad-in* p)))
@@ -316,7 +316,7 @@
   nil)
 
 (defun hid-validate ()
-  "drop splits and merges whose controllers or Npads no longer hold ([SCARLETNX] hid.c; UNVERIFIED)"
+  "drop splits and merges whose controllers or Npads no longer hold ([SCARLETNX] hid.c)"
   (dotimes (p hid-pads)
     (let ((sp (aref *hid-split* p)))
       (declare (type (unsigned-byte 32) sp))
@@ -339,7 +339,7 @@
   nil)
 
 (defun hid-sources ()
-  "compute active source kind/players for all 10 Npad entries ([SCARLETNX] hid.c; UNVERIFIED)"
+  "compute active source kind/players for all 10 Npad entries ([SCARLETNX] hid.c)"
   (dotimes (e hid-entries)
     (setf (aref *hid-src-kind* e) hid-src-none (aref *hid-src-p* e) 0 (aref *hid-src-q* e) 0))
   (dotimes (p hid-pads)
@@ -387,7 +387,7 @@
 ;;; ---- the styles -------------------------------------------------------------------------------------
 
 (defun hid-native-style (kind ok)
-  "a console controller's own style from OK (0 when unsupported; [SCARLETNX] hid.c; UNVERIFIED)"
+  "a console controller's own style from OK (0 when unsupported; [SCARLETNX] hid.c)"
   (declare (type (unsigned-byte 32) kind ok))
   (cond ((= kind hid-pad-full-key) (logand ok style-full-key))
         ((= kind hid-pad-joy-dual)
@@ -421,7 +421,7 @@
         (t (logand ok style-joy-dual2))))
 
 (defun hid-style-of (e)
-  "the active style for entry E from HID-SOURCES ([SCARLETNX] hid.c; UNVERIFIED)"
+  "the active style for entry E from HID-SOURCES ([SCARLETNX] hid.c)"
   (declare (type (unsigned-byte 32) e))
   (let ((ok *hid-styles-ok*)
         (sk (aref *hid-src-kind* e))
@@ -552,7 +552,7 @@
   nil)
 
 (defun hid-push-npad (e lifo style)
-  "an NpadCommonState of entry E in STYLE (0: none) into the ring at LIFO ([SCARLETNX] hid.c; UNVERIFIED)"
+  "an NpadCommonState of entry E in STYLE (0: none) into the ring at LIFO ([SCARLETNX] hid.c)"
   (declare (type (unsigned-byte 32) e style) (type (unsigned-byte 64) lifo))
   (if (= style 0)
       (hid-push-empty lifo hs-npad-storage hs-npad-common)
@@ -616,7 +616,7 @@
         (hid-lifo-end lifo st)))
   nil)
 
-;;; ---- six-axis motion sensors ([SCARLETNX] hid_motion.c; UNVERIFIED) ------------------------------
+;;; ---- six-axis motion sensors ([SCARLETNX] hid_motion.c) -------------------------------------------
 
 (defun hid-device (e dev)
   "set *HID-DEV-P* and *HID-DEV-M* (0/1 sensor/motor) for entry E device DEV -> 1 when mapped, 0 else"
@@ -705,7 +705,7 @@
   nil)
 
 (defun hid-six-axis (e lifo-off dev dt-ns)
-  "integrate and push one HidSixAxisSensorState for entry E device DEV into LIFO-OFF ([SCARLETNX] hid_motion.c; UNVERIFIED)"
+  "integrate and push one HidSixAxisSensorState for entry E device DEV into LIFO-OFF ([SCARLETNX] hid_motion.c)"
   (declare (type (unsigned-byte 32) e lifo-off dev) (type (unsigned-byte 64) dt-ns))
   (when (/= (hid-device e dev) 0)
     (let* ((si (+ (* *hid-dev-p* 2) *hid-dev-m*))
@@ -785,10 +785,10 @@
         (hid-lifo-end lifo st))))
   nil)
 
-;;; ---- touch screen ([SCARLETNX] hid_touch.c; UNVERIFIED) -------------------------------------------
+;;; ---- touch screen ([SCARLETNX] hid_touch.c) --------------------------------------------------------
 
 (defun hid-touch-sample (lifo)
-  "push one HidTouchScreenState from HOST-POINTER 0 into LIFO ([SCARLETNX] hid_touch.c; UNVERIFIED)"
+  "push one HidTouchScreenState from HOST-POINTER 0 into LIFO ([SCARLETNX] hid_touch.c)"
   (declare (type (unsigned-byte 64) lifo))
   (let* ((ptr (host-pointer 0))
          (down (if (logbitp 32 ptr) 1 0))
@@ -1017,7 +1017,7 @@
         (progn (hid-sources) (hid-device e (ldb (byte 1 16) handle))))))
 
 (defun hid-clamp-amp (bits)
-  "0..65535 amplitude from f32 BITS ([SCARLETNX] hid.c; UNVERIFIED)"
+  "0..65535 amplitude from f32 BITS ([SCARLETNX] hid.c)"
   (declare (type (unsigned-byte 32) bits))
   (let ((v (bits-f32 bits)))
     (declare (type single-float v))
@@ -1026,7 +1026,7 @@
         (if (>= v 1.0f0) 65535 (truncate (* v 65535.0f0))))))
 
 (defun hid-vibrate (handle value)
-  "the VibrationValue at guest address VALUE for HANDLE's player and motor, plus peak hold ([SCARLETNX] 1657fde82; UNVERIFIED)"
+  "the VibrationValue at guest address VALUE for HANDLE's player and motor, plus peak hold ([SCARLETNX] 1657fde82)"
   (declare (type (unsigned-byte 32) handle) (type (unsigned-byte 64) value))
   (when (/= (hid-handle-device handle) 0)
     (let* ((p *hid-dev-p*) (m *hid-dev-m*)
@@ -1043,7 +1043,7 @@
   nil)
 
 (defun hid-assign-single (e keep-right)
-  "split combined pair on E onto first free supported Npad or unmerge ([SCARLETNX] hid.c; UNVERIFIED) -> Npad or HID-PADS"
+  "split combined pair on E onto first free supported Npad or unmerge ([SCARLETNX] hid.c) -> Npad or HID-PADS"
   (declare (type (unsigned-byte 32) e keep-right))
   (if (>= e hid-pads)
       hid-pads
@@ -1249,7 +1249,6 @@
   :args ((handle "nn::hid::SixAxisSensorHandle") (aruid aruid))
   :stub t)
 
-;; UNVERIFIED
 (defipc-command "nn::hid::IHidServer" 82 "IsSixAxisSensorAtRest"
   :args ((handle "nn::hid::SixAxisSensorHandle") (aruid aruid))
   :outs ((at-rest b8))
@@ -1328,17 +1327,14 @@
   :outs ((hold-type "nn::hid::NpadJoyHoldType"))
   (setq hold-type *hid-hold*) rc-ok)
 
-;; UNVERIFIED ([SCARLETNX] hid.c)
 (defipc-command "nn::hid::IHidServer" 122 "SetNpadJoyAssignmentModeSingleByDefault"
   :args ((id "nn::hid::NpadIdType") (aruid aruid))
   (hid-assign-single (hid-entry id) 0) (hid-layout) rc-ok)
 
-;; UNVERIFIED ([SCARLETNX] hid.c)
 (defipc-command "nn::hid::IHidServer" 123 "SetNpadJoyAssignmentModeSingle"
   :args ((id "nn::hid::NpadIdType") (aruid aruid) (type "nn::hid::NpadJoyDeviceType"))
   (hid-assign-single (hid-entry id) (if (= type 1) 1 0)) (hid-layout) rc-ok)
 
-;; UNVERIFIED ([SCARLETNX] hid.c)
 (defipc-command "nn::hid::IHidServer" 124 "SetNpadJoyAssignmentModeDual"
   :args ((id "nn::hid::NpadIdType") (aruid aruid))
   (let ((e (hid-entry id)))
@@ -1361,7 +1357,6 @@
     (when (< q hid-pads) (setf (aref *hid-merged* q) 0)))
   nil)
 
-;; UNVERIFIED ([SCARLETNX] hid.c)
 (defipc-command "nn::hid::IHidServer" 125 "MergeSingleJoyAsDualJoy"
   :args ((id1 "nn::hid::NpadIdType") (id2 "nn::hid::NpadIdType") (aruid aruid))
   (let ((a (hid-entry id1)) (b (hid-entry id2)))
@@ -1409,7 +1404,6 @@
   :args ((enabled b8) (id "nn::hid::NpadIdType") (aruid aruid))
   :stub t)
 
-;; UNVERIFIED ([SCARLETNX] hid.c)
 (defipc-command "nn::hid::IHidServer" 133 "SetNpadJoyAssignmentModeSingleWithDestination"
   :args ((id "nn::hid::NpadIdType") (aruid aruid) (type "nn::hid::NpadJoyDeviceType"))
   :outs ((is-reassigned b8) (new-id "nn::hid::NpadIdType"))
@@ -1444,7 +1438,6 @@
   :args ((handle "nn::hid::VibrationDeviceHandle") (value "nn::hid::VibrationValue") (aruid aruid))
   (hid-vibrate handle value) rc-ok)
 
-;; UNVERIFIED
 (defipc-command "nn::hid::IHidServer" 202 "GetActualVibrationValue"
   :args ((handle "nn::hid::VibrationDeviceHandle") (aruid aruid))
   :outs ((value "nn::hid::VibrationValue"))
@@ -1494,7 +1487,6 @@
 (defipc-command "nn::hid::IHidServer" 210 "EndPermitVibrationSession"
   :stub t)
 
-;; UNVERIFIED
 (defipc-command "nn::hid::IHidServer" 211 "IsVibrationDeviceMounted"
   :args ((handle "nn::hid::VibrationDeviceHandle") (aruid aruid))
   :outs ((mounted b8))

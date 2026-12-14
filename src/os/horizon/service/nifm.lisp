@@ -214,7 +214,6 @@
              (dotimes (i 9) (out-put (+ dns-setting i) 1 (aref *nifm-buf* (+ #xD i))))
              rc-ok)))
 
-;; UNVERIFIED: tracked wireless/ethernet/background flags and scan/request setters
 (defipc-command "nn::nifm::detail::IGeneralService" 16 "SetWirelessCommunicationEnabled"
   :args ((enabled b8))
   (setq *nifm-wifi-req* (if (/= enabled 0) 1 0)) rc-ok)
@@ -254,7 +253,7 @@
   :args ((enabled b8))
   (setq *nifm-bg-enabled* (if (/= enabled 0) 1 0)) rc-ok)
 
-;; UNVERIFIED: a scan that is over at once and found nothing
+;; a scan that is over at once and found nothing
 (defipc-command "nn::nifm::detail::IScanRequest" 0 "Submit"
   rc-ok)
 
@@ -299,7 +298,6 @@
     (event-signal (aref *nifm-ev* (* 2 s)))
     rc-ok))
 
-;; UNVERIFIED: request requirement/preset/confirmation option tracking
 (defipc-command "nn::nifm::detail::IRequest" 5 "SetRequirement"
   :args ((requirement "nn::nifm::Requirement"))
   rc-ok)

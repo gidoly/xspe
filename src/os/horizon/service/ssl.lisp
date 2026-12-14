@@ -273,7 +273,6 @@
   :outs ((size u32))
   (setq size ssl-cert-info-size) rc-ok)
 
-;; UNVERIFIED: tracked SSL interface version and empty TLS session cache flush
 (defipc-command "nn::ssl::sf::ISslService" 5 "SetInterfaceVersion"
   :args ((version u32))
   (setq *ssl-iface-version* version) rc-ok)
@@ -307,7 +306,6 @@
   :outs ((size u32))
   (setq size ssl-cert-info-size) rc-ok)
 
-;; UNVERIFIED: tracked SSL interface version and empty TLS session cache flush (ssl:s)
 (defipc-command "nn::ssl::sf::ISslServiceForSystem" 5 "SetInterfaceVersion"
   :args ((version u32))
   (setq *ssl-iface-version* version) rc-ok)
@@ -494,7 +492,6 @@
   :outs ((mode "nn::ssl::sf::SessionCacheMode"))
   (setq mode (aref *ssl-conn-cache-mode* (aref *obj-data* self))) rc-ok)
 
-;; UNVERIFIED: FlushSessionCache on connection
 (defipc-command "nn::ssl::sf::ISslConnection" 19 "FlushSessionCache"
   rc-ok)
 

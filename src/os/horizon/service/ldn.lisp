@@ -508,7 +508,6 @@
   :outs ((count i16))
   (let ((rc (ldn-scan-cmd (aref *obj-data* self) filter networks networks-size))) (setq count *ldn-found*) rc))
 
-;; UNVERIFIED: wireless controller restriction & protocol state tracking
 (defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 104 "SetWirelessControllerRestriction"
   :args ((restriction u32))
   (let ((s (aref *obj-data* self)))
@@ -573,7 +572,6 @@
                (ldn-lan-sync s))
              rc-ok))))
 
-;; UNVERIFIED: station accept policy & filter count tracking
 (defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 207 "SetStationAcceptPolicy"
   :args ((policy u8))
   (let ((s (aref *obj-data* self)))
@@ -639,7 +637,6 @@
   :args ((version i32) (pid pid))
   (ldn-init (aref *obj-data* self)))
 
-;; UNVERIFIED: client process monitor registration
 (defipc-command "nn::ldn::detail::IClientProcessMonitor" 0 "RegisterClient"
   :args ((pid pid))
   (setq *ldn-proc-pid* pid)

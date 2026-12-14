@@ -84,7 +84,35 @@
   (w32 #x600060EC #x1)
   (check "CAR PLLE_MISC: unlocked while PLLE_BASE disabled" (logbitp 11 (soc-read32 #x600060EC)) nil)
   (w32 #x600060E8 #x80000000)
-  (check "CAR PLLE_MISC: PLLE_LOCK set when PLLE_BASE enabled" (logbitp 11 (soc-read32 #x600060EC)) t))
+  (check "CAR PLLE_MISC: PLLE_LOCK set when PLLE_BASE enabled" (logbitp 11 (soc-read32 #x600060EC)) t)
+  ;; CAR CLK_ENB_L_SET/CLR (#x320/#x324) and PLLC (#x80) lock bit 27
+  (w32 #x60006320 #x100)
+  (let ((after-set (logbitp 8 (soc-read32 #x60006010))))
+    (w32 #x60006324 #x100)
+    (check "CAR CLK_ENB_L SET/CLR toggles CLK_OUT_ENB_L"
+           (list after-set (logbitp 8 (soc-read32 #x60006010)))
+           '(t nil)))
+  (w32 #x60006080 (ash 1 30))
+  (check "CAR PLLC_BASE enable sets LOCK bit 27" (logbitp 27 (soc-read32 #x60006080)) t))
+
+(defun test-mc-xusb ()
+  "MC hotreset status, XUSB PORTSC reset clears without device, XUSB device EP_STCHG tracking"
+  (soc-reset)
+  (check "MC CLIENT_HOTRESET_STATUS/1 read expected reset masks"
+         (list (soc-read32 #x70019204) (soc-read32 #x70019974))
+         '(#xE05ECBCF #x39E7))
+  ;; XUSB PORTSC port 0 (#x420) and port 1 (#x430) share reset template; WPR/PR clear when CCS=0
+  (let ((p0-before (soc-read32 #x70090420))
+        (p1-before (soc-read32 #x70090430)))
+    (w32 #x70090420 #x80000010)
+    (check "XUSB PORTSC port 0..1 template match and WPR/PR clear at once with no device"
+           (list (= p0-before p1-before)
+                 (logand (soc-read32 #x70090420) #x80000010)
+                 (= p1-before (soc-read32 #x70090430)))
+           '(t 0 t)))
+  ;; XUSB device controller EP_HALT (#x50) toggles EP_STCHG (#x5C)
+  (w32 #x700D0050 #xA)
+  (check "XUSB device EP_HALT change latches EP_STCHG" (logand (soc-read32 #x700D005C) #xA) #xA))
 
 (defun test-tzram ()
   (soc-reset)
@@ -245,4 +273,5 @@
 (test-sysctr)
 (test-gic-window)
 (test-car-plle)
+(test-mc-xusb)
 (format t "nx_soc: all passed~%")

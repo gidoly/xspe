@@ -295,6 +295,63 @@ CreateLibraryApplet default: 0 object 31
 CreateLibraryApplet default: 0 object 31
 ok: 20 library applets created and closed without leak
 
+---- control.nacp & additional am/grc:c paths
+NACP GetDesiredLanguage en-GB: 0 472D6E65 00000042
+ok: NACP GetDesiredLanguage fallback en-US -> en-GB
+NACP GetDesiredLanguage ja: 0 0000616A 00000000
+ok: NACP GetDesiredLanguage fallback en-US -> ja
+NACP GetDisplayVersion: 0 2E352E32 00000031 00000000 00000000
+ok: NACP GetDisplayVersion -> 2.5.1
+NACP GetSaveDataSize device: 0 01000000 00000000 00800000 00000000
+ok: NACP GetSaveDataSize device
+NACP GetSaveDataSize account: 0 00800000 00000000 00400000 00000000
+ok: NACP GetSaveDataSize account
+DisallowToEnterSleep: 0
+IsSleepEnabled off: 0 00000000
+ok: IsSleepEnabled off
+AllowToEnterSleep: 0
+IsSleepEnabled on: 0 00000001
+ok: IsSleepEnabled on
+LockExit: 0
+ok: LockExit increments *am-exit-locked*
+UnlockExit: 0
+ok: UnlockExit decrements *am-exit-locked*
+SetScreenShotPermission: 0
+ok: screenshot permission 2
+SetAutoSleepDisabled: 0
+ok: auto-sleep disabled 1
+SetAlbumImageOrientation: 0
+ok: album orientation 1
+SetMediaPlaybackState: 0
+ok: media playing 1
+EnsureSaveData: 0 00000000 00000000
+ok: EnsureSaveData needs 0
+SetTerminateResult: 0
+ok: terminate result stored
+IsGamePlayRecordingSupported: 0 00000000
+ok: IsGamePlayRecordingSupported
+SetApplicationCopyrightVisibility: 0
+ok: copyright visibility cleared
+SetDelayTimeToAbortOnGpuError: 0
+ok: gpu error abort delay
+GetLastApplicationExitReason: 0 00000000
+ok: GetLastApplicationExitReason 0
+am: ExecuteProgram kind 1 value 0 refused (TitleIdNotFound)
+ExecuteProgram kind 1: 4A80
+ok: ExecuteProgram kind 1 refused TitleIdNotFound
+am: program 0 requests program 2 (ExecuteProgram kind 0); ending run
+ExecuteProgram kind 0: 0
+ok: ExecuteProgram kind 0 records index+1
+CreateLibraryApplet inline for TerminateAll: 0 object 31
+NeedsToExitProcess: 0 00000000
+ok: NeedsToExitProcess 0
+GetIndirectLayerConsumerHandle: 0 00000000 00000000
+AreAnyLibraryAppletsLeft before: 0 00000001
+ok: AreAnyLibraryAppletsLeft true while open
+TerminateAllLibraryApplets: 0
+AreAnyLibraryAppletsLeft after: 0 00000000
+ok: AreAnyLibraryAppletsLeft false after TerminateAllLibraryApplets
+
 ---- the objects not ported
 LockExit, a stub: 0
 requests with no body here: 0, to undeclared commands: 0

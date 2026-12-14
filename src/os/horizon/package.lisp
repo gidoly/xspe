@@ -43,6 +43,8 @@
     #:*nro-romfs-off* #:*nro-romfs-size* #:*nro-path* #:*nro-path-len* #:nro-path-max
     ;; programs (loader/program.lisp)
     #:path-sep-p #:game-dir-len
+    #:*nacp-bytes* #:*nacp-size* #:+nacp-max+ #:nacp-reset #:nacp-stage-set #:nacp-present-p
+    #:nacp-u8 #:nacp-u32 #:nacp-u64
     #:program-load-nro #:program-load-exefs #:program-load-dump #:program-load-image #:program-game-dir
     #:*game-dir-len* #:*program-kind* #:+program-nro+ #:+program-exefs+ #:+program-dump+ #:*program-entry*
     ;; the SVC table (svcdef.lisp, <build>/gen/svc.lisp, svc.lisp)

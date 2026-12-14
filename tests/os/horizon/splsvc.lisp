@@ -102,6 +102,35 @@
 (ask *sples* "ComputeCmac RFC 4493 40 bytes" 4)
 (check "CMAC 40 bytes" (spl-words-hex 4) "dfa66747de9ae63030ca32611497c827")
 
+;; GenerateAesKek (2), LoadAesKey (3), GenerateAesKey (4), SetConfig (5), invalid slot, and remaining ConfigItem/SetConfig
+(spl-put-hex +buf+ "00112233445566778899aabbccddeeff")
+(spl-put-hex (+ +buf+ #x20) "fedcba98765432100123456789abcdef")
+(request 4 2 (list (wr32 +buf+) (wr32 (+ +buf+ 4)) (wr32 (+ +buf+ 8)) (wr32 (+ +buf+ 12)) 5 0))
+(check "GenerateAesKek -> 16-byte AccessKey" (ask *sples* "GenerateAesKek" 4) 0)
+(let ((ak (list (reply32 0) (reply32 1) (reply32 2) (reply32 3))))
+  (request 4 4 (append ak (list (wr32 (+ +buf+ #x20)) (wr32 (+ +buf+ #x24)) (wr32 (+ +buf+ #x28)) (wr32 (+ +buf+ #x2C)))))
+  (check "GenerateAesKey -> unwrapped key" (ask *sples* "GenerateAesKey" 4) 0)
+  (let ((gen-key (spl-words-hex 4)))
+    (request 4 3 (append '(3) ak (list (wr32 (+ +buf+ #x20)) (wr32 (+ +buf+ #x24)) (wr32 (+ +buf+ #x28)) (wr32 (+ +buf+ #x2C)))))
+    (check "LoadAesKey into slot 3 matches GenerateAesKey"
+           (list (ask *sples* "LoadAesKey slot 3" 0)
+                 (spl-bytes-hex (loop for i below 16 collect (aref os.horizon.service::*spl-slot-keys* (+ (* 16 3) i)))))
+           (list 0 gen-key))))
+(request 4 3 (make-list 9 :initial-element 6))
+(check "LoadAesKey slot 6 refused InvalidArgument" (ask *sples* "LoadAesKey bad slot" 0) #xCA1A)
+
+(request 4 5 '(9 0 1 0))
+(check "SetConfig(9) IsDevelopmentFunctionEnabled" (ask *sples* "SetConfig(9)" 0) 0)
+(request 4 5 '(10 0 42 0))
+(check "SetConfig(10) KernelConfiguration" (ask *sples* "SetConfig(10)" 0) 0)
+(request 4 5 '(11 0 1 0))
+(check "SetConfig(11) IsChargerHiZModeEnabled" (ask *sples* "SetConfig(11)" 0) 0)
+(check "GetConfig across items 1,2,6,9..15,65000"
+       (loop for item in '(1 2 6 9 10 11 12 13 14 15 65000)
+             collect (progn (request 4 0 (list item))
+                            (list (ask *sples* (format nil "GetConfig(~D)" item) 2) (reply64 0))))
+       '((0 0) (0 0) (0 0) (0 1) (0 42) (0 1) (0 0) (0 0) (0 0) (0 0) (0 #x01090000)))
+
 (format t "~%---- ngc~%")
 (defparameter *ngc* (open-service "ngc:u"))
 (request 4 0 '())

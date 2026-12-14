@@ -112,6 +112,17 @@ ok: MAP_BUFFER allocates 64 KiB-aligned IOVAs with trailing guard page
 ok: host1x SUBMIT foreign syncpoint refused BadParameter
 ok: host1x NVDEC SUBMIT runs stream, writes nvdec_status_s, advances syncpt
 ok: host1x VIC SUBMIT runs stream and counts VIC job
+ok: host1x NVJPG SUBMIT runs opcodes 0/2/3/4 and counts 3 NVJPG triggers
+ok: host1x UNMAP_BUFFER accepts unmap ioctl
+Initialize: 0 00000000
+ok: INvDrvServices Initialize
+MapSharedMem: 0 00000000
+ok: INvDrvServices MapSharedMem
+SetAruid: 0 00000000
+ok: INvDrvServices SetAruid
+InitializeDevtools: 0 00000000
+ok: INvDrvServices InitializeDevtools
+ok: nvhost-ctrl MODULE_MUTEX (0x17) & REGRDWR (0x18)
 ok: nvmap FREE clears host1x IOVA table
 maxwell: all 108 channels are open (NVIDIA's stream library has room for 128 syncpoint ids): a channel is not opened
 ok: each channel its own syncpoint, 20 to 127, then none

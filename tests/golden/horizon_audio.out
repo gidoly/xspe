@@ -111,9 +111,40 @@ OpenAudioRenderer: 0 handles 5800A
 ok: OpenAudioRendererForManualExecution
 QuerySystemEvent, manual: 40299
 ok: no system event: NotSupported
+Start manual renderer: 0
+ExecuteAudioRendererRendering: 0
+ok: ExecuteAudioRendererRendering advances frame count
+sm GetServiceHandle audren:u: 0
+GetAudioDeviceService: 0 handles 6800B
+AcquireAudioInputDeviceNotification: 0 handles 7000C
+ReleaseAudioInputDeviceNotification: 0
+ok: ReleaseAudioInputDeviceNotification
+AcquireAudioOutputDeviceNotification: 0 handles 7800C
+ReleaseAudioOutputDeviceNotification: 0
+ok: ReleaseAudioOutputDeviceNotification
+sm GetServiceHandle audin:u: 0
+OpenAudioIn bad: 299
+ok: OpenAudioIn unknown device refused NotFound
+OpenAudioIn DeviceIn: 0 0000BB80 00000002 00000002 00000001 handles 8800B
+ok: OpenAudioIn DeviceIn
+AppendAudioInBuffer: 0
+ok: AppendAudioInBuffer zeroes mapped PCM
+ContainsAudioInBuffer: 0 00000001
+ok: ContainsAudioInBuffer
+SetDeviceGain: 0
+GetDeviceGain: 0 3F400000
+ok: GetDeviceGain
+audin Start: 0
+ok: audin Start
+GetReleasedAudioInBuffers: 0 00000001
+ok: GetReleasedAudioInBuffers after Start
+FlushAudioInBuffers: 0 00000001
+ok: FlushAudioInBuffers while started -> 1
+audin Stop: 0
+ok: audin Stop
 
 ---- the voices
-OpenAudioRenderer: 0 handles 6000B
+OpenAudioRenderer: 0 handles 9000A
 ok: OpenAudioRenderer
 Start: 0
 RequestUpdate, A: the first update, each voice new: 0
@@ -137,7 +168,7 @@ ok: A: after 12 frames: the voice channels
 RequestUpdate, A: after 32 frames: 0
 ok: A: after 32 frames: the voices' outs
 ok: A: after 32 frames: the voice channels
-OpenAudioRenderer: 0 handles 6800C
+OpenAudioRenderer: 0 handles 9800B
 ok: OpenAudioRenderer
 Start: 0
 RequestUpdate, B: the first update: 0
@@ -148,7 +179,7 @@ ok: B: after 3 frames: the voices' outs
 ok: B: after 3 frames: the voice channels
 
 ---- the mix
-OpenAudioRenderer: 0 handles 7000D
+OpenAudioRenderer: 0 handles A000C
 ok: OpenAudioRenderer
 Start: 0
 RequestUpdate, C1: the first update: 0
@@ -161,7 +192,7 @@ RequestUpdate, C1: after 6 frames: 0
 ok: C1: after 6 frames
 ok: C1: the circular buffer's words
 ok: the resampler's tables, summed by weight
-OpenAudioRenderer: 0 handles 7800E
+OpenAudioRenderer: 0 handles A800D
 ok: OpenAudioRenderer
 Start: 0
 RequestUpdate, C2: the first update: 0
@@ -170,7 +201,7 @@ ok: C2: frames 1 to 4
 
 ---- the effects
 ok: renderer C2 closed: its slot free
-OpenAudioRenderer: 0 handles 8000E
+OpenAudioRenderer: 0 handles B000D
 ok: OpenAudioRenderer
 Start: 0
 RequestUpdate, E1: the first update: 0
@@ -191,7 +222,7 @@ ok: E1: frames 5 and 6
 ok: E1: the capture ring at the end
 ok: E1: the aux send ring at the end
 ok: renderer E1 closed
-OpenAudioRenderer: 0 handles 8800E
+OpenAudioRenderer: 0 handles B800D
 ok: OpenAudioRenderer
 Start: 0
 RequestUpdate, E2: the first update: 0
@@ -204,7 +235,7 @@ RequestUpdate, E2: a longer look-ahead: 0
 ok: E2: a longer look-ahead
 ok: E2: frames 5 and 6
 ok: renderer E2 closed
-OpenAudioRenderer: 0 handles 9000E
+OpenAudioRenderer: 0 handles C000D
 ok: OpenAudioRenderer
 Start: 0
 RequestUpdate, E3: the first update: 0
@@ -214,7 +245,7 @@ RequestUpdate, E3: the biquad updating: 0
 ok: E3: the biquad updating
 ok: E3: frames 3 and 4
 ok: the renderer before closed
-OpenAudioRenderer: 0 handles 9800E
+OpenAudioRenderer: 0 handles C800D
 ok: OpenAudioRenderer
 Start: 0
 RequestUpdate, E4: the first update: 0
@@ -224,14 +255,14 @@ RequestUpdate, E4: the parameters updating: 0
 ok: E4: the parameters updating
 ok: E4: frames 5 to 8
 ok: the renderer before closed
-OpenAudioRenderer: 0 handles A000E
+OpenAudioRenderer: 0 handles D000D
 ok: OpenAudioRenderer
 Start: 0
 RequestUpdate, E5: the first update: 0
 ok: E5: the first update
 ok: E5: frames 1 to 4
 ok: the renderer before closed
-OpenAudioRenderer: 0 handles A800E
+OpenAudioRenderer: 0 handles D800D
 ok: OpenAudioRenderer
 Start: 0
 RequestUpdate, E6: the first update: 0
@@ -260,40 +291,40 @@ OpenHardwareOpusDecoder 48000 Hz, 3 channels: 3026F
 ok: three channels: OutOfOpusDecoders
 OpenHardwareOpusDecoder 44100 Hz, 2 channels: 3026F
 ok: 44.1 kHz: OutOfOpusDecoders
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles B8010
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles C0011
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles C8012
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles D0013
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles D8014
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles E0015
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles E8016
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles F0017
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles F8018
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 100019
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 10801A
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 11001B
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 11801C
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 12001D
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 12801E
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 13001F
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 138020
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 140021
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 148022
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 150023
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 158024
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 160025
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 168026
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 170027
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles E800F
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles F0010
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles F8011
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 100012
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 108013
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 110014
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 118015
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 120016
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 128017
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 130018
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 138019
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 14001A
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 14801B
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 15001C
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 15801D
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 16001E
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 16801F
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 170020
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 178021
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 180022
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 188023
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 190024
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 198025
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 1A0026
 ok: 24 decoders open
 OpenHardwareOpusDecoder 48000 Hz, 2 channels: 3026F
 ok: the 25th: OutOfOpusDecoders
 OpenHardwareOpusDecoder 48000 Hz, 1 channels: 3026F
 ok: a mono 25th: OutOfOpusDecoders
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 178015
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 1A8014
 ok: one closed, an open again
 OpenHardwareOpusDecoder 48000 Hz, 2 channels: 3026F
 ok: and the next refused
-OpenHardwareOpusDecoderForMultiStream 64 channels, 64 streams, 0 stereo: 0 handles 180010
+OpenHardwareOpusDecoderForMultiStream 64 channels, 64 streams, 0 stereo: 0 handles 1B000F
 ok: 64 mono streams
 OpenHardwareOpusDecoder 48000 Hz, 1 channels: 3026F
 ok: with the pool empty, a single stream: OutOfOpusDecoders
@@ -301,7 +332,7 @@ OpenHardwareOpusDecoderForMultiStream 65 channels, 65 streams, 0 stereo: 3026F
 ok: 65 mono streams: OutOfOpusDecoders
 OpenHardwareOpusDecoderForMultiStream 2 channels, 1 streams, 0 stereo: 3026F
 ok: a source past the streams: OutOfOpusDecoders
-OpenHardwareOpusDecoder 16000 Hz, 1 channels: 0 handles 188010
+OpenHardwareOpusDecoder 16000 Hz, 1 channels: 0 handles 1B800F
 ok: 16 kHz mono
 pass 0, packet 0: 0 00000013 00000140
 ok: consumed 8 + size, 320 samples
@@ -333,17 +364,17 @@ decode, 8 bytes: 226F
 ok: a header with no payload: LibOpusInvalidPacket
 decode, size 0: 226F
 ok: a size of 0: LibOpusInvalidPacket
-OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 190010
+OpenHardwareOpusDecoder 48000 Hz, 2 channels: 0 handles 1C000F
 ok: 48 kHz stereo
 decode, the silence packet: 0 0000000B 000003C0
 ok: 11 bytes, 960 samples of zeros
-OpenHardwareOpusDecoderForMultiStream 2 channels, 2 streams, 0 stereo: 0 handles 198010
+OpenHardwareOpusDecoderForMultiStream 2 channels, 2 streams, 0 stereo: 0 handles 1C800F
 ok: 2 channels, 2 mono streams
 decode, two streams: 0 00000024 00000140
 ok: consumed, 320 samples
-OpenHardwareOpusDecoder 16000 Hz, 1 channels: 0 handles 1A0010
+OpenHardwareOpusDecoder 16000 Hz, 1 channels: 0 handles 1D000F
 decode alone: 0 00000013 00000140
-OpenHardwareOpusDecoder 16000 Hz, 1 channels: 0 handles 1A8010
+OpenHardwareOpusDecoder 16000 Hz, 1 channels: 0 handles 1D800F
 decode alone: 0 00000018 00000140
 ok: channel 1: the SILK stream, channel 0: the CELT stream
 ok: 25th decoder with real TransferMemory: OutOfOpusDecoders

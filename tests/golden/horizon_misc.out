@@ -65,6 +65,10 @@ GetAddOnContentBaseId: 0 00001000 00000000
 ok: the program's id and 0x1000
 GetAddOnContentBaseIdByApplicationId: 0 00003000 0100ABCD
 ok: another's: its base and 0x1000
+NACP GetAddOnContentBaseId: 0 00005000 0100DEAD
+ok: NACP AddOnContentBaseId overrides GetAddOnContentBaseId
+NACP GetAddOnContentBaseIdByApplicationId: 0 00003000 0100ABCD
+ok: another title still uses SDK default with NACP present
 CreateEcPurchasedEventManager: 0 handles 5800A
 PopPurchasedProductInfo: 320A4
 ok: PopPurchasedProductInfo: none

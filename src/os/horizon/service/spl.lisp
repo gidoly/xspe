@@ -60,7 +60,7 @@
   rc-ok)
 
 (defun spl-config-value (item)
-  "ConfigItem answer for ITEM across SPL interfaces (UNVERIFIED beyond 4, 5, 7)"
+  "ConfigItem answer for ITEM across SPL interfaces (UNVERIFIED hardware values on Switch 2)"
   (declare (type (unsigned-byte 32) item))
   (case item
     (1 0)                                       ; DisableProgramVerification
@@ -126,7 +126,7 @@
   nil)
 
 (defun spl-generate-aes-kek (in-raw out-raw)
-  "seal a 16-byte AccessKey from KeySource + generation/option at IN-RAW into OUT-RAW (UNVERIFIED)"
+  "seal a 16-byte AccessKey from KeySource + generation/option at IN-RAW into OUT-RAW"
   (declare (type (unsigned-byte 64) in-raw) (type (unsigned-byte 32) out-raw))
   (let* ((top *stage-top*) (buf (stage-alloc 32)))
     (declare (type (unsigned-byte 32) top buf))
@@ -140,7 +140,7 @@
   rc-ok)
 
 (defun spl-generate-aes-key (in-raw out-raw)
-  "decrypt KeySource (IN-RAW+16) under AccessKey (IN-RAW) into OUT-RAW (UNVERIFIED)"
+  "decrypt KeySource (IN-RAW+16) under AccessKey (IN-RAW) into OUT-RAW"
   (declare (type (unsigned-byte 64) in-raw) (type (unsigned-byte 32) out-raw))
   (let* ((top *stage-top*) (buf (stage-alloc 32)))
     (declare (type (unsigned-byte 32) top buf))
@@ -153,7 +153,7 @@
   rc-ok)
 
 (defun spl-load-aes-key (in-raw)
-  "unwrap KeySource (IN-RAW+20) under AccessKey (IN-RAW+4) into keyslot (IN-RAW) (UNVERIFIED)"
+  "unwrap KeySource (IN-RAW+20) under AccessKey (IN-RAW+4) into keyslot (IN-RAW)"
   (declare (type (unsigned-byte 64) in-raw))
   (let ((slot (wr32 in-raw)))
     (declare (type (unsigned-byte 32) slot))
@@ -170,7 +170,7 @@
           rc-ok))))
 
 (defun spl-load-prepared-aes-key (in-raw)
-  "load 16-byte AccessKey (IN-RAW+4) directly into keyslot (IN-RAW) (UNVERIFIED)"
+  "load 16-byte AccessKey (IN-RAW+4) directly into keyslot (IN-RAW)"
   (declare (type (unsigned-byte 64) in-raw))
   (let ((slot (wr32 in-raw)))
     (declare (type (unsigned-byte 32) slot))

@@ -49,6 +49,32 @@ ComputeCmac RFC 4493 16 bytes: 0 B4160A07 44414D6B 9DDD9BF7 7C284AD0
 ok: CMAC 16 bytes
 ComputeCmac RFC 4493 40 bytes: 0 4767A6DF 30E69ADE 6132CA30 27C89714
 ok: CMAC 40 bytes
+GenerateAesKek: 0 DDA2FC78 E3703C82 D9339A49 B7D6B864
+ok: GenerateAesKek -> 16-byte AccessKey
+GenerateAesKey: 0 E99B7321 43482971 77DB7D04 7AF2F847
+ok: GenerateAesKey -> unwrapped key
+LoadAesKey slot 3: 0
+ok: LoadAesKey into slot 3 matches GenerateAesKey
+LoadAesKey bad slot: CA1A
+ok: LoadAesKey slot 6 refused InvalidArgument
+SetConfig(9): 0
+ok: SetConfig(9) IsDevelopmentFunctionEnabled
+SetConfig(10): 0
+ok: SetConfig(10) KernelConfiguration
+SetConfig(11): 0
+ok: SetConfig(11) IsChargerHiZModeEnabled
+GetConfig(1): 0 00000000 00000000
+GetConfig(2): 0 00000000 00000000
+GetConfig(6): 0 00000000 00000000
+GetConfig(9): 0 00000001 00000000
+GetConfig(10): 0 0000002A 00000000
+GetConfig(11): 0 00000001 00000000
+GetConfig(12): 0 00000000 00000000
+GetConfig(13): 0 00000000 00000000
+GetConfig(14): 0 00000000 00000000
+GetConfig(15): 0 00000000 00000000
+GetConfig(65000): 0 01090000 00000000
+ok: GetConfig across items 1,2,6,9..15,65000
 
 ---- ngc
 sm GetServiceHandle ngc:u: 0

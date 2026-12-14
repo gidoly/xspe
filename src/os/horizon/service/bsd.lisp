@@ -638,7 +638,6 @@
   :outs ((bsd-errno u32))
   (setq bsd-errno 0) rc-ok)
 
-;; UNVERIFIED: record monitored process id
 (defipc-command "nn::socket::sf::IClient" 1 "StartMonitoring"
   :args ((pid pid))
   (setq *bsd-monitor-pid* pid) rc-ok)
@@ -681,7 +680,7 @@
       (progn (setq ret -1 bsd-errno 0) rc-ok)                              ; Eden: no entries, -1 and errno 0
       (bsd-reply (bsd-poll self nfds timeout fds-in fds-in-size fds-out fds-out-size) ret bsd-errno)))
 
-;; UNVERIFIED: sysctl tree absent -> EOPNOTSUPP (ScarletNX bsd.c)
+;; sysctl tree absent -> EOPNOTSUPP (ScarletNX bsd.c)
 (defipc-command "nn::socket::sf::IClient" 7 "Sysctl"
   :buffers ((name #x21) (old-value #x22) (new-value #x21))
   :outs ((ret i32) (bsd-errno u32) (old-length u32))
@@ -842,7 +841,7 @@
       (bsd-with (s fd) ret bsd-errno
         (bsd-reply (bsd-new self (aref *bsd-sock* s)) ret bsd-errno))))
 
-;; UNVERIFIED: EventFd unsupported on current net backend -> EOPNOTSUPP; RegisterResourceStatisticsName -> 0
+;; EventFd unsupported on current net backend -> EOPNOTSUPP; RegisterResourceStatisticsName -> 0
 (defipc-command "nn::socket::sf::IClient" 31 "EventFd"
   :args ((initval u64) (flags u32))
   :outs ((ret i32) (bsd-errno u32))

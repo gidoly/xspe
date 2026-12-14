@@ -14,9 +14,16 @@
 (defconstant rc-ec-no-purchased-product #x320A4)
 
 (defun aoc-base-id (application)
-  "the add-on content base id of APPLICATION: the SDK's default, with no control.nacp read"
+  "the add-on content base id of APPLICATION: control.nacp's AddOnContentBaseId (#x3070) for the running
+   application when non-zero, else the SDK's default"
   (declare (type (unsigned-byte 64) application))
-  (+ (logand application #xFFFFFFFFFFFFE000) #x1000))
+  (let ((nacp-base (if (and (= application *npdm-title*) (<= #x3078 *nacp-size*))
+                       (nacp-u64 #x3070)
+                       0)))
+    (declare (type (unsigned-byte 64) nacp-base))
+    (if (/= nacp-base 0)
+        nacp-base
+        (+ (logand application #xFFFFFFFFFFFFE000) #x1000))))
 
 (defun aoc-list (offset)
   "a list from OFFSET of no add-on content -> the result"

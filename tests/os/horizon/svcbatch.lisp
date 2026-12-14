@@ -42,6 +42,11 @@
   (put-string (+ +buf+ #x3100) "enable" #x48)
   (request 4 37 '() :x (list (list (+ +buf+ #x3000) #x48) (list (+ +buf+ #x3100) #x48)))
   (check "set:sys GetSettingsItemValueSize" (list (ask set-s "GetSettingsItemValueSize" 2) (reply64 0)) '(0 0))
+  (ww32 (+ +buf+ #x3200) #xAAAAAAAA)
+  (request 4 38 '() :x (list (list (+ +buf+ #x3000) #x48) (list (+ +buf+ #x3100) #x48)) :b (list (list (+ +buf+ #x3200) 8)))
+  (check "set:sys GetSettingsItemValue"
+         (list (ask set-s "GetSettingsItemValue" 2) (reply64 0) (wr32 (+ +buf+ #x3200)))
+         '(0 0 0))
   (request 4 62 '())
   (check "set:sys GetDebugModeFlag" (list (ask set-s "GetDebugModeFlag" 1) (logand (reply32 0) 1)) '(0 0))
   (request 4 90 '())

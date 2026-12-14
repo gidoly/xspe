@@ -14,6 +14,8 @@ ok: set GetKeyCodeMap2
 ok: key code maps match and populated
 GetSettingsItemValueSize: 0 00000000 00000000
 ok: set:sys GetSettingsItemValueSize
+GetSettingsItemValue: 0 00000000 00000000
+ok: set:sys GetSettingsItemValue
 GetDebugModeFlag: 0 00000000
 ok: set:sys GetDebugModeFlag
 GetMiiAuthorId: 0 00000000 00000000 00000000 00000000

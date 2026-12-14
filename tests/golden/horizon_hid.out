@@ -119,7 +119,7 @@ ok: Nmouse clamped pointer for merged & zero for left
 FinalizeNmouse: 0
 ok: FinalizeNmouse releases tmem
 
----- six-axis, touch, split/merge, and vibration hold (UNVERIFIED)
+---- six-axis, touch, split/merge, and vibration hold
 SetSupportedNpadStyleSet all: 0
 SetSupportedNpadIdType No1 No2: 0
 ok: full-key six-axis LIFO resting pose (acc.z=-1, dir.xx=1, attr=1)
@@ -148,6 +148,14 @@ MergeSingleJoyAsDualJoy: 0
 ok: MergeSingleJoyAsDualJoy combines No1 + No2
 SingleByDefault unmerge: 0
 ok: SetNpadJoyAssignmentModeSingleByDefault unmerges
-samples: 31; requests with no body here: 0, to undeclared commands: 0
+SetNpadJoyAssignmentModeSingle keep-right: 0
+ok: SetNpadJoyAssignmentModeSingle keep-right=1 puts JoyRight on No1, JoyLeft on No2
+ok: disconnect drops split assignment and No2
+ok: touch down: Started at (640, 180)
+ok: touch hold: Started cleared at (640, 180)
+ok: touch move: Held at (960, 360)
+ok: touch lift: Ended at (960, 360)
+ok: touch gone: count 0
+samples: 39; requests with no body here: 0, to undeclared commands: 0
 ok: the hotplug list: npad, 9; hid's entries: 10
 [exit 0]

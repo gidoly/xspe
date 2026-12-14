@@ -127,4 +127,20 @@ GetState: 0 00000004
 ok: still StationOpened
 CloseStation: 0
 Finalize: 0
+CreateUserLocalCommunicationService: 0 handles 50003
+InitializeWithVersion: 0
+SetWirelessControllerRestriction: 0
+ok: SetWirelessControllerRestriction
+SetProtocol: 0
+ok: SetProtocol
+OpenAccessPoint: 0
+SetStationAcceptPolicy 2: 0
+ok: SetStationAcceptPolicy 2
+SetStationAcceptPolicy 3: C0CB
+ok: SetStationAcceptPolicy 3 refused InvalidArgument
+AddAcceptFilterEntry: 0
+ok: AddAcceptFilterEntry
+ok: tracked restriction, protocol, policy, filter count
+CloseAccessPoint: 0
+Finalize: 0
 [exit 0]

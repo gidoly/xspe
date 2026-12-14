@@ -35,15 +35,15 @@
 ;;;;   * IFileSystem, IFile and IDirectory: src/os/horizon/fs/files.lisp.
 ;;;;
 ;;;;   * OpenSaveDataInfoReader (60, 61, 62): ISaveDataInfoReader whose
-;;;;     ReadSaveDataInfo answers 0 entries (UNVERIFIED, from ScarletNX).
+;;;;     ReadSaveDataInfo answers 0 entries (from ScarletNX).
 ;;;;   * ReadSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute (71):
 ;;;;     attribute, owner and am's sizes masked into extra_data
-;;;;     (UNVERIFIED, from ScarletNX).
+;;;;     (from ScarletNX).
 ;;;;   * OpenDeviceOperator (400), OpenSaveDataTransferProhibiter (83),
 ;;;;     Open*DetectionEventNotifier / OpenSystemDataUpdateEventNotifier
 ;;;;     (500, 501, 510) and OpenMultiCommitManager (1200): sub-objects and
 ;;;;     unsignaled detection events, IMultiCommitManager Add/Commit across
-;;;;     up to 10 open file systems (UNVERIFIED, from ScarletNX).
+;;;;     up to 10 open file systems (from ScarletNX).
 
 (in-package :os.horizon.service)
 
@@ -79,14 +79,12 @@
           ((= i (iface-of "nn::fssrv::sf::IEventNotifier")) (event-unref d))))
   nil)
 
-;; UNVERIFIED: ported from ScarletNX fs.c
 (defmacro fsp-give-plain (var iface)
   (let ((o (gensym "OBJ")))
     `(let ((,o (obj-new (iface-of ,iface) 0)))
        (declare (type u32 ,o))
        (if (= ,o obj-max) rc-out-of-handles (progn (setq ,var (+ ,o 1)) rc-ok)))))
 
-;; UNVERIFIED: ported from ScarletNX fs.c
 (defmacro fsp-give-notifier (var)
   (let ((e (gensym "EV")) (o (gensym "OBJ")))
     `(let ((,e (event-new 0)))
@@ -99,7 +97,7 @@
                  (progn (event-unref ,e) rc-out-of-handles)
                  (progn (setf (aref *obj-data* ,o) ,e) (setq ,var (+ ,o 1)) rc-ok)))))))
 
-;; UNVERIFIED: byte I of nn::fs::SaveDataExtraData (ScarletNX fs.c)
+;; byte I of nn::fs::SaveDataExtraData (ScarletNX fs.c)
 (defun fsp-extra-byte (attribute i owner available journal)
   (declare (type u64 attribute owner available journal) (type u32 i))
   (cond ((< i 8) (ldb (byte 8 (* 8 i)) owner))
@@ -292,23 +290,19 @@
   :out-objects ((filesystem "nn::fssrv::sf::IFileSystem"))
   (fsp-give filesystem "nn::fssrv::sf::IFileSystem" (fss-open-save-ro (wr8 (+ attribute #x20)) attribute) fss-close))
 
-;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 60 "OpenSaveDataInfoReader"
   :out-objects ((reader "nn::fssrv::sf::ISaveDataInfoReader"))
   (fsp-give-plain reader "nn::fssrv::sf::ISaveDataInfoReader"))
 
-;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 61 "OpenSaveDataInfoReaderBySaveDataSpaceId"
   :args ((space-id "nn::fs::SaveDataSpaceId"))
   :out-objects ((reader "nn::fssrv::sf::ISaveDataInfoReader"))
   (fsp-give-plain reader "nn::fssrv::sf::ISaveDataInfoReader"))
 
-;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 62 "OpenSaveDataInfoReaderOnlyCacheStorage"
   :out-objects ((reader "nn::fssrv::sf::ISaveDataInfoReader"))
   (fsp-give-plain reader "nn::fssrv::sf::ISaveDataInfoReader"))
 
-;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 71 "ReadSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute"
   :args ((space-id "nn::fs::SaveDataSpaceId") (attribute "nn::fs::SaveDataAttribute"))
   :buffers ((extra-data #x6) (mask #x5))
@@ -323,7 +317,6 @@
       (ww8 (+ extra-data i) (logand (fsp-extra-byte attribute i owner available journal) (wr8 (+ mask i)))))
     rc-ok))
 
-;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 83 "OpenSaveDataTransferProhibiter"
   :args ((application-id "nn::ncm::ApplicationId"))
   :out-objects ((prohibiter "nn::fssrv::sf::ISaveDataTransferProhibiter"))
@@ -377,12 +370,10 @@
   :out-objects ((storage "nn::fssrv::sf::IStorage"))
   rc-fs-partition-not-found)
 
-;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 400 "OpenDeviceOperator"
   :out-objects ((device-operator "nn::fssrv::sf::IDeviceOperator"))
   (fsp-give-plain device-operator "nn::fssrv::sf::IDeviceOperator"))
 
-;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 500 "OpenSdCardDetectionEventNotifier"
   :out-objects ((notifier "nn::fssrv::sf::IEventNotifier"))
   (fsp-give-notifier notifier))
@@ -644,14 +635,12 @@
   (setq count (dir-count (aref *obj-data* self)))
   rc-ok)
 
-;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IEventNotifier" 0 "GetEventHandle"
   :out-handles ((event copy))
   (let ((h (event-new-handle (aref *obj-data* self))))
     (declare (type u32 h))
     (if (= h 0) rc-out-of-handles (progn (setq event h) rc-ok))))
 
-;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IMultiCommitManager" 1 "Add"
   :objects ((filesystem "nn::fssrv::sf::IFileSystem"))
   (if (or (= filesystem 0)
@@ -668,7 +657,6 @@
               ((>= n +fs-multi-commit-max+) rc-fs-multi-commit-file-system-limit)
               (t (setf (aref *obj-data* self) (logior added bit)) rc-ok)))))
 
-;; UNVERIFIED: ported from ScarletNX fs.c
 (defipc-command "nn::fssrv::sf::IMultiCommitManager" 2 "Commit"
   (let ((added (aref *obj-data* self))
         (missing 0))

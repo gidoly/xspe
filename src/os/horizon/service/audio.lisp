@@ -199,7 +199,7 @@
 (defparameter *ao-pcm* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *ao-frames* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
 
-;; UNVERIFIED: the audio ins: fixed pool of 16 slots, 64 buffer ring entries each (audin:u)
+;; the audio ins: fixed pool of 16 slots, 64 buffer ring entries each (audin:u)
 (declaim (type (simple-array (unsigned-byte 8) (16)) *ai-used* *ai-started*)
          (type (simple-array (unsigned-byte 32) (16)) *ai-channels* *ai-gain* *ai-ev*
                *ai-first* *ai-nrel* *ai-nqueued*)
@@ -235,7 +235,6 @@
       (when (/= e event-max) (event-unref e))))
   nil)
 
-;; UNVERIFIED: reset / free / silent ring helpers for audin:u
 (defun audin-reset ()
   "reset all audio in slots"
   (dotimes (s audin-max)
@@ -355,7 +354,6 @@
   (declare (type (unsigned-byte 64) a size))
   (or (= a 0) (= size 0) (= (wr8 a) 0) (audio-cstr-p a size "DeviceOut")))
 
-;; UNVERIFIED: audin:u device name + silent capture pool helpers
 (defun audin-list-names (a size)
   "list available audio in devices into A of SIZE bytes -> count (+AUDIO-IN-MICROPHONE+)"
   (declare (type (unsigned-byte 64) a size))
@@ -375,7 +373,7 @@
 (defparameter *ai-ch-made* 2)
 
 (defun audin-open (svc-name params name name-size name-out name-out-size)
-  "UNVERIFIED: open a silent IAudioIn slot for PARAMS -> result, populating *AI-MADE* and *AI-CH-MADE*"
+  "open a silent IAudioIn slot for PARAMS -> result, populating *AI-MADE* and *AI-CH-MADE*"
   (declare (type (unsigned-byte 64) svc-name params name name-size name-out name-out-size))
   (setq *ai-made* 0 *ai-ch-made* 2)
   (when (not (audin-name-ok-p name name-size))
@@ -421,7 +419,7 @@
     n))
 
 (defun audin-append (s tag buf buf-size)
-  "UNVERIFIED: append an AudioInBuffer at BUF with TAG to slot S, filling mapped PCM with silence"
+  "append an AudioInBuffer at BUF with TAG to slot S, filling mapped PCM with silence"
   (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) tag buf buf-size))
   (when (= buf 0) (return-from audin-append rc-audio-operation-failed))
   (when (>= (+ (aref *ai-nrel* s) (aref *ai-nqueued* s)) audin-buffers)
@@ -1161,7 +1159,6 @@
   :buffers ((input #x21) (output #x22) (performance #x22))
   (audren-update self input input-size output output-size))
 
-;; UNVERIFIED: manual-execution render step when renderer is started
 (defipc-command "nn::audio::detail::IAudioRenderer" 11 "ExecuteAudioRendererRendering"
   (when (and (= (aref *ar-open* self) 1) (= (aref *ar-state* self) audren-started))
     (ard-host-begin)
@@ -1256,7 +1253,6 @@
   :out-handles ((event copy))
   (audio-event-out event self 3))
 
-;; UNVERIFIED: release notification id acknowledged
 (defipc-command "nn::audio::detail::IAudioDevice" 16 "ReleaseAudioInputDeviceNotification"
   :args ((id u64))
   rc-ok)
@@ -1266,7 +1262,6 @@
   :out-handles ((event copy))
   (audio-event-out event self 4))
 
-;; UNVERIFIED: release notification id acknowledged
 (defipc-command "nn::audio::detail::IAudioDevice" 18 "ReleaseAudioOutputDeviceNotification"
   :args ((id u64))
   rc-ok)
@@ -1542,7 +1537,7 @@
   :outs ((consumed u32) (samples u32) (perf-us u64))
   (hwopus-decode-command reset perf-us))
 
-;;; ---- audin:u (IAudioInManager, IAudioIn) [UNVERIFIED] --------------------------------------------
+;;; ---- audin:u (IAudioInManager, IAudioIn) -------------------------------------------------------
 
 (defipc-command "nn::audio::detail::IAudioInManager" 0 "ListAudioIns"
   :buffers ((names #x6 (bytes #x100)))
