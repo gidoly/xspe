@@ -107,6 +107,18 @@
              (logbitp 29 (gic-dist-read *adsp-gic* 0 0 #x200)))
        '(1 t))
 
+;; ADSP can read/write AMISC mailboxes (702C_0000h..702F_FFFFh); Private Watchdog triggers PPI 30
+(adsp-write-any #x702EC058 4 #x80001234)
+(adsp-write-any #x00C00620 4 0)                                   ; watchdog counter = 0
+(adsp-write-any #x00C00628 4 5)                                   ; enable + IRQ enable
+(adsp-step)
+(sys.nx.adsp::adsp-lines)
+(check "adsp AMISC mailbox + private watchdog PPI 30"
+       (list (adsp-read-any #x702EC058 4)
+             (adsp-read-any #x00C0062C 4)
+             (logbitp 30 (gic-dist-read *adsp-gic* 0 0 #x200)))
+       '(#x80001234 1 t))
+
 ;; Holding ADSP back in reset clears ADSP_STATUS WFI bit and AGIC SPI 84
 (soc-write32 #x600062A8 #x80 +all+)
 (adsp-step)
@@ -114,3 +126,7 @@
        (list (soc-read32 #x702EC014)
              (logbitp 20 (gic-dist-read *agic* 0 0 #x20C)))
        '(#x80000000 nil))
+
+(adsp-power-reset)
+(check "adsp-power-reset resets instruction count and watchdog status"
+       (list *adsp-insns* (adsp-read-any #x00C0062C 4)) '(0 0))

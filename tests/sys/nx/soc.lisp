@@ -36,13 +36,21 @@
   (w32 #x60006454 (logior 1 (ash 1 16) (ash 1 30) (ash 1 24)))
   (check "CPURESET0, CORERESET0 cleared: core 0 runs, core 1 held" (list (soc-cpu-running 0) (soc-cpu-running 1)) '(1 0))
   (w32 #x60006450 1)
-  (check "RST_CPUG_CMPLX_SET CPURESET0: held again" (soc-cpu-running 0) 0)
+  (check "RST_CPUG_CMPLX_SET CPURESET0: held again" (list (soc-cpu-running 0) (soc-read32 #x60006450))
+         '(0 #x9EFEFFFF))
   (w32 #x60006454 2) (w32 #x60006454 (ash 1 17))
   (check "core 1 out of reset without CE1: not running" (soc-cpu-running 1) 0)
   (power-on 9)
   (check "CE1 on: core 1 runs" (soc-cpu-running 1) 1)
   (power-on 9)
-  (check "a second toggle of CE1 turns it off" (soc-cpu-running 1) 0))
+  (check "a second toggle of CE1 turns it off" (soc-cpu-running 1) 0)
+  ;; Repeated soc-reset resets GPIO and re-attaches I2C PMIC/RTC cleanly
+  (w32 #x6000D080 #xF)
+  (soc-reset)
+  (check "repeated soc-reset clears GPIO config and preserves PMIC/RTC on I2C5"
+         (list (soc-read32 #x6000D080) (< (i2c-find (ti2c-bus *i2c5*) #x3C) 255)
+               (< (i2c-find (ti2c-bus *i2c5*) #x68) 255))
+         '(0 t t)))
 
 (defun test-sysctr ()
   (soc-reset)

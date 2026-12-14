@@ -9,6 +9,8 @@ ok ape TSC: high-then-low latch sequence
 nx adsp: out of reset, its reset vector 00401000
 ok adsp exec: ARAM store via MOVW/MOVT/STR + WFI raises ADSP_STATUS and AGIC SPI 84
 ok adsp ptmr: expires and asserts ADSP GIC PPI 29
-nx adsp: held in reset after 6 instructions
+ok adsp AMISC mailbox + private watchdog PPI 30
+nx adsp: held in reset after 7 instructions
 ok adsp hold in reset: clears ADSP_STATUS WFI bit and AGIC SPI 84
+ok adsp-power-reset resets instruction count and watchdog status
 [exit 0]

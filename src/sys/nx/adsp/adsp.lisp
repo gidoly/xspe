@@ -38,18 +38,19 @@
 (declaim (type arm *adsp*)
          (type u64 *adsp-insns*)
          (type u32 *adsp-run* *adsp-stop* *adsp-in* *adsp-said* *adsp-mmu-said* *adsp-rom-said* *adsp-ptmr-div*
-               *adsp-gtmr-div* *adsp-out* *adsp-armed*))
+               *adsp-gtmr-div* *adsp-wdog-div* *adsp-out* *adsp-armed*))
 (defparameter *adsp* (make-arm))
 (defparameter *adsp-insns* 0)
 (defparameter *adsp-run* 0)        ; 1 out of reset with its clock on
 (defparameter *adsp-stop* 0)       ; 1 stopped by an UNPREDICTABLE step
 (defparameter *adsp-in* 0)         ; the AGIC's CPU interface 1's IRQ (1) and FIQ (2) as last told
-(defparameter *adsp-out* 0)        ; the PPIs of the timers as last told: 27 (1), 29 (2)
+(defparameter *adsp-out* 0)        ; the PPIs of the timers as last told: 27 (1), 29 (2), 30 (4)
 (defparameter *adsp-said* 0)       ; the exceptions said
 (defparameter *adsp-mmu-said* 0)
 (defparameter *adsp-rom-said* 0)
 (defparameter *adsp-ptmr-div* 0)   ; the instructions since the private timer's last tick
 (defparameter *adsp-gtmr-div* 0)
+(defparameter *adsp-wdog-div* 0)   ; the instructions since the private watchdog's last tick
 (defparameter *adsp-armed* 0)      ; 1 once its reset has been seen asserted
 
 (defun adsp-reset ()
@@ -63,30 +64,41 @@
     (setf (arm-vbase c) 0 (arm-halted c) 0 (arm-irq-line c) 0 (arm-fiq-line c) 0)
     (arm-reset c)
     (setf (arm-pc c) 0 (arm-exc c) 0))
-  (setq *adsp-stop* 0 *adsp-in* 0 *adsp-out* 0 *adsp-ptmr-div* 0 *adsp-gtmr-div* 0)
+  (setq *adsp-stop* 0 *adsp-in* 0 *adsp-out* 0 *adsp-ptmr-div* 0 *adsp-gtmr-div* 0 *adsp-wdog-div* 0)
   (gic-reset *adsp-gic*)
   (dev-reset *adsp-scu*)
   (ape-adsp-wfi 0)
   nil)
 
+(defun adsp-power-reset ()
+  "cold reset of the ADSP and its CAR/log tracking (called on system/BPMP reset)"
+  (setq *adsp-insns* 0 *adsp-run* 0 *adsp-armed* 0 *adsp-said* 0 *adsp-mmu-said* 0 *adsp-rom-said* 0)
+  (adsp-reset))
+
 ;;; ---- the private region -------------------------------------------------------------------------
 
-(defun adsp-ptmr-tick ()
-  "the private timer (600h load, 604h counter, 608h control, 60Ch status) and the global timer (200h-218h):
-   one instruction of the ADSP's"
-  (let ((ctl (dev-reg *adsp-scu* #x608)))
+(defun adsp-down-tick (base div)
+  "tick a Cortex-A9 down-counter timer/watchdog at BASE (LOAD, COUNTER, CONTROL, STATUS); return new DIV"
+  (declare (type u32 base div))
+  (let ((ctl (dev-reg *adsp-scu* (+ base 8))))
     (when (logbitp 0 ctl)
-      (setq *adsp-ptmr-div* (+ *adsp-ptmr-div* 1))
-      (when (> *adsp-ptmr-div* (ldb (byte 8 8) ctl))
-        (setq *adsp-ptmr-div* 0)
-        (let ((n (dev-reg *adsp-scu* #x604)))
+      (setq div (+ div 1))
+      (when (> div (ldb (byte 8 8) ctl))
+        (setq div 0)
+        (let ((n (dev-reg *adsp-scu* (+ base 4))))
           (if (= n 0)
               (progn
-                (setf (dev-reg *adsp-scu* #x60C) 1)
+                (setf (dev-reg *adsp-scu* (+ base 12)) 1)
                 (if (logbitp 1 ctl)
-                    (setf (dev-reg *adsp-scu* #x604) (dev-reg *adsp-scu* #x600))
-                    (setf (dev-reg *adsp-scu* #x608) (logand ctl #xFFFFFFFE))))
-              (setf (dev-reg *adsp-scu* #x604) (- n 1)))))))
+                    (setf (dev-reg *adsp-scu* (+ base 4)) (dev-reg *adsp-scu* base))
+                    (setf (dev-reg *adsp-scu* (+ base 8)) (logand ctl #xFFFFFFFE))))
+              (setf (dev-reg *adsp-scu* (+ base 4)) (- n 1)))))))
+  div)
+
+(defun adsp-ptmr-tick ()
+  "the private timer (600h-60Ch), watchdog (620h-62Ch) and global timer (200h-218h): one instruction of the ADSP's"
+  (setq *adsp-ptmr-div* (adsp-down-tick #x600 *adsp-ptmr-div*)
+        *adsp-wdog-div* (adsp-down-tick #x620 *adsp-wdog-div*))
   (let ((ctl (dev-reg *adsp-scu* #x208)))
     (when (logbitp 0 ctl)
       (setq *adsp-gtmr-div* (+ *adsp-gtmr-div* 1))
@@ -114,10 +126,12 @@
   (declare (type u32 off v mask))
   (cond ((and (>= off #x100) (< off #x200)) (gic-cpu-write *adsp-gic* 0 0 (- off #x100) v mask))
         ((and (>= off #x1000) (< off #x2000)) (gic-dist-write *adsp-gic* 0 0 (- off #x1000) v mask))
-        ((or (= off #x60C) (= off #x20C))                  ; the timers' status: a 1 clears
+        ((or (= off #x60C) (= off #x62C) (= off #x20C))    ; the timers' status: a 1 clears
          (dev-clear-bits *adsp-scu* off (logand v mask 1)))
         ((= off #x600)                                     ; the load writes the counter too
          (dev-store *adsp-scu* #x600 v mask) (dev-store *adsp-scu* #x604 v mask))
+        ((= off #x620)
+         (dev-store *adsp-scu* #x620 v mask) (dev-store *adsp-scu* #x624 v mask))
         (t (dev-store *adsp-scu* off v mask)))
   nil)
 
@@ -141,7 +155,8 @@
         ((< a #xC00000) (aram-read32 a))
         ((< a #xC02000) (adsp-periph-read (logand a #x1FFC)))
         ((< a #xC03000) (pl310-read (logand a #xFFC)))
-        (t (ape-read32-lines a))))
+        ((and (>= a #x702C0000) (< a #x70300000)) (ape-read32-lines a))
+        (t 0)))
 
 (defun adsp-word-write (a v mask)
   (declare (type u32 a v mask))
@@ -149,7 +164,7 @@
         ((< a #xC00000) (aram-write32 a v mask))
         ((< a #xC02000) (adsp-periph-write (logand a #x1FFC) v mask))
         ((< a #xC03000) (dev-store *pl310* (logand a #xFFC) v mask))
-        (t (ape-write32 a v mask)))
+        ((and (>= a #x702C0000) (< a #x70300000)) (ape-write32 a v mask)))
   nil)
 
 (defun adsp-direct-p (a)
@@ -214,14 +229,16 @@
   "the core's IRQ and FIQ: the A9's controller, its PPIs the AGIC's interface 1 and the timers"
   (let ((i (logior (gic-irq *agic* 1) (ash (gic-fiq *agic* 1) 1)))
         (o (logior (if (logbitp 2 (dev-reg *adsp-scu* #x208)) (dev-reg *adsp-scu* #x20C) 0)
-                   (ash (if (logbitp 2 (dev-reg *adsp-scu* #x608)) (dev-reg *adsp-scu* #x60C) 0) 1))))
+                   (ash (if (logbitp 2 (dev-reg *adsp-scu* #x608)) (dev-reg *adsp-scu* #x60C) 0) 1)
+                   (ash (if (logbitp 2 (dev-reg *adsp-scu* #x628)) (dev-reg *adsp-scu* #x62C) 0) 2))))
     (unless (= i *adsp-in*)
       (gic-ppi *adsp-gic* 0 31 (logand i 1))
       (gic-ppi *adsp-gic* 0 28 (ash i -1))
       (setq *adsp-in* i))
     (unless (= o *adsp-out*)
       (gic-ppi *adsp-gic* 0 27 (logand o 1))
-      (gic-ppi *adsp-gic* 0 29 (ash o -1))
+      (gic-ppi *adsp-gic* 0 29 (ldb (byte 1 1) o))
+      (gic-ppi *adsp-gic* 0 30 (ldb (byte 1 2) o))
       (setq *adsp-out* o))
     (let ((c *adsp*))
       (if (= (logand (gic-cpu-read *adsp-gic* 0 0 0) 3) 0)

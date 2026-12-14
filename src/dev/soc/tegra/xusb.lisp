@@ -73,6 +73,15 @@
         (setf (dev-reg (txusb-block x b) off) (aref *xusb-regs* (+ (* 4 k) 2))
               (aref (txusb-wm x) (+ (* b +dev-words+) (logand (ash off -2) (- +dev-words+ 1))))
               (aref *xusb-regs* (+ (* 4 k) 3)))))
+  ;; gen/xusb.lisp omits port arrays after port 0: copy port 0's PORTSC..PORTHLPMC template to ports 1..8
+  ;; *(UNVERIFIED: port reset values beyond port 0 assumed identical to port 0)*
+  (let ((xhci (txusb-xhci x)))
+    (loop for p from 1 below 9 do
+      (dotimes (r 4)
+        (let ((src (+ #x420 (* 4 r))) (dst (+ #x420 (* 16 p) (* 4 r))))
+          (setf (dev-reg xhci dst) (dev-reg xhci src)
+                (aref (txusb-wm x) (+ (* 3 +dev-words+) (logand (ash dst -2) (- +dev-words+ 1))))
+                (aref (txusb-wm x) (+ (* 3 +dev-words+) (logand (ash src -2) (- +dev-words+ 1)))))))))
   (setf (txusb-fw x) 0 (txusb-said x) 0)
   nil)
 
@@ -125,6 +134,23 @@
           ((and (= b 2) (>= off #x800) (< off #xA00)) (txusb-csb-read x (txusb-csb-addr x off)))
           (t v))))
 
+(defun txusb-xhci-hcrst (x)
+  "xHCI Host Controller Reset ([XHCI] 5.4.1): reset operational and runtime registers, clear HCRST, keep CNR ready if firmware is up"
+  (declare (type tegra-xusb x))
+  (let ((h (txusb-xhci x)))
+    (loop for off from #x20 to #x58 by 4 do (setf (dev-reg h off) 0))
+    (setf (dev-reg h #x24) (if (= (txusb-fw x) 1) 1 #x801)
+          (dev-reg h #x28) 1)
+    (loop for p from 0 below 9 do
+      (setf (dev-reg h (+ #x420 (* 16 p))) #x200
+            (dev-reg h (+ #x424 (* 16 p))) 0
+            (dev-reg h (+ #x428 (* 16 p))) 0
+            (dev-reg h (+ #x42C (* 16 p))) 0))
+    (setf (dev-reg h #x820) 0 (dev-reg h #x824) #xFA0 (dev-reg h #x828) 0
+          (dev-reg h #x830) 0 (dev-reg h #x834) 0 (dev-reg h #x838) 0 (dev-reg h #x83C) 0)
+    (loop for off from #xC00 to #xC80 by 4 do (setf (dev-reg h off) 0)))
+  nil)
+
 (defun txusb-write (x b off v mask)
   "the lanes MASK selects of V to the word at byte OFF of block B: its writable bits"
   (declare (type tegra-xusb x) (type u32 b off v mask))
@@ -140,6 +166,18 @@
            (let* ((old (dev-reg d off)) (new (dev-merge old v mask)))
              (setf (dev-reg d off) new)
              (dev-set-bits d #x5C (logxor old new))))
+          ;; xHCI USBCMD (20h): HCRST (1) completes at once and clears itself; RS (0) controls USBSTS.HCH (0)
+          ((and (= b 3) (= off #x20))
+           (let* ((wm (logand mask (aref (txusb-wm x) (+ (* 3 +dev-words+) (ash #x20 -2)))))
+                  (cmd (dev-merge (dev-reg d #x20) v wm)))
+             (if (logbitp 1 cmd)
+                 (txusb-xhci-hcrst x)
+                 (progn
+                   (setf (dev-reg d #x20) cmd)
+                   (if (logbitp 0 cmd) (dev-clear-bits d #x24 1) (dev-set-bits d #x24 1))))))
+          ;; xHCI USBSTS (24h): HSE (2), EINT (3), PCD (4), SRE (10) are RW1C
+          ((and (= b 3) (= off #x24))
+           (dev-clear-bits d #x24 (logand v mask #x41C)))
           (t
            (let ((wm (logand mask (aref (txusb-wm x) (+ (* b +dev-words+) (logand (ash off -2) (- +dev-words+ 1)))))))
              (setf (dev-reg d off) (dev-merge (dev-reg d off) v wm)))

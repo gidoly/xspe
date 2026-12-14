@@ -61,6 +61,20 @@
 
 (defmacro ti2c-r (c off) `(dev-reg ,c ,off))
 
+(defun ti2c-reset (c)
+  "reset the controller's registers, FIFOs, and attached slave table"
+  (declare (type tegra-i2c c))
+  (dev-reset c)
+  (setf (ti2c-rxn c) 0 (ti2c-rxr c) 0 (ti2c-stage c) 0 (ti2c-sent c) 0
+        (ti2c-open c) 0 (ti2c-rleft c) 0 (ti2c-rsize c) 0)
+  (dotimes (i 8) (setf (aref (ti2c-rx c) i) 0))
+  (dotimes (i 3) (setf (aref (ti2c-hdr c) i) 0))
+  (let ((bus (ti2c-bus c)))
+    (i2c-stop bus)
+    (dotimes (i +i2c-slaves+)
+      (setf (aref (i2c-addr bus) i) 0 (aref (i2c-kind bus) i) 0 (aref (i2c-ptr bus) i) 0)))
+  nil)
+
 (defun ti2c-noack (c)
   (declare (type tegra-i2c c))
   (setf (ti2c-r c #x1C) (logior (logand (ti2c-r c #x1C) (lognot #xF)) 1))
@@ -198,7 +212,11 @@
         ((= off #x5C)
          ;; the flushes are done at once: the bits read 0; the triggers kept
          (dev-store c off (logand v (lognot 3)) mask)
-         (when (logbitp 0 v) (setf (ti2c-rxn c) 0 (ti2c-rxr c) 0 (ti2c-rleft c) 0))
+         (when (logbitp 0 v)
+           (when (> (ti2c-rleft c) 0)
+             (i2c-stop (ti2c-bus c))
+             (setf (ti2c-open c) 0))
+           (setf (ti2c-rxn c) 0 (ti2c-rxr c) 0 (ti2c-rleft c) 0))
          (when (logbitp 1 v) (setf (ti2c-stage c) 0 (ti2c-sent c) 0)))
         ((= off #x68) (dev-w1c c off v mask))
         ((= off #x8C)

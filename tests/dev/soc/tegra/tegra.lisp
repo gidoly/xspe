@@ -103,7 +103,11 @@
     (ti2c-write c #x84 1 +all+)
     (ti2c-write c #x8C 1 +all+)
     (check "i2c bus clear: done, status 1, CONFIG_LOAD reads 0"
-           (list (logand (ti2c-read c #x68) #x800) (ti2c-read c #x88) (ti2c-read c #x8C)) '(#x800 1 0))))
+           (list (logand (ti2c-read c #x68) #x800) (ti2c-read c #x88) (ti2c-read c #x8C)) '(#x800 1 0))
+    ;; ti2c-reset clears controller registers and detaches bus slaves
+    (ti2c-reset c)
+    (check "i2c reset: bus slaves cleared and interrupt status at reset"
+           (list (i2c-find b #x3C) (i2c-find b #x68) (ti2c-read c #x68)) '(255 255 2))))
 
 ;;; ---- GPIO -----------------------------------------------------------------------------------------
 
@@ -507,7 +511,12 @@
     (check "se RNG to the SRK: ERR_STATUS 0, memory untouched"
            (list (tse-read s #x804) (get-phys #x80031000 16)) (list 0 (make-list 16 :initial-element #xAA)))
     (check "se RSA: refused, ERR_STAT"
-           (logand (se-run s (ash 4 12) 0 (make-list 16 :initial-element 0)) #x10000) #x10000)))
+           (logand (se-run s (ash 4 12) 0 (make-list 16 :initial-element 0)) #x10000) #x10000)
+    ;; 0-byte SHA-256: valid empty input without touching source DMA address 0
+    (check "se SHA-256 of 0 bytes" (se-sha s nil) "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+    ;; tse-reset wipes registers and hash state
+    (tse-reset s)
+    (check "se reset: status and hash zeroed" (list (tse-read s #x800) (tse-read s #x010)) '(0 0))))
 
 ;;; ---- TSEC -----------------------------------------------------------------------------------------
 
@@ -637,9 +646,33 @@
     (tdfll-write d #x2C 0 +all+ 260)
     (check "dfll: MONITOR_DATA is read only" (tdfll-read d #x2C 400) (logior #x10000 72))))
 
+;;; ---- XUSB -----------------------------------------------------------------------------------------
+
+(defun test-xusb ()
+  (let ((x (make-tegra-xusb)))
+    (txusb-reset x)
+    ;; Port 1 shares port 0's PORTSC reset value (PP = 200h)
+    (check "xusb reset: port 0 and port 1 PORTSC share PP"
+           (list (txusb-read x 3 #x420) (txusb-read x 3 #x430)) '(#x200 #x200))
+    ;; Falcon L2IMEM write and STARTCPU HLE clears CNR (800h)
+    (txusb-write x 2 #x41C (ash #x101A14 -9) +all+)
+    (txusb-write x 2 (+ #x800 (logand #x101A14 #x1FF)) 1 +all+)
+    (check "xusb csb L2IMEMOP_RESULT valid bit set"
+           (logand (txusb-read x 2 (+ #x800 (logand #x101A18 #x1FF))) #x80000000) #x80000000)
+    (txusb-write x 2 #x41C (ash #x100 -9) +all+)
+    (txusb-write x 2 (+ #x800 (logand #x100 #x1FF)) 2 +all+)
+    (check "xusb falcon HLE: HCSPARAMS1 9 ports, CNR cleared, HCH set"
+           (list (ldb (byte 8 24) (txusb-read x 3 #x04)) (txusb-read x 3 #x24)) '(9 1))
+    ;; USBCMD RS toggles USBSTS HCH; HCRST resets operational regs and self-clears
+    (txusb-write x 3 #x20 1 +all+)
+    (check "xusb USBCMD.RS clears USBSTS.HCH" (txusb-read x 3 #x24) 0)
+    (txusb-write x 3 #x20 2 +all+)
+    (check "xusb USBCMD.HCRST self-clears, sets HCH, preserves ready CNR"
+           (list (txusb-read x 3 #x20) (txusb-read x 3 #x24) (txusb-read x 3 #x430)) '(0 1 #x200))))
+
 (defun tegra-main ()
   (host-wmem-reserve 39)
-  (test-i2c) (test-gpio) (test-mc) (test-sdmmc) (test-sparse) (test-emmc) (test-smmu) (test-dc) (test-dsi) (test-se) (test-tsec) (test-gm20b) (test-dfll)
+  (test-i2c) (test-gpio) (test-mc) (test-sdmmc) (test-sparse) (test-emmc) (test-smmu) (test-dc) (test-dsi) (test-se) (test-tsec) (test-gm20b) (test-dfll) (test-xusb)
   nil)
 
 (tegra-main)

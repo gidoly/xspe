@@ -84,3 +84,9 @@
   (declare (type tegra-gpio g) (type u32 port pins level))
   (gpio-drive g port pins level)
   (tgpio-update-irq g))
+
+(defun tgpio-reset (g)
+  "reset Tegra GPIO configuration and interrupt state while preserving board-driven levels"
+  (declare (type tegra-gpio g))
+  (gpio-reset g)
+  (tgpio-update-irq g))

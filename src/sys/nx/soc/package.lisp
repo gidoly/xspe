@@ -9,5 +9,5 @@
     #:*car* #:*tmr* #:*rtc* #:*pmc* #:*misc* #:*gic* #:*flow* #:*sb* #:*sysctr* #:*soc-cpu* #:*soc-ns*
     #:soc-cpu-reset-vector #:soc-cpu-running #:soc-counter
     #:*ape-master* #:*amisc* #:*amc* #:*agic* #:*adsp-gic* #:*adsp-scu* #:*pl310* #:*aram*
-    #:ape-lines #:ape-adsp-wfi #:ape-read32 #:ape-write32 #:aram-read32 #:aram-write32 #:*xusb*
+    #:ape-lines #:ape-adsp-wfi #:ape-read32 #:ape-read32-lines #:ape-write32 #:aram-read32 #:aram-write32 #:*xusb*
     #:soc-reset #:soc-insert-sd #:soc-insert-emmc #:soc-share-emmc #:soc-advance #:soc-read32 #:soc-write32 #:soc-read #:soc-write))

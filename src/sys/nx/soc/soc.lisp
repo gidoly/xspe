@@ -200,13 +200,16 @@
 
 (defmacro soc-reset-devices ()
   `(progn ,@(mapcar (lambda (d) `(dev-reset ,d))
-                    '(*mc* *emc0* *emc1* *dc* *dsi* *se* *tsec* *gpio* *i2c1* *i2c2* *i2c3* *i2c4* *i2c5* *i2c6*
+                    '(*mc* *emc0* *emc1* *dc* *dsi* *tsec*
                       *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *flow* *sb* *sysctr*))))
 
 (defun soc-reset ()
   "the SoC and the board as the boot ROM leaves them for a payload: devices at reset, the board's chips on
    their buses, the time at 0"
   (soc-reset-devices)
+  (tgpio-reset *gpio*)
+  (ti2c-reset *i2c1*) (ti2c-reset *i2c2*) (ti2c-reset *i2c3*)
+  (ti2c-reset *i2c4*) (ti2c-reset *i2c5*) (ti2c-reset *i2c6*)
   (dotimes (i 128) (setf (aref (tmc-ptb *mc*) i) 0))
   (gic-reset *gic*)
   (th1x-reset *host1x*)
@@ -220,7 +223,7 @@
   ;; their ASID registers in the MC ([AMS] tegra_mc.hpp MC_SMMU_SDMMC1A_ASID ..)
   (setf (sdhci-client *sdmmc1*) #xA94 (sdhci-client *sdmmc2*) #xA98
         (sdhci-client *sdmmc3*) #xA9C (sdhci-client *sdmmc4*) #xAA0)
-  (tse-attach *se*)
+  (tse-reset *se*)
   (tspi-reset *spi1*) (tspi-reset *spi2*) (tspi-reset *spi3*) (tspi-reset *spi4*)
   (spi-attach (tspi-bus *spi4*) 0 +lsm6ds3h+)
   (tuart-reset *uarta*) (tuart-reset *uartb*) (tuart-reset *uartc*) (tuart-reset *uartd*) (tuart-reset *uarte*)
@@ -394,13 +397,15 @@
 (defun car-read (off)
   "a PLL's BASE with its LOCK while it is enabled; a SET or CLR register reads as the register it acts on"
   (declare (type u32 off))
-  (let* ((sc (car-set-clr off))
-         (v (dev-read *car* (if (= sc #xFFFF) off (ldb (byte 16 0) sc)))))
-    (if (and (or (= off #x80) (= off #x90) (= off #xA0) (= off #xB0) (= off #xC0) (= off #xD0) (= off #xE0) (= off #xE8)
-                 (= off #x5A4) (= off #x5E8))
-             (logbitp 30 v))
-        (logior v (ash 1 27))
-        v)))
+  (if (or (= off #x450) (= off #x454))
+      *cpug-rst*
+      (let* ((sc (car-set-clr off))
+             (v (dev-read *car* (if (= sc #xFFFF) off (ldb (byte 16 0) sc)))))
+        (if (and (or (= off #x80) (= off #x90) (= off #xA0) (= off #xB0) (= off #xC0) (= off #xD0) (= off #xE0) (= off #xE8)
+                     (= off #x5A4) (= off #x5E8))
+                 (logbitp 30 v))
+            (logior v (ash 1 27))
+            v))))
 
 (defun car-set-clr (off)
   "the register a SET or CLR register at OFF acts on, and 1 for SET, 0 for CLR; #xFFFF when OFF is neither"

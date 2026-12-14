@@ -5,7 +5,7 @@
   (:use :cl :core :lib :dev :dev.bus.i2c :dev.bus.spi :dev.io.serial :dev.io.gpio :dev.video.fb :dev.storage.sdcard :dev.storage.sdhci)
   (:export
     ;; I2C (i2c.lisp)
-    #:tegra-i2c #:make-tegra-i2c #:ti2c-bus #:ti2c-read #:ti2c-write
+    #:tegra-i2c #:make-tegra-i2c #:ti2c-bus #:ti2c-reset #:ti2c-read #:ti2c-write
     ;; SPI (spi.lisp)
     #:tegra-spi #:make-tegra-spi #:tspi-bus #:tspi-reset #:tspi-read #:tspi-write
     ;; UART (uart.lisp)
@@ -15,7 +15,7 @@
     #:tegra-apbdma #:make-tegra-apbdma #:tapb-reset #:tapb-read #:tapb-write #:tapb-active #:tapb-to-device-p
     #:tapb-flow-p #:tapb-req #:tapb-apb #:tapb-unit #:tapb-ahb #:tapb-left #:tapb-moved
     ;; GPIO (gpio.lisp)
-    #:tegra-gpio #:make-tegra-gpio #:tgpio-read #:tgpio-write #:tgpio-drive
+    #:tegra-gpio #:make-tegra-gpio #:tgpio-reset #:tgpio-read #:tgpio-write #:tgpio-drive
     ;; SDMMC (sdmmc.lisp)
     #:tegra-sdmmc #:make-tegra-sdmmc #:tsdmmc-reset #:tsdmmc-read #:tsdmmc-write
     ;; MC and EMC (mc.lisp)
@@ -27,7 +27,7 @@
     ;; DSI (dsi.lisp)
     #:tegra-dsi #:make-tegra-dsi #:tdsi-read #:tdsi-write
     ;; SE (se.lisp)
-    #:tegra-se #:make-tegra-se #:tse-attach #:tse-read #:tse-write #:tse-keys #:tse-iova
+    #:tegra-se #:make-tegra-se #:tse-attach #:tse-reset #:tse-read #:tse-write #:tse-keys #:tse-iova
     ;; TSEC (tsec.lisp)
     #:tegra-tsec #:make-tegra-tsec #:ttsec-read #:ttsec-write #:ttsec-imem #:ttsec-dmem #:ttsec-answer #:ttsec-answered
     ;; host1x (host1x.lisp)

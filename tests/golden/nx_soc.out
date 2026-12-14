@@ -10,6 +10,7 @@ ok RST_CPUG_CMPLX_SET CPURESET0: held again
 ok core 1 out of reset without CE1: not running
 ok CE1 on: core 1 runs
 ok a second toggle of CE1 turns it off
+ok repeated soc-reset clears GPIO config and preserves PMIC/RTC on I2C5
 ok before the microsecond: not pending
 ok GICD_ISPENDR2 bit 26: id 90 pending
 ok cleared: the level line low, not pending

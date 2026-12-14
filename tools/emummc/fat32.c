@@ -470,11 +470,15 @@ int fat_put(image *img, uint64_t base, const char *dir, const char *name, const 
         uint64_t es;
         if (ex_alloc(&x, &dc) || ex_slot(&x, x.root, slot, &es))
             goto full;
+        uint8_t *ce = ex_entry(&x, ex_clus(&x, dc));
+        uint8_t *de = ex_entry(&x, es);
+        if (!ce || !de)
+            goto full;
         static const uint8_t dot[11] = {'.', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
         static const uint8_t dotdot[11] = {'.', '.', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
-        put_entry(ex_entry(&x, ex_clus(&x, dc)), dot, 0x10, 0, dc, 0);
-        put_entry(ex_entry(&x, ex_clus(&x, dc) + 32), dotdot, 0x10, 0, 0, 0);
-        put_entry(ex_entry(&x, es), s, 0x10, nt, dc, 0);
+        put_entry(ce, dot, 0x10, 0, dc, 0);
+        put_entry(ce + 32, dotdot, 0x10, 0, 0, 0);
+        put_entry(de, s, 0x10, nt, dc, 0);
     }
     name83(name, s, &nt);
     uint32_t fc;
@@ -498,9 +502,14 @@ int fat_put(image *img, uint64_t base, const char *dir, const char *name, const 
         if (ex_alloc(&x, &fc) || ex_slot(&x, dc, slot, &at))
             goto full;
     }
-    put_entry(ex_entry(&x, at), s, 0x20, nt, fc, n);
+    uint8_t *fe = ex_entry(&x, at);
+    if (!fe)
+        goto full;
+    put_entry(fe, s, 0x20, nt, fc, n);
     for (uint32_t i = 0; i < x.spc; i++) {
         uint8_t *p = img_patch(img, ex_clus(&x, fc) + 512ull * i);
+        if (!p)
+            goto full;
         memset(p, 0, 512);
         if (512u * i < n)
             memcpy(p, (const uint8_t *)data + 512u * i, n - 512u * i < 512 ? n - 512u * i : 512);

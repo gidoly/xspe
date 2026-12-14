@@ -87,11 +87,23 @@
 (defun tse-attach (s)
   "after the device's reset: its scratch, and the security registers at their reset values"
   (declare (type tegra-se s))
-  (setf (tse-stage s) (stage-alloc 128))
+  (when (= (tse-stage s) 0) (setf (tse-stage s) (stage-alloc 128)))
   (setf (tse-r s #x000) #x10005 (tse-r s #x004) 1 (tse-r s #x280) #xFFFF (tse-r s #x40C) 3
         (tse-r s #x410) 7 (tse-r s #x414) 7)
+  (dotimes (k 16) (setf (aref (tse-keys s) k) 0))
   (dotimes (k 16) (setf (tse-r s (+ #x284 (* 4 k))) #x7F))
   nil)
+
+(defun tse-reset (s)
+  "reset the SE registers, key table, SHA state, chaining IV, RNG counter, and SRK"
+  (declare (type tegra-se s))
+  (dev-reset s)
+  (dotimes (i 256) (setf (aref (tse-keys s) i) 0))
+  (dotimes (i 8) (setf (aref (tse-hash s) i) 0))
+  (dotimes (i 16) (setf (aref (tse-chain s) i) 0))
+  (dotimes (i 4) (setf (aref (tse-srk s) i) 0))
+  (setf (tse-rng s) 0)
+  (tse-attach s))
 
 (defun tse-sticky (s off v mask bits)
   "a sticky register's write: of BITS, only those already 1 that the write keeps 1"
@@ -285,7 +297,7 @@
 (defun tse-sha (s)
   "SHA-256 over the IN list's bytes"
   (declare (type tegra-se s))
-  (let* ((cfg (tse-r s #x14)) (ll (tse-r s #x18)) (n (tse-ll-bytes s ll))
+  (let* ((cfg (tse-r s #x14)) (ll (tse-r s #x18)) (n (if (= ll 0) 0 (tse-ll-bytes s ll)))
          (total (logior (tse-r s #x204) (ash (tse-r s #x208) 32)))
          (left (logior (tse-r s #x214) (ash (tse-r s #x218) 32)))
          (last (<= left (* 8 n))) (buf (tse-stage s)) (k 0))
@@ -299,7 +311,7 @@
               ;; the rest, padded: a 1 bit, zeros, the whole message's bits
               (let ((r (- n k)))
                 (dotimes (i 64) (mem-write 8 (+ buf i) 0))
-                (tse-in s k buf r)
+                (when (> r 0) (tse-in s k buf r))
                 (mem-write 8 (+ buf r) #x80)
                 (when (> r 55) (sha256-block (tse-hash s) buf) (dotimes (i 64) (mem-write 8 (+ buf i) 0)))
                 (dotimes (i 8) (mem-write 8 (+ buf 56 i) (ldb (byte 8 (* 8 (- 7 i))) total)))

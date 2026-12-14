@@ -396,13 +396,19 @@ int main(int argc, char **argv)
         snprintf(c->path, sizeof c->path, "%s/%s", fw, de->d_name);
         if (content_id(de->d_name, c->id))
             die("%s: not named <content id>.nca", de->d_name);
+        struct stat st;
+        if (stat(c->path, &st) == 0 && S_ISDIR(st.st_mode)) {
+            size_t pl = strlen(c->path);
+            if (pl + 4 > sizeof c->path)
+                die("%s: path too long", c->path);
+            memcpy(c->path + pl, "/00", 4);
+        }
         nca n;
         char err[256];
         if (nca_open(&n, c->path, &k, err, sizeof err)) {
             fprintf(stderr, "emummc: %s: %s\n", c->path, err);
             exit(1);
         }
-        struct stat st;
         fstat(fileno(n.f), &st);
         c->size = (uint64_t)st.st_size;
         c->title = n.title;

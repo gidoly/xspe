@@ -16,6 +16,7 @@ ok i2c line: down when masked
 ok max77620 rtc: WRITE_UPDATE done: UPDATE0 0, UPDATE1 UDF
 ok max77620 rtc: READ_UPDATE done: RBUDF alone, kept after a read
 ok i2c bus clear: done, status 1, CONFIG_LOAD reads 0
+ok i2c reset: bus slaves cleared and interrupt status at reset
 ok gpio: PZ1 reads the board's pull-up
 ok gpio: a card in: PZ1 low, its edge latched, bank 6's line
 ok gpio: INT_CLR clears it, the line drops
@@ -111,6 +112,8 @@ ok se RNG to the SRK: OP_DONE, no ERR_STAT
 ok se RNG to the SRK: ERR_STATUS 0, memory untouched
 tegra se: RSA is not described
 ok se RSA: refused, ERR_STAT
+ok se SHA-256 of 0 bytes
+ok se reset: status and hash zeroed
 ok tsec DMA: 256 bytes into IMEM at 100h
 ok tsec DMA: idle
 tegra tsec: the Falcon is not described (no ISA, signed firmware): it halts at once
@@ -146,4 +149,10 @@ ok dfll: sample 2 started after the change: locked, VAL = 2 x MULT
 ok dfll: closed loop: the output at MIN
 ok dfll: the output forced
 ok dfll: MONITOR_DATA is read only
+ok xusb reset: port 0 and port 1 PORTSC share PP
+ok xusb csb L2IMEMOP_RESULT valid bit set
+tegra xusb: the host's Falcon started at boot vector 00000000, firmware at 0000000000000000 size 00000000 (HLE: not run; the xHCI made ready)
+ok xusb falcon HLE: HCSPARAMS1 9 ports, CNR cleared, HCH set
+ok xusb USBCMD.RS clears USBSTS.HCH
+ok xusb USBCMD.HCRST self-clears, sets HCH, preserves ready CNR
 [exit 0]

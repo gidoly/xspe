@@ -90,6 +90,7 @@
     (setf (arm-pc c) pc (arm-exc c) 0))
   (setq *bpmp-insns* 0 *bpmp-next-frame* +frame-us+ *bpmp-stop* 0 *bpmp-tick* 0)
   (ccplex-reset)
+  (adsp-power-reset)
   nil)
 
 (defun bpmp-say-regs ()

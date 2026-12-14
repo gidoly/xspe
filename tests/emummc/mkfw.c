@@ -33,6 +33,12 @@
 #include <strings.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#define mkfw_mkdir(p) _mkdir(p)
+#else
+#define mkfw_mkdir(p) mkdir((p), 0755)
+#endif
 
 static int fails;
 #define CHECK(c, ...)                                                                                                  \
@@ -222,6 +228,11 @@ static void make_nca(const char *dir, uint64_t title, uint8_t type, const rfile 
     for (int i = 0; i < 16; i++)
         snprintf(idout + 2 * i, 3, "%02x", sum[i]);
     snprintf(path, sizeof path, "%s/%s%s", dir, idout, suffix);
+    if (!strcmp(suffix, ".nca/00")) {
+        char dpath[1024];
+        snprintf(dpath, sizeof dpath, "%s/%s.nca", dir, idout);
+        mkfw_mkdir(dpath);
+    }
     FILE *o = fopen(path, "wb");
     fwrite(f, 1, total, o);
     fclose(o);
@@ -244,7 +255,7 @@ static uint8_t *boot_file(int safe, int which, uint32_t *n)
 static int make(const char *dir)
 {
     char p[1024], id[40];
-    mkdir(dir, 0755);
+    mkfw_mkdir(dir);
     snprintf(p, sizeof p, "%s/test.keys", dir);
     FILE *k = fopen(p, "w");
     uint8_t b[32];
@@ -277,7 +288,7 @@ static int make(const char *dir)
     fprintf(k, "\n");
     fclose(k);
     snprintf(p, sizeof p, "%s/fw", dir);
-    mkdir(p, 0755);
+    mkfw_mkdir(p);
     rfile normal[4] = {{"a/bct", pattern(9, 0x2800), 0x2800}, {"nx/bct", 0, 0}, {"nx/package1", 0, 0},
                        {"nx/package2", 0, 0}};
     rfile safe[3] = {{"nx/bct", 0, 0}, {"nx/package1", 0, 0}, {"nx/package2", 0, 0}};
@@ -291,7 +302,7 @@ static int make(const char *dir)
     make_nca(p, 0x0100000000000819ull, 4, normal, 4, ".nca", id);
     make_nca(p, 0x010000000000081Aull, 4, safe, 3, ".nca", id);
     make_nca(p, 0x0100000000000809ull, 4, sv, 1, ".nca", id);
-    make_nca(p, 0x0100000000000006ull, 0, prog, 2, ".nca", id);
+    make_nca(p, 0x0100000000000006ull, 0, prog, 2, ".nca/00", id);
     make_nca(p, 0x0100000000000006ull, 1, sv, 1, ".cnmt.nca", id);
 
     /* the SD card: an MBR, a FAT32 of 40 MiB with clusters of 512 bytes from 1 MiB, a file on it */
@@ -860,9 +871,14 @@ static int check(const char *dir, const char *out)
         char path[300], fp[1400];
         snprintf(path, sizeof path, "Contents/registered/%.32s.nca", name);
         snprintf(fp, sizeof fp, "%s/fw/%s", dir, name);
-        uint32_t want_n, got_n = 0;
-        uint8_t *want = readall(fp, &want_n), *got = vfile(&sys, path, &got_n);
-        CHECK(got && got_n == want_n && !memcmp(got, want, want_n), "SYSTEM:/%s", path);
+        uint32_t want_n = 0, got_n = 0;
+        uint8_t *want = readall(fp, &want_n);
+        if (!want) {
+            snprintf(fp, sizeof fp, "%s/fw/%s/00", dir, name);
+            want = readall(fp, &want_n);
+        }
+        uint8_t *got = vfile(&sys, path, &got_n);
+        CHECK(want && got && got_n == want_n && !memcmp(got, want, want_n), "SYSTEM:/%s", path);
         nnca++;
         free(want);
         free(got);
