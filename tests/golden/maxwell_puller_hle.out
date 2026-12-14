@@ -17,6 +17,8 @@ maxwell: a pushbuffer header 0x00000123 of an old mode is skipped
 ok the calls of each mode: ((28 3 45463 256 10 0) (28 3 45463 257 11 0) (28 3 45463 258 12 1) (28 3 45463 512 20 0) (28 3 45463 512 21 1) (28 3 45463 768 30 0) (28 3 45463 769 31 0) (28 3 45463 769 32 1) (28 3 45463 1024 8191 1) (28 3 45463 1280 50 0) (28 3 45463 1281 51 1))
 ok the subchannel's class, the old-mode header skipped: (45463 1)
 ok the counts: (13 0)
+ok older submit timestamp keeps wait parked across 500 ms: ( 1 1)
+ok monotonic wait finishes when event reaches target: (7A2 0 1)
 maxwell: channel 29 closed with a job still waiting: it goes
 ok a closed channel's job goes: ( 0 2)
 ok a mapping over another splits it: (33570812 50331664 33579008 254 0)

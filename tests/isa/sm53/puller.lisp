@@ -126,6 +126,18 @@
 (check "the subchannel's class, the old-mode header skipped" (list (mx-sub-class 28 3) *mx-skipped*) '(#xB197 1))
 (check "the counts" (list *mx-jobs* *mx-unmapped*) '(13 0))
 
+;; a submitter passing an older timestamp (e.g. 0) must not rewind *mx-now* and cause a premature 2 s timeout
+(gput (+ +sem+ 52) 7)
+(maxwell-submit-begin 27 1 0 +no-syncpt+ 0)
+(maxwell-submit-entry (sem-then (+ +sem+ 52) 9 1 #x7A2))
+(maxwell-run 0)
+(setq *now* 2500000)
+(maxwell-run *now*)
+(check "older submit timestamp keeps wait parked across 500 ms" (list (marks) (mx-parked 27) *mx-timeouts*) '("" 1 1))
+(gput (+ +sem+ 52) 9)
+(maxwell-run *now*)
+(check "monotonic wait finishes when event reaches target" (list (marks) (mx-parked 27) *mx-timeouts*) '("7A2" 0 1))
+
 ;; a closed channel's queued job goes, its state with it
 (submit (list (sem-then (+ +sem+ 96) 1 1 #x99)) 29)
 (maxwell-channel-close 29)

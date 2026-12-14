@@ -223,7 +223,7 @@
   (mx-syncpt-reset)
   (gmmu-reset)
   (setq *mx-njobs* 0 *mx-nent* 0 *mx-nsaid* 0 *mx-said* 0 *mx-running* 0 *mx-again* 0 *mx-methods* 0
-        *mx-unrun* 0 *mx-jobs* 0 *mx-unmapped* 0 *mx-timeouts* 0 *mx-skipped* 0 *mx-words* 0)
+        *mx-unrun* 0 *mx-jobs* 0 *mx-unmapped* 0 *mx-timeouts* 0 *mx-skipped* 0 *mx-words* 0 *mx-now* 0)
   (mx-counts-reset)
   (mx-draw-reset)
   (mx-report-reset)
@@ -431,6 +431,7 @@
   (if (= *mx-running* 1)
       (setq *mx-again* 1)
       (progn
+        (when (< now *mx-now*) (setq now *mx-now*))
         (setq *mx-running* 1 *mx-now* now)
         (loop
           (let ((words *mx-words*) (jobs *mx-njobs*) (k 0))

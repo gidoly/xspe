@@ -57,7 +57,20 @@
 ;;; or macro-mme2.lisp (the GA10F's, src/isa/mme2) defines MX-MACRO-RUN, MX-MACRO-CHANNEL-RESET and
 ;;; MX-MACRO-COUNTS-RESET. This file collects a call's parameters, the same for both.
 
-(declaim (type (unsigned-byte 64) *mx-macros*) (type (unsigned-byte 8) *mx-in-macro*))
+(declaim (type (unsigned-byte 64) *mx-macros*) (type (unsigned-byte 8) *mx-in-macro*)
+         (type (simple-array (unsigned-byte 8) (128)) *mx-xfb-reload*))
+(defparameter *mx-xfb-reload* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
+
+(defun mx-xfb-reload (ch)
+  "Bitmask (bits 0..3) of stream-out buffers whose write pointer was reloaded on channel CH."
+  (declare (type (unsigned-byte 32) ch))
+  (aref *mx-xfb-reload* ch))
+
+(defun mx-xfb-clear-reload (ch &optional (mask #xF))
+  "Clear reload bits in MASK from channel CH's stream-out reload bitmask."
+  (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 8) mask))
+  (setf (aref *mx-xfb-reload* ch) (logand (aref *mx-xfb-reload* ch) (lognot mask)))
+  nil)
 (defparameter *mx-macros* 0)            ; the calls run
 (defparameter *mx-in-macro* 0)          ; 1 while a call runs: a method that waits says so (report.lisp)
 
@@ -165,9 +178,18 @@
    (define-mx-extra :3d
      (set-bindless-texture #x982 () ((constant-buffer-slot-select 4 0))))))
 
+;; UNVERIFIED: derived from ScarletNX src/nx/gpu/maxwell/engines.c (XFB_START_OFFSET -> xfb_reload);
+;; end-to-end XFB capture is not yet exercised in Amberlith until the presenter wires stream-out.
+(defmacro define-mx-xfb-reload ()
+  `(progn
+     ,@(loop for b from 0 below 4
+             collect `(defmethod-mx :3d (set-stream-out-buffer-load-write-pointer 1 ,b) (ch v i last)
+                        (declare (ignore v i last))
+                        (setf (aref *mx-xfb-reload* ch) (logior (aref *mx-xfb-reload* ch) ,(ash 1 b)))
+                        nil))))
+(define-mx-xfb-reload)
+
 (define-mx-unrun :3d
-  (set-stream-out-buffer-load-write-pointer 1 0) (set-stream-out-buffer-load-write-pointer 1 1)
-  (set-stream-out-buffer-load-write-pointer 1 2) (set-stream-out-buffer-load-write-pointer 1 3)
   draw-inline-index4x8
   draw-inline-index draw-inline-index2x16)
 
@@ -217,6 +239,7 @@
   "channel CH's 3D and 2D registers as a channel starts them, and its shadow RAM the same"
   (declare (type (unsigned-byte 32) ch))
   (mx-cb-reset ch)                      ; cbuf.lisp: no constant buffer bound
+  (setf (aref *mx-xfb-reload* ch) 0)
   (dotimes (i 16)
     (setf (reg-3d ch set-viewport-clip-max-z i) +mx-f32-one+
           (reg-3d ch set-viewport-coordinate-swizzle i)
