@@ -237,14 +237,62 @@ static int32_t media_s16f(float f)
 	return s >= 32767.0f ? 32767 : s <= -32768.0f ? -32768 : (int32_t)s;
 }
 
-/* sample I of channel CH, read from the planes as the layout says */
+static uint8_t media_picture_byte(const struct ctil_media_state *s, uint32_t h, uint32_t ch, uint32_t i)
+{
+	const struct ctil_media_layout *l = &ctil_media_layouts[s->layout[h] < CTIL_ML_COUNT ? s->layout[h] : 0];
+	uint32_t w = s->width[h], hgt = s->height[h];
+	if (ch == 8) {
+		uint32_t cw = (w + 1u) >> 1, chh = (hgt + 1u) >> 1, nv_w = cw * 2u, y, x;
+		if (!nv_w || !chh || (uint64_t)i >= (uint64_t)nv_w * chh)
+			return 0;
+		y = i / nv_w;
+		x = i % nv_w;
+		if (s->layout[h] == CTIL_ML_NV12)
+			return s->plane[1][h] ? s->plane[1][h][(size_t)y * (size_t)s->pitch[1][h] + x] : 0;
+		{
+			const uint8_t *src = s->plane[1u + (x & 1u)][h];
+			int32_t pitch = s->pitch[1u + (x & 1u)][h];
+			uint32_t px = x >> 1, sy = l->log2_sy == 0 ? (y << 1) : y, sx = l->log2_sx == 0 ? (px << 1) : px;
+			return src && pitch >= 0 ? src[(size_t)sy * (size_t)pitch + sx] : 0;
+		}
+	}
+	if (ch < l->planes && s->plane[ch][h] && s->pitch[ch][h] >= 0) {
+		uint32_t pw = (ch == 0 || ch == 3)
+				      ? w * l->bytes
+				      : ((w + (1u << l->log2_sx) - 1u) >> l->log2_sx) *
+						(s->layout[h] == CTIL_ML_NV12 ? 2u : l->bytes);
+		uint32_t ph = (ch == 0 || ch == 3) ? hgt : (hgt + (1u << l->log2_sy) - 1u) >> l->log2_sy;
+		if (pw && ph && (uint64_t)i < (uint64_t)pw * ph)
+			return s->plane[ch][h][(size_t)(i / pw) * (size_t)s->pitch[ch][h] + (i % pw)];
+	}
+	return 0;
+}
+
+/* sample I of channel CH (audio: -32768..32767; picture: ch 0..2 byte I of plane CH, ch 4..6 four packed LE
+ * bytes of plane CH-4 starting at byte 4*I, ch 8 four packed LE NV12 chroma bytes starting at byte 4*I) */
 int32_t CTIL_N(host_media_sample)(uint32_t h, uint32_t ch, uint32_t i)
 {
 	const struct ctil_media_state *s = &CTIL_N(media);
 	const struct ctil_media_layout *l;
 	const uint8_t *p;
 	size_t at;
-	if (!media_live(h) || s->kind[h] != CTIL_MEDIA_KIND_AUDIO || i >= s->samples[h] || ch >= s->channels[h])
+	if (!media_live(h))
+		return 0;
+	if (s->kind[h] == CTIL_MEDIA_KIND_PICTURE) {
+		if (!s->width[h] || !s->height[h])
+			return 0;
+		if (ch <= 2)
+			return (int32_t)media_picture_byte(s, h, ch, i);
+		if ((ch >= 4 && ch <= 6) || ch == 8) {
+			uint32_t pch = ch == 8 ? 8u : ch - 4u, base = i * 4u, k;
+			uint32_t v = 0;
+			for (k = 0; k < 4; k++)
+				v |= (uint32_t)media_picture_byte(s, h, pch, base + k) << (8u * k);
+			return (int32_t)v;
+		}
+		return 0;
+	}
+	if (s->kind[h] != CTIL_MEDIA_KIND_AUDIO || i >= s->samples[h] || ch >= s->channels[h])
 		return 0;
 	l = &ctil_media_layouts[s->layout[h]];
 	if (l->planes) {

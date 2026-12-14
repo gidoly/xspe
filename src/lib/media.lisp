@@ -36,7 +36,9 @@
 (defconstant media-jpeg 4)
 (defconstant media-atrac9 5)            ; the PS Vita's: its configuration through HOST-MEDIA-OPEN-CONFIG
 (defconstant media-aac 6)               ; raw frames (an AudioSpecificConfig) or ADTS
-(defconstant media-h264 7)              ; Annex B access units
+(defconstant media-h264 7)
+(defconstant media-vp8 8)
+(defconstant media-vp9 9)              ; Annex B access units
 
 ;; the pixel formats of HOST-MEDIA-IMAGE, in this byte order in memory: 4 bytes a pixel, then RGB in 3 and grey in 1
 (defconstant media-pixel-argb 1)
@@ -71,9 +73,10 @@
 
 ;; a decoder of CODEC with its configuration: the N bytes at guest EA as the codec's extra data (FFmpeg's
 ;; extradata: ATRAC9's 12 bytes, a version word then its 4-byte configuration; ATRAC3's 14-byte WAVE extradata;
-;; AAC's AudioSpecificConfig; N 0 for none), ALIGN as its block size (ATRAC3/ATRAC3plus frame, ATRAC9 superframe,
-;; 0 for none), CHANNELS and RATE (0 when carried by the bitstream or extradata) -> its handle, or a negative
-;; HOST-MEDIA- code. Reference: as HOST-MEDIA-OPEN, for the audio codecs
+;; AAC's AudioSpecificConfig; N 0 for none), ALIGN as its block size for audio (ATRAC3/ATRAC3plus frame, ATRAC9
+;; superframe, 0 for none; 1 for video decodes pictures in decode order for NVDEC), CHANNELS and RATE (0 when
+;; carried by the bitstream or extradata) -> its handle, or a negative HOST-MEDIA- code. Reference: as
+;; HOST-MEDIA-OPEN, for the audio codecs
 (defhost host-media-open-config ((codec u32) (ea u32) (n u32) (align u32) (channels u32) (rate u32)) s32
   (if (or (= codec media-mp3) (= codec media-atrac3) (= codec media-atrac3plus)
           (= codec media-atrac9) (= codec media-aac))
@@ -99,7 +102,8 @@
 (defhost host-media-channels ((h u32)) u32
   2)
 
-;; sample I of channel CH of the last decode of H, -32768..32767
+;; sample I of channel CH (audio: -32768..32767; picture: ch 0..2 byte I of plane CH, ch 4..6 four packed LE
+;; bytes of plane CH-4 starting at byte 4*I, ch 8 four packed LE NV12 chroma bytes starting at byte 4*I)
 (defhost host-media-sample ((h u32) (ch u32) (i u32)) s32
   (+ (* (- (aref *ref-media-in* (logand i 8191)) 128) 256) ch))
 

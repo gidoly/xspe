@@ -257,6 +257,7 @@
     "ffmpeg": {
         "hash": "7756f8434371b9bc1d01cf578bf49014e058b0869c3c1df05030f5f4035f1def64b2e7dba3cf340da4dc8dd9239dd5f894530c9e45793ac27876807079aa546a",
         "package": "FFmpeg",
+        "patches": ["0001-vp9-nvdec.patch"],
         "url": "https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz",
         "version": "9.0.2"
     },

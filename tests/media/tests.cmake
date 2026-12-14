@@ -78,6 +78,16 @@ if(TARGET FFmpeg::avcodec)
     target_link_libraries(media_bench PRIVATE FFmpeg::avcodec FFmpeg::swscale)
     add_test(NAME media_bench COMMAND media_bench ${CMAKE_CURRENT_LIST_DIR}/data 1)
     set_tests_properties(media_bench PROPERTIES LABELS bench TIMEOUT 300)
+    # media_nvdec_vp9: FFmpeg VP9 0x534e5856 NVDEC patch + media runtime VP9/VP8 decode-order and sample readback
+    add_executable(media_nvdec_vp9 ${CMAKE_CURRENT_LIST_DIR}/nvdec_vp9.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c)
+    add_dependencies(media_nvdec_vp9 ffmpeg_build)
+    target_compile_definitions(media_nvdec_vp9 PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_MEDIA_FFMPEG
+        "CTIL_ENV_PREFIX=\"KIT_\"" CTIL_MEDIA_SLICE_THREADS=4)
+    target_include_directories(media_nvdec_vp9 PRIVATE ${xspe_ffmpeg_private_include}
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix)
+    target_link_libraries(media_nvdec_vp9 PRIVATE FFmpeg::avcodec FFmpeg::swscale)
+    add_test(NAME media_nvdec_vp9 COMMAND media_nvdec_vp9)
 endif()
 # the ffmpeg back end's command table (src/hostisa/media/ffmpeg.lisp) read back and priced: each codec's decode
 # from its splits, the conversion by its pixels

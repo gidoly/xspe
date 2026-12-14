@@ -45,10 +45,18 @@
 #define CTIL_MEDIA_SWS_FLAGS (SWS_BILINEAR | SWS_FULL_CHR_H_INT)
 #endif
 
+struct medffm_opaque {
+	uint32_t magic;            /* CTIL_MEDIA_NVDEC_VP9_MAGIC when carrying NVDEC VP9 context */
+	uint32_t last_invisible;   /* previous picture's visibility (1 invisible, 0 shown) */
+	uint8_t probs[CTIL_MEDIA_NVDEC_VP9_PROBS];
+	uint32_t h;                /* stream handle */
+};
+
 static struct {
 	AVCodecContext *ctx[CTIL_MEDIA_MAX];
 	AVPacket *pkt[CTIL_MEDIA_MAX];
 	AVFrame *frame[CTIL_MEDIA_MAX];
+	AVFrame *cur[CTIL_MEDIA_MAX]; /* the last picture started via get_buffer2 (NVDEC decode-order mode) */
 	AVBufferRef *stage[CTIL_MEDIA_MAX];
 	/* the picture slots: a block a slot, its planes in it, reused while it is big enough */
 	uint8_t *slot[CTIL_MEDIA_MAX][CTIL_MEDIA_SLOTS];
@@ -59,6 +67,9 @@ static struct {
 	uint32_t gbuf_size[CTIL_MEDIA_MAX][CTIL_MEDIA_SLOTS];
 	uint8_t gbuf_busy[CTIL_MEDIA_MAX][CTIL_MEDIA_SLOTS];
 	uint8_t probed[CTIL_MEDIA_MAX];   /* an H.264 stream's slices counted (its first picture's) */
+	uint8_t nvdec[CTIL_MEDIA_MAX];    /* decode-order capture via get_buffer2 (NVDEC jobs) */
+	uint8_t cur_new[CTIL_MEDIA_MAX];  /* current job allocated a fresh cur frame */
+	struct medffm_opaque opaque[CTIL_MEDIA_MAX];
 	/* the conversion: its context and what it was made for */
 	struct SwsContext *sws[CTIL_MEDIA_MAX];
 	int sws_key[CTIL_MEDIA_MAX][5];
@@ -67,7 +78,7 @@ static struct {
 /* libavcodec's decoder of each MEDIA- codec (the fixed-point MP3 decoder: the 16-bit samples the consoles'
  * codecs give) */
 static const char *const medffm_names[CTIL_MEDIA_CODECS] = {
-	NULL, "mp3", "atrac3", "atrac3plus", "mjpeg", "atrac9", "aac", "h264"};
+	NULL, "mp3", "atrac3", "atrac3plus", "mjpeg", "atrac9", "aac", "h264", "vp8", "vp9"};
 
 static void medffm_slot_free(void *opaque, uint8_t *data)
 {
@@ -75,11 +86,25 @@ static void medffm_slot_free(void *opaque, uint8_t *data)
 	*(uint8_t *)opaque = 0;
 }
 
+static int medffm_capture_cur(uint32_t h, AVFrame *f)
+{
+	int r;
+	if (!medffm.nvdec[h] || !medffm.cur[h])
+		return 0;
+	av_frame_unref(medffm.cur[h]);
+	medffm.cur_new[h] = 0;
+	if ((r = av_frame_ref(medffm.cur[h], f)) < 0) {
+		av_frame_unref(f);
+		return r;
+	}
+	medffm.cur_new[h] = 1;
+	return 0;
+}
+
 /* a picture's planes in a slot of the stream's: as libavcodec's default (avcodec_default_get_buffer2) lays them
  * out, its dimensions aligned as the decoder asks */
-static int medffm_get_buffer(AVCodecContext *ctx, AVFrame *f, int flags)
+static int medffm_get_buffer_inner(uint32_t h, AVCodecContext *ctx, AVFrame *f, int flags)
 {
-	uint32_t h = (uint32_t)(uintptr_t)ctx->opaque;
 	int w = f->width, hgt = f->height, align[AV_NUM_DATA_POINTERS], linesize[4], i, s, free_slot = -1;
 	ptrdiff_t ls[4];
 	size_t sizes[4], total = 0;
@@ -170,12 +195,26 @@ static int medffm_get_buffer(AVCodecContext *ctx, AVFrame *f, int flags)
 	return 0;
 }
 
+static int medffm_get_buffer(AVCodecContext *ctx, AVFrame *f, int flags)
+{
+	const struct medffm_opaque *op = (const struct medffm_opaque *)ctx->opaque;
+	uint32_t h = op ? op->h : CTIL_MEDIA_MAX;
+	int r = medffm_get_buffer_inner(h, ctx, f, flags);
+	if (r == 0 && h < CTIL_MEDIA_MAX)
+		r = medffm_capture_cur(h, f);
+	return r;
+}
+
 static void medffm_free(uint32_t h)
 {
 	int s;
 	avcodec_free_context(&medffm.ctx[h]);
 	av_packet_free(&medffm.pkt[h]);
 	av_frame_free(&medffm.frame[h]);
+	av_frame_free(&medffm.cur[h]);
+	medffm.cur_new[h] = 0;
+	medffm.nvdec[h] = 0;
+	memset(&medffm.opaque[h], 0, sizeof medffm.opaque[h]);
 	av_buffer_unref(&medffm.stage[h]);
 	sws_freeContext(medffm.sws[h]);
 	medffm.sws[h] = NULL;
@@ -201,7 +240,8 @@ int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, ui
 	ctx = medffm.ctx[h] = avcodec_alloc_context3(c);
 	medffm.pkt[h] = av_packet_alloc();
 	medffm.frame[h] = av_frame_alloc();
-	if (!ctx || !medffm.pkt[h] || !medffm.frame[h])
+	medffm.cur[h] = av_frame_alloc();
+	if (!ctx || !medffm.pkt[h] || !medffm.frame[h] || !medffm.cur[h])
 		goto fail;
 	if (n) {
 		ctx->extradata = av_mallocz((size_t)n + AV_INPUT_BUFFER_PADDING_SIZE);
@@ -210,21 +250,30 @@ int32_t CTIL_N(mediab_open)(uint32_t h, uint32_t codec, const uint8_t *extra, ui
 		memcpy(ctx->extradata, extra, n);
 		ctx->extradata_size = (int)n;
 	}
-	if (align)
+	if (align && c->type == AVMEDIA_TYPE_AUDIO)
 		ctx->block_align = (int)align;
 	if (channels)
 		av_channel_layout_default(&ctx->ch_layout, (int)channels);
 	if (rate)
 		ctx->sample_rate = (int)rate;
-	ctx->opaque = (void *)(uintptr_t)h;
+	memset(&medffm.opaque[h], 0, sizeof medffm.opaque[h]);
+	medffm.opaque[h].h = h;
+	ctx->opaque = &medffm.opaque[h];
 	if (c->type == AVMEDIA_TYPE_VIDEO && (c->capabilities & AV_CODEC_CAP_DR1))
 		ctx->get_buffer2 = medffm_get_buffer;
-	/* one thread (libavcodec's default, said here): the decode on the caller's thread, no frame delay */
-	ctx->thread_count = 1;
+	medffm.nvdec[h] = (uint8_t)(c->type == AVMEDIA_TYPE_VIDEO && align == 1);
+	medffm.cur_new[h] = 0;
+	if (medffm.nvdec[h] && codec == CTIL_MEDIA_VP9 && CTIL_MEDIA_SLICE_THREADS > 1) {
+		ctx->thread_type = FF_THREAD_SLICE;
+		ctx->thread_count = CTIL_MEDIA_SLICE_THREADS > 4 ? 4 : CTIL_MEDIA_SLICE_THREADS;
+	} else {
+		/* one thread (libavcodec's default, said here): the decode on the caller's thread, no frame delay */
+		ctx->thread_count = 1;
+	}
 	if (avcodec_open2(ctx, c, NULL) < 0)
 		goto fail;
 	medffm.probed[h] = 0;
-	CTIL_N(media).threads[h] = 1;
+	CTIL_N(media).threads[h] = (uint8_t)ctx->thread_count;
 	CTIL_N(media).kind[h] = c->type == AVMEDIA_TYPE_VIDEO ? CTIL_MEDIA_KIND_PICTURE : CTIL_MEDIA_KIND_AUDIO;
 	if (!CTIL_N(mediab_room)(h, 4096))
 		goto fail;
@@ -403,19 +452,93 @@ int32_t CTIL_N(mediab_decode)(uint32_t h, uint32_t n)
 {
 	AVPacket *pkt = medffm.pkt[h];
 	AVFrame *f = medffm.frame[h];
+	const uint8_t *src = medffm.stage[h]->data;
+	uint32_t src_n = n;
 	int r;
+	if (CTIL_N(media).codec[h] == CTIL_MEDIA_VP9) {
+		if (src_n > CTIL_MEDIA_NVDEC_VP9_HDR &&
+		    ((uint32_t)src[0] | ((uint32_t)src[1] << 8) | ((uint32_t)src[2] << 16) |
+		     ((uint32_t)src[3] << 24)) == CTIL_MEDIA_NVDEC_VP9_MAGIC) {
+			medffm.opaque[h].magic = CTIL_MEDIA_NVDEC_VP9_MAGIC;
+			medffm.opaque[h].last_invisible =
+				(uint32_t)src[4] | ((uint32_t)src[5] << 8) | ((uint32_t)src[6] << 16) |
+				((uint32_t)src[7] << 24);
+			memcpy(medffm.opaque[h].probs, src + 8, CTIL_MEDIA_NVDEC_VP9_PROBS);
+			src += CTIL_MEDIA_NVDEC_VP9_HDR;
+			src_n -= CTIL_MEDIA_NVDEC_VP9_HDR;
+		} else {
+			medffm.opaque[h].magic = 0;
+		}
+	}
 	/* the staging by reference: libavcodec takes it as it is */
 	pkt->buf = av_buffer_ref(medffm.stage[h]);
 	if (!pkt->buf)
 		return CTIL_MEDIA_INVALID;
-	pkt->data = medffm.stage[h]->data;
-	pkt->size = (int)n;
+	pkt->data = (uint8_t *)src;
+	pkt->size = (int)src_n;
 	pkt->pts = (int64_t)CTIL_N(media).packets[h];
-	if (CTIL_MEDIA_SLICE_THREADS > 1 && !medffm.probed[h] && CTIL_N(media).codec[h] == CTIL_MEDIA_H264 &&
-	    medffm_slices(h, n) < 0)
+	if (!medffm.nvdec[h] && CTIL_MEDIA_SLICE_THREADS > 1 && !medffm.probed[h] &&
+	    CTIL_N(media).codec[h] == CTIL_MEDIA_H264 && medffm_slices(h, src_n) < 0) {
+		av_packet_unref(pkt);
 		return CTIL_MEDIA_INVALID;
+	}
 	/* the last output let go before the decode: an intra codec's picture then frees its target for this one */
 	av_frame_unref(f);
+	if (medffm.nvdec[h]) {
+		medffm.cur_new[h] = 0;
+		r = avcodec_send_packet(medffm.ctx[h], pkt);
+		if (r == AVERROR(EAGAIN)) {
+			for (;;) {
+				int dr = avcodec_receive_frame(medffm.ctx[h], f);
+				if (!dr) {
+					av_frame_unref(f);
+					continue;
+				}
+				if (dr == AVERROR(EAGAIN))
+					break;
+				av_packet_unref(pkt);
+				return CTIL_MEDIA_INVALID;
+			}
+			if (medffm.cur_new[h])
+				av_frame_unref(medffm.cur[h]);
+			medffm.cur_new[h] = 0;
+			r = avcodec_send_packet(medffm.ctx[h], pkt);
+		}
+		av_packet_unref(pkt);
+		if (r < 0) {
+			av_frame_unref(medffm.cur[h]);
+			medffm.cur_new[h] = 0;
+			return CTIL_MEDIA_INVALID;
+		}
+		for (;;) {
+			int dr = avcodec_receive_frame(medffm.ctx[h], f);
+			if (!dr) {
+				av_frame_unref(f);
+				continue;
+			}
+			if (dr == AVERROR(EAGAIN))
+				break;
+			av_frame_unref(medffm.cur[h]);
+			medffm.cur_new[h] = 0;
+			return CTIL_MEDIA_INVALID;
+		}
+		if (medffm.cur_new[h] && medffm.cur[h] && medffm.cur[h]->data[0]) {
+			medffm_describe(h, medffm.cur[h]);
+			return 1;
+		}
+		if (CTIL_N(media).codec[h] == CTIL_MEDIA_H264 && medffm.cur[h] && medffm.cur[h]->data[0]) {
+			medffm_describe(h, medffm.cur[h]);
+			return 0;
+		}
+		{
+			struct ctil_media_state *s = &CTIL_N(media);
+			int p;
+			s->width[h] = s->height[h] = s->samples[h] = 0;
+			for (p = 0; p < CTIL_MEDIA_PLANES; p++)
+				s->plane[p][h] = NULL;
+		}
+		return 0;
+	}
 	r = avcodec_send_packet(medffm.ctx[h], pkt);
 	av_packet_unref(pkt);
 	if (r < 0 && r != AVERROR(EAGAIN))
@@ -439,7 +562,7 @@ int32_t CTIL_N(mediab_decode)(uint32_t h, uint32_t n)
 
 int32_t CTIL_N(mediab_convert)(uint32_t h, uint8_t *dst, uint32_t pitch, uint32_t format)
 {
-	AVFrame *f = medffm.frame[h];
+	AVFrame *f = medffm.nvdec[h] ? medffm.cur[h] : medffm.frame[h];
 	enum AVPixelFormat to = format == 1 ? AV_PIX_FMT_ARGB : format == 2 ? AV_PIX_FMT_RGBA
 			      : format == 3 ? AV_PIX_FMT_RGB24 : format == 4 ? AV_PIX_FMT_GRAY8 : AV_PIX_FMT_NONE, from;
 	uint8_t *d[4] = {dst, NULL, NULL, NULL};

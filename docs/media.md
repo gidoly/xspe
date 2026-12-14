@@ -60,7 +60,7 @@ no indirection.
 | `XSPE_MEDIA_HOST` | is | file | builds on |
 |---|---|---|---|
 | `auto` | default: `ffmpeg` where it builds (native non-i386 unix with `sh` and `make`; without `nasm` on x86-64 builds without x86 asm), else `none` | — | all |
-| `ffmpeg` | FFmpeg 9.0.2's libavcodec decoders (mp3 fixed point, atrac3, atrac3p, atrac9, aac, mjpeg, h264) and libswscale, built from cpmfile.json's release (cmake/ffmpeg.cmake) | media/medffm.c | unix (not a cross build, not an IA-32 host) |
+| `ffmpeg` | FFmpeg 9.0.2's libavcodec decoders (mp3 fixed point, atrac3, atrac3p, atrac9, aac, mjpeg, h264, vp8, vp9 with `.patch/ffmpeg/0001-vp9-nvdec.patch`) and libswscale, built from cpmfile.json's release (cmake/ffmpeg.cmake) | media/medffm.c | unix, win32 (not a cross build, not an IA-32 host) |
 | `i915` | H.264 on the Intel GPU's video engine (MFX, gen 9: the UHD 630), command streams of our own, no library; every other codec answers HOST-MEDIA-UNBUILT ([The i915 MFX back end](#the-i915-mfx-back-end)) | media/medmfx.c | unix (FreeBSD, Linux: the i915 render node) |
 | `none` | no decoder: every open answers HOST-MEDIA-UNBUILT, nothing of FFmpeg compiled or linked | media/media.c's own (the dos resolute has its own) | unix, dos |
 
@@ -86,7 +86,7 @@ for a JPEG.
 | picture to guest memory (`host-media-image`), a span on the host | 1: libswscale writes the pixel format asked straight into guest memory (0.48 ns a pixel; for images the guest reads back, never for video: [Presenting video](#presenting-video)) | `CONVERT` |
 | grey asked of a full-range Y'CbCr picture (a JPEG) | 1: the Y plane's rows copied, no conversion | `PLAIN` |
 | guest memory not one span on the host | 2: converted into the bounce buffer (one, grown to the largest picture), then copied | `CONVERT` + `BOUNCE` |
-| audio samples (`host-media-sample`) | 1: each read from the decoder's plane, converted to 16 bits there, stored by the HLE | `SAMPLE` |
+| sample readback (`host-media-sample`) | 1: each audio sample or decoded picture byte/4-byte packed word (channels 0..2, 4..6, or 8 for NV12 chroma) read from the decoder's planes | `SAMPLE` |
 
 | picture into the guest's target (`host_media_target`), decoded there | 0: the decoder writes into guest memory | `DIRECT` (0 bytes) |
 | picture into the guest's target, the decoder not let to | 1: decoded into a slot, its planes copied as they are | `PLANES` |
@@ -455,11 +455,11 @@ firmware used, the resolutions it shows (a console's video is a few fixed sizes)
 | PS3 | src/sys/ps3/lv2/jpgdec.lisp | JPEG (cellJpgDec) | open, input, decode, width, height, components, color, image |
 | PS Vita | src/sys/vita/hle/audiodec.lisp | MP3, AAC, ATRAC9 (sceAudiodec) | open, open-config, input, decode, channels, sample |
 | PS Vita | src/sys/vita/hle/movie.lisp | H.264, AAC (sceAvcdec, SceAvPlayer): stubs today, no decode yet | — |
+| Switch | src/os/horizon/service/nvdrv.lisp | H.264, VP8, VP9 (NVDEC host1x channel + VIC YUV/RGBA composition) | open-config, put, decode, width, height, sample, close |
 
 Not users (their own decoders or not built): the PS2's IPU (src/sys/ps2/ipu.lisp: MPEG-1/2 macroblocks in Lisp,
 the hardware modelled), the 3DS's Y2R (src/sys/ctr/y2r.lisp: a conversion engine, no codec), the PS3's PNG
-(src/sys/ps3/lv2/pngdec.lisp over src/lib/inflate.lisp), the Switch's NVDEC and VIC (nvhost-nvdec and nvhost-vic
-not opened yet), the PSP's and the PS4's codec libraries (not HLE'd yet), the PS3's cellAdec / cellVdec / cellPamf
+(src/sys/ps3/lv2/pngdec.lisp over src/lib/inflate.lisp), the PSP's and the PS4's codec libraries (not HLE'd yet), the PS3's cellAdec / cellVdec / cellPamf
 (not HLE'd yet). The ATRAC3 and ATRAC3plus decoders are in the FFmpeg build for the PS3's audio libraries, which
 no HLE calls yet.
 
@@ -468,6 +468,8 @@ no HLE calls yet.
 - `media_ffmpeg`: MP3 frames as FFmpeg's own decoder gives them; a JPEG in four pixel formats; the copies counted
   (staged once, decoded into the stream's slot, three conversions into guest memory, grey as the Y plane, nothing
   bounced or foreign).
+- `media_nvdec_vp9`: verifies FFmpeg's VP9 `0x534e5856` (`"SNXV"`) NVDEC patch (`last_invisible`, probability table
+  injection), plus NVDEC decode-order `host_media_open_config` / `host_media_sample` readback for VP9 (`"SNXV"`), VP8, and H.264.
 - `media_target`, `media_target_unsafe`: pictures into the guest's target without and with
   `CTIL_MEDIA_UNSAFE_DECODE`, bit-exact against libavcodec, the copies counted, the risk shown
   ([Decoding into guest memory](#decoding-into-guest-memory)).

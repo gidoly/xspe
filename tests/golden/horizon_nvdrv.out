@@ -127,6 +127,11 @@ ok: host1x SUBMIT foreign syncpoint refused BadParameter
 ok: host1x NVDEC SUBMIT runs stream, writes nvdec_status_s, advances syncpt
 ok: host1x VIC SUBMIT runs stream and counts VIC job
 ok: host1x NVJPG SUBMIT runs opcodes 0/2/3/4 and counts 3 NVJPG triggers
+ok: NVDEC H.264 SPS/PPS compose emits Annex B 67/68 NALs
+ok: NVDEC VP9 rebuild emits SNXV opaque header + VP9 keyframe sync
+ok: NVDEC VP9 inter rebuild clears last_invisible when LastShowFrame=1
+ok: VIC SUBMIT composes pitch-linear NV12->RGBA red slot and clears background
+ok: VIC SUBMIT composes block-linear A8B8G8R8 surface
 ok: host1x UNMAP_BUFFER accepts unmap ioctl
 Initialize: 0 00000000
 ok: INvDrvServices Initialize

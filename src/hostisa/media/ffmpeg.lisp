@@ -14,7 +14,7 @@
 ;;;; average about 21 on 6 cores while measured): medians and p99s of single calls over 3 s of passes over
 ;;;; tests/media/data's streams, read as upper bounds; the bench's "fastest pass" figures are within 10% of
 ;;;; the medians but for H.264's (docs/media.md, "The baseline"). The codecs without a stream in the repo
-;;;; (ATRAC3, ATRAC3plus, ATRAC9) have no measured cost.
+;;;; (ATRAC3, ATRAC3plus, ATRAC9, VP8, VP9) have no measured cost.
 
 (in-package :isel)
 
