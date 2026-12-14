@@ -36,11 +36,17 @@ ok sdmmc: no card: PRNSTS without CARD_INSERTED
 ok sdmmc: the card's image opened
 ok sdmmc: the internal clock stable once enabled
 ok sdmmc: PRNSTS: inserted, stable, detect, DAT lines high
+ok sdmmc: auto calibration done, pull-up and pull-down offsets
+ok sd CMD5: unsupported probe times out
 ok sd CMD8: the echo
-ok sd ACMD41: powered up, CCS (SDHC)
+ok sd CMD55: clean R1 after idle CMD5
+ok sd ACMD41: powered up, CCS (SDHC), S18A
+ok sd CMD11: DAT and CMD lines low while SD clock stopped
+ok sd CMD11: DAT and CMD lines high after 1.8 V and SD clock on
 ok sd CMD2: the CID's OID ("XS") in RESP bits 111:96
 ok sd CMD3: an RCA
 ok sd CMD13: transfer state
+ok sd CMD6: 1.8 V access modes (SDR50/SDR104) offered
 ok sd CMD17 by SDMA: command and transfer complete
 ok sd CMD17: block 1's bytes
 ok sd CMD18 of 2 blocks: transfer complete, block count 0

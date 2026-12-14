@@ -6,55 +6,6 @@
 
 (in-package :os.horizon.service)
 
-(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1003 "ConfirmResumeApplicationPermission"
-  :args ((in-raw (bytes #x10 8)))
-  :buffers ((buf0 #x9))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1006 "IsRestrictionTemporaryUnlocked"
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1010 "IsRestrictedSystemSettingsEntered"
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1012 "GetRestrictedFeatures"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1013 "ConfirmStereoVisionPermission"
-  :unserved t :firmware "4.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1014 "ConfirmPlayableApplicationVideoOld"
-  :buffers ((buf0 #x9))
-  :unserved t :firmware "5.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1015 "ConfirmPlayableApplicationVideo"
-  :args ((in-raw (bytes #x8 8)))
-  :buffers ((buf0 #x9))
-  :unserved t :firmware "5.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1016 "ConfirmShowNewsPermission"
-  :buffers ((buf0 #x9))
-  :unserved t :firmware "6.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1017 "EndFreeCommunication"
-  :unserved t :firmware "10.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1019 "ConfirmLaunchApplicationPermission_1019"
-  :args ((in-raw (bytes #x10 8)))
-  :buffers ((buf0 #x9))
-  :unserved t :firmware "20.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1033 "SetSafetyLevel"
-  :args ((in-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1035 "GetCurrentSettings"
-  :outs ((out-raw (bytes #x3 1)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1425 "RequestPostEvents"
   :unserved t :nosig t :firmware "6.0.0-19.0.1")
 

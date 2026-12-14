@@ -9,12 +9,6 @@
 (defipc-interface "nn::pdm::detail::INotifyService" :services ("pdm:ntfy") :fallback "stub_ok")
 (defipc-interface "nn::pdm::detail::IQueryService" :services ("pdm:qry") :fallback "stub_ok")
 
-(defipc-command "nn::pdm::detail::IQueryService" 0 "QueryAppletEvent"
-  :args ((in-raw (bytes #x8 8)))
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "QueryAppletEvent 0.0.0+; QueryApplicationEvent 1.0.0-7.0.1" :layout "ns1/23.0.1")
-
 (defipc-command "nn::pdm::detail::IQueryService" 1 "QueryPlayStatistics"
   :unserved t :nosig t :firmware "1.0.0-6.2.0")
 
@@ -24,27 +18,11 @@
 (defipc-command "nn::pdm::detail::IQueryService" 3 "QueryPlayStatisticsByNetworkServiceAccountId"
   :unserved t :nosig t :firmware "1.0.0-6.2.0")
 
-(defipc-command "nn::pdm::detail::IQueryService" 4 "QueryPlayStatisticsByApplicationId"
-  :args ((in-raw (bytes #x10 8)))
-  :outs ((out-raw (bytes #x48 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::pdm::detail::IQueryService" 5 "QueryPlayStatisticsByApplicationIdAndUserAccountId"
-  :args ((in-raw (bytes #x20 8)))
-  :outs ((out-raw (bytes #x48 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::pdm::detail::IQueryService" 6 "QueryPlayStatisticsByApplicationIdAndNetworkServiceAccountId"
   :unserved t :nosig t :firmware "1.0.0-6.2.0")
 
 (defipc-command "nn::pdm::detail::IQueryService" 7 "QueryLastPlayTimeV0"
   :unserved t :nosig t :firmware "QueryLastPlayTime 1.0.0-9.2.0; QueryLastPlayTimeV0 10.0.0-14.1.2")
-
-(defipc-command "nn::pdm::detail::IQueryService" 8 "QueryPlayEvent"
-  :args ((in-raw (bytes #x4 4)))
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::pdm::detail::IQueryService" 13 "QueryApplicationPlayStatisticsForSystemV0"
   :unserved t :nosig t :firmware "QueryApplicationPlayStatisticsForSystem 5.0.0-9.2.0; QueryApplicationPlayStatisticsForSystemV0 10.0.0-14.1.2")

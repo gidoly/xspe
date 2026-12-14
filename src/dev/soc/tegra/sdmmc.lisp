@@ -15,8 +15,8 @@
 ;;;;       ACTIVE (31) reads 0, the calibration done
 ;;;;   1C0h VENDOR_TUNING_CNTRL0: TAP_HW_UPDATED (17) and the tuning tries, kept
 ;;;;   1E4h AUTO_CAL_CONFIG: START (31) clears itself; 1ECh AUTO_CAL_STATUS:
-;;;;       ACTIVE (31) reads 0, the pull-up code (4:0) 10h (a pad that is
-;;;;       neither open, 0, nor shorted, 1Fh: the model's value)
+;;;;       ACTIVE (31) reads 0, PU_OFFSET (4:0) 10h, PD_OFFSET (12:8) 10h
+;;;;       (non-open/non-shorted model values, UNVERIFIED)
 ;;;;
 ;;;; The other vendor registers read back what was written.
 
@@ -35,7 +35,7 @@
   (declare (type tegra-sdmmc s) (type u32 off))
   (cond ((< off #x100) (sdhci-read s off))
         ((= off #x1BC) (logand (dev-read s off) #x7FFFFFFF))
-        ((= off #x1EC) (logior (logand (dev-read s off) #x7FFFFFE0) #x10))
+        ((= off #x1EC) (logior (logand (dev-read s off) #x7FFFE0E0) #x1010))
         (t (dev-read s off))))
 
 (defun tsdmmc-write (s off v mask)

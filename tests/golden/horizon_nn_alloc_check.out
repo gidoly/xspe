@@ -1,0 +1,17 @@
+hooks: 5 functions take their hook, 1 declared run their own code, 0 of no version that holds, 0 aliases
+case1 hook-install sites: ok
+case1 undescribed (looping D2Ev rejected): ok
+case1 _Znwm + vector D1Ev pattern hook freed: ok
+case1 TlsHeapCache FreeFuncMode0 returns 0: ok
+case1 _Znwm nothrow + TlsHeapCache freed: ok
+case1 unhooked looping D2Ev runs own code: ok
+hooks: module 0 copies an operator delete lookup (1 place(s)): operator new keeps its own code
+case2 alloc-new-shape rejects copied delete: ok
+hooks: module 0 copies an operator delete lookup (1 place(s)): operator new keeps its own code
+hooks: 1 functions take their hook, 1 declared run their own code, 0 of no version that holds, 0 aliases
+case2 hook-install leaves _Znwm unhooked: ok
+case2 unhooked _Znwm runs own code: ok
+case3 alloc-kept detects object call: ok
+case3 hook-install disables alloc hooks: ok
+nnalloc_check_fails=0
+[exit 0]

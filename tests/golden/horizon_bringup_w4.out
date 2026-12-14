@@ -38,7 +38,7 @@ snprintf %*d negative width -5                   (6 "7    |")
 strtod C-locale -12.5                            13846598529327300608
 strtof C-locale 0.25                             1048576000
 prepo AddSessionId hook decl sdk range           (T 589824 4294967295)
-hooks: 3 functions take their hook, 1 declared run their own code, 0 of no version that holds, 0 aliases
+hooks: 4 functions take their hook, 0 declared run their own code, 0 of no version that holds, 0 aliases
 hook-install resolves *hook-sym-prepo-add*       1358954832
 alloc-adrp-page negative offset                  1358966784
 alloc-object-call direct vtable call             T

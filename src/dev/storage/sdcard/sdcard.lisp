@@ -270,9 +270,9 @@
   (declare (type sdcard c) (type u32 arg))
   (sd-buf-clear c 64)
   (sd-put-bits c 496 16 200)                              ; maximum current: 200 mA
-  (sd-put-bits c 400 16 (if (= (sd-v18 c) 1) #x1F #x03))  ; group 1's functions
+  (sd-put-bits c 400 16 (if (/= (sd-v18 c) 0) #x1F #x03))  ; group 1's functions
   (dotimes (g 5) (sd-put-bits c (+ 416 (* 16 g)) 16 1))   ; groups 2-6: function 0
-  (let ((want (ldb (byte 4 0) arg)) (supported (if (= (sd-v18 c) 1) #x1F #x03)))
+  (let ((want (ldb (byte 4 0) arg)) (supported (if (/= (sd-v18 c) 0) #x1F #x03)))
     (let ((got (cond ((= want #xF) (sd-access c))
                      ((and (< want 5) (logbitp want supported)) want)
                      (t #xF))))
@@ -292,9 +292,10 @@
   +sd-rsp-48+)
 
 (defun sd-illegal (c)
-  "a command the card does not take now: no response, ILLEGAL_COMMAND in the next status"
+  "a command the card does not take now: no response, ILLEGAL_COMMAND in the next status past idle"
   (declare (type sdcard c))
-  (setf (sd-errors c) (logior (sd-errors c) +r1-illegal+))
+  (unless (= (sd-state c) +sd-idle+)
+    (setf (sd-errors c) (logior (sd-errors c) +r1-illegal+)))
   +sd-rsp-none+)
 
 (defun sd-read-start (c arg n)

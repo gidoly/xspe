@@ -50,73 +50,6 @@
 (defipc-command "nn::audio::detail::IAudioDebugManager" 3 "CpuProfilerStop"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::audio::detail::IAudioIn" 0 "GetAudioInState"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioIn" 1 "Start_2"
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioIn" 2 "Stop_2"
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioIn" 3 "AppendAudioInBuffer"
-  :args ((in-raw (bytes #x8 8)))
-  :buffers ((buf0 #x5))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioIn" 4 "RegisterBufferEvent_2"
-  :out-handles ((out-handle0 copy))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioIn" 5 "GetReleasedAudioInBuffers"
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioIn" 6 "ContainsAudioInBuffer"
-  :args ((in-raw (bytes #x8 8)))
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioIn" 7 "AppendUacInBuffer"
-  :args ((in-raw (bytes #x8 8)))
-  :buffers ((buf0 #x5))
-  :handles ((handle0 copy))
-  :unserved t :firmware "3.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioIn" 8 "AppendAudioInBufferAuto"
-  :args ((in-raw (bytes #x8 8)))
-  :buffers ((buf0 #x21))
-  :unserved t :firmware "3.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioIn" 9 "GetReleasedAudioInBuffersAuto"
-  :buffers ((buf0 #x22))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "3.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioIn" 10 "AppendUacInBufferAuto"
-  :args ((in-raw (bytes #x8 8)))
-  :buffers ((buf0 #x21))
-  :handles ((handle0 copy))
-  :unserved t :firmware "3.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioIn" 11 "GetAudioInBufferCount"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "4.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioIn" 12 "SetDeviceGain"
-  :args ((in-raw (bytes #x4 4)))
-  :unserved t :firmware "4.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioIn" 13 "GetDeviceGain"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "4.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioIn" 14 "FlushAudioInBuffers"
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "6.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::audio::detail::IAudioInManagerForApplet" 0 "RequestSuspend"
   :unserved t :nosig t :firmware "0.0.0+")
 
@@ -177,79 +110,11 @@
 (defipc-command "nn::audio::detail::IAudioRendererManagerForApplet" 7 "SetProcessRecordVolume"
   :unserved t :nosig t :firmware "4.0.0+")
 
-(defipc-command "nn::audio::detail::IAudioSnoopManager" 0 "GetDspStatistics"
-  :buffers ((buf0 #x16))
-  :unserved t :firmware "EnableDspUsageMeasurement 6.0.0-16.1.0; GetDspStatistics 17.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioSnoopManager" 1 "GetAppletStateSummaries"
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "DisableDspUsageMeasurement 6.0.0-16.1.0; GetAppletStateSummaries 20.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioSnoopManager" 2 "SetDspStatisticsParameter"
-  :buffers ((buf0 #x15))
-  :unserved t :firmware "20.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioSnoopManager" 3 "GetDspStatisticsParameter"
-  :buffers ((buf0 #x16))
-  :unserved t :firmware "20.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::audio::detail::IAudioSnoopManager" 6 "GetDspUsage"
   :unserved t :nosig t :firmware "6.0.0-16.1.0")
 
-(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 0 "RegisterAppletResourceUserId"
-  :args ((in-raw (bytes #x8 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 1 "UnregisterAppletResourceUserId"
-  :args ((in-raw (bytes #x8 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 2 "RequestSuspendAudio"
-  :args ((in-raw (bytes #x10 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 3 "RequestResumeAudio"
-  :args ((in-raw (bytes #x10 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 4 "GetAudioOutputProcessMasterVolume"
-  :args ((in-raw (bytes #x8 8)))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 5 "SetAudioOutputProcessMasterVolume"
-  :args ((in-raw (bytes #x18 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 6 "GetAudioInputProcessMasterVolume"
-  :args ((in-raw (bytes #x8 8)))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 7 "SetAudioInputProcessMasterVolume"
-  :args ((in-raw (bytes #x18 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 8 "GetAudioOutputProcessRecordVolume"
-  :args ((in-raw (bytes #x8 8)))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 9 "SetAudioOutputProcessRecordVolume"
-  :args ((in-raw (bytes #x18 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::audio::detail::IAudioSystemManagerForApplet" 10 "GetAppletStateSummaries"
   :unserved t :nosig t :firmware "18.0.0-19.0.1")
-
-(defipc-command "nn::audio::detail::IAudioSystemManagerForDebugger" 0 "RequestSuspendAudioForDebug"
-  :args ((in-raw (bytes #x8 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IAudioSystemManagerForDebugger" 1 "RequestResumeAudioForDebug"
-  :args ((in-raw (bytes #x8 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::audio::detail::ICodecController" 0 "Initialize"
   :unserved t :nosig t :firmware "0.0.0+")
@@ -289,65 +154,6 @@
 
 (defipc-command "nn::audio::detail::ICodecController" 12 "IsRequested"
   :unserved t :nosig t :firmware "0.0.0+")
-
-(defipc-command "nn::audio::detail::IFinalOutputRecorder" 0 "GetFinalOutputRecorderState"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IFinalOutputRecorder" 1 "Start_3"
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IFinalOutputRecorder" 2 "Stop_3"
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IFinalOutputRecorder" 3 "AppendFinalOutputRecorderBuffer"
-  :args ((in-raw (bytes #x8 8)))
-  :buffers ((buf0 #x5))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IFinalOutputRecorder" 4 "RegisterBufferEvent_3"
-  :out-handles ((out-handle0 copy))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IFinalOutputRecorder" 5 "GetReleasedFinalOutputRecorderBuffers"
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x10 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IFinalOutputRecorder" 6 "ContainsFinalOutputRecorderBuffer"
-  :args ((in-raw (bytes #x8 8)))
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IFinalOutputRecorder" 7 "GetFinalOutputRecorderBufferEndTime"
-  :args ((in-raw (bytes #x8 8)))
-  :outs ((out-raw (bytes #x8 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IFinalOutputRecorder" 8 "AppendFinalOutputRecorderBufferAuto"
-  :args ((in-raw (bytes #x8 8)))
-  :buffers ((buf0 #x21))
-  :unserved t :firmware "3.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IFinalOutputRecorder" 9 "GetReleasedFinalOutputRecorderBuffersAuto"
-  :buffers ((buf0 #x22))
-  :outs ((out-raw (bytes #x10 8)))
-  :unserved t :firmware "3.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IFinalOutputRecorder" 10 "FlushFinalOutputRecorderBuffers"
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "6.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IFinalOutputRecorder" 11 "AttachWorkBuffer"
-  :args ((in-raw (bytes #x18 8)))
-  :unserved t :firmware "9.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audio::detail::IFinalOutputRecorderManager" 0 "OpenFinalOutputRecorder"
-  :args ((in-raw (bytes #x10 8)))
-  :handles ((handle0 copy))
-  :outs ((out-raw (bytes #x10 8)))
-  :out-objects ((out-obj0 "nn::audio::detail::IFinalOutputRecorder"))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::audio::detail::IFinalOutputRecorderManagerForApplet" 0 "RequestSuspend"
   :unserved t :nosig t :firmware "0.0.0+")

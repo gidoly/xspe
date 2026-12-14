@@ -304,6 +304,9 @@ xspe_eval_test(horizon_kern_fs_ldr_batch ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0
 # Relocated A64 PC-relative first-instruction hook trampolines (src/os/horizon/nn/dispatch.lisp, hook.lisp)
 xspe_eval_test(horizon_nn_pcrel ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel} ${hz_nn}
     ${hz_t}/nnpcrel.lisp)
+# Pattern hooks, :check predicates (alloc-vector-shape, alloc-new-shape), and alloc-kept disabling alloc hooks
+xspe_eval_test(horizon_nn_alloc_check ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel} ${hz_nn}
+    ${hz_t}/nnallocchk.lisp)
 # GetInfo (src/os/horizon/kernel/info.lisp) with the Switch's parameters: the regions and the memory, each
 # against ScarletNX's value (infonx.lisp), the refusals, and an id with no answer here (ounce_getinfo, in
 # tests/sys/ounce, has the Switch 2's)

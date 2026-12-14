@@ -425,6 +425,44 @@
   :family alloc :ret :i32 :args ((cache :addr) (p :addr) (size :u64))
   :pattern 1)
 
+(defhook alloc-vector-free "_ZNSt3__113__vector_baseI*NS_9allocatorI*EEED1Ev"
+  :family alloc :ret :void :args ((self :addr))
+  :pattern 1 :check alloc-vector-shape
+  (when (/= self 0)
+    (alloc-free-or-own cpu (wr64 self))))
+
+(defhook alloc-vector-free "_ZNSt3__113__vector_baseI*NS_9allocatorI*EEED2Ev"
+  :family alloc :ret :void :args ((self :addr))
+  :pattern 1 :check alloc-vector-shape)
+
+(defhook alloc-new "_Znam"
+  :family alloc :ret :addr :args ((size :u64)) :check alloc-new-shape
+  (alloc-take size 16 0))
+
+(defhook alloc-new "_Znwm"
+  :family alloc :ret :addr :args ((size :u64)) :check alloc-new-shape)
+
+(defhook alloc-new-nothrow "_ZnamRKSt9nothrow_t"
+  :family alloc :ret :addr :args ((size :u64) (tag :addr)) :check alloc-new-shape
+  (alloc-take size 16 0))
+
+(defhook alloc-new-nothrow "_ZnwmRKSt9nothrow_t"
+  :family alloc :ret :addr :args ((size :u64) (tag :addr)) :check alloc-new-shape)
+
+(defhook alloc-new-aligned "_ZnamSt11align_val_t"
+  :family alloc :ret :addr :args ((size :u64) (align :u64)) :check alloc-new-shape
+  (if (pow2-p align) (alloc-take size align 0) 0))
+
+(defhook alloc-new-aligned "_ZnwmSt11align_val_t"
+  :family alloc :ret :addr :args ((size :u64) (align :u64)) :check alloc-new-shape)
+
+(defhook alloc-new-aligned-nothrow "_ZnamSt11align_val_tRKSt9nothrow_t"
+  :family alloc :ret :addr :args ((size :u64) (align :u64) (tag :addr)) :check alloc-new-shape
+  (if (pow2-p align) (alloc-take size align 0) 0))
+
+(defhook alloc-new-aligned-nothrow "_ZnwmSt11align_val_tRKSt9nothrow_t"
+  :family alloc :ret :addr :args ((size :u64) (align :u64) (tag :addr)) :check alloc-new-shape)
+
 ;;; ---- std::vector, operator new beside copied delete, and game allocator detection ---------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

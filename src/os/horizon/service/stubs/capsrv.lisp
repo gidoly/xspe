@@ -18,39 +18,6 @@
 (defipc-command "nn::capsrv::sf::IAlbumAccessorService" 202 "SaveEditedScreenShot"
   :unserved t :nosig t :firmware "1.0.0-2.3.0")
 
-(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 32 "SetShimLibraryVersion"
-  :args ((pid pid) (in-raw (bytes #x8 8)))
-  :unserved t :unsorted t :firmware "7.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 102 "GetAlbumFileList0AafeAruidDeprecated"
-  :args ((pid pid) (in-raw (bytes #x18 8)))
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x8 8)))
-  :unserved t :unsorted t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 145 "GetAlbumFileList5AaeAruid"
-  :args ((pid pid) (in-raw (bytes #x18 8)))
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x8 8)))
-  :unserved t :unsorted t :firmware "17.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 146 "GetAlbumFileList6AaeUidAruid"
-  :args ((pid pid) (in-raw (bytes #x28 8)))
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x8 8)))
-  :unserved t :unsorted t :firmware "17.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 147 "GetAllAlbumFileList5AaeAruid"
-  :args ((pid pid) (in-raw (bytes #x18 8)))
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x8 8)))
-  :unserved t :unsorted t :firmware "17.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::capsrv::sf::IAlbumApplicationService" 60002 "OpenAccessorSessionForApplication"
-  :args ((pid pid) (in-raw (bytes #x30 8)))
-  :out-objects ((out-obj0 "nn::capsrv::sf::IAlbumAccessorApplicationSession"))
-  :unserved t :unsorted t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::capsrv::sf::IAlbumControlSession" 2345 "Cmd2345"
   :unserved t :nosig t :firmware "18.0.0+")
 

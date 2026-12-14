@@ -167,14 +167,29 @@
   (declare (type sdhci h))
   (and (logbitp 8 (sdhci-r h #x28)) (sd-present-p (sdhci-card h))))
 
+(defun sdhci-check-v18 (h)
+  "complete CMD11 1.8 V switch once 1.8 V signalling and the SD clock are both enabled"
+  (declare (type sdhci h))
+  (let ((card (sdhci-card h)))
+    (when (and (= (sd-v18 card) 1) (logbitp 2 (sdhci-r h #x2C)) (logbitp 19 (sdhci-r h #x3C)))
+      (setf (sd-v18 card) 2)))
+  nil)
+
 (defun sdhci-present (h)
   "the present state register"
   (declare (type sdhci h))
-  (let ((card (sd-present-p (sdhci-card h))) (busy (sdhci-paused h)))
+  (let* ((card (sdhci-card h))
+         (present (sd-present-p card))
+         (busy (sdhci-paused h))
+         ;; SDHCI 3.0 3.6.1: during CMD11 switch (sd-v18 = 1) DAT[3:0]/CMD drop low until 1.8 V + SD clock
+         (lines (and (sdhci-powered-p h)
+                     (not (and (= (sd-v18 card) 1)
+                               (or (not (logbitp 2 (sdhci-r h #x2C)))
+                                   (not (logbitp 19 (sdhci-r h #x3C)))))))))
     (logior (if (= busy 1) #x6 0)
-            (if card #x70000 0)
+            (if present #x70000 0)
             #x80000
-            (if (sdhci-powered-p h) #x1F00000 0))))
+            (if lines #x1F00000 0))))
 
 ;;; ---- data ----------------------------------------------------------------------------------------
 
@@ -351,7 +366,8 @@
            (dev-store h off (logand v #x00FFFFFF) (logand mask #x00FFFFFF))
            ;; the internal clock is stable as soon as it is enabled
            (setf (sdhci-r h #x2C) (logior (logand (sdhci-r h #x2C) (lognot 2)) (ash (ldb (byte 1 0) (sdhci-r h #x2C)) 1)))
-           (when (/= rst 0) (sdhci-reset h rst))))
+           (when (/= rst 0) (sdhci-reset h rst))
+           (sdhci-check-v18 h)))
         ((= off #x30)
          (dev-w1c h off (logand v #xFFFF7FFF) mask)
          (sdhci-update-irq h))
@@ -368,5 +384,6 @@
          (when (and (= (sdhci-paused h) 1) (sdhci-v4-p h) (not (sdhci-64-p h)))
            (setf (sdhci-paused h) 0 (sdhci-addr h) (sdhci-dma-addr h))
            (sdhci-sdma h)))
-        (t (dev-store h off v mask)))
+        (t (dev-store h off v mask)
+           (when (= off #x3C) (sdhci-check-v18 h))))
   nil)

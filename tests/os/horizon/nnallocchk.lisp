@@ -1,0 +1,174 @@
+;;;; nnallocchk.lisp - end-to-end tests for nn :pattern 1, :check alloc-vector-shape, :check alloc-new-shape, and alloc-kept.
+(in-package :os.horizon.nn)
+
+(defvar *fails* 0)
+
+(defun check-eq (what got want)
+  (let ((ok (equal got want)))
+    (format t "~A: ~:[FAIL (~S /= ~S)~;ok~]~%" what ok got want)
+    (unless ok (incf *fails*))))
+
+(defun enc-svc (imm16) (logior #xD4000001 (ash (logand imm16 #xFFFF) 5)))
+(defun enc-ret () #xD65F03C0)
+(defun enc-movz (rd imm16) (logior #xD2800000 (ash (logand imm16 #xFFFF) 5) (logand rd 31)))
+(defun enc-movr (rd rm) (logior #xAA0003E0 (ash (logand rm 31) 16) (logand rd 31)))
+(defun enc-b (bl-p byte-off)
+  (logior (if bl-p #x94000000 #x14000000) (logand (ash byte-off -2) #x3FFFFFF)))
+(defun enc-cbz (sf op rt byte-off)
+  (logior (ash sf 31) #x34000000 (ash op 24)
+          (ash (logand (ash byte-off -2) #x7FFFF) 5) (logand rt 31)))
+(defun enc-adrp (rd pc target)
+  (let* ((p0 (logand pc (lognot #xFFF)))
+         (p1 (logand target (lognot #xFFF)))
+         (pages (ash (- p1 p0) -12))
+         (immlo (logand pages 3))
+         (immhi (logand (ash pages -2) #x7FFFF)))
+    (logior #x90000000 (ash immlo 29) (ash immhi 5) (logand rd 31))))
+(defun enc-ldr-uoff (rt rn imm-bytes)
+  (logior #xF9400000 (ash (logand (ash imm-bytes -3) #xFFF) 10) (ash (logand rn 31) 5) (logand rt 31)))
+(defun enc-str-uoff (rt rn imm-bytes)
+  (logior #xF9000000 (ash (logand (ash imm-bytes -3) #xFFF) 10) (ash (logand rn 31) 5) (logand rt 31)))
+
+(defconstant +mod-base+ +code-base+)
+(defconstant +mod-size+ #x10000)
+(defconstant +text-off+ #x1000)
+(defconstant +text-size+ #x2000)
+(defconstant +ro-off+ #x3000)
+(defconstant +symtab-off+ #x4000)
+(defconstant +strtab-off+ #x5000)
+(defconstant +vec-slot+ (+ +mod-base+ #x8000))
+
+(defun put-cstr (va s)
+  (loop for ch across s for i from 0 do (ww8 (+ va i) (char-code ch)))
+  (ww8 (+ va (length s)) 0)
+  (+ (length s) 1))
+
+(defun put-sym (idx nidx value size)
+  (let ((s (+ +mod-base+ +symtab-off+ (* idx +sym-size+))))
+    (ww32 s nidx)
+    (ww8 (+ s 4) #x12)   ; STB_GLOBAL | STT_FUNC
+    (ww8 (+ s 5) 0)
+    (ww16 (+ s 6) 1)     ; defined section 1
+    (ww64 (+ s 8) value)
+    (ww64 (+ s 16) size)))
+
+(defun setup-synth-module (syms)
+  "Write module 0 metadata at +MOD-BASE+ for SYMS ((name val size insns)...), mapping code RWX."
+  (kernel-reset)
+  (os.horizon.ipc:ipc-reset)
+  (os.horizon::module-reset)
+  (os.horizon.kernel::vm-boot +mod-base+)
+  (os.horizon.kernel::vm-change +mod-base+ +mod-size+ 7
+                                 os.horizon.kernel::ms-normal
+                                 (logior os.horizon.kernel::perm-rx os.horizon.kernel::perm-w)
+                                 os.horizon.kernel::ma-all 0)
+  (dotimes (i (/ +mod-size+ 4)) (ww32 (+ +mod-base+ (* i 4)) 0))
+  (let ((str-pos 1))
+    (loop for spec in syms for idx from 0 do
+      (destructuring-bind (name val size insns) spec
+        (put-sym idx str-pos val size)
+        (incf str-pos (put-cstr (+ +mod-base+ +strtab-off+ str-pos) name))
+        (loop for w in insns for off from 0 by 4 do (ww32 (+ +mod-base+ val off) w))))
+    (setf *mod-count* 1
+          (aref *mod-base* 0) +mod-base+
+          (aref *mod-size* 0) +mod-size+
+          (aref *mod-text* 0) +text-off+
+          (aref *mod-text-size* 0) +text-size+
+          (aref *mod-ro* 0) +ro-off+
+          (aref *mod-ro-size* 0) #x100
+          (aref *mod-symtab* 0) +symtab-off+
+          (aref *mod-strtab* 0) +strtab-off+
+          (aref *mod-strsz* 0) str-pos
+          (aref *mod-nsyms* 0) (length syms))))
+
+(defun run-at (entry x0 &optional (x28 0))
+  (kernel-boot entry 0 +mod-base+ 44 0)
+  (let* ((slot *thr-current*)
+         (cpu (aref *k-cpu* slot)))
+    (os.horizon.kernel::os-setup slot)
+    (setf (aref os.horizon.kernel::*thr-fresh* slot) 0
+          (aref (a64-x cpu) 0) x0
+          (aref (a64-x cpu) 28) x28
+          (aref (a64-x cpu) 30) (+ +mod-base+ #x1800))
+    (ww32 (+ +mod-base+ #x1800) (enc-svc 7))
+    (kernel-run 1000)
+    cpu))
+
+;; Case 1: :pattern 1 (TlsHeapCache + vector D1Ev), :check alloc-vector-shape (D1Ev ok, D2Ev loop rejected), :check alloc-new-shape (ok)
+(setup-synth-module
+  (list (list "_ZdlPv" #x1100 4 (list (enc-ret)))
+        (list "_Znwm" #x1120 8 (list (enc-movz 0 #xBEEF) (enc-ret)))
+        (list "_ZnwmRKSt9nothrow_t" #x1140 8 (list (enc-movz 0 #xDEAD) (enc-ret)))
+        (list "_ZN2nn7nlibsdk4heap12TlsHeapCache13FreeFuncMode0IiEEiPS2_Pv" #x1160 8 (list (enc-movz 0 99) (enc-ret)))
+        (list "_ZNSt3__113__vector_baseIiNS_9allocatorIiEEED1Ev" #x1180 16
+              (list (enc-ldr-uoff 0 0 0) (enc-cbz 1 0 0 8) (enc-b t (- #x1100 #x1188)) (enc-ret)))
+        (list "_ZNSt3__113__vector_baseIiNS_9allocatorIiEEED2Ev" #x11A0 12
+              (list (enc-cbz 1 0 0 8) (enc-b nil -4) (enc-ret)))))
+
+(check-eq "case1 hook-install sites" (hook-install) 5)
+(check-eq "case1 undescribed (looping D2Ev rejected)" *hook-undescribed* 1)
+
+(loop for w in (list (enc-movz 0 32)
+                     (enc-b t (- #x1120 #x1904))
+                     (enc-movr 19 0)
+                     (enc-str-uoff 0 28 0)
+                     (enc-movr 0 28)
+                     (enc-b t (- #x1180 #x1914))
+                     (enc-movz 0 48)
+                     (enc-movz 1 0)
+                     (enc-b t (- #x1140 #x1920))
+                     (enc-movr 20 0)
+                     (enc-movz 0 0)
+                     (enc-movr 1 20)
+                     (enc-b t (- #x1160 #x1930))
+                     (enc-movr 21 0)
+                     (enc-movz 0 0)
+                     (enc-b t (- #x11A0 #x193C))
+                     (enc-svc 7))
+      for off from 0 by 4
+      do (ww32 (+ +mod-base+ #x1900 off) w))
+
+(let* ((cpu (run-at (+ +mod-base+ #x1900) 0 +vec-slot+))
+       (p (aref (a64-x cpu) 19))
+       (q (aref (a64-x cpu) 20)))
+  (check-eq "case1 _Znwm + vector D1Ev pattern hook freed" (alloc-own p) 3)
+  (check-eq "case1 TlsHeapCache FreeFuncMode0 returns 0" (aref (a64-x cpu) 21) 0)
+  (check-eq "case1 _Znwm nothrow + TlsHeapCache freed" (alloc-own q) 3)
+  (check-eq "case1 unhooked looping D2Ev runs own code" (aref (a64-x cpu) 0) 0))
+
+;; Case 2: :check alloc-new-shape rejects _Znwm when module copies operator delete's lookup (even with _ZdlPv earlier in symtab)
+(setup-synth-module
+  (list (list "_ZdlPv" #x1200 28
+              (list (enc-adrp 8 (+ +mod-base+ #x1200) (+ +mod-base+ #x6000))
+                    (enc-ldr-uoff 8 8 8)
+                    (enc-adrp 9 (+ +mod-base+ #x1208) (+ +mod-base+ #x7000))
+                    (enc-ldr-uoff 9 9 16)
+                    #xCB010002   ; sub x2, x0, x1
+                    #xF8626903   ; ldr x3, [x8, x2]
+                    (enc-ret)))
+        (list "_Znwm" #x1240 8 (list (enc-movz 0 #x1234) (enc-ret)))))
+;; Duplicate the two delete loads in .text outside _ZdlPv/_Znwm
+(ww32 (+ +mod-base+ #x1300) (enc-adrp 10 (+ +mod-base+ #x1300) (+ +mod-base+ #x6000)))
+(ww32 (+ +mod-base+ #x1304) (enc-ldr-uoff 10 10 8))
+(ww32 (+ +mod-base+ #x1308) (enc-adrp 11 (+ +mod-base+ #x1308) (+ +mod-base+ #x7000)))
+(ww32 (+ +mod-base+ #x130C) (enc-ldr-uoff 11 11 16))
+
+(alloc-reset)
+(check-eq "case2 alloc-new-shape rejects copied delete" (alloc-new-shape (+ +mod-base+ #x1240)) nil)
+(check-eq "case2 hook-install leaves _Znwm unhooked" (list (hook-install) *hook-undescribed*) '(1 1))
+(check-eq "case2 unhooked _Znwm runs own code" (aref (a64-x (run-at (+ +mod-base+ #x1240) 16)) 0) #x1234)
+
+;; Case 3: alloc-kept disables family ALLOC when malloc dispatches through an allocator object
+(setup-synth-module
+  (list (list "malloc" #x1400 16
+              (list (enc-ldr-uoff 1 0 0)
+                    (enc-ldr-uoff 2 1 8)
+                    #xD63F0040   ; blr x2
+                    (enc-ret)))
+        (list "_ZdlPv" #x1420 4 (list (enc-ret)))))
+
+(alloc-reset)
+(check-eq "case3 alloc-kept detects object call" (/= (alloc-kept) 0) t)
+(check-eq "case3 hook-install disables alloc hooks" (list (hook-install) *hook-undescribed*) '(0 2))
+
+(format t "nnalloc_check_fails=~D~%" *fails*)

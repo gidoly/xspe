@@ -8,87 +8,11 @@
 
 (defipc-interface "nn::audioctrl::detail::IAudioController" :fallback "stub_ok")
 
-(defipc-command "nn::audioctrl::detail::IAudioController" 0 "GetTargetVolume"
-  :args ((in-raw (bytes #x4 4)))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 1 "SetTargetVolume"
-  :args ((in-raw (bytes #x8 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 2 "GetTargetVolumeMin"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 3 "GetTargetVolumeMax"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 4 "IsTargetMute"
-  :args ((in-raw (bytes #x4 4)))
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 5 "SetTargetMute"
-  :args ((in-raw (bytes #x8 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 7 "SetDefaultTarget"
-  :args ((in-raw (bytes #x18 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 8 "GetDefaultTarget"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 9 "GetAudioOutputMode"
-  :args ((in-raw (bytes #x4 4)))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 10 "SetAudioOutputMode"
-  :args ((in-raw (bytes #x8 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::audioctrl::detail::IAudioController" 11 "SetForceMutePolicy"
   :unserved t :nosig t :firmware "1.0.0-13.2.1")
 
 (defipc-command "nn::audioctrl::detail::IAudioController" 12 "GetForceMutePolicy"
   :unserved t :nosig t :firmware "1.0.0-13.2.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 13 "GetOutputModeSetting"
-  :args ((in-raw (bytes #x4 4)))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 14 "SetOutputModeSetting"
-  :args ((in-raw (bytes #x8 8)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 15 "SetOutputTarget"
-  :args ((in-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 16 "SetInputTargetForceEnabled"
-  :args ((in-raw (bytes #x1 1)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 17 "SetHeadphoneOutputLevelMode"
-  :args ((in-raw (bytes #x4 4)))
-  :unserved t :firmware "3.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 18 "GetHeadphoneOutputLevelMode"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "3.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 19 "SetForceMonauralOutputModeEnabled"
-  :args ((in-raw (bytes #x1 1)))
-  :unserved t :firmware "AcquireAudioVolumeUpdateEventForPlayReport 3.0.0-13.2.1; SetForceMonauralOutputModeEnabled 17.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::audioctrl::detail::IAudioController" 20 "IsForceMonauralOutputModeEnabled"
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "AcquireAudioOutputDeviceUpdateEventForPlayReport 3.0.0-13.2.1; IsForceMonauralOutputModeEnabled 17.0.0+" :layout "ns1/23.0.1")
 
 (defipc-command "nn::audioctrl::detail::IAudioController" 21 "GetAudioOutputTargetForPlayReport"
   :unserved t :nosig t :firmware "3.0.0-13.2.1")

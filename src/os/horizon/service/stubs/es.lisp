@@ -22,24 +22,6 @@
 (defipc-command "nn::es::IETicketService" 8 "GetTitleKey"
   :unserved t :nosig t :firmware "2.0.0-5.1.0")
 
-(defipc-command "nn::es::IETicketService" 9 "CountCommonTicket"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::es::IETicketService" 10 "CountPersonalizedTicket"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::es::IETicketService" 11 "ListCommonTicketRightsIds"
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "ListCommonTicket 2.0.0-5.1.0; ListCommonTicketRightsIds 6.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::es::IETicketService" 12 "ListPersonalizedTicketRightsIds"
-  :buffers ((buf0 #x6))
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "ListPersonalizedTicket 2.0.0-5.1.0; ListPersonalizedTicketRightsIds 6.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::es::IETicketService" 15 "GetPersonalizedTicketSize"
   :unserved t :nosig t :firmware "2.0.0-4.1.0")
 

@@ -11,10 +11,6 @@
 (defipc-interface "nn::bpc::IRtcManager" :services ("bpc:r") :fallback "stub_ok")
 (defipc-interface "nn::bpc::IWakeupConfigManager" :services ("bpc:w") :fallback "stub_ok")
 
-(defipc-command "nn::bpc::IBoardPowerControlManager" 4 "GetAcOk"
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "GetAcOk 0.0.0+; GetAcOk 0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::bpc::IBoardPowerControlManager" 6 "GetSleepButtonState"
   :unserved t :nosig t :firmware "2.0.0-13.2.1")
 

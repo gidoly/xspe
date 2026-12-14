@@ -17,20 +17,5 @@
 (defipc-command "nn::psm::IPsmManufactureServer" 2 "SetVdd50State"
   :unserved t :nosig t :firmware "0.0.0+")
 
-(defipc-command "nn::psm::IPsmServer" 6 "ReleaseControllerPowerSupply"
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::psm::IPsmServer" 12 "GetBatteryVoltageState"
-  :outs ((out-raw (bytes #x4 4)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::psm::IPsmServer" 14 "IsEnoughPowerSupplied"
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
-(defipc-command "nn::psm::IPsmServer" 16 "GetBatteryChargeInfoEvent"
-  :out-handles ((out-handle0 copy))
-  :unserved t :firmware "0.0.0+" :layout "ns1/23.0.1")
-
 (defipc-command "nn::psm::IPsmServer" 21 "Cmd21"
   :unserved t :nosig t :firmware "19.0.0-19.0.1")

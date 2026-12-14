@@ -188,19 +188,36 @@
     (tsdmmc-write s #x34 +all+ +all+)
     (check "sdmmc: PRNSTS: inserted, stable, detect, DAT lines high"
            (logand (tsdmmc-read s #x24) #x1F70000) #x1F70000)
-    ;; the init: CMD0, CMD8, ACMD41 (HCS), CMD2, CMD3, CMD7
+    (tsdmmc-write s #x1E4 #x80000000 +all+)
+    (check "sdmmc: auto calibration done, pull-up and pull-down offsets"
+           (list (tsdmmc-read s #x1E4) (tsdmmc-read s #x1EC)) '(0 #x1010))
+    ;; the init: CMD0, unsupported CMD5 probe (timeout, no R1 ILLEGAL_COMMAND leak), CMD8, ACMD41 (HCS+S18R), CMD11, CMD2, CMD3, CMD7
     (sd-cmd s 0 0 0)
+    (check "sd CMD5: unsupported probe times out" (logbitp 16 (sd-cmd s 5 0 2 0 (ash 2 16))) t)
     (check "sd CMD8: the echo" (progn (sd-cmd s 8 #x1AA 2) (logand (tsdmmc-read s #x10) #xFFF)) #x1AA)
     (sd-cmd s 55 0 2)
-    (sd-cmd s 41 #x40FF8000 2)
-    (check "sd ACMD41: powered up, CCS (SDHC)" (ldb (byte 2 30) (tsdmmc-read s #x10)) 3)
+    (check "sd CMD55: clean R1 after idle CMD5" (logbitp 22 (tsdmmc-read s #x10)) nil)
+    (sd-cmd s 41 #x41FF8000 2)
+    (check "sd ACMD41: powered up, CCS (SDHC), S18A"
+           (list (ldb (byte 2 30) (tsdmmc-read s #x10)) (logbitp 24 (tsdmmc-read s #x10))) '(3 t))
+    (sd-cmd s 11 0 2)
+    (tsdmmc-write s #x2C 1 +all+)
+    (check "sd CMD11: DAT and CMD lines low while SD clock stopped" (ldb (byte 5 20) (tsdmmc-read s #x24)) 0)
+    (tsdmmc-write s #x3C (ash 1 19) +all+)
+    (tsdmmc-write s #x2C 5 +all+)
+    (check "sd CMD11: DAT and CMD lines high after 1.8 V and SD clock on"
+           (ldb (byte 5 20) (tsdmmc-read s #x24)) #x1F)
     (sd-cmd s 2 0 1)
     (check "sd CMD2: the CID's OID (\"XS\") in RESP bits 111:96" (ldb (byte 16 0) (tsdmmc-read s #x1C)) #x5853)
     (sd-cmd s 3 0 2)
     (let ((rca (ldb (byte 16 16) (tsdmmc-read s #x10))))
       (check "sd CMD3: an RCA" (/= rca 0) t)
       (sd-cmd s 7 (ash rca 16) 2)
-      (check "sd CMD13: transfer state" (progn (sd-cmd s 13 (ash rca 16) 2) (ldb (byte 4 9) (tsdmmc-read s #x10))) 4))
+      (check "sd CMD13: transfer state" (progn (sd-cmd s 13 (ash rca 16) 2) (ldb (byte 4 9) (tsdmmc-read s #x10))) 4)
+      (tsdmmc-write s #x04 64 +all+)
+      (tsdmmc-write s #x00 #x80001800 +all+)
+      (sd-cmd s 6 #x00FFFFFF 2 1 #x11)
+      (check "sd CMD6: 1.8 V access modes (SDR50/SDR104) offered" (nth 13 (get-phys #x80001800 64)) #x1F))
     ;; CMD17 by SDMA to 8000_1000h
     (tsdmmc-write s #x04 512 +all+)
     (tsdmmc-write s #x00 #x80001000 +all+)
