@@ -11,11 +11,12 @@
   (:use :cl :core :lib :isa.sm53)
   (:import-from :isa.sm53
     #:*mx-gfx* #:*mx-tsc* #:+mx-texfmt-first+
-    #:mx-derive-targets #:mx-derive-texture #:mx-gfx-formats
+    #:mx-derive-targets #:mx-derive-viewports #:mx-derive-raster
+    #:mx-derive-tests #:mx-derive-blend #:mx-derive-texture #:mx-gfx-formats
     #:mx-is #:mx-sph-iface #:mx-tex-block-rows #:mx-tex-row-bytes #:mx-texfmt-gpu
     #:reg-3d)
   (:export
-    #:mx-dx12-clear #:mx-dx12-draw #:mx-dx12-target-at #:mx-dx12-target-for-cpu
+    #:mx-dx12-clear #:mx-dx12-draw #:mx-dx12-draw-texture #:mx-dx12-target-at #:mx-dx12-target-for-cpu
     #:mx-dx12-wrote #:mx-dx12-before-read #:mx-dx12-flush-targets
     #:*mx-dx12-last-image* #:*mx-dx12-root-sig*
     #:*mx-dx12-unshaded* #:*mx-dx12-drawn* #:*mx-dx12-why* #:*mx-dx12-mask*
@@ -140,156 +141,123 @@
          (when (> depth 12) (return-from mx-dx12-track-walk 0))
          (let ((start (aref b-start b)) (i end-pc))
            (declare (type (unsigned-byte 32) start i))
-           (unless (= end-pc #xFFFFFFFF)
-             (loop
-               (when (and (/= (logand i 3) 0) (<= i end-pc))
-                 (let* ((w (aref code i)) (idx (isa.sm53::sm53-decode w)))
-                   (declare (type (unsigned-byte 64) w) (type (unsigned-byte 32) idx))
-                   (when (mx-dx12-writes-gpr-p idx w reg)
-                     (unless (and (= (ldb (byte 1 19) w) 0) (= (ldb (byte 3 16) w) 7))
-                       (return-from mx-dx12-track-walk 0))
-                     (let ((rd (ldb (byte 8 0) w))
-                           (prev (if (> i start) (- i 1) #xFFFFFFFF)))
-                       (declare (type (unsigned-byte 32) rd prev))
-                       (unless (= rd reg)
-                         (unless (= idx ,(op 'ldc)) (return-from mx-dx12-track-walk 0)))
-                       (return-from mx-dx12-track-walk
-                         (case idx
-                           ((,(op 'mov32i))
-                            (mx-dx12-btag-make 3 0 0 0 0 0 (ldb (byte 32 20) w)))
-                           ((,(op 'mov-c))
-                            (let ((m (ldb (byte 4 39) w)))
-                              (if (or (= m 1) (= m 15))
-                                  (mx-dx12-btag-make 1 0 (ldb (byte 5 34) w) (ldb (byte 14 20) w) 0 0 0)
-                                  0)))
-                           ((,(op 'mov-i))
-                            (let ((m (ldb (byte 4 39) w)))
-                              (if (or (= m 1) (= m 15))
-                                  (mx-dx12-btag-make 3 0 0 0 0 0 (mx-dx12-bimm w))
-                                  0)))
-                           ((,(op 'mov-r))
-                            (let ((m (ldb (byte 4 39) w)))
-                              (if (or (= m 1) (= m 15))
-                                  (mx-dx12-track-walk code i-block b-start b-end i-term i-a exitb
-                                                      b prev (ldb (byte 8 20) w) (+ depth 1) visited)
-                                  0)))
-                           ((,(op 'ldc))
-                            (let* ((sz (ldb (byte 3 48) w))
-                                   (dyn (ldb (byte 1 44) w))
-                                   (bank (ldb (byte 5 36) w))
-                                   (raw (ldb (byte 16 20) w))
-                                   (sext (if (logbitp 15 raw) (logior raw #xFFFF0000) raw))
-                                   (ra (ldb (byte 8 8) w))
-                                   (hi (if (/= rd reg) 4 0))
-                                   (rtag (if (= ra 255)
-                                             (mx-dx12-btag-make 3 0 0 0 0 0 0)
-                                             (mx-dx12-track-walk code i-block b-start b-end i-term i-a exitb
-                                                                 b prev ra (+ depth 1) visited))))
-                              (declare (type (unsigned-byte 32) sz dyn bank raw sext ra hi)
-                                       (type (unsigned-byte 64) rtag))
-                              (if (and (/= rtag 0) (= (mx-dx12-btag-mode rtag) 3) (or (= sz 4) (= sz 5)))
-                                  (let* ((rv (mx-dx12-btag-imm rtag))
-                                         (eb (if (= dyn 1) (logand (+ bank (ash rv -16)) 31) bank))
-                                         (ro (if (= dyn 1) (logand rv #xFFFF) rv))
-                                         (ba (logand (+ ro sext hi) #xFFFFFFFF))
-                                         (wo (ash ba -2)))
-                                    (declare (type (unsigned-byte 32) rv eb ro ba wo))
-                                    (if (and (= (logand ba 3) 0) (< wo 16384))
-                                        (mx-dx12-btag-make 1 0 eb wo 0 0 0)
-                                        0))
-                                  0)))
-                           ((,(op 'lop-r) ,(op 'lop-c) ,(op 'lop-i) ,(op 'lop32i))
-                            (let* ((is32 (= idx ,(op 'lop32i)))
-                                   (lop (if is32 (ldb (byte 2 53) w) (ldb (byte 2 41) w)))
-                                   (inva (if is32 (ldb (byte 1 56) w) (ldb (byte 1 39) w)))
-                                   (invb (if is32 (ldb (byte 1 55) w) (ldb (byte 1 40) w)))
-                                   (ra (ldb (byte 8 8) w))
-                                   (tb (cond (is32 (mx-dx12-btag-make 3 0 0 0 0 0 (ldb (byte 32 20) w)))
-                                             ((= idx ,(op 'lop-c))
-                                              (mx-dx12-btag-make 1 0 (ldb (byte 5 34) w) (ldb (byte 14 20) w) 0 0 0))
-                                             ((= idx ,(op 'lop-i))
-                                              (mx-dx12-btag-make 3 0 0 0 0 0 (mx-dx12-bimm w)))
-                                             (t (mx-dx12-track-walk code i-block b-start b-end i-term i-a exitb
-                                                                    b prev (ldb (byte 8 20) w) (+ depth 1) visited)))))
-                              (declare (type (unsigned-byte 32) lop inva invb ra) (type (unsigned-byte 64) tb))
-                              (cond ((= tb 0) 0)
-                                    ((and (= lop 3) (= invb 0)) tb)
-                                    ((and (= lop 1) (= inva 0) (= invb 0))
-                                     (let ((ta (if (= ra 255)
-                                                   (mx-dx12-btag-make 3 0 0 0 0 0 0)
-                                                   (mx-dx12-track-walk code i-block b-start b-end i-term i-a exitb
-                                                                       b prev ra (+ depth 1) visited))))
-                                       (mx-dx12-combine-tags 0 ta tb)))
-                                    ((and (= inva 0) (= invb 0) (= (mx-dx12-btag-mode tb) 3))
-                                     (let ((ta (mx-dx12-track-walk code i-block b-start b-end i-term i-a exitb
-                                                                   b prev ra (+ depth 1) visited)))
-                                       (if (and (/= ta 0) (= (mx-dx12-btag-mode ta) 3))
-                                           (let* ((a (mx-dx12-btag-imm ta)) (bv (mx-dx12-btag-imm tb))
-                                                  (v (case lop (0 (logand a bv)) (1 (logior a bv)) (2 (logxor a bv)) (t bv))))
-                                             (mx-dx12-btag-make 3 0 0 0 0 0 v))
-                                           0)))
-                                    (t 0))))
-                           ((,(op 'iadd-r) ,(op 'iadd-c) ,(op 'iadd-i) ,(op 'iadd32i))
-                            (let* ((is32 (= idx ,(op 'iadd32i)))
-                                   (avg (if is32 (ldb (byte 2 55) w) (ldb (byte 2 48) w)))
-                                   (xbit (if is32 (ldb (byte 1 53) w) (ldb (byte 1 43) w)))
-                                   (ra (ldb (byte 8 8) w))
-                                   (tb (cond (is32 (mx-dx12-btag-make 3 0 0 0 0 0 (ldb (byte 32 20) w)))
-                                             ((= idx ,(op 'iadd-c))
-                                              (mx-dx12-btag-make 1 0 (ldb (byte 5 34) w) (ldb (byte 14 20) w) 0 0 0))
-                                             ((= idx ,(op 'iadd-i))
-                                              (mx-dx12-btag-make 3 0 0 0 0 0 (mx-dx12-bimm w)))
-                                             (t (mx-dx12-track-walk code i-block b-start b-end i-term i-a exitb
-                                                                    b prev (ldb (byte 8 20) w) (+ depth 1) visited)))))
-                              (declare (type (unsigned-byte 32) avg xbit ra) (type (unsigned-byte 64) tb))
-                              (if (and (= avg 0) (= xbit 0) (/= tb 0))
-                                  (let ((ta (if (= ra 255)
-                                                (mx-dx12-btag-make 3 0 0 0 0 0 0)
-                                                (mx-dx12-track-walk code i-block b-start b-end i-term i-a exitb
-                                                                    b prev ra (+ depth 1) visited))))
-                                    (mx-dx12-combine-tags 1 ta tb))
-                                  0)))
-                           ((,(op 'shl-i))
-                            (let ((ta (mx-dx12-track-walk code i-block b-start b-end i-term i-a exitb
-                                                          b prev (ldb (byte 8 8) w) (+ depth 1) visited))
-                                  (sh (mx-dx12-bimm w))
-                                  (wrap5 (ldb (byte 1 39) w)))
-                              (declare (type (unsigned-byte 64) ta) (type (unsigned-byte 32) sh wrap5))
-                              (if (and (/= ta 0) (= (mx-dx12-btag-mode ta) 3))
-                                  (let* ((n (if (= wrap5 1) (logand sh 31) sh))
-                                         (v (if (< n 32) (logand (ash (mx-dx12-btag-imm ta) n) #xFFFFFFFF) 0)))
-                                    (mx-dx12-btag-make 3 0 0 0 0 0 v))
-                                  0)))
-                           ;; UNVERIFIED on RTX 4090: iscadd-r, iscadd-c, and iscadd32i bindless handle tracking
-                           ;; untested live (iscadd-i bindless PS handle verified in present_mxdx12_gpu).
-                           ((,(op 'iscadd-r) ,(op 'iscadd-c) ,(op 'iscadd-i) ,(op 'iscadd32i))
-                            (let* ((is32 (= idx ,(op 'iscadd32i)))
-                                   (avg (if is32 0 (ldb (byte 2 48) w)))
-                                   (shift (if is32 (ldb (byte 5 53) w) (ldb (byte 5 39) w)))
-                                   (ra (ldb (byte 8 8) w))
-                                   (tb (cond (is32 (mx-dx12-btag-make 3 0 0 0 0 0 (ldb (byte 32 20) w)))
-                                             ((= idx ,(op 'iscadd-c))
-                                              (mx-dx12-btag-make 1 0 (ldb (byte 5 34) w) (ldb (byte 14 20) w) 0 0 0))
-                                             ((= idx ,(op 'iscadd-i))
-                                              (mx-dx12-btag-make 3 0 0 0 0 0 (mx-dx12-bimm w)))
-                                             (t (mx-dx12-track-walk code i-block b-start b-end i-term i-a exitb
-                                                                    b prev (ldb (byte 8 20) w) (+ depth 1) visited)))))
-                              (declare (type (unsigned-byte 32) avg shift ra) (type (unsigned-byte 64) tb))
-                              (if (and (= avg 0) (/= tb 0))
-                                  (let ((ta (if (= ra 255)
-                                                (mx-dx12-btag-make 3 0 0 0 0 0 0)
-                                                (mx-dx12-track-walk code i-block b-start b-end i-term i-a exitb
-                                                                    b prev ra (+ depth 1) visited))))
-                                    (if (and (/= ta 0) (= (mx-dx12-btag-mode ta) 3))
-                                        (let ((sta (mx-dx12-btag-make
-                                                    3 0 0 0 0 0
-                                                    (logand (ash (mx-dx12-btag-imm ta) (logand shift 31)) #xFFFFFFFF))))
-                                          (mx-dx12-combine-tags 1 sta tb))
-                                        0))
-                                  0)))
-                           (otherwise 0)))))))
-               (when (<= i start) (return))
-               (setq i (- i 1))))
+           (macrolet ((walk (r)
+                        `(mx-dx12-track-walk code i-block b-start b-end i-term i-a exitb b prev ,r (+ depth 1) visited))
+                      (decode-b (is32 c-op i-op)
+                        `(cond (,is32 (mx-dx12-btag-make 3 0 0 0 0 0 (ldb (byte 32 20) w)))
+                               ((= idx ,c-op) (mx-dx12-btag-make 1 0 (ldb (byte 5 34) w) (ldb (byte 14 20) w) 0 0 0))
+                               ((= idx ,i-op) (mx-dx12-btag-make 3 0 0 0 0 0 (mx-dx12-bimm w)))
+                               (t (walk (ldb (byte 8 20) w))))))
+             (unless (= end-pc #xFFFFFFFF)
+               (loop
+                 (when (and (/= (logand i 3) 0) (<= i end-pc))
+                   (let* ((w (aref code i)) (idx (isa.sm53::sm53-decode w)))
+                     (declare (type (unsigned-byte 64) w) (type (unsigned-byte 32) idx))
+                     (when (mx-dx12-writes-gpr-p idx w reg)
+                       (unless (and (= (ldb (byte 1 19) w) 0) (= (ldb (byte 3 16) w) 7))
+                         (return-from mx-dx12-track-walk 0))
+                       (let ((rd (ldb (byte 8 0) w))
+                             (prev (if (> i start) (- i 1) #xFFFFFFFF)))
+                         (declare (type (unsigned-byte 32) rd prev))
+                         (unless (= rd reg)
+                           (unless (= idx ,(op 'ldc)) (return-from mx-dx12-track-walk 0)))
+                         (return-from mx-dx12-track-walk
+                           (case idx
+                             ((,(op 'mov32i))
+                              (mx-dx12-btag-make 3 0 0 0 0 0 (ldb (byte 32 20) w)))
+                             ((,(op 'mov-c))
+                              (let ((m (ldb (byte 4 39) w)))
+                                (if (or (= m 1) (= m 15))
+                                    (mx-dx12-btag-make 1 0 (ldb (byte 5 34) w) (ldb (byte 14 20) w) 0 0 0)
+                                    0)))
+                             ((,(op 'mov-i))
+                              (let ((m (ldb (byte 4 39) w)))
+                                (if (or (= m 1) (= m 15))
+                                    (mx-dx12-btag-make 3 0 0 0 0 0 (mx-dx12-bimm w))
+                                    0)))
+                             ((,(op 'mov-r))
+                              (let ((m (ldb (byte 4 39) w)))
+                                (if (or (= m 1) (= m 15)) (walk (ldb (byte 8 20) w)) 0)))
+                             ((,(op 'ldc))
+                              (let* ((sz (ldb (byte 3 48) w))
+                                     (dyn (ldb (byte 1 44) w))
+                                     (bank (ldb (byte 5 36) w))
+                                     (raw (ldb (byte 16 20) w))
+                                     (sext (if (logbitp 15 raw) (logior raw #xFFFF0000) raw))
+                                     (hi (if (/= rd reg) 4 0))
+                                     (rtag (walk (ldb (byte 8 8) w))))
+                                (declare (type (unsigned-byte 32) sz dyn bank raw sext hi)
+                                         (type (unsigned-byte 64) rtag))
+                                (if (and (/= rtag 0) (= (mx-dx12-btag-mode rtag) 3) (or (= sz 4) (= sz 5)))
+                                    (let* ((rv (mx-dx12-btag-imm rtag))
+                                           (eb (if (= dyn 1) (logand (+ bank (ash rv -16)) 31) bank))
+                                           (ro (if (= dyn 1) (logand rv #xFFFF) rv))
+                                           (ba (logand (+ ro sext hi) #xFFFFFFFF))
+                                           (wo (ash ba -2)))
+                                      (declare (type (unsigned-byte 32) rv eb ro ba wo))
+                                      (if (and (= (logand ba 3) 0) (< wo 16384))
+                                          (mx-dx12-btag-make 1 0 eb wo 0 0 0)
+                                          0))
+                                    0)))
+                             ((,(op 'lop-r) ,(op 'lop-c) ,(op 'lop-i) ,(op 'lop32i))
+                              (let* ((is32 (= idx ,(op 'lop32i)))
+                                     (lop (if is32 (ldb (byte 2 53) w) (ldb (byte 2 41) w)))
+                                     (inva (if is32 (ldb (byte 1 56) w) (ldb (byte 1 39) w)))
+                                     (invb (if is32 (ldb (byte 1 55) w) (ldb (byte 1 40) w)))
+                                     (ra (ldb (byte 8 8) w))
+                                     (tb (decode-b is32 ,(op 'lop-c) ,(op 'lop-i))))
+                                (declare (type (unsigned-byte 32) lop inva invb ra) (type (unsigned-byte 64) tb))
+                                (cond ((= tb 0) 0)
+                                      ((and (= lop 3) (= invb 0)) tb)
+                                      ((and (= lop 1) (= inva 0) (= invb 0))
+                                       (mx-dx12-combine-tags 0 (walk ra) tb))
+                                      ((and (= inva 0) (= invb 0) (= (mx-dx12-btag-mode tb) 3))
+                                       (let ((ta (walk ra)))
+                                         (if (and (/= ta 0) (= (mx-dx12-btag-mode ta) 3))
+                                             (let* ((a (mx-dx12-btag-imm ta)) (bv (mx-dx12-btag-imm tb))
+                                                    (v (case lop (0 (logand a bv)) (1 (logior a bv)) (2 (logxor a bv)) (t bv))))
+                                               (mx-dx12-btag-make 3 0 0 0 0 0 v))
+                                             0)))
+                                      (t 0))))
+                             ((,(op 'iadd-r) ,(op 'iadd-c) ,(op 'iadd-i) ,(op 'iadd32i))
+                              (let* ((is32 (= idx ,(op 'iadd32i)))
+                                     (avg (if is32 (ldb (byte 2 55) w) (ldb (byte 2 48) w)))
+                                     (xbit (if is32 (ldb (byte 1 53) w) (ldb (byte 1 43) w)))
+                                     (tb (decode-b is32 ,(op 'iadd-c) ,(op 'iadd-i))))
+                                (declare (type (unsigned-byte 32) avg xbit) (type (unsigned-byte 64) tb))
+                                (if (and (= avg 0) (= xbit 0) (/= tb 0))
+                                    (mx-dx12-combine-tags 1 (walk (ldb (byte 8 8) w)) tb)
+                                    0)))
+                             ((,(op 'shl-i))
+                              (let ((ta (walk (ldb (byte 8 8) w)))
+                                    (sh (mx-dx12-bimm w))
+                                    (wrap5 (ldb (byte 1 39) w)))
+                                (declare (type (unsigned-byte 64) ta) (type (unsigned-byte 32) sh wrap5))
+                                (if (and (/= ta 0) (= (mx-dx12-btag-mode ta) 3))
+                                    (let* ((n (if (= wrap5 1) (logand sh 31) sh))
+                                           (v (if (< n 32) (logand (ash (mx-dx12-btag-imm ta) n) #xFFFFFFFF) 0)))
+                                      (mx-dx12-btag-make 3 0 0 0 0 0 v))
+                                    0)))
+                             ;; UNVERIFIED on RTX 4090: iscadd-r, iscadd-c, and iscadd32i bindless handle tracking
+                             ;; untested live (iscadd-i bindless PS handle verified in present_mxdx12_gpu).
+                             ((,(op 'iscadd-r) ,(op 'iscadd-c) ,(op 'iscadd-i) ,(op 'iscadd32i))
+                              (let* ((is32 (= idx ,(op 'iscadd32i)))
+                                     (avg (if is32 0 (ldb (byte 2 48) w)))
+                                     (shift (if is32 (ldb (byte 5 53) w) (ldb (byte 5 39) w)))
+                                     (tb (decode-b is32 ,(op 'iscadd-c) ,(op 'iscadd-i))))
+                                (declare (type (unsigned-byte 32) avg shift) (type (unsigned-byte 64) tb))
+                                (if (and (= avg 0) (/= tb 0))
+                                    (let ((ta (walk (ldb (byte 8 8) w))))
+                                      (if (and (/= ta 0) (= (mx-dx12-btag-mode ta) 3))
+                                          (let ((sta (mx-dx12-btag-make
+                                                      3 0 0 0 0 0
+                                                      (logand (ash (mx-dx12-btag-imm ta) (logand shift 31)) #xFFFFFFFF))))
+                                            (mx-dx12-combine-tags 1 sta tb))
+                                          0))
+                                    0)))
+                             (otherwise 0)))))))
+                 (when (<= i start) (return))
+                 (setq i (- i 1)))))
            (when (or (= b 0) (>= b 64) (logbitp b visited))
              (return-from mx-dx12-track-walk 0))
            (let ((next-vis (logior visited (ash 1 b)))
@@ -532,60 +500,28 @@
     (when (/= (isa.dx12:dx12a-overflow ar) 0)
       (isa.dx12:dx12a-reset ar)
       (return-from mx-dx12-build-root-signature 0))
-    ;; Vertex CBVs b0..b14 at root slots 0..14 (30 DWORDs)
-    (dotimes (i (+mx-dx12-cb-banks+))
-      (let ((pdesc (isa.dx12:dx12-elt "Dx12RootParamDesc" params i)))
-        (declare (type (unsigned-byte 64) pdesc))
-        (isa.dx12:dx12-set ar "Dx12RootParamDesc" pdesc
-                           :parameter-type 2
-                           :shader-visibility 1
-                           :ranges 0
-                           :num-ranges 0
-                           :shader-register i
-                           :register-space 0
-                           :num-32bit-values 0)))
-    ;; Pixel CBVs b0..b14 at root slots 15..29 (30 DWORDs)
-    (dotimes (i (+mx-dx12-cb-banks+))
-      (let ((pdesc (isa.dx12:dx12-elt "Dx12RootParamDesc" params (+ 15 i))))
-        (declare (type (unsigned-byte 64) pdesc))
-        (isa.dx12:dx12-set ar "Dx12RootParamDesc" pdesc
-                           :parameter-type 2
-                           :shader-visibility 5
-                           :ranges 0
-                           :num-ranges 0
-                           :shader-register i
-                           :register-space 0
-                           :num-32bit-values 0)))
-    ;; SRV descriptor table t0..t19 at root slot 30 (1 DWORD)
-    (isa.dx12:dx12-set ar "Dx12DescriptorRangeDesc" srv-range
-                       :range-type 0
-                       :num-descriptors 20
-                       :base-shader-register 0
-                       :register-space 0
-                       :offset-from-table-start 0)
-    (isa.dx12:dx12-set ar "Dx12RootParamDesc" (isa.dx12:dx12-elt "Dx12RootParamDesc" params 30)
-                       :parameter-type 0
-                       :shader-visibility 0
-                       :ranges srv-range
-                       :num-ranges 1
-                       :shader-register 0
-                       :register-space 0
-                       :num-32bit-values 0)
-    ;; Sampler descriptor table s0..s19 at root slot 31 (1 DWORD)
-    (isa.dx12:dx12-set ar "Dx12DescriptorRangeDesc" smp-range
-                       :range-type 3
-                       :num-descriptors 20
-                       :base-shader-register 0
-                       :register-space 0
-                       :offset-from-table-start 0)
-    (isa.dx12:dx12-set ar "Dx12RootParamDesc" (isa.dx12:dx12-elt "Dx12RootParamDesc" params 31)
-                       :parameter-type 0
-                       :shader-visibility 0
-                       :ranges smp-range
-                       :num-ranges 1
-                       :shader-register 0
-                       :register-space 0
-                       :num-32bit-values 0)
+    ;; Vertex CBVs b0..b14 at slots 0..14 (visibility 1), Pixel CBVs b0..b14 at slots 15..29 (visibility 5)
+    (dotimes (stage 2)
+      (let ((base (* stage 15))
+            (vis (if (= stage 0) 1 5)))
+        (declare (type (unsigned-byte 32) base vis))
+        (dotimes (i (+mx-dx12-cb-banks+))
+          (isa.dx12:dx12-set ar "Dx12RootParamDesc" (isa.dx12:dx12-elt "Dx12RootParamDesc" params (+ base i))
+                             :parameter-type 2 :shader-visibility vis
+                             :ranges 0 :num-ranges 0 :shader-register i
+                             :register-space 0 :num-32bit-values 0))))
+    ;; SRV table t0..t19 at slot 30 (range-type 0), Sampler table s0..s19 at slot 31 (range-type 3)
+    (dotimes (dt 2)
+      (let ((rng (if (= dt 0) srv-range smp-range))
+            (rtype (if (= dt 0) 0 3)))
+        (declare (type (unsigned-byte 64) rng) (type (unsigned-byte 32) rtype))
+        (isa.dx12:dx12-set ar "Dx12DescriptorRangeDesc" rng
+                           :range-type rtype :num-descriptors 20
+                           :base-shader-register 0 :register-space 0 :offset-from-table-start 0)
+        (isa.dx12:dx12-set ar "Dx12RootParamDesc" (isa.dx12:dx12-elt "Dx12RootParamDesc" params (+ 30 dt))
+                           :parameter-type 0 :shader-visibility 0
+                           :ranges rng :num-ranges 1 :shader-register 0
+                           :register-space 0 :num-32bit-values 0)))
     (isa.dx12:dx12-set ar "Dx12RootSignatureDesc" desc
                        :parameters params
                        :num-parameters 32
@@ -767,88 +703,55 @@
 
 ;;; ---- guest GMMU readers and upload staging --------------------------------------------------------------------
 
-(defun mx-gpu-read32 (gva)
-  "32-bit little-endian word at GPU virtual address GVA, 0 when unmapped"
+(defun mx-gpu-read8 (gva)
+  "byte at GPU virtual address GVA, 0 when unmapped"
   (declare (type (unsigned-byte 64) gva))
-  (let ((cpu (gmmu-translate gva)))
-    (declare (type (unsigned-byte 64) cpu))
-    (if (= cpu 0)
-        0
-        (let ((pa (ldb (byte 39 0) cpu)))
-          (declare (type (unsigned-byte 64) pa))
-          (if (and (= (logand pa 3) 0) (<= (logand gva #xFFF) #xFFC))
-              (wmem-read 32 pa)
-              (logior (mx-gpu-read8 gva)
-                      (ash (mx-gpu-read8 (wrap 64 (+ gva 1))) 8)
-                      (ash (mx-gpu-read8 (wrap 64 (+ gva 2))) 16)
-                      (ash (mx-gpu-read8 (wrap 64 (+ gva 3))) 24)))))))
+  (pt-read gmmu 8 gva))
 
 (defun mx-gpu-read16 (gva)
   "16-bit little-endian value at GPU virtual address GVA, 0 when unmapped"
   (declare (type (unsigned-byte 64) gva))
-  (let ((cpu (gmmu-translate gva)))
-    (declare (type (unsigned-byte 64) cpu))
-    (if (= cpu 0)
-        0
-        (let ((pa (ldb (byte 39 0) cpu)))
-          (declare (type (unsigned-byte 64) pa))
-          (if (and (= (logand pa 1) 0) (<= (logand gva #xFFF) #xFFE))
-              (wmem-read 16 pa)
-              (logior (mx-gpu-read8 gva)
-                      (ash (mx-gpu-read8 (wrap 64 (+ gva 1))) 8)))))))
+  (if (and (= (logand gva 1) 0) (<= (logand gva #xFFF) #xFFE))
+      (pt-read gmmu 16 gva)
+      (logior (mx-gpu-read8 gva) (ash (mx-gpu-read8 (wrap 64 (+ gva 1))) 8))))
 
-(defun mx-gpu-read8 (gva)
-  "byte at GPU virtual address GVA, 0 when unmapped"
+(defun mx-gpu-read32 (gva)
+  "32-bit little-endian word at GPU virtual address GVA, 0 when unmapped"
   (declare (type (unsigned-byte 64) gva))
-  (let ((cpu (gmmu-translate gva)))
-    (declare (type (unsigned-byte 64) cpu))
-    (if (= cpu 0) 0 (wmem-read 8 (ldb (byte 39 0) cpu)))))
+  (if (and (= (logand gva 3) 0) (<= (logand gva #xFFF) #xFFC))
+      (pt-read gmmu 32 gva)
+      (logior (mx-gpu-read8 gva)
+              (ash (mx-gpu-read8 (wrap 64 (+ gva 1))) 8)
+              (ash (mx-gpu-read8 (wrap 64 (+ gva 2))) 16)
+              (ash (mx-gpu-read8 (wrap 64 (+ gva 3))) 24))))
 
 (defun mx-gpu-read64 (gva)
   "64-bit little-endian value at GPU virtual address GVA, 0 when unmapped"
   (declare (type (unsigned-byte 64) gva))
-  (logior (mx-gpu-read32 gva)
-          (ash (mx-gpu-read32 (wrap 64 (+ gva 4))) 32)))
+  (logior (mx-gpu-read32 gva) (ash (mx-gpu-read32 (wrap 64 (+ gva 4))) 32)))
 
 (defun mx-gpu-write8 (gva v)
   "write 8-bit V to guest GPU virtual address GVA when mapped"
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
-  (let ((cpu (gmmu-translate gva)))
-    (declare (type (unsigned-byte 64) cpu))
-    (unless (= cpu 0)
-      (wmem-write 8 (ldb (byte 39 0) cpu) (logand v #xFF))))
+  (pt-write gmmu 8 gva (logand v #xFF))
   nil)
 
 (defun mx-gpu-write16 (gva v)
   "write 16-bit little-endian V to guest GPU virtual address GVA when mapped"
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
-  (let ((cpu (gmmu-translate gva)))
-    (declare (type (unsigned-byte 64) cpu))
-    (when (/= cpu 0)
-      (let ((pa (ldb (byte 39 0) cpu)))
-        (declare (type (unsigned-byte 64) pa))
-        (if (and (= (logand pa 1) 0) (<= (logand gva #xFFF) #xFFE))
-            (wmem-write 16 pa (logand v #xFFFF))
-            (progn
-              (mx-gpu-write8 gva (logand v #xFF))
-              (mx-gpu-write8 (wrap 64 (+ gva 1)) (ldb (byte 8 8) v)))))))
+  (if (and (= (logand gva 1) 0) (<= (logand gva #xFFF) #xFFE))
+      (pt-write gmmu 16 gva (logand v #xFFFF))
+      (progn (mx-gpu-write8 gva (logand v #xFF))
+             (mx-gpu-write8 (wrap 64 (+ gva 1)) (ldb (byte 8 8) v))))
   nil)
 
 (defun mx-gpu-write32 (gva v)
   "write 32-bit little-endian V to guest GPU virtual address GVA when mapped"
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
-  (let ((cpu (gmmu-translate gva)))
-    (declare (type (unsigned-byte 64) cpu))
-    (when (/= cpu 0)
-      (let ((pa (ldb (byte 39 0) cpu)))
-        (declare (type (unsigned-byte 64) pa))
-        (if (and (= (logand pa 3) 0) (<= (logand gva #xFFF) #xFFC))
-            (wmem-write 32 pa (logand v #xFFFFFFFF))
-            (progn
-              (mx-gpu-write8 gva (logand v #xFF))
-              (mx-gpu-write8 (wrap 64 (+ gva 1)) (ldb (byte 8 8) v))
-              (mx-gpu-write8 (wrap 64 (+ gva 2)) (ldb (byte 8 16) v))
-              (mx-gpu-write8 (wrap 64 (+ gva 3)) (ldb (byte 8 24) v)))))))
+  (if (and (= (logand gva 3) 0) (<= (logand gva #xFFF) #xFFC))
+      (pt-write gmmu 32 gva (logand v #xFFFFFFFF))
+      (dotimes (k 4)
+        (mx-gpu-write8 (wrap 64 (+ gva k)) (logand (ash v (* -8 k)) #xFF))))
   nil)
 
 (defun mx-dx12-bytes-hash (gva bytes)
@@ -996,19 +899,42 @@
   (declare (type (unsigned-byte 64) b a) (type (unsigned-byte 32) wb wa))
   (mx-dx12-code-hash (mx-dx12-code-hash #xCBF29CE484222325 b wb) a (if (= a 0) 0 wa)))
 
-(defun mx-dx12-attr-types (ch)
-  "packed 2-bit per-attribute integer mask for enabled SINT(2)/UINT(1) vertex attributes of CH"
-  (declare (type (unsigned-byte 32) ch))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun mx-dx12-format-num-kind (words)
+    "0=float/norm/zeta, 1=UINT, 2=SINT from core texfmt WORDS"
+    (when (consp words)
+      (let ((fields (apply #'append (mapcar #'cdr words))))
+        (unless (some (lambda (c) (member (symbol-name (first c)) '("D" "S") :test #'string=)) fields)
+          (cond ((some (lambda (c) (string= (symbol-name (third c)) "UINT")) fields) 1)
+                ((some (lambda (c) (string= (symbol-name (third c)) "SINT")) fields) 2)
+                (t 0)))))))
+
+(defmacro define-mx-dx12-num-kind ()
+  "define MX-DX12-TEXFMT-NUM-KIND: 0=float/norm/zeta, 1=UINT, 2=SINT across all (MX-GFX-FORMATS)"
+  (let ((uints nil) (sints nil))
+    (loop for f in (mx-gfx-formats) for code from +mx-texfmt-first+
+          do (case (mx-dx12-format-num-kind (sixth f))
+               (1 (push code uints))
+               (2 (push code sints))))
+    `(defun mx-dx12-texfmt-num-kind (c)
+       (declare (type (unsigned-byte 32) c))
+       (case c
+         (,(or (nreverse uints) '(-1)) 1)
+         (,(or (nreverse sints) '(-1)) 2)
+         (otherwise 0)))))
+(define-mx-dx12-num-kind)
+
+(defun mx-dx12-attr-types (gfx)
+  "packed 2-bit per-attribute integer mask for enabled SINT(2)/UINT(1) vertex attributes from abstract GFX"
+  (declare (type gfx gfx))
   (let ((mask 0))
     (declare (type (unsigned-byte 32) mask))
     (dotimes (i 16 mask)
-      (let ((a (reg-3d ch set-vertex-attribute-a i)))
-        (declare (type (unsigned-byte 32) a))
-        (when (mx-is :3d set-vertex-attribute-a source active a)
-          (cond ((mx-is :3d set-vertex-attribute-a numerical-type num-uint a)
-                 (setq mask (logior mask (ash 1 (* 2 i)))))
-                ((mx-is :3d set-vertex-attribute-a numerical-type num-sint a)
-                 (setq mask (logior mask (ash 2 (* 2 i)))))))))))
+      (when (/= (gs vertex-attribute i enable) 0)
+        (let ((k (mx-dx12-texfmt-num-kind (gs vertex-attribute i format))))
+          (declare (type (unsigned-byte 8) k))
+          (when (/= k 0)
+            (setq mask (logior mask (ash k (* 2 i))))))))))
 
 (defun mx-dx12-retire-shader (p handle)
   "invalidate cached DX12 PSOs referencing HANDLE and defer shader free across in-flight frames"
@@ -1269,6 +1195,13 @@
             (aref (mxdtc-write-gen tc) slot) (+ (aref (mxdtc-write-gen tc) slot) 1))))
   nil)
 
+(defun mx-dx12-surface-va (gva gx gy bpp wb h bh bd linear-p)
+  "guest VA of pixel (GX, GY) in a linear or block-linear 2D surface"
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) gx gy bpp wb h bh bd linear-p))
+  (if (/= linear-p 0)
+      (wrap 64 (+ gva (* gy wb) (* gx bpp)))
+      (wrap 64 (+ gva (mx-bl-offset (* gx bpp) gy 0 wb h bh bd)))))
+
 (defun mx-dx12-writeback-color-slot (p tc slot)
   "copy dirty color render target SLOT from DX12 back into guest RAM in tiles"
   (declare (type present:present p) (type mx-dx12-target-cache tc) (type (unsigned-byte 32) slot))
@@ -1285,10 +1218,10 @@
          (wb (if (> pitch 0) pitch (* w hpp)))
          (bh (logand tile 15))
          (bd (ash tile -4))
-         (linear (/= layout (gfx-code texture-layout block-linear)))
+         (linear-p (if (/= layout (gfx-code texture-layout block-linear)) 1 0))
          (max-t (max 64 (min (+mx-dx12-tile-px+)
                              (floor (floor (+mx-dx12-writeback-size+) (max 1 (* hpp (+mx-dx12-tile-px+)))) 1)))))
-    (declare (type (unsigned-byte 32) img w h mxfmt pitch xfm hpp wb bh bd max-t)
+    (declare (type (unsigned-byte 32) img w h mxfmt pitch xfm hpp wb bh bd linear-p max-t)
              (type (unsigned-byte 8) layout tile)
              (type (unsigned-byte 64) gva))
     (when (or (= img 0) (= gva 0) (= hpp 0) (= w 0) (= h 0) (= xfm 1))
@@ -1308,13 +1241,9 @@
                 (present:present-wait)
                 (dotimes (y th)
                   (dotimes (x tw)
-                    (let* ((gx (+ tx x))
-                           (gy (+ ty y))
-                           (dst (if linear
-                                    (wrap 64 (+ gva (* gy wb) (* gx hpp)))
-                                    (wrap 64 (+ gva (mx-bl-offset (* gx hpp) gy 0 wb h bh bd)))))
-                           (src (* hpp (+ x (* y tw)))))
-                      (declare (type (unsigned-byte 32) gx gy src) (type (unsigned-byte 64) dst))
+                    (let ((dst (mx-dx12-surface-va gva (+ tx x) (+ ty y) hpp wb h bh bd linear-p))
+                          (src (* hpp (+ x (* y tw)))))
+                      (declare (type (unsigned-byte 32) src) (type (unsigned-byte 64) dst))
                       (if (= xfm 0)
                           (case hpp
                             (1 (mx-gpu-write8 dst (present:host-dx12p-get src 1)))
@@ -1356,11 +1285,11 @@
          (wb (if (> pitch 0) pitch (* w bpp)))
          (bh (logand tile 15))
          (bd (ash tile -4))
-         (linear (/= layout (gfx-code texture-layout block-linear)))
+         (linear-p (if (/= layout (gfx-code texture-layout block-linear)) 1 0))
          (d-hbpp (case zcode (#x13 2) (#x17 0) (otherwise 4)))
          (s-hbpp (case zcode ((#x14 #x16 #x17 #x19) 1) (otherwise 0)))
          (d32f (= dxgifmt (isa.dx12:dx12-value "DXGI_FORMAT_D32_FLOAT_S8X24_UINT"))))
-    (declare (type (unsigned-byte 32) img w h mxfmt dxgifmt pitch zcode bpp wb bh bd d-hbpp s-hbpp)
+    (declare (type (unsigned-byte 32) img w h mxfmt dxgifmt pitch zcode bpp wb bh bd linear-p d-hbpp s-hbpp)
              (type (unsigned-byte 8) layout tile)
              (type (unsigned-byte 64) gva))
     (when (or (= img 0) (= gva 0) (= w 0) (= h 0))
@@ -1381,13 +1310,9 @@
                   (present:present-wait)
                   (dotimes (y th)
                     (dotimes (x tw)
-                      (let* ((gx (+ tx x))
-                             (gy (+ ty y))
-                             (dst (if linear
-                                      (wrap 64 (+ gva (* gy wb) (* gx bpp)))
-                                      (wrap 64 (+ gva (mx-bl-offset (* gx bpp) gy 0 wb h bh bd)))))
-                             (dsrc (* d-hbpp (+ x (* y tw)))))
-                        (declare (type (unsigned-byte 32) gx gy dsrc) (type (unsigned-byte 64) dst))
+                      (let ((dst (mx-dx12-surface-va gva (+ tx x) (+ ty y) bpp wb h bh bd linear-p))
+                            (dsrc (* d-hbpp (+ x (* y tw)))))
+                        (declare (type (unsigned-byte 32) dsrc) (type (unsigned-byte 64) dst))
                         (case zcode
                           (#x13 (mx-gpu-write16 dst (present:host-dx12p-get dsrc 2)))
                           (#x0A (mx-gpu-write32 dst (present:host-dx12p-get dsrc 4)))
@@ -1411,13 +1336,9 @@
                   (present:present-wait)
                   (dotimes (y th)
                     (dotimes (x tw)
-                      (let* ((gx (+ tx x))
-                             (gy (+ ty y))
-                             (dst (if linear
-                                      (wrap 64 (+ gva (* gy wb) (* gx bpp)))
-                                      (wrap 64 (+ gva (mx-bl-offset (* gx bpp) gy 0 wb h bh bd)))))
-                             (s (present:host-dx12p-get (+ x (* y tw)) 1)))
-                        (declare (type (unsigned-byte 32) gx gy s) (type (unsigned-byte 64) dst))
+                      (let ((dst (mx-dx12-surface-va gva (+ tx x) (+ ty y) bpp wb h bh bd linear-p))
+                            (s (present:host-dx12p-get (+ x (* y tw)) 1)))
+                        (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) dst))
                         (case zcode
                           (#x17 (mx-gpu-write8 dst s))
                           (#x19 (mx-gpu-write32 (wrap 64 (+ dst 4)) s))
@@ -1604,12 +1525,23 @@
                 (when (= any-img 0) (setq any-img img))))))))
     (if (/= exact-img 0) exact-img any-img)))
 
+(defun mx-dx12-use-target (addr pw ph fmt depth-p layout pitch tile-mode dirty-p)
+  "obtain/allocate render target for ADDR and mark write usage + optional dirty tracking"
+  (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) pw ph fmt pitch)
+           (type (unsigned-byte 8) layout tile-mode dirty-p))
+  (let ((img (mx-dx12-target addr pw ph fmt depth-p layout pitch tile-mode)))
+    (declare (type (unsigned-byte 32) img))
+    (when (/= img 0)
+      (present:present-target-use img 0)
+      (when (/= dirty-p 0)
+        (mx-dx12-mark-target-dirty img)))
+    img))
+
 (defun mx-dx12-clear (p ch)
-  "execute a Maxwell 3D clear event on the DX12 presenter"
+  "execute a Maxwell 3D clear event on the DX12 presenter over abstract *MX-GFX*"
   (declare (type present:present p) (type (unsigned-byte 32) ch))
   (unless (isa.sm53::mx-render-on-p ch)
     (return-from mx-dx12-clear nil))
-  (mx-derive-targets ch *mx-gfx*)
   (let* ((gfx *mx-gfx*)
          (cmask (logand (gs clear write-mask) #xF))
          ;; UNVERIFIED on RTX 4090: zero stencil-mask skip, cmask=0 color skip, and negative gx/gy clipping.
@@ -1634,32 +1566,18 @@
       (return-from mx-dx12-clear nil))
     (present:present-frame p)
     (when (and (/= (logand aspects 1) 0) (/= cmask 0) (< att (min 8 (gs color-target count))))
-      (let ((ca (gs attachment att address))
-            (cf (gs color-target att format)))
-        (declare (type (unsigned-byte 64) ca) (type (unsigned-byte 32) cf))
-        (setq cimg (mx-dx12-target ca pw ph cf nil
-                                   (gs attachment att layout)
-                                   (gs attachment att pitch)
-                                   (gs attachment att tile-mode)))
-        (unless (= cimg 0)
-          (present:present-target-use cimg 0)
-          (mx-dx12-mark-target-dirty cimg)
-          (setq *mx-dx12-last-image* cimg))))
+      (setq cimg (mx-dx12-use-target (gs attachment att address) pw ph (gs color-target att format)
+                                     nil (gs attachment att layout) (gs attachment att pitch)
+                                     (gs attachment att tile-mode) 1))
+      (unless (= cimg 0)
+        (setq *mx-dx12-last-image* cimg)))
     (when (/= (logand aspects 6) 0)
-      (let ((da (gs depth-attachment address))
-            (df (gs depth-target format)))
-        (declare (type (unsigned-byte 64) da) (type (unsigned-byte 32) df))
-        (setq dimg (mx-dx12-target da pw ph df t
-                                   (gs depth-attachment layout)
-                                   (gs depth-attachment pitch)
-                                   (gs depth-attachment tile-mode)))
-        (unless (= dimg 0)
-          (present:present-target-use dimg 0)
-          (mx-dx12-mark-target-dirty dimg))))
+      (setq dimg (mx-dx12-use-target (gs depth-attachment address) pw ph (gs depth-target format)
+                                     t (gs depth-attachment layout) (gs depth-attachment pitch)
+                                     (gs depth-attachment tile-mode) 1)))
     (let* ((dmask (if (and (/= dimg 0) (/= (gs depth-target stencil-format) 0)) 6 2))
            (c-en (if (and (/= cimg 0) (/= cmask 0)) 1 0))
-           (dx-aspects (logior c-en
-                               (if (/= dimg 0) (logand aspects dmask) 0))))
+           (dx-aspects (logior c-en (if (/= dimg 0) (logand aspects dmask) 0))))
       (declare (type (unsigned-byte 8) dmask c-en dx-aspects))
       (when (/= dx-aspects 0)
         ;; UNVERIFIED: partial Maxwell clear write-mask routing compiled & routed to
@@ -1670,8 +1588,7 @@
                                             (gs clear r) (gs clear g) (gs clear b) (gs clear a)
                                             cmask x0 y0 cw ch-px)
               (when (/= (logand dx-aspects 6) 0)
-                (present:present-clear 0 dimg
-                                       0.0 0.0 0.0 0.0
+                (present:present-clear 0 dimg 0.0 0.0 0.0 0.0
                                        (gs clear depth) (gs clear stencil)
                                        x0 y0 cw ch-px (logand dx-aspects 6))))
             (present:present-clear cimg dimg
@@ -1744,6 +1661,23 @@
     (#x30 (isa.dx12:dx12-value "DXGI_FORMAT_D32_FLOAT_S8X24_UINT"))
     (#x3A (isa.dx12:dx12-value "DXGI_FORMAT_D16_UNORM"))
     (otherwise (isa.dx12:dx12-format-of code :texture))))
+
+(defun mx-dx12-host-tex-dxf (code comps srgb)
+  "resolve base host DXGI format for texture CODE / COMPS with optional SRGB flag"
+  (declare (type (unsigned-byte 32) code comps) (type (unsigned-byte 8) srgb))
+  (let* ((dxf0 (mx-dx12-tex-dxf code comps))
+         (sdxf (if (/= srgb 0) (isa.dx12:dx12-srgb-format dxf0) 0)))
+    (declare (type (unsigned-byte 32) dxf0 sdxf))
+    (if (/= sdxf 0) sdxf dxf0)))
+
+(defun mx-dx12-target-dxf (img)
+  "cached render target DXGI format of DX12 image IMG, or 0"
+  (declare (type (unsigned-byte 32) img))
+  (if (= img 0)
+      0
+      (let ((slot (mx-dx12-target-slot-of img)))
+        (declare (type (unsigned-byte 32) slot))
+        (if (< slot (+mx-dx12-targets+)) (aref (mxdtc-dxgifmt *mx-dx12-tcache*) slot) 0))))
 
 (defmacro mx-dx12-gget (bytes base off)
   (case bytes
@@ -1828,33 +1762,6 @@
           (return-from mx-dx12-target-attached-p t)))))
   nil)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun mx-dx12-format-num-kind (words)
-    "0=float/norm/zeta, 1=UINT, 2=SINT from core texfmt WORDS"
-    (when (consp words)
-      (let ((fields (apply #'append (mapcar #'cdr words))))
-        (unless (some (lambda (c) (member (symbol-name (first c)) '("D" "S") :test #'string=)) fields)
-          (cond ((some (lambda (c) (string= (symbol-name (third c)) "UINT")) fields) 1)
-                ((some (lambda (c) (string= (symbol-name (third c)) "SINT")) fields) 2)
-                (t 0)))))))
-
-(defmacro define-mx-dx12-num-kind (fn kind)
-  "FN: numeric kind of guest format C of KIND (:color or :texture): 0=float/norm, 1=UINT, 2=SINT"
-  (let ((uints nil) (sints nil))
-    (loop for f in (mx-gfx-formats) for code from +mx-texfmt-first+
-          when (eq (second f) kind)
-            do (case (mx-dx12-format-num-kind (sixth f))
-                 (1 (push code uints))
-                 (2 (push code sints))))
-    `(defun ,fn (c)
-       (declare (type (unsigned-byte 32) c))
-       (case c
-         (,(or (nreverse uints) '(-1)) 1)
-         (,(or (nreverse sints) '(-1)) 2)
-         (otherwise 0)))))
-(define-mx-dx12-num-kind mx-dx12-color-kind :color)
-(define-mx-dx12-num-kind mx-dx12-texture-kind :texture)
-
 (defun mx-dx12-rt-types ()
   "packed 2-bit per-target numeric kind (1=uint, 2=sint) for active color render targets 0..7"
   (let* ((gfx *mx-gfx*)
@@ -1866,7 +1773,7 @@
             (fmt (gs color-target c format)))
         (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) fmt))
         (when (and (/= addr 0) (/= fmt 0))
-          (let ((k (mx-dx12-color-kind fmt)))
+          (let ((k (mx-dx12-texfmt-num-kind fmt)))
             (declare (type (unsigned-byte 8) k))
             (when (/= k 0)
               (setq mask (logior mask (ash k (* 2 c)))))))))))
@@ -1963,11 +1870,9 @@
            (layers (cond (is-cube 6) ((not d3) (max 1 raw-d)) (t 1)))
            (comps (logand (mx-texfmt-gpu code) #x7F))
            (ds-repack (or (= comps #x29) (= comps #x2A) (= comps #x2B) (= comps #x30)))
-           (dxf0 (mx-dx12-tex-dxf code comps))
-           (xfm (if ds-repack 1 (isa.dx12:dx12-format-transform code :texture)))
            (srgb-bit (if (/= (gs texture u srgb) 0) 1 0))
-           (srgb-dxf (if (/= srgb-bit 0) (isa.dx12:dx12-srgb-format dxf0) 0))
-           (host-dxf (if (/= srgb-dxf 0) srgb-dxf dxf0))
+           (host-dxf (mx-dx12-host-tex-dxf code comps srgb-bit))
+           (xfm (if ds-repack 1 (isa.dx12:dx12-format-transform code :texture)))
            (w (gs texture u width))
            (h (gs texture u height))
            (levels (mx-dx12-tex-levels w h d is-cube (gs texture u levels)))
@@ -1999,9 +1904,10 @@
            (slots (max 1 (present:host-dx12p-in-flight)))
            (ring-slice (if (= total-ring 0) (* 16 1024 1024) (floor total-ring slots)))
            (st-slice-stage (* (wrap 64 (logand (+ w 255) (lognot 255))) h)))
-      (declare (type (unsigned-byte 32) code kind raw-d d layers dxf0 xfm srgb-bit srgb-dxf host-dxf comps
+      (declare (type (unsigned-byte 32) code kind raw-d d layers xfm host-dxf comps
                      w h levels wb rows tile bh bd pitch gbytes host-bpp copy-bpp
                      host-wb total-ring slots ring-slice)
+               (type (unsigned-byte 8) srgb-bit)
                (type (signed-byte 32) st-off)
                (type (unsigned-byte 64) gva layer-stride size slice-upload slice-stage st-slice-stage))
       (cond ((or (= host-dxf 0) (= w 0) (= h 0) (= wb 0) (= rows 0) (= size 0)
@@ -2190,27 +2096,28 @@
             (setq *mx-dx12-tex-made* (+ *mx-dx12-tex-made* 1))))
         (present::texcache-image i)))))
 
+(defmacro mx-dx12-pack-swizzle (gfx u s-var &body map-expr)
+  `(let ((c0 0) (c1 0) (c2 0) (c3 0))
+     (declare (type (unsigned-byte 32) c0 c1 c2 c3))
+     (dotimes (o 4)
+       (let* ((,s-var (case o
+                        (0 (gs texture ,u swizzle-r))
+                        (1 (gs texture ,u swizzle-g))
+                        (2 (gs texture ,u swizzle-b))
+                        (otherwise (gs texture ,u swizzle-a))))
+              (v (progn ,@map-expr)))
+         (declare (type (unsigned-byte 32) ,s-var v))
+         (case o (0 (setq c0 v)) (1 (setq c1 v)) (2 (setq c2 v)) (otherwise (setq c3 v)))))
+     (isa.dx12:dx12-shader-component-mapping c0 c1 c2 c3)))
+
 (defun mx-dx12-swizzle (code u)
   "packed D3D12 Shader4ComponentMapping for unit U over guest texture format CODE"
   (declare (type (unsigned-byte 32) code u))
-  (let ((gfx *mx-gfx*) (c0 0) (c1 0) (c2 0) (c3 0))
-    (declare (type (unsigned-byte 32) c0 c1 c2 c3))
-    (dotimes (o 4)
-      (let* ((s (case o
-                  (0 (gs texture u swizzle-r))
-                  (1 (gs texture u swizzle-g))
-                  (2 (gs texture u swizzle-b))
-                  (otherwise (gs texture u swizzle-a))))
-             (v (if (< s (gfx-code component-swizzle r))
-                    s
-                    (isa.dx12:dx12-texture-channel code (- s (gfx-code component-swizzle r))))))
-        (declare (type (unsigned-byte 32) s v))
-        (case o
-          (0 (setq c0 v))
-          (1 (setq c1 v))
-          (2 (setq c2 v))
-          (otherwise (setq c3 v)))))
-    (isa.dx12:dx12-shader-component-mapping c0 c1 c2 c3)))
+  (let ((gfx *mx-gfx*))
+    (mx-dx12-pack-swizzle gfx u s
+      (if (< s (gfx-code component-swizzle r))
+          s
+          (isa.dx12:dx12-texture-channel code (- s (gfx-code component-swizzle r)))))))
 
 (defun mx-dx12-stencil-component (comps)
   "canonical component-swizzle of the stencil channel in TIC COMPONENTS code COMPS, or 0 for none"
@@ -2239,21 +2146,14 @@
 (defun mx-dx12-depth-swizzle (gfx u sc stencil-p)
   "packed D3D12 Shader4ComponentMapping for depth (.r) or stencil (.g in DXGI) SRV of unit U"
   (declare (type gfx gfx) (type (unsigned-byte 32) u sc))
-  (let ((c0 0) (c1 0) (c2 0) (c3 0))
-    (declare (type (unsigned-byte 32) c0 c1 c2 c3))
-    (dotimes (o 4)
-      (let* ((s (case o (0 (gs texture u swizzle-r)) (1 (gs texture u swizzle-g))
-                  (2 (gs texture u swizzle-b)) (otherwise (gs texture u swizzle-a))))
-             (v (cond (stencil-p
-                       (cond ((= s sc) (gfx-code component-swizzle g))
-                             ((= s (gfx-code component-swizzle one)) (gfx-code component-swizzle one))
-                             (t (gfx-code component-swizzle zero))))
-                      ((= s (gfx-code component-swizzle zero)) (gfx-code component-swizzle zero))
-                      ((= s (gfx-code component-swizzle one)) (gfx-code component-swizzle one))
-                      (t (gfx-code component-swizzle r)))))
-        (declare (type (unsigned-byte 32) s v))
-        (case o (0 (setq c0 v)) (1 (setq c1 v)) (2 (setq c2 v)) (otherwise (setq c3 v)))))
-    (isa.dx12:dx12-shader-component-mapping c0 c1 c2 c3)))
+  (mx-dx12-pack-swizzle gfx u s
+    (cond (stencil-p
+           (cond ((= s sc) (gfx-code component-swizzle g))
+                 ((= s (gfx-code component-swizzle one)) (gfx-code component-swizzle one))
+                 (t (gfx-code component-swizzle zero))))
+          ((= s (gfx-code component-swizzle zero)) (gfx-code component-swizzle zero))
+          ((= s (gfx-code component-swizzle one)) (gfx-code component-swizzle one))
+          (t (gfx-code component-swizzle r)))))
 
 (defun mx-dx12-srv (image format view-type mapping levels)
   "cached or newly created DX12 SRV id for IMAGE"
@@ -2384,16 +2284,14 @@
             (let* ((code (gs texture u format))
                    (comps (logand (mx-texfmt-gpu code) #x7F))
                    (dxf0 (mx-dx12-tex-dxf code comps))
-                   (rt-img (mx-dx12-target-at (gs texture u address)))
-                   (tslot (if (= rt-img 0) (+mx-dx12-targets+) (mx-dx12-target-slot-of rt-img)))
-                   (tdxf (if (< tslot (+mx-dx12-targets+)) (aref (mxdtc-dxgifmt *mx-dx12-tcache*) tslot) 0))
+                   (tdxf (mx-dx12-target-dxf (mx-dx12-target-at (gs texture u address))))
                    (dxf (if (and (or (= comps #x0D) (= comps #x0E))
                                  (= tdxf (isa.dx12:dx12-value "DXGI_FORMAT_D24_UNORM_S8_UINT")))
                             tdxf dxf0))
                    (reads-stencil (and (/= (mx-dx12-stencil-srv-format dxf) 0)
                                        (mx-dx12-reads-stencil-p gfx u comps)))
-                   (nk (if reads-stencil 1 (mx-dx12-texture-kind code))))
-              (declare (type (unsigned-byte 32) code comps dxf0 rt-img tslot tdxf dxf)
+                   (nk (if reads-stencil 1 (mx-dx12-texfmt-num-kind code))))
+              (declare (type (unsigned-byte 32) code comps dxf0 tdxf dxf)
                        (type (unsigned-byte 8) nk))
               (when (/= nk 0)
                 (setq key (logior key (ash nk (* 2 u))))))))))))
@@ -2415,11 +2313,8 @@
       (return-from mx-dx12-unit 7))
     (let* ((code (gs texture u format))
            (comps (logand (mx-texfmt-gpu code) #x7F))
-           (dxf0 (mx-dx12-tex-dxf code comps))
-           (srgb-dxf (if (/= (gs texture u srgb) 0) (isa.dx12:dx12-srgb-format dxf0) 0))
-           (host-dxf (if (/= srgb-dxf 0) srgb-dxf dxf0))
-           (tslot (mx-dx12-target-slot-of image))
-           (tdxf (if (< tslot (+mx-dx12-targets+)) (aref (mxdtc-dxgifmt *mx-dx12-tcache*) tslot) 0))
+           (host-dxf (mx-dx12-host-tex-dxf code comps (if (/= (gs texture u srgb) 0) 1 0)))
+           (tdxf (mx-dx12-target-dxf image))
            (base-dxf (if (and (/= tdxf 0) (isa.dx12:dx12-depth-format-p tdxf)) tdxf host-dxf))
            (depth (isa.dx12:dx12-depth-format-p base-dxf))
            (st-dxf (mx-dx12-stencil-srv-format base-dxf))
@@ -2433,12 +2328,12 @@
            (is-cube (or (= kind (gfx-code texture-kind cube))
                         (= kind (gfx-code texture-kind cube-shadow))))
            (view-type (cond (d3 1) (is-cube 2) (is-array 4) (t 0)))
-           (tex-kind (mx-dx12-texture-kind code))
+           (tex-kind (mx-dx12-texfmt-num-kind code))
            (int-p (if (or reads-stencil (/= tex-kind 0)) 1 0))
            (levels (mx-dx12-tex-levels (gs texture u width) (gs texture u height)
                                        (gs texture u depth) is-cube (gs texture u levels))))
       (declare (type (unsigned-byte 8) tex-kind int-p)
-               (type (unsigned-byte 32) code comps dxf0 srgb-dxf host-dxf tslot tdxf base-dxf
+               (type (unsigned-byte 32) code comps host-dxf tdxf base-dxf
                      st-dxf srv-dxf mapping kind view-type levels))
       (cond ((or (and shadow (or (not depth) (/= int-p 0)))
                  (and is-array (or d3 is-cube))
@@ -2664,19 +2559,17 @@
                   (declare (type (unsigned-byte 32) dxf xfm))
                   (when (or (= dxf 0) (/= xfm 0))
                     (return-from mx-dx12-prepare-targets 2))
-                  (let ((img (mx-dx12-target addr w h mxfmt nil
-                                             (gfx-ref gfx attachment c layout)
-                                             (gfx-ref gfx attachment c pitch)
-                                             (gfx-ref gfx attachment c tile-mode))))
+                  (let ((img (mx-dx12-use-target addr w h mxfmt nil
+                                                 (gfx-ref gfx attachment c layout)
+                                                 (gfx-ref gfx attachment c pitch)
+                                                 (gfx-ref gfx attachment c tile-mode) 1)))
                     (declare (type (unsigned-byte 32) img))
                     (when (= img 0)
                       (return-from mx-dx12-prepare-targets 6))
-                    (present:present-target-use img 0)
-                    (mx-dx12-mark-target-dirty img)
                     (when (= c 0) (setq *mx-dx12-last-image* img))
                     (setf (gfx-ref pg color-target c format) dxf
                           (gfx-ref pg attachment c view) (present:present-target-view img))
-                    (unless (= (mx-dx12-color-kind mxfmt) 0)
+                    (unless (= (mx-dx12-texfmt-num-kind mxfmt) 0)
                       (setf (gfx-ref pg blend c enable) 0))))))
           (setf (gfx-ref pg color-target c format) 0
                 (gfx-ref pg attachment c view) 0)))
@@ -2692,16 +2585,16 @@
             (declare (type (unsigned-byte 32) dxf xfm))
             (when (or (= dxf 0) (/= xfm 0))
               (return-from mx-dx12-prepare-targets 2))
-            (let ((dimg (mx-dx12-target da w h dfmt t
-                                        (gfx-ref gfx depth-attachment layout)
-                                        (gfx-ref gfx depth-attachment pitch)
-                                        (gfx-ref gfx depth-attachment tile-mode))))
+            (let ((dimg (mx-dx12-use-target da w h dfmt t
+                                            (gfx-ref gfx depth-attachment layout)
+                                            (gfx-ref gfx depth-attachment pitch)
+                                            (gfx-ref gfx depth-attachment tile-mode)
+                                            (if (or (/= (gfx-ref gfx depth write) 0)
+                                                    (/= (gfx-ref gfx stencil test) 0))
+                                                1 0))))
               (declare (type (unsigned-byte 32) dimg))
               (when (= dimg 0)
                 (return-from mx-dx12-prepare-targets 3))
-              (present:present-target-use dimg 0)
-              (when (or (/= (gfx-ref gfx depth write) 0) (/= (gfx-ref gfx stencil test) 0))
-                (mx-dx12-mark-target-dirty dimg))
               (setf (gfx-ref pg depth-target format) dxf
                     (gfx-ref pg depth-target stencil-format) (if (/= (gfx-ref gfx depth-target stencil-format) 0) dxf 0)
                     (gfx-ref pg depth-attachment view) (present:present-target-view dimg))))
@@ -2709,6 +2602,43 @@
                 (gfx-ref pg depth-target stencil-format) 0
                 (gfx-ref pg depth-attachment view) 0))))
   1)
+
+(defun mx-dx12-normalize-viewports (pg)
+  "flip negative DX12 viewport dimensions and clamp depth range onto [0, 1]"
+  (declare (type gfx pg))
+  (dotimes (i (max 1 (min (gfx-ref pg viewport count) 16)))
+    (let ((vw (gfx-ref pg viewport i width))
+          (vh (gfx-ref pg viewport i height))
+          (zmin (gfx-ref pg viewport i min-depth))
+          (zmax (gfx-ref pg viewport i max-depth)))
+      (when (< vw 0.0)
+        (setf (gfx-ref pg viewport i x) (+ (gfx-ref pg viewport i x) vw)
+              (gfx-ref pg viewport i width) (- vw)))
+      (when (< vh 0.0)
+        (setf (gfx-ref pg viewport i y) (+ (gfx-ref pg viewport i y) vh)
+              (gfx-ref pg viewport i height) (- vh)))
+      (setf (gfx-ref pg viewport i min-depth) (min (max zmin 0.0) 1.0)
+            (gfx-ref pg viewport i max-depth) (min (max zmax 0.0) 1.0))))
+  nil)
+
+(defun mx-dx12-clamp-scissor (dst src idx pw ph)
+  "clamp scissor IDX from SRC into DST within pass bounds PW x PH"
+  ;; UNVERIFIED on RTX 4090: negative scissor rx/ry clamping (positive 128x128 -> 64x64 clamp verified).
+  (declare (type gfx dst src) (type (unsigned-byte 32) idx pw ph))
+  (let* ((rx (gfx-ref src scissor idx x))
+         (ry (gfx-ref src scissor idx y))
+         (rw (gfx-ref src scissor idx width))
+         (rh (gfx-ref src scissor idx height))
+         (scx (min (max rx 0) (the (signed-byte 32) pw)))
+         (scy (min (max ry 0) (the (signed-byte 32) ph)))
+         (aw (if (< rx 0) (+ (the (signed-byte 32) rw) rx) (the (signed-byte 32) rw)))
+         (ah (if (< ry 0) (+ (the (signed-byte 32) rh) ry) (the (signed-byte 32) rh))))
+    (declare (type (signed-byte 32) rx ry scx scy aw ah) (type (unsigned-byte 32) rw rh))
+    (setf (gfx-ref dst scissor idx x) scx
+          (gfx-ref dst scissor idx y) scy
+          (gfx-ref dst scissor idx width) (max 0 (min aw (- (the (signed-byte 32) pw) scx)))
+          (gfx-ref dst scissor idx height) (max 0 (min ah (- (the (signed-byte 32) ph) scy)))))
+  nil)
 
 (defun mx-dx12-draw (p ch)
   "execute a Maxwell 3D draw event through the DX12 presenter"
@@ -2718,7 +2648,8 @@
   (present:present-frame p)
   (setq *mx-dx12-sync-gen* (+ *mx-dx12-sync-gen* 1))
   (mx-dx12-drain-retired-shaders p)
-  (let* ((attr-types (mx-dx12-attr-types ch))
+  (let* ((gfx *mx-gfx*)
+         (attr-types (mx-dx12-attr-types gfx))
          (rt-types (mx-dx12-rt-types))
          (vs (mx-dx12-program (gfx-code shade-stage vertex) attr-types 0))
          (ps (mx-dx12-program (gfx-code shade-stage fragment) rt-types 0)))
@@ -2736,8 +2667,7 @@
         (setq ps (mx-dx12-program (gfx-code shade-stage fragment) rt-types ps-tex))
         (when (= ps 0)
           (return-from mx-dx12-draw nil))))
-    (let ((gfx *mx-gfx*)
-          (pg *mx-dx12-gfx*))
+    (let ((pg *mx-dx12-gfx*))
       (present::present-copy-gfx pg gfx)
       (setf (gfx-ref pg program 0 identity) vs
             (gfx-ref pg program 1 identity) ps)
@@ -2751,38 +2681,12 @@
         (unless (= u-rc 0)
           (mx-dx12-unshaded u-rc)
           (return-from mx-dx12-draw nil)))
-      (dotimes (i (max 1 (min (gfx-ref pg viewport count) 16)))
-        (let ((vw (gfx-ref pg viewport i width))
-              (vh (gfx-ref pg viewport i height))
-              (zmin (gfx-ref pg viewport i min-depth))
-              (zmax (gfx-ref pg viewport i max-depth)))
-          (when (< vw 0.0)
-            (setf (gfx-ref pg viewport i x) (+ (gfx-ref pg viewport i x) vw)
-                  (gfx-ref pg viewport i width) (- vw)))
-          (when (< vh 0.0)
-            (setf (gfx-ref pg viewport i y) (+ (gfx-ref pg viewport i y) vh)
-                  (gfx-ref pg viewport i height) (- vh)))
-          (setf (gfx-ref pg viewport i min-depth) (min (max zmin 0.0) 1.0)
-                (gfx-ref pg viewport i max-depth) (min (max zmax 0.0) 1.0))))
+      (mx-dx12-normalize-viewports pg)
       (let ((pw (max 1 (gfx-ref gfx pass width)))
             (ph (max 1 (gfx-ref gfx pass height))))
         (declare (type (unsigned-byte 32) pw ph))
         (dotimes (i (max 1 (min (gfx-ref pg scissor count) 16)))
-          ;; UNVERIFIED on RTX 4090: negative scissor rx/ry clamping (positive 128x128 -> 64x64 clamp verified).
-          (let* ((rx (gfx-ref pg scissor i x))
-                 (ry (gfx-ref pg scissor i y))
-                 (rw (gfx-ref pg scissor i width))
-                 (rh (gfx-ref pg scissor i height))
-                 (scx (min (max rx 0) (the (signed-byte 32) pw)))
-                 (scy (min (max ry 0) (the (signed-byte 32) ph)))
-                 (aw (if (< rx 0) (+ (the (signed-byte 32) rw) rx) (the (signed-byte 32) rw)))
-                 (ah (if (< ry 0) (+ (the (signed-byte 32) rh) ry) (the (signed-byte 32) rh))))
-            (declare (type (signed-byte 32) rx ry scx scy aw ah)
-                     (type (unsigned-byte 32) rw rh))
-            (setf (gfx-ref pg scissor i x) scx
-                  (gfx-ref pg scissor i y) scy
-                  (gfx-ref pg scissor i width) (max 0 (min aw (- (the (signed-byte 32) pw) scx)))
-                  (gfx-ref pg scissor i height) (max 0 (min ah (- (the (signed-byte 32) ph) scy)))))))
+          (mx-dx12-clamp-scissor pg pg i pw ph)))
       (when (= (mx-dx12-prepare-inputs gfx pg) 0)
         (mx-dx12-unshaded 4)
         (return-from mx-dx12-draw nil))
@@ -2803,17 +2707,163 @@
       (let* ((indexed (if (= (gfx-ref pg draw kind) (gfx-code draw-kind indexed)) 1 0))
              (cnt (gfx-ref pg draw count))
              (first (gfx-ref pg draw first))
-             (ok (present:present-draw pg
-                                       cnt
-                                       (max 1 (gfx-ref pg draw instances))
-                                       first
-                                       (gfx-ref pg draw first-instance)
-                                       indexed
-                                       cnt
-                                       first
-                                       (gfx-ref pg draw vertex-offset))))
+             (ok (present:present-draw pg cnt (max 1 (gfx-ref pg draw instances))
+                                       first (gfx-ref pg draw first-instance)
+                                       indexed cnt first (gfx-ref pg draw vertex-offset))))
         (declare (type (unsigned-byte 32) indexed cnt first ok))
         (if (= ok 0)
             (mx-dx12-unshaded 7)
             (setq *mx-dx12-drawn* (+ *mx-dx12-drawn* 1))))))
+  nil)
+
+(defun mx-dx12-draw-texture (p ch handle x0 y0 w h du dv sx0 sy0)
+  "execute a 3D engine DRAW_TEXTURE on color target 0 via a DX12 textured quad over abstract *MX-GFX*"
+  (declare (type present:present p) (type (unsigned-byte 32) ch handle)
+           (type double-float x0 y0 w h du dv sx0 sy0))
+  (when (or (= w 0.0d0) (= h 0.0d0))
+    (return-from mx-dx12-draw-texture nil))
+  (present:present-frame p)
+  (let ((gfx *mx-gfx*)
+        (cg present::*present-clear-gfx*)
+        (c *mx-dx12-units*))
+    (mx-derive-targets ch gfx)
+    (mx-derive-viewports ch gfx)
+    (mx-derive-raster ch gfx)
+    (mx-derive-tests ch gfx)
+    (mx-derive-blend ch gfx)
+    (let ((lower-left (/= (gfx-ref gfx coordinates origin-bottom) 0)))
+      (when lower-left
+        (setq y0 (- y0 h)
+              sy0 (+ sy0 (* dv h))
+              dv (- dv)))
+      (let ((image (mx-dx12-texture-at p ch 0 handle)))
+        (declare (type (unsigned-byte 32) image))
+        (when (or (= image 0)
+                  (/= (gfx-ref gfx texture 0 kind) (gfx-code texture-kind d2))
+                  (/= (mx-dx12-texfmt-num-kind (gfx-ref gfx texture 0 format)) 0))
+          (return-from mx-dx12-draw-texture nil))
+        (let* ((code (gfx-ref gfx texture 0 format))
+               (host-dxf (mx-dx12-host-tex-dxf code (logand (mx-texfmt-gpu code) #x7F)
+                                               (if (/= (gfx-ref gfx texture 0 srgb) 0) 1 0)))
+               (tdxf (mx-dx12-target-dxf image))
+               (srv-dxf (if (and (/= tdxf 0) (isa.dx12:dx12-depth-format-p tdxf)) tdxf host-dxf))
+               (tex-w (max 1 (gfx-ref gfx texture 0 width)))
+               (tex-h (max 1 (gfx-ref gfx texture 0 height)))
+               (levels (mx-dx12-tex-levels tex-w tex-h (gfx-ref gfx texture 0 depth)
+                                           nil (gfx-ref gfx texture 0 levels)))
+               (srv (mx-dx12-srv image srv-dxf 0 (mx-dx12-swizzle code 0) levels))
+               (smp (mx-dx12-sampler p 0 0 0))
+               (pw (max 1 (gfx-ref gfx pass width)))
+               (ph (max 1 (gfx-ref gfx pass height)))
+               (ca (gfx-ref gfx attachment 0 address))
+               (cf (gfx-ref gfx color-target 0 format))
+               (cdxf (if (/= cf 0) (isa.dx12:dx12-format-of cf :color) 0))
+               (cxfm (if (/= cf 0) (isa.dx12:dx12-format-transform cf :color) 1)))
+          (declare (type (unsigned-byte 32) code host-dxf tdxf srv-dxf tex-w tex-h levels srv smp pw ph cf cdxf cxfm)
+                   (type (unsigned-byte 64) ca))
+          (when (or (= srv 0) (= smp 0) (= (gfx-ref gfx color-target count) 0)
+                    (= ca 0) (= cdxf 0) (/= cxfm 0))
+            (return-from mx-dx12-draw-texture nil))
+          (let ((dst-img (mx-dx12-use-target ca pw ph cf nil
+                                             (gfx-ref gfx attachment 0 layout)
+                                             (gfx-ref gfx attachment 0 pitch)
+                                             (gfx-ref gfx attachment 0 tile-mode) 1)))
+            (declare (type (unsigned-byte 32) dst-img))
+            (when (or (= dst-img 0) (= dst-img image))
+              (return-from mx-dx12-draw-texture nil))
+            (let* ((alpha-en (gfx-ref gfx alpha-test enable))
+                   (alpha-cmp (logand (gfx-ref gfx alpha-test compare) 7))
+                   (alpha-ref (if (= alpha-en 1) (gfx-ref gfx alpha-test reference) 0.0))
+                   (vs (present:present-dx12-ensure-tex-vs p))
+                   (ps (present:present-dx12-texture-ps p alpha-en alpha-cmp)))
+              (declare (type (unsigned-byte 8) alpha-en alpha-cmp)
+                       (type single-float alpha-ref)
+                       (type (unsigned-byte 64) vs ps))
+              (when (or (= vs 0) (= ps 0))
+                (return-from mx-dx12-draw-texture nil))
+              (present:present-target-use image 1)
+              (setq *mx-dx12-last-image* dst-img)
+              (let* ((fpw (float pw 1d0))
+                     (fph (float ph 1d0))
+                     (su (/ 1.0d0 (float tex-w 1d0)))
+                     (sv (/ 1.0d0 (float tex-h 1d0)))
+                     (nx0 (float (- (/ (* 2.0d0 x0) fpw) 1.0d0) 1.0))
+                     (nx1 (float (- (/ (* 2.0d0 (+ x0 w)) fpw) 1.0d0) 1.0))
+                     (ny0 (float (if lower-left (- (/ (* 2.0d0 y0) fph) 1.0d0) (- 1.0d0 (/ (* 2.0d0 y0) fph))) 1.0))
+                     (ny1 (float (if lower-left (- (/ (* 2.0d0 (+ y0 h)) fph) 1.0d0) (- 1.0d0 (/ (* 2.0d0 (+ y0 h)) fph))) 1.0))
+                     (cb-off (present:present-upload 256 256)))
+                (declare (type double-float fpw fph su sv)
+                         (type single-float nx0 nx1 ny0 ny1)
+                         (type (unsigned-byte 32) cb-off))
+                (present:present-put32 cb-off (f32-bits nx0))
+                (present:present-put32 (wrap 32 (+ cb-off 4)) (f32-bits ny0))
+                (present:present-put32 (wrap 32 (+ cb-off 8)) (f32-bits nx1))
+                (present:present-put32 (wrap 32 (+ cb-off 12)) (f32-bits ny1))
+                (present:present-put32 (wrap 32 (+ cb-off 16)) (f32-bits (float (* sx0 su) 1.0)))
+                (present:present-put32 (wrap 32 (+ cb-off 20)) (f32-bits (float (* sy0 sv) 1.0)))
+                (present:present-put32 (wrap 32 (+ cb-off 24)) (f32-bits (float (* (+ sx0 (* du w)) su) 1.0)))
+                (present:present-put32 (wrap 32 (+ cb-off 28)) (f32-bits (float (* (+ sy0 (* dv h)) sv) 1.0)))
+                (present:present-put32 (wrap 32 (+ cb-off 32)) (f32-bits alpha-ref))
+                (present:present-put32 (wrap 32 (+ cb-off 36)) 0)
+                (present:present-put32 (wrap 32 (+ cb-off 40)) 0)
+                (present:present-put32 (wrap 32 (+ cb-off 44)) 0)
+                (present:present-copy-gfx cg gfx)
+                (dotimes (i 8)
+                  (setf (gfx-ref cg color-target i format) 0
+                        (gfx-ref cg attachment i view) 0)
+                  (when (> i 0)
+                    (setf (gfx-ref cg blend i enable) 0
+                          (gfx-ref cg blend i write-enable) 1
+                          (gfx-ref cg blend i write-mask) 0)))
+                (dotimes (i 16)
+                  (setf (gfx-ref cg vertex-attribute i enable) 0))
+                (setf (gfx-ref cg color-target count) 1
+                      (gfx-ref cg color-target 0 format) cdxf
+                      (gfx-ref cg attachment 0 view) (present:present-target-view dst-img)
+                      (gfx-ref cg blend count) 1
+                      (gfx-ref cg depth-target format) 0
+                      (gfx-ref cg depth-target stencil-format) 0
+                      (gfx-ref cg depth-attachment view) 0
+                      (gfx-ref cg program 0 identity) vs
+                      (gfx-ref cg program 1 identity) ps
+                      (gfx-ref cg primitive topology) (gfx-code topology triangle-strip)
+                      (gfx-ref cg raster polygon-mode-front) (gfx-code polygon-mode fill)
+                      (gfx-ref cg raster cull-mode) (gfx-code cull-mode none)
+                      (gfx-ref cg raster front-face) (gfx-code front-face counter-clockwise)
+                      (gfx-ref cg raster depth-clip) 1
+                      (gfx-ref cg depth-bias enable) 0
+                      (gfx-ref cg depth test) 0
+                      (gfx-ref cg depth write) 0
+                      (gfx-ref cg stencil test) 0
+                      (gfx-ref cg multisample samples) 1
+                      (gfx-ref cg multisample alpha-to-coverage) 0
+                      (gfx-ref cg multisample sample-mask) #xFFFFFFFF
+                      (gfx-ref cg vertex-binding count) 0
+                      (gfx-ref cg viewport count) 1
+                      (gfx-ref cg viewport 0 x) 0.0
+                      (gfx-ref cg viewport 0 y) 0.0
+                      (gfx-ref cg viewport 0 width) (float pw 1.0)
+                      (gfx-ref cg viewport 0 height) (float ph 1.0)
+                      (gfx-ref cg viewport 0 min-depth) 0.0
+                      (gfx-ref cg viewport 0 max-depth) 1.0
+                      (gfx-ref cg scissor count) 1)
+                (unless (= (mx-dx12-texfmt-num-kind cf) 0)
+                  (setf (gfx-ref cg blend 0 enable) 0))
+                ;; UNVERIFIED on RTX 4090: negative scissor rx/ry clamping in draw-texture path.
+                (mx-dx12-clamp-scissor cg gfx 0 pw ph)
+                (present:present-pass cg)
+                (let ((pso (present:present-pipeline cg)))
+                  (declare (type (unsigned-byte 64) pso))
+                  (when (/= pso 0)
+                    (setf (aref (mxdu-unit-srvs c) 0) srv
+                          (aref (mxdu-unit-smps c) 0) smp)
+                    (present:host-dx12p-bind-textures 1 (mxdu-unit-srvs c) (mxdu-unit-smps c))
+                    (present:present-bind-cbv 0 cb-off)
+                    (isa.dx12:dx12-emit-blend-factor (present:pr-arena p) (present:pr-cmd p)
+                                                     (gfx-ref gfx blend-constant r)
+                                                     (gfx-ref gfx blend-constant g)
+                                                     (gfx-ref gfx blend-constant b)
+                                                     (gfx-ref gfx blend-constant a))
+                    (isa.dx12:dx12-emit-draw (present:pr-cmd p) (gfx-code topology triangle-strip) 0 4 1 0)
+                    (setq *mx-dx12-drawn* (+ *mx-dx12-drawn* 1)))))))))))
   nil)
