@@ -222,3 +222,199 @@
           (error "TEX.B 1D array lod=0 failed: exc=~S slog=~S" exc slog))))))
 
 (check-tex-1d-array)
+
+;;; Check compute SULD/SUST end-to-end against GMMU TIC descriptors (1D buffer, pitch 2D, block-linear 2D/2D_ARRAY/3D, mip shrinkage, formats, partial mask, OOB).
+(defun write-tic-entry (pool idx w0 addr ver w3 ttype w h d &optional (min-mip 0))
+  (let* ((base (+ pool (* idx 32)))
+         (w1 (logand addr #xFFFFFFFF))
+         (w2 (logior (ash ver 21) (ash addr -32)))
+         (w4 (logior (ash ttype 23) (logand (- w 1) #xFFFF)))
+         (w5 (logior (ash (max 0 (- d 1)) 16) (logand (- h 1) #xFFFF))))
+    (mx-write32 base w0)
+    (mx-write32 (+ base 4) w1)
+    (mx-write32 (+ base 8) w2)
+    (mx-write32 (+ base 12) w3)
+    (mx-write32 (+ base 16) w4)
+    (mx-write32 (+ base 20) w5)
+    (mx-write32 (+ base 24) 0)
+    (mx-write32 (+ base 28) min-mip)))
+
+(defun run-surf-insn (insn setup-fn)
+  (let* ((w (make-sm53-warp))
+         (l0 (aref (sm53-warp-lanes w) 0))
+         (prog (sm53-program (list insn (list 'exit)) :code (+ +org+ #x2000))))
+    (dotimes (i (length prog))
+      (with-isa (sm53) (set-mem 64 (+ +org+ #x2000 (* 8 i)) (aref prog i))))
+    (funcall setup-fn l0)
+    (sm53-warp-start w 1 (+ +org+ #x2000) 0)
+    (sm53-warp-run w 100)
+    (unless (= (sm53-warp-exc w) 0)
+      (error "Compute surface insn ~S raised exc=~S" insn (sm53-warp-exc w)))
+    l0))
+
+(defun check-surf-compute ()
+  (host-wmem-reserve 39)
+  (maxwell-reset)
+  (gmmu-map 0 #x1000000000 #x200000 0)
+  (let ((saved-code *mx-launch-code*)
+        (saved-pool *mx-launch-tex-pool*)
+        (saved-max *mx-launch-tex-max*)
+        (saved-bank *mx-launch-tex-bank*)
+        (pool #x10000)
+        (swz #x58D00000))
+    (unwind-protect
+         (progn
+           (setq *mx-launch-code* #x80000
+                 *mx-launch-tex-pool* pool
+                 *mx-launch-tex-max* 31
+                 *mx-launch-tex-bank* 2)
+           ;; c[2][36*4] = handle 0 (pitch RGBA8 UNORM, 4x4, pitch 32, base #x20000)
+           (setf (cbuf 2 (* 36 4)) 0)
+           (write-tic-entry pool 0 (logior swz (ash 2 7) 8) #x20000 2 1 1 4 4 1)
+           (let ((l0 (run-surf-insn
+                      (list 'sust :rd 4 :ra 10 :bound 1 :offset 36 :dim 3 :mask 15)
+                      (lambda (l0)
+                        (setf (aref (sm53-r l0) 10) 2
+                              (aref (sm53-r l0) 11) 1
+                              (aref (sm53-r l0) 4) #x3F800000
+                              (aref (sm53-r l0) 5) #x3F000000
+                              (aref (sm53-r l0) 6) #x3E800000
+                              (aref (sm53-r l0) 7) 0)))))
+             (declare (ignore l0))
+             (let ((got (mx-read32 (+ #x20000 (* 1 32) (* 2 4)))))
+               (unless (= got #x004080FF)
+                 (error "Pitch RGBA8_UNORM SUST failed: got #x~8,'0X" got))))
+           ;; Partial mask=1 overwrite R only -> 0x00408000, read back raw & formatted
+           (run-surf-insn
+            (list 'sust :rd 4 :ra 10 :bound 1 :offset 36 :dim 3 :mask 1)
+            (lambda (l0)
+              (setf (aref (sm53-r l0) 10) 2 (aref (sm53-r l0) 11) 1 (aref (sm53-r l0) 4) 0)))
+           (let ((l0 (run-surf-insn
+                      (list 'suld :rd 0 :ra 10 :raw 1 :bound 1 :offset 36 :dim 3 :mask 4)
+                      (lambda (l0) (setf (aref (sm53-r l0) 10) 2 (aref (sm53-r l0) 11) 1)))))
+             (unless (= (aref (sm53-r l0) 0) #x00408000)
+               (error "SULD raw=1 after partial SUST failed: got #x~8,'0X" (aref (sm53-r l0) 0))))
+           (let ((l0 (run-surf-insn
+                      (list 'suld :rd 0 :ra 10 :raw 0 :bound 1 :offset 36 :dim 3 :mask 15)
+                      (lambda (l0) (setf (aref (sm53-r l0) 10) 2 (aref (sm53-r l0) 11) 1)))))
+             (unless (and (= (aref (sm53-r l0) 0) 0)
+                          (= (aref (sm53-r l0) 3) 0))
+               (error "SULD formatted R/A failed: r0=#x~X r3=#x~X" (aref (sm53-r l0) 0) (aref (sm53-r l0) 3))))
+           ;; 1D buffer R32_UINT (hdr-ver=0, handle 1, base #x30000)
+           (setf (cbuf 2 (* 72 4)) 1)
+           (write-tic-entry pool 1 (logior swz (ash 4 7) #xF) #x30000 0 0 6 16 1 1)
+           (run-surf-insn
+            (list 'sust :rd 4 :ra 10 :bound 1 :offset 72 :dim 1 :mask 1)
+            (lambda (l0) (setf (aref (sm53-r l0) 10) 5 (aref (sm53-r l0) 4) #xCAFE1234)))
+           (let ((l0 (run-surf-insn
+                      (list 'suld :rd 0 :ra 10 :raw 0 :bound 1 :offset 72 :dim 1 :mask 9)
+                      (lambda (l0) (setf (aref (sm53-r l0) 10) 5)))))
+             (unless (and (= (aref (sm53-r l0) 0) #xCAFE1234)
+                          (= (aref (sm53-r l0) 1) 1))
+               (error "1D buffer R32_UINT SULD/SUST failed: r0=#x~X r1=~D" (aref (sm53-r l0) 0) (aref (sm53-r l0) 1))))
+           ;; Block-linear 2D RGBA16F (handle 2, ver=3, bh=0, bd=0, #x40000)
+           (setf (cbuf 2 (* 73 4)) 2)
+           (write-tic-entry pool 2 (logior swz (ash 7 7) 3) #x40000 3 0 1 8 8 1)
+           (run-surf-insn
+            (list 'sust :rd 4 :ra 10 :bound 1 :offset 73 :dim 3 :mask 15)
+            (lambda (l0)
+              (setf (aref (sm53-r l0) 10) 3 (aref (sm53-r l0) 11) 5
+                    (aref (sm53-r l0) 4) #x3F800000 (aref (sm53-r l0) 5) #xC0000000
+                    (aref (sm53-r l0) 6) #x3F000000 (aref (sm53-r l0) 7) #x3E800000)))
+           (let ((l0 (run-surf-insn
+                      (list 'suld :rd 0 :ra 10 :raw 0 :bound 1 :offset 73 :dim 3 :mask 15)
+                      (lambda (l0) (setf (aref (sm53-r l0) 10) 3 (aref (sm53-r l0) 11) 5)))))
+             (unless (and (= (aref (sm53-r l0) 0) #x3F800000) (= (aref (sm53-r l0) 1) #xC0000000)
+                          (= (aref (sm53-r l0) 2) #x3F000000) (= (aref (sm53-r l0) 3) #x3E800000))
+               (error "BL RGBA16F failed: ~X ~X ~X ~X"
+                      (aref (sm53-r l0) 0) (aref (sm53-r l0) 1) (aref (sm53-r l0) 2) (aref (sm53-r l0) 3))))
+           ;; Block-linear 2D_ARRAY with mipmap (max-mip=1, min-mip=1, z=1, R32_FLOAT, handle 3, #x60000)
+           (setf (cbuf 2 (* 74 4)) 3)
+           (write-tic-entry pool 3 (logior swz (ash 7 7) #xF) #x60000 3 (ash 1 28) 5 16 16 2 1)
+           (run-surf-insn
+            (list 'sust :rd 4 :ra 10 :bound 1 :offset 74 :dim 4 :mask 1)
+            (lambda (l0)
+              (setf (aref (sm53-r l0) 10) 2 (aref (sm53-r l0) 11) 3 (aref (sm53-r l0) 12) #x10001
+                    (aref (sm53-r l0) 4) #x40400000)))
+           (let ((l0 (run-surf-insn
+                      (list 'suld :rd 0 :ra 10 :raw 0 :bound 1 :offset 74 :dim 4 :mask 9)
+                      (lambda (l0)
+                        (setf (aref (sm53-r l0) 10) 2 (aref (sm53-r l0) 11) 3 (aref (sm53-r l0) 12) #x20001)))))
+             (unless (and (= (aref (sm53-r l0) 0) #x40400000) (= (aref (sm53-r l0) 1) #x3F800000))
+               (error "BL 2D_ARRAY mip=1 failed: ~X ~X" (aref (sm53-r l0) 0) (aref (sm53-r l0) 1))))
+           ;; Block-linear 3D R8_UINT (ttype=2, ver=3, bd=1, handle 4, #x80000) + OOB check
+           (setf (cbuf 2 (* 75 4)) 4)
+           (write-tic-entry pool 4 (logior swz (ash 4 7) #x1D) #x80000 3 (ash 1 6) 2 8 8 4)
+           (run-surf-insn
+            (list 'sust :rd 4 :ra 10 :bound 1 :offset 75 :dim 5 :mask 1)
+            (lambda (l0)
+              (setf (aref (sm53-r l0) 10) 1 (aref (sm53-r l0) 11) 2 (aref (sm53-r l0) 12) 2
+                    (aref (sm53-r l0) 4) #x5A)))
+           (let ((l0 (run-surf-insn
+                      (list 'suld :rd 0 :ra 10 :raw 0 :bound 1 :offset 75 :dim 5 :mask 9)
+                      (lambda (l0) (setf (aref (sm53-r l0) 10) 1 (aref (sm53-r l0) 11) 2 (aref (sm53-r l0) 12) 2)))))
+             (unless (and (= (aref (sm53-r l0) 0) #x5A) (= (aref (sm53-r l0) 1) 1))
+               (error "BL 3D R8_UINT failed: ~X ~X" (aref (sm53-r l0) 0) (aref (sm53-r l0) 1))))
+           ;; Pitch RG11B10F (#x21 FLOAT), RGB10A2_UNORM (#x09 UNORM), RGBA8_SNORM (#x08 SNORM)
+           (setf (cbuf 2 (* 76 4)) 5)
+           (write-tic-entry pool 5 (logior swz (ash 7 7) #x21) #x90000 2 1 1 4 4 1)
+           (run-surf-insn
+            (list 'sust :rd 4 :ra 10 :bound 1 :offset 76 :dim 3 :mask 15)
+            (lambda (l0)
+              (setf (aref (sm53-r l0) 10) 0 (aref (sm53-r l0) 11) 0
+                    (aref (sm53-r l0) 4) #x3F800000 (aref (sm53-r l0) 5) #x40000000
+                    (aref (sm53-r l0) 6) #x3F000000 (aref (sm53-r l0) 7) 0)))
+           (let ((l0 (run-surf-insn
+                      (list 'suld :rd 0 :ra 10 :raw 0 :bound 1 :offset 76 :dim 3 :mask 15)
+                      (lambda (l0) (setf (aref (sm53-r l0) 10) 0 (aref (sm53-r l0) 11) 0)))))
+             (unless (and (= (aref (sm53-r l0) 0) #x3F800000) (= (aref (sm53-r l0) 1) #x40000000)
+                          (= (aref (sm53-r l0) 2) #x3F000000) (= (aref (sm53-r l0) 3) #x3F800000))
+               (error "Pitch RG11B10F failed: ~X ~X ~X ~X"
+                      (aref (sm53-r l0) 0) (aref (sm53-r l0) 1) (aref (sm53-r l0) 2) (aref (sm53-r l0) 3))))
+           (setf (cbuf 2 (* 77 4)) 6)
+           (write-tic-entry pool 6 (logior swz (ash 2 7) #x09) #x92000 2 1 1 4 4 1)
+           (run-surf-insn
+            (list 'sust :rd 4 :ra 10 :bound 1 :offset 77 :dim 3 :mask 15)
+            (lambda (l0)
+              (setf (aref (sm53-r l0) 10) 1 (aref (sm53-r l0) 11) 0
+                    (aref (sm53-r l0) 4) #x3F800000 (aref (sm53-r l0) 5) 0
+                    (aref (sm53-r l0) 6) #x3F800000 (aref (sm53-r l0) 7) #x3F800000)))
+           (let ((l0 (run-surf-insn
+                      (list 'suld :rd 0 :ra 10 :raw 0 :bound 1 :offset 77 :dim 3 :mask 15)
+                      (lambda (l0) (setf (aref (sm53-r l0) 10) 1 (aref (sm53-r l0) 11) 0)))))
+             (unless (and (= (aref (sm53-r l0) 0) #x3F800000) (= (aref (sm53-r l0) 1) 0)
+                          (= (aref (sm53-r l0) 2) #x3F800000) (= (aref (sm53-r l0) 3) #x3F800000))
+               (error "Pitch RGB10A2_UNORM failed: ~X ~X ~X ~X"
+                      (aref (sm53-r l0) 0) (aref (sm53-r l0) 1) (aref (sm53-r l0) 2) (aref (sm53-r l0) 3))))
+           (setf (cbuf 2 (* 78 4)) 7)
+           (write-tic-entry pool 7 (logior swz (ash 1 7) #x08) #x94000 2 1 1 4 4 1)
+           (run-surf-insn
+            (list 'sust :rd 4 :ra 10 :bound 1 :offset 78 :dim 3 :mask 15)
+            (lambda (l0)
+              (setf (aref (sm53-r l0) 10) 0 (aref (sm53-r l0) 11) 1
+                    (aref (sm53-r l0) 4) #xBF800000 (aref (sm53-r l0) 5) #x3F800000
+                    (aref (sm53-r l0) 6) 0 (aref (sm53-r l0) 7) #xBF800000)))
+           (let ((l0 (run-surf-insn
+                      (list 'suld :rd 0 :ra 10 :raw 0 :bound 1 :offset 78 :dim 3 :mask 15)
+                      (lambda (l0) (setf (aref (sm53-r l0) 10) 0 (aref (sm53-r l0) 11) 1)))))
+             (unless (and (= (aref (sm53-r l0) 0) #xBF800000) (= (aref (sm53-r l0) 1) #x3F800000)
+                          (= (aref (sm53-r l0) 2) 0) (= (aref (sm53-r l0) 3) #xBF800000))
+               (error "Pitch RGBA8_SNORM failed: ~X ~X ~X ~X"
+                      (aref (sm53-r l0) 0) (aref (sm53-r l0) 1) (aref (sm53-r l0) 2) (aref (sm53-r l0) 3))))
+           ;; OOB write/read: no memory change, read returns 0
+           (run-surf-insn
+            (list 'sust :rd 4 :ra 10 :bound 1 :offset 75 :dim 5 :mask 1)
+            (lambda (l0)
+              (setf (aref (sm53-r l0) 10) 99 (aref (sm53-r l0) 11) 2 (aref (sm53-r l0) 12) 2
+                    (aref (sm53-r l0) 4) #xDEADBEEF)))
+           (let ((l0 (run-surf-insn
+                      (list 'suld :rd 0 :ra 10 :raw 0 :bound 1 :offset 75 :dim 5 :mask 1)
+                      (lambda (l0) (setf (aref (sm53-r l0) 10) 99 (aref (sm53-r l0) 11) 2 (aref (sm53-r l0) 12) 2)))))
+             (unless (= (aref (sm53-r l0) 0) 0)
+               (error "OOB SULD expected 0, got ~X" (aref (sm53-r l0) 0)))))
+      (setq *mx-launch-code* saved-code
+            *mx-launch-tex-pool* saved-pool
+            *mx-launch-tex-max* saved-max
+            *mx-launch-tex-bank* saved-bank))))
+
+(check-surf-compute)

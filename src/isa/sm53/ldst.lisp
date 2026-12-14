@@ -17,11 +17,16 @@
 ;; a byte (size 0, 1) or halfword (2, 3) of word at the byte address a, zero
 ;; or sign extended (Sail SubwordExtract, SubwordOffset)
 (defmacro subword-get (word a size)
-  `(case ,size
-     (0 (bit-field ,word (* 8 (bit-field ,a 0 2)) 8))
-     (1 (wrap 32 (sext 8 (bit-field ,word (* 8 (bit-field ,a 0 2)) 8))))
-     (2 (bit-field ,word (* 16 (bit-at ,a 1)) 16))
-     (t (wrap 32 (sext 16 (bit-field ,word (* 16 (bit-at ,a 1)) 16))))))
+  `(let* ((w ,word)
+          (a32 (wrap 32 ,a))
+          (b16 (bit-at ,size 1))
+          (sgn (bit-at ,size 0))
+          (sh (ash (logand a32 (- 3 b16)) 3))
+          (mask (+ #xFF (* #xFF00 b16)))
+          (uval (logand (ash w (- sh)) mask))
+          (sb (* sgn (ash #x80 (ash b16 3)))))
+     (declare (type (unsigned-byte 32) w a32 b16 sgn sh mask uval sb))
+     (wrap 32 (- (logxor uval sb) sb))))
 
 ;; word with the byte or halfword at the byte address a made v's low bits
 (defmacro subword-put (word a size v)
@@ -34,7 +39,7 @@
 ;; Sail does not read and emit_memory.c does) makes Ra a pair, Ra + 1 the
 ;; high word; MEM takes it at 64 bits, and the core's memory the low 32
 ;; (state.lisp)
-(defmacro reg+ (r k) `(if (= ,r 255) 255 (min 255 (+ ,r ,k))))
+(defmacro reg+ (r k) `(if (= ,k 0) ,r (if (= ,r 255) 255 (min 255 (+ ,r ,k)))))
 (defmacro next-reg (r) `(reg+ ,r 1))
 
 (defmacro ldg-address ()
@@ -57,7 +62,7 @@
   (let ((ea (ldg-address)))
     (global-aligned (ea size)
       (if (< size 4)
-          (set-reg gpr rd (subword-get (mem 32 (logand ea (lognot 3))) ea size))
+          (set-reg gpr rd (subword-get (mem 32 (logand ea (lognot 3))) (+ (reg gpr ra) (sext 24 offset)) size))
           ;; UNVERIFIED: derived from ScarletNX sm53_memory.sail (word-aligned base for size >= 4)
           (let ((base (logand ea (lognot 3))))
             (dotimes (k (size-words size))
