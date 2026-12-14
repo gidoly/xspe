@@ -1,10 +1,10 @@
-the trace off: nvnDeviceGetProcAddress: 7FE0000020
-the trace off: nvnDeviceGetTextureHandle: 7FE0000040
+the trace off: nvnDeviceGetProcAddress: 7FE0000030
+the trace off: nvnDeviceGetTextureHandle: 7FE0000060
 the trace off: nvnNonExistentFunc: 0
 the trace off: nvnSyncInitializeFromNvRmSyncNVX: 0
 the trace off: counted found: 0
 the trace off: counted 0: 0
-nvnBootstrapLoader nvnDeviceGetProcAddress, no line: 7FE0000020
+nvnBootstrapLoader nvnDeviceGetProcAddress, no line: 7FE0000030
 the same address as with the trace off: 1
 nvnDeviceGetTextureHandle, the same address: 1
 nvnNonExistentFunc from main+0x204: no hook has the name

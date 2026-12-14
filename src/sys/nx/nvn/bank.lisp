@@ -78,25 +78,37 @@
   nil)
 
 (defun nvn-banks-bind-words (gva i)
-  "write at word I of GVA the methods that bind the graphics stages' banks to constant buffers 0 and 2 and name
-   constant buffer 2 for the handles -> the next word"
+  "write at word I of GVA the methods that bind the graphics stages' banks to constant buffers 0 and 2, name
+   constant buffer 2 for the handles, and initialize the default [0.0, 1.0] depth range of viewports 0..14
+   (leaving word count within queue.lisp's 512-byte inline init buffer) -> the next word"
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) i))
-  (let ((n i))
-    (declare (type (unsigned-byte 32) n))
-    (macrolet ((put (w) `(progn (mx-write32 (+ gva (* 4 n)) ,w) (setq n (+ n 1)))))
-      (dotimes (s 5)
-        ;; the stage's BIND_GROUP_CONSTANT_BUFFER group, as state.lisp's nvn-mx-cb-group gives it
-        (let ((grp (case s (0 0) (1 4) (2 3) (3 1) (otherwise 2))))
-          (declare (type (unsigned-byte 32) grp))
-          (dotimes (k 2)
-            (let* ((bank (* 2 k))
-                   (b (nvn-bank-gpu s bank)))
-              (declare (type (unsigned-byte 32) bank) (type (unsigned-byte 64) b))
-              (put (pb-header +pb-increasing+ +nvn-sub-3d+ (mxr :3d set-constant-buffer-selector-a) 3))
-              (put (if (= bank 0) +bank0-select+ +bank2-bytes+))
-              (put (ldb (byte 8 32) b))
-              (put (ldb (byte 32 0) b))
-              (put (pb-header +pb-inline+ +nvn-sub-3d+ (mxr :3d bind-group-constant-buffer grp)
-                              (logior 1 (ash bank 4))))))))
-      (put (pb-header +pb-inline+ +nvn-sub-3d+ (mxr :3d set-bindless-texture) 2)))
+  (let ((n i)
+        (dmode (if (/= *nvn-device* 0) (nr32 (+ *nvn-device* +dev-depth-mode+)) +nvn-depth-minus-w+)))
+    (declare (type (unsigned-byte 32) n dmode))
+    (let ((sz (if (= dmode +nvn-depth-zero+) (f32-bits 1.0) (f32-bits 0.5)))
+          (tz (if (= dmode +nvn-depth-zero+) 0 (f32-bits 0.5))))
+      (declare (type (unsigned-byte 32) sz tz))
+      (macrolet ((put (w) `(progn (mx-write32 (+ gva (* 4 n)) ,w) (setq n (+ n 1)))))
+        (dotimes (s 5)
+          ;; the stage's BIND_GROUP_CONSTANT_BUFFER group, as state.lisp's nvn-mx-cb-group gives it
+          (let ((grp (case s (0 0) (1 4) (2 3) (3 1) (otherwise 2))))
+            (declare (type (unsigned-byte 32) grp))
+            (dotimes (k 2)
+              (let* ((bank (* 2 k))
+                     (b (nvn-bank-gpu s bank)))
+                (declare (type (unsigned-byte 32) bank) (type (unsigned-byte 64) b))
+                (put (pb-header +pb-increasing+ +nvn-sub-3d+ (mxr :3d set-constant-buffer-selector-a) 3))
+                (put (if (= bank 0) +bank0-select+ +bank2-bytes+))
+                (put (ldb (byte 8 32) b))
+                (put (ldb (byte 32 0) b))
+                (put (pb-header +pb-inline+ +nvn-sub-3d+ (mxr :3d bind-group-constant-buffer grp)
+                                (logior 1 (ash bank 4))))))))
+        (put (pb-header +pb-inline+ +nvn-sub-3d+ (mxr :3d set-bindless-texture) 2))
+        ;; NVN initializes viewports to depth range [0.0, 1.0] (ScarletNX nvn_draw.c), so SetViewport
+        ;; without SetDepthRange keeps a non-collapsed Z transform; 15 viewports fit 67 + 60 = 127 words.
+        (dotimes (j 15)
+          (put (pb-header +pb-increasing+ +nvn-sub-3d+ (mxr :3d set-viewport-scale-z j) 1))
+          (put sz)
+          (put (pb-header +pb-increasing+ +nvn-sub-3d+ (mxr :3d set-viewport-offset-z j) 1))
+          (put tz))))
     n))

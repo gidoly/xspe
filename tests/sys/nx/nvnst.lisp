@@ -23,6 +23,14 @@
        (zt-tex (+ +t-obj-base+ #x700))
        (rt-arr (+ +t-obj-base+ #x780))
        (handles (+ +t-obj-base+ #x7A0)))
+  ;; QueueInitialize sets default [0.0, 1.0] depth range for viewports 0..14 under MINUS_W
+  (t-check "init MINUS_W default depth range vp 0 & 14"
+           (list (mx-r3d ch (mxr :3d set-viewport-scale-z 0))
+                 (mx-r3d ch (mxr :3d set-viewport-offset-z 0))
+                 (mx-r3d ch (mxr :3d set-viewport-scale-z 14))
+                 (mx-r3d ch (mxr :3d set-viewport-offset-z 14)))
+           (list (f32-bits 0.5) (f32-bits 0.5) (f32-bits 0.5) (f32-bits 0.5)))
+
   ;; build state objects
   (nvn-blend-state-set-defaults blend)
   (nvn-blend-state-set-blend-target blend 0)
@@ -319,4 +327,18 @@
 
   (nvn-cmd-finalize cb)
   (nvn-queue-finalize q)
+  ;; QueueInitialize under ZERO_TO_ONE depth mode sets default scale-z=1.0, offset-z=0.0 on viewports 0..14
+  (let ((qb2 (+ +t-obj-base+ #xA00))
+        (q2 (+ +t-obj-base+ #xB00)))
+    (nvn-queue-builder-set-defaults qb2)
+    (nvn-queue-builder-set-device qb2 dev)
+    (nvn-queue-initialize q2 qb2)
+    (let ((ch2 (nvn-queue-channel q2)))
+      (t-check "init ZERO_TO_ONE default depth range vp 0 & 14"
+               (list (mx-r3d ch2 (mxr :3d set-viewport-scale-z 0))
+                     (mx-r3d ch2 (mxr :3d set-viewport-offset-z 0))
+                     (mx-r3d ch2 (mxr :3d set-viewport-scale-z 14))
+                     (mx-r3d ch2 (mxr :3d set-viewport-offset-z 14)))
+               (list (f32-bits 1.0) 0 (f32-bits 1.0) 0)))
+    (nvn-queue-finalize q2))
   (nvn-device-finalize dev))

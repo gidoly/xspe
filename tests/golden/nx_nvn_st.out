@@ -1,3 +1,4 @@
+ok init MINUS_W default depth range vp 0 & 14: (1056964608 1056964608 1056964608 1056964608)
 ok 3D blend enable[0]: 1
 ok 3D blend per-target src rgb: 17154
 ok 3D logic op enable & XOR: (1 5382)
@@ -23,4 +24,5 @@ ok 3D 32 vattrs 0, 16 (BGRA8 swap), 31 (RGB10A2SN): (941621248 1363156992 234896
 ok expanded vertex formats non-zero: (T T T)
 ok negative viewport clip clamped: (6553600 13107200)
 ok pool overwrite drains queued jobs only when slot changes: (0 305419896 1 305419896 0 3405691582 0 3735928559)
+ok init ZERO_TO_ONE default depth range vp 0 & 14: (1065353216 0 1065353216 0)
 [exit 0]
