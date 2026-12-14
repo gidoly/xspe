@@ -120,6 +120,16 @@
     (assert (= (gfx-depth-attachment-view dg) (gfx-depth-attachment-view g)))
     (assert (= (gfx-draw-kind dg) (gfx-code draw-kind indexed)))
     (assert (= (gfx-draw-count dg) 36))
+    ;; Verify index-buffer + index-offset fallback when index-address is 0.
+    (let ((g2 g))
+      (setf (gfx-index-address g2) 0
+            (gfx-index-buffer g2) #xA00000
+            (gfx-index-offset g2) #x40)
+      (dx12-emit-state a 1 g2)
+      (assert (= (gfx-index-address dg) #xA00040))
+      (setf (gfx-index-address g2) #x900000
+            (gfx-index-buffer g2) 0
+            (gfx-index-offset g2) 0))
     (assert (equal (getf (gethash #x5000 (dx12-model-views dst-m)) :filter)
                    (dx12-value "D3D12_FILTER_MIN_MAG_MIP_LINEAR")))
     (format t "emit-sem-match: ok topo=~D cull=~D depth=~D draw=~D flt=#x~X map=#x~X~%"

@@ -1619,14 +1619,28 @@
           (present:present-target-use dimg 0)
           (mx-dx12-mark-target-dirty dimg))))
     (let* ((dmask (if (and (/= dimg 0) (/= (gs depth-target stencil-format) 0)) 6 2))
-           (dx-aspects (logior (if (/= cimg 0) 1 0)
+           (cmask (logand (gs clear write-mask) #xF))
+           (c-en (if (and (/= cimg 0) (/= cmask 0)) 1 0))
+           (dx-aspects (logior c-en
                                (if (/= dimg 0) (logand aspects dmask) 0))))
-      (declare (type (unsigned-byte 8) dmask dx-aspects))
+      (declare (type (unsigned-byte 8) dmask cmask c-en dx-aspects))
       (when (/= dx-aspects 0)
-        (present:present-clear cimg dimg
-                               (gs clear r) (gs clear g) (gs clear b) (gs clear a)
-                               (gs clear depth) (gs clear stencil)
-                               x0 y0 cw ch-px dx-aspects))))
+        ;; UNVERIFIED: partial Maxwell clear write-mask routing compiled & routed to
+        ;; hardware-validated present-clear-masked; partial-mask Maxwell trigger untested in mxdx12_gpu.
+        (if (and (/= c-en 0) (/= cmask #xF))
+            (progn
+              (present:present-clear-masked cimg
+                                            (gs clear r) (gs clear g) (gs clear b) (gs clear a)
+                                            cmask x0 y0 cw ch-px)
+              (when (/= (logand dx-aspects 6) 0)
+                (present:present-clear 0 dimg
+                                       0.0 0.0 0.0 0.0
+                                       (gs clear depth) (gs clear stencil)
+                                       x0 y0 cw ch-px (logand dx-aspects 6))))
+            (present:present-clear cimg dimg
+                                   (gs clear r) (gs clear g) (gs clear b) (gs clear a)
+                                   (gs clear depth) (gs clear stencil)
+                                   x0 y0 cw ch-px dx-aspects)))))
   nil)
 
 ;;; ---- textures and samplers (t0..t19, s0..s19) ---------------------------------------------------------------

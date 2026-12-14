@@ -257,9 +257,13 @@
                           (gfx-blend-constant-a g))
   (dx12-emit-stencil-ref cmd (gfx-ref g stencil-face 0 reference))
   (dx12-emit-vertex-buffers a cmd g)
-  (when (/= (gfx-index-address g) 0)
-    (dx12-emit-index-buffer a cmd
-                            (gfx-index-address g)
-                            (ldb (byte 32 0) (gfx-index-size g))
-                            (gfx-index-type g)))
+  (let* ((ib-addr (gfx-index-address g))
+         (ib-loc (if (zerop ib-addr)
+                     (+ (gfx-index-buffer g) (gfx-index-offset g))
+                     ib-addr)))
+    (when (/= ib-loc 0)
+      (dx12-emit-index-buffer a cmd
+                              ib-loc
+                              (ldb (byte 32 0) (gfx-index-size g))
+                              (gfx-index-type g))))
   (dx12-emit-render-targets a cmd g))

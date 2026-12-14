@@ -15,7 +15,7 @@
     #:pr-device #:pr-queue #:pr-root-sig #:pr-srv-heap #:pr-sampler-heap
     #:pr-cmd #:pr-draws #:pr-skipped #:pr-skip-why #:pr-uploads
     #:pr-arena #:pr-shader-arena #:pr-vs-ptr #:pr-vs-len #:pr-ps-ptr #:pr-ps-len
-    #:pr-clear-vs-ptr #:pr-clear-ps-u-ptr #:pr-clear-ps-i-ptr #:pr-tex-vs-ptr
+    #:pr-clear-vs-ptr #:pr-clear-ps-u-ptr #:pr-clear-ps-i-ptr #:pr-clear-ps-f-ptr #:pr-tex-vs-ptr
     #:pr-pso #:pr-upload-off #:pr-frame-slot #:pr-picture-img #:pr-picture-w #:pr-picture-h
     ;; presenter lifecycle & run-layer interface
     #:present-open #:present-close #:present-poll #:present-video-mode #:present-shot
@@ -24,7 +24,7 @@
     ;; frame, target, state & drawing API (for Direct3D 12 & vkdx12)
     #:present-frame #:present-frame-end #:present-wait #:present-flush #:present-pass-barrier
     #:present-target #:present-target-free #:present-target-handle #:present-target-view #:present-target-use
-    #:present-clear #:present-pass #:present-pipeline #:present-draw
+    #:present-clear #:present-clear-masked #:present-pass #:present-pipeline #:present-draw
     #:present-align #:present-mix #:present-copy-gfx #:present-register-shader #:present-bind-cbv
     #:present-upload #:present-put8 #:present-put16 #:present-put32 #:present-put-bytes
     #:present-upload-gpu-va #:present-shader-stage-arena

@@ -330,6 +330,23 @@
                 (values scost splan :proved)
                 (values nil nil :unmatched)))))))
 
+  (defun spvdxil-expand-cond (form)
+    "Lower nested (cond (c1 v1) ...) forms to nested (if c1 v1 ...) so normalized DXIL float tiles match."
+    (cond
+      ((atom form) form)
+      ((eq (car form) 'cond)
+       (labels ((build (clauses)
+                  (if (null clauses)
+                      nil
+                      (let* ((c (car clauses))
+                             (test (spvdxil-expand-cond (car c)))
+                             (body (spvdxil-expand-cond (if (cddr c) (cons 'progn (cdr c)) (cadr c)))))
+                        (if (or (eq test 't) (eq test t))
+                            body
+                            (list 'if test body (build (cdr clauses))))))))
+         (build (cdr form))))
+      (t (mapcar #'spvdxil-expand-cond form))))
+
   (defun spvdxil-match-float (op rkind okinds &optional (fenv '(:denorm :preserve :nan :preserve)))
     "Match SPIR-V float operation OP to DXIL via BURS on normalized IEEE forms."
     (let* ((rtype (spv-lane-type rkind 1))
@@ -341,7 +358,7 @@
             (declare (ignore assume))
             (with-isel-host (host)
               (multiple-value-bind (cost plan)
-                  (cover (explicit-conditions def-body) rkind params (make-hash-table :test 'equal))
+                  (cover (explicit-conditions (spvdxil-expand-cond def-body)) rkind params (make-hash-table :test 'equal))
                 (values cost plan (if plan :matched :unmatched)))))))))
 
   (defun spvdxil-tilings ()
