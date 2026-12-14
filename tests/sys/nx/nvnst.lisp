@@ -329,6 +329,17 @@
                    (list 0 #x12345678 1 #x12345678 0 #xCAFEBABE 0 #xDEADBEEF)))))
     (nvn-texture-pool-finalize tp))
 
+  ;; Non-1 truthy :bool values normalize cleanly in SetDepthClamp
+  (nvn-cmd-begin-recording cb)
+  (nvn-cmd-set-depth-clamp cb 2)
+  (nw64 handles (nvn-cmd-end-recording cb))
+  (nvn-queue-submit-commands q 1 handles)
+  (nvn-queue-finish q)
+  (t-check "non-1 truthy bool enables depth clamp"
+           (mx-r3d ch (mxr :3d set-viewport-clip-control))
+           (mxw :3d set-viewport-clip-control (pixel-min-z clamp) (pixel-max-z clamp)
+                (geometry-clip frustum-xy-clip)))
+
   (nvn-cmd-finalize cb)
   (nvn-queue-finalize q)
   ;; QueueInitialize under ZERO_TO_ONE depth mode sets default scale-z=1.0, offset-z=0.0 on viewports 0..14
@@ -347,6 +358,9 @@
       (t-check "init ZERO_TO_ONE default depth range vp 15"
                (list (mx-r3d ch2 (mxr :3d set-viewport-scale-z 15))
                      (mx-r3d ch2 (mxr :3d set-viewport-offset-z 15)))
-               (list (f32-bits 1.0) 0)))
+               (list (f32-bits 1.0) 0))
+      (t-check "init default alpha-func is ogl-always"
+               (mx-r3d ch2 (mxr :3d set-alpha-func))
+               (mxv :3d set-alpha-func v ogl-always)))
     (nvn-queue-finalize q2))
   (nvn-device-finalize dev))

@@ -147,7 +147,7 @@
 (defun nvn-cmd-set-depth-clamp (cb on)
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) on))
   (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-viewport-clip-control)
-              (if (= on 1)
+              (if (/= on 0)
                   (mxw :3d set-viewport-clip-control (pixel-min-z clamp) (pixel-max-z clamp)
                        (geometry-clip frustum-xy-clip))
                   (mxw :3d set-viewport-clip-control (pixel-min-z clip) (pixel-max-z clip)
@@ -266,13 +266,13 @@
 (defhook nvn-command-buffer-set-render-enable "nvnCommandBufferSetRenderEnable"
   :family command-buffer :ret :void :args ((cb :addr) (on :bool))
   (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-render-enable-c)
-                (if (= on 1) (mxv :3d set-render-enable-c mode true) (mxv :3d set-render-enable-c mode false))))
+                (if (/= on 0) (mxv :3d set-render-enable-c mode true) (mxv :3d set-render-enable-c mode false))))
 (defhook nvn-command-buffer-set-render-enable-conditional "nvnCommandBufferSetRenderEnableConditional"
   :family command-buffer :ret :void :args ((cb :addr) (mode :i32) (addr :u64))
   (nvn-cmd-set-render-enable-conditional cb (wrap 32 mode) addr))
 (defhook nvn-command-buffer-set-conservative-raster-enable "nvnCommandBufferSetConservativeRasterEnable"
   :family command-buffer :ret :void :args ((cb :addr) (on :bool))
-  (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-conservative-raster) on))
+  (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-conservative-raster) (if (/= on 0) 1 0)))
 (defhook nvn-command-buffer-set-conservative-raster-dilate "nvnCommandBufferSetConservativeRasterDilate"
   :family command-buffer :ret :void :args ((cb :addr) (dilate :f32))
   (nvn-cmd-no-method 48 0))

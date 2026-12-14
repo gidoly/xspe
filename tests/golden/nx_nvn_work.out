@@ -1,5 +1,4 @@
 nvn: transform feedback: the write offsets in the control buffer are not written or read
-maxwell: a compare function 0x0000 is no value the class header names: using always
 maxwell: report 21 is a counter the kit does not count: nothing is written
 ok clear colorui: values, surface: (4294967295 7 2147483648 9 100)
 ok clear buffer: 4 words of 18 bytes: (3735928559 3735928559 3735928559 3735928559 5)

@@ -143,4 +143,15 @@
   (nvn "WindowSetDebugLabel" outs xy)
   (t-check "sync and window labels: found, nothing written"
            (list (/= (lookup "nvnSyncSetDebugLabel") 0) (/= (lookup "nvnWindowSetDebugLabel") 0) (nr64 outs))
-           '(t t #x1234)))
+           '(t t #x1234))
+
+  ;; non-1 truthy :bool values normalize cleanly in SetRenderEnable and SetConservativeRasterEnable
+  (nvn-cmd-begin-recording cb)
+  (nvn "CommandBufferSetRenderEnable" cb 2)
+  (nvn "CommandBufferSetConservativeRasterEnable" cb 2)
+  (nw64 handles (nvn-cmd-end-recording cb))
+  (nvn-queue-submit-commands q 1 handles)
+  (nvn-queue-finish q)
+  (t-check "non-1 truthy bool enables render and conservative raster"
+           (regs ch (mxr :3d set-render-enable-c) (mxr :3d set-conservative-raster))
+           (list (mxv :3d set-render-enable-c mode true) 1)))

@@ -178,6 +178,9 @@
             ;; enable zpass pixel counter so ReportCounter(SAMPLES_PASSED) and conditional render work
             (put (pb-header +pb-increasing+ +nvn-sub-3d+ (mxr :3d set-zpass-pixel-count) 1))
             (put 1)
+            ;; mx-3d-reset omits set-alpha-func; initialize to ALWAYS so draws/clears before BindColorState avoid 0x0000
+            (put (pb-header +pb-increasing+ +nvn-sub-3d+ (mxr :3d set-alpha-func) 1))
+            (put (mxv :3d set-alpha-func v ogl-always))
             ;; the driver's constant banks 0 and 2 of each graphics stage (bank.lisp)
             (setq i (nvn-banks-bind-words gva i)))
           (nvn-banks-start)
@@ -206,6 +209,7 @@
                       (nvn-queue-submit-inline q i)
                       (nvn-sync-gpu-run)
                       (setq i 0))))
+        (ensure 5)
         (put (pb-header +pb-increasing+ +nvn-sub-3d+ (mxr :3d set-global-base-instance-index) 1))
         (put base-inst)
         (put (pb-header +pb-increasing+ +nvn-sub-3d+ (mxr :3d set-vertex-array-start) 2))

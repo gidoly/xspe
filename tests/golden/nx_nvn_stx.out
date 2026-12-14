@@ -17,4 +17,5 @@ ok bind: tir, raster, modulation, coverage to color, dither: (1 6 2 49 1)
 ok bind: positions 0 and 3: (2298413128 2290649224)
 ok bind: no raster, positions 0 and 3: (0 0 0)
 ok sync and window labels: found, nothing written: (T T 4660)
+ok non-1 truthy bool enables render and conservative raster: (1 1)
 [exit 0]
