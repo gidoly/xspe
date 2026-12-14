@@ -235,11 +235,12 @@
          (turns 0))
     (declare (type u32 r n args act turns))
     ;; the carried values live in the ARG nodes; an ARG not made reads nothing
-    (dotimes (k n)
-      (let ((a (aref *grv-args* (+ args k))) (init (grv-arg-of th k)))
-        (declare (type u32 a init))
-        (unless (= a +grv-none+)
-          (dotimes (l 8) (when (logbitp l mask) (setf (gr-v a l) (gr-v init l)))))))
+    (when (/= args +grv-none+)
+      (dotimes (k n)
+        (let ((a (aref *grv-args* (+ args k))) (init (grv-arg-of th k)))
+          (declare (type u32 a init))
+          (unless (= a +grv-none+)
+            (dotimes (l 8) (when (logbitp l mask) (setf (gr-v a l) (gr-v init l))))))))
     (loop
       (when (or (= act 0) (>= turns 1000000)) (return))
       (setq turns (+ turns 1))

@@ -1014,6 +1014,7 @@
   (grv-dead)
   (dotimes (x *grv-n*) (when (= (aref *grv-kind-float* (aref *grv-kind* x)) 1) (setq *be-float* 1)))
   (when (= (grv-p-outs 1 0 1) 1) (be-refuse 4))
+  (when (/= *be-why* 0) (setq *grvi915-why* *be-why*) (return-from grvi915-compile 0))
   (grv-uniform)
   (grv-p-fuse grvi915-fuse-match grvi915-fuse-inner)
   (be-classes)

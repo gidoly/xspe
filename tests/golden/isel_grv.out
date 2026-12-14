@@ -103,11 +103,11 @@ order: the load of a live, of b dead: 1
 10 store %8 %2 %9 l
 rules: x + 0, x * 1, select(1, x, y) are x: 1
 rules: x * 0 is 0: 1
-rules: the γ's outputs the then arm's results: 1
-rules: the γ of 9 < 3 its else arm's: 1
+rules: the gamma's outputs the then arm's results: 1
+rules: the gamma of 9 < 3 its else arm's: 1
 rules: nodes ruled 7
 rules: live 9
-rules: the then store live, in region 0; the else store dead; the γs dead: 1
+rules: the then store live, in region 0; the else store dead; the gammas dead: 1
 0 state0 u l
 1 param #00000001 u l
 2 param #00000002 u l
@@ -206,4 +206,6 @@ graphics: the kill and the sample live: 1
 39 output #00000008 %35 %38 l
 40 fmul %32 %33 l
 41 output #00000009 %39 %40 l
+bounds: grv-stage >= 256 sets full: 1
+bounds: uniform with +grv-none+ rg-args ok: 1
 [exit 0]

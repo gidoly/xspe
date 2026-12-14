@@ -129,7 +129,8 @@
          (e (grv "and" (grv "shr" a (gx 23)) (gx 255)))
          (m (grv "and" a (gx #x7FFFFF)))
          (normal (grv "ule" (gx 113) e))
-         (sh (grv "sub" (gx 126) e))
+         (subnormal (grv "band" (grv "ule" (gx 102) e) (grv "ult" e (gx 113))))
+         (sh (grv "select" subnormal (grv "sub" (gx 126) e) (gx 14)))
          (mf (grv "or" m (gx #x800000)))
          (n (grv "select" normal (grv "or" (grv "shl" (grv "sub" e (gx 112)) (gx 10)) (grv "shr" m (gx 13)))
                  (grv "shr" mf sh)))
@@ -139,7 +140,7 @@
          (r1 (grv "add" n (grv "select" up one zero)))
          (r2 (grv "select" (grv "ule" (gx 102) e) r1 zero))
          (r3 (grv "select" (grv "ule" (gx 143) e) (gx #x7C00) r2)))
-    (declare (type u32 zero one s e m normal sh mf n rem half up r1 r2 r3))
+    (declare (type u32 zero one s e m normal subnormal sh mf n rem half up r1 r2 r3))
     (grv "select" (grv "band" (grv "eq" e (gx 255)) (grv "ne" m zero)) (gx #x7E00) (grv "or" s r3))))
 
 ;;; ---- integers

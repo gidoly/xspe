@@ -83,7 +83,7 @@
     (let ((y (aref *grv-p-alias* x)) (steps 0))
       (declare (type u32 y steps))
       (loop
-        (let ((ny (aref *grv-p-alias* y)))
+        (let ((ny (if (< y 65536) (aref *grv-p-alias* y) y)))
           (declare (type u32 ny))
           (when (or (= ny y) (>= steps 65536)) (return))
           (setq y ny steps (+ steps 1))))
@@ -117,8 +117,11 @@
               (dotimes (j nv)
                 (let ((o (grv-out g j (grv-p-out-type g j))))
                   (declare (type u32 o))
-                  (setf (aref *grv-p-outs-tab* (+ *grv-p-nouts* j)) o)
-                  (setf (aref *grv-flags* o) (logior (aref *grv-flags* o) +grv-live+))))
+                  (if (= *grv-full* 1)
+                      (setq overflow 1)
+                      (progn
+                        (setf (aref *grv-p-outs-tab* (+ *grv-p-nouts* j)) o)
+                        (setf (aref *grv-flags* o) (logior (aref *grv-flags* o) +grv-live+))))))
               (setq *grv-p-nouts* (+ *grv-p-nouts* nv))
               (setq *grv-cur* cur))))))
     (when (= include-samples 1)
@@ -151,7 +154,9 @@
             (let ((idx (logand (aref *grv-imm* x) #xFFFF)))
               (declare (type u32 idx))
               (when (< idx (aref *grv-nargs* th))
-                (setf (aref *grv-p-alias* x) (grv-p-out th idx))))))))
+                (let ((po (grv-p-out th idx)))
+                  (declare (type u32 po))
+                  (unless (= po +grv-none+) (setf (aref *grv-p-alias* x) po)))))))))
     (grv-p-compress-aliases)
     (if (or (= overflow 1) (= *grv-full* 1)) 1 0)))
 
@@ -177,21 +182,27 @@
   nil)
 
 (defmacro grv-p-fuse (match-fn inner-fn)
-  "match back-end fusions across live nodes; absorb single-use same-region inner nodes"
-  `(progn
-     (grv-p-count-uses)
-     (dotimes (x *grv-n*)
-       (when (grv-live-p x)
-         (let ((f (,match-fn x)))
-           (declare (type u32 f))
-           (when (/= f 0)
-             (setf (aref *grv-p-fuse* x) f)
-             (let ((in (,inner-fn x f)))
-               (declare (type u32 in))
-               (when (and (= (aref *grv-p-uses* in) 1)
-                          (= (aref *grv-region* in) (aref *grv-region* x)))
-                 (setf (aref *grv-p-absorbed* in) 1)))))))
-     nil))
+  "match back-end fusions across live nodes in reverse topological order; absorb single-use
+   same-region inner nodes while skipping nodes already absorbed into an outer fusion"
+  (let ((xv (gensym "X")) (fv (gensym "F")) (inv (gensym "IN")))
+    `(progn
+       (grv-p-count-uses)
+       (let ((,xv *grv-n*))
+         (declare (type u32 ,xv))
+         (loop
+           (when (= ,xv 0) (return))
+           (setq ,xv (- ,xv 1))
+           (when (and (grv-live-p ,xv) (= (aref *grv-p-absorbed* ,xv) 0))
+             (let ((,fv (,match-fn ,xv)))
+               (declare (type u32 ,fv))
+               (when (/= ,fv 0)
+                 (setf (aref *grv-p-fuse* ,xv) ,fv)
+                 (let ((,inv (,inner-fn ,xv ,fv)))
+                   (declare (type u32 ,inv))
+                   (when (and (= (aref *grv-p-uses* ,inv) 1)
+                              (= (aref *grv-region* ,inv) (aref *grv-region* ,xv)))
+                     (setf (aref *grv-p-absorbed* ,inv) 1))))))))
+       nil)))
 
 (defmacro grv-p-uses-of (x inner-fn leaf-fn use-fn)
   "record uses of X's operands (or of its fused leaves when X absorbs an inner node)"
@@ -251,7 +262,7 @@
   (declare (type u32 then else))
   (let ((ok 1))
     (declare (type u32 ok))
-    (dotimes (k (aref *grv-rg-nres* then))
+    (dotimes (k (min (aref *grv-rg-nres* then) (aref *grv-rg-nres* else)))
       (let ((rt (grv-result then k)))
         (declare (type u32 rt))
         (when (and (= (aref *grv-type* rt) +grv-state+) (/= rt (grv-result else k)))
@@ -280,6 +291,7 @@
               (let ((k (aref *grv-kind* x)))
                 (declare (type u32 k))
                 (when (or (= (aref *grv-kind-effect* k) 1) (= k (grv-kind "load"))
+                          (= k (grv-kind "image-load")) (= k (grv-kind "sample"))
                           (= k (grv-kind "gamma")) (= k (grv-kind "theta"))
                           (/= (aref *grv-region* x) r))
                   (setq ok 0))))

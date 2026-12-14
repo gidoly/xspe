@@ -315,8 +315,9 @@
   (defun grv-kind-wide-p (k)
     "true when kind K takes or produces a 64-bit value (:u64)"
     (or (eq (getf (rest k) :type) :u64) (and (member :u64 (getf (rest k) :okinds)) t)))
-  (defun grv-type-number (name)
-    (ecase (grv-kind-prop name :type) (:any 0) (:u32 1) (:bool 2) (:state 3) (:tuple 4) (:u64 5))))
+  (defun grv-kw-type (kw)
+    (ecase kw (:any 0) (:u32 1) (:bool 2) (:state 3) (:tuple 4) (:u64 5)))
+  (defun grv-type-number (name) (grv-kw-type (grv-kind-prop name :type))))
 
 (defmacro grv-type-of (name) "the type of kind NAME's result" (grv-type-number name))
 
@@ -442,10 +443,9 @@
     (cond ((symbolp res) (or (cdr (assoc res leaves)) (error "grv: a rule's result reads ~S, no leaf" res)))
           ((eq (car res) :const) `(grv-make (grv-kind "const") ,type ,(second res) 0 0 0 0))
           ((eq (car res) :node)
-           (let* ((kind (second res)) (args (cddr res))
-                  (forms (mapcar (lambda (a) (grv-rule-build a leaves (if (and (consp a) (eq (car a) :const))
-                                                                          (grv-type-number kind) type)))
-                                 args)))
+           (let* ((kind (second res)) (args (cddr res)) (okinds (grv-kind-prop kind :okinds))
+                  (forms (loop for a in args for ok in okinds
+                               collect (grv-rule-build a leaves (grv-kw-type ok)))))
              `(grv-node ,(grv-kind-number kind) ,(grv-type-number kind) 0 ,(or (first forms) 0)
                         ,(or (second forms) 0) ,(or (third forms) 0) ,(length forms))))
           (t (error "grv: a rule's result ~S" res)))))
@@ -778,7 +778,9 @@
 (defun grv-stage (k x)
   "operand K of the next node of many (or result K of the region closed next) is X"
   (declare (type u32 k x))
-  (setf (aref *grv-stage* k) x)
+  (if (< k 256)
+      (setf (aref *grv-stage* k) x)
+      (setq *grv-full* 1))
   x)
 
 (defun grv-make-n (kind type imm n)
@@ -811,7 +813,7 @@
   "region R ends, its results *GRV-STAGE*'s first N; its parent is current again"
   (declare (type u32 r n))
   (when (> (+ *grv-nargs-used* n) +grv-args+)
-    (setq *grv-full* 1)
+    (setq *grv-full* 1 *grv-cur* (aref *grv-rg-parent* r))
     (return-from grv-region-close nil))
   (let ((at *grv-nargs-used*))
     (declare (type u32 at))
@@ -830,6 +832,7 @@
 (defun grv-region-into (r to)
   "region R's nodes and the regions in it are region TO's"
   (declare (type u32 r to))
+  (when (= r 0) (return-from grv-region-into nil))
   (let ((x (aref *grv-rg-first* r)))
     (declare (type u32 x))
     (loop
@@ -852,11 +855,14 @@
   (let ((g (grv-make-n (grv-kind "gamma") +grv-tuple+ (logior then (ash else 16)) 1))
         (arm (grv-arm (grv-kind "gamma") p)))
     (declare (type u32 g arm))
-    (setf (aref *grv-rg-owner* then) g (aref *grv-rg-owner* else) g)
+    (when (/= then 0) (setf (aref *grv-rg-owner* then) g))
+    (when (/= else 0) (setf (aref *grv-rg-owner* else) g))
     (when (/= arm 0)
       (setq *grv-ruled* (+ *grv-ruled* 1))
       (grv-region-into (if (= arm 1) then else) *grv-cur*)
-      (setf (aref *grv-rg-owner* (if (= arm 1) else then)) +grv-dropped+))
+      (let ((drop (if (= arm 1) else then)))
+        (declare (type u32 drop))
+        (when (/= drop 0) (setf (aref *grv-rg-owner* drop) +grv-dropped+))))
     g))
 
 (defun grv-theta-open (n)
@@ -886,7 +892,7 @@
   (declare (type u32 r n))
   (let ((x (grv-make-n (grv-kind "theta") +grv-tuple+ r n)))
     (declare (type u32 x))
-    (setf (aref *grv-rg-owner* r) x)
+    (when (/= r 0) (setf (aref *grv-rg-owner* r) x))
     x))
 
 (defun grv-out (x k type)
@@ -1060,8 +1066,9 @@
                    (when (= again 0) (return))
                    (setq again 0 p (grv-u (grv-result r n)))
                    (dotimes (k n)
-                     (let ((a (aref *grv-args* (+ (aref *grv-rg-args* r) k))))
-                       (declare (type u32 a))
+                     (let* ((rargs (aref *grv-rg-args* r))
+                            (a (if (/= rargs +grv-none+) (aref *grv-args* (+ rargs k)) +grv-none+)))
+                       (declare (type u32 rargs a))
                        (when (and (/= a +grv-none+) (= (grv-u a) 1)
                                   (= (logand p (grv-u (aref *grv-args* (+ at k))) (grv-u (grv-result r k))) 0))
                          (grv-set-u a 0)

@@ -60,3 +60,16 @@
   (unless (> *gx-ncall* +gx-calls-max+) (gxb-fail "callout-overflow graph did not exceed +gx-calls-max+")))
 (host-write-string "compile-callout-limit ok")
 (host-newline)
+
+;; 4. Pre-walk *grv-full* refusal returns +grv-none+ with reason 7 without walking.
+(grv-reset)
+(let ((s (grv "state0")) (in (grv "input" :imm 0)))
+  (declare (type u32 s in))
+  (grv-root (grv "output" s in :imm 0)))
+(setq *grv-full* 1)
+(let ((entry (grvx64-compile)))
+  (declare (type u32 entry))
+  (unless (= entry +grv-none+) (gxb-fail "full-graph compile unexpectedly succeeded"))
+  (unless (= *grvx64-why* 7) (gxb-fail "full-graph compile did not refuse with reason 7")))
+(host-write-string "compile-full-limit ok")
+(host-newline)
