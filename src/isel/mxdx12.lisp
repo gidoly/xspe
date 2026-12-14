@@ -260,6 +260,33 @@
                                          (v (if (< n 32) (logand (ash (mx-dx12-btag-imm ta) n) #xFFFFFFFF) 0)))
                                     (mx-dx12-btag-make 3 0 0 0 0 0 v))
                                   0)))
+                           ;; UNVERIFIED on RTX 4090: iscadd-r, iscadd-c, and iscadd32i bindless handle tracking
+                           ;; untested live (iscadd-i bindless PS handle verified in present_mxdx12_gpu).
+                           ((,(op 'iscadd-r) ,(op 'iscadd-c) ,(op 'iscadd-i) ,(op 'iscadd32i))
+                            (let* ((is32 (= idx ,(op 'iscadd32i)))
+                                   (avg (if is32 0 (ldb (byte 2 48) w)))
+                                   (shift (if is32 (ldb (byte 5 53) w) (ldb (byte 5 39) w)))
+                                   (ra (ldb (byte 8 8) w))
+                                   (tb (cond (is32 (mx-dx12-btag-make 3 0 0 0 0 0 (ldb (byte 32 20) w)))
+                                             ((= idx ,(op 'iscadd-c))
+                                              (mx-dx12-btag-make 1 0 (ldb (byte 5 34) w) (ldb (byte 14 20) w) 0 0 0))
+                                             ((= idx ,(op 'iscadd-i))
+                                              (mx-dx12-btag-make 3 0 0 0 0 0 (mx-dx12-bimm w)))
+                                             (t (mx-dx12-track-walk code i-block b-start b-end i-term i-a exitb
+                                                                    b prev (ldb (byte 8 20) w) (+ depth 1) visited)))))
+                              (declare (type (unsigned-byte 32) avg shift ra) (type (unsigned-byte 64) tb))
+                              (if (and (= avg 0) (/= tb 0))
+                                  (let ((ta (if (= ra 255)
+                                                (mx-dx12-btag-make 3 0 0 0 0 0 0)
+                                                (mx-dx12-track-walk code i-block b-start b-end i-term i-a exitb
+                                                                    b prev ra (+ depth 1) visited))))
+                                    (if (and (/= ta 0) (= (mx-dx12-btag-mode ta) 3))
+                                        (let ((sta (mx-dx12-btag-make
+                                                    3 0 0 0 0 0
+                                                    (logand (ash (mx-dx12-btag-imm ta) (logand shift 31)) #xFFFFFFFF))))
+                                          (mx-dx12-combine-tags 1 sta tb))
+                                        0))
+                                  0)))
                            (otherwise 0)))))))
                (when (<= i start) (return))
                (setq i (- i 1))))
@@ -335,7 +362,10 @@
           isa.sm53::i2i-r isa.sm53::i2i-c isa.sm53::i2i-i
           isa.sm53::i2f-r isa.sm53::i2f-c isa.sm53::i2f-i
           isa.sm53::pset isa.sm53::psetp isa.sm53::cset isa.sm53::csetp
-          isa.sm53::r2p-i
+          ;; UNVERIFIED on RTX 4090: p2r-r, p2r-c, and r2p-c verified in isel_sm53dxil_xl (dxc/dxil.dll)
+          ;; only; r2p-r and p2r-i verified live on RTX 4090 in present_mxdx12_gpu.
+          isa.sm53::p2r-r isa.sm53::p2r-c isa.sm53::p2r-i
+          isa.sm53::r2p-r isa.sm53::r2p-c isa.sm53::r2p-i
           isa.sm53::bra isa.sm53::brx isa.sm53::jmp isa.sm53::jmx
           isa.sm53::ssy isa.sm53::sync isa.sm53::pbk isa.sm53::brk
           isa.sm53::cal isa.sm53::jcal isa.sm53::pret isa.sm53::ret
@@ -350,7 +380,7 @@
           isa.sm53::fcmp-r isa.sm53::fcmp-rc isa.sm53::fcmp-cr isa.sm53::fcmp-i
           isa.sm53::fchk-r isa.sm53::fchk-c isa.sm53::fchk-i
           isa.sm53::rro-r isa.sm53::rro-c isa.sm53::rro-i isa.sm53::mufu
-          isa.sm53::f2f-r isa.sm53::f2f-c isa.sm53::f2f-i isa.sm53::f2i-r isa.sm53::f2i-c
+          isa.sm53::f2f-r isa.sm53::f2f-c isa.sm53::f2f-i isa.sm53::f2i-r isa.sm53::f2i-c isa.sm53::f2i-i
           isa.sm53::ldc isa.sm53::al2p isa.sm53::ald isa.sm53::ast isa.sm53::ipa isa.sm53::isberd
           isa.sm53::texs isa.sm53::tlds isa.sm53::tld4s
           isa.sm53::tex isa.sm53::tld isa.sm53::tld4 isa.sm53::txq
@@ -1577,25 +1607,33 @@
 (defun mx-dx12-clear (p ch)
   "execute a Maxwell 3D clear event on the DX12 presenter"
   (declare (type present:present p) (type (unsigned-byte 32) ch))
+  (unless (isa.sm53::mx-render-on-p ch)
+    (return-from mx-dx12-clear nil))
   (mx-derive-targets ch *mx-gfx*)
   (let* ((gfx *mx-gfx*)
-         (aspects (gs clear aspects))
+         (cmask (logand (gs clear write-mask) #xF))
+         ;; UNVERIFIED on RTX 4090: zero stencil-mask skip, cmask=0 color skip, and negative gx/gy clipping.
+         (aspects (logand (gs clear aspects) (if (= (gs clear stencil-mask) 0) (lognot 4) #xFF)))
          (pw (max 1 (gs pass width)))
          (ph (max 1 (gs pass height)))
-         (x0 (max 0 (gs clear x)))
-         (y0 (max 0 (gs clear y)))
-         (cw (min (gs clear width) (if (> pw x0) (- pw x0) 0)))
-         (ch-px (min (gs clear height) (if (> ph y0) (- ph y0) 0)))
+         (gx (gs clear x))
+         (gy (gs clear y))
+         (x0 (min (the (signed-byte 32) pw) (max 0 gx)))
+         (y0 (min (the (signed-byte 32) ph) (max 0 gy)))
+         (x1 (min (the (signed-byte 32) pw) (+ gx (the (signed-byte 32) (gs clear width)))))
+         (y1 (min (the (signed-byte 32) ph) (+ gy (the (signed-byte 32) (gs clear height)))))
+         (cw (if (> x1 x0) (- x1 x0) 0))
+         (ch-px (if (> y1 y0) (- y1 y0) 0))
          (att (gs clear attachment))
          (cimg 0)
          (dimg 0))
     (declare (type (unsigned-byte 32) pw ph cw ch-px att cimg dimg)
-             (type (unsigned-byte 8) aspects)
-             (type (signed-byte 32) x0 y0))
+             (type (unsigned-byte 8) cmask aspects)
+             (type (signed-byte 32) gx gy x0 y0 x1 y1))
     (when (or (= cw 0) (= ch-px 0) (= aspects 0))
       (return-from mx-dx12-clear nil))
     (present:present-frame p)
-    (when (and (/= (logand aspects 1) 0) (< att (min 8 (gs color-target count))))
+    (when (and (/= (logand aspects 1) 0) (/= cmask 0) (< att (min 8 (gs color-target count))))
       (let ((ca (gs attachment att address))
             (cf (gs color-target att format)))
         (declare (type (unsigned-byte 64) ca) (type (unsigned-byte 32) cf))
@@ -1619,11 +1657,10 @@
           (present:present-target-use dimg 0)
           (mx-dx12-mark-target-dirty dimg))))
     (let* ((dmask (if (and (/= dimg 0) (/= (gs depth-target stencil-format) 0)) 6 2))
-           (cmask (logand (gs clear write-mask) #xF))
            (c-en (if (and (/= cimg 0) (/= cmask 0)) 1 0))
            (dx-aspects (logior c-en
                                (if (/= dimg 0) (logand aspects dmask) 0))))
-      (declare (type (unsigned-byte 8) dmask cmask c-en dx-aspects))
+      (declare (type (unsigned-byte 8) dmask c-en dx-aspects))
       (when (/= dx-aspects 0)
         ;; UNVERIFIED: partial Maxwell clear write-mask routing compiled & routed to
         ;; hardware-validated present-clear-masked; partial-mask Maxwell trigger untested in mxdx12_gpu.
@@ -2676,6 +2713,8 @@
 (defun mx-dx12-draw (p ch)
   "execute a Maxwell 3D draw event through the DX12 presenter"
   (declare (type present:present p) (type (unsigned-byte 32) ch))
+  (unless (isa.sm53::mx-render-on-p ch)
+    (return-from mx-dx12-draw nil))
   (present:present-frame p)
   (setq *mx-dx12-sync-gen* (+ *mx-dx12-sync-gen* 1))
   (mx-dx12-drain-retired-shaders p)
@@ -2714,13 +2753,36 @@
           (return-from mx-dx12-draw nil)))
       (dotimes (i (max 1 (min (gfx-ref pg viewport count) 16)))
         (let ((vw (gfx-ref pg viewport i width))
-              (vh (gfx-ref pg viewport i height)))
+              (vh (gfx-ref pg viewport i height))
+              (zmin (gfx-ref pg viewport i min-depth))
+              (zmax (gfx-ref pg viewport i max-depth)))
           (when (< vw 0.0)
             (setf (gfx-ref pg viewport i x) (+ (gfx-ref pg viewport i x) vw)
                   (gfx-ref pg viewport i width) (- vw)))
           (when (< vh 0.0)
             (setf (gfx-ref pg viewport i y) (+ (gfx-ref pg viewport i y) vh)
-                  (gfx-ref pg viewport i height) (- vh)))))
+                  (gfx-ref pg viewport i height) (- vh)))
+          (setf (gfx-ref pg viewport i min-depth) (min (max zmin 0.0) 1.0)
+                (gfx-ref pg viewport i max-depth) (min (max zmax 0.0) 1.0))))
+      (let ((pw (max 1 (gfx-ref gfx pass width)))
+            (ph (max 1 (gfx-ref gfx pass height))))
+        (declare (type (unsigned-byte 32) pw ph))
+        (dotimes (i (max 1 (min (gfx-ref pg scissor count) 16)))
+          ;; UNVERIFIED on RTX 4090: negative scissor rx/ry clamping (positive 128x128 -> 64x64 clamp verified).
+          (let* ((rx (gfx-ref pg scissor i x))
+                 (ry (gfx-ref pg scissor i y))
+                 (rw (gfx-ref pg scissor i width))
+                 (rh (gfx-ref pg scissor i height))
+                 (scx (min (max rx 0) (the (signed-byte 32) pw)))
+                 (scy (min (max ry 0) (the (signed-byte 32) ph)))
+                 (aw (if (< rx 0) (+ (the (signed-byte 32) rw) rx) (the (signed-byte 32) rw)))
+                 (ah (if (< ry 0) (+ (the (signed-byte 32) rh) ry) (the (signed-byte 32) rh))))
+            (declare (type (signed-byte 32) rx ry scx scy aw ah)
+                     (type (unsigned-byte 32) rw rh))
+            (setf (gfx-ref pg scissor i x) scx
+                  (gfx-ref pg scissor i y) scy
+                  (gfx-ref pg scissor i width) (max 0 (min aw (- (the (signed-byte 32) pw) scx)))
+                  (gfx-ref pg scissor i height) (max 0 (min ah (- (the (signed-byte 32) ph) scy)))))))
       (when (= (mx-dx12-prepare-inputs gfx pg) 0)
         (mx-dx12-unshaded 4)
         (return-from mx-dx12-draw nil))

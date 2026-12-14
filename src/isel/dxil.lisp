@@ -59,7 +59,8 @@
            (if (<= -2147483648 (fcvt-to-int :f32 :rtz x -2147483649 2147483648) 2147483647)
                (wrap 32 (fcvt-to-int :f32 :rtz x -2147483649 2147483648))
                (undefined-behavior)))
-       (if (not (and (= (fle :f32 #xCF000000 x) 1) (= (flt :f32 x #x4F800000) 1)))
+       ;; UNVERIFIED on RTX 4090: exact [2^31 - 128, 2^31) saturation boundary not tested live on hardware.
+       (if (not (and (= (fle :f32 #xCF000000 x) 1) (= (flt :f32 x #x4F000000) 1)))
            (undefined-behavior)
            (wrap 32 (fcvt-to-int :f32 :rtz x -2147483648 2147483647)))))
     "Normalization rules for DXIL float semantics, matching *SPV-FLOAT-RULES*.")
@@ -269,11 +270,21 @@
 
   ;; ---- scalar GPU host layer (:dxil-gpu, *dxil-gpu-float-hosts*, over host-gpu.lisp) ----
 
+  (defun dxil-i2f-alternatives (expr kind)
+    "Widen sub-32-bit signed integers in int-to-f to 32-bit sext so sitofp matches."
+    ;; UNVERIFIED on RTX 4090: .S8 signed i2f-r verified in isel_sm53dxil_xl (dxc/dxil.dll) only (.S16 verified on RTX 4090).
+    (declare (ignore kind))
+    (when (and (consp expr) (eq (car expr) 'int-to-f) (= (length expr) 4)
+               (member (second expr) '(:f32 :f64))
+               (consp (fourth expr)) (eq (car (fourth expr)) 'sext)
+               (integerp (second (fourth expr))) (< (second (fourth expr)) 32))
+      (list `(int-to-f ,(second expr) ,(third expr) (sext 32 (wrap 32 ,(fourth expr)))))))
+
   (defun dxil-gpu-alternatives (expr kind)
     "GPU-SCALAR-ALTERNATIVES extended for DXIL, which lacks standalone integer
      negate, bitwise NOT, and boolean NOT: offer sub(0, a), xor(a, -1), and
-     xor(b, 1)."
-    (let ((out (gpu-scalar-alternatives expr kind)))
+     xor(b, 1), plus widened sub-32-bit signed int-to-f."
+    (let ((out (append (dxil-i2f-alternatives expr kind) (gpu-scalar-alternatives expr kind))))
       (when (consp expr)
         (cond
           ;; (wrap w (- a)) and (wrap w (- (sext w a))) -> (wrap w (- 0 a))
@@ -460,6 +471,16 @@
     :operand gpu-operand-value :write-kind gpu-scalar-write-kind :alternatives dxil-gpu-alternatives
     :memory (:order :le :read le-mem :write le-store :address-width 32))
 
+  (defun dxil-gpu-bind-target (tile p k target)
+    "Reject bitcast(:f32 -> :u32) on integer float-to-int conversion ifs where
+     an :f32 leaf on the NaN=0 arm would produce a cost-0 NIL-branch plan."
+    (declare (ignore p k))
+    (if (and (equal (getf tile :op) "bitcast")
+             (consp target) (member (car target) '(if wrap))
+             (mentions-p target '(fcvt-to-int)))
+        :reject
+        target))
+
   (defun dxil-gpu-float-host (fenv &optional (policy :exact))
     "Host table of DXIL scalar integer + window + float tiles under float environment FENV and POLICY."
     (check-type policy (member :exact :any-nan))
@@ -467,6 +488,7 @@
           :leaf-p #'gpu-scalar-leaf-p
           :cost #'dxil-scalar-tile-cost
           :operand #'gpu-operand-value
+          :bind-target #'dxil-gpu-bind-target
           :write-kind #'gpu-scalar-write-kind
           :memory '(:order :le :read le-mem :write le-store :address-width 32)
           :alternatives (ecase policy

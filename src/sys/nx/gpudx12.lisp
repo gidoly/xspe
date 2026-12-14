@@ -189,13 +189,18 @@
                       (gfx-ref cg scissor count) 1)
                 (unless (= (mxdx12::mx-dx12-color-kind cf) 0)
                   (setf (gfx-ref cg blend 0 enable) 0))
-                (let ((scx (min (max (gfx-ref gfx scissor 0 x) 0) pw))
-                      (scy (min (max (gfx-ref gfx scissor 0 y) 0) ph)))
-                  (declare (type (signed-byte 32) scx scy))
+                ;; UNVERIFIED on RTX 4090: negative scissor rx/ry clamping in draw-texture path.
+                (let* ((rx (gfx-ref gfx scissor 0 x))
+                       (ry (gfx-ref gfx scissor 0 y))
+                       (scx (min (max rx 0) pw))
+                       (scy (min (max ry 0) ph))
+                       (aw (if (< rx 0) (+ (the (signed-byte 32) (gfx-ref gfx scissor 0 width)) rx) (gfx-ref gfx scissor 0 width)))
+                       (ah (if (< ry 0) (+ (the (signed-byte 32) (gfx-ref gfx scissor 0 height)) ry) (gfx-ref gfx scissor 0 height))))
+                  (declare (type (signed-byte 32) rx ry scx scy aw ah))
                   (setf (gfx-ref cg scissor 0 x) scx
                         (gfx-ref cg scissor 0 y) scy
-                        (gfx-ref cg scissor 0 width) (min (gfx-ref gfx scissor 0 width) (- pw scx))
-                        (gfx-ref cg scissor 0 height) (min (gfx-ref gfx scissor 0 height) (- ph scy))))
+                        (gfx-ref cg scissor 0 width) (max 0 (min aw (- pw scx)))
+                        (gfx-ref cg scissor 0 height) (max 0 (min ah (- ph scy)))))
                 (present:present-pass cg)
                 (let ((pso (present:present-pipeline cg)))
                   (declare (type (unsigned-byte 64) pso))

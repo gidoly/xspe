@@ -38,7 +38,8 @@
           isa.sm53::bfe-i isa.sm53::bfi-i
           isa.sm53::imul-r isa.sm53::imul-i isa.sm53::imul32i isa.sm53::imad-r isa.sm53::imad-i isa.sm53::imad32i
           isa.sm53::xmad-r isa.sm53::xmad-i isa.sm53::lea-lr isa.sm53::lea-hr isa.sm53::icmp-r isa.sm53::icmp-i
-          isa.sm53::i2i-r isa.sm53::pset isa.sm53::psetp isa.sm53::cset isa.sm53::csetp isa.sm53::r2p-i
+          isa.sm53::i2i-r isa.sm53::pset isa.sm53::psetp isa.sm53::cset isa.sm53::csetp
+          isa.sm53::p2r-r isa.sm53::p2r-c isa.sm53::p2r-i isa.sm53::r2p-r isa.sm53::r2p-c isa.sm53::r2p-i
           isa.sm53::ldc isa.sm53::al2p
           isa.sm53::bra isa.sm53::brx isa.sm53::ssy isa.sm53::sync
           isa.sm53::pbk isa.sm53::brk
@@ -46,7 +47,7 @@
           isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fmul-r
           isa.sm53::fsetp-r isa.sm53::fset-r isa.sm53::fcmp-r isa.sm53::fcmp-i
           isa.sm53::fchk-r isa.sm53::rro-r isa.sm53::rro-i
-          isa.sm53::f2f-r isa.sm53::f2i-r isa.sm53::i2f-r isa.sm53::i2f-c
+          isa.sm53::f2f-r isa.sm53::f2i-r isa.sm53::f2i-i isa.sm53::i2f-r isa.sm53::i2f-c
           isa.sm53::nop isa.sm53::depbar isa.sm53::bar isa.sm53::membar
           isa.sm53::cctl isa.sm53::cctll isa.sm53::bpt))
 
@@ -261,6 +262,24 @@
                  (csetp :pred-d 0 :pred-dn 7 :pred-s 7 :bop 0 :cc-test 2)
                  (cset :rd 9 :pred-s 7 :bop 0 :bf 0 :cc-test 2)
                  (iadd-r :rd 0 :ra 8 :rb 9)
+                 (exit)))
+  (dx-run-case "cs-wave2-pred-conv" xl
+               '((mov32i :rd 1 :imm32 #xFFFFFFFF)
+                 (mov32i :rd 2 :imm32 1)
+                 (mov32i :rd 10 :imm32 #x80)
+                 (i2f-r :rd 3 :rb 1 :src-fmt 1 :dst-fmt 2 :signed 1 :rnd 0 :sel 0)
+                 (i2f-r :rd 4 :rb 10 :src-fmt 0 :dst-fmt 2 :signed 1 :rnd 0 :sel 0)
+                 (f2i-i :rd 5 :imm #x40000 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 0)
+                 (r2p-r :ra 2 :rb 2 :flags 0 :byte-sel 0)
+                 (r2p-c :ra 1 :cbuf-bank 0 :cbuf-offset 0 :flags 0 :byte-sel 0)
+                 (p2r-r :rd 6 :ra 2 :rb 2 :flags 0 :byte-sel 0)
+                 (p2r-c :rd 7 :ra 1 :cbuf-bank 0 :cbuf-offset 0 :flags 0 :byte-sel 0)
+                 (p2r-i :rd 8 :ra 255 :imm #x7F :flags 0 :byte-sel 0)
+                 (iadd-r :rd 0 :ra 5 :rb 6)
+                 (iadd-r :rd 0 :ra 0 :rb 7)
+                 (iadd-r :rd 0 :ra 0 :rb 8)
+                 (iadd-r :rd 9 :ra 3 :rb 4)
+                 (iadd-r :rd 0 :ra 0 :rb 9)
                  (exit)))
   ;; Direct window UAV + barrier DXIL emission check (u0 + u1 + dx.op.barrier)
   (let* ((m (isa.dxil:make-dxil-module)))
