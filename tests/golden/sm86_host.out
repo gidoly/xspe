@@ -62,4 +62,15 @@ track cfg pred bank1                     00000001
 track cfg pred off1                      00000007
 track guarded write -> 0                 00000000
 track unwritten reg -> 0                 00000000
+track uldc.64 hi off1                    00000009
+track uldc-idx.64 hi bank1               00000004
+track uldc-idx.64 hi off1                00000009
+track shf-ir lsr imm                     00001234
+track shf-ir asr imm                     F8000001
+track sel-rr agree bank1                 00000001
+track sel-rr agree off1                  00000004
+track sel-rr disagree -> 0               00000000
+track ldg.128 clobbers rd+3              00000000
+track ldg.128 keeps rd+4                 00000006
+track ldg-nou.128 clobbers rd+3          00000000
 [exit 0]

@@ -16,9 +16,9 @@
 ;;;;          68 (the last a uniform one with C-UNIFORM): the table at
 ;;;;          64-66 and 72-76 into PRED-D, the one at 16-23 into PRED-DN
 ;;;;
-;;;; Refused: PSETP (the Sail's note: how it combines its predicates is not
-;;;; known; it writes false, a translator's choice) and UISETP's -ri form
-;;;; (no immediate field: defsm.lisp's header).
+;;;; Refused: UISETP's -ri form (no immediate field: defsm.lisp's header).
+;;;; UNVERIFIED: PSETP boolean-op combine order inferred relative to ScarletNX
+;;;; sm86.sail execute_PSETP (which clears both targets on cull programs).
 
 (in-package :isa.sm86)
 
@@ -60,6 +60,7 @@
 (defsm86 plop3 (:doc "PLOP3: two truth tables of three predicates") (plop3-body 0))
 (defsm86 uplop3 (:doc "UPLOP3: PLOP3 of the uniform predicates") (plop3-body 1))
 
+;; UNVERIFIED: derived from ScarletNX sm86.sail execute_PSETP (boolean op combine inferred).
 (defsm86 psetp (:doc "PSETP: combine three predicates by two boolean ops into pred-d and pred-dn")
   (let* ((a (pred-at 0 pred-a pred-a-not))
          (b (pred-at 0 pred-b pred-b-not))

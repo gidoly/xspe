@@ -43,6 +43,8 @@
       isa.sm86::break isa.sm86::errbar
       isa.sm86::warpsync-rr isa.sm86::warpsync-ir isa.sm86::warpsync-cr isa.sm86::warpsync-ur
       isa.sm86::lepc
+      ;; UNVERIFIED: derived from ScarletNX sm86.sail execute_BMOV_* (barrier clears into RZ / B0..B15).
+      isa.sm86::bmov-r isa.sm86::bmov-bi isa.sm86::bmov-bl
       ;; moves
       isa.sm86::mov-rr isa.sm86::mov-ir isa.sm86::mov-cr isa.sm86::mov-ur
       isa.sm86::umov-ir isa.sm86::umov-ur
@@ -59,7 +61,8 @@
       isa.sm86::usel-rr isa.sm86::usel-ir
       isa.sm86::popc-rr isa.sm86::popc-cr isa.sm86::popc-ur
       isa.sm86::upopc-rr isa.sm86::upopc-ri
-      isa.sm86::brev-ir isa.sm86::ubrev-ir
+      isa.sm86::brev-rr isa.sm86::brev-ir isa.sm86::brev-cr isa.sm86::brev-ur
+      isa.sm86::ubrev-rr isa.sm86::ubrev-ir
       isa.sm86::iabs-rr isa.sm86::iabs-ir isa.sm86::iabs-cr isa.sm86::iabs-ur
       isa.sm86::lea-rr isa.sm86::lea-ri isa.sm86::lea-rc
       isa.sm86::lea-ir isa.sm86::lea-cr isa.sm86::lea-ur isa.sm86::lea-ru
@@ -67,11 +70,16 @@
       isa.sm86::lop3-rr isa.sm86::lop3-ri isa.sm86::lop3-rc
       isa.sm86::lop3-ir isa.sm86::lop3-cr isa.sm86::lop3-ur isa.sm86::lop3-ru
       isa.sm86::ulop3-rr isa.sm86::ulop3-ri isa.sm86::ulop3-ir
-      isa.sm86::shf-ir isa.sm86::ushf-ir
+      isa.sm86::shf-rr isa.sm86::shf-ri isa.sm86::shf-rc
+      isa.sm86::shf-ir isa.sm86::shf-cr isa.sm86::shf-ur isa.sm86::shf-ru
+      isa.sm86::ushf-rr isa.sm86::ushf-ri isa.sm86::ushf-ir
       ;; predicates and system register transfers
       isa.sm86::isetp-rr isa.sm86::isetp-ir isa.sm86::isetp-cr isa.sm86::isetp-ur
       isa.sm86::uisetp-rr isa.sm86::uisetp-ir
       isa.sm86::plop3 isa.sm86::uplop3
+      ;; UNVERIFIED: derived from ScarletNX sm86.sail execute_PSETP (predicate combine inferred).
+      isa.sm86::psetp
+      isa.sm86::p2r-ir isa.sm86::up2ur-rr isa.sm86::up2ur-ri isa.sm86::up2ur-ir
       isa.sm86::r2p-ir
       isa.sm86::cs2r isa.sm86::r2ur
       ;; single-precision floating point
@@ -85,6 +93,7 @@
       isa.sm86::fsetp-rr isa.sm86::fsetp-ir isa.sm86::fsetp-cr isa.sm86::fsetp-ur
       isa.sm86::fsel-rr isa.sm86::fsel-ir isa.sm86::fsel-cr isa.sm86::fsel-ur
       isa.sm86::mufu-rr isa.sm86::mufu-cr isa.sm86::mufu-ur
+      isa.sm86::f2f-rr isa.sm86::f2f-cr isa.sm86::f2f-ur
       isa.sm86::f2i-rr isa.sm86::f2i-cr isa.sm86::f2i-ur
       isa.sm86::i2f-rr isa.sm86::i2f-cr isa.sm86::i2f-ur
       isa.sm86::frnd-rr isa.sm86::frnd-ir isa.sm86::frnd-cr isa.sm86::frnd-ur
@@ -125,7 +134,12 @@
      :uniform-range ,uniform-range
      :names #.*sm86spv-names*))
 
-(define-sm86-spv-translator sm86spv :hosts (:spv-float-any))
+;; Try flush-to-zero before preserve (step 9 G9): .FTZ shaders get native DenormFlushToZero,
+;; non-FTZ shaders fall back cleanly to DenormPreserve; mle selects exact NaN hosts.
+(define-sm86-spv-translator sm86spv
+  :hosts #.(if (eq (build-value :mode :hle) :mle)
+               '(:spv-float-flush :spv-float)
+               '(:spv-float-flush-any :spv-float-any)))
 
 (defun sm86spv-setup-sph4 (x sph4 stage &optional (parts 1))
   "Configure SM86SPV-XL X for STAGE (shade-stage vertex or fragment) from 32-word SPH v4 SPH4.
