@@ -248,7 +248,10 @@
   "ADMA2: the descriptor table at the ADMA system address, 8-byte descriptors (12 in 64-bit mode,
    16 in version 4's 64-bit mode); each transfer descriptor takes the card's bytes in order"
   (declare (type sdhci h))
-  (let* ((card (sdhci-card h)) (wide (= (ldb (byte 2 3) (sdhci-r h #x28)) 3))
+  (let* ((card (sdhci-card h))
+         ;; SDHCI 4.0: Host Version 4 + 64-bit Addressing uses 16-byte 64-bit ADMA2 descriptors even with DMA Select = 10b
+         (wide (or (= (ldb (byte 2 3) (sdhci-r h #x28)) 3)
+                   (and (sdhci-v4-p h) (sdhci-64-p h))))
          (dsize (if wide (if (sdhci-v4-p h) 16 12) 8))
          (d (sdhci-dma-addr h)) (have 0) (used 0) (done 0) (steps 0))
     (sdhci-new-transfer h)
@@ -333,6 +336,12 @@
     ;; 00h-3Fh and 50h-7Fh: the registers that are not capabilities
     (dotimes (i 16) (setf (sdhci-r h (* 4 i)) 0))
     (dotimes (i 12) (setf (sdhci-r h (+ #x50 (* 4 i))) 0)))
+  (when (logbitp 1 mask)
+    ;; SW_RESET_CMD: clear CMD-line error interrupt status (bits 19:16: timeout, CRC, end bit, index)
+    (setf (sdhci-r h #x30) (logand (sdhci-r h #x30) (lognot #x000F0000))))
+  (when (logbitp 2 mask)
+    ;; SW_RESET_DAT: clear DAT-line error/buffer status (bits 22:20 data errors, bit 5 buffer read ready)
+    (setf (sdhci-r h #x30) (logand (sdhci-r h #x30) (lognot #x00700020))))
   (when (/= 0 (logand mask 5))
     (setf (sdhci-paused h) 0 (sdhci-left h) 0))
   (sdhci-update-irq h))

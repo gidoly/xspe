@@ -181,16 +181,20 @@
              w))))
 
 (defsvc connect-to-named-port
-  (let ((w (port-name name)))
-    (cond ((= w #xFFFFFFFFFFFFFFFE) rc-invalid-pointer)
-          ((= w #xFFFFFFFFFFFFFFFF) rc-out-of-range)
-          ((or (= w 0) (= (service-iface w) 0)) rc-not-found)
-          (t (let ((o (obj-new (service-iface w) w)))
-               (if (= o obj-max)
-                   rc-out-of-handles
-                   (let ((h (session-new o)))
-                     (setq out-handle h)
-                     (if (= h 0) rc-out-of-handles rc-ok))))))))
+  (let ((lr (kport-connect-named name)))
+    (declare (type (unsigned-byte 32) lr))
+    (if (/= lr rc-not-found)
+        (progn (when (= lr rc-ok) (setq out-handle *ksess-new-cli*)) lr)
+        (let ((w (port-name name)))
+          (cond ((= w #xFFFFFFFFFFFFFFFE) rc-invalid-pointer)
+                ((= w #xFFFFFFFFFFFFFFFF) rc-out-of-range)
+                ((or (= w 0) (= (service-iface w) 0)) rc-not-found)
+                (t (let ((o (obj-new (service-iface w) w)))
+                     (if (= o obj-max)
+                         rc-out-of-handles
+                         (let ((h (session-new o)))
+                           (setq out-handle h)
+                           (if (= h 0) rc-out-of-handles rc-ok))))))))))
 
 (defsvc send-sync-request
   (if (/= (handle-object session-handle handle-client-session) handle-none)

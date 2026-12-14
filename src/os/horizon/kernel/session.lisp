@@ -390,30 +390,63 @@
                              out-client-handle ch)
                        rc-ok)))))))
 
+(defun kport-connect-slot (p)
+  "open a new session pair to server port slot P -> Result (client handle in *KSESS-NEW-CLI*)"
+  (declare (type (unsigned-byte 32) p))
+  (cond ((= (aref *kport-srv-open* p) 0) rc-session-closed)
+        ((or (>= (aref *kport-active* p) (aref *kport-max-sess* p))
+             (>= (aref *kport-qlen* p) kport-qmax))
+         rc-out-of-resource)
+        (t
+         (let ((r (ksess-new-pair (aref *kport-light* p) (+ p 1))))
+           (declare (type (unsigned-byte 32) r))
+           (when (= r rc-ok)
+             (let ((tail (aref *kport-qtail* p)))
+               (declare (type (unsigned-byte 32) tail))
+               (setf (aref *kport-active* p) (+ (aref *kport-active* p) 1)
+                     (aref *kport-queue* (+ (* p kport-qmax) tail)) *ksess-new-srv*
+                     (aref *kport-qtail* p) (mod (+ tail 1) kport-qmax)
+                     (aref *kport-qlen* p) (+ (aref *kport-qlen* p) 1))
+               (sync-wake (+ sync-server-port p))))
+           r))))
+
+(defun kport-connect-named (name-addr)
+  "connect to a local named port registered by svcManageNamedPort -> Result (client handle in *KSESS-NEW-CLI*)"
+  (declare (type (unsigned-byte 64) name-addr))
+  (if (not (vm-mapped name-addr 1))
+      rc-invalid-pointer
+      (let ((n 0) (bad 0))
+        (declare (type (unsigned-byte 32) n) (type (unsigned-byte 8) bad))
+        (loop while (< n 12) do
+          (if (not (vm-mapped (+ name-addr n) 1))
+              (progn (setq bad 1) (return))
+              (let ((c (wr8 (+ name-addr n))))
+                (when (= c 0) (return))
+                (setq n (+ n 1)))))
+        (cond ((= bad 1) rc-invalid-pointer)
+              ((= n 12) rc-out-of-range)
+              ((= n 0) rc-not-found)
+              (t
+               (dotimes (k kport-max rc-not-found)
+                 (when (and (= (aref *kport-used* k) 1) (= (aref *kport-named-used* k) 1))
+                   (let ((eq 1))
+                     (dotimes (i 12)
+                       (when (/= (aref *kport-names* (+ (* k 12) i)) (if (< i n) (wr8 (+ name-addr i)) 0))
+                         (setq eq 0)))
+                     (when (= eq 1) (return (kport-connect-slot k)))))))))))
+
 ;; svcConnectToPort (0x72)
 (defsvc connect-to-port
   (let ((p (handle-object port handle-client-port)))
     (declare (type (unsigned-byte 32) p))
-    (cond ((= p handle-none) rc-invalid-handle)
-          ((= (aref *kport-srv-open* p) 0) rc-session-closed)
-          ((or (>= (aref *kport-active* p) (aref *kport-max-sess* p))
-               (>= (aref *kport-qlen* p) kport-qmax))
-           rc-out-of-resource)
-          (t
-           (let ((r (ksess-new-pair (aref *kport-light* p) (+ p 1))))
-             (declare (type (unsigned-byte 32) r))
-             (when (= r rc-ok)
-               (let ((tail (aref *kport-qtail* p)))
-                 (declare (type (unsigned-byte 32) tail))
-                 (setf (aref *kport-active* p) (+ (aref *kport-active* p) 1)
-                       (aref *kport-queue* (+ (* p kport-qmax) tail)) *ksess-new-srv*
-                       (aref *kport-qtail* p) (mod (+ tail 1) kport-qmax)
-                       (aref *kport-qlen* p) (+ (aref *kport-qlen* p) 1))
-                 (sync-wake (+ sync-server-port p))
-                 (setq out-handle *ksess-new-cli*)))
-             r)))))
+    (if (= p handle-none)
+        rc-invalid-handle
+        (let ((r (kport-connect-slot p)))
+          (declare (type (unsigned-byte 32) r))
+          (when (= r rc-ok) (setq out-handle *ksess-new-cli*))
+          r))))
 
-;; svcSendSyncRequestLight (0x20) [UNVERIFIED]
+;; svcSendSyncRequestLight (0x20)
 (defsvc send-sync-request-light
   (let ((s (handle-object session-handle handle-light-client-session)))
     (declare (type (unsigned-byte 32) s))
@@ -439,7 +472,7 @@
                  (return)))
              rc-ok)))))
 
-;; svcReplyAndReceiveLight (0x42) [UNVERIFIED]
+;; svcReplyAndReceiveLight (0x42)
 (defsvc reply-and-receive-light
   (let ((s (handle-object handle handle-light-server-session)))
     (declare (type (unsigned-byte 32) s))
@@ -469,7 +502,7 @@
                     (setf (aref *thr-warg0* *thr-current*) 0 (aref *thr-warg1* *thr-current*) 0)
                     rc-ok)))))))
 
-;; svcManageNamedPort (0x71) [UNVERIFIED]
+;; svcManageNamedPort (0x71)
 (defsvc manage-named-port
   (cond ((<= max-sessions 0) rc-out-of-range)
         ((not (vm-mapped name 1)) rc-invalid-pointer)
@@ -516,7 +549,7 @@
                                            rc-out-of-handles)
                                     (progn (setq out-server-handle sh) rc-ok)))))))))))))
 
-;; svcSendAsyncRequestWithUserBuffer (0x23) [UNVERIFIED]
+;; svcSendAsyncRequestWithUserBuffer (0x23)
 (defsvc send-async-request-with-user-buffer
   (let ((r (vm-ipc-user-buffer message-buffer message-buffer-size)))
     (declare (type (unsigned-byte 32) r))

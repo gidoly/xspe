@@ -96,7 +96,7 @@ ScarletNX's (`src/nx/hle/services/`, [SCARLETNX]).
 | `ndrm.lisp` | Promoted `ndrm` IPC commands (58 commands + 2 promoted interfaces, services `ndrm:la`, `ndrm:lu`, `UNVERIFIED`) |
 | `news.lisp` | Promoted `news` IPC commands (19 commands, `UNVERIFIED`) |
 | `nfc.lisp` | Promoted `nfc` IPC commands (50 commands + 6 promoted interfaces, services `nfc:sys`, `nfc:mf:u`, `UNVERIFIED`) |
-| `nfp.lisp` | Promoted `nfp` IPC commands (71 commands + 4 promoted interfaces, `UNVERIFIED`) |
+| `nfp.lisp` | Promoted `nfp` IPC commands (71 commands + 4 promoted interfaces, services `nfp:dbg`, `nfp:sys`, `UNVERIFIED`) |
 | `nim.lisp` | Promoted `nim` IPC commands (270 commands + 8 promoted interfaces, services `nim:ecas`, `nim:shp`, `UNVERIFIED`) |
 | `notifica.lisp` | Promoted `notifica` IPC commands (29 commands, `UNVERIFIED`) |
 | `npns.lisp` | Promoted `npns` IPC commands (109 commands + 2 promoted interfaces, `UNVERIFIED`) |

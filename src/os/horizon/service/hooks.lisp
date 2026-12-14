@@ -145,4 +145,5 @@
   (ssl-obj-freed o)
   (mm-obj-freed o)
   (gsv-obj-freed o)
+  (friend-obj-freed o)
   nil)

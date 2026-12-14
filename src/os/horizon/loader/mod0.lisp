@@ -98,7 +98,7 @@
                 (aref *mod-bss-end* m) bss-e
                 (aref *mod-eh-start* m) eh-s
                 (aref *mod-eh-end* m) eh-e)
-          ;; UNVERIFIED: derived from ScarletNX loader.c (read_mod0) — validate BSS and .eh_frame_hdr bounds
+          ;; derived from ScarletNX loader.c (read_mod0) — validate BSS and .eh_frame_hdr bounds
           (if (or (>= dyn image) (> bss-s bss-e) (> bss-e (aref *mod-size* m))
                   (> eh-s eh-e) (> eh-e image))
               fmt-e-format

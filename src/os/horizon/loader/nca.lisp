@@ -150,7 +150,7 @@
        (say-on 0 "dump: ") (say-nca k) (say 0 " is " (udec size) " bytes, shorter than its header")
        fmt-e-format)
       ((/= (nca-file-read h at p nca-header-bytes) 0) fmt-e-io)
-      ;; UNVERIFIED: derived from ScarletNX snx_hac.c (plain_already) — recognize DNCA as plain NCA3
+      ;; derived from ScarletNX snx_hac.c (plain_already) — recognize DNCA as plain NCA3
       ((or (bytes= (+ p #x200) "NCA3") (bytes= (+ p #x200) "NCA2") (bytes= (+ p #x200) "DNCA"))
        (setf (aref *nca-plain* k) 1)
        fmt-ok)
@@ -187,7 +187,7 @@
   "slot K's sections' key into *NCA-KEY*: the key area's third key, or the title key of its rights ID -> FMT-OK,
    else FMT-E-NOKEY or FMT-E-UNSUPPORTED (said)"
   (declare (type u32 k))
-  ;; UNVERIFIED: derived from ScarletNX snx_hac.c (plain_keys) — no key needed when all sections are unencrypted
+  ;; derived from ScarletNX snx_hac.c (plain_keys) — no key needed when all sections are unencrypted
   (if (or (= (aref *nca-plain* k) 1) (not (nca-any-encrypted-p k)))
       fmt-ok
       (let* ((top *stage-top*) (w (stage-alloc 32)) (h (aref *nca-hdr* k)) (gen (nca-gen k))

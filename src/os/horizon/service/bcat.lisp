@@ -128,7 +128,7 @@
 
 (defipc-command "nn::bcat::ipc::IDeliveryCacheDirectoryService" 0 "Open"
   :args ((in-raw (bytes #x20 8)))
-  rc-ok)
+  rc-bcat-not-found)
 
 (defipc-command "nn::bcat::ipc::IDeliveryCacheDirectoryService" 1 "Read"
   :buffers ((buf0 #x6))
@@ -141,29 +141,31 @@
 
 (defipc-command "nn::bcat::ipc::IDeliveryCacheFileService" 0 "Open"
   :args ((in-raw (bytes #x40 8)))
-  rc-ok)
+  rc-bcat-not-found)
 
 (defipc-command "nn::bcat::ipc::IDeliveryCacheFileService" 1 "Read"
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x6))
   :outs ((out-raw (bytes #x8 8)))
-  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 8) rc-ok)
+  (sysh-zero-out out-raw 8) rc-bcat-not-found)
 
 (defipc-command "nn::bcat::ipc::IDeliveryCacheFileService" 2 "GetSize"
   :outs ((out-raw (bytes #x8 8)))
-  (sysh-zero-out out-raw 8) rc-ok)
+  (sysh-zero-out out-raw 8) rc-bcat-not-found)
 
 (defipc-command "nn::bcat::ipc::IDeliveryCacheFileService" 3 "GetDigest"
   :outs ((out-raw (bytes #x10 8)))
-  (sysh-zero-out out-raw 16) rc-ok)
+  (sysh-zero-out out-raw 16) rc-bcat-not-found)
 
 (defipc-command "nn::bcat::ipc::IDeliveryCacheProgressService" 0 "GetEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (sysmisc-event out-handle0 1))
 
 (defipc-command "nn::bcat::ipc::IDeliveryCacheProgressService" 1 "GetImpl"
   :buffers ((buf0 #x1a))
-  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+  (sysmisc-zero-buf buf0 buf0-size)
+  (when (and (/= buf0 0) (>= buf0-size 4)) (ww32 buf0 bcat-progress-done))
+  rc-ok)
 
 (defipc-command "nn::bcat::ipc::IDeliveryCacheStorageService" 0 "CreateFileService"
   :out-objects ((out-obj0 "nn::bcat::ipc::IDeliveryCacheFileService"))

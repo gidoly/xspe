@@ -283,7 +283,7 @@
         (setq out-peak-value (sext 64 (reslimit-value idx which 0)))))
     r))
 
-;; svcCreateResourceLimit (0x7D) [UNVERIFIED]
+;; svcCreateResourceLimit (0x7D)
 (defsvc create-resource-limit
   (let* ((idx *reslimit-next*)
          (h (handle-new-kind handle-reslimit idx)))
@@ -300,7 +300,7 @@
           (setq out-handle h)
           rc-ok))))
 
-;; svcSetResourceLimitLimitValue (0x7E) [UNVERIFIED]
+;; svcSetResourceLimitLimitValue (0x7E)
 (defsvc set-resource-limit-limit-value
   (let ((r (reslimit-check resource-limit-handle which)))
     (declare (type (unsigned-byte 32) r))
@@ -312,7 +312,7 @@
                    (progn (setf (aref *reslimit-limits* (+ (* idx 5) which)) (wrap 64 limit-value)) rc-ok)
                    rc-invalid-state))))))
 
-;; svcResetSignal (0x17): readable event, or process handle (InvalidState when not signaled, [SCARLETNX] svc.c) [UNVERIFIED]
+;; svcResetSignal (0x17): readable event, or process handle (InvalidState when not signaled, [SCARLETNX] svc.c)
 (defsvc reset-signal
   (let ((e (handle-object handle handle-event)))
     (cond ((/= e handle-none)
@@ -320,7 +320,7 @@
           ((info-process-handle-p handle) rc-invalid-state)
           (t rc-invalid-handle))))
 
-;; svcGetSystemInfo (0x6F) [UNVERIFIED]
+;; svcGetSystemInfo (0x6F)
 (defsvc get-system-info
   (cond ((/= handle 0) rc-invalid-handle)
         ((= info-type 0)
@@ -338,18 +338,18 @@
              (progn (setq out (if (= info-subtype 1) #x50 1)) rc-ok)))
         (t rc-invalid-enum-value)))
 
-;; svcGetProcessInfo (0x7C) [UNVERIFIED]
+;; svcGetProcessInfo (0x7C)
 (defsvc get-process-info
   (cond ((not (info-process-handle-p process-handle)) rc-invalid-handle)
         ((= info-type 0) (setq out-info 2) rc-ok)
         (t rc-invalid-enum-value)))
 
-;; svcSetProcessActivity (0x4F) [UNVERIFIED]
+;; svcSetProcessActivity (0x4F)
 (defsvc set-process-activity
   (cond ((> process-activity 1) rc-invalid-enum-value)
         ((not (info-process-handle-p process-handle)) rc-invalid-handle)
         (t (setq *process-activity* (wrap 8 process-activity)) rc-ok)))
 
-;; svcTerminateProcess (0x7B) [UNVERIFIED]
+;; svcTerminateProcess (0x7B)
 (defsvc terminate-process
   (if (not (info-process-handle-p process-handle)) rc-invalid-handle rc-ok))

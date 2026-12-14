@@ -53,8 +53,12 @@ ok sd CMD18 of 2 blocks: transfer complete, block count 0
 ok sd CMD18: blocks 2 and 3
 ok sd CMD17 by ADMA2: transfer complete
 ok sd CMD17 by ADMA2: block 0
+ok sd CMD17 by v4 64-bit ADMA2: transfer complete
+ok sd CMD17 by v4 64-bit ADMA2: block 1
+ok sdmmc SW_RESET_CMD clears cmd timeout
 sdcard: writes refused: the card has no write overlay
 ok sd CMD24: refused (write protected), data timeout
+ok sdmmc SW_RESET_DAT clears data timeout
 ok sd CMD25 of 2 blocks into the overlay: transfer complete
 ok sd overlay: 2 blocks written
 ok sd overlay: block 0 from the image, 1 and 2 as written

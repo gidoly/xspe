@@ -138,7 +138,7 @@
   (and (/= size 0) (or (>= addr +as-size+) (> size (- +as-size+ addr)) (not (vm-mapped addr size)))))
 
 (defun rq-buf-add (list addr size flags)
-  "a descriptor of LIST with FLAGS: the first 8 are kept (UNVERIFIED)"
+  "a descriptor of LIST with FLAGS: the first 8 are kept"
   (declare (type (unsigned-byte 32) list flags) (type (unsigned-byte 64) addr size))
   (let ((n (aref *rq-nbuf* list)))
     (when (< n 8)

@@ -1,6 +1,6 @@
 ;;;; svc_extra.lisp - additional Horizon SVCs (unsafe physical/insecure memory, QueryProcessMemory, interrupt events, sleep/reg).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; UNVERIFIED: batch-ported SVC handlers for nx and ounce.
+;;;; svcReadWriteRegister and svcSleepSystem remain UNVERIFIED; other handlers tested by horizon_kern_fs_ldr_batch.
 
 (in-package :os.horizon.kernel)
 
@@ -25,12 +25,12 @@
          rc-invalid-memory-region)
         (t rc-ok)))
 
-;; svcSetUnsafeLimit (0x4A) [UNVERIFIED]
+;; svcSetUnsafeLimit (0x4A)
 (defsvc set-unsafe-limit
   (cond ((/= (logand limit +page-mask+) 0) rc-invalid-size)
         (t (setq *unsafe-limit* limit) rc-ok)))
 
-;; svcMapPhysicalMemoryUnsafe (0x48) [UNVERIFIED]
+;; svcMapPhysicalMemoryUnsafe (0x48)
 (defsvc map-physical-memory-unsafe
   (let ((r (vm-check-unsafe address size)))
     (declare (type (unsigned-byte 32) r))
@@ -40,7 +40,7 @@
           ((= (vm-change address size 7 ms-normal perm-rw ma-all 0) 0) rc-out-of-resource)
           (t (setq *phys-unsafe-mapped* (+ *phys-unsafe-mapped* size)) rc-ok))))
 
-;; svcUnmapPhysicalMemoryUnsafe (0x49) [UNVERIFIED]
+;; svcUnmapPhysicalMemoryUnsafe (0x49)
 (defsvc unmap-physical-memory-unsafe
   (let ((r (vm-check-unsafe address size)))
     (declare (type (unsigned-byte 32) r))
@@ -51,7 +51,7 @@
              (setq *phys-unsafe-mapped* (if (>= *phys-unsafe-mapped* size) (- *phys-unsafe-mapped* size) 0))
              rc-ok))))
 
-;; svcMapInsecureMemory (0x90) [UNVERIFIED]
+;; svcMapInsecureMemory (0x90)
 (defsvc map-insecure-memory
   (let ((r (vm-check-unsafe address size)))
     (declare (type (unsigned-byte 32) r))
@@ -60,7 +60,7 @@
           ((= (vm-change address size 7 ms-normal perm-rw ma-all 0) 0) rc-out-of-resource)
           (t rc-ok))))
 
-;; svcUnmapInsecureMemory (0x91) [UNVERIFIED]
+;; svcUnmapInsecureMemory (0x91)
 (defsvc unmap-insecure-memory
   (let ((r (vm-check-unsafe address size)))
     (declare (type (unsigned-byte 32) r))
@@ -69,7 +69,7 @@
           ((= (vm-change address size 7 ms-free perm-none ma-all 0) 0) rc-out-of-resource)
           (t (host-wmem-zero address size) rc-ok))))
 
-;; svcQueryProcessMemory (0x76) [UNVERIFIED]
+;; svcQueryProcessMemory (0x76)
 (defsvc query-process-memory
   (cond ((not (info-process-handle-p process-handle)) rc-invalid-handle)
         ((not (vm-writable out-memory-info #x28)) rc-invalid-pointer)
@@ -90,7 +90,7 @@
            (setq out-page-info 0)
            rc-ok))))
 
-;; svcCreateInterruptEvent (0x53) [UNVERIFIED]
+;; svcCreateInterruptEvent (0x53)
 (defsvc create-interrupt-event
   (cond ((< interrupt-id 0) rc-invalid-enum-value)
         ((> interrupt-type 1) rc-invalid-enum-value)

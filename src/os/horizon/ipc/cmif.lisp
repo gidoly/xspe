@@ -205,23 +205,23 @@
   (if (< i (aref *rq-nbuf* list)) (aref *rq-buf-size* (+ (* list 8) i)) 0))
 
 (defun rq-buf-flags (list i)
-  "the flags of descriptor I of LIST, 0 past its end (UNVERIFIED)"
+  "the flags of descriptor I of LIST, 0 past its end"
   (declare (type (unsigned-byte 32) list i))
   (if (< i (aref *rq-nbuf* list)) (aref *rq-buf-flags* (+ (* list 8) i)) 0))
 
 (defun rq-buf-auto (map i ptr j)
-  "an AutoSelect buffer's address: mapped descriptor I when non-zero, else pointer J (UNVERIFIED)"
+  "an AutoSelect buffer's address: mapped descriptor I when non-zero, else pointer J"
   (declare (type (unsigned-byte 32) map i ptr j))
   (let ((a (rq-buf map i)))
     (if (/= a 0) a (rq-buf ptr j))))
 
 (defun rq-buf-auto-size (map i ptr j)
-  "an AutoSelect buffer's size (UNVERIFIED)"
+  "an AutoSelect buffer's size"
   (declare (type (unsigned-byte 32) map i ptr j))
   (if (/= (rq-buf map i) 0) (rq-buf-size map i) (rq-buf-size ptr j)))
 
 (defun rq-buf-auto-flags (map i ptr j)
-  "an AutoSelect buffer's flags (UNVERIFIED)"
+  "an AutoSelect buffer's flags"
   (declare (type (unsigned-byte 32) map i ptr j))
   (if (/= (rq-buf map i) 0) (rq-buf-flags map i) (rq-buf-flags ptr j)))
 

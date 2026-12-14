@@ -135,7 +135,7 @@
              (if (= type +r-abs32+)
                  (ww32 (+ base offset) (wrap 32 (+ addr addend)))
                  (ww64 (+ base offset) (wrap 64 (+ addr addend)))))
-            ;; UNVERIFIED: derived from ScarletNX relocate.c (link_one) —
+            ;; derived from ScarletNX relocate.c (link_one) —
             ;; unresolved non-weak JUMP_SLOT keeps base + lazy PLT0 stub; ABS64/ABS32/GLOB_DAT stay untouched
             ((= type +r-jump-slot+)
              (ww64 (+ base offset) (wrap 64 (+ base (wr64 (+ base offset))))))))

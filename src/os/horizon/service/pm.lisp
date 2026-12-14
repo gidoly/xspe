@@ -114,7 +114,7 @@
 
 (defipc-command "nn::pm::detail::IBootModeInterface" 0 "GetBootMode"
   :outs ((out-raw (bytes #x4 4)))
-  (out-put out-raw 4 0)
+  (out-put out-raw 4 *sh-pm-maint*)
   rc-ok)
 
 (defipc-command "nn::pm::detail::IInformationInterface" 0 "GetProgramId"

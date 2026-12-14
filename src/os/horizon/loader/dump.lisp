@@ -454,7 +454,7 @@
   (declare (type u32 k sec hash))
   (if (and (nca-sec-present k sec) (= (nca-sec-hash k sec) hash)) (nca-check-section k sec) 1))
 
-;; UNVERIFIED: derived from ScarletNX loader (scan all 4 NCA section slots rather than hardcoding 0=ExeFS, 1=RomFS)
+;; scan all 4 NCA section slots rather than hardcoding 0=ExeFS, 1=RomFS (ScarletNX loader)
 (defun dump-find-section (k hash)
   "-> index 0..3 of slot K's first readable section with hash type HASH (2 a PFS0, 3 a RomFS), or 4 if none"
   (declare (type u32 k hash))

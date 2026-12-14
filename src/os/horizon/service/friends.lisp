@@ -15,6 +15,14 @@
 
 (defparameter *friend-ev* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
 
+(defun friend-obj-freed (o)
+  "release completion event of IFriendService object O when closed"
+  (declare (type (unsigned-byte 32) o))
+  (when (and (< o obj-max) (/= (aref *friend-ev* o) 0))
+    (event-unref (- (aref *friend-ev* o) 1))
+    (setf (aref *friend-ev* o) 0))
+  nil)
+
 (defun friend-ev-gc ()
   "release completion events of IFriendService objects whose last reference went"
   (dotimes (i obj-max)

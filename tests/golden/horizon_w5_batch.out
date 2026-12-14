@@ -1,0 +1,147 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+
+---- 1. nfp:dbg and nfp:sys
+sm GetServiceHandle nfp:dbg: 0
+nfp:dbg CreateInterface: 0 handles 18002
+sm GetServiceHandle nfp:sys: 0
+nfp:sys CreateInterface: 0 handles 28004
+nfp:dbg GetState: 0 00000000
+ok: nfp:dbg initial GetState
+nfp:dbg ListDevices uninit: A073
+ok: nfp:dbg ListDevices uninit
+nfp:dbg Initialize: 0
+ok: nfp:dbg Initialize
+nfp:dbg GetState init: 0 00000001
+ok: nfp:dbg initialized GetState
+nfp:dbg ListDevices init: 8073
+ok: nfp:dbg ListDevices init
+nfp:dbg GetDeviceState: 0 00000006
+ok: nfp:dbg GetDeviceState
+nfp:dbg AvailEvent: 0 handles 30005
+ok: nfp:dbg AttachAvailabilityChangeEvent
+nfp:dbg Finalize: 0
+ok: nfp:dbg Finalize
+nfp:dbg GetState final: 0 00000000
+ok: nfp:dbg final GetState
+nfp:sys GetState: 0 00000000
+ok: nfp:sys initial GetState
+nfp:sys ListDevices uninit: A073
+ok: nfp:sys ListDevices uninit
+nfp:sys Initialize: 0
+ok: nfp:sys Initialize
+nfp:sys GetState init: 0 00000001
+ok: nfp:sys initialized GetState
+nfp:sys ListDevices init: 8073
+ok: nfp:sys ListDevices init
+nfp:sys GetDeviceState: 0 00000006
+ok: nfp:sys GetDeviceState
+nfp:sys AvailEvent: 0 handles 38006
+ok: nfp:sys AttachAvailabilityChangeEvent
+nfp:sys Finalize: 0
+ok: nfp:sys Finalize
+nfp:sys GetState final: 0 00000000
+ok: nfp:sys final GetState
+
+---- 2. nfc:sys, nfc:mf:u, nfc:user
+sm GetServiceHandle nfc:sys: 0
+nfc:sys CreateSystemInterface: 0 handles 48008
+sm GetServiceHandle nfc:mf:u: 0
+nfc:mf:u CreateUserInterface: 0 handles 5800A
+sm GetServiceHandle nfc:user: 0
+nfc:user CreateUserInterface: 0 handles 6800C
+nfc:sys GetState: 0 00000000
+ok: nfc:sys initial GetState
+nfc:sys ListDevices uninit: 9A7F
+ok: nfc:sys ListDevices uninit
+nfc:sys Initialize: 0
+ok: nfc:sys Initialize
+nfc:sys GetState init: 0 00000001
+ok: nfc:sys initialized GetState
+nfc:sys ListDevices init: 807F
+ok: nfc:sys ListDevices init
+nfc:sys GetDeviceState: 0 00000006
+ok: nfc:sys GetDeviceState
+nfc:sys ReadMifare: 807F
+ok: nfc:sys ReadMifare init
+nfc:sys Finalize: 0
+ok: nfc:sys Finalize
+nfc:sys GetState final: 0 00000000
+ok: nfc:sys final GetState
+nfc:mf:u GetState: 0 00000000
+ok: nfc:mf:u initial GetState
+nfc:mf:u ListDevices uninit: 9A7F
+ok: nfc:mf:u ListDevices uninit
+nfc:mf:u Initialize: 0
+ok: nfc:mf:u Initialize
+nfc:mf:u GetState init: 0 00000001
+ok: nfc:mf:u initialized GetState
+nfc:mf:u ListDevices init: 807F
+ok: nfc:mf:u ListDevices init
+nfc:mf:u GetDeviceState: 0 00000006
+ok: nfc:mf:u GetDeviceState
+nfc:mf:u Finalize: 0
+ok: nfc:mf:u Finalize
+nfc:user ReadMifare uninit: 9A7F
+ok: nfc:user ReadMifare uninit
+nfc:user Initialize: 0
+ok: nfc:user Initialize
+nfc:user ReadMifare init: 807F
+ok: nfc:user ReadMifare init
+nfc:user Finalize: 0
+ok: nfc:user Finalize
+
+---- 3. bcat:u, pm:bm, friend:u
+sm GetServiceHandle bcat:u: 0
+bcat:u CreateBcatService: 0 handles 7800E
+IBcatService RequestSyncDeliveryCache: 0 handles 8000F
+IDeliveryCacheProgressService GetEvent: 0 handles 88010
+bcat:u CreateDeliveryCacheStorageService: 0 handles 90011
+IDeliveryCacheStorageService CreateFileService: 0 handles 98012
+IDeliveryCacheStorageService CreateDirectoryService: 0 handles A0013
+sm GetServiceHandle pm:bm: 0
+sm GetServiceHandle friend:u: 0
+friend:u CreateFriendService: 0 handles B8016
+IFriendService GetCompletionEvent: 0 handles C0017
+friend:u CreateNotificationService: 0 handles C8018
+ok: bcat progress GetEvent signaled
+IDeliveryCacheProgressService GetImpl: 0
+ok: bcat progress GetImpl state 9
+IDeliveryCacheFileService Open: 47A
+ok: bcat FileService Open not found
+IDeliveryCacheFileService Read: 47A
+ok: bcat FileService Read not found
+IDeliveryCacheFileService GetSize: 47A
+ok: bcat FileService GetSize not found
+IDeliveryCacheFileService GetDigest: 47A
+ok: bcat FileService GetDigest not found
+IDeliveryCacheDirectoryService Open: 47A
+ok: bcat DirectoryService Open not found
+IDeliveryCacheDirectoryService GetCount: 0 00000000
+ok: bcat DirectoryService GetCount
+pm:bm GetBootMode init: 0 00000000
+ok: pm:bm initial GetBootMode
+pm:bm SetMaintenanceBoot: 0
+ok: pm:bm SetMaintenanceBoot
+pm:bm GetBootMode maint: 0 00000001
+ok: pm:bm GetBootMode after maint
+ok: friend completion event starts unsignaled
+IFriendService Cancel: 0
+ok: friend Cancel signals event
+ok: friend obj-freed clears completion event on close
+INotificationService Pop: 1E7C
+ok: friend INotificationService Pop
+
+---- 4. Kernel local named port round-trip, shm-map-free, CMIF AutoSelect
+ok: svcManageNamedPort w5port
+ok: svcConnectToNamedPort finds local w5port
+ok: svcAcceptSession accepts w5port connection
+ok: svcReplyAndReceive sees closed client on w5port
+ok: shm-map-free maps once and refuses double map
+ok: parse-hipc accepts descriptor flags and rq-buf-auto selects A over X
+ok: rq-buf-auto falls back to pointer X when map A absent
+
+---- 5. Loader: nca-open DNCA plain NCA3 and short header
+dump: the NCA /w5/dnca.nca is 256 bytes, shorter than its header
+ok: nca-open refuses shorter than header
+ok: nca-open accepts plain DNCA header
+[exit 0]

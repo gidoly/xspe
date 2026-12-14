@@ -200,7 +200,7 @@
   (if (< s shm-max) (aref *shm-addr* s) 0))
 
 (defun shm-map-free (s perm)
-  "map shared memory S with PERM into the lowest free guest address -> its VA, or 0 (kshmem_map_free, UNVERIFIED)"
+  "map shared memory S with PERM into the lowest free guest address -> its VA, or 0 (kshmem_map_free)"
   (declare (type (unsigned-byte 32) s perm))
   (when (or (>= s shm-max) (= (aref *shm-refs* s) 0) (/= (aref *shm-addr* s) 0)
             (and (/= perm 1) (/= perm 3)) (/= (logand perm (lognot (aref *shm-perm* s))) 0))

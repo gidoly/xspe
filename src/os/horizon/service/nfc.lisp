@@ -17,6 +17,12 @@
   (declare (type (unsigned-byte 32) self))
   (if (/= (aref *obj-data* self) 0) rc-nfc-device-not-found rc-nfc-not-initialized))
 
+(defun nfc-sys-device ()
+  (if (/= *sh-nfc-sys-state* 0) rc-nfc-device-not-found rc-nfc-not-initialized))
+
+(defun nfc-mf-device ()
+  (if (/= *sh-nfc-mf-state* 0) rc-nfc-device-not-found rc-nfc-not-initialized))
+
 (declaim
   (type (unsigned-byte 32) *sh-nfc-mf-state* *sh-nfc-sys-state*)
   (type (unsigned-byte 8) *sh-nfc-sys-en*)
@@ -91,44 +97,44 @@
 (defipc-command "nn::nfc::detail::ISystem" 404 "ListDevices"
   :buffers ((buf0 #xA))
   :outs ((out-raw (bytes #x4 4)))
-  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+  (nfc-sys-device))
 
 (defipc-command "nn::nfc::detail::ISystem" 405 "GetDeviceState"
   :args ((in-raw (bytes #x8 8)))
   :outs ((out-raw (bytes #x4 4)))
-  (sysh-zero-out out-raw 4) rc-ok)
+  (out-put out-raw 4 nfc-finalized) rc-ok)
 
 (defipc-command "nn::nfc::detail::ISystem" 406 "GetNpadId"
   :args ((in-raw (bytes #x8 8)))
   :outs ((out-raw (bytes #x4 4)))
-  (sysh-zero-out out-raw 4) rc-ok)
+  (nfc-sys-device))
 
 (defipc-command "nn::nfc::detail::ISystem" 407 "AttachAvailabilityChangeEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (misc-event out-handle0))
 
 (defipc-command "nn::nfc::detail::ISystem" 408 "StartDetection"
   :args ((in-raw (bytes #xC 4)))
-  rc-ok)
+  (nfc-sys-device))
 
 (defipc-command "nn::nfc::detail::ISystem" 409 "StopDetection"
   :args ((in-raw (bytes #x8 8)))
-  rc-ok)
+  (nfc-sys-device))
 
 (defipc-command "nn::nfc::detail::ISystem" 410 "GetTagInfo"
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x1A))
-  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+  (nfc-sys-device))
 
 (defipc-command "nn::nfc::detail::ISystem" 411 "AttachActivateEvent"
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (nfc-sys-device))
 
 (defipc-command "nn::nfc::detail::ISystem" 412 "AttachDeactivateEvent"
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (nfc-sys-device))
 
 (defipc-command "nn::nfc::detail::ISystem" 500 "SetNfcEnabled"
   :args ((in-raw (bytes #x1 1)))
@@ -136,59 +142,59 @@
 
 (defipc-command "nn::nfc::detail::ISystem" 510 "OutputTestWave"
   :args ((in-raw (bytes #x8 8)))
-  rc-ok)
+  (nfc-sys-device))
 
 (defipc-command "nn::nfc::detail::ISystem" 1000 "ReadMifare"
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x6) (buf1 #x5))
-  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+  (nfc-sys-device))
 
 (defipc-command "nn::nfc::detail::ISystem" 1001 "WriteMifare"
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x5))
-  rc-ok)
+  (nfc-sys-device))
 
 (defipc-command "nn::nfc::detail::ISystem" 1300 "SendCommandByPassThrough"
   :args ((in-raw (bytes #x10 8)))
   :buffers ((buf0 #x6) (buf1 #x5))
   :outs ((out-raw (bytes #x4 4)))
-  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+  (nfc-sys-device))
 
 (defipc-command "nn::nfc::detail::ISystem" 1301 "KeepPassThroughSession"
   :args ((in-raw (bytes #x8 8)))
-  rc-ok)
+  (nfc-sys-device))
 
 (defipc-command "nn::nfc::detail::ISystem" 1302 "ReleasePassThroughSession"
   :args ((in-raw (bytes #x8 8)))
-  rc-ok)
+  (nfc-sys-device))
 
 (defipc-command "nn::nfc::detail::ISystemManager" 0 "CreateSystemInterface"
   :out-objects ((out-obj0 "nn::nfc::detail::ISystem"))
-  (sysmisc-give out-obj0 "nn::nfc::detail::ISystem"))
+  (misc-give out-obj0 "nn::nfc::detail::ISystem"))
 
 (defipc-command "nn::nfc::detail::IUser" 1000 "ReadMifare"
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x6) (buf1 #x5))
-  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+  (nfc-device self))
 
 (defipc-command "nn::nfc::detail::IUser" 1001 "WriteMifare"
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x5))
-  rc-ok)
+  (nfc-device self))
 
 (defipc-command "nn::nfc::detail::IUser" 1300 "SendCommandByPassThrough"
   :args ((in-raw (bytes #x10 8)))
   :buffers ((buf0 #x6) (buf1 #x5))
   :outs ((out-raw (bytes #x4 4)))
-  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+  (nfc-device self))
 
 (defipc-command "nn::nfc::detail::IUser" 1301 "KeepPassThroughSession"
   :args ((in-raw (bytes #x8 8)))
-  rc-ok)
+  (nfc-device self))
 
 (defipc-command "nn::nfc::detail::IUser" 1302 "ReleasePassThroughSession"
   :args ((in-raw (bytes #x8 8)))
-  rc-ok)
+  (nfc-device self))
 
 (defipc-command "nn::nfc::mifare::detail::IUser" 0 "Initialize"
   :args ((pid pid) (in-raw (bytes #x8 8)))
@@ -201,40 +207,40 @@
 (defipc-command "nn::nfc::mifare::detail::IUser" 2 "ListDevices"
   :buffers ((buf0 #xA))
   :outs ((out-raw (bytes #x4 4)))
-  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+  (nfc-mf-device))
 
 (defipc-command "nn::nfc::mifare::detail::IUser" 3 "StartDetection_2"
   :args ((in-raw (bytes #x8 8)))
-  rc-ok)
+  (nfc-mf-device))
 
 (defipc-command "nn::nfc::mifare::detail::IUser" 4 "StopDetection"
   :args ((in-raw (bytes #x8 8)))
-  rc-ok)
+  (nfc-mf-device))
 
 (defipc-command "nn::nfc::mifare::detail::IUser" 5 "ReadMifare"
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x6) (buf1 #x5))
-  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+  (nfc-mf-device))
 
 (defipc-command "nn::nfc::mifare::detail::IUser" 6 "WriteMifare"
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x5))
-  rc-ok)
+  (nfc-mf-device))
 
 (defipc-command "nn::nfc::mifare::detail::IUser" 7 "GetTagInfo"
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x1A))
-  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+  (nfc-mf-device))
 
 (defipc-command "nn::nfc::mifare::detail::IUser" 8 "AttachActivateEvent"
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (nfc-mf-device))
 
 (defipc-command "nn::nfc::mifare::detail::IUser" 9 "AttachDeactivateEvent"
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (nfc-mf-device))
 
 (defipc-command "nn::nfc::mifare::detail::IUser" 10 "GetState"
   :outs ((out-raw (bytes #x4 4)))
@@ -243,20 +249,20 @@
 (defipc-command "nn::nfc::mifare::detail::IUser" 11 "GetDeviceState"
   :args ((in-raw (bytes #x8 8)))
   :outs ((out-raw (bytes #x4 4)))
-  (sysh-zero-out out-raw 4) rc-ok)
+  (out-put out-raw 4 nfc-finalized) rc-ok)
 
 (defipc-command "nn::nfc::mifare::detail::IUser" 12 "GetNpadId"
   :args ((in-raw (bytes #x8 8)))
   :outs ((out-raw (bytes #x4 4)))
-  (sysh-zero-out out-raw 4) rc-ok)
+  (nfc-mf-device))
 
 (defipc-command "nn::nfc::mifare::detail::IUser" 13 "AttachAvailabilityChangeEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (misc-event out-handle0))
 
 (defipc-command "nn::nfc::mifare::detail::IUserManager" 0 "CreateUserInterface"
   :out-objects ((out-obj0 "nn::nfc::mifare::detail::IUser"))
-  (sysmisc-give out-obj0 "nn::nfc::mifare::detail::IUser"))
+  (misc-give out-obj0 "nn::nfc::mifare::detail::IUser"))
 
 ;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
 
