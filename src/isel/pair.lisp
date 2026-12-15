@@ -16,7 +16,10 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(insn-pair-result dest-target insn-pair-guards insn-pair-tilings verify-insn-pair prove-insn-pair
+  (export '(insn-pair-result insn-pair-result-from dest-target insn-pair-guards insn-pair-tilings
+            verify-insn-pair prove-insn-pair
+            simple-cover-strategy cover-or-egraph-strategy fixed-pair-tilings verify-fixed-pair
+            print-pair-tilings
             lane-tilings define-pair-plans dump-pair-plans define-host-tiles dump-host-tiles))
 
   ;; ---- the plans a kit makes ahead -------------------------------------------------
@@ -54,21 +57,33 @@
 
   ;; ---- a DEFINSN guest -------------------------------------------------------------
 
+  (defun normalize-pair-result (insn key e traps &optional extra)
+    "convert (KEY E TRAPS EXTRA) of INSN to INSN-PAIR-TILINGS's (dest expr traps extra) via WIDTH-NORMAL"
+    (when key
+      (values (case (car key)
+                (:reg (second key))
+                (:rf key)
+                ;; a slot: its target with its width (a jump's next pc)
+                (:slot (list :slot (second key) (cdr (assoc (second key) (guest-slots (insn-isa insn))))))
+                (t nil))
+              (width-normal e insn key)
+              (mapcar (lambda (tr) (width-normal `(b2i ,tr) insn)) traps)
+              extra)))
+
   (defun insn-pair-result (insn)
     "-> the register field INSN writes (nil for a store; the target (:rf F
      f) for a register of another operand file, host.lisp), its value in normal
      form (WIDTH-NORMAL), its trap conditions likewise; nil when it writes
      anything else (INSN-RESULT)"
     (multiple-value-bind (key e traps) (insn-result insn)
-      (when key
-        (values (case (car key)
-                  (:reg (second key))
-                  (:rf key)
-                  ;; a slot: its target with its width (a jump's next pc)
-                  (:slot (list :slot (second key) (cdr (assoc (second key) (guest-slots (insn-isa insn))))))
-                  (t nil))
-                (width-normal e insn key)
-                (mapcar (lambda (tr) (width-normal `(b2i ,tr) insn)) traps)))))
+      (normalize-pair-result insn key e traps)))
+
+  (defun insn-pair-result-from (raw-fn)
+    "adapt RAW-FN (insn -> key, expr, traps, extra) into an INSN-PAIR-TILINGS
+     :result callback normalizing EXPR and TRAPS with WIDTH-NORMAL"
+    (lambda (insn)
+      (multiple-value-bind (key e traps extra) (funcall raw-fn insn)
+        (normalize-pair-result insn key e traps extra))))
 
   (defun dest-target (dest)
     "the target of a result's DEST: a register field (:gpr f), a target
@@ -192,13 +207,14 @@
                             :guards (insn-pair-guards insn) :assume (guest-assumptions insn) :traps traps
                             :host host :image (image-function image) :files files :slots slots :clobbered clobbered))))
 
-  (defun prove-insn-pair (guest host tilings &key image)
+  (defun prove-insn-pair (guest host tilings &key image raw-fn assume-fn)
     "((name status microseconds) ...) for every covering of TILINGS
      (INSN-PAIR-TILINGS of GUEST on HOST, a host table), proved against what
      the guest instruction writes as symexec finds it (not its normal form:
-     WIDTH-NORMAL is checked too); IMAGE as PROVE-WRITE's, the same that
-     VERIFY-INSN-PAIR samples with"
-    (loop for (name cost plan dest) in tilings
+     WIDTH-NORMAL is checked too), or against RAW-FN (insn -> dest, raw-expr,
+     traps) when supplied; IMAGE as PROVE-WRITE's, ASSUME-FN (insn, traps,
+     gwrite -> assume-form) overrides the default trap assumption"
+    (loop for (name cost plan dest guards traps) in tilings
           when plan
             collect (multiple-value-bind (r us)
                         (timed
@@ -206,25 +222,125 @@
                                  ;; what it writes where no trap condition holds, the plan's domain
                                  (fields (guest-field-widths guest insn))
                                  (slots (guest-slots guest)))
-                            (multiple-value-bind (ws traps)
-                                (guest-writes insn (guest-assumptions insn) :traps t :static-pc t)
-                              (let* ((mem-p (and (getf host :memory)
-                                                 (some (lambda (w) (mentions-p (cdr w) '(mem-read mem-write))) ws)))
-                                     (no-trap (and mem-p traps `(and ,@(mapcar (lambda (tr) `(not ,tr)) traps)))))
-                                (if (eq dest :writes)
-                                    ;; each result against its plan: the first that is not proved, else proved
-                                    (or (loop for (target . p) in (cdr plan)
-                                              for w = (find target ws :key (lambda (x) (key-target (result-key x guest) guest))
-                                                                      :test #'equal)
-                                              for r = (if w
-                                                          (prove-write target (cdr w) p :host host :fields fields :slots slots
-                                                                       :assume no-trap :isa guest :image image)
-                                                          (list :unsupported (format nil "no write of ~S" target)))
-                                              unless (eq (car r) :proved) return r)
-                                        '(:proved))
-                                    (prove-write (dest-target dest) (cdr (first ws)) plan :host host :fields fields
-                                                 :slots slots :assume no-trap :isa guest :image image))))))
+                            (if raw-fn
+                                (multiple-value-bind (r-dest r-expr r-traps) (funcall raw-fn insn)
+                                  (let ((assume (and assume-fn (funcall assume-fn insn r-traps r-expr))))
+                                    (prove-write (dest-target r-dest) r-expr plan :host host :fields fields
+                                                 :slots slots :assume assume :isa guest :image image)))
+                                (multiple-value-bind (ws r-traps)
+                                    (guest-writes insn (guest-assumptions insn) :traps t :static-pc t)
+                                  (let* ((mem-p (and (getf host :memory)
+                                                     (some (lambda (w) (mentions-p (cdr w) '(mem-read mem-write))) ws)))
+                                         (no-trap (and mem-p r-traps `(and ,@(mapcar (lambda (tr) `(not ,tr)) r-traps))))
+                                         (gwrite (and ws (cdr (first ws))))
+                                         (assume (if assume-fn (funcall assume-fn insn traps gwrite) no-trap)))
+                                    (if (eq dest :writes)
+                                        ;; each result against its plan: the first that is not proved, else proved
+                                        (or (loop for (target . p) in (cdr plan)
+                                                  for w = (find target ws :key (lambda (x) (key-target (result-key x guest) guest))
+                                                                          :test #'equal)
+                                                  for r = (if w
+                                                              (prove-write target (cdr w) p :host host :fields fields :slots slots
+                                                                           :assume assume :isa guest :image image)
+                                                              (list :unsupported (format nil "no write of ~S" target)))
+                                                  unless (eq (car r) :proved) return r)
+                                            '(:proved))
+                                        (prove-write (dest-target dest) gwrite plan :host host :fields fields
+                                                     :slots slots :assume assume :isa guest :image image)))))))
                       (list name r us))))
+
+  ;; ---- fixed-target and generic pair drivers / printers -----------------------------
+
+  (defun simple-cover-strategy (kind leaves)
+    "tree cover strategy for fixed KIND and free operand LEAVES ((field . width) ...)"
+    (lambda (tg x assume guards-fn)
+      (declare (ignore tg assume guards-fn))
+      (cover x kind leaves (make-hash-table :test 'equal))))
+
+  (defun cover-or-egraph-strategy (kind leaves)
+    "cheaper of tree cover and saturated e-graph (EG-TILE) for KIND and LEAVES ((field . width) ...)"
+    (lambda (tg x assume guards-fn)
+      (declare (ignore tg assume guards-fn))
+      (multiple-value-bind (tc tp) (cover x kind leaves (make-hash-table :test 'equal))
+        (multiple-value-bind (ec ep) (let ((*field-widths* leaves)) (eg-tile (static-split x) kind))
+          (if (and ec (or (null tc) (< ec tc))) (values ec ep) (values tc tp))))))
+
+  (defun fixed-pair-tilings (guest host &key result target kind (assume #'guest-assumptions)
+                                           fixed-fields (strategy :cover-or-egraph) (memory-model t))
+    "for each GUEST instruction RESULT gives a key and expression for:
+     (name cost plan target), cost and plan nil when HOST's tiles cover none.
+     RESULT (insn -> key, expr, ...); TARGET (key -> target, default DEST-TARGET);
+     KIND (key -> cover kind); ASSUME (insn -> assumptions); FIXED-FIELDS
+     (insn -> field symbols excluded from leaves); STRATEGY (:cover,
+     :cover-or-egraph, or (kind leaves -> strategy fn))"
+    (let ((out nil))
+      (with-isel-host (host)
+        (dolist (insn (isa-insn-list guest) (nreverse out))
+          (multiple-value-bind (key e) (funcall result insn)
+            (when key
+              (let* ((tg (if target (funcall target key) (dest-target key)))
+                     (k (funcall kind key))
+                     (fixed (and fixed-fields (funcall fixed-fields insn)))
+                     (leaves (loop for f in (insn-fields insn)
+                                   unless (member (first f) fixed)
+                                     collect (cons (first f) (third f))))
+                     (expr (if (and memory-model (getf host :memory))
+                               (host-memory-model e host guest)
+                               e))
+                     (strat (cond ((eq strategy :cover) (simple-cover-strategy k leaves))
+                                  ((eq strategy :cover-or-egraph) (cover-or-egraph-strategy k leaves))
+                                  ((functionp strategy) (funcall strategy k leaves))
+                                  (t (error "fixed-pair-tilings: unknown strategy ~S" strategy)))))
+                (multiple-value-bind (cost plan)
+                    (one-write-result insn
+                                      (lambda (i) (list (list (funcall assume i) (list (cons tg (simp expr))) nil)))
+                                      strat)
+                  (push (list (insn-name insn) cost plan tg) out)))))))))
+
+  (defun verify-fixed-pair (guest host name plan target samples &key (assume #'guest-assumptions))
+    "how many of SAMPLES random runs of GUEST instruction NAME agree with PLAN on HOST"
+    (let ((insn (find-insn guest name)))
+      (values (verify-plans insn (list (cons target plan)) samples
+                            :assume (funcall assume insn) :host host))))
+
+  (defun print-pair-tilings (guest tilings &key header verify-fn prove-fn note-fn (samples 0)
+                                              (traps-p t) arrow-dest plan-fallback summary-label summary-fn
+                                              (not-covered-p t) others-fn)
+    "print TILINGS (either 6-tuples from INSN-PAIR-TILINGS or 4-tuples from FIXED-PAIR-TILINGS)
+     for GUEST, optionally verifying each covered plan with VERIFY-FN (name plan dest traps samples)
+     and annotating with PROVE-FN (name -> status) and NOTE-FN (insn -> string or nil)"
+    (let ((*print-pretty* nil))
+      (when header (format t "~A~%" header))
+      (dolist (x tilings)
+        (let ((name (first x)) (cost (second x)) (plan (third x))
+              (dest (fourth x)) (guards (fifth x)) (traps (sixth x)))
+          (when cost
+            (let* ((ssa (if (eq dest :writes)
+                            (loop for (tg . p) in (cdr plan) append (cons tg (plan-ssa p)))
+                            (let ((s (plan-ssa plan)))
+                              (if (and (null s) plan-fallback) (list plan) s))))
+                   (traps-clean (and traps-p
+                                     (mapcar (lambda (tr) (if (and (consp tr) (eq (car tr) 'b2i)) (second tr) tr)) traps)))
+                   (note (and note-fn (funcall note-fn (find-insn guest name))))
+                   (verified (and verify-fn (> samples 0)
+                                  (format nil "~D/~D" (funcall verify-fn name plan dest traps samples) samples)))
+                   (proved (and prove-fn (funcall prove-fn name))))
+              (if arrow-dest
+                  (format t "~(~A~) [~D] -> ~(~A~):~{ ~(~A~)~}~@[ when~{ ~(~A~)~}~]~@[ unless~{ ~(~A~)~}~]~@[ ~A~]~@[ verified ~A~]~@[ ~(~A~)~]~%"
+                          name cost (or dest "memory") ssa guards traps-clean note verified proved)
+                  (format t "~(~A~) [~D]~{ ~(~A~)~}~@[ when~{ ~(~A~)~}~]~@[ unless~{ ~(~A~)~}~]~@[ ~A~]~@[ verified ~A~]~@[ ~(~A~)~]~%"
+                          name cost ssa guards traps-clean note verified proved))))))
+      (if summary-fn
+          (funcall summary-fn tilings)
+          (format t "~(~A~): ~D ~A, ~D covered~%"
+                  guest (length tilings) (or summary-label "instructions with one result")
+                  (count-if #'second tilings)))
+      (when not-covered-p
+        (format t "not covered:~{ ~(~A~)~}~%" (mapcar #'first (remove-if #'second tilings))))
+      (when others-fn
+        (funcall others-fn
+                 (remove-if (lambda (i) (find (insn-name i) tilings :key #'first))
+                            (isa-insn-list guest))))))
 
   ;; ---- a lane guest -------------------------------------------------------------------
 

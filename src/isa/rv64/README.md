@@ -17,7 +17,7 @@ Package `ISA.RV64`. This is the worked example of [docs/isa.md](../../../docs/is
 * **Both roles from the one description.** As a guest it has an executor,
   a decoder, a step function, a run loop and an assembler. As a host it has
   run-time encoders, plus isel tiles in `src/isel/rv64.lisp`. The identity
-  pair `src/isel/rv64rv64.lisp` covers each guest instruction with host
+  the generic solver (`src/isel/pair.lisp`, `tests/isel/rv64.lisp`) covers each guest instruction with host
   tiles and checks each covering on random inputs.
 * **Prices:** no RISC-V core is measured in ucas, so RV64 has no cost
   model of its own. `cost.lisp` prices each instruction with core's generic

@@ -93,7 +93,7 @@ Next steps, in order:
    core, a32 with the given models, isel core) and fix what fails.
 2. `src/isa/a32/files.cmake`: the host role. When `XSPE_HOST=a32`, add `XSPE_A32_HOST_MODEL` to the model list
    (after the guest models), load `cost.lisp`. Add `a32` to the `XSPE_HOST` strings in `src/files.cmake`.
-3. `src/isel/a32a32.lisp` (as `m68km68k.lisp`): guest model -> host model, for each set, `verify-insn-pair` and
+3. Guest model -> host model via `src/isel/pair.lisp` (`insn-pair-tilings`, `verify-insn-pair`, and
    `prove-insn-pair`; test `isel_a32host` in `tests/isel/tests.cmake`. Then a second guest, `sha32.lisp`
    (SH-2/SH-4 -> a32, 32-bit registers, the cheapest pair; needs the static leaves for SH's immediates).
 4. Encoders in `src/isa/a32/enc.lisp` from `gen/enc.lisp` (as `src/isa/sh/enc.lisp`: insn-match | fields), T32

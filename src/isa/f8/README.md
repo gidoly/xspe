@@ -60,7 +60,7 @@ the F3870 and F3872 single-chip parts *(unverified: their data sheets are not re
   LM, ST, the jumps), reads W (LNK, the branches), reads memory, a port or a scratchpad byte through the
   ISAR, or raises.
 - The cost of a tile is its clocks ([F3850DS] table 3).
-- The pairs (`src/isel/f8f8.lisp`): each model's guest instructions with a result in A, covered by each
+- The pairs (`src/isel/f8.lisp` + `src/isel/pair.lisp`): each model's guest instructions with a result in A, covered by each
   model's tiles (the tree cover and the e-graph). F8-PLAN-CODE gives a plan's tiles in run order, and
   F8-ASSEMBLE gives their bytes.
 - **Refused**: a kit binary with `XSPE_HOST=f8`. ctil lowers to C99, no C compiler of the build targets

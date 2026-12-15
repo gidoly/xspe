@@ -53,7 +53,7 @@ The Saturn is a guest and a host of one description (docs/isa.md, "As a host").
   assembler's, and the result is the same.
 - `src/isel/hps.lisp` makes the tiles from the semantics: each instruction that writes one working
   register and nothing else. The registers A to D are fixed by the opcode, so each is an operand kind.
-  `src/isel/hpshps.lisp` covers each model with itself and the HP 71's code with the HP 48's CPU, and
+  `src/isel/hps.lisp` + `src/isel/pair.lisp` covers each model with itself and the HP 71's code with the HP 48's CPU, and
   verifies each plan on random state (`isel_hps`).
 - The arithmetic writes the Carry too, and the P and WP fields read P. These are not tiles yet.
 - No recompiler and no pair with a guest of a machine: the Saturn is no `XSPE_HOST` yet.

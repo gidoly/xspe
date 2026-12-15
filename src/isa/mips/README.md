@@ -205,7 +205,7 @@ Opcodes"; compiled code has them zero).
   revision sets them, which an early revision's FCR31 after an `rsqrt.s`
   that overflows would show *(unverified)*.
 * **As a host**: `src/isel/mips.lisp` makes tiles from any model's
-  semantics; `src/isel/mipsmips.lisp` pairs R5900 -> R5900 and R3000A ->
+  semantics and pairs R5900 -> R5900 and R3000A ->
   R5900 (docs/isel.md), test `isel_mips`.
 
 ## The VR4300 (the N64's CPU)

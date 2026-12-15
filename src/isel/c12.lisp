@@ -20,7 +20,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(c12-insn-result c12-tiles c12-host c12-memory-model))
+  (export '(c12-insn-result c12-tiles c12-host c12-memory-model c12-target))
 
   (defun c12-model-of (isa)
     "the model keyword of CDC 12-bit ISA (PP6000 -> :pp6000)"
@@ -122,4 +122,8 @@
             :memory *c12-memory*
             :cost (lambda (op kind) (declare (ignore kind)) (or (isa.cdc12:cdc12-insn-cost-units m op) 1))
             :bind-target (c12-bind-target w)
-            :operand (lambda (kind x) (if (eq kind :a) `(wrap ,w ,x) (insn-operand-value kind x)))))))
+            :operand (lambda (kind x) (if (eq kind :a) `(wrap ,w ,x) (insn-operand-value kind x))))))
+
+  (defun c12-target (key)
+    "target descriptor for a CDC 12-bit instruction write KEY: A or (:store)"
+    (if (eq (car key) :reg) (list :rf 'isa.cdc12::gpr 0) '(:store))))

@@ -49,7 +49,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(alpha-insn-result alpha-host alpha-tiles alpha-tile-of alpha-gpr-width))
+  (export '(alpha-insn-result alpha-host alpha-tiles alpha-tile-of alpha-gpr-width alpha-sampled-files))
 
   (defun alpha-gpr-width (isa)
     "the bits an Alpha GPR holds, derived from DEFREGS via HOST-GPR-WIDTH"
@@ -249,4 +249,18 @@
      (ALPHA-LEAF-P), DEFREGS-derived width/operand view, and prices"
     (insn-host isa :tiles (lambda () (alpha-tiles isa)) :cost (alpha-tile-cost isa)
                    :leaf-p #'alpha-leaf-p :leaf-cost (alpha-leaf-cost isa)
-                   :operand (alpha-operand-value isa))))
+                   :operand (alpha-operand-value isa)))
+
+  (defun tree-has-head-p (x head name)
+    "does X hold a form (HEAD NAME ...)?"
+    (and (consp x) (not (eq (car x) 'quote))
+         (or (and (eq (car x) head) (eq (second x) name))
+             (some (lambda (y) (tree-has-head-p y head name)) x))))
+
+  (defun alpha-sampled-files (guest name)
+    "the files a sample of Alpha GUEST instruction NAME sets besides the GPRs:
+     the F registers and FPCR when it reads or writes them"
+    (let* ((insn (find-insn guest name)) (body (insn-canon insn)) (fname (fpr-file-name guest)))
+      (append (and (tree-has-head-p body :rf fname) (list fname))
+              (and (or (tree-has-head-p body :rf 'isa.alpha::fpcr) (tree-has-head-p body :flag 'isa.alpha::fpcr))
+                   (list 'isa.alpha::fpcr))))))

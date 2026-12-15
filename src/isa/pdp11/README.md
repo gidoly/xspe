@@ -60,7 +60,7 @@ mode is 0, with the guards `(< dd 8)` and `(/= dd 7)` (R7 is the PC).
 r is declared a specifier with no mode bits, for its `(/= r 7)`. The
 maintainer chose this field kind in the generic isel (option 1), so
 that the VAX's specifiers can use it later. src/isel/p11.lisp is the
-host layer; p11p11.lisp the pairs (isel_p11).
+host layer; `src/isel/pair.lisp` drives the pairs (`isel_p11`).
 
 ## State and the step
 

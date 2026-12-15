@@ -3,7 +3,7 @@
 # description, instantiated for each CPU model of XSPE_PDP11_MODELS
 # (model/<name>.lisp), all of them by default. Encodings from binutils
 # (gen/, tools/isagen/pdp11.lisp); the guest role (exec, exc, asm).
-# the name of the ISA in isel's file names (src/isel/p11.lisp, p11p11.lisp)
+# the name of the ISA in isel's file names (src/isel/p11.lisp)
 set(XSPE_PAIR_NAME_pdp11 p11)
 # the build's models of the family (cmake/models.cmake)
 xspe_isa_models(pdp11 ${CMAKE_CURRENT_LIST_DIR} lsi11 lsi11kev pdp1134 pdp1134f pdp1144c pdp1145 pdp1145f pdp1160 pdp1170 pdp1170f j11)

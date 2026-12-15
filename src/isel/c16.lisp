@@ -15,7 +15,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(c16-insn-result c16-tiles c16-host c16-memory-model c16-assume))
+  (export '(c16-insn-result c16-tiles c16-host c16-memory-model c16-assume c16-place c16-fixed-p c16-target))
 
   (defun c16-model-of (isa) (intern (symbol-name isa) :keyword))
 
@@ -120,4 +120,11 @@
             :memory *c16-memory*
             :cost (lambda (op kind) (declare (ignore kind)) (or (isa.cdc16:cdc16-insn-cost-units m op) 1))
             :bind-target (c16-bind-target w)
-            :operand (lambda (kind x) (if (member kind '(:a :q)) `(wrap ,w ,x) (insn-operand-value kind x)))))))
+            :operand (lambda (kind x) (if (member kind '(:a :q)) `(wrap ,w ,x) (insn-operand-value kind x))))))
+
+  (defun c16-target (key)
+    "target descriptor for a CDC 16-bit instruction write KEY: A, Q or (:store)"
+    (case (c16-place key)
+      (:a (list :rf 'isa.cdc16::gpr 0))
+      (:q (list :rf 'isa.cdc16::gpr 1))
+      (t '(:store)))))

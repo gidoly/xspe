@@ -64,10 +64,10 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     set_tests_properties(isel_rsxspv_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endif()
 # 6502 -> 6502: one description as guest and host (src/isel/m65.lisp,
-# m65m65.lisp), the NMOS 6502's tiles priced by their cycles, every
+# pair.lisp), the NMOS 6502's tiles priced by their cycles, every
 # covering against the guest instruction on random state
 xspe_m6502_files(isel_m65_l mos6502 OFF)
-xspe_eval_test(isel_m65 ${XSPE_CORE} ${isel_m65_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_M65} ${XSPE_ISEL_M65M65}
+xspe_eval_test(isel_m65 ${XSPE_CORE} ${isel_m65_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_M65}
     ${CMAKE_CURRENT_LIST_DIR}/m65.lisp)
 # 6502 -> the CDC 6600 with no pair file (src/isel/writeplan.lisp, flagview.lisp): each write of each instruction
 # covered alone and proved, the flags as registers and D a static choice of the block; each refusal's reason
@@ -80,35 +80,35 @@ xspe_ctil_opts(TESTS isel_m65c60auto OPTS --workers ${XSPE_CTIL_WORKERS})
 xspe_eval_test(isel_m65tiles ${XSPE_CORE} ${isel_m65_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_M65}
     ${CMAKE_CURRENT_LIST_DIR}/m65tiles.lisp)
 # REGISTER-FIELD-NAMES made once per ISA, the 6502's empty answer too
-# HP Saturn -> HP Saturn: one description as guest and host (src/isel/hps.lisp, hpshps.lisp), the tiles
+# HP Saturn -> HP Saturn: one description as guest and host (src/isel/hps.lisp, pair.lisp), the tiles
 # priced by the generic CPU model (src/isa/saturn/cost.lisp)
 xspe_saturn_files(isel_hps_l "lr2;lk7;lf2")
-xspe_eval_test(isel_hps ${XSPE_CORE} ${isel_hps_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_HPS} ${XSPE_ISEL_HPSHPS}
+xspe_eval_test(isel_hps ${XSPE_CORE} ${isel_hps_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_HPS}
     ${CMAKE_CURRENT_LIST_DIR}/hps.lisp)
 # CDC 12-bit -> CDC 12-bit: one description as guest and host (src/isel/c12.lisp,
-# c12c12.lisp), each model's tiles priced by its times; the 160's code on the
+# pair.lisp), each model's tiles priced by its times; the 160's code on the
 # 160-A and on the 6000's PP besides
 xspe_cdc12_files(isel_c12_l "cdc160;cdc160a;pp6000;pp170" ON)
-xspe_eval_test(isel_c12 ${XSPE_CORE} ${isel_c12_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C12} ${XSPE_ISEL_C12C12}
+xspe_eval_test(isel_c12 ${XSPE_CORE} ${isel_c12_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C12}
     ${CMAKE_CURRENT_LIST_DIR}/c12.lisp)
 xspe_eval_test(isel_c12tiles ${XSPE_CORE} ${isel_c12_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C12}
     ${CMAKE_CURRENT_LIST_DIR}/c12tiles.lisp)
-# CDC 60-bit -> CDC 60-bit (src/isel/c60.lisp, c60c60.lisp): the 6600 and the
+# CDC 60-bit -> CDC 60-bit (src/isel/c60.lisp, pair.lisp): the 6600 and the
 # 865 on themselves, the 6600's code on the 865
 xspe_cdc60_files(isel_c60_l "cdc6600;cyber865" ON)
-xspe_eval_test(isel_c60 ${XSPE_CORE} ${isel_c60_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C60} ${XSPE_ISEL_C60C60}
+xspe_eval_test(isel_c60 ${XSPE_CORE} ${isel_c60_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C60}
     ${CMAKE_CURRENT_LIST_DIR}/c60.lisp)
-# CDC 48-bit -> CDC 48-bit (src/isel/c48.lisp, c48c48.lisp): the 1604 on itself,
+# CDC 48-bit -> CDC 48-bit (src/isel/c48.lisp, pair.lisp): the 1604 on itself,
 # A, Q and store results under b 0
 xspe_cdc48_files(isel_c48_l "cdc1604" ON)
-xspe_eval_test(isel_c48 ${XSPE_CORE} ${isel_c48_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C48} ${XSPE_ISEL_C48C48}
+xspe_eval_test(isel_c48 ${XSPE_CORE} ${isel_c48_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C48}
     ${CMAKE_CURRENT_LIST_DIR}/c48.lisp)
 xspe_eval_test(isel_c48tiles ${XSPE_CORE} ${isel_c48_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C48}
     ${CMAKE_CURRENT_LIST_DIR}/c48tiles.lisp)
-# CDC 16-bit -> CDC 16-bit (src/isel/c16.lisp, c16c16.lisp): the 1700 on itself,
+# CDC 16-bit -> CDC 16-bit (src/isel/c16.lisp, pair.lisp): the 1700 on itself,
 # and the Cyber 18 on itself, A, Q and store results in the storage mode
 xspe_cdc16_files(isel_c16_l "cdc1700;cy18" ON)
-xspe_eval_test(isel_c16 ${XSPE_CORE} ${isel_c16_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C16} ${XSPE_ISEL_C16C16}
+xspe_eval_test(isel_c16 ${XSPE_CORE} ${isel_c16_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C16}
     ${CMAKE_CURRENT_LIST_DIR}/c16.lisp)
 xspe_eval_test(isel_c16tiles ${XSPE_CORE} ${isel_c16_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_C16}
     ${CMAKE_CURRENT_LIST_DIR}/c16tiles.lisp)
@@ -123,13 +123,13 @@ xspe_eval_test(isel_u1219fold ${XSPE_CORE} ${isel_u1219_l} ${XSPE_ISEL_CORE} ${C
 xspe_eval_test(isel_unifyhook ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/unifyhook.lisp)
 xspe_eval_test(isel_regnames ${XSPE_CORE} ${isel_m65_l} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/regnames.lisp)
 # RV64 -> RV64: one description as guest and host (src/isel/rv64.lisp,
-# rv64rv64.lisp), every covering against the guest instruction on random inputs
-xspe_eval_test(isel_rv64 ${XSPE_CORE} ${XSPE_RV64} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64} ${XSPE_ISEL_RV64RV64}
+# pair.lisp), every covering against the guest instruction on random inputs
+xspe_eval_test(isel_rv64 ${XSPE_CORE} ${XSPE_RV64} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
     ${CMAKE_CURRENT_LIST_DIR}/rv64.lisp)
 # proofs instead of samples (src/isel/prove.lisp): the bit-blaster against
 # CL, identities, and every integer covering of the CPU pairs proved by SAT
 xspe_eval_test(isel_prove ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_SPUSPV} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${XSPE_ISEL_PPCX86} ${isel_ppu_plans} ${CMAKE_CURRENT_LIST_DIR}/prove.lisp)
-xspe_eval_test(isel_prove_rv64 ${XSPE_CORE} ${XSPE_RV64} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64} ${XSPE_ISEL_RV64RV64}
+xspe_eval_test(isel_prove_rv64 ${XSPE_CORE} ${XSPE_RV64} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
     ${CMAKE_CURRENT_LIST_DIR}/proverv.lisp)
 # the e-graph (src/isel/egraph.lisp): every axiom proved by SAT, saturation,
 # and PPU plans tiled over its classes against the tree cover's
@@ -327,7 +327,7 @@ xspe_eval_test(isel_slotmodel ${isel_ppcx86_lisp} ${XSPE_A64_EL0} ${CMAKE_CURREN
 # stores are then calls of its bus, src/isa/mips/bus.lisp, which no tile covers);
 # then each pair's count of the instructions it covers, per instruction set (mipssets.lisp)
 if(NOT XSPE_MIPS_BUS)
-    xspe_eval_test(isel_mips ${XSPE_CORE} ${XSPE_MIPS} ${XSPE_ISEL_CORE} ${XSPE_ISEL_MIPS} ${XSPE_ISEL_MIPSMIPS}
+    xspe_eval_test(isel_mips ${XSPE_CORE} ${XSPE_MIPS} ${XSPE_ISEL_CORE} ${XSPE_ISEL_MIPS}
         ${CMAKE_CURRENT_LIST_DIR}/mipssets.lisp ${CMAKE_CURRENT_LIST_DIR}/mips.lisp)
     # MIPS host tiles derived from src/isa/mips DEFINSNs (src/isel/mips.lisp): semantic soundness and encode/decode round-trip
     xspe_eval_test(isel_mipstiles ${XSPE_CORE} ${XSPE_MIPS} ${XSPE_ISEL_CORE} ${XSPE_ISEL_MIPS}
@@ -508,9 +508,9 @@ xspe_eval_test(isel_spui386 ${XSPE_CORE} ${XSPE_SPU} ${isel_spu_i386} ${PROJECT_
     ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${XSPE_ISEL_SPUI386}
     ${CMAKE_CURRENT_LIST_DIR}/spui386.lisp)
 # 680x0 -> 680x0: the 68020 as its own host and as the 68000's, the 68060 as its own
-# (src/isel/m68k.lisp, m68km68k.lisp), every covering against the guest instruction on random inputs
+# (src/isel/m68k.lisp, pair.lisp), every covering against the guest instruction on random inputs
 xspe_m68k_files(isel_m68k_files "m68000;m68020;m68060")
-xspe_eval_test(isel_m68k ${XSPE_CORE} ${isel_m68k_files} ${XSPE_ISEL_CORE} ${XSPE_ISEL_M68K} ${XSPE_ISEL_M68KM68K}
+xspe_eval_test(isel_m68k ${XSPE_CORE} ${isel_m68k_files} ${XSPE_ISEL_CORE} ${XSPE_ISEL_M68K}
     ${CMAKE_CURRENT_LIST_DIR}/m68k.lisp)
 # 680x0 host tiles derived from src/isa/m68k DEFINSNs (src/isel/m68k.lisp): semantic soundness and encode/decode round-trip
 xspe_eval_test(isel_m68ktiles ${XSPE_CORE} ${isel_m68k_files} ${XSPE_ISEL_CORE} ${XSPE_ISEL_M68K}
@@ -523,31 +523,31 @@ xspe_eval_test(isel_m68kx86 ${XSPE_CORE} ${isel_m68kx86_files} ${XSPE_X86} ${XSP
 set_tests_properties(isel_m68kx86 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_m68kx86 OPTS --workers ${XSPE_CTIL_WORKERS})
 # SuperH -> SuperH: the SH-2 as its own host and as the SH-1's, the SH-4 as its own
-# (src/isel/sh.lisp, shsh.lisp), every covering against the guest instruction on random inputs
-xspe_eval_test(isel_sh ${XSPE_CORE} ${XSPE_SH} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SH} ${XSPE_ISEL_SHSH}
+# (src/isel/sh.lisp, pair.lisp), every covering against the guest instruction on random inputs
+xspe_eval_test(isel_sh ${XSPE_CORE} ${XSPE_SH} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SH}
     ${CMAKE_CURRENT_LIST_DIR}/sh.lisp)
 # SuperH host tiles derived from src/isa/sh DEFINSNs (src/isel/sh.lisp): semantic soundness and encode/decode round-trip
 xspe_eval_test(isel_shtiles ${XSPE_CORE} ${XSPE_SH} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SH}
     ${CMAKE_CURRENT_LIST_DIR}/shtiles.lisp)
 # PDP-11 -> PDP-11: the J-11 as its own host and as the LSI-11's, the 11/70 as its own
-# (src/isel/p11.lisp, p11p11.lisp), every covering against the guest instruction on random inputs
-xspe_eval_test(isel_p11 ${XSPE_CORE} ${XSPE_PDP11} ${XSPE_ISEL_CORE} ${XSPE_ISEL_P11} ${XSPE_ISEL_P11P11}
+# (src/isel/p11.lisp, pair.lisp), every covering against the guest instruction on random inputs
+xspe_eval_test(isel_p11 ${XSPE_CORE} ${XSPE_PDP11} ${XSPE_ISEL_CORE} ${XSPE_ISEL_P11}
     ${CMAKE_CURRENT_LIST_DIR}/p11.lisp)
 # PDP-11 host tiles derived from src/isa/pdp11 DEFINSNs (src/isel/p11.lisp): semantic soundness and encode/decode round-trip
 xspe_eval_test(isel_p11tiles ${XSPE_CORE} ${XSPE_PDP11} ${XSPE_ISEL_CORE} ${XSPE_ISEL_P11}
     ${CMAKE_CURRENT_LIST_DIR}/p11tiles.lisp)
 # Alpha -> Alpha: the EV67 as its own host and as the EV4's and the EV56's, the EV5 as its own
-# (src/isel/alpha.lisp, alphaalpha.lisp), every covering against the guest instruction on random inputs
-xspe_eval_test(isel_alpha ${XSPE_CORE} ${XSPE_ALPHA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_ALPHA} ${XSPE_ISEL_ALPHAALPHA}
+# (src/isel/alpha.lisp, pair.lisp), every covering against the guest instruction on random inputs
+xspe_eval_test(isel_alpha ${XSPE_CORE} ${XSPE_ALPHA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_ALPHA}
     ${CMAKE_CURRENT_LIST_DIR}/alpha.lisp)
 # Alpha host tiles derived from src/isa/alpha DEFINSNs and DEFREGS :zero aliases (src/isel/alpha.lisp): soundness and round-trip
 xspe_eval_test(isel_alphatiles ${XSPE_CORE} ${XSPE_ALPHA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_ALPHA}
     ${CMAKE_CURRENT_LIST_DIR}/alphatiles.lisp)
-# JVM -> JVM: SE 21 as its own host and as JDK 1.0.2's (src/isel/jvm.lisp, jvmjvm.lisp)
+# JVM -> JVM: SE 21 as its own host and as JDK 1.0.2's (src/isel/jvm.lisp, pair.lisp)
 xspe_jvm_files(isel_jvm_l "jdk102;se21")
 xspe_eval_test(isel_jvmtiles ${XSPE_CORE} ${isel_jvm_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_JVM}
     ${CMAKE_CURRENT_LIST_DIR}/jvmtiles.lisp)
-xspe_eval_test(isel_jvm ${XSPE_CORE} ${isel_jvm_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_JVM} ${XSPE_ISEL_JVMJVM}
+xspe_eval_test(isel_jvm ${XSPE_CORE} ${isel_jvm_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_JVM}
     ${CMAKE_CURRENT_LIST_DIR}/jvm.lisp)
 # USSE programs (the PS Vita's shaders) -> SPIR-V (src/isel/ussespv*.lisp): the plans, each covering against the
 # USSE semantics on samples; the translator evaluated and lowered (the same modules); spirv-val on its modules; the
@@ -1035,9 +1035,9 @@ set_tests_properties(isel_dxilspv_val PROPERTIES LABELS golden)
 # SM89 <-> SM89: identity pair covering, verification, and SAT proofs
 xspe_eval_test(isel_sm89tiles ${XSPE_CORE} ${XSPE_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
     ${CMAKE_CURRENT_LIST_DIR}/sm89tiles.lisp)
-xspe_eval_test(isel_sm89 ${XSPE_CORE} ${XSPE_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_SM89SM89}
+xspe_eval_test(isel_sm89 ${XSPE_CORE} ${XSPE_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
     ${CMAKE_CURRENT_LIST_DIR}/sm89.lisp)
-xspe_eval_test(isel_prove_sm89 ${XSPE_CORE} ${XSPE_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_SM89SM89}
+xspe_eval_test(isel_prove_sm89 ${XSPE_CORE} ${XSPE_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
     ${CMAKE_CURRENT_LIST_DIR}/provesm89.lisp)
 xspe_eval_test(isel_sm89grv_opt ${XSPE_CORE} ${XSPE_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/sm89grv.lisp ${CMAKE_CURRENT_LIST_DIR}/sm89grvopt.lisp)

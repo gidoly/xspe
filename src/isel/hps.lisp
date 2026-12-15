@@ -17,7 +17,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(hps-insn-result hps-tiles hps-host))
+  (export '(hps-insn-result hps-tiles hps-host *hps-kinds* hps-target))
 
   (defparameter *hps-kinds* '(:wa :wb :wc :wd) "the operand kind of each working register")
 
@@ -74,4 +74,8 @@
             :leaf-p #'hps-leaf-p
             :cost (lambda (op kind) (declare (ignore kind)) (or (isa.saturn::saturn-insn-cost-units m op) 1))
             :bind-target #'hps-bind-target
-            :operand (lambda (kind x) (if (member kind *hps-kinds*) `(wrap 64 ,x) (insn-operand-value kind x)))))))
+            :operand (lambda (kind x) (if (member kind *hps-kinds*) `(wrap 64 ,x) (insn-operand-value kind x))))))
+
+  (defun hps-target (key)
+    "target descriptor for a Saturn working-register write KEY"
+    (list :rf 'isa.saturn::w (second key))))

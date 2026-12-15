@@ -23,7 +23,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(f8-insn-result f8-tiles f8-host))
+  (export '(f8-insn-result f8-tiles f8-host f8-plan-code))
 
   (defparameter *f8-a* '(:rf isa.f8::a) "the place of A in GUEST-WRITES")
 
@@ -77,4 +77,17 @@
     (list :tiles (lambda () (f8-tiles isa))
           :leaf-p #'f8-leaf-p
           :cost (lambda (op kind) (declare (ignore kind)) (isa.f8:f8-op-clocks (isa.f8::f8-op op)))
-          :operand (lambda (kind x) (if (eq kind :a) `(wrap 8 ,x) (insn-operand-value kind x))))))
+          :operand (lambda (kind x) (if (eq kind :a) `(wrap 8 ,x) (insn-operand-value kind x)))))
+
+  (defun f8-plan-code (plan)
+    "the tiles of PLAN in the order they run: ((op operand ...) ...), an
+     operand a field's leaf (a guest field or a constant). An operand of
+     kind :a is the plan before it, whose result is in A"
+    (if (eq (car plan) :leaf)
+        nil
+        (let ((code nil) (vals nil))
+          (loop for k in (fourth plan) for sp in (nthcdr 4 plan)
+                do (if (eq k :a)
+                       (setq code (append code (f8-plan-code sp)))
+                       (push (second sp) vals)))
+          (append code (list (cons (second plan) (nreverse vals))))))))

@@ -77,7 +77,7 @@ The 680x0 is also a host (`-DXSPE_HOST=m68k`). The parts:
   writes are a clobber (`:clobbers (:ccr)`), not a second result.
 - Prices: `cost.lisp` prices each body with core's generic CPU model
   (`generic-cpu`). There is no cycle-count model of a 680x0 yet (gap).
-- The pair 680x0 -> 680x0: `src/isel/m68km68k.lisp`, test `isel_m68k`.
+- The pair 680x0 -> 680x0: `src/isel/m68k.lisp` + generic solver (`src/isel/pair.lisp`), test `isel_m68k`.
 
 A general operand is two fields, its mode `em` and its register `er`
 (MOVE's destination `dm` and `dr`), declared as mode fields

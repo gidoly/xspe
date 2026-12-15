@@ -83,12 +83,12 @@ uses yet.
 | isel host layer and tiles | | the guest side of a pair | `src/isel/<isa>.lisp`, the host side of a pair |
 | recompiler | | the pair glue's guest half | register map, trampolines, code cache |
 
-`src/isel/rv64rv64.lisp` shows both roles working together (as do
-`src/isel/mips.lisp` and `mipsmips.lisp` for MIPS, whose models are hosts
+`src/isel/pair.lisp` (`insn-pair-tilings`, `verify-insn-pair`) shows both roles working together for RV64 (as do
+`src/isel/mips.lisp` and `pair.lisp` for MIPS, whose models are hosts
 of each other: the R5900 covers the R3000A). It is the
 identity pair RV64 → RV64. The generic matcher covers each RV64 guest
 instruction with RV64 host tiles taken from the same description, and
-`verify-rv64` checks every covering against the interpreter on random
+`verify-insn-pair` checks every covering against the interpreter on random
 inputs (test `isel_rv64`). Both roles therefore read the semantics the
 same way.
 

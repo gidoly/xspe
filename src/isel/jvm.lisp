@@ -43,7 +43,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(jvm-stack-normal jvm-insn-result jvm-gpr-width jvm-tiles jvm-tile-of jvm-host jvm-moves jvm-why-not))
+  (export '(jvm-stack-normal jvm-insn-result jvm-guest-result jvm-gpr-width jvm-tiles jvm-tile-of jvm-host jvm-moves jvm-why-not))
 
   (defun jvm-sym (name) (intern name :isa.jvm))
 
@@ -230,4 +230,20 @@
             :operand (lambda (kind x)
                        (cond ((eq kind :i64) `(wrap ,w ,x))
                              ((and (consp kind) (eq (car kind) :field)) `(wrap ,(second kind) ,x))
-                             (t x)))))))
+                             (t x))))))
+
+  (defun jvm-guest-result (insn)
+    "-> the slot or local INSN writes (nil for a store), its value and trap
+     conditions with the slots named, in the JVM host's terms; nil when it has
+     no such result"
+    (multiple-value-bind (key e traps) (jvm-insn-result insn)
+      (when key
+        (let* ((w (jvm-gpr-width (insn-isa insn)))
+               (*uwidth-leaf* (lambda (x) (cond ((and (consp x) (eq (car x) :reg)) w)
+                                                ((symbolp x) (third (find x (insn-fields insn) :key #'first)))
+                                                (t nil)))))
+          (values (if (eq (car key) :reg) (second key) nil)
+                  (if (eq (car key) :reg)
+                      (simp `(wrap ,w ,e))
+                      (list (first e) (second e) (simp (third e)) (simp `(wrap ,(second e) ,(fourth e)))))
+                  (mapcar (lambda (tr) (simp `(b2i ,tr))) traps)))))))

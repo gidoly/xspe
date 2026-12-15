@@ -78,7 +78,7 @@ These parts exist:
 - src/isel/m65.lisp: the host layer. Its tiles come from the semantics:
   an instruction with one register result or one store, whose flags are
   clobbers.
-- src/isel/m65m65.lisp: the 6502→6502 pair.
+- `src/isel/m65.lisp` + `src/isel/pair.lisp`: the 6502→6502 pair (`tests/isel/m65.lisp`).
 
 `-DXSPE_HOST=m6502` configures. No recompiler layer exists yet.
 

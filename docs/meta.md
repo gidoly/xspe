@@ -361,7 +361,7 @@ and are "not proved" in this sense.
 |---|---|---|---|---|---|
 | PowerPC → x86-64 (`ppcx86p.lisp`) | 187 variants of 121 instructions | 187 | 0 | 0 | 6.7 s (mullw, mulld with oe = 1: 0.3 s each) |
 | SPU → SPIR-V (`spuspvp.lisp`) | 24 | 24 | 0 | 0 | 0.07 s |
-| RV64 → RV64 (`rv64rv64p.lisp`) | 9 | 9 | 0 | 0 | 0.07 s |
+| RV64 → RV64 (`pair.lisp`, `tests/isel/proverv.lisp`) | 9 | 9 | 0 | 0 | 0.07 s |
 
 A PPU variant is proved write by write (each GPR, state slot and store)
 under its guards, with the register fields free: two register fields

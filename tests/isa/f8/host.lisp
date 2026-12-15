@@ -25,10 +25,14 @@
       (format t "~(~A~) tiles:~{ ~(~A~)~}~%" h (mapcar (lambda (tl) (getf tl :op)) (f8-tiles hisa)))))
   (dolist (g (isa.f8:f8-models))
     (dolist (h (isa.f8:f8-models))
-      (let ((ts (f8-f8-tilings (isa.f8:f8-model-isa g) (isa.f8:f8-model-isa h))) (runs 0) (agree 0))
+      (let ((ts (fixed-pair-tilings (isa.f8:f8-model-isa g) (f8-host (isa.f8:f8-model-isa h))
+                                    :result #'f8-insn-result :target (constantly '(:gpr 0))
+                                    :kind (constantly :a) :strategy :cover-or-egraph))
+            (runs 0) (agree 0))
         (format t "~(~A -> ~A~)~%" g h)
         (dolist (x ts)
-          (destructuring-bind (name cost plan) x
+          (destructuring-bind (name cost plan &optional target) x
+            (declare (ignore target))
             (when cost
               (let* ((insn (find-insn (isa.f8:f8-model-isa g) name))
                      (fields (remove-if-not #'symbolp (insn-asm insn)))

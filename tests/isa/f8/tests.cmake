@@ -8,4 +8,4 @@ xspe_eval_test(f8_sem ${XSPE_CORE} ${XSPE_F8_ALL} ${f8_isa_t}/sem.lisp)
 xspe_eval_test(f8_prog ${XSPE_CORE} ${XSPE_F8_ALL} ${f8_isa_t}/prog.lisp ${f8_isa_t}/run.lisp)
 xspe_lower_test(f8 ${XSPE_CORE} ${XSPE_F8_ALL} ${f8_isa_t}/prog.lisp)
 # the host role: the tiles, the pairs of the chip sets, and each plan run as host code
-xspe_eval_test(f8_host ${XSPE_CORE} ${XSPE_F8_ALL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_F8} ${XSPE_ISEL_F8F8} ${f8_isa_t}/host.lisp)
+xspe_eval_test(f8_host ${XSPE_CORE} ${XSPE_F8_ALL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_F8} ${f8_isa_t}/host.lisp)

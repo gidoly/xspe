@@ -14,7 +14,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(c48-insn-result c48-tiles c48-host c48-memory-model c48-assume))
+  (export '(c48-insn-result c48-tiles c48-host c48-memory-model c48-assume c48-place c48-target))
 
   (defun c48-model-of (isa) (intern (symbol-name isa) :keyword))
 
@@ -109,4 +109,11 @@
             :memory *c48-memory*
             :cost (lambda (op kind) (declare (ignore kind)) (or (isa.cdc48:cdc48-insn-cost-units m op) 1))
             :bind-target (c48-bind-target w)
-            :operand (lambda (kind x) (if (member kind '(:a :q)) `(wrap ,w ,x) (insn-operand-value kind x)))))))
+            :operand (lambda (kind x) (if (member kind '(:a :q)) `(wrap ,w ,x) (insn-operand-value kind x))))))
+
+  (defun c48-target (key)
+    "target descriptor for a CDC 48-bit instruction write KEY: A, Q or (:store)"
+    (case (c48-place key)
+      (:a (list :rf 'isa.cdc48::gpr 0))
+      (:q (list :rf 'isa.cdc48::gpr 1))
+      (t '(:store)))))

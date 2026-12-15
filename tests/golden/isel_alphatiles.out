@@ -1,11 +1,11 @@
-Alpha ev67 tiles: 220 total (180 base, 40 zero-reg aliases), gpr-width 64
-  soundness: 200 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
-Alpha ev56 tiles: 199 total (159 base, 40 zero-reg aliases), gpr-width 64
-  soundness: 179 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
-Alpha ev5 tiles: 192 total (153 base, 39 zero-reg aliases), gpr-width 64
-  soundness: 177 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
-Alpha ev4 tiles: 192 total (153 base, 39 zero-reg aliases), gpr-width 64
-  soundness: 177 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+Alpha ev67 tiles: 244 total (200 base, 44 zero-reg aliases), gpr-width 64
+  soundness: 224 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+Alpha ev56 tiles: 203 total (159 base, 44 zero-reg aliases), gpr-width 64
+  soundness: 183 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+Alpha ev5 tiles: 196 total (153 base, 43 zero-reg aliases), gpr-width 64
+  soundness: 181 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+Alpha ev4 tiles: 196 total (153 base, 43 zero-reg aliases), gpr-width 64
+  soundness: 181 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
   addq insn=addq fixed=nil body=(WRAP 64 (+ ISA.ALPHA::RA ISA.ALPHA::RB))
   subq/ra31 insn=subq fixed=((isa.alpha::ra . 31)) body=(WRAP 64 (- ISA.ALPHA::RB))
   subl/ra31 insn=subl fixed=((isa.alpha::ra . 31)) body=(WRAP 64 (SEXT 32 (- ISA.ALPHA::RB)))

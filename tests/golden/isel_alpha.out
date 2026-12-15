@@ -1,4 +1,4 @@
-ev67 -> ev67: 220 ev67 tiles (prices: the model's latency tables)
+ev67 -> ev67: 244 ev67 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
 addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -39,8 +39,8 @@ umulh [1007] (%1 umulh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 umulh.i [1007] (%1 umulh.i (reg ra) lit) when (/= rc 31) verified 50/50
 mull/v [1007] (%1 mull (reg ra) (reg rb)) when (/= rc 31) unless (/= (* (sext 32 (reg ra)) (sext 32 (reg rb))) (sext 32 (* (reg ra) (reg rb)))) verified 50/50
 mull/v.i [1007] (%1 mull.i (reg ra) lit) when (/= rc 31) unless (/= (* (sext 32 (reg ra)) lit) (sext 32 (* (reg ra) lit))) verified 50/50
-mulq/v [1007] (%1 mulq (reg ra) (reg rb)) when (/= rc 31) unless (/= (wrap 64 (ash (* (sext 64 (reg ra)) (sext 64 (reg rb))) -64)) (if (= (bit-at (wrap 64 (* (reg ra) (reg rb))) 63) 1) (ones 64) 0)) verified 50/50
-mulq/v.i [1007] (%1 mulq.i (reg ra) lit) when (/= rc 31) unless (/= (wrap 64 (ash (* (sext 64 (reg ra)) lit) -64)) (if (= (bit-at (wrap 64 (* (reg ra) lit)) 63) 1) (ones 64) 0)) verified 50/50
+mulq/v [1007] (%1 mulq (reg ra) (reg rb)) when (/= rc 31) unless (/= (wrap 64 (ash (* (sext 64 (reg ra)) (sext 64 (reg rb))) -64)) (if (= (bit-at (wrap 64 (* (reg ra) (reg rb))) 63) 1) 18446744073709551615 0)) verified 50/50
+mulq/v.i [1007] (%1 mulq.i (reg ra) lit) when (/= rc 31) unless (/= (wrap 64 (ash (* (sext 64 (reg ra)) lit) -64)) (if (= (bit-at (wrap 64 (* (reg ra) lit)) 63) 1) 18446744073709551615 0)) verified 50/50
 cmpeq [1001] (%1 cmpeq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 cmpeq.i [1001] (%1 cmpeq.i (reg ra) lit) when (/= rc 31) verified 50/50
 cmplt [1001] (%1 cmplt (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -135,7 +135,7 @@ msklh.i [1001] (%1 msklh.i (reg ra) lit) when (/= rc 31) verified 50/50
 extql [1001] (%1 extql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 extql.i [1001] (%1 extql.i (reg ra) lit) when (/= rc 31) verified 50/50
 extqh [1001] (%1 extqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
-extqh.i [1001] (%1 extqh.i (reg ra) lit) when (/= rc 31) verified 50/50
+extqh.i [1001] (%1 sll.i (reg ra) (- 64 (* 8 (wrap 3 lit)))) when (/= rc 31) verified 50/50
 insql [1001] (%1 insql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 insql.i [1001] (%1 insql.i (reg ra) lit) when (/= rc 31) verified 50/50
 insqh [1001] (%1 insqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -154,6 +154,26 @@ ctpop [1003] (%1 ctpop (reg rb)) when (/= rc 31) verified 50/50
 ctlz [1003] (%1 ctlz (reg rb)) when (/= rc 31) verified 50/50
 cttz [1003] (%1 cttz (reg rb)) when (/= rc 31) verified 50/50
 perr [1003] (%1 perr (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+unpkbw [1003] (%1 unpkbw (reg rb)) when (/= rc 31) verified 50/50
+unpkbl [1003] (%1 unpkbl (reg rb)) when (/= rc 31) verified 50/50
+pkwb [1003] (%1 pkwb (reg rb)) when (/= rc 31) verified 50/50
+pklb [1003] (%1 pklb (reg rb)) when (/= rc 31) verified 50/50
+minub8 [1003] (%1 minub8 (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+minub8.i [1003] (%1 minub8.i (reg ra) lit) when (/= rc 31) verified 50/50
+minsb8 [1003] (%1 minsb8 (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+minsb8.i [1003] (%1 minsb8.i (reg ra) lit) when (/= rc 31) verified 50/50
+minuw4 [1003] (%1 minuw4 (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+minuw4.i [1003] (%1 minuw4.i (reg ra) lit) when (/= rc 31) verified 50/50
+minsw4 [1003] (%1 minsw4 (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+minsw4.i [1003] (%1 minsw4.i (reg ra) lit) when (/= rc 31) verified 50/50
+maxub8 [1003] (%1 maxub8 (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+maxub8.i [1003] (%1 maxub8.i (reg ra) lit) when (/= rc 31) verified 50/50
+maxsb8 [1003] (%1 maxsb8 (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+maxsb8.i [1003] (%1 maxsb8.i (reg ra) lit) when (/= rc 31) verified 50/50
+maxuw4 [1003] (%1 maxuw4 (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+maxuw4.i [1003] (%1 maxuw4.i (reg ra) lit) when (/= rc 31) verified 50/50
+maxsw4 [1003] (%1 maxsw4 (reg ra) (reg rb)) when (/= rc 31) verified 50/50
+maxsw4.i [1003] (%1 maxsw4.i (reg ra) lit) when (/= rc 31) verified 50/50
 cvtlq [1004] (%1 cvtlq (rf f fb)) when (/= fc 31) verified 50/50
 cvtql [1004] (%1 cvtql (rf f fb)) when (/= fc 31) fpcr not covered verified 50/50
 cpys [1004] (%1 cpys (rf f fa) (rf f fb)) when (/= fc 31) verified 50/50
@@ -179,10 +199,10 @@ stf [1003] (%1 stf (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg 
 ldg [1005] (%1 ldg (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
 stg [1003] (%1 stg (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) lock not covered verified 50/50
 itoff [1004] (%1 itoff (reg ra)) when (/= fc 31) verified 50/50
-ev67: 180 instructions with one register result or a store, 180 covered
+ev67: 200 instructions with one register result or a store, 200 covered
 not covered:
-405 others: no result to cover (control flow, other state, a trap held in the shadow)
-ev4 -> ev67: 220 ev67 tiles (prices: the model's latency tables)
+385 others: no result to cover (control flow, other state, a trap held in the shadow)
+ev4 -> ev67: 244 ev67 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
 addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -303,7 +323,7 @@ msklh.i [1001] (%1 msklh.i (reg ra) lit) when (/= rc 31) verified 50/50
 extql [1001] (%1 extql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 extql.i [1001] (%1 extql.i (reg ra) lit) when (/= rc 31) verified 50/50
 extqh [1001] (%1 extqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
-extqh.i [1001] (%1 extqh.i (reg ra) lit) when (/= rc 31) verified 50/50
+extqh.i [1001] (%1 sll.i (reg ra) (- 64 (* 8 (wrap 3 lit)))) when (/= rc 31) verified 50/50
 insql [1001] (%1 insql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 insql.i [1001] (%1 insql.i (reg ra) lit) when (/= rc 31) verified 50/50
 insqh [1001] (%1 insqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -339,7 +359,7 @@ stg [1003] (%1 stg (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg 
 ev4: 153 instructions with one register result or a store, 153 covered
 not covered:
 349 others: no result to cover (control flow, other state, a trap held in the shadow)
-ev56 -> ev67: 220 ev67 tiles (prices: the model's latency tables)
+ev56 -> ev67: 244 ev67 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
 addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -464,7 +484,7 @@ msklh.i [1001] (%1 msklh.i (reg ra) lit) when (/= rc 31) verified 50/50
 extql [1001] (%1 extql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 extql.i [1001] (%1 extql.i (reg ra) lit) when (/= rc 31) verified 50/50
 extqh [1001] (%1 extqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
-extqh.i [1001] (%1 extqh.i (reg ra) lit) when (/= rc 31) verified 50/50
+extqh.i [1001] (%1 sll.i (reg ra) (- 64 (* 8 (wrap 3 lit)))) when (/= rc 31) verified 50/50
 insql [1001] (%1 insql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 insql.i [1001] (%1 insql.i (reg ra) lit) when (/= rc 31) verified 50/50
 insqh [1001] (%1 insqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -502,7 +522,7 @@ stg [1003] (%1 stg (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg 
 ev56: 159 instructions with one register result or a store, 159 covered
 not covered:
 349 others: no result to cover (control flow, other state, a trap held in the shadow)
-ev5 -> ev5: 192 ev5 tiles (prices: the model's latency tables)
+ev5 -> ev5: 196 ev5 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
 addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -623,7 +643,7 @@ msklh.i [1001] (%1 msklh.i (reg ra) lit) when (/= rc 31) verified 50/50
 extql [1001] (%1 extql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 extql.i [1001] (%1 extql.i (reg ra) lit) when (/= rc 31) verified 50/50
 extqh [1001] (%1 extqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50
-extqh.i [1001] (%1 extqh.i (reg ra) lit) when (/= rc 31) verified 50/50
+extqh.i [1001] (%1 sll.i (reg ra) (- 64 (* 8 (wrap 3 lit)))) when (/= rc 31) verified 50/50
 insql [1001] (%1 insql (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 insql.i [1001] (%1 insql.i (reg ra) lit) when (/= rc 31) verified 50/50
 insqh [1001] (%1 insqh (reg ra) (reg rb)) when (/= rc 31) verified 50/50

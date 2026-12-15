@@ -3,7 +3,14 @@
 
 (in-package :isel)
 
-(let ((rows (prove-sm89-sm89)))
+(let* ((host (sm89-insn-host))
+       (ts (remove-if (lambda (x) (and (second x) (consp (third x)) (eq (car (third x)) :leaf)))
+                      (insn-pair-tilings 'isa.sm89::sm89 host)))
+       (rows (prove-insn-pair 'isa.sm89::sm89 host ts
+                              :assume-fn (lambda (insn traps gwrite)
+                                           (let ((conds (append (mapcar (lambda (tr) `(= ,tr 0)) traps)
+                                                                (sm89-finite-f32-assumes insn gwrite))))
+                                             (and conds (if (cdr conds) (cons 'and conds) (car conds))))))))
   (prove-report "sm89 -> sm89" rows)
   (unless (and (every (lambda (r)
                         (let ((st (second r)))

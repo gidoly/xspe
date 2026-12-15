@@ -90,7 +90,7 @@ The SuperH is also a host for isel. The parts:
 - Tiles: `src/isel/sh.lisp` takes each instruction's one write from its
   semantics (`symexec`); the SR bits it also writes (T, Q, M) are a
   clobber (`:clobbers (:sr)`).
-- The pair SuperH -> SuperH: `src/isel/shsh.lisp`, test `isel_sh` (the
+- The pair SuperH -> SuperH: `src/isel/sh.lisp` + generic solver (`src/isel/pair.lisp`), test `isel_sh` (the
   SH-2 on itself, the SH-1 on the SH-2, the SH-4 on itself).
 
 Gaps: an instruction that reads T (ADDC, ROTCL, MOVT) or writes only T is

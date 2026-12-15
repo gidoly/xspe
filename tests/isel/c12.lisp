@@ -12,9 +12,27 @@
                              '((a . 72) (b . 72)))))
         (format t "~(~A~) at ~D bits: ~(~A~)~%" (first x) w
                 (car (prove-same (second x) (third x) :fields (fourth x))))))))
-(print-c12-c12 'isa.cdc12::cdc160 'isa.cdc12::cdc160 50)
-(print-c12-c12 'isa.cdc12::cdc160a 'isa.cdc12::cdc160a 50)
-(print-c12-c12 'isa.cdc12::pp6000 'isa.cdc12::pp6000 50)
-(print-c12-c12 'isa.cdc12::pp170 'isa.cdc12::pp170 50)
-(print-c12-c12 'isa.cdc12::cdc160 'isa.cdc12::cdc160a 50)
-(print-c12-c12 'isa.cdc12::cdc160 'isa.cdc12::pp6000 50)
+(flet ((run-pair (guest host)
+         (let* ((h (c12-host host))
+                (ts (fixed-pair-tilings guest h
+                                        :result #'c12-insn-result
+                                        :target #'c12-target
+                                        :kind (lambda (k) (if (eq (car k) :reg) :a :effect))
+                                        :strategy :cover-or-egraph)))
+           (print-pair-tilings guest ts
+                               :header (format nil "~(~A -> ~A~): ~D ~(~A~) tiles (prices: the host's times)"
+                                               guest host (length (c12-tiles host)) host)
+                               :verify-fn (lambda (name plan target traps samples)
+                                            (declare (ignore traps))
+                                            (verify-fixed-pair guest h name plan target samples))
+                               :samples 50
+                               :summary-label "instructions with one result"
+                               :others-fn (lambda (others)
+                                            (format t "~D others: no result to cover (P, a channel, the central memory, a loop, two places)~%"
+                                                    (length others)))))))
+  (run-pair 'isa.cdc12::cdc160 'isa.cdc12::cdc160)
+  (run-pair 'isa.cdc12::cdc160a 'isa.cdc12::cdc160a)
+  (run-pair 'isa.cdc12::pp6000 'isa.cdc12::pp6000)
+  (run-pair 'isa.cdc12::pp170 'isa.cdc12::pp170)
+  (run-pair 'isa.cdc12::cdc160 'isa.cdc12::cdc160a)
+  (run-pair 'isa.cdc12::cdc160 'isa.cdc12::pp6000))

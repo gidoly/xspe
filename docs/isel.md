@@ -10,7 +10,7 @@
   * [The search cache](#the-search-cache)
   * [The generic front (`front.lisp`)](#the-generic-front-frontlisp)
   * [Lane maps on x86-64 (`x86vec.lisp`)](#lane-maps-on-x86-64-x86veclisp)
-  * [MIPS → MIPS (`mips.lisp`, `mipsmips.lisp`)](#mips--mips-mipslisp-mipsmipslisp)
+  * [MIPS → MIPS (`mips.lisp`, `pair.lisp`)](#mips--mips-mipslisp-pairlisp)
 
 The kit's emulators are AOT. Guest code is translated once into host code
 and cached. Nobody writes the translation rules by hand. Both sides are
@@ -25,8 +25,8 @@ front-end, named `<guest><host>`. The pairs (the PS3's, and RV64's identity pair
 | SPU (`src/isa/spu`) | SPIR-V (compute) | `src/isa/spirv`, from the SPIR-V grammar plus semantics | `src/isel/spuspv.lisp` |
 | RSX (`src/isa/rsx`: methods as effects on the same state) | Vulkan | `src/isa/vk`: commands are instructions, their arguments the operands; semantics are effects on the abstract graphics state (`src/core/gfx/gfx.lisp`) | (planned) |
 | AArch32: A32, T32, T16 (`src/isa/a32`, the PS Vita's Cortex-A9) | x86-64 | as for the PowerPC | `src/isel/a32x86.lisp`, `a32x86p.lisp` (proofs), `src/rec/a32x86*.lisp` ([rec.md](rec.md), "AArch32") |
-| RV64 (`src/isa/rv64`) | RV64 | the same description: the identity pair, showing one ISA in both roles ([isa.md](isa.md)) | `src/isel/rv64.lisp` (the host layer), `src/isel/rv64rv64.lisp` |
-| MIPS: the R5900 (`src/isa/mips`, the PS2's EE) and the R3000A (the PS1's CPU) | the R5900 | the same description, another model: R5900 -> R5900 (identity) and R3000A -> R5900 (the PS1's code on the PS2's EE) | `src/isel/mips.lisp` (the host layer, any model), `src/isel/mipsmips.lisp` |
+| RV64 (`src/isa/rv64`) | RV64 | the same description: the identity pair, showing one ISA in both roles ([isa.md](isa.md)) | `src/isel/rv64.lisp` (the host layer), `src/isel/pair.lisp` (generic solver) |
+| MIPS: the R5900 (`src/isa/mips`, the PS2's EE) and the R3000A (the PS1's CPU) | the R5900 | the same description, another model: R5900 -> R5900 (identity) and R3000A -> R5900 (the PS1's code on the PS2's EE) | `src/isel/mips.lisp` (the host layer, any model), `src/isel/pair.lisp` (generic solver) |
 | RSX vertex and fragment programs (`src/isa/rsx/vp.lisp`, `fp.lisp`) | SPIR-V (graphics) | `src/isa/spirv`, the pipeline in `shade.lisp` | `src/isel/rsxspv.lisp`, `rsxspvt.lisp` ([shade.md](shade.md)) |
 | PS Vita USSE programs (`src/isa/usse`) | SPIR-V (graphics) | `src/isa/spirv`, the pipeline in `shade.lisp` | `src/isel/ussespv.lisp`, `ussespvt.lisp`, `ussespvx.lisp` ([shade.md](shade.md), "The PS Vita's programs") |
 | SM53 shaders (`src/isa/sm53`, the Switch's Maxwell) | RDNA through ROCm (compute) | `src/isa/rdna`: the opcode tables from AMD's RDNA 2 guide, the ALU semantics read from its chapter 12 (checked on the device, `rdna_sem_gpu`), the encoder (checked against llvm-mc, `rdna_encode_llvm`) | no pair code: `src/isel/rdna.lisp` (the host table `:rdna-scalar`), `src/isel/rdnaxl.lisp` (`define-rdna-translator`: the translator, generated on the core it shares with SPIR-V's and lowered; `isel_sm53rdna`, `lower_sm53rdna`, `isel_sm53rdna_gpu`) |
@@ -1104,7 +1104,7 @@ finite is run twice, with the primitive's value and with another: its result
 there is any value, so a difference with either refutes. A question with no
 float form has an exact model and is not run. `isel_fexact`, part 6.
 
-### MIPS → MIPS (`mips.lisp`, `mipsmips.lisp`)
+### MIPS → MIPS (`mips.lisp`, `pair.lisp`)
 
 The host layer makes tiles from any MIPS model's semantics, so the R5900
 is a host of the R3000A without rules: a 32-bit guest register lives in a
@@ -1114,7 +1114,7 @@ over images (comparisons, sign extensions and bitwise operations of
 images are images). Data exceptions (address errors, overflow) are trap
 conditions the plan carries and verification checks; the R3000A's load
 delay is left to the guest's step: a load's plan is its value
-(`mipsmips.lisp`'s header). `isel_mips` verifies 39 R5900 and 16 R3000A
+(`mips.lisp`, `tests/isel/mips.lisp`). `isel_mips` verifies 39 R5900 and 16 R3000A
 coverings (every instruction with one GPR result or a store that the
 models have), 50 samples each. No MIPS cost model, register map or
 recompiler yet.

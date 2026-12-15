@@ -90,7 +90,7 @@ leaves the destination UNPREDICTABLE, written as `(undefined 64)`.
   of another model) is a leaf the translator loads from R31, priced as
   LDA, LDAH and LDA, or the five instructions of a 64-bit value
   (`alpha-leaf-p`, `alpha-leaf-cost`).
-- The pair Alpha -> Alpha: `src/isel/alphaalpha.lisp`, test `isel_alpha`
+- The pair Alpha -> Alpha: `src/isel/alpha.lisp` + generic solver (`src/isel/pair.lisp`), test `isel_alpha`
   (EV67 on itself, EV4 and EV56 on EV67, EV5 on itself).
 
 Gaps: a /V instruction on a model before EV6 holds its trap in the

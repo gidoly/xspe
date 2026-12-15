@@ -27,7 +27,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(m65-host-model m65-insn-result m65-tiles m65-tile-of m65-host m65-reg-kind m65-gpr-width))
+  (export '(m65-host-model m65-insn-result m65-tiles m65-tile-of m65-host m65-reg-kind m65-gpr-width m65-target))
 
   (defun m65-host-model ()
     "the host model: the first 6502 model of the build"
@@ -158,4 +158,10 @@
           :leaf-p #'m65-leaf-p
           :cost (lambda (op kind) (m65-tile-cost op kind model))
           :bind-target (m65-bind-target model)
-          :operand (lambda (kind x) (m65-operand-value kind x model)))))
+          :operand (lambda (kind x) (m65-operand-value kind x model))))
+
+  (defun m65-target (key)
+    "target descriptor for a 6502 instruction write KEY: (:rf gpr idx) or (:store)"
+    (if (eq (car key) :reg)
+        (list :rf 'isa.m6502::gpr (symbol-value (second key)))
+        '(:store))))

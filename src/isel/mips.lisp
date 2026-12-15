@@ -41,7 +41,8 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(mips-gpr-width mips-tiles mips-tile-of mips-tile-cost mips-host mips-bind-target))
+  (export '(mips-gpr-width mips-tiles mips-tile-of mips-tile-cost mips-host mips-bind-target
+            mips-pair-host mips-guest-result mips-mips-image))
 
   ;; ---- register width and zero register from DEFREGS -----------------------------
 
@@ -245,4 +246,75 @@
                  :cost (mips-tile-cost isa)
                  :bind-target (if (= w 32)
                                   (width-bind-target 32)
-                                  (lambda (tile var kind sub) (mips-bind-target tile var kind sub w)))))))
+                                  (lambda (tile var kind sub) (mips-bind-target tile var kind sub w))))))
+
+  ;; ---- 32-bit guest image on 64-bit MIPS host -----------------------------------
+
+  (defun mips-image (x)
+    "a 32-bit guest's expression X (registers read as (wrap 32 (:reg r)))
+     with comparisons of 32-bit values made comparisons of their 64-bit images"
+    (cond ((atom x) x)
+          ((eq (car x) 'quote) x)
+          (t (let ((x (cons (car x) (mapcar #'mips-image (cdr x)))))
+               (flet ((form-p (y op) (and (consp y) (eq (car y) op) (eql (second y) 32))))
+                 (cond ((and (member (car x) '(< <= > >= = /=)) (= (length x) 3)
+                             (every (lambda (y) (form-p y 'wrap)) (cdr x)))
+                        (cons (car x) (mapcar (lambda (y) `(wrap 64 (sext 32 ,y))) (cdr x))))
+                       ((and (member (car x) '(< <= > >= = /=)) (= (length x) 3)
+                             (every (lambda (y) (form-p y 'sext)) (cdr x)))
+                        (cons (car x) (mapcar (lambda (y) `(sext 64 (wrap 64 ,y))) (cdr x))))
+                       (t x)))))))
+
+  (defun image-bits-p (x)
+    "is X, made of host registers holding images, an image itself: bits 63..31 all equal?"
+    (cond ((and (consp x) (eq (car x) :reg)) t)
+          ((and (consp x) (member (car x) '(logand logior logxor)))
+           (and (some #'image-bits-p (cdr x))
+                (every (lambda (y) (or (image-bits-p y) (let ((w (uwidth y))) (and w (<= w 31))))) (cdr x))))
+          ((and (consp x) (eq (car x) 'lognot)) (image-bits-p (second x)))
+          (t nil)))
+
+  (defun sext-images (x)
+    "X with the sign extensions of 32 bits that the images make redundant"
+    (cond ((atom x) x)
+          ((and (eq (car x) 'sext) (eql (second x) 32) (consp (third x)) (eq (car (third x)) :reg))
+           (list 'sext 64 (third x)))
+          ((and (eq (car x) 'sext) (eql (second x) 32) (image-bits-p (third x)))
+           (list 'wrap 64 (sext-images (third x))))
+          (t (mapcar #'sext-images x))))
+
+  (defun mips-image-unify (pattern subject vars bindings)
+    "read a tile's (sext 32 v) operand against a guest's (sext 64 (:reg r)) image"
+    (if (and (eq (car pattern) 'sext) (= (length pattern) 3) (eql (second pattern) 32)
+             (member (third pattern) vars)
+             (consp subject) (eq (car subject) 'sext) (= (length subject) 3) (eql (second subject) 64)
+             (consp (third subject)) (eq (car (third subject)) :reg))
+        (unify (third pattern) (third subject) vars bindings)
+        :none))
+
+  (defun mips-pair-host (guest host)
+    "the host table of MIPS GUEST on MIPS HOST, with MIPS-IMAGE-UNIFY for 32-on-64 images"
+    (if (and (= (mips-xlen guest) 32) (= (mips-xlen host) 64))
+        (list* :unify-hook #'mips-image-unify (mips-host host))
+        (mips-host host)))
+
+  (defun mips-to-host (guest e insn)
+    "E, a value or a store of GUEST's instruction INSN, in the MIPS host's terms"
+    (if (= (mips-xlen guest) 64)
+        (width-normal e insn)
+        (let* ((regs (loop for f in (insn-fields insn) collect (cons (list :reg (first f)) `(wrap 32 (:reg ,(first f))))))
+               (x (mips-image (sublis regs e :test #'equal)))
+               (x (if (and (consp x) (eq (car x) 'mem-write)) x `(sext 32 ,x))))
+          (width-normal (let ((*uwidth-leaf* (guest-uwidth-leaf insn))) (sext-images (width-normal x insn))) insn))))
+
+  (defun mips-guest-result (guest insn)
+    "-> register field written (nil for a store), host-normal value, host-normal traps; nil when none"
+    (multiple-value-bind (dest e traps ok) (mips-guest-raw insn)
+      (when ok
+        (values dest (mips-to-host guest e insn)
+                (mapcar (lambda (tr) (mips-to-host guest `(b2i ,tr) insn)) traps)))))
+
+  (defun mips-mips-image (guest host)
+    "a 32-bit guest's register on a 64-bit MIPS host: sign-extended to 64 bits; else nil"
+    (and (= (mips-xlen guest) 32) (= (mips-xlen host) 64)
+         (lambda (x) `(wrap 64 (sext 32 ,x))))))
