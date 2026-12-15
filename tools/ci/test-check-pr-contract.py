@@ -185,8 +185,8 @@ def test_cli():
 def main():
     ordered_items = check_pr_contract.parse_template_items(TEMPLATE_TEXT)
     items = dict(ordered_items)
-    if [item_id for item_id, _ in ordered_items] != ['build', 'tests', 'goldens']:
-        print(f'FAIL template items: expected [build, tests, goldens], got {[i for i, _ in ordered_items]}')
+    if [item_id for item_id, _ in ordered_items] != ['build', 'tests', 'goldens', 'track']:
+        print(f'FAIL template items: expected [build, tests, goldens, track], got {[i for i, _ in ordered_items]}')
         return 1
 
     cases = [

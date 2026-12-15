@@ -5,6 +5,8 @@ Items that are known and not done yet, each with what to do and why, split by ar
 remove it from its area file and say so in the commit that does it. `tools/ci/todo-sync.py` cross-checks
 and syncs these pages against GitHub or Forgejo (`git.scarletnx.dev`) issues and local links.
 
+For active phase ordering, non-overlapping file ownership, and active/parked PR tracking, see [docs/plan.md](plan.md) and [#2098](https://github.com/scarletnx/xspe/issues/2098).
+
 | Area | File | Sections covered |
 |---|---|---|
 | ISAs | [docs/todo/isa.md](todo/isa.md) | [Hexagon](todo/isa.md#hexagon), [Xtensa](todo/isa.md#xtensa), [CDC](todo/isa.md#cdc), [Older open questions](todo/isa.md#older-open-questions), [Classic MAME CPUs](todo/isa.md#classic-mame-cpus), open isa issues |

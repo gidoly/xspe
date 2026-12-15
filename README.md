@@ -45,6 +45,7 @@ repository, shows how much of each ISA and machine is described.
 | [docs/hostisa.md](docs/hostisa.md) | Host APIs as command ISAs: commands, resources, blocking waits, build-time frame scheduling and back-end declarations |
 | [docs/bus.md](docs/bus.md) | The bus: a machine's memory map under an ISA's loads, stores and fetches (`defbus`, `defbusmap`), each ISA's bus, the map's window inline in every access, the MMIO mechanism, measurements |
 | [docs/todo.md](docs/todo.md) | Open work and open decisions, indexed by area, each with what to do and why |
+| [docs/plan.md](docs/plan.md) | Live execution plan: Phase 0–2 roadmap, non-overlapping track ownership (`track-1..3`), active PR table, and shared test/WIP rules |
 | [docs/build-models.md](docs/build-models.md) | What a build knows of its host: native (probed), a baseline (x86-64-v2, vk-1.3-desktop ...) or dynamic (checked at run time), per family (`XSPE_BUILD_MODEL`, `XSPE_CPU_MODEL`, `XSPE_GPU_MODEL`, `XSPE_WINDOW_MODEL`) |
 | [docs/android.md](docs/android.md) | Android as a host (`XSPE_PLATFORM=android`): API levels, ABIs, rooted kits and APKs, window/audio/input back ends and raw GPU present |
 | [docs/window.md](docs/window.md) | The abstract window state: per-window state, events, wants, screen multiplexing and the window back ends (`XSPE_WINDOW_HOST`) |
