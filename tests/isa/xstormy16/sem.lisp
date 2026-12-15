@@ -1,7 +1,7 @@
-;;;; sem.lisp - Instruction semantics tests for ISA.STORMY16.
+;;;; sem.lisp - Instruction semantics tests for ISA.XSTORMY16.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.stormy16)
+(in-package :isa.xstormy16)
 
 ;;; ---- Moves & Memory ----
 
@@ -165,8 +165,8 @@
                     (movwgrimm16 r2 0)
                     (div)))))
   (steps cpu 3)
-  (want "div by 0 -> exc 4" (stormy16-exc cpu) 4)
-  (want "div by 0 -> stop 2" (stormy16-stop cpu) 2))
+  (want "div by 0 -> exc 4" (xstormy16-exc cpu) 4)
+  (want "div by 0 -> stop 2" (xstormy16-stop cpu) 2))
 
 ;;; ---- Control Flow: Branch, Call, Return, Halt ----
 
@@ -184,10 +184,10 @@
                     subr
                     (incgrimm2 r3 3)
                     (ret)))))
-  (let ((n (stormy16-run cpu 20)))
+  (let ((n (xstormy16-run cpu 20)))
     (want "flow steps" n 9)
     (want "flow r3 = 1+3 = 4" (gr cpu 3) 4)
-    (want "flow stop = 1" (stormy16-stop cpu) 1)
+    (want "flow stop = 1" (xstormy16-stop cpu) 1)
     (want "flow sp = #x4000" (gr cpu 15) #x4000)))
 
 (summary)

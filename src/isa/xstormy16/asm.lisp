@@ -1,10 +1,10 @@
-;;;; asm.lisp - Stormy16 assembler from DEFST encodings and :asm operands.
+;;;; asm.lisp - Xstormy16 assembler from DEFST encodings and :asm operands.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; (stormy16-labels forms org)   -> ((label . address) ...)
-;;;; (stormy16-assemble forms org) -> list of bytes from ORG (little-endian).
+;;;; (xstormy16-labels forms org)   -> ((label . address) ...)
+;;;; (xstormy16-assemble forms org) -> list of bytes from ORG (little-endian).
 
-(in-package :isa.stormy16)
+(in-package :isa.xstormy16)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *st-bcond-names*
@@ -14,10 +14,10 @@
     (and (symbolp a) (symbolp b) (string= (symbol-name a) (symbol-name b))))
 
   (defun st-asm-error (form fmt &rest args)
-    (error "stormy16-assemble ~S: ~?" form fmt args))
+    (error "xstormy16-assemble ~S: ~?" form fmt args))
 
   (defun st-insn-of (name)
-    (or (find name (isa-insn-list 'stormy16) :key #'insn-name :test #'st-same-p)
+    (or (find name (isa-insn-list 'xstormy16) :key #'insn-name :test #'st-same-p)
         (st-asm-error name "unknown instruction ~S" name)))
 
   (defun st-insn-bytes (insn)
@@ -62,7 +62,7 @@
 
   (defun st-field-width (insn f)
     (or (third (find f (insn-fields insn) :key #'first :test #'st-same-p))
-        (error "stormy16-assemble: ~S has no field ~S" (insn-name insn) f)))
+        (error "xstormy16-assemble: ~S has no field ~S" (insn-name insn) f)))
 
   (defun st-operand-fields (insn spec v pc form)
     (labels ((fits (f x &optional signed)
@@ -127,7 +127,7 @@
           (list (ldb (byte 8 0) w0) (ldb (byte 8 8) w0)
                 (ldb (byte 8 0) w1) (ldb (byte 8 8) w1)))))
 
-  (defun stormy16-labels (forms org)
+  (defun xstormy16-labels (forms org)
     "Compute label addresses ((label . addr) ...) for FORMS starting at ORG."
     (let ((labels nil) (addr org))
       (dolist (f forms)
@@ -135,9 +135,9 @@
         (setq addr (+ addr (st-form-size f addr))))
       labels))
 
-  (defun stormy16-assemble (forms org)
+  (defun xstormy16-assemble (forms org)
     "Assemble FORMS starting at ORG into little-endian bytes."
-    (let ((labels (stormy16-labels forms org)) (addr org) (out nil))
+    (let ((labels (xstormy16-labels forms org)) (addr org) (out nil))
       (dolist (f forms)
         (unless (symbolp f)
           (case (first f)

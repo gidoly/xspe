@@ -1,9 +1,9 @@
-;;;; state.lisp - the Stormy16 state: 16-bit GPRs (r14=PSW, r15=SP), 24-bit PC, PSW flags, exceptions, memory.
+;;;; state.lisp - the Xstormy16 state: 16-bit GPRs (r14=PSW, r15=SP), 24-bit PC, PSW flags, exceptions, memory.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.stormy16)
+(in-package :isa.xstormy16)
 
-(defstruct (stormy16 (:conc-name stormy16-))
+(defstruct (xstormy16 (:conc-name xstormy16-))
   (gr (make-array 16 :element-type '(unsigned-byte 16) :initial-element 0)
       :type (simple-array (unsigned-byte 16) (16)))
   (pc 0 :type (unsigned-byte 32))
@@ -15,19 +15,19 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun st-prop (key)
     "The build's model's property KEY."
-    (model-prop (isa-model 'stormy16) key))
+    (model-prop (isa-model 'xstormy16) key))
 
   (defun st-model-has (feature)
     "Does the build's configuration have option FEATURE?"
-    (model-has-all (isa-model 'stormy16) (list feature)))
+    (model-has-all (isa-model 'xstormy16) (list feature)))
 
   (defun st-model-value (key) (st-prop key)))
 
-(defun stormy16-psw (cpu)
-  (declare (type stormy16 cpu))
-  (aref (stormy16-gr cpu) 14))
+(defun xstormy16-psw (cpu)
+  (declare (type xstormy16 cpu))
+  (aref (xstormy16-gr cpu) 14))
 
-(defregs stormy16
+(defregs xstormy16
   (gr :count 16 :width 16 :role :gpr))
 
 (defconstant +psw-z8+  0)
@@ -132,20 +132,20 @@
       (14 (/= z8 0))
       (t (/= z16 0)))))
 
-(defcontrol stormy16
-  :pc (stormy16-pc cpu)
-  :npc (stormy16-npc cpu)
+(defcontrol xstormy16
+  :pc (xstormy16-pc cpu)
+  :npc (xstormy16-npc cpu)
   :addr-width 32
   :insn-bytes :variable
   :rel-base :pc)
 
-(defexceptions stormy16
-  :place (stormy16-exc cpu)
-  :record ((:address (stormy16-faddr cpu) 32))
+(defexceptions xstormy16
+  :place (xstormy16-exc cpu)
+  :record ((:address (xstormy16-faddr cpu) 32))
   :exit (return-from st-sem 0)
   :kinds ((:illegal 1) (:syscall 2) (:break 3) (:divide-error 4)))
 
-(defmem stormy16 :order :little :addr-width 32)
+(defmem xstormy16 :order :little :addr-width 32)
 
 (defmacro with-ea ((a n addr) &body body)
   "Bind A to effective 24-bit address from ADDR (word-aligned for 16/32-bit)."

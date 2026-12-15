@@ -1,7 +1,7 @@
-;;;; alu.lisp - Stormy16 arithmetic, logic, shifts, rotates, bit ops, multiply and divide.
+;;;; alu.lisp - Xstormy16 arithmetic, logic, shifts, rotates, bit ops, multiply and divide.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.stormy16)
+(in-package :isa.xstormy16)
 
 ;;; ---- Helpers ----
 

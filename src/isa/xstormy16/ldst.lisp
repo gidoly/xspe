@@ -1,7 +1,7 @@
-;;;; ldst.lisp - Stormy16 moves, loads, stores, far memory accesses, push and pop.
+;;;; ldst.lisp - Xstormy16 moves, loads, stores, far memory accesses, push and pop.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.stormy16)
+(in-package :isa.xstormy16)
 
 ;;; ---- Helpers ----
 

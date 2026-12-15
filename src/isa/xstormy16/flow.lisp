@@ -1,7 +1,7 @@
-;;;; flow.lisp - Stormy16 branches, jumps, calls, returns, and system control.
+;;;; flow.lisp - Xstormy16 branches, jumps, calls, returns, and system control.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.stormy16)
+(in-package :isa.xstormy16)
 
 ;;; ---- Helpers ----
 
@@ -175,8 +175,8 @@
 
 (defst reset (:w16 0 0 0 15) (:asm "reset") 0)
 (defst nop (:w16 0 0 0 0) (:asm "nop") 0)
-(defst halt (:w16 0 0 0 8) (:asm "halt") (setf (stormy16-stop cpu) 1) 0)
-(defst hold (:w16 0 0 0 10) (:asm "hold") (setf (stormy16-stop cpu) 1) 0)
-(defst holdx (:w16 0 0 0 11) (:asm "holdx") (setf (stormy16-stop cpu) 1) 0)
+(defst halt (:w16 0 0 0 8) (:asm "halt") (setf (xstormy16-stop cpu) 1) 0)
+(defst hold (:w16 0 0 0 10) (:asm "hold") (setf (xstormy16-stop cpu) 1) 0)
+(defst holdx (:w16 0 0 0 11) (:asm "holdx") (setf (xstormy16-stop cpu) 1) 0)
 (defst brk (:w16 0 0 0 5) (:asm "brk") (raise :break))
 (defst syscall (:w16 0 0 0 1) (:asm "syscall") (raise :syscall))

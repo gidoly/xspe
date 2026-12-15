@@ -1,7 +1,7 @@
-;;;; prog.lisp - A Stormy16 guest program assembled with stormy16-assemble, run via eval and C99 lowering.
+;;;; prog.lisp - A Xstormy16 guest program assembled with xstormy16-assemble, run via eval and C99 lowering.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.stormy16)
+(in-package :isa.xstormy16)
 
 (defconstant +org+ #x1000)
 
@@ -60,34 +60,34 @@
   (host-write-string "=")
   (host-write-hex v 4))
 
-(defvar *cpu* (make-stormy16))
-(declaim (type stormy16 *cpu*))
+(defvar *cpu* (make-xstormy16))
+(declaim (type xstormy16 *cpu*))
 
 (defmacro store-prog ()
-  `(progn ,@(loop for b in (stormy16-assemble *prog-forms* +org+) for a from +org+
+  `(progn ,@(loop for b in (xstormy16-assemble *prog-forms* +org+) for a from +org+
                   collect `(mem-write 8 ,a ,b :le))))
 
 (define-entry main "main" ()
   (let ((cpu *cpu*))
     (store-prog)
-    (stormy16-start cpu +org+ #x4000)
-    (let ((n (stormy16-run cpu 200)))
+    (xstormy16-start cpu +org+ #x4000)
+    (let ((n (xstormy16-run cpu 200)))
       (declare (type (unsigned-byte 32) n))
       (host-write-string "ran ")
       (host-write-dec n)
       (host-write-string " stop ")
-      (host-write-dec (stormy16-stop cpu)))
+      (host-write-dec (xstormy16-stop cpu)))
     (host-newline)
-    (show-reg "r0" (aref (stormy16-gr cpu) 0))
-    (show-reg "r1" (aref (stormy16-gr cpu) 1))
-    (show-reg "r3" (aref (stormy16-gr cpu) 3))
-    (show-reg "r4" (aref (stormy16-gr cpu) 4))
-    (show-reg "r5" (aref (stormy16-gr cpu) 5))
+    (show-reg "r0" (aref (xstormy16-gr cpu) 0))
+    (show-reg "r1" (aref (xstormy16-gr cpu) 1))
+    (show-reg "r3" (aref (xstormy16-gr cpu) 3))
+    (show-reg "r4" (aref (xstormy16-gr cpu) 4))
+    (show-reg "r5" (aref (xstormy16-gr cpu) 5))
     (host-newline)
-    (show-reg "r6" (aref (stormy16-gr cpu) 6))
-    (show-reg "r7" (aref (stormy16-gr cpu) 7))
-    (show-reg "sp" (aref (stormy16-gr cpu) 15))
-    (show-reg "pc" (stormy16-pc cpu))
+    (show-reg "r6" (aref (xstormy16-gr cpu) 6))
+    (show-reg "r7" (aref (xstormy16-gr cpu) 7))
+    (show-reg "sp" (aref (xstormy16-gr cpu) 15))
+    (show-reg "pc" (xstormy16-pc cpu))
     (host-newline)))
 
 #-ctil (main)

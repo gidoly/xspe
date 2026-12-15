@@ -1,7 +1,7 @@
-;;;; run.lisp - Helpers for Stormy16 ISA tests: memory pokes, steps, register checks.
+;;;; run.lisp - Helpers for Xstormy16 ISA tests: memory pokes, steps, register checks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.stormy16)
+(in-package :isa.xstormy16)
 
 (defvar *fails* 0)
 (defvar *checks* 0)
@@ -15,18 +15,18 @@
 (defun peek16 (a) (mem-read 16 a :le))
 
 (defun setup (forms &key (pc #x1000) (sp #x4000))
-  "Create a Stormy16 CPU at PC with SP, assembling FORMS at PC."
-  (poke-bytes pc (stormy16-assemble forms pc))
-  (let ((cpu (make-stormy16)))
-    (stormy16-start cpu pc sp)
+  "Create a Xstormy16 CPU at PC with SP, assembling FORMS at PC."
+  (poke-bytes pc (xstormy16-assemble forms pc))
+  (let ((cpu (make-xstormy16)))
+    (xstormy16-start cpu pc sp)
     cpu))
 
 (defun steps (cpu &optional (n 1))
-  (dotimes (i n) (stormy16-step cpu))
+  (dotimes (i n) (xstormy16-step cpu))
   cpu)
 
-(defun gr (cpu n) (aref (stormy16-gr cpu) n))
-(defun set-gr (cpu n v) (setf (aref (stormy16-gr cpu) n) (ldb (byte 16 0) v)))
+(defun gr (cpu n) (aref (xstormy16-gr cpu) n))
+(defun set-gr (cpu n v) (setf (aref (xstormy16-gr cpu) n) (ldb (byte 16 0) v)))
 
 (defun want (what got expected)
   (incf *checks*)

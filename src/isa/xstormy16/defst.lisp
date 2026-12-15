@@ -1,4 +1,4 @@
-;;;; defst.lisp - Stormy16 encodings in CGEN MSB-first format and DEFST, an instruction with its semantics.
+;;;; defst.lisp - Xstormy16 encodings in CGEN MSB-first format and DEFST, an instruction with its semantics.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Instruction words are 16 bits (followed by a 16-bit immediate/address word
@@ -6,7 +6,7 @@
 ;;;; (w0 at PC, w1 at PC+2) as (logior (ash w0 16) w1), so CGEN's insn-lsb0? #f
 ;;;; bit 0 is bit 31 of the 32-bit normalized word.
 
-(in-package :isa.stormy16)
+(in-package :isa.xstormy16)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun st-unit-string (unit width)
@@ -45,10 +45,10 @@
         (format nil "~{~A~^ | ~}" parts)))))
 
 (defmacro defst (name spec &rest options-and-body)
-  "Define a Stormy16 instruction with encoding SPEC and options (:asm, :doc, :feature)."
+  "Define a Xstormy16 instruction with encoding SPEC and options (:asm, :doc, :feature)."
   (let ((opts nil) (body options-and-body))
     (loop while (and (consp (car body)) (keywordp (caar body)))
           do (push (pop body) opts))
     (setq opts (nreverse opts))
-    `(definsn stormy16 ,name ,(st-encoding spec) ,@opts
+    `(definsn xstormy16 ,name ,(st-encoding spec) ,@opts
        (block st-sem ,@body 0))))
