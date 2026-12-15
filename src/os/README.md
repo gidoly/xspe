@@ -2,7 +2,7 @@
 # OS and HLE layers (`src/os`)
 
 `src/os/` holds **ISA-parametric operating-system, ABI, and HLE personalities** (`android`, `darwin`, `horizon`,
-`orbis`, `lv2`, `win32`, `linux`, `dos`) kept separate from physical hardware boards and SoCs under `src/sys/`.
+`orbis`, `win32`, plus the instructional template [`sample`](sample/README.md)) kept separate from physical hardware boards and SoCs under `src/sys/`.
 
 ## Separation of concerns
 

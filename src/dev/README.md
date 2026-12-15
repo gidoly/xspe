@@ -11,7 +11,9 @@
   that other devices derive from.
 - **`src/dev/<category>/<chip>/`** (`:dev.<category>.<chip>`): each hardware peripheral or chip family lives under its
   functional category, with its Lisp package named `:dev.<category>.<chip>`, its file list in `files.cmake`, and its
-  unit tests mirrored under `tests/dev/<category>/<chip>/`.
+  unit tests mirrored under `tests/dev/<category>/<chip>/`. Each approved category also carries an instructional
+  `src/dev/<category>/sample/` template (`README.md`, `files.cmake`, `package.lisp`, `sample.lisp`) showing how to
+  model a device in that category over `:dev` and `core`/`lib` abstract interfaces.
 
 ### Approved categories
 

@@ -1580,6 +1580,9 @@ if(Python3_Interpreter_FOUND)
     # the sys/ boundary guard (tools/ci/check-sys.py): keeps GPU/CPU host backend specifics out of src/sys/
     add_test(NAME sys_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-sys.py)
     add_test(NAME ci_check_sys COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-sys.py)
+    # the M x N pairing ban guard (tools/ci/check-pairings.py): bans new bespoke guest/host pairing files
+    add_test(NAME pairings_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-pairings.py)
+    add_test(NAME ci_check_pairings COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-pairings.py)
     # 1-level + 2-level src/sys/ discovery, short aliases, and src/os/ layout tests
     add_test(NAME ci_sys_layout COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-sys-layout.py
         ${CMAKE_COMMAND})

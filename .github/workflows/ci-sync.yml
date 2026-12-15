@@ -53,6 +53,7 @@ jobs:
           python3 tools/ci/test-todo-sync.py
           python3 tools/ci/test-check-docs.py
           python3 tools/ci/test-check-sys.py
+          python3 tools/ci/test-check-pairings.py
           python3 tools/ci/test-check-getenv.py
           python3 tools/ci/test-suite-set.py
           python3 tools/ci/test-affected-tests.py
@@ -61,6 +62,9 @@ jobs:
 
       - name: Sys boundary check (backend specifics out of src/sys)
         run: python3 tools/ci/check-sys.py
+
+      - name: M x N pairing ban check (no new bespoke guest/host pairings)
+        run: python3 tools/ci/check-pairings.py
 
       - name: Documentation sync (links, indexes, README, tools, processors)
         run: python3 tools/ci/check-docs.py --docs-only
