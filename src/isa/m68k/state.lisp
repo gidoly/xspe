@@ -200,7 +200,7 @@
 ;;; (next-word), and a branch writes it. A relative branch is from the
 ;;; address of the word after the opcode, pc + 2 [M68000PM] 4 "Bcc".
 
-(defcontrol m68k :pc (m68k-pc cpu) :npc (m68k-npc cpu) :addr-width 32 :insn-bytes :variable :rel-base :pc)
+(defcontrol m68k :pc (m68k-pc cpu) :npc (m68k-npc cpu) :addr-width 32 :insn-bytes :variable :insn-align 2 :rel-base :pc)
 
 ;; a general operand's mode and register are two fields (gen/opcodes.lisp):
 ;; em and er, and MOVE's destination dm and dr. In mode 0 (Dn) and mode 1

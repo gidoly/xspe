@@ -18,8 +18,15 @@ set(cbcaot_base ${XSPE_CORE} ${cbcaot_gen}/model.lisp ${PROJECT_SOURCE_DIR}/src/
     ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
     ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${XSPE_CBC})
 set(cbcaot_lisp ${cbcaot_base} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_CBCX86})
-foreach(f package regmap cbcx86m hosts emit emitx86 vec space gen genx86 block lcode guest place cbcx86 elfout elfexe
-        aot)
+foreach(f package regmap)
+    list(APPEND cbcaot_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+endforeach()
+xspe_rec_auto_regmap(cbcaot_lisp "${cbcaot_gen}" cbc x86)
+foreach(f hosts emit emitx86 vec space gen genx86 block lcode guest place)
+    list(APPEND cbcaot_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+endforeach()
+xspe_rec_auto_guest(cbcaot_lisp "${cbcaot_gen}" cbc x86)
+foreach(f elfout elfexe aot)
     list(APPEND cbcaot_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
 list(APPEND cbcaot_lisp ${cbcaot_gen}/exepath.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)

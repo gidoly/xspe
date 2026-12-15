@@ -74,24 +74,25 @@
     (or (getf c key) (error "~S: the ISA declares no ~S (DEFCONTROL)" form key))))
 
 (defmacro defcontrol (state &rest props &key pc npc nnpc taken (delay 0) delay-state load-delay
-                                             (addr-width 64) storage align (insn-bytes 4) (rel-base :pc) carried)
+                                             (addr-width 64) storage align (insn-bytes 4) insn-align (rel-base :pc) carried)
   "declare the ISA's control flow (see the header): the places of PC, NPC and
    NNPC (with a delay slot), TAKEN (1 when a branch was taken), DELAY (0 or 1),
    DELAY-STATE (the places and model conditions for a slot),
    LOAD-DELAY (:reg place :value place [:copy place] :when test), ADDR-WIDTH, STORAGE (the
    places' width in the state when wider than ADDR-WIDTH), ALIGN,
-   INSN-BYTES, REL-BASE (:pc, :next or :npc, or a model form giving one), CARRIED (the places a step leaves
+   INSN-BYTES, INSN-ALIGN, REL-BASE (:pc, :next or :npc, or a model form giving one), CARRIED (the places a step leaves
    for the next instruction: in a delay slot, a load in flight, a hazard; all 0 at a clean boundary, where a
    recompiled block may start)"
   (declare (ignore props))
   (unless (member delay '(0 1)) (error "DEFCONTROL ~S: :delay is 0 or 1" state))
   (when (and (= delay 1) (null nnpc)) (error "DEFCONTROL ~S: a delay slot needs :nnpc" state))
-  `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (setf (gethash ',state *controls*)
-           '(:pc ,pc :npc ,npc :nnpc ,nnpc :taken ,taken :delay ,delay :delay-state ,delay-state :load-delay ,load-delay
-             :addr-width ,addr-width :storage ,storage :align ,align :insn-bytes ,insn-bytes :rel-base ,rel-base
-             :carried ,carried))
-     ',state))
+  (let ((insn-align (or insn-align (if (integerp insn-bytes) insn-bytes 1))))
+    `(eval-when (:compile-toplevel :load-toplevel :execute)
+       (setf (gethash ',state *controls*)
+             '(:pc ,pc :npc ,npc :nnpc ,nnpc :taken ,taken :delay ,delay :delay-state ,delay-state :load-delay ,load-delay
+               :addr-width ,addr-width :storage ,storage :align ,align :insn-bytes ,insn-bytes :insn-align ,insn-align
+               :rel-base ,rel-base :carried ,carried))
+       ',state)))
 
 (defmacro insn-pc (&environment env)
   (control-place (env-control env '(insn-pc)) :pc '(insn-pc)))

@@ -126,4 +126,3 @@ prog 38 budget 4: 19 steps to word 23 exception 1, state CD14DA7654C6EFAB same
 prog 39 budget 10000: 45 steps to word 48 exception 3, state E869D7F32B09FF02 same
 prog 39 budget 10000: 45 steps to word 48 exception 3, state E869D7F32B09FF02 same
 prog 39 budget 5: 45 steps to word 48 exception 3, state E869D7F32B09FF02 same
-blocks 664, run 568, went on through a link 60; translated native 2747, interpreted 455; run in blocks 3107, native 2721

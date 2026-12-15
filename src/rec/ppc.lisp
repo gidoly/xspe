@@ -239,3 +239,17 @@
              (host-write-string ", every block dropped for a store ") (host-write-udec *rec-code-resets*)
              (host-write-string " times") (host-newline))
            nil)))))
+
+(rec-ppu-guest (rec-host-tilings 'isa.ppc::ppu))
+
+(defhost host-code-run ((entry u32) (cpu ppu)) u32
+  (rec-reference-run entry cpu))
+
+(defhost host-code-run-chain ((entry u32) (cpu ppu) (left u32)) u32
+  (rec-reference-chain entry cpu left))
+
+(define-rec-run-loops :ppu :step ppu-step)
+
+(define-ppc-sched-step)
+
+(define-gc-block)

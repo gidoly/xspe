@@ -155,22 +155,23 @@
   ;; (CHECK-REGMAP), and the roles the guests of a build share stay the same in each (INSTALL-REGMAP).
 
   (defparameter *rec-host-layers*
-    '((:x86-64 :name "x86-64" :layer "emitx86.lisp" :membase t :min-scratch 6
+    '((:x86-64 :name "x86-64" :cmake-host :x86 :isel-host :x86 :layer "emitx86.lisp" :membase t :min-scratch 6
                ;; xmm16..xmm31: only an EVEX form names them (src/isa/x86/state.lisp, DEFREACH), on a host
                ;; with AVX-512VL
                :vector-file (:package "ISA.X86" :state "X86" :file "XMM" :prefix "XMM" :model "HOST" :alias :wide))
       ;; no membase: a guest address's host offset is the displacement's base, HOST-EA's window, or a call
-      (:i386 :name "IA-32" :layer "emitx86.lisp" :membase nil :min-scratch 3)
+      (:i386 :name "IA-32" :cmake-host :i386 :isel-host :i386 :layer "emitx86.lisp" :membase nil :min-scratch 3)
       ;; X0 the calls' argument and result, X29 and X30 the frame record's (emita64.lisp)
-      (:a64 :name "A64" :layer "emita64.lisp" :membase t :min-scratch 6 :own ("X0" :fp :link)
+      (:a64 :name "A64" :cmake-host :a64 :isel-host :a64 :layer "emita64.lisp" :membase t :min-scratch 6 :own ("X0" :fp :link)
             :vector-file (:package "ISA.A64" :state "A64" :file "VREG" :prefix "V" :alias :top))
       ;; no layer writes its code yet (src/isa/rv64/cpuhost.cmake)
-      (:rv64 :name "RV64" :layer "none" :membase t :min-scratch 6))
-    "the recompiler's host layers' own facts, by host key: :membase whether its maps keep one; :min-scratch the
-     scratch registers its plans need at least; :own the GPRs (names, or :fp :link, the ABI's) its blocks keep for
-     themselves, no role's; :vector-file the host ISA's file of vector registers (:package, :state and :file
-     its DEFREGS, :prefix their names', :model the host's model where the encodings depend on one) and which
-     of them are the vector aliases (:alias, HOST-VECTOR-SPLIT)")
+      (:rv64 :name "RV64" :cmake-host :rv64 :isel-host :rv64 :layer "none" :membase t :min-scratch 6))
+    "the recompiler's host layers' own facts, by host key: :cmake-host the build/file tag; :isel-host the
+     isel pair suffix; :membase whether its maps keep one; :min-scratch the scratch registers its plans need
+     at least; :own the GPRs (names, or :fp :link, the ABI's) its blocks keep for themselves, no role's;
+     :vector-file the host ISA's file of vector registers (:package, :state and :file its DEFREGS, :prefix
+     their names', :model the host's model where the encodings depend on one) and which of them are the
+     vector aliases (:alias, HOST-VECTOR-SPLIT)")
 
   (defparameter *regmap-scratch-want* 8
     "the scratch registers a derived map keeps before it gives a register to an alias: the plans' temporaries (at
@@ -360,12 +361,17 @@
               (and (not (eq host :x86-64)) (list (list :host host)))
               keys)))
 
-  (defun regmap-guest-gpr-bits (state)
-    "the width of the GPR file (DEFREGS :role :gpr) of the guest state STATE, nil when STATE is nil"
+  (defun regmap-guest-gpr-bits (state &optional isa)
+    "the width of the GPR file (DEFREGS :role :gpr) of the guest state STATE (under ISA when its width
+     depends on the model), nil when STATE is nil"
     (and state
          (let ((g (find :gpr (find-regs state) :key #'rf-role)))
            (unless g (error "~S declares no register file of role :gpr (DEFREGS)" state))
-           (rf-width g))))
+           (let ((w (rf-width g)))
+             (if (integerp w)
+                 w
+                 (let ((core::*isa-context* (or isa state)))
+                   (core::static-value w nil)))))))
 
   (defun guest-regmap (guest)
     (or (cdr (assoc guest *rec-regmaps*)) (error "no register map for the guest ~S (define-regmap)" guest)))
@@ -406,6 +412,8 @@
         (error "the map of ~S gives :held ~S: host registers hold at most its ~D GPRs" guest mheld gprs))
       (list :state state
             :gprs gprs
+            :gpr-count (rf-count gpr)
+            :gpr-slot-bytes (floor width 8)
             :held (or mheld gprs)
             :vgprs (if (= (or mbits width) 128) (rf-count gpr) 0)
             :gpr-bytes (floor (or mbits width) 8)
@@ -560,6 +568,79 @@
                               :wide-vectors (host-wide-vectors-p host)
                               :pins pins :constraints constraints :keys keys)
        :state ,state)))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-host-by-tag (tag)
+    "the *REC-HOST-LAYERS* key matching TAG (:x86, :x86-64, :i386, :a64, :rv64)"
+    (or (car (find-if (lambda (e)
+                        (or (core::same-name-p (car e) tag)
+                            (core::same-name-p (getf (cdr e) :cmake-host) tag)
+                            (core::same-name-p (getf (cdr e) :isel-host) tag)))
+                      *rec-host-layers*))
+        (error "no recompiler host layer matches ~S" tag)))
+
+  (defun rec-resolve-guest (spec)
+    "resolve guest SPEC (ISA, state, or family name) to (values guest-key isa state)"
+    (let* ((cpu (getf (find-model 'build nil) :cpu))
+           (cpu-props (and cpu (find-model cpu nil)))
+           (cpu-isas (let ((v (getf cpu-props :isa))) (if (listp v) v (and v (list v)))))
+           (isas nil))
+      (maphash (lambda (k v) (push (cons k (isa-state v)) isas)) core::*isas*)
+      (labels ((match-isa (entry)
+                 (or (core::same-name-p (car entry) spec)
+                     (core::same-name-p (cdr entry) spec))))
+        (let ((isa
+                (or (car (find-if (lambda (e)
+                                    (and (some (lambda (ci) (core::same-name-p (car e) ci)) cpu-isas)
+                                         (match-isa e)))
+                                  (reverse isas)))
+                    (car (find-if #'match-isa (reverse isas)))
+                    (and cpu-props (core::same-name-p (getf cpu-props :family) spec)
+                         (let ((v (getf cpu-props :isa))) (if (listp v) (car v) v)))
+                    (loop for (nil . props) in (reverse core::*models*)
+                          when (and (member (getf props :role) '(:cpu :host :gpu))
+                                    (core::same-name-p (getf props :family) spec))
+                            return (let ((v (getf props :isa))) (if (listp v) (car v) v))))))
+          (unless isa (error "no ISA or model resolves guest ~S" spec))
+          (let* ((st (isa-state (find-isa isa)))
+                 (key (intern (symbol-name st) :keyword)))
+            (values key isa st))))))
+
+  (defun rec-derived-keys (isa state)
+    "derived regmap :keys for GUEST from ISA and STATE declarations"
+    (let* ((gpr (or (find :gpr (find-regs state) :key #'rf-role)
+                    (error "~S declares no register file of role :gpr (DEFREGS)" state)))
+           (bits (regmap-guest-gpr-bits state isa))
+           (ctrl (find-control state))
+           (aw (getf ctrl :addr-width 64))
+           (pc-bits (cond ((<= aw 8) 8) ((<= aw 16) 16) ((<= aw 32) 32) (t 64)))
+           (align (or (getf ctrl :insn-align)
+                      (let ((ib (getf ctrl :insn-bytes 4))) (if (integerp ib) ib 1))))
+           (shift (if (plusp align) (1- (integer-length align)) 0))
+           (delay (getf ctrl :delay 0))
+           (ib (getf ctrl :insn-bytes 4))
+           (keys (list (list :gpr-bits bits) (list :pc-bits pc-bits))))
+      (when (and (<= bits 64) (/= (rf-count gpr) 32))
+        (setq keys (append keys (list (list :gprs (rf-count gpr))))))
+      (when (/= shift 2)
+        (setq keys (append keys (list (list :slot-shift shift)))))
+      (when (and (eql delay 1) (integerp ib))
+        (setq keys (append keys (list (list :npc-step ib)))))
+      keys)))
+
+(defmacro define-auto-regmap (guest &optional (host :x86))
+  "derive and install a register map for GUEST on HOST purely from core/ISA declarations"
+  (multiple-value-bind (key isa state) (rec-resolve-guest guest)
+    (let* ((hkey (rec-host-by-tag host))
+           (gpr (find :gpr (find-regs state) :key #'rf-role))
+           (bits (regmap-guest-gpr-bits state isa))
+           (keys (rec-derived-keys isa state))
+           (table (regmap-derive hkey :gpr-alias (not (> bits 64))
+                                      :stack-host (regmap-stack-host hkey)
+                                      :vec-alias (eql bits 128)
+                                      :wide-vectors (host-wide-vectors-p hkey)
+                                      :keys keys)))
+      `(define-regmap ,key ,table :state ,(and (integerp (rf-width gpr)) state)))))
 
 (defmacro define-regmap-tables ()
   (let ((scratch (regmap-numbers :scratch)))

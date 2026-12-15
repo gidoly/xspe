@@ -56,9 +56,9 @@
      (REC-COVERED-NAMES differs between them); what has no plan in a build is interpreted in its blocks")
 
   (defun cbc-names ()
-    "the instructions of straight code: those that branch or leave (CBC-ENDS-BLOCK-P) only as the
+    "the instructions of straight code: those that branch or leave (REC-AUTO-ENDS-BLOCK-P) only as the
      program's branches (RANDOM-BRANCH) and its end"
-    (remove-if (lambda (n) (cbc-ends-block-p (find-insn 'isa.cbc::cbc (intern n :isa.cbc))))
+    (remove-if (lambda (n) (rec-auto-ends-block-p (find-insn 'isa.cbc::cbc (intern n :isa.cbc)) 'isa.cbc::cbc))
                (remove-duplicates (append *drawn-names* *other-names*)
                                   :test #'string=)))
 
@@ -240,6 +240,11 @@
   (host-write-string ", interpreted ") (host-write-udec *rec-fallback*)
   (host-write-string "; run in blocks ") (host-write-udec (rec-ran))
   (host-write-string ", native ") (host-write-udec (rec-ran-native))
-  (host-newline))
+  (host-newline)
+  (when (or (< *rec-native* 3220) (> *rec-fallback* 212) (< (rec-ran-native) 3359))
+    (host-write-string "FAIL: cost regression vs legacy baseline")
+    (host-newline)
+    (return-from main 1))
+  0)
 
 #-ctil (main)
