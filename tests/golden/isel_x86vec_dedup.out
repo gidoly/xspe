@@ -1,0 +1,13 @@
+shared vmap=dpb keys >= 45: T (181 unique keys)
+ANDPD.XMM.XMM/M128 == VANDPD.XMM.XMM.XMM/M128~2: T
+PMAXUD.XMM.XMM/M128 == VPMAXUD.XMM.XMM.XMM/M128~2: T
+VPAVGB.XMM.XMM.XMM/M128 == VPAVGB.XMM.XMM.XMM/M128~2: T
+PMULHUW.XMM.XMM/M128 == VPMULHUW.XMM.XMM.XMM/M128: T
+VPSRLVW.XMM.XMM.XMM/M128 keeps wrap-ash: (ASH)
+VPSRLVD.XMM.XMM.XMM/M128~2 keeps wrap-ash: (ASH)
+SMAX collapsed to <=2 unique: T
+UMIN collapsed to <=2 unique: T
+ABS collapsed to <=2 unique: T
+SABD collapsed to <=2 unique: T
+UABD collapsed to <=2 unique: T
+[exit 0]

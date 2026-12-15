@@ -1,0 +1,10 @@
+VSRH (budget=1): :PROVED zero-conflicts=T
+VSRW (budget=1): :PROVED zero-conflicts=T
+VMSUMUBM (budget=1): :PROVED zero-conflicts=T
+VMSUMMBM (budget=1): :PROVED zero-conflicts=T
+VMSUMUHM (budget=1): :PROVED zero-conflicts=T
+VMSUMSHM (budget=1): :PROVED zero-conflicts=T
+VMLADDUHM (budget=1): :PROVED zero-conflicts=T
+4-mul saturate congruence (budget=100): :PROVED
+4-mul saturate mutant: :REFUTED
+[exit 0]

@@ -118,9 +118,32 @@
 
   (defun bv-width (len need) (if need (max 1 (min need len)) len))
 
+  (defvar *prove-bv-sums* nil
+    "EQ table while blasting: bit-vector -> (width . sorted-trimmed-summands),
+     so wrapped or nested sums flatten across LET/VMAP/LDB boundaries.")
+  (defvar *prove-bv-slices* nil
+    "EQ table while blasting: bit-vector -> list of (pos size src-bv) verified slices.")
+  (defvar *prove-mul-memo* nil
+    "Non-nil in congruence-abstraction mode: EQUAL table keyed by (tag fa-list fb-list) -> abstracted bv.")
+  (defvar *prove-mul-entries* nil
+    "List of ((tag fa fb exact n) . abstracted-bv) entries for semantic operand congruence.")
+  (defvar *prove-mul-hits* 0
+    "Count of bv-mul calls reused via congruence abstraction.")
+  (defvar *prove-mul-pre* 1
+    "Path precondition literal available to semantic operand congruence checks.")
+
   (defun bv-low (v n)
     "the low N bits of V, as an unsigned value"
-    (bv-make (1+ n) (lambda (i) (if (< i n) (bv-bit v i) 0))))
+    (let ((res (bv-make (1+ n) (lambda (i) (if (< i n) (bv-bit v i) 0)))))
+      (when *prove-bv-sums*
+        (let ((s (gethash v *prove-bv-sums*)))
+          (when (and s (or (null (car s)) (>= (car s) n)))
+            (setf (gethash res *prove-bv-sums*) (cons n (cdr s))))))
+      (when *prove-bv-slices*
+        (dolist (e (gethash v *prove-bv-slices*))
+          (when (<= (+ (first e) (second e)) n)
+            (push e (gethash res *prove-bv-slices*)))))
+      res))
 
   (defun bv-sext (v n)
     "the low N bits of V read as an N-bit two's complement value"
@@ -144,10 +167,67 @@
   (defun bv-neg (a need) (bv-add (bv-not a) (bv-const 0) 1 need))
   (defun bv-sub (a b need) (bv-add a (bv-not b) 1 need))
 
+  (defun bv-const-p (v)
+    (dotimes (i (length v) t)
+      (let ((l (svref v i)))
+        (unless (or (eql l 0) (eql l 1)) (return nil)))))
+
+  (defun bv-slice-differ (a b lo width)
+    "Literal that is true iff A and B differ in any bit of [LO, LO + WIDTH)."
+    (let ((d 0))
+      (dotimes (i width d)
+        (let ((bit (+ lo i)))
+          (setq d (aig-or d (aig-xor (bv-bit a bit) (bv-bit b bit))))))))
+
+  (defun bv-mul-find-congruent (exact n fa fb)
+    "Look up an existing abstracted product entry whose operands are structurally
+     or semantically equal to (FA, FB) under *PROVE-MUL-PRE*."
+    (let ((tag (if exact :exact n))
+          (la (coerce fa 'list))
+          (lb (coerce fb 'list)))
+      (multiple-value-bind (hit found) (gethash (list tag la lb) *prove-mul-memo*)
+        (when found (return-from bv-mul-find-congruent hit)))
+      ;; Semantic congruence check (64-conflict cap): two differently-spelled
+      ;; byte-extract/sign-extend operands that compute identical values share one multiplier.
+      (let ((pre (or *prove-mul-pre* 1)))
+        (flet ((ops-eq-p (x y)
+                 (let ((diff (if exact
+                                 (logxor 1 (bv-eq x y))
+                                 (bv-slice-differ x y 0 n))))
+                   (or (eql diff 0)
+                       (eq (aig-sat (aig-and pre diff) 64) :unsat)))))
+          (dolist (entry *prove-mul-entries*)
+            (destructuring-bind ((e-tag e-fa e-fb) . e-vec) entry
+              (when (eql e-tag tag)
+                (when (or (and (ops-eq-p fa e-fa) (ops-eq-p fb e-fb))
+                          (and (ops-eq-p fa e-fb) (ops-eq-p fb e-fa)))
+                  (setf (gethash (list tag la lb) *prove-mul-memo*) e-vec)
+                  (return-from bv-mul-find-congruent e-vec)))))))))
+
   (defun bv-mul (a b need)
     "A * B: modulo 2^w, two's complement products are those of the w-bit
      truncations, so a w-bit shift-and-add array is exact for w >= the sum of
      the widths"
+    (when (and *prove-mul-memo* (not (bv-const-p a)) (not (bv-const-p b)))
+      (let* ((ta (bv-trim a)) (tb (bv-trim b))
+             (full (+ (length ta) (length tb)))
+             (n (bv-width (+ (length a) (length b)) need))
+             (exact (>= n full))
+             (fa (if exact ta (bv-trim (if (< n (length a)) (bv-sext a n) a))))
+             (fb (if exact tb (bv-trim (if (< n (length b)) (bv-sext b n) b)))))
+        (when (bv-before fb fa) (rotatef fa fb))
+        (let ((hit (bv-mul-find-congruent exact n fa fb)))
+          (when hit
+            (incf *prove-mul-hits*)
+            (return-from bv-mul (if exact (bv-sext hit n) hit)))
+          (let* ((w (if exact full n))
+                 (v (bv-make w (lambda (i) (declare (ignore i)) (aig-input))))
+                 (tag (if exact :exact n))
+                 (la (coerce fa 'list))
+                 (lb (coerce fb 'list)))
+            (setf (gethash (list tag la lb) *prove-mul-memo*) v)
+            (push (cons (list tag fa fb) v) *prove-mul-entries*)
+            (return-from bv-mul (if exact (bv-sext v n) v))))))
     (let* ((n (bv-width (+ (length a) (length b)) need))
            (acc (bv-make n (lambda (i) (declare (ignore i)) 0))))
       (dotimes (j n acc)
@@ -292,10 +372,18 @@
   (defun bv-shl-const (v k need)
     (if (and need (>= k need))
         (bv-const 0)
-        (bv-make (bv-width (+ (length v) k) need) (lambda (i) (if (< i k) 0 (bv-bit v (- i k)))))))
+        (let ((res (bv-make (bv-width (+ (length v) k) need)
+                            (lambda (i) (if (< i k) 0 (bv-bit v (- i k)))))))
+          (when (and *prove-bv-slices* (gethash v *prove-bv-sums*))
+            (let ((s (car (gethash v *prove-bv-sums*))))
+              (when (and (integerp s) (or (null need) (<= (+ k s) need)))
+                (push (list k s v) (gethash res *prove-bv-slices*)))))
+          res)))
 
   (defun bv-shr-const (v k)
-    (bv-make (max 1 (- (length v) k)) (lambda (i) (bv-bit v (+ i k)))))
+    (if (= k 0)
+        v
+        (bv-make (max 1 (- (length v) k)) (lambda (i) (bv-bit v (+ i k))))))
 
   (defun bv-shl-var (v c need)
     "V shifted left by the unsigned value C (an exact vector, sign 0)"
@@ -549,14 +637,43 @@
     (loop for a in args
           append (if (and (consp a) (eq (car a) op)) (flatten-args op (cdr a)) (list a))))
 
+  (defun bv-norm-sum-term (v need)
+    (let ((tv (bv-trim v)))
+      (if (and need (> (length tv) need))
+          (bv-trim (bv-sext tv need))
+          tv)))
+
+  (defun bv-record-slice-if-valid (parent p s src)
+    (when (and *prove-bv-slices* (gethash src *prove-bv-sums*)
+               (dotimes (i s t)
+                 (unless (eql (bv-bit parent (+ p i)) (bv-bit src i))
+                   (return nil))))
+      (push (list p s src) (gethash parent *prove-bv-slices*))))
+
   (defun blast-form (x env need)
     (let ((op (car x)) (name (head-name x)) (args (cdr x)))
       (cond
         ((eq op '+)
-         (let ((vs (sort (mapcar #'bv-trim (blast-args (flatten-args '+ args) env need)) #'bv-before)))
-           (if vs
-               (let ((r (car vs))) (dolist (v (cdr vs) r) (setq r (bv-add r v 0 need))))
-               (bv-const 0))))
+         (if *prove-bv-sums*
+             (let ((terms nil))
+               (dolist (a (flatten-args '+ args))
+                 (let* ((v (blast a env need))
+                        (s (gethash v *prove-bv-sums*)))
+                   (if (and s (or (null (car s)) (and need (<= need (car s)))))
+                       (dolist (t1 (cdr s)) (push (bv-norm-sum-term t1 need) terms))
+                       (let ((tv (bv-norm-sum-term v need)))
+                         (unless (equalp tv #(0)) (push tv terms))))))
+               (let ((vs (sort terms #'bv-before)))
+                 (if vs
+                     (let ((r (car vs)))
+                       (dolist (v (cdr vs)) (setq r (bv-add r v 0 need)))
+                       (setf (gethash r *prove-bv-sums*) (cons need vs))
+                       r)
+                     (bv-const 0))))
+             (let ((vs (sort (mapcar #'bv-trim (blast-args (flatten-args '+ args) env need)) #'bv-before)))
+               (if vs
+                   (let ((r (car vs))) (dolist (v (cdr vs) r) (setq r (bv-add r v 0 need))))
+                   (bv-const 0)))))
         ((eq op '-)
          (let ((vs (blast-args args env need)))
            (if (null (cdr vs))
@@ -570,7 +687,15 @@
          (let* ((fn (cond ((eq op 'logand) #'aig-and) ((eq op 'logior) #'aig-or) (t #'aig-xor)))
                 (vs (blast-args args env need))
                 (r (bv-const (if (eq op 'logand) -1 0))))
-           (dolist (v vs r) (setq r (bv-logic fn r v need)))))
+           (dolist (v vs) (setq r (bv-logic fn r v need)))
+           (when (and *prove-bv-slices* (eq op 'logior))
+             (dolist (v vs)
+               (dolist (e (gethash v *prove-bv-slices*))
+                 (bv-record-slice-if-valid r (first e) (second e) (third e)))
+               (let ((sum (gethash v *prove-bv-sums*)))
+                 (when (and sum (integerp (car sum)))
+                   (bv-record-slice-if-valid r 0 (car sum) v)))))
+           r))
         ((eq op 'lognot) (bv-not (blast (car args) env need)))
         ((member op '(logandc1 logandc2 logorc1 logorc2 lognand lognor logeqv))
          (let ((a (blast (first args) env need)) (b (blast (second args) env need)))
@@ -590,7 +715,16 @@
            (let ((s (field-const (second spec) env)) (p (field-const (third spec) env)))
              (if s
                  (if p
-                     (bv-low (bv-shr-const (blast (second args) env (+ s p)) p) s)
+                     (let* ((vx (blast (second args) env (+ s p)))
+                            (res (bv-low (bv-shr-const vx p) s)))
+                       (when *prove-bv-slices*
+                         (let ((hit (find-if (lambda (e) (and (= (first e) p) (= (second e) s)))
+                                             (gethash vx *prove-bv-slices*))))
+                           (when hit
+                             (let ((sum (gethash (third hit) *prove-bv-sums*)))
+                               (when (and sum (or (null (car sum)) (>= (car sum) s)))
+                                 (setf (gethash res *prove-bv-sums*) (cons s (cdr sum))))))))
+                       res)
                      (bv-low (blast-ash (second args) `(- ,(third spec)) env s) s))
                  (let* ((shifted (if p
                                      (bv-shr-const (blast (second args) env (and need (+ need p))) p)
@@ -613,9 +747,15 @@
                  (p (field-const (third spec) env)))
              (cond
                ((and s p)
-                (let ((v (blast (first args) env s)) (old (blast (third args) env need)))
-                  (bv-make (bv-width (max (length old) (+ s p 1)) need)
-                           (lambda (i) (if (and (>= i p) (< i (+ s p))) (bv-bit v (- i p)) (bv-bit old i))))))
+                (let* ((v (blast (first args) env s)) (old (blast (third args) env need))
+                       (res (bv-make (bv-width (max (length old) (+ s p 1)) need)
+                                     (lambda (i) (if (and (>= i p) (< i (+ s p))) (bv-bit v (- i p)) (bv-bit old i))))))
+                  (when *prove-bv-slices*
+                    (dolist (e (gethash old *prove-bv-slices*))
+                      (when (or (<= (+ (first e) (second e)) p) (>= (first e) (+ p s)))
+                        (bv-record-slice-if-valid res (first e) (second e) (third e))))
+                    (bv-record-slice-if-valid res p s v))
+                  res))
                (s
                 ;; at a variable place: mask, shift and or
                 (let ((m (1- (ash 1 s))))
@@ -1810,7 +1950,9 @@
     `(let ((*prove-fields* ,fields) (*prove-reg-width* ,reg-width) (*prove-slots* ,slots)
            (*prove-isa* ,isa) (*prove-inputs* nil) (*prove-bytes* nil) (*prove-space-bytes* nil)
            (*prove-floats* nil) (*prove-fflags* nil) (*prove-uf-before* nil) (*prove-flag-spellings* nil) (*prove-directed* nil) (*fexact-bindings* nil) (*prove-exact* nil) (*prove-float-facts* nil)
-           (*prove-fround-nans* nil) (*prove-host* nil) (*prove-node-memo* (make-hash-table :test 'equal)))
+           (*prove-fround-nans* nil) (*prove-host* nil) (*prove-node-memo* (make-hash-table :test 'equal))
+           (*prove-bv-sums* (make-hash-table :test 'eq))
+           (*prove-bv-slices* (make-hash-table :test 'eq)))
        (aig-reset)
        (catch 'unprovable ,@body)))
 
@@ -1900,28 +2042,98 @@
     (when (and *prove-poly-enabled* (prove-poly-fast a b))
       (incf *prove-poly-hits*)
       (return-from prove-same '(:proved)))
-    (flet ((attempt (a b fields assume)
+    (labels ((miter-result (context)
+             (let ((lemma (host-float-lemma context))
+                   (failed (and *prove-exact*
+                                (let ((checked (fexact-check)))
+                                  (remove-if (lambda (c) (let ((e (cdr (assoc c checked :test #'string=))))
+                                                           (and e (= (car e) 0))))
+                                             *prove-exact*)))))
+               (if failed
+                   (list :unknown (format nil "it trusts exact cases whose samples differ or were not taken: ~{~A~^, ~}"
+                                          (mapcar (lambda (c) (let ((e (cdr (assoc c (fexact-check) :test #'string=))))
+                                                                (if e (format nil "~A (~D of ~D differ)" c (car e) (cdr e))
+                                                                    (format nil "~A (not sampled)" c))))
+                                                  (reverse failed))))
+                   (append (list :proved)
+                           (and *prove-exact* (list :exact (reverse *prove-exact*)))
+                           (and lemma (list :lemma lemma))))))
+           (prove-slices (va vb context slice-w sides assume-test &optional (refute-p t))
+             (labels ((solve-range (lo width sw)
+                        (let* ((diff (bv-slice-differ va vb lo width))
+                               (r (aig-sat (aig-and diff context) *prove-budget*)))
+                          (case r
+                            (:unsat :unsat)
+                            (:sat (if refute-p (refute sides assume-test) :sat))
+                            (t (if (<= sw 16)
+                                   (list :unknown)
+                                   (let ((half (floor sw 2)) (pos 0))
+                                     (loop while (< pos width)
+                                           do (let ((sub (solve-range (+ lo pos) (min half (- width pos)) half)))
+                                                (unless (eq sub :unsat) (return-from solve-range sub)))
+                                              (incf pos half))
+                                     :unsat)))))))
+               (let ((total (max (length va) (length vb)))
+                     (lo 0))
+                 (loop while (< lo total)
+                       do (let ((sub (solve-range lo (min slice-w (- total lo)) slice-w)))
+                            (unless (eq sub :unsat) (return-from prove-slices sub)))
+                          (incf lo slice-w))
+                 :unsat)))
+           (attempt (a b fields assume &optional abstract-muls)
              (with-prover (fields reg-width slots isa)
-               (let ((pre 1) (pre-exact nil))
-                 (when assume
-                   (let ((*prove-exact* nil))
-                     (setq pre (blast-bool assume nil) pre-exact *prove-exact*)))
-                 (let* ((*prove-pre* pre)
-                        (*blast-path* pre)
-                        (va (blast a nil nil)) (vb (let ((*prove-host* t)) (blast b nil nil))))
-                   (dolist (e (nreverse pre-exact)) (pushnew e *prove-exact* :test #'string=))
-                   (miter (logxor 1 (bv-eq va vb)) pre
-                          :assume-test assume
-                          :sides (lambda () (list (bv-constant (blast a nil nil))
-                                                  (let ((*prove-host* t)) (bv-constant (blast b nil nil)))))))))))
-      (let ((r (attempt a b fields assume)))
+               (let ((*prove-mul-memo* (and abstract-muls (make-hash-table :test 'equal)))
+                     (*prove-mul-entries* nil)
+                     (*prove-mul-hits* 0))
+                 (let ((pre 1) (pre-exact nil))
+                   (when assume
+                     (let ((*prove-exact* nil))
+                       (setq pre (blast-bool assume nil) pre-exact *prove-exact*)))
+                   (let* ((*prove-pre* pre)
+                          (*prove-mul-pre* pre)
+                          (*blast-path* pre)
+                          (va (blast a nil nil)) (vb (let ((*prove-host* t)) (blast b nil nil))))
+                     (dolist (e (nreverse pre-exact)) (pushnew e *prove-exact* :test #'string=))
+                     (when abstract-muls
+                       (when (or (zerop *prove-mul-hits*) *prove-floats* *prove-exact*)
+                         (return-from attempt (list :unknown))))
+                     (let* ((sides (lambda () (list (bv-constant (blast a nil nil))
+                                                    (let ((*prove-host* t)) (bv-constant (blast b nil nil))))))
+                            (r (if abstract-muls
+                                   (progn
+                                     (when (fboundp 'fflags-residual-facts) (fflags-residual-facts))
+                                     (let* ((context (aig-and pre (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (float-directed-facts) (float-facts))))))
+                                            (goal (aig-and (logxor 1 (bv-eq va vb)) context))
+                                            (sat (aig-sat goal *prove-budget*)))
+                                       (cond ((eq sat :unsat) (list :proved))
+                                             ((> (max (length va) (length vb)) 32)
+                                              (if (eq (prove-slices va vb context 32 sides assume nil) :unsat)
+                                                  (list :proved)
+                                                  (list :unknown)))
+                                             (t (list :unknown)))))
+                                   (miter (logxor 1 (bv-eq va vb)) pre
+                                          :assume-test assume
+                                          :sides sides))))
+                       (if (and (not abstract-muls) (eq (car r) :unknown)
+                                (> (max (length va) (length vb)) 32))
+                           (let ((context (aig-and pre (aig-and (ackermann) (aig-and (float-ackermann) (aig-and (float-directed-facts) (float-facts))))))
+                                 (sr nil))
+                             (setq sr (prove-slices va vb context 32 sides assume))
+                             (if (eq sr :unsat) (miter-result context) sr))
+                           r))))))))
+      (let ((r (attempt a b fields assume nil)))
         ;; unsupported, and a pure function the prover does not know is called: again, one variable per
         ;; distinct call (ABSTRACT-PURE-CALLS); a proof the calls themselves allow stays as it was
-        (if (eq (car r) :unsupported)
-            (multiple-value-bind (a2 b2 vars same) (abstract-pure-calls a b)
-              (if vars
-                  (attempt a2 b2 (append fields vars) (if assume (if same `(and ,assume ,same) assume) same))
-                  r))
+        (when (eq (car r) :unsupported)
+          (multiple-value-bind (a2 b2 vars same) (abstract-pure-calls a b)
+            (when vars
+              (setq a a2 b b2 fields (append fields vars)
+                    assume (if assume (if same `(and ,assume ,same) assume) same)
+                    r (attempt a b fields assume nil)))))
+        ;; multi-multiply plans that still exhaust SAT budget: try modular bv-mul congruence abstraction
+        (if (eq (car r) :unknown)
+            (let ((ar (attempt a b fields assume t)))
+              (if (eq (car ar) :proved) ar r))
             r))))
 
   (defun prove-store-same (a b &key fields (reg-width 64) slots assume (isa *prove-isa*))

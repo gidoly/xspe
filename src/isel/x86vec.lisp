@@ -124,6 +124,41 @@
                                  env)))
         (t (throw 'not-lanes nil)))))
 
+  (defun x86-lane-canonicalize (e w)
+    "E with full-lane bit-fields above bit 0 written as wrapped right shifts,
+     matching VMAP-spelled lane bodies"
+    (dag-rewrite (lambda (x walk)
+                   (cond ((and (eq (car x) 'bit-field) (integerp (third x))
+                               (eql (fourth x) w) (> (third x) 0))
+                          (values `(wrap ,w (ash ,(funcall walk (second x)) ,(- (third x)))) t))
+                         (t (values nil nil))))
+                 e))
+
+  (defun x86-lane-fits-p (x w)
+    "Does X statically fit in W unsigned bits via leaf/constant/bitwise/if structure
+     (preserving (wrap W (ash ...)) for shift templates)?"
+    (cond ((integerp x) (<= 0 x (1- (ash 1 w))))
+          ((symbolp x) (let ((u (uwidth x))) (and u (<= u w))))
+          ((atom x) nil)
+          ((member (car x) '(logand logior logxor))
+           (every (lambda (a) (x86-lane-fits-p a w)) (cdr x)))
+          ((and (eq (car x) 'if) (= (length x) 4))
+           (and (x86-lane-fits-p (third x) w) (x86-lane-fits-p (fourth x) w)))
+          ((and (eq (car x) 'wrap) (eql (second x) w) (= (length x) 3)) t)
+          (t nil)))
+
+  (defun x86-strip-lane-wrap (e w)
+    "E with redundant (wrap W y) wrappers removed where Y statically fits in
+     W bits without stripping (wrap W (ash ...)), preserving (sext W (wrap W ...))"
+    (dag-rewrite (lambda (x walk)
+                   (cond ((and (eq (car x) 'sext) (eql (second x) w) (= (length x) 3))
+                          (values x t))
+                         ((and (eq (car x) 'wrap) (eql (second x) w) (= (length x) 3))
+                          (let ((y (funcall walk (third x))))
+                            (values (if (x86-lane-fits-p y w) y `(wrap ,w ,y)) t)))
+                         (t (values nil nil))))
+                 e))
+
   (defun x86-lane-body (f w &optional (forms (isa.x86:x86f-body f)))
     "-> the lane parameters (its xmm operands it reads, then its immediates)
      and the lane body of form F (its semantics FORMS) at lane width W, when
@@ -135,6 +170,7 @@
            (imms (loop for o in ops when (x86-imm-operand-p o) collect (cons (first o) (fourth o)))))
       (catch 'not-lanes
         (let* ((*lane-field-memo* (make-hash-table :test 'eq))
+               (outer-uwidth *uwidth-leaf*)
                (start (mapcar (lambda (o) (cons (first o) (first o))) ops))
                (env (x86-dag-run forms start)))
           ;; the destination is the one operand it writes
@@ -142,7 +178,12 @@
             (unless (or (eq o dest) (eq (cdr (assoc (first o) env)) (first o))) (throw 'not-lanes nil)))
           (let ((e (cdr (assoc (first dest) env))) (body nil))
             (dotimes (k (floor *x86-vec-bits* w))
-              (let ((l (simp (search-shape (simp (x86-lane-rename (lane-field e (* k w) w vecs imms) vecs k w))))))
+              (let ((l (let* ((*uwidth-leaf* outer-uwidth)
+                              (s (simp (search-shape (x86-lane-canonicalize
+                                                      (x86-lane-rename (lane-field e (* k w) w vecs imms) vecs k w)
+                                                      w)))))
+                         (let ((*uwidth-leaf* (lambda (x) (if (member x vecs) w (and outer-uwidth (funcall outer-uwidth x))))))
+                           (x86-strip-lane-wrap s w)))))
                 (if (= k 0) (setq body l) (unless (equal l body) (throw 'not-lanes nil)))))
             (when (or (free-flags-p body) (mentions-name-p body "UNDEFINED")) (throw 'not-lanes nil))
             (let ((lanes (remove-if-not (lambda (v) (mentions-p body (list v))) vecs)))
@@ -596,10 +637,16 @@
   (defun x86-lane-alternatives (expr kind)
     "the other spellings of EXPR as a lane of KIND: the core vocabulary's lane identities (tile.lisp,
      LANE-ALTERNATIVES; the float lanes' NaN rules read from the exact lane tiles, fexact.lisp), with x86's
-     comparison masks (X86-LANE-CMP-ALTERNATIVES) where the float rules are"
+     comparison masks (X86-LANE-CMP-ALTERNATIVES) where the float rules are, deduplicated under lane width W"
     (let ((w (lane-kind-width kind)))
       (when (and w (consp expr))
-        (lane-alternatives expr w (x86-lane-cmp-alternatives expr w)))))
+        (let* ((outer *uwidth-leaf*)
+               (*uwidth-leaf* (if *lane-leaves* (simp-lane-leaf w *lane-leaves* outer) outer))
+               (core (mapcar (lambda (r)
+                               (if *lane-leaves* (x86-strip-lane-wrap (x86-lane-canonicalize r w) w) r))
+                             (lane-alternatives expr w nil)))
+               (host (x86-lane-cmp-alternatives expr w)))
+          (remove-duplicates (remove expr (append host core) :test #'equal) :test #'equal)))))
 
   ;; Compatibility wrappers for callers/tests naming the pre-lift helpers
   (defvar *x86-lane-memo* nil "compat memo binding for x86-form-bytes")
