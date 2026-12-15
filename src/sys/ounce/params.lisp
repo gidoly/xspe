@@ -150,3 +150,8 @@
 (defconstant +am-graphics-supervisor+ 1)
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *am-gsv-other* "" "not said: this machine answers GetGraphicsSupervisor"))
+
+;; Ounce maps storage-backed NVN memory pools at their CPU storage address and places allocator
+;; GVAs (virtual/fallback pools) past the 39-bit guest address space ([SCARLETNX] ounce.md, nvn_object.c; UNVERIFIED).
+(defconstant +nvn-pool-cpu-gva+ 1)
+(defconstant +nvn-gva-base-default+ #x8000000000)

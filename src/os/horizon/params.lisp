@@ -149,3 +149,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *am-gsv-other* "the Switch has no such command (the Switch 2's): XSPE_MACHINE=ounce answers it"
     "what the refusal of GetGraphicsSupervisor on this machine says"))
+
+;; Switch 1 allocates NVN pool GPU addresses monotonically from +nvn-gva-base-default+
+(defconstant +nvn-pool-cpu-gva+ 0)
+(defconstant +nvn-gva-base-default+ #x10000000)

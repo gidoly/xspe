@@ -337,7 +337,8 @@
 
 ;;; ---- shared NVN runtime state (fixed, no allocation) -------------------------------------------------------
 
-(defconstant +nvn-gva-base+ #x10000000)      ; start of NVN's GPU VA allocator (256 MiB)
+(defconstant +nvn-gva-base+ os.horizon:+nvn-gva-base-default+) ; start of NVN's GPU VA allocator
+(defconstant +nvn-pool-virtual+ #x200)                         ; NVN_POOL_VIRTUAL (ScarletNX nvn_object.c)
 (defconstant +nvn-scratch-cpu+ #x7FD0000000) ; 1 MiB internal scratch (init pushbuffers, syncs, QMDs)
 (defconstant +nvn-scratch-gpu+ #x01000000)   ; mapped at 16 MiB in GMMU
 (defconstant +nvn-scratch-size+ #x100000)

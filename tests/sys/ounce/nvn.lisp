@@ -154,4 +154,16 @@
     (t-check "ounce 0xC9 fragment early-z clear"
              (list (nvn-program-set-shaders prg 1 (+ sdata 16))
                    (if (logbitp +prg-flag-early-z+ (nr8 (+ prg +prg-cb-on+))) 1 0))
-             '(1 0))))
+             '(1 0)))
+  (let ((vmpb (+ +t-obj-base+ #x1C00))
+        (vmp  (+ +t-obj-base+ #x1C40)))
+    (t-check "ounce storage pool gva equals cpu address"
+             (nvn-memory-pool-get-buffer-address mp) +t-pool-mem+)
+    (nvn-memory-pool-builder-set-defaults vmpb)
+    (nvn-memory-pool-builder-set-device vmpb dev)
+    (nvn-memory-pool-builder-set-storage vmpb 0 #x10000)
+    (nvn-memory-pool-builder-set-flags vmpb #x200)
+    (nvn-memory-pool-initialize vmp vmpb)
+    (t-check "ounce virtual pool gva past 39-bit space"
+             (>= (nvn-memory-pool-get-buffer-address vmp) #x8000000000) t)
+    (nvn-memory-pool-finalize vmp)))

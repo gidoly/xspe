@@ -14,7 +14,7 @@ ok window initialize: 1
 ok acquire result: 0
 ok acquire texture 0: 0
 nvn: the first present, texture 0 of window 1000010840
-ok present shows texture 0: (268566528 64 64)
+ok present shows texture 0: (68720656384 64 64)
 ok vi counts presented frame: 1
 ok proc nvnCommandBufferBindShadingRateImage nonzero: T
 ok proc nvnDlssNetworkInitialize nonzero: T
@@ -32,4 +32,6 @@ nvn: ProgramSetShaders refused Ounce stage 8
 ok ounce 0xC9 stage 8 refused: 0
 ok ounce 0xC9 fragment early-z set: (1 1)
 ok ounce 0xC9 fragment early-z clear: (1 0)
+ok ounce storage pool gva equals cpu address: 68720525312
+ok ounce virtual pool gva past 39-bit space: T
 [exit 0]
