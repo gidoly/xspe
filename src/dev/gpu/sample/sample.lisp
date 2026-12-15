@@ -4,7 +4,7 @@
 ;;;; Demonstrates how to model a GPU device block under src/dev/gpu/:
 ;;;;   - Derive from DEV (:include dev) for MMIO registers and IRQ lines.
 ;;;;   - Emit all rendering effects exclusively into core's abstract GFX state
-;;;;     (src/core/gfx.lisp: GFX-REF, GFX-CLEAR, GFX-DRAW, GFX-FLIP).
+;;;;     (src/core/gfx/gfx.lisp: GFX-REF, GFX-CLEAR, GFX-DRAW, GFX-FLIP).
 ;;;;   - NEVER reference host graphics APIs (isa.vk, isa.dx12, isa.mtl, hostisa.*).
 ;;;;     The shared presenter (src/present) and grv RVSDG lowerer target every host.
 

@@ -400,7 +400,7 @@ xspe_eval_test(core_bcn ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/codec/bc.lis
 xspe_eval_test(core_astc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/codec/astc.lisp ${xspe_tests}/core/astc.lisp)
 # ETC2 and EAC blocks decoded against Khronos DF 1.3 and ScarletNX etc2_decode.c (src/core/codec/etc.lisp)
 xspe_eval_test(core_etc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/codec/etc.lisp ${xspe_tests}/core/etc.lisp)
-# the abstract graphics state (src/core/gfx.lisp): 32 vertex attributes, array/buffer texture kinds and
+# the abstract graphics state (src/core/gfx/gfx.lisp): 32 vertex attributes, array/buffer texture kinds and
 # subresources, viewport swizzle, conservative rasterization, stream-out, conditional rendering, compute dispatch
 xspe_eval_test(core_gfx ${XSPE_CORE} ${xspe_tests}/core/gfx.lisp)
 # the audio state's rules (src/core/audio/audio.lisp): resampling, the tables, envelopes, effects, events
@@ -483,12 +483,12 @@ list(REMOVE_ITEM xspe_gpuslot_in ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp ${P
 xspe_eval_test(core_gpuslot ${xspe_gpuslot_in} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
     ${PROJECT_SOURCE_DIR}/src/core/contend.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp ${xspe_tests}/core/gpuslot.lisp)
-# zero copy as a solver strategy (src/core/bufplan.lisp): the GS picture's flow on amdgpu, Vulkan (its GPU copy priced
+# zero copy as a solver strategy (src/core/gfx/bufplan.lisp): the GS picture's flow on amdgpu, Vulkan (its GPU copy priced
 # by navi22's measured fit), sw and Adreno; the bounded check of a ring; BUFPLAN-CASE; the GS's page copies' engines
 # by size (span or word, amdgpu, Vulkan, i915), thresholds where measured lines cross, the counters, elision; the
 # upload's CPU reads (parameter words shadowed, the row hash dropped) and its memory, amdgpu and i915
 xspe_eval_test(core_bufplan ${XSPE_CORE} ${XSPE_SPIRV} ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/amd/rdna2/navi22.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/bufplan.lisp ${xspe_tests}/core/bufplan.lisp)
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp ${xspe_tests}/core/bufplan.lisp)
 # declarative, cost-driven GPU render-pass & barrier DAG planner (src/core/passplan.lisp): hazard DAG,
 # non-adjacent pass fusion, prerequisite hoisting, dead clear/fill/write-back DCE, exact barrier set cover,
 # cross-architecture TBDR/IMR planning (:vk, :vk-tbdr, :rdna, :adreno) and formal verification
@@ -514,7 +514,7 @@ add_test(NAME cost_auto_table COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DI
 # CPU, GPU, NPU/DSP, coprocessor, buffer/memory, pass-planner, media, storage/io_uring, window/display, input,
 # timer/wait, network, and shared-bus contention registries
 set(xspe_cost_manifest_in ${XSPE_CORE}
-    ${PROJECT_SOURCE_DIR}/src/core/bufplan.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
     ${PROJECT_SOURCE_DIR}/src/core/contend.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/spirv/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/amd/rdna2/navi22.lisp
@@ -951,7 +951,7 @@ xspe_lower_test(passplan ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/rdna/package
 # the zero-allocation Data-Oriented Cell (:ppu/:spu/:rsx) runtime dispatcher (src/sys/ps3/cellplan.lisp), lowered to C99
 xspe_lower_test(cell_dispatch ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX}
     ${PROJECT_SOURCE_DIR}/src/sys/ps3/cellplan.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/cell_dispatch.lisp)
-# the zero-allocation Data-Oriented raw GPU state-shadow & fast-clear metadata state machine (src/core/gpustate.lisp), lowered to C99
+# the zero-allocation Data-Oriented raw GPU state-shadow & fast-clear metadata state machine (src/core/gfx/gpustate.lisp), lowered to C99
 xspe_lower_test(gpustate ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gpustate.lisp)
 # keywords as run-time values: compared, stored, specialised on (lower_keyword)
 xspe_lower_test(keyword ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/keyword.lisp)

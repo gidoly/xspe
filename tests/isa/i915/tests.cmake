@@ -180,9 +180,9 @@ if(DEFINED XSPE_ISEL_I915)
     target_compile_definitions(i915_grvfdev PRIVATE CTIL_PREFIX=${XSPE_PREFIX})
     target_compile_options(i915_grvfdev PRIVATE -w -O1)
     target_link_libraries(i915_grvfdev PRIVATE m pthread)
-    # the block linear detile shader (src/present/detilebody.lisp from gob.lisp's MX-BL-OFFSET) as grv: on the
+    # the block linear detile shader (src/core/gfx/detilebody.lisp from gob.lisp's MX-BL-OFFSET) as grv: on the
     # EU guest, and on the device (i915_grvdetdev), whose lines must be present_mxdetile.out's (Vulkan's)
-    set(i915_det ${XSPE_LIB} ${XSPE_MME} ${XSPE_SM53_GM20B} ${PROJECT_SOURCE_DIR}/src/present/detilebody.lisp
+    set(i915_det ${XSPE_LIB} ${XSPE_MME} ${XSPE_SM53_GM20B} ${PROJECT_SOURCE_DIR}/src/core/gfx/detilebody.lisp
         ${PROJECT_SOURCE_DIR}/src/present/detilegrv.lisp ${i915_t}/grvdet.lisp)
     if(EXISTS ${i915_grvplans})
         xspe_eval_test(i915_grvdet ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_src}/euexec.lisp ${i915_grv} ${i915_det}
@@ -203,7 +203,7 @@ if(DEFINED XSPE_ISEL_I915)
     # guest, each texel against core's; the cases are tests/present/texdecgpu.lisp's (Vulkan's)
     set(i915_td ${XSPE_CORE_CODEC}
         ${PROJECT_SOURCE_DIR}/src/present/sxcd.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgcd.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/texdeck.lisp ${PROJECT_SOURCE_DIR}/src/present/texdecg.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/texdeck.lisp ${PROJECT_SOURCE_DIR}/src/present/texdecg.lisp
         ${i915_t}/grvtdk.lisp)
     if(EXISTS ${i915_grvplans})
         xspe_eval_test(i915_grvtd ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_src}/euexec.lisp ${i915_grv} ${i915_td}

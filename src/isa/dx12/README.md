@@ -1,7 +1,7 @@
 # src/isa/dx12: Direct3D 12 GPU host ISA
 
 This directory describes the Microsoft Direct3D 12 API as a host ISA
-acting on `src/core/gfx.lisp`, mirroring `src/isa/vk/` and `src/isa/mtl/`.
+acting on `src/core/gfx/gfx.lisp`, mirroring `src/isa/vk/` and `src/isa/mtl/`.
 
 
 ## As a guest

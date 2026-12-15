@@ -10,7 +10,7 @@ the RSX:
 * the PFIFO DMA pusher: the push buffer words, the subchannel binding
   through RAMHT, the methods;
 * the Kelvin methods as effects on the abstract graphics state
-  (`src/core/gfx.lisp`);
+  (`src/core/gfx/gfx.lisp`);
 * the vertex program (136 slots, MAC and ILU operations) as an ISA on the
   shading machine (`src/core/shade.lisp`), with its pair to SPIR-V
   (`src/isel/nv2aspv.lisp`);

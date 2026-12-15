@@ -5,7 +5,7 @@ GP0 (1F801810h), rendering and VRAM transfer commands of 1 to 12 words, and
 GP1 (1F801814h), one-word display control commands ([PSXSPX] "Graphics
 Processing Unit (GPU)"). Both command sets are described as ISAs with the
 kit's `defisa`/`definsn` (`src/core/isa.lisp`), their semantics as effects
-on the **abstract graphics state** (`src/core/gfx.lisp`) where it has the
+on the **abstract graphics state** (`src/core/gfx/gfx.lisp`) where it has the
 concept, and on the GPU's own 1 MiB VRAM.
 
 Package `ISA.PSXGPU` (uses `CL` and `CORE`). Pair name: `psxgpu`.
@@ -42,7 +42,7 @@ terminator; each data word stores two pixels.
 ## The abstract graphics state
 
 Every command says what it means in the core's abstract graphics state
-([docs/gfx.md](../../../docs/gfx.md), `src/core/gfx.lisp`), the one model
+([docs/gfx.md](../../../docs/gfx.md), `src/core/gfx/gfx.lisp`), the one model
 of rasterization the RSX and the GS write too; the reference rasterizer
 draws what the state says, and so does a presenter (`src/present`):
 

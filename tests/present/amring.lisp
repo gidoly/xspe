@@ -555,7 +555,7 @@
 (present-close)
 
 ;;; ---- Test 6: a B G R X window: the picture in its order, the frame hash fused into the show ------------
-;;; The zero-copy plan of gs-picture (src/core/bufplan.lisp, the facts in amraster.lisp): the picture shader writes
+;;; The zero-copy plan of gs-picture (src/core/gfx/bufplan.lisp, the facts in amraster.lisp): the picture shader writes
 ;;; the byte order the window takes (XR24), the screen takes the out slice with no swap, each deferred frame hash is
 ;;; made by the show's own read, and the picture array (*AM-PIC*) is not written. The hashes are the CPU's, bit for
 ;;; bit, as with R G B X. The reference screen takes R G B X (HOST-SCR-BGRX 0), so the test gives the order a

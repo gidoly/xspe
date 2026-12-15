@@ -1,5 +1,5 @@
 ;; The first draws of the Switch's 3D engine (step 9f, src/sys/nx/gpuvk.lisp): SM53 programs translated at run time
-;; (MXSPV), cached (src/present/progs.lisp) and drawn by PRESENT-DRAW (src/present/pdraw.lisp). Colour target 0 is
+;; (MXSPV), cached (src/core/gfx/progs.lisp) and drawn by PRESENT-DRAW (src/present/pdraw.lisp). Colour target 0 is
 ;; A8B8G8R8 (#xD5), block linear, 64 x 32, cleared to (0 0 1 1). Guest memory: GPU #x300000..#x3FFFFF maps guest
 ;; #x2000000000, the program region at #x300000, a vertex stream at #x340000 (float x y z w), a constant buffer at
 ;; #x350000 (bank 0 of the vertex group).

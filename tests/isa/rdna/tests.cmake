@@ -240,8 +240,8 @@ if(EXISTS ${rdna_grvplans})
     # Step 5: amdgpu compute rasterizer (src/present/amraster.lisp) against reference kernel + PM4 IB execution on rdnaexec.lisp
     set(rdna_am_raster ${XSPE_CORE} ${XSPE_RDNA_GFX1036} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
         ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
-        ${PROJECT_SOURCE_DIR}/src/core/bufplan.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
         ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
         ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp)
     xspe_eval_test(am_raster_trace ${rdna_am_raster} ${rdna_t}/amraster.lisp)
@@ -261,8 +261,8 @@ if(EXISTS ${rdna_grvplans})
     # Step 8: RDNA 4 (gfx1201, family 152) compute PM4, KMD, built-in fill/copy/rect-copy kernels, grvrdna, and llvm-mc -mcpu=gfx1201
     set(rdna_gfx12_base ${XSPE_CORE} ${XSPE_RDNA_GFX1201_COMPUTE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
         ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
-        ${PROJECT_SOURCE_DIR}/src/core/bufplan.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
         ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
         ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
         ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
@@ -274,8 +274,8 @@ if(EXISTS ${rdna_grvplans})
     set(rdna_gfx12_gs ${XSPE_CORE} ${XSPE_GS} ${XSPE_RDNA_GFX1201_COMPUTE}
         ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
         ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
-        ${PROJECT_SOURCE_DIR}/src/core/bufplan.lisp
-        ${PROJECT_SOURCE_DIR}/src/present/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
         ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
         ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/guest-gs.lisp ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)

@@ -13,7 +13,7 @@
 * [Rasterization rules](#rasterization-rules)
 * [Exactness](#exactness)
 
-One model of rasterization, in the core (`src/core/gfx.lisp`, with the
+One model of rasterization, in the core (`src/core/gfx/gfx.lisp`, with the
 formats and layouts of `texfmt.lisp` and the programmable stages of
 `shade.lisp`, [shade.md](shade.md)), that every GPU writes: the guests'
 (the RSX, the PS1's GPU, the PS2's GS) and the host's (Vulkan, whose

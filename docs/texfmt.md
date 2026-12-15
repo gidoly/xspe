@@ -26,7 +26,7 @@ registry, and a matcher picks the cheapest way from one to the other.
 | `src/core/codec/bc.lisp` | BC1 to BC7 and E5B9G9R9 block decoders ([KHDF13], [SCARLETNX]) |
 | `src/core/codec/astc.lisp` | ASTC LDR block decoder for every 2D footprint 4x4 to 12x12 ([KHDF13], [ASTC], [SCARLETNX]) |
 | `src/core/codec/etc.lisp` | ETC2 and EAC block decoders ([KHDF13], [SCARLETNX]) |
-| `src/core/gfx.lisp` | the abstract `texture` and `sampler` groups (20 units), their enums; formats as canonical codes |
+| `src/core/gfx/gfx.lisp` | the abstract `texture` and `sampler` groups (20 units), their enums; formats as canonical codes |
 | `src/isa/rsx/format.lisp` | the RSX's texture, vertex array and surface formats |
 | `src/isa/rsx/texture.lisp` | NV4097 texture units decoded into the abstract state; where levels, faces and texels lie |
 | `src/isa/sm53/fmtgfx.lisp` | the Maxwell GPU's colour, depth, vertex and TIC texture formats (including BC1 to BC7, ASTC 4x4 to 12x12, Y8_VIDEO, E5B9G9R9) |

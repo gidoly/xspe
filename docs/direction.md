@@ -72,7 +72,7 @@ From these, the solver derives its strategies. A strategy is derived once,
 in the shared core, and every backend gets it, whatever resource it is: the
 backends of today and the many more to come.
 
-The buffer plan (`src/core/bufplan.lisp`) is one small example in the
+The buffer plan (`src/core/gfx/bufplan.lisp`) is one small example in the
 tree. A backend declares its memories, its rates and its buffers' facts;
 the solver chooses for each flow a strategy (`:elide`, `:alias`, `:import`,
 `:write-in-place`, `:shadow`, `:defer`, `:convert`, `:target`) and the

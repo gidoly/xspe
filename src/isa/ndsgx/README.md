@@ -14,7 +14,7 @@ as BG0 (src/isa/nds2d).
 The command set is an ISA, as the PS1's GP0 is (src/isa/psxgpu): `defisa
 gx` on the command byte, `defgx` a command and the parameters it takes.
 Each polygon of the rendering engine is a draw of the abstract graphics
-state (src/core/gfx.lisp, docs/gfx.md), and the reference rasterizer
+state (src/core/gfx/gfx.lisp, docs/gfx.md), and the reference rasterizer
 (raster.lisp) draws what the state says.
 
 Package `ISA.NDSGX` (uses `CL` and `CORE`). Pair name: `ndsgx`.

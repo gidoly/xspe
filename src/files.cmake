@@ -166,8 +166,9 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/call.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/rtti.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/hook.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/core/sigmatch.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/core/gfx.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/sigmatch.lisp)
+include(${CMAKE_CURRENT_LIST_DIR}/core/gfx/files.cmake)
+list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/callplan.lisp)
 include(${CMAKE_CURRENT_LIST_DIR}/core/audio/files.cmake)
 list(APPEND XSPE_LISP
@@ -176,7 +177,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/cost.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/cost/generic.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/passplan.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/core/gpustate.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/gfx/gpustate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/bus.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/wait.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/pt.lisp

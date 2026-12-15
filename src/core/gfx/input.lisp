@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A machine's derivation puts a draw's buffers into the abstract state
-;;;; (src/core/gfx.lisp) by guest address and size: VERTEX-BUFFER b for each
+;;;; (src/core/gfx/gfx.lisp) by guest address and size: VERTEX-BUFFER b for each
 ;;;; VERTEX-BINDING in use, CONSTANT-BUFFER i for each that its programs may
 ;;;; read. PRESENT-STAGE-INPUTS copies their bytes into the frame's upload
 ;;;; buffer and sets their BUFFER and OFFSET there, as Vulkan binds them

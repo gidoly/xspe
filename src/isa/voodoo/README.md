@@ -3,7 +3,7 @@
 The Voodoo Graphics (SST-1) and the Voodoo2, described as an ISA, as
 src/isa/vk describes Vulkan: the instructions are the register writes of
 [SST1] and [V2SPEC] section 5, and their meaning is stated on the abstract
-graphics state (src/core/gfx.lisp, docs/gfx.md) and on a reference Voodoo
+graphics state (src/core/gfx/gfx.lisp, docs/gfx.md) and on a reference Voodoo
 that rasterizes into memory.
 
 | File | Role |

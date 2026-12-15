@@ -1,5 +1,5 @@
 ;;;; gpustate.lisp - Native C99 lowering test for zero-allocation Data-Oriented GPU state-shadow,
-;;;; hazard-safe draw-batch ordering, and fast-clear/compression metadata state machine (src/core/gpustate.lisp).
+;;;; hazard-safe draw-batch ordering, and fast-clear/compression metadata state machine (src/core/gfx/gpustate.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :core)

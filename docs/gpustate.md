@@ -14,7 +14,7 @@
 
 ## Overview
 
-Raw GPU back ends driven directly over kernel interfaces (`amdgpu`, `adreno`, `i915`, `d3dkmt_nv`, `mali`, `rsx`) do not hand-code per-backend register deduplication, context-roll avoidance, draw-batch grouping, or fast-clear resolve tables. `src/core/gpustate.lisp` lifts those strategies into shared declarative `core` machinery so every raw GPU back end inherits them by declaring its hardware facts once:
+Raw GPU back ends driven directly over kernel interfaces (`amdgpu`, `adreno`, `i915`, `d3dkmt_nv`, `mali`, `rsx`) do not hand-code per-backend register deduplication, context-roll avoidance, draw-batch grouping, or fast-clear resolve tables. `src/core/gfx/gpustate.lisp` lifts those strategies into shared declarative `core` machinery so every raw GPU back end inherits them by declaring its hardware facts once:
 
 1. **`define-gpu-state-profile`** declares state groups, register/method slot counts, emission classes, hardware context-roll / pipeline-stall flags, stall and write costs, IB-reset clobber masks, and command-batching rules.
 2. **`define-gpu-meta-profile`** declares colour and depth/stencil compression and fast-clear capabilities, clear-value restrictions, bounded clear tables, and minimal per-consumer resolve/decompress transitions.

@@ -4,7 +4,7 @@ The RSX (the PS3's GPU, an NV47) is translated the way the CPUs are: as a
 match problem ([docs/isel.md](../../../docs/isel.md)). Its instructions are
 **methods**: the command processor (the FIFO) writes 32-bit values to
 method addresses. Each method's semantics is written as effects on the
-**abstract graphics state** of the core (`src/core/gfx.lisp`), in the same
+**abstract graphics state** of the core (`src/core/gfx/gfx.lisp`), in the same
 spelling as the Vulkan commands of `src/isa/vk`. ctil can then match an
 RSX state change against the cheapest Vulkan commands with the same effect
 (`vk-state-change-plan`, `src/isa/vk/cost.lisp`).
@@ -189,7 +189,7 @@ draw 6 changes ((alpha-test enable) (alpha-test compare) (alpha-test reference))
 The alpha test has no Vulkan state; it becomes part of the fragment
 shader, so a change is a pipeline switch.
 
-## The abstract state: what the RSX added (`src/core/gfx.lisp`)
+## The abstract state: what the RSX added (`src/core/gfx/gfx.lisp`)
 
 * `topology` `line-loop`; `blend-op` `add-signed`, `reverse-add-signed`,
   `reverse-subtract-signed`; `shade-model` (`smooth`, `flat`).

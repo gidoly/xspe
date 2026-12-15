@@ -11,7 +11,7 @@ the same effect, and so that the emitter can issue those commands at run
 time.
 
 Both sides describe their effects on one **abstract graphics state**
-(`src/core/gfx.lisp`). The RSX description will state each NV4097 method's
+(`src/core/gfx/gfx.lisp`). The RSX description will state each NV4097 method's
 effect on the same state.
 
 | File | Role |
@@ -20,7 +20,7 @@ effect on the same state.
 | `registry.lisp` | The compile-time tables behind the generated forms, plus `vk-value` |
 | `gen/limits.lisp`, `limits.lisp` | The spec's required limits and features (generated from Vulkan-Profiles by `tools/isagen/vklimits.cmake`), and the build's values: `vk-limit`, `vk-feature`, `vk-extension` (see "Limits") |
 | `layout.lisp` | Host (LP64) sizes, alignments and offsets: `vk-sizeof`, `vk-offsetof`, `vk-layout` |
-| `../../core/gfx.lisp` | The abstract graphics state: `defgfxstate`, `defgfxenum`, `gs`, events (in the core, shared with the RSX) |
+| `../../core/gfx/gfx.lisp` | The abstract graphics state: `defgfxstate`, `defgfxenum`, `gs`, events (in the core, shared with the RSX) |
 | `arena.lisp` | Vulkan structs in a byte buffer: `vk-alloc`, `vk-set`, `vk-read`, `vk-elt` |
 | `defvk.lisp` | `defvk`, the reference model, the canonical and Vulkan enumeration maps, dynamic-state bits |
 | `sem.lisp` | Command semantics: dynamic state, binds, rendering, draws, clears |
@@ -85,7 +85,7 @@ while they fit. `vk_layout` checks every struct and union against `cc` and
 the real `vulkan.h`, with 2508 checks on `sizeof`, `_Alignof` and
 `offsetof`.
 
-## The abstract graphics state (`src/core/gfx.lisp`)
+## The abstract graphics state (`src/core/gfx/gfx.lisp`)
 
 ```lisp
 (setf (gs depth test) 1)                ; field of a group

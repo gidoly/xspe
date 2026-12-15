@@ -3,7 +3,7 @@
 ;;;;
 ;;;; Demonstrates how to model a display/CRTC/scanout controller under src/dev/video/:
 ;;;;   - Derive from DEV (:include dev) for scanout address/geometry/vblank MMIO.
-;;;;   - Emit scanout flips into core's abstract GFX state (GFX-FLIP in src/core/gfx.lisp)
+;;;;   - Emit scanout flips into core's abstract GFX state (GFX-FLIP in src/core/gfx/gfx.lisp)
 ;;;;     and compose with DEV.VIDEO.FB (src/dev/video/fb) when scanning out RGBA pixels.
 ;;;;   - Keep zero host windowing/GPU APIs (no X11, SDL, Vulkan, DX12, Metal, hostisa.*).
 

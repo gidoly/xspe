@@ -36,7 +36,7 @@ the platform copied the frames three times on their way to SDL.
 
 | Graphics | Audio |
 |---|---|
-| `src/core/gfx.lisp`: the fields a draw sees, canonical enumerations | `src/core/audio/audio.lisp`: voices, buses, effects, streams, the output stage, canonical enumerations |
+| `src/core/gfx/gfx.lisp`: the fields a draw sees, canonical enumerations | `src/core/audio/audio.lisp`: voices, buses, effects, streams, the output stage, canonical enumerations |
 | a GPU's commands write the state (`gs`) | a sound chip's registers write its voices (`defaudbank`), a library's ports write streams |
 | hosts: Vulkan, Metal, DX12, Voodoo, SGX, PICA, i915 | hosts: the reference on the CPU, SDL 3's mixer, the Sound Blaster and the GUS on DOS |
 | the reference rasterizer, the presenter checked against it (`raster.lisp`) | the reference's rules, SDL 3's resampler checked against them (`tests/audio`) |

@@ -1,4 +1,4 @@
-;;;; gputrack.lisp - unit & C99 lowering tests for src/present/gputrack.lisp (present_gputrack, lower_gputrack).
+;;;; gputrack.lisp - unit & C99 lowering tests for src/core/gfx/gputrack.lisp (present_gputrack, lower_gputrack).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :gputrack)

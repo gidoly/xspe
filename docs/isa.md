@@ -780,7 +780,7 @@ wrong rule or a wrong semantics cannot hide.
 ## GPU hosts
 
 GPUs are bidirectional like CPUs. A GPU API or command processor is
-described as effects on the abstract graphics state (`src/core/gfx.lisp`),
+described as effects on the abstract graphics state (`src/core/gfx/gfx.lisp`),
 and its shader ISA as programs in the abstract pipeline
 (`src/core/shade.lisp`), never as inherently a guest or a host. Today the
 build has the pair RSX → Vulkan (`rsxspv`); the same descriptions allow
@@ -805,10 +805,10 @@ SPIR-V are the example:
   :gpu` (`src/isa/spirv/cost/nvidia/pascal/gp108.lisp`).
 * **The API as an ISA** (`src/isa/vk`): commands are instructions and their
   arguments are operands; semantics are effects on the **abstract graphics
-  state** (`src/core/gfx.lisp`, `defgfxstate`), which the guest GPU's
+  state** (`src/core/gfx/gfx.lisp`, `defgfxstate`), which the guest GPU's
   methods (`src/isa/rsx`) also write. Registries (`vk.xml`) are generated
   (`tools/isagen/vk.lisp`).
-* **Shared vocabulary**: `src/core/gfx.lisp` (the state), `src/core/shade.lisp`
+* **Shared vocabulary**: `src/core/gfx/gfx.lisp` (the state), `src/core/shade.lisp`
   (the programmable pipeline: values, interfaces, sampling), and
   `src/core/texfmt.lisp` (texel formats, layouts, derived conversions),
   described in [shade.md](shade.md) and [texfmt.md](texfmt.md).

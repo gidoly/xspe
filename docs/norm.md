@@ -40,7 +40,7 @@ undefined values, arithmetic helpers, memory and CPU models, what each
 expands to, how isel and the prover read it, and what every ISA must change
 to use it. The floating-point primitives are [float.md](float.md)'s (the
 IEEE contract); the graphics state is [shade.md](shade.md)'s and
-`src/core/gfx.lisp`'s.
+`src/core/gfx/gfx.lisp`'s.
 
 It extends [lisp.md](lisp.md) ("The core vocabulary") and
 [isa.md](isa.md) (how to describe an ISA). The rules that hold for every

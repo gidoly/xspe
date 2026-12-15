@@ -1,4 +1,4 @@
-;;;; texcache_unread.lisp - unread bucket write-bump skipping and soundness (src/present/texcache.lisp, progs.lisp).
+;;;; texcache_unread.lisp - unread bucket write-bump skipping and soundness (src/core/gfx/texcache.lisp, progs.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :present)

@@ -1,4 +1,4 @@
-;;;; bufplan.lisp - the zero-copy solver (src/core/bufplan.lisp) on the PS2 GS picture's flow of four hosts, and
+;;;; bufplan.lisp - the zero-copy solver (src/core/gfx/bufplan.lisp) on the PS2 GS picture's flow of four hosts, and
 ;;;; the GS's page copies (the engine by size, the counters) after it.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;

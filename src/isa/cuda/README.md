@@ -7,7 +7,7 @@ version 9.5) and CUDA's compound graphics/compute role in `xspe`, following
 ## Compound ISA combinations
 
 CUDA is a compound ISA: it provides both a shader/compute ISA (PTX) and compute-emulated
-ROPs (`rop.lisp`) on core's abstract graphics state (`src/core/gfx.lisp`). Supported
+ROPs (`rop.lisp`) on core's abstract graphics state (`src/core/gfx/gfx.lisp`). Supported
 `XSPE_GPU` combinations:
 
 | `XSPE_GPU` | `XSPE_GPU_ISAS` | Shaders | ROPs | Present |

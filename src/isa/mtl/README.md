@@ -1,7 +1,7 @@
 # src/isa/mtl: Metal 4 GPU host ISA
 
 This directory describes the Apple Metal 4 API as a host ISA acting on
-`src/core/gfx.lisp`, mirroring `src/isa/vk/` for the `MTLGPUFamilyMetal4`
+`src/core/gfx/gfx.lisp`, mirroring `src/isa/vk/` for the `MTLGPUFamilyMetal4`
 baseline (`Apple7` and later, `[MTLFST]` Footnote 1).
 
 ## Core files

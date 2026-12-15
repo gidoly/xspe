@@ -14,7 +14,7 @@ swframe.lisp, swshade.lisp and swraster.lisp: "On the CPU" below. On an Adreno,
 pictures through KGSL, src/isa/adreno/README.md, "The Adreno screen".)
 
 The presenter draws what the abstract graphics state says
-(`src/core/gfx.lisp`, [docs/gfx.md](../../docs/gfx.md)), whatever GPU
+(`src/core/gfx/gfx.lisp`, [docs/gfx.md](../../docs/gfx.md)), whatever GPU
 wrote it, with Vulkan commands recorded by the emitter of `src/isa/vk`,
 and shows each frame in an SDL3 window or offscreen. Every machine uses
 it: the device layer's host interfaces are declared once, here
@@ -429,7 +429,7 @@ counted. Every buffer is made when the GPU opens. A clear lands in guest memory 
 guest that reads or writes the cleared pixels with its CPU before the flip sees the old pixels, or loses its
 writes. Nothing fences that yet (a question for the maintainer in the commit).
 
-The SX rasterizer's picture goes to the screen as core's zero-copy solver plans it (`src/core/bufplan.lisp`,
+The SX rasterizer's picture goes to the screen as core's zero-copy solver plans it (`src/core/gfx/bufplan.lisp`,
 from the facts at the top of `amraster.lisp`): the picture shader writes the byte order the window takes (B G R X
 in an X11, Win32 or Wayland window, else R G B X), and when its frame retires the out slice is copied once into the
 window's picture memory, with no swap, in one call (`host-amdgpu-map-to-host`). With `--frame-hashes` the same read

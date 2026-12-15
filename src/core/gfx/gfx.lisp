@@ -583,7 +583,7 @@
   ;; at 18 s + k, the groups vertex, tessellation control and evaluation,
   ;; geometry, fragment from s 0). ADDRESS and SIZE in the guest's memory
   ;; (SIZE 0: none); BUFFER and OFFSET where the presenter staged their
-  ;; bytes (src/present/input.lisp)
+  ;; bytes (src/core/gfx/input.lisp)
   (constant-buffer (:index 90 :binding t)
     (address u64) (size u32) (buffer u64) (offset u64))
   (descriptor-set (:index 8 :binding t)
