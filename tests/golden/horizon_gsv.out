@@ -312,4 +312,21 @@ ok: InitializeWithProcess after Finalize
 Codec Finalize 2: 0
 DestroyVideoImagePool codec: 0
 DestroyNativeMemory video: 0
+
+---- UserSession frame & inter-module contexts (UNVERIFIED)
+CreateGraphicsFrameContext: 0
+ok: CreateGraphicsFrameContext
+InitializeGraphicsFrameContext: 0
+ok: InitializeGraphicsFrameContext
+SetGraphicsFrameLengthMode: 0
+ok: SetGraphicsFrameLengthMode
+SetGraphicsFrameRestartMode: 0
+ok: SetGraphicsFrameRestartMode
+SetGraphicsFrameGpuTimesliceMode: 0
+ok: SetGraphicsFrameGpuTimesliceMode
+CreateInterModuleImageContext: 0
+ok: CreateInterModuleImageContext
+InitializeInterModuleImageContext: 0
+ok: InitializeInterModuleImageContext
+ok: frame & inter-module state recorded
 [exit 0]

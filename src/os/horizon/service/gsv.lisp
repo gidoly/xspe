@@ -75,8 +75,8 @@
 ;;;;     The codec's results are module 111's, 3001 to 3004 (the names are
 ;;;;     ScarletNX's).
 ;;;;
-;;;; Not ported yet (each a command with no body: a stub, counted and said
-;;;; once): UserSession 1111..1113 and 1501..1502 (the same in ScarletNX).
+;;;; All UserSession commands (including 1111..1113 graphics frame modes and
+;;;; 1501..1502 inter-module image context flags, UNVERIFIED) track HLE state.
 ;;;; INativeVideoCodec (3, 6, 8, 101, 109, 115, 200, 201, 207, 210, 212,
 ;;;; 213, 311, 314) is ported (HLE syncpoint/queue/fence state without a
 ;;;; host video decoder; UNVERIFIED). A command that no interface declares is
@@ -127,8 +127,10 @@
 (defconstant nvideo-mime-av1 4)
 
 (declaim (type (unsigned-byte 32) *gsv-memories* *gsv-images* *gsv-gpu-memories*
-               *gsv-sync-req-ev* *gsv-sync-comp-ev* *vi2-event* *vi2-client-slots*)
-         (type (unsigned-byte 8) *gsv-decoder-ready* *gsv-encoder-ready*)
+               *gsv-sync-req-ev* *gsv-sync-comp-ev* *vi2-event* *vi2-client-slots*
+               *gsv-frame-length-mode* *gsv-frame-restart-mode* *gsv-frame-timeslice-mode*)
+         (type (unsigned-byte 8) *gsv-decoder-ready* *gsv-encoder-ready*
+               *gsv-frame-ctx-created* *gsv-frame-ctx-init* *gsv-im-ctx-created* *gsv-im-ctx-init*)
          (type (unsigned-byte 64) *gsv-sync-rw* *gsv-sync-ro* *vi2-rates-on* *gsv-map-va*)
          (type (simple-array (unsigned-byte 64) (4096)) *gsv-mem-size* *gsv-mem-cpu* *gsv-mem-bound*
                *gsv-gpu-start* *gsv-gpu-end*)
@@ -218,6 +220,13 @@
 (defparameter *vi2-p-fval* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *gsv-decoder-ready* 0)
 (defparameter *gsv-encoder-ready* 0)
+(defparameter *gsv-frame-ctx-created* 0)
+(defparameter *gsv-frame-ctx-init* 0)
+(defparameter *gsv-frame-length-mode* 0)
+(defparameter *gsv-frame-restart-mode* 0)
+(defparameter *gsv-frame-timeslice-mode* 0)
+(defparameter *gsv-im-ctx-created* 0)
+(defparameter *gsv-im-ctx-init* 0)
 (defparameter *nv-c-obj* (make-array 8 :element-type '(unsigned-byte 32) :initial-element obj-max))
 (defparameter *nv-c-encoder* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *nv-c-state* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -258,7 +267,10 @@
   (setq *gsv-memories* 0 *gsv-images* 0 *gsv-gpu-memories* 0 *gsv-sync-rw* 0 *gsv-sync-ro* 0
         *gsv-sync-req-ev* event-max *gsv-sync-comp-ev* event-max
         *vi2-event* event-max *vi2-client-slots* 0 *vi2-rates-on* 0 *gsv-map-va* +nvideo-va-first+
-        *gsv-decoder-ready* 0 *gsv-encoder-ready* 0)
+        *gsv-decoder-ready* 0 *gsv-encoder-ready* 0
+        *gsv-frame-ctx-created* 0 *gsv-frame-ctx-init* 0
+        *gsv-frame-length-mode* 0 *gsv-frame-restart-mode* 0 *gsv-frame-timeslice-mode* 0
+        *gsv-im-ctx-created* 0 *gsv-im-ctx-init* 0)
   (dotimes (i gsv-handles)
     (setf (aref *gsv-mem-size* i) 0 (aref *gsv-mem-cpu* i) 0 (aref *gsv-mem-bound* i) 0
           (aref *gsv-gpu-start* i) 0 (aref *gsv-gpu-end* i) 0
@@ -891,23 +903,29 @@
   :outs ((size u64) (alignment u64))
   (gsv-requirements size alignment preference count))
 
+;; UNVERIFIED: graphics frame and inter-module image context HLE flags/modes
 (defipc-command "nn::gsv::UserSession" 1101 "CreateGraphicsFrameContext"
+  (setq *gsv-frame-ctx-created* 1)
   rc-ok)
 
 (defipc-command "nn::gsv::UserSession" 1102 "InitializeGraphicsFrameContext"
+  (setq *gsv-frame-ctx-init* 1)
   rc-ok)
 
 (defipc-command "nn::gsv::UserSession" 1111 "SetGraphicsFrameLengthMode"
   :args ((mode u32))
-  :stub t)
+  (setq *gsv-frame-length-mode* mode)
+  rc-ok)
 
 (defipc-command "nn::gsv::UserSession" 1112 "SetGraphicsFrameRestartMode"
   :args ((mode u32))
-  :stub t)
+  (setq *gsv-frame-restart-mode* mode)
+  rc-ok)
 
 (defipc-command "nn::gsv::UserSession" 1113 "SetGraphicsFrameGpuTimesliceMode"
   :args ((mode u32))
-  :stub t)
+  (setq *gsv-frame-timeslice-mode* mode)
+  rc-ok)
 
 (defipc-command "nn::gsv::UserSession" 1121 "OpenGraphicsFrameSession"
   :out-handles ((session move))
@@ -918,10 +936,12 @@
   (gsv-session session "nns::nvdrv::INvDrvServices"))
 
 (defipc-command "nn::gsv::UserSession" 1501 "CreateInterModuleImageContext"
-  :stub t)
+  (setq *gsv-im-ctx-created* 1)
+  rc-ok)
 
 (defipc-command "nn::gsv::UserSession" 1502 "InitializeInterModuleImageContext"
-  :stub t)
+  (setq *gsv-im-ctx-init* 1)
+  rc-ok)
 
 (defipc-command "nn::gsv::UserSession" 1510 "CalculateInterModuleImageRequirements"
   :args ((preference (bytes #x40 4)) (count u32))

@@ -42,17 +42,41 @@
 (defconstant nifm-applet-net-connect #x0F)         ; nn::applet::AppletId
 (defconstant nifm-profile-size #x17C)              ; nn::nifm::detail::sf::NetworkProfileData
 
-(declaim (type (simple-array (unsigned-byte 8) (16)) *nifm-used* *nifm-state* *nifm-confirm-opt*)
+(defconstant nifm-prof-max 8)
+
+(declaim (type (simple-array (unsigned-byte 8) (16)) *nifm-used* *nifm-state* *nifm-confirm-opt*
+               *nifm-req-prio* *nifm-req-flags*)
+         (type (simple-array (unsigned-byte 16) (16)) *nifm-req-sustain*)
+         (type (simple-array (unsigned-byte 32) (16)) *nifm-req-rev* *nifm-req-socks*)
          (type (simple-array (signed-byte 32) (16)) *nifm-req-preset*)
          (type (simple-array (unsigned-byte 32) (32)) *nifm-ev*)
          (type (simple-array (unsigned-byte 8) (380)) *nifm-buf*)
+         (type (simple-array (unsigned-byte 8) (8)) *nifm-prof-used* *nifm-prof-temp*)
+         (type (simple-array (unsigned-byte 64) (8)) *nifm-prof-id-lo* *nifm-prof-id-hi*)
+         (type (simple-array (unsigned-byte 8) (3040)) *nifm-prof-data*)
+         (type (simple-array (unsigned-byte 8) (64)) *nifm-def-ip*)
+         (type (unsigned-byte 32) *nifm-prof-seq* *nifm-def-ip-len* *nifm-telem-ev*)
          (type (unsigned-byte 8) *nifm-wifi-req* *nifm-eth-req* *nifm-bg-enabled*))
 (defparameter *nifm-used* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *nifm-state* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 1))
 (defparameter *nifm-confirm-opt* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nifm-req-prio* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nifm-req-flags* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nifm-req-sustain* (make-array 16 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *nifm-req-rev* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nifm-req-socks* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *nifm-req-preset* (make-array 16 :element-type '(signed-byte 32) :initial-element 0))
 (defparameter *nifm-ev* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)) ; 2 a request
 (defparameter *nifm-buf* (make-array 380 :element-type '(unsigned-byte 8) :initial-element 0)) ; the profile
+(defparameter *nifm-prof-used* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nifm-prof-temp* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nifm-prof-id-lo* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nifm-prof-id-hi* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nifm-prof-data* (make-array 3040 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nifm-def-ip* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nifm-prof-seq* 1)
+(defparameter *nifm-def-ip-len* 0)
+(defparameter *nifm-telem-ev* 0)
 (defparameter *nifm-wifi-req* 1)
 (defparameter *nifm-eth-req* 1)
 (defparameter *nifm-bg-enabled* 1)
@@ -61,20 +85,29 @@
 (defun nifm-reset ()
   (dotimes (s nifm-max)
     (setf (aref *nifm-used* s) 0 (aref *nifm-state* s) nifm-req-invalid
-          (aref *nifm-confirm-opt* s) 0 (aref *nifm-req-preset* s) 0))
+          (aref *nifm-confirm-opt* s) 0 (aref *nifm-req-preset* s) 0
+          (aref *nifm-req-prio* s) 0 (aref *nifm-req-flags* s) 0
+          (aref *nifm-req-sustain* s) 0 (aref *nifm-req-rev* s) 0
+          (aref *nifm-req-socks* s) 0))
   (setq *nifm-wifi-req* 1 *nifm-eth-req* 1 *nifm-bg-enabled* 1)
   nil)
 
-;; the last reference to object O went: a request's slot and its two events
+;; the last reference to object O went: a request's slot and its two events, or a temp network profile
 (defun nifm-obj-freed (o)
   (declare (type (unsigned-byte 32) o))
-  (when (= (aref *obj-iface* o) (iface-of "nn::nifm::detail::IRequest"))
-    (let ((s (aref *obj-data* o)))
-      (declare (type (unsigned-byte 32) s))
-      (when (< s nifm-max)
-        (event-unref (aref *nifm-ev* (* 2 s)))
-        (event-unref (aref *nifm-ev* (+ (* 2 s) 1)))
-        (setf (aref *nifm-used* s) 0))))
+  (cond
+    ((= (aref *obj-iface* o) (iface-of "nn::nifm::detail::IRequest"))
+     (let ((s (aref *obj-data* o)))
+       (declare (type (unsigned-byte 32) s))
+       (when (< s nifm-max)
+         (event-unref (aref *nifm-ev* (* 2 s)))
+         (event-unref (aref *nifm-ev* (+ (* 2 s) 1)))
+         (setf (aref *nifm-used* s) 0))))
+    ((= (aref *obj-iface* o) (iface-of "nn::nifm::detail::INetworkProfile"))
+     (let ((p (aref *obj-data* o)))
+       (declare (type (unsigned-byte 32) p))
+       (when (and (< p nifm-prof-max) (= (aref *nifm-prof-temp* p) 1))
+         (setf (aref *nifm-prof-used* p) 0 (aref *nifm-prof-temp* p) 0)))))
   nil)
 
 (defun nifm-online-p ()
@@ -342,8 +375,70 @@
 
 (defun nifm-extra-reset ()
   "reset nifm batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *sh-nifm-emu-def* 0 *sh-nifm-emu-prof* 0 *sh-nifm-net-type* 0 *sh-nifm-req-prio* 0 *sh-nifm-sleep* 0)
+  (when (and (/= *nifm-telem-ev* 0) (< *nifm-telem-ev* event-max))
+    (event-unref *nifm-telem-ev*))
+  (setq *sh-nifm-emu-def* 0 *sh-nifm-emu-prof* 0 *sh-nifm-net-type* 0 *sh-nifm-req-prio* 0 *sh-nifm-sleep* 0
+        *nifm-prof-seq* 1 *nifm-def-ip-len* 0 *nifm-telem-ev* 0)
+  (dotimes (p nifm-prof-max)
+    (setf (aref *nifm-prof-used* p) 0 (aref *nifm-prof-temp* p) 0
+          (aref *nifm-prof-id-lo* p) 0 (aref *nifm-prof-id-hi* p) 0))
+  (dotimes (i 3040) (setf (aref *nifm-prof-data* i) 0))
+  (dotimes (i 64) (setf (aref *nifm-def-ip* i) 0))
   nil)
+
+(defun nifm-prof-find (lo hi)
+  "return profile slot 0..7 matching 128-bit UUID, or nifm-prof-max if absent"
+  (declare (type (unsigned-byte 64) lo hi))
+  (dotimes (p nifm-prof-max nifm-prof-max)
+    (when (and (= (aref *nifm-prof-used* p) 1)
+               (= (aref *nifm-prof-id-lo* p) lo)
+               (= (aref *nifm-prof-id-hi* p) hi))
+      (return p))))
+
+(defun nifm-prof-alloc ()
+  "return a free profile slot 0..7, or nifm-prof-max if full"
+  (dotimes (p nifm-prof-max nifm-prof-max)
+    (when (= (aref *nifm-prof-used* p) 0)
+      (return p))))
+
+(defun nifm-prof-write-uuid (out-raw lo hi)
+  "write 128-bit UUID (LO, HI) to OUT-RAW"
+  (declare (type (unsigned-byte 32) out-raw) (type (unsigned-byte 64) lo hi))
+  (out-put out-raw 8 lo)
+  (out-put (+ out-raw 8) 8 hi))
+
+(defun nifm-prof-store (p buf buf-size lo hi temp-p)
+  "store profile bytes from BUF into slot P with UUID (LO, HI)"
+  (declare (type (unsigned-byte 32) p) (type (unsigned-byte 64) buf buf-size lo hi))
+  (let ((base (* p nifm-profile-size))
+        (n (min buf-size nifm-profile-size)))
+    (declare (type (unsigned-byte 32) base n))
+    (setf (aref *nifm-prof-used* p) 1
+          (aref *nifm-prof-temp* p) (if temp-p 1 0)
+          (aref *nifm-prof-id-lo* p) lo
+          (aref *nifm-prof-id-hi* p) hi)
+    (dotimes (i nifm-profile-size)
+      (setf (aref *nifm-prof-data* (+ base i)) 0))
+    (dotimes (i n)
+      (setf (aref *nifm-prof-data* (+ base i)) (wr8 (+ buf i))))
+    ;; Ensure UUID header at offset 0 matches assigned LO/HI
+    (dotimes (i 8)
+      (setf (aref *nifm-prof-data* (+ base i)) (logand (ash lo (* -8 i)) #xFF)
+            (aref *nifm-prof-data* (+ base 8 i)) (logand (ash hi (* -8 i)) #xFF))))
+  nil)
+
+(defun nifm-req-flag-set (self bit val)
+  "set/clear BIT in per-request flags for IRequest SELF"
+  (declare (type (unsigned-byte 32) self bit val))
+  (let ((s (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) s))
+    (when (< s nifm-max)
+      (let ((cur (aref *nifm-req-flags* s))
+            (mask (ash 1 bit)))
+        (declare (type (unsigned-byte 8) cur mask))
+        (setf (aref *nifm-req-flags* s)
+              (if (/= val 0) (logior cur mask) (logand cur (logxor #xFF mask)))))))
+  rc-ok)
 
 (defipc-interface "nn::nifm::detail::INetworkProfile" :prefix "nifm-prof" :fallback "stub_ok")
 
@@ -357,20 +452,67 @@
   :args ((in-raw (bytes #x1 1)))
   :buffers ((buf0 #x6))
   :outs ((out-raw (bytes #x4 4)))
-  (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
+  (let ((filter (wr8 in-raw))
+        (cap (floor buf0-size #x58))
+        (written 0))
+    (declare (type (unsigned-byte 32) filter cap written))
+    (sysmisc-zero-buf buf0 buf0-size)
+    (dotimes (p nifm-prof-max)
+      (when (and (= (aref *nifm-prof-used* p) 1)
+                 (= (aref *nifm-prof-temp* p) 0)
+                 (< written cap))
+        (let* ((base (* p nifm-profile-size))
+               (dst (+ buf0 (* written #x58)))
+               (ptype (aref *nifm-prof-data* (+ base #x50))))
+          (declare (type (unsigned-byte 32) base ptype) (type (unsigned-byte 64) dst))
+          (when (or (= filter 0) (= filter ptype))
+            (dotimes (i #x50)
+              (ww8 (+ dst i) (aref *nifm-prof-data* (+ base i))))
+            (setq written (+ written 1))))))
+    (out-put out-raw 4 written))
+  rc-ok)
 
 (defipc-command "nn::nifm::detail::IGeneralService" 8 "GetNetworkProfile"
   :args ((in-raw (bytes #x10 8)))
-  :buffers ((buf0 #x1A))
-  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+  :buffers ((buf0 #x1A (bytes #x17C)))
+  (let* ((lo (wr64 in-raw))
+         (hi (wr64 (+ in-raw 8)))
+         (p (nifm-prof-find lo hi)))
+    (declare (type (unsigned-byte 64) lo hi) (type (unsigned-byte 32) p))
+    (sysmisc-zero-buf buf0 buf0-size)
+    (when (< p nifm-prof-max)
+      (let ((base (* p nifm-profile-size)))
+        (declare (type (unsigned-byte 32) base))
+        (dotimes (i (min buf0-size nifm-profile-size))
+          (ww8 (+ buf0 i) (aref *nifm-prof-data* (+ base i)))))))
+  rc-ok)
 
 (defipc-command "nn::nifm::detail::IGeneralService" 9 "SetNetworkProfile"
   :buffers ((buf0 #x19 u8 #x301))
   :outs ((out-raw (bytes #x10 8)))
-  (sysh-zero-out out-raw 16) rc-ok)
+  (let* ((in-lo (if (>= buf0-size 16) (wr64 buf0) 0))
+         (in-hi (if (>= buf0-size 16) (wr64 (+ buf0 8)) 0))
+         (lo (if (and (= in-lo 0) (= in-hi 0))
+                 (prog1 *nifm-prof-seq* (setq *nifm-prof-seq* (+ *nifm-prof-seq* 1)))
+                 in-lo))
+         (hi (if (and (= in-lo 0) (= in-hi 0)) #x4E49464D00000001 in-hi))
+         (found (nifm-prof-find lo hi))
+         (p (if (< found nifm-prof-max) found (nifm-prof-alloc))))
+    (declare (type (unsigned-byte 64) in-lo in-hi lo hi) (type (unsigned-byte 32) found p))
+    (sysh-zero-out out-raw 16)
+    (if (= p nifm-prof-max)
+        rc-out-of-handles
+        (progn
+          (nifm-prof-store p buf0 buf0-size lo hi nil)
+          (nifm-prof-write-uuid out-raw lo hi)
+          rc-ok))))
 
 (defipc-command "nn::nifm::detail::IGeneralService" 10 "RemoveNetworkProfile"
   :args ((in-raw (bytes #x10 8)))
+  (let ((p (nifm-prof-find (wr64 in-raw) (wr64 (+ in-raw 8)))))
+    (declare (type (unsigned-byte 32) p))
+    (when (< p nifm-prof-max)
+      (setf (aref *nifm-prof-used* p) 0 (aref *nifm-prof-temp* p) 0)))
   rc-ok)
 
 (defipc-command "nn::nifm::detail::IGeneralService" 11 "GetScanDataOld"
@@ -386,7 +528,24 @@
   :buffers ((buf0 #x19 u8 #x301))
   :outs ((out-raw (bytes #x10 8)))
   :out-objects ((out-obj0 "nn::nifm::detail::INetworkProfile"))
-  (sysh-zero-out out-raw 16) (sysmisc-give out-obj0 "nn::nifm::detail::INetworkProfile"))
+  (let ((p (nifm-prof-alloc)))
+    (declare (type (unsigned-byte 32) p))
+    (sysh-zero-out out-raw 16)
+    (if (= p nifm-prof-max)
+        rc-out-of-handles
+        (let ((o (obj-new (iface-of "nn::nifm::detail::INetworkProfile") (aref *obj-name* self))))
+          (declare (type (unsigned-byte 32) o))
+          (if (= o obj-max)
+              rc-out-of-handles
+              (let ((lo *nifm-prof-seq*)
+                    (hi #x54454D5000000001))
+                (declare (type (unsigned-byte 64) lo hi))
+                (setq *nifm-prof-seq* (+ *nifm-prof-seq* 1))
+                (nifm-prof-store p buf0 buf0-size lo hi t)
+                (setf (aref *obj-data* o) p)
+                (nifm-prof-write-uuid out-raw lo hi)
+                (setq out-obj0 (+ o 1))
+                rc-ok))))))
 
 (defipc-command "nn::nifm::detail::IGeneralService" 23 "PutToSleep"
   (setq *sh-nifm-sleep* 1) rc-ok)
@@ -403,24 +562,42 @@
   rc-ok)
 
 (defipc-command "nn::nifm::detail::IGeneralService" 27 "GetDefaultIpSetting"
-  :buffers ((buf0 #x1A))
-  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+  :buffers ((buf0 #x1A (bytes #x40)))
+  (sysmisc-zero-buf buf0 buf0-size)
+  (dotimes (i (min *nifm-def-ip-len* buf0-size))
+    (ww8 (+ buf0 i) (aref *nifm-def-ip* i)))
+  rc-ok)
 
 (defipc-command "nn::nifm::detail::IGeneralService" 28 "SetDefaultIpSetting"
   :buffers ((buf0 #x19 u8 #x301))
+  (let ((n (min buf0-size 64)))
+    (declare (type (unsigned-byte 32) n))
+    (setq *nifm-def-ip-len* n)
+    (dotimes (i n)
+      (setf (aref *nifm-def-ip* i) (wr8 (+ buf0 i)))))
   rc-ok)
 
 (defipc-command "nn::nifm::detail::IGeneralService" 29 "SetWirelessCommunicationEnabledForTest"
   :args ((in-raw (bytes #x1 1)))
+  (setq *nifm-wifi-req* (if (/= (wr8 in-raw) 0) 1 0))
   rc-ok)
 
 (defipc-command "nn::nifm::detail::IGeneralService" 30 "SetEthernetCommunicationEnabledForTest"
   :args ((in-raw (bytes #x1 1)))
+  (setq *nifm-eth-req* (if (/= (wr8 in-raw) 0) 1 0))
   rc-ok)
 
 (defipc-command "nn::nifm::detail::IGeneralService" 31 "GetTelemetorySystemEventReadableHandle"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *nifm-telem-ev* 0)
+    (let ((ev (event-new 0)))
+      (declare (type (unsigned-byte 32) ev))
+      (when (< ev event-max) (setq *nifm-telem-ev* ev))))
+  (let ((h (if (and (/= *nifm-telem-ev* 0) (< *nifm-telem-ev* event-max))
+               (event-new-handle *nifm-telem-ev*)
+               0)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::nifm::detail::IGeneralService" 32 "GetTelemetryInfo"
   :buffers ((buf0 #x16))
@@ -525,20 +702,51 @@
 (defipc-command "nn::nifm::detail::INetworkProfile" 0 "Update"
   :buffers ((buf0 #x19 u8 #x301))
   :outs ((out-raw (bytes #x10 8)))
-  (sysh-zero-out out-raw 16) rc-ok)
+  (let ((p (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) p))
+    (sysh-zero-out out-raw 16)
+    (when (and (< p nifm-prof-max) (= (aref *nifm-prof-used* p) 1))
+      (let ((lo (aref *nifm-prof-id-lo* p))
+            (hi (aref *nifm-prof-id-hi* p)))
+        (declare (type (unsigned-byte 64) lo hi))
+        (nifm-prof-store p buf0 buf0-size lo hi (= (aref *nifm-prof-temp* p) 1))
+        (nifm-prof-write-uuid out-raw lo hi))))
+  rc-ok)
 
 (defipc-command "nn::nifm::detail::INetworkProfile" 1 "PersistOld"
   :args ((in-raw (bytes #x10 8)))
   :outs ((out-raw (bytes #x10 8)))
-  (sysh-zero-out out-raw 16) rc-ok)
+  (let ((p (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) p))
+    (sysh-zero-out out-raw 16)
+    (when (and (< p nifm-prof-max) (= (aref *nifm-prof-used* p) 1))
+      (let ((in-lo (wr64 in-raw))
+            (in-hi (wr64 (+ in-raw 8))))
+        (declare (type (unsigned-byte 64) in-lo in-hi))
+        (when (or (/= in-lo 0) (/= in-hi 0))
+          (setf (aref *nifm-prof-id-lo* p) in-lo (aref *nifm-prof-id-hi* p) in-hi))
+        (setf (aref *nifm-prof-temp* p) 0)
+        (nifm-prof-write-uuid out-raw (aref *nifm-prof-id-lo* p) (aref *nifm-prof-id-hi* p)))))
+  rc-ok)
 
 (defipc-command "nn::nifm::detail::INetworkProfile" 2 "Persist"
   :outs ((out-raw (bytes #x10 8)))
-  (sysh-zero-out out-raw 16) rc-ok)
+  (let ((p (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) p))
+    (sysh-zero-out out-raw 16)
+    (when (and (< p nifm-prof-max) (= (aref *nifm-prof-used* p) 1))
+      (setf (aref *nifm-prof-temp* p) 0)
+      (nifm-prof-write-uuid out-raw (aref *nifm-prof-id-lo* p) (aref *nifm-prof-id-hi* p))))
+  rc-ok)
 
 (defipc-command "nn::nifm::detail::IRequest" 8 "SetPriority"
   :args ((in-raw (bytes #x1 1)))
-  (setq *sh-nifm-req-prio* (wr8 in-raw)) rc-ok)
+  (let ((s (aref *obj-data* self))
+        (v (wr8 in-raw)))
+    (declare (type (unsigned-byte 32) s v))
+    (setq *sh-nifm-req-prio* v)
+    (when (< s nifm-max) (setf (aref *nifm-req-prio* s) v)))
+  rc-ok)
 
 (defipc-command "nn::nifm::detail::IRequest" 9 "SetNetworkProfileId"
   :args ((in-raw (bytes #x10 8)))
@@ -546,43 +754,66 @@
 
 (defipc-command "nn::nifm::detail::IRequest" 10 "SetRejectable"
   :args ((in-raw (bytes #x1 1)))
-  rc-ok)
+  (nifm-req-flag-set self 0 (wr8 in-raw)))
 
 (defipc-command "nn::nifm::detail::IRequest" 12 "SetPersistent"
   :args ((in-raw (bytes #x1 1)))
-  rc-ok)
+  (nifm-req-flag-set self 1 (wr8 in-raw)))
 
 (defipc-command "nn::nifm::detail::IRequest" 13 "SetInstant"
   :args ((in-raw (bytes #x1 1)))
-  rc-ok)
+  (nifm-req-flag-set self 2 (wr8 in-raw)))
 
 (defipc-command "nn::nifm::detail::IRequest" 14 "SetSustainable"
   :args ((in-raw (bytes #x2 2)))
+  (let ((s (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) s))
+    (when (< s nifm-max)
+      (setf (aref *nifm-req-sustain* s) (logior (wr8 in-raw) (ash (wr8 (+ in-raw 1)) 8)))))
   rc-ok)
 
 (defipc-command "nn::nifm::detail::IRequest" 15 "SetRawPriority"
   :args ((in-raw (bytes #x1 1)))
-  (setq *sh-nifm-req-prio* (wr8 in-raw)) rc-ok)
+  (let ((s (aref *obj-data* self))
+        (v (wr8 in-raw)))
+    (declare (type (unsigned-byte 32) s v))
+    (setq *sh-nifm-req-prio* v)
+    (when (< s nifm-max) (setf (aref *nifm-req-prio* s) v)))
+  rc-ok)
 
 (defipc-command "nn::nifm::detail::IRequest" 16 "SetGreedy"
   :args ((in-raw (bytes #x1 1)))
-  rc-ok)
+  (nifm-req-flag-set self 3 (wr8 in-raw)))
 
 (defipc-command "nn::nifm::detail::IRequest" 17 "SetSharable"
   :args ((in-raw (bytes #x1 1)))
-  rc-ok)
+  (nifm-req-flag-set self 4 (wr8 in-raw)))
 
 (defipc-command "nn::nifm::detail::IRequest" 18 "SetRequirementByRevision"
   :args ((in-raw (bytes #x4 4)))
+  (let ((s (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) s))
+    (when (< s nifm-max) (setf (aref *nifm-req-rev* s) (wr32 in-raw))))
   rc-ok)
 
 (defipc-command "nn::nifm::detail::IRequest" 19 "GetRequirement"
   :outs ((out-raw (bytes #x24 4)))
-  (sysh-zero-out out-raw 36) rc-ok)
+  (sysh-zero-out out-raw 36)
+  (let ((s (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) s))
+    (when (< s nifm-max)
+      (out-put out-raw 4 (aref *nifm-req-rev* s))
+      (out-put (+ out-raw 4) 1 (aref *nifm-req-prio* s))
+      (out-put (+ out-raw 5) 1 (aref *nifm-req-flags* s))
+      (out-put (+ out-raw 8) 4 (wrap 32 (aref *nifm-req-preset* s)))))
+  rc-ok)
 
 (defipc-command "nn::nifm::detail::IRequest" 20 "GetRevision"
   :outs ((out-raw (bytes #x4 4)))
-  (sysh-zero-out out-raw 4) rc-ok)
+  (let ((s (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) s))
+    (out-put out-raw 4 (if (< s nifm-max) (aref *nifm-req-rev* s) 0)))
+  rc-ok)
 
 (defipc-command "nn::nifm::detail::IRequest" 22 "GetAdditionalInfo"
   :buffers ((buf0 #x16))
@@ -591,19 +822,30 @@
 
 (defipc-command "nn::nifm::detail::IRequest" 23 "SetKeptInSleep"
   :args ((in-raw (bytes #x1 1)))
-  rc-ok)
+  (nifm-req-flag-set self 5 (wr8 in-raw)))
 
 (defipc-command "nn::nifm::detail::IRequest" 24 "RegisterSocketDescriptor"
   :args ((in-raw (bytes #x4 4)))
+  (let ((s (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) s))
+    (when (< s nifm-max)
+      (setf (aref *nifm-req-socks* s) (+ (aref *nifm-req-socks* s) 1))))
   rc-ok)
 
 (defipc-command "nn::nifm::detail::IRequest" 25 "UnregisterSocketDescriptor"
   :args ((in-raw (bytes #x4 4)))
+  (let ((s (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) s))
+    (when (and (< s nifm-max) (> (aref *nifm-req-socks* s) 0))
+      (setf (aref *nifm-req-socks* s) (- (aref *nifm-req-socks* s) 1))))
   rc-ok)
 
 (defipc-command "nn::nifm::detail::IRequest" 26 "GetNetworkAccessStatus"
-  :buffers ((buf0 #x1A))
-  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+  :buffers ((buf0 #x1A (bytes #x10)))
+  (sysmisc-zero-buf buf0 buf0-size)
+  (when (>= buf0-size 4)
+    (ww32 buf0 (if (nifm-online-p) 1 0)))
+  rc-ok)
 
 (defipc-command "nn::nifm::detail::IScanRequest" 4 "SetChannels"
   :buffers ((buf0 #x9))

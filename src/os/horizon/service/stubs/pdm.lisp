@@ -27,11 +27,5 @@
 (defipc-command "nn::pdm::detail::IQueryService" 13 "QueryApplicationPlayStatisticsForSystemV0"
   :unserved t :nosig t :firmware "QueryApplicationPlayStatisticsForSystem 5.0.0-9.2.0; QueryApplicationPlayStatisticsForSystemV0 10.0.0-14.1.2")
 
-(defipc-command "nn::pdm::detail::IQueryService" 14 "QueryRecentlyPlayedApplication"
-  :unserved t :nosig t :firmware "6.0.0-14.1.2")
-
-(defipc-command "nn::pdm::detail::IQueryService" 15 "GetRecentlyPlayedApplicationUpdateEvent"
-  :unserved t :nosig t :firmware "6.0.0-14.1.2")
-
 (defipc-command "nn::pdm::detail::IQueryService" 16 "QueryApplicationPlayStatisticsByUserAccountIdForSystemV0"
   :unserved t :nosig t :firmware "QueryApplicationPlayStatisticsByUserAccountIdForSystem 6.0.0-9.2.0; QueryApplicationPlayStatisticsByUserAccountIdForSystemV0 10.0.0-14.1.2")

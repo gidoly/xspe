@@ -187,7 +187,7 @@ ok: pctl IsPlayTimerEnabled
 pctl StopPlayTimer: 0
 sm GetServiceHandle prepo:a: 0
 prepo SaveReport: 0
-prepo StorageUsage: 0 00000000 00000000 00000100 00000000
+prepo StorageUsage: 0 00000000 00000000 00000200 00000000
 ok: prepo GetStorageUsage
 prepo ClearStorage: 0
 prepo StorageUsage0: 0 00000000 00000000 00000000 00000000
@@ -261,4 +261,113 @@ ok: ns HasDownloaded -> 1
 ns ApplyDownloadedUpdate: 0
 ns HasDownloaded0: 0 00000000
 ok: ns HasDownloaded after Apply -> 0
+sm GetServiceHandle psm: 0
+psm GetBatteryChargeInfoEvent: 0 handles 1B8022
+psm OpenSession: 0 handles 1C0023
+psm BindStateChangeEvent: 0 handles 1C8024
+psm SetChargerTypeChangeEventEnabled: 0
+psm DisableBatteryCharging: 0
+psm IsBatteryChargingEnabled 0: 0 00000000
+ok: psm DisableBatteryCharging -> IsBatteryChargingEnabled=0
+psm InfoFields: 0 000186A0 00000000 00000000 00000000 00000000 00000000 000061A8 00001068 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+ok: psm GetBatteryChargeInfoFields reflects disabled charger=0
+psm EnableBatteryCharging: 0
+psm IsBatteryChargingEnabled 1: 0 00000001
+ok: psm EnableBatteryCharging -> IsBatteryChargingEnabled=1
+psm AcquireCtrl: 0
+ok: psm AcquireControllerPowerSupply
+psm ReleaseCtrl: 0
+ok: psm ReleaseControllerPowerSupply
+psm Unbind: 0
+ok: psm UnbindStateChangeEvent
+sm GetServiceHandle pctl:a: 0
+pctl CreateService: 0 handles 1D8022
+pctl SetPinCode 1234: 0
+pctl Unlock wrong: CA8E
+ok: pctl wrong PIN refused (#xCA8E)
+pctl Unlock ok: 0
+ok: pctl right PIN unlocks temporarily
+pctl SetPostEventInterval 42: 0
+pctl GetPostInterval: 0 0000002A
+ok: pctl GetPostEventInterval -> 42
+pctl AddExempt: 0
+pctl ExemptCount: 0 00000001
+ok: pctl Exempt count -> 1
+pctl ClearExempt: 0
+pctl SetPlayTimerSettingsForDebugOld: 0
+pctl GetPlayTimerSettingsOld: 0 789A0001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+ok: pctl GetPlayTimerSettingsOld round-trip
+pctl DeleteSettings cleanup: 0
+sm GetServiceHandle lbl: 0
+lbl SetBrightness 0.25: 0
+lbl SaveCurrentSetting: 0
+lbl SetBrightness 0.75: 0
+lbl GetApplied0: 0 3F000000
+ok: lbl backlight stays 0.5 before Apply
+lbl ApplyCurrentBrightness: 0
+lbl GetApplied1: 0 3F400000
+ok: lbl backlight updates to 0.75 after Apply
+lbl LoadCurrentSetting: 0
+lbl GetCurrent: 0 3E800000
+ok: lbl GetCurrentBrightness restored to 0.25
+lbl SetDelayLevel: 0
+lbl GetDelay1: 0 000000DE
+ok: lbl GetBrightnessReflectionDelayLevel idx=1 -> 222
+sm GetServiceHandle prepo:u: 0
+prepo SaveReport 320B: 0
+prepo RequestImmediateTransmission: 0
+prepo GetStatistics: 0
+ok: prepo GetStatistics reflects count>=1 & bytes>=320
+prepo GetThroughput: 0 00000001
+ok: prepo GetThroughputHistory -> 1 entry
+prepo ClearStatistics: 0
+prepo ClearStorage: 0
+sm GetServiceHandle pdm:ntfy: 0
+sm GetServiceHandle pdm:qry: 0
+pdm SuspendUserAccountEventService: 0
+pdm QueryAccountEvent: 0 00000001
+ok: pdm QueryAccountEvent -> 1
+pdm QueryRecentApps: 0 00000001
+ok: pdm QueryRecentlyPlayedApplication -> #x0200BBBB00001000
+pdm SysStats: 0 00000001
+ok: pdm QueryApplicationPlayStatisticsForSystem launches=1
+pdm GetRecentlyPlayedApplicationUpdateEvent: 0 handles 200023
+ok: pdm GetRecentlyPlayedApplicationUpdateEvent non-zero
+sm GetServiceHandle friend:u: 0
+friend CreateFriendService: 0 handles 210022
+friend CreateNotificationService: 0 handles 218023
+friend ChangePresencePermission=3: 0
+friend LoadUserSettingV2: 0
+ok: friend LoadUserSettingV2 presence=3
+friend BlockUser: 0
+friend GetRelationship 2: 0 00000002 00000000
+ok: friend GetRelationship blocked -> 2
+friend UnblockUser: 0
+friend GetRelationship 0: 0 00000000 00000000
+ok: friend GetRelationship unblocked -> 0
+friend AddPlayHistoryWithApplication: 0
+friend PHStats: 0 00000001 00000000 00000000 00000000
+ok: friend GetPlayHistoryStatistics -> 1
+friend Notif Pop: 1E7C
+ok: friend INotificationService Pop -> #x1E7C
+sm GetServiceHandle wlan:p: 0
+wlan CreateWirelessCommunicationService: 0 handles 228022
+wlan CreatePrivateWirelessCommunicationService: 0 handles 230023
+wlan OpenCommunication: 0
+wlan GetState 1: 0 00000001
+ok: wlan GetState open -> 1
+wlan GetCommSetting: 0 00030201
+ok: wlan GetCommunicationSetting round-trip
+wlan SetMacAddress: 0
+wlan GetMacAddress: 0 33221100 00005544
+ok: wlan GetMacAddress round-trip
+wlan Connect: 0
+wlan GetConnStatus 1: 0 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+ok: wlan GetConnectionStatus -> 1
+wlan Disconnect: 0
+wlan SetTxPower 99: 0
+wlan ResetTxPower: 0
+wlan GetTxPower 0: 0 00000000
+ok: wlan GetTxPower after Reset -> 0
+wlan CloseCommunication: 0
 [exit 0]

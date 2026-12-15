@@ -472,3 +472,18 @@
         (tipc *gsv* 912 (list img0) "DestroyVideoImagePool codec" 0))
       (tipc *gsv* 112 (list vmem) "DestroyNativeMemory video" 0))
     (os.horizon.kernel::handle-close codec-tm)))
+
+(format t "~%---- UserSession frame & inter-module contexts (UNVERIFIED)~%")
+(check "CreateGraphicsFrameContext" (tipc *gsv* 1101 '() "CreateGraphicsFrameContext" 0) 0)
+(check "InitializeGraphicsFrameContext" (tipc *gsv* 1102 '() "InitializeGraphicsFrameContext" 0) 0)
+(check "SetGraphicsFrameLengthMode" (tipc *gsv* 1111 '(2) "SetGraphicsFrameLengthMode" 0) 0)
+(check "SetGraphicsFrameRestartMode" (tipc *gsv* 1112 '(1) "SetGraphicsFrameRestartMode" 0) 0)
+(check "SetGraphicsFrameGpuTimesliceMode" (tipc *gsv* 1113 '(3) "SetGraphicsFrameGpuTimesliceMode" 0) 0)
+(check "CreateInterModuleImageContext" (tipc *gsv* 1501 '() "CreateInterModuleImageContext" 0) 0)
+(check "InitializeInterModuleImageContext" (tipc *gsv* 1502 '() "InitializeInterModuleImageContext" 0) 0)
+(check "frame & inter-module state recorded"
+       (list os.horizon.service::*gsv-frame-ctx-created* os.horizon.service::*gsv-frame-ctx-init*
+             os.horizon.service::*gsv-frame-length-mode* os.horizon.service::*gsv-frame-restart-mode*
+             os.horizon.service::*gsv-frame-timeslice-mode* os.horizon.service::*gsv-im-ctx-created*
+             os.horizon.service::*gsv-im-ctx-init*)
+       '(1 1 2 1 3 1 1))

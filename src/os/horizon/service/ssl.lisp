@@ -77,7 +77,8 @@
          (type (simple-array (unsigned-byte 64) (32)) *ssl-ctx-client-id* *ssl-ctx-last-id*)
          (type (simple-array (unsigned-byte 8) (64)) *ssl-conn-used* *ssl-conn-opts*)
          (type (simple-array (unsigned-byte 32) (64)) *ssl-conn-ctx* *ssl-conn-verify* *ssl-conn-io-mode*
-               *ssl-conn-cache-mode* *ssl-conn-reneg* *ssl-conn-verify-err* *ssl-conn-host-len*)
+               *ssl-conn-cache-mode* *ssl-conn-reneg* *ssl-conn-verify-err* *ssl-conn-host-len*
+               *ssl-conn-io-timeout* *ssl-conn-priv-opt*)
          (type (simple-array (signed-byte 32) (64)) *ssl-conn-fd*)
          (type (simple-array (unsigned-byte 8) (16384)) *ssl-conn-host*)
          (type (unsigned-byte 32) *ssl-contexts* *ssl-said* *ssl-iface-version*))
@@ -96,6 +97,8 @@
 (defparameter *ssl-conn-reneg* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 1))
 (defparameter *ssl-conn-verify-err* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ssl-conn-host-len* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ssl-conn-io-timeout* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ssl-conn-priv-opt* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ssl-conn-host* (make-array 16384 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ssl-contexts* 0)
 (defparameter *ssl-said* 0)
@@ -109,7 +112,8 @@
           (aref *ssl-ctx-last-id* i) 0))
   (dotimes (i ssl-conn-max)
     (setf (aref *ssl-conn-used* i) 0 (aref *ssl-conn-fd* i) -1
-          (aref *ssl-conn-opts* i) 0 (aref *ssl-conn-host-len* i) 0))
+          (aref *ssl-conn-opts* i) 0 (aref *ssl-conn-host-len* i) 0
+          (aref *ssl-conn-io-timeout* i) 0 (aref *ssl-conn-priv-opt* i) 0))
   (setq *ssl-contexts* 0 *ssl-said* 0 *ssl-iface-version* 0)
   nil)
 
@@ -118,7 +122,8 @@
   (declare (type (unsigned-byte 32) o))
   (let ((iface (aref *obj-iface* o)) (slot (aref *obj-data* o)))
     (declare (type (unsigned-byte 32) iface slot))
-    (cond ((= iface (iface-of "nn::ssl::sf::ISslContext"))
+    (cond ((or (= iface (iface-of "nn::ssl::sf::ISslContext"))
+               (= iface (iface-of "nn::ssl::sf::ISslContextForSystem")))
            (when (and (< slot ssl-ctx-max) (/= (aref *ssl-ctx-used* slot) 0))
              (setf (aref *ssl-ctx-used* slot) 0)
              (when (> *ssl-contexts* 0) (setq *ssl-contexts* (- *ssl-contexts* 1)))))
@@ -136,14 +141,17 @@
   (declare (type (unsigned-byte 32) bit))
   (if (logbitp bit *ssl-said*) nil (progn (setq *ssl-said* (logior *ssl-said* (ash 1 bit))) t)))
 
-(defun ssl-new-context (self)
-  "allocate an ISslContext owned by session SELF -> (obj + 1), or 0"
+(defun ssl-new-context (self &optional sys-p)
+  "allocate an ISslContext/ISslContextForSystem owned by session SELF -> (obj + 1), or 0"
   (declare (type (unsigned-byte 32) self))
-  (let ((s (dotimes (i ssl-ctx-max ssl-ctx-max) (when (= (aref *ssl-ctx-used* i) 0) (return i)))))
-    (declare (type (unsigned-byte 32) s))
+  (let ((s (dotimes (i ssl-ctx-max ssl-ctx-max) (when (= (aref *ssl-ctx-used* i) 0) (return i))))
+        (iface (if sys-p
+                   (iface-of "nn::ssl::sf::ISslContextForSystem")
+                   (iface-of "nn::ssl::sf::ISslContext"))))
+    (declare (type (unsigned-byte 32) s iface))
     (if (= s ssl-ctx-max)
         0
-        (let ((o (obj-new (iface-of "nn::ssl::sf::ISslContext") (aref *obj-name* self))))
+        (let ((o (obj-new iface (aref *obj-name* self))))
           (declare (type (unsigned-byte 32) o))
           (if (= o obj-max)
               0
@@ -180,17 +188,19 @@
               (if (= o obj-max)
                   0
                   (progn
-                    (setf (aref *ssl-conn-used* s) 1
-                          (aref *ssl-conn-ctx* s) ctx
-                          (aref *ssl-conn-fd* s) -1
-                          (aref *ssl-conn-verify* s) ssl-verify-default
-                          (aref *ssl-conn-io-mode* s) ssl-io-blocking
-                          (aref *ssl-conn-cache-mode* s) 0
-                          (aref *ssl-conn-reneg* s) ssl-reneg-secure
-                          (aref *ssl-conn-opts* s) 0
-                          (aref *ssl-conn-verify-err* s) 0
-                          (aref *ssl-conn-host-len* s) 0
-                          (aref *obj-data* o) s)
+                          (setf (aref *ssl-conn-used* s) 1
+                                (aref *ssl-conn-ctx* s) ctx
+                                (aref *ssl-conn-fd* s) -1
+                                (aref *ssl-conn-verify* s) ssl-verify-default
+                                (aref *ssl-conn-io-mode* s) ssl-io-blocking
+                                (aref *ssl-conn-cache-mode* s) 0
+                                (aref *ssl-conn-reneg* s) ssl-reneg-secure
+                                (aref *ssl-conn-opts* s) 0
+                                (aref *ssl-conn-verify-err* s) 0
+                                (aref *ssl-conn-host-len* s) 0
+                                (aref *ssl-conn-io-timeout* s) 0
+                                (aref *ssl-conn-priv-opt* s) 0
+                                (aref *obj-data* o) s)
                     (setf (aref *ssl-ctx-conns* ctx) (+ (aref *ssl-ctx-conns* ctx) 1))
                     (+ o 1))))))))
 
@@ -587,6 +597,9 @@
 
 (defipc-command "nn::ssl::sf::ISslConnection" 30 "SetPrivateOption"
   :args ((in-raw (bytes #x8 8)))
+  (let ((s (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) s))
+    (when (< s ssl-conn-max) (setf (aref *ssl-conn-priv-opt* s) (wr32 (+ in-raw 4)))))
   rc-ok)
 
 (defipc-command "nn::ssl::sf::ISslConnection" 31 "SetSrtpCiphers"
@@ -603,11 +616,19 @@
 
 (defipc-command "nn::ssl::sf::ISslConnection" 34 "SetIoTimeout"
   :args ((in-raw (bytes #x4 4)))
-  (setq *sh-ssl-timeout* (wr32 in-raw)) rc-ok)
+  (let ((s (aref *obj-data* self))
+        (tmo (wr32 in-raw)))
+    (declare (type (unsigned-byte 32) s tmo))
+    (setq *sh-ssl-timeout* tmo)
+    (when (< s ssl-conn-max) (setf (aref *ssl-conn-io-timeout* s) tmo)))
+  rc-ok)
 
 (defipc-command "nn::ssl::sf::ISslConnection" 35 "GetIoTimeout"
   :outs ((out-raw (bytes #x4 4)))
-  (out-put out-raw 4 *sh-ssl-timeout*) rc-ok)
+  (let ((s (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) s))
+    (out-put out-raw 4 (if (< s ssl-conn-max) (aref *ssl-conn-io-timeout* s) *sh-ssl-timeout*)))
+  rc-ok)
 
 (defipc-command "nn::ssl::sf::ISslConnection" 36 "GetSessionTicket"
   :buffers ((buf0 #x6))
@@ -618,12 +639,25 @@
   :buffers ((buf0 #x5))
   rc-ok)
 
+(defun ssl-ctx-next-id (ctx)
+  "allocate next non-zero PKI/CRL certificate ID on context slot CTX"
+  (declare (type (unsigned-byte 32) ctx))
+  (let ((next (+ (aref *ssl-ctx-last-id* ctx) 1)))
+    (declare (type (unsigned-byte 64) next))
+    (setf (aref *ssl-ctx-last-id* ctx) next)
+    next))
+
 (defipc-command "nn::ssl::sf::ISslContext" 6 "RemoveServerPki"
   :args ((in-raw (bytes #x8 8)))
   rc-ok)
 
 (defipc-command "nn::ssl::sf::ISslContext" 7 "RemoveClientPki"
   :args ((in-raw (bytes #x8 8)))
+  (let ((ctx (aref *obj-data* self))
+        (id (wr64 in-raw)))
+    (declare (type (unsigned-byte 32) ctx) (type (unsigned-byte 64) id))
+    (when (and (< ctx ssl-ctx-max) (/= id 0) (= (aref *ssl-ctx-client-id* ctx) id))
+      (setf (aref *ssl-ctx-client-id* ctx) 0)))
   rc-ok)
 
 (defipc-command "nn::ssl::sf::ISslContext" 9 "AddPolicyOid"
@@ -633,7 +667,11 @@
 (defipc-command "nn::ssl::sf::ISslContext" 10 "ImportCrl"
   :buffers ((buf0 #x5))
   :outs ((out-raw (bytes #x8 8)))
-  (sysh-zero-out out-raw 8) rc-ok)
+  (let ((ctx (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) ctx))
+    (if (or (= buf0 0) (= buf0-size 0))
+        rc-ssl-bad-certificate
+        (progn (out-put out-raw 8 (ssl-ctx-next-id ctx)) rc-ok))))
 
 (defipc-command "nn::ssl::sf::ISslContext" 11 "RemoveCrl"
   :args ((in-raw (bytes #x8 8)))
@@ -643,7 +681,17 @@
   :args ((in-raw (bytes #x4 4)))
   :buffers ((buf0 #x5) (buf1 #x5))
   :outs ((out-raw (bytes #x8 8)))
-  (sysh-zero-out out-raw 8) rc-ok)
+  (let ((ctx (aref *obj-data* self))
+        (fmt (wr32 in-raw)))
+    (declare (type (unsigned-byte 32) ctx fmt))
+    (cond ((and (/= fmt ssl-cert-pem) (/= fmt ssl-cert-der)) rc-ssl-invalid-option)
+          ((/= (aref *ssl-ctx-client-id* ctx) 0) rc-ssl-client-pki-already-registered)
+          ((or (= buf0 0) (= buf0-size 0) (= buf1 0) (= buf1-size 0)) rc-ssl-bad-certificate)
+          (t (let ((next (ssl-ctx-next-id ctx)))
+               (declare (type (unsigned-byte 64) next))
+               (setf (aref *ssl-ctx-client-id* ctx) next)
+               (out-put out-raw 8 next)
+               rc-ok)))))
 
 (defipc-command "nn::ssl::sf::ISslContext" 13 "GeneratePrivateKeyAndCert"
   :args ((in-raw (bytes #x4 4)))
@@ -653,31 +701,57 @@
 
 (defipc-command "nn::ssl::sf::ISslContextForSystem" 0 "SetOption"
   :args ((in-raw (bytes #x8 8)))
-  (when (= (wr32 in-raw) 1) (setq *sh-ssl-sysobj-opt* (wr32 (+ in-raw 4)))) rc-ok)
+  (let ((ctx (aref *obj-data* self))
+        (opt (wr32 in-raw))
+        (val (wr32 (+ in-raw 4))))
+    (declare (type (unsigned-byte 32) ctx opt val))
+    (if (/= opt ssl-ctx-crl-date-check)
+        rc-ssl-invalid-option
+        (progn (setf (aref *ssl-ctx-crl-date* ctx) val) rc-ok))))
 
 (defipc-command "nn::ssl::sf::ISslContextForSystem" 1 "GetOption"
   :args ((in-raw (bytes #x4 4)))
   :outs ((out-raw (bytes #x4 4)))
-  (out-put out-raw 4 (if (= (wr32 in-raw) 1) *sh-ssl-sysobj-opt* 0)) rc-ok)
+  (let ((ctx (aref *obj-data* self))
+        (opt (wr32 in-raw)))
+    (declare (type (unsigned-byte 32) ctx opt))
+    (if (/= opt ssl-ctx-crl-date-check)
+        rc-ssl-invalid-option
+        (progn (out-put out-raw 4 (aref *ssl-ctx-crl-date* ctx)) rc-ok))))
 
 (defipc-command "nn::ssl::sf::ISslContextForSystem" 2 "CreateConnection"
   :out-objects ((out-obj0 "nn::ssl::sf::ISslConnection"))
-  (sysmisc-give out-obj0 "nn::ssl::sf::ISslConnection"))
+  (let ((c (ssl-new-connection self (aref *obj-data* self))))
+    (declare (type (unsigned-byte 32) c))
+    (if (= c 0) rc-ssl-insufficient-memory (progn (setq out-obj0 c) rc-ok))))
 
 (defipc-command "nn::ssl::sf::ISslContextForSystem" 3 "GetConnectionCount"
   :outs ((out-raw (bytes #x4 4)))
-  (sysh-zero-out out-raw 4) rc-ok)
+  (out-put out-raw 4 (aref *ssl-ctx-conns* (aref *obj-data* self))) rc-ok)
 
 (defipc-command "nn::ssl::sf::ISslContextForSystem" 4 "ImportServerPki"
   :args ((in-raw (bytes #x4 4)))
   :buffers ((buf0 #x5))
   :outs ((out-raw (bytes #x8 8)))
-  (sysh-zero-out out-raw 8) rc-ok)
+  (let ((ctx (aref *obj-data* self))
+        (fmt (wr32 in-raw)))
+    (declare (type (unsigned-byte 32) ctx fmt))
+    (cond ((and (/= fmt ssl-cert-pem) (/= fmt ssl-cert-der)) rc-ssl-invalid-option)
+          ((or (= buf0 0) (= buf0-size 0)) rc-ssl-bad-certificate)
+          (t (out-put out-raw 8 (ssl-ctx-next-id ctx)) rc-ok))))
 
 (defipc-command "nn::ssl::sf::ISslContextForSystem" 5 "ImportClientPki"
   :buffers ((buf0 #x5) (buf1 #x5))
   :outs ((out-raw (bytes #x8 8)))
-  (sysh-zero-out out-raw 8) rc-ok)
+  (let ((ctx (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) ctx))
+    (cond ((/= (aref *ssl-ctx-client-id* ctx) 0) rc-ssl-client-pki-already-registered)
+          ((or (= buf0 0) (= buf0-size 0)) rc-ssl-bad-certificate)
+          (t (let ((next (ssl-ctx-next-id ctx)))
+               (declare (type (unsigned-byte 64) next))
+               (setf (aref *ssl-ctx-client-id* ctx) next)
+               (out-put out-raw 8 next)
+               rc-ok)))))
 
 (defipc-command "nn::ssl::sf::ISslContextForSystem" 6 "RemoveServerPki"
   :args ((in-raw (bytes #x8 8)))
@@ -685,12 +759,26 @@
 
 (defipc-command "nn::ssl::sf::ISslContextForSystem" 7 "RemoveClientPki"
   :args ((in-raw (bytes #x8 8)))
+  (let ((ctx (aref *obj-data* self))
+        (id (wr64 in-raw)))
+    (declare (type (unsigned-byte 32) ctx) (type (unsigned-byte 64) id))
+    (when (and (< ctx ssl-ctx-max) (/= id 0) (= (aref *ssl-ctx-client-id* ctx) id))
+      (setf (aref *ssl-ctx-client-id* ctx) 0)))
   rc-ok)
 
 (defipc-command "nn::ssl::sf::ISslContextForSystem" 8 "RegisterInternalPki"
   :args ((in-raw (bytes #x4 4)))
   :outs ((out-raw (bytes #x8 8)))
-  (sysh-zero-out out-raw 8) rc-ok)
+  (let ((ctx (aref *obj-data* self))
+        (pki (wr32 in-raw)))
+    (declare (type (unsigned-byte 32) ctx pki))
+    (cond ((/= pki ssl-internal-pki-device-cert) rc-ssl-invalid-option)
+          ((/= (aref *ssl-ctx-client-id* ctx) 0) rc-ssl-client-pki-already-registered)
+          (t (let ((next (ssl-ctx-next-id ctx)))
+               (declare (type (unsigned-byte 64) next))
+               (setf (aref *ssl-ctx-client-id* ctx) next)
+               (out-put out-raw 8 next)
+               rc-ok)))))
 
 (defipc-command "nn::ssl::sf::ISslContextForSystem" 9 "AddPolicyOid"
   :buffers ((buf0 #x5))
@@ -699,7 +787,11 @@
 (defipc-command "nn::ssl::sf::ISslContextForSystem" 10 "ImportCrl"
   :buffers ((buf0 #x5))
   :outs ((out-raw (bytes #x8 8)))
-  (sysh-zero-out out-raw 8) rc-ok)
+  (let ((ctx (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) ctx))
+    (if (or (= buf0 0) (= buf0-size 0))
+        rc-ssl-bad-certificate
+        (progn (out-put out-raw 8 (ssl-ctx-next-id ctx)) rc-ok))))
 
 (defipc-command "nn::ssl::sf::ISslContextForSystem" 11 "RemoveCrl"
   :args ((in-raw (bytes #x8 8)))
@@ -709,7 +801,17 @@
   :args ((in-raw (bytes #x4 4)))
   :buffers ((buf0 #x5) (buf1 #x5))
   :outs ((out-raw (bytes #x8 8)))
-  (sysh-zero-out out-raw 8) rc-ok)
+  (let ((ctx (aref *obj-data* self))
+        (fmt (wr32 in-raw)))
+    (declare (type (unsigned-byte 32) ctx fmt))
+    (cond ((and (/= fmt ssl-cert-pem) (/= fmt ssl-cert-der)) rc-ssl-invalid-option)
+          ((/= (aref *ssl-ctx-client-id* ctx) 0) rc-ssl-client-pki-already-registered)
+          ((or (= buf0 0) (= buf0-size 0) (= buf1 0) (= buf1-size 0)) rc-ssl-bad-certificate)
+          (t (let ((next (ssl-ctx-next-id ctx)))
+               (declare (type (unsigned-byte 64) next))
+               (setf (aref *ssl-ctx-client-id* ctx) next)
+               (out-put out-raw 8 next)
+               rc-ok)))))
 
 (defipc-command "nn::ssl::sf::ISslContextForSystem" 13 "GeneratePrivateKeyAndCert"
   :args ((in-raw (bytes #x4 4)))
@@ -719,7 +821,9 @@
 
 (defipc-command "nn::ssl::sf::ISslContextForSystem" 100 "CreateConnectionEx"
   :out-objects ((out-obj0 "nn::ssl::sf::ISslConnection"))
-  (sysmisc-give out-obj0 "nn::ssl::sf::ISslConnection"))
+  (let ((c (ssl-new-connection self (aref *obj-data* self))))
+    (declare (type (unsigned-byte 32) c))
+    (if (= c 0) rc-ssl-insufficient-memory (progn (setq out-obj0 c) rc-ok))))
 
 (defipc-command "nn::ssl::sf::ISslService" 4 "DebugIoctl"
   :args ((in-raw (bytes #x8 8)))
@@ -778,7 +882,9 @@
 (defipc-command "nn::ssl::sf::ISslServiceForSystem" 100 "CreateContextForSystem"
   :args ((pid pid) (in-raw (bytes #x8 8)))
   :out-objects ((out-obj0 "nn::ssl::sf::ISslContextForSystem"))
-  (sysmisc-give out-obj0 "nn::ssl::sf::ISslContextForSystem"))
+  (let ((c (ssl-new-context self t)))
+    (declare (type (unsigned-byte 32) c))
+    (if (= c 0) rc-ssl-insufficient-memory (progn (setq out-obj0 c) rc-ok))))
 
 (defipc-command "nn::ssl::sf::ISslServiceForSystem" 101 "SetThreadCoreMask"
   :args ((in-raw (bytes #x8 8)))

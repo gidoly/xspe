@@ -15,20 +15,44 @@
 (defconstant bcat-tasks-max 16)
 
 (declaim (type (simple-array (unsigned-byte 8) (16)) *bcat-task-used* *bcat-task-sys* *bcat-task-blocked* *bcat-task-pass*)
-         (type (simple-array (unsigned-byte 64) (16)) *bcat-task-tid* *bcat-task-timer*))
+         (type (simple-array (unsigned-byte 64) (16)) *bcat-task-tid* *bcat-task-timer* *bcat-pass-tid*)
+         (type (unsigned-byte 32) *bcat-pass-count*)
+         (type (unsigned-byte 8) *bcat-sync-cancelled*))
 (defparameter *bcat-task-used* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *bcat-task-sys* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *bcat-task-blocked* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *bcat-task-pass* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *bcat-task-tid* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *bcat-task-timer* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *bcat-pass-tid* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *bcat-pass-count* 0)
+(defparameter *bcat-sync-cancelled* 0)
 
 (defun bcat-reset ()
   "reset bcat delivery task and passphrase state at boot (services-reset, hooks.lisp)"
+  (setq *bcat-pass-count* 0 *bcat-sync-cancelled* 0)
   (dotimes (i bcat-tasks-max)
     (setf (aref *bcat-task-used* i) 0 (aref *bcat-task-sys* i) 0
           (aref *bcat-task-blocked* i) 0 (aref *bcat-task-pass* i) 0
-          (aref *bcat-task-tid* i) 0 (aref *bcat-task-timer* i) 0))
+          (aref *bcat-task-tid* i) 0 (aref *bcat-task-timer* i) 0
+          (aref *bcat-pass-tid* i) 0))
+  nil)
+
+(defun bcat-pass-has-p (tid)
+  "return 1 if a passphrase was registered for TID, else 0"
+  (declare (type (unsigned-byte 64) tid))
+  (dotimes (i *bcat-pass-count* 0)
+    (when (= (aref *bcat-pass-tid* i) tid) (return 1))))
+
+(defun bcat-pass-record (tid)
+  "record a passphrase entry for TID even before its delivery task is registered"
+  (declare (type (unsigned-byte 64) tid))
+  (when (and (= (bcat-pass-has-p tid) 0) (< *bcat-pass-count* bcat-tasks-max))
+    (setf (aref *bcat-pass-tid* *bcat-pass-count*) tid)
+    (setq *bcat-pass-count* (+ *bcat-pass-count* 1)))
+  (dotimes (i bcat-tasks-max)
+    (when (and (= (aref *bcat-task-used* i) 1) (= (aref *bcat-task-tid* i) tid))
+      (setf (aref *bcat-task-pass* i) 1)))
   nil)
 
 (defun bcat-find-task (tid sys)
@@ -45,7 +69,8 @@
         (dotimes (i bcat-tasks-max rc-out-of-resource)
           (when (= (aref *bcat-task-used* i) 0)
             (setf (aref *bcat-task-used* i) 1 (aref *bcat-task-sys* i) sys
-                  (aref *bcat-task-blocked* i) 0 (aref *bcat-task-tid* i) tid (aref *bcat-task-timer* i) 0)
+                  (aref *bcat-task-blocked* i) 0 (aref *bcat-task-pass* i) (bcat-pass-has-p tid)
+                  (aref *bcat-task-tid* i) tid (aref *bcat-task-timer* i) 0)
             (return rc-ok))))))
 
 (defun bcat-unregister-task (tid sys)
@@ -91,24 +116,29 @@
 
 (defipc-command "nn::bcat::ipc::IBcatService" 10100 "RequestSyncDeliveryCache"
   :out-objects ((out-obj0 "nn::bcat::ipc::IDeliveryCacheProgressService"))
+  (setq *bcat-sync-cancelled* 0)
   (sysmisc-give out-obj0 "nn::bcat::ipc::IDeliveryCacheProgressService"))
 
 (defipc-command "nn::bcat::ipc::IBcatService" 10101 "RequestSyncDeliveryCacheWithDirectoryName"
   :args ((in-raw (bytes #x20 8)))
   :out-objects ((out-obj0 "nn::bcat::ipc::IDeliveryCacheProgressService"))
+  (setq *bcat-sync-cancelled* 0)
   (sysmisc-give out-obj0 "nn::bcat::ipc::IDeliveryCacheProgressService"))
 
 (defipc-command "nn::bcat::ipc::IBcatService" 10200 "CancelSyncDeliveryCacheRequest"
+  (setq *bcat-sync-cancelled* 1)
   rc-ok)
 
 (defipc-command "nn::bcat::ipc::IBcatService" 20100 "RequestSyncDeliveryCacheWithApplicationId"
   :args ((in-raw (bytes #x10 8)))
   :out-objects ((out-obj0 "nn::bcat::ipc::IDeliveryCacheProgressService"))
+  (setq *bcat-sync-cancelled* 0)
   (sysmisc-give out-obj0 "nn::bcat::ipc::IDeliveryCacheProgressService"))
 
 (defipc-command "nn::bcat::ipc::IBcatService" 20101 "RequestSyncDeliveryCacheWithApplicationIdAndDirectoryName"
   :args ((in-raw (bytes #x30 8)))
   :out-objects ((out-obj0 "nn::bcat::ipc::IDeliveryCacheProgressService"))
+  (setq *bcat-sync-cancelled* 0)
   (sysmisc-give out-obj0 "nn::bcat::ipc::IDeliveryCacheProgressService"))
 
 (defipc-command "nn::bcat::ipc::IBcatService" 20300 "GetDeliveryCacheStorageUpdateNotifier"
@@ -139,8 +169,7 @@
 (defipc-command "nn::bcat::ipc::IBcatService" 30100 "SetPassphrase"
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x9))
-  (let ((slot (bcat-find-task (wr64 in-raw) 0)))
-    (when (< slot bcat-tasks-max) (setf (aref *bcat-task-pass* slot) 1)))
+  (bcat-pass-record (wr64 in-raw))
   rc-ok)
 
 (defipc-command "nn::bcat::ipc::IBcatService" 30200 "RegisterDeliveryTask"
@@ -184,9 +213,16 @@
 
 (defipc-command "nn::bcat::ipc::IBcatService" 90201 "ClearDeliveryCacheStorage"
   :args ((in-raw (bytes #x8 8)))
+  (let ((tid (wr64 in-raw)))
+    (declare (type (unsigned-byte 64) tid))
+    (dotimes (i bcat-tasks-max)
+      (when (and (= (aref *bcat-task-used* i) 1) (= (aref *bcat-task-tid* i) tid))
+        (setf (aref *bcat-task-used* i) 0 (aref *bcat-task-blocked* i) 0 (aref *bcat-task-pass* i) 0))))
   rc-ok)
 
 (defipc-command "nn::bcat::ipc::IBcatService" 90202 "ClearDeliveryTaskSubscriptionStatus"
+  (dotimes (i bcat-tasks-max)
+    (setf (aref *bcat-task-blocked* i) 0))
   rc-ok)
 
 (defipc-command "nn::bcat::ipc::IBcatService" 90300 "GetPushNotificationLog"

@@ -4,17 +4,28 @@
 
 (in-package :os.horizon.service)
 
-(declaim (type (unsigned-byte 32) *lbl-brightness*))
+(declaim (type (unsigned-byte 32) *lbl-brightness* *lbl-applied-brightness* *lbl-saved-brightness*))
 
-(declaim (type (unsigned-byte 8) *lbl-backlight-on* *lbl-dimming* *lbl-auto*))
+(declaim (type (unsigned-byte 8) *lbl-backlight-on* *lbl-dimming* *lbl-auto*
+               *lbl-saved-backlight-on* *lbl-saved-dimming* *lbl-saved-auto*))
 
 (defparameter *lbl-brightness* #x3F000000)
 
+(defparameter *lbl-applied-brightness* #x3F000000)
+
+(defparameter *lbl-saved-brightness* #x3F000000)
+
 (defparameter *lbl-backlight-on* 1)
+
+(defparameter *lbl-saved-backlight-on* 1)
 
 (defparameter *lbl-dimming* 1)
 
+(defparameter *lbl-saved-dimming* 1)
+
 (defparameter *lbl-auto* 0)
+
+(defparameter *lbl-saved-auto* 0)
 
 (declaim
   (type (unsigned-byte 32) *sh-lbl-als* *sh-lbl-amap0* *sh-lbl-amap1* *sh-lbl-amap2* *sh-lbl-delay0* *sh-lbl-delay1* *sh-lbl-map0* *sh-lbl-map1* *sh-lbl-map2* *sh-lbl-vr-bright*)
@@ -36,13 +47,25 @@
 (defun lbl-reset ()
   "reset lbl batch HLE state at boot (services-reset, hooks.lisp)"
   (setq *sh-lbl-als* 0 *sh-lbl-amap0* 0 *sh-lbl-amap1* 0 *sh-lbl-amap2* 0 *sh-lbl-delay0* 0 *sh-lbl-delay1* 0 *sh-lbl-map0* 0 *sh-lbl-map1* 0 *sh-lbl-map2* 0 *sh-lbl-vr-bright* #x3F000000 *sh-lbl-vr-on* 0)
-  (setq *lbl-brightness* #x3F000000 *lbl-backlight-on* 1 *lbl-dimming* 1 *lbl-auto* 0)
+  (setq *lbl-brightness* #x3F000000 *lbl-applied-brightness* #x3F000000
+        *lbl-saved-brightness* #x3F000000
+        *lbl-backlight-on* 1 *lbl-saved-backlight-on* 1
+        *lbl-dimming* 1 *lbl-saved-dimming* 1
+        *lbl-auto* 0 *lbl-saved-auto* 0)
   nil)
 
 (defipc-command "nn::lbl::detail::ILblController" 0 "SaveCurrentSetting"
+  (setq *lbl-saved-brightness* *lbl-brightness*
+        *lbl-saved-backlight-on* *lbl-backlight-on*
+        *lbl-saved-dimming* *lbl-dimming*
+        *lbl-saved-auto* *lbl-auto*)
   rc-ok)
 
 (defipc-command "nn::lbl::detail::ILblController" 1 "LoadCurrentSetting"
+  (setq *lbl-brightness* *lbl-saved-brightness*
+        *lbl-backlight-on* *lbl-saved-backlight-on*
+        *lbl-dimming* *lbl-saved-dimming*
+        *lbl-auto* *lbl-saved-auto*)
   rc-ok)
 
 (defipc-command "nn::lbl::detail::ILblController" 9 "EnableDimming"
@@ -72,7 +95,10 @@
 (defipc-command "nn::lbl::detail::ILblController" 18 "GetBrightnessReflectionDelayLevel"
   :args ((in-raw (bytes #x4 4)))
   :outs ((out-raw (bytes #x4 4)))
-  (out-put out-raw 4 *sh-lbl-delay0*) rc-ok)
+  (let ((kind (wr32 in-raw)))
+    (declare (type (unsigned-byte 32) kind))
+    (out-put out-raw 4 (if (= kind 1) *sh-lbl-delay1* *sh-lbl-delay0*)))
+  rc-ok)
 
 (defipc-command "nn::lbl::detail::ILblController" 19 "SetCurrentBrightnessMapping"
   :args ((in-raw (bytes #xC 4)))
@@ -129,11 +155,12 @@
   rc-ok)
 
 (defipc-command "nn::lbl::detail::ILblController" 4 "ApplyCurrentBrightnessSettingToBacklight"
+  (setq *lbl-applied-brightness* *lbl-brightness*)
   rc-ok)
 
 (defipc-command "nn::lbl::detail::ILblController" 5 "GetBrightnessSettingAppliedToBacklight"
   :outs ((out-raw (bytes #x4 4)))
-  (out-put out-raw 4 *lbl-brightness*)
+  (out-put out-raw 4 *lbl-applied-brightness*)
   rc-ok)
 
 (defipc-command "nn::lbl::detail::ILblController" 6 "SwitchBacklightOn"

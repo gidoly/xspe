@@ -108,4 +108,48 @@ SetRequirementPreset: 0
 ok: IRequest SetRequirementPreset
 SetConnectionConfirmationOption: 0
 ok: IRequest SetConnectionConfirmationOption
+SetPriority 5: 0
+ok: IRequest SetPriority(5)
+SetRejectable 1: 0
+ok: IRequest SetRejectable(1)
+SetPersistent 1: 0
+ok: IRequest SetPersistent(1)
+SetReqRevision 7: 0
+ok: IRequest SetRequirementByRevision(7)
+GetRevision: 0 00000007
+ok: IRequest GetRevision -> 7
+GetRequirement: 0 00000007 00000305
+ok: IRequest GetRequirement (rev 7, prio 5, flags 3)
+CreateRequest req3: 0 handles E800C
+SetReqRevision 12: 0
+GetRevision req3: 0 0000000C
+GetRevision req2: 0 00000007
+ok: IRequest req2 stays 7 while req3 is 12
+RegisterSock: 0
+ok: IRequest RegisterSocketDescriptor
+UnregisterSock: 0
+ok: IRequest UnregisterSocketDescriptor
+GetNetworkAccessStatus: 0
+ok: IRequest GetNetworkAccessStatus offline -> 0
+SetDefaultIpSetting: 0
+ok: SetDefaultIpSetting
+GetDefaultIpSetting: 0
+ok: GetDefaultIpSetting round-trip
+SetNetworkProfile: 0 00000001 00000000 00000001 4E49464D
+ok: SetNetworkProfile
+EnumerateProfiles: 0 00000001
+ok: EnumerateNetworkProfiles -> 1
+GetNetworkProfile: 0
+ok: GetNetworkProfile round-trip
+RemoveNetworkProfile: 0
+ok: RemoveNetworkProfile
+EnumerateProfiles0: 0 00000000
+ok: EnumerateNetworkProfiles after Remove -> 0
+CreateTemporaryNetworkProfile: 0 handles F000B
+EnumerateTemp: 0 00000000
+ok: temp profile excluded before Persist
+INetworkProfile Persist: 0 00000002 00000000 00000001 54454D50
+EnumeratePersisted: 0 00000001
+ok: persisted profile enumerated -> 1
+RemovePersisted: 0
 [exit 0]

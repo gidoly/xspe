@@ -95,6 +95,7 @@
   (usb-reset)
   (bcat-reset)
   (ns-reset)
+  (friends-reset)
   nil)
 
 (defun services-timers (now)
