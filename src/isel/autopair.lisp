@@ -154,12 +154,13 @@
         (values (sort plans #'< :key #'at)
                 (sort refused #'< :key #'at)))))
 
-  (defun auto-pair-plans (what isa host &key (part 0) (parts 1) names (seeds (guest-seeds isa)))
+  (defun auto-pair-plans (what isa host &key (part 0) (parts 1) names (seeds (guest-seeds isa))
+                                            (cache-file nil cache-file-p))
     "GUEST-PLANS of ISA on HOST (of NAMES, or every instruction), from the build's search cache under WHAT
      (and the part) when it has them (PAIR-SEARCH): (plans . refusals). Each instruction has its own
      limit, not the pair's"
     (let* ((what (if (= parts 1) what (format nil "~A, part ~D of ~D" what (1+ part) parts)))
-           (file (search-cache-file what))
+           (file (if cache-file-p cache-file (search-cache-file what)))
            (kept (and file (%cache-read file))))
       (if kept
           (search-cache-plans kept)
@@ -219,10 +220,8 @@
                     (setq ,var (let ((all (loop for k from 0 below ,parts
                                                 collect (auto-pair-plans ,what ',guest (isel-host ,host)
                                                                          :part k :parts ,parts))))
-                                 (cons (sort (loop for a in all append (car a)) #'<
-                                             :key (lambda (e) (insn-index (find-insn ',guest (first e)))))
-                                       (sort (loop for a in all append (cdr a)) #'<
-                                             :key (lambda (e) (insn-index (find-insn ',guest (first e)))))))))))
+                                 (cons (sort-plans-by-insn ',guest (loop for a in all append (car a)))
+                                       (sort-plans-by-insn ',guest (loop for a in all append (cdr a)))))))))
          (defun ,refusals () (,plans) (cdr ,var))
          (eval-when (:compile-toplevel :load-toplevel :execute)
            (setq *auto-pairs* (cons (list ',guest ,host ',plans)

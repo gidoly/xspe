@@ -14,9 +14,10 @@
   ;; the SPU's reset value (same seed as spux86.lisp).
   (defparameter *spu-a64-seeds* '((fpscr 104 4 0)))
 
-  (defun spu-a64-search (&optional names (strategy :cover))
+  (defun spu-a64-search (&optional names (strategy :cover) &key (part 0) (parts 1))
     "SPU -> A64 variants via the generic DEFINSN front (GUEST-SEARCH)"
-    (guest-search 'isa.spu::spu (isel-host :a64) :names names :strategy strategy :seeds *spu-a64-seeds*))
+    (guest-search 'isa.spu::spu (isel-host :a64) :names names :strategy strategy :seeds *spu-a64-seeds*
+                  :part part :parts parts))
 
   (defun spu-a64-tilings ()
     "SPU-A64-SEARCH's result, cached via PAIR-SEARCH"

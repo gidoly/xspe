@@ -13,19 +13,21 @@
   (defvar *ppu-a64-tilings* nil "the scalar integer plans, once searched in this process")
   (defvar *ppu-a64-vec-tilings* nil "the full integer + VMX/FP plans, once searched in this process")
 
-  (defun ppu-a64-search (&optional names (strategy :cover))
+  (defun ppu-a64-search (&optional names (strategy :cover) &key (part 0) (parts 1))
     "PPU -> A64 integer/scalar variants via the generic DEFINSN front (GUEST-SEARCH)"
     (guest-search 'isa.ppc::ppu (isel-host :a64)
                   :names names :strategy strategy
                   :slots *ppu-slots* :files '(fpr)
-                  :extra-readers *ppu-extra-readers* :fpr-compat t :seeds *ppu-seeds* :narrow-scalar t))
+                  :extra-readers *ppu-extra-readers* :fpr-compat t :seeds *ppu-seeds* :narrow-scalar t
+                  :part part :parts parts))
 
-  (defun ppu-a64-vec-search (&optional names (strategy :cover))
+  (defun ppu-a64-vec-search (&optional names (strategy :cover) &key (part 0) (parts 1))
     "PPU -> A64 full variants (integer + scalar FP + VMX 128-bit NEON) via the generic DEFINSN front"
     (guest-search 'isa.ppc::ppu (isel-host :a64)
                   :names names :strategy strategy
                   :slots *ppu-slots* :files *ppu-files*
-                  :extra-readers *ppu-extra-readers* :fpr-compat t :seeds *ppu-seeds* :narrow-scalar t))
+                  :extra-readers *ppu-extra-readers* :fpr-compat t :seeds *ppu-seeds* :narrow-scalar t
+                  :part part :parts parts))
 
   (defun ppu-a64-tilings ()
     "PPU-A64-SEARCH's result"

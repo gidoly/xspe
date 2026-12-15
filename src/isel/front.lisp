@@ -39,7 +39,8 @@
             guest-effects guest-flow guest-front guest-search guest-flag-target-p
             guest-insn-flag-info block-live-flags variant-for-live-flags variant-dead-flags-cost
             verify-guest-variant prove-guest-variant prove-guest-tilings
-            print-guest-tilings print-guest-proofs dump-guest-tilings)))
+            print-guest-tilings print-guest-proofs dump-guest-tilings
+            sort-plans-by-insn run-sharded-plans)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
@@ -1020,11 +1021,12 @@
           ((vectorp a) (and (vectorp b) (= (length a) (length b)) (every #'same-plans-p a b)))
           (t (eql a b))))
 
-  (defun pair-search (what search)
+  (defun pair-search (what search &key (cache-file nil cache-file-p))
     "SEARCH called for WHAT's plans, stopped past *PAIR-SEARCH-LIMIT* seconds (GUEST-SEARCH checks it);
-     the plans the build's search cache holds for this search when it has them (SEARCH-CACHE-FILE), and
-     kept there when not: refused when their printed form does not read back the same"
-    (let* ((file (search-cache-file what))
+     the plans the build's search cache holds for this search when it has them (SEARCH-CACHE-FILE, or
+     CACHE-FILE when computed ahead), and kept there when not: refused when their printed form does
+     not read back the same"
+    (let* ((file (if cache-file-p cache-file (search-cache-file what)))
            (kept (and file (%cache-read file))))
       (if kept
           (search-cache-plans kept)
@@ -1036,6 +1038,59 @@
                          what))
                 (%cache-write file text)))
             plans))))
+
+  (defun sort-plans-by-insn (isa plans)
+    "PLANS ((name ...) ...) sorted by ISA's instruction definition index"
+    (sort (copy-list plans) #'< :key (lambda (e) (insn-index (find-insn isa (first e))))))
+
+  (defun run-sharded-plans (specs)
+    "Run or load sharded plan searches for SPECS, each a plist:
+       (:key STRING :what STRING :isa SYMBOL :parts N :search FN :var SYMBOL [:auto BOOL])
+     Computes every shard's search-cache file path BEFORE reading (%setting \"search-part\") or
+     (%setting \"search-pair\"), so parallel fixture shards and full downstream runs share identical
+     %input-digest keys. When search-part is set (matching :key if search-pair is given), runs only
+     that shard into the search cache and returns NIL; otherwise loads/searches all shards, merges
+     them in ISA instruction-index order into :var, and returns T."
+    (let* ((prepared
+             (loop for sp in specs
+                   for parts = (getf sp :parts 1)
+                   for what = (getf sp :what)
+                   for labels = (loop for k from 0 below parts
+                                      collect (if (= parts 1) what (format nil "~A, part ~D of ~D" what (1+ k) parts)))
+                   for files = (loop for lbl in labels collect (search-cache-file lbl))
+                   collect (list* :labels labels :files files sp)))
+           (only (%setting "search-part"))
+           (target (and only (%setting "search-pair"))))
+      (flet ((run-one (sp k)
+               (let ((lbl (nth k (getf sp :labels)))
+                     (file (nth k (getf sp :files)))
+                     (parts (getf sp :parts 1))
+                     (fn (getf sp :search)))
+                 (if (getf sp :auto)
+                     (funcall fn k parts file)
+                     (pair-search lbl (lambda () (funcall fn k parts)) :cache-file file)))))
+        (if only
+            (let ((sp (cond ((null target)
+                             (if (= (length prepared) 1)
+                                 (first prepared)
+                                 (error "isel: search-part=~A requires search-pair when multiple specs exist" only)))
+                            ((find target prepared :key (lambda (s) (getf s :key)) :test #'string=))
+                            (t (error "isel: unknown search-pair ~S" target))))
+                  (k (parse-integer only)))
+              (unless (and (>= k 0) (< k (getf sp :parts 1)))
+                (error "isel: search-part ~D out of range [0, ~D) for ~A" k (getf sp :parts 1) (getf sp :key)))
+              (run-one sp k)
+              nil)
+            (progn
+              (dolist (sp prepared t)
+                (let* ((parts (getf sp :parts 1))
+                       (isa (getf sp :isa))
+                       (all (loop for k from 0 below parts collect (run-one sp k)))
+                       (merged (if (getf sp :auto)
+                                   (cons (sort-plans-by-insn isa (loop for a in all append (car a)))
+                                         (sort-plans-by-insn isa (loop for a in all append (cdr a))))
+                                   (sort-plans-by-insn isa (apply #'append all)))))
+                  (setf (symbol-value (getf sp :var)) merged))))))))
 
   (defun pair-search-check (done total)
     "before the next instruction's search: an error when the pair's search ran
@@ -1087,7 +1142,8 @@
       (walk expr)))
 
   (defun guest-search (isa host &key names (strategy :cover) no-stores slots files extra-readers drop-flags fpr-compat
-                                    seeds narrow-scalar (combine 1) limit failed why budget fresh)
+                                    seeds narrow-scalar (combine 1) limit failed why budget fresh
+                                    (part 0) (parts 1))
     "for each instruction of ISA (of NAMES, or all), (name variant ...);
      STRATEGY: :best, :cover, :egraph or :synth (SEARCH-VARIANTS). The
      instructions are searched in WORKER-COUNT workers at once (WORKER-MAP).
@@ -1164,7 +1220,9 @@
                                      (lambda () (or mine (setq mine (append (funcall pair-source) (funcall trap-tiles))))))))
                  (trap-memos (make-hash-table :test 'equal))
                  (trap-port-memo (make-hash-table :test 'equal)))
-          (let* ((todo (remove-if-not (lambda (i) (or (null names) (member (insn-name i) names)))
+          (let* ((todo (remove-if-not (lambda (i)
+                                        (and (or (= parts 1) (= (mod (insn-index i) parts) part))
+                                             (or (null names) (member (insn-name i) names))))
                                       (isa-insn-list isa)))
                  (total (length todo)))
             ;; each instruction with its place in TODO: the instructions before it were begun

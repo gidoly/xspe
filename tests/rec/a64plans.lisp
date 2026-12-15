@@ -63,6 +63,12 @@
      FADD, FSUB, FMUL, FNMUL, FDIV and FSQRT (scalar) are in it for their FPSR flags (src/isel/x86flags.lisp): their
      plans read MXCSR's flags through the state's scratch word")
 
-  (setq *a64x86-auto*
-        (auto-pair-plans "a64 -> x86-64, rec_a64_x86's instructions" 'isa.a64::a64 (isel-host :x86)
-                         :names (mapcar (lambda (n) (intern n :isa.a64)) (append *a64diff-drawn* *a64diff-other*)))))
+  (let ((names (mapcar (lambda (n) (intern n :isa.a64)) (append *a64diff-drawn* *a64diff-other*)))
+        (what "a64 -> x86-64, rec_a64_x86's instructions"))
+    (run-sharded-plans
+     (list (list :key "a64x86" :what what :isa 'isa.a64::a64 :parts 8 :auto t
+                 :var '*a64x86-auto*
+                 :search (lambda (part parts cache-file)
+                           (auto-pair-plans what 'isa.a64::a64 (isel-host :x86)
+                                            :part part :parts parts :names names
+                                            :cache-file cache-file)))))))

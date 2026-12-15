@@ -10,6 +10,21 @@
 # whole runs are kept for the next run (tests/CMakeLists.txt: the search cache and ctil's run cache).
 math(EXPR xspe_rec_workers "(${XSPE_CTIL_WORKERS} + 1) / 2")
 set(xspe_rec_props PROCESSORS ${xspe_rec_workers})
+
+# Parallel sharded xspe_search_fixture setups: splits a slow search into PARTS fixture CTests
+# (<prefix>_0..<prefix>_<PARTS-1>) that share ctil workers and populate XSPE_SEARCH_CACHE in parallel.
+function(xspe_rec_sharded_search prefix parts)
+    cmake_parse_arguments(PARSE_ARGV 2 sh "" "PAIR" "TESTS;INPUT")
+    math(EXPR workers "(${XSPE_CTIL_WORKERS} + ${parts} - 1) / ${parts}")
+    math(EXPR last "${parts} - 1")
+    foreach(k RANGE ${last})
+        set(opts --set search-part=${k})
+        if(sh_PAIR)
+            list(APPEND opts --set search-pair=${sh_PAIR})
+        endif()
+        xspe_search_fixture(${prefix}_${k} TESTS ${sh_TESTS} WORKERS ${workers} OPTS ${opts} INPUT ${sh_INPUT})
+    endforeach()
+endfunction()
 # The VR4300 recompiled onto IA-32 (src/rec/mips.lisp, n64.lisp, mipsi386m.lisp) against its interpreter, in any build: lowered
 # to C with -m32 -march=i486 where the compiler can (XSPE_HAVE_I486, tests/CMakeLists.txt), so the blocks
 # are i486 code; the machine's part is tests/rec/vrn64.lisp's, the build it stands in tests/rec/vrbuild.lisp's (first,
@@ -257,8 +272,9 @@ xspe_lower_run(rec_spui386_space rec_spui386_space NO_ECL ${rec_spu_i386_lisp}
 # In the pinned x86-64-v4 selection (XSPE_X86_V4, tests/CMakeLists.txt), so that its golden lines do not follow the
 # building CPU
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
-    set(rec_a64_x86_lisp ${XSPE_CORE} ${XSPE_A64_EL0} ${CMAKE_CURRENT_LIST_DIR}/a64hz.lisp ${XSPE_X86_V4}
+    set(rec_a64_x86_search_lisp ${XSPE_CORE} ${XSPE_A64_EL0} ${CMAKE_CURRENT_LIST_DIR}/a64hz.lisp ${XSPE_X86_V4}
         ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86} ${CMAKE_CURRENT_LIST_DIR}/a64plans.lisp)
+    set(rec_a64_x86_lisp ${rec_a64_x86_search_lisp})
     foreach(f package regmap a64x86m hosts emit emitx86 vec space gen genx86 block lcode guest place a64x86)
         list(APPEND rec_a64_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
@@ -267,9 +283,11 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
             "-DINPUT=${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/a64diff.lisp" -DNAME=rec_a64_x86
             -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_a64_x86.out ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
-    # its plans' search (those of the instructions it draws: a64plans.lisp) in the rec tests' workers (above)
+    # its plans' search (those of the instructions it draws: a64plans.lisp) in 8 parallel search-cache shards
     set_tests_properties(rec_a64_x86 PROPERTIES LABELS golden ${xspe_rec_props})
+    set_property(GLOBAL PROPERTY xspe_input_rec_a64_x86 "${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/a64diff.lisp")
     xspe_ctil_opts(TESTS rec_a64_x86 OPTS --workers ${xspe_rec_workers})
+    xspe_rec_sharded_search(rec_a64_x86_search 8 TESTS rec_a64_x86 INPUT ${rec_a64_x86_search_lisp})
 endif()
 
 # the ahead-of-time output's object writer (src/rec/elfout.lisp), linked with a C driver by the build's C
@@ -357,13 +375,17 @@ block(PROPAGATE rec_a64)
     include(${rec_core}/files.cmake)
     set(rec_a64 ${XSPE_LISP})
 endblock()
-set(rec_a64_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE}
-    ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPCA64} ${XSPE_ISEL_SPUA64} ${rec_a64})
+set(rec_a64_search_lisp ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE}
+    ${XSPE_ISEL_X86} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPCA64} ${XSPE_ISEL_SPUA64}
+    ${rec_t}/spua64plans.lisp)
+set(rec_a64_lisp ${rec_a64_search_lisp} ${rec_a64})
 xspe_lower_run(rec_spua64 rec_spua64 NO_ECL
     PARTS "emit,spu-core,spu-ext,ppu"
     ${rec_a64_lisp} ${rec_t}/spua64.lisp)
 set_tests_properties(rec_spua64 PROPERTIES TIMEOUT 3600 PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS rec_spua64 OPTS --workers ${XSPE_CTIL_WORKERS})
+xspe_rec_sharded_search(rec_spua64_ppu_search 8 PAIR ppca64 TESTS rec_spua64 INPUT ${rec_a64_search_lisp})
+xspe_rec_sharded_search(rec_spua64_spu_search 8 PAIR spua64 TESTS rec_spua64 INPUT ${rec_a64_search_lisp})
 # each SPU instruction's price on the CPU host and on the GPU, and programs
 # priced whole at a job chain's parallelism (place.lisp), in the
 # pinned selection: the prices are the same on any building CPU
@@ -513,8 +535,8 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # tests/CMakeLists.txt), so that its golden lines do not follow the building CPU
     if(XSPE_REC_V4)
         xspe_lower_run(rec_spuvec rec_spuvec ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_V4} ${rec_spu} ${rec_t}/spuvec.lisp)
-        # its SPU plan search (spuglue.lisp's, in that selection)
-        xspe_search_fixture(rec_spuvec_search TESTS rec_spuvec INPUT ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_V4} ${rec_spu})
+        # its SPU plan search (spuglue.lisp's, in that selection) in 4 parallel search-cache shards
+        xspe_rec_sharded_search(rec_spuvec_search 4 TESTS rec_spuvec INPUT ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_V4} ${rec_spu})
     endif()
     # the same on the single-precision instructions alone, in an hle build (no FPSCR flags): fm, fa and fs
     # and fma on random states and on every pair of edge lanes, with squares and a result over an operand

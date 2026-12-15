@@ -657,15 +657,18 @@ function(xspe_lower_test name)
     xspe_lower_run(lower_${name} ${name} ${ARGN})
 endfunction()
 # A plan search that tests share (PAIR-SEARCH: the same files read up to it, so the same entry of the build's
-# search cache): xspe_search_fixture(fixture TESTS tests... INPUT files...) searches once a run, in
-# XSPE_CTIL_WORKERS workers, as the fixture's setup, which evaluates INPUT (the files the tests load up to the
-# search, in their order) and keeps the plans where each test reads them. With no cache, each test searches in
-# the workers itself. A test whose own files do not start with INPUT would search again under another digest,
-# so the configure stops there, the first file that differs named
+# search cache): xspe_search_fixture(fixture TESTS tests... [WORKERS n] [OPTS opts...] INPUT files...) searches
+# once a run, in WORKERS (default XSPE_CTIL_WORKERS) workers, as the fixture's setup, which evaluates INPUT (the
+# files the tests load up to the search, in their order) and keeps the plans where each test reads them. With no
+# cache, each test searches in XSPE_CTIL_WORKERS workers itself. A test whose own files do not start with INPUT
+# would search again under another digest, so the configure stops there, the first file that differs named
 function(xspe_search_fixture fixture)
-    cmake_parse_arguments(PARSE_ARGV 1 fx "" "" "TESTS;INPUT")
+    cmake_parse_arguments(PARSE_ARGV 1 fx "" "WORKERS" "TESTS;INPUT;OPTS")
     if(NOT fx_TESTS OR NOT fx_INPUT)
         message(FATAL_ERROR "xspe_search_fixture(${fixture}) needs tests and files: TESTS is '${fx_TESTS}', INPUT is '${fx_INPUT}'")
+    endif()
+    if(NOT DEFINED fx_WORKERS OR fx_WORKERS STREQUAL "")
+        set(fx_WORKERS ${XSPE_CTIL_WORKERS})
     endif()
     list(LENGTH fx_INPUT n)
     foreach(t ${fx_TESTS})
@@ -693,12 +696,18 @@ function(xspe_search_fixture fixture)
         set(fx_rsp ${CMAKE_CURRENT_BINARY_DIR}/rsp/${fixture}.rsp)
         xspe_write_rsp(${fx_rsp} ${fx_INPUT})
         add_test(NAME ${fixture} COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/${fixture}.rsp --eval @${fx_rsp})
-        set_tests_properties(${fixture} PROPERTIES FIXTURES_SETUP ${fixture} PROCESSORS ${XSPE_CTIL_WORKERS})
-        xspe_ctil_opts(TESTS ${fixture} OPTS --workers ${XSPE_CTIL_WORKERS})
+        set_tests_properties(${fixture} PROPERTIES FIXTURES_SETUP ${fixture} PROCESSORS ${fx_WORKERS})
+        xspe_ctil_opts(TESTS ${fixture} OPTS --workers ${fx_WORKERS} ${fx_OPTS})
         set_property(TEST ${fx_TESTS} APPEND PROPERTY FIXTURES_REQUIRED ${fixture})
     else()
-        set_property(TEST ${fx_TESTS} PROPERTY PROCESSORS ${XSPE_CTIL_WORKERS})
-        xspe_ctil_opts(TESTS ${fx_TESTS} OPTS --workers ${XSPE_CTIL_WORKERS})
+        foreach(t ${fx_TESTS})
+            get_property(seen GLOBAL PROPERTY xspe_search_nocache_${t})
+            if(NOT seen)
+                set_property(GLOBAL PROPERTY xspe_search_nocache_${t} TRUE)
+                set_property(TEST ${t} PROPERTY PROCESSORS ${XSPE_CTIL_WORKERS})
+                xspe_ctil_opts(TESTS ${t} OPTS --workers ${XSPE_CTIL_WORKERS})
+            endif()
+        endforeach()
     endif()
 endfunction()
 
