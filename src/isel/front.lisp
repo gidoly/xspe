@@ -427,17 +427,22 @@
                                              (equal (third (cdr p)) (third (cdr (first stores))))))
                             (cdr stores)))
             (setq w (remove-if (lambda (p) (and (member p stores) (not (eq p (first stores))))) w)))))
-      ;; two stores (A64's STP): their places are one, so the first would be dropped as a place seen, and
-      ;; the plans proved against the second alone; no variant stores twice (src/rec/gen.lisp)
-      (when (> (count-if (lambda (p) (and (consp (car p)) (eq (car (car p)) :effect)
-                                          (member (second (car p)) '(mem-write wmem-write smem-write))))
-                         w)
-               1)
+      ;; two stores into a declared space lowered to host :space-write (A64's STP on x86-64): gen.lisp
+      ;; emits at most one space write hook per instruction; flat-memory stores and unlowered effects keep
+      ;; every store in execution order
+      (when (and host (not (eq mmodel #'identity))
+                 (let ((mem (getf host :memory))) (and mem (getf mem :space-write)))
+                 (> (count-if (lambda (p) (and (consp (car p)) (eq (car (car p)) :effect)
+                                               (member (second (car p)) '(wmem-write smem-write))))
+                              w)
+                    1))
         (return-from guest-effects (guest-effects-fail "two or more stores (STP: the front takes one)")))
       (dolist (p w)
-        (let ((place (car p)) (v (cdr p)))
-          (unless (member place seen :test #'equal)
-            (push place seen)
+        (let* ((place (car p)) (v (cdr p))
+               (store-p (and (consp place) (eq (car place) :effect)
+                             (member (second place) '(mem-write wmem-write smem-write)))))
+          (when (or store-p (not (member place seen :test #'equal)))
+            (unless store-p (push place seen))
             (let ((target
                     (cond ((eq place :unsupported) :fail)
                           ((and *trap-place* (equal place (list :place *trap-place*))) *guest-trap-place*)

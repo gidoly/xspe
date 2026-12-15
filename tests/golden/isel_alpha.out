@@ -1,4 +1,4 @@
-ev67 -> ev67: 244 ev67 tiles (prices: the model's latency tables)
+ev67 -> ev67: 246 ev67 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
 addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -176,6 +176,8 @@ maxsw4 [1003] (%1 maxsw4 (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 maxsw4.i [1003] (%1 maxsw4.i (reg ra) lit) when (/= rc 31) verified 50/50
 cvtlq [1004] (%1 cvtlq (rf f fb)) when (/= fc 31) verified 50/50
 cvtql [1004] (%1 cvtql (rf f fb)) when (/= fc 31) fpcr not covered verified 50/50
+cvtql/v [1004] (%1 cvtql (rf f fb)) when (/= fc 31) unless (/= (rf f fb) (wrap 64 (sext 32 (rf f fb)))) verified 50/50
+cvtql/sv [1004] (%1 cvtql (rf f fb)) when (/= fc 31) unless (/= (rf f fb) (wrap 64 (sext 32 (rf f fb)))) verified 50/50
 cpys [1004] (%1 cpys (rf f fa) (rf f fb)) when (/= fc 31) verified 50/50
 cpysn [1004] (%1 cpysn (rf f fa) (rf f fb)) when (/= fc 31) verified 50/50
 cpyse [1004] (%1 cpyse (rf f fa) (rf f fb)) when (/= fc 31) verified 50/50
@@ -199,10 +201,10 @@ stf [1003] (%1 stf (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg 
 ldg [1005] (%1 ldg (reg rb) disp) when (/= fa 31) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) verified 50/50
 stg [1003] (%1 stg (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg rb) (sext 16 disp))) 7) 0) lock not covered verified 50/50
 itoff [1004] (%1 itoff (reg ra)) when (/= fc 31) verified 50/50
-ev67: 200 instructions with one register result or a store, 200 covered
+ev67: 202 instructions with one register result or a store, 202 covered
 not covered:
-385 others: no result to cover (control flow, other state, a trap held in the shadow)
-ev4 -> ev67: 244 ev67 tiles (prices: the model's latency tables)
+383 others: no result to cover (control flow, other state, a trap held in the shadow)
+ev4 -> ev67: 246 ev67 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
 addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50
@@ -359,7 +361,7 @@ stg [1003] (%1 stg (reg rb) (rf f fa) disp) unless (/= (logand (wrap 64 (+ (reg 
 ev4: 153 instructions with one register result or a store, 153 covered
 not covered:
 349 others: no result to cover (control flow, other state, a trap held in the shadow)
-ev56 -> ev67: 244 ev67 tiles (prices: the model's latency tables)
+ev56 -> ev67: 246 ev67 tiles (prices: the model's latency tables)
 addl [1001] (%1 addl (reg ra) (reg rb)) when (/= rc 31) verified 50/50
 addl.i [1001] (%1 addl.i (reg ra) lit) when (/= rc 31) verified 50/50
 addq [1001] (%1 addq (reg ra) (reg rb)) when (/= rc 31) verified 50/50

@@ -73,6 +73,7 @@ cdc6600: 70 instructions with results (X, A or B registers, or a store), 70 cove
 not covered:
 5 others: no results to cover rl wl xj no nocmu
 cyber865 -> cyber865: 58 cyber865 tiles (prices: the 6600's unit times)
+ps [1] (slot stop 8) (%1 (ps . 0)) (slot npc 20) (%1 (ps . 1)) verified 50/50 (proved)
 rc [1] (%1 rc) verified 50/50 (proved)
 jp [14] (%1 jp (rf breg i) q) verified 50/50 (proved)
 jzr [9] (%1 jzr (reg j) q) verified 50/50 (proved)
@@ -142,9 +143,9 @@ sx-ab [3] (%1 sx-ab (rf areg j) (rf breg k)) verified 50/50 (proved)
 sx-amb [3] (%1 sx-amb (rf areg j) (rf breg k)) verified 50/50 (proved)
 sx-bb [3] (%1 sx-bb (rf breg j) (rf breg k)) verified 50/50 (proved)
 sx-bmb [3] (%1 sx-bmb (rf breg j) (rf breg k)) verified 50/50 (proved)
-cyber865: 69 instructions with results (X, A or B registers, or a store), 69 covered
+cyber865: 70 instructions with results (X, A or B registers, or a store), 70 covered
 not covered:
-9 others: no results to cover ps rj rl wl xj rxe wxe no nocmu
+8 others: no results to cover rj rl wl xj rxe wxe no nocmu
 cdc6600 -> cyber865: 58 cyber865 tiles (prices: the 6600's unit times)
 jp [14] (%1 jp (rf breg i) q) verified 50/50 (proved)
 jzr [9] (%1 jzr (reg j) q) verified 50/50 (proved)

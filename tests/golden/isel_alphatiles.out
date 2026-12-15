@@ -1,5 +1,5 @@
-Alpha ev67 tiles: 244 total (200 base, 44 zero-reg aliases), gpr-width 64
-  soundness: 224 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+Alpha ev67 tiles: 246 total (202 base, 44 zero-reg aliases), gpr-width 64
+  soundness: 226 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
 Alpha ev56 tiles: 203 total (159 base, 44 zero-reg aliases), gpr-width 64
   soundness: 183 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
 Alpha ev5 tiles: 196 total (153 base, 43 zero-reg aliases), gpr-width 64

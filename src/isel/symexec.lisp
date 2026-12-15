@@ -343,6 +343,22 @@
                                (restore env after-a)
                                (push (path-guard path tv) *static-guards*)
                                (return-from sx (values a wa))))))
+                    ;; a trap condition (TRAP-COND) inside a data test: if one branch unconditionally traps
+                    ;; (e.g. (trap-cond (= 1 1)) in CVTQL/V), that branch never completes normally, so the
+                    ;; instruction is the other branch under that trap condition; if conditional, guard each
+                    ;; branch's trap conditions by the test so MERGE-WRITES never turns them to :unknown
+                    (when (not static)
+                      (let* ((na (sx-writes-after wa w1)) (nb (sx-writes-after wb w1))
+                             (ta (sx-always-traps-p na)) (tb (sx-always-traps-p nb)))
+                        (cond ((and ta tb)
+                               (return-from sx (values :unknown (cons (cons (list :effect 'trap-cond) (list 'trap-cond t)) w1))))
+                              (ta
+                               (return-from sx (values b (append nb (cons (cons (list :effect 'trap-cond) (list 'trap-cond tv)) w1)))))
+                              (tb
+                               (restore env after-a)
+                               (return-from sx (values a (append na (cons (cons (list :effect 'trap-cond)
+                                                                                (list 'trap-cond `(not ,tv)))
+                                                                          w1))))))))
                     ;; a rare path (*SX-RARE-TRAPS*): a branch of a test on data that writes a slot the other
                     ;; branch does not (the CDC 6600 keeps an exit condition only where an address is out of
                     ;; range or an operand infinite) is the interpreter's, a trap condition, and the instruction
@@ -362,9 +378,24 @@
                     (loop for cell in env for x in after-a
                           unless (equal (car (cdr cell)) (cdr x))
                             do (setf (car (cdr cell)) (sx-choose tv (cdr x) (car (cdr cell)))))
-                    (multiple-value-bind (wa wb) (sx-fold-registers wa wb w1)
-                      (values (if (equal a b) a (sx-choose tv a b))
-                              (merge-writes tv wa wb w1)))))))))))
+                    (let* ((na (sx-writes-after wa w1)) (nb (sx-writes-after wb w1))
+                           (has-tc (and (not static) (or (some #'sx-trap-cond-p na) (some #'sx-trap-cond-p nb)))))
+                      (if has-tc
+                          (let ((ta-list (remove-if-not #'sx-trap-cond-p na))
+                                (tb-list (remove-if-not #'sx-trap-cond-p nb)))
+                            (multiple-value-bind (na1 ga) (sx-guard-traps tv na)
+                              (multiple-value-bind (nb1 gb) (sx-guard-traps `(not ,tv) nb)
+                                (let ((traps (if (and (= (length ta-list) 1) (= (length tb-list) 1)
+                                                      (equal (first ta-list) (first tb-list)))
+                                                 ta-list
+                                                 (append gb ga))))
+                                  (multiple-value-bind (wa1 wb1)
+                                      (sx-fold-registers (append na1 w1) (append nb1 w1) w1)
+                                    (values (if (equal a b) a (sx-choose tv a b))
+                                            (append traps (merge-writes tv wa1 wb1 w1))))))))
+                          (multiple-value-bind (wa wb) (sx-fold-registers wa wb w1)
+                            (values (if (equal a b) a (sx-choose tv a b))
+                                    (merge-writes tv wa wb w1)))))))))))))
       ;; a lane map of core (vec.lisp: (vlanes w (i) expr), (vlanes-le w n (i) expr)): its binding list
       ;; names the lane variable, and is no call; the variable is itself in EXPR (an outer one of that
       ;; name hidden), and the form stays for the matcher, which reads it as a lane map
@@ -424,6 +455,13 @@
       ;; them is also what keeps results the same everywhere)
       ((and (symbolp (car form)) (special-operator-p (car form)))
        (throw 'unsupported :unsupported))
+      ((eq (car form) 'trap-cond)
+       (multiple-value-bind (tv w1) (sx (second form) env w)
+         (setq tv (sx-primary tv))
+         (case (fold-test tv)
+           (:false (values nil w1))
+           (:true (values t (cons (cons '(:effect trap-cond) '(trap-cond t)) w1)))
+           (t (values tv (cons (cons '(:effect trap-cond) (list 'trap-cond tv)) w1))))))
       ;; the instruction's address (DEFCONTROL's PC): PC, known when it is translated; the next pc: its slot
       ((and *sx-control* (equal form (car *sx-control*))) (values 'pc w))
       ((and *sx-control* (equal form (cdr *sx-control*)))
@@ -485,6 +523,29 @@
   (defun sx-writes-after (w base)
     "the writes W made after BASE (W is BASE with them pushed on)"
     (loop for tail on w until (eq tail base) collect (car tail)))
+
+  (defun sx-trap-cond-p (p)
+    "is write P a (trap-cond ...) effect?"
+    (and (consp (car p)) (eq (caar p) :effect) (eq (second (car p)) 'trap-cond)))
+
+  (defun sx-always-traps-p (writes)
+    "does WRITES (a branch's writes after BASE) contain an unconditional (trap-cond TEST)?"
+    (some (lambda (p)
+            (and (sx-trap-cond-p p) (consp (cdr p)) (eq (fold-test (second (cdr p))) :true)))
+          writes))
+
+  (defun sx-guard-traps (test writes)
+    "extract (trap-cond ...) entries from WRITES (newest first, after BASE), returning
+     (values stripped-writes guarded-trap-entries) with each trap condition guarded by TEST"
+    (let ((kept nil) (traps nil))
+      (dolist (p writes)
+        (if (sx-trap-cond-p p)
+            (let ((cond (cond ((eq (cdr p) :unknown) :unknown)
+                              ((eq (fold-test (second (cdr p))) :true) test)
+                              (t `(and ,test ,(second (cdr p)))))))
+              (push (cons (car p) (if (eq cond :unknown) :unknown (list 'trap-cond cond))) traps))
+            (push p kept)))
+      (values (nreverse kept) (nreverse traps))))
 
   (defun sx-lone-slot-writes (wa wb base)
     "the slots ((:place (:slot s))) WA writes after BASE that WB does not"
@@ -858,6 +919,11 @@
                       (if (never (second x))
                           (walk (fourth x))
                           (list 'progn (list 'trap-cond (walk (second x))) (walk (fourth x)))))
+                     ((and (eq (car x) 'if) (= (length x) 4) (trap-raise-p (fourth x)))
+                      (let ((nt (list 'not (walk (second x)))))
+                        (if (never nt)
+                            (walk (third x))
+                            (list 'progn (list 'trap-cond nt) (walk (third x))))))
                      ((and (member (car x) '(if when)) (= (length x) 3) (trap-raise-p (third x)))
                       (if (never (second x)) nil (list 'trap-cond (walk (second x)))))
                      (t (mapcar #'walk x)))))

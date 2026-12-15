@@ -250,7 +250,6 @@ Not in this list: the fold, the call decision, dethunking and hooks (sce-hooks);
 - [#342](https://github.com/scarletnx/xspe/issues/342) — spu, x86: remaining native SPU instruction coverage and AVX2/AVX-512VL codegen optimizations (`src/rec/vec.lisp`, `tools/sdmgen`, `cmake/hostcpu.c`)
 - [#432](https://github.com/scarletnx/xspe/issues/432) — a32x86: the forms that still call the interpreter, by count (`tests/amberlith/release.cmake`, `src/rec/a32x86.lisp`)
 - [#527](https://github.com/scarletnx/xspe/issues/527) — rec, isel: guest CPU lowering and browser binary WebAssembly recompiler (RVSDG to .wasm) (`src/isel/`, `src/rec/`, `src/core/vec.lisp`)
-- [#646](https://github.com/scarletnx/xspe/issues/646) — isel: guest-effects drops an instruction's second store (`src/isel/front.lisp`)
 - [#657](https://github.com/scarletnx/xspe/issues/657) — a32x86: on a bus build, LDM, STM, PUSH and POP variants whose guards never hold (`src/isel/symexec.lisp`)
 - [#672](https://github.com/scarletnx/xspe/issues/672) — rec: the PS1's R3000A, what still leaves its blocks for the interpreter (`docs/rec.md`)
 - [#690](https://github.com/scarletnx/xspe/issues/690) — isel: SRAV and RORV not covered on x86-64; the 32-bit BMI2 shifts unmatched (the count's normal form)
@@ -263,7 +262,6 @@ Not in this list: the fold, the call decision, dethunking and hooks (sce-hooks);
 - [#870](https://github.com/scarletnx/xspe/issues/870) — tests: isel_sm53rdna's single-process search sits at ctil's cons bound (`src/isel/tile.lisp`)
 - [#878](https://github.com/scarletnx/xspe/issues/878) — rec: rec-room-p holds a block's pool reads to the values' bound (512), not the reads' (6144) (`src/rec/guest.lisp:127`)
 - [#897](https://github.com/scarletnx/xspe/issues/897) — isel: fesd and frds on x86-64, the conversions' value has no cover (hle too)
-- [#900](https://github.com/scarletnx/xspe/issues/900) — isel: a trap whose raise sits inside a test of the data reads as unknown (the EV6's CVTQL/V) (`src/isel/symexec.lisp`)
 - [#905](https://github.com/scarletnx/xspe/issues/905) — isel/a64: the Advanced SIMD group's arrangements that still run in the interpreter (`src/isel/a64x86.lisp`)
 - [#906](https://github.com/scarletnx/xspe/issues/906) — isel: a VMAP-spelled x86 form's lane body is not a DPB-spelled one's, so lane alternatives are spelled twice (`src/isel/x86vec.lisp`)
 - [#910](https://github.com/scarletnx/xspe/issues/910) — tests: isel_spux86l and isel_spux86f goldens wait for #883's copy cost

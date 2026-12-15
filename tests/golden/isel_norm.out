@@ -66,7 +66,7 @@ static: writes (((:REG 1) . 5)) guards ((NOT (= K 3)))
 static: writes (((:REG 1) IF (= K 1) 10 20)) guards ((OR (= K 1) (= K 2)))
 dead raise: writes (((:REG 2) IF (/= (:REG 1) 0) 1 (:REG 2)) ((:REG 3) . 4)) traps NIL
 dead raise: writes (((:REG 1) . 5)) traps NIL
-dead raise: writes (((:REG 1) . 5)) traps ((= 1 1))
+dead raise: writes (((:REG 1) . 5)) traps (T)
 dead raise: writes (((:REG 2) . 6)) traps ((= (:REG 1) 0))
 flag name vs variable: (((:PLACE (:FLAG CORE::FLAGS CORE::C)) LOGAND 7 (:FLAG CORE::FLAGS CORE::C)))
 flags.c is bit 0 of flags: proved
@@ -91,4 +91,9 @@ lut3 table F0: A
 lut3 table 0F: (WRAP 32 (LOGNOT A))
 lut3 table E8: (LOGIOR (LOGAND A (LOGIOR B C)) (LOGAND (WRAP 32 (LOGNOT A)) (LOGAND B C)))
 lut3 table not known: (LOGIOR (IF (= (BIT-AT LUT 0) 1) (LOGAND (WRAP 32 (LOGNOT A)) (WRAP 32 (LOGNOT B)) (WRAP 32 (LOGNOT C))) 0) (IF (= (BIT-AT LUT 1) 1) (LOGAND (WRAP 32 (LOGNOT A)) (WRAP 32 (LOGNOT B)) C) 0) (IF (= (BIT-AT LUT 2) 1) (LOGAND (WRAP 32 (LOGNOT A)) B (WRAP 32 (LOGNOT C))) 0) (IF (= (BIT-AT LUT 3) 1) (LOGAND (WRAP 32 (LOGNOT A)) B C) 0) (IF (= (BIT-AT LUT 4) 1) (LOGAND A (WRAP 32 (LOGNOT B)) (WRAP 32 (LOGNOT C))) 0) (IF (= (BIT-AT LUT 5) 1) (LOGAND A (WRAP 32 (LOGNOT B)) C) 0) (IF (= (BIT-AT LUT 6) 1) (LOGAND A B (WRAP 32 (LOGNOT C))) 0) (IF (= (BIT-AT LUT 7) 1) (LOGAND A B C) 0))
+data raise: writes (((:REG 3) . 4)) traps ((/= (:REG 1) 0))
+data raise: writes (((:REG 2) . 1)) traps ((NOT (/= (:REG 1) 0)))
+data raise: writes (((:REG 2) IF (/= (:REG 1) 0) 1 2)) traps ((AND (/= (:REG 1) 0) (= (:REG 3) 0)))
+data raise: writes (((:REG 2) . 7)) traps ((= (:REG 4) 0) (AND (/= (:REG 1) 0) (= (:REG 3) 0)))
+multi-store: (((:STORE) MEM-WRITE 32 (WRAP 16 (:REG CORE::RA)) (BSWAP 32 (WRAP 32 (:REG CORE::RB)))) ((:STORE) MEM-WRITE 32 (WRAP 16 (WRAP 16 (+ (:REG CORE::RA) 4))) (BSWAP 32 (WRAP 32 (WRAP 32 (+ (:REG CORE::RB) 1))))))
 [exit 0]

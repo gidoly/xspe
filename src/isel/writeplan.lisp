@@ -56,22 +56,29 @@
                  (proof (let ((*guest-effects-each* t))
                           (guest-effects isa insn assume :host host :memory-model #'identity :slots sl :files fl
                                          :extra-readers extra-readers))))
-            (dolist (e effects)
-              (if (eq (car e) :refused)
-                  (push (list (cadr e) :refused nil (cddr e)) out)
-                  (multiple-value-bind (cost plan) (funcall strategy (car e) (cdr e) assume (lambda () guards))
-                    (if (null cost)
-                        (push (list (car e) :no-cover nil nil) out)
-                        (let* ((g (and (listp proof) (assoc (car e) proof :test #'equal)))
-                               (r (if g
-                                      (prove-writes (list g) (list (cons (car e) plan)) :host host
-                                                    :fields *field-widths* :slots sl
-                                                    :assume `(and ,@guards ,@static-guards) :isa isa)
-                                      (list :unsupported "the proof's effects lack the write"))))
-                          (push (if (eq (car r) :proved)
-                                    (list (car e) :proved cost plan)
-                                    (list (car e) :refuted cost (format nil "~(~A~)" (car r))))
-                                out)))))))))))
+            (let ((seen-targets nil))
+              (dolist (e effects)
+                (if (eq (car e) :refused)
+                    (push (list (cadr e) :refused nil (cddr e)) out)
+                    (let* ((occ (count (car e) seen-targets :test #'equal))
+                           (_ (push (car e) seen-targets)))
+                      (declare (ignore _))
+                      (multiple-value-bind (cost plan) (funcall strategy (car e) (cdr e) assume (lambda () guards))
+                        (if (null cost)
+                            (push (list (car e) :no-cover nil nil) out)
+                            (let* ((g (and (listp proof)
+                                           (loop for p in proof
+                                                 when (equal (car p) (car e))
+                                                   do (if (= occ 0) (return p) (decf occ)))))
+                                   (r (if g
+                                          (prove-writes (list g) (list (cons (car e) plan)) :host host
+                                                        :fields *field-widths* :slots sl
+                                                        :assume `(and ,@guards ,@static-guards) :isa isa)
+                                          (list :unsupported "the proof's effects lack the write"))))
+                              (push (if (eq (car r) :proved)
+                                        (list (car e) :proved cost plan)
+                                        (list (car e) :refuted cost (format nil "~(~A~)" (car r))))
+                                    out)))))))))))))
 
   (defun guest-write-plans (isa host &key names (extra-readers (mapcar #'first (state-fields isa))))
     "GUEST-WRITE-PLAN of every instruction of ISA (or of NAMES) on HOST, in WORKER-COUNT workers, each under the

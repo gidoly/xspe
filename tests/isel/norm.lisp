@@ -142,3 +142,30 @@
     (let ((*assume* (list (cons 'lut k))))
       (format t "lut3 table ~2,'0X: ~S~%" k (cdr (first (symexec '((setq v (lut3 32 lut a b c)))))))))
   (format t "lut3 table not known: ~S~%" (cdr (first (symexec '((setq v (lut3 32 lut a b c))))))))
+
+;; Data-guarded raises (#900): an unconditional raise in one branch of a data
+;; test (CVTQL/V's (when (= 1 1) ...)) leaves the other branch under that test,
+;; and a conditional raise inside a data branch keeps its trap condition
+;; guarded by the branch test instead of turning to :unknown
+(let ((*print-pretty* nil))
+  (dolist (body '(((setf (:reg 3) 4) (when (/= (:reg 1) 0) (setf (:reg 2) 1) (when (= 1 1) (core::raise :overflow))))
+                  ((if (/= (:reg 1) 0) (setf (:reg 2) 1) (core::raise :trap)))
+                  ((if (/= (:reg 1) 0) (progn (setf (:reg 2) 1) (when (= (:reg 3) 0) (core::raise :trap))) (setf (:reg 2) 2)))
+                  ((when (= (:reg 4) 0) (core::raise :trap))
+                   (when (/= (:reg 1) 0) (when (= (:reg 3) 0) (core::raise :overflow)))
+                   (setf (:reg 2) 7))))
+    (multiple-value-bind (w traps) (symexec-traps body)
+      (format t "data raise: writes ~S traps ~S~%" (reverse w) traps))))
+
+;; Multi-store preservation (#646): guest-effects preserves all stores in
+;; execution order rather than dropping earlier stores on the shared (:effect
+;; mem-write) key
+(in-package :core)
+(definsn nrm st2 "1100 ... ra:3 rb:3 111"
+  (set-mem 32 (reg gpr ra) (reg gpr rb))
+  (set-mem 32 (wrap 16 (+ (reg gpr ra) 4)) (wrap 32 (+ (reg gpr rb) 1))))
+(in-package :isel)
+(let* ((*print-pretty* nil)
+       (insn (find-insn 'core::nrm 'core::st2))
+       (effects (guest-effects 'core::nrm insn (guest-assumptions insn))))
+  (format t "multi-store: ~S~%" effects))
