@@ -1,0 +1,72 @@
+;;;; io.lisp - NEC uCOM-4 input/output ports and port bit operations.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+(in-package :isa.ucom4)
+
+(defuc op (:b1 0 14)
+  (:asm "op")
+  (setf (aref (ucom4-port-out cpu) (logand (ucom4-dpl cpu) #xF))
+        (logand (ucom4-acc cpu) #xF)))
+
+(defuc ocd (:b2 1 14 arg)
+  (:asm "ocd" arg)
+  (setf (aref (ucom4-port-out cpu) +uc-port-d+) (logand (ash arg -4) #xF)
+        (aref (ucom4-port-out cpu) +uc-port-c+) (logand arg #xF)))
+
+(defuc ip (:b1 3 2)
+  (:asm "ip")
+  (setf (ucom4-acc cpu)
+        (logand (aref (ucom4-port-in cpu) (logand (ucom4-dpl cpu) #xF)) #xF)))
+
+(defuc ia (:b1 4 0)
+  (:asm "ia")
+  (setf (ucom4-acc cpu)
+        (logand (aref (ucom4-port-in cpu) +uc-port-a+) #xF)))
+
+(defuc oe (:b1 4 4)
+  (:asm "oe")
+  (setf (aref (ucom4-port-out cpu) +uc-port-e+)
+        (logand (ucom4-acc cpu) #xF)))
+
+(defuc tpb (:b1 5 ((0 2) (b 2)))
+  (:asm "tpb" b)
+  (setf (ucom4-skip cpu)
+        (if (/= (logand (aref (ucom4-port-in cpu) (logand (ucom4-dpl cpu) #xF))
+                        (ash 1 b))
+                0)
+            1 0)))
+
+(defuc tpa (:b1 5 ((1 2) (b 2)))
+  (:asm "tpa" b)
+  (setf (ucom4-skip cpu)
+        (if (/= (logand (aref (ucom4-port-in cpu) +uc-port-a+)
+                        (ash 1 b))
+                0)
+            1 0)))
+
+(defuc rpb (:b1 6 ((0 2) (b 2)))
+  (:asm "rpb" b)
+  (setf (aref (ucom4-port-out cpu) (logand (ucom4-dpl cpu) #xF))
+        (logand (aref (ucom4-port-out cpu) (logand (ucom4-dpl cpu) #xF))
+                (lognot (ash 1 b))
+                #xF)))
+
+(defuc reb (:b1 6 ((1 2) (b 2)))
+  (:asm "reb" b)
+  (setf (aref (ucom4-port-out cpu) +uc-port-e+)
+        (logand (aref (ucom4-port-out cpu) +uc-port-e+)
+                (lognot (ash 1 b))
+                #xF)))
+
+(defuc spb (:b1 7 ((0 2) (b 2)))
+  (:asm "spb" b)
+  (setf (aref (ucom4-port-out cpu) (logand (ucom4-dpl cpu) #xF))
+        (logand (logior (aref (ucom4-port-out cpu) (logand (ucom4-dpl cpu) #xF))
+                        (ash 1 b))
+                #xF)))
+
+(defuc seb (:b1 7 ((1 2) (b 2)))
+  (:asm "seb" b)
+  (setf (aref (ucom4-port-out cpu) +uc-port-e+)
+        (logand (logior (aref (ucom4-port-out cpu) +uc-port-e+)
+                        (ash 1 b))
+                #xF)))
