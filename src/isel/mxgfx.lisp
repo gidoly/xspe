@@ -18,11 +18,11 @@
       #:mxgfx-sync-tests #:mxgfx-sync-blend #:mxgfx-sync-input
       #:mxgfx-sync-constants #:mxgfx-sync-stream-out #:mxgfx-sync-condition
       #:mxgfx-sync-texture #:mxgfx-sync
-      #:mxgfx-normalize-viewports #:mxgfx-copy
+      #:mxgfx-normalize-viewports #:mxgfx-copy #:mxgfx-clamp-rect #:mxgfx-init-overlay-gfx
       #:+mxgfx-va-limit+ #:mxgfx-valid-va-p #:mxgfx-clamp-span #:mxgfx-decode-pb-header
       ;; abstract core:gfx operations (draw, draw-indirect, clear, clear-masked, flip, dispatch)
       #:mxgfx-draw #:mxgfx-draw-indirect #:mxgfx-clear #:mxgfx-clear-masked
-      #:mxgfx-clear-surface #:mxgfx-nv-color-texfmt #:mxgfx-flip
+      #:mxgfx-clear-surface #:mxgfx-nv-color-texfmt #:mxgfx-nv-color-bpp #:mxgfx-decode-nv-pixel #:mxgfx-flip
       #:mxgfx-dispatch #:mxgfx-dispatch-indirect
       ;; format and numeric-type classification (compile-time derived from core:*texfmts*)
       #:mxgfx-texfmt-num-kind #:mxgfx-texfmt-bytes
@@ -32,7 +32,7 @@
       #:mxgfx-btag-make #:mxgfx-btag-mode #:mxgfx-btag-op
       #:mxgfx-btag-bank1 #:mxgfx-btag-off1 #:mxgfx-btag-bank2 #:mxgfx-btag-off2
       #:mxgfx-btag-imm #:mxgfx-combine-tags
-      #:mxgfx-cbuf-word #:mxgfx-eval-bindless
+      #:mxgfx-stage-cbuf-group #:mxgfx-cbuf-word #:mxgfx-eval-bindless
       ;; block-linear mip geometry and program hashing
       #:mxgfx-mip-bh #:mxgfx-mip-bd #:mxgfx-target-span
       #:mxgfx-code-hash #:mxgfx-program-hash)
@@ -90,6 +90,43 @@
      nil))
 
 (define-mxgfx-copy)
+
+(defun mxgfx-clamp-rect (gx gy gw gh pw ph)
+  "Clamp signed rectangle (GX, GY, GW, GH) against pass bounds PW x PH -> (values x0 y0 cw ch)."
+  (declare (type (signed-byte 32) gx gy) (type (unsigned-byte 32) gw gh pw ph))
+  (let* ((x0 (min (the (signed-byte 32) pw) (max 0 gx)))
+         (y0 (min (the (signed-byte 32) ph) (max 0 gy)))
+         (x1 (the (signed-byte 32) (min (the (signed-byte 64) pw) (+ (the (signed-byte 64) gx) gw))))
+         (y1 (the (signed-byte 32) (min (the (signed-byte 64) ph) (+ (the (signed-byte 64) gy) gh)))))
+    (declare (type (signed-byte 32) x0 y0 x1 y1))
+    (values x0 y0 (if (> x1 x0) (- x1 x0) 0) (if (> y1 y0) (- y1 y0) 0))))
+
+(defun mxgfx-init-overlay-gfx (dst src width height color-fmt color-view vs ps)
+  "Configure DST from SRC as a single-target fullscreen/quad overlay pass of WIDTH x HEIGHT."
+  (declare (type gfx dst src) (type (unsigned-byte 32) width height color-fmt)
+           (type (unsigned-byte 64) color-view vs ps))
+  (mxgfx-copy dst src)
+  (dotimes (i 8)
+    (setf (gfx-ref dst color-target i format) 0 (gfx-ref dst attachment i view) 0)
+    (when (> i 0)
+      (setf (gfx-ref dst blend i enable) 0 (gfx-ref dst blend i write-enable) 1 (gfx-ref dst blend i write-mask) 0)))
+  (dotimes (i 16) (setf (gfx-ref dst vertex-attribute i enable) 0))
+  (setf (gfx-ref dst color-target count) 1 (gfx-ref dst color-target 0 format) color-fmt
+        (gfx-ref dst attachment 0 view) color-view (gfx-ref dst blend count) 1
+        (gfx-ref dst depth-target format) 0 (gfx-ref dst depth-target stencil-format) 0
+        (gfx-ref dst depth-attachment view) 0 (gfx-ref dst program 0 identity) vs
+        (gfx-ref dst program 1 identity) ps (gfx-ref dst primitive topology) (gfx-code topology triangle-strip)
+        (gfx-ref dst raster polygon-mode-front) (gfx-code polygon-mode fill)
+        (gfx-ref dst raster cull-mode) (gfx-code cull-mode none)
+        (gfx-ref dst raster front-face) (gfx-code front-face counter-clockwise)
+        (gfx-ref dst raster depth-clip) 1 (gfx-ref dst depth-bias enable) 0
+        (gfx-ref dst depth test) 0 (gfx-ref dst depth write) 0 (gfx-ref dst stencil test) 0
+        (gfx-ref dst multisample samples) 1 (gfx-ref dst multisample alpha-to-coverage) 0
+        (gfx-ref dst multisample sample-mask) #xFFFFFFFF (gfx-ref dst vertex-binding count) 0
+        (gfx-ref dst viewport count) 1 (gfx-ref dst viewport 0 x) 0.0 (gfx-ref dst viewport 0 y) 0.0
+        (gfx-ref dst viewport 0 width) (float width 1.0) (gfx-ref dst viewport 0 height) (float height 1.0)
+        (gfx-ref dst viewport 0 min-depth) 0.0 (gfx-ref dst viewport 0 max-depth) 1.0 (gfx-ref dst scissor count) 1)
+  nil)
 
 ;;; ---- 40-bit GMMU VA safety bounds, reset defaults, and pushbuffer header decoding ----------------
 
@@ -195,42 +232,38 @@
           (gfx-ref gfx coordinates origin-height) (isa.sm53:mxf :3d isa.sm53::set-surface-clip-vertical isa.sm53::height vt))
     (dotimes (i 16)
       (if (= on 1)
-          (let* ((sx (mxgfx-finite-f32 (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-viewport-scale-x i)) 0.0))
-                 (sy (mxgfx-finite-f32 (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-viewport-scale-y i)) 0.0))
-                 (sz (mxgfx-finite-f32 (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-viewport-scale-z i)) 0.0))
-                 (tx (mxgfx-finite-f32 (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-viewport-offset-x i)) 0.0))
-                 (ty (mxgfx-finite-f32 (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-viewport-offset-y i)) 0.0))
-                 (tz (mxgfx-finite-f32 (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-viewport-offset-z i)) 0.0))
-                 (sw-raw (isa.sm53::reg-3d ch isa.sm53::set-viewport-coordinate-swizzle i))
-                 (sw (logand sw-raw #x7777))
+          (macrolet ((freg (r) `(mxgfx-finite-f32 (bits-f32 (isa.sm53::reg-3d ch ,r i)) 0.0))
+                     (swz (f) `(isa.sm53:mxf :3d isa.sm53::set-viewport-coordinate-swizzle ,f sw-raw)))
+            (let* ((sx (freg isa.sm53::set-viewport-scale-x))
+                   (sy (freg isa.sm53::set-viewport-scale-y))
+                   (sz (freg isa.sm53::set-viewport-scale-z))
+                   (tx (freg isa.sm53::set-viewport-offset-x))
+                   (ty (freg isa.sm53::set-viewport-offset-y))
+                   (tz (freg isa.sm53::set-viewport-offset-z))
+                   (sw-raw (isa.sm53::reg-3d ch isa.sm53::set-viewport-coordinate-swizzle i))
+                   (sw (logand sw-raw #x7777))
                  ;; UNVERIFIED: derived from ScarletNX vk/render.c (z_near/z_far fallback when scale_z=offset_z=0).
-                 (use-clip (and (= sz 0.0) (= tz 0.0)))
-                 (zn (if use-clip
-                         (mxgfx-clamp01 (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-viewport-clip-min-z i)))
-                         (mxgfx-clamp01 (if from0 tz (- tz sz)))))
-                 (zf (if use-clip
-                         (mxgfx-clamp01 (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-viewport-clip-max-z i)))
-                         (mxgfx-clamp01 (+ tz sz)))))
-            (declare (type single-float sx sy sz tx ty tz zn zf) (type (unsigned-byte 32) sw-raw sw))
-            (setf (gfx-ref gfx viewport i x) (- tx sx)
-                  (gfx-ref gfx viewport i width) (* 2.0 sx)
-                  (gfx-ref gfx viewport i y) (- ty sy)
-                  (gfx-ref gfx viewport i height) (* 2.0 sy)
-                  (gfx-ref gfx viewport i min-depth) zn
-                  (gfx-ref gfx viewport i max-depth) zf
-                  (gfx-ref gfx viewport i swizzle-x) (isa.sm53:mxf :3d isa.sm53::set-viewport-coordinate-swizzle isa.sm53::x sw-raw)
-                  (gfx-ref gfx viewport i swizzle-y) (isa.sm53:mxf :3d isa.sm53::set-viewport-coordinate-swizzle isa.sm53::y sw-raw)
-                  (gfx-ref gfx viewport i swizzle-z) (isa.sm53:mxf :3d isa.sm53::set-viewport-coordinate-swizzle isa.sm53::z sw-raw)
-                  (gfx-ref gfx viewport i swizzle-w) (isa.sm53:mxf :3d isa.sm53::set-viewport-coordinate-swizzle isa.sm53::w sw-raw))
-            (when (= sw negy)
-              (setf (gfx-ref gfx viewport i y) (+ (gfx-ref gfx viewport i y) (gfx-ref gfx viewport i height))
-                    (gfx-ref gfx viewport i height) (- 0.0 (gfx-ref gfx viewport i height)))))
+                   (use-clip (and (= sz 0.0) (= tz 0.0)))
+                   (zn (mxgfx-clamp01 (if use-clip
+                                          (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-viewport-clip-min-z i))
+                                          (if from0 tz (- tz sz)))))
+                   (zf (mxgfx-clamp01 (if use-clip
+                                          (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-viewport-clip-max-z i))
+                                          (+ tz sz)))))
+              (declare (type single-float sx sy sz tx ty tz zn zf) (type (unsigned-byte 32) sw-raw sw))
+              (setf (gfx-ref gfx viewport i x) (- tx sx) (gfx-ref gfx viewport i width) (* 2.0 sx)
+                    (gfx-ref gfx viewport i y) (- ty sy) (gfx-ref gfx viewport i height) (* 2.0 sy)
+                    (gfx-ref gfx viewport i min-depth) zn (gfx-ref gfx viewport i max-depth) zf
+                    (gfx-ref gfx viewport i swizzle-x) (swz isa.sm53::x) (gfx-ref gfx viewport i swizzle-y) (swz isa.sm53::y)
+                    (gfx-ref gfx viewport i swizzle-z) (swz isa.sm53::z) (gfx-ref gfx viewport i swizzle-w) (swz isa.sm53::w))
+              (when (= sw negy)
+                (setf (gfx-ref gfx viewport i y) (+ (gfx-ref gfx viewport i y) (gfx-ref gfx viewport i height))
+                      (gfx-ref gfx viewport i height) (- 0.0 (gfx-ref gfx viewport i height))))))
           (setf (gfx-ref gfx viewport i x) (float (isa.sm53:mxf :3d isa.sm53::set-surface-clip-horizontal isa.sm53::x hz) 1.0)
                 (gfx-ref gfx viewport i y) (float (isa.sm53:mxf :3d isa.sm53::set-surface-clip-vertical isa.sm53::y vt) 1.0)
                 (gfx-ref gfx viewport i width) (float (isa.sm53:mxf :3d isa.sm53::set-surface-clip-horizontal isa.sm53::width hz) 1.0)
                 (gfx-ref gfx viewport i height) (float (isa.sm53:mxf :3d isa.sm53::set-surface-clip-vertical isa.sm53::height vt) 1.0)
-                (gfx-ref gfx viewport i min-depth) 0.0
-                (gfx-ref gfx viewport i max-depth) 1.0
+                (gfx-ref gfx viewport i min-depth) 0.0 (gfx-ref gfx viewport i max-depth) 1.0
                 (gfx-ref gfx viewport i swizzle-x) (gfx-code viewport-swizzle positive-x)
                 (gfx-ref gfx viewport i swizzle-y) (gfx-code viewport-swizzle positive-y)
                 (gfx-ref gfx viewport i swizzle-z) (gfx-code viewport-swizzle positive-z)
@@ -460,6 +493,13 @@
            (dp (if (= ttype (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::three-d))
                    (+ 1 (isa.sm53::mxt :tic-bl h isa.sm53::depth-minus-one))
                    1))
+           (lvls (let ((mx (max w ht dp)) (lim 1))
+                   (declare (type (unsigned-byte 32) mx lim))
+                   (loop while (> mx 1) do (setq mx (ash mx -1) lim (+ lim 1)))
+                   (if (= ttype (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::two-d-no-mipmap))
+                       1
+                       (min (+ 1 (isa.sm53::mxt :tic-bl h isa.sm53::max-mip-level)) lim))))
+           (base-lvl (min (- lvls 1) (isa.sm53::mxt :tic-bl h isa.sm53::res-view-min-mip-level)))
            (pitch (if (= bl 1)
                       (isa.sm53::mx-tex-row-bytes comps w)
                       (ash (isa.sm53::mxt :tic-pitch h isa.sm53::pitch-bits20to5) 5)))
@@ -468,7 +508,7 @@
                              (ash (isa.sm53::mxt :tic-bl h isa.sm53::address-bits31to9) 9))
                      (logior (ash (isa.sm53::mxt :tic-pitch h isa.sm53::address-bits47to32) 32)
                              (ash (isa.sm53::mxt :tic-pitch h isa.sm53::address-bits31to5) 5)))))
-      (declare (type (unsigned-byte 32) w ttype ht dp pitch) (type (unsigned-byte 64) addr))
+      (declare (type (unsigned-byte 32) w ttype ht dp lvls base-lvl pitch) (type (unsigned-byte 64) addr))
       (when (or (= (mxgfx-valid-va-p addr) 0) (= w 0) (= ht 0) (= dp 0) (= layers 0)
                 (and (= bl 0) (= pitch 0)))
         (return-from mxgfx-tic-populate (isa.sm53::mx-tex-refuse gfx u 1)))
@@ -485,12 +525,10 @@
             (gfx-ref gfx texture u width) w
             (gfx-ref gfx texture u height) ht
             (gfx-ref gfx texture u depth) dp
-            (gfx-ref gfx texture u levels) (if (= ttype (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::two-d-no-mipmap))
-                                               1
-                                               (+ 1 (isa.sm53::mxt :tic-bl h isa.sm53::max-mip-level)))
+            (gfx-ref gfx texture u levels) lvls
             (gfx-ref gfx texture u layers) layers
             (gfx-ref gfx texture u base-layer) 0
-            (gfx-ref gfx texture u base-level) (isa.sm53::mxt :tic-bl h isa.sm53::res-view-min-mip-level)
+            (gfx-ref gfx texture u base-level) base-lvl
             (gfx-ref gfx texture u samples) ms
             (gfx-ref gfx texture u srgb) (if (= (isa.sm53::mxt :tic-bl h isa.sm53::s-r-g-b-conversion) 1) 7 0)
             (gfx-ref gfx texture u unnormalized) (if (= (isa.sm53::mxt :tic-bl h isa.sm53::normalized-coords) 0) 1 0)
@@ -742,17 +780,22 @@
                        (ash (min #xFFFF (+ (ldb (byte 16 0) w) (ldb (byte 16 16) w))) 16))))))
     (when (= smask 0)
       (setq aspects (logand aspects (lognot 4))))
-    (mxgfx-sync ch gfx (gfx-ref gfx primitive topology))
-    (gfx-clear-masked gfx aspects (isa.sm53:mxf :3d isa.sm53::clear-surface isa.sm53::mrt-select v) mask
-                      (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-color-clear-value 0))
-                      (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-color-clear-value 1))
-                      (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-color-clear-value 2))
-                      (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-color-clear-value 3))
-                      (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-z-clear-value))
-                      (isa.sm53::reg-3d ch isa.sm53::set-stencil-clear-value)
-                      x0 y0 (if (> x1 x0) (- x1 x0) 0) (if (> y1 y0) (- y1 y0) 0))
-    (setf (gfx-ref gfx clear stencil-mask) smask
-          (gfx-ref gfx clear layer) layer))
+    (let ((cw (if (> x1 x0) (- x1 x0) 0))
+          (ch-px (if (> y1 y0) (- y1 y0) 0)))
+      (declare (type (unsigned-byte 32) cw ch-px))
+      (when (or (= aspects 0) (= cw 0) (= ch-px 0))
+        (return-from mxgfx-clear-surface 0))
+      (mxgfx-sync ch gfx (gfx-ref gfx primitive topology))
+      (gfx-clear-masked gfx aspects (isa.sm53:mxf :3d isa.sm53::clear-surface isa.sm53::mrt-select v) mask
+                        (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-color-clear-value 0))
+                        (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-color-clear-value 1))
+                        (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-color-clear-value 2))
+                        (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-color-clear-value 3))
+                        (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-z-clear-value))
+                        (isa.sm53::reg-3d ch isa.sm53::set-stencil-clear-value)
+                        x0 y0 cw ch-px)
+      (setf (gfx-ref gfx clear stencil-mask) smask
+            (gfx-ref gfx clear layer) layer)))
   1)
 
 (defun mxgfx-nv-color-texfmt (nv-fmt)
@@ -765,6 +808,35 @@
     (4 (isa.sm53::mx-color-texfmt (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::r5g6b5)))
     (5 (isa.sm53::mx-color-texfmt (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::a8bl8gl8rl8)))
     (otherwise 0)))
+
+(defun mxgfx-nv-color-bpp (nv-fmt)
+  "Bytes per pixel (2 or 4) for CPU-presentable Horizon NvColorFormat NV-FMT, or 0 if unsupported."
+  (declare (type (unsigned-byte 32) nv-fmt))
+  (case nv-fmt
+    ((1 2 5) 4)
+    ((4 6 7) 2)
+    (otherwise 0)))
+
+(defun mxgfx-decode-nv-pixel (nv-fmt v)
+  "Decode Horizon NvColorFormat pixel V (1 RGBA8, 2 RGBX8, 4 RGB565, 5 BGRA8, 6 RGBA5551, 7 RGBA4444) into packed RGBA8."
+  (declare (type (unsigned-byte 32) nv-fmt v))
+  (flet ((e5 (c) (logior (ash c 3) (ash c -2))))
+    (case nv-fmt
+      (1 (wrap 32 v))
+      (2 (wrap 32 (logior v #xFF000000)))
+      (4 (let ((r (ldb (byte 5 11) v)) (g (ldb (byte 6 5) v)) (b (ldb (byte 5 0) v)))
+           (declare (type (unsigned-byte 32) r g b))
+           (logior (e5 r) (ash (logior (ash g 2) (ash g -4)) 8) (ash (e5 b) 16) #xFF000000)))
+      (5 (logior (logand v #xFF00FF00) (ash (logand v #xFF) 16) (ldb (byte 8 16) v)))
+      (6 (let ((r (ldb (byte 5 11) v)) (g (ldb (byte 5 6) v)) (b (ldb (byte 5 1) v))
+               (a (if (/= (logand v 1) 0) #xFF000000 0)))
+           (declare (type (unsigned-byte 32) r g b a))
+           (logior (e5 r) (ash (e5 g) 8) (ash (e5 b) 16) a)))
+      (7 (let ((r (* (ldb (byte 4 12) v) 17)) (g (* (ldb (byte 4 8) v) 17))
+               (b (* (ldb (byte 4 4) v) 17)) (a (* (ldb (byte 4 0) v) 17)))
+           (declare (type (unsigned-byte 32) r g b a))
+           (logior r (ash g 8) (ash b 16) (ash a 24))))
+      (otherwise 0))))
 
 (defun mxgfx-flip (gfx buffer address width height pitch nv-fmt)
   "Emit an abstract core:gfx flip for display buffer BUFFER using canonical texfmt for NV-FMT."
@@ -897,26 +969,29 @@
                             (mxgfx-btag-apply op (mxgfx-btag-imm t1) (mxgfx-btag-imm t2))))
           (t 0))))
 
+(defun mxgfx-stage-cbuf-group (stage)
+  "Maxwell bind-group index (0..4) for canonical core:gfx shade-stage STAGE."
+  (declare (type (unsigned-byte 32) stage))
+  (cond ((= stage (gfx-code shade-stage fragment)) 4)
+        ((= stage (gfx-code shade-stage tess-control)) 1)
+        ((= stage (gfx-code shade-stage tess-eval)) 2)
+        ((= stage (gfx-code shade-stage geometry)) 3)
+        (t 0)))
+
 (defun mxgfx-cbuf-word (gfx stage bank word-off)
   "Read 32-bit word WORD-OFF from GFX's constant buffer (bind group for STAGE, slot BANK) via GMMU, or 0."
   (declare (type gfx gfx) (type (unsigned-byte 32) stage bank word-off))
   (when (or (>= bank 18) (>= word-off #x4000))
     (return-from mxgfx-cbuf-word 0))
-  (let* ((grp (cond ((= stage (gfx-code shade-stage fragment)) 4)
-                    ((= stage (gfx-code shade-stage tess-control)) 1)
-                    ((= stage (gfx-code shade-stage tess-eval)) 2)
-                    ((= stage (gfx-code shade-stage geometry)) 3)
-                    (t 0)))
-         (slot (+ (* grp 18) bank)))
-    (declare (type (unsigned-byte 32) grp slot))
-    (let* ((addr (gfx-ref gfx constant-buffer slot address))
-           (sz (gfx-ref gfx constant-buffer slot size))
-           (off (* word-off 4))
-           (end (+ off 4)))
-      (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) sz off end))
-      (if (or (= (mxgfx-valid-va-p addr) 0) (< sz end) (> (+ addr end) +mxgfx-va-limit+))
-          0
-          (isa.sm53:mx-read32 (+ addr off))))))
+  (let* ((slot (+ (* (mxgfx-stage-cbuf-group stage) 18) bank))
+         (addr (gfx-ref gfx constant-buffer slot address))
+         (sz (gfx-ref gfx constant-buffer slot size))
+         (off (* word-off 4))
+         (end (+ off 4)))
+    (declare (type (unsigned-byte 32) slot sz off end) (type (unsigned-byte 64) addr))
+    (if (or (= (mxgfx-valid-va-p addr) 0) (< sz end) (> (+ addr end) +mxgfx-va-limit+))
+        0
+        (isa.sm53:mx-read32 (+ addr off)))))
 
 (defun mxgfx-eval-bindless (gfx stage tag)
   "Evaluate bindless handle descriptor TAG against GFX's bound constant buffers -> u32 handle."
@@ -962,13 +1037,13 @@
 (defun mxgfx-target-span (width height pitch layout tile-mode bpp)
   "Guest memory byte span of a render target (linear or block-linear)."
   (declare (type (unsigned-byte 32) width height pitch layout tile-mode bpp))
-  (if (= layout (gfx-code texture-layout block-linear))
-      (let ((wb (if (> pitch 0) pitch (* width bpp)))
-            (bh (logand tile-mode #xF))
-            (bd (logand (ash tile-mode -4) #xF)))
-        (declare (type (unsigned-byte 32) wb bh bd))
-        (isa.sm53:mx-bl-size wb height 1 bh bd))
-      (* (if (> pitch 0) pitch (* width bpp)) height)))
+  (let ((wb (if (= layout (gfx-code texture-layout block-linear))
+                (if (> pitch 0) pitch (* width bpp))
+                (max pitch (* width bpp)))))
+    (declare (type (unsigned-byte 32) wb))
+    (if (= layout (gfx-code texture-layout block-linear))
+        (isa.sm53:mx-bl-size wb height 1 (logand tile-mode #xF) (logand (ash tile-mode -4) #xF))
+        (* (the (unsigned-byte 64) wb) height))))
 
 (defun mxgfx-code-hash (h gva words)
   "FNV-1a 64-bit hash over WORDS 32-bit shader words at GPU address GVA within 40-bit GMMU space."

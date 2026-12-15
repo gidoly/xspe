@@ -784,6 +784,103 @@
             (progn
               (setf (gfx-ref g2 dispatch buffer) 0)
               (mxgfx-dispatch-indirect g2 #x1000 #xFFFFFFFFFFFFF000 1 1 1 0)
-              (= (gfx-ref g2 dispatch buffer) 0)))))
+              (= (gfx-ref g2 dispatch buffer) 0))))
+
+  ;; Wave 5: clamp-rect, init-overlay-gfx, nv-color decode, stage cbuf groups, TIC mip clamp, clear early-out, linear span
+  (multiple-value-bind (cx cy cw ch-px) (mxgfx-clamp-rect -4 8 40 120 64 64)
+    (multiple-value-bind (ox oy ow oh) (mxgfx-clamp-rect 70 80 16 16 64 64)
+      (multiple-value-bind (hx hy hw hh) (mxgfx-clamp-rect 8 12 #xFFFFFFFF #xFFFFFFFF 64 64)
+        (chk "wave5-clamp-rect"
+             (and (= cx 0) (= cy 8) (= cw 36) (= ch-px 56)
+                  (= ox 64) (= oy 64) (= ow 0) (= oh 0)
+                  (= hx 8) (= hy 12) (= hw 56) (= hh 52))))))
+
+  (let ((ov (make-gfx)))
+    (setf (gfx-ref g2 vertex-attribute 3 enable) 1
+          (gfx-ref g2 depth test) 1)
+    (mxgfx-init-overlay-gfx ov g2 128 96 #xD5 #xABC #x111 #x222)
+    (chk "wave5-init-overlay-gfx"
+         (and (= (gfx-ref ov color-target count) 1)
+              (= (gfx-ref ov color-target 0 format) #xD5)
+              (= (gfx-ref ov attachment 0 view) #xABC)
+              (= (gfx-ref ov program 0 identity) #x111)
+              (= (gfx-ref ov program 1 identity) #x222)
+              (= (gfx-ref ov vertex-attribute 3 enable) 0)
+              (= (gfx-ref ov depth test) 0)
+              (= (gfx-ref ov viewport 0 width) 128.0)
+              (= (gfx-ref ov viewport 0 height) 96.0))))
+
+  (chk "wave5-nv-color-decode"
+       (and (= (mxgfx-nv-color-bpp 1) 4)
+            (= (mxgfx-nv-color-bpp 4) 2)
+            (= (mxgfx-nv-color-bpp 6) 2)
+            (= (mxgfx-nv-color-bpp 7) 2)
+            (= (mxgfx-nv-color-bpp 3) 0)
+            (= (mxgfx-decode-nv-pixel 1 #x12345678) #x12345678)
+            (= (mxgfx-decode-nv-pixel 2 #x00112233) #xFF112233)
+            (= (mxgfx-decode-nv-pixel 4 #xF800) #xFF0000FF)
+            (= (mxgfx-decode-nv-pixel 5 #x11223344) #x11443322)
+            (= (mxgfx-decode-nv-pixel 6 #xF801) #xFF0000FF)
+            (= (mxgfx-decode-nv-pixel 7 #xF00F) #xFF0000FF)
+            (= (mxgfx-decode-nv-pixel 3 #x11223344) 0)))
+
+  (gput #x4100 #xCAFEBABE)
+  (gput #x4104 #xBEEF1234)
+  (gput #x4108 #x00112233)
+  (setf (gfx-ref g2 constant-buffer (+ (* 1 18) 2) address) #x4100
+        (gfx-ref g2 constant-buffer (+ (* 1 18) 2) size) 64
+        (gfx-ref g2 constant-buffer (+ (* 2 18) 2) address) #x4104
+        (gfx-ref g2 constant-buffer (+ (* 2 18) 2) size) 64
+        (gfx-ref g2 constant-buffer (+ (* 3 18) 2) address) #x4108
+        (gfx-ref g2 constant-buffer (+ (* 3 18) 2) size) 64)
+  (chk "wave5-stage-cbuf-groups"
+       (and (= (mxgfx-stage-cbuf-group (gfx-code shade-stage vertex)) 0)
+            (= (mxgfx-stage-cbuf-group (gfx-code shade-stage tess-control)) 1)
+            (= (mxgfx-stage-cbuf-group (gfx-code shade-stage tess-eval)) 2)
+            (= (mxgfx-stage-cbuf-group (gfx-code shade-stage geometry)) 3)
+            (= (mxgfx-stage-cbuf-group (gfx-code shade-stage fragment)) 4)
+            (= (mxgfx-cbuf-word g2 (gfx-code shade-stage tess-control) 2 0) #xCAFEBABE)
+            (= (mxgfx-cbuf-word g2 (gfx-code shade-stage tess-eval) 2 0) #xBEEF1234)
+            (= (mxgfx-cbuf-word g2 (gfx-code shade-stage geometry) 2 0) #x00112233)))
+
+  (let ((tw (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)))
+    (setf (isa.sm53::mxt :tic-bl tw isa.sm53::components) (isa.sm53::mxtv :tic-bl isa.sm53::components isa.sm53::sizes-a8b8g8r8)
+          (isa.sm53::mxt :tic-bl tw isa.sm53::r-data-type) (isa.sm53::mxtv :tic-bl isa.sm53::r-data-type isa.sm53::num-unorm)
+          (isa.sm53::mxt :tic-bl tw isa.sm53::g-data-type) (isa.sm53::mxtv :tic-bl isa.sm53::g-data-type isa.sm53::num-unorm)
+          (isa.sm53::mxt :tic-bl tw isa.sm53::b-data-type) (isa.sm53::mxtv :tic-bl isa.sm53::b-data-type isa.sm53::num-unorm)
+          (isa.sm53::mxt :tic-bl tw isa.sm53::a-data-type) (isa.sm53::mxtv :tic-bl isa.sm53::a-data-type isa.sm53::num-unorm)
+          (isa.sm53::mxt :tic-bl tw isa.sm53::x-source) (isa.sm53::mxtv :tic-bl isa.sm53::x-source isa.sm53::in-r)
+          (isa.sm53::mxt :tic-bl tw isa.sm53::y-source) (isa.sm53::mxtv :tic-bl isa.sm53::y-source isa.sm53::in-g)
+          (isa.sm53::mxt :tic-bl tw isa.sm53::z-source) (isa.sm53::mxtv :tic-bl isa.sm53::z-source isa.sm53::in-b)
+          (isa.sm53::mxt :tic-bl tw isa.sm53::w-source) (isa.sm53::mxtv :tic-bl isa.sm53::w-source isa.sm53::in-a)
+          (isa.sm53::mxt :tic-bl tw isa.sm53::header-version) (isa.sm53::mxtv :tic-bl isa.sm53::header-version isa.sm53::select-blocklinear)
+          (isa.sm53::mxt :tic-bl tw isa.sm53::texture-type) (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::two-d-array)
+          (isa.sm53::mxt :tic-bl tw isa.sm53::address-bits31to9) (ash #x5000 -9)
+          (isa.sm53::mxt :tic-bl tw isa.sm53::width-minus-one) 15
+          (isa.sm53::mxt :tic-bl tw isa.sm53::height-minus-one) 15
+          (isa.sm53::mxt :tic-bl tw isa.sm53::depth-minus-one) 1
+          (isa.sm53::mxt :tic-bl tw isa.sm53::max-mip-level) 12
+          (isa.sm53::mxt :tic-bl tw isa.sm53::res-view-min-mip-level) 9)
+    (dotimes (i 8) (gput (+ +tic-pool+ (* 7 32) (* i 4)) (aref tw i)))
+    (chk "wave5-tic-mip-clamp"
+         (and (= (mxgfx-sync-texture +ch+ g2 5 (logior 7 (ash 5 20))) 1)
+              (= (gfx-ref g2 texture 5 levels) 5)
+              (= (gfx-ref g2 texture 5 base-level) 4))))
+
+  (let ((save-ctl (isa.sm53::mx-r3d +ch+ (isa.sm53:mxr :3d isa.sm53::set-clear-surface-control)))
+        (save-sm (isa.sm53::mx-r3d +ch+ (isa.sm53:mxr :3d isa.sm53::set-stencil-mask))))
+    (setf (isa.sm53::mx-r3d +ch+ (isa.sm53:mxr :3d isa.sm53::set-clear-surface-control))
+          (isa.sm53:mxw :3d isa.sm53::set-clear-surface-control (isa.sm53::respect-stencil-mask 1))
+          (isa.sm53::mx-r3d +ch+ (isa.sm53:mxr :3d isa.sm53::set-stencil-mask)) 0)
+    (setf (gfx-ref g2 clear layer) #xAA)
+    (chk "wave5-clear-surface-early-out"
+         (and (= (mxgfx-clear-surface +ch+ g2 (isa.sm53:mxw :3d isa.sm53::clear-surface (isa.sm53::stencil-enable 1))) 0)
+              (= (gfx-ref g2 clear layer) #xAA)))
+    (setf (isa.sm53::mx-r3d +ch+ (isa.sm53:mxr :3d isa.sm53::set-clear-surface-control)) save-ctl
+          (isa.sm53::mx-r3d +ch+ (isa.sm53:mxr :3d isa.sm53::set-stencil-mask)) save-sm))
+
+  (chk "wave5-target-span-linear-u64"
+       (and (= (mxgfx-target-span 16 4 8 (gfx-code texture-layout linear) 0 4) 256)
+            (= (mxgfx-target-span 65536 65536 0 (gfx-code texture-layout linear) 0 4) #x400000000))))
 
 (format t "isel_mxgfx: ~D checks, ~D fails~%" *checks* *fails*)

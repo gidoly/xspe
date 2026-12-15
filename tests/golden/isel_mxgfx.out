@@ -1,5 +1,5 @@
 maxwell: a texture or sampler index past its pool's largest is refused (counted)
 maxwell: a compare function 0x0000 is no value the class header names: using always
 maxwell: an array or buffer texture is refused: the abstract state has no texture layers (counted)
-isel_mxgfx: 79 checks, 0 fails
+isel_mxgfx: 86 checks, 0 fails
 [exit 0]

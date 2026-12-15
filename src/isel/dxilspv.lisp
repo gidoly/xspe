@@ -42,19 +42,20 @@
               (remove nil
                       (append
                        (spv-scalar-int-tiles)
-                       (list (spv-tile "OpLogicalEqual" :bool '(:bool :bool) :lanes 1)
-                             (spv-tile "OpLogicalNotEqual" :bool '(:bool :bool) :lanes 1)
-                             (spv-tile "OpBitFieldInsert" :u32 '(:u32 :u32 :u32 :u32) :lanes 1)
-                             (spv-tile "OpBitFieldUExtract" :u32 '(:u32 :u32 :u32) :lanes 1)
-                             (spv-tile "OpBitFieldSExtract" :u32 '(:u32 :u32 :u32) :lanes 1)
-                             (spv-tile '(isa.spirv::glsl "SAbs") :u32 '(:u32) :lanes 1)
-                             (spv-tile '(isa.spirv::glsl "UMin") :u32 '(:u32 :u32) :lanes 1)
-                             (spv-tile '(isa.spirv::glsl "UMax") :u32 '(:u32 :u32) :lanes 1)
-                             (spv-tile '(isa.spirv::glsl "SMin") :u32 '(:u32 :u32) :lanes 1)
-                             (spv-tile '(isa.spirv::glsl "SMax") :u32 '(:u32 :u32) :lanes 1)
-                             (spv-tile '(isa.spirv::glsl "FindILsb") :u32 '(:u32) :lanes 1)
-                             (spv-tile '(isa.spirv::glsl "FindUMsb") :u32 '(:u32) :lanes 1)
-                             (spv-tile '(isa.spirv::glsl "FindSMsb") :u32 '(:u32) :lanes 1)))))))
+                       (mapcar (lambda (s) (spv-tile (first s) (second s) (third s) :lanes 1))
+                               '(("OpLogicalEqual" :bool (:bool :bool))
+                                 ("OpLogicalNotEqual" :bool (:bool :bool))
+                                 ("OpBitFieldInsert" :u32 (:u32 :u32 :u32 :u32))
+                                 ("OpBitFieldUExtract" :u32 (:u32 :u32 :u32))
+                                 ("OpBitFieldSExtract" :u32 (:u32 :u32 :u32))
+                                 ((isa.spirv::glsl "SAbs") :u32 (:u32))
+                                 ((isa.spirv::glsl "UMin") :u32 (:u32 :u32))
+                                 ((isa.spirv::glsl "UMax") :u32 (:u32 :u32))
+                                 ((isa.spirv::glsl "SMin") :u32 (:u32 :u32))
+                                 ((isa.spirv::glsl "SMax") :u32 (:u32 :u32))
+                                 ((isa.spirv::glsl "FindILsb") :u32 (:u32))
+                                 ((isa.spirv::glsl "FindUMsb") :u32 (:u32))
+                                 ((isa.spirv::glsl "FindSMsb") :u32 (:u32)))))))))
 
   (defun dxilspv-spv-float-tiles (fenv)
     "Full scalar SPIR-V float tile set including FRem/Fma/Fract/RoundEven/Ceil/Trunc
@@ -332,60 +333,55 @@
         (isa.spirv::spv-put m :code 0)
         (isa.spirv::spv-put m :code ty-fn)
         (isa.spirv:spv-op m isa.spirv::OpLabel :new)
-        (dolist (entry-op ops)
-          (destructuring-bind (dst op rkind okinds args) entry-op
-            (let* ((is-flt (or (eq rkind :f32) (member :f32 okinds)))
-                   (plan (nth-value 1 (if is-flt
-                                          (dxilspv-match-float op rkind okinds)
-                                          (dxilspv-match-int op rkind okinds)))))
-              (unless plan
-                (error "DXIL->SPV-TRANSLATE: no SPIR-V plan for DXIL op ~S" op))
-              (let* ((rtype (dxil-lane-type rkind 1))
-                     (dxil-ops (mapcar (lambda (k) (dxil-lane-type k 1)) okinds))
-                     (lam (isa.dxil:dxil-sem-lambda op rtype :ops dxil-ops))
-                     (params (second lam))
-                     (leaf-map
-                      (mapcar (lambda (p a k)
-                                (let ((existing (cdr (assoc a env :test #'equal))))
-                                  (cons p (or existing
-                                              (let ((cid
-                                                     (cond
-                                                       ((integerp a)
-                                                        (ecase k
-                                                          (:u32 (isa.spirv:spv-op m isa.spirv::OpConstant ty-u32 :new (ldb (byte 32 0) a)))
-                                                          (:f32 (isa.spirv:spv-op m isa.spirv::OpConstant ty-f32 :new (ldb (byte 32 0) a)))
-                                                          (:bool (if (eql a 1)
-                                                                     (isa.spirv:spv-op m isa.spirv::OpConstantTrue ty-bool :new)
-                                                                     (isa.spirv:spv-op m isa.spirv::OpConstantFalse ty-bool :new)))))
-                                                       (t
-                                                        (let* ((idx-id (if (= ssbo-slot 0)
-                                                                           c-zero
-                                                                           (isa.spirv:spv-op m isa.spirv::OpConstant ty-u32 :new ssbo-slot)))
-                                                               (ptr-id (isa.spirv:spv-op m isa.spirv::OpAccessChain ty-pu32 :new ssbo c-zero idx-id))
-                                                               (ld-id  (isa.spirv:spv-op m isa.spirv::OpLoad ty-u32 :new ptr-id)))
-                                                          (incf ssbo-slot)
+        (flet ((ssbo-ptr (slot)
+                 (let ((idx (if (= slot 0) c-zero (isa.spirv:spv-op m isa.spirv::OpConstant ty-u32 :new slot))))
+                   (isa.spirv:spv-op m isa.spirv::OpAccessChain ty-pu32 :new ssbo c-zero idx))))
+          (dolist (entry-op ops)
+            (destructuring-bind (dst op rkind okinds args) entry-op
+              (let* ((is-flt (or (eq rkind :f32) (member :f32 okinds)))
+                     (plan (nth-value 1 (if is-flt
+                                            (dxilspv-match-float op rkind okinds)
+                                            (dxilspv-match-int op rkind okinds)))))
+                (unless plan
+                  (error "DXIL->SPV-TRANSLATE: no SPIR-V plan for DXIL op ~S" op))
+                (let* ((rtype (dxil-lane-type rkind 1))
+                       (dxil-ops (mapcar (lambda (k) (dxil-lane-type k 1)) okinds))
+                       (lam (isa.dxil:dxil-sem-lambda op rtype :ops dxil-ops))
+                       (params (second lam))
+                       (leaf-map
+                        (mapcar (lambda (p a k)
+                                  (let ((existing (cdr (assoc a env :test #'equal))))
+                                    (cons p (or existing
+                                                (let ((cid
+                                                       (cond
+                                                         ((integerp a)
                                                           (ecase k
-                                                            (:u32 ld-id)
-                                                            (:f32 (isa.spirv:spv-op m isa.spirv::OpBitcast ty-f32 :new ld-id))
-                                                            (:bool (isa.spirv:spv-op m isa.spirv::OpINotEqual ty-bool :new ld-id c-zero))))))))
-                                                (push (cons a cid) env)
-                                                cid)))))
-                              params args okinds))
-                     (res-id (dxilspv-emit-plan-words m glsl ty-u32 ty-f32 ty-bool plan leaf-map)))
-                (push (cons dst res-id) env)
-                (setq last-res res-id last-kind rkind)))))
-        (when last-res
-          (let* ((store-val
-                  (ecase last-kind
-                    (:u32 last-res)
-                    (:f32 (isa.spirv:spv-op m isa.spirv::OpBitcast ty-u32 :new last-res))
-                    (:bool (let ((c-one (isa.spirv:spv-op m isa.spirv::OpConstant ty-u32 :new 1)))
-                             (isa.spirv:spv-op m isa.spirv::OpSelect ty-u32 :new last-res c-one c-zero)))))
-                 (out-idx (if (= ssbo-slot 0)
-                              c-zero
-                              (isa.spirv:spv-op m isa.spirv::OpConstant ty-u32 :new ssbo-slot)))
-                 (out-ptr (isa.spirv:spv-op m isa.spirv::OpAccessChain ty-pu32 :new ssbo c-zero out-idx)))
-            (isa.spirv:spv-op m isa.spirv::OpStore out-ptr store-val)))
+                                                            (:u32 (isa.spirv:spv-op m isa.spirv::OpConstant ty-u32 :new (ldb (byte 32 0) a)))
+                                                            (:f32 (isa.spirv:spv-op m isa.spirv::OpConstant ty-f32 :new (ldb (byte 32 0) a)))
+                                                            (:bool (if (eql a 1)
+                                                                       (isa.spirv:spv-op m isa.spirv::OpConstantTrue ty-bool :new)
+                                                                       (isa.spirv:spv-op m isa.spirv::OpConstantFalse ty-bool :new)))))
+                                                         (t
+                                                          (let ((ld-id (isa.spirv:spv-op m isa.spirv::OpLoad ty-u32 :new (ssbo-ptr ssbo-slot))))
+                                                            (incf ssbo-slot)
+                                                            (ecase k
+                                                              (:u32 ld-id)
+                                                              (:f32 (isa.spirv:spv-op m isa.spirv::OpBitcast ty-f32 :new ld-id))
+                                                              (:bool (isa.spirv:spv-op m isa.spirv::OpINotEqual ty-bool :new ld-id c-zero))))))))
+                                                  (push (cons a cid) env)
+                                                  cid)))))
+                                params args okinds))
+                       (res-id (dxilspv-emit-plan-words m glsl ty-u32 ty-f32 ty-bool plan leaf-map)))
+                  (push (cons dst res-id) env)
+                  (setq last-res res-id last-kind rkind)))))
+          (when last-res
+            (let ((store-val
+                   (ecase last-kind
+                     (:u32 last-res)
+                     (:f32 (isa.spirv:spv-op m isa.spirv::OpBitcast ty-u32 :new last-res))
+                     (:bool (let ((c-one (isa.spirv:spv-op m isa.spirv::OpConstant ty-u32 :new 1)))
+                              (isa.spirv:spv-op m isa.spirv::OpSelect ty-u32 :new last-res c-one c-zero))))))
+              (isa.spirv:spv-op m isa.spirv::OpStore (ssbo-ptr ssbo-slot) store-val))))
         (isa.spirv:spv-op m isa.spirv::OpReturn)
         (isa.spirv:spv-op m isa.spirv::OpFunctionEnd)
         (let ((n (isa.spirv:spv-finish m out #x00010300)))
