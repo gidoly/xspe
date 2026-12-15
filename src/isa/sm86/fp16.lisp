@@ -91,28 +91,52 @@
 
 ;;; ---- HFMA2 ([sm86.sail] execute_HFMA2) ----------------------------------------
 
-(defmacro hfma2-extract (sw bits h0-nh1 swap-p abs-p neg-p lo-var hi-var &body body)
+(defmacro hfma2-extract-f32 (sw bits h0-nh1 swap-p abs-p neg-p lo-var hi-var &body body)
+  "Bind LO-VAR and HI-VAR to SW-swizzled, H0_NH1-swapped, abs/neg-modified f16 halves of BITS widened to :f32; refuses sw=1."
   (let ((b (gensym "B")) (s (gensym "SW")) (h (gensym "H"))
         (t0 (gensym "T0")) (t1 (gensym "T1")) (s0 (gensym "S0")) (s1 (gensym "S1")))
     `(let ((,b ,bits) (,s ,sw))
        (cond ((= ,s 1) (raise :not-described))
              ((and ,swap-p (= ,h0-nh1 1) (or (/= ,s 0) (/= ,abs-p 0))) (raise :not-described))
              (t (let* ((,h (if (>= ,s 2) (half-at ,b (- ,s 2)) 0))
-                       (,t0 (if (>= ,s 2) ,h (half-at ,b 0)))
-                       (,t1 (if (>= ,s 2) ,h (half-at ,b 1)))
-                       (,s0 (if (and ,swap-p (= ,h0-nh1 1)) (fneg :f16 ,t1) ,t0))
+                       (,t0 (fcvt :f32 :f16 :rne (if (>= ,s 2) ,h (half-at ,b 0))))
+                       (,t1 (fcvt :f32 :f16 :rne (if (>= ,s 2) ,h (half-at ,b 1))))
+                       (,s0 (if (and ,swap-p (= ,h0-nh1 1)) (fneg :f32 ,t1) ,t0))
                        (,s1 (if (and ,swap-p (= ,h0-nh1 1)) ,t0 ,t1))
-                       (,lo-var (fmod :f16 ,s0 ,abs-p ,neg-p))
-                       (,hi-var (fmod :f16 ,s1 ,abs-p ,neg-p)))
+                       (,lo-var (fmod :f32 ,s0 ,abs-p ,neg-p))
+                       (,hi-var (fmod :f32 ,s1 ,abs-p ,neg-p)))
                   ,@body))))))
 
-(defmacro hfma2-relu (relu holds x)
-  (let ((v (gensym "V")))
-    `(let ((,v ,x))
-       (if (and (= ,relu 1) (= ,holds 1) (= (fcompare-fmt :f16 3 ,v 0) 1)) 0 ,v))))
+(defmacro hfma2-fma-f16 (a b c sat relu holds)
+  "Exact single-rounded RNE binary16 FMA of widened binary32 operands A, B, C via FastTwoSum + 1-ULP tie nudge."
+  (let ((p (gensym "P")) (s (gensym "S")) (p-lt (gensym "PLT"))
+        (hi (gensym "HI")) (lo (gensym "LO")) (e (gensym "E"))
+        (sb (gensym "SB")) (eb (gensym "EB")) (nudge (gensym "ND"))
+        (d (gensym "D")) (s-adj (gensym "SA")) (sat-v (gensym "SV")) (rel-v (gensym "RV")))
+    `(let* ((,p (fmul :f32 :rne ,a ,b))
+            (,s (fadd :f32 :rne ,p ,c))
+            (,p-lt (< (logand (wrap 32 ,p) #x7FFFFFFF) (logand (wrap 32 ,c) #x7FFFFFFF)))
+            (,hi (if ,p-lt ,c ,p))
+            (,lo (if ,p-lt ,p ,c))
+            (,e (fadd :f32 :rne (fsub :f32 :rne ,hi ,s) ,lo))
+            (,sb (wrap 32 ,s))
+            (,eb (wrap 32 ,e))
+            (,nudge (logand (logand (b2i (< (logand ,sb #x7FFFFFFF) #x47800000))
+                                    (- 1 (bit-at ,sb 0)))
+                            (b2i (/= (logand ,eb #x7FFFFFFF) 0))))
+            (,d (fmul :f32 :rne ,s #x33C00000))
+            (,s-adj (if (= ,nudge 1)
+                        (if (= (bit-at (logxor ,sb ,eb) 31) 0)
+                            (fadd :f32 :rne ,s ,d)
+                            (fsub :f32 :rne ,s ,d))
+                        ,s))
+            (,sat-v (gpu-sat :f32 ,s-adj ,sat))
+            (,rel-v (if (and (= ,relu 1) (= ,holds 1) (= (fle :f32 ,sat-v 0) 1)) 0 ,sat-v)))
+       (canon :f16 (fcvt :f16 :f32 :rne ,rel-v)))))
 
 ;; Operand at bits 64..71 carries swizzle f81w2, abs b83, neg b84; the other
 ;; operand (rb in -rr/-cr/-ur, cb/uc in -rc/-ru) carries f60w2 and b-/c-abs/neg.
+;; Exact single rounding: a*b is exact in f32, TwoSum + halfway check eliminates f32->f16 double rounding.
 (defsm86-alu hfma2 (:doc "HFMA2: packed f16x2 fused multiply-add with optional H0_NH1, SAT, RELU")
   (if (or (= b78 1) (= b85 1) (and (= b79 1) (= b77 1)))
       (raise :not-described)
@@ -124,14 +148,13 @@
              (sw-c (if b-at-64 f60w2 f81w2))
              (abs-cv (if b-at-64 abs-c b83))
              (neg-cv (if b-at-64 neg-c b84)))
-        (hfma2-extract f74w2 op-a b86 nil abs-a neg-a a0 a1
-          (hfma2-extract sw-b op-b b86 t abs-bv neg-bv b0 b1
-            (hfma2-extract sw-c op-c b86 nil abs-cv neg-cv c0 c1
-              (let ((r0 (gpu-sat :f16 (canon :f16 (ffma :f16 :rne a0 b0 c0)) b77))
-                    (r1 (gpu-sat :f16 (canon :f16 (ffma :f16 :rne a1 b1 c1)) b77))
-                    (holds (pred-at uni f87w3 b90)))
-                (set-dst uni (pack-half2 (hfma2-relu b79 holds r0)
-                                         (hfma2-relu b79 holds r1))))))))))
+        (hfma2-extract-f32 f74w2 op-a b86 nil abs-a neg-a a0 a1
+          (hfma2-extract-f32 sw-b op-b b86 t abs-bv neg-bv b0 b1
+            (hfma2-extract-f32 sw-c op-c b86 nil abs-cv neg-cv c0 c1
+              (let* ((holds (pred-at uni f87w3 b90))
+                     (r0 (hfma2-fma-f16 a0 b0 c0 b77 b79 holds))
+                     (r1 (hfma2-fma-f16 a1 b1 c1 b77 b79 holds)))
+                (set-dst uni (pack-half2 r0 r1)))))))))
 
 ;;; ---- HSETP2 ([sm86.sail] execute_HSETP2) --------------------------------------
 ;; Re-declare HSETP2 encodings to expose pred-d (81:3) and pred-dn (84:3)

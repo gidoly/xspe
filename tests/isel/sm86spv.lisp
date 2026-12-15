@@ -31,7 +31,7 @@
     isa.sm86::isetp-rr isa.sm86::isetp-ur isa.sm86::uisetp-rr
     isa.sm86::plop3 isa.sm86::uplop3 isa.sm86::psetp
     isa.sm86::p2r-ir isa.sm86::r2p-ir
-    isa.sm86::cs2r isa.sm86::r2ur))
+    isa.sm86::cs2r isa.sm86::r2ur isa.sm86::s2r isa.sm86::s2ur isa.sm86::i2f64-rr))
 
 (defparameter *tilings*
   (let ((*seed* *seed*))
@@ -61,14 +61,15 @@
                  (isa.sm86::fadd-rr isa.sm86::fadd-ur isa.sm86::fmul-rr
                   isa.sm86::fmnmx-rr isa.sm86::fset-rr isa.sm86::fsetp-rr isa.sm86::fsel-rr
                   isa.sm86::hsetp2-rr
-                  isa.sm86::f2i-rr isa.sm86::f2ip isa.sm86::i2f-rr isa.sm86::i2fp-rr isa.sm86::frnd-rr))
+                  isa.sm86::f2i-rr isa.sm86::f2ip isa.sm86::i2f-rr isa.sm86::i2fp-rr isa.sm86::frnd-rr
+                  isa.sm86::f2i64-rr isa.sm86::f2i64-ir isa.sm86::f2i64-cr isa.sm86::f2i64-ur))
                 (:spv-float-flush
                  (isa.sm86::fadd-rr isa.sm86::fmul-rr))
                 (:spv-float-any
                  (isa.sm86::ffma-rr isa.sm86::fmnmx-rr isa.sm86::mufu-rr
                   isa.sm86::f2f-ir isa.sm86::f2fp-rr
                   isa.sm86::hadd2-rr isa.sm86::hmul2-rr isa.sm86::hmnmx2-rr
-                  isa.sm86::hfma2-mma-rr isa.sm86::hfma2-mma-ri))))
+                  isa.sm86::hfma2-mma-rr isa.sm86::hfma2-mma-ri isa.sm86::hfma2-rr))))
   (destructuring-bind (h names) spec
     (let* ((host (isel-host h))
            (tilings (let ((*seed* *seed*))

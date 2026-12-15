@@ -15,9 +15,9 @@
 ;;;;   * Unmapped memory loads (LDG/LDG.NOU, +SPVXL-WHY-MEMORY+)
 ;;;;   * Global stores (STG/STG.NOU), bindless constant buffers (cbuf-cx=1), unsupported modifiers (+SPVXL-WHY-PLAN+)
 ;;;;   * Unresolved bindless or uniform-register texture handles (+SPVXL-WHY-TEXTURE+)
-;;;;   * Deferred groups (not in *SM86SPV-NAMES*, +SPVXL-WHY-UNLISTED+): F2I64/I2F64,
-;;;;     HFMA2 (non-MMA), FSWZADD, warp collectives, matrix/tensor (MOVM/LDSM/HMMA),
-;;;;     TXD/TMML/surfaces/ISBERD/ISBEWR/OUT/STUB_*.
+;;;;   * Deferred groups (not in *SM86SPV-NAMES*, +SPVXL-WHY-UNLISTED+): FSWZADD,
+;;;;     warp collectives, matrix/tensor (MOVM/LDSM/HMMA),
+;;;;     TXD/TMML/surfaces/shared/local/atomics/ISBERD/ISBEWR/OUT/STUB_*.
 
 (in-package :isel)
 
@@ -94,7 +94,8 @@
       isa.sm86::psetp
       isa.sm86::p2r-ir isa.sm86::up2ur-rr isa.sm86::up2ur-ri isa.sm86::up2ur-ir
       isa.sm86::r2p-ir
-      isa.sm86::cs2r isa.sm86::r2ur
+      ;; UNVERIFIED: S2R/S2UR SRZ (#xFF) reads 0 per Ampere SASS; non-SRZ system registers refuse (+SPVXL-WHY-PLAN+).
+      isa.sm86::cs2r isa.sm86::r2ur isa.sm86::s2r isa.sm86::s2ur
       ;; single-precision floating point
       isa.sm86::fadd-rr isa.sm86::fadd-ri isa.sm86::fadd-rc
       isa.sm86::fadd-ir isa.sm86::fadd-cr isa.sm86::fadd-ur isa.sm86::fadd-ru
@@ -117,6 +118,9 @@
       isa.sm86::hmul2-rr isa.sm86::hmul2-cr isa.sm86::hmul2-ur
       isa.sm86::hmnmx2-rr isa.sm86::hmnmx2-cr isa.sm86::hmnmx2-ur
       isa.sm86::hsetp2-rr isa.sm86::hsetp2-rc
+      ;; UNVERIFIED: HFMA2 (non-MMA) lowered via exact F32 widening + TwoSum tie-break; untested on Switch 2.
+      isa.sm86::hfma2-rr isa.sm86::hfma2-rc isa.sm86::hfma2-cr
+      isa.sm86::hfma2-ur isa.sm86::hfma2-ru
       ;; UNVERIFIED: HFMA2.MMA (RZ product + C) lowered via F32 widening; untested on retail Switch 2 hardware
       ;; (HFMA2.MMA-RR matches b-neg=0 with a-neg=0..1; symmetric b-neg=1 is deduplicated by guest-front).
       isa.sm86::hfma2-mma-rr isa.sm86::hfma2-mma-ri
@@ -131,6 +135,9 @@
       isa.sm86::dfma-rr isa.sm86::dfma-rc isa.sm86::dfma-cr
       isa.sm86::dfma-ur isa.sm86::dfma-ru
       isa.sm86::f2f64-rr isa.sm86::f2f64-cr isa.sm86::f2f64-ur
+      ;; UNVERIFIED: F2I.U64.F32 & I2F.F32.U64 decomposed into 32-bit limbs/MSB; untested on Switch 2 hardware.
+      isa.sm86::f2i64-rr isa.sm86::f2i64-ir isa.sm86::f2i64-cr isa.sm86::f2i64-ur
+      isa.sm86::i2f64-rr
       ;; constant buffers and stage I/O
       isa.sm86::ldc isa.sm86::uldc isa.sm86::uldc-idx
       isa.sm86::ald isa.sm86::ast isa.sm86::ipa isa.sm86::ipa-u

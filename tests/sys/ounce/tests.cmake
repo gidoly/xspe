@@ -130,4 +130,8 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQ
         --fs-root ${CMAKE_CURRENT_BINARY_DIR}/horizon/kitfs ${CMAKE_CURRENT_BINARY_DIR}/horizon/exefs2_zbic)
     set_tests_properties(kit_ounce_zbic PROPERTIES FIXTURES_REQUIRED horizon_fix
         PASS_REGULAR_EXPRESSION "${oz_kit_exefs2}")
+    add_test(NAME kit_ounce_peek COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
+        --peek 0x08000000 --fs-root ${CMAKE_CURRENT_BINARY_DIR}/horizon/kitfs ${CMAKE_CURRENT_BINARY_DIR}/horizon/hello.nro)
+    set_tests_properties(kit_ounce_peek PROPERTIES FIXTURES_REQUIRED horizon_fix
+        PASS_REGULAR_EXPRESSION "peek 08000000 14000020")
 endif()

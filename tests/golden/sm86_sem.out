@@ -111,6 +111,8 @@ s2r gtmask                           FFFFFFF0
 s2r gemask                           FFFFFFF8
 s2r tid.x from SV                    00000011
 s2ur ctaid.x into UR8                00000003
+s2r SRZ                              00000000
+s2ur SRZ into UR8                    00000000
 uldc c[2][4]                         8899AABB
 uldc.u8 c[2][5]                      000000AA
 uldc.s8 c[2][5]                      FFFFFFAA

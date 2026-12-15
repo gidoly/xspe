@@ -174,9 +174,10 @@ the Ampere GPU model (done: `ga10f`), the Turing macros (done:
 src/isa/mme2), GPU presenter and NVN hooks wiring (done: `gpuvk.lisp` /
 `gpudx12.lisp` and `XSPE_NN_HOOK_AREAS sys/nx/nvn`), FP16 (done: `a78c.lisp`),
 SM86 to SPIR-V core and `ounce` draw wiring (done: `src/isel/sm86spv.lisp` and
-`src/isel/sm86vk.lisp`, expanded with Wave 4 FP16x2 `HADD2`/`HADD2.F32`/`HFMA2.MMA`/`F2F-IR`
-and Wave 5 `F2IP`, `PSETP`/`BMOV`/`LEPC`/non-RZ `SHF` verification, and watchdog stall
-diagnostics; retail Switch 2 hardware capture `UNVERIFIED`), the T239's fine GMMU, the Switch 2's remaining
+`src/isel/sm86vk.lisp`, expanded with Wave 4 FP16x2 `HADD2`/`HADD2.F32`/`HFMA2.MMA`/`F2F-IR`,
+Wave 5 `F2IP`/`PSETP`/`BMOV`/`LEPC`/non-RZ `SHF` verification and watchdog stall diagnostics,
+and Wave 6 non-MMA `HFMA2`/`F2I64`/`I2F64`/`S2R`/`S2UR` (`SRZ`) and `machine-peek` `--peek`
+support; retail Switch 2 hardware capture `UNVERIFIED`), the T239's fine GMMU, the Switch 2's remaining
 services, and any NVN2 extensions.
 
 ## The command line

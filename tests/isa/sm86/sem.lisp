@@ -176,6 +176,9 @@
     (run1 cpu 's2r :rd 9 :sr #x3c) (want "s2r gemask" (r 9) #xFFFFFFF8)
     (run1 cpu 's2r :rd 9 :sr #x21) (want "s2r tid.x from SV" (r 9) 17)
     (run1 cpu 's2ur :urd 8 :sr #x25) (want "s2ur ctaid.x into UR8" (u 8) 3)
+    (setr 9 #x12345678) (setu 8 #x9ABCDEF0)
+    (run1 cpu 's2r :rd 9 :sr #xff) (want "s2r SRZ" (r 9) 0)
+    (run1 cpu 's2ur :urd 8 :sr #xff) (want "s2ur SRZ into UR8" (u 8) 0)
     ;; ULDC.html: c[2][4] 0x8899AABB, c[2][8] 0x11223344
     (setf (aref *sm86-cb* (+ (* 2 16384) 1)) #x8899AABB (aref *sm86-cb* (+ (* 2 16384) 2)) #x11223344)
     (run1 cpu 'uldc :urd 9 :bank 2 :offset 4 :type 4) (want "uldc c[2][4]" (u 9) #x8899AABB)

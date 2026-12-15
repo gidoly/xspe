@@ -36,6 +36,7 @@
           isa.sm86::prmt-rr isa.sm86::prmt-ir isa.sm86::prmt-ur isa.sm86::uprmt-rr
           isa.sm86::isetp-rr isa.sm86::isetp-ir isa.sm86::uisetp-rr
           isa.sm86::plop3 isa.sm86::uplop3 isa.sm86::psetp isa.sm86::p2r-ir isa.sm86::r2p-ir isa.sm86::cs2r
+          isa.sm86::s2r isa.sm86::s2ur
           isa.sm86::uldc
           isa.sm86::fadd-rr isa.sm86::fadd-ri isa.sm86::fadd-ir isa.sm86::fadd-cr isa.sm86::fadd-ur isa.sm86::fadd-ru
           isa.sm86::fmul-rr isa.sm86::fmul-ir isa.sm86::fmul-cr isa.sm86::fmul-ur
@@ -46,16 +47,19 @@
           isa.sm86::fsel-rr isa.sm86::fsel-ir
           isa.sm86::f2i-rr isa.sm86::f2ip isa.sm86::i2f-rr isa.sm86::i2fp-rr isa.sm86::i2fp-ur isa.sm86::frnd-rr isa.sm86::frnd-ir
           isa.sm86::dadd-rr isa.sm86::dmul-rr isa.sm86::f2f64-rr
+          isa.sm86::f2i64-rr isa.sm86::f2i64-ir isa.sm86::f2i64-cr isa.sm86::f2i64-ur
+          isa.sm86::i2f64-rr
           isa.sm86::bar isa.sm86::membar isa.sm86::ldg isa.sm86::ldg-nou))
 
 (define-spv-translator sm86xla :isa isa.sm86::sm86 :hosts (:spv-float-any)
   :combine ((isa.sm86::b78 isa.sm86::b77))
   :decode isa.sm86::sm86-decode :guard isa.sm86::sm86-guard
   :arrays ((isa.sm86::*sm86-cb* :bank-words 16384 :set 1))
-  :names (isa.sm86::exit isa.sm86::mov-ir isa.sm86::lop3-ri isa.sm86::i2f-rr isa.sm86::fadd-rr isa.sm86::mufu-rr isa.sm86::ffma-rr
+  :names (isa.sm86::exit isa.sm86::mov-ir isa.sm86::umov-ir isa.sm86::lop3-ri isa.sm86::i2f-rr isa.sm86::fadd-rr isa.sm86::mufu-rr isa.sm86::ffma-rr
           isa.sm86::f2f-ir isa.sm86::f2fp-rr
           isa.sm86::hadd2-rr isa.sm86::hmul2-rr isa.sm86::hmnmx2-rr
-          isa.sm86::hfma2-mma-rr isa.sm86::hfma2-mma-ri))
+          isa.sm86::hfma2-mma-rr isa.sm86::hfma2-mma-ri
+          isa.sm86::hfma2-rr isa.sm86::hfma2-ur isa.sm86::hfma2-ru))
 
 (define-spv-translator sm86xlf :isa isa.sm86::sm86 :hosts (:spv-float-flush-fma :spv-float-fma)
   :device-modes (:nan-preserve :denorm-preserve :denorm-flush :fma)
@@ -178,6 +182,20 @@
            (dmul-rr :rd 28 :ra 26 :rb 24 :b-abs 1)
            (f2f64-rr :rd 30 :rb 28 :f75w2 2 :f84w2 3 :f78w2 0 :b80 0)
            (exit)))
+   (cons "w6-i64-sr"
+         '((umov-ir :rd 2 :imm #x4F800001)
+           (s2r :rd 14 :sr 255)
+           (s2ur :urd 3 :sr 255)
+           (i2f-rr :rd 15 :rb 1 :f84w2 2 :f75w2 2 :f78w2 0 :b74 1)
+           (fadd-rr :rd 16 :ra 15 :rb 255)
+           (f2i64-rr :rd 18 :rb 16 :f75w2 3 :f84w2 2 :f78w2 3 :b72 0)
+           (f2i64-ir :rd 20 :imm #x4F800001 :f75w2 3 :f84w2 2 :f78w2 0 :b72 0)
+           (f2i64-cr :rd 22 :cbuf-bank 0 :cbuf-offset 12 :f75w2 3 :f84w2 2 :f78w2 0 :b72 0)
+           (f2i64-ur :rd 24 :ub 2 :f75w2 3 :f84w2 2 :f78w2 2 :b72 0)
+           (i2f64-rr :rd 26 :rb 18 :f75w2 2 :f84w2 3 :f78w2 0 :b74 0)
+           (i2f64-rr :rd 27 :rb 20 :f75w2 2 :f84w2 3 :f78w2 2 :b74 0)
+           (i2f64-rr :rd 28 :rb 22 :f75w2 2 :f84w2 3 :f78w2 3 :b74 0)
+           (exit)))
    (cons "flow"
          '((mov-ir :rd 10 :imm 0)
            (lop3-ri :rd 11 :ra 1 :rb 255 :imm 7 :lut #xA0)
@@ -245,6 +263,17 @@
            (hadd2-rr :rd 33 :ra 22 :rb 24 :f74w2 2 :f60w2 3 :b77 1 :b78 1)
            (hfma2-mma-rr :rd 34 :ra 255 :rb 255 :rc 24 :a-neg 1 :f73w19 4)
            (hfma2-mma-ri :rd 35 :ra 255 :rb 255 :imm #x40003C00 :a-neg 1)
+           (umov-ir :rd 2 :imm #x3C003800)
+           (mov-ir :rd 36 :imm #x0C010C01)
+           (mov-ir :rd 37 :imm #x08000800)
+           (mov-ir :rd 38 :imm #x04000400)
+           (hfma2-rr :rd 39 :ra 22 :rb 24 :rc 36 :f74w2 0 :f60w2 0 :f81w2 0)
+           (hfma2-rr :rd 40 :ra 36 :rb 37 :rc 38 :f74w2 0 :f60w2 0 :f81w2 0)
+           (hfma2-rr :rd 41 :ra 22 :rb 24 :rc 36 :f74w2 2 :f60w2 3 :f81w2 2 :b77 1)
+           (hfma2-rr :rd 42 :ra 22 :rb 24 :rc 36 :f74w2 0 :f60w2 0 :f81w2 0 :b79 1)
+           (hfma2-rr :rd 43 :ra 22 :rb 24 :rc 36 :f74w2 0 :f60w2 0 :f81w2 0 :b86 1)
+           (hfma2-ur :rd 44 :ra 22 :ub 2 :rc 36 :f74w2 0 :f60w2 0 :f81w2 0)
+           (hfma2-ru :rd 45 :ra 22 :rb 24 :uc 2 :f74w2 0 :f60w2 0 :f81w2 0)
            (exit)))))
 
 (defun x86lf-programs ()

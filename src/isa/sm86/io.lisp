@@ -162,10 +162,18 @@
        (#x3a (wrap 32 (- (ash 2 lane) 1)))
        (#x3b (wrap 32 (lognot (- (ash 2 lane) 1))))
        (#x3c (wrap 32 (lognot (- (ash 1 lane) 1))))
+       (#xff 0)
        (t (aref (sm86-sv cpu) n)))))
 
-(defsm86 s2r (:doc "S2R: a system register") (set-reg gpr rd (sysreg sr)))
-(defsm86 s2ur (:doc "S2UR: a system register into a uniform register") (set-reg ugpr urd (sysreg sr)))
+;; UNVERIFIED: SRZ (#xFF) reads 0 per Ampere SASS; non-SRZ S2R/S2UR read sm86-sv in interpreter and refuse in sm86spv.
+(defsm86 s2r (:doc "S2R: a system register")
+  (if (= sr #xff)
+      (set-reg gpr rd 0)
+      (set-reg gpr rd (sysreg sr))))
+(defsm86 s2ur (:doc "S2UR: a system register into a uniform register")
+  (if (= sr #xff)
+      (set-reg ugpr urd 0)
+      (set-reg ugpr urd (sysreg sr))))
 
 ;;; ---- ULDC, ULDC.IDX ---------------------------------------------------------------
 ;; the constant of type KIND at byte address A of bank B: a byte or a

@@ -56,6 +56,9 @@ uisetp-rr: 4 plans, verified 32/32
 plop3: 5 plans, verified 40/40
 uplop3: 4 plans, verified 32/32
 psetp: 4 plans, verified 32/32
+s2r: 2 plans, verified 12/12
+s2ur: 1 plans, verified 8/8
+i2f64-rr: 3 plans, verified 0/0
 iadd3-rr: proved
 iadd3-rr/2: proved
 iadd3-rr/3: proved
@@ -256,7 +259,13 @@ psetp: proved
 psetp/2: proved
 psetp/3: proved
 psetp/4: proved
-sm86 int on spv: 200 coverings, proved 200
+s2r: proved
+s2r/2: proved
+s2ur: proved
+i2f64-rr: proved
+i2f64-rr/2: proved
+i2f64-rr/3: proved
+sm86 int on spv: 206 coverings, proved 206
 == :spv-float
 fadd-rr: 8 plans, verified 64/64
 fadd-ur: 8 plans, verified 64/64
@@ -268,10 +277,14 @@ fsel-rr: 7 plans, verified 56/56
 f2i-rr: 5 plans, verified 2/2
 i2f-rr: 3 plans, verified 0/0
 frnd-rr: 4 plans, verified 0/0
+f2i64-rr: 4 plans, verified 0/0
+f2i64-ir: 2 plans, verified 0/0
+f2i64-cr: 4 plans, verified 0/0
+f2i64-ur: 4 plans, verified 0/0
 hsetp2-rr: 6 plans, verified 0/0
 i2fp-rr: 3 plans, verified 8/8
 f2ip: 2 plans, verified 8/8
-:spv-float proofs: proved 59, unsupported 10, not proved 8
+:spv-float proofs: proved 63, unsupported 10, not proved 18
 :spv-float no plan:
 == :spv-float-flush
 fadd-rr: 2 plans, verified 10/10
@@ -279,17 +292,18 @@ fmul-rr: 2 plans, verified 8/8
 :spv-float-flush proofs: proved 4, unsupported 0, not proved 0
 :spv-float-flush no plan:
 == :spv-float-any
-ffma-rr: 10 plans, verified 80/80
+ffma-rr: 10 plans, verified 78/80
 fmnmx-rr: 8 plans, verified 64/64
-mufu-rr: 5 plans, verified 35/40
+mufu-rr: 5 plans, verified 34/40
 f2f-ir: 2 plans, verified 0/0
-hadd2-rr: 8 plans, verified 61/64
+hadd2-rr: 8 plans, verified 58/64
 hmul2-rr: 7 plans, verified 0/0
 hmnmx2-rr: 7 plans, verified 56/56
+hfma2-rr: 11 plans, verified 76/88
 f2fp-rr: 6 plans, verified 48/48
 hfma2-mma-rr: 3 plans, verified 0/0
 hfma2-mma-ri: 2 plans, verified 0/0
-:spv-float-any proofs: proved 10, unsupported 32, not proved 16
+:spv-float-any proofs: proved 11, unsupported 42, not proved 16
 :spv-float-any no plan:
 == wave2 memory and barriers
 ldg-nou: 3 plans, verified 24/24
