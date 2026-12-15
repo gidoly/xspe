@@ -325,9 +325,14 @@ static void state_now(const char *kind, const char *name, char state[65])
 {
 	if (!strcmp(kind, "set")) {
 		const char *v = ctil_setting(name);
-		if (v)
-			hex_of(v, strlen(v), state);
-		else
+		if (!strcmp(name, "search-cache")) {
+			const char *mode = (v && *v) ? "on" : "off";
+			hex_of(mode, strlen(mode), state);
+		} else if (v) {
+			char cbuf[CTIL_LISP_PATH_MAX];
+			const char *canon = ctil_canon_path(v, cbuf, sizeof cbuf);
+			hex_of(canon, strlen(canon), state);
+		} else
 			strcpy(state, "none");
 	} else if (!strcmp(kind, "file")) {
 		char pbuf[CTIL_LISP_PATH_MAX];
@@ -426,7 +431,7 @@ void runcache_note_load(const char *path, const void *bytes, size_t n, const cha
 		add_file(&rc.loaded, path, bytes, n);
 	} else {
 		char cbuf[CTIL_LISP_PATH_MAX];
-		runcache_note("file", ctil_canon_path(path, cbuf, sizeof cbuf), hex); /* a LOAD of the Lisp's own */
+		runcache_note("file", ctil_canon_file_path(path, cbuf, sizeof cbuf), hex); /* a LOAD of the Lisp's own */
 	}
 }
 

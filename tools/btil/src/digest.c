@@ -236,14 +236,42 @@ const char *ctil_canon_path(const char *path, char *buf, size_t cap)
 	}
 	if (path[rlen] != '/' && path[rlen] != '\\')
 		return path;
-	if (4 + 1 + strlen(path + rlen + 1) + 1 > cap)
+	i = rlen + 1;
+	while (path[i] == '/' || path[i] == '\\')
+		i++;
+	if (path[i] == '\0') {
+		snprintf(buf, cap, "$SRC");
+		return buf;
+	}
+	if (4 + 1 + strlen(path + i) + 1 > cap)
 		return path;
 	memcpy(buf, "$SRC/", 5);
 	pos = 5;
-	for (i = rlen + 1; path[i]; i++)
+	for (; path[i]; i++)
 		buf[pos++] = path[i] == '\\' ? '/' : path[i];
 	buf[pos] = 0;
 	return buf;
+}
+
+const char *ctil_canon_file_path(const char *path, char *buf, size_t cap)
+{
+	const char *c = ctil_canon_path(path, buf, cap);
+	if (c != path)
+		return c;
+#ifdef _WIN32
+	if (path && buf && cap > 0 && !(path[0] == '\\' && path[1] == '\\')) {
+		size_t n = strlen(path), i;
+		if (n + 1 <= cap) {
+			for (i = 0; i < n; i++)
+				buf[i] = path[i] == '\\' ? '/' : path[i];
+			if (n >= 2 && buf[1] == ':' && buf[0] >= 'A' && buf[0] <= 'Z')
+				buf[0] = (char)(buf[0] - 'A' + 'a');
+			buf[n] = 0;
+			return buf;
+		}
+	}
+#endif
+	return path;
 }
 
 const char *ctil_uncanon_path(const char *path, char *buf, size_t cap)
@@ -275,7 +303,7 @@ void ctil_note_file(const char *path)
 	size_t n;
 	unsigned char *p = ctil_read_whole(path, &n);
 	char hex[65], cbuf[CTIL_LISP_PATH_MAX];
-	const char *canon = ctil_canon_path(path, cbuf, sizeof cbuf);
+	const char *canon = ctil_canon_file_path(path, cbuf, sizeof cbuf);
 	if (p)
 		ctil_note_input("file", canon, strlen(canon), p, n);
 	else
@@ -291,7 +319,7 @@ void ctil_note_file(const char *path)
 void ctil_note_probe(const char *path, int there)
 {
 	char cbuf[CTIL_LISP_PATH_MAX];
-	const char *canon = ctil_canon_path(path, cbuf, sizeof cbuf);
+	const char *canon = ctil_canon_file_path(path, cbuf, sizeof cbuf);
 	ctil_note_input(there ? "probe there" : "probe missing", canon, strlen(canon), "", 0);
 	if (runcache_notes())
 		runcache_note("probe", canon, there ? "there" : "missing");
@@ -303,14 +331,22 @@ void ctil_note_setting(const char *name, const char *value)
 	if (!strcmp(name, "search-cache")) {
 		const char *mode = (value && *value) ? "on" : "off";
 		ctil_note_input("set", name, strlen(name), mode, strlen(mode));
-	} else {
-		ctil_note_input(value ? "set" : "no set", name, strlen(name), value ? value : "",
-				value ? strlen(value) : 0);
+		if (runcache_notes()) {
+			bytes_hex(mode, strlen(mode), hex);
+			runcache_note("set", name, hex);
+		}
+		return;
 	}
-	if (runcache_notes()) {
-		if (value)
-			bytes_hex(value, strlen(value), hex);
-		runcache_note("set", name, value ? hex : "none");
+	{
+		char cbuf[CTIL_LISP_PATH_MAX];
+		const char *canon = value ? ctil_canon_path(value, cbuf, sizeof cbuf) : NULL;
+		ctil_note_input(canon ? "set" : "no set", name, strlen(name), canon ? canon : "",
+				canon ? strlen(canon) : 0);
+		if (runcache_notes()) {
+			if (canon)
+				bytes_hex(canon, strlen(canon), hex);
+			runcache_note("set", name, canon ? hex : "none");
+		}
 	}
 }
 
