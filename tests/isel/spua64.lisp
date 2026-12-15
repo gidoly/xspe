@@ -123,3 +123,11 @@
              (isa.spu::cgt . isa.spu::clgt)))
   (let ((v (second (assoc (car m) *spu-a64-tilings*))))
     (format t "~(~A~)'s plan as ~(~A~): ~(~A~)~%" (car m) (cdr m) (car (prove-spu-a64-variant (cdr m) v)))))
+
+(with-isel-host ((isel-host :a64))
+  (let ((*prove-isa* 'isa.spu::spu))
+    (dolist (entry *spu-a64-tilings*)
+      (dolist (v (cdr entry))
+        (let ((want (writes-shared-cost (third v) #'write-kind)))
+          (assert (and (integerp (first v)) (>= (first v) 0) (= (first v) want)) ()
+                  "~(~A~): variant cost ~S /= shared cost ~S" (car entry) (first v) want))))))

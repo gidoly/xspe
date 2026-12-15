@@ -125,6 +125,16 @@
           (list all-out most)
           (list most))))
 
+  (defun variant-writes-cost (costs writes)
+    "the whole cost of WRITES given their strategy COSTS: on a host with
+     whole-plan pricing (*PLAN-COST* or :share-saving), the sum less the
+     cross-write sharing saving; on an additive host, WRITES-SHARED-COST
+     directly, because lane and widened covers already return shared argument
+     costs below WRITES-TREE-COST"
+    (if (or *plan-cost* (and *isel-host* (host-entry *isel-host* :share-saving nil)))
+        (- (reduce #'+ costs :initial-value 0) (writes-share-saving writes #'write-kind))
+        (writes-shared-cost writes #'write-kind)))
+
   (defun case-variant (kept contracts assume guards seed-guards)
     "the variant (cost guards writes assume) of the writes KEPT ((target cost plan cost0 plan0 contract) ...),
      the others left out under CONTRACTS, after the case's GUARDS and SEED-GUARDS"
@@ -133,9 +143,9 @@
            ;; a subplan several writes or forms read is computed once (tile.lisp), so the
            ;; engines' cheaper plan for one write may cost the variant a subplan the
            ;; cover's plans shared: the variant keeps whichever is cheaper whole
-           (cost (- (reduce #'+ (mapcar #'second kept) :initial-value 0) (writes-share-saving writes #'write-kind))))
+           (cost (variant-writes-cost (mapcar #'second kept) writes)))
       (unless (equal writes0 writes)
-        (let ((c0 (- (reduce #'+ (mapcar #'fourth kept) :initial-value 0) (writes-share-saving writes0 #'write-kind))))
+        (let ((c0 (variant-writes-cost (mapcar #'fourth kept) writes0)))
           (when (< c0 cost) (setq cost c0 writes writes0))))
       ;; a seed's guard (front.lisp) after the field tests: the strategies never saw it
       (list cost (append guards seed-guards (mapcan (lambda (w) (plan-static-guards (cdr w))) writes) contracts)
