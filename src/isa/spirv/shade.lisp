@@ -961,6 +961,30 @@
         (spv-op m OpCapability 'ImageQuery)
         (spv-op m OpCompositeConstruct (sps-v4u32 sh) :new w h d lvls)))))
 
+(defun sps-tex-lod (sh unit dim flags x y z)
+  "texture UNIT queried for mipmap level and lambda (OpImageQueryLod) -> v4u32
+   (int(unclamped*256), int(clamped*256), 0, 0), or 0 when UNIT mismatches or stage is not Fragment (UNVERIFIED)"
+  (declare (type spv-shader sh) (type u8 unit dim flags) (type u32 x y z))
+  (let ((si (if (= (sps-stage sh) (gfx-code shade-stage fragment))
+                (sps-tex-unit sh unit dim flags)
+                0)))
+    (declare (type u32 si))
+    (if (= si 0)
+        0
+        (let* ((m (sps-m sh))
+               (co (sps-tex-coords sh dim (logand flags (lognot +shade-sample-array+)) x y z 0))
+               (lod (spv-op m OpImageQueryLod (sps-t-v2f32 sh) :new si co))
+               (scale (sps-f32 sh 256.0))
+               (lam (spv-op m OpFMul (sps-t-f32 sh) :new
+                            (spv-op m OpCompositeExtract (sps-t-f32 sh) :new lod 1) scale))
+               (mip (spv-op m OpFMul (sps-t-f32 sh) :new
+                            (spv-op m OpCompositeExtract (sps-t-f32 sh) :new lod 0) scale))
+               (c0 (spv-op m OpBitcast (sps-t-u32 sh) :new (spv-op m OpConvertFToS (sps-t-i32 sh) :new lam)))
+               (c1 (spv-op m OpBitcast (sps-t-u32 sh) :new (spv-op m OpConvertFToS (sps-t-i32 sh) :new mip)))
+               (z0 (sps-u32 sh 0)))
+          (spv-op m OpCapability 'ImageQuery)
+          (spv-op m OpCompositeConstruct (sps-v4u32 sh) :new c0 c1 z0 z0)))))
+
 (defun sps-texture-size (sh unit)
   "the level-0 size of texture UNIT (already declared) as a vec4 (w h 1 1) of floats"
   (declare (type spv-shader sh) (type u8 unit))

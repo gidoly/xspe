@@ -361,6 +361,32 @@
                     (mov-ir :rd 3 :imm #x3F800000)
                     (exit)))))
       (loop for w in words for i from 0 do (setf (aref (sm86spv-code x) i) w))
-      (spvc-write-spv "sm86-fs-ipau" x (sm86spv-translate x (length words) 0 0)))))
+      (spvc-write-spv "sm86-fs-ipau" x (sm86spv-translate x (length words) 0 0))))
+  ;; 8. FS TMML (2D + 2D array) and VS TMML refusal
+  (let ((fs-sph (spvc-sph4 0 #x000C5482 5 #x80000000 6 #xAA 18 #xF)))
+    (spvc-check= "fs setup for tmml" (sm86spv-setup-sph4 x fs-sph (gfx-code shade-stage fragment)) 1)
+    (let ((words (spvc-asm
+                  '((tmml :rd 0 :ra 4 :rb 255 :rd2 255 :handle 8 :mask 3 :dim 1 :f16 0 :scr 0)
+                    (mov-ir :rd 2 :imm 0)
+                    (mov-ir :rd 3 :imm #x3F800000)
+                    (exit)))))
+      (loop for w in words for i from 0 do (setf (aref (sm86spv-code x) i) w))
+      (spvc-write-spv "sm86-fs-tmml" x (sm86spv-translate x (length words) 0 0))
+      (spvc-check= "fs tmml tex-used" (logbitp 0 (sm86spv-tex-used x)) t))
+    (let ((words (spvc-asm
+                  '((tmml :rd 0 :ra 4 :rb 255 :rd2 255 :handle 12 :mask 3 :dim 5 :f16 0 :scr 0)
+                    (mov-ir :rd 2 :imm 0)
+                    (mov-ir :rd 3 :imm #x3F800000)
+                    (exit)))))
+      (loop for w in words for i from 0 do (setf (aref (sm86spv-code x) i) w))
+      (spvc-write-spv "sm86-fs-tmml-arr" x (sm86spv-translate x (length words) 0 0))))
+  (let ((vs-sph (spvc-sph4 0 #x020C0481 6 #xF 10 #x80000000 13 #x000FF000 18 1)))
+    (spvc-check= "vs setup for tmml refusal" (sm86spv-setup-sph4 x vs-sph (gfx-code shade-stage vertex)) 1)
+    (let ((words (spvc-asm
+                  '((tmml :rd 0 :ra 4 :rb 255 :rd2 255 :handle 8 :mask 3 :dim 1 :f16 0 :scr 0)
+                    (exit)))))
+      (loop for w in words for i from 0 do (setf (aref (sm86spv-code x) i) w))
+      (spvc-check= "vs tmml refused" (sm86spv-translate x (length words) 0 0) 0)
+      (spvc-check= "vs tmml why" (sm86spv-why x) +spvxl-why-texture+))))
 
 (format t "PASS: sm86spvcore~%")

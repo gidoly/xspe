@@ -41,7 +41,7 @@
           (ash (logand handle #xF) 16) (ash (logand x #xF) 12) (ash (logand y #xF) 8)
           (ash (logand (logxor z (ash z -28)) #xF) 4) (logand (logxor dx0 dy0 dx1 dy1) #xF)))
 
-(defun sm53-tex-lod (k handle dim flags x y z)
+(defun core::shade-tex-lod (k handle dim flags x y z)
   (declare (type (unsigned-byte 8) k dim flags) (type (unsigned-byte 32) handle x y z) (ignore y z))
   (logior (ash k 28) (ash dim 24) (ash flags 20) (ash (logand handle #xFF) 8) (logand x #xFF)))
 

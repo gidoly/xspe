@@ -367,7 +367,7 @@
   (logior (ash k 28) (ash dim 24) (ash flags 16)
           (ash (logand handle #xFF) 8) (logand (+ x dx0) #xFF)))
 
-(defun sm86-tex-lod (k handle dim flags x y z)
+(defun core::shade-tex-lod (k handle dim flags x y z)
   (declare (type (unsigned-byte 8) k dim flags)
            (type (unsigned-byte 32) handle x y z)
            (ignore y z))

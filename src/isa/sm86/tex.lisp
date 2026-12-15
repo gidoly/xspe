@@ -333,10 +333,10 @@
                 (fl ,(if (= arr 1) 4 0)))
            (declare (type (unsigned-byte 32) h tx ty tz) (type (unsigned-byte 8) fl))
            (tex-write-results 1
-             (sm86-tex-lod 0 h ,sdim-c fl tx ty tz)
-             (sm86-tex-lod 1 h ,sdim-c fl tx ty tz)
-             (sm86-tex-lod 2 h ,sdim-c fl tx ty tz)
-             (sm86-tex-lod 3 h ,sdim-c fl tx ty tz))))))
+             (shade-tex-lod 0 h ,sdim-c fl tx ty tz)
+             (shade-tex-lod 1 h ,sdim-c fl tx ty tz)
+             (shade-tex-lod 2 h ,sdim-c fl tx ty tz)
+             (shade-tex-lod 3 h ,sdim-c fl tx ty tz))))))
 
 (defsm86 tmml (:doc "TMML: query mipmap level and lambda (HYPOTHESIS)")
   (case dim

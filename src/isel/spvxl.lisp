@@ -312,7 +312,7 @@
         ;; a texture tile (spv.lisp): its unit and operands to NAME-TEX, which writes the operation once
         ((and (consp op) (eq (car op) :tex))
          (destructuring-bind (what dim mode flags k) (cdr op)
-           `(,(gpuxl-sym name "TEX") x ,(ecase what (:sample 0) (:fetch 1) (:gather 2) (:query 3))
+           `(,(gpuxl-sym name "TEX") x ,(ecase what (:sample 0) (:fetch 1) (:gather 2) (:query 3) (:lod 4))
              ,dim ,mode ,flags ,k
              ,@(subseq '(a b c d e f) 0 nargs) ,@(make-list (- 6 nargs) :initial-element 0))))
         ((and (eq kind :u32) (member op '("OpConvertSToF" "OpConvertUToF") :test #'equal))
@@ -1099,10 +1099,11 @@
                          (0 (isa.spirv::sps-tex-sample sh slot dim mode flags ca cb c d e))
                          (1 (isa.spirv::sps-tex-fetch sh slot dim flags a b c d))
                          (2 (isa.spirv::sps-tex-gather sh slot dim flags mode a b c d))
-                         (otherwise (isa.spirv::sps-tex-query sh slot a))))))
+                         (3 (isa.spirv::sps-tex-query sh slot a))
+                         (otherwise (isa.spirv::sps-tex-lod sh slot dim flags a b c))))))
              (if (= (,(s "TEX-ID") x) 0)
                  (,(s "FAIL") x ,+spvxl-why-texture+)
-                 (if (= what 3)
+                 (if (or (= what 3) (= what 4))
                      (isa.spirv:spv-op m OpCompositeExtract (isa.spirv::sps-t-u32 sh) :new (,(s "TEX-ID") x) k)
                      (isa.spirv:spv-op m OpBitcast (isa.spirv::sps-t-u32 sh) :new
                                        (isa.spirv:spv-op m OpCompositeExtract (isa.spirv::sps-t-f32 sh) :new
