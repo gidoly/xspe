@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; LV2 knows each PPU thread by a slot of the thread machinery's table
-;;;; (src/sched; thread id 0x01000000 + slot; slot 0 is the process's main
+;;;; (src/core/sched; thread id 0x01000000 + slot; slot 0 is the process's main
 ;;;; thread). The machinery keeps the state, priority and wait record of
 ;;;; each slot; LV2 keeps beside it what is its own, as parallel arrays: the
 ;;;; thread's architected state (a ppu struct of *THR-CPU*), entry, stack,
@@ -17,10 +17,10 @@
 ;;;; for example the event of sys_event_queue_receive in r4..r7) and makes
 ;;;; it ready again. A wait is KIND (WAIT-...) on OBJ (an object slot, a
 ;;;; thread slot) with up to three words of context (WARG0..2) and a
-;;;; deadline on the virtual clock (src/sched/table.lisp). The run loop
+;;;; deadline on the virtual clock (src/core/sched/table.lisp). The run loop
 ;;;; (sched.lisp) ends the slice when *SCHED-SWITCH* is set.
 ;;;;
-;;;; The virtual clock (src/sched/table.lisp) counts microseconds. It is
+;;;; The virtual clock (src/core/sched/table.lisp) counts microseconds. It is
 ;;;; what LV2 reports as system time and what timeouts, sleeps and timers
 ;;;; use.
 
@@ -47,7 +47,7 @@
 (defun ppu-prio-min-for-process ()
   (if (process-root-p) ppu-prio-root-min ppu-prio-min))
 
-;; the states (src/sched/table.lisp): THREAD-ZOMBIE is a joinable thread
+;; the states (src/core/sched/table.lisp): THREAD-ZOMBIE is a joinable thread
 ;; that exited and was not joined yet
 
 (defconstant join-joinable 0)
@@ -70,7 +70,7 @@
 (defconstant wait-retry 12)                ; an HLE call to make again (HLE-RETRY): guest object WOBJ
 (defconstant wait-spu-group 13)            ; sys_spu_thread_group_join (sputhr.lisp): group WOBJ; WARG0 cause*, WARG1 status*
 
-;; LV2's own arrays by slot, beside the machinery's (src/sched/table.lisp)
+;; LV2's own arrays by slot, beside the machinery's (src/core/sched/table.lisp)
 (declaim (type (simple-array ppu (128)) *thr-cpu*)
          (type (simple-array (unsigned-byte 8) (128)) *thr-join* *thr-atexit*)
          (type (simple-array (unsigned-byte 32) (128)) *thr-entry* *thr-tls* *thr-stack* *thr-stack-size*)

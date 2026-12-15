@@ -6,7 +6,7 @@
 ;;;; stopped in *SCHED-STOP* (the codes of the loader's ldr-run, plus
 ;;;; SCHED-STOP-DEADLOCK). The first call adopts BOOT, the ppu the loader
 ;;;; set the main thread up in, as thread slot 0. The loop is the thread
-;;;; machinery's (src/sched/run.lisp); this file gives it LV2's policy:
+;;;; machinery's (src/core/sched/run.lisp); this file gives it LV2's policy:
 ;;;;
 ;;;;   * The next thread is the ready one of highest priority (lowest LV2
 ;;;;     number), least recently run among equals, but not the thread that

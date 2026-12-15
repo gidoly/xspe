@@ -165,7 +165,7 @@
 (defmacro define-rec-world ()
   "rec-stop-world and rec-resume-world: while the region is reset, every
    other host thread that runs blocks stops, through the thread machinery's
-   stop-the-world (src/sched, loaded before the recompiler); a build without
+   stop-the-world (src/core/sched, loaded before the recompiler); a build without
    it runs blocks on one thread, and they do nothing"
   (let ((stop (and (find-package :sched) (find-symbol "SCHED-STOP-WORLD" :sched)))
         (resume (and (find-package :sched) (find-symbol "SCHED-RESUME-WORLD" :sched))))

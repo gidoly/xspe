@@ -4054,7 +4054,7 @@ uint32_t CTIL_N(host_code_last_cell)(void)
 	return code_chain.last ? (uint32_t)((struct code_link *)(uintptr_t)code_chain.last - code_links) : CODE_FULL;
 }
 
-/* ---- host threads (src/sched/host.lisp) ---- */
+/* ---- host threads (src/core/sched/host.lisp) ---- */
 
 #define SCHED_SLOTS 256
 #define SCHED_UNITS 16

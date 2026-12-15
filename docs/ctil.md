@@ -510,7 +510,7 @@ package `CORE` (or `CL-USER`).
 
 ctil knows the description's host locks (`deflock`, `src/core/lock.lisp`). A
 lock is `:strong` (always taken: the stripes of the 128-byte lines, the guest
-hardware's own atomicity) or `:weakenable` (the machine lock of `src/sched`).
+hardware's own atomicity) or `:weakenable` (the machine lock of `src/core/sched`).
 A build with the `weak-locks` switch (docs/design.md, "Build switches": on in
 hle, off in mle and lle) runs `(weak-section (LOCK) form else)` as FORM
 without the lock; any other build lowers ELSE and FORM is not in the program.

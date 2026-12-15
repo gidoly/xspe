@@ -41,7 +41,7 @@ set(XSPE_MACHINE_AREAS os/horizon/kernel os/horizon/nn)
 set(XSPE_MACHINE_SERVICE_AREAS os/horizon/kernel)
 set(XSPE_MACHINE_HLE_AREAS os/horizon/nn)
 set(XSPE_NN_HOOK_AREAS sys/nx/nvn)
-# the kernel's threads on host threads, unless a run is --deterministic (src/sched)
+# the kernel's threads on host threads, unless a run is --deterministic (src/core/sched)
 set(XSPE_THREADS_HOST ON)
 # lle: the hardware (the devices switch): the devices of src/dev the T210 has,
 # its bus and board (sys/nx/soc); the BPMP, an ARM7TDMI (src/isa/a32 as a

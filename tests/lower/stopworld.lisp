@@ -1,4 +1,4 @@
-;; sched-stop-world in the host mode (src/sched/host.lisp): program F of
+;; sched-stop-world in the host mode (src/core/sched/host.lisp): program F of
 ;; spuhost.lisp (four PPU threads and three SPUs adding to one word of one
 ;; line) with a fourth SPU whose every turn, 50 of them, stops the world,
 ;; reads the word, waits 2 ms of host time, reads it again and lets the others

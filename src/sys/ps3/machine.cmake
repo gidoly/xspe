@@ -30,7 +30,7 @@ set(XSPE_MACHINE_NET_SOCKETS 64)
 # LV2's kernel and the libraries are one area in both modes: the mode decides which libraries xspe
 # answers (build-has :hle, src/sys/ps3/lv2/prx.lisp)
 set(XSPE_MACHINE_SERVICE_AREAS sys/ps3/lv2)
-# the PPU and the SPUs on host threads, unless a run is --deterministic (src/sched)
+# the PPU and the SPUs on host threads, unless a run is --deterministic (src/core/sched)
 set(XSPE_THREADS_HOST ON)
 # the entry of the emulator binary (main.lisp: boot, the run loop, the summary)
 # (after its uses of the recompiler, recglue.lisp, or norec.lisp in their place in a build whose guests run

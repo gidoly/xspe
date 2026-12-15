@@ -599,7 +599,7 @@ against (golden output, and ECL under `XSPE_ECL_ORACLE`).
 
 ## Several threads
 
-The host mode of the thread machinery (`src/sched`) runs guest threads on
+The host mode of the thread machinery (`src/core/sched`) runs guest threads on
 host threads, so blocks are looked up, translated and run by several at once:
 
 * A lookup reads the table with no lock. A miss takes the translation lock

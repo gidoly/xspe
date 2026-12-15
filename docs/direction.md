@@ -36,7 +36,7 @@ Each line says what is in the tree today; the rest is direction.
 | CPU instruction sets | the generic matcher and search ([isel.md](isel.md), [meta.md](meta.md)); the pairs [rec.md](rec.md) lists | every ISA on every ISA (an A64 guest on x86-64, as the PowerPC is today) |
 | GPU command sets and shaders | the RSX, the GS and others on Vulkan and raw GPU hosts ([gfx.md](gfx.md), [shade.md](shade.md)) | every GPU on every GPU host |
 | Host calls, waits and dispatching | host APIs as command ISAs; the solver orders the calls and chooses for each wait a block, a helper thread, a fiber or interleaved polls ([hostisa.md](hostisa.md)) | the same for every host API |
-| Thread models | guest threads on one machinery, `src/sched` | the solver chooses the model for each build: native threads, fibers, semi-threads, cooperative scheduling and others |
+| Thread models | guest threads on one machinery, `src/core/sched` | the solver chooses the model for each build: native threads, fibers, semi-threads, cooperative scheduling and others |
 | Syscalls and `defhost` | host interfaces declared with `defhost` and implemented by resolutes ([ctil.md](ctil.md)) | a resolute that is mostly host calls becomes a command ISA the solver plans |
 | ABIs, thunks and hooks | ABI-aware argument places for hooks (`hook-layout`, [design.md](design.md), "Hooking is shared"); the solver follows an import thunk's GOT load ([relaxations.md](relaxations.md)) | dethunking and ABI-aware contexts as solver strategies for every pair |
 | NPUs, TPUs, DMA engines, crypto engines, DSPs | the TPU v1 described as an ISA (`src/isa/tpu`); the pass planner's open capability tags for these domains (`src/core/passplan.lisp`) | each one a host the solver places work on, when it pays |

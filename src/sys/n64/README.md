@@ -162,7 +162,7 @@ address; the registers are the machine's (Lisp variables).
   (the AI's buffers a stream of the audio state, docs/audio.md),
   `main.lisp`.
 - The RSP on a host thread of its own (`rspthr.lisp`, the `threads-host`
-  switch, on except on MS-DOS): a unit of `src/sched`, given the PClocks
+  switch, on except on MS-DOS): a unit of `src/core/sched`, given the PClocks
   the CPU ran at each edge (16384 PClocks apart) and running them while the
   CPU runs the next window. The CPU waits for the RSP's window before it
   touches the SP, DP or MI registers or DMEM and IMEM, and takes at the

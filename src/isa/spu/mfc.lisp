@@ -166,7 +166,7 @@
   nil)
 
 ;; (in-line-lock line body...): BODY, in the build with the spu-cas switch
-;; (XSPE_THREADS_HOST: guest threads on host threads, src/sched) with the
+;; (XSPE_THREADS_HOST: guest threads on host threads, src/core/sched) with the
 ;; stripe of the 128-byte LINE taken (core's line-locked). The PPU's and the
 ;; A64's store-exclusives take the same stripe, so a getllar reads, and a
 ;; putllc compares and copies, with no other reservation store of the line

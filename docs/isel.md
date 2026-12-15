@@ -662,7 +662,7 @@ host, calls the function of each pair of `*rec-plans*` the build loads
 before it, or a PAIR-SEARCH) and keeps the plans in the pair's variable,
 where `define-rec-guest`'s `:plans` takes them. What ctil read before that
 search ends with isel, before the machine's own areas, so an edit to the
-machine's system (`src/sys`, `src/sched`: an HLE file) finds the plans in the
+machine's system (`src/sys`, `src/core/sched`: an HLE file) finds the plans in the
 cache. The rec tests load it before the recompiler too: `rec_search` stops
 there, and `rec_recplans` checks that each pair's variable holds its plans
 and that the recompiler's call gives that same list.

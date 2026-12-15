@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Horizon's kernel, high-level emulated (README.md), in load order, on the
-# thread machinery (src/sched, first), on the SVC table (src/os/horizon/gen/svc.lisp,
+# thread machinery (src/core/sched, first), on the SVC table (src/os/horizon/gen/svc.lisp,
 # made from ScarletNX's hos.svc and committed: cmake/horizon.cmake). IPC and its services (src/os/horizon/ipc) load inside it;
 # dispatch.lisp comes after every SVC, and boot.lisp (a binary's launch on
 # the kernel) after every area.
-include(${CMAKE_CURRENT_LIST_DIR}/../../../sched/files.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../core/sched/files.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/svc.lisp

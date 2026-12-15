@@ -211,7 +211,7 @@ static struct {
 	   - copied (FIFO on a window, where an acquire waits for a vertical blank): the frame's end only blits the
 	     picture into each window's SHOW and says so (HAND); the display's thread (show_thread) waits for the
 	     swapchains' next images and copies SHOW to them. So nobody who ends a frame waits for the display: its
-	     caller holds the machine lock (src/sched). SHOW rests in TRANSFER_SRC_OPTIMAL between the commands of
+	     caller holds the machine lock (src/core/sched). SHOW rests in TRANSFER_SRC_OPTIMAL between the commands of
 	     either thread. The image the swapchain gives is waited for on the CPU by the display's thread: a batch
 	     that waited on the GPU for it would hold every later batch of the shared queue, and the frame's thread
 	     waits for those (frame_begin), the machine lock held.

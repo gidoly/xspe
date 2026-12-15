@@ -29,7 +29,7 @@ set(XSPE_MACHINE_AREAS sys/n64/gfx)
 set(XSPE_MACHINE_HLE_AREAS sys/n64/gfx)
 # switches: the CPU's accesses through the memory map
 set(XSPE_MIPS_BUS ON)
-# the RSP on a host thread of its own, unless a run is --deterministic (src/sys/n64/rspthr.lisp, src/sched's
+# the RSP on a host thread of its own, unless a run is --deterministic (src/sys/n64/rspthr.lisp, src/core/sched's
 # units); off on MS-DOS, which has none
 set(XSPE_THREADS_HOST ON)
 # the RDP's drawing goes to the Voodoo2 (the voodoo switch, src/isel/rdpvd.lisp) in an hle build on

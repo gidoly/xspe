@@ -274,7 +274,7 @@
 ;;; armed at the address for a size at least the store's (a narrow store
 ;;; into a wide load's value: cpu.h's stx) and the memory still holds the
 ;;; value, then clears it. Rs gets 0 when stored, else 1. With the a64-cas
-;;; switch (XSPE_THREADS_HOST: guest threads on host threads, src/sched) the
+;;; switch (XSPE_THREADS_HOST: guest threads on host threads, src/core/sched) the
 ;;; compare and the store are one host compare-and-swap (core's cas-mem), so
 ;;; that no other thread's store comes between them. It runs in the stripe of
 ;;; the address's 128-byte line (core's line-locked), atomic with the other

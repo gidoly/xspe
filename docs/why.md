@@ -141,7 +141,7 @@ A machine (`src/sys/<machine>`) is described the same way: its memory map,
 its devices, its loader and its system software, at one of three levels of
 detail (`hle`, `mle`, `lle`: [design.md](design.md), "HLE, MLE and LLE").
 What two machines share is written once: a CPU family's description, a
-device in `src/dev`, the thread machinery in `src/sched`, the formats in
+device in `src/dev`, the thread machinery in `src/core/sched`, the formats in
 `src/lib`. [machines.md](machines.md) lists the 20 machines with code and
 the 22 planned.
 

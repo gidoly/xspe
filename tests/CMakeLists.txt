@@ -1407,8 +1407,8 @@ xspe_lower_test(flipvsync ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSP
 # the time of the files the guest changes on the deterministic scheduler: the guest's date, the same in every run
 xspe_lower_test(fstime ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/sys/ps3/lv2/schedprg.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/fstime.lisp)
-# the same programs in the host mode (src/sched/host.lisp): a host thread for
-# each PPU thread. No ECL oracle: the reference has no threads (src/sched/hosts.lisp).
+# the same programs in the host mode (src/core/sched/host.lisp): a host thread for
+# each PPU thread. No ECL oracle: the reference has no threads (src/core/sched/hosts.lisp).
 add_test(NAME lower_sched_host
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_sched_host.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower

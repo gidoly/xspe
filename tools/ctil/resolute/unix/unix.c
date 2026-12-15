@@ -2821,7 +2821,7 @@ uint32_t CTIL_N(host_synth_pending)(void) { return 0; }
  *
  * A state of an earlier version is refused, naming both: before KITSTAT4 the
  * PS3's and the Switch's held none of the thread machinery's globals
- * (src/sched: the threads, their waits, the clock).
+ * (src/core/sched: the threads, their waits, the clock).
  *
  * Loading checks the globals first (a size that differs is an error: the
  * build's machine changed; a global missing on either side is reported and
@@ -4825,9 +4825,9 @@ void CTIL_N(host_mem_zero)(uint32_t ea, uint32_t bytes)
 		*CTIL_N(mem_at)(ea++) = 0;
 }
 
-/* ---- the thread machinery's host mode (src/sched/host.lisp) ---- */
+/* ---- the thread machinery's host mode (src/core/sched/host.lisp) ---- */
 
-/* the slots (src/sched/table.lisp, THREAD-MAX), the run loop, then the units
+/* the slots (src/core/sched/table.lisp, THREAD-MAX), the run loop, then the units
    (UNIT-MAX: what runs without a guest thread, the PS3's SPUs) */
 #define SCHED_SLOTS 256
 #define SCHED_UNITS 16

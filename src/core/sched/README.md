@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/sched: the thread machinery
+# src/core/sched: the thread machinery
 
 Package `SCHED`. One machinery for the guest threads of the operating
 systems the kit emulates at a high level: LV2 (`src/sys/ps3/lv2`) and

@@ -45,7 +45,7 @@
 ;;;; array's elements are not stored through SETF, that guest memory is
 ;;;; changed only by compare-and-swap or in fields a compare-and-swap made
 ;;;; the thread's own, and that a STRONGLY body checks again, under the lock,
-;;;; what was read before it (the futex form, src/sched/wait.lisp).
+;;;; what was read before it (the futex form, src/core/sched/wait.lisp).
 
 (in-package :core)
 

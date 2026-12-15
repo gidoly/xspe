@@ -3,7 +3,7 @@
 ;; to one word N times with lwarx and stwcx., retrying a store that fails;
 ;; main joins the workers and exits. The word must be 4N: in the
 ;; deterministic mode (a slice may end between lwarx and stwcx.) and in the
-;; host mode (src/sched/host.lisp), where the store-conditionals of threads
+;; host mode (src/core/sched/host.lisp), where the store-conditionals of threads
 ;; in parallel are host compare-and-swaps (the ppc-cas switch).
 (in-package :sys.ps3.lv2)
 

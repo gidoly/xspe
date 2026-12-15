@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The threads and their synchronization of Horizon's kernel
-;;;; (src/os/horizon/kernel/README.md), on the thread machinery (src/sched):
+;;;; (src/os/horizon/kernel/README.md), on the thread machinery (src/core/sched):
 ;;;; the SVCs that create, start, end and schedule threads, the mutexes and
 ;;;; condition variables of guest memory (address arbitration),
 ;;;; WaitSynchronization, and the events and shared memory the services

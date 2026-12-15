@@ -278,7 +278,7 @@ the resolute gives the stacks and the first entry (`tools/ctil/resolute/
 common`: one assembly stub a host ISA, x86-64 and arm64 first). The repo has
 no host fiber or coroutine yet: SceFiber (`src/sys/vita/hle/fiber.lisp`)
 is a guest's, switched as guest registers in tables, and the deterministic
-scheduler (`src/sched`) switches guest threads as table rows on one host
+scheduler (`src/core/sched`) switches guest threads as table rows on one host
 thread. Both are the same idea at the guest's level, and show the cost
 model's shape; the host's is new work.
 

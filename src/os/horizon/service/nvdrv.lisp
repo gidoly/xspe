@@ -48,7 +48,7 @@
 ;;;;     at each increment the CPU makes, and at each services tick (a wait
 ;;;;     that a CPU write ends, or the 2 s that end any wait).
 ;;;;   * hle (the switch on): on a GPU thread of its own, unit +NV-GPU-UNIT+
-;;;;     of the thread machinery (src/sched), which in the host mode has its
+;;;;     of the thread machinery (src/core/sched), which in the host mode has its
 ;;;;     own host thread, as the PS3's SPUs have. A submission, an increment
 ;;;;     of the CPU and the services tick wake it; its turn takes the
 ;;;;     machine lock, as a call does, and runs the queue while the guest
@@ -411,7 +411,7 @@
   (setq *nv-gpu-look* (+ (clock-now) +nv-gpu-poll+))
   nil)
 
-;; the machinery's hooks (src/sched/hooks.lisp) for the GPU thread
+;; the machinery's hooks (src/core/sched/hooks.lisp) for the GPU thread
 (build-case
  (:gpu-thread
   (defun os-unit-ready-p (u) (declare (type u32 u)) (and (= u +nv-gpu-unit+) (nv-gpu-due-p)))

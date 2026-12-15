@@ -1,6 +1,6 @@
 ;; the scheduler's programs of tests/sys/ps3/lv2/schedprg.lisp lowered to C
 ;; in the host mode (tests/sched/hostmode.lisp): each PPU thread a host
-;; thread, the HLE under the machine lock (src/sched/host.lisp). The host
+;; thread, the HLE under the machine lock (src/core/sched/host.lisp). The host
 ;; decides the interleaving, so only what every interleaving gives is
 ;; printed: how the run ended and what the threads computed.
 (in-package :sys.ps3.lv2)

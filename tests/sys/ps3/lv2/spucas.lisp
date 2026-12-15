@@ -2,7 +2,7 @@
 ;; threads of program D, N increments each with lwarx and stwcx., and an SPU
 ;; of the pool, M increments with getllar and putllc on the word's 128-byte
 ;; line, retrying a putllc that fails. The word must be 4N + M: in the
-;; deterministic mode, and in the host mode (src/sched/host.lisp), where the
+;; deterministic mode, and in the host mode (src/core/sched/host.lisp), where the
 ;; SPU runs on the run loop's thread while the PPU threads run on theirs, and
 ;; the reservation stores of the line take its stripe (the spu-cas and
 ;; ppc-cas switches, core's line-locked).

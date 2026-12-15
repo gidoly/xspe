@@ -243,7 +243,7 @@ else()
     set(xspe_platform_level "${XSPE_ANDROID_API}")
 endif()
 xspe_switch(threads-host VAR XSPE_THREADS_HOST
-    DOC "the kit carries host threads, one machine lock for the HLE (src/sched/host.lisp): a run uses them unless --deterministic")
+    DOC "the kit carries host threads, one machine lock for the HLE (src/core/sched/host.lisp): a run uses them unless --deterministic")
 # xspe_host_option(<VAR> <default> <doc> [COLUMNS <col>...] ROWS <row>...): a host option of the build
 # (XSPE_INPUT_HOST, XSPE_AUDIO_HOST, ...), one value a build, chosen here and never at run time. Every *_HOST
 # option can be declared so. A row is

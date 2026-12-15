@@ -59,7 +59,7 @@ repository, shows how much of each ISA and machine is described.
 | [docs/tools.md](docs/tools.md) | Every tool of `tools/`: the transpilers, the generators and what each reads and writes, the cost and measurement tools, and the projects beside xspe (ucas, Amberlith, ScarletNX) |
 | [docs/tests.md](docs/tests.md) | Tests: golden files, accepting output, the ECL oracle, generated files, the documentation's check |
 | [docs/refs.md](docs/refs.md) | References: specifications, papers and projects the description relies on |
-| `src/isa/*/README.md`, `src/sys/*/README.md`, `src/sys/ps3/*/README.md`, `src/os/horizon/*/README.md`, `src/present/README.md`, `src/sched/README.md`, `src/lib/README.md` | Each ISA, each machine, the PS3's firmware and loader, Horizon's areas, the presenter, the thread machinery the OS areas share, the formats and codecs |
+| `src/isa/*/README.md`, `src/sys/*/README.md`, `src/sys/ps3/*/README.md`, `src/os/horizon/*/README.md`, `src/present/README.md`, `src/core/sched/README.md`, `src/lib/README.md` | Each ISA, each machine, the PS3's firmware and loader, Horizon's areas, the presenter, the thread machinery the OS areas share, the formats and codecs |
 | `tools/*/README.md` | The tools with a page of their own: `xcc`, `vkcost`, `dosload` ([docs/tools.md](docs/tools.md) lists every tool) |
 | [src/sys/ps1/README.md](src/sys/ps1/README.md) | The PS1 machine (`-DXSPE_MACHINE=ps1`): its hardware, its HLE BIOS, its state |
 | [src/sys/n64/README.md](src/sys/n64/README.md) | The N64 machine (`-DXSPE_MACHINE=n64`): its hardware around the VR4300, RSP and RDP, the HLE boot, the areas' contracts |

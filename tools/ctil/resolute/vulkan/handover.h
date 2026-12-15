@@ -3,7 +3,7 @@
  *
  * Showing a frame in a window waits for the display (a FIFO swapchain gives
  * its next image at a vertical blank), and whoever ends a frame holds the
- * machine lock of src/sched. So the frame's thread only says that a new frame
+ * machine lock of src/core/sched. So the frame's thread only says that a new frame
  * is there (handover_put, which never waits for the display), and a thread of
  * the presenter's own takes it and does the waiting (handover_take). Frames
  * put while that thread still shows one are one frame to it, the latest: the

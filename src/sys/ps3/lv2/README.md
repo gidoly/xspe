@@ -20,7 +20,7 @@ is `src/sys/ps3/present.lisp` (the RSX's events to the presenter).
 | `hosts.lisp` | the `defhost`s (log, tty, time, exit, pad, files) with deterministic references |
 | `alloc.lisp` | guest memory arenas (user memory, HLE objects, stacks) |
 | `lv2.lisp` | syscalls: process, tty, timebase frequency, memory |
-| `thread.lisp` | LV2's part of the PPU thread table (the thread machinery's, src/sched, has the rest), the wake result in r3, the thread syscalls |
+| `thread.lisp` | LV2's part of the PPU thread table (the thread machinery's, src/core/sched, has the rest), the wake result in r3, the thread syscalls |
 | `sync.lisp` | the LV2 object table; lwmutex, lwcond, mutex, cond, semaphore, rwlock, event flag |
 | `event.lisp` | event queues and ports |
 | `timer.lisp` | current time, `sys_timer_usleep`/`sleep`, timers |
@@ -28,7 +28,7 @@ is `src/sys/ps3/present.lisp` (the RSX's events to the presenter).
 | `prx4user.lisp` | sysPrxForUser: TLS, lwmutex, lwcond, spinlocks, threads, atexit, once, exit(spawn), libc bits |
 | `timeline.lisp` | the kit's `--flip-log`: a line per flip, its times and the RSX's counts |
 | `watch.lisp` | the kit's `--watch`: each write to a few bytes of guest memory, its writer and pc |
-| `sched.lisp` | LV2's policy for the thread machinery (src/sched): the pick, the timeouts, the calls, the SPUs; `sched-run`; `os-code-gone`, code that went (PRX unload or patched relocations), which the recompiler defines again to drop its blocks; the watchdog's dump (each thread's state and wait, an lwmutex or lwcond with its struct's guest address) |
+| `sched.lisp` | LV2's policy for the thread machinery (src/core/sched): the pick, the timeouts, the calls, the SPUs; `sched-run`; `os-code-gone`, code that went (PRX unload or patched relocations), which the recompiler defines again to drop its blocks; the watchdog's dump (each thread's state and wait, an lwmutex or lwcond with its struct's guest address) |
 | `sysutil.lisp` | cellSysutil callbacks + system params, cellSysmodule |
 | `vidout.lisp`, `pad.lisp`, `gcmsys.lisp`, `fs.lisp` | cellVideoOut, cellPad (sys_io), cellGcmSys, cellFs (sys_fs) |
 | `kbmouse.lisp` | cellKb and cellMouse (sys_io): no keyboard or mouse connected (a keyboard's configuration is CELL_KB_ERROR_NO_DEVICE) |
@@ -119,7 +119,7 @@ Call another body with `(call-hle "mod" "name" cpu args...)` /
 
 `(:lock :weak)` among a `defhle`'s options: the function, on the console,
 does not enter the kernel when nothing contends, so here its one body runs
-without the machine lock on host threads (an hle build; src/sched/README.md,
+without the machine lock on host threads (an hle build; src/core/sched/README.md,
 "Calls without the machine lock"). Before a `(strongly (machine) ...)` it
 may read guest memory, change it by compare-and-swap, write fields that a
 compare-and-swap made its thread's own, and use the thread's own registers;
@@ -149,7 +149,7 @@ CELL_ENOSYS.
 ## Threads and the scheduler
 
 The threads, the clock, blocking and waking and the run loop are the
-thread machinery's (src/sched/README.md), which Horizon's kernel uses too;
+thread machinery's (src/core/sched/README.md), which Horizon's kernel uses too;
 LV2 gives it its policy through the machinery's hooks (`sched.lisp`). Every
 PPU thread is a slot of the machinery's thread table: thread id
 0x01000000 + slot, slot 0 the main thread. The machinery keeps its state
@@ -176,7 +176,7 @@ the lock count it asked for. A condition waiter that is signalled (or
 times out) is requeued on its mutex without a deadline and gets its count
 back with it. Priority inheritance is not modelled.
 
-**Scheduling** (`sched.lisp` on src/sched/run.lisp). `(sched-run boot max)` runs the process for
+**Scheduling** (`sched.lisp` on src/core/sched/run.lisp). `(sched-run boot max)` runs the process for
 at most MAX instructions in all; `*sched-stop*` says why it stopped (the
 loader's `run-` codes 0..6, plus 7 deadlock). The first call copies BOOT,
 the ppu the loader prepared, into slot 0. One slice runs one ready thread

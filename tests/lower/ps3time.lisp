@@ -1,7 +1,7 @@
 ;;;; ps3time.lisp - the PS3's time sources together on the deterministic scheduler.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The clock (src/sched/table.lisp) and the time base (mftb,
+;;;; The clock (src/core/sched/table.lisp) and the time base (mftb,
 ;;;; src/sys/ps3/lv2/sched.lisp's ppu-timebase): a sleep never ends before
 ;;;; its time by the time base, and lv2's clocks keep pace with it. Beside a
 ;;;; thread that spins and yields every few instructions, so the clock is

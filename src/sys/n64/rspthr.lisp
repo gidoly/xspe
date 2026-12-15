@@ -2,8 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; In a run on host threads (a build with the threads-host switch, run
-;;;; without --deterministic: src/sched's *SCHED-HOST*) the RSP runs on a
-;;;; host thread of its own, a unit of src/sched (as the PS3's SPUs and
+;;;; without --deterministic: src/core/sched's *SCHED-HOST*) the RSP runs on a
+;;;; host thread of its own, a unit of src/core/sched (as the PS3's SPUs and
 ;;;; Horizon's GPU thread), while the CPU and the devices run on the
 ;;;; binary's thread. Time is cut into windows at edges +RSP-WINDOW+
 ;;;; PClocks apart. When the CPU's time reaches an edge (N64-BUDGET stops
@@ -38,7 +38,7 @@
 
 (in-package :sys.n64)
 
-(defconstant +rsp-unit+ 0)                 ; src/sched's unit the RSP runs as
+(defconstant +rsp-unit+ 0)                 ; src/core/sched's unit the RSP runs as
 (defconstant +rsp-window+ 16384)           ; PClocks from one edge to the next (175 us of the console's time)
 (defconstant +rsp-lines+ 512)              ; RDRAM lines a window's DMA writes that the CPU checks one by one
 

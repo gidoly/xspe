@@ -240,7 +240,7 @@ a frame:
   (`handover.h`); the display's thread (`show_thread`) waits for the
   swapchain's next image (FIFO present mode: a vertical blank away),
   copies the picture to it and presents. So the end of a frame never
-  waits for the display: its caller holds the machine lock of `src/sched`,
+  waits for the display: its caller holds the machine lock of `src/core/sched`,
   and the run loop that ends the guest's sleeps would stand still with it.
   Frames ended while one is shown are one frame to the display, the last.
   The queue has two users then, and each submit, present and wait of it

@@ -3,7 +3,7 @@
 ;;;;
 ;;;; Each SVC checks a word of guest memory and, when it must wait, blocks
 ;;;; its thread on the machinery (sched-block) in the same step: the futex
-;;;; form (src/sched/wait.lisp). In the host mode both happen under the
+;;;; form (src/core/sched/wait.lisp). In the host mode both happen under the
 ;;;; machine lock, while the other threads' guest code runs: the kernel's
 ;;;; read-modify-writes of a word are compare-and-swaps there (WORD-CAS),
 ;;;; as the guest's exclusives are (the a64-cas switch).

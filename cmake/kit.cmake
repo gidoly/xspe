@@ -454,7 +454,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     # the GPU the build's limits come from is the one the binary opens: by its identity in <build>/gen/vkgpu.h
     # (cmake/hostgpu.cmake, tools/ctil/resolute/vulkan/gpupick.h)
     add_dependencies(${XSPE_PREFIX} ${xspe_gpu_limits_target})
-    # the unix resolute's host threads (src/sched, XSPE_THREADS_HOST)
+    # the unix resolute's host threads (src/core/sched, XSPE_THREADS_HOST)
     find_package(Threads REQUIRED)
     if(XSPE_GPU STREQUAL "mtl")
         if(XSPE_WITH_METAL)

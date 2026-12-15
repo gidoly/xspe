@@ -1039,7 +1039,7 @@ build/kit.ps3.cell.hle --headless --deterministic --control --pad-script bike.pa
 What a state holds is declared by the machine (`define-lv2-state` in
 `src/sys/ps3/lv2/dispatch.lisp`, from `src/sys/ps3/main.lisp`): every global
 of the HLE (kernel objects, the RSX and its registers) and of the thread
-machinery (`define-machine-state` in `src/sched`: the threads, their waits,
+machinery (`define-machine-state` in `src/core/sched`: the threads, their waits,
 the clock), the boot thread's PPU and the run's counters, less the HLE's call
 counters (they are for profiles and hang reports) and the thread machinery's
 host-mode bookkeeping and run-loop controls. ctil lists those
@@ -1093,7 +1093,7 @@ pad already), the rest as usual.
   then `slices N pc ADDR thread ID` for the guest addresses where at least
   50 scheduler slices ended. A thread that spins (polling a label,
   retrying a lock) shows at the top. A function that has a path without
-  the machine lock (`sys_lwmutex_lock`; src/sched/README.md) says
+  the machine lock (`sys_lwmutex_lock`; src/core/sched/README.md) says
   `calls N module::function (weak W strong S)`: W calls done without the
   lock, S that took it.
   On host threads, `run: spu sleeps for a lost reservation that a store

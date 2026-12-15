@@ -184,7 +184,7 @@ reads the CPU's memory runs on one slot, and a kernel with no such bytes is spli
 ### Affinity
 
 The placement (`topo-place`) gives a thread a set of cores. The resolutes pin it with `host-sched-affinity`
-([src/sched/hosts.lisp](../src/sched/hosts.lisp)): Linux's `sched_setaffinity` system call, FreeBSD's
+([src/core/sched/hosts.lisp](../src/core/sched/hosts.lisp)): Linux's `sched_setaffinity` system call, FreeBSD's
 `cpuset_setaffinity`, Windows' `SetThreadAffinityMask` (one processor group). DOS (an i486) and macOS have none: the
 build's `*cpu-affinity*` is nil, and the placement leaves the threads to the system (`:os`). Inside a GPU, the
 affinity is the host's (`*gpu-host-affinity*` in [src/core/gpuslot.lisp](../src/core/gpuslot.lisp)): a set of

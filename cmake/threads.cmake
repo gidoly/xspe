@@ -2,7 +2,7 @@
 # XSPE_THREADS (sched or host) chose the guest threads' scheduler at
 # configure time until a kit carried both: now each run picks one
 # (--deterministic the deterministic scheduler, host threads otherwise;
-# src/sched/README.md), and the build's switch is threads-host
+# src/core/sched/README.md), and the build's switch is threads-host
 # (XSPE_THREADS_HOST: whether the kit carries host threads at all). A value
 # of the old key, given or left in a tree's cache, is read and mapped to the
 # switch with a note, and leaves the cache, so the note shows once.
@@ -29,7 +29,7 @@ macro(xspe_threads_map)
             endif()
         endif()
         set(XSPE_THREADS_HOST ${xt_to} CACHE BOOL
-            "the kit carries host threads (src/sched/host.lisp): a run uses them unless --deterministic" FORCE)
+            "the kit carries host threads (src/core/sched/host.lisp): a run uses them unless --deterministic" FORCE)
         message(NOTICE "XSPE_THREADS=${xt_given} is read as XSPE_THREADS_HOST=${xt_to}: ${xt_what}. "
             "XSPE_THREADS leaves the cache.")
         unset(XSPE_THREADS CACHE)

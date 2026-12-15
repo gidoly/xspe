@@ -28,7 +28,7 @@
 
 ;;; ---- the RSP on its own thread (rspthr.lisp): its unit's turns, and the CPU's side -------------------
 
-;; src/sched's hooks for the RSP's unit (src/sched/hooks.lisp): a window given is a turn
+;; src/core/sched's hooks for the RSP's unit (src/core/sched/hooks.lisp): a window given is a turn
 (build-case
  (:threads-host
   (defun sched:os-unit-ready-p (u) (declare (type u32 u)) (and (= u +rsp-unit+) (= *rsp-due* 1)))

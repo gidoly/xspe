@@ -194,7 +194,7 @@
 ;; holds while the monitor was not cleared by a conflicting reservation
 ;; store in the granule and memory keeps the value lwarx/ldarx read; with
 ;; the ppc-cas switch (XSPE_THREADS_HOST: guest threads on host threads,
-;; src/sched) that check and the store run inside the stripe of its
+;; src/core/sched) that check and the store run inside the stripe of its
 ;; 128-byte line (core's line-locked), atomic with the SPU's putllc of the
 ;; line (src/isa/spu/mfc.lisp, the spu-cas switch). A store that succeeded
 ;; calls core::line-committed inside the stripe and line-stored once let go.

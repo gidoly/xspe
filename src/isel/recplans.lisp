@@ -6,7 +6,7 @@
 ;;;; recompiler's call (DEFINE-REC-GUEST's :plans, src/rec/<guest><host>.lisp) takes them from there.
 ;;;; PAIR-SEARCH keys a search on what ctil read before it (docs/isel.md, "The search cache"): here
 ;;;; that ends with isel, before the machine's system, so an edit to a file of the system (src/sys,
-;;;; src/sched) finds the plans in the search cache. A pair whose plans the build made ahead
+;;;; src/core/sched) finds the plans in the search cache. A pair whose plans the build made ahead
 ;;;; (cmake/kit.cmake loads them just before this file) has them already.
 
 (in-package :isel)

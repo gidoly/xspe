@@ -80,7 +80,7 @@ set(XSPE_MACHINE_AREAS os/horizon/kernel os/horizon/nn)
 set(XSPE_MACHINE_SERVICE_AREAS os/horizon/kernel)
 set(XSPE_MACHINE_HLE_AREAS os/horizon/nn)
 set(XSPE_NN_HOOK_AREAS sys/nx/nvn)
-# the kernel's threads on host threads, unless a run is --deterministic (src/sched)
+# the kernel's threads on host threads, unless a run is --deterministic (src/core/sched)
 set(XSPE_THREADS_HOST ON)
 # the binary only: the entry
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)

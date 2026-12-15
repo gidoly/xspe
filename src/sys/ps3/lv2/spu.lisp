@@ -23,7 +23,7 @@
 ;;;; SPU_RdEventStat reports the loss as SPU_EVENT_LR.
 ;;;;
 ;;;; The host mode (XSPE_THREADS=host): each slot is a unit of the thread
-;;;; machinery (src/sched), its SPU on a host thread of its own. A turn is
+;;;; machinery (src/core/sched), its SPU on a host thread of its own. A turn is
 ;;;; spu-slot-before, then the SPU's code without the machine lock, then
 ;;;; spu-slot-after: what the SPU asked of its owner, the counts and the
 ;;;; state change run with the lock, as every PPU thread's call does. The

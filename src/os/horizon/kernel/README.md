@@ -3,7 +3,7 @@
 
 Package `OS.HORIZON.KERNEL`, an HLE area of the Switch (`XSPE_MACHINE=nx`,
 `XSPE_MACHINE_HLE_AREAS`): the threads of a process and their
-synchronization, on the thread machinery (src/sched/README.md), which runs
+synchronization, on the thread machinery (src/core/sched/README.md), which runs
 them deterministically on one host thread or each on a host thread
 (`XSPE_THREADS_HOST`, and a run's `--deterministic`). The area reads the SVC table made from
 ScarletNX's `hos.svc` and committed (src/os/horizon/gen/svc.lisp,

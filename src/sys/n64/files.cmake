@@ -3,9 +3,9 @@
 # interrupts, RDRAM, the cartridge and its saves, the RCP's interfaces, the
 # PIF, the memory map, the boot, the picture, the run loop
 # (src/sys/n64/README.md). Each file is loaded after those it calls. The
-# thread machinery (src/sched) comes first: the RSP runs as one of its
+# thread machinery (src/core/sched) comes first: the RSP runs as one of its
 # units on a host thread (rspthr.lisp).
-include(${CMAKE_CURRENT_LIST_DIR}/../../sched/files.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/sched/files.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp

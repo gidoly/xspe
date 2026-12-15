@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; One machinery for the guest threads of every OS that the kit emulates at
-;;;; a high level (src/sched/README.md): the thread table, the virtual clock,
+;;;; a high level (src/core/sched/README.md): the thread table, the virtual clock,
 ;;;; blocking and waking on sync objects, and the run loop. LV2
 ;;;; (src/sys/ps3/lv2) and Horizon's kernel (src/os/horizon/kernel) use it.
 ;;;; Each system keeps its policy (priorities, core masks, the bodies of its

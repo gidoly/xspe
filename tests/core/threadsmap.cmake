@@ -14,7 +14,7 @@ macro(check name old args ok want host)
     file(REMOVE_RECURSE ${dir})
     file(MAKE_DIRECTORY ${dir})
     if(NOT "${old}" STREQUAL "")
-        file(WRITE ${dir}/CMakeCache.txt "//the guest threads: sched (deterministic, on one host thread) or host (a host thread each, src/sched)\nXSPE_THREADS:STRING=${old}\n")
+        file(WRITE ${dir}/CMakeCache.txt "//the guest threads: sched (deterministic, on one host thread) or host (a host thread each, src/core/sched)\nXSPE_THREADS:STRING=${old}\n")
     endif()
     execute_process(COMMAND ${CMAKE_COMMAND} -S ${proj} -B ${dir} -DXSPE_SRC=${SRC} ${args}
         OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)

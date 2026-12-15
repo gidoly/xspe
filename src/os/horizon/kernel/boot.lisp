@@ -29,11 +29,11 @@
 ;;;;       deterministic scheduler (DETERMINISTIC 1: the run's
 ;;;;       --deterministic, or a build without host threads), where the
 ;;;;       priorities and the core masks choose who runs, as on the console;
-;;;;       else on host threads (src/sched/README.md). Before the boot.
+;;;;       else on host threads (src/core/sched/README.md). Before the boot.
 ;;;;
 ;;;; A stop is said as the other machines say theirs (a line, then the run
 ;;;; ends as a fault: the kit's status 3). A deadlock (every thread waits,
-;;;; and no deadline or work of the system is left: src/sched/run.lisp) also
+;;;; and no deadline or work of the system is left: src/core/sched/run.lisp) also
 ;;;; names each thread that waits, its wait kind and the word or address it
 ;;;; waits on (horizon-say-waits): a request parked with no deadline, in an
 ;;;; mle build, is the case that the console has too, which waits for ever.

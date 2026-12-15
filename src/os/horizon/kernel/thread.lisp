@@ -1,7 +1,7 @@
 ;;;; thread.lisp - Horizon's threads on the thread machinery: handles, the policy, the thread SVCs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A thread is a slot of the machinery's table (src/sched/table.lisp): its
+;;;; A thread is a slot of the machinery's table (src/core/sched/table.lisp): its
 ;;;; state, priority (0 the highest, 63 the lowest), core and core mask and
 ;;;; the record of a wait. The kernel keeps beside it its A64 registers
 ;;;; (*K-CPU*), entry, argument, stack, TLS, ideal core and handle. A handle
@@ -13,7 +13,7 @@
 ;;;; is a zombie while a handle names it: its handle is signaled, which
 ;;;; WaitSynchronization sees (sync.lisp); CloseHandle then frees its slot.
 ;;;;
-;;;; The policy the machinery calls (src/sched/hooks.lisp):
+;;;; The policy the machinery calls (src/core/sched/hooks.lisp):
 ;;;;
 ;;;;   * os-pick: the four cores in turn, and for a core the ready thread of
 ;;;;     highest priority whose core mask has the core, the least recently

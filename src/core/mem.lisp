@@ -590,7 +590,7 @@
 ;;; it becomes NEW -> 1; it is not -> 0, nothing written. One step that no
 ;;; other compare-and-swap or store of another host thread splits: the
 ;;; guest's exclusives and reservations in a build whose guest threads are
-;;; host threads (XSPE_THREADS_HOST, src/sched/host.lisp, each ISA's CAS
+;;; host threads (XSPE_THREADS_HOST, src/core/sched/host.lisp, each ISA's CAS
 ;;; switch). (wmem-cas128 ea oldlo oldhi newlo newhi): the 16 bytes at EA,
 ;;; 16-aligned, the low doubleword first (A64's pair of doublewords).
 ;;; (cas-mem n a old new) and (cas-mem128 a oldlo oldhi newlo newhi) are
