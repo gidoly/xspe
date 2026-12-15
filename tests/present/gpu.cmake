@@ -6,7 +6,8 @@
 # With -DVALIDATE=ON it runs under the Khronos validation layer where that
 # is installed, and any message of the layer fails it.
 # cmake -DCTIL=... -DCC=... -DRT=<resolute dir> -DVKINC=... -DVKLIB=... -DINPUT="files"
-#       -DEXPECTED=gpu.out -DOUT=dir [-DVALIDATE=ON] [-DUNORM_TOL=1 -DUNORM_LINES=REGEX] -P gpu.cmake
+#       -DEXPECTED=gpu.out -DOUT=dir [-DVALIDATE=ON] [-DUNORM_TOL=1 -DUNORM_LINES=REGEX]
+#       [-DRUN_CACHE=dir -DRUN_CACHE_MAX=mib] [-DCC_LAUNCHER="..."] [-DRES_DIR=dir] [-DRES_ONLY=ON] -P gpu.cmake
 # With -DUNORM_TOL=1, a pixel line (a coordinate "(x,y)" and a trailing 8-hex-digit RRGGBBAA word) that
 # UNORM_LINES matches may differ by <= 1 per interior channel (excluding 00<->01 and FE<->FF endpoint flips):
 # Vulkan's float-to-UNORM conversion gives either of the two nearest codes (convertFloatToUint). UNORM_LINES
@@ -139,7 +140,6 @@ if(CHECK_ONLY)
     return()
 endif()
 include(${CMAKE_CURRENT_LIST_DIR}/../prefix.cmake)
-file(MAKE_DIRECTORY ${OUT})
 if(WIN32)
     set(plat_res win32)
     set(plat_inc -I${RT}/unix -I${RT}/win32)
@@ -153,22 +153,84 @@ else()
     set(plat_libs ${VKLIB} -lm -pthread)
     set(out_bin ${OUT}/present)
 endif()
+set(vk_rt_src ${RT}/vulkan/vulkan.c ${RT}/vulkan/present.c)
+set(flags -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter
+    -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix})
+set(c_incs -I${RT}/common ${plat_inc} -I${RT}/vulkan -I${VKINC})
+
+function(_xspe_gpu_compile_obj src obj)
+    execute_process(COMMAND ${CC_LAUNCHER} ${CC} ${flags} ${c_incs} -c ${src} -o ${obj}
+        ERROR_VARIABLE err RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "compiling ${src} failed: ${err}")
+    endif()
+endfunction()
+
+function(_xspe_gpu_resolute_objs out_var obj_dir fallback_dir force)
+    file(MAKE_DIRECTORY ${obj_dir})
+    set(objs)
+    foreach(src IN LISTS plat_src vk_rt_src)
+        get_filename_component(dir ${src} DIRECTORY)
+        get_filename_component(dir_name ${dir} NAME)
+        get_filename_component(stem ${src} NAME_WE)
+        set(obj ${obj_dir}/${dir_name}_${stem}.o)
+        if(force)
+            string(RANDOM LENGTH 8 rand)
+            set(tmp_obj ${obj}.${rand}.tmp.o)
+            _xspe_gpu_compile_obj(${src} ${tmp_obj})
+            set(need_write TRUE)
+            if(EXISTS ${obj})
+                file(SHA256 ${tmp_obj} h_new)
+                file(SHA256 ${obj} h_old)
+                if(h_new STREQUAL h_old)
+                    set(need_write FALSE)
+                endif()
+            endif()
+            if(need_write)
+                file(RENAME ${tmp_obj} ${obj})
+            else()
+                file(REMOVE ${tmp_obj})
+            endif()
+        elseif(NOT EXISTS ${obj})
+            set(obj ${fallback_dir}/${dir_name}_${stem}.o)
+            _xspe_gpu_compile_obj(${src} ${obj})
+        endif()
+        list(APPEND objs ${obj})
+    endforeach()
+    set(${out_var} ${objs} PARENT_SCOPE)
+endfunction()
+
+if(RES_ONLY)
+    if(NOT RES_DIR)
+        message(FATAL_ERROR "gpu.cmake: -DRES_ONLY=ON requires -DRES_DIR=<dir>")
+    endif()
+    _xspe_gpu_resolute_objs(res_objs "${RES_DIR}" "${RES_DIR}" TRUE)
+    return()
+endif()
+
+file(MAKE_DIRECTORY ${OUT})
+set(ctil_cache_args)
+if(RUN_CACHE AND NOT RUN_CACHE STREQUAL "OFF")
+    set(ctil_cache_args --cache ${RUN_CACHE} --cache-max ${RUN_CACHE_MAX})
+endif()
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/rsp.cmake)
 xspe_write_rsp(${OUT}/present.rsp ${INPUT})
-execute_process(COMMAND ${CTIL} --emit ${OUT}/present.c -R ${plat_res},vulkan ${ctil_prefix} @${OUT}/present.rsp
+execute_process(COMMAND ${CTIL} --emit ${OUT}/present.c ${ctil_cache_args} -R ${plat_res},vulkan ${ctil_prefix} @${OUT}/present.rsp
     ERROR_VARIABLE err RESULT_VARIABLE rc)
 file(REMOVE ${OUT}/present.rsp)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit failed: ${err}")
 endif()
-set(flags -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter
-    -Wno-unused-function -Wno-unused-but-set-variable ${cc_prefix})
-execute_process(COMMAND ${CC} ${flags} -I${RT}/common ${plat_inc} -I${RT}/vulkan -I${VKINC}
-        ${OUT}/present.c ${plat_src} ${RT}/vulkan/vulkan.c ${RT}/vulkan/present.c ${plat_libs}
-        -o ${out_bin}
+if(RES_DIR)
+    _xspe_gpu_resolute_objs(res_objs "${RES_DIR}" "${OUT}" FALSE)
+else()
+    _xspe_gpu_resolute_objs(res_objs "${OUT}" "${OUT}" FALSE)
+endif()
+_xspe_gpu_compile_obj(${OUT}/present.c ${OUT}/present.o)
+execute_process(COMMAND ${CC} ${OUT}/present.o ${res_objs} ${plat_libs} -o ${out_bin}
     ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
-    message(FATAL_ERROR "compiling the presenter failed: ${err}")
+    message(FATAL_ERROR "linking the presenter failed: ${err}")
 endif()
 set(run ${out_bin})
 if(VALIDATE)
