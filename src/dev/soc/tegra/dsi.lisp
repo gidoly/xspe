@@ -41,10 +41,11 @@
   (rxr 0 :type (unsigned-byte 32))
   (maxret 1 :type (unsigned-byte 32))     ; the reply size the host allows
   (pending 0 :type (unsigned-byte 32))    ; the DCS command a reply is owed for, #x100 + it; 0 none
-  ;; UNVERIFIED panel DCS power/mode/pixel-format state
+  ;; UNVERIFIED panel DCS power/mode/pixel-format/address-mode state
   (sleep 1 :type (unsigned-byte 8))
   (disp 0 :type (unsigned-byte 8))
   (tear 0 :type (unsigned-byte 8))
+  (addr-mode 0 :type (unsigned-byte 8))
   (pixfmt #x77 :type (unsigned-byte 8)))
 
 (defun tdsi-reset (s)
@@ -54,7 +55,7 @@
   (dotimes (i 32) (setf (aref (tdsi-rx s) i) 0))
   (setf (tdsi-txn s) 0 (tdsi-rxn s) 0 (tdsi-rxr s) 0
         (tdsi-maxret s) 1 (tdsi-pending s) 0
-        (tdsi-sleep s) 1 (tdsi-disp s) 0 (tdsi-tear s) 0 (tdsi-pixfmt s) #x77)
+        (tdsi-sleep s) 1 (tdsi-disp s) 0 (tdsi-tear s) 0 (tdsi-addr-mode s) 0 (tdsi-pixfmt s) #x77)
   nil)
 
 (defun tdsi-panel-byte (s cmd k)
@@ -63,6 +64,7 @@
   (cond ((= cmd #x04) (cond ((= k 0) +panel-id1+) ((= k 1) +panel-id2+) ((= k 2) +panel-id3+) (t 0)))
         ((and (= cmd #x0A) (= k 0))
          (logior #x80 (if (= (tdsi-sleep s) 0) #x18 0) (if (= (tdsi-disp s) 1) #x04 0)))
+        ((and (= cmd #x0B) (= k 0)) (tdsi-addr-mode s))
         ((and (= cmd #x0C) (= k 0)) (tdsi-pixfmt s))
         ((and (= cmd #x0D) (= k 0)) (if (= (tdsi-tear s) 1) 1 0))
         ((and (= cmd #xDA) (= k 0)) +panel-id1+)
@@ -79,6 +81,7 @@
         ((= dcs #x29) (setf (tdsi-disp s) 1))
         ((= dcs #x34) (setf (tdsi-tear s) 0))
         ((= dcs #x35) (setf (tdsi-tear s) 1))
+        ((= dcs #x36) (setf (tdsi-addr-mode s) (logand arg #xFF)))
         ((= dcs #x3A) (setf (tdsi-pixfmt s) (logand arg #xFF))))
   nil)
 
@@ -135,12 +138,20 @@
   (declare (type tegra-dsi s) (type u32 off v mask))
   (let ((n (ash off -2)))
     (cond ((= n #x0A)
-           (when (< (tdsi-txn s) 64)
-             (setf (aref (tdsi-tx s) (tdsi-txn s)) v (tdsi-txn s) (+ (tdsi-txn s) 1))))
+           (if (< (tdsi-txn s) 64)
+               (setf (aref (tdsi-tx s) (tdsi-txn s)) v (tdsi-txn s) (+ (tdsi-txn s) 1))
+               (dev-refuse s 0 "tegra dsi: TX FIFO overflow (> 64 words) dropped")))
           ((= n #x13)
-           (when (logbitp 1 (dev-merge 0 v mask)) (tdsi-send s)))
+           (let ((w (dev-merge 0 v mask)))
+             (when (logbitp 1 w) (tdsi-send s))
+             (dev-store s off (logand w (lognot 3)) mask)))
           ((= n #x0F)
            (dev-store s off v mask)
+           (when (logbitp 7 (dev-reg s off))
+             ;; PERIPH_RESET (bit 7) resets panel DCS state and self-clears (UNVERIFIED)
+             (setf (tdsi-txn s) 0 (tdsi-rxn s) 0 (tdsi-rxr s) 0 (tdsi-maxret s) 1 (tdsi-pending s) 0
+                   (tdsi-sleep s) 1 (tdsi-disp s) 0 (tdsi-tear s) 0 (tdsi-addr-mode s) 0 (tdsi-pixfmt s) #x77)
+             (dev-clear-bits s off #x80))
            (when (logbitp 3 (dev-reg s off))
              (tdsi-reply s)
              (dev-clear-bits s off 8)))

@@ -95,5 +95,127 @@
       (t1 (tgm20b-read #x9400)))
   (w10-check "gm20b PTIMER TIME_0 advances monotonically" (< t0 t1) t))
 
+;;; ---- 5. Wave 13: Host1x T210 syncpts/mlocks/IRQ mask ----
+(let ((h (make-tegra-host1x)))
+  (th1x-reset h)
+  (th1x-write h #x338C 2 +all+)                   ; SYNCPT_THRESH[3] = 2
+  (th1x-write h #x3020 (ash 1 3) +all+)           ; INT_ENABLE_CPU0[0] bit 3
+  (th1x-write h #x3060 (ash 1 3) +all+)           ; CPU_INCR[0] bit 3 -> cnt = 1
+  (w10-check "host1x CPU_INCR 1 below thresh 2 keeps IRQ clear"
+             (list (th1x-read h #x308C) (th1x-read h #x2F80) (dev-irq h))
+             '(1 0 0))
+  (th1x-write h #x3060 (ash 1 3) +all+)           ; cnt = 2 == thresh
+  (w10-check "host1x CPU_INCR reaching thresh raises CPU0_INT_STATUS + INTSTATUS bit 30 + IRQ"
+             (list (logbitp 3 (th1x-read h #x2F80)) (logbitp 30 (th1x-read h #x2100)) (dev-irq h))
+             '(t t 1))
+  (th1x-write h #x38DC 0 +all+)                   ; SYNCPT_INTMASK = 0 suppresses IRQ
+  (w10-check "host1x SYNCPT_INTMASK=0 suppresses IRQ" (dev-irq h) 0)
+  (th1x-write h #x38DC 1 +all+)
+  (w10-check "host1x SYNCPT_INTMASK=1 restores IRQ" (dev-irq h) 1)
+  (th1x-write h #x3000 (ash 1 3) +all+)           ; INT_DISABLE bit 3
+  (th1x-write h #x2F80 (ash 1 3) +all+)           ; W1C CPU0_INT_STATUS
+  (w10-check "host1x INT_DISABLE + W1C clears IRQ"
+             (list (th1x-read h #x2F80) (dev-irq h)) '(0 0))
+  (th1x-write h #x2700 #x1234 +all+)
+  (let ((a1 (th1x-read h #x23C0))
+        (a2 (th1x-read h #x23C0))
+        (own (th1x-read h #x2440)))
+    (th1x-write h #x23C0 0 +all+)
+    (w10-check "host1x MLOCK acquire/owner/release + SYNCPT_BASE_0"
+               (list a1 a2 own (th1x-read h #x2440) (th1x-read h #x2700))
+               '(0 0 2 0 #x1234))))
+
+;;; ---- 6. Wave 13: DC syncpt ctrl, direct Win B alias, error W1C ----
+(let ((d (make-tegra-dc)))
+  (tdc-reset d)
+  (tdc-write d (* 4 #x42) #x20 +all+)             ; WIN_ACTIVATE = Win B (bit 5)
+  (tdc-write d (* 4 #x700) #xCAFE0001 +all+)      ; Win B assembly
+  (tdc-write d (* 4 #x41) #x00000400 +all+)      ; ACT_REQ Win B (bit 10) — wait: bit 2 = Win B update
+  (tdc-write d (* 4 #xD80) #xBEEF0002 +all+)      ; Direct Win B alias (#xC00 + #x180 -> #x700)
+  (w10-check "dc direct Win B alias reads back assembly value"
+             (tdc-read d (* 4 #x700)) #xBEEF0002)
+  (tdc-write d (* 4 #x01) 1 +all+)
+  (w10-check "dc CMD_GENERAL_INCR_SYNCPT_CNTRL soft reset self-clears"
+             (tdc-read d (* 4 #x01)) 0))
+
+;;; ---- 7. Wave 13: DSI PERIPH_RESET, ADDRESS_MODE, TX overflow refusal ----
+(let ((s (make-tegra-dsi)))
+  (tdsi-reset s)
+  (tdsi-write s (* 4 #x0A) #x00D43615 +all+)      ; DCS short write SET_ADDRESS_MODE = 0xD4
+  (tdsi-write s (* 4 #x13) 2 +all+)
+  (w10-check "dsi GET_ADDRESS_MODE returns 0xD4" (w10-dsi-read-dcs s #x0B) #xD4)
+  (tdsi-write s (* 4 #x0F) #x80 +all+)            ; PERIPH_RESET
+  (w10-check "dsi PERIPH_RESET self-clears and resets DCS addr_mode + pixfmt"
+             (list (logbitp 7 (tdsi-read s (* 4 #x0F))) (w10-dsi-read-dcs s #x0B) (w10-dsi-read-dcs s #x0C))
+             '(nil 0 #x77))
+  (dotimes (i 65) (tdsi-write s (* 4 #x0A) i +all+))
+  (w10-check "dsi TX FIFO overflow (>64 words) triggers dev-refuse"
+             (/= (dev-refused s) 0) t))
+
+;;; ---- 8. Wave 13: GPIO/SDMMC/XUSB bounds + GM20B BOOT_42/FECS + SPI FIFO_STATUS ----
+(let ((g (make-tegra-gpio))
+      (sd (make-tegra-sdmmc))
+      (xu (make-tegra-xusb))
+      (sp (make-tegra-spi)))
+  (tgpio-reset g)
+  (tgpio-write g #xB0 #xFF5A +all+)
+  (tgpio-write g #x800 #xDEAD +all+)
+  (w10-check "gpio DB_CTRL masked write + >=0x800 bounds guard"
+             (list (tgpio-read g #xB0) (tgpio-read g #x800)) '(#x5A 0))
+  (tsdmmc-reset sd)
+  (tsdmmc-write sd #x200 #x1234 +all+)
+  (w10-check "sdmmc >=0x200 bounds guard + reset clears IRQ"
+             (list (tsdmmc-read sd #x200) (dev-irq sd)) '(0 0))
+  (txusb-reset xu)
+  (txusb-write xu 6 #x58 #xFFFF +all+)
+  (txusb-write xu 10 0 #x1234 +all+)
+  (w10-check "xusb EP_RELOAD reads 0 + out-of-range block returns 0"
+             (list (txusb-read xu 6 #x58) (txusb-read xu 10 0) (txusb-read xu 0 #x1000))
+             '(0 0 0))
+  (tspi-reset sp)
+  (tspi-write sp #x20 #x20000000 +all+)
+  (tspi-write sp #x24 0 +all+)
+  (tspi-write sp #x108 #xAA +all+)
+  (tspi-write sp #x00 #xC0401807 +all+)
+  (let ((fs-after (tspi-read sp #x14)))
+    (tspi-write sp #x14 #xC0000000 +all+)
+    (w10-check "spi tspi-end latches FRAME_END/CS_INACTIVE in FIFO_STATUS and W1C clears"
+               (list (logand fs-after #xC0000000) (logand (tspi-read sp #x14) #xC0000000))
+               '(#xC0000000 0))))
+(tgm20b-write #x409100 2 +all+)
+(w10-check "gm20b BOOT_42 + INTR_READ_0 + FECS CPUCTL"
+           (list (tgm20b-read #xA8) (tgm20b-read #x110) (tgm20b-read #x409100) (tgm20b-read #x409130))
+           '(#x12B000A1 0 #x10 #x10))
+
+;;; ---- 9. Wave 13: SE AES-CMAC HASH_ENABLE + decrypt refusal + SHA MSG_LEFT ----
+(host-wmem-reserve 39)
+(let ((se (make-tegra-se)))
+  (tse-reset se)
+  ;; Negative: HASH_ENABLE + decrypt (ENC=0) must fail
+  (tse-write se #x14 #x00000104 +all+)             ; DEC_ALG=AES (1), DST=HASH_REG (1)
+  (tse-write se #x304 #x00000001 +all+)            ; HASH_ENABLE=1, ENC=0
+  (tse-write se #x08 1 +all+)
+  (w10-check "se AES HASH_ENABLE decrypt refused with ERR_STATUS"
+             (list (logbitp 2 (tse-read se #x804)) (/= (dev-refused se) 0)) '(t t))
+  ;; Positive: AES-128 CMAC 2 zero blocks -> HASH_RESULT_0..3 (#x30..#x3C)
+  (tse-reset se)
+  (tse-write se #x14 #x00001004 +all+)             ; ENC_ALG=AES (1), AES_128 (0), DST=HASH_REG (1)
+  (tse-write se #x304 #x01000105 +all+)            ; ENC=1, VCT=2 (last AES out), XOR=2 (before), HASH_ENABLE=1
+  (tse-write se #x318 1 +all+)                     ; 2 blocks (LAST_BLOCK = 1)
+  (tse-write se #x08 1 +all+)
+  (w10-check "se AES-128 HASH_ENABLE writes final block to HASH_REG and raises INT_STATUS"
+             (list (logand (tse-read se #x10) #x1A) (/= (tse-read se #x30) 0))
+             '(#x1A t))
+  ;; Positive: SHA-256 final zero-byte message clears SE_SHA_MSG_LEFT (#x214..#x218)
+  (tse-reset se)
+  (tse-write se #x14 #x05003000 +all+)             ; SHA-256, ENC_ALG=3
+  (tse-write se #x200 1 +all+)
+  (tse-write se #x204 0 +all+)
+  (tse-write se #x214 0 +all+)
+  (tse-write se #x08 1 +all+)
+  (w10-check "se SHA-256 final clears SE_SHA_MSG_LEFT and produces NIST empty SHA-256 word 0"
+             (list (tse-read se #x214) (tse-read se #x218) (tse-read se #x30))
+             '(0 0 #xE3B0C442)))
+
 (when (/= *w10-tegra-fails* 0)
   (error "w10_tegra failed: ~D checks failed" *w10-tegra-fails*))

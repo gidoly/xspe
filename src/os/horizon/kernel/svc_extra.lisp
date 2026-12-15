@@ -64,7 +64,8 @@
 
 ;; svcSetUnsafeLimit (0x4A)
 (defsvc set-unsafe-limit
-  (cond ((/= (logand limit +page-mask+) 0) rc-invalid-size)
+  (cond ((or (/= (logand limit +page-mask+) 0) (> limit +as-end+)) rc-invalid-size)
+        ((< limit *phys-unsafe-mapped*) rc-invalid-state)
         (t (setq *unsafe-limit* limit) rc-ok)))
 
 ;; svcMapPhysicalMemoryUnsafe (0x48)
@@ -273,8 +274,10 @@
   (declare (type (unsigned-byte 32) das-handle process-handle option)
            (type (unsigned-byte 64) process-address size device-address))
   (let ((slot (handle-object das-handle handle-das))
-        (perm (logand option 3)))
-    (declare (type (unsigned-byte 32) slot perm))
+        (perm (logand option 3))
+        (hi (ldb (byte 14 2) option))
+        (flags (ldb (byte 16 16) option)))
+    (declare (type (unsigned-byte 32) slot perm hi flags))
     (cond ((= slot handle-none) rc-invalid-handle)
           ((not (info-process-handle-p process-handle)) rc-invalid-handle)
           ((/= (logand (logior process-address device-address) +page-mask+) 0) rc-invalid-address)
@@ -282,7 +285,8 @@
           ((or (<= (wrap 64 (+ process-address size)) process-address)
                (<= (wrap 64 (+ device-address size)) device-address))
            rc-invalid-current-memory)
-          ((= perm 0) rc-invalid-new-memory-permission)
+          ((or (= perm 0) (/= hi 0)) rc-invalid-new-memory-permission)
+          ((> flags 1) rc-invalid-enum-value)
           ((not (das-in-bounds-p slot device-address size)) rc-invalid-memory-region)
           ((not (das-proc-mapped-p process-address size)) rc-invalid-current-memory)
           ((and check-overlap
@@ -414,10 +418,19 @@
     (declare (type (unsigned-byte 64) fn a1))
     (cond ((= fn #xC3000002)                             ; smcGetConfig
            (case (wrap 32 a1)
-             (1 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) 0))
-             (4 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) 0))
-             (5 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) 1))
-             (65000 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) #x01090000))
+             (0 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) 0))          ; DisableProgramVerification
+             (1 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) 0))          ; SecurityEngineInterruptNumber (unused)
+             (2 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) 0))          ; DramId (Erista 4GiB)
+             (4 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) 0))          ; CurrentPackage2Hash / Reserved
+             (5 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) 1))          ; MemoryMode
+             (6 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) 0))          ; HardwareType (0 = Icosa)
+             (7 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) 0))          ; IsRecoveryBoot
+             (8 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) 1))          ; IsRetail
+             (9 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) 0))          ; IsDevelopmentFunctionEnabled
+             (11 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) 0))         ; BootReason
+             (13 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) 0))         ; IsDebugMode
+             (65000 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) #x01090000)) ; ExosphereApiVersion / target fw
+             (65001 (setf (aref (a64-x cpu) 0) 0 (aref (a64-x cpu) 1) #x0001070000000000)) ; ExosphereApiVersion (1.7.0)
              (t (setf (aref (a64-x cpu) 0) 2))))
           ((or (= fn #xC3000006) (= fn #xC3000404))    ; smcGetRandomBytes / smcGenerateRandomBytes
            (if (> a1 56)

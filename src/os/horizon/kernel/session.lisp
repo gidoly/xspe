@@ -226,7 +226,8 @@
               (declare (type (unsigned-byte 32) head sh))
               (setf (aref *kport-qhead* p) (mod (+ head 1) kport-qmax)
                     (aref *kport-qlen* p) (- (aref *kport-qlen* p) 1))
-              (handle-close sh))))
+              (handle-close sh)))
+          (sync-wake (+ sync-server-port p)))
         (setf (aref *kport-cli-open* p) 0))
     (when (and (= (aref *kport-srv-open* p) 0) (= (aref *kport-cli-open* p) 0))
       (setf (aref *kport-used* p) 0 (aref *kport-named-used* p) 0 (aref *kport-active* p) 0

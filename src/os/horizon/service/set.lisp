@@ -79,6 +79,12 @@
          (type (unsigned-byte 8) *set-lock-screen* *set-quest* *set-battery-percentage* *set-speaker-auto-mute*
                *set-layout-set*))
 (defparameter *set-language* 1)
+(declaim (type (signed-byte 32) *set-region-override*)
+         (type (simple-array (unsigned-byte 8) (128)) *set-nickname*)
+         (type (simple-array (unsigned-byte 32) (4)) *set-audio-mode*))
+(defparameter *set-region-override* -1)
+(defparameter *set-nickname* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *set-audio-mode* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 1))
 (defparameter *set-color-set* 0)            ; nn::settings::system::ColorSet: 0 BasicWhite
 (defparameter *set-vibration* #x3F800000)   ; the volume, an f32's bits: 1.0
 (defparameter *set-keyboard-layout* 0)
@@ -94,7 +100,11 @@
   "set:sys's settings as on a console fresh from the factory"
   (setq *set-color-set* 0 *set-vibration* #x3F800000 *set-keyboard-layout* 0 *set-shutdown-rtc* 0
         *set-lock-screen* 0 *set-quest* 0 *set-battery-percentage* 1 *set-speaker-auto-mute* 0
-        *set-layout-set* 0)
+        *set-layout-set* 0 *set-region-override* -1)
+  (dotimes (i 128) (setf (aref *set-nickname* i) 0))
+  (dotimes (i nickname-length)
+    (setf (aref *set-nickname* i) (ldb (byte 8 (* 8 i)) +nickname+)))
+  (dotimes (i 4) (setf (aref *set-audio-mode* i) 1))
   nil)
 
 (defun set-language ()
@@ -795,7 +805,9 @@
 
 (defipc-command "nn::settings::ISettingsServer" 4 "GetRegionCode"
   :outs ((region i32))
-  (setq region (aref *set-region* (set-language)))
+  (setq region (if (>= *set-region-override* 0)
+                   *set-region-override*
+                   (aref *set-region* (set-language))))
   rc-ok)
 
 (defipc-command "nn::settings::ISettingsServer" 5 "GetAvailableLanguageCodes2"
@@ -828,8 +840,12 @@
   :buffers ((name #x16 (bytes #x80)))
   (when (> name-size 0)
     (dotimes (i name-size) (ww8 (+ name i) 0))
-    (dotimes (i (min (- name-size 1) nickname-length))
-      (ww8 (+ name i) (ldb (byte 8 (* 8 i)) +nickname+))))
+    (let ((lim (min (- name-size 1) 127)))
+      (declare (type (unsigned-byte 32) lim))
+      (dotimes (i lim)
+        (let ((b (aref *set-nickname* i)))
+          (declare (type (unsigned-byte 8) b))
+          (ww8 (+ name i) b)))))
   rc-ok)
 
 (defipc-command "nn::settings::ISystemSettingsServer" 3 "GetFirmwareVersion"
@@ -1401,10 +1417,18 @@
 (defipc-command "nn::settings::ISystemSettingsServer" 43 "GetAudioOutputMode"
   :args ((in-raw (bytes #x4 4)))
   :outs ((out-raw (bytes #x4 4)))
-  (sysh-zero-out out-raw 4) rc-ok)
+  (let ((target (wr32 in-raw)))
+    (declare (type (unsigned-byte 32) target))
+    (out-put out-raw 4 (if (< target 4) (aref *set-audio-mode* target) 1)))
+  rc-ok)
 
 (defipc-command "nn::settings::ISystemSettingsServer" 44 "SetAudioOutputMode"
   :args ((in-raw (bytes #x8 8)))
+  (let ((target (wr32 in-raw))
+        (mode (wr32 (+ in-raw 4))))
+    (declare (type (unsigned-byte 32) target mode))
+    (when (< target 4)
+      (setf (aref *set-audio-mode* target) mode)))
   rc-ok)
 
 (defipc-command "nn::settings::ISystemSettingsServer" 49 "GetDataDeletionSettings"
@@ -1442,6 +1466,10 @@
 
 (defipc-command "nn::settings::ISystemSettingsServer" 57 "SetRegionCode"
   :args ((in-raw (bytes #x4 4)))
+  (let ((code (wr32 in-raw)))
+    (declare (type (unsigned-byte 32) code))
+    (when (<= code 5)
+      (setq *set-region-override* code)))
   rc-ok)
 
 (defipc-command "nn::settings::ISystemSettingsServer" 58 "GetNetworkSystemClockContext"
@@ -1482,7 +1510,7 @@
 
 (defipc-command "nn::settings::ISystemSettingsServer" 68 "GetSerialNumber"
   :outs ((out-raw (bytes #x18 8)))
-  (sysh-zero-out out-raw 24) rc-ok)
+  (set-put-ascii out-raw 24 "XAW10000000001") rc-ok)
 
 (defipc-command "nn::settings::ISystemSettingsServer" 69 "GetNfcEnableFlag"
   :outs ((out-raw (bytes #x1 1)))
@@ -1517,11 +1545,28 @@
   rc-ok)
 
 (defipc-command "nn::settings::ISystemSettingsServer" 77 "GetDeviceNickName"
-  :buffers ((buf0 #x16))
-  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+  :buffers ((buf0 #x16 (bytes #x80)))
+  (when (> buf0-size 0)
+    (sysmisc-zero-buf buf0 buf0-size)
+    (let ((lim (min (- buf0-size 1) 127)))
+      (declare (type (unsigned-byte 32) lim))
+      (dotimes (i lim)
+        (ww8 (+ buf0 i) (aref *set-nickname* i)))))
+  rc-ok)
 
 (defipc-command "nn::settings::ISystemSettingsServer" 78 "SetDeviceNickName"
-  :buffers ((buf0 #x15))
+  :buffers ((buf0 #x15 (bytes #x80)))
+  (dotimes (i 128) (setf (aref *set-nickname* i) 0))
+  (when (> buf0-size 0)
+    (let ((lim (min buf0-size 127)) (done 0))
+      (declare (type (unsigned-byte 32) lim done))
+      (dotimes (i lim)
+        (when (= done 0)
+          (let ((b (wr8 (+ buf0 i))))
+            (declare (type (unsigned-byte 8) b))
+            (if (= b 0)
+                (setq done 1)
+                (setf (aref *set-nickname* i) b)))))))
   rc-ok)
 
 (defipc-command "nn::settings::ISystemSettingsServer" 79 "GetProductModel"

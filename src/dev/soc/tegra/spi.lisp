@@ -177,7 +177,9 @@
   (setf (tspi-running c) 0 (tspi-txk c) 0)
   (dev-clear-bits c #x00 #x80000000)
   (when (= ready 1)
-    (setf (tspi-r c #x10) (logior (logand (tspi-r c #x10) #x00FF0000) #x40000000 (ldb (byte 16 0) (tspi-done c)))))
+    (setf (tspi-r c #x10) (logior (logand (tspi-r c #x10) #x00FF0000) #x40000000 (ldb (byte 16 0) (tspi-done c)))
+          ;; FRAME_END (bit 30) and CS_INACTIVE (bit 31, when HW CS deasserts; UNVERIFIED)
+          (tspi-err c) (logior (tspi-err c) #x40000000 (if (not (logbitp 21 (tspi-r c 0))) #x80000000 0))))
   (tspi-cs-update c)
   nil)
 
@@ -242,7 +244,7 @@
           (if (= (tspi-rxn c) +tspi-fifo+) 2 0) (if (= (tspi-rxn c) 0) 1 0)))
 
 (defun tspi-line (c)
-  "the interrupt line: RDY or a FIFO error, enabled by IE_TX or IE_RX, not masked"
+  "the interrupt line: RDY or a FIFO error (4-7), enabled by IE_TX or IE_RX, not masked"
   (declare (type tegra-spi c))
   (let ((m (tspi-r c #x18C)) (e (tspi-err c)))
     (setf (dev-irq c)

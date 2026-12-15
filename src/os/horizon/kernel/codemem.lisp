@@ -450,6 +450,7 @@
                 ((> operation 3) rc-invalid-enum-value)
                 ((and (= operation 0) (/= perm perm-rw)) rc-invalid-new-memory-permission)
                 ((and (= operation 1) (/= perm perm-r) (/= perm perm-rx)) rc-invalid-new-memory-permission)
+                ((and (>= operation 2) (/= perm perm-none)) rc-invalid-new-memory-permission)
                 ((not (cm-can-contain address size)) rc-invalid-memory-region)
                 ((/= size (aref *cm-size* m)) rc-invalid-size)
                 ((< operation 2)

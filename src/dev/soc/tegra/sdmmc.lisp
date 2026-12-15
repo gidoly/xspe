@@ -28,19 +28,22 @@
   "after the controller's reset: its capabilities and version"
   (declare (type tegra-sdmmc s))
   (dev-reset s)
-  (setf (dev-reg s #x40) #x376CD08C (dev-reg s #x44) #x10002F73 (dev-reg s #xFC) (ash #x0303 16))
+  (setf (dev-irq s) 0
+        (dev-reg s #x40) #x376CD08C (dev-reg s #x44) #x10002F73 (dev-reg s #xFC) (ash #x0303 16))
   nil)
 
 (defun tsdmmc-read (s off)
   (declare (type tegra-sdmmc s) (type u32 off))
-  (cond ((< off #x100) (sdhci-read s off))
+  (cond ((>= off #x200) 0)
+        ((< off #x100) (sdhci-read s off))
         ((= off #x1BC) (logand (dev-read s off) #x7FFFFFFF))
         ((= off #x1EC) (logior (logand (dev-read s off) #x7FFFE0E0) #x1010))
         (t (dev-read s off))))
 
 (defun tsdmmc-write (s off v mask)
   (declare (type tegra-sdmmc s) (type u32 off v mask))
-  (cond ((< off #x100) (sdhci-write s off v mask))
+  (cond ((>= off #x200) nil)
+        ((< off #x100) (sdhci-write s off v mask))
         ((= off #x104)
          (when (logbitp 0 (logand v mask)) (setf (dev-reg s #x108) 0))
          (dev-store s off (logand v (lognot 1)) mask))

@@ -51,4 +51,54 @@ ok: ReplyAndReceive valid reply wakes client
 ok: ReplyAndReceive snapshotted handles deliver request after buffer mutation
 ok: closing client wakes one ReplyAndReceive waiter with SessionClosed
 ok: prio-restore cyclic lock ownership terminates
+
+---- 5. Wave 13 Kernel: SMC GetConfig, DAS option guard, UnsafeLimit, CodeMem perm----
+ok: smcGetConfig HardwareType/IsRetail/ExosphereApiVersion/unknown
+ok: svcSetUnsafeLimit unaligned/oversize rejected, aligned accepted
+ok: das-map-impl rejects reserved option bits and bad flags
+ok: svcControlCodeMemory rejects non-zero perm on UnmapOwner
+
+---- 6. Wave 13 HLE Services: set:sys, rtc, pm, clkrst, pcv ----
+ConnectToNamedPort "sm:": 0, handle 8000
+sm GetServiceHandle set: 0
+sm GetServiceHandle set:sys: 0
+sm GetServiceHandle rtc: 0
+sm GetServiceHandle pm:info: 0
+sm GetServiceHandle pm:shell: 0
+sm GetServiceHandle clkrst: 0
+set GetDeviceNickName: 0
+ok: set initial GetDeviceNickName
+set:sys SetDeviceNickName: 0
+ok: set:sys SetDeviceNickName
+set:sys GetDeviceNickName: 0
+ok: set:sys GetDeviceNickName matches SetDeviceNickName
+set:sys GetSerialNumber: 0 31574158 30303030 30303030 00003130 00000000 00000000
+ok: set:sys GetSerialNumber
+set:sys SetAudioOutputMode: 0
+set:sys GetAudioOutputMode(0): 0 00000002
+set:sys GetAudioOutputMode(9): 0 00000001
+ok: set:sys AudioOutputMode(0)=2, AudioOutputMode(9)=1(default)
+set:sys SetRegionCode: 0
+set GetRegionCode: 0 00000003
+ok: set GetRegionCode after set:sys SetRegionCode(3)
+rtc SetTimeInSeconds: 0
+ok: rtc SetTimeInSeconds
+rtc GetResetDetected: 0 00000000
+ok: rtc GetTimeInSeconds range + GetResetDetected
+pm:info GetAppletCurrentResourceLimitValues: 0 20000000 00000000 00000060 00000040 00000040 00000040
+ok: pm:info GetAppletCurrentResourceLimitValues
+pm:shell BoostSystemMemoryResourceLimit: 0
+ok: pm:shell BoostSystemMemoryResourceLimit
+clkrst OpenSession: 0 handles 48008
+clkrst GetPossibleClockRates: 0 00000004 00000001
+ok: clkrst GetPossibleClockRates
+clkrst SetParentClock: 0
+clkrst IsParentClock(7): 0 00000001
+clkrst IsParentClock(8): 0 00000000
+ok: clkrst SetParentClock/IsParentClock
+pcv SetClockRate: 0
+pcv SetReset: 0
+pcv GetClockRate: 0 18519600
+pcv GetState: 0 18519600 00000000 00000001 00000001
+ok: pcv SetClockRate/GetClockRate/SetReset/GetState
 [exit 0]

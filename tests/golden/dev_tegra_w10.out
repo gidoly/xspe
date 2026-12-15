@@ -12,4 +12,25 @@ ok dc reset clears frames and INT_STATUS
 ok gm20b INTR_EN_SET_0 sets bits in INTR_EN_0
 ok gm20b INTR_EN_CLEAR_0 clears bit 0 only
 ok gm20b PTIMER TIME_0 advances monotonically
+ok host1x CPU_INCR 1 below thresh 2 keeps IRQ clear
+ok host1x CPU_INCR reaching thresh raises CPU0_INT_STATUS + INTSTATUS bit 30 + IRQ
+ok host1x SYNCPT_INTMASK=0 suppresses IRQ
+ok host1x SYNCPT_INTMASK=1 restores IRQ
+ok host1x INT_DISABLE + W1C clears IRQ
+ok host1x MLOCK acquire/owner/release + SYNCPT_BASE_0
+ok dc direct Win B alias reads back assembly value
+ok dc CMD_GENERAL_INCR_SYNCPT_CNTRL soft reset self-clears
+ok dsi GET_ADDRESS_MODE returns 0xD4
+ok dsi PERIPH_RESET self-clears and resets DCS addr_mode + pixfmt
+tegra dsi: TX FIFO overflow (> 64 words) dropped
+ok dsi TX FIFO overflow (>64 words) triggers dev-refuse
+ok gpio DB_CTRL masked write + >=0x800 bounds guard
+ok sdmmc >=0x200 bounds guard + reset clears IRQ
+ok xusb EP_RELOAD reads 0 + out-of-range block returns 0
+ok spi tspi-end latches FRAME_END/CS_INACTIVE in FIFO_STATUS and W1C clears
+ok gm20b BOOT_42 + INTR_READ_0 + FECS CPUCTL
+tegra se: AES HASH_ENABLE without encrypt is not described (UNVERIFIED)
+ok se AES HASH_ENABLE decrypt refused with ERR_STATUS
+ok se AES-128 HASH_ENABLE writes final block to HASH_REG and raises INT_STATUS
+ok se SHA-256 final clears SE_SHA_MSG_LEFT and produces NIST empty SHA-256 word 0
 [exit 0]

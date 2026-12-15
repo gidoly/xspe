@@ -4,24 +4,31 @@
 
 (in-package :os.horizon.service)
 
+;;;; UNVERIFIED: HLE state and IPC handlers for rtc (time offset + reset detected state) without retail Switch 1 HW validation.
 (declaim
-  (type (unsigned-byte 64) *sg-rtc-last*)
+  (type (unsigned-byte 64) *sg-rtc-last* *sg-rtc-offset*)
   (type (unsigned-byte 8) *sg-rtc-alarm* *sg-rtc-reset-det* *sg-rtc-reset-on-shutdown*)
 )
 
 (defparameter *sg-rtc-alarm* 0)
 (defparameter *sg-rtc-last* 0)
+(defparameter *sg-rtc-offset* 0)
 (defparameter *sg-rtc-reset-det* 0)
 (defparameter *sg-rtc-reset-on-shutdown* 0)
 
 (defun rtc-reset ()
   "reset rtc batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *sg-rtc-alarm* 0 *sg-rtc-last* 0 *sg-rtc-reset-det* 0 *sg-rtc-reset-on-shutdown* 0)
+  (setq *sg-rtc-alarm* 0 *sg-rtc-last* 0 *sg-rtc-offset* 0
+        *sg-rtc-reset-det* 0 *sg-rtc-reset-on-shutdown* 0)
   nil)
 
 (defipc-command "nn::rtc::IRtcManager" 1 "SetTimeInSeconds"
   :args ((in-raw (bytes #x10 8)))
-  (setq *sg-rtc-last* (wr64 (+ in-raw 8))) rc-ok)
+  (let ((tsec (wr64 (+ in-raw 8))))
+    (declare (type (unsigned-byte 64) tsec))
+    (setq *sg-rtc-last* tsec
+          *sg-rtc-offset* (wrap 64 (- tsec (time-wall-seconds)))))
+  rc-ok)
 
 (defipc-command "nn::rtc::IRtcManager" 2 "SetResetOnShutdown"
   :args ((in-raw (bytes #x8 8)))
@@ -65,11 +72,11 @@
 (defipc-command "nn::rtc::IRtcManager" 0 "GetTimeInSeconds"
   :args ((in-raw (bytes #x4 4)))
   :outs ((out-raw (bytes #x8 8)))
-  (out-put out-raw 8 (time-wall-seconds))
+  (out-put out-raw 8 (wrap 64 (+ (time-wall-seconds) *sg-rtc-offset*)))
   rc-ok)
 
 (defipc-command "nn::rtc::IRtcManager" 3 "GetResetDetected"
   :args ((in-raw (bytes #x4 4)))
   :outs ((out-raw (bytes #x1 1)))
-  (out-put out-raw 1 0)
+  (out-put out-raw 1 *sg-rtc-reset-det*)
   rc-ok)

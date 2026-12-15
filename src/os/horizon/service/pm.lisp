@@ -4,17 +4,22 @@
 
 (in-package :os.horizon.service)
 
+;;;; UNVERIFIED: HLE state and IPC handlers for pm resource limit boost/applet values without retail Switch 1 HW validation.
 (declaim
-  (type (unsigned-byte 64) *sh-pm-pid*)
-  (type (unsigned-byte 8) *sh-pm-maint*)
+  (type (unsigned-byte 64) *sh-pm-pid* *sh-pm-mem-boost*)
+  (type (unsigned-byte 8) *sh-pm-maint* *sh-pm-app-thr-boost* *sh-pm-sys-thr-boost*)
 )
 
 (defparameter *sh-pm-maint* 0)
 (defparameter *sh-pm-pid* 1)
+(defparameter *sh-pm-mem-boost* 0)
+(defparameter *sh-pm-app-thr-boost* 0)
+(defparameter *sh-pm-sys-thr-boost* 0)
 
 (defun pm-reset ()
   "reset pm batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *sh-pm-maint* 0 *sh-pm-pid* 1)
+  (setq *sh-pm-maint* 0 *sh-pm-pid* 1
+        *sh-pm-mem-boost* 0 *sh-pm-app-thr-boost* 0 *sh-pm-sys-thr-boost* 0)
   nil)
 
 (defipc-command "nn::pm::detail::IBootModeInterface" 1 "SetMaintenanceBoot"
@@ -57,11 +62,25 @@
 
 (defipc-command "nn::pm::detail::IInformationInterface" 1 "GetAppletCurrentResourceLimitValues"
   :outs ((out-raw (bytes #x18 8)))
-  (sysh-zero-out out-raw 24) rc-ok)
+  ;; ResourceLimitValues: physical_memory (u64), thread_count (u32), event_count (u32),
+  ;; transfer_memory_count (u32), session_count (u32) — synthetic UNVERIFIED applet limits.
+  (sysh-zero-out out-raw 24)
+  (out-put out-raw 8 #x20000000)
+  (out-put (+ out-raw 8) 4 96)
+  (out-put (+ out-raw 12) 4 64)
+  (out-put (+ out-raw 16) 4 64)
+  (out-put (+ out-raw 20) 4 64)
+  rc-ok)
 
 (defipc-command "nn::pm::detail::IInformationInterface" 2 "GetAppletPeakResourceLimitValues"
   :outs ((out-raw (bytes #x18 8)))
-  (sysh-zero-out out-raw 24) rc-ok)
+  (sysh-zero-out out-raw 24)
+  (out-put out-raw 8 #x20000000)
+  (out-put (+ out-raw 8) 4 96)
+  (out-put (+ out-raw 12) 4 64)
+  (out-put (+ out-raw 16) 4 64)
+  (out-put (+ out-raw 20) 4 64)
+  rc-ok)
 
 (defipc-command "nn::pm::detail::IShellInterface" 0 "LaunchProgram"
   :args ((in-raw (bytes #x18 8)))
@@ -93,9 +112,11 @@
 
 (defipc-command "nn::pm::detail::IShellInterface" 7 "BoostSystemMemoryResourceLimit"
   :args ((in-raw (bytes #x8 8)))
+  (setq *sh-pm-mem-boost* (wr64 in-raw))
   rc-ok)
 
 (defipc-command "nn::pm::detail::IShellInterface" 8 "BoostApplicationThreadResourceLimit"
+  (setq *sh-pm-app-thr-boost* 1)
   rc-ok)
 
 (defipc-command "nn::pm::detail::IShellInterface" 9 "GetBootFinishedEventHandle"
@@ -103,6 +124,7 @@
   (sysmisc-event out-handle0 1))
 
 (defipc-command "nn::pm::detail::IShellInterface" 10 "BoostSystemThreadResourceLimit"
+  (setq *sh-pm-sys-thr-boost* 1)
   rc-ok)
 
 (defipc-command "nn::pm::detail::IShellInterface" 12 "GetProcessId"

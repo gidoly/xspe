@@ -161,7 +161,8 @@
   "the word at byte offset OFF of BAR0 (24 bits, aligned)"
   (declare (type u32 off))
   (let ((v (tgm20b-word off)))
-    (cond ((= off 0) +gm20b-boot0+)
+    (cond ((or (= off 0) (= off #xA8)) +gm20b-boot0+)
+          ((= off #x110) (logand (tgm20b-word #x100) (tgm20b-word #x140)))
           ((or (= off #x144) (= off #x148)) (tgm20b-word #x140))
           ((= off #x9400)
            (setq *gm20b-timer* (wrap 64 (+ *gm20b-timer* 1000)))
@@ -265,7 +266,7 @@
     ;; NV_PMC_INTR_EN_SET_0 / CLEAR_0 (144h / 148h, UNVERIFIED on GM20B)
     ((= off #x144) (tgm20b-set #x140 (logior (tgm20b-word #x140) (logand v mask))))
     ((= off #x148) (tgm20b-set #x140 (logand (tgm20b-word #x140) (lognot (logand v mask)))))
-    ((not (or (= off 0) (tgm20b-ptop-p off)))
+    ((not (or (= off 0) (= off #xA8) (= off #x110) (tgm20b-ptop-p off)))
      (let ((pa (+ +gm20b-bar0+ off)))
        (dev-dma-write32 pa (dev-merge (dev-dma-read32 pa) v mask)))))
   (cond
@@ -283,6 +284,8 @@
     ;; FECS started (CPUCTL or CPUCTL_ALIAS STARTCPU): its firmware's handshake, InitComplete in MAILBOX(0)
     ((and (or (= off #x409100) (= off #x409130)) (logbitp 1 (logand v mask)))
      (say 2 "tegra gm20b: FECS started: its firmware answered in HLE")
+     (tgm20b-set #x409100 #x10)
+     (tgm20b-set #x409130 #x10)
      (tgm20b-set #x409800 1))
     ((= off #x409504) (tgm20b-fecs-method (logand (tgm20b-word #x409504) #xFFF))))
   nil)
