@@ -21,4 +21,4 @@ execute_process(COMMAND ${CMAKE_COMMAND} -E compare_files ${OUT}/astcref.out ${O
 if(NOT d EQUAL 0)
     message(FATAL_ERROR "ScarletNX astc.c differs from ${GOLDEN}: compare ${OUT}/astcref.out ${OUT}/golden_astc.out")
 endif()
-message("PASS: core/astc.lisp matches ScarletNX tests/support/astc.c across all 14 footprints")
+message("PASS: core/codec/astc.lisp matches ScarletNX tests/support/astc.c across all 14 footprints")

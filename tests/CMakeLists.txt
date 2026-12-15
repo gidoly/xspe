@@ -392,14 +392,14 @@ xspe_eval_test(core_fltwide ${XSPE_CORE} ${xspe_tests}/core/fltwide.lisp ${xspe_
 # the i486's 32-bit paging as a guest's table in both forms
 xspe_eval_test(core_pt ${XSPE_CORE} ${xspe_tests}/core/pt.lisp ${xspe_tests}/core/run.lisp)
 xspe_eval_test(core_pt486 ${XSPE_CORE} ${xspe_tests}/core/pt486.lisp ${xspe_tests}/core/run.lisp)
-# BC1, BC2 and BC3 blocks decoded, against the Khronos Data Format spec's equations (src/core/bc.lisp)
-xspe_eval_test(core_bc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/bc.lisp ${xspe_tests}/core/bc.lisp)
-# BC4, BC5, BC6H, BC7 and E5B9G9R9 blocks decoded (src/core/bc.lisp), cross-checked against ScarletNX bcn.c
-xspe_eval_test(core_bcn ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/bc.lisp ${xspe_tests}/core/bcn.lisp)
-# ASTC LDR blocks decoded across all 14 2D footprints (src/core/astc.lisp), cross-checked against ScarletNX astc.c
-xspe_eval_test(core_astc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/astc.lisp ${xspe_tests}/core/astc.lisp)
-# ETC2 and EAC blocks decoded against Khronos DF 1.3 and ScarletNX etc2_decode.c (src/core/etc.lisp)
-xspe_eval_test(core_etc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/etc.lisp ${xspe_tests}/core/etc.lisp)
+# BC1, BC2 and BC3 blocks decoded, against the Khronos Data Format spec's equations (src/core/codec/bc.lisp)
+xspe_eval_test(core_bc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/codec/bc.lisp ${xspe_tests}/core/bc.lisp)
+# BC4, BC5, BC6H, BC7 and E5B9G9R9 blocks decoded (src/core/codec/bc.lisp), cross-checked against ScarletNX bcn.c
+xspe_eval_test(core_bcn ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/codec/bc.lisp ${xspe_tests}/core/bcn.lisp)
+# ASTC LDR blocks decoded across all 14 2D footprints (src/core/codec/astc.lisp), cross-checked against ScarletNX astc.c
+xspe_eval_test(core_astc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/codec/astc.lisp ${xspe_tests}/core/astc.lisp)
+# ETC2 and EAC blocks decoded against Khronos DF 1.3 and ScarletNX etc2_decode.c (src/core/codec/etc.lisp)
+xspe_eval_test(core_etc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/codec/etc.lisp ${xspe_tests}/core/etc.lisp)
 # the abstract graphics state (src/core/gfx.lisp): 32 vertex attributes, array/buffer texture kinds and
 # subresources, viewport swizzle, conservative rasterization, stream-out, conditional rendering, compute dispatch
 xspe_eval_test(core_gfx ${XSPE_CORE} ${xspe_tests}/core/gfx.lisp)

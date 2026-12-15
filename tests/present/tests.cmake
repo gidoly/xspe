@@ -855,7 +855,7 @@ if(EXISTS ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
             ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
             ${PROJECT_SOURCE_DIR}/src/present/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
             ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
-            ${PROJECT_SOURCE_DIR}/src/core/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
+            ${PROJECT_SOURCE_DIR}/src/core/codec/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
             ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
             ${PROJECT_SOURCE_DIR}/src/sys/ps3/presentsw.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
             ${PROJECT_SOURCE_DIR}/src/sys/ps3/presentam.lisp
@@ -868,7 +868,7 @@ if(EXISTS ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
             ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
             ${PROJECT_SOURCE_DIR}/src/present/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
             ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
-            ${PROJECT_SOURCE_DIR}/src/core/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
+            ${PROJECT_SOURCE_DIR}/src/core/codec/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
             ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
             ${PROJECT_SOURCE_DIR}/src/sys/ps3/presentsw.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
             ${PROJECT_SOURCE_DIR}/src/sys/ps3/presentam.lisp
@@ -881,7 +881,7 @@ if(EXISTS ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
             ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp
             ${PROJECT_SOURCE_DIR}/src/present/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
             ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
-            ${PROJECT_SOURCE_DIR}/src/core/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
+            ${PROJECT_SOURCE_DIR}/src/core/codec/bc.lisp ${PROJECT_SOURCE_DIR}/src/present/swshade.lisp
             ${PROJECT_SOURCE_DIR}/src/present/swraster.lisp ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp
             ${PROJECT_SOURCE_DIR}/src/sys/ps3/presentsw.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
             ${PROJECT_SOURCE_DIR}/src/sys/ps3/presentam.lisp

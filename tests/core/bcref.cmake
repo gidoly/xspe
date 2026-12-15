@@ -20,4 +20,4 @@ execute_process(COMMAND ${CMAKE_COMMAND} -E compare_files ${OUT}/bcref.out ${OUT
 if(NOT d EQUAL 0)
     message(FATAL_ERROR "ScarletNX bcn.c differs from ${GOLDEN}: compare ${OUT}/bcref.out ${OUT}/golden_bcn.out")
 endif()
-message("PASS: core/bc.lisp matches ScarletNX tests/support/bcn.c across BC4, BC5, BC6H and BC7")
+message("PASS: core/codec/bc.lisp matches ScarletNX tests/support/bcn.c across BC4, BC5, BC6H and BC7")

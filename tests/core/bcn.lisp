@@ -1,4 +1,4 @@
-;; BC4, BC5, BC6H, BC7 and E5B9G9R9 blocks decoded (src/core/bc.lisp), printed as texels so
+;; BC4, BC5, BC6H, BC7 and E5B9G9R9 blocks decoded (src/core/codec/bc.lisp), printed as texels so
 ;; core_bcn_scarletnx cross-checks BC4..BC7 bit-for-bit against ScarletNX's tests/support/bcn.c.
 (in-package :core)
 

@@ -1,6 +1,6 @@
 ;; GPU compute decode shaders (src/present/texdec.lisp) executed on the Vulkan device via gpu.cmake,
 ;; checking every decoded texel of BC1..BC7, E5B9G9R9, and ASTC (UNORM, sRGB, multi-footprint) against
-;; core/bc.lisp and core/astc.lisp.
+;; core/codec/bc.lisp and core/codec/astc.lisp.
 (in-package :present)
 
 (defvar *td-seed* 24680)
@@ -39,7 +39,7 @@
   (host-newline))
 
 (defun td-check-u32 (name kind w h bw bh flags nblocks bwords fmt out-bpp wb-at mode)
-  "run GPU decode + compare texel-by-texel against core/bc.lisp or core/astc.lisp"
+  "run GPU decode + compare texel-by-texel against core/codec/bc.lisp or core/codec/astc.lisp"
   (declare (type (unsigned-byte 32) kind w h bw bh flags nblocks bwords fmt out-bpp wb-at mode))
   (let ((p *present*)
         (img (td-run-codec *present* kind w h bw bh flags nblocks bwords fmt out-bpp wb-at)))

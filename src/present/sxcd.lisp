@@ -1,7 +1,7 @@
 ;;;; sxcd.lisp - the codecs' front end both SX sinks share: DEFCODEC-FN bodies normalized, their kinds inferred.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The codecs of core (bc.lisp, astc.lisp: DEFCODEC-FN, -TABLE, -CONST in texfmt.lisp) are lowered by the
+;;;; The codecs of core (codec/bc.lisp, codec/astc.lisp, codec/etc.lisp: DEFCODEC-FN, -TABLE, -CONST in texfmt.lisp) are lowered by the
 ;;;; build's SX sink: to SPIR-V by sx.lisp's DEFINE-SX-CODECS, to grv by sxgcd.lisp's DEFINE-SXG-CODECS. What
 ;;;; both read is here, at build time:
 ;;;;   SX-CD-ALPHA     a body normalized: single-variable let, if, loop-while, one setq or aset each, the

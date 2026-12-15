@@ -391,7 +391,7 @@ no Vulkan; its pictures go to the screen resolute (a window, or offscreen for `-
   the reference interpreters are what those translations are checked against already, so the CPU
   runs the guest's semantics without a second translation of its own to trust.
 - **Textures** (`swshade.lisp`): core's `SHADE-SAMPLE` hook over a snapshot of the texture units,
-  texels through `TEXFMT-TEXEL`, BC1, BC2 and BC3 blocks through core's decoders (`bc.lisp`), the
+  texels through `TEXFMT-TEXEL`, BC1, BC2 and BC3 blocks through core's decoders (`codec/bc.lisp`), the
   machine's layouts and levels (the hook `present-sw-texel-offset`: the PS3's from
   `src/isa/rsx/texture.lisp`), the level of detail of the specification (explicit, gradients, the
   biases, the sampler's clamp; mipmap modes nearest and linear), nearest and bilinear filters, every

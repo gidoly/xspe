@@ -19,7 +19,7 @@ thin air, if needed.*
 ## Where it stands
 
 Every texture codec of the kit is written by hand three times. Core's Lisp
-decoders (src/core/bc.lisp, astc.lisp, texfmt.lisp) are the meaning. Then
+decoders (src/core/codec/bc.lisp, codec/astc.lisp, codec/etc.lisp, texfmt.lisp) are the meaning. Then
 there is a hand-written SPIR-V kernel (src/present/texdec.lisp), and a grv
 graph that runs core's decoders as calls (src/present/texdecg.lisp, through
 sxgrv.lisp's codec frames). The Vulkan and i915 paths are checked texel by

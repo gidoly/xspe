@@ -1,4 +1,4 @@
-;;;; texdec.lisp - GPU compute decode shaders for compressed textures, lowered from core/bc.lisp and core/astc.lisp via SX.
+;;;; texdec.lisp - GPU compute decode shaders for compressed textures, lowered from core/codec/{bc,astc,etc}.lisp via SX.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Each codec shader decodes linear rows of blocks from the upload buffer
@@ -7,7 +7,7 @@
 ;;;; host-vkp-texture-copy.
 ;;;;
 ;;;; Single description: all decode mathematics and tables are authored once
-;;;; in src/core/bc.lisp and src/core/astc.lisp (via DEFCODEC-*), and
+;;;; in src/core/codec/bc.lisp, src/core/codec/astc.lisp, and src/core/codec/etc.lisp (via DEFCODEC-*), and
 ;;;; compiled here through SX (DEFINE-SX-CODECS) to 32-bit SPIR-V 1.0
 ;;;; compute modules (no ShaderInt64 or Int8 required).
 ;;;;

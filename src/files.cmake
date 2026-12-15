@@ -183,6 +183,8 @@ set(XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/pt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/kmd.lisp)
 set(XSPE_CORE ${XSPE_LISP})
+# Compressed texture block decoders (package CORE, not loaded into XSPE_CORE directly; XSPE_CORE_CODEC):
+include(${CMAKE_CURRENT_LIST_DIR}/core/codec/files.cmake)
 
 # the machine: XSPE_GUESTS (its guest ISAs, src/isa/<isa>),
 # XSPE_MACHINE_AREAS (its system, src/sys/<machine>/...), of which

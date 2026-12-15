@@ -30,7 +30,7 @@ CORE = ['src/core/package.lisp', 'src/core/bits.lisp', 'src/core/texfmt.lisp']
 CTIL = ['tools/ctil/', 'tools/btil/']
 TREE = {'isel_prove': {'files': CORE + ['src/isel/prove.lisp', 'tests/isel/prove.lisp'], 'prefixes': CTIL},
         'rec_enc': {'files': CORE + ['src/rec/enc.lisp'], 'prefixes': CTIL},
-        'core_bc': {'files': CORE + ['src/core/bc.lisp', 'tests/core/bc.lisp'], 'prefixes': CTIL},
+        'core_bc': {'files': CORE + ['src/core/codec/bc.lisp', 'tests/core/bc.lisp'], 'prefixes': CTIL},
         'core_float': {'files': CORE + ['src/core/float.lisp'], 'prefixes': CTIL}}
 PS1 = {'ps1_gpu': {'files': CORE + ['src/sys/ps1/gpu.lisp'], 'prefixes': CTIL},
        'isel_prove': TREE['isel_prove']}
@@ -47,7 +47,7 @@ def case(name, machine, changed, head, base, want_run, want_excl, want_why=None,
 
 h = b = T(TREE)
 # a core file only the BC decoder's test reads leaves every isel and rec test out
-case('bc only', 'ps3', ['src/core/bc.lisp'], h, b, True, ['isel_prove', 'rec_enc'], 'isel_prove left out')
+case('bc only', 'ps3', ['src/core/codec/bc.lisp'], h, b, True, ['isel_prove', 'rec_enc'], 'isel_prove left out')
 # a file isel_prove loads selects it, and only it
 case('prove reads it', 'ps3', ['src/isel/prove.lisp'], h, b, True, ['rec_enc'], 'isel_prove runs: it reads')
 # a file every test loads selects every heavy test
@@ -56,8 +56,8 @@ case('core for all', 'ps3', ['src/core/package.lisp'], h, b, True, [])
 case('ctil', 'ps3', ['tools/btil/src/lower.c'], h, b, True, [])
 case('ctil lisp', 'ps3', ['tools/ctil/lisp/prelude.lisp'], h, b, True, [])
 # a command line that changed (an input added to every test) selects the test
-grown = dict(TREE, isel_prove=dict(TREE['isel_prove'], argv=['isel_prove', 'src/core/bc.lisp']))
-case('command changed', 'ps3', ['src/core/bc.lisp'], T(grown), b, True, ['rec_enc'], 'command line changed')
+grown = dict(TREE, isel_prove=dict(TREE['isel_prove'], argv=['isel_prove', 'src/core/codec/bc.lisp']))
+case('command changed', 'ps3', ['src/core/codec/bc.lisp'], T(grown), b, True, ['rec_enc'], 'command line changed')
 # a file the configure step writes for a test (the Vulkan limits) changed: the test runs
 lim = dict(TREE, rec_enc=dict(TREE['rec_enc'], written={'$B/gen/vklimits.lisp': 'x'}))
 lim2 = dict(TREE, rec_enc=dict(TREE['rec_enc'], written={'$B/gen/vklimits.lisp': 'y'}))
