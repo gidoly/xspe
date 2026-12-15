@@ -11,15 +11,18 @@
 ;;;;   10h OE                                              90h
 ;;;;   20h OUT                                             A0h
 ;;;;   30h IN (read only)
-;;;;   40h INT_STA                                         C0h
+;;;;   40h INT_STA                                         C0h (masked W1C)
 ;;;;   50h INT_ENB                                         D0h
-;;;;   60h INT_LVL (src/dev/io/gpio's layout)
+;;;;   60h INT_LVL (src/dev/io/gpio's layout)              E0h (masked lvl 7:0)
 ;;;;   70h INT_CLR: a 1 clears that pin's INT_STA
 ;;;;   B0h DB_CTRL, F0h DB_CNT: debounce, kept (a debounced pin changes at once)
 ;;;;
 ;;;; A masked register writes the pins whose bit is set in 15:8 with bits
-;;;; 7:0 (the T210 TRM *unverified*: [HEKATE] does not use them); the masked
-;;;; form of INT_LVL is refused. Bank B's interrupt is line B of DEV-IRQ.
+;;;; 7:0 (the T210 TRM *unverified*: [HEKATE] does not use them); C0h clears
+;;;; latched INT_STA bits where both mask (15:8) and value (7:0) are 1, and
+;;;; E0h updates INT_LVL bits 7:0 while preserving EDGE (15:8) and DELTA (23:16)
+;;;; (UNVERIFIED, derived from alula/tegra_slopemu hw/arm/tegra2/ppsb/gpio/gpio.c).
+;;;; Bank B's interrupt is line B of DEV-IRQ.
 
 (in-package :dev.soc.tegra)
 
@@ -50,6 +53,7 @@
               ((or (= reg #x40) (= reg #xC0)) (aref (gpio-int-sta g) p))
               ((or (= reg #x50) (= reg #xD0)) (aref (gpio-int-enb g) p))
               ((= reg #x60) (aref (gpio-int-lvl g) p))
+              ((= reg #xE0) (logand (aref (gpio-int-lvl g) p) #xFF))
               ((= reg #x70) 0)
               (t (dev-read g off))))))
 
@@ -75,9 +79,18 @@
             ((= reg #x90) (tgpio-masked (aref (gpio-oe g) p) (logand v mask)))
             ((= reg #xA0) (tgpio-masked (aref (gpio-out g) p) (logand v mask)))
             ((= reg #xB0) (tgpio-masked (dev-reg g off) (logand v mask)))
-            ((= reg #xC0) (tgpio-masked (aref (gpio-int-sta g) p) (logand v mask)))
+            ((= reg #xC0)
+             (let* ((w0 (logand v mask))
+                    (clr (logand (ldb (byte 8 8) w0) (logand w0 #xFF))))
+               (setf (aref (gpio-int-sta g) p)
+                     (logand (aref (gpio-int-sta g) p) (logxor #xFF clr)))))
             ((= reg #xD0) (tgpio-masked (aref (gpio-int-enb g) p) (logand v mask)))
-            ((= reg #xE0) (dev-refuse g 0 "tegra gpio: the masked INT_LVL register is not described"))
+            ((= reg #xE0)
+             (let* ((w0 (logand v mask))
+                    (m (ldb (byte 8 8) w0))
+                    (cur (aref (gpio-int-lvl g) p)))
+               (setf (aref (gpio-int-lvl g) p)
+                     (logior (logand cur (logxor #xFFFFFF m)) (logand w0 m)))))
             (t (dev-store g off v mask)))
       (gpio-update g p)
       (tgpio-update-irq g)))

@@ -33,4 +33,8 @@ tegra se: AES HASH_ENABLE without encrypt is not described (UNVERIFIED)
 ok se AES HASH_ENABLE decrypt refused with ERR_STATUS
 ok se AES-128 HASH_ENABLE writes final block to HASH_REG and raises INT_STATUS
 ok se SHA-256 final clears SE_SHA_MSG_LEFT and produces NIST empty SHA-256 word 0
+ok gpio MSK_INT_LVL updates masked lvl bits and preserves EDGE/DELTA without refuse
+ok gpio MSK_INT_STA W1C clears selected latched bit and never sets bits
+ok apbdma CSR.HOLD holds AHB_PTR without refuse while non-HOLD advances
+ok dfll >=0x400 bounds guard reads 0
 [exit 0]

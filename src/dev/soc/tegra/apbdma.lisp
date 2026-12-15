@@ -46,8 +46,9 @@
 ;;;; *(unverified: when the hardware flips it)*.
 ;;;; Channel n's interrupt is bit n of the device's line word: ISE_EOC with
 ;;;; IE_EOC, INTR_ENB and the mask (the board wires bit n to SPI 104 + n,
-;;;; [FREEBSDDT]). Not modelled, each refused once: a wrap of the memory
-;;;; address, a swap of the bytes, the trigger (CSRE's TRIG_SEL), HOLD.
+;;;; [FREEBSDDT]). CSR.HOLD (bit 29) holds AHB_PTR without advancing
+;;;; (UNVERIFIED, T210 TRM 21.2.6.1). Not modelled, each refused once: a wrap
+;;;; of the memory address, a swap of the bytes, the trigger (CSRE's TRIG_SEL).
 
 (in-package :dev.soc.tegra)
 
@@ -124,9 +125,12 @@
     (if (= w 0) 1 (if (= w 1) 2 4))))
 
 (defun tapb-ahb (d ch)
-  "the memory (device) address of channel CH's next byte"
+  "the memory (device) address of channel CH's next byte (held at AHB_PTR when CSR.HOLD bit 29 is set; UNVERIFIED)"
   (declare (type tegra-apbdma d) (type u32 ch))
-  (+ (logand (tapb-r d (tapb-ch ch #x10)) #xFFFFFFFC) (aref (tapb-done d) ch)))
+  (let ((base (logand (tapb-r d (tapb-ch ch #x10)) #xFFFFFFFC)))
+    (if (logbitp 29 (tapb-r d (tapb-ch ch 0)))
+        base
+        (+ base (aref (tapb-done d) ch)))))
 
 (defun tapb-left (d ch)
   (declare (type tegra-apbdma d) (type u32 ch))
@@ -181,7 +185,6 @@
                       (let ((csr (tapb-r d off)))
                         (cond ((and (= was 0) (logbitp 31 csr))
                                (setf (aref (tapb-done d) ch) 0 (tapb-busy d) (logior (tapb-busy d) (ash 1 ch)))
-                               (when (logbitp 29 csr) (dev-refuse d 0 "tegra apbdma: CSR's HOLD is not modelled"))
                                (when (/= (ldb (byte 3 16) (tapb-r d (tapb-ch ch #x14))) 0)
                                  (dev-refuse d 1 "tegra apbdma: AHB_SEQ's WRAP is not modelled: the address runs on"))
                                (when (or (logbitp 27 (tapb-r d (tapb-ch ch #x14))) (logbitp 27 (tapb-r d (tapb-ch ch #x1C))))

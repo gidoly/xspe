@@ -70,7 +70,7 @@
         (dev-reg d #x70) #xFF402000
         (dev-reg d #x74) #x00000101
         (dev-reg d #x16C) #x00190001)
-  (setf (tdfll-read-k d) 0 (tdfll-req-k d) 0 (tdfll-old d) 0)
+  (setf (tdfll-read-k d) 0 (tdfll-req-k d) 0 (tdfll-old d) 0 (dev-irq d) 0)
   nil)
 
 (defun tdfll-sample (d now)
@@ -103,8 +103,10 @@
     (logior (ash new 16) val)))
 
 (defun tdfll-read (d off now)
+  "read DFLL register at OFF (UNVERIFIED window bounds >=0x400 read 0)"
   (declare (type tegra-dfll d) (type u32 off) (type u64 now))
-  (cond ((= off #x2C) (tdfll-monitor d now))
+  (cond ((>= off #x400) 0)
+        ((= off #x2C) (tdfll-monitor d now))
         ((= off #x48)
          (if (and (/= (ldb (byte 2 0) (dev-read d 0)) 0) (logbitp 30 (dev-read d #x20))) (ash (tdfll-output d) 1) 0))
         (t (dev-read d off))))
@@ -112,7 +114,7 @@
 (defun tdfll-write (d off v mask now)
   "a write; a change of CTRL's mode or of FREQ_REQ starts a new lock (the rate before it kept until then)"
   (declare (type tegra-dfll d) (type u32 off v mask) (type u64 now))
-  (unless (or (= off #x2C) (= off #x48))
+  (unless (or (>= off #x400) (= off #x2C) (= off #x48))
     (let ((before (tdfll-rate d)))
       (dev-store d off v mask)
       (when (and (or (= off 0) (= off #x14)) (/= (tdfll-rate d) before))
