@@ -481,4 +481,33 @@
          (list (call #'svc-get-info 0 24 +t-self+ 0) (x 1)) '(0 0))
   (mapc #'handle-close hs)
   (handle-close (aref *k-handle* me)))
+;; Exception delivery and svcReturnFromException(0) context restoration (UNVERIFIED)
+(setf (aref *k-entry* 0) +code-base+)
+(let* ((c (cpu0))
+       (sp0 #x07FF1008)
+       (ctx #x07FF0F80))
+  (setf (aref (a64-x c) 0) #x11 (aref (a64-x c) 8) #x88
+        (aref (a64-x c) 30) #x08001234 (aref (a64-x c) 31) sp0
+        (a64-pc c) #x08000400 (a64-npc c) #x08000404
+        (a64-nzcv c) #xA (a64-exc c) +exc-illegal+)
+  (let ((ok (horizon-deliver-exception 0 c)))
+    (check "exception delivery returns 1" ok 1)
+    (check "exception delivery state"
+           (list (a64-exc c) (x 0) (x 1) (x 31) (a64-pc c) (aref *k-in-exc* 0))
+           (list 0 #x101 ctx ctx +code-base+ 1))
+    (check "exception context slots"
+           (list (wr64 ctx) (wr64 (+ ctx #x40)) (wr64 (+ ctx #x48))
+                 (wr64 (+ ctx #x50)) (wr64 (+ ctx #x58)) (wr32 (+ ctx #x60)))
+           (list #x11 #x88 #x08001234 sp0 #x08000400 #xA0000000)))
+  (setf (a64-exc c) +exc-illegal+)
+  (check "recursive exception delivery refused"
+         (list (horizon-deliver-exception 0 c) (a64-exc c))
+         (list 0 +exc-illegal+))
+  (setf (a64-exc c) 0)
+  (ww64 ctx #x22)
+  (ww64 (+ ctx #x58) #x08000404)
+  (call #'svc-return-from-exception 0)
+  (check "ReturnFromException(0) restores context"
+         (list (x 0) (x 8) (x 31) (a64-pc c) (a64-nzcv c) (aref *k-in-exc* 0) *k-exit*)
+         (list #x22 #x88 sp0 #x08000404 #xA 0 0)))
 (format t "~D wrong~%" *fails*)

@@ -101,14 +101,14 @@
 (defconstant +wait-handles-max+ 64)
 (declaim (type (simple-array a64 (256)) *k-cpu*)
          (type (simple-array (unsigned-byte 64) (256)) *k-entry* *k-arg* *k-stack* *k-tls* *k-id*)
-         (type (simple-array (unsigned-byte 64) (256)) *k-reply-buf* *k-reply-size* *k-wait-seq*)
+         (type (simple-array (unsigned-byte 64) (256)) *k-reply-buf* *k-reply-size* *k-wait-seq* *k-exc-ctx*)
          (type (unsigned-byte 64) *k-next-id*)
          (type (simple-array (unsigned-byte 32) (256)) *k-handle*)
          (type (simple-array (signed-byte 32) (256)) *k-ideal* *k-base-prio*)
          (type (simple-array (unsigned-byte 32) (256)) *k-lock-owner*)
          (type (simple-array (unsigned-byte 32) (16384)) *k-wait-objs*)
          (type (simple-array (unsigned-byte 8) (256)) *k-closed* *k-main* *k-cancel*)
-         (type (simple-array (unsigned-byte 8) (256)) *k-late* *k-suspended*)
+         (type (simple-array (unsigned-byte 8) (256)) *k-late* *k-suspended* *k-in-exc*)
          (type (unsigned-byte 8) *k-exit* *k-turn* *k-parked* *k-todo*))
 (defparameter *k-cpu* (let ((v (make-array 256))) (dotimes (i 256 v) (setf (aref v i) (make-a64)))))
 (defparameter *k-entry* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -137,6 +137,8 @@
 (defparameter *k-exit* 0)        ; 1: the process asked to end (ExitProcess)
 (defparameter *k-turn* 0)        ; the core the next pick looks at first
 (defparameter *k-late* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: its parked request is late
+(defparameter *k-in-exc* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *k-exc-ctx* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
 ;; 1: SetThreadActivity paused the thread. The deterministic mode does not pick it; in the host mode it waits at its
 ;; next SVC (wait-pause)
 (defparameter *k-suspended* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -236,7 +238,7 @@
                       (aref *k-tls* slot) tls
                       (aref *k-handle* slot) h (aref *k-ideal* slot) core
                       (aref *k-closed* slot) 0 (aref *k-main* slot) 0 (aref *k-cancel* slot) 0
-                      (aref *k-suspended* slot) 0
+                      (aref *k-suspended* slot) 0 (aref *k-in-exc* slot) 0 (aref *k-exc-ctx* slot) 0
                       (aref *k-base-prio* slot) prio (aref *k-lock-owner* slot) thread-max
                       (aref *k-id* slot) *k-next-id*)
                 (ww32 (+ tls +tls-own-handle+) h)
@@ -309,7 +311,8 @@
           (aref *k-reply-buf* i) 0 (aref *k-reply-size* i) 0
           (aref *k-handle* i) 0 (aref *k-ideal* i) 0 (aref *k-closed* i) 0 (aref *k-main* i) 0 (aref *k-late* i) 0
           (aref *k-cancel* i) 0 (aref *k-id* i) 0 (aref *k-base-prio* i) 0 (aref *k-lock-owner* i) thread-max
-          (aref *k-suspended* i) 0 (aref *k-wait-seq* i) 0))
+          (aref *k-suspended* i) 0 (aref *k-wait-seq* i) 0
+          (aref *k-in-exc* i) 0 (aref *k-exc-ctx* i) 0))
   (dotimes (i (* thread-max +wait-handles-max+)) (setf (aref *k-wait-objs* i) #xFFFFFFFF))
   (event-reset)
   (vm-reset)
@@ -420,6 +423,47 @@
   (declare (type (unsigned-byte 64) a size) (ignorable a size))
   nil)
 
+;; UNVERIFIED: Horizon userland exception delivery on guest stack + ReturnFromException restore
+;; (verified against Switchbrew "Exception handling" and libnx __libnx_exception_entry; not tested on retail HW).
+(defun horizon-deliver-exception (slot cpu)
+  "deliver an A64 fault on SLOT/CPU to the process entry point with ExceptionContext at [SP - 0x80] -> 1 or 0"
+  (declare (type (unsigned-byte 32) slot) (type a64 cpu))
+  (let ((entry (aref *k-entry* 0))
+        (orig-sp (aref (a64-x cpu) 31)))
+    (declare (type (unsigned-byte 64) entry orig-sp))
+    (if (and (= (aref *k-in-exc* slot) 0)
+             (/= entry 0)
+             (>= orig-sp #x200))
+        (let ((ctx (logand (- orig-sp #x80) #xFFFFFFFFFFFFFFF0)))
+          (declare (type (unsigned-byte 64) ctx))
+          (if (/= (vm-readable-len (- ctx #x180) #x200) #x200)
+              0
+              (let* ((pc (a64-pc cpu))
+                     (e (a64-exc cpu))
+                     (exc-type (cond ((= e +exc-illegal+) #x101)
+                                     ((= e +exc-breakpoint+) #x301)
+                                     (t #x101))))
+                (declare (type (unsigned-byte 64) pc) (type (unsigned-byte 32) e exc-type))
+                (dotimes (i 9) (ww64 (+ ctx (* 8 i)) (aref (a64-x cpu) i)))
+                (ww64 (+ ctx #x48) (aref (a64-x cpu) 30))
+                (ww64 (+ ctx #x50) orig-sp)
+                (ww64 (+ ctx #x58) pc)
+                (ww32 (+ ctx #x60) (ash (a64-nzcv cpu) 28))
+                (ww32 (+ ctx #x64) 0)
+                (ww32 (+ ctx #x68) 0)
+                (ww32 (+ ctx #x6C) 0)
+                (ww64 (+ ctx #x70) pc)
+                (setf (aref *k-in-exc* slot) 1
+                      (aref *k-exc-ctx* slot) ctx
+                      (aref (a64-x cpu) 0) exc-type
+                      (aref (a64-x cpu) 1) ctx
+                      (aref (a64-x cpu) 31) ctx
+                      (a64-pc cpu) entry
+                      (a64-npc cpu) entry
+                      (a64-exc cpu) 0)
+                1)))
+        0)))
+
 (defun os-step (slot max)
   "run A64 code of SLOT up to an exception or MAX instructions -> how many"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) max))
@@ -427,6 +471,9 @@
     ;; a jump to 0 (a thread that returned from its entry) stops a64-run at once
     (when (and (= n 0) (= (a64-exc cpu) 0))
       (setf (a64-exc cpu) +exc-illegal+))
+    (let ((e (a64-exc cpu)))
+      (when (and (/= e 0) (/= e +exc-syscall+))
+        (horizon-deliver-exception slot cpu)))
     n))
 
 (defun os-fault-p (slot)
@@ -849,9 +896,21 @@
     (setq *k-exit* 1)
     (sched-kill-all)))
 
-;; svcReturnFromException: with no exception handler, the console ends the process (ScarletNX's
-;; svc_ReturnFromException)
+;; UNVERIFIED: svcReturnFromException(0) restores ExceptionContext when returning from a delivered userland exception.
+;; With no exception handler (or non-zero result), the console ends the process (ScarletNX's svc_ReturnFromException).
 (defsvc return-from-exception
-  (say 0 "nx: ReturnFromException " (hex result 8) " with no exception handler: the process ends")
-  (setq *k-exit* 1)
-  (sched-kill-all))
+  (if (and (= (aref *k-in-exc* *thr-current*) 1) (= result 0))
+      (let ((ctx (aref *k-exc-ctx* *thr-current*)))
+        (declare (type (unsigned-byte 64) ctx))
+        (dotimes (i 9) (setf (aref (a64-x cpu) i) (wr64 (+ ctx (* 8 i)))))
+        (setf (aref (a64-x cpu) 30) (wr64 (+ ctx #x48))
+              (aref (a64-x cpu) 31) (wr64 (+ ctx #x50))
+              (a64-pc cpu) (wr64 (+ ctx #x58))
+              (a64-npc cpu) (wr64 (+ ctx #x58))
+              (a64-nzcv cpu) (bit-field (wr32 (+ ctx #x60)) 28 4)
+              (aref *k-in-exc* *thr-current*) 0
+              (aref *k-exc-ctx* *thr-current*) 0))
+      (progn
+        (say 0 "nx: ReturnFromException " (hex result 8) " with no exception handler: the process ends")
+        (setq *k-exit* 1)
+        (sched-kill-all))))

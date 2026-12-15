@@ -252,5 +252,10 @@ ReturnFromException: the process ends: 1
 more than 96 threads fit in thread-max: 64
 all 100 handles name thread slots below thread-max: T
 GetInfo 24 saturates at 0 when live threads pass 96: 0 0
+exception delivery returns 1: 1
+exception delivery state: 0 101 7FF0F80 7FF0F80 8000000 1
+exception context slots: 11 88 8001234 7FF1008 8000400 A0000000
+recursive exception delivery refused: 0 1
+ReturnFromException(0) restores context: 22 88 7FF1008 8000404 A 0 0
 0 wrong
 [exit 0]
