@@ -1,7 +1,7 @@
 ;;;; audio.lisp - the abstract audio state: one model of sound for every machine and every audio host.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The audio counterpart of gfx.lisp. A machine's sound hardware or its
+;;;; The audio counterpart of src/core/gfx.lisp. A machine's sound hardware or its
 ;;;; system's audio library (the PS1's SPU, the Game Boy's APU, Horizon's
 ;;;; audren, the PS3's cellAudio) is described by what it puts into one audio
 ;;;; state, and each audio host lowers that state: the reference host on the

@@ -16,7 +16,7 @@
 ;;;; AES: byte i of the state is bits 8i to 8i + 7 of the register (column
 ;;;; i / 4, row i mod 4: [FIPS197]'s order): AESE is SubBytes(ShiftRows(Vd
 ;;;; EOR Vn)), AESD the inverses, AESMC MixColumns(Vn), AESIMC its inverse,
-;;;; with the S-boxes and GF(2^8) products of src/core/aes.lisp.
+;;;; with the S-boxes and GF(2^8) products of src/core/crypto/aes.lisp.
 ;;;; SHA1C, SHA1P, SHA1M, SHA1H, SHA1SU0, SHA1SU1, SHA256H, SHA256H2,
 ;;;; SHA256SU0, SHA256SU1 follow the pseudocode's SHA1hash and SHA256hash
 ;;;; ([FIPS180]), word e of a register its bits 32e to 32e + 31. PMULL is
@@ -55,7 +55,7 @@
 
 ;;; ---- AES ----------------------------------------------------------------------------------
 ;; the S-boxes, the GF(2^8) products and one byte of ShiftRows (aes-shift-byte) or MixColumns
-;; (aes-mix-byte) are src/core/aes.lisp's
+;; (aes-mix-byte) are src/core/crypto/aes.lisp's
 (defa64 aese-advsimd (:doc "aese")
   (let ((s (logxor (vreg rd) (vreg rn))))
     (set-reg vreg rd (vlanes-le 8 16 (i) (aref *aes-sbox* (aes-shift-byte s i 1))))))

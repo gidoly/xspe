@@ -223,7 +223,7 @@
     (wr16 (+ tf 14) (mod (+ days 1) 7))
     0))
 
-;;; ---- Xc: SHA-1 [FIPS180] through lib's (mac.lisp). The context (XcSHAInit's, 116 bytes *(unverified)*)
+;;; ---- Xc: SHA-1 [FIPS180] through lib's (core/crypto/mac.lisp). The context (XcSHAInit's, 116 bytes *(unverified)*)
 ;;; keeps the five words, the byte count and the block that is not full: the state the lib's one digest
 ;;; has between calls --------------------------------------------------------------------------------------
 

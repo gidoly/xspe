@@ -13,9 +13,6 @@ uses it and adds what is its own.
 | `gstruct.lisp` | `define-guest-struct`, `guest-ref`, `guest-set`, `guest-offset`, `guest-sizeof`: layouts in guest memory, by name, expanded to plain accesses |
 | `hosts.lisp` | the `defhost`s of host files read into guest memory, the command line, text output; in-memory references (`ref-host-file-put`); `arg-file-load`, a file a command-line argument names, its size held to limits and read whole |
 | `audout.lisp` | the audio state's output ([docs/audio.md](../../docs/audio.md)): the host's ring written in place in the host's sample format (s16le, s16be, s8, u8), its periods committed and given back (`host-audio-info`, `-open`, `-commit`, `-played`), a host that is a card waited for (`-wait`); `audio-put`, one 48 kHz f32 stream over it |
-| `sha1.lisp` | SHA-1 (FIPS 180-4), compile time |
-| `sha256.lisp` | SHA-256 (FIPS 180-4) at run time: a block into a state the caller holds (Tegra's SE), or a whole message |
-| `aes.lisp` | AES-128/256, CBC / CTR / ECB in place over guest memory; XTS-AES-128 of two keys, the tweak little-endian ([IEEE1619]) or big-endian (the Switch's) |
 | `media.lisp` | the media layer's `defhost`s: encoded audio packets to 16-bit PCM, pictures to ARGB, RGBA, RGB or grey pixels with their colour components and model (FFmpeg in the unix resolute's `media.c`); a stand-in decoder for the tests |
 | `inflate.lisp` | zlib (RFC 1950) and DEFLATE (RFC 1951), guest to guest, Adler-32 checked |
 | `deflate.lisp` | DEFLATE and zlib compression, guest to guest: one block of the fixed Huffman codes over an LZ77 hash chain in the 32 KiB window |
@@ -29,7 +26,9 @@ uses it and adds what is its own.
 | `net.lisp` | the network state: the sockets of a machine on a backend that knows no machine (`loop`: loopnet; `off`: no socket), a constant count for each machine (`XSPE_MACHINE_NET_SOCKETS`, 32 when the machine names none), the call's address (IPv4 and IPv6, with a sub-port under the port: the Vita's P2P virtual port, 0 elsewhere), the options and their kinds, the poll set, Linux's numbers; each machine's socket layer lays its own descriptors, sockaddrs and errors over it |
 | `loopnet.lisp` | a console's network with none, the state's `loop` backend: as many sockets as the state that reach the console itself alone (127.0.0.0/8), streams (a connect made at once into the listener's backlog) and datagrams, in rings of 64 KiB in the staging area, each taken at its socket's first open; Linux's error numbers, a machine's service laying its own call and numbers over it |
 
-The Opus decoder is an area of its own, `src/lib/opus` (package `LIB.OPUS`, its [README](opus/README.md)), loaded
+The cryptographic algorithms in package `LIB` (`sha1.lisp`, `aes-modes.lisp`, `mac.lisp`, `sha256.lisp`) live in
+`src/core/crypto` (its [README](../core/crypto/README.md)) and are loaded by `src/lib/files.cmake` in the same order
+after `media.lisp`. The Opus decoder is an area of its own, `src/lib/opus` (package `LIB.OPUS`, its [README](opus/README.md)), loaded
 only by the machines that decode Opus; so is the Mii, `src/lib/mii` (package `LIB.MII`, its [README](mii/README.md)),
 loaded by the machines with Miis. ACPI tables and AML are one too, `src/lib/acpi` (package `LIB.ACPI`, its
 [README](acpi/README.md)), loaded by the machines with ACPI and by tools/acpi.

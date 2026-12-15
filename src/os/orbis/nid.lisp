@@ -10,7 +10,7 @@
 ;;;; characters, the most significant first), resolved through the
 ;;;; module's import or export tables. The salt and the encoding are as
 ;;;; shadPS4's src/core/module.cpp (StringToNid, EncodeId) has them
-;;;; [SHADPS4]; SHA-1 is [FIPS180] (src/lib/sha1.lisp).
+;;;; [SHADPS4]; SHA-1 is [FIPS180] (src/core/crypto/sha1.lisp).
 ;;;;
 ;;;; Here a NID is that 64-bit number. (orbis-nid "sceKernelUsleep") is it
 ;;;; at compile time; (nid-decode ea) reads one from the eleven characters at

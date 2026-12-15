@@ -95,7 +95,7 @@ state: what works and what is TODO. These are the files, in load order:
 
 | File | Contents |
 |---|---|
-| `nid.lisp` | `compute-nid` and `(nid "name")`, with `src/lib/sha1.lisp` (SHA-1 at compile time). The tables of modules, functions and syscalls (`register-hle`, `register-lv2`). `(hle-module "sys_fs")` and `(hle-index mod name)`. |
+| `nid.lisp` | `compute-nid` and `(nid "name")`, with `src/core/crypto/sha1.lisp` (SHA-1 at compile time). The tables of modules, functions and syscalls (`register-hle`, `register-lv2`). `(hle-module "sys_fs")` and `(hle-index mod name)`. |
 | `abi.lisp` | The call convention. `defhle`, `deflv2`, `defhle-todo`, `deflv2-todo`, `call-hle`, `call-lv2`, `hle-tail-call`. The addresses of thunks and OPDs. Helpers for guest strings and bytes. |
 | `abi.lisp` (guest structs) | `define-guest-struct`, `guest-ref`, `guest-set`, `guest-offset` and `guest-sizeof` come from `src/lib/gstruct.lisp`. The package imports them and exports them again. |
 | `error.lisp` | The `CELL_E*` codes. `*hle-unimplemented-result*` (`CELL_OK` by default). |

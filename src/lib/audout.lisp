@@ -1,7 +1,7 @@
 ;;;; audout.lisp - the audio state's output: the host's ring, written in place, and AUDIO-PUT's stream over it.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The last stage of the audio state (src/core/audio.lisp; docs/audio.md).
+;;;; The last stage of the audio state (src/core/audio/audio.lisp; docs/audio.md).
 ;;;; The host chooses the output: its rate, its ring of stereo frames, their
 ;;;; sample format (s16le, s16be, s8 or u8: an 8-bit Sound Blaster's DMA
 ;;;; buffer is u8) and the ring's period (HOST-AUDIO-INFO). The mixer writes each frame

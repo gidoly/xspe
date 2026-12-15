@@ -11,7 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* the ring's sample formats the mixer writes (codes of src/core/audio.lisp's AUD-FORMAT) */
+/* the ring's sample formats the mixer writes (codes of src/core/audio/audio.lisp's AUD-FORMAT) */
 #define OSS_FMT_S16LE 0
 #define OSS_FMT_S16BE 1
 #define OSS_FMT_S8 2

@@ -7,7 +7,7 @@
  *                                                 convert IN after DELAY frames of silence, then compare
  *
  * A rule of the reference interpolates DELAY input frames late (its look-behind: 1 for NEAREST and LINEAR, 2 for
- * GAUSS-SPU, 4 for SINC; src/core/audio.lisp, AUD-RS-FEED), and SDL with none: SDL's input is given the same delay
+ * GAUSS-SPU, 4 for SINC; src/core/audio/audio.lisp, AUD-RS-FEED), and SDL with none: SDL's input is given the same delay
  * in silence first, so both place output frame k at the same instant, k * INRATE / OUTRATE - DELAY input frames (a
  * whole number of input frames, not of output frames).
  *

@@ -3,7 +3,7 @@
 ;;;;
 ;;;; A stereo signal of our own at 44100 Hz (left a 1 kHz sine, right 5 kHz and
 ;;;; 300 Hz sines, 0.2 s) through the output stage of the audio state
-;;;; (AUD-RS-FEED, src/core/audio.lisp) by each rule, to 48000 Hz and, by LINEAR
+;;;; (AUD-RS-FEED, src/core/audio/audio.lisp) by each rule, to 48000 Hz and, by LINEAR
 ;;;; and SINC, to 32000 Hz. Each stream's FNV-1a is the golden: the reference
 ;;;; host's frames. The files (xv-in.raw, xv-<rule>-<rate>.raw, stereo s16le) are
 ;;;; written into the test's folder for tests/audio/xverify.c, which converts

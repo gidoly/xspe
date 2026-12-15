@@ -165,7 +165,7 @@ int CTIL_N(sdl3_audio_open)(int adaptive)
 
 #endif
 
-/* a ring's sample format, a code of the audio state's AUD-FORMAT (src/core/audio.lisp): s16le, s16be, s8, u8 */
+/* a ring's sample format, a code of the audio state's AUD-FORMAT (src/core/audio/audio.lisp): s16le, s16be, s8, u8 */
 static SDL_AudioFormat audio_format(uint32_t code, int *width)
 {
 	static const SDL_AudioFormat f[] = { SDL_AUDIO_S16LE, SDL_AUDIO_S16BE, SDL_AUDIO_S8, SDL_AUDIO_U8 };

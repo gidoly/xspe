@@ -12,7 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* the ring's sample formats (codes of src/core/audio.lisp's AUD-FORMAT, as oss.h's) */
+/* the ring's sample formats (codes of src/core/audio/audio.lisp's AUD-FORMAT, as oss.h's) */
 #define ALSA_FMT_S16LE 0
 #define ALSA_FMT_S16BE 1
 #define ALSA_FMT_S8 2

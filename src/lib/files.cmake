@@ -16,10 +16,10 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/synchip.lisp
     ${CMAKE_CURRENT_LIST_DIR}/synth.lisp
     ${CMAKE_CURRENT_LIST_DIR}/media.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sha1.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/aes.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/mac.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sha256.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/crypto/sha1.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/crypto/aes-modes.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/crypto/mac.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/crypto/sha256.lisp
     ${CMAKE_CURRENT_LIST_DIR}/inflate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/deflate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/zstd.lisp

@@ -4,7 +4,7 @@
 (defpackage :core
   (:use :cl)
   (:export
-    ;; the abstract audio state (audio.lisp), shared by the machines' sound and the audio hosts
+    ;; the abstract audio state (audio/audio.lisp), shared by the machines' sound and the audio hosts
     #:defaudenum #:aud-code #:*aud-enums* #:aud-enum-code #:aud-sat16 #:aud-q15 #:aud-f32-s16 #:aud-s16-s8 #:aud-s16-u8 #:aud-clock-sample
     #:aud-adpcm-pos #:aud-adpcm-neg #:aud-adpcm-predict #:*aud-gauss-spu* #:aud-gauss4 #:*aud-sinc* #:*aud-pan*
     #:aud-env-linear #:aud-env-exp #:aud-pan-gain #:aud-one-pole
@@ -14,12 +14,12 @@
     #:aud-evq #:make-aud-evq #:aud-evq-n #:aud-evq-refused #:aud-ev-post #:aud-ev-due
     #:aud-rs #:make-aud-rs #:aud-rs-set #:aud-rs-in #:aud-rs-out #:aud-rs-interp #:aud-rs-hold-ticks #:aud-rs-feed
     #:aud-rs-tap
-    ;; the FM voices (audfm.lisp) and the sources (audmix.lisp)
+    ;; the FM voices (audio/audfm.lisp) and the sources (audio/audmix.lisp)
     #:aud-fm #:make-aud-fm #:aud-fm-reset #:aud-fm-write #:aud-fm-sample #:aud-fm-outs #:aud-fm-newm #:aud-fm-reg-slot
     #:aud-fm-key #:aud-fm-eg-rout #:aud-fm-chtype #:aud-fm-rhy #:aud-fm-wave #:aud-fm-exp #:*aud-fm-logsin* #:*aud-fm-exp*
     #:aud-src #:make-aud-src #:aud-src-set #:aud-src-rate #:aud-src-frame #:aud-src-push #:aud-src-take #:aud-src-n
     #:aud-src-made #:aud-src-under #:aud-src-over #:aud-src-rs
-    ;; the wavetable voices (audwt.lisp)
+    ;; the wavetable voices (audio/audwt.lisp)
     #:+wt-voices+ #:+wt-mem+ #:+wt-frac+ #:+wt-on+ #:+wt-16bit+ #:+wt-loop+ #:+wt-bidi+ #:+wt-back+ #:+wt-irq+ #:+wt-unsigned+ #:+wt-env-off+ #:+wt-env-attack+ #:+wt-env-decay+ #:+wt-env-sustain+ #:+wt-env-release+
     #:+wtr-on+ #:+wtr-loop+ #:+wtr-bidi+ #:+wtr-back+ #:+wtr-irq+ #:+wt-log12+ #:+wt-linear+
     #:aud-wt #:make-aud-wt #:aud-wt-mem #:aud-wt-mask #:aud-wt-gf1-16 #:aud-wt-interp #:aud-wt-scale #:aud-wt-rate
@@ -122,7 +122,7 @@
     #:set-reg-load #:end-block #:step-begin #:step-end
     ;; lanes (vec.lisp): docs/norm.md, topic 5; LSB-0 canonical, big-endian a view
     #:lane-le #:set-lane-le #:vlanes-le #:lane-be #:set-lane-be #:vlanes-be
-    ;; the AES tables and transformations of [FIPS197] (aes.lisp)
+    ;; the AES tables and transformations of [FIPS197] (crypto/aes.lisp)
     #:aes-gf-mul #:aes-sbox-entry #:aes-shift-index #:*aes-sbox* #:*aes-inv-sbox*
     #:*aes-mul2* #:*aes-mul3* #:*aes-mul9* #:*aes-mul11* #:*aes-mul13* #:*aes-mul14*
     #:aes-shift-byte #:aes-mix-byte #:aes-shift-rows #:aes-inv-shift-rows #:aes-sub-bytes #:aes-inv-sub-bytes

@@ -29,14 +29,14 @@
 
 The audio counterpart of the abstract graphics state ([gfx.md](gfx.md)).
 A machine's sound hardware or its system's audio library is described by
-what it puts into one audio state (`src/core/audio.lisp`), and each audio
+what it puts into one audio state (`src/core/audio/audio.lisp`), and each audio
 host lowers that state. Before it, each machine mixed to final PCM itself,
 at a 48 kHz fixed in the interface (`audio-put`, `host-audio-block`), and
 the platform copied the frames three times on their way to SDL.
 
 | Graphics | Audio |
 |---|---|
-| `src/core/gfx.lisp`: the fields a draw sees, canonical enumerations | `src/core/audio.lisp`: voices, buses, effects, streams, the output stage, canonical enumerations |
+| `src/core/gfx.lisp`: the fields a draw sees, canonical enumerations | `src/core/audio/audio.lisp`: voices, buses, effects, streams, the output stage, canonical enumerations |
 | a GPU's commands write the state (`gs`) | a sound chip's registers write its voices (`defaudbank`), a library's ports write streams |
 | hosts: Vulkan, Metal, DX12, Voodoo, SGX, PICA, i915 | hosts: the reference on the CPU, SDL 3's mixer, the Sound Blaster and the GUS on DOS |
 | the reference rasterizer, the presenter checked against it (`raster.lisp`) | the reference's rules, SDL 3's resampler checked against them (`tests/audio`) |
@@ -796,7 +796,7 @@ checks the same against the floating-point law.
 
 **The partials.** The solver's input is a set of partials: a pitch, an
 attenuation, a source and an instrument class. A machine's keynote voices
-(`src/core/audwt.lisp`) give them directly (`aout-synth-notes`: one partial
+(`src/core/audio/audwt.lisp`) give them directly (`aout-synth-notes`: one partial
 a keyed voice, a key-on when its ADSR enters its attack). The mixed PCM
 gives them by analysis: in a synth build `aout-frame` writes no samples and
 gives each frame to the analysis: 16 frames summed (2756.25 Hz), Goertzel
@@ -887,7 +887,7 @@ host must give it back by.
 
 ## FM voices
 
-`src/core/audfm.lisp`: the YMF262's (OPL3's) 36 operators and 18
+`src/core/audio/audfm.lisp`: the YMF262's (OPL3's) 36 operators and 18
 channels as the state's FM voices, SoA, bit for bit as [NUKED-OPL3] (its
 slot order, its envelope's rate tables and timer, its log-sin and exp
 ROMs, made at transpile time from their formulas and checked by their
@@ -901,7 +901,7 @@ timers and status are `src/dev/audio/opl`'s.
 
 ## Wavetable voices
 
-`src/core/audwt.lisp`: up to 64 voices playing samples from a bank's
+`src/core/audio/audwt.lisp`: up to 64 voices playing samples from a bank's
 memory, as a GUS's GF1 drives them register by register and as a sequence
 player or a MIDI synthesizer drives them by notes. Integers only:
 
@@ -929,7 +929,7 @@ resampler and envelope mixer the microcode HLE keeps.
 
 ## Sources at their own rates
 
-`src/core/audmix.lisp`: a machine with several sources (a PC's DSP at the
+`src/core/audio/audmix.lisp`: a machine with several sources (a PC's DSP at the
 rate its program set, an OPL at 49716 Hz, a GUS at 617400 / voices Hz)
 gives each an `aud-src`: the source's frames through the state's
 resampler (the host's rule, hold by default) into a FIFO at the output's

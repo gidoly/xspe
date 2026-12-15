@@ -1,4 +1,4 @@
-;;;; audio.lisp - tests of the audio state's rules (src/core/audio.lisp): resampling, the tables, envelopes, effects, events.
+;;;; audio.lisp - tests of the audio state's rules (src/core/audio/audio.lisp): resampling, the tables, envelopes, effects, events.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Each rule against values worked out by hand from its definition: the

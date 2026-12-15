@@ -3,7 +3,7 @@
 ;;;;
 ;;;; The chip's own part ([YM3812], [YMF262], [86BOX] snd_opl3_nuked.c for
 ;;;; what a program sees): the voices are the audio state's
-;;;; (src/core/audfm.lisp), written through AUD-FM-WRITE. Here:
+;;;; (src/core/audio/audfm.lisp), written through AUD-FM-WRITE. Here:
 ;;;;
 ;;;;   the ports   0 the address (write) and the status (read), 1 the data;
 ;;;;               an OPL3's 2 is the second bank's address (an address of

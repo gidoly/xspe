@@ -26,7 +26,7 @@
 ;;;; The output: at each slice the cards' samples up to the machine's time
 ;;;; are made, then the output's frames up to it (src/lib/audout.lisp: the
 ;;;; ring at the host's rate), each the sum of the cards' frames at that rate
-;;;; (src/core/audmix.lisp), saturated. With no card the output is not opened.
+;;;; (src/core/audio/audmix.lisp), saturated. With no card the output is not opened.
 
 (in-package :sys.q35)
 

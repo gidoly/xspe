@@ -1,4 +1,4 @@
-;;;; aes.lisp - AES-128/256 (FIPS-197) and the CBC, CTR, ECB and XTS modes over guest memory.
+;;;; aes-modes.lisp - AES-128/256 (FIPS-197) and the CBC, CTR, ECB and XTS modes over guest memory.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Content protection is mostly AES (the PS3's SELF metadata, sections,
@@ -14,7 +14,7 @@
 ;;;; ([IEEE1619]) takes its two keys itself (AES-XTS, below).
 ;;;;
 ;;;; The state is 16 bytes in FIPS-197 input order: byte 4c + r is row r of
-;;;; column c. The S-boxes and GF(2^8) products are src/core/aes.lisp's
+;;;; column c. The S-boxes and GF(2^8) products are src/core/crypto/aes.lisp's
 ;;;; ([FIPS197]).
 
 (in-package :lib)

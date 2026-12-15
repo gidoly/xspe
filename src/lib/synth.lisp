@@ -6,7 +6,7 @@
 ;;;; chip-independent: a pitch (1/16 semitone, MIDI numbering), an attenuation (quarter dB below full scale), a
 ;;;; source and an instrument class. Two producers:
 ;;;;
-;;;;   notes     a machine's keynote voices (core/audwt.lisp): AOUT-SYNTH-NOTES reads the bank, one partial a
+;;;;   notes     a machine's keynote voices (core/audio/audwt.lisp): AOUT-SYNTH-NOTES reads the bank, one partial a
 ;;;;             keyed voice (its step and its instrument's root as a pitch, its gain as the attenuation, its
 ;;;;             instrument as a class), a key-on seen as the voice's ADSR entering its attack
 ;;;;   analysis  the mixed PCM (AOUT-FRAME): mono, 16 frames summed (2756.25 Hz at 44100), Goertzel

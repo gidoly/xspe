@@ -5,7 +5,7 @@
 ;;;; AESIMC and AESKEYGENASSIST ([SDM] Vol. 2A) call the transformations of
 ;;;; [FIPS197] by their names and do not define them: sdmgen reads each call
 ;;;; as the macro of the same name below, each the transformation of
-;;;; src/core/aes.lisp. The state is the 128-bit operand, byte i its bits 8i
+;;;; src/core/crypto/aes.lisp. The state is the 128-bit operand, byte i its bits 8i
 ;;;; to 8i + 7: row i mod 4 of column i / 4 ([FIPS197] 3.4, the input bytes
 ;;;; in order; as src/isa/a64/crypto.lisp reads AESE). A word of
 ;;;; AESKEYGENASSIST (X1, X3) is 32 bits, byte 0 its low 8: RotWord([a0 a1

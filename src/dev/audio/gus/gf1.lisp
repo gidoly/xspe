@@ -3,7 +3,7 @@
 ;;;;
 ;;;; The classic GUS ([GUS-SDK] revision 2.22: ULTRAWRD.DOC, GF1HWARE.H; what
 ;;;; a program sees otherwise as [86BOX] snd_gus.c has it): a GF1 of 32 voices over up to
-;;;; 1 MiB of DRAM, its voices core/audwt.lisp's bank (the GF1's 20.9
+;;;; 1 MiB of DRAM, its voices core/audio/audwt.lisp's bank (the GF1's 20.9
 ;;;; addresses its positions times 2^7, its 12-bit log volume the bank's
 ;;;; +WT-LOG12+ scale, its 16-bit addressing the bank's GF1-16 mode). Its
 ;;;; ports from the base 2x0h:

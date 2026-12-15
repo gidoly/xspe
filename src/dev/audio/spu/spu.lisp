@@ -43,7 +43,7 @@
 ;;;; output, then SPUV-ENVELOPE and SPUV-ADVANCE, and at a block's end
 ;;;; SPUV-NEXT-ADDRESS, its own read of the block, SPUV-DECODE.
 ;;;;
-;;;; In the audio state (src/core/audio.lisp) the bank is a DEFAUDBANK of
+;;;; In the audio state (src/core/audio/audio.lisp) the bank is a DEFAUDBANK of
 ;;;; format SPU-ADPCM (decoded by core's AUD-ADPCM-PREDICT), interpolation
 ;;;; GAUSS-SPU (core's table, AUD-GAUSS4), envelope SPU-ADSR (ENV-STEP below,
 ;;;; the law of the PS chips), pan Q15-PAIR, the mix clamped SAT16.

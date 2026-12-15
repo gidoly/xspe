@@ -8,7 +8,7 @@
 ;;;; 8i + 7) is row i mod 4 of column i / 4 ([FIPS197] 3.4, the input bytes
 ;;;; in order): AES-NI (src/isa/x86/aes.lisp), the A64 and A32 Cryptographic
 ;;;; Extension (src/isa/a64/crypto.lisp, src/isa/a32/crypto.lisp) and
-;;;; src/lib/aes.lisp's byte arrays all read it so. A word (SubWord,
+;;;; src/core/crypto/aes-modes.lisp's byte arrays all read it so. A word (SubWord,
 ;;;; RotWord: 5.2) is 32 bits, byte 0 its low 8. Which transformation an
 ;;;; instruction applies, and to which register, stays with its ISA.
 

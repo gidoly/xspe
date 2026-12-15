@@ -1,4 +1,4 @@
-;;;; audwt.lisp - tests of the wavetable voices (src/core/audwt.lisp): gains, pitch, loops, ramps, notes.
+;;;; audwt.lisp - tests of the wavetable voices (src/core/audio/audwt.lisp): gains, pitch, loops, ramps, notes.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Each value checked is worked out from the file's rules by hand (in the

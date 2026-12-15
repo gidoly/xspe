@@ -5,7 +5,7 @@
 ;;;; words; HMAC ([RFC2104]) runs it twice around the key padded to 64 bytes;
 ;;;; AES-CMAC ([RFC4493]) chains AES-128 over the message, the last block
 ;;;; masked by a subkey K1 (whole) or K2 (padded with 10*). Each works on one
-;;;; global context, as aes.lisp does: a caller that may run on several
+;;;; global context, as aes-modes.lisp does: a caller that may run on several
 ;;;; threads takes its own lock. Keys and digests are arrays of 20 octets; the
 ;;;; messages lie in guest memory.
 

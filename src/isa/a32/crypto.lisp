@@ -16,7 +16,7 @@
 ;;;; 8i to 8i + 7 (column i / 4, row i mod 4: [FIPS197]'s order): AESE is
 ;;;; SubBytes(ShiftRows(Qd EOR Qm)), AESD the inverses, AESMC MixColumns,
 ;;;; AESIMC its inverse, with the S-boxes and GF(2^8) products of
-;;;; src/core/aes.lisp. SHA1C, SHA1P, SHA1M, SHA1H, SHA1SU0, SHA1SU1,
+;;;; src/core/crypto/aes.lisp. SHA1C, SHA1P, SHA1M, SHA1H, SHA1SU0, SHA1SU1,
 ;;;; SHA256H, SHA256H2, SHA256SU0, SHA256SU1 follow the pseudocode's
 ;;;; SHA1hash and SHA256hash words ([FIPS180]), word e of a Q register its
 ;;;; bits 32e to 32e + 31. VMULL.P64 is neon-int.lisp's.
@@ -56,7 +56,7 @@
   `(if (or (/= size 0) (= (logand vd 1) 1) (= (logand vm 1) 1)) (raise :illegal) (progn ,@body)))
 
 ;; the S-boxes, the GF(2^8) products and one byte of ShiftRows (aes-shift-byte) or MixColumns
-;; (aes-mix-byte) are src/core/aes.lisp's
+;; (aes-mix-byte) are src/core/crypto/aes.lisp's
 (defvfp (aese-a1 aese-t1) (:feature :crypto)
   (aes-checks (let ((s (logxor (qreg (dn-of vd d)) (qreg (dn-of vm m)))))
                 (set-qreg (dn-of vd d) (lanes128 8 (i) (aref *aes-sbox* (aes-shift-byte s i 1)))))))

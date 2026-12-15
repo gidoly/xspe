@@ -63,7 +63,7 @@
   * [Microsoft Xbox Series X|S (src/sys/xsx, tools/xgdkgen)](#microsoft-xbox-series-xs-srcsysxsx-toolsxgdkgen)
   * [Sega Mega Drive / Genesis (src/sys/md)](#sega-mega-drive--genesis-srcsysmd)
   * [The flattened devicetree (src/lib/fdt, tools/fdt)](#the-flattened-devicetree-srclibfdt-toolsfdt)
-  * [Vintage PC sound (src/core/audfm.lisp, src/dev/bus/isa, src/dev/audio/opl, src/dev/audio/sb16, src/dev/audio/gus)](#vintage-pc-sound-srccoreaudfmlisp-srcdevbusisa-srcdevaudioopl-srcdevaudiosb16-srcdevaudiogus)
+  * [Vintage PC sound (src/core/audio/audfm.lisp, src/dev/bus/isa, src/dev/audio/opl, src/dev/audio/sb16, src/dev/audio/gus)](#vintage-pc-sound-srccoreaudioaudfmlisp-srcdevbusisa-srcdevaudioopl-srcdevaudiosb16-srcdevaudiogus)
   * [SUBLEQ (src/isa/subleq, src/sys/subleq, src/isel/sq.lisp)](#subleq-srcisasubleq-srcsyssubleq-srciselsqlisp)
   * [Uxn and Varvara (src/isa/uxn, src/sys/varvara, src/isel/uxn.lisp)](#uxn-and-varvara-srcisauxn-srcsysvarvara-srciseluxnlisp)
   * [Malbolge (src/isa/malbolge)](#malbolge-srcisamalbolge)
@@ -3951,7 +3951,7 @@ The OpenHCI controller (src/dev/usb/ohci) is [OHCI], under the PS2 above.
 - **[FIPS197]** NIST. *Advanced Encryption Standard (AES)*. FIPS PUB 197.
   The S-box and its inverse, the GF(2^8) products of MixColumns and
   InvMixColumns and the transformations, one definition all the users below
-  share (src/core/aes.lisp). SELF and disc sector decryption (src/lib/aes.lisp). The A64 AESE, AESD,
+  share (src/core/crypto/aes.lisp). SELF and disc sector decryption (src/core/crypto/aes-modes.lisp). The A64 AESE, AESD,
   AESMC, AESIMC (src/isa/a64/crypto.lisp) and their A32 forms
   (src/isa/a32/crypto.lisp); the transformations x86's
   AES-NI pages name (src/isa/x86/aes.lisp, checked against the host CPU
@@ -3964,9 +3964,9 @@ The OpenHCI controller (src/dev/usb/ohci) is [OHCI], under the PS2 above.
   The A64 SHA1C, SHA1P, SHA1M, SHA1H, SHA1SU0, SHA1SU1, SHA256H, SHA256H2,
   SHA256SU0, SHA256SU1 (src/isa/a64/crypto.lisp) follow its round
   functions through [SAILARM]'s SHA1hash and SHA256hash.
-  SHA-1 for NIDs (src/lib/sha1.lisp); SHA-256 at run time, section 6.2 with
+  SHA-1 for NIDs (src/core/crypto/sha1.lisp); SHA-256 at run time, section 6.2 with
   the constants of 4.2.2 and 5.3.3 worked out from their definitions
-  (src/lib/sha256.lisp), for Tegra's SE (src/dev/soc/tegra/se.lisp); the
+  (src/core/crypto/sha256.lisp), for Tegra's SE (src/dev/soc/tegra/se.lisp); the
   examples "abc" and the two-block message are tests/dev/soc/tegra's expected
   digests (also what OpenSSL 3 and FreeBSD's sha256(1) give).
   SHA-512 (section 6.4, the constants of 4.2.3 and 5.3.5) for the kit
@@ -4034,7 +4034,7 @@ The OpenHCI controller (src/dev/usb/ohci) is [OHCI], under the PS2 above.
 - **[IEEE1619]** IEEE. *IEEE Standard for Cryptographic Protection of Data
   on Block-Oriented Storage Devices*, IEEE Std 1619-2007. XTS-AES: the tweak
   (the data unit's number encrypted with the second key), multiplied by x in
-  GF(2^128) for each block (src/lib/aes.lisp, AES-XTS); its test vector 2 in
+  GF(2^128) for each block (src/core/crypto/aes-modes.lisp, AES-XTS); its test vector 2 in
   tests/lib/cipher.lisp *(unverified: the bytes written from memory;
   OpenSSL 3.5.9's EVP_aes_128_xts gives the same)*. The Switch writes the
   tweak's number big-endian ([SWITCHBREW] "NCA"); that test's vector of it
@@ -4714,7 +4714,7 @@ The OpenHCI controller (src/dev/usb/ohci) is [OHCI], under the PS2 above.
   DecayHFRatio, Reflections, ReflectionsDelay, Reverb, ReverbDelay,
   Diffusion, Density, HFReference) and their units, as the Xbox's
   DirectSound (DSI3DL2LISTENER) and OpenAL's EFX take them:
-  src/core/audio.lisp, AUD-I3DL2 (the defaults are its "generic" preset).
+  src/core/audio/audio.lisp, AUD-I3DL2 (the defaults are its "generic" preset).
   *(unverified: read from memory; no network renders them yet.)*
 - **[SDL3AUDIO]** Simple DirectMedia Layer 3.4.16, `include/SDL3/SDL_audio.h`
   as installed on the build host (SHA-256
@@ -4940,7 +4940,7 @@ The OpenHCI controller (src/dev/usb/ohci) is [OHCI], under the PS2 above.
   the host interface for a later resolute; nothing in the tree drives the
   card yet. *(unverified: read from memory.)*
 
-### Vintage PC sound (src/core/audfm.lisp, src/dev/bus/isa, src/dev/audio/opl, src/dev/audio/sb16, src/dev/audio/gus)
+### Vintage PC sound (src/core/audio/audfm.lisp, src/dev/bus/isa, src/dev/audio/opl, src/dev/audio/sb16, src/dev/audio/gus)
 
 - **[NUKED-OPL3]** Nuke.YKT, *Nuked OPL3* 1.8, https://github.com/nukeykt/Nuked-OPL3
   commit `765ec962e473aeb767e4cba74ffdc8f588ffbfe8` (2026-08-24), LGPL-2.1+.
@@ -5020,7 +5020,7 @@ The OpenHCI controller (src/dev/usb/ohci) is [OHCI], under the PS2 above.
   and bits; 0Dh bit 2 the rollover), SOURCE/VOL1.C (`_gf1_volumes`, the
   linear 0-511 to log 0-4095 table: log = exponent x 256 + mantissa with
   the linear value (256 + mantissa) x 2^exponent / 2^15, so the gain law of
-  src/core/audwt.lisp), SOURCE/VOLRATE.C (`vol_rates`: an update's
+  src/core/audio/audwt.lisp), SOURCE/VOLRATE.C (`vol_rates`: an update's
   microseconds by the voice count), SOURCE/VOL0RAMP.C (the start <= end
   rule, the SDK's 64-4032 limits against the hardware's overshoot). The
   pan law (0Ch) is not in it: *unverified*. What a program sees otherwise
@@ -6618,12 +6618,12 @@ to FFmpeg's reading of the same streams (tests/media/fmt.c), which is how a tran
   Signal Processing*, 2nd ed., California Technical Publishing, 1999,
   chapter 16, "Windowed-Sinc Filters" (the sinc kernel, the Blackman window
   0.42 - 0.5 cos(2 pi i / M) + 0.08 cos(4 pi i / M), a kernel normalised to
-  unity gain at DC): src/core/audio.lisp, the SINC rule's table, the window
+  unity gain at DC): src/core/audio/audio.lisp, the SINC rule's table, the window
   centred on the interpolated point. *(unverified: read from memory.)*
 - **[RBJ-EQ]** R. Bristow-Johnson. *Cookbook formulae for audio EQ biquad
   filter coefficients*, as the W3C's Audio EQ Cookbook note (2021) gives it:
   the biquad's direct form I, y = (b0 x + b1 x1 + b2 x2 - a1 y1 - a2 y2), a0
-  normalised to 1: src/core/audio.lisp, AUD-BIQUAD-STEP (in Q14).
+  normalised to 1: src/core/audio/audio.lisp, AUD-BIQUAD-STEP (in Q14).
   *(unverified: read from memory.)*
 
 - **[CLINGER90]** W. D. Clinger. How to read floating point numbers

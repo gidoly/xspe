@@ -56,7 +56,7 @@
     #:*ref-aout-rate* #:*ref-aout-interp* #:*ref-aout-native* #:*ref-aout-frames* #:*ref-aout-commits*
     #:*ref-aout-hash* #:*ref-aout-opened* #:*ref-aout-keep* #:*ref-aout-kept*
     #:*ref-aout-format* #:*ref-aout-card* #:*ref-aout-played* #:*ref-aout-waits*
-    ;; AES (aes.lisp)
+    ;; AES (core/crypto/aes-modes.lisp)
     #:*aes-iv* #:aes-set-key #:aes-set-key-table #:aes-set-iv #:aes-set-iv-table #:aes-set-iv-zero
     #:aes-set-iv-sector #:aes-ecb-encrypt #:aes-ecb-decrypt #:aes-cbc-encrypt #:aes-cbc-decrypt #:aes-ctr #:aes-xts
     ;; zlib and DEFLATE (inflate.lisp)
@@ -67,11 +67,11 @@
     #:png-parse #:png-raw-size #:png-decode #:png-crc #:*png-width* #:*png-height* #:*png-depth*
     #:*png-ctype* #:*png-interlace* #:*png-idat-size* #:*png-chunks-head* #:*png-chunks* #:*png-text*
     #:*png-unknown*
-    ;; SHA-1, at compile time (sha1.lisp)
+    ;; SHA-1, at compile time (core/crypto/sha1.lisp)
     #:sha1-bytes #:string-octets #:sha1-hex
-    ;; SHA-1 at run time, HMAC-SHA1, AES-CMAC (mac.lisp)
+    ;; SHA-1 at run time, HMAC-SHA1, AES-CMAC (core/crypto/mac.lisp)
     #:sha1-start #:sha1-byte #:sha1-guest #:sha1-finish #:sha1-finish-guest #:sha1-set-state #:sha1-save-state #:hmac-sha1 #:aes-cmac
-    ;; SHA-256, at run time (sha256.lisp)
+    ;; SHA-256, at run time (core/crypto/sha256.lisp)
     #:sha256-init #:sha256-block #:sha256-message
     ;; ELF64 (elf.lisp)
     #:elf-magic #:pt-load #:pt-tls #:et-exec #:em-ppc64 #:elf64-shdr-size #:elf64-ehdr #:elf64-phdr

@@ -46,7 +46,7 @@ executables when they load. See [meta.md](meta.md).
 | x86-64 source | Scraped from the Intel SDM (Vol. 2) and transliterated to Lisp at build time. The generated Lisp is committed. |
 | Costs | One cost model per host ISA, chosen at build time (`XSPE_COST_CPU`, `XSPE_COST_GPU`; `auto`: the building CPU's and GPU's, else the generic models, the median of what ucas measured), generated from ucas and committed. See [cost.md](cost.md). |
 | GPU | RSX through Vulkan. SPU programs also become SPIR-V compute work. |
-| Audio | One abstract audio state (`src/core/audio.lisp`, [audio.md](audio.md)), as the graphics state is one: voices, buses, effects and streams that machines write, and the output stage, each rule exact (integer arithmetic, its rounding named) so two hosts give the same frames. The host chooses the output's rate, ring and period (`KIT_AUDIO_RATE`); the mixer writes the host's ring in place (`src/lib/audout.lisp`), with no copy of ours to a file or to SDL 3. Hosts: the reference on the CPU, SDL 3's streams (`KIT_AUDIO_MIX=os`); a Sound Blaster 16 fits the interface (designed). A sound chip the machine reads back (the PS SPU) renders in step with the machine, on the reference. |
+| Audio | One abstract audio state (`src/core/audio/audio.lisp`, [audio.md](audio.md)), as the graphics state is one: voices, buses, effects and streams that machines write, and the output stage, each rule exact (integer arithmetic, its rounding named) so two hosts give the same frames. The host chooses the output's rate, ring and period (`KIT_AUDIO_RATE`); the mixer writes the host's ring in place (`src/lib/audout.lisp`), with no copy of ours to a file or to SDL 3. Hosts: the reference on the CPU, SDL 3's streams (`KIT_AUDIO_MIX=os`); a Sound Blaster 16 fits the interface (designed). A sound chip the machine reads back (the PS SPU) renders in step with the machine, on the reference. |
 | Firmware | Entirely HLE. No PUP is needed. |
 | Platform | The Lisp calls only abstract host interfaces (`defhost`). A resolute (a C99 directory in `tools/ctil/resolute/`) implements them. [ctil.md](ctil.md), "Resolutes", lists them: `unix` (FreeBSD and Linux), `win32`, `dos`, `vulkan`, `metal`, `dx12`, `sdl3` and the others. Every C name the generated code shares with them starts with a configurable prefix (`ctil --prefix`, `XSPE_PREFIX`, default `kit`). |
 | Build-specific | A build is made for the system that builds it: Vulkan limits from that GPU (`XSPE_VK_LIMITS=device`, or the spec's minimums with `spec`), `-march=native -mtune=native` for every C target (`XSPE_NATIVE_CFLAGS`), cost models chosen at build time. Each is a constant of the generated code, so builds made elsewhere (CI) are of limited use. See below. |
@@ -99,7 +99,7 @@ kit is organised by what things are, not by the PS3:
   model's key before the list, is still read: as the list's first.
 * **Machines.** `src/sys/<machine>` is a machine: the guest ISAs it needs,
   its firmware (HLE) and its loader. `src/lib` has the formats any machine
-  may use (ELF, ISO 9660, AES, inflate, SHA-1); `src/dev` the devices
+  may use (ELF, ISO 9660, inflate, guest structs) and `src/core/crypto` the shared cryptographic algorithms (AES, SHA-1, SHA-256, HMAC-SHA1, AES-CMAC); `src/dev` the devices
   machines share, each described once and instantiated by each machine
   (`src/dev/timer/rcnt`, the root counters of the PS1 and of the PS2's IOP; `src/dev/usb/ohci`, a USB host
   controller, the PS2's IOP's; `src/dev/usb/ehci`, a USB 2.0 one; `src/dev/usb/xhci`, an xHCI one; `src/dev/storage/ata`, an ATA channel with its disk, ATAPI drive and bus master DMA; `src/dev/bus/pci`, a PCI function's interrupts (MSI, MSI-X, INTx) and the messages they send; `src/dev/storage/nvme`, an NVM Express controller with its namespace; `src/dev/storage/blk`, the block medium over a host image that the SD card, the ATA devices and the NVMe namespace read; `src/dev/audio/psg`, the sound channels of the Game Boy and the GBA). The PS3 is the first; the
@@ -321,8 +321,8 @@ the regions layout on Windows yet.
 ## Layout
 
 ```
-src/core          the shared vocabulary: types, bits, floats, vectors, memory, ISAs, gfx, audio, costs, host
-src/lib           file formats any machine may use: ELF, ISO 9660, AES, inflate, SHA-1, guest structs; the audio
+src/core          the shared vocabulary: types, bits, floats, vectors, memory, ISAs, gfx, audio, crypto, costs, host
+src/lib           file formats any machine may use: ELF, ISO 9660, inflate, guest structs (cryptographic modes in src/core/crypto); the audio
                   state's output (audout.lisp)
 src/isa/ppc       PowerPC (64-bit + VMX) and its CPU models (model/cell.lisp)
 src/isa/spu       the SPU and MFC

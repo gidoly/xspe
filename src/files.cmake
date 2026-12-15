@@ -146,8 +146,9 @@ set(XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/fmode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/decflt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/fwide.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/core/vec.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/core/aes.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/vec.lisp)
+include(${CMAKE_CURRENT_LIST_DIR}/core/crypto/files.cmake)
+list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/undef.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/host.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/native.lisp
@@ -167,11 +168,9 @@ set(XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/hook.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/sigmatch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/gfx.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/core/callplan.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/core/audio.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/core/audfm.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/core/audmix.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/core/audwt.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/callplan.lisp)
+include(${CMAKE_CURRENT_LIST_DIR}/core/audio/files.cmake)
+list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/texfmt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/shade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/cost.lisp

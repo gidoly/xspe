@@ -3,7 +3,7 @@
 ;;;;
 ;;;; Demonstrates how to model a security/crypto accelerator under src/dev/crypto/:
 ;;;;   - Derive from DEV (:include dev) for keyslot/control/status MMIO registers.
-;;;;   - Reuse shared cryptographic primitives from src/lib/ (AES-*, SHA256-*) instead of
+;;;;   - Reuse shared cryptographic primitives from src/core/crypto/ (package :lib: AES-*, SHA256-*) instead of
 ;;;;     duplicating cipher logic or calling host crypto libraries.
 
 (in-package :dev.crypto.sample)

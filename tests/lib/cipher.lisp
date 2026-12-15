@@ -1,4 +1,4 @@
-;;;; cipher.lisp - lib's XTS-AES-128 and a whole message's SHA-256 (src/lib/aes.lisp, sha256.lisp) against known answers.
+;;;; cipher.lisp - lib's XTS-AES-128 and a whole message's SHA-256 (src/core/crypto/aes-modes.lisp, sha256.lisp) against known answers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Evaluated (lib_cipher) and lowered to C (lower_lib_cipher); both print the same. Each line is what was computed,

@@ -18,7 +18,7 @@
 ;;;; The mixer: each channel's sample (src/dev/audio/psg: -128 to 128, 0 with its DAC
 ;;;; off) on the sides NR51 gives it, each side scaled by NR50's 1-8: at most
 ;;;; 4 x 128 x 8 = 4096 a side, times 8 to s16 (saturated: 4096 gives 32767).
-;;;; The channels are a held level in the audio state (src/core/audio.lisp,
+;;;; The channels are a held level in the audio state (src/core/audio/audio.lisp,
 ;;;; format LEVEL): the output samples it at the host's rate by the HOLD rule
 ;;;; over the dot clock (a frame each time the host's rate in dots passes
 ;;;; 4194304, the channels' value then; no high-pass filter: a choice), written

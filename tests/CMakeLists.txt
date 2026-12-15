@@ -403,11 +403,11 @@ xspe_eval_test(core_etc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/etc.lisp ${x
 # the abstract graphics state (src/core/gfx.lisp): 32 vertex attributes, array/buffer texture kinds and
 # subresources, viewport swizzle, conservative rasterization, stream-out, conditional rendering, compute dispatch
 xspe_eval_test(core_gfx ${XSPE_CORE} ${xspe_tests}/core/gfx.lisp)
-# the audio state's rules (src/core/audio.lisp): resampling, the tables, envelopes, effects, events
+# the audio state's rules (src/core/audio/audio.lisp): resampling, the tables, envelopes, effects, events
 xspe_eval_test(core_audio ${XSPE_CORE} ${xspe_tests}/core/audio.lisp)
 # the resampling rules evaluated and lowered (lower_audrs): the same frames' hashes
 xspe_eval_test(core_audrs ${XSPE_CORE} ${xspe_tests}/core/audrs.lisp ${xspe_tests}/core/run.lisp)
-# the FM voices (src/core/audfm.lisp): the OPL's ROMs and scripts of register writes, lowered (77000 samples), each
+# the FM voices (src/core/audio/audfm.lisp): the OPL's ROMs and scripts of register writes, lowered (77000 samples), each
 # script's hash [NUKED-OPL3]'s
 add_test(NAME lower_audfm
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_audfm.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
@@ -416,7 +416,7 @@ add_test(NAME lower_audfm
         -DNAME=audfm -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_audfm.out ${xspe_golden_args}
         ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_audfm PROPERTIES LABELS golden)
-# the wavetable voices (src/core/audwt.lisp): gains, pitch, loops, ramps, notes, each by its rule
+# the wavetable voices (src/core/audio/audwt.lisp): gains, pitch, loops, ramps, notes, each by its rule
 xspe_eval_test(core_audwt ${XSPE_CORE} ${xspe_tests}/core/audwt.lisp)
 if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
     add_test(NAME core_bcn_scarletnx

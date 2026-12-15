@@ -67,7 +67,7 @@ if(XSPE_MACHINE STREQUAL "ps1")
                 -DEXPECTED=${XSPE_GOLDEN_DIR}/ps1_game.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ps1_game
                 -DFRAMES=3000 -DEVERY=250 -DPAD=${ps1_t}/game.pad ${xspe_golden_args} -P ${ps1_t}/boot.cmake
             DEPENDS ${XSPE_PREFIX} USES_TERMINAL VERBATIM)
-        # the same with its sound to a file through the audio state (src/core/audio.lisp): the reference host at
+        # the same with its sound to a file through the audio state (src/core/audio/audio.lisp): the reference host at
         # 48 kHz by HOLD, at 44.1 kHz (the SPU's own frames, none resampled) and at 48 kHz by SINC; each stream's hash
         foreach(a "48k;KIT_AUDIO_RATE=48000" "44k;KIT_AUDIO_RATE=44100" "sinc;KIT_AUDIO_RATE=48000|KIT_AUDIO_RESAMPLE=sinc")
             list(GET a 0 n)

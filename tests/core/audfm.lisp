@@ -1,4 +1,4 @@
-;;;; audfm.lisp - the audio state's FM voices (src/core/audfm.lisp): scripts of OPL register writes, each hashed.
+;;;; audfm.lisp - the audio state's FM voices (src/core/audio/audfm.lisp): scripts of OPL register writes, each hashed.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Eight scripts of our own, each from a reset: 2-op voices in the OPL2's

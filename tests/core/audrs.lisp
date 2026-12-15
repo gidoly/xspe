@@ -3,7 +3,7 @@
 ;;;;
 ;;;; A signal of our own (a triangle on the left, a 32-bit LCG's noise on the
 ;;;; right, 44100 Hz, 4410 frames) through each rule of AUD-RS-FEED
-;;;; (src/core/audio.lisp) to 48000 and 32000 Hz. Each line: the rule, the rate,
+;;;; (src/core/audio/audio.lisp) to 48000 and 32000 Hz. Each line: the rule, the rate,
 ;;;; the frames out, the FNV-1a of their s16le bytes. core_audrs evaluates it,
 ;;;; lower_audrs runs it as C: the reference's rules give the same frames in both.
 (in-package :core)

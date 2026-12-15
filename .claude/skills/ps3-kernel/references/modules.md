@@ -108,7 +108,7 @@ The loader reads it into `*proc-sdk-version*`, `*proc-prio*`, `*proc-stack-size*
 - The metadata header, the section headers and the section keys use **AES-128-CTR** with the metadata key and IV.
 - Each section uses AES-128-CTR with its own key and IV. Then it is possibly **zlib** data.
 - Debug SELFs (revision bit `0x8000`) have no encryption.
-- In xspe: `src/sys/ps3/loader/self.lisp`, `keys.lisp`, `src/lib/aes.lisp` and `inflate.lisp`. The key tables
+- In xspe: `src/sys/ps3/loader/self.lisp`, `keys.lisp`, `src/core/crypto/aes-modes.lisp` and `inflate.lisp`. The key tables
   are data from RPCS3's `key_vault`.
 - The host interfaces supply the disc key (`host-disc-key`, `KIT_DISC_KEY`). They also supply the licenses
   (`host-npdrm-license`, `$KIT_RAP_DIR`, `KIT_KLICENSEE`).
