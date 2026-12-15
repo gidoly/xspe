@@ -1,0 +1,53 @@
+movlowgr r1=#x129A                               129A
+movwgrimm8+movwimm8 r2                           AB00
+movhighgr r3=#xAB9A                              AB9A
+movhighgr PSW Rpsw=3                             0003
+movlgrmem w #x40                                 BEEF
+movhgrmem b #x7F10                               0042
+movlmemgr b #x44                                 00EF
+movhmemgr w #x7F12                               BEEF
+postinc r4                                       2002
+predec -> r4                                     2000
+predec read r2                                   ABCD
+indexed mem #x2004                               ABCD
+indexed read r3                                  ABCD
+far store #x1FFFE                                CAFE
+far postinc r8=2                                 0002
+far postinc r4=0                                 0000
+far predec r4=#xFFFE                             FFFE
+far predec r8=1                                  0001
+far predec read r2=#xCAFE                        CAFE
+pushgr sp=#x4002                                 4002
+pushgr mem[#x4000]                               4321
+popgr r2=#x4321                                  4321
+popgr sp=#x4000                                  4000
+and/or/xor/not r1                                F0F1
+swpn+swpb #x1234 -> #x4312                       4312
+cbw #xFE -> #xFFFE                               FFFE
+rev #xB100 -> #x008D                             008D
+swpw r4                                          5555
+swpw r5                                          AAAA
+add FFFF+1=0                                     0000
+add z8+z16+cy+hc+pt                              002F
+adc 1+2+cy=4                                     0004
+sub 4-4=0 cy=0                                   0000
+sbc 10-1-0=9                                     0009
+shl #x8001<<1 = 2                                0002
+shl cy=1                                         0001
+rrc {1,#x0002}>>1 = #x8001                       8001
+asr #x8001>>>2 = #xE000                          E000
+set1/clr1 r1 = #xE010                            E010
+inc 4, dec 2 -> #xE012                           E012
+mul low r4                                       0D40
+mul high r5                                      0003
+divlh q r0                                       03E8
+divlh rem r1                                     0000
+sdiv -50/7 q=-7                                  FFF9
+sdiv -50/7 r=-1                                  FFFF
+div by 0 -> exc 4                                0004
+div by 0 -> stop 2                               0002
+flow steps                                       0009
+flow r3 = 1+3 = 4                                0004
+flow stop = 1                                    0001
+flow sp = #x4000                                 4000
+52 checks, 0 wrong
