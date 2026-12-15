@@ -2,67 +2,36 @@ vkp open 64 32 2
 vkp format-features 129
 present: depth attachments: VK_FORMAT_D24_UNORM_S8_UINT, the first the device has of the spec's "one of" (VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT)
 vkp format-features 133
-present: VK_FORMAT_BC1_RGBA_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 135
-present: VK_FORMAT_BC2_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 137
-present: VK_FORMAT_BC3_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 139
-present: VK_FORMAT_BC4_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 140
-present: VK_FORMAT_BC4_SNORM_BLOCK: the device's, sampled natively
 vkp format-features 141
-present: VK_FORMAT_BC5_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 142
-present: VK_FORMAT_BC5_SNORM_BLOCK: the device's, sampled natively
 vkp format-features 143
-present: VK_FORMAT_BC6H_UFLOAT_BLOCK: the device's, sampled natively
 vkp format-features 144
-present: VK_FORMAT_BC6H_SFLOAT_BLOCK: the device's, sampled natively
 vkp format-features 145
-present: VK_FORMAT_BC7_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 147
-present: VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 149
-present: VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 151
-present: VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 153
-present: VK_FORMAT_EAC_R11_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 154
-present: VK_FORMAT_EAC_R11_SNORM_BLOCK: the device's, sampled natively
 vkp format-features 155
-present: VK_FORMAT_EAC_R11G11_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 156
-present: VK_FORMAT_EAC_R11G11_SNORM_BLOCK: the device's, sampled natively
 vkp format-features 157
-present: VK_FORMAT_ASTC_4x4_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 159
-present: VK_FORMAT_ASTC_5x4_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 161
-present: VK_FORMAT_ASTC_5x5_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 163
-present: VK_FORMAT_ASTC_6x5_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 165
-present: VK_FORMAT_ASTC_6x6_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 167
-present: VK_FORMAT_ASTC_8x5_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 169
-present: VK_FORMAT_ASTC_8x6_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 171
-present: VK_FORMAT_ASTC_8x8_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 173
-present: VK_FORMAT_ASTC_10x5_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 175
-present: VK_FORMAT_ASTC_10x6_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 177
-present: VK_FORMAT_ASTC_10x8_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 179
-present: VK_FORMAT_ASTC_10x10_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 181
-present: VK_FORMAT_ASTC_12x10_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 183
-present: VK_FORMAT_ASTC_12x12_UNORM_BLOCK: the device's, sampled natively
 vkp query-clear
 vkp frame-begin
 vkp compute-pipeline

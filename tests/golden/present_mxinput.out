@@ -1,36 +1,5 @@
 maxwell: a compare function 0x0000 is no value the class header names: using always
 present: depth attachments: VK_FORMAT_D24_UNORM_S8_UINT, the first the device has of the spec's "one of" (VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT)
-present: VK_FORMAT_BC1_RGBA_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_BC2_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_BC3_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_BC4_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_BC4_SNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_BC5_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_BC5_SNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_BC6H_UFLOAT_BLOCK: the device's, sampled natively
-present: VK_FORMAT_BC6H_SFLOAT_BLOCK: the device's, sampled natively
-present: VK_FORMAT_BC7_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_EAC_R11_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_EAC_R11_SNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_EAC_R11G11_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_EAC_R11G11_SNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ASTC_4x4_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ASTC_5x4_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ASTC_5x5_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ASTC_6x5_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ASTC_6x6_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ASTC_8x5_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ASTC_8x6_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ASTC_8x8_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ASTC_10x5_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ASTC_10x6_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ASTC_10x8_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ASTC_10x10_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ASTC_12x10_UNORM_BLOCK: the device's, sampled natively
-present: VK_FORMAT_ASTC_12x12_UNORM_BLOCK: the device's, sampled natively
 maxwell: an access at GPU address 0x0000200000, which is not mapped
 staged 4 (counted 4) refused 0 cut 0
 vertex buffer 0 address 100000 size 256 buffer B0F offset 0

@@ -4,11 +4,8 @@ vkCreateShaderModule 14578126 @304={16 @0 0 288 @16} null @344=0
 vkp format-features 129
 present: depth attachments: VK_FORMAT_D24_UNORM_S8_UINT, the first the device has of the spec's "one of" (VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT)
 vkp format-features 133
-present: VK_FORMAT_BC1_RGBA_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 135
-present: VK_FORMAT_BC2_UNORM_BLOCK: the device's, sampled natively
 vkp format-features 137
-present: VK_FORMAT_BC3_UNORM_BLOCK: the device's, sampled natively
 vkp frame-begin
 vkp image 64 32 44
 vkp image 64 32 129

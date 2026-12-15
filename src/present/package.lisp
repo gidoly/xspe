@@ -94,4 +94,4 @@
     #:texdec-kind-of-codec #:texdec-format-kind #:texdec-format-block-w #:texdec-format-block-h
     #:texdec-build-module #:texdec-dispatch #:texdec-dispatch-block #:texdec-close
     #:detile-reserve #:*detile-dst*
-    #:*present-trace*))
+    #:*present-trace* #:*present-format-verbose*))
