@@ -1,0 +1,3 @@
+ran 67 stop 0
+ acc=07 ram0=0C ram1=00 ram2=05 ram3=03
+ portc=05 portd=0A porte=07 pc=19

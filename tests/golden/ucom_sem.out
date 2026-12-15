@@ -1,0 +1,43 @@
+acc=5                                        0005
+tc skips li 9, acc=2                         0002
+ram[24]=7                                    0007
+dpl=5                                        0005
+dph=3                                        0003
+acc=11                                       000B
+ad skips ldi, acc=1                          0001
+li 4 runs, acc=4                             0004
+inc skips li 7, acc=0                        0000
+dec skips li 7, acc=#xF                      000F
+daa acc=#xF                                  000F
+cia acc=#xD                                  000D
+ads acc=0                                    0000
+ads carry=1                                  0001
+cal/rt acc=3                                 0003
+cal/rt pc=done                               0006
+rts skips li 1, acc=9                        0009
+czp 4 pc=#x10                                0010
+wrap pc=0                                    0000
+wrap acc=6                                   0006
+illegal exc=1                                0001
+illegal stop=2                               0002
+io acc=5                                     0005
+tpa skips li 1                               0005
+port-out[3]=#xC                              000C
+port-out[2]=3                                0003
+port-out[4]=6                                0006
+enc/li 9=#x9900                              9900
+enc/li 20 refused                            FFFFFFFF
+enc/ldi #x25=#x1525                          1525
+emit li p1=1                                 0001
+emit ldi p2=3                                0003
+buf[0]=#x99                                  0099
+buf[1]=#x15                                  0015
+buf[2]=#x25                                  0025
+cost nop=1                                   0001
+cost jmp=2                                   0002
+stc/xc/rar acc=0                             0000
+inm skips li 2, acc=#xF                      000F
+inm ram[0]=0                                 0000
+taz/xaz acc=6                                0006
+fbt skips li 9                               0000
+42 checks, 0 wrong
