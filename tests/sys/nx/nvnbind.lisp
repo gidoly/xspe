@@ -277,6 +277,19 @@
                  0
                  (logior #xFFFF (ash #xFFFF 16))
                  0))
+  ;; Wave 6: null-pointer / negative-count bind/RT guards through hook-trap
+  (let ((w-before *nvn-words-written*))
+    (trap "nvnCommandBufferBindTextures" cb +nvn-stage-fragment+ 0 2 0)
+    (trap "nvnCommandBufferBindStorageBuffers" cb +nvn-stage-fragment+ 0 2 0)
+    (trap "nvnCommandBufferBindUniformBuffers" cb +nvn-stage-fragment+ 0 2 0)
+    (trap "nvnCommandBufferBindVertexBuffers" cb 0 2 0)
+    (trap "nvnCommandBufferBindTransformFeedbackBuffers" cb 0 2 0)
+    (trap "nvnCommandBufferBindVertexAttribState" cb 2 0)
+    (trap "nvnCommandBufferBindVertexStreamState" cb 2 0)
+    (t-check "null array bind hook-traps emit nothing" *nvn-words-written* w-before)
+    (trap "nvnCommandBufferSetRenderTargets" cb 2 0 0 0 0)
+    (t-check "null colors SetRenderTargets emits only CT/ZT unbind" (- *nvn-words-written* w-before) 3))
+
   (nvn-cmd-finalize cb)
   (nvn-queue-finalize q)
   (nvn-device-finalize dev))

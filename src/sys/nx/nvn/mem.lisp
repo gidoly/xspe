@@ -260,6 +260,14 @@
     (loop while (and (> bh 0) (<= lh (ash 8 (- bh 1)))) do (setq bh (- bh 1)))
     bh))
 
+(defun nvn-tex-sample-xy (target samples)
+  "MSAA sample grid factors (values sx sy) for TARGET and sample count SAMPLES"
+  (declare (type (unsigned-byte 32) target samples))
+  (if (or (= target +nvn-tex-target-2d-ms+) (= target +nvn-tex-target-2d-ms-array+) (> samples 1))
+      (values (cond ((>= samples 8) 4) ((>= samples 2) 2) (t 1))
+              (cond ((>= samples 16) 4) ((>= samples 4) 2) (t 1)))
+      (values 1 1)))
+
 (defun nvn-tex-layer-size (fmt flags stride bits w h)
   "the bytes of one layer (or slice) of level 0, as mem.lisp lays it out"
   (declare (type (unsigned-byte 32) fmt flags stride bits w h))
@@ -326,8 +334,8 @@
          (is-3d (= target +nvn-tex-target-3d+))
          (is-ms (or (= target +nvn-tex-target-2d-ms+) (= target +nvn-tex-target-2d-ms-array+) (> samples 1)))
          (no-mips (or is-ms (= target +nvn-tex-target-rect+) (= target +nvn-tex-target-buffer+)))
-         (sx (if is-ms (cond ((>= samples 8) 4) ((>= samples 2) 2) (t 1)) 1))
-         (sy (if is-ms (cond ((>= samples 16) 4) ((>= samples 4) 2) (t 1)) 1))
+         (sx (multiple-value-bind (x y) (nvn-tex-sample-xy target samples) (declare (ignore y)) x))
+         (sy (multiple-value-bind (x y) (nvn-tex-sample-xy target samples) (declare (ignore x)) y))
          (w (* w0 sx))
          (h (* (if (or (= target +nvn-tex-target-1d+) is-1d-arr) 1 h0) sy))
          (layers (cond (is-3d 1)

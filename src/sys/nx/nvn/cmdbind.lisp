@@ -71,7 +71,7 @@
   (cond ((or (< n 0) (> n 32))
          (when (nvn-refuse 44)
            (say 0 "nvn: a bind of " (udec (wrap 32 n)) " handles, not 0 to 32: not written")))
-        ((and (> n 0) (= (nvn-bind-stage-ok stage) 1))
+        ((and (> n 0) (/= handles 0) (= (nvn-bind-stage-ok stage) 1))
          (nvn-bind-said stage deferred)
          (nvn-emit-bank-handles cb (wrap 32 stage) base first (wrap 32 n) handles)))
   nil)
@@ -109,16 +109,17 @@
   "bind N NVNbufferRanges {address, size} (16 bytes each) from RANGES as storage buffers FIRST.."
   (declare (type (unsigned-byte 64) cb ranges) (type (signed-byte 32) stage first n) (type (unsigned-byte 32) deferred))
   (when (and (> n 0) (= deferred 1)) (nvn-bind-said stage 1))
-  (dotimes (i (max 0 n))
-    (nvn-cmd-bind-storage-buffer cb stage (+ first i) (nr64 (+ ranges (* 16 i))) (nr64 (+ ranges (* 16 i) 8))))
+  (when (and (> n 0) (/= ranges 0))
+    (dotimes (i n)
+      (nvn-cmd-bind-storage-buffer cb stage (+ first i) (nr64 (+ ranges (* 16 i))) (nr64 (+ ranges (* 16 i) 8)))))
   nil)
 
 (defun nvn-cmd-bind-uniform-buffers (cb stage first n ranges deferred)
   "bind N NVNbufferRanges from RANGES as uniform buffers FIRST.., each as state.lisp binds one"
   (declare (type (unsigned-byte 64) cb ranges) (type (signed-byte 32) stage first n) (type (unsigned-byte 32) deferred))
   (when (and (> n 0) (= deferred 1)) (nvn-bind-said stage 1))
-  (when (>= first 0)
-    (dotimes (i (max 0 n))
+  (when (and (>= first 0) (> n 0) (/= ranges 0))
+    (dotimes (i n)
       (nvn-cmd-bind-uniform-buffer cb (wrap 32 stage) (wrap 32 (+ first i))
                                    (nr64 (+ ranges (* 16 i))) (nr64 (+ ranges (* 16 i) 8)))))
   nil)
@@ -130,8 +131,9 @@
       (when (nvn-refuse 45)
         (say 0 "nvn: BindVertexBuffers of " (udec (wrap 32 n)) " from " (udec (wrap 32 first))
              ", past the 16 streams: not bound"))
-      (dotimes (i n)
-        (nvn-cmd-bind-vertex-buffer cb (wrap 32 (+ first i)) (nr64 (+ ranges (* 16 i))) (nr64 (+ ranges (* 16 i) 8)))))
+      (when (and (> n 0) (/= ranges 0))
+        (dotimes (i n)
+          (nvn-cmd-bind-vertex-buffer cb (wrap 32 (+ first i)) (nr64 (+ ranges (* 16 i))) (nr64 (+ ranges (* 16 i) 8))))))
   nil)
 
 (defun nvn-cmd-bind-transform-feedback-buffer (cb index address size)
@@ -150,8 +152,9 @@
 
 (defun nvn-cmd-bind-transform-feedback-buffers (cb first n ranges)
   (declare (type (unsigned-byte 64) cb ranges) (type (signed-byte 32) first n))
-  (dotimes (i (max 0 n))
-    (nvn-cmd-bind-transform-feedback-buffer cb (+ first i) (nr64 (+ ranges (* 16 i))) (nr64 (+ ranges (* 16 i) 8))))
+  (when (and (> n 0) (/= ranges 0))
+    (dotimes (i n)
+      (nvn-cmd-bind-transform-feedback-buffer cb (+ first i) (nr64 (+ ranges (* 16 i))) (nr64 (+ ranges (* 16 i) 8)))))
   nil)
 
 ;;; ---- the hooks ------------------------------------------------------------------------------------------------

@@ -24,4 +24,6 @@ nvn: a mesh draw is work of the Switch 2's GPU: not run
 nvn: push constants are work of the Switch 2's GPU: not run
 nvn: DLSS is work of the Switch 2's GPU: not run
 nvn: the acceleration structures are for ray tracing, which is not described: not run
+ok MSAA 4x ClearTexture sample-scaled dimensions and rect: (32 16 8 4 8 4)
+ok MSAA 4x Downsample resolved pixels (0,0) (4,2) (7,3) (15,7): (2684354817 2684355849 2684356367 2684358431)
 [exit 0]

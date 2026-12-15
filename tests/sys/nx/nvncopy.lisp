@@ -180,6 +180,31 @@
     (t-check "negative copy strides ignored" (- *mx-dma-copies* dma-before) 0)
     (t-check "src-tex unchanged after rejected copies" (nr32 (+ +t-pool-mem+ #x12000)) #xA0000000))
 
+  ;; 8. Wave 6: compressed BC1_RGBA (4x4 blocks, bhp=4 > 1) B2T -> BL -> T2B block-height roundtrip
+  (let ((bc-tex (+ +t-obj-base+ #x980))
+        (bc-reg (+ +t-obj-base+ #xA00))
+        (bc-src (+ +t-pool-mem+ #x34000))
+        (bc-dst (+ +t-pool-mem+ #x36000)))
+    (nvn-texture-builder-set-defaults texb)
+    (nvn-texture-builder-set-device texb dev)
+    (nvn-texture-builder-set-target texb +nvn-tex-target-2d+)
+    (nvn-texture-builder-set-size-2d texb 8 8)
+    (nvn-texture-builder-set-format texb #x42) ; BC1_RGBA
+    (nvn-texture-builder-set-storage texb mp #x35000)
+    (nvn-texture-initialize bc-tex texb)
+    (nw32 bc-reg 0) (nw32 (+ bc-reg 4) 0) (nw32 (+ bc-reg 8) 0)
+    (nw32 (+ bc-reg 12) 8) (nw32 (+ bc-reg 16) 8) (nw32 (+ bc-reg 20) 1)
+    (dotimes (i 8) (nw32 (+ bc-src (* 4 i)) (+ #xB0000001 i)))
+    (nvn-cmd-begin-recording cb)
+    (nvn-cmd-copy-buffer-to-texture cb (+ gva #x34000) bc-tex 0 bc-reg 0)
+    (nvn-cmd-copy-texture-to-buffer cb bc-tex 0 bc-reg (+ gva #x36000) 0)
+    (nw64 handles (nvn-cmd-end-recording cb))
+    (nvn-queue-submit-commands q 1 handles)
+    (nvn-queue-finish q)
+    (t-check "BC1 8x8 B2T -> BL -> T2B roundtrip words"
+             (list (nr32 bc-dst) (nr32 (+ bc-dst 12)) (nr32 (+ bc-dst 16)) (nr32 (+ bc-dst 28)))
+             '(#xB0000001 #xB0000004 #xB0000005 #xB0000008)))
+
   (nvn-cmd-finalize cb)
   (nvn-queue-finalize q)
   (nvn-device-finalize dev))

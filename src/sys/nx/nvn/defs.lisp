@@ -285,6 +285,7 @@
 ;; NVNprogram (fits 0x78 for Switch)
 ;; 6 stages x 8 bytes (code GPU address) at +16..+63, plus off_a (VertexA) at +64, block/shared at +72
 (defconstant +prg-magic+ 0)
+(defconstant +prg-comp-cb-size+ 4)  ; u32: compute bank 1 size in bytes (256B-aligned, 0 = none)
 (defconstant +prg-device+ 8)
 (defconstant +prg-stage-base+ 16) ; +16 + 8*stage -> u64 GPU address (0 = disabled)
 (defconstant +prg-vertex-a+ 64)   ; u64 VertexA GPU address (0 = none)
@@ -292,9 +293,13 @@
 (defconstant +prg-block-z+ 76)    ; u16 bz, u16 shared
 (defconstant +prg-sample-shading+ 80) ; u16: SetSampleShading's mode (progqueue.lisp)
 (defconstant +prg-sub-mask+ 82)       ; u8: bitmask of stages whose shader control section declared subroutines
+(defconstant +prg-cb-on+ 83)          ; u8: bitmask of stages 0..5 with valid constant bank 1
+(defconstant +prg-comp-cb-off+ 84)    ; s32: signed delta (cb - code-off) for compute stage
 (defconstant +prg-task+ 88)           ; u64 Ounce task stage code address (0 = none)
 (defconstant +prg-mesh+ 96)           ; u64 Ounce mesh stage code address (0 = none)
-(defconstant +prg-bytes+ 104)
+(defconstant +prg-vs-cb-off+ 104)     ; s32: signed delta (cb - code-off) for vertex stage 0
+(defconstant +prg-gfx-cb-off+ 108)    ; 4x3B u24: (cb - code-off) for stages 1..4 at +108 + 3*(stage - 1)
+(defconstant +prg-bytes+ 120)
 
 ;; NVNsync (fits 0x20, fenced from +8 as ScarletNX documents)
 (defconstant +snc-magic+ 0)
@@ -360,10 +365,12 @@
                                       ; for one give (sampler.lisp)
 (defconstant +nvn-comp-ubo-slots+ 5)
 (defconstant +nvn-comp-ubo-cbs+ 128)
-(declaim (type (simple-array (unsigned-byte 64) (128)) *nvn-comp-ubo-cbs*)
+(declaim (type (simple-array (unsigned-byte 64) (128)) *nvn-comp-ubo-cbs* *nvn-comp-cb-addr* *nvn-comp-cb-size*)
          (type (simple-array (unsigned-byte 64) (640)) *nvn-comp-ubo-addr* *nvn-comp-ubo-size*)
          (type (unsigned-byte 32) *nvn-comp-ubo-next* *nvn-win-hdr-used*))
 (defparameter *nvn-comp-ubo-cbs* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nvn-comp-cb-addr* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nvn-comp-cb-size* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *nvn-comp-ubo-addr* (make-array 640 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *nvn-comp-ubo-size* (make-array 640 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *nvn-comp-ubo-next* 0)
@@ -386,7 +393,9 @@
     (when (= slot +nvn-comp-ubo-cbs+)
       (setq slot *nvn-comp-ubo-next*
             *nvn-comp-ubo-next* (mod (+ *nvn-comp-ubo-next* 1) +nvn-comp-ubo-cbs+)))
-    (setf (aref *nvn-comp-ubo-cbs* slot) cb)
+    (setf (aref *nvn-comp-ubo-cbs* slot) cb
+          (aref *nvn-comp-cb-addr* slot) 0
+          (aref *nvn-comp-cb-size* slot) 0)
     (let ((base (* slot +nvn-comp-ubo-slots+)))
       (declare (type (unsigned-byte 32) base))
       (dotimes (k +nvn-comp-ubo-slots+)
@@ -395,12 +404,14 @@
     slot))
 
 (defun nvn-comp-ubo-clear (cb)
-  "release any compute UBO tracking slot for command buffer CB"
+  "release any compute UBO and program constant bank 1 tracking slot for command buffer CB"
   (declare (type (unsigned-byte 64) cb))
   (let ((slot (nvn-comp-ubo-find cb 0)))
     (declare (type (unsigned-byte 32) slot))
     (when (< slot +nvn-comp-ubo-cbs+)
-      (setf (aref *nvn-comp-ubo-cbs* slot) 0)
+      (setf (aref *nvn-comp-ubo-cbs* slot) 0
+            (aref *nvn-comp-cb-addr* slot) 0
+            (aref *nvn-comp-cb-size* slot) 0)
       (let ((base (* slot +nvn-comp-ubo-slots+)))
         (declare (type (unsigned-byte 32) base))
         (dotimes (k +nvn-comp-ubo-slots+)
@@ -436,6 +447,29 @@
     (if (and (< slot +nvn-comp-ubo-cbs+) (< index +nvn-comp-ubo-slots+))
         (aref *nvn-comp-ubo-size* (+ (* slot +nvn-comp-ubo-slots+) index))
         0)))
+
+(defun nvn-comp-cb-set (cb addr size)
+  "record compute program constant bank 1 (QMD slot 1) for CB"
+  (declare (type (unsigned-byte 64) cb addr size))
+  (when (/= cb 0)
+    (let ((slot (nvn-comp-ubo-find cb 1)))
+      (declare (type (unsigned-byte 32) slot))
+      (when (< slot +nvn-comp-ubo-cbs+)
+        (setf (aref *nvn-comp-cb-addr* slot) addr
+              (aref *nvn-comp-cb-size* slot) size))))
+  nil)
+
+(defun nvn-comp-cb-addr (cb)
+  (declare (type (unsigned-byte 64) cb))
+  (let ((slot (nvn-comp-ubo-find cb 0)))
+    (declare (type (unsigned-byte 32) slot))
+    (if (< slot +nvn-comp-ubo-cbs+) (aref *nvn-comp-cb-addr* slot) 0)))
+
+(defun nvn-comp-cb-size (cb)
+  (declare (type (unsigned-byte 64) cb))
+  (let ((slot (nvn-comp-ubo-find cb 0)))
+    (declare (type (unsigned-byte 32) slot))
+    (if (< slot +nvn-comp-ubo-cbs+) (aref *nvn-comp-cb-size* slot) 0)))
 
 (defun nvn-say-once (bit)
   "t the first time for BIT (0 to 127), nil after it"
@@ -476,7 +510,10 @@
         *nvn-refused* 0 *nvn-words-written* 0 *nvn-submits* 0 *nvn-said* 0 *nvn-said-hi* 0 *nvn-now* 0
         *nvn-device* 0 *nvn-debug-domain* 0 *nvn-cb-active* 0 *nvn-banks-started* 0
         *nvn-comp-ubo-next* 0 *nvn-win-hdr-used* 0)
-  (dotimes (i +nvn-comp-ubo-cbs+) (setf (aref *nvn-comp-ubo-cbs* i) 0))
+  (dotimes (i +nvn-comp-ubo-cbs+)
+    (setf (aref *nvn-comp-ubo-cbs* i) 0
+          (aref *nvn-comp-cb-addr* i) 0
+          (aref *nvn-comp-cb-size* i) 0))
   (dotimes (i (* +nvn-comp-ubo-cbs+ +nvn-comp-ubo-slots+))
     (setf (aref *nvn-comp-ubo-addr* i) 0
           (aref *nvn-comp-ubo-size* i) 0))

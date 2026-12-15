@@ -11,4 +11,5 @@ ok negative stride texel write ignored: 2684354560
 ok 64-bit span overflow texel write ignored: 2684354560
 ok negative copy strides ignored: 0
 ok src-tex unchanged after rejected copies: 2684354560
+ok BC1 8x8 B2T -> BL -> T2B roundtrip words: (2952790017 2952790020 2952790021 2952790024)
 [exit 0]
