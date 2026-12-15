@@ -590,19 +590,20 @@
         (let ((tile (port-imm-tile name)))
           (when tile
             (dolist (sub (port-bitwise-subterms orig-expr width))
-              (multiple-value-bind (nc node) (port-imm-node tile sub width leaves memo)
-                (when nc
-                  (multiple-value-bind (c plan)
-                      (if (equal sub orig-expr)
-                          (values nc node)
-                          (port-imm-cover-around orig-expr sub kind nc node leaves memo))
-                    (cond ((null c))
-                          ((and cur-c (>= c cur-c)) (port-bump-stat :cost-rejected))
-                          ((port-prove-plan orig-expr kind width plan :fields fields :reg-width width
-                                            :slots slots :isa isa :guards-fn guards-fn)
-                           (setq cur-c c cur-p plan)
-                           (port-bump-stat :holes-wins))
-                          (t (port-bump-stat :proof-rejected))))))))))))
+              (unless (static-p sub)
+                (multiple-value-bind (nc node) (port-imm-node tile sub width leaves memo)
+                  (when nc
+                    (multiple-value-bind (c plan)
+                        (if (equal sub orig-expr)
+                            (values nc node)
+                            (port-imm-cover-around orig-expr sub kind nc node leaves memo))
+                      (cond ((null c))
+                            ((and cur-c (>= c cur-c)) (port-bump-stat :cost-rejected))
+                            ((port-prove-plan orig-expr kind width plan :fields fields :reg-width width
+                                              :slots slots :isa isa :guards-fn guards-fn)
+                             (setq cur-c c cur-p plan)
+                             (port-bump-stat :holes-wins))
+                            (t (port-bump-stat :proof-rejected)))))))))))))
 
   (defun port-imm-cover-around (expr sub kind cost node leaves memo)
     "-> cost and plan of EXPR with SUB computed by NODE (of COST): SUB a leaf of the cover, (:imm-plan 0),

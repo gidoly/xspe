@@ -252,11 +252,9 @@ Not in this list: the fold, the call decision, dethunking and hooks (sce-hooks);
 - [#527](https://github.com/scarletnx/xspe/issues/527) — rec, isel: guest CPU lowering and browser binary WebAssembly recompiler (RVSDG to .wasm) (`src/isel/`, `src/rec/`, `src/core/vec.lisp`)
 - [#657](https://github.com/scarletnx/xspe/issues/657) — a32x86: on a bus build, LDM, STM, PUSH and POP variants whose guards never hold (`src/isel/symexec.lisp`)
 - [#672](https://github.com/scarletnx/xspe/issues/672) — rec: the PS1's R3000A, what still leaves its blocks for the interpreter (`docs/rec.md`)
-- [#690](https://github.com/scarletnx/xspe/issues/690) — isel: SRAV and RORV not covered on x86-64; the 32-bit BMI2 shifts unmatched (the count's normal form)
 - [#699](https://github.com/scarletnx/xspe/issues/699) — isel: the gekko's ppcx86 search finds no plan for rlwinm, srawi, cntlzw, mulhwu, divwu
 - [#757](https://github.com/scarletnx/xspe/issues/757) — isel/rdna: why our RDNA code runs at 0.4-0.55x the driver's in #707's bench (read from the code) (`src/isel/rdnaxl.lisp`)
 - [#797](https://github.com/scarletnx/xspe/issues/797) — isel: the sampled verifier passes utof32 onto VCVTUSI2SS's 32-bit form (`tools/sdmgen`)
-- [#833](https://github.com/scarletnx/xspe/issues/833) — isel: (:imm-plan N) folded as a call ends the search of some A64 scalar shifts (`src/isel/port.lisp:609`)
 - [#844](https://github.com/scarletnx/xspe/issues/844) — rec: the SPU's blocks on IA-32 do not link (`src/rec/spui386.lisp`, `tools/ctil/resolute/dos/dos.c`, `tests/dos`)
 - [#869](https://github.com/scarletnx/xspe/issues/869) — isel: SM53's reason-9 refusals left after #762 (F2F, F2I, FSETP, FMUL; FADD neg-b+ftz under flush)
 - [#870](https://github.com/scarletnx/xspe/issues/870) — tests: isel_sm53rdna's single-process search sits at ctil's cons bound (`src/isel/tile.lisp`)
@@ -265,7 +263,6 @@ Not in this list: the fold, the call decision, dethunking and hooks (sce-hooks);
 - [#905](https://github.com/scarletnx/xspe/issues/905) — isel/a64: the Advanced SIMD group's arrangements that still run in the interpreter (`src/isel/a64x86.lisp`)
 - [#910](https://github.com/scarletnx/xspe/issues/910) — tests: isel_spux86l and isel_spux86f goldens wait for #883's copy cost
 - [#919](https://github.com/scarletnx/xspe/issues/919) — isel/x86: x86-64 takes operands fixed to a register (CL), as IA-32 does (`src/isel/x86.lisp:43`, `src/rec/emit.lisp`)
-- [#934](https://github.com/scarletnx/xspe/issues/934) — isel: A64's RORV on x86-64, a count (mod rm w) with no width (`src/isa/a64/int.lisp`, `src/isel/match.lisp`, `src/isel/tile.lisp`)
 - [#935](https://github.com/scarletnx/xspe/issues/935) — tests: five isel goldens red on main for other causes (egraph, spui386, coverord, sm89cuda, spuchan)
 - [#938](https://github.com/scarletnx/xspe/issues/938) — rec/rsp: the RSP's block links cost more instructions than they save in an N64 game
 - [#956](https://github.com/scarletnx/xspe/issues/956) — tests: isel_spux86l's mutant checks mutate tiles no plan uses since e1f1edfd2

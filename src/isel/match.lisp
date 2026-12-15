@@ -554,6 +554,9 @@
           ((and (eq (car x) 'fsat) (= (length x) 2)) 32)
           ((and (member (car x) *sized-forms*) (integerp (second x))) (second x))
           ((and (member (car x) '(rotl rotr)) (integerp (second x))) (second x))
+          ;; (mod x m) for a positive integer m lies in [0, m - 1]
+          ((and (eq (car x) 'mod) (= (length x) 3) (integerp (third x)) (> (third x) 0))
+           (integer-length (1- (third x))))
           ((and (eq (car x) 'clz) (integerp (second x))) (integer-length (second x)))
           ((and (eq (car x) 'popcnt) (integerp (second x))) (integer-length (second x)))
           ((member (car x) '(vmap vsplat)) 128)
@@ -944,6 +947,18 @@
                            (cdr x) (every #'integerp (cdr x))
                            (or (not (eq (car x) 'ash)) (<= (third x) 4096)))
                       (apply (car x) (cdr x)))
+                     ;; shifts and rotates by 0, or of 0
+                     ((and (eq (car x) 'ash) (= (length x) 3) (or (eql (second x) 0) (eql (third x) 0)))
+                      (if (eql (second x) 0) 0 (second x)))
+                     ((and (member (car x) '(rotl rotr)) (= (length x) 4) (integerp (second x)) (> (second x) 0)
+                           (or (eql (third x) 0) (eql (fourth x) 0)))
+                      (if (eql (third x) 0) 0 (simp (list 'wrap (second x) (third x)))))
+                     ;; x mod 2^k = (wrap k x) (0 for mod 1)
+                     ((and (eq (car x) 'mod) (= (length x) 3) (integerp (third x)) (> (third x) 0)
+                           (= (logcount (third x)) 1))
+                      (if (= (third x) 1)
+                          0
+                          (simp (list 'wrap (1- (integer-length (third x))) (second x)))))
                      ;; a mask that keeps every bit a value can have
                      ((and (eq (car x) 'logand) (= (length x) 3) (integerp (third x)) (> (third x) 0)
                            (= (logand (third x) (1+ (third x))) 0)

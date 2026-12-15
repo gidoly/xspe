@@ -145,7 +145,10 @@
                                  `(le-store ,width addr ,(simp `(wrap ,width ,e)))))
                               ((eq dkind :v128) (simp `(wrap 128 ,e)))
                               (t (simp `(wrap 64 ,e)))))
-                (setq e (simp (strip-operand-wraps e (mapcar #'first ops))))))
+                (setq e (simp (strip-operand-wraps
+                               e (loop for o in ops
+                                       unless (eq (third o) 'isa.x86::vec)
+                                       collect (first o)))))))
             (when (and e (not (eq e :unknown)) (not (mentions-p e '(:unknown)))
                        (not (free-flags-p e))
                        ;; a store's old memory value must not matter

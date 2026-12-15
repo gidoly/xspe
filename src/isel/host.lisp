@@ -244,7 +244,8 @@
 
   (defun strip-operand-wraps (e ops)
     "drop (wrap w o) of an operand O where only its low w bits are used
-     anyway (under a (wrap v ...), v <= w, through modular operations)"
+     anyway (under a (wrap v ...), v <= w, through modular operations, or
+     masked by a non-negative integer constant)"
     (labels ((walk (x m)
                (cond ((atom x) x)
                      ((and (eq (car x) 'wrap) (integerp (second x)) (symbolp (third x))
@@ -252,10 +253,22 @@
                       (third x))
                      ((and (eq (car x) 'wrap) (integerp (second x)))
                       (list 'wrap (second x) (walk (third x) (if m (min m (second x)) (second x)))))
-                     ((member (car x) '(+ - * logand logior logxor lognot))
+                     ((eq (car x) 'logand)
+                      (let ((mw m))
+                        (dolist (y (cdr x))
+                          (when (and (integerp y) (>= y 0))
+                            (let ((uw (integer-length y)))
+                              (setq mw (if mw (min mw uw) uw)))))
+                        (cons 'logand (mapcar (lambda (y) (walk y mw)) (cdr x)))))
+                     ((member (car x) '(+ - * logior logxor lognot))
                       (cons (car x) (mapcar (lambda (y) (walk y m)) (cdr x))))
-                     ((and (eq (car x) 'ash) (integerp (third x)) (>= (third x) 0))
-                      (list 'ash (walk (second x) m) (third x)))
+                     ((and (eq (car x) 'ash) (= (length x) 3)
+                           (let ((lo (const-range (third x)))) (and lo (>= lo 0))))
+                      (list 'ash (walk (second x) m) (walk (third x) nil)))
+                     ((and (eq (car x) 'mod) (= (length x) 3) (integerp (third x)) (> (third x) 1)
+                           (= (logcount (third x)) 1))
+                      (let ((k (1- (integer-length (third x)))))
+                        (list 'mod (walk (second x) (if m (min m k) k)) (third x))))
                      (t (cons (car x) (mapcar (lambda (y) (walk y nil)) (cdr x)))))))
       (walk e nil)))
 

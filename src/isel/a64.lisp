@@ -234,12 +234,16 @@
       (a64-sign-fill y)))
 
   (defun a64-amount-shape (x params)
-    "X with a register shift amount in the guests' shape: (mod p 2^k) of a param is (bit-field p 0 k), as the fronts
-     spell a shift by a register's low bits; and a param shifted right, already within 64 bits, loses LSRV's wrap"
+    "X with a register shift amount in the guests' shape: (mod p 2^k) or (wrap 5/6 p) of a param is
+     (bit-field p 0 k), as the fronts spell a shift by a register's low bits; and a param shifted right,
+     already within 64 bits, loses LSRV's wrap"
     (cond ((atom x) x)
-          ((and (eq (car x) 'mod) (member (second x) params) (integerp (third x)) (> (third x) 1)
-                (= (logcount (third x)) 1))
-           `(bit-field ,(second x) 0 ,(1- (integer-length (third x)))))
+          ((or (and (eq (car x) 'mod) (member (second x) params) (integerp (third x)) (> (third x) 1)
+                    (= (logcount (third x)) 1))
+               (and (eq (car x) 'wrap) (= (length x) 3) (member (third x) params) (member (second x) '(5 6))))
+           (let ((k (if (eq (car x) 'mod) (1- (integer-length (third x))) (second x)))
+                 (p (if (eq (car x) 'mod) (second x) (third x))))
+             `(bit-field ,p 0 ,k)))
           ((and (eq (car x) 'wrap) (eql (second x) 64) (consp (third x)) (eq (car (third x)) 'ash)
                 (member (second (third x)) params) (consp (third (third x))) (eq (car (third (third x))) '-))
            (a64-amount-shape (third x) params))
@@ -993,7 +997,7 @@
                  (push `(logand ,a (wrap 64 ,b)) out)))))
           (rotl
            (when (and (eq kind :i64) (eql (second expr) 32) (= (length expr) 4) (not (integerp (fourth expr))))
-             (push `(rotr 32 ,(third expr) (mod (wrap 32 (wrap 32 (- ,(fourth expr)))) 32)) out)))
+             (push `(rotr 32 ,(third expr) (bit-field (wrap 32 (- ,(fourth expr))) 0 5)) out)))
           (carry-out
            (when (and (eq kind :i64) (eql (second expr) 64))
              (case (length expr)

@@ -1304,6 +1304,11 @@
              (if (and lo (>= lo 0) (< hi (ash 1 (second x))))
                  (values lo hi)
                  (values 0 (1- (ash 1 (second x)))))))
+          ((and (eq (car x) 'mod) (= (length x) 3) (integerp (third x)) (> (third x) 0))
+           (multiple-value-bind (lo hi) (const-range (second x))
+             (if (and lo (>= lo 0) (< hi (third x)))
+                 (values lo hi)
+                 (values 0 (1- (third x))))))
           ;; a bit, a test as an integer, and a float sign or comparison (0 or 1)
           ((or (member (car x) '(bit-at b2i))
                (and (member (car x) '(fsign flt fle feq funord)) (keywordp (second x))))
@@ -1751,13 +1756,23 @@
     (and *constant-lanes* (mentions-p expr (mapcar #'car *constant-lanes*))
          (static-p (sublis (mapcar (lambda (c) (cons (car c) 0)) *constant-lanes*) expr))))
 
+  (defun eval-safe-p (x)
+    "is X safe to pass to EVAL: PLAIN-CALLS-P plus IF/AND/OR conditionals?"
+    (cond ((atom x) t)
+          ((eq (car x) 'quote) t)
+          ((member (car x) '(if and or)) (every #'eval-safe-p (cdr x)))
+          (t (and (symbolp (car x)) (not (keywordp (car x))) (fboundp (car x))
+                  (or (not (macro-function (car x))) (core-macro-p (car x)))
+                  (not (special-operator-p (car x)))
+                  (every #'eval-safe-p (cdr x))))))
+
   (defun lane-constant (expr w)
     "the 128-bit vector whose every w-bit lane is EXPR of the constant lanes' lanes (a value known at
      translation as an expression of the fields)"
     (let* ((cs *constant-lanes*)
            (lanes (loop for k below (floor 128 w)
                         collect (sublis (mapcar (lambda (c) (cons (car c) (ldb (byte w (* w k)) (cdr c)))) cs) expr))))
-      (if (every (lambda (l) (not (free-symbols-p l))) lanes)
+      (if (every (lambda (l) (and (not (free-symbols-p l)) (eval-safe-p l))) lanes)
           (let ((v 0))
             (loop for l in lanes for k from 0 do (setq v (logior v (ash (ldb (byte w 0) (eval l)) (* w k)))))
             v)
@@ -2396,37 +2411,45 @@
          ;; a rotate by a count known when the code runs: the value shifted up by the count and down by
          ;; the rest, n - count (n for a count of 0, where a shift of the n-bit value in a wider register
          ;; gives 0), cut to n bits. The count is at most n - 1 (its width says so): ROTL takes it modulo n
-         (when (and (eq (car expr) 'rotl) (= (length expr) 4) (integerp (second expr)) (<= (second expr) 64)
-                    (not (static-p (fourth expr))))
-           (let* ((n (second expr)) (x (third expr)) (c (fourth expr)) (cw (uwidth c))
-                  (v (if (let ((u (uwidth x))) (and u (<= u n))) x `(wrap ,n ,x)))
-                  ;; the register the count is the low bits of, when it is written so
-                  (r (if (and (consp c) (eq (car c) 'bit-field) (eql (third c) 0) (eql (fourth c) 6)
-                              (let ((u (uwidth (second c)))) (and u (<= u 64))))
-                         (second c)
-                         c)))
-             (when (and cw (<= (ash 1 cw) n))
-               (push (if (= n 64)
-                         ;; in a 64-bit register the shifts take their counts modulo 64: down by -count
-                         `(logior (wrap 64 (ash ,v ,c)) (ash ,v (- (bit-field (wrap 64 (- ,r)) 0 6))))
-                         `(wrap ,n (logior (wrap 64 (ash ,v ,c)) (ash ,v (- (- ,n ,c))))))
-                     out))))
-         ;; and a rotate the other way: the value shifted down by the count, or'ed with its low n bits
-         ;; shifted up by n - count (none for a count of 0, where the shift up by n leaves no bit of the
-         ;; n): no wrap of the whole, which a cover would make a move of its own; the count at most n - 1
-         (when (and (eq (car expr) 'rotr) (= (length expr) 4) (integerp (second expr)) (<= (second expr) 64)
-                    (not (static-p (fourth expr))))
-           (let* ((n (second expr)) (x (third expr)) (c (fourth expr)) (cw (uwidth c))
-                  (v (if (let ((u (uwidth x))) (and u (<= u n))) x `(wrap ,n ,x)))
-                  (r (if (and (consp c) (eq (car c) 'bit-field) (eql (third c) 0) (eql (fourth c) 6)
-                              (let ((u (uwidth (second c)))) (and u (<= u 64))))
-                         (second c)
-                         c)))
-             (when (and cw (<= (ash 1 cw) n))
-               (push (if (= n 64)
-                         `(logior (ash ,v (- ,c)) (wrap 64 (ash ,v (bit-field (wrap 64 (- ,r)) 0 6))))
-                         `(logior (ash ,v (- ,c)) (wrap ,n (ash ,v (- ,n ,c)))))
-                     out))))
+         (flet ((rot-count-reg (c n)
+                  (let ((k (1- (integer-length n))))
+                    (if (and (consp c)
+                             (or (and (eq (car c) 'bit-field) (= (length c) 4)
+                                      (eql (third c) 0) (eql (fourth c) k))
+                                 (and (eq (car c) 'wrap) (= (length c) 3) (eql (second c) k))
+                                 (and (eq (car c) 'logand) (= (length c) 3)
+                                      (eql (third c) (1- (ash 1 k))))))
+                        (let ((base (if (eq (car c) 'wrap) (third c) (second c))))
+                          (if (let ((u (uwidth base))) (and u (<= u 64))) base c))
+                        c))))
+           (when (and (eq (car expr) 'rotl) (= (length expr) 4) (integerp (second expr)) (<= (second expr) 64)
+                      (not (static-p (fourth expr))))
+             (let* ((n (second expr)) (x (third expr)) (c (fourth expr)) (cw (uwidth c))
+                    (v (if (let ((u (uwidth x))) (and u (<= u n))) x `(wrap ,n ,x)))
+                    (r (rot-count-reg c n)))
+               (when (and cw (<= (ash 1 cw) n))
+                 (if (= n 64)
+                     ;; in a 64-bit register the shifts take their counts modulo 64: down by -count
+                     (push `(logior (wrap 64 (ash ,v ,c)) (ash ,v (- (bit-field (wrap 64 (- ,r)) 0 6)))) out)
+                     (progn
+                       (push `(wrap ,n (logior (wrap 64 (ash ,v ,c)) (ash ,v (- (- ,n ,c))))) out)
+                       (when (= n 32)
+                         (push `(logior (wrap 32 (ash ,v ,c)) (ash ,v (- (bit-field (wrap 32 (- ,r)) 0 5)))) out)))))))
+           ;; and a rotate the other way: the value shifted down by the count, or'ed with its low n bits
+           ;; shifted up by n - count (none for a count of 0, where the shift up by n leaves no bit of the
+           ;; n): no wrap of the whole, which a cover would make a move of its own; the count at most n - 1
+           (when (and (eq (car expr) 'rotr) (= (length expr) 4) (integerp (second expr)) (<= (second expr) 64)
+                      (not (static-p (fourth expr))))
+             (let* ((n (second expr)) (x (third expr)) (c (fourth expr)) (cw (uwidth c))
+                    (v (if (let ((u (uwidth x))) (and u (<= u n))) x `(wrap ,n ,x)))
+                    (r (rot-count-reg c n)))
+               (when (and cw (<= (ash 1 cw) n))
+                 (if (= n 64)
+                     (push `(logior (ash ,v (- ,c)) (wrap 64 (ash ,v (bit-field (wrap 64 (- ,r)) 0 6)))) out)
+                     (progn
+                       (push `(logior (ash ,v (- ,c)) (wrap ,n (ash ,v (- ,n ,c)))) out)
+                       (when (= n 32)
+                         (push `(logior (ash ,v (- ,c)) (wrap 32 (ash ,v (bit-field (wrap 32 (- ,r)) 0 5)))) out))))))))
          ;; a bit reversal of a whole number of bytes (under a wrap that keeps its n bits, as a guest's
          ;; result writes it): the bits of each byte reversed by three swaps (neighbouring bits, then pairs,
          ;; then nibbles: each half of a group under its alternating mask moved to the other half), then the
