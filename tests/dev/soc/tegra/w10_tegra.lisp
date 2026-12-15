@@ -217,7 +217,7 @@
              (list (tse-read se #x214) (tse-read se #x218) (tse-read se #x30))
              '(0 0 #xE3B0C442)))
 
-;;; ---- 10. Wave 14: GPIO MSK_INT_LVL / MSK_INT_STA W1C, APBDMA CSR.HOLD, DFLL bounds ----
+;;; ---- 10. Wave 14: GPIO MSK_INT_*, APBDMA CSR.HOLD, DFLL bounds ----
 (let ((g (make-tegra-gpio))
       (a (make-tegra-apbdma))
       (d (make-tegra-dfll)))
@@ -257,6 +257,22 @@
   (tdfll-write d #x400 #xDEAD +all+ 0)
   (w10-check "dfll >=0x400 bounds guard reads 0"
              (tdfll-read d #x400 0) 0))
+
+;;; ---- 11. Wave 15: BM92T36 power-on ALERT_STATUS, read-clear, SYS_RESET ----
+(let ((b (make-i2c-bus)))
+  (i2c-attach b #x18 +bm92t36+)
+  (let* ((idx (i2c-find b #x18))
+         (at-reset (i2c-reg16 b idx #x02)))
+    (i2c-start b #x18 0) (i2c-put b #x02)
+    (i2c-start b #x18 1)
+    (let* ((lo (i2c-get b)) (hi (i2c-get b))
+           (val (logior lo (ash hi 8))))
+      (i2c-stop b)
+      (let ((after-read (i2c-reg16 b idx #x02)))
+        (i2c-start b #x18 0) (i2c-put b #x05) (i2c-put b #x0D) (i2c-put b #x0D) (i2c-stop b)
+        (w10-check "bm92t36 power-on alert 0008h clears on read and SYS_RESET sets 000Ch"
+                   (list at-reset val after-read (i2c-reg16 b idx #x02))
+                   '(#x0008 #x0008 0 #x000C))))))
 
 (when (/= *w10-tegra-fails* 0)
   (error "w10_tegra failed: ~D checks failed" *w10-tegra-fails*))

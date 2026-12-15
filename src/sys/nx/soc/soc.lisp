@@ -257,10 +257,9 @@
   ;; level interrupt (its INT_LVL 0): idle *(the pad's use on the Switch unverified)*
   (tgpio-drive *gpio* +port-x+ #xE0 1)
   (tgpio-drive *gpio* +port-y+ 1 1)
-  ;; the BM92T36's alert, PK4 ([L4TDTS] tegra210-odin-pmic.dtsi, the bm92t node's interrupt): high while no
-  ;; alert is pending (SOC-PD-ALERT)
-  (tgpio-drive *gpio* +port-k+ #x10 1)
-  (setq *soc-pd-alert* 1)
+  ;; the BM92T36's alert, PK4 ([L4TDTS] tegra210-odin-pmic.dtsi): driven from ALERT_STATUS (active low, UNVERIFIED)
+  (setq *soc-pd-alert* 2)
+  (soc-pd-alert)
   (soc-bt-reset-line)
   ;; PMC GPU_RG_CNTRL (2D4h): RAIL_CLAMP set at reset, the GPU rail clamped until pcv removes it ([T210TRM]
   ;; 12.6.178, 12.4.8)

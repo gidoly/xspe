@@ -37,4 +37,5 @@ ok gpio MSK_INT_LVL updates masked lvl bits and preserves EDGE/DELTA without ref
 ok gpio MSK_INT_STA W1C clears selected latched bit and never sets bits
 ok apbdma CSR.HOLD holds AHB_PTR without refuse while non-HOLD advances
 ok dfll >=0x400 bounds guard reads 0
+ok bm92t36 power-on alert 0008h clears on read and SYS_RESET sets 000Ch
 [exit 0]
