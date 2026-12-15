@@ -112,7 +112,7 @@
 
 (declaim (type (simple-array (unsigned-byte 64) (8)) *vi-layer-id*)
          (type (simple-array (unsigned-byte 32) (8)) *vi-lwidth* *vi-lheight* *vi-lformat* *vi-maxbuf*
-               *vi-interval* *vi-gen*)
+               *vi-interval* *vi-gen* *vi-weak-ref* *vi-strong-ref*)
          (type (simple-array (unsigned-byte 8) (8)) *vi-connected* *vi-ev-made*)
          (type (simple-array (unsigned-byte 8) (512)) *vi-state* *vi-has-buf* *vi-nfences*)
          (type (simple-array (unsigned-byte 64) (512)) *vi-freed*)
@@ -134,6 +134,8 @@
 (defparameter *vi-gen* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *vi-connected* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *vi-ev-made* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *vi-weak-ref* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *vi-strong-ref* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 ;; the slots: layer L's slot S is (+ (* L 64) S)
 (defparameter *vi-state* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *vi-has-buf* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -189,7 +191,8 @@
              (setf (aref *vi-interval* free) 1 (aref *vi-layer-id* free) layer-id
                    (aref *vi-lwidth* free) vi-width (aref *vi-lheight* free) vi-height
                    (aref *vi-lformat* free) 1                 ; RGBA8888
-                   (aref *vi-maxbuf* free) 2)                 ; SetBufferCount's answer for a window that never asks
+                   (aref *vi-maxbuf* free) 2                  ; SetBufferCount's answer for a window that never asks
+                   (aref *vi-weak-ref* free) 0 (aref *vi-strong-ref* free) 1)
              (+ free 1)))))
 
 (defun vi-wake ()
@@ -210,7 +213,8 @@
           (setf (aref *vi-state* (vi-slot l s)) slot-free (aref *vi-has-buf* (vi-slot l s)) 0
                 (aref *vi-nfences* (vi-slot l s)) 0 (aref *vi-freed* (vi-slot l s)) 0))
         (setf (aref *vi-layer-id* l) 0 (aref *vi-connected* l) 0 (aref *vi-interval* l) 1
-              (aref *vi-maxbuf* l) 2 (aref *vi-gen* l) (wrap 32 (+ (aref *vi-gen* l) 1)))
+              (aref *vi-maxbuf* l) 2 (aref *vi-gen* l) (wrap 32 (+ (aref *vi-gen* l) 1))
+              (aref *vi-weak-ref* l) 0 (aref *vi-strong-ref* l) 0)
         (event-signal (+ vi-ev-layer l))       ; as when a buffer comes free: a waiter finds the queue gone
         (vi-wake)))
     (when (and (= done 0) (ipc-say-once #x56490001))
@@ -735,18 +739,45 @@
       rc-vi-operation-failed
       (progn (setq converted (case mode (0 3) (1 0) (2 1) (3 2) (t 4))) rc-ok)))
 
+;;; UNVERIFIED
+(defun vi-indirect-image-map (width height image image-size)
+  "validate indirect layer RGBA8888 dimensions, zero-fill IMAGE, and return (values size stride rc)"
+  (declare (type (signed-byte 64) width height)
+           (type (unsigned-byte 64) image image-size))
+  (if (or (<= width 0) (<= height 0) (> width 4096) (> height 4096))
+      (values 0 0 rc-vi-operation-failed)
+      (let* ((row-stride (* width 4))
+             (total-bytes (* row-stride height)))
+        (declare (type (unsigned-byte 64) row-stride total-bytes))
+        (if (or (= image 0) (< image-size total-bytes))
+            (values 0 0 rc-vi-operation-failed)
+            (progn
+              (let ((i 0))
+                (declare (type (unsigned-byte 64) i))
+                (loop while (<= (+ i 8) total-bytes)
+                      do (ww64 (+ image i) 0)
+                         (setq i (+ i 8)))
+                (loop while (< i total-bytes)
+                      do (ww8 (+ image i) 0)
+                         (setq i (+ i 1))))
+              (values total-bytes row-stride rc-ok))))))
+
 (defipc-command "nn::visrv::sf::IApplicationDisplayService" 2450 "GetIndirectLayerImageMap"
   :args ((width i64) (height i64) (consumer-handle u64) (aruid aruid))
   :buffers ((image #x46))
   :outs ((size i64) (stride i64))
-  :stub t)
+  (multiple-value-bind (sz st rc) (vi-indirect-image-map width height image image-size)
+    (setq size sz stride st)
+    rc))
 
 (defipc-command "nn::visrv::sf::IApplicationDisplayService" 2451 "GetIndirectLayerImageCropMap"
   :args ((x f32) (y f32) (width f32) (height f32) (image-width i64) (image-height i64) (consumer-handle u64)
          (aruid aruid))
   :buffers ((image #x46))
   :outs ((size i64) (stride i64))
-  :stub t)
+  (multiple-value-bind (sz st rc) (vi-indirect-image-map image-width image-height image image-size)
+    (setq size sz stride st)
+    rc))
 
 ;; the sizes are any 64 bits of the program's: the product keeps its low 64, as the console's unchecked one
 (defipc-command "nn::visrv::sf::IApplicationDisplayService" 2460 "GetIndirectLayerImageRequiredMemoryInfo"
@@ -1087,9 +1118,20 @@
   :buffers ((parcel #x5) (reply #x6))
   (vi-binder-call binder-id code parcel parcel-size reply reply-size))
 
+;;; UNVERIFIED
 (defipc-command "nns::hosbinder::IHOSBinderDriver" 1 "AdjustRefcount"
   :args ((binder-id i32) (add-value i32) (type i32))
-  :stub t)
+  (let ((l (vi-binder binder-id)))
+    (declare (type (unsigned-byte 32) l))
+    (cond ((= l vi-layers) rc-vi-not-found)
+          ((or (= type 0) (= type 1))
+           (let* ((arr (if (= type 0) *vi-weak-ref* *vi-strong-ref*))
+                  (cur (aref arr l))
+                  (next (+ cur add-value)))
+             (declare (type (signed-byte 64) next))
+             (setf (aref arr l) (if (< next 0) 0 (wrap 32 next))))
+           rc-ok)
+          (t rc-vi-operation-failed))))
 
 ;; the buffer queue's event, signaled when a buffer comes free
 (defipc-command "nns::hosbinder::IHOSBinderDriver" 2 "GetNativeHandle"
@@ -1149,7 +1191,7 @@
   (dotimes (l vi-layers)
     (setf (aref *vi-layer-id* l) 0 (aref *vi-connected* l) 0 (aref *vi-interval* l) 1 (aref *vi-maxbuf* l) 2
           (aref *vi-gen* l) 0 (aref *vi-ev-made* l) 0 (aref *vi-lwidth* l) vi-width (aref *vi-lheight* l) vi-height
-          (aref *vi-lformat* l) 1))
+          (aref *vi-lformat* l) 1 (aref *vi-weak-ref* l) 0 (aref *vi-strong-ref* l) 0))
   (dotimes (k (* vi-layers vi-slots))
     (setf (aref *vi-state* k) slot-free (aref *vi-has-buf* k) 0 (aref *vi-nfences* k) 0 (aref *vi-freed* k) 0))
   (dotimes (i +vi-events+) (event-clear (+ +ev-vi+ i)))

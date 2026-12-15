@@ -131,6 +131,30 @@ vi: closing layer 00010002, which is not open
 DestroyManagedLayer: 0
 ok: DestroyManagedLayer
 
+---- binder refcounts & indirect image map
+AdjustRefcount +1s: 0
+ok: AdjustRefcount strong +1
+AdjustRefcount -1s: 0
+ok: AdjustRefcount strong -1
+AdjustRefcount +2w: 0
+ok: AdjustRefcount weak +2
+AdjustRefcount -5w: 0
+ok: AdjustRefcount weak clamp 0
+AdjustRefcount bad type: 272
+ok: AdjustRefcount bad type: OperationFailed
+AdjustRefcount bad binder: E72
+ok: AdjustRefcount missing binder: NotFound
+GetIndirectLayerImageMap: 0 00000080 00000000 00000020 00000000
+ok: GetIndirectLayerImageMap 8x4
+GetIndirectLayerImageMap bad dims: 272
+ok: GetIndirectLayerImageMap 0x4 rejected
+GetIndirectLayerImageMap short buf: 272
+ok: GetIndirectLayerImageMap short buf rejected
+GetIndirectLayerImageCropMap: 0 00000080 00000000 00000020 00000000
+ok: GetIndirectLayerImageCropMap 8x4
+GetIndirectLayerImageCropMap bad dims: 272
+ok: GetIndirectLayerImageCropMap 0x4 rejected
+
 ---- deterministic vsync wait
 ok: a wait on GetDisplayVsyncEvent with no deadline jumps to vsync, signals and wakes thread 0
 [exit 0]

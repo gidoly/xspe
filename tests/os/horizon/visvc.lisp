@@ -228,6 +228,42 @@
   (request 4 2011 (list (lo ml) (hi ml)))
   (check "DestroyManagedLayer" (ask *mgr* "DestroyManagedLayer" 0) 0))
 
+(format t "~%---- binder refcounts & indirect image map~%")
+(request 4 1 (list *binder* 1 1))
+(check "AdjustRefcount strong +1"
+       (list (ask *relay* "AdjustRefcount +1s" 0) (aref os.horizon.service::*vi-strong-ref* 0)) '(0 2))
+(request 4 1 (list *binder* #xFFFFFFFF 1))
+(check "AdjustRefcount strong -1"
+       (list (ask *relay* "AdjustRefcount -1s" 0) (aref os.horizon.service::*vi-strong-ref* 0)) '(0 1))
+(request 4 1 (list *binder* 2 0))
+(check "AdjustRefcount weak +2"
+       (list (ask *relay* "AdjustRefcount +2w" 0) (aref os.horizon.service::*vi-weak-ref* 0)) '(0 2))
+(request 4 1 (list *binder* #xFFFFFFFB 0))
+(check "AdjustRefcount weak clamp 0"
+       (list (ask *relay* "AdjustRefcount -5w" 0) (aref os.horizon.service::*vi-weak-ref* 0)) '(0 0))
+(request 4 1 (list *binder* 1 2))
+(check "AdjustRefcount bad type: OperationFailed" (ask *relay* "AdjustRefcount bad type" 0) #x272)
+(request 4 1 '(99 1 1))
+(check "AdjustRefcount missing binder: NotFound" (ask *relay* "AdjustRefcount bad binder" 0) #xE72)
+
+(bfill +win+ 128 #xAA)
+(request 4 2450 '(8 0 4 0 0 0 0 0) :pid t :b (list (list +win+ 128)))
+(check "GetIndirectLayerImageMap 8x4"
+       (list (ask *disp* "GetIndirectLayerImageMap" 4) (reply64 0) (reply64 2) (wr32 +win+) (wr32 (+ +win+ 124)))
+       '(0 128 32 0 0))
+(request 4 2450 '(0 0 4 0 0 0 0 0) :pid t :b (list (list +win+ 128)))
+(check "GetIndirectLayerImageMap 0x4 rejected" (ask *disp* "GetIndirectLayerImageMap bad dims" 0) #x272)
+(request 4 2450 '(8 0 4 0 0 0 0 0) :pid t :b (list (list +win+ 64)))
+(check "GetIndirectLayerImageMap short buf rejected" (ask *disp* "GetIndirectLayerImageMap short buf" 0) #x272)
+
+(bfill +win+ 128 #xBB)
+(request 4 2451 '(0 0 #x3F800000 #x3F800000 8 0 4 0 0 0 0 0) :pid t :b (list (list +win+ 128)))
+(check "GetIndirectLayerImageCropMap 8x4"
+       (list (ask *disp* "GetIndirectLayerImageCropMap" 4) (reply64 0) (reply64 2) (wr32 +win+) (wr32 (+ +win+ 124)))
+       '(0 128 32 0 0))
+(request 4 2451 '(0 0 #x3F800000 #x3F800000 0 0 4 0 0 0 0 0) :pid t :b (list (list +win+ 128)))
+(check "GetIndirectLayerImageCropMap 0x4 rejected" (ask *disp* "GetIndirectLayerImageCropMap bad dims" 0) #x272)
+
 (format t "~%---- deterministic vsync wait~%")
 (ww32 #x10004 #xD503201F)                               ; NOP
 (setf (isa.a64:a64-pc (cpu0)) #x10004
