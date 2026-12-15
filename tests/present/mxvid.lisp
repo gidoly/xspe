@@ -6,7 +6,12 @@
 ;;;;   2. Pair ALD.64 (size 1) at a[0x2f8] reads instance-id (R0) and vertex-id (R1) together on a non-zero
 ;;;;      first vertex (first = 4, vertices 4..6) into a distinct colour block.
 
-(in-package :isa.sm53)
+(defpackage :present-mxvid-test
+  (:use :cl :core :lib :isa.sm53)
+  (:import-from :isa.sm53 #:mx-method-index #:mx-sph-lo #:mx-color-texfmt #:*mx-vk-unshaded*)
+  (:export #:main))
+
+(in-package :present-mxvid-test)
 
 (defmacro mxi (name &rest idx) (apply #'mx-method-index :3d name idx))
 (defun mxm (m v) (mx-3d-method 0 m v 1))

@@ -1,7 +1,12 @@
 ;;;; mxtopo.lisp - quad-list, quad-strip, polygon, line-loop, and UINT8 index widening on Maxwell and Vulkan.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.sm53)
+(defpackage :present-mxtopo-test
+  (:use :cl :core :lib :isa.sm53)
+  (:import-from :isa.sm53 #:mx-method-index #:mx-sph-lo #:mx-color-texfmt #:*mx-gfx* #:mx-vk-program)
+  (:export #:main))
+
+(in-package :present-mxtopo-test)
 
 (defmacro mxi (name &rest idx) (apply #'mx-method-index :3d name idx))
 (defun mxm (m v) (mx-3d-method 0 m v 1))

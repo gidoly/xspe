@@ -12,7 +12,14 @@
 ;;     record the refusal reason in *mx-vk-corner-why*.
 ;;   - A TLD4S gather shader reports tex-corner-mask 0 and refuses a corner-slots=1 translation key.
 
-(in-package :isa.sm53)
+(defpackage :present-mxcorner-test
+  (:use :cl :core :lib :isa.sm53)
+  (:import-from :isa.sm53 #:mx-method-index #:mx-sph-lo #:mx-color-texfmt #:mx-vk-translate
+                #:*mx-vk-corner-in-place* #:*mx-vk-corner-copy* #:*mx-vk-corner-why*
+                #:+mx-corner-wrap+ #:+mx-corner-filter+)
+  (:export #:main))
+
+(in-package :present-mxcorner-test)
 
 (defmacro mxi (name &rest idx) (apply #'mx-method-index :3d name idx))
 (defun mxm (m v) (mx-3d-method 0 m v 1))

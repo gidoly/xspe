@@ -1,7 +1,12 @@
 ;;;; mxops.lisp - Maxwell SM53 -> SPIR-V -> Vulkan draw covering TXQ, TXQ.B, ISBERD, PRET/RET, SHL.C, IMUL32I, FLO.I, IMNMX.C, IADD3.C, POPC.I, AL2P, CS2R, BAR, MEMBAR, CCTL, CCTLL, IDE.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.sm53)
+(defpackage :present-mxops-test
+  (:use :cl :core :lib :isa.sm53)
+  (:import-from :isa.sm53 #:mx-method-index #:mx-sph-lo #:mx-color-texfmt #:*mx-vk-drawn* #:*mx-vk-unshaded*)
+  (:export #:main))
+
+(in-package :present-mxops-test)
 
 (defmacro mxi (name &rest idx) (apply #'mx-method-index :3d name idx))
 (defun mxm (m v) (mx-3d-method 0 m v 1))

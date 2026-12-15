@@ -8,7 +8,14 @@
 ;;;;      unchanged draws (*mx-vk-tex-part-hits*) and fragment texture handle changes (*mx-vk-tex-part-why*[4]),
 ;;;;      and invalidate cleanly when mx-wrote marks guest texels dirty (*mx-vk-tex-part-why*[3]).
 
-(in-package :isa.sm53)
+(defpackage :present-mxcont-test
+  (:use :cl :core :lib :isa.sm53)
+  (:import-from :isa.sm53 #:mx-method-index #:mx-sph-lo #:mx-color-texfmt
+                #:*mx-vk-tex-part-hits* #:*mx-vk-tex-part-misses* #:*mx-vk-tex-part-why*
+                #:*mx-vk-cont-vtex-kept* #:*mx-vk-cont-vtex-miss*)
+  (:export #:main))
+
+(in-package :present-mxcont-test)
 
 (defmacro mxi (name &rest idx) (apply #'mx-method-index :3d name idx))
 (defun mxm (m v) (mx-3d-method 0 m v 1))

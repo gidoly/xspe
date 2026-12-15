@@ -9,7 +9,12 @@
 ;;      mx-flush-targets, verifying guest byte order matches A8R8G8B8 (FFFF0000).
 ;;   4. Guest write invalidation via mx-wrote clears dirty state and drops the cached target.
 
-(in-package :isa.sm53)
+(defpackage :present-mxwriteback-test
+  (:use :cl :core :lib :isa.sm53)
+  (:import-from :isa.sm53 #:mx-method-index #:mvu-rt-dirty #:*mx-vk-units* #:mx-vk-target-at)
+  (:export #:main))
+
+(in-package :present-mxwriteback-test)
 
 (defmacro mxi (name &rest idx) (apply #'mx-method-index :3d name idx))
 (defun mxm (m v) (mx-3d-method 0 m v 1))

@@ -8,7 +8,12 @@
 ;;   2. Layer 2: full colour clear to blue, masked colour clear (R+A), partial-stencil clear (#x0F),
 ;;      and an out-of-bounds layer 5 clear (skipped cleanly). Layer 0 pixel stays green (FF00FF00).
 
-(in-package :isa.sm53)
+(defpackage :present-mxclear-test
+  (:use :cl :core :lib :isa.sm53)
+  (:import-from :isa.sm53 #:mx-method-index #:mx-sph-lo #:mx-color-texfmt #:*mx-undrawn*)
+  (:export #:main))
+
+(in-package :present-mxclear-test)
 
 (defmacro mxi (name &rest idx) (apply #'mx-method-index :3d name idx))
 (defun mxm (m v) (mx-3d-method 0 m v 1))

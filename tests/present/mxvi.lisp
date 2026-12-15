@@ -1,7 +1,12 @@
 ;;;; mxvi.lisp - queued frame buffer presentation on Vulkan (src/sys/nx/gpuvk.lisp MX-SHOW-BUFFER).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.sm53)
+(defpackage :present-mxvi-test
+  (:use :cl :core :lib :isa.sm53)
+  (:import-from :isa.sm53 #:mx-color-texfmt)
+  (:export #:main))
+
+(in-package :present-mxvi-test)
 
 (defun mxm (m v) (mx-3d-method 0 m v 1))
 

@@ -6,7 +6,7 @@
 (defvar *model* (isa.vk:make-vk-model))
 (setq present:*present-arena* (isa.vk:vkm-arena *model*)
       isa.vk:*vk-reference-model* *model*)
-(main)
+(present-mxclear-test:main)
 (let ((g (isa.vk:vkm-gfx *model*)))
   (format t "model: clears ~D draws ~D, stencil mask #x~X, layer ~D~%"
           (gfx-clear-serial g) (gfx-draw-serial g)

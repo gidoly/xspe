@@ -7,7 +7,12 @@
 ;; (tests/present/gpu.cmake) it prints pixels of target 0's image; in ctil --eval (mxtrace.lisp) the reference device
 ;; and model.
 
-(in-package :isa.sm53)
+(defpackage :present-mxgpu-test
+  (:use :cl :core :lib :isa.sm53)
+  (:import-from :isa.sm53 #:mx-color-texfmt #:mx-zeta-texfmt #:*mx-vk-unshaded* #:*mx-clears* #:*mx-draws*)
+  (:export #:main))
+
+(in-package :present-mxgpu-test)
 
 (defun mxm (m v) (mx-3d-method 0 m v 1))
 

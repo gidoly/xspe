@@ -6,6 +6,6 @@
 (defvar *model* (isa.vk:make-vk-model))
 (setq present:*present-arena* (isa.vk:vkm-arena *model*)
       isa.vk:*vk-reference-model* *model*
-      *check* nil
+      present-mxready-test:*check* nil
       present:*present-trace* t)
-(main)
+(present-mxready-test:main)

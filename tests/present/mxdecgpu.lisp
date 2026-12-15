@@ -5,7 +5,12 @@
 ;;   unit 1: pitch ASTC 8x8 sRGB (8x8, pitch=32) + _SRGB VkImageView
 ;;   unit 2: pitch BC6H_UF16 (4x4, pitch=32 -> RGBA16F)
 ;;   unit 3: block-linear DXN1 / BC4 UNORM (5x3 -> R32_SFLOAT under pinned spec limits)
-(in-package :isa.sm53)
+(defpackage :present-mxdecgpu-test
+  (:use :cl :core :lib :isa.sm53)
+  (:import-from :isa.sm53 #:mx-vk-texture #:mx-vk-view #:mx-vk-swizzle #:*mx-gfx*)
+  (:export #:main))
+
+(in-package :present-mxdecgpu-test)
 
 (defun mxm (m v) (mx-3d-method 0 m v 1))
 

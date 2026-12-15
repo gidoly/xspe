@@ -11,7 +11,13 @@
 ;; buffers (step 9f: its programs come first, so no input is staged). Lowered with the vulkan resolute (tests/present/gpu.cmake); mxreadytrace.lisp runs it on the
 ;; reference device with no check of bytes.
 
-(in-package :isa.sm53)
+(defpackage :present-mxready-test
+  (:use :cl :core :lib :isa.sm53)
+  (:import-from :isa.sm53 #:mx-vk-texture #:*mx-vk-tex-made* #:*mx-vk-unshaded* #:*mx-vk-tex-refused*
+                #:mx-bl-detile-close)
+  (:export #:main #:*check*))
+
+(in-package :present-mxready-test)
 
 (defvar *check* t)                      ; read the images back and check them (the device only)
 

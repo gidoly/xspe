@@ -591,6 +591,13 @@ function(_present_vk_gpu_test name cc_arg res_dir res_fixture input expected out
         SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE FIXTURES_REQUIRED ${res_fixture})
     set_property(GLOBAL PROPERTY xspe_input_${name} "${input}")
 endfunction()
+function(_present_mx_kit_test name case expected out)
+    add_test(NAME ${name}
+        COMMAND ${CMAKE_COMMAND} -DRUN_ONLY=ON -DBIN=${present_mx_kit_bin} -DARGS=${case}
+            -DEXPECTED=${expected} -DOUT=${out} -DVALIDATE=ON ${ARGN} -P ${present_t}/gpu.cmake)
+    set_tests_properties(${name} PROPERTIES
+        SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE FIXTURES_REQUIRED present_mx_kit)
+endfunction()
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     set(present_vk_res_pinned_dir ${CMAKE_CURRENT_BINARY_DIR}/vk-resolute-pinned)
     add_test(NAME present_vk_resolute_pinned
@@ -604,44 +611,70 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             -DRES_ONLY=ON -DRES_DIR=${present_vk_res_dir} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_vk_resolute PROPERTIES FIXTURES_SETUP present_vk_res)
-    _present_vk_gpu_test(present_mxgpu "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} present_vk_res_pinned
-        "${present_mx_lisp};${present_t}/mxgpu.lisp" ${PROJECT_SOURCE_DIR}/tests/golden/present_mxgpu.out
+    set(present_mx_kit_dir ${CMAKE_CURRENT_BINARY_DIR}/mx-kit)
+    if(WIN32)
+        set(present_mx_kit_bin ${present_mx_kit_dir}/present.exe)
+    else()
+        set(present_mx_kit_bin ${present_mx_kit_dir}/present)
+    endif()
+    set(present_mx_kit_input
+        ${present_mx_lisp}
+        ${present_t}/mxgpu.lisp
+        ${present_t}/mxvi.lisp
+        ${present_t}/mxdraw.lisp
+        ${present_t}/mxbindless.lisp
+        ${present_t}/mxdetile.lisp
+        ${present_t}/mxready.lisp
+        ${present_t}/mxcont.lisp
+        ${present_t}/mxclear.lisp
+        ${present_t}/mxwriteback.lisp
+        ${present_t}/mxdecgpu.lisp
+        ${present_t}/mxcorner.lisp
+        ${present_t}/mxtopo.lisp
+        ${present_t}/mxvid.lisp
+        ${present_t}/mxops.lisp
+        ${present_t}/mxkit.lisp)
+    add_test(NAME present_mx_kit
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_mx_kit.rsp
+            -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG} ${present_cc_launcher_arg}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${present_mx_kit_input}" -DOUT=${present_mx_kit_dir}
+            -DRES_DIR=${present_vk_res_pinned_dir} ${xspe_lowcmp_cache} -DBUILD_ONLY=ON -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_mx_kit PROPERTIES
+        FIXTURES_SETUP present_mx_kit
+        FIXTURES_REQUIRED present_vk_res_pinned
+        PROCESSORS ${XSPE_CTIL_WORKERS})
+    set_property(GLOBAL PROPERTY xspe_input_present_mx_kit "${present_mx_kit_input}")
+    xspe_ctil_opts(TESTS present_mx_kit OPTS --workers ${XSPE_CTIL_WORKERS})
+    _present_mx_kit_test(present_mxgpu mxgpu ${PROJECT_SOURCE_DIR}/tests/golden/present_mxgpu.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxgpu -DUNORM_TOL=1 "-DUNORM_LINES=^(masked half|other half) ")  # the clears' colours
-    _present_vk_gpu_test(present_mxvi "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} present_vk_res_pinned
-        "${present_mx_lisp};${present_t}/mxvi.lisp" ${PROJECT_SOURCE_DIR}/tests/golden/present_mxvi.out
+    _present_mx_kit_test(present_mxvi mxvi ${PROJECT_SOURCE_DIR}/tests/golden/present_mxvi.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxvi -DUNORM_TOL=1 "-DUNORM_LINES=^gpu target ")
-    _present_vk_gpu_test(present_mxdraw "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} present_vk_res_pinned
-        "${present_mx_lisp};${present_t}/mxdraw.lisp" ${PROJECT_SOURCE_DIR}/tests/golden/present_mxdraw.out
+    _present_mx_kit_test(present_mxdraw mxdraw ${PROJECT_SOURCE_DIR}/tests/golden/present_mxdraw.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxdraw
         # the bank's colour and draw 3's varying converted; draw 5's texel comes through exact
         -DUNORM_TOL=1 "-DUNORM_LINES=^(corner|middle) ")
     # bindless SM53 textures (TEX.B via MOV.C / LOP.C OR pair / updated cbuf, TLD.B via LDC)
-    _present_vk_gpu_test(present_mxbindless "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} present_vk_res_pinned
-        "${present_mx_lisp};${present_t}/mxbindless.lisp" ${PROJECT_SOURCE_DIR}/tests/golden/present_mxbindless.out
+    _present_mx_kit_test(present_mxbindless mxbindless ${PROJECT_SOURCE_DIR}/tests/golden/present_mxbindless.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxbindless)
     # the block linear detile shader, written from mx-bl-offset, against the CPU walk of mx-bl-offset (mxdetile.lisp)
-    _present_vk_gpu_test(present_mxdetile "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} present_vk_res_pinned
-        "${present_mx_lisp};${present_t}/mxdetile.lisp" ${PROJECT_SOURCE_DIR}/tests/golden/present_mxdetile.out
+    _present_mx_kit_test(present_mxdetile mxdetile ${PROJECT_SOURCE_DIR}/tests/golden/present_mxdetile.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxdetile)
     # the T239 (GA10F) block linear detile shader on the device against the CPU walk of mx-bl-offset (mxdetile.lisp)
     _present_vk_gpu_test(present_mxdetile_ga10f "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} present_vk_res_pinned
         "${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/isa/sm53/hlebuild.lisp;${XSPE_LIB};${XSPE_MME2};${XSPE_SM53_GA10F};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT_VK};${present_t}/t239def.lisp;${present_t}/mxdetile.lisp"
         ${PROJECT_SOURCE_DIR}/tests/golden/present_mxdetile_ga10f.out ${CMAKE_CURRENT_BINARY_DIR}/mxdetile-ga10f)
     # a draw's textures and buffers made ready, the draw refused; the images checked against the CPU (mxready.lisp)
-    _present_vk_gpu_test(present_mxready "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} present_vk_res_pinned
-        "${present_mx_lisp};${present_t}/mxready.lisp" ${PROJECT_SOURCE_DIR}/tests/golden/present_mxready.out
+    _present_mx_kit_test(present_mxready mxready ${PROJECT_SOURCE_DIR}/tests/golden/present_mxready.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxready)
     # kept draw resolves, pass/index continuations, and vertex-texture parts (mxcont.lisp)
-    _present_vk_gpu_test(present_mxcont "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} present_vk_res_pinned
-        "${present_mx_lisp};${present_t}/mxcont.lisp" ${PROJECT_SOURCE_DIR}/tests/golden/present_mxcont.out
+    _present_mx_kit_test(present_mxcont mxcont ${PROJECT_SOURCE_DIR}/tests/golden/present_mxcont.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxcont -DUNORM_TOL=1 "-DUNORM_LINES=^p[12] ")
     # layered clears and partial stencil-mask clears (mxclear.lisp)
-    _present_vk_gpu_test(present_mxclear "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} present_vk_res_pinned
-        "${present_mx_lisp};${present_t}/mxclear.lisp" ${PROJECT_SOURCE_DIR}/tests/golden/present_mxclear.out
+    _present_mx_kit_test(present_mxclear mxclear ${PROJECT_SOURCE_DIR}/tests/golden/present_mxclear.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxclear -DUNORM_TOL=1 "-DUNORM_LINES=^layer 0 ")
     # render target writeback to guest RAM (pitch, block-linear, BGRA, and mx-wrote invalidation)
-    _present_vk_gpu_test(present_mxwriteback "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} present_vk_res_pinned
-        "${present_mx_lisp};${present_t}/mxwriteback.lisp" ${PROJECT_SOURCE_DIR}/tests/golden/present_mxwriteback.out
+    _present_mx_kit_test(present_mxwriteback mxwriteback ${PROJECT_SOURCE_DIR}/tests/golden/present_mxwriteback.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxwriteback)
     # masked colour clears on UINT and SINT targets (UINT/SINT shader pair & Flat varyings)
     add_test(NAME present_clearint
@@ -666,30 +699,23 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${XSPE_GOLDEN_DIR}/present_dsaspect.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dsaspect -DVALIDATE=ON -P ${present_t}/gpu.cmake)
     set_tests_properties(present_dsaspect PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
-    # Switch (Maxwell/SM53) compressed texture upload path (mx-vk-texture -> mx-bl-detile -> texdec-dispatch-block)
-    _present_vk_gpu_test(present_mxdec_gpu "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} present_vk_res_pinned
-        "${present_mx_lisp};${present_t}/mxdecgpu.lisp" ${XSPE_GOLDEN_DIR}/present_mxdecgpu.out
-        ${CMAKE_CURRENT_BINARY_DIR}/mxdecgpu)
-    _present_vk_gpu_test(present_mxcorner "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} present_vk_res_pinned
-        "${present_mx_lisp};${present_t}/mxcorner.lisp" ${XSPE_GOLDEN_DIR}/present_mxcorner.out
+    # Switch (Maxwell/SM53) compressed texture upload path (mx-vk-texture -> mx-bl-detile -> texdec-dispatch-block);
+    # disable native optional BC4/BC6H picking so texdec-dispatch-block decodes to R32_SFLOAT / RGBA16F
+    _present_mx_kit_test(present_mxdec_gpu mxdecgpu ${XSPE_GOLDEN_DIR}/present_mxdecgpu.out
+        ${CMAKE_CURRENT_BINARY_DIR}/mxdecgpu
+        "-DKIT_ENV=KIT_VK_OFF=VK_FORMAT_BC6H_UFLOAT_BLOCK,VK_FORMAT_BC4_UNORM_BLOCK")
+    _present_mx_kit_test(present_mxcorner mxcorner ${XSPE_GOLDEN_DIR}/present_mxcorner.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxcorner)
-    _present_vk_gpu_test(present_mxtopo "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} present_vk_res_pinned
-        "${present_mx_lisp};${present_t}/mxtopo.lisp" ${XSPE_GOLDEN_DIR}/present_mxtopo.out
+    _present_mx_kit_test(present_mxtopo mxtopo ${XSPE_GOLDEN_DIR}/present_mxtopo.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxtopo -DUNORM_TOL=1 "-DUNORM_LINES=^p[12] ")
-    _present_vk_gpu_test(present_mxvid "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} present_vk_res_pinned
-        "${present_mx_lisp};${present_t}/mxvid.lisp" ${XSPE_GOLDEN_DIR}/present_mxvid.out
+    _present_mx_kit_test(present_mxvid mxvid ${XSPE_GOLDEN_DIR}/present_mxvid.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxvid -DUNORM_TOL=1 "-DUNORM_LINES=^(inst|pair) ")
-    _present_vk_gpu_test(present_mxops "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} present_vk_res_pinned
-        "${present_mx_lisp};${present_t}/mxops.lisp" ${XSPE_GOLDEN_DIR}/present_mxops.out
+    _present_mx_kit_test(present_mxops mxops ${XSPE_GOLDEN_DIR}/present_mxops.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxops)
     _present_vk_gpu_test(present_mxcubemipint "${XSPE_CC_ARG}" ${present_vk_res_dir} present_vk_res
         "${present_mx_dev_lisp};${present_t}/mxcubemipint.lisp" ${XSPE_GOLDEN_DIR}/present_mxcubemipint.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxcubemipint)
-    set(present_mx_gpu_tests
-        present_mxgpu present_mxvi present_mxdraw present_mxbindless present_mxdetile
-        present_mxdetile_ga10f present_mxready present_mxcont present_mxclear present_mxwriteback
-        present_mxdec_gpu present_mxcorner present_mxtopo present_mxvid present_mxops
-        present_mxcubemipint)
+    set(present_mx_gpu_tests present_mxdetile_ga10f present_mxcubemipint)
     set_property(TEST ${present_mx_gpu_tests} PROPERTY PROCESSORS ${XSPE_CTIL_WORKERS})
     xspe_ctil_opts(TESTS ${present_mx_gpu_tests} OPTS --workers ${XSPE_CTIL_WORKERS})
 endif()

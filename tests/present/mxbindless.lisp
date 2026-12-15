@@ -7,7 +7,13 @@
 ;;   3. LDC R4, c[2][RZ + 56] (#x00100001: TIC 1 | TSC 1) + MOV.I R5, 0 + TLD.B (lod 1) at (0, 0) -> 332211FF at (40, 16)
 ;;   4. Guest memory update c[2][10] <- #x00100001, re-run draw 1's program (tex-part key invalidation) -> 665544FF at (56, 16)
 
-(in-package :isa.sm53)
+(defpackage :present-mxbindless-test
+  (:use :cl :core :lib :isa.sm53)
+  (:import-from :isa.sm53 #:mx-method-index #:mx-sph-lo #:mx-color-texfmt
+                #:*mx-draws* #:*mx-vk-drawn* #:*mx-vk-unshaded*)
+  (:export #:main))
+
+(in-package :present-mxbindless-test)
 
 (defmacro mxi (name &rest idx) (apply #'mx-method-index :3d name idx))
 (defun mxm (m v) (mx-3d-method 0 m v 1))

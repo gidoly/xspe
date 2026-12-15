@@ -7,7 +7,12 @@
 ;; 50 bytes). The digest is FNV-1a of the bytes read back. Lowered with the vulkan resolute (tests/present/gpu.cmake).
 ;; tests/isa/sm53/dtref.cmake gives ScarletNX's blocklinear.glsl the same surfaces (maxwell_detile_scarletnx).
 
-(in-package :isa.sm53)
+(defpackage :present-mxdetile-test
+  (:use :cl :core :lib :isa.sm53)
+  (:import-from :isa.sm53 #:mx-texture-texfmt #:mx-bl-detile #:mx-bl-detile-close)
+  (:export #:main))
+
+(in-package :present-mxdetile-test)
 
 (defun src-byte (o)
   "byte O of a case's block linear surface"
