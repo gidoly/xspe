@@ -33,18 +33,7 @@
                    (funcall fields-fn))
          h))))
 
-(defmacro define-present-copy-gfx ()
-  `(defun present-copy-gfx (to from)
-     "every field of FROM into TO"
-     (declare (type gfx to from))
-     ,@(mapcar (lambda (f)
-                 (let ((acc (gfx-sym 'gfx (gff-slot f))))
-                   (if (and (gff-index f) (not (gff-count f)))
-                       `(dotimes (i ,(gff-index f)) (setf (aref (,acc to) i) (aref (,acc from) i)))
-                       `(setf (,acc to) (,acc from)))))
-               *gfx-fields*)
-     nil))
-(define-present-copy-gfx)
+(define-gfx-copy-fn present-copy-gfx :doc "every field of FROM into TO")
 
 (defmacro define-present-surface-names ()
   "PRESENT-SURFACE-NAME and PRESENT-SURFACE-DEPTH-P of the guests' surface formats, as case tables"

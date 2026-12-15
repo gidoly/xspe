@@ -6,8 +6,8 @@
 (defun grtr-say (label ok)
   (format t "~A: ~D~%" label ok))
 
-;; 1. Verify all 56 rules in grv.lisp prove cleanly
-(grtr-say "grv-prove-rules count 56" (if (= (grv-prove-rules) 56) 1 0))
+;; 1. Verify all 89 rules in grv.lisp prove cleanly
+(grtr-say "grv-prove-rules count 89" (if (= (grv-prove-rules) 89) 1 0))
 
 ;; 2. Verify grv-strip-all-undef strips nested undefined-behavior guards and preserves order of assumptions
 (multiple-value-bind (def assume)

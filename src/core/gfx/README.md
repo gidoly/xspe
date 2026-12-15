@@ -22,6 +22,7 @@ Loaded in exact order by [src/present/files.cmake](../../present/files.cmake) af
 | [state.lisp](state.lisp) | `:present` | Shared presenter state struct definition across GPU hosts (Vulkan, Metal) |
 | [common.lisp](common.lisp) | `:present` | Backend-neutral presenter logic shared by Vulkan, Metal, and future backends |
 | [texcache.lisp](texcache.lisp) | `:present` | Generic guest texture cache keyed by address/format/extent with write invalidation |
+| [rtcache.lisp](rtcache.lisp) | `:present` | Generic guest render-target cache with dirty writeback, overlap checks, and attachment tracking |
 | [progs.lisp](progs.lisp) | `:present` | Generic translated shader-program cache with write invalidation |
 | [input.lisp](input.lisp) | `:present` | Generic vertex-input and constant-buffer staging from guest memory |
 | [detilebody.lisp](detilebody.lisp) | `:present` | Sink-agnostic SX detile shader body shared by SPIR-V (`detile.lisp`) and `grv` (`detilegrv.lisp`) |

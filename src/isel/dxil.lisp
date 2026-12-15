@@ -37,46 +37,12 @@
 
   (defparameter *dxil-float-rules*
     `((dxil-precision (w n x) (isa.dxil::dxil-ulp w n x) x)
-      (dxil-inherited (w x) (isa.dxil::dxil-inexact w x) x)
-      (dxil-same-result (c x) (if c x x) x)
-      (dxil-square-root (x) (if (and (= (fsign :f32 x) 1) (not (fzero-p :f32 x))) (fdefault-nan :f32) (fsqrt :f32 :rne x))
-       (fsqrt :f32 :rne x))
-      (dxil-nan-flushed (f x) (fnan-p f (fdaz f x)) (fnan-p f x))
-      (dxil-inf-flushed (f x) (finf-p f (fdaz f x)) (finf-p f x))
-      (dxil-log2-one (x) (if (= (feq :f32 x (fconst :f32 1.0)) 1) 0 (flog2 :f32 x)) (flog2 :f32 x))
-      (dxil-fcvt-u32-guard (v x)
-       (if (or (finf-p :f32 v) (fnan-p :f32 v))
-           (undefined-behavior)
-           (if (<= 0 (fcvt-to-int :f32 :rtz x -1 4294967296) (ones 32))
-               (fcvt-to-int :f32 :rtz x -1 4294967296)
-               (undefined-behavior)))
-       (if (not (and (= (flt :f32 #xBF800000 x) 1) (= (flt :f32 x #x4F800000) 1)))
-           (undefined-behavior)
-           (fcvt-to-int :f32 :rtz x 0 4294967295)))
-      (dxil-fcvt-s32-guard (v x)
-       (if (or (finf-p :f32 v) (fnan-p :f32 v))
-           (undefined-behavior)
-           (if (<= -2147483648 (fcvt-to-int :f32 :rtz x -2147483649 2147483648) 2147483647)
-               (wrap 32 (fcvt-to-int :f32 :rtz x -2147483649 2147483648))
-               (undefined-behavior)))
-       ;; UNVERIFIED on RTX 4090: exact [2^31 - 128, 2^31) saturation boundary not tested live on hardware.
-       (if (not (and (= (fle :f32 #xCF000000 x) 1) (= (flt :f32 x #x4F000000) 1)))
-           (undefined-behavior)
-           (wrap 32 (fcvt-to-int :f32 :rtz x -2147483648 2147483647)))))
-    "Normalization rules for DXIL float semantics, matching *SPV-FLOAT-RULES*.")
-
-  (defun apply-dxil-float-rules (x)
-    (let ((x (if (and (consp x) (not (eq (car x) 'quote))) (mapcar #'apply-dxil-float-rules x) x)))
-      (dolist (r *dxil-float-rules* x)
-        (destructuring-bind (name vars pattern replacement) r
-          (declare (ignore name))
-          (let ((b (unify pattern x vars nil)))
-            (unless (eq b :fail)
-              (return (apply-dxil-float-rules (sublis b replacement)))))))))
+      (dxil-inherited (w x) (isa.dxil::dxil-inexact w x) x))
+    "DXIL-specific float normalization rules applied alongside *GPU-FLOAT-RULES*.")
 
   (defun dxil-float-body (op rtype ops fenv &optional (lanes 1))
     (let* ((l (isa.dxil:dxil-sem-lambda op rtype :ops ops :fenv fenv))
-           (l (canon (apply-dxil-float-rules (if (= lanes 1) (let-inline l) l)))))
+           (l (canon (apply-gpu-float-rules (if (= lanes 1) (let-inline l) l) *dxil-float-rules*))))
       (multiple-value-bind (params body) (dxil-lambda-body l lanes)
         (and params (values params (float-literals body))))))
 
@@ -213,13 +179,8 @@
     (gpu-dxil-bit-alternatives expr kind))
 
   (defun dxil-gpu-any-nan-alternatives (expr kind)
-    "DXIL-GPU-ALTERNATIVES plus the :any-nan policy's FLOAT-RELAXATIONS and
-     fsub(-0.0, a) for bitwise float negate."
-    (let ((out (append (float-relaxations expr) (dxil-gpu-alternatives expr kind))))
-      (when (and (eq kind :f32) (consp expr) (eq (car expr) 'logxor)
-                 (= (length expr) 3) (eql (third expr) #x80000000))
-        (push `(fsub :f32 :rne #x80000000 ,(second expr)) out))
-      out))
+    "DXIL-GPU-ALTERNATIVES plus the :any-nan policy's FLOAT-RELAXATIONS and fsub(-0.0, a)."
+    (gpu-dxil-any-nan-alternatives expr kind))
 
   (defvar *dxil-gpu-int-tiles* nil)
 
@@ -295,35 +256,7 @@
 
   (defun dxil-gpu-tex-tiles ()
     "DXIL texture sample/fetch/gather/query tiles over core's SHADE-TEX-* forms."
-    (or *dxil-gpu-tex-tiles*
-        (setq *dxil-gpu-tex-tiles*
-              (flet ((tex-tile (op params okinds body)
-                       (list :op op :rkind :u32 :lanes 1 :params params :okinds okinds :body body)))
-                (let ((out nil))
-                  (dotimes (dim 4)
-                    (dolist (flags '(0 2 4 6))
-                      (dotimes (k 4)
-                        (dolist (lod-kind '(0 1 2))
-                          (push (tex-tile `(:tex :sample ,dim ,lod-kind ,flags ,k) '(h x y z ref lod)
-                                          '(:handle :f32 :f32 :f32 :f32 :f32)
-                                          `(shade-tex-sample ,k h ,dim ,lod-kind ,flags x y z ref lod))
-                                out))
-                        (when (member flags '(0 4))
-                          (push (tex-tile `(:tex :fetch ,dim 0 ,flags ,k) '(h x y z lod)
-                                          '(:handle :u32 :u32 :u32 :u32)
-                                          `(shade-tex-fetch ,k h ,dim ,flags x y z lod))
-                                out))
-                        (when (member flags '(0 2))
-                          (dotimes (comp 4)
-                            (push (tex-tile `(:tex :gather ,dim ,comp ,flags ,k) '(h x y z ref)
-                                            '(:handle :f32 :f32 :f32 :f32)
-                                            `(shade-tex-gather ,k h ,dim ,flags ,comp x y z ref))
-                                  out))))))
-                  (dotimes (k 4)
-                    (push (tex-tile `(:tex :query 0 0 0 ,k) '(h lod) '(:handle :u32)
-                                    `(shade-tex-query ,k h lod))
-                          out))
-                  (nreverse out))))))
+    (gpu-tex-tiles))
 
   (defun dxil-gpu-float-tiles (fenv)
     "Scalar DXIL float tiles plus FMA, guarded fptoui/fptosi, uitofp/sitofp, bitcast, and textures."

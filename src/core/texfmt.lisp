@@ -792,6 +792,39 @@
              (setq k (+ k 1)))
     r))
 
+(defun texfmt-prefix-p (prefix s)
+  "Non-nil when string S starts with PREFIX."
+  (let ((n (length prefix)))
+    (and (>= (length s) n) (string= s prefix :end1 n))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun texfmt-bridge-pairs (src-prefix dst-prefix)
+    "Derive all (src-code . dst-code) pairs between host formats matching SRC-PREFIX and DST-PREFIX."
+    (let ((srcs nil) (dsts nil) (seen-src nil) (out nil))
+      (dolist (f *texfmts*)
+        (when (tf-host f)
+          (let ((nm (string (tf-name f))))
+            (cond ((and (texfmt-prefix-p src-prefix nm)
+                        (not (member (tf-code f) seen-src :test #'eql)))
+                   (push (tf-code f) seen-src)
+                   (push f srcs))
+                  ((texfmt-prefix-p dst-prefix nm)
+                   (push f dsts))))))
+      (dolist (sf (nreverse srcs))
+        (let ((plan (texfmt-select sf (reverse dsts) :swizzle nil)))
+          (when plan
+            (push (cons (tf-code sf) (tf-code (getf plan :host))) out))))
+      (nreverse out))))
+
+(defmacro define-texfmt-bridge (fn-name src-prefix dst-prefix &optional doc)
+  "Define (FN-NAME code) translating canonical core:texfmt codes from SRC-PREFIX to DST-PREFIX."
+  `(defun ,fn-name (code)
+     ,@(when doc (list doc))
+     (declare (type u32 code))
+     (case code
+       ,@(mapcar (lambda (p) `(,(car p) ,(cdr p))) (texfmt-bridge-pairs src-prefix dst-prefix))
+       (otherwise 0))))
+
 ;;; ---- single-description codec capture (read by present/texdec.lisp through sx.lisp) ------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

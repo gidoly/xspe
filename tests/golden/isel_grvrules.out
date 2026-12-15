@@ -1,4 +1,4 @@
-grv-prove-rules count 56: 1
+grv-prove-rules count 89: 1
 grv-strip-all-undef nested: 1
 valid algebraic & nested rules proved: 1
 unsound identities refuted: 1

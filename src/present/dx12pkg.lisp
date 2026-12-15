@@ -32,11 +32,18 @@
     ;; built-in DXIL shaders (dx12shader.lisp)
     #:present-dx12-ensure-shaders #:present-dx12-build-vs #:present-dx12-build-ps
     #:present-dx12-ensure-clear-shaders #:present-dx12-ensure-tex-vs #:present-dx12-texture-ps
-    ;; generic texture cache (texcache.lisp) and program cache (progs.lisp)
+    ;; generic texture cache (texcache.lisp), render-target cache (rtcache.lisp), and program cache (progs.lisp)
     #:+texcache-entries+ #:*texcache* #:*texcache-fresh* #:*texcache-evicted*
     #:texcache-reset #:texcache-wrote #:texcache-range-valid #:texcache-now #:texcache-range-now #:texcache-valid
     #:texcache-find #:texcache-uploaded #:texcache-image #:texcache-set-image #:texcache-say
+    #:texcache-hash #:texcache-set-hash #:texcache-check-serial #:texcache-set-check-serial #:texcache-invalidate
     #:tcx-count #:tcx-uploads #:tcx-hits #:tcx-written #:tcx-evicted #:tcx-bumped #:tcx-skipped
+    #:+rtcache-entries+ #:*rtcache* #:rtcache #:rtc-address #:rtc-width #:rtc-height #:rtc-host-fmt
+    #:rtc-guest-fmt #:rtc-image #:rtc-layout #:rtc-pitch #:rtc-tile-mode #:rtc-span-bytes
+    #:rtc-depth-p #:rtc-dirty #:rtc-write-gen #:rtc-next
+    #:rtcache-clear-slot #:rtcache-reset #:rtcache-slot-of #:rtcache-at #:rtcache-dims
+    #:rtcache-host-fmt #:rtcache-mark-dirty #:rtcache-finish-writeback #:rtcache-overlaps-p
+    #:rtcache-find-match #:rtcache-pick-slot #:rtcache-record #:rtcache-attached-p
     #:+progs-entries+ #:*progs* #:*progs-evicted*
     #:progs-reset #:progs-find #:progs-check #:progs-store #:progs-gen #:progs-handle #:progs-mask
     #:progs-extra #:progs-corner #:progs-set-corner #:progs-start #:progs-bytes #:progs-unit #:progs-set-unit #:progs-say

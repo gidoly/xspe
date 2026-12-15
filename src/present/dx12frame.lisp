@@ -89,18 +89,7 @@
   (declare (type (unsigned-byte 64) h v))
   (wrap 64 (* (logxor h v) #x100000001B3)))
 
-(defmacro define-present-copy-gfx ()
-  `(defun present-copy-gfx (to from)
-     "Copy every field of FROM into TO."
-     (declare (type core:gfx to from))
-     ,@(mapcar (lambda (f)
-                 (let ((acc (core::gfx-sym 'gfx (core::gff-slot f))))
-                   (if (and (core::gff-index f) (not (core::gff-count f)))
-                       `(dotimes (i ,(core::gff-index f)) (setf (aref (,acc to) i) (aref (,acc from) i)))
-                       `(setf (,acc to) (,acc from)))))
-               core::*gfx-fields*)
-     nil))
-(define-present-copy-gfx)
+(define-gfx-copy-fn present-copy-gfx :doc "Copy every field of FROM into TO.")
 
 (defun present-align (p)
   (declare (type present p))

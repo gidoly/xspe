@@ -35,7 +35,14 @@
       #:mxgfx-stage-cbuf-group #:mxgfx-cbuf-word #:mxgfx-eval-bindless
       ;; block-linear mip geometry and program hashing
       #:mxgfx-mip-bh #:mxgfx-mip-bd #:mxgfx-target-span
-      #:mxgfx-code-hash #:mxgfx-program-hash)
+      #:mxgfx-code-hash #:mxgfx-program-hash
+      ;; guest GMMU memory access, hashing, texture geometry, stencil classification, and max vertex
+      #:mxgfx-read8 #:mxgfx-read16 #:mxgfx-read32 #:mxgfx-read64
+      #:mxgfx-write8 #:mxgfx-write16 #:mxgfx-write32 #:mxgfx-bytes-hash
+      #:mxgfx-tex-shape #:mxgfx-tex-comps #:mxgfx-stencil-offset
+      #:mxgfx-stencil-component #:mxgfx-reads-stencil-p
+      #:mxgfx-tex-level-bytes #:mxgfx-tex-layer-bytes
+      #:mxgfx-surface-va #:mxgfx-tex-src-va #:mxgfx-max-vertex)
     :isel))
 
 ;;; ---- compile-time format classification tables -----------------------------------------------------
@@ -75,58 +82,18 @@
 
 (define-mxgfx-format-tables)
 
-(defmacro define-mxgfx-copy ()
-  "Generate a typed, allocation-free full copy between two core:gfx states."
-  `(defun mxgfx-copy (dst src)
-     "Copy every field of core:gfx state SRC into DST."
-     (declare (type gfx dst src))
-     ,@(mapcar (lambda (f)
-                 (let ((acc (core::gfx-sym 'gfx (core::gff-slot f))))
-                   (if (and (core::gff-index f) (not (core::gff-count f)))
-                       `(dotimes (i ,(core::gff-index f))
-                          (setf (aref (,acc dst) i) (aref (,acc src) i)))
-                       `(setf (,acc dst) (,acc src)))))
-               core::*gfx-fields*)
-     nil))
-
-(define-mxgfx-copy)
+(define-gfx-copy-fn mxgfx-copy :doc "Copy every field of core:gfx state SRC into DST.")
 
 (defun mxgfx-clamp-rect (gx gy gw gh pw ph)
   "Clamp signed rectangle (GX, GY, GW, GH) against pass bounds PW x PH -> (values x0 y0 cw ch)."
   (declare (type (signed-byte 32) gx gy) (type (unsigned-byte 32) gw gh pw ph))
-  (let* ((x0 (min (the (signed-byte 32) pw) (max 0 gx)))
-         (y0 (min (the (signed-byte 32) ph) (max 0 gy)))
-         (x1 (the (signed-byte 32) (min (the (signed-byte 64) pw) (+ (the (signed-byte 64) gx) gw))))
-         (y1 (the (signed-byte 32) (min (the (signed-byte 64) ph) (+ (the (signed-byte 64) gy) gh)))))
-    (declare (type (signed-byte 32) x0 y0 x1 y1))
-    (values x0 y0 (if (> x1 x0) (- x1 x0) 0) (if (> y1 y0) (- y1 y0) 0))))
+  (gfx-clamp-rect gx gy gw gh pw ph))
 
 (defun mxgfx-init-overlay-gfx (dst src width height color-fmt color-view vs ps)
   "Configure DST from SRC as a single-target fullscreen/quad overlay pass of WIDTH x HEIGHT."
   (declare (type gfx dst src) (type (unsigned-byte 32) width height color-fmt)
            (type (unsigned-byte 64) color-view vs ps))
-  (mxgfx-copy dst src)
-  (dotimes (i 8)
-    (setf (gfx-ref dst color-target i format) 0 (gfx-ref dst attachment i view) 0)
-    (when (> i 0)
-      (setf (gfx-ref dst blend i enable) 0 (gfx-ref dst blend i write-enable) 1 (gfx-ref dst blend i write-mask) 0)))
-  (dotimes (i 16) (setf (gfx-ref dst vertex-attribute i enable) 0))
-  (setf (gfx-ref dst color-target count) 1 (gfx-ref dst color-target 0 format) color-fmt
-        (gfx-ref dst attachment 0 view) color-view (gfx-ref dst blend count) 1
-        (gfx-ref dst depth-target format) 0 (gfx-ref dst depth-target stencil-format) 0
-        (gfx-ref dst depth-attachment view) 0 (gfx-ref dst program 0 identity) vs
-        (gfx-ref dst program 1 identity) ps (gfx-ref dst primitive topology) (gfx-code topology triangle-strip)
-        (gfx-ref dst raster polygon-mode-front) (gfx-code polygon-mode fill)
-        (gfx-ref dst raster cull-mode) (gfx-code cull-mode none)
-        (gfx-ref dst raster front-face) (gfx-code front-face counter-clockwise)
-        (gfx-ref dst raster depth-clip) 1 (gfx-ref dst depth-bias enable) 0
-        (gfx-ref dst depth test) 0 (gfx-ref dst depth write) 0 (gfx-ref dst stencil test) 0
-        (gfx-ref dst multisample samples) 1 (gfx-ref dst multisample alpha-to-coverage) 0
-        (gfx-ref dst multisample sample-mask) #xFFFFFFFF (gfx-ref dst vertex-binding count) 0
-        (gfx-ref dst viewport count) 1 (gfx-ref dst viewport 0 x) 0.0 (gfx-ref dst viewport 0 y) 0.0
-        (gfx-ref dst viewport 0 width) (float width 1.0) (gfx-ref dst viewport 0 height) (float height 1.0)
-        (gfx-ref dst viewport 0 min-depth) 0.0 (gfx-ref dst viewport 0 max-depth) 1.0 (gfx-ref dst scissor count) 1)
-  nil)
+  (gfx-init-overlay-gfx dst src width height color-fmt color-view vs ps))
 
 ;;; ---- 40-bit GMMU VA safety bounds, reset defaults, and pushbuffer header decoding ----------------
 
@@ -150,7 +117,7 @@
 (defun mxgfx-finite-f32 (v fallback)
   "Return single-float V when finite, else FALLBACK."
   (declare (type single-float v fallback))
-  (if (/= (logand (f32-bits v) #x7F800000) #x7F800000) v fallback))
+  (gfx-finite-f32 v fallback))
 
 (defun mxgfx-normalize-cmp (ch m val)
   "Write default compare VAL to channel CH register M and its shadow when still 0."
@@ -209,7 +176,7 @@
 (defun mxgfx-clamp01 (v)
   "Clamp single-float V to [0.0, 1.0], mapping NaN to 0.0."
   (declare (type single-float v))
-  (if (>= v 0.0) (if (<= v 1.0) v 1.0) 0.0))
+  (gfx-clamp01 v))
 
 (defun mxgfx-sync-viewports (ch gfx)
   "Sync Maxwell viewports (0..15, including coordinate swizzles), scissors (0..15), and window origin of channel CH into GFX."
@@ -656,23 +623,7 @@
 (defun mxgfx-normalize-viewports (gfx)
   "Flip any negative viewport width/height in GFX into positive extents while adjusting origin x/y and clamping depths."
   (declare (type gfx gfx))
-  (let ((n (max 1 (min (gfx-ref gfx viewport count) 16))))
-    (declare (type (unsigned-byte 32) n))
-    (dotimes (i n)
-      (let ((vw (mxgfx-finite-f32 (gfx-ref gfx viewport i width) 0.0))
-            (vh (mxgfx-finite-f32 (gfx-ref gfx viewport i height) 0.0)))
-        (declare (type single-float vw vh))
-        (setf (gfx-ref gfx viewport i width) vw
-              (gfx-ref gfx viewport i height) vh
-              (gfx-ref gfx viewport i min-depth) (mxgfx-clamp01 (gfx-ref gfx viewport i min-depth))
-              (gfx-ref gfx viewport i max-depth) (mxgfx-clamp01 (gfx-ref gfx viewport i max-depth)))
-        (when (< vw 0.0)
-          (setf (gfx-ref gfx viewport i x) (+ (mxgfx-finite-f32 (gfx-ref gfx viewport i x) 0.0) vw)
-                (gfx-ref gfx viewport i width) (- 0.0 vw)))
-        (when (< vh 0.0)
-          (setf (gfx-ref gfx viewport i y) (+ (mxgfx-finite-f32 (gfx-ref gfx viewport i y) 0.0) vh)
-                (gfx-ref gfx viewport i height) (- 0.0 vh))))))
-  nil)
+  (gfx-normalize-viewports gfx))
 
 ;;; ---- abstract core:gfx operations (draw, draw-indirect, clear, flip) -------------------------------
 
@@ -903,20 +854,12 @@
 (defun mxgfx-index-bytes (itype)
   "Byte width (1, 2, or 4) of canonical core:gfx INDEX-TYPE code."
   (declare (type (unsigned-byte 8) itype))
-  (cond ((= itype (gfx-code index-type uint8)) 1)
-        ((= itype (gfx-code index-type uint16)) 2)
-        (t 4)))
+  (gfx-index-bytes itype))
 
 (defun mxgfx-topology-direct-p (topology)
   "1 when canonical TOPOLOGY can draw without tessellation or geometry stages, 0 for patch/adjacency."
   (declare (type (unsigned-byte 8) topology))
-  (if (or (= topology (gfx-code topology patch-list))
-          (= topology (gfx-code topology line-list-with-adjacency))
-          (= topology (gfx-code topology line-strip-with-adjacency))
-          (= topology (gfx-code topology triangle-list-with-adjacency))
-          (= topology (gfx-code topology triangle-strip-with-adjacency)))
-      0
-      1))
+  (gfx-topology-direct-p topology))
 
 ;;; ---- bindless texture handle descriptors & constant-buffer evaluation ------------------------------
 
@@ -991,7 +934,7 @@
     (declare (type (unsigned-byte 32) slot sz off end) (type (unsigned-byte 64) addr))
     (if (or (= (mxgfx-valid-va-p addr) 0) (< sz end) (> (+ addr end) +mxgfx-va-limit+))
         0
-        (isa.sm53:mx-read32 (+ addr off)))))
+        (mxgfx-read32 (+ addr off)))))
 
 (defun mxgfx-eval-bindless (gfx stage tag)
   "Evaluate bindless handle descriptor TAG against GFX's bound constant buffers -> u32 handle."
@@ -1067,3 +1010,178 @@
     (if (= a-gva 0)
         h
         (mxgfx-code-hash (wrap 64 (* (logxor h #x9E3779B97F4A7C15) #x100000001B3)) a-gva a-words))))
+
+;;; ---- guest GMMU memory access, hashing, texture geometry, stencil classification, and draw bounds ---
+
+(defun mxgfx-read8 (gva)
+  (declare (type (unsigned-byte 64) gva))
+  (pt-read isa.sm53::gmmu 8 gva))
+
+(defun mxgfx-write8 (gva v)
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
+  (pt-write isa.sm53::gmmu 8 gva (logand v #xFF))
+  nil)
+
+(macrolet ((def-mxgfx-gmem-rw (bits mask limit)
+             (let ((rname (intern (format nil "MXGFX-READ~D" bits)))
+                   (wname (intern (format nil "MXGFX-WRITE~D" bits)))
+                   (bytes (floor bits 8)))
+               `(progn
+                  (defun ,rname (gva)
+                    (declare (type (unsigned-byte 64) gva))
+                    (if (and (= (logand gva ,mask) 0) (<= (logand gva #xFFF) ,limit))
+                        (pt-read isa.sm53::gmmu ,bits gva)
+                        (let ((acc 0))
+                          (declare (type (unsigned-byte 32) acc))
+                          (dotimes (k ,bytes acc)
+                            (setq acc (logior acc (ash (mxgfx-read8 (wrap 64 (+ gva k))) (* 8 k))))))))
+                  (defun ,wname (gva v)
+                    (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
+                    (if (and (= (logand gva ,mask) 0) (<= (logand gva #xFFF) ,limit))
+                        (pt-write isa.sm53::gmmu ,bits gva (logand v ,(1- (ash 1 bits))))
+                        (dotimes (k ,bytes)
+                          (mxgfx-write8 (wrap 64 (+ gva k)) (logand (ash v (* -8 k)) #xFF))))
+                    nil)))))
+  (def-mxgfx-gmem-rw 16 1 #xFFE)
+  (def-mxgfx-gmem-rw 32 3 #xFFC))
+
+(defun mxgfx-read64 (gva)
+  (declare (type (unsigned-byte 64) gva))
+  (logior (mxgfx-read32 gva) (ash (mxgfx-read32 (wrap 64 (+ gva 4))) 32)))
+
+(defun mxgfx-bytes-hash (gva bytes)
+  "64-bit FNV-1a hash of BYTES bytes starting at guest GPU VA GVA."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (let ((h #xCBF29CE484222325)
+        (done 0)
+        (cur-gva gva)
+        (n (wrap 32 bytes)))
+    (declare (type (unsigned-byte 64) h cur-gva) (type (unsigned-byte 32) done n))
+    (loop while (< done n) do
+      (let* ((rem (- #x1000 (logand cur-gva #xFFF)))
+             (chunk (min (- n done) rem))
+             (cpu (isa.sm53::gmmu-translate cur-gva))
+             (pos 0))
+        (declare (type (unsigned-byte 32) rem chunk pos) (type (unsigned-byte 64) cpu))
+        (if (= cpu 0)
+            (progn
+              (loop while (<= (+ pos 4) chunk) do
+                (setq h (wrap 64 (* h #x100000001B3)) pos (+ pos 4)))
+              (loop while (< pos chunk) do
+                (setq h (wrap 64 (* h #x100000001B3)) pos (+ pos 1))))
+            (let ((pa (ldb (byte 39 0) cpu)))
+              (declare (type (unsigned-byte 64) pa))
+              (loop while (and (< pos chunk) (/= (logand (+ pa pos) 3) 0)) do
+                (setq h (wrap 64 (* (logxor h (wmem-read 8 (+ pa pos))) #x100000001B3)) pos (+ pos 1)))
+              (loop while (<= (+ pos 4) chunk) do
+                (setq h (wrap 64 (* (logxor h (wmem-read 32 (+ pa pos))) #x100000001B3)) pos (+ pos 4)))
+              (loop while (< pos chunk) do
+                (setq h (wrap 64 (* (logxor h (wmem-read 8 (+ pa pos))) #x100000001B3)) pos (+ pos 1)))))
+        (setq done (+ done chunk) cur-gva (wrap 64 (+ cur-gva chunk)))))
+    h))
+
+(defun mxgfx-tex-shape (kind)
+  "Decode canonical texture KIND -> (values d3-p cube-p)."
+  (declare (type (unsigned-byte 8) kind))
+  (values (= kind (gfx-code texture-kind d3))
+          (or (= kind (gfx-code texture-kind cube))
+              (= kind (gfx-code texture-kind cube-shadow)))))
+
+(defun mxgfx-tex-comps (code)
+  "TIC components code for canonical texture format CODE."
+  (declare (type (unsigned-byte 32) code))
+  (logand (isa.sm53::mx-texfmt-gpu code) #x7F))
+
+(defun mxgfx-stencil-offset (comps)
+  "Guest byte offset of the stencil byte within a texel of TIC COMPONENTS code COMPS, or -1 if none."
+  (declare (type (unsigned-byte 32) comps))
+  (case comps (#x29 0) (#x2B 3) (#x30 4) (otherwise -1)))
+
+(defun mxgfx-stencil-component (comps)
+  "Canonical component-swizzle of the stencil channel in TIC COMPONENTS code COMPS, or 0 for none."
+  (declare (type (unsigned-byte 32) comps))
+  (case comps
+    ((#x0E #x29) (gfx-code component-swizzle r))
+    ((#x0D #x2B #x30) (gfx-code component-swizzle g))
+    (otherwise 0)))
+
+(defun mxgfx-reads-stencil-p (gfx u comps)
+  "Non-nil when unit U of GFX samples the stencil channel of a depth/stencil format."
+  (declare (type gfx gfx) (type (unsigned-byte 32) u comps))
+  (let ((sc (mxgfx-stencil-component comps)))
+    (declare (type (unsigned-byte 32) sc))
+    (and (/= sc 0) (= (gfx-ref gfx texture u swizzle-r) sc))))
+
+(defun mxgfx-tex-level-bytes (comps w h d bl pitch bh bd level)
+  "Guest byte size of mip LEVEL of a texture W x H x D."
+  (declare (type (unsigned-byte 32) comps w h d pitch bh bd level))
+  (let* ((lw (max 1 (ash w (- level))))
+         (lh (max 1 (ash h (- level))))
+         (ld (max 1 (ash d (- level))))
+         (lwb (isa.sm53::mx-tex-row-bytes comps lw))
+         (lrows (isa.sm53::mx-tex-block-rows comps lh)))
+    (declare (type (unsigned-byte 32) lw lh ld lwb lrows))
+    (if bl
+        (isa.sm53:mx-bl-size lwb lrows ld (gfx-bl-level-bh lrows bh) (gfx-bl-level-bd d bd level))
+        (* (if (= pitch 0) lwb pitch) lrows ld))))
+
+(defun mxgfx-tex-layer-bytes (comps w h d levels bl pitch bh bd)
+  "Guest byte stride from one array/cube layer to the next across LEVELS mip levels."
+  (declare (type (unsigned-byte 32) comps w h d levels pitch bh bd))
+  (let ((sz 0))
+    (declare (type (unsigned-byte 64) sz))
+    (dotimes (l levels)
+      (setq sz (+ sz (mxgfx-tex-level-bytes comps w h d bl pitch bh bd l))))
+    (if bl
+        (let* ((rows0 (isa.sm53::mx-tex-block-rows comps h))
+               (abh (gfx-bl-level-bh rows0 bh))
+               (abd (gfx-bl-level-bd d bd 0))
+               (al (ash 512 (+ abh abd))))
+          (declare (type (unsigned-byte 32) rows0 abh abd) (type (unsigned-byte 64) al))
+          (* (floor (+ sz al -1) al) al))
+        sz)))
+
+(defun mxgfx-surface-va (gva gx gy bpp wb h bh bd linear-p)
+  "Guest VA of pixel (GX, GY) in a linear or block-linear 2D surface."
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) gx gy bpp wb h bh bd linear-p))
+  (if (/= linear-p 0)
+      (wrap 64 (+ gva (* gy wb) (* gx bpp)))
+      (wrap 64 (+ gva (isa.sm53::mx-bl-offset (* gx bpp) gy 0 wb h bh bd)))))
+
+(defun mxgfx-tex-src-va (level-gva x y z gbytes lwb lrows lpitch bl lbh lbd)
+  "Guest VA of block/texel (X, Y, Z) within a texture mip level."
+  (declare (type (unsigned-byte 64) level-gva)
+           (type (unsigned-byte 32) x y z gbytes lwb lrows lpitch lbh lbd))
+  (wrap 64 (+ level-gva
+              (if bl
+                  (isa.sm53::mx-bl-offset (* x gbytes) y z lwb lrows lbh lbd)
+                  (+ (* z lpitch lrows) (* y lpitch) (* x gbytes))))))
+
+(defun mxgfx-max-vertex (gfx)
+  "Upper bound on referenced vertex index (+ 1) from GFX direct/indexed draw state."
+  (declare (type gfx gfx))
+  (if (/= (gfx-ref gfx draw kind) (gfx-code draw-kind indexed))
+      (the (unsigned-byte 32) (min #x100000 (+ (the (unsigned-byte 64) (gfx-ref gfx draw first))
+                                                (max 1 (gfx-ref gfx draw count)))))
+      (let* ((iaddr (gfx-ref gfx index address))
+             (itype (gfx-ref gfx index type))
+             (elem (mxgfx-index-bytes itype))
+             (base (wrap 64 (+ iaddr (* (the (unsigned-byte 64) (gfx-ref gfx draw first)) elem))))
+             (icnt (gfx-ref gfx draw count))
+             (mx 0))
+        (declare (type (unsigned-byte 8) itype) (type (unsigned-byte 32) elem icnt mx)
+                 (type (unsigned-byte 64) iaddr base))
+        (when (or (= (mxgfx-valid-va-p iaddr) 0) (= icnt 0))
+          (return-from mxgfx-max-vertex 1))
+        (when (> icnt 65536)
+          (return-from mxgfx-max-vertex 65536))
+        (dotimes (k icnt)
+          (let* ((a (wrap 64 (+ base (* (the (unsigned-byte 64) k) elem))))
+                 (idx (cond ((= itype (gfx-code index-type uint8)) (mxgfx-read8 a))
+                            ((= itype (gfx-code index-type uint16)) (mxgfx-read16 a))
+                            (t (mxgfx-read32 a)))))
+            (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) idx))
+            (when (> idx mx)
+              (setq mx idx))))
+        (the (unsigned-byte 32)
+             (min #x100000 (+ (the (unsigned-byte 64) (max 0 (gfx-ref gfx draw vertex-offset))) mx 1))))))

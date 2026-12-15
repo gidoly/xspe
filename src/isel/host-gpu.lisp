@@ -27,7 +27,9 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(gpu-operand-value gpu-scalar-leaf-p gpu-scalar-array-word-p gpu-float-form-p gpu-scalar-alternatives
-            gpu-dxil-bit-alternatives
+            gpu-dxil-bit-alternatives gpu-dxil-any-nan-alternatives
+            gpu-body-mentions-p gpu-float-insn-p gpu-relaxed-p
+            *gpu-float-rules* apply-gpu-float-rules gpu-tex-tiles
             gpu-scalar-bind-target gpu-scalar-write-kind gpu-scalar-index-alternatives gpu-scalar-width
             *float-relax-ffma* float-relax float-relaxations fnan-bits-p
             gpu-btag-make gpu-btag-mode gpu-btag-op gpu-btag-bank1 gpu-btag-off1
@@ -647,6 +649,106 @@
              (setq out (append out (list alt)))))))
       out))
 
+  (defun gpu-dxil-any-nan-alternatives (expr kind)
+    "GPU-DXIL-BIT-ALTERNATIVES plus :any-nan FLOAT-RELAXATIONS and fsub(-0.0, a) for bitwise float negate."
+    (let ((out (append (float-relaxations expr) (gpu-dxil-bit-alternatives expr kind))))
+      (when (and (eq kind :f32) (consp expr) (eq (car expr) 'logxor)
+                 (= (length expr) 3) (eql (third expr) #x80000000))
+        (push `(fsub :f32 :rne #x80000000 ,(second expr)) out))
+      out))
+
+  (defparameter *gpu-float-rules*
+    '((same-result (c x) (if c x x) x)
+      (square-root (f x) (if (and (= (fsign f x) 1) (not (fzero-p f x))) (fdefault-nan f) (fsqrt f :rne x))
+       (fsqrt f :rne x))
+      (nan-flushed (f x) (fnan-p f (fdaz f x)) (fnan-p f x))
+      (inf-flushed (f x) (finf-p f (fdaz f x)) (finf-p f x))
+      (log2-one (x) (if (= (feq :f32 x (fconst :f32 1.0)) 1) 0 (flog2 :f32 x)) (flog2 :f32 x))
+      (fcvt-u32-guard (v x)
+       (if (or (finf-p :f32 v) (fnan-p :f32 v))
+           (undefined-behavior)
+           (if (<= 0 (fcvt-to-int :f32 :rtz x -1 4294967296) (ones 32))
+               (fcvt-to-int :f32 :rtz x -1 4294967296)
+               (undefined-behavior)))
+       (if (not (and (= (flt :f32 #xBF800000 x) 1) (= (flt :f32 x #x4F800000) 1)))
+           (undefined-behavior)
+           (fcvt-to-int :f32 :rtz x 0 4294967295)))
+      (fcvt-s32-guard (v x)
+       (if (or (finf-p :f32 v) (fnan-p :f32 v))
+           (undefined-behavior)
+           (if (<= -2147483648 (fcvt-to-int :f32 :rtz x -2147483649 2147483648) 2147483647)
+               (wrap 32 (fcvt-to-int :f32 :rtz x -2147483649 2147483648))
+               (undefined-behavior)))
+       (if (not (and (= (fle :f32 #xCF000000 x) 1) (= (flt :f32 x #x4F000000) 1)))
+           (undefined-behavior)
+           (wrap 32 (fcvt-to-int :f32 :rtz x -2147483648 2147483647)))))
+    "IEEE float semantic normalization rules shared across GPU targets (SPIR-V, DXIL).")
+
+  (defun apply-gpu-float-rules (x &optional extra-rules)
+    "Recursively rewrite X under EXTRA-RULES and *GPU-FLOAT-RULES*."
+    (let ((x (if (and (consp x) (not (eq (car x) 'quote)))
+                 (mapcar (lambda (y) (apply-gpu-float-rules y extra-rules)) x)
+                 x)))
+      (dolist (r (append extra-rules *gpu-float-rules*) x)
+        (destructuring-bind (name vars pattern replacement) r
+          (declare (ignore name))
+          (let ((b (unify pattern x vars nil)))
+            (unless (eq b :fail)
+              (return (apply-gpu-float-rules (sublis b replacement) extra-rules))))))))
+
+  (defun gpu-body-mentions-p (form package names)
+    "True when FORM or any expanded macro from PACKAGE references a symbol in NAMES."
+    (cond ((atom form) nil)
+          ((eq (car form) 'quote) nil)
+          ((and (symbolp (car form)) (member (symbol-name (car form)) names :test #'string=)) t)
+          ((and (symbolp (car form)) (eq (symbol-package (car form)) package) (macro-function (car form)))
+           (gpu-body-mentions-p (macroexpand-1 form) package names))
+          (t (loop for f on form thereis (gpu-body-mentions-p (car f) package names)))))
+
+  (defun gpu-float-insn-p (form package)
+    "True when guest instruction body FORM computes with floating-point operations."
+    (gpu-body-mentions-p form package
+                         '("FADD" "FSUB" "FMUL" "FFMA" "FDIV" "FSQRT" "FAPPROX" "FCVT" "INT-TO-F"
+                           "FCVT-TO-INT" "FROUND-INT" "FLT" "FLE" "FEQ" "FUNORD" "FMIN" "FMAX")))
+
+  (defun gpu-relaxed-p (form package &optional (names '("FAPPROX" "CANON")))
+    "True when guest instruction body FORM exercises :any-nan relaxation rules."
+    (gpu-body-mentions-p form package names))
+
+  (defvar *gpu-tex-tiles* nil)
+
+  (defun gpu-tex-tiles ()
+    "Shared scalar GPU texture sample/fetch/gather/query tiles over core's SHADE-TEX-* forms."
+    (or *gpu-tex-tiles*
+        (setq *gpu-tex-tiles*
+              (flet ((tex-tile (op params okinds body)
+                       (list :op op :rkind :u32 :lanes 1 :params params :okinds okinds :body body)))
+                (let ((out nil))
+                  (dotimes (dim 4)
+                    (dolist (flags '(0 2 4 6))
+                      (dotimes (k 4)
+                        (dolist (lod-kind '(0 1 2))
+                          (push (tex-tile `(:tex :sample ,dim ,lod-kind ,flags ,k) '(h x y z ref lod)
+                                          '(:handle :f32 :f32 :f32 :f32 :f32)
+                                          `(shade-tex-sample ,k h ,dim ,lod-kind ,flags x y z ref lod))
+                                out))
+                        (when (member flags '(0 4))
+                          (push (tex-tile `(:tex :fetch ,dim 0 ,flags ,k) '(h x y z lod)
+                                          '(:handle :u32 :u32 :u32 :u32)
+                                          `(shade-tex-fetch ,k h ,dim ,flags x y z lod))
+                                out))
+                        (when (member flags '(0 2))
+                          (dotimes (comp 4)
+                            (push (tex-tile `(:tex :gather ,dim ,comp ,flags ,k) '(h x y z ref)
+                                            '(:handle :f32 :f32 :f32 :f32)
+                                            `(shade-tex-gather ,k h ,dim ,flags ,comp x y z ref))
+                                  out))))))
+                  (dotimes (k 4)
+                    (push (tex-tile `(:tex :query 0 0 0 ,k) '(h lod) '(:handle :u32)
+                                    `(shade-tex-query ,k h lod))
+                          out))
+                  (nreverse out))))))
+
   (defun float-relaxations (expr)
     "the forms the :any-nan policy also takes for EXPR: FLOAT-RELAX's, where it changes EXPR"
     (let ((r (float-relax expr)))
@@ -804,72 +906,29 @@
 (defun gpu-gfx-index-bytes (itype)
   "Byte stride (1, 2, or 4) of core:gfx index-type code ITYPE."
   (declare (type (unsigned-byte 8) itype))
-  (cond ((= itype (gfx-code index-type uint8)) 1)
-        ((= itype (gfx-code index-type uint16)) 2)
-        (t 4)))
+  (gfx-index-bytes itype))
 
 (defun gpu-gfx-normalize-viewports (pg)
   "Flip negative viewport widths/heights and clamp depth range onto [0, 1] in PG."
   (declare (type gfx pg))
-  (dotimes (i (max 1 (min (gfx-ref pg viewport count) 16)))
-    (let ((vw (gfx-ref pg viewport i width))
-          (vh (gfx-ref pg viewport i height))
-          (zmin (gfx-ref pg viewport i min-depth))
-          (zmax (gfx-ref pg viewport i max-depth)))
-      (when (< vw 0.0)
-        (setf (gfx-ref pg viewport i x) (+ (gfx-ref pg viewport i x) vw)
-              (gfx-ref pg viewport i width) (- vw)))
-      (when (< vh 0.0)
-        (setf (gfx-ref pg viewport i y) (+ (gfx-ref pg viewport i y) vh)
-              (gfx-ref pg viewport i height) (- vh)))
-      (setf (gfx-ref pg viewport i min-depth) (min (max zmin 0.0) 1.0)
-            (gfx-ref pg viewport i max-depth) (min (max zmax 0.0) 1.0))))
-  nil)
+  (gfx-normalize-viewports pg))
 
 (defun gpu-gfx-clamp-scissor (dst src idx pw ph)
   "Clamp scissor IDX from SRC into DST within pass bounds PW x PH."
-  ;; UNVERIFIED on RTX 4090: negative scissor rx/ry clamping (positive 128x128 -> 64x64 clamp verified).
   (declare (type gfx dst src) (type (unsigned-byte 32) idx pw ph))
-  (let* ((rx (gfx-ref src scissor idx x))
-         (ry (gfx-ref src scissor idx y))
-         (rw (gfx-ref src scissor idx width))
-         (rh (gfx-ref src scissor idx height))
-         (scx (min (max rx 0) (the (signed-byte 32) pw)))
-         (scy (min (max ry 0) (the (signed-byte 32) ph)))
-         (aw (if (< rx 0) (+ (the (signed-byte 32) rw) rx) (the (signed-byte 32) rw)))
-         (ah (if (< ry 0) (+ (the (signed-byte 32) rh) ry) (the (signed-byte 32) rh))))
-    (declare (type (signed-byte 32) rx ry scx scy aw ah) (type (unsigned-byte 32) rw rh))
-    (setf (gfx-ref dst scissor idx x) scx
-          (gfx-ref dst scissor idx y) scy
-          (gfx-ref dst scissor idx width) (max 0 (min aw (- (the (signed-byte 32) pw) scx)))
-          (gfx-ref dst scissor idx height) (max 0 (min ah (- (the (signed-byte 32) ph) scy)))))
-  nil)
+  (gfx-clamp-scissor dst src idx pw ph))
 
 (defun gpu-tex-levels (w h d is-cube levels)
   "Clamp mip count LEVELS to the valid mip chain length for W x H x D."
   (declare (type (unsigned-byte 32) w h d levels))
-  (let ((mx (max w h (if is-cube 1 d)))
-        (lim 1))
-    (declare (type (unsigned-byte 32) mx lim))
-    (loop while (> mx 1) do (setq mx (ash mx -1) lim (+ lim 1)))
-    (min (max 1 levels) lim)))
+  (gfx-tex-levels w h d is-cube levels))
 
 (defun gpu-bl-level-bh (rows bh)
   "Block height (log2 GOBs) for a block-linear mip level ROWS block-rows high from base BH."
   (declare (type (unsigned-byte 32) rows bh))
-  (let ((gy (ash (+ rows 7) -3))
-        (lbh bh))
-    (declare (type (unsigned-byte 32) gy lbh))
-    (loop while (and (> lbh 0) (<= gy (ash 1 (- lbh 1)))) do (setq lbh (- lbh 1)))
-    lbh))
+  (gfx-bl-level-bh rows bh))
 
 (defun gpu-bl-level-bd (d bd level)
   "Block depth (log2 slices) for block-linear mip LEVEL from base depth D and base BD."
   (declare (type (unsigned-byte 32) d bd level))
-  (let ((lbd bd))
-    (declare (type (unsigned-byte 32) lbd))
-    (loop for l from 1 to level do
-      (let ((ld (max 1 (ash d (- l)))))
-        (declare (type (unsigned-byte 32) ld))
-        (when (and (> lbd 0) (<= ld (ash 1 (- lbd 1)))) (setq lbd (- lbd 1)))))
-    lbd))
+  (gfx-bl-level-bd d bd level))

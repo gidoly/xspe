@@ -884,6 +884,164 @@
 
 (define-gfx-rewrites)
 
+;;; ---- shared core:gfx state copy, format translation, and geometry helpers --------------------
+
+(defmacro define-gfx-copy-fn (name &key fmt-fn src-first doc)
+  "Define (NAME ...) copying every core:gfx field from source to destination, optionally converting format fields via FMT-FN."
+  (let* ((params (if src-first '(src dst) '(dst src)))
+         (fmt-fields '(("COLOR-TARGET" "FORMAT")
+                       ("DEPTH-TARGET" "FORMAT")
+                       ("DEPTH-TARGET" "STENCIL-FORMAT")
+                       ("VERTEX-ATTRIBUTE" "FORMAT"))))
+    `(defun ,name ,params
+       ,@(when doc (list doc))
+       (declare (type gfx dst src))
+       ,@(mapcar (lambda (f)
+                   (let* ((acc (gfx-sym 'gfx (gff-slot f)))
+                          (conv (and fmt-fn
+                                     (member (list (symbol-name (gff-group f)) (symbol-name (gff-name f)))
+                                             fmt-fields :test #'equal))))
+                     (if (and (gff-index f) (not (gff-count f)))
+                         `(dotimes (i ,(gff-index f))
+                            (setf (aref (,acc dst) i)
+                                  ,(if conv `(,fmt-fn (aref (,acc src) i)) `(aref (,acc src) i))))
+                         `(setf (,acc dst)
+                                ,(if conv `(,fmt-fn (,acc src)) `(,acc src))))))
+                 *gfx-fields*)
+       ,(if src-first 0 nil))))
+
+(define-gfx-copy-fn gfx-copy-state :doc "Copy every field of core:gfx state SRC into DST.")
+
+(defun gfx-finite-f32 (v fallback)
+  "Return single-float V when finite, else FALLBACK."
+  (declare (type f32 v fallback))
+  (if (/= (logand (f32-bits v) #x7F800000) #x7F800000) v fallback))
+
+(defun gfx-clamp01 (v)
+  "Clamp single-float V to [0.0, 1.0], mapping NaN to 0.0."
+  (declare (type f32 v))
+  (if (>= v 0.0) (if (<= v 1.0) v 1.0) 0.0))
+
+(defun gfx-clamp-rect (gx gy gw gh pw ph)
+  "Clamp signed rectangle (GX, GY, GW, GH) against pass bounds PW x PH -> (values x0 y0 cw ch)."
+  (declare (type s32 gx gy) (type u32 gw gh pw ph))
+  (let* ((x0 (min (the s32 pw) (max 0 gx)))
+         (y0 (min (the s32 ph) (max 0 gy)))
+         (x1 (the s32 (min (the s64 pw) (+ (the s64 gx) gw))))
+         (y1 (the s32 (min (the s64 ph) (+ (the s64 gy) gh)))))
+    (declare (type s32 x0 y0 x1 y1))
+    (values x0 y0 (if (> x1 x0) (- x1 x0) 0) (if (> y1 y0) (- y1 y0) 0))))
+
+(defun gfx-normalize-viewports (pg)
+  "Flip negative viewport widths/heights and clamp depth range onto [0, 1] in PG."
+  (declare (type gfx pg))
+  (dotimes (i (max 1 (min (gfx-ref pg viewport count) 16)))
+    (let ((vw (gfx-finite-f32 (gfx-ref pg viewport i width) 0.0))
+          (vh (gfx-finite-f32 (gfx-ref pg viewport i height) 0.0)))
+      (declare (type f32 vw vh))
+      (setf (gfx-ref pg viewport i width) vw
+            (gfx-ref pg viewport i height) vh
+            (gfx-ref pg viewport i min-depth) (gfx-clamp01 (gfx-ref pg viewport i min-depth))
+            (gfx-ref pg viewport i max-depth) (gfx-clamp01 (gfx-ref pg viewport i max-depth)))
+      (when (< vw 0.0)
+        (setf (gfx-ref pg viewport i x) (+ (gfx-finite-f32 (gfx-ref pg viewport i x) 0.0) vw)
+              (gfx-ref pg viewport i width) (- 0.0 vw)))
+      (when (< vh 0.0)
+        (setf (gfx-ref pg viewport i y) (+ (gfx-finite-f32 (gfx-ref pg viewport i y) 0.0) vh)
+              (gfx-ref pg viewport i height) (- 0.0 vh)))))
+  nil)
+
+(defun gfx-clamp-scissor (dst src idx pw ph)
+  "Clamp scissor IDX from SRC into DST within pass bounds PW x PH."
+  (declare (type gfx dst src) (type u32 idx pw ph))
+  (let* ((rx (gfx-ref src scissor idx x))
+         (ry (gfx-ref src scissor idx y))
+         (rw (gfx-ref src scissor idx width))
+         (rh (gfx-ref src scissor idx height))
+         (scx (min (max rx 0) (the s32 pw)))
+         (scy (min (max ry 0) (the s32 ph)))
+         (aw (if (< rx 0) (+ (the s32 rw) rx) (the s32 rw)))
+         (ah (if (< ry 0) (+ (the s32 rh) ry) (the s32 rh))))
+    (declare (type s32 rx ry scx scy aw ah) (type u32 rw rh))
+    (setf (gfx-ref dst scissor idx x) scx
+          (gfx-ref dst scissor idx y) scy
+          (gfx-ref dst scissor idx width) (max 0 (min aw (- (the s32 pw) scx)))
+          (gfx-ref dst scissor idx height) (max 0 (min ah (- (the s32 ph) scy)))))
+  nil)
+
+(defun gfx-init-overlay-gfx (dst src width height color-fmt color-view vs ps)
+  "Configure DST from SRC as a single-target fullscreen/quad overlay pass of WIDTH x HEIGHT."
+  (declare (type gfx dst src) (type u32 width height color-fmt) (type u64 color-view vs ps))
+  (gfx-copy-state dst src)
+  (dotimes (i 8)
+    (setf (gfx-ref dst color-target i format) 0 (gfx-ref dst attachment i view) 0)
+    (when (> i 0)
+      (setf (gfx-ref dst blend i enable) 0 (gfx-ref dst blend i write-enable) 1 (gfx-ref dst blend i write-mask) 0)))
+  (dotimes (i 16) (setf (gfx-ref dst vertex-attribute i enable) 0))
+  (setf (gfx-ref dst color-target count) 1 (gfx-ref dst color-target 0 format) color-fmt
+        (gfx-ref dst attachment 0 view) color-view (gfx-ref dst blend count) 1
+        (gfx-ref dst depth-target format) 0 (gfx-ref dst depth-target stencil-format) 0
+        (gfx-ref dst depth-attachment view) 0 (gfx-ref dst program 0 identity) vs
+        (gfx-ref dst program 1 identity) ps (gfx-ref dst primitive topology) (gfx-code topology triangle-strip)
+        (gfx-ref dst raster polygon-mode-front) (gfx-code polygon-mode fill)
+        (gfx-ref dst raster cull-mode) (gfx-code cull-mode none)
+        (gfx-ref dst raster front-face) (gfx-code front-face counter-clockwise)
+        (gfx-ref dst raster depth-clip) 1 (gfx-ref dst depth-bias enable) 0
+        (gfx-ref dst depth test) 0 (gfx-ref dst depth write) 0 (gfx-ref dst stencil test) 0
+        (gfx-ref dst multisample samples) 1 (gfx-ref dst multisample alpha-to-coverage) 0
+        (gfx-ref dst multisample sample-mask) #xFFFFFFFF (gfx-ref dst vertex-binding count) 0
+        (gfx-ref dst viewport count) 1 (gfx-ref dst viewport 0 x) 0.0 (gfx-ref dst viewport 0 y) 0.0
+        (gfx-ref dst viewport 0 width) (float width 1.0) (gfx-ref dst viewport 0 height) (float height 1.0)
+        (gfx-ref dst viewport 0 min-depth) 0.0 (gfx-ref dst viewport 0 max-depth) 1.0 (gfx-ref dst scissor count) 1)
+  nil)
+
+(defun gfx-index-bytes (itype)
+  "Byte stride (1, 2, or 4) of canonical core:gfx INDEX-TYPE code ITYPE."
+  (declare (type u8 itype))
+  (cond ((= itype (gfx-code index-type uint8)) 1)
+        ((= itype (gfx-code index-type uint16)) 2)
+        (t 4)))
+
+(defun gfx-topology-direct-p (topology)
+  "1 when canonical TOPOLOGY can draw without tessellation or geometry stages, 0 for patch/adjacency."
+  (declare (type u8 topology))
+  (if (or (= topology (gfx-code topology patch-list))
+          (= topology (gfx-code topology line-list-with-adjacency))
+          (= topology (gfx-code topology line-strip-with-adjacency))
+          (= topology (gfx-code topology triangle-list-with-adjacency))
+          (= topology (gfx-code topology triangle-strip-with-adjacency)))
+      0
+      1))
+
+(defun gfx-tex-levels (w h d is-cube levels)
+  "Clamp mip count LEVELS to the valid mip chain length for W x H x D."
+  (declare (type u32 w h d levels))
+  (let ((mx (max w h (if is-cube 1 d)))
+        (lim 1))
+    (declare (type u32 mx lim))
+    (loop while (> mx 1) do (setq mx (ash mx -1) lim (+ lim 1)))
+    (min (max 1 levels) lim)))
+
+(defun gfx-bl-level-bh (rows bh)
+  "Block height (log2 GOBs) for a block-linear mip level ROWS block-rows high from base BH."
+  (declare (type u32 rows bh))
+  (let ((gy (ash (+ rows 7) -3))
+        (lbh bh))
+    (declare (type u32 gy lbh))
+    (loop while (and (> lbh 0) (<= gy (ash 1 (- lbh 1)))) do (setq lbh (- lbh 1)))
+    lbh))
+
+(defun gfx-bl-level-bd (d bd level)
+  "Block depth (log2 slices) for block-linear mip LEVEL from base depth D and base BD."
+  (declare (type u32 d bd level))
+  (let ((lbd bd))
+    (declare (type u32 lbd))
+    (loop for l from 1 to level do
+      (let ((ld (max 1 (ash d (- l)))))
+        (declare (type u32 ld))
+        (when (and (> lbd 0) (<= ld (ash 1 (- lbd 1)))) (setq lbd (- lbd 1)))))
+    lbd))
+
 ;;; ---- the state planner: register values from wanted fields, by inverting a description -------
 ;;;
 ;;; A GPU host whose registers are described as their meaning on this state (a DEFVD body, the
