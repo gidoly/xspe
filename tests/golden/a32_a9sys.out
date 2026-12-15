@@ -1,0 +1,40 @@
+reset: Supervisor, A I F set                 00000000000001D3
+nop.w: decodes as nop-t2, no exc             0000000000000000
+wfi.w: decodes as wfi-t2, halted             0000000000000001
+cpsid.w if: I and F set                      0000000000000003
+cpsie.w f: F cleared, I kept                 0000000000000002
+cps #0x12 (Thumb): IRQ mode                  0000000000000012
+cpsid i, #0x13: SVC mode                     0000000000000013
+  I set                                      0000000000000002
+srsdb sp!, #0x13 (from IRQ): lr              0000000000001235
+  spsr                                       0000000000000033
+  sp_svc written back                        00000000000023F8
+srsia sp!, #0x13 (from IRQ): lr              0000000000001235
+  spsr                                       0000000000000033
+  sp_svc written back (IA)                   0000000000002400
+rfeia sp!: pc (Thumb-aligned)                0000000000001234
+  restored SVC mode                          0000000000000013
+  restored T bit                             0000000000000001
+rfedb r4!: pc (ARM-aligned)                  0000000000002000
+  restored System mode                       000000000000001F
+  restored T bit 0                           0000000000000000
+  r4 written back                            00000000000025F8
+subs pc, lr, #4 in System: unpred            0000000000000002
+subs pc, lr, #4 (IRQ->SVC Thumb): pc         0000000000003004
+  mode SVC                                   0000000000000013
+  T bit 1                                    0000000000000001
+subs pc, lr, #0 (IRQ->User ARM): pc          0000000000004000
+  mode User                                  0000000000000010
+  T bit 0                                    0000000000000000
+cpsid.w if in User: nothing                  0000000000000010
+  flags unchanged                            0000000000000000
+cps #0x13 in User: nothing                   0000000000000010
+srsdb in User: unpredictable                 0000000000000002
+rfeia in User: unpredictable                 0000000000000002
+subs pc, lr, #4 in User: unpred              0000000000000002
+subs pc, lr, #0 in User: illegal             0000000000000001
+477 A32 encodings, 440 with semantics
+462 T32 encodings, 423 with semantics
+81 T16 encodings, 83 with semantics
+PASS
+[exit 0]

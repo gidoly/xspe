@@ -1,4 +1,4 @@
-;;;; priv.lisp - AArch32's privileged instructions: LDM and STM of the User bank, LDM's exception return, SRS, RFE, CPS, SETEND.
+;;;; priv.lisp - AArch32's privileged instructions: LDM and STM of the User bank, LDM's exception return, SRS, RFE, CPS, SETEND (A32, T32, T16).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The instructions a privileged mode runs (mode.lisp), on a model with
@@ -10,7 +10,8 @@
 ;;;; modes, which have no SPSR, LDM's exception return, the ^ forms, SRS and
 ;;;; RFE are UNPREDICTABLE (:unpredictable); CPS does nothing in User mode.
 ;;;; MRS and MSR of the CPSR and the SPSR are sys.lisp's, the exception
-;;;; return of MOVS and SUBS pc int.lisp's (DP-WRITE).
+;;;; return of MOVS and SUBS pc int.lisp's (DP-WRITE) and thumb-int.lisp's
+;;;; (SUB-I-T5).
 ;;;;
 ;;;; SETEND BE, and an MSR that sets CPSR.E, are refused (:unpredictable,
 ;;;; the machine says so): big-endian data has no form here (DEFMEM's
@@ -26,6 +27,12 @@
 (defa32enc cps-a1 "111100010000 imod:2 m:1 0 0000000 a:1 i:1 f:1 0 mode:5" :set a32 :sail nil)
 (defa32enc setend-a1 "1111000100000001000000 e:1 000000000" :set a32 :sail nil)
 (defa32enc cps-t1 "10110110011 im:1 0 a:1 i:1 f:1" :set t16 :sail nil)
+(defa32enc cps-t2-m "111100111010111110000001 a:1 i:1 f:1 mode:5" :set t32 :sail nil)
+(defa32enc cps-t2-i "1111001110101111100001 e:1 m:1 a:1 i:1 f:1 mode:5" :set t32 :sail nil)
+(defa32enc srs-t1 "1110100000 w:1 0110111000000000 mode:5" :set t32 :sail nil)
+(defa32enc srs-t2 "1110100110 w:1 0110111000000000 mode:5" :set t32 :sail nil)
+(defa32enc rfe-t1 "1110100000 w:1 1 rn:4 1100000000000000" :set t32 :sail nil)
+(defa32enc rfe-t2 "1110100110 w:1 1 rn:4 1100000000000000" :set t32 :sail nil)
 (defa32enc setend-t1 "101101100101 e:1 000" :set t16 :sail nil)
 ;; TST, TEQ, CMP, CMN with Rd 1111, their ARMv2 and ARMv3 P forms (op: 00 TST, 01 TEQ, 10 CMP, 11 CMN)
 (defa32enc testp-i-a1 "cond:4 00110 op:2 1 rn:4 1111 imm12:12" :set a32 :sail nil)
@@ -107,25 +114,31 @@
 
 ;;; ---- SRS, RFE (ARMv6: [ARMARM7] B9.3.16, B9.3.13) ----------------------------------------------
 ;; SRS: LR and SPSR of the current mode to the stack of MODE (its R13), two words
-(defa32 srs-a1 (:feature :privileged :armv6)
-  (if (or (in-user-or-system) (= (arm-bank-of mode) 0))
-      (raise :unpredictable)
-      (let ((base (arm-mode-r13 cpu mode)))
-        (pu-mode-case p u 2 base
-          (set-mem 32 start (r 14))
-          (set-mem 32 (wrap 32 (+ start 4)) (arm-spsr-of cpu))
-          (when (= w 1) (arm-set-mode-r13 cpu mode wback))))))
+(defmacro srs-op (p u w mode)
+  `(if (or (in-user-or-system) (= (arm-bank-of ,mode) 0))
+       (raise :unpredictable)
+       (let ((base (arm-mode-r13 cpu ,mode)))
+         (pu-mode-case ,p ,u 2 base
+           (set-mem 32 start (r 14))
+           (set-mem 32 (wrap 32 (+ start 4)) (arm-spsr-of cpu))
+           (when (= ,w 1) (arm-set-mode-r13 cpu ,mode wback))))))
+(defa32 srs-a1 (:feature :privileged :armv6) (srs-op p u w mode))
+(deft32 srs-t1 (:feature :privileged :thumb2) (srs-op 1 0 w mode))
+(deft32 srs-t2 (:feature :privileged :thumb2) (srs-op 0 1 w mode))
 
 ;; RFE: the pc and the CPSR from two words at Rn; Rn's write-back first (it is the current mode's)
-(defa32 rfe-a1 (:feature :privileged :armv6)
-  (if (or (= rn 15) (in-user-or-system))
-      (raise :unpredictable)
-      (let ((base (r rn)))
-        (pu-mode-case p u 2 base
-          (let ((new-pc (mem 32 start)) (new-cpsr (mem 32 (wrap 32 (+ start 4)))))
-            (when (= w 1) (set-r rn wback))
-            (arm-write-cpsr cpu new-cpsr)
-            (branch-to (logand new-pc (if (= (reg-field cpsr thumb) 1) #xFFFFFFFE #xFFFFFFFC))))))))
+(defmacro rfe-op (p u w rn)
+  `(if (or (= ,rn 15) (in-user-or-system))
+       (raise :unpredictable)
+       (let ((base (r ,rn)))
+         (pu-mode-case ,p ,u 2 base
+           (let ((new-pc (mem 32 start)) (new-cpsr (mem 32 (wrap 32 (+ start 4)))))
+             (when (= ,w 1) (set-r ,rn wback))
+             (arm-write-cpsr cpu new-cpsr)
+             (branch-to (logand new-pc (if (= (reg-field cpsr thumb) 1) #xFFFFFFFE #xFFFFFFFC))))))))
+(defa32 rfe-a1 (:feature :privileged :armv6) (rfe-op p u w rn))
+(deft32 rfe-t1 (:feature :privileged :thumb2) (rfe-op 1 0 w rn))
+(deft32 rfe-t2 (:feature :privileged :thumb2) (rfe-op 0 1 w rn))
 
 ;;; ---- CPS, SETEND (ARMv6) ---------------------------------------------------------------------
 ;; CPS: IMOD 10 clears the A, I, F bits chosen, 11 sets them; M changes the
@@ -149,6 +162,14 @@
   (if (= (logior a i f) 0)
       (raise :unpredictable)
       (cps-op (= im 0) (= im 1) nil a i f 0)))
+(deft32 cps-t2-m (:feature :privileged :thumb2)
+  (if (/= (logior a i f) 0)
+      (raise :unpredictable)
+      (cps-op nil nil t 0 0 0 mode)))
+(deft32 cps-t2-i (:feature :privileged :thumb2)
+  (if (or (and (= m 0) (/= mode 0)) (= (logior a i f) 0))
+      (raise :unpredictable)
+      (cps-op (= e 0) (= e 1) (= m 1) a i f mode)))
 
 ;; SETEND: LE does nothing; BE refused (the header)
 (defa32 setend-a1 (:feature :privileged :armv6) (when (= e 1) (raise :unpredictable)))

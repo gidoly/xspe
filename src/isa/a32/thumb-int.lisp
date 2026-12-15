@@ -118,8 +118,16 @@
 (deft32 adr-t2 (unpredictable-if (= rd 15) (adr-op rd nil (t32-imm12))))
 (deft32 adr-t3 (unpredictable-if (= rd 15) (adr-op rd t (t32-imm12))))
 ;; SUBS PC, LR, #imm8: an exception return, UNPREDICTABLE at EL0 (with imm8
-;; 0 it is ERET's encoding, UNDEFINED at EL0)
-(deft32 sub-i-t5 (if (= imm8 0) (raise :illegal) (raise :unpredictable)))
+;; 0 it is ERET's encoding, UNDEFINED at EL0); on :privileged models,
+;; restores CPSR from SPSR and branches to LR - imm8 (UNPREDICTABLE in User
+;; and System modes, or ILLEGAL for imm8 = 0 in User mode)
+(defmacro sub-i-t5-body (&environment env)
+  (if (a32-has-in env :privileged)
+      `(if (= (logand (reg cpsr) 31) +mode-usr+)
+           (if (= imm8 0) (raise :illegal) (raise :unpredictable))
+           (exception-return-to (wrap 32 (- (r 14) imm8))))
+      '(if (= imm8 0) (raise :illegal) (raise :unpredictable))))
+(deft32 sub-i-t5 (sub-i-t5-body))
 (deft32 and-i-t1 (unpredictable-if (or (and (= rd 15) (= s 0)) (= rn 15)) (logic-op :and rd (r rn) (t32-imm) (t32-imm-c) (= s 1))))
 (deft32 eor-i-t1 (unpredictable-if (or (and (= rd 15) (= s 0)) (= rn 15)) (logic-op :eor rd (r rn) (t32-imm) (t32-imm-c) (= s 1))))
 (deft32 bic-i-t1 (unpredictable-if (or (= rd 15) (= rn 15)) (logic-op :bic rd (r rn) (t32-imm) (t32-imm-c) (= s 1))))
