@@ -1,0 +1,27 @@
+mov_imm8_a0l                                     5A
+or_imm8_a0                                       FF
+xor_imm8_a0                                      0
+xor fz=1                                         1
+add_imm8_a0 0+0F                                 F
+sub_imm8_a0 0F-02                                D
+cmp_imm8_a0 keeps a0                             D
+cmp_imm8_a0 fz=1                                 1
+inc/dec roundtrip                                D
+neg_a0 0D->FFFFFFFFFFF3                          FFF3
+neg_a0 fm=1                                      1
+not_a0                                           C
+clr_a0                                           0
+and_imm8_a0 preserves hi byte                    1204
+sat40 clamp max signed32                         7FFFFFFF
+sat40 latched flm=1                              1
+dmem write+read via a0l                          123
+push #xBEEF / pop r1                             BEEF
+sp restored to #x0400                            400
+ceva-run halted on trap                          1
+mac dot 2*5+3*6+4*7                              38
+r0 restored via banke                            AAAA
+r0b holds #x5555                                 5555
+ceva-length nop = 1                              1
+ceva-length push imm16 = 2                       2
+ceva-decode valid words = 65466                  FFBA
+26 checks, 0 wrong

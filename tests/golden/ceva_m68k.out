@@ -1,0 +1,10 @@
+ceva host tiles (11): or_imm8_a0 xor_imm8_a0 and_imm8_a0 add_imm8_a0 sub_imm8_a0 mov_imm8_a0l clr_a0 not_a0 neg_a0 inc_a0 dec_a0
+  clrw d0        -> (ISA.CEVA::CLR_A0) cost=1 sat=proved parity=12/12
+  notw d0        -> (ISA.CEVA::NOT_A0) cost=1 sat=proved parity=12/12
+  negw d0        -> (ISA.CEVA::NEG_A0) cost=1 sat=proved parity=12/12
+  addqw #5,d0    -> (ISA.CEVA::ADD_IMM8_A0 5) cost=1 sat=proved parity=12/12
+  addqw #8,d0    -> (ISA.CEVA::ADD_IMM8_A0 8) cost=1 sat=proved parity=12/12
+  subqw #3,d0    -> (ISA.CEVA::SUB_IMM8_A0 3) cost=1 sat=proved parity=12/12
+  moveq #x5A,d0  -> (ISA.CEVA::MOV_IMM8_A0L 90) cost=1 sat=proved parity=12/12
+single ops: 7/7 SAT-proved, 84/84 parity
+kernel m68k->ceva: 4 insns -> (ISA.CEVA::ADD_IMM8_A0 5) (ISA.CEVA::NOT_A0) (ISA.CEVA::SUB_IMM8_A0 3) (ISA.CEVA::NEG_A0) (8 bytes: 05 C6 80 67 03 CE 90 67) cost=4 sat=proved 268/268 agree
