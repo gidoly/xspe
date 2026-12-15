@@ -1,0 +1,34 @@
+movw_l                                           0035
+addw_l 35+1C                                     0051
+addw_l DC=1,C=0,Z=0                              0002
+subw_l 60-51=0F                                  000F
+subw_l DC=0,C=1,Z=0                              0001
+subw_l 05-0F=F6 borrow                           00F6
+subw_l DC=0,C=0,Z=0                              0000
+cmpw_l keeps W                                   00F6
+cmpw_l 05<F6 C=0                                 0000
+and/or/xor literal                               000C
+addfr/subfr on #x80 (55+06-10=4B)                004B
+setb bit 0 -> 4B                                 004B
+sb bit0=1 skipped 99                             0010
+snb bit2=0 skipped 77                            0010
+swapw_fr #x4B -> #xB4                            00B4
+mulsw_l low=#xD6                                 00D6
+mulsw_l mulh=#xFF                                00FF
+DP+offset ram[0x200]                             0022
+Lreg carry DPH                                   0002
+Lreg carry DPL                                   0000
+indirect (IP) ram[0x40]                          00AB
+push/pop round-trip                              005E
+pop restored SPH:SPL                             0300
+loop sum 4*3=12                                  000C
+retw #x2A saved to fr[84]                        002A
+break exc=2                                      0002
+break stop=2                                     0002
+emit pos=2                                       0002
+emit refused keeps pos                           0002
+enc word #x7B33                                  7B33
+cost movw_l                                      0001
+cost jmp                                         0002
+insn count ip2022                                0054
+33 checks, 0 wrong

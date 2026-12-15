@@ -1,0 +1,2 @@
+ran 28 stop 0
+ w=03 fr80=0F fr82=03 mulh=00 status=00
