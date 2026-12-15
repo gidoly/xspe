@@ -1,0 +1,12 @@
+mep host tiles (74): mov neg sub or and xor nor extb exth extub extuh srl sra sll add3_sp mov_i8 add_i6 srl_i5 sra_i5 sll_i5 add3 add3_i16 mov_i16 movu_i16 movh slt3_i16 sltu3_i16 or3 and3 xor3 movu_i24 abs sadd ssub ave min max minu maxu saddu ssubu clip clipu sb sh sw lbu lb lh lw lhu bsetm bclrm bnotm sw_sp lw_sp sw_tp lw_tp lbu_tp sb_tp sh_tp lb_tp lh_tp lhu_tp sb_d16 sh_d16 sw_d16 lbu_d16 lb_d16 lh_d16 lw_d16 lhu_d16 sw_abs lw_abs
+  clrl d0        [cost=877] -> (ISA.MEP::MOVU_I16 2 0) | sat=proved | parity=10/10
+  notl d0        [cost=627] -> (ISA.MEP::MOV 2 1) (ISA.MEP::NOR 2 1) | sat=proved | parity=10/10
+  negl d0        [cost=627] -> (ISA.MEP::NEG 2 1) | sat=proved | parity=10/10
+  addql #5,d0    [cost=627] -> (ISA.MEP::MOV 2 1) (ISA.MEP::ADD_I6 2 5) | sat=proved | parity=10/10
+  addql #8,d0    [cost=627] -> (ISA.MEP::MOV 2 1) (ISA.MEP::ADD_I6 2 8) | sat=proved | parity=10/10
+  subql #3,d0    [cost=627] -> (ISA.MEP::MOV 2 1) (ISA.MEP::ADD_I6 2 61) | sat=proved | parity=10/10
+  moveq #x5A,d0  [cost=627] -> (ISA.MEP::MOV_I8 2 90) | sat=proved | parity=10/10
+  moveq #-7,d0   [cost=627] -> (ISA.MEP::MOV_I8 2 249) | sat=proved | parity=10/10
+m68k -> mep single-insn: 8/8 SAT-proved, 80/80 runs match
+m68k -> mep composed kernel [cost=2508] -> (ISA.MEP::MOV_I8 3 252) (ISA.MEP::MOV 4 1) (ISA.MEP::ADD_I6 4 5) (ISA.MEP::SUB 3 4) (ISA.MEP::NEG 2 3) | sat=proved | parity=10/10
+[exit 0]

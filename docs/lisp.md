@@ -167,6 +167,7 @@ The ISA packages, one a line in alphabetical order (a new ISA adds its own line)
 - `ISA.MALBOLGE`
 - `ISA.M68K`
 - `ISA.MICROBLAZE`
+- `ISA.MEP`
 - `ISA.MIPS`
 - `ISA.MN10300`
 - `ISA.MTL`

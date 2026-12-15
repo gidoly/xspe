@@ -520,6 +520,10 @@ src/isa/nds32     Andes NDS32 / AndeStar V3 (v3f, v3m): all 676 16/32-bit encodi
 src/isa/v810      NEC V810 / VUE 32-bit little-endian RISC (v810vue, v810): all 91 16/32-bit
                   encodings generated from MAME (tools/isagen/v810.lisp), bit-string ops,
                   CAXI atomic, IEEE 754 single FPU and VUE extensions ([V810UM], [MAME-V810])
+src/isa/mep       Toshiba MeP 32-bit little-endian RISC (mepc4, PS Vita F00D): 16/32-bit
+                  encodings, ALU/shift/mul/div/DSP, indirect/SP/TP/disp16/abs24 memory,
+                  bit-memory, branches, hardware repeat/erepeat, control registers/bus,
+                  and auto-extracted single-ISA host tiles (src/isel/mep.lisp)
 src/sys/ps3       the PlayStation 3: machine.cmake (its ISAs and areas), its glue,
                   main.lisp (the binary's entry, docs/run.md)
 src/sched         the thread machinery the OS HLE areas (LV2, Horizon's kernel) share: the thread table, the clock, waits,

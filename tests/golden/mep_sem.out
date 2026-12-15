@@ -1,0 +1,46 @@
+mov_i8 -5 + add_i6 15 -> r1=10                   0000000A
+mov_i16 -1000 -> r2                              FFFFFC18
+movu_i16 #xBEEF -> r3                            0000BEEF
+movh + or3 -> r4=#xDEADBEEF                      DEADBEEF
+movu_i24 -> r5=#x00123456                        00123456
+add3 -5 + -1000 -> r6=-1005                      FFFFFC13
+add3_i16 + sub -> r7                             0000BED6
+neg r1(10) -> r8=-10                             FFFFFFF6
+mov r9 <- r8                                     FFFFFFF6
+and/or3/xor3 -> r1=#x0FFF                        00000FFF
+and3 + nor -> r3=~#xFF                           FFFFFF00
+sll_i5 + srl_i5 -> r2=#xFF                       000000FF
+sra_i5 -16 >> 2 -> r4=-4                         FFFFFFFC
+sl1ad3 (3<<1)+#xFF -> r6                         00000105
+sl2ad3 (3<<2)+#xFF -> r7                         0000010B
+slt3_r -4 < 3 -> 1                               00000001
+sltu3_r #xFFFFFFFC < 3 -> 0                      00000000
+extb #x80FE -> -2                                FFFFFFFE
+extub #x80FE -> #xFE                             000000FE
+exth #x80FE -> #xFFFF80FE                        FFFF80FE
+extuh -2 -> #x0000FFFE                           0000FFFE
+mul -7*6 -> hi=#xFFFFFFFF                        FFFFFFFF
+mul -7*6 -> lo=-42                               FFFFFFD6
+div 25/4 -> quot=6                               00000006
+div 25/4 -> rem=1                                00000001
+abs |-10 - 5| -> 15                              0000000F
+ssarb (25+2)&3 * 8 -> 24                         00000018
+sw/lw indirect -> #x12345680                     12345680
+lb #x80 -> #xFFFFFF80                            FFFFFF80
+lbu #x80 -> #x00000080                           00000080
+lh_d16 +2 -> #x00001234                          00001234
+sw_abs/lw_abs -> #x12345680                      12345680
+bsetm/btstm bit 2 -> 4                           00000004
+bclrm/bnotm -> #x81                              00000081
+beqi/bgei taken -> r1=0                          00000000
+stcb/ldcb -> r4=#xCAFE                           0000CAFE
+ei -> PSW.IEC=1                                  00000001
+di -> PSW.IEC=0                                  00000000
+swi 2 -> exc=+exc-swi+                           00000002
+swi 2 -> swi-num=2                               00000002
+mep-emit 16-bit advances by 2                    00000002
+mep-emit 32-bit advances by 4                    00000006
+mep-decode add3 roundtrip                        00000022
+mep-decode or3 roundtrip                         00000029
+44 checks, 0 wrong
+[exit 0]

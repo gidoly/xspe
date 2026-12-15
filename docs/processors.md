@@ -60,7 +60,7 @@ whose licence allows it (binutils, open-gpu-doc, a CC0 or MIT file).
 | `ps5` | Tempest | audio (an adapted compute unit) | no | no public ISA beyond RDNA's |
 | `vita` | Cortex-A9 | CPU | yes: `a32`, model `a9` | |
 | `vita` | SGX543MP4+ shaders, SceGxm | shaders, GPU | yes: `usse`, `gxm` | |
-| `vita` | the security processor and the media cores (Toshiba MeP) | CPU | no | binutils' `mep-opc.c` (GPL-3.0, pinned `binutils`): gen; only for an LLE of the security side |
+| `vita` | the security processor and the media cores (Toshiba MeP) | CPU | yes: `mep`, model `mepc4` | |
 | `nx`, `ounce` | Cortex-A57, A78C | CPU | yes: `a64` | |
 | `nx`, `ounce` | Maxwell, Ampere (with its tensor cores' MMA) | shaders, GPU | yes: `sm53`, `sm86`, `mme`, `mme2` | |
 | `n64` | VR4300 | CPU | yes: `mips`, model `vr4300` | |
