@@ -1061,8 +1061,8 @@
   nil)
 
 (defun sps-emit-no-contraction (sh)
-  "decorate every floating-point add, sub, mul and div in SH with NoContraction so the driver neither
-   fuses nor reassociates across rounding or denormal-flush boundaries"
+  "decorate every floating-point arithmetic and conversion result in SH with NoContraction so the driver
+   neither fuses, reassociates, nor collapses conversions across rounding or denormal-flush boundaries"
   (declare (type spv-shader sh))
   (let* ((m (sps-m sh))
          (code (spvm-code m))
@@ -1079,7 +1079,16 @@
                    (or (= op (spv-opcode OpFAdd))
                        (= op (spv-opcode OpFSub))
                        (= op (spv-opcode OpFMul))
-                       (= op (spv-opcode OpFDiv))))
+                       (= op (spv-opcode OpFDiv))
+                       (= op (spv-opcode OpFRem))
+                       (= op (spv-opcode OpFMod))
+                       (= op (spv-opcode OpFmaKHR))
+                       (= op (spv-opcode OpFNegate))
+                       (= op (spv-opcode OpFConvert))
+                       (= op (spv-opcode OpConvertSToF))
+                       (= op (spv-opcode OpConvertUToF))
+                       (= op (spv-opcode OpConvertFToS))
+                       (= op (spv-opcode OpConvertFToU))))
           (let ((res (aref code (+ i 2))))
             (declare (type u32 res))
             (unless (= res 0)

@@ -166,6 +166,41 @@
       (spvc-check= "fp64-flow floats" (sm86spv-floats x) 1)
       (spvc-check= "fp64-flow cap-f64" has-f64 t)))
 
+  ;; 1c. Compute harness: i2f -> f2f64 -> dadd -> dmul -> f2f64 NoContraction guard
+  ;; (prevents drivers such as RADV/NIR from folding f2f64(i2f32(x)) into i2f64(x) across f32 rounding)
+  (let ((words (spvc-asm
+                '((i2f-rr :rd 20 :rb 1 :f84w2 2 :f75w2 2 :f78w2 0 :b74 1)
+                  (i2f-rr :rd 21 :rb 2 :f84w2 2 :f75w2 2 :f78w2 0 :b74 1)
+                  (f2f64-rr :rd 22 :rb 20 :f75w2 3 :f84w2 2 :f78w2 0 :b80 0)
+                  (f2f64-rr :rd 24 :rb 21 :f75w2 3 :f84w2 2 :f78w2 0 :b80 0)
+                  (dadd-rr :rd 26 :ra 22 :rc 24 :a-neg 1)
+                  (dmul-rr :rd 28 :ra 26 :rb 24 :b-abs 1)
+                  (f2f64-rr :rd 30 :rb 28 :f75w2 2 :f84w2 3 :f78w2 0 :b80 0)
+                  (exit)))))
+    (loop for w in words for i from 0 do (setf (aref (sm86spv-code x) i) w))
+    (let ((m (sm86spv-translate x (length words) 0 1))
+          (noc-ids nil)
+          (conv-ids nil)
+          (nc (isa.spirv::spv-enum isa.spirv::Decoration isa.spirv::NoContraction))
+          (op-dec (isa.spirv::spv-opcode isa.spirv::OpDecorate))
+          (op-stof (isa.spirv::spv-opcode isa.spirv::OpConvertSToF))
+          (op-fcvt (isa.spirv::spv-opcode isa.spirv::OpFConvert))
+          (op-fadd (isa.spirv::spv-opcode isa.spirv::OpFAdd))
+          (op-fmul (isa.spirv::spv-opcode isa.spirv::OpFMul)))
+      (spvc-write-spv "sm86-fp64-nocontract" x m)
+      (loop with at = 5 while (< at m)
+            for w = (aref (sm86spv-words x) at)
+            for len = (ash w -16) for op = (logand w #xFFFF)
+            do (when (and (= op op-dec) (= len 3) (= (aref (sm86spv-words x) (+ at 2)) nc))
+                 (push (aref (sm86spv-words x) (+ at 1)) noc-ids))
+               (when (or (= op op-stof) (= op op-fcvt) (= op op-fadd) (= op op-fmul))
+                 (push (aref (sm86spv-words x) (+ at 2)) conv-ids))
+               (incf at len))
+      (spvc-check= "fp64-nocontract count" (>= (length conv-ids) 7) t)
+      (spvc-check= "fp64-nocontract all decorated"
+                   (every (lambda (id) (member id noc-ids)) conv-ids)
+                   t)))
+
   ;; 2. Control flow: isetp, divergent bra, bssy/bsync, warpsync
   (let ((words (spvc-asm
                 '((isetp-rr :ra 1 :rb 2 :cmp 1 :signed 1 :pred-d 1 :pred-dn 2)
