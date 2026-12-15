@@ -1,0 +1,45 @@
+r0 stays 0                                       00000000
+addi pos                                         0000000F
+addi neg                                         FFFFFFFB
+add wrap                                         0000000A
+sub neg                                          00000014
+nor bitwise                                      FFFFFFF0
+slt signed                                       00000001
+sltu unsigned                                    00000000
+sltiu sext imm                                   00000001
+sra -2>>1                                        FFFFFFFF
+srl -2>>1                                        7FFFFFFF
+srav                                             F8000000
+slmv                                             00000100
+srmv                                             08000000
+ado16 dual 16-bit add                            12350001
+ram rot+mask                                     001234F0
+mrgb byte merge                                  003400FF
+andoi                                            12340FF0
+andoui                                           0204FFFF
+orui                                             A0010002
+be byte0 at +0                                   00000011
+be byte3 at +3                                   000000FE
+lb sign-ext                                      FFFFFFFE
+lbu zero-ext                                     000000FE
+lh sign-ext                                      FFFF80FE
+lhu zero-ext                                     000080FE
+lw big-endian                                    112280FE
+ldw even rt=[addr+4]                             CAFEBABE
+ldw odd rt+1=[addr]                              DEADBEEF
+beql untaken nullified                           00000000
+beq delay slot ran                               00000007
+beq skipped r4                                   00000000
+jal/jr ran both delay slots                      0000000B
+jr delay slot ran                                0000002C
+bmb0 + bbin delay slots ran                      00000037
+break exc                                        00000003
+stop on break                                    00000002
+emit pos                                         00000004
+emit refused pos                                 00000004
+decode emitted addi                              00000014
+cost alu                                         00000001
+cost lw                                          00000002
+cost ldw                                         00000003
+insn count iq2000                                00000090
+44 checks, 0 wrong
