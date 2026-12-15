@@ -926,7 +926,11 @@ _LISP_PURE_OPS = frozenset({
 })
 _LISP_SKIP_ROOT_OPS = frozenset({'DEFPACKAGE', 'IN-PACKAGE', 'EXPORT', 'DECLAIM', 'PROCLAIM'})
 _LISP_SAFE_CONST_OPS = frozenset({'DEFCONSTANT', 'DEFPARAMETER', 'DEFVAR'})
-_LISP_DEF_OPS = frozenset({'DEFUN', 'DEFMACRO'})
+_LISP_EW_SITUATIONS = {
+    ':COMPILE-TOPLEVEL': ':COMPILE-TOPLEVEL', 'COMPILE': ':COMPILE-TOPLEVEL',
+    ':LOAD-TOPLEVEL': ':LOAD-TOPLEVEL', 'LOAD': ':LOAD-TOPLEVEL',
+    ':EXECUTE': ':EXECUTE', 'EVAL': ':EXECUTE',
+}
 
 
 class _LispParseError(Exception):
@@ -1132,8 +1136,10 @@ def lisp_parse(text):
             return ('#(', tuple(items))
         if t == ')':
             raise _LispParseError('unexpected )')
-        if t in ("'", '`', ',', ',@', "#'"):
+        if t in ("'", "#'"):
             return ('Q', parse_one())
+        if t in ('`', ',', ',@'):
+            return (t, parse_one())
         if t == '#.':
             return ('#.', parse_one())
         if t in ('#+', '#-'):
@@ -1152,7 +1158,7 @@ def _lisp_has_read_eval(form):
     if isinstance(form, tuple):
         if form[0] == '#.':
             return True
-        if form[0] in ('Q', '#+', '#-'):
+        if form[0] in ('Q', '`', ',', ',@', '#+', '#-'):
             return any(_lisp_has_read_eval(x) for x in form[1:])
         if form[0] == '#(':
             return any(_lisp_has_read_eval(x) for x in form[1])
@@ -1185,7 +1191,7 @@ def _lisp_collect_syms(form, out):
         tag = form[0]
         if tag == 'SYM':
             out.add(form[1])
-        elif tag in ('Q', '#.', '#+', '#-'):
+        elif tag in ('Q', '`', ',', ',@', '#.', '#+', '#-'):
             for x in form[1:]:
                 _lisp_collect_syms(x, out)
         elif tag == '#(':
@@ -1193,47 +1199,87 @@ def _lisp_collect_syms(form, out):
                 _lisp_collect_syms(x, out)
 
 
+def _lisp_unwrap_top(forms, sit_ctx=()):
+    """Yield (sit_ctx, form) flattening top-level PROGN and load/execute EVAL-WHEN wrappers."""
+    for f in forms:
+        if isinstance(f, list) and f and isinstance(f[0], tuple) and f[0][0] == 'SYM':
+            op = f[0][1]
+            if op == 'PROGN':
+                yield from _lisp_unwrap_top(f[1:], sit_ctx)
+                continue
+            if op == 'EVAL-WHEN' and len(f) >= 2 and isinstance(f[1], list):
+                if all(isinstance(s, tuple) and s[0] in ('KW', 'SYM') and s[1] in _LISP_EW_SITUATIONS
+                       for s in f[1]):
+                    sits = frozenset(_LISP_EW_SITUATIONS[s[1]] for s in f[1])
+                    if ':LOAD-TOPLEVEL' in sits or ':EXECUTE' in sits:
+                        yield from _lisp_unwrap_top(f[2:], sit_ctx + (tuple(sorted(sits)),))
+                        continue
+        yield (sit_ctx, f)
+
+
+def _lisp_def_name(f, allow_macro=False):
+    """Return ('def'|'const', symbol_name) for a sound definition/constant form, or None for whole-file/root."""
+    if _lisp_has_read_eval(f):
+        return None
+    if not isinstance(f, list) or len(f) < 2:
+        return None
+    head, name = f[0], f[1]
+    if not (isinstance(head, tuple) and head[0] == 'SYM' and isinstance(name, tuple) and name[0] == 'SYM'):
+        return None
+    op = head[1]
+    if op == 'DEFUN':
+        if len(f) < 3 or not isinstance(f[2], list):
+            return None
+        return ('def', name[1])
+    if op in ('DEFGENERIC', 'DEFMETHOD'):
+        if len(f) < 3:
+            return None
+        return ('def', name[1])
+    if allow_macro and op == 'DEFMACRO':
+        return ('def', name[1])
+    if op in _LISP_SAFE_CONST_OPS:
+        if len(f) > 4:
+            return None
+        if len(f) >= 3 and not _lisp_is_pure_const(f[2]):
+            return None
+        if len(f) == 4 and not (isinstance(f[3], tuple) and f[3][0] == 'LIT'):
+            return None
+        return ('const', name[1])
+    return None
+
+
 def lisp_changed_defs(old_text, new_text):
-    """Return set of uppercased local symbol names for pure defun / pure-const defvar|defparameter|defconstant
-    changes, or None when any macro/package/struct/read-eval/top-level/unknown form changed (whole-file reach)."""
+    """Return set of uppercased local symbol names for pure defun/defgeneric/defmethod or pure-const
+    defvar|defparameter|defconstant changes (including inside top-level progn and load/execute eval-when),
+    or None when any macro/package/struct/read-eval/eval-when-situation/unknown form changed (whole-file reach)."""
     try:
-        old_forms = lisp_parse(old_text)
-        new_forms = lisp_parse(new_text)
+        old_items = list(_lisp_unwrap_top(lisp_parse(old_text)))
+        new_items = list(_lisp_unwrap_top(lisp_parse(new_text)))
     except _LispParseError:
         return None
     from collections import Counter
-    old_c = Counter(repr(f) for f in old_forms)
-    new_c = Counter(repr(f) for f in new_forms)
+    old_c = Counter((ctx, repr(f)) for ctx, f in old_items)
+    new_c = Counter((ctx, repr(f)) for ctx, f in new_items)
     if old_c == new_c:
         return set()
-    changed_forms = []
-    seen_repr = set()
-    for f in old_forms + new_forms:
-        r = repr(f)
-        if old_c[r] != new_c[r] and r not in seen_repr:
-            seen_repr.add(r)
-            changed_forms.append(f)
     syms = set()
-    for f in changed_forms:
-        if _lisp_has_read_eval(f):
-            return None
-        if not isinstance(f, list) or len(f) < 2:
-            return None
-        head, name = f[0], f[1]
-        if not (isinstance(head, tuple) and head[0] == 'SYM'):
-            return None
-        if not (isinstance(name, tuple) and name[0] == 'SYM'):
-            return None
-        op = head[1]
-        if op == 'DEFUN':
-            if len(f) < 3:
-                return None
-            syms.add(name[1])
-        elif op in _LISP_SAFE_CONST_OPS:
-            if len(f) >= 3 and not _lisp_is_pure_const(f[2]):
-                return None
-            syms.add(name[1])
-        else:
+    old_ctxs, new_ctxs = {}, {}
+    seen = set()
+    for is_new, items in ((False, old_items), (True, new_items)):
+        ctxs = new_ctxs if is_new else old_ctxs
+        for ctx, f in items:
+            key = (ctx, repr(f))
+            if old_c[key] != new_c[key]:
+                info = _lisp_def_name(f, allow_macro=False)
+                if info is None:
+                    return None
+                sname = info[1]
+                ctxs.setdefault(sname, set()).add(ctx)
+                if key not in seen:
+                    seen.add(key)
+                    syms.add(sname)
+    for sname in syms:
+        if sname in old_ctxs and sname in new_ctxs and old_ctxs[sname] != new_ctxs[sname]:
             return None
     return syms
 
@@ -1256,47 +1302,48 @@ class LispIndex:
             return None
         roots = set()
         defs = {}
-        for f in forms:
+        for _, f in _lisp_unwrap_top(forms):
             if isinstance(f, list) and f and isinstance(f[0], tuple) and f[0][0] == 'SYM':
-                op = f[0][1]
-                if op in _LISP_SKIP_ROOT_OPS:
+                if f[0][1] in _LISP_SKIP_ROOT_OPS:
                     continue
-                if op in _LISP_DEF_OPS and len(f) >= 2 and isinstance(f[1], tuple) and f[1][0] == 'SYM':
-                    sname = f[1][1]
-                    refs = defs.setdefault(sname, set())
+                info = _lisp_def_name(f, allow_macro=True)
+                if info is not None:
+                    refs = defs.setdefault(info[1], set())
                     for item in f[2:]:
                         _lisp_collect_syms(item, refs)
                     continue
             _lisp_collect_syms(f, roots)
-        self._cache[rel] = (roots, defs)
+        rev = {}
+        for caller, targets in defs.items():
+            for tgt in targets:
+                rev.setdefault(tgt, set()).add(caller)
+        self._cache[rel] = (roots, defs, rev)
         return self._cache[rel]
 
     def reaches(self, lisp_inputs, changed_syms):
         if not changed_syms:
             return False
+        graphs = []
         roots = set()
-        defs = {}
         for rel in lisp_inputs:
             g = self._file_graph(rel)
             if g is None:
                 return True
-            f_roots, f_defs = g
-            roots |= f_roots
-            for k, v in f_defs.items():
-                defs.setdefault(k, set()).update(v)
+            graphs.append(g)
+            roots |= g[0]
         if roots & changed_syms:
             return True
-        seen = set(roots)
-        work = [s for s in roots if s in defs]
+        seen = set(changed_syms)
+        work = list(changed_syms)
         while work:
             cur = work.pop()
-            for nxt in defs.get(cur, ()):
-                if nxt in changed_syms:
-                    return True
-                if nxt not in seen:
-                    seen.add(nxt)
-                    if nxt in defs:
-                        work.append(nxt)
+            for _, _, f_rev in graphs:
+                for caller in f_rev.get(cur, ()):
+                    if caller in roots:
+                        return True
+                    if caller not in seen:
+                        seen.add(caller)
+                        work.append(caller)
         return False
 
 

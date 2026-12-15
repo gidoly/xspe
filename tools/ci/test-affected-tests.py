@@ -428,7 +428,105 @@ with tempfile.TemporaryDirectory() as tmp:
          has=["-R '^(t_other)$'", 'targets: other'],
          hasnot=['ctil'])
 
-    # Path normalization unit parity (Windows backslashes vs POSIX forward slashes)
+    # Top-level (eval-when ...) and (progn ...) unwrapping integration tests in repo2
+    ew_base = (
+        '(defpackage :test (:use :cl))\n'
+        '(in-package :test)\n'
+        '(eval-when (:compile-toplevel :load-toplevel :execute)\n'
+        '  (export \'(fn-a fn-b fn-unused))\n'
+        '  (declaim (notinline fn-a fn-b fn-unused))\n'
+        '  (defstruct box val)\n'
+        '  (defconstant +pure+ 10)\n'
+        '  (defvar *nonpure* (make-tbl \'init-only))\n'
+        '  (defmacro with-b (x) `(fn-b ,x))\n'
+        '  (defun helper-a () (+ +pure+ 2))\n'
+        '  (defun fn-a () (helper-a))\n'
+        '  (progn\n'
+        '    (defun fn-b (x) (+ x 3))\n'
+        '    (defun fn-unused () 99)))\n'
+    )
+    commit(repo2, 'wrap lib.lisp in eval-when and progn', lib_dot_lisp=ew_base)
+
+    # 1) Edit a single defun inside (eval-when (:compile-toplevel :load-toplevel :execute) ...) -> only t_ctil_a & t_ctil_read
+    commit(repo2, 'edit helper-a inside eval-when',
+           lib_dot_lisp=ew_base.replace('(defun helper-a () (+ +pure+ 2))',
+                                        '(defun helper-a () (+ +pure+ 3))'))
+    case('eval-when unwrap: single defun edit',
+         tool('--build', build2, 'HEAD~1..HEAD'),
+         has=["-R '^(t_ctil_a|t_ctil_read)$'",
+              'definition-level reach (lib.lisp: HELPER-A): pruned 2 test(s)'],
+         hasnot=['t_ctil_b', 't_ctil_macro', 't_other'])
+
+    # 2) Edit pure-const defconstant inside eval-when -> transitive reach to t_ctil_a only (t_ctil_b & t_ctil_macro pruned!)
+    commit(repo2, 'edit +pure+ inside eval-when',
+           lib_dot_lisp=ew_base.replace('(defun helper-a () (+ +pure+ 2))',
+                                        '(defun helper-a () (+ +pure+ 3))')
+                               .replace('(defconstant +pure+ 10)', '(defconstant +pure+ 20)'))
+    case('eval-when unwrap: pure-const defconstant transitive reach',
+         tool('--build', build2, 'HEAD~1..HEAD'),
+         has=["-R '^(t_ctil_a|t_ctil_read)$'",
+              'definition-level reach (lib.lisp: +PURE+): pruned 2 test(s)'],
+         hasnot=['t_ctil_b', 't_ctil_macro'])
+
+    # 3) Edit fn-b inside nested (progn ...) inside (eval-when ...) -> reaches t_ctil_b, t_ctil_macro, t_ctil_read; prunes t_ctil_a
+    ew_cur = ew_base.replace('(defun helper-a () (+ +pure+ 2))',
+                             '(defun helper-a () (+ +pure+ 3))').replace(
+                             '(defconstant +pure+ 10)', '(defconstant +pure+ 20)')
+    commit(repo2, 'edit fn-b inside nested progn in eval-when',
+           lib_dot_lisp=ew_cur.replace('(defun fn-b (x) (+ x 3))', '(defun fn-b (x) (+ x 4))'))
+    case('progn inside eval-when: single defun transitive reach through macro',
+         tool('--build', build2, 'HEAD~1..HEAD'),
+         has=["-R '^(t_ctil_b|t_ctil_macro|t_ctil_read)$'",
+              'definition-level reach (lib.lisp: FN-B): pruned 1 test(s)'],
+         hasnot=['t_ctil_a'])
+
+    # 4) Edit unused defun inside eval-when -> 0 non-read tests reached (only t_ctil_read)
+    ew_cur = ew_cur.replace('(defun fn-b (x) (+ x 3))', '(defun fn-b (x) (+ x 4))')
+    commit(repo2, 'edit fn-unused inside progn in eval-when',
+           lib_dot_lisp=ew_cur.replace('(defun fn-unused () 99)', '(defun fn-unused () 100)'))
+    case('eval-when + progn: unused defun prunes all 3 non-read tests',
+         tool('--build', build2, 'HEAD~1..HEAD'),
+         has=["-R '^(t_ctil_read)$'",
+              'definition-level reach (lib.lisp: FN-UNUSED): pruned 3 test(s)'],
+         hasnot=['t_ctil_a', 't_ctil_b', 't_ctil_macro'])
+
+    # 5) Conservative fallbacks inside eval-when: defstruct, defmacro, non-pure defvar, situation change
+    ew_cur = ew_cur.replace('(defun fn-unused () 99)', '(defun fn-unused () 100)')
+    commit(repo2, 'edit defstruct inside eval-when falls back',
+           lib_dot_lisp=ew_cur.replace('(defstruct box val)', '(defstruct box val tag)'))
+    case('eval-when conservative fallback: defstruct',
+         tool('--build', build2, 'HEAD~1..HEAD'),
+         has=["-R '^(t_ctil_a|t_ctil_b|t_ctil_macro|t_ctil_read)$'"],
+         hasnot=['definition-level reach'])
+
+    ew_cur = ew_cur.replace('(defstruct box val)', '(defstruct box val tag)')
+    commit(repo2, 'edit defmacro inside eval-when falls back',
+           lib_dot_lisp=ew_cur.replace('(defmacro with-b (x) `(fn-b ,x))',
+                                       '(defmacro with-b (x) `(fn-b (+ ,x 2)))'))
+    case('eval-when conservative fallback: defmacro',
+         tool('--build', build2, 'HEAD~1..HEAD'),
+         has=["-R '^(t_ctil_a|t_ctil_b|t_ctil_macro|t_ctil_read)$'"],
+         hasnot=['definition-level reach'])
+
+    ew_cur = ew_cur.replace('(defmacro with-b (x) `(fn-b ,x))', '(defmacro with-b (x) `(fn-b (+ ,x 2)))')
+    commit(repo2, 'edit non-pure defvar inside eval-when falls back',
+           lib_dot_lisp=ew_cur.replace('(defvar *nonpure* (make-tbl \'init-only))',
+                                       '(defvar *nonpure* (make-tbl \'init-only \'extra))'))
+    case('eval-when conservative fallback: non-pure defvar',
+         tool('--build', build2, 'HEAD~1..HEAD'),
+         has=["-R '^(t_ctil_a|t_ctil_b|t_ctil_macro|t_ctil_read)$'"],
+         hasnot=['definition-level reach'])
+
+    ew_cur = ew_cur.replace('(defvar *nonpure* (make-tbl \'init-only))', '(defvar *nonpure* (make-tbl \'init-only \'extra))')
+    commit(repo2, 'edit eval-when situation list falls back',
+           lib_dot_lisp=ew_cur.replace('(eval-when (:compile-toplevel :load-toplevel :execute)',
+                                       '(eval-when (:load-toplevel :execute)'))
+    case('eval-when conservative fallback: situation list changed',
+         tool('--build', build2, 'HEAD~1..HEAD'),
+         has=["-R '^(t_ctil_a|t_ctil_b|t_ctil_macro|t_ctil_read)$'"],
+         hasnot=['definition-level reach'])
+
+    # Path normalization & Lisp unit tests (unwrap, situations, defgeneric/defmethod, conservative fallbacks)
     spec = importlib.util.spec_from_file_location('affected_tests_mod', TOOL)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -437,6 +535,59 @@ with tempfile.TemporaryDirectory() as tmp:
             or mod.lisp_changed_defs('(defun f (x) #.(+ 1 2))', '(defun f (x) #.(+ 1 3))') is not None):
         bad += 1
         print('FAIL unit parity checks')
+
+    # Unit checks for lisp_changed_defs unwrapping and conservative fallbacks
+    lcd = mod.lisp_changed_defs
+    if (lcd('(eval-when (:compile-toplevel :load-toplevel :execute) (defun f () 1) (defun g () 2))',
+            '(eval-when (:compile-toplevel :load-toplevel :execute) (defun f () 9) (defun g () 2))') != {'F'}
+            or lcd('(progn (eval-when (:load-toplevel :execute) (defparameter *p* \'(a b))))',
+                   '(progn (eval-when (:load-toplevel :execute) (defparameter *p* \'(a c))))') != {'*P*'}
+            or lcd('(defun f () 1)', '(progn (defun f () 1))') != set()
+            or lcd('(eval-when (:compile-toplevel) (defun f () 1))',
+                   '(eval-when (:compile-toplevel) (defun f () 2))') is not None
+            or lcd('(eval-when (:load-toplevel :execute) (defun f () 1))',
+                   '(eval-when (:compile-toplevel :load-toplevel :execute) (defun f () 1))') is not None
+            or lcd('(defun f () 1)',
+                   '(eval-when (:compile-toplevel :load-toplevel :execute) (defun f () 1))') is not None
+            or lcd('(defgeneric gf (x)) (defmethod gf ((x integer)) (+ x 1))',
+                   '(defgeneric gf (x)) (defmethod gf ((x integer)) (+ x 2))') != {'GF'}
+            or lcd('(declaim (notinline f))', '(declaim (inline f))') is not None
+            or lcd('(proclaim \'(special *x*))', '(proclaim \'(special *y*))') is not None
+            or lcd('(in-package :a)', '(in-package :b)') is not None
+            or lcd('(definsn ppu addi "001110 rt:5 ra:5 si:16" 1)',
+                   '(definsn ppu addi "001110 rt:5 ra:5 si:16" 2)') is not None
+            or lcd('(defcostmodel m :isa :x86 :role :cpu)',
+                   '(defcostmodel m :isa :x86 :role :gpu)') is not None
+            or lcd('(define-entry e "e" () 1)', '(define-entry e "e" () 2)') is not None
+            or lcd('(defvar *q* `(1 ,x))', '(defvar *q* `(2 ,x))') is not None):
+        bad += 1
+        print('FAIL lisp_changed_defs unit checks')
+
+    # Unit checks for LispIndex._file_graph with eval-when, progn, pure-const, defmethod, and roots
+    with tempfile.TemporaryDirectory() as ltmp:
+        write(ltmp, 'lib.lisp',
+              '(in-package :t)\n'
+              '(eval-when (:compile-toplevel :load-toplevel :execute)\n'
+              '  (export \'(u1 u2))\n'
+              '  (declaim (notinline u1))\n'
+              '  (defconstant +c1+ 1)\n'
+              '  (defconstant +c2+ 2)\n'
+              '  (defvar *np* (make-tbl \'fn-np))\n'
+              '  (defun leaf-used () +c1+)\n'
+              '  (defun leaf-unused () +c2+)\n'
+              '  (defmethod gm ((x integer)) (leaf-used)))\n'
+              '(progn (defun run-gm () (gm 1)))\n')
+        write(ltmp, 'app.lisp', '(run-gm)\n')
+        idx = mod.LispIndex(ltmp)
+        if (not idx.reaches(['lib.lisp', 'app.lisp'], {'+C1+'})
+                or not idx.reaches(['lib.lisp', 'app.lisp'], {'LEAF-USED'})
+                or not idx.reaches(['lib.lisp', 'app.lisp'], {'GM'})
+                or not idx.reaches(['lib.lisp', 'app.lisp'], {'FN-NP'})
+                or idx.reaches(['lib.lisp', 'app.lisp'], {'+C2+'})
+                or idx.reaches(['lib.lisp', 'app.lisp'], {'LEAF-UNUSED'})
+                or idx.reaches(['lib.lisp', 'app.lisp'], {'U1'})):
+            bad += 1
+            print('FAIL LispIndex unit checks')
 
 print('OK' if bad == 0 else '%d failed' % bad)
 sys.exit(1 if bad else 0)
