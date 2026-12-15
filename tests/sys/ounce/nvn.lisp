@@ -143,4 +143,15 @@
     (t-check "ounce 0xC9 compute block z/shared" (nr32 (+ prg +prg-block-z+)) (logior 2 (ash #x400 16)))
     (t-check "ounce 0xC9 mesh addr" (nr64 (+ prg +prg-mesh+)) (+ +t-obj-base+ #x24000))
     (nw16 (+ ctrlm +nvn-ctrl-ounce-stage+) 8)
-    (t-check "ounce 0xC9 stage 8 refused" (nvn-program-set-shaders prg 1 (+ sdata 16)) 0)))
+    (t-check "ounce 0xC9 stage 8 refused" (nvn-program-set-shaders prg 1 (+ sdata 16)) 0)
+    (nw16 (+ ctrlm +nvn-ctrl-ounce-stage+) +nvn-stage-fragment+)
+    (nw8 (+ ctrlm +nvn-ctrl-ounce-early-z+) 1)
+    (t-check "ounce 0xC9 fragment early-z set"
+             (list (nvn-program-set-shaders prg 1 (+ sdata 16))
+                   (if (logbitp +prg-flag-early-z+ (nr8 (+ prg +prg-cb-on+))) 1 0))
+             '(1 1))
+    (nw8 (+ ctrlm +nvn-ctrl-ounce-early-z+) 0)
+    (t-check "ounce 0xC9 fragment early-z clear"
+             (list (nvn-program-set-shaders prg 1 (+ sdata 16))
+                   (if (logbitp +prg-flag-early-z+ (nr8 (+ prg +prg-cb-on+))) 1 0))
+             '(1 0))))

@@ -689,7 +689,9 @@
     (declare (type single-float n f sz tz))
     (nvn-cb-emit-z-clip cb)
     (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-viewport-scale-z 0) (f32-bits sz))
-    (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-viewport-offset-z 0) (f32-bits tz)))
+    (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-viewport-offset-z 0) (f32-bits tz))
+    (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-viewport-clip-min-z 0) (f32-bits (if (< n f) n f)))
+    (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-viewport-clip-max-z 0) (f32-bits (if (> n f) n f))))
   nil)
 
 (defun nvn-cmd-set-scissor (cb x y w h)

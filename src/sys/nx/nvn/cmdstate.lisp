@@ -121,7 +121,9 @@
                (tz (if from0 nf (* 0.5 (+ ff nf)))))
           (declare (type (unsigned-byte 32) i) (type single-float nf ff sz tz))
           (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-viewport-scale-z i) (f32-bits sz))
-          (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-viewport-offset-z i) (f32-bits tz))))))
+          (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-viewport-offset-z i) (f32-bits tz))
+          (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-viewport-clip-min-z i) (f32-bits (if (< nf ff) nf ff)))
+          (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-viewport-clip-max-z i) (f32-bits (if (> nf ff) nf ff)))))))
   nil)
 
 (defun nvn-cmd-set-viewport-swizzles (cb first n swizzles)

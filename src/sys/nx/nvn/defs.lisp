@@ -293,7 +293,8 @@
 (defconstant +prg-block-z+ 76)    ; u16 bz, u16 shared
 (defconstant +prg-sample-shading+ 80) ; u16: SetSampleShading's mode (progqueue.lisp)
 (defconstant +prg-sub-mask+ 82)       ; u8: bitmask of stages whose shader control section declared subroutines
-(defconstant +prg-cb-on+ 83)          ; u8: bitmask of stages 0..5 with valid constant bank 1
+(defconstant +prg-cb-on+ 83)          ; u8: bits 0..5 = stages 0..5 constant bank 1 valid; bit 6 = fragment mandated early-z
+(defconstant +prg-flag-early-z+ 6)    ; bit in +prg-cb-on+: fragment stage requests SET_API_MANDATED_EARLY_Z (UNVERIFIED)
 (defconstant +prg-comp-cb-off+ 84)    ; s32: signed delta (cb - code-off) for compute stage
 (defconstant +prg-task+ 88)           ; u64 Ounce task stage code address (0 = none)
 (defconstant +prg-mesh+ 96)           ; u64 Ounce mesh stage code address (0 = none)
