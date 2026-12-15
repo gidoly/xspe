@@ -1,0 +1,9 @@
+ok se SHA-512 abc
+ok se SHA-384 abc
+ok se SHA-384 trailing HASH_RESULT[12..15] cleared
+ok se SHA-512 empty
+ok se SHA-512 112-byte two-block boundary
+ok se SHA-512 part 1 updates MSG_LEFT
+ok se SHA-512 part 2 final digest + clears MSG_LEFT
+PASS
+[exit 0]

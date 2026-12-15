@@ -1,4 +1,4 @@
-;;;; se.lisp - Tegra's security engine (SE): AES with key slots (ECB, CBC, OFB, CTR), SHA-256, its random numbers.
+;;;; se.lisp - Tegra's security engine (SE): AES with key slots (ECB, CBC, OFB, CTR), SHA-1/-224/-256/-384/-512, its random numbers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; As [HEKATE] bdk/sec/se.c and se_t210.h drive it (the T210 TRM "Security
@@ -50,11 +50,12 @@
 ;;;; no register reads back ([AMS] libexosphere se: the secure monitor makes
 ;;;; it with RNG at its start; only the context save, refused, uses it).
 ;;;;
-;;;; SHA-256. The message is the IN list's bytes; MSG_LENGTH (204h) is the
-;;;; whole message's bits, MSG_LEFT (214h) the bits still to hash counting
-;;;; this part. SHA_CONFIG (200h) bit 0 starts a new hash; else it goes on.
-;;;; A part whose MSG_LEFT does not exceed its own bits is the last: it is
-;;;; padded with MSG_LENGTH. HASH_RESULT (030h-04Ch) holds H0-H7.
+;;;; SHA-1/-224/-256/-384/-512. The message is the IN list's bytes; MSG_LENGTH
+;;;; (204h-210h) is the whole message's bits, MSG_LEFT (214h-220h) the bits
+;;;; still to hash counting this part. SHA_CONFIG (200h) bit 0 starts a new
+;;;; hash; else it goes on. A part whose MSG_LEFT does not exceed its own
+;;;; bits is the last: it is padded with MSG_LENGTH. HASH_RESULT (030h-04Ch,
+;;;; or 030h-06Ch for SHA-384/-512, UNVERIFIED) holds H0..Hn.
 ;;;;
 ;;;; The random source (ALG_RNG, or the RANDOM input): the model's, not the
 ;;;; SE's DRBG: a 128-bit counter from 0, encrypted with AES-128 under the
@@ -63,8 +64,8 @@
 ;;;; Its interrupt (DEV-IRQ): INT_STATUS (010h) and INT_ENABLE (00Ch) share
 ;;;; a bit.
 ;;;;
-;;;; Refused, said once: unsupported AES key sizes (>2), SHA modes other than SHA-224/-256, RSA,
-;;;; and the context save.
+;;;; Refused, said once: unsupported AES key sizes (>2), SHA modes other than
+;;;; SHA-1/-224/-256/-384/-512, RSA, and the context save.
 
 (in-package :dev.soc.tegra)
 
@@ -73,6 +74,8 @@
    :type (simple-array (unsigned-byte 32) (256)))
   (hash (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (8)))
+  (hash64 (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (8)))
   (chain (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (16)))          ; the chaining value
   (rng 0 :type (unsigned-byte 64))                       ; the random source's counter
@@ -80,8 +83,10 @@
    :type (simple-array (unsigned-byte 32) (4)))          ; the secure reference key
   (sha1-w (make-array 80 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (80)))         ; SHA-1 message schedule scratch
+  (sha512-w (make-array 80 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (80)))         ; SHA-384/-512 message schedule scratch
   (stage 0 :type (unsigned-byte 32)))                    ; flat scratch, 128 bytes, from TSE-ATTACH:
-                                                         ; 0 a memory block (64 for SHA), 32 the output,
+                                                         ; 0 a memory block (64/128 for SHA), 32 the output,
                                                          ; 64 the core's block, 96 a key
 
 (defmacro tse-r (s off) `(dev-reg ,s ,off))
@@ -101,7 +106,7 @@
   (declare (type tegra-se s))
   (dev-reset s)
   (dotimes (i 256) (setf (aref (tse-keys s) i) 0))
-  (dotimes (i 8) (setf (aref (tse-hash s) i) 0))
+  (dotimes (i 8) (setf (aref (tse-hash s) i) 0 (aref (tse-hash64 s) i) 0))
   (dotimes (i 16) (setf (aref (tse-chain s) i) 0))
   (dotimes (i 4) (setf (aref (tse-srk s) i) 0))
   (setf (tse-rng s) 0)
@@ -355,6 +360,122 @@
             (aref h 4) (wrap 32 (+ (aref h 4) e)))))
   nil)
 
+(declaim (type (simple-array (unsigned-byte 64) (80)) *sha512-k*)
+         (type (simple-array (unsigned-byte 64) (8)) *sha384-h0* *sha512-h0*))
+(defparameter *sha512-h0*
+  (make-array 8 :element-type '(unsigned-byte 64)
+              :initial-contents '(#x6A09E667F3BCC908 #xBB67AE8584CAA73B #x3C6EF372FE94F82B #xA54FF53A5F1D36F1
+                                  #x510E527FADE682D1 #x9B05688C2B3E6C1F #x1F83D9ABFB41BD6B #x5BE0CD19137E2179)))
+(defparameter *sha384-h0*
+  (make-array 8 :element-type '(unsigned-byte 64)
+              :initial-contents '(#xCBBB9D5DC1059ED8 #x629A292A367CD507 #x9159015A3070DD17 #x152FECD8F70E5939
+                                  #x67332667FFC00B31 #x8EB44A8768581511 #xDB0C2E0D64F98FA7 #x47B5481DBEFA4FA4)))
+(defparameter *sha512-k*
+  (make-array 80 :element-type '(unsigned-byte 64)
+              :initial-contents '(#x428A2F98D728AE22 #x7137449123EF65CD #xB5C0FBCFEC4D3B2F #xE9B5DBA58189DBBC
+                                  #x3956C25BF348B538 #x59F111F1B605D019 #x923F82A4AF194F9B #xAB1C5ED5DA6D8118
+                                  #xD807AA98A3030242 #x12835B0145706FBE #x243185BE4EE4B28C #x550C7DC3D5FFB4E2
+                                  #x72BE5D74F27B896F #x80DEB1FE3B1696B1 #x9BDC06A725C71235 #xC19BF174CF692694
+                                  #xE49B69C19EF14AD2 #xEFBE4786384F25E3 #x0FC19DC68B8CD5B5 #x240CA1CC77AC9C65
+                                  #x2DE92C6F592B0275 #x4A7484AA6EA6E483 #x5CB0A9DCBD41FBD4 #x76F988DA831153B5
+                                  #x983E5152EE66DFAB #xA831C66D2DB43210 #xB00327C898FB213F #xBF597FC7BEEF0EE4
+                                  #xC6E00BF33DA88FC2 #xD5A79147930AA725 #x06CA6351E003826F #x142929670A0E6E70
+                                  #x27B70A8546D22FFC #x2E1B21385C26C926 #x4D2C6DFC5AC42AED #x53380D139D95B3DF
+                                  #x650A73548BAF63DE #x766A0ABB3C77B2A8 #x81C2C92E47EDAEE6 #x92722C851482353B
+                                  #xA2BFE8A14CF10364 #xA81A664BBC423001 #xC24B8B70D0F89791 #xC76C51A30654BE30
+                                  #xD192E819D6EF5218 #xD69906245565A910 #xF40E35855771202A #x106AA07032BBD1B8
+                                  #x19A4C116B8D2D0C8 #x1E376C085141AB53 #x2748774CDF8EEB99 #x34B0BCB5E19B48A8
+                                  #x391C0CB3C5C95A63 #x4ED8AA4AE3418ACB #x5B9CCA4F7763E373 #x682E6FF3D6B2B8A3
+                                  #x748F82EE5DEFB2FC #x78A5636F43172F60 #x84C87814A1F0AB72 #x8CC702081A6439EC
+                                  #x90BEFFFA23631E28 #xA4506CEBDE82BDE9 #xBEF9A3F7B2C67915 #xC67178F2E372532B
+                                  #xCA273ECEEA26619C #xD186B8C721C0C207 #xEADA7DD6CDE0EB1E #xF57D4F7FEE6ED178
+                                  #x06F067AA72176FBA #x0A637DC5A2C898A6 #x113F9804BEF90DAE #x1B710B35131C471B
+                                  #x28DB77F523047D84 #x32CAAB7B40C72493 #x3C9EBE0A15C9BEBC #x431D67C49C100D4C
+                                  #x4CC5D4BECB3E42B6 #x597F299CFC657E2A #x5FCB6FAB3AD6FAEC #x6C44198C4A475817)))
+
+(defmacro sha512-rotr (x k) `(wrap 64 (logior (ash ,x (- ,k)) (ash ,x (- 64 ,k)))))
+
+(defun sha512-init (h mode)
+  "initialize 64-bit SHA state H for MODE 6 (SHA-384) or 7 (SHA-512) (FIPS 180-4 5.3.4-5.3.5, UNVERIFIED on Tegra)"
+  (declare (type (simple-array (unsigned-byte 64) (8)) h) (type u32 mode))
+  (let ((init (if (= mode 6) *sha384-h0* *sha512-h0*)))
+    (dotimes (i 8) (setf (aref h i) (aref init i))))
+  nil)
+
+(defun sha512-block (s h ea)
+  "compress the 128-byte block at flat EA into 64-bit state H[0..7] (FIPS 180-4 6.4, UNVERIFIED on Tegra)"
+  (declare (type tegra-se s) (type (simple-array (unsigned-byte 64) (8)) h) (type u32 ea))
+  (let ((w (tse-sha512-w s)))
+    (dotimes (i 16)
+      (let ((v 0))
+        (declare (type u64 v))
+        (dotimes (b 8)
+          (setq v (logior (ash v 8) (mem-read 8 (+ ea (* 8 i) b)))))
+        (setf (aref w i) v)))
+    (loop for i from 16 below 80 do
+      (let* ((x (aref w (- i 15))) (y (aref w (- i 2)))
+             (s0 (logxor (sha512-rotr x 1) (sha512-rotr x 8) (ash x -7)))
+             (s1 (logxor (sha512-rotr y 19) (sha512-rotr y 61) (ash y -6))))
+        (setf (aref w i) (wrap 64 (+ (aref w (- i 16)) s0 (aref w (- i 7)) s1)))))
+    (let ((a (aref h 0)) (b (aref h 1)) (c (aref h 2)) (d (aref h 3))
+          (e (aref h 4)) (f (aref h 5)) (g (aref h 6)) (hh (aref h 7)))
+      (declare (type u64 a b c d e f g hh))
+      (dotimes (i 80)
+        (let* ((s1 (logxor (sha512-rotr e 14) (sha512-rotr e 18) (sha512-rotr e 41)))
+               (ch (logxor (logand e f) (logand (logxor e #xFFFFFFFFFFFFFFFF) g)))
+               (t1 (wrap 64 (+ hh s1 ch (aref *sha512-k* i) (aref w i))))
+               (s0 (logxor (sha512-rotr a 28) (sha512-rotr a 34) (sha512-rotr a 39)))
+               (maj (logxor (logand a b) (logand a c) (logand b c)))
+               (t2 (wrap 64 (+ s0 maj))))
+          (setq hh g g f f e e (wrap 64 (+ d t1)) d c c b b a a (wrap 64 (+ t1 t2)))))
+      (setf (aref h 0) (wrap 64 (+ (aref h 0) a)) (aref h 1) (wrap 64 (+ (aref h 1) b))
+            (aref h 2) (wrap 64 (+ (aref h 2) c)) (aref h 3) (wrap 64 (+ (aref h 3) d))
+            (aref h 4) (wrap 64 (+ (aref h 4) e)) (aref h 5) (wrap 64 (+ (aref h 5) f))
+            (aref h 6) (wrap 64 (+ (aref h 6) g)) (aref h 7) (wrap 64 (+ (aref h 7) hh)))))
+  nil)
+
+(defun tse-sha64 (s mode)
+  "SHA-384 (mode 6) or SHA-512 (mode 7) over the IN list's bytes (UNVERIFIED on Tegra silicon)"
+  (declare (type tegra-se s) (type u32 mode))
+  (let* ((ll (tse-r s #x18)) (n (if (= ll 0) 0 (tse-ll-bytes s ll)))
+         (tot-lo (logior (tse-r s #x204) (ash (tse-r s #x208) 32)))
+         (tot-hi (logior (tse-r s #x20C) (ash (tse-r s #x210) 32)))
+         (left-lo (logior (tse-r s #x214) (ash (tse-r s #x218) 32)))
+         (left-hi (logior (tse-r s #x21C) (ash (tse-r s #x220) 32)))
+         (bits (* 8 n))
+         (last (and (= left-hi 0) (<= left-lo bits)))
+         (buf (tse-stage s)) (k 0) (h (tse-hash64 s)))
+    (declare (type u64 tot-lo tot-hi left-lo left-hi bits) (type u32 n buf k))
+    (when (logbitp 0 (tse-r s #x200))
+      (sha512-init h mode))
+    (loop while (>= (- n k) 128) do
+      (tse-in s k buf 128) (sha512-block s h buf) (setq k (+ k 128)))
+    (if last
+        (let ((r (- n k)))
+          (dotimes (i 128) (mem-write 8 (+ buf i) 0))
+          (when (> r 0) (tse-in s k buf r))
+          (mem-write 8 (+ buf r) #x80)
+          (when (> r 111) (sha512-block s h buf) (dotimes (i 128) (mem-write 8 (+ buf i) 0)))
+          (dotimes (i 8) (mem-write 8 (+ buf 112 i) (ldb (byte 8 (* 8 (- 7 i))) tot-hi)))
+          (dotimes (i 8) (mem-write 8 (+ buf 120 i) (ldb (byte 8 (* 8 (- 7 i))) tot-lo)))
+          (sha512-block s h buf))
+        (when (/= k n) (dev-refuse s 3 "tegra se: a SHA part that is not whole blocks and not the last")))
+    (let ((new-lo (cond (last 0) (t (wrap 64 (- left-lo bits)))))
+          (new-hi (cond (last 0) ((< left-lo bits) (wrap 64 (- left-hi 1))) (t left-hi))))
+      (declare (type u64 new-lo new-hi))
+      (setf (tse-r s #x214) (ldb (byte 32 0) new-lo)
+            (tse-r s #x218) (ldb (byte 32 32) new-lo)
+            (tse-r s #x21C) (ldb (byte 32 0) new-hi)
+            (tse-r s #x220) (ldb (byte 32 32) new-hi)))
+    (let ((hashes (if (= mode 6) 6 8)))
+      (dotimes (i 8)
+        (let ((v (if (< i hashes) (aref h i) 0)))
+          (declare (type u64 v))
+          (setf (tse-r s (+ #x30 (* 8 i))) (ldb (byte 32 32) v)
+                (tse-r s (+ #x30 (* 8 i) 4)) (ldb (byte 32 0) v)))))
+    (tse-done s))
+  nil)
+
 (defun tse-sha-compress (s mode buf)
   "compress one 64-byte block at flat BUF for SE SHA mode MODE (0=SHA-1, 4=SHA-224, 5=SHA-256)"
   (declare (type tegra-se s) (type u32 mode buf))
@@ -362,41 +483,44 @@
   nil)
 
 (defun tse-sha (s)
-  "SHA-1 (mode 0, UNVERIFIED), SHA-224 (mode 4, UNVERIFIED), or SHA-256 (mode 5) over the IN list's bytes"
+  "SHA-1 (mode 0, UNVERIFIED), SHA-224 (mode 4, UNVERIFIED), SHA-256 (mode 5),
+   SHA-384 (mode 6, UNVERIFIED), or SHA-512 (mode 7, UNVERIFIED) over the IN list's bytes"
   (declare (type tegra-se s))
-  (let* ((cfg (tse-r s #x14)) (mode (ldb (byte 8 24) cfg))
-         (ll (tse-r s #x18)) (n (if (= ll 0) 0 (tse-ll-bytes s ll)))
-         (total (logior (tse-r s #x204) (ash (tse-r s #x208) 32)))
-         (left (logior (tse-r s #x214) (ash (tse-r s #x218) 32)))
-         (last (<= left (* 8 n))) (buf (tse-stage s)) (k 0))
-    (if (and (/= mode 0) (/= mode 4) (/= mode 5))
-        (progn (dev-refuse s 2 "tegra se: SHA modes other than SHA-1/-224/-256 are not described") (tse-fail s))
-        (progn
-          (when (logbitp 0 (tse-r s #x200))
-            (case mode
-              (0 (sha1-init (tse-hash s)))
-              (4 (sha224-init (tse-hash s)))
-              (t (sha256-init (tse-hash s)))))
-          (loop while (>= (- n k) 64) do
-            (tse-in s k buf 64) (tse-sha-compress s mode buf) (setq k (+ k 64)))
-          (if last
-              ;; the rest, padded: a 1 bit, zeros, the whole message's bits
-              (let ((r (- n k)))
-                (dotimes (i 64) (mem-write 8 (+ buf i) 0))
-                (when (> r 0) (tse-in s k buf r))
-                (mem-write 8 (+ buf r) #x80)
-                (when (> r 55) (tse-sha-compress s mode buf) (dotimes (i 64) (mem-write 8 (+ buf i) 0)))
-                (dotimes (i 8) (mem-write 8 (+ buf 56 i) (ldb (byte 8 (* 8 (- 7 i))) total)))
-                (tse-sha-compress s mode buf))
-              (when (/= k n) (dev-refuse s 3 "tegra se: a SHA part that is not whole blocks and not the last")))
-          (let ((new-left (if last 0 (- left (* 8 n)))))
-            (declare (type (unsigned-byte 64) new-left))
-            (setf (tse-r s #x214) (ldb (byte 32 0) new-left)
-                  (tse-r s #x218) (ldb (byte 32 32) new-left)))
-          (let ((words (case mode (0 5) (4 7) (t 8))))
-            (dotimes (i 8)
-              (setf (tse-r s (+ #x30 (* 4 i))) (if (< i words) (aref (tse-hash s) i) 0))))
-          (tse-done s))))
+  (let* ((cfg (tse-r s #x14)) (mode (ldb (byte 8 24) cfg)))
+    (cond ((or (= mode 6) (= mode 7)) (tse-sha64 s mode))
+          ((and (/= mode 0) (/= mode 4) (/= mode 5))
+           (dev-refuse s 2 "tegra se: SHA modes other than SHA-1/-224/-256/-384/-512 are not described")
+           (tse-fail s))
+          (t
+           (let* ((ll (tse-r s #x18)) (n (if (= ll 0) 0 (tse-ll-bytes s ll)))
+                  (total (logior (tse-r s #x204) (ash (tse-r s #x208) 32)))
+                  (left (logior (tse-r s #x214) (ash (tse-r s #x218) 32)))
+                  (last (<= left (* 8 n))) (buf (tse-stage s)) (k 0))
+             (when (logbitp 0 (tse-r s #x200))
+               (case mode
+                 (0 (sha1-init (tse-hash s)))
+                 (4 (sha224-init (tse-hash s)))
+                 (t (sha256-init (tse-hash s)))))
+             (loop while (>= (- n k) 64) do
+               (tse-in s k buf 64) (tse-sha-compress s mode buf) (setq k (+ k 64)))
+             (if last
+                 ;; the rest, padded: a 1 bit, zeros, the whole message's bits
+                 (let ((r (- n k)))
+                   (dotimes (i 64) (mem-write 8 (+ buf i) 0))
+                   (when (> r 0) (tse-in s k buf r))
+                   (mem-write 8 (+ buf r) #x80)
+                   (when (> r 55) (tse-sha-compress s mode buf) (dotimes (i 64) (mem-write 8 (+ buf i) 0)))
+                   (dotimes (i 8) (mem-write 8 (+ buf 56 i) (ldb (byte 8 (* 8 (- 7 i))) total)))
+                   (tse-sha-compress s mode buf))
+                 (when (/= k n) (dev-refuse s 3 "tegra se: a SHA part that is not whole blocks and not the last")))
+             (let ((new-left (if last 0 (- left (* 8 n)))))
+               (declare (type (unsigned-byte 64) new-left))
+               (setf (tse-r s #x214) (ldb (byte 32 0) new-left)
+                     (tse-r s #x218) (ldb (byte 32 32) new-left)))
+             (let ((words (case mode (0 5) (4 7) (t 8))))
+               (dotimes (i 8)
+                 (setf (tse-r s (+ #x30 (* 4 i))) (if (< i words) (aref (tse-hash s) i) 0))))
+             (tse-done s)))))
   nil)
 
 (defun tse-start (s)
