@@ -424,26 +424,34 @@
   nil)
 
 ;; UNVERIFIED: Horizon userland exception delivery on guest stack + ReturnFromException restore
-;; (verified against Switchbrew "Exception handling" and libnx __libnx_exception_entry; not tested on retail HW).
+;; (verified against [SWITCHBREW] "SVC" ("Exception handling"), libnx __libnx_exception_entry, and Horizon
+;; ExceptionType; +exc-illegal+ -> #x101, +exc-breakpoint+ (BRK) -> #x105 ExceptionInstruction instead of
+;; #x301 BadSVC; ScarletNX's rt_brk/svc_ReturnFromException terminate instead; not tested on retail HW).
+(defun horizon-guest-fault-p (e)
+  "true when A64 exception code E is a real guest fault deliverable to Horizon userland"
+  (declare (type (unsigned-byte 8) e))
+  (or (= e +exc-illegal+) (= e +exc-breakpoint+)))
+
 (defun horizon-deliver-exception (slot cpu)
-  "deliver an A64 fault on SLOT/CPU to the process entry point with ExceptionContext at [SP - 0x80] -> 1 or 0"
+  "deliver a real A64 guest fault on SLOT/CPU to the process entry point with ExceptionContext at [SP - 0x80] -> 1 or 0"
   (declare (type (unsigned-byte 32) slot) (type a64 cpu))
   (let ((entry (aref *k-entry* 0))
-        (orig-sp (aref (a64-x cpu) 31)))
-    (declare (type (unsigned-byte 64) entry orig-sp))
-    (if (and (= (aref *k-in-exc* slot) 0)
+        (orig-sp (aref (a64-x cpu) 31))
+        (e (a64-exc cpu)))
+    (declare (type (unsigned-byte 64) entry orig-sp) (type (unsigned-byte 8) e))
+    (if (and (horizon-guest-fault-p e)
+             (= (aref *k-in-exc* slot) 0)
              (/= entry 0)
              (>= orig-sp #x200))
-        (let ((ctx (logand (- orig-sp #x80) #xFFFFFFFFFFFFFFF0)))
-          (declare (type (unsigned-byte 64) ctx))
-          (if (/= (vm-readable-len (- ctx #x180) #x200) #x200)
+        (let ((ctx (logand (- orig-sp #x80) #xFFFFFFFFFFFFFFF0))
+              (exc-type (cond ((= e +exc-illegal+) #x101)
+                              ((= e +exc-breakpoint+) #x105)
+                              (t 0))))
+          (declare (type (unsigned-byte 64) ctx) (type (unsigned-byte 32) exc-type))
+          (if (or (= exc-type 0) (/= (vm-readable-len (- ctx #x180) #x200) #x200))
               0
-              (let* ((pc (a64-pc cpu))
-                     (e (a64-exc cpu))
-                     (exc-type (cond ((= e +exc-illegal+) #x101)
-                                     ((= e +exc-breakpoint+) #x301)
-                                     (t #x101))))
-                (declare (type (unsigned-byte 64) pc) (type (unsigned-byte 32) e exc-type))
+              (let ((pc (a64-pc cpu)))
+                (declare (type (unsigned-byte 64) pc))
                 (dotimes (i 9) (ww64 (+ ctx (* 8 i)) (aref (a64-x cpu) i)))
                 (ww64 (+ ctx #x48) (aref (a64-x cpu) 30))
                 (ww64 (+ ctx #x50) orig-sp)
@@ -472,7 +480,7 @@
     (when (and (= n 0) (= (a64-exc cpu) 0))
       (setf (a64-exc cpu) +exc-illegal+))
     (let ((e (a64-exc cpu)))
-      (when (and (/= e 0) (/= e +exc-syscall+))
+      (when (horizon-guest-fault-p e)
         (horizon-deliver-exception slot cpu)))
     n))
 

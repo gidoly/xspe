@@ -509,5 +509,25 @@
   (call #'svc-return-from-exception 0)
   (check "ReturnFromException(0) restores context"
          (list (x 0) (x 8) (x 31) (a64-pc c) (a64-nzcv c) (aref *k-in-exc* 0) *k-exit*)
-         (list #x22 #x88 sp0 #x08000404 #xA 0 0)))
+         (list #x22 #x88 sp0 #x08000404 #xA 0 0))
+  ;; Emulator refusals ("not described yet") must NOT be delivered as guest exceptions
+  (setf (a64-pc c) #x08000408 (a64-npc c) #x0800040C (a64-exc c) +exc-refused+)
+  (check "emulator refusal not delivered directly"
+         (list (horizon-deliver-exception 0 c) (a64-exc c) (a64-pc c) (x 31) (aref *k-in-exc* 0))
+         (list 0 +exc-refused+ #x08000408 sp0 0))
+  (os-step 0 4)
+  (check "os-step preserves emulator refusal as fault"
+         (list (a64-exc c) (os-fault-p 0) (a64-pc c) (x 31) (aref *k-in-exc* 0))
+         (list +exc-refused+ t #x08000408 sp0 0))
+  ;; BRK #0 executes as +exc-breakpoint+ and delivers ExceptionInstruction (#x105), not BadSVC (#x301)
+  (ww32 #x08000410 #xD4200000)
+  (setf (aref (a64-x c) 0) #x33 (a64-pc c) #x08000410 (a64-npc c) #x08000414 (a64-exc c) 0)
+  (os-step 0 1)
+  (check "BRK exception delivery via os-step"
+         (list (a64-exc c) (os-fault-p 0) (x 0) (x 1) (x 31) (a64-pc c) (aref *k-in-exc* 0) (wr64 (+ ctx #x58)))
+         (list 0 nil #x105 ctx ctx +code-base+ 1 #x08000410))
+  (call #'svc-return-from-exception 0)
+  (check "ReturnFromException(0) restores after BRK"
+         (list (x 0) (x 31) (a64-pc c) (aref *k-in-exc* 0) *k-exit*)
+         (list #x33 sp0 #x08000410 0 0)))
 (format t "~D wrong~%" *fails*)
