@@ -67,7 +67,24 @@
     (tdc-write d (* 4 #xF80) 0 +all+)
     (tdc-write d (* 4 #x41) (ash 1 3) +all+)                ; WIN_C_ACT_REQ
     (dcw-check "dc scanout disables when all windows disabled"
-               (fb-shown-p d) nil)))
+               (fb-shown-p d) nil)
+    ;; 5. GENERAL_INCR_SYNCPT VPULSE3 (6) queues alongside FRAME_DONE (5) / FRAME_START (7)
+    (let ((r6 (tdc-general-syncpt d (logior (ash 6 8) 12)))
+          (r5 (tdc-general-syncpt d (logior (ash 5 8) 13)))
+          (r7 (tdc-general-syncpt d (logior (ash 7 8) 14)))
+          (q0 (tdc-frame-syncpt d 0))
+          (q1 (tdc-frame-syncpt d 1))
+          (q2 (tdc-frame-syncpt d 2))
+          (n-before (tdc-spt-n d)))
+      (tdc-frame-syncpt-done d)
+      (dcw-check "dc GENERAL_INCR_SYNCPT VPULSE3/FRAME_DONE/FRAME_START enqueue and drain"
+                 (list r6 r5 r7 n-before q0 q1 q2 (tdc-spt-n d))
+                 (list +dc-no-syncpt+ +dc-no-syncpt+ +dc-no-syncpt+ 3 12 13 14 0)))
+    ;; 6. Unknown condition 8 still refused
+    (let ((r8 (tdc-general-syncpt d (logior (ash 8 8) 3))))
+      (dcw-check "dc GENERAL_INCR_SYNCPT unknown condition 8 refused"
+                 (list r8 (/= (dev-refused d) 0))
+                 (list +dc-no-syncpt+ t)))))
 
 (test-dc-windows)
 (format t "~:[FAIL~;PASS~]~%" (= *dcw-fails* 0))

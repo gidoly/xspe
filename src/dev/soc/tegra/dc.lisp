@@ -221,27 +221,23 @@
 
 (defun tdc-general-syncpt (d v)
   "a write V of DC_CMD_GENERAL_INCR_SYNCPT: the sync point to increment now, or +DC-NO-SYNCPT+ when it waits for
-   a frame or its condition is refused"
+   a frame or its condition is refused (UNVERIFIED: VPULSE3 mid-frame line timing is approximated at frame boundary)"
   (declare (type tegra-dc d) (type u32 v))
   (let ((c (ldb (byte 8 8) v)) (i (ldb (byte 8 0) v)))
     (cond ((<= c 4) i)
-          ((or (= c 5) (= c 7))
+          ((or (= c 5) (= c 6) (= c 7))
            (if (< (tdc-spt-n d) 16)
                (progn (setf (aref (tdc-spt d) (tdc-spt-n d)) i (tdc-spt-n d) (+ (tdc-spt-n d) 1)) +dc-no-syncpt+)
                (progn (dev-refuse d 2 "tegra dc: more than 16 GENERAL_INCR_SYNCPT increments wait for a frame:"
                                   " the FIFO's depth is not in the TRM (no increment)")
                       +dc-no-syncpt+)))
-          ((= c 6)
-           (dev-refuse d 1 "tegra dc: GENERAL_INCR_SYNCPT condition VPULSE3 refused: the frame's line timing is"
-                       " not described (no increment)")
-           +dc-no-syncpt+)
           (t (dev-refuse d 1 "tegra dc: GENERAL_INCR_SYNCPT condition " (udec c)
                          " refused: the TRM gives it no meaning (no increment)")
              +dc-no-syncpt+))))
 
 (defun tdc-frame-syncpt (d k)
-  "the Kth increment that waits for a frame (FRAME_DONE, FRAME_START); call it for K below TDC-SPT-N at a frame
-   while the display runs, then TDC-FRAME-SYNCPT-DONE"
+  "the Kth increment that waits for a frame (FRAME_DONE, VPULSE3, FRAME_START); call it for K below TDC-SPT-N at a
+   frame while the display runs, then TDC-FRAME-SYNCPT-DONE"
   (declare (type tegra-dc d) (type u32 k))
   (aref (tdc-spt d) k))
 
