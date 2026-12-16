@@ -96,6 +96,7 @@
   * [Microchip PIC 14-bit (src/isa/pic)](#microchip-pic-14-bit-srcisapic)
   * [Broadcom VideoCore IV (src/isa/videocore)](#broadcom-videocore-iv-srcisavideocore)
   * [Vivante GCxxx Shader ISA (src/isa/vivante)](#vivante-gcxxx-shader-isa-srcisavivante)
+  * [Intel IXP Network Processor (src/isa/ixp)](#intel-ixp-network-processor-srcisaixp)
   * [Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)](#adapteva-epiphany-srcisaepiphany-toolsisagenepiphanylisp)
   * [TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)](#ti-tms320c6000-srcisac6x-toolsisagenc6xlisp)
   * [SPARC (src/isa/sparc, tools/isagen/sparc.lisp)](#sparc-srcisasparc-toolsisagensparclisp)
@@ -5885,6 +5886,22 @@ documents, read for facts.
   defining the 128-bit (`4 x 32-bit`) Vivante GCxxx unified shader encoding, split
   7-bit opcode (`word0[5:0] | word2[16]<<6`), 3-bit data type, swizzle/neg/abs/amode/rgroup
   fields, condition codes, and upstream Mesa Etnaviv ISA semantics (`src/isa/vivante`).
+
+### Intel IXP Network Processor (src/isa/ixp)
+
+- **[IXP2400-PRM]** Intel Corporation. *Intel IXP2400 and IXP2800 Network Processors
+  Programmer's Reference Manual*: Microengine v2 8-context architecture, dual-bank GPRs
+  (128/bank, context-relative vs absolute), SRAM/DRAM transfer registers, Next-Neighbor
+  ring, 640-word Local Memory, 16-entry CAM, hardware CRC, `alu_shf`, `immed`, `ld_field`,
+  branches, and `ctx_arb` (`src/isa/ixp`; raw 40-bit encoding proprietary, refused as
+  `:no-public-encoding`).
+- **[IXP2800-HRM]** Intel Corporation. *Intel IXP2800 Network Processor Hardware
+  Reference Manual*: 16 Microengine v2 units (`ixp2800`) vs 8 Microengine v2 units
+  (`ixp2400`), Scratchpad/SRAM/DRAM memory controllers.
+- **[IXP-CODING]** Johnson, Erik J. and Aaron R. Kunze. *IXP2400/2800 Programming: The
+  Complete Microengine Coding Guide*. Intel Press: Microengine assembly mnemonics and
+  programming model (`alu`, `alu_shf`, `immed`, `immed_w0`/`_w1`, `ld_field`, `br`,
+  `br_bset`/`br_bclr`, `ctx_arb`).
 
 ### Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)
 

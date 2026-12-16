@@ -493,6 +493,10 @@ src/isa/videocore Broadcom VideoCore IV 32-bit little-endian VPU scalar core (vc
 src/isa/vivante   Vivante GCxxx 128-bit little-endian unified shader ISA (gc2000): 4x32-bit
                   instructions, 64 vec4 temporaries, 256 uniforms, address reg a0, split
                   7-bit opcode/3-bit type, IEEE 754 float/vec4, int/atomics ([ETNAVIV])
+src/isa/ixp       Intel IXP2400/IXP2800 Microengine v2 40-bit big-endian network processor
+                  (ixp2400, ixp2800): 8 hardware contexts, Bank A/B GPRs, transfer and NN
+                  registers, Local Memory, 16-entry CAM, CRC, alu_shf/ld_field/ctx_arb;
+                  encoding refused (:no-public-encoding; [IXP2400-PRM], [IXP2800-HRM])
 src/isa/tile      Tilera TILE-Gx (64-bit, 313 insns / 549 pipe encodings) and TILEPro
                   (32-bit, 208 insns / 403 pipe encodings) 3-issue VLIW: encodings generated
                   from GNU binutils (tools/isagen/tile.lisp), parallel X/Y bundles, SIMD,
