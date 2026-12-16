@@ -607,6 +607,7 @@ if(XSPE_TEST_SM53_CORPUS)
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/sm53spv_corpus.rsp -DVAL=${XSPE_SPIRV_VAL} -DCORPUS=${XSPE_TEST_SM53_CORPUS}
             "-DINPUT=${present_mx_lisp};${present_t}/sm53corp.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sm53corp
             -P ${present_t}/corpus.cmake)
+    set_property(GLOBAL PROPERTY xspe_input_sm53spv_corpus "${present_mx_lisp};${present_t}/sm53corp.lisp")
 endif()
 # the generic texture cache: keys, hits, the GPU engines' writes over an entry, the bound (texcache.lisp)
 xspe_eval_test(present_texcache ${present_mx_lisp} ${present_t}/texcache.lisp)
@@ -619,6 +620,10 @@ _present_mx_trace_test(present_mxreadytrace ${XSPE_GOLDEN_DIR}/present_mxreadytr
 set(present_mx_eval_tests present_mxcubemipintt)
 set_property(TEST ${present_mx_eval_tests} PROPERTY PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS ${present_mx_eval_tests} OPTS --workers ${XSPE_CTIL_WORKERS})
+set(present_nx_search_tests present_mx_trace_kit present_mxcubemipintt present_texcache)
+if(XSPE_TEST_SM53_CORPUS)
+    list(APPEND present_nx_search_tests sm53spv_corpus)
+endif()
 set(present_cc_launcher_arg)
 if(CMAKE_C_COMPILER_LAUNCHER)
     string(REPLACE ";" "\\;" present_cc_launcher_esc "${CMAKE_C_COMPILER_LAUNCHER}")
@@ -690,6 +695,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         PROCESSORS ${XSPE_CTIL_WORKERS})
     set_property(GLOBAL PROPERTY xspe_input_present_mx_kit "${present_mx_kit_input}")
     xspe_ctil_opts(TESTS present_mx_kit OPTS --workers ${XSPE_CTIL_WORKERS})
+    list(APPEND present_nx_search_tests present_mx_kit)
     _present_mx_kit_test(present_mxgpu mxgpu ${PROJECT_SOURCE_DIR}/tests/golden/present_mxgpu.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxgpu -DUNORM_TOL=1 "-DUNORM_LINES=^(masked half|other half) ")  # the clears' colours
     _present_mx_kit_test(present_mxvi mxvi ${PROJECT_SOURCE_DIR}/tests/golden/present_mxvi.out
@@ -763,6 +769,8 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     set_property(TEST ${present_mx_gpu_tests} PROPERTY PROCESSORS ${XSPE_CTIL_WORKERS})
     xspe_ctil_opts(TESTS ${present_mx_gpu_tests} OPTS --workers ${XSPE_CTIL_WORKERS})
 endif()
+# Shared SM53 -> SPIR-V plan search (src/sys/nx/gpuvk.lisp, MX-DEFINE-SPV) warmed once for all present_mx_lisp tests
+xspe_search_fixture(present_nx_search TESTS ${present_nx_search_tests} INPUT ${present_mx_lisp})
 # the T239 (GA10F) block linear detile shader (src/present/detile.lisp from mx-bl-offset): SPIR-V module built and
 # checked, and the exact T239 GOB swizzle verified against GM20B (t239det.lisp)
 xspe_eval_test(present_mxdetile_ga10f_spv ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/sm53/hlebuild.lisp
