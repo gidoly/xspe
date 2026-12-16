@@ -99,6 +99,7 @@
   * [Intel IXP Network Processor (src/isa/ixp)](#intel-ixp-network-processor-srcisaixp)
   * [Erlang BEAM VM (src/isa/beam, src/isel/beam.lisp)](#erlang-beam-vm-srcisabeam-srciselbeamlisp)
   * [PowerVR Rogue USC (src/isa/rogue)](#powervr-rogue-usc-srcisarogue)
+  * [.NET CIL (src/isa/cil, src/isel/cil.lisp)](#net-cil-srcisacil-srciselcillisp)
   * [Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)](#adapteva-epiphany-srcisaepiphany-toolsisagenepiphanylisp)
   * [TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)](#ti-tms320c6000-srcisac6x-toolsisagenc6xlisp)
   * [SPARC (src/isa/sparc, tools/isagen/sparc.lisp)](#sparc-srcisasparc-toolsisagensparclisp)
@@ -5921,6 +5922,16 @@ documents, read for facts.
   register banks (`F_REGBANK`), special constants, instruction-group phases (`main`,
   `bitwise`, `control`, `backend`), condition predicates, and atomic/bitwise semantics
   (`src/isa/rogue`).
+
+### .NET CIL (src/isa/cil, src/isel/cil.lisp)
+
+- **[ECMA-335]** ECMA International. *Standard ECMA-335: Common Language Infrastructure
+  (CLI)*, 6th Edition, June 2012 (Partition I Architecture and Partition III CIL
+  Instruction Set): little-endian 1-byte and `0xFE`-prefixed 2-byte bytecode opcodes,
+  evaluation stack transitions, arithmetic/overflow semantics, branches (`ShortInlineBrTarget`,
+  `InlineBrTarget`, `switch`), indirect memory, arrays, objects/fields, and frame calls;
+  crosschecked against .NET `System.Reflection.Emit.OpCodes` metadata (`src/isa/cil`,
+  host stack tiles in `src/isel/cil.lisp`).
 
 ### Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)
 

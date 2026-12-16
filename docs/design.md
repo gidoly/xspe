@@ -504,6 +504,10 @@ src/isa/beam      Erlang/OTP BEAM register virtual machine (otp24, otp27): 64-bi
 src/isa/rogue     Imagination PowerVR Rogue USC shader ISA (rogue, Mesa PCO): 8 register banks
                   (temp/vtxin/coeff/shared/pixout/idx/special), p0/pe predicate stack, Main/
                   Bitwise/Backend/Control groups ([MESA-PCO])
+src/isa/cil       .NET Common Intermediate Language (ECMA-335 Partition III; ecma335, net8):
+                  48-bit little-endian stack bytecode (147 core 1-byte and 0xFE opcodes),
+                  64-bit evaluation stack slots, single-ISA host stack tiles (src/isel/cil.lisp),
+                  arithmetic/overflow, branches/switch, arrays, objects/fields, call/ret ([ECMA-335])
 src/isa/tile      Tilera TILE-Gx (64-bit, 313 insns / 549 pipe encodings) and TILEPro
                   (32-bit, 208 insns / 403 pipe encodings) 3-issue VLIW: encodings generated
                   from GNU binutils (tools/isagen/tile.lisp), parallel X/Y bundles, SIMD,

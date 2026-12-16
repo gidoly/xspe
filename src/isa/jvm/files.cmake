@@ -3,6 +3,7 @@
 # description, instantiated for each edition of XSPE_JVM_MODELS
 # (model/<name>.lisp), each its own ISA on one state. A guest only.
 # the build's models of the family (cmake/models.cmake)
+set(XSPE_ISEL_FAMILY_jvm stack)
 xspe_isa_models(jvm ${CMAKE_CURRENT_LIST_DIR} se21)
 # xspe_jvm_files(<var> <models>): the files of a description of MODELS (a
 # list of model names) in load order. A test of some models calls it.

@@ -1,0 +1,5 @@
+CIL net8 tiles: 101 stack tiles, 8 local/arg moves, gpr-width 64
+  soundness: 0 semantic mismatches, 0 encode/decode mismatches, 0 lookup mismatches
+CIL ecma335 tiles: 101 stack tiles, 8 local/arg moves, gpr-width 64
+  soundness: 0 semantic mismatches, 0 encode/decode mismatches, 0 lookup mismatches
+[exit 0]

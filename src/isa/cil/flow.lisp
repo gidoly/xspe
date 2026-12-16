@@ -1,0 +1,102 @@
+;;;; flow.lisp - .NET CIL branches, switch, call, and ret.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isa.cil)
+
+(defmacro jump (off) `(branch-to (pc-rel ,off)))
+
+;;; Short conditional & unconditional branches (int8 offset relative to next instruction)
+(defcil br.s () (jump (sext 8 offset)))
+(defcil brfalse.s (v) (when (= v 0) (jump (sext 8 offset))))
+(defcil brtrue.s (v) (when (/= v 0) (jump (sext 8 offset))))
+(defcil beq.s (a b) (when (= a b) (jump (sext 8 offset))))
+(defcil bge.s (a b) (when (>= (sext 64 a) (sext 64 b)) (jump (sext 8 offset))))
+(defcil bgt.s (a b) (when (> (sext 64 a) (sext 64 b)) (jump (sext 8 offset))))
+(defcil ble.s (a b) (when (<= (sext 64 a) (sext 64 b)) (jump (sext 8 offset))))
+(defcil blt.s (a b) (when (< (sext 64 a) (sext 64 b)) (jump (sext 8 offset))))
+(defcil bne.un.s (a b) (when (/= a b) (jump (sext 8 offset))))
+(defcil bge.un.s (a b) (when (>= a b) (jump (sext 8 offset))))
+(defcil bgt.un.s (a b) (when (> a b) (jump (sext 8 offset))))
+(defcil ble.un.s (a b) (when (<= a b) (jump (sext 8 offset))))
+(defcil blt.un.s (a b) (when (< a b) (jump (sext 8 offset))))
+
+;;; Long conditional & unconditional branches (int32 offset relative to next instruction)
+(defcil br () (jump (sext 32 offset)))
+(defcil brfalse (v) (when (= v 0) (jump (sext 32 offset))))
+(defcil brtrue (v) (when (/= v 0) (jump (sext 32 offset))))
+(defcil beq (a b) (when (= a b) (jump (sext 32 offset))))
+(defcil bge (a b) (when (>= (sext 64 a) (sext 64 b)) (jump (sext 32 offset))))
+(defcil bgt (a b) (when (> (sext 64 a) (sext 64 b)) (jump (sext 32 offset))))
+(defcil ble (a b) (when (<= (sext 64 a) (sext 64 b)) (jump (sext 32 offset))))
+(defcil blt (a b) (when (< (sext 64 a) (sext 64 b)) (jump (sext 32 offset))))
+(defcil bne.un (a b) (when (/= a b) (jump (sext 32 offset))))
+(defcil bge.un (a b) (when (>= a b) (jump (sext 32 offset))))
+(defcil bgt.un (a b) (when (> a b) (jump (sext 32 offset))))
+(defcil ble.un (a b) (when (<= a b) (jump (sext 32 offset))))
+(defcil blt.un (a b) (when (< a b) (jump (sext 32 offset))))
+
+;;; Multi-way switch: switch <u32 N> <i32 rel_0> ... <i32 rel_{N-1}>
+(defcil switch (idx)
+  (let* ((p (+ (insn-pc) 1))
+         (n (mem 32 p))
+         (u (wrap 32 idx)))
+    (when (< u n)
+      (branch-to (wrap 32 (+ (cil-npc cpu) (sext 32 (mem 32 (+ p 4 (* 4 u)))))))))
+  (move-sp -1))
+
+;;; Method invocation & return
+;;; Frame link (7 u64 slots stored at slots[new-lp + nlocals + 0..6]):
+;;;   [0] caller-npc, [1] caller-ap, [2] caller-lp, [3] caller-sp-after-pop,
+;;;   [4] caller-fp, [5] caller-cb, [6] caller-mth.
+(defcil call ()
+  (let* ((m tok)
+         (code (mem 32 (+ m +mth-code+)))
+         (nlocals (mem 32 (+ m +mth-nlocals+)))
+         (nargs (mem 32 (+ m +mth-nargs+)))
+         (new-ap (wrap 16 (- (reg sp) nargs)))
+         (new-lp (reg sp))
+         (link (wrap 16 (+ new-lp nlocals))))
+    (set-reg slot (wrap 16 (+ link +frame-pc+))  (cil-npc cpu))
+    (set-reg slot (wrap 16 (+ link +frame-ap+))  (reg ap))
+    (set-reg slot (wrap 16 (+ link +frame-lp+))  (reg lp))
+    (set-reg slot (wrap 16 (+ link +frame-sp+))  new-ap)
+    (set-reg slot (wrap 16 (+ link +frame-fp+))  (reg fp))
+    (set-reg slot (wrap 16 (+ link +frame-cb+))  (cil-cb cpu))
+    (set-reg slot (wrap 16 (+ link +frame-mth+)) (cil-mth cpu))
+    (set-reg ap new-ap)
+    (set-reg lp new-lp)
+    (set-reg fp link)
+    (set-reg sp (wrap 16 (+ link +frame-link-words+)))
+    (setf (cil-cb cpu) code
+          (cil-mth cpu) m
+          (cil-depth cpu) (wrap 16 (+ (cil-depth cpu) 1)))
+    (branch-to code)))
+
+(defcil ret ()
+  (let* ((m (cil-mth cpu))
+         (rk (mem 32 (+ m +mth-ret-kind+))))
+    (if (= (cil-depth cpu) 0)
+        (progn
+          (when (= rk +ret-val+)
+            (set-reg slot (reg lp) (stack-u64 -1)))
+          (setf (cil-halt cpu) +halt-return+))
+        (let* ((retv (if (= rk +ret-val+) (stack-u64 -1) 0))
+               (f (reg fp))
+               (caller-pc  (wrap 32 (reg slot (wrap 16 (+ f +frame-pc+)))))
+               (caller-ap  (wrap 16 (reg slot (wrap 16 (+ f +frame-ap+)))))
+               (caller-lp  (wrap 16 (reg slot (wrap 16 (+ f +frame-lp+)))))
+               (caller-sp  (wrap 16 (reg slot (wrap 16 (+ f +frame-sp+)))))
+               (caller-fp  (wrap 16 (reg slot (wrap 16 (+ f +frame-fp+)))))
+               (caller-cb  (wrap 32 (reg slot (wrap 16 (+ f +frame-cb+)))))
+               (caller-mth (wrap 32 (reg slot (wrap 16 (+ f +frame-mth+))))))
+          (set-reg ap caller-ap)
+          (set-reg lp caller-lp)
+          (set-reg fp caller-fp)
+          (set-reg sp caller-sp)
+          (setf (cil-cb cpu) caller-cb
+                (cil-mth cpu) caller-mth
+                (cil-depth cpu) (wrap 16 (- (cil-depth cpu) 1)))
+          (when (= rk +ret-val+)
+            (set-stack-u64 0 retv)
+            (move-sp 1))
+          (branch-to caller-pc)))))
