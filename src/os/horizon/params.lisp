@@ -151,5 +151,7 @@
     "what the refusal of GetGraphicsSupervisor on this machine says"))
 
 ;; Switch 1 allocates NVN pool GPU addresses monotonically from +nvn-gva-base-default+
+;; and has Maxwell gm20b (no GA10F root-table push constants).
 (defconstant +nvn-pool-cpu-gva+ 0)
 (defconstant +nvn-gva-base-default+ #x10000000)
+(defconstant +nvn-push-constants+ 0)

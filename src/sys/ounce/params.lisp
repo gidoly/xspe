@@ -155,3 +155,5 @@
 ;; GVAs (virtual/fallback pools) past the 39-bit guest address space ([SCARLETNX] ounce.md, nvn_object.c; UNVERIFIED).
 (defconstant +nvn-pool-cpu-gva+ 1)
 (defconstant +nvn-gva-base-default+ #x8000000000)
+;; Ounce emits GA10F root-table push constants (methods #x141/#x142; [SCARLETNX] nvn_cmd.c; UNVERIFIED).
+(defconstant +nvn-push-constants+ 1)

@@ -469,12 +469,33 @@
 (defhook nvn-command-buffer-multi-draw-mesh-tasks3-dindirect-count "nvnCommandBufferMultiDrawMeshTasks3DIndirectCount"
   :family command-buffer :ret :void :args ((cb :addr) (ind :u64) (count :u64) (mx :i32) (stride :i64))
   (nvn-cmd-not-run 59 2))
+(defun nvn-cmd-push-constants (cb sub table off bytes data)
+  "emit GA10F root-table selector and inline words for PushGraphicsConstants/PushComputeConstants"
+  (declare (type (unsigned-byte 64) cb data) (type (unsigned-byte 32) sub)
+           (type (signed-byte 32) table off bytes))
+  (if (= os.horizon:+nvn-push-constants+ 0)
+      (nvn-cmd-not-run 60 3)
+      (when (and (/= cb 0) (/= data 0) (>= off 0) (< off 256) (>= bytes 4))
+        (let* ((at (logand (the (unsigned-byte 32) off) #xFC))
+               (room (- 256 at))
+               (clamped (min (the (unsigned-byte 32) bytes) room))
+               (words (ash clamped -2)))
+          (declare (type (unsigned-byte 32) at room clamped words))
+          (when (> words 0)
+            (nvn-emit-1 cb sub +nvn-meth-root-table-sel+
+                        (logior (logand (the (unsigned-byte 32) table) 7)
+                                (ash (logand (the (unsigned-byte 32) off) #xFF) 8)))
+            (nvn-emit-noninc cb sub +nvn-meth-load-root-table+ words)
+            (dotimes (i words)
+              (nvn-emit-word cb (nr32 (+ data (the (unsigned-byte 64) (ash i 2))))))))))
+  nil)
+
 (defhook nvn-command-buffer-push-graphics-constants "nvnCommandBufferPushGraphicsConstants"
   :family command-buffer :ret :void :args ((cb :addr) (table :i32) (off :i32) (bytes :i32) (data :addr))
-  (nvn-cmd-not-run 60 3))
+  (nvn-cmd-push-constants cb +nvn-sub-3d+ table off bytes data))
 (defhook nvn-command-buffer-push-compute-constants "nvnCommandBufferPushComputeConstants"
   :family command-buffer :ret :void :args ((cb :addr) (table :i32) (off :i32) (bytes :i32) (data :addr))
-  (nvn-cmd-not-run 60 3))
+  (nvn-cmd-push-constants cb +nvn-sub-compute+ table off bytes data))
 (defhook nvn-command-buffer-evaluate-dlss "nvnCommandBufferEvaluateDlss"
   :family dlss :ret :void :args ((cb :addr) (net :addr) (params :addr))
   (nvn-cmd-not-run 61 4))
