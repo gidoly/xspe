@@ -371,14 +371,7 @@
 (declaim (type (unsigned-byte 64) *mx-launch-code* *mx-launch-tex-pool*)
          (type (unsigned-byte 32) *mx-launch-tex-max* *mx-launch-tex-bank*))
 
-(declaim (notinline sm53-tex-sample-grad sm53-tex-lod sm53-surf-load sm53-surf-store sm53-surf-atom))
-
-(defun sm53-tex-sample-grad (k handle dim flags x y z dx0 dx1 dx2 dy0 dy1 dy2)
-  "HYPOTHESIS: component K of texture HANDLE sampled at X Y Z with explicit derivatives DX/DY -> its bits. Here 0"
-  (declare (type (unsigned-byte 8) k dim flags)
-           (type (unsigned-byte 32) handle x y z dx0 dx1 dx2 dy0 dy1 dy2)
-           (ignorable k handle dim flags x y z dx0 dx1 dx2 dy0 dy1 dy2))
-  0)
+(declaim (notinline sm53-tex-lod sm53-surf-load sm53-surf-store sm53-surf-atom))
 
 (defun sm53-tex-lod (k handle dim flags x y z)
   "HYPOTHESIS: component K (0 mip level, 1 lambda in 24.8 fixed point, 2..3 zero) of TMML for HANDLE -> its bits. Here 0"
@@ -838,10 +831,10 @@
           (dy1 ,(if (>= count 2) '(reg gpr (tex-reg rb 3)) 0))
           (dx2 ,(if (>= count 3) '(reg gpr (tex-reg rb 4)) 0))
           (dy2 ,(if (>= count 3) '(reg gpr (tex-reg rb 5)) 0))
-          (c0 (sm53-tex-sample-grad 0 h ,(tex-code 'shade-dim dim) ,flags tx ty tz dx0 dx1 dx2 dy0 dy1 dy2))
-          (c1 (sm53-tex-sample-grad 1 h ,(tex-code 'shade-dim dim) ,flags tx ty tz dx0 dx1 dx2 dy0 dy1 dy2))
-          (c2 (sm53-tex-sample-grad 2 h ,(tex-code 'shade-dim dim) ,flags tx ty tz dx0 dx1 dx2 dy0 dy1 dy2))
-          (c3 (sm53-tex-sample-grad 3 h ,(tex-code 'shade-dim dim) ,flags tx ty tz dx0 dx1 dx2 dy0 dy1 dy2)))
+          (c0 (shade-tex-grad 0 h ,(tex-code 'shade-dim dim) ,flags tx ty tz dx0 dx1 dx2 dy0 dy1 dy2))
+          (c1 (shade-tex-grad 1 h ,(tex-code 'shade-dim dim) ,flags tx ty tz dx0 dx1 dx2 dy0 dy1 dy2))
+          (c2 (shade-tex-grad 2 h ,(tex-code 'shade-dim dim) ,flags tx ty tz dx0 dx1 dx2 dy0 dy1 dy2))
+          (c3 (shade-tex-grad 3 h ,(tex-code 'shade-dim dim) ,flags tx ty tz dx0 dx1 dx2 dy0 dy1 dy2)))
      (declare (type (unsigned-byte 32) h tx ty tz dx0 dy0 dx1 dy1 dx2 dy2 c0 c1 c2 c3))
      (tex-mask-write c0 c1 c2 c3)))
 

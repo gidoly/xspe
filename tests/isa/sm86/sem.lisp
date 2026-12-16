@@ -360,7 +360,7 @@
            (type (unsigned-byte 32) handle lod))
   (logior (ash k 28) (ash (logand handle #xFF) 8) (logand lod #xFF)))
 
-(defun sm86-tex-sample-grad (k handle dim flags x y z dx0 dx1 dx2 dy0 dy1 dy2)
+(defun core::shade-tex-grad (k handle dim flags x y z dx0 dx1 dx2 dy0 dy1 dy2)
   (declare (type (unsigned-byte 8) k dim flags)
            (type (unsigned-byte 32) handle x y z dx0 dx1 dx2 dy0 dy1 dy2)
            (ignore y z dx1 dx2 dy0 dy1 dy2))

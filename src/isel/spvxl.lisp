@@ -312,9 +312,10 @@
         ;; a texture tile (spv.lisp): its unit and operands to NAME-TEX, which writes the operation once
         ((and (consp op) (eq (car op) :tex))
          (destructuring-bind (what dim mode flags k) (cdr op)
-           `(,(gpuxl-sym name "TEX") x ,(ecase what (:sample 0) (:fetch 1) (:gather 2) (:query 3))
+           `(,(gpuxl-sym name "TEX") x ,(ecase what (:sample 0) (:fetch 1) (:gather 2) (:query 3) (:grad 4))
              ,dim ,mode ,flags ,k
-             ,@(subseq '(a b c d e f) 0 nargs) ,@(make-list (- 6 nargs) :initial-element 0))))
+             ,@(subseq '(a b c d e f a6 a7 a8 a9) 0 nargs)
+             ,@(make-list (- 10 nargs) :initial-element 0))))
         ((and (eq kind :u32) (member op '("OpConvertSToF" "OpConvertUToF") :test #'equal))
          `(isa.spirv:spv-op (isa.spirv::sps-m sh) OpBitcast ,(spvxl-type :u32) :new
                             ,(spv-emit-step (list* nil op (subseq '(a b c d e f) 0 nargs))
@@ -508,6 +509,7 @@
          (corner-set (and corner-arr (getf (cdr corner-arr) :set 1)))
          (corner-storage (and corner-arr (getf (cdr corner-arr) :storage)))
          (*gpuxl-rows* nil) (*gpuxl-ops* nil) (*gpuxl-max-steps* 1) (*gpuxl-max-tests* 1)
+         (*gpuxl-max-args* 10) (*gpuxl-extra* nil)
          (fns nil) (cases nil))
     (multiple-value-bind (flow-forms flow)
         (spvxl-flow-forms name isa host-table (first all-tilings) arrays skip decode bytes gzero)
@@ -546,9 +548,10 @@
      (let* ((guard-fns (gpuxl-guard-forms name guard-plan arrays width))
             (rows (reverse *gpuxl-rows*))
             (table (or (loop for r in rows append r) (list 0 0 0 0 0 0 0)))
+            (extra (or (reverse *gpuxl-extra*) (list 0)))
             (ops (reverse *gpuxl-ops*))
             (nmax *gpuxl-max-steps*) (tmax *gpuxl-max-tests*)
-            (tab (s "*STEPS*")))
+            (tab (s "*STEPS*")) (xtab (s "*EXTRA*")))
       `(progn
          (defstruct (,(s "XL") (:conc-name ,(s "")))
            (sh (isa.spirv::make-spv-shader) :type isa.spirv::spv-shader)
@@ -626,10 +629,10 @@
             :type (simple-array (unsigned-byte 8) (20)))
            (txq-seen 0 :type u32)
            (txq-retry 0 :type u1)
-           ;; the last texture operation of the block being written: its key (what, dim, mode, flags, unit, the
-           ;; six operand ids) and its vec4's id, so that its four components are one operation
-           (tex-key (make-array 11 :element-type '(unsigned-byte 32) :initial-element 0)
-            :type (simple-array (unsigned-byte 32) (11)))
+           ;; the last texture operation of the block being written: its key (what, dim, mode, flags, unit, up to
+           ;; ten operand ids) and its vec4's id, so that its four components are one operation
+           (tex-key (make-array 15 :element-type '(unsigned-byte 32) :initial-element 0)
+            :type (simple-array (unsigned-byte 32) (15)))
            (tex-id 0 :type u32)
            (p-priv 0 :type u32) (p-uni 0 :type u32) (bank-ptr 0 :type u32)
            (buf 0 :type u32) (gid 0 :type u32) (t-v3u32 0 :type u32)
@@ -643,10 +646,23 @@
            ;; the flow's (spvxlf.lisp)
            ,@(spvxl-flow-slots code-words (core::find-stack isa nil)))
 
-         ;; the step table: seven words a row (GPUXL-ROW)
+         ;; the step table: seven words a row (GPUXL-ROW), plus overflow args in *EXTRA*
          (declaim (type (simple-array (unsigned-byte 32) (,(length table))) ,tab))
          (defparameter ,tab
-           (make-array ,(length table) :element-type '(unsigned-byte 32) :initial-contents ',table))
+           (let ((a (make-array ,(length table) :element-type '(unsigned-byte 32)))
+                 (i 0))
+             (declare (type u32 i))
+             (dolist (v ',table a)
+               (setf (aref a i) v)
+               (incf i))))
+         (declaim (type (simple-array (unsigned-byte 32) (,(length extra))) ,xtab))
+         (defparameter ,xtab
+           (let ((a (make-array ,(length extra) :element-type '(unsigned-byte 32)))
+                 (i 0))
+             (declare (type u32 i))
+             (dolist (v ',extra a)
+               (setf (aref a i) v)
+               (incf i))))
 
          ,(gpuxl-fail-form name)
 
@@ -1055,19 +1071,20 @@
                      (,(s "FAIL") x ,+spvxl-why-texture+)))
                 `(,(s "FAIL") x ,+spvxl-why-texture+)))
 
-         (defun ,(s "TEX") (x what dim mode flags k u a b c d e)
+         (defun ,(s "TEX") (x what dim mode flags k u a b c d e a6 a7 a8 a9)
            "component K's bits of the texture operation WHAT (0 a sample: MODE the level's kind; 1 a fetch; 2 a
-            gather: MODE the component) of DIM and FLAGS on unit U - 1 (a handle leaf's), the operand ids A ..
-            E (the coordinates, then the reference or the level) -> its id; the block's one operation for its
-            four components (TEX-KEY); 0 when refused (the unit, the dimension, the stage)"
-           (declare (type ,(s "XL") x) (type u32 what dim mode flags k u a b c d e))
+            gather: MODE the component; 3 a query; 4 explicit-gradient sample) of DIM and FLAGS on unit U - 1
+            (a handle leaf's), the operand ids A .. A9 -> its id; the block's one operation for its four
+            components (TEX-KEY); 0 when refused (the unit, the dimension, the stage)"
+           (declare (type ,(s "XL") x) (type u32 what dim mode flags k u a b c d e a6 a7 a8 a9))
            (let* ((sh (,(s "SH") x)) (m (isa.spirv::sps-m sh)) (key (,(s "TEX-KEY") x)) (same 1))
              (declare (type u32 same))
              (when (or (= u 0) (> u 20)) (return-from ,(s "TEX") (,(s "FAIL") x ,+spvxl-why-texture+)))
              (unless (= (,(s "TEX-ID") x) 0)
                (when (or (/= (aref key 0) what) (/= (aref key 1) dim) (/= (aref key 2) mode) (/= (aref key 3) flags)
                          (/= (aref key 4) u) (/= (aref key 5) a) (/= (aref key 6) b) (/= (aref key 7) c)
-                         (/= (aref key 8) d) (/= (aref key 9) e))
+                         (/= (aref key 8) d) (/= (aref key 9) e) (/= (aref key 10) a6) (/= (aref key 11) a7)
+                         (/= (aref key 12) a8) (/= (aref key 13) a9))
                  (setq same 0)))
              (when (or (= (,(s "TEX-ID") x) 0) (= same 0))
                (let ((slot (- u 1)) (ca a) (cb b))
@@ -1093,13 +1110,15 @@
                                cb (,(s "CORNER-COORD") x slot 1 b)))))
                  (setf (aref key 0) what (aref key 1) dim (aref key 2) mode (aref key 3) flags (aref key 4) u
                        (aref key 5) a (aref key 6) b (aref key 7) c (aref key 8) d (aref key 9) e
+                       (aref key 10) a6 (aref key 11) a7 (aref key 12) a8 (aref key 13) a9
                        (,(s "TEX-USED") x) (logior (,(s "TEX-USED") x) (ash 1 slot))
                        (,(s "TEX-ID") x)
                        (case what
                          (0 (isa.spirv::sps-tex-sample sh slot dim mode flags ca cb c d e))
                          (1 (isa.spirv::sps-tex-fetch sh slot dim flags a b c d))
                          (2 (isa.spirv::sps-tex-gather sh slot dim flags mode a b c d))
-                         (otherwise (isa.spirv::sps-tex-query sh slot a))))))
+                         (3 (isa.spirv::sps-tex-query sh slot a))
+                         (otherwise (isa.spirv::sps-tex-grad sh slot dim flags a b c d e a6 a7 a8 a9))))))
              (if (= (,(s "TEX-ID") x) 0)
                  (,(s "FAIL") x ,+spvxl-why-texture+)
                  (if (= what 3)
@@ -1125,9 +1144,10 @@
            (let* ((sh (,(s "SH") x)) (m (isa.spirv::sps-m sh)))
              (,(s "FLUSH-U32-TO-F32") x (isa.spirv:spv-op m OpBitcast (isa.spirv::sps-t-u32 sh) :new f))))
 
-         (defun ,(s "STEP-OP") (x k a b c d e f)
-           "operation K of the step table on the ids A .. F -> its id"
-           (declare (type ,(s "XL") x) (type u32 k a b c d e f) (ignorable a b c d e f))
+         (defun ,(s "STEP-OP") (x k a b c d e f a6 a7 a8 a9)
+           "operation K of the step table on the ids A .. F, A6 .. A9 -> its id"
+           (declare (type ,(s "XL") x) (type u32 k a b c d e f a6 a7 a8 a9)
+                    (ignorable a b c d e f a6 a7 a8 a9))
            (let ((sh (,(s "SH") x)))
              (declare (type isa.spirv::spv-shader sh) (ignorable sh))
              (case k
@@ -1137,7 +1157,7 @@
                                          (spvxl-op-form name key))))
                (otherwise 0))))
 
-         ,@(gpuxl-run-forms name tab)
+         ,@(gpuxl-run-forms name tab 10 xtab)
 
          ,@guard-fns
 

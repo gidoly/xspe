@@ -40,14 +40,7 @@
 
 ;;; ---- Hooks for ops without core shade primitives (HYPOTHESIS) -------------------
 
-(declaim (notinline sm86-tex-sample-grad sm86-tex-lod sm86-surf-load sm86-surf-store sm86-surf-atom))
-
-(defun sm86-tex-sample-grad (k handle dim flags x y z dx0 dx1 dx2 dy0 dy1 dy2)
-  "HYPOTHESIS: component K of texture HANDLE sampled at X Y Z with explicit derivatives DX/DY -> bits. Here 0."
-  (declare (type (unsigned-byte 8) k dim flags)
-           (type (unsigned-byte 32) handle x y z dx0 dx1 dx2 dy0 dy1 dy2)
-           (ignorable k handle dim flags x y z dx0 dx1 dx2 dy0 dy1 dy2))
-  0)
+(declaim (notinline sm86-tex-lod sm86-surf-load sm86-surf-store sm86-surf-atom))
 
 (defun sm86-tex-lod (k handle dim flags x y z)
   "HYPOTHESIS: component K of TMML for HANDLE at X Y Z -> bits. Here 0."
@@ -368,10 +361,10 @@
             (fl ,(if (= arr 1) 4 0)))
        (declare (type (unsigned-byte 32) h tx ty tz dx0 dy0 dx1 dy1 dx2 dy2) (type (unsigned-byte 8) fl))
        (tex-write-results 1
-         (sm86-tex-sample-grad 0 h ,sdim-c fl tx ty tz dx0 dx1 dx2 dy0 dy1 dy2)
-         (sm86-tex-sample-grad 1 h ,sdim-c fl tx ty tz dx0 dx1 dx2 dy0 dy1 dy2)
-         (sm86-tex-sample-grad 2 h ,sdim-c fl tx ty tz dx0 dx1 dx2 dy0 dy1 dy2)
-         (sm86-tex-sample-grad 3 h ,sdim-c fl tx ty tz dx0 dx1 dx2 dy0 dy1 dy2)))))
+         (shade-tex-grad 0 h ,sdim-c fl tx ty tz dx0 dx1 dx2 dy0 dy1 dy2)
+         (shade-tex-grad 1 h ,sdim-c fl tx ty tz dx0 dx1 dx2 dy0 dy1 dy2)
+         (shade-tex-grad 2 h ,sdim-c fl tx ty tz dx0 dx1 dx2 dy0 dy1 dy2)
+         (shade-tex-grad 3 h ,sdim-c fl tx ty tz dx0 dx1 dx2 dy0 dy1 dy2)))))
 
 (defmacro txd-body (h-expr)
   `(cond ((= dim 6) (raise :illegal))

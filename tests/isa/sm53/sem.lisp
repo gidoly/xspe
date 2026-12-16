@@ -33,7 +33,7 @@
   (declare (type (unsigned-byte 8) k) (type (unsigned-byte 32) handle lod))
   (logior (ash k 28) (ash (logand handle #xFFF) 12) (logand lod #xFFF)))
 
-(defun sm53-tex-sample-grad (k handle dim flags x y z dx0 dx1 dx2 dy0 dy1 dy2)
+(defun core::shade-tex-grad (k handle dim flags x y z dx0 dx1 dx2 dy0 dy1 dy2)
   (declare (type (unsigned-byte 8) k dim flags)
            (type (unsigned-byte 32) handle x y z dx0 dx1 dx2 dy0 dy1 dy2)
            (ignore dx2 dy2))

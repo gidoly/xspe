@@ -17,7 +17,7 @@
 ;;;;   * Unresolved bindless or uniform-register texture handles (+SPVXL-WHY-TEXTURE+)
 ;;;;   * Deferred groups (not in *SM86SPV-NAMES*, +SPVXL-WHY-UNLISTED+): FSWZADD,
 ;;;;     warp collectives, matrix/tensor (MOVM/LDSM/HMMA),
-;;;;     TXD/TMML/surfaces/shared/local/atomics/ISBERD/ISBEWR/OUT/STUB_*.
+;;;;     TMML/surfaces/shared/local/atomics/ISBERD/ISBEWR/OUT/STUB_*.
 
 (in-package :isel)
 
@@ -147,7 +147,8 @@
       ;; textures (bound, bindless via sm86-track-handle, uniform queries and uniform handles)
       isa.sm86::txq isa.sm86::txq-b isa.sm86::txq-u
       isa.sm86::tex isa.sm86::tex-b isa.sm86::tex-u
-      isa.sm86::tld isa.sm86::tld-u isa.sm86::tld4 isa.sm86::tld4-b isa.sm86::tld4-u)
+      isa.sm86::tld isa.sm86::tld-u isa.sm86::tld4 isa.sm86::tld4-b isa.sm86::tld4-u
+      isa.sm86::txd isa.sm86::txd-u)
     "SM86 instructions lowered onto SPIR-V by DEFINE-SM86-SPV-TRANSLATOR."))
 
 (defmacro define-sm86-spv-translator

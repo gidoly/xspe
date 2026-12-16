@@ -201,6 +201,8 @@
   (defvar *gpuxl-max-tests* 1 "the most static tests of one block")
 
   (defconstant +gpuxl-none+ #xFFFFFFFF "a row's absent argument")
+  (defvar *gpuxl-max-args* 6 "maximum operand slots supported by gpuxl-row")
+  (defvar *gpuxl-extra* nil "overflow operand slots (reversed) for steps with > 6 arguments")
 
   (defun gpuxl-op-index (op kind nargs)
     "the number of operation OP (of KIND, NARGS arguments) in NAME-STEP-OP"
@@ -211,20 +213,29 @@
   (defun gpuxl-row (step tests index)
     "STEP's row of the step table: (what a b c d e f), WHAT 0 a leaf, 1 + 256 t
      a static choice on test T (A when it holds, else B), 2 + 256 k
-     operation K on A .. F; an argument is a step's index in its block"
+     operation K on A .. F (<= 6 args), 3 + 256 k operation K with > 6 args
+     (first 5 in A .. E, rest in *GPUXL-EXTRA* at offset F)"
     (destructuring-bind (v kind what &rest rest) step
       (declare (ignore v))
-      (flet ((arg (a) (if (eq a :none) +gpuxl-none+ (funcall index a))))
-        (ecase what
-          (:leaf (list* 0 (make-list 6 :initial-element +gpuxl-none+)))
-          (:static (list* (+ 1 (* 256 (position (first rest) tests :test #'equal)))
-                          (arg (second rest)) (arg (third rest)) (make-list 4 :initial-element +gpuxl-none+)))
-          (:op (let ((args (cdr rest)))
-                 (when (> (length args) 6)
-                   (error "a GPU translator: the operation ~S has ~D arguments, the table holds 6"
-                          (first rest) (length args)))
-                 (cons (+ 2 (* 256 (gpuxl-op-index (first rest) kind (length args))))
-                       (loop for k below 6 collect (if (< k (length args)) (arg (nth k args)) +gpuxl-none+)))))))))
+      (let ((width *gpuxl-max-args*))
+        (flet ((arg (a) (if (eq a :none) +gpuxl-none+ (funcall index a))))
+          (ecase what
+            (:leaf (list* 0 (make-list 6 :initial-element +gpuxl-none+)))
+            (:static (list* (+ 1 (* 256 (position (first rest) tests :test #'equal)))
+                            (arg (second rest)) (arg (third rest)) (make-list 4 :initial-element +gpuxl-none+)))
+            (:op (let ((args (cdr rest)))
+                   (when (> (length args) width)
+                     (error "a GPU translator: the operation ~S has ~D arguments, the table holds ~D"
+                            (first rest) (length args) width))
+                   (if (<= (length args) 6)
+                       (cons (+ 2 (* 256 (gpuxl-op-index (first rest) kind (length args))))
+                             (loop for k below 6 collect (if (< k (length args)) (arg (nth k args)) +gpuxl-none+)))
+                       (let ((off (length *gpuxl-extra*)))
+                         (loop for k from 5 below width
+                               do (push (if (< k (length args)) (arg (nth k args)) +gpuxl-none+) *gpuxl-extra*))
+                         (list (+ 3 (* 256 (gpuxl-op-index (first rest) kind (length args))))
+                               (arg (nth 0 args)) (arg (nth 1 args)) (arg (nth 2 args))
+                               (arg (nth 3 args)) (arg (nth 4 args)) off))))))))))
 
   (defun gpuxl-block (name steps live-roots arrays body &optional hints)
     "the forms that write STEPS' live steps (LIVE-ROOTS the vars the writes
@@ -380,24 +391,65 @@
            (setf (,(s "WHY") x) why (,(s "FAIL-PC") x) (,(s "PC") x) (,(s "FAIL-OP") x) (,(s "OP") x)))
          0)))
 
-  (defun gpuxl-run-forms (name tab)
-    "NAME-BEGIN, -LIVENESS, -ARG and -RUN over the step table TAB (the special's name): what walks a block's
-     rows at run time. NAME-STEP-OP, which writes an operation, is the host's"
-    (flet ((s (suffix) (gpuxl-sym name suffix)))
-      (list
-       `(defun ,(s "BEGIN") (x n)
-          "a block of N steps: none live, no ids (and what the host starts a block with)"
-          (declare (type ,(s "XL") x) (type u32 n))
-          (dotimes (i n) (setf (aref (,(s "LIVE") x) i) 0 (aref (,(s "IDS") x) i) 0))
-          ,@(funcall (gpuxl-hook :begin) name)
-          nil)
-       `(defun ,(s "LIVENESS") (x base n)
-          "from the live roots, last step first: a live step's arguments are
-           live (a static choice's on the path its test chooses)"
-          (declare (type ,(s "XL") x) (type u32 base n))
-          (dotimes (j n)
-            (let ((i (- n 1 j)))
-              (declare (type u32 i))
+  (defun gpuxl-run-forms (name tab &optional (max-args 6) extra-tab)
+    "NAME-BEGIN, -LIVENESS, -ARG and -RUN over the 7-word step table TAB (and EXTRA-TAB for > 6 args):
+     what walks a block's rows at run time. NAME-STEP-OP, which writes an operation, is the host's"
+    (let* ((extra-n (max 0 (- max-args 5)))
+           (extra-syms (subseq '(a5 a6 a7 a8 a9 a10 a11) 0 extra-n))
+           (zeros (make-list (max 0 (- max-args 6)) :initial-element 0)))
+      (flet ((s (suffix) (gpuxl-sym name suffix)))
+        (list
+         `(defun ,(s "BEGIN") (x n)
+            "a block of N steps: none live, no ids (and what the host starts a block with)"
+            (declare (type ,(s "XL") x) (type u32 n))
+            (dotimes (i n) (setf (aref (,(s "LIVE") x) i) 0 (aref (,(s "IDS") x) i) 0))
+            ,@(funcall (gpuxl-hook :begin) name)
+            nil)
+         `(defun ,(s "LIVENESS") (x base n)
+            "from the live roots, last step first: a live step's arguments are
+             live (a static choice's on the path its test chooses)"
+            (declare (type ,(s "XL") x) (type u32 base n))
+            (dotimes (j n)
+              (let ((i (- n 1 j)))
+                (declare (type u32 i))
+                (when (= (aref (,(s "LIVE") x) i) 1)
+                  (let* ((w (* 7 (+ base i))) (head (aref ,tab w)) (what (ldb (byte 8 0) head))
+                         (k (ldb (byte 24 8) head))
+                         (a (aref ,tab (+ w 1))) (b (aref ,tab (+ w 2))) (c (aref ,tab (+ w 3)))
+                         (d (aref ,tab (+ w 4))) (e (aref ,tab (+ w 5))) (f (aref ,tab (+ w 6))))
+                    (declare (type u32 w head what k a b c d e f))
+                    (cond ((= what 1)
+                           (let ((pick (if (= (aref (,(s "TV") x) k) 1) a b)))
+                             (declare (type u32 pick))
+                             (unless (= pick ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) pick) 1))))
+                          ((= what 2)
+                           (unless (= a ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) a) 1))
+                           (unless (= b ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) b) 1))
+                           (unless (= c ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) c) 1))
+                           (unless (= d ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) d) 1))
+                           (unless (= e ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) e) 1))
+                           (unless (= f ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) f) 1)))
+                          ,@(when (and extra-tab (> max-args 6))
+                              `(((= what 3)
+                                 (unless (= a ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) a) 1))
+                                 (unless (= b ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) b) 1))
+                                 (unless (= c ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) c) 1))
+                                 (unless (= d ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) d) 1))
+                                 (unless (= e ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) e) 1))
+                                 ,@(loop for idx below extra-n
+                                         collect `(let ((ea (aref ,extra-tab (+ f ,idx))))
+                                                    (declare (type u32 ea))
+                                                    (unless (= ea ,+gpuxl-none+)
+                                                      (setf (aref (,(s "LIVE") x) ea) 1))))))))))))
+            nil)
+         `(defun ,(s "ARG") (x a)
+            (declare (type ,(s "XL") x) (type u32 a))
+            (if (= a ,+gpuxl-none+) 0 (aref (,(s "IDS") x) a)))
+         `(defun ,(s "RUN") (x base n)
+            "the live steps that are no leaves, in order: a static choice takes
+             its path's id, an operation is written"
+            (declare (type ,(s "XL") x) (type u32 base n))
+            (dotimes (i n)
               (when (= (aref (,(s "LIVE") x) i) 1)
                 (let* ((w (* 7 (+ base i))) (head (aref ,tab w)) (what (ldb (byte 8 0) head))
                        (k (ldb (byte 24 8) head))
@@ -405,42 +457,27 @@
                        (d (aref ,tab (+ w 4))) (e (aref ,tab (+ w 5))) (f (aref ,tab (+ w 6))))
                   (declare (type u32 w head what k a b c d e f))
                   (cond ((= what 1)
-                         (let ((pick (if (= (aref (,(s "TV") x) k) 1) a b)))
-                           (declare (type u32 pick))
-                           (unless (= pick ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) pick) 1))))
+                         (setf (aref (,(s "IDS") x) i)
+                               (if (= (aref (,(s "TV") x) k) 1) (,(s "ARG") x a) (,(s "ARG") x b))))
                         ((= what 2)
-                         (unless (= a ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) a) 1))
-                         (unless (= b ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) b) 1))
-                         (unless (= c ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) c) 1))
-                         (unless (= d ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) d) 1))
-                         (unless (= e ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) e) 1))
-                         (unless (= f ,+gpuxl-none+) (setf (aref (,(s "LIVE") x) f) 1))))))))
-          nil)
-       `(defun ,(s "ARG") (x a)
-          (declare (type ,(s "XL") x) (type u32 a))
-          (if (= a ,+gpuxl-none+) 0 (aref (,(s "IDS") x) a)))
-       `(defun ,(s "RUN") (x base n)
-          "the live steps that are no leaves, in order: a static choice takes
-           its path's id, an operation is written"
-          (declare (type ,(s "XL") x) (type u32 base n))
-          (dotimes (i n)
-            (when (= (aref (,(s "LIVE") x) i) 1)
-              (let* ((w (* 7 (+ base i))) (head (aref ,tab w)) (what (ldb (byte 8 0) head))
-                     (k (ldb (byte 24 8) head))
-                     (a (aref ,tab (+ w 1))) (b (aref ,tab (+ w 2))) (c (aref ,tab (+ w 3)))
-                     (d (aref ,tab (+ w 4))) (e (aref ,tab (+ w 5))) (f (aref ,tab (+ w 6))))
-                (declare (type u32 w head what k a b c d e f))
-                (cond ((= what 1)
-                       (setf (aref (,(s "IDS") x) i)
-                             (if (= (aref (,(s "TV") x) k) 1) (,(s "ARG") x a) (,(s "ARG") x b))))
-                      ((= what 2)
-                       ,@(let ((run-op (second (member :run-op *gpuxl-emitter*))))
-                           (if run-op
-                               (funcall run-op name)
-                               `((setf (aref (,(s "IDS") x) i)
-                                       (,(s "STEP-OP") x k (,(s "ARG") x a) (,(s "ARG") x b) (,(s "ARG") x c) (,(s "ARG") x d)
-                                        (,(s "ARG") x e) (,(s "ARG") x f)))))))))))
-          nil))))
+                         ,@(let ((run-op (second (member :run-op *gpuxl-emitter*))))
+                             (if run-op
+                                 (funcall run-op name)
+                                 `((setf (aref (,(s "IDS") x) i)
+                                         (,(s "STEP-OP") x k (,(s "ARG") x a) (,(s "ARG") x b)
+                                          (,(s "ARG") x c) (,(s "ARG") x d) (,(s "ARG") x e)
+                                          (,(s "ARG") x f) ,@zeros))))))
+                        ,@(when (and extra-tab (> max-args 6))
+                            `(((= what 3)
+                               (let ,(loop for sym in extra-syms for idx from 0
+                                           collect `(,sym (aref ,extra-tab (+ f ,idx))))
+                                 (declare (type u32 ,@extra-syms))
+                                 (setf (aref (,(s "IDS") x) i)
+                                       (,(s "STEP-OP") x k (,(s "ARG") x a) (,(s "ARG") x b)
+                                        (,(s "ARG") x c) (,(s "ARG") x d) (,(s "ARG") x e)
+                                        ,@(loop for sym in extra-syms
+                                                collect `(,(s "ARG") x ,sym))))))))))))
+            nil)))))
 
   (defun gpuxl-guard-forms (name guard-plan arrays &optional (width 64))
     "NAME-GUARD-STATIC (the guard's value when the word's fields decide it; -1: read at run time, -2: no

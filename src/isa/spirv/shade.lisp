@@ -877,6 +877,34 @@
                        ((= kind (gfx-code shade-lod bias)) (spv-op m OpImageSampleImplicitLod v4 :new si c 'Bias lod))
                        (t (spv-op m OpImageSampleExplicitLod v4 :new si c 'Lod lod)))))))))
 
+(defun sps-tex-grad (sh unit dim flags x y z dx0 dx1 dx2 dy0 dy1 dy2)
+  "texture UNIT sampled at float coords X Y Z with explicit gradients DX0..DX2 along X and
+   DY0..DY2 along Y (OpImageSampleExplicitLod Grad) -> a vec4 id, 0 when refused (UNVERIFIED)"
+  (declare (type spv-shader sh) (type u8 unit dim flags)
+           (type u32 x y z dx0 dx1 dx2 dy0 dy1 dy2))
+  (when (or (logtest flags (logior +shade-sample-shadow+ +shade-sample-project+ 8))
+            (and (= dim (gfx-code shade-dim dim-3d)) (logtest flags +shade-sample-array+)))
+    (return-from sps-tex-grad 0))
+  (let* ((m (sps-m sh))
+         (v4 (sps-t-v4f32 sh))
+         (si (sps-tex-unit sh unit dim flags)))
+    (declare (type u32 si))
+    (if (= si 0)
+        0
+        ;; 1D textures are declared Dim="2D" (SPS-ENSURE-SAMPLER-TYPE), so 1D/1D-array Grad must build
+        ;; v2f32 (d, 0.0) directly (SPS-TEX-COORDS replaces 1D float Y with 0.5 for texture coordinates);
+        ;; 2D/2D-array take v2f32 and 3D/Cube take v3f32 (non-arrayed dimensionality).
+        (let* ((c (sps-tex-coords sh dim flags x y z 0))
+               (g-flags (logand flags (lognot +shade-sample-array+)))
+               (is-1d (= dim (gfx-code shade-dim dim-1d)))
+               (gx (if is-1d
+                       (spv-op m OpCompositeConstruct (sps-t-v2f32 sh) :new dx0 (sps-f32 sh 0.0))
+                       (sps-tex-coords sh dim g-flags dx0 dx1 dx2 0)))
+               (gy (if is-1d
+                       (spv-op m OpCompositeConstruct (sps-t-v2f32 sh) :new dy0 (sps-f32 sh 0.0))
+                       (sps-tex-coords sh dim g-flags dy0 dy1 dy2 0))))
+          (spv-op m OpImageSampleExplicitLod v4 :new si c 'Grad gx gy)))))
+
 (defun sps-tex-fetch (sh unit dim flags x y z lod)
   "the texel of texture UNIT at the integer X Y Z (uint ids) of level LOD or sample LOD when MS flag bit 3 (8) is set -> a vec4 id, 0 (refused)"
   (declare (type spv-shader sh) (type u8 unit dim flags) (type u32 x y z lod))

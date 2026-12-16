@@ -531,7 +531,8 @@
             ;; a texture tile: one component of its operation's vec4, which the translator writes once
             ((and (consp op) (eq (car op) :tex))
              (+ (or (funcall f (ecase (second op) (:sample "OpImageSampleImplicitLod") (:fetch "OpImageFetch")
-                                  (:gather "OpImageGather") (:query "OpImageQuerySizeLod"))
+                                  (:gather "OpImageGather") (:query "OpImageQuerySizeLod")
+                                  (:grad "OpImageSampleExplicitLod"))
                              (if (eq (second op) :query) 'isa.spirv::v4u32 'isa.spirv::v4f32))
                     16)
                 (or (funcall f "OpCompositeExtract" 'isa.spirv::f32) 1)))
@@ -570,6 +571,11 @@
                         (push (list :op (list :tex :fetch dim 0 flags k) :rkind :u32 :lanes 1
                                     :params '(h x y z lod) :okinds '(:handle :u32 :u32 :u32 :u32)
                                     :body `(shade-tex-fetch ,k h ,dim ,flags x y z lod))
+                              out)
+                        (push (list :op (list :tex :grad dim 0 flags k) :rkind :u32 :lanes 1
+                                    :params '(h x y z dx0 dx1 dx2 dy0 dy1 dy2)
+                                    :okinds '(:handle :f32 :f32 :f32 :f32 :f32 :f32 :f32 :f32 :f32)
+                                    :body `(shade-tex-grad ,k h ,dim ,flags x y z dx0 dx1 dx2 dy0 dy1 dy2))
                               out))
                       (when (member flags '(0 2))
                         (dotimes (comp 4)
