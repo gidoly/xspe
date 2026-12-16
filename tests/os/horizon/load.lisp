@@ -178,4 +178,25 @@
   (want "a Switch 2 NPDM refused" (program-load-exefs p n) fmt-e-unsupported))
 (want "  no module loaded" *mod-count* 0)
 
+;; NSO segment SHA-256 verification (flags bits 3-5 vs header hashes at 0xA0)
+(flet ((pw32 (a v) (dotimes (i 4) (mem-write 8 (+ a i) (ldb (byte 8 (* 8 i)) v)))))
+  (stage-reset)
+  (module-reset)
+  (let* ((f (stage-alloc #x110))
+         (text-off #x100)
+         (text-len #x10))
+    (dotimes (i #x110) (mem-write 8 (+ f i) 0))
+    (loop for ch across "NSO0" for i from 0 do (mem-write 8 (+ f i) (char-code ch)))
+    (pw32 (+ f #x0C) #x08)      ; bit 3 = text hash present
+    (pw32 (+ f #x10) text-off)  ; text file offset
+    (pw32 (+ f #x14) 0)         ; text mem offset
+    (pw32 (+ f #x18) text-len)  ; text size
+    (dotimes (i text-len) (mem-write 8 (+ f text-off i) (logand (+ #x41 i) #xFF)))
+    (lib:sha256-message (+ f text-off) text-len (+ f #xA0))
+    (multiple-value-bind (p n) (stage-string "sha.nso")
+      (want "NSO segment SHA-256 verified -> mod >= 0" (if (>= (nso-load f #x110 p n) 0) 1 0) 1)
+      (mem-write 8 (+ f #xA0) (logxor (mem-read 8 (+ f #xA0)) 1))
+      (module-reset)
+      (want "NSO segment SHA-256 mismatch -> fmt-e-format" (nso-load f #x110 p n) fmt-e-format))))
+
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))

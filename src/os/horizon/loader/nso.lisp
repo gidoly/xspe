@@ -12,7 +12,7 @@
 ;;;; hashed), for each segment at 0x10 + 0x10 i its file offset, memory
 ;;;; offset and size, the BSS size at 0x3C, the module id at 0x40, the
 ;;;; compressed sizes at 0x60 + 4 i, the SHA-256 of each at 0xA0 + 0x20 i.
-;;;; The hashes are not checked: lib has no SHA-256 check wired here yet.
+;;;; Hashed segments (flags bits 3-5) are verified against 0xA0 + 0x20 i via lib's SHA-256.
 ;;;; Compressed segments starting with "ZBIC" use ZBIC (lib's
 ;;;; zbic-frame-wide, ScarletNX's zbic.c), otherwise LZ4.
 
@@ -93,6 +93,40 @@
 ;; the little-endian u32 at offset OFF of the staged file F
 (defmacro f32 (f off) `(bswap 32 (mem-read 32 (+ ,f ,off))))
 
+(declaim (type (simple-array (unsigned-byte 32) (8)) *nso-sha*))
+(defparameter *nso-sha* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun nso-sha256-match-p (dst n hash-ea)
+  "T when the N bytes at wide DST match the 32-byte SHA-256 digest at flat HASH-EA"
+  (declare (type u64 dst n) (type u32 hash-ea))
+  (let* ((h *nso-sha*)
+         (whole (floor n 64))
+         (left (- n (* 64 whole)))
+         (top *stage-top*)
+         (buf (stage-alloc 128))
+         (blocks (if (< left 56) 1 2))
+         (bits (wrap 64 (* 8 n)))
+         (ok t))
+    (declare (type u64 whole bits) (type u32 left top buf blocks))
+    (sha256-init h)
+    (dotimes (b whole)
+      (dotimes (i 64) (mem-write 8 (+ buf i) (wr8 (+ dst (* 64 b) i))))
+      (sha256-block h buf))
+    (dotimes (i 128) (mem-write 8 (+ buf i) 0))
+    (dotimes (i left) (mem-write 8 (+ buf i) (wr8 (+ dst (* 64 whole) i))))
+    (mem-write 8 (+ buf left) #x80)
+    (dotimes (i 8)
+      (mem-write 8 (- (+ buf (* 64 blocks)) 1 i) (ldb (byte 8 (* 8 i)) bits)))
+    (dotimes (b blocks)
+      (sha256-block h (+ buf (* 64 b))))
+    (dotimes (i 8)
+      (dotimes (k 4)
+        (when (/= (mem-read 8 (+ hash-ea (* 4 i) k))
+                  (ldb (byte 8 (- 24 (* 8 k))) (aref h i)))
+          (setq ok nil))))
+    (setq *stage-top* top)
+    ok))
+
 (defun nso-load (f size name namelen)
   "place the NSO of SIZE bytes staged at F as the next module -> its index, or
    a negative FMT-E- code"
@@ -136,7 +170,10 @@
                                                  (lz4-decode (+ f foff) stored dst n))
                                              n))
                                 (setq bad fmt-e-format)))
-                            (dotimes (k n) (ww8 (+ dst k) (mem-read 8 (+ f foff k)))))))
+                            (dotimes (k n) (ww8 (+ dst k) (mem-read 8 (+ f foff k)))))
+                        (when (and (= bad 0) (logbitp (+ i 3) flags)
+                                   (not (nso-sha256-match-p dst n (+ f #xA0 (* i #x20)))))
+                          (setq bad fmt-e-format))))
                     (setf (aref *mod-text* m) (f32 f #x14) (aref *mod-text-size* m) (f32 f #x18)
                           (aref *mod-ro* m) (f32 f #x24) (aref *mod-ro-size* m) (f32 f #x28)
                           (aref *mod-data* m) (f32 f #x34) (aref *mod-data-size* m) (f32 f #x38)

@@ -100,5 +100,7 @@ TLS unknown relocations                  0000000000000000
 npdm: refused: the NPDM is a Switch 2 program's (its ACID's magic at 0x300): XSPE_MACHINE=ounce runs it
 a Switch 2 NPDM refused                  00000000000000-7
   no module loaded                       0000000000000000
+NSO segment SHA-256 verified -> mod >= 0 0000000000000001
+NSO segment SHA-256 mismatch -> fmt-e-format 00000000000000-2
 PASS
 [exit 0]
