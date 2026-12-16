@@ -311,6 +311,9 @@
 (defconstant +snc-fenced+ 8)
 (defconstant +snc-syncpt+ 12)
 (defconstant +snc-value+ 16)
+(defconstant +snc-external+ 20)
+(defconstant +nvrm-sync-size+ #x40)
+(defconstant +nvrm-sync-kind-fence+ 5)
 
 ;; NVNeventBuilder (fits 0x10) / NVNevent (fits 0x28)
 (defconstant +evtb-pool+ 0)

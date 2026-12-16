@@ -176,7 +176,44 @@
               (aref (a64-x cpu) 30) #x400018)
         (t-check "hook-trap handled SyncCreateGLSync" (hook-trap cpu imm) 0)
         (t-check "SyncCreateGLSync returns 4" (aref (a64-x cpu) 0) 4)
-        (t-check "SyncCreateGLSync leaves output untouched" (nr64 st) #x123456789ABCDEF0))))
+        (t-check "SyncCreateGLSync leaves output untouched" (nr64 st) #x123456789ABCDEF0)))
+
+    ;; 4b. NvRmSync interop round-trip via GetProcAddress + hook-trap (UNVERIFIED)
+    (let ((p-nget (nvn-device-get-proc-address dev (t-put-cstr (+ strbuf 448) "nvnSyncGetNvRmSyncNVX")))
+          (p-nini (nvn-device-get-proc-address dev (t-put-cstr (+ strbuf 512) "nvnSyncInitializeFromNvRmSyncNVX")))
+          (nvrm (+ strbuf 600)))
+      (t-check "GetProcAddress resolves SyncGetNvRmSyncNVX" (> p-nget 0) t)
+      (t-check "GetProcAddress resolves SyncInitializeFromNvRmSyncNVX" (> p-nini 0) t)
+      (t-check "SyncGetNvRmSyncNVX null refused" (nvn-sync-get-nv-rm-sync-nvx 0 nvrm) 0)
+      ;; Unfenced sync exports kind=0 count=0
+      (nvn-sync-initialize snc2 dev)
+      (t-check "unfenced SyncGetNvRmSyncNVX ok" (nvn-sync-get-nv-rm-sync-nvx snc2 nvrm) 1)
+      (t-check "unfenced NvRmSync kind=0 count=0" (list (nr32 (+ nvrm #x08)) (nr32 (+ nvrm #x0C))) '(0 0))
+      ;; Export fenced snc via hook-trap, initialize snc2 from it via hook-trap, verify wait & finalize
+      (let ((imm-get (ldb (byte 16 5) (nr32 p-nget))))
+        (setf (aref (a64-x cpu) 0) snc
+              (aref (a64-x cpu) 1) nvrm
+              (aref (a64-x cpu) 30) #x400020)
+        (t-check "hook-trap handled SyncGetNvRmSyncNVX" (hook-trap cpu imm-get) 0)
+        (t-check "SyncGetNvRmSyncNVX returns 1" (aref (a64-x cpu) 0) 1))
+      (t-check "exported NvRmSync fence matches snc"
+               (list (nr32 (+ nvrm #x08)) (nr32 (+ nvrm #x0C)) (nr32 (+ nvrm #x10)) (nr32 (+ nvrm #x14)))
+               (list +nvrm-sync-kind-fence+ 1 (nr32 (+ snc +snc-syncpt+)) (nr32 (+ snc +snc-value+))))
+      (let ((imm-ini (ldb (byte 16 5) (nr32 p-nini))))
+        (setf (aref (a64-x cpu) 0) snc2
+              (aref (a64-x cpu) 1) dev
+              (aref (a64-x cpu) 2) nvrm
+              (aref (a64-x cpu) 30) #x400028)
+        (t-check "hook-trap handled SyncInitializeFromNvRmSyncNVX" (hook-trap cpu imm-ini) 0)
+        (t-check "SyncInitializeFromNvRmSyncNVX returns 1" (aref (a64-x cpu) 0) 1))
+      (t-check "imported sync preserves external fence and flag"
+               (list (nr32 (+ snc2 +snc-magic+)) (nr32 (+ snc2 +snc-fenced+))
+                     (nr32 (+ snc2 +snc-syncpt+)) (nr32 (+ snc2 +snc-value+)) (nr32 (+ snc2 +snc-external+)))
+               (list +nvn-magic-snc+ 1 (nr32 (+ snc +snc-syncpt+)) (nr32 (+ snc +snc-value+)) 1))
+      (t-check "SyncWait on NvRm-imported sync satisfies" (nvn-sync-wait snc2 0) +nvn-sync-already-signaled+)
+      (nvn-sync-finalize snc2)
+      ;; snc must still satisfy because snc2 finalize did not free external syncpoint
+      (t-check "original sync still signaled after external finalize" (nvn-sync-wait snc 0) +nvn-sync-already-signaled+)))
 
   ;; 5. null guards, live clock sync on EventSignal, and non-zero timeout fallback outside kcpu
   (t-check "null sync init refused" (nvn-sync-initialize 0 dev) 0)

@@ -4,11 +4,6 @@
 ;;;;
 ;;;; Each function a DEFHOOK with no body (src/os/horizon/nn/hook.lisp): its prototype, and the versions it holds for; its own
 ;;;; code runs. First taken from ScarletNX's src/nx/gpu/nvn/nvn.hook ([SCARLETNX]).
+;;;; All declared NVN hooks now have bodies in hooks.lisp.
 
 (in-package :sys.nx.nvn)
-
-(defhook nvn-sync-get-nv-rm-sync-nvx "nvnSyncGetNvRmSyncNVX"
-  :family sync :ret :bool :args ((s :addr) (nvrm :addr)))
-
-(defhook nvn-sync-initialize-from-nv-rm-sync-nvx "nvnSyncInitializeFromNvRmSyncNVX"
-  :family sync :ret :bool :args ((s :addr) (d :addr) (nvrm :addr)))

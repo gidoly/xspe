@@ -579,6 +579,12 @@
 (defhook nvn-sync-wait "nvnSyncWait"
   :family sync :ret :i32 :args ((s :addr) (timeout :u64))
   (nvn-sync-wait s timeout))
+(defhook nvn-sync-get-nv-rm-sync-nvx "nvnSyncGetNvRmSyncNVX"
+  :family sync :ret :bool :args ((s :addr) (nvrm :addr))
+  (nvn-sync-get-nv-rm-sync-nvx s nvrm))
+(defhook nvn-sync-initialize-from-nv-rm-sync-nvx "nvnSyncInitializeFromNvRmSyncNVX"
+  :family sync :ret :bool :args ((s :addr) (d :addr) (nvrm :addr))
+  (nvn-sync-initialize-from-nv-rm-sync-nvx s d nvrm))
 (defhook nvn-queue-fence-sync "nvnQueueFenceSync"
   :family queue :ret :void :args ((q :addr) (s :addr) (cond :i32) (flags :i32))
   (nvn-queue-fence-sync q s (wrap 32 cond) (wrap 32 flags)))

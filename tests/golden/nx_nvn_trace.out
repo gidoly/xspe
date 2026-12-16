@@ -1,7 +1,7 @@
 the trace off: nvnDeviceGetProcAddress: 7FE0000030
 the trace off: nvnDeviceGetTextureHandle: 7FE0000060
 the trace off: nvnNonExistentFunc: 0
-the trace off: nvnSyncInitializeFromNvRmSyncNVX: 0
+the trace off: putchar: 0
 the trace off: counted found: 0
 the trace off: counted 0: 0
 nvnBootstrapLoader nvnDeviceGetProcAddress, no line: 7FE0000030
@@ -10,9 +10,9 @@ nvnDeviceGetTextureHandle, the same address: 1
 nvnNonExistentFunc from main+0x204: no hook has the name
 nvn: [trace] thread 0, nvnDeviceGetProcAddress nvnNonExistentFunc -> 0, lr 0008000204 (main+0x204): no hook has the name
 nvnNonExistentFunc: 0
-nvnSyncInitializeFromNvRmSyncNVX from main+0x204: declared, no body
-nvn: [trace] thread 0, nvnDeviceGetProcAddress nvnSyncInitializeFromNvRmSyncNVX -> 0, lr 0008000204 (main+0x204): its hook has no body
-nvnSyncInitializeFromNvRmSyncNVX: 0
+putchar from main+0x204: declared, no body
+nvn: [trace] thread 0, nvnDeviceGetProcAddress putchar -> 0, lr 0008000204 (main+0x204): its hook has no body
+putchar: 0
 nvnBootstrapLoader of the name at 0, x30 in no module
 nvn: [trace] thread 0, nvnBootstrapLoader (no name) -> 0, lr 0020000000 (no module): the name's address is 0
 no name: 0
