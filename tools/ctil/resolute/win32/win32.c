@@ -4610,5 +4610,7 @@ uint32_t CTIL_N(host_par_worker)(void)
 /* the abstract window state: its transitions and the none back end (the others in their own file) */
 #include "../window/window.c"
 
-/* the frame's deadline wait: not yet on this platform (the table off) */
-#include "../common/framenone.h"
+/* the frame's one deadline wait, driven by the build's command-ISA table (docs/hostisa.md) */
+#define CTIL_FRAME_SETTING(name) host_setting_val(name)
+#include "../common/hostframe.h"
+#include "framewait.h"

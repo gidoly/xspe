@@ -817,6 +817,9 @@ static void make_window(void)
 	note(i, CTIL_WIN_EV_SCALE, scale_q16(window[i]));
 	note(i, CTIL_WIN_EV_REFRESH, refresh_mhz(window[i]));
 	ShowWindow(window[i], SW_SHOWNORMAL);
+	/* First ShowWindow in a process obeys STARTUPINFO.wShowWindow (SW_HIDE under piped runners). */
+	if (!IsWindowVisible(window[i]))
+		ShowWindow(window[i], SW_SHOWNORMAL);
 	if (req.flags & CTIL_WIN_OPEN_FULLSCREEN)
 		set_mode(i, CTIL_WIN_BORDERLESS);
 	GetClientRect(window[i], &r);

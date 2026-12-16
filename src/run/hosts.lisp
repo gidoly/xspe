@@ -86,13 +86,13 @@
 
 (define-host-setting "FRAME_TABLE" "0"
   "0 disables the build's frame deadline wait table and keeps the 2 ms pace (default 1: enabled)"
-  :when (:os :unix))
+  :when (:os :unix :win32))
 (define-host-setting "FRAME_CRTC" "MODE"
   "frame deadline phase source: real (display vblank) or fake (synthetic) (default: automatic)"
-  :when (:os :unix))
+  :when (:os :unix :win32))
 (define-host-setting "FRAME_STATS" "1"
   "print frame pacing latency statistics at exit; 2 also logs GPU submission stats on Vulkan (default 0: off)"
-  :when (:os :unix))
+  :when (:os :unix :win32))
 
 ;; the status the binary exits with once the entry returns
 (defhost host-exit-status ((status s32)) nil

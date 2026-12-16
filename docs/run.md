@@ -610,7 +610,7 @@ deterministic`:
   between frames, to the table's start (the vblank it aims at less the
   frame's lead, or the virtual clock's due time), watching the back ends'
   fds. `KIT_FRAME_TABLE=0` keeps the 2 ms pace; `KIT_FRAME_STATS=1` says
-  the frames' latency at the exit. Win32 and DOS have no table yet.
+  the frames' latency at the exit. DOS has no table yet.
 * **Deterministic** (`--deterministic`): the virtual clock alone, as fast
   as the host goes. The same image and options give the same instructions,
   flips and frames every time; the tests use it. The option also puts the
@@ -687,9 +687,9 @@ page ("Each machine's page").
 | `KIT_AMDGPU_DEVICE` |  | a build with the amdgpu resolute: the amdgpu render node it opens (default: the first of `/dev/dri/renderD128` to `renderD191` whose driver is amdgpu); a node that does not open, or whose driver is not amdgpu, falls back to that search, and nothing says so yet |
 | `KIT_D3DKMT_ADAPTER` |  | a build with the `d3dkmt` resolute: the matching WDDM adapter by index (default: the first matching vendor adapter found via `D3DKMTEnumAdapters2`) |
 | `KIT_PAR_WORKERS` |  | the worker threads that run the description's independent loops ([docs/ctil.md](ctil.md#independent-loops): the software rasterizer's vertices and tiles, `XSPE_GPU=sw`); 1 runs them on the calling thread alone (default: the online CPUs, at most 32) |
-| `KIT_FRAME_TABLE` |  | on Unix: `0` disables the build's frame deadline wait table and keeps the 2 ms pace (default `1`: enabled) |
-| `KIT_FRAME_CRTC` |  | on Unix: frame deadline phase source, `real` (display vblank) or `fake` (synthetic) (default: automatic) |
-| `KIT_FRAME_STATS` |  | on Unix: `1` prints frame pacing latency statistics at exit; `2` also logs GPU submission stats on Vulkan (default `0`: off) |
+| `KIT_FRAME_TABLE` |  | on Unix and Win32: `0` disables the build's frame deadline wait table and keeps the 2 ms pace (default `1`: enabled) |
+| `KIT_FRAME_CRTC` |  | on Unix and Win32: frame deadline phase source, `real` (display vblank) or `fake` (synthetic) (default: automatic) |
+| `KIT_FRAME_STATS` |  | on Unix and Win32: `1` prints frame pacing latency statistics at exit; `2` also logs GPU submission stats on Vulkan (default `0`: off) |
 | `KIT_SHADE_DEBUG` |  | a number the machine's presenter reads for a debug view of its shaders (default 0: none) |
 | `KIT_AUDIO_OUT` |  | write the audio as raw stereo s16le (`KIT_AUDIO_FORMAT`'s samples) to this file instead of playing it, at `KIT_AUDIO_RATE` for a machine on the audio state, else at 48 kHz (default: played); with `KIT_AUDIO` naming the build's device host, played and also written, each period as the ring holds it (a check: one copy) |
 | `KIT_AUDIO_RATE` |  | the audio state's output rate, 8000 to 192000 ([audio.md](audio.md); default 48000) |

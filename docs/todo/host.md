@@ -15,8 +15,9 @@ frame end to show 16.6 to 1.7 ms (sw) and 15.0 to 3.0 ms (vk).
    whose vklimits lack VK_KHR_present_id or VK_KHR_present_wait has none (docs/hostisa.md). Left: the present's
    price is lavapipe's for every device. Proposal: measure RADV's and ANV's present calls (KIT_FRAME_STATS=2) as
    cost models of their own.
-3. **Wait hosts still declared:** event ports, /dev/poll, pollset; frame waits on win32 and dos (table off
-   there; `winwin.c` now reports `frame_crtc` and `frame_vblank` via DXGI/D3DKMT). io_uring is in the kit
+3. **Wait hosts still declared:** event ports, /dev/poll, pollset; frame waits on dos (table off
+   there; win32 is now in `tools/ctil/resolute/win32/framewait.h` and `src/hostisa/wait/win32.lisp`,
+   and `winwin.c` / DX12 present report `frame_crtc` and `frame_vblank` via DXGI/D3DKMT). io_uring is in the kit
    (framewait.h, tests/hostisa/framewait.c); its `:late` is still waitlinux.c's on an idle Linux 6.12 host.
    Proposal: measure the kit's on an idle host (tests/hostisa/kitrun.sh) and update
    src/hostisa/wait/io_uring.lisp.

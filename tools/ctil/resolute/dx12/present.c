@@ -14,6 +14,51 @@
 
 #include "dx12_priv.h"
 
+#ifdef CTIL_HOSTISA_TABLE
+#include CTIL_HOSTISA_TABLE
+#endif
+
+#ifndef HC_DX12_PRESENT_INDEPENDENT_FLIP
+#define HC_DX12_PRESENT_INDEPENDENT_FLIP 1
+#define HC_DX12_PRESENT_DWM_FLIP 2
+#define HC_DX12_PRESENT_BLT_COPY 3
+#endif
+#ifndef HOSTISA_DX12_PRESENT
+#define HOSTISA_DX12_PRESENT 0
+#endif
+#ifndef HC_DX12_TEARING_ALLOW_TEARING
+#define HC_DX12_TEARING_ALLOW_TEARING 1
+#define HC_DX12_TEARING_VSYNC 2
+#endif
+#ifndef HOSTISA_DX12_TEARING
+#define HOSTISA_DX12_TEARING 0
+#endif
+#ifndef HC_DX12_ANCHOR_FRAME_STATS
+#define HC_DX12_ANCHOR_FRAME_STATS 1
+#define HC_DX12_ANCHOR_D3DKMT_VBLANK 2
+#define HC_DX12_ANCHOR_PACE 3
+#endif
+#ifndef HOSTISA_DX12_ANCHOR
+#define HOSTISA_DX12_ANCHOR 0
+#endif
+#ifndef HC_DX12_WAIT_WAITABLE
+#define HC_DX12_WAIT_WAITABLE 1
+#define HC_DX12_WAIT_FENCE_POLL 2
+#endif
+#ifndef HOSTISA_DX12_WAIT
+#define HOSTISA_DX12_WAIT 0
+#endif
+
+#define DX12P_CAN(choice, alt) (HOSTISA_DX12_##choice == 0 || HOSTISA_DX12_##choice == HC_DX12_##choice##_##alt)
+
+#if defined(CTIL_WINDOW_WIN) && !defined(CTIL_WINDOW_GDI)
+#define DX12P_WINDOW 1
+#include "../window/window.h"
+#include "hostframe.h"
+#else
+#define DX12P_WINDOW 0
+#endif
+
 #if defined(__has_include)
 #if __has_include("xspe_commit.h")
 #include "xspe_commit.h"
@@ -24,6 +69,7 @@
 #endif
 
 #define DX12P_IN_FLIGHT 2u
+#define DX12P_SWAPCHAIN_BUFFERS 3u
 #define DX12P_MAX_IMAGES 512u
 #define DX12P_MAX_SRV_VIEWS 2048u
 #define DX12P_MAX_SAMPLER_DEFS 512u
@@ -140,6 +186,21 @@ static struct {
 	uint32_t rect_y;
 	uint32_t rect_w;
 	uint32_t rect_h;
+	/* Windowed DXGI swapchain state (DX12P_WINDOW) */
+	int window;
+	int fullscreen;
+	int follow;
+	IDXGISwapChain3 *swapchain;
+	ID3D12DescriptorHeap *sc_rtv_heap;
+	ID3D12Resource *sc_buf[DX12P_SWAPCHAIN_BUFFERS];
+	uint64_t sc_buf_fence[DX12P_SWAPCHAIN_BUFFERS];
+	uint32_t sc_w;
+	uint32_t sc_h;
+	DXGI_FORMAT sc_fmt;
+	UINT sc_flags;
+	int allow_tearing;
+	HANDLE sc_waitable;
+	int sc_attached;
 } P;
 
 static int is_depth_format(DXGI_FORMAT fmt)
@@ -471,6 +532,206 @@ static int make_default_root_signature(void)
 	return P.root_sig ? 0 : -1;
 }
 
+#if DX12P_WINDOW
+static const GUID dx12p_IID_IDXGIFactory5 = {
+	0x7632e1f5u, 0xee65u, 0x4dcau, { 0x87u, 0xfdu, 0x84u, 0xcdu, 0x75u, 0xf8u, 0x83u, 0x8du }
+};
+static const GUID dx12p_IID_IDXGISwapChain3 = {
+	0x94d99bdbu, 0xf1f8u, 0x4ab0u, { 0xb2u, 0x36u, 0x7du, 0xa0u, 0x17u, 0x0eu, 0xdau, 0xb1u }
+};
+
+static uint64_t dx12p_now_ns(void)
+{
+	static LARGE_INTEGER freq;
+	LARGE_INTEGER c;
+	if (!freq.QuadPart)
+		QueryPerformanceFrequency(&freq);
+	QueryPerformanceCounter(&c);
+	return (uint64_t)(c.QuadPart / freq.QuadPart) * 1000000000ull +
+	       (uint64_t)(c.QuadPart % freq.QuadPart) * 1000000000ull / (uint64_t)freq.QuadPart;
+}
+
+static void dx12p_wake(void)
+{
+	if (P.open && P.window)
+		CTIL_N(win_pump)();
+}
+
+static void release_swapchain_buffers(void)
+{
+	uint32_t i;
+	for (i = 0; i < DX12P_SWAPCHAIN_BUFFERS; i++) {
+		if (P.sc_buf[i]) {
+			ID3D12Resource_Release(P.sc_buf[i]);
+			P.sc_buf[i] = NULL;
+		}
+		P.sc_buf_fence[i] = 0;
+	}
+}
+
+static int acquire_swapchain_buffers(void)
+{
+	uint32_t i;
+	if (!P.swapchain || !P.sc_rtv_heap)
+		return -1;
+	for (i = 0; i < DX12P_SWAPCHAIN_BUFFERS; i++) {
+		HRESULT hr = IDXGISwapChain3_GetBuffer(P.swapchain, i, &IID_ID3D12Resource, (void **)&P.sc_buf[i]);
+		if (FAILED(hr) || !P.sc_buf[i]) {
+			release_swapchain_buffers();
+			return -1;
+		}
+		ID3D12Device_CreateRenderTargetView(P.dev, P.sc_buf[i], NULL,
+						    heap_cpu_at(P.sc_rtv_heap, P.rtv_inc, i));
+		P.sc_buf_fence[i] = 0;
+	}
+	return 0;
+}
+
+static void destroy_swapchain(void)
+{
+	if (P.sc_attached) {
+		CTIL_N(win_dxgi_swapchain)(0, NULL);
+		P.sc_attached = 0;
+	}
+	release_swapchain_buffers();
+	if (P.sc_rtv_heap) {
+		ID3D12DescriptorHeap_Release(P.sc_rtv_heap);
+		P.sc_rtv_heap = NULL;
+	}
+	if (P.sc_waitable) {
+		CloseHandle(P.sc_waitable);
+		P.sc_waitable = NULL;
+	}
+	if (P.swapchain) {
+		IDXGISwapChain3_Release(P.swapchain);
+		P.swapchain = NULL;
+	}
+	P.sc_w = 0;
+	P.sc_h = 0;
+	P.sc_flags = 0;
+	P.allow_tearing = 0;
+}
+
+static int create_swapchain(HWND hwnd, uint32_t w, uint32_t h)
+{
+	D3D12_DESCRIPTOR_HEAP_DESC hd;
+	DXGI_SWAP_CHAIN_DESC1 scd;
+	IDXGISwapChain1 *sc1 = NULL;
+	IDXGIFactory5 *fac5 = NULL;
+	BOOL tear_ok = FALSE;
+	HRESULT hr;
+
+	if (!hwnd || !P.factory || !P.queue || !P.dev)
+		return -1;
+	if (w == 0)
+		w = 1;
+	if (h == 0)
+		h = 1;
+
+	memset(&hd, 0, sizeof hd);
+	hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+	hd.NumDescriptors = DX12P_SWAPCHAIN_BUFFERS;
+	hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+	if (FAILED(ID3D12Device_CreateDescriptorHeap(P.dev, &hd, &IID_ID3D12DescriptorHeap, (void **)&P.sc_rtv_heap)))
+		return -1;
+
+	P.allow_tearing = 0;
+	if (DX12P_CAN(TEARING, ALLOW_TEARING) &&
+	    SUCCEEDED(IDXGIFactory4_QueryInterface(P.factory, &dx12p_IID_IDXGIFactory5, (void **)&fac5)) && fac5) {
+		if (SUCCEEDED(IDXGIFactory5_CheckFeatureSupport(fac5, DXGI_FEATURE_PRESENT_ALLOW_TEARING, &tear_ok,
+								sizeof tear_ok)) &&
+		    tear_ok)
+			P.allow_tearing = 1;
+		IDXGIFactory5_Release(fac5);
+	}
+
+	memset(&scd, 0, sizeof scd);
+	scd.Width = w;
+	scd.Height = h;
+	scd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	scd.SampleDesc.Count = 1;
+	scd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+	scd.BufferCount = DX12P_SWAPCHAIN_BUFFERS;
+	scd.Scaling = DXGI_SCALING_STRETCH;
+	scd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+	scd.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
+	if (P.allow_tearing)
+		scd.Flags |= DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+	if (DX12P_CAN(WAIT, WAITABLE))
+		scd.Flags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+
+	hr = IDXGIFactory4_CreateSwapChainForHwnd(P.factory, (IUnknown *)P.queue, hwnd, &scd, NULL, NULL, &sc1);
+	if (FAILED(hr) && (scd.Flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING)) {
+		P.allow_tearing = 0;
+		scd.Flags &= ~(UINT)DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+		hr = IDXGIFactory4_CreateSwapChainForHwnd(P.factory, (IUnknown *)P.queue, hwnd, &scd, NULL, NULL, &sc1);
+	}
+	if (FAILED(hr) && (scd.Flags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT)) {
+		scd.Flags &= ~(UINT)DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+		hr = IDXGIFactory4_CreateSwapChainForHwnd(P.factory, (IUnknown *)P.queue, hwnd, &scd, NULL, NULL, &sc1);
+	}
+	if (FAILED(hr) || !sc1) {
+		fprintf(stderr, CTIL_NAME ": CreateSwapChainForHwnd failed (HRESULT 0x%08lX)\n", (unsigned long)hr);
+		destroy_swapchain();
+		return -1;
+	}
+
+	IDXGIFactory4_MakeWindowAssociation(P.factory, hwnd, DXGI_MWA_NO_ALT_ENTER);
+	hr = IDXGISwapChain1_QueryInterface(sc1, &dx12p_IID_IDXGISwapChain3, (void **)&P.swapchain);
+	IDXGISwapChain1_Release(sc1);
+	if (FAILED(hr) || !P.swapchain) {
+		fprintf(stderr, CTIL_NAME ": IDXGISwapChain3 QueryInterface failed (HRESULT 0x%08lX)\n",
+			(unsigned long)hr);
+		destroy_swapchain();
+		return -1;
+	}
+
+	P.sc_w = w;
+	P.sc_h = h;
+	P.sc_fmt = scd.Format;
+	P.sc_flags = scd.Flags;
+	if (P.sc_flags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) {
+		IDXGISwapChain3_SetMaximumFrameLatency(P.swapchain, 1u);
+		P.sc_waitable = IDXGISwapChain3_GetFrameLatencyWaitableObject(P.swapchain);
+	}
+	if (acquire_swapchain_buffers() != 0) {
+		destroy_swapchain();
+		return -1;
+	}
+	if (DX12P_CAN(ANCHOR, FRAME_STATS) && CTIL_N(win_dxgi_swapchain)(0, P.swapchain) == 0)
+		P.sc_attached = 1;
+	return 0;
+}
+
+static int resize_swapchain(uint32_t w, uint32_t h, DXGI_FORMAT fmt)
+{
+	HRESULT hr;
+	if (!P.swapchain || w == 0 || h == 0)
+		return -1;
+	CTIL_N(host_dx12p_wait)();
+	release_swapchain_buffers();
+	hr = IDXGISwapChain3_ResizeBuffers(P.swapchain, DX12P_SWAPCHAIN_BUFFERS, w, h, fmt, P.sc_flags);
+	if (FAILED(hr)) {
+		fprintf(stderr, CTIL_NAME ": IDXGISwapChain3::ResizeBuffers(%ux%u) failed (HRESULT 0x%08lX)\n", w, h,
+			(unsigned long)hr);
+		return -1;
+	}
+	P.sc_w = w;
+	P.sc_h = h;
+	P.sc_fmt = fmt;
+	return acquire_swapchain_buffers();
+}
+
+static DXGI_FORMAT compatible_swapchain_format(DXGI_FORMAT fmt)
+{
+	if (fmt == DXGI_FORMAT_B8G8R8A8_UNORM || fmt == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB)
+		return DXGI_FORMAT_B8G8R8A8_UNORM;
+	if (fmt == DXGI_FORMAT_R8G8B8A8_UNORM || fmt == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)
+		return DXGI_FORMAT_R8G8B8A8_UNORM;
+	return DXGI_FORMAT_UNKNOWN;
+}
+#endif
+
 int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 {
 	D3D12_COMMAND_QUEUE_DESC qd;
@@ -478,23 +739,53 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 	HRESULT hr;
 	uint32_t i;
 	uint32_t kind = mode & 3u;
+	int want_win = 0;
+#if DX12P_WINDOW
+	static int wake_hooked;
+	void *hwnd = NULL;
+#endif
 	if (P.open)
 		return 0;
 	if (kind == 1) {
-		fprintf(stderr, "present: dx12 window mode is not implemented yet (use headless mode 2)\n");
-		return -5;
+#if DX12P_WINDOW
+		want_win = 1;
+#else
+		fprintf(stderr, "present: dx12 window mode requires win_raw (not available in this build)\n");
+		return -2;
+#endif
+	} else if (kind == 0) {
+#if DX12P_WINDOW
+		if (CTIL_N(win_available)())
+			want_win = 1;
+#endif
 	}
 	memset(&P, 0, sizeof P);
 	P.width = width;
 	P.height = height;
+	P.fullscreen = (mode & 4u) != 0;
+	P.follow = (mode & 8u) == 0;
 	P.srv_root_slot = 2u;
 	P.smp_root_slot = 3u;
 
-	if (CTIL_N(dx12_enable_debug_layer)() != 0)
-		return -1;
+#if DX12P_WINDOW
+	if (want_win) {
+		if (CTIL_N(win_open)(0, width, height, P.fullscreen ? CTIL_WIN_OPEN_FULLSCREEN : 0) != 0)
+			return -2;
+		P.window = 1;
+	}
+#else
+	(void)want_win;
+#endif
 
-	if (CTIL_N(dx12_select_adapter)(&P.factory, &P.adapter, P.adapter_name, sizeof P.adapter_name) != 0)
+	if (CTIL_N(dx12_enable_debug_layer)() != 0) {
+		CTIL_N(host_dx12p_close)();
 		return -1;
+	}
+
+	if (CTIL_N(dx12_select_adapter)(&P.factory, &P.adapter, P.adapter_name, sizeof P.adapter_name) != 0) {
+		CTIL_N(host_dx12p_close)();
+		return -1;
+	}
 
 	hr = D3D12CreateDevice((IUnknown *)P.adapter, D3D_FEATURE_LEVEL_12_0, &IID_ID3D12Device, (void **)&P.dev);
 	if (FAILED(hr))
@@ -640,6 +931,20 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 		return -1;
 	}
 
+#if DX12P_WINDOW
+	if (P.window) {
+		if (CTIL_N(win_dxgi_hwnd)(0, &hwnd) != 0 || !hwnd ||
+		    create_swapchain((HWND)hwnd, width, height) != 0) {
+			CTIL_N(host_dx12p_close)();
+			return -2;
+		}
+		if (!wake_hooked && CTIL_N(host_frame_on)()) {
+			wake_hooked = 1;
+			CTIL_N(frame_on_wake)(dx12p_wake);
+		}
+	}
+#endif
+
 	CTIL_N(dx12_poll_debug_messages)("open");
 	P.open = 1;
 	return 0;
@@ -648,8 +953,15 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 void CTIL_N(host_dx12p_close)(void)
 {
 	uint32_t i;
-	if (P.open)
+	if (P.open || P.fence)
 		CTIL_N(host_dx12p_wait)();
+#if DX12P_WINDOW
+	destroy_swapchain();
+	if (P.window) {
+		CTIL_N(win_close)(0);
+		P.window = 0;
+	}
+#endif
 	for (i = 0; i < DX12P_IN_FLIGHT; i++)
 		drain_retire(i);
 	for (i = 0; i < P.nimg; i++) {
@@ -770,7 +1082,16 @@ int32_t CTIL_N(host_dx12p_debug_errors)(void)
 	return CTIL_N(dx12_total_debug_errors)();
 }
 
-int32_t CTIL_N(host_dx12p_poll)(void) { return 0; }
+int32_t CTIL_N(host_dx12p_poll)(void)
+{
+#if DX12P_WINDOW
+	if (P.window) {
+		CTIL_N(win_pump)();
+		return (CTIL_N(host_win_get)(0, CTIL_WIN_GET_FLAGS) & CTIL_WIN_CLOSE) != 0 ? 1 : 0;
+	}
+#endif
+	return 0;
+}
 
 void CTIL_N(host_dx12p_title)(uint32_t c)
 {
@@ -780,6 +1101,10 @@ void CTIL_N(host_dx12p_title)(uint32_t c)
 	} else if (P.title_len + 1 < sizeof P.title_buf) {
 		P.title_buf[P.title_len++] = (char)c;
 	}
+#if DX12P_WINDOW
+	if (P.window)
+		CTIL_N(host_win_title)(0, c);
+#endif
 }
 
 void CTIL_N(host_dx12p_title_fact)(uint32_t which)
@@ -795,12 +1120,21 @@ void CTIL_N(host_dx12p_title_fact)(uint32_t which)
 
 void CTIL_N(host_dx12p_video_mode)(uint32_t width, uint32_t height)
 {
+#if DX12P_WINDOW
+	if (P.window && P.follow && !P.fullscreen && width > 0 && height > 0)
+		CTIL_N(host_win_want)(0, CTIL_WIN_WANT_FIT, (width & 0xFFFFu) | ((height & 0xFFFFu) << 16));
+#else
 	(void)width;
 	(void)height;
+#endif
 }
 
 uint32_t CTIL_N(host_dx12p_surface_size)(void)
 {
+#if DX12P_WINDOW
+	if (P.window && P.sc_w > 0 && P.sc_h > 0)
+		return (P.sc_w & 0xFFFFu) | ((P.sc_h & 0xFFFFu) << 16);
+#endif
 	return (P.width & 0xFFFFu) | ((P.height & 0xFFFFu) << 16);
 }
 
@@ -1661,6 +1995,173 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 		CTIL_N(host_dx12p_frame_begin)();
 	s = P.slot;
 
+#if DX12P_WINDOW
+	if (P.window && P.swapchain) {
+		uint32_t pix = CTIL_N(win).pixels[0];
+		uint32_t pw = pix & 0xFFFFu, ph = pix >> 16;
+		DXGI_FORMAT want_fmt = src ? compatible_swapchain_format(src->fmt) : P.sc_fmt;
+		uint32_t bb;
+		D3D12_RESOURCE_BARRIER b;
+		UINT sync_int = 1u, pflags = 0u;
+		uint32_t want_p = CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][0];
+		BOOL fs_now = FALSE;
+
+		if (want_fmt == DXGI_FORMAT_UNKNOWN)
+			want_fmt = P.sc_fmt;
+		if (pw == 0 || ph == 0) {
+			pw = P.sc_w;
+			ph = P.sc_h;
+		}
+		if (pw != P.sc_w || ph != P.sc_h || want_fmt != P.sc_fmt) {
+			if (resize_swapchain(pw, ph, want_fmt) != 0)
+				return -1;
+		}
+		if (P.sc_waitable) {
+			uint64_t t0 = dx12p_now_ns();
+			WaitForSingleObjectEx(P.sc_waitable, 1000u, TRUE);
+			CTIL_N(frame_blocked)(dx12p_now_ns() - t0);
+		}
+		bb = IDXGISwapChain3_GetCurrentBackBufferIndex(P.swapchain);
+		if (bb >= DX12P_SWAPCHAIN_BUFFERS || !P.sc_buf[bb])
+			return -1;
+		if (P.sc_buf_fence[bb] > 0) {
+			wait_fence_value(P.sc_buf_fence[bb]);
+			P.sc_buf_fence[bb] = 0;
+		}
+
+		if (src && compatible_swapchain_format(src->fmt) == P.sc_fmt &&
+		    src->w == P.sc_w && src->h == P.sc_h && P.rect_w == 0) {
+			memset(&b, 0, sizeof b);
+			b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+			b.Transition.pResource = P.sc_buf[bb];
+			b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+			b.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
+			b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+			ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &b);
+
+			prev_state = src->state;
+			transition_target(src, D3D12_RESOURCE_STATE_COPY_SOURCE);
+			ID3D12GraphicsCommandList_CopyResource(P.cl, P.sc_buf[bb], src->res);
+			transition_target(src, prev_state);
+
+			b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+			b.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
+			ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &b);
+		} else {
+			static const float black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+			D3D12_CPU_DESCRIPTOR_HANDLE rtv = heap_cpu_at(P.sc_rtv_heap, P.rtv_inc, bb);
+			memset(&b, 0, sizeof b);
+			b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+			b.Transition.pResource = P.sc_buf[bb];
+			b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+			b.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
+			b.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+			ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &b);
+
+			ID3D12GraphicsCommandList_ClearRenderTargetView(P.cl, rtv, black, 0, NULL);
+
+			if (src && compatible_swapchain_format(src->fmt) == P.sc_fmt) {
+				uint32_t cw = src->w < P.sc_w ? src->w : P.sc_w;
+				uint32_t ch = src->h < P.sc_h ? src->h : P.sc_h;
+				uint32_t dx = P.rect_w ? P.rect_x : (P.sc_w - cw) / 2u;
+				uint32_t dy = P.rect_h ? P.rect_y : (P.sc_h - ch) / 2u;
+				if (dx < P.sc_w && dy < P.sc_h && cw > 0 && ch > 0) {
+					D3D12_TEXTURE_COPY_LOCATION dst_loc, src_loc;
+					D3D12_BOX box;
+					if (dx + cw > P.sc_w)
+						cw = P.sc_w - dx;
+					if (dy + ch > P.sc_h)
+						ch = P.sc_h - dy;
+					b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+					b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+					ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &b);
+
+					prev_state = src->state;
+					transition_target(src, D3D12_RESOURCE_STATE_COPY_SOURCE);
+					memset(&dst_loc, 0, sizeof dst_loc);
+					dst_loc.pResource = P.sc_buf[bb];
+					dst_loc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+					dst_loc.SubresourceIndex = 0;
+					memset(&src_loc, 0, sizeof src_loc);
+					src_loc.pResource = src->res;
+					src_loc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+					src_loc.SubresourceIndex = 0;
+					box.left = 0;
+					box.top = 0;
+					box.front = 0;
+					box.right = cw;
+					box.bottom = ch;
+					box.back = 1;
+					ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dst_loc, dx, dy, 0,
+										    &src_loc, &box);
+					transition_target(src, prev_state);
+
+					b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+					b.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
+					ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &b);
+				} else {
+					b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+					b.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
+					ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &b);
+				}
+			} else {
+				b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+				b.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
+				ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &b);
+			}
+		}
+
+		hr = ID3D12GraphicsCommandList_Close(P.cl);
+		P.recording = 0;
+		if (FAILED(hr)) {
+			CTIL_N(dx12_poll_debug_messages)("CommandList::Close");
+			return -1;
+		}
+		lists[0] = (ID3D12CommandList *)P.cl;
+		ID3D12CommandQueue_ExecuteCommandLists(P.queue, 1, lists);
+		val = ++P.next_fence_val;
+		hr = ID3D12CommandQueue_Signal(P.queue, P.fence, val);
+		if (FAILED(hr)) {
+			CTIL_N(dx12_poll_debug_messages)("CommandQueue::Signal");
+			return -1;
+		}
+		P.slot_fence_val[s] = val;
+		P.sc_buf_fence[bb] = val;
+		P.slot = (s + 1u) % DX12P_IN_FLIGHT;
+
+		if (HOSTISA_DX12_TEARING != HC_DX12_TEARING_VSYNC) {
+			if (want_p == CTIL_WIN_IMMEDIATE) {
+				sync_int = 0u;
+				if (P.allow_tearing) {
+					if (FAILED(IDXGISwapChain3_GetFullscreenState(P.swapchain, &fs_now, NULL)) ||
+					    !fs_now)
+						pflags = DXGI_PRESENT_ALLOW_TEARING;
+				}
+			} else if (want_p == CTIL_WIN_MAILBOX) {
+				sync_int = 0u;
+			}
+		}
+		hr = IDXGISwapChain3_Present(P.swapchain, sync_int, pflags);
+		if (FAILED(hr) && pflags != 0u)
+			hr = IDXGISwapChain3_Present(P.swapchain, sync_int, 0u);
+		if (FAILED(hr)) {
+			fprintf(stderr, CTIL_NAME ": IDXGISwapChain3::Present failed (HRESULT 0x%08lX)\n",
+				(unsigned long)hr);
+			return -1;
+		}
+		if (P.sc_attached) {
+			UINT pc = 0;
+			if (SUCCEEDED(IDXGISwapChain3_GetLastPresentCount(P.swapchain, &pc)))
+				CTIL_N(win_dxgi_presented)(0, pc);
+		}
+		CTIL_N(frame_shown)();
+		P.frames++;
+		if (CTIL_N(dx12_poll_debug_messages)("frame_end") > 0)
+			return -1;
+		return 0;
+	}
+#endif
+
 	memset(&fp, 0, sizeof fp);
 	if (src) {
 		D3D12_RESOURCE_DESC rd = ID3D12Resource_GetDesc(src->res);
@@ -1736,14 +2237,24 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 void CTIL_N(host_dx12p_wait)(void)
 {
 	uint32_t s;
+	uint64_t val;
 	if (!P.open || !P.fence)
 		return;
-	if (P.next_fence_val > 0)
+	if (P.queue) {
+		val = ++P.next_fence_val;
+		if (SUCCEEDED(ID3D12CommandQueue_Signal(P.queue, P.fence, val)))
+			wait_fence_value(val);
+		else if (val > 1u)
+			wait_fence_value(val - 1u);
+	} else if (P.next_fence_val > 0) {
 		wait_fence_value(P.next_fence_val);
+	}
 	for (s = 0; s < DX12P_IN_FLIGHT; s++) {
 		P.slot_fence_val[s] = 0;
 		drain_retire(s);
 	}
+	for (s = 0; s < DX12P_SWAPCHAIN_BUFFERS; s++)
+		P.sc_buf_fence[s] = 0;
 	finish_pending_wb();
 	CTIL_N(dx12_poll_debug_messages)("wait");
 }

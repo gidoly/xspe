@@ -24,4 +24,18 @@ if(NOT WIN32 AND XSPE_PLATFORM STREQUAL "unix")
             set_tests_properties(hostisa_framewait_${wh} PROPERTIES TIMEOUT 60)
         endif()
     endforeach()
+elseif(WIN32)
+    add_executable(hostisa_framewait_win32 ${CMAKE_CURRENT_LIST_DIR}/framewait_win32.c)
+    target_compile_definitions(hostisa_framewait_win32 PRIVATE CTIL_WAIT_NATIVE "CTIL_HOSTISA_TABLE=\"framekit.h\"")
+    target_compile_options(hostisa_framewait_win32 PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    target_include_directories(hostisa_framewait_win32 PRIVATE ${CMAKE_CURRENT_LIST_DIR}
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32 ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+    add_test(NAME hostisa_framewait_win32 COMMAND hostisa_framewait_win32)
+    set_tests_properties(hostisa_framewait_win32 PROPERTIES TIMEOUT 60)
+
+    add_test(NAME hostisa_dx12_present
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${CMAKE_CURRENT_LIST_DIR}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dx12present -P ${CMAKE_CURRENT_LIST_DIR}/dx12present.cmake)
+    set_tests_properties(hostisa_dx12_present PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
 endif()
