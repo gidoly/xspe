@@ -524,6 +524,10 @@ src/isa/mep       Toshiba MeP 32-bit little-endian RISC (mepc4, PS Vita F00D): 1
                   encodings, ALU/shift/mul/div/DSP, indirect/SP/TP/disp16/abs24 memory,
                   bit-memory, branches, hardware repeat/erepeat, control registers/bus,
                   and auto-extracted single-ISA host tiles (src/isel/mep.lisp)
+src/isa/pru       TI PRU-ICSS Rev 3 32-bit fixed-width little-endian RISC (pruv3):
+                  32x32-bit GPRs with .b0..b3/.w0..w2 slices, carry, constant table
+                  (LBCO/SBCO), LBBO/SBBO bursts, XFR scratchpad/MAC, MVI, quick
+                  branches, hardware LOOP/ILOOP, and auto-extracted host tiles (src/isel/pru.lisp)
 src/isa/ft32      FTDI FT32 32-bit fixed-width little-endian Harvard RISC (ft32a, FT90x):
                   32x32-bit GPRs ($fp=$r29, $cc=$r30, $sp=$r31), ALU/shift/bitfield,
                   FFU mul/div/mod/string/block/stream, indirect/abs/LPM memory,

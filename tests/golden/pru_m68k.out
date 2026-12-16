@@ -1,0 +1,12 @@
+pru host tiles (28): add addi sub subi rsb rsbi lsl lsli lsr lsri and_r andi or_r ori xor_r xori not_r min_r mini max_r maxi clr clri set_r seti ldi lbbo4i sbbo4i
+  clrl d0        [cost=877] -> (ISA.PRU::LDI 2 0) | sat=proved | parity=10/10
+  notl d0        [cost=877] -> (ISA.PRU::NOT_R 2 1) | sat=proved | parity=10/10
+  negl d0        [cost=1001] -> (ISA.PRU::RSBI 2 1 0) | sat=proved | parity=10/10
+  addql #5,d0    [cost=1001] -> (ISA.PRU::ADDI 2 1 5) | sat=proved | parity=10/10
+  addql #8,d0    [cost=1001] -> (ISA.PRU::ADDI 2 1 8) | sat=proved | parity=10/10
+  subql #3,d0    [cost=1001] -> (ISA.PRU::SUBI 2 1 3) | sat=proved | parity=10/10
+  moveq #x5A,d0  [cost=877] -> (ISA.PRU::LDI 2 90) | sat=proved | parity=10/10
+  moveq #-7,d0   [cost=1754] -> (ISA.PRU::LDI 3 6) (ISA.PRU::NOT_R 2 3) | sat=proved | parity=10/10
+m68k -> pru single-insn: 8/8 SAT-proved, 80/80 runs match
+m68k -> pru composed kernel [cost=3880] -> (ISA.PRU::ADDI 5 1 5) (ISA.PRU::NOT_R 4 5) (ISA.PRU::SUBI 3 4 3) (ISA.PRU::RSBI 2 3 0) | sat=proved | parity=10/10
+[exit 0]

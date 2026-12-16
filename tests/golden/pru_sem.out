@@ -1,0 +1,36 @@
+ldi r1 #x1234                                    00001234
+ldi32 r2 #xDEADBEEF                              DEADBEEF
+ldi r3.b0 + r3.b2                                005500AA
+add #x1234 + 100 -> r4                           00001298
+sub r4 - 50 -> r5                                00001266
+rsb 200 - #x1234 -> r6                           FFFFEE94
+add overflow -> r8=0                             00000000
+adc consumes carry -> r9                         00001235
+suc consumes !carry -> r12=3                     00000003
+suc no-borrow sets carry=1                       00000001
+mov r13 <- r2                                    DEADBEEF
+not #x1234 -> #xFFFFEDCB                         FFFFEDCB
+and r1 & r2 -> r3                                00F00000
+or r1 | r2 -> r4                                 FFF0FFFF
+xor r1 ^ r2 -> r5                                FF00FFFF
+lsl r1.b0 << 4 -> #xF00                          00000F00
+lsr r1.w2 >> 4 -> #xF0F                          00000F0F
+min -> #x0FF0                                    00000FF0
+max -> #xF00F                                    0000F00F
+clr bit 4 -> #x0FE0                              00000FE0
+set bit 0 -> #x0FE1                              00000FE1
+lmbd(1) #xF0F00FF0 -> 31                         0000001F
+lmbd(0) #xF0F00FF0 -> 27                         0000001B
+lmbd(1) 0 -> 32 (not found)                      00000020
+sbbo+lbbo burst[4] -> r6                         55667788
+sbco+lbco ctable[2] -> r7                        11223344
+fill r4 4 -> #xFFFFFFFF                          FFFFFFFF
+zero r5 4 -> #x00000000                          00000000
+xout+xin bank10 -> r6=#xBEEF                     0000BEEF
+xin MAC r26 = #x00070000                         00070000
+xin MAC r27 = 0                                  00000000
+qbgt + qbbs skipped r9=0                         00000000
+loop(5) * 3 then double -> r4=30                 0000001E
+halt sets exc=+exc-halt+                         00000002
+34 checks, 0 wrong
+[exit 0]

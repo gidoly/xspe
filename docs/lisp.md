@@ -181,6 +181,7 @@ The ISA packages, one a line in alphabetical order (a new ISA adds its own line)
 - `ISA.PICA`
 - `ISA.PPC`
 - `ISA.PROP1`
+- `ISA.PRU`
 - `ISA.RDNA`
 - `ISA.RSX`
 - `ISA.RV64`
