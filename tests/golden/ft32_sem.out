@@ -1,0 +1,54 @@
+ldk -5 -> r1=#xFFFFFFFB                          FFFFFFFB
+ldk #x12345 -> r2                                00012345
+add -5 + #x12345 -> r3                           00012340
+addi #x12345 + 100 -> r4                         000123A9
+sub r4 - (-5) -> r5                              000123AE
+subi r4 - 50 -> r6                               00012377
+move r7 <- r5                                    000123AE
+ldl (#x12345<<10)|#x2AB -> r8                    048D16AB
+and #x0F0F0 & #x00FF0 -> r3                      000000F0
+or #x0F0F0 | #x00FF0 -> r4                       0000FFF0
+xor #x0F0F0 ^ #x00FF0 -> r5                      0000FF00
+xnor ~(#x0F0F0 ^ 0) -> r6                        FFFF0F0F
+ashl #xFF0 << 4 -> r7                            0000FF00
+lshr #x0F0F0 >> 4 -> r8                          00000F0F
+ashr -16 >> 2 -> r10=-4                          FFFFFFFC
+ror #x00FF0 ror 4 -> r11                         000000FF
+bextu #x12345 [7:4] -> 4                         00000004
+bexts #x12345 [7:4] -> 4                         00000004
+bexts #x12345 [19:16] -> 1                       00000001
+bexts (-16) low 8 -> -16                         FFFFFFF0
+flip #x00000FF0 31 -> #x0FF00000                 0FF00000
+bins fill=0 [9:4] on #x12345                     00012005
+bins fill=4 [9:4] on #x12345                     00012045
+mul 7 * (-6) -> -42                              FFFFFFD6
+muluh #x1C000000 * 32 hi -> 3                    00000003
+div 25 / 4 -> 6                                  00000006
+mod 25 % 4 -> 1                                  00000001
+udiv 25 / 4 -> 6                                 00000006
+umod 25 % 4 -> 1                                 00000001
+div -25 / 4 -> -6                                FFFFFFFA
+mod -25 % 4 -> -1                                FFFFFFFF
+div MIN_INT / -1 -> #x80000000                   80000000
+mod MIN_INT % -1 -> 0                            00000000
+udiv by 0 raises :divzero                        00000002
+udiv by 0 sets stop=2                            00000002
+sti.l + ldi.l (k15=0)                            048D1523
+sti.s + ldi.s (k15=8)                            00001523
+sti.b + ldi.b (k15=-128 quirk)                   00000023
+sti.l + ldi.l (k15=-4)                           048D1523
+sta.l + lda.l                                    048D1523
+exi.l old value                                  048D1523
+exa.l old value                                  048D1523
+exa.l new value stored                           00000055
+push + pop round-trip -> r2=42                   0000002A
+jmpc lt skipped 999 -> r5=0                      00000000
+call + link + unlink + ret -> 30                 0000001E
+halt sets exc=+exc-halt+                         00000003
+sp restored after call -> #x4000                 00004000
+strlen("AAAA") -> 4                              00000004
+stpcpy returns end #x5204                        00005204
+strcmp identical strings -> 0                    00000000
+memcpy + memset mem[#x5103]='A'                  00000041
+52 checks, 0 wrong
+[exit 0]

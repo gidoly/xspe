@@ -1,0 +1,12 @@
+ft32 host tiles (50): add addi ror rori sub subi ldl ldli logand_r andi logior_r ori logxor_r xori xnor xnori ashl ashli lshr lshri ashr ashri bins binsi bexts bextsi bextu bextui ldk udiv udivi umod umodi div divi mod modi mul muli muluh muluhi lda.b lda.s lda.l sta.b sta.s sta.l lpm.b lpm.s lpm.l
+  clrl d0        [cost=877] -> (ISA.FT32::LDK 2 0) | sat=proved | parity=10/10
+  notl d0        [cost=877] -> (ISA.FT32::XORI 2 1 1023) | sat=proved | parity=10/10
+  negl d0        [cost=1754] -> (ISA.FT32::LDK 3 0) (ISA.FT32::SUB 2 3 1) | sat=proved | parity=10/10
+  addql #5,d0    [cost=877] -> (ISA.FT32::ADDI 2 1 5) | sat=proved | parity=10/10
+  addql #8,d0    [cost=877] -> (ISA.FT32::ADDI 2 1 8) | sat=proved | parity=10/10
+  subql #3,d0    [cost=877] -> (ISA.FT32::ADDI 2 1 1021) | sat=proved | parity=10/10
+  moveq #x5A,d0  [cost=877] -> (ISA.FT32::LDK 2 90) | sat=proved | parity=10/10
+  moveq #-7,d0   [cost=877] -> (ISA.FT32::LDK 2 1048569) | sat=proved | parity=10/10
+m68k -> ft32 single-insn: 8/8 SAT-proved, 80/80 runs match
+m68k -> ft32 composed kernel [cost=4385] -> (ISA.FT32::ADDI 6 1 5) (ISA.FT32::XORI 5 6 1023) (ISA.FT32::ADDI 4 5 1021) (ISA.FT32::XORI 3 4 1023) (ISA.FT32::ADDI 2 3 1) | sat=proved | parity=10/10
+[exit 0]

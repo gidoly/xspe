@@ -524,6 +524,10 @@ src/isa/mep       Toshiba MeP 32-bit little-endian RISC (mepc4, PS Vita F00D): 1
                   encodings, ALU/shift/mul/div/DSP, indirect/SP/TP/disp16/abs24 memory,
                   bit-memory, branches, hardware repeat/erepeat, control registers/bus,
                   and auto-extracted single-ISA host tiles (src/isel/mep.lisp)
+src/isa/ft32      FTDI FT32 32-bit fixed-width little-endian Harvard RISC (ft32a, FT90x):
+                  32x32-bit GPRs ($fp=$r29, $cc=$r30, $sp=$r31), ALU/shift/bitfield,
+                  FFU mul/div/mod/string/block/stream, indirect/abs/LPM memory,
+                  stack/frame link, and auto-extracted single-ISA host tiles (src/isel/ft32.lisp)
 src/sys/ps3       the PlayStation 3: machine.cmake (its ISAs and areas), its glue,
                   main.lisp (the binary's entry, docs/run.md)
 src/core/sched    the thread machinery the OS HLE areas (LV2, Horizon's kernel) share: the thread table, the clock, waits,

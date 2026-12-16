@@ -159,6 +159,7 @@ The ISA packages, one a line in alphabetical order (a new ISA adds its own line)
 - `ISA.EZ80`
 - `ISA.F8`
 - `ISA.FRV`
+- `ISA.FT32`
 - `ISA.HEXAGON`
 - `ISA.IA64`
 - `ISA.JVM`
