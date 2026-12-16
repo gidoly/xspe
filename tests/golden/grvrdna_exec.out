@@ -1,6 +1,6 @@
 compile xfer: 1539 dwords, 37 vgprs, 55 sgprs, why 0, decode bad 0
 compile clut: 700 dwords, 34 vgprs, 56 sgprs, why 0, decode bad 0
-compile picture: 4207 dwords, 34 vgprs, 57 sgprs, why 0, decode bad 0
+compile picture: 4229 dwords, 34 vgprs, 57 sgprs, why 0, decode bad 0
 compile copy: 77 dwords, 17 vgprs, 55 sgprs, why 0, decode bad 0
 compile sprite: 6252 dwords, 105 vgprs, 74 sgprs, why 0, decode bad 0
 compile triangle: 7187 dwords, 105 vgprs, 74 sgprs, why 0, decode bad 0

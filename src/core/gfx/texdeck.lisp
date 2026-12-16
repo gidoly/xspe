@@ -46,4 +46,18 @@
           ((string= codec "EAC_RG") +texdec-eacx2-unorm+)
           ((string= codec "EAC_RG_SNORM") +texdec-eacx2-snorm+)
           ((and (>= (length codec) 5) (string= codec "ASTC_" :end1 5)) +texdec-astc+)
-          (t 0))))
+          (t 0)))
+
+  (defun texdec-r16-kind-p (kind)
+    "non-nil when decoder KIND decodes a single-channel 16-bit texture (BC4 or EAC R11)"
+    (or (= kind +texdec-bc4-unorm+) (= kind +texdec-bc4-snorm+)
+        (= kind +texdec-eac-unorm+) (= kind +texdec-eac-snorm+)))
+
+  (defun texdec-snorm-kind-p (kind)
+    "non-nil when decoder KIND decodes a signed normalized texture (BC4/BC5/EAC SNORM)"
+    (or (= kind +texdec-bc4-snorm+) (= kind +texdec-bc5-snorm+)
+        (= kind +texdec-eac-snorm+) (= kind +texdec-eacx2-snorm+)))
+
+  (defun texdec-8byte-block-p (kind)
+    "non-nil when decoder KIND uses 8-byte (64-bit) compressed blocks"
+    (or (= kind +texdec-bc1+) (= kind +texdec-etc2-rgb+) (= kind +texdec-etc2-rgb-a1+))))

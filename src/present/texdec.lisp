@@ -82,17 +82,6 @@
   (declare (type u32 tidx bwords))
   nil)
 
-(defun texdec-r16-kind-p (kind)
-  (or (= kind +texdec-bc4-unorm+) (= kind +texdec-bc4-snorm+)
-      (= kind +texdec-eac-unorm+) (= kind +texdec-eac-snorm+)))
-
-(defun texdec-snorm-kind-p (kind)
-  (or (= kind +texdec-bc4-snorm+) (= kind +texdec-bc5-snorm+)
-      (= kind +texdec-eac-snorm+) (= kind +texdec-eacx2-snorm+)))
-
-(defun texdec-8byte-block-p (kind)
-  (or (= kind +texdec-bc1+) (= kind +texdec-etc2-rgb+) (= kind +texdec-etc2-rgb-a1+)))
-
 (defun texdec-call-r16 (kind lo hi lx ly)
   "decode a single 16-bit R16 UNORM/SNORM texel for KIND (BC4 or EAC_R)"
   (declare (type u32 kind lo hi lx ly))
