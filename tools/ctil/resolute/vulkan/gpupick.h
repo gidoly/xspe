@@ -30,51 +30,78 @@ typedef struct VkGpuId {
 	uint8_t uuid[16];
 } VkGpuId;
 
-/* driver/provider tier for exposing all candidates as data without dropping wrappers */
+/* driver/provider tier for exposing all candidates as data; measured cost beats tier once probed */
 enum { VKGPU_TIER_SOFTWARE = 0, VKGPU_TIER_WRAPPER = 1, VKGPU_TIER_NATIVE = 2 };
 
-static inline int vkgpu_str_has(const char *s, const char *needle)
-{
-	size_t i, j;
-	if (!s || !needle || !*needle)
-		return 0;
-	for (i = 0; s[i]; i++) {
-		for (j = 0; needle[j] && s[i + j]; j++) {
-			unsigned char a = (unsigned char)s[i + j];
-			unsigned char b = (unsigned char)needle[j];
-			if (a >= 'A' && a <= 'Z')
-				a = (unsigned char)(a - 'A' + 'a');
-			if (b >= 'A' && b <= 'Z')
-				b = (unsigned char)(b - 'A' + 'a');
-			if (a != b)
-				break;
-		}
-		if (!needle[j])
-			return 1;
-	}
-	return 0;
-}
+/* Named Khronos VkDriverId constants (from vulkan_core.h when included, else standalone header fallback) */
+#ifdef VK_DRIVER_ID_GOOGLE_SWIFTSHADER
+#define VKGPU_DRV_GOOGLE_SWIFTSHADER VK_DRIVER_ID_GOOGLE_SWIFTSHADER
+#else
+#define VKGPU_DRV_GOOGLE_SWIFTSHADER 10u
+#endif
+#ifdef VK_DRIVER_ID_MESA_LLVMPIPE
+#define VKGPU_DRV_MESA_LLVMPIPE VK_DRIVER_ID_MESA_LLVMPIPE
+#else
+#define VKGPU_DRV_MESA_LLVMPIPE 13u
+#endif
+#ifdef VK_DRIVER_ID_MESA_VENUS
+#define VKGPU_DRV_MESA_VENUS VK_DRIVER_ID_MESA_VENUS
+#else
+#define VKGPU_DRV_MESA_VENUS 22u
+#endif
+#ifdef VK_DRIVER_ID_MESA_DOZEN
+#define VKGPU_DRV_MESA_DOZEN VK_DRIVER_ID_MESA_DOZEN
+#else
+#define VKGPU_DRV_MESA_DOZEN 23u
+#endif
+#ifdef VK_DRIVER_ID_MESA_KOSMICKRISP
+#define VKGPU_DRV_MESA_KOSMICKRISP VK_DRIVER_ID_MESA_KOSMICKRISP
+#else
+#define VKGPU_DRV_MESA_KOSMICKRISP 28u
+#endif
+#ifdef VK_DRIVER_ID_MESA_GFXSTREAM
+#define VKGPU_DRV_MESA_GFXSTREAM VK_DRIVER_ID_MESA_GFXSTREAM
+#else
+#define VKGPU_DRV_MESA_GFXSTREAM 29u
+#endif
+#ifdef VK_DRIVER_ID_NVIDIA_PROPRIETARY
+#define VKGPU_DRV_NVIDIA_PROPRIETARY VK_DRIVER_ID_NVIDIA_PROPRIETARY
+#else
+#define VKGPU_DRV_NVIDIA_PROPRIETARY 4u
+#endif
+#ifdef VK_DRIVER_ID_AMD_PROPRIETARY
+#define VKGPU_DRV_AMD_PROPRIETARY VK_DRIVER_ID_AMD_PROPRIETARY
+#else
+#define VKGPU_DRV_AMD_PROPRIETARY 1u
+#endif
+#ifdef VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA
+#define VKGPU_DRV_INTEL_OPEN_SOURCE_MESA VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA
+#else
+#define VKGPU_DRV_INTEL_OPEN_SOURCE_MESA 6u
+#endif
+#ifdef VK_DRIVER_ID_MESA_NVK
+#define VKGPU_DRV_MESA_NVK VK_DRIVER_ID_MESA_NVK
+#else
+#define VKGPU_DRV_MESA_NVK 24u
+#endif
 
-static inline int vkgpu_driver_tier(uint32_t driver_id, int is_cpu, const char *name)
+static inline int vkgpu_driver_tier(uint32_t driver_id, int is_cpu)
 {
-	if (is_cpu || driver_id == 10 || driver_id == 13 || driver_id == 30 || vkgpu_str_has(name, "llvmpipe") ||
-	    vkgpu_str_has(name, "swiftshader"))
+	if (is_cpu || driver_id == VKGPU_DRV_GOOGLE_SWIFTSHADER || driver_id == VKGPU_DRV_MESA_LLVMPIPE)
 		return VKGPU_TIER_SOFTWARE;
-	if (driver_id == 22 || driver_id == 23 || driver_id == 28 || driver_id == 29 ||
-	    vkgpu_str_has(name, "Direct3D12") || vkgpu_str_has(name, "Dozen"))
+	if (driver_id == VKGPU_DRV_MESA_VENUS || driver_id == VKGPU_DRV_MESA_DOZEN ||
+	    driver_id == VKGPU_DRV_MESA_KOSMICKRISP || driver_id == VKGPU_DRV_MESA_GFXSTREAM)
 		return VKGPU_TIER_WRAPPER;
 	return VKGPU_TIER_NATIVE;
 }
 
 /* Classify every enumerated device by tier and mark shadowed[i] = 1 when another device with the same
  * (vendor, device) has a strictly higher driver tier (all devices remain in HAVE for cost-model selection). */
-static inline void vkgpu_classify(const VkGpuId *have, const char *const *names, uint32_t n, uint8_t *tiers,
-				  uint8_t *shadowed)
+static inline void vkgpu_classify(const VkGpuId *have, uint32_t n, uint8_t *tiers, uint8_t *shadowed)
 {
 	uint32_t i, j;
 	for (i = 0; i < n; i++) {
-		const char *nm = names ? names[i] : NULL;
-		tiers[i] = (uint8_t)vkgpu_driver_tier(have[i].driver, have[i].cpu, nm);
+		tiers[i] = (uint8_t)vkgpu_driver_tier(have[i].driver, have[i].cpu);
 		shadowed[i] = 0;
 	}
 	for (i = 0; i < n; i++) {
@@ -162,7 +189,7 @@ static inline int vkgpu_choose(const VkGpuId *have, uint32_t n, const char *env,
 	{
 		int best_tier = -1;
 		for (i = 0; i < n; i++) {
-			int t = vkgpu_driver_tier(have[i].driver, have[i].cpu, NULL);
+			int t = vkgpu_driver_tier(have[i].driver, have[i].cpu);
 			if (have[i].discrete && t > best_tier) {
 				best_tier = t;
 				pick = (int)i;
@@ -173,7 +200,7 @@ static inline int vkgpu_choose(const VkGpuId *have, uint32_t n, const char *env,
 			return pick;
 		}
 		for (i = 0; i < n; i++) {
-			int t = vkgpu_driver_tier(have[i].driver, have[i].cpu, NULL);
+			int t = vkgpu_driver_tier(have[i].driver, have[i].cpu);
 			if (t > best_tier) {
 				best_tier = t;
 				pick = (int)i;
@@ -201,7 +228,7 @@ static inline int vkgpu_build_want(VkGpuWant *w)
 #endif
 }
 
-#ifdef VK_VERSION_1_2
+#if defined(VK_VERSION_1_2) && !defined(VK_NO_PROTOTYPES)
 /* PD's identity (with <vulkan/vulkan.h> included first): its driverID and deviceUUID where it has Vulkan 1.2 */
 static inline void vkgpu_id_of(VkPhysicalDevice pd, VkGpuId *id)
 {

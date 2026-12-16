@@ -28,6 +28,12 @@
   (let* ((only-wrap (list (fifth mock) (first mock)))
          (fb (gpu-select-discovered only-wrap)))
     (format t "wrapper-only fallback:~{ ~D~}~%" (mapcar (lambda (s) (getf s :index)) fb)))
+  ;; Measured cost beats unprobed tier tie-break even on a shadowed wrapper
+  (let* ((probed (list
+                  (list :index 0 :tier :wrapper :shadowed t :cost-fs 500000)
+                  (list :index 1 :tier :native :shadowed nil :cost-fs 900000)))
+         (by-cost (gpu-select-discovered probed)))
+    (format t "cost-first order:~{ ~D~}~%" (mapcar (lambda (s) (getf s :index)) by-cost)))
   ;; Live runtime primitive structural invariant (counts differ per host, never printed raw)
   (when (fboundp '%gpu-slots)
     (let ((live (%gpu-slots)))

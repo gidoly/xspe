@@ -3,5 +3,6 @@ selected indices: 1 3
   slot 1: host=:VK mem=:LOCAL tier=:NATIVE queues=8 ban-srem=T
   slot 3: host=:VK mem=:SHARED tier=:NATIVE queues=4 ban-srem=NIL
 wrapper-only fallback: 0
+cost-first order: 0 1
 discover-invariants-ok: t
 [exit 0]

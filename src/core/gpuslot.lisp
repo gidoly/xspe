@@ -296,10 +296,12 @@
           (t 0)))
 
   (defun gpu-discovered-preferable-p (a b)
-    "True when discovered GPU slot A outranks B by tier, unshadowed status, discrete type, and compute queues."
-    (let ((ta (gpu-tier-rank (getf a :tier)))
-          (tb (gpu-tier-rank (getf b :tier))))
-      (cond ((/= ta tb) (> ta tb))
+    "True when discovered GPU slot A outranks B: measured :cost-fs wins whenever both have one;
+     tier rank / unshadowed / discrete / compute queues act only as tie-breakers."
+    (let ((ca (getf a :cost-fs)) (cb (getf b :cost-fs))
+          (ta (gpu-tier-rank (getf a :tier))) (tb (gpu-tier-rank (getf b :tier))))
+      (cond ((and (integerp ca) (integerp cb) (> ca 0) (> cb 0) (/= ca cb)) (< ca cb))
+            ((/= ta tb) (> ta tb))
             ((not (eq (not (getf a :shadowed)) (not (getf b :shadowed))))
              (not (getf a :shadowed)))
             ((not (eq (not (getf a :discrete)) (not (getf b :discrete))))
@@ -320,12 +322,13 @@
           :compute-queues (or (getf disc :compute-queues) 0)))
 
   (defun gpu-select-discovered (slots)
-    "Rank discovered GPU slots via cost-model/tier policy without hiding candidates: prefers unshadowed
-     non-software slots in rank order, falling back to best-ranked candidate if only wrappers/software exist."
+    "Order all discovered slots by measured cost first, then tier tie-break: keeps measured slots and
+     unshadowed non-software candidates, falling back to best-ranked slot if only unmeasured wrappers remain."
     (let* ((sorted (sort (copy-list slots) #'gpu-discovered-preferable-p))
            (good (remove-if (lambda (s)
-                              (or (getf s :shadowed)
-                                  (= (gpu-tier-rank (getf s :tier)) 0)))
+                              (and (not (and (integerp (getf s :cost-fs)) (> (getf s :cost-fs) 0)))
+                                   (or (getf s :shadowed)
+                                       (= (gpu-tier-rank (getf s :tier)) 0))))
                             sorted)))
       (or good (and sorted (list (first sorted)))))))
 

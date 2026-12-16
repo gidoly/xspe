@@ -11,11 +11,10 @@
 
 #if !defined(CTIL_NO_GPU) && !defined(__XCC__) && defined(CTIL_HAVE_VULKAN_H)
 
-#include "gpupick.h"
-#include "bans.h"
-
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
+#include "gpupick.h"
+#include "bans.h"
 
 #ifdef _WIN32
 typedef void (*ctil_dyn_fn)(void);
@@ -94,8 +93,6 @@ static uint32_t ctil_discover_vk(struct ctil_gpu_slot *out, uint32_t max_slots)
 	VkInstance inst = VK_NULL_HANDLE;
 	VkPhysicalDevice pds[CTIL_GPU_SLOTS_MAX];
 	VkGpuId ids[CTIL_GPU_SLOTS_MAX];
-	char name_bufs[CTIL_GPU_SLOTS_MAX][256];
-	const char *name_ptrs[CTIL_GPU_SLOTS_MAX];
 	uint8_t tiers[CTIL_GPU_SLOTS_MAX], shadowed[CTIL_GPU_SLOTS_MAX];
 	uint32_t ndevs = 0, n = 0, i;
 
@@ -176,8 +173,6 @@ static uint32_t ctil_discover_vk(struct ctil_gpu_slot *out, uint32_t max_slots)
 
 		memset(&pp, 0, sizeof pp);
 		p_props(pds[i], &pp);
-		snprintf(name_bufs[i], sizeof name_bufs[i], "%s", pp.deviceName);
-		name_ptrs[i] = name_bufs[i];
 		snprintf(out[i].name, sizeof out[i].name, "%s", pp.deviceName);
 		out[i].index = i;
 		out[i].backend = "vk";
@@ -247,7 +242,7 @@ static uint32_t ctil_discover_vk(struct ctil_gpu_slot *out, uint32_t max_slots)
 		}
 	}
 
-	vkgpu_classify(ids, name_ptrs, ndevs, tiers, shadowed);
+	vkgpu_classify(ids, ndevs, tiers, shadowed);
 	for (i = 0; i < ndevs; i++) {
 		out[i].tier = tiers[i];
 		out[i].shadowed = shadowed[i];
