@@ -22,6 +22,32 @@
         ((eq (car plan) :static) (append (bans-plan-ops (third plan)) (bans-plan-ops (fourth plan))))
         (t nil)))
 
+(defun bans-gp108-model ()
+  "return loaded gp108 model or a gp108-equivalent cost-model where OpSRem is cheaper than OpSDiv+OpIMul+OpISub"
+  (or (find-cost-model 'isa.spirv::gp108 nil)
+      (let* ((base (find-cost-model *cost-gpu*))
+             (classes (make-hash-table :test 'eq))
+             (m (core::make-cost-model :name "GP108" :isa (costm-isa base) :role :gpu
+                                       :unit (costm-unit base) :doc "gp108 test model"
+                                       :props (costm-props base) :classes classes)))
+        (maphash (lambda (k v) (setf (gethash k classes) v)) (core::costm-classes base))
+        (dolist (spec '((:iadd 6.1 1 :listed)
+                        (:imul 13.6 3 :listed)
+                        (:sdiv nil 36 :listed)
+                        (:srem nil 39.75 :derived)))
+          (destructuring-bind (cls lat rtp src) spec
+            (setf (gethash cls classes)
+                  (list (cons :x (make-cost-entry :lat lat :rtp rtp :src src))))))
+        m)))
+
+(defun bans-cover-rem-ops ()
+  "cover (wrap 32 (rem (sext 32 (:reg a)) 977)) on :spv-scalar and return (values cost ops)"
+  (multiple-value-bind (cost plan)
+      (isel::with-isel-host ((isel::isel-host :spv-scalar))
+        (isel::cover '(wrap 32 (rem (sext 32 (:reg a)) 977))
+                     :u32 '((:reg a)) (make-hash-table :test 'equal)))
+    (values cost (and plan (bans-plan-ops plan)))))
+
 (let ((banned (and (driver-banned :spirv "OpSRem") t))
       (stof-banned (and (driver-banned :spirv "OpConvertSToF") t))
       (failures 0))
@@ -48,22 +74,36 @@
             (check (= tc u) "unbanned OpSRem tile cost ~S /= ~S" tc u))))
 
     ;; 2. isel matcher covering for signed remainder
-    (multiple-value-bind (cost plan)
-        (isel::with-isel-host ((isel::isel-host :spv-scalar))
-          (isel::cover '(wrap 32 (rem (sext 32 (:reg a)) 977))
-                       :u32 '((:reg a)) (make-hash-table :test 'equal)))
-      (let ((ops (bans-plan-ops plan)))
-        (check (and cost plan) "isel:cover produced no plan for rem")
+    (flet ((fallback-ops-p (ops)
+             (and (not (member "OpSRem" ops :test #'equal))
+                  (member "OpSDiv" ops :test #'equal)
+                  (member "OpIMul" ops :test #'equal)
+                  (member "OpISub" ops :test #'equal))))
+      (multiple-value-bind (cost ops) (bans-cover-rem-ops)
+        (check (and cost ops) "isel:cover produced no plan for rem")
         (if banned
-            (progn
-              (check (not (member "OpSRem" ops :test #'equal))
-                     "banned OpSRem still present in isel plan: ~S" ops)
-              (check (and (member "OpSDiv" ops :test #'equal)
-                          (member "OpIMul" ops :test #'equal)
-                          (member "OpISub" ops :test #'equal))
-                     "expected OpSDiv/OpIMul/OpISub fallback in isel plan, got ~S" ops))
-            (check (member "OpSRem" ops :test #'equal)
-                   "unbanned isel plan should choose OpSRem, got ~S" ops))))
+            (check (fallback-ops-p ops)
+                   "expected OpSDiv/OpIMul/OpISub fallback without OpSRem, got ~S" ops)
+            (let ((srem-cost (isel:spv-scalar-tile-cost "OpSRem" :u32))
+                  (fallback-cost (+ (isel:spv-scalar-tile-cost "OpSDiv" :u32)
+                                    (isel:spv-scalar-tile-cost "OpIMul" :u32)
+                                    (isel:spv-scalar-tile-cost "OpISub" :u32))))
+              (if (<= srem-cost fallback-cost)
+                  (check (member "OpSRem" ops :test #'equal)
+                         "unbanned isel plan should choose OpSRem (~D <= ~D), got ~S"
+                         srem-cost fallback-cost ops)
+                  (check (or (member "OpSRem" ops :test #'equal) (fallback-ops-p ops))
+                         "unbanned isel plan should choose OpSRem or cheaper OpSDiv/OpIMul/OpISub (~D > ~D), got ~S"
+                         srem-cost fallback-cost ops))
+              (let ((prev-gpu *cost-gpu*))
+                (unwind-protect
+                    (progn
+                      (setq *cost-gpu* (bans-gp108-model))
+                      (multiple-value-bind (gc gops) (bans-cover-rem-ops)
+                        (check (and gc gops (member "OpSRem" gops :test #'equal))
+                               "unbanned gp108 isel plan should choose OpSRem, got ~S (cost ~S)"
+                               gops gc)))
+                  (setq *cost-gpu* prev-gpu)))))))
 
     ;; 3. present:sx 64-bit rem emission (the present_sxgpu path)
     (present:sx-begin)
