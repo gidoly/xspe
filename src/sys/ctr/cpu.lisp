@@ -70,6 +70,22 @@
   "at a run's end: the kernel's threads and the services' counts"
   nil)
 
+(declaim (type u8 *lle-active*))
+(defparameter *lle-active* 0)
+(declaim (notinline ctr-lle-boot ctr-lle-run ctr-lle-peek ctr-lle-summary))
+(defun ctr-lle-boot (img n b9 b9n b11 b11n)
+  (declare (type u32 img n b9 b9n b11 b11n) (ignore img n b9 b9n b11 b11n))
+  0)
+(defun ctr-lle-run (until)
+  (declare (type u64 until) (ignore until))
+  0)
+(defun ctr-lle-peek (address)
+  (declare (type u32 address) (ignore address))
+  0)
+(defun ctr-lle-summary (real-us)
+  (declare (type u64 real-us) (ignore real-us))
+  nil)
+
 ;; TPIDRURO (CP15 c13, c0, 3) [ARMARM B4.1.150]: the kernel points it at the thread's TLS slot
 (defun cpu-set-tpidruro (cpu v)
   (declare (type arm cpu) (type u32 v))

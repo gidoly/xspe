@@ -37,15 +37,43 @@ set(ctr_alias ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A32} ${ctr_src}/package.lisp ${ctr
     ${ctr_t}/ctralias.lisp)
 xspe_eval_test(ctr_alias ${ctr_alias} ${ctr_t}/aliasr.lisp)
 xspe_lower_run(lower_ctr_alias ctr_alias ${ctr_alias})
-# The kernel's SVCs from A32 code (src/sys/ctr/kernel/svc.lisp), in a build of the machine: ctr_svc_info runs
-# svcinfo.s, a 3DSX made with no linker (mk3dsx.cmake), which calls GetProcessId, GetProcessIdOfThread,
-# GetThreadInfo, GetHandleInfo, GetSystemInfo, GetProcessInfo, the resource limit's calls and the process's cache
-# calls, each with a handle of the kind it takes and one of another kind, Break for a CRO's debugger and
-# OutputDebugString with a length and a text it refuses, and says what each left in R0 to R2; the lines are Azahar's
-# kernel's answers ([AZAHAR], svc.cpp) and ScarletNX's ([SCARLETNX], kernel.c). Then it writes a function in a
-# heap page, calls it, writes it again and calls it after each instruction cache call (Luma3DS's): what it gives
-# must be what was written last, which a recompiled build only does if the call drops its translation.
-if(NOT XSPE_MACHINE STREQUAL "ctr" OR NOT TARGET ${XSPE_PREFIX})
+# 3DS LLE tests (src/sys/ctr/lle): hardware units, dual ARM11/ARM9 + CEVA DSP FIRM lowering, and kit boot
+if(XSPE_MACHINE STREQUAL "ctr" AND XSPE_MODE STREQUAL "lle")
+    set(ctr_lle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA} ${XSPE_CEVA}
+        ${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp
+        ${PROJECT_SOURCE_DIR}/src/dev/irq/gic/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/irq/gic/gic.lisp
+        ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/i2c.lisp ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/parts.lisp
+        ${PROJECT_SOURCE_DIR}/src/dev/storage/blk/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/storage/blk/blk.lisp
+        ${PROJECT_SOURCE_DIR}/src/dev/storage/sdcard/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/storage/sdcard/sdcard.lisp
+        ${PROJECT_SOURCE_DIR}/src/dev/storage/sdhci/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/storage/sdhci/sdhci.lisp
+        ${PROJECT_SOURCE_DIR}/src/dev/timer/rtc/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/timer/rtc/rtc.lisp
+        ${ctr_t}/lcdfix.lisp
+        ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp
+        ${ctr_src}/cpu.lisp ${ctr_src}/gpu.lisp ${ctr_src}/gpulcd.lisp ${ctr_src}/y2r.lisp
+        ${ctr_src}/lle/package.lisp ${ctr_src}/lle/state.lisp ${ctr_src}/lle/cfg.lisp
+        ${ctr_src}/lle/irq.lisp ${ctr_src}/lle/pxi.lisp ${ctr_src}/lle/crypto.lisp
+        ${ctr_src}/lle/dsp.lisp ${ctr_src}/lle/io.lisp ${ctr_src}/lle/bus.lisp
+        ${ctr_src}/lle/boot.lisp ${ctr_src}/lle/loop.lisp)
+    xspe_eval_test(ctr_lle_dev ${ctr_lle_lisp} ${ctr_t}/lle/dev.lisp)
+    xspe_eval_test(ctr_lle_low ${ctr_lle_lisp} ${ctr_t}/lle/low.lisp ${ctr_t}/lle/run.lisp)
+    xspe_lower_test(ctr_lle_low ${ctr_lle_lisp} ${ctr_t}/lle/low.lisp)
+    if(TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
+        find_package(Python3 COMPONENTS Interpreter QUIET)
+        if(Python3_Interpreter_FOUND)
+            set(ctr_lle_out ${CMAKE_CURRENT_BINARY_DIR}/ctr_lle)
+            add_test(NAME ctr_lle_mkfirm
+                COMMAND ${Python3_EXECUTABLE} ${ctr_t}/lle/mkfirm.py ${ctr_lle_out}/test.firm)
+            set_tests_properties(ctr_lle_mkfirm PROPERTIES FIXTURES_SETUP ctr_lle_mkfirm)
+            add_test(NAME ctr_lle_kit
+                COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --deterministic --frames 1
+                    --peek 0x1FF80100 ${ctr_lle_out}/test.firm)
+            set_tests_properties(ctr_lle_kit PROPERTIES FIXTURES_REQUIRED ctr_lle_mkfirm
+                PASS_REGULAR_EXPRESSION "peek 1FF80100 39534433.*peek 1FF80104 33454C4C")
+        endif()
+    endif()
+endif()
+# The kernel's SVCs from A32 code (src/sys/ctr/kernel/svc.lisp), in an HLE build of the machine:
+if(NOT XSPE_MACHINE STREQUAL "ctr" OR NOT XSPE_MODE STREQUAL "hle" OR NOT TARGET ${XSPE_PREFIX})
     return()
 endif()
 find_program(XSPE_LLVM_MC llvm-mc)

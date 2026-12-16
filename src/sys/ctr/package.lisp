@@ -40,6 +40,8 @@
     #:*next-vblank* #:*svc-count* #:+cpu-go+ #:+cpu-stop+ #:+cpu-idle+ #:cpu-run #:ctr-start #:cpu-stop #:cpu-code-changed
     #:say-trail #:say-regs #:ctr-svc #:hle-tick #:*event-at* #:gr #:hle-boot #:hle-vblank #:hle-say-summary
     #:cpu-set-tpidruro
+    ;; LLE hooks (sys/ctr/lle defines them again when XSPE_MODE=lle)
+    #:*lle-active* #:ctr-lle-boot #:ctr-lle-run #:ctr-lle-peek #:ctr-lle-summary
     ;; the PICA200's functions (gpu.lisp, gpulcd.lisp)
     #:ctr-gpu-io-read #:ctr-gpu-io-write #:ctr-gx-run #:ctr-lcd-set-fb #:ctr-gpu-vblank #:ctr-gpu-take-irq #:gpu-say-summary
     ;; the Y2R engine (y2r.lisp)
