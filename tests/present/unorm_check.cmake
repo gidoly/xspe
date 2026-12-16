@@ -97,3 +97,22 @@ _run_check(tol_accept_listed_line
 # 11. UNORM_TOL without UNORM_LINES, and UNORM_LINES without UNORM_TOL, are refused by name
 _run_check(tol_without_lines "${want_base}" "${want_base}" "1" "" FALSE "UNORM_TOL=1 is given without UNORM_LINES")
 _run_check(lines_without_tol "${want_base}" "${want_base}" "" "${conv}" FALSE "is given without UNORM_TOL")
+
+# 12. ACCEPT=ON writes EXPECTED from GOT and prints "accepted <path>"
+set(acc_got "${OUT}/accept_case.got")
+set(acc_exp "${OUT}/accept_case.want")
+file(WRITE "${acc_got}" "${want_base}")
+file(WRITE "${acc_exp}" "TAMPERED\n")
+execute_process(COMMAND ${CMAKE_COMMAND} -DCHECK_ONLY=ON -DGOT=${acc_got} -DEXPECTED=${acc_exp} -DACCEPT=ON -P "${GPU_CMAKE}"
+    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "accept_case: expected PASS, got rc=${rc}: ${o}${e}")
+endif()
+file(READ "${acc_exp}" acc_after)
+if(NOT acc_after STREQUAL want_base)
+    message(FATAL_ERROR "accept_case: EXPECTED was not written with GOT")
+endif()
+string(FIND "${o}${e}" "accepted ${acc_exp}" at)
+if(at EQUAL -1)
+    message(FATAL_ERROR "accept_case: output did not say 'accepted ${acc_exp}': ${o}${e}")
+endif()

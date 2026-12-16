@@ -560,7 +560,7 @@
 
 (declaim (type u8 *present-format-verbose*))
 (defparameter *present-format-verbose* 0
-  "when non-zero, PRESENT-PICK-FORMATS also logs natively sampled optional formats via HOST-VKP-SAY")
+  "when non-zero, PRESENT-PICK-FORMATS logs optional format choices via HOST-VKP-SAY")
 
 (defmacro define-present-format-pick ()
   "PRESENT-PICK-FORMATS: in a dynamic build, each optional host format (BC, ASTC LDR) a guest texture
@@ -573,7 +573,7 @@
                      when o collect (getf o :host))))
         (hosts (vk-optional-hosts)))
     `(defun present-pick-formats ()
-       "the optional formats the device has, in *VK-FORMAT-ON*, said on the error stream when off or verbose"
+       "the optional formats the device has, in *VK-FORMAT-ON*, said on the error stream when verbose"
        ,@(loop for h in hosts for i from 0
                when (member h used)
                  collect `(progn
@@ -581,10 +581,10 @@
                                   (if (and (= (logand (host-vkp-format-features ,(tf-code h)) 20) 20)
                                            (= (host-vkp-key-off ,(string (tf-name h))) 0))
                                       1 0))
-                            (if (= (aref *vk-format-on* ,i) 1)
-                                (when (/= *present-format-verbose* 0)
-                                  (host-vkp-say ,(format nil "present: ~A: the device's, sampled natively" (tf-name h))))
-                                (host-vkp-say ,(format nil "present: ~A: not on the device, decoded on the GPU" (tf-name h))))))
+                            (when (/= *present-format-verbose* 0)
+                              (host-vkp-say (if (= (aref *vk-format-on* ,i) 1)
+                                                ,(format nil "present: ~A: the device's, sampled natively" (tf-name h))
+                                                ,(format nil "present: ~A: not on the device, decoded on the GPU" (tf-name h)))))))
        nil)))
 (define-present-format-pick)
 

@@ -6,7 +6,7 @@
 # With -DVALIDATE=ON it runs under the Khronos validation layer where that
 # is installed, and any message of the layer fails it.
 # cmake -DCTIL=... -DCC=... -DRT=<resolute dir> -DVKINC=... -DVKLIB=... -DINPUT="files"
-#       -DEXPECTED=gpu.out -DOUT=dir [-DVALIDATE=ON] [-DUNORM_TOL=1 -DUNORM_LINES=REGEX]
+#       -DEXPECTED=gpu.out -DOUT=dir [-DACCEPT=ON] [-DVALIDATE=ON] [-DUNORM_TOL=1 -DUNORM_LINES=REGEX]
 #       [-DRUN_CACHE=dir -DRUN_CACHE_MAX=mib] [-DCC_LAUNCHER="..."] [-DRES_DIR=dir] [-DRES_ONLY=ON]
 #       [-DBUILD_ONLY=ON] [-DRUN_ONLY=ON -DBIN=path [-DARGS=args]] -P gpu.cmake
 # With -DUNORM_TOL=1, a pixel line (a coordinate "(x,y)" and a trailing 8-hex-digit RRGGBBAA word) that
@@ -17,6 +17,7 @@
 # With -DKIT_ENV="NAME=value;..." the presenter runs with those settings (KIT_VK_OFF, ...); with
 # -DEXPECT_ERR=REGEX its error stream (what depends on the device) must match REGEX.
 # With -DWANT_DEVICE=NAME the presenter must say it opened the build's device of that name (gpupick.h).
+# With -DACCEPT=ON, EXPECTED is written with the presenter's output instead of compared (the default is OFF).
 # With -DCHECK_ONLY=ON -DGOT=<file> -DEXPECTED=<file>, only run that output check.
 # _xspe_gpu_compare: OK_VAR TRUE when GOT is WANT, or within UNORM_TOL on the UNORM_LINES lines; WHY_VAR the
 # first line that keeps it apart (its number, both texts and why), or, when it passes under the tolerance,
@@ -130,6 +131,11 @@ function(_xspe_gpu_compare got want unorm_tol unorm_lines ok_var why_var)
 endfunction()
 if(CHECK_ONLY)
     file(READ ${GOT} out)
+    if(ACCEPT)
+        file(WRITE "${EXPECTED}" "${out}")
+        message("accepted ${EXPECTED}")
+        return()
+    endif()
     file(READ ${EXPECTED} want)
     _xspe_gpu_compare("${out}" "${want}" "${UNORM_TOL}" "${UNORM_LINES}" ok why)
     if(NOT ok)
@@ -323,6 +329,16 @@ if(VALIDATE)
         file(WRITE ${OUT}/present.got "${out}${err}")
         message(FATAL_ERROR "the validation layer (${layer}) said ${n} errors or warnings; see ${OUT}/present.got")
     endif()
+endif()
+if(ACCEPT)
+    file(WRITE "${EXPECTED}" "${out}")
+    message("accepted ${EXPECTED}")
+    return()
+endif()
+if(NOT EXISTS "${EXPECTED}")
+    file(WRITE ${OUT}/present.got "${out}")
+    message(FATAL_ERROR "no golden file ${EXPECTED} (got: ${OUT}/present.got); "
+        "configure with -DXSPE_ACCEPT=ON and run the test to write it")
 endif()
 file(READ ${EXPECTED} want)
 _xspe_gpu_compare("${out}" "${want}" "${UNORM_TOL}" "${UNORM_LINES}" ok why)
