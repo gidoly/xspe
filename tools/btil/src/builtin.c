@@ -2149,7 +2149,7 @@ DEF(p_sort)
  * the budget share a hash and EQUAL tells them apart */
 #define HASH_CONS_BUDGET 256
 
-static unsigned long hash_obj_in(L x, int test, int *budget);
+static uint64_t hash_obj_in(L x, int test, int *budget);
 
 /* A hash's slot: all of its bits mixed into the low ones the mask keeps (MurmurHash3's 64-bit finalizer, fmix64).
  * The hashes below multiply by an odd constant, whose low bits depend only on the key's low bits: keys that share
@@ -2168,34 +2168,34 @@ static size_t hash_spread(uint64_t h)
 	return (size_t)h;
 }
 
-static unsigned long hash_obj(L x, int test)
+static uint64_t hash_obj(L x, int test)
 {
 	int budget = HASH_CONS_BUDGET;
 	return hash_obj_in(x, test, &budget);
 }
 
-static unsigned long hash_obj_in(L x, int test, int *budget)
+static uint64_t hash_obj_in(L x, int test, int *budget)
 {
 	switch (KIND(x)) {
 	case K_INT: {
 		iv v;
 		if (IMMP(x)) /* the hash below, read off the word: an immediate's iv words past the first are 0 */
-			return (unsigned long)((uint64_t)ctil_imm_decode(x) * 0x9E3779B97F4A7C15ull);
+			return (uint64_t)ctil_imm_decode(x) * 0x9E3779B97F4A7C15ull;
 		v = INT_IV(x);
-		return (unsigned long)(v.w[0] * 0x9E3779B97F4A7C15ull ^ v.w[1] ^ v.w[3]);
+		return v.w[0] * 0x9E3779B97F4A7C15ull ^ v.w[1] ^ v.w[3];
 	}
 	case K_CHR:
-		return (unsigned long)CHR_CODE(x) * 31u;
+		return (uint64_t)CHR_CODE(x) * 31u;
 	case K_FLT: {
 		/* -0.0 hashes as 0.0: EQL holds them the same (eql, ==), and a key read back as the other was not found */
 		uint64_t u = 0;
 		if (FLT_V(x) != 0.0)
 			memcpy(&u, &FLT_V(x), 8);
-		return (unsigned long)(u * 0x9E3779B97F4A7C15ull);
+		return u * 0x9E3779B97F4A7C15ull;
 	}
 	case K_STR:
 		if (test >= 2) {
-			unsigned long h = 5381;
+			uint64_t h = 5381;
 			size_t i;
 			for (i = 0; i < STR_N(x); i++)
 				h = h * 33 + (unsigned char)(test == 3 ? toupper((unsigned char)STR_P(x)[i])
@@ -2205,7 +2205,7 @@ static unsigned long hash_obj_in(L x, int test, int *budget)
 		break;
 	case K_CONS:
 		if (test >= 2) {
-			unsigned long h = 17;
+			uint64_t h = 17;
 			int k = 0;
 			for (; CONSP(x) && k < 8 && *budget > 0; x = CDR(x), k++) {
 				--*budget;
@@ -2217,7 +2217,7 @@ static unsigned long hash_obj_in(L x, int test, int *budget)
 	default:
 		break;
 	}
-	return (unsigned long)x * 2654435761u; /* a handle's low bits are an index: spread them */
+	return (uint64_t)x * 2654435761u; /* a handle's low bits are an index: spread them */
 }
 
 static int hash_test(L a, L b, int test)
