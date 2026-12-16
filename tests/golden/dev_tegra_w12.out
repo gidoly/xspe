@@ -11,4 +11,6 @@ ok i2c T210 reset SL_CNFG, CLK_DIVISOR, BUS_CLEAR_CONFIG
 ok i2c INTERRUPT_SET raises INT_STATUS bit 7 and dev-irq
 ok i2c INT_STATUS W1C clears bit 7 and dev-irq
 ok tsec FALCON_IDLESTATE reads idle (0)
+ok dsi DCS WRDISBV/WRCTRLD/WRCABC/INVON readback
+ok dsi DCS SWRESET clears panel brightness, CTRL, CABC, inversion, power
 [exit 0]
