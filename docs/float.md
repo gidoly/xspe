@@ -12,6 +12,7 @@
 * [Exact cases for instruction selection](#exact-cases-for-instruction-selection)
 * [Elementary functions](#elementary-functions)
 * [The float model (grv)](#the-float-model-grv)
+  * [x86-64 unsafe bounds (src/isel/grvx64.lisp)](#x86-64-unsafe-bounds-srciselgrvx64lisp)
   * [Gen 9 (src/isel/grvi915.lisp)](#gen-9-srciselgrvi915lisp)
 * [Tests](#tests)
 * [The ISAs](#the-isas)
@@ -380,10 +381,11 @@ built):
   sequence of its forms, or no plan; `fmad` (two roundings) and `ffma`
   (one) stay two kinds. Tests compare each node with GRV-FOLD.
 * **unsafe**: the kinds marked `:approx-ok` (the IEEE functions that are
-  not primitives: `fdiv fsqrt frcp frsq fex2 flg2 fsin fcos`, and pow when
-  it comes) take the host's fastest native form, with no exactness asked
-  (gen 9's MATH as it is). FP contraction is free: grv's rules of
-  `:model :unsafe` make a product feeding a sum or a difference one `fmad`
+  not primitives: `fdiv fsqrt frcp frsq fex2 flg2 fsin fcos fpow`) take
+  the host's fastest native form, with no exactness asked (gen 9's MATH
+  as it is, or `src/isel/grvx64.lisp`'s vectorized minimax polynomials on
+  x86-64). FP contraction is free: grv's rules of `:model :unsafe` make a
+  product feeding a sum or a difference one `fmad`
   (`(fadd (fmul a b) c)`, either order; `fsub`'s negated operand a sign
   flip), and a kind of `:contract` (`fmad`, `ffma`) is planned as itself
   or as its sibling, whichever the host's cost model prices lower, with no
@@ -398,6 +400,28 @@ pattern's too (the kinds' bodies put in). On scalar GPU hosts (`host-gpu.lisp`,
 `spv.lisp`, `dxil.lisp`), directed float rounding (`RM`, `RP`, `RZ`) is also
 kept exact under `:exact` and relaxed to `:rne` only under `:unsafe` + `:any-nan`,
 marked visibly with `:assume :unsafe-rm->rne`.
+
+### x86-64 unsafe bounds (src/isel/grvx64.lisp)
+
+Under `:exact`, `grvx64` keeps exact IEEE semantics and leaves `fex2`,
+`flg2`, `fsin`, `fcos`, and `fpow` as call-outs to `grv-fold`. Under
+`:unsafe`, all five transcendentals expand inline as vectorized range
+reduction plus minimax polynomials across every x86-64 CPU level
+(`:xmm-sse` 4-lane SSE2 at `x86-64-v1` and `x86-64-v2`, `:ymm` 8-lane
+AVX2+FMA at `x86-64-v3` and `x86-64-v4`). Both the plan metadata
+(`gx-unsafe-ulp`, `gx-unsafe-abs`, `gx-write-unsafe-assume`) and
+`grvx64-compile` (`*grvx64-assume-ops*`, `*grvx64-assume-ulp*`,
+`grvx64-write-assume`) expose each op's bound per FMA availability with
+`:assume`:
+
+| Kind | `x86-64-v1` / `x86-64-v2` (SSE2, non-FMA) | `x86-64-v3` / `x86-64-v4` (AVX2 + FMA) | Domain & notes |
+|---|---|---|---|
+| `fex2` | <= 2 ULP (`:unsafe-fex2<=2ulp-sse2`) | <= 2 ULP (`:unsafe-fex2<=2ulp-avx2-fma`) | `[-150, 128]`; exact at `+Inf`, `-Inf -> +0`, `NaN` |
+| `flg2` | <= 3 ULP (`:unsafe-flg2<=3ulp-sse2`) | <= 3 ULP (`:unsafe-flg2<=3ulp-avx2-fma`) | positive normals and subnormals; exact at `<= 0`, `+Inf`, `NaN` |
+| `fsin` | <= 4 ULP on `[-100, 100]`, abs <= `2^-22` on `[100, 10000]` (`:unsafe-fsin<=4ulp+abs<=2^-22-sse2`) | <= 4 ULP on `[-100, 100]`, abs <= `2^-22` on `[100, 10000]` (`:unsafe-fsin<=4ulp+abs<=2^-22-avx2-fma`) | 4-term Cody-Waite `pi/2` reduction; `\|x\| >= 100000` clamped to `[-1, 1]` |
+| `fcos` | <= 4 ULP on `[-100, 100]`, abs <= `2^-22` on `[100, 10000]` (`:unsafe-fcos<=4ulp+abs<=2^-22-sse2`) | <= 4 ULP on `[-100, 100]`, abs <= `2^-22` on `[100, 10000]` (`:unsafe-fcos<=4ulp+abs<=2^-22-avx2-fma`) | 4-term Cody-Waite `pi/2` reduction; `\|x\| >= 100000` clamped to `[-1, 1]` |
+| `fpow` | <= 43 ULP (`:unsafe-fpow<=43ulp-sse2`) | <= 3 ULP (`:unsafe-fpow<=3ulp-avx2-fma`) | Fast2Sum `log2(\|a\|)`; FMA (`vfmsub213ps`) keeps the `b * log2_hi(\|a\|)` product residual that non-FMA SSE2 drops (<= 2 ULP on special pairs) |
+| `frcp`, `frsq`, `fdiv` | hardware `RCPPS` / `RSQRTPS` (`\|rel\| <= 1.5 * 2^-12`) | hardware `VRCPPS` / `VRSQRTPS` (`\|rel\| <= 1.5 * 2^-12`) | `fsqrt` stays exact `SQRTPS` / `VSQRTPS` (`A * RSQRTPS(A)` is NaN at 0) |
 
 ### Gen 9 (src/isel/grvi915.lisp)
 

@@ -1,11 +1,11 @@
 unsafe fmad->ffma contraction: 1
 unsafe approx-ok frcp/frsq/fdiv: 1
-  fex2 (calls 0): 1
-  flg2 (calls 0): 1
-  fsin (calls 0): 1
-  fcos (calls 0): 1
-  fpow (calls 0): 1
-unsafe transcendentals (calls 0): 1
+  fex2 (calls 0, :assume :unsafe-fex2<=2ulp-avx2-fma): 1
+  flg2 (calls 0, :assume :unsafe-flg2<=3ulp-avx2-fma): 1
+  fsin (calls 0, :assume :unsafe-fsin<=4ulp+abs<=2^-22-avx2-fma): 1
+  fcos (calls 0, :assume :unsafe-fcos<=4ulp+abs<=2^-22-avx2-fma): 1
+  fpow (calls 0, :assume :unsafe-fpow<=3ulp-avx2-fma): 1
+unsafe transcendentals (calls 0, :assume :unsafe-transcendentals<=4ulp-avx2-fma (fex2 flg2 fsin fcos fpow)): 1
 optimized grvx64 end-to-end: 1
 w5 64-bit opt grvx64 end-to-end: 1
 w6 opt grvx64 end-to-end: 1

@@ -397,6 +397,28 @@
      (list "fpow" (grvx64-fpow-plan)))
     "((kind plan) ...): what the unsafe model takes in place of the exact sequence")
 
+  (defparameter *grvx64-unsafe-bounds*
+    '(("fex2" 1 2 2 0 0)
+      ("flg2" 2 3 3 0 0)
+      ("fsin" 4 4 4 #x34800000 #x34800000)
+      ("fcos" 8 4 4 #x34800000 #x34800000)
+      ("fpow" 16 3 43 0 0))
+    "((kind bit ulp-fma ulp-sse2 abs-fma abs-sse2) ...): worst-case :unsafe transcendental bounds per FMA availability")
+
+  (defun grvx64-fma-p ()
+    "non-nil when the build CPU class has FMA3 forms used by unsafe polynomials and fpow"
+    (and (grvx64-form 'isa.x86::vfmadd213ps.ymm.ymm.ymm/m256)
+         (grvx64-form 'isa.x86::vfmsub213ps.ymm.ymm.ymm/m256)
+         t))
+
+  (defun grvx64-profile-tag ()
+    "target vector/FMA profile tag for the active build class and FMA availability"
+    (let ((fma (grvx64-fma-p)))
+      (ecase (grvx64-class)
+        (:ymm (if fma "avx2-fma" "avx2"))
+        (:xmm-vex (if fma "avx-fma" "avx"))
+        (:xmm-sse (if fma "sse2-fma" "sse2")))))
+
   (defun grvx64-float-plans ()
     "the f32 kinds' sequences of the build's float model (*GRV-FLOAT-MODEL*)"
     (if (eq *grv-float-model* :unsafe)
@@ -547,6 +569,47 @@
          "1 when kind K has a plan here"
          (declare (type u32 k))
          (cond ,@(loop for (name) in all collect `((= k ,(grv-kind-number name)) 1)) (t 0)))
+       (defun gx-unsafe-ulp (k)
+         "worst-case ULP bound for :unsafe transcendental kind K on this CPU class, or 0 for exact kinds"
+         (declare (type u32 k) (ignorable k))
+         (cond ,@(loop for (name bit ulp-fma ulp-sse2)
+                         in (and (eq *grv-float-model* :unsafe) *grvx64-unsafe-bounds*)
+                       for u = (if (grvx64-fma-p) ulp-fma ulp-sse2)
+                       collect `((= k ,(grv-kind-number name)) ,u))
+               (t 0)))
+       (defun gx-unsafe-abs (k)
+         "worst-case large-argument abs error (f32 bits) for :unsafe trig kind K, or 0"
+         (declare (type u32 k) (ignorable k))
+         (cond ,@(loop for (name bit u1 u2 abs-fma abs-sse2)
+                         in (and (eq *grv-float-model* :unsafe) *grvx64-unsafe-bounds*)
+                       for a = (if (grvx64-fma-p) abs-fma abs-sse2)
+                       when (> a 0)
+                       collect `((= k ,(grv-kind-number name)) ,a))
+               (t 0)))
+       (defun gx-unsafe-bit (k)
+         "bitmask bit for :unsafe transcendental kind K, or 0 for exact kinds"
+         (declare (type u32 k) (ignorable k))
+         (cond ,@(loop for (name bit)
+                         in (and (eq *grv-float-model* :unsafe) *grvx64-unsafe-bounds*)
+                       collect `((= k ,(grv-kind-number name)) ,bit))
+               (t 0)))
+       (defun gx-write-unsafe-assume (k)
+         "print :assume bound tag for :unsafe transcendental kind K (no-op under :exact or exact kinds)"
+         (declare (type u32 k) (ignorable k))
+         (cond ,@(loop for (name bit ulp-fma ulp-sse2 abs-fma abs-sse2)
+                         in (and (eq *grv-float-model* :unsafe) *grvx64-unsafe-bounds*)
+                       for fma = (grvx64-fma-p)
+                       for u = (if fma ulp-fma ulp-sse2)
+                       for a = (if fma abs-fma abs-sse2)
+                       for tag = (format nil ":assume :unsafe-~A<=~Dulp~:[~;+abs<=2^-22~]-~A"
+                                         name u (> a 0) (grvx64-profile-tag))
+                       collect `((= k ,(grv-kind-number name)) (host-write-string ,tag)))
+               (t nil))
+         nil)
+       (defun gx-write-unsafe-profile ()
+         "print the active CPU vector/FMA profile tag"
+         (host-write-string ,(grvx64-profile-tag))
+         nil)
        (defun gx-emit-kind (x)
          (declare (type u32 x))
          (let ((k (aref *grv-kind* x)))
@@ -1263,6 +1326,12 @@
            (gx-refuse 1))
           ((and (= k *grvx64-call-out*) (= (aref *grv-kind-folds* k) 1)) (gx-callout x (aref *grv-nargs* x) 0))
           ((= (gx-has-plan k) 1)
+           (when (= *gx-mode* 1)
+             (let ((b (gx-unsafe-bit k)) (u (gx-unsafe-ulp k)))
+               (declare (type u32 b u))
+               (when (/= b 0)
+                 (setq *grvx64-assume-ops* (logior *grvx64-assume-ops* b))
+                 (when (> u *grvx64-assume-ulp*) (setq *grvx64-assume-ulp* u)))))
            (let ((f (aref *grv-p-fuse* x)))
              (declare (type u32 f))
              (if (and (/= f 0) (= (aref *grv-p-absorbed* (grvx64-fuse-inner x f)) 1))
@@ -1365,11 +1434,39 @@
 ;; the reference's region is never reset
 (defhost host-code-epoch-grv () u32 0)
 
+(declaim (type u32 *grvx64-why* *grvx64-assume-ops* *grvx64-assume-ulp*))
 (defparameter *grvx64-why* 0)
+(defparameter *grvx64-assume-ops* 0
+  "bitmask of :unsafe transcendental kinds emitted in the last GRVX64-COMPILE (0 under :exact)")
+(defparameter *grvx64-assume-ulp* 0
+  "worst-case ULP bound across :unsafe transcendental kinds emitted in the last GRVX64-COMPILE (0 under :exact)")
+
+(defun grvx64-write-assume ()
+  "print :assume bound summary for :unsafe transcendentals in the last GRVX64-COMPILE (no-op when 0)"
+  (when (/= *grvx64-assume-ops* 0)
+    (host-write-string ":assume :unsafe-transcendentals<=")
+    (host-write-udec *grvx64-assume-ulp*)
+    (host-write-string "ulp-")
+    (gx-write-unsafe-profile)
+    (host-write-string " (")
+    (let ((first 1))
+      (declare (type u32 first))
+      (when (/= (logand *grvx64-assume-ops* 1) 0)
+        (when (= first 0) (host-write-string " ")) (setq first 0) (host-write-string "fex2"))
+      (when (/= (logand *grvx64-assume-ops* 2) 0)
+        (when (= first 0) (host-write-string " ")) (setq first 0) (host-write-string "flg2"))
+      (when (/= (logand *grvx64-assume-ops* 4) 0)
+        (when (= first 0) (host-write-string " ")) (setq first 0) (host-write-string "fsin"))
+      (when (/= (logand *grvx64-assume-ops* 8) 0)
+        (when (= first 0) (host-write-string " ")) (setq first 0) (host-write-string "fcos"))
+      (when (/= (logand *grvx64-assume-ops* 16) 0)
+        (when (= first 0) (host-write-string " ")) (setq first 0) (host-write-string "fpow")))
+    (host-write-string ")"))
+  nil)
 
 (defun grvx64-compile ()
   "the graph (its roots given) as AVX2 code in the code region -> its entry, or +GRV-NONE+ (*GRVX64-WHY*)"
-  (setq *gx-why* 0 *gx-why-kind* 0 *gx-theta-max* 0)
+  (setq *gx-why* 0 *gx-why-kind* 0 *gx-theta-max* 0 *grvx64-assume-ops* 0 *grvx64-assume-ulp* 0)
   (grv-dead)
   (when (= (grv-p-outs 0 0 0) 1) (gx-refuse 7))
   (gr-outs-link)
@@ -1380,7 +1477,7 @@
   (setq *gx-theta-max* (grv-p-theta-max-carry))
   (when (> *gx-theta-max* (- +gx-slots+ +gx-slot-homes+)) (gx-refuse 4))
   (when (/= *gx-why* 0)
-    (setq *grvx64-why* *gx-why*)
+    (setq *grvx64-why* *gx-why* *grvx64-assume-ops* 0 *grvx64-assume-ulp* 0)
     (return-from grvx64-compile +grv-none+))
   (gx-walk 0)
   (gx-walk 1)
@@ -1388,10 +1485,12 @@
     (declare (type u32 len))
     (setq *grvx64-why* *gx-why*)
     (if (/= *gx-why* 0)
-        +grv-none+
+        (progn (setq *grvx64-assume-ops* 0 *grvx64-assume-ulp* 0) +grv-none+)
         (let ((at (host-code-commit-grv *gx-code* len)))
           (declare (type u32 at))
-          (if (= at #xFFFFFFFF) (progn (setq *grvx64-why* 3) +grv-none+) at)))))
+          (if (= at #xFFFFFFFF)
+              (progn (setq *grvx64-why* 3 *grvx64-assume-ops* 0 *grvx64-assume-ulp* 0) +grv-none+)
+              at)))))
 
 (defun grvx64-masks (frame)
   "the frame's lane bits (+GF-CTL+ 0 and 1) as the masks the code reads, the killed lanes none, MXCSR's

@@ -220,7 +220,11 @@ if(XSPE_ISEL_X86 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
         ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/x86class.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvx64.lisp ${grvx64_test_plans}
         ${CMAKE_CURRENT_LIST_DIR}/grvx64.lisp NO_ECL)
-    xspe_lower_run(isel_grvx64_unsafe isel_grvx64_unsafe ${XSPE_CORE} ${grvx64_x86} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
+    set(grvx64_unsafe_golden ${XSPE_GOLDEN_DIR}/isel_grvx64_unsafe.out)
+    if(EXISTS ${XSPE_GOLDEN_DIR}/isel_grvx64_unsafe.${XSPE_CPU_LEVEL}.out)
+        set(grvx64_unsafe_golden ${XSPE_GOLDEN_DIR}/isel_grvx64_unsafe.${XSPE_CPU_LEVEL}.out)
+    endif()
+    xspe_lower_run(isel_grvx64_unsafe isel_grvx64_unsafe GOLDEN ${grvx64_unsafe_golden} ${XSPE_CORE} ${grvx64_x86} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
         ${grvx64_grv_unsafe} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/x86class.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvx64.lisp ${grvx64_unsafe_plans}
         ${CMAKE_CURRENT_LIST_DIR}/grvx64unsafe.lisp NO_ECL)
