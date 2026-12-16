@@ -723,6 +723,7 @@
   (nnfs-reset)
   (nnro-reset)
   (nntime-reset)
+  (nn-audren-reset)                                                     ; native audio renderer state & SDK manager symbols
   (let ((alloc-off (/= (alloc-kept) 0)))
     (dotimes (m *mod-count*)
       (setf (aref *hook-mod-sdk* m) (module-version m 1) (aref *hook-mod-movie* m) (module-version m 3))
@@ -747,6 +748,7 @@
                 (when (and (= *hook-sym-prepo-add* 0) (= h +fnv-prepo-add+) (= *label-part* +len-prepo-add+)
                            (bytes-at-p name-addr "_ZN2nn5prepo10PlayReport3AddEPKcRKNS0_10Any64BitIdE"))
                   (setq *hook-sym-prepo-add* (+ base value)))
+                (nn-audren-capture-sym name-addr *label-part* (+ base value))
                 (when (>= first 0)
                   (let ((k (hook-select first m)))
                     (declare (type (signed-byte 32) k))

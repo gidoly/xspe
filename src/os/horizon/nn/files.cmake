@@ -30,6 +30,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/audiodev.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audioout.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audiostream.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/audioren.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/diag.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sync.lisp

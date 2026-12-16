@@ -414,6 +414,8 @@ xspe_eval_test(horizon_nn_ro_time ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_
     ${XSPE_LISP} ${hz_t}/nnrotime.lisp)
 xspe_eval_test(horizon_nn_skyline ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${XSPE_LISP} ${hz_t}/nnskyline.lisp)
+xspe_eval_test(horizon_nn_audio_ren ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${XSPE_LISP} ${hz_t}/nnaudioren.lisp)
 xspe_eval_test(horizon_nn_audio_fmt ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${XSPE_LISP} ${hz_t}/nnaudiofmt.lisp)
 # the C++ library's mutexes and condition variable (src/os/horizon/nn/condvar.lisp): two threads on a std::mutex

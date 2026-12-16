@@ -27,6 +27,7 @@
 (defhook-family nn-audio-device)
 (defhook-family nn-audio-in)
 (defhook-family nn-audio-applet)
+(defhook-family nn-audio-renderer)
 (defhook-family nn-ngc)
 (defhook-family nn-pctl)
 (defhook-family nn-nsd)
@@ -61,3 +62,23 @@
   :fields ((buffer :addr #x28) (capacity :u64 #x30) (used :u64 #x38)))
 (defhook-struct "nn::prepo::AsyncContext" nn-prepo-async-context 0 :key :sdk :lo #x0F0000 :hi #xFFFFFFFF :size #x10
   :fields ((object :addr #x0) (result :u32 #x8)))
+(defhook-struct "nn::audio::AudioRendererParameter" nn-audio-audio-renderer-parameter 0 :key :sdk :lo #x000000 :hi #x020000 :size #x34
+  :fields ((revision :u32 #x30)))
+(defhook-struct "nn::audio::AudioRendererParameter" nn-audio-audio-renderer-parameter 1 :key :sdk :lo #x030000 :hi #x060000 :size #x38
+  :fields ((revision :u32 #x34)))
+(defhook-struct "nn::audio::AudioRendererParameter" nn-audio-audio-renderer-parameter 2 :key :sdk :lo #x060000 :hi #x090000 :size #x3C
+  :fields ((revision :u32 #x38)))
+(defhook-struct "nn::audio::AudioRendererParameter" nn-audio-audio-renderer-parameter 3 :key :sdk :lo #x090000 :hi #xFFFFFFFF :size #x38
+  :fields ((revision :u32 #x34)))
+(defhook-struct "nn::audio::AudioRendererConfig" nn-audio-audio-renderer-config 0 :key :sdk :lo #x000000 :hi #x010000 :size #x68
+  :fields ((in :addr #x48) (in-size :u64 #x50) (out :addr #x58) (out-size :u64 #x60)))
+(defhook-struct "nn::audio::AudioRendererConfig" nn-audio-audio-renderer-config 1 :key :sdk :lo #x010000 :hi #x020000 :size #x70
+  :fields ((in :addr #x50) (in-size :u64 #x58) (out :addr #x60) (out-size :u64 #x68)))
+(defhook-struct "nn::audio::AudioRendererConfig" nn-audio-audio-renderer-config 2 :key :sdk :lo #x030000 :hi #x040000 :size #x70
+  :fields ((in :addr #x50) (in-size :u64 #x58) (out :addr #x60) (out-size :u64 #x68)))
+(defhook-struct "nn::audio::AudioRendererConfig" nn-audio-audio-renderer-config 3 :key :sdk :lo #x040000 :hi #x060000 :size #x60
+  :fields ((in :addr #x40) (in-size :u64 #x48) (out :addr #x50) (out-size :u64 #x58)))
+(defhook-struct "nn::audio::AudioRendererConfig" nn-audio-audio-renderer-config 4 :key :sdk :lo #x060000 :hi #x090000 :size #x70
+  :fields ((in :addr #x50) (in-size :u64 #x58) (out :addr #x60) (out-size :u64 #x68)))
+(defhook-struct "nn::audio::AudioRendererConfig" nn-audio-audio-renderer-config 5 :key :sdk :lo #x090000 :hi #xFFFFFFFF :size #x68
+  :fields ((in :addr #x48) (in-size :u64 #x50) (out :addr #x58) (out-size :u64 #x60)))

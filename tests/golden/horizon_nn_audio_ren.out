@@ -1,0 +1,12 @@
+work sizes=(24000 24000 24000 24000)
+open badrev=C0299 h=(DEAD BEEF)
+open ok=0
+handle id=1 ctx=0 init_state=1
+start=(0 0) stop_state=1
+info rate=48000 samp=240 mix=2 mode=0 dev=2
+limit=55 drop=3F400000 exec=0
+update errs nometh=499 tiny=5299 nullcfg=5299
+after close start=C0099 rate=0 qev=C0099 exec=C0099 upd=C0099
+open word=0
+word id=1 w1=9999 rate=32000 mode=1 limit=70 qev=40299
+[exit 0]

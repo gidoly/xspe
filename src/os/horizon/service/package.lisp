@@ -16,4 +16,10 @@
     ;; nvdrv syncpoint allocator (nvdrv.lisp)
     #:nv-syncpt-alloc #:nv-syncpt-free
     ;; a frame the GPU drew, shown (vi.lisp)
-    #:vi-show-gpu #:vi-show-gpu-cpu))
+    #:vi-show-gpu #:vi-show-gpu-cpu
+    ;; audio renderer backend for native nn::audio hooks (audio.lisp)
+    #:audren-revision #:audren-work-size #:audren-open #:audren-close #:audren-update
+    #:audren-started #:audren-stopped #:*ar-made* #:*ar-open* #:*ar-state* #:*ar-manual*
+    #:*ar-rate* #:*ar-samples* #:*ar-mix-buffers* #:*ar-limit* #:*ar-drop* #:*ar-ev*
+    #:rc-audio-invalid-revision #:rc-audio-operation-failed #:rc-audio-invalid-update-info
+    #:rc-audio-not-supported #:rc-audio-invalid-handle))

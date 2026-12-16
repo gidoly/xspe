@@ -598,6 +598,12 @@
                       (setq *ar-made* (+ o 1))
                       rc-ok)))))))))
 
+(defun audren-close (o)
+  "close renderer object O (for native nn::audio renderer hooks)"
+  (declare (type (unsigned-byte 32) o))
+  (when (and (< o obj-max) (= (aref *ar-open* o) 1)) (obj-unref o))
+  nil)
+
 (defun audren-rev-digit (rev)
   "the number in a revision, 'REV' and '0' + n, 0 below '0' (ScarletNX's rev_number)"
   (declare (type (unsigned-byte 32) rev))
