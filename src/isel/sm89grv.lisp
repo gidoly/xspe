@@ -20,15 +20,10 @@
   (export '(sm89grv-compile sm89grv-compile-words sm89grv-compile-bytes
             sm89grv-gpr-count *sm89grv-why* *sm89grv-expanded*)))
 
-(defmacro sm89g-make-expand-table (&rest kinds)
-  `(let ((a (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)))
-     ,@(loop for k in kinds collect `(setf (aref a ,(grv-kind-number k)) 1))
-     a))
-
-(defparameter *sm89grv-expanded*
-  (sm89g-make-expand-table "udiv" "urem" "sdiv" "srem" "udiv64" "urem64" "sdiv64" "srem64"
-                           "fmin64" "fmax64" "funpack-unorm8" "fpack-unorm8")
-  "256-entry *GRV-KIND-EXPAND* table for GRV kinds expanded before SM89 lowering.")
+(defconstant +sm89grv-expand-slot+ (grv-reserve-expand-slot :sm89))
+(grv-define-expand-table *sm89grv-expanded* :sm89
+  "udiv" "urem" "sdiv" "srem" "udiv64" "urem64" "sdiv64" "srem64"
+  "fmin64" "fmax64" "funpack-unorm8" "fpack-unorm8")
 
 (defvar *sm89grv-why* nil "Reason string when SM89GRV-COMPILE refuses a graph.")
 (defvar *sm89grv-gpr-count* 8 "GPR allocation count reported for Ada QMD setup.")
@@ -1287,7 +1282,7 @@
     (return-from sm89grv-compile (values nil 0 0)))
   (grv-p-optimize)
   (when (sm89g-needs-expand-p)
-    (let ((*grv-kind-expand* *sm89grv-expanded*))
+    (with-grv-expand :sm89
       (grv-p-optimize-once)
       (grv-p-optimize)))
   (when (/= *grv-full* 0)

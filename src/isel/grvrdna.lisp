@@ -141,10 +141,15 @@
       (ldb (byte 32 0) (rd-base-enc sym))
       (rd-base-enc sym)))
 
+(defconstant +grvrdna-expand-slot+ (grv-reserve-expand-slot :rdna))
+(declaim (type (simple-array (unsigned-byte 8) (256)) *grvrdna-expanded*))
+(defvar *grvrdna-expanded* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
+  "the kinds the RDNA back end expands")
+
 (defmacro define-grvrdna-plans (host kinds fusions &optional expand)
   (declare (ignore host))
   `(progn
-     (defparameter *grvrdna-expanded* (grv-expand-set ,@expand) "the kinds the RDNA back end expands")
+     (grv-populate-expand-table *grvrdna-expanded* :rdna ,@expand)
      (defun grvrdna-emit-kind (x)
        "node X by its proved RDNA plan -> 1, or 0: handled by back end's own emitters"
        (declare (type u32 x))
@@ -1728,6 +1733,8 @@
   "lower the grv graph (roots given) to a gfx10.3 wave32 compute program in *RD-CODE* -> dword count,
    or 0 (*GRVRDNA-WHY* says why; *GRVRDNA-VGPRS* and *GRVRDNA-SGPRS* the register counts)"
   (setq *rd-ps-mode* 0 *rd-why* 0 *grvrdna-why-kind* 0 *rd-need-hi-binds* 0)
+  (grv-expand-graph *grvrdna-expanded* +grvrdna-expand-slot+)
+  (when (/= *grv-full* 0) (rd-refuse 4) (setq *grvrdna-why* *rd-why*) (return-from grvrdna-compile 0))
   (grv-dead)
   (when (= (grv-p-outs 1 0 1) 1) (rd-refuse 4))
   (grv-uniform)
@@ -1879,6 +1886,11 @@
           *grvrdna-why-kind* 0
           *rd-need-hi-binds* 0)
     (dotimes (i 17) (setf (aref *rd-ps-out-node* i) +grv-none+))
+    (grv-expand-graph *grvrdna-expanded* +grvrdna-expand-slot+)
+    (when (/= *grv-full* 0)
+      (rd-refuse 4)
+      (setq *grvrdna-why* *rd-why*)
+      (return-from grvrdna-compile-ps 0))
     (grv-dead)
     (when (= (grv-p-outs 1 1 1) 1) (rd-refuse 4))
     (grv-uniform)

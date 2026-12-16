@@ -603,11 +603,92 @@
   "1: the kind is a float operation")
 (defparameter *grv-kind-wide* (grv-kind-table (lambda (k) (if (grv-kind-wide-p k) 1 0)))
   "1: the kind takes or produces a 64-bit value (+GRV-U64+)")
-(declaim (type (simple-array (unsigned-byte 8) (256)) *grv-kind-expand*)
-         (type u32 *grv-fold-ok*))
-(defvar *grv-kind-expand* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
-  "1: a node of the kind is made as its expansion (grvexp.lisp), set by the back end's plans at build time")
+(defconstant +grv-expand-slots+ 32 "slot 0 is :default (empty); slots 1..30 are per-backend; slot 31 is scratch")
+(declaim (type (simple-array (unsigned-byte 8) (256)) *grv-kind-expand-default* *grv-kind-expand*)
+         (type (simple-array (unsigned-byte 8) (8192)) *grv-kind-expand-bank*)
+         (type u32 *grv-expand-slot* *grv-fold-ok*))
+(defvar *grv-kind-expand-default* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
+  "default (empty) 256-entry expand table used when no back-end table is bound")
+(defvar *grv-kind-expand* *grv-kind-expand-default*
+  "active 256-entry expand table for GRV-NODE (bound per back end in Lisp, never mutated globally)")
+(defvar *grv-kind-expand-bank* (make-array (* +grv-expand-slots+ 256) :element-type '(unsigned-byte 8) :initial-element 0)
+  "per-backend 256-byte expand tables (slot 0 is :default, slots 1..30 registered per backend)")
+(defparameter *grv-expand-slot* 0 "active slot in *GRV-KIND-EXPAND-BANK* (0 = :default, no expansion)")
 (defparameter *grv-fold-ok* 0 "1 when the last GRV-FOLD64 was defined, 0 when undefined")
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *grv-kind-expand-tables* (list (cons :default *grv-kind-expand-default*))
+    "alist of (backend-key . 256-entry u8 expand table) for per-backend GRV expansion")
+  (defvar *grv-kind-expand-slots* (list (cons :default 0))
+    "alist of (backend-key . bank-slot) in *GRV-KIND-EXPAND-BANK*")
+  (defvar *grv-kind-expand-vars* '((:default . *grv-kind-expand-default*))
+    "alist of (backend-key . global-table-var-symbol)")
+  (defvar *grv-expand-next-slot* 1)
+
+  (defun grv-reserve-expand-slot (backend)
+    "Return the fixed bank slot (1..30) for BACKEND, allocating one if needed (0 for :DEFAULT)."
+    (let ((e (assoc backend *grv-kind-expand-slots*)))
+      (if e
+          (cdr e)
+          (let ((slot *grv-expand-next-slot*))
+            (when (>= slot (- +grv-expand-slots+ 1))
+              (error "grv: out of per-backend expand slots (~D max)" (- +grv-expand-slots+ 2)))
+            (incf *grv-expand-next-slot*)
+            (push (cons backend slot) *grv-kind-expand-slots*)
+            slot))))
+
+  (defun grv-expand-slot-for (&optional (backend :default))
+    "Return the registered bank slot for BACKEND, falling back to 0 (:DEFAULT)."
+    (or (cdr (assoc backend *grv-kind-expand-slots*)) 0))
+
+  (defun grv-expand-table-for (&optional (backend :default))
+    "Return the 256-entry expand table registered for BACKEND, falling back to :DEFAULT."
+    (or (cdr (assoc backend *grv-kind-expand-tables*))
+        (cdr (assoc :default *grv-kind-expand-tables*))
+        *grv-kind-expand-default*))
+
+  (defun grv-register-expand-table (backend table &optional var-sym)
+    "Register 256-entry expand TABLE under BACKEND (and optional global VAR-SYM) without mutating :DEFAULT."
+    (when (eq backend :default)
+      (error "grv: cannot overwrite :DEFAULT expand table"))
+    (let ((slot (grv-reserve-expand-slot backend)))
+      (dotimes (i 256)
+        (setf (aref *grv-kind-expand-bank* (+ (ash slot 8) i)) (aref table i)))
+      (let ((entry (assoc backend *grv-kind-expand-tables*)))
+        (if entry
+            (setf (cdr entry) table)
+            (push (cons backend table) *grv-kind-expand-tables*)))
+      (when var-sym
+        (let ((ventry (assoc backend *grv-kind-expand-vars*)))
+          (if ventry
+              (setf (cdr ventry) var-sym)
+              (push (cons backend var-sym) *grv-kind-expand-vars*))))
+      table)))
+
+(defmacro grv-expand-table (&optional (backend :default))
+  "Resolve BACKEND's 256-entry expand table (C99-lowerable when BACKEND has a registered global var)."
+  (let ((sym (and (symbolp backend) (cdr (assoc backend *grv-kind-expand-vars*)))))
+    (or sym `(grv-expand-table-for ,backend))))
+
+(defmacro with-grv-expand (backend &body body)
+  "Evaluate BODY with active GRV expansion set to BACKEND's registered slot (falls back to :DEFAULT)."
+  (let ((prev (gensym "PREV-SLOT"))
+        (slot-expr (if (and (symbolp backend) (assoc backend *grv-kind-expand-slots*))
+                       (cdr (assoc backend *grv-kind-expand-slots*))
+                       `(grv-expand-slot-for ,backend))))
+    `(let ((,prev *grv-expand-slot*))
+       (declare (type u32 ,prev))
+       (setq *grv-expand-slot* ,slot-expr)
+       (prog1 (progn ,@body)
+         (setq *grv-expand-slot* ,prev)))))
+
+(defun grv-needs-expand-p (table &optional (live-only 0))
+  "1 when any node (or live node when LIVE-ONLY is 1) has a kind marked 1 in TABLE, else 0."
+  (declare (type (simple-array (unsigned-byte 8) (256)) table) (type u32 live-only))
+  (dotimes (x *grv-n* 0)
+    (when (and (or (= live-only 0) (/= (logand (aref *grv-flags* x) +grv-live+) 0))
+               (= (aref table (aref *grv-kind* x)) 1))
+      (return-from grv-needs-expand-p 1))))
 
 (defmacro grv-fold-case (kind a b c)
   "the meaning of foldable 32-bit KIND on the constants A B C -> 2^32 + the value, or 0 where it is undefined"
@@ -774,7 +855,9 @@
       (setq *grv-ruled* (+ *grv-ruled* 1))
       (return-from grv-node (- r 1))))
   ;; a kind the back end has no exact form of: its expansion (grvexp.lisp)
-  (when (= (aref *grv-kind-expand* kind) 1)
+  (when (or (= (aref *grv-kind-expand* kind) 1)
+            (and (/= *grv-expand-slot* 0)
+                 (= (aref *grv-kind-expand-bank* (+ (ash *grv-expand-slot* 8) kind)) 1)))
     (return-from grv-node (grv-expand kind a b c)))
   (grv-make kind type imm a b c n))
 

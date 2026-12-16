@@ -103,13 +103,18 @@
 
   nil)
 
+(defconstant +grvadreno-expand-slot+ (grv-reserve-expand-slot :adreno))
+(declaim (type (simple-array (unsigned-byte 8) (256)) *grvadreno-expanded*))
+(defvar *grvadreno-expanded* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
+  "the kinds the Adreno back end expands")
+
 (defmacro define-grvadreno-plans (host kinds fusions &optional expand)
   "the back end's switches from grvrules.lisp's plans (the file cmake/grvadreno.lisp writes); EXPAND the kinds of
    no form that grvexp.lisp expands (division, popcnt, clz); a kind of no plan and no expansion has no form here
    (the back end's own: mul; else refused)"
   (declare (ignore host))
   `(progn
-     (defparameter *grvadreno-expanded* (grv-expand-set ,@expand) "the kinds the back end has expanded")
+     (grv-populate-expand-table *grvadreno-expanded* :adreno ,@expand)
      (defun grvadreno-emit-kind (x)
        "node X by its kind's form -> 1, or 0: no form"
        (declare (type u32 x))
@@ -1504,6 +1509,8 @@
 (defun grvadreno-compile ()
   "the graph (its roots given) as an ir3 compute program in *AD-CODE* -> its instructions, or 0 (*GRVADRENO-WHY*)"
   (setq *ad-why* 0)
+  (grv-expand-graph *grvadreno-expanded* +grvadreno-expand-slot+)
+  (when (/= *grv-full* 0) (ad-refuse 4) (setq *grvadreno-why* *ad-why*) (return-from grvadreno-compile 0))
   (grv-dead)
   (when (= (grv-p-outs 1 1 1) 1) (ad-refuse 4))
   (when (/= *ad-why* 0) (setq *grvadreno-why* *ad-why*) (return-from grvadreno-compile 0))

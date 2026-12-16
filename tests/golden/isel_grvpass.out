@@ -59,4 +59,6 @@ w6 bool-gamma, linear/bitfield, float-idemp, and 64->32 narrowing: 1
 w7 signed clamp/abs bounds + IV stride+narrowing: 1
 w7 magic div/rem32+64, pack/unpack scalarization, and select fold: 1
 w7 image-load fwd/bypass, addr64 disjointness, and gamma LICM: 1
+per-backend expand build-time isolation: 1
+per-backend expand-graph isolation and grvrun parity: 1
 [exit 0]

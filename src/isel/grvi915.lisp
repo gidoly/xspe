@@ -86,12 +86,17 @@
 
   nil)
 
+(defconstant +grvi915-expand-slot+ (grv-reserve-expand-slot :i915))
+(declaim (type (simple-array (unsigned-byte 8) (256)) *grvi915-expanded*))
+(defvar *grvi915-expanded* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
+  "the kinds the i915 back end expands")
+
 (defmacro define-grv-host-plans (host kinds fusions &optional expand)
   "the back end's switches from grvrules.lisp's plans (the file cmake/grvi915.lisp writes); EXPAND the
-   kinds of no form that grvexp.lisp expands (*GRV-KIND-EXPAND*, set when the kit is built)"
+   kinds of no form that grvexp.lisp expands (per-backend :i915 table, set when the kit is built)"
   (declare (ignore host))
   `(progn
-     (defparameter *grvi915-expanded* (grv-expand-set ,@expand) "the kinds the back end has expanded")
+     (grv-populate-expand-table *grvi915-expanded* :i915 ,@expand)
      (defun grvi915-emit-kind (x)
        "node X by its kind's form -> 1, or 0: no form"
        (declare (type u32 x))
@@ -960,6 +965,8 @@
 (defun grvi915-compile ()
   "the graph (its roots given) as a SIMD16 kernel in *EU-CODE* -> its instructions, or 0 (*GRVI915-WHY*)"
   (setq *be-why* 0 *be-float* 0)
+  (grv-expand-graph *grvi915-expanded* +grvi915-expand-slot+)
+  (when (/= *grv-full* 0) (be-refuse 4) (setq *grvi915-why* *be-why*) (return-from grvi915-compile 0))
   (grv-dead)
   (dotimes (x *grv-n*) (when (= (aref *grv-kind-float* (aref *grv-kind* x)) 1) (setq *be-float* 1)))
   (when (= (grv-p-outs 1 0 1) 1) (be-refuse 4))

@@ -413,7 +413,40 @@
   (declare (type u32 kind a b c))
   (grv-expand-case kind a b c))
 
-(defmacro grv-expand-set (&rest kinds)
-  "the kinds KINDS (names) expanded: a back end's plans file sets them, at build time (a DEFPARAMETER's
-   value) -> their count"
-  `(progn ,@(loop for k in kinds collect `(setf (aref *grv-kind-expand* ,(grv-kind-number k)) 1)) ,(length kinds)))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun grv-build-expand-table (kinds)
+    "Build a fresh 256-entry (unsigned-byte 8) expand table with KINDS (names) marked 1."
+    (let ((a (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)))
+      (dolist (k kinds a)
+        (setf (aref a (grv-kind-number k)) 1)))))
+
+(defmacro grv-make-expand-table (&rest kinds)
+  "Build a fresh 256-entry (unsigned-byte 8) expand table with KINDS (names) marked 1."
+  `(let ((a (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)))
+     ,@(loop for k in kinds collect `(setf (aref a ,(grv-kind-number k)) 1))
+     a))
+
+(defun grv-register-expand (backend kinds)
+  "Register KINDS (a list of kind names) as BACKEND's per-backend expand table -> the table."
+  (grv-register-expand-table backend (grv-build-expand-table kinds)))
+
+(defmacro grv-define-expand-table (var backend &rest kinds)
+  "Define VAR as BACKEND's 256-entry expand table for KINDS and register it under BACKEND."
+  `(progn
+     (declaim (type (simple-array (unsigned-byte 8) (256)) ,var))
+     (defparameter ,var (grv-make-expand-table ,@kinds)
+       ,(format nil "256-entry *GRV-KIND-EXPAND* table for ~S." backend))
+     (eval-when (:compile-toplevel :load-toplevel :execute)
+       (grv-register-expand-table ,backend (grv-build-expand-table ',kinds) ',var))))
+
+(defmacro grv-populate-expand-table (var backend &rest kinds)
+  "Populate already-defined 256-entry table VAR for BACKEND with KINDS and register it under BACKEND."
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (dotimes (i 256) (setf (aref ,var i) 0))
+     ,@(loop for k in kinds collect `(setf (aref ,var ,(grv-kind-number k)) 1))
+     (grv-register-expand-table ,backend ,var ',var)))
+
+(defmacro grv-expand-set (backend &rest kinds)
+  "Register KINDS (names) as BACKEND's per-backend expand table (never mutates :DEFAULT) -> table."
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (grv-register-expand-table ,backend (grv-make-expand-table ,@kinds))))

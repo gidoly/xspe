@@ -26,9 +26,7 @@ Every exact float kind passes on the UHD 630; BC1-7 and E5B9G9R9 decoders match.
 5. **NaN canonicalization** costs 2 instructions per float op, also in unsafe builds. Proposal: let
    XSPE_FLOAT_MODEL=unsafe drop it (any NaN payload), keep it in exact builds. The unsafe model is not yet
    built or measured on the device.
-6. **`*grv-kind-expand*` is global per kit,** so i915's expansions also apply to other back ends' graphs in
-   the same kit (correct, maybe slower). Proposal: a per-back-end table later.
-7. **The plan for transcoding** (ASTC ↔ BC as a solver problem) is in docs/transcode.md, not started.
+6. **The plan for transcoding** (ASTC ↔ BC as a solver problem) is in docs/transcode.md, not started.
 
 ## Windows and present
 
