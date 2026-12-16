@@ -959,6 +959,18 @@
              ;; context could not bound
              (let* ((down (and (consp c) (eq (car c) '-) (= (length c) 2) (blast (second c) env nil)))
                     (cv (if down (bv-neg down nil) (blast c env nil))) (sign (svref cv (1- (length cv)))))
+               ;; Trim provably-zero high bits of (ash 1 count) rounding masks under *blast-path*
+               ;; so subtraction/clamping padding does not exceed bv-shl-var's 8-bit exact limit.
+               (when (and (null need) (eql x 1) (not (eql *blast-path* 1)) (>= (length cv) 9)
+                          (or (eql sign 0) (eq (aig-sat (aig-and *blast-path* sign) 10000) :unsat)))
+                 (let ((hi (loop for i from (- (length cv) 2) downto 0
+                                 unless (or (eql (svref cv i) 0)
+                                            (eq (aig-sat (aig-and *blast-path* (svref cv i)) 10000) :unsat))
+                                   return i
+                                 finally (return -1))))
+                   (when (<= (1+ hi) 8)
+                     (setq cv (bv-make (+ hi 2) (lambda (i) (if (<= i hi) (svref cv i) 0)))
+                           sign 0))))
                (cond ((and down (eql (svref down (1- (length down))) 0)) (bv-shr-var (blast x env nil) down))
                      ((eql sign 0) (bv-shl-var (blast x env need) cv need))
                      ((eql sign 1) (bv-shr-var (blast x env nil) (bv-neg cv nil)))

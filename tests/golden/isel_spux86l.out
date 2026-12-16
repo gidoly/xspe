@@ -247,7 +247,7 @@ gfni rbit [NIL]: NIL (refuted)
 gfni aes [NIL]: NIL (refuted)
   aes against wrong imm8 #x62: refuted
 gfni parity [NIL]: NIL (refuted)
-gfni nonlinear x*x: NIL
+gfni nonlinear x*x: 5347
 gfni without :avx, rbit [NIL]: NIL (refuted)
 without :gfni, rbit=NIL
 [exit 0]

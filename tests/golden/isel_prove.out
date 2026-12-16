@@ -404,8 +404,10 @@ vor: proved
 vxor: proved
 vnor: proved
 vsel: proved
+vslb: proved
 vslh: proved
 vslw: proved
+vsrb: proved
 vsrh: proved
 vsrw: proved
 vsrah: proved
@@ -485,7 +487,7 @@ lvrx: proved
 lvrx/2: proved
 lvrxl: proved
 lvrxl/2: proved
-ppu -> x86-64: 378 coverings, 378 proved, 0 refuted, 0 unknown, 0 unsupported
+ppu -> x86-64: 380 coverings, 380 proved, 0 refuted, 0 unknown, 0 unsupported
 ppu -> x86-64: 0 proved only under the variant's register numbers
 add's plan for subf (false): refuted
 rlwinm's plan for rlwimi (false): refuted
