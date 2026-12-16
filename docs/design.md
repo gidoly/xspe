@@ -490,6 +490,9 @@ src/isa/videocore Broadcom VideoCore IV 32-bit little-endian VPU scalar core (vc
                   16/32/48-bit variable-length instructions, 32 GPRs + 32 P-regs,
                   64-op scalar ALU, addcmpb, pre/post-inc/indexed load/store, IEEE 754
                   scalar FPU ([VC4MAN])
+src/isa/vivante   Vivante GCxxx 128-bit little-endian unified shader ISA (gc2000): 4x32-bit
+                  instructions, 64 vec4 temporaries, 256 uniforms, address reg a0, split
+                  7-bit opcode/3-bit type, IEEE 754 float/vec4, int/atomics ([ETNAVIV])
 src/isa/tile      Tilera TILE-Gx (64-bit, 313 insns / 549 pipe encodings) and TILEPro
                   (32-bit, 208 insns / 403 pipe encodings) 3-issue VLIW: encodings generated
                   from GNU binutils (tools/isagen/tile.lisp), parallel X/Y bundles, SIMD,

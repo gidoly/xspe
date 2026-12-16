@@ -133,7 +133,7 @@ KNOWN_GUEST_TOKENS = frozenset({
     'rdp', 'rsx', 'rv64', 'rx', 's2650', 's390', 'saturn', 'score', 'sh', 'sm53',
     'sm86', 'sm89', 'sparc', 'spc700', 'spirv', 'spu', 'spv', 'sq', 'stm8', 'subleq',
     'tile', 'tms9900', 'tpu', 'tricore', 'u1100', 'u1219', 'ucom4', 'univac1',
-    'usse', 'uxn', 'v810', 'vax', 'vd', 'videocore', 'vk', 'voodoo', 'vu', 'wasm', 'x86',
+    'usse', 'uxn', 'v810', 'vax', 'vd', 'videocore', 'vivante', 'vk', 'voodoo', 'vu', 'wasm', 'x86',
     'xstormy16', 'xtensa', 'z80',
 })
 

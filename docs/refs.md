@@ -95,6 +95,7 @@
   * [STMicroelectronics STM8 (src/isa/stm8)](#stmicroelectronics-stm8-srcisastm8)
   * [Microchip PIC 14-bit (src/isa/pic)](#microchip-pic-14-bit-srcisapic)
   * [Broadcom VideoCore IV (src/isa/videocore)](#broadcom-videocore-iv-srcisavideocore)
+  * [Vivante GCxxx Shader ISA (src/isa/vivante)](#vivante-gcxxx-shader-isa-srcisavivante)
   * [Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)](#adapteva-epiphany-srcisaepiphany-toolsisagenepiphanylisp)
   * [TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)](#ti-tms320c6000-srcisac6x-toolsisagenc6xlisp)
   * [SPARC (src/isa/sparc, tools/isagen/sparc.lisp)](#sparc-srcisasparc-toolsisagensparclisp)
@@ -5875,6 +5876,14 @@ documents, read for facts.
   (`r0..r15`, `gp=r24`, `sp=r25`, `lr=r26`, `tp=r29`, `sr=r30`, `pc=r31`), `p0..p31`,
   inverted-borrow condition codes, 57-op scalar ALU, `addcmpb<cc>`, and IEEE 754
   scalar FPU (`src/isa/videocore`).
+
+### Vivante GCxxx Shader ISA (src/isa/vivante)
+
+- **[ETNAVIV]** Laan, Wladimir J. van der / ilbers `etna_viv`
+  (`https://github.com/ilbers/etna_viv`, MIT): `rnndb/isa.xml` and `doc/isa.md`
+  defining the 128-bit (`4 x 32-bit`) Vivante GCxxx unified shader encoding, split
+  7-bit opcode (`word0[5:0] | word2[16]<<6`), 3-bit data type, swizzle/neg/abs/amode/rgroup
+  fields, condition codes, and upstream Mesa Etnaviv ISA semantics (`src/isa/vivante`).
 
 ### Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)
 
