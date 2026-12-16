@@ -47,6 +47,8 @@ again (the kernel's does nothing), as it does the trap `hook-trap`.
 | `sync.lisp` | sync: `std::chrono::steady_clock::now` (`clock-now * 1000`), `std::chrono::system_clock::now` (deterministic epoch or host UTC microseconds), and `std::this_thread::sleep_for` via `hook-block` (`UNVERIFIED`) |
 | `codec.lisp` | codec: Switch 2 `nn::codec` hwacod `HardwareOpusDecoderManager` and `HardwareOpusDecoder` pool decoding packets via `lib.opus` into completion rings, signaling the attached manager event (`hook-attach-event`), with `hook-original` fallback for non-hwacod `Reset`/`Finalize` (`UNVERIFIED`) |
 | `fs.lisp` | nn_fs: `nn::fs` native mounts (`MountRom`, saves, SD card, cache/temp storage), RomFS & host-folder files/directories, fallback via `hook-original` for non-native mounts and SDK handles (`UNVERIFIED`) |
+| `ro.lisp` | nn_ro: `nn::ro` NRR registration, NRO loading/unloading via code views (`cm-map-code`), module table placement/relocation, and `LookupSymbol` / `LookupNextSymbol` / `LookupModuleSymbol` (`UNVERIFIED`) |
+| `time.lisp` | nn_time: `nn::time` standard/adjustable/ephemeral clocks, `ClockSnapshot` generation and diffs, fixed-offset `Etc/GMT` timezone rules, and calendar conversions without `time:u` (`UNVERIFIED`) |
 | `dispatch.lisp` | made from the table and the bodies at transpile time: the lookup of a symbol by its FNV-1a hash, the choice of the variant of a module's version, the run of a body (`X0-X7`, `V0-V7`, and `:stack` arguments); the SDK version of a module's middleware label; the install (including `AttachReadableHandleToSystemEvent`, `DestroySystemEvent`, and `_Znwm`/`_ZdlPv` lookup); the trap |
 
 ## Declarations

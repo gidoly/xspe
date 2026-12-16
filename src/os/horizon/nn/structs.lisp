@@ -32,6 +32,8 @@
 (defhook-family nn-nsd)
 (defhook-family nn-prepo)
 (defhook-family nn-fs)
+(defhook-family nn-ro)
+(defhook-family nn-time)
 (defhook-family device)
 (defhook-family memory-pool)
 (defhook-family buffer)

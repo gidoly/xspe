@@ -33,7 +33,7 @@
     #:npdm-read #:npdm-default #:*npdm-is64* #:*npdm-aspace* #:*npdm-prio* #:*npdm-core* #:*npdm-stack*
     #:*npdm-title* #:*npdm-name* #:*npdm-sysres* #:*npdm-core-mask* #:*npdm-prio-mask*
     ;; relocations (loader/relocate.lisp)
-    #:relocate-all #:symbol-find #:*rel-relative* #:*rel-abs* #:*rel-glob* #:*rel-jump* #:*rel-relr*
+    #:relocate-all #:relocate-module #:symbol-find #:symbol-find-in #:symbol-find-after #:*rel-relative* #:*rel-abs* #:*rel-glob* #:*rel-jump* #:*rel-relr*
     #:*rel-unresolved* #:*rel-unknown* #:+r-relative+ #:+r-abs64+ #:+r-glob-dat+ #:+r-jump-slot+
     ;; the trace of the imports and the module of an address (relocate.lisp)
     #:import-trace #:say-module-at #:say-wide-name #:say-symbol-at #:say-words-around
