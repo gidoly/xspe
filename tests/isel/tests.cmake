@@ -1148,6 +1148,11 @@ xspe_eval_test(isel_hostisa_choose ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/p
     ${XSPE_ISEL_HOSTISA} ${PROJECT_SOURCE_DIR}/src/hostisa/window/wayland_raw.lisp
     ${PROJECT_SOURCE_DIR}/src/hostisa/window/wayland_lease.lisp
     ${PROJECT_SOURCE_DIR}/tests/hostisa/choose.lisp)
+# DXGI copy-vs-direct present pricing and vblank anchor selection (src/hostisa/gpu/dx12.lisp)
+xspe_eval_test(isel_hostisa_dxgi ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${XSPE_ISEL_HOSTISA} ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/platform/win32.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/gpu/dx12.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/hostisa_dxgi.lisp)
 # The PS2 vector units' FMAC instructions on x86-64 (src/isel/vux86.lisp): the plans of the hottest
 # families, with MAC and status, on samples and their proofs; searched in XSPE_CTIL_WORKERS workers, a
 # few minutes an instruction
