@@ -264,6 +264,37 @@ ro:dmnt GetProcessModuleInfo: 0 00000000
 ok: ro:dmnt GetProcessModuleInfo
 dns:priv Cmd0: 0
 ok: dns:priv Cmd0
+sm GetServiceHandle lm:get: 0
+sm GetServiceHandle bgtc:t: 0
+gpio SetWakeDep: 0
+ok: gpio SetWakeEventActiveFlagSetForDebugDeprecated set
+gpio IsWakeDep: 0 00000001
+ok: gpio IsWakeEventActiveDeprecated set
+gpio GetWakeFlagsDep: 0 00000008 00000000
+ok: gpio GetWakeEventActiveFlagSetDeprecated
+gpio ClearWakeDep: 0
+gpio IsWakeDepClear: 0 00000000
+ok: gpio IsWakeEventActiveDeprecated cleared
+gpio OpenSessionDep: 0 handles 2A0004
+ok: gpio OpenSessionDep obj
+gpio GetIntStat: 0 00000000
+ok: gpio GetInterruptStatus
+gpio ClrIntStat: 0
+ok: gpio ClearInterruptStatus
+lm:get Start: 0
+ok: lm:get StartLogging
+lm:get GetLog: 0
+ok: lm:get GetLog
+lm:get Stop: 0
+ok: lm:get StopLogging
+lm:get CreateDevNotificationReceiver: 0 handles 2A8004
+ok: lm:get CreateDevNotificationReceiver obj
+lm:get GetReceiveEvent: 0 handles 2B0005
+ok: lm:get GetReceiveEvent handle
+lm:get Receive: 0
+ok: lm:get Receive
+bgtc:t CreateTaskService: 0 handles 2B8004
+ok: bgtc:t CreateTaskService obj
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and expected undeclared commands

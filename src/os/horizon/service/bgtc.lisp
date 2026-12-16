@@ -63,6 +63,10 @@
   :args ((in-raw (bytes #x8 8)))
   rc-ok)
 
+(defipc-command "nn::bgtc::ITaskService" 100 "CreateTaskService"
+  :out-objects ((out-obj0 "nn::bgtc::ITaskService"))
+  (sysmisc-give out-obj0 "nn::bgtc::ITaskService"))
+
 (defipc-command "nn::bgtc::ITaskService" 16 "ScheduleStrictTask"
   :args ((in-raw (bytes #x4 4)))
   rc-ok)

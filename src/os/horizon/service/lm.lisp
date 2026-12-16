@@ -68,14 +68,19 @@
 
 (declaim
   (type (unsigned-byte 32) *si-lm-dest*)
+  (type (unsigned-byte 8) *si-lm-logging*)
 )
 
 (defparameter *si-lm-dest* 0)
+(defparameter *si-lm-logging* 0)
 
 (defun lm-reset ()
   "reset lm batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *si-lm-dest* 0)
+  (setq *si-lm-dest* 0 *si-lm-logging* 0)
   nil)
+
+(defipc-interface "nn::lm::IDevNotificationReceiver" :prefix "si-lm-devnotify" :fallback "stub_ok")
+(defipc-interface "nn::lm::ILogGetter" :services ("lm:get") :prefix "si-lm-loggetter" :fallback "stub_ok")
 
 (defipc-command "nn::lm::ILogger" 1 "SetDestination"
   :args ((in-raw (bytes #x4 4)))
@@ -88,6 +93,26 @@
 (defipc-command "nn::lm::ILogger" 3 "DevNotify"
   :args ((in-raw (bytes #x28 8)))
   :buffers ((buf0 #x21))
+  rc-ok)
+
+(defipc-command "nn::lm::ILogGetter" 0 "StartLogging"
+  (setq *si-lm-logging* 1) rc-ok)
+
+(defipc-command "nn::lm::ILogGetter" 1 "StopLogging"
+  (setq *si-lm-logging* 0) rc-ok)
+
+(defipc-command "nn::lm::ILogGetter" 2 "GetLog"
+  rc-ok)
+
+(defipc-command "nn::lm::ILogGetter" 100 "CreateDevNotificationReceiver"
+  :out-objects ((out-obj0 "nn::lm::IDevNotificationReceiver"))
+  (sysmisc-give out-obj0 "nn::lm::IDevNotificationReceiver"))
+
+(defipc-command "nn::lm::IDevNotificationReceiver" 0 "GetReceiveEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::lm::IDevNotificationReceiver" 1 "Receive"
   rc-ok)
 
 ;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------

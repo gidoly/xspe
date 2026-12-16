@@ -8,6 +8,3 @@
 
 (defipc-interface "nn::bgtc::IStateControlService" :services ("bgtc:sc") :fallback "stub_ok")
 (defipc-interface "nn::bgtc::ITaskService" :services ("bgtc:t") :fallback "stub_ok")
-
-(defipc-command "nn::bgtc::ITaskService" 100 "CreateTaskService"
-  :unserved t :nosig t :firmware "0.0.0+")

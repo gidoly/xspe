@@ -5,11 +5,14 @@
 (in-package :os.horizon.service)
 
 (declaim
-  (type (unsigned-byte 32) *si-gpio-dir* *si-kv-10* *si-kv-12* *si-kv-13*)
+  (type (unsigned-byte 64) *si-gpio-wake-flags*)
+  (type (unsigned-byte 32) *si-gpio-dir* *si-gpio-int-status* *si-kv-10* *si-kv-12* *si-kv-13*)
   (type (unsigned-byte 8) *si-kv-11* *si-kv-9*)
 )
 
 (defparameter *si-gpio-dir* 0)
+(defparameter *si-gpio-int-status* 0)
+(defparameter *si-gpio-wake-flags* 0)
 (defparameter *si-kv-10* 0)
 (defparameter *si-kv-11* 0)
 (defparameter *si-kv-12* 0)
@@ -18,7 +21,7 @@
 
 (defun gpio-reset ()
   "reset gpio batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *si-gpio-dir* 0 *si-kv-10* 0 *si-kv-11* 0 *si-kv-12* 0 *si-kv-13* 0 *si-kv-9* 0)
+  (setq *si-gpio-dir* 0 *si-gpio-int-status* 0 *si-gpio-wake-flags* 0 *si-kv-10* 0 *si-kv-11* 0 *si-kv-12* 0 *si-kv-13* 0 *si-kv-9* 0)
   nil)
 
 (defipc-interface "nn::gpio::IManager" :prefix "si-gpio-imanager" :fallback "stub_ok")
@@ -130,3 +133,30 @@
 (defipc-command "nn::gpio::IPadSession" 19 "SetDirectionOutput"
   :args ((in-raw (bytes #x4 4)))
   (setq *si-gpio-dir* 1) rc-ok)
+
+(defipc-command "nn::gpio::IManager" 3 "IsWakeEventActiveDeprecated"
+  :args ((pin u32))
+  :outs ((active b8))
+  (setq active (if (and (< pin 64) (logbitp pin *si-gpio-wake-flags*)) 1 0)) rc-ok)
+
+(defipc-command "nn::gpio::IManager" 4 "GetWakeEventActiveFlagSetDeprecated"
+  :outs ((flags u64))
+  (setq flags *si-gpio-wake-flags*) rc-ok)
+
+(defipc-command "nn::gpio::IManager" 5 "SetWakeEventActiveFlagSetForDebugDeprecated"
+  :args ((pin u32) (enabled b8))
+  (when (< pin 64)
+    (let ((bit (ash 1 pin)))
+      (declare (type (unsigned-byte 64) bit))
+      (setq *si-gpio-wake-flags*
+            (if (/= enabled 0)
+                (logior *si-gpio-wake-flags* bit)
+                (logand *si-gpio-wake-flags* (lognot bit))))))
+  rc-ok)
+
+(defipc-command "nn::gpio::IPadSession" 6 "GetInterruptStatus"
+  :outs ((status u32))
+  (setq status *si-gpio-int-status*) rc-ok)
+
+(defipc-command "nn::gpio::IPadSession" 7 "ClearInterruptStatus"
+  (setq *si-gpio-int-status* 0) rc-ok)
