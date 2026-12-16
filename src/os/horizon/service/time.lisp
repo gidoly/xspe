@@ -74,9 +74,10 @@
 (defconstant +time-no-rule+ #x7FFFFFFF)
 (defconstant +time-shm-size+ #x1000)
 
-(declaim (type (signed-byte 64) *time-context-offset*)
+(declaim (type (signed-byte 64) *time-context-offset* *time-internal-offset*)
          (type (unsigned-byte 32) *time-shm* *time-said*))
 (defparameter *time-context-offset* 0)   ; every system clock's: the posix time when the steady clock was 0
+(defparameter *time-internal-offset* 0)  ; ISteadyClock internal offset (promoted from stubs/timesrv.lisp, UNVERIFIED)
 (defparameter *time-shm* 0)
 (defparameter *time-said* 0)             ; bit 0: a write not kept said
 
@@ -344,7 +345,7 @@
 
 ;; time's part of SERVICES-RESET (hooks.lisp): the clocks taken, the shared memory written
 (defun time-reset ()
-  (setq *time-said* 0)
+  (setq *time-said* 0 *time-internal-offset* 0)
   (setq *time-context-offset* (- (time-wall-seconds) (time-steady)))
   (setq *time-shm* (shm-new +time-shm-size+ 1))
   (if (= *time-shm* shm-max)
@@ -489,7 +490,14 @@
 
 (defipc-command "nn::timesrv::detail::service::ISteadyClock" 200 "GetInternalOffset"
   :outs ((offset "nn::TimeSpanType"))
-  (setq offset 0) rc-ok)
+  (setq offset *time-internal-offset*) rc-ok)
+
+;; UNVERIFIED: promoted from stubs/timesrv.lisp
+(defipc-command "nn::timesrv::detail::service::ISteadyClock" 201 "SetInternalOffset"
+  :args ((offset "nn::TimeSpanType"))
+  (let ((rc (time-write self)))
+    (when (= rc rc-ok) (setq *time-internal-offset* offset))
+    rc))
 
 (defipc-command "nn::timesrv::detail::service::ITimeZoneService" 0 "GetDeviceLocationName"
   :outs ((name "nn::time::LocationName"))
@@ -615,7 +623,9 @@
 
 (defipc-command "nn::timesrv::detail::service::IStaticService" 50 "SetStandardSteadyClockInternalOffset"
   :args ((offset "nn::TimeSpanType"))
-  (time-write self))
+  (let ((rc (time-write self)))
+    (when (= rc rc-ok) (setq *time-internal-offset* offset))
+    rc))
 
 (defipc-command "nn::timesrv::detail::service::IStaticService" 100 "IsStandardUserSystemClockAutomaticCorrectionEnabled"
   :outs ((enabled b8))

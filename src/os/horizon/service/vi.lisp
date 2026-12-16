@@ -835,6 +835,19 @@
   :args ((in-raw (bytes #x18 8)))
   rc-ok)
 
+;; UNVERIFIED: promoted ISystemDisplayService layer commands from stubs/visrv.lisp
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 2210 "SetLayerPositionAndSize"
+  :args ((in-raw (bytes #x20 8)))
+  rc-ok)
+
+(defipc-command "nn::visrv::sf::ISystemDisplayService" 2312 "CreateStrayLayer"
+  :args ((layer-flags u32) (display-id u64))
+  :buffers ((native-window #x6))
+  :outs ((layer-id u64) (native-window-size i64))
+  (multiple-value-bind (id rc) (vi-create-stray-layer native-window native-window-bytes)
+    (setq layer-id id native-window-size #x3C)
+    rc))
+
 (defipc-command "nn::visrv::sf::ISystemDisplayService" 2204 "GetLayerZ"
   :args ((in-raw (bytes #x8 8)))
   :outs ((out-raw (bytes #x8 8)))

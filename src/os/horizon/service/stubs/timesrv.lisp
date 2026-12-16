@@ -10,6 +10,3 @@
 (defipc-interface "nn::timesrv::detail::service::IPowerStateRequestHandler" :services ("time:p") :fallback "stub_ok")
 (defipc-interface "nn::timesrv::detail::service::ISteadyClockAlarm" :fallback "stub_ok")
 (defipc-interface "nn::timesrv::detail::service::ITimeServiceManager" :services ("time:m") :fallback "stub_ok")
-
-(defipc-command "nn::timesrv::detail::service::ISteadyClock" 201 "SetInternalOffset"
-  :unserved t :nosig t :firmware "SetInternalOffset 3.0.0-3.0.2; SetInternalOffset 3.0.0-3.0.2; SetInternalOffset 3.0.0-3.0.2")

@@ -1714,6 +1714,11 @@
   :args ((in-raw (bytes #x1 1)))
   (setq *si-kv-44* (wr8 in-raw)) rc-ok)
 
+;; UNVERIFIED: promoted from stubs/settings.lisp
+(defipc-command "nn::settings::ISystemSettingsServer" 119 "NeedsToUpdateHeadphoneVolume"
+  :outs ((needed b8))
+  (setq needed 0) rc-ok)
+
 (defipc-command "nn::settings::ISystemSettingsServer" 120 "GetPushNotificationActivityModeOnSleep"
   :outs ((out-raw (bytes #x4 4)))
   (out-put out-raw 4 *si-kv-66*) rc-ok)

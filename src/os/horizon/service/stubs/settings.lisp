@@ -9,6 +9,3 @@
 (defipc-interface "nn::settings::IFactorySettingsServer" :services ("set:cal") :fallback "stub_ok")
 (defipc-interface "nn::settings::IFirmwareDebugSettingsServer" :services ("set:fd") :fallback "stub_ok")
 (defipc-interface "nn::settings::ISettingsItemKeyIterator" :fallback "stub_ok")
-
-(defipc-command "nn::settings::ISystemSettingsServer" 119 "NeedsToUpdateHeadphoneVolume"
-  :unserved t :nosig t :firmware "3.0.0-14.1.2")

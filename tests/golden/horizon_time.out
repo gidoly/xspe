@@ -104,5 +104,12 @@ CalculateStandardUserSystemClockDifferenceByUser: 0 00000000 00000000
 ok: the user moved nothing
 GetClockSnapshotFromSystemClockContext: 0
 ok: its user time
+time:s GetStandardSteadyClock: 0 handles 50009
+time:u ISteadyClock SetInternalOffset: 274
+ok: time:u SetInternalOffset: NoCapability
+time:s ISteadyClock SetInternalOffset: 0
+ok: time:s SetInternalOffset
+ISteadyClock GetInternalOffset: 0 000BDB28 00000000
+ok: ISteadyClock GetInternalOffset round-trip
 requests with no body here: 0, to undeclared commands: 0
 [exit 0]

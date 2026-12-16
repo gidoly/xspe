@@ -125,6 +125,8 @@
 (send *setsys* "set:sys SetColorSetId -1" 8)
 (request 4 23 '())
 (send *setsys* "set:sys GetColorSetId" 12)
+(request 4 119 '())
+(send *setsys* "set:sys NeedsToUpdateHeadphoneVolume" 12)
 (request 4 37 '() :x (list (list +buf+ #x48 0) (list (+ +buf+ #x48) #x48 1)))
 (send *setsys* "set:sys GetSettingsItemValueSize (a stub)" 12)
 

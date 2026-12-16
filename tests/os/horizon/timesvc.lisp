@@ -191,4 +191,15 @@
 (request 4 401 (append '(0 0) *context* *context*) :c (list (list (+ +buf+ #x2200) #xD0)))
 (ask *tu* "GetClockSnapshotFromSystemClockContext" 0)
 (check "its user time" (wr64 (+ +buf+ #x2240)) (+ +epoch+ 100))
+
+;; Promoted ISteadyClock SetInternalOffset (201) + GetInternalOffset (200)
+(let ((ssteady (ask-h *ts* 2 '() "time:s GetStandardSteadyClock")))
+  (request 4 201 (words64 777000))
+  (check "time:u SetInternalOffset: NoCapability" (ask *steady* "time:u ISteadyClock SetInternalOffset" 0) #x274)
+  (request 4 201 (words64 777000))
+  (check "time:s SetInternalOffset" (ask ssteady "time:s ISteadyClock SetInternalOffset" 0) 0)
+  (request 4 200 '())
+  (check "ISteadyClock GetInternalOffset round-trip"
+         (list (ask ssteady "ISteadyClock GetInternalOffset" 2) (reply64 0)) '(0 777000)))
+
 (format t "requests with no body here: ~D, to undeclared commands: ~D~%" *ipc-todo* *ipc-unknown*)
