@@ -30,15 +30,14 @@ map's window inline in every access.
 
 ## The CPU shader path (grvx64)
 
-1. **Polynomial transcendentals under the unsafe float model.** They are call-outs today.
-2. **AVX-512.** x86-64-v4 uses the AVX2 class with v4 prices. EVEX forms, 16 lanes and k masks need a 16-lane
+1. **AVX-512.** x86-64-v4 uses the AVX2 class with v4 prices. EVEX forms, 16 lanes and k masks need a 16-lane
    frame, and the frame contract is 8 lanes. Proposal: keep 8 lanes, and add EVEX 256-bit tiles (for example
    VPLZCNTD for clz) only when a v4 host can run the tests.
-3. **Legacy BLENDVPS** (SSE4.1, fixed XMM0) is not used; v2 uses the 3-operand xor blend. Proposal: keep it (one
+2. **Legacy BLENDVPS** (SSE4.1, fixed XMM0) is not used; v2 uses the 3-operand xor blend. Proposal: keep it (one
    back end, no fixed-register handling) unless a benchmark shows a gain.
-4. **A dynamic CPU build uses the v1 class** (4 lanes) with no run-time dispatch. Proposal: keep it until a
+3. **A dynamic CPU build uses the v1 class** (4 lanes) with no run-time dispatch. Proposal: keep it until a
    measurement shows a gain.
-5. **VP decisions, each with a proposal:** branches are predication; add γs that skip untaken regions only when
+4. **VP decisions, each with a proposal:** branches are predication; add γs that skip untaken regions only when
     a profile shows it matters. Dynamic cbank (a0-relative c[]) is a call-out; a VPGATHERDD plan on AVX2. BRA
     stays refused (Cg does not emit it). The cache key hashes all 2176 program words plus start and limit; keep
     it unless the per-draw hash shows in a profile. BRB/CLB bits are run-time values, not in the key; keep (one

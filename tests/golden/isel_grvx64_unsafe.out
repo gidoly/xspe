@@ -1,5 +1,11 @@
 unsafe fmad->ffma contraction: 1
 unsafe approx-ok frcp/frsq/fdiv: 1
+  fex2 (calls 0): 1
+  flg2 (calls 0): 1
+  fsin (calls 0): 1
+  fcos (calls 0): 1
+  fpow (calls 0): 1
+unsafe transcendentals (calls 0): 1
 optimized grvx64 end-to-end: 1
 w5 64-bit opt grvx64 end-to-end: 1
 w6 opt grvx64 end-to-end: 1

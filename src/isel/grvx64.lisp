@@ -24,9 +24,9 @@
 ;;;; A θ is a loop: the lanes going on are a mask, each carried value blended under it, the loop runs while
 ;;;; one lane goes on. Registers: ymm0-15 a cache of the values, linear in the walk's order: a value read
 ;;;; later goes to its slot in the frame when its register is taken (the one read least lately) and at each
-;;;; place control joins. A sample, or a kind no form lowers (fex2, flg2, fsin, fcos, the divisions, popcnt,
-;;;; clz), is a call out: the code returns to its driver (GRVX64-RUN), which answers it and calls again at
-;;;; the point after it. The code is in the code region (host-code-commit-grv) and run by
+;;;; place control joins. A sample, or a kind no form lowers (the transcendentals under :exact, the
+;;;; divisions, popcnt, clz), is a call out: the code returns to its driver (GRVX64-RUN), which answers it
+;;;; and calls again at the point after it. The code is in the code region (host-code-commit-grv) and run by
 ;;;; host-code-run-grv (the unix and win32 resolutes).
 ;;;;
 ;;;; Every x86-64 level: the text above says AVX2's forms, the build's class (x86class.lisp) maps each to its
@@ -36,8 +36,7 @@
 ;;;; time's own operations (a broadcast, a masked store, a test of the lanes, a blend) are the cheapest
 ;;;; sequence the class has (GX-BCAST, GX-STORE-MASKED, GX-ANY, GX-BLEND-REGS).
 ;;;;
-;;;; Not yet: the unsafe float model's forms (XSPE_FLOAT_MODEL, branch i9gpu2); AVX-512's EVEX forms
-;;;; and sixteen lanes (x86class.lisp).
+;;;; Not yet: AVX-512's EVEX forms and sixteen lanes (x86class.lisp).
 
 (in-package :isel)
 
@@ -187,24 +186,229 @@
   ;; the unsafe float model (docs/float.md, "The float model (grv)"): a kind marked :approx-ok takes the
   ;; fastest form, its error not bounded here (RCPPS and RSQRTPS: |relative error| <= 1.5 * 2^-12, [SDM]
   ;; RCPPS, RSQRTPS). FDIV a reciprocal and a product; FSQRT stays VSQRTPS (A * RSQRTPS(A) is a NaN at 0);
-  ;; fex2, flg2, fsin and fcos stay call outs (no polynomial forms yet). Contraction is grv's rules' (:model
+  ;; fex2, flg2, fsin, fcos and fpow expand inline as vectorized range-reduction + minimax polynomials on
+  ;; :x86-lanes (compatible with both AVX2 and x86-64-v1 SSE2). Contraction is grv's rules' (:model
   ;; :unsafe), not this table's
+  (defvar *grvx64-let-n* 0)
+
+  (defun grvx64-sym (prefix)
+    (intern (format nil "~A~D" prefix (incf *grvx64-let-n*)) :isel))
+
+  (defun grvx64-horner (x coeffs)
+    "Horner polynomial c0 + X*(c1 + X*(c2 + ...)) from COEFFS (u32 bit patterns)"
+    (let ((acc `(:const ,(car (last coeffs)))))
+      (dolist (c (reverse (butlast coeffs)) acc)
+        (setq acc `(:fma ,x ,acc (:const ,c))))))
+
+  (defun grvx64-fex2-core (xc &optional adj)
+    "2^(XC + ADJ) for finite XC in [-150, 128]; returns +Inf at 128 and +0 at -150"
+    (let ((k (grvx64-sym "EK")) (f (grvx64-sym "EF")) (k1 (grvx64-sym "EK1")))
+      `(:let ((,k (isa.x86::vcvtps2dq.ymm.ymm/m256 ,xc)))
+         (:let ((,f ,(if adj
+                         `(isa.x86::vaddps.ymm.ymm.ymm/m256
+                           (isa.x86::vsubps.ymm.ymm.ymm/m256 ,xc (isa.x86::vcvtdq2ps.ymm.ymm/m256 ,k))
+                           ,adj)
+                         `(isa.x86::vsubps.ymm.ymm.ymm/m256 ,xc (isa.x86::vcvtdq2ps.ymm.ymm/m256 ,k))))
+                (,k1 (isa.x86::vpsrad.ymm.ymm.imm8 ,k (:imm 1))))
+           (isa.x86::vmulps.ymm.ymm.ymm/m256
+            (isa.x86::vmulps.ymm.ymm.ymm/m256
+             ,(grvx64-horner f '(#x3F800000 #x3F317218 #x3E75FDF0 #x3D6357B6 #x3C1D94F2 #x3AAF844B #x39223629))
+             (isa.x86::vpslld.ymm.ymm.imm8 (isa.x86::vpaddd.ymm.ymm.ymm/m256 ,k1 (:const 127)) (:imm 23)))
+            (isa.x86::vpslld.ymm.ymm.imm8
+             (isa.x86::vpaddd.ymm.ymm.ymm/m256 (isa.x86::vpsubd.ymm.ymm.ymm/m256 ,k ,k1) (:const 127))
+             (:imm 23)))))))
+
+  (defun grvx64-fex2-plan ()
+    "inline vectorized 2^x on [-150, 128] with exact special cases (+Inf, -Inf->+0, NaN)"
+    (let ((v (grvx64-sym "EX")) (xc (grvx64-sym "EXC")))
+      `(:let ((,v 0))
+         (:let ((,xc (isa.x86::vminps.ymm.ymm.ymm/m256
+                      (isa.x86::vmaxps.ymm.ymm.ymm/m256 ,v (:const #xC3160000))
+                      (:const #x43000000))))
+           (:blend ,(grvx64-fex2-core xc) ,v (:cmp ,v ,v 3))))))
+
+  (defun grvx64-log2-kf (x)
+    "exponent k of X = 2^k * m with m in [sqrt(0.5), sqrt(2)) as f32, handling subnormals"
+    (let ((isub (grvx64-sym "LS")) (xb (grvx64-sym "LXB")) (kr (grvx64-sym "LKR")))
+      `(:let ((,isub (isa.x86::vpcmpgtd.ymm.ymm.ymm/m256 (:const #x00800000) ,x)))
+         (:let ((,xb (:blend ,x (isa.x86::vmulps.ymm.ymm.ymm/m256 ,x (:const #x4B800000)) ,isub)))
+           (:let ((,kr (isa.x86::vpsubd.ymm.ymm.ymm/m256
+                        (isa.x86::vpsrad.ymm.ymm.imm8
+                         (isa.x86::vpaddd.ymm.ymm.ymm/m256 ,xb (:const #x004AFB0D)) (:imm 23))
+                        (:const 127))))
+             (isa.x86::vcvtdq2ps.ymm.ymm/m256
+              (isa.x86::vpsubd.ymm.ymm.ymm/m256 ,kr (isa.x86::vpand.ymm.ymm.ymm/m256 ,isub (:const 24)))))))))
+
+  (defun grvx64-log2-mant (x)
+    "fractional log2(m) on m in [sqrt(0.5), sqrt(2)) via u = (m-1)/(m+1) and u*P3(u^2)"
+    (let ((isub (grvx64-sym "MS")) (xb (grvx64-sym "MXB")) (kr (grvx64-sym "MKR"))
+          (m (grvx64-sym "MM")) (u (grvx64-sym "MU")) (u2 (grvx64-sym "MU2")))
+      `(:let ((,u (:let ((,isub (isa.x86::vpcmpgtd.ymm.ymm.ymm/m256 (:const #x00800000) ,x)))
+                    (:let ((,xb (:blend ,x (isa.x86::vmulps.ymm.ymm.ymm/m256 ,x (:const #x4B800000)) ,isub)))
+                      (:let ((,kr (isa.x86::vpsubd.ymm.ymm.ymm/m256
+                                   (isa.x86::vpsrad.ymm.ymm.imm8
+                                    (isa.x86::vpaddd.ymm.ymm.ymm/m256 ,xb (:const #x004AFB0D)) (:imm 23))
+                                   (:const 127))))
+                        (:let ((,m (isa.x86::vpsubd.ymm.ymm.ymm/m256 ,xb (isa.x86::vpslld.ymm.ymm.imm8 ,kr (:imm 23)))))
+                          (isa.x86::vdivps.ymm.ymm.ymm/m256
+                           (isa.x86::vsubps.ymm.ymm.ymm/m256 ,m (:const #x3F800000))
+                           (isa.x86::vaddps.ymm.ymm.ymm/m256 ,m (:const #x3F800000)))))))))
+         (:let ((,u2 (isa.x86::vmulps.ymm.ymm.ymm/m256 ,u ,u)))
+           (isa.x86::vmulps.ymm.ymm.ymm/m256
+            ,u ,(grvx64-horner u2 '(#x4038AA3B #x3F763873 #x3F13A385 #x3EDD0E1E)))))))
+
+  (defun grvx64-flg2-plan ()
+    "inline vectorized log2(x) with subnormal normalization and IEEE special cases"
+    (let ((v (grvx64-sym "LG")) (res (grvx64-sym "LGR")))
+      `(:let ((,v 0))
+         (:let ((,res (isa.x86::vaddps.ymm.ymm.ymm/m256 ,(grvx64-log2-kf v) ,(grvx64-log2-mant v))))
+           (:blend
+            (:blend
+             (:blend
+              (:blend ,res (:const #xFF800000) (:cmp ,v (:const 0) 0))
+              (:const #x7FC00000) (:cmp ,v (:const 0) 1))
+             ,v (:cmp ,v (:const #x7F800000) 0))
+            ,v (:cmp ,v ,v 3))))))
+
+  (defun grvx64-trig-plan (is-cos)
+    "inline vectorized sin(x)/cos(x) via 4-term Cody-Waite pi/2 reduction and degree-7/8 polynomials"
+    (let ((v (grvx64-sym "TR")) (k (grvx64-sym "TK")) (kf (grvx64-sym "TKF"))
+          (r (grvx64-sym "TRD")) (r2 (grvx64-sym "TR2"))
+          (sr (grvx64-sym "TSR")) (cr (grvx64-sym "TCR"))
+          (res (grvx64-sym "TRS")) (ax (grvx64-sym "TAX")))
+      `(:let ((,v 0))
+         (:let ((,res
+                 (:let ((,k (isa.x86::vcvtps2dq.ymm.ymm/m256 (isa.x86::vmulps.ymm.ymm.ymm/m256 ,v (:const #x3F22F983)))))
+                   (:let ((,r (:let ((,kf (isa.x86::vcvtdq2ps.ymm.ymm/m256 ,k)))
+                                (:fnma ,kf (:const #x2E85A309)
+                                       (:fnma ,kf (:const #x34A88000)
+                                              (:fnma ,kf (:const #x39FD8000)
+                                                     (:fnma ,kf (:const #x3FC90000) ,v)))))))
+                     (:let ((,r2 (isa.x86::vmulps.ymm.ymm.ymm/m256 ,r ,r)))
+                       (:let ((,sr (:fma (isa.x86::vmulps.ymm.ymm.ymm/m256 ,r ,r2)
+                                         ,(grvx64-horner r2 '(#xBE2AAAA9 #x3C088615 #xB94D652A))
+                                         ,r))
+                              (,cr (:fma ,r2
+                                         ,(grvx64-horner r2 '(#xBF000000 #x3D2AAAA6 #xBAB60705 #x37CD37CE))
+                                         (:const #x3F800000))))
+                         (isa.x86::vxorps.ymm.ymm.ymm/m256
+                          (:blend ,(if is-cos cr sr) ,(if is-cos sr cr)
+                                  (isa.x86::vpsrad.ymm.ymm.imm8 (isa.x86::vpslld.ymm.ymm.imm8 ,k (:imm 31)) (:imm 31)))
+                          (isa.x86::vpslld.ymm.ymm.imm8
+                           (isa.x86::vpand.ymm.ymm.ymm/m256
+                            ,(if is-cos `(isa.x86::vpaddd.ymm.ymm.ymm/m256 ,k (:const 1)) k)
+                            (:const 2))
+                           (:imm 30)))))))))
+           (:let ((,ax (isa.x86::vandps.ymm.ymm.ymm/m256 ,v (:const #x7FFFFFFF))))
+             (:blend
+              (:blend
+               ,(if is-cos
+                    `(:blend ,res (:const #x3F800000) (:cmp (:const #x49000000) ,ax 2))
+                    `(:blend (:blend ,res (:const 0) (:cmp (:const #x49000000) ,ax 2))
+                             ,v (:cmp ,v (:const 0) 0)))
+               (:const #x7FC00000) (:cmp ,ax (:const #x7F800000) 0))
+              ,v (:cmp ,v ,v 3)))))))
+
+  (defun grvx64-fpow-plan ()
+    "inline vectorized a^b via Fast2Sum split log2(|a|) * b -> exp2 with IEEE special cases"
+    (let ((absa (grvx64-sym "PAA")) (absb (grvx64-sym "PAB"))
+          (kf (grvx64-sym "PKF")) (lm (grvx64-sym "PLM")) (lghi (grvx64-sym "PLGH"))
+          (phi (grvx64-sym "PPH")) (plo (grvx64-sym "PPL")) (xc (grvx64-sym "PXC")) (adj (grvx64-sym "PADJ"))
+          (er (grvx64-sym "PER")) (bis (grvx64-sym "PBIS")) (bi (grvx64-sym "PBI")) (bo (grvx64-sym "PBO"))
+          (so (grvx64-sym "PSO")) (gt1 (grvx64-sym "PGT1")) (bpos (grvx64-sym "PBP")))
+      `(:let ((,absa (isa.x86::vandps.ymm.ymm.ymm/m256 0 (:const #x7FFFFFFF))))
+         (:let ((,er (:let ((,kf ,(grvx64-log2-kf absa))
+                            (,lm ,(grvx64-log2-mant absa)))
+                       (:let ((,lghi (isa.x86::vaddps.ymm.ymm.ymm/m256 ,kf ,lm)))
+                         (:let ((,phi (isa.x86::vmulps.ymm.ymm.ymm/m256 1 ,lghi)))
+                           (:let ((,plo (:fma 1 (isa.x86::vsubps.ymm.ymm.ymm/m256
+                                                 ,lm (isa.x86::vsubps.ymm.ymm.ymm/m256 ,lghi ,kf))
+                                              (:alt (isa.x86::vfmsub213ps.ymm.ymm.ymm/m256 1 ,lghi ,phi)
+                                                    (:const 0))))
+                                  (,xc (isa.x86::vminps.ymm.ymm.ymm/m256
+                                        (isa.x86::vmaxps.ymm.ymm.ymm/m256 ,phi (:const #xC3160000))
+                                        (:const #x43000000))))
+                             (:let ((,adj (:blend (:const 0) ,plo
+                                                  (isa.x86::vandps.ymm.ymm.ymm/m256
+                                                   (:cmp (:const #xC3160000) ,phi 1)
+                                                   (:cmp ,phi (:const #x43000000) 1)))))
+                               ,(grvx64-fex2-core xc adj)))))))
+                (,absb (isa.x86::vandps.ymm.ymm.ymm/m256 1 (:const #x7FFFFFFF))))
+           (:let ((,bi (:let ((,bis (isa.x86::vandps.ymm.ymm.ymm/m256
+                                     (:cmp ,absb (:const #x4B000000) 1)
+                                     (:cmp 1 (isa.x86::vcvtdq2ps.ymm.ymm/m256 (isa.x86::vcvttps2dq.ymm.ymm/m256 1)) 0))))
+                         (isa.x86::vorps.ymm.ymm.ymm/m256
+                          ,bis (isa.x86::vandps.ymm.ymm.ymm/m256
+                                (:cmp (:const #x4B000000) ,absb 2)
+                                (:cmp ,absb (:const #x7F800000) 1)))))
+                  (,so (:let ((,bo (isa.x86::vandps.ymm.ymm.ymm/m256
+                                    (:cmp ,absb (:const #x4B000000) 1)
+                                    (isa.x86::vandps.ymm.ymm.ymm/m256
+                                     (:cmp 1 (isa.x86::vcvtdq2ps.ymm.ymm/m256 (isa.x86::vcvttps2dq.ymm.ymm/m256 1)) 0)
+                                     (isa.x86::vpsrad.ymm.ymm.imm8
+                                      (isa.x86::vpslld.ymm.ymm.imm8
+                                       (isa.x86::vcvttps2dq.ymm.ymm/m256 1) (:imm 31))
+                                      (:imm 31))))))
+                         (isa.x86::vandps.ymm.ymm.ymm/m256
+                          (isa.x86::vandps.ymm.ymm.ymm/m256
+                           (isa.x86::vpsrad.ymm.ymm.imm8 0 (:imm 31)) ,bo)
+                          (:const #x80000000))))
+                  (,bpos (:cmp (:const 0) 1 1)))
+             (:blend
+              (:blend
+               (:blend
+                (:blend
+                 (:blend
+                  (:blend
+                   (:blend (isa.x86::vxorps.ymm.ymm.ymm/m256 ,er ,so)
+                          (:const #x7FC00000)
+                          (isa.x86::vandps.ymm.ymm.ymm/m256
+                           (isa.x86::vandnps.ymm.ymm.ymm/m256 ,bi (:cmp 0 (:const 0) 1))
+                           (isa.x86::vandps.ymm.ymm.ymm/m256
+                            (:cmp ,absb (:const #x7F800000) 1)
+                            (:cmp ,absa (:const #x7F800000) 1))))
+                  (:let ((,gt1 (:cmp (:const #x3F800000) ,absa 1)))
+                    (:blend (:blend (:const 0) (:const #x7F800000)
+                                    (isa.x86::vpcmpeqd.ymm.ymm.ymm/m256 ,gt1 ,bpos))
+                            (:const #x3F800000) (:cmp ,absa (:const #x3F800000) 0)))
+                  (:cmp ,absb (:const #x7F800000) 0))
+                 (isa.x86::vxorps.ymm.ymm.ymm/m256 (:blend (:const 0) (:const #x7F800000) ,bpos) ,so)
+                 (:cmp ,absa (:const #x7F800000) 0))
+                (isa.x86::vxorps.ymm.ymm.ymm/m256 (:blend (:const #x7F800000) (:const 0) ,bpos) ,so)
+                (:cmp 0 (:const 0) 0))
+               (:const #x7FC00000)
+               (isa.x86::vorps.ymm.ymm.ymm/m256 (:cmp 0 0 3) (:cmp 1 1 3)))
+              (:const #x3F800000)
+              (isa.x86::vorps.ymm.ymm.ymm/m256
+               (:cmp 0 (:const #x3F800000) 0)
+               (:cmp 1 (:const 0) 0)))
+             (:const #x7FC00000)
+             (isa.x86::vorps.ymm.ymm.ymm/m256 ,(grvx64-snan 0) ,(grvx64-snan 1))))))))
+
   (defparameter *grvx64-unsafe-plans*
-    '(("frcp" (isa.x86::vrcpps.ymm.ymm/m256 0))
-      ("frsq" (isa.x86::vrsqrtps.ymm.ymm/m256 0))
-      ("fdiv" (isa.x86::vmulps.ymm.ymm.ymm/m256 0 (isa.x86::vrcpps.ymm.ymm/m256 1))))
+    (list
+     '("frcp" (isa.x86::vrcpps.ymm.ymm/m256 0))
+     '("frsq" (isa.x86::vrsqrtps.ymm.ymm/m256 0))
+     '("fdiv" (isa.x86::vmulps.ymm.ymm.ymm/m256 0 (isa.x86::vrcpps.ymm.ymm/m256 1)))
+     (list "fex2" (grvx64-fex2-plan))
+     (list "flg2" (grvx64-flg2-plan))
+     (list "fsin" (grvx64-trig-plan nil))
+     (list "fcos" (grvx64-trig-plan t))
+     (list "fpow" (grvx64-fpow-plan)))
     "((kind plan) ...): what the unsafe model takes in place of the exact sequence")
 
   (defun grvx64-float-plans ()
     "the f32 kinds' sequences of the build's float model (*GRV-FLOAT-MODEL*)"
     (if (eq *grv-float-model* :unsafe)
-        (loop for (name plan) in *grvx64-float-plans*
-              collect (list name (or (second (assoc name *grvx64-unsafe-plans* :test #'string=)) plan)))
+        (append
+         (loop for (name plan) in *grvx64-float-plans*
+               collect (list name (or (second (assoc name *grvx64-unsafe-plans* :test #'string=)) plan)))
+         (loop for (name plan) in *grvx64-unsafe-plans*
+               unless (assoc name *grvx64-float-plans* :test #'string=)
+                 collect (list name plan)))
         *grvx64-float-plans*))
 
   ;; ---- a plan in the build class's forms (x86class.lisp)
-
-  (defvar *grvx64-let-n* 0)
 
   (defun grvx64-resolve (plan)
     "PLAN in the build class's forms -> (values plan price), or nil where a form does not map. Besides the
@@ -247,6 +451,16 @@
                        (:let ((,v ,e))
                          (isa.x86::vpxor.ymm.ymm.ymm/m256
                           ,v (isa.x86::vpand.ymm.ymm.ymm/m256 (isa.x86::vpxor.ymm.ymm.ymm/m256 ,v ,th) ,m))))))))
+          ((eq (car plan) :fma)
+           (destructuring-bind (a b c) (rest plan)
+             (if (grvx64-form 'isa.x86::vfmadd213ps.ymm.ymm.ymm/m256)
+                 (grvx64-resolve `(isa.x86::vfmadd213ps.ymm.ymm.ymm/m256 ,a ,b ,c))
+                 (grvx64-resolve `(isa.x86::vaddps.ymm.ymm.ymm/m256 (isa.x86::vmulps.ymm.ymm.ymm/m256 ,a ,b) ,c)))))
+          ((eq (car plan) :fnma)
+           (destructuring-bind (a b c) (rest plan)
+             (if (grvx64-form 'isa.x86::vfnmadd213ps.ymm.ymm.ymm/m256)
+                 (grvx64-resolve `(isa.x86::vfnmadd213ps.ymm.ymm.ymm/m256 ,a ,b ,c))
+                 (grvx64-resolve `(isa.x86::vsubps.ymm.ymm.ymm/m256 ,c (isa.x86::vmulps.ymm.ymm.ymm/m256 ,a ,b))))))
           (t (let ((f (grvx64-form (car plan))) (sum 0) (args nil))
                (unless f (return-from grvx64-resolve nil))
                (dolist (a (rest plan))
