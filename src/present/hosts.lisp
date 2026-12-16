@@ -100,7 +100,8 @@
 
 ;; what the device can do with FORMAT (a VkFormat), optimal tiling: bit 0
 ;; depth/stencil attachment, 1 colour attachment, 2 sampled, 3 transfer
-;; source, 4 transfer destination. The reference device has every format.
+;; source, 4 transfer destination, 5 storage, 6 blit source, 7 blit destination.
+;; The reference device has every format, bits 0 to 4.
 (defvar *ref-missing-formats* nil "Reference only: VkFormat values the reference device lacks (a test's)")
 (defhost host-vkp-format-features ((format u32)) u32
   (present-ref-trace "format-features" format)
@@ -276,6 +277,15 @@
     nil
   (present-ref-trace "put-guest-strided" offset ea count stride bytes step swap)
   nil)
+
+;; blit WIDTH x HEIGHT texels of level 0, layer 0 of colour image SRC onto DST's,
+;; nearest: the device's own reading of SRC's format (a compressed one decoded)
+;; written in DST's; SRC moved to transfer source, DST to transfer destination
+;; first (both formats must blit: HOST-VKP-FORMAT-FEATURES bits 6 and 7) -> 1,
+;; 0 when it was not recorded
+(defhost host-vkp-image-blit ((src u32) (dst u32) (width u32) (height u32)) u32
+  (present-ref-trace "image-blit" src dst width height)
+  1)
 
 ;; copy level 0 of IMAGE (WIDTH x HEIGHT texels of TEXEL-BYTES; a depth
 ;; image's depth aspect) to the write-back buffer at OFFSET -> 0, -1 if it

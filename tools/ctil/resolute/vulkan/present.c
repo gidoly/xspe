@@ -2359,7 +2359,9 @@ uint32_t CTIL_N(host_vkp_format_features)(uint32_t format)
 		| ((f & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) ? 4u : 0u)
 		| ((f & VK_FORMAT_FEATURE_TRANSFER_SRC_BIT) ? 8u : 0u)
 		| ((f & VK_FORMAT_FEATURE_TRANSFER_DST_BIT) ? 16u : 0u)
-		| ((f & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) ? 32u : 0u);
+		| ((f & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) ? 32u : 0u)
+		| ((f & VK_FORMAT_FEATURE_BLIT_SRC_BIT) ? 64u : 0u)
+		| ((f & VK_FORMAT_FEATURE_BLIT_DST_BIT) ? 128u : 0u);
 }
 
 /* 1 when KEY is off on this device (a driver table line, KIT_VK_OFF), else 0 */
@@ -3964,6 +3966,36 @@ int32_t CTIL_N(host_vkp_read_image_rect)(uint32_t image, uint32_t x, uint32_t y,
 	barrier(P.cb[P.slot], t->image, t->format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, was);
 	t->layout = was;
 	return 0;
+}
+
+/* record a blit of WIDTH x HEIGHT texels of level 0, layer 0 of colour image SRC onto DST's, nearest: the
+   device's own reading of SRC's format (a compressed one decoded) written in DST's. SRC is moved to transfer
+   source and DST to transfer destination first; the caller makes sure both formats can blit (format features
+   bits 6 and 7) -> 1, or 0 when it was not recorded */
+uint32_t CTIL_N(host_vkp_image_blit)(uint32_t src, uint32_t dst, uint32_t width, uint32_t height)
+{
+	struct target *s, *d;
+	VkImageBlit b;
+	if (!P.open || src == 0 || src > P.nimg || !P.img[src - 1].image || dst == 0 || dst > P.nimg ||
+	    !P.img[dst - 1].image || src == dst || width == 0 || height == 0)
+		return 0;
+	s = &P.img[src - 1];
+	d = &P.img[dst - 1];
+	if (s->depth || d->depth || width > s->width || height > s->height || width > d->width || height > d->height)
+		return 0;
+	CTIL_N(host_vkp_image_use)(src, 2);
+	CTIL_N(host_vkp_image_use)(dst, 3);
+	memset(&b, 0, sizeof b);
+	b.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	b.srcSubresource.layerCount = 1;
+	b.dstSubresource = b.srcSubresource;
+	b.srcOffsets[1].x = (int32_t)width;
+	b.srcOffsets[1].y = (int32_t)height;
+	b.srcOffsets[1].z = 1;
+	b.dstOffsets[1] = b.srcOffsets[1];
+	vkCmdBlitImage(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, d->image,
+		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_NEAREST);
+	return 1;
 }
 
 /* record a copy of WIDTH x HEIGHT texels of level 0, layer 0 of IMAGE (ASPECT 0 = default depth/color,
