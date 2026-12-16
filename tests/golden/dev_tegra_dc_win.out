@@ -1,0 +1,6 @@
+ok dc window B scans out when A is disabled
+ok dc window A takes priority over enabled B
+ok dc window C via direct alias scans out when A and B are off
+ok dc scanout disables when all windows disabled
+PASS
+[exit 0]

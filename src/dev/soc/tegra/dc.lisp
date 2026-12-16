@@ -21,8 +21,9 @@
 ;;;;        (28:16), H (12:0); 70Ah LINE_STRIDE (15:0); 800h
 ;;;;        WINBUF_START_ADDR; 806h, 808h WINBUF_ADDR_H_OFFSET, _V_OFFSET
 ;;;;
-;;;; Window A is the scanout: while the display runs continuously and the
-;;;; window is enabled, its active registers give the surface. Its depths:
+;;;; The first enabled active window (A-D) supplies the scanout surface
+;;;; (UNVERIFIED vs multi-window alpha blending on T210): while the display
+;;;; runs and a window is enabled, its active registers give the surface. Its depths:
 ;;;; B8G8R8A8 (0Ch) is the word A:R:G:B (bytes B, G, R, A), R8G8B8A8 (0Dh)
 ;;;; A:B:G:R, B5G6R5 (06h) 5:6:5 (the component order is [HEKATE]'s
 ;;;; framebuffer's: *unverified* against the TRM); any other depth shows
@@ -91,20 +92,33 @@
         ((= depth #x06) +fb-rgb565+)
         (t 0)))
 
-(defun tdc-scanout (d)
-  "the surface from window A's active registers"
+(defun tdc-scanout-window (d)
+  "first active window 0..3 with WIN_ENABLE (bit 30) set, or 0 if none"
   (declare (type tegra-dc d))
-  (let* ((size (tdc-active d 0 #x705)) (stride (ldb (byte 16 0) (tdc-active d 0 #x70A)))
-         (depth (ldb (byte 7 0) (tdc-active d 0 #x703))) (fmt (tdc-depth-format depth)))
-    (when (and (= fmt 0) (logbitp 30 (tdc-active d 0 #x700)))
+  (cond ((logbitp 30 (tdc-active d 0 #x700)) 0)
+        ((logbitp 30 (tdc-active d 1 #x700)) 1)
+        ((logbitp 30 (tdc-active d 2 #x700)) 2)
+        ((logbitp 30 (tdc-active d 3 #x700)) 3)
+        (t 0)))
+
+(defun tdc-scanout (d)
+  "the surface from the first enabled active window (A-D)"
+  (declare (type tegra-dc d))
+  (let* ((w (tdc-scanout-window d))
+         (opts (tdc-active d w #x700))
+         (size (tdc-active d w #x705))
+         (stride (ldb (byte 16 0) (tdc-active d w #x70A)))
+         (depth (ldb (byte 7 0) (tdc-active d w #x703)))
+         (fmt (tdc-depth-format depth)))
+    (when (and (= fmt 0) (logbitp 30 opts))
       (dev-refuse d 0 "tegra dc: a colour depth other than B8G8R8A8, R8G8B8A8, B5G6R5 is not shown"))
-    (setf (fb-addr d) (+ (tdc-active d 0 #x800) (tdc-active d 0 #x806) (* stride (tdc-active d 0 #x808)))
+    (setf (fb-addr d) (+ (tdc-active d w #x800) (tdc-active d w #x806) (* stride (tdc-active d w #x808)))
           (fb-width d) (ldb (byte 13 0) size)
           (fb-height d) (ldb (byte 13 16) size)
           (fb-stride d) stride
           (fb-format d) fmt
           ;; C_DISPLAY (1) or NC_DISPLAY (2) enables scanout ([T210TRM] 24.6; NC one-shot UNVERIFIED)
-          (fb-enabled d) (if (and (logbitp 30 (tdc-active d 0 #x700)) (/= (ldb (byte 2 5) (tdc-r d #x32)) 0)) 1 0)))
+          (fb-enabled d) (if (and (logbitp 30 opts) (/= (ldb (byte 2 5) (tdc-r d #x32)) 0)) 1 0)))
   nil)
 
 (defun tdc-reset (d)
