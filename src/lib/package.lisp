@@ -161,7 +161,8 @@
     #:win-stamp-close #:win-stamp-resize #:win-stamp-focus #:win-host-none #:win-host-sdl #:win-host-x11
     #:win-host-win
     #:host-win-open #:host-win-close #:win-open-fullscreen #:win-open-scanout
-    #:host-win-scanout-get #:host-win-scanout-info #:host-win-scanout-show #:win-scanout-stride #:win-scanout-offset
+    #:host-win-scanout-get #:host-win-scanout-info #:host-win-scanout-show #:host-win-scanout-release
+    #:win-scanout-stride #:win-scanout-offset
     #:win-scanout-modifier #:win-scanout-size #:win-mod-linear #:win-mod-qcom-compressed
     #:host-win-pump #:host-win-now #:host-win-inject #:host-win-get #:host-win-stamp #:host-win-ring-kind #:host-win-ring-arg
     #:host-win-ring-ns #:host-win-want #:host-win-title

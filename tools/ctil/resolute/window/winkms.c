@@ -400,6 +400,12 @@ int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 #endif
 }
 
+int CTIL_N(win_scanout_release)(uint32_t w, uint32_t i)
+{
+	(void)w, (void)i;
+	return -1;
+}
+
 /* a GPU host's own dma-bufs shown with no WSI are x11_raw's (DRI3 + Present): the display's buffers are the scanout buffers (win_scanout_get) */
 int CTIL_N(win_dmabuf_import)(uint32_t w, uint32_t i, int fd, uint32_t width, uint32_t height, uint32_t stride,
 			      uint32_t offset, uint32_t fourcc, uint64_t modifier)

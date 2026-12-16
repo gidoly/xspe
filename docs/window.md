@@ -461,7 +461,8 @@ Status:
 
 `win_scanout_get(w, i, width, height, fourcc, &fd, &stride, &offset)` gives buffer i (0 to 2) of window w as a
 dma-buf that the back end owns. `win_scanout_show(w, i, acquire_fence)` shows it once the acquire fence signals
-and returns the previous buffer's release fence. These are for android_kms, the Android SurfaceControl, and i915. Every back end refuses them
+and returns the previous buffer's release fence (or `-1` on deferred back ends where `win_scanout_release(w, i)`
+gives buffer i's release fence before reuse). These are for android_kms, the Android SurfaceControl, and i915. Every back end refuses them
 for now. x11_raw allocates no buffers (it has no GBM), so on X11 the GPU host exports its own and imports them
 (`win_dmabuf_import`, above). `win_dxgi_hwnd` (dx12) and `win_dmabuf_present` are declared and refused outside their back ends.
 `win_metal_layer` works on sdl3 on Apple.

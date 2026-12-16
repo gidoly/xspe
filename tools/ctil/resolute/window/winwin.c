@@ -705,3 +705,9 @@ int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 	(void)acquire_fence_fd;
 	return -1;
 }
+
+int CTIL_N(win_scanout_release)(uint32_t w, uint32_t i)
+{
+	(void)w, (void)i;
+	return -1;
+}

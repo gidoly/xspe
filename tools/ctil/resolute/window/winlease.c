@@ -47,6 +47,7 @@ static int CTIL_N(wlr_win_dmabuf_present)(uint32_t w, int fd, uint32_t width, ui
 static int CTIL_N(wlr_win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc, int *fd,
 					  uint32_t *stride, uint32_t *offset, uint64_t *modifier, uint64_t *size);
 static int CTIL_N(wlr_win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd);
+static int CTIL_N(wlr_win_scanout_release)(uint32_t w, uint32_t i);
 static int CTIL_N(wlr_win_dmabuf_import)(uint32_t w, uint32_t i, int fd, uint32_t width, uint32_t height, uint32_t stride,
 					    uint32_t offset, uint32_t fourcc, uint64_t modifier);
 static int CTIL_N(wlr_win_dmabuf_show)(uint32_t w, uint32_t i, int acquire_fence_fd);
@@ -65,6 +66,7 @@ static int CTIL_N(wlr_win_dmabuf_idle)(uint32_t w, uint32_t i);
 #define win_dmabuf_present wlr_win_dmabuf_present
 #define win_scanout_get wlr_win_scanout_get
 #define win_scanout_show wlr_win_scanout_show
+#define win_scanout_release wlr_win_scanout_release
 #define win_dmabuf_import wlr_win_dmabuf_import
 #define win_dmabuf_show wlr_win_dmabuf_show
 #define win_dmabuf_idle wlr_win_dmabuf_idle
@@ -83,6 +85,7 @@ static int CTIL_N(wlr_win_dmabuf_idle)(uint32_t w, uint32_t i);
 #undef win_dmabuf_present
 #undef win_scanout_get
 #undef win_scanout_show
+#undef win_scanout_release
 #undef win_dmabuf_import
 #undef win_dmabuf_show
 #undef win_dmabuf_idle
@@ -108,6 +111,7 @@ static int CTIL_N(wk_win_dmabuf_present)(uint32_t w, int fd, uint32_t width, uin
 static int CTIL_N(wk_win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc, int *fd,
 					  uint32_t *stride, uint32_t *offset, uint64_t *modifier, uint64_t *size);
 static int CTIL_N(wk_win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd);
+static int CTIL_N(wk_win_scanout_release)(uint32_t w, uint32_t i);
 static int CTIL_N(wk_win_dmabuf_import)(uint32_t w, uint32_t i, int fd, uint32_t width, uint32_t height, uint32_t stride,
 					    uint32_t offset, uint32_t fourcc, uint64_t modifier);
 static int CTIL_N(wk_win_dmabuf_show)(uint32_t w, uint32_t i, int acquire_fence_fd);
@@ -125,6 +129,7 @@ static int CTIL_N(wk_win_dmabuf_idle)(uint32_t w, uint32_t i);
 #define win_dmabuf_present wk_win_dmabuf_present
 #define win_scanout_get wk_win_scanout_get
 #define win_scanout_show wk_win_scanout_show
+#define win_scanout_release wk_win_scanout_release
 #define win_dmabuf_import wk_win_dmabuf_import
 #define win_dmabuf_show wk_win_dmabuf_show
 #define win_dmabuf_idle wk_win_dmabuf_idle
@@ -144,6 +149,7 @@ static int CTIL_N(wk_win_dmabuf_idle)(uint32_t w, uint32_t i);
 #undef win_dmabuf_present
 #undef win_scanout_get
 #undef win_scanout_show
+#undef win_scanout_release
 #undef win_dmabuf_import
 #undef win_dmabuf_show
 #undef win_dmabuf_idle
@@ -297,6 +303,15 @@ int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 		return CTIL_N(wk_win_scanout_show)(w, i, acquire_fence_fd);
 #endif
 	return CTIL_N(wlr_win_scanout_show)(w, i, acquire_fence_fd);
+}
+
+int CTIL_N(win_scanout_release)(uint32_t w, uint32_t i)
+{
+#if WLE_CAN
+	if (WLE_ON)
+		return CTIL_N(wk_win_scanout_release)(w, i);
+#endif
+	return CTIL_N(wlr_win_scanout_release)(w, i);
 }
 
 int CTIL_N(win_dmabuf_import)(uint32_t w, uint32_t i, int fd, uint32_t width, uint32_t height, uint32_t stride,

@@ -16,7 +16,8 @@
  * buffer's layout, as the handle's flags say, goes back with it, the writer following it.
  *
  * The command ISA (docs/hostisa.md): issue = ASurfaceTransaction_apply (no wait: SurfaceFlinger latches it later),
- * wait = the OnComplete futex in win_scanout_show (the one blocking point, 100 ms at most), poll = the
+ * wait = the per-buffer OnComplete futex in win_scanout_release / win_scanout_show (only when that buffer
+ * is about to be reused, or when draining pending callbacks on close/resize, 100 ms at most), poll = the
  * choreographer's looper in the pump (ALooper_pollOnce with no timeout). Nothing else blocks.
  *
  * Built only with XSPE_WINDOW_HOST=android_sc or android_ndk (CTIL_WINDOW_ANDROID, and CTIL_WINDOW_ANDROID_SC or
@@ -53,6 +54,26 @@
 #include <vulkan/vulkan.h>
 #endif
 
+#ifdef CTIL_WINDOW_ANDROID_SC
+struct wa_session;
+struct wa_tx {
+	struct wa_session *s;
+	int cur;
+	int prev;
+};
+
+struct wa_session {
+	ASurfaceControl *sc;
+	_Atomic uint32_t refs;           /* 1 owned by wa, +1 per in-flight OnComplete callback */
+	_Atomic uint32_t inflight[3];    /* pending OnComplete count touching buffer slot 0..2 */
+	_Atomic uint32_t total_inflight; /* total pending OnComplete callbacks on this session */
+	_Atomic int release_fd[3];       /* previous release fence fd for buffer slot 0..2 */
+	_Atomic int closing;             /* 1 while tearing down: wa_complete closes fences directly */
+	int last_buf;                    /* last buffer index submitted on sc, or -1 if none */
+	struct wa_tx tx[3];              /* per-slot callback context (idle whenever inflight[i] == 0) */
+};
+#endif
+
 static struct {
 	int opened;
 	uint32_t serial;              /* app.h's serial as last read */
@@ -74,13 +95,12 @@ static struct {
 	int posted;
 #ifdef CTIL_WINDOW_ANDROID_SC
 	ASurfaceControl *sc;
+	struct wa_session *session;
 	AHardwareBuffer *buf[3];
 	int fd[3];
 	uint32_t bw, bh, bfourcc, bstride;
 	uint64_t basked;              /* the layout asked of gralloc (DRM's modifier) */
 	uint64_t mod[3], size[3];    /* each buffer's layout as gralloc gave it and its bytes */
-	_Atomic uint32_t done;        /* the futex word: OnComplete's count */
-	_Atomic int release_fd;       /* the previous buffer's release fence, from OnComplete */
 #endif
 } wa;
 
@@ -139,10 +159,76 @@ static void wa_post(void)
 #endif
 
 /* ---- the window's arrival and departure ---- */
+#ifdef CTIL_WINDOW_ANDROID_SC
+static int wa_wait_zero(_Atomic uint32_t *word)
+{
+	uint64_t end = CTIL_N(win_now_ns)() + 100000000ull;
+	uint32_t v;
+	while ((v = atomic_load_explicit(word, memory_order_acquire)) != 0) {
+		uint64_t now = CTIL_N(win_now_ns)();
+		struct timespec rem;
+		if (now >= end)
+			return -1;
+		rem.tv_sec = (time_t)((end - now) / 1000000000ull);
+		rem.tv_nsec = (long)((end - now) % 1000000000ull);
+		if (syscall(__NR_futex, word, FUTEX_WAIT_PRIVATE, v, &rem, NULL, 0) != 0 && errno == ETIMEDOUT)
+			return -1;
+	}
+	return 0;
+}
+
+static void wa_wake_dec(_Atomic uint32_t *word)
+{
+	if (atomic_fetch_sub_explicit(word, 1, memory_order_acq_rel) == 1)
+		syscall(__NR_futex, word, FUTEX_WAKE_PRIVATE, 1, NULL, NULL, 0);
+}
+
+static void wa_close_fences(struct wa_session *s)
+{
+	int k;
+	for (k = 0; k < 3; k++) {
+		int f = atomic_exchange_explicit(&s->release_fd[k], -1, memory_order_acq_rel);
+		if (f >= 0)
+			close(f);
+	}
+}
+
+static void wa_session_free(struct wa_session *s)
+{
+	wa_close_fences(s);
+	ASurfaceControl_release(s->sc);
+	free(s);
+}
+
+static int wa_drain_session(struct wa_session *s)
+{
+	if (!s)
+		return 0;
+	if (wa_wait_zero(&s->total_inflight) != 0)
+		return -1;
+	wa_close_fences(s);
+	s->last_buf = -1;
+	return 0;
+}
+#endif
+
 static void wa_release(void)
 {
 #ifdef CTIL_WINDOW_ANDROID_SC
 	int k;
+	if (wa.session) {
+		struct wa_session *s = wa.session;
+		atomic_store_explicit(&s->closing, 1, memory_order_release);
+		if (wa_drain_session(s) != 0)
+			wa_close_fences(s);
+		wa.session = NULL;
+		wa.sc = NULL;
+		if (atomic_fetch_sub_explicit(&s->refs, 1, memory_order_acq_rel) == 1)
+			wa_session_free(s);
+	} else if (wa.sc) {
+		ASurfaceControl_release(wa.sc);
+		wa.sc = NULL;
+	}
 	for (k = 0; k < 3; k++) {
 		if (wa.fd[k] >= 0)
 			close(wa.fd[k]);
@@ -150,10 +236,6 @@ static void wa_release(void)
 			AHardwareBuffer_release(wa.buf[k]);
 		wa.buf[k] = NULL;
 		wa.fd[k] = -1;
-	}
-	if (wa.sc) {
-		ASurfaceControl_release(wa.sc);
-		wa.sc = NULL;
 	}
 #endif
 	if (wa.is_locked) {
@@ -175,8 +257,22 @@ static void wa_take(ANativeWindow *w, uint64_t ns)
 	wa.height = (uint32_t)ANativeWindow_getHeight(w);
 #ifdef CTIL_WINDOW_ANDROID_SC
 	wa.sc = ASurfaceControl_createFromWindow(w, "xspe");
-	if (!wa.sc)
+	if (!wa.sc) {
 		fprintf(stderr, "window: ASurfaceControl_createFromWindow refused the activity's window\n");
+	} else {
+		wa.session = calloc(1, sizeof *wa.session);
+		if (!wa.session) {
+			ASurfaceControl_release(wa.sc);
+			wa.sc = NULL;
+		} else {
+			int k;
+			wa.session->sc = wa.sc;
+			atomic_init(&wa.session->refs, 1);
+			wa.session->last_buf = -1;
+			for (k = 0; k < 3; k++)
+				atomic_init(&wa.session->release_fd[k], -1);
+		}
+	}
 #endif
 	CTIL_N(win_note)(0, CTIL_WIN_EV_RESIZE, (wa.width & 0xFFFF) | wa.height << 16, ns);
 	CTIL_N(win_note)(0, CTIL_WIN_EV_MINIMISE, 0, ns);
@@ -198,7 +294,6 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	}
 #ifdef CTIL_WINDOW_ANDROID_SC
 	wa.fd[0] = wa.fd[1] = wa.fd[2] = -1;
-	wa.release_fd = -1;
 #endif
 	atomic_store(&ctil_android_app.window_user, 1);
 	wa.looper = ALooper_prepare(0);
@@ -467,7 +562,9 @@ int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t hei
 			"XB24, AB24, RG16)\n", i, width, height, fourcc);
 		return -1;
 	}
-	if (wa.bw != width || wa.bh != height || wa.bfourcc != fourcc || wa.basked != asked)
+	if (wa.bw != width || wa.bh != height || wa.bfourcc != fourcc || wa.basked != asked) {
+		if (wa_drain_session(wa.session) != 0)
+			return -1;
 		for (k = 0; k < 3; k++) {
 			if (wa.fd[k] >= 0)
 				close(wa.fd[k]);
@@ -476,6 +573,7 @@ int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t hei
 			wa.buf[k] = NULL;
 			wa.fd[k] = -1;
 		}
+	}
 	if (!wa.buf[i]) {
 		memset(&d, 0, sizeof d);
 		d.width = width;
@@ -525,29 +623,60 @@ int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t hei
 
 static void wa_complete(void *u, ASurfaceTransactionStats *st)
 {
-	int f = ASurfaceTransactionStats_getPreviousReleaseFenceFd(st, wa.sc);
-	(void)u;
-	f = atomic_exchange(&wa.release_fd, f);
-	if (f >= 0)
+	struct wa_tx *tx = u;
+	struct wa_session *s = tx->s;
+	int cur = tx->cur;
+	int prev = tx->prev;
+	int f = ASurfaceTransactionStats_getPreviousReleaseFenceFd(st, s->sc);
+	if (prev >= 0 && !atomic_load_explicit(&s->closing, memory_order_acquire)) {
+		int old = atomic_exchange_explicit(&s->release_fd[prev], f, memory_order_acq_rel);
+		if (old >= 0)
+			close(old);
+	} else if (f >= 0) {
 		close(f);
-	atomic_fetch_add_explicit(&wa.done, 1, memory_order_release);
-	syscall(__NR_futex, &wa.done, FUTEX_WAKE_PRIVATE, 1, NULL, NULL, 0);
+	}
+	if (prev >= 0 && prev != cur)
+		wa_wake_dec(&s->inflight[prev]);
+	wa_wake_dec(&s->inflight[cur]);
+	wa_wake_dec(&s->total_inflight);
+	if (atomic_fetch_sub_explicit(&s->refs, 1, memory_order_acq_rel) == 1)
+		wa_session_free(s);
+}
+
+int CTIL_N(win_scanout_release)(uint32_t w, uint32_t i)
+{
+	struct wa_session *s = wa.session;
+	(void)w;
+	if (!s || i > 2)
+		return -1;
+	if (wa_wait_zero(&s->inflight[i]) != 0)
+		return -1;
+	return atomic_exchange_explicit(&s->release_fd[i], -1, memory_order_acq_rel);
 }
 
 int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 {
+	struct wa_session *s = wa.session;
 	ASurfaceTransaction *t;
-	uint32_t seen;
-	struct timespec limit = { 0, 100000000 };
+	int prev, rel;
 	(void)w;
-	if (!wa.sc || i > 2 || !wa.buf[i]) {
+	if (!s || !s->sc || i > 2 || !wa.buf[i]) {
 		if (acquire_fence_fd >= 0)
 			close(acquire_fence_fd);
 		/* -2: the buffer is not there (never taken, or gone with the activity's surface): the caller takes it again */
 		return i > 2 ? -1 : -2;
 	}
+	/* wait only if this slot still has a pending OnComplete when a caller skips win_scanout_release */
+	if (wa_wait_zero(&s->inflight[i]) != 0) {
+		if (acquire_fence_fd >= 0)
+			close(acquire_fence_fd);
+		return -1;
+	}
+	rel = atomic_exchange_explicit(&s->release_fd[i], -1, memory_order_acq_rel);
+	if (rel >= 0)
+		close(rel);
 	t = ASurfaceTransaction_create();
-	ASurfaceTransaction_setBuffer(t, wa.sc, wa.buf[i], acquire_fence_fd);
+	ASurfaceTransaction_setBuffer(t, s->sc, wa.buf[i], acquire_fence_fd);
 	/* the buffer is the picture's size: the composer scales it into the window in its aspect (an overlay's
 	   scaling, no pass of ours), the rest of the window the activity's own black */
 	if (wa.width && wa.height && wa.bw && wa.bh) {
@@ -558,22 +687,27 @@ int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 		dst.top = (int32_t)fr[1];
 		dst.right = (int32_t)(fr[0] + fr[2]);
 		dst.bottom = (int32_t)(fr[1] + fr[3]);
-		ASurfaceTransaction_setGeometry(t, wa.sc, &src, &dst, ANATIVEWINDOW_TRANSFORM_IDENTITY);
+		ASurfaceTransaction_setGeometry(t, s->sc, &src, &dst, ANATIVEWINDOW_TRANSFORM_IDENTITY);
 		for (int k = 0; k < 4; k++)
 			atomic_store_explicit(&ctil_android_app.pic_rect[k], fr[k], memory_order_relaxed);
 	}
-	ASurfaceTransaction_setVisibility(t, wa.sc, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
+	ASurfaceTransaction_setVisibility(t, s->sc, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
 	if (wa.frame_ns && wa.period_ns)
 		ASurfaceTransaction_setDesiredPresentTime(t, wa.frame_ns + wa.period_ns);
-	ASurfaceTransaction_setOnComplete(t, NULL, wa_complete);
-	seen = atomic_load_explicit(&wa.done, memory_order_acquire);
+	prev = s->last_buf;
+	s->tx[i].s = s;
+	s->tx[i].cur = (int)i;
+	s->tx[i].prev = prev;
+	if (prev >= 0 && prev != (int)i)
+		atomic_fetch_add_explicit(&s->inflight[prev], 1, memory_order_release);
+	atomic_fetch_add_explicit(&s->inflight[i], 1, memory_order_release);
+	atomic_fetch_add_explicit(&s->total_inflight, 1, memory_order_release);
+	atomic_fetch_add_explicit(&s->refs, 1, memory_order_release);
+	s->last_buf = (int)i;
+	ASurfaceTransaction_setOnComplete(t, &s->tx[i], wa_complete);
 	ASurfaceTransaction_apply(t);        /* issue: no wait */
 	ASurfaceTransaction_delete(t);
-	/* wait: this transaction's completion, which carries the release fence of the buffer shown before */
-	while (atomic_load_explicit(&wa.done, memory_order_acquire) == seen)
-		if (syscall(__NR_futex, &wa.done, FUTEX_WAIT_PRIVATE, seen, &limit, NULL, 0) != 0 && errno == ETIMEDOUT)
-			return -1;
-	return atomic_exchange(&wa.release_fd, -1);
+	return -1;
 }
 #else
 int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc, int *fd,
@@ -590,6 +724,12 @@ int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 	(void)w, (void)i;
 	if (acquire_fence_fd >= 0)
 		close(acquire_fence_fd);
+	return -1;
+}
+
+int CTIL_N(win_scanout_release)(uint32_t w, uint32_t i)
+{
+	(void)w, (void)i;
 	return -1;
 }
 #endif

@@ -264,6 +264,7 @@ int32_t CTIL_N(host_win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uin
 				     uint64_t modifier);
 uint64_t CTIL_N(host_win_scanout_info)(uint32_t w, uint32_t i, uint32_t what);
 int32_t CTIL_N(host_win_scanout_show)(uint32_t w, uint32_t i, int32_t acquire_fence_fd);
+int32_t CTIL_N(host_win_scanout_release)(uint32_t w, uint32_t i);
 
 /* ---- the back end's side ---- */
 
@@ -361,11 +362,14 @@ int CTIL_N(win_dmabuf_present)(uint32_t w, int fd, uint32_t width, uint32_t heig
  * VK_EXT_external_memory_dma_buf) and shows it: buffer I shown once ACQUIRE_FENCE_FD (a sync file, -1 for none,
  * the back end's to close) signals -> the release fence (a sync file) of the buffer shown before it, the caller's
  * to wait on and close before writing that buffer again, or -1 (free now, or refused), or -2: buffer I is not there
- * (never taken, or gone with the window's surface, as an Android activity's goes behind another): take it again. No copy: the display
+ * (never taken, or gone with the window's surface, as an Android activity's goes behind another): take it again.
+ * Then win_scanout_release(w, i) returns slot I's pending release fence (or -1 if already free / not deferred)
+ * for the caller to wait on and close before writing buffer I again. No copy: the display
  * scans the buffer out, or the compositor samples it. */
 int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t height, uint32_t fourcc, int *fd,
 			    uint32_t *stride, uint32_t *offset, uint64_t *modifier, uint64_t *size);
 int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd);
+int CTIL_N(win_scanout_release)(uint32_t w, uint32_t i);
 
 /* A GPU host's own dma-bufs shown with no WSI (x11_raw: DRI3 PixmapFromBuffers + Present; docs/window.md, "Vulkan on
  * x11_raw"): buffer I (0 .. 2) of window W imported from FD (the caller's: not closed by the back end, which sends

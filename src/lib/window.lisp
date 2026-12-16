@@ -288,6 +288,10 @@
 ;; the window's surface): the caller takes it again (HOST-WIN-SCANOUT-GET)
 (defhost host-win-scanout-show ((w u32) (i u32) (acquire-fence-fd s32)) s32
   -1)
+;; slot I's pending release fence (or -1 if already free / not deferred): the caller waits on and closes it before
+;; writing buffer I again
+(defhost host-win-scanout-release ((w u32) (i u32)) s32
+  -1)
 
 ;; window W's WHAT (WIN-WANT-*) is VALUE from the next pump on
 (defhost host-win-want ((w u32) (what u32) (value u32)) nil

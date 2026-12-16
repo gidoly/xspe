@@ -1800,6 +1800,12 @@ int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 		close(acquire_fence_fd);
 	return no_dmabuf("scanout's release fence is not known at the show on Wayland: win_dmabuf_* (an idle query)");
 }
+int CTIL_N(win_scanout_release)(uint32_t w, uint32_t i)
+{
+	(void)w;
+	(void)i;
+	return -1;
+}
 int CTIL_N(win_dxgi_hwnd)(uint32_t w, void **out)
 {
 	(void)w;

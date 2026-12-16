@@ -422,6 +422,11 @@ int32_t CTIL_N(host_win_scanout_show)(uint32_t w, uint32_t i, int32_t acquire_fe
 	return CTIL_N(win_scanout_show)(w, i, acquire_fence_fd);
 }
 
+int32_t CTIL_N(host_win_scanout_release)(uint32_t w, uint32_t i)
+{
+	return CTIL_N(win_scanout_release)(w, i);
+}
+
 /* ---- the none back end ---- */
 #if !defined(CTIL_WINDOW_SDL) && !defined(CTIL_WINDOW_X11) && !defined(CTIL_WINDOW_WIN) && !defined(CTIL_WINDOW_ANDROID) && \
     !defined(CTIL_WINDOW_WAYLAND)
@@ -587,6 +592,13 @@ int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 	(void)w;
 	(void)i;
 	(void)acquire_fence_fd;
+	return -1;
+}
+
+int CTIL_N(win_scanout_release)(uint32_t w, uint32_t i)
+{
+	(void)w;
+	(void)i;
 	return -1;
 }
 
