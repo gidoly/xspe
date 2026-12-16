@@ -7,23 +7,27 @@
 ;;;; [ELF] and [AAELF64] (ELF for the Arm 64-bit Architecture, 5.7.12
 ;;;; "Dynamic relocations"):
 ;;;;
-;;;;   R_AARCH64_RELATIVE  1027  B + A
-;;;;   R_AARCH64_ABS64      257  S + A
-;;;;   R_AARCH64_GLOB_DAT  1025  S + A
-;;;;   R_AARCH64_JUMP_SLOT 1026  S + A
+;;;;   R_AARCH64_RELATIVE      1027  B + A
+;;;;   R_AARCH64_ABS64          257  S + A
+;;;;   R_AARCH64_GLOB_DAT      1025  S + A
+;;;;   R_AARCH64_JUMP_SLOT     1026  S + A
+;;;;   R_AARCH64_TLS_DTPMOD64  1028  module index (1-based)
+;;;;   R_AARCH64_TLS_DTPREL64  1029  S_tls + A
+;;;;   R_AARCH64_TLS_TPREL64   1030  T_m + S_tls + A
 ;;;;
 ;;;; B the module's base, A the addend (REL: the word at the place), S the
-;;;; symbol's address. A symbol is looked up by name in every module in load
+;;;; symbol's address, S_tls its offset inside its module's TLS block, T_m its
+;;;; module's static TLS offset from TP (from *MOD-TLS-OFF*, default +TCB-SIZE+).
+;;;; A symbol is looked up by name in every module in load
 ;;;; order, the first that defines it as global or weak (st_shndx not 0,
 ;;;; binding 1 or 2) wins; one no module defines is 0 and counted in
 ;;;; *REL-UNRESOLVED* (the HLE will bind the SDK's to its own functions). A
 ;;;; RELR entry ([ELF] gABI, DT_RELR): an even word is the offset of a word to
 ;;;; relocate by B, and the bitmaps after it cover the 63 words that follow
-;;;; it, bit i the word i words on. The TLS relocations are not done yet
-;;;; (*REL-UNKNOWN*). The loader does not call this: on the console the
-;;;; program relocates itself (program.lisp). It is for a linker that runs
-;;;; in place of rtld, as ScarletNX's own_linker ([SCARLETNX] linker.c), and
-;;;; horizon_load checks it against the test rtld (tests/os/horizon/rtld.s).
+;;;; it, bit i the word i words on. The loader does not call this: on the
+;;;; console the program relocates itself (program.lisp). It is for a linker
+;;;; that runs in place of rtld, as ScarletNX's own_linker ([SCARLETNX] linker.c),
+;;;; and horizon_load checks it against the test rtld (tests/os/horizon/rtld.s).
 
 (in-package :os.horizon)
 
@@ -32,19 +36,35 @@
 (defconstant +r-glob-dat+ 1025)
 (defconstant +r-jump-slot+ 1026)
 (defconstant +r-relative+ 1027)
+(defconstant +r-tls-dtpmod64+ 1028)
+(defconstant +r-tls-dtprel64+ 1029)
+(defconstant +r-tls-tprel64+ 1030)
+(defconstant +tcb-size+ #x10)
 (defconstant +shn-common+ #xFFF2)
 (defconstant +stt-file+ 4)
 (defconstant +stt-func+ 2)
 (defconstant +stb-weak+ 2)
 
-(declaim (type u32 *rel-relative* *rel-abs* *rel-glob* *rel-jump* *rel-relr* *rel-unresolved* *rel-unknown*))
+(declaim (type u32 *rel-relative* *rel-abs* *rel-glob* *rel-jump* *rel-relr* *rel-tls* *rel-unresolved* *rel-unknown*))
 (defparameter *rel-relative* 0)
 (defparameter *rel-abs* 0)
 (defparameter *rel-glob* 0)
 (defparameter *rel-jump* 0)
 (defparameter *rel-relr* 0)
+(defparameter *rel-tls* 0)
 (defparameter *rel-unresolved* 0)
 (defparameter *rel-unknown* 0)
+
+(defmacro def-tls-offsets ()
+  `(progn
+     (declaim (type (simple-array u64 (,+max-modules+)) *mod-tls-off*))
+     (defparameter *mod-tls-off* (make-array ,+max-modules+ :element-type 'u64 :initial-element +tcb-size+))))
+(def-tls-offsets)
+
+(defun tls-offsets-reset ()
+  "reset all modules' static TLS offsets to the AArch64 Variant I TCB size"
+  (dotimes (m +max-modules+) (setf (aref *mod-tls-off* m) +tcb-size+))
+  nil)
 
 (defun str= (a b)
   "T when the NUL-terminated strings at A and B (wide) are equal"
@@ -263,6 +283,50 @@
         (setq cur (aref *sym-entry-next* e))))
     0))
 
+(defun symbol-find-mod-linear (name)
+  "linear scan fallback returning (values mod-idx sym-val found-flag) for NAME"
+  (declare (type u64 name))
+  (let ((found-m 0) (found-v 0) (done 0))
+    (declare (type u32 found-m) (type u64 found-v) (type u8 done))
+    (dotimes (m *mod-count*)
+      (let ((base (aref *mod-base* m)))
+        (dotimes (i (aref *mod-nsyms* m))
+          (let* ((s (+ base (aref *mod-symtab* m) (* i +sym-size+)))
+                 (info (wr8 (+ s 4)))
+                 (bind (ash info -4))
+                 (stype (logand info #xF))
+                 (shndx (ash (wr32 (+ s 4)) -16))
+                 (nidx (wr32 s)))
+            (when (and (= done 0) (/= nidx 0) (/= shndx 0) (/= shndx +shn-common+) (/= stype +stt-file+)
+                       (or (= bind 1) (= bind 2))
+                       (/= (wr8 (+ base (aref *mod-strtab* m) nidx)) 0)
+                       (str= (+ base (aref *mod-strtab* m) nidx) name))
+              (setq found-m m found-v (wr64 (+ s 8)) done 1))))))
+    (values found-m found-v done)))
+
+(defun symbol-find-mod (name)
+  "global/weak lookup for wide string NAME -> (values mod-idx sym-val found-flag)"
+  (declare (type u64 name))
+  (when (or (= *mod-count* 0) (= (wr8 name) 0))
+    (return-from symbol-find-mod (values 0 0 0)))
+  (sym-index-ensure)
+  (when (/= *sym-index-overflow* 0)
+    (return-from symbol-find-mod (symbol-find-mod-linear name)))
+  (let* ((h (sym-name-hash name))
+         (cur (aref *sym-head* (logand h +sym-bucket-mask+))))
+    (declare (type u32 h cur))
+    (loop while (/= cur 0) do
+      (let ((e (- cur 1)))
+        (declare (type u32 e))
+        (when (and (= (aref *sym-entry-hash* e) h)
+                   (str= (aref *sym-entry-name* e) name))
+          (let ((dm (aref *sym-entry-mod* e)))
+            (declare (type u32 dm))
+            (return-from symbol-find-mod
+              (values dm (wrap 64 (- (aref *sym-entry-addr* e) (aref *mod-base* dm))) 1))))
+        (setq cur (aref *sym-entry-next* e))))
+    (values 0 0 0)))
+
 (defun symbol-resolve (m index)
   "resolve module M's symbol INDEX -> (values addr status) where status is 0=found, 1=weak-unresolved, 2=unresolved"
   (declare (type u32 m) (type u64 index))
@@ -313,6 +377,50 @@
           ((= type +r-jump-slot+) (setq *rel-jump* (+ *rel-jump* 1)))))
   nil)
 
+(defun symbol-resolve-tls (m index)
+  "resolve module M's TLS symbol INDEX -> (values def-m sym-val status) where status is 0=found, 1=weak-unresolved, 2=unresolved"
+  (declare (type u32 m) (type u64 index))
+  (cond ((= index 0) (values m 0 0))
+        ((>= index (aref *mod-nsyms* m)) (values m 0 2))
+        (t
+         (let* ((base (aref *mod-base* m))
+                (s (+ base (aref *mod-symtab* m) (* index +sym-size+)))
+                (shndx (ash (wr32 (+ s 4)) -16))
+                (bind (ash (wr8 (+ s 4)) -4))
+                (other (logand (wr8 (+ s 5)) 3)))
+           (cond ((and (/= shndx 0) (= bind 0))
+                  (values m (wr64 (+ s 8)) 0))
+                 ((/= other 0)
+                  (let ((a (symbol-find-in m (+ base (aref *mod-strtab* m) (wr32 s)))))
+                    (cond ((/= a 0) (values m (wrap 64 (- a base)) 0))
+                          ((= bind +stb-weak+) (values m 0 1))
+                          (t (setq *rel-unresolved* (+ *rel-unresolved* 1))
+                             (values m 0 2)))))
+                 (t
+                  (multiple-value-bind (dm val ok)
+                      (symbol-find-mod (+ base (aref *mod-strtab* m) (wr32 s)))
+                    (declare (type u32 dm) (type u64 val) (type u8 ok))
+                    (cond ((/= ok 0) (values dm val 0))
+                          ((= bind +stb-weak+) (values m 0 1))
+                          (t (setq *rel-unresolved* (+ *rel-unresolved* 1))
+                             (values m 0 2))))))))))
+
+(defun relocate-tls (m offset type sym addend)
+  "apply AArch64 TLS relocation TYPE (DTPMOD64, DTPREL64, TPREL64) of module M at OFFSET"
+  (declare (type u32 m) (type u64 offset type sym addend))
+  (let ((base (aref *mod-base* m)))
+    (multiple-value-bind (def-m val status) (symbol-resolve-tls m sym)
+      (declare (type u32 def-m) (type u64 val) (type (unsigned-byte 8) status))
+      (when (<= status 1)
+        (cond ((= type +r-tls-dtpmod64+)
+               (ww64 (+ base offset) (wrap 64 (+ def-m 1))))
+              ((= type +r-tls-dtprel64+)
+               (ww64 (+ base offset) (wrap 64 (+ val addend))))
+              ((= type +r-tls-tprel64+)
+               (ww64 (+ base offset) (wrap 64 (+ (aref *mod-tls-off* def-m) val addend))))))))
+  (setq *rel-tls* (+ *rel-tls* 1))
+  nil)
+
 (defun relocate-one (m offset type sym addend)
   "apply one relocation of module M at OFFSET"
   (declare (type u32 m) (type u64 offset type sym addend))
@@ -323,6 +431,8 @@
              (setq *rel-relative* (+ *rel-relative* 1)))
             ((or (= type +r-abs64+) (= type +r-abs32+) (= type +r-glob-dat+) (= type +r-jump-slot+))
              (relocate-symbol m offset type sym addend))
+            ((or (= type +r-tls-dtpmod64+) (= type +r-tls-dtprel64+) (= type +r-tls-tprel64+))
+             (relocate-tls m offset type sym addend))
             ((= type 0) nil)
             (t (setq *rel-unknown* (+ *rel-unknown* 1)))))))
 
@@ -361,8 +471,8 @@
 
 (defun relocate-reset ()
   "no relocation counted"
-  (setq *rel-relative* 0 *rel-abs* 0 *rel-glob* 0 *rel-jump* 0 *rel-relr* 0 *rel-unresolved* 0
-        *rel-unknown* 0)
+  (setq *rel-relative* 0 *rel-abs* 0 *rel-glob* 0 *rel-jump* 0 *rel-relr* 0 *rel-tls* 0
+        *rel-unresolved* 0 *rel-unknown* 0)
   nil)
 
 (defun relocate-all ()

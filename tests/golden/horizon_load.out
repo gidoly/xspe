@@ -89,6 +89,14 @@ relocations: RELATIVE                    0000000000000001
   unknown                                0000000000000000
 data words compared                      000000000000003E
   relocate-all and rtld differ in        0000000000000000
+TLS DTPMOD64 sym=0 -> module id 2 (1-based for mod 1) 0000000000000002
+TLS DTPREL64 sym=0 addend #x28 -> #x28   0000000000000028
+TLS TPREL64 sym=0 addend #x28 -> #x38    0000000000000038
+TLS DTPMOD64 helper_fn -> mod id 3 (subsdk0) 0000000000000003
+TLS DTPREL64 helper_fn + #x10 -> #x18    0000000000000018
+TLS TPREL64 helper_fn + #x10 -> #x68     0000000000000068
+TLS relocations counted                  0000000000000006
+TLS unknown relocations                  0000000000000000
 npdm: refused: the NPDM is a Switch 2 program's (its ACID's magic at 0x300): XSPE_MACHINE=ounce runs it
 a Switch 2 NPDM refused                  00000000000000-7
   no module loaded                       0000000000000000

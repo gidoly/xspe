@@ -137,6 +137,40 @@
     (show "data words compared" (length by-rtld))
     (want "  relocate-all and rtld differ in" (count nil (mapcar #'= by-rtld by-lisp)) 0)))
 
+;; AArch64 TLS relocations (DTPMOD64, DTPREL64, TPREL64) against loaded modules 1 (main) and 2 (subsdk0)
+(let* ((base1 (aref *mod-base* 1))
+       (slot (aref *mod-data* 1))
+       (nsyms1 (aref *mod-nsyms* 1))
+       (symtab1 (aref *mod-symtab* 1))
+       (strtab1 (aref *mod-strtab* 1))
+       (helper-sym (loop for i below nsyms1
+                         for nidx = (wr32 (+ base1 symtab1 (* i os.horizon::+sym-size+)))
+                         when (and (/= nidx 0)
+                                   (= (wr8 (+ base1 strtab1 nidx)) (char-code #\h))
+                                   (string= "helper_fn"
+                                            (let ((p (+ base1 strtab1 nidx)))
+                                              (coerce (loop for k from 0 below 9 collect (code-char (wr8 (+ p k)))) 'string))))
+                         return i)))
+  (relocate-reset)
+  (setf (aref os.horizon::*mod-tls-off* 1) #x10
+        (aref os.horizon::*mod-tls-off* 2) #x50)
+  (relocate-one 1 slot os.horizon::+r-tls-dtpmod64+ 0 0)
+  (want "TLS DTPMOD64 sym=0 -> module id 2 (1-based for mod 1)" (wr64 (+ base1 slot)) 2)
+  (relocate-one 1 slot os.horizon::+r-tls-dtprel64+ 0 #x28)
+  (want "TLS DTPREL64 sym=0 addend #x28 -> #x28" (wr64 (+ base1 slot)) #x28)
+  (relocate-one 1 slot os.horizon::+r-tls-tprel64+ 0 #x28)
+  (want "TLS TPREL64 sym=0 addend #x28 -> #x38" (wr64 (+ base1 slot)) #x38)
+  (when helper-sym
+    (relocate-one 1 slot os.horizon::+r-tls-dtpmod64+ helper-sym 0)
+    (want "TLS DTPMOD64 helper_fn -> mod id 3 (subsdk0)" (wr64 (+ base1 slot)) 3)
+    (relocate-one 1 slot os.horizon::+r-tls-dtprel64+ helper-sym #x10)
+    (want "TLS DTPREL64 helper_fn + #x10 -> #x18" (wr64 (+ base1 slot)) #x18)
+    (relocate-one 1 slot os.horizon::+r-tls-tprel64+ helper-sym #x10)
+    (want "TLS TPREL64 helper_fn + #x10 -> #x68" (wr64 (+ base1 slot)) #x68))
+  (want "TLS relocations counted" os.horizon::*rel-tls* (if helper-sym 6 3))
+  (want "TLS unknown relocations" os.horizon::*rel-unknown* 0)
+  (os.horizon::tls-offsets-reset))
+
 ;;; ---- the same ExeFS with a Switch 2 NPDM: refused by name ----
 (stage-reset)
 (fix "exefs2/main.npdm") (fix "exefs2/rtld") (fix "exefs2/main") (fix "exefs2/subsdk0")
