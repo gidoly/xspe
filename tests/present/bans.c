@@ -96,6 +96,11 @@ int main(void)
 	CHECK(!strcmp(holding("nvidia", 580u << 22 | 105u << 14, "freebsd"), "vkCmdClearAttachments:202"), "nvidia 580.105");
 	CHECK(!strcmp(holding("nvidia", 621u << 22 | 1u << 14, "windows"), "vkCmdClearAttachments:202 OpSRem:0"),
 	      "nvidia 621.01");
+	CHECK(!strcmp(holding("radv", VMAKE(26, 2, 6), "linux"),
+		      "VK_FORMAT_EAC_R11_SNORM_BLOCK:0 VK_FORMAT_EAC_R11G11_SNORM_BLOCK:0"),
+	      "radv 26.2.6 eac snorm");
+	CHECK(strstr(holding("turnip", VMAKE(26, 2, 99), "android"), "VK_FORMAT_EAC_R11_SNORM_BLOCK") == NULL,
+	      "turnip keeps native eac snorm");
 	CHECK(vk_ban_driver_id("no-such-driver") == 0, "an unknown driver");
 	/* among SPIR-V instructions, only OpSRem has an alternate covering; OpConvertSToF/OpConvertUToF do not yet */
 	for (i = 0; i < sizeof vk_ban_avoidable / sizeof vk_ban_avoidable[0]; i++)
