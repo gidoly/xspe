@@ -234,6 +234,25 @@ endif()
 xspe_lower_test(grvspv ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${grvspv_grv_exact}
     ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${grvspv_plans_exact} ${CMAKE_CURRENT_LIST_DIR}/grvspvk.lisp
     ${CMAKE_CURRENT_LIST_DIR}/grvspvl.lisp)
+# 64-bit integer lowering and OpSRem-ban expansion in grvspv: spirv-val and GPU vs grvrun differential
+set(grvspv64_in ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${grvspv_grv_exact}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${grvspv_plans_exact}
+    ${CMAKE_CURRENT_LIST_DIR}/grvspvk.lisp ${CMAKE_CURRENT_LIST_DIR}/grvspv.lisp)
+# grvspv.lisp runs 32-bit cases at load time cleanly; grvspv64 runs its 64-bit cases right after on the same helpers
+add_test(NAME isel_grvspv64
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvspv.rsp
+        -DVAL=${XSPE_SPIRV_VAL} -DPLANS=${grvspv_plans_exact} "-DINPUT=${grvspv64_in};${CMAKE_CURRENT_LIST_DIR}/grvspv64.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvspv64 -DBIN=${PROJECT_BINARY_DIR} -DSRC=${PROJECT_SOURCE_DIR}
+        -P ${CMAKE_CURRENT_LIST_DIR}/grvspv.cmake)
+if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
+    add_test(NAME isel_grvspv64_gpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvspv_gpu.rsp
+            ${XSPE_VK_PINNED_CC_ARG} -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB} -DVAL=${XSPE_SPIRV_VAL}
+            -DPLANS=${grvspv_plans_exact} "-DINPUT=${grvspv64_in};${CMAKE_CURRENT_LIST_DIR}/grvspv64.lisp"
+            -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpurun.c
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/grvspv64gpu -P ${CMAKE_CURRENT_LIST_DIR}/grvspv.cmake)
+    set_tests_properties(isel_grvspv64_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+endif()
 # 64-bit integer and IEEE binary64 float kinds in grv: folding, rules, f64 expansions, and 8-lane grvrun compute
 xspe_eval_test(isel_grv64 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${CMAKE_CURRENT_LIST_DIR}/grv64.lisp)

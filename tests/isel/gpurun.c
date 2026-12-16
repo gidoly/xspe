@@ -195,6 +195,7 @@ static int open_device(void)
 	float prio = 1.0f;
 	VkDeviceQueueCreateInfo qi;
 	VkDeviceCreateInfo di;
+	VkPhysicalDeviceFeatures feats, enable;
 #ifdef VK_KHR_shader_fma
 	VkExtensionProperties ext[512];
 	uint32_t next = 512;
@@ -256,6 +257,13 @@ static int open_device(void)
 	di.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
 	di.queueCreateInfoCount = 1;
 	di.pQueueCreateInfos = &qi;
+	memset(&feats, 0, sizeof feats);
+	memset(&enable, 0, sizeof enable);
+	vkGetPhysicalDeviceFeatures(pd, &feats);
+	if (feats.shaderInt64) {
+		enable.shaderInt64 = VK_TRUE;
+		di.pEnabledFeatures = &enable;
+	}
 #ifdef VK_KHR_shader_fma
 	/* OpFmaKHR: enabled where the device has it */
 	if (vkEnumerateDeviceExtensionProperties(pd, NULL, &next, ext) < 0)
