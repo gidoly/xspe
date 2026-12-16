@@ -122,7 +122,7 @@ LEGACY_PAIRING_FILES = frozenset({
 KNOWN_GUEST_TOKENS = frozenset({
     'a32', 'a64', 'adreno', 'agc', 'agx', 'air', 'alpha', 'amd', 'amd29k', 'arc',
     'avm1', 'avm2', 'avr', 'bf', 'bfin', 'bpf', 'c12', 'c16', 'c48', 'c60', 'c6x',
-    'cbc', 'cdc12', 'cdc16', 'cdc48', 'cdc60', 'clipper', 'cris', 'csky', 'cuda',
+    'cbc', 'cdc12', 'cdc16', 'cdc48', 'cdc60', 'clipper', 'cris', 'crusoe', 'csky', 'cuda',
     'cy180', 'cy200', 'dex', 'dx12', 'dxbc', 'dxil', 'epiphany', 'ez80', 'f8',
     'frv', 'gbsm83', 'gcdsp', 'gcn', 'gs', 'gx', 'gxm', 'h8300', 'hexagon', 'hppa',
     'hps', 'i386', 'i432', 'i915', 'ia64', 'ip2k', 'iq2000', 'jvm', 'lm32',

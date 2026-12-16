@@ -471,6 +471,10 @@ src/isa/frv       Fujitsu FR-V 32-bit big-endian VLIW (frv, fr550, fr500, fr400)
                   CGEN encodings generated from GNU binutils (tools/isagen/frv.lisp), VLIW
                   packet execution, predicated ops, single/dual-single/double IEEE 754 FPU
                   and 40-bit media SIMD ([FRVARCH], [BINUTILS])
+src/isa/crusoe    Transmeta Crusoe 32-bit little-endian VLIW (tm5900, tm5800, tm5400):
+                  64/128-bit molecules, 64 working+shadow GPRs, 4x64 Special Registers,
+                  gated store buffer (#b/#nb), hardware-verified and UNVERIFIED CMS ops
+                  ([BF-INSIDE])
 src/isa/tile      Tilera TILE-Gx (64-bit, 313 insns / 549 pipe encodings) and TILEPro
                   (32-bit, 208 insns / 403 pipe encodings) 3-issue VLIW: encodings generated
                   from GNU binutils (tools/isagen/tile.lisp), parallel X/Y bundles, SIMD,

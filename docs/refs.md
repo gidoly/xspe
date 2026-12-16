@@ -90,6 +90,7 @@
   * [Mitsubishi/Renesas M32R (src/isa/m32r, tools/isagen/m32r.lisp)](#mitsubishirenesas-m32r-srcisam32r-toolsisagenm32rlisp)
   * [C-SKY (src/isa/csky, tools/isagen/csky.lisp)](#c-sky-srcisacsky-toolsisagencskylisp)
   * [Fujitsu FR-V VLIW (src/isa/frv, tools/isagen/frv.lisp)](#fujitsu-fr-v-vliw-srcisafrv-toolsisagenfrvlisp)
+  * [Transmeta Crusoe VLIW (src/isa/crusoe)](#transmeta-crusoe-vliw-srcisacrusoe)
   * [Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)](#adapteva-epiphany-srcisaepiphany-toolsisagenepiphanylisp)
   * [TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)](#ti-tms320c6000-srcisac6x-toolsisagenc6xlisp)
   * [SPARC (src/isa/sparc, tools/isagen/sparc.lisp)](#sparc-srcisasparc-toolsisagensparclisp)
@@ -5810,6 +5811,24 @@ documents, read for facts.
 - **[BINUTILS]** (above) gives `opcodes/frv-desc.c` and `opcodes/frv-opc.c`
   (GPL-3.0-or-later): `tools/isagen/frv.lisp` generates
   `src/isa/frv/gen/opcodes.lisp` from those CGEN tables.
+
+### Transmeta Crusoe VLIW (src/isa/crusoe)
+
+- **[BF-INSIDE]** Domas, Christopher. *brainfuck-inside*
+  (`https://github.com/xoreaxeaxeax/brainfuck-inside`, MIT License,
+  Copyright (c) 2026 Christopher Domas). Reverse-engineered Transmeta Crusoe
+  (TM5400/TM5800/TM5900) native VLIW ISA tables (`isa/README.md`,
+  `data/isa-opcodes.json`, `data/isa-bundles.json`, `data/native-isa.json`,
+  `tools/cms-emu`), covering 64/128-bit molecules (`types 0..3`, commit bit 31),
+  32 hardware-verified TM5900 operations, CMS 4.x image-inferred operations
+  (`UNVERIFIED`), 64 working+shadow GPRs, 4x64 Special Registers, and 6-space
+  selectors (`src/isa/crusoe`).
+- **[US6011908A]** Transmeta Corporation. *Speculative execution with gated store
+  buffer* (`https://patents.google.com/patent/US6011908A`). Store-buffer gating
+  on bundle commit (`#b` selector bit 4) (`src/isa/crusoe/mem.lisp`).
+- **[US6031992A]** Transmeta Corporation. *Microprocessor with shadow register
+  file* (`https://patents.google.com/patent/US6031992A`). Working and shadow
+  register file commit and fault rollback (`src/isa/crusoe/state.lisp`).
 
 ### Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)
 
