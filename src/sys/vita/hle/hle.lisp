@@ -58,6 +58,19 @@
   nil)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *vhle-arg-regs*
+    (mapcar (lambda (r) (abi-reg-number 'aapcs32 r)) (abi-args 'aapcs32 :int)))
+  (defparameter *vhle-arg-sregs*
+    (mapcar (lambda (r) (parse-integer r :start 1)) (abi-args 'aapcs32 :float)))
+  (defparameter *vhle-res-regs*
+    (mapcar (lambda (r) (abi-reg-number 'aapcs32 r)) (abi-results 'aapcs32 :int)))
+  (defparameter *vhle-res-sregs*
+    (mapcar (lambda (r) (parse-integer r :start 1)) (abi-results 'aapcs32 :float)))
+  (defparameter *vhle-sp-reg*
+    (abi-reg-number 'aapcs32 (abi 'aapcs32 :sp)))
+  (defparameter *vhle-link-reg*
+    (abi-reg-number 'aapcs32 (abi 'aapcs32 :link)))
+
   (defstruct (vhle-def (:conc-name vd-)) name nid index sym todo)
   (defvar *vhle-defs* nil "the HLE functions, newest first")
 
@@ -74,22 +87,24 @@
     "the form reading an argument of TYPE at PLACE"
     (let ((wide (member type '(:u64 :i64 :f64))))
       (ecase (first place)
-        (:r `(aref (arm-r cpu) ,(second place)))
-        (:rr `(logior (aref (arm-r cpu) ,(second place)) (ash (aref (arm-r cpu) ,(1+ (second place))) 32)))
-        (:s `(cpu-vfp-s cpu ,(second place)))
-        (:d `(cpu-vfp-d cpu ,(second place)))
+        (:r `(aref (arm-r cpu) ,(nth (second place) *vhle-arg-regs*)))
+        (:rr `(logior (aref (arm-r cpu) ,(nth (second place) *vhle-arg-regs*))
+                      (ash (aref (arm-r cpu) ,(nth (1+ (second place)) *vhle-arg-regs*)) 32)))
+        (:s `(cpu-vfp-s cpu ,(nth (second place) *vhle-arg-sregs*)))
+        (:d `(cpu-vfp-d cpu ,(floor (nth (* 2 (second place)) *vhle-arg-sregs*) 2)))
         (:stack (if wide
-                    `(mem-read 64 (wrap 32 (+ (aref (arm-r cpu) 13) ,(second place))) :le)
-                    `(mem-read 32 (wrap 32 (+ (aref (arm-r cpu) 13) ,(second place))) :le))))))
+                    `(mem-read 64 (wrap 32 (+ (aref (arm-r cpu) ,*vhle-sp-reg*) ,(second place))) :le)
+                    `(mem-read 32 (wrap 32 (+ (aref (arm-r cpu) ,*vhle-sp-reg*) ,(second place))) :le))))))
 
   (defun result-write (place type v)
     "the forms writing the result V of TYPE at PLACE"
     (ecase (first place)
-      (:r `(setf (aref (arm-r cpu) 0) (wrap 32 ,v)))
+      (:r `(setf (aref (arm-r cpu) ,(first *vhle-res-regs*)) (wrap 32 ,v)))
       (:rr `(let ((r (wrap 64 ,v)))
-              (setf (aref (arm-r cpu) 0) (ldb (byte 32 0) r) (aref (arm-r cpu) 1) (ldb (byte 32 32) r))))
-      (:s `(cpu-set-vfp-s cpu 0 (wrap 32 ,v)))
-      (:d (progn type `(cpu-set-vfp-d cpu 0 (wrap 64 ,v)))))))
+              (setf (aref (arm-r cpu) ,(first *vhle-res-regs*)) (ldb (byte 32 0) r)
+                    (aref (arm-r cpu) ,(second *vhle-res-regs*)) (ldb (byte 32 32) r))))
+      (:s `(cpu-set-vfp-s cpu ,(first *vhle-res-sregs*) (wrap 32 ,v)))
+      (:d (progn type `(cpu-set-vfp-d cpu ,(floor (first *vhle-res-sregs*) 2) (wrap 64 ,v)))))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *vita-vias* '(:import) "the ways the Vita installs a hook: its NID imports")
@@ -139,8 +154,9 @@
             (when (> (length params) (length args))
               (unless (loop for a in args for i from 0 always (equal (third a) (list :r i)))
                 (error "defvhle ~A: ~D parameters, the function has ~D" name (length params) (length args)))
-              (setq args (append args (loop for i from (length args) below (length params)
-                                            collect (list "a" :u32 (if (< i 4) (list :r i) (list :stack (* 4 (- i 4)))))))))
+              (let ((extra (nthcdr (length args)
+                                   (hook-layout :aapcs32 (loop for nil below (length params) collect (list "a" :u32))))))
+                (setq args (append args (loop for place in extra collect (list "a" :u32 place))))))
             (vhle-proto name (list :ret ret :args (loop for p in params for a in args collect (list p (second a)))))
             (let ((d (register-vhle name nid nil)))
               `(defun ,(vd-sym d) (cpu)
@@ -157,15 +173,17 @@
   (if (keywordp (first proto-and-body))
       (multiple-value-bind (plist body) (hook-split proto-and-body)
         (vhle-typed name nid plist body))
-      (let* ((params (first proto-and-body)) (body (rest proto-and-body)) (d (register-vhle name nid nil)))
-        (vhle-proto name (list :ret :u32 :args (mapcar (lambda (p) (list p :u32)) params)))
+      (let* ((params (first proto-and-body)) (body (rest proto-and-body))
+             (typed (mapcar (lambda (p) (list p :u32)) params))
+             (d (register-vhle name nid nil)))
+        (vhle-proto name (list :ret :u32 :args typed))
         `(defun ,(vd-sym d) (cpu)
            (declare (type arm cpu) (ignorable cpu))
-           (let ,(loop for p in params for i from 0
-                       collect `(,p ,(if (< i 4) `(aref (arm-r cpu) ,i) `(mem-read 32 (wrap 32 (+ (aref (arm-r cpu) 13) ,(* 4 (- i 4)))) :le))))
+           (let ,(loop for p in params for place in (hook-layout :aapcs32 typed)
+                       collect `(,p ,(place-read place :u32)))
              (declare (ignorable ,@params))
              (let ((v (progn ,@body)))
-               (when (= *cpu-pc-set* 0) (setf (aref (arm-r cpu) 0) (wrap 32 v)))))
+               (when (= *cpu-pc-set* 0) ,(result-write (hook-ret-place :aapcs32 :u32) :u32 'v))))
            nil))))
 
 ;; each NAME of NAMES may be followed by the plist of its prototype
@@ -207,11 +225,11 @@
          (when (< index 4096) (setf (aref *hle-calls* index) (wrap 32 (+ (aref *hle-calls* index) 1))))
          (when (or (= *hle-log* 1) (>= *fmt-verbose* 3))
            (host-write-string "hle: ") (hle-name index) (host-write-string " (")
-           (dotimes (i 4)
-             (unless (= i 0) (host-write-string ", "))
-             (host-write-hex (aref (arm-r cpu) i) 1))
+           ,@(loop for r in *vhle-arg-regs* for i from 0
+                   append `(,@(when (> i 0) `((host-write-string ", ")))
+                            (host-write-hex (aref (arm-r cpu) ,r) 1)))
            (host-write-string ") thread ") (host-write-udec *cur-thread*)
-           (host-write-string " from ") (host-write-hex (aref (arm-r cpu) 14) 8)
+           (host-write-string " from ") (host-write-hex (aref (arm-r cpu) ,*vhle-link-reg*) 8)
            (host-newline))
          ;; a call made again after its wait timed out spends the flag (thread.lisp)
          (let ((seq (thread-wait-seq)) (th *cur-thread*))
@@ -222,7 +240,7 @@
                                 `(progn (setq *hle-todo-calls* (+ *hle-todo-calls* 1))
                                         (when (= (aref *hle-calls* ,(vd-index d)) 1)
                                           (say 1 ,(format nil "hle: TODO ~A" (vd-name d))))
-                                        (setf (aref (arm-r cpu) 0) 0))
+                                        ,(result-write (hook-ret-place :aapcs32 :u32) :u32 0))
                                 `(,(vd-sym d) cpu))))
                        defs)
              (otherwise nil))

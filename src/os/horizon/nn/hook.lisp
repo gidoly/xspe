@@ -70,7 +70,23 @@
 ;;; procedures); the default :any takes both, :none neither (dispatch.lisp).
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *hook-nx-vias* '(:patch :import) "the ways the Switch installs a hook"))
+  (defparameter *hook-nx-vias* '(:patch :import) "the ways the Switch installs a hook")
+  (defparameter *hook-arg-regs*
+    (mapcar (lambda (r) (abi-reg-number 'aapcs64 r)) (abi-args 'aapcs64 :int)))
+  (defparameter *hook-arg-vregs*
+    (mapcar (lambda (r) (parse-integer r :start 1)) (abi-args 'aapcs64 :float)))
+  (defparameter *hook-res-reg*
+    (abi-reg-number 'aapcs64 (first (abi-results 'aapcs64 :int))))
+  (defparameter *hook-res-vreg*
+    (parse-integer (first (abi-results 'aapcs64 :float)) :start 1))
+  (defparameter *hook-sp-reg*
+    (abi-reg-number 'aapcs64 (abi 'aapcs64 :sp)))
+  (defparameter *hook-link-reg*
+    (abi-reg-number 'aapcs64 (abi 'aapcs64 :link))))
+(defmacro hook-arg-reg (i) (nth i *hook-arg-regs*))
+(defmacro hook-res-reg () *hook-res-reg*)
+(defmacro hook-sp-reg () *hook-sp-reg*)
+(defmacro hook-link-reg () *hook-link-reg*)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun hook-fnv (name)
@@ -131,14 +147,14 @@
 (defparameter *hook-pc-set* 0)      ; 1: the body chose where the thread goes on
 
 (defmacro def-hook-thread-tables ()
-  "Per-thread hook resume state sized to SCHED:THREAD-MAX slots (8 saved A64 regs each)."
+  "Per-thread hook resume state sized to SCHED:THREAD-MAX slots (saved AAPCS64 integer arg regs each)."
   (let ((n (symbol-value 'thread-max))
-        (save (* (symbol-value 'thread-max) 8)))
+        (save (* (symbol-value 'thread-max) (length *hook-arg-regs*))))
     `(progn
        (declaim (type (simple-array (unsigned-byte 32) (,n)) *hook-resume*)
                 (type (simple-array (unsigned-byte 64) (,save)) *hook-save*))
        (defparameter *hook-resume* (make-array ,n :element-type '(unsigned-byte 32) :initial-element 0)) ; site + 1, by thread
-       (defparameter *hook-save* (make-array ,save :element-type '(unsigned-byte 64) :initial-element 0))))) ; X0-X7, by thread
+       (defparameter *hook-save* (make-array ,save :element-type '(unsigned-byte 64) :initial-element 0))))) ; arg regs, by thread
 (def-hook-thread-tables)
 
 (declaim (type (unsigned-byte 32) *hook-no-original-said*))
@@ -211,11 +227,19 @@
 (defmacro hook-resumed () '(= *hook-resumed* 1))
 (defmacro hook-woke () '*hook-woke*)
 
+(defmacro hook-save-arg-regs (cpu slot)
+  `(progn ,@(loop for r in *hook-arg-regs* for i from 0
+                  collect `(setf (aref *hook-save* (+ (* ,slot ,(length *hook-arg-regs*)) ,i)) (aref (a64-x ,cpu) ,r)))))
+
+(defmacro hook-restore-arg-regs (cpu slot)
+  `(progn ,@(loop for r in *hook-arg-regs* for i from 0
+                  collect `(setf (aref (a64-x ,cpu) ,r) (aref *hook-save* (+ (* ,slot ,(length *hook-arg-regs*)) ,i))))))
+
 (defun hook-block (cpu kind obj usec)
   "the calling thread waits for KIND on OBJ (USEC microseconds at most, 0
    none), and returns from the function when it is woken"
   (declare (type a64 cpu) (type (unsigned-byte 8) kind) (type (unsigned-byte 64) obj usec))
-  (setf (a64-pc cpu) (aref (a64-x cpu) 30))
+  (setf (a64-pc cpu) (aref (a64-x cpu) (hook-link-reg)))
   (setq *hook-pc-set* 1)
   (sched-block *thr-current* kind obj usec))
 
@@ -224,7 +248,7 @@
    its arguments when it is woken"
   (declare (type a64 cpu) (type (unsigned-byte 8) kind) (type (unsigned-byte 64) obj usec))
   (let ((slot *thr-current*))
-    (dotimes (i 8) (setf (aref *hook-save* (+ (* slot 8) i)) (aref (a64-x cpu) i)))
+    (hook-save-arg-regs cpu slot)
     (setf (aref *hook-resume* slot) (+ *hook-site* 1)
           (a64-pc cpu) +hook-base+)
     (setq *hook-pc-set* 1)

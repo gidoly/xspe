@@ -100,7 +100,7 @@
 ;; the current thread waits for WT and ID until the absolute time WAKE (0 none)
 (defun kcore-wait-until (wt id wake)
   (declare (type u8 wt) (type u32 id) (type u64 wake))
-  (setf (aref (mips-gpr *cpu*) 2) 0)
+  (setf (aref (mips-gpr *cpu*) (psp-res-reg)) 0)
   (th-save-current)
   (setf (aref *th-state* *th-cur*) +th-waiting+ (aref *th-wait* *th-cur*) wt (aref *th-wait-id* *th-cur*) id
         (aref *th-wake* *th-cur*) wake)
@@ -117,7 +117,7 @@
     (when (and (/= tptr 0) (/= wake 0))
       (hle-write 32 (logand tptr #x1FFFFFFF) (wrap 32 (max 0 (- wake (now-usec) 18))) :le)))
   (setf (aref *th-wait* i) +wt-none+ (aref *th-wait-id* i) 0 (aref *th-wake* i) 0 (aref *th-wait-tptr* i) 0
-        (aref *ctx-gpr* (+ (* i 32) 2)) result)
+        (aref *ctx-gpr* (+ (* i 32) (psp-res-reg))) result)
   (th-ready i 0)
   (setq *hle-resched* 1)
   nil)
@@ -168,7 +168,7 @@
 ;; the running thread to the back of its priority's queue, the scheduler's pick running (itself
 ;; when no other of its priority or better is ready)
 (defun kcore-yield ()
-  (setf (aref (mips-gpr *cpu*) 2) 0)
+  (setf (aref (mips-gpr *cpu*) (psp-res-reg)) 0)
   (th-save-current)
   (th-ready *th-cur* 0)
   (setq *hle-switched* 1)

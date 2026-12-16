@@ -144,8 +144,8 @@
 ;; the special stubs (cpu.lisp): a thread returned (v0 its status); module_start returned
 ;; a thread's end takes 3300 cycles [PPSSPP] THREAD_EXIT_CYCLES
 (defconstant +th-exit-cycles+ 3300)
-(defun thread-return () (hle-eat +th-exit-cycles+) (th-end (th-exit-status (wrap 32 (aref (mips-gpr *cpu*) 2))) 0))
-(defun start-return () (th-end (th-exit-status (wrap 32 (aref (mips-gpr *cpu*) 2))) 0))
+(defun thread-return () (hle-eat +th-exit-cycles+) (th-end (th-exit-status (wrap 32 (aref (mips-gpr *cpu*) (psp-res-reg)))) 0))
+(defun start-return () (th-end (th-exit-status (wrap 32 (aref (mips-gpr *cpu*) (psp-res-reg)))) 0))
 
 ;; a user thread's priority: 8 to 119
 (defmacro th-prio-ok (p) `(and (>= ,p 8) (<= ,p #x77)))
@@ -297,7 +297,7 @@
                              (= (aref *th-prio* i) p))
                     (setq other 1)))
                 (when (= other 1)
-                  (setf (aref (mips-gpr *cpu*) 2) 0)
+                  (setf (aref (mips-gpr *cpu*) (psp-res-reg)) 0)
                   (th-save-current)
                   (th-ready *th-cur* 0)
                   (setq *hle-switched* 1)

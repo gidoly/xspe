@@ -92,22 +92,32 @@
 
 ;; the argument forms of a call of KIND, at the trap (ESP at the return address), using HOOK-LAYOUT :sysv-i386
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *kernel-sp-reg*
+    (abi-reg-number 'sysv-i386 (abi 'sysv-i386 :sp)))
+  (defparameter *kernel-res-reg*
+    (abi-reg-number 'sysv-i386 (first (abi-results 'sysv-i386 :int))))
+  (defparameter *kernel-fastcall-regs*
+    (mapcar (lambda (r) (abi-reg-number 'sysv-i386 r)) '("ECX" "EDX")))
+
   (defun kernel-arg-forms (kind args)
     (if (eq kind :fastcall)
-        (append (loop for i below (min 2 (length args))
-                      collect `(gr c ,(if (= i 0) 1 2)))
-                (loop for place in (hook-layout :sysv-i386 (nthcdr 2 args))
+        (append (loop for r in *kernel-fastcall-regs* for nil in args
+                      collect `(gr c ,r))
+                (loop for place in (hook-layout :sysv-i386 (nthcdr (length *kernel-fastcall-regs*) args))
                       collect `(rd32 (+ sp ,(+ 4 (second place))))))
         (loop for place in (hook-layout :sysv-i386 args)
               collect `(rd32 (+ sp ,(+ 4 (second place)))))))
   (defun kernel-pops (kind bytes)
-    (case kind (:stdcall bytes) (:fastcall (max 0 (- bytes 8))) (t 0))))
+    (case kind (:stdcall bytes) (:fastcall (max 0 (- bytes (* 4 (length *kernel-fastcall-regs*))))) (t 0))))
+
+(defmacro kernel-sp (c) `(gr ,c ,*kernel-sp-reg*))
+(defmacro kernel-res (c) `(gr ,c ,*kernel-res-reg*))
 
 (defun kernel-return (c r ret pops)
   "the caller of the trap gets R in EAX, and goes on at RET with POPS bytes of arguments popped"
   (declare (type i386 c) (type u32 r ret pops))
   (unless (= *k-no-return* 1)
-    (setf (gr c 0) r (i386-eip c) ret (gr c 4) (wrap 32 (+ (gr c 4) 4 pops))))
+    (setf (kernel-res c) r (i386-eip c) ret (kernel-sp c) (wrap 32 (+ (kernel-sp c) 4 pops))))
   nil)
 
 ;; (say-export n): export N's name; (define-kernel-dispatch): KERNEL-CALL, after every body
@@ -128,7 +138,7 @@
   "export N has no body: the run stops, the name said"
   (declare (type i386 c) (type u32 n))
   (host-write-string "kernel: refused: ") (say-export n)
-  (say 0 " (ordinal " (udec n) ") is not described yet; called from " (hex (rd32 (gr c 4)) 8) ", thread "
+  (say 0 " (ordinal " (udec n) ") is not described yet; called from " (hex (rd32 (kernel-sp c)) 8) ", thread "
        (udec *cur*))
   (setq *k-refused* n)
   (cpu-stop 2)
@@ -137,7 +147,7 @@
 (defmacro define-kernel-dispatch ()
   `(defun kernel-call (c n)
      (declare (type i386 c) (type u32 n))
-     (let* ((sp (gr c 4)) (ret (rd32 sp)))
+     (let* ((sp (kernel-sp c)) (ret (rd32 sp)))
        (declare (type u32 sp ret) (ignorable sp ret))
        (setq *k-no-return* 0 *k-resched* 0)
        (when (< n 512) (setf (aref *k-calls* n) (+ (aref *k-calls* n) 1)))

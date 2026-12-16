@@ -32,9 +32,10 @@
   (defun hook-arg-form (type place)
     "the argument of TYPE at PLACE: (:x N) X<N>, (:v N) V<N>, or (:stack OFF) [SP + OFF]"
     (ecase (first place)
-      (:v (if (eq type :f32) `(wrap 32 (aref (a64-v cpu) ,(second place))) `(wrap 64 (aref (a64-v cpu) ,(second place)))))
-      (:x (hook-narrow type `(aref (a64-x cpu) ,(second place))))
-      (:stack (let ((addr `(+ (aref (a64-x cpu) 31) ,(second place))))
+      (:v (let ((vreg (nth (second place) *hook-arg-vregs*)))
+            (if (eq type :f32) `(wrap 32 (aref (a64-v cpu) ,vreg)) `(wrap 64 (aref (a64-v cpu) ,vreg)))))
+      (:x (hook-narrow type `(aref (a64-x cpu) ,(nth (second place) *hook-arg-regs*))))
+      (:stack (let ((addr `(+ (aref (a64-x cpu) ,*hook-sp-reg*) ,(second place))))
                 (cond ((eq type :f32) `(wr32 ,addr))
                       ((eq type :f64) `(wr64 ,addr))
                       (t (hook-narrow type `(wr64 ,addr))))))))
@@ -124,17 +125,19 @@
     (let* ((p (second decl)) (ret (getf p :ret))
            (arg-forms (mapcar (lambda (a place) (hook-arg-form (second a) place))
                               (getf p :args) (hook-layout :aapcs64 (getf p :args))))
+           (ret-place (hook-ret-place :aapcs64 ret))
            (call `(,(hook-fn-name (getf p :handler) (getf p :layouts)) cpu ,@arg-forms)))
-      `(,k ,(if (eq ret :void)
+      `(,k ,(if (null ret-place)
                 call
                 `(let ((v ,call))
                    (when (= *hook-pc-set* 0)
-                     ,(cond ((eq ret :f32) '(setf (aref (a64-v cpu) 0) (wrap 32 v)))
-                            ((eq ret :f64) '(setf (aref (a64-v cpu) 0) (wrap 64 v)))
-                            (t `(setf (aref (a64-x cpu) 0)
-                                      ,(cond ((eq ret :bool) '(if (= v 0) 0 1))
-                                             ((= (hook-int-bits ret) 64) '(wrap 64 v))
-                                             (t `(wrap ,(hook-int-bits ret) v))))))))))))
+                     ,(ecase (first ret-place)
+                        (:v `(setf (aref (a64-v cpu) ,*hook-res-vreg*)
+                                   (wrap ,(if (eq ret :f32) 32 64) v)))
+                        (:x `(setf (aref (a64-x cpu) ,*hook-res-reg*)
+                                   ,(cond ((eq ret :bool) '(if (= v 0) 0 1))
+                                          ((= (hook-int-bits ret) 64) '(wrap 64 v))
+                                          (t `(wrap ,(hook-int-bits ret) v))))))))))))
 
   (defun hook-key-code (key) (ecase key (:any 0) (:sdk 1) (:nvn 2) (:movie 3))))
 
@@ -748,11 +751,11 @@
         (setf (aref *hook-call-v-lo* (+ base i)) (ldb (byte 64 0) v)
               (aref *hook-call-v-hi* (+ base i)) (ldb (byte 64 64) v))))
     (unless (= (wr32 ret-pc) ret-word) (ww32 ret-pc ret-word))
-    (setf (aref (a64-x cpu) 0) a0
-          (aref (a64-x cpu) 1) a1
-          (aref (a64-x cpu) 2) a2
-          (aref (a64-x cpu) 3) a3
-          (aref (a64-x cpu) 30) ret-pc
+    (setf (aref (a64-x cpu) (hook-arg-reg 0)) a0
+          (aref (a64-x cpu) (hook-arg-reg 1)) a1
+          (aref (a64-x cpu) (hook-arg-reg 2)) a2
+          (aref (a64-x cpu) (hook-arg-reg 3)) a3
+          (aref (a64-x cpu) (hook-link-reg)) ret-pc
           (a64-pc cpu) fn
           (a64-npc cpu) fn
           (a64-exc cpu) +exc-none+
@@ -779,14 +782,14 @@
                 (t
                  (setq done 1))))))
     ;; restore A64 registers and outer hook dispatch state unconditionally, preserving callee X0 on clean RET
-    (let ((ret-x0 (aref (a64-x cpu) 0)))
+    (let ((ret-x0 (aref (a64-x cpu) (hook-res-reg))))
       (declare (type (unsigned-byte 64) ret-x0))
       (dotimes (i 32)
         (setf (aref (a64-x cpu) i) (aref *hook-call-x* (+ base i))
               (aref (a64-v cpu) i) (logior (aref *hook-call-v-lo* (+ base i))
                                            (ash (aref *hook-call-v-hi* (+ base i)) 64))))
       (when (= ok 1)
-        (setf (aref (a64-x cpu) 0) ret-x0)))
+        (setf (aref (a64-x cpu) (hook-res-reg)) ret-x0)))
     (setf (a64-pc cpu) (aref *hook-call-pc* d)
           (a64-npc cpu) (aref *hook-call-npc* d)
           (a64-nzcv cpu) (aref *hook-call-nzcv* d)
@@ -815,7 +818,7 @@
     (setf (aref *hook-calls* k) (wrap 64 (+ (aref *hook-calls* k) 1)))
     (hook-run cpu k)
     (setq *hook-depth* d *hook-on-kcpu* prev-k)
-    (when (= *hook-pc-set* 0) (setf (a64-pc cpu) (aref (a64-x cpu) 30)))
+    (when (= *hook-pc-set* 0) (setf (a64-pc cpu) (aref (a64-x cpu) (hook-link-reg))))
     (setq *hook-resumed* 0)
     0))
 
@@ -828,8 +831,8 @@
               2
               (progn
                 (setf (aref *hook-resume* slot) 0)
-                (setq *hook-woke* (wrap 32 (aref (a64-x cpu) 0)))
-                (dotimes (i 8) (setf (aref (a64-x cpu) i) (aref *hook-save* (+ (* slot 8) i))))
+                (setq *hook-woke* (wrap 32 (aref (a64-x cpu) (hook-res-reg))))
+                (hook-restore-arg-regs cpu slot)
                 (hook-enter cpu (- site 1) 1))))
         (let ((site (- n +hook-trap+ 1)))
           (if (>= site *hook-sites*) 2 (hook-enter cpu site 0))))))

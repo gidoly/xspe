@@ -410,7 +410,7 @@
    :variants ((:relative :vtable (:offset-to-top -8 :typeinfo -4 :slot0 0 :slot-bytes 4 :address-point 8)
                :entries (:relative 4) :typeinfo-proxy t))))
 
-;; the MIPS o32 convention: the PS1's (PsyQ's compiler), the N64's (libultra's) and the PS2's programs. $26/$27
+;; the MIPS o32 convention: the PS1's (PsyQ's compiler), the N64's (libultra's) and the PS2 IOP's programs. $26/$27
 ;; (k0, k1) are the kernel's, $1 (at) the assembler's, $28 (gp) the small data's base
 (defabi mips-o32 :isa mips :ref "[SYSVMIPS] 3, \"Function Calling Sequence\""
   :word-bits 32
@@ -433,6 +433,21 @@
 ;; F0 results, 16-byte stack alignment ([PSPSDK])
 (defabi mips-eabi32 :isa mips :ref "[PSPSDK] *(unverified: from memory)*"
   :word-bits 32
+  :float-bits 32
+  :sp "R29" :grows :down :align 16 :red-zone 0
+  :fp "R30" :fp-optional t :link "R31"
+  :args (:int ("R4" "R5" "R6" "R7" "R8" "R9" "R10" "R11")
+         :float ("F12" "F13" "F14" "F15" "F16" "F17" "F18" "F19"))
+  :results (:int ("R2" "R3") :float ("F0" "F1"))
+  :callee-saved ("R16" "R17" "R18" "R19" "R20" "R21" "R22" "R23" "R30")
+  :reserved ((:zero "R0") (:assembler "R1") (:kernel "R26") (:kernel "R27") (:gp "R28"))
+  :object-model nil)
+
+;; the MIPS EABI64 convention: the PS2's EE (R5900, ps2sdk / ee-gcc) programs: 64-bit GPRs, eight integer
+;; argument registers a0-a3 and t0-t3 (R4-R11), eight single-precision float argument registers F12-F19
+;; (R5900 COP1 is single-precision only), v0/v1 (R2/R3) and F0/F1 results, 16-byte stack alignment ([EEUM]; [PS2SDK])
+(defabi mips-eabi64 :isa mips :ref "[PS2SDK] *(unverified: from memory)*"
+  :word-bits 64
   :float-bits 32
   :sp "R29" :grows :down :align 16 :red-zone 0
   :fp "R30" :fp-optional t :link "R31"

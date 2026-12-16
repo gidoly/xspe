@@ -16,6 +16,13 @@
            " has no HLE yet: it returns 0")))
   0)
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun phle-arg-form (place)
+    "the form reading a :mips-eabi32 HOOK-LAYOUT PLACE from C's state"
+    (ecase (first place)
+      (:r `(wrap 32 (aref (mips-gpr c) ,(nth (second place) *phle-arg-regs*))))
+      (:stack `(mem-read 32 (logand (wrap 32 (+ (aref (mips-gpr c) ,*phle-sp-reg*) ,(second place))) #x1FFFFFFF) :le)))))
+
 (defmacro define-psp-dispatch ()
   (let ((decls (remove-if-not (lambda (d) (getf (second d) :nid)) (hook-decls-of :mips-eabi32))))
     `(progn
@@ -38,11 +45,11 @@
                                 for p = (second d)
                                 collect `(,(getf p :nid)
                                           (,(getf p :handler)
-                                           ,@(loop for place in (hook-layout :mips-eabi32 (getf p :args))
-                                                   collect `(wrap 32 (aref (mips-gpr c) ,(+ 4 (second place))))))))
+                                           ,@(mapcar #'phle-arg-form (hook-layout :mips-eabi32 (getf p :args))))))
                         (t (hle-unknown index)))))
               (when (= *hle-switched* 0)
-                (setf (aref (mips-gpr *cpu*) 2) (wrap 32 r) (aref (mips-gpr *cpu*) 3) (wrap 32 *hle-hi*))
+                (setf (aref (mips-gpr *cpu*) (psp-res-reg 0)) (wrap 32 r)
+                      (aref (mips-gpr *cpu*) (psp-res-reg 1)) (wrap 32 *hle-hi*))
                 ;; the waits whose time passed during the call end now (a better thread among them runs)
                 (th-wake-due))
               (when (= *hle-resched* 1) (kcore-resched)))))

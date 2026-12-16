@@ -19,7 +19,7 @@
 
 (defun hle-fail (cpu)
   (declare (type ppu cpu))
-  (setf (aref (ppu-gpr cpu) 3) (wrap 64 (sext 32 *hle-unimplemented-result*)))
+  (hle-set-result cpu s32 *hle-unimplemented-result*)
   (hle-return cpu))
 
 (defconstant hle-unbound-max 16384)

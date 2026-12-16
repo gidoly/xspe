@@ -23,6 +23,20 @@
 
 (in-package :sys.psp)
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *phle-arg-regs*
+    (mapcar (lambda (r) (abi-reg-number 'mips-eabi32 r)) (abi-args 'mips-eabi32 :int)))
+  (defparameter *phle-res-regs*
+    (mapcar (lambda (r) (abi-reg-number 'mips-eabi32 r)) (abi-results 'mips-eabi32 :int)))
+  (defparameter *phle-sp-reg* (abi-reg-number 'mips-eabi32 (abi 'mips-eabi32 :sp)))
+  (defparameter *phle-gp-reg* (abi-reg-number 'mips-eabi32 (abi-reserved 'mips-eabi32 :gp)))
+  (defparameter *phle-link-reg* (abi-reg-number 'mips-eabi32 (abi 'mips-eabi32 :link))))
+(defmacro psp-arg-reg (i) (nth i *phle-arg-regs*))
+(defmacro psp-res-reg (&optional (i 0)) (nth i *phle-res-regs*))
+(defmacro psp-sp-reg () *phle-sp-reg*)
+(defmacro psp-gp-reg () *phle-gp-reg*)
+(defmacro psp-link-reg () *phle-link-reg*)
+
 (defconstant +max-threads+ 64)
 (defconstant +cpu-go+ 0)
 (defconstant +cpu-stop+ 1)
@@ -151,9 +165,9 @@
   ;; the kernel starts a thread with FCR31 = 00000E00h: invalid, divide by zero and overflow enabled
   ;; [PSPAUTOTESTS] cpu/fpu/fcr
   (setf (aref *ctx-misc* (+ (* i 8) 4)) #xE00)
-  (setf (aref *ctx-gpr* (+ (* i 32) 4)) a0 (aref *ctx-gpr* (+ (* i 32) 5)) a1
-        (aref *ctx-gpr* (+ (* i 32) 28)) gp (aref *ctx-gpr* (+ (* i 32) 29)) sp
-        (aref *ctx-gpr* (+ (* i 32) 31)) ra
+  (setf (aref *ctx-gpr* (+ (* i 32) (psp-arg-reg 0))) a0 (aref *ctx-gpr* (+ (* i 32) (psp-arg-reg 1))) a1
+        (aref *ctx-gpr* (+ (* i 32) (psp-gp-reg))) gp (aref *ctx-gpr* (+ (* i 32) (psp-sp-reg))) sp
+        (aref *ctx-gpr* (+ (* i 32) (psp-link-reg))) ra
         (aref *ctx-misc* (+ (* i 8) 2)) pc (aref *ctx-misc* (+ (* i 8) 3)) (wrap 32 (+ pc 4)))
   nil)
 
@@ -182,7 +196,7 @@
 (declaim (notinline th-timeout))
 (defun th-timeout (i)
   (declare (type u32 i))
-  (setf (aref *th-wake* i) 0 (aref *th-wait* i) 0 (aref *ctx-gpr* (+ (* i 32) 2)) 0)
+  (setf (aref *th-wake* i) 0 (aref *th-wait* i) 0 (aref *ctx-gpr* (+ (* i 32) (psp-res-reg))) 0)
   (th-ready i 0)
   nil)
 

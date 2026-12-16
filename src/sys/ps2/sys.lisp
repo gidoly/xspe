@@ -12,7 +12,7 @@
 
 (in-package :sys.ps2)
 
-(defmacro arg (n) `(gpr32 ,(+ 4 n)))
+(defmacro arg (n) `(gpr32 ,(abi-reg-number 'mips-eabi64 (nth n (abi-args 'mips-eabi64 :int)))))
 (defmacro peek32 (va) `(ram-read32 (ee-addr ,va)))
 (defmacro poke32 (va v) `(ram-write32 (ee-addr ,va) (wrap 32 ,v)))
 
@@ -209,10 +209,10 @@
             (setf (aref *sema-count* id) (+ (aref *sema-count* id) 1)))
         id)))
 
-;;; ---- declarative EE syscall hooks (:mips-o32, src/core/hook.lisp) ---------------------------
+;;; ---- declarative EE syscall hooks (:mips-eabi64, src/core/hook.lisp) ------------------------
 
 (define-swi-hook-macro defps2-sc
-  :abi :mips-o32
+  :abi :mips-eabi64
   :at #x80000180
   :selector :imm
   :selector-mask nil
@@ -222,8 +222,8 @@
   :cpu-sym nil
   :extra-params ((n (signed-byte 32)))
   :arg-type (unsigned-byte 32)
-  :reg-form (lambda (idx) `(gpr32 ,(+ 4 idx)))
-  :stack-form (lambda (off) `(peek32 (+ (gpr32 29) ,off)))
+  :reg-form (lambda (idx) `(gpr32 ,(abi-reg-number 'mips-eabi64 (nth idx (abi-args 'mips-eabi64 :int)))))
+  :stack-form (lambda (off) `(peek32 (+ (gpr32 ,(abi-number mips-eabi64 :sp)) ,off)))
   :ret-form (lambda (place expr) (declare (ignore place)) `(set-v0 ,expr)))
 
 ;; Zero-returning stubs and unimplemented syscall families
@@ -287,7 +287,7 @@
         -1
         (progn
           (setf (aref *alarm-used* i) 1 (aref *alarm-due* i) (+ *ee-cycles* (* (logand hsyncs #xFFFF) *hsync-cycles*))
-                (aref *alarm-addr* i) handler (aref *alarm-arg* i) arg (aref *alarm-gp* i) (gpr32 28)
+                (aref *alarm-addr* i) handler (aref *alarm-arg* i) arg (aref *alarm-gp* i) (gpr32 (ee-gp-reg))
                 (aref *alarm-time* i) hsyncs)
           (+ i 1)))))
 
@@ -493,7 +493,7 @@
 (defps2-sc #x7F "ps2::GetMemorySize" :ret :u32 :args () +ram-size+)
 
 (define-swi-dispatch ps2-syscall-dispatch
-  :abi :mips-o32
+  :abi :mips-eabi64
   :at #x80000180
   :mask nil
   :cpu-sym nil
@@ -508,7 +508,7 @@
 
 (defun kern-syscall ()
   "the EE stopped on `syscall`: do it, then continue after it (or switch threads)"
-  (let* ((n (sext 32 (gpr32 3))) (pc (mips-pc *ee*)) (an (abs n)))
+  (let* ((n (sext 32 (gpr32 (ee-res-reg 1)))) (pc (mips-pc *ee*)) (an (abs n)))
     (setf (mips-exc *ee*) 0)
     (setq *kern-syscalls* (wrap 32 (+ *kern-syscalls* 1)))
     (when (and (/= *cur* 0) (= *in-irq* 0) (/= n -4096) (/= n -4097)) (setf (aref *thr-last-sc* *cur*) (wrap 32 n)))
@@ -519,17 +519,17 @@
     (when (= n -4097)                   ; a custom syscall's function returned: ra and pc again
       (when (> *custom-depth* 0)
         (setq *custom-depth* (- *custom-depth* 1))
-        (setf (aref (mips-gpr *ee*) 31) (aref *custom-ra* *custom-depth*)
+        (setf (aref (mips-gpr *ee*) (ee-link-reg)) (aref *custom-ra* *custom-depth*)
               (aref (mips-cop0 *ee*) 12) (aref *custom-sr* *custom-depth*))
         (isa.mips:mips-reset *ee* (aref *custom-pc* *custom-depth*)))
       (return-from kern-syscall nil))
     (when (and (< an 256) (/= (ram-read32 (+ +custom-table+ (* 4 an))) 0) (< *custom-depth* 16))
-      (setf (aref *custom-ra* *custom-depth*) (aref (mips-gpr *ee*) 31)
+      (setf (aref *custom-ra* *custom-depth*) (aref (mips-gpr *ee*) (ee-link-reg))
             (aref *custom-pc* *custom-depth*) (wrap 32 (+ pc 4))
             (aref *custom-sr* *custom-depth*) (aref (mips-cop0 *ee*) 12))
       (setf (aref (mips-cop0 *ee*) 12) (logior (aref (mips-cop0 *ee*) 12) 2))
       (setq *custom-depth* (+ *custom-depth* 1))
-      (setf (aref (mips-gpr *ee*) 31) +stub-custom-ret+)
+      (setf (aref (mips-gpr *ee*) (ee-link-reg)) +stub-custom-ret+)
       (isa.mips:mips-reset *ee* (ram-read32 (+ +custom-table+ (* 4 an))))
       (return-from kern-syscall nil))
     (isa.mips:mips-reset *ee* (wrap 32 (+ pc 4)))

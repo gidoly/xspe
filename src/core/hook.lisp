@@ -51,11 +51,15 @@
 ;;;;   :mips-o32      (:r N) the Nth word register (a0-a3), (:rr N) an even
 ;;;;                  pair, (:stack OFFSET) the word at OFFSET above the stack
 ;;;;                  pointer (home area included); integers only ([SYSVMIPS];
-;;;;                  the PS1 BIOS, the N64's libultra, the PS2 EE kernel)
+;;;;                  the PS1 BIOS, the N64's libultra, the PS2 IOP kernel)
 ;;;;   :mips-eabi32   (:r N) the Nth of a0-a3, t0-t3 (R4-R11), (:rr N) an even
 ;;;;                  pair, (:s N) the Nth of F12-F19, (:stack OFFSET) 4-byte
 ;;;;                  aligned stack offset; result in R2 (:r 0), R2:R3 (:rr 0),
 ;;;;                  or F0 (:s 0) ([PSPSDK]; PSP)
+;;;;   :mips-eabi64   (:r N) the Nth 64-bit register of a0-a3, t0-t3 (R4-R11),
+;;;;                  (:s N) the Nth of F12-F19, (:stack OFFSET) 8-byte aligned
+;;;;                  stack offset; result in R2 (:r 0) or F0 (:s 0) ([PS2SDK];
+;;;;                  PS2 EE)
 ;;;;   :win64         (:gpr N) the Nth of RCX RDX R8 R9, (:xmm N) XMM0-XMM3, (:stack
 ;;;;                  N) the Nth eightbyte above the return address: one slot for
 ;;;;                  each position, whichever its class, so argument I (from 0) is
@@ -642,18 +646,27 @@
                           (t (on-stack ty)))))
                 args))))
 
-  (defun hook-layout-ppc64-elf (args)
-    ;; 64-bit PowerPC ELF: R3-R10 (:r 0..7) for ints (all 64-bit words), F1-F13 (:f 0..12) for f32/f64,
-    ;; overflow to 8-byte aligned parameter save area slots (:stack OFFSET)
+  (defun hook-layout-fixed64 (abi float-tag args)
+    "Place ARGS in ABI with 64-bit GPR slots (:r 0..) and FLOAT-TAG float slots, overflowing to 8-byte stack slots."
     (let ((ni 0) (nf 0) (nsaa 0)
-          (maxi (hook-abi-count 'ppc64-elf :int))
-          (maxf (hook-abi-count 'ppc64-elf :float)))
+          (maxi (hook-abi-count abi :int))
+          (maxf (hook-abi-count abi :float)))
       (mapcar (lambda (a)
                 (let ((ty (second a)))
-                  (cond ((and (hook-float-p ty) (< nf maxf)) (prog1 (list :f nf) (incf nf)))
+                  (cond ((and (hook-float-p ty) (< nf maxf)) (prog1 (list float-tag nf) (incf nf)))
                         ((and (not (hook-float-p ty)) (< ni maxi)) (prog1 (list :r ni) (incf ni)))
                         (t (prog1 (list :stack nsaa) (incf nsaa 8))))))
               args)))
+
+  (defun hook-layout-mips-eabi64 (args)
+    ;; MIPS EABI64 (PS2 EE R5900): 64-bit GPRs R4-R11 (:r 0..7) for ints,
+    ;; F12-F19 (:s 0..7) for floats, overflow to 8-byte aligned stack slots (:stack OFFSET)
+    (hook-layout-fixed64 'mips-eabi64 :s args))
+
+  (defun hook-layout-ppc64-elf (args)
+    ;; 64-bit PowerPC ELF: R3-R10 (:r 0..7) for ints (all 64-bit words), F1-F13 (:f 0..12) for f32/f64,
+    ;; overflow to 8-byte aligned parameter save area slots (:stack OFFSET)
+    (hook-layout-fixed64 'ppc64-elf :f args))
 
   (defun hook-layout (abi args &optional variadic)
     "the place of each of ARGS ((NAME TYPE) ...) in ABI's call (ABI a DEFABI name, a keyword)"
@@ -665,6 +678,7 @@
       (:aapcs32 (hook-layout-aapcs32 args variadic))
       (:mips-o32 (hook-layout-o32 args))
       (:mips-eabi32 (hook-layout-mips-eabi32 args))
+      (:mips-eabi64 (hook-layout-mips-eabi64 args))
       (:ppc32-eabi (hook-layout-ppc32-eabi args))
       (:ppc64-elf (hook-layout-ppc64-elf args))
       (:sh-elf (hook-layout-sh-elf args))))
@@ -684,6 +698,7 @@
           ((eq abi :mips-eabi32) (cond ((hook-float-p ret) '(:s 0))
                                        ((member ret '(:u64 :i64)) '(:rr 0))
                                        (t '(:r 0))))
+          ((eq abi :mips-eabi64) (if (hook-float-p ret) '(:s 0) '(:r 0)))
           ((eq abi :ppc32-eabi) (cond ((hook-float-p ret) '(:f 0))
                                       ((member ret '(:u64 :i64)) '(:rr 0))
                                       (t '(:r 0))))

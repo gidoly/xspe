@@ -89,8 +89,22 @@
 (defparameter *kern-exit* 0)              ; 1 once the program exited
 (defparameter *kern-syscalls* 0)
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *ee-arg-regs*
+    (mapcar (lambda (r) (abi-reg-number 'mips-eabi64 r)) (abi-args 'mips-eabi64 :int)))
+  (defparameter *ee-res-regs*
+    (mapcar (lambda (r) (abi-reg-number 'mips-eabi64 r)) (abi-results 'mips-eabi64 :int)))
+  (defparameter *ee-sp-reg* (abi-reg-number 'mips-eabi64 (abi 'mips-eabi64 :sp)))
+  (defparameter *ee-gp-reg* (abi-reg-number 'mips-eabi64 (abi-reserved 'mips-eabi64 :gp)))
+  (defparameter *ee-link-reg* (abi-reg-number 'mips-eabi64 (abi 'mips-eabi64 :link))))
+(defmacro ee-arg-reg (i) (nth i *ee-arg-regs*))
+(defmacro ee-res-reg (&optional (i 0)) (nth i *ee-res-regs*))
+(defmacro ee-sp-reg () *ee-sp-reg*)
+(defmacro ee-gp-reg () *ee-gp-reg*)
+(defmacro ee-link-reg () *ee-link-reg*)
+
 (defmacro gpr32 (r) `(ldb (byte 32 0) (aref (mips-gpr *ee*) ,r)))
-(defmacro set-v0 (v) `(setf (aref (mips-gpr *ee*) 2) (wrap 64 (sext 32 (wrap 32 ,v)))))
+(defmacro set-v0 (v) `(setf (aref (mips-gpr *ee*) (ee-res-reg)) (wrap 64 (sext 32 (wrap 32 ,v)))))
 
 ;;; ---- contexts --------------------------------------------------------------------------------
 
@@ -141,10 +155,10 @@
   (let ((g (* id 64)) (m (* id 11)))
     (dotimes (r 64) (setf (aref *ctx-gpr* (+ g r)) 0))
     (dotimes (k 11) (setf (aref *ctx-misc* (+ m k)) 0))
-    (setf (aref *ctx-gpr* (+ g 4)) arg
-          (aref *ctx-gpr* (+ g 28)) (aref *thr-gp* id)
-          (aref *ctx-gpr* (+ g 29)) (wrap 32 (- (+ (aref *thr-stack* id) (aref *thr-stack-size* id)) +stackres+))
-          (aref *ctx-gpr* (+ g 31)) +stub-thread-exit+
+    (setf (aref *ctx-gpr* (+ g (ee-arg-reg 0))) arg
+          (aref *ctx-gpr* (+ g (ee-gp-reg))) (aref *thr-gp* id)
+          (aref *ctx-gpr* (+ g (ee-sp-reg))) (wrap 32 (- (+ (aref *thr-stack* id) (aref *thr-stack-size* id)) +stackres+))
+          (aref *ctx-gpr* (+ g (ee-link-reg))) +stub-thread-exit+
           (aref *ctx-misc* (+ m 5)) entry (aref *ctx-misc* (+ m 6)) (wrap 32 (+ entry 4))
           (aref *ctx-misc* (+ m 7)) (wrap 32 (+ entry 8))))
   nil)
@@ -204,7 +218,7 @@
 (defun thr-wake (id v0)
   "thread ID stops waiting: its syscall returns V0"
   (declare (type (unsigned-byte 32) id v0))
-  (ctx-set-gpr id 2 (wrap 64 (sext 32 v0)))
+  (ctx-set-gpr id (ee-res-reg) (wrap 64 (sext 32 v0)))
   (if (= (aref *thr-status* id) 12)
       (setf (aref *thr-status* id) 8 (aref *thr-wait* id) 0)
       (thr-ready id))
@@ -277,7 +291,7 @@
       (when (= (aref *h-kind* h) 0) (setq id h) (return)))
     (when (= id 0) (return-from handler-add #xFFFFFFFF))
     (setf (aref *h-kind* id) kind (aref *h-on* id) 1 (aref *h-cause* id) cause (aref *h-addr* id) addr
-          (aref *h-arg* id) arg (aref *h-gp* id) (gpr32 28))
+          (aref *h-arg* id) arg (aref *h-gp* id) (gpr32 (ee-gp-reg)))
     (cond ((= next 0) (setq *h-lo* (- *h-lo* 1)) (setf (aref *h-pos* id) *h-lo*))
           ((or (= next #xFFFFFFFF) (>= next +max-handlers+) (= (aref *h-kind* next) 0))
            (setq *h-hi* (+ *h-hi* 1)) (setf (aref *h-pos* id) *h-hi*))
@@ -314,8 +328,12 @@
   "call a handler at ADDR on the interrupt stack, returning to the stub"
   (declare (type (unsigned-byte 32) addr a0 a1 a2 gp))
   (let ((g (mips-gpr *ee*)))
-    (setf (aref g 4) a0 (aref g 5) a1 (aref g 6) a2 (aref g 28) (wrap 64 (sext 32 gp))
-          (aref g 29) (- +kstack-top+ #x100) (aref g 31) +stub-irq-ret+)
+    (setf (aref g (ee-arg-reg 0)) a0
+          (aref g (ee-arg-reg 1)) a1
+          (aref g (ee-arg-reg 2)) a2
+          (aref g (ee-gp-reg)) (wrap 64 (sext 32 gp))
+          (aref g (ee-sp-reg)) (- +kstack-top+ #x100)
+          (aref g (ee-link-reg)) +stub-irq-ret+)
     (isa.mips:mips-reset *ee* addr))
   nil)
 
@@ -358,7 +376,7 @@
 
 (defun irq-return ()
   "a handler returned (the stub's syscall): the next one, unless it returned a negative value"
-  (if (and (/= *irq-kind* 3) (>= (sext 32 (gpr32 2)) 0) (irq-next))
+  (if (and (/= *irq-kind* 3) (>= (sext 32 (gpr32 (ee-res-reg))) 0) (irq-next))
       nil
       (irq-end))
   nil)

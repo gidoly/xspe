@@ -37,7 +37,7 @@
 
 (defun fmt-args-direct (cpu fixed)
   (declare (type a64 cpu) (type (unsigned-byte 8) fixed))
-  (setq *fmt-va* 0 *fmt-gr* fixed *fmt-stack* (aref (a64-x cpu) 31))
+  (setq *fmt-va* 0 *fmt-gr* fixed *fmt-stack* (aref (a64-x cpu) (hook-sp-reg)))
   nil)
 
 (defun fmt-args-va (ap)
@@ -62,7 +62,7 @@
                (declare (type (unsigned-byte 64) v))
                (setq *fmt-stack* (+ *fmt-stack* 8))
                v)))
-        ((< *fmt-gr* 8)
+        ((< *fmt-gr* (length *hook-arg-regs*))
          (let ((r *fmt-gr*))
            (declare (type (unsigned-byte 8) r))
            (setq *fmt-gr* (+ r 1))

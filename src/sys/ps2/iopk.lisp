@@ -122,8 +122,8 @@
 
   (defun iop-arg-form (place)
     (ecase (first place)
-      (:r `(iop-gpr ,(+ 4 (second place))))
-      (:stack `(iop-mem32 (+ (iop-gpr 29) ,(second place)))))))
+      (:r `(iop-gpr ,(abi-reg-number 'mips-o32 (nth (second place) (abi-args 'mips-o32 :int)))))
+      (:stack `(iop-mem32 (+ (iop-gpr ,(abi-number mips-o32 :sp)) ,(second place)))))))
 
 (defmacro defiop-fn (lib nums name &rest proto-and-body)
   "Declare IOP kernel HLE export(s) NUMS of library LIB on src/core/hook.lisp (:mips-o32).

@@ -9,7 +9,7 @@
 
 (defmacro hookclob-print ()
   `(progn
-     ,@(loop for abi in '(:sysv-x86-64 :win64 :aapcs64 :mips-o32 :mips-eabi32 :aapcs32 :sysv-i386 :ppc32-eabi :ppc64-elf :sh-elf)
+     ,@(loop for abi in '(:sysv-x86-64 :win64 :aapcs64 :mips-o32 :mips-eabi32 :mips-eabi64 :aapcs32 :sysv-i386 :ppc32-eabi :ppc64-elf :sh-elf)
              collect `(format t "~(~A~): void ~S, u32 ~S, u64 ~S, f64 ~S~%" ,abi
                               ',(hook-clobbers "t" abi '(:ret :void)) ',(hook-clobbers "t" abi '(:ret :u32))
                               ',(hook-clobbers "t" abi '(:ret :u64)) ',(hook-clobbers "t" abi '(:ret :f64))))
@@ -36,6 +36,11 @@
                                            (f0 :f32) (i :u64))))
      (format t "ret mips-eabi32: ~S~%"
              ',(mapcar (lambda (r) (hook-ret-place :mips-eabi32 r)) '(:void :u32 :u64 :f32 :f64)))
+     (format t "layout mips-eabi64: ~S~%"
+             ',(hook-layout :mips-eabi64 '((a :u32) (b :u64) (c :u32) (d :u32) (e :u32) (f :u32) (g :u32) (h :u32)
+                                           (f0 :f32) (i :u64))))
+     (format t "ret mips-eabi64: ~S~%"
+             ',(mapcar (lambda (r) (hook-ret-place :mips-eabi64 r)) '(:void :u32 :u64 :f32 :f64)))
      (format t "layout sh-elf: ~S~%"
              ',(hook-layout :sh-elf '((a :u32) (b :u64) (c :u32) (d :u32)
                                       (f0 :f32) (d0 :f64) (f1 :f32) (x :u64))))

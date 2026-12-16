@@ -16,7 +16,7 @@ set(XSPE_GUESTS mips gs vu)
 set(XSPE_MACHINE_MODES hle)
 # the main CPU's model, which a window's title names after the machine (cmake/switch.cmake): the EE's R5900
 set(XSPE_MACHINE_CPU r5900)
-set(XSPE_MACHINE_ABI mips-o32)
+set(XSPE_MACHINE_ABI mips-eabi64)
 # the guest whose recompiler runs the R5900 (cmake/switch.cmake, cmake/recpairs.cmake)
 set(XSPE_MACHINE_REC mips)
 set(XSPE_MACHINE_AREAS)

@@ -48,6 +48,19 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
+  (defparameter *hle-arg-regs*
+    (mapcar (lambda (r) (abi-reg-number 'ppc64-elf r)) (abi-args 'ppc64-elf :int)))
+  (defparameter *hle-arg-fprs*
+    (mapcar (lambda (r) (parse-integer r :start 1)) (abi-args 'ppc64-elf :float)))
+  (defparameter *hle-res-reg*
+    (abi-reg-number 'ppc64-elf (first (abi-results 'ppc64-elf :int))))
+  (defparameter *hle-res-fpr*
+    (parse-integer (first (abi-results 'ppc64-elf :float)) :start 1))
+  (defparameter *hle-sp-reg*
+    (abi-reg-number 'ppc64-elf (abi 'ppc64-elf :sp)))
+  (defparameter *hle-toc-reg*
+    (abi-reg-number 'ppc64-elf (abi-reserved 'ppc64-elf :toc)))
+
   (defparameter *hle-int-types*
     '((u8 8 nil) (u16 16 nil) (u32 32 nil) (u64 64 nil)
       (s8 8 t) (s16 16 t) (s32 32 t) (s64 64 t)))
@@ -75,11 +88,13 @@
                   (when (eq name 'cpu) (error "an HLE parameter may not be called CPU"))
                   (ecase (hle-type-kind type)
                     (:int
-                     (when (and syscall (>= g 8)) (error "a syscall takes at most 8 arguments"))
+                     (when (and syscall (>= g (length *hle-arg-regs*)))
+                       (error "a syscall takes at most ~D arguments" (length *hle-arg-regs*)))
                      (prog1 (hle-convert type `(hle-arg-gpr cpu ,g)) (incf g)))
                     (:float
-                     (when (>= f 13) (error "more than 13 float arguments"))
-                     (prog1 (hle-convert type `(hle-fpr cpu ,(+ 1 f))) (incf f))))))
+                     (when (>= f (length *hle-arg-fprs*))
+                       (error "more than ~D float arguments" (length *hle-arg-fprs*)))
+                     (prog1 (hle-convert type `(hle-fpr cpu ,(nth f *hle-arg-fprs*))) (incf f))))))
               params)))
 
   (defun hle-split-options (body)
@@ -117,32 +132,32 @@
 (defmacro hle-gpr (cpu n) `(aref (ppu-gpr ,cpu) ,n))
 (defmacro hle-fpr (cpu n) `(aref (ppu-fpr ,cpu) ,n))
 
-;; the raw 64-bit integer argument slot i (0-based): r3+i, then the stack
+;; the raw 64-bit integer argument slot i (0-based): ppc64-elf's :int arg regs, then the stack
 (defmacro hle-arg-gpr (cpu i)
-  (if (< i 8)
-      `(aref (ppu-gpr ,cpu) ,(+ 3 i))
-      `(mem-read 64 (+ (aref (ppu-gpr ,cpu) 1) ,(+ 48 (* 8 i))))))
+  (if (< i (length *hle-arg-regs*))
+      `(aref (ppu-gpr ,cpu) ,(nth i *hle-arg-regs*))
+      `(mem-read 64 (+ (aref (ppu-gpr ,cpu) ,*hle-sp-reg*) ,(+ 48 (* 8 i))))))
 
-;; store V as the result of TYPE (r3 or f1)
+;; store V as the result of TYPE (ppc64-elf's :int or :float result register)
 (defmacro hle-set-result (cpu type v)
   (let ((i (assoc type *hle-int-types*)))
-    (cond ((and i (third i)) `(setf (aref (ppu-gpr ,cpu) 3) (wrap 64 (sext ,(second i) ,v))))
-          (i `(setf (aref (ppu-gpr ,cpu) 3) (ldb (byte ,(second i) 0) ,v)))
-          ((member type '(f32 f64)) `(setf (aref (ppu-fpr ,cpu) 1) (f64-bits ,v)))
+    (cond ((and i (third i)) `(setf (aref (ppu-gpr ,cpu) ,*hle-res-reg*) (wrap 64 (sext ,(second i) ,v))))
+          (i `(setf (aref (ppu-gpr ,cpu) ,*hle-res-reg*) (ldb (byte ,(second i) 0) ,v)))
+          ((member type '(f32 f64)) `(setf (aref (ppu-fpr ,cpu) ,*hle-res-fpr*) (f64-bits ,v)))
           (t (error "bad result type ~S" type)))))
 
 ;; return from the called function: continue at LR
 (defmacro hle-return (cpu) `(setf (ppu-npc ,cpu) (ppu-lr ,cpu)))
 
 ;; continue in the guest function whose descriptor is at OPD, with
-;; arguments ARGS in r3.., returning to LR
+;; arguments ARGS in ppc64-elf's :int arg regs, returning to LR
 (defmacro hle-tail-call (cpu opd lr &rest args)
   (let ((d (gensym "OPD")) (c (gensym "CPU")))
     `(let ((,c ,cpu) (,d ,opd))
        (setf (ppu-npc ,c) (mem-read 32 ,d)
-             (aref (ppu-gpr ,c) 2) (mem-read 32 (+ ,d 4))
+             (aref (ppu-gpr ,c) ,*hle-toc-reg*) (mem-read 32 (+ ,d 4))
              (ppu-lr ,c) (ldb (byte 64 0) ,lr))
-       ,@(loop for a in args for r from 3
+       ,@(loop for a in args for r in *hle-arg-regs*
                collect `(setf (aref (ppu-gpr ,c) ,r) (ldb (byte 64 0) ,a)))
        nil)))
 
