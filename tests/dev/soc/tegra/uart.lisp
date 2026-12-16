@@ -127,7 +127,25 @@
            '(1 #x04))
     (check "MCR RTS without RTS_EN: RTS as written" (progn (ur u 0) (uw u #x10 0) (sl-rts l)) 0)
     (uw u #x20 8)
-    (check "INVERT_RTS flips the pin" (sl-rts l) 1)))
+    (check "INVERT_RTS flips the pin" (sl-rts l) 1)
+    ;; Loopback break (LCR SET_B) -> IIR=6 (RLS), LSR.BRK|RDR, LSR read clears BRK
+    (let ((ub (uart-new)))
+      (uw ub #x08 #x07)
+      (uw ub #x10 #x10)
+      (uw ub #x04 #x04)
+      (uw ub #x0C #x43)
+      (check "loopback LCR SET_B raises RLS IRQ (IIR 6) and sets LSR BRK|RDR"
+             (list (logand (ur ub #x08) #x0F) (dev-irq ub) (logand (ur ub #x14) #x11))
+             '(6 1 #x11))
+      (check "reading LSR clears BRK and drops IRQ while RBR holds break byte 0"
+             (list (dev-irq ub) (logand (ur ub #x14) #x11) (ur ub 0))
+             '(0 1 0))
+      (uw ub #x0C #x03)
+      (uw ub #x10 0)
+      (uw ub #x0C #x43)
+      (check "non-loopback LCR SET_B does not latch LSR.BRK or refuse"
+             (list (logand (ur ub #x14) #x10) (dev-refused ub))
+             '(0 0)))))
 
 (defun uart-main ()
   (test-reset) (test-horizon-tx) (test-rx-flow) (test-cts) (test-loop-and-modes)

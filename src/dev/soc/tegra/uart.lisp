@@ -117,6 +117,7 @@
   (stream 0 :type (unsigned-byte 32))    ; 1 while bytes come in (an EORD to come at their end)
   (quiet 0 :type (unsigned-byte 64))     ; µs with no byte received and no RBR read
   (vstat 0 :type (unsigned-byte 32))     ; VENDOR_STATUS's TX_OVERRUN and RX_UNDERRUN
+  (brk 0 :type (unsigned-byte 32))       ; 1 when break (LCR SET_B) received in loopback (UNVERIFIED timing)
   (sent 0 :type (unsigned-byte 32))      ; bytes written to THR since the last look (for the THR latch)
   (moved 0 :type (unsigned-byte 64))     ; bytes the transmitter put on the line
   (taken 0 :type (unsigned-byte 64)))    ; bytes the receiver took from it
@@ -130,7 +131,7 @@
   (setf (tuart-r u #x24) 1)
   (setf (tuart-txr u) 0 (tuart-txn u) 0 (tuart-rxr u) 0 (tuart-rxn u) 0 (tuart-ier u) 0 (tuart-fcr u) 0
         (tuart-dll u) 0 (tuart-dlm u) 0 (tuart-deltas u) 0 (tuart-thre u) 0 (tuart-timeout u) 0 (tuart-eord u) 0
-        (tuart-stream u) 0 (tuart-quiet u) 0 (tuart-vstat u) 0 (tuart-sent u) 0 (tuart-moved u) 0 (tuart-taken u) 0)
+        (tuart-stream u) 0 (tuart-quiet u) 0 (tuart-vstat u) 0 (tuart-brk u) 0 (tuart-sent u) 0 (tuart-moved u) 0 (tuart-taken u) 0)
   (serial-reset (tuart-link u))
   (setf (tuart-lines u) (tuart-msr-lines u))
   (tuart-line u)
@@ -232,7 +233,8 @@
   "IIR 3:0: the highest interrupt pending and enabled, 1 for none"
   (declare (type tegra-uart u))
   (let ((ier (tuart-ier u)) (n (tuart-rxn u)))
-    (cond ((and (logbitp 0 ier) (> n 0) (>= n (tuart-rx-trig u))) 4)
+    (cond ((and (logbitp 2 ier) (= (tuart-brk u) 1)) 6)
+          ((and (logbitp 0 ier) (> n 0) (>= n (tuart-rx-trig u))) 4)
           ((and (logbitp 4 ier) (= (tuart-timeout u) 1) (> n 0)) #xC)
           ((and (logbitp 5 ier) (= (tuart-eord u) 1)) 8)
           ((and (logbitp 1 ier) (= (tuart-thre u) 1)) 2)
@@ -259,7 +261,8 @@
 (defun tuart-lsr (u)
   (declare (type tegra-uart u))
   (let ((tx (tuart-txn u)) (rx (tuart-rxn u)))
-    (logior (if (= rx 0) #x200 0) (if (= tx (tuart-depth u)) #x100 0) (if (= tx 0) #x60 0) (if (> rx 0) 1 0))))
+    (logior (if (= rx 0) #x200 0) (if (= tx (tuart-depth u)) #x100 0) (if (= tx 0) #x60 0)
+            (if (= (tuart-brk u) 1) #x10 0) (if (> rx 0) 1 0))))
 
 (defun tuart-read (u off)
   (declare (type tegra-uart u) (type u32 off))
@@ -279,7 +282,10 @@
                    (let ((id (tuart-iir-id u)))
                      (when (= id 2) (setf (tuart-thre u) 0))
                      (logior id (if (tuart-fifo-p u) #x40 0))))
-                  ((= off #x14) (tuart-lsr u))
+                  ((= off #x14)
+                   (let ((v (tuart-lsr u)))
+                     (setf (tuart-brk u) 0)
+                     v))
                   ((= off #x18)
                    (let ((v (logior (tuart-lines u) (tuart-deltas u))))
                      (setf (tuart-deltas u) 0)
@@ -320,9 +326,11 @@
                  (setf (tuart-txn u) 0 (tuart-txr u) 0))
 )))
           ((= off #x0C)
-           (dev-store u off v mask)
-           (when (logbitp 6 (tuart-r u off))
-             (dev-refuse u 1 "tegra uart: a break (LCR SET_B) is not modelled")))
+           (let ((was-brk (logbitp 6 (tuart-r u off))))
+             (dev-store u off v mask)
+             (when (and (not was-brk) (logbitp 6 (tuart-r u off)) (tuart-loop-p u))
+               (when (< (tuart-rxn u) (tuart-depth u)) (tuart-rx-push u 0))
+               (setf (tuart-brk u) 1))))
           ((= off #x20)
            (dev-store u off v mask)
            (when (/= (logand (tuart-r u off) #x83) 0)
