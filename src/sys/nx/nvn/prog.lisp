@@ -63,12 +63,15 @@
 (defconstant +nvn-ctrl-ounce-ver+ #xC9)   ; Ounce (API 231) control section version (nvn_section.h, UNVERIFIED)
 (defconstant +nvn-ctrl-ounce-cb-size+ #x3C)
 (defconstant +nvn-ctrl-ounce-cb+ #x40)
-(defconstant +nvn-ctrl-ounce-stage+ #x56) ; u16 NVN shader stage (0..5, 6=task, 7=mesh)
-(defconstant +nvn-ctrl-ounce-early-z+ #x5B) ; u8: fragment early_fragment_tests request (nvn_section.h, UNVERIFIED)
-(defconstant +nvn-ctrl-ounce-bx+ #x58)
-(defconstant +nvn-ctrl-ounce-by+ #x5C)
-(defconstant +nvn-ctrl-ounce-bz+ #x60)
-(defconstant +nvn-ctrl-ounce-shared+ #x64)
+(defconstant +nvn-ctrl-ounce-stage+ #x56)    ; u16 NVN shader stage (0..5, 6=task, 7=mesh)
+;; +0x58..+0x68 in Ounce 0xC9 is a stage-specific union (ScarletNX nvn_section.h, UNVERIFIED on retail):
+;;   compute (stage 5): u32 bx/by/bz at +0x58/+0x5C/+0x60, u32 shared at +0x64
+;;   fragment (stage 1): u8 early_fragment_tests at +0x5B (between +0x5A per-sample & +0x5C post-depth coverage)
+(defconstant +nvn-ctrl-ounce-bx+ #x58)       ; u32 compute workgroup x
+(defconstant +nvn-ctrl-ounce-early-z+ #x5B)  ; u8 fragment early_fragment_tests request
+(defconstant +nvn-ctrl-ounce-by+ #x5C)       ; u32 compute workgroup y
+(defconstant +nvn-ctrl-ounce-bz+ #x60)       ; u32 compute workgroup z
+(defconstant +nvn-ctrl-ounce-shared+ #x64)   ; u32 compute shared memory bytes
 (defconstant +nvn-ctrl-fmt-min+ 5)
 (defconstant +nvn-ctrl-fmt-max+ 16)
 (defconstant +nvn-ctrl-comp-cb-size+ #x6FC)

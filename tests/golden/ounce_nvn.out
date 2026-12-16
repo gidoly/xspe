@@ -32,6 +32,9 @@ nvn: ProgramSetShaders refused Ounce stage 8
 ok ounce 0xC9 stage 8 refused: 0
 ok ounce 0xC9 fragment early-z set: (1 1)
 ok ounce 0xC9 fragment early-z clear: (1 0)
+ok ounce 0xC9 fragment neighbors ignore early-z and preserve compute bx: (1 0 524304)
+ok ounce 0xC9 compute 0x58 u32 with byte 3 set does not set early-z: (1 0 524304)
+ok ounce 0xC9 compute 0x58 u32 + fragment 0x5B early-z coexist: (1 1 524304)
 ok ounce storage pool gva equals cpu address: 68720525312
 ok ounce virtual pool gva past 39-bit space: T
 [exit 0]

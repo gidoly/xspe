@@ -154,7 +154,28 @@
     (t-check "ounce 0xC9 fragment early-z clear"
              (list (nvn-program-set-shaders prg 1 (+ sdata 16))
                    (if (logbitp +prg-flag-early-z+ (nr8 (+ prg +prg-cb-on+))) 1 0))
-             '(1 0)))
+             '(1 0))
+    ;; Stage-union isolation at +0x58..+0x5C: neighboring fragment bytes do not trigger early-z or clobber compute bx,
+    ;; and compute's u32 bx at +0x58 (even with byte 3 at +0x5B nonzero) does not trigger fragment early-z.
+    (nw32 (+ ctrlm +nvn-ctrl-ounce-bx+) #x00FFFFFF)
+    (nw8 (+ ctrlm +nvn-ctrl-ounce-by+) #xFF)
+    (t-check "ounce 0xC9 fragment neighbors ignore early-z and preserve compute bx"
+             (list (nvn-program-set-shaders prg 1 (+ sdata 16))
+                   (if (logbitp +prg-flag-early-z+ (nr8 (+ prg +prg-cb-on+))) 1 0)
+                   (nr32 (+ prg +prg-block-xy+)))
+             (list 1 0 (logior 16 (ash 8 16))))
+    (nw32 (+ ctrl +nvn-ctrl-ounce-bx+) #x01000010)
+    (t-check "ounce 0xC9 compute 0x58 u32 with byte 3 set does not set early-z"
+             (list (nvn-program-set-shaders prg 1 sdata)
+                   (if (logbitp +prg-flag-early-z+ (nr8 (+ prg +prg-cb-on+))) 1 0)
+                   (nr32 (+ prg +prg-block-xy+)))
+             (list 1 0 (logior 16 (ash 8 16))))
+    (nw8 (+ ctrlm +nvn-ctrl-ounce-early-z+) 1)
+    (t-check "ounce 0xC9 compute 0x58 u32 + fragment 0x5B early-z coexist"
+             (list (nvn-program-set-shaders prg 2 sdata)
+                   (if (logbitp +prg-flag-early-z+ (nr8 (+ prg +prg-cb-on+))) 1 0)
+                   (nr32 (+ prg +prg-block-xy+)))
+             (list 1 1 (logior 16 (ash 8 16)))))
   (let ((vmpb (+ +t-obj-base+ #x1C00))
         (vmp  (+ +t-obj-base+ #x1C40)))
     (t-check "ounce storage pool gva equals cpu address"
