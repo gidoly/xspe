@@ -1,0 +1,7 @@
+ok rsa keytable permissions (rw, lock update, lock read sticky)
+ok rsa512 encrypt DST=4 (SE_RSA_OUTPUT)
+ok rsa512 encrypt DST=0 (OUT_LL)
+ok rsa512 decrypt round-trip
+tegra se: RSA keyslot KEYUSE disabled (UNVERIFIED)
+ok rsa KEYUSE off refuses with ERR_STAT
+[exit 0]
