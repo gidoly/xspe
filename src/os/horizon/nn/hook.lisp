@@ -135,12 +135,16 @@
 (defconstant +hook-depth-max+ 8)
 
 (declaim (type (unsigned-byte 32) *hook-sites* *hook-site* *hook-resumed* *hook-woke* *hook-pc-set*)
-         (type (simple-array (unsigned-byte 64) (1024)) *hook-site-addr*)
-         (type (simple-array (unsigned-byte 32) (1024)) *hook-site-entry* *hook-site-tramp*))
+         (type (simple-array (unsigned-byte 64) (1024)) *hook-site-addr* *hook-site-tramp-pc*)
+         (type (simple-array (unsigned-byte 32) (1024)) *hook-site-entry* *hook-site-tramp* *hook-site-orig-word*)
+         (type (simple-array (unsigned-byte 8) (1024)) *hook-site-invalid*))
 (defparameter *hook-sites* 0)       ; the functions hooked
 (defparameter *hook-site-addr* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *hook-site-entry* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *hook-site-tramp* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)) ; 1: it has one
+(defparameter *hook-site-orig-word* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-site-invalid* (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *hook-site-tramp-pc* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *hook-site* 0)        ; the site the running body was entered at
 (defparameter *hook-resumed* 0)     ; 1: the body runs again after its wait
 (defparameter *hook-woke* 0)        ; then: the result that ended the wait

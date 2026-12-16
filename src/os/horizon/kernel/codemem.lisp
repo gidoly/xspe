@@ -216,7 +216,9 @@
           ((not (info-process-handle-p process-handle)) rc-invalid-handle)
           ((or (not (vm-in-space address size)) (not (vm-range-ok address size 0 msf-code perm-any ma-all 0)))
            rc-invalid-current-memory)
-          (t (cm-set-code-perm address size perm)))))
+          (t
+           (when (= perm perm-rx) (hook-restore address size))
+           (cm-set-code-perm address size perm)))))
 
 (defun cv-view-ok (a size mask)
   "every block of [A, A + SIZE) AliasCode or AliasCodeData, with no attribute out of MASK (code_view_ok)"

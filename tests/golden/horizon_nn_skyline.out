@@ -1,0 +1,11 @@
+entry>=0=T
+sites=(0 1) orig=(D2800020 D2800100) inv0=(0 0)
+after untouched inv=(0 0)
+after disjoint inv1=0
+after overwrite inv=(1 0)
+invalidated hook-enter pc=71004000
+bogus p=NIL attach=-1
+t1 p=T ns=2 same-entry=T tramp-pc=71006100
+t2 inv2=1 p=T ns=3 tramp-pc=71006200
+run t1 stop=6 x0=1
+[exit 0]

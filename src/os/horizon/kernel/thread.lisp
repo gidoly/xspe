@@ -380,6 +380,12 @@
 (declaim (notinline hook-install))
 (defun hook-install () nil)
 
+;; check [ADDR, ADDR + SIZE) for overwritten native hook entries (mod detours); weak default is a no-op
+(declaim (notinline hook-restore))
+(defun hook-restore (addr size)
+  (declare (type (unsigned-byte 64) addr size) (ignorable addr size))
+  nil)
+
 ;; the native nn::audio out and stream timers: empty in mle/service-only builds; src/os/horizon/nn defines
 ;; them again when loaded
 (declaim (notinline nn-audio-tick nn-audio-next-deadline))
@@ -725,7 +731,9 @@
 
 (defsvc store-process-data-cache rc-ok)
 
-(defsvc flush-process-data-cache rc-ok)
+(defsvc flush-process-data-cache
+  (hook-restore address size)
+  rc-ok)
 
 ;; svcKernelDebug and svcChangeKernelTraceState: nothing, as ScarletNX's (a retail kernel does nothing either)
 (defsvc kernel-debug nil)

@@ -49,7 +49,7 @@ again (the kernel's does nothing), as it does the trap `hook-trap`.
 | `fs.lisp` | nn_fs: `nn::fs` native mounts (`MountRom`, saves, SD card, cache/temp storage), RomFS & host-folder files/directories, fallback via `hook-original` for non-native mounts and SDK handles (`UNVERIFIED`) |
 | `ro.lisp` | nn_ro: `nn::ro` NRR registration, NRO loading/unloading via code views (`cm-map-code`), module table placement/relocation, and `LookupSymbol` / `LookupNextSymbol` / `LookupModuleSymbol` (`UNVERIFIED`) |
 | `time.lisp` | nn_time: `nn::time` standard/adjustable/ephemeral clocks, `ClockSnapshot` generation and diffs, fixed-offset `Etc/GMT` timezone rules, and calendar conversions without `time:u` (`UNVERIFIED`) |
-| `dispatch.lisp` | made from the table and the bodies at transpile time: the lookup of a symbol by its FNV-1a hash, the choice of the variant of a module's version, the run of a body (`X0-X7`, `V0-V7`, and `:stack` arguments); the SDK version of a module's middleware label; the install (including `AttachReadableHandleToSystemEvent`, `DestroySystemEvent`, and `_Znwm`/`_ZdlPv` lookup); the trap |
+| `dispatch.lisp` | made from the table and the bodies at transpile time: the lookup of a symbol by its FNV-1a hash, the choice of the variant of a module's version, the run of a body (`X0-X7`, `V0-V7`, and `:stack` arguments); the SDK version of a module's middleware label; the install (including `AttachReadableHandleToSystemEvent`, `DestroySystemEvent`, and `_Znwm`/`_ZdlPv` lookup); `ext_skyline` detour invalidation (`hook-restore`) and trampoline takeover (`hook-trampoline-p`, `hook-trampoline-attach`, `UNVERIFIED`); the trap |
 
 ## Declarations
 

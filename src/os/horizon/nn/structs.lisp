@@ -34,6 +34,7 @@
 (defhook-family nn-fs)
 (defhook-family nn-ro)
 (defhook-family nn-time)
+(defhook-family ext-skyline)
 (defhook-family device)
 (defhook-family memory-pool)
 (defhook-family buffer)

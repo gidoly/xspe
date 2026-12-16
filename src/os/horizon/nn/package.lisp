@@ -16,6 +16,8 @@
     #:hook-tag #:hook-block #:hook-block-resume #:hook-resumed #:hook-woke #:hook-retry #:hook-original
     #:hook-attach-event #:hook-attach-handle #:hook-destroy-event
     ;; the install, dynamic resolution and counts (dispatch.lisp)
-    #:hook-install #:hook-trap #:hook-call-guest #:hook-resolve-stub #:hook-lookup-trace #:+hook-entries+ #:*hook-sites* #:*hook-site-addr*
-    #:*hook-site-entry* #:*hook-calls* #:*hook-missed* #:*hook-undescribed* #:*hook-aliases*
+    #:hook-install #:hook-trap #:hook-restore #:hook-trampoline-p #:hook-trampoline-attach
+    #:hook-call-guest #:hook-resolve-stub #:hook-lookup-trace #:+hook-entries+ #:*hook-sites* #:*hook-site-addr*
+    #:*hook-site-entry* #:*hook-site-orig-word* #:*hook-site-invalid* #:*hook-site-tramp-pc*
+    #:*hook-calls* #:*hook-missed* #:*hook-undescribed* #:*hook-aliases*
     #:*hook-no-original* #:*hook-full* #:hook-say-name))
