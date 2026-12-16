@@ -12,9 +12,10 @@
  * (window.c), the one whose smallest mode it fills most, the native one on a tie (docs/window.md, "Layout"). The
  * multiplexer is not honoured here: one framebuffer.
  *
- * The stores: host-scr-put (screen.h, inline) is one store into the framebuffer, packed for its depth (screen.h
- * scr_store: 32 bpp B G R X, 16 bpp 5:6:5, 15 bpp 1:5:5:5, the fields where VBE's direct colour modes usually have
- * them; the mode's field positions are not read: [VBE3] ModeInfoBlock RedFieldPosition ...). No picture between
+ * The stores: host-scr-put (screen.h, inline) is one store into the framebuffer, packed using the mode's
+ * ModeInfoBlock [VBE3] RGB mask sizes and field positions (LinRedMaskSize..LinBlueFieldPosition for VBE 3.0+
+ * when non-zero, else RedMaskSize..BlueFieldPosition; standard 1:5:5:5 / 5:6:5 / 8:8:8 defaults only when the
+ * BIOS reports 0/0/0 mask sizes). No picture between
  * the presenter and the display, and nothing to show: host-scr-show only counts. The stores land while the display
  * scans out (no page flip: 4F07h at a vertical blank with two pages is planned), and a frame can tear.
  *
@@ -23,6 +24,7 @@
  * refuses: the run's --shot is offscreen's), headless (mode 2): the stores go nowhere.
  */
 
+#include "dosvbe.h"
 #include "../screen/screen.h"
 
 #define DOS_X_VBE 0x6F360020u
@@ -32,7 +34,8 @@ struct ctil_screen CTIL_N(scr);
 static struct {
 	int open, on;
 	uint32_t pw, ph;            /* the picture the mode was chosen for */
-	uint32_t mode, mw, mh, pitch, bpp, phys;
+	uint32_t mode, mw, mh, pitch, bpp, phys, vbe_ver;
+	struct dosvbe_fmt fmt;
 	uint8_t *fb;
 	uint32_t frames;
 	int said;
@@ -50,15 +53,18 @@ int32_t CTIL_N(host_scr_open)(uint32_t width, uint32_t height, uint32_t mode)
 	CTIL_N(scr).split = 1;
 	CTIL_N(scr).width = 1;
 	CTIL_N(scr).bpp = 32;
+	dosvbe_mode_fmt(&CTIL_N(scr).vbe, NULL, 32u, 0u, 1);
 	return 0;
 }
 
-/* the smallest mode of W x H or more: its six words (X_VBE), set when SET -> 0, or -1 */
-static int vbe(uint32_t w, uint32_t h, uint32_t set, uint32_t out[6])
+/* the smallest mode of W x H or more: its six (or seven when MODE_INFO is non-NULL) words (X_VBE), set when SET -> 0, or -1 */
+static int vbe(uint32_t w, uint32_t h, uint32_t set, uint32_t out[7], uint8_t mode_info[256])
 {
+	uint32_t flags = set | (mode_info ? 2u : 0u);
 	if (w > 0xFFFF || h > 0xFFFF)
 		return -1;
-	return dos_sys(DOS_X_VBE, w | h << 16, set, (uint32_t)(uintptr_t)out, 0) == 0 ? 0 : -1;
+	return dos_sys(DOS_X_VBE, w | h << 16, flags, (uint32_t)(uintptr_t)out,
+		       (uint32_t)(uintptr_t)mode_info) == 0 ? 0 : -1;
 }
 
 static void say_u(const char *s, uint32_t v)
@@ -71,7 +77,8 @@ static void say_u(const char *s, uint32_t v)
 static int choose(uint32_t width, uint32_t height)
 {
 	struct ctil_screen *s = &CTIL_N(scr);
-	uint32_t m[6], aw = width, ah = height, k, kind = 0;
+	uint32_t m[7] = {0}, aw = width, ah = height, k, kind = 0;
+	uint8_t mode_info[256] = {0};
 	struct ctil_win_rect at[CTIL_SCREENS], src[CTIL_SCREENS];
 #if CTIL_SCREENS > 1
 	{
@@ -86,7 +93,7 @@ static int choose(uint32_t width, uint32_t height)
 			CTIL_N(win_layout_set)(k, &l);
 			w = (uint32_t)((uint64_t)l.w * width / nw);
 			h = (uint32_t)((uint64_t)l.h * height / nh);
-			if (vbe(w, h, 0, m))
+			if (vbe(w, h, 0, m, NULL))
 				continue;
 			fill = ((uint64_t)w * h << 16) / ((uint64_t)m[2] * m[3]);
 			if (!have || fill > best_fill) {
@@ -116,7 +123,7 @@ static int choose(uint32_t width, uint32_t height)
 	src[0].w = width;
 	src[0].h = height;
 #endif
-	if (vbe(aw, ah, 1, m))
+	if (vbe(aw, ah, 1, m, mode_info))
 		return -1;
 	if (m[0] != V.phys || m[1] * m[3] > V.pitch * V.mh || !V.fb) {
 		int32_t va = dos_sys(DOS_X_MAPPHYS, m[0], m[1] * m[3], 0, 0);
@@ -130,6 +137,8 @@ static int choose(uint32_t width, uint32_t height)
 	V.mh = m[3];
 	V.bpp = m[4];
 	V.mode = m[5];
+	V.vbe_ver = m[6];
+	dosvbe_mode_fmt(&V.fmt, mode_info, V.bpp, (uint16_t)V.vbe_ver, 1);
 	{
 		/* the framebuffer black once: what no screen covers stays so */
 		uint32_t i, n = V.pitch * V.mh / 4;
@@ -137,7 +146,7 @@ static int choose(uint32_t width, uint32_t height)
 			((volatile uint32_t *)V.fb)[i] = 0;
 	}
 	{
-		uint32_t ox = (V.mw - aw) / 2, oy = (V.mh - ah) / 2, b = V.bpp == 32 ? 4 : 2;
+		uint32_t ox = (V.mw - aw) / 2, oy = (V.mh - ah) / 2, b = V.fmt.bytes;
 		for (k = 0; k < CTIL_SCREENS; k++) {
 			struct ctil_scr_span *p = &s->span[k];
 			p->x = src[k].x;
@@ -194,8 +203,12 @@ void CTIL_N(host_scr_begin)(uint32_t width, uint32_t height)
 	s->width = width;
 	s->height = height;
 	s->recip = (uint64_t)width * width * height < (1ull << 32) ? (uint32_t)(((1ull << 32) + width - 1) / width) : 0;
-	s->bgrx = 1;
 	s->bpp = V.bpp ? V.bpp : 32;
+	if (V.bpp)
+		s->vbe = V.fmt;
+	else
+		dosvbe_mode_fmt(&s->vbe, NULL, 32u, 0u, 1);
+	s->bgrx = s->vbe.r.pos > s->vbe.b.pos;
 }
 
 void CTIL_N(scr_put_far)(uint32_t i, uint32_t rgba)

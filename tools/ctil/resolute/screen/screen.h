@@ -18,6 +18,9 @@
 #include "ctilrt.h"
 #include "../window/window.h"
 #include "hostframe.h"      /* the frame's deadline wait: its stamps, the way it shows (docs/hostisa.md) */
+#if defined(CTIL_DOS_VBE)
+#include "../dos/dosvbe.h"
+#endif
 
 /* A machine of several screens (CTIL_SCREENS, window.h) puts one picture in its native layout (the DS: 256 x 384,
  * the top screen above). Where the window's memory is laid out otherwise, SPLIT is on and each screen K's pixels
@@ -26,8 +29,8 @@
  * is stored nowhere. The row of pixel I is (I * RECIP) >> 32 (RECIP = ceil(2^32 / WIDTH), exact for the pictures
  * it is set for; 0: a division). The platform's direct display (CTIL_DOS_VBE: MS-DOS's VBE linear framebuffer,
  * dos/dosscr.c) is split always, one screen or several: the framebuffer's rows are its own pitch apart, and its
- * pixels BPP bits (32: B G R X; 16: R5 G6 B5; 15: X R5 G5 B5, packed at the store). A machine of one screen in a
- * window has none of this. */
+ * pixels BPP bits (packed using the mode's ModeInfoBlock RGB mask sizes and field positions). A machine of one
+ * screen in a window has none of this. */
 #if CTIL_SCREENS > 1 || defined(CTIL_DOS_VBE)
 #define CTIL_SCR_SPLIT 1
 struct ctil_scr_span {
@@ -44,6 +47,9 @@ struct ctil_screen {
 	uint32_t cap, bgrx;
 #if CTIL_SCR_SPLIT
 	uint32_t split, width, height, recip, bpp;
+#if defined(CTIL_DOS_VBE)
+	struct dosvbe_fmt vbe;
+#endif
 	struct ctil_scr_span span[CTIL_SCREENS];
 #endif
 };
@@ -52,28 +58,17 @@ extern struct ctil_screen CTIL_N(scr);
 #if CTIL_SCR_SPLIT
 /* the split memory's bytes a pixel */
 #if defined(CTIL_DOS_VBE)
-#define CTIL_SCR_BYTES(s) ((s)->bpp == 32 ? 4u : 2u)
+#define CTIL_SCR_BYTES(s) ((s)->vbe.bytes)
 #else
 #define CTIL_SCR_BYTES(s) 4u
 #endif
 /* RGBA (R low) stored at Q in the split memory's pixel format */
-static inline void CTIL_N(scr_store)(uint8_t *q, uint32_t rgba, uint32_t bgrx, uint32_t bpp)
+static inline void CTIL_N(scr_store)(uint8_t *q, uint32_t rgba, const struct ctil_screen *s)
 {
 #if defined(CTIL_DOS_VBE)
-	if (bpp == 16) {
-		*(uint16_t *)q = (uint16_t)((rgba >> 3 & 0x1Fu) << 11 | (rgba >> 10 & 0x3Fu) << 5 | (rgba >> 19 & 0x1Fu));
-		return;
-	}
-	if (bpp == 15) {
-		*(uint16_t *)q = (uint16_t)((rgba >> 3 & 0x1Fu) << 10 | (rgba >> 11 & 0x1Fu) << 5 | (rgba >> 19 & 0x1Fu));
-		return;
-	}
-	/* 32 bpp direct colour: B G R X bytes (the VBE's usual field positions, blue at bit 0, red at 16 [VBE3]); no
-	   window back end's CTIL_WIN_PIC here */
-	*(uint32_t *)q = bgrx ? (rgba & 0xFF00FF00u) | (rgba & 0xFFu) << 16 | (rgba >> 16 & 0xFFu) : rgba;
+	dosvbe_store(q, &s->vbe, rgba);
 #else
-	(void)bpp;
-	*(uint32_t *)q = bgrx ? CTIL_WIN_PIC(rgba) : rgba;
+	*(uint32_t *)q = s->bgrx ? CTIL_WIN_PIC(rgba) : rgba;
 #endif
 }
 #endif
@@ -96,7 +91,7 @@ static inline void CTIL_N(host_scr_put)(uint32_t i, uint32_t rgba)
 			const struct ctil_scr_span *p = &s->span[k];
 			if (x - p->x < p->w && y - p->y < p->h) {
 				CTIL_N(scr_store)(p->dst + (y - p->y) * p->pitch + (x - p->x) * CTIL_SCR_BYTES(s),
-						  rgba, s->bgrx, s->bpp);
+						  rgba, s);
 				return;
 			}
 		}

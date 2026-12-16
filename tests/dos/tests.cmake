@@ -1,4 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Host unit test for DOS VBE ModeInfoBlock RGB field parsing and pixel packing (dosvbe.h, screen.h).
+add_executable(dos_vbe_fields ${xspe_tests}/dos/vbe_fields.c)
+target_include_directories(dos_vbe_fields PRIVATE
+    ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/dos
+    ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/screen
+    ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+    ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/window)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(dos_vbe_fields PRIVATE -std=c99 -Wall -Wextra -Werror)
+endif()
+add_test(NAME dos_vbe_fields COMMAND dos_vbe_fields)
+
 # Programs for MS-DOS (the dos resolute under the loader XSPE.COM, tools/dosload), run in 86Box under
 # FreeDOS: what they write to port 0xE9 against golden files. Registered only when the loader is built
 # and the inputs are given: an 86Box with [OPTN64]'s dos/86box.patch (port 0xE9 to a file, the exit

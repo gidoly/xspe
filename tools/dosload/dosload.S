@@ -77,11 +77,13 @@
  *     copied to buf, oldest first, at most max: their number. The 8042 is emptied into the ring first, so
  *     it works with IRQ 1 closed too (polled), and takes the bytes that came while a real-mode call
  *     (X_DOS) kept IRQ 1 masked
- *   X_VBE(w | h << 16, set, out) -> 0: the smallest VESA VBE 2.0+ mode [VBE3] of w x h or more with
- *     a linear framebuffer, direct colour, 32 bpp (else 16, else 15), its six words to out: the
- *     framebuffer's physical address (for X_MAPPHYS), bytes a row, width, height, bits a pixel,
- *     the mode's number; with set 1 the mode set too (int 10h 4F02h, the linear framebuffer's
- *     bit), text mode (03h) set again when the run ends. -1: no such mode (no VBE 2.0)
+ *   X_VBE(w | h << 16, flags, out, info) -> 0: the smallest VESA VBE 2.0+ mode [VBE3] of w x h or more
+ *     with a linear framebuffer, direct colour, 32 bpp (else 16, else 15), its six words to out (seven
+ *     when flags bit 1 is set, adding vbe_ver): the framebuffer's physical address (for X_MAPPHYS),
+ *     bytes a row, width, height, bits a pixel, the mode's number [, VBE version]; when info is
+ *     non-zero, the mode's 256-byte ModeInfoBlock copied to info. With flags bit 0 the mode is set
+ *     (int 10h 4F02h, the linear framebuffer's bit), text mode (03h) set again when the run ends.
+ *     -1: no such mode (no VBE 2.0)
  *   X_DOS(ax | cx << 16, bx, buf, len) -> int 21h with those registers, DS:DX and DS:SI the
  *     first 128 bytes of buf, ES:DI the next 128, the DTA the bytes from 256 (len at most 512 bytes, copied
  *     in before and out after): ax (zero-extended), or -ax (the DOS error) when carry is set
@@ -1776,6 +1778,8 @@ rm_vbe:
 	movl %eax, vbe_out + 16
 	movzwl vbe_best, %eax
 	movl %eax, vbe_out + 20
+	movzwl vbe_ver, %eax
+	movl %eax, vbe_out + 24
 	testb $1, rmc_mode
 	jz .Lvbe8
 	movw vbe_best, %bx
@@ -2352,7 +2356,8 @@ sys_dos:
 	movl rmc_ret, %eax
 	jmp sys_ret
 
-/* sys_vbe(w | h << 16, set, out): rm_vbe, its six words to out */
+/* sys_vbe(w | h << 16, flags, out, info): rm_vbe, its six (or seven when flags bit 1) words to out,
+ * and the 256-byte ModeInfoBlock to info when non-zero */
 sys_vbe:
 	movl sc_a0, %eax
 	movl %eax, rmc_off
@@ -2366,8 +2371,17 @@ sys_vbe:
 	movl sc_a2, %edi
 	movl $vbe_out, %esi
 	movl $24, %ecx
-	rep movsb			/* (may page the program's buffer in) */
-	xorl %eax, %eax
+	testl $2, sc_a1
+	jz 1f
+	movl $28, %ecx
+1:	rep movsb			/* (may page the program's buffer in) */
+	movl sc_a3, %edi
+	testl %edi, %edi
+	jz 2f
+	movl $(iobuf + 512), %esi
+	movl $256, %ecx
+	rep movsb
+2:	xorl %eax, %eax
 	jmp sys_ret
 
 /* sys_mkdir(path) */
@@ -3109,7 +3123,7 @@ rmc_len:	.space 4
 rmc_mode:	.space 4
 rmc_ret:	.space 4
 rmc_t0:		.space 4
-vbe_out:	.space 24			/* X_VBE's six words */
+vbe_out:	.space 28			/* X_VBE's seven words */
 vbe_barea:	.space 4
 vbe_best:	.space 2
 vbe_lseg:	.space 2

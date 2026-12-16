@@ -42,7 +42,11 @@ Every exact float kind passes on the UHD 630; BC1-7 and E5B9G9R9 decoders match.
    (b) keep the direct path with an acquire that waits up to one refresh (not measured); (c) make copy against
    direct a priced choice of the present command ISA per device, the measurements its first prices (proposed).
 2. **DOS VBE.** (a) The 4F07h flip at vertical retrace against tearing (needs a second page): when a game shows
-   tearing. (b) Read the mode's 15/16-bpp field positions instead of assuming them: small, do it now.
+   tearing. (b) Done: `dosvbe.h`, `dosscr.c`, `screen.h`, and `dosload.S` (`X_VBE`) read the mode's
+   `ModeInfoBlock` RGB mask sizes and field positions (`RedMaskSize`..`BlueFieldPosition` at +31..+36, or VBE 3.0
+   `LinRedMaskSize`..`LinBlueFieldPosition` at +52..+57 when non-zero for linear framebuffers; standard
+   `1:5:5:5`/`5:6:5`/`8:8:8` fallback only on `0/0/0` masks) for 15/16/24/32-bpp instead of hardcoding shifts
+   (`tests/dos/vbe_fields.c`).
 3. **Banked VBE 1.2** (for example the GD5430). Proposal: leave it out; a run on such a card says once that the
    picture is not shown.
 4. **`KIT_VK_GPU`.** The user asked for it; the agent kept the documented `KIT_VK_DEVICE` (docs/run.md)
