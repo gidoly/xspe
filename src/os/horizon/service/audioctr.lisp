@@ -8,18 +8,24 @@
   (type (simple-array (unsigned-byte 32) (16)) *audctl-vol*)
   (type (simple-array (unsigned-byte 32) (4)) *audctl-mode*)
   (type (simple-array (unsigned-byte 8) (16)) *audctl-mute*)
-  (type (unsigned-byte 32) *audctl-default-target* *audctl-hp-level* *audctl-output-target* *si-audctl-master-vol* *si-audctl-target*)
-  (type (unsigned-byte 8) *audctl-input-force* *audctl-mono* *si-audctl-automute*)
+  (type (unsigned-byte 64) *audctl-hp-safeguard-rem* *audctl-vol-long-press*)
+  (type (unsigned-byte 32) *audctl-default-target* *audctl-hp-level* *audctl-output-target* *audctl-force-mute-policy* *audctl-output-channels* *si-audctl-master-vol* *si-audctl-target*)
+  (type (unsigned-byte 8) *audctl-input-force* *audctl-mono* *audctl-hp-safeguard-en* *si-audctl-automute*)
 )
 
 (defparameter *audctl-default-target* 1)
+(defparameter *audctl-force-mute-policy* 0)
 (defparameter *audctl-hp-level* 0)
+(defparameter *audctl-hp-safeguard-en* 0)
+(defparameter *audctl-hp-safeguard-rem* 0)
 (defparameter *audctl-input-force* 0)
 (defparameter *audctl-mode* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 1))
 (defparameter *audctl-mono* 0)
 (defparameter *audctl-mute* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *audctl-output-channels* 2)
 (defparameter *audctl-output-target* 1)
 (defparameter *audctl-vol* (make-array 16 :element-type '(unsigned-byte 32) :initial-element #x3F800000))
+(defparameter *audctl-vol-long-press* 0)
 (defparameter *si-audctl-automute* 0)
 (defparameter *si-audctl-master-vol* #x3F800000)
 (defparameter *si-audctl-target* 1)
@@ -28,7 +34,7 @@
   "reset audioctr batch HLE state at boot (services-reset, hooks.lisp)"
   (dotimes (i 4) (setf (aref *audctl-mode* i) 1))
   (dotimes (i 16) (setf (aref *audctl-vol* i) #x3F800000 (aref *audctl-mute* i) 0))
-  (setq *audctl-default-target* 1 *audctl-hp-level* 0 *audctl-input-force* 0 *audctl-mono* 0 *audctl-output-target* 1 *si-audctl-automute* 0 *si-audctl-master-vol* #x3F800000 *si-audctl-target* 1)
+  (setq *audctl-default-target* 1 *audctl-force-mute-policy* 0 *audctl-hp-level* 0 *audctl-hp-safeguard-en* 0 *audctl-hp-safeguard-rem* 0 *audctl-input-force* 0 *audctl-mono* 0 *audctl-output-channels* 2 *audctl-output-target* 1 *audctl-vol-long-press* 0 *si-audctl-automute* 0 *si-audctl-master-vol* #x3F800000 *si-audctl-target* 1)
   nil)
 
 (defipc-command "nn::audioctrl::detail::IAudioController" 0 "GetTargetVolume"
@@ -192,3 +198,89 @@
 
 (defipc-command "nn::audioctrl::detail::IAudioController" 50004 "ClearForceOverrideExternalDeviceNameForDebug"
   rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 11 "SetForceMutePolicy"
+  :args ((policy u32))
+  (setq *audctl-force-mute-policy* policy) rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 12 "GetForceMutePolicy"
+  :outs ((policy u32))
+  (setq policy *audctl-force-mute-policy*) rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 21 "GetAudioOutputTargetForPlayReport"
+  :outs ((target u32))
+  (setq target *audctl-output-target*) rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 26 "UpdateHeadphoneSettings"
+  rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 27 "SetVolumeMappingTableForDev"
+  rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 28 "GetAudioOutputChannelCountForPlayReport"
+  :outs ((count u32))
+  (setq count *audctl-output-channels*) rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 29 "BindAudioOutputChannelCountUpdateEventForPlayReport"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 35 "SetHearingProtectionSafeguardTimerRemainingTimeForDebug"
+  :args ((remaining u64))
+  (setq *audctl-hp-safeguard-rem* remaining) rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 36 "GetHearingProtectionSafeguardTimerRemainingTimeForDebug"
+  :outs ((remaining u64))
+  (setq remaining *audctl-hp-safeguard-rem*) rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 37 "SetHearingProtectionSafeguardEnabled"
+  :args ((enabled b8))
+  (setq *audctl-hp-safeguard-en* (if (/= enabled 0) 1 0)) rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 38 "IsHearingProtectionSafeguardEnabled"
+  :outs ((enabled b8))
+  (setq enabled *audctl-hp-safeguard-en*) rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 39 "IsHearingProtectionSafeguardMonitoringOutputForDebug"
+  :outs ((monitoring b8))
+  (setq monitoring *audctl-hp-safeguard-en*) rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 41 "SetVolumeButtonLongPressTime"
+  :args ((duration u64))
+  (setq *audctl-vol-long-press* duration) rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 10000 "NotifyAudioOutputTargetForPlayReport"
+  rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 10001 "NotifyAudioOutputChannelCountForPlayReport"
+  rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 10002 "NotifyUnsupportedUsbOutputDeviceAttachedForPlayReport"
+  rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 10102 "BindAudioOutputTargetUpdateEventForPlayReport"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 10103 "GetAudioOutputTargetForPlayReport_10103"
+  :outs ((target u32))
+  (setq target *audctl-output-target*) rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 10104 "GetAudioOutputChannelCountForPlayReport_10104"
+  :outs ((count u32))
+  (setq count *audctl-output-channels*) rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 10105 "BindAudioOutputChannelCountUpdateEventForPlayReport_10105"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 10106 "GetDefaultAudioOutputTargetForPlayReport"
+  :outs ((target u32))
+  (setq target *audctl-default-target*) rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 50000 "SetAnalogInputBoostGainForPrototyping"
+  rc-ok)
+
+(defipc-command "nn::audioctrl::detail::IAudioController" 50001 "OverrideDefaultTargetForDebug"
+  :args ((target u32))
+  (setq *audctl-default-target* target) rc-ok)

@@ -58,7 +58,31 @@ audctl IsAutoMute: 0 00000001
 ok: audctl IsSpeakerAutoMuteEnabled
 audctl GetActiveTgt: 0 00000001
 ok: audctl GetActiveOutputTarget
-gpio OpenSession: 0 handles D801A
+audctl SetForceMutePolicy: 0
+audctl GetForceMutePolicy: 0 00000001
+ok: audctl GetForceMutePolicy
+audctl SetHearingProtectionSafeguardEnabled: 0
+audctl IsHearingProt: 0 00000001
+ok: audctl IsHearingProtectionSafeguardEnabled
+audctl IsHearingMon: 0 00000001
+ok: audctl IsHearingProtectionSafeguardMonitoringOutputForDebug
+audctl SetHearingProtectionSafeguardTimerRemainingTimeForDebug: 0
+audctl GetHearingTimer: 0 00003039 00000000
+ok: audctl GetHearingProtectionSafeguardTimerRemainingTimeForDebug
+audctl GetOutTgtReport: 0 00000001
+ok: audctl GetAudioOutputTargetForPlayReport
+audctl GetOutTgt10103: 0 00000001
+ok: audctl GetAudioOutputTargetForPlayReport_10103
+audctl GetOutChReport: 0 00000002
+ok: audctl GetAudioOutputChannelCountForPlayReport
+audctl GetOutCh10104: 0 00000002
+ok: audctl GetAudioOutputChannelCountForPlayReport_10104
+audctl OverrideDefaultTargetForDebug: 0
+audctl GetDefOutTgt: 0 00000002
+ok: audctl GetDefaultAudioOutputTargetForPlayReport
+audctl BindOutTgtUpdEv: 0 handles D801A
+ok: audctl BindAudioOutputTargetUpdateEventForPlayReport handle
+gpio OpenSession: 0 handles E001A
 ok: gpio OpenSession obj
 gpio SetDirection: 0
 gpio GetDirection: 0 00000001
@@ -68,13 +92,13 @@ gpio GetDebounceEnabled: 0 00000001
 ok: gpio GetDebounceEnabled
 gpio GetMaxDebounce: 0 000000FF
 ok: gpio GetMaxDebounceTime
-gpio BindInterrupt: 0 handles E001B
+gpio BindInterrupt: 0 handles E801B
 ok: gpio BindInterrupt handle
 pl:res GetLoadState: 0 00000001
 ok: pl:res GetLoadState
 pl:res InOrder: 0 00000001 00000006
 ok: pl:res GetSharedFontInOrderOfPriority
-pl:res GetSharedMem: 0 handles E801A
+pl:res GetSharedMem: 0 handles F001A
 ok: pl:res GetSharedMemoryNativeHandle
 omm EnableAV: 0
 ok: omm EnableAudioVisual
@@ -99,20 +123,20 @@ spl IsDev: 0 00000000
 ok: spl IsDevelopment
 spl:es GetConfig: 0 00000000 00000000
 ok: spl:es GetConfig
-pctl CreateService: 0 handles F001A
-pctl ReqPairing: 0 00000000 00000000 handles F801B
+pctl CreateService: 0 handles F801A
+pctl ReqPairing: 0 00000000 00000000 handles 10001B
 ok: pctl RequestPairingAsync
 ok: pctl async event signaled
-nim ReqDevAuthToken: 0 handles 10001A 10801B
+nim ReqDevAuthToken: 0 handles 10801A 11001B
 ok: nim RequestDeviceAuthenticationToken
 ok: nim RequestDeviceAuthenticationToken obj
 ok: nim async handle signaled
-olsc:s GetTransferTaskListController: 0 handles 11001A
+olsc:s GetTransferTaskListController: 0 handles 11801A
 ok: olsc:s GetTransferTaskListController
-btm:sys GetCore: 0 handles 11801A
+btm:sys GetCore: 0 handles 12001A
 btm IsRadioEn: 0 00000001
 ok: btm:sys IsRadioEnabled
-usb:pd OpenSession: 0 handles 12001A
+usb:pd OpenSession: 0 handles 12801A
 ok: usb:pd OpenSession
 clkrst StateTblCnt: 0 00000000
 ok: clkrst GetClkrstStateTableCount
@@ -124,7 +148,7 @@ es DelCommonTickets: 0
 ok: es DeleteAllCommonTicket
 ncm MemReport: 0
 ok: ncm GetMemoryReport
-wlan:p CreateWirelessCommunicationService: 0 handles 12801A
+wlan:p CreateWirelessCommunicationService: 0 handles 13001A
 ok: wlan:p CreateWirelessCommunicationService
 sm DetachClient: 0
 ok: sm DetachClient

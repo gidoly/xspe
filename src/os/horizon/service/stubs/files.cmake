@@ -8,7 +8,6 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/am.lisp
     ${CMAKE_CURRENT_LIST_DIR}/apm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audio.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/audioctr.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bcat.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bgtc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bluetoot.lisp
