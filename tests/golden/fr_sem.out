@@ -1,0 +1,20 @@
+LDI:8 #xA5                                       A5
+LDI:20 #x12345                                   2
+LDI:32 #x89ABCDEF                                89ABCDEF
+ADD2(-2) + SUB                                   12343
+ADDC carry-in                                    1
+LSL2/ASR2 sign extend                            FFFFFF80
+BE word store byte3 LDUB                         44
+BE LDUH halfword aligned                         3344
+BORL RMW @#x3000                                 17
+ENTER/STFP/LDFP/LEAVE                            77
+STM0/LDM0 SP restored                            1000
+STM0/LDM0 r0 restored                            11223344
+DMOV @#x200 -> R13                               2000
+DIV1 100/7 quotient MDL=14                       E
+DIV1 100/7 remainder MDH=2                       2
+CALL.D/RET.D slot r4 = 15                        F
+PS.S=1 switches R15 to USP                       5000
+STILM >=16 protection -> 19                      13
+18 checks, 0 wrong
+[exit 0]
