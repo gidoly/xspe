@@ -914,6 +914,32 @@
                (gfx-code component-swizzle r))))
   (multiple-value-bind (lw lh ld lwb lrows) (mxgfx-tex-level-geom #x08 32 16 4 1)
     (chk "wave7-tex-level-geom"
-         (and (= lw 16) (= lh 8) (= ld 2) (= lwb 64) (= lrows 8)))))
+         (and (= lw 16) (= lh 8) (= ld 2) (= lwb 64) (= lrows 8))))
+
+  ;; Wave 8: stage unit range, prog key, part words, texture metadata keys, batch cap, index stage info
+  (multiple-value-bind (vb vc) (mxgfx-stage-unit-range (gfx-code shade-stage vertex))
+    (multiple-value-bind (fb fc) (mxgfx-stage-unit-range (gfx-code shade-stage fragment))
+      (chk "wave8-stage-unit-range"
+           (and (= vb 16) (= vc 4) (= fb 0) (= fc 16)))))
+  (chk "wave8-prog-and-tex-keys"
+       (and (= (mxgfx-prog-key (gfx-code shade-stage vertex) #x1234 (ash #x5A 32)) #x5A00001234)
+            (= (mxgfx-prog-key (gfx-code shade-stage fragment) #x1234 #xABCD) #xABCD1234)
+            (= (mxgfx-part-words 2 9) 36)
+            (= (mxgfx-pack-unit-word #x12 3 2) #x02030012)
+            (= (mxgfx-tex-dim-kind nil nil) 0)
+            (= (mxgfx-tex-dim-kind t nil) 2)
+            (= (mxgfx-tex-dim-kind nil t) 4)
+            (= (mxgfx-tex-view-type nil nil t) 4)
+            (= (mxgfx-tex-cache-key #x21 6 1 t) (logior #x21 (ash 6 8) (ash 1 24) (ash 1 25)))
+            (= (mxgfx-batch-cap 65536 32768 4096 8192) 4)))
+  (let ((ig (make-gfx)))
+    (setf (gfx-ref ig index address) #x10000
+          (gfx-ref ig index type) (gfx-code index-type uint8)
+          (gfx-ref ig draw count) 12
+          (gfx-ref ig draw first) 3)
+    (multiple-value-bind (ok itype icnt iaddr u8-p bytes) (mxgfx-index-stage-info ig)
+      (chk "wave8-index-stage-info"
+           (and ok (= itype (gfx-code index-type uint8))
+                (= icnt 12) (= iaddr #x10003) u8-p (= bytes 24))))))
 
 (format t "isel_mxgfx: ~D checks, ~D fails~%" *checks* *fails*)

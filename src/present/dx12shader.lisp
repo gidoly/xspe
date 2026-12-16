@@ -175,22 +175,14 @@
   "Lazily build and cache DXIL clear VS/PS shaders (UINT, SINT, FLOAT) on P."
   (declare (type present p))
   (when (= (pr-clear-vs-ptr p) 0)
-    (let ((vp (present-dx12-build-clear-vs)))
-      (declare (type u64 vp))
-      (setf (pr-clear-vs-ptr p) vp
-            (pr-clear-vs-len p) (dxm-out-len *dx12-shader-mod*)))
-    (let ((pu (present-dx12-build-clear-ps 0)))
-      (declare (type u64 pu))
-      (setf (pr-clear-ps-u-ptr p) pu
-            (pr-clear-ps-u-len p) (dxm-out-len *dx12-shader-mod*)))
-    (let ((psi (present-dx12-build-clear-ps 1)))
-      (declare (type u64 psi))
-      (setf (pr-clear-ps-i-ptr p) psi
-            (pr-clear-ps-i-len p) (dxm-out-len *dx12-shader-mod*)))
-    (let ((psf (present-dx12-build-clear-ps 2)))
-      (declare (type u64 psf))
-      (setf (pr-clear-ps-f-ptr p) psf
-            (pr-clear-ps-f-len p) (dxm-out-len *dx12-shader-mod*))))
+    (macrolet ((cache-sh (ptr-acc len-acc build-form)
+                 `(let ((sh ,build-form))
+                    (declare (type u64 sh))
+                    (setf (,ptr-acc p) sh (,len-acc p) (dxm-out-len *dx12-shader-mod*)))))
+      (cache-sh pr-clear-vs-ptr pr-clear-vs-len (present-dx12-build-clear-vs))
+      (cache-sh pr-clear-ps-u-ptr pr-clear-ps-u-len (present-dx12-build-clear-ps 0))
+      (cache-sh pr-clear-ps-i-ptr pr-clear-ps-i-len (present-dx12-build-clear-ps 1))
+      (cache-sh pr-clear-ps-f-ptr pr-clear-ps-f-len (present-dx12-build-clear-ps 2))))
   (if (and (/= (pr-clear-vs-ptr p) 0) (/= (pr-clear-ps-u-ptr p) 0)
            (/= (pr-clear-ps-i-ptr p) 0) (/= (pr-clear-ps-f-ptr p) 0))
       1 0))

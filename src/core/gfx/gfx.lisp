@@ -1103,6 +1103,200 @@
     (loop while (and (> lbh 0) (<= gy (ash 1 (- lbh 1)))) do (setq lbh (- lbh 1)))
     lbh))
 
+(defconstant +gfx-fnv-offset+ #xCBF29CE484222325 "64-bit FNV-1a offset basis.")
+(defconstant +gfx-fnv-prime+ #x100000001B3 "64-bit FNV-1a prime.")
+
+(defun gfx-mix (h v)
+  "64-bit FNV-1a step mixing V into accumulator H."
+  (declare (type u64 h v))
+  (wrap 64 (* (logxor h v) +gfx-fnv-prime+)))
+
+(defun gfx-clamp-va-span (addr size limit)
+  "Clamp byte span [ADDR, ADDR + SIZE) inside [1, LIMIT), returning 0 if invalid or empty."
+  (declare (type u64 addr size limit))
+  (when (or (= addr 0) (>= addr limit) (= size 0))
+    (return-from gfx-clamp-va-span 0))
+  (let ((rem (- limit addr)))
+    (declare (type u64 rem))
+    (if (< size rem) size rem)))
+
+(defun gfx-depth-swizzle-component (s sc stencil-p &optional (stencil-chan (gfx-code component-swizzle g)))
+  "Map canonical swizzle channel S of a depth/stencil texture given stencil channel SC and STENCIL-P."
+  (declare (type u32 s sc stencil-chan))
+  (cond (stencil-p
+         (cond ((= s sc) stencil-chan)
+               ((= s (gfx-code component-swizzle one)) (gfx-code component-swizzle one))
+               (t (gfx-code component-swizzle zero))))
+        ((= s (gfx-code component-swizzle zero)) (gfx-code component-swizzle zero))
+        ((= s (gfx-code component-swizzle one)) (gfx-code component-swizzle one))
+        (t (gfx-code component-swizzle r))))
+
+(defmacro gfx-map-swizzle (gfx u s-var pack-fn &body map-expr)
+  "Evaluate MAP-EXPR across the 4 swizzle channels of GFX texture U and combine via PACK-FN."
+  `(let ((c0 0) (c1 0) (c2 0) (c3 0))
+     (declare (type u32 c0 c1 c2 c3))
+     (dotimes (o 4)
+       (let* ((,s-var (case o
+                        (0 (gfx-ref ,gfx texture ,u swizzle-r))
+                        (1 (gfx-ref ,gfx texture ,u swizzle-g))
+                        (2 (gfx-ref ,gfx texture ,u swizzle-b))
+                        (otherwise (gfx-ref ,gfx texture ,u swizzle-a))))
+              (v (progn ,@map-expr)))
+         (declare (type u32 ,s-var v))
+         (case o (0 (setq c0 v)) (1 (setq c1 v)) (2 (setq c2 v)) (otherwise (setq c3 v)))))
+     (,pack-fn c0 c1 c2 c3)))
+
+(defmacro gfx-zero-table (var n &rest specs)
+  "Zero array/place SPECS across 0..N-1 binding index VAR."
+  `(dotimes (,var ,n)
+     ,@(loop for s in specs
+             collect (if (consp s) `(setf ,@(loop for acc in s append `(,acc 0))) `(setf ,s 0)))))
+
+(defmacro gfx-clear-table (var n id-expr free-fn &rest specs)
+  "Free non-zero handles ID-EXPR across 0..N-1 via FREE-FN and zero SPECS, binding index VAR."
+  (let ((h (gensym "H")))
+    `(dotimes (,var ,n)
+       (let ((,h ,id-expr))
+         (declare (type u64 ,h))
+         (when (/= ,h 0) (,free-fn ,h)))
+       ,@(loop for s in specs
+               collect (if (consp s) `(setf ,@(loop for acc in s append `(,acc 0))) `(setf ,s 0))))))
+
+(defmacro gfx-drop-matching (var n match-arr key id-arr free-fn &rest specs)
+  "Free and zero entries across 0..N-1 whose MATCH-ARR[VAR] = KEY and ID-ARR[VAR] /= 0."
+  (let ((h (gensym "H")))
+    `(dotimes (,var ,n)
+       (let ((,h (aref ,id-arr ,var)))
+         (declare (type u64 ,h))
+         (when (and (= (aref ,match-arr ,var) ,key) (/= ,h 0))
+           (,free-fn ,h)
+           (setf (aref ,id-arr ,var) 0
+                 ,@(loop for s in specs append `((aref ,s ,var) 0))))))))
+
+(defmacro gfx-ring-store (slot-var cap next-place id-arr free-fn id-form &rest sets)
+  "Store non-zero ID-FORM into ring cache ID-ARR at NEXT-PLACE, freeing evicted handle and assigning SETS (binding SLOT-VAR)."
+  (let ((id (gensym "ID")))
+    `(let ((,id ,id-form)
+           (,slot-var ,next-place))
+       (declare (type u32 ,id ,slot-var))
+       (unless (= ,id 0)
+         (unless (= (aref ,id-arr ,slot-var) 0)
+           (,free-fn (aref ,id-arr ,slot-var)))
+         (setf (aref ,id-arr ,slot-var) ,id
+               ,@sets
+               ,next-place (mod (+ ,slot-var 1) ,cap)))
+       ,id)))
+
+(defun gfx-clear-vb-slot (pg b)
+  "Clear vertex buffer binding B in core:gfx PG."
+  (declare (type gfx pg) (type u32 b))
+  (setf (gfx-ref pg vertex-buffer b address) 0
+        (gfx-ref pg vertex-buffer b buffer) 0
+        (gfx-ref pg vertex-buffer b offset) 0
+        (gfx-ref pg vertex-buffer b size) 0)
+  nil)
+
+(defun gfx-clear-targets (pg nrt)
+  "Reset color-target/blend counts to NRT and clear all color/depth attachment formats and views in PG."
+  (declare (type gfx pg) (type u32 nrt))
+  (setf (gfx-ref pg color-target count) nrt
+        (gfx-ref pg blend count) nrt)
+  (dotimes (c 8)
+    (setf (gfx-ref pg color-target c format) 0
+          (gfx-ref pg attachment c view) 0))
+  (setf (gfx-ref pg depth-target format) 0
+        (gfx-ref pg depth-target stencil-format) 0
+        (gfx-ref pg depth-attachment view) 0)
+  nil)
+
+(defun gfx-depth-state-info (gfx)
+  "Return (values active-p dirty-p) for depth/stencil attachment usage in GFX."
+  (declare (type gfx gfx))
+  (let* ((da (gfx-ref gfx depth-attachment address))
+         (df (gfx-ref gfx depth-target format))
+         (active (and (/= da 0) (/= df 0)
+                      (or (/= (gfx-ref gfx depth test) 0)
+                          (/= (gfx-ref gfx depth write) 0)
+                          (/= (gfx-ref gfx stencil test) 0))))
+         (dirty (and active (or (/= (gfx-ref gfx depth write) 0)
+                                (/= (gfx-ref gfx stencil test) 0)))))
+    (declare (type u64 da) (type u32 df))
+    (values active dirty)))
+
+(defmacro gfx-write-overlay-quad-cbv (put32-fn cb-off x0 y0 w h pw ph lower-left sx0 sy0 du dv tex-w tex-h alpha-ref)
+  "Write NDC rect, UV rect, alpha-ref, and 3 zero pad dwords (48 bytes total) via PUT32-FN at CB-OFF."
+  `(progn
+     (macrolet ((put-f (off v) `(,',put32-fn (wrap 32 (+ ,',cb-off ,off)) (f32-bits ,v))))
+       (multiple-value-bind (nx0 ny0 nx1 ny1) (gfx-overlay-ndc-rect ,x0 ,y0 ,w ,h ,pw ,ph ,lower-left)
+         (put-f 0 nx0) (put-f 4 ny0) (put-f 8 nx1) (put-f 12 ny1))
+       (multiple-value-bind (u0 v0 u1 v1) (gfx-overlay-uv-rect ,sx0 ,sy0 ,w ,h ,du ,dv ,tex-w ,tex-h)
+         (put-f 16 u0) (put-f 20 v0) (put-f 24 u1) (put-f 28 v1))
+       (put-f 32 ,alpha-ref))
+     (dotimes (k 3) (,put32-fn (wrap 32 (+ ,cb-off 36 (* 4 k))) 0))))
+
+(defun gfx-hash-graphics-pipeline (g topo-val sample-count)
+  "Compute a 64-bit FNV-1a key covering every baked graphics pipeline field of G."
+  (declare (type gfx g) (type u32 topo-val sample-count))
+  (let ((h +gfx-fnv-offset+)
+        (nrtv (min (gfx-color-target-count g) 8))
+        (db-en (if (/= (gfx-depth-bias-enable g) 0) 1 0)))
+    (declare (type u64 h) (type u32 nrtv db-en))
+    (setq h (gfx-mix h (gfx-ref g program 0 identity)))
+    (setq h (gfx-mix h (gfx-ref g program 1 identity)))
+    (setq h (gfx-mix h topo-val))
+    (setq h (gfx-mix h (gfx-raster-polygon-mode-front g)))
+    (setq h (gfx-mix h (gfx-raster-cull-mode g)))
+    (setq h (gfx-mix h (gfx-raster-front-face g)))
+    (setq h (gfx-mix h (if (zerop (gfx-raster-depth-clip g)) 1 0)))
+    (setq h (gfx-mix h db-en))
+    (when (/= db-en 0)
+      (setq h (gfx-mix h (f32-bits (gfx-depth-bias-constant g))))
+      (setq h (gfx-mix h (f32-bits (gfx-depth-bias-clamp g))))
+      (setq h (gfx-mix h (f32-bits (gfx-depth-bias-slope g)))))
+    (setq h (gfx-mix h (gfx-depth-test g)))
+    (setq h (gfx-mix h (gfx-depth-write g)))
+    (setq h (gfx-mix h (gfx-depth-compare g)))
+    (setq h (gfx-mix h (gfx-stencil-test g)))
+    (when (/= (gfx-stencil-test g) 0)
+      (setq h (gfx-mix h (logand (gfx-ref g stencil-face 0 compare-mask) #xFF)))
+      (setq h (gfx-mix h (logand (gfx-ref g stencil-face 0 write-mask) #xFF)))
+      (dotimes (f 2)
+        (setq h (gfx-mix h (gfx-ref g stencil-face f fail-op)))
+        (setq h (gfx-mix h (gfx-ref g stencil-face f depth-fail-op)))
+        (setq h (gfx-mix h (gfx-ref g stencil-face f pass-op)))
+        (setq h (gfx-mix h (gfx-ref g stencil-face f compare)))))
+    (setq h (gfx-mix h (gfx-logic-op-enable g)))
+    (when (/= (gfx-logic-op-enable g) 0)
+      (setq h (gfx-mix h (gfx-logic-op-op g))))
+    (setq h (gfx-mix h nrtv))
+    (setq h (gfx-mix h (gfx-depth-target-format g)))
+    (setq h (gfx-mix h (gfx-multisample-alpha-to-coverage g)))
+    (setq h (gfx-mix h (gfx-multisample-sample-mask g)))
+    (setq h (gfx-mix h sample-count))
+    (dotimes (c 8)
+      (setq h (gfx-mix h (gfx-ref g color-target c format)))
+      (let ((wmask (if (zerop (gfx-ref g blend c write-enable)) 0 (logand (gfx-ref g blend c write-mask) #xF))))
+        (setq h (gfx-mix h wmask))
+        (setq h (gfx-mix h (gfx-ref g blend c enable)))
+        (when (/= (gfx-ref g blend c enable) 0)
+          (setq h (gfx-mix h (gfx-ref g blend c src-color)))
+          (setq h (gfx-mix h (gfx-ref g blend c dst-color)))
+          (setq h (gfx-mix h (gfx-ref g blend c color-op)))
+          (setq h (gfx-mix h (gfx-ref g blend c src-alpha)))
+          (setq h (gfx-mix h (gfx-ref g blend c dst-alpha)))
+          (setq h (gfx-mix h (gfx-ref g blend c alpha-op))))))
+    (dotimes (i 16)
+      (when (/= (gfx-ref g vertex-attribute i enable) 0)
+        (let ((slot (gfx-ref g vertex-attribute i binding)))
+          (setq h (gfx-mix h (+ i 1)))
+          (setq h (gfx-mix h (gfx-ref g vertex-attribute i format)))
+          (setq h (gfx-mix h slot))
+          (setq h (gfx-mix h (gfx-ref g vertex-attribute i offset)))
+          (setq h (gfx-mix h (gfx-ref g vertex-binding slot input-rate)))
+          (when (= (gfx-ref g vertex-binding slot input-rate) (gfx-code input-rate instance))
+            (setq h (gfx-mix h (gfx-ref g vertex-binding slot divisor)))))))
+    h))
+
 (defun gfx-bl-level-bd (d bd level)
   "Block depth (log2 slices) for block-linear mip LEVEL from base depth D and base BD."
   (declare (type u32 d bd level))

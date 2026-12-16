@@ -25,68 +25,14 @@
 
 ;;; ---- 1. Derived canonical format map: DXGI_FORMAT -> core:texfmt -> VkFormat ----
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun dx12vk-prefix-p (prefix s)
-    (let ((n (length prefix)))
-      (and (>= (length s) n) (string= s prefix :end1 n))))
-
-  (defun dx12vk-derive-format-pairs ()
-    "Derive all (dxgi-code . vk-code) pairs by matching canonical core:texfmt specs."
-    (let ((dxs nil)
-          (vks nil)
-          (seen-dx nil)
-          (out nil))
-      (dolist (f core::*texfmts*)
-        (when (core::tf-host f)
-          (let ((nm (string (core::tf-name f))))
-            (cond
-              ((and (dx12vk-prefix-p "DXGI_FORMAT_" nm)
-                    (not (member (core::tf-code f) seen-dx :test #'eql)))
-               (push (core::tf-code f) seen-dx)
-               (push f dxs))
-              ((dx12vk-prefix-p "VK_FORMAT_" nm)
-               (push f vks))))))
-      (dolist (df (nreverse dxs))
-        (let ((plan (core::texfmt-select df (reverse vks) :swizzle nil)))
-          (when plan
-            (push (cons (core::tf-code df) (core::tf-code (getf plan :host))) out))))
-      (nreverse out))))
-
-(defmacro define-dx12->vk-format-map ()
-  `(defun dx12->vk-format (dxgi-fmt)
-     "Translate a DXGI_FORMAT code to its canonical core:texfmt-derived VkFormat code."
-     (declare (type u32 dxgi-fmt))
-     (case dxgi-fmt
-       ,@(mapcar (lambda (p) `(,(car p) ,(cdr p))) (dx12vk-derive-format-pairs))
-       (otherwise 0))))
-
-(define-dx12->vk-format-map)
+(define-texfmt-bridge dx12->vk-format "DXGI_FORMAT_" "VK_FORMAT_"
+  "Translate a DXGI_FORMAT code to its canonical core:texfmt-derived VkFormat code.")
 
 ;;; ---- 2. Derived core:gfx state synchronization (defdx12 -> core:gfx -> Vulkan) ----
 
-(defmacro define-dx12->vk-copy-gfx ()
-  "Generate static-Lisp copy of core:gfx from guest DX12 state, converting DXGI_FORMAT fields via dx12->vk-format."
-  (let ((fmt-fields '(("COLOR-TARGET" "FORMAT")
-                      ("DEPTH-TARGET" "FORMAT")
-                      ("DEPTH-TARGET" "STENCIL-FORMAT")
-                      ("VERTEX-ATTRIBUTE" "FORMAT"))))
-    `(defun dx12->vk-copy-gfx (src dst)
-       (declare (type core:gfx src dst))
-       ,@(mapcar (lambda (f)
-                   (let* ((acc (core::gfx-sym 'gfx (core::gff-slot f)))
-                          (is-fmt (member (list (symbol-name (core::gff-group f))
-                                                (symbol-name (core::gff-name f)))
-                                          fmt-fields :test #'equal)))
-                     (if (and (core::gff-index f) (not (core::gff-count f)))
-                         `(dotimes (i ,(core::gff-index f))
-                            (setf (aref (,acc dst) i)
-                                  ,(if is-fmt `(dx12->vk-format (aref (,acc src) i)) `(aref (,acc src) i))))
-                         `(setf (,acc dst)
-                                ,(if is-fmt `(dx12->vk-format (,acc src)) `(,acc src))))))
-                 core::*gfx-fields*)
-       0)))
-
-(define-dx12->vk-copy-gfx)
+(define-gfx-copy-fn dx12->vk-copy-gfx
+  :fmt-fn dx12->vk-format :src-first t
+  :doc "Copy core:gfx state SRC into DST, converting DXGI_FORMAT fields via dx12->vk-format.")
 
 ;;; ---- 3. Derived state-change lowering from isa.dx12 writes -> isa.vk plan ----
 

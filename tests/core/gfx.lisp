@@ -157,4 +157,44 @@
     (multiple-value-bind (u0 v0 u1 v1) (gfx-overlay-uv-rect 4.0d0 8.0d0 32.0d0 16.0d0 1.0d0 1.0d0 64 64)
       (format t "overlay-quad ndc=(~D ~D ~D ~D) uv=(~D ~D ~D ~D)~%"
               (f32-bits nx0) (f32-bits ny0) (f32-bits nx1) (f32-bits ny1)
-              (f32-bits u0) (f32-bits v0) (f32-bits u1) (f32-bits v1)))))
+              (f32-bits u0) (f32-bits v0) (f32-bits u1) (f32-bits v1))))
+
+  ;; 9. Wave 8 shared FNV mix, VA span clamp, depth/swizzle map, target/vb clearing, pipeline key, and ring store
+  (let* ((h0 (gfx-mix +gfx-fnv-offset+ #x12345678))
+         (va-ok (gfx-clamp-va-span #xFFFFF000 #x2000 #x100000000))
+         (va-bad (gfx-clamp-va-span 0 #x100 #x100000000))
+         (pk1 (gfx-hash-graphics-pipeline g 3 1))
+         (pg (make-gfx)))
+    (setf (gfx-ref pg color-target count) 2
+          (gfx-ref pg color-target 0 format) #x1C
+          (gfx-ref pg attachment 0 view) #xDEAD
+          (gfx-ref pg depth-attachment address) #x10000
+          (gfx-ref pg depth-target format) #x2D
+          (gfx-ref pg depth test) 1
+          (gfx-ref pg depth write) 0
+          (gfx-ref pg vertex-buffer 2 address) #x20000
+          (gfx-ref pg vertex-buffer 2 size) 128)
+    (multiple-value-bind (d-on d-dirty) (gfx-depth-state-info pg)
+      (gfx-clear-targets pg 1)
+      (gfx-clear-vb-slot pg 2)
+      (setf (gfx-ref g texture 0 swizzle-r) (gfx-code component-swizzle r)
+            (gfx-ref g texture 0 swizzle-g) (gfx-code component-swizzle g)
+            (gfx-ref g texture 0 swizzle-b) (gfx-code component-swizzle zero)
+            (gfx-ref g texture 0 swizzle-a) (gfx-code component-swizzle one))
+      (flet ((pack4 (a b c d) (logior a (ash b 8) (ash c 16) (ash d 24))))
+        (let ((sw (gfx-map-swizzle g 0 s pack4
+                    (gfx-depth-swizzle-component s (gfx-code component-swizzle g) t)))
+              (ids (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
+              (keys (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
+              (next 0)
+              (freed 0))
+          (flet ((free-id (x) (setq freed (+ freed x))))
+            (gfx-ring-store slot 2 next ids free-id 11 (aref keys slot) 1)
+            (gfx-ring-store slot 2 next ids free-id 22 (aref keys slot) 2)
+            (gfx-ring-store slot 2 next ids free-id 33 (aref keys slot) 1)
+            (gfx-drop-matching i 2 keys 1 ids free-id)
+            (gfx-clear-table i 2 (aref ids i) free-id ((aref ids i) (aref keys i))))
+          (format t "wave8 mix=#x~X va=(~D ~D) depth=(~D ~D) clr=(~D #x~X #x~X) sw=#x~X pk/=0=~D freed=~D~%"
+                  h0 va-ok va-bad (if d-on 1 0) (if d-dirty 1 0)
+                  (gfx-ref pg color-target count) (gfx-ref pg attachment 0 view)
+                  (gfx-ref pg vertex-buffer 2 address) sw (if (/= pk1 0) 1 0) freed))))))

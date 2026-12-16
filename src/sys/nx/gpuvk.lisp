@@ -250,7 +250,7 @@
 (defun mx-vk-hash (b wb a wa)
   "the hash of the WB words at B and (A not 0) the WA words at A: what a translation read"
   (declare (type (unsigned-byte 64) b a) (type (unsigned-byte 32) wb wa))
-  (mx-code-hash (mx-code-hash #xCBF29CE484222325 b wb) a (if (= a 0) 0 wa)))
+  (mx-code-hash (mx-code-hash +gfx-fnv-offset+ b wb) a (if (= a 0) 0 wa)))
 
 (defun mx-vk-key (ch stage &optional (key 0))
   "the hash of what the translation of STAGE reads besides its words:
@@ -1167,11 +1167,7 @@
 (defun mx-vk-clamp-va-span (addr size)
   "clamp [ADDR, ADDR + SIZE) inside Maxwell 40-bit GMMU VA space, 0 if ADDR is 0 or >= 0x10000000000"
   (declare (type (unsigned-byte 64) addr size))
-  (if (or (= addr 0) (>= addr #x10000000000) (= size 0))
-      0
-      (let ((rem (- #x10000000000 addr)))
-        (declare (type (unsigned-byte 64) rem))
-        (if (< size rem) size rem))))
+  (gfx-clamp-va-span addr size #x10000000000))
 
 (defun mx-vk-cbuf-ok-p (addr size w)
   "non-nil when 32-bit word W fits inside [ADDR, ADDR + SIZE) and 40-bit GMMU VA space"
@@ -1288,40 +1284,20 @@
                        (if cube-p (gfx-code texture-kind cube-array-shadow) (gfx-code texture-kind d2-array-shadow))))
                1))))))))
 
-(defun mx-vk-max-levels (w h d)
-  "maximum Vulkan mipmap count for a W x H x D image: floor(log2(max(w, h, d))) + 1"
-  (declare (type (unsigned-byte 32) w h d))
-  (let ((m (max w h d)) (n 1))
-    (declare (type (unsigned-byte 32) m n))
-    (loop while (> m 1) do (setq m (ash m -1) n (+ n 1)))
-    n))
-
 (defun mx-vk-eff-levels (bl w h d is-3d raw-levels)
-  "effective Vulkan mipmap count: 1 for pitch, else RAW-LEVELS clamped to [1, mx-vk-max-levels]"
+  "effective Vulkan mipmap count: 1 for pitch, else RAW-LEVELS clamped to [1, max-levels]"
   (declare (type (unsigned-byte 32) w h d raw-levels))
-  (if bl
-      (min (max 1 raw-levels) (mx-vk-max-levels w h (if is-3d d 1)))
-      1))
+  (if bl (gfx-tex-levels w h (if is-3d d 1) nil raw-levels) 1))
 
 (defun mx-vk-mip-bh (bh lrows level)
   "GM20B block height log2 of mip LEVEL with LROWS block rows from base block height BH"
   (declare (type (unsigned-byte 32) bh lrows level))
-  (if (= level 0)
-      bh
-      (let ((lbh bh))
-        (declare (type (unsigned-byte 32) lbh))
-        (loop while (and (> lbh 0) (<= lrows (ash 8 (- lbh 1)))) do (setq lbh (- lbh 1)))
-        lbh)))
+  (if (= level 0) bh (gfx-bl-level-bh lrows bh)))
 
 (defun mx-vk-mip-bd (bd ld level)
   "GM20B block depth log2 of 3D mip LEVEL with LD slices from base block depth BD"
   (declare (type (unsigned-byte 32) bd ld level))
-  (if (= level 0)
-      bd
-      (let ((lbd bd))
-        (declare (type (unsigned-byte 32) lbd))
-        (loop while (and (> lbd 0) (<= ld (ash 1 (- lbd 1)))) do (setq lbd (- lbd 1)))
-        lbd)))
+  (if (= level 0) bd (gfx-bl-level-bd ld bd 1)))
 
 (defun mx-vk-layer-stride (comps w h d bl bh bd pitch is-3d levels)
   "guest byte span of one layer (all LEVELS mip levels, aligned to level-0 block size for multi-level block-linear)"
@@ -1707,7 +1683,7 @@
 (defun mx-vk-bytes-hash (gva bytes)
   "non-zero 64-bit FNV-1a digest of BYTES guest bytes at GVA without logging unmapped pages"
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) bytes))
-  (let ((h (mx-vk-hash-step #xCBF29CE484222325 gva bytes)))
+  (let ((h (mx-vk-hash-step +gfx-fnv-offset+ gva bytes)))
     (declare (type (unsigned-byte 64) h))
     (if (= h 0) 1 h)))
 
@@ -2179,11 +2155,14 @@
 (defun mx-vk-views-drop (p image)
   "the views of IMAGE destroyed (its image is given back)"
   (declare (type present:present p) (type (unsigned-byte 32) image))
-  (let ((c *mx-vk-units*))
-    (dotimes (i (+mx-vk-views+))
-      (when (and (= (aref (mvu-view-image c) i) image) (/= (aref (mvu-view-handle c) i) 0))
-        (isa.vk:vk-destroy-image-view (present:pr-device p) (aref (mvu-view-handle c) i))
-        (setf (aref (mvu-view-image c) i) 0 (aref (mvu-view-handle c) i) 0))))
+  (let ((c *mx-vk-units*)
+        (dev (present:pr-device p)))
+    (declare (type (unsigned-byte 64) dev))
+    (flet ((free-view (h)
+             (declare (type (unsigned-byte 64) h))
+             (isa.vk:vk-destroy-image-view dev h)))
+      (gfx-drop-matching i (+mx-vk-views+) (mvu-view-image c) image (mvu-view-handle c) free-view
+                         (mvu-view-image c))))
   nil)
 
 (defun mx-vk-view (p image format view-type swizzle aspect &optional (levels 1) (layers 1))
@@ -2214,7 +2193,7 @@
   "the sampler of unit U of *MX-GFX* (derived from *MX-TSC*), kept by its TSC words or made -> its handle;
    when INT-P is 1, forces nearest filtering, no anisotropy/compare, and non-float-border addressing for integer views"
   (declare (type present:present p) (type (unsigned-byte 32) u) (type (unsigned-byte 8) int-p))
-  (let ((c *mx-vk-units*) (gfx *mx-gfx*) (key #xCBF29CE484222325))
+  (let ((c *mx-vk-units*) (gfx *mx-gfx*) (key +gfx-fnv-offset+))
     (declare (type (unsigned-byte 64) key))
     (dotimes (i 8) (setq key (present:present-mix key (aref *mx-tsc* i))))
     (setq key (present:present-mix key (logior (gs texture u unnormalized) (ash int-p 8))))
@@ -2261,17 +2240,14 @@
 (defun mx-vk-swizzle (code u)
   "the view's component mapping of unit U of *MX-GFX*: the header's sources over format CODE's channels"
   (declare (type (unsigned-byte 32) code u))
-  (let ((gfx *mx-gfx*) (w 0))
-    (declare (type (unsigned-byte 32) w))
-    (dotimes (o 4)
-      (let* ((s (case o (0 (gs texture u swizzle-r)) (1 (gs texture u swizzle-g)) (2 (gs texture u swizzle-b))
-                  (otherwise (gs texture u swizzle-a))))
-             (v (if (< s (gfx-code component-swizzle r))
-                    s
-                    (isa.vk:vk-texture-channel code (- s (gfx-code component-swizzle r))))))
-        (declare (type (unsigned-byte 32) s v))
-        (setq w (logior w (ash v (* 8 o))))))
-    w))
+  (let ((gfx *mx-gfx*))
+    (flet ((pack4 (c0 c1 c2 c3)
+             (declare (type (unsigned-byte 32) c0 c1 c2 c3))
+             (logior c0 (ash c1 8) (ash c2 16) (ash c3 24))))
+      (gfx-map-swizzle gfx u s pack4
+        (if (< s (gfx-code component-swizzle r))
+            s
+            (isa.vk:vk-texture-channel code (- s (gfx-code component-swizzle r))))))))
 
 (defun mx-vk-handle (ch stage w)
   "handle word W of STAGE's bound handles: word W of its constant bank SET_BINDLESS_TEXTURE selects, 0 past the
@@ -2806,21 +2782,11 @@
 (defun mx-vk-depth-swizzle (gfx u sc stencil-p)
   "component mapping for depth or stencil view of unit U"
   (declare (type gfx gfx) (type (unsigned-byte 32) u sc))
-  (let ((w 0))
-    (declare (type (unsigned-byte 32) w))
-    (dotimes (o 4)
-      (let* ((s (case o (0 (gs texture u swizzle-r)) (1 (gs texture u swizzle-g))
-                  (2 (gs texture u swizzle-b)) (otherwise (gs texture u swizzle-a))))
-             (v (cond (stencil-p
-                       (cond ((= s sc) (gfx-code component-swizzle r))
-                             ((= s (gfx-code component-swizzle one)) (gfx-code component-swizzle one))
-                             (t (gfx-code component-swizzle zero))))
-                      ((= s (gfx-code component-swizzle zero)) (gfx-code component-swizzle zero))
-                      ((= s (gfx-code component-swizzle one)) (gfx-code component-swizzle one))
-                      (t (gfx-code component-swizzle r)))))
-        (declare (type (unsigned-byte 32) s v))
-        (setq w (logior w (ash v (* 8 o))))))
-    w))
+  (flet ((pack4 (c0 c1 c2 c3)
+           (declare (type (unsigned-byte 32) c0 c1 c2 c3))
+           (logior c0 (ash c1 8) (ash c2 16) (ash c3 24))))
+    (gfx-map-swizzle gfx u s pack4
+      (gfx-depth-swizzle-component s sc stencil-p (gfx-code component-swizzle r)))))
 
 (defun mx-vk-unit-bind (p u image)
   "create and store Vulkan view, sampler, and layout of unit U in *MX-VK-UNITS* -> T on success"
@@ -4399,98 +4365,6 @@
                 (when (or (= any-img 0) (>= gen any-gen))
                   (setq any-img img any-gen gen))))))))
     (if (/= exact-img 0) exact-img any-img)))
-
-(defun mx-show-cpu-pixel (fmt v)
-  "pixel value V in NvColorFormat FMT (1 RGBA8888, 2 RGBX8888, 4 RGB565, 5 BGRA8888, 6 RGBA5551, 7 RGBA4444)
-   -> packed RGBA8888 with R in the low byte (ported from ScarletNX's texconv.glsl, [SCARLETNX])"
-  (declare (type (unsigned-byte 32) fmt v))
-  (case fmt
-    (1 (wrap 32 v))
-    (2 (wrap 32 (logior v #xFF000000)))
-    (4 (let ((r (ldb (byte 5 11) v)) (g (ldb (byte 6 5) v)) (b (ldb (byte 5 0) v)))
-         (declare (type (unsigned-byte 32) r g b))
-         (logior (logior (ash r 3) (ash r -2))
-                 (ash (logior (ash g 2) (ash g -4)) 8)
-                 (ash (logior (ash b 3) (ash b -2)) 16)
-                 #xFF000000)))
-    (5 (logior (logand v #xFF00FF00) (ash (logand v #xFF) 16) (ldb (byte 8 16) v)))
-    (6 (let ((r (ldb (byte 5 11) v)) (g (ldb (byte 5 6) v)) (b (ldb (byte 5 1) v))
-             (a (if (/= (logand v 1) 0) #xFF000000 0)))
-         (declare (type (unsigned-byte 32) r g b a))
-         (logior (logior (ash r 3) (ash r -2))
-                 (ash (logior (ash g 3) (ash g -2)) 8)
-                 (ash (logior (ash b 3) (ash b -2)) 16)
-                 a)))
-    (7 (let ((r (* (ldb (byte 4 12) v) 17)) (g (* (ldb (byte 4 8) v) 17))
-             (b (* (ldb (byte 4 4) v) 17)) (a (* (ldb (byte 4 0) v) 17)))
-         (declare (type (unsigned-byte 32) r g b a))
-         (logior r (ash g 8) (ash b 16) (ash a 24))))
-    (otherwise 0)))
-
-(defun mx-show-cpu-read (addr bpp)
-  "read a BPP-byte pixel (2 or 4) at guest address ADDR"
-  (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) bpp))
-  (if (= bpp 2)
-      (if (= (logand addr 1) 0)
-          (wmem-read 16 addr)
-          (logior (wmem-read 8 addr) (ash (wmem-read 8 (+ addr 1)) 8)))
-      (if (= (logand addr 3) 0)
-          (wmem-read 32 addr)
-          (logior (wmem-read 8 addr) (ash (wmem-read 8 (+ addr 1)) 8)
-                  (ash (wmem-read 8 (+ addr 2)) 16) (ash (wmem-read 8 (+ addr 3)) 24)))))
-
-(defun mx-show-cpu-buffer (cpu-addr width height pitch layout block-height-log2 format
-                           crop-l crop-t crop-r crop-b transform cpu-bytes)
-  "show a CPU-written guest surface at CPU-ADDR via PRESENT-PICTURE -> 1 when shown, else 0"
-  (declare (type (unsigned-byte 64) cpu-addr)
-           (type (unsigned-byte 32) width height pitch layout block-height-log2 format
-                 crop-l crop-t crop-r crop-b transform cpu-bytes))
-  (unless (or (= format 1) (= format 2) (= format 4) (= format 5) (= format 6) (= format 7))
-    (return-from mx-show-cpu-buffer 0))
-  (when (or (= width 0) (= height 0) (= pitch 0) (= cpu-bytes 0))
-    (return-from mx-show-cpu-buffer 0))
-  (let* ((bpp (if (or (= format 4) (= format 6) (= format 7)) 2 4))
-         (bh (min block-height-log2 5))
-         (wb (max pitch (* width bpp)))
-         (w64 width) (h64 height) (p64 pitch) (b64 bpp)
-         (need (if (= layout 3)
-                   (mx-bl-size wb height 1 bh 0)
-                   (+ (* (- h64 1) p64) (* w64 b64)))))
-    (declare (type (unsigned-byte 32) bpp bh wb) (type (unsigned-byte 64) w64 h64 p64 b64 need))
-    (when (or (= need 0) (> need cpu-bytes))
-      (return-from mx-show-cpu-buffer 0))
-    (let* ((has-crop (and (> crop-r crop-l) (<= crop-r width) (> crop-b crop-t) (<= crop-b height)))
-           (x0 (if has-crop crop-l 0))
-           (y0 (if has-crop crop-t 0))
-           (sw (if has-crop (- crop-r crop-l) width))
-           (sh (if has-crop (- crop-b crop-t) height))
-           (rot90 (/= (logand transform 4) 0))
-           (dw (if rot90 sh sw))
-           (dh (if rot90 sw sh)))
-      (declare (type (unsigned-byte 32) x0 y0 sw sh dw dh))
-      (when (= (present:present-picture dw dh) 0)
-        (return-from mx-show-cpu-buffer 0))
-      (dotimes (dy dh)
-        (dotimes (dx dw)
-          (let ((px (if rot90 dy dx))
-                (py (if rot90 (- (- sh 1) dx) dy)))
-            (declare (type (unsigned-byte 32) px py))
-            (when (/= (logand transform 1) 0) (setq px (- (- sw 1) px)))
-            (when (/= (logand transform 2) 0) (setq py (- (- sh 1) py)))
-            (let* ((sx (+ x0 px))
-                   (sy (+ y0 py))
-                   (sx64 sx)
-                   (sy64 sy)
-                   (off (if (= layout 3)
-                            (mx-bl-offset (* sx bpp) sy 0 wb height bh 0)
-                            (+ (* sy64 p64) (* sx64 b64))))
-                   (raw (if (<= (+ off b64) cpu-bytes)
-                            (mx-show-cpu-read (+ cpu-addr off) bpp)
-                            0)))
-              (declare (type (unsigned-byte 32) sx sy raw) (type (unsigned-byte 64) sx64 sy64 off))
-              (present:present-picture-put (+ (* dy dw) dx) (mx-show-cpu-pixel format raw))))))
-      (present:present-show)
-      1)))
 
 (defun mx-show-buffer (cpu-addr width height pitch layout block-height-log2 format
                        crop-l crop-t crop-r crop-b transform cpu-bytes)

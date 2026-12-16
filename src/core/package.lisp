@@ -45,6 +45,11 @@
     #:gfx-normalize-viewports #:gfx-clamp-scissor #:gfx-clamp-scissors #:gfx-init-overlay-gfx #:gfx-init-clear-gfx
     #:gfx-align-up-span #:gfx-vertex-buffer-bytes #:gfx-overlay-ndc-rect #:gfx-overlay-uv-rect
     #:gfx-index-bytes #:gfx-topology-direct-p #:gfx-tex-levels #:gfx-bl-level-bh #:gfx-bl-level-bd
+    #:+gfx-fnv-offset+ #:+gfx-fnv-prime+ #:gfx-mix #:gfx-clamp-va-span
+    #:gfx-depth-swizzle-component #:gfx-map-swizzle
+    #:gfx-zero-table #:gfx-clear-table #:gfx-drop-matching #:gfx-ring-store
+    #:gfx-clear-vb-slot #:gfx-clear-targets #:gfx-depth-state-info
+    #:gfx-write-overlay-quad-cbv #:gfx-hash-graphics-pipeline
     ;; cost models (cost.lisp): one per host ISA, chosen at build time
     #:defcostmodel #:cost-entry #:make-cost-entry #:cost-entry-p #:cost-lat #:cost-rtp #:cost-uops
     #:cost-ports #:cost-src #:cost-model #:cost-model-p #:costm-name #:costm-isa #:costm-role #:costm-unit
@@ -91,7 +96,7 @@
     #:deftexfmt #:texfmt-code #:texfmt #:texfmt-p #:make-texfmt #:tf-name #:tf-code #:tf-words #:tf-codec
     #:tf-block #:tf-channels #:tf-usage #:tf-host #:tf-props #:*texfmts* #:texfmt-register #:texfmt-find
     #:texfmt-fields #:texfmt-field #:texfmt-block-bytes #:texfmt-used-fields #:texfmt-plan #:texfmt-select
-    #:texfmt-prefix-p #:texfmt-bridge-pairs #:define-texfmt-bridge
+    #:texfmt-prefix-p #:texfmt-bridge-pairs #:define-texfmt-bridge #:define-texfmt-num-kind-fn
     #:texfmt-cost #:texfmt-swizzle #:texfmt-repack-form #:texfmt-widen #:texfmt-f16-f32-bits
     #:texfmt-f24-f32-bits #:texfmt-f32-unorm #:texfmt-uf-f32-bits #:texfmt-f32-uf #:texfmt-load-form #:texfmt-store-form #:texfmt-store-kind-form #:define-texfmt-texel
     #:defcodec-const #:defcodec-table #:defcodec-fn #:*codec-consts* #:*codec-tables* #:*codec-fns*

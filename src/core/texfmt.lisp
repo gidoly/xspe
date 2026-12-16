@@ -825,6 +825,39 @@
        ,@(mapcar (lambda (p) `(,(car p) ,(cdr p))) (texfmt-bridge-pairs src-prefix dst-prefix))
        (otherwise 0))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun texfmt-num-kind (f)
+    "Compile-time numeric kind of texfmt F: 0=float/norm/depth, 1=UINT, 2=SINT."
+    (let ((fields (texfmt-fields f)))
+      (if (or (null fields)
+              (some (lambda (c) (member (symbol-name (first c)) '("D" "S") :test #'string=)) fields))
+          0
+          (cond ((some (lambda (c) (string= (symbol-name (third c)) "UINT")) fields) 1)
+                ((some (lambda (c) (string= (symbol-name (third c)) "SINT")) fields) 2)
+                (t 0))))))
+
+(defmacro define-texfmt-num-kind-fn (fn-name &key prefix host-p min-code doc)
+  "Define (FN-NAME code) returning 0=float/norm/depth, 1=UINT, 2=SINT from core:*texfmts*."
+  (let ((clauses nil)
+        (seen nil))
+    (dolist (f *texfmts*)
+      (let ((code (tf-code f))
+            (nm (string (tf-name f))))
+        (when (and (or (null host-p) (tf-host f))
+                   (or (null prefix) (texfmt-prefix-p prefix nm))
+                   (or (null min-code) (>= code min-code))
+                   (not (member code seen :test #'eql)))
+          (push code seen)
+          (let ((nk (texfmt-num-kind f)))
+            (when (/= nk 0)
+              (push `(,code ,nk) clauses))))))
+    `(defun ,fn-name (code)
+       ,@(when doc (list doc))
+       (declare (type u32 code))
+       (case code
+         ,@(nreverse clauses)
+         (otherwise 0)))))
+
 ;;; ---- single-description codec capture (read by present/texdec.lisp through sx.lisp) ------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

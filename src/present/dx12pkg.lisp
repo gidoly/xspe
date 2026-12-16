@@ -26,7 +26,7 @@
     #:present-target #:present-target-free #:present-target-handle #:present-target-view #:present-target-use
     #:present-clear #:present-clear-masked #:present-pass #:present-pipeline #:present-draw
     #:present-align #:present-mix #:present-copy-gfx #:present-register-shader #:present-retire-shader
-    #:present-destroy-retired #:present-upload-slice #:present-bind-cbv
+    #:present-destroy-retired #:present-drain-retired #:present-upload-slice #:present-reserve-upload #:present-bind-cbv
     #:present-upload #:present-put8 #:present-put16 #:present-put32 #:present-put-bytes
     #:present-upload-gpu-va #:present-shader-stage-arena
     #:present-pixel #:present-dump #:present-debug-errors
@@ -47,7 +47,7 @@
     #:rtcache-clear-slot #:rtcache-reset #:rtcache-slot-of #:rtcache-at #:rtcache-dims
     #:rtcache-host-fmt #:rtcache-write-gen #:rtcache-mark-dirty #:rtcache-finish-writeback #:rtcache-overlaps-p
     #:rtcache-find-match #:rtcache-pick-slot #:rtcache-record #:rtcache-attached-p
-    #:do-rtcache-overlapping #:rtcache-find-for-cpu
+    #:do-rtcache-overlapping #:rtcache-find-for-cpu #:with-rtcache-slot
     #:+progs-entries+ #:*progs* #:*progs-evicted*
     #:progs-reset #:progs-find #:progs-check #:progs-store #:progs-gen #:progs-handle #:progs-mask
     #:progs-extra #:progs-corner #:progs-set-corner #:progs-start #:progs-bytes #:progs-unit #:progs-set-unit #:progs-say

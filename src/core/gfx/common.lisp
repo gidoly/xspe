@@ -14,7 +14,7 @@
 (defun present-mix (h v)
   "FNV-1a over 64-bit values"
   (declare (type (unsigned-byte 64) h v))
-  (wrap 64 (* (logxor h v) #x100000001B3)))
+  (gfx-mix h v))
 
 (defmacro define-present-key-fn (name fields-fn)
   "Define (NAME gfx) hashing the fields returned by FIELDS-FN with FNV-1a"

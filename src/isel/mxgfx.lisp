@@ -33,6 +33,7 @@
       #:mxgfx-btag-bank1 #:mxgfx-btag-off1 #:mxgfx-btag-bank2 #:mxgfx-btag-off2
       #:mxgfx-btag-imm #:mxgfx-combine-tags
       #:mxgfx-stage-cbuf-group #:mxgfx-cbuf-word #:mxgfx-eval-bindless #:mxgfx-unit-handle
+      #:mxgfx-stage-unit-range #:mxgfx-prog-key #:mxgfx-part-words #:mxgfx-pack-unit-word
       ;; block-linear mip geometry and program hashing
       #:mxgfx-mip-bh #:mxgfx-mip-bd #:mxgfx-target-span
       #:mxgfx-code-hash #:mxgfx-program-hash #:mxgfx-sph-read #:mxgfx-sph-prepare #:mxgfx-load-shader-part
@@ -41,12 +42,15 @@
       #:mxgfx-write8 #:mxgfx-write16 #:mxgfx-write32 #:mxgfx-bytes-hash
       #:mxgfx-tex-shape #:mxgfx-tex-comps #:mxgfx-stencil-offset
       #:mxgfx-stencil-component #:mxgfx-reads-stencil-p
+      #:mxgfx-tex-dim-kind #:mxgfx-tex-view-type #:mxgfx-tex-cache-key #:mxgfx-batch-cap
       #:mxgfx-ds-repack-p #:mxgfx-ds-repack-bits
-      #:mxgfx-depth-bpp #:mxgfx-depth-wb-info #:mxgfx-wb-depth-texel #:mxgfx-wb-stencil-texel
+      #:mxgfx-depth-bpp #:mxgfx-depth-wb-info #:mxgfx-wb-depth-texel #:mxgfx-wb-stencil-texel #:mxgfx-wb-color-texel
+      #:mxgfx-do-wb-pixels
       #:mxgfx-depth-swizzle-component #:mxgfx-map-swizzle
-      #:mxgfx-guest-put #:mxgfx-put-bl-slice #:mxgfx-put-linear-slice #:mxgfx-widen-u8-indices #:mxgfx-bswap-copy
+      #:mxgfx-guest-put #:mxgfx-put-bl-slice #:mxgfx-put-linear-slice #:mxgfx-put-stencil-slice
+      #:mxgfx-widen-u8-indices #:mxgfx-bswap-copy
       #:mxgfx-tex-level-geom #:mxgfx-tex-level-bytes #:mxgfx-tex-layer-bytes
-      #:mxgfx-surface-va #:mxgfx-tex-src-va #:mxgfx-max-vertex)
+      #:mxgfx-surface-va #:mxgfx-tex-src-va #:mxgfx-max-vertex #:mxgfx-index-stage-info)
     :isel))
 
 ;;; ---- compile-time format classification tables -----------------------------------------------------
@@ -58,14 +62,8 @@
     (dolist (f core::*texfmts*)
       (let ((code (core::tf-code f)))
         (when (>= code isa.sm53::+mx-texfmt-first+)
-          (let* ((fields (core::texfmt-fields f))
-                 (nk (if (or (null fields)
-                             (some (lambda (c) (member (symbol-name (first c)) '("D" "S") :test #'string=)) fields))
-                         0
-                         (cond ((some (lambda (c) (string= (symbol-name (third c)) "UINT")) fields) 1)
-                               ((some (lambda (c) (string= (symbol-name (third c)) "SINT")) fields) 2)
-                               (t 0))))
-                 (bytes (core::texfmt-block-bytes f)))
+          (let ((nk (core::texfmt-num-kind f))
+                (bytes (core::texfmt-block-bytes f)))
             (when (/= nk 0)
               (push `(,code ,nk) num-clauses))
             (when (> bytes 0)
@@ -112,11 +110,7 @@
 (defun mxgfx-clamp-span (addr size)
   "Clamp byte span [ADDR, ADDR + SIZE) inside Maxwell 40-bit GMMU VA space, returning 0 if invalid or empty."
   (declare (type (unsigned-byte 64) addr size))
-  (when (or (= addr 0) (>= addr +mxgfx-va-limit+) (= size 0))
-    (return-from mxgfx-clamp-span 0))
-  (let ((rem (- +mxgfx-va-limit+ addr)))
-    (declare (type (unsigned-byte 64) rem))
-    (if (< size rem) size rem)))
+  (gfx-clamp-va-span addr size +mxgfx-va-limit+))
 
 (defun mxgfx-finite-f32 (v fallback)
   "Return single-float V when finite, else FALLBACK."
@@ -1018,16 +1012,16 @@
            (n (if (< w64 max-w) w64 max-w)))
       (declare (type (unsigned-byte 64) w64 max-w n))
       (dotimes (i (wrap 32 n) acc)
-        (setq acc (wrap 64 (* (logxor acc (isa.sm53:mx-read32 (+ gva (* i 4)))) #x100000001B3)))))))
+        (setq acc (gfx-mix acc (isa.sm53:mx-read32 (+ gva (* i 4)))))))))
 
 (defun mxgfx-program-hash (b-gva b-words a-gva a-words)
   "Combined FNV-1a 64-bit hash for a program (B-GVA/B-WORDS, optional VertexA prefix A-GVA/A-WORDS)."
   (declare (type (unsigned-byte 64) b-gva a-gva) (type (unsigned-byte 32) b-words a-words))
-  (let ((h (mxgfx-code-hash #xCBF29CE484222325 b-gva b-words)))
+  (let ((h (mxgfx-code-hash +gfx-fnv-offset+ b-gva b-words)))
     (declare (type (unsigned-byte 64) h))
     (if (= a-gva 0)
         h
-        (mxgfx-code-hash (wrap 64 (* (logxor h #x9E3779B97F4A7C15) #x100000001B3)) a-gva a-words))))
+        (mxgfx-code-hash (gfx-mix h #x9E3779B97F4A7C15) a-gva a-words))))
 
 ;;; ---- guest GMMU memory access, hashing, texture geometry, stencil classification, and draw bounds ---
 
@@ -1070,7 +1064,7 @@
 (defun mxgfx-bytes-hash (gva bytes)
   "64-bit FNV-1a hash of BYTES bytes starting at guest GPU VA GVA."
   (declare (type (unsigned-byte 64) gva bytes))
-  (let ((h #xCBF29CE484222325)
+  (let ((h +gfx-fnv-offset+)
         (done 0)
         (cur-gva gva)
         (n (wrap 32 bytes)))
@@ -1084,17 +1078,17 @@
         (if (= cpu 0)
             (progn
               (loop while (<= (+ pos 4) chunk) do
-                (setq h (wrap 64 (* h #x100000001B3)) pos (+ pos 4)))
+                (setq h (wrap 64 (* h +gfx-fnv-prime+)) pos (+ pos 4)))
               (loop while (< pos chunk) do
-                (setq h (wrap 64 (* h #x100000001B3)) pos (+ pos 1))))
+                (setq h (wrap 64 (* h +gfx-fnv-prime+)) pos (+ pos 1))))
             (let ((pa (ldb (byte 39 0) cpu)))
               (declare (type (unsigned-byte 64) pa))
               (loop while (and (< pos chunk) (/= (logand (+ pa pos) 3) 0)) do
-                (setq h (wrap 64 (* (logxor h (wmem-read 8 (+ pa pos))) #x100000001B3)) pos (+ pos 1)))
+                (setq h (gfx-mix h (wmem-read 8 (+ pa pos))) pos (+ pos 1)))
               (loop while (<= (+ pos 4) chunk) do
-                (setq h (wrap 64 (* (logxor h (wmem-read 32 (+ pa pos))) #x100000001B3)) pos (+ pos 4)))
+                (setq h (gfx-mix h (wmem-read 32 (+ pa pos))) pos (+ pos 4)))
               (loop while (< pos chunk) do
-                (setq h (wrap 64 (* (logxor h (wmem-read 8 (+ pa pos))) #x100000001B3)) pos (+ pos 1)))))
+                (setq h (gfx-mix h (wmem-read 8 (+ pa pos))) pos (+ pos 1)))))
         (setq done (+ done chunk) cur-gva (wrap 64 (+ cur-gva chunk)))))
     h))
 
@@ -1219,28 +1213,11 @@
 (defun mxgfx-depth-swizzle-component (s sc stencil-p &optional (stencil-chan (gfx-code component-swizzle g)))
   "Map canonical swizzle channel S of a depth/stencil texture given stencil channel SC and STENCIL-P."
   (declare (type (unsigned-byte 32) s sc stencil-chan))
-  (cond (stencil-p
-         (cond ((= s sc) stencil-chan)
-               ((= s (gfx-code component-swizzle one)) (gfx-code component-swizzle one))
-               (t (gfx-code component-swizzle zero))))
-        ((= s (gfx-code component-swizzle zero)) (gfx-code component-swizzle zero))
-        ((= s (gfx-code component-swizzle one)) (gfx-code component-swizzle one))
-        (t (gfx-code component-swizzle r))))
+  (gfx-depth-swizzle-component s sc stencil-p stencil-chan))
 
 (defmacro mxgfx-map-swizzle (gfx u s-var pack-fn &body map-expr)
   "Evaluate MAP-EXPR across the 4 swizzle channels of GFX texture U and combine via PACK-FN."
-  `(let ((c0 0) (c1 0) (c2 0) (c3 0))
-     (declare (type (unsigned-byte 32) c0 c1 c2 c3))
-     (dotimes (o 4)
-       (let* ((,s-var (case o
-                        (0 (gfx-ref ,gfx texture ,u swizzle-r))
-                        (1 (gfx-ref ,gfx texture ,u swizzle-g))
-                        (2 (gfx-ref ,gfx texture ,u swizzle-b))
-                        (otherwise (gfx-ref ,gfx texture ,u swizzle-a))))
-              (v (progn ,@map-expr)))
-         (declare (type (unsigned-byte 32) ,s-var v))
-         (case o (0 (setq c0 v)) (1 (setq c1 v)) (2 (setq c2 v)) (otherwise (setq c3 v)))))
-     (,pack-fn c0 c1 c2 c3)))
+  `(gfx-map-swizzle ,gfx ,u ,s-var ,pack-fn ,@map-expr))
 
 (defmacro mxgfx-guest-put (put32-fn put8-fn off gva bytes)
   "Copy BYTES from guest GPU VA GVA via PUT32-FN / PUT8-FN starting at offset OFF, zeroing unmapped pages."
@@ -1384,3 +1361,113 @@
               (setq mx idx))))
         (the (unsigned-byte 32)
              (min #x100000 (+ (the (unsigned-byte 64) (max 0 (gfx-ref gfx draw vertex-offset))) mx 1))))))
+
+(defun mxgfx-stage-unit-range (stage)
+  "Texture unit window (values base count) for Maxwell shader STAGE."
+  (declare (type (unsigned-byte 8) stage))
+  (if (= stage (gfx-code shade-stage vertex)) (values 16 4) (values 0 16)))
+
+(defun mxgfx-prog-key (stage base-key tex-types)
+  "Pack program translation cache key from STAGE, vertex/RT BASE-KEY, and per-unit TEX-TYPES."
+  (declare (type (unsigned-byte 8) stage)
+           (type (unsigned-byte 32) base-key)
+           (type (unsigned-byte 64) tex-types))
+  (if (= stage (gfx-code shade-stage vertex))
+      (logior base-key (ash (ldb (byte 8 32) tex-types) 32))
+      (logior base-key (ash (ldb (byte 32 0) tex-types) 16))))
+
+(defun mxgfx-part-words (entry last)
+  "Translated shader word span including 20-dword SPH header for part ENTRY..LAST."
+  (declare (type (unsigned-byte 32) entry last))
+  (+ 20 (* 2 (- last entry -1))))
+
+(defun mxgfx-pack-unit-word (tw flags dim)
+  "Pack texture unit word, sample flags, and dimension into a 32-bit progs unit descriptor."
+  (declare (type (unsigned-byte 32) tw flags dim))
+  (logior (logand tw #xFFFF) (ash flags 16) (ash dim 24)))
+
+(defun mxgfx-tex-dim-kind (d3 is-cube)
+  "Encode texture dimension class (0=2D, 2=3D, 4=cube)."
+  (cond (d3 2) (is-cube 4) (t 0)))
+
+(defun mxgfx-tex-view-type (d3 is-cube is-array)
+  "Encode SRV view-type (0=2D, 1=3D, 2=cube, 4=2D-array)."
+  (cond (d3 1) (is-cube 2) (is-array 4) (t 0)))
+
+(defun mxgfx-tex-cache-key (tile layers srgb-bit is-cube)
+  "Pack texcache tile-key from TILE mode, LAYERS, SRGB-BIT, and IS-CUBE."
+  (declare (type (unsigned-byte 32) tile layers) (type (unsigned-byte 8) srgb-bit))
+  (logior tile (ash (if (> layers 1) (logand layers #xFFFF) 0) 8)
+          (ash srgb-bit 24) (ash (if is-cube 1 0) 25)))
+
+(defun mxgfx-batch-cap (ring-slice stage-limit up st)
+  "Maximum depth slices per upload batch bounded by RING-SLICE and STAGE-LIMIT."
+  (declare (type (unsigned-byte 64) ring-slice stage-limit up st))
+  (max 1 (min (floor ring-slice (max 1 up)) (floor stage-limit (max 1 st)))))
+
+(defun mxgfx-index-stage-info (gfx)
+  "Validate and size indexed draw span of GFX -> (values ok itype icnt iaddr u8-p bytes)."
+  (declare (type gfx gfx))
+  (let* ((itype (gfx-ref gfx index type))
+         (elem (mxgfx-index-bytes itype))
+         (icnt (gfx-ref gfx draw count))
+         (first-idx (gfx-ref gfx draw first))
+         (base-va (gfx-ref gfx index address))
+         (iaddr (wrap 64 (+ base-va (* (the (unsigned-byte 64) first-idx) elem))))
+         (u8-p (= itype (gfx-code index-type uint8)))
+         (bytes64 (* (the (unsigned-byte 64) icnt) (if u8-p 2 elem)))
+         (ok (and (/= (mxgfx-valid-va-p base-va) 0) (> icnt 0) (<= bytes64 #xFFFFFFFF))))
+    (declare (type (unsigned-byte 8) itype)
+             (type (unsigned-byte 32) elem icnt first-idx)
+             (type (unsigned-byte 64) base-va iaddr bytes64))
+    (values ok itype icnt iaddr u8-p (if ok (the (unsigned-byte 32) bytes64) 0))))
+
+(defmacro mxgfx-put-stencil-slice (put8-fn sat level-gva z0 batch-d lw lh gbytes lwb lrows lpitch bl lbh lbd st-off)
+  "Extract and stage stencil bytes for depth/stencil mip slice range [Z0, Z0 + BATCH-D)."
+  `(dotimes (zi ,batch-d)
+     (let ((z (+ ,z0 zi)))
+       (declare (type (unsigned-byte 32) z))
+       (dotimes (y ,lh)
+         (dotimes (x ,lw)
+           (,put8-fn
+            (wrap 32 (+ ,sat x (* y ,lw) (* zi ,lw ,lh)))
+            (mxgfx-read8 (wrap 64 (+ (mxgfx-tex-src-va ,level-gva x y z ,gbytes ,lwb ,lrows ,lpitch ,bl ,lbh ,lbd)
+                                      ,st-off)))))))))
+
+(defmacro mxgfx-wb-color-texel (hpp xfm get-fn dst src)
+  "Write back one host color texel of HPP bytes (transform XFM) from staging offset SRC into guest VA DST."
+  `(if (= ,xfm 0)
+       (case ,hpp
+         (1 (mxgfx-write8 ,dst (,get-fn ,src 1)))
+         (2 (mxgfx-write16 ,dst (,get-fn ,src 2)))
+         (otherwise
+          (loop for k from 0 below ,hpp by 4 do
+            (mxgfx-write32 (wrap 64 (+ ,dst k)) (,get-fn (wrap 32 (+ ,src k)) 4)))))
+       (macrolet ((rd8 (off) `(,',get-fn (wrap 32 ,off) 1)))
+         (mxgfx-bswap-copy ,hpp ,xfm mxgfx-write8 rd8 ,dst ,src))))
+
+(defmacro mxgfx-do-wb-pixels ((tile-w max-h img w h bpp plane gva sbpp wb bh bd linear-p dst idx
+                               frame-fn read-fn flush-fn wait-fn)
+                              &body body)
+  "Read back surface IMG into guest VA GVA in TILE-W x MAX-H tiles, evaluating BODY per texel with DST and IDX."
+  (let ((ym (gensym "YM")) (xm (gensym "XM")))
+    `(let ((ty 0) (,ym ,max-h) (,xm ,tile-w))
+       (declare (type (unsigned-byte 32) ty ,ym ,xm))
+       (loop while (< ty ,h) do
+         (let ((th (min ,ym (- ,h ty))) (tx 0))
+           (declare (type (unsigned-byte 32) th tx))
+           (loop while (< tx ,w) do
+             (let ((tw (min ,xm (- ,w tx))))
+               (declare (type (unsigned-byte 32) tw))
+               (,frame-fn)
+               (when (= (,read-fn ,img tx ty tw th 0 ,bpp ,plane) 0)
+                 (,flush-fn)
+                 (,wait-fn)
+                 (dotimes (y th)
+                   (dotimes (x tw)
+                     (let ((,dst (mxgfx-surface-va ,gva (+ tx x) (+ ty y) ,sbpp ,wb ,h ,bh ,bd ,linear-p))
+                           (,idx (+ x (* y tw))))
+                       (declare (type (unsigned-byte 32) ,idx) (type (unsigned-byte 64) ,dst))
+                       ,@body))))
+               (setq tx (+ tx tw))))
+           (setq ty (+ ty th)))))))

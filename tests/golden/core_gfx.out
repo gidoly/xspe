@@ -16,4 +16,5 @@ clear-gfx cnt=1 fmt=#xD5 va=#xABC wmask=5 sc=(4 8 32 16) depth=0 logic=0
 clamp-scissors s0=(0 8 36 56) s1=(10 20 54 44) align256=2048
 vb-bytes v=320 inst=64
 overlay-quad ndc=(3212836864 1065353216 0 1056964608) uv=(1031798784 1040187392 1058013184 1052770304)
+wave8 mix=#xA3B5F56B08296D07 va=(4096 0) depth=(1 0) clr=(1 #x0 #x0) sw=#x2010401 pk/=0=1 freed=66
 [exit 0]
