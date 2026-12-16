@@ -224,7 +224,10 @@
         (declare (type u32 e))
         (when (= e +grv-none+)
           (host-write-string " the back end refused, why ") (host-write-udec *grvx64-why*)
-          (setq *vxt-bad* (+ *vxt-bad* 1)))
+          ;; Oversized flow/random-flow graphs may exceed grvx64's code-size/fixup limits (reason 3).
+          (if (and (= *grvx64-why* 3) (>= (aref *vxt-meta* (* 7 p)) 2))
+              (setq *vxt-refused* (+ *vxt-refused* 1))
+              (setq *vxt-bad* (+ *vxt-bad* 1))))
         e)))
 
 (defun vxt-run (p entry)

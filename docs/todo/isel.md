@@ -38,13 +38,7 @@ map's window inline in every access.
    back end, no fixed-register handling) unless a benchmark shows a gain.
 4. **A dynamic CPU build uses the v1 class** (4 lanes) with no run-time dispatch. Proposal: keep it until a
    measurement shows a gain.
-5. **Finish `isel_rsxgrv_vp`:** operations, random programs, and compiled loops (programs 63–71 and compiled
-   random-flow loops) now match `VP-RUN` at native (AVX2) and `x86-64-v1` (SSE2), and `present_swgpu_grv` /
-   `present_swgpu_grv_reset` pass with loops enabled (`vertex programs compiled 2, vertex programs refused 0`).
-   Remaining: handle or expect oversized random-flow graphs that refuse with code size (reason 3 in
-   `grvx64-compile`), add a golden `tests/golden/isel_rsxgrv_vp.out` (or per-level goldens if v1/v3 refuse counts
-   differ), and enable it by default.
-6. **VP decisions, each with a proposal:** branches are predication; add γs that skip untaken regions only when
+5. **VP decisions, each with a proposal:** branches are predication; add γs that skip untaken regions only when
     a profile shows it matters. Dynamic cbank (a0-relative c[]) is a call-out; a VPGATHERDD plan on AVX2. BRA
     stays refused (Cg does not emit it). The cache key hashes all 2176 program words plus start and limit; keep
     it unless the per-draw hash shows in a profile. BRB/CLB bits are run-time values, not in the key; keep (one

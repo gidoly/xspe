@@ -230,14 +230,15 @@ if(XSPE_ISEL_X86 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
         ${CMAKE_CURRENT_LIST_DIR}/grvx64bounds.lisp)
     # RSX vertex programs as graphs (src/isel/rsxgrv.lisp) through the CPU back end, eight lanes a call, against
     # VP-RUN word for word: operations, address registers, random programs, loops, calls, the stack, the limit.
-    # WIP, off by default (docs/todo/isel.md, "The CPU shader path (grvx64)"): oversized random flow programs
-    # refuse with code size (reason 3), and there is no golden yet. -DXSPE_TEST_RSXGRV_VP=ON builds it.
-    if(XSPE_TEST_RSXGRV_VP)
-    xspe_lower_run(isel_rsxgrv_vp isel_rsxgrv_vp ${XSPE_CORE} ${XSPE_X86_BUILD} ${XSPE_RSX} ${XSPE_ISEL_CORE}
+    # Oversized flow/random-flow graphs refuse with code size (reason 3); per-level golden when a level differs.
+    set(rsxgrv_vp_golden ${XSPE_GOLDEN_DIR}/isel_rsxgrv_vp.out)
+    if(EXISTS ${XSPE_GOLDEN_DIR}/isel_rsxgrv_vp.${XSPE_CPU_LEVEL}.out)
+        set(rsxgrv_vp_golden ${XSPE_GOLDEN_DIR}/isel_rsxgrv_vp.${XSPE_CPU_LEVEL}.out)
+    endif()
+    xspe_lower_run(isel_rsxgrv_vp isel_rsxgrv_vp GOLDEN ${rsxgrv_vp_golden} ${XSPE_CORE} ${XSPE_X86_BUILD} ${XSPE_RSX} ${XSPE_ISEL_CORE}
         ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/x86class.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/grvx64.lisp ${grvx64_test_plans} ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
         ${CMAKE_CURRENT_LIST_DIR}/rsxgrvx64.lisp NO_ECL)
-    endif()
 endif()
 # its cost a node, lowered (not a ctest): build the target grv_bench, run build/tests/grv_bench
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/grv_bench.c
