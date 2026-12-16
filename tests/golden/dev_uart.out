@@ -35,4 +35,7 @@ ok loopback: the byte comes back, none on the line; MSR CTS is MCR's RTS
 ok 16450 mode: MCR's RTS lets a byte in; it is the RX trigger: IIR 04h (EN_FIFO 0)
 ok MCR RTS without RTS_EN: RTS as written
 ok INVERT_RTS flips the pin
+ok loopback LCR SET_B raises RLS IRQ (IIR 6) and sets LSR BRK|RDR
+ok reading LSR clears BRK and drops IRQ while RBR holds break byte 0
+ok non-loopback LCR SET_B does not latch LSR.BRK or refuse
 [exit 0]
