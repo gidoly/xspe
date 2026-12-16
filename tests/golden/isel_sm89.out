@@ -1,33 +1,54 @@
-sm89 tiles: 58 (DocumentSASS sm89-sass cost model)
+sm89 tiles: 63 (DocumentSASS sm89-sass cost model)
 flo-rr [4016] (%1 flo-rr (reg rb)) when (= sh 0) (= signed 0) (= inv 0) (/= rd 255) verified 50/50
+flo-cr [4016] (%1 flo-cr cbuf-bank cbuf-offset) when (= sh 0) (= signed 0) (= inv 0) (/= rd 255) verified 50/50
 popc-rr [4016] (%1 popc-rr (reg rb)) when (= inv 0) (/= rd 255) verified 50/50
+popc-cr [4016] (%1 popc-cr cbuf-bank cbuf-offset) when (= inv 0) (/= rd 255) verified 50/50
 brev-rr [4016] (%1 brev-rr (reg rb)) when (/= rd 255) verified 50/50
 brev-ir [4016] (%1 brev-ir imm) when (/= rd 255) verified 50/50
+brev-cr [4016] (%1 brev-cr cbuf-bank cbuf-offset) when (/= rd 255) verified 50/50
 iabs-rr [2006] (%1 iabs-rr (reg rb)) when (/= rd 255) verified 50/50
 iabs-ir [2006] (%1 iabs-ir imm) when (/= rd 255) verified 50/50
+iabs-cr [2006] (%1 iabs-cr cbuf-bank cbuf-offset) when (/= rd 255) verified 50/50
 sgxt-rr [2006] (%1 sgxt-rr (reg rb) (reg ra)) when (= signed 0) (/= rd 255) verified 50/50
 sgxt-ir [2006] (%1 sgxt-ir (reg ra) imm) when (= signed 0) (/= rd 255) verified 50/50
+sgxt-cr [2006] (%1 sgxt-cr (reg ra) cbuf-bank cbuf-offset) when (= signed 0) (/= rd 255) verified 50/50
 shf-rr [2006] (%1 shf-rr (reg rc) (reg rb) (reg ra) dtype) when (= hi 0) (= right 0) (= w 0) (/= rd 255) verified 50/50
 shf-ri [2006] (%1 shf-ri (reg rb) (reg ra) dtype imm) when (= hi 0) (= right 0) (= w 0) (/= rd 255) verified 50/50
+shf-rc [2006] (%1 shf-rc (reg rb) (reg ra) dtype cbuf-bank cbuf-offset) when (= hi 0) (= right 0) (= w 0) (/= rd 255) verified 50/50
 shf-ir [2006] (%1 shf-ir (reg rc) (reg ra) dtype imm) when (= hi 0) (= right 0) (= w 0) (/= rd 255) verified 50/50
+shf-cr [2006] (%1 shf-cr (reg rc) (reg ra) dtype cbuf-bank cbuf-offset) when (= hi 0) (= right 0) (= w 0) (/= rd 255) verified 50/50
 fadd-rr [2004] (%1 fadd-rr (reg rb) (reg ra) rnd) when (= ftz 0) (= sat 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
 fadd-ri [2004] (%1 fadd-ri (reg ra) rnd imm) when (= ftz 0) (= sat 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
+fadd-rc [2004] (%1 fadd-rc (reg ra) rnd cbuf-bank cbuf-offset) when (= ftz 0) (= sat 0) (= a-abs 0) (= a-neg 0) (= c-neg 0) (= c-abs 0) (/= rd 255) verified 50/50
 fadd-ir [2004] (%1 fadd-ri (reg ra) rnd imm) when (= ftz 0) (= sat 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
+fadd-cr [2004] (%1 fadd-rc (reg ra) rnd cbuf-bank cbuf-offset) when (= ftz 0) (= sat 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
 fmul-rr [2004] (%1 fmul-rr (reg rb) (reg ra) scale rnd) when (= ftz 0) (= sat 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
 fmul-ir [2004] (%1 fmul-ir (reg ra) scale rnd imm) when (= ftz 0) (= sat 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
+fmul-cr [2004] (%1 fmul-cr (reg ra) scale rnd cbuf-bank cbuf-offset) when (= ftz 0) (= sat 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
 ffma-rr [2004] (%1 ffma-rr (reg rc) (reg rb) (reg ra) rnd) when (= ftz 0) (= sat 0) (= fmz 0) (= c-neg 0) (= c-abs 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
 ffma-ri [2004] (%1 ffma-ri (reg rb) (reg ra) rnd imm) when (= ftz 0) (= sat 0) (= fmz 0) (= b-neg 0) (= b-abs 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
+ffma-rc [2004] (%1 ffma-rc (reg rb) (reg ra) rnd cbuf-bank cbuf-offset) when (= ftz 0) (= sat 0) (= fmz 0) (= b-neg 0) (= b-abs 0) (= a-abs 0) (= a-neg 0) (= c-neg 0) (= c-abs 0) (/= rd 255) verified 50/50
 ffma-ir [2004] (%1 ffma-ir (reg rc) (reg ra) rnd imm) when (= ftz 0) (= sat 0) (= fmz 0) (= c-neg 0) (= c-abs 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
+ffma-cr [2004] (%1 ffma-cr (reg rc) (reg ra) rnd cbuf-bank cbuf-offset) when (= ftz 0) (= sat 0) (= fmz 0) (= c-neg 0) (= c-abs 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
 f2i-ir [4016] (%1 f2i-ir srcfmt rnd dstfmt-hi dstfmt-lo imm) when (= ftz 0) (= ntz 0) (/= rd 255) verified 50/50
+f2i-cr [4016] (%1 f2i-cr srcfmt rnd dstfmt-hi dstfmt-lo hsel cbuf-bank cbuf-offset) when (= ftz 0) (= ntz 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
+f2i64-ir [4016] (%1 f2i-ir srcfmt rnd dstfmt-hi dstfmt-lo imm) when (= ftz 0) (= ntz 0) (/= rd 255) verified 50/50
+f2i64-cr [4016] (%1 f2i-cr srcfmt rnd dstfmt-hi dstfmt-lo hsel cbuf-bank cbuf-offset) when (= ftz 0) (= ntz 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
 f2ip [2006] (%1 f2ip (reg f64w8) (reg f32w8) (reg ra) f72w8) when (/= rd 255) verified 50/50
 hadd2-rr [2005] (%1 hadd2-rr (reg rb) (reg ra) iswza iswzb) when (= ftz 0) (= ofmt 0) (= sat 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
 hadd2-ri [2005] (%1 hadd2-ri (reg ra) iswza imm) when (= ftz 0) (= ofmt 0) (= sat 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
+hadd2-rc [2005] (%1 hadd2-rc (reg ra) iswza iswzb cbuf-bank cbuf-offset) when (= ftz 0) (= ofmt 0) (= sat 0) (= a-abs 0) (= a-neg 0) (= c-neg 0) (= c-abs 0) (/= rd 255) verified 50/50
 hadd2-ir [2005] (%1 hadd2-ri (reg ra) iswza imm) when (= ftz 0) (= ofmt 0) (= sat 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
+hadd2-cr [2005] (%1 hadd2-rc (reg ra) iswza iswzb cbuf-bank cbuf-offset) when (= ftz 0) (= ofmt 0) (= sat 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
 hmul2-rr [2005] (%1 hmul2-rr (reg rb) (reg ra) iswza iswzb) when (= ftz 0) (= ofmt 0) (= sat 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
 hmul2-ir [2005] (%1 hmul2-ir (reg ra) iswza imm) when (= ftz 0) (= ofmt 0) (= sat 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
+hmul2-cr [2005] (%1 hmul2-cr (reg ra) iswza iswzb cbuf-bank cbuf-offset) when (= ftz 0) (= ofmt 0) (= sat 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
 hfma2-rr [2005] (%1 hfma2-rr (reg rc) (reg rb) (reg ra) iswzb-hi iswzc iswza iswzb-lo) when (= ofmt-hi 0) (= c-neg 0) (= c-abs 0) (= ftz 0) (= sat-hi 0) (= ofmt-lo 0) (= sat-lo 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
 hfma2-ri [2005] (%1 hfma2-ri (reg rb) (reg ra) iswzb-hi iswzb-lo iswza imm) when (= ofmt-hi 0) (= b-neg 0) (= b-abs 0) (= ftz 0) (= sat-hi 0) (= ofmt-lo 0) (= sat-lo 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
+hfma2-rc [2005] (%1 hfma2-rc (reg rb) (reg ra) iswzb-hi iswzb-lo iswza iswzc cbuf-bank cbuf-offset) when (= ofmt-hi 0) (= b-neg 0) (= b-abs 0) (= ftz 0) (= sat-hi 0) (= ofmt-lo 0) (= sat-lo 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (= c-neg 0) (= c-abs 0) (/= rd 255) verified 50/50
 hfma2-ir [2005] (%1 hfma2-ir (reg rc) (reg ra) iswzc iswza imm) when (= ofmt-hi 0) (= c-neg 0) (= c-abs 0) (= ftz 0) (= sat-hi 0) (= ofmt-lo 0) (= sat-lo 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (/= rd 255) verified 50/50
-sm89: 29 instructions covered of 57 single-result candidates
+hfma2-cr [2005] (%1 hfma2-cr (reg rc) (reg ra) iswzb-hi iswzc iswza iswzb-lo cbuf-bank cbuf-offset) when (= ofmt-hi 0) (= c-neg 0) (= c-abs 0) (= ftz 0) (= sat-hi 0) (= ofmt-lo 0) (= sat-lo 0) (= fmz 0) (= a-abs 0) (= a-neg 0) (= b-neg 0) (= b-abs 0) (/= rd 255) verified 50/50
+lds [8020] (%1 lds (reg ra) stride sz offset) when (= b91 0) (/= ra 255) (/= rd 255) (/= ra rd) verified 50/50
+sm89: 50 instructions covered of 62 single-result candidates
 sm89 scalar tiles encoded+executed: 46/46 passed
 [exit 0]

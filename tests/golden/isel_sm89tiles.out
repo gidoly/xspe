@@ -1,6 +1,6 @@
 sm89 DEFREGS: gpr-width 32, zero-reg 255
 sm89 scalar tiles: 46 total (30 :u32, 16 :bool), 46 checked: 0 semantic mismatches, 0 encode/decode mismatches, 0 lookup mismatches
-sm89 insn tiles: 58 total, 58 pure checked: 0 semantic mismatches, 0 encode/decode mismatches, 0 lookup mismatches
+sm89 insn tiles: 63 total, 61 pure checked: 0 semantic mismatches, 0 encode/decode mismatches, 0 lookup mismatches
   isa.sm89::iadd3-rr insn=iadd3-rr dest=rd fields=(isa.sm89::ra isa.sm89::rb isa.sm89::rc) body=(wrap 32 (+ a b c))
   (isa.sm89::iadd3-rr (:rc . 255)) insn=iadd3-rr dest=rd fields=(isa.sm89::ra isa.sm89::rb) body=(wrap 32 (+ a b))
   (isa.sm89::iadd3-rr (:rc . 255) (:b-neg . 1)) insn=iadd3-rr dest=rd fields=(isa.sm89::ra isa.sm89::rb) body=(wrap 32 (+ a (+ (logxor b 4294967295) 1)))
