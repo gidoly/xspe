@@ -2,5 +2,8 @@ ok dc window B scans out when A is disabled
 ok dc window A takes priority over enabled B
 ok dc window C via direct alias scans out when A and B are off
 ok dc scanout disables when all windows disabled
+ok dc GENERAL_INCR_SYNCPT VPULSE3/FRAME_DONE/FRAME_START enqueue and drain
+tegra dc: GENERAL_INCR_SYNCPT condition 8 refused: the TRM gives it no meaning (no increment)
+ok dc GENERAL_INCR_SYNCPT unknown condition 8 refused
 PASS
 [exit 0]
