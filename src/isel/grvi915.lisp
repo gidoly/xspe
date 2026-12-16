@@ -429,6 +429,10 @@
     (declare (type u64 d))
     (if (= ty 3) (logior (logand d (lognot (ash 3 26))) (ash (isa.i915::eu-stride 2) 26)) d)))
 
+(defmacro be-nan-canon-p ()
+  "1 when float NaN results must be canonicalized to the kit's quiet NaN (:exact), 0 in :unsafe"
+  (if (eq *grv-float-model* :unsafe) 0 1))
+
 (defun be-nan-test (ref vector)
   "f0.0 := REF (an F value) is a NaN: cmp.nz of it with itself ([KBLPRM7] cmp: .ne is true on a NaN)"
   (declare (type u64 ref) (type u32 vector))
@@ -465,8 +469,8 @@
 (defun grvi915-form (op cmod neg tys mx shape x r0 r1 r2 n)
   "node X by an EU form: opcode OP, its condition modifier (math: its function) CMOD, the last source
    negated NEG, the sources' class and the destination's TYS (ty + 4 dty, GRVI915-TYPE-CLASS), its
-   widest execution MX, its SHAPE (grvi915-form-info), the operands R0 R1 R2 (N of them). A float result
-   has its NaNs made the kit's quiet NaN"
+   widest execution MX, its SHAPE (grvi915-form-info), the operands R0 R1 R2 (N of them). In :exact
+   builds, a float result has its NaNs made the kit's quiet NaN (:unsafe keeps the EU's NaN payload)"
   (declare (type u32 op cmod neg tys mx shape x n) (type u64 r0 r1 r2))
   (let* ((ty (logand tys 3)) (dty (ash tys -2)) (ity (if (>= ty 2) 0 ty))
          (vector (if (= (aref *be-class* x) +be-vector+) 1 0)) (math (if (= op (isa.i915::eu-op "math")) 1 0))
@@ -474,8 +478,9 @@
     (declare (type u32 ty dty ity vector math tmp pred ctl-cmod) (type u64 a b))
     (when (= shape 4)
       (be-mad x r0 r1 r2)
-      (be-nan-test x vector)
-      (be-nan-set x vector #x7FC00000)
+      (when (= (be-nan-canon-p) 1)
+        (be-nan-test x vector)
+        (be-nan-set x vector #x7FC00000))
       (return-from grvi915-form nil))
     ;; a bool's logic on dwords of 0 or ~0: the constant 1 is ~0
     (when (= shape 3)
@@ -507,7 +512,7 @@
         (be-flag-for (wrap 32 r2) vector)
         (setq pred 1))
       ;; binary16 from a float: its NaN found first (the source may be the destination's register)
-      (when (= dty 3) (be-nan-test a vector))
+      (when (and (= dty 3) (= (be-nan-canon-p) 1)) (be-nan-test a vector))
       (let* ((s0 (be-src-as a ty)) (s1 (if (>= n 2) (be-src-as b ty) 0)) (dst (be-dst-as x dty))
              (ctl (be-ctl vector pred ctl-cmod)))
         (declare (type u64 s0 s1 dst) (type u32 ctl))
@@ -519,12 +524,12 @@
               (be-emit op 3 (logior ctl (ash 1 14)) (+ dst 1) (be-operand-hi s0 a) (if (>= n 2) (be-operand-hi s1 b) 0)))
             (be-emit op (be-exec vector) ctl dst s0 s1))
         ;; binary16: the dword's high half cleared, a NaN the kit's quiet NaN (7E00h); a float: its NaN
-        ;; results the kit's
+        ;; results the kit's (exact builds only; unsafe keeps the EU's NaN payload)
         (cond ((= dty 3)
                (be-emit (isa.i915::eu-op "and") (be-exec vector) (be-ctl vector 0 0) (be-dst x 0) (be-src x 0)
                         (isa.i915::eu-imm (isa.i915::eu-type "ud" t) #xFFFF))
-               (be-nan-set x vector #x7E00))
-              ((and (= dty 2) (>= ty 2) (/= shape 1))
+               (when (= (be-nan-canon-p) 1) (be-nan-set x vector #x7E00)))
+              ((and (= dty 2) (>= ty 2) (/= shape 1) (= (be-nan-canon-p) 1))
                (be-nan-test x vector)
                (be-nan-set x vector #x7FC00000))))
       (unless (= tmp2 +grv-none+) (be-temp-free tmp2 0)))

@@ -63,10 +63,11 @@
 (defmacro gfk-unsafe () "1 in an unsafe build" (if (eq isel::*grv-float-model* :unsafe) 1 0))
 
 (defun gfk-approx-p (k)
-  "1 when kind K may be MATH's approximation (:approx-ok) in this build"
+  "1 when kind K may be MATH's approximation or contracted (:approx-ok / fmad->ffma) in this build"
   (declare (type u32 k))
   (if (and (= (gfk-unsafe) 1)
-           (or (= k (isel::grv-kind "fdiv")) (= k (isel::grv-kind "frcp")) (= k (isel::grv-kind "fsqrt"))
+           (or (= k (isel::grv-kind "fmad"))
+               (= k (isel::grv-kind "fdiv")) (= k (isel::grv-kind "frcp")) (= k (isel::grv-kind "fsqrt"))
                (= k (isel::grv-kind "frsq")) (= k (isel::grv-kind "fex2")) (= k (isel::grv-kind "flg2"))
                (= k (isel::grv-kind "fsin")) (= k (isel::grv-kind "fcos")) (= k (isel::grv-kind "fpow"))))
       1 0))
@@ -141,6 +142,13 @@
 (defparameter *gfk-bad* 0)
 (defparameter *gfk-maxulp* 0)
 
+(defun gfk-nan-match-p (k got want)
+  "1 when GOT and WANT are both valid NaNs of kind K's result format (in :unsafe mode, any NaN payload)"
+  (declare (type u32 k got want))
+  (if (= k (isel::grv-kind "f2h"))
+      (if (and (< got #x10000) (fnan-p :f16 got) (fnan-p :f16 want)) 1 0)
+      (if (and (fnan-p :f32 got) (fnan-p :f32 want)) 1 0)))
+
 (defun gfk-check (k approx w got a b c)
   "lane W's result GOT of kind K on A B C against GRV-FOLD's: a difference counted (and the first six
    said), or for an APPROX kind the largest distance in ULPs kept"
@@ -149,7 +157,7 @@
     (declare (type u32 want))
     (if (= approx 1)
         (setq *gfk-maxulp* (max *gfk-maxulp* (gfk-ulp got want)))
-        (unless (= got want)
+        (unless (or (= got want) (and (= (gfk-unsafe) 1) (= (gfk-nan-match-p k got want) 1)))
           (when (< *gfk-bad* 6)
             (host-newline)
             (host-write-string "  lane ") (host-write-udec w)

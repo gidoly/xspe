@@ -23,9 +23,10 @@ Every exact float kind passes on the UHD 630; BC1-7 and E5B9G9R9 decoders match.
    then derive exact sequences.
 4. **fsqrt/frsq in exact builds** are refused. Proposal: an integer square-root expansion like fdiv's (about
    100 instructions).
-5. **NaN canonicalization** costs 2 instructions per float op, also in unsafe builds. Proposal: let
-   XSPE_FLOAT_MODEL=unsafe drop it (any NaN payload), keep it in exact builds. The unsafe model is not yet
-   built or measured on the device.
+5. **NaN canonicalization** costs 2 instructions per float op in exact builds; `XSPE_FLOAT_MODEL=unsafe` now
+   drops it in `src/isel/grvi915.lisp` (any NaN payload), keeping `0x7FC00000` / `0x7E00` in exact builds.
+   Verified on the EU guest (`-2` instructions per float op across `i915_grvf` / `isel_grvi915_unsafe`);
+   not yet measured on the device.
 6. **The plan for transcoding** (ASTC ↔ BC as a solver problem) is in docs/transcode.md, not started.
 
 ## Windows and present

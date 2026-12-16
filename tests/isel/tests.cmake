@@ -961,6 +961,13 @@ if(DEFINED XSPE_ISEL_I915)
     xspe_eval_test(isel_grvi915 ${XSPE_CORE} ${XSPE_I915_CFL} ${PROJECT_SOURCE_DIR}/src/isa/i915/eusem.lisp
         ${XSPE_ISEL_CORE} ${XSPE_ISEL_I915} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp
         ${PROJECT_SOURCE_DIR}/cmake/grvi915.lisp)
+    xspe_eval_test(isel_grvi915_unsafe ${XSPE_CORE} ${XSPE_I915_CFL}
+        ${PROJECT_SOURCE_DIR}/src/isa/i915/euenc.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/eusem.lisp
+        ${PROJECT_SOURCE_DIR}/src/isa/i915/euexec.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/gpgpu.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_FMODEL_UNSAFE}
+        ${PROJECT_SOURCE_DIR}/src/isel/grv.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvexp.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/grvpass.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvi915.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/grvi915unsafe.lisp)
 endif()
 # SPIR-V <-> CUDA/PTX: SAT-matched instruction selection and PTX/SPIR-V module translation
 xspe_eval_test(isel_spvcuda ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_CUDA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
