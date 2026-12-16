@@ -1,0 +1,297 @@
+;;;; exec.lisp - PowerVR Rogue USC main/bitwise/backend/control decoder, step, run, reset.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isa.rogue)
+
+(defun rogue-popcnt32 (x)
+  (declare (type u32 x))
+  (let ((c 0) (v x))
+    (declare (type u32 c v))
+    (dotimes (i 32)
+      (when (/= (logand v 1) 0) (setq c (1+ c)))
+      (setq v (ash v -1)))
+    c))
+
+(defun rogue-clz32 (x)
+  (declare (type u32 x))
+  (let ((c 0) (pos 31))
+    (declare (type u32 c) (type (signed-byte 16) pos))
+    (loop while (and (>= pos 0) (= (logand (ash x (- pos)) 1) 0))
+          do (setq c (1+ c) pos (1- pos)))
+    c))
+
+(defun rogue-bitrev32 (x)
+  (declare (type u32 x))
+  (let ((rev 0))
+    (declare (type u32 rev))
+    (dotimes (i 32)
+      (when (/= (logand (ash x (- i)) 1) 0)
+        (setq rev (logior rev (ash (the u32 1) (- 31 i))))))
+    rev))
+
+(defun rogue-src-mod (v neg abs-p is-int)
+  "Apply source ABS and NEG modifiers (float or 32-bit int)."
+  (declare (type u32 v) (type u8 neg abs-p))
+  (if is-int
+      (let ((a (if (/= abs-p 0)
+                   (let ((s (sext 32 v))) (wrap 32 (if (< s 0) (- s) s)))
+                   v)))
+        (declare (type u32 a))
+        (if (/= neg 0) (wrap 32 (- (the (signed-byte 64) a))) a))
+      (let ((a (if (/= abs-p 0) (fabs :f32 v) v)))
+        (declare (type u32 a))
+        (if (/= neg 0) (fneg :f32 a) a))))
+
+(defun rogue-tst-eval (tst-op tst-type a b)
+  "Evaluate F_TST_OP (0..9) on A and B using F_TST_TYPE (0..6), returning 0 or 1."
+  (declare (type u8 tst-op tst-type) (type u32 a b))
+  (if (= tst-type 0)
+      (let ((u (funord :f32 a b)))
+        (case tst-op
+          (0 (= (feq :f32 a 0) 1))
+          (1 (= (flt :f32 0 a) 1))
+          (2 (= (fle :f32 0 a) 1))
+          (3 nil)
+          (4 (and (= u 0) (= (feq :f32 a b) 1)))
+          (5 (and (= u 0) (= (flt :f32 b a) 1)))
+          (6 (and (= u 0) (= (fle :f32 b a) 1)))
+          (7 (or (/= u 0) (= (feq :f32 a b) 0)))
+          (8 (and (= u 0) (= (flt :f32 a b) 1)))
+          (9 (and (= u 0) (= (fle :f32 a b) 1)))
+          (t nil)))
+      (let* ((signed (or (= tst-type 2) (= tst-type 4) (= tst-type 6)))
+             (mask (case tst-type ((1 2) #xFFFF) ((3 4) #xFF) (t #xFFFFFFFF)))
+             (ma (logand a mask))
+             (mb (logand b mask))
+             (bits (case tst-type ((1 2) 16) ((3 4) 8) (t 32)))
+             (sa (if signed (sext bits ma) ma))
+             (sb (if signed (sext bits mb) mb)))
+        (case tst-op
+          (0 (= sa 0))
+          (1 (> sa 0))
+          (2 (>= sa 0))
+          (3 nil)
+          (4 (= sa sb))
+          (5 (> sa sb))
+          (6 (>= sa sb))
+          (7 (/= sa sb))
+          (8 (< sa sb))
+          (9 (<= sa sb))
+          (t nil)))))
+
+(defun rogue-exec-main (usc op sub sat tst-type w0b w0i s0 s1 s2 w1b w1i w3)
+  "Execute Main ALU / Backend / Test group."
+  (declare (type rogue-usc usc) (type u8 op sub sat tst-type w0b w1b) (type u32 w0i s0 s1 s2 w1i w3))
+  (flet ((wr0 (v) (rogue-write-reg usc w0b w0i (if (/= sat 0) (fclamp v 0 #x3F800000) v))))
+    (case op
+      (0 (wr0 (fadd :f32 :rne s0 s1)))
+      (2 (wr0 (fmul :f32 :rne s0 s1)))
+      (4 (wr0 (case sub
+                (0 (fdiv :f32 :rne #x3F800000 s0))
+                (1 (fdiv :f32 :rne #x3F800000 (fsqrt :f32 :rne s0)))
+                (2 (flog2 :f32 s0))
+                (3 (fexp2 :f32 s0))
+                (7 s0)
+                (14 (fsin :f32 s0))
+                (t (fcos :f32 s0)))))
+      (6 (if (= sub 0)
+             (wr0 (ffma :f32 :rne s0 s1 s2))
+             (wr0 (if (/= s0 0) s1 s2))))
+      (7 (case sub
+           (0 (rogue-write-reg usc w0b w0i (wrap 32 (+ s0 (sext 32 s1)))))
+           (1 (let ((sum (+ (the u64 s0) (the u64 s1))))
+                (rogue-write-reg usc w0b w0i (wrap 32 sum))
+                (rogue-write-reg usc w1b w1i (wrap 32 (ash sum -32)))))
+           (2 (rogue-write-reg usc w0b w0i (wrap 32 (+ (wrap 32 (* (the u64 s0) (the u64 s1))) s2))))
+           (t (let* ((hi-acc (rogue-read-reg usc w1b w1i))
+                     (acc (logior (ash (the u64 hi-acc) 32) s2))
+                     (prod (+ (* (the u64 s0) (the u64 s1)) acc)))
+                (rogue-write-reg usc w0b w0i (wrap 32 prod))
+                (rogue-write-reg usc w1b w1i (wrap 32 (ash prod -32)))))))
+      (8 (let ((pass (rogue-tst-eval sub tst-type s0 s1)))
+           (setf (rogue-usc-p0 usc) (if pass 1 0))
+           (when (/= w0b 0)
+             (rogue-write-reg usc w0b w0i (if pass #xFFFFFFFF 0)))))
+      (9 (cond
+           ((= sub 0) (rogue-write-reg usc w0b w0i s0)) ; uvsw -> destination bank/idx
+           ((= sub 7)
+            (let ((dma-kind (logand (ash w3 -15) 3))
+                  (atop     (logand (ash w3 -11) #xF)))
+              (cond
+                ((= dma-kind 0) (rogue-write-reg usc w0b w0i (rogue-rd32 s0)))
+                ((= dma-kind 1) (rogue-wr32 s0 s1))
+                (t (let* ((old (rogue-rd32 s0))
+                          (nxt (case atop
+                                 (0 (wrap 32 (+ old s1)))
+                                 (1 (wrap 32 (- (the (signed-byte 64) old) (the (signed-byte 64) s1))))
+                                 (2 s1)
+                                 (4 (min old s1))
+                                 (5 (wrap 32 (min (sext 32 old) (sext 32 s1))))
+                                 (6 (max old s1))
+                                 (7 (wrap 32 (max (sext 32 old) (sext 32 s1))))
+                                 (8 (logand old s1))
+                                 (9 (logior old s1))
+                                 (10 (logxor old s1))
+                                 (t old))))
+                     (rogue-wr32 s0 nxt)
+                     (rogue-write-reg usc w0b w0i old))))))
+           (t 0)))
+      (t 0)))
+  0)
+
+(defun rogue-exec-bitwise (usc sub w0b w0i s0 s1 s2 w2)
+  "Execute Bitwise ALU group (byp imm32 or count/shift1/logical/shift2 pipeline)."
+  (declare (type rogue-usc usc) (type u8 sub w0b) (type u32 w0i s0 s1 s2 w2))
+  (if (/= sub 0)
+      (rogue-write-reg usc w0b w0i w2)
+      (let* ((cnt-op (logand w2 3))
+             (sh1-op (logand (ash w2 -2) 3))
+             (log-op (logand (ash w2 -4) 7))
+             (sh2-op (logand (ash w2 -7) 7))
+             (ft3    (case cnt-op (0 (rogue-popcnt32 s0)) (1 (rogue-clz32 s0)) (t s0)))
+             (sh1    (logand s1 31))
+             (ft2    (case sh1-op (0 ft3) (2 (rogue-bitrev32 ft3)) (t (wrap 32 (ash ft3 sh1)))))
+             (ft4    (case log-op
+                       (0 (logior ft2 s1))
+                       (1 (logand ft2 s1))
+                       (2 (logxor ft2 s1))
+                       (4 (logxor #xFFFFFFFF (logior ft2 s1)))
+                       (5 (logxor #xFFFFFFFF (logand ft2 s1)))
+                       (6 (logxor #xFFFFFFFF (logxor ft2 s1)))
+                       (t ft2)))
+             (sh2    (logand s2 31))
+             (out    (case sh2-op
+                       (0 (wrap 32 (ash ft4 sh2)))
+                       (1 (ash ft4 (- sh2)))
+                       (2 (if (= sh2 0) ft4 (logior (wrap 32 (ash ft4 sh2)) (ash ft4 (- sh2 32)))))
+                       (4 (wrap 32 (ash (sext 32 ft4) (- sh2))))
+                       (t ft4))))
+        (declare (type u32 ft3 sh1 ft2 ft4 sh2 out))
+        (rogue-write-reg usc w0b w0i out)))
+  0)
+
+(defun rogue-exec-control (usc op sub pc w2)
+  "Execute Control group (b, lapc, cnd, wdf, nop)."
+  (declare (type rogue-usc usc) (type u8 op sub) (type u32 pc w2))
+  (case op
+    (0 (let ((pcnd (logand sub 3))
+             (link-p (/= (logand sub 4) 0)))
+         (when (rogue-pcnd-p usc pcnd)
+           (when link-p (setf (rogue-usc-link usc) (1+ pc)))
+           (setf (rogue-usc-npc usc) (wrap 32 (+ (the (signed-byte 64) pc) (sext 32 w2)))))))
+    (1 (setf (rogue-usc-npc usc) (rogue-usc-link usc)))
+    (3 (let ((cndinst (logand sub 7))
+             (sp (logand (rogue-usc-pe-sp usc) 15))
+             (pe (rogue-usc-pe usc))
+             (p0 (rogue-usc-p0 usc)))
+         (cond
+           ((= cndinst 0) ; cnd.st
+            (setf (aref (rogue-usc-pe-stack usc) sp) pe
+                  (rogue-usc-pe-sp usc) (logand (1+ sp) 15)
+                  (rogue-usc-pe usc) (if (and (/= pe 0) (/= p0 0)) 1 0)))
+           ((= cndinst 1) ; cnd.ef (else)
+            (let* ((psp (logand (1- sp) 15))
+                   (parent (aref (rogue-usc-pe-stack usc) psp)))
+              (setf (rogue-usc-pe usc) (if (and (/= parent 0) (= pe 0)) 1 0))))
+           ((= cndinst 4) ; cnd.end
+            (let ((psp (logand (1- sp) 15)))
+              (setf (rogue-usc-pe-sp usc) psp
+                    (rogue-usc-pe usc) (aref (rogue-usc-pe-stack usc) psp))))
+           (t 0))))
+    (t 0))
+  0)
+
+(defun rogue-step (usc)
+  "Execute one PowerVR Rogue USC 4-word instruction group."
+  (declare (type rogue-usc usc))
+  (if (/= (rogue-usc-stop usc) 0)
+      0
+      (let* ((pc (rogue-usc-pc usc))
+             (base (* pc 4))
+             (w0 (aref (rogue-usc-code usc) base))
+             (w1 (aref (rogue-usc-code usc) (+ base 1)))
+             (w2 (aref (rogue-usc-code usc) (+ base 2)))
+             (w3 (aref (rogue-usc-code usc) (+ base 3)))
+             (alutype  (logand w0 3))
+             (op       (logand (ash w0 -2) 15))
+             (sub      (logand (ash w0 -6) 15))
+             (cc       (logand (ash w0 -10) 3))
+             (end-p    (/= (logand (ash w0 -12) 1) 0))
+             (sat      (logand (ash w0 -13) 1))
+             (neg0     (logand (ash w0 -14) 1))
+             (abs0     (logand (ash w0 -15) 1))
+             (neg1     (logand (ash w0 -16) 1))
+             (abs1     (logand (ash w0 -17) 1))
+             (tst-type (logand (ash w0 -18) 7))
+             (w0b      (logand (ash w0 -21) 7))
+             (w0i      (logand (ash w0 -24) #xFF))
+             (s0b      (logand w1 7))
+             (s0i      (logand (ash w1 -3) #xFF))
+             (s1b      (logand (ash w1 -11) 7))
+             (s1i      (logand (ash w1 -14) #xFF))
+             (s2b      (logand (ash w1 -22) 7))
+             (s2i      (logand (ash w1 -25) #x7F))
+             (w1b      (logand w3 7))
+             (w1i      (logand (ash w3 -3) #xFF))
+             (is-int   (or (= alutype +alu-bitwise+) (= op 7) (= op 9) (and (= op 8) (/= tst-type 0)))))
+        (declare (type u32 pc base w0 w1 w2 w3 w0i s0i s1i s2i w1i)
+                 (type u8 alutype op sub cc sat neg0 abs0 neg1 abs1 tst-type w0b s0b s1b s2b w1b))
+        (setf (rogue-usc-npc usc) (1+ pc)
+              (rogue-usc-exc usc) 0)
+        (when (rogue-cc-active-p usc cc)
+          (cond
+            ((= alutype +alu-control+)
+             (rogue-exec-control usc op sub pc w2))
+            ((= alutype +alu-bitwise+)
+             (let ((s0 (rogue-src-mod (rogue-read-reg usc s0b s0i) neg0 abs0 t))
+                   (s1 (rogue-src-mod (rogue-read-reg usc s1b s1i) neg1 abs1 t))
+                   (s2 (rogue-read-reg usc s2b s2i)))
+               (rogue-exec-bitwise usc sub w0b w0i s0 s1 s2 w2)))
+            (t
+             (let ((s0 (rogue-src-mod (rogue-read-reg usc s0b s0i) neg0 abs0 is-int))
+                   (s1 (rogue-src-mod (rogue-read-reg usc s1b s1i) neg1 abs1 is-int))
+                   (s2 (rogue-read-reg usc s2b s2i)))
+               (rogue-exec-main usc op sub sat tst-type w0b w0i s0 s1 s2 w1b w1i w3)))))
+        (setf (rogue-usc-pc usc) (rogue-usc-npc usc))
+        (when end-p (setf (rogue-usc-stop usc) 1))
+        0)))
+
+(defun rogue-run (usc n)
+  "Run up to N instruction groups on USC, returning steps executed."
+  (declare (type rogue-usc usc) (type u32 n))
+  (let ((k 0))
+    (declare (type u32 k))
+    (loop while (and (< k n) (= (rogue-usc-stop usc) 0) (< (rogue-usc-pc usc) (rogue-usc-code-len usc)))
+          do (rogue-step usc) (setq k (1+ k)))
+    k))
+
+(defun rogue-start (usc &optional (pc 0))
+  "Reset USC state and begin execution at group PC."
+  (declare (type rogue-usc usc) (type u32 pc))
+  (rogue-reset usc)
+  (setf (rogue-usc-pc usc) pc
+        (rogue-usc-npc usc) pc)
+  0)
+
+(defun rogue-reset (usc)
+  "Reset PowerVR Rogue USC registers, predicates, and control state."
+  (declare (type rogue-usc usc))
+  (dotimes (i 256) (setf (aref (rogue-usc-temp usc) i) 0))
+  (dotimes (i 64) (setf (aref (rogue-usc-vtxin usc) i) 0
+                        (aref (rogue-usc-coeff usc) i) 0))
+  (dotimes (i 128) (setf (aref (rogue-usc-shared usc) i) 0))
+  (dotimes (i 8) (setf (aref (rogue-usc-pixout usc) i) 0
+                       (aref (rogue-usc-intern usc) i) 0
+                       (aref (rogue-usc-global usc) i) 0))
+  (dotimes (i 16) (setf (aref (rogue-usc-pe-stack usc) i) 1))
+  (setf (aref (rogue-usc-idx usc) 0) 0
+        (aref (rogue-usc-idx usc) 1) 0
+        (rogue-usc-p0 usc) 0
+        (rogue-usc-pe usc) 1
+        (rogue-usc-pe-sp usc) 0
+        (rogue-usc-pc usc) 0
+        (rogue-usc-npc usc) 0
+        (rogue-usc-link usc) 0
+        (rogue-usc-exc usc) 0
+        (rogue-usc-stop usc) 0)
+  0)

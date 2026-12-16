@@ -501,6 +501,9 @@ src/isa/beam      Erlang/OTP BEAM register virtual machine (otp24, otp27): 64-bi
                   register bytecode matching genop.tab opcodes, 256 X / 32 F registers,
                   stack frames, tagged terms (small int, atom, cons, tuple), guard
                   branches, and single-ISA host register layer (src/isel/beam.lisp; [ERLANG-OTP])
+src/isa/rogue     Imagination PowerVR Rogue USC shader ISA (rogue, Mesa PCO): 8 register banks
+                  (temp/vtxin/coeff/shared/pixout/idx/special), p0/pe predicate stack, Main/
+                  Bitwise/Backend/Control groups ([MESA-PCO])
 src/isa/tile      Tilera TILE-Gx (64-bit, 313 insns / 549 pipe encodings) and TILEPro
                   (32-bit, 208 insns / 403 pipe encodings) 3-issue VLIW: encodings generated
                   from GNU binutils (tools/isagen/tile.lisp), parallel X/Y bundles, SIMD,

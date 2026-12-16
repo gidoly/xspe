@@ -98,6 +98,7 @@
   * [Vivante GCxxx Shader ISA (src/isa/vivante)](#vivante-gcxxx-shader-isa-srcisavivante)
   * [Intel IXP Network Processor (src/isa/ixp)](#intel-ixp-network-processor-srcisaixp)
   * [Erlang BEAM VM (src/isa/beam, src/isel/beam.lisp)](#erlang-beam-vm-srcisabeam-srciselbeamlisp)
+  * [PowerVR Rogue USC (src/isa/rogue)](#powervr-rogue-usc-srcisarogue)
   * [Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)](#adapteva-epiphany-srcisaepiphany-toolsisagenepiphanylisp)
   * [TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)](#ti-tms320c6000-srcisac6x-toolsisagenc6xlisp)
   * [SPARC (src/isa/sparc, tools/isagen/sparc.lisp)](#sparc-srcisasparc-toolsisagensparclisp)
@@ -5911,6 +5912,15 @@ documents, read for facts.
   BEAM opcodes), 256 `X` registers, `Y` stack frames (`allocate`/`deallocate`/`trim`), ERTS
   64-bit tagged term representation, arithmetic/bitwise ops, IEEE 754 `f*` ops, type/value
   guard branches, cons/tuple heap ops (`src/isa/beam`, host tiles in `src/isel/beam.lisp`).
+
+### PowerVR Rogue USC (src/isa/rogue)
+
+- **[MESA-PCO]** Mesa 3D / Imagination Technologies Ltd. *PowerVR Rogue Compiler (PCO)*
+  (`https://gitlab.freedesktop.org/mesa/mesa`, `src/imagination/pco/`, MIT):
+  `pco_isa.py`, `pco_ops.py`, `pco_const_imms.c`, and `pco_binary.c` defining Rogue USC
+  register banks (`F_REGBANK`), special constants, instruction-group phases (`main`,
+  `bitwise`, `control`, `backend`), condition predicates, and atomic/bitwise semantics
+  (`src/isa/rogue`).
 
 ### Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)
 
