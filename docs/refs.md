@@ -91,6 +91,7 @@
   * [C-SKY (src/isa/csky, tools/isagen/csky.lisp)](#c-sky-srcisacsky-toolsisagencskylisp)
   * [Fujitsu FR-V VLIW (src/isa/frv, tools/isagen/frv.lisp)](#fujitsu-fr-v-vliw-srcisafrv-toolsisagenfrvlisp)
   * [Transmeta Crusoe VLIW (src/isa/crusoe)](#transmeta-crusoe-vliw-srcisacrusoe)
+  * [National Semiconductor CompactRISC CRX (src/isa/crx)](#national-semiconductor-compactrisc-crx-srcisacrx)
   * [Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)](#adapteva-epiphany-srcisaepiphany-toolsisagenepiphanylisp)
   * [TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)](#ti-tms320c6000-srcisac6x-toolsisagenc6xlisp)
   * [SPARC (src/isa/sparc, tools/isagen/sparc.lisp)](#sparc-srcisasparc-toolsisagensparclisp)
@@ -5829,6 +5830,15 @@ documents, read for facts.
 - **[US6031992A]** Transmeta Corporation. *Microprocessor with shadow register
   file* (`https://patents.google.com/patent/US6031992A`). Working and shadow
   register file commit and fault rollback (`src/isa/crusoe/state.lisp`).
+
+### National Semiconductor CompactRISC CRX (src/isa/crx)
+
+- **[BINUTILS]** (above) gives `include/opcode/crx.h`, `opcodes/crx-opc.c`
+  and `opcodes/crx-dis.c` (GPL-3.0-or-later): 16/32/48-bit little-endian
+  halfword encodings (`cst4` map, `abs16`/`abs32`, `dispe9`/`disps17`/`disps32`,
+  `cmpbr`, `reglist`, `cbit`/`sbit`/`tbit`), 16 GPRs (`r0..r15`), 16 user
+  registers (`u0..u15`), `hi:lo` MAC accumulators, and `psr` flags
+  (`src/isa/crx`).
 
 ### Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)
 

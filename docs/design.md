@@ -475,6 +475,9 @@ src/isa/crusoe    Transmeta Crusoe 32-bit little-endian VLIW (tm5900, tm5800, tm
                   64/128-bit molecules, 64 working+shadow GPRs, 4x64 Special Registers,
                   gated store buffer (#b/#nb), hardware-verified and UNVERIFIED CMS ops
                   ([BF-INSIDE])
+src/isa/crx       National Semiconductor CompactRISC CRX 32-bit little-endian RISC (crx):
+                  16/32/48-bit variable-length encodings, 16 GPRs + banked user regs,
+                  64-bit MAC (hi:lo), PSR flags (Z/L/N/C/F), DSP/bit/push-pop ops ([BINUTILS])
 src/isa/tile      Tilera TILE-Gx (64-bit, 313 insns / 549 pipe encodings) and TILEPro
                   (32-bit, 208 insns / 403 pipe encodings) 3-issue VLIW: encodings generated
                   from GNU binutils (tools/isagen/tile.lisp), parallel X/Y bundles, SIMD,
