@@ -10,15 +10,19 @@
 (defpackage :mxdx12
   (:use :cl :core :lib :isa.sm53)
   (:import-from :isel
-    #:+mxgfx-va-limit+ #:mxgfx-valid-va-p #:mxgfx-clamp-rect #:mxgfx-init-overlay-gfx
-    #:mxgfx-texfmt-num-kind #:mxgfx-attr-types
+    #:+mxgfx-va-limit+ #:mxgfx-valid-va-p #:mxgfx-clamp-span #:mxgfx-clamp-rect #:mxgfx-init-overlay-gfx
+    #:mxgfx-texfmt-num-kind #:mxgfx-attr-types #:mxgfx-bound-rt-types
     #:mxgfx-read8 #:mxgfx-read16 #:mxgfx-read32 #:mxgfx-read64
     #:mxgfx-write8 #:mxgfx-write16 #:mxgfx-write32 #:mxgfx-bytes-hash
-    #:mxgfx-program-hash #:mxgfx-target-span
+    #:mxgfx-program-hash #:mxgfx-target-span #:mxgfx-sph-read #:mxgfx-sph-prepare #:mxgfx-load-shader-part
     #:mxgfx-tex-shape #:mxgfx-tex-comps #:mxgfx-stencil-offset
     #:mxgfx-stencil-component #:mxgfx-reads-stencil-p
-    #:mxgfx-tex-level-bytes #:mxgfx-tex-layer-bytes
-    #:mxgfx-surface-va #:mxgfx-tex-src-va #:mxgfx-cbuf-word #:mxgfx-eval-bindless
+    #:mxgfx-ds-repack-p #:mxgfx-ds-repack-bits
+    #:mxgfx-depth-bpp #:mxgfx-depth-wb-info #:mxgfx-wb-depth-texel #:mxgfx-wb-stencil-texel
+    #:mxgfx-depth-swizzle-component #:mxgfx-map-swizzle
+    #:mxgfx-guest-put #:mxgfx-put-bl-slice #:mxgfx-put-linear-slice #:mxgfx-widen-u8-indices #:mxgfx-bswap-copy
+    #:mxgfx-tex-level-geom #:mxgfx-tex-level-bytes #:mxgfx-tex-layer-bytes
+    #:mxgfx-surface-va #:mxgfx-tex-src-va #:mxgfx-cbuf-word #:mxgfx-eval-bindless #:mxgfx-unit-handle
     #:mxgfx-index-bytes #:mxgfx-max-vertex
     #:gpu-page-walk #:gpu-gfx-normalize-viewports #:gpu-gfx-clamp-scissor
     #:gpu-tex-levels #:gpu-bl-level-bh #:gpu-bl-level-bd)
@@ -115,7 +119,6 @@
 (defmacro +mx-dx12-tex-stage-size+ () (* 64 1024 1024))
 (defmacro +mx-dx12-writeback-size+ () (* 16 1024 1024))
 (defmacro +mx-dx12-tile-px+ () 512)
-(defmacro +mx-dx12-shader-retire-cap+ () 256)
 
 (defmacro mx-dx12-valid-va-p (addr)
   `(/= (mxgfx-valid-va-p ,addr) 0))
@@ -165,17 +168,6 @@
          (type (unsigned-byte 64) *mx-dx12-tex-refused* *mx-dx12-tex-made*))
 (defparameter *mx-dx12-tex-refused* 0)
 (defparameter *mx-dx12-tex-made* 0)
-
-(defparameter *mx-dx12-pso-vs* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mx-dx12-pso-ps* (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
-(declaim (type (simple-array (unsigned-byte 64) (512)) *mx-dx12-pso-vs* *mx-dx12-pso-ps*))
-
-(defparameter *mx-dx12-shader-retire* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mx-dx12-shader-retire-frame* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mx-dx12-shader-retire-count* 0)
-(declaim (type (simple-array (unsigned-byte 64) (256))
-               *mx-dx12-shader-retire* *mx-dx12-shader-retire-frame*)
-         (type (unsigned-byte 32) *mx-dx12-shader-retire-count*))
 
 (defvar *mx-dx12-xl* (isel::make-mxdxil-xl))
 (defvar *mx-dx12-sph-a* (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -321,26 +313,11 @@
     (mx-dx12-zero-table 20 ((aref (mxdu-unit-srvs c) i) (aref (mxdu-unit-smps c) i))))
   nil)
 
-(defun mx-dx12-targets-reset ()
-  "forget cached DX12 render targets (after close)"
-  (present:rtcache-reset)
-  (setq *mx-dx12-last-image* 0)
-  nil)
-
-(defun mx-dx12-free-retired-shaders ()
-  "release all queued retired shaders immediately and empty the retirement queue"
-  (mx-dx12-clear-table *mx-dx12-shader-retire-count* (aref *mx-dx12-shader-retire* i) present:host-dx12p-shader-free
-                       ((aref *mx-dx12-shader-retire* i) (aref *mx-dx12-shader-retire-frame* i)))
-  (setq *mx-dx12-shader-retire-count* 0)
-  nil)
-
 (defun mx-dx12-coherence-reset ()
-  "reset CPU texture hash metadata, PSO-to-shader shadow map, and deferred shader retirement queue"
+  "reset CPU texture hash metadata and sync generation"
   (dotimes (i (present:+texcache-entries+))
     (present:texcache-set-hash i 0)
     (present:texcache-set-check-serial i 0))
-  (mx-dx12-zero-table 512 ((aref *mx-dx12-pso-vs* i) (aref *mx-dx12-pso-ps* i)))
-  (mx-dx12-free-retired-shaders)
   (setq *mx-dx12-sync-gen* 1)
   nil)
 
@@ -372,7 +349,8 @@
   (mx-dx12-coherence-reset)
   (let ((tc present:*rtcache*))
     (mx-dx12-clear-table (present:+rtcache-entries+) (aref (present:rtc-image tc) i) present:present-target-free))
-  (mx-dx12-targets-reset)
+  (present:rtcache-reset)
+  (setq *mx-dx12-last-image* 0)
   (present:host-dx12p-texture-slots 2 3)
   (unless (= *mx-dx12-root-sig* 0)
     (setf (present:pr-root-sig p) *mx-dx12-saved-root-sig*)
@@ -399,18 +377,6 @@
   (present:present-frame p)
   nil)
 
-(defun mx-dx12-ring-slice ()
-  "byte capacity of a single frame's upload ring slice"
-  (let ((total (present:host-dx12p-upload-size))
-        (slots (max 1 (present:host-dx12p-in-flight))))
-    (declare (type (unsigned-byte 32) total slots))
-    (if (= total 0) 0 (floor total slots))))
-
-(defun mx-dx12-align256-span (row-bytes rows)
-  "byte span of ROWS rows with D3D12 256-byte row-pitch alignment"
-  (declare (type (unsigned-byte 64) row-bytes rows))
-  (* (wrap 64 (logand (+ row-bytes 255) (lognot 255))) rows))
-
 (defun mx-dx12-tex-stage-fits-p (stage-bytes)
   "true when STAGE-BYTES fit in the remaining 512-byte-aligned texture staging buffer"
   (declare (type (unsigned-byte 32) stage-bytes))
@@ -421,7 +387,7 @@
 (defun mx-dx12-reserve-upload (p bytes align can-flush)
   "reserve BYTES aligned to ALIGN in P's current upload ring slice -> offset, or #xFFFFFFFF"
   (declare (type present:present p) (type (unsigned-byte 32) bytes align can-flush))
-  (let* ((slice (mx-dx12-ring-slice))
+  (let* ((slice (present:present-upload-slice))
          (al (max 1 align))
          (mask (wrap 32 (- al 1))))
     (declare (type (unsigned-byte 32) slice al mask))
@@ -458,101 +424,7 @@
         #xFFFFFFFF
         off)))
 
-(defun mx-dx12-guest-put (off gva bytes)
-  "copy BYTES from guest GPU VA GVA into DX12 upload ring offset OFF, zeroing unmapped pages"
-  (declare (type (unsigned-byte 32) off bytes) (type (unsigned-byte 64) gva))
-  (gpu-page-walk (gva bytes gmmu-translate pa pos :off off :off-var cur-off)
-    :unmap-w (present:present-put32 (wrap 32 (+ cur-off pos)) 0)
-    :unmap-b (present:present-put8 (wrap 32 (+ cur-off pos)) 0)
-    :word-form (present:present-put32 (wrap 32 (+ cur-off pos)) (wmem-read 32 (+ pa pos)))
-    :byte-form (present:present-put8 (wrap 32 (+ cur-off pos)) (wmem-read 8 (+ pa pos))))
-  nil)
-
 ;;; ---- SM53 -> DXIL translation & program cache -----------------------------------------------------------------
-
-(defun mx-dx12-sph-read (gva out)
-  "read the 20-dword Maxwell SPH header at GPU address GVA into OUT"
-  (declare (type (unsigned-byte 64) gva) (type (simple-array (unsigned-byte 32) (20)) out))
-  (dotimes (i 20) (setf (aref out i) (mxgfx-read32 (wrap 64 (+ gva (* 4 i))))))
-  out)
-
-(defun mx-dx12-rt-types (gfx)
-  "packed 16-bit numeric-kind mask (2 bits per bound color target 0..7) from GFX"
-  (declare (type gfx gfx))
-  (let ((mask 0) (n (min 8 (gfx-ref gfx color-target count))))
-    (declare (type (unsigned-byte 32) mask n))
-    (dotimes (i n mask)
-      (when (and (/= (gfx-ref gfx attachment i address) 0) (/= (gfx-ref gfx color-target i format) 0))
-        (let ((nk (mxgfx-texfmt-num-kind (gfx-ref gfx color-target i format))))
-          (declare (type (unsigned-byte 32) nk))
-          (when (/= nk 0) (setq mask (logior mask (ash nk (* 2 i))))))))))
-
-(defun mx-dx12-retire-shader (p handle)
-  "invalidate cached DX12 PSOs referencing HANDLE and defer shader free across in-flight frames"
-  (declare (type present:present p) (type (unsigned-byte 64) handle))
-  (when (= handle 0)
-    (return-from mx-dx12-retire-shader nil))
-  (dotimes (s (present::pr-pipe-count p))
-    (when (and (/= (aref (present::pr-pipe-handle p) s) 0)
-               (or (= (aref *mx-dx12-pso-vs* s) handle)
-                   (= (aref *mx-dx12-pso-ps* s) handle)))
-      (when (>= (present::pr-pipe-retire-count p) 512)
-        (mx-dx12-flush-wait-frame p))
-      (let ((rc (present::pr-pipe-retire-count p)))
-        (declare (type (unsigned-byte 32) rc))
-        (when (< rc 512)
-          (setf (aref (present::pr-pipe-retire p) rc) (aref (present::pr-pipe-handle p) s)
-                (present::pr-pipe-retire-count p) (+ rc 1))))
-      (when (= (present:pr-pso p) (aref (present::pr-pipe-handle p) s))
-        (setf (present:pr-pso p) 0))
-      (setf (aref (present::pr-pipe-key p) s) 0
-            (aref (present::pr-pipe-handle p) s) 0
-            (aref *mx-dx12-pso-vs* s) 0
-            (aref *mx-dx12-pso-ps* s) 0)))
-  (when (>= *mx-dx12-shader-retire-count* (+mx-dx12-shader-retire-cap+))
-    (present:present-wait)
-    (mx-dx12-free-retired-shaders))
-  (let ((idx *mx-dx12-shader-retire-count*))
-    (declare (type (unsigned-byte 32) idx))
-    (setf (aref *mx-dx12-shader-retire* idx) handle
-          (aref *mx-dx12-shader-retire-frame* idx) (present:pr-frames p)
-          *mx-dx12-shader-retire-count* (+ idx 1)))
-  nil)
-
-(defun mx-dx12-drain-retired-shaders (p)
-  "free deferred DX12 shader allocations once in-flight frames using them have completed"
-  (declare (type present:present p))
-  (when (= *mx-dx12-shader-retire-count* 0)
-    (return-from mx-dx12-drain-retired-shaders nil))
-  (let ((delay (max 1 (present:host-dx12p-in-flight)))
-        (cur-frame (present:pr-frames p))
-        (keep 0))
-    (declare (type (unsigned-byte 32) delay keep) (type (unsigned-byte 64) cur-frame))
-    (dotimes (i *mx-dx12-shader-retire-count*)
-      (let ((h (aref *mx-dx12-shader-retire* i))
-            (f (aref *mx-dx12-shader-retire-frame* i)))
-        (declare (type (unsigned-byte 64) h f))
-        (if (>= cur-frame (+ f delay))
-            (when (/= h 0) (present:host-dx12p-shader-free h))
-            (progn
-              (setf (aref *mx-dx12-shader-retire* keep) h
-                    (aref *mx-dx12-shader-retire-frame* keep) f)
-              (setq keep (+ keep 1))))))
-    (loop for tail from keep below *mx-dx12-shader-retire-count* do
-      (setf (aref *mx-dx12-shader-retire* tail) 0
-            (aref *mx-dx12-shader-retire-frame* tail) 0))
-    (setq *mx-dx12-shader-retire-count* keep))
-  nil)
-
-(defun mx-dx12-track-pso (p pso vs ps)
-  "record VS/PS handles backing PSO in *MX-DX12-PSO-VS/PS* for safe invalidation on eviction"
-  (declare (type present:present p) (type (unsigned-byte 64) pso vs ps))
-  (dotimes (s (present::pr-pipe-count p))
-    (when (= (aref (present::pr-pipe-handle p) s) pso)
-      (setf (aref *mx-dx12-pso-vs* s) vs
-            (aref *mx-dx12-pso-ps* s) ps)
-      (return)))
-  nil)
 
 (defun mx-dx12-prog-key (stage base-key tex-types)
   "pack DXIL translation cache key from STAGE, vertex/RT BASE-KEY, and per-unit TEX-TYPES"
@@ -572,36 +444,26 @@
          (half (if (= a 0) 4096 2048))
          (h 0))
     (declare (type (unsigned-byte 32) half) (type (unsigned-byte 64) h))
-    (mx-dx12-sph-read b *mx-dx12-sph-b*)
-    (if (= a 0)
-        (dotimes (i 20) (setf (aref *mx-dx12-sph* i) (aref *mx-dx12-sph-b* i)))
-        (mx-sph-dual (mx-dx12-sph-read a *mx-dx12-sph-a*) *mx-dx12-sph-b* *mx-dx12-sph*))
     (setf (isel::mxdxil-stage x) stage
           (isel::mxdxil-in-attr-types x) (if (= stage (gfx-code shade-stage vertex)) base-key 0)
           (isel::mxdxil-out-rt-types x) (if (= stage (gfx-code shade-stage fragment)) base-key 0)
           (isel::mxdxil-tex-types x) tex-types
           (isel::mxdxil-unit-base x) (if (= stage (gfx-code shade-stage vertex)) 16 0)
           (isel::mxdxil-unit-count x) (if (= stage (gfx-code shade-stage vertex)) 4 16))
-    (if (= (mx-sph-iface *mx-dx12-sph* stage (isel::mxdxil-iface x)
-                         (isel::mxdxil-in-map x) (isel::mxdxil-in-scale x)
-                         (isel::mxdxil-out-word x) (isel::mxdxil-out-reg x))
+    (if (= (mxgfx-sph-prepare a b *mx-dx12-sph-a* *mx-dx12-sph-b* *mx-dx12-sph* stage
+                              (isel::mxdxil-iface x) (isel::mxdxil-in-map x) (isel::mxdxil-in-scale x)
+                              (isel::mxdxil-out-word x) (isel::mxdxil-out-reg x))
            0)
         (progn
           (setf (isel::mxdxil-why x) 255)
           (setq h 0))
         (let ((k 0))
           (declare (type (unsigned-byte 32) k))
-          (flet ((load-part (gva slot base)
-                   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) slot base))
-                   (dotimes (i half)
-                     (setf (aref (isel::mxdxil-code x) (+ base i))
-                           (logior (mxgfx-read32 (wrap 64 (+ gva 80 (* 8 i))))
-                                   (ash (mxgfx-read32 (wrap 64 (+ gva 84 (* 8 i)))) 32))))
-                   (setf (aref (isel::mxdxil-part-entry x) slot) base
-                         (aref (isel::mxdxil-part-end x) slot) (+ base half))))
-            (unless (= a 0) (load-part a 0 0) (setq k 1))
-            (load-part b k (* k half))
-            (setf (isel::mxdxil-parts x) (+ k 1)))
+          (unless (= a 0)
+            (mxgfx-load-shader-part a (isel::mxdxil-code x) (isel::mxdxil-part-entry x) (isel::mxdxil-part-end x) 0 0 half)
+            (setq k 1))
+          (mxgfx-load-shader-part b (isel::mxdxil-code x) (isel::mxdxil-part-entry x) (isel::mxdxil-part-end x) k (* k half) half)
+          (setf (isel::mxdxil-parts x) (+ k 1))
           (let ((len (isel::mxdxil-translate-parts x 0)))
             (declare (type (unsigned-byte 32) len))
             (when (> len 0)
@@ -624,7 +486,7 @@
                                       (logior wb (ash wa 32)))))
       (declare (type (unsigned-byte 32) k wa wb idx))
       (when (and (/= present::*progs-evicted* 0) (/= present::*progs-evicted* h))
-        (mx-dx12-retire-shader present:*present* present::*progs-evicted*))
+        (present:present-retire-shader present:*present* present::*progs-evicted*))
       (when (/= h 0)
         (let ((ubase (isel::mxdxil-unit-base x))
               (ucnt (min 20 (isel::mxdxil-unit-count x))))
@@ -709,26 +571,8 @@
   "guest bytes per pixel for target format MXFMT"
   (declare (type (unsigned-byte 32) mxfmt))
   (if depth-p
-      (case (mx-texfmt-gpu mxfmt) (#x13 2) (#x17 1) (#x19 8) (otherwise 4))
+      (mxgfx-depth-bpp mxfmt)
       (max 1 (isa.dx12:dx12-format-host-bytes mxfmt :color))))
-
-(defmacro do-wb-tiles ((p img w h max-h bpp plane tx ty tw th) &body body)
-  (let ((ym (gensym "YM")) (xm (gensym "XM")))
-    `(let ((,ty 0) (,ym ,max-h) (,xm (+mx-dx12-tile-px+)))
-       (declare (type (unsigned-byte 32) ,ty ,ym ,xm))
-       (loop while (< ,ty ,h) do
-         (let ((,th (min ,ym (- ,h ,ty))) (,tx 0))
-           (declare (type (unsigned-byte 32) ,th ,tx))
-           (loop while (< ,tx ,w) do
-             (let ((,tw (min ,xm (- ,w ,tx))))
-               (declare (type (unsigned-byte 32) ,tw))
-               (present:present-frame ,p)
-               (when (= (host-dx12p-read-image-rect ,img ,tx ,ty ,tw ,th 0 ,bpp ,plane) 0)
-                 (present:present-flush ,p)
-                 (present:present-wait)
-                 ,@body)
-               (setq ,tx (+ ,tx ,tw))))
-           (setq ,ty (+ ,ty ,th)))))))
 
 (defmacro with-wb-slot ((rc slot img gva w h mxfmt dxf layout pitch tile wb bh bd linear-p bpp-form) &body body)
   `(let* ((,img (aref (present:rtc-image ,rc) ,slot)) (,gva (aref (present:rtc-address ,rc) ,slot))
@@ -747,13 +591,27 @@
        ,@body)))
 
 (defmacro do-wb-pixels ((p img w h max-h bpp plane gva sbpp wb bh bd linear-p dst idx) &body body)
-  `(do-wb-tiles (,p ,img ,w ,h ,max-h ,bpp ,plane tx ty tw th)
-     (dotimes (y th)
-       (dotimes (x tw)
-         (let ((,dst (mxgfx-surface-va ,gva (+ tx x) (+ ty y) ,sbpp ,wb ,h ,bh ,bd ,linear-p))
-               (,idx (+ x (* y tw))))
-           (declare (type (unsigned-byte 32) ,idx) (type (unsigned-byte 64) ,dst))
-           ,@body)))))
+  (let ((ym (gensym "YM")) (xm (gensym "XM")))
+    `(let ((ty 0) (,ym ,max-h) (,xm (+mx-dx12-tile-px+)))
+       (declare (type (unsigned-byte 32) ty ,ym ,xm))
+       (loop while (< ty ,h) do
+         (let ((th (min ,ym (- ,h ty))) (tx 0))
+           (declare (type (unsigned-byte 32) th tx))
+           (loop while (< tx ,w) do
+             (let ((tw (min ,xm (- ,w tx))))
+               (declare (type (unsigned-byte 32) tw))
+               (present:present-frame ,p)
+               (when (= (host-dx12p-read-image-rect ,img tx ty tw th 0 ,bpp ,plane) 0)
+                 (present:present-flush ,p)
+                 (present:present-wait)
+                 (dotimes (y th)
+                   (dotimes (x tw)
+                     (let ((,dst (mxgfx-surface-va ,gva (+ tx x) (+ ty y) ,sbpp ,wb ,h ,bh ,bd ,linear-p))
+                           (,idx (+ x (* y tw))))
+                       (declare (type (unsigned-byte 32) ,idx) (type (unsigned-byte 64) ,dst))
+                       ,@body))))
+               (setq tx (+ tx tw))))
+           (setq ty (+ ty th)))))))
 
 (defun mx-dx12-writeback-color-slot (p rc slot)
   "copy dirty color render target SLOT from DX12 back into guest RAM in tiles"
@@ -774,10 +632,8 @@
                   (otherwise
                    (loop for k from 0 below hpp by 4 do
                      (mxgfx-write32 (wrap 64 (+ dst k)) (present:host-dx12p-get (wrap 32 (+ src k)) 4)))))
-                (loop for k from 0 below hpp by xfm do
-                  (dotimes (b xfm)
-                    (mxgfx-write8 (wrap 64 (+ dst k b))
-                                  (present:host-dx12p-get (wrap 32 (+ src k (- xfm 1 b))) 1)))))))
+                (macrolet ((rd8 (off) `(present:host-dx12p-get (wrap 32 ,off) 1)))
+                  (mxgfx-bswap-copy hpp xfm mxgfx-write8 rd8 dst src)))))
         (present:rtcache-finish-writeback slot gva))))
   nil)
 
@@ -785,38 +641,16 @@
   "copy dirty depth/stencil target SLOT from DX12 back into guest RAM in tiles"
   (declare (type present:present p) (type present:rtcache rc) (type (unsigned-byte 32) slot))
   (with-wb-slot (rc slot img gva w h mxfmt dxgifmt layout pitch tile wb bh bd linear-p bpp)
-    (let* ((zcode (mx-texfmt-gpu mxfmt))
-           (d-hbpp (case zcode (#x13 2) (#x17 0) (otherwise 4)))
-           (s-hbpp (case zcode ((#x14 #x16 #x17 #x19) 1) (otherwise 0)))
-           (d32f (= dxgifmt (isa.dx12:dx12-value "DXGI_FORMAT_D32_FLOAT_S8X24_UINT"))))
-      (declare (type (unsigned-byte 32) zcode d-hbpp s-hbpp))
-      (when (> d-hbpp 0)
-        (do-wb-pixels (p img w h (+mx-dx12-tile-px+) d-hbpp 0 gva bpp wb bh bd linear-p dst px)
-          (let ((dsrc (* d-hbpp px)))
-            (declare (type (unsigned-byte 32) dsrc))
-            (case zcode
-              (#x13 (mxgfx-write16 dst (present:host-dx12p-get dsrc 2)))
-              ((#x0A #x19) (mxgfx-write32 dst (present:host-dx12p-get dsrc 4)))
-              (otherwise
-               (let* ((raw-d (present:host-dx12p-get dsrc 4))
-                      (d24 (if d32f
-                               (let ((f (min 1.0 (max 0.0 (core:bits-f32 raw-d)))))
-                                 (ldb (byte 24 0) (fcvt-to-int :f32 :rne (f32-bits (* f 16777215.0)) 0 #xFFFFFF)))
-                               (logand raw-d #xFFFFFF))))
-                 (declare (type (unsigned-byte 32) raw-d d24))
-                 (case zcode
-                   (#x14 (mxgfx-write32 dst (logior (ash d24 8) (mxgfx-read8 dst))))
-                   (#x16 (mxgfx-write32 dst (logior d24 (ash (mxgfx-read8 (wrap 64 (+ dst 3))) 24))))
-                   (otherwise (mxgfx-write32 dst d24)))))))))
-      (when (> s-hbpp 0)
-        (do-wb-pixels (p img w h (+mx-dx12-tile-px+) 1 1 gva bpp wb bh bd linear-p dst px)
-          (let ((s (present:host-dx12p-get px 1)))
-            (declare (type (unsigned-byte 32) s))
-            (case zcode
-              ((#x14 #x17) (mxgfx-write8 dst s))
-              (#x19 (mxgfx-write32 (wrap 64 (+ dst 4)) s))
-              (#x16 (mxgfx-write8 (wrap 64 (+ dst 3)) s))))))
-      (present:rtcache-finish-writeback slot gva)))
+    (multiple-value-bind (zcode d-hbpp s-hbpp) (mxgfx-depth-wb-info mxfmt)
+      (let ((d32f (= dxgifmt (isa.dx12:dx12-value "DXGI_FORMAT_D32_FLOAT_S8X24_UINT"))))
+        (declare (type (unsigned-byte 32) zcode d-hbpp s-hbpp))
+        (when (> d-hbpp 0)
+          (do-wb-pixels (p img w h (+mx-dx12-tile-px+) d-hbpp 0 gva bpp wb bh bd linear-p dst px)
+            (mxgfx-wb-depth-texel zcode dst (present:host-dx12p-get (* d-hbpp px) d-hbpp) d32f)))
+        (when (> s-hbpp 0)
+          (do-wb-pixels (p img w h (+mx-dx12-tile-px+) 1 1 gva bpp wb bh bd linear-p dst px)
+            (mxgfx-wb-stencil-texel zcode dst (present:host-dx12p-get px 1))))
+        (present:rtcache-finish-writeback slot gva))))
   nil)
 
 (defun mx-dx12-writeback-slot (p slot)
@@ -831,11 +665,8 @@
   "write back dirty DX12 render targets overlapping [GVA, GVA + BYTES) (all when BYTES = 0)"
   (declare (type present:present p) (type (unsigned-byte 64) gva bytes))
   (when (= (present:pr-open p) 0) (return-from mx-dx12-sync-targets nil))
-  (let ((rc present:*rtcache*))
-    (dotimes (i (present:+rtcache-entries+))
-      (when (and (/= (present:rtcache-overlaps-p i gva bytes) 0)
-                 (/= (aref (present:rtc-dirty rc) i) 0))
-        (mx-dx12-writeback-slot p i))))
+  (present:do-rtcache-overlapping (i gva bytes :dirty-only t)
+    (mx-dx12-writeback-slot p i))
   nil)
 
 (defun mx-dx12-before-read (gva bytes)
@@ -855,10 +686,9 @@
   "invalidate cached DX12 render targets whose guest span overlaps write [GVA, GVA + BYTES)"
   (declare (type (unsigned-byte 64) gva bytes))
   (let ((rc present:*rtcache*))
-    (dotimes (i (present:+rtcache-entries+))
-      (when (/= (present:rtcache-overlaps-p i gva bytes) 0)
-        (mx-dx12-drop-target-image (aref (present:rtc-image rc) i))
-        (present:rtcache-clear-slot rc i))))
+    (present:do-rtcache-overlapping (i gva bytes)
+      (mx-dx12-drop-target-image (aref (present:rtc-image rc) i))
+      (present:rtcache-clear-slot rc i)))
   nil)
 
 (defun mx-dx12-target-dxf-info (mxfmt depth-p)
@@ -934,27 +764,7 @@
 (defun mx-dx12-target-for-cpu (cpu-addr width height)
   "colour target in present:*rtcache* whose GMMU address maps to CPU-ADDR, preferring WIDTH x HEIGHT and latest write-gen -> image id or 0"
   (declare (type (unsigned-byte 64) cpu-addr) (type (unsigned-byte 32) width height))
-  (let ((rc present:*rtcache*) (exact-img 0) (any-img 0) (exact-gen 0) (any-gen 0)
-        (pa-cpu (ldb (byte 39 0) cpu-addr)))
-    (declare (type (unsigned-byte 32) exact-img any-img) (type (unsigned-byte 64) pa-cpu exact-gen any-gen))
-    (unless (= pa-cpu 0)
-      (dotimes (i (present:+rtcache-entries+))
-        (let ((img (aref (present:rtc-image rc) i))
-              (fmt (aref (present:rtc-guest-fmt rc) i)))
-          (declare (type (unsigned-byte 32) img fmt))
-          (when (and (/= img 0) (= (isa.dx12:dx12-format-of fmt :depth) 0))
-            (let* ((gva (aref (present:rtc-address rc) i))
-                   (pa (if (mx-dx12-valid-va-p gva) (gmmu-translate gva) 0))
-                   (gen (aref (present:rtc-write-gen rc) i)))
-              (declare (type (unsigned-byte 64) gva pa gen))
-              (when (and (/= pa 0) (= (ldb (byte 39 0) pa) pa-cpu))
-                (when (and (= (aref (present:rtc-width rc) i) width)
-                           (= (aref (present:rtc-height rc) i) height)
-                           (or (= exact-img 0) (> gen exact-gen)))
-                  (setq exact-img img exact-gen gen))
-                (when (or (= any-img 0) (> gen any-gen))
-                  (setq any-img img any-gen gen))))))))
-    (if (/= exact-img 0) exact-img any-img)))
+  (present:rtcache-find-for-cpu cpu-addr width height mx-dx12-valid-va-p gmmu-translate))
 
 (defun mx-dx12-use-target (addr pw ph fmt depth-p layout pitch tile-mode dirty-p)
   "obtain/allocate render target for ADDR and mark write usage + optional dirty tracking"
@@ -1038,29 +848,6 @@
       (otherwise (say 0 "maxwell dx12: DX12 upload ring exhausted during texture upload (counted)"))))
   0)
 
-(defun mx-dx12-put-bl-slice (off gva wb rows z0 batch-d full-rows bh bd)
-  "detile block-linear slice range [Z0, Z0 + BATCH-D) of guest surface GVA into DX12 upload ring at OFF"
-  (declare (type (unsigned-byte 32) off wb rows z0 batch-d full-rows bh bd) (type (unsigned-byte 64) gva))
-  (let ((fast (if (and (= (logand gva 3) 0) (= (logand wb 3) 0)) 1 0)))
-    (declare (type (unsigned-byte 8) fast))
-    (dotimes (zi batch-d)
-      (let ((z (+ z0 zi)))
-        (declare (type (unsigned-byte 32) z))
-        (dotimes (y rows)
-          (let ((row-off (wrap 32 (+ off (* (+ (* zi rows) y) wb)))))
-            (declare (type (unsigned-byte 32) row-off))
-            (if (/= fast 0)
-                (let ((x 0))
-                  (declare (type (unsigned-byte 32) x))
-                  (loop while (< x wb) do
-                    (present:present-put32 (wrap 32 (+ row-off x))
-                                           (mxgfx-read32 (wrap 64 (+ gva (mx-bl-offset x y z wb full-rows bh bd)))))
-                    (setq x (+ x 4))))
-                (dotimes (x wb)
-                  (present:present-put8 (wrap 32 (+ row-off x))
-                                        (mxgfx-read8 (wrap 64 (+ gva (mx-bl-offset x y z wb full-rows bh bd))))))))))))
-  nil)
-
 (defun mx-dx12-tex-dxf (code comps)
   "host DXGI format for guest texture CODE (TIC COMPONENTS COMPS), preserving native depth/stencil formats"
   (declare (type (unsigned-byte 32) code comps))
@@ -1106,10 +893,8 @@
   "return cached or newly copied W x H crop image of render target RT-IMAGE"
   (declare (type (unsigned-byte 32) rt-image w h dxf))
   (let* ((c *mx-dx12-units*)
-         (rc present:*rtcache*)
-         (tslot (present:rtcache-slot-of rt-image))
-         (rt-gen (if (< tslot (present:+rtcache-entries+)) (aref (present:rtc-write-gen rc) tslot) 0)))
-    (declare (type (unsigned-byte 32) tslot) (type (unsigned-byte 64) rt-gen))
+         (rt-gen (present:rtcache-write-gen rt-image)))
+    (declare (type (unsigned-byte 64) rt-gen))
   (flet ((refresh (img)
            (declare (type (unsigned-byte 32) img))
            (host-dx12p-copy-image-rect img rt-image 0 0 w h)
@@ -1133,11 +918,6 @@
                         (aref (mxdu-crop-h c) slot) h (aref (mxdu-crop-dxf c) slot) dxf
                         (aref (mxdu-crop-rt-gen c) slot) rt-gen))))
 
-(defun mx-dx12-drop-evicted-tex ()
-  (unless (= present::*texcache-evicted* 0)
-    (mx-dx12-drop-image present::*texcache-evicted*))
-  nil)
-
 (defun mx-dx12-put-xfm-texels (at level-gva lw lh z0 batch-d bl lwb lrows lbh lbd lpitch
                                gbytes comps code xfm ds-repack copy-bpp)
   (declare (type (unsigned-byte 32) at lw lh z0 batch-d lwb lrows lbh lbd lpitch gbytes comps code xfm copy-bpp)
@@ -1151,22 +931,13 @@
                 (uoff (wrap 32 (+ at (* copy-bpp (+ x (* y lw) (* zi lw lh)))))))
             (declare (type (unsigned-byte 64) src) (type (unsigned-byte 32) uoff))
             (cond (ds-repack
-                   (let ((raw32 (mxgfx-read32 src)))
-                     (declare (type (unsigned-byte 32) raw32))
-                     (present:present-put32 uoff
-                                            (case comps
-                                              (#x29 (ldb (byte 24 8) raw32))
-                                              ((#x2A #x2B) (logand raw32 #xFFFFFF))
-                                              (otherwise raw32)))))
+                   (present:present-put32 uoff (mxgfx-ds-repack-bits comps (mxgfx-read32 src))))
                   ((= xfm 1)
                    (macrolet ((rd (bytes off) `(mx-dx12-gget ,bytes src ,off))
                               (wr (bytes off val) `(mx-dx12-uput ,bytes uoff ,off ,val copy-bpp)))
                      (isa.dx12:dx12-repack code :texture rd wr)))
                   (t
-                   (loop for k from 0 below copy-bpp by xfm do
-                     (dotimes (b xfm)
-                       (present:present-put8 (wrap 32 (+ uoff k b))
-                                             (mxgfx-read8 (wrap 64 (+ src k (- xfm 1 b))))))))))))))
+                   (mxgfx-bswap-copy copy-bpp xfm present:present-put8 mxgfx-read8 uoff src))))))))
   nil)
 
 (defun mx-dx12-tex-alias-dxf (comps dxf tdxf)
@@ -1196,7 +967,7 @@
              (d (if d3 raw-d 1))
              (layers (cond (is-cube 6) ((not d3) (max 1 raw-d)) (t 1)))
              (comps (mxgfx-tex-comps code))
-           (ds-repack (or (= comps #x29) (= comps #x2A) (= comps #x2B) (= comps #x30)))
+           (ds-repack (mxgfx-ds-repack-p comps))
            (srgb-bit (if (/= (gs texture u srgb) 0) 1 0))
            (host-dxf (mx-dx12-host-tex-dxf code comps srgb-bit))
            (xfm (if ds-repack 1 (isa.dx12:dx12-format-transform code :texture)))
@@ -1219,9 +990,9 @@
                                 (or (= host-dxf (isa.dx12:dx12-value "DXGI_FORMAT_D24_UNORM_S8_UINT")) d32s8)))
            (host-wb (if (/= xfm 0) (* w copy-bpp) wb))
            (slice-upload (* (wrap 64 host-wb) rows))
-           (slice-stage (mx-dx12-align256-span host-wb rows))
-           (ring-slice (let ((s (mx-dx12-ring-slice))) (if (= s 0) (* 16 1024 1024) s)))
-           (st-slice-stage (mx-dx12-align256-span w h)))
+           (slice-stage (gfx-align-up-span host-wb rows))
+           (ring-slice (let ((s (present:present-upload-slice))) (if (= s 0) (* 16 1024 1024) s)))
+           (st-slice-stage (gfx-align-up-span w h)))
       (declare (type (unsigned-byte 32) code raw-d d layers xfm host-dxf comps
                      w h levels wb rows tile bh bd pitch gbytes host-bpp copy-bpp
                      host-wb ring-slice)
@@ -1257,14 +1028,9 @@
                            (ash srgb-bit 24) (ash (if is-cube 1 0) 25)))
              (i (present::texcache-find gva code w h d levels (gs texture u layout) tkey pitch size)))
         (declare (type (unsigned-byte 32) tkey i))
-        (mx-dx12-drop-evicted-tex)
-        (when (and (= present::*texcache-fresh* 0) (<= size (* 4 1024 1024))
-                   (/= (present:texcache-check-serial i) *mx-dx12-sync-gen*))
-          (let ((cur-hash (mxgfx-bytes-hash gva size)))
-            (declare (type (unsigned-byte 64) cur-hash))
-            (when (/= cur-hash (present:texcache-hash i))
-              (present:texcache-invalidate i))
-            (present:texcache-set-check-serial i *mx-dx12-sync-gen*)))
+        (unless (= present::*texcache-evicted* 0)
+          (mx-dx12-drop-image present::*texcache-evicted*))
+        (present:texcache-recheck-hash i size *mx-dx12-sync-gen* (mxgfx-bytes-hash gva size))
         (when (= present::*texcache-fresh* 1)
           (let ((image (present::texcache-image i)))
             (declare (type (unsigned-byte 32) image))
@@ -1276,65 +1042,61 @@
                             (declare (type (unsigned-byte 64) up st))
                             (max 1 (min (floor ring-slice (max 1 up))
                                         (floor (+mx-dx12-tex-stage-size+) (max 1 st))))))
-                     (let* ((lw (max 1 (ash w (- lvl)))) (lh (max 1 (ash h (- lvl)))) (ld (max 1 (ash d (- lvl))))
-                            (lwb (mx-tex-row-bytes comps lw)) (lrows (mx-tex-block-rows comps lh))
-                            (lbh (if bl (gpu-bl-level-bh lrows bh) 0)) (lbd (if bl (gpu-bl-level-bd d bd lvl) 0))
-                            (lpitch (if (= pitch 0) lwb pitch))
-                            (l-host-wb (if (/= xfm 0) (* lw copy-bpp) lwb))
-                            (l-slice-up (* (wrap 64 l-host-wb) lrows))
-                            (l-slice-st (mx-dx12-align256-span l-host-wb lrows))
-                            (max-batch-d (min ld (batch-cap l-slice-up l-slice-st)))
-                            (st-max (if has-ds-stencil
-                                        (min max-batch-d (batch-cap (* lw lh) (mx-dx12-align256-span lw lh)))
-                                        max-batch-d))
-                            (level-gva (wrap 64 (+ layer-gva lvl-off))) (z0 0))
-                       (declare (type (unsigned-byte 32) lw lh ld lwb lrows lbh lbd lpitch l-host-wb max-batch-d st-max z0)
-                                (type (unsigned-byte 64) l-slice-up l-slice-st level-gva))
-                    (loop while (< z0 ld) do
-                      (let* ((batch-d (min st-max (- ld z0)))
-                             (b-up (wrap 32 (* batch-d l-slice-up)))
-                             (b-st (wrap 32 (* batch-d l-slice-st)))
-                             (at (mx-dx12-reserve-tex-upload p b-up 16 b-st 1)))
-                        (declare (type (unsigned-byte 32) batch-d b-up b-st at))
-                        (when (= at #xFFFFFFFF) (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 3)))
-                        (cond ((/= xfm 0)
-                               (mx-dx12-put-xfm-texels at level-gva lw lh z0 batch-d bl lwb lrows lbh lbd lpitch
-                                                       gbytes comps code xfm ds-repack copy-bpp))
-                              (bl (mx-dx12-put-bl-slice at level-gva lwb lrows z0 batch-d lrows lbh lbd))
-                              ((= lpitch lwb) (mx-dx12-guest-put at (wrap 64 (+ level-gva (* z0 lpitch lrows))) b-up))
-                              (t (dotimes (zi batch-d)
+                     (multiple-value-bind (lw lh ld lwb lrows) (mxgfx-tex-level-geom comps w h d lvl)
+                       (let* ((lbh (if bl (gpu-bl-level-bh lrows bh) 0))
+                              (lbd (if bl (gpu-bl-level-bd d bd lvl) 0))
+                              (lpitch (if (= pitch 0) lwb pitch))
+                              (l-host-wb (if (/= xfm 0) (* lw copy-bpp) lwb))
+                              (l-slice-up (* (wrap 64 l-host-wb) lrows))
+                              (l-slice-st (gfx-align-up-span l-host-wb lrows))
+                              (max-batch-d (min ld (batch-cap l-slice-up l-slice-st)))
+                              (st-max (if has-ds-stencil
+                                          (min max-batch-d (batch-cap (* lw lh) (gfx-align-up-span lw lh)))
+                                          max-batch-d))
+                              (level-gva (wrap 64 (+ layer-gva lvl-off))) (z0 0))
+                         (declare (type (unsigned-byte 32) lw lh ld lwb lrows lbh lbd lpitch l-host-wb max-batch-d st-max z0)
+                                  (type (unsigned-byte 64) l-slice-up l-slice-st level-gva))
+                         (loop while (< z0 ld) do
+                           (let* ((batch-d (min st-max (- ld z0)))
+                                  (b-up (wrap 32 (* batch-d l-slice-up)))
+                                  (b-st (wrap 32 (* batch-d l-slice-st)))
+                                  (at (mx-dx12-reserve-tex-upload p b-up 16 b-st 1)))
+                             (declare (type (unsigned-byte 32) batch-d b-up b-st at))
+                             (when (= at #xFFFFFFFF) (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 3)))
+                             (cond ((/= xfm 0)
+                                    (mx-dx12-put-xfm-texels at level-gva lw lh z0 batch-d bl lwb lrows lbh lbd lpitch
+                                                            gbytes comps code xfm ds-repack copy-bpp))
+                                   (bl (mxgfx-put-bl-slice present:present-put32 present:present-put8
+                                                           at level-gva lwb lrows z0 batch-d lrows lbh lbd))
+                                   (t (mxgfx-put-linear-slice present:present-put32 present:present-put8
+                                                              at level-gva z0 batch-d lrows lwb lpitch)))
+                             (when (= image 0)
+                               (setq image (present:host-dx12p-texture w h (if is-cube 1 d) layers levels host-dxf
+                                                                       (cond (d3 2) (is-cube 4) (t 0))))
+                               (present::texcache-set-image i image))
+                             (when (= image 0) (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 0)))
+                             (if (and (= z0 0) (= batch-d ld) (not has-ds-stencil))
+                                 (present:host-dx12p-texture-copy image lvl layer lw lh ld at)
+                                 (host-dx12p-texture-copy-box image lvl layer 0 0 z0 lw lh batch-d at 0))
+                             (when has-ds-stencil
+                               (let* ((sb-up (wrap 32 (* batch-d lw lh)))
+                                      (sb-st (wrap 32 (* batch-d (gfx-align-up-span lw lh))))
+                                      (sat (mx-dx12-reserve-tex-upload p sb-up 16 sb-st 1)))
+                                 (declare (type (unsigned-byte 32) sb-up sb-st sat))
+                                 (when (= sat #xFFFFFFFF) (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 3)))
+                                 (dotimes (zi batch-d)
                                    (let ((z (+ z0 zi)))
                                      (declare (type (unsigned-byte 32) z))
-                                     (dotimes (y lrows)
-                                       (mx-dx12-guest-put (wrap 32 (+ at (* (+ (* zi lrows) y) lwb)))
-                                                          (wrap 64 (+ level-gva (* (+ (* z lrows) y) lpitch))) lwb))))))
-                        (when (= image 0)
-                          (setq image (present:host-dx12p-texture w h (if is-cube 1 d) layers levels host-dxf
-                                                                  (cond (d3 2) (is-cube 4) (t 0))))
-                          (present::texcache-set-image i image))
-                        (when (= image 0) (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 0)))
-                        (if (and (= z0 0) (= batch-d ld) (not has-ds-stencil))
-                            (present:host-dx12p-texture-copy image lvl layer lw lh ld at)
-                            (host-dx12p-texture-copy-box image lvl layer 0 0 z0 lw lh batch-d at 0))
-                        (when has-ds-stencil
-                          (let* ((sb-up (wrap 32 (* batch-d lw lh)))
-                                 (sb-st (wrap 32 (* batch-d (mx-dx12-align256-span lw lh))))
-                                 (sat (mx-dx12-reserve-tex-upload p sb-up 16 sb-st 1)))
-                            (declare (type (unsigned-byte 32) sb-up sb-st sat))
-                            (when (= sat #xFFFFFFFF) (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 3)))
-                            (dotimes (zi batch-d)
-                              (let ((z (+ z0 zi)))
-                                (declare (type (unsigned-byte 32) z))
-                                (dotimes (y lh)
-                                  (dotimes (x lw)
-                                    (present:present-put8
-                                     (wrap 32 (+ sat x (* y lw) (* zi lw lh)))
-                                     (mxgfx-read8 (wrap 64 (+ (mxgfx-tex-src-va level-gva x y z gbytes lwb lrows
-                                                                                lpitch bl lbh lbd)
-                                                              st-off))))))))
-                            (host-dx12p-texture-copy-box image lvl layer 0 0 z0 lw lh batch-d sat 1)))
-                        (setq z0 (+ z0 batch-d))))
-                    (setq lvl-off (+ lvl-off (mxgfx-tex-level-bytes comps w h d bl pitch bh bd lvl))))))))
+                                     (dotimes (y lh)
+                                       (dotimes (x lw)
+                                         (present:present-put8
+                                          (wrap 32 (+ sat x (* y lw) (* zi lw lh)))
+                                          (mxgfx-read8 (wrap 64 (+ (mxgfx-tex-src-va level-gva x y z gbytes lwb lrows
+                                                                                     lpitch bl lbh lbd)
+                                                                   st-off))))))))
+                                 (host-dx12p-texture-copy-box image lvl layer 0 0 z0 lw lh batch-d sat 1)))
+                             (setq z0 (+ z0 batch-d))))
+                         (setq lvl-off (+ lvl-off (mxgfx-tex-level-bytes comps w h d bl pitch bh bd lvl)))))))))
             (present:host-dx12p-image-use image 1)
             (present::texcache-uploaded i)
             (present:texcache-set-check-serial i *mx-dx12-sync-gen*)
@@ -1342,25 +1104,11 @@
             (setq *mx-dx12-tex-made* (+ *mx-dx12-tex-made* 1))))
         (present::texcache-image i))))))
 
-(defmacro mx-dx12-pack-swizzle (gfx u s-var &body map-expr)
-  `(let ((c0 0) (c1 0) (c2 0) (c3 0))
-     (declare (type (unsigned-byte 32) c0 c1 c2 c3))
-     (dotimes (o 4)
-       (let* ((,s-var (case o
-                        (0 (gs texture ,u swizzle-r))
-                        (1 (gs texture ,u swizzle-g))
-                        (2 (gs texture ,u swizzle-b))
-                        (otherwise (gs texture ,u swizzle-a))))
-              (v (progn ,@map-expr)))
-         (declare (type (unsigned-byte 32) ,s-var v))
-         (case o (0 (setq c0 v)) (1 (setq c1 v)) (2 (setq c2 v)) (otherwise (setq c3 v)))))
-     (isa.dx12:dx12-shader-component-mapping c0 c1 c2 c3)))
-
 (defun mx-dx12-swizzle (code u)
   "packed D3D12 Shader4ComponentMapping for unit U over guest texture format CODE"
   (declare (type (unsigned-byte 32) code u))
   (let ((gfx *mx-gfx*))
-    (mx-dx12-pack-swizzle gfx u s
+    (mxgfx-map-swizzle gfx u s isa.dx12:dx12-shader-component-mapping
       (if (< s (gfx-code component-swizzle r))
           s
           (isa.dx12:dx12-texture-channel code (- s (gfx-code component-swizzle r)))))))
@@ -1377,14 +1125,8 @@
 (defun mx-dx12-depth-swizzle (gfx u sc stencil-p)
   "packed D3D12 Shader4ComponentMapping for depth (.r) or stencil (.g in DXGI) SRV of unit U"
   (declare (type gfx gfx) (type (unsigned-byte 32) u sc))
-  (mx-dx12-pack-swizzle gfx u s
-    (cond (stencil-p
-           (cond ((= s sc) (gfx-code component-swizzle g))
-                 ((= s (gfx-code component-swizzle one)) (gfx-code component-swizzle one))
-                 (t (gfx-code component-swizzle zero))))
-          ((= s (gfx-code component-swizzle zero)) (gfx-code component-swizzle zero))
-          ((= s (gfx-code component-swizzle one)) (gfx-code component-swizzle one))
-          (t (gfx-code component-swizzle r)))))
+  (mxgfx-map-swizzle gfx u s isa.dx12:dx12-shader-component-mapping
+    (mxgfx-depth-swizzle-component s sc stencil-p)))
 
 (defun mx-dx12-reads-stencil-srv-p (gfx u comps dxf)
   "non-nil when unit U samples the stencil plane of DXGI format DXF"
@@ -1447,19 +1189,6 @@
                           (present:host-dx12p-sampler-make desc)
                           (aref (mxdu-smp-key c) slot) key))))
 
-(defun mx-dx12-unit-handle (ch stage entry u word)
-  "texture/sampler handle word for unit U of program ENTRY (STAGE)"
-  (declare (type (unsigned-byte 32) ch entry u word) (type (unsigned-byte 8) stage))
-  (let ((tag (present::progs-unit-bindless entry u)))
-    (declare (type (unsigned-byte 64) tag))
-    (if (= tag 0)
-        (let* ((gfx *mx-gfx*)
-               (bank (mxf :3d set-bindless-texture constant-buffer-slot-select (reg-3d ch set-bindless-texture)))
-               (w (logand word #xFFFF)))
-          (declare (type (unsigned-byte 32) bank w))
-          (mxgfx-cbuf-word gfx stage bank w))
-        (mxgfx-eval-bindless *mx-gfx* stage tag))))
-
 (defun mx-dx12-stage-tex-key (ch stage entry)
   "packed 2-bit per-unit integer texture numeric kind (1=uint, 2=sint) for active units of STAGE in ENTRY"
   (declare (type (unsigned-byte 32) ch entry) (type (unsigned-byte 8) stage))
@@ -1476,7 +1205,7 @@
         (declare (type (unsigned-byte 32) u word flags dim))
         (unless (or (= word #xFFFFFFFF)
                     (and (logtest flags +shade-sample-array+) (/= dim (gfx-code shade-dim dim-2d))))
-          (when (/= (mx-derive-texture ch u (mx-dx12-unit-handle ch stage entry u word)) 0)
+          (when (/= (mx-derive-texture ch u (mxgfx-unit-handle gfx ch stage (present::progs-unit-bindless entry u) word)) 0)
             (let* ((code (gs texture u format))
                    (comps (mxgfx-tex-comps code))
                    (dxf0 (mx-dx12-tex-dxf code comps))
@@ -1500,7 +1229,7 @@
          (is-array (logtest flags +shade-sample-array+))
          (image (if (and is-array (/= dim (gfx-code shade-dim dim-2d)))
                     0
-                    (mx-dx12-texture-at p ch u (mx-dx12-unit-handle ch stage entry u word)))))
+                    (mx-dx12-texture-at p ch u (mxgfx-unit-handle gfx ch stage (present::progs-unit-bindless entry u) word)))))
     (declare (type (unsigned-byte 32) flags dim image))
     (when (= image 0)
       (return-from mx-dx12-unit 7))
@@ -1592,13 +1321,13 @@
                (sz (gs constant-buffer e size)))
           (declare (type (unsigned-byte 32) e sz) (type (unsigned-byte 64) addr))
           (if (and (mx-dx12-valid-va-p addr) (> sz 0))
-              (let* ((csz (min sz (min #x10000 (wrap 32 (min #x10000 (- +mxgfx-va-limit+ addr))))))
+              (let* ((csz (min #x10000 (mxgfx-clamp-span addr sz)))
                      (asz (logand (+ csz 255) (lognot 255)))
                      (off (mx-dx12-reserve-upload p asz 256 0)))
                 (declare (type (unsigned-byte 32) csz asz off))
                 (when (= off #xFFFFFFFF)
                   (return-from mx-dx12-bind-stage-cbvs 0))
-                (mx-dx12-guest-put off addr csz)
+                (mxgfx-guest-put present:present-put32 present:present-put8 off addr csz)
                 (loop for k from (logand csz (lognot 3)) below asz by 4
                       do (present:present-put32 (wrap 32 (+ off k)) 0))
                 (present:present-bind-cbv (+ root-base b) off))
@@ -1634,25 +1363,16 @@
                 vb-mask (logior vb-mask (ash 1 slot))))))
     (dotimes (b 16)
       (if (logbitp b vb-mask)
-          (let* ((addr (gfx-ref gfx vertex-buffer b address))
-                 (sz (gfx-ref gfx vertex-buffer b size))
-                 (stride (gfx-ref gfx vertex-binding b stride))
-                 (inst-p (= (gfx-ref gfx vertex-binding b input-rate) (gfx-code input-rate instance)))
-                 (elem-cnt (if inst-p
-                               (+ (gfx-ref gfx draw first-instance)
-                                  (max 1 (ceiling (max 1 (gfx-ref gfx draw instances))
-                                                  (max 1 (gfx-ref gfx vertex-binding b divisor)))))
-                               max-v))
-                 (need (max 16 (* (the (unsigned-byte 64) (max 16 stride)) elem-cnt)))
-                 (bytes (min #x100000 (if (and (> sz 0) (<= sz #x100000)) sz need))))
-            (declare (type (unsigned-byte 64) addr sz need) (type (unsigned-byte 32) stride elem-cnt bytes))
+          (let ((addr (gfx-ref gfx vertex-buffer b address))
+                (bytes (gfx-vertex-buffer-bytes gfx b max-v)))
+            (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) bytes))
             (if (not (mx-dx12-valid-va-p addr))
                 (return-from mx-dx12-prepare-inputs 0)
                 (let ((off (mx-dx12-reserve-upload present:*present* bytes 16 0)))
                   (declare (type (unsigned-byte 32) off))
                   (when (= off #xFFFFFFFF)
                     (return-from mx-dx12-prepare-inputs 0))
-                  (mx-dx12-guest-put off addr bytes)
+                  (mxgfx-guest-put present:present-put32 present:present-put8 off addr bytes)
                   (setf (gfx-ref pg vertex-buffer b address) (present:present-upload-gpu-va off)
                         (gfx-ref pg vertex-buffer b size) bytes))))
           (setf (gfx-ref pg vertex-buffer b address) 0
@@ -1678,11 +1398,9 @@
           (return-from mx-dx12-prepare-inputs 0))
         (if u8-p
             (progn
-              (dotimes (k icnt)
-                (present:present-put16 (wrap 32 (+ off (* 2 k)))
-                                       (mxgfx-read8 (wrap 64 (+ iaddr k)))))
+              (mxgfx-widen-u8-indices present:present-put16 off iaddr icnt)
               (setf (gfx-ref pg index type) (gfx-code index-type uint16)))
-            (mx-dx12-guest-put off iaddr bytes))
+            (mxgfx-guest-put present:present-put32 present:present-put8 off iaddr bytes))
         (setf (gfx-ref pg index address) (present:present-upload-gpu-va off)
               (gfx-ref pg index size) bytes
               (gfx-ref pg draw first) 0))))
@@ -1736,10 +1454,9 @@
   (unless (isa.sm53::mx-render-on-p ch) (return-from mx-dx12-draw nil))
   (present:present-frame p)
   (setq *mx-dx12-sync-gen* (+ *mx-dx12-sync-gen* 1))
-  (mx-dx12-drain-retired-shaders p)
   (let* ((gfx *mx-gfx*)
          (attr-types (ldb (byte 32 0) (mxgfx-attr-types gfx)))
-         (rt-types (mx-dx12-rt-types gfx))
+         (rt-types (mxgfx-bound-rt-types gfx))
          (vs 0)
          (ps 0))
     (declare (type (unsigned-byte 32) attr-types rt-types) (type (unsigned-byte 64) vs ps))
@@ -1765,17 +1482,12 @@
         (declare (type (unsigned-byte 32) u-rc))
         (unless (= u-rc 0) (mx-dx12-unshaded u-rc) (return-from mx-dx12-draw nil)))
       (gpu-gfx-normalize-viewports pg)
-      (let ((pw (max 1 (gfx-ref gfx pass width))) (ph (max 1 (gfx-ref gfx pass height))))
-        (declare (type (unsigned-byte 32) pw ph))
-        (dotimes (i (max 1 (min (gfx-ref pg scissor count) 16)))
-          (gpu-gfx-clamp-scissor pg pg i pw ph)))
+      (gfx-clamp-scissors pg gfx (max 1 (gfx-ref gfx pass width)) (max 1 (gfx-ref gfx pass height)))
       (when (= (mx-dx12-prepare-inputs gfx pg) 0)
         (mx-dx12-unshaded 4) (return-from mx-dx12-draw nil))
       (present:present-pass pg)
-      (let ((pso (present:present-pipeline pg)))
-        (declare (type (unsigned-byte 64) pso))
-        (when (= pso 0) (mx-dx12-unshaded 3) (return-from mx-dx12-draw nil))
-        (mx-dx12-track-pso p pso vs ps))
+      (when (= (present:present-pipeline pg) 0)
+        (mx-dx12-unshaded 3) (return-from mx-dx12-draw nil))
       (when (= (mx-dx12-data p) 0) (mx-dx12-unshaded 5) (return-from mx-dx12-draw nil))
       (when (/= (mxdu-unit-mask *mx-dx12-units*) 0)
         (present:host-dx12p-bind-textures (mxdu-unit-mask *mx-dx12-units*)
@@ -1852,19 +1564,13 @@
                   (return-from mx-dx12-draw-texture nil))
                 (present:present-target-use image 1)
                 (setq *mx-dx12-last-image* dst-img)
-                (let* ((fpw (float pw 1d0)) (fph (float ph 1d0))
-                       (su (/ 1.0d0 (float tex-w 1d0))) (sv (/ 1.0d0 (float tex-h 1d0)))
-                       (nx0 (float (- (/ (* 2.0d0 x0) fpw) 1.0d0) 1.0))
-                       (nx1 (float (- (/ (* 2.0d0 (+ x0 w)) fpw) 1.0d0) 1.0))
-                       (ny0 (float (if lower-left (- (/ (* 2.0d0 y0) fph) 1.0d0) (- 1.0d0 (/ (* 2.0d0 y0) fph))) 1.0))
-                       (ny1 (float (if lower-left (- (/ (* 2.0d0 (+ y0 h)) fph) 1.0d0) (- 1.0d0 (/ (* 2.0d0 (+ y0 h)) fph))) 1.0))
-                       (cb-off (present:present-upload 256 256)))
-                  (declare (type double-float fpw fph su sv) (type single-float nx0 nx1 ny0 ny1)
-                           (type (unsigned-byte 32) cb-off))
+                (let ((cb-off (present:present-upload 256 256)))
+                  (declare (type (unsigned-byte 32) cb-off))
                   (macrolet ((put-f (off v) `(present:present-put32 (wrap 32 (+ cb-off ,off)) (f32-bits ,v))))
-                    (put-f 0 nx0) (put-f 4 ny0) (put-f 8 nx1) (put-f 12 ny1)
-                    (put-f 16 (float (* sx0 su) 1.0)) (put-f 20 (float (* sy0 sv) 1.0))
-                    (put-f 24 (float (* (+ sx0 (* du w)) su) 1.0)) (put-f 28 (float (* (+ sy0 (* dv h)) sv) 1.0))
+                    (multiple-value-bind (nx0 ny0 nx1 ny1) (gfx-overlay-ndc-rect x0 y0 w h pw ph lower-left)
+                      (put-f 0 nx0) (put-f 4 ny0) (put-f 8 nx1) (put-f 12 ny1))
+                    (multiple-value-bind (u0 v0 u1 v1) (gfx-overlay-uv-rect sx0 sy0 w h du dv tex-w tex-h)
+                      (put-f 16 u0) (put-f 20 v0) (put-f 24 u1) (put-f 28 v1))
                     (put-f 32 alpha-ref))
                   (dotimes (k 3) (present:present-put32 (wrap 32 (+ cb-off 36 (* 4 k))) 0))
                   (mxgfx-init-overlay-gfx cg gfx pw ph cdxf (present:present-target-view dst-img) vs ps)

@@ -163,12 +163,7 @@
     "Resolve HOSTS into (name table fenv policy) tuples."
     (or (loop for h in hosts
               for table = (isel-host h)
-              for fenv = (or (getf table :fenv)
-                             (when (member h '(:dxil-float-flush :dxil-float-flush-any))
-                               '(:denorm :flush :nan :preserve)))
-              for policy = (or (getf table :policy)
-                               (if (member h '(:dxil-float-any :dxil-float-flush-any)) :any-nan :exact))
-              collect (list h table fenv policy))
+              collect (list h table (getf table :fenv) (or (getf table :policy) :exact)))
         (list (list :dxil-gpu (isel-host :dxil-gpu) nil :exact))))
 
   (defun dxilxl-sig-interp (interp)

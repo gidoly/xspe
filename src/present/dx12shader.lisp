@@ -11,22 +11,29 @@
 (declaim (type dxil-module *dx12-shader-mod*))
 (defvar *dx12-shader-mod* (make-dxil-module))
 
+(defmacro dx12-copy-bytes-to-arena (src len a)
+  "Allocate LEN bytes (16-aligned) in DX12-ARENA A and copy SRC[0..LEN) into it -> host pointer or 0."
+  `(let* ((n ,len)
+          (addr (if (> n 0) (dx12a-alloc ,a n 16) 0)))
+     (declare (type u32 n) (type u64 addr))
+     (if (or (= n 0) (= addr 0))
+         0
+         (progn
+           (let ((off (dx12a-off ,a addr))
+                 (s ,src)
+                 (dst (dx12a-bytes ,a)))
+             (declare (type u32 off))
+             (dotimes (i n)
+               (setf (aref dst (+ off i)) (aref s i))))
+           addr))))
+
 (defun dx12-copy-dxil-to-arena (m a)
   "Finalize DXIL-MODULE M and copy its DXBC container into DX12-ARENA A.
    Returns host pointer (or 0 on failure); (dxm-out-len m) holds the byte length."
   (declare (type dxil-module m) (type dx12-arena a))
-  (let* ((len (dxil-finish m))
-         (addr (if (> len 0) (dx12a-alloc a len 16) 0)))
-    (declare (type u32 len) (type u64 addr))
-    (when (or (= len 0) (= addr 0))
-      (return-from dx12-copy-dxil-to-arena 0))
-    (let ((off (dx12a-off a addr))
-          (src (dxm-out m))
-          (dst (dx12a-bytes a)))
-      (declare (type u32 off))
-      (dotimes (i len)
-        (setf (aref dst (+ off i)) (aref src i))))
-    addr))
+  (let ((len (dxil-finish m)))
+    (declare (type u32 len))
+    (dx12-copy-bytes-to-arena (dxm-out m) len a)))
 
 (defun present-dx12-emit-vs (m)
   "Emit a vs_6_0 passthrough vertex shader (TEXCOORD0 pos, TEXCOORD1 col -> SV_Position, COLOR0) into M."

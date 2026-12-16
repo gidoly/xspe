@@ -54,6 +54,10 @@
    :type (simple-array (unsigned-byte 64) (512)))
   (pipe-handle (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (512)))
+  (pipe-vs (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (512)))
+  (pipe-fs (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (512)))
   (pipe-count 0 :type u32)
   (pipe-next 0 :type u32)
   (pipe-retire (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -62,6 +66,12 @@
    :type (simple-array (unsigned-byte 64) (512)))
   (pipe-retire-count 0 :type u32)
   (pipe-retire-prev-count 0 :type u32)
+  (mod-retire (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (1024)))
+  (mod-retire-prev (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (1024)))
+  (mod-retire-count 0 :type u32)
+  (mod-retire-prev-count 0 :type u32)
   (shader-ptr (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (1024)))
   (shader-len (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -100,20 +110,60 @@
 
 (defun present-destroy-retired (p)
   (declare (type present p))
-  (if (>= (max 1 (host-dx12p-in-flight)) 2)
-      (progn
-        (dotimes (i (pr-pipe-retire-prev-count p))
-          (unless (= (aref (pr-pipe-retire-prev p) i) 0)
-            (host-dx12-release (aref (pr-pipe-retire-prev p) i))))
-        (dotimes (i (pr-pipe-retire-count p))
-          (setf (aref (pr-pipe-retire-prev p) i) (aref (pr-pipe-retire p) i)))
-        (setf (pr-pipe-retire-prev-count p) (pr-pipe-retire-count p)
-              (pr-pipe-retire-count p) 0))
-      (progn
-        (dotimes (i (pr-pipe-retire-count p))
-          (unless (= (aref (pr-pipe-retire p) i) 0)
-            (host-dx12-release (aref (pr-pipe-retire p) i))))
-        (setf (pr-pipe-retire-count p) 0)))
+  (macrolet ((drain-q (cur prev cnt prev-cnt free-fn)
+               `(if (>= (max 1 (host-dx12p-in-flight)) 2)
+                    (progn
+                      (dotimes (i (,prev-cnt p))
+                        (unless (= (aref (,prev p) i) 0)
+                          (,free-fn (aref (,prev p) i))))
+                      (dotimes (i (,cnt p))
+                        (setf (aref (,prev p) i) (aref (,cur p) i)))
+                      (setf (,prev-cnt p) (,cnt p)
+                            (,cnt p) 0))
+                    (progn
+                      (dotimes (i (,cnt p))
+                        (unless (= (aref (,cur p) i) 0)
+                          (,free-fn (aref (,cur p) i))))
+                      (setf (,cnt p) 0)))))
+    (drain-q pr-pipe-retire pr-pipe-retire-prev pr-pipe-retire-count pr-pipe-retire-prev-count host-dx12-release)
+    (drain-q pr-mod-retire pr-mod-retire-prev pr-mod-retire-count pr-mod-retire-prev-count host-dx12p-shader-free))
+  nil)
+
+(defun present-retire-shader (p mod)
+  "Retire evicted shader handle MOD and invalidate/retire cached PSOs referencing it."
+  (declare (type present p) (type u64 mod))
+  (when (= mod 0)
+    (return-from present-retire-shader nil))
+  (dotimes (s (pr-pipe-count p))
+    (when (and (/= (aref (pr-pipe-handle p) s) 0)
+               (or (= (aref (pr-pipe-vs p) s) mod)
+                   (= (aref (pr-pipe-fs p) s) mod)))
+      (when (>= (pr-pipe-retire-count p) (+dx12p-max-pipelines+))
+        (present-flush p)
+        (present-wait)
+        (present-destroy-retired p)
+        (when (>= (max 1 (host-dx12p-in-flight)) 2)
+          (present-destroy-retired p)))
+      (let ((rc (pr-pipe-retire-count p)))
+        (declare (type u32 rc))
+        (setf (aref (pr-pipe-retire p) rc) (aref (pr-pipe-handle p) s)
+              (pr-pipe-retire-count p) (+ rc 1)))
+      (when (= (pr-pso p) (aref (pr-pipe-handle p) s))
+        (setf (pr-pso p) 0))
+      (setf (aref (pr-pipe-key p) s) 0
+            (aref (pr-pipe-handle p) s) 0
+            (aref (pr-pipe-vs p) s) 0
+            (aref (pr-pipe-fs p) s) 0)))
+  (when (>= (pr-mod-retire-count p) (+dx12p-max-shaders+))
+    (present-flush p)
+    (present-wait)
+    (present-destroy-retired p)
+    (when (>= (max 1 (host-dx12p-in-flight)) 2)
+      (present-destroy-retired p)))
+  (let ((mc (pr-mod-retire-count p)))
+    (declare (type u32 mc))
+    (setf (aref (pr-mod-retire p) mc) mod
+          (pr-mod-retire-count p) (+ mc 1)))
   nil)
 
 (defun present-register-shader (ptr len)
@@ -148,13 +198,18 @@
            (when (= (aref (pr-shader-ptr p) i) ptr)
              (return (aref (pr-shader-len p) i)))))))
 
+(defun present-upload-slice ()
+  "Byte capacity of a single frame-in-flight upload ring slice."
+  (let ((total (host-dx12p-upload-size))
+        (slots (max 1 (host-dx12p-in-flight))))
+    (declare (type u32 total slots))
+    (if (= total 0) 0 (floor total slots))))
+
 (defun present-reset-upload (p)
   (declare (type present p))
-  (let* ((total (host-dx12p-upload-size))
-         (slots (max 1 (host-dx12p-in-flight)))
-         (slice (floor total slots))
+  (let* ((slice (present-upload-slice))
          (base (wrap 32 (* (pr-frame-slot p) slice))))
-    (declare (type u32 total slots slice base))
+    (declare (type u32 slice base))
     (setf (pr-upload-off p) base)
     (dx12a-init (pr-arena p))))
 
@@ -186,6 +241,8 @@
             (pr-pipe-next p) 0
             (pr-pipe-retire-count p) 0
             (pr-pipe-retire-prev-count p) 0
+            (pr-mod-retire-count p) 0
+            (pr-mod-retire-prev-count p) 0
             (pr-shader-count p) 0
             (pr-shader-next p) 0
             (pr-frame-slot p) 0
@@ -346,13 +403,11 @@
   (let* ((p *present*)
          (a (max 1 align))
          (mask (wrap 32 (- a 1)))
-         (total (host-dx12p-upload-size))
-         (slots (max 1 (host-dx12p-in-flight)))
-         (slice (floor total slots))
+         (slice (present-upload-slice))
          (base (wrap 32 (* (pr-frame-slot p) slice)))
          (limit (+ (the u64 base) slice))
          (off (logand (wrap 32 (+ (pr-upload-off p) mask)) (lognot mask))))
-    (declare (type u32 a mask total slots slice base off) (type (unsigned-byte 64) limit))
+    (declare (type u32 a mask slice base off) (type (unsigned-byte 64) limit))
     (when (and (/= (pr-cmd p) 0) (<= size slice) (> (+ (the u64 off) size) limit))
       (present-flush p)
       (present-frame p)
@@ -425,54 +480,12 @@
       (present-put32 (wrap 32 (+ off 4)) (f32-bits g))
       (present-put32 (wrap 32 (+ off 8)) (f32-bits b))
       (present-put32 (wrap 32 (+ off 12)) (f32-bits a))
-      (dotimes (i 8)
-        (setf (gfx-ref cg color-target i format) 0
-              (gfx-ref cg attachment i view) 0
-              (gfx-ref cg blend i enable) 0
-              (gfx-ref cg blend i write-enable) 1
-              (gfx-ref cg blend i write-mask) 0))
-      (dotimes (i 16)
-        (setf (gfx-ref cg vertex-attribute i enable) 0))
-      (setf (gfx-ref cg color-target count) 1
-            (gfx-ref cg color-target 0 format) fmt
-            (gfx-ref cg attachment 0 view) (host-dx12p-image-view color-img)
-            (gfx-ref cg depth-target format) 0
-            (gfx-ref cg depth-target stencil-format) 0
-            (gfx-ref cg depth-attachment view) 0
-            (gfx-ref cg program 0 identity) (pr-clear-vs-ptr p)
-            (gfx-ref cg program 1 identity) (cond ((= ikind 2) (pr-clear-ps-i-ptr p))
-                                                  ((= ikind 1) (pr-clear-ps-u-ptr p))
-                                                  (t (pr-clear-ps-f-ptr p)))
-            (gfx-ref cg primitive topology) (gfx-code topology triangle-list)
-            (gfx-ref cg raster polygon-mode-front) (gfx-code polygon-mode fill)
-            (gfx-ref cg raster cull-mode) (gfx-code cull-mode none)
-            (gfx-ref cg raster front-face) (gfx-code front-face counter-clockwise)
-            (gfx-ref cg raster depth-clip) 1
-            (gfx-ref cg depth-bias enable) 0
-            (gfx-ref cg depth test) 0
-            (gfx-ref cg depth write) 0
-            (gfx-ref cg stencil test) 0
-            (gfx-ref cg logic-op enable) 0
-            (gfx-ref cg multisample samples) 1
-            (gfx-ref cg multisample alpha-to-coverage) 0
-            (gfx-ref cg multisample sample-mask) #xFFFFFFFF
-            (gfx-ref cg blend count) 1
-            (gfx-ref cg blend 0 enable) 0
-            (gfx-ref cg blend 0 write-enable) 1
-            (gfx-ref cg blend 0 write-mask) wmask
-            (gfx-ref cg vertex-binding count) 0
-            (gfx-ref cg viewport count) 1
-            (gfx-ref cg viewport 0 x) 0.0
-            (gfx-ref cg viewport 0 y) 0.0
-            (gfx-ref cg viewport 0 width) (float iw 1.0)
-            (gfx-ref cg viewport 0 height) (float ih 1.0)
-            (gfx-ref cg viewport 0 min-depth) 0.0
-            (gfx-ref cg viewport 0 max-depth) 1.0
-            (gfx-ref cg scissor count) 1
-            (gfx-ref cg scissor 0 x) (if (> w 0) x 0)
-            (gfx-ref cg scissor 0 y) (if (> w 0) y 0)
-            (gfx-ref cg scissor 0 width) (if (> w 0) w iw)
-            (gfx-ref cg scissor 0 height) (if (> w 0) h ih))
+      (gfx-init-clear-gfx cg iw ih fmt (host-dx12p-image-view color-img)
+                          (pr-clear-vs-ptr p)
+                          (cond ((= ikind 2) (pr-clear-ps-i-ptr p))
+                                ((= ikind 1) (pr-clear-ps-u-ptr p))
+                                (t (pr-clear-ps-f-ptr p)))
+                          wmask x y w h)
       (present-pass cg)
       (let ((pso (present-pipeline cg)))
         (declare (type u64 pso))
@@ -647,12 +660,15 @@
         (let ((slot (if (< (pr-pipe-count p) (+dx12p-max-pipelines+))
                         (prog1 (pr-pipe-count p) (setf (pr-pipe-count p) (+ (pr-pipe-count p) 1)))
                         (let ((s (pr-pipe-next p)))
-                          (setf (pr-pipe-next p) (mod (+ s 1) (+dx12p-max-pipelines+))
-                                (aref (pr-pipe-retire p) (pr-pipe-retire-count p)) (aref (pr-pipe-handle p) s)
-                                (pr-pipe-retire-count p) (+ (pr-pipe-retire-count p) 1))
+                          (setf (pr-pipe-next p) (mod (+ s 1) (+dx12p-max-pipelines+)))
+                          (unless (= (aref (pr-pipe-handle p) s) 0)
+                            (setf (aref (pr-pipe-retire p) (pr-pipe-retire-count p)) (aref (pr-pipe-handle p) s)
+                                  (pr-pipe-retire-count p) (+ (pr-pipe-retire-count p) 1)))
                           s))))
           (setf (aref (pr-pipe-key p) slot) key
-                (aref (pr-pipe-handle p) slot) pso)))
+                (aref (pr-pipe-handle p) slot) pso
+                (aref (pr-pipe-vs p) slot) (gfx-ref g program 0 identity)
+                (aref (pr-pipe-fs p) slot) (gfx-ref g program 1 identity))))
       (unless (= pso (pr-pso p))
         (setf (pr-pso p) pso)
         (host-dx12-cmd-set-graphics-root-signature cmd (pr-root-sig p))

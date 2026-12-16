@@ -256,13 +256,13 @@ lea-hc [9000] (:SLOT PR 8): 13 steps when 5 guards verified 8/8
 shf-lr [18000] (:GPR ISA.SM53::RD): 37 steps when 4 guards verified 0/0
 shf-lr [18000] (:GPR ISA.SM53::RD): 36 steps when 4 guards verified 0/0
 shf-lr [0] when 2 guards verified 0/0
-shf-li [3000] (:GPR ISA.SM53::RD): 15 steps when 5 guards verified 8/8
+shf-li [3000] (:GPR ISA.SM53::RD): 12 steps when 5 guards verified 8/8
 shf-li [3000] (:GPR ISA.SM53::RD): 12 steps when 4 guards verified 8/8
 shf-li [0] when 2 guards verified 8/8
 shf-rr [18000] (:GPR ISA.SM53::RD): 76 steps when 5 guards verified 0/0
 shf-rr [18000] (:GPR ISA.SM53::RD): 81 steps when 6 guards verified 0/0
 shf-rr [0] when 2 guards verified 8/8
-shf-ri [3000] (:GPR ISA.SM53::RD): 25 steps when 8 guards verified 8/8
+shf-ri [3000] (:GPR ISA.SM53::RD): 21 steps when 8 guards verified 8/8
 shf-ri [3000] (:GPR ISA.SM53::RD): 24 steps when 5 guards verified 8/8
 shf-ri [0] when 2 guards verified 8/8
 prmt-r [0] when 2 guards verified 8/8
@@ -282,19 +282,19 @@ icmp-cr [0] when 1 guards verified 8/8
 icmp-i [4000] (:GPR ISA.SM53::RD): 24 steps when 2 guards verified 8/8
 icmp-i [4000] (:GPR ISA.SM53::RD): 24 steps when 2 guards verified 8/8
 icmp-i [0] when 1 guards verified 8/8
-i2i-r [3000] (:GPR ISA.SM53::RD): 43 steps when 7 guards verified 2/2
-i2i-r [4000] (:GPR ISA.SM53::RD): 155 steps when 8 guards verified 2/2
+i2i-r [3000] (:GPR ISA.SM53::RD): 40 steps when 7 guards verified 2/2
+i2i-r [4000] (:GPR ISA.SM53::RD): 152 steps when 8 guards verified 2/2
 i2i-r [11000] (:GPR ISA.SM53::RD): 139 steps when 7 guards verified 2/2
-i2i-r [16000] (:SLOT CC 4): 159 steps (:GPR ISA.SM53::RD): 43 steps when 7 guards verified 2/2
+i2i-r [16000] (:SLOT CC 4): 153 steps (:GPR ISA.SM53::RD): 40 steps when 7 guards verified 2/2
 i2i-r [4000] (:GPR ISA.SM53::RD): 55 steps when 7 guards verified 2/2
-i2i-r [4000] (:GPR ISA.SM53::RD): 34 steps when 10 guards verified 0/0
+i2i-r [3000] (:GPR ISA.SM53::RD): 31 steps when 10 guards verified 0/0
 i2i-r [0] when 3 guards verified 2/2
-i2i-c [3000] (:GPR ISA.SM53::RD): 43 steps when 7 guards verified 4/4
-i2i-c [4000] (:GPR ISA.SM53::RD): 155 steps when 8 guards verified 4/4
+i2i-c [3000] (:GPR ISA.SM53::RD): 40 steps when 7 guards verified 4/4
+i2i-c [4000] (:GPR ISA.SM53::RD): 152 steps when 8 guards verified 4/4
 i2i-c [11000] (:GPR ISA.SM53::RD): 139 steps when 7 guards verified 4/4
-i2i-c [16000] (:SLOT CC 4): 159 steps (:GPR ISA.SM53::RD): 43 steps when 7 guards verified 4/4
+i2i-c [16000] (:SLOT CC 4): 153 steps (:GPR ISA.SM53::RD): 40 steps when 7 guards verified 4/4
 i2i-c [4000] (:GPR ISA.SM53::RD): 55 steps when 7 guards verified 4/4
-i2i-c [4000] (:GPR ISA.SM53::RD): 34 steps when 10 guards verified 0/0
+i2i-c [3000] (:GPR ISA.SM53::RD): 31 steps when 10 guards verified 0/0
 i2i-c [0] when 3 guards verified 4/4
 i2i-i [0] (:GPR ISA.SM53::RD): 11 steps when 7 guards verified 8/8
 i2i-i [0] (:GPR ISA.SM53::RD): 29 steps when 8 guards verified 8/8
@@ -685,7 +685,7 @@ rro-r: 4 plans, verified 32/32
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
 dadd-r: 1 plans, verified 8/8
-:dxil-float proofs: proved 47, unsupported 0, not proved 38
+:dxil-float proofs: proved 60, unsupported 0, not proved 25
 :dxil-float no plan: dadd-r mufu
 == :dxil-float-any
 fadd-r: 8 plans, verified 64/64
@@ -706,17 +706,8 @@ rro-r: 4 plans, verified 32/32
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
 dadd-r: 1 plans, verified 8/8
-:dxil-float-any proofs: proved 34, unsupported 4, not proved 63
+:dxil-float-any proofs: proved 37, unsupported 4, not proved 60
 :dxil-float-any no plan: dadd-r
 shf-li's plan as shf-ri: refuted
 shl-i's plan as shr-i: refuted
-<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 4): unknown
-<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 4): unknown
-<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 4): unknown
-<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 4): unknown
-<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 4): unknown
-<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 4): unknown
-<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 4): unknown
-<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 4): unknown
-<src>/src/isel/prove.lisp:<line>: warning: prove: the AIG is full (satcore.lisp, cause 4): unknown
 [exit 0]

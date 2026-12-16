@@ -283,7 +283,9 @@
   (defun dxil-gpu-float-host (fenv &optional (policy :exact))
     "Host table of DXIL scalar integer + window + float tiles under float environment FENV and POLICY."
     (check-type policy (member :exact :any-nan))
-    (list :tiles (lambda () (append (dxil-gpu-mem-tiles) (dxil-gpu-float-tiles fenv)))
+    (list :fenv fenv
+          :policy policy
+          :tiles (lambda () (append (dxil-gpu-mem-tiles) (dxil-gpu-float-tiles fenv)))
           :leaf-p #'gpu-scalar-leaf-p
           :cost #'dxil-scalar-tile-cost
           :operand #'gpu-operand-value

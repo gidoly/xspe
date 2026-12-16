@@ -881,6 +881,39 @@
 
   (chk "wave5-target-span-linear-u64"
        (and (= (mxgfx-target-span 16 4 8 (gfx-code texture-layout linear) 0 4) 256)
-            (= (mxgfx-target-span 65536 65536 0 (gfx-code texture-layout linear) 0 4) #x400000000))))
+            (= (mxgfx-target-span 65536 65536 0 (gfx-code texture-layout linear) 0 4) #x400000000)))
+
+  ;; Wave 7: bound RT types, depth/stencil repack & writeback info, depth swizzle, mip geom
+  (let ((bg (make-gfx)))
+    (setf (gfx-ref bg color-target count) 2
+          (gfx-ref bg color-target 0 format) (isa.sm53::mx-color-texfmt (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::ru32))
+          (gfx-ref bg attachment 0 address) #x10000
+          (gfx-ref bg color-target 1 format) (isa.sm53::mx-color-texfmt (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::rs32))
+          (gfx-ref bg attachment 1 address) 0)
+    (chk "wave7-bound-rt-types"
+         (and (= (mxgfx-bound-rt-types bg) 1)
+              (= (mxgfx-rt-types bg) 9))))
+  (let ((z24s8 (isa.sm53::mx-zeta-texfmt (isa.sm53:mxv :3d isa.sm53::set-zt-format isa.sm53::v isa.sm53::z24s8)))
+        (z16 (isa.sm53::mx-zeta-texfmt (isa.sm53:mxv :3d isa.sm53::set-zt-format isa.sm53::v isa.sm53::z16)))
+        (zf32s8 (isa.sm53::mx-zeta-texfmt (isa.sm53:mxv :3d isa.sm53::set-zt-format isa.sm53::v isa.sm53::zf32-x24s8))))
+    (multiple-value-bind (zc db sb) (mxgfx-depth-wb-info z24s8)
+      (chk "wave7-depth-wb-info"
+           (and (= zc #x14) (= db 4) (= sb 1)
+                (= (mxgfx-depth-bpp z16) 2)
+                (= (mxgfx-depth-bpp zf32s8) 8)))))
+  (chk "wave7-ds-repack-and-swizzle"
+       (and (mxgfx-ds-repack-p #x29)
+            (not (mxgfx-ds-repack-p #x2F))
+            (= (mxgfx-ds-repack-bits #x29 #x123456AB) #x123456)
+            (= (mxgfx-ds-repack-bits #x2B #xAB123456) #x123456)
+            (= (mxgfx-depth-swizzle-component (gfx-code component-swizzle g) (gfx-code component-swizzle g) t)
+               (gfx-code component-swizzle g))
+            (= (mxgfx-depth-swizzle-component (gfx-code component-swizzle r) (gfx-code component-swizzle g) t)
+               (gfx-code component-swizzle zero))
+            (= (mxgfx-depth-swizzle-component (gfx-code component-swizzle g) (gfx-code component-swizzle g) nil)
+               (gfx-code component-swizzle r))))
+  (multiple-value-bind (lw lh ld lwb lrows) (mxgfx-tex-level-geom #x08 32 16 4 1)
+    (chk "wave7-tex-level-geom"
+         (and (= lw 16) (= lh 8) (= ld 2) (= lwb 64) (= lrows 8)))))
 
 (format t "isel_mxgfx: ~D checks, ~D fails~%" *checks* *fails*)

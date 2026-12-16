@@ -251,6 +251,16 @@
     (setf *texcache-fresh* 1 (tcx-written c) (+ (tcx-written c) 1)))
   nil)
 
+(defmacro texcache-recheck-hash (slot size sync-gen hash-expr &optional (max-bytes (* 4 1024 1024)))
+  "When cached texture SLOT is up to MAX-BYTES and hasn't been verified at SYNC-GEN, compare HASH-EXPR and invalidate on mismatch."
+  `(when (and (= *texcache-fresh* 0) (<= ,size ,max-bytes)
+              (/= (texcache-check-serial ,slot) ,sync-gen))
+     (let ((cur-hash ,hash-expr))
+       (declare (type (unsigned-byte 64) cur-hash))
+       (when (/= cur-hash (texcache-hash ,slot))
+         (texcache-invalidate ,slot))
+       (texcache-set-check-serial ,slot ,sync-gen))))
+
 (defun texcache-say ()
   (let ((c *texcache*))
     (host-write-string "present: textures ") (host-write-udec (tcx-count c))

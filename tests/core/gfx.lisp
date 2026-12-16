@@ -115,4 +115,46 @@
   (gfx-dispatch-indirect g 42 128)
   (format t "dispatch2 serial=~D kind=~D buf=~D off=~D~%"
           (gfx-ref g dispatch serial) (gfx-ref g dispatch kind)
-          (gfx-ref g dispatch buffer) (gfx-ref g dispatch offset)))
+          (gfx-ref g dispatch buffer) (gfx-ref g dispatch offset))
+
+  ;; 8. Wave 7 shared clear-pass, scissor clamp, span align, VB sizing, and overlay quad helpers
+  (let ((cg (make-gfx)))
+    (setf (gfx-ref cg vertex-attribute 1 enable) 1
+          (gfx-ref cg depth test) 1
+          (gfx-ref cg logic-op enable) 1)
+    (gfx-init-clear-gfx cg 128 96 #xD5 #xABC #x111 #x222 #x5 4 8 32 16)
+    (format t "clear-gfx cnt=~D fmt=#x~X va=#x~X wmask=~D sc=(~D ~D ~D ~D) depth=~D logic=~D~%"
+            (gfx-ref cg color-target count) (gfx-ref cg color-target 0 format)
+            (gfx-ref cg attachment 0 view) (gfx-ref cg blend 0 write-mask)
+            (gfx-ref cg scissor 0 x) (gfx-ref cg scissor 0 y)
+            (gfx-ref cg scissor 0 width) (gfx-ref cg scissor 0 height)
+            (gfx-ref cg depth test) (gfx-ref cg logic-op enable)))
+  (setf (gfx-ref g scissor count) 2
+        (gfx-ref g scissor 0 x) -4 (gfx-ref g scissor 0 y) 8
+        (gfx-ref g scissor 0 width) 40 (gfx-ref g scissor 0 height) 120
+        (gfx-ref g scissor 1 x) 10 (gfx-ref g scissor 1 y) 20
+        (gfx-ref g scissor 1 width) 100 (gfx-ref g scissor 1 height) 100)
+  (gfx-clamp-scissors g g 64 64)
+  (format t "clamp-scissors s0=(~D ~D ~D ~D) s1=(~D ~D ~D ~D) align256=~D~%"
+          (gfx-ref g scissor 0 x) (gfx-ref g scissor 0 y)
+          (gfx-ref g scissor 0 width) (gfx-ref g scissor 0 height)
+          (gfx-ref g scissor 1 x) (gfx-ref g scissor 1 y)
+          (gfx-ref g scissor 1 width) (gfx-ref g scissor 1 height)
+          (gfx-align-up-span 300 4))
+  (setf (gfx-ref g vertex-binding 0 stride) 32
+        (gfx-ref g vertex-binding 0 input-rate) (gfx-code input-rate vertex)
+        (gfx-ref g vertex-buffer 0 size) 0
+        (gfx-ref g vertex-binding 1 stride) 16
+        (gfx-ref g vertex-binding 1 input-rate) (gfx-code input-rate instance)
+        (gfx-ref g vertex-binding 1 divisor) 2
+        (gfx-ref g draw instances) 5
+        (gfx-ref g draw first-instance) 1
+        (gfx-ref g vertex-buffer 1 size) 0)
+  (format t "vb-bytes v=~D inst=~D~%"
+          (gfx-vertex-buffer-bytes g 0 10)
+          (gfx-vertex-buffer-bytes g 1 10))
+  (multiple-value-bind (nx0 ny0 nx1 ny1) (gfx-overlay-ndc-rect 0.0d0 0.0d0 32.0d0 16.0d0 64 64 nil)
+    (multiple-value-bind (u0 v0 u1 v1) (gfx-overlay-uv-rect 4.0d0 8.0d0 32.0d0 16.0d0 1.0d0 1.0d0 64 64)
+      (format t "overlay-quad ndc=(~D ~D ~D ~D) uv=(~D ~D ~D ~D)~%"
+              (f32-bits nx0) (f32-bits ny0) (f32-bits nx1) (f32-bits ny1)
+              (f32-bits u0) (f32-bits v0) (f32-bits u1) (f32-bits v1)))))

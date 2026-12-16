@@ -12,4 +12,8 @@ condition default mode=0 codes=0 1 2 3 4
 condition mode=2 inv=1 addr=#x20004000 buf=9 off=64
 dispatch1 serial=1 kind=0 grid=(16 8 2) base=(0 0 0) block=(8 8 1) smem=2048
 dispatch2 serial=2 kind=1 buf=42 off=128
+clear-gfx cnt=1 fmt=#xD5 va=#xABC wmask=5 sc=(4 8 32 16) depth=0 logic=0
+clamp-scissors s0=(0 8 36 56) s1=(10 20 54 44) align256=2048
+vb-bytes v=320 inst=64
+overlay-quad ndc=(3212836864 1065353216 0 1056964608) uv=(1031798784 1040187392 1058013184 1052770304)
 [exit 0]

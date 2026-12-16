@@ -969,6 +969,27 @@
           (gfx-ref dst scissor idx height) (max 0 (min ah (- (the s32 ph) scy)))))
   nil)
 
+(defmacro gfx-reset-single-target-pass (dst width height color-fmt color-view vs ps topology)
+  "Configure DST as a single-target fullscreen/quad pass of WIDTH x HEIGHT with TOPOLOGY."
+  `(progn
+     (dotimes (i 16) (setf (gfx-ref ,dst vertex-attribute i enable) 0))
+     (setf (gfx-ref ,dst color-target count) 1 (gfx-ref ,dst color-target 0 format) ,color-fmt
+           (gfx-ref ,dst attachment 0 view) ,color-view (gfx-ref ,dst blend count) 1
+           (gfx-ref ,dst depth-target format) 0 (gfx-ref ,dst depth-target stencil-format) 0
+           (gfx-ref ,dst depth-attachment view) 0 (gfx-ref ,dst program 0 identity) ,vs
+           (gfx-ref ,dst program 1 identity) ,ps (gfx-ref ,dst primitive topology) ,topology
+           (gfx-ref ,dst raster polygon-mode-front) (gfx-code polygon-mode fill)
+           (gfx-ref ,dst raster cull-mode) (gfx-code cull-mode none)
+           (gfx-ref ,dst raster front-face) (gfx-code front-face counter-clockwise)
+           (gfx-ref ,dst raster depth-clip) 1 (gfx-ref ,dst depth-bias enable) 0
+           (gfx-ref ,dst depth test) 0 (gfx-ref ,dst depth write) 0 (gfx-ref ,dst stencil test) 0
+           (gfx-ref ,dst multisample samples) 1 (gfx-ref ,dst multisample alpha-to-coverage) 0
+           (gfx-ref ,dst multisample sample-mask) #xFFFFFFFF (gfx-ref ,dst vertex-binding count) 0
+           (gfx-ref ,dst viewport count) 1 (gfx-ref ,dst viewport 0 x) 0.0 (gfx-ref ,dst viewport 0 y) 0.0
+           (gfx-ref ,dst viewport 0 width) (float ,width 1.0) (gfx-ref ,dst viewport 0 height) (float ,height 1.0)
+           (gfx-ref ,dst viewport 0 min-depth) 0.0 (gfx-ref ,dst viewport 0 max-depth) 1.0
+           (gfx-ref ,dst scissor count) 1)))
+
 (defun gfx-init-overlay-gfx (dst src width height color-fmt color-view vs ps)
   "Configure DST from SRC as a single-target fullscreen/quad overlay pass of WIDTH x HEIGHT."
   (declare (type gfx dst src) (type u32 width height color-fmt) (type u64 color-view vs ps))
@@ -977,23 +998,74 @@
     (setf (gfx-ref dst color-target i format) 0 (gfx-ref dst attachment i view) 0)
     (when (> i 0)
       (setf (gfx-ref dst blend i enable) 0 (gfx-ref dst blend i write-enable) 1 (gfx-ref dst blend i write-mask) 0)))
-  (dotimes (i 16) (setf (gfx-ref dst vertex-attribute i enable) 0))
-  (setf (gfx-ref dst color-target count) 1 (gfx-ref dst color-target 0 format) color-fmt
-        (gfx-ref dst attachment 0 view) color-view (gfx-ref dst blend count) 1
-        (gfx-ref dst depth-target format) 0 (gfx-ref dst depth-target stencil-format) 0
-        (gfx-ref dst depth-attachment view) 0 (gfx-ref dst program 0 identity) vs
-        (gfx-ref dst program 1 identity) ps (gfx-ref dst primitive topology) (gfx-code topology triangle-strip)
-        (gfx-ref dst raster polygon-mode-front) (gfx-code polygon-mode fill)
-        (gfx-ref dst raster cull-mode) (gfx-code cull-mode none)
-        (gfx-ref dst raster front-face) (gfx-code front-face counter-clockwise)
-        (gfx-ref dst raster depth-clip) 1 (gfx-ref dst depth-bias enable) 0
-        (gfx-ref dst depth test) 0 (gfx-ref dst depth write) 0 (gfx-ref dst stencil test) 0
-        (gfx-ref dst multisample samples) 1 (gfx-ref dst multisample alpha-to-coverage) 0
-        (gfx-ref dst multisample sample-mask) #xFFFFFFFF (gfx-ref dst vertex-binding count) 0
-        (gfx-ref dst viewport count) 1 (gfx-ref dst viewport 0 x) 0.0 (gfx-ref dst viewport 0 y) 0.0
-        (gfx-ref dst viewport 0 width) (float width 1.0) (gfx-ref dst viewport 0 height) (float height 1.0)
-        (gfx-ref dst viewport 0 min-depth) 0.0 (gfx-ref dst viewport 0 max-depth) 1.0 (gfx-ref dst scissor count) 1)
+  (gfx-reset-single-target-pass dst width height color-fmt color-view vs ps (gfx-code topology triangle-strip))
   nil)
+
+(defun gfx-init-clear-gfx (dst width height color-fmt color-view vs ps write-mask x y w h)
+  "Configure DST as a single-target fullscreen clear pass of WIDTH x HEIGHT with WRITE-MASK."
+  (declare (type gfx dst) (type u32 width height color-fmt w h) (type s32 x y) (type u8 write-mask)
+           (type u64 color-view vs ps))
+  (dotimes (i 8)
+    (setf (gfx-ref dst color-target i format) 0 (gfx-ref dst attachment i view) 0
+          (gfx-ref dst blend i enable) 0 (gfx-ref dst blend i write-enable) 1 (gfx-ref dst blend i write-mask) 0))
+  (gfx-reset-single-target-pass dst width height color-fmt color-view vs ps (gfx-code topology triangle-list))
+  (setf (gfx-ref dst logic-op enable) 0
+        (gfx-ref dst blend 0 write-mask) (logand write-mask #xF)
+        (gfx-ref dst scissor 0 x) (if (> w 0) x 0)
+        (gfx-ref dst scissor 0 y) (if (> w 0) y 0)
+        (gfx-ref dst scissor 0 width) (if (> w 0) w width)
+        (gfx-ref dst scissor 0 height) (if (> w 0) h height))
+  nil)
+
+(defun gfx-clamp-scissors (dst src pw ph)
+  "Clamp all active scissor rectangles from SRC into DST within pass bounds PW x PH."
+  (declare (type gfx dst src) (type u32 pw ph))
+  (dotimes (i (max 1 (min (gfx-ref dst scissor count) 16)))
+    (gfx-clamp-scissor dst src i pw ph))
+  nil)
+
+(defun gfx-align-up-span (row-bytes rows &optional (align 256))
+  "Byte span of ROWS rows with each row aligned up to ALIGN (power of two, default 256)."
+  (declare (type u64 row-bytes rows) (type u32 align))
+  (let ((mask (wrap 64 (- align 1))))
+    (declare (type u64 mask))
+    (* (wrap 64 (logand (+ row-bytes mask) (lognot mask))) rows)))
+
+(defun gfx-vertex-buffer-bytes (gfx b max-v &optional (cap #x100000))
+  "Guest byte span to stage for vertex binding B of GFX, clamped by buffer size and CAP."
+  (declare (type gfx gfx) (type u32 b max-v cap))
+  (let* ((sz (gfx-ref gfx vertex-buffer b size))
+         (stride (gfx-ref gfx vertex-binding b stride))
+         (inst-p (= (gfx-ref gfx vertex-binding b input-rate) (gfx-code input-rate instance)))
+         (elem-cnt (if inst-p
+                       (+ (gfx-ref gfx draw first-instance)
+                          (max 1 (ceiling (max 1 (gfx-ref gfx draw instances))
+                                          (max 1 (gfx-ref gfx vertex-binding b divisor)))))
+                       max-v))
+         (need (max 16 (* (the u64 (max 16 stride)) elem-cnt))))
+    (declare (type u64 sz need) (type u32 stride elem-cnt))
+    (the u32 (min cap (if (and (> sz 0) (<= sz cap)) sz need)))))
+
+(defun gfx-overlay-ndc-rect (x0 y0 w h pw ph lower-left)
+  "Compute NDC quad bounds for rectangle (X0, Y0, W, H) in PW x PH -> (values nx0 ny0 nx1 ny1)."
+  (declare (type double-float x0 y0 w h) (type u32 pw ph))
+  (let* ((fpw (float (max 1 pw) 1d0))
+         (fph (float (max 1 ph) 1d0))
+         (nx0 (float (- (/ (* 2.0d0 x0) fpw) 1.0d0) 1.0))
+         (nx1 (float (- (/ (* 2.0d0 (+ x0 w)) fpw) 1.0d0) 1.0))
+         (ny0 (float (if lower-left (- (/ (* 2.0d0 y0) fph) 1.0d0) (- 1.0d0 (/ (* 2.0d0 y0) fph))) 1.0))
+         (ny1 (float (if lower-left (- (/ (* 2.0d0 (+ y0 h)) fph) 1.0d0) (- 1.0d0 (/ (* 2.0d0 (+ y0 h)) fph))) 1.0)))
+    (declare (type double-float fpw fph) (type f32 nx0 ny0 nx1 ny1))
+    (values nx0 ny0 nx1 ny1)))
+
+(defun gfx-overlay-uv-rect (sx0 sy0 w h du dv tex-w tex-h)
+  "Compute normalized UV quad bounds -> (values u0 v0 u1 v1)."
+  (declare (type double-float sx0 sy0 w h du dv) (type u32 tex-w tex-h))
+  (let ((su (/ 1.0d0 (float (max 1 tex-w) 1d0)))
+        (sv (/ 1.0d0 (float (max 1 tex-h) 1d0))))
+    (declare (type double-float su sv))
+    (values (float (* sx0 su) 1.0) (float (* sy0 sv) 1.0)
+            (float (* (+ sx0 (* du w)) su) 1.0) (float (* (+ sy0 (* dv h)) sv) 1.0))))
 
 (defun gfx-index-bytes (itype)
   "Byte stride (1, 2, or 4) of canonical core:gfx INDEX-TYPE code ITYPE."
