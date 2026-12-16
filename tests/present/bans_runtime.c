@@ -139,14 +139,67 @@ int main(int argc, char **argv)
 			"needed by this driver", "not applied by build" };
 		static const char *const turnip[] = { "OpConvertSToF", "OpConvertUToF", "turnip 26.2.99", "spec",
 			"needed by this driver", "not applied by build" };
+		static const char *const dev_cfg[] = { "OpConvertSToF", "OpConvertUToF", "OpSRem",
+			"VK_FORMAT_EAC_R11_SNORM_BLOCK", "VK_FORMAT_EAC_R11G11_SNORM_BLOCK" };
+		static const char *const dev_radv_applied[] = { "VK_FORMAT_EAC_R11_SNORM_BLOCK",
+			"VK_FORMAT_EAC_R11G11_SNORM_BLOCK" };
+		static const char *const dev_radv_vs_turnip[] = { "VK_FORMAT_EAC_R11_SNORM_BLOCK",
+			"VK_FORMAT_EAC_R11G11_SNORM_BLOCK", "OpConvertSToF", "OpConvertUToF", "radv 26.2.6",
+			"turnip 26.2.99", "applied by build", "needed by this driver" };
+		static const char *const dev_nv_vs_radv[] = { "VK_FORMAT_EAC_R11_SNORM_BLOCK",
+			"VK_FORMAT_EAC_R11G11_SNORM_BLOCK", "radv 26.2.6", "1002:73df", "nvidia 580.105",
+			"needed by this driver", "not applied by build" };
+		struct vk_ban_build dev_b;
+
 		run_case("spec vs lavapipe", &b, "lavapipe", VMAKE(0, 0, 1), "linux", 0x10005, 0, tmp, 0, NULL, 0);
+		run_case("spec vs radv", &b, "radv", VMAKE(26, 2, 6), "linux", 0x1002, 0x73df, tmp, 0, NULL, 0);
 		run_case("spec vs nvidia621", &b, "nvidia", VNV(621, 1, 0), "windows", 0x10de, 0x2684, tmp, 1, nv,
 			sizeof nv / sizeof nv[0]);
 		run_case("spec vs turnip", &b, "turnip", VMAKE(26, 2, 99), "android", 0x5143, 0x0601, tmp, 2, turnip,
 			sizeof turnip / sizeof turnip[0]);
+
+		memset(&dev_b, 0, sizeof dev_b);
+		dev_b.driver_id = vk_ban_driver_id("radv");
+		dev_b.driver_version = VMAKE(26, 2, 6);
+		dev_b.vendor_id = 0x1002;
+		dev_b.device_id = 0x73df;
+		dev_b.driver_name = "radv";
+		dev_b.version_text = "26.2.6";
+		dev_b.cfg_keys = dev_cfg;
+		dev_b.n_cfg = sizeof dev_cfg / sizeof dev_cfg[0];
+		dev_b.applied_keys = dev_radv_applied;
+		dev_b.n_applied = sizeof dev_radv_applied / sizeof dev_radv_applied[0];
+		run_case("device radv match", &dev_b, "radv", VMAKE(26, 2, 6), "linux", 0x1002, 0x73df, tmp, 0, NULL,
+			0);
+		run_case("device radv vs turnip", &dev_b, "turnip", VMAKE(26, 2, 99), "android", 0x5143, 0x0601, tmp, 4,
+			dev_radv_vs_turnip, sizeof dev_radv_vs_turnip / sizeof dev_radv_vs_turnip[0]);
+
+		dev_b.driver_id = vk_ban_driver_id("nvidia");
+		dev_b.driver_version = VNV(580, 105, 0);
+		dev_b.vendor_id = 0x10de;
+		dev_b.device_id = 0x2684;
+		dev_b.driver_name = "nvidia";
+		dev_b.version_text = "580.105";
+		dev_b.applied_keys = NULL;
+		dev_b.n_applied = 0;
+		run_case("device nvidia580 vs radv", &dev_b, "radv", VMAKE(26, 2, 6), "linux", 0x1002, 0x73df, tmp, 2,
+			dev_nv_vs_radv, sizeof dev_nv_vs_radv / sizeof dev_nv_vs_radv[0]);
+	}
+#elif defined(CASE_DYNAMIC)
+	{
+		static const char *const nv[] = { "OpSRem", "nvidia 621.1.00", "10de:2684", "spec",
+			"needed by this driver", "not applied by build" };
+		static const char *const turnip[] = { "OpConvertSToF", "OpConvertUToF", "turnip 26.2.99", "spec",
+			"needed by this driver", "not applied by build" };
+		run_case("dynamic vs lavapipe", &b, "lavapipe", VMAKE(0, 0, 1), "linux", 0x10005, 0, tmp, 0, NULL, 0);
+		run_case("dynamic vs radv", &b, "radv", VMAKE(26, 2, 6), "linux", 0x1002, 0x73df, tmp, 0, NULL, 0);
+		run_case("dynamic vs nvidia621", &b, "nvidia", VNV(621, 1, 0), "windows", 0x10de, 0x2684, tmp, 1, nv,
+			sizeof nv / sizeof nv[0]);
+		run_case("dynamic vs turnip", &b, "turnip", VMAKE(26, 2, 99), "android", 0x5143, 0x0601, tmp, 2, turnip,
+			sizeof turnip / sizeof turnip[0]);
 	}
 #else
-#error define CASE_NVIDIA621, CASE_TURNIP26, or CASE_SPEC
+#error define CASE_NVIDIA621, CASE_TURNIP26, CASE_SPEC, or CASE_DYNAMIC
 #endif
 
 	printf(failures ? "bans_runtime: %u failed\n" : "bans_runtime ok\n", failures);

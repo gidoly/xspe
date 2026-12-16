@@ -10,9 +10,9 @@ endforeach()
 include(${SRC}/tests/prefix.cmake)
 file(MAKE_DIRECTORY ${OUT})
 
-function(run_standin label drv sys def)
+function(run_standin label mode drv sys def)
     file(MAKE_DIRECTORY ${OUT}/${label})
-    execute_process(COMMAND ${CMAKE_COMMAND} -DMODE=spec -DSPEC=${SPEC} -DAPI=${API} -DPREFIX=kit
+    execute_process(COMMAND ${CMAKE_COMMAND} -DMODE=${mode} -DSPEC=${SPEC} -DAPI=${API} -DPREFIX=kit
         -DOUT=${OUT}/${label} -DBANS=${BANS} -DSRC=${SRC} -DSYSTEM=${sys} "-DDRIVER=${drv}" -P ${VKDEVICE}
         RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
@@ -20,7 +20,14 @@ function(run_standin label drv sys def)
     endif()
     set(cc_case ${CC})
     list(REMOVE_ITEM cc_case "-I${GEN}")
-    execute_process(COMMAND ${cc_case} -std=c99 -O2 -Wall -Wextra -Werror -D${def}
+    set(extra_flags)
+    if(mode STREQUAL "dynamic")
+        if(NOT DEFINED VKINC OR VKINC STREQUAL "")
+            return()
+        endif()
+        set(extra_flags -Wno-unused-function -I${VKINC})
+    endif()
+    execute_process(COMMAND ${cc_case} -std=c99 -O2 -Wall -Wextra -Werror ${extra_flags} -D${def}
             -I${OUT}/${label} -I${RT}/vulkan ${T}/bans_runtime.c -o ${OUT}/${label}/bans_runtime
         OUTPUT_VARIABLE cout ERROR_VARIABLE err RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
@@ -34,9 +41,10 @@ function(run_standin label drv sys def)
     endif()
 endfunction()
 
-run_standin(nvidia621 "nvidia 621.01" Windows CASE_NVIDIA621)
-run_standin(turnip26 "turnip 26.2.99" Android CASE_TURNIP26)
-run_standin(spec "" Windows CASE_SPEC)
+run_standin(nvidia621 spec "nvidia 621.01" Windows CASE_NVIDIA621)
+run_standin(turnip26 spec "turnip 26.2.99" Android CASE_TURNIP26)
+run_standin(spec spec "" Windows CASE_SPEC)
+run_standin(dynamic dynamic "" Windows CASE_DYNAMIC)
 
 # Live present.c device-open check with a deliberate build/runtime mismatch when Vulkan is installed.
 if(DEFINED VKINC AND NOT VKINC STREQUAL "" AND DEFINED VKLIB AND NOT VKLIB STREQUAL "")

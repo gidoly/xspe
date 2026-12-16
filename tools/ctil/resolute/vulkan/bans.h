@@ -97,10 +97,10 @@ static const struct vk_ban vk_bans[] = {
 	  "miscompiles 64-bit signed OpSRem as unsigned OpURem (seen on RTX 4090 driver 621.01)",
 	  "xspe #769", 0 },
 	{ "VK_FORMAT_EAC_R11_SNORM_BLOCK", "off", "radv", "*", "any",
-	  "emulated ETC2/EAC skips ES 3.0 C.1.7 base codeword -128 -> -127 clamp (Mesa vk_texcompress_etc2.c)",
+	  "emulates ETC2/EAC without the ES 3.0 C.1.7 base codeword -128 -> -127 clamp (Mesa vk_texcompress_etc2.c)",
 	  "xspe #2236 (RADV with vk_require_etc2=true on Mesa 26.2.6)", 0 },
 	{ "VK_FORMAT_EAC_R11G11_SNORM_BLOCK", "off", "radv", "*", "any",
-	  "emulated ETC2/EAC skips ES 3.0 C.1.7 base codeword -128 -> -127 clamp (Mesa vk_texcompress_etc2.c)",
+	  "emulates ETC2/EAC without the ES 3.0 C.1.7 base codeword -128 -> -127 clamp (Mesa vk_texcompress_etc2.c)",
 	  "xspe #2236 (RADV with vk_require_etc2=true on Mesa 26.2.6)", 0 },
 };
 
