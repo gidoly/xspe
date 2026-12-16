@@ -15,17 +15,20 @@ add_custom_command(OUTPUT ${media_gen_dir}/mfmt.h
     COMMENT "tools/isagen: the media formats' parsers (gen/mfmt.h)" VERBATIM)
 add_custom_target(media_mfmt DEPENDS ${media_gen_dir}/mfmt.h)
 # the i915 MFX back end's tables (tools/isagen/mfxgen.cmake -> gen/mfxcmd.h; its mfmt.h is media_mfmt's own)
-include(${PROJECT_SOURCE_DIR}/tools/isagen/mfxgen.cmake)
-xspe_mfxgen(${media_gen_dir}/mfx media_mfxcmd)
-# media_mfxcs: the MFX back end's command streams alone (no GPU, no FFmpeg), each picture's batch held to a
-# golden file (mfxcs.c)
-add_executable(media_mfxcs ${CMAKE_CURRENT_LIST_DIR}/mfxcs.c ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c
-    ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/oss.c)
-add_dependencies(media_mfxcs media_mfxcmd)
-target_compile_definitions(media_mfxcs PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_MEDIA_I915 "CTIL_ENV_PREFIX=\"KIT_\"")
-target_include_directories(media_mfxcs PRIVATE ${media_gen_dir}/mfx ${CMAKE_CURRENT_LIST_DIR}
-    ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix)
-add_test(NAME media_mfxcs COMMAND media_mfxcs ${CMAKE_CURRENT_LIST_DIR}/data/mfx)
+# medmfx.c uses POSIX/DRM headers (<sys/ioctl.h>, <sys/mman.h>): not Windows
+if(NOT WIN32)
+    include(${PROJECT_SOURCE_DIR}/tools/isagen/mfxgen.cmake)
+    xspe_mfxgen(${media_gen_dir}/mfx media_mfxcmd)
+    # media_mfxcs: the MFX back end's command streams alone (no GPU, no FFmpeg), each picture's batch held to a
+    # golden file (mfxcs.c)
+    add_executable(media_mfxcs ${CMAKE_CURRENT_LIST_DIR}/mfxcs.c ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/oss.c)
+    add_dependencies(media_mfxcs media_mfxcmd)
+    target_compile_definitions(media_mfxcs PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_MEDIA_I915 "CTIL_ENV_PREFIX=\"KIT_\"")
+    target_include_directories(media_mfxcs PRIVATE ${media_gen_dir}/mfx ${CMAKE_CURRENT_LIST_DIR}
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix)
+    add_test(NAME media_mfxcs COMMAND media_mfxcs ${CMAKE_CURRENT_LIST_DIR}/data/mfx)
+endif()
 if(TARGET FFmpeg::avcodec)
     # media_fmt: the derived parsers read tests/media/data's streams as libavcodec does (fmt.c)
     add_executable(media_fmt ${CMAKE_CURRENT_LIST_DIR}/fmt.c)
@@ -47,17 +50,19 @@ if(TARGET FFmpeg::avcodec)
         add_test(NAME ${t} COMMAND ${t} ${CMAKE_CURRENT_LIST_DIR}/data)
     endforeach()
     target_compile_definitions(media_target_unsafe PRIVATE CTIL_MEDIA_UNSAFE_DECODE=1)
-    # media_mfx: the i915 MFX back end against libavcodec on tests/media/data/mfx, 0 differences, the time a
-    # picture of each (mfx.c). It needs the model's GPU (its render node); without it, skipped
-    add_executable(media_mfx ${CMAKE_CURRENT_LIST_DIR}/mfx.c ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c
-        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/oss.c)
-    add_dependencies(media_mfx media_mfxcmd)
-    target_compile_definitions(media_mfx PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_MEDIA_I915 "CTIL_ENV_PREFIX=\"KIT_\"")
-    target_include_directories(media_mfx PRIVATE ${media_gen_dir}/mfx ${CMAKE_CURRENT_LIST_DIR}
-        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix)
-    target_link_libraries(media_mfx PRIVATE FFmpeg::avcodec)
-    add_test(NAME media_mfx COMMAND media_mfx ${CMAKE_CURRENT_LIST_DIR}/data/mfx)
-    set_tests_properties(media_mfx PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 RUN_SERIAL ON)
+    if(NOT WIN32)
+        # media_mfx: the i915 MFX back end against libavcodec on tests/media/data/mfx, 0 differences, the time a
+        # picture of each (mfx.c). It needs the model's GPU (its render node); without it, skipped
+        add_executable(media_mfx ${CMAKE_CURRENT_LIST_DIR}/mfx.c ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c
+            ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/oss.c)
+        add_dependencies(media_mfx media_mfxcmd)
+        target_compile_definitions(media_mfx PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_MEDIA_I915 "CTIL_ENV_PREFIX=\"KIT_\"")
+        target_include_directories(media_mfx PRIVATE ${media_gen_dir}/mfx ${CMAKE_CURRENT_LIST_DIR}
+            ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix)
+        target_link_libraries(media_mfx PRIVATE FFmpeg::avcodec)
+        add_test(NAME media_mfx COMMAND media_mfx ${CMAKE_CURRENT_LIST_DIR}/data/mfx)
+        set_tests_properties(media_mfx PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 RUN_SERIAL ON)
+    endif()
     # media_atrac: FFmpeg's FATE samples of ATRAC3 and ATRAC3plus (-DXSPE_MEDIA_SAMPLES=ON, cmake/mediasamples.cmake)
     # read with the derived parsers and decoded within 1 of FATE's PCM (atrac.c)
     include(${PROJECT_SOURCE_DIR}/cmake/mediasamples.cmake)

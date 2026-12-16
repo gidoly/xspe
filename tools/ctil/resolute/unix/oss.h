@@ -7,7 +7,11 @@
 #ifndef XSPE_OSS_H
 #define XSPE_OSS_H
 
+#ifndef _WIN32
 #include <poll.h>
+#else
+struct pollfd;
+#endif
 #include <stddef.h>
 #include <stdint.h>
 

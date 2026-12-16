@@ -189,7 +189,7 @@ static int picture(const char *what, uint32_t codec, const uint8_t *data, uint32
 	}
 	/* as a presenter samples it: 4:4:4 planes, BT.601 in full range, chroma sited at the centre (JPEG's) */
 	{
-		struct ctil_media_vk_ycbcr v;
+		struct ctil_media_vk_ycbcr v = {0};
 		if (ctil_media_vk_ycbcr(&CTIL_N(media), (uint32_t)h, &v) || v.format != 1000156006u || v.model != 3 ||
 		    v.range != 0 || v.x_chroma != 1 || v.y_chroma != 1) {
 			printf("FAIL %s: Vulkan Y'CbCr format %u model %u range %u chroma %u %u\n", what, v.format, v.model,
