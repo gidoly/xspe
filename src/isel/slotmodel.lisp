@@ -24,6 +24,9 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(slot-file-model slot-pair-ops)))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
 
   (defun slot-names (file numbers)
     "the homes of FILE's registers NUMBERS as regclass names them: keywords, FILE and the number (:XMM5)"
@@ -54,9 +57,9 @@
                    (<= (third fs) (third vs)))
           (* lane w)))))
 
-  (defun slot-park-places (state file w all kept host &optional (model nil model-p))
-    "-> ((home get-cost put-cost) ...): the places of WIDTH W in FILE's family (REGS-LANES) outside FILE
-     itself and KEPT, reachable via a register/view in ALL and proved by LANE-PRICE on HOST"
+  (defun slot-park-entries (state file w all kept host &optional (model nil model-p))
+    "-> ((slots home get-cost put-cost) ...): the places of WIDTH W in FILE's family (REGS-LANES) outside
+     FILE itself and KEPT, reachable via a register/view in ALL and proved by LANE-PRICE on HOST"
     (when host
       (let ((f-name (symbol-name file))
             (out nil))
@@ -85,9 +88,16 @@
                                           (and (= sum best-sum) (< (first get) (first best-get))))
                                   (setq best-get get best-put put best-sum sum))))))))))
                 (when best-sum
-                  (push (list (slot-lane-name state w (first entries))
+                  (push (list slots
+                              (slot-lane-name state w (first entries))
                               (first best-get) (first best-put))
                         out)))))))))
+
+  (defun slot-park-places (state file w all kept host &optional (model nil model-p))
+    "-> ((home get-cost put-cost) ...): SLOT-PARK-ENTRIES without their storage slots"
+    (mapcar #'cdr (if model-p
+                      (slot-park-entries state file w all kept host model)
+                      (slot-park-entries state file w all kept host))))
 
   (defun slot-park-groups (places)
     "group (HOME GET PUT) PLACES by (GET . PUT), sorted cheapest first"
@@ -102,12 +112,151 @@
                     (sb (+ (caar b) (cdar b))))
                 (or (< sa sb) (and (= sa sb) (< (caar a) (caar b)))))))))
 
+  (defun slot-slice-places (slots w)
+    "split SLOTS (total width a multiple of W) into consecutive W-bit slot lists"
+    (let ((total (reduce #'+ slots :key #'third :initial-value 0))
+          (out nil))
+      (when (and (> total 0) (zerop (mod total w)))
+        (dotimes (lane (floor total w) (nreverse out))
+          (let ((lo (* lane w))
+                (hi (* (1+ lane) w))
+                (at 0)
+                (where nil))
+            (dolist (s slots)
+              (destructuring-bind (u slsb sw) s
+                (let ((a (max lo at))
+                      (b (min hi (+ at sw))))
+                  (when (< a b)
+                    (push (list u (+ slsb (- a at)) (- b a)) where)))
+                (incf at sw)))
+            (push (nreverse where) out))))))
+
+  (defun slot-wider-widths (state file w)
+    "distinct widths > W (multiples of W) in FILE's family of STATE, ascending"
+    (let ((ws nil))
+      (dolist (name (regs-family state file))
+        (let ((bits (let ((*isa-context* state))
+                      (static-value (rf-width (regs-file state name)) nil))))
+          (when (and (integerp bits) (> bits w) (zerop (mod bits w)))
+            (pushnew bits ws))))
+      (sort ws #'<)))
+
+  (defun slot-wider-containers (state file w slot-home)
+    "-> ((k . (((home . file) ...) ...)) ...): wider K-lane family containers (K > 1) whose lane 0 is
+     in :vec/:wide and whose every W-bit lane maps to a home in SLOT-HOME"
+    (let ((by-k nil))
+      (dolist (uw (slot-wider-widths state file w) (nreverse by-k))
+        (let ((k (floor uw w))
+              (containers nil))
+          (dolist (place (regs-lanes state file uw))
+            (let* ((chunks (slot-slice-places (first place) w))
+                   (resolved (and (= (length chunks) k)
+                                  (mapcar (lambda (ch) (gethash ch slot-home)) chunks))))
+              (when (and resolved
+                         (every #'identity resolved)
+                         (member (cdr (first resolved)) '(:vec :wide) :test #'eq))
+                (push resolved containers))))
+          (when containers
+            (push (cons k (nreverse containers)) by-k))))))
+
+  (defun slot-pair-costs (containers-by-k file-names moves spill)
+    "derive :PAIR-COSTS from CONTAINERS-BY-K: 0 for pairs of distinct lanes sharing a wider family unit
+     (:vec-pair for 2-lane :vec-rooted, :vec-evex-pair for any 2-lane, :vec-quad for any 4-lane), plus
+     explicit :spill entries so spilling never undercuts keeping a value in a register"
+    (let ((pairs nil)
+          (zero-by-role (make-hash-table :test 'eq))
+          (mmat (compute-move-matrix file-names moves)))
+      (flet ((mv (from to)
+               (if (eq from to) 0 (gethash (cons from to) mmat +rc-inf+)))
+             (add-pair (role fa fb cost)
+               (unless (find-if (lambda (e)
+                                  (and (eq (first e) role) (eq (second e) fa) (eq (third e) fb)))
+                                pairs)
+                 (push (list role fa fb cost) pairs)
+                 (when (= cost 0)
+                   (push (cons fa fb) (gethash role zero-by-role))))))
+        (dolist (kc containers-by-k)
+          (let ((k (car kc))
+                (cs (cdr kc)))
+            (cond ((= k 2)
+                   (dolist (c cs)
+                     (let ((f0 (cdr (first c)))
+                           (f1 (cdr (second c))))
+                       (when (eq f0 :vec)
+                         (add-pair :vec-pair f0 f1 0)
+                         (add-pair :vec-pair f1 f0 0))
+                       (add-pair :vec-evex-pair f0 f1 0)
+                       (add-pair :vec-evex-pair f1 f0 0))))
+                  (t
+                   (let ((role (if (= k 4) :vec-quad (intern (format nil "VEC-PACK-~D" k) :keyword))))
+                     (dolist (c cs)
+                       (let ((fs (mapcar #'cdr c)))
+                         (loop for x on fs
+                               do (loop for y on (cdr x)
+                                        do (add-pair role (car x) (car y) 0)
+                                           (add-pair role (car y) (car x) 0))))))))))
+        (maphash (lambda (role zps)
+                   (dolist (f file-names)
+                     (let ((best +rc-inf+))
+                       (dolist (zp zps)
+                         (let ((mf (mv f (car zp)))
+                               (ms (mv :vec (cdr zp))))
+                           (when (and (< mf +rc-inf+) (< ms +rc-inf+))
+                             (setq best (min best (+ mf spill ms))))))
+                       (when (< best +rc-inf+)
+                         (add-pair role f :spill best)
+                         (add-pair role :spill f best))))
+                   (let ((best-both +rc-inf+))
+                     (dolist (zp zps)
+                       (let ((ma (mv :vec (car zp)))
+                             (mb (mv :vec (cdr zp))))
+                         (when (and (< ma +rc-inf+) (< mb +rc-inf+))
+                           (setq best-both (min best-both (+ spill ma spill mb))))))
+                     (when (< best-both +rc-inf+)
+                       (add-pair role :spill :spill best-both))))
+                 zero-by-role)
+        (nreverse pairs))))
+
+  (defun slot-home-groups (containers-by-k)
+    "partition family-unit homes from CONTAINERS-BY-K (widest K first)"
+    (let ((seen (make-hash-table :test 'eq))
+          (groups nil))
+      (dolist (kc (sort (copy-list containers-by-k) #'> :key #'car) (nreverse groups))
+        (dolist (c (cdr kc))
+          (let ((homes (mapcar #'car c)))
+            (unless (some (lambda (h) (gethash h seen)) homes)
+              (dolist (h homes) (setf (gethash h seen) t))
+              (push homes groups)))))))
+
+  (defun slot-pair-ops (groups &key (pair-role :vec-pair) (quad-role :vec-quad))
+    "build regclass :PAIR-OPS from wider-form operand GROUPS, each (REGS WEIGHT) where REGS is 2 (ymm)
+     or 4 (zmm) guest 128-bit vector names read together and WEIGHT is a finite non-negative integer
+     (0 gives no preference). Duplicate pairs sum their weights."
+    (let ((counts (make-hash-table :test 'equal))
+          (order nil))
+      (dolist (g groups)
+        (destructuring-bind (regs weight) g
+          (unless (and (integerp weight) (>= weight 0))
+            (error "slot-pair-ops: weight ~S must be a finite non-negative integer" weight))
+          (when (> weight 0)
+            (let ((role (case (length regs)
+                          (2 pair-role)
+                          (4 quad-role)
+                          (otherwise (error "slot-pair-ops: expected 2 or 4 registers, got ~S" regs)))))
+              (loop for x on regs
+                    do (dolist (r2 (cdr x))
+                         (unless (eq (car x) r2)
+                           (let ((key (list role (car x) r2)))
+                             (unless (gethash key counts) (push key order))
+                             (incf (gethash key counts 0) weight)))))))))
+      (mapcar (lambda (k) (append k (list (gethash k counts)))) (nreverse order))))
+
   (defun slot-file-model (state file &key (model nil model-p) abi host (move 1) (spill 10) (name :slots))
     "-> regclass's model (MAKE-HOST-FILE-MODEL) of STATE's vector FILE for the host MODEL (a model's name, as
      REGS-REACHED takes it) and ABI (its :callee-saved-bits), the files :vec, :wide and :park (all lanes
-     of FILE's family from REGS-LANES, proved and priced on HOST by LANE-PRICE); MOVE a register move's
-     price, SPILL a store and a load's. MODEL given as nil: a model with no feature, so no encoding that
-     needs one"
+     of FILE's family from REGS-LANES, proved and priced on HOST by LANE-PRICE), plus wider family
+     :pair-costs and :home-groups; MOVE a register move's price, SPILL a store and a load's. MODEL given as
+     nil: a model with no feature, so no encoding that needs one"
     (let* ((mk (if model-p (list :model model) nil))
            (kept (and abi (mapcar #'first (abi-callee-saved-slots abi state))))
            (free (lambda (ns) (remove-if (lambda (n) (member (regs-unit state file n) kept)) ns)))
@@ -115,19 +264,34 @@
            (every (funcall free (apply #'regs-reached state file :every t mk)))
            (wide (remove-if (lambda (n) (member n every)) all))
            (w (rf-unit-bits state (regs-file state file)))
+           (slot-home (make-hash-table :test 'equal))
            (files (list (make-regfile-spec :name :vec :width w :regs (slot-names file every)
-                                           :roles '((:vec . 0) (:vec-evex . 0)))))
+                                           :roles '((:vec . 0) (:vec-write . 0) (:vec-evex . 0) (:vec-evex-write . 0)))))
            (moves nil))
+      (loop for n in every for h in (slot-names file every)
+            do (setf (gethash (regs-slots state file n) slot-home) (cons h :vec)))
       (when wide
-        (setq files (append files (list (make-regfile-spec :name :wide :width w :regs (slot-names file wide)
-                                                           :roles '((:vec-evex . 0))))))
-        (setq moves (append moves (list (list :wide :vec move) (list :vec :wide move)))))
-      (let ((groups (slot-park-groups (if model-p
-                                          (slot-park-places state file w all kept host model)
-                                          (slot-park-places state file w all kept host)))))
+        (let ((whomes (slot-names file wide)))
+          (setq files (append files (list (make-regfile-spec :name :wide :width w :regs whomes
+                                                             :roles '((:vec-evex . 0) (:vec-evex-write . 0))))))
+          (setq moves (append moves (list (list :wide :vec move) (list :vec :wide move))))
+          (loop for n in wide for h in whomes
+                do (setf (gethash (regs-slots state file n) slot-home) (cons h :wide)))))
+      (let* ((entries (if model-p
+                          (slot-park-entries state file w all kept host model)
+                          (slot-park-entries state file w all kept host)))
+             (groups (slot-park-groups (mapcar #'cdr entries))))
         (loop for ((get-cost . put-cost) . regs) in groups
               for i from 0
               for fname = (if (= i 0) :park (intern (format nil "PARK-~D" (1+ i)) :keyword))
               do (setq files (append files (list (make-regfile-spec :name fname :width w :regs regs :roles nil))))
-                 (setq moves (append moves (list (list fname :vec get-cost) (list :vec fname put-cost))))))
-      (make-host-file-model :name name :files files :moves moves :spill-cost spill))))
+                 (setq moves (append moves (list (list fname :vec get-cost) (list :vec fname put-cost))))
+                 (dolist (h regs)
+                   (let ((e (find h entries :key #'second :test #'eq)))
+                     (when e (setf (gethash (first e) slot-home) (cons h fname)))))))
+      (let* ((fnames (mapcar (lambda (f) (getf f :name)) files))
+             (containers (slot-wider-containers state file w slot-home))
+             (pair-costs (slot-pair-costs containers fnames moves spill))
+             (home-groups (slot-home-groups containers)))
+        (make-host-file-model :name name :files files :moves moves :spill-cost spill
+                              :pair-costs pair-costs :home-groups home-groups)))))

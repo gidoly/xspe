@@ -9,6 +9,16 @@ x86-64, AVX-512:
 23 temporaries, 3 uses each, :sat: total 6951, spills 0; :vec 16 :wide 7
 40 temporaries in 4 waves of 10, :sat: total 0, spills 0; :vec 40
 40 temporaries in 4 waves of 10, :search: total 0, spills 0; :vec 40
+evex ymm pair (w=0), :search: total 662, spills 1; :vec 16 :wide 16 :spill 1
+evex ymm pair (w=1), :search: total 2008, spills 0; :vec 16 :wide 16 :park 1
+evex ymm pair (w=0), :sat: total 662, spills 1; :vec 16 :wide 16 :spill 1
+evex ymm pair (w=1), :sat: total 2008, spills 0; :vec 16 :wide 16 :park 1
+zmm quad (w=0), :search: total 2648, spills 3; :vec 1 :spill 3
+zmm quad (w=1, lone write spills), :search: total 7666, spills 1; :vec 1 :park 1 :park-2 1 :spill 1
+zmm quad (w=2, all 4 pack in zmm), :search: total 8026, spills 0; :vec 1 :park 1 :park-2 2
+zmm quad (w=0), :sat: total 2648, spills 3; :vec 1 :spill 3
+zmm quad (w=1, lone write spills), :sat: total 7666, spills 1; :vec 1 :park 1 :park-2 1 :spill 1
+zmm quad (w=2, all 4 pack in zmm), :sat: total 8026, spills 0; :vec 1 :park 1 :park-2 2
 64 temporaries, 1 use each (spill 5000), :search: total 37424, spills 0; :vec 16 :wide 16 :park 32
 64 temporaries, 1 use each (spill 5000), :sat: total 37424, spills 0; :vec 16 :wide 16 :park 32
 128 temporaries, 1 use each (spill 5000), :search: total 165808, spills 0; :vec 16 :wide 16 :park 32 :park-2 64
@@ -19,6 +29,14 @@ x86-64, a model without AVX-512:
   moves ((:park :vec 1004) (:vec :park 1004)), spill 662
 23 temporaries, 3 uses each, :search: total 13902, spills 7; :vec 16 :spill 7
 23 temporaries, 3 uses each, :sat: total 13902, spills 7; :vec 16 :spill 7
+avx2 ymm pair (w=0), :search: total 1324, spills 1; :vec 1 :spill 1
+avx2 ymm pair (w=1, 2 lone writes spill), :search: total 2990, spills 1; :vec 1 :spill 1
+avx2 ymm pair (w=2, packs in ymm), :search: total 4016, spills 0; :vec 1 :park 1
+avx2 ymm pair (w=0), :sat: total 1324, spills 1; :vec 1 :spill 1
+avx2 ymm pair (w=1, 2 lone writes spill), :sat: total 2990, spills 1; :vec 1 :spill 1
+avx2 ymm pair (w=2, packs in ymm), :sat: total 4016, spills 0; :vec 1 :park 1
+avx2 two ymm pairs + unpaired, :search: total 8032, spills 0; :vec 3 :park 2
+avx2 two ymm pairs + unpaired, :sat: total 8032, spills 0; :vec 3 :park 2
 A64, AAPCS64:
   :vec 128 bits, 24 homes: vreg0 vreg1 vreg2 vreg3 vreg4 vreg5 vreg6 vreg7 vreg16 vreg17 vreg18 vreg19 vreg20 vreg21 vreg22 vreg23 vreg24 vreg25 vreg26 vreg27 vreg28 vreg29 vreg30 vreg31
   moves nil, spill 10

@@ -49,7 +49,7 @@
   (defconstant +rc-inf+ 1000000000)
 
   (defparameter *rc-write-roles*
-    '(:load-dst :inc :alu-write :logic-write :shift-write :const-small :fp-write :vec-write :flag-write)
+    '(:load-dst :inc :alu-write :logic-write :shift-write :const-small :fp-write :vec-write :vec-evex-write :flag-write)
     "operation roles that write back to the guest register (requiring a return cross-file move if executed in another file)")
 
   ;;; ============================================================================
@@ -119,7 +119,7 @@
       dist))
 
   (defun make-host-file-model (&key name files moves (spill-cost 10) (same-file-copy-cost 1)
-                                    pair-costs classes)
+                                    pair-costs classes home-groups)
     "Declarative multi-file host description for Gap 9/10 register placement."
     (let* ((fnames (mapcar (lambda (f) (getf f :name)) files))
            (mmat (compute-move-matrix fnames moves)))
@@ -131,7 +131,8 @@
             :spill-cost spill-cost
             :same-file-copy-cost same-file-copy-cost
             :pair-costs pair-costs
-            :classes classes)))
+            :classes classes
+            :home-groups home-groups)))
 
   (defun infer-tile-file-roles (tiles gpr-file)
     "Infer operation-role support per register file from host DEFINSN tiles.
@@ -374,9 +375,53 @@
               (setq best-score score best-r r))))
         best-r)))
 
+  (defun active-pair-ops (model pair-ops)
+    "Filter PAIR-OPS to positive finite integer weights whose role has pair costs in MODEL;
+     refuse negative or non-integer weights."
+    (let ((pair-costs (getf model :pair-costs)))
+      (loop for po in pair-ops
+            for role = (first po)
+            for w = (if (cdddr po) (fourth po) 1)
+            do (unless (and (integerp w) (>= w 0))
+                 (error "pair-ops weight ~S must be a finite non-negative integer" w))
+            when (and (> w 0) (find role pair-costs :key #'first :test #'eq))
+              collect (list role (second po) (third po) w))))
+
+  (defun choose-paired-home (model fn prof used-homes partners homes assign-vec home-group group-free)
+    "Select a concrete physical home in FN for PROF, preferring family-unit HOME-GROUPs shared with
+     its pair-op PARTNERS (already placed or still having free slots in their assigned files)."
+    (when (eq fn :spill)
+      (return-from choose-paired-home :spill))
+    (let* ((fspec (host-file-spec model fn))
+           (avail (remove-if (lambda (r) (member r used-homes :test #'eq)) (getf fspec :usable))))
+      (unless avail (return-from choose-paired-home nil))
+      (let ((best-r (first avail)) (best-score -1))
+        (dolist (r avail)
+          (let ((g (gethash r home-group))
+                (score 0))
+            (when g
+              (dolist (pw partners)
+                (let* ((j (car pw))
+                       (w (cdr pw))
+                       (hj (svref homes j))
+                       (fnj (svref assign-vec j)))
+                  (cond ((and hj (not (eq hj :spill)))
+                         (when (eql (gethash hj home-group) g)
+                           (incf score (* 1000 w))))
+                        ((not (eq fnj :spill))
+                         (when (> (gethash (cons g fnj) group-free 0) 0)
+                           (incf score w)))))))
+            (when (> score best-score)
+              (setq best-score score best-r r))))
+        (if (<= best-score 0)
+            (choose-preferred-home model fn prof used-homes)
+            best-r))))
+
   (defun build-placement-result (model profiles assign-vec pair-ops reserve-temps method nodes)
     "Package solved assignment vector ASSIGN-VEC (index -> file-name) into a rich report."
-    (let* ((n (length profiles))
+    (let* ((pair-ops (active-pair-ops model pair-ops))
+           (home-groups (getf model :home-groups))
+           (n (length profiles))
            (pvec (coerce profiles 'vector))
            (unary-tot 0)
            (pair-tot 0)
@@ -384,9 +429,33 @@
            (spills 0)
            (used-by-file (make-hash-table :test 'eq))
            (count-by-file (make-hash-table :test 'eq))
-           (assignments nil))
-      ;; Assign concrete home registers: registers with subclass affinities pick first
-      (let ((order (loop for i from 0 below n collect i)))
+           (assignments nil)
+           (name-to-idx (make-hash-table :test 'eq)))
+      (dotimes (i n)
+        (setf (gethash (getf (svref pvec i) :name) name-to-idx) i))
+      ;; Assign concrete home registers: paired registers (when home-groups exist) & subclass affinities pick first
+      (let ((order (loop for i from 0 below n collect i))
+            (reg-pair-adj (make-array n :initial-element nil))
+            (pair-weight (make-array n :initial-element 0))
+            (home-group (and pair-ops home-groups (make-hash-table :test 'eq)))
+            (group-free (and pair-ops home-groups (make-hash-table :test 'equal))))
+        (when (and pair-ops home-groups)
+          (dolist (po pair-ops)
+            (let ((i1 (gethash (second po) name-to-idx))
+                  (i2 (gethash (third po) name-to-idx))
+                  (w (fourth po)))
+              (when (and i1 i2 (/= i1 i2))
+                (push (cons i2 w) (svref reg-pair-adj i1))
+                (push (cons i1 w) (svref reg-pair-adj i2))
+                (incf (svref pair-weight i1) w)
+                (incf (svref pair-weight i2) w))))
+          (loop for grp in home-groups for gi from 0
+                do (dolist (h grp) (setf (gethash h home-group) gi)))
+          (dolist (f (getf model :files))
+            (let ((fn (getf f :name)))
+              (dolist (h (getf f :usable))
+                (let ((gi (gethash h home-group)))
+                  (when gi (incf (gethash (cons gi fn) group-free 0))))))))
         (setq order
               (stable-sort order #'>
                            :key (lambda (i)
@@ -394,7 +463,9 @@
                                          (fn (svref assign-vec i))
                                          (fspec (host-file-spec model fn))
                                          (subs (and fspec (getf fspec :subclasses)))
-                                         (score (if (getf p :home-role) 1000 0)))
+                                         (score (+ (if (> (svref pair-weight i) 0) 1000000 0)
+                                                   (* 1000 (svref pair-weight i))
+                                                   (if (getf p :home-role) 1000 0))))
                                     (dolist (u (getf p :uses) score)
                                       (when (assoc (car u) subs)
                                         (incf score (cdr u))))))))
@@ -402,10 +473,16 @@
           (dolist (i order)
             (let* ((p (svref pvec i))
                    (fn (svref assign-vec i))
-                   (h (choose-preferred-home model fn p (gethash fn used-by-file))))
+                   (h (if (and home-group (svref reg-pair-adj i))
+                          (choose-paired-home model fn p (gethash fn used-by-file)
+                                              (svref reg-pair-adj i) homes assign-vec home-group group-free)
+                          (choose-preferred-home model fn p (gethash fn used-by-file)))))
               (setf (svref homes i) h)
               (when (and h (not (eq fn :spill)))
-                (push h (gethash fn used-by-file)))))
+                (push h (gethash fn used-by-file))
+                (when home-group
+                  (let ((gi (gethash h home-group)))
+                    (when gi (decf (gethash (cons gi fn) group-free 0))))))))
           (dotimes (i n)
             (let* ((p (svref pvec i))
                    (fn (svref assign-vec i)))
@@ -423,17 +500,14 @@
                             :width (getf p :width))
                       assignments))))))
       ;; Sum pairwise costs
-      (let ((name-to-idx (make-hash-table :test 'eq)))
-        (dotimes (i n)
-          (setf (gethash (getf (svref pvec i) :name) name-to-idx) i))
-        (dolist (po pair-ops)
-          (destructuring-bind (op-role r1 r2 &optional (w 1)) po
-            (let ((i1 (gethash r1 name-to-idx))
-                  (i2 (gethash r2 name-to-idx)))
-              (when (and i1 i2)
-                (incf pair-tot (* w (host-pair-cost model op-role
-                                                    (svref assign-vec i1)
-                                                    (svref assign-vec i2)))))))))
+      (dolist (po pair-ops)
+        (destructuring-bind (op-role r1 r2 &optional (w 1)) po
+          (let ((i1 (gethash r1 name-to-idx))
+                (i2 (gethash r2 name-to-idx)))
+            (when (and i1 i2)
+              (incf pair-tot (* w (host-pair-cost model op-role
+                                                  (svref assign-vec i1)
+                                                  (svref assign-vec i2))))))))
       (let ((usage (mapcar (lambda (f)
                              (let ((fn (getf f :name)))
                                (list fn
@@ -458,6 +532,7 @@
      regret-greedy + 1-opt/2-opt local search for larger blocks; :sat the exact 0-1 problem
      on satcore.lisp (placesat.lisp, SOLVE-PLACEMENT-SAT) for any N, capacity at each point
      where live ranges overlap."
+    (setq pair-ops (active-pair-ops model pair-ops))
     (when (eq backend :sat)
       (return-from solve-register-placement
         (solve-placement-sat model profiles :pair-ops pair-ops :reserve-temps reserve-temps)))

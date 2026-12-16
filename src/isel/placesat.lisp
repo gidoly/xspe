@@ -163,6 +163,7 @@
      given, in place of the live ranges' capacity points: ((:cap c :terms ((name file . weight) ...)) ...),
      the sum of the weights of the values NAME placed in FILE at most C. ORDER, names: each one is in
      :spill only when the one before it is. BUDGET, conflicts for each question (0: no limit)"
+    (setq pair-ops (active-pair-ops model pair-ops))
     (let* ((n (length profiles))
            (pvec (coerce profiles 'vector))
            (homes (make-array n))
