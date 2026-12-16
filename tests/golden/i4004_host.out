@@ -1,0 +1,10 @@
+i4004 tiles: ldm clb iac cma dac
+i4004 -> i4004
+ ldm [1 cycles]: (ldm d4)
+ clb [1 cycles]: (clb)
+ iac [1 cycles]: (iac)
+ cma [1 cycles]: (cma)
+ dac [1 cycles]: (dac)
+ 5 covered of 5 single-result insns; 80/80 runs agree; 0 enc mismatches
+program on i4004: [2 cycles] (cma) (iac), bytes F4 F2; 16/16 values of A agree
+[exit 0]

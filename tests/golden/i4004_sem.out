@@ -1,0 +1,25 @@
+IAC->TCC->RAL->RAL->KBP                          3
+STC->TCS A=10                                    A
+DAC on 0 -> #xF                                  F
+DAC borrow CY=0                                  1
+CMA #x5 -> #xA                                   A
+RAR 8 -> 4                                       4
+BCD 8+9 DAA -> 7                                 7
+KBP multi-bit -> #xF                             F
+SUB 6 - 2 = 4                                    4
+SUB 1 - 6 = #xB (borrow)                         B
+SUB borrow clears CY -> TCC=0                    0
+ISZ loop 3 iters r6=6                            6
+FIN reads ROM tbl hi -> R2=#xA                   A
+FIN reads ROM tbl lo -> R3=#xB                   B
+JCN TEST==0 taken -> R4=5                        5
+DCL+SRC+WRM+ADM -> R5=#xD                        D
+SBM 13 - 7 = 6 -> R6=6                           6
+JMS + BBL 4 -> R7=4                              4
+WR0..3 status nibbles                            41
+WMP ram-out[bank2,chip2] = #xC                   C
+WRR rom-port[8] = #xE                            E
+WPM byte at #x283 = #x5A                         5A
+JIN skips #xF -> A still 3                       3
+23 checks, 0 wrong
+[exit 0]
