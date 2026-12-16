@@ -7,7 +7,7 @@
   "-> the cost-entry of CRIS instruction INSN under MODEL, or nil without semantics."
   (let ((i (if (symbolp insn) (find-insn 'cris insn) insn)))
     (when (insn-body i)
-      (cost-sem-entry (insn-body i) model))))
+      (cost-sem-entry (insn-body i) model nil i))))
 
 (defun cris-insn-cost-units (insn &optional (model 'generic-cpu))
   "INSN's price as the matcher sums it (COST-UNITS); nil without semantics."

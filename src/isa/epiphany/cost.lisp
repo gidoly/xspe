@@ -6,7 +6,7 @@
 (defun epiphany-insn-cost (insn &optional (model 'generic-cpu) (isa (ep-model-isa (first (ep-models)))))
   (let ((i (if (symbolp insn) (find-insn isa insn) insn)))
     (when (insn-body i)
-      (cost-sem-entry (insn-body i) model))))
+      (cost-sem-entry (insn-body i) model nil i))))
 
 (defun epiphany-insn-cost-units (insn &optional (model 'generic-cpu) (isa (ep-model-isa (first (ep-models)))))
   (cost-units (epiphany-insn-cost insn model isa)))

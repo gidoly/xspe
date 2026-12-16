@@ -164,7 +164,7 @@
             (let ((cls (spu-insn-class i)))
               (values (and cls (cost-class-entry model cls)) cls))
             (when (insn-body i)
-              (cost-sem-entry (insn-body i) model 'spu))))))
+              (cost-sem-entry (insn-body i) model 'spu i))))))
 
   (defun spu-insn-cost-units (insn &optional (model 'cell-spu))
     "INSN's integer matcher price (COST-UNITS) under MODEL (default CELL-SPU)."

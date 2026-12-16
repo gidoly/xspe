@@ -218,12 +218,35 @@
 
   ;; An environment of the static test: the variables bound inside the body, innermost first, each a symbol
   ;; (bound to a value) or (symbol . :static) (bound to a constant of the encoding). A variable the body
-  ;; binds is what its binding makes it (a field it shadows too); a free one is a field of the encoding.
+  ;; binds is what its binding makes it (a field it shadows too); a free one is a field of the encoding
+  ;; unless VALUES names it as a runtime register or non-immediate operand (COST-SEM-INSN-VALUES).
 
-  (defun cost-sem-var-static-p (x env)
-    "is the variable X a constant of the encoding in ENV: bound so, or free (a field)"
+  (defun cost-sem-insn-values (isa insn)
+    "the free symbols of INSN (or of ISA when INSN is nil) that name runtime values rather than encoding
+     constants: INSN's non-immediate operands (INSN-OPERANDS, excluding IMM/REL/ONE) and ISA's declared
+     registers (REGS-NAMES) not shadowed by INSN's own encoding fields (INSN-FIELDS)"
+    (let* ((key (or isa (and insn (insn-isa insn)) *isa-context*))
+           (fields (and insn (mapcar #'first (insn-fields insn))))
+           (ops (and insn
+                     (loop for o in (insn-operands insn)
+                           when (and (consp o) (symbolp (first o))
+                                     (not (and (symbolp (third o))
+                                               (member (symbol-name (third o)) '("IMM" "REL" "ONE")
+                                                       :test #'string=))))
+                             collect (first o))))
+           (regs (and key
+                      (remove-if (lambda (s) (member s fields :test #'same-name-p))
+                                 (regs-names key)))))
+      (append ops regs)))
+
+  (defun cost-sem-var-static-p (x env &optional values)
+    "is the variable X a constant of the encoding in ENV: bound so, or free (a field) and not a runtime
+     register or non-immediate operand in VALUES"
     (let ((b (member-if (lambda (e) (if (consp e) (eq (car e) x) (eq e x))) env)))
-      (if b (consp (car b)) t)))
+      (if b
+          (consp (car b))
+          (or (constantp x)
+              (not (member x values :test #'same-name-p))))))
 
   (defun cost-sem-assigned-p (var forms)
     "is VAR a target of a SETQ, PSETQ or SETF in FORMS (a value it takes after its binding)?"
@@ -234,14 +257,14 @@
                         (and (listp (cdr x)) (some #'walk (cdr x)))))))
       (some #'walk forms)))
 
-  (defun cost-sem-let-env (x env)
+  (defun cost-sem-let-env (x env &optional values)
     "ENV with the bindings of the LET or LET* X: a variable bound to a constant of the encoding and never
      assigned after is static, any other a value"
     (let ((d env))
       (dolist (b (second x) d)
         (let ((v (if (consp b) (first b) b)) (init (and (consp b) (second b))))
           (when (symbolp v)
-            (setq d (cons (if (and (cost-sem-static-p init (if (eq (car x) 'let*) d env))
+            (setq d (cons (if (and (cost-sem-static-p init (if (eq (car x) 'let*) d env) values)
                                    (not (cost-sem-assigned-p v (cddr x))))
                               (cons v :static)
                               v)
@@ -253,45 +276,45 @@
           for s = (if (consp v) (car v) v)
           when (and (symbolp s) s (char/= (char (symbol-name s) 0) #\&)) collect s))
 
-  (defun cost-sem-lambda-env (x args env)
+  (defun cost-sem-lambda-env (x args env &optional values)
     "ENV with the variables of the LAMBDA form X, applied to ARGS (a VMAP's operands after it): each static
      when its operand is a constant of the encoding (a lane index of a constant vector), else a value (a lane
      of a register); every one a value when ARGS do not match them one to one"
     (let ((vars (cost-sem-lambda-vars x)))
       (if (and args (= (length vars) (length args)) (= (length vars) (length (second x))))
           (append (loop for v in vars for a in args
-                        collect (if (cost-sem-static-p a env) (cons v :static) v))
+                        collect (if (cost-sem-static-p a env values) (cons v :static) v))
                   env)
           (append vars env))))
 
-  (defun cost-sem-static-p (x env)
-    "is X a constant of the encoding: a number, a field (a free variable) or a variable ENV binds to such a
-     constant and never sets after (COST-SEM-VAR-STATIC-P), or a pure operation (a kind's operator,
-     *COST-SEM-PURE*'s, CL's function, an ISA's macro so expanded) on such constants. A read of state (REG,
-     MEM ...), a memory write, a branch or another call is not"
+  (defun cost-sem-static-p (x env &optional values)
+    "is X a constant of the encoding: a number, a field (a free variable not in VALUES) or a variable ENV
+     binds to such a constant and never sets after (COST-SEM-VAR-STATIC-P), or a pure operation (a kind's
+     operator, *COST-SEM-PURE*'s, CL's function, an ISA's macro so expanded) on such constants. A read of
+     state (REG, MEM ...), a memory write, a branch or another call is not"
     (cond ((or (numberp x) (keywordp x) (null x) (eq x t)) t)
-          ((symbolp x) (cost-sem-var-static-p x env))
+          ((symbolp x) (cost-sem-var-static-p x env values))
           ((atom x) t)
           ((eq (car x) 'quote) t)
           ((not (symbolp (car x))) nil)
-          ((cost-sem-expand-p (car x)) (cost-sem-static-p (macroexpand-1 x) env))
+          ((cost-sem-expand-p (car x)) (cost-sem-static-p (macroexpand-1 x) env values))
           ;; a LAMBDA's parameters are bound to values it is applied to, not fields of the encoding
           ((eq (car x) 'lambda)
-           (every (lambda (f) (cost-sem-static-p f (append (cost-sem-lambda-vars x) env))) (cddr x)))
+           (every (lambda (f) (cost-sem-static-p f (append (cost-sem-lambda-vars x) env) values)) (cddr x)))
           ((member (car x) '(let let*))
-           (let ((d (cost-sem-let-env x env)))
-             (every (lambda (f) (cost-sem-static-p f d)) (cddr x))))
+           (let ((d (cost-sem-let-env x env values)))
+             (every (lambda (f) (cost-sem-static-p f d values)) (cddr x))))
           ;; a memory read or write, a branch: an effect, never the encoding's
           ((member (cost-sem-op-kind (car x)) *cost-sem-effect-kinds*) nil)
           ((or (cost-sem-op-kind (car x))
                (member (symbol-name (car x)) *cost-sem-pure* :key #'symbol-name :test #'string=)
                (and (eq (symbol-package (car x)) (find-package :common-lisp)) (fboundp (car x))
                     (not (macro-function (car x)))))
-           (every (lambda (a) (cost-sem-static-p a env)) (cdr x)))
+           (every (lambda (a) (cost-sem-static-p a env values)) (cdr x)))
           (t nil)))
 
-  (defun cost-sem-kinds (body &optional (width 64) isa)
-    "the kinds of the operations BODY (semantics forms, unexpanded) performs,
+  (defun cost-sem-kinds (body &optional (width 64) isa insn)
+    "the kinds of the operations BODY (semantics forms, unexpanded; or an INSN-INFO) performs,
      without duplicates; WIDTH: the integer width of the value in hand (a
      WRAP or SEXT narrows it), for a division. An ISA's own macro is
      expanded (COST-SEM-EXPAND-P), an ISA's function with an expansion (its
@@ -299,9 +322,12 @@
      that, and a list in the operator's place (a LET's bindings, a COND's
      clauses) is walked as well. An operation on constants of the encoding
      alone (COST-SEM-STATIC-P: ADD (immediate)'s (* 12 SH)) is none: the
-     decoder's. Second value: the register files BODY writes (SET-REG,
-     SET-REG-EXT)"
-    (let ((out nil) (written nil))
+     decoder's. When INSN (or ISA) is given, its non-immediate operands and
+     declared registers (COST-SEM-INSN-VALUES) are runtime values.
+     Second value: the register files BODY writes (SET-REG, SET-REG-EXT)"
+    (when (insn-info-p body)
+      (setq insn body isa (or isa (insn-isa insn)) body (insn-body insn)))
+    (let ((out nil) (written nil) (rt-syms (cost-sem-insn-values isa insn)))
       (labels ((walk (x w dyn)
                  (when (and (consp x) (not (eq (car x) 'quote)))
                    (cond
@@ -326,8 +352,8 @@
                           (when (consp b)
                             (dolist (init (cdr b)) (walk init w d))
                             (when (eq (car x) 'let*)
-                              (setq d (cost-sem-let-env (list* 'let* (list b) (cddr x)) d)))))
-                        (let ((body-env (if (eq (car x) 'let*) d (cost-sem-let-env x dyn))))
+                              (setq d (cost-sem-let-env (list* 'let* (list b) (cddr x)) d rt-syms)))))
+                        (let ((body-env (if (eq (car x) 'let*) d (cost-sem-let-env x dyn rt-syms))))
                           (dolist (f (cddr x)) (walk f w body-env)))))
                      ;; a MACROLET: each definition's body and its own body, a definition
                      ;; no call (the 680x0's WITH-EA defines %EA-FIELDS, a global macro too)
@@ -340,7 +366,7 @@
                         (dolist (e (cdr (second x))) (walk e w dyn)))
                       ;; its variable: a constant of the encoding when its count or list is one
                       (let ((d (if (and (consp (second x)) (symbolp (first (second x))))
-                                   (cons (if (cost-sem-static-p (second (second x)) dyn)
+                                   (cons (if (cost-sem-static-p (second (second x)) dyn rt-syms)
                                              (cons (first (second x)) :static)
                                              (first (second x)))
                                          dyn)
@@ -363,7 +389,7 @@
                      (when (and (member name '("SET-REG" "SET-REG-EXT") :test #'equal) (symbolp (second x)))
                        (pushnew (second x) written :test #'same-name-p))
                      (when (and kind (not (member kind *cost-sem-effect-kinds*))
-                                (every (lambda (a) (cost-sem-static-p a dyn)) (cdr x)))
+                                (every (lambda (a) (cost-sem-static-p a dyn rt-syms)) (cdr x)))
                        (setq kind nil))
                      (case kind
                        (:div (setq kind (cond ((not (cost-sem-pow2-p (third x))) (if (<= w 32) :div32 :div64))
@@ -383,19 +409,21 @@
                                ;; a LAMBDA applied to the operands after it (a VMAP's lanes): its parameters
                                ;; are the values they hold, a lane of a register dynamic, a constant's lane not
                                (dolist (f (cddr a))
-                                 (walk f w (cost-sem-lambda-env a (cdr y) dyn)))
+                                 (walk f w (cost-sem-lambda-env a (cdr y) dyn rt-syms)))
                                (walk a w dyn))))))))
         (dolist (form body) (walk form width nil)))
       (values (nreverse out) written)))
 
-  (defun cost-sem-entry (body &optional (model 'generic-cpu) isa)
-    "-> the entry BODY (semantics forms) is priced at under MODEL, a model of
+  (defun cost-sem-entry (body &optional (model 'generic-cpu) isa insn)
+    "-> the entry BODY (semantics forms, or an INSN-INFO) is priced at under MODEL, a model of
      kinds (GENERIC-CPU) or of an ISA's classes: its dearest operation's other
      than :alu (the plumbing), :alu when it has no other; and that kind's
      class. A body that writes a vector file of the model's ISA (DEFCOSTKINDS's
      :VECTOR-FILES) takes the vector class of each kind its rows give one
      (lane bits), else the kind's own"
-    (multiple-value-bind (kinds written) (cost-sem-kinds body 64 isa)
+    (when (insn-info-p body)
+      (setq insn body isa (or isa (insn-isa insn)) body (insn-body insn)))
+    (multiple-value-bind (kinds written) (cost-sem-kinds body 64 isa insn)
       (let* ((m (find-cost-model model))
              (map (cdr (assoc (costm-isa m) *cost-kinds*)))
              (vector (and map (intersection written (getf map :vector-files) :test #'same-name-p)))

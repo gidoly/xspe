@@ -7,7 +7,7 @@
   "Return the core cost-entry of FT32 instruction INSN under MODEL."
   (let ((i (if (symbolp insn) (find-insn 'ft32 insn) insn)))
     (when (and i (insn-body i))
-      (cost-sem-entry (insn-body i) model 'ft32))))
+      (cost-sem-entry (insn-body i) model 'ft32 i))))
 
 (defun ft32-insn-cost-units (insn &optional (model 'generic-cpu))
   "Return integer cost units for FT32 instruction INSN under MODEL."

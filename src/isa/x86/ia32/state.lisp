@@ -112,9 +112,12 @@
 ;; the register files ([SDM] Vol. 1, 3.4.1-3.4.3, 8.1, 10.2.3: EFLAGS's status flags and DF, MXCSR and
 ;; the x87 words at their architectural positions, LSB-0)
 (defregs i386
-  (gpr :count 8 :width 32 :role :gpr :slot i386-gprs)
+  (gpr :count 8 :width 32 :role :gpr :slot i386-gprs
+       :names (eax ecx edx ebx esp ebp esi edi))
   (xmm :count 8 :width 128 :slot i386-xmm)
-  (eflags :width 32 :role :flags :fields ((cf 0) (pf 2) (af 4) (zf 6) (sf 7) (df 10) (of 11)))
+  (eflags :width 32 :role :flags
+          :names (cf pf af zf sf df of)
+          :fields ((cf 0) (pf 2) (af 4) (zf 6) (sf 7) (df 10) (of 11)))
   (mxcsr :width 32 :fields ((ie 0) (de 1) (ze 2) (oe 3) (ue 4) (pe 5) (daz 6)
                             (im 7) (dm 8) (zm 9) (om 10) (um 11) (pm 12) (rc 13 2) (ftz 15)))
   (fcw :width 16 :fields ((im 0) (dm 1) (zm 2) (om 3) (um 4) (pm 5) (pc 8 2) (rc 10 2)))

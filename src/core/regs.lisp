@@ -49,6 +49,7 @@
                    ; set by EXIT): a translator stops where it is set
     scratch        ; t: holds nothing between instructions (written and read
                    ; within one), so a write of it is no instruction's result
+    names          ; optional list of individual register symbols (e.g. rax ... r15)
     fields         ; ((name lsb width count stride) ...), topic 2
     uniform        ; t: one file for a group of states that run together (a
                    ; warp's uniform registers): each state reads the same
@@ -110,6 +111,16 @@
   (defun regs-files (key)
     "the names of KEY's register files, in order"
     (mapcar #'rf-name (find-regs key)))
+
+  (defun regs-names (key)
+    "every register symbol declared for KEY (DEFREGS): the files' and views' own names and any :names of
+     individual registers; nil when KEY declares none"
+    (when key
+      (let ((files (find-regs key nil))
+            (views (regs-views key)))
+        (append (mapcar #'rf-name files)
+                (mapcar #'rf-name views)
+                (loop for f in files append (rf-names f))))))
 
   ;; ---- units and slots -------------------------------------------------------------------------
   ;;
@@ -265,7 +276,7 @@
       (list name lsb width count (or stride width))))
 
   (defun make-regs-file (state spec)
-    (destructuring-bind (name &key count width storage zero zero-reads slot role scratch fields uniform
+    (destructuring-bind (name &key count width storage zero zero-reads slot role scratch names fields uniform
                               alias join doc)
         spec
       (unless width (error "register file ~S of ~S has no :width" name state))
@@ -282,7 +293,7 @@
         (unless (or (null join) (and (consp join) (cdr join) (every #'symbolp join)))
           (error "register file ~S of ~S: :join ~S is not two files or more" name state join)))
       (make-regfile :name name :count count :width width :storage storage :zero zero
-                    :zero-reads zero-reads :role role :scratch scratch :uniform uniform :doc doc
+                    :zero-reads zero-reads :role role :scratch scratch :names names :uniform uniform :doc doc
                     :alias alias :join join
                     :slot (unless (or alias join)
                             (or slot (intern (concatenate 'string (symbol-name state) "-" (symbol-name name))
@@ -332,7 +343,7 @@
 
 (defmacro defregs (state &rest files)
   "declare the register files of the state type STATE (docs/norm.md, topic 1):
-   each (name &key count width storage zero zero-reads slot role scratch fields uniform doc), or a view
+   each (name &key count width storage zero zero-reads slot role scratch names fields uniform doc), or a view
    of others' bits (name &key count width alias join doc)"
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (install-regs ',state ',files)

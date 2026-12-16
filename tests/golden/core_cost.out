@@ -99,4 +99,11 @@ generic-cpu: generic cpu, median of skl skx glc rpl znver1 znver2 znver3 znver4
 ((LET ((SH (REG GPR RN))) (SET-REG GPR RD (WRAP 64 (* SH 12))))): (mul) -> mul units 1003
 ((SET-REG GPR RD (FUNCALL (LAMBDA (SH) (WRAP 64 (* SH 12))) (REG GPR RN)))): (mul) -> mul units 1003
 ((LET ((TEMP 0)) (PSETQ TEMP (REG GPR RN)) (SET-REG GPR RD (B2I (= TEMP 0))))): (setcc alu) -> setcc units 501
+col-field: nil -> alu units 377
+reg-name: (mul) -> mul units 1003
+reg-cf: (alu) -> alu units 377
+imul-op: (mul) -> mul units 1003
+rot-cl: (div64 alu) -> div64 units 9515
+rot-imm: nil -> alu units 377
+movep-k: (alu shift) -> shift units 501
 [exit 0]

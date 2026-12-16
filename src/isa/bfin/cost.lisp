@@ -10,7 +10,7 @@
                (or (find-insn 'bfin16 insn) (find-insn 'bfin32 insn))
                insn)))
     (when (and i (insn-body i))
-      (cost-sem-entry (insn-body i) model))))
+      (cost-sem-entry (insn-body i) model nil i))))
 
 (defun bfin-insn-cost-units (insn &optional (model 'generic-cpu))
   "INSN's price as the matcher sums it (COST-UNITS); nil without semantics."

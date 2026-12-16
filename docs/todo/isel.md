@@ -236,27 +236,6 @@ gone: rec_a64_x86 and rec_cbc_x86 run to the end on the i5-9400. rec_a64_x86 tak
 Not in this list: the fold, the call decision, dethunking and hooks (sce-hooks); the direct stack and leaf frames
 (ehframe-leaf).
 
-## Semantic prices: a register read as a free symbol (after the Phase 1 freeze)
-
-`cost-sem-static-p` (src/core/cost.lisp) reads a free variable of a body as a field of the encoding. Since #2342 a
-variable the body binds (LET, LAMBDA) is what its binding makes it, and a temporary set after its binding is a
-value. A free symbol that names one of the ISA's registers is still read as a field, so an operation on it prices
-as the decoder's. Open: a free symbol naming one of the ISA's registers is a value. The register list comes from
-each ISA's declared state (`defregs`; the `regs-file` / `regs-files` query in src/core/regs.lisp), not from a hand
-list. The 50 instructions #2342's price probe left dearer than on `main` but cheaper than before f590722f8:
-
-- x86 (23): `imul.r/m16` `imul.r/m32` `imul.r/m64` `mpsadbw.xmm.xmm/m128.imm8` `vmpsadbw.xmm.xmm.xmm/m128.imm8`
-  `vmpsadbw.ymm.ymm.ymm/m256.imm8` `vpshufd.xmm.xmm/m128.imm8~2`, and `rcl` `rcr` `rol` `ror` on r/m8 and r/m16
-  by CL and by imm8 (16)
-- i386 (19): `imul.r/m16` `imul.r/m32` `mpsadbw.xmm.xmm/m128.imm8`, and `rcl` `rcr` `rol` `ror` on r/m8 and r/m16
-  by CL and by imm8 (16)
-- m68020 (2): `movepl.di.d` `movepw.di.d`
-- Hexagon v73 (2): `f2_sfinvsqrta` `f2_sfrecipa`; v73-sub (4): `sa1_combine0i` ... `sa1_combine3i`
-
-Some of them (the rotates by imm8) may instead be the encoding's own arithmetic (a count modulo 9 or 17), which
-f590722f8 meant to make free: the probe of the follow-up tells them apart. Of these ISAs only the m68k is priced
-by semantics as a host (src/isa/m68k/cost.lisp), so of their plans only those that could take MOVEP depend on it.
-
 ## Open GitHub issues
 
 - [#124](https://github.com/scarletnx/xspe/issues/124) — rec: the PPU's blocks fill the 256 MiB code region in about 40 minutes of a game's battle

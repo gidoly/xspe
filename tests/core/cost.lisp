@@ -74,3 +74,31 @@
                 ((let ((temp 0)) (psetq temp (reg gpr rn)) (set-reg gpr rd (b2i (= temp 0)))))))
   (multiple-value-bind (e kind) (cost-sem-entry body)
     (format t "~s: ~(~a~) -> ~(~a~) units ~d~%" body (cost-sem-kinds body) kind (cost-units e))))
+
+;; a declared register (:names / file) and a non-immediate operand (:rm, :fixed gpr) are values, while an
+;; encoding field (even sharing a register's name, e.g. Q), an :imm operand, and a DOTIMES loop index over a
+;; static count stay constants of the encoding
+(defisa costt-isa :width 32 :endian :little :state costt-cpu)
+(defregs costt-cpu
+  (r :count 4 :width 64 :role :gpr :names (ax))
+  (q :count 4 :width 64)
+  (flags :width 64 :role :flags :names (cf) :fields ((cf 0))))
+(dolist (spec
+         '((col-field "00000000000000000000000000 q:1 rd:5" nil ((set-reg r rd (* q 2))))
+           (reg-name  "000000000000000000000000000 rd:5" nil ((set-reg r rd (* ax 3))))
+           (reg-cf    "000000000000000000000000000 rd:5" nil ((set-reg r rd (+ cf 1))))
+           (imul-op   "000000000000000000000000000 rd:5"
+                      ((dest :rm gpr 16 :rw))
+                      ((set-reg r rd (* (sext 16 ax) (sext 16 dest)))))
+           (rot-cl    "000000000000000000000000000 rd:5"
+                      ((dest :rm gpr 8 :w) (src :fixed gpr 8 :r :fixed 1))
+                      ((mod (logand src 31) 9)))
+           (rot-imm   "000000000000000000000000000 rd:5"
+                      ((dest :rm gpr 8 :w) (src :imm imm 8 :r))
+                      ((mod (logand src 31) 9)))
+           (movep-k   "000000000000000000000000000 rd:5" nil
+                      ((let ((v 0)) (dotimes (k (ash 16 -3)) (setq v (logior (ash v 8) (* 2 k)))) v)))))
+  (destructuring-bind (name enc ops body) spec
+    (let ((i (register-insn 'costt-isa name enc nil nil body ops)))
+      (multiple-value-bind (e kind) (cost-sem-entry i)
+        (format t "~(~a~): ~(~a~) -> ~(~a~) units ~d~%" name (cost-sem-kinds i) kind (cost-units e))))))

@@ -7,7 +7,7 @@
   "Return the core cost-entry of MeP instruction INSN under MODEL."
   (let ((i (if (symbolp insn) (find-insn 'mep insn) insn)))
     (when (and i (insn-body i))
-      (cost-sem-entry (insn-body i) model 'mep))))
+      (cost-sem-entry (insn-body i) model 'mep i))))
 
 (defun mep-insn-cost-units (insn &optional (model 'generic-cpu))
   "Return integer cost units for MeP instruction INSN under MODEL, preferring 16-bit over 32-bit on ties."

@@ -23,7 +23,7 @@
   "-> the cost-entry of AArch32 instruction INSN (an insn-info) under MODEL, a model of kinds, and the kind
    it is priced as; nil when INSN has no semantics"
   (when (insn-body insn)
-    (cost-sem-entry (insn-body insn) model 'a32)))
+    (cost-sem-entry (insn-body insn) model 'a32 insn)))
 
 (defun a32-fetch-units (bytes host-model)
   "the price of fetching BYTES of code on HOST-MODEL (a model name): BYTES / its :fetch-bytes a cycle"

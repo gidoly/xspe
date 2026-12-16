@@ -6,7 +6,7 @@
 (defun ez80-insn-cost (insn &optional (isa 'ez80) (model 'generic-cpu))
   (let ((i (if (symbolp insn) (find-insn isa insn) insn)))
     (when (insn-body i)
-      (cost-sem-entry (insn-body i) model))))
+      (cost-sem-entry (insn-body i) model nil i))))
 
 (defun ez80-insn-cost-units (insn &optional (isa 'ez80) (model 'generic-cpu))
   (cost-units (ez80-insn-cost insn isa model)))

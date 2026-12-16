@@ -80,7 +80,8 @@
 ;; flags and MXCSR at their architectural positions, LSB-0)
 (defmacro define-x86-regs ()
  `(defregs x86
-  (gpr :count 16 :width 64 :role :gpr :slot x86-gprs)
+  (gpr :count 16 :width 64 :role :gpr :slot x86-gprs
+       :names (rax rcx rdx rbx rsp rbp rsi rdi r8 r9 r10 r11 r12 r13 r14 r15))
   (xmm :count ,(x86-nvec) :width 128 :slot x86-xmm)
   (ymmh :count ,(x86-nvec) :width 128 :slot x86-ymmh :doc "bits 255-128 of ymm n")
   ;; YMMn: XMMn in bits 127-0, YMMHn above ([SDM] Vol. 1, 14.1.1 *(unverified: Vol. 1 is not pinned)*;
@@ -92,7 +93,9 @@
       '((zmmh :count 32 :width 256 :slot x86-zmmh :doc "bits 511-256 of zmm n")
         (zmm :count 32 :width 512 :join (xmm ymmh zmmh))))
   (k :count 8 :width 64 :slot x86-k :doc "AVX-512 opmask registers k0-k7")
-  (rflags :width 64 :role :flags :fields ((cf 0) (pf 2) (af 4) (zf 6) (sf 7) (df 10) (of 11)))
+  (rflags :width 64 :role :flags
+          :names (cf pf af zf sf df of)
+          :fields ((cf 0) (pf 2) (af 4) (zf 6) (sf 7) (df 10) (of 11)))
   (mxcsr :width 32 :fields ((ie 0) (de 1) (ze 2) (oe 3) (ue 4) (pe 5) (daz 6)
                             (im 7) (dm 8) (zm 9) (om 10) (um 11) (pm 12) (rc 13 2) (ftz 15)))
   (fcw :width 16 :fields ((im 0) (dm 1) (zm 2) (om 3) (um 4) (pm 5) (pc 8 2) (rc 10 2)))

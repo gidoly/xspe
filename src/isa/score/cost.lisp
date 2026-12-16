@@ -7,7 +7,7 @@
   "-> the cost-entry of S+core instruction INSN under MODEL."
   (let ((i (if (symbolp insn) (find-insn isa insn) insn)))
     (when (and i (insn-body i))
-      (cost-sem-entry (insn-body i) model))))
+      (cost-sem-entry (insn-body i) model nil i))))
 
 (defun score-insn-cost-units (insn &optional (isa 'score32) (model 'generic-cpu))
   (cost-units (score-insn-cost insn isa model)))

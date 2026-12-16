@@ -9,7 +9,7 @@
                    (find insn (isa-insn-list 'arc16) :key #'insn-name))
                insn)))
     (when (and i (insn-body i))
-      (cost-sem-entry (insn-body i) model))))
+      (cost-sem-entry (insn-body i) model nil i))))
 
 (defun arc-insn-cost-units (insn &optional (model 'generic-cpu))
   (cost-units (arc-insn-cost insn model)))

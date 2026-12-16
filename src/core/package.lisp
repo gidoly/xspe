@@ -121,9 +121,9 @@
     #:shade-const #:shade-set-const #:shade-cc #:shade-set-cc #:shade-addr #:shade-set-addr
     ;; the ISA in scope (isa.lisp) and register files (regs.lisp): docs/norm.md, topic 1
     #:with-isa #:%isa #:*isa-context* #:isa-in-scope #:isa-key #:static-value
-    #:defregs #:reg #:reg0 #:set-reg #:set-reg-ext #:find-regs #:regs-file #:regs-files
+    #:defregs #:reg #:reg0 #:set-reg #:set-reg-ext #:find-regs #:regs-file #:regs-files #:regs-names
     #:regfile #:regfile-p #:rf-name #:rf-count #:rf-width #:rf-storage #:rf-zero #:rf-zero-reads
-    #:rf-slot #:rf-role #:rf-scratch #:rf-fields #:rf-uniform #:rf-doc
+    #:rf-slot #:rf-role #:rf-scratch #:rf-names #:rf-fields #:rf-uniform #:rf-doc
     #:rf-alias #:rf-join #:rf-view-p #:regs-views #:rf-storage-bits
     #:regs-units #:regs-unit #:regs-slots #:regs-family #:regs-lanes #:rf-unit-bits #:defreach #:regs-reach #:regs-reached
     ;; flags as registers (regs.lisp): docs/norm.md, topic 2

@@ -63,7 +63,7 @@
 
   (defun place-interp-units (insn call)
     "INSN interpreted: CALL, and the dearest operation of its semantics"
-    (+ call (cost-units (cost-sem-entry (insn-body insn))))))
+    (+ call (cost-units (cost-sem-entry (insn-body insn) 'generic-cpu (insn-isa insn) insn)))))
 
 (defmacro define-place-prices (isa &key x86 spv)
   "the tables *PLACE-X86* and *PLACE-SPV* of ISA's instructions by index,

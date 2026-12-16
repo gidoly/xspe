@@ -6,7 +6,7 @@
 (defun msp430-insn-cost (insn &optional (model 'generic-cpu))
   (let ((i (if (symbolp insn) (find-insn 'msp430 insn) insn)))
     (when (insn-body i)
-      (cost-sem-entry (insn-body i) model))))
+      (cost-sem-entry (insn-body i) model nil i))))
 
 (defun msp430-insn-cost-units (insn &optional (model 'generic-cpu))
   (cost-units (msp430-insn-cost insn model)))

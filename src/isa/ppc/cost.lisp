@@ -193,7 +193,7 @@
           ((insn-body i)
            (let* ((core::*isa-context* 'ppu)
                   (kinds (remove-if (lambda (k) (member k '(:alu :setcc :shift)))
-                                    (cost-sem-kinds (insn-body i) 64 'ppu))))
+                                    (cost-sem-kinds (insn-body i) 64 'ppu i))))
              (if kinds (first kinds) :alu)))
           (t :alu)))))
 
@@ -206,7 +206,7 @@
               (values (and cls (cost-class-entry model cls)) cls))
             (when (insn-body i)
               (let ((core::*isa-context* 'ppu))
-                (cost-sem-entry (insn-body i) model 'ppu)))))))
+                (cost-sem-entry (insn-body i) model 'ppu i)))))))
 
   (defun ppc-insn-cost-units (insn &optional (model 'cell-ppu))
     "INSN's integer matcher price (COST-UNITS) under MODEL (default CELL-PPU)."

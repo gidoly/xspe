@@ -23,7 +23,7 @@
     ;; the model's ISA in scope: its body's MCALLs expand to its functions
     (when (and i (insn-body i))
       (let ((core::*isa-context* (insn-isa i)))
-        (cost-sem-entry (insn-body i) model)))))
+        (cost-sem-entry (insn-body i) model (insn-isa i) i)))))
 
 (defun m68k-insn-cost-units (m insn &optional (model 'generic-cpu))
   "INSN's price in model M as the matcher sums it (COST-UNITS); nil without semantics"

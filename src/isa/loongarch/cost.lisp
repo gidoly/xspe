@@ -6,7 +6,7 @@
 (defun la-insn-cost (insn &optional (model 'generic-cpu))
   (let ((i (if (symbolp insn) (find-insn 'loongarch insn) insn)))
     (when (insn-body i)
-      (cost-sem-entry (insn-body i) model))))
+      (cost-sem-entry (insn-body i) model nil i))))
 
 (defun la-insn-cost-units (insn &optional (model 'generic-cpu))
   (cost-units (la-insn-cost insn model)))

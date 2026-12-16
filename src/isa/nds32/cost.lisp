@@ -9,7 +9,7 @@
                    (find insn (isa-insn-list 'nds16) :key #'insn-name))
                insn)))
     (when (and i (insn-body i))
-      (cost-sem-entry (insn-body i) model))))
+      (cost-sem-entry (insn-body i) model nil i))))
 
 (defun nds-insn-cost-units (insn &optional (model 'generic-cpu))
   (cost-units (nds-insn-cost insn model)))

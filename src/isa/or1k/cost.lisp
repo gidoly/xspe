@@ -6,7 +6,7 @@
 (defun or1k-insn-cost (insn &optional (model 'generic-cpu))
   (let ((i (if (symbolp insn) (find-insn 'or1k insn) insn)))
     (when (insn-body i)
-      (cost-sem-entry (insn-body i) model))))
+      (cost-sem-entry (insn-body i) model nil i))))
 
 (defun or1k-insn-cost-units (insn &optional (model 'generic-cpu))
   (cost-units (or1k-insn-cost insn model)))

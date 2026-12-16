@@ -336,7 +336,7 @@
    priced as; nil when INSN has no semantics"
   (let ((i (if (symbolp insn) (find-insn 'a64 insn) insn)))
     (when (insn-body i)
-      (cost-sem-entry (insn-body i) model 'a64))))
+      (cost-sem-entry (insn-body i) model 'a64 i))))
 
 (defun a64-insn-cost-units (insn &optional (model 'generic-cpu))
   "INSN's price as the matcher sums it (COST-UNITS); nil without semantics"

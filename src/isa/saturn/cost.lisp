@@ -13,4 +13,4 @@
   "the price of instruction NAME on MODEL (a keyword), as the matcher sums it; nil without semantics"
   (let ((i (find-insn (saturn-model-isa model) name)))
     (when (and i (insn-body i))
-      (cost-units (cost-sem-entry (insn-body i) cost-model)))))
+      (cost-units (cost-sem-entry (insn-body i) cost-model nil i)))))

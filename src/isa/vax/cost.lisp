@@ -112,4 +112,4 @@
                (find insn (isa-insn-list (vax-model-isa m)) :key #'insn-name)
                insn)))
     (when (and i (insn-body i))
-      (cost-sem-entry (insn-body i) model))))
+      (cost-sem-entry (insn-body i) model nil i))))

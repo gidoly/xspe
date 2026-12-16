@@ -5,7 +5,7 @@
 
 (defun bpf-insn-cost (isa instruction &optional (model 'generic-cpu))
   (let ((info (if (symbolp instruction) (find-insn isa instruction) instruction)))
-    (cost-sem-entry (insn-body info) model isa)))
+    (cost-sem-entry (insn-body info) model isa info)))
 
 (defun bpf-insn-cost-units (isa instruction &optional (model 'generic-cpu))
   (cost-units (bpf-insn-cost isa instruction model)))

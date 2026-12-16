@@ -11,7 +11,7 @@
    MODEL, and the kind it is priced as; nil when INSN has no semantics."
   (let ((i (if (symbolp insn) (find-insn 'm32r insn) insn)))
     (when (insn-body i)
-      (cost-sem-entry (insn-body i) model))))
+      (cost-sem-entry (insn-body i) model nil i))))
 
 (defun m32r-insn-cost-units (insn &optional (model 'generic-cpu))
   "INSN's price as the matcher sums it (COST-UNITS); nil without semantics."

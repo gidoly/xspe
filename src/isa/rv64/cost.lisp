@@ -21,7 +21,7 @@
    semantics"
   (let ((i (if (symbolp insn) (find-insn 'rv64 insn) insn)))
     (when (insn-body i)
-      (cost-sem-entry (insn-body i) model))))
+      (cost-sem-entry (insn-body i) model nil i))))
 
 (defun rv64-insn-cost-units (insn &optional (model 'generic-cpu))
   "INSN's price as the matcher sums it (COST-UNITS); nil without semantics"
