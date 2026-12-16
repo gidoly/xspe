@@ -102,15 +102,7 @@
   "the place of a picture of aspect AW:AH in a shown image SW x SH: the largest of that shape, centred, as x |
    y << 16 | w << 32 | h << 48; 0 (all of it) when AW or AH is 0"
   (declare (type u32 sw sh aw ah))
-  (if (or (= aw 0) (= ah 0) (= sw 0) (= sh 0))
-      0
-      (let* ((wide (if (> (* sw ah) (* sh aw)) 1 0))
-             (w (if (= wide 1) (min sw (floor (+ (* sh aw) (floor ah 2)) ah)) sw))
-             (h (if (= wide 1) sh (min sh (floor (+ (* sw ah) (floor aw 2)) aw))))
-             (x (floor (- sw w) 2)) (y (floor (- sh h) 2)))
-        (declare (type u64 w h x y))
-        (logior (ldb (byte 16 0) x) (ash (ldb (byte 16 0) y) 16) (ash (ldb (byte 16 0) w) 32)
-                (ash (ldb (byte 16 0) h) 48)))))
+  (gfx-fit-rect sw sh aw ah))
 
 (defun present-note-no-format (p width height format backend)
   "Count missing format and log once per surface format code -> 1 if newly reported, 0 if already said"

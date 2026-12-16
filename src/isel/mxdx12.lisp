@@ -27,6 +27,8 @@
     #:mxgfx-tex-dim-kind #:mxgfx-tex-view-type #:mxgfx-tex-cache-key #:mxgfx-batch-cap
     #:mxgfx-index-bytes #:mxgfx-max-vertex #:mxgfx-index-stage-info
     #:mxgfx-put-stencil-slice #:mxgfx-wb-color-texel #:mxgfx-do-wb-pixels
+    #:mxgfx-surface-row-bytes #:mxgfx-tex-layers #:mxgfx-unit-dim-ok-p
+    #:mxgfx-tsc-sampler-key #:mxgfx-with-clamped-sampler #:mxgfx-clear-rect-info
     #:gpu-page-walk #:gpu-gfx-normalize-viewports #:gpu-gfx-clamp-scissor
     #:gpu-tex-levels #:gpu-bl-level-bh #:gpu-bl-level-bd)
   (:import-from :isa.sm53
@@ -353,7 +355,7 @@
 (defun mx-dx12-tex-stage-fits-p (stage-bytes)
   "true when STAGE-BYTES fit in the remaining 512-byte-aligned texture staging buffer"
   (declare (type (unsigned-byte 32) stage-bytes))
-  (let ((aligned (logand (wrap 32 (+ (host-dx12p-tex-stage-used) 511)) (lognot 511))))
+  (let ((aligned (gfx-align-up-u32 (host-dx12p-tex-stage-used) 512)))
     (declare (type (unsigned-byte 32) aligned))
     (<= (+ aligned stage-bytes) (+mx-dx12-tex-stage-size+))))
 
@@ -509,7 +511,7 @@
   (present:with-rtcache-slot (rc slot img gva w h mxfmt dxgifmt layout pitch tile bh bd linear-p)
     (when (mx-dx12-valid-va-p gva)
       (let* ((hpp (mx-dx12-target-bpp mxfmt nil))
-             (wb (if (= linear-p 1) (max pitch (* w hpp)) (if (> pitch 0) pitch (* w hpp))))
+             (wb (mxgfx-surface-row-bytes w pitch linear-p hpp))
              (xfm (isa.dx12:dx12-format-transform mxfmt :color))
              (max-t (max 64 (min (+mx-dx12-tile-px+)
                                  (floor (floor (+mx-dx12-writeback-size+) (max 1 (* hpp (+mx-dx12-tile-px+)))) 1)))))
@@ -529,7 +531,7 @@
   (present:with-rtcache-slot (rc slot img gva w h mxfmt dxgifmt layout pitch tile bh bd linear-p)
     (when (mx-dx12-valid-va-p gva)
       (let* ((bpp (mx-dx12-target-bpp mxfmt t))
-             (wb (if (= linear-p 1) (max pitch (* w bpp)) (if (> pitch 0) pitch (* w bpp))))
+             (wb (mxgfx-surface-row-bytes w pitch linear-p bpp))
              (d32f (= dxgifmt (isa.dx12:dx12-value "DXGI_FORMAT_D32_FLOAT_S8X24_UINT"))))
         (declare (type (unsigned-byte 32) bpp wb))
         (multiple-value-bind (zcode d-hbpp s-hbpp) (mxgfx-depth-wb-info mxfmt)
@@ -678,19 +680,13 @@
   (unless (isa.sm53::mx-render-on-p ch)
     (return-from mx-dx12-clear nil))
   (let* ((gfx *mx-gfx*)
-         (cmask (logand (gs clear write-mask) #xF))
-         ;; UNVERIFIED on RTX 4090: zero stencil-mask skip, cmask=0 color skip, and negative gx/gy clipping.
-         (aspects (logand (gs clear aspects) (if (= (gs clear stencil-mask) 0) (lognot 4) #xFF)))
-         (pw (max 1 (gs pass width)))
-         (ph (max 1 (gs pass height)))
          (att (gs clear attachment))
          (cimg 0)
          (dimg 0))
-    (declare (type (unsigned-byte 32) pw ph att cimg dimg)
-             (type (unsigned-byte 8) cmask aspects))
-    (multiple-value-bind (x0 y0 cw ch-px)
-        (mxgfx-clamp-rect (gs clear x) (gs clear y) (gs clear width) (gs clear height) pw ph)
-      (declare (type (signed-byte 32) x0 y0) (type (unsigned-byte 32) cw ch-px))
+    (declare (type (unsigned-byte 32) att cimg dimg))
+    (multiple-value-bind (x0 y0 cw ch-px pw ph cmask aspects) (mxgfx-clear-rect-info gfx)
+      (declare (type (signed-byte 32) x0 y0) (type (unsigned-byte 32) cw ch-px pw ph)
+               (type (unsigned-byte 8) cmask aspects))
       (when (or (= cw 0) (= ch-px 0) (= aspects 0))
         (return-from mx-dx12-clear nil))
       (present:present-frame p)
@@ -859,7 +855,7 @@
       (let* ((code (gs texture u format))
              (raw-d (gs texture u depth))
              (d (if d3 raw-d 1))
-             (layers (cond (is-cube 6) ((not d3) (max 1 raw-d)) (t 1)))
+             (layers (mxgfx-tex-layers d3 is-cube raw-d))
              (comps (mxgfx-tex-comps code))
            (ds-repack (mxgfx-ds-repack-p comps))
            (srgb-bit (if (/= (gs texture u srgb) 0) 1 0))
@@ -1037,36 +1033,17 @@
   "cached or newly created DX12 sampler id for *MX-GFX* sampler U; clamps to point/no-compare when INT-P /= 0"
   (declare (type present:present p) (type (unsigned-byte 32) u) (type (unsigned-byte 8) force-cmp int-p))
   (let ((c *mx-dx12-units*)
-        (key (present:present-mix +gfx-fnv-offset+ (logior force-cmp (ash int-p 8)))))
+        (key (mxgfx-tsc-sampler-key force-cmp int-p *mx-tsc*)))
     (declare (type (unsigned-byte 64) key))
-    (dotimes (i 8) (setq key (present:present-mix key (aref *mx-tsc* i))))
     (dotimes (i (+mx-dx12-samplers+))
       (when (and (= (aref (mxdu-smp-key c) i) key) (/= (aref (mxdu-smp-id c) i) 0))
         (return-from mx-dx12-sampler (aref (mxdu-smp-id c) i))))
     (let* ((ar (present:pr-arena p))
            (desc (isa.dx12:dx12-alloc ar "Dx12SamplerDesc"))
-           (gfx *mx-gfx*)
-           (saved-cmp (gs sampler u compare-enable))
-           (saved-min (gs sampler u min-filter))
-           (saved-mag (gs sampler u mag-filter))
-           (saved-mip (gs sampler u mipmap-mode))
-           (saved-aniso (gs sampler u anisotropy)))
-      (declare (type (unsigned-byte 64) desc)
-               (type (unsigned-byte 8) saved-cmp saved-min saved-mag saved-mip)
-               (type single-float saved-aniso))
-      (when (or (= force-cmp 0) (/= int-p 0))
-        (setf (gs sampler u compare-enable) 0))
-      (when (/= int-p 0)
-        (setf (gs sampler u min-filter) (gfx-code filter nearest)
-              (gs sampler u mag-filter) (gfx-code filter nearest)
-              (gs sampler u mipmap-mode) (gfx-code mipmap-mode nearest)
-              (gs sampler u anisotropy) 1.0))
-      (isa.dx12:dx12-fill-sampler-desc ar desc gfx u (if (/= int-p 0) 0 force-cmp))
-      (setf (gs sampler u compare-enable) saved-cmp
-            (gs sampler u min-filter) saved-min
-            (gs sampler u mag-filter) saved-mag
-            (gs sampler u mipmap-mode) saved-mip
-            (gs sampler u anisotropy) saved-aniso)
+           (gfx *mx-gfx*))
+      (declare (type (unsigned-byte 64) desc))
+      (mxgfx-with-clamped-sampler gfx u force-cmp int-p
+        (isa.dx12:dx12-fill-sampler-desc ar desc gfx u (if (/= int-p 0) 0 force-cmp)))
       (gfx-ring-store slot (+mx-dx12-samplers+) (mxdu-smp-next c) (mxdu-smp-id c)
                       present:host-dx12p-sampler-free
                       (present:host-dx12p-sampler-make desc)
@@ -1137,9 +1114,7 @@
                  (type (unsigned-byte 32) code comps host-dxf base-dxf
                        st-dxf srv-dxf mapping view-type levels))
         (cond ((or (and shadow (or (not depth) (/= int-p 0)))
-                   (and is-array (or d3 is-cube))
-                   (not (eq d3 (= dim (gfx-code shade-dim dim-3d))))
-                   (not (eq is-cube (= dim (gfx-code shade-dim dim-cube)))))
+                   (not (mxgfx-unit-dim-ok-p d3 is-cube is-array dim)))
                7)
               (t
                (let ((srv (mx-dx12-srv image srv-dxf view-type mapping levels))
@@ -1205,7 +1180,7 @@
           (declare (type (unsigned-byte 32) e sz) (type (unsigned-byte 64) addr))
           (if (and (mx-dx12-valid-va-p addr) (> sz 0))
               (let* ((csz (min #x10000 (mxgfx-clamp-span addr sz)))
-                     (asz (logand (+ csz 255) (lognot 255)))
+                     (asz (gfx-align-up-u32 csz 256))
                      (off (present:present-reserve-upload p asz 256 0)))
                 (declare (type (unsigned-byte 32) csz asz off))
                 (when (= off #xFFFFFFFF)

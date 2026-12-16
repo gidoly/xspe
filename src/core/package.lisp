@@ -50,6 +50,10 @@
     #:gfx-zero-table #:gfx-clear-table #:gfx-drop-matching #:gfx-ring-store
     #:gfx-clear-vb-slot #:gfx-clear-targets #:gfx-depth-state-info
     #:gfx-write-overlay-quad-cbv #:gfx-hash-graphics-pipeline
+    #:gfx-align-up-u32 #:gfx-align-up-u64 #:gfx-pack4 #:gfx-surface-row-bytes
+    #:gfx-texture-3d-p #:gfx-texture-cube-p #:gfx-texture-d2-array-p #:gfx-texture-cube-array-p
+    #:gfx-cbuf-span-ok-p #:gfx-clamp-edge-p #:gfx-fit-rect #:gfx-put-4x32
+    #:gfx-drain-retire-queue #:gfx-ring-alloc-slot #:define-gfx-pipeline-copy-fn
     ;; cost models (cost.lisp): one per host ISA, chosen at build time
     #:defcostmodel #:cost-entry #:make-cost-entry #:cost-entry-p #:cost-lat #:cost-rtp #:cost-uops
     #:cost-ports #:cost-src #:cost-model #:cost-model-p #:costm-name #:costm-isa #:costm-role #:costm-unit
@@ -96,7 +100,7 @@
     #:deftexfmt #:texfmt-code #:texfmt #:texfmt-p #:make-texfmt #:tf-name #:tf-code #:tf-words #:tf-codec
     #:tf-block #:tf-channels #:tf-usage #:tf-host #:tf-props #:*texfmts* #:texfmt-register #:texfmt-find
     #:texfmt-fields #:texfmt-field #:texfmt-block-bytes #:texfmt-used-fields #:texfmt-plan #:texfmt-select
-    #:texfmt-prefix-p #:texfmt-bridge-pairs #:define-texfmt-bridge #:define-texfmt-num-kind-fn
+    #:texfmt-prefix-p #:texfmt-bridge-pairs #:define-texfmt-bridge #:define-texfmt-num-kind-fn #:define-texfmt-bytes-fn
     #:texfmt-cost #:texfmt-swizzle #:texfmt-repack-form #:texfmt-widen #:texfmt-f16-f32-bits
     #:texfmt-f24-f32-bits #:texfmt-f32-unorm #:texfmt-uf-f32-bits #:texfmt-f32-uf #:texfmt-load-form #:texfmt-store-form #:texfmt-store-kind-form #:define-texfmt-texel
     #:defcodec-const #:defcodec-table #:defcodec-fn #:*codec-consts* #:*codec-tables* #:*codec-fns*

@@ -899,3 +899,231 @@
               (present:present-picture-put (+ (* dy dw) dx) (mx-show-cpu-pixel format raw)))))))
     (present:present-show)
     1))
+
+;;; ---- shared Maxwell 3D / GMMU / TIC / surface helpers (shared by gpuvk.lisp and gpudx12.lisp) -------------
+
+(defun mx-gmmu-read8 (gva)
+  "Read an 8-bit value from 40-bit GMMU address GVA."
+  (declare (type (unsigned-byte 64) gva))
+  (pt-read gmmu 8 gva))
+
+(defun mx-gmmu-read16 (gva)
+  "Read a little-endian 16-bit value from 40-bit GMMU address GVA (unaligned safe)."
+  (declare (type (unsigned-byte 64) gva))
+  (if (= (logand gva 1) 0)
+      (pt-read gmmu 16 gva)
+      (logior (pt-read gmmu 8 gva) (ash (pt-read gmmu 8 (+ gva 1)) 8))))
+
+(defun mx-gmmu-read32 (gva)
+  "Read a little-endian 32-bit value from 40-bit GMMU address GVA (unaligned safe)."
+  (declare (type (unsigned-byte 64) gva))
+  (if (= (logand gva 3) 0)
+      (mx-gpu-read32 gva)
+      (logior (pt-read gmmu 8 gva) (ash (pt-read gmmu 8 (+ gva 1)) 8)
+              (ash (pt-read gmmu 8 (+ gva 2)) 16) (ash (pt-read gmmu 8 (+ gva 3)) 24))))
+
+(defun mx-gmmu-read64 (gva)
+  "Read a little-endian 64-bit value from 40-bit GMMU address GVA."
+  (declare (type (unsigned-byte 64) gva))
+  (logior (mx-gmmu-read32 gva) (ash (mx-gmmu-read32 (+ gva 4)) 32)))
+
+(defun mx-gmmu-write8 (gva v)
+  "Write an 8-bit value V to 40-bit GMMU address GVA."
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 8) v))
+  (pt-write gmmu 8 gva v)
+  nil)
+
+(defun mx-gmmu-write16 (gva v)
+  "Write a little-endian 16-bit value V to 40-bit GMMU address GVA (unaligned safe)."
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 16) v))
+  (if (= (logand gva 1) 0)
+      (pt-write gmmu 16 gva v)
+      (progn (pt-write gmmu 8 gva (logand v #xFF))
+             (pt-write gmmu 8 (+ gva 1) (ash v -8))))
+  nil)
+
+(defun mx-gmmu-write32 (gva v)
+  "Write a little-endian 32-bit value V to 40-bit GMMU address GVA (unaligned safe)."
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
+  (if (= (logand gva 3) 0)
+      (pt-write gmmu 32 gva v)
+      (dotimes (k 4) (pt-write gmmu 8 (+ gva k) (logand (ash v (* -8 k)) #xFF))))
+  nil)
+
+(defun mx-gmmu-write64 (gva v)
+  "Write a little-endian 64-bit value V to 40-bit GMMU address GVA."
+  (declare (type (unsigned-byte 64) gva v))
+  (mx-gmmu-write32 gva (ldb (byte 32 0) v))
+  (mx-gmmu-write32 (+ gva 4) (ldb (byte 32 32) v))
+  nil)
+
+(defun mx-sph-read (gva out)
+  "Read the 20-word program header at GPU address GVA into OUT."
+  (declare (type (unsigned-byte 64) gva) (type (simple-array (unsigned-byte 32) (20)) out))
+  (dotimes (i 20) (setf (aref out i) (mx-gpu-read32 (+ gva (* 4 i)))))
+  out)
+
+(defun mx-code-hash (h gva words)
+  "Mix WORDS 32-bit words at GPU address GVA into FNV-1a accumulator H."
+  (declare (type (unsigned-byte 64) h gva) (type (unsigned-byte 32) words))
+  (dotimes (i words h)
+    (setq h (gfx-mix h (mx-gpu-read32 (+ gva (* 4 i)))))))
+
+(defun mx-pool-ok-p (pool idx)
+  "Non-nil when entry IDX in TIC/TSC pool at POOL lies inside Maxwell 40-bit GMMU VA space."
+  (declare (type (unsigned-byte 64) pool) (type (unsigned-byte 32) idx))
+  (let ((i64 idx))
+    (declare (type (unsigned-byte 64) i64))
+    (and (/= pool 0) (< pool #x10000000000) (<= (+ pool (* i64 32) 32) #x10000000000))))
+
+(defun mx-cbuf-ok-p (addr size w)
+  "Non-nil when 32-bit word W fits inside [ADDR, ADDR + SIZE) and 40-bit GMMU VA space."
+  (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) size w))
+  (gfx-cbuf-span-ok-p addr size w #x10000000000))
+
+(defun mx-cbuf-word (stage bank w)
+  "Read word W of STAGE's constant bank BANK in *MX-GFX*, 0 past the bank's size or invalid bank."
+  (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 32) bank w))
+  (if (or (>= bank 18) (>= w #x4000))
+      0
+      (let* ((gfx *mx-gfx*)
+             (e (+ (* 18 (if (= stage (gfx-code shade-stage vertex)) 0 4)) bank))
+             (size (gs constant-buffer e size)) (address (gs constant-buffer e address)))
+        (declare (type (unsigned-byte 32) e size) (type (unsigned-byte 64) address))
+        (if (mx-cbuf-ok-p address size w) (mx-gpu-read32 (+ address (* 4 w))) 0))))
+
+(defun mx-handle (ch stage w)
+  "Read handle word W from STAGE's SET_BINDLESS_TEXTURE constant bank, 0 past the bank's size."
+  (declare (type (unsigned-byte 32) ch w) (type (unsigned-byte 8) stage))
+  (let* ((gfx *mx-gfx*)
+         (bank (mxf :3d set-bindless-texture constant-buffer-slot-select (reg-3d ch set-bindless-texture)))
+         (e (+ (* 18 (if (= stage (gfx-code shade-stage vertex)) 0 4)) bank))
+         (size (gs constant-buffer e size)) (address (gs constant-buffer e address)))
+    (declare (type (unsigned-byte 32) bank e size) (type (unsigned-byte 64) address))
+    (if (mx-cbuf-ok-p address size w) (mx-gpu-read32 (+ address (* 4 w))) 0)))
+
+(defun mx-eval-bindless (stage tag)
+  "Evaluate a bindless handle descriptor TAG against STAGE's current constant banks -> 32-bit handle."
+  (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 64) tag))
+  (let ((mode (isel:htag-mode tag)) (op (isel:htag-op tag)))
+    (declare (type (unsigned-byte 8) mode op))
+    (case mode
+      (1 (mx-cbuf-word stage (isel:htag-bank1 tag) (isel:htag-off1 tag)))
+      (2 (let ((a (mx-cbuf-word stage (isel:htag-bank1 tag) (isel:htag-off1 tag)))
+               (b (mx-cbuf-word stage (isel:htag-bank2 tag) (isel:htag-off2 tag))))
+           (logand (if (= op 0) (logior a b) (+ a b)) #xFFFFFFFF)))
+      (3 (isel:htag-imm tag))
+      (4 (let ((a (mx-cbuf-word stage (isel:htag-bank1 tag) (isel:htag-off1 tag)))
+               (b (isel:htag-imm tag)))
+           (logand (if (= op 0) (logior a b) (+ a b)) #xFFFFFFFF)))
+      (otherwise 0))))
+
+(defun mx-unit-handle (ch stage entry u word)
+  "Texture/sampler handle for unit U of program ENTRY (STAGE) from bindless tag or bound handle WORD."
+  (declare (type (unsigned-byte 32) ch entry u word) (type (unsigned-byte 8) stage))
+  (let ((tag (present::progs-unit-bindless entry u)))
+    (declare (type (unsigned-byte 64) tag))
+    (if (= tag 0) (mx-handle ch stage (logand word #xFFFF)) (mx-eval-bindless stage tag))))
+
+(defun mx-tex-stencil-offset (comps)
+  "Guest byte offset of the stencil byte within a texel of TIC COMPONENTS code COMPS, or -1 if none."
+  (declare (type (unsigned-byte 32) comps))
+  (case comps (#x29 0) (#x2B 3) (#x30 4) (otherwise -1)))
+
+(defun mx-stencil-component (comps)
+  "Canonical component-swizzle of the stencil channel in TIC COMPONENTS code COMPS, or 0 for none."
+  (declare (type (unsigned-byte 32) comps))
+  (case comps
+    ((#x0E #x29) (gfx-code component-swizzle r))
+    ((#x0D #x2B #x30) (gfx-code component-swizzle g))
+    (otherwise 0)))
+
+(defun mx-reads-stencil-p (gfx u comps)
+  "Non-nil when unit U of GFX samples the stencil channel of a depth/stencil format."
+  (declare (type gfx gfx) (type (unsigned-byte 32) u comps))
+  (let ((sc (mx-stencil-component comps)))
+    (declare (type (unsigned-byte 32) sc))
+    (and (/= sc 0) (= (gs texture u swizzle-r) sc))))
+
+(defun mx-depth-swizzle (gfx u sc stencil-p)
+  "Packed 4-channel component mapping for depth or stencil view of unit U."
+  (declare (type gfx gfx) (type (unsigned-byte 32) u sc))
+  (gfx-map-swizzle gfx u s gfx-pack4
+    (gfx-depth-swizzle-component s sc stencil-p (gfx-code component-swizzle r))))
+
+(defun mx-bytes-hash-step (h gva bytes)
+  "Advance FNV-1a digest H over BYTES guest bytes at GVA without logging unmapped pages."
+  (declare (type (unsigned-byte 64) h gva bytes))
+  (let ((done 0))
+    (declare (type (unsigned-byte 64) done))
+    (loop while (< done bytes)
+          do (let* ((va (wrap 64 (+ gva done)))
+                    (rem (- bytes done))
+                    (page-rem (- 4096 (logand va 4095)))
+                    (n (wrap 32 (if (< rem page-rem) rem page-rem)))
+                    (cpu (gmmu-translate va)))
+               (declare (type (unsigned-byte 64) va rem page-rem cpu) (type (unsigned-byte 32) n))
+               (if (= cpu 0)
+                   (setq h (gfx-mix h n))
+                   (let ((a (ldb (byte 39 0) cpu)) (k 0))
+                     (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) k))
+                     (when (= (logand a 7) 0)
+                       (loop while (<= (+ k 8) n)
+                             do (setq h (gfx-mix h (wmem-read 64 (+ a k))) k (+ k 8))))
+                     (loop while (<= (+ k 4) n)
+                           do (setq h (gfx-mix h (wmem-read 32 (+ a k))) k (+ k 4)))
+                     (loop while (< k n)
+                           do (setq h (gfx-mix h (wmem-read 8 (+ a k))) k (+ k 1)))))
+               (setq done (+ done n))))
+    h))
+
+(defun mx-bytes-hash (gva bytes)
+  "Non-zero 64-bit FNV-1a digest of BYTES guest bytes at GVA without logging unmapped pages."
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) bytes))
+  (let ((h (mx-bytes-hash-step +gfx-fnv-offset+ gva bytes)))
+    (declare (type (unsigned-byte 64) h))
+    (if (= h 0) 1 h)))
+
+(defun mx-pitch-band-hash (gva wb pitch band-rows)
+  "Non-zero 64-bit FNV-1a digest of BAND-ROWS rows (WB bytes per row, PITCH stride) from GVA."
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) wb pitch band-rows))
+  (let ((h +gfx-fnv-offset+) (wb64 wb) (p64 pitch) (r64 band-rows))
+    (declare (type (unsigned-byte 64) h wb64 p64 r64))
+    (if (= pitch wb)
+        (setq h (mx-bytes-hash-step h gva (* wb64 r64)))
+        (dotimes (r band-rows)
+          (let ((rk64 r))
+            (declare (type (unsigned-byte 64) rk64))
+            (setq h (mx-bytes-hash-step h (wrap 64 (+ gva (* rk64 p64))) wb64)))))
+    (if (= h 0) 1 h)))
+
+(defun mx-surface-span (w h pitch layout tile bpp)
+  "Guest memory byte span for surface W x H with PITCH, LAYOUT, TILE, and BPP."
+  (declare (type (unsigned-byte 32) w h pitch bpp) (type (unsigned-byte 8) layout tile))
+  (let ((wb (if (> pitch 0) pitch (* w bpp))))
+    (declare (type (unsigned-byte 32) wb))
+    (if (= layout (gfx-code texture-layout linear))
+        (* (wrap 64 wb) h)
+        (mx-bl-size wb h 1 (logand tile 15) (ash tile -4)))))
+
+(defun mx-surface-va (gva x y bpp wb h bh bd linear-p)
+  "Guest GPU VA of pixel (X, Y) in a linear or block-linear surface at GVA."
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) x y bpp wb h bh bd))
+  (if linear-p
+      (let ((y64 y))
+        (declare (type (unsigned-byte 64) y64))
+        (wrap 64 (+ gva (* y64 wb) (* x bpp))))
+      (wrap 64 (+ gva (mx-bl-offset (* x bpp) y 0 wb h bh bd)))))
+
+(defun mx-draw-texture-params (ch)
+  "Decode Maxwell 3D DRAW_TEXTURE registers on channel CH -> (values handle x0 y0 w h du dv sx0 sy0)."
+  (declare (type (unsigned-byte 32) ch))
+  (macrolet ((fx12 (r) `(/ (float (sext 32 (reg-3d ch ,r)) 1d0) 4096.0d0))
+             (fx32 (hi lo) `(/ (float (sext 64 (logior (ash (reg-3d ch ,hi) 32) (reg-3d ch ,lo))) 1d0) 4294967296.0d0)))
+    (values (logior (ash (logand (reg-3d ch draw-texture-src-sampler) #xFFF) 20)
+                    (logand (reg-3d ch draw-texture-src-texture) #xFFFFF))
+            (fx12 draw-texture-dst-x0) (fx12 draw-texture-dst-y0)
+            (fx12 draw-texture-dst-width) (fx12 draw-texture-dst-height)
+            (fx32 draw-texture-dx-du-int draw-texture-dx-du-frac)
+            (fx32 draw-texture-dy-dv-int draw-texture-dy-dv-frac)
+            (fx12 draw-texture-src-x0) (fx12 draw-texture-src-y0))))

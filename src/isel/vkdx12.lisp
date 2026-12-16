@@ -238,10 +238,7 @@
               (macrolet ((barrier (from-s to-s)
                            `(isa.dx12:host-dx12-cmd-resource-barrier-transition
                              cmd uav-buf (isa.dx12:dx12-value ,from-s) (isa.dx12:dx12-value ,to-s) #xFFFFFFFF)))
-                (present:present-put32 uoff w0)
-                (present:present-put32 (wrap 32 (+ uoff 4)) w1)
-                (present:present-put32 (wrap 32 (+ uoff 8)) 0)
-                (present:present-put32 (wrap 32 (+ uoff 12)) 0)
+                (gfx-put-4x32 present:present-put32 uoff w0 w1 0 0)
                 (isa.dx12:host-dx12-cmd-copy-buffer-region
                  cmd uav-buf 0 (present:host-dx12p-upload-buffer 0) uoff 256)
                 (barrier "D3D12_RESOURCE_STATE_COPY_DEST" "D3D12_RESOURCE_STATE_UNORDERED_ACCESS")

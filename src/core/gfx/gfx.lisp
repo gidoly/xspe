@@ -1308,6 +1308,135 @@
         (when (and (> lbd 0) (<= ld (ash 1 (- lbd 1)))) (setq lbd (- lbd 1)))))
     lbd))
 
+(defun gfx-align-up-u32 (val align)
+  "Align 32-bit unsigned VAL up to power-of-two ALIGN."
+  (declare (type u32 val align))
+  (let ((mask (wrap 32 (- align 1))))
+    (declare (type u32 mask))
+    (logand (wrap 32 (+ val mask)) (lognot mask))))
+
+(defun gfx-align-up-u64 (val align)
+  "Align 64-bit unsigned VAL up to power-of-two ALIGN."
+  (declare (type u64 val) (type u32 align))
+  (let ((mask (wrap 64 (- align 1))))
+    (declare (type u64 mask))
+    (logand (wrap 64 (+ val mask)) (lognot mask))))
+
+(defun gfx-pack4 (c0 c1 c2 c3)
+  "Pack four 8-bit components C0..C3 into a 32-bit word."
+  (declare (type u32 c0 c1 c2 c3))
+  (logior c0 (ash c1 8) (ash c2 16) (ash c3 24)))
+
+(defun gfx-surface-row-bytes (width pitch linear-p bpp)
+  "Byte stride of one surface row given WIDTH, PITCH, LINEAR-P, and BPP."
+  (declare (type u32 width pitch bpp))
+  (if linear-p
+      (max pitch (* width bpp))
+      (if (> pitch 0) pitch (* width bpp))))
+
+(defun gfx-texture-3d-p (kind)
+  "Non-nil when canonical texture-kind KIND is 3D."
+  (declare (type u8 kind))
+  (= kind (gfx-code texture-kind d3)))
+
+(defun gfx-texture-cube-p (kind)
+  "Non-nil when canonical texture-kind KIND is a cubemap (plain or shadow)."
+  (declare (type u8 kind))
+  (or (= kind (gfx-code texture-kind cube)) (= kind (gfx-code texture-kind cube-shadow))))
+
+(defun gfx-texture-d2-array-p (kind)
+  "Non-nil when canonical texture-kind KIND is a 2D array (plain or shadow)."
+  (declare (type u8 kind))
+  (or (= kind (gfx-code texture-kind d2-array)) (= kind (gfx-code texture-kind d2-array-shadow))))
+
+(defun gfx-texture-cube-array-p (kind)
+  "Non-nil when canonical texture-kind KIND is a cubemap array (plain or shadow)."
+  (declare (type u8 kind))
+  (or (= kind (gfx-code texture-kind cube-array)) (= kind (gfx-code texture-kind cube-array-shadow))))
+
+(defun gfx-cbuf-span-ok-p (addr size word limit)
+  "Non-nil when 32-bit word index WORD lies inside [ADDR, ADDR + SIZE) and [1, LIMIT)."
+  (declare (type u64 addr limit) (type u32 size word))
+  (let* ((w64 word)
+         (off (* 4 w64)))
+    (declare (type u64 w64 off))
+    (and (/= addr 0) (< addr limit) (<= (+ off 4) size) (<= (+ addr off 4) limit))))
+
+(defun gfx-clamp-edge-p (mode)
+  "Non-nil when canonical sampler ADDRESS-MODE clamps to edge or clamp."
+  (declare (type u8 mode))
+  (or (= mode (gfx-code address-mode clamp-to-edge)) (= mode (gfx-code address-mode clamp))))
+
+(defun gfx-fit-rect (sw sh aw ah)
+  "Fit aspect AW:AH centered inside SW x SH -> x | (y << 16) | (w << 32) | (h << 48), or 0 when degenerate."
+  (declare (type u32 sw sh aw ah))
+  (if (or (= aw 0) (= ah 0) (= sw 0) (= sh 0))
+      0
+      (let* ((wide (if (> (* sw ah) (* sh aw)) 1 0))
+             (w (if (= wide 1) (min sw (floor (+ (* sh aw) (floor ah 2)) ah)) sw))
+             (h (if (= wide 1) sh (min sh (floor (+ (* sw ah) (floor aw 2)) aw))))
+             (x (floor (- sw w) 2)) (y (floor (- sh h) 2)))
+        (declare (type u64 w h x y))
+        (logior (ldb (byte 16 0) x) (ash (ldb (byte 16 0) y) 16) (ash (ldb (byte 16 0) w) 32)
+                (ash (ldb (byte 16 0) h) 48)))))
+
+(defmacro gfx-put-4x32 (put32-fn off w0 w1 w2 w3)
+  "Write four 32-bit words W0..W3 at consecutive 4-byte offsets from OFF via PUT32-FN."
+  `(progn
+     (,put32-fn (wrap 32 ,off) ,w0)
+     (,put32-fn (wrap 32 (+ ,off 4)) ,w1)
+     (,put32-fn (wrap 32 (+ ,off 8)) ,w2)
+     (,put32-fn (wrap 32 (+ ,off 12)) ,w3)))
+
+(defmacro gfx-drain-retire-queue (in-flight-p cur prev cnt prev-cnt free-fn)
+  "Free retired handles in CUR/PREV queues, deferring by one frame when IN-FLIGHT-P is true."
+  `(if ,in-flight-p
+       (progn
+         (dotimes (i ,prev-cnt)
+           (unless (= (aref ,prev i) 0) (,free-fn (aref ,prev i))))
+         (dotimes (i ,cnt)
+           (setf (aref ,prev i) (aref ,cur i)))
+         (setf ,prev-cnt ,cnt ,cnt 0))
+       (progn
+         (dotimes (i ,cnt)
+           (unless (= (aref ,cur i) 0) (,free-fn (aref ,cur i))))
+         (setf ,cnt 0))))
+
+(defmacro gfx-ring-alloc-slot (slot-var count-place next-place cap evict-form &body body)
+  "Bind SLOT-VAR to the next free or ring-evicted slot in 0..CAP-1, running EVICT-FORM on wrap, then BODY."
+  `(let ((,slot-var 0))
+     (declare (type u32 ,slot-var))
+     (if (< ,count-place ,cap)
+         (progn
+           (setq ,slot-var ,count-place)
+           (setf ,count-place (+ ,count-place 1)))
+         (progn
+           (setq ,slot-var ,next-place)
+           (setf ,next-place (mod (+ ,slot-var 1) ,cap))
+           ,@(when evict-form (list evict-form))))
+     ,@body))
+
+(defmacro define-gfx-pipeline-copy-fn (name &key doc)
+  "Define (NAME src dst) copying baked graphics pipeline fields from SRC into DST."
+  (let ((pipe-groups '("PROGRAM" "PRIMITIVE" "RASTER" "DEPTH-BIAS" "DEPTH" "STENCIL"
+                       "STENCIL-FACE" "MULTISAMPLE" "COLOR-TARGET" "DEPTH-TARGET"
+                       "BLEND" "LOGIC-OP" "VERTEX-ATTRIBUTE")))
+    `(defun ,name (src dst)
+       ,@(when doc (list doc))
+       (declare (type gfx src dst))
+       ,@(loop for f in *gfx-fields*
+               for gname = (symbol-name (gff-group f))
+               for fname = (symbol-name (gff-name f))
+               when (or (member gname pipe-groups :test #'string=)
+                        (and (string= gname "VERTEX-BINDING")
+                             (member fname '("INPUT-RATE" "DIVISOR") :test #'string=)))
+                 collect (let ((acc (gfx-sym 'gfx (gff-slot f))))
+                           (if (and (gff-index f) (not (gff-count f)))
+                               `(dotimes (i ,(gff-index f))
+                                  (setf (aref (,acc dst) i) (aref (,acc src) i)))
+                               `(setf (,acc dst) (,acc src)))))
+       0)))
+
 ;;; ---- the state planner: register values from wanted fields, by inverting a description -------
 ;;;
 ;;; A GPU host whose registers are described as their meaning on this state (a DEFVD body, the

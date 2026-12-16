@@ -17,4 +17,5 @@ clamp-scissors s0=(0 8 36 56) s1=(10 20 54 44) align256=2048
 vb-bytes v=320 inst=64
 overlay-quad ndc=(3212836864 1065353216 0 1056964608) uv=(1031798784 1040187392 1058013184 1052770304)
 wave8 mix=#xA3B5F56B08296D07 va=(4096 0) depth=(1 0) clr=(1 #x0 #x0) sw=#x2010401 pk/=0=1 freed=66
+wave9 align=(512 #x100001000) pk=#x44332211 rb=(64 64) flags=(1 1 1) fit=(0 14 64 36) w=(10 20 30 40) ret=5 ring=(2 1 1) pipe=(2 1 1)
 [exit 0]

@@ -6,6 +6,7 @@
 (in-package :core)
 
 (setq *print-pretty* nil)
+(define-gfx-pipeline-copy-fn test-pipe-copy)
 
 (let ((g (make-gfx)))
   ;; 1. Vertex attributes: 32 slots (0..31)
@@ -198,3 +199,48 @@
                   h0 va-ok va-bad (if d-on 1 0) (if d-dirty 1 0)
                   (gfx-ref pg color-target count) (gfx-ref pg attachment 0 view)
                   (gfx-ref pg vertex-buffer 2 address) sw (if (/= pk1 0) 1 0) freed))))))
+
+  ;; 10. Wave 9 shared alignment, pack4, surface row bytes, texture kinds, cbuf span, fit rect, retire/ring, pipeline copy
+  (let* ((a32 (gfx-align-up-u32 300 256))
+         (a64 (gfx-align-up-u64 #x100000001 4096))
+         (pk4 (gfx-pack4 #x11 #x22 #x33 #x44))
+         (rb-lin (gfx-surface-row-bytes 16 32 t 4))
+         (rb-bl (gfx-surface-row-bytes 16 0 nil 4))
+         (tk-ok (and (gfx-texture-3d-p (gfx-code texture-kind d3))
+                     (gfx-texture-cube-p (gfx-code texture-kind cube-shadow))
+                     (gfx-texture-d2-array-p (gfx-code texture-kind d2-array))
+                     (gfx-texture-cube-array-p (gfx-code texture-kind cube-array-shadow))
+                     (not (gfx-texture-cube-p (gfx-code texture-kind d2)))))
+         (cb-ok (and (gfx-cbuf-span-ok-p #x1000 16 3 #x100000)
+                     (not (gfx-cbuf-span-ok-p #x1000 16 4 #x100000))
+                     (not (gfx-cbuf-span-ok-p 0 16 0 #x100000))))
+         (ce-ok (and (gfx-clamp-edge-p (gfx-code address-mode clamp-to-edge))
+                     (gfx-clamp-edge-p (gfx-code address-mode clamp))
+                     (not (gfx-clamp-edge-p (gfx-code address-mode repeat)))))
+         (fr (gfx-fit-rect 64 64 16 9))
+         (words (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+         (cur (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+         (prev (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
+         (cur-c 1) (prev-c 1) (rfree 0)
+         (rcnt 0) (rnxt 0) (revict 0)
+         (psrc (make-gfx)) (pdst (make-gfx)))
+    (flet ((put-w (off v) (setf (aref words (ash off -2)) v))
+           (free-h (h) (setq rfree (+ rfree h))))
+      (gfx-put-4x32 put-w 0 10 20 30 40)
+      (setf (aref cur 0) 7 (aref prev 0) 5)
+      (gfx-drain-retire-queue t cur prev cur-c prev-c free-h)
+      (gfx-drain-retire-queue nil cur prev cur-c prev-c free-h)
+      (dotimes (step 3)
+        (gfx-ring-alloc-slot s rcnt rnxt 2 (setq revict (+ revict s 1)))))
+    (setf (gfx-ref psrc color-target count) 2
+          (gfx-ref psrc raster cull-mode) (gfx-code cull-mode front)
+          (gfx-ref psrc viewport count) 3
+          (gfx-ref pdst viewport count) 1)
+    (test-pipe-copy psrc pdst)
+    (format t "wave9 align=(~D #x~X) pk=#x~X rb=(~D ~D) flags=(~D ~D ~D) fit=(~D ~D ~D ~D) w=(~D ~D ~D ~D) ret=~D ring=(~D ~D ~D) pipe=(~D ~D ~D)~%"
+            a32 a64 pk4 rb-lin rb-bl
+            (if tk-ok 1 0) (if cb-ok 1 0) (if ce-ok 1 0)
+            (ldb (byte 16 0) fr) (ldb (byte 16 16) fr) (ldb (byte 16 32) fr) (ldb (byte 16 48) fr)
+            (aref words 0) (aref words 1) (aref words 2) (aref words 3)
+            rfree rcnt rnxt revict
+            (gfx-ref pdst color-target count) (gfx-ref pdst raster cull-mode) (gfx-ref pdst viewport count)))

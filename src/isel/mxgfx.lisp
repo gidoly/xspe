@@ -43,6 +43,8 @@
       #:mxgfx-tex-shape #:mxgfx-tex-comps #:mxgfx-stencil-offset
       #:mxgfx-stencil-component #:mxgfx-reads-stencil-p
       #:mxgfx-tex-dim-kind #:mxgfx-tex-view-type #:mxgfx-tex-cache-key #:mxgfx-batch-cap
+      #:mxgfx-surface-row-bytes #:mxgfx-tex-layers #:mxgfx-unit-dim-ok-p
+      #:mxgfx-tsc-sampler-key #:mxgfx-with-clamped-sampler #:mxgfx-clear-rect-info
       #:mxgfx-ds-repack-p #:mxgfx-ds-repack-bits
       #:mxgfx-depth-bpp #:mxgfx-depth-wb-info #:mxgfx-wb-depth-texel #:mxgfx-wb-stencil-texel #:mxgfx-wb-color-texel
       #:mxgfx-do-wb-pixels
@@ -55,34 +57,13 @@
 
 ;;; ---- compile-time format classification tables -----------------------------------------------------
 
-(defmacro define-mxgfx-format-tables ()
-  "Generate C99-lowerable numeric-kind (0 float/norm, 1 uint, 2 sint) and block-byte lookups from core:*texfmts*."
-  (let ((num-clauses nil)
-        (byte-clauses nil))
-    (dolist (f core::*texfmts*)
-      (let ((code (core::tf-code f)))
-        (when (>= code isa.sm53::+mx-texfmt-first+)
-          (let ((nk (core::texfmt-num-kind f))
-                (bytes (core::texfmt-block-bytes f)))
-            (when (/= nk 0)
-              (push `(,code ,nk) num-clauses))
-            (when (> bytes 0)
-              (push `(,code ,bytes) byte-clauses))))))
-    `(progn
-       (defun mxgfx-texfmt-num-kind (code)
-         "Numeric kind of Maxwell texel format CODE: 0 float/norm, 1 uint, 2 sint."
-         (declare (type (unsigned-byte 32) code))
-         (case code
-           ,@(nreverse num-clauses)
-           (otherwise 0)))
-       (defun mxgfx-texfmt-bytes (code)
-         "Block byte size of Maxwell texel format CODE, or 0 if unknown."
-         (declare (type (unsigned-byte 32) code))
-         (case code
-           ,@(nreverse byte-clauses)
-           (otherwise 0))))))
+(define-texfmt-num-kind-fn mxgfx-texfmt-num-kind
+  :min-code isa.sm53::+mx-texfmt-first+
+  :doc "Numeric kind of Maxwell texel format CODE: 0 float/norm, 1 uint, 2 sint.")
 
-(define-mxgfx-format-tables)
+(define-texfmt-bytes-fn mxgfx-texfmt-bytes
+  :min-code isa.sm53::+mx-texfmt-first+
+  :doc "Block byte size of Maxwell texel format CODE, or 0 if unknown.")
 
 (define-gfx-copy-fn mxgfx-copy :doc "Copy every field of core:gfx state SRC into DST.")
 
@@ -940,13 +921,11 @@
     (return-from mxgfx-cbuf-word 0))
   (let* ((slot (+ (* (mxgfx-stage-cbuf-group stage) 18) bank))
          (addr (gfx-ref gfx constant-buffer slot address))
-         (sz (gfx-ref gfx constant-buffer slot size))
-         (off (* word-off 4))
-         (end (+ off 4)))
-    (declare (type (unsigned-byte 32) slot sz off end) (type (unsigned-byte 64) addr))
-    (if (or (= (mxgfx-valid-va-p addr) 0) (< sz end) (> (+ addr end) +mxgfx-va-limit+))
-        0
-        (mxgfx-read32 (+ addr off)))))
+         (sz (gfx-ref gfx constant-buffer slot size)))
+    (declare (type (unsigned-byte 32) slot sz) (type (unsigned-byte 64) addr))
+    (if (gfx-cbuf-span-ok-p addr sz word-off +mxgfx-va-limit+)
+        (mxgfx-read32 (+ addr (* word-off 4)))
+        0)))
 
 (defun mxgfx-eval-bindless (gfx stage tag)
   "Evaluate bindless handle descriptor TAG against GFX's bound constant buffers -> u32 handle."
@@ -992,11 +971,10 @@
 (defun mxgfx-target-span (width height pitch layout tile-mode bpp)
   "Guest memory byte span of a render target (linear or block-linear)."
   (declare (type (unsigned-byte 32) width height pitch layout tile-mode bpp))
-  (let ((wb (if (= layout (gfx-code texture-layout block-linear))
-                (if (> pitch 0) pitch (* width bpp))
-                (max pitch (* width bpp)))))
+  (let* ((bl (= layout (gfx-code texture-layout block-linear)))
+         (wb (gfx-surface-row-bytes width pitch (not bl) bpp)))
     (declare (type (unsigned-byte 32) wb))
-    (if (= layout (gfx-code texture-layout block-linear))
+    (if bl
         (isa.sm53:mx-bl-size wb height 1 (logand tile-mode #xF) (logand (ash tile-mode -4) #xF))
         (* (the (unsigned-byte 64) wb) height))))
 
@@ -1095,9 +1073,7 @@
 (defun mxgfx-tex-shape (kind)
   "Decode canonical texture KIND -> (values d3-p cube-p)."
   (declare (type (unsigned-byte 8) kind))
-  (values (= kind (gfx-code texture-kind d3))
-          (or (= kind (gfx-code texture-kind cube))
-              (= kind (gfx-code texture-kind cube-shadow)))))
+  (values (gfx-texture-3d-p kind) (gfx-texture-cube-p kind)))
 
 (defun mxgfx-tex-comps (code)
   "TIC components code for canonical texture format CODE."
@@ -1471,3 +1447,64 @@
                        ,@body))))
                (setq tx (+ tx tw))))
            (setq ty (+ ty th)))))))
+
+(defun mxgfx-surface-row-bytes (width pitch linear-p bpp)
+  "Byte stride of one surface row given WIDTH, PITCH, LINEAR-P (0/1), and BPP."
+  (declare (type (unsigned-byte 32) width pitch linear-p bpp))
+  (gfx-surface-row-bytes width pitch (= linear-p 1) bpp))
+
+(defun mxgfx-tex-layers (d3 is-cube raw-d)
+  "Layer count of a texture given D3, IS-CUBE, and RAW-D depth/layers field."
+  (declare (type (unsigned-byte 32) raw-d))
+  (cond (is-cube 6) ((not d3) (max 1 raw-d)) (t 1)))
+
+(defun mxgfx-unit-dim-ok-p (d3 is-cube is-array dim)
+  "Non-nil when texture shape (D3, IS-CUBE, IS-ARRAY) matches shader sample dimension DIM."
+  (declare (type (unsigned-byte 8) dim))
+  (and (not (and is-array (or d3 is-cube)))
+       (eq d3 (= dim (gfx-code shade-dim dim-3d)))
+       (eq is-cube (= dim (gfx-code shade-dim dim-cube)))))
+
+(defun mxgfx-tsc-sampler-key (force-cmp int-p tsc)
+  "64-bit FNV-1a key for FORCE-CMP, INT-P, and 8-word Maxwell TSC descriptor array TSC."
+  (declare (type (unsigned-byte 8) force-cmp int-p)
+           (type (simple-array (unsigned-byte 32) (8)) tsc))
+  (let ((key (gfx-mix +gfx-fnv-offset+ (logior force-cmp (ash int-p 8)))))
+    (declare (type (unsigned-byte 64) key))
+    (dotimes (i 8 key)
+      (setq key (gfx-mix key (aref tsc i))))))
+
+(defmacro mxgfx-with-clamped-sampler (gfx u force-cmp int-p &body body)
+  "Temporarily clamp sampler U in GFX for FORCE-CMP / INT-P while evaluating BODY, then restore."
+  (let ((sc (gensym "SC")) (sn (gensym "SN")) (sg (gensym "SG")) (sp (gensym "SP")) (sa (gensym "SA")))
+    `(let ((,sc (gfx-ref ,gfx sampler ,u compare-enable))
+           (,sn (gfx-ref ,gfx sampler ,u min-filter))
+           (,sg (gfx-ref ,gfx sampler ,u mag-filter))
+           (,sp (gfx-ref ,gfx sampler ,u mipmap-mode))
+           (,sa (gfx-ref ,gfx sampler ,u anisotropy)))
+       (declare (type (unsigned-byte 8) ,sc ,sn ,sg ,sp) (type single-float ,sa))
+       (when (or (= ,force-cmp 0) (/= ,int-p 0))
+         (setf (gfx-ref ,gfx sampler ,u compare-enable) 0))
+       (when (/= ,int-p 0)
+         (setf (gfx-ref ,gfx sampler ,u min-filter) (gfx-code filter nearest)
+               (gfx-ref ,gfx sampler ,u mag-filter) (gfx-code filter nearest)
+               (gfx-ref ,gfx sampler ,u mipmap-mode) (gfx-code mipmap-mode nearest)
+               (gfx-ref ,gfx sampler ,u anisotropy) 1.0))
+       (prog1 (progn ,@body)
+         (setf (gfx-ref ,gfx sampler ,u compare-enable) ,sc
+               (gfx-ref ,gfx sampler ,u min-filter) ,sn
+               (gfx-ref ,gfx sampler ,u mag-filter) ,sg
+               (gfx-ref ,gfx sampler ,u mipmap-mode) ,sp
+               (gfx-ref ,gfx sampler ,u anisotropy) ,sa)))))
+
+(defun mxgfx-clear-rect-info (gfx)
+  "Compute clamped clear rectangle and active masks -> (values x0 y0 cw ch pw ph cmask aspects)."
+  (declare (type gfx gfx))
+  (let* ((cmask (logand (gs clear write-mask) #xF))
+         (aspects (logand (gs clear aspects) (if (= (gs clear stencil-mask) 0) (lognot 4) #xFF)))
+         (pw (max 1 (gs pass width)))
+         (ph (max 1 (gs pass height))))
+    (declare (type (unsigned-byte 8) cmask aspects) (type (unsigned-byte 32) pw ph))
+    (multiple-value-bind (x0 y0 cw ch-px)
+        (mxgfx-clamp-rect (gs clear x) (gs clear y) (gs clear width) (gs clear height) pw ph)
+      (values x0 y0 cw ch-px pw ph cmask aspects))))

@@ -315,27 +315,8 @@
       (setf (dv-pipe-count s) (+ idx 1))
       (+ idx 1))))
 
-(defmacro define-dx12vk-apply-pipeline ()
-  "Generate static-Lisp copy of baked pipeline fields from SRC PSO into DST core:gfx."
-  (let ((pipe-groups '("PROGRAM" "PRIMITIVE" "RASTER" "DEPTH-BIAS" "DEPTH" "STENCIL"
-                       "STENCIL-FACE" "MULTISAMPLE" "COLOR-TARGET" "DEPTH-TARGET"
-                       "BLEND" "LOGIC-OP" "VERTEX-ATTRIBUTE")))
-    `(defun dx12vk-apply-pipeline-gfx (src dst)
-       (declare (type core:gfx src dst))
-       ,@(loop for f in core::*gfx-fields*
-               for gname = (symbol-name (core::gff-group f))
-               for fname = (symbol-name (core::gff-name f))
-               when (or (member gname pipe-groups :test #'string=)
-                        (and (string= gname "VERTEX-BINDING")
-                             (member fname '("INPUT-RATE" "DIVISOR") :test #'string=)))
-                 collect (let ((acc (core::gfx-sym 'gfx (core::gff-slot f))))
-                           (if (and (core::gff-index f) (not (core::gff-count f)))
-                               `(dotimes (i ,(core::gff-index f))
-                                  (setf (aref (,acc dst) i) (aref (,acc src) i)))
-                               `(setf (,acc dst) (,acc src)))))
-       0)))
-
-(define-dx12vk-apply-pipeline)
+(define-gfx-pipeline-copy-fn dx12vk-apply-pipeline-gfx
+  :doc "Copy baked graphics pipeline fields from SRC PSO into DST core:gfx.")
 
 (defun dx12vk-set-pipeline (pso)
   (declare (type u32 pso))
@@ -580,7 +561,7 @@
          (dev (present:pr-device p)))
     (declare (type u64 dev))
     (present:present-frame p)
-    (let ((at (logand (+ (present:pr-upload p) 255) (lognot 255)))
+    (let ((at (gfx-align-up-u32 (present:pr-upload p) 256))
           (code (isa.vk:vk-alloc a "uint32_t" spv-nwords)))
       (declare (type u32 at))
       (when (or (= (isa.vk:vka-overflow a) 1)
@@ -588,10 +569,7 @@
         (isa.vk:vka-reset a)
         (return-from dx12vk-dispatch-compute 0))
       (setf (present:pr-upload p) (+ at 256))
-      (present:host-vkp-put32 at w0)
-      (present:host-vkp-put32 (wrap 32 (+ at 4)) w1)
-      (present:host-vkp-put32 (wrap 32 (+ at 8)) 0)
-      (present:host-vkp-put32 (wrap 32 (+ at 12)) 0)
+      (gfx-put-4x32 present:host-vkp-put32 at w0 w1 0 0)
       (dotimes (i spv-nwords)
         (isa.vk:vk-set a "uint32_t" (isa.vk:vk-elt "uint32_t" code i) (aref spv-words i)))
       (let ((mod (isa.vk:vk-emit-shader-module a dev code (* 4 spv-nwords))))

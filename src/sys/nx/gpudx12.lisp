@@ -29,22 +29,14 @@
   "handle Maxwell clear/draw/texture-draw/compute events from puller/draw.lisp on the DX12 presenter"
   (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 8) kind))
   (let ((p present:*present*))
-    (macrolet ((fx12 (r) `(/ (float (sext 32 (reg-3d ch ,r)) 1d0) 4096.0d0))
-               (fx32 (hi lo) `(/ (float (sext 64 (logior (ash (reg-3d ch ,hi) 32) (reg-3d ch ,lo))) 1d0) 4294967296.0d0)))
-      (cond ((= kind +mx-event-launch+) (mx-comp-launch p ch))
-            ((and p (/= (present:pr-open p) 0))
-             (case kind
-               (#.+mx-event-clear+ (mxdx12:mx-dx12-clear p ch))
-               (#.+mx-event-draw+ (mxdx12:mx-dx12-draw p ch))
-               (#.+mx-event-draw-texture+
-                (mxdx12:mx-dx12-draw-texture
-                 p ch (logior (ash (logand (reg-3d ch draw-texture-src-sampler) #xFFF) 20)
-                              (logand (reg-3d ch draw-texture-src-texture) #xFFFFF))
-                 (fx12 draw-texture-dst-x0) (fx12 draw-texture-dst-y0)
-                 (fx12 draw-texture-dst-width) (fx12 draw-texture-dst-height)
-                 (fx32 draw-texture-dx-du-int draw-texture-dx-du-frac)
-                 (fx32 draw-texture-dy-dv-int draw-texture-dy-dv-frac)
-                 (fx12 draw-texture-src-x0) (fx12 draw-texture-src-y0))))))))
+    (cond ((= kind +mx-event-launch+) (mx-comp-launch p ch))
+          ((and p (/= (present:pr-open p) 0))
+           (case kind
+             (#.+mx-event-clear+ (mxdx12:mx-dx12-clear p ch))
+             (#.+mx-event-draw+ (mxdx12:mx-dx12-draw p ch))
+             (#.+mx-event-draw-texture+
+              (multiple-value-bind (handle x0 y0 w h du dv sx0 sy0) (mx-draw-texture-params ch)
+                (mxdx12:mx-dx12-draw-texture p ch handle x0 y0 w h du dv sx0 sy0)))))))
   nil)
 
 (defun mx-present-image (p img)

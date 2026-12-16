@@ -940,6 +940,51 @@
     (multiple-value-bind (ok itype icnt iaddr u8-p bytes) (mxgfx-index-stage-info ig)
       (chk "wave8-index-stage-info"
            (and ok (= itype (gfx-code index-type uint8))
-                (= icnt 12) (= iaddr #x10003) u8-p (= bytes 24))))))
+                (= icnt 12) (= iaddr #x10003) u8-p (= bytes 24)))))
+
+  ;; Wave 9: surface row bytes, texture layers/dim compatibility, sampler key/clamp, clear rect info
+  (chk "wave9-surface-row-bytes-and-layers"
+       (and (= (mxgfx-surface-row-bytes 16 32 1 4) 64)
+            (= (mxgfx-surface-row-bytes 16 128 0 4) 128)
+            (= (mxgfx-tex-layers nil t 4) 6)
+            (= (mxgfx-tex-layers nil nil 5) 5)
+            (= (mxgfx-tex-layers t nil 4) 1)
+            (mxgfx-unit-dim-ok-p nil nil t (gfx-code shade-dim dim-2d))
+            (not (mxgfx-unit-dim-ok-p nil t t (gfx-code shade-dim dim-2d)))
+            (mxgfx-unit-dim-ok-p t nil nil (gfx-code shade-dim dim-3d))
+            (mxgfx-unit-dim-ok-p nil t nil (gfx-code shade-dim dim-cube))))
+  (let ((sg (make-gfx))
+        (tsc (make-array 8 :element-type '(unsigned-byte 32) :initial-contents '(1 2 3 4 5 6 7 8))))
+    (setf (gfx-ref sg sampler 0 compare-enable) 1
+          (gfx-ref sg sampler 0 min-filter) (gfx-code filter linear)
+          (gfx-ref sg sampler 0 mag-filter) (gfx-code filter linear)
+          (gfx-ref sg sampler 0 mipmap-mode) (gfx-code mipmap-mode linear)
+          (gfx-ref sg sampler 0 anisotropy) 4.0)
+    (let ((k1 (mxgfx-tsc-sampler-key 1 0 tsc))
+          (k2 (mxgfx-tsc-sampler-key 1 1 tsc))
+          (clamped nil))
+      (mxgfx-with-clamped-sampler sg 0 1 1
+        (setq clamped (and (= (gfx-ref sg sampler 0 compare-enable) 0)
+                           (= (gfx-ref sg sampler 0 min-filter) (gfx-code filter nearest))
+                           (= (gfx-ref sg sampler 0 anisotropy) 1.0))))
+      (chk "wave9-sampler-key-and-clamp"
+           (and (/= k1 0) (/= k1 k2) clamped
+                (= (gfx-ref sg sampler 0 compare-enable) 1)
+                (= (gfx-ref sg sampler 0 min-filter) (gfx-code filter linear))
+                (= (gfx-ref sg sampler 0 anisotropy) 4.0)))))
+  (let ((cg (make-gfx)))
+    (setf (gfx-ref cg pass width) 64
+          (gfx-ref cg pass height) 48
+          (gfx-ref cg clear write-mask) #x5
+          (gfx-ref cg clear aspects) 7
+          (gfx-ref cg clear stencil-mask) 0
+          (gfx-ref cg clear x) -4
+          (gfx-ref cg clear y) 8
+          (gfx-ref cg clear width) 80
+          (gfx-ref cg clear height) 60)
+    (multiple-value-bind (x0 y0 cw ch pw ph cmask aspects) (mxgfx-clear-rect-info cg)
+      (chk "wave9-clear-rect-info"
+           (and (= x0 0) (= y0 8) (= cw 64) (= ch 40)
+                (= pw 64) (= ph 48) (= cmask 5) (= aspects 3))))))
 
 (format t "isel_mxgfx: ~D checks, ~D fails~%" *checks* *fails*)
