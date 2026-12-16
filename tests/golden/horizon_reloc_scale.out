@@ -1,0 +1,3 @@
+relocate: symbol index overflow (131075 symbols > 131072); falling back to linear scan
+reloc_scale fails=0
+[exit 0]

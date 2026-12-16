@@ -30,7 +30,11 @@
      ;; (module-clear m): every column of row M zero
      (defun module-clear (m)
        (declare (type u32 m))
+       (setq *mod-gen* (+ *mod-gen* 1))
        (setf ,@(loop for n in names append `((aref ,n m) 0))))))
+
+(declaim (type u64 *mod-gen*))
+(defparameter *mod-gen* 0)
 
 ;; *MOD-NAME*: the module's name staged in the flat space, *MOD-NAMELEN* bytes
 (define-module-table
@@ -50,7 +54,7 @@
 (defparameter *mod-next* +code-base+)
 
 (defun module-reset ()
-  (setq *mod-count* 0 *mod-next* +code-base+))
+  (setq *mod-count* 0 *mod-next* +code-base+ *mod-gen* (+ *mod-gen* 1)))
 
 (defun page-up (x)
   (declare (type u64 x))
