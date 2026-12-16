@@ -1,0 +1,3 @@
+pic: steps=46 stop=1 exc=0
+ w=03 st=13 bsr=0A fsr=23 pc=001C
+ m21=0F m22=55 m23=D5 m24=1C m70=33

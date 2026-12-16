@@ -482,6 +482,10 @@ src/isa/stm8      STMicroelectronics STM8 8-bit big-endian CISC MCU (stm8): 24-b
                   addressing, 5 prefix pages (base, 72h, 90h, 91h, 92h), A/X/Y/SP/CC,
                   16-bit index/ALU ops, bit ops and extended LDF/CALLF/RETF ([PM0044],
                   [STM8-BINUTILS])
+src/isa/pic       Microchip PIC16 14-bit Mid-Range + Enhanced Mid-Range Harvard MCU (pic16):
+                  46 opcodes (ALU/bit/literal/control, LSLF/LSRF/ASRF/ADDWFC/SUBWFB, BRA/BRW/CALLW),
+                  4-bank RAM + common 70h..7Fh, INDF/FSR, PCL/PCLATH, 16-level stack ([PICMID],
+                  [PICENH])
 src/isa/tile      Tilera TILE-Gx (64-bit, 313 insns / 549 pipe encodings) and TILEPro
                   (32-bit, 208 insns / 403 pipe encodings) 3-issue VLIW: encodings generated
                   from GNU binutils (tools/isagen/tile.lisp), parallel X/Y bundles, SIMD,

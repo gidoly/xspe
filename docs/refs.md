@@ -93,6 +93,7 @@
   * [Transmeta Crusoe VLIW (src/isa/crusoe)](#transmeta-crusoe-vliw-srcisacrusoe)
   * [National Semiconductor CompactRISC CRX (src/isa/crx)](#national-semiconductor-compactrisc-crx-srcisacrx)
   * [STMicroelectronics STM8 (src/isa/stm8)](#stmicroelectronics-stm8-srcisastm8)
+  * [Microchip PIC 14-bit (src/isa/pic)](#microchip-pic-14-bit-srcisapic)
   * [Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)](#adapteva-epiphany-srcisaepiphany-toolsisagenepiphanylisp)
   * [TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)](#ti-tms320c6000-srcisac6x-toolsisagenc6xlisp)
   * [SPARC (src/isa/sparc, tools/isagen/sparc.lisp)](#sparc-srcisasparc-toolsisagensparclisp)
@@ -5852,6 +5853,17 @@ documents, read for facts.
 - **[STM8-BINUTILS]** Rehnman, Ake / Friedrich, Sophie. *STM8-binutils-GDB*
   (`https://github.com/spseol/STM8-binutils-GDB`, GPL-3.0-or-later):
   `opcodes/stm8-opc.c` opcode and addressing-mode encodings (`src/isa/stm8/exec.lisp`).
+
+### Microchip PIC 14-bit (src/isa/pic)
+
+- **[PICMID]** Microchip Technology Inc. *PICmicro Mid-Range MCU Family Reference Manual*
+  (DS33023A, 1997). 14-bit Mid-Range instruction encodings and semantics, 4-bank file
+  register space (`INDF`/`FSR`, `PCL`/`PCLATH`, `STATUS`, `INTCON`, `0x70..0x7F` common
+  RAM), inverted borrow on `SUBWF`/`SUBLW`, and 8/16-level hardware stack (`src/isa/pic`).
+- **[PICENH]** Microchip Technology Inc. *PIC16(L)F1826/27 Data Sheet*
+  (DS41391 / Enhanced Mid-Range Architecture, DS41390). Enhanced 14-bit instructions
+  (`LSLF`, `LSRF`, `ASRF`, `ADDWFC`, `SUBWFB`, `BRA`, `BRW`, `CALLW`, `MOVLB`, `MOVLP`,
+  `RESET`) (`src/isa/pic`).
 
 ### Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)
 
