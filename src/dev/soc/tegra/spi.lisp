@@ -143,9 +143,9 @@
     r))
 
 (defun tspi-exchange (c p)
-  "packet P out on the bus, a byte at a time in COMMAND's order -> the packet in"
+  "packet P out on the bus, a byte (or ceiling of BIT_LEN+1 bits, UNVERIFIED) at a time in COMMAND's order -> the packet in"
   (declare (type tegra-spi c) (type u32 p))
-  (let* ((cmd (tspi-r c 0)) (n (floor (tspi-bits c) 8)) (r 0)
+  (let* ((cmd (tspi-r c 0)) (n (floor (+ (tspi-bits c) 7) 8)) (r 0)
          (le-bit (logbitp 16 cmd)) (le-byte (logbitp 15 cmd)))
     (declare (type u32 r))
     (dotimes (k n)
@@ -224,10 +224,6 @@
   (let ((cmd (tspi-r c 0)))
     (cond ((not (logbitp 30 cmd))
            (dev-refuse c 1 "tegra spi: slave mode is not modelled")
-           (dev-clear-bits c #x00 #x80000000)
-           (dev-clear-bits c #x20 #x80000000))
-          ((/= (logand (tspi-bits c) 7) 0)
-           (dev-refuse c 2 "tegra spi: a packet of " (udec (tspi-bits c)) " bits is not modelled (whole bytes only)")
            (dev-clear-bits c #x00 #x80000000)
            (dev-clear-bits c #x20 #x80000000))
           (t

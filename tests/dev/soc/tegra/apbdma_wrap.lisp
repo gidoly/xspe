@@ -75,7 +75,23 @@
   (tapb-write d #x1020 #x3FFC +all+)
   (tapb-write d #x1000 #xA0000000 +all+)
   (tapb-moved d 0 64)
-  (wrap-check "CSR.HOLD + wrap=1 holds base" (list (tapb-ahb d 0) (dev-refused d)) '(#x80001040 0)))
+  (wrap-check "CSR.HOLD + wrap=1 holds base" (list (tapb-ahb d 0) (dev-refused d)) '(#x80001040 0))
+
+  ;; 7. DATA_SWAP (AHB_SEQ bit 27 / APB_SEQ bit 27) XOR byte-swap + no refusal
+  (tapb-reset d)
+  (tapb-write d #x1014 (ash 1 27) +all+)
+  (tapb-write d #x1000 #x80000000 +all+)
+  (let ((s-ahb (tapb-swap32 d 0 #x12345678)))
+    (tapb-write d #x1014 0 +all+)
+    (tapb-write d #x101C (ash 1 27) +all+)
+    (let ((s-apb (tapb-swap32 d 0 #x12345678)))
+      (tapb-write d #x1014 (ash 1 27) +all+)
+      (let ((s-both (tapb-swap32 d 0 #x12345678)))
+        (tapb-write d #x1014 0 +all+)
+        (tapb-write d #x101C 0 +all+)
+        (wrap-check "DATA_SWAP AHB/APB XOR and no refusal"
+                    (list s-ahb s-apb s-both (tapb-swap32 d 0 #x12345678) (dev-refused d))
+                    '(#x78563412 #x78563412 #x12345678 #x12345678 0))))))
 
 (when (/= *wrap-fails* 0)
   (error "apbdma_wrap failed: ~D checks failed" *wrap-fails*))

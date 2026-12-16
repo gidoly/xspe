@@ -4,4 +4,5 @@ ok wrap=1 (128B) unaligned base
 ok wrap=2 (256B) sequence
 ok wrap=7 (8192B) boundary
 ok CSR.HOLD + wrap=1 holds base
+ok DATA_SWAP AHB/APB XOR and no refusal
 [exit 0]

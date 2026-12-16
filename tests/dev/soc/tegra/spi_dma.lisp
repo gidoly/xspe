@@ -90,6 +90,19 @@
   (spidma-check "4:dma-bit-clear" (logbitp 31 (tspi-read sp #x20)) nil)
   (spidma-check "4:rdy-not-set" (logbitp 30 (tspi-read sp #x10)) nil)
 
+  ;; Test 4b: Non-byte BIT_LEN (12-bit, BIT_LEN=11) DMA transfer completes without refusal
+  (tspi-reset sp)
+  (tspi-write sp #x24 0 +all+)
+  (tspi-write sp #x00 #x4000180B +all+)
+  (tspi-write sp #x108 #xABC +all+)
+  (tspi-write sp #x20 #x80000000 +all+)
+
+  (spidma-check "4b:12bit-running" (tspi-running sp) 0)
+  (spidma-check "4b:12bit-dma-clear" (logbitp 31 (tspi-read sp #x20)) nil)
+  (spidma-check "4b:12bit-block-count" (ldb (byte 16 0) (tspi-read sp #x10)) 1)
+  (spidma-check "4b:12bit-rx" (tspi-read sp #x188) #xFFF)
+  (spidma-check "4b:no-refusal" (dev-refused sp) 0)
+
   ;; Test 5: Refused DMA start in slave mode
   (tspi-reset sp)
   (tspi-write sp #x00 #x00001807 +all+)

@@ -142,6 +142,19 @@
                 (logior (logand base (wrap 32 (lognot mask)))
                         (logand (wrap 32 (+ base done)) mask))))))))
 
+(defun tapb-swap32 (d ch w)
+  "byte-swap 32-bit word W when channel CH has AHB_SEQ.AHB_DATA_SWAP (bit 27) XOR APB_SEQ.APB_DATA_SWAP (bit 27)
+   enabled (UNVERIFIED byte-swap semantics)"
+  (declare (type tegra-apbdma d) (type u32 ch w))
+  (let ((ahb (logbitp 27 (tapb-r d (tapb-ch ch #x14))))
+        (apb (logbitp 27 (tapb-r d (tapb-ch ch #x1C)))))
+    (if (not (eq ahb apb))
+        (logior (ash (ldb (byte 8 0) w) 24)
+                (ash (ldb (byte 8 8) w) 16)
+                (ash (ldb (byte 8 16) w) 8)
+                (ldb (byte 8 24) w))
+        w)))
+
 (defun tapb-left (d ch)
   (declare (type tegra-apbdma d) (type u32 ch))
   (- (tapb-len d ch) (aref (tapb-done d) ch)))
@@ -195,8 +208,6 @@
                       (let ((csr (tapb-r d off)))
                         (cond ((and (= was 0) (logbitp 31 csr))
                                (setf (aref (tapb-done d) ch) 0 (tapb-busy d) (logior (tapb-busy d) (ash 1 ch)))
-                               (when (or (logbitp 27 (tapb-r d (tapb-ch ch #x14))) (logbitp 27 (tapb-r d (tapb-ch ch #x1C))))
-                                 (dev-refuse d 2 "tegra apbdma: a DATA_SWAP is not modelled"))
                                (when (/= (ldb (byte 6 14) (tapb-r d (tapb-ch ch #x0C))) 0)
                                  (dev-refuse d 3 "tegra apbdma: CSRE's TRIG_SEL is not modelled: no trigger waited on"))
                                (say 3 "tegra apbdma: channel " (udec ch) " on: DIR " (udec (ldb (byte 1 28) csr))

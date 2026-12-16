@@ -13,7 +13,7 @@
     #:tuart-reg-msr #:tuart-tx-dreq #:tuart-rx-dreq
     ;; APB DMA (apbdma.lisp)
     #:tegra-apbdma #:make-tegra-apbdma #:tapb-reset #:tapb-read #:tapb-write #:tapb-active #:tapb-to-device-p
-    #:tapb-flow-p #:tapb-req #:tapb-apb #:tapb-unit #:tapb-ahb #:tapb-left #:tapb-moved
+    #:tapb-flow-p #:tapb-req #:tapb-apb #:tapb-unit #:tapb-ahb #:tapb-left #:tapb-moved #:tapb-swap32
     ;; GPIO (gpio.lisp)
     #:tegra-gpio #:make-tegra-gpio #:tgpio-reset #:tgpio-read #:tgpio-write #:tgpio-drive
     ;; SDMMC (sdmmc.lisp)

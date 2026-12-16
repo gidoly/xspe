@@ -23,6 +23,11 @@ ok 3:block-count
 ok 4:running-aborted
 ok 4:dma-bit-clear
 ok 4:rdy-not-set
+ok 4b:12bit-running
+ok 4b:12bit-dma-clear
+ok 4b:12bit-block-count
+ok 4b:12bit-rx
+ok 4b:no-refusal
 tegra spi: slave mode is not modelled
 ok 5:refused
 ok 5:dma-bit-clear

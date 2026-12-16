@@ -192,9 +192,10 @@
 
 (defun tuart-rx-push (u b)
   (declare (type tegra-uart u) (type u32 b))
-  (setf (aref (tuart-rx u) (mod (+ (tuart-rxr u) (tuart-rxn u)) +tuart-fifo+)) b
-        (tuart-rxn u) (+ (tuart-rxn u) 1) (tuart-stream u) 1 (tuart-quiet u) 0
-        (tuart-taken u) (+ (tuart-taken u) 1))
+  (let ((in (if (logbitp 1 (tuart-r u #x20)) (logxor b #xFF) b)))
+    (setf (aref (tuart-rx u) (mod (+ (tuart-rxr u) (tuart-rxn u)) +tuart-fifo+)) in
+          (tuart-rxn u) (+ (tuart-rxn u) 1) (tuart-stream u) 1 (tuart-quiet u) 0
+          (tuart-taken u) (+ (tuart-taken u) 1)))
   nil)
 
 (defun tuart-pump (u)
@@ -205,10 +206,11 @@
     ;; the transmitter
     (loop while (and (> (tuart-txn u) 0) (or (not cts-en) (= (tuart-cts-in u) 1))
                      (or (not lp) (< (tuart-rxn u) (tuart-depth u)))) do
-      (let ((b (aref (tuart-tx u) (tuart-txr u))))
+      (let* ((b (aref (tuart-tx u) (tuart-txr u)))
+             (out (if (logbitp 0 (tuart-r u #x20)) (logxor b #xFF) b)))
         (setf (tuart-txr u) (mod (+ (tuart-txr u) 1) +tuart-fifo+) (tuart-txn u) (- (tuart-txn u) 1)
               (tuart-moved u) (+ (tuart-moved u) 1))
-        (if lp (tuart-rx-push u b) (serial-host-put l b))))
+        (if lp (tuart-rx-push u out) (serial-host-put l out))))
     ;; the lines the UART drives
     (setf (sl-dtr l) (if (and (not lp) (logbitp 0 (tuart-r u #x10))) 1 0))
     ;; the receiver
@@ -333,8 +335,8 @@
                (setf (tuart-brk u) 1))))
           ((= off #x20)
            (dev-store u off v mask)
-           (when (/= (logand (tuart-r u off) #x83) 0)
-             (dev-refuse u 2 "tegra uart: SIR coding and inverted TXD or RXD are not modelled")))
+           (when (logbitp 7 (tuart-r u off))
+             (dev-refuse u 2 "tegra uart: SIR coding is not modelled")))
           ((= off #x3C)
            (dev-refuse u 3 "tegra uart: autobaud (ASR) is not modelled: ASR never says VALID"))
           ((or (= off #x14) (= off #x2C)) nil)              ; read only

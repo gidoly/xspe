@@ -38,4 +38,6 @@ ok INVERT_RTS flips the pin
 ok loopback LCR SET_B raises RLS IRQ (IIR 6) and sets LSR BRK|RDR
 ok reading LSR clears BRK and drops IRQ while RBR holds break byte 0
 ok non-loopback LCR SET_B does not latch LSR.BRK or refuse
+ok IRDA_CSR INVERT_TXD only inverts byte in loopback
+ok IRDA_CSR INVERT_TXD|INVERT_RXD cancels back to original byte
 [exit 0]

@@ -145,7 +145,20 @@
       (uw ub #x0C #x43)
       (check "non-loopback LCR SET_B does not latch LSR.BRK or refuse"
              (list (logand (ur ub #x14) #x10) (dev-refused ub))
-             '(0 0)))))
+             '(0 0)))
+    ;; IRDA_CSR INVERT_TXD / INVERT_RXD in loopback (UNVERIFIED framing bit inversion)
+    (let ((ui (uart-new)))
+      (uw ui #x10 #x10)
+      (uw ui #x20 1)
+      (uw ui 0 #x5A)
+      (check "IRDA_CSR INVERT_TXD only inverts byte in loopback"
+             (list (ur ui 0) (dev-refused ui))
+             '(#xA5 0))
+      (uw ui #x20 3)
+      (uw ui 0 #x5A)
+      (check "IRDA_CSR INVERT_TXD|INVERT_RXD cancels back to original byte"
+             (list (ur ui 0) (dev-refused ui))
+             '(#x5A 0)))))
 
 (defun uart-main ()
   (test-reset) (test-horizon-tx) (test-rx-flow) (test-cts) (test-loop-and-modes)
