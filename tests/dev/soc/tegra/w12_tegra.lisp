@@ -68,5 +68,34 @@
   (ttsec-reset ts)
   (w12-check "tsec FALCON_IDLESTATE reads idle (0)" (ttsec-read ts #x104C) 0))
 
+;;; ---- 6. DSI: panel DCS brightness, CTRL, CABC, inversion, SWRESET (UNVERIFIED) ----
+(defun w12-dsi-read1 (s cmd)
+  (tdsi-write s (* 4 #x0A) (logior #x37 (ash 1 8)) +all+)
+  (tdsi-write s (* 4 #x13) 2 +all+)
+  (tdsi-write s (* 4 #x0A) (logior #x06 (ash cmd 8)) +all+)
+  (tdsi-write s (* 4 #x13) 2 +all+)
+  (tdsi-write s (* 4 #x0F) 8 +all+)
+  (tdsi-read s (* 4 #x09))
+  (tdsi-read s (* 4 #x09))
+  (logand (tdsi-read s (* 4 #x09)) #xFF))
+
+(let ((s (make-tegra-dsi)))
+  (tdsi-reset s)
+  (tdsi-write s (* 4 #x0A) (logior #x15 (ash #x51 8) (ash #xC8 16)) +all+)
+  (tdsi-write s (* 4 #x0A) (logior #x15 (ash #x53 8) (ash #x24 16)) +all+)
+  (tdsi-write s (* 4 #x0A) (logior #x15 (ash #x55 8) (ash #x02 16)) +all+)
+  (tdsi-write s (* 4 #x0A) (logior #x05 (ash #x21 8)) +all+)
+  (tdsi-write s (* 4 #x13) 2 +all+)
+  (w12-check "dsi DCS WRDISBV/WRCTRLD/WRCABC/INVON readback"
+             (list (w12-dsi-read1 s #x52) (w12-dsi-read1 s #x54)
+                   (w12-dsi-read1 s #x56) (w12-dsi-read1 s #x0D))
+             '(#xC8 #x24 #x02 #x20))
+  (tdsi-write s (* 4 #x0A) (logior #x05 (ash #x01 8)) +all+)
+  (tdsi-write s (* 4 #x13) 2 +all+)
+  (w12-check "dsi DCS SWRESET clears panel brightness, CTRL, CABC, inversion, power"
+             (list (w12-dsi-read1 s #x0A) (w12-dsi-read1 s #x52) (w12-dsi-read1 s #x54)
+                   (w12-dsi-read1 s #x56) (w12-dsi-read1 s #x0D))
+             '(#x80 0 0 0 0)))
+
 (when (/= *w12-tegra-fails* 0)
   (error "w12_tegra failed: ~D checks failed" *w12-tegra-fails*))

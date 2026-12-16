@@ -46,7 +46,20 @@
   (disp 0 :type (unsigned-byte 8))
   (tear 0 :type (unsigned-byte 8))
   (addr-mode 0 :type (unsigned-byte 8))
-  (pixfmt #x77 :type (unsigned-byte 8)))
+  (pixfmt #x77 :type (unsigned-byte 8))
+  ;; UNVERIFIED against silicon/JDI datasheet
+  (brightness 0 :type (unsigned-byte 8))
+  (ctrld 0 :type (unsigned-byte 8))
+  (cabc 0 :type (unsigned-byte 8))
+  (invert 0 :type (unsigned-byte 8)))
+
+(defun tdsi-panel-reset (s)
+  "reset all panel DCS state to power-on defaults (UNVERIFIED)"
+  (declare (type tegra-dsi s))
+  (setf (tdsi-sleep s) 1 (tdsi-disp s) 0 (tdsi-tear s) 0
+        (tdsi-addr-mode s) 0 (tdsi-pixfmt s) #x77
+        (tdsi-brightness s) 0 (tdsi-ctrld s) 0 (tdsi-cabc s) 0 (tdsi-invert s) 0)
+  nil)
 
 (defun tdsi-reset (s)
   (declare (type tegra-dsi s))
@@ -54,8 +67,8 @@
   (dotimes (i 64) (setf (aref (tdsi-tx s) i) 0))
   (dotimes (i 32) (setf (aref (tdsi-rx s) i) 0))
   (setf (tdsi-txn s) 0 (tdsi-rxn s) 0 (tdsi-rxr s) 0
-        (tdsi-maxret s) 1 (tdsi-pending s) 0
-        (tdsi-sleep s) 1 (tdsi-disp s) 0 (tdsi-tear s) 0 (tdsi-addr-mode s) 0 (tdsi-pixfmt s) #x77)
+        (tdsi-maxret s) 1 (tdsi-pending s) 0)
+  (tdsi-panel-reset s)
   nil)
 
 (defun tdsi-panel-byte (s cmd k)
@@ -66,7 +79,11 @@
          (logior #x80 (if (= (tdsi-sleep s) 0) #x18 0) (if (= (tdsi-disp s) 1) #x04 0)))
         ((and (= cmd #x0B) (= k 0)) (tdsi-addr-mode s))
         ((and (= cmd #x0C) (= k 0)) (tdsi-pixfmt s))
-        ((and (= cmd #x0D) (= k 0)) (if (= (tdsi-tear s) 1) 1 0))
+        ((and (= cmd #x0D) (= k 0))
+         (logior (if (= (tdsi-invert s) 1) #x20 0) (if (= (tdsi-tear s) 1) 1 0)))
+        ((and (= cmd #x52) (= k 0)) (tdsi-brightness s))
+        ((and (= cmd #x54) (= k 0)) (tdsi-ctrld s))
+        ((and (= cmd #x56) (= k 0)) (tdsi-cabc s))
         ((and (= cmd #xDA) (= k 0)) +panel-id1+)
         ((and (= cmd #xDB) (= k 0)) +panel-id2+)
         ((and (= cmd #xDC) (= k 0)) +panel-id3+)
@@ -75,14 +92,20 @@
 (defun tdsi-dcs-write (s dcs arg)
   "apply a short DCS write command to the panel state (UNVERIFIED)"
   (declare (type tegra-dsi s) (type u32 dcs arg))
-  (cond ((= dcs #x10) (setf (tdsi-sleep s) 1))
+  (cond ((= dcs #x01) (tdsi-panel-reset s))
+        ((= dcs #x10) (setf (tdsi-sleep s) 1))
         ((= dcs #x11) (setf (tdsi-sleep s) 0))
+        ((= dcs #x20) (setf (tdsi-invert s) 0))
+        ((= dcs #x21) (setf (tdsi-invert s) 1))
         ((= dcs #x28) (setf (tdsi-disp s) 0))
         ((= dcs #x29) (setf (tdsi-disp s) 1))
         ((= dcs #x34) (setf (tdsi-tear s) 0))
         ((= dcs #x35) (setf (tdsi-tear s) 1))
         ((= dcs #x36) (setf (tdsi-addr-mode s) (logand arg #xFF)))
-        ((= dcs #x3A) (setf (tdsi-pixfmt s) (logand arg #xFF))))
+        ((= dcs #x3A) (setf (tdsi-pixfmt s) (logand arg #xFF)))
+        ((= dcs #x51) (setf (tdsi-brightness s) (logand arg #xFF)))
+        ((= dcs #x53) (setf (tdsi-ctrld s) (logand arg #xFF)))
+        ((= dcs #x55) (setf (tdsi-cabc s) (logand arg #xFF))))
   nil)
 
 (defun tdsi-send (s)
@@ -149,8 +172,8 @@
            (dev-store s off v mask)
            (when (logbitp 7 (dev-reg s off))
              ;; PERIPH_RESET (bit 7) resets panel DCS state and self-clears (UNVERIFIED)
-             (setf (tdsi-txn s) 0 (tdsi-rxn s) 0 (tdsi-rxr s) 0 (tdsi-maxret s) 1 (tdsi-pending s) 0
-                   (tdsi-sleep s) 1 (tdsi-disp s) 0 (tdsi-tear s) 0 (tdsi-addr-mode s) 0 (tdsi-pixfmt s) #x77)
+             (setf (tdsi-txn s) 0 (tdsi-rxn s) 0 (tdsi-rxr s) 0 (tdsi-maxret s) 1 (tdsi-pending s) 0)
+             (tdsi-panel-reset s)
              (dev-clear-bits s off #x80))
            (when (logbitp 3 (dev-reg s off))
              (tdsi-reply s)
