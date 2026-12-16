@@ -3,9 +3,13 @@
 
 (in-package :isa.sm53)
 
-(defvar *model* (isa.vk:make-vk-model))
-(setq present:*present-arena* (isa.vk:vkm-arena *model*)
-      isa.vk:*vk-reference-model* *model*
-      present-mxready-test:*check* nil
-      present:*present-trace* t)
-(present-mxready-test:main)
+(defun present-mxreadytrace-run ()
+  (let ((model (isa.vk:make-vk-model)))
+    (setq present:*present-arena* (isa.vk:vkm-arena model)
+          isa.vk:*vk-reference-model* model
+          present-mxready-test:*check* nil
+          present:*present-trace* t)
+    (present-mxready-test:main)))
+
+(unless (and (fboundp '%setting) (equal (%setting "mx-trace-kit") "1"))
+  (present-mxreadytrace-run))

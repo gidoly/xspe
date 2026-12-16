@@ -3,13 +3,14 @@
 
 (in-package :isa.sm53)
 
-(defvar *model* (isa.vk:make-vk-model))
-(setq present:*present-arena* (isa.vk:vkm-arena *model*)
-      isa.vk:*vk-reference-model* *model*)
-(present-mxdraw-test:main)
-(let ((g (isa.vk:vkm-gfx *model*)))
-  (format t "model: clears ~D draws ~D, last draw count ~D, attachment 0 write mask #x~X~%"
-          (gfx-clear-serial g) (gfx-draw-serial g) (gfx-draw-count g) (gfx-ref g blend 0 write-mask)))
+(defun present-mxdrawt-run ()
+  (let ((model (isa.vk:make-vk-model)))
+    (setq present:*present-arena* (isa.vk:vkm-arena model)
+          isa.vk:*vk-reference-model* model)
+    (present-mxdraw-test:main)
+    (let ((g (isa.vk:vkm-gfx model)))
+      (format t "model: clears ~D draws ~D, last draw count ~D, attachment 0 write mask #x~X~%"
+              (gfx-clear-serial g) (gfx-draw-serial g) (gfx-draw-count g) (gfx-ref g blend 0 write-mask))))
 (let* ((x (isel::make-mxspv-xl))
        (words (sm53-program '((fadd-r :rd 4 :ra 1 :rb 2 :ftz 1) (exit)))))
   (loop for w across words for i from 0 do (setf (aref (isel::mxspv-code x) i) w))
@@ -112,4 +113,7 @@
                                    (isel::mxspv-out-word x) (isel::mxspv-out-reg x))))
           (loop for w across ps-pt for i from 0 do (setf (aref (isel::mxspv-code x) i) w))
           (let ((n (if (= ok-if 1) (isel::mxspv-translate x (length ps-pt) 0 0) 0)))
-            (format t "mxspv ps 0x2e0: iface ~D, ok ~D, builtin16 ~D~%" ok-if (if (> n 0) 1 0) (count-builtin x n 16))))))))
+            (format t "mxspv ps 0x2e0: iface ~D, ok ~D, builtin16 ~D~%" ok-if (if (> n 0) 1 0) (count-builtin x n 16)))))))))
+
+(unless (and (fboundp '%setting) (equal (%setting "mx-trace-kit") "1"))
+  (present-mxdrawt-run))

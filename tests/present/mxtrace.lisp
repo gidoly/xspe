@@ -4,10 +4,14 @@
 
 (in-package :isa.sm53)
 
-(defvar *model* (isa.vk:make-vk-model))
-(setq present:*present-arena* (isa.vk:vkm-arena *model*)
-      isa.vk:*vk-reference-model* *model*)
-(present-mxgpu-test:main)
-(let ((g (isa.vk:vkm-gfx *model*)))
-  (format t "model: clears ~D draws ~D, last draw count ~D, attachment 0 write mask #x~X~%"
-          (gfx-clear-serial g) (gfx-draw-serial g) (gfx-draw-count g) (gfx-ref g blend 0 write-mask)))
+(defun present-mxtrace-run ()
+  (let ((model (isa.vk:make-vk-model)))
+    (setq present:*present-arena* (isa.vk:vkm-arena model)
+          isa.vk:*vk-reference-model* model)
+    (present-mxgpu-test:main)
+    (let ((g (isa.vk:vkm-gfx model)))
+      (format t "model: clears ~D draws ~D, last draw count ~D, attachment 0 write mask #x~X~%"
+              (gfx-clear-serial g) (gfx-draw-serial g) (gfx-draw-count g) (gfx-ref g blend 0 write-mask)))))
+
+(unless (and (fboundp '%setting) (equal (%setting "mx-trace-kit") "1"))
+  (present-mxtrace-run))

@@ -546,12 +546,54 @@ set(present_mx_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${X
 set(present_mx_dev_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_MME}
     ${XSPE_SM53_GM20B} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_VK} ${XSPE_PRESENT}
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk.lisp)
-xspe_eval_test(present_mxtrace ${present_mx_lisp} ${present_t}/mxgpu.lisp ${present_t}/mxtrace.lisp)
+# Shared ctil --eval fixture for the 5 reference-model trace tests (mxtrace, mxdrawt, mxcleart, mxinput, mxreadytrace):
+# evaluates present_mx_lisp (Maxwell/mxgfx/gpuvk) once and splits per-case outputs for golden comparison.
+set(present_mx_trace_kit_dir ${CMAKE_CURRENT_BINARY_DIR}/mx-trace-kit)
+set(present_mx_trace_kit_cases present_mxtrace present_mxdrawt present_mxcleart present_mxinput present_mxreadytrace)
+set(present_mx_trace_kit_input
+    ${present_mx_lisp}
+    ${present_t}/mxgpu.lisp
+    ${present_t}/mxdraw.lisp
+    ${present_t}/mxclear.lisp
+    ${present_t}/mxready.lisp
+    ${present_t}/mxtrace.lisp
+    ${present_t}/mxdrawt.lisp
+    ${present_t}/mxcleart.lisp
+    ${present_t}/mxinput.lisp
+    ${present_t}/mxreadytrace.lisp
+    ${present_t}/mxtracekit.lisp)
+add_test(NAME present_mx_trace_kit
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_mx_trace_kit.rsp
+        "-DINPUT=${present_mx_trace_kit_input}" "-DCASES=${present_mx_trace_kit_cases}"
+        -DOUT=${present_mx_trace_kit_dir} ${xspe_lowcmp_cache} -DRUN_KIT=ON -P ${present_t}/tracekit.cmake)
+set_tests_properties(present_mx_trace_kit PROPERTIES
+    FIXTURES_SETUP present_mx_trace_kit
+    PROCESSORS ${XSPE_CTIL_WORKERS})
+set_property(GLOBAL PROPERTY xspe_input_present_mx_trace_kit "${present_mx_trace_kit_input}")
+xspe_ctil_opts(TESTS present_mx_trace_kit OPTS --workers ${XSPE_CTIL_WORKERS} --set mx-trace-kit=1)
+function(_present_mx_trace_test name expected)
+    add_test(NAME ${name}
+        COMMAND ${CMAKE_COMMAND} -DCHECK_CASE=ON -DGOT_FILE=${present_mx_trace_kit_dir}/${name}.out
+            -DEXPECTED=${expected} -DGOT=${name}.out ${xspe_golden_args} -P ${present_t}/tracekit.cmake)
+    set_tests_properties(${name} PROPERTIES
+        LABELS golden
+        FIXTURES_REQUIRED present_mx_trace_kit)
+    if(XSPE_ECL_ORACLE)
+        add_test(NAME ${name}_ecl
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/${name}_ecl.rsp -DECL=${XSPE_ECL}
+                "-DINPUT=${ARGN}" -P ${xspe_tests}/eclcmp.cmake)
+        set_tests_properties(${name}_ecl PROPERTIES LABELS oracle)
+    endif()
+endfunction()
+_present_mx_trace_test(present_mxtrace ${XSPE_GOLDEN_DIR}/present_mxtrace.out
+    ${present_mx_lisp} ${present_t}/mxgpu.lisp ${present_t}/mxtrace.lisp)
 # the first draws (step 9f): SM53 programs translated at run time, cached, drawn; a dual vertex program; a program
 # with a bad branch refused (mxdraw.lisp); in ctil --eval against the reference device and model (mxdrawt.lisp), and
 # on the real device
-xspe_eval_test(present_mxdrawt ${present_mx_lisp} ${present_t}/mxdraw.lisp ${present_t}/mxdrawt.lisp)
-xspe_eval_test(present_mxcleart ${present_mx_lisp} ${present_t}/mxclear.lisp ${present_t}/mxcleart.lisp)
+_present_mx_trace_test(present_mxdrawt ${XSPE_GOLDEN_DIR}/present_mxdrawt.out
+    ${present_mx_lisp} ${present_t}/mxdraw.lisp ${present_t}/mxdrawt.lisp)
+_present_mx_trace_test(present_mxcleart ${XSPE_GOLDEN_DIR}/present_mxcleart.out
+    ${present_mx_lisp} ${present_t}/mxclear.lisp ${present_t}/mxcleart.lisp)
 # cube textures, mip levels > 0, and integer vertex attributes / colour targets / textures (mxcubemipint.lisp)
 xspe_eval_test(present_mxcubemipintt ${present_mx_lisp} ${present_t}/mxcubemipint.lisp ${present_t}/mxcubemipintt.lisp)
 xspe_eval_test(present_clearintt ${XSPE_CORE} ${present_t}/clearintfmt.lisp ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK} ${present_t}/clearintt.lisp)
@@ -569,10 +611,12 @@ endif()
 # the generic texture cache: keys, hits, the GPU engines' writes over an entry, the bound (texcache.lisp)
 xspe_eval_test(present_texcache ${present_mx_lisp} ${present_t}/texcache.lisp)
 # a draw's vertex and constant buffers staged by GPU address, page by page (input.lisp, cbuf.lisp)
-xspe_eval_test(present_mxinput ${present_mx_lisp} ${present_t}/mxinput.lisp)
+_present_mx_trace_test(present_mxinput ${XSPE_GOLDEN_DIR}/present_mxinput.out
+    ${present_mx_lisp} ${present_t}/mxinput.lisp)
 # a draw's textures and buffers made ready, the draw refused, on the reference device (mxready.lisp)
-xspe_eval_test(present_mxreadytrace ${present_mx_lisp} ${present_t}/mxready.lisp ${present_t}/mxreadytrace.lisp)
-set(present_mx_eval_tests present_mxtrace present_mxdrawt present_mxcleart present_mxcubemipintt)
+_present_mx_trace_test(present_mxreadytrace ${XSPE_GOLDEN_DIR}/present_mxreadytrace.out
+    ${present_mx_lisp} ${present_t}/mxready.lisp ${present_t}/mxreadytrace.lisp)
+set(present_mx_eval_tests present_mxcubemipintt)
 set_property(TEST ${present_mx_eval_tests} PROPERTY PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS ${present_mx_eval_tests} OPTS --workers ${XSPE_CTIL_WORKERS})
 set(present_cc_launcher_arg)
