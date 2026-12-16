@@ -85,11 +85,8 @@ Build models (`docs/build-models.md`). Branch `dynbuild`, worktree `~/lisp-ps3-d
      GPU 0, the Intel iGPU, whatever `XSPE_VK_GPU` says.
    - Then update `docs/build-models.md` ("Formats: the device's native format first"): spec and profile builds
      pick at run time too, and only a device build checks nothing.
-2. **ETC has no native host-sampling plan.** Software and GPU ETC2/EAC decode landed (`src/core/codec/etc.lisp`, `a6afe4726`),
-   but `vk-format-codec` (`src/isa/vk/format.lisp`) still takes BC and ASTC LDR only, so ETC1/ETC2 guests are
-   always decoded. Add ETC2 as a host codec (ETC1 data is valid ETC2 RGB8), with the same optional-format pick.
-3. **Metal has no dynamic form.** Baselines and dynamic builds take the spec tables (apple7).
-4. **The mobile and Apple generic GPU cost models have one member each** (`vkmobile` = Mali-G715, `applegpu` =
+2. **Metal has no dynamic form.** Baselines and dynamic builds take the spec tables (apple7).
+3. **The mobile and Apple generic GPU cost models have one member each** (`vkmobile` = Mali-G715, `applegpu` =
    M5). Measure an Adreno and an older Apple GPU through ucas, then run the targets `cost_mean_<family>-regen`.
 
 ## Open GitHub issues

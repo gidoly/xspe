@@ -38,7 +38,7 @@
           ((string= codec "BC6H_SF16") +texdec-bc6h-sf16+)
           ((string= codec "BC7") +texdec-bc7+)
           ((string= codec "E5B9G9R9") +texdec-e5b9g9r9+)
-          ((string= codec "ETC2_RGB") +texdec-etc2-rgb+)
+          ((or (string= codec "ETC1") (string= codec "ETC2_RGB")) +texdec-etc2-rgb+)
           ((string= codec "ETC2_RGBA") +texdec-etc2-rgb-a1+)
           ((string= codec "ETC2_EAC_RGBA") +texdec-etc2-rgba+)
           ((string= codec "EAC_R") +texdec-eac-unorm+)

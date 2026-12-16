@@ -274,6 +274,7 @@ static struct {
 	uint32_t hash_head, hash_n;
 	VkDescriptorSetLayout tex_layout;
 	int push_descriptor, custom_border, local_read, depth_clip, color_write, fma;
+	int tex_bc, tex_astc_ldr, tex_etc2; /* compressed texture features enabled on P.dev */
 	int int64;                        /* shaderInt64 on: 64-bit integers in the rasterizers' shaders */
 	int float64;                      /* shaderFloat64 on: 64-bit floats in them (the GS's HLE depth) */
 	/* without VK_KHR_push_descriptor: each draw's textures are a set of
@@ -1275,13 +1276,15 @@ static int make_device(void)
 	f2.features.depthBounds = KIT_VK_FEATURE_DEPTH_BOUNDS; /* build-time: gen9 ANV has none */
 	f2.features.logicOp = VK_TRUE;
 	f2.features.samplerAnisotropy = KIT_VK_FEATURE_SAMPLER_ANISOTROPY;
-	f2.features.textureCompressionBC = KIT_VK_FEATURE_TEXTURE_COMPRESSION_BC;
-	f2.features.textureCompressionASTC_LDR = KIT_VK_FEATURE_TEXTURE_COMPRESSION_ASTC_LDR;
+	vkGetPhysicalDeviceFeatures(P.pd, &has);
+	f2.features.textureCompressionBC = !key_off("textureCompressionBC") ? KIT_VK_FEATURE_TEXTURE_COMPRESSION_BC : VK_FALSE;
+	f2.features.textureCompressionASTC_LDR =
+		!key_off("textureCompressionASTC_LDR") ? KIT_VK_FEATURE_TEXTURE_COMPRESSION_ASTC_LDR : VK_FALSE;
+	f2.features.textureCompressionETC2 = !key_off("textureCompressionETC2") ? KIT_VK_FEATURE_TEXTURE_COMPRESSION_ETC2 : VK_FALSE;
 	f12.samplerMirrorClampToEdge = KIT_VK_FEATURE_SAMPLER_MIRROR_CLAMP_TO_EDGE;
 	f12.samplerFilterMinmax = KIT_VK_FEATURE_SAMPLER_FILTER_MINMAX;
 	f2.features.shaderClipDistance = KIT_VK_FEATURE_SHADER_CLIP_DISTANCE; /* translated vertex programs */
 	/* the GS's rasterizer (raster.lisp's 32-bit memory) needs it; asked of this device, not the build's */
-	vkGetPhysicalDeviceFeatures(P.pd, &has);
 	f2.features.robustBufferAccess = !key_off("robustBufferAccess") ? has.robustBufferAccess : VK_FALSE;
 	f2.features.independentBlend = has.independentBlend;
 	f2.features.largePoints = has.largePoints;
@@ -1293,9 +1296,14 @@ static int make_device(void)
 	P.float64 = has.shaderFloat64 == VK_TRUE;
 #if defined(KIT_VK_FORMAT_PICK) && !defined(KIT_VK_DYNAMIC)
 	/* a spec or profile build samples the compressed formats the device has (present-pick-formats): enable them */
-	f2.features.textureCompressionBC = has.textureCompressionBC;
-	f2.features.textureCompressionASTC_LDR = has.textureCompressionASTC_LDR;
+	f2.features.textureCompressionBC = !key_off("textureCompressionBC") ? has.textureCompressionBC : VK_FALSE;
+	f2.features.textureCompressionASTC_LDR =
+		!key_off("textureCompressionASTC_LDR") ? has.textureCompressionASTC_LDR : VK_FALSE;
+	f2.features.textureCompressionETC2 = !key_off("textureCompressionETC2") ? has.textureCompressionETC2 : VK_FALSE;
 #endif
+	P.tex_bc = f2.features.textureCompressionBC == VK_TRUE;
+	P.tex_astc_ldr = f2.features.textureCompressionASTC_LDR == VK_TRUE;
+	P.tex_etc2 = f2.features.textureCompressionETC2 == VK_TRUE;
 	if (!P.depth_clip)
 		f13.pNext = P.color_write ? (void *)&cw : NULL;
 	else if (!P.color_write)
@@ -2339,6 +2347,10 @@ uint32_t CTIL_N(host_vkp_format_features)(uint32_t format)
 	VkFormatProperties fp;
 	VkFormatFeatureFlags f;
 	if (!P.open)
+		return 0;
+	if ((format >= VK_FORMAT_BC1_RGB_UNORM_BLOCK && format <= VK_FORMAT_BC7_SRGB_BLOCK && !P.tex_bc) ||
+	    (format >= VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK && format <= VK_FORMAT_EAC_R11G11_SNORM_BLOCK && !P.tex_etc2) ||
+	    (format >= VK_FORMAT_ASTC_4x4_UNORM_BLOCK && format <= VK_FORMAT_ASTC_12x12_SRGB_BLOCK && !P.tex_astc_ldr))
 		return 0;
 	vkGetPhysicalDeviceFormatProperties(P.pd, (VkFormat)format, &fp);
 	f = fp.optimalTilingFeatures;

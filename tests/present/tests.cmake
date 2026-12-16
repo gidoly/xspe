@@ -742,6 +742,23 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DEXPECTED=${XSPE_GOLDEN_DIR}/present_texdecgpu.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texdecgpu -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_texdec_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    # live Vulkan ETC1/ETC2/EAC optional-format pick (native when supported, GPU decode fallback when absent or off)
+    add_test(NAME present_etc2_dyn
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_etc2_dyn.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_DYN_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/isa/vk/etc2fmt.lisp;${XSPE_SPIRV};${XSPE_VK_PINNED_DYN};${XSPE_PRESENT_VK};${present_t}/etc2pick.lisp"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/present_etc2_dyn.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/etc2_dyn -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_etc2_dyn PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+    add_test(NAME present_etc2_dynoff
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_etc2_dynoff.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_DYN_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
+            "-DINPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/isa/vk/etc2fmt.lisp;${XSPE_SPIRV};${XSPE_VK_PINNED_DYN};${XSPE_PRESENT_VK};${present_t}/etc2pick.lisp"
+            "-DKIT_ENV=KIT_VK_OFF=textureCompressionETC2"
+            "-DEXPECT_ERR=textureCompressionETC2 off [(]KIT_VK_OFF[)]"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/present_etc2_dyn.out
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/etc2_dynoff -DVALIDATE=ON -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
+    set_tests_properties(present_etc2_dynoff PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     add_test(NAME present_dsaspect
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_dsaspect.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}

@@ -43,6 +43,8 @@ xspe_eval_test(vk_sampler ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/state.lisp ${vk_dir}
 xspe_eval_test(vk_cost ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/cost.lisp)
 # the sampling primitives' meaning: nearest and linear on a 2 x 2 texture
 xspe_eval_test(vk_sample ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/sample.lisp)
+# ETC1/ETC2/EAC native host-sampling plans, optional-format pick, and decode fallback
+xspe_eval_test(vk_etc2 ${XSPE_CORE} ${vk_dir}/etc2fmt.lisp ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK} ${vk_dir}/etc2.lisp)
 # the graphics machine's registers and operations, and the commands that make each
 xspe_eval_test(vk_ops ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/ops.lisp)
 

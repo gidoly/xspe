@@ -1,0 +1,50 @@
+ok texdec-kind-of-codec ETC1
+ok spec optional ETC1
+ok srgb sibling ETC1
+ok spec optional ETC2_RGB
+ok srgb sibling ETC2_RGB
+ok spec optional ETC2_RGBA
+ok srgb sibling ETC2_RGBA
+ok spec optional ETC2_EAC_RGBA
+ok srgb sibling ETC2_EAC_RGBA
+ok spec optional EAC_R11_UNORM
+ok srgb sibling EAC_R11_UNORM
+ok spec optional EAC_R11_SNORM
+ok srgb sibling EAC_R11_SNORM
+ok spec optional EAC_RG11_UNORM
+ok srgb sibling EAC_RG11_UNORM
+ok spec optional EAC_RG11_SNORM
+ok srgb sibling EAC_RG11_SNORM
+ok pick-on ETC1
+ok pick-on ETC2_RGB
+ok pick-on ETC2_RGBA
+ok pick-on ETC2_EAC_RGBA
+ok pick-on EAC_R11_UNORM
+ok pick-on EAC_R11_SNORM
+ok pick-on EAC_RG11_UNORM
+ok pick-on EAC_RG11_SNORM
+ok pick-off ETC1
+ok pick-off ETC2_RGB
+ok pick-off ETC2_RGBA
+ok pick-off ETC2_EAC_RGBA
+ok pick-off EAC_R11_UNORM
+ok pick-off EAC_R11_SNORM
+ok pick-off EAC_RG11_UNORM
+ok pick-off EAC_RG11_SNORM
+ok device-etc2 ETC1
+ok device-etc2 ETC2_RGB
+ok device-etc2 ETC2_RGBA
+ok device-etc2 ETC2_EAC_RGBA
+ok device-etc2 EAC_R11_UNORM
+ok device-etc2 EAC_R11_SNORM
+ok device-etc2 EAC_RG11_UNORM
+ok device-etc2 EAC_RG11_SNORM
+ok device-no-etc2 ETC1
+ok device-no-etc2 ETC2_RGB
+ok device-no-etc2 ETC2_RGBA
+ok device-no-etc2 ETC2_EAC_RGBA
+ok device-no-etc2 EAC_R11_UNORM
+ok device-no-etc2 EAC_R11_SNORM
+ok device-no-etc2 EAC_RG11_UNORM
+ok device-no-etc2 EAC_RG11_SNORM
+[exit 0]

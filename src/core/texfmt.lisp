@@ -251,10 +251,16 @@
             (setq best a))))
       (and best (list :host host :transform transform :assignment (reverse (car best)) :inexact (cdr best)))))
 
+  (defun texfmt-codec-compatible-p (guest-codec host-codec)
+    "can HOST-CODEC sample GUEST-CODEC's blocks directly? (ETC1 data is valid ETC2 RGB8)"
+    (or (string= guest-codec host-codec)
+        (and (string= guest-codec "ETC1") (string= host-codec "ETC2_RGB"))))
+
   (defun texfmt-plan (guest host &key (swizzle t))
     "how GUEST becomes HOST: the cheapest of copy, swap and repack, or nil"
     (cond ((or (tf-codec guest) (tf-codec host))
-           (and (tf-codec guest) (tf-codec host) (string= (tf-codec guest) (tf-codec host))
+           (and (tf-codec guest) (tf-codec host)
+                (texfmt-codec-compatible-p (tf-codec guest) (tf-codec host))
                 (equal (tf-block guest) (tf-block host))
                 (or swizzle (equal (mapcar #'princ-to-string (tf-channels guest))
                                    (mapcar #'princ-to-string (tf-channels host))))
@@ -320,6 +326,7 @@
       ("ASTC_10x10" (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
       ("ASTC_12x10" (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
       ("ASTC_12x12" (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
+      ("ETC1"          (r g b 1) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
       ("ETC2_RGB"      (r g b 1) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
       ("ETC2_RGBA"     (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))
       ("ETC2_EAC_RGBA" (r g b a) (32 (a 8 unorm) (b 8 unorm) (g 8 unorm) (r 8 unorm)))

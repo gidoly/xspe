@@ -104,7 +104,8 @@ static const char *const vk_ban_avoidable[] = {
 	"VK_KHR_push_descriptor", "VK_KHR_dynamic_rendering_local_read", "VK_EXT_depth_clip_control",
 	"VK_EXT_custom_border_color", "VK_EXT_depth_clip_enable", "VK_EXT_provoking_vertex",
 	"VK_EXT_color_write_enable", "VK_KHR_line_rasterization", "VK_EXT_line_rasterization",
-	"vkCmdPushDescriptorSet", "OpSRem",
+	"vkCmdPushDescriptorSet", "OpSRem", "textureCompressionBC", "textureCompressionASTC_LDR",
+	"textureCompressionETC2",
 };
 
 /* the table's driver names, by VkDriverId (ScarletNX's names) */

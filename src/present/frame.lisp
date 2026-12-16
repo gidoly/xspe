@@ -563,10 +563,10 @@
   "when non-zero, PRESENT-PICK-FORMATS logs optional format choices via HOST-VKP-SAY")
 
 (defmacro define-present-format-pick ()
-  "PRESENT-PICK-FORMATS: in a dynamic build, each optional host format (BC, ASTC LDR) a guest texture
-   format has a native plan on, 1 in *VK-FORMAT-ON* when the run's device samples it and copies into it
-   and no driver table line turns it off; then VK-FORMAT-OF takes the native plan, else the decode plan.
-   Nothing in a baked build"
+  "PRESENT-PICK-FORMATS: in a dynamic build, each optional host format (BC, ASTC LDR, ETC2/EAC) a guest
+   texture format has a native plan on, 1 in *VK-FORMAT-ON* when the run's device samples it and copies
+   into it and no driver table line turns it or its compression feature off; then VK-FORMAT-OF takes the
+   native plan, else the decode plan. Nothing in a baked build"
   (let ((used (remove-duplicates
                (loop for g in (isa.vk::vk-guest-formats :texture)
                      for o = (vk-optional-plan g :texture)
@@ -575,11 +575,13 @@
     `(defun present-pick-formats ()
        "the optional formats the device has, in *VK-FORMAT-ON*, said on the error stream when verbose"
        ,@(loop for h in hosts for i from 0
+               for fkey = (getf (tf-props h) :feature-key)
                when (member h used)
                  collect `(progn
                             (setf (aref *vk-format-on* ,i)
                                   (if (and (= (logand (host-vkp-format-features ,(tf-code h)) 20) 20)
-                                           (= (host-vkp-key-off ,(string (tf-name h))) 0))
+                                           (= (host-vkp-key-off ,(string (tf-name h))) 0)
+                                           ,@(when fkey `((= (host-vkp-key-off ,fkey) 0))))
                                       1 0))
                             (when (/= *present-format-verbose* 0)
                               (host-vkp-say (if (= (aref *vk-format-on* ,i) 1)

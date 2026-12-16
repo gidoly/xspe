@@ -27,16 +27,16 @@
 ;;;;
 ;;;; A build without its device's format table (XSPE_VK_LIMITS=spec, profile or
 ;;;; dynamic) adds the block-compressed formats
-;;;; (BC, ASTC LDR) as optional host formats: the device's native format is
+;;;; (BC, ASTC LDR, ETC2/EAC) as optional host formats: the device's native format is
 ;;;; always preferred. A codec guest format then has two plans, its native
 ;;;; one on an optional format and its decode plan, and the presenter picks
 ;;;; one when it opens, by the format features the run's device reports
 ;;;; (*VK-FORMAT-ON*, filled by present-pick-formats, src/present/frame.lisp).
 ;;;; A device build plans on what its device has, native first, and checks nothing.
 ;;;;
-;;;; Left out: multi-planar and chroma-subsampled formats, shared-exponent
-;;;; E5B9G9R9, and the codecs other than BC. Each format carries the build's
-;;;; GPU model's features (support/<model>.lisp, vk-format-feature-p).
+;;;; Left out: multi-planar and chroma-subsampled formats, and ASTC HDR.
+;;;; Each format carries the build's GPU model's features
+;;;; (support/<model>.lisp, vk-format-feature-p).
 ;;;;
 ;;;; Then every guest format registered before this file (a guest ISA's,
 ;;;; such as src/isa/rsx/format.lisp) is matched, for each use it declares,
@@ -163,11 +163,18 @@
 
   (defun vk-optional-format-p (plist features)
     "in a build without its device's format table (spec, a profile, dynamic), is a registry format (PLIST)
-     with the build's FEATURES one the run's device may have: a BC or ASTC LDR format the spec does not
-     require"
+     with the build's FEATURES one the run's device may have: a BC, ASTC LDR, or ETC2/EAC format the spec
+     does not require"
     (and (equal (gethash :model *vk-format-support*) "spec") (null features)
          (member (getf plist :compressed) '("BC" "ASTC LDR" "ETC2" "EAC") :test #'equal)
          t))
+
+  (defun vk-optional-feature-key (plist)
+    "the VkPhysicalDeviceFeatures member name enabling optional compressed format PLIST, or nil"
+    (let ((comp (getf plist :compressed)))
+      (cond ((string= comp "BC") "textureCompressionBC")
+            ((string= comp "ASTC LDR") "textureCompressionASTC_LDR")
+            ((or (string= comp "ETC2") (string= comp "EAC")) "textureCompressionETC2"))))
 
   (defun vk-register-formats ()
     "every usable registry format as a host texel format"
@@ -184,7 +191,8 @@
                                :block (second codec) :channels (third codec)
                                :props (if optional
                                           (list :features '(:sampled :filter :transfer-dst :transfer-src)
-                                                :optional t)
+                                                :optional t
+                                                :feature-key (vk-optional-feature-key plist))
                                           (list :features features)))
               (let ((words (vk-format-words name plist)))
                 (when words
@@ -259,8 +267,8 @@
             best))))
 
   (defun vk-optional-hosts ()
-    "the optional host formats (a dynamic build's BC and ASTC LDR), in registry order: their index is
-     their place in *VK-FORMAT-ON*"
+    "the optional host formats (a dynamic build's BC, ASTC LDR, and ETC2/EAC), in registry order: their
+     index is their place in *VK-FORMAT-ON*"
     (remove-if-not (lambda (f) (and (tf-host f) (getf (tf-props f) :optional))) (reverse *texfmts*)))
 
   (defun vk-optional-plan (guest use)

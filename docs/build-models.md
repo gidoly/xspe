@@ -174,14 +174,13 @@ the custom border) uses them. `vk-limit`, `vk-feature` and `vk-extension` stay c
 the floor.
 
 **Formats: the device's native format first, in every build.** A device build plans each guest texture format on the
-formats its own device has, a native BC or ASTC format before the decode on the GPU, and checks nothing at run time.
-Every build whose table is the spec's or a profile's — `spec`, a profile, and `dynamic` — compiles both plans of
-each block-compressed guest format: the native one on an optional BC or ASTC LDR format, and the decode. When the
-presenter opens, `present-pick-formats` (`src/present/frame.lisp`) asks the device for each optional format it can
-use (sampled and a copy destination, and no driver table line or `KIT_VK_OFF` turning it off) and sets
-`*vk-format-on*`; `vk-format-of`, `vk-texture-channel` and the upload read it. Each format is said on stderr
-("sampled natively", or "decoded on the GPU" when the device lacks it or the driver table turns it off). ETC has no
-host plan in any build yet: its guests are decoded.
+formats its own device has, a native BC, ASTC, or ETC2/EAC format before the decode on the GPU, and checks nothing
+at run time. Every build whose table is the spec's or a profile's — `spec`, a profile, and `dynamic` — compiles both
+plans of each block-compressed guest format: the native one on an optional BC, ASTC LDR, or ETC2/EAC format, and the
+decode. When the presenter opens, `present-pick-formats` (`src/present/frame.lisp`) asks the device for each optional
+format it can use (sampled and a copy destination, and no driver table line or `KIT_VK_OFF` turning it or its feature
+off) and sets `*vk-format-on*`; `vk-format-of`, `vk-texture-channel` and the upload read it. Each format is said on
+stderr ("sampled natively", or "decoded on the GPU" when the device lacks it or the driver table turns it off).
 
 **Cost models.** A baseline takes the generic model of its API family (`src/isa/spirv/cost/generic`,
 `docs/cost.md`, "The generic models"): `vkdesk` for `vk-1.3-desktop`, `vkmobile` for `vk-1.3-mobile`, `applegpu` for
