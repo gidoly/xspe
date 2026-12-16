@@ -744,8 +744,8 @@ xspe_eval_test(isel_a64x86 ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_
 set_tests_properties(isel_a64x86 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_a64x86 OPTS --workers ${XSPE_CTIL_WORKERS})
 # every A64 instruction on the x86-64 table with no list (src/isel/autopair.lisp, the recompiler's plans): which have a
-# proved plan, and each refusal's reason; a fourth of the instructions per test (ctil --set part=K)
-foreach(k 0 1 2 3)
+# proved plan, and each refusal's reason; a sixteenth of the instructions per test (ctil --set part=K)
+foreach(k RANGE 0 15)
     xspe_eval_test(isel_a64x86auto_${k} ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
         ${XSPE_ISEL_A64X86} ${CMAKE_CURRENT_LIST_DIR}/a64x86au.lisp)
     set_tests_properties(isel_a64x86auto_${k} PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})

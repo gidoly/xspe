@@ -1,0 +1,10 @@
+a64 -> x86-64, part 11 of 16: 26 of 59 instructions (835 in all) with a proved plan (55 variants), 1 of them partial; 3 with only plans that write nothing (3 variants); 30 refused
+  19 no covering: the host's tiles cover none of its cases: fmax-float frintm-float scvtf-float-fix-32 uqadd-advsimd-saturating-simd sqrdmulh-advsimd-vec-doubling-simd ursqrte-advsimd smull-advsimd-vec sqdmlal-advsimd-vec-dmacc-simd sqdmull-advsimd-elt-double-simd sqrdmulh-advsimd-elt ushr-advsimd srshr-advsimd sqshrun-advsimd uqxtn-advsimd fmin-advsimd fabd-advsimd-fp-simd faddp-advsimd-vec fmul-advsimd-elt sha1su1-advsimd
+  8 no case: a value symexec cannot follow: :UNSUPPORTED: ld1-mult2-post ld1-mult3 st1-mult4 ld1-sngl-b ld1-sngl-s-post ld3-sngl-h st1-sngl-b-post st1-sngl-s
+  3 trivial: no covering of one of its cases: a write to (:GPR ISA.A64::RD): fcvtpu-float-32 fcvtmu-float-64 crc32c-64
+  1 no covering: a shift by a register count, which the host's tiles do not cover: frsqrte-advsimd-float-simd
+  1 no case: a write it cannot take: (:EFFECT RAISE): brk
+  1 no case: a value symexec cannot follow: (:EFFECT WMEM-WRITE): stlxrb
+  1 partial: no covering of one of its cases: a write to (:GPR ISA.A64::RD): sdiv-64
+with a plan: adds-addsub-ext-64 sub-addsub-ext-64 subs-addsub-ext-32 movn-64 umaddl sdiv-64 cbnz-32 adrp ldrb-post ldrb-unpriv ldrb-reg ldrsb-64-post ldrsb-64-unpriv ldrsb-64-reg ldrsh-64-uimm fmov-float fcmpe-float-zero fccmpe-float fcvtpu-float-32 fcvtmu-float-64 fmov-float-gen-w2s fmov-float-gen-s2w ldr-v-bhsd-unscaled rev32-advsimd ursra-advsimd-right-simd sqshrun-advsimd-nonuniform-simd ushll-advsimd ucvtf-advsimd-fix-int-simd crc32c-64
+[exit 0]

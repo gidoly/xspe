@@ -1,0 +1,9 @@
+a64 -> x86-64, part 5 of 16: 26 of 53 instructions (835 in all) with a proved plan (61 variants), 3 of them partial; 1 with only plans that write nothing (1 variants); 26 refused
+  12 no covering: the host's tiles cover none of its cases: ubfm-64 urecpe-advsimd uaddl-advsimd sqshlu-advsimd tbl-advsimd fmax-advsimd frintm-advsimd fcvtps-advsimd fcvtzu-advsimd-int fcvtau-advsimd-tieaway-simd ucvtf-advsimd-fix fminnmp-advsimd-vec
+  9 no case: a value symexec cannot follow: :UNSUPPORTED: ld1-mult1 ld1-mult4-post st1-mult3-post st4-advsimd-mult st4-advsimd-mult-post-inc ld4-sngl-b-post st4-sngl-b ld2r-advsimd ld2r-advsimd-post-inc
+  4 no covering: a shift by a register count, which the host's tiles do not cover: ushl-advsimd srshl-advsimd sqshl-advsimd-reg sqrshl-advsimd-shift-simd
+  3 partial: no covering of one of its cases: a write to (:SLOT FPSR 32): fcmgt-advsimd-reg fcmgt-advsimd-zero frecpx-advsimd
+  1 trivial: no covering of one of its cases: a write to (:GPR ISA.A64::RD): fcvtzu-float-int-32
+  1 no case: a value symexec cannot follow: (:EFFECT WMEM-WRITE): stxrh
+with a plan: adds-addsub-imm-64 sub-addsub-imm-64 subs-addsub-imm-32 add-addsub-ext-32 bic-log-shift-64 lslv-32 sbcs-32 ccmp-imm-32 cbz-32 ldr-64-unscaled ldrh-unpriv ldrh-reg ldrsb-32-unscaled ldp-64-pre ldxr-64 fabs-float fmadd-float fcvtzu-float-int-32 ldr-v-q-pre shadd-advsimd saddlp-advsimd rev16-advsimd eor-advsimd fmov-advsimd fcmgt-advsimd-reg fcmgt-advsimd-zero frecpx-advsimd
+[exit 0]

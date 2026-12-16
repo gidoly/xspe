@@ -1,0 +1,11 @@
+a64 -> x86-64, part 8 of 16: 24 of 56 instructions (835 in all) with a proved plan (48 variants), 3 of them partial; 2 with only plans that write nothing (2 variants); 30 refused
+  15 no covering: the host's tiles cover none of its cases: fmaxnm-float uqsub-advsimd-saturating-simd suqadd-advsimd-saturating-simd sqrdmulh-advsimd-vec sminp-advsimd ursra-advsimd sqshl-advsimd-imm sqrshrn-advsimd sshl-advsimd-shift-simd zip2-advsimd fmul-advsimd-vec fcmgt-advsimd-zero-bulk-simd fcvtps-advsimd-bulk-simd fcvtzu-advsimd-int-bulk-simd fmul-advsimd-elt-fp-simd
+  10 no case: a value symexec cannot follow: :UNSUPPORTED: ld1-mult3-post ld2-advsimd-mult-post-inc ld4-advsimd-mult st1-mult4-post ld1-sngl-b-post ld3-sngl-h-post st1-sngl-s-post st4-sngl-s ld1r-advsimd ld3r-advsimd-post-inc
+  3 partial: no covering of one of its cases: a write to (:SLOT FPSR 32): fcmge-advsimd-reg facgt-advsimd fcmeq-advsimd-zero
+  2 no covering: a shift by a register count, which the host's tiles do not cover: sqrshl-advsimd frsqrte-advsimd
+  2 trivial: no covering of one of its cases: a write to (:GPR ISA.A64::RD): fcvtas-float-32 fcvtps-float-64
+  1 no case: a value symexec cannot follow: (:EFFECT WMEM-WRITE): stxp-64
+  1 no case: two or more stores (STP: the front takes one): stp-64-off
+  1 not proved: unsupported (a left shift by a count of more than 8 bits, in an exact context): eor-log-imm-64
+with a plan: eor-log-shift-32 csel-64 ccmn-reg-32 msub-64 tbnz str-32-post strb-unpriv ldrsw-pre ldrsw-unscaled mrs fcvtas-float-32 fcvtps-float-64 ldr-v-bhsd-uimm ldr-v-q-reg str-v-bhsd-pre str-v-bhsd-unscaled sub-advsimd-single-simd cmge-advsimd-reg-int-simd cmhi-advsimd cmeq-advsimd-reg-bitwise-simd cmle-advsimd sshr-advsimd-right-simd trn1-advsimd fcmge-advsimd-reg facgt-advsimd fcmeq-advsimd-zero
+[exit 0]

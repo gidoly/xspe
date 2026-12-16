@@ -111,9 +111,14 @@
      has none dropped)"
     (null (third variant)))
 
+  (defun auto-pair-in-part-p (insn part parts)
+    "true when INSN belongs to shard PART of PARTS (deterministic 64-bit FNV-1a of its downcased name)"
+    (or (= parts 1)
+        (= (mod (rtti-name-hash (string-downcase (symbol-name (insn-name insn)))) parts) part)))
+
   (defun guest-plans (isa host &key names (part 0) (parts 1) (seeds (guest-seeds isa)))
     "the plans of ISA's instructions on HOST (an isel table), every one of them (or of NAMES), the PART-th of
-     PARTS (each instruction whose index is PART modulo PARTS), SEEDS GUEST-FRONT's (the fields of a mode
+     PARTS (hashed deterministically by instruction name modulo PARTS), SEEDS GUEST-FRONT's (the fields of a mode
      slot planned at one value each, front.lisp; the guest's, GUEST-SEEDS: seeds.lisp): -> (values plans refusals), PLANS
      ((name variant ...) ...) in the ISA's order, the instructions with a proved variant; REFUSALS
      ((name reason) ...) the others, and the instructions some of whose variants (or cases the cover has
@@ -124,7 +129,7 @@
            ;; (front.lisp, *TRAP-GUESTS*; docs/norm.md, "Trap conditions in isel")
            (*trap-guests* (adjoin isa *trap-guests*))
            (todo (loop for i in (sort (copy-list (isa-insn-list isa)) #'< :key #'insn-index)
-                       when (and (= (mod (insn-index i) parts) part)
+                       when (and (auto-pair-in-part-p i part parts)
                                  (or (null names) (member (insn-name i) names)))
                          collect (insn-name i)))
            (found (guest-search isa host :names todo :why t :seeds seeds :limit *auto-pair-limit* :budget *auto-pair-budget*
@@ -185,7 +190,7 @@
     (let* ((all (length (isa-insn-list isa)))
            (total (if (= parts 1)
                       all
-                      (count-if (lambda (i) (= (mod (insn-index i) parts) part)) (isa-insn-list isa))))
+                      (count-if (lambda (i) (auto-pair-in-part-p i part parts)) (isa-insn-list isa))))
            (partial (count-if (lambda (r) (eql 0 (search "partial: " (second r)))) refusals))
            (trivial (loop for r in refusals when (eql 0 (search "trivial: " (second r))) collect (first r)))
            (real (remove-if (lambda (p) (member (first p) trivial)) plans))

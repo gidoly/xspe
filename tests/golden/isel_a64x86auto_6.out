@@ -1,0 +1,11 @@
+a64 -> x86-64, part 7 of 16: 27 of 54 instructions (835 in all) with a proved plan (62 variants), 0 of them partial; 2 with only plans that write nothing (2 variants); 25 refused
+  14 no covering: the host's tiles cover none of its cases: frinti-float uqsub-advsimd suqadd-advsimd addp-advsimd-vec sqabs-advsimd sqdmlsl-advsimd-elt fcvtns-advsimd fcvtzs-advsimd-int fcvtas-advsimd-tieaway-simd fcvtzu-advsimd-fix fcvtxn-advsimd-xtn-simd fminnmp-advsimd-pair fmls-advsimd-elt aese-advsimd
+  5 no case: a value symexec cannot follow: :UNSUPPORTED: sys st2-advsimd-mult ld4-sngl-h-post st2-sngl-b st2-sngl-s-post
+  2 trivial: no covering of one of its cases: a write to (:GPR ISA.A64::RD): bfm-32 fcvtau-float-64
+  2 not proved: unsupported (a left shift by a count of more than 8 bits, in an exact context): ands-log-imm-32 orr-log-imm-64
+  1 no covering: a shift by a register count, which the host's tiles do not cover: sshl-advsimd
+  1 not proved: unsupported (not a store: (IF (= (BIT-AT ISA.A64::OPTION 2) 1) 0 (IF (EQL (WRAP 2 ISA.A64::OP): str-v-q-reg
+  1 no case: a value symexec cannot follow: (:EFFECT WMEM-WRITE): stlxr-32
+  1 no case: two or more stores (STP: the front takes one): stnp-32
+with a plan: add-addsub-imm-32 add-addsub-shift-64 ands-log-shift-64 orn-log-shift-32 asrv-64 adc-64 rev16-int-64 bfm-32 ccmp-reg-64 ccmn-imm-32 ldr-32-unpriv ldr-32-reg str-32-pre ldrsw-uimm prfm-lit ldaxp-32 dsb fnmul-float fcvtau-float-64 fmov-float-gen-x2d ldr-v-q-unscaled str-v-bhsd-uimm add-advsimd-single-simd cmgt-advsimd-reg-int-simd uaddlp-advsimd sri-advsimd-insert-simd uqshrn-advsimd-uniform-simd uqrshrn-advsimd-uniform-simd fabs-advsimd
+[exit 0]

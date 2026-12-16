@@ -1,0 +1,9 @@
+a64 -> x86-64, part 14 of 16: 29 of 52 instructions (835 in all) with a proved plan (66 variants), 1 of them partial; 2 with only plans that write nothing (2 variants); 21 refused
+  11 no covering: the host's tiles cover none of its cases: umaxv-advsimd sqdmlal-advsimd-vec smlal-advsimd-elt umlsl-advsimd-elt uzp2-advsimd fcmlt-advsimd-lessthan-simd frintz-advsimd fcvtms-advsimd fcvtl-advsimd fmaxp-advsimd-pair fminnmv-advsimd
+  9 no case: a value symexec cannot follow: :UNSUPPORTED: ld1-mult1-post ld1-mult2 ld2-advsimd-mult ld4-advsimd-mult-post-inc ld1-sngl-s st1-sngl-b st4-sngl-b-post ld1r-advsimd-post-inc ld3r-advsimd
+  1 partial: no covering of one of its cases: a write to (:SLOT FPSR 32): fcmge-advsimd-zero
+  1 trivial: no covering of one of its cases: a write to (:GPR ISA.A64::RD): fcvtzu-float-fix-64
+  1 trivial: no covering of one of its cases: a write to (:SLOT FPSR 32): fcvtzs-float-int-64
+  1 no case: a write it cannot take: (:EFFECT RAISE): svc
+with a plan: orr-log-shift-64 eon-32 lsrv-64 sbc-32 clz-int-64 rbit-int-64 movz-32 csinc-32 ldr-32-pre ldr-64-reg str-32-uimm ldrb-unscaled ldrsb-64-unscaled ldrsb-32-reg ldrsh-32-unpriv prfum ldr-lit-32 ldp-64-post ldpsw-pre stlr-64 ldxrh clrex fcvtzs-float-int-64 fcvtzu-float-fix-64 ldr-v-q-post str-v-q-pre ldp-fpsimd-simdfp-offset ldnp-fpsimd cmeq-advsimd-reg rev64-advsimd fcmge-advsimd-zero
+[exit 0]

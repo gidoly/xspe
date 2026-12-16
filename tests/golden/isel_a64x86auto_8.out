@@ -1,0 +1,9 @@
+a64 -> x86-64, part 9 of 16: 23 of 50 instructions (835 in all) with a proved plan (54 variants), 2 of them partial; 2 with only plans that write nothing (2 variants); 25 refused
+  16 no covering: the host's tiles cover none of its cases: fmin-float sqadd-advsimd-saturating-simd sqsub-advsimd sabdl-advsimd smlal-advsimd-vec umlsl-advsimd-vec sqdmlsl-advsimd-vec-dmacc-simd pmull-advsimd sqdmlal-advsimd-elt sqdmlal-advsimd-elt-double-simd sshr-advsimd fsub-advsimd fcmeq-advsimd-reg-fp-simd fcmeq-advsimd-zero-bulk-simd frinta-advsimd fmaxnmp-advsimd-pair
+  5 no case: a value symexec cannot follow: :UNSUPPORTED: st1-mult2 ld3-sngl-s-post ld4-sngl-s st1-sngl-h-post st2-sngl-h
+  3 no case: a value symexec cannot follow: (:EFFECT WMEM-WRITE): stlxp-32 stp-fpsimd-pre-idx stnp-fpsimd
+  2 trivial: no covering of one of its cases: a write to (:GPR ISA.A64::RD): fcvtms-float-64 fcvtzs-float-fix-32
+  2 partial: no covering of one of its cases: a write to (:GPR ISA.A64::RD): cls-int-64 udiv-64
+  1 no case: a value symexec cannot follow: (:EFFECT RAISE): rev-32
+with a plan: bics-32 cls-int-64 extr-32 csinv-32 madd-64 udiv-64 b-cond str-64-uimm ldrh-post strh-pre ldp-32-post ldp-64-off ldnp-64 ldar-32 ldaxr-32 hint dmb fcvtms-float-64 fcvtzs-float-fix-32 cmgt-advsimd-reg cmle-advsimd-bulk-simd sli-advsimd sqshl-advsimd-imm-sat-simd sqshrn-advsimd-uniform-simd dup-advsimd-gen
+[exit 0]

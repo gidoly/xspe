@@ -1,0 +1,10 @@
+a64 -> x86-64, part 10 of 16: 19 of 43 instructions (835 in all) with a proved plan (38 variants), 1 of them partial; 4 with only plans that write nothing (4 variants); 20 refused
+  12 no covering: the host's tiles cover none of its cases: frintp-float ucvtf-float-int-64 smaxp-advsimd uaddw-advsimd sqrdmulh-advsimd-elt-high-simd fmaxnm-advsimd fmulx-advsimd-vec frecps-advsimd frsqrts-advsimd-rsqrts-simd facge-advsimd-fp-simd fmaxp-advsimd-vec fmulx-advsimd-elt-fp-simd
+  5 no case: a value symexec cannot follow: :UNSUPPORTED: ld4-sngl-h st2-sngl-s st3-sngl-s-post sha1p-advsimd sha256h2-advsimd
+  4 trivial: no covering of one of its cases: a write to (:GPR ISA.A64::RD): fcvtns-float-64 fcvtmu-float-32 crc32-64 crc32c-32
+  1 no covering: a shift by a register count, which the host's tiles do not cover: uqrshl-advsimd
+  1 no case: a value symexec cannot follow: (:EFFECT WMEM-WRITE): stxr-64
+  1 not proved: unsupported (not a store: (IF (= (BIT-AT ISA.A64::OPTION 2) 1) 0 (IF (EQL (WRAP 2 ISA.A64::OP): strb-reg
+  1 partial: no covering of one of its cases: a write to (:GPR ISA.A64::RD): sdiv-32
+with a plan: adds-addsub-ext-32 sub-addsub-ext-32 and-log-shift-64 movn-32 sdiv-32 ldr-32-unscaled ldrb-pre ldrsb-64-pre ldpsw-off fcmp-float-zero fcvtns-float-64 fcvtmu-float-32 ldr-v-bhsd-post str-v-q-unscaled shsub-advsimd cmhs-advsimd-int-simd cmge-advsimd-zero cmlt-advsimd-lessthan-simd umin-advsimd mla-advsimd-vec sqshlu-advsimd-sat-simd crc32-64 crc32c-32
+[exit 0]

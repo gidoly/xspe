@@ -1,0 +1,7 @@
+a64 -> x86-64, part 12 of 16: 28 of 55 instructions (835 in all) with a proved plan (59 variants), 1 of them partial; 1 with only plans that write nothing (1 variants); 26 refused
+  22 no covering: the host's tiles cover none of its cases: frintz-float usqadd-advsimd-saturating-simd uminv-advsimd uabal-advsimd sqdmlsl-advsimd-vec addhn-advsimd raddhn-advsimd umlal-advsimd-elt smlsl-advsimd-elt shll-advsimd urshl-advsimd-shift-simd fminnm-advsimd fmls-advsimd-vec fabd-advsimd frintx-advsimd fcvtau-advsimd fcvtn-advsimd fcvtxn-advsimd fminp-advsimd-vec fmaxnmv-advsimd fmls-advsimd-elt-fp-simd sha256su0-advsimd
+  4 no case: a value symexec cannot follow: :UNSUPPORTED: ld1-mult4 st1-mult3 ld2-sngl-s-post ld4-sngl-b
+  1 partial: no covering of one of its cases: a write to (:SLOT FPSR 32): fcmle-advsimd
+  1 trivial: no covering of one of its cases: a write to (:SLOT FPSR 32): fcvtzu-float-int-64
+with a plan: subs-addsub-imm-64 subs-addsub-shift-32 add-addsub-ext-64 lslv-64 sbcs-64 csneg-32 ccmp-imm-64 bl blr cbz-64 tbz ldr-64-unpriv ldrsb-32-unpriv ldrsh-64-unscaled ldrsh-32-uimm ldrsw-lit fcmp-float-reg fcvtzu-float-int-64 ldr-v-bhsd-reg cmge-advsimd-reg cmhi-advsimd-int-simd cmtst-advsimd-bitwise-simd cmeq-advsimd-zero umax-advsimd sadalp-advsimd orn-advsimd shrn-advsimd rshrn-advsimd fcmle-advsimd
+[exit 0]

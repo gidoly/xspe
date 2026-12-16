@@ -1,0 +1,9 @@
+a64 -> x86-64, part 15 of 16: 27 of 55 instructions (835 in all) with a proved plan (69 variants), 0 of them partial; 2 with only plans that write nothing (2 variants); 26 refused
+  16 no covering: the host's tiles cover none of its cases: frinta-float ucvtf-float-int-32 pmul-advsimd saddl-advsimd usubw-advsimd umlal-advsimd-vec smlsl-advsimd-vec mul-advsimd-elt sqdmull-advsimd-elt zip1-advsimd fcmge-advsimd-reg-fp-simd facgt-advsimd-fp-simd frecpe-advsimd-float-simd scvtf-advsimd-fix fmaxnmp-advsimd-vec fminv-advsimd
+  5 no case: a value symexec cannot follow: :UNSUPPORTED: st1-mult1-post ld2-sngl-b-post ld2-sngl-s st3-sngl-h-post ld4r-advsimd-post-inc
+  2 no covering: a shift by a register count, which the host's tiles do not cover: uqshl-advsimd-reg uqrshl-advsimd-shift-simd
+  2 trivial: no covering of one of its cases: a write to (:GPR ISA.A64::RD): fcvtns-float-32 crc32-32
+  2 no case: a value symexec cannot follow: (:EFFECT WMEM-WRITE): stxr-32 stp-fpsimd
+  1 no case: a write it cannot take: (:EFFECT RAISE): sysl
+with a plan: and-log-shift-32 eon-64 sbc-64 movz-64 csinc-64 adr ldr-32-post ldr-64-pre ldrh-uimm ldrsb-32-pre ldrsh-32-unscaled ldr-lit-64 ldpsw-post ldarh stlrb ldaxrh msr-reg fsub-float fcvtns-float-32 fmov-float-gen-d2x str-v-q-post cmge-advsimd-zero-bulk-simd sabd-advsimd neg-advsimd-int-simd ssra-advsimd-right-simd uqshl-advsimd-imm-sat-simd trn2-advsimd mvni-advsimd crc32-32
+[exit 0]

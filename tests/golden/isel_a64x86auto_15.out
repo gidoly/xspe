@@ -1,0 +1,11 @@
+a64 -> x86-64, part 16 of 16: 28 of 51 instructions (835 in all) with a proved plan (60 variants), 0 of them partial; 2 with only plans that write nothing (2 variants); 21 refused
+  13 no covering: the host's tiles cover none of its cases: fcvt-float frintn-float sqdmulh-advsimd-vec umaxp-advsimd sqabs-advsimd-sat-simd usubl-advsimd saddw-advsimd smull-advsimd-elt sqshrn-advsimd sqxtun-advsimd fcvtmu-advsimd fcvtzs-advsimd-fix-float-simd fminp-advsimd-pair
+  4 no case: a value symexec cannot follow: :UNSUPPORTED: st3-advsimd-mult ld3-sngl-s st1-sngl-h st4-sngl-h-post
+  1 no case: a value symexec cannot follow: (:EFFECT RAISE): orr-advsimd-imm
+  1 no covering: a shift by a register count, which the host's tiles do not cover: uqshl-advsimd-reg-shift-simd
+  1 trivial: no covering of one of its cases: a write to (:GPR ISA.A64::RD): fcvtzs-float-fix-64
+  1 no case: a write it cannot take: (:EFFECT RAISE): hlt
+  1 no case: a value symexec cannot follow: (:EFFECT WMEM-WRITE): stlxp-64
+  1 trivial: not proved: unsupported (a left shift by a count of more than 8 bits, in an exact context): ubfm-32
+with a plan: adds-addsub-imm-32 sub-addsub-imm-32 bic-log-shift-32 bics-64 rev-64 ubfm-32 extr-64 csinv-64 b-uncond ldr-64-post ldrh-pre ldrh-unscaled strh-uimm ldrsb-32-post ldrsh-32-reg ldp-32-pre ldar-64 ldxr-32 ldxrb ldaxr-64 fdiv-float fcvtzs-float-fix-64 ldp-fpsimd-pre-idx ldr-lit-fpsimd uhsub-advsimd mls-advsimd-vec not-advsimd bic-advsimd-reg bsl-advsimd umov-advsimd
+[exit 0]

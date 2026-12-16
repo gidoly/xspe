@@ -1,0 +1,10 @@
+a64 -> x86-64, part 6 of 16: 26 of 57 instructions (835 in all) with a proved plan (71 variants), 0 of them partial; 2 with only plans that write nothing (2 variants); 29 refused
+  22 no covering: the host's tiles cover none of its cases: scvtf-float-fix-64 sqadd-advsimd sqsub-advsimd-saturating-simd sminv-advsimd cnt-advsimd rbit-advsimd umull-advsimd-elt usra-advsimd srsra-advsimd uqshrn-advsimd uqrshrn-advsimd sqxtn-advsimd-sat-simd ushl-advsimd-shift-simd srshl-advsimd-shift-simd fadd-advsimd fmla-advsimd-vec frsqrts-advsimd fcvtns-advsimd-bulk-simd fcvtzs-advsimd-int-bulk-simd fcvtzu-advsimd-fix-float-simd fmla-advsimd-elt-fp-simd sha1su0-advsimd
+  3 no case: a value symexec cannot follow: :UNSUPPORTED: st3-advsimd-mult-post-inc ld1-sngl-h-post ld3-sngl-b-post
+  2 trivial: no covering of one of its cases: a write to (:GPR ISA.A64::RD): fcvtau-float-32 fcvtpu-float-64
+  1 no covering: a shift by a register count, which the host's tiles do not cover: sqshl-advsimd-reg-shift-simd
+  1 no case: two or more stores (STP: the front takes one): stp-32-post
+  1 not proved: unsupported (not a store: (IF (= (BIT-AT ISA.A64::OPTION 2) 1) 0 (IF (EQL (WRAP 2 ISA.A64::OP): str-32-reg
+  1 not proved: unsupported (a left shift by a count of more than 8 bits, in an exact context): orr-log-imm-32
+with a plan: add-addsub-shift-32 subs-addsub-ext-64 ands-log-shift-32 asrv-32 adc-32 rev16-int-32 ccmp-reg-32 umsubl br cbnz-64 ldr-64-uimm str-64-unscaled ldrsb-32-uimm ldrsh-32-post prfm-reg isb fnmsub-float fccmp-float fcvtau-float-32 fcvtpu-float-64 saba-advsimd uadalp-advsimd clz-advsimd bit-advsimd dup-advsimd-elt dup-advsimd-elt-dup-simd smov-advsimd movi-advsimd
+[exit 0]
