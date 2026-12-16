@@ -1,0 +1,168 @@
+;;;; vsu.lisp - Nintendo Virtual Boy VSU 6-channel wavetable + noise audio synthesizer (core:audio out).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+(in-package :sys.vb)
+
+;;; ---- State arrays ----
+(declaim (type (simple-array u8 (160)) *vsu-wave*))
+(defparameter *vsu-wave* (make-array 160 :element-type 'u8 :initial-element 0))
+
+(declaim (type (simple-array u8 (32)) *vsu-mod*))
+(defparameter *vsu-mod* (make-array 32 :element-type 'u8 :initial-element 0))
+
+(declaim (type (simple-array u8 (6)) *vsu-intl*))
+(defparameter *vsu-intl* (make-array 6 :element-type 'u8 :initial-element 0))
+
+(declaim (type (simple-array u8 (6)) *vsu-lrv*))
+(defparameter *vsu-lrv* (make-array 6 :element-type 'u8 :initial-element 0))
+
+(declaim (type (simple-array u16 (6)) *vsu-freq*))
+(defparameter *vsu-freq* (make-array 6 :element-type 'u16 :initial-element 0))
+
+(declaim (type (simple-array u16 (6)) *vsu-ev0*))
+(defparameter *vsu-ev0* (make-array 6 :element-type 'u16 :initial-element 0))
+
+(declaim (type (simple-array u16 (6)) *vsu-ev1*))
+(defparameter *vsu-ev1* (make-array 6 :element-type 'u16 :initial-element 0))
+
+(declaim (type (simple-array u8 (6)) *vsu-ram*))
+(defparameter *vsu-ram* (make-array 6 :element-type 'u8 :initial-element 0))
+
+(declaim (type u8 *vsu-sweep*))
+(defparameter *vsu-sweep* 0)
+
+(declaim (type (simple-array u32 (6)) *vsu-phase*))
+(defparameter *vsu-phase* (make-array 6 :element-type 'u32 :initial-element 0))
+
+(declaim (type (simple-array u8 (6)) *vsu-env*))
+(defparameter *vsu-env* (make-array 6 :element-type 'u8 :initial-element 0))
+
+(declaim (type (simple-array u16 (6)) *vsu-env-tick*))
+(defparameter *vsu-env-tick* (make-array 6 :element-type 'u16 :initial-element 0))
+
+(declaim (type u32 *vsu-lfsr*))
+(defparameter *vsu-lfsr* #x7FFF)
+
+(declaim (type (simple-array u8 (8)) *vsu-taps*))
+(defparameter *vsu-taps* (make-array 8 :element-type 'u8 :initial-contents '(14 10 13 4 8 6 9 11)))
+
+(defvar *vsu-rs* (make-aud-rs))
+(declaim (type u8 *vsu-out*))
+(defparameter *vsu-out* 0)
+
+;;; ---- Reset ----
+(defun vsu-reset ()
+  (dotimes (i 160) (setf (aref *vsu-wave* i) 0))
+  (dotimes (i 32)  (setf (aref *vsu-mod* i) 0))
+  (dotimes (i 6)
+    (setf (aref *vsu-intl* i) 0)
+    (setf (aref *vsu-lrv* i) 0)
+    (setf (aref *vsu-freq* i) 0)
+    (setf (aref *vsu-ev0* i) 0)
+    (setf (aref *vsu-ev1* i) 0)
+    (setf (aref *vsu-ram* i) 0)
+    (setf (aref *vsu-phase* i) 0)
+    (setf (aref *vsu-env* i) 0)
+    (setf (aref *vsu-env-tick* i) 0))
+  (setq *vsu-sweep* 0)
+  (setq *vsu-lfsr* #x7FFF)
+  (setq *vsu-out* 0)
+  (sched-in +ev-vsu+ +vsu-sample-cycles+)
+  nil)
+
+;;; ---- Register write ----
+(defun vsu-write8 (pa v)
+  (declare (type u32 pa) (type u8 v))
+  (let ((off (logand pa #x7FF)))
+    (declare (type u32 off))
+    (cond
+      ((< off #x280)
+       (setf (aref *vsu-wave*
+                    (logior (ash (ash off -7) 5)
+                            (logand (ash off -2) #x1F)))
+             (logand v #x3F)))
+      ((< off #x400)
+       (setf (aref *vsu-mod* (logand (ash off -2) #x1F)) v))
+      ((= off #x580)
+       (when (logbitp 0 v)
+         (dotimes (ch 6)
+           (setf (aref *vsu-intl* ch) (logandc2 (aref *vsu-intl* ch) #x80)))))
+      ((and (>= off #x400) (< off #x580))
+       (let* ((base (- off #x400))
+              (ch   (ash base -6))
+              (reg  (logand base #x3F)))
+         (declare (type u32 base ch reg))
+         (cond
+           ((= reg #x00) (setf (aref *vsu-intl* ch) v))
+           ((= reg #x04) (setf (aref *vsu-lrv* ch) v))
+           ((= reg #x08) (setf (aref *vsu-freq* ch)
+                               (logior (logand (aref *vsu-freq* ch) #x700) v)))
+           ((= reg #x0C) (setf (aref *vsu-freq* ch)
+                               (logior (logand (aref *vsu-freq* ch) #xFF)
+                                       (ash (logand v 7) 8))))
+           ((= reg #x10) (setf (aref *vsu-ev0* ch) v)
+                          (setf (aref *vsu-env* ch) (ash v -4)))
+           ((= reg #x14) (setf (aref *vsu-ev1* ch) (logand v #x73)))
+           ((= reg #x18) (setf (aref *vsu-ram* ch) (logand v #xF)))
+           ((= reg #x1C) (when (= ch 4) (setq *vsu-sweep* v))))))
+      (t nil)))
+  nil)
+
+(defun vsu-write16 (pa v)
+  (declare (type u32 pa) (type u16 v))
+  (vsu-write8 pa (ldb (byte 8 0) v))
+  nil)
+
+(defun vsu-write32 (pa v)
+  (declare (type u32 pa) (type u32 v))
+  (vsu-write8 pa (ldb (byte 8 0) v))
+  nil)
+
+;;; ---- Sample event ----
+(defun vsu-sample-event ()
+  (let ((suml 0) (sumr 0))
+    (declare (type s32 suml sumr))
+    (dotimes (ch 6)
+      (let ((intl (aref *vsu-intl* ch)))
+        (declare (type u8 intl))
+        (when (logbitp 7 intl)
+          (let* ((period (max 1 (- 2048 (aref *vsu-freq* ch))))
+                 (inc    (floor (* #x10000 453) (* 4 period)))
+                 (phase  (wrap 32 (+ (aref *vsu-phase* ch) inc)))
+                 (idx    (logand (ash phase -16) 31))
+                 (ram    (aref *vsu-ram* ch))
+                 (wd     0)
+                 (l-lvl  (ash (aref *vsu-lrv* ch) -4))
+                 (r-lvl  (logand (aref *vsu-lrv* ch) #xF))
+                 (env    (aref *vsu-env* ch)))
+            (declare (type u32 period inc phase idx ram l-lvl r-lvl)
+                     (type u8 env)
+                     (type s32 wd))
+            (setf (aref *vsu-phase* ch) phase)
+            (if (= ch 5)
+                (let* ((tap (aref *vsu-taps* (logand (ash (aref *vsu-ev1* 5) -4) 7)))
+                       (bit (logxor (logand (ash *vsu-lfsr* -7) 1)
+                                    (logand (ash *vsu-lfsr* (- tap)) 1)
+                                    1)))
+                  (declare (type u8 tap) (type u32 bit))
+                  (setq *vsu-lfsr* (logior (logand (ash *vsu-lfsr* 1) #x7FFE) bit))
+                  (setq wd (if (= (logand *vsu-lfsr* 1) 1) 31 -32)))
+                (when (< ram 5)
+                  (setq wd (- (aref *vsu-wave* (+ (* ram 32) idx)) 32))))
+            (setq suml (+ suml (ash (* wd (the s32 l-lvl) (the s32 env)) -1)))
+            (setq sumr (+ sumr (ash (* wd (the s32 r-lvl) (the s32 env)) -1)))))))
+    (let ((l (aud-sat16 suml))
+          (r (aud-sat16 sumr)))
+      (declare (type s32 l r))
+      (setq *vsu-last-l* l
+            *vsu-last-r* r
+            *vsu-samples* (+ *vsu-samples* 1))
+      (when (= *vsu-out* 0)
+        (setq *vsu-out*
+              (if (and (= *audio-on* 1) (= (aout-start 44100) 1)) 1 2))
+        (when (= *vsu-out* 1)
+          (aud-rs-set *vsu-rs* 44100 (aout-rate) (aout-rule 0))))
+      (when (= *vsu-out* 1)
+        (aud-rs-feed (*vsu-rs* l r ol or)
+          (aout-frame ol or))))
+    (sched-in +ev-vsu+ +vsu-sample-cycles+))
+  nil)

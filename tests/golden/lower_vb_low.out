@@ -1,0 +1,5 @@
+frame 1 hash E0B96D8302E560E5 size 384x224
+frame 2 hash E0B96D8302E560E5 size 384x224
+frame 3 hash E0B96D8302E560E5 size 384x224
+frames 3 size 384x224 hash E0B96D8302E560E5 sentinel 56424F59 irqcnt 2
+pixels FF0000 FFFFFF 00FFFF, unmapped 0

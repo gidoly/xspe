@@ -1,0 +1,72 @@
+;;;; sched.lisp - Nintendo Virtual Boy 20 MHz V810 clock, backing windows and scheduler slots.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sys.vb)
+
+(defconstant +cpu-hz+ 20000000)
+(defconstant +frame-cycles+ 397851)
+(defconstant +vsu-sample-cycles+ 453)
+
+(defconstant +wram+     #x00000000)
+(defconstant +wram-size+ #x00010000)
+(defconstant +sram+     #x00010000)
+(defconstant +sram-size+ #x00010000)
+(defconstant +vip-fb+   #x00020000)
+(defconstant +vip-chr+  #x00040000)
+(defconstant +vip-dram+ #x00050000)
+(defconstant +screen+   #x00080000)
+(defconstant +max-w+ 768)
+(defconstant +max-h+ 224)
+(defconstant +rom+      #x00200000)
+(defconstant +rom-max+  #x01000000)
+
+(declaim (type v810 *cpu*))
+(defvar *cpu* (make-v810))
+
+(declaim (type u64 *insns* *frames* *frame-limit* *insn-limit* *unmapped* *vsu-samples*)
+         (type u32 *cpi* *entry-pc* *rom-size* *rom-mask* *vip-frames*)
+         (type s32 *vsu-last-l* *vsu-last-r*)
+         (type u16 *screen-w* *screen-h*)
+         (type u8 *vb-stop* *frame-done* *stereo-mode* *irq-pend* *audio-on*))
+
+(defparameter *cpi* 3)
+(defparameter *insns* 0)
+(defparameter *frames* 0)
+(defparameter *frame-limit* 0)
+(defparameter *insn-limit* 0)
+(defparameter *unmapped* 0)
+(defparameter *entry-pc* #xFFFFFFF0)
+(defparameter *rom-size* 0)
+(defparameter *rom-mask* #x00FFFFFE)
+(defparameter *vip-frames* 0)
+(defparameter *vsu-samples* 0)
+(defparameter *vsu-last-l* 0)
+(defparameter *vsu-last-r* 0)
+(defparameter *screen-w* 384)
+(defparameter *screen-h* 224)
+(defparameter *vb-stop* 0)
+(defparameter *frame-done* 0)
+(defparameter *stereo-mode* 1)
+(defparameter *irq-pend* 0)
+(defparameter *audio-on* 1)
+
+(defconstant +ev-vip+   0)
+(defconstant +ev-timer+ 1)
+(defconstant +ev-vsu+   2)
+
+(declaim (notinline vip-frame-event timer-event vsu-sample-event))
+(defun vip-frame-event () nil)
+(defun timer-event () nil)
+(defun vsu-sample-event () nil)
+
+(defun vb-dispatch-event (slot)
+  (declare (type u8 slot))
+  (when (= slot +ev-vip+) (vip-frame-event))
+  (when (= slot +ev-timer+) (timer-event))
+  (when (= slot +ev-vsu+) (vsu-sample-event))
+  nil)
+
+(define-event-slots ev-count 3 vb-dispatch-event)
+
+(defun vb-clock-usec ()
+  (floor *now* 20))
