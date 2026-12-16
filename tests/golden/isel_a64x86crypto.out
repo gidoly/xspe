@@ -1,0 +1,3 @@
+a64 crypto & crc -> x86-64 (znver4): 13 of 835 instructions with a proved plan (25 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 0 refused
+with a plan: crc32-32 crc32-64 crc32c-32 crc32c-64 aese-advsimd aesd-advsimd aesmc-advsimd aesimc-advsimd sha1h-advsimd sha1su0-advsimd sha1su1-advsimd sha256su0-advsimd sha256su1-advsimd
+[exit 0]

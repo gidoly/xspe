@@ -141,6 +141,8 @@
     #:*aes-mul2* #:*aes-mul3* #:*aes-mul9* #:*aes-mul11* #:*aes-mul13* #:*aes-mul14*
     #:aes-shift-byte #:aes-mix-byte #:aes-shift-rows #:aes-inv-shift-rows #:aes-sub-bytes #:aes-inv-sub-bytes
     #:aes-mix-columns #:aes-inv-mix-columns #:aes-sub-word #:aes-rot-word
+    ;; carryless multiply and reflected CRC-32 (crypto/crc.lisp)
+    #:clmul #:crc32-le
     ;; undefined values and a model's choices (undef.lisp): docs/norm.md, topic 6
     #:undefined #:undefined-behavior #:model-choice #:*undefined*
     ;; arithmetic helpers moved from the ISAs (bits.lisp): docs/norm.md, topic 7

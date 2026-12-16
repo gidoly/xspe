@@ -554,12 +554,18 @@
           ((and (eq (car x) 'fsat) (= (length x) 2)) 32)
           ((and (member (car x) *sized-forms*) (integerp (second x))) (second x))
           ((and (member (car x) '(rotl rotr)) (integerp (second x))) (second x))
+          ((and (eq (car x) 'clmul) (integerp (second x))) (* 2 (second x)))
+          ((eq (car x) 'crc32-le) 32)
           ;; (mod x m) for a positive integer m lies in [0, m - 1]
           ((and (eq (car x) 'mod) (= (length x) 3) (integerp (third x)) (> (third x) 0))
            (integer-length (1- (third x))))
           ((and (eq (car x) 'clz) (integerp (second x))) (integer-length (second x)))
           ((and (eq (car x) 'popcnt) (integerp (second x))) (integer-length (second x)))
           ((member (car x) '(vmap vsplat)) 128)
+          ((member (car x) '(aes-shift-rows aes-inv-shift-rows aes-sub-bytes aes-inv-sub-bytes
+                             aes-mix-columns aes-inv-mix-columns))
+           128)
+          ((member (car x) '(aes-sub-word aes-rot-word)) 32)
           ;; a texture's component (src/core/shade.lisp): one 32-bit word
           ((member (car x) '(shade-tex-sample shade-tex-fetch shade-tex-gather shade-tex-query shade-tex-grad
                              shade-tex-lod))

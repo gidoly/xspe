@@ -10,4 +10,5 @@
 #     them in exact order after media.lisp so :lib and its guest-memory
 #     helpers are already defined.
 list(APPEND XSPE_LISP
-    ${CMAKE_CURRENT_LIST_DIR}/aes.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/aes.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/crc.lisp)

@@ -1433,17 +1433,17 @@
 (definsn i386 crc32.r32.r/m8 "imm:64 vvvv:5 rm:5 reg:5 000001001000000000100000000000000000010010000001001011110000"
   (:operands (dest :reg gpr 32 :rw) (src :rm gpr 8 :r :mem 8))
   (:props :opcode "F2 0F 38 F0 /r" :asm "CRC32 r32, r/m8" :page "CRC32" :opsize 32)
-  (setq dest (dpb (x86-crc32 dest src 8) (byte 32 0) dest)))
+  (setq dest (dpb (crc32-le dest src 8 #x82F63B78) (byte 32 0) dest)))
 
 (definsn i386 crc32.r32.r/m16 "imm:64 vvvv:5 rm:5 reg:5 000001001000000000000000000000000000010010000001001011110001"
   (:operands (dest :reg gpr 32 :rw) (src :rm gpr 16 :r :mem 16))
   (:props :opcode "F2 0F 38 F1 /r" :asm "CRC32 r32, r/m16" :page "CRC32" :opsize 32)
-  (setq dest (dpb (x86-crc32 dest src 16) (byte 32 0) dest)))
+  (setq dest (dpb (crc32-le dest src 16 #x82F63B78) (byte 32 0) dest)))
 
 (definsn i386 crc32.r32.r/m32 "imm:64 vvvv:5 rm:5 reg:5 000001001000000000000000000000000000010010000001001011110001"
   (:operands (dest :reg gpr 32 :rw) (src :rm gpr 32 :r :mem 32))
   (:props :opcode "F2 0F 38 F1 /r" :asm "CRC32 r32, r/m32" :page "CRC32" :opsize 32)
-  (setq dest (dpb (x86-crc32 dest src 32) (byte 32 0) dest)))
+  (setq dest (dpb (crc32-le dest src 32 #x82F63B78) (byte 32 0) dest)))
 
 (definsn i386 rm "imm:64 vvvv:5 rm:5 reg:5 000000000000000000000000000000000000010010000000010100101010"
   (:operands)

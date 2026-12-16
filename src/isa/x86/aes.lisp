@@ -93,14 +93,6 @@
           (ash (aref *x86-sm4-sbox* (bit-field w 16 8)) 16)
           (ash (aref *x86-sm4-sbox* (bit-field w 24 8)) 24)))
 
-(defun x86-crc32 (crc val bits)
+(defmacro x86-crc32 (crc val bits)
   "CRC-32C (Castagnoli, polynomial #x11EDC6F41, reflected #x82F63B78) over the low BITS bits of VAL"
-  (declare (type u64 crc val bits))
-  (let ((c (wrap 32 crc)) (v val))
-    (declare (type u64 c v))
-    (dotimes (k bits)
-      (let ((b (logand (logxor c v) 1)))
-        (declare (type u64 b))
-        (setq c (logxor (ash c -1) (if (= b 1) #x82F63B78 0))
-              v (ash v -1))))
-    (wrap 32 c)))
+  `(crc32-le ,crc ,val ,bits #x82F63B78))
