@@ -30,6 +30,9 @@
 (defconstant +nvn-ind-compute+ 4)
 (defconstant +nvn-ind-tfb+ 5)
 (defconstant +nvn-ind-tfb-ctl+ 6)
+(defconstant +nvn-ind-bind-handles+ 7)
+(defconstant +nvn-ind-bind-ssbo+ 8)
+(defconstant +nvn-ind-bind-ubo+ 9)
 
 (defconstant +nvn-mem-event-cmd+ 0)
 (defconstant +nvn-mem-event-ctl+ 1)
