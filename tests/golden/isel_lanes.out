@@ -4,10 +4,12 @@ get 128 bits at 128 of 256, register 20: cost 1004, vextracti32x4.xmm/m128.ymm.i
 put 128 bits at 128 of 256, register 20: cost 1004, vinserti32x4.ymm.ymm.xmm/m128.imm8, imm 1
 get 128 bits at 0 of 256, register 20: cost 0, nil, imm NIL
 put 128 bits at 0 of 256, register 20: cost 0, nil, imm NIL
-get 128 bits at 256 of 512, register 3: none
-put 128 bits at 256 of 512, register 3: none
-get 256 bits at 256 of 512, register 3: none
-put 256 bits at 256 of 512, register 3: none
+get 128 bits at 256 of 512, register 3: cost 2006, vextractf32x4.xmm/m128.zmm.imm8, imm 2
+put 128 bits at 256 of 512, register 3: cost 2006, vinsertf32x4.zmm.zmm.xmm/m128.imm8, imm 2
+get 128 bits at 384 of 512, register 20: cost 2006, vextractf32x4.xmm/m128.zmm.imm8, imm 3
+put 128 bits at 384 of 512, register 20: cost 2006, vinsertf32x4.zmm.zmm.xmm/m128.imm8, imm 3
+get 256 bits at 256 of 512, register 3: cost 2006, vextracti64x4.ymm/m256.zmm.imm8, imm 1
+put 256 bits at 256 of 512, register 3: cost 2006, vinserti64x4.zmm.zmm.ymm/m256.imm8, imm 1
 get 64 bits at 64 of 128, register 3: none
 put 64 bits at 64 of 128, register 3: none
 [exit 0]

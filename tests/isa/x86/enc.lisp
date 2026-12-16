@@ -80,6 +80,16 @@
        #x62 #xF3 #x0D #x20 #x38 #xDF #x01)
 (emits "vextracti32x4 xmm20, ymm21, 1" vextracti32x4.xmm/m128.ymm.imm8 21 20 0 1 #x62 #xA3 #x7D #x28 #x39 #xEC #x01)
 (emits "vextracti64x2 xmm4, ymm25, 1" vextracti64x2.xmm/m128.ymm.imm8 25 4 0 1 #x62 #x63 #xFD #x28 #x39 #xCC #x01)
+;; EVEX.512 lane moves (EVEX.L'L 10)
+(emits "vextracti32x4 xmm20, zmm21, 2" vextracti32x4.xmm/m128.zmm.imm8 21 20 0 2 #x62 #xA3 #x7D #x48 #x39 #xEC #x02)
+(emits "vinserti32x4 zmm17, zmm18, xmm19, 2" vinserti32x4.zmm.zmm.xmm/m128.imm8 17 19 18 2
+       #x62 #xA3 #x6D #x40 #x38 #xCB #x02)
+(emits "vextractf32x4 xmm20, zmm21, 3" vextractf32x4.xmm/m128.zmm.imm8 21 20 0 3 #x62 #xA3 #x7D #x48 #x19 #xEC #x03)
+(emits "vinsertf32x4 zmm17, zmm18, xmm19, 3" vinsertf32x4.zmm.zmm.xmm/m128.imm8 17 19 18 3
+       #x62 #xA3 #x6D #x40 #x18 #xCB #x03)
+(emits "vextracti64x4 ymm20, zmm21, 1" vextracti64x4.ymm/m256.zmm.imm8 21 20 0 1 #x62 #xA3 #xFD #x48 #x3B #xEC #x01)
+(emits "vinserti64x4 zmm17, zmm18, ymm19, 1" vinserti64x4.zmm.zmm.ymm/m256.imm8 17 19 18 1
+       #x62 #xA3 #xED #x40 #x3A #xCB #x01)
 (emits "vcvtsd2si rax, xmm1, {rz-sae}" vcvtsd2si.r64.xmm.rz-sae 0 1 0 0 #x62 #xF1 #xFF #x78 #x2D #xC1)
 (emits "vcvtsd2ss xmm1, xmm2, xmm3, {rd-sae}" vcvtsd2ss.xmm.xmm.xmm.rd-sae 1 3 2 0 #x62 #xF1 #xEF #x38 #x5A #xCB)
 (emits "vcvtss2usi r10d, xmm9, {ru-sae}" vcvtss2usi.r32.xmm.ru-sae 10 9 0 0 #x62 #x51 #x7E #x58 #x79 #xD1)

@@ -75,7 +75,10 @@
   "register N of class CLS (+x86-cls-gpr+ ...), an XMM or YMM one by E's vector length"
   (declare (type u8 cls) (type u64 n e))
   (cond ((= cls +x86-cls-gpr+) (host-write-string "r"))
-        ((= cls +x86-cls-vec+) (if (= (x86e vexl e) 1) (host-write-string "ymm") (host-write-string "xmm")))
+        ((= cls +x86-cls-vec+) (cond ((and (= (x86e evex e) 1) (= (x86e evexb e) 0) (= (x86e rc e) 2))
+                                       (host-write-string "zmm"))
+                                      ((= (x86e vexl e) 1) (host-write-string "ymm"))
+                                      (t (host-write-string "xmm"))))
         ((= cls +x86-cls-kreg+) (host-write-string "k"))
         ((= cls +x86-cls-mm+) (host-write-string "mm"))
         ((= cls +x86-cls-sreg+) (host-write-string "sreg"))

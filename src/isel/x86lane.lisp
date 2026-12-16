@@ -18,7 +18,7 @@
           when (and (null (isa.x86:x86f-unread f)) (not (isa.x86:x86f-float f)) (isa.x86:x86f-body f)
                     (= (length outs) 1) (eq (third (first outs)) 'isa.x86::vec)
                     (member (second (first outs)) '(:reg :rm))
-                    (every (lambda (o) (or (and (eq (third o) 'isa.x86::vec) (member (fourth o) '(128 256))
+                    (every (lambda (o) (or (and (eq (third o) 'isa.x86::vec) (member (fourth o) '(128 256 512))
                                                 (member (second o) '(:reg :rm :vvvv)))
                                            (and (eq (third o) 'isa.x86::imm) (= (fourth o) 8))))
                            ops)
@@ -42,4 +42,9 @@
                                        (not (mentions-p e '(:unknown))) (simp e)))))
                             ;; the registers its fields name: EVEX's 5 bits, else 4 (src/isa/x86/state.lisp,
                             ;; DEFREACH; encfit.lisp, X86-ROOM)
-                            (if (= (isa.x86::x86e isa.x86::evex (isa.x86:x86f-enc f)) 1) 32 16))))))
+                            (if (= (isa.x86::x86e isa.x86::evex (isa.x86:x86f-enc f)) 1) 32 16)))))
+
+  (defun x86-lane-form-runs-p (name model)
+    "can CPU MODEL run lane form NAME (its :cpuid features)?"
+    (let ((cpuid (isa.x86:x86f-cpuid (isa.x86:find-x86-form name))))
+      (if model (core:model-has-all model cpuid) (null cpuid)))))

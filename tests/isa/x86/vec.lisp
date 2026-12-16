@@ -31,7 +31,9 @@
 
 (defun xmm (n) (aref (x86-xmm *cpu*) n))
 (defun ymm (n) (x86-vreg *cpu* n 256))
+(defun zmm (n) (x86-vreg512 *cpu* n))
 (defun set-xmm (n v) (setf (aref (x86-xmm *cpu*) n) (ldb (byte 128 0) v) (aref (x86-ymmh *cpu*) n) (ldb (byte 128 128) v)))
+(defun set-zmm (n v) (x86-set-vreg512 *cpu* n v))
 
 (defun fresh (&rest regs)
   (setq *cpu* (make-x86))
@@ -343,6 +345,24 @@
 (check "vpaddd xmm (VEX.128) zeroes zmmh" (aref (x86-zmmh *cpu*) 2) 0)
 (x86-run vpaddd.ymm.ymm.ymm/m256 3 1 2)
 (check "vpaddd ymm (VEX.256) zeroes zmmh" (aref (x86-zmmh *cpu*) 3) 0)
+
+;;; EVEX.512 lane extract/insert forms on zmm0..31
+(setq *cpu* (make-x86))
+(set-zmm 21 (lanes 64 1 2 3 4 5 6 7 8))
+(set-xmm 19 (lanes 64 9 10))
+(x86-run vextracti32x4.xmm/m128.zmm.imm8 4 21 2)
+(check "vextracti32x4 xmm4, zmm21, 2" (ymm 4) (lanes 64 5 6 0 0))
+(x86-run vextractf32x4.xmm/m128.zmm.imm8 20 21 3)
+(check "vextractf32x4 xmm20, zmm21, 3" (ymm 20) (lanes 64 7 8 0 0))
+(x86-run vextracti64x4.ymm/m256.zmm.imm8 22 21 1)
+(check "vextracti64x4 ymm22, zmm21, 1" (ymm 22) (lanes 64 5 6 7 8))
+(x86-run vinserti32x4.zmm.zmm.xmm/m128.imm8 17 21 19 2)
+(check "vinserti32x4 zmm17, zmm21, xmm19, 2" (zmm 17) (lanes 64 1 2 3 4 9 10 7 8))
+(x86-run vinsertf32x4.zmm.zmm.xmm/m128.imm8 18 21 19 3)
+(check "vinsertf32x4 zmm18, zmm21, xmm19, 3" (zmm 18) (lanes 64 1 2 3 4 5 6 9 10))
+(set-xmm 23 (lanes 64 11 12 13 14))
+(x86-run vinserti64x4.zmm.zmm.ymm/m256.imm8 24 21 23 1)
+(check "vinserti64x4 zmm24, zmm21, ymm23, 1" (zmm 24) (lanes 64 1 2 3 4 11 12 13 14))
 
 (format t "~D checks, ~D failed~%" *checks* *failed*)
 (unless (= *failed* 0) (error "~D x86 vector checks failed" *failed*))

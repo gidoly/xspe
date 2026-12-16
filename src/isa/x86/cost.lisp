@@ -100,7 +100,8 @@
      pblendw insertps movhlps movlhps movss movsd movddup movshdup movsldup
      movhps movlps movhpd movlpd vpermilps vpermilpd)
     (:vperm vpermd vpermq vpermps vpermpd vperm2i128 vperm2f128 vinserti128 vinsertf128
-     vextracti128 vextractf128 vinserti32x4 vinserti64x2 vextracti32x4 vextracti64x2 vpbroadcastb vpbroadcastw vpbroadcastd vpbroadcastq
+     vextracti128 vextractf128 vinserti32x4 vinserti64x2 vinserti64x4 vinsertf32x4
+     vextracti32x4 vextracti64x2 vextracti64x4 vextractf32x4 vpbroadcastb vpbroadcastw vpbroadcastd vpbroadcastq
      vbroadcastss vbroadcastsd vbroadcasti128 vbroadcastf128 vpermb vpermw vpermi2b vpermt2b)
     (:vblend vpblendd blendps blendpd)
     (:vblendv pblendvb blendvps blendvpd)
@@ -218,10 +219,10 @@
         (t class)))))
 
 (defun x86-form-class (form)
-  "-> FORM's cost class (nil: none) and width (:x or :y); FORM is a form or its name"
+  "-> FORM's cost class (nil: none) and width (:x, :y or :z); FORM is a form or its name"
   (let* ((f (if (x86-form-p form) form (find-x86-form form)))
          (class (x86-mnemonic-class (x86-mnemonic f)))
-         (width (if (= (x86f-vlen f) 256) :y :x)))
+         (width (case (x86f-vlen f) (512 :z) (256 :y) (t :x))))
     (when (and class (x86-vector-class-p class)
                (not (find-if (lambda (o) (member (third o) '(vec kreg))) (x86f-operands f))))
       (setq class nil))

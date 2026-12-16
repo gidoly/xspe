@@ -234,17 +234,29 @@
       (16 (set-reg-ext gpr n 16 v :keep))
       (t (set-reg-ext gpr n 8 v :keep)))))
 
-;; vector register N as W (128 or 256) bits: XMMn or YMMn (the view of XMMn and YMMHn)
-(defun x86-vreg (cpu n w)
-  (declare (type x86 cpu))
-  (with-isa (x86)
-    (if (= w 256) (reg ymm n) (reg xmm n))))
-
 ;; a W-bit write of vector register N: a VEX or EVEX form zeroes the bits above W up to the register's
 ;; width (MAXVL: 512 with AVX-512, zmmh too: Vol. 2A, 2.3.10, and the EVEX forms' Operation, 'DEST[MAXVL-1:VL]
 ;; := 0'), a legacy SSE form keeps them
 (defmacro x86-zero-zmmh (n)
   (if (x86-avx512-p) `(set-reg zmmh ,n 0) nil))
+
+(defmacro x86-read-zmm (n)
+  (if (x86-avx512-p)
+      `(logior (reg xmm ,n) (ash (reg ymmh ,n) 128) (ash (reg zmmh ,n) 256))
+      `(reg ymm ,n)))
+(defmacro x86-write-zmm (n v)
+  (if (x86-avx512-p)
+      (let ((g (gensym "V")))
+        `(let ((,g ,v))
+           (set-reg xmm ,n (ldb (byte 128 0) ,g))
+           (set-reg ymmh ,n (ldb (byte 128 128) ,g))
+           (set-reg zmmh ,n (ldb (byte 256 256) ,g))))
+      `(set-reg ymm ,n (wrap 256 ,v))))
+
+(defun x86-vreg (cpu n w)
+  (declare (type x86 cpu))
+  (with-isa (x86)
+    (if (= w 256) (reg ymm n) (reg xmm n))))
 
 (defun x86-set-vreg (cpu n w v vex)
   (declare (type x86 cpu))
@@ -253,6 +265,17 @@
                      (when vex (x86-zero-zmmh n)))
           (t (set-reg xmm n (wrap 128 v))
              (when vex (set-reg ymmh n 0) (x86-zero-zmmh n)))))
+  nil)
+
+(defun x86-vreg512 (cpu n)
+  (declare (type x86 cpu))
+  (with-isa (x86)
+    (x86-read-zmm n)))
+
+(defun x86-set-vreg512 (cpu n v)
+  (declare (type x86 cpu))
+  (with-isa (x86)
+    (x86-write-zmm n v))
   nil)
 
 ;; the memory-only operand's value as W bits, and its write

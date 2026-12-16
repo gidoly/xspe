@@ -48,6 +48,7 @@ static int vex_parts(const Form* f, const char* w, size_t n, unsigned v[E_N]) {
         else if (is(p, l, "NP") || is(p, l, "W0")) {
         }
         else if (is(p, l, "L1") || is(p, l, "256")) v[E_VEXL] = 1;
+        else if (is(p, l, "512")) v[E_RC] = 2;
         else if (is(p, l, "66")) v[E_PP] = 1;
         else if (is(p, l, "F3")) v[E_PP] = 2;
         else if (is(p, l, "F2")) v[E_PP] = 3;

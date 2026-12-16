@@ -3,9 +3,9 @@
 ;;;;
 ;;;; On the pinned selection (every feature, x86v4's costs), with a register move and a spill priced by the
 ;;;; same model (MOVDQA; a MOVDQU store and load):
-;;;;   - x86-64 with AVX-512: :vec xmm0-15, :wide xmm16-31, :park the proved lanes of the family (ymmh0-15
-;;;;     via VEXTRACTF128/VINSERTF128, ymmh16-31 via VEXTRACTI32X4/VINSERTI32X4; zmmh's two lanes dropped
-;;;;     while no proved EVEX.512 form reaches them); 23 128-bit temporaries live at once, each read three
+;;;;   - x86-64 with AVX-512: :vec xmm0-15, :wide xmm16-31, :park ymmh0-31 (VEXTRACTF128/VINSERTF128 and
+;;;;     VEXTRACTI32X4/VINSERTI32X4), :park-2 zmmh0.0..zmmh31.1 (EVEX.512 VEXTRACTF32X4/VINSERTF32X4), all 128
+;;;;     128-bit homes derived natively from LANE-PRICE; 23 128-bit temporaries live at once, each read three
 ;;;;     times by any form: 16 in :vec, 7 in :wide (a move there and back is cheaper than a lane's get or
 ;;;;     memory), none spilled;
 ;;;;   - the same with a model without AVX-512: no :wide; the 7 go to the cheaper of :park and memory;
@@ -51,22 +51,13 @@
                                                          :uses '((:vec . 3)) :live-start (* 10 (floor i 10))
                                                          :live-end (+ 9 (* 10 (floor i 10)))))))
   (let ((m-hi (slot-file-model 'isa.x86::x86 'isa.x86::xmm :model 'isa.x86::host :abi 'core::sysv-x86-64
-                               :host (isel-host :x86) :move *move* :spill 3000)))
-    (show-solution "64 temporaries, 1 use each (spill 3000)" m-hi (temps 64 '((:vec . 1))))
-    (show-solution "64 temporaries, 1 use each (spill 3000)" m-hi (temps 64 '((:vec . 1))) :sat))
-  (let* ((base-host (isel-host :x86))
-         (base-forms (funcall (host-entry base-host :lane-forms)))
-         (zmm-forms (list (list 'zmm-extract-128 1200 '(dst . 128) '((src . 512)) 'imm
-                                (lambda (i) `(bit-field src ,(* 128 i) 128)) 32)
-                          (list 'zmm-insert-128 1200 '(dst . 512) '((dst . 512) (src . 128)) 'imm
-                                (lambda (i) `(dpb src (byte 128 ,(* 128 i)) dst)) 32)))
-         (syn-host (list* :lane-forms (lambda () (append base-forms zmm-forms)) base-host))
-         (m-zmm (slot-file-model 'isa.x86::x86 'isa.x86::xmm :model 'isa.x86::host :abi 'core::sysv-x86-64
-                                 :host syn-host :move *move* :spill 3000)))
-    (show-model "x86-64, AVX-512 with zmmh lane forms" m-zmm)
-    (show-solution "128 temporaries, 1 use each (spill 3000)" m-zmm (temps 128 '((:vec . 1))))
-    (show-solution "128 temporaries, 1 use each (spill 3000)" m-zmm (temps 128 '((:vec . 1))) :sat))
-  (let ((m (slot-file-model 'isa.x86::x86 'isa.x86::xmm :model nil :abi 'core::sysv-x86-64
+                               :host (isel-host :x86) :move *move* :spill 5000)))
+    (show-solution "64 temporaries, 1 use each (spill 5000)" m-hi (temps 64 '((:vec . 1))))
+    (show-solution "64 temporaries, 1 use each (spill 5000)" m-hi (temps 64 '((:vec . 1))) :sat)
+    (show-solution "128 temporaries, 1 use each (spill 5000)" m-hi (temps 128 '((:vec . 1))))
+    (show-solution "128 temporaries, 1 use each (spill 5000)" m-hi (temps 128 '((:vec . 1))) :sat))
+  (core:defmodel x86-avx2 :family isa.x86::x86 :isa isa.x86::x86 :role :test :features (:sse :sse2 :avx :avx2))
+  (let ((m (slot-file-model 'isa.x86::x86 'isa.x86::xmm :model 'x86-avx2 :abi 'core::sysv-x86-64
                             :host (isel-host :x86) :move *move* :spill *spill*)))
     (show-model "x86-64, a model without AVX-512" m)
     (show-solution "23 temporaries, 3 uses each" m (temps 23 '((:vec . 3))))

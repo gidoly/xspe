@@ -3,21 +3,16 @@ x86-64, AVX-512:
   :vec 128 bits, 16 homes: xmm0 xmm1 xmm2 xmm3 xmm4 xmm5 xmm6 xmm7 xmm8 xmm9 xmm10 xmm11 xmm12 xmm13 xmm14 xmm15
   :wide 128 bits, 16 homes: xmm16 xmm17 xmm18 xmm19 xmm20 xmm21 xmm22 xmm23 xmm24 xmm25 xmm26 xmm27 xmm28 xmm29 xmm30 xmm31
   :park 128 bits, 32 homes: ymmh0 ymmh1 ymmh2 ymmh3 ymmh4 ymmh5 ymmh6 ymmh7 ymmh8 ymmh9 ymmh10 ymmh11 ymmh12 ymmh13 ymmh14 ymmh15 ymmh16 ymmh17 ymmh18 ymmh19 ymmh20 ymmh21 ymmh22 ymmh23 ymmh24 ymmh25 ymmh26 ymmh27 ymmh28 ymmh29 ymmh30 ymmh31
-  moves ((:wide :vec 331) (:vec :wide 331) (:park :vec 1004) (:vec :park 1004)), spill 662
+  :park-2 128 bits, 64 homes: zmmh0.0 zmmh0.1 zmmh1.0 zmmh1.1 zmmh2.0 zmmh2.1 zmmh3.0 zmmh3.1 zmmh4.0 zmmh4.1 zmmh5.0 zmmh5.1 zmmh6.0 zmmh6.1 zmmh7.0 zmmh7.1 zmmh8.0 zmmh8.1 zmmh9.0 zmmh9.1 zmmh10.0 zmmh10.1 zmmh11.0 zmmh11.1 zmmh12.0 zmmh12.1 zmmh13.0 zmmh13.1 zmmh14.0 zmmh14.1 zmmh15.0 zmmh15.1 zmmh16.0 zmmh16.1 zmmh17.0 zmmh17.1 zmmh18.0 zmmh18.1 zmmh19.0 zmmh19.1 zmmh20.0 zmmh20.1 zmmh21.0 zmmh21.1 zmmh22.0 zmmh22.1 zmmh23.0 zmmh23.1 zmmh24.0 zmmh24.1 zmmh25.0 zmmh25.1 zmmh26.0 zmmh26.1 zmmh27.0 zmmh27.1 zmmh28.0 zmmh28.1 zmmh29.0 zmmh29.1 zmmh30.0 zmmh30.1 zmmh31.0 zmmh31.1
+  moves ((:wide :vec 331) (:vec :wide 331) (:park :vec 1004) (:vec :park 1004) (:park-2 :vec 2006) (:vec :park-2 2006)), spill 662
 23 temporaries, 3 uses each, :search: total 6951, spills 0; :vec 16 :wide 7
 23 temporaries, 3 uses each, :sat: total 6951, spills 0; :vec 16 :wide 7
 40 temporaries in 4 waves of 10, :sat: total 0, spills 0; :vec 40
 40 temporaries in 4 waves of 10, :search: total 0, spills 0; :vec 40
-64 temporaries, 1 use each (spill 3000), :search: total 37424, spills 0; :vec 16 :wide 16 :park 32
-64 temporaries, 1 use each (spill 3000), :sat: total 37424, spills 0; :vec 16 :wide 16 :park 32
-x86-64, AVX-512 with zmmh lane forms:
-  :vec 128 bits, 16 homes: xmm0 xmm1 xmm2 xmm3 xmm4 xmm5 xmm6 xmm7 xmm8 xmm9 xmm10 xmm11 xmm12 xmm13 xmm14 xmm15
-  :wide 128 bits, 16 homes: xmm16 xmm17 xmm18 xmm19 xmm20 xmm21 xmm22 xmm23 xmm24 xmm25 xmm26 xmm27 xmm28 xmm29 xmm30 xmm31
-  :park 128 bits, 32 homes: ymmh0 ymmh1 ymmh2 ymmh3 ymmh4 ymmh5 ymmh6 ymmh7 ymmh8 ymmh9 ymmh10 ymmh11 ymmh12 ymmh13 ymmh14 ymmh15 ymmh16 ymmh17 ymmh18 ymmh19 ymmh20 ymmh21 ymmh22 ymmh23 ymmh24 ymmh25 ymmh26 ymmh27 ymmh28 ymmh29 ymmh30 ymmh31
-  :park-2 128 bits, 64 homes: zmmh0.0 zmmh0.1 zmmh1.0 zmmh1.1 zmmh2.0 zmmh2.1 zmmh3.0 zmmh3.1 zmmh4.0 zmmh4.1 zmmh5.0 zmmh5.1 zmmh6.0 zmmh6.1 zmmh7.0 zmmh7.1 zmmh8.0 zmmh8.1 zmmh9.0 zmmh9.1 zmmh10.0 zmmh10.1 zmmh11.0 zmmh11.1 zmmh12.0 zmmh12.1 zmmh13.0 zmmh13.1 zmmh14.0 zmmh14.1 zmmh15.0 zmmh15.1 zmmh16.0 zmmh16.1 zmmh17.0 zmmh17.1 zmmh18.0 zmmh18.1 zmmh19.0 zmmh19.1 zmmh20.0 zmmh20.1 zmmh21.0 zmmh21.1 zmmh22.0 zmmh22.1 zmmh23.0 zmmh23.1 zmmh24.0 zmmh24.1 zmmh25.0 zmmh25.1 zmmh26.0 zmmh26.1 zmmh27.0 zmmh27.1 zmmh28.0 zmmh28.1 zmmh29.0 zmmh29.1 zmmh30.0 zmmh30.1 zmmh31.0 zmmh31.1
-  moves ((:wide :vec 331) (:vec :wide 331) (:park :vec 1004) (:vec :park 1004) (:park-2 :vec 1200) (:vec :park-2 1200)), spill 3000
-128 temporaries, 1 use each (spill 3000), :search: total 114224, spills 0; :vec 16 :wide 16 :park 32 :park-2 64
-128 temporaries, 1 use each (spill 3000), :sat: total 114224, spills 0; :vec 16 :wide 16 :park 32 :park-2 64
+64 temporaries, 1 use each (spill 5000), :search: total 37424, spills 0; :vec 16 :wide 16 :park 32
+64 temporaries, 1 use each (spill 5000), :sat: total 37424, spills 0; :vec 16 :wide 16 :park 32
+128 temporaries, 1 use each (spill 5000), :search: total 165808, spills 0; :vec 16 :wide 16 :park 32 :park-2 64
+128 temporaries, 1 use each (spill 5000), :sat: total 165808, spills 0; :vec 16 :wide 16 :park 32 :park-2 64
 x86-64, a model without AVX-512:
   :vec 128 bits, 16 homes: xmm0 xmm1 xmm2 xmm3 xmm4 xmm5 xmm6 xmm7 xmm8 xmm9 xmm10 xmm11 xmm12 xmm13 xmm14 xmm15
   :park 128 bits, 16 homes: ymmh0 ymmh1 ymmh2 ymmh3 ymmh4 ymmh5 ymmh6 ymmh7 ymmh8 ymmh9 ymmh10 ymmh11 ymmh12 ymmh13 ymmh14 ymmh15

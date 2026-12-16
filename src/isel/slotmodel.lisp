@@ -54,7 +54,7 @@
                    (<= (third fs) (third vs)))
           (* lane w)))))
 
-  (defun slot-park-places (state file w all kept host)
+  (defun slot-park-places (state file w all kept host &optional (model nil model-p))
     "-> ((home get-cost put-cost) ...): the places of WIDTH W in FILE's family (REGS-LANES) outside FILE
      itself and KEPT, reachable via a register/view in ALL and proved by LANE-PRICE on HOST"
     (when host
@@ -75,7 +75,10 @@
                       (when lsb
                         (let ((uw (let ((*isa-context* state))
                                     (static-value (rf-width (regs-file state vname)) nil))))
-                          (multiple-value-bind (get put) (lane-price host uw w lsb vn)
+                          (multiple-value-bind (get put)
+                              (if model-p
+                                  (lane-price host uw w lsb vn model)
+                                  (lane-price host uw w lsb vn))
                             (when (and get put)
                               (let ((sum (+ (first get) (first put))))
                                 (when (or (null best-sum) (< sum best-sum)
@@ -119,7 +122,9 @@
         (setq files (append files (list (make-regfile-spec :name :wide :width w :regs (slot-names file wide)
                                                            :roles '((:vec-evex . 0))))))
         (setq moves (append moves (list (list :wide :vec move) (list :vec :wide move)))))
-      (let ((groups (slot-park-groups (slot-park-places state file w all kept host))))
+      (let ((groups (slot-park-groups (if model-p
+                                          (slot-park-places state file w all kept host model)
+                                          (slot-park-places state file w all kept host)))))
         (loop for ((get-cost . put-cost) . regs) in groups
               for i from 0
               for fname = (if (= i 0) :park (intern (format nil "PARK-~D" (1+ i)) :keyword))

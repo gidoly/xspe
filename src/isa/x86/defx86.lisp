@@ -154,6 +154,7 @@
                          ((member p '("LIG" "LLIG") :test #'string=) (put 'lig 1))
                          ((string= p "NP"))
                          ((member p '("L1" "256") :test #'string=) (put 'vexl 1))
+                         ((string= p "512") (put 'rc 2))
                          ((string= p "66") (put 'pp 1))
                          ((string= p "F3") (put 'pp 2))
                          ((string= p "F2") (put 'pp 3))
@@ -396,7 +397,9 @@
         (ecase class
           (gpr `(wrap ,width (reg gpr ,n)))
           (kreg `(wrap ,width (reg k ,n)))
-          (vec `(,(x86-mode-sym mode "X86-VREG") cpu ,n ,width))
+          (vec (if (= width 512)
+                   `(,(x86-mode-sym mode "X86-VREG512") cpu ,n)
+                   `(,(x86-mode-sym mode "X86-VREG") cpu ,n ,width)))
           (sreg `(,(x86-mode-sym mode "X86-SREG") cpu ,n))
           ;; IN's port: WIDTH bits from the machine's port space at DX or the immediate (OUT's is not read)
           (port (if (eq access :w)
@@ -424,7 +427,9 @@
           ;; 32-bit mode a 32-bit write is the whole register)
           (gpr `(set-reg-ext gpr ,n ,width ,name ,(if (>= width 32) :zero :keep)))
           (kreg `(set-reg-ext k ,n ,width ,name :zero))
-          (vec `(,(x86-mode-sym mode "X86-SET-VREG") cpu ,n ,width ,name ,vex))
+          (vec (if (= width 512)
+                   `(,(x86-mode-sym mode "X86-SET-VREG512") cpu ,n ,name)
+                   `(,(x86-mode-sym mode "X86-SET-VREG") cpu ,n ,width ,name ,vex)))
           (sreg `(,(x86-mode-sym mode "X86-SET-SREG") cpu ,n ,name))
           (port `(,(x86-mode-sym mode "X86-PORT-OUT") cpu ,width ,(if (eq role :fixed) `(wrap 16 (reg gpr ,n)) n) ,name))
           (mem `(,(x86-mode-sym mode "X86-SET-MEM") cpu ,width ,name))
@@ -512,11 +517,12 @@
     (or (funcall pred x) (and (consp x) (or (x86-tree-has (car x) pred) (x86-tree-has (cdr x) pred)))))
 
   (defun x86-guest-runnable-p (f)
-    "can form F's functions be lowered: a DPB of a run-time size into a wide value isn't"
-    (not (x86-tree-has (x86f-body f)
-                       (lambda (x) (and (consp x) (eq (car x) 'dpb) (consp (third x)) (eq (car (third x)) 'byte)
-                                        (not (numberp (second (third x))))
-                                        (some (lambda (o) (> (fourth o) 64)) (x86f-operands f))))))))
+    "can form F's functions be lowered: a DPB of a run-time size into a wide value or a 512-bit operand isn't"
+    (and (notany (lambda (o) (> (fourth o) 256)) (x86f-operands f))
+         (not (x86-tree-has (x86f-body f)
+                            (lambda (x) (and (consp x) (eq (car x) 'dpb) (consp (third x)) (eq (car (third x)) 'byte)
+                                             (not (numberp (second (third x))))
+                                             (some (lambda (o) (> (fourth o) 64)) (x86f-operands f)))))))))
 
 ;; deprecated: (x86-raise de) is (raise :divide-error), core's raise of the
 ;; fault by its meaning (state.lisp's defexceptions); nothing is written back
