@@ -48,6 +48,7 @@ set(XSPE_ISEL_SOFTF ${CMAKE_CURRENT_LIST_DIR}/softf.lisp)
 set(XSPE_ISEL_CELLVEC ${CMAKE_CURRENT_LIST_DIR}/cellvec.lisp)
 set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/fmodel${XSPE_FLOAT_MODEL}.lisp
     ${CMAKE_CURRENT_LIST_DIR}/egcore.lisp
     ${CMAKE_CURRENT_LIST_DIR}/satcore.lisp
     ${CMAKE_CURRENT_LIST_DIR}/fegcore.lisp

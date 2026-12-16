@@ -1,0 +1,44 @@
+dynamic dpb on :spv-scalar: covered, sampled 8/8, proved
+dynamic dpb on :dxil-gpu: covered, sampled 8/8, proved
+exact :spv-float-any fmul-rtz: refused
+exact :spv-float-any ffma-rdn: refused
+exact :spv-float-any fdiv-rup: refused
+exact :spv-float-any fsub-rtz: refused
+exact :dxil-float-any fmul-rtz: refused
+exact :dxil-float-any ffma-rdn: refused
+exact :dxil-float-any fdiv-rup: refused
+exact :dxil-float-any fsub-rtz: refused
+exact :spv-float fadd-r rz: proved, :assume NIL
+exact sm53 fmul-r directed variants on :spv-float-any: 0
+unsafe :spv-float-any fadd-rtz: marker :unsafe-rm->rne assume :unsafe-rm->rne
+unsafe :spv-float-any fsub-rup: marker :unsafe-rm->rne assume :unsafe-rm->rne
+unsafe :spv-float-any fmul-rdn: marker :unsafe-rm->rne assume :unsafe-rm->rne
+unsafe :spv-float-any fdiv-rtz: marker :unsafe-rm->rne assume :unsafe-rm->rne
+unsafe :spv-float-any ffma-rdn: marker :unsafe-rm->rne (unfused)
+unsafe :spv-float-any-fma fadd-rtz: marker :unsafe-rm->rne assume :unsafe-rm->rne
+unsafe :spv-float-any-fma fsub-rup: marker :unsafe-rm->rne assume :unsafe-rm->rne
+unsafe :spv-float-any-fma fmul-rdn: marker :unsafe-rm->rne assume :unsafe-rm->rne
+unsafe :spv-float-any-fma fdiv-rtz: marker :unsafe-rm->rne assume :unsafe-rm->rne
+unsafe :spv-float-any-fma ffma-rdn: marker :unsafe-rm->rne assume :unsafe-rm->rne
+unsafe :dxil-float-any fadd-rtz: marker :unsafe-rm->rne assume :unsafe-rm->rne
+unsafe :dxil-float-any fsub-rup: marker :unsafe-rm->rne assume :unsafe-rm->rne
+unsafe :dxil-float-any fmul-rdn: marker :unsafe-rm->rne assume :unsafe-rm->rne
+unsafe :dxil-float-any fdiv-rtz: marker :unsafe-rm->rne assume :unsafe-rm->rne
+unsafe :dxil-float-any ffma-rdn: marker :unsafe-rm->rne assume :unsafe-rm->rne
+spv-float-any/fadd-rtz: proved, :assume :unsafe-rm->rne, host float results no NaN
+spv-float-any/fsub-rup: proved, :assume :unsafe-rm->rne, host float results no NaN
+spv-float-any/fmul-rdn: proved, :assume :unsafe-rm->rne, host float results no NaN
+spv-float-any/fdiv-rtz: proved, :assume :unsafe-rm->rne, host float results no NaN
+spv-float-any-fma/fadd-rtz: proved, :assume :unsafe-rm->rne, host float results no NaN
+spv-float-any-fma/fsub-rup: proved, :assume :unsafe-rm->rne, host float results no NaN
+spv-float-any-fma/fmul-rdn: proved, :assume :unsafe-rm->rne, host float results no NaN
+spv-float-any-fma/fdiv-rtz: proved, :assume :unsafe-rm->rne, host float results no NaN
+spv-float-any-fma/ffma-rdn: proved, :assume :unsafe-rm->rne, host float results no NaN
+dxil-float-any/fadd-rtz: proved, :assume :unsafe-rm->rne, host float results no NaN
+dxil-float-any/fsub-rup: proved, :assume :unsafe-rm->rne, host float results no NaN
+dxil-float-any/fmul-rdn: proved, :assume :unsafe-rm->rne, host float results no NaN
+dxil-float-any/fdiv-rtz: proved, :assume :unsafe-rm->rne, host float results no NaN
+dxil-float-any/ffma-rdn: proved, :assume :unsafe-rm->rne, host float results no NaN
+unsafe rounding relaxations: 14 coverings, 14 proved, 0 refuted, 0 unknown, 0 unsupported
+unsafe sm53 fmul-r on :spv-float-any: covered without rnd=0 guard, marker :unsafe-rm->rne
+[exit 0]

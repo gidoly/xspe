@@ -180,23 +180,32 @@
                            :reg-width (or (guest-gpr-held-width isa) (target-width isa '(:gpr nil)))))))))
 
   (defun prove-writes (writes plans &rest keys &key host fields slots assume isa image)
-    "-> (:proved), with :exact and :lemma when a proof had float forms
-     (prove.lisp's MITER), or the status of the first of PLANS ((target .
-     plan) ...) not proved equal to its write in WRITES ((target . expr) ...,
-     the same targets in the same order); KEYS as PROVE-WRITE's"
+    "-> (:proved), with :exact, :lemma, and :assume when a proof had float forms
+     or unsafe rounding relaxation (prove.lisp's MITER), or the status of the
+     first of PLANS ((target . plan) ...) not proved equal to its write in WRITES
+     ((target . expr) ..., the same targets in the same order); KEYS as PROVE-WRITE's"
     (declare (ignore fields slots assume isa image))
-    (let ((exact nil) (lemma nil)
+    (let ((exact nil) (lemma nil) (assumed nil)
           (*prove-host-ieee-nan* (and (consp host) (eq (getf (getf host :fenv) :nan) :preserve))))
       (or (loop for (target . plan) in plans
                 for w in writes
                 for r = (apply #'prove-write target (cdr w) plan keys)
-                do (when (eq (car r) :proved)
+                do (when (and (not (eq (car r) :proved))
+                              (fboundp 'gpu-rounding-relaxed-p)
+                              (gpu-rounding-relaxed-p (cdr w) plan host))
+                     (let ((rr (apply #'prove-write target (float-relax-rounding (cdr w)) plan keys)))
+                       (when (eq (car rr) :proved)
+                         (setq r rr assumed :unsafe-rm->rne))))
+                   (when (eq (car r) :proved)
                      (dolist (c (getf (cdr r) :exact)) (pushnew c exact :test #'string=))
                      ;; the weaker of the writes' lemmas
                      (let ((l (getf (cdr r) :lemma)))
                        (when (and l (or (null lemma) (string/= l "host float results no NaN"))) (setq lemma l))))
                 unless (eq (car r) :proved) return r)
-          (append (list :proved) (and exact (list :exact (reverse exact))) (and lemma (list :lemma lemma))))))
+          (append (list :proved)
+                  (and assumed (list :assume assumed))
+                  (and exact (list :exact (reverse exact)))
+                  (and lemma (list :lemma lemma))))))
 
   ;; ---- the sampling verifier -----------------------------------------------------
 

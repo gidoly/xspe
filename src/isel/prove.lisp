@@ -2250,9 +2250,10 @@
      with ctil's --set prove-times=1: golden files stay stable)"
     (let ((times (%setting-safe "prove-times")) (*print-pretty* nil))
       (dolist (r rows)
-        (format t "~(~A~): ~(~A~)~@[ ~A~]~@[, ~A~]~@[, by the exact cases: ~{~A~^, ~}~]~@[ ~Dus~]~%" (first r) (car (second r))
+        (format t "~(~A~): ~(~A~)~@[ ~A~]~@[, :assume ~(~S~)~]~@[, ~A~]~@[, by the exact cases: ~{~A~^, ~}~]~@[ ~Dus~]~%" (first r) (car (second r))
                 (and (member (car (second r)) '(:refuted :unsupported :unknown)) (second (second r))
                      (format nil "~S" (second (second r))))
+                (and (eq (car (second r)) :proved) (getf (cdr (second r)) :assume))
                 (cond ((eq (car (second r)) :proved) (getf (cdr (second r)) :lemma))
                       ((and (eq (car (second r)) :refuted) (getf (cddr (second r)) :values))
                        (refuted-values-text (cddr (second r))))

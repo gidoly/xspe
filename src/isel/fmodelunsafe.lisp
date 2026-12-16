@@ -13,4 +13,4 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *grv-float-model* :unsafe "the build's float model: :exact or :unsafe (XSPE_FLOAT_MODEL)"))
+  (setq *grv-float-model* :unsafe))

@@ -1153,6 +1153,10 @@ set_property(TEST isel_vux86 APPEND PROPERTY LABELS slow)
 xspe_eval_test(isel_mxgfx ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_SM53_GM20B}
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${PROJECT_SOURCE_DIR}/src/isel/mxgfx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mxgfx.lisp)
+# Shared GPU host view (src/isel/host-gpu.lisp): dynamic dpb lowering and :unsafe-gated RM/RP/RZ -> RNE relaxation
+xspe_eval_test(isel_hostgpu ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_SM53_GM20B}
+    ${XSPE_SPIRV} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
+    ${PROJECT_SOURCE_DIR}/src/isel/dxil.lisp ${CMAKE_CURRENT_LIST_DIR}/hostgpu.lisp)
 # a bindless handle traced back through SM53 programs by the tracker made from the description
 # (src/isel/handles.lisp, as src/sys/nx/gpuvk.lisp makes it)
 xspe_eval_test(isel_handles ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MME} ${XSPE_SM53_GM20B} ${XSPE_ISEL_CORE}

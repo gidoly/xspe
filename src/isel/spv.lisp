@@ -804,8 +804,11 @@
   (defun spv-relaxed-p (form package &optional ffma)
     "does FORM, an instruction's body (SPV-BODY-MENTIONS-P), have what the
      :any-nan policy relaxes: a FAPPROX, a NaN made canonical (a macro
-     named CANON), or with FFMA (a host with no OpFmaKHR) an FFMA?"
-    (spv-body-mentions-p form package (if ffma '("FAPPROX" "CANON" "FFMA") '("FAPPROX" "CANON"))))
+     named CANON), with FFMA (a host with no OpFmaKHR) an FFMA, or under
+     *GRV-FLOAT-MODEL* = :UNSAFE directed float rounding?"
+    (or (spv-body-mentions-p form package (if ffma '("FAPPROX" "CANON" "FFMA") '("FAPPROX" "CANON")))
+        (and (eq *grv-float-model* :unsafe)
+             (gpu-body-directed-rounding-p form package))))
 
   (defun spv-float-insn-p (form package)
     "does FORM, an instruction's body (SPV-BODY-MENTIONS-P), compute with a

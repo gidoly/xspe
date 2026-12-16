@@ -32,6 +32,8 @@
             *gpu-float-rules* apply-gpu-float-rules gpu-tex-tiles
             gpu-scalar-bind-target gpu-scalar-write-kind gpu-scalar-index-alternatives gpu-scalar-width
             *float-relax-ffma* float-relax float-relaxations fnan-bits-p
+            *grv-float-model* float-directed-rounding-p float-relax-rounding
+            gpu-directed-rounding-op-p gpu-rounding-relaxed-p gpu-body-directed-rounding-p
             gpu-btag-make gpu-btag-mode gpu-btag-op gpu-btag-bank1 gpu-btag-off1
             gpu-btag-bank2 gpu-btag-off2 gpu-btag-imm gpu-combine-tags gpu-eval-bindless gpu-page-walk
             define-gpu-texfmt-helpers gpu-gfx-index-bytes gpu-gfx-normalize-viewports gpu-gfx-clamp-scissor
@@ -415,6 +417,20 @@
                   (equal (third (third (third expr))) (second (second expr))))
              (let ((n (second (second expr))) (a (second (third (third expr)))))
                (cons `(if (< ,n 32) (wrap 32 (ash ,a (wrap 5 ,n))) 0) out)))
+            ;; (dpb v (byte w off) base) with a run-time W or OFF: OpBitFieldInsert takes
+            ;; its offset and its count as uint operands, so the shifts and the masks that
+            ;; do the same have plans where the instruction has none (SM53's BFI_I packs
+            ;; both in its immediate and BFI_R in a register; sm53/int.lisp's bfi-body)
+            ((and (eq kind :u32) (consp expr) (eq (car expr) 'dpb) (= (length expr) 4)
+                  (consp (third expr)) (eq (car (third expr)) 'byte) (= (length (third expr)) 3)
+                  (not (and (integerp (second (third expr))) (integerp (third (third expr))))))
+             (let* ((v (second expr)) (w (second (third expr))) (o (third (third expr)))
+                    (base (fourth expr))
+                    ;; 1 << w for w <= 31, and all ones at 32: (ash 1 32) is undefined
+                    (mask `(if (>= ,w 32) #xFFFFFFFF (- (ash 1 (logand ,w 31)) 1))))
+               (cons `(logior (logand ,base (lognot (ash ,mask ,o)))
+                              (ash (logand ,v ,mask) ,o))
+                     out)))
             ;; Rewrite > to < in integer choices so UMin/UMax/SMin/SMax match without >
             ((and (eq kind :u32) (consp expr) (eq (car expr) 'if) (= (length expr) 4)
                   (consp (second expr)) (eq (car (second expr)) '>) (= (length (second expr)) 3))
@@ -532,6 +548,22 @@
 
   (defvar *float-relax-ffma* nil "does FLOAT-RELAX take an FFMA as the rounded product, then the rounded sum?")
 
+  (defun float-directed-rounding-p (rm)
+    "True when RM is a directed rounding mode (:rdn/RM, :rup/RP, or :rtz/RZ)."
+    (member rm '(2 3 4 :rtz :rup :rdn)))
+
+  (defun float-relax-rounding (expr)
+    "EXPR with directed rounding (RM/RP/RZ) on fadd, fsub, fmul, fdiv, and ffma
+     replaced by :rne (round to nearest, ties to even)."
+    (if (or (atom expr) (eq (car expr) 'quote))
+        expr
+        (let ((e (mapcar #'float-relax-rounding expr)))
+          (if (and (member (car e) '(fadd fsub fmul fdiv ffma))
+                   (member (second e) '(:f16 :f32 :f64))
+                   (float-directed-rounding-p (third e)))
+              `(,(car e) ,(second e) :rne ,@(cdddr e))
+              e))))
+
   (defun fnan-bits-p (fmt bits)
     "is BITS a NaN of FMT?"
     (multiple-value-bind (e m) (ecase fmt (:f16 (values 5 10)) (:f32 (values 8 23)) (:f64 (values 11 52)))
@@ -539,14 +571,22 @@
 
   (defun float-relax (expr)
     "EXPR with the :any-nan policy's identities, inner forms first: (fapprox
-     fmt unit bound x) as X; with *FLOAT-RELAX-FFMA*, (ffma fmt rne a b c)
-     as (fadd fmt rne (fmul fmt rne a b) c), the product flushed ((FDAZ fmt
-     (FFTZ fmt p))) when the three operands are (FDAZ); (if (fnan-p fmt x)
-     nan x), a NaN result made canonical, as X when NAN is a NaN; (if c x x)
-     as X"
+     fmt unit bound x) as X; under *GRV-FLOAT-MODEL* = :UNSAFE, directed
+     rounding (RM/RP/RZ) on fadd, fsub, fmul, fdiv, and ffma as :rne; with
+     *FLOAT-RELAX-FFMA*, (ffma fmt rne a b c) as (fadd fmt rne (fmul fmt
+     rne a b) c), the product flushed ((FDAZ fmt (FFTZ fmt p))) when the
+     three operands are (FDAZ); (if (fnan-p fmt x) nan x), a NaN result made
+     canonical, as X when NAN is a NaN; (if c x x) as X"
     (if (or (atom expr) (eq (car expr) 'quote))
         expr
         (let ((e (mapcar #'float-relax expr)))
+          ;; Directed rounding (RM/RP/RZ -> RNE) is gated strictly behind :unsafe
+          ;; so :exact builds never silently drop RM/RP/RZ rounding semantics.
+          (when (and (eq *grv-float-model* :unsafe)
+                     (member (car e) '(fadd fsub fmul fdiv ffma))
+                     (member (second e) '(:f16 :f32 :f64))
+                     (float-directed-rounding-p (third e)))
+            (setq e `(,(car e) ,(second e) :rne ,@(cdddr e))))
           (cond ((and (eq (car e) 'fapprox) (= (length e) 5)) (fifth e))
                 ((and *float-relax-ffma* (eq (car e) 'ffma) (= (length e) 6) (member (third e) '(0 :rne)))
                  (destructuring-bind (fmt rm a b c) (cdr e)
@@ -711,9 +751,46 @@
                          '("FADD" "FSUB" "FMUL" "FFMA" "FDIV" "FSQRT" "FAPPROX" "FCVT" "INT-TO-F"
                            "FCVT-TO-INT" "FROUND-INT" "FLT" "FLE" "FEQ" "FUNORD" "FMIN" "FMAX")))
 
+  (defun gpu-directed-rounding-op-p (expr)
+    "True when EXPR contains fadd, fsub, fmul, fdiv, or ffma with directed rounding (RM/RP/RZ)."
+    (cond ((or (atom expr) (eq (car expr) 'quote)) nil)
+          ((and (member (car expr) '(fadd fsub fmul fdiv ffma))
+                (member (second expr) '(:f16 :f32 :f64))
+                (float-directed-rounding-p (third expr)))
+           t)
+          (t (some #'gpu-directed-rounding-op-p (cdr expr)))))
+
+  (defun gpu-rounding-relaxed-p (guest-expr plan host)
+    "Non-nil (:unsafe-rm->rne) when *GRV-FLOAT-MODEL* is :UNSAFE, HOST has :policy :any-nan,
+     GUEST-EXPR uses directed rounding on fadd/fsub/fmul/fdiv/ffma, and PLAN lowers it without
+     directed rounding (relaxed to :rne rather than an exact directed sequence)."
+    (when (and (eq *grv-float-model* :unsafe)
+               (consp host)
+               (eq (getf host :policy) :any-nan)
+               (gpu-directed-rounding-op-p guest-expr))
+      (let ((hexpr (catch 'unprovable (host-plan-expr plan host))))
+        (when (and (not (and (consp hexpr) (eq (car hexpr) :unsupported)))
+                   (not (gpu-directed-rounding-op-p hexpr)))
+          :unsafe-rm->rne))))
+
+  (defun gpu-body-directed-rounding-p (form package)
+    "True when unexpanded guest instruction body FORM may emit directed rounding via RM-OF
+     or an explicit directed rounding mode on fadd/fsub/fmul/fdiv/ffma."
+    (cond ((atom form) nil)
+          ((eq (car form) 'quote) nil)
+          ((and (symbolp (car form)) (string= (symbol-name (car form)) "RM-OF")) t)
+          ((and (member (car form) '(fadd fsub fmul fdiv ffma))
+                (float-directed-rounding-p (third form)))
+           t)
+          ((and (symbolp (car form)) (eq (symbol-package (car form)) package) (macro-function (car form)))
+           (gpu-body-directed-rounding-p (macroexpand-1 form) package))
+          (t (loop for f on form thereis (gpu-body-directed-rounding-p (car f) package)))))
+
   (defun gpu-relaxed-p (form package &optional (names '("FAPPROX" "CANON")))
     "True when guest instruction body FORM exercises :any-nan relaxation rules."
-    (gpu-body-mentions-p form package names))
+    (or (gpu-body-mentions-p form package names)
+        (and (eq *grv-float-model* :unsafe)
+             (gpu-body-directed-rounding-p form package))))
 
   (defvar *gpu-tex-tiles* nil)
 

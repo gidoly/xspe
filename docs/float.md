@@ -81,6 +81,20 @@ prover) compares their rules, and the primitive means the same everywhere.
   An ISA maps its own encoding to the code explicitly (MXCSR.RC, FPSCR.RN,
   FCSR...). A constant mode is resolved when the primitive expands.
 
+* On GPU hosts without hardware directed rounding (SPIR-V's `OpFAdd`/
+  `OpFMul` and DXIL's scalar float ops), directed rounding (`:rdn`, `:rup`,
+  `:rtz`) stays exact in the default `:exact` float model (`fdir-sum32` for
+  single-precision `fadd`, or no plan for `fmul`, `fdiv`, `ffma`, and
+  `fsub` outside exact identities). Only when the unsafe float model is
+  active (`XSPE_FLOAT_MODEL=unsafe`, `*GRV-FLOAT-MODEL*` `:unsafe`) under
+  the `:any-nan` policy does `FLOAT-RELAX` (`src/isel/host-gpu.lisp`) relax
+  directed rounding on `fadd`, `fsub`, `fmul`, `fdiv`, and `ffma` to `:rne`.
+  Every relaxed plan is marked visibly: `GPU-ROUNDING-RELAXED-P` identifies
+  the lowered `:rne` substitution, `PROVE-WRITES` / `PROVE-REPORT` record
+  `:assume :unsafe-rm->rne` alongside the proof status (matching `:assume`
+  on finite-only proofs), and `spvxl`/`dxilxl` count relaxed instructions in
+  their `RELAXED` counter.
+
 ## The primitives
 
 | Form | Meaning |
@@ -380,7 +394,10 @@ The primitives (add, sub, mul, ffma, the comparisons, the conversions, min
 and max, floor, trunc, fract, binary16) are exact in both models. The rules
 of a model are not proved (they are no equalities: `grvrules.lisp` checks
 their kinds only); the rules of every build are proved by SAT, a nested
-pattern's too (the kinds' bodies put in).
+pattern's too (the kinds' bodies put in). On scalar GPU hosts (`host-gpu.lisp`,
+`spv.lisp`, `dxil.lisp`), directed float rounding (`RM`, `RP`, `RZ`) is also
+kept exact under `:exact` and relaxed to `:rne` only under `:unsafe` + `:any-nan`,
+marked visibly with `:assume :unsafe-rm->rne`.
 
 ### Gen 9 (src/isel/grvi915.lisp)
 
