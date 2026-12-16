@@ -627,7 +627,12 @@
 
                (declaim (type (simple-array (unsigned-byte 32) (,(length table))) ,tab))
                (defparameter ,tab
-                 (make-array ,(length table) :element-type '(unsigned-byte 32) :initial-contents ',table))
+                 (let ((a (make-array ,(length table) :element-type '(unsigned-byte 32)))
+                       (i 0))
+                   (declare (type u32 i))
+                   (dolist (v ',table a)
+                     (setf (aref a i) v)
+                     (incf i))))
 
                (defun ,(s "WORDS") (x)
                  "Byte vector array backing the finished DXBC+DXIL container."

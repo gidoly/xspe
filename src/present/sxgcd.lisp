@@ -442,7 +442,12 @@
          (defconstant +sxg-cd-pool-words+ ,npool "the pool's words: the tables no codec writes")
          (declaim (type (simple-array u32 (,(max 1 npool))) *sxg-cd-pool-data*))
          (defparameter *sxg-cd-pool-data*
-           (make-array ,(max 1 npool) :element-type 'u32 :initial-contents ',(or (reverse pool) '(0))))
+           (let ((a (make-array ,(max 1 npool) :element-type 'u32))
+                 (i 0))
+             (declare (type u32 i))
+             (dolist (v ',(or (reverse pool) '(0)) a)
+               (setf (aref a i) v)
+               (incf i))))
          (defun sxg-codec-begin (pool scratch tidx words)
            "the codecs' tables: the pool at byte POOL, this invocation's frame of WORDS (SXG-CODEC-FRAME) in
             SCRATCH by its index TIDX"
