@@ -158,7 +158,11 @@
       (uw ui 0 #x5A)
       (check "IRDA_CSR INVERT_TXD|INVERT_RXD cancels back to original byte"
              (list (ur ui 0) (dev-refused ui))
-             '(#x5A 0)))))
+             '(#x5A 0))
+      (uw ui #x3C #x80000001)
+      (check "ASR autobaud BUSY resolves to VALID with divisor preserved"
+             (list (ur ui #x3C) (dev-refused ui))
+             '(#x40000001 0)))))
 
 (defun uart-main ()
   (test-reset) (test-horizon-tx) (test-rx-flow) (test-cts) (test-loop-and-modes)

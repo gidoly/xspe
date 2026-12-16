@@ -5,5 +5,7 @@ ok se SHA-512 empty
 ok se SHA-512 112-byte two-block boundary
 ok se SHA-512 part 1 updates MSG_LEFT
 ok se SHA-512 part 2 final digest + clears MSG_LEFT
+ok se SHA-256 non-block multi-part matches single-shot
+ok se SHA-512 non-block multi-part matches single-shot
 PASS
 [exit 0]

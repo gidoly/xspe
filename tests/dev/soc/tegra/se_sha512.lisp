@@ -79,7 +79,27 @@
       (se512-run s 7 part2 140 12 0)
       (se512-check "se SHA-512 part 2 final digest + clears MSG_LEFT"
                    (list (se512-hex s 16) (tse-read s #x214))
-                   (list "c8c87742af857359ec53d89f07cd66adda7503fc5d24f6e0cdf6e915aa8a52d5d679b3ed67cadf3e8a9210f057ac1fadb9e69db728920218c6aa99854384d13f" 0)))))
+                   (list "c8c87742af857359ec53d89f07cd66adda7503fc5d24f6e0cdf6e915aa8a52d5d679b3ed67cadf3e8a9210f057ac1fadb9e69db728920218c6aa99854384d13f" 0)))
+    ;; 6. Arbitrary non-block-aligned multi-part SHA-256 (17 + 31 + 29 = 77 bytes)
+    (let ((m77 (loop for i below 77 collect (mod (+ (* i 17) 3) 256))))
+      (se512-run s 5 m77 77 77 1)
+      (let ((want256 (se512-hex s 8)))
+        (se512-run s 5 (subseq m77 0 17) 77 77 1)
+        (se512-run s 5 (subseq m77 17 48) 77 60 0)
+        (se512-run s 5 (subseq m77 48 77) 77 29 0)
+        (se512-check "se SHA-256 non-block multi-part matches single-shot"
+                     (list (se512-hex s 8) (dev-refused s))
+                     (list want256 0))))
+    ;; 7. Arbitrary non-block-aligned multi-part SHA-512 (50 + 90 + 10 = 150 bytes)
+    (let ((m150 (loop for i below 150 collect (mod (+ (* i 23) 9) 256))))
+      (se512-run s 7 m150 150 150 1)
+      (let ((want512 (se512-hex s 16)))
+        (se512-run s 7 (subseq m150 0 50) 150 150 1)
+        (se512-run s 7 (subseq m150 50 140) 150 100 0)
+        (se512-run s 7 (subseq m150 140 150) 150 10 0)
+        (se512-check "se SHA-512 non-block multi-part matches single-shot"
+                     (list (se512-hex s 16) (dev-refused s))
+                     (list want512 0))))))
 
 (test-se-sha512)
 (format t "~:[FAIL~;PASS~]~%" (= *se512-fails* 0))

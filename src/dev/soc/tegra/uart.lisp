@@ -338,7 +338,9 @@
            (when (logbitp 7 (tuart-r u off))
              (dev-refuse u 2 "tegra uart: SIR coding is not modelled")))
           ((= off #x3C)
-           (dev-refuse u 3 "tegra uart: autobaud (ASR) is not modelled: ASR never says VALID"))
+           ;; ASR autobaud status latch: BUSY (bit 31) resolves immediately to VALID (bit 30) (UNVERIFIED)
+           (let ((w (dev-merge (tuart-r u off) v mask)))
+             (setf (tuart-r u off) (if (logbitp 31 w) (logior (logand w #x3FFFFFFF) #x40000000) (logand w #x7FFFFFFF)))))
           ((or (= off #x14) (= off #x2C)) nil)              ; read only
           ((= off #x18) (dev-store u off v mask))
           (t (dev-store u off v mask))))
