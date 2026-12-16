@@ -1,0 +1,7 @@
+load rc 0, entry 8C010000
+frame 1 hash 9AD265633B838125 size 64x48
+frame 2 hash 9AD265633B838125 size 64x48
+frame 3 hash 9AD265633B838125 size 64x48
+frames 3, pvrid 17FD11DB, sbrev 0000000B, vbl 2, sentinel 600D600D, scif 1
+pixels FFFFFF FF0000 00FF00 0000FF, unmapped 0
+[exit 0]

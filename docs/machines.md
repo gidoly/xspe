@@ -52,6 +52,7 @@ checks that it does). Replace both when the machine's first area is written.
 | Sega Mega Drive / Genesis | `md` | `src/sys/md` |
 | Sega Saturn (dual SH-2, SH7604 DIVU/FRT, SCU DMA/IRQs, SMPC, VDP1/VDP2 compositor, binary/ELF32 loader) | `saturn` | `src/sys/saturn` |
 | Sega Dreamcast (SH-4 with 16 MiB Main RAM, 8 MiB VRAM, Holly IRQs/DMA, PVR2 display scan-out, `1ST_READ.BIN` / ELF32 loader) | `dc` | `src/sys/dc` |
+| Sega Dreamcast (SH-4 + AICA ARM7DI/PCM/ADPCM + Holly IRQs/DMAs + PowerVR2 TA/3D rasterizer + Maple controller + GD-ROM SPI/DMA) | `dreamcast` | `src/sys/dreamcast` |
 | Panasonic 3DO Interactive Multiplayer (ARM60 `arm7di`, 2 MiB DRAM, 1 MiB VRAM, MADAM/SPORT, CLIO timers/IRQs, VDL RGB555 scan-out, AIF/Opera loader) | `threedo` | `src/sys/threedo` |
 | Zeebo (ARM11 `arm11`, 32 MiB SDRAM, 2 MiB MDP VRAM, Adreno 130/MSM MMIO, BREW vtable/SWI HLE, `.MOD`/ELF32 loader) | `zeebo` | `src/sys/zeebo` |
 | SNK Neo Geo (MVS / AES: 68000 + Z80, LSPC2 fix and sprite layers, `.neo` / P-ROM loader) | `neogeo` | `src/sys/neogeo` |

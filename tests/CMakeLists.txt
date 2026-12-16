@@ -931,6 +931,7 @@ foreach(area
         sys/toaplan1
         sys/cave
         sys/dc
+        sys/dreamcast
         sys/saturn
         sys/threedo
         sys/pce

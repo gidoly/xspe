@@ -1,0 +1,83 @@
+;;;; sched.lisp - Dreamcast SH-4 clock (200 MHz), memory layout, AICA ARM7DI and event scheduler.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sys.dreamcast)
+
+(defconstant +cpu-hz+ 200000000)
+(defconstant +lines-per-frame+ 525)
+(defconstant +vblank-line+ 480)
+(defconstant +line-cycles+ 6349)
+(defconstant +aica-sample-cycles+ 4535)
+
+(defconstant +bios+      #x00000000)
+(defconstant +bios-max+  #x00200000)
+(defconstant +flash+     #x00200000)
+(defconstant +flash-max+ #x00020000)
+(defconstant +aica-ram+  #x00800000)
+(defconstant +aica-size+ #x00200000)
+(defconstant +vram+      #x04000000)
+(defconstant +vram-size+ #x00800000)
+(defconstant +ram+       #x0C000000)
+(defconstant +ram-size+  #x01000000)
+(defconstant +screen+    #x10000000)
+(defconstant +max-w+ 640)
+(defconstant +max-h+ 480)
+(defconstant +gd-buf+      #x11000000)
+(defconstant +gd-buf-size+ #x00800000)
+
+(declaim (type sh *cpu*))
+(defvar *cpu* (make-sh))
+(declaim (type isa.a32::arm *aica-cpu*))
+(defvar *aica-cpu* (isa.a32::make-arm))
+
+(declaim (type u64 *insns* *frames* *frame-limit* *insn-limit* *unmapped* *aica-samples*)
+         (type u32 *cpi* *bios-size* *flash-size* *disc-size* *entry*
+                   *scif-bytes* *ta-writes* *pvr-renders* *ta-poly-count*
+                   *maple-dma-count* *gd-sectors-read*)
+         (type s32 *aica-last-l* *aica-last-r*)
+         (type u16 *pvr-line* *screen-w* *screen-h*)
+         (type u8 *dc-stop* *frame-done* *aica-armed*))
+
+(defparameter *cpi* 1)
+(defparameter *insns* 0)
+(defparameter *frames* 0)
+(defparameter *frame-limit* 0)
+(defparameter *insn-limit* 0)
+(defparameter *unmapped* 0)
+(defparameter *bios-size* 0)
+(defparameter *flash-size* 0)
+(defparameter *disc-size* 0)
+(defparameter *entry* #x8C010000)
+(defparameter *scif-bytes* 0)
+(defparameter *ta-writes* 0)
+(defparameter *pvr-renders* 0)
+(defparameter *ta-poly-count* 0)
+(defparameter *aica-samples* 0)
+(defparameter *aica-last-l* 0)
+(defparameter *aica-last-r* 0)
+(defparameter *maple-dma-count* 0)
+(defparameter *gd-sectors-read* 0)
+(defparameter *pvr-line* 0)
+(defparameter *screen-w* 640)
+(defparameter *screen-h* 480)
+(defparameter *dc-stop* 0)
+(defparameter *frame-done* 0)
+(defparameter *aica-armed* 0)
+
+(defconstant +ev-spg+ 0)
+(defconstant +ev-aica+ 1)
+
+(declaim (notinline pvr-spg-event aica-sample-event))
+(defun pvr-spg-event () nil)
+(defun aica-sample-event () nil)
+
+(defun dc-dispatch-event (slot)
+  (declare (type u8 slot))
+  (when (= slot +ev-spg+) (pvr-spg-event))
+  (when (= slot +ev-aica+) (aica-sample-event))
+  nil)
+
+(define-event-slots ev-count 2 dc-dispatch-event)
+
+(defun dreamcast-clock-usec ()
+  (floor *now* 200))
