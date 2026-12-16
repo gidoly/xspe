@@ -132,7 +132,7 @@ ok se SHA-256 of FIPS 180's two-block message
 ok se RNG: two blocks differ
 ok se RNG to the SRK: OP_DONE, no ERR_STAT
 ok se RNG to the SRK: ERR_STATUS 0, memory untouched
-tegra se: RSA is not described
+tegra se: RSA modulus is zero (UNVERIFIED)
 ok se RSA: refused, ERR_STAT
 ok se SHA-256 of 0 bytes
 ok se SHA-1 "abc"
