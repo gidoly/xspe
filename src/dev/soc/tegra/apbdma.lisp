@@ -125,12 +125,22 @@
     (if (= w 0) 1 (if (= w 1) 2 4))))
 
 (defun tapb-ahb (d ch)
-  "the memory (device) address of channel CH's next byte (held at AHB_PTR when CSR.HOLD bit 29 is set; UNVERIFIED)"
+  "the memory (device) address of channel CH's next byte (held at AHB_PTR when CSR.HOLD bit 29 is set,
+   otherwise wrapping within 2^(AHB_ADDR_WRAP+6) bytes when AHB_SEQ[18:16] != 0; TRM 21.4.2, UNVERIFIED)"
   (declare (type tegra-apbdma d) (type u32 ch))
   (let ((base (logand (tapb-r d (tapb-ch ch #x10)) #xFFFFFFFC)))
+    (declare (type u32 base))
     (if (logbitp 29 (tapb-r d (tapb-ch ch 0)))
         base
-        (+ base (aref (tapb-done d) ch)))))
+        (let ((done (aref (tapb-done d) ch))
+              (w (ldb (byte 3 16) (tapb-r d (tapb-ch ch #x14)))))
+          (declare (type u32 done w))
+          (if (= w 0)
+              (wrap 32 (+ base done))
+              (let ((mask (wrap 32 (- (ash 1 (+ w 6)) 1))))
+                (declare (type u32 mask))
+                (logior (logand base (wrap 32 (lognot mask)))
+                        (logand (wrap 32 (+ base done)) mask))))))))
 
 (defun tapb-left (d ch)
   (declare (type tegra-apbdma d) (type u32 ch))
@@ -185,8 +195,6 @@
                       (let ((csr (tapb-r d off)))
                         (cond ((and (= was 0) (logbitp 31 csr))
                                (setf (aref (tapb-done d) ch) 0 (tapb-busy d) (logior (tapb-busy d) (ash 1 ch)))
-                               (when (/= (ldb (byte 3 16) (tapb-r d (tapb-ch ch #x14))) 0)
-                                 (dev-refuse d 1 "tegra apbdma: AHB_SEQ's WRAP is not modelled: the address runs on"))
                                (when (or (logbitp 27 (tapb-r d (tapb-ch ch #x14))) (logbitp 27 (tapb-r d (tapb-ch ch #x1C))))
                                  (dev-refuse d 2 "tegra apbdma: a DATA_SWAP is not modelled"))
                                (when (/= (ldb (byte 6 14) (tapb-r d (tapb-ch ch #x0C))) 0)

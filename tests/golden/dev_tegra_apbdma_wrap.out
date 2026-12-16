@@ -1,0 +1,7 @@
+ok wrap=0 linear 128B
+ok wrap=1 (128B) aligned sequence
+ok wrap=1 (128B) unaligned base
+ok wrap=2 (256B) sequence
+ok wrap=7 (8192B) boundary
+ok CSR.HOLD + wrap=1 holds base
+[exit 0]
