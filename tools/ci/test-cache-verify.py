@@ -38,6 +38,13 @@ def tool(ctil_path, cache, *more):
     return r.returncode, r.stdout + r.stderr
 
 
+def is_file_line(line, path):
+    if not line.startswith('file\t'):
+        return False
+    parts = line.rstrip('\r\n').split('\t', 2)
+    return len(parts) == 3 and os.path.normcase(os.path.normpath(parts[2])) == os.path.normcase(os.path.normpath(path))
+
+
 def write(path, text):
     with open(path, 'w', newline='\n') as f:
         f.write(text)
@@ -54,9 +61,10 @@ def main():
         os.makedirs(cache)
         os.makedirs(work)
         data = os.path.join(work, 'data.txt')
+        data_lisp = data.replace('\\', '/')
         write(data, 'one\n')
         write(os.path.join(work, 'a.lisp'),
-              '(let ((s (%%open "%s" nil nil))) (format t "read ~A~%%" (read-line s)) (close s))\n' % data)
+              '(let ((s (%%open "%s" nil nil))) (format t "read ~A~%%" (read-line s)) (close s))\n' % data_lisp)
 
         rc, out, err = ctil(exe, work, '--eval', '--cache', cache, 'a.lisp')
         case('the run kept', rc, out + err, 0, 'read one', 'this run is kept in the run cache')
@@ -87,7 +95,7 @@ def main():
         # a false green: the key's list forgets the file the run opens; the file changes; a run takes the stale
         # result; the check runs it again and finds it
         text = open(lists[0]).read()
-        forgot = ''.join(l for l in text.splitlines(True) if not (l.startswith('file\t') and data in l))
+        forgot = ''.join(l for l in text.splitlines(True) if not is_file_line(l, data))
         if forgot == text:
             bad += 1
             print('FAIL no line of %s names %s:\n%s' % (lists[0], data, text))
@@ -105,7 +113,7 @@ def main():
         slow = os.path.join(work, 'slow.lisp')
         write(slow, '(let ((s (%%open "%s" nil nil))) (format t "read ~A~%%" (read-line s)) (close s))\n'
                     '(let ((end (+ (get-internal-real-time) 1500000))) (loop while (< (get-internal-real-time) end)))\n'
-              % data)
+              % data_lisp)
         rc, out, err = ctil(exe, work, '--eval', '--cache', cache, 'slow.lisp')
         case('the slow run kept', rc, out + err, 0, 'read two', 'this run is kept in the run cache')
         p = subprocess.Popen([exe, '--eval', '--cache', cache, '--cache-verify', 'slow.lisp'], cwd=work,
