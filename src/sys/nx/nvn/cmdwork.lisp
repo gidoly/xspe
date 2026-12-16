@@ -173,16 +173,29 @@
 
 ;;; ---- transform feedback ---------------------------------------------------------------------------------------
 
+(defun nvn-cmd-transform-feedback-ctl (cb what control)
+  "WHAT 0 begin, 1 end, 2 pause, 3 resume; CONTROL GPU VA of 20-byte [stride, cnt0..3] (UNVERIFIED: GPU writeback awaits presenter stream-out wiring)"
+  (declare (type (unsigned-byte 64) cb control) (type (unsigned-byte 32) what))
+  (unless (= cb 0)
+    (if (and (/= control 0) (or (= what 0) (= what 3)))
+        (nvn-ctl-write-ind cb +nvn-ind-tfb-ctl+ what 0 control 0 0 1 0)
+        (progn
+          (when (= what 0)
+            (dotimes (i 4)
+              (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-stream-out-buffer-load-write-pointer i) 0)))
+          (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-stream-output) (if (or (= what 0) (= what 3)) 1 0)))))
+  nil)
+
 (defun nvn-cmd-transform-feedback (cb what)
   "WHAT 0 begin, 1 end, 2 pause, 3 resume"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) what))
-  (when (nvn-say-once 55)
-    (say 0 "nvn: transform feedback: the write offsets in the control buffer are not written or read"))
-  (unless (= cb 0)
-    (when (= what 0)
-      (dotimes (i 4)
-        (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-stream-out-buffer-load-write-pointer i) 0)))
-    (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-stream-output) (if (or (= what 0) (= what 3)) 1 0)))
+  (nvn-cmd-transform-feedback-ctl cb what 0))
+
+(defun nvn-cmd-draw-transform-feedback (cb prim control)
+  "queue indirect draw from 20-byte transform feedback CONTROL buffer [stride, bytes_written] (UNVERIFIED)"
+  (declare (type (unsigned-byte 64) cb control) (type (unsigned-byte 32) prim))
+  (when (and (/= cb 0) (/= control 0))
+    (nvn-ctl-write-ind cb +nvn-ind-tfb+ prim 0 control 0 0 1 0))
   nil)
 
 ;;; ---- CopyCommands -----------------------------------------------------------------------------------------------
@@ -397,16 +410,16 @@
   (nvn-cmd-reset-counter cb (wrap 32 counter)))
 (defhook nvn-command-buffer-begin-transform-feedback "nvnCommandBufferBeginTransformFeedback"
   :family command-buffer :ret :void :args ((cb :addr) (control :u64))
-  (nvn-cmd-transform-feedback cb 0))
+  (nvn-cmd-transform-feedback-ctl cb 0 control))
 (defhook nvn-command-buffer-end-transform-feedback "nvnCommandBufferEndTransformFeedback"
   :family command-buffer :ret :void :args ((cb :addr) (control :u64))
-  (nvn-cmd-transform-feedback cb 1))
+  (nvn-cmd-transform-feedback-ctl cb 1 control))
 (defhook nvn-command-buffer-pause-transform-feedback "nvnCommandBufferPauseTransformFeedback"
   :family command-buffer :ret :void :args ((cb :addr) (control :u64))
-  (nvn-cmd-transform-feedback cb 2))
+  (nvn-cmd-transform-feedback-ctl cb 2 control))
 (defhook nvn-command-buffer-resume-transform-feedback "nvnCommandBufferResumeTransformFeedback"
   :family command-buffer :ret :void :args ((cb :addr) (control :u64))
-  (nvn-cmd-transform-feedback cb 3))
+  (nvn-cmd-transform-feedback-ctl cb 3 control))
 (defhook nvn-command-buffer-copy-commands "nvnCommandBufferCopyCommands"
   :family command-buffer :ret :void :args ((cb :addr) (n :i32) (handles :addr))
   (nvn-cmd-copy-commands cb n handles))
@@ -444,7 +457,7 @@
   (nvn-cmd-dispatch-compute-indirect cb ind))
 (defhook nvn-command-buffer-draw-transform-feedback "nvnCommandBufferDrawTransformFeedback"
   :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (control :u64))
-  (nvn-cmd-not-run 58 1))
+  (nvn-cmd-draw-transform-feedback cb (wrap 32 prim) control))
 (defhook nvn-command-buffer-draw-mesh-tasks "nvnCommandBufferDrawMeshTasks"
   :family command-buffer :ret :void :args ((cb :addr) (first :i32) (count :i32))
   (nvn-cmd-not-run 59 2))

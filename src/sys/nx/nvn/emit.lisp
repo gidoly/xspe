@@ -28,6 +28,8 @@
 (defconstant +nvn-ind-multi-arrays+ 2)
 (defconstant +nvn-ind-multi-elements+ 3)
 (defconstant +nvn-ind-compute+ 4)
+(defconstant +nvn-ind-tfb+ 5)
+(defconstant +nvn-ind-tfb-ctl+ 6)
 
 (defconstant +nvn-mem-event-cmd+ 0)
 (defconstant +nvn-mem-event-ctl+ 1)
