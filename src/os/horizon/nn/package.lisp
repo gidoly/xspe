@@ -8,7 +8,7 @@
 ;;;; prototype and its body together.
 
 (defpackage :os.horizon.nn
-  (:use :cl :core :lib :lib.opus :isa.a64 :os.horizon :sched :os.horizon.kernel)
+  (:use :cl :core :lib :lib.opus :isa.a64 :os.horizon :sched :os.horizon.kernel :os.horizon.fs)
   (:export
     ;; the forms (hook.lisp)
     #:defhook-family #:defhook-struct #:defhook #:field #:struct-size

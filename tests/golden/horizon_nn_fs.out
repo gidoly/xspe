@@ -1,0 +1,38 @@
+fs: the RomFS: made from romfs/, 2 folders, 3 files, 544 bytes
+globals sd=1 alog=0 mask=0 hroot=313802
+sd mount=0 is=1 nope=0 path=1
+sd pmax=(0 768 0 768) u16=(0 0 0)
+sd space r=(0 0) free=4294967296 total=8589934592
+sd mkdir=0 mkfile=0
+sd opennoapp=0
+sd wr_noapp=307202
+sd openw=0
+sd wr=0 fl=0 mode=7 sz=(0 5) qr=0 range=(0 0) inv=0
+sd openr=0
+sd rd=0 n=5 txt="ABCDE" exact=0 over=177A02
+sd exact4="BCDE"
+sd type dir=(0 0) file=(0 1)
+sd opendir=0
+sd dcnt=(0 1)
+sd dread=(0 1) ent=("test.bin" 1 5)
+sd ts=0 valid=1 raw=0
+sd ren=0 missing=202 newopen=0
+sd del=(0 0) commit=0
+sd unmounted=0
+save ensure=0 exist=1 exist_r=(0 1) mnt=0
+save wr=0 com=0
+tmp mnt=0 mk=0
+cache mk=0 sz=(0 0 0) mnt=0
+cache list open=0 read=(0 0)
+rom q=(0 256) mnt=0 is=1
+rom types hello=(0 1) sub=(0 0) miss=202
+rom openw=2F7002 openr=0
+rom sz=(0 12) rd=(0 12) bytes=48 65 6C 6C 6F 2C 20 6E 6E 66 73 21 txt="Hello, nnfs!" wr_ro=307602
+rom sub open=0
+rom sub bytes=16 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
+rom opendir=0
+rom dcnt=(0 2) dread=(0 2)
+  [0] "sub" type=0 size=0
+  [1] "hello.txt" type=1 size=12
+rom unmounted=0
+[exit 0]

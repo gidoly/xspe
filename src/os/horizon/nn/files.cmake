@@ -33,7 +33,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/gs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/diag.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sync.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/codec.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/codec.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/fs.lisp)
 include(${CMAKE_CURRENT_LIST_DIR}/stubs/files.cmake)
 # the machine's own hooks (XSPE_NN_HOOK_AREAS, from its machine.cmake or a test,
 # src/<area>): their DEFHOOK bodies come before the dispatch. The Switch's is
