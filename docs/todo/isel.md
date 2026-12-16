@@ -30,22 +30,21 @@ map's window inline in every access.
 
 ## The CPU shader path (grvx64)
 
-1. **Mask fusions** (`grv-host-fusions` on `:x86-lanes`).
-2. **Polynomial transcendentals under the unsafe float model.** They are call-outs today.
-3. **AVX-512.** x86-64-v4 uses the AVX2 class with v4 prices. EVEX forms, 16 lanes and k masks need a 16-lane
+1. **Polynomial transcendentals under the unsafe float model.** They are call-outs today.
+2. **AVX-512.** x86-64-v4 uses the AVX2 class with v4 prices. EVEX forms, 16 lanes and k masks need a 16-lane
    frame, and the frame contract is 8 lanes. Proposal: keep 8 lanes, and add EVEX 256-bit tiles (for example
    VPLZCNTD for clz) only when a v4 host can run the tests.
-4. **Legacy BLENDVPS** (SSE4.1, fixed XMM0) is not used; v2 uses the 3-operand xor blend. Proposal: keep it (one
+3. **Legacy BLENDVPS** (SSE4.1, fixed XMM0) is not used; v2 uses the 3-operand xor blend. Proposal: keep it (one
    back end, no fixed-register handling) unless a benchmark shows a gain.
-5. **A dynamic CPU build uses the v1 class** (4 lanes) with no run-time dispatch. Proposal: keep it until a
+4. **A dynamic CPU build uses the v1 class** (4 lanes) with no run-time dispatch. Proposal: keep it until a
    measurement shows a gain.
-6. **Finish `isel_rsxgrv_vp`:** operations, random programs, and compiled loops (programs 63–71 and compiled
+5. **Finish `isel_rsxgrv_vp`:** operations, random programs, and compiled loops (programs 63–71 and compiled
    random-flow loops) now match `VP-RUN` at native (AVX2) and `x86-64-v1` (SSE2), and `present_swgpu_grv` /
    `present_swgpu_grv_reset` pass with loops enabled (`vertex programs compiled 2, vertex programs refused 0`).
    Remaining: handle or expect oversized random-flow graphs that refuse with code size (reason 3 in
    `grvx64-compile`), add a golden `tests/golden/isel_rsxgrv_vp.out` (or per-level goldens if v1/v3 refuse counts
    differ), and enable it by default.
-7. **VP decisions, each with a proposal:** branches are predication; add γs that skip untaken regions only when
+6. **VP decisions, each with a proposal:** branches are predication; add γs that skip untaken regions only when
     a profile shows it matters. Dynamic cbank (a0-relative c[]) is a call-out; a VPGATHERDD plan on AVX2. BRA
     stays refused (Cg does not emit it). The cache key hashes all 2176 program words plus start and limit; keep
     it unless the per-draw hash shows in a profile. BRB/CLB bits are run-time values, not in the key; keep (one

@@ -36,8 +36,8 @@
 ;;;; time's own operations (a broadcast, a masked store, a test of the lanes, a blend) are the cheapest
 ;;;; sequence the class has (GX-BCAST, GX-STORE-MASKED, GX-ANY, GX-BLEND-REGS).
 ;;;;
-;;;; Not yet: the unsafe float model's forms (XSPE_FLOAT_MODEL, branch i9gpu2); fusions (a fusion's patterns
-;;;; on masks); AVX-512's EVEX forms and sixteen lanes (x86class.lisp).
+;;;; Not yet: the unsafe float model's forms (XSPE_FLOAT_MODEL, branch i9gpu2); AVX-512's EVEX forms
+;;;; and sixteen lanes (x86class.lisp).
 
 (in-package :isel)
 
@@ -273,16 +273,17 @@
           (when (eq access :rw) (setf (getf roles role) :dest))))
       (list (getf roles :reg) (getf roles :rm) (getf roles :vvvv) (getf roles :is4) imm rw)))
 
-  (defun grvx64-plan-code (plan)
-    "PLAN's code: a form whose value is the register holding the plan's value (GX-OP, GX-ARG, GX-CONST)"
-    (cond ((integerp plan) `(gx-arg x ,plan))
+  (defun grvx64-plan-code (plan &optional arg-fn)
+    "PLAN's code: a form whose value is the register holding the plan's value (GX-OP, GX-ARG, GX-CONST);
+     ARG-FN, when given, maps leaf index N to the node form (for fusions)"
+    (cond ((integerp plan) (if arg-fn `(gx-value ,(funcall arg-fn plan)) `(gx-arg x ,plan)))
           ((symbolp plan) `(gx-ref ,plan))
           ((eq (car plan) :const) `(gx-const ,(logand (second plan) #xFFFFFFFF)))
           ((eq (car plan) :let)
            (let ((vars (mapcar #'first (second plan))))
-             `(let* ,(mapcar (lambda (b) `(,(first b) ,(grvx64-plan-code (second b)))) (second plan))
+             `(let* ,(mapcar (lambda (b) `(,(first b) ,(grvx64-plan-code (second b) arg-fn))) (second plan))
                 (declare (type u32 ,@vars))
-                (let ((res ,(grvx64-plan-code (third plan))))
+                (let ((res ,(grvx64-plan-code (third plan) arg-fn)))
                   (declare (type u32 res))
                   ,@(mapcar (lambda (v) `(gx-unpin-release ,v)) vars)
                   res))))
@@ -291,7 +292,7 @@
                       (vars (loop for a in args for i from 0 collect (intern (format nil "A~D" i) :isel)))
                       (sel (lambda (r) (cond ((eq r :dest) 'd) ((integerp r) (nth r vars)) (t 0)))))
                  `(let* (,@(loop for a in args for v in vars
-                                 collect `(,v ,(if (and (consp a) (eq (car a) :imm)) (second a) (grvx64-plan-code a)))))
+                                 collect `(,v ,(if (and (consp a) (eq (car a) :imm)) (second a) (grvx64-plan-code a arg-fn)))))
                     (declare (type u32 ,@vars))
                     (let ((d (gx-temp)))
                       (declare (type u32 d))
@@ -300,14 +301,17 @@
                                ,(if is4 `(ash ,(funcall sel is4) 4) (if imm (nth imm vars) 0)))
                       ,@(loop for a in args for v in vars
                               unless (and (consp a) (eq (car a) :imm)) collect `(gx-unpin-release ,v))
-                      d))))))))
+                      d)))))))
+
+  (defun grvx64-fuse-call (plan x bind)
+    `(gx-def ,x ,(grvx64-plan-code plan bind))))
 
 (defmacro define-grvx64-plans (host kinds fusions)
   "the emitter's switch from grvrules.lisp's plans (the file cmake/grvx64.lisp writes) and the sequences
    above: GX-EMIT-KIND writes node X's kind's plan -> the register of its value, or +GRV-NONE+ (no plan:
    the node is a call out). Under the unsafe float model, a kind with :contract takes its sibling's resolved
-   plan when that is cheaper. FUSIONS: none are matched yet (a fusion's patterns on masks: to come)"
-  (declare (ignore host fusions))
+   plan when that is cheaper. FUSIONS: grvrules.lisp's proved two-node fusions on :x86-lanes."
+  (declare (ignore host))
   (let* ((resolved (loop for (name plan) in (append (loop for (name cost plan) in kinds when plan collect (list name plan))
                                                     (grvx64-float-plans))
                          for (r price) = (multiple-value-list (grvx64-resolve plan))
@@ -319,7 +323,11 @@
                         collect (if (and sib (< (third sib) price))
                                     (list name (second sib))
                                     (list name r)))
-                  (loop for (name r price) in resolved collect (list name r)))))
+                  (loop for (name r price) in resolved collect (list name r))))
+         (resolved-fusions
+          (loop for (pat cost plan) in fusions
+                for (r price) = (multiple-value-list (grvx64-resolve plan))
+                when r collect (list pat price r))))
     `(progn
        (defun gx-has-plan (k)
          "1 when kind K has a plan here"
@@ -331,7 +339,8 @@
            (declare (type u32 k))
            (cond ,@(loop for (name plan) in all
                          collect `((= k ,(grv-kind-number name)) ,(grvx64-plan-code plan)))
-                 (t +grv-none+)))))))
+                 (t +grv-none+))))
+       (define-grv-fuse-switches grvx64 ,resolved-fusions grvx64-fuse-call))))
 
 ;;; ---- run time: the state of one compile
 
@@ -476,9 +485,10 @@
 (defparameter *gx-depth* 0)
 (defparameter *gx-theta-max* 0 "top slots reserved for θ next values and continue mask (never handed out as homes)")
 
-(declaim (type u32 *grvx64-call-out*))
+(declaim (type u32 *grvx64-call-out* *grvx64-fuse*))
 (defparameter *grvx64-call-out* +grv-none+
   "a kind called out though it has a plan (tests/isel/grvx64.lisp: the call outs of bool operands and results)")
+(defparameter *grvx64-fuse* 1 "1 when two-node fusions are matched, 0 to measure unfused code")
 
 (defun gx-refuse (why) (declare (type u32 why)) (when (= *gx-why* 0) (setq *gx-why* why)) nil)
 
@@ -841,7 +851,7 @@
     (declare (type u32 x end))
     (loop
       (when (>= x end) (return))
-      (when (and (= (aref *grv-region* x) r) (grv-live-p x)) (gx-node x))
+      (when (and (= (aref *grv-region* x) r) (grv-live-p x) (= (aref *grv-p-absorbed* x) 0)) (gx-node x))
       (setq x (+ x 1))))
   nil)
 
@@ -852,7 +862,7 @@
     (declare (type u32 x n ok))
     (loop
       (when (>= x (aref *grv-rg-end* r)) (return))
-      (when (grv-live-p x)
+      (when (and (grv-live-p x) (= (aref *grv-p-absorbed* x) 0))
         (let ((k (aref *grv-kind* x)))
           (declare (type u32 k))
           (setq n (+ n 1))
@@ -1039,9 +1049,13 @@
            (gx-refuse 1))
           ((and (= k *grvx64-call-out*) (= (aref *grv-kind-folds* k) 1)) (gx-callout x (aref *grv-nargs* x) 0))
           ((= (gx-has-plan k) 1)
-           (let ((r (gx-emit-kind x)))
-             (declare (type u32 r))
-             (gx-def x r)))
+           (let ((f (aref *grv-p-fuse* x)))
+             (declare (type u32 f))
+             (if (and (/= f 0) (= (aref *grv-p-absorbed* (grvx64-fuse-inner x f)) 1))
+                 (grvx64-fuse-emit x f)
+                 (let ((r (gx-emit-kind x)))
+                   (declare (type u32 r))
+                   (gx-def x r)))))
           ;; a kind no form lowers here (fex2, flg2, fsin, fcos, the divisions, popcnt, clz, a constant bank at an
           ;; index of the lanes): by the caller, on each lane by GRV-FOLD
           ((= (aref *grv-kind-folds* k) 1) (gx-callout x (aref *grv-nargs* x) 0))
@@ -1145,6 +1159,9 @@
   (grv-dead)
   (when (= (grv-p-outs 0 0 0) 1) (gx-refuse 7))
   (gr-outs-link)
+  (if (and (= *grvx64-fuse* 1) (= *grvx64-call-out* +grv-none+))
+      (grv-p-fuse grvx64-fuse-match grvx64-fuse-inner)
+      (grv-p-count-uses))
   (grv-p-liveness-reset)
   (setq *gx-theta-max* (grv-p-theta-max-carry))
   (when (> *gx-theta-max* (- +gx-slots+ +gx-slot-homes+)) (gx-refuse 4))

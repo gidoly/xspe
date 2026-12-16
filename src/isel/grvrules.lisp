@@ -530,12 +530,36 @@
     "the forms a written plan uses"
     (if (consp plan) (cons (first plan) (loop for x in (rest plan) when (consp x) append (grv-plan-forms x))) nil))
 
-  (defun grv-fuse-candidates (p tiles own)
+  (defun grv-pattern-mask-info (p bool-mask)
+    "P's (values body rkind okinds assume) for fusion matching; when BOOL-MASK is true, bool operands are
+     32-bit masks (0 or ~0, read via bit 0) and a bool result is a 32-bit mask (-b)"
+    (let* ((vars (grv-pattern-vars p))
+           (oks (mapcar (lambda (x) (if (member x '(p q)) :bool :u32)) vars))
+           (rtype (grv-kind-prop (first p) :type))
+           (body (grv-pattern-body p)))
+      (if (not bool-mask)
+          (values body rtype oks nil)
+          (let* ((bools (loop for v in vars when (member v '(p q)) collect v))
+                 (mbody (sublis (mapcar (lambda (v) (cons v `(logand ,v 1))) bools) body))
+                 (mbody (if (eq rtype :bool) `(wrap 32 (- 0 ,mbody)) mbody))
+                 (guard (and bools
+                             (if (cdr bools)
+                                 `(and ,@(mapcar (lambda (v) `(or (= ,v 0) (= ,v #xFFFFFFFF))) bools))
+                                 `(or (= ,(car bools) 0) (= ,(car bools) #xFFFFFFFF))))))
+            (values mbody :u32 (mapcar (constantly :u32) vars) guard)))))
+
+  (defun grv-fuse-candidates (p tiles own &optional bool-mask)
     "the tiles whose values agree with P's on every sample, for some order of P's leaves; not the forms
      OWN (the two kinds' own: a pattern one of them computes alone is a rewrite, not a fusion)"
-    (let* ((vars (grv-pattern-vars p)) (rkind (grv-kind-prop (first p) :type))
-           (vals (mapcar (lambda (s) (grv-pattern-value p s)) *grv-fuse-samples*))
-           (oks (mapcar (lambda (x) (if (member x '(p q)) :bool :u32)) vars)))
+    (let* ((vars (grv-pattern-vars p)) (rtype (grv-kind-prop (first p) :type))
+           (rkind (if bool-mask :u32 rtype))
+           (vals (mapcar (lambda (s)
+                           (let ((pv (grv-pattern-value p s)))
+                             (if (and pv bool-mask (eq rtype :bool))
+                                 (if (= pv 0) 0 #xFFFFFFFF)
+                                 pv)))
+                         *grv-fuse-samples*))
+           (oks (mapcar (lambda (x) (if (and (not bool-mask) (member x '(p q))) :bool :u32)) vars)))
       (remove-if-not
        (lambda (tl)
          ;; a form undefined for some operands (division) is not a fusion's
@@ -547,39 +571,46 @@
                       (let ((f (grv-form-fn tl)))
                         (loop for s in *grv-fuse-samples* for pv in vals
                               always (or (null pv)
-                                         (eql pv (apply f (mapcar (lambda (x) (nth (position x '(a b p q)) s)) order)))))))
+                                         (eql pv (apply f (mapcar (lambda (x)
+                                                                    (let ((v (nth (position x '(a b p q)) s)))
+                                                                      (if (and bool-mask (member x '(p q)))
+                                                                          (if (= v 0) 0 #xFFFFFFFF)
+                                                                          v)))
+                                                                  order)))))))
                     (op-operand-orders vars oks (getf tl :okinds)))))
        tiles)))
 
   (defun grv-host-fusions (host kind-plans)
     "((pattern cost plan) ...): the two-node patterns one form of HOST computes for less than their kinds'
      plans together, each proved"
-    (let* ((tiles (funcall (host-entry host :tiles))) (cost (host-entry host :cost)) (out nil)
+    (let* ((tiles (funcall (host-entry host :tiles))) (cost (host-entry host :cost))
+           (bool-mask (getf host :bool-mask)) (out nil)
            ;; each pattern's search is independent: one pattern an item of the workers (ctil --workers,
            ;; docs/ctil.md); the results kept in the patterns' order
-           (found (worker-map (lambda (p) (grv-host-fusion p kind-plans tiles cost)) (grv-fuse-patterns)
+           (found (worker-map (lambda (p) (grv-host-fusion p kind-plans tiles cost bool-mask)) (grv-fuse-patterns)
                               :what "grv-host-fusions")))
       (dolist (f found (nreverse out))
         ;; (ult a b) and (ult b a) are one pattern of leaves 0 and 1: the first kept
         (when (and f (not (member (first f) out :key #'first :test #'equal)))
           (push f out)))))
 
-  (defun grv-host-fusion (p kind-plans tiles cost)
+  (defun grv-host-fusion (p kind-plans tiles cost &optional bool-mask)
     "(pattern cost plan) of two-node pattern P when one form of TILES computes it for less than its kinds'
      plans together, proved; else nil"
     (let* ((inner (find-if #'consp (rest p)))
            (po (assoc (first p) kind-plans :test #'string=)) (pin (assoc (first inner) kind-plans :test #'string=))
-           (cands (grv-fuse-candidates p tiles (append (grv-plan-forms (third po)) (grv-plan-forms (third pin))))))
+           (own (unless bool-mask (append (grv-plan-forms (third po)) (grv-plan-forms (third pin)))))
+           (cands (grv-fuse-candidates p tiles own bool-mask)))
       ;; both kinds with a plan (a host without one for a kind, SSE2's lanes for a multiply-high, calls it
       ;; out: no fusion of it)
       (when (and cands (second po) (second pin))
-        (let* ((vars (grv-pattern-vars p))
-               (oks (mapcar (lambda (x) (if (member x '(p q)) :bool :u32)) vars))
-               (sum (+ (second po) (second pin))))
-          (multiple-value-bind (c plan)
-              (op-sat-find-tile (grv-pattern-body p) (grv-kind-prop (first p) :type) vars oks nil cands cost)
-            (when (and plan (< c sum))
-              (list (grv-pattern-numbered p vars) c (grv-plan-written plan vars))))))))
+        (let ((vars (grv-pattern-vars p))
+              (sum (+ (second po) (second pin))))
+          (multiple-value-bind (body rkind oks assume) (grv-pattern-mask-info p bool-mask)
+            (multiple-value-bind (c plan)
+                (op-sat-find-tile body rkind vars oks assume cands cost)
+              (when (and plan (< c sum))
+                (list (grv-pattern-numbered p vars) c (grv-plan-written plan vars)))))))))
 
   (defun grv-pattern-numbered (p vars)
     "P with each leaf its number in VARS, a constant (:const n)"

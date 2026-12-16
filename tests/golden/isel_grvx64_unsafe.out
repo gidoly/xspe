@@ -4,4 +4,5 @@ optimized grvx64 end-to-end: 1
 w5 64-bit opt grvx64 end-to-end: 1
 w6 opt grvx64 end-to-end: 1
 w7 opt grvx64 end-to-end: 1
+unsafe mask fusions: 1
 wrong 0

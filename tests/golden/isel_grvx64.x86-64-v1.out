@@ -68,4 +68,5 @@ graph 1: the interpreter's
 graph 2: the interpreter's
 graph 3: the interpreter's
 graph 4: the interpreter's
-lanes checked 133120, wrong 0
+fusions ok
+lanes checked 174080, wrong 0
