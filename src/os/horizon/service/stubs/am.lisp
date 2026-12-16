@@ -14,7 +14,6 @@
 (defipc-interface "nn::am::service::IApplicationAccessor" :fallback "stub_ok")
 (defipc-interface "nn::am::service::IApplicationCreator" :fallback "stub_ok")
 (defipc-interface "nn::am::service::IApplicationObserver" :fallback "stub_ok")
-(defipc-interface "nn::am::service::IApplicationProxyServiceForNxCompat" :fallback "stub_ok") ; ounceOnly
 (defipc-interface "nn::am::service::ICradleFirmwareUpdater" :fallback "stub_ok")
 (defipc-interface "nn::am::service::IGlobalStateController" :fallback "stub_ok")
 (defipc-interface "nn::am::service::IGpuErrorHandler" :fallback "stub_ok")
@@ -33,24 +32,8 @@
 (defipc-interface "nn::am::service::ISystemAppletProxy" :fallback "stub_ok")
 (defipc-interface "nn::am::service::ISystemProcessCommonFunctions" :fallback "stub_ok")
 
-(defipc-command "nn::am::service::IApplicationProxyServiceForNxCompat" 0 "OpenApplicationProxy"
-  :unserved t :nosig t :firmware "0.0.0+")
-
-(defipc-command "nn::am::service::IApplicationProxyServiceForNxCompat" 2000 "OpenCompatApplicationFunctions"
-  :unserved t :nosig t :firmware "0.0.0+")
-
 (defipc-command "nn::am::service::IDebugFunctions" 1 "OpenMainApplication"
   :unserved t :nosig t :firmware "1.0.0-9.2.0")
-
-(defipc-command "nn::am::service::IDebugFunctions" 400 "LaunchDebugAppletForDebug"
-  :unserved t :firmware "0.0.0+ ounceOnly" :layout "ns2/23.0.1")
-
-(defipc-command "nn::am::service::IDebugFunctions" 401 "TerminateDebugAppletForDebug"
-  :unserved t :firmware "0.0.0+ ounceOnly" :layout "ns2/23.0.1")
-
-(defipc-command "nn::am::service::IDebugFunctions" 402 "IsDebugAppletLaunchedForDebug"
-  :outs ((out-raw (bytes #x1 1)))
-  :unserved t :firmware "0.0.0+ ounceOnly" :layout "ns2/23.0.1")
 
 (defipc-command "nn::am::service::IDebugFunctions" 403 "Cmd403"
   :args ((in-raw (bytes #xC 4)))

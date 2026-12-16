@@ -554,6 +554,33 @@
   (request 4 0 '() :domain (list ap) :dom-kind 2)
   (ipc-request *dproxy* +msg+ +msg-size+))
 
+(format t "~%---- Ounce IDebugFunctions and IApplicationProxyServiceForNxCompat (UNVERIFIED)~%")
+(let ((dbg (ask-h *proxy* 1000 '() "GetDebugFunctions")))
+  (request 4 402 '())
+  (check "IsDebugAppletLaunchedForDebug initially 0"
+         (list (ask dbg "IsDebugAppletLaunchedForDebug 0" 1) (logand (reply32 0) #xFF)) '(0 0))
+  (request 4 400 '())
+  (check "LaunchDebugAppletForDebug" (ask dbg "LaunchDebugAppletForDebug" 0) 0)
+  (request 4 402 '())
+  (check "IsDebugAppletLaunchedForDebug 1"
+         (list (ask dbg "IsDebugAppletLaunchedForDebug 1" 1) (logand (reply32 0) #xFF)) '(0 1))
+  (request 4 401 '())
+  (check "TerminateDebugAppletForDebug" (ask dbg "TerminateDebugAppletForDebug" 0) 0)
+  (request 4 402 '())
+  (check "IsDebugAppletLaunchedForDebug 0 again"
+         (list (ask dbg "IsDebugAppletLaunchedForDebug 0 again" 1) (logand (reply32 0) #xFF)) '(0 0)))
+(let ((nx (session-new (obj-new (iface-of "nn::am::service::IApplicationProxyServiceForNxCompat") 0))))
+  (check "NxCompat proxy session handle non-zero" (/= nx 0) t)
+  (let ((nxp (ask-h nx 0 '(0 0) "NxCompat OpenApplicationProxy" :pid t :copy (list #xFFFF8001)))
+        (nxf (ask-h nx 2000 '() "NxCompat OpenCompatApplicationFunctions")))
+    (check "NxCompat handles valid" (and (/= nxp 0) (/= nxf 0)) t)
+    (let ((f2 (ask-h nxp 20 '() "NxCompat IApplicationProxy GetApplicationFunctions")))
+      (request 4 65 '())
+      (check "NxCompat proxy GetApplicationFunctions answers"
+             (list (ask f2 "NxCompat IsGamePlayRecordingSupported" 1) (logand (reply32 0) #xFF)) '(0 0)))
+    (request 4 2020 '())
+    (check "INxCompatApplicationFunctions Initialize" (ask nxf "NxCompat Initialize" 0) 0)))
+
 (format t "~%---- the objects not ported~%")
 (request 4 1 '())
 (ask *self* "LockExit, a stub" 0)

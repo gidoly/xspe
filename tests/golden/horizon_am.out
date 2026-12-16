@@ -352,6 +352,28 @@ TerminateAllLibraryApplets: 0
 AreAnyLibraryAppletsLeft after: 0 00000000
 ok: AreAnyLibraryAppletsLeft false after TerminateAllLibraryApplets
 
+---- Ounce IDebugFunctions and IApplicationProxyServiceForNxCompat (UNVERIFIED)
+GetDebugFunctions: 0 handles D0017
+IsDebugAppletLaunchedForDebug 0: 0 00000000
+ok: IsDebugAppletLaunchedForDebug initially 0
+LaunchDebugAppletForDebug: 0
+ok: LaunchDebugAppletForDebug
+IsDebugAppletLaunchedForDebug 1: 0 00000001
+ok: IsDebugAppletLaunchedForDebug 1
+TerminateDebugAppletForDebug: 0
+ok: TerminateDebugAppletForDebug
+IsDebugAppletLaunchedForDebug 0 again: 0 00000000
+ok: IsDebugAppletLaunchedForDebug 0 again
+ok: NxCompat proxy session handle non-zero
+NxCompat OpenApplicationProxy: 0 handles E0019
+NxCompat OpenCompatApplicationFunctions: 0 handles E801A
+ok: NxCompat handles valid
+NxCompat IApplicationProxy GetApplicationFunctions: 0 handles F001B
+NxCompat IsGamePlayRecordingSupported: 0 00000000
+ok: NxCompat proxy GetApplicationFunctions answers
+NxCompat Initialize: 0
+ok: INxCompatApplicationFunctions Initialize
+
 ---- the objects not ported
 LockExit, a stub: 0
 requests with no body here: 0, to undeclared commands: 0

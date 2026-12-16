@@ -2080,7 +2080,8 @@
 (defconstant +am-dbg-gen-cap+ 4096)
 
 (declaim
-  (type (unsigned-byte 8) *si-kv-1* *am-dbg-alarm-reserved* *am-dbg-friend-param* *am-dbg-power-restricted*)
+  (type (unsigned-byte 8) *si-kv-1* *am-dbg-alarm-reserved* *am-dbg-friend-param* *am-dbg-power-restricted*
+        *am-dbg-applet-launched*)
   (type (unsigned-byte 32) *am-dbg-last-msg* *am-dbg-last-btn* *am-dbg-transition-inv*
         *am-dbg-map-count* *am-dbg-confirmed-count* *am-dbg-cpu-boost* *am-dbg-bound-count*
         *am-dbg-alarm-pushed* *am-dbg-friend-pushed* *am-dbg-term-count* *am-dbg-gen-size*
@@ -2118,6 +2119,7 @@
 (defparameter *am-dbg-gen-id* 0)
 (defparameter *am-dbg-gen-buf* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *am-dbg-cmd431* 0)
+(defparameter *am-dbg-applet-launched* 0)
 
 (defun am-extra-reset ()
   "reset am batch HLE and debug functions state at boot (services-reset, hooks.lisp)"
@@ -2126,7 +2128,7 @@
         *am-dbg-cpu-boost* 0 *am-dbg-bound-count* 0 *am-dbg-alarm-reserved* 0 *am-dbg-alarm-id* 0
         *am-dbg-alarm-pushed* 0 *am-dbg-friend-param* 0 *am-dbg-friend-id* 0 *am-dbg-friend-pushed* 0
         *am-dbg-power-restricted* 0 *am-dbg-term-count* 0 *am-dbg-gen-size* 0 *am-dbg-gen-id* 0
-        *am-dbg-cmd431* 0)
+        *am-dbg-cmd431* 0 *am-dbg-applet-launched* 0)
   (dotimes (i +am-dbg-map-cap+)
     (setf (aref *am-dbg-map-aid* i) 0 (aref *am-dbg-map-mode* i) 0
           (aref *am-dbg-map-pid* i) 0 (aref *am-dbg-confirmed-aid* i) 0))
@@ -2317,6 +2319,17 @@
   (setq *am-dbg-term-count* (+ *am-dbg-term-count* 1))
   rc-ok)
 
+;; UNVERIFIED: promoted Ounce nn::am::service::IDebugFunctions debug applet state
+(defipc-command "nn::am::service::IDebugFunctions" 400 "LaunchDebugAppletForDebug"
+  (setq *am-dbg-applet-launched* 1) rc-ok)
+
+(defipc-command "nn::am::service::IDebugFunctions" 401 "TerminateDebugAppletForDebug"
+  (setq *am-dbg-applet-launched* 0) rc-ok)
+
+(defipc-command "nn::am::service::IDebugFunctions" 402 "IsDebugAppletLaunchedForDebug"
+  :outs ((launched b8))
+  (setq launched *am-dbg-applet-launched*) rc-ok)
+
 (defipc-command "nn::am::service::IDebugFunctions" 410 "CreateGeneralStorageForDebug"
   :args ((in-raw (bytes #x10 8)))
   (let ((size (wr64 in-raw))
@@ -2385,6 +2398,18 @@
 (defipc-interface "nn::am::service::IApplicationAccessor" :prefix "si-am-iapplicati" :fallback "stub_ok")
 (defipc-interface "nn::am::service::IApplicationCreator" :prefix "si-am-iapplicati-2" :fallback "stub_ok")
 (defipc-interface "nn::am::service::IApplicationObserver" :prefix "si-am-iapplicati-3" :fallback "stub_ok")
+(defipc-interface "nn::am::service::IApplicationProxyServiceForNxCompat" :prefix "si-am-iapplicati-4" :fallback "stub_ok")
+
+;; UNVERIFIED: promoted Ounce nn::am::service::IApplicationProxyServiceForNxCompat
+(defipc-command "nn::am::service::IApplicationProxyServiceForNxCompat" 0 "OpenApplicationProxy"
+  :args ((pid pid))
+  :handles ((process copy))
+  :out-objects ((proxy "nn::am::service::IApplicationProxy"))
+  (am-give proxy "nn::am::service::IApplicationProxy"))
+
+(defipc-command "nn::am::service::IApplicationProxyServiceForNxCompat" 2000 "OpenCompatApplicationFunctions"
+  :out-objects ((functions "nn::am::service::INxCompatApplicationFunctions"))
+  (am-give functions "nn::am::service::INxCompatApplicationFunctions"))
 (defipc-interface "nn::am::service::ICradleFirmwareUpdater" :prefix "si-am-icradlefir" :fallback "stub_ok")
 (defipc-interface "nn::am::service::IGlobalStateController" :prefix "si-am-iglobalsta" :fallback "stub_ok")
 (defipc-interface "nn::am::service::IHomeMenuFunctions" :prefix "si-am-ihomemenuf" :fallback "stub_ok")
