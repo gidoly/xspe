@@ -94,6 +94,7 @@
   * [National Semiconductor CompactRISC CRX (src/isa/crx)](#national-semiconductor-compactrisc-crx-srcisacrx)
   * [STMicroelectronics STM8 (src/isa/stm8)](#stmicroelectronics-stm8-srcisastm8)
   * [Microchip PIC 14-bit (src/isa/pic)](#microchip-pic-14-bit-srcisapic)
+  * [Broadcom VideoCore IV (src/isa/videocore)](#broadcom-videocore-iv-srcisavideocore)
   * [Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)](#adapteva-epiphany-srcisaepiphany-toolsisagenepiphanylisp)
   * [TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)](#ti-tms320c6000-srcisac6x-toolsisagenc6xlisp)
   * [SPARC (src/isa/sparc, tools/isagen/sparc.lisp)](#sparc-srcisasparc-toolsisagensparclisp)
@@ -5864,6 +5865,16 @@ documents, read for facts.
   (DS41391 / Enhanced Mid-Range Architecture, DS41390). Enhanced 14-bit instructions
   (`LSLF`, `LSRF`, `ASRF`, `ADDWFC`, `SUBWFB`, `BRA`, `BRW`, `CALLW`, `MOVLB`, `MOVLP`,
   `RESET`) (`src/isa/pic`).
+
+### Broadcom VideoCore IV (src/isa/videocore)
+
+- **[VC4MAN]** Herman Hermitage et al. *VideoCore IV Programmers Manual*
+  (`https://github.com/hermanhermitage/videocoreiv/wiki/VideoCore-IV-Programmers-Manual`,
+  backed by Broadcom BCM21553/BCM2835 VPU ISA documentation): 16/32/48-bit
+  variable-length little-endian scalar instruction encodings, 32 scalar registers
+  (`r0..r15`, `gp=r24`, `sp=r25`, `lr=r26`, `tp=r29`, `sr=r30`, `pc=r31`), `p0..p31`,
+  inverted-borrow condition codes, 57-op scalar ALU, `addcmpb<cc>`, and IEEE 754
+  scalar FPU (`src/isa/videocore`).
 
 ### Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)
 

@@ -486,6 +486,10 @@ src/isa/pic       Microchip PIC16 14-bit Mid-Range + Enhanced Mid-Range Harvard 
                   46 opcodes (ALU/bit/literal/control, LSLF/LSRF/ASRF/ADDWFC/SUBWFB, BRA/BRW/CALLW),
                   4-bank RAM + common 70h..7Fh, INDF/FSR, PCL/PCLATH, 16-level stack ([PICMID],
                   [PICENH])
+src/isa/videocore Broadcom VideoCore IV 32-bit little-endian VPU scalar core (vc4):
+                  16/32/48-bit variable-length instructions, 32 GPRs + 32 P-regs,
+                  64-op scalar ALU, addcmpb, pre/post-inc/indexed load/store, IEEE 754
+                  scalar FPU ([VC4MAN])
 src/isa/tile      Tilera TILE-Gx (64-bit, 313 insns / 549 pipe encodings) and TILEPro
                   (32-bit, 208 insns / 403 pipe encodings) 3-issue VLIW: encodings generated
                   from GNU binutils (tools/isagen/tile.lisp), parallel X/Y bundles, SIMD,
