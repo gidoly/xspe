@@ -545,6 +545,9 @@ list(REMOVE_ITEM xspe_gpuslot_in ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp ${P
 xspe_eval_test(core_gpuslot ${xspe_gpuslot_in} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
     ${PROJECT_SOURCE_DIR}/src/core/contend.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp ${xspe_tests}/core/gpuslot.lisp)
+xspe_eval_test(core_gpucover ${xspe_gpuslot_in} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/contend.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp ${xspe_tests}/core/gpucover.lisp)
 xspe_eval_test(core_gpudiscover ${xspe_gpuslot_in} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
     ${PROJECT_SOURCE_DIR}/src/core/contend.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp ${xspe_tests}/core/gpudiscover.lisp)

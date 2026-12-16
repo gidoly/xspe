@@ -253,6 +253,23 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/grvspv64gpu -P ${CMAKE_CURRENT_LIST_DIR}/grvspv.cmake)
     set_tests_properties(isel_grvspv64_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endif()
+# Generalized flat-array cover-search batch UNIFY (src/isel/grvcover.lisp): spirv-val + CPU/grvrun/GPU parity
+set(grvcover_in ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${grvspv_grv_exact}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvcover.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${grvspv_plans_exact})
+add_test(NAME isel_grvcover
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvspv.rsp
+        -DVAL=${XSPE_SPIRV_VAL} -DPLANS=${grvspv_plans_exact} "-DINPUT=${grvcover_in};${CMAKE_CURRENT_LIST_DIR}/grvcover.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvcover -P ${CMAKE_CURRENT_LIST_DIR}/grvcover.cmake)
+if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
+    add_test(NAME isel_grvcover_gpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvspv_gpu.rsp
+            ${XSPE_VK_PINNED_CC_ARG} -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB} -DVAL=${XSPE_SPIRV_VAL}
+            -DPLANS=${grvspv_plans_exact} "-DINPUT=${grvcover_in};${CMAKE_CURRENT_LIST_DIR}/grvcover.lisp"
+            -DRUNNER=${CMAKE_CURRENT_LIST_DIR}/gpurun.c
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/grvcovergpu -P ${CMAKE_CURRENT_LIST_DIR}/grvcover.cmake)
+    set_tests_properties(isel_grvcover_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+endif()
 # 64-bit integer and IEEE binary64 float kinds in grv: folding, rules, f64 expansions, and 8-lane grvrun compute
 xspe_eval_test(isel_grv64 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${CMAKE_CURRENT_LIST_DIR}/grv64.lisp)

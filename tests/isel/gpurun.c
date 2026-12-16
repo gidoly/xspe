@@ -757,6 +757,167 @@ static int bench_case(const char *dir, const char *name, uint32_t invocations, d
 	return 0;
 }
 
+/* flat-buffer cover-search differential check (rounds == 0) and device-local timed benchmark (rounds > 0) */
+static int cover_case(const char *dir, const char *name, uint32_t n_cand, uint32_t rounds)
+{
+	size_t nspv, nu0, nu1, nin, nwant;
+	uint32_t *spv = slurp(dir, name, ".spv", &nspv);
+	void *u0 = slurp(dir, name, ".u0", &nu0), *u1 = slurp(dir, name, ".u1", &nu1);
+	uint8_t *in = slurp(dir, name, ".in", &nin), *want = slurp(dir, name, ".want", &nwant);
+	struct buf b0, b1, bs, stage;
+	struct pipe p;
+	VkCommandBufferBeginInfo bi;
+	VkSubmitInfo sub;
+	uint32_t groups = n_cand ? (n_cand + 63) / 64 : 1, bad = 0, i;
+	const uint8_t *got = NULL;
+	int rc = 0;
+
+	if (nwant != nin || nin % 4 != 0) {
+		printf("%s: cover buffer mismatch (in=%zu want=%zu)\n", name, nin, nwant);
+		free(spv), free(u0), free(u1), free(in), free(want);
+		return 2;
+	}
+	make_buffer(&b0, nu0, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+	make_buffer(&b1, nu1, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+	memcpy(b0.p, u0, nu0);
+	memcpy(b1.p, u1, nu1);
+	if (rounds == 0) {
+		make_buffer(&bs, nin, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+		memcpy(bs.p, in, nin);
+		if (make_pipe(&p, spv, nspv, &b0, &b1, NULL, &bs) != 0) {
+			free_buffer(&b0), free_buffer(&b1), free_buffer(&bs);
+			free(spv), free(u0), free(u1), free(in), free(want);
+			return 2;
+		}
+		memset(&bi, 0, sizeof bi);
+		bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+		vkBeginCommandBuffer(p.cb, &bi);
+		bind_pipe(p.cb, &p);
+		vkCmdDispatch(p.cb, groups, 1, 1);
+		vkEndCommandBuffer(p.cb);
+		memset(&sub, 0, sizeof sub);
+		sub.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+		sub.commandBufferCount = 1;
+		sub.pCommandBuffers = &p.cb;
+		vkQueueSubmit(queue, 1, &sub, VK_NULL_HANDLE);
+		vkQueueWaitIdle(queue);
+		got = (const uint8_t *)bs.p;
+	} else {
+		VkPhysicalDeviceProperties pp;
+		VkQueueFamilyProperties qp[16];
+		uint32_t nq = 16, r;
+		VkCommandBuffer timed, copy;
+		VkCommandBufferAllocateInfo cai;
+		VkQueryPoolCreateInfo qi;
+		VkQueryPool qpool;
+		VkFenceCreateInfo fi;
+		VkFence fence;
+		vkGetPhysicalDeviceProperties(pd, &pp);
+		vkGetPhysicalDeviceQueueFamilyProperties(pd, &nq, qp);
+		if (qp[family].timestampValidBits == 0 || pp.limits.timestampPeriod <= 0) {
+			printf("%s: the queue family %u has no timestamps\n", name, family);
+			free_buffer(&b0), free_buffer(&b1);
+			free(spv), free(u0), free(u1), free(in), free(want);
+			return 2;
+		}
+		make_buffer_in(&bs, nin,
+			       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+			       VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+			       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+		make_buffer(&stage, nin, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+		memcpy(stage.p, in, nin);
+		if (make_pipe(&p, spv, nspv, &b0, &b1, NULL, &bs) != 0)
+			return 2;
+		timed = p.cb;
+		memset(&cai, 0, sizeof cai);
+		cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+		cai.commandPool = p.cpool;
+		cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+		cai.commandBufferCount = 1;
+		vkAllocateCommandBuffers(dev, &cai, &copy);
+		memset(&qi, 0, sizeof qi);
+		qi.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+		qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+		qi.queryCount = 2;
+		vkCreateQueryPool(dev, &qi, NULL, &qpool);
+		memset(&fi, 0, sizeof fi);
+		fi.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+		vkCreateFence(dev, &fi, NULL, &fence);
+		memset(&bi, 0, sizeof bi);
+		bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+		vkBeginCommandBuffer(timed, &bi);
+		vkCmdResetQueryPool(timed, qpool, 0, 2);
+		barrier(timed, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+			VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+		bind_pipe(timed, &p);
+		vkCmdWriteTimestamp(timed, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, qpool, 0);
+		vkCmdDispatch(timed, groups, 1, 1);
+		vkCmdWriteTimestamp(timed, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, qpool, 1);
+		vkEndCommandBuffer(timed);
+		memset(&sub, 0, sizeof sub);
+		sub.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+		sub.commandBufferCount = 1;
+		sub.pCommandBuffers = &timed;
+		for (r = 0; r <= rounds; r++) {
+			uint64_t t0, t1, ts[2];
+			copy_now(copy, &stage, &bs, nin);
+			t0 = now_ns();
+			if (vkQueueSubmit(queue, 1, &sub, fence) != VK_SUCCESS ||
+			    vkWaitForFences(dev, 1, &fence, VK_TRUE, 10000000000ull) != VK_SUCCESS) {
+				printf("%s: round %u's dispatch did not end in 10 s\n", name, r);
+				return 2;
+			}
+			t1 = now_ns();
+			vkResetFences(dev, 1, &fence);
+			if (vkGetQueryPoolResults(dev, qpool, 0, 2, sizeof ts, ts, sizeof ts[0],
+						  VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) != VK_SUCCESS) {
+				printf("%s: round %u's timestamps are not there\n", name, r);
+				return 2;
+			}
+			if (r > 0)
+				printf("%s vk %u %llu %llu\n", name, r,
+				       (unsigned long long)((double)(ts[1] - ts[0]) * (double)pp.limits.timestampPeriod),
+				       (unsigned long long)(t1 - t0));
+		}
+		copy_now(copy, &bs, &stage, nin);
+		got = (const uint8_t *)stage.p;
+		for (i = 0; i < (uint32_t)(nin / 4); i++) {
+			uint32_t wa, wb;
+			memcpy(&wa, got + (size_t)i * 4, 4);
+			memcpy(&wb, want + (size_t)i * 4, 4);
+			if (wa != wb && bad++ < 8)
+				printf("%s: word %u: got %08x, want %08x\n", name, i, wa, wb);
+		}
+		vkDestroyFence(dev, fence, NULL);
+		vkDestroyQueryPool(dev, qpool, NULL);
+		free_pipe(&p);
+		free_buffer(&b0), free_buffer(&b1), free_buffer(&stage);
+		vkDestroyBuffer(dev, bs.b, NULL);
+		vkFreeMemory(dev, bs.m, NULL);
+		free(spv), free(u0), free(u1), free(in), free(want);
+		if (bad) {
+			printf("%s: timed run differs in %u words\n", name, bad);
+			return 1;
+		}
+		return 0;
+	}
+	for (i = 0; i < (uint32_t)(nin / 4); i++) {
+		uint32_t wa, wb;
+		memcpy(&wa, got + (size_t)i * 4, 4);
+		memcpy(&wb, want + (size_t)i * 4, 4);
+		if (wa != wb && bad++ < 8)
+			printf("%s: word %u: got %08x, want %08x\n", name, i, wa, wb);
+	}
+	if (bad)
+		rc = 1;
+	else
+		printf("%s: %u candidates agree\n", name, n_cand);
+	free_pipe(&p);
+	free_buffer(&b0), free_buffer(&b1), free_buffer(&bs);
+	free(spv), free(u0), free(u1), free(in), free(want);
+	return rc;
+}
+
 int main(int argc, char **argv)
 {
 	char path[1024], name[256];
@@ -765,17 +926,26 @@ int main(int argc, char **argv)
 	unsigned inv, mask;
 	double a, r;
 	int fails = 0, cases = 0, bench = argc > 1 && strcmp(argv[1], "--bench") == 0;
+	int cover = argc > 1 && strcmp(argv[1], "--cover") == 0;
+	int cover_bench = argc > 1 && strcmp(argv[1], "--cover-bench") == 0;
 	uint32_t rounds = 0;
-	if (bench) {
+	if (bench || cover_bench) {
 		char *end = NULL;
 		if (argc != 4 || (rounds = (uint32_t)strtoul(argv[3], &end, 10)) == 0 || *end) {
-			fprintf(stderr, "usage: gpurun --bench DIR ROUNDS (ROUNDS from 1; '%s' given)\n", argc > 3 ? argv[3] : "");
+			fprintf(stderr, "usage: gpurun %s DIR ROUNDS (ROUNDS from 1; '%s' given)\n", argv[1],
+				argc > 3 ? argv[3] : "");
+			return 2;
+		}
+		dir = argv[2];
+	} else if (cover) {
+		if (argc != 3) {
+			fprintf(stderr, "usage: gpurun --cover DIR\n");
 			return 2;
 		}
 		dir = argv[2];
 	} else {
 		if (argc != 2 && argc != 3) {
-			fprintf(stderr, "usage: gpurun DIR [EXT] | --bench DIR ROUNDS\n");
+			fprintf(stderr, "usage: gpurun DIR [EXT] | --bench DIR ROUNDS | --cover DIR | --cover-bench DIR ROUNDS\n");
 			return 2;
 		}
 		dump_ext = argc == 3 ? argv[2] : NULL;
@@ -791,17 +961,28 @@ int main(int argc, char **argv)
 		fprintf(stderr, "gpurun: no %s\n", path);
 		return 2;
 	}
-	while (fscanf(f, "%255s %u %x %lf %lf", name, &inv, &mask, &a, &r) == 5) {
-		int rc = bench ? bench_case(dir, name, inv, a, rounds) : run_case(dir, name, inv, mask, a, r);
-		if (rc == 3) {
-			printf("%s: not run, the device has no shaderFmaFloat32\n", name);
-			continue;
+	if (cover || cover_bench) {
+		while (fscanf(f, "%255s %u", name, &inv) == 2) {
+			int rc = cover_case(dir, name, inv, rounds);
+			cases++;
+			if (rc)
+				fails++;
+			if (rc == 2)
+				printf("%s: could not run\n", name);
 		}
-		cases++;
-		if (rc)
-			fails++;
-		if (rc == 2)
-			printf("%s: could not run\n", name);
+	} else {
+		while (fscanf(f, "%255s %u %x %lf %lf", name, &inv, &mask, &a, &r) == 5) {
+			int rc = bench ? bench_case(dir, name, inv, a, rounds) : run_case(dir, name, inv, mask, a, r);
+			if (rc == 3) {
+				printf("%s: not run, the device has no shaderFmaFloat32\n", name);
+				continue;
+			}
+			cases++;
+			if (rc)
+				fails++;
+			if (rc == 2)
+				printf("%s: could not run\n", name);
+		}
 	}
 	fclose(f);
 	printf("%d cases, %d differ\n", cases, fails);

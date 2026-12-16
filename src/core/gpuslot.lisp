@@ -217,7 +217,73 @@
             (when (> e end) (setq end e)))))
       end)))
 
+(defvar *gpu-split-out* (make-array 8 :element-type 'u64 :initial-element 0)
+  "scratch output share array for GPU-SPLIT-BATCH-WINNER")
+
+(defun gpu-split-batch-winner (n nslots launch per)
+  "whole-batch winner index in 0..NSLOTS-1 minimizing launch + N * per via GPU-SPLIT (gran = N), or +GPU-SLOTS-MAX+ if none"
+  (declare (type u64 n) (type u32 nslots) (type (simple-array u64 (8)) launch per))
+  (when (= n 0)
+    (return-from gpu-split-batch-winner 0))
+  (let ((out *gpu-split-out*))
+    (gpu-split n n nslots launch per out)
+    (dotimes (k nslots +gpu-slots-max+)
+      (when (> (aref out k) 0)
+        (return-from gpu-split-batch-winner k)))))
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *gpu-cover-default-work-item* '((:alu . 24) (:load . 10))
+    "default integer ALU + memory-load item cost estimate for one flat-array UNIFY candidate")
+
+  (defun gpu-cover-batch-work (n-cand bytes-per-cand &optional work-item)
+    "build a WORK plist for GPU-SLOT-PRICE / GPU-PLAN covering N-CAND UNIFY candidates (multi-subject batch)"
+    (list :item (or work-item *gpu-cover-default-work-item*)
+          :launch nil
+          :groups (max 1 (ceiling (max 1 n-cand) 64))
+          :bytes (max 0 bytes-per-cand)))
+
+  (defun gpu-cover-pick-slot (n-cand bytes-per-cand &key work-item cpu-per-fs measured-rt-fs)
+    "pick CPU vs GPU slot index (and predicted end-fs) for an N-CAND (subject, candidates) UNIFY batch
+     using *GPU-SLOTS*, measured vkWaitForFences round trips, link byte transfer, and GPU-SPLIT (gran = N-CAND).
+     Optional CPU-PER-FS overrides the CPU (:sw) per-candidate femtosecond estimate when profiled directly;
+     MEASURED-RT-FS ((slot . round-trip-fs) ...) supplies runtime round-trip latencies when a GPU cost model lacks one.
+     Non-CPU slots with unmeasured (zero) launch latency are skipped so cover batches fail safe to CPU."
+    (let* ((work (gpu-cover-batch-work n-cand bytes-per-cand work-item))
+           (nslots (length *gpu-slots*))
+           (launch (make-array 8 :element-type 'u64 :initial-element 0))
+           (per (make-array 8 :element-type 'u64 :initial-element 0))
+           (out (make-array 8 :element-type 'u64 :initial-element 0))
+           (notes nil)
+           (cpu-slot nil))
+      (when (zerop nslots)
+        (return-from gpu-cover-pick-slot (values 0 0 '("no *gpu-slots* configured; defaulting to CPU"))))
+      (dolist (s *gpu-slots*)
+        (let* ((idx (car s))
+               (spec (cdr s))
+               (is-sw (eq (getf spec :host) :sw)))
+          (when is-sw
+            (setq cpu-slot idx))
+          (multiple-value-bind (l p why) (gpu-slot-price idx work)
+            (cond ((and is-sw cpu-per-fs (> cpu-per-fs 0))
+                   (setf (aref launch idx) 0 (aref per idx) cpu-per-fs))
+                  ((and l (or is-sw (> l 0)))
+                   (setf (aref launch idx) l (aref per idx) p)
+                   (dolist (w why) (push w notes)))
+                  ((and l (not is-sw))
+                   (let ((rt (cdr (assoc idx measured-rt-fs))))
+                     (if (and rt (> rt 0))
+                         (progn
+                           (setf (aref launch idx) rt (aref per idx) p)
+                           (dolist (w why) (push w notes)))
+                         (push (format nil "slot ~D: unmeasured GPU launch, skipped for cover batch" idx) notes))))
+                  (t
+                   (push why notes))))))
+      (let* ((end (gpu-split (max 1 n-cand) (max 1 n-cand) nslots launch per out))
+             (winner (loop for s in *gpu-slots*
+                           when (> (aref out (car s)) 0)
+                             return (car s))))
+        (values (or winner cpu-slot 0) end (nreverse notes) launch per))))
+
   (defun gpu-slots-place (placement work)
     "each sw slot's :cores from PLACEMENT (TOPO-PLACE's): the cores that the thread WORK (the sw slots' workers)
      got on the slot's cluster, 0 when it got none there (its cluster's cores went to the guest's threads)"
