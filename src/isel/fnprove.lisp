@@ -83,7 +83,7 @@
 ;;;; after the loop: memcmp's b.ne; one with a delay slot leaves after it, the
 ;;;; slot run on both sides, before B too), is a loop; the meaning declares it:
 ;;;;
-;;;;   :loop (:pass K :at ((REG E) ...) :stores ((BITS A V) ...) :exit X [:passes N] [:bound N] [:measure M])
+;;;;   :loop (:pass K :at ((REG E) ...) :stores ((BITS A V [:when TEST]) ...) :exit X [:passes N] [:bound N] [:measure M])
 ;;;;
 ;;;; Loops one after another (each header after the one before's last word)
 ;;;; are declared in order as :loops (SPEC ...), each SPEC as :loop's, its own
@@ -108,9 +108,15 @@
 ;;;; branch back's does, and its words after an exit run (their traps too)
 ;;;; where that exit's test is false. Such a loop may leave before N passes:
 ;;;; :passes N (exactly N) is refused for it; :bound N says at most N (a row
-;;;; that X(N - 1) holds), and serves a loop that reads and stores as :passes
-;;;; does (below). An exit from a loop that stores comes after every store of
-;;;; its pass (else refused), and the path after it takes them as the loop's. A loop that
+;;;; that N is not 0 and X(N - 1) holds), and serves a loop that reads and
+;;;; stores as :passes does (below). An exit may come before one or more
+;;;; stores of its pass: those later stores do not run on the exiting pass
+;;;; (each earlier pass ran the whole body, so its stores all ran, and each
+;;;; pass's reads are apart from every store of every earlier pass); each
+;;;; store of the pass runs when no exit before it holds ("loop store J's
+;;;; condition" compares that with its :when, T when omitted, and its
+;;;; address and value are proved under those conditions), and the path
+;;;; after an exit takes :loop when the pass has stores. A loop that
 ;;;; both reads and stores memory must give :passes N: each read of a pass
 ;;;; (of the memory as the loop found it, past its own pass's stores, which
 ;;;; FN-RESOLVE took) is proved apart from each store of every earlier pass,
@@ -138,7 +144,7 @@
 ;;;;   (fn-prove ISA ABI WORDS MEANING :decode DECODE [:org ORG])
 ;;;;     -> (values VERDICT ROWS)
 ;;;;
-;;;; MEANING is (:args (NAME ...) :results (E ...) [:stores ((BITS A V) ...)]
+;;;; MEANING is (:args (NAME ...) :results (E ...) [:stores ((BITS A V [:when TEST]) ...)]
 ;;;; [:loop ...] [:assume (TEST ...)] [:frame N] [:clobbers (NAME ...)]): each NAME the ABI's next integer
 ;;;; argument register's value at the entry, each TEST of :assume a
 ;;;; precondition over them (every row is proved where they hold: an aligned
@@ -851,15 +857,24 @@
                            (setq r (cons (cons (car pl) (cdr pl)) (remove (car pl) r :key #'car))))
                          (values r o st next nnext load (mapcar (lambda (c) (list pc c)) traps) called)))))
                  (run-body (regs others stores conds)
-                   ;; the loop's words once, from the header: (values regs others stores continue traps exits), the
-                   ;; continue test false where an exit (FN-LOOP-EXIT) leaves, each exit (test target regs others
-                   ;; negs) at its word, NEGS the tests of the exits before it, false there, as they are for the
-                   ;; words after them (their traps under them too)
-                   (let ((st nil) (cont nil) (pl nil) (pb nil) (tr nil) (exits nil) (negs nil) (pend nil)
+                   ;; the loop's words once, from the header: (values regs others stores continue traps exits
+                   ;; st-conds read-negs), the continue test false where an exit (FN-LOOP-EXIT) leaves, each
+                   ;; exit (test target regs others negs nstores) at its word, NEGS the tests of the exits
+                   ;; before it, false there, as they are for the words, stores, reads and traps after them
+                   (let ((st nil) (st-conds nil) (cont nil) (pl nil) (pb nil) (tr nil) (exits nil) (negs nil) (pend nil)
+                         (pre-reads (fn-reads (append (mapcar #'cdr regs) (mapcar #'cdr others))))
+                         (read-negs nil)
                          (last (+ back (if delayed 1 0))) (hpc (+ org (* bytes head))))
                      (loop for k from head to last
                            do (multiple-value-bind (r o s next nnext load traps) (exec k regs others (append stores st) pl
                                                                                        (append conds negs))
+                                (dolist (rd (fn-reads (list (remove-if (lambda (x) (member x regs :test #'eq)) r)
+                                                            (remove-if (lambda (x) (member x others :test #'eq)) o)
+                                                            s next nnext load traps)))
+                                  (unless (or (member rd pre-reads :test #'equal) (assoc rd read-negs :test #'equal))
+                                    (push (cons rd negs) read-negs)))
+                                (when s
+                                  (setq st-conds (append st-conds (make-list (length s) :initial-element negs))))
                                 (setq regs r others o st (append st s) pl load
                                       tr (append tr (if negs
                                                         (mapcar (lambda (tp) (list (first tp) (cons 'and (append negs (list (second tp))))))
@@ -901,7 +916,8 @@
                                                         (values nil (format nil "the loop's branch back does not go to ~X" hpc)))))))))
                      (when pl
                        (return-from fn-walk (values nil "a load in flight at the loop's branch back: not yet")))
-                     (values regs others st (if negs (cons 'and (append negs (list cont))) cont) tr (reverse exits))))
+                     (values regs others st (if negs (cons 'and (append negs (list cont))) cont) tr (reverse exits)
+                             st-conds (reverse read-negs))))
                  (run-loop (regs others stores conds)
                    ;; the loop by induction on the passes done, K (the header)
                    (let* ((at (mapcar (lambda (x) (cons (abi-reg-number abi-name (first x)) (second x)))
@@ -928,13 +944,7 @@
                                           (remove-if (lambda (x) (or (assoc (car x) at) (assoc (car x) carry))) regs)))
                            (hothers (append (remove-if #'integerp carry :key #'car)
                                             (remove-if (lambda (x) (assoc (car x) carry :test #'equal)) others))))
-                       (multiple-value-bind (r2 o2 st2 cont traps exits) (run-body hregs hothers stores conds)
-                         ;; an exit leaves after every store of its pass: the pass's stores are then all the loop's
-                         ;; (the rows below), the path after it takes them as the loop's (:LOOP)
-                         (dolist (e exits)
-                           (when (< (sixth e) (length st2))
-                             (return-from fn-walk
-                               (values nil (format nil "an exit to ~X before the pass's store ~D: not yet" (second e) (sixth e))))))
+                       (multiple-value-bind (r2 o2 st2 cont traps exits st-conds read-negs) (run-body hregs hothers stores conds)
                          (when (and exits (getf loop-spec :passes))
                            (return-from fn-walk
                              (values nil "a loop that leaves from inside its body runs at most N passes, not N: :passes N says exactly N")))
@@ -950,9 +960,12 @@
                                  (values nil (format nil "~S carries a value from one pass to the next; the loop's :at does not name it"
                                                      (if (integerp (car c)) (list :reg (car c)) (car c))))))))
                          ;; a loop that reads and stores: each pass's reads (of the memory as the loop found it, those
-                         ;; its own pass did not store) apart from every earlier pass's stores, K' < K < N
+                         ;; its own pass did not store, where no exit before the read held) apart from every earlier
+                         ;; pass's stores (which ran the whole body), K' < K < N
                          (let ((reads (fn-reads (append (mapcar #'cdr r2) (mapcar #'cdr o2) st2 (list cont)
-                                                        (mapcar #'second traps)))))
+                                                        (mapcar #'second traps) (mapcar #'first exits)
+                                                        (mapcar (lambda (e) (mapcar #'cdr (third e))) exits)
+                                                        (mapcar (lambda (e) (mapcar #'cdr (fourth e))) exits)))))
                            (when (and st2 reads)
                              (let ((nn (or (getf loop-spec :passes) (getf loop-spec :bound))) (pass2 (list :slot 'fn-pass2)))
                                (when (or (null nn) (fn-tree-has nn (getf loop-spec :pass)))
@@ -962,6 +975,7 @@
                                (loop for r in reads for i from 0
                                      do (loop for st in st2 for j from 0
                                               do (let* ((bits (if (string= (symbol-name (car r)) "WMEM-READ") 64 32))
+                                                        (r-negs (cdr (assoc r read-negs :test #'equal)))
                                                         (test (fn-apart-test (third r) (floor (second r) 8)
                                                                              (fn-addr-view (third r) bits)
                                                                              (subst pass2 pass (second st) :test #'equal)
@@ -969,29 +983,43 @@
                                                    (push (list (format nil "loop read ~D apart from an earlier pass's store ~D" i j)
                                                                (if test
                                                                    (prove (list 'b2i test) 1
-                                                                          (append conds (list (list '< pass2 pass) (list '< pass nn))))
+                                                                          (append conds r-negs (list (list '< pass2 pass) (list '< pass nn))))
                                                                    (list :refuted "the read's and the store's address views differ")))
                                                          rows)))))))
-                         (dolist (a at)
-                           (push (list (format nil "loop step ~(~A~)" (cdr (assoc (car a) names)))
-                                       (prove (or (cdr (assoc (car a) r2)) (list :reg (car a))) (at-k (cdr a) k1) conds))
-                                 rows))
+                         (let ((step-conds (append conds (mapcar (lambda (e) (list 'not (first e))) exits))))
+                           (dolist (a at)
+                             (push (list (format nil "loop step ~(~A~)" (cdr (assoc (car a) names)))
+                                         (prove (or (cdr (assoc (car a) r2)) (list :reg (car a))) (at-k (cdr a) k1) step-conds))
+                                   rows)))
                          (let ((want (getf loop-spec :stores)))
                            (if (/= (length st2) (length want))
                                (push (list "loop stores" (list :refuted (format nil "~D stores a pass, the meaning has ~D"
                                                                                 (length st2) (length want))))
                                      rows)
-                               (loop for g in st2 for m in want for i from 0
-                                     do (if (/= (first g) (first m))
-                                            (push (list (format nil "loop store ~D" i)
-                                                        (list :refuted (format nil "~D bits, the meaning's ~D" (first g) (first m))))
-                                                  rows)
-                                            (progn (push (list (format nil "loop store ~D's address" i)
-                                                               (prove (second g) (at-k (second m) pass) conds)) rows)
-                                                   (push (list (format nil "loop store ~D's value" i)
-                                                               (prove (list 'wrap (first g) (third g))
-                                                                      (list 'wrap (first g) (at-k (third m) pass)) conds))
-                                                         rows))))))
+                               (flet ((cond-i (c) (cond ((eq c t) 1) ((null c) 0) (t (list 'b2i c)))))
+                                 (loop for g in st2 for sc-negs in st-conds for m in want for i from 0
+                                       do (if (/= (first g) (first m))
+                                              (push (list (format nil "loop store ~D" i)
+                                                          (list :refuted (format nil "~D bits, the meaning's ~D" (first g) (first m))))
+                                                    rows)
+                                              (let* ((has-when (member :when (cdddr m)))
+                                                     (want-cond (if has-when (getf (cdddr m) :when) t))
+                                                     (actual-cond (cond ((null sc-negs) t)
+                                                                        ((null (cdr sc-negs)) (car sc-negs))
+                                                                        (t (cons 'and sc-negs))))
+                                                     (st-conds-list (append conds sc-negs)))
+                                                (when (or sc-negs has-when)
+                                                  (push (list (format nil "loop store ~D's condition" i)
+                                                              (prove (cond-i actual-cond)
+                                                                     (cond-i (if has-when (at-k want-cond pass) t))
+                                                                     conds))
+                                                        rows))
+                                                (push (list (format nil "loop store ~D's address" i)
+                                                            (prove (second g) (at-k (second m) pass) st-conds-list)) rows)
+                                                (push (list (format nil "loop store ~D's value" i)
+                                                            (prove (list 'wrap (first g) (third g))
+                                                                   (list 'wrap (first g) (at-k (third m) pass)) st-conds-list))
+                                                      rows)))))))
                          (dolist (tp traps)
                            (push (list (format nil "loop: ~X does not raise" (first tp))
                                        (prove (list 'b2i (second tp)) 0 conds))
@@ -1008,18 +1036,22 @@
                                            (prove (list 'b2i (list 'or (at-k (getf loop-spec :exit) pass) (list '< m1 m0))) 1
                                                   conds))
                                      rows))))
-                         ;; a bound (:bound N): the loop ends by pass N - 1 (it stops at the first K with X(K)), so it
-                         ;; runs at most N passes
+                         ;; a bound (:bound N): the loop runs at least once (N /= 0) and ends by pass N - 1 (it stops at
+                         ;; the first K with X(K)), so it runs at most N passes
                          (let ((nb (getf loop-spec :bound)))
                            (when nb
                              (when (fn-tree-has nb (getf loop-spec :pass))
                                (return-from fn-walk
                                  (values nil (format nil "the loop's :bound ~S names its pass variable ~(~A~): N depends on the arguments alone"
                                                      nb (getf loop-spec :pass)))))
-                             (push (list "loop ends by pass N - 1"
-                                         (prove (list 'b2i (at-k (getf loop-spec :exit) (list 'wrap width (list '- (sublis env nb) 1)))) 1
-                                                conds))
-                                   rows)))
+                             (let* ((nb (sublis env nb))
+                                    (end (prove (list 'b2i (at-k (getf loop-spec :exit) (list 'wrap width (list '- nb 1))))
+                                                1 conds)))
+                               (push (list "loop ends by pass N - 1"
+                                           (if (eq (first end) :proved)
+                                               (prove (list 'b2i (list '/= nb 0)) 1 conds)
+                                               end))
+                                     rows))))
                          ;; termination: the loop runs N passes, its exit at N - 1 and at none before
                          (let ((nn (getf loop-spec :passes)))
                            (when nn
@@ -1271,16 +1303,36 @@
                                               (push (cons j g) got))))
                                       (push (cons j g) got)))
                          (setq got (reverse got))
-                         (if (/= (length got) (length want))
-                             (fail "stores" (format nil "~D stores, the meaning has ~D" (length got) (length want)))
-                             (loop for (j . g) in got for m in want
-                                   do (if (/= (first g) (first m))
-                                          (fail (format nil "store ~D" j) (format nil "~D bits, the meaning's ~D" (first g) (first m)))
-                                          (progn (row (format nil "store ~D's address" j) (second g)
-                                                      (fn-meaning-calls (sublis env (second m))))
-                                                 ;; a store of BITS writes its value's low BITS
-                                                 (row (format nil "store ~D's value" j) (list 'wrap (first g) (third g))
-                                                      (list 'wrap (first g) (fn-meaning-calls (sublis env (third m))))))))))
+                         (let ((active nil) (bad-when nil))
+                           (loop for m in want for wi from 0
+                                 do (if (member :when (cdddr m))
+                                        (let* ((wc (fn-meaning-calls (sublis env (getf (cdddr m) :when))))
+                                               (wce (cond ((eq wc t) 1) ((null wc) 0) (t (list 'b2i wc))))
+                                               (r1 (prove-same wce 1 :reg-width width :isa isa :assume assume
+                                                                     :slots (fn-slots isa wce assume)))
+                                               (r0 (unless (eq (first r1) :proved)
+                                                     (prove-same wce 0 :reg-width width :isa isa :assume assume
+                                                                       :slots (fn-slots isa wce assume)))))
+                                          (cond ((eq (first r1) :proved) (push m active))
+                                                ((eq (first r0) :proved))
+                                                (t (setq bad-when (list wi r1)))))
+                                        (push m active)))
+                           (setq want (reverse active))
+                           (cond (bad-when
+                                  (push (list (concatenate 'string pre (format nil "store ~D's :when" (first bad-when)))
+                                              (second bad-when))
+                                        rows))
+                                 ((/= (length got) (length want))
+                                  (fail "stores" (format nil "~D stores, the meaning has ~D" (length got) (length want))))
+                                 (t
+                                  (loop for (j . g) in got for m in want
+                                        do (if (/= (first g) (first m))
+                                               (fail (format nil "store ~D" j) (format nil "~D bits, the meaning's ~D" (first g) (first m)))
+                                               (progn (row (format nil "store ~D's address" j) (second g)
+                                                           (fn-meaning-calls (sublis env (second m))))
+                                                      ;; a store of BITS writes its value's low BITS
+                                                      (row (format nil "store ~D's value" j) (list 'wrap (first g) (third g))
+                                                           (list 'wrap (first g) (fn-meaning-calls (sublis env (third m))))))))))))
                        ;; the other places: a flag or a register of another file is the caller's to keep unless the
                        ;; ABI's :callee-saved-bits names it (as a scratch register is); anything else, no meaning declares.
                        ;; A register of one written by fields or whole (FN-REG-SPAN): its value after them all, in

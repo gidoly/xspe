@@ -12,7 +12,8 @@
 ;;;; its loop with a load delay and a delay slot each pass; a byte fill of n passes exactly (:passes, its rows
 ;;;; in the ABI's 32 bits), the pointer's step in the branch back's delay slot; a byte compare whose exit (bne
 ;;;; out of the loop) has a delay slot, run on both sides, and which ends (:measure), its difference declared
-;;;; the other way refuted. Refuted: the load without :assume (an unaligned
+;;;; the other way refuted; a bounded copy whose exit (beqz out, with delay slot) comes before its store
+;;;; (sb) is proved with :bound n and :when (/= byte 0). Refuted: the load without :assume (an unaligned
 ;;;; pointer raises), and the load delay declared as if the value were there at once. Refused: a write to the
 ;;;; loaded register in its delay slot, a load still in flight at the return, a jump in a delay slot
 ;;;; (undefined on MIPS), the R5900's branch-likely (its slot runs only when it is taken: the description's
@@ -78,6 +79,15 @@
           `((:r3k "memcmp: beqz $a2, 3f; move $v0, $zero; 1: lbu $t0, 0($a0); lbu $t1, 0($a1); addiu $a0, $a0, 1; addiu $a1, $a1, 1; bne $t0, $t1, 2f; subu $v0, $t0, $t1; addiu $a2, $a2, -1; bnez $a2, 1b; nop; 3: jr $ra; move $v0, $zero; 2: jr $ra; nop"
              ,words ,(m `(wrap 32 (- ,ak ,bk))))
             (:r3k "memcmp, the difference declared the other way" ,words ,(m `(wrap 32 (- ,bk ,ak)))))))
+    (:r3k "copy stopping before NUL: beqz $a2, 2f; nop; 1: lbu $t0, 0($a1); addiu $a1, $a1, 1; beqz $t0, 2f; nop; sb $t0, 0($a0); addiu $a2, $a2, -1; bnez $a2, 1b; addiu $a0, $a0, 1; 2: jr $ra; nop"
+     (#x10c00009 #x00000000 #x90a80000 #x24a50001 #x11000005 #x00000000 #xa0880000 #x24c6ffff #x14c0fff9 #x24840001 #x03e00008 #x00000000)
+     (:args (dst src n) :results ()
+      :assume ((>= (wrap 32 (- src dst)) n) (>= (wrap 32 (- dst src)) n))
+      :loop (:pass k :at (("R4" (wrap 32 (+ dst k))) ("R5" (wrap 32 (+ src k))) ("R6" (wrap 32 (- n k))))
+             :stores ((8 (wrap 32 (+ dst k)) (mem-read 8 (wrap 32 (+ src k)))
+                         :when (/= (mem-read 8 (wrap 32 (+ src k))) 0)))
+             :exit (or (= (mem-read 8 (wrap 32 (+ src k))) 0) (= (wrap 32 (- n k 1)) 0))
+             :bound n)))
     (:r3k "slotjump: jr $ra; jr $a0 (a jump in the delay slot)" (#x03e00008 #x00800008)
      (:args (a) :results (0)))
     (:ee "R5900 branch-likely: beqzl $a0, 1f; addiu $v0, $a0, 1; move $v0, $zero; 1: jr $ra; nop (llvm-mc -mcpu=mips3)"

@@ -29,7 +29,11 @@
 ;;;; then the bytes left, are proved, the second's entry counted from the first's last pass; the bytes declared from
 ;;;; dst are refuted (loop entry), one loop declared for the two is refused. A copy that leaves from inside its loop
 ;;;; after storing a NUL (strncpy's shape) is proved with :bound n (at most n passes, each pass's read apart from
-;;;; the earlier passes' stores); :bound n + 1 is refuted, and with no bound it is refused. Termination by a measure
+;;;; the earlier passes' stores); :bound n + 1 is refuted, and with no bound it is refused. An exit before a
+;;;; pass's store (copy stopping before NUL, two stores with an exit between them, a post-exit NUL store, and
+;;;; an exit at the top with no entry guard) is proved when the store's :when matches its condition (and
+;;;; refuted when :when is omitted, or when an unconditional store claims :when, or when :bound can be 0).
+;;;; Termination by a measure
 ;;;; (:measure M, falling on each
 ;;;; pass the loop goes on): n - 1 - k proves memcmp and the fill end; k does not fall (refuted), nor does a
 ;;;; string's 2^39 - k (refuted at k = 2^39: its bytes may all be nonzero). Each prints its verdict and
@@ -208,7 +212,68 @@
           `(("strncpy-like: cbz x2, 3f; 1: ldrb w3, [x1], #1; strb w3, [x0], #1; cbz w3, 3f; subs x2, x2, #1; b.ne 1b; 3: ret"
              ,words ,(m :bound 'n))
             ("strncpy-like with :bound n + 1" ,words ,(m :bound '(wrap 64 (+ n 1))))
-            ("strncpy-like with no :bound" ,words ,(m)))))))
+            ("strncpy-like with no :bound" ,words ,(m)))))
+    ;; an exit before one of its pass's stores: the exiting pass does not perform the later stores
+    ,@(let ((words '(#xb40000c2 #x38401423 #x34000083 #x38001403 #xf1000442 #x54ffff81 #xd65f03c0))
+            (sk `(wmem-read 8 ,(fpa '(+ src k))))
+            (at '(("X0" (wrap 64 (+ dst k))) ("X1" (wrap 64 (+ src k))) ("X2" (wrap 64 (- n k)))))
+            (apart `((>= (wrap 39 (- src dst)) n) (>= (wrap 39 (- dst src)) n))))
+        (flet ((m (stores)
+                 `(:args (dst src n) :results () :assume ,apart
+                   :loop (:pass k :at ,at :stores ,stores :exit (or (= ,sk 0) (= (wrap 64 (- n k 1)) 0)) :bound n))))
+          `(("copy stopping before NUL: cbz x2, 3f; 1: ldrb w3, [x1], #1; cbz w3, 3f; strb w3, [x0], #1; subs x2, x2, #1; b.ne 1b; 3: ret"
+             ,words ,(m `((8 ,(fpa '(+ dst k)) ,sk :when (/= ,sk 0)))))
+            ("copy stopping before NUL, store declared unconditional"
+             ,words ,(m `((8 ,(fpa '(+ dst k)) ,sk))))
+            ("strncpy-like (exit after store), store declared with :when"
+             (#xb40000c2 #x38401423 #x38001403 #x34000063 #xf1000442 #x54ffff81 #xd65f03c0)
+             ,(m `((8 ,(fpa '(+ dst k)) ,sk :when (/= ,sk 0))))))))
+    ;; two stores in a pass with an exit between them
+    ,@(let ((words '(#xb40000e3 #x38401424 #x38001404 #x34000084 #x38001444 #xf1000463 #x54ffff61 #xd65f03c0))
+            (sk `(wmem-read 8 ,(fpa '(+ src k)))))
+        `(("two stores with exit between: cbz x3, 3f; 1: ldrb w4, [x1], #1; strb w4, [x0], #1; cbz w4, 3f; strb w4, [x2], #1; subs x3, x3, #1; b.ne 1b; 3: ret"
+           ,words
+           (:args (dst1 src dst2 n) :results ()
+            :assume ((>= (wrap 39 (- src dst1)) n) (>= (wrap 39 (- dst1 src)) n)
+                     (>= (wrap 39 (- src dst2)) n) (>= (wrap 39 (- dst2 src)) n))
+            :loop (:pass k :at (("X0" (wrap 64 (+ dst1 k))) ("X1" (wrap 64 (+ src k)))
+                                ("X2" (wrap 64 (+ dst2 k))) ("X3" (wrap 64 (- n k))))
+                   :stores ((8 ,(fpa '(+ dst1 k)) ,sk)
+                            (8 ,(fpa '(+ dst2 k)) ,sk :when (/= ,sk 0)))
+                   :exit (or (= ,sk 0) (= (wrap 64 (- n k 1)) 0)) :bound n)))))
+    ;; exit before loop store with post-exit NUL termination (on all paths, and on early exit alone)
+    ,@(let ((sk `(wmem-read 8 ,(fpa '(+ src k))))
+            (at '(("X0" (wrap 64 (+ dst k))) ("X1" (wrap 64 (+ src k))) ("X2" (wrap 64 (- n k)))))
+            (apart `((>= (wrap 39 (- src dst)) n) (>= (wrap 39 (- dst src)) n))))
+        `(("copy stopping before NUL + post-loop NUL: cbz x2, 2f; 1: ldrb w3, [x1], #1; cbz w3, 2f; strb w3, [x0], #1; subs x2, x2, #1; b.ne 1b; 2: strb wzr, [x0]; ret"
+           (#xb40000c2 #x38401423 #x34000083 #x38001403 #xf1000442 #x54ffff81 #x3900001f #xd65f03c0)
+           (:args (dst src n) :results () :assume ,apart
+            :stores ((8 ,(fpa `(if (= n 0) dst (if (= ,sk 0) (+ dst k) (+ dst k 1)))) 0))
+            :loop (:pass k :at ,at
+                   :stores ((8 ,(fpa '(+ dst k)) ,sk :when (/= ,sk 0)))
+                   :exit (or (= ,sk 0) (= (wrap 64 (- n k 1)) 0)) :bound n)))
+          ("copy stopping before NUL + post-exit NUL on early exit only"
+           (#xb4000102 #x38401423 #x340000a3 #x38001403 #xf1000442 #x54ffff81 #x14000002 #x3900001f #xd65f03c0)
+           (:args (dst src n) :results () :assume ,apart
+            :stores ((8 ,(fpa '(+ dst k)) 0 :when (and (/= n 0) (= ,sk 0))))
+            :loop (:pass k :at ,at
+                   :stores ((8 ,(fpa '(+ dst k)) ,sk :when (/= ,sk 0)))
+                   :exit (or (= ,sk 0) (= (wrap 64 (- n k 1)) 0)) :bound n)))))
+    ;; exit at the top of the loop (no entry guard): n = 0 exits before reading or storing
+    ,@(let ((words '(#xb40000a2 #x38401423 #x38001403 #xf1000442 #x54ffff81 #xd65f03c0))
+            (sk `(wmem-read 8 ,(fpa '(+ src k))))
+            (at '(("X0" (wrap 64 (+ dst k))) ("X1" (wrap 64 (+ src k))) ("X2" (wrap 64 (- n k)))))
+            (apart `((>= (wrap 39 (- src dst)) n) (>= (wrap 39 (- dst src)) n))))
+        (flet ((m (bound)
+                 `(:args (dst src n) :results () :assume ,apart
+                   :loop (:pass k :at ,at
+                          :stores ((8 ,(fpa '(+ dst k)) ,sk :when (/= (wrap 64 (- n k)) 0)))
+                          :exit (or (= (wrap 64 (- n k)) 0) (= (wrap 64 (- n k 1)) 0))
+                          :bound ,bound))))
+          `(("copy with top-of-loop exit (no entry guard): 1: cbz x2, 3f; ldrb w3, [x1], #1; strb w3, [x0], #1; subs x2, x2, #1; b.ne 1b; 3: ret"
+             ,words ,(m '(if (= n 0) 1 n)))
+            ("copy with top-of-loop exit and :bound n (n may be 0)"
+             ,words ,(m 'n)))))))
 
 (dolist (c *fp-cases*)
   (destructuring-bind (name words meaning) c
