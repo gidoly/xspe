@@ -12,21 +12,38 @@ endif()
 
 function(xspe_ceva_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
-    set(${var}
-        ${d}/package.lisp
-        ${d}/model/${model}.lisp
-        ${d}/state.lisp
-        ${d}/defceva.lisp
-        ${d}/opcodes.lisp
-        ${d}/alu.lisp
-        ${d}/mul.lisp
-        ${d}/move.lisp
-        ${d}/flow.lisp
-        ${d}/exec.lisp
-        ${d}/asm.lisp
-        ${d}/enc.lisp
-        ${d}/cost.lisp
-        PARENT_SCOPE)
+    if(model STREQUAL "cevax")
+        set(${var}
+            ${d}/cevax/package.lisp
+            ${d}/model/${model}.lisp
+            ${d}/cevax/state.lisp
+            ${d}/cevax/defcevax.lisp
+            ${d}/cevax/alu.lisp
+            ${d}/cevax/mem.lisp
+            ${d}/cevax/flow.lisp
+            ${d}/cevax/vec.lisp
+            ${d}/cevax/exec.lisp
+            ${d}/cevax/asm.lisp
+            ${d}/cevax/enc.lisp
+            ${d}/cevax/cost.lisp
+            PARENT_SCOPE)
+    else()
+        set(${var}
+            ${d}/package.lisp
+            ${d}/model/${model}.lisp
+            ${d}/state.lisp
+            ${d}/defceva.lisp
+            ${d}/opcodes.lisp
+            ${d}/alu.lisp
+            ${d}/mul.lisp
+            ${d}/move.lisp
+            ${d}/flow.lisp
+            ${d}/exec.lisp
+            ${d}/asm.lisp
+            ${d}/enc.lisp
+            ${d}/cost.lisp
+            PARENT_SCOPE)
+    endif()
 endfunction()
 
 xspe_ceva_files(xspe_ceva_model_files ${XSPE_CEVA_MODEL})

@@ -830,6 +830,7 @@ foreach(area
         run
         ${xspe_ps3_late_tests}
         dev/audio/ay8910
+        dev/audio/djis2
         dev/audio/fm
         dev/audio/gus
         dev/audio/msm6295

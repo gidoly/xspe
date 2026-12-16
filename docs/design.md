@@ -581,6 +581,9 @@ src/dev/audio/spu       the voices of the PlayStation sound chips described once
 src/dev/audio/psg       the Game Boy's four sound channels described once (squares, sweep, wave, noise, lengths,
                   envelopes, the frame sequencer's step), behind NR10-NR52 by number: the Game Boy's APU
                   and the GBA's sound make them; the addresses, the clock and the mix stay the machine's
+src/dev/audio/djis2     the DJI Sparrow 2 CEVA-X DSP & audio controller on the baseline device (CPM Program
+                  and Data DMA, W1C IRQs, and 4-channel DMEM PCM mixing through core's Q15/saturating
+                  audio rules); mapped by no machine yet, loaded directly by tests/dev/audio/djis2
 src/dev/usb/ohci      an OpenHCI USB host controller on the baseline device (src/dev/dev), no device on its
                   ports yet; the PS2 maps one for its IOP (its XSPE_MACHINE_BASE), and gives it its
                   memory, its clock in bit times and its interrupt line

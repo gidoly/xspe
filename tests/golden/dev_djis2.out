@@ -1,0 +1,13 @@
+ok reset ID = 0x4500131F
+ok reset rate = 48000
+ok reset master gain = 0x7FFF
+ok reset dev-irq = 0
+ok PDMA copies bytes into pmem
+ok PDMA sets IRQ bit 0 and drives dev-irq
+ok W1C clears IRQ bit 0 and dev-irq
+ok DDMA ext->dmem->ext roundtrip
+ok audio tick sample 0 & 1
+ok one-shot ch0 stops and raises IRQ_FRAME (bit 2)
+djis2: unsupported register read
+ok unsupported reg refuses bit 0
+[exit 0]

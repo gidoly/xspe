@@ -1,0 +1,25 @@
+lmap(0x0) = 0xE                                  E
+lmap(0xE) = 0x0                                  0
+lmap(0x12) = 0x1C                                1C
+lmap(lmap(0x2A)) roundtrip                       2A
+S.mov #imm32 a0                                  12345678
+M0.add a0+a1                                     12345688
+M0.sub a2-a1                                     12345678
+M0.add #5                                        1234567D
+S.shift.lg -2                                    4
+M0.abs(M0.neg a1)                                10
+LS0.st + inc dmem                                1234567D
+LS0.st post-inc r0                               1004
+sat on store clamps 40b->7FFFFFFF                7FFFFFFF
+modg=#x1B disables sat -> 8000000F               8000000F
+M0.mpy + M0.mac 4*6+3*5=39                       27
+predicated store writes                          CAFEBABE
+false predicated store skips r2 inc              2004
+bkrep (lci0=3 -> 4 passes) * 10 = 40             28
+CPM DDMA ext->dmem[0x400]                        11223344
+CPM DDMA ext->dmem[0x404]                        55667788
+CPM DDMA busy bit 29 clear                       0
+vadd32 + vshift.lg lane 0                        CA
+vadd32 + vshift.lg lane 15                       E8
+23 checks, 0 wrong
+[exit 0]
