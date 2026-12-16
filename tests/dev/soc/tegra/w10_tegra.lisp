@@ -254,9 +254,15 @@
              (list (tapb-ahb a 0) (tapb-ahb a 1) (dev-refused a))
              '(#x80001000 #x80001004 0))
   (tdfll-reset d)
+  (tdfll-write d #x200 #x12345678 +all+ 0)
+  (w10-check "dfll <0x400 register read/write leaves dev-refused clear"
+             (list (tdfll-read d #x200 0) (dev-refused d))
+             '(#x12345678 0))
   (tdfll-write d #x400 #xDEAD +all+ 0)
-  (w10-check "dfll >=0x400 bounds guard reads 0"
-             (tdfll-read d #x400 0) 0))
+  (tdfll-write d #x404 #xBEEF +all+ 0)
+  (w10-check "dfll >=0x400 write/read refused by name and reads 0"
+             (list (tdfll-read d #x400 0) (tdfll-read d #x404 0) (dev-refused d))
+             '(0 0 3)))
 
 ;;; ---- 11. Wave 15: BM92T36 power-on ALERT_STATUS, read-clear, SYS_RESET ----
 (let ((b (make-i2c-bus)))

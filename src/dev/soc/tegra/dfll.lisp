@@ -103,23 +103,27 @@
     (logior (ash new 16) val)))
 
 (defun tdfll-read (d off now)
-  "read DFLL register at OFF (UNVERIFIED window bounds >=0x400 read 0)"
+  "read DFLL register at OFF (refuses offsets >= 0x400 by name, returning 0; UNVERIFIED)"
   (declare (type tegra-dfll d) (type u32 off) (type u64 now))
-  (cond ((>= off #x400) 0)
+  (cond ((>= off #x400)
+         (dev-refuse d 0 "tegra dfll: read at undescribed offset " (hex off 4) " (>= 0400h): reads 0")
+         0)
         ((= off #x2C) (tdfll-monitor d now))
         ((= off #x48)
          (if (and (/= (ldb (byte 2 0) (dev-read d 0)) 0) (logbitp 30 (dev-read d #x20))) (ash (tdfll-output d) 1) 0))
         (t (dev-read d off))))
 
 (defun tdfll-write (d off v mask now)
-  "a write; a change of CTRL's mode or of FREQ_REQ starts a new lock (the rate before it kept until then)"
+  "a write; a change of CTRL's mode or of FREQ_REQ starts a new lock (the rate before it kept until then); refuses offsets >= 0x400 by name"
   (declare (type tegra-dfll d) (type u32 off v mask) (type u64 now))
-  (unless (or (>= off #x400) (= off #x2C) (= off #x48))
-    (let ((before (tdfll-rate d)))
-      (dev-store d off v mask)
-      (when (and (or (= off 0) (= off #x14)) (/= (tdfll-rate d) before))
-        (let ((k (tdfll-sample d now)))
-          ;; the rate the monitor said: the old one until the lock
-          (setf (tdfll-old d) (if (>= k (+ (tdfll-req-k d) 2)) before (tdfll-old d))
-                (tdfll-req-k d) k)))))
+  (cond ((>= off #x400)
+         (dev-refuse d 1 "tegra dfll: write at undescribed offset " (hex off 4) " (>= 0400h): dropped"))
+        ((not (or (= off #x2C) (= off #x48)))
+         (let ((before (tdfll-rate d)))
+           (dev-store d off v mask)
+           (when (and (or (= off 0) (= off #x14)) (/= (tdfll-rate d) before))
+             (let ((k (tdfll-sample d now)))
+               ;; the rate the monitor said: the old one until the lock
+               (setf (tdfll-old d) (if (>= k (+ (tdfll-req-k d) 2)) before (tdfll-old d))
+                     (tdfll-req-k d) k))))))
   nil)
