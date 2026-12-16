@@ -14,10 +14,12 @@
 # Vulkan's float-to-UNORM conversion gives either of the two nearest codes (convertFloatToUint). UNORM_LINES
 # names the lines whose value is such a conversion of a float the test computes (a shader's output, a clear's
 # colour, and their copies); every other line must match exactly, a texel carried through included.
-# With -DTEXEL_TOL=N (0, the default, 1 or 2), each channel of each texel on a "format NN: RRGGBBAA ..." line
+# With -DTEXEL_TOL=N (0, the default, up to 8), each channel of each texel on a "format NN: RRGGBBAA ..." line
 # (texgpu.lisp's read-back of a guest texture format) may be N off the golden's: a device's own block decoder
-# rounds the interpolated texels its way (present_texbc_native: 1 on lavapipe, 2 on RADV). The format, the
-# number of texels and every other line must still match; its golden holds the exact texels, so ACCEPT is refused.
+# rounds the interpolated texels its way (Khronos Data Format / D3D10-D3D12 BC1-BC3 spec bound: 3% of UNORM8
+# range, 0.03 * 255 = 7.65, so <= 8 per channel; present_texbc_native measured: 1 on lavapipe, 2 on RADV, 3/4/5
+# for BC1/BC2/BC3 on NVIDIA RTX 4090). The format, the number of texels and every other line must still match;
+# its golden holds the exact texels, so ACCEPT is refused.
 # With -DKIT_ENV="NAME=value;..." the presenter runs with those settings (KIT_VK_OFF, ...); with
 # -DEXPECT_ERR=REGEX its error stream (what depends on the device) must match REGEX.
 # With -DWANT_DEVICE=NAME the presenter must say it opened the build's device of that name (gpupick.h).
@@ -40,9 +42,8 @@ if(DEFINED UNORM_LINES AND NOT UNORM_LINES STREQUAL "" AND (NOT DEFINED UNORM_TO
 endif()
 set(texel_tol 0)
 if(DEFINED TEXEL_TOL AND NOT TEXEL_TOL STREQUAL "")
-    if(NOT TEXEL_TOL MATCHES "^[012]$")
-        message(FATAL_ERROR "TEXEL_TOL=${TEXEL_TOL}: 0, 1 or 2 per channel (2, RADV's, is the most a device's own "
-            "block decoder was measured off the exact decode)")
+    if(NOT TEXEL_TOL MATCHES "^[0-8]$")
+        message(FATAL_ERROR "TEXEL_TOL=${TEXEL_TOL}: 0..8 per channel (8 is the Khronos/D3D BC1-3 3% UNORM8 spec bound)")
     endif()
     set(texel_tol ${TEXEL_TOL})
 endif()
@@ -80,6 +81,8 @@ function(_xspe_gpu_compare got want unorm_tol unorm_lines texel_tol ok_var why_v
     set(texel_off 0)
     set(texel_by1 0)
     set(texel_by2 0)
+    set(texel_by3p 0)
+    set(texel_most 0)
     math(EXPR last "${n_got} - 1")
     foreach(idx RANGE 0 ${last})
         list(GET got_lines ${idx} gline)
@@ -132,10 +135,15 @@ function(_xspe_gpu_compare got want unorm_tol unorm_lines texel_tol ok_var why_v
                             PARENT_SCOPE)
                         return()
                     endif()
+                    if(diff GREATER texel_most)
+                        set(texel_most ${diff})
+                    endif()
                     if(diff EQUAL 1)
                         math(EXPR texel_by1 "${texel_by1} + 1")
                     elseif(diff EQUAL 2)
                         math(EXPR texel_by2 "${texel_by2} + 1")
+                    elseif(diff GREATER 2)
+                        math(EXPR texel_by3p "${texel_by3p} + 1")
                     endif()
                 endforeach()
             endforeach()
@@ -205,11 +213,11 @@ function(_xspe_gpu_compare got want unorm_tol unorm_lines texel_tol ok_var why_v
         list(APPEND said "UNORM_TOL=${tol} took ${took}")
     endif()
     if(texel_lines GREATER 0)
-        set(most 1)
-        if(texel_by2 GREATER 0)
-            set(most 2)
+        if(texel_by3p GREATER 0)
+            list(APPEND said "TEXEL_TOL=${texel_tol} took ${texel_lines} format lines: ${texel_off} texels off, ${texel_by1} channels by 1, ${texel_by2} by 2 and ${texel_by3p} by 3+ (the most ${texel_most})")
+        else()
+            list(APPEND said "TEXEL_TOL=${texel_tol} took ${texel_lines} format lines: ${texel_off} texels off, ${texel_by1} channels by 1 and ${texel_by2} by 2 (the most ${texel_most})")
         endif()
-        list(APPEND said "TEXEL_TOL=${texel_tol} took ${texel_lines} format lines: ${texel_off} texels off, ${texel_by1} channels by 1 and ${texel_by2} by 2 (the most ${most})")
     endif()
     string(REPLACE ";" "; " said "${said}")
     set(${ok_var} TRUE PARENT_SCOPE)

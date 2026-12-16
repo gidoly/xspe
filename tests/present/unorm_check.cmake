@@ -157,10 +157,20 @@ _run_check(texel_count
     "format 86: 3131C5FF 2F3BD0FF 00000000\nformat 87: C52DFFBB C52DFF99 C52FADAA C52FADAA\nframes 33 draws 33\n"
     "${tex_want}" "" "" FALSE "3 texels, the golden's 4, which must match" -DTEXEL_TOL=2)
 
-# 18. A TEXEL_TOL past 2 is refused by its value
-_run_check(texel_tol_value "${tex_want}" "${tex_want}" "" "" FALSE "TEXEL_TOL=3: 0, 1 or 2 per channel" -DTEXEL_TOL=3)
+# 18. A TEXEL_TOL past 8 is refused by its value
+_run_check(texel_tol_value "${tex_want}" "${tex_want}" "" "" FALSE "TEXEL_TOL=9: 0..8 per channel" -DTEXEL_TOL=9)
 
-# 19. ACCEPT=ON with TEXEL_TOL is refused: the golden holds the exact texels, not a device's
+# 19. TEXEL_TOL=8 accepts a 5-code delta and rejects a 9-code delta
+_run_check(texel_tol8_accept
+    "format 86: 3131C5FF 2F3BD0FF 00000000 2951E6FF\nformat 87: C52DFFBB C52DFF99 C52FADAA C52FADA5\nframes 33 draws 33\n"
+    "${tex_want}" "" "" TRUE
+    "TEXEL_TOL=8 took 1 format lines: 1 texels off, 0 channels by 1, 0 by 2 and 1 by 3+ (the most 5)" -DTEXEL_TOL=8)
+_run_check(texel_tol8_reject
+    "format 86: 3131C5FF 2F3BD0FF 00000000 2951E6FF\nformat 87: C52DFFBB C52DFF99 C52FADAA C52FADA1\nframes 33 draws 33\n"
+    "${tex_want}" "" "" FALSE
+    "texel 3 channel 3 is 0xA1, the golden's 0xAA, 9 apart, past TEXEL_TOL=8" -DTEXEL_TOL=8)
+
+# 20. ACCEPT=ON with TEXEL_TOL is refused: the golden holds the exact texels, not a device's
 file(WRITE "${OUT}/texel_accept.want" "${tex_want}")
 file(WRITE "${OUT}/texel_accept.got" "format 86: 3131C5FF 2F3AD0FF 00000000 2951E6FF\nformat 87: C52DFFBB C52DFF99 C52FADAA C52FADAA\nframes 33 draws 33\n")
 execute_process(COMMAND ${CMAKE_COMMAND} -DCHECK_ONLY=ON -DGOT=${OUT}/texel_accept.got -DEXPECTED=${OUT}/texel_accept.want

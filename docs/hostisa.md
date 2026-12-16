@@ -801,6 +801,7 @@ step and the errno, and runs with the table off (pace-wait's order, as
 | io_uring (raw syscalls, absolute TIMEOUT) | 29 us | 108 us | 28 us | the Linux launchpad (6.12, idle) |
 | epoll_pwait2 | 77 us | 161 us | 26 us | the Linux launchpad |
 | poll | 64 us | 105 us | 24 us | the Linux launchpad |
+| CreateWaitableTimerExW (CREATE_WAITABLE_TIMER_HIGH_RESOLUTION) | 311 us | 485 us | | Windows 11, AMD Ryzen 7 9800X3D (0 early) |
 
 (`tests/hostisa/waitlate.c` on fbsd-srv; `waitlinux.c` on the Linux
 launchpad, 500 waits of 4.7 ms each. Linux's 50 us timer slack is fixed,

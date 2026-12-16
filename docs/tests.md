@@ -238,10 +238,10 @@ cross-checks, with the label `oracle`:
   every other line, counts, buffer words, texels carried through and
   `00`/`FF` included, must match exactly (`present_unorm_check`). A test
   that samples a block-compressed format natively passes `-DTEXEL_TOL=N`
-  (at most 2; 0 by default): each channel of each texel on its `format NN:`
+  (at most 8, the Khronos/D3D BC1–BC3 3% UNORM8 spec bound; 0 by default): each channel of each texel on its `format NN:`
   lines may be `N` off the exact decode, as the device's own decoder rounds
   the interpolated texels its way (`present_texbc_native`: 1 on lavapipe, 2 on
-  RADV). The run prints how many it took; its golden holds the exact texels,
+  RADV, 3/4/5 for BC1/BC2/BC3 on NVIDIA RTX 4090). The run prints how many it took; its golden holds the exact texels,
   so `ACCEPT` is refused there.
 * **Input** (`hid_win32_rawinput`, `hid_win32_xinput`, `hid_win32_xinput_dll` on Windows): tests Win32 rawinput
   alone, direct-linked `rawinput_xinput`, and dynamically loaded `rawinput_xinput_dll` XInput polling,

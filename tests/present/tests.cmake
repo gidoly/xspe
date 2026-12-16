@@ -238,14 +238,17 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texbc -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_texbc PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # the same blocks sampled natively (VK_FORMAT_BC1..3 on, as on any device with BC): the device's own decoder
-    # rounds the interpolated texels its way, so each channel may be TEXEL_TOL=2 off the exact texels (1 on
-    # lavapipe, 2 on RADV). Its golden is present_texbc.out without the three decode lines, never a run's output
-    # (gpu.cmake refuses ACCEPT with TEXEL_TOL); a device without BC prints those lines and fails, as present_texgpu
+    # rounds the interpolated texels its way within the Khronos Data Format / D3D10-D3D12 BC1-BC3 spec bound
+    # (3% of UNORM8 range: 0.03 * 255 = 7.65, so TEXEL_TOL=8; measured maxima: 1 on lavapipe, 2 on RADV,
+    # 3/4/5 for BC1/BC2/BC3 on NVIDIA GeForce RTX 4090 driver 621.1.00, 10de:2684, 73/84/89 of 128 texels
+    # differing, 246/384 total). Its golden is present_texbc.out without the three decode lines, never a run's
+    # output (gpu.cmake refuses ACCEPT with TEXEL_TOL); a device without BC prints those lines and fails, as
+    # present_texgpu
     add_test(NAME present_texbc_native
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_texbc_native.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_lisp_pinned};${present_t}/texbc.lisp;${present_t}/texgpu.lisp"
-            -DTEXEL_TOL=2 -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_texbc_native.out
+            -DTEXEL_TOL=8 -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_texbc_native.out
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texbc_native -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_texbc_native PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # the masked clear's pixels: the channels it masks keep the first clear's (clearmask.lisp)

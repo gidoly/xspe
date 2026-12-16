@@ -3,7 +3,8 @@
 ;; (present_texbc turns the device's BC1..3 off with KIT_VK_OFF), whose texels
 ;; are the exact ones (src/core/codec/bc.lisp). present_texbc_native samples
 ;; them natively: the device's own BC decoder rounds the interpolated texels its
-;; way (up to 1 per channel on lavapipe, 2 on RADV), within TEXEL_TOL=2
+;; way (measured up to 1 per channel on lavapipe, 2 on RADV, 3/4/5 for BC1/BC2/BC3
+;; on NVIDIA RTX 4090), within the Khronos/D3D 3% UNORM8 spec bound (TEXEL_TOL=8)
 (in-package :rsxvk)
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (setf (symbol-value '*texgpu-bc*) t))     ; texgpu.lisp defines it (nil when alone)
