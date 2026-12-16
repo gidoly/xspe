@@ -478,6 +478,10 @@ src/isa/crusoe    Transmeta Crusoe 32-bit little-endian VLIW (tm5900, tm5800, tm
 src/isa/crx       National Semiconductor CompactRISC CRX 32-bit little-endian RISC (crx):
                   16/32/48-bit variable-length encodings, 16 GPRs + banked user regs,
                   64-bit MAC (hi:lo), PSR flags (Z/L/N/C/F), DSP/bit/push-pop ops ([BINUTILS])
+src/isa/stm8      STMicroelectronics STM8 8-bit big-endian CISC MCU (stm8): 24-bit linear
+                  addressing, 5 prefix pages (base, 72h, 90h, 91h, 92h), A/X/Y/SP/CC,
+                  16-bit index/ALU ops, bit ops and extended LDF/CALLF/RETF ([PM0044],
+                  [STM8-BINUTILS])
 src/isa/tile      Tilera TILE-Gx (64-bit, 313 insns / 549 pipe encodings) and TILEPro
                   (32-bit, 208 insns / 403 pipe encodings) 3-issue VLIW: encodings generated
                   from GNU binutils (tools/isagen/tile.lisp), parallel X/Y bundles, SIMD,

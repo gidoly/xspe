@@ -92,6 +92,7 @@
   * [Fujitsu FR-V VLIW (src/isa/frv, tools/isagen/frv.lisp)](#fujitsu-fr-v-vliw-srcisafrv-toolsisagenfrvlisp)
   * [Transmeta Crusoe VLIW (src/isa/crusoe)](#transmeta-crusoe-vliw-srcisacrusoe)
   * [National Semiconductor CompactRISC CRX (src/isa/crx)](#national-semiconductor-compactrisc-crx-srcisacrx)
+  * [STMicroelectronics STM8 (src/isa/stm8)](#stmicroelectronics-stm8-srcisastm8)
   * [Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)](#adapteva-epiphany-srcisaepiphany-toolsisagenepiphanylisp)
   * [TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)](#ti-tms320c6000-srcisac6x-toolsisagenc6xlisp)
   * [SPARC (src/isa/sparc, tools/isagen/sparc.lisp)](#sparc-srcisasparc-toolsisagensparclisp)
@@ -5839,6 +5840,18 @@ documents, read for facts.
   `cmpbr`, `reglist`, `cbit`/`sbit`/`tbit`), 16 GPRs (`r0..r15`), 16 user
   registers (`u0..u15`), `hi:lo` MAC accumulators, and `psr` flags
   (`src/isa/crx`).
+
+### STMicroelectronics STM8 (src/isa/stm8)
+
+- **[PM0044]** STMicroelectronics. *STM8 CPU Programming Manual* (PM0044,
+  DocID13590). Architected registers (`A`, `X`, `Y`, `SP`, `CC` bits
+  `V/I1/H/I0/N/Z/C`, 24-bit `PC`), variable-length big-endian instruction set
+  across base and `72h`/`90h`/`91h`/`92h` prefix pages, 16-bit index/stack
+  ALU (`ADDW`/`SUBW`/`CPW`/`MUL`/`DIV`/`RLWA`/`RRWA`), bit operations, and
+  24-bit extended `LDF`/`JPF`/`CALLF`/`RETF` (`src/isa/stm8`).
+- **[STM8-BINUTILS]** Rehnman, Ake / Friedrich, Sophie. *STM8-binutils-GDB*
+  (`https://github.com/spseol/STM8-binutils-GDB`, GPL-3.0-or-later):
+  `opcodes/stm8-opc.c` opcode and addressing-mode encodings (`src/isa/stm8/exec.lisp`).
 
 ### Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)
 
