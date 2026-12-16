@@ -75,8 +75,9 @@
 (defparameter *info-said* 0)
 (defparameter *reslimit-limits* (make-array 40 :element-type '(unsigned-byte 64) :initial-element 0))
 
-(declaim (notinline svc-extra-reset))
+(declaim (notinline svc-extra-reset svc-debug-reset))
 (defun svc-extra-reset () nil)
+(defun svc-debug-reset () nil)
 
 (defun info-known-p (id)
   "1 when ID asks of the process (a subtype 0 and the process's handle), else 0"
@@ -154,6 +155,7 @@
   (setq *info-entropy-made* 0 *info-local-made* 0 *info-said* 0 *process-activity* 0 *reslimit-next* 1)
   (dotimes (i 40) (setf (aref *reslimit-limits* i) 0))
   (svc-extra-reset)
+  (svc-debug-reset)
   nil)
 
 (defun info-entropy (i)

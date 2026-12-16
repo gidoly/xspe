@@ -492,6 +492,8 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
             -DHEADER=${XSPE_SCARLETNX_DIR}/src/nx/hle/services/hid_layout.h -P ${hz_t}/hidlay.cmake)
     set_tests_properties(horizon_hid_layout_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 endif()
+xspe_eval_test(horizon_svc_debug ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel}
+    ${hz_t}/svcdebug.lisp)
 # the SVC table (src/os/horizon/gen/svc.lisp) against a fresh run of its generator: horizon_svc_regen
 # (tools/isagen/sources.cmake)
 set(XSPE_HORIZON_PARAMS ${hz_params_build})

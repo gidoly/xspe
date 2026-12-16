@@ -151,6 +151,8 @@
 (defconstant handle-thread 0)    ; the kinds of object a handle names: a thread slot
 (defconstant handle-session 1)   ; an IPC session (src/os/horizon/ipc/object.lisp)
 (defconstant handle-das 15)      ; a device address space slot (svc_extra.lisp)
+(defconstant handle-debug 18)
+(defconstant handle-child-proc 19)
 (defconstant handle-none #xFFFFFFFF)   ; handle-object's answer when the handle names no object of the kind
 (declaim (type (simple-array (unsigned-byte 8) (512)) *h-used* *h-kind*)
          (type (simple-array (unsigned-byte 32) (512)) *h-slot*)   ; an event's index passes 255
@@ -656,11 +658,17 @@
 
 ;; another kind's object, its handle closed: the area of that kind defines
 ;; it again (src/os/horizon/ipc/object.lisp, a session)
-(declaim (notinline handle-closed das-unref))
+(declaim (notinline handle-closed das-unref debug-unref cproc-unref))
 (defun handle-closed (kind index)
   (declare (type (unsigned-byte 32) kind index) (ignorable kind index))
   nil)
 (defun das-unref (slot)
+  (declare (type (unsigned-byte 32) slot) (ignorable slot))
+  nil)
+(defun debug-unref (slot)
+  (declare (type (unsigned-byte 32) slot) (ignorable slot))
+  nil)
+(defun cproc-unref (slot)
   (declare (type (unsigned-byte 32) slot) (ignorable slot))
   nil)
 
@@ -678,6 +686,8 @@
                 ((= kind handle-codemem) (codemem-unref slot))
                 ((= kind handle-shmem) (shm-unref slot))
                 ((= kind handle-das) (das-unref slot))
+                ((= kind handle-debug) (debug-unref slot))
+                ((= kind handle-child-proc) (cproc-unref slot))
                 ((or (= kind handle-server-session) (= kind handle-client-session)
                      (= kind handle-light-server-session) (= kind handle-light-client-session))
                  (ksess-close kind slot))

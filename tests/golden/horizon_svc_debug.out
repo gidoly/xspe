@@ -1,0 +1,6 @@
+last=0 fp=7001234 sp=700FFF0 lr=4005678 pc=200100 tls-nz=1 flags=0 bad-pid=F201 bad-fut=E401
+dbg=0 fut=(0 tid-eq=1) ev1=(0 type=0 pid=51) empty=F201 brk=0 ev2=(0 type=4) cont=0
+dbgmem q=(0 base=6100000 perm=3) wr=0 rd=0 v0=1122334455667788 v1=AABBCCDDEEFF0011
+ctx get=0 got=CAFEBABE12345678 set=0 live=FEEDFACE87654321 param=(0 44 0 1 bad=F001) term=0
+proc create=0 bad-prio=E001 bad-core=E201 start=0 dup=FA01 dbg-child=0
+[exit 0]
