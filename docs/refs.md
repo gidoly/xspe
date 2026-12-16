@@ -97,6 +97,7 @@
   * [Broadcom VideoCore IV (src/isa/videocore)](#broadcom-videocore-iv-srcisavideocore)
   * [Vivante GCxxx Shader ISA (src/isa/vivante)](#vivante-gcxxx-shader-isa-srcisavivante)
   * [Intel IXP Network Processor (src/isa/ixp)](#intel-ixp-network-processor-srcisaixp)
+  * [Erlang BEAM VM (src/isa/beam, src/isel/beam.lisp)](#erlang-beam-vm-srcisabeam-srciselbeamlisp)
   * [Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)](#adapteva-epiphany-srcisaepiphany-toolsisagenepiphanylisp)
   * [TI TMS320C6000 (src/isa/c6x, tools/isagen/c6x.lisp)](#ti-tms320c6000-srcisac6x-toolsisagenc6xlisp)
   * [SPARC (src/isa/sparc, tools/isagen/sparc.lisp)](#sparc-srcisasparc-toolsisagensparclisp)
@@ -5902,6 +5903,14 @@ documents, read for facts.
   Complete Microengine Coding Guide*. Intel Press: Microengine assembly mnemonics and
   programming model (`alu`, `alu_shf`, `immed`, `immed_w0`/`_w1`, `ld_field`, `br`,
   `br_bset`/`br_bclr`, `ctx_arb`).
+
+### Erlang BEAM VM (src/isa/beam, src/isel/beam.lisp)
+
+- **[ERLANG-OTP]** Ericsson AB. *Erlang/OTP* (`https://github.com/erlang/otp`, commit
+  `ea8a153`, Apache-2.0): `lib/compiler/src/genop.tab` (`BEAM_FORMAT_NUMBER=0`, 193 generic
+  BEAM opcodes), 256 `X` registers, `Y` stack frames (`allocate`/`deallocate`/`trim`), ERTS
+  64-bit tagged term representation, arithmetic/bitwise ops, IEEE 754 `f*` ops, type/value
+  guard branches, cons/tuple heap ops (`src/isa/beam`, host tiles in `src/isel/beam.lisp`).
 
 ### Adapteva Epiphany (src/isa/epiphany, tools/isagen/epiphany.lisp)
 

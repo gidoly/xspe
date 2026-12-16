@@ -1,0 +1,5 @@
+BEAM otp27 tiles: 17 tiles, gpr-width 64
+  soundness: 13 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+BEAM otp24 tiles: 17 tiles, gpr-width 64
+  soundness: 13 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
+[exit 0]

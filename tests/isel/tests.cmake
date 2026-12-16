@@ -660,6 +660,12 @@ xspe_eval_test(isel_jvmtiles ${XSPE_CORE} ${isel_jvm_l} ${XSPE_ISEL_CORE} ${XSPE
     ${CMAKE_CURRENT_LIST_DIR}/jvmtiles.lisp)
 xspe_eval_test(isel_jvm ${XSPE_CORE} ${isel_jvm_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_JVM}
     ${CMAKE_CURRENT_LIST_DIR}/jvm.lisp)
+# Erlang BEAM -> BEAM: otp27 as its own host and as otp24's (src/isel/beam.lisp, pair.lisp)
+xspe_beam_files(isel_beam_l "otp24;otp27")
+xspe_eval_test(isel_beamtiles ${XSPE_CORE} ${isel_beam_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_BEAM}
+    ${CMAKE_CURRENT_LIST_DIR}/beamtiles.lisp)
+xspe_eval_test(isel_beam ${XSPE_CORE} ${isel_beam_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_BEAM}
+    ${CMAKE_CURRENT_LIST_DIR}/beam.lisp)
 # USSE programs (the PS Vita's shaders) -> SPIR-V (src/isel/ussespv*.lisp): the plans, each covering against the
 # USSE semantics on samples; the translator evaluated and lowered (the same modules); spirv-val on its modules; the
 # interpreter against the device (the RSX's runner, gpurun.c)

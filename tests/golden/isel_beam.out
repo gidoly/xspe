@@ -1,0 +1,41 @@
+otp27 -> otp27: 17 otp27 tiles
+m_plus [2] -> rd: (%1 m_plus (reg rs2) (reg rs1))
+m_minus [2] -> rd: (%1 m_minus (reg rs2) (reg rs1))
+m_times [2] -> rd: (%1 m_times (reg rs2) (reg rs1))
+int_div [2] -> rd: (%1 int_div (reg rs2) (reg rs1))
+int_rem [2] -> rd: (%1 int_rem (reg rs2) (reg rs1))
+int_band [2] -> rd: (%1 int_band (reg rs2) (reg rs1))
+int_bor [2] -> rd: (%1 int_bor (reg rs2) (reg rs1))
+int_bxor [2] -> rd: (%1 int_bxor (reg rs2) (reg rs1))
+int_bsl [2] -> rd: (%1 int_bsl (reg rs2) (reg rs1))
+int_bsr [2] -> rd: (%1 int_bsr (reg rs2) (reg rs1))
+int_bnot [2] -> rd: (%1 int_bnot (reg rs1))
+move [0] -> rd:
+put_literal [1] -> rd: (%1 put_literal imm32)
+get_hd [2] -> rd: (%1 get_hd (reg rs1))
+get_tl [2] -> rd: (%1 get_tl (reg rs1))
+get_tuple_element [2] -> rd: (%1 get_tuple_element (reg rs1) rs2)
+set_tuple_element [2] -> memory: (%1 set_tuple_element (reg rs1) (reg rd) rs2)
+otp27: 17 instructions with one result, 17 covered
+not covered:
+otp24 -> otp27: 17 otp27 tiles
+m_plus [2] -> rd: (%1 m_plus (reg rs2) (reg rs1))
+m_minus [2] -> rd: (%1 m_minus (reg rs2) (reg rs1))
+m_times [2] -> rd: (%1 m_times (reg rs2) (reg rs1))
+int_div [2] -> rd: (%1 int_div (reg rs2) (reg rs1))
+int_rem [2] -> rd: (%1 int_rem (reg rs2) (reg rs1))
+int_band [2] -> rd: (%1 int_band (reg rs2) (reg rs1))
+int_bor [2] -> rd: (%1 int_bor (reg rs2) (reg rs1))
+int_bxor [2] -> rd: (%1 int_bxor (reg rs2) (reg rs1))
+int_bsl [2] -> rd: (%1 int_bsl (reg rs2) (reg rs1))
+int_bsr [2] -> rd: (%1 int_bsr (reg rs2) (reg rs1))
+int_bnot [2] -> rd: (%1 int_bnot (reg rs1))
+move [0] -> rd:
+put_literal [1] -> rd: (%1 put_literal imm32)
+get_hd [2] -> rd: (%1 get_hd (reg rs1))
+get_tl [2] -> rd: (%1 get_tl (reg rs1))
+get_tuple_element [2] -> rd: (%1 get_tuple_element (reg rs1) rs2)
+set_tuple_element [2] -> memory: (%1 set_tuple_element (reg rs1) (reg rd) rs2)
+otp24: 17 instructions with one result, 17 covered
+not covered:
+[exit 0]
