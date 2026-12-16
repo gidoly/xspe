@@ -545,6 +545,9 @@ list(REMOVE_ITEM xspe_gpuslot_in ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp ${P
 xspe_eval_test(core_gpuslot ${xspe_gpuslot_in} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
     ${PROJECT_SOURCE_DIR}/src/core/contend.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp ${xspe_tests}/core/gpuslot.lisp)
+xspe_eval_test(core_gpudiscover ${xspe_gpuslot_in} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/contend.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp ${xspe_tests}/core/gpudiscover.lisp)
 # zero copy as a solver strategy (src/core/gfx/bufplan.lisp): the GS picture's flow on amdgpu, Vulkan (its GPU copy priced
 # by navi22's measured fit), sw and Adreno; the bounded check of a ring; BUFPLAN-CASE; the GS's page copies' engines
 # by size (span or word, amdgpu, Vulkan, i915), thresholds where measured lines cross, the counters, elision; the

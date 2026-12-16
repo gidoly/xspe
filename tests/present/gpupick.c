@@ -93,5 +93,46 @@ int main(void)
 	two[1] = lvp;
 	check("no build device, no discrete: device 0", vkgpu_choose(two, 2, NULL, NULL, &why, &bad), 0);
 	check("no devices: none", vkgpu_choose(two, 0, NULL, NULL, &why, &bad), -1);
+
+	/* Phase 1.5: classify native ICDs vs Mesa Dozen wrappers + software while keeping all entries */
+	{
+		VkGpuId d4090_dz = gpu(0x10de, 0x2684, 23, 1, "11111111111111111111111111111111");
+		VkGpuId d4090_nv = gpu(0x10de, 0x2684, 4, 1, "22222222222222222222222222222222");
+		VkGpuId rad_dz = gpu(0x1002, 0x13c0, 23, 0, "33333333333333333333333333333333");
+		VkGpuId rad_amd = gpu(0x1002, 0x13c0, 1, 0, "44444444444444444444444444444444");
+		VkGpuId sw = gpu(0x10005, 0, 13, 0, "55555555555555555555555555555555");
+		VkGpuId five[5];
+		const char *names[5] = {
+			"Microsoft Direct3D12 (NVIDIA GeForce RTX 4090)",
+			"NVIDIA GeForce RTX 4090",
+			"Microsoft Direct3D12 (AMD Radeon(TM) Graphics)",
+			"AMD Radeon(TM) Graphics",
+			"llvmpipe",
+		};
+		uint8_t tiers[5], shadowed[5];
+		sw.cpu = 1;
+		five[0] = d4090_dz;
+		five[1] = d4090_nv;
+		five[2] = rad_dz;
+		five[3] = rad_amd;
+		five[4] = sw;
+		vkgpu_classify(five, names, 5, tiers, shadowed);
+		check("dozen rtx 4090 tier", tiers[0], VKGPU_TIER_WRAPPER);
+		check("native rtx 4090 tier", tiers[1], VKGPU_TIER_NATIVE);
+		check("dozen radeon igpu tier", tiers[2], VKGPU_TIER_WRAPPER);
+		check("native radeon igpu tier", tiers[3], VKGPU_TIER_NATIVE);
+		check("llvmpipe software tier", tiers[4], VKGPU_TIER_SOFTWARE);
+		check("dozen rtx 4090 shadowed by native", shadowed[0], 1);
+		check("native rtx 4090 unshadowed", shadowed[1], 0);
+		check("dozen radeon igpu shadowed by native", shadowed[2], 1);
+		check("native radeon igpu unshadowed", shadowed[3], 0);
+		check("llvmpipe unshadowed", shadowed[4], 0);
+		check("no build device: native discrete beats earlier wrapper",
+		      vkgpu_choose(five, 5, NULL, NULL, &why, &bad), 1);
+		two[0] = sw;
+		two[1] = rad_amd;
+		check("no build device, no discrete: native integrated beats earlier sw",
+		      vkgpu_choose(two, 2, NULL, NULL, &why, &bad), 1);
+	}
 	return failed;
 }

@@ -1,0 +1,7 @@
+tiers: raw=3 native=2 wrapper=1 sw=0
+selected indices: 1 3
+  slot 1: host=:VK mem=:LOCAL tier=:NATIVE queues=8 ban-srem=T
+  slot 3: host=:VK mem=:SHARED tier=:NATIVE queues=4 ban-srem=NIL
+wrapper-only fallback: 0
+discover-invariants-ok: t
+[exit 0]

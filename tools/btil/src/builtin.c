@@ -3,6 +3,7 @@
  */
 #define _DEFAULT_SOURCE /* glibc: clock_gettime under -std=c99 */
 #include "lisp.h"
+#include "gpudisp.h"
 #include "value.h"
 
 #include <ctype.h>
@@ -3337,6 +3338,51 @@ DEF(p_setting)
 	return v ? mk_str(v, strlen(v)) : NIL;
 }
 
+static L gpu_tier_sym(uint8_t tier)
+{
+	switch (tier) {
+	case CTIL_GPU_TIER_RAW:
+		return intern(":RAW");
+	case CTIL_GPU_TIER_NATIVE:
+		return intern(":NATIVE");
+	case CTIL_GPU_TIER_WRAPPER:
+		return intern(":WRAPPER");
+	default:
+		return intern(":SOFTWARE");
+	}
+}
+
+/* (%gpu-slots) -> list of discovered GPU slot plists (pure data for core:gpuslot) */
+DEF(p_gpu_slots)
+{
+	struct ctil_gpu_slot slots[CTIL_GPU_SLOTS_MAX];
+	uint32_t n = ctil_gpu_discover(slots, CTIL_GPU_SLOTS_MAX), i;
+	L res = NIL;
+	for (i = n; i-- > 0;) {
+		const struct ctil_gpu_slot *s = &slots[i];
+		L pl = NIL;
+		pl = cons(intern(":NAME"), cons(mk_str(s->name, strlen(s->name)), pl));
+		pl = cons(intern(":BAN-SREM"), cons(s->ban_opsrem ? T : NIL, pl));
+		pl = cons(intern(":INT64"), cons(s->int64_ok ? T : NIL, pl));
+		pl = cons(intern(":VRAM-MIB"), cons(mk_int64((int64_t)s->vram_mib), pl));
+		pl = cons(intern(":MAX-WG"), cons(mk_int64((int64_t)s->max_wg_invocations), pl));
+		pl = cons(intern(":SHARED-BYTES"), cons(mk_int64((int64_t)s->shared_mem_bytes), pl));
+		pl = cons(intern(":COMPUTE-QUEUES"), cons(mk_int64((int64_t)s->compute_queues), pl));
+		pl = cons(intern(":UMA"), cons(s->uma ? T : NIL, pl));
+		pl = cons(intern(":DISCRETE"), cons(s->discrete ? T : NIL, pl));
+		pl = cons(intern(":SHADOWED"), cons(s->shadowed ? T : NIL, pl));
+		pl = cons(intern(":TIER"), cons(gpu_tier_sym(s->tier), pl));
+		pl = cons(intern(":DRIVER-VERSION"), cons(mk_int64((int64_t)s->driver_version), pl));
+		pl = cons(intern(":DRIVER"), cons(mk_int64((int64_t)s->driver_id), pl));
+		pl = cons(intern(":DEVICE"), cons(mk_int64((int64_t)s->device_id), pl));
+		pl = cons(intern(":VENDOR"), cons(mk_int64((int64_t)s->vendor_id), pl));
+		pl = cons(intern(":HOST"), cons(s->backend && strcmp(s->backend, "vk") == 0 ? intern(":VK") : NIL, pl));
+		pl = cons(intern(":INDEX"), cons(mk_int64((int64_t)s->index), pl));
+		res = cons(pl, res);
+	}
+	return res;
+}
+
 DEF(p_load) {
 	load_file(str_arg(A0, form));
 	return T;
@@ -3564,6 +3610,7 @@ void builtins_init(void)
 	defprim("WARN", p_warn, 1, -1);
 	defprim("%KIND", p_type_of_kind, 1, 1);
 	defprim("%SETTING", p_setting, 1, 1);
+	defprim("%GPU-SLOTS", p_gpu_slots, 0, 0);
 	defprim("LOAD", p_load, 1, 1);
 	{
 		L so = intern("*STANDARD-OUTPUT*");

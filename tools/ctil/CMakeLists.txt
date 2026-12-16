@@ -23,12 +23,21 @@ add_library(ctil_objs OBJECT
     ${btil_src}/engine.c
     ${btil_src}/worker.c
     ${btil_src}/pool.c
+    ${btil_src}/gpudisp.c
     ${btil_src}/prof.c
     ${btil_src}/digest.c
     ${btil_src}/runcache.c)
 target_compile_options(ctil_objs PRIVATE -Wall -Wextra -Wno-unused-parameter)
 # pool.c: the pool of the resolutes' common ctilpool.h, on POSIX threads (none on Windows: a C loop)
-target_include_directories(ctil_objs PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common)
+target_include_directories(ctil_objs PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/resolute/common
+    ${CMAKE_CURRENT_SOURCE_DIR}/resolute/vulkan)
+if(NOT XSPE_TOOLS_CC STREQUAL "xcc")
+    find_path(XSPE_VULKAN_INCLUDE vulkan/vulkan.h HINTS "$ENV{VULKAN_SDK}/Include")
+    if(XSPE_VULKAN_INCLUDE AND (NOT DEFINED CACHE{XSPE_WITH_VULKAN} OR XSPE_WITH_VULKAN))
+        target_include_directories(ctil_objs PRIVATE ${XSPE_VULKAN_INCLUDE})
+        target_compile_definitions(ctil_objs PRIVATE CTIL_HAVE_VULKAN_H=1)
+    endif()
+endif()
 if(UNIX)
     set(THREADS_PREFER_PTHREAD_FLAG ON)
     find_package(Threads REQUIRED)
@@ -48,7 +57,7 @@ function(ctil_program name dir engines)
             target_link_options(${name} PRIVATE -Wl,--stack,8388608)
         endif()
     else()
-        target_link_libraries(${name} PRIVATE m Threads::Threads)
+        target_link_libraries(${name} PRIVATE m Threads::Threads ${CMAKE_DL_LIBS})
     endif()
 endfunction()
 

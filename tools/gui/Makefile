@@ -40,7 +40,7 @@ XMBFOBJS = xmbflat.o ui.o uihost.o xargs.o $(CORE) $(CLIOBJS) draw.o metro.o ftl
 BTIL = ../btil/src
 BTILSRCS = $(BTIL)/main.c $(BTIL)/obj.c $(BTIL)/names.c $(BTIL)/ival.c $(BTIL)/reader.c $(BTIL)/print.c \
 	$(BTIL)/eval.c $(BTIL)/builtin.c $(BTIL)/lower.c $(BTIL)/engine.c $(BTIL)/worker.c $(BTIL)/pool.c \
-	$(BTIL)/prof.c $(BTIL)/digest.c $(BTIL)/runcache.c $(BTIL)/engines0.c $(BTIL)/paths.c
+	$(BTIL)/gpudisp.c $(BTIL)/prof.c $(BTIL)/digest.c $(BTIL)/runcache.c $(BTIL)/engines0.c $(BTIL)/paths.c
 CTILRT = ../ctil/resolute/common
 UILISP = ../../src/core/package.lisp ../../src/core/types.lisp ../../src/core/bits.lisp ../../src/core/host.lisp \
 	ui/package.lisp ui/edit.lisp
@@ -96,7 +96,7 @@ ftlay.o: ftlay.c port.h ftext.h draw.h
 bfont.o: bfont.c port.h ftext.h metro.h draw.h
 	$(CC) $(CFLAGS) -c bfont.c
 ctil0: $(BTILSRCS)
-	$(HOSTCC) -std=c99 -O1 -w -I$(CTILRT) -DCTIL_PRELUDE=\"$$PWD/../ctil/lisp/prelude.lisp\" \
+	$(HOSTCC) -std=c99 -O1 -w -DCTIL_NO_GPU -I$(CTILRT) -DCTIL_PRELUDE=\"$$PWD/../ctil/lisp/prelude.lisp\" \
 		-DCTIL_CLSYMS=\"$$PWD/../ctil/lisp/clsyms.lisp\" -o ctil0 $(BTILSRCS) -lm -lpthread
 ui.c: ctil0 $(UILISP) ui/xmbhost.h
 	./ctil0 --emit ui.c --prefix gui -R ui/xmbhost $(UILISP)

@@ -25,9 +25,70 @@
 typedef struct VkGpuId {
 	uint32_t vendor, device, driver; /* driver: VkDriverId, 0 when the device does not say */
 	int discrete;                    /* VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU */
+	int cpu;                         /* VK_PHYSICAL_DEVICE_TYPE_CPU */
 	int has_uuid;
 	uint8_t uuid[16];
 } VkGpuId;
+
+/* driver/provider tier for exposing all candidates as data without dropping wrappers */
+enum { VKGPU_TIER_SOFTWARE = 0, VKGPU_TIER_WRAPPER = 1, VKGPU_TIER_NATIVE = 2 };
+
+static inline int vkgpu_str_has(const char *s, const char *needle)
+{
+	size_t i, j;
+	if (!s || !needle || !*needle)
+		return 0;
+	for (i = 0; s[i]; i++) {
+		for (j = 0; needle[j] && s[i + j]; j++) {
+			unsigned char a = (unsigned char)s[i + j];
+			unsigned char b = (unsigned char)needle[j];
+			if (a >= 'A' && a <= 'Z')
+				a = (unsigned char)(a - 'A' + 'a');
+			if (b >= 'A' && b <= 'Z')
+				b = (unsigned char)(b - 'A' + 'a');
+			if (a != b)
+				break;
+		}
+		if (!needle[j])
+			return 1;
+	}
+	return 0;
+}
+
+static inline int vkgpu_driver_tier(uint32_t driver_id, int is_cpu, const char *name)
+{
+	if (is_cpu || driver_id == 10 || driver_id == 13 || driver_id == 30 || vkgpu_str_has(name, "llvmpipe") ||
+	    vkgpu_str_has(name, "swiftshader"))
+		return VKGPU_TIER_SOFTWARE;
+	if (driver_id == 22 || driver_id == 23 || driver_id == 28 || driver_id == 29 ||
+	    vkgpu_str_has(name, "Direct3D12") || vkgpu_str_has(name, "Dozen"))
+		return VKGPU_TIER_WRAPPER;
+	return VKGPU_TIER_NATIVE;
+}
+
+/* Classify every enumerated device by tier and mark shadowed[i] = 1 when another device with the same
+ * (vendor, device) has a strictly higher driver tier (all devices remain in HAVE for cost-model selection). */
+static inline void vkgpu_classify(const VkGpuId *have, const char *const *names, uint32_t n, uint8_t *tiers,
+				  uint8_t *shadowed)
+{
+	uint32_t i, j;
+	for (i = 0; i < n; i++) {
+		const char *nm = names ? names[i] : NULL;
+		tiers[i] = (uint8_t)vkgpu_driver_tier(have[i].driver, have[i].cpu, nm);
+		shadowed[i] = 0;
+	}
+	for (i = 0; i < n; i++) {
+		if (!have[i].vendor && !have[i].device)
+			continue;
+		for (j = 0; j < n; j++) {
+			if (i != j && have[j].vendor == have[i].vendor && have[j].device == have[i].device &&
+			    tiers[j] > tiers[i]) {
+				shadowed[i] = 1;
+				break;
+			}
+		}
+	}
+}
 
 /* the build's device, as gen/vkgpu.h gives it; has_uuid 0 when its UUID was not known */
 typedef struct VkGpuWant {
@@ -97,13 +158,30 @@ static inline int vkgpu_choose(const VkGpuId *have, uint32_t n, const char *env,
 		*why = pick >= 0 ? VKGPU_BUILD : VKGPU_ABSENT;
 		return pick;
 	}
-	for (i = 0; i < n; i++)
-		if (have[i].discrete) {
-			*why = VKGPU_DISCRETE;
-			return (int)i;
+	pick = -1;
+	{
+		int best_tier = -1;
+		for (i = 0; i < n; i++) {
+			int t = vkgpu_driver_tier(have[i].driver, have[i].cpu, NULL);
+			if (have[i].discrete && t > best_tier) {
+				best_tier = t;
+				pick = (int)i;
+			}
 		}
+		if (pick >= 0) {
+			*why = VKGPU_DISCRETE;
+			return pick;
+		}
+		for (i = 0; i < n; i++) {
+			int t = vkgpu_driver_tier(have[i].driver, have[i].cpu, NULL);
+			if (t > best_tier) {
+				best_tier = t;
+				pick = (int)i;
+			}
+		}
+	}
 	*why = VKGPU_FIRST;
-	return 0;
+	return pick >= 0 ? pick : 0;
 }
 
 /* the build's device from gen/vkgpu.h into W; 0 when the build has none */
@@ -133,6 +211,7 @@ static inline void vkgpu_id_of(VkPhysicalDevice pd, VkGpuId *id)
 	id->vendor = pp.vendorID;
 	id->device = pp.deviceID;
 	id->discrete = pp.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+	id->cpu = pp.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
 	if (VK_API_VERSION_MAJOR(pp.apiVersion) > 1 || VK_API_VERSION_MINOR(pp.apiVersion) >= 2) {
 		VkPhysicalDeviceProperties2 p2;
 		VkPhysicalDeviceDriverProperties dp;
