@@ -20,7 +20,7 @@
   * [GPU: Apple AGX (src/isa/agx)](#gpu-apple-agx-srcisaagx)
   * [C++ object models (src/core/abi.lisp's :object-model, src/core/rtti.lisp)](#c-object-models-srccoreabilisps-object-model-srccorerttilisp)
   * [RISC-V (src/isa/rv64, the skeleton of docs/isa.md)](#risc-v-srcisarv64-the-skeleton-of-docsisamd)
-  * [MIPS (src/isa/mips: the PS1's R3000A, the PS2's R5900, the N64's VR4300 and RSP, the PSP's Allegrex)](#mips-srcisamips-the-ps1s-r3000a-the-ps2s-r5900-the-n64s-vr4300-and-rsp-the-psps-allegrex)
+  * [MIPS (src/isa/mips: the PS1's R3000A, the PS2's R5900, the N64's VR4300 and RSP, the PSP's Allegrex, and Cavium Octeon)](#mips-srcisamips-the-ps1s-r3000a-the-ps2s-r5900-the-n64s-vr4300-and-rsp-the-psps-allegrex-and-cavium-octeon)
   * [AArch64 and the Switch's GPUs (src/isa/a64, src/isa/sm53, src/isa/sm86)](#aarch64-and-the-switchs-gpus-srcisaa64-srcisasm53-srcisasm86)
   * [PlayStation Vita (src/sys/vita)](#playstation-vita-srcsysvita)
   * [The PS Vita's GPU shaders (src/isa/usse, src/isel/ussespv*.lisp)](#the-ps-vitas-gpu-shaders-srcisausse-srciselussespvlisp)
@@ -1325,14 +1325,15 @@ they belong to.
   cpmfile `riscv-opcodes`). RV128I and RV128M additions in
   src/isa/rv64/gen/rv128.lisp come from [QEMU]'s `target/riscv/insn32.decode`.
 
-### MIPS (src/isa/mips: the PS1's R3000A, the PS2's R5900, the N64's VR4300 and RSP, the PSP's Allegrex)
+### MIPS (src/isa/mips: the PS1's R3000A, the PS2's R5900, the N64's VR4300 and RSP, the PSP's Allegrex, and Cavium Octeon)
 
 - **[BINUTILS]** GNU binutils 2.44, `opcodes/mips-opc.c` (the MIPS opcode
   table of the GNU assembler and disassembler), GPL-3.0-or-later;
   `binutils-2.44.tar.xz` from https://ftp.gnu.org/gnu/binutils/, SHA-512 in
   cpmfile.json (`binutils`). Every encoding in src/isa/mips/gen/opcodes.lisp
   (tools/isagen/mips.lisp), with each instruction's membership of MIPS I, MIPS III,
-  the R5900 (`INSN_5900`) and the Allegrex (`INSN_ALLEGREX`).
+  the R5900 (`INSN_5900`) and the Allegrex (`INSN_ALLEGREX`), plus Cavium Octeon's
+  `IOCT`/`IOCTP`/`IOCT2` and MIPS64r2 integer encodings in `src/isa/mips/octeonenc.lisp`.
   The extended BPF generator reads `include/opcode/bpf.h` and
   `opcodes/bpf-opc.c` from the same release for the V1 to V4 encodings.
 - **[PSPBINUTILS]** pspdev. *binutils-gdb*, branch `allegrex-v2.44`, https://github.com/pspdev/binutils-gdb

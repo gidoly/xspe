@@ -1,4 +1,4 @@
-# src/isa/mips: MIPS, the PS1's R3000A, the PS2's R5900, the N64's VR4300 and RSP, the PSP's Allegrex
+# src/isa/mips: MIPS, the PS1's R3000A, the PS2's R5900, the N64's VR4300 and RSP, the PSP's Allegrex, and Cavium Octeon
 
 Package `ISA.MIPS`. One description of MIPS, instantiated per CPU **model**
 on one abstract machine (the `mips` state struct). Each model is an ISA of
@@ -47,6 +47,9 @@ See [docs/isa.md](../../../docs/isa.md) for the general recipe.
 | `allegrex.lisp` | the Allegrex's own instructions, its IEEE single-precision FPU, its refusals [MIPS32R2] [PPSSPP] |
 | `vfpu.lisp` | the Allegrex's VFPU (coprocessor 2): lanes of vectors and matrices, the prefixes, moves, loads and stores, the measured arithmetic and dot product, compares, conversions, matrices; the rest refused by name [PPSSPP] |
 | `model/vr4300.lisp` | the N64's CPU: MIPS III, 64-bit, big-endian, `:translate`, `:fpu64`, `:caches` (not a default model: its own tests) |
+| `model/octeon.lisp` | Cavium/Marvell Octeon: MIPS64r2 integer + `IOCT`/`IOCTP`/`IOCT2` extensions (`:octeon`, `:octeonp`, `:octeon2`), 64-bit, big-endian |
+| `octeonenc.lisp` | Octeon encoding table: inherits `:vr4300` non-COP integer encodings and adds MIPS64r2 + `IOCT`/`IOCTP`/`IOCT2` from binutils |
+| `octeon.lisp` | Octeon semantics: `mpl0..2`/`p0..2`, `dmul`, `mtm*`/`mtp*`, `vmulu`/`vmm0`/`v3mulu`, `baddu`, `seq*`/`sne*`, `pop`/`dpop`, `cins*`/`exts*`, `bbit*`, `saa*`, `la*`, `l*x`, `qmac*`, `zcb*`, `sync*` |
 | `vrdefs.lisp` | the VR4300's Status/Cause bits, `vr4300-mode`, `with-cop`, the gaps, `vr4300-pc-target` (a jump's target, a `defcall`), the physical accesses (loaded before `mips1.lisp` when `vr4300` is a model) |
 | `icache3k.lisp` | the R3000A's instruction cache as a timing model: the tags a machine owns, which fetch hits, the words a miss refills ([PSXSPX] "i-Cache") |
 | `timing3k.lisp` | the R3000A's multiplier and the GTE as a timing model: the cycles a multiply, a divide or a GTE command keeps its unit, and which instructions wait for it ([PSXSPX] "Multiply/divide", "GTE") |

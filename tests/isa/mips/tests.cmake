@@ -165,3 +165,8 @@ endif()
 xspe_eval_test(mips_alxenc ${XSPE_CORE} ${mips_alx} ${mips_t}/enc.lisp)
 xspe_eval_test(mips_alxprog ${XSPE_CORE} ${mips_alx} ${mips_t}/alxprog.lisp ${mips_t}/run.lisp)
 xspe_lower_test(mips_alx ${XSPE_CORE} ${mips_alx} ${mips_t}/alxprog.lisp)
+
+xspe_mips_files(mips_oct octeon OFF)
+xspe_eval_test(mips_octsem ${XSPE_CORE} ${mips_oct} ${mips_t}/octsem.lisp)
+xspe_eval_test(mips_octprog ${XSPE_CORE} ${mips_oct} ${mips_t}/octprog.lisp ${mips_t}/run.lisp)
+xspe_lower_test(mips_oct ${XSPE_CORE} ${mips_oct} ${mips_t}/octprog.lisp)

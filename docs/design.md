@@ -335,7 +335,7 @@ src/isa/rv64      RISC-V RV32/RV64/RV128: full RV32G (118/118), RV64G (156/156),
                   semantics (rv32i/g, rv64i/g, rv128i/g models) in both roles (gen/ from
                   riscv-opcodes and QEMU insn32.decode; worked example of isa.md)
 src/isa/cbc       the C bitcode: what tools/xcc lowers C to (a guest so far)
-src/isa/mips      MIPS: the PS1's R3000A and the PS2's R5900 as models of one description (gen/ from binutils)
+src/isa/mips      MIPS: the PS1's R3000A, PS2's R5900, N64's VR4300/RSP, PSP's Allegrex, and Cavium Octeon as models of one description (gen/ from binutils)
 src/isa/m68k      the Motorola 680x0: the 68000 to the 68060, the CPU32 and the SCC68070 as models of one
                   description (gen/ from binutils, tools/isagen/m68k.lisp); used by src/sys/md
 src/isa/m6502     the MOS 6502 family (6502, 6510, 2A03, 65C02s ...) as models of one description, every bus

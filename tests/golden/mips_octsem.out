@@ -1,0 +1,102 @@
+octeon round trips: 3940 ok, 0 shadowed, 0 failed
+mul -5 * 7                                         FFFFFFFFFFFFFFDD
+mult lo                                            1E
+madd lo                                            3C
+msub lo                                            1E
+maddu lo                                           3C
+msubu lo                                           1E
+clz 00F00000h                                      8
+clo FF0F0000h                                      8
+dclz                                               13
+dclo                                               C
+rotr                                               78123456
+rotrv                                              FFFFFFFF81234567
+drotr                                              EF0123456789ABCD
+drotr32                                            789ABCDEF0123456
+drotrv                                             EF0123456789ABCD
+wsbh                                               34127856
+seb 80h                                            FFFFFFFFFFFFFF80
+seh 8000h                                          FFFFFFFFFFFF8000
+dsbh                                               23016745AB89EFCD
+dshd                                               CDEF89AB45670123
+ext 8..15                                          CD
+dext 16..31                                        89AB
+dextm 4..39                                        6789ABCDE
+dextu 40..55                                       2345
+ins 8..15                                          FFFFFFFFFFFFAA00
+dins 8..15                                         112233445566AA88
+dinsm 8..47                                        1122AABBCCDD1188
+dinsu 40..55                                       11BEEF4455667788
+dmult lo                                           FFFFFFFFFFFFFFD6
+dmult hi                                           FFFFFFFFFFFFFFFF
+ddivu lo                                           E
+ddivu hi                                           2
+ll                                                 11223344
+sc ret                                             1
+sc mem                                             55667788
+lld                                                102030405060708
+scd ret                                            1
+scd mem                                            1112131415161718
+dmul overflow low64                                0
+dmul -3 * 5                                        FFFFFFFFFFFFFFF1
+mtm0 mpl0                                          11
+mtm0 p0                                            22
+vmulu rd                                           42
+vmulu p0                                           0
+vmm0 rd                                            49
+v3mulu limb0                                       10
+v3mulu p0                                          9
+v3mulu p1                                          C
+v3mulu p2                                          0
+baddu                                              79
+seq eq                                             1
+sne eq                                             0
+seqi -5                                            1
+snei -5 != 1                                       1
+pop low32                                          4
+dpop all64                                         14
+cins                                               CD00
+cins32                                             CD000000000
+exts -128                                          FFFFFFFFFFFFFF80
+exts32 -128                                        FFFFFFFFFFFFFF80
+bbit0 bit1 taken                                   400014
+bbit1 bit2 taken                                   400014
+bbit032 bit33 not taken                            400008
+bbit132 bit33 taken                                400014
+saa mem                                            6E
+lai old                                            6E
+lai new                                            6F
+lad old                                            6F
+lad new                                            6E
+laa old                                            6E
+laa new                                            78
+law old                                            78
+law new                                            A
+las old                                            A
+las new                                            FFFFFFFF
+lac old                                            FFFFFFFFFFFFFFFF
+lac new                                            0
+saad mem                                           3F2
+laid old                                           3F2
+laid new                                           3F3
+ladd old                                           3F3
+ladd new                                           3F2
+laad old                                           3F2
+laad new                                           3FC
+lawd old                                           3FC
+lawd new                                           A
+lasd old                                           A
+lasd new                                           FFFFFFFFFFFFFFFF
+lacd old                                           FFFFFFFFFFFFFFFF
+lacd new                                           0
+lbx BE[0]                                          FFFFFFFFFFFFFF81
+lbux BE[0]                                         81
+lhx BE[0..1]                                       FFFFFFFFFFFF8123
+lhux BE[0..1]                                      8123
+lwx BE[0..3]                                       FFFFFFFF81234567
+lwux BE[0..3]                                      81234567
+ldx                                                102030405060708
+qmacs.00 p0                                        28
+qmac.00 p0                                         50
+octeon semantics: 0 wrong
+[exit 0]

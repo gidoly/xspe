@@ -199,7 +199,14 @@
   ;; the Allegrex's debug registers (DR0=DRCNTL, DR1=DEPC, DR2-3=DDATA0-1, DR4=IBC, DR5=DBC,
   ;; DR8-9=IBA/IBAM, DR12-15=DBA/DBAM/DBD/DBDM; MFDR, MTDR, DBREAK, DRET)
   (dr (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (32))))
+   :type (simple-array (unsigned-byte 32) (32)))
+  ;; Cavium/Marvell Octeon multiplier and product registers (octeon.lisp)
+  (mpl0 0 :type (unsigned-byte 64))
+  (mpl1 0 :type (unsigned-byte 64))
+  (mpl2 0 :type (unsigned-byte 64))
+  (p0   0 :type (unsigned-byte 64))
+  (p1   0 :type (unsigned-byte 64))
+  (p2   0 :type (unsigned-byte 64)))
 
 ;;; pending exceptions (mips-exc): the ExcCode of Cause [MIPSIV] 5.2, plus 1
 ;;; for "illegal" (reserved instruction: no instruction of the model has

@@ -6,7 +6,7 @@
   (:export
     ;; CPU models (model.lisp, model/*.lisp)
     #:mips-models #:mips-model-isa #:mips-model-prop #:mips-model-features #:with-mips-model
-    #:r3000a #:r5900 #:vr4300 #:mips-order
+    #:r3000a #:r5900 #:vr4300 #:octeon #:mips-order
     ;; the state (state.lisp): one struct for every model
     #:mips #:make-mips #:mips-p #:copy-mips
     #:mips-gpr #:mips-gprhi #:mips-hi #:mips-lo #:mips-hi1 #:mips-lo1 #:mips-sa
@@ -58,5 +58,8 @@
     ;; registers
     #:allegrex-step #:allegrex-run #:allegrex-execute #:mips-ic #:mips-fcch #:mips-slotk #:mips-slota #:mips-vfr
     #:mips-vfc #:mips-dr
+    ;; Octeon (octeon.lisp): step/run/execute and multiplier/product registers
+    #:octeon-step #:octeon-run #:octeon-execute
+    #:mips-mpl0 #:mips-mpl1 #:mips-mpl2 #:mips-p0 #:mips-p1 #:mips-p2
     ;; the host role (enc.lisp)
     #:mips-emit32 #:mips-encoder-name))
