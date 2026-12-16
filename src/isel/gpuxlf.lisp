@@ -105,6 +105,76 @@
                                                   (make-hash-table :test 'equal))
             (and cost plan))))))
 
+  (defun xlf-static-values (steps roots)
+    "-> (values vals binds): static values of ROOTS in STEPS (each a form,
+     -1 at run time, -2 no plan), collapsing identical static branches and
+     sharing multi-use non-atomic sub-choices in BINDS"
+    (let ((step-map (make-hash-table :test 'eq))
+          (memo (make-hash-table :test 'eq))
+          (hc (make-hash-table :test 'equal))
+          (nodes nil)
+          (next-id 0))
+      (dolist (s steps) (setf (gethash (first s) step-map) (cdr s)))
+      (labels ((eval-step (v)
+                 (multiple-value-bind (val hit) (gethash v memo)
+                   (cond (hit val)
+                         ((eq v :none) -2)
+                         (t (let ((res (destructuring-bind (kind what &rest rest) (gethash v step-map)
+                                         (declare (ignore kind))
+                                         (case what
+                                           (:leaf (let ((x (gpuxl-unquote (first rest))))
+                                                    (cond ((integerp x) (ldb (byte 32 0) x))
+                                                          ((or (and (consp x) (keywordp (car x)))
+                                                               (gpuxl-array-word-p x))
+                                                           -1)
+                                                          (t `(ldb (byte 32 0) ,x)))))
+                                           (:static (let ((a (eval-step (second rest)))
+                                                          (b (eval-step (third rest))))
+                                                      (if (equal a b)
+                                                          a
+                                                          (let ((key (list (first rest) a b)))
+                                                            (or (gethash key hc)
+                                                                (let ((ref (cons :sv next-id)))
+                                                                  (push (list next-id (first rest) a b) nodes)
+                                                                  (incf next-id)
+                                                                  (setf (gethash key hc) ref)))))))
+                                           (t -1)))))
+                              (setf (gethash v memo) res)))))))
+        (let ((rvals (mapcar #'eval-step roots))
+              (node-vec (coerce (reverse nodes) 'vector))
+              (counts (make-array next-id :initial-element 0))
+              (binds nil)
+              (bound (make-array next-id :initial-element nil)))
+          (labels ((count-ref (x)
+                     (when (and (consp x) (eq (car x) :sv))
+                       (incf (aref counts (cdr x)))))
+                   (emit (x)
+                     (if (and (consp x) (eq (car x) :sv))
+                         (let ((id (cdr x)))
+                           (or (aref bound id)
+                               (let ((nd (aref node-vec id)))
+                                 `(if ,(second nd) ,(emit (third nd)) ,(emit (fourth nd))))))
+                         x)))
+            (dolist (rv rvals) (count-ref rv))
+            (dotimes (id next-id)
+              (let ((nd (aref node-vec id)))
+                (count-ref (third nd))
+                (count-ref (fourth nd))))
+            (dotimes (id next-id)
+              (when (>= (aref counts id) 2)
+                (let ((nd (aref node-vec id))
+                      (var (intern (format nil "SV-~D" id) :isel)))
+                  (push `(,var (if ,(second nd) ,(emit (third nd)) ,(emit (fourth nd)))) binds)
+                  (setf (aref bound id) var))))
+            (values (mapcar #'emit rvals) (nreverse binds)))))))
+
+  (defun xlf-static-value (steps v)
+    "static value of step V in STEPS (-1 at run time, -2 no plan)"
+    (multiple-value-bind (vals binds) (xlf-static-values steps (list v))
+      (if binds
+          `(let* ,binds (declare (type s64 ,@(mapcar #'first binds))) ,(first vals))
+          (first vals))))
+
   (defun xlf-value (name isa host insn e arrays)
     "-> (values static emit): E's value where the fields decide it (a form:
      the value, -1 at run time, -2 no plan), and the forms writing it -> its id"
@@ -114,7 +184,7 @@
           (multiple-value-bind (steps roots) (gpuxl-dag (list (cons plan :u32)))
             (if (eq (first roots) :none)
                 (values -2 `(,(gpuxl-sym name "FAIL") x ,+gpuxl-why-plan+))
-                (values (gpuxl-static-value steps (first roots))
+                (values (xlf-static-value steps (first roots))
                         (gpuxl-block name steps (list (first roots)) arrays (list (first roots)))))))))
 
   (defun xlf-fields (insn)
@@ -203,29 +273,186 @@
                 `(,k ,(funcall bind `((case eff ,@(reverse emits) (otherwise 0)))))
                 (and target `(,k ,(funcall bind (list target)))))))))
 
+  (defun xlf-flatten-and (preds)
+    "flatten nested (and ...) forms in PREDS"
+    (loop for p in preds
+          if (and (consp p) (eq (car p) 'and))
+            append (xlf-flatten-and (cdr p))
+          else
+            collect p))
+
+  (defun xlf-pred-field-val (p widths)
+    "-> (values kind field val) for a bitfield predicate P whose field is in WIDTHS, or nil"
+    (flet ((field-int (op x y)
+             (cond ((and (symbolp x) (assoc x widths) (integerp y)) (values op x y))
+                   ((and (symbolp y) (assoc y widths) (integerp x)) (values op y x)))))
+      (when (consp p)
+        (case (car p)
+          ((= eql) (and (= (length p) 3) (field-int :eq (second p) (third p))))
+          (/= (and (= (length p) 3) (field-int :ne (second p) (third p))))
+          (logbitp (and (= (length p) 3) (integerp (second p)) (symbolp (third p))
+                        (assoc (third p) widths)
+                        (values :bit (third p) (second p))))
+          (not (when (= (length p) 2)
+                 (multiple-value-bind (k f v) (xlf-pred-field-val (second p) widths)
+                   (case k
+                     (:eq (values :ne f v))
+                     (:ne (values :eq f v))
+                     (:bit (values :nbit f v))
+                     (:nbit (values :bit f v))))))))))
+
+  (defun xlf-eval-pred (p domains widths assumed-t assumed-nil)
+    "-> :true, :false, or :unknown for predicate P under DOMAINS and ASSUMED-T / ASSUMED-NIL"
+    (cond ((member p assumed-t :test #'equal) :true)
+          ((member p assumed-nil :test #'equal) :false)
+          (t (multiple-value-bind (k f v) (xlf-pred-field-val p widths)
+               (if (null k)
+                   :unknown
+                   (let ((mask (cdr (assoc f domains)))
+                         (w (cdr (assoc f widths))))
+                     (case k
+                       (:eq (if (or (< v 0) (>= v (ash 1 w)))
+                                :false
+                                (let ((bit (ash 1 v)))
+                                  (cond ((= (logand mask bit) 0) :false)
+                                        ((= mask bit) :true)
+                                        (t :unknown)))))
+                       (:ne (if (or (< v 0) (>= v (ash 1 w)))
+                                :true
+                                (let ((bit (ash 1 v)))
+                                  (cond ((= (logand mask bit) 0) :true)
+                                        ((= mask bit) :false)
+                                        (t :unknown)))))
+                       (:bit (let ((m (logand mask (loop for i below (ash 1 w) when (logbitp v i) sum (ash 1 i)))))
+                               (cond ((= m 0) :false)
+                                     ((= m mask) :true)
+                                     (t :unknown))))
+                       (:nbit (let ((m (logand mask (loop for i below (ash 1 w) unless (logbitp v i) sum (ash 1 i)))))
+                                (cond ((= m 0) :false)
+                                      ((= m mask) :true)
+                                      (t :unknown))))
+                       (t :unknown))))))))
+
+  (defun xlf-restrict-domain (p truth domains widths)
+    "DOMAINS updated with P holding (TRUTH non-nil) or failing (TRUTH nil)"
+    (multiple-value-bind (k f v) (xlf-pred-field-val p widths)
+      (when (null k) (return-from xlf-restrict-domain domains))
+      (let* ((entry (assoc f domains))
+             (mask (cdr entry))
+             (w (cdr (assoc f widths)))
+             (eff (if truth k (case k (:eq :ne) (:ne :eq) (:bit :nbit) (:nbit :bit))))
+             (new-mask
+              (case eff
+                (:eq (if (or (< v 0) (>= v (ash 1 w))) 0 (logand mask (ash 1 v))))
+                (:ne (if (or (< v 0) (>= v (ash 1 w))) mask (logand mask (lognot (ash 1 v)))))
+                (:bit (logand mask (loop for i below (ash 1 w) when (logbitp v i) sum (ash 1 i))))
+                (:nbit (logand mask (loop for i below (ash 1 w) unless (logbitp v i) sum (ash 1 i))))
+                (t mask))))
+        (if (= new-mask mask)
+            domains
+            (mapcar (lambda (d) (if (eq (car d) f) (cons f new-mask) d)) domains)))))
+
+  (defun xlf-simplify-clauses (clauses domains widths assumed-t assumed-nil)
+    "simplify ordered (PREDS . VAL) CLAUSES under DOMAINS / ASSUMED-T / ASSUMED-NIL"
+    (let ((out nil))
+      (dolist (c clauses (nreverse out))
+        (let ((kept nil) (dead nil))
+          (dolist (p (car c))
+            (ecase (xlf-eval-pred p domains widths assumed-t assumed-nil)
+              (:true nil)
+              (:false (setq dead t) (return))
+              (:unknown (push p kept))))
+          (unless dead
+            (let ((rev (nreverse kept)))
+              (push (cons rev (cdr c)) out)
+              (when (null rev) (return (nreverse out)))))))))
+
+  (defun xlf-pick-split (clauses widths)
+    "pick a predicate from the first clause of CLAUSES that resolves the most clauses"
+    (let ((best nil) (best-score -1))
+      (dolist (p (caar clauses) best)
+        (let ((pf (nth-value 1 (xlf-pred-field-val p widths)))
+              (score 0))
+          (dolist (c clauses)
+            (when (some (lambda (q)
+                          (or (equal q p)
+                              (and pf (eq pf (nth-value 1 (xlf-pred-field-val q widths))))))
+                        (car c))
+              (incf score)))
+          (when (> score best-score)
+            (setq best p best-score score))))))
+
+  (defun xlf-if-node (p a b)
+    "build (if P A B) collapsing equal branches and merging simple OR/AND chains"
+    (cond ((equal a b) a)
+          ((and (consp b) (eq (car b) 'if) (equal a (third b)))
+           (let ((q (second b)))
+             `(if ,(if (and (consp q) (eq (car q) 'or)) `(or ,p ,@(cdr q)) `(or ,p ,q))
+                  ,a ,(fourth b))))
+          ((and (consp a) (eq (car a) 'if) (equal (fourth a) b))
+           (let ((q (second a)))
+             `(if ,(if (and (consp q) (eq (car q) 'and)) `(and ,p ,@(cdr q)) `(and ,p ,q))
+                  ,(third a) ,b)))
+          (t `(if ,p ,a ,b))))
+
+  (defun xlf-decision-tree (clauses domains widths assumed-t assumed-nil)
+    "compile ordered (PREDS . VAL) CLAUSES into a compact decision tree (default -1)"
+    (let ((sc (xlf-simplify-clauses clauses domains widths assumed-t assumed-nil)))
+      (cond ((null sc) -1)
+            ((null (caar sc)) (cdar sc))
+            ((null (cdr sc))
+             (let ((preds (caar sc)) (val (cdar sc)))
+               (if (equal val -1)
+                   -1
+                   `(if ,(if (cdr preds) `(and ,@preds) (first preds)) ,val -1))))
+            (t (let* ((p (xlf-pick-split sc widths))
+                      (then-t (xlf-decision-tree
+                               sc (xlf-restrict-domain p t domains widths)
+                               widths (cons p assumed-t) assumed-nil))
+                      (else-t (xlf-decision-tree
+                               sc (xlf-restrict-domain p nil domains widths)
+                               widths assumed-t (cons p assumed-nil))))
+                 (xlf-if-node p then-t else-t))))))
+
   (defun xlf-gpr-clause (name insn variants)
     "the case clause of data instruction INSN in NAME-GPR-WRITE: the value
      it writes to register R where the fields decide it, -1 a value read at
      run time (or no variant), -2 no write of R"
-    (let* ((fields (xlf-fields insn)) (vars (mapcar #'first fields)))
+    (declare (ignore name))
+    (let* ((raw-fields (insn-fields insn))
+           (fields (xlf-fields insn)) (vars (mapcar #'first fields))
+           (widths (loop for f in raw-fields when (<= (third f) 6) collect (cons (first f) (third f))))
+           (domains (loop for w in widths collect (cons (car w) (- (ash 1 (cdr w)) 1))))
+           (clauses nil))
+      (dolist (v variants)
+        (unless (some #'seed-guard-p (second v))
+          (destructuring-bind (cost guards writes assume) v
+            (declare (ignore cost assume))
+            (let* ((preds (xlf-flatten-and (gpuxl-unquote guards)))
+                   (gpr-writes (remove-if-not (lambda (w) (eq (car (car w)) :gpr)) writes))
+                   (value -2))
+              (when gpr-writes
+                (multiple-value-bind (steps roots)
+                    (gpuxl-dag (mapcar (lambda (w) (cons (cdr w) :u32)) gpr-writes))
+                  (let* ((need-idx (loop for r in roots when (not (eq r :none)) collect r)))
+                    (multiple-value-bind (svals binds)
+                        (if need-idx (xlf-static-values steps need-idx) (values nil nil))
+                      (let ((root-vals (loop for r in roots
+                                             collect (if (eq r :none) -1 (pop svals)))))
+                        (loop for w in (reverse gpr-writes) for val in (reverse root-vals)
+                              do (unless (equal val value)
+                                   (setq value `(if (= (wrap 32 ,(gpuxl-unquote (second (car w)))) r)
+                                                    ,val
+                                                    ,value))))
+                        (when (and binds (consp value))
+                          (setq value `(let* ,binds
+                                         (declare (type s64 ,@(mapcar #'first binds)))
+                                         ,value))))))))
+              (push (cons preds value) clauses)))))
       `(,(insn-index insn)
         (let (,@fields)
           (declare (ignorable ,@vars))
-          (cond
-            ,@(loop for v in variants
-                    unless (some #'seed-guard-p (second v))
-                      collect (destructuring-bind (cost guards writes assume) v
-                                (declare (ignore cost assume))
-                                (multiple-value-bind (steps roots)
-                                    (gpuxl-dag (mapcar (lambda (w) (cons (cdr w) :u32)) writes))
-                                  (let ((value -2))
-                                    (loop for w in (reverse writes) for root in (reverse roots)
-                                          do (when (eq (car (car w)) :gpr)
-                                               (setq value `(if (= (wrap 32 ,(gpuxl-unquote (second (car w)))) r)
-                                                                ,(if (eq root :none) -1 (gpuxl-static-value steps root))
-                                                                ,value))))
-                                    `((and ,@(gpuxl-unquote guards)) ,value)))))
-            (t -1))))))
+          ,(xlf-decision-tree (nreverse clauses) domains widths nil nil)))))
 
   (defun gpuxlf-slots (code-words)
     "the slots of a translator's state that the walk and the blocks use (CODE-WORDS words)"
