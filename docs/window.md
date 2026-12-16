@@ -150,7 +150,7 @@ commits on a real lease are not tested: no test may lease a connector of this ma
 | x11_raw, x11_xcb, picture, no Present | 0 | 1: CopyArea, or Composite when scaled | at the next begin, only when both segments are in flight (GetInputFocus's reply) |
 | x11_raw, Vulkan (DRI3) | 0 | 0 past the frame's own: the GPU writes the exported image the server shows | the acquire sync file, before the PresentPixmap; a buffer's IdleNotify before it is written again |
 | none, offscreen (`--headless`, `--shot`) | 0: the screen's own buffer | — | none |
-| win_raw, picture | 0: the stores go into the DIB section | 1: StretchBlt to the window (the compositor's copy after it) | DwmFlush under FIFO, else none |
+| win_raw, picture | 0: the stores go into the DIB section | 1: StretchBlt to the window (the compositor's copy after it) | `D3DKMTWaitForVerticalBlankEvent` (fallback `DwmFlush`) under FIFO, else none |
 | win_gdi, picture | 0: the stores go into the DIB section | 1: StretchBlt to the window | none: no compositor and no vblank (the schedule paces) |
 | none, MS-DOS VBE | 0: the stores go into the linear framebuffer | — | none (no flip: the stores can tear) |
 | wayland_raw, display memory in place (`guest` `dmabuf`) | 0: the compositor samples the guest's display buffer, a udmabuf of guest memory's own pages | 0 past the compositor's own (a flip where it can scan the buffer out) | none: a buffer that the window holds still is not shown in place, and that frame is copied (counted, said once) |
@@ -219,7 +219,7 @@ The table lists every call that can wait and what it waits on. All other calls o
 | Vulkan, direct | `vkQueuePresentKHR` | the driver's queue submission (no vblank in these modes) | the frame's thread, once for all windows |
 | win_raw | `win_open`, `win_close` | the pump thread's answer (the window made or destroyed) | open and close only |
 | win_raw | the pump thread's `GetMessage` | the next message | the pump thread only: DefWindowProc's modal move/size loop (SC_MOVE, SC_SIZE) also blocks only that thread [W32-SIZEMOVE] |
-| win_raw | `win_pic_show` under FIFO | DwmFlush: the compositor's next frame [W32-DWM] | each picture shown |
+| win_raw | `win_pic_show` under FIFO | `D3DKMTWaitForVerticalBlankEvent` on the output's adapter (fallback `DwmFlush` [W32-DWM]) | each picture shown |
 | MS-DOS VBE | X_VBE (the loader's real-mode int 10h 4F00/4F01/4F02) | the BIOS | the first picture, and a size change |
 
 **x11_raw as a command ISA.** Every request is an issue: `xr_req` encodes it into the ring and returns at once, and
@@ -540,6 +540,10 @@ for now. x11_raw allocates no buffers (it has no GBM), so on X11 the GPU host ex
 - `window_win_gdi_{1,2}`: the same for win_gdi, built by mingw-w64's gcc as a Windows 98 program and run by wine
   as win_raw is (without wine, compiled only). On Windows 98 itself (the D600, docs/run.md, "Windows 98") both
   pass: the pictures read back at 1x and 2x, full screen at 1024 x 768, the pumps within 37.7 us.
+- `window_win_frame`, `window_win_frame_refuse` (`WIN32` only): `tests/window/winframe.c` tests `win_raw`'s
+  `frame_crtc` (DXGI output + DWM-composited vs exclusive / independent-flip) and `frame_vblank` (live
+  `D3DKMTWaitForVerticalBlankEvent`, live D3D11/DXGI `IDXGISwapChain::GetFrameStatistics`, and mock COM
+  transitions), plus named refusal in `win_gdi` (`CTIL_WINDOW_GDI`) and when `GetFrameStatistics` fails.
 - tests/window/screens.py: the DS card tests/sys/nds/show9.s (a gradient on the top screen, magenta on the bottom)
   headless, then in windows on an Xvfb of its own. Each window's pixels (xwd) must equal the headless picture at the
   places the layout gives, and black elsewhere: mux on and mux off show the same pixels for each screen.
@@ -565,7 +569,14 @@ the assumed one); each Present completion of window 0 (the machine's
 frames) that showed a picture (not skipped) is the stamp of the frame it
 showed, whose number
 (`frame_next`, the one screen.c's `frame_shown` gives the show) the
-PresentPixmap keeps under its serial.
+PresentPixmap keeps under its serial. `win_raw` (`winwin.c`) does both too: `frame_crtc` identifies the DXGI
+output window 0 is on (`IDXGIFactory1` / `IDXGISwapChain::GetContainingOutput`) and distinguishes a
+DWM-composited desktop (`0`, `DwmIsCompositionEnabled`) from exclusive fullscreen (`GetFullscreenState` /
+`IDXGIOutput::GetFrameStatistics`) or independent-flip mode (`IDXGISwapChainMedia::GetFrameStatisticsMedia`, `1`);
+`frame_vblank` stamps each frame tagged via `frame_next` from `IDXGISwapChain::GetFrameStatistics` (`PresentCount`,
+`SyncQPCTime` in monotonic QPC nanoseconds, `SyncRefreshCount`) when a swapchain is attached (`win_dxgi_swapchain` /
+`win_dxgi_presented`), or `D3DKMTWaitForVerticalBlankEvent` on the `win_pic_show` FIFO path, refusing by name on
+stderr when neither is available (including `win_gdi`).
 
 [XPROTO] [XCB] [ICCCM] [EWMH] [MIT-SHM] [RENDER] [RANDR] [PRESENT] [DRI3PROTO] [XI2PROTO] [XFIXES] [BIGREQ]
 [XLIB-XCB] [VK-WSI] [VK-DMABUF] [SDL3] [XVFB] [VK-WIN32] [VBE3] [BOCHSVBE] [W32-MSG]

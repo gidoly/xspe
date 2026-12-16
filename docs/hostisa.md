@@ -699,7 +699,11 @@ assumed and the statistics say "(assumed)". x11_xcb and x11_xlib
 query (a display's server has one, a GPU's driver; Xvfb none), and
 refuse by name where the server has no RandR 1.4; window 0's Present
 completions (not skipped) are `frame_vblank`'s stamps, each of the
-frame it showed (`frame_next` at its PresentPixmap, under its serial). `KIT_FRAME_TABLE=0` keeps
+frame it showed (`frame_next` at its PresentPixmap, under its serial). `win_raw` (`winwin.c`) reports
+`frame_crtc` from the DXGI output window 0 is on (distinguishing DWM-composited desktop `0` from exclusive
+or independent-flip `1`) and stamps `frame_vblank` (tagged via `frame_next`) from DXGI `GetFrameStatistics`
+(`PresentCount`, `SyncQPCTime` converted to monotonic QPC nanoseconds) or `D3DKMTWaitForVerticalBlankEvent` on the
+active present path, refusing clearly by name when neither is available. `KIT_FRAME_TABLE=0` keeps
 today's order (pace-wait, the display thread) to compare;
 `KIT_FRAME_STATS=1` (2: each Vulkan call too) says at the exit the
 latency from a frame's start to the vblank that showed it (its present's

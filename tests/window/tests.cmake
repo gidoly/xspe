@@ -176,3 +176,13 @@ if(XSPE_TEST_WIN32_CC AND NOT WIN32)
             TIMEOUT 300)
     endforeach()
 endif()
+if(WIN32)
+    add_test(NAME window_win_frame
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/winframe -DHOST=win_raw -P ${window_t}/winframe.cmake)
+    set_tests_properties(window_win_frame PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
+    add_test(NAME window_win_frame_refuse
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/winframe -DHOST=win_gdi -P ${window_t}/winframe.cmake)
+    set_tests_properties(window_win_frame_refuse PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
+endif()

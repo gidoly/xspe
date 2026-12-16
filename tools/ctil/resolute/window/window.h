@@ -350,6 +350,14 @@ int CTIL_N(win_vk_surface)(uint32_t w, VkInstance instance, VkSurfaceKHR *surfac
  * a DXGI swapchain's window (dx12, XSPE_WINDOW_HOST=win), Metal's CAMetalLayer (sdl), a raw GPU's dma-buf scanned
  * out by the window system (i915) -> 0 with *OUT set, or -1 said */
 int CTIL_N(win_dxgi_hwnd)(uint32_t w, void **out);
+#ifdef CTIL_WINDOW_WIN
+/* a DXGI swapchain on window W (win_raw): attaches/detaches IDXGISwapChain *SWAPCHAIN (takes a COM reference via
+ * AddRef and Releases it on replacement, NULL detach, or win_close), records a Present with its PRESENT_COUNT
+ * tagged via frame_next(), and updates frame_crtc / frame_vblank from DXGI GetFrameStatistics -> 0, or -1 refused
+ * by name on stderr */
+int CTIL_N(win_dxgi_swapchain)(uint32_t w, void *swapchain);
+int CTIL_N(win_dxgi_presented)(uint32_t w, uint32_t present_count);
+#endif
 int CTIL_N(win_metal_layer)(uint32_t w, void **out);
 int CTIL_N(win_dmabuf_present)(uint32_t w, int fd, uint32_t width, uint32_t height, uint32_t stride, uint32_t fourcc);
 

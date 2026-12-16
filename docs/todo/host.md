@@ -15,7 +15,7 @@ frame end to show 16.6 to 1.7 ms (sw) and 15.0 to 3.0 ms (vk).
    it; price the present from the build's vklimits extensions.
 3. **io_uring in the kit:** 2.6 times less late than epoll on launchpad (Linux 6.12). framewait.h stops the
    build on Linux today. Proposal: port tests/hostisa/waitlinux.c into framewait.h with a Linux kit test.
-   Also missing: event ports, /dev/poll, pollset; frame waits on win32 and dos (table off there).
+   Also missing: event ports, /dev/poll, pollset; frame waits on win32 and dos (table off there; `winwin.c` now reports `frame_crtc` and `frame_vblank` via DXGI/D3DKMT).
 4. **The resolute conversion proof** needs a ctil form that emits a call sequence from a table. Proposal:
    that form first, then DOS port I/O (VBE, the retrace, the 8042, the gameport).
 5. **Declared, not measured:** i915 raw, Adreno, Mali, Metal, DOS VBE, Android, the sdl3 and none windows,

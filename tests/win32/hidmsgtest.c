@@ -28,6 +28,7 @@
 
 #include "../../tools/ctil/resolute/hid/hid.h"
 #include "../../tools/ctil/resolute/window/window.h"
+#include "framenone.h"
 
 /* the platform's clock (unix.c's): window.c's none back end reads it */
 uint64_t CTIL_N(host_real_usec)(void) { return 1; }

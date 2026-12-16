@@ -37,9 +37,11 @@
 #include <windows.h>
 #endif
 #include "window.h"
-#if defined(CTIL_WINDOW_X11_XCB) || defined(CTIL_WINDOW_X11_XLIB)
+#if defined(CTIL_WINDOW_X11_XCB) || defined(CTIL_WINDOW_X11_XLIB) || defined(CTIL_WINDOW_WIN_RAW)
 #include "hostframe.h"
 #define T_FRAME 1
+#elif defined(CTIL_WINDOW_WIN)
+#include "framenone.h"
 #endif
 
 /* the platform's clock (unix.c's): window.c's none back end reads it */
@@ -292,6 +294,14 @@ int main(void)
 		CTIL_N(host_win_title)(w, 0);
 	}
 	CTIL_N(host_win_pump)();
+#if defined(CTIL_WINDOW_WIN_RAW) && defined(T_FRAME)
+	if (t_crtc_calls) {
+		CHECK(t_crtc_calls == 1 && (t_crtc_said == 0 || t_crtc_said == 1),
+		      "the display's kind: frame_crtc called %d times, said %d", t_crtc_calls, t_crtc_said);
+		printf("the display's kind: %s (DXGI output + DWM)\n",
+		       t_crtc_said ? "exclusive or independent-flip" : "DWM-composited desktop");
+	}
+#endif
 #if defined(CTIL_WINDOW_WIN)
 	{
 		/* the pump only posts to the pump thread: a thousand of them, none waiting (a millisecond each at most), the
