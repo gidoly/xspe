@@ -135,28 +135,58 @@
   (defvar *cover-cycle* nil
     "set when a cover met an expression whose own cover was under way")
 
+  (defvar *cover-cycle-keys* nil
+    "the pending tokens ((:pending . key) ...) of the covers under way that the
+     cover being made met (a cycle), its own left out: what a cover kept in
+     *COVER-SCRATCH* depends on")
+
   (defvar *cover-scratch* nil
     "((memo . table) ...), an entry for each memo table that has a cover from
      the top (COVER) under way: the covers that met a cycle during it (TABLE
      is nil until the first is kept). Such a cover left out the ways through
-     an expression whose cover was under way, so it is true only there. The
-     memo table keeps only the other covers, so a cover from the top gives the
-     same plan whatever was covered before. A cover with another memo table
-     (a lane's body, with its own operands) is a cover from the top of its
-     own: it does not read these")
+     an expression whose cover was under way, so it is true only there. Each
+     keeps the covers under way that it met (*COVER-CYCLE-KEYS*). A failure is
+     covered again at most once where one of those has found a plan since
+     (COVER-FOUND-P), as the way through that one is open now: the SPU's SFX on
+     A64, (- y x (- 1 c)), its y - x first met under the cover of
+     (wrap 32 (- y x)), kept no cover, and the subtraction lost to
+     SUB-IS-ADD-COMPLEMENT's add of the complement, 4516 -> 6273 (4015 with the
+     failure covered again). The memo table keeps only the other covers, so a
+     cover from the top gives the same plan whatever was covered before. A
+     cover with another memo table (a lane's body, with its own operands) is a
+     cover from the top of its own: it does not read these")
+
+  (defvar *cover-revalidate* t
+    "nil while a failure kept in *COVER-SCRATCH* is covered again (COVER-1): the
+     covers under it read what is kept")
+
+  (defun merge-cycle-keys (keys into)
+    "add each still-pending token in KEYS to INTO, deduplicated by EQ"
+    (dolist (k keys into)
+      (when (eq (car k) :pending)
+        (pushnew k into :test #'eq))))
+
+  (defun cover-found-p (memo scratch key)
+    "has the cover of KEY, under way when a failure kept in SCRATCH met it, found a plan since: in MEMO or in
+     SCRATCH, with a cost"
+    (let ((m (gethash key memo)))
+      (or (and (consp m) (not (eq (car m) :pending)) (car m) t)
+          (let ((s (gethash key scratch))) (and s (first s) t)))))
 
   (defun cover-keep (memo key cost plan)
     "keep the cover of KEY: in MEMO when it met no cycle, else in MEMO's table
-     of *COVER-SCRATCH* (a failure met that way not at all when
-     *COVER-RETRY-CYCLES*)"
+     of *COVER-SCRATCH* with the still-pending covers under way it met and
+     whether it was already revalidated (a failure met that way not at all
+     when *COVER-RETRY-CYCLES*)"
     (cond ((not *cover-cycle*)
            (setf (gethash key memo) (cons cost plan)))
           (t
            (remhash key memo)
            (unless (and (null cost) *cover-retry-cycles*)
-             (let ((entry (assoc memo *cover-scratch* :test #'eq)))
+             (let ((entry (assoc memo *cover-scratch* :test #'eq))
+                   (deps (and *cover-cycle-keys* (merge-cycle-keys *cover-cycle-keys* nil))))
                (setf (gethash key (or (cdr entry) (setf (cdr entry) (make-hash-table :test 'equal))))
-                     (cons cost plan)))))))
+                     (list cost plan deps (not *cover-revalidate*))))))))
 
   (defvar *static-p* nil
     "a function (expr) -> true when EXPR is known when a guest instruction is
@@ -832,7 +862,10 @@
     "COVER's cover of EXPR, with MEMO's table of the covers that meet a cycle (*COVER-SCRATCH*)"
     (if (assoc memo *cover-scratch* :test #'eq)
         (cover-1 expr kind leaves memo)
-        (let ((*cover-scratch* (cons (cons memo nil) *cover-scratch*)))
+        ;; (the covers under way it meets are its memo's, which another memo's covers do not depend on)
+        (let ((*cover-scratch* (cons (cons memo nil) *cover-scratch*))
+              (*cover-cycle* nil)
+              (*cover-cycle-keys* nil))
           (cover-1 expr kind leaves memo))))
 
   (defvar *held-leaves* nil
@@ -876,8 +909,9 @@
     (let ((key (list expr kind)))
       (multiple-value-bind (hit found) (gethash key memo)
         (when found
-          (when (eq hit :pending)
+          (when (and (consp hit) (eq (car hit) :pending))
             (setq *cover-cycle* t)
+            (pushnew hit *cover-cycle-keys* :test #'eq)
             (return-from cover-1 (values nil nil)))
           (return-from cover-1 (values (car hit) (cdr hit)))))
       ;; a node the cover computes: work an effort budget counts (core's EFFORT-CHECK, worker.lisp)
@@ -886,86 +920,111 @@
         (when scratch
           (multiple-value-bind (hit found) (gethash key scratch)
             (when found
-              (setq *cover-cycle* t)    ; true only under the cover under way
-              (return-from cover-1 (values (car hit) (cdr hit)))))))
-      (setf (gethash key memo) :pending) ; cycle guard
-      (let ((best nil) (best-plan nil) (outer *cover-cycle*) (rewritten nil))
-        (setq *cover-cycle* nil)
-        (when (if *leaf-p*
-                  (funcall *leaf-p* expr kind leaves)
-                  (and (eq kind :u32)
-                       (or (member expr leaves) (integerp expr)
-                           (and (consp expr) (not (mentions-p expr leaves))
-                                (not (mentions-p expr '(if)))))))
-          (let ((lp (list :leaf expr)))
-            (setq best (if *plan-cost*
-                           (funcall *plan-cost* lp kind)
-                           (if *leaf-cost* (funcall *leaf-cost* expr kind) 0))
-                  best-plan lp)))
-        ;; an immediate that does not fit; a register of an operand file (a kind (:rf F w), host.lisp) is
-        ;; covered by tiles as a GPR is
-        (when (and (consp kind) (not (eq (car kind) :rf)) (null best))
-          (setf (gethash key memo) (cons nil nil) *cover-cycle* outer)
-          (return-from cover-1 (values nil nil)))
-        ;; a choice made when the instruction is translated
-        (when (and (null best) *static-p* (consp expr) (eq (car expr) 'if) (= (length expr) 4)
-                   (funcall *static-p* (second expr)))
-          (multiple-value-bind (ca pa) (cover-branch (third expr) (second expr) t kind leaves memo)
-            (multiple-value-bind (cb pb) (cover-branch (fourth expr) (second expr) nil kind leaves memo)
-              (let ((c (and (or ca cb) (max (or ca 0) (or cb 0)))))
-                (cover-keep memo key c (and c (list :static (second expr) pa pb)))
-                (setq *cover-cycle* (or outer *cover-cycle*))
-                (return-from cover-1 (values c (and c (list :static (second expr) pa pb))))))))
-        ;; a 0/1 flag as a lane: select 1 or 0 on the condition
-        (when (and (eq kind :u32) (consp expr) (eq (car expr) 'b2i))
-          (multiple-value-bind (c plan) (cover `(if (= ,expr 1) 1 0) kind leaves memo)
-            (when (and c (cover-better-p c plan best best-plan kind))
-              (setq best c best-plan plan))))
-        ;; a lane map (or a whole-register logic form), lane by lane with the
-        ;; tiles' lane bodies
-        (when (and *lane-cover* (consp expr) (member (car expr) '(vmap vsplat logand logior logxor wrap bswap dpb ash ldb bit-field rotl)))
-          (multiple-value-bind (c plan) (funcall *lane-cover* expr kind leaves memo)
-            ;; priced as the tiles' plans below are, by the host's plan cost when it has one
-            (let ((c (if (and c *plan-cost*) (funcall *plan-cost* plan kind) c)))
+              ;; a failure: true only while no cover under way that it met has since found a plan
+              ;; (covered again at most once: FOURTH HIT marks already revalidated; what that cover
+              ;; reads is kept as it is)
+              (if (or (first hit) (fourth hit) (not *cover-revalidate*)
+                      (notany (lambda (k) (and (null (car k)) (cover-found-p memo scratch (cdr k))))
+                              (third hit)))
+                  (progn
+                    (setq *cover-cycle* t)
+                    (when (third hit)
+                      (setq *cover-cycle-keys* (merge-cycle-keys (third hit) *cover-cycle-keys*)))
+                    (return-from cover-1 (values (first hit) (second hit))))
+                  (progn
+                    (remhash key scratch)
+                    (let ((*cover-revalidate* nil))
+                      (return-from cover-1 (cover-1 expr kind leaves memo)))))))))
+      (let ((pending (cons :pending key)))
+        (setf (gethash key memo) pending) ; cycle guard
+        (let ((best nil) (best-plan nil) (outer *cover-cycle*) (outer-keys *cover-cycle-keys*) (rewritten nil))
+          (setq *cover-cycle* nil *cover-cycle-keys* nil)
+          (when (if *leaf-p*
+                    (funcall *leaf-p* expr kind leaves)
+                    (and (eq kind :u32)
+                         (or (member expr leaves) (integerp expr)
+                             (and (consp expr) (not (mentions-p expr leaves))
+                                  (not (mentions-p expr '(if)))))))
+            (let ((lp (list :leaf expr)))
+              (setq best (if *plan-cost*
+                             (funcall *plan-cost* lp kind)
+                             (if *leaf-cost* (funcall *leaf-cost* expr kind) 0))
+                    best-plan lp)))
+          ;; an immediate that does not fit; a register of an operand file (a kind (:rf F w), host.lisp) is
+          ;; covered by tiles as a GPR is
+          (when (and (consp kind) (not (eq (car kind) :rf)) (null best))
+            (setf (car pending) nil
+                  (gethash key memo) (cons nil nil)
+                  *cover-cycle* outer
+                  *cover-cycle-keys* outer-keys)
+            (return-from cover-1 (values nil nil)))
+          ;; a choice made when the instruction is translated
+          (when (and (null best) *static-p* (consp expr) (eq (car expr) 'if) (= (length expr) 4)
+                     (funcall *static-p* (second expr)))
+            (multiple-value-bind (ca pa) (cover-branch (third expr) (second expr) t kind leaves memo)
+              (multiple-value-bind (cb pb) (cover-branch (fourth expr) (second expr) nil kind leaves memo)
+                (let ((c (and (or ca cb) (max (or ca 0) (or cb 0)))))
+                  (setf (car pending) nil)
+                  (cover-keep memo key c (and c (list :static (second expr) pa pb)))
+                  (setq *cover-cycle* (or outer *cover-cycle*)
+                        *cover-cycle-keys* (if *cover-cycle-keys*
+                                               (merge-cycle-keys *cover-cycle-keys* outer-keys)
+                                               outer-keys))
+                  (return-from cover-1 (values c (and c (list :static (second expr) pa pb))))))))
+          ;; a 0/1 flag as a lane: select 1 or 0 on the condition
+          (when (and (eq kind :u32) (consp expr) (eq (car expr) 'b2i))
+            (multiple-value-bind (c plan) (cover `(if (= ,expr 1) 1 0) kind leaves memo)
               (when (and c (cover-better-p c plan best best-plan kind))
-                (setq best c best-plan plan)))))
-        (when *alternatives*
-          (dolist (r (funcall *alternatives* expr kind))
-            (multiple-value-bind (c plan) (cover r kind leaves memo)
-              (when (and c (cover-better-p c plan best best-plan kind))
-                (setq best c best-plan plan)))))
-        ;; (each simplified before its tests are made explicit: a test the simplifier decides, a constant
-        ;; divisor's zerop, is gone rather than a select the host may have no tile for)
-        (dolist (r (rewrites-of expr))
-          (multiple-value-bind (c plan) (cover (simp (explicit-conditions (simp r))) kind leaves memo)
-            (when (and c (cover-better-p c plan best best-plan kind nil t))
-              (setq best c best-plan plan rewritten t))))
-        (unless (eql best 0)
-          (dolist (tile (tiles-for expr))
-            (when (equal (getf tile :rkind) kind)
-              (let ((b (multiple-value-bind (body guard) (tile-defined-body tile)
-                         (let ((b (unify body expr (getf tile :params) nil)))
-                           (if (or (eq b :fail) (null guard) (guard-false-p (sublis b guard))) b :fail)))))
-                (unless (eq b :fail)
-                  (let ((total (funcall *tile-cost* (getf tile :op) (getf tile :rkind))) (plans nil) (ok t))
-                    (loop for p in (getf tile :params) for k in (getf tile :okinds)
-                          while ok
-                          do (let* ((sub (assoc p b))
-                                    (target (and sub (if *bind-target*
-                                                         (funcall *bind-target* tile p k (cdr sub))
-                                                         (cdr sub)))))
-                               (if (or (null sub) (eq target :reject))
-                                   (setq ok nil)
-                                   (multiple-value-bind (c plan) (cover target k leaves memo)
-                                     (if c (progn (incf total c) (push plan plans)) (setq ok nil))))))
-                    (when ok
-                      (let* ((cand (list* :op (getf tile :op) kind (getf tile :okinds) (nreverse plans)))
-                             (cost (if *plan-cost* (funcall *plan-cost* cand kind) total)))
-                        (when (cover-better-p cost cand best best-plan kind rewritten)
-                          (setq best cost best-plan cand rewritten nil))))))))))
-        (cover-keep memo key best best-plan)
-        (setq *cover-cycle* (or outer *cover-cycle*))
-        (values best best-plan))))
+                (setq best c best-plan plan))))
+          ;; a lane map (or a whole-register logic form), lane by lane with the
+          ;; tiles' lane bodies
+          (when (and *lane-cover* (consp expr) (member (car expr) '(vmap vsplat logand logior logxor wrap bswap dpb ash ldb bit-field rotl)))
+            (multiple-value-bind (c plan) (funcall *lane-cover* expr kind leaves memo)
+              ;; priced as the tiles' plans below are, by the host's plan cost when it has one
+              (let ((c (if (and c *plan-cost*) (funcall *plan-cost* plan kind) c)))
+                (when (and c (cover-better-p c plan best best-plan kind))
+                  (setq best c best-plan plan)))))
+          (when *alternatives*
+            (dolist (r (funcall *alternatives* expr kind))
+              (multiple-value-bind (c plan) (cover r kind leaves memo)
+                (when (and c (cover-better-p c plan best best-plan kind))
+                  (setq best c best-plan plan)))))
+          ;; (each simplified before its tests are made explicit: a test the simplifier decides, a constant
+          ;; divisor's zerop, is gone rather than a select the host may have no tile for)
+          (dolist (r (rewrites-of expr))
+            (multiple-value-bind (c plan) (cover (simp (explicit-conditions (simp r))) kind leaves memo)
+              (when (and c (cover-better-p c plan best best-plan kind nil t))
+                (setq best c best-plan plan rewritten t))))
+          (unless (eql best 0)
+            (dolist (tile (tiles-for expr))
+              (when (equal (getf tile :rkind) kind)
+                (let ((b (multiple-value-bind (body guard) (tile-defined-body tile)
+                           (let ((b (unify body expr (getf tile :params) nil)))
+                             (if (or (eq b :fail) (null guard) (guard-false-p (sublis b guard))) b :fail)))))
+                  (unless (eq b :fail)
+                    (let ((total (funcall *tile-cost* (getf tile :op) (getf tile :rkind))) (plans nil) (ok t))
+                      (loop for p in (getf tile :params) for k in (getf tile :okinds)
+                            while ok
+                            do (let* ((sub (assoc p b))
+                                      (target (and sub (if *bind-target*
+                                                           (funcall *bind-target* tile p k (cdr sub))
+                                                           (cdr sub)))))
+                                 (if (or (null sub) (eq target :reject))
+                                     (setq ok nil)
+                                     (multiple-value-bind (c plan) (cover target k leaves memo)
+                                       (if c (progn (incf total c) (push plan plans)) (setq ok nil))))))
+                      (when ok
+                        (let* ((cand (list* :op (getf tile :op) kind (getf tile :okinds) (nreverse plans)))
+                               (cost (if *plan-cost* (funcall *plan-cost* cand kind) total)))
+                          (when (cover-better-p cost cand best best-plan kind rewritten)
+                            (setq best cost best-plan cand rewritten nil))))))))))
+          (setf (car pending) nil)
+          (cover-keep memo key best best-plan)
+          (setq *cover-cycle* (or outer *cover-cycle*)
+                *cover-cycle-keys* (if *cover-cycle-keys*
+                                       (merge-cycle-keys *cover-cycle-keys* outer-keys)
+                                       outer-keys))
+          (values best best-plan)))))
   (defun plan-children (plan)
     "the sub-plans of PLAN: a form's operands, a static choice's branches"
     (case (car plan)
