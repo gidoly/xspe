@@ -1,0 +1,5 @@
+model=sm53 sm=sm_53 arch=:MAXWELL bits=64 gpr=255 ugpr=0
+has control-words=T uniform=NIL tensor=NIL qmma=NIL
+case=maxwell-64 cost-model=nil
+no-cost op-class=NIL op-pipe=NIL units=NIL pair=NIL occ=NIL
+[exit 0]
