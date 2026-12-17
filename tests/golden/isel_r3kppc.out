@@ -1,6 +1,6 @@
 ppc64 host abi: ppc64-elf, sp R1, link LR, align 16, red-zone 288, args 8/13/12, callee-saved 18, reserved toc=R2 tls=R13
 ppc64 icache flush: 7C00186C 7C0004AC 7C001FAC 4C00012C
-ppc64 derived tiles: 175 total, 89 of 89 SAT-checked against DEFPPU
+ppc64 derived tiles: 176 total, 89 of 89 SAT-checked against DEFPPU
 r3000a -> ppu: 29 one-result instructions, 27 covered
   add cost 2 (:OP (:CLRLWI 32) :I64 (:I64) (:OP ISA.PPC::ADD :I64 (:I64 :I64) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF (:REG ISA.MIPS::RT))))
   addi cost 2 (:OP (:CLRLWI 32) :I64 (:I64) (:OP ISA.PPC::ADDI :I64 (:I64 (:FIELD 16)) (:LEAF (:REG ISA.MIPS::RS)) (:LEAF ISA.MIPS::IMM)))
