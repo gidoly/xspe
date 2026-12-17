@@ -279,6 +279,14 @@ if(WIN32 AND grvdxil_dxil_dll)
             -P ${CMAKE_CURRENT_LIST_DIR}/grvdxilgpu.cmake)
     set_tests_properties(isel_grvdxil_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endif()
+set(grvdxil_gfx_in ${XSPE_CORE} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${grvspv_grv_exact}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_exact}
+    ${CMAKE_CURRENT_LIST_DIR}/grvdxil_gfx.lisp)
+add_test(NAME isel_grvdxil_gfx
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvdxil_gfx.rsp
+        -DDXC=${XSPE_DXC_GRV} -DDXILVAL=${grvdxil_dxilval_target} -DDXIL_DLL=${grvdxil_dxil_dll}
+        "-DINPUT=${grvdxil_gfx_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvdxil_gfx
+        -P ${CMAKE_CURRENT_LIST_DIR}/grvdxilgfx.cmake)
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     add_test(NAME isel_grvspv_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvspv_gpu.rsp
