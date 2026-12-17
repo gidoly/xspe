@@ -1,4 +1,4 @@
-spu -> x86-64 in a PS3 build (hle: the FPSCR's flags left out): 191 of 194 instructions covered
+spu -> x86-64 in a PS3 build (hle: the FPSCR's flags left out): 192 of 194 instructions covered
 fa: cost 49868, 100 tiles (6376 as a tree)
 fs: cost 51202, 102 tiles (6576 as a tree)
 fm: cost 26128, 68 tiles (286 as a tree)

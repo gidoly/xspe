@@ -1,3 +1,3 @@
 *ppu-x86-tilings*: kept, and (ppu-x86-tilings) gives them
-*spu-x86-tilings*: kept, and (spu-x86-tilings) gives them
+spux86-plans: kept, and (auto-pair-plans-for 'spu :x86) gives them
 [exit 0]

@@ -14,16 +14,27 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *rec-plans*
     '((*ppu-x86-tilings* ppu-x86-tilings)
-      (*spu-x86-tilings* spu-x86-tilings)
       (*ppu-i386-tilings* ppu-i386-tilings)
       (*spu-i386-tilings* spu-i386-tilings)
       (*a64-x86-tilings* a64-x86-tilings)
       (*m68k-x86-tilings* m68k-x86-tilings)
       (*vu-x86-tilings* vu-x86-tilings))
     "the pairs whose plans the recompiler takes, (VARIABLE FUNCTION) each: FUNCTION's plans are
-     kept in VARIABLE")
+     kept in VARIABLE. An auto pair (DEFINE-AUTO-PAIR, autopair.lisp) needs no row: it keeps its own
+     (REC-AUTO-PAIRS)")
 
   ;; the pairs of the build: those whose files it loaded
   (loop for (var fn) in *rec-plans*
         when (fboundp fn)
-          do (setf (symbol-value var) (funcall fn))))
+          do (setf (symbol-value var) (funcall fn)))
+  (defun rec-auto-pairs ()
+    "the auto pairs (*AUTO-PAIRS*'s entries) whose plans this file keeps: those the machine's recompiler
+     takes, the build model's :rec (XSPE_MACHINE_REC_PAIRS: cmake/switch.cmake); with no build model (a test
+     that loads the pairs it needs), each the load declares"
+    (let ((bm (core::find-model 'core::build nil)))
+      (remove-if-not (lambda (p) (or (null bm) (member (fourth p) (getf bm :rec) :test #'string-equal)))
+                     *auto-pairs*)))
+
+  ;; and its auto pairs, each in its own variable (AUTO-PAIR-PLANS-FOR)
+  (dolist (p (rec-auto-pairs))
+    (funcall (third p))))

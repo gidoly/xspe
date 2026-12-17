@@ -39,8 +39,9 @@
 
 ;; 2. Every SPU instruction the tiles cover: its plan (128-bit values in XMM
 ;;    forms the cost model prices), 8 samples of the whole state, then the
-;;    proof of each write. The plans come from the build's search cache when
-;;    it has them for these inputs (PAIR-SEARCH): a warm run skips the search.
+;;    proof of each write. The plans are the auto pair's (spux86.lisp,
+;;    AUTO-PAIR-PLANS), from the build's search cache when it has them for
+;;    these inputs: a warm run skips the search.
 (setq *spu-x86-tilings* (spu-x86-tilings))
 (print-spu-x86 8)
 (print-spu-x86-proofs)

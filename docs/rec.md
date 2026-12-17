@@ -541,7 +541,8 @@ store, refused at build time when the HLE's SPU pool is larger), its
 own writes reach the table through the local store's write hook
 (`spu-mem-wrote`), its block ends come from its semantics (a write of npc,
 or a call into the machine: a channel, a stop, a halt). An instruction
-isel covers on the x86-64 table (`isel:spu-x86-tilings`) is emitted from
+isel covers on the x86-64 table (`isel:spu-x86-tilings`: the auto pair's
+plans, `define-auto-pair "spux86"`) is emitted from
 its plan, its 128-bit registers in XMM temporaries (`vec.lisp`) and its
 local store through the declared space (`(define-rec-space isa.spu::spu)`,
 `space.lisp`: a native store calls `spu-mem-wrote`, and a hit on a code

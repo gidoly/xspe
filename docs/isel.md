@@ -732,12 +732,15 @@ A kit gets the plans its recompiler takes right after isel:
 host, calls the function of each pair of `*rec-plans*` the build loads
 (plans made ahead, as the PPU's in `gen/`, which `cmake/kit.cmake` loads just
 before it, or a PAIR-SEARCH) and keeps the plans in the pair's variable,
-where `define-rec-guest`'s `:plans` takes them. What ctil read before that
+where `define-rec-guest`'s `:plans` takes them; an auto pair
+(`define-auto-pair`, as the SPU's) needs no row there: recplans.lisp asks each
+for its plans, which it keeps in its own variable. What ctil read before that
 search ends with isel, before the machine's own areas, so an edit to the
 machine's system (`src/sys`, `src/core/sched`: an HLE file) finds the plans in the
 cache. The rec tests load it before the recompiler too: `rec_search` stops
 there, and `rec_recplans` checks that each pair's variable holds its plans
-and that the recompiler's call gives that same list.
+and that the recompiler's call gives that same list (an auto pair's, asked by
+its guest and host: `auto-pair-plans-for`).
 
 The plans become run-time emitters in the PPU recompiler, `src/rec`
 ([rec.md](rec.md)).
