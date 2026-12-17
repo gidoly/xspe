@@ -9,6 +9,21 @@ foreach(_m sm53 sm75 sm80 sm86 sm87 sm89 sm90 sm90a sm100 sm103 sm110 sm120 sm12
     xspe_eval_test(nvsass_${_m} ${XSPE_CORE} ${XSPE_NVSASS_${_M}} ${nvsass_t}/core.lisp)
 endforeach()
 xspe_eval_test(nvsass_all_costs ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${XSPE_NVSASS_ALL_COSTS} ${nvsass_t}/all_costs.lisp)
+xspe_eval_test(nvsass_sidl_api ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${nvsass_t}/sidl_api.lisp)
+if(XSPE_DOCUMENTSASS_DIR)
+    add_test(NAME nvsass_sidl_build
+        COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target nvsass_sidl_gen)
+    set_tests_properties(nvsass_sidl_build PROPERTIES FIXTURES_SETUP nvsass_sidl_tables)
+endif()
+add_test(NAME nvsass_sidl
+    COMMAND $<TARGET_FILE:ctil> --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${XSPE_NVSASS_ALL_SIDL} ${nvsass_t}/sidl.lisp)
+set_tests_properties(nvsass_sidl PROPERTIES
+    SKIP_REGULAR_EXPRESSION "skipped: no DocumentSASS dir"
+    PASS_REGULAR_EXPRESSION "PASS")
+if(XSPE_DOCUMENTSASS_DIR)
+    set_tests_properties(nvsass_sidl PROPERTIES FIXTURES_REQUIRED nvsass_sidl_tables)
+endif()
 
 # SM86 (Ampere) encodings, semantics, batch, guest warp program, assembler, cost, and host interface
 xspe_eval_test(sm86_enc ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${nvsass_t}/sm86_enc.lisp)

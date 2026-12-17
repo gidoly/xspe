@@ -28,6 +28,13 @@ endif()
 file(GLOB XSPE_NVSASS_ALL_COSTS ${CMAKE_CURRENT_LIST_DIR}/cost/sm*.lisp)
 list(SORT XSPE_NVSASS_ALL_COSTS)
 
+set(XSPE_NVSASS_ALL_SIDL)
+if(XSPE_DOCUMENTSASS_DIR)
+    foreach(_sm 75 80 86 89 90 100 103 110 120)
+        list(APPEND XSPE_NVSASS_ALL_SIDL ${CMAKE_BINARY_DIR}/gen/nvsass/sidl-sm${_sm}.lisp)
+    endforeach()
+endif()
+
 set(_xspe_nvsass_sm53_files
     ${CMAKE_CURRENT_LIST_DIR}/sm53-state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm53-defsm.lisp
@@ -101,6 +108,11 @@ foreach(_m ${xspe_nvsass_models})
         list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/cost/${_m}.lisp)
     endif()
     list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/cost.lisp)
+    list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/sidl.lisp)
+    if(XSPE_DOCUMENTSASS_DIR AND _cm_line)
+        set(_sidl_gen ${CMAKE_BINARY_DIR}/gen/nvsass/sidl-${_cm_file}.lisp)
+        list(APPEND _files ${_sidl_gen})
+    endif()
     set(XSPE_NVSASS_${_M} ${_files})
 endforeach()
 

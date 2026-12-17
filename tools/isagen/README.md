@@ -42,6 +42,7 @@ variable names a checkout (`XSPE_SCARLETNX_DIR`).
 | `psp.lisp` | pspsdk's `pspkerror.h` to `src/sys/psp/gen/sce.lisp` |
 | The binutils generators | GNU binutils' opcode tables to each ISA's `gen/` (`targets`: each model's features): the list below |
 | `mx.lisp` | NVIDIA's open-gpu-doc class headers and nvgpu's GMMU header to `src/isa/sm53/gen/` (`part`, `model`) |
+| `nvsass.lisp` | DocumentSASS SIDL instruction tables (`sm_*_instructions.txt`) to `${CMAKE_BINARY_DIR}/gen/nvsass/sidl-sm*.lisp` at build time when `-DXSPE_DOCUMENTSASS_DIR=<dir>` is set (nothing committed) |
 | `mme2.lisp` | Mesa's description of the Turing macro unit to `src/isa/nvmme/gen/mme2-enc.lisp` |
 | `adreno.lisp`, `mali.lisp`, `i915.lisp` | Mesa's freedreno, panfrost and Intel XML and tables to each ISA's `gen/` (`part`), each with its own XML reader |
 | `agx.lisp` | The Asahi Mesa fork's XML to `src/isa/agx/gen/` (`part`: isa, cmds) |

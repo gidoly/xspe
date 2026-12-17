@@ -12,11 +12,13 @@
 - `sm90`, `sm90a` (`model/sm90.lisp`, `model/sm90a.lisp`, `cost/sm90.lisp`): Hopper (GH100) — WGMMA, TMA, DPX, DocumentSASS cost model `nvsass-sm90`
 - `sm100`, `sm100a`, `sm100f`, `sm103`, `sm103a`, `sm103f`, `sm110`, `sm110a`, `sm110f`, `sm120`, `sm120a`, `sm120f`, `sm121`, `sm121a`, `sm121f` (`model/sm1*.lisp`, `cost/sm1*.lisp`): Blackwell family DocumentSASS models (`nvsass-sm100`, `nvsass-sm103`, `nvsass-sm110`, `nvsass-sm120`)
 
-Per-model CMake file lists `XSPE_NVSASS_<MODEL>` and `XSPE_NVSASS_ALL_COSTS` are generated from `model/*.lisp` and `cost/sm*.lisp`, and tested in [`tests/isa/nvsass/tests.cmake`](../../../tests/isa/nvsass/tests.cmake).
+Per-model CMake file lists `XSPE_NVSASS_<MODEL>`, `XSPE_NVSASS_ALL_COSTS`, and `XSPE_NVSASS_ALL_SIDL` are generated from `model/*.lisp`, `cost/sm*.lisp`, and (when `-DXSPE_DOCUMENTSASS_DIR=<dir>` is provided) build-time `gen/nvsass/sidl-sm*.lisp`, and tested in [`tests/isa/nvsass/tests.cmake`](../../../tests/isa/nvsass/tests.cmake).
 
-## Shared DocumentSASS Cost Layer
+## Shared DocumentSASS Cost & SIDL Encoding Layers
 
 `cost.lisp` provides a single shared scheduling and latency query API over all 9 `:isa.nvsass` DocumentSASS cost models (`nvsass-default-cost-model`, `nvsass-mnemonic-base`, `nvsass-op-sets-of`, `nvsass-op-class`, `nvsass-op-pipe`, `nvsass-insn-cost`, `nvsass-insn-cost-units`, `nvsass-pair-latency`, and `nvsass-pipeline-occupancy`).
+
+`sidl.lisp` loads the generated DocumentSASS SIDL class encoding tables from `${CMAKE_BINARY_DIR}/gen/nvsass/sidl-sm{75,80,86,89,90,100,103,110,120}.lisp` at build time when configured with `-DXSPE_DOCUMENTSASS_DIR=<dir>` (via `tools/isagen/nvsass.lisp`, target `nvsass_sidl_gen`; nothing `nvdisasm`-derived is committed) and works cleanly with empty tables when absent. It exposes `nvsass-sidl-arch`, `nvsass-sidl-count`, `nvsass-sidl-by-class`, `nvsass-sidl-by-mnemonic`, `nvsass-sidl-decode`, `nvsass-sidl-field`, and `nvsass-sidl-extract`.
 
 ## Roadmap
 
@@ -25,7 +27,7 @@ Per-model CMake file lists `XSPE_NVSASS_<MODEL>` and `XSPE_NVSASS_ALL_COSTS` are
 3. **SM86 consolidation** (done): moved `src/isa/sm86/` into `src/isa/nvsass/` and retired `src/isa/sm86/`.
 4. **DocumentSASS SM75..SM121f expansion** (done): moved all DocumentSASS cost models from `src/isa/cuda/cost/` into `src/isa/nvsass/cost/` and added model descriptors for SM75..SM121f.
 5. **SM53 consolidation** (done): moved `src/isa/sm53/` shader ISA and surface hooks into `src/isa/nvsass/` and retired `src/isa/sm53/`.
-6. **SIDL encoding tables** (next): generate full SM75..SM121f instruction encoding tables.
+6. **SIDL encoding tables** (done): added build-time `tools/isagen/nvsass.lisp` generator (`-DXSPE_DOCUMENTSASS_DIR=<dir>`, zero committed `nvdisasm`-derived tables) and unified `sidl.lisp` decode/lookup queries.
 
 ## SM53 Shaders (Maxwell, GM20B)
 

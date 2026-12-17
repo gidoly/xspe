@@ -88,7 +88,14 @@
    #:sm89-encoder-name #:sm89-set-ctrl #:sm89-with-ctrl #:sm89-emit128 #:sm89-emit128-ctrl
    #:sm89-module #:make-sm89-module #:sm89m-words #:sm89m-count #:sm89m-next-reg #:sm89m-next-pred #:sm89m-overflow
    #:sm89-alloc-reg #:sm89-alloc-pred #:sm89-push-word #:sm89-push-word-ctrl
-   #:sm89-module-bytes #:sm89-module-words #:sm89-encode-word))
+   #:sm89-module-bytes #:sm89-module-words #:sm89-encode-word
+   ;; DocumentSASS SIDL instruction tables (sidl.lisp, gen/sidl-sm*.lisp)
+   #:nvsass-sidl-entry #:sidl-arch #:sidl-class-name #:sidl-mnemonic #:sidl-opcode
+   #:sidl-mask-lo #:sidl-mask-hi #:sidl-val-lo #:sidl-val-hi #:sidl-fields
+   #:defnvsass-sidl #:register-nvsass-sidl #:nvsass-sidl-arch
+   #:nvsass-sidl-entries #:nvsass-sidl-count #:nvsass-sidl-by-class #:nvsass-sidl-by-mnemonic
+   #:nvsass-sidl-match-p #:nvsass-sidl-decode-all #:nvsass-sidl-decode
+   #:nvsass-sidl-field #:nvsass-sidl-extract))
 
 (in-package :isa.nvsass)
 
