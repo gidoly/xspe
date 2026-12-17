@@ -11,8 +11,8 @@
   (:export
     ;; presenter state (dx12frame.lisp)
     #:present #:make-present #:*present* #:*present-gfx*
-    #:pr-open #:pr-frames #:pr-width #:pr-height #:pr-mode
-    #:pr-device #:pr-queue #:pr-root-sig #:pr-srv-heap #:pr-sampler-heap
+    #:pr-open #:pr-frames #:pr-width #:pr-height
+    #:pr-device #:pr-root-sig
     #:pr-cmd #:pr-draws #:pr-skipped #:pr-skip-why #:pr-uploads
     #:pr-arena #:pr-shader-arena #:pr-vs-ptr #:pr-vs-len #:pr-ps-ptr #:pr-ps-len
     #:pr-clear-vs-ptr #:pr-clear-ps-u-ptr #:pr-clear-ps-i-ptr #:pr-clear-ps-f-ptr #:pr-tex-vs-ptr
@@ -22,17 +22,17 @@
     #:present-gpu-open #:present-gpu-close
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     ;; frame, target, state & drawing API (for Direct3D 12 & vkdx12)
-    #:present-frame #:present-frame-end #:present-wait #:present-flush #:present-pass-barrier
+    #:present-frame #:present-frame-end #:present-wait #:present-flush
     #:present-target #:present-target-free #:present-target-handle #:present-target-view #:present-target-use
     #:present-clear #:present-clear-masked #:present-pass #:present-pipeline #:present-draw
     #:present-align #:present-mix #:present-copy-gfx #:present-register-shader #:present-retire-shader
     #:present-destroy-retired #:present-drain-retired #:present-upload-slice #:present-reserve-upload #:present-bind-cbv
-    #:present-upload #:present-put8 #:present-put16 #:present-put32 #:present-put-bytes
+    #:present-upload #:present-put8 #:present-put16 #:present-put32
     #:present-upload-gpu-va #:present-shader-stage-arena
-    #:present-pixel #:present-dump #:present-debug-errors
+    #:present-pixel #:present-debug-errors
     ;; built-in DXIL shaders (dx12shader.lisp)
     #:dx12-copy-bytes-to-arena
-    #:present-dx12-ensure-shaders #:present-dx12-build-vs #:present-dx12-build-ps
+    #:present-dx12-ensure-shaders
     #:present-dx12-ensure-clear-shaders #:present-dx12-ensure-tex-vs #:present-dx12-texture-ps
     ;; generic texture cache (texcache.lisp), render-target cache (rtcache.lisp), and program cache (progs.lisp)
     #:+texcache-entries+ #:*texcache* #:*texcache-fresh* #:*texcache-evicted*
@@ -54,25 +54,22 @@
     #:pgc-count #:pgc-hits #:pgc-made #:pgc-failed #:pgc-written #:pgc-evicted
     ;; host_dx12p_* device layer (dx12hosts.lisp)
     #:host-dx12p-open #:host-dx12p-close
-    #:host-dx12p-device #:host-dx12p-queue #:host-dx12p-root-signature
-    #:host-dx12p-srv-heap #:host-dx12p-sampler-heap #:host-dx12p-rtv-heap #:host-dx12p-dsv-heap
+    #:host-dx12p-device #:host-dx12p-root-signature
     #:host-dx12p-debug-errors #:host-dx12p-poll
     #:host-dx12p-title #:host-dx12p-title-fact #:host-dx12p-video-mode
     #:host-dx12p-surface-size #:host-dx12p-show-rect
     #:host-dx12p-image #:host-dx12p-image-format #:host-dx12p-image-size
-    #:host-dx12p-image-view #:host-dx12p-image-srv-cpu #:host-dx12p-image-srv-gpu
+    #:host-dx12p-image-view
     #:host-dx12p-texture #:host-dx12p-image-handle #:host-dx12p-image-free #:host-dx12p-image-use
     #:host-dx12p-texture-copy
     #:host-dx12p-srv-make #:host-dx12p-srv-free #:host-dx12p-sampler-make #:host-dx12p-sampler-free
     #:host-dx12p-texture-slots #:host-dx12p-bind-textures #:host-dx12p-shader-make #:host-dx12p-shader-free
     #:host-dx12p-upload-buffer #:host-dx12p-upload-gpu-va #:host-dx12p-upload-size
-    #:host-dx12p-upload-chunk #:host-dx12p-in-flight
+    #:host-dx12p-in-flight
     #:host-dx12p-put8 #:host-dx12p-put16 #:host-dx12p-put32 #:host-dx12p-get
-    #:host-dx12p-put-bytes #:host-dx12p-put-constants
-    #:host-dx12p-frame-begin #:host-dx12p-pass-barrier #:host-dx12p-frame-end
-    #:host-dx12p-wait #:host-dx12p-flush #:host-dx12p-read-image
-    #:host-dx12p-pixel #:host-dx12p-dump #:host-dx12p-format-features
-    #:host-dx12p-say-depth-formats #:host-dx12p-shade-debug #:host-dx12p-say
+    #:host-dx12p-frame-begin #:host-dx12p-frame-end
+    #:host-dx12p-wait #:host-dx12p-flush
+    #:host-dx12p-pixel #:host-dx12p-dump
     ;; run-layer title compatibility aliases
     #:host-vkp-title #:host-vkp-title-fact
     ;; eval-time reference trace state

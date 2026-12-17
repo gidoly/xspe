@@ -56,12 +56,7 @@
   nil)
 
 (defhost host-dx12p-device () u64 #x1001)
-(defhost host-dx12p-queue () u64 #x1002)
 (defhost host-dx12p-root-signature () u64 #x1003)
-(defhost host-dx12p-srv-heap () u64 #x1004)
-(defhost host-dx12p-sampler-heap () u64 #x1005)
-(defhost host-dx12p-rtv-heap () u64 #x1006)
-(defhost host-dx12p-dsv-heap () u64 #x1007)
 
 (defhost host-dx12p-debug-errors () s32 0)
 (defhost host-dx12p-poll () s32 0)
@@ -107,12 +102,6 @@
 
 (defhost host-dx12p-image-view ((image u32)) u64
   (+ #x20000 (* image #x100)))
-
-(defhost host-dx12p-image-srv-cpu ((image u32)) u64
-  (+ #x30000 (* image #x100)))
-
-(defhost host-dx12p-image-srv-gpu ((image u32)) u64
-  (+ #x40000 (* image #x100)))
 
 (defhost host-dx12p-texture ((width u32) (height u32) (depth u32) (layers u32) (levels u32) (format u32) (flags u32)) u32
   (let ((id *present-dx12-next-img*))
@@ -190,7 +179,6 @@
   (+ #x10000000 offset))
 
 (defhost host-dx12p-upload-size () u32 (* 64 1024 1024))
-(defhost host-dx12p-upload-chunk () u32 (* 32 1024 1024))
 (defhost host-dx12p-in-flight () u32 2)
 
 (defhost host-dx12p-put8 ((offset u32) (value u32)) nil
@@ -216,23 +204,9 @@
   (declare (ignore offset bytes))
   0)
 
-(defhost host-dx12p-put-bytes ((offset u32) (src (simple-array (unsigned-byte 8) (65536))) (bytes u32)) nil
-  (let ((n (min bytes (max 0 (- (length *present-dx12-upload*) offset)))))
-    (dotimes (i n)
-      (setf (aref *present-dx12-upload* (+ offset i)) (aref src i))))
-  nil)
-
-(defhost host-dx12p-put-constants ((offset u32) (words (simple-array (unsigned-byte 32) (1872))) (bytes u32)) nil
-  (declare (ignore offset words bytes))
-  nil)
-
 (defhost host-dx12p-frame-begin () u64
   (dx12p-trace "frame-begin")
   #x9001)
-
-(defhost host-dx12p-pass-barrier () nil
-  (dx12p-trace "pass-barrier")
-  nil)
 
 (defhost host-dx12p-frame-end ((image u32)) s32
   (dx12p-trace "frame-end" image)
@@ -246,10 +220,6 @@
   (dx12p-trace "flush")
   nil)
 
-(defhost host-dx12p-read-image ((image u32) (width u32) (height u32) (offset u32) (texel-bytes u32)) s32
-  (dx12p-trace "read-image" image width height offset texel-bytes)
-  0)
-
 (defhost host-dx12p-pixel ((x u32) (y u32)) u32
   (declare (ignore x y))
   0)
@@ -257,17 +227,6 @@
 (defhost host-dx12p-dump ((path string)) s32
   (dx12p-trace "dump" path)
   0)
-
-(defhost host-dx12p-format-features ((format u32)) u32
-  (declare (ignore format))
-  #x1F)
-
-(defhost host-dx12p-say-depth-formats () nil nil)
-(defhost host-dx12p-shade-debug () u32 0)
-
-(defhost host-dx12p-say ((s string)) nil
-  (declare (ignore s))
-  nil)
 
 ;; Run-layer title compatibility (src/run/machine.lisp)
 (defun host-vkp-title (c)

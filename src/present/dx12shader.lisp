@@ -27,14 +27,6 @@
                (setf (aref dst (+ off i)) (aref s i))))
            addr))))
 
-(defun dx12-copy-dxil-to-arena (m a)
-  "Finalize DXIL-MODULE M and copy its DXBC container into DX12-ARENA A.
-   Returns host pointer (or 0 on failure); (dxm-out-len m) holds the byte length."
-  (declare (type dxil-module m) (type dx12-arena a))
-  (let ((len (dxil-finish m)))
-    (declare (type u32 len))
-    (dx12-copy-bytes-to-arena (dxm-out m) len a)))
-
 (defun present-dx12-emit-vs (m)
   "Emit a vs_6_0 passthrough vertex shader (TEXCOORD0 pos, TEXCOORD1 col -> SV_Position, COLOR0) into M."
   (declare (type dxil-module m))
@@ -63,13 +55,6 @@
     (dxil-emit-store-output m 1 0 3 c3))
   0)
 
-(defun present-dx12-build-vs (a)
-  "Emit a vs_6_0 passthrough vertex shader (TEXCOORD0 pos, TEXCOORD1 col -> SV_Position, COLOR0) into A."
-  (declare (type dx12-arena a))
-  (let ((m *dx12-shader-mod*))
-    (present-dx12-emit-vs m)
-    (dx12-copy-dxil-to-arena m a)))
-
 (defun present-dx12-emit-ps (m)
   "Emit a ps_6_0 fragment shader (SV_Position, COLOR0 -> SV_Target0) into M."
   (declare (type dxil-module m))
@@ -88,13 +73,6 @@
     (dxil-emit-store-output m 0 0 2 c2)
     (dxil-emit-store-output m 0 0 3 c3))
   0)
-
-(defun present-dx12-build-ps (a)
-  "Emit a ps_6_0 fragment shader (SV_Position, COLOR0 -> SV_Target0) into A."
-  (declare (type dx12-arena a))
-  (let ((m *dx12-shader-mod*))
-    (present-dx12-emit-ps m)
-    (dx12-copy-dxil-to-arena m a)))
 
 (defun present-dx12-ensure-shaders (p)
   "Build and cache default VS/PS DXIL shaders via persistent host storage if not yet built."
