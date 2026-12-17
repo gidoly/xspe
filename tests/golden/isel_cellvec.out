@@ -27,7 +27,7 @@ VMX tile SAT self-check: 139/139 tiles proved, 123/123 lane views proved
   pminub.xmm.xmm/m128: SPU=2 proved (selb clgtb) | VMX=1 proved (vminub)
   pcmpeqb.xmm.xmm/m128: SPU=1 proved (ceqb) | VMX=1 proved (vcmpequb)
   pcmpgtd.xmm.xmm/m128: SPU=1 proved (cgt) | VMX=1 proved (vcmpgtsw)
-  pshufb.xmm.xmm/m128: SPU=8 proved (andc cgtb shufb andbi xorbi) | VMX=8 proved (vandc vperm vxor vcmpgtsb)
+  pshufb.xmm.xmm/m128: SPU=5 proved (shufb andbi xorbi) | VMX=8 proved (vandc vperm vxor vcmpgtsb)
   pslld.xmm.imm8: SPU=2 proved (shl) | VMX=4 proved (vand vslw)
   psrld.xmm.imm8: SPU=1 proved (rotmi) | VMX=4 proved (vand vsrw)
   psrad.xmm.imm8: SPU=1 proved (rotmai) | VMX=2 proved (vsraw)
@@ -59,9 +59,9 @@ x86-64 xmm forms: 351, maps: 566
 
 === A64 NEON 128-bit Lane Maps -> Cell SPU & VMX ===
 A64 NEON exact lane tiles: 772
-  Cell SPU: 202/772 covered, 202 proved, 0 refuted
-  Cell VMX: 251/772 covered, 251 proved, 0 refuted
-  Cell (SPU or VMX): 256/772 covered
+  Cell SPU: 268/772 covered, 268 proved, 0 refuted
+  Cell VMX: 330/772 covered, 330 proved, 0 refuted
+  Cell (SPU or VMX): 335/772 covered
 
 === Cross-Covering Cell VMX <-> Cell SPU ===
   VMX -> SPU: 51/105 covered, 51 proved, 0 refuted
