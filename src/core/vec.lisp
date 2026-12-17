@@ -82,3 +82,31 @@
 (defmacro vlanes-be (w (i) expr &optional (total 128))
   (let ((n (floor total w)) (k (gensym "K")))
     `(vlanes-le ,w ,n (,k) (let ((,i (- ,(1- n) ,k))) (declare (ignorable ,i)) ,expr))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun vext-form (kind v w x h)
+    "Expression widening the 128/W lanes of width V from slice H of X to width W (KIND :z or :s)."
+    (let* ((n (floor 128 w))
+           (s (if (eql h 0) x `(ash ,x ,(- (* h n v)))))
+           (acc 0))
+      (dotimes (k n)
+        (let* ((elt (if (= k 0) (if (eq kind :s) s `(wrap ,v ,s)) `(bit-field ,s ,(* k v) ,v)))
+               (ext (if (eq kind :s) `(sext ,v ,elt) elt)))
+          (setq acc `(dpb ,ext (byte ,w ,(* k w)) ,acc))))
+      `(wrap 128 (dpb ,acc (byte 128 0) 0))))
+
+  (defun lane-sub-kind (v w js)
+    "Classify narrower sub-lane index list JS (V -> W): (:packed . off), (:half . h), or nil."
+    (let ((n (floor 128 w)))
+      (when (and (< v w) (zerop (mod w v)) (= (length js) n) (every #'integerp js))
+        (let ((off (mod (* (first js) v) w))
+              (h (and (zerop (mod (first js) n)) (floor (first js) n))))
+          (cond ((loop for j in js for k from 0
+                       always (and (= (floor (* j v) w) k) (= (mod (* j v) w) off)))
+                 (cons :packed off))
+                ((and h (<= 0 h) (<= (* (1+ h) n v) 128)
+                      (loop for j in js for k from 0 always (= j (+ k (* h n)))))
+                 (cons :half h))))))))
+
+;; (vext kind v w x h): widen the 128/W lanes of width V from slice H of X to width W (:z or :s)
+(defmacro vext (kind v w x h) (vext-form kind v w x h))

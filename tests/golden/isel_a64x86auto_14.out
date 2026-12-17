@@ -1,10 +1,10 @@
-a64 -> x86-64, part 15 of 16: 36 of 55 instructions (835 in all) with a proved plan (87 variants), 0 of them partial; 1 with only plans that write nothing (1 variants); 18 refused
-  13 no covering: the host's tiles cover none of its cases: frinta-float ucvtf-float-int-32 pmul-advsimd saddl-advsimd usubw-advsimd umlal-advsimd-vec smlsl-advsimd-vec sqdmull-advsimd-elt uqrshl-advsimd-shift-simd frecpe-advsimd-float-simd scvtf-advsimd-fix fmaxnmp-advsimd-vec fminv-advsimd
-  2 no case: a value symexec cannot follow: (:EFFECT WMEM-WRITE): stxr-32 st1-mult1-post
+a64 -> x86-64, part 15 of 16: 43 of 55 instructions (835 in all) with a proved plan (106 variants), 1 of them partial; 0 with only plans that write nothing (0 variants); 12 refused
+  8 no covering: the host's tiles cover none of its cases: frinta-float pmul-advsimd sqdmull-advsimd-elt uqrshl-advsimd-shift-simd frecpe-advsimd-float-simd scvtf-advsimd-fix fmaxnmp-advsimd-vec fminv-advsimd
   1 no covering: a shift by a register count, which the host's tiles do not cover: uqshl-advsimd-reg
-  1 unsatisfiable guard: ld4r-advsimd-post-inc
-  1 trivial: no covering of one of its cases: a write to (:GPR ISA.A64::RD): fcvtns-float-32
+  1 no covering of a case a field value reaches (the variant left is under an unsatisfiable guard): ld4r-advsimd-post-inc
+  1 partial: not proved: unknown (the counterexample is the model's: both sides give #x41B0000040000000 when run a): ucvtf-float-int-32
   1 no case: a write it cannot take: (:EFFECT RAISE): sysl
   1 warning: proved, 0 samples applied: msr-reg
-with a plan: and-log-shift-32 eon-64 sbc-64 movz-64 csinc-64 adr ldr-32-post ldr-64-pre ldrh-uimm ldrsb-32-pre ldrsh-32-unscaled ldr-lit-64 ldpsw-post ldarh stlrb ldaxrh msr-reg fsub-float fcvtns-float-32 fmov-float-gen-d2x str-v-q-post stp-fpsimd ld2-sngl-b-post ld2-sngl-s st3-sngl-h-post cmge-advsimd-zero-bulk-simd sabd-advsimd neg-advsimd-int-simd mul-advsimd-elt ssra-advsimd-right-simd uqshl-advsimd-imm-sat-simd zip1-advsimd trn2-advsimd mvni-advsimd fcmge-advsimd-reg-fp-simd facgt-advsimd-fp-simd crc32-32
+  1 no case: a value symexec cannot follow: (:EFFECT WMEM-WRITE): stxr-32
+with a plan: and-log-shift-32 eon-64 sbc-64 movz-64 csinc-64 adr ldr-32-post ldr-64-pre ldrh-uimm ldrsb-32-pre ldrsh-32-unscaled ldr-lit-64 ldpsw-post ldarh stlrb ldaxrh msr-reg fsub-float fcvtns-float-32 ucvtf-float-int-32 fmov-float-gen-d2x str-v-q-post stp-fpsimd st1-mult1-post ld2-sngl-b-post ld2-sngl-s st3-sngl-h-post cmge-advsimd-zero-bulk-simd sabd-advsimd neg-advsimd-int-simd saddl-advsimd usubw-advsimd umlal-advsimd-vec smlsl-advsimd-vec mul-advsimd-elt ssra-advsimd-right-simd uqshl-advsimd-imm-sat-simd zip1-advsimd trn2-advsimd mvni-advsimd fcmge-advsimd-reg-fp-simd facgt-advsimd-fp-simd crc32-32
 [exit 0]

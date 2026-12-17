@@ -1,7 +1,7 @@
-a64 -> x86-64, part 5 of 16: 39 of 53 instructions (835 in all) with a proved plan (110 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 14 refused
-  10 no covering: the host's tiles cover none of its cases: urecpe-advsimd uaddl-advsimd sqshlu-advsimd sqrshl-advsimd-shift-simd tbl-advsimd fmax-advsimd frintm-advsimd fcvtau-advsimd-tieaway-simd ucvtf-advsimd-fix fminnmp-advsimd-vec
-  2 unsatisfiable guard: ld2r-advsimd ld2r-advsimd-post-inc
+a64 -> x86-64, part 5 of 16: 40 of 53 instructions (835 in all) with a proved plan (111 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 13 refused
+  9 no covering: the host's tiles cover none of its cases: urecpe-advsimd sqshlu-advsimd sqrshl-advsimd-shift-simd tbl-advsimd fmax-advsimd frintm-advsimd fcvtau-advsimd-tieaway-simd ucvtf-advsimd-fix fminnmp-advsimd-vec
+  2 no covering of a case a field value reaches (the variant left is under an unsatisfiable guard): ld2r-advsimd ld2r-advsimd-post-inc
   1 no covering: a shift by a register count, which the host's tiles do not cover: sqshl-advsimd-reg
   1 no case: a value symexec cannot follow: (:EFFECT WMEM-WRITE): stxrh
-with a plan: adds-addsub-imm-64 sub-addsub-imm-64 subs-addsub-imm-32 add-addsub-ext-32 bic-log-shift-64 lslv-32 sbcs-32 ubfm-64 ccmp-imm-32 cbz-32 ldr-64-unscaled ldrh-unpriv ldrh-reg ldrsb-32-unscaled ldp-64-pre ldxr-64 fabs-float fmadd-float fcvtzu-float-int-32 ldr-v-q-pre ld1-mult1 ld1-mult4-post st1-mult3-post st4-advsimd-mult st4-advsimd-mult-post-inc ld4-sngl-b-post st4-sngl-b shadd-advsimd saddlp-advsimd rev16-advsimd eor-advsimd ushl-advsimd srshl-advsimd fmov-advsimd fcmgt-advsimd-reg fcmgt-advsimd-zero frecpx-advsimd fcvtps-advsimd fcvtzu-advsimd-int
+with a plan: adds-addsub-imm-64 sub-addsub-imm-64 subs-addsub-imm-32 add-addsub-ext-32 bic-log-shift-64 lslv-32 sbcs-32 ubfm-64 ccmp-imm-32 cbz-32 ldr-64-unscaled ldrh-unpriv ldrh-reg ldrsb-32-unscaled ldp-64-pre ldxr-64 fabs-float fmadd-float fcvtzu-float-int-32 ldr-v-q-pre ld1-mult1 ld1-mult4-post st1-mult3-post st4-advsimd-mult st4-advsimd-mult-post-inc ld4-sngl-b-post st4-sngl-b shadd-advsimd saddlp-advsimd rev16-advsimd eor-advsimd uaddl-advsimd ushl-advsimd srshl-advsimd fmov-advsimd fcmgt-advsimd-reg fcmgt-advsimd-zero frecpx-advsimd fcvtps-advsimd fcvtzu-advsimd-int
 [exit 0]

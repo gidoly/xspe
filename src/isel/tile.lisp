@@ -4961,8 +4961,8 @@
 
   (defun lane-registers (parts)
     "PARTS, (w params body args), with each lane read (lane-le w V idx) at the lane's own index
-     as a lane of V (a parameter of its own), narrower sub-lanes as bit-fields of own lanes, and
-     each other V so read a whole-register symbol -> the parts and ((symbol . V) ...)"
+     as a lane of V (a parameter of its own), narrower sub-lanes as bit-fields or widening views
+     of own lanes, and each other V so read a whole-register symbol -> the parts and ((symbol . V) ...)"
     (destructuring-bind (w params body args) parts
       (let* ((n (floor 128 w)) (body (lane-normal body))
              (iotas (loop for p in params for a in args when (iota-p a w) collect (cons p (iota-p a w))))
@@ -4975,31 +4975,31 @@
                    (or (cdr (assoc r own :test #'equal))
                        (let ((v (intern (format nil "OWN~D" (length own)) :isel)))
                          (push (cons r v) own) v)))
-                 (sub-lane-offset (v idx)
-                   (let ((js (and iotas (lane-values idx w params args))))
-                     (when (and js (every #'integerp js))
-                       (let ((offs (loop for j in js for k from 0
-                                         collect (and (= (floor (* j v) w) k) (mod (* j v) w)))))
-                         (and (every #'integerp offs) (every (lambda (o) (eql o (first offs))) offs)
-                              (first offs))))))
+                 (sub-lane (x)
+                   (let* ((sextp (eq (car x) 'sext))
+                          (lr (if sextp (third x) x))
+                          (v (and (consp lr) (eq (car lr) 'lane-le) (>= (length lr) 4) (integerp (second lr)) (second lr)))
+                          (hit (and v (or (not sextp) (and (= (length x) 3) (eql (second x) v)))
+                                    (< v w) (zerop (mod w v)) (not (member (third lr) params))
+                                    (core:lane-sub-kind v w (and iotas (lane-values (fourth lr) w params args))))))
+                     (when hit
+                       (let ((r (third lr)))
+                         (if (eq (car hit) :packed)
+                             (let ((bf `(bit-field ,(own-lane r) ,(cdr hit) ,v))) (if sextp `(sext ,v ,bf) bf))
+                             (own-lane (core:vext-form (if sextp :s :z) v w r (cdr hit))))))))
                  (rewrite (x walk)
-                   (cond ((and (eq (car x) 'lane-le) (eql (second x) w) (not (member (third x) params))
-                               (not (mentions-p (fourth x) params)) (static-p (fourth x)))
-                          (values x t))
-                         ((and (eq (car x) 'lane-le) (integerp (second x)) (< (second x) w)
-                               (zerop (mod w (second x))) (not (member (third x) params))
-                               (sub-lane-offset (second x) (fourth x)))
-                          (values `(bit-field ,(own-lane (third x)) ,(sub-lane-offset (second x) (fourth x)) ,(second x)) t))
-                         ((and (eq (car x) 'lane-le) (eql (second x) w) (not (member (third x) params)))
-                          (values (if (own-index-p (fourth x))
-                                      (own-lane (third x))
-                                      (list 'lane-le w
-                                            (or (cdr (assoc (third x) whole :test #'equal))
-                                                (let ((v (intern (format nil "WHOLE~D" (length whole)) :isel)))
-                                                  (push (cons (third x) v) whole) v))
-                                            (funcall walk (fourth x))))
-                                  t))
-                         (t (values nil nil)))))
+                   (let ((sub (sub-lane x)))
+                     (cond (sub (values sub t))
+                           ((and (eq (car x) 'lane-le) (eql (second x) w) (not (member (third x) params)))
+                            (values (cond ((and (not (mentions-p (fourth x) params)) (static-p (fourth x))) x)
+                                          ((own-index-p (fourth x)) (own-lane (third x)))
+                                          (t (list 'lane-le w
+                                                   (or (cdr (assoc (third x) whole :test #'equal))
+                                                       (let ((v (intern (format nil "WHOLE~D" (length whole)) :isel)))
+                                                         (push (cons (third x) v) whole) v))
+                                                   (funcall walk (fourth x)))))
+                                    t))
+                           (t (values nil nil))))))
           (let ((b (dag-rewrite #'rewrite body)))
             (setq own (reverse own) whole (reverse whole))
             (values (list w (append params (mapcar #'cdr own)) b (append args (mapcar #'car own)))
