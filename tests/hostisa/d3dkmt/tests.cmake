@@ -36,3 +36,12 @@ add_test(NAME d3dkmt_nv_grv_hw
         "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_D3DKMT_NV}" -DRUNNER=${d3dkmt_t}/grv_hw.lisp
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/d3dkmt_nv_grv_hw -P ${d3dkmt_t}/grv_hw.cmake)
 set_tests_properties(d3dkmt_nv_grv_hw PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+add_test(NAME d3dkmt_nv_present_grv_hw
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/d3dkmt_nv_probe.rsp
+        -DCTIL_GEN_OPTS=@${xspe_ctil_optdir}/sm89_grv.rsp ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX}
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+        "-DGEN_INPUT=${XSPE_CORE};${XSPE_SM89};${XSPE_ISEL_CORE};${XSPE_ISEL_SM89};${XSPE_ISEL_GRV};${PROJECT_SOURCE_DIR}/src/isel/sm89grv.lisp;${d3dkmt_t}/present_grv_hw_gen.lisp"
+        "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_D3DKMT_NV};${PROJECT_SOURCE_DIR}/src/present/d3dkmtpkg.lisp;${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp;${PROJECT_SOURCE_DIR}/src/present/d3dkmtframe.lisp;${PROJECT_SOURCE_DIR}/src/core/gfx/noraster.lisp;${XSPE_PRESENT_D3DKMT_GRV}"
+        -DRUNNER=${d3dkmt_t}/present_grv_hw.lisp
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/d3dkmt_nv_present_grv_hw -P ${d3dkmt_t}/present_grv_hw.cmake)
+set_tests_properties(d3dkmt_nv_present_grv_hw PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
