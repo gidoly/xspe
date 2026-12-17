@@ -109,7 +109,7 @@
          (type (simple-array (unsigned-byte 32) (16384)) *k-wait-objs*)
          (type (simple-array (unsigned-byte 8) (256)) *k-closed* *k-main* *k-cancel*)
          (type (simple-array (unsigned-byte 8) (256)) *k-late* *k-suspended* *k-in-exc*)
-         (type (unsigned-byte 8) *k-exit* *k-turn* *k-parked* *k-todo*))
+         (type (unsigned-byte 8) *k-exit* *k-turn* *k-parked* *k-todo* *k-hbl*))
 (defparameter *k-cpu* (let ((v (make-array 256))) (dotimes (i 256 v) (setf (aref v i) (make-a64)))))
 (defparameter *k-entry* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *k-arg* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -135,6 +135,7 @@
 (defparameter *k-main* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *k-cancel* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: a CancelSynchronization waits for the next wait
 (defparameter *k-exit* 0)        ; 1: the process asked to end (ExitProcess)
+(defparameter *k-hbl* 0)         ; 1: standalone NRO boot passes HBL LoaderConfig (X1 = -1)
 (defparameter *k-turn* 0)        ; the core the next pick looks at first
 (defparameter *k-late* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: its parked request is late
 (defparameter *k-in-exc* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -323,7 +324,7 @@
   (codemem-reset)
   (info-reset)
   (ksess-reset)
-  (setq *h-next* 1 *k-exit* 0 *k-turn* 0 *k-parked* 0 *k-todo* 0 *k-next-id* #x50))
+  (setq *h-next* 1 *k-exit* 0 *k-turn* 0 *k-parked* 0 *k-todo* 0 *k-hbl* 0 *k-next-id* #x50))
 
 (defun kernel-boot (entry arg stack prio core)
   "the process's main thread, ready at ENTRY with ARG in X0, its handle in
@@ -359,7 +360,7 @@
           (a64-nzcv cpu) 0 (a64-exc cpu) 0 (a64-excl-on cpu) 0
           (a64-tpidr cpu) 0 (a64-tpidrro cpu) (aref *k-tls* slot))
     (when (= (aref *k-main* slot) 1)
-      (setf (aref (a64-x cpu) 1) (aref *k-handle* slot)))
+      (setf (aref (a64-x cpu) 1) (if (= *k-hbl* 1) #xFFFFFFFFFFFFFFFF (aref *k-handle* slot))))
     nil))
 
 (defun os-call-p (slot)

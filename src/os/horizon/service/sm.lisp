@@ -128,3 +128,58 @@
 (defipc-command "nn::sm::detail::IUserInterface" 4 "DetachClient"
   :args ((pid pid))
   (when (= *sm-client-pid* pid) (setq *sm-client-pid* 0)) rc-ok)
+
+;; UNVERIFIED: Atmosphere sm_user_service.hpp extensions
+(defun sm-mitm-refuse (name)
+  "validate NAME for an unsupported Atmosphere MITM registration/query -> InvalidServiceName or NotAllowed"
+  (declare (type (unsigned-byte 64) name))
+  (let ((w (sm-name name)))
+    (if (= w 0) rc-sm-invalid-name rc-sm-not-allowed)))
+
+(defipc-command "nn::sm::detail::IUserInterface" 65000 "AtmosphereInstallMitm"
+  :args ((name "nn::sm::ServiceName"))
+  (sm-mitm-refuse name))
+
+(defipc-command "nn::sm::detail::IUserInterface" 65001 "AtmosphereUninstallMitm"
+  :args ((name "nn::sm::ServiceName"))
+  (sm-mitm-refuse name))
+
+(defipc-command "nn::sm::detail::IUserInterface" 65003 "AtmosphereAcknowledgeMitmSession"
+  :args ((name "nn::sm::ServiceName"))
+  (sm-mitm-refuse name))
+
+(defipc-command "nn::sm::detail::IUserInterface" 65004 "AtmosphereHasMitm"
+  :args ((name "nn::sm::ServiceName"))
+  :outs ((has b8))
+  (let ((w (sm-name name)))
+    (if (= w 0)
+        rc-sm-invalid-name
+        (progn (setq has 0) rc-ok))))
+
+(defipc-command "nn::sm::detail::IUserInterface" 65005 "AtmosphereWaitMitm"
+  :args ((name "nn::sm::ServiceName"))
+  (let ((w (sm-name name)))
+    (if (= w 0) rc-sm-invalid-name rc-sm-not-registered)))
+
+(defipc-command "nn::sm::detail::IUserInterface" 65006 "AtmosphereDeclareFutureMitm"
+  :args ((name "nn::sm::ServiceName"))
+  (sm-mitm-refuse name))
+
+(defipc-command "nn::sm::detail::IUserInterface" 65007 "AtmosphereClearFutureMitm"
+  :args ((name "nn::sm::ServiceName"))
+  (sm-mitm-refuse name))
+
+(defipc-command "nn::sm::detail::IUserInterface" 65100 "AtmosphereHasService"
+  :args ((name "nn::sm::ServiceName"))
+  :outs ((has b8))
+  (let ((w (sm-name name)))
+    (if (= w 0)
+        rc-sm-invalid-name
+        (progn (setq has (if (/= (service-iface w) 0) 1 0)) rc-ok))))
+
+(defipc-command "nn::sm::detail::IUserInterface" 65101 "AtmosphereWaitService"
+  :args ((name "nn::sm::ServiceName"))
+  (let ((w (sm-name name)))
+    (cond ((= w 0) rc-sm-invalid-name)
+          ((/= (service-iface w) 0) rc-ok)
+          (t rc-sm-not-registered))))

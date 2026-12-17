@@ -43,6 +43,38 @@
 (declaim (type (unsigned-byte 64) *horizon-ran*))
 (defparameter *horizon-ran* 0)
 
+(defconstant +hbl-config-base+ #x05FF0000)
+
+(defun hbl-put-entry (addr key flags val0 val1)
+  (declare (type (unsigned-byte 64) addr val0 val1)
+           (type (unsigned-byte 32) key flags))
+  (ww32 addr key)
+  (ww32 (+ addr 4) flags)
+  (ww64 (+ addr 8) val0)
+  (ww64 (+ addr 16) val1)
+  nil)
+
+(defmacro hbl-put-string (addr s)
+  `(progn
+     ,@(loop for c across s for i from 0 collect `(ww8 (+ ,addr ,i) ,(char-code c)))
+     (ww8 (+ ,addr ,(length s)) 0)
+     nil))
+
+;; UNVERIFIED: SwitchBrew Homebrew ABI LoaderConfig for standalone NRO boot
+(defun hbl-config-setup (main-handle)
+  (declare (type (unsigned-byte 64) main-handle))
+  (vm-change +hbl-config-base+ #x1000 7 ms-normal perm-rw ma-all 0)
+  (host-wmem-zero +hbl-config-base+ #x1000)
+  (hbl-put-string (+ +hbl-config-base+ #x200) "sdmc:/switch/app.nro")
+  (hbl-put-entry (+ +hbl-config-base+ #x00) 1 0 main-handle 0)
+  (hbl-put-entry (+ +hbl-config-base+ #x18) 5 0 0 (+ +hbl-config-base+ #x200))
+  (hbl-put-entry (+ +hbl-config-base+ #x30) 6 0 #xFFFFFFFFFFFFFFFF #xFFFFFFFFFFFFFFFF)
+  (hbl-put-entry (+ +hbl-config-base+ #x48) 7 0 0 0)
+  (hbl-put-entry (+ +hbl-config-base+ #x60) 0 0 0 0)
+  (setf (aref *k-arg* 0) +hbl-config-base+
+        *k-hbl* 1)
+  nil)
+
 (defun horizon-boot (entry dir len stack)
   (declare (type (unsigned-byte 64) entry stack) (type (unsigned-byte 32) dir len))
   (kernel-reset)
@@ -51,9 +83,13 @@
   (os.horizon.fs:fs-launch dir len)
   (hook-install)
   (when (= *horizon-trace* 1) (import-trace 0))
-  (if (= (kernel-boot entry 0 stack *npdm-prio* *npdm-core*) 0)
-      (progn (say 0 "nx: the kernel could not make the main thread") 1)
-      0))
+  (let ((h (kernel-boot entry 0 stack *npdm-prio* *npdm-core*)))
+    (if (= h 0)
+        (progn (say 0 "nx: the kernel could not make the main thread") 1)
+        (progn
+          (when (and (> *mod-count* 0) (= (aref *mod-kind* 0) +mod-nro+))
+            (hbl-config-setup h))
+          0))))
 
 (defun horizon-write-wait (w)
   "the name of the wait kind W"

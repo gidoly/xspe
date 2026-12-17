@@ -65,6 +65,9 @@
    at NAME: kept for the launch, or none"
   (declare (type u32 f size) (type u64 name namelen))
   (setq *nro-romfs-off* 0 *nro-romfs-size* 0 *nro-nacp-off* 0 *nro-nacp-size* 0 *nro-path-len* 0)
+  (when (and (> namelen 0) (<= namelen nro-path-max))
+    (setq *nro-path-len* (wrap 32 namelen))
+    (dotimes (k namelen) (setf (aref *nro-path* k) (mem-read 8 (+ name k)))))
   (let ((image (f32 f #x18)))
     (declare (type u32 image))
     (when (and (<= (+ image #x38) size) (bytes= (+ f image) "ASET"))
@@ -80,5 +83,4 @@
               ((> namelen nro-path-max)
                (say 0 "nx: the NRO's path is " (udec namelen) " bytes, past the kit's " (udec nro-path-max)
                     ": its RomFS is not mounted"))
-              (t (setq *nro-romfs-off* (+ image off) *nro-romfs-size* len *nro-path-len* (wrap 32 namelen))
-                 (dotimes (k namelen) (setf (aref *nro-path* k) (mem-read 8 (+ name k))))))))))
+              (t (setq *nro-romfs-off* (+ image off) *nro-romfs-size* len)))))))

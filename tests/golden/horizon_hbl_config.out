@@ -1,0 +1,28 @@
+fs: an NRO has no game folder: no RomFS
+ok: x0 == hbl-config-base
+ok: x1 == #xFFFFFFFFFFFFFFFF
+ok: entry0 key
+ok: entry0 flags
+ok: entry0 val0 == handle
+ok: entry0 val1
+ok: entry1 key
+ok: entry1 flags
+ok: entry1 val0
+ok: entry1 val1 == path addr
+ok: path starts with sdmc
+ok: entry2 key
+ok: entry2 flags
+ok: entry2 val0
+ok: entry2 val1
+ok: entry3 key
+ok: entry3 flags
+ok: entry3 val0
+ok: entry3 val1
+ok: entry4 key
+ok: entry4 flags
+ok: entry4 val0
+ok: entry4 val1
+fs: an NRO has no game folder: no RomFS
+ok: NSO: x0 == 0
+ok: NSO: x1 == handle
+[exit 0]

@@ -293,6 +293,14 @@ xspe_eval_test(horizon_ipc ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_sv
 # the end of the run names them, once each, in the order the program asked for them
 xspe_eval_test(horizon_nothere ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/nothere.lisp)
+# Atmosphere sm_user_service.hpp extensions to nn::sm::detail::IUserInterface:
+# HasService, WaitService, and Mitm commands over CMIF and TIPC
+xspe_eval_test(horizon_sm_ams ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${hz_t}/ipcmsg.lisp ${hz_t}/sm_ams.lisp)
+# SwitchBrew Homebrew ABI LoaderConfig for standalone NRO boot:
+# verifies ConfigEntry records, path string, and main-thread registers
+xspe_eval_test(horizon_hbl_config ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${hz_t}/hbl_config.lisp)
 # the heap a program sets, and the line the end of a run gives it (src/os/horizon/kernel/vmem.lisp, VM-SAY-HEAP):
 # the heap apart from the total it was told, and nothing printed for a launch that set none
 xspe_eval_test(horizon_heap ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
