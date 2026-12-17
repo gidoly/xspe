@@ -267,6 +267,18 @@ foreach(model exact unsafe)
             -P ${CMAKE_CURRENT_LIST_DIR}/grvdxil.cmake)
     set_tests_properties(${t} PROPERTIES LABELS golden)
 endforeach()
+if(WIN32 AND grvdxil_dxil_dll)
+    add_executable(d3d12run ${CMAKE_CURRENT_LIST_DIR}/d3d12run.c)
+    set(grvdxil_gpu_in ${XSPE_CORE} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${grvspv_grv_exact}
+        ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_exact}
+        ${CMAKE_CURRENT_LIST_DIR}/grvdxil.lisp ${CMAKE_CURRENT_LIST_DIR}/grvspvk.lisp ${CMAKE_CURRENT_LIST_DIR}/grvdxil_gpu.lisp)
+    add_test(NAME isel_grvdxil_gpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvdxil_gpu.rsp
+            -DD3D12RUN=$<TARGET_FILE:d3d12run> -DDXIL_DLL=${grvdxil_dxil_dll}
+            "-DINPUT=${grvdxil_gpu_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/grvdxilgpu
+            -P ${CMAKE_CURRENT_LIST_DIR}/grvdxilgpu.cmake)
+    set_tests_properties(isel_grvdxil_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
+endif()
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     add_test(NAME isel_grvspv_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvspv_gpu.rsp

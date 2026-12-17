@@ -190,10 +190,11 @@
            (lkinds (grv-kind-prop name :okinds))
            (f (grvdxil-gen plan want (lambda (n) `(gd-val (grv-arg-of x ,n))) lkinds))
            (fmt (and (not (eq *grv-float-model* :unsafe)) (grvdxil-nan-format name)))
-           (f (case fmt
-                (:f32 `(gd-canon-nan ,f #x7FFFFFFF #x7F800000 #x7FC00000))
-                (:f16 `(gd-canon-nan ,f #x7FFF #x7C00 #x7E00))
-                (t f))))
+           (f (cond ((member name '("fmin2" "fmax2") :test #'string=)
+                     `(gd-nan-keep-a ,f (gd-val (grv-arg-of x 0))))
+                    ((eq fmt :f32) `(gd-canon-nan ,f #x7FFFFFFF #x7F800000 #x7FC00000))
+                    ((eq fmt :f16) `(gd-canon-nan ,f #x7FFF #x7C00 #x7E00))
+                    (t f))))
       `(progn ,@(and (grvdxil-plan-float-p plan want lkinds) '((setq *gd-float* 1)))
               ,@(and (grvdxil-plan-approx-p plan want lkinds) '((setq *gd-approx* (+ *gd-approx* 1))))
               (setf (aref *gd-id* x) ,f))))
@@ -279,6 +280,16 @@
                                        (isa.dxil:dxil-const-i32 *gd-m* inf))))
     (declare (type u32 a nan))
     (isa.dxil:dxil-emit-select *gd-m* isa.dxil:+ty-i32+ nan (isa.dxil:dxil-const-i32 *gd-m* qnan) id)))
+
+(defun gd-nan-keep-a (res a)
+  "Guard fmin2/fmax2 against D3D12 driver FMNMX peephole folding: when A is NaN, return A unchanged."
+  (declare (type u32 res a))
+  (let* ((mag (isa.dxil:dxil-emit-binop *gd-m* (gd-inst-code "and") isa.dxil:+ty-i32+ a
+                                        (isa.dxil:dxil-const-i32 *gd-m* #x7FFFFFFF)))
+         (nan (isa.dxil:dxil-emit-cmp2 *gd-m* (gd-inst-code "icmp.ugt") isa.dxil:+ty-i1+ mag
+                                       (isa.dxil:dxil-const-i32 *gd-m* #x7F800000))))
+    (declare (type u32 mag nan))
+    (isa.dxil:dxil-emit-select *gd-m* isa.dxil:+ty-i32+ nan a res)))
 
 (defun gd-type-of (x)
   (declare (type u32 x))

@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Emit grvdxil SM 6.0 compute DXBC containers and test vectors, sign with dxil.dll,
+# dispatch on D3D12 hardware via d3d12run, and compare every output word against grvrun.
+cmake_minimum_required(VERSION 3.28)
+if(NOT D3D12RUN OR NOT DXIL_DLL)
+    message("SKIP: d3d12run or dxil.dll not available")
+    return()
+endif()
+if(CTIL_OPTS)
+    list(APPEND CTIL ${CTIL_OPTS})
+endif()
+include(${CMAKE_CURRENT_LIST_DIR}/../caches.cmake)
+file(MAKE_DIRECTORY ${OUT})
+file(WRITE ${OUT}/out-dir.lisp "(setf (symbol-value (quote isel::*grvdxil-out-dir*)) \"${OUT}\")\n")
+file(GLOB old_files "${OUT}/*.dxo" "${OUT}/*.in" "${OUT}/*.cb0" "${OUT}/*.want")
+if(old_files)
+    file(REMOVE ${old_files})
+endif()
+file(REMOVE ${OUT}/cases)
+list(POP_BACK INPUT test)
+execute_process(COMMAND ${CTIL} --eval ${ctil_cache_args} ${INPUT} ${OUT}/out-dir.lisp ${test}
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "ctil failed (${rc}): ${out}${err}")
+endif()
+execute_process(COMMAND ${D3D12RUN} ${DXIL_DLL} ${OUT}
+    OUTPUT_VARIABLE run_out ERROR_VARIABLE run_err RESULT_VARIABLE run_rc)
+message("${run_out}${run_err}")
+if(NOT run_rc EQUAL 0)
+    message(FATAL_ERROR "d3d12run failed (${run_rc})")
+endif()
