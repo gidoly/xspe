@@ -1727,7 +1727,7 @@ cmake --build build-dos-ps3 --target kit dosload
 ```
 
 This build is the interpreted one (`XSPE_MACHINE_INTERP=ON`). With
-`XSPE_MACHINE_INTERP=OFF` the SPUs are recompiled (src/rec/spui386.lisp: a
+`XSPE_MACHINE_INTERP=OFF` the SPUs are recompiled (src/rec/spu.lisp: a
 128-bit register as four 32-bit words, the local store's loads native; the
 stores and the floats interpreted) and the PPU is recompiled
 (src/rec/ppci386.lisp: a 64-bit register as two 32-bit halves, the integer

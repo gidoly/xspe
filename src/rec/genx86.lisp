@@ -437,7 +437,7 @@
                         (let ((v (new-var 'u8)))
                           (push `(setq ,v (rec-gpr-in ,(second x))) forms)
                           v))
-                       ;; a 32-bit word of a guest register wider than the host's (spui386.lisp)
+                       ;; a 32-bit word of a guest register wider than the host's (spu.lisp on IA-32)
                        ((and (consp x) (eq (car x) :word))
                         (let ((v (new-var 'u8)))
                           (push `(setq ,v (rec-word-in ,(second x))) forms)

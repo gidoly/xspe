@@ -1,4 +1,4 @@
-;; Lowered IA-32 SPU declared-space test (src/rec/space.lisp, spui386.lisp; issue #729):
+;; Lowered IA-32 SPU declared-space test (src/rec/space.lisp, spu.lisp; issue #729):
 ;; proves rec-space-store-check lowers cleanly under ctil --emit without the old :i386 error,
 ;; emits valid IA-32 cdecl hook/filter instructions (verified via isa.i386:i386-decode), and
 ;; leaves rec-x86-space and rec-space-wrote runnable.

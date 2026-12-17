@@ -13,7 +13,7 @@
   (declare (type ppu cpu) (ignore cpu index))
   nil)
 
-;; the build's table of SPU local code (spux86.lisp: define-local-code
+;; the build's table of SPU local code (spu.lisp: define-local-code
 ;; isa.spu::spu, its words read by spu-rec-fetch)
 
 (declaim (type (simple-array isa.spu:spu (3)) *cpus*))

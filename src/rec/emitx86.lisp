@@ -725,7 +725,7 @@
     ;; IA-32: the same with ECX the chain record and EDX the cell, EAX the value compared; a 64-bit
     ;; field's address in its low word (tools/ctil/resolute/dos). The next block's entry finds the
     ;; caller's three arguments where its own call left them: the pops, then JMP. No local table
-    ;; links here (*rec-cell-per-inst*: the SPU's map, spui386.lisp, :chain nil)
+    ;; links here (*rec-cell-per-inst*: the SPU's map, spu.lisp, :chain nil on IA-32)
     :i386 (
       (rec-x86-at (rec-glue :load 32) 1 4 (rec-chain-arg) 0)               ; ecx: the chain record
       (rec-x86-at (rec-form add.r/m32.imm32) 0 1 0 n)                           ; total += n

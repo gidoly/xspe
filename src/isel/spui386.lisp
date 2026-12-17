@@ -13,7 +13,7 @@
 ;;;;   3-k, big-endian), is (:reg (+ (* 4 f) k))
 ;;;;
 ;;;; and the recompiler reads and writes it at byte 4 (4f + k) of the
-;;;; state's register file (src/rec/spui386.lisp, (:word n)), where the C
+;;;; state's register file (src/rec/spu.lisp, (:word n)), where the C
 ;;;; keeps a 128-bit value as its low 64 bits first (ctilrt.h, u128).
 ;;;;
 ;;;; What an instruction writes to a register, V (128 bits), is four writes,

@@ -1,7 +1,7 @@
 ;;;; spui386m.lisp - the SPU on IA-32: the host register map.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The first half of the SPU -> IA-32 pair (the glue is spui386.lisp), for
+;;;; The first half of the SPU -> IA-32 pair (the glue is spu.lisp), for
 ;;;; the PS3 on MS-DOS: the register map must be known before emit.lisp
 ;;;; loads. The SPU's registers are 128 bits wide and the host has no
 ;;;; register that holds one (no SSE on the Pentium II, and src/isa/i386

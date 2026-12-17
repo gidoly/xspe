@@ -1852,7 +1852,7 @@ uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu)
 	return fn(cpu, CTIL_N(mem));
 }
 
-/* the SPU's blocks (src/rec/spui386.lisp): a block as host_code_run's */
+/* the SPU's blocks (src/rec/spu.lisp): a block as host_code_run's */
 uint32_t CTIL_N(host_code_run_spu)(uint32_t entry, void *cpu) { return CTIL_N(host_code_run)(entry, cpu); }
 /* the N64 RSP's blocks (src/rec/n64x86.lisp; no IA-32 map of it yet): a block as host_code_run's */
 uint32_t CTIL_N(host_code_run_rsp)(uint32_t entry, void *cpu) { return CTIL_N(host_code_run)(entry, cpu); }

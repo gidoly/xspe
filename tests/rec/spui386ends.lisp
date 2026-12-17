@@ -1,6 +1,6 @@
-;; Where the SPU's blocks end on IA-32 (src/rec/spui386.lisp, the PS3 on MS-DOS): every instruction
+;; Where the SPU's blocks end on IA-32 (src/rec/spu.lisp, the PS3 on MS-DOS): every instruction
 ;; that writes npc, that writes the status (a stop, a halt: the run loop reads it after the block) or
-;; that calls into the machine (a channel) ends its block, as on x86-64 (spux86.lisp); a stop or a
+;; that calls into the machine (a channel) ends its block, as on x86-64 (spu.lisp); a stop or a
 ;; halt the block went past would run the next instructions of a stopped SPU.
 (in-package :rec)
 

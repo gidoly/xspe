@@ -104,11 +104,8 @@ LEGACY_PAIRING_FILES = frozenset({
     'src/rec/ppci386m.lisp',
     'src/rec/ps2x86.lisp',
     'src/rec/ps2x86m.lisp',
-    'src/rec/spua64.lisp',
     'src/rec/spua64m.lisp',
-    'src/rec/spui386.lisp',
     'src/rec/spui386m.lisp',
-    'src/rec/spux86.lisp',
 })
 
 # Built-in guest/host/pair tokens so checks also catch pairings in small synthetic test trees.

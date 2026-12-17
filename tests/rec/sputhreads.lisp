@@ -1,4 +1,4 @@
-;; the SPU's recompiled blocks on several host threads (spux86.lisp, lcode.lisp,
+;; the SPU's recompiled blocks on several host threads (spu.lisp, lcode.lisp,
 ;; block.lisp), lowered to C with threads.c: four SPUs, each run by
 ;; spu-rec-run on a host thread of its own, hold one program at one address,
 ;; whose loop stores into its own code page every turn (a new epoch for its

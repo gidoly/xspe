@@ -25,7 +25,7 @@
 
 ;;; programs, as the run loop sees them
 
-;; over the build's table of SPU local code (spux86.lisp)
+;; over the build's table of SPU local code (spu.lisp)
 (define-placement isa.spu::spu :decode isa.spu:spu-decode)
 
 (defparameter *cpu* (isa.spu:make-spu))

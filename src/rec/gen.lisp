@@ -1306,7 +1306,7 @@
                                           (t (error "no emitter for the 128-bit target ~S" target)))
                                         (case (car target)
                                           ((:gpr :gpr-then) `((rec-gpr-out ,(second target) ,root)))
-                                          ;; a 32-bit word of a guest register wider than the host's (spui386.lisp)
+                                          ;; a 32-bit word of a guest register wider than the host's (spu.lisp on IA-32)
                                           ((:word :word-then) `((rec-word-out ,(second target) ,root)))
                                           (:slot `((rec-state-out (rec-state-off ,(second target)) ,(third target) ,root)))
                                           (:field `((rec-state-field-out (rec-state-off ,(second target)) ,(third target)

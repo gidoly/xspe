@@ -3554,7 +3554,7 @@ uint32_t CTIL_N(host_code_run_chain_wide)(uint32_t entry, void *cpu, uint32_t le
 	return code_run_chain(entry, cpu, left, code_wide_base("CTIL_N(host_code_run_chain_wide)"));
 }
 
-/* a local table's run (src/rec/spux86.lisp): the instance it runs and its 64 page-write epochs */
+/* a local table's run (src/rec/spu.lisp): the instance it runs and its 64 page-write epochs */
 void CTIL_N(host_code_chain_ctx)(uint32_t inst, const uint64_t *stamps)
 {
 	code_chain.inst = inst;

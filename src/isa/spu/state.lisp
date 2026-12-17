@@ -178,7 +178,7 @@
 ;;; memory (topic 8): the 256 KiB local store is a per-SPU wrapping secondary
 ;;; space, big-endian, 18-bit addresses. :instances is how many SPUs a machine
 ;;; may run at once: the HLE pool's 8 slots (a game gets 6 on the console)
-(declaim (notinline spu-mem-wrote)) ; the SPU recompiler's write hook (src/rec/spux86.lisp)
+(declaim (notinline spu-mem-wrote)) ; the SPU recompiler's write hook (src/rec/spu.lisp)
 (defmem spu :order :be :addr-width 18 :space 18 :slot spu-ls :instances 16
   ;; 64 pages of 4 KiB, the recompiler's code pages (rec/lcode.lisp); every store is a quadword at a
   ;; 16-byte boundary, so none crosses a page

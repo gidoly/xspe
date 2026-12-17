@@ -1,4 +1,4 @@
-;; The SPU recompiled against interpreted (src/rec/spux86.lisp): programs
+;; The SPU recompiled against interpreted (src/rec/spu.lisp): programs
 ;; run by isa.spu:spu-run and by spu-rec-run from the same state must end
 ;; in the same state, every slot compared (define-state-mirror), the local
 ;; store included. Lowered to C the blocks are real x86-64 (each SPU

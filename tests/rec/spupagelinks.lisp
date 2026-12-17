@@ -1,4 +1,4 @@
-;; SPU block links (src/rec/spux86.lisp, src/rec/emitx86.lisp): links survive a write to another code
+;; SPU block links (src/rec/spu.lisp, src/rec/emitx86.lisp): links survive a write to another code
 ;; page and break when either page (p0 or p1) of their target block is written.
 (in-package :rec)
 

@@ -281,12 +281,12 @@ if("a32" IN_LIST XSPE_GUESTS AND XSPE_HOST STREQUAL "x86")
     endforeach()
     xspe_eval_test(rec_fieldpin ${rec_fieldpin_lisp} ${CMAKE_CURRENT_LIST_DIR}/fieldpin.lisp)
 endif()
-# Where the SPU's blocks end on IA-32 (src/rec/spui386.lisp, the PS3 on MS-DOS), in any build: a stop
+# Where the SPU's blocks end on IA-32 (src/rec/spu.lisp, the PS3 on MS-DOS), in any build: a stop
 # and a halt end theirs, as on x86-64
 i386_files(rec_spu_i386 i686 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/feat0.lisp)
 set(rec_spu_i386_lisp ${XSPE_CORE} ${XSPE_SPU} ${rec_spu_i386} ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/p6.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${XSPE_ISEL_SPUI386})
-foreach(f package regmap spui386m hosts emit emitx86 vec space gen genx86 block lcode guest spui386)
+foreach(f package regmap spui386m hosts emit emitx86 vec space gen genx86 block lcode guest spu)
     list(APPEND rec_spu_i386_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
 xspe_eval_test(rec_spui386_ends ${rec_spu_i386_lisp} ${CMAKE_CURRENT_LIST_DIR}/spui386ends.lisp)
@@ -478,7 +478,7 @@ xspe_rec_sharded_search(rec_spua64_spu_search 8 PAIR spua64 TESTS rec_spua64 INP
 list(TRANSFORM rec_lisp_pinned REPLACE "/spirv/cost/generic\\.lisp$" "/spirv/cost/nvidia/pascal/gp108.lisp"
     OUTPUT_VARIABLE rec_lisp_place)
 xspe_eval_test(rec_place ${rec_lisp_place} ${rec_t}/place.lisp)
-# the SPU plan search these two share (src/rec/spux86.lisp's define-rec-guest, in the pinned selection)
+# the SPU plan search these two share (src/rec/spu.lisp's define-rec-guest, in the pinned selection)
 xspe_search_fixture(rec_search_pinned TESTS rec_enc INPUT ${rec_lisp_pinned})
 # rec_place reads the GT 1030's GPU model in the generic one's place (above): its search is its own
 xspe_search_fixture(rec_search_place TESTS rec_place INPUT ${rec_lisp_place})
@@ -506,7 +506,7 @@ set(rec_spu ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${rec_core}/p
 xspe_eval_test(rec_spuenc ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${rec_spu} ${rec_t}/spuenc.lisp)
 # its SPU plan search (spuglue.lisp's, in the pinned selection)
 xspe_search_fixture(rec_spuenc_search TESTS rec_spuenc INPUT ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${rec_spu})
-# SPU channel call lowering (rdch, wrch, rchcnt) through spux86.lisp: decode, block formation,
+# SPU channel call lowering (rdch, wrch, rchcnt) through spu.lisp: decode, block formation,
 # stall/resume, outbound mbox, MFC DMA, halt, and lockstep checks against the interpreter
 set(rec_spu_full ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}
@@ -515,9 +515,9 @@ xspe_rec_auto_regmap(rec_spu_full "${rec_auto_gen}" spu x86)
 list(APPEND rec_spu_full
     ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitx86.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_core}/gen.lisp ${rec_core}/genx86.lisp ${rec_core}/block.lisp ${rec_core}/lcode.lisp
-    ${rec_core}/guest.lisp ${rec_core}/place.lisp ${rec_core}/spux86.lisp)
+    ${rec_core}/guest.lisp ${rec_core}/place.lisp ${rec_core}/spu.lisp)
 xspe_eval_test(rec_spuchan ${rec_spu_full} ${rec_t}/spuchan.lisp)
-# its SPU plan search (src/rec/spux86.lisp's define-rec-guest)
+# its SPU plan search (src/rec/spu.lisp's define-rec-guest)
 xspe_search_fixture(rec_spuchan_search TESTS rec_spuchan INPUT ${rec_spu_full})
 # each host's 128-bit moves name forms the x86 description has (vec.lisp)
 xspe_eval_test(rec_vmoves ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${rec_core}/package.lisp
@@ -709,7 +709,7 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     xspe_lower_run(rec_lcode rec_lcode ${rec_lisp_build} ${rec_t}/lcode.lisp)
     # the same table found, filled and written by four host threads at once
     xspe_lower_run(rec_lcode_threads rec_lcode_threads ${rec_lisp_build} ${rec_t}/lcodethreads.lisp ${rec_t}/threads.h ${rec_t}/threads.c)
-    # the SPU recompiled (spux86.lisp) against interpreted: every slot of the
+    # the SPU recompiled (spu.lisp) against interpreted: every slot of the
     # state after each program, and each block in lockstep
     xspe_lower_run(rec_spudiff rec_spudiff ${rec_lisp_build} ${rec_t}/spudiff.lisp)
     # SPU block links survive writes to other pages and break on writes to either page of their target
@@ -717,7 +717,7 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # four SPUs' blocks run, translated and found by content on four host threads at once
     xspe_lower_run(rec_sputhreads rec_sputhreads ${rec_lisp_build} ${rec_t}/sputhreads.lisp ${rec_t}/threads.h ${rec_t}/threads.c)
 
-    # the SPU plan search these tests share (src/isel/recplans.lisp's, or src/rec/spux86.lisp's define-rec-guest
+    # the SPU plan search these tests share (src/isel/recplans.lisp's, or src/rec/spu.lisp's define-rec-guest
     # in a build without it; docs/isel.md, "The search cache")
     set(rec_search_tests rec_diff rec_ppccodegone rec_threads rec_lcode rec_lcode_threads rec_spudiff rec_spupagelinks rec_sputhreads)
     if(XSPE_ISEL_RECPLANS)

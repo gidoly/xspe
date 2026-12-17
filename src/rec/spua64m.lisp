@@ -1,7 +1,7 @@
 ;;;; spua64m.lisp - the SPU on A64: the host register map.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The first half of the SPU -> A64 pair (the glue is spua64.lisp): the register map must be known before
+;;;; The first half of the SPU -> A64 pair (the glue is spu.lisp): the register map must be known before
 ;;;; emit.lisp loads. The shared roles (:membase, :context, :scratch) match ppca64m.lisp so PPU and SPU
 ;;;; share a single PS3 A64 build; SPU GPRs are 128-bit, so it takes no GPR aliases (its hot 128-bit GPRs
 ;;;; live in caller-saved NEON V registers managed by veca64.lisp).
