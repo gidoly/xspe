@@ -62,6 +62,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/npcomx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/npmgr.lisp
     ${CMAKE_CURRENT_LIST_DIR}/npmisc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/npparty.lisp
     ${CMAKE_CURRENT_LIST_DIR}/npent.lisp
     ${CMAKE_CURRENT_LIST_DIR}/trophy2.lisp
     ${CMAKE_CURRENT_LIST_DIR}/npuds.lisp
