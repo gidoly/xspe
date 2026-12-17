@@ -235,20 +235,6 @@
 (declaim (type (simple-array (unsigned-byte 32) (2)) *mx-vk-entry*))
 (defparameter *mx-vk-entry* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0)) ; their cache entries
 
-(defun mx-vk-hash (b wb a wa)
-  "the hash of the WB words at B and (A not 0) the WA words at A: what a translation read"
-  (declare (type (unsigned-byte 64) b a) (type (unsigned-byte 32) wb wa))
-  (mx-code-hash (mx-code-hash +gfx-fnv-offset+ b wb) a (if (= a 0) 0 wa)))
-
-(defun mx-vk-key (ch stage &optional (key 0))
-  "the hash of what the translation of STAGE reads besides its words:
-   vertex: attr numeric kinds (bits 0..31) | vertex tex kinds (bits 32..39) | fixed point-size mode (bits 40..41)
-           | viewport swizzle nibbles (bits 44..59) | viewport swizzle active (bit 60)
-   fragment: corner slots (bits 0..15) | colour target kinds (bits 16..23) | alpha-test op (bits 24..26) | fragment tex kinds (bits 32..63)"
-  (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 8) stage)
-           (type (unsigned-byte 64) key) (ignorable ch stage))
-  key)
-
 (defun mx-vk-fixed-point-size-p (ch)
   "0 for non-point draws, 1 for point draws with SET_ATTRIBUTE_POINT_SIZE on (fallback when VS omits 0x6C),
    2 for point draws with SET_ATTRIBUTE_POINT_SIZE off (override with SET_POINT_SIZE)"
@@ -309,10 +295,6 @@
       (unless (= at 0)
         (setq key (logior key (ash at 24)))))
     key))
-
-(define-texfmt-num-kind-fn mx-texture-integer
-  :usage :texture :min-code +mx-texfmt-first+ :boolean-p t
-  :doc "1 for a texture format whose channels are SINT or UINT, else 0.")
 
 (defstruct (mx-spv-int (:conc-name msi-))
   (types-buf (make-array 16384 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -421,8 +403,7 @@
                     (if (= nk 1)
                         (progn (setq need-out-u 1) (when (= v4u32 0) (setq need-v4u32 1)))
                         (setq need-out-i 1))))))))))
-    (let ((ubase (if (= stage (gfx-code shade-stage vertex)) 16 0))
-          (ucount (if (= stage (gfx-code shade-stage vertex)) 4 16)))
+    (multiple-value-bind (ubase ucount) (isel:mxgfx-stage-unit-range stage)
       (declare (type (unsigned-byte 32) ubase ucount))
       (dotimes (k ucount)
         (let* ((u (+ ubase k))
@@ -815,7 +796,7 @@
                   (wa (cond ((or (= a 0) (= why 255)) ,hdr)
                             ((= why 0) (+ ,hdr (* ,stride (+ 1 (aref (,(slot "PART-LAST") x) 0)))))
                             (t (+ ,hdr (* ,stride (+ 1 (min (- half 1) (if (< fpc half) fpc 15))))))))
-                  (hash (mx-vk-hash b wb a wa))
+                  (hash (isel:mxgfx-program-hash b wb a wa))
                   (lo (if (= a 0) b (min a b))) (hi (if (= a 0) (+ b (* 4 wb)) (max (+ a (* 4 wa)) (+ b (* 4 wb))))))
              (declare (type (unsigned-byte 32) why fpc last-p last-e wb wa) (type (unsigned-byte 64) hash lo hi))
              (let ((i (present::progs-store b a stage key hash lo (- hi lo) h
@@ -870,19 +851,19 @@
   (declare (type present:present p) (type (unsigned-byte 32) ch) (type (unsigned-byte 8) stage)
            (type (unsigned-byte 64) key))
   (let* ((gfx *mx-gfx*) (b (gs program stage identity)) (a (gs program stage prefix))
-         (k (mx-vk-key ch stage key)) (i (present::progs-find b a stage k)))
-    (declare (type (unsigned-byte 64) b a k) (type (unsigned-byte 32) i))
+         (i (present::progs-find b a stage key)))
+    (declare (type (unsigned-byte 64) b a) (type (unsigned-byte 32) i))
     (when (= b 0) (mx-vk-unshaded p 0) (return-from mx-vk-program 0))
     ;; a hit: its bytes as they were
     (unless (or (= i (present::+progs-entries+))
-                (= (present::progs-check i (mx-vk-hash b (ldb (byte 32 0) (present::progs-extra i))
-                                                       a (ldb (byte 32 32) (present::progs-extra i))))
+                (= (present::progs-check i (isel:mxgfx-program-hash b (ldb (byte 32 0) (present::progs-extra i))
+                                                                    a (ldb (byte 32 32) (present::progs-extra i))))
                    0))
       (setf (aref *mx-vk-mask* (if (= stage (gfx-code shade-stage vertex)) 0 1)) (present::progs-mask i)
             (aref *mx-vk-entry* (if (= stage (gfx-code shade-stage vertex)) 0 1)) i)
       (when (= (present::progs-handle i) 0) (mx-vk-unshaded p 2))
       (return-from mx-vk-program (present::progs-handle i)))
-    (let ((j (mx-vk-translate p stage a b k)))
+    (let ((j (mx-vk-translate p stage a b key)))
       (declare (type (unsigned-byte 32) j))
       (setf (aref *mx-vk-mask* (if (= stage (gfx-code shade-stage vertex)) 0 1)) (present::progs-mask j)
             (aref *mx-vk-entry* (if (= stage (gfx-code shade-stage vertex)) 0 1)) j)
@@ -1049,13 +1030,6 @@
 (defparameter *mx-vk-tex-refused* 0)    ; texture units the presenter could not make (the reasons above)
 (defparameter *mx-vk-tex-made* 0)       ; images uploaded (new or written over)
 
-(defmacro mx-tex-gget (bytes base off)
-  (case bytes
-    (1 `(mx-gmmu-read8 (+ ,base ,off)))
-    (2 `(mx-gmmu-read16 (+ ,base ,off)))
-    (4 `(mx-gmmu-read32 (+ ,base ,off)))
-    (8 `(mx-gmmu-read64 (+ ,base ,off)))))
-
 (defmacro mx-tex-uput (bytes base off val)
   (case bytes
     (1 `(present:host-vkp-put8 (+ ,base ,off) ,val))
@@ -1078,112 +1052,6 @@
       (otherwise (say 0 "maxwell: a texture with no room in the frame's upload space is not made (counted)"))))
   0)
 
-(defun mx-vk-derive-texture (ch u handle)
-  "derive texture unit U of *MX-GFX* from HANDLE, supporting arrayed TICs (1D/2D/cubemap array) directly"
-  (declare (type (unsigned-byte 32) ch u handle))
-  (let* ((gfx *mx-gfx*)
-         (tic (logand handle #xFFFFF))
-         (via-hdr (mx-is :3d set-sampler-binding v via-header-binding (reg-3d ch set-sampler-binding)))
-         (tsc (if via-hdr tic (ash handle -20)))
-         (tic-max (mxf :3d set-tex-header-pool-c maximum-index (reg-3d ch set-tex-header-pool-c)))
-         (tsc-max (mxf :3d set-tex-sampler-pool-c maximum-index (reg-3d ch set-tex-sampler-pool-c)))
-         (tic-pool (mx-addr (reg-3d ch set-tex-header-pool-a) (reg-3d ch set-tex-header-pool-b)))
-         (tsc-pool (mx-addr (reg-3d ch set-tex-sampler-pool-a) (reg-3d ch set-tex-sampler-pool-b))))
-    (declare (type (unsigned-byte 32) tic tsc tic-max tsc-max)
-             (type (unsigned-byte 64) tic-pool tsc-pool))
-    (when (or (> tic tic-max) (> tsc tsc-max)
-              (not (mx-pool-ok-p tic-pool tic))
-              (not (mx-pool-ok-p tsc-pool tsc)))
-      (setf (gs texture u address) 0 (gs texture u width) 0 (gs texture u height) 0)
-      (return-from mx-vk-derive-texture (mx-tex-refuse gfx u 5)))
-    (progn
-      (mx-pool-read *mx-tic* tic-pool tic)
-      (mx-pool-read *mx-tsc* tsc-pool tsc)
-      (let* ((h *mx-tic*)
-             (nz (/= (logior (aref h 0) (aref h 1) (aref h 2) (aref h 3)
-                              (aref h 4) (aref h 5) (aref h 6) (aref h 7))
-                      0))
-             (ver (mxt :tic-bl h header-version))
-             (bl (= ver (mxtv :tic-bl header-version select-blocklinear)))
-             (pitch-v (= ver (mxtv :tic-bl header-version select-pitch)))
-             (ttype (mxt :tic-bl h texture-type))
-             (array-p (and nz (or bl pitch-v)
-                           (or (= ttype (mxtv :tic-bl texture-type one-d-array))
-                               (= ttype (mxtv :tic-bl texture-type two-d-array))
-                               (= ttype (mxtv :tic-bl texture-type cubemap-array))))))
-        (declare (type (unsigned-byte 32) ver ttype))
-        (unless array-p
-          (let ((ok (mx-derive-texture ch u handle)))
-            (when (= ok 1)
-              (when (and nz (or (= (gs texture u address) 0) (>= (gs texture u address) #x10000000000)))
-                (setf (gs texture u address) 0 (gs texture u width) 0 (gs texture u height) 0)
-                (return-from mx-vk-derive-texture (mx-tex-refuse gfx u 1)))
-              (setf (gs texture u layers) 1))
-            (return-from mx-vk-derive-texture ok)))
-        (let* ((comps (mxt :tic-bl h components))
-               (rt (mxt :tic-bl h r-data-type))
-               (code (mx-texture-texfmt (logior comps (ash rt 7)))))
-          (declare (type (unsigned-byte 32) comps rt code))
-          (cond
-            ((= code 0) (mx-tex-refuse gfx u 2))
-            ((and (not (mx-tic-any-type-p comps))
-                  (not (and (= (mxt :tic-bl h g-data-type) rt)
-                            (= (mxt :tic-bl h b-data-type) rt)
-                            (= (mxt :tic-bl h a-data-type) rt))))
-             (mx-tex-refuse gfx u 3))
-            ((and bl (/= (mxt :tic-bl h multi-sample-count) (mxtv :tic-bl multi-sample-count mode-1x1)))
-             (mx-tex-refuse gfx u 4))
-            (t
-             (let ((w (+ 1 (mxt :tic-bl h width-minus-one)))
-                   (d (+ 1 (mxt :tic-bl h depth-minus-one)))
-                   (cube-p (= ttype (mxtv :tic-bl texture-type cubemap-array)))
-                   (1d-p (= ttype (mxtv :tic-bl texture-type one-d-array)))
-                   (taddr (if bl
-                              (logior (ash (mxt :tic-bl h address-bits47to32) 32)
-                                      (ash (mxt :tic-bl h address-bits31to9) 9))
-                              (logior (ash (mxt :tic-pitch h address-bits47to32) 32)
-                                      (ash (mxt :tic-pitch h address-bits31to5) 5)))))
-               (declare (type (unsigned-byte 32) w d) (type (unsigned-byte 64) taddr))
-               (when (or (> w #xFFFF) (= taddr 0) (>= taddr #x10000000000))
-                 (setf (gs texture u address) 0 (gs texture u width) 0 (gs texture u height) 0)
-                 (return-from mx-vk-derive-texture (mx-tex-refuse gfx u 1)))
-               (setf (gs texture u enable) 1
-                     (gs texture u kind)
-                     (if cube-p (gfx-code texture-kind cube-array) (gfx-code texture-kind d2-array))
-                     (gs texture u format) code
-                     (gs texture u address) taddr
-                     (gs texture u layout)
-                     (if bl (gfx-code texture-layout block-linear) (gfx-code texture-layout linear))
-                     (gs texture u tile-mode)
-                     (if bl
-                         (logior (mxt :tic-bl h gobs-per-block-height)
-                                 (ash (mxt :tic-bl h gobs-per-block-depth) 4))
-                         0)
-                     (gs texture u pitch)
-                     (if bl
-                         (mx-tex-row-bytes comps w)
-                         (ash (mxt :tic-pitch h pitch-bits20to5) 5))
-                     (gs texture u width) w
-                     (gs texture u height) (if 1d-p 1 (+ 1 (mxt :tic-bl h height-minus-one)))
-                     (gs texture u depth) 1
-                     (gs texture u levels) (+ 1 (mxt :tic-bl h max-mip-level))
-                     (gs texture u layers) (if cube-p (* d 6) d)
-                     (gs texture u srgb) (if (= (mxt :tic-bl h s-r-g-b-conversion) 1) 7 0)
-                     (gs texture u unnormalized) (if (= (mxt :tic-bl h normalized-coords) 0) 1 0)
-                     (gs texture u border)
-                     (if (= (mxt :tic-bl h border-size)
-                            (mxtv :tic-bl border-size border-sampler-color))
-                         1 0)
-                     (gs texture u swizzle-r) (mx-tic-swizzle (mxt :tic-bl h x-source))
-                     (gs texture u swizzle-g) (mx-tic-swizzle (mxt :tic-bl h y-source))
-                     (gs texture u swizzle-b) (mx-tic-swizzle (mxt :tic-bl h z-source))
-                     (gs texture u swizzle-a) (mx-tic-swizzle (mxt :tic-bl h w-source)))
-               (mx-tsc-sampler gfx u *mx-tsc*)
-               (when (= (mxt :tsc *mx-tsc* depth-compare) 1)
-                 (setf (gs texture u kind)
-                       (if cube-p (gfx-code texture-kind cube-array-shadow) (gfx-code texture-kind d2-array-shadow))))
-               1))))))))
-
 (defun mx-vk-eff-levels (bl w h d is-3d raw-levels)
   "effective Vulkan mipmap count: 1 for pitch, else RAW-LEVELS clamped to [1, max-levels]"
   (declare (type (unsigned-byte 32) w h d raw-levels))
@@ -1192,7 +1060,7 @@
 (defun mx-vk-mip-bh (bh lrows level)
   "GM20B block height log2 of mip LEVEL with LROWS block rows from base block height BH"
   (declare (type (unsigned-byte 32) bh lrows level))
-  (if (= level 0) bh (gfx-bl-level-bh lrows bh)))
+  (isel:mxgfx-mip-bh bh lrows level))
 
 (defun mx-vk-mip-bd (bd ld level)
   "GM20B block depth log2 of 3D mip LEVEL with LD slices from base block depth BD"
@@ -1214,7 +1082,7 @@
                  (ld (if is-3d (max 1 (ash d (- l))) 1))
                  (lwb (mx-tex-row-bytes comps lw))
                  (lrows (mx-tex-block-rows comps lh))
-                 (lbh (mx-vk-mip-bh bh lrows l))
+                 (lbh (isel:mxgfx-mip-bh bh lrows l))
                  (lbd (if is-3d (mx-vk-mip-bd bd ld l) 0)))
             (declare (type (unsigned-byte 32) lw lh ld lwb lrows lbh lbd))
             (setq sum (+ sum (mx-bl-size lwb lrows ld lbh lbd)))))
@@ -1446,7 +1314,12 @@
                        (uoff (+ dst (* host-bpp (+ x (* y w) (* lz w h))))))
                    (declare (type (unsigned-byte 64) src) (type (unsigned-byte 32) uoff))
                    (if (= tx-mode 1)
-                       (macrolet ((rd (bytes off) `(mx-tex-gget ,bytes src ,off))
+                       (macrolet ((rd (bytes off)
+                                    (case bytes
+                                      (1 `(isel:mxgfx-read8 (wrap 64 (+ src ,off))))
+                                      (2 `(isel:mxgfx-read16 (wrap 64 (+ src ,off))))
+                                      (4 `(isel:mxgfx-read32 (wrap 64 (+ src ,off))))
+                                      (8 `(isel:mxgfx-read64 (wrap 64 (+ src ,off))))))
                                   (wr (bytes off val) `(mx-tex-uput ,bytes uoff ,off ,val)))
                          (isa.vk:vk-repack code :texture rd wr))
                        (loop for k from 0 below host-bpp by tx-mode
@@ -1586,7 +1459,7 @@
   (declare (type present:present p) (type (unsigned-byte 32) ch u handle corner))
   (present:present-frame p)
   (let ((gfx *mx-gfx*))
-    (when (= (mx-vk-derive-texture ch u handle) 0) (return-from mx-vk-texture-at 0))
+    (when (= (isel:mxgfx-sync-texture ch gfx u handle) 0) (return-from mx-vk-texture-at 0))
     (when (>= (gs texture u address) #x10000000000)
       (return-from mx-vk-texture-at (mx-vk-tex-refuse gfx u 1)))
     (let* ((code (gs texture u format)) (vkf (isa.vk:vk-format-of code :texture))
@@ -1604,9 +1477,7 @@
            (is-cube-arr (gfx-texture-cube-array-p kind))
            (is-d2-arr (gfx-texture-d2-array-p kind))
            (is-3d (gfx-texture-3d-p kind))
-           (layers (cond (is-cube 6)
-                         ((or is-cube-arr is-d2-arr) (max 1 (gs texture u layers)))
-                         (t 1)))
+           (layers (isel:mxgfx-tex-layers is-3d is-cube (gs texture u layers)))
            (w (gs texture u width)) (h (gs texture u height)) (d (if is-3d (gs texture u depth) 1))
            (wb (mx-tex-row-bytes comps w)) (rows (mx-tex-block-rows comps h))
            (bl (= (gs texture u layout) (gfx-code texture-layout block-linear)))
@@ -1821,7 +1692,7 @@
                                    (ld (if is-3d (max 1 (ash d (- level))) 1))
                                    (lwb (mx-tex-row-bytes comps lw))
                                    (lrows (mx-tex-block-rows comps lh))
-                                   (lbh (if bl (mx-vk-mip-bh bh lrows level) 0))
+                                   (lbh (if bl (isel:mxgfx-mip-bh bh lrows level) 0))
                                    (lbd (if (and bl is-3d) (mx-vk-mip-bd bd ld level) 0))
                                    (lpitch (if bl lwb pitch))
                                    (lw64 lw) (lh64 lh) (ld64 ld) (lwb64 lwb) (lrows64 lrows) (lpitch64 lpitch)
@@ -2044,10 +1915,9 @@
   "the sampler of unit U of *MX-GFX* (derived from *MX-TSC*), kept by its TSC words or made -> its handle;
    when INT-P is 1, forces nearest filtering, no anisotropy/compare, and non-float-border addressing for integer views"
   (declare (type present:present p) (type (unsigned-byte 32) u) (type (unsigned-byte 8) int-p))
-  (let ((c *mx-vk-units*) (gfx *mx-gfx*) (key +gfx-fnv-offset+))
+  (let ((c *mx-vk-units*) (gfx *mx-gfx*)
+        (key (isel:mxgfx-tsc-sampler-key (gs texture u unnormalized) int-p *mx-tsc*)))
     (declare (type (unsigned-byte 64) key))
-    (dotimes (i 8) (setq key (present:present-mix key (aref *mx-tsc* i))))
-    (setq key (present:present-mix key (logior (gs texture u unnormalized) (ash int-p 8))))
     (dotimes (i (+mx-vk-samplers+))
       (when (and (= (aref (mvu-sampler-key c) i) key) (/= (aref (mvu-sampler-handle c) i) 0))
         (return-from mx-vk-sampler (aref (mvu-sampler-handle c) i))))
@@ -2092,7 +1962,7 @@
   "the view's component mapping of unit U of *MX-GFX*: the header's sources over format CODE's channels"
   (declare (type (unsigned-byte 32) code u))
   (let ((gfx *mx-gfx*))
-    (gfx-map-swizzle gfx u s gfx-pack4
+    (isel:mxgfx-map-swizzle gfx u s gfx-pack4
       (if (< s (gfx-code component-swizzle r))
           s
           (isa.vk:vk-texture-channel code (- s (gfx-code component-swizzle r)))))))
@@ -2164,10 +2034,6 @@
     (declare (type double-float centre dsize) (type single-float edge) (type (unsigned-byte 32) bits))
     (if (< (* (float (core:bits-f32 bits) 1d0) dsize) centre) (+ bits 1) bits)))
 
-(define-texfmt-bytes-fn mx-vk-surface-bytes
-  :exclude-codec-p t
-  :doc "Guest texel bytes of canonical surface format CODE, 0 for unknown.")
-
 (defun mx-vk-slot-span (p slot)
   "guest byte span of render target slot SLOT in P, or 0 if unsized"
   (declare (type present:present p) (type (unsigned-byte 32) slot))
@@ -2176,7 +2042,7 @@
          (w (aref (present:pr-target-width p) slot))
          (h (aref (present:pr-target-height p) slot))
          (fmt (aref (present:pr-target-format p) slot))
-         (bpp (mx-vk-surface-bytes fmt)))
+         (bpp (isel:mxgfx-texfmt-bytes fmt)))
     (declare (type (unsigned-byte 32) img w h fmt bpp))
     (when (or (= img 0) (>= img (present:present-max-images)) (= bpp 0) (= w 0) (= h 0))
       (return-from mx-vk-slot-span 0))
@@ -2315,7 +2181,7 @@
          (h (aref (present:pr-target-height p) slot))
          (fmt (aref (present:pr-target-format p) slot))
          (depth-p (= (present:present-surface-depth-p fmt) 1))
-         (bpp (mx-vk-surface-bytes fmt))
+         (bpp (isel:mxgfx-texfmt-bytes fmt))
          (host-bpp (if depth-p (isa.vk:vk-format-host-bytes fmt :depth) (isa.vk:vk-format-host-bytes fmt :color)))
          (transform (if depth-p (isa.vk:vk-format-transform fmt :depth) (isa.vk:vk-format-transform fmt :color))))
     (declare (type (unsigned-byte 32) img w h fmt bpp host-bpp transform) (type (unsigned-byte 64) gva))
@@ -2388,7 +2254,7 @@
              (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) fmt pitch)
                       (type (unsigned-byte 8) layout tile))
              (unless (= addr 0)
-               (let* ((bpp (mx-vk-surface-bytes fmt))
+               (let* ((bpp (isel:mxgfx-texfmt-bytes fmt))
                       (span (mx-surface-span (gs pass width) (gs pass height) pitch layout tile bpp)))
                  (declare (type (unsigned-byte 32) bpp) (type (unsigned-byte 64) span))
                  (when (< addr (mvu-rt-min c)) (setf (mvu-rt-min c) addr))
@@ -2481,7 +2347,7 @@
       (let ((word (present::progs-unit e0 u)))
         (declare (type (unsigned-byte 32) word))
         (when (and (/= word #xFFFFFFFF)
-                   (= (mx-vk-derive-texture ch u (mx-unit-handle ch (gfx-code shade-stage fragment) e0 u word)) 1))
+                   (= (isel:mxgfx-sync-texture ch gfx u (mx-unit-handle ch (gfx-code shade-stage fragment) e0 u word)) 1))
           (let ((target (mx-vk-target-at p (gs texture u address))))
             (declare (type (unsigned-byte 32) target))
             (unless (= target 0)
@@ -2537,13 +2403,15 @@
          (comps (logand (mx-texfmt-gpu code) #x7F)))
     (multiple-value-bind (vkf depth has-stencil)
         (mx-vk-resolve-tex-format p code comps (gs texture u address) image (gs texture u srgb))
-      (let* ((reads-stencil (and depth has-stencil (mx-reads-stencil-p gfx u comps)))
+      (let* ((reads-stencil (and depth has-stencil (isel:mxgfx-reads-stencil-p gfx u comps)))
              (int-p (if (or reads-stencil (/= (isa.vk:vk-format-numeric-kind vkf) 0)) 1 0))
              (aspect (cond (reads-stencil (isa.vk:vk-value VK_IMAGE_ASPECT_STENCIL_BIT))
                            (depth (isa.vk:vk-value VK_IMAGE_ASPECT_DEPTH_BIT))
                            (t (isa.vk:vk-value VK_IMAGE_ASPECT_COLOR_BIT))))
              (swizzle (if depth
-                          (mx-depth-swizzle gfx u (mx-stencil-component comps) reads-stencil)
+                          (isel:mxgfx-map-swizzle gfx u s gfx-pack4
+                            (isel:mxgfx-depth-swizzle-component s (isel:mxgfx-stencil-component comps) reads-stencil
+                                                                (gfx-code component-swizzle r)))
                           (mx-vk-swizzle code u)))
              (kind (gs texture u kind))
              (is-cube (gfx-texture-cube-p kind))
@@ -2553,9 +2421,7 @@
              (bl (= (gs texture u layout) (gfx-code texture-layout block-linear)))
              (eff-levels (mx-vk-eff-levels bl (gs texture u width) (gs texture u height)
                                            (if d3 (gs texture u depth) 1) d3 (gs texture u levels)))
-             (layers (cond (is-cube 6)
-                           ((or is-cube-arr is-d2-arr) (max 1 (gs texture u layers)))
-                           (t 1)))
+             (layers (isel:mxgfx-tex-layers d3 is-cube (gs texture u layers)))
              (view-type (cond (is-cube (isa.vk:vk-value VK_IMAGE_VIEW_TYPE_CUBE))
                               (is-cube-arr (isa.vk:vk-value VK_IMAGE_VIEW_TYPE_CUBE_ARRAY))
                               (is-d2-arr (isa.vk:vk-value VK_IMAGE_VIEW_TYPE_2D_ARRAY))
@@ -2602,7 +2468,7 @@
           (declare (type (unsigned-byte 64) taddr))
           (multiple-value-bind (vkf depth has-stencil) (mx-vk-resolve-tex-format p code comps taddr 0 0)
             (declare (type (unsigned-byte 32) vkf))
-            (let* ((sc (mx-stencil-component comps))
+            (let* ((sc (isel:mxgfx-stencil-component comps))
                    (swz-r (mx-tic-swizzle (mxt :tic-bl *mx-tic* x-source)))
                    (reads-stencil (and depth has-stencil (/= sc 0) (= swz-r sc))))
               (declare (type (unsigned-byte 32) sc swz-r))
@@ -2611,19 +2477,18 @@
 (defun mx-vk-stage-tex-key (p ch stage entry)
   "bitmask of texture numeric kinds for STAGE's active units in ENTRY (2 bits each at bits 32..63)"
   (declare (type present:present p) (type (unsigned-byte 32) ch entry) (type (unsigned-byte 8) stage))
-  (let ((ubase (if (= stage (gfx-code shade-stage vertex)) 16 0))
-        (ucount (if (= stage (gfx-code shade-stage vertex)) 4 16))
-        (key 0))
-    (declare (type (unsigned-byte 32) ubase ucount) (type (unsigned-byte 64) key))
-    (dotimes (k ucount key)
-      (let* ((u (+ ubase k))
-             (word (present::progs-unit entry u)))
-        (declare (type (unsigned-byte 32) u word))
-        (unless (= word #xFFFFFFFF)
-          (let ((nk (mx-vk-unit-numeric-kind p ch stage entry u word)))
-            (declare (type (unsigned-byte 8) nk))
-            (unless (= nk 0)
-              (setq key (logior key (ash nk (+ 32 (* 2 k))))))))))))
+  (multiple-value-bind (ubase ucount) (isel:mxgfx-stage-unit-range stage)
+    (let ((key 0))
+      (declare (type (unsigned-byte 32) ubase ucount) (type (unsigned-byte 64) key))
+      (dotimes (k ucount key)
+        (let* ((u (+ ubase k))
+               (word (present::progs-unit entry u)))
+          (declare (type (unsigned-byte 32) u word))
+          (unless (= word #xFFFFFFFF)
+            (let ((nk (mx-vk-unit-numeric-kind p ch stage entry u word)))
+              (declare (type (unsigned-byte 8) nk))
+              (unless (= nk 0)
+                (setq key (logior key (ash nk (+ 32 (* 2 k)))))))))))))
 
 (defun mx-vk-unit (p ch stage entry u word)
   "unit U for the module's WORD (PROGS-UNIT's) of program ENTRY (STAGE): its view, sampler and layout in
@@ -3872,7 +3737,7 @@
         (declare (type (unsigned-byte 32) image))
         (when (or (= image 0) (/= (gs texture 0 kind) (gfx-code texture-kind d2)))
           (return-from mx-vk-draw-texture (mx-vk-unshaded p 7)))
-        (when (= (mx-texture-integer (gs texture 0 format)) 1)
+        (when (/= (isel:mxgfx-texfmt-num-kind (gs texture 0 format)) 0)
           (return-from mx-vk-draw-texture (mx-vk-unshaded p 8)))
         (let ((tex-w (max 1 (gs texture 0 width)))
               (tex-h (max 1 (gs texture 0 height)))

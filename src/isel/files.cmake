@@ -47,6 +47,8 @@ set(XSPE_ISEL_HOSTISA ${CMAKE_CURRENT_LIST_DIR}/hostisa.lisp)
 set(XSPE_ISEL_SOFTF ${CMAKE_CURRENT_LIST_DIR}/softf.lisp)
 # Cell BE (SPU & PPU VMX/AltiVec) 128-bit SIMD host tiles and shared lane cover (cellvec.lisp)
 set(XSPE_ISEL_CELLVEC ${CMAKE_CURRENT_LIST_DIR}/cellvec.lisp)
+# Backend-neutral Maxwell/Ampere 3D -> core:gfx bridge (mxgfx.lisp)
+set(XSPE_ISEL_MXGFX ${CMAKE_CURRENT_LIST_DIR}/mxgfx.lisp)
 set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/fmodel${XSPE_FLOAT_MODEL}.lisp
@@ -229,8 +231,8 @@ foreach(host ${xspe_isel_hosts})
             if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/guest-${g}.lisp)
                 list(APPEND XSPE_ISEL_${name} ${CMAKE_CURRENT_LIST_DIR}/guest-${g}.lisp)
             endif()
-            if(g STREQUAL "mx" AND EXISTS ${CMAKE_CURRENT_LIST_DIR}/mxgfx.lisp)
-                list(APPEND XSPE_ISEL_${name} ${CMAKE_CURRENT_LIST_DIR}/mxgfx.lisp)
+            if(g STREQUAL "mx" AND EXISTS ${XSPE_ISEL_MXGFX})
+                list(APPEND XSPE_ISEL_${name} ${XSPE_ISEL_MXGFX})
             endif()
             foreach(f ${pair})
                 list(APPEND XSPE_ISEL_${name} ${CMAKE_CURRENT_LIST_DIR}/${f})
@@ -275,6 +277,11 @@ set(XSPE_ISEL_NEEDS_RDNAVK pm4)
 set(XSPE_ISEL_NEEDS_SM86VK sm53)
 # vux86: VU's arithmetic is the EE's (src/isa/vu/files.cmake), ISA.MIPS's files before VU's
 set(XSPE_ISEL_NEEDS_VUX86 mips)
+# Load mxgfx.lisp whenever sm53 (Maxwell/Ampere) is a guest, before pair files and sys/nx/gpuvk.lisp
+# (xspe_isel_added deduplicates if XSPE_ISEL_MXDX12 also includes mxgfx.lisp).
+if("sm53" IN_LIST XSPE_GUESTS)
+    list(APPEND XSPE_LISP ${XSPE_ISEL_MXGFX})
+endif()
 foreach(guest ${XSPE_GUESTS})
     xspe_pair_name(${guest} g)
     foreach(host ${XSPE_GPU_ISAS} ${XSPE_HOST})
