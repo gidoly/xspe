@@ -139,6 +139,14 @@
   (dx12p-trace "texture-copy" image level layer width height depth offset)
   nil)
 
+(defhost host-dx12p-texture-copy-box ((image u32) (level u32) (layer u32) (x u32) (y u32) (z u32)
+                                      (width u32) (height u32) (depth u32) (offset u32) (aspect u32))
+    nil
+  (dx12p-trace "texture-copy-box" image level layer x y z width height depth offset aspect)
+  nil)
+
+(defhost host-dx12p-tex-stage-used () u32 0)
+
 (defhost host-dx12p-srv-make ((image u32) (format u32) (view-type u32) (mapping u32) (levels u32)) u32
   (let ((id *present-dx12-next-srv*))
     (incf *present-dx12-next-srv*)
@@ -248,6 +256,12 @@
 
 (defhost host-dx12p-read-image ((image u32) (width u32) (height u32) (offset u32) (texel-bytes u32)) s32
   (dx12p-trace "read-image" image width height offset texel-bytes)
+  0)
+
+(defhost host-dx12p-read-image-rect ((image u32) (x u32) (y u32) (width u32) (height u32)
+                                     (offset u32) (texel-bytes u32) (plane u32))
+    s32
+  (dx12p-trace "read-image-rect" image x y width height offset texel-bytes plane)
   0)
 
 (defhost host-dx12p-pixel ((x u32) (y u32)) u32

@@ -62,7 +62,7 @@
     #:host-dx12p-image #:host-dx12p-image-format #:host-dx12p-image-size
     #:host-dx12p-image-view #:host-dx12p-image-srv-cpu #:host-dx12p-image-srv-gpu
     #:host-dx12p-texture #:host-dx12p-image-handle #:host-dx12p-image-free #:host-dx12p-image-use
-    #:host-dx12p-texture-copy
+    #:host-dx12p-texture-copy #:host-dx12p-texture-copy-box #:host-dx12p-tex-stage-used
     #:host-dx12p-srv-make #:host-dx12p-srv-free #:host-dx12p-sampler-make #:host-dx12p-sampler-free
     #:host-dx12p-texture-slots #:host-dx12p-bind-textures #:host-dx12p-shader-make #:host-dx12p-shader-free
     #:host-dx12p-upload-buffer #:host-dx12p-upload-gpu-va #:host-dx12p-upload-size
@@ -70,7 +70,7 @@
     #:host-dx12p-put8 #:host-dx12p-put16 #:host-dx12p-put32 #:host-dx12p-get
     #:host-dx12p-put-bytes #:host-dx12p-put-constants
     #:host-dx12p-frame-begin #:host-dx12p-pass-barrier #:host-dx12p-frame-end
-    #:host-dx12p-wait #:host-dx12p-flush #:host-dx12p-read-image
+    #:host-dx12p-wait #:host-dx12p-flush #:host-dx12p-read-image #:host-dx12p-read-image-rect
     #:host-dx12p-pixel #:host-dx12p-dump #:host-dx12p-format-features
     #:host-dx12p-say-depth-formats #:host-dx12p-shade-debug #:host-dx12p-say
     ;; run-layer title compatibility aliases
