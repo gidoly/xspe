@@ -1,4 +1,4 @@
-;; Maxwell TIC texture formats (src/isa/sm53/fmtgfx.lisp, tic.lisp) mapped
+;; Maxwell TIC texture formats (src/dev/gpu/nvgpu/fmtgfx.lisp, tic.lisp) mapped
 ;; onto xspe's texture formats (src/core/texfmt.lisp) and Vulkan fallback plans
 ;; (src/isa/vk/format.lisp): BC1..BC7 (including BC4/BC5 UNORM vs SNORM, BC6H
 ;; UF16 vs SF16), all 14 ASTC 2D footprints, Y8_VIDEO, E5B9G9R9_SHAREDEXP, and

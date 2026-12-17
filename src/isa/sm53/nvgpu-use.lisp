@@ -36,5 +36,11 @@
             *mx-skipped* *mx-words* *mx-njobs*
             mx-parked mx-sub-class mx-puller mx-read8 mx-write8 mx-read32 mx-write32
             mx-wrote mx-before-read mx-flush-targets
-            mx-engines-reset mx-3d-reset)
+            mx-wrote mx-before-read mx-flush-targets
+            +class-3d+ +class-compute+ +class-i2m+ +class-2d+ +class-dma+
+            mxr mxf mxw mxv mxq-word mxq-with mxqv mxs mxsv maxwell-channel-share
+            +m3d-regs+ +m3d-shadow-regs+ +compute-regs+ +i2m-regs+ +twod-regs+ +dma-regs+
+            +mme-code-words+ +mme-starts+ +mme-params+
+            mx-r3d mx-rcomp mx-ri2m mx-r2d mx-rdma mx-r3d-shadow mx-mme-code mx-mme-start
+            mx-engines-reset mx-3d-reset *mx-past* *mx-noclass* *mx-refused*)
           :isa.sm53))

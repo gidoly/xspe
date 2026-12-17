@@ -36,7 +36,7 @@
 ;;;;
 ;;;; Nothing is made at run time.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defconstant +m3d-regs+ #x1000)
 (defconstant +m3d-shadow-regs+ #xE00)   ; Eden's Maxwell3D::Regs::NUM_REGS: the macros' methods are above

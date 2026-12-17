@@ -41,7 +41,7 @@
 ;;;; * DEFINE-MX-DISPATCH (dispatch.lisp) makes each class's dispatch from
 ;;;;   the table: the store, then the body.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
@@ -110,7 +110,7 @@
   (defun mx-address-name (address)
     "the name an address registers: the method's, with the element's indices"
     (if (and (consp address) (cddr address))
-        (intern (format nil "~A~{-~D~}" (symbol-name (first address)) (cddr address)) :isa.sm53)
+        (intern (format nil "~A~{-~D~}" (symbol-name (first address)) (cddr address)) :dev.gpu.nvgpu)
         (if (consp address) (first address) address))))
 
 (defmacro define-mx-class (engine class name header &rest methods)
@@ -121,7 +121,7 @@
   `(progn
      (eval-when (:compile-toplevel :load-toplevel :execute)
        (mx-class-register ,engine ',methods))
-     (defconstant ,(intern (format nil "+CLASS-~A+" (symbol-name engine)) :isa.sm53) ,class)))
+     (defconstant ,(intern (format nil "+CLASS-~A+" (symbol-name engine)) :dev.gpu.nvgpu) ,class)))
 
 ;; mx-model-case, mx-model-has and mx-model-value are in host.lisp (loaded before mmu.lisp and gob.lisp).
 
@@ -315,7 +315,7 @@
     (let ((doc (and (stringp (car body)) (cdr body) (pop body)))
           (name (mx-address-name address))
           (fn (intern (format nil "MX/~A/~A" (symbol-name engine) (symbol-name (mx-address-name address)))
-                      :isa.sm53)))
+                      :dev.gpu.nvgpu)))
       `(progn
          (eval-when (:compile-toplevel :load-toplevel :execute)
            (mx-register-method ,engine ',name ,base ,count ',fn))
@@ -386,6 +386,9 @@
               " or more than 32 GOBs) is refused: nothing is copied"))
       (otherwise (say 0 "maxwell: a launch is refused"))))
   nil)
+
+(declaim (notinline mx-macro-counts-reset))
+(defun mx-macro-counts-reset () nil)
 
 (defun mx-counts-reset ()
   "the engines' counts as at power on (maxwell-reset)"

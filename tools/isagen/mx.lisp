@@ -565,10 +565,10 @@
              (emit-line))
             (t
              (made (or test "maxwell_regen")) (emit-line " against a")
-             (emit-line ";;;; fresh run. src/isa/sm53/defmx.lisp reads the forms: (define-mx-class ENGINE CLASS NAME HEADER")
+             (emit-line ";;;; fresh run. src/dev/gpu/nvgpu/defmx.lisp reads the forms: (define-mx-class ENGINE CLASS NAME HEADER")
              (emit-line ";;;; (METHOD INDEX (STRIDE...) ((FIELD HI LO (VALUE N)...)...))...), indices and strides in methods.")
              (emit-line))))
-    (emit-line (if (or (string= part "gmmu") (string= part "formats")) "(in-package :dev.gpu.nvgpu)" "(in-package :isa.sm53)"))
+    (emit-line "(in-package :dev.gpu.nvgpu)")
     (dolist (spec specs)
       (let* ((eq (position #\= spec))
              (engine (subseq spec 0 eq))

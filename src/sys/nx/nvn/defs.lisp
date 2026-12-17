@@ -59,7 +59,7 @@
 (defconstant +nvn-sub-2d+ 3)
 (defconstant +nvn-sub-dma+ 4)
 
-;; GA10F root-table push-constant methods (src/isa/sm53/gen/ga10f.lisp; Ounce UNVERIFIED)
+;; GA10F root-table push-constant methods (src/dev/gpu/nvgpu/gen/ga10f.lisp; Ounce UNVERIFIED)
 (defconstant +nvn-meth-root-table-sel+ #x141)
 (defconstant +nvn-meth-load-root-table+ #x142)
 

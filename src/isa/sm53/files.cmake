@@ -46,32 +46,17 @@ set(XSPE_SM53_ISA
     ${CMAKE_CURRENT_LIST_DIR}/exec.lisp
     ${CMAKE_CURRENT_LIST_DIR}/asm.lisp)
 foreach(m ${xspe_sm53_models})
-    # the model's tables: its :methods and :qmd (gen/<name>.lisp)
-    foreach(p methods qmd macro)
-        file(STRINGS ${PROJECT_SOURCE_DIR}/src/dev/gpu/nvgpu/model/${m}.lisp xspe_mx_${p} REGEX ":${p} :[a-z0-9]+")
-        # the first match (a table can have the key's name, :methods :methods)
-        string(REGEX MATCH ":${p} :[a-z0-9]+" xspe_mx_${p} "${xspe_mx_${p}}")
-        string(REPLACE ":${p} :" "" xspe_mx_${p} "${xspe_mx_${p}}")
-        if(p STREQUAL "macro")
-            set(f macro-${xspe_mx_${p}}.lisp)
-        else()
-            set(f gen/${xspe_mx_${p}}.lisp)
-        endif()
-        if(NOT xspe_mx_${p} OR NOT EXISTS ${CMAKE_CURRENT_LIST_DIR}/${f})
-            message(FATAL_ERROR "the SM53 GPU model ${m} names :${p} ${f}, which is not there")
-        endif()
-    endforeach()
+    # the model's macro unit (macro-<name>.lisp)
+    file(STRINGS ${PROJECT_SOURCE_DIR}/src/dev/gpu/nvgpu/model/${m}.lisp xspe_mx_macro REGEX ":macro :[a-z0-9]+")
+    string(REGEX MATCH ":macro :[a-z0-9]+" xspe_mx_macro "${xspe_mx_macro}")
+    string(REPLACE ":macro :" "" xspe_mx_macro "${xspe_mx_macro}")
+    if(NOT xspe_mx_macro OR NOT EXISTS ${CMAKE_CURRENT_LIST_DIR}/macro-${xspe_mx_macro}.lisp)
+        message(FATAL_ERROR "the SM53 GPU model ${m} names :macro macro-${xspe_mx_macro}.lisp, which is not there")
+    endif()
     string(TOUPPER ${m} M)
     set(XSPE_SM53_ENGINE_${M}
         ${XSPE_DEV_GPU_NVGPU_${M}}
         ${CMAKE_CURRENT_LIST_DIR}/nvgpu-use.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/regs.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/defmx.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/gen/${xspe_mx_methods}.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/gen/${xspe_mx_qmd}.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/gen/tex.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/gen/sph.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/fmtgfx.lisp
         ${CMAKE_CURRENT_LIST_DIR}/upload.lisp
         ${CMAKE_CURRENT_LIST_DIR}/m3d.lisp
         ${CMAKE_CURRENT_LIST_DIR}/macro-${xspe_mx_macro}.lisp

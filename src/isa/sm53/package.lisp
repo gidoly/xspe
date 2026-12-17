@@ -18,21 +18,13 @@
     #:sm53-execute #:sm53-decode #:sm53-lane-step #:sm53-warp-step #:sm53-warp-start #:sm53-warp-run
     ;; the SM53 assembler (asm.lisp)
     #:sm53-assemble #:sm53-program #:sm53-disassemble #:+sm53-sched-word+
-    ;; the GPU class tables (defmx.lisp, gen/<model>.lisp)
-    #:+class-3d+ #:+class-compute+ #:+class-i2m+ #:+class-2d+ #:+class-dma+
-    #:mxr #:mxf #:mxw #:mxv #:mxq-word #:mxq-with #:mxqv
-    ;; the channels and report helpers (regs.lisp, report.lisp; GMMU and puller come via nvgpu-use.lisp)
-    #:maxwell-channel-share
+    ;; report & 3D reset helpers (report.lisp, m3d.lisp; class tables and regs come via nvgpu-use.lisp)
     #:mx-query-zpass-p #:mx-query-zpass #:mx-query-zpass-clear
-    ;; the engines' register files and their state (regs.lisp)
-    #:+m3d-regs+ #:+m3d-shadow-regs+ #:+compute-regs+ #:+i2m-regs+ #:+twod-regs+ #:+dma-regs+ #:+mme-code-words+
-    #:+mme-starts+ #:+mme-params+ #:mx-r3d #:mx-rcomp #:mx-ri2m #:mx-r2d #:mx-rdma #:mx-r3d-shadow #:mx-mme-code
-    #:mx-mme-start #:*mx-past* #:*mx-noclass* #:*mx-refused*
     ;; the engines (m3d.lisp, compute.lisp, upload.lisp, dma.lisp, dispatch.lisp)
     #:mx-3d-method #:mx-compute-method #:mx-i2m-method #:mx-2d-method #:mx-dma-method #:mx-i2m-launch
     #:mx-i2m-data #:*mx-macros* #:*mx-dma-copies*
     ;; the display's show of a colour target, which a consumer defines again (draw.lisp)
     #:mx-show #:mx-show-buffer
     ;; the shader program header (sph.lisp, gen/sph.lisp)
-    #:mxs #:mxsv #:+sph-words+ #:+sph-type-vtg+ #:+sph-type-ps+ #:mx-sph-input #:mx-sph-output #:mx-sph-dual
+    #:+sph-words+ #:+sph-type-vtg+ #:+sph-type-ps+ #:mx-sph-input #:mx-sph-output #:mx-sph-dual
     #:+sph4-words+ #:mx-sph4-input #:mx-sph4-output))

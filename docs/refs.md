@@ -383,7 +383,7 @@ they belong to.
   `classes/inline-to-memory/cla140.h` (KEPLER_INLINE_TO_MEMORY_B),
   `classes/twod/cl902d.h` (FERMI_TWOD_A) and `classes/dma-copy/clb0b5.h`
   (MAXWELL_DMA_COPY_A): each method's offset, its array strides, its
-  fields and their named values, in src/isa/sm53/gen/methods.lisp;
+  fields and their named values, in src/dev/gpu/nvgpu/gen/methods.lisp;
   `classes/3d/clb197tex.h` (the texture header's
   TEXHEAD_BL_COMPONENTS_SIZES) and `clb197.h`'s SET_COLOR_TARGET_FORMAT
   and SET_ZT_FORMAT values: the formats, in
@@ -394,7 +394,7 @@ they belong to.
   `06133cfa73ea27ab72129a804b054f2bad9b9706a1e679a43e8fd46c870e090b`,
   "Copyright (c) 2003-2021 NVIDIA CORPORATION & AFFILIATES", MIT) those of
   version 4 (SPHV4T1_, SPHV4T2_: SM73 and later, the Switch 2's SM86), in
-  src/isa/sm53/gen/sph.lisp (tools/isagen/mx.lisp `--sph`); and
+  src/dev/gpu/nvgpu/gen/sph.lisp (tools/isagen/mx.lisp `--sph`); and
   `Shader-Program-Header/Shader-Program-Header.html`, the header's
   structure (Tables 8 on: the IMAP and OMAP parts in order) and its
   fields' meaning, for src/isa/sm53/sph.lisp.
@@ -403,9 +403,9 @@ they belong to.
   (AMPERE_B), `classes/compute/clc7c0.h` (AMPERE_COMPUTE_B),
   `classes/inline-to-memory/cla140.h`, `classes/twod/cl902d.h` and
   `classes/dma-copy/clc7b5.h` (AMPERE_DMA_COPY_B), in
-  src/isa/sm53/gen/ga10f.lisp (tools/isagen/mx.lisp `--model ga10f`);
+  src/dev/gpu/nvgpu/gen/ga10f.lisp (tools/isagen/mx.lisp `--model ga10f`);
   `classes/compute/clc7c0qmd.h`: the launch descriptor version 3.0
-  (NVC7C0_QMDV03_00_), in src/isa/sm53/gen/qmd3.lisp (tools/isagen/mx.lisp
+  (NVC7C0_QMDV03_00_), in src/dev/gpu/nvgpu/gen/qmd3.lisp (tools/isagen/mx.lisp
   `--qmd --model ga10f`); `classes/host/clc76f.h` (AMPERE_CHANNEL_GPFIFO_B):
   the GPFIFO class number 0xC76F that the model names.
 - **[NVGPU]** NVIDIA. *nvgpu*, the Tegra GPU driver of Linux for Tegra, as

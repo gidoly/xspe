@@ -23,7 +23,7 @@
 ;;;; (FIELD HI LO (STRIDE...) (VALUE N)...)...): bits of the header's words (bit 32 w + b is bit b of
 ;;;; word w), the stride in bits.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (define-mx-sph :vtg "classes/3d/cla097sph.h" "NVA097_SPHV3T1_"
   (sph-type 4 0 () (type-01-vtg #x1) (type-02-ps #x2))

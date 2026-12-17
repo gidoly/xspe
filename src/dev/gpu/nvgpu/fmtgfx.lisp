@@ -63,7 +63,7 @@
 ;;;; format each one becomes is src/isa/vk/format.lisp's plan for the use
 ;;;; :color, :depth or :vertex: the build's limits decide it, not a table here.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun mx-name-components (part)
@@ -125,7 +125,7 @@
                                       (let ((ch (channel letter)))
                                         (if ch
                                             (list ch bits (kind-of ch type bits))
-                                            (list (intern (format nil "~C~D" letter (incf pad)) :isa.sm53) bits
+                                            (list (intern (format nil "~C~D" letter (incf pad)) :dev.gpu.nvgpu) bits
                                                   pad-kind)))))
                                   cs)))
                   parsed)))))
@@ -271,7 +271,7 @@
          ,@(mapcar (lambda (f)
                      (destructuring-bind (code name kind gcode usage channels words &optional codec block) f
                        (declare (ignore kind gcode))
-                       `(deftexfmt ,(intern name :isa.sm53)
+                       `(deftexfmt ,(intern name :dev.gpu.nvgpu)
                             (:code ,code :usage (,usage) ,@(when channels `(:channels ,channels))
                              ,@(when codec `(:codec ,codec :block ,block))
                              :props (:endian :little))

@@ -10,7 +10,7 @@
 ;;;; format of each pick of the spec's "one of", and of a device build's plan. Then each vertex format (SET_VERTEX_ATTRIBUTE_A's key: widths, type << 6,
 ;;;; swap << 9) with its words and the Vulkan format of the use :vertex.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 ;; ScarletNX's formats: (code VkFormat) of rt_format and vk_zt_format (its D24S8 choice where the device has it)
 (defparameter *snx-rt*

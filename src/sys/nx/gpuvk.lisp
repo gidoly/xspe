@@ -14,7 +14,7 @@
 ;;;;
 ;;;;   clear    PRESENT-CLEAR of the state: the rendering to its targets (one
 ;;;;            image for each address, size and format; the formats are
-;;;;            src/isa/sm53/fmtgfx.lisp's DEFTEXFMTs, their Vulkan formats
+;;;;            src/dev/gpu/nvgpu/fmtgfx.lisp's DEFTEXFMTs, their Vulkan formats
 ;;;;            the build's plans), then vkCmdClearAttachments, or a draw of
 ;;;;            the rectangle for a clear of some colour channels only
 ;;;;   draw     the two programs translated (step 9f: MXSPV, below; slot 0,

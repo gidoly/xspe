@@ -48,4 +48,21 @@
     #:maxwell-method #:mx-channel-reset #:mx-park #:mx-parked #:mx-sub-class #:mx-puller #:mx-puller-method
     #:mx-read8 #:mx-write8 #:mx-read32 #:mx-write32 #:mx-unmapped #:mx-wrote #:mx-before-read #:mx-flush-targets #:mx-say-once
     #:mx-engines-reset #:mx-3d-reset #:mx-launch-channel-reset #:mx-macro-channel-reset
-    #:mx-counts-reset #:mx-draw-reset #:mx-report-reset #:mx-blit-reset #:mx-launch-reset))
+    #:mx-counts-reset #:mx-draw-reset #:mx-report-reset #:mx-blit-reset #:mx-launch-reset
+    ;; register files, class tables, QMD/TIC/SPH accessors, and texel formats (Slice 4)
+    #:+class-3d+ #:+class-compute+ #:+class-i2m+ #:+class-2d+ #:+class-dma+
+    #:mxr #:mxf #:mxw #:mxv #:mxq-word #:mxq-with #:mxqv #:mxs #:mxsv #:maxwell-channel-share
+    #:+m3d-regs+ #:+m3d-shadow-regs+ #:+compute-regs+ #:+i2m-regs+ #:+twod-regs+ #:+dma-regs+
+    #:+mme-code-words+ #:+mme-starts+ #:+mme-params+
+    #:mx-r3d #:mx-rcomp #:mx-ri2m #:mx-r2d #:mx-rdma #:mx-r3d-shadow #:mx-mme-code #:mx-mme-start
+    #:*mx-past* #:*mx-noclass* #:*mx-refused*
+    #:mx-macro-counts-reset #:*mx-gfx-texfmts*
+    #:*mx-i2m-addr* #:*mx-i2m-blk* #:*mx-i2m-height* #:*mx-i2m-layer* #:*mx-i2m-len* #:*mx-i2m-linear*
+    #:*mx-i2m-off* #:*mx-i2m-pitch* #:*mx-i2m-size* #:*mx-i2m-width* #:*mx-i2m-x* #:*mx-i2m-y*
+    #:*mx-mme-collecting* #:*mx-mme-index* #:*mx-mme-np* #:*mx-mme-start-ptr* #:*mx-mme-upload* #:*mx-shadow-mode*
+    #:define-mx-dispatch #:define-mx-extra #:define-mx-unrun #:defmethod-mx
+    #:mx-field-find #:mx-header-values #:mx-is #:mx-method-index #:mx-mme-param #:mx-refuse-once
+    #:mx-sph-lo #:mx-texfmt-gpu #:mxq #:mxq-in #:mxq-max #:mxt #:mxtv
+    #:reg-2d #:reg-3d #:reg-comp #:reg-dma #:reg-i2m
+    #:mx-color-texfmt #:mx-zeta-texfmt #:mx-vertex-texfmt #:mx-texture-texfmt
+    #:mx-texture-type-codes #:mx-tex-header-values #:+mx-texfmt-first+ #:mx-gfx-formats))

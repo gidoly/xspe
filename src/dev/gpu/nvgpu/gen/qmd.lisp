@@ -21,7 +21,7 @@
 ;;;; against a fresh run. src/isa/sm53/compute.lisp reads the forms: (define-mx-qmd ENGINE HEADER
 ;;;; PREFIX (FIELD HI LO (STRIDE...) (VALUE N)...)...): bits of its words, the stride in bits.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (define-mx-qmd :compute "classes/compute/clb1c0qmd.h" "NVB1C0_QMDV01_07_"
   (outer-put 30 0 ())
