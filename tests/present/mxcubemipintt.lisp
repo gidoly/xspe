@@ -15,16 +15,17 @@
           (gfx-clear-serial g) (gfx-draw-serial g) (gfx-ref g blend 0 enable)))
 
 ;; Layout helpers: effective mip levels, GM20B block-height shrinking, and layer stride
-(format t "mip-helpers: eff-2d ~D eff-clamp ~D eff-pitch ~D bh0 ~D bh1 ~D bh2 ~D stride-2d5 ~D stride-cube1 ~D stride-cube4 ~D~%"
-        (mx-vk-eff-levels t 16 16 1 nil 5)
-        (mx-vk-eff-levels t 16 16 1 nil 16)
-        (mx-vk-eff-levels nil 16 16 1 nil 5)
-        (mx-vk-mip-bh 1 16 0)
-        (mx-vk-mip-bh 1 8 1)
-        (mx-vk-mip-bh 1 4 2)
-        (mx-vk-layer-stride #x08 16 16 1 t 1 0 64 nil 5)
-        (mx-vk-layer-stride #x08 16 16 1 t 1 0 64 nil 1)
-        (mx-vk-layer-stride #x08 8 8 1 t 0 0 32 nil 4))
+(let ((bl-pitch nil))
+  (format t "mip-helpers: eff-2d ~D eff-clamp ~D eff-pitch ~D bh0 ~D bh1 ~D bh2 ~D stride-2d5 ~D stride-cube1 ~D stride-cube4 ~D~%"
+          (gfx-tex-levels 16 16 1 nil 5)
+          (gfx-tex-levels 16 16 1 nil 16)
+          (if bl-pitch (gfx-tex-levels 16 16 1 nil 5) 1)
+          (isel:mxgfx-mip-bh 1 16 0)
+          (isel:mxgfx-mip-bh 1 8 1)
+          (isel:mxgfx-mip-bh 1 4 2)
+          (isel:mxgfx-tex-layer-bytes #x08 16 16 1 5 t 64 1 0 nil nil)
+          (isel:mxgfx-tex-layer-bytes #x08 16 16 1 1 t 64 1 0 nil nil)
+          (isel:mxgfx-tex-layer-bytes #x08 8 8 1 4 t 32 0 0 nil nil)))
 
 ;; SPIR-V integer interface adaptation checks
 (flet ((spv-stats (words n)
