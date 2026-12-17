@@ -16,6 +16,7 @@
 (defvar *gst-banks* (make-array 4096 :element-type 'u32 :initial-element 0))
 (defvar *gst-params* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *gst-rng* #x2545F491)
+(defvar *grvdxil-out-dir* nil)
 
 (defun grvrun-load (binding addr)
   (declare (type u32 binding addr) (ignorable binding))

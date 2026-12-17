@@ -1,8 +1,8 @@
 ;;;; grv.lisp's 89 rules proved; the float model exact
-;;;; no plan, refused: fex2 flg2 fsin fcos fpow
+;;;; no plan, refused: ffma fex2 flg2 fsin fcos fpow
 int: 3904 bytes, dxbc 1, hash DE5DB09E, float 0, approximate nodes 0, result words 20
 gamma: 3016 bytes, dxbc 1, hash 9AF71C45, float 0, approximate nodes 0, result words 4
-theta: 3256 bytes, dxbc 1, hash 6DC46798, float 0, approximate nodes 0, result words 4
-mem: 3100 bytes, dxbc 1, hash 17446AC5, float 0, approximate nodes 0, result words 8
+theta: 3256 bytes, dxbc 1, hash 598F035E, float 0, approximate nodes 0, result words 4
+mem: 3096 bytes, dxbc 1, hash 67DCE220, float 0, approximate nodes 0, result words 8
 atomic: 3152 bytes, dxbc 1, hash 039B0E0F, float 0, approximate nodes 0, result words 8
-float: 8568 bytes, dxbc 1, hash 65CB14B6, float 1, approximate nodes 0, result words 32
+float: 8576 bytes, dxbc 1, hash 9D52908E, float 1, approximate nodes 0, result words 32

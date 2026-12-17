@@ -242,6 +242,17 @@ foreach(model exact unsafe)
         ${CMAKE_CURRENT_LIST_DIR}/grvdxil.lisp ${CMAKE_CURRENT_LIST_DIR}/grvspvk.lisp ${CMAKE_CURRENT_LIST_DIR}/grvdxil_run.lisp)
 endforeach()
 add_custom_target(grvdxil_plans ALL DEPENDS ${grvdxil_plans_exact} ${grvdxil_plans_unsafe})
+find_program(XSPE_DXC_GRV dxc HINTS "$ENV{VULKAN_SDK}/Bin")
+set(grvdxil_dxilval_target "")
+set(grvdxil_dxil_dll "")
+if(TARGET dxilval)
+    set(grvdxil_dxilval_target $<TARGET_FILE:dxilval>)
+    file(GLOB grvdxil_dxil_dlls "C:/Program Files (x86)/Windows Kits/10/bin/*/x64/dxil.dll")
+    list(SORT grvdxil_dxil_dlls ORDER DESCENDING)
+    if(grvdxil_dxil_dlls)
+        list(GET grvdxil_dxil_dlls 0 grvdxil_dxil_dll)
+    endif()
+endif()
 foreach(model exact unsafe)
     set(t isel_grvdxil)
     if(model STREQUAL "unsafe")
@@ -249,7 +260,9 @@ foreach(model exact unsafe)
     endif()
     add_test(NAME ${t}
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/${t}.rsp
+            -DDXC=${XSPE_DXC_GRV} -DDXILVAL=${grvdxil_dxilval_target} -DDXIL_DLL=${grvdxil_dxil_dll}
             -DPLANS=${grvdxil_plans_${model}} "-DINPUT=${grvdxil_in_${model}}"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/${t}
             -DEXPECTED=${XSPE_GOLDEN_DIR}/${t}.out -DACCEPT=${XSPE_ACCEPT}
             -P ${CMAKE_CURRENT_LIST_DIR}/grvdxil.cmake)
     set_tests_properties(${t} PROPERTIES LABELS golden)

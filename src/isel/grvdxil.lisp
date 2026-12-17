@@ -43,7 +43,8 @@
           (dolist (tl (append (dxil-gpu-int-tiles) (dxil-gpu-float-tiles *grvdxil-fenv*)))
             (let ((op (getf tl :op)) (rk (getf tl :rkind)) (oks (getf tl :okinds)))
               (when (and (every (lambda (k) (member k '(:u32 :f32 :bool))) (cons rk oks))
-                         (not (equal op "bitcast"))
+                         ;; DXIL Fma (opcode 47) is f64-only; DXIL fmad (opcode 46) is :inexact/:approx and would shadow exact fadd(fmul).
+                         (not (member op '("bitcast" "fma" "fmad") :test #'equal))
                          (not (find-if (lambda (o)
                                          (and (equal (getf o :op) op)
                                               (eq (getf o :rkind) (grvdxil-bits rk))
@@ -602,7 +603,7 @@
     (let ((uid 0))
       (declare (type u32 uid))
       (when (= *gd-cbv-used* 1)
-        (isa.dxil:dxil-add-res m isa.dxil:+dxil-res-cbv+ 0 0 0 4)
+        (isa.dxil:dxil-add-res m isa.dxil:+dxil-res-cbv+ 0 0 0 64)
         (setq *gd-cbv* (isa.dxil:dxil-emit-create-handle m isa.dxil:+dxil-res-cbv+ 0 0)))
       (dotimes (b +gd-bindings+)
         (when (= (aref *gd-uav-used* b) 1)

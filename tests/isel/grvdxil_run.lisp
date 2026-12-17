@@ -15,9 +15,16 @@
                 (if (< 0 *grvdxil-why-kind* (+ (length (grv-kind-list)) 1))
                     (first (nth (- *grvdxil-why-kind* 1) (grv-kind-list)))
                     *grvdxil-why-kind*))
-        (format t "~A: ~D bytes, dxbc ~D, hash ~8,'0X, float ~D, approximate nodes ~D, result words ~D~%"
-                name n (if (gdt-magic-ok-p n) 1 0) (gdt-hash n) *gd-float* *gd-approx*
-                (* 4 (logcount *gst-mask*))))))
+        (progn
+          (format t "~A: ~D bytes, dxbc ~D, hash ~8,'0X, float ~D, approximate nodes ~D, result words ~D~%"
+                  name n (if (gdt-magic-ok-p n) 1 0) (gdt-hash n) *gd-float* *gd-approx*
+                  (* 4 (logcount *gst-mask*)))
+          (when *grvdxil-out-dir*
+            (with-open-file (s (format nil "~A/~A.dxo" *grvdxil-out-dir* name)
+                               :direction :output :element-type '(unsigned-byte 8)
+                               :if-exists :supersede)
+              (let ((buf (isa.dxil:dxm-out *gd-m*)))
+                (dotimes (i n) (write-byte (aref buf i) s)))))))))
 
 (gdt-case "int" 0 0)
 (gdt-case "gamma" 1 0)
