@@ -57,7 +57,8 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(ppu-i386-tilings dump-ppu-i386-tilings print-ppu-i386 prove-ppu-i386 ppu-i386-split))
+  (export '(ppu-i386-tilings dump-ppu-i386-tilings print-ppu-i386 prove-ppu-i386 ppu-i386-split
+            ppu-i386-auto-plans))
 
   (defparameter *ppu-i386-slots*
     (guest-slots 'isa.ppc::ppu :exclude '(fpscr vscr))
@@ -73,7 +74,7 @@
   ;; and read the low word only, and the proofs take the high word as 0. A fact of the PS3 pair, not of
   ;; the recompiler (the x86-64 pair, ppcx86.lisp, keeps the 64 bits). CTR as a loop count (bc's
   ;; decrement) is the low word's: a count below 2^32, as the PS3's 32-bit code keeps it.
-  (defparameter *ppu-i386-addr-slots* '("NPC" "LR" "CTR")
+  (defparameter *ppu-i386-addr-slots* *ppu-addr-slots*
     "the 64-bit slots whose high word this pair takes as 0 (above)")
 
   (defun ppu-i386-addr-slot-p (s)
@@ -266,6 +267,14 @@
                        todo
                        :what "the ppu -> i386 plan search"
                        :name #'insn-name))))))
+
+  (defun ppu-i386-auto-plans (&optional names)
+    "PPU -> i386 auto-pair plans via autopair.lisp/frontwide.lisp with *PPU-I386-ADDR-SLOTS*
+     (Step 1 transition toward retiring ppci386.lisp)"
+    (guest-plans 'isa.ppc::ppu (isel-host :i386)
+                 :names names :slots *ppu-i386-slots*
+                 :extra-readers *ppu-extra-readers* :fpr-compat t
+                 :addr-slots *ppu-i386-addr-slots*))
 
   (defvar *ppu-i386-tilings* nil
     "the plans, when a build computed them before (<build>/gen/ppci386pl.lisp, cmake/isplans.cmake:

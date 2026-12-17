@@ -1,0 +1,96 @@
+;;;; ppci386_addr_slots.lisp - self-checking unit & coverage test for :addr-slots in frontwide/autopair.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isel)
+
+(defun ppci386-addr-assert (ok label)
+  (unless ok
+    (error "ppci386_addr_slots: assertion failed: ~A" label)))
+
+(let* ((slots (guest-slots 'isa.ppc::ppu :exclude '(fpscr vscr)))
+       (no-addr (guest-wide-slots slots 32 2))
+       (with-addr (guest-wide-slots slots 32 2 :addr-slots *ppu-addr-slots*)))
+  (ppci386-addr-assert (assoc (wide-hi-name 'xer 1) no-addr) "xer-hi present without addr-slots")
+  (ppci386-addr-assert (assoc (wide-hi-name 'npc 1) no-addr) "npc-hi present without addr-slots")
+  (ppci386-addr-assert (assoc (wide-hi-name 'lr 1) no-addr) "lr-hi present without addr-slots")
+  (ppci386-addr-assert (assoc (wide-hi-name 'ctr 1) no-addr) "ctr-hi present without addr-slots")
+  (ppci386-addr-assert (assoc (wide-hi-name 'xer 1) with-addr) "xer-hi preserved with addr-slots")
+  (ppci386-addr-assert (not (assoc (wide-hi-name 'npc 1) with-addr)) "npc-hi omitted with addr-slots")
+  (ppci386-addr-assert (not (assoc (wide-hi-name 'lr 1) with-addr)) "lr-hi omitted with addr-slots")
+  (ppci386-addr-assert (not (assoc (wide-hi-name 'ctr 1) with-addr)) "ctr-hi omitted with addr-slots")
+
+  (let ((limbs (guest-wide-slot-limbs slots :addr-slots *ppu-addr-slots*)))
+    (ppci386-addr-assert (equal (funcall limbs 'lr 32 2) '((:slot lr) 0)) "lr slot limbs scalar")
+    (ppci386-addr-assert (equal (funcall limbs 'ctr 32 2) '((:slot ctr) 0)) "ctr slot limbs scalar")
+    (ppci386-addr-assert (equal (funcall limbs 'npc 32 2) '((:slot npc) 0)) "npc slot limbs scalar")
+    (ppci386-addr-assert (equal (funcall limbs 'xer 32 2) '((wrap 32 (:slot xer)) (:slot xer-hi)))
+                         "xer slot limbs 2x32"))
+
+  (let* ((insn (find-insn 'isa.ppc::ppu 'isa.ppc::bclr))
+         (view (wide-reg-view insn :limb-width 32 :limbs 2 :reg-stride 32
+                              :slots slots :addr-slots *ppu-addr-slots*)))
+    (ppci386-addr-assert (equal (cdr (assoc '(:slot lr) view :test #'equal)) '(wrap 32 (:slot lr)))
+                         "wide-reg-view lr scalar")
+    (ppci386-addr-assert (equal (cdr (assoc '(:slot ctr) view :test #'equal)) '(wrap 32 (:slot ctr)))
+                         "wide-reg-view ctr scalar")
+    (ppci386-addr-assert (equal (cdr (assoc '(:slot npc) view :test #'equal)) '(wrap 32 (:slot npc)))
+                         "wide-reg-view npc scalar")
+    (ppci386-addr-assert (equal (cdr (assoc '(:slot xer) view :test #'equal))
+                                '(logior (wrap 32 (:slot xer)) (ash (wrap 32 (:slot xer-hi)) 32)))
+                         "wide-reg-view xer 2x32"))
+
+  (let* ((host (isel-host :i386))
+         (base-front (guest-front 'isa.ppc::ppu host :slots slots :extra-readers *ppu-extra-readers*))
+         (addr-front (guest-wide-front 'isa.ppc::ppu base-front 32 2 32 slots :addr-slots *ppu-addr-slots*))
+         (hi-slots (list (wide-hi-name 'npc 1) (wide-hi-name 'lr 1) (wide-hi-name 'ctr 1))))
+    (dolist (name '(isa.ppc::b isa.ppc::bc isa.ppc::bclr isa.ppc::bcctr))
+      (let* ((insn (find-insn 'isa.ppc::ppu name))
+             (*pure-fns* (ppu-readers))
+             (*static-p* #'static-p)
+             (*field-widths* (guest-field-widths 'isa.ppc::ppu insn))
+             (*const-range-memo* (make-hash-table :test 'equal))
+             (*uwidth-memo* (make-hash-table :test 'equal))
+             (items (funcall addr-front insn)))
+        (ppci386-addr-assert (not (null items)) (format nil "~(~A~) splits with addr-slots" name))
+        (dolist (it items)
+          (dolist (w (second it))
+            (when (eq (car (car w)) :slot)
+              (ppci386-addr-assert (not (member (second (car w)) hi-slots))
+                                   (format nil "~(~A~) emits no hi slot ~S" name (car w)))))))))
+
+  (ppci386-addr-assert (string/= (auto-pair-what "ppu -> i386, every instruction")
+                                 (auto-pair-what "ppu -> i386, every instruction" :addr-slots *ppu-addr-slots*))
+                       "auto-pair-what separates cache keys by :addr-slots")
+
+  (let* ((host (isel-host :i386))
+         (sample-names '(isa.ppc::add isa.ppc::addi isa.ppc::b isa.ppc::bc
+                         isa.ppc::bclr isa.ppc::bcctr isa.ppc::mfspr isa.ppc::mtspr))
+         (hi-slots (list (wide-hi-name 'npc 1) (wide-hi-name 'lr 1) (wide-hi-name 'ctr 1))))
+    (multiple-value-bind (without-plans without-refusals)
+        (guest-plans 'isa.ppc::ppu host :names sample-names :slots slots :extra-readers *ppu-extra-readers*)
+      (declare (ignore without-refusals))
+      (multiple-value-bind (with-plans with-refusals)
+          (guest-plans 'isa.ppc::ppu host :names sample-names :slots slots :extra-readers *ppu-extra-readers*
+                       :addr-slots *ppu-addr-slots*)
+        (declare (ignore with-refusals))
+        (format t "ppu -> i386 sample without :addr-slots: ~D planned (~{~(~A~)~^ ~})~%"
+                (length without-plans) (mapcar #'first without-plans))
+        (format t "ppu -> i386 sample with :addr-slots:    ~D planned (~{~(~A~)~^ ~})~%"
+                (length with-plans) (mapcar #'first with-plans))
+        (ppci386-addr-assert (>= (length with-plans) (length without-plans))
+                             "addr-slots keeps or increases planned count")
+        (dolist (p without-plans)
+          (ppci386-addr-assert (assoc (first p) with-plans)
+                               (format nil "~(~A~) still planned with addr-slots" (first p))))
+        (let ((b-entry (assoc 'isa.ppc::b with-plans)))
+          (ppci386-addr-assert (and b-entry (>= (length (cdr b-entry)) 3))
+                               "b (b/ba/bl) planned with addr-slots"))
+        (dolist (p with-plans)
+          (dolist (v (cdr p))
+            (dolist (w (third v))
+              (when (eq (car (car w)) :slot)
+                (ppci386-addr-assert (not (member (second (car w)) hi-slots))
+                                     (format nil "planned ~(~A~) writes no hi addr-slot ~S"
+                                             (first p) (car w))))))))))
+
+  (format t "ppci386_addr_slots ok~%"))

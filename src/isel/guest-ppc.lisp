@@ -4,7 +4,7 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(ppu-writes))
+  (export '(ppu-writes *ppu-addr-slots*))
 
   (defparameter *ppu-extra-readers*
     (mapcar (lambda (n) (find-symbol n :isa.ppc))
@@ -36,6 +36,9 @@
      seed (front.lisp), checked when the instruction runs: FPSCR[RN] (bits 0-1: 0 round to nearest, FPSCR's
      reset value, and the mode games run in) and VSCR[NJ] (bit 16: 1, denormals flushed, as lv2 starts every
      thread: src/sys/ps3/lv2/thread.lisp)")
+
+  (defparameter *ppu-addr-slots* '("NPC" "LR" "CTR")
+    "the PPU 64-bit control/address slots whose high word is 0 on 32-bit PS3/HLE pairs (ppci386)")
 
   (defun ppu-uwidth-leaf (x)
     (funcall (guest-uwidth-leaf-for 'isa.ppc::ppu :slots *ppu-slots*) x))
