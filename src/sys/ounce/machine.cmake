@@ -6,34 +6,34 @@
 # (params.lisp, XSPE_HORIZON_PARAMS).
 #
 # The CPU is a Cortex-A78C: the A64 model a78c (src/isa/a64/model/a78c.lisp),
-# the Cortex-A78C's instructions at EL0, in mle and hle. The GPU's guests are
-# the Switch's for now (src/sys/nx/machine.cmake), but for the 3D engine's
-# macro unit: the Switch 2's GPU is an Ampere (GA10F) whose shaders are SM86
-# and whose macro unit is Turing's (src/isa/nvmme, model mme2, before sm53, which uses
-# it; the model ga10f names it). The SM86 bodies come in a later step of the
-# plan and replace the Switch's here. -DXSPE_SM53_MODEL=gm20b takes the
-# GM20B's unit (src/isa/nvmme, model mme).
-# the GPU's model (src/dev/gpu/nvgpu/model/ga10f.lisp): the Switch 2's Ampere
-# (GA10F) on the Switch's host unit and engines, its classes, its QMD 3.0
-# and nvdrv's answers for it (Maty's answer to Q5 of the plan: a model of
-# src/isa/sm53), unless the user's -DXSPE_SM53_MODEL says otherwise
+# the Cortex-A78C's instructions at EL0, in mle and hle. The Switch 2's GPU
+# device is Ampere (GA10F, src/dev/gpu/nvgpu/model/ga10f.lisp), its macro unit
+# is Turing's (src/isa/nvmme, model mme2), and its shaders are SM86
+# (src/isa/nvsass, model sm86). -DXSPE_DEV_GPU_NVGPU_MODEL=gm20b switches to
+# GM20B on MME + SM53.
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Nintendo Switch 2")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND home)
-if(NOT DEFINED CACHE{XSPE_SM53_MODEL})
-    if(DEFINED CACHE{XSPE_MAXWELL_MODEL})
-        set(XSPE_SM53_MODEL $CACHE{XSPE_MAXWELL_MODEL} CACHE STRING "SM53/Maxwell GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)")
+if(NOT DEFINED CACHE{XSPE_DEV_GPU_NVGPU_MODEL})
+    if(DEFINED CACHE{XSPE_SM53_MODEL})
+        set(XSPE_DEV_GPU_NVGPU_MODEL $CACHE{XSPE_SM53_MODEL} CACHE STRING "NVIDIA GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)")
+    elseif(DEFINED CACHE{XSPE_MAXWELL_MODEL})
+        set(XSPE_DEV_GPU_NVGPU_MODEL $CACHE{XSPE_MAXWELL_MODEL} CACHE STRING "NVIDIA GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)")
     else()
-        set(XSPE_SM53_MODEL ga10f CACHE STRING "SM53/Maxwell GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)")
+        set(XSPE_DEV_GPU_NVGPU_MODEL ga10f CACHE STRING "NVIDIA GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)")
     endif()
 endif()
+if(NOT DEFINED CACHE{XSPE_SM53_MODEL})
+    set(XSPE_SM53_MODEL ${XSPE_DEV_GPU_NVGPU_MODEL} CACHE STRING "SM53/Maxwell GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)")
+endif()
+set(XSPE_MACHINE_DEV_AREAS dev/gpu/nvgpu)
 # the GA10F has no fine GMMU description yet (src/dev/gpu/nvgpu/mmu.lisp): default gmmu=sparse so
 # -DXSPE_MACHINE=ounce -DXSPE_MODE=mle builds out of the box; only an explicit -DXSPE_PT_FORMS=gmmu=fine is refused
-if(XSPE_SM53_MODEL STREQUAL "ga10f" AND NOT DEFINED CACHE{XSPE_PT_FORMS})
+if(XSPE_DEV_GPU_NVGPU_MODEL STREQUAL "ga10f" AND NOT DEFINED CACHE{XSPE_PT_FORMS})
     set(XSPE_PT_FORMS gmmu=sparse CACHE STRING "the page tables whose form is not pt-sparse's: name=fine|sparse;... (src/core/pt.lisp)")
 endif()
-if(XSPE_SM53_MODEL STREQUAL "gm20b")
+if(XSPE_DEV_GPU_NVGPU_MODEL STREQUAL "gm20b")
     if(NOT DEFINED CACHE{XSPE_NVMME_MODEL})
         set(XSPE_NVMME_MODEL mme CACHE STRING "NVIDIA macro unit model: src/isa/nvmme/model/<model>.lisp (mme, mme2)")
     endif()
@@ -45,7 +45,7 @@ else()
     if(NOT DEFINED CACHE{XSPE_NVSASS_MODEL})
         set(XSPE_NVSASS_MODEL sm86 CACHE STRING "NVIDIA SASS shader ISA model: src/isa/nvsass/model/<model>.lisp (sm53, sm86, sm89)")
     endif()
-    set(XSPE_GUESTS a64 nvmme sm53 nvsass)
+    set(XSPE_GUESTS a64 nvmme nvsass)
 endif()
 set(XSPE_MACHINE_GPUS vk dx12)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A64's, as on the Switch (src/sys/nx/machine.cmake,

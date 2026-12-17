@@ -10,7 +10,7 @@
 
 (defpackage :present-mxcont-test
   (:use :cl :core :lib :isa.sm53)
-  (:import-from :isa.sm53 #:mx-method-index #:mx-sph-lo #:mx-color-texfmt
+  (:import-from :dev.gpu.nvgpu #:mx-method-index #:mx-sph-lo #:mx-color-texfmt
                 #:*mx-vk-tex-part-hits* #:*mx-vk-tex-part-misses* #:*mx-vk-tex-part-why*
                 #:*mx-vk-cont-vtex-kept* #:*mx-vk-cont-vtex-miss*)
   (:export #:main))

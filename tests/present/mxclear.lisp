@@ -10,7 +10,7 @@
 
 (defpackage :present-mxclear-test
   (:use :cl :core :lib :isa.sm53)
-  (:import-from :isa.sm53 #:mx-method-index #:mx-sph-lo #:mx-color-texfmt #:*mx-undrawn*)
+  (:import-from :dev.gpu.nvgpu #:mx-method-index #:mx-sph-lo #:mx-color-texfmt #:*mx-undrawn*)
   (:export #:main))
 
 (in-package :present-mxclear-test)

@@ -13,7 +13,7 @@
 
 (defpackage :present-mxready-test
   (:use :cl :core :lib :isa.sm53)
-  (:import-from :isa.sm53 #:mx-vk-texture #:*mx-vk-tex-made* #:*mx-vk-unshaded* #:*mx-vk-tex-refused*
+  (:import-from :dev.gpu.nvgpu #:mx-vk-texture #:*mx-vk-tex-made* #:*mx-vk-unshaded* #:*mx-vk-tex-refused*
                 #:mx-bl-detile-close)
   (:export #:main #:*check*))
 

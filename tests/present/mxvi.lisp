@@ -3,7 +3,7 @@
 
 (defpackage :present-mxvi-test
   (:use :cl :core :lib :isa.sm53)
-  (:import-from :isa.sm53 #:mx-color-texfmt)
+  (:import-from :dev.gpu.nvgpu #:mx-color-texfmt)
   (:export #:main))
 
 (in-package :present-mxvi-test)

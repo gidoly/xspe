@@ -3,7 +3,7 @@
 
 (defpackage :present-mxtopo-test
   (:use :cl :core :lib :isa.sm53)
-  (:import-from :isa.sm53 #:mx-method-index #:mx-sph-lo #:mx-color-texfmt #:*mx-gfx* #:mx-vk-program)
+  (:import-from :dev.gpu.nvgpu #:mx-method-index #:mx-sph-lo #:mx-color-texfmt #:*mx-gfx* #:mx-vk-program)
   (:export #:main))
 
 (in-package :present-mxtopo-test)

@@ -325,10 +325,10 @@
           (t
            (let ((p present:*present*))
              ;; 0. Non-square cube must be refused cleanly
-             (let ((bad (mx-vk-texture p 0 0 1)))
+             (let ((bad (dev.gpu.nvgpu::mx-vk-texture p 0 0 1)))
                (declare (type (unsigned-byte 32) bad))
                (count-line "non-square cube img" bad)
-               (count-line "tex refused" *mx-vk-tex-refused*))
+               (count-line "tex refused" dev.gpu.nvgpu::*mx-vk-tex-refused*))
              ;; 1. 6-face cubemap sampling (+X, -X, +Y, -Y, +Z, -Z) onto UNORM target #x100000
              (bind-float-stream)
              (set-target0 #x100000 #xD5)
@@ -370,10 +370,10 @@
                (draw3)
                (show "int-tex-rt-sint" (read-target0-px p #x140000 #xD8))
                (mxm (mxi set-blend 0) 0))
-             (count-line "drawn" *mx-vk-drawn*)
-             (count-line "unshaded" *mx-vk-unshaded*)
-             (count-line "refused 4 (int vtx)" (aref *mx-vk-why* 4))
-             (count-line "refused 6 (int rt)" (aref *mx-vk-why* 6))
-             (count-line "refused 8 (int tex)" (aref *mx-vk-why* 8))
+             (count-line "drawn" dev.gpu.nvgpu::*mx-vk-drawn*)
+             (count-line "unshaded" dev.gpu.nvgpu::*mx-vk-unshaded*)
+             (count-line "refused 4 (int vtx)" (aref dev.gpu.nvgpu::*mx-vk-why* 4))
+             (count-line "refused 6 (int rt)" (aref dev.gpu.nvgpu::*mx-vk-why* 6))
+             (count-line "refused 8 (int tex)" (aref dev.gpu.nvgpu::*mx-vk-why* 8))
              (present:present-frame-end p 0)
              (present:present-close))))))

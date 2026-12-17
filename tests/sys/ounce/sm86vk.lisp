@@ -1,7 +1,7 @@
 ;;;; sm86vk.lisp - Switch 2 (GA10F / SM86) shader draw and cache tests on the reference Vulkan model.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defmacro ozm (name &rest idx) (apply #'mx-method-index :3d name idx))
 (defun oz3d (m v) (mx-3d-method 0 m v 1))

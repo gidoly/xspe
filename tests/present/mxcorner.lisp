@@ -14,7 +14,7 @@
 
 (defpackage :present-mxcorner-test
   (:use :cl :core :lib :isa.sm53)
-  (:import-from :isa.sm53 #:mx-method-index #:mx-sph-lo #:mx-color-texfmt #:mx-vk-translate
+  (:import-from :dev.gpu.nvgpu #:mx-method-index #:mx-sph-lo #:mx-color-texfmt #:mx-vk-translate
                 #:*mx-vk-corner-in-place* #:*mx-vk-corner-copy* #:*mx-vk-corner-why*
                 #:+mx-corner-wrap+ #:+mx-corner-filter+)
   (:export #:main))

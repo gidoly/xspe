@@ -59,11 +59,11 @@
 ;;; ---- compile-time format classification tables -----------------------------------------------------
 
 (define-texfmt-num-kind-fn mxgfx-texfmt-num-kind
-  :min-code isa.sm53::+mx-texfmt-first+
+  :min-code dev.gpu.nvgpu::+mx-texfmt-first+
   :doc "Numeric kind of Maxwell texel format CODE: 0 float/norm, 1 uint, 2 sint.")
 
 (define-texfmt-bytes-fn mxgfx-texfmt-bytes
-  :min-code isa.sm53::+mx-texfmt-first+
+  :min-code dev.gpu.nvgpu::+mx-texfmt-first+
   :doc "Block byte size of Maxwell texel format CODE, or 0 if unknown.")
 
 (define-gfx-copy-fn mxgfx-copy :doc "Copy every field of core:gfx state SRC into DST.")
@@ -102,22 +102,22 @@
 (defun mxgfx-normalize-cmp (ch m val)
   "Write default compare VAL to channel CH register M and its shadow when still 0."
   (declare (type (unsigned-byte 32) ch m val))
-  (when (and (< ch isa.sm53::+channels+) (= (isa.sm53::mx-r3d ch m) 0))
-    (setf (isa.sm53::mx-r3d ch m) val)
-    (when (< m isa.sm53::+m3d-shadow-regs+)
-      (setf (isa.sm53::mx-r3d-shadow ch m) val)))
+  (when (and (< ch dev.gpu.nvgpu::+channels+) (= (dev.gpu.nvgpu::mx-r3d ch m) 0))
+    (setf (dev.gpu.nvgpu::mx-r3d ch m) val)
+    (when (< m dev.gpu.nvgpu::+m3d-shadow-regs+)
+      (setf (dev.gpu.nvgpu::mx-r3d-shadow ch m) val)))
   nil)
 
 (defun mxgfx-reset-defaults (ch)
   "Populate Maxwell 3D reset defaults omitted by mx-3d-reset (e.g. SET_ALPHA_FUNC -> OGL_ALWAYS) on channel CH."
   (declare (type (unsigned-byte 32) ch))
-  (when (< ch isa.sm53::+channels+)
-    (let ((always (isa.sm53:mxv :3d isa.sm53::set-alpha-func isa.sm53::v isa.sm53::ogl-always)))
+  (when (< ch dev.gpu.nvgpu::+channels+)
+    (let ((always (dev.gpu.nvgpu:mxv :3d dev.gpu.nvgpu::set-alpha-func dev.gpu.nvgpu::v dev.gpu.nvgpu::ogl-always)))
       (declare (type (unsigned-byte 32) always))
-      (mxgfx-normalize-cmp ch (isa.sm53:mxr :3d isa.sm53::set-alpha-func) always)
-      (mxgfx-normalize-cmp ch (isa.sm53:mxr :3d isa.sm53::set-depth-func) always)
-      (mxgfx-normalize-cmp ch (isa.sm53:mxr :3d isa.sm53::set-stencil-func) always)
-      (mxgfx-normalize-cmp ch (isa.sm53:mxr :3d isa.sm53::set-back-stencil-func) always)))
+      (mxgfx-normalize-cmp ch (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-alpha-func) always)
+      (mxgfx-normalize-cmp ch (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-depth-func) always)
+      (mxgfx-normalize-cmp ch (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-stencil-func) always)
+      (mxgfx-normalize-cmp ch (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-back-stencil-func) always)))
   nil)
 
 (defun mxgfx-decode-pb-header (w)
@@ -125,16 +125,16 @@
    bits 0..11 method, 12..14 subchannel, 16..28 trailing payload word count (0 for old modes 0/2 and inline mode 4),
    32..34 mode, bit 61 inline, bit 62 old-mode skipped (non-zero W in modes 0/2 e.g. 0x0001FFF0), bit 63 active."
   (declare (type (unsigned-byte 32) w))
-  (let ((mode (isa.sm53:pb-header-mode w))
-        (sub (isa.sm53:pb-header-subchannel w))
-        (m (isa.sm53:pb-header-method w))
-        (cnt (isa.sm53:pb-header-count w)))
+  (let ((mode (dev.gpu.nvgpu:pb-header-mode w))
+        (sub (dev.gpu.nvgpu:pb-header-subchannel w))
+        (m (dev.gpu.nvgpu:pb-header-method w))
+        (cnt (dev.gpu.nvgpu:pb-header-count w)))
     (declare (type (unsigned-byte 32) mode sub m cnt))
-    (cond ((or (= mode isa.sm53:+pb-increasing+)
-               (= mode isa.sm53:+pb-non-increasing+)
-               (= mode isa.sm53:+pb-increase-once+))
+    (cond ((or (= mode dev.gpu.nvgpu:+pb-increasing+)
+               (= mode dev.gpu.nvgpu:+pb-non-increasing+)
+               (= mode dev.gpu.nvgpu:+pb-increase-once+))
            (logior (ash 1 63) (ash mode 32) (ash cnt 16) (ash sub 12) m))
-          ((= mode isa.sm53:+pb-inline+)
+          ((= mode dev.gpu.nvgpu:+pb-inline+)
            (logior (ash 1 63) (ash 1 61) (ash mode 32) (ash sub 12) m))
           (t
            ;; Old Fermi modes (0/2) carry no trailing data words in Maxwell streams; never consume following methods.
@@ -145,7 +145,7 @@
 (defun mxgfx-sync-targets (ch gfx)
   "Sync Maxwell color targets, depth-stencil target, and pass bounds of channel CH into GFX."
   (declare (type (unsigned-byte 32) ch) (type gfx gfx))
-  (isa.sm53::mx-derive-targets ch gfx)
+  (dev.gpu.nvgpu::mx-derive-targets ch gfx)
   (dotimes (i 8)
     (when (>= (gfx-ref gfx attachment i address) +mxgfx-va-limit+)
       (setf (gfx-ref gfx attachment i address) 0)))
@@ -161,70 +161,70 @@
 (defun mxgfx-sync-viewports (ch gfx)
   "Sync Maxwell viewports (0..15, including coordinate swizzles), scissors (0..15), and window origin of channel CH into GFX."
   (declare (type (unsigned-byte 32) ch) (type gfx gfx))
-  (let* ((on (isa.sm53:mxf :3d isa.sm53::set-viewport-scale-offset isa.sm53::enable
-                           (isa.sm53::reg-3d ch isa.sm53::set-viewport-scale-offset)))
-         (from0 (isa.sm53::mx-is :3d isa.sm53::set-viewport-z-clip isa.sm53::range isa.sm53::zero-to-positive-w
-                                 (isa.sm53::reg-3d ch isa.sm53::set-viewport-z-clip)))
-         (hz (isa.sm53::reg-3d ch isa.sm53::set-surface-clip-horizontal))
-         (vt (isa.sm53::reg-3d ch isa.sm53::set-surface-clip-vertical))
-         (origin (isa.sm53::reg-3d ch isa.sm53::set-window-origin))
-         (negy (isa.sm53:mxw :3d isa.sm53::set-viewport-coordinate-swizzle
-                             (isa.sm53::x isa.sm53::pos-x) (isa.sm53::y isa.sm53::neg-y)
-                             (isa.sm53::z isa.sm53::pos-z) (isa.sm53::w isa.sm53::pos-w))))
+  (let* ((on (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-viewport-scale-offset dev.gpu.nvgpu::enable
+                           (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-viewport-scale-offset)))
+         (from0 (dev.gpu.nvgpu::mx-is :3d dev.gpu.nvgpu::set-viewport-z-clip dev.gpu.nvgpu::range dev.gpu.nvgpu::zero-to-positive-w
+                                 (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-viewport-z-clip)))
+         (hz (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-surface-clip-horizontal))
+         (vt (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-surface-clip-vertical))
+         (origin (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-window-origin))
+         (negy (dev.gpu.nvgpu:mxw :3d dev.gpu.nvgpu::set-viewport-coordinate-swizzle
+                             (dev.gpu.nvgpu::x dev.gpu.nvgpu::pos-x) (dev.gpu.nvgpu::y dev.gpu.nvgpu::neg-y)
+                             (dev.gpu.nvgpu::z dev.gpu.nvgpu::pos-z) (dev.gpu.nvgpu::w dev.gpu.nvgpu::pos-w))))
     (declare (type (unsigned-byte 32) on hz vt origin negy))
     (setf (gfx-ref gfx viewport count) 16
           (gfx-ref gfx scissor count) 16
           (gfx-ref gfx raster depth-negative-one) (if from0 0 1)
-          (gfx-ref gfx coordinates origin-bottom) (isa.sm53:mxf :3d isa.sm53::set-window-origin isa.sm53::mode origin)
-          (gfx-ref gfx coordinates origin-height) (isa.sm53:mxf :3d isa.sm53::set-surface-clip-vertical isa.sm53::height vt))
+          (gfx-ref gfx coordinates origin-bottom) (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-window-origin dev.gpu.nvgpu::mode origin)
+          (gfx-ref gfx coordinates origin-height) (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-surface-clip-vertical dev.gpu.nvgpu::height vt))
     (dotimes (i 16)
       (if (= on 1)
-          (macrolet ((freg (r) `(mxgfx-finite-f32 (bits-f32 (isa.sm53::reg-3d ch ,r i)) 0.0))
-                     (swz (f) `(isa.sm53:mxf :3d isa.sm53::set-viewport-coordinate-swizzle ,f sw-raw)))
-            (let* ((sx (freg isa.sm53::set-viewport-scale-x))
-                   (sy (freg isa.sm53::set-viewport-scale-y))
-                   (sz (freg isa.sm53::set-viewport-scale-z))
-                   (tx (freg isa.sm53::set-viewport-offset-x))
-                   (ty (freg isa.sm53::set-viewport-offset-y))
-                   (tz (freg isa.sm53::set-viewport-offset-z))
-                   (sw-raw (isa.sm53::reg-3d ch isa.sm53::set-viewport-coordinate-swizzle i))
+          (macrolet ((freg (r) `(mxgfx-finite-f32 (bits-f32 (dev.gpu.nvgpu::reg-3d ch ,r i)) 0.0))
+                     (swz (f) `(dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-viewport-coordinate-swizzle ,f sw-raw)))
+            (let* ((sx (freg dev.gpu.nvgpu::set-viewport-scale-x))
+                   (sy (freg dev.gpu.nvgpu::set-viewport-scale-y))
+                   (sz (freg dev.gpu.nvgpu::set-viewport-scale-z))
+                   (tx (freg dev.gpu.nvgpu::set-viewport-offset-x))
+                   (ty (freg dev.gpu.nvgpu::set-viewport-offset-y))
+                   (tz (freg dev.gpu.nvgpu::set-viewport-offset-z))
+                   (sw-raw (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-viewport-coordinate-swizzle i))
                    (sw (logand sw-raw #x7777))
                  ;; UNVERIFIED: derived from ScarletNX vk/render.c (z_near/z_far fallback when scale_z=offset_z=0).
                    (use-clip (and (= sz 0.0) (= tz 0.0)))
                    (zn (mxgfx-clamp01 (if use-clip
-                                          (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-viewport-clip-min-z i))
+                                          (bits-f32 (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-viewport-clip-min-z i))
                                           (if from0 tz (- tz sz)))))
                    (zf (mxgfx-clamp01 (if use-clip
-                                          (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-viewport-clip-max-z i))
+                                          (bits-f32 (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-viewport-clip-max-z i))
                                           (+ tz sz)))))
               (declare (type single-float sx sy sz tx ty tz zn zf) (type (unsigned-byte 32) sw-raw sw))
               (setf (gfx-ref gfx viewport i x) (- tx sx) (gfx-ref gfx viewport i width) (* 2.0 sx)
                     (gfx-ref gfx viewport i y) (- ty sy) (gfx-ref gfx viewport i height) (* 2.0 sy)
                     (gfx-ref gfx viewport i min-depth) zn (gfx-ref gfx viewport i max-depth) zf
-                    (gfx-ref gfx viewport i swizzle-x) (swz isa.sm53::x) (gfx-ref gfx viewport i swizzle-y) (swz isa.sm53::y)
-                    (gfx-ref gfx viewport i swizzle-z) (swz isa.sm53::z) (gfx-ref gfx viewport i swizzle-w) (swz isa.sm53::w))
+                    (gfx-ref gfx viewport i swizzle-x) (swz dev.gpu.nvgpu::x) (gfx-ref gfx viewport i swizzle-y) (swz dev.gpu.nvgpu::y)
+                    (gfx-ref gfx viewport i swizzle-z) (swz dev.gpu.nvgpu::z) (gfx-ref gfx viewport i swizzle-w) (swz dev.gpu.nvgpu::w))
               (when (= sw negy)
                 (setf (gfx-ref gfx viewport i y) (+ (gfx-ref gfx viewport i y) (gfx-ref gfx viewport i height))
                       (gfx-ref gfx viewport i height) (- 0.0 (gfx-ref gfx viewport i height))))))
-          (setf (gfx-ref gfx viewport i x) (float (isa.sm53:mxf :3d isa.sm53::set-surface-clip-horizontal isa.sm53::x hz) 1.0)
-                (gfx-ref gfx viewport i y) (float (isa.sm53:mxf :3d isa.sm53::set-surface-clip-vertical isa.sm53::y vt) 1.0)
-                (gfx-ref gfx viewport i width) (float (isa.sm53:mxf :3d isa.sm53::set-surface-clip-horizontal isa.sm53::width hz) 1.0)
-                (gfx-ref gfx viewport i height) (float (isa.sm53:mxf :3d isa.sm53::set-surface-clip-vertical isa.sm53::height vt) 1.0)
+          (setf (gfx-ref gfx viewport i x) (float (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-surface-clip-horizontal dev.gpu.nvgpu::x hz) 1.0)
+                (gfx-ref gfx viewport i y) (float (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-surface-clip-vertical dev.gpu.nvgpu::y vt) 1.0)
+                (gfx-ref gfx viewport i width) (float (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-surface-clip-horizontal dev.gpu.nvgpu::width hz) 1.0)
+                (gfx-ref gfx viewport i height) (float (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-surface-clip-vertical dev.gpu.nvgpu::height vt) 1.0)
                 (gfx-ref gfx viewport i min-depth) 0.0 (gfx-ref gfx viewport i max-depth) 1.0
                 (gfx-ref gfx viewport i swizzle-x) (gfx-code viewport-swizzle positive-x)
                 (gfx-ref gfx viewport i swizzle-y) (gfx-code viewport-swizzle positive-y)
                 (gfx-ref gfx viewport i swizzle-z) (gfx-code viewport-swizzle positive-z)
                 (gfx-ref gfx viewport i swizzle-w) (gfx-code viewport-swizzle positive-w)))
-      (let ((sh (isa.sm53::reg-3d ch isa.sm53::set-scissor-horizontal i))
-            (sv (isa.sm53::reg-3d ch isa.sm53::set-scissor-vertical i)))
+      (let ((sh (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-scissor-horizontal i))
+            (sv (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-scissor-vertical i)))
         (declare (type (unsigned-byte 32) sh sv))
-        (if (= (isa.sm53:mxf :3d isa.sm53::set-scissor-enable isa.sm53::v
-                             (isa.sm53::reg-3d ch isa.sm53::set-scissor-enable i))
+        (if (= (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-scissor-enable dev.gpu.nvgpu::v
+                             (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-scissor-enable i))
                1)
-            (let ((x0 (isa.sm53:mxf :3d isa.sm53::set-scissor-horizontal isa.sm53::xmin sh))
-                  (x1 (isa.sm53:mxf :3d isa.sm53::set-scissor-horizontal isa.sm53::xmax sh))
-                  (y0 (isa.sm53:mxf :3d isa.sm53::set-scissor-vertical isa.sm53::ymin sv))
-                  (y1 (isa.sm53:mxf :3d isa.sm53::set-scissor-vertical isa.sm53::ymax sv)))
+            (let ((x0 (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-scissor-horizontal dev.gpu.nvgpu::xmin sh))
+                  (x1 (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-scissor-horizontal dev.gpu.nvgpu::xmax sh))
+                  (y0 (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-scissor-vertical dev.gpu.nvgpu::ymin sv))
+                  (y1 (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-scissor-vertical dev.gpu.nvgpu::ymax sv)))
               (declare (type (unsigned-byte 32) x0 x1 y0 y1))
               (setf (gfx-ref gfx scissor i x) x0
                     (gfx-ref gfx scissor i y) y0
@@ -232,17 +232,17 @@
                     (gfx-ref gfx scissor i height) (if (> y1 y0) (- y1 y0) 0)))
             (setf (gfx-ref gfx scissor i x) 0
                   (gfx-ref gfx scissor i y) 0
-                  (gfx-ref gfx scissor i width) isa.sm53::+mx-scissor-full+
-                  (gfx-ref gfx scissor i height) isa.sm53::+mx-scissor-full+)))))
+                  (gfx-ref gfx scissor i width) dev.gpu.nvgpu::+mx-scissor-full+
+                  (gfx-ref gfx scissor i height) dev.gpu.nvgpu::+mx-scissor-full+)))))
   nil)
 
 (defun mxgfx-sync-raster (ch gfx)
   "Sync Maxwell rasterizer, conservative rasterization, depth-bias, and multisample state of channel CH into GFX."
   (declare (type (unsigned-byte 32) ch) (type gfx gfx))
-  (isa.sm53::mx-derive-raster ch gfx)
+  (dev.gpu.nvgpu::mx-derive-raster ch gfx)
   (setf (gfx-ref gfx raster conservative)
-        (if (= (isa.sm53:mxf :3d isa.sm53::set-conservative-raster isa.sm53::enable
-                             (isa.sm53::reg-3d ch isa.sm53::set-conservative-raster))
+        (if (= (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-conservative-raster dev.gpu.nvgpu::enable
+                             (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-conservative-raster))
                1)
             (gfx-code conservative-raster overestimate)
             (gfx-code conservative-raster disabled)))
@@ -252,26 +252,26 @@
   "Sync Maxwell depth, two-sided stencil, and alpha-test state of channel CH into GFX.
    Normalizes omitted SET_ALPHA_FUNC reset state (0x0000 -> OGL_ALWAYS) when alpha-test is disabled."
   (declare (type (unsigned-byte 32) ch) (type gfx gfx))
-  (when (and (< ch isa.sm53::+channels+)
-             (= (isa.sm53:mxf :3d isa.sm53::set-alpha-test isa.sm53::enable
-                              (isa.sm53::reg-3d ch isa.sm53::set-alpha-test))
+  (when (and (< ch dev.gpu.nvgpu::+channels+)
+             (= (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-alpha-test dev.gpu.nvgpu::enable
+                              (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-alpha-test))
                 0))
-    (mxgfx-normalize-cmp ch (isa.sm53:mxr :3d isa.sm53::set-alpha-func)
-                         (isa.sm53:mxv :3d isa.sm53::set-alpha-func isa.sm53::v isa.sm53::ogl-always)))
-  (isa.sm53::mx-derive-tests ch gfx))
+    (mxgfx-normalize-cmp ch (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-alpha-func)
+                         (dev.gpu.nvgpu:mxv :3d dev.gpu.nvgpu::set-alpha-func dev.gpu.nvgpu::v dev.gpu.nvgpu::ogl-always)))
+  (dev.gpu.nvgpu::mx-derive-tests ch gfx))
 
 (defun mxgfx-sync-blend (ch gfx)
   "Sync Maxwell per-RT/common blend, write masks, blend constant, and logic-op of channel CH into GFX."
   (declare (type (unsigned-byte 32) ch) (type gfx gfx))
-  (isa.sm53::mx-derive-blend ch gfx))
+  (dev.gpu.nvgpu::mx-derive-blend ch gfx))
 
 (defun mxgfx-stage-prog (ch slot)
   "Address of enabled 3D pipeline program slot SLOT of channel CH within 40-bit GMMU space, or 0."
   (declare (type (unsigned-byte 32) ch slot))
-  (if (= (isa.sm53:mxf :3d isa.sm53::set-pipeline-shader isa.sm53::enable
-                       (isa.sm53::reg-3d ch isa.sm53::set-pipeline-shader slot))
+  (if (= (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-pipeline-shader dev.gpu.nvgpu::enable
+                       (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-pipeline-shader slot))
          1)
-      (let ((addr (isa.sm53::mx-program-address ch slot)))
+      (let ((addr (dev.gpu.nvgpu::mx-program-address ch slot)))
         (declare (type (unsigned-byte 64) addr))
         (if (= (mxgfx-valid-va-p addr) 1) addr 0))
       0))
@@ -283,11 +283,11 @@
         (vs (mxgfx-stage-prog ch 1)))
     (declare (type (unsigned-byte 32) top) (type (unsigned-byte 64) vs))
     (setf (gfx-ref gfx primitive topology) topology
-          (gfx-ref gfx primitive restart) (isa.sm53:mxf :3d isa.sm53::set-da-primitive-restart isa.sm53::enable
-                                                        (isa.sm53::reg-3d ch isa.sm53::set-da-primitive-restart))
-          (gfx-ref gfx primitive restart-index) (isa.sm53::reg-3d ch isa.sm53::set-da-primitive-restart-index)
-          (gfx-ref gfx primitive patch-points) (isa.sm53:mxf :3d isa.sm53::set-patch isa.sm53::size
-                                                             (isa.sm53::reg-3d ch isa.sm53::set-patch))
+          (gfx-ref gfx primitive restart) (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-da-primitive-restart dev.gpu.nvgpu::enable
+                                                        (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-da-primitive-restart))
+          (gfx-ref gfx primitive restart-index) (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-da-primitive-restart-index)
+          (gfx-ref gfx primitive patch-points) (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-patch dev.gpu.nvgpu::size
+                                                             (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-patch))
           (gfx-ref gfx program (gfx-code shade-stage vertex) identity) vs
           (gfx-ref gfx program (gfx-code shade-stage vertex) prefix) (if (/= vs 0) (mxgfx-stage-prog ch 0) 0)
           (gfx-ref gfx program (gfx-code shade-stage tess-control) identity) (mxgfx-stage-prog ch 2)
@@ -295,57 +295,57 @@
           (gfx-ref gfx program (gfx-code shade-stage geometry) identity) (mxgfx-stage-prog ch 4)
           (gfx-ref gfx program (gfx-code shade-stage fragment) identity) (mxgfx-stage-prog ch 5))
     (dotimes (s 16)
-      (let* ((f (isa.sm53::reg-3d ch isa.sm53::set-vertex-stream-a-format s))
-             (on (isa.sm53:mxf :3d isa.sm53::set-vertex-stream-a-format isa.sm53::enable f))
-             (start (isa.sm53::mx-addr (isa.sm53::reg-3d ch isa.sm53::set-vertex-stream-a-location-a s)
-                                       (isa.sm53::reg-3d ch isa.sm53::set-vertex-stream-a-location-b s)))
-             (size (if (= on 1) (mxgfx-clamp-span start (isa.sm53::mx-vertex-stream-size ch s start)) 0))
+      (let* ((f (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-vertex-stream-a-format s))
+             (on (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-vertex-stream-a-format dev.gpu.nvgpu::enable f))
+             (start (dev.gpu.nvgpu::mx-addr (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-vertex-stream-a-location-a s)
+                                       (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-vertex-stream-a-location-b s)))
+             (size (if (= on 1) (mxgfx-clamp-span start (dev.gpu.nvgpu::mx-vertex-stream-size ch s start)) 0))
              (buf-ok (and (= on 1) (/= size 0))))
         (declare (type (unsigned-byte 32) f on) (type (unsigned-byte 64) start size))
         (when (= on 1) (setq top (+ s 1)))
-        (setf (gfx-ref gfx vertex-binding s stride) (if (= on 1) (isa.sm53:mxf :3d isa.sm53::set-vertex-stream-a-format isa.sm53::stride f) 0)
-              (gfx-ref gfx vertex-binding s input-rate) (if (= (isa.sm53:mxf :3d isa.sm53::set-vertex-stream-instance-a isa.sm53::is-instanced
-                                                                             (isa.sm53::reg-3d ch isa.sm53::set-vertex-stream-instance-a s))
+        (setf (gfx-ref gfx vertex-binding s stride) (if (= on 1) (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-vertex-stream-a-format dev.gpu.nvgpu::stride f) 0)
+              (gfx-ref gfx vertex-binding s input-rate) (if (= (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-vertex-stream-instance-a dev.gpu.nvgpu::is-instanced
+                                                                             (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-vertex-stream-instance-a s))
                                                                1)
                                                             (gfx-code input-rate instance)
                                                             (gfx-code input-rate vertex))
-              (gfx-ref gfx vertex-binding s divisor) (isa.sm53::reg-3d ch isa.sm53::set-vertex-stream-a-frequency s)
+              (gfx-ref gfx vertex-binding s divisor) (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-vertex-stream-a-frequency s)
               (gfx-ref gfx vertex-buffer s address) (if buf-ok start 0)
               (gfx-ref gfx vertex-buffer s size) (if buf-ok size 0))))
     (setf (gfx-ref gfx vertex-binding count) top)
     (dotimes (i 32)
-      (let* ((a (isa.sm53::reg-3d ch isa.sm53::set-vertex-attribute-a i))
-             (active (isa.sm53::mx-is :3d isa.sm53::set-vertex-attribute-a isa.sm53::source isa.sm53::active a))
-             (stream (isa.sm53:mxf :3d isa.sm53::set-vertex-attribute-a isa.sm53::stream a))
-             (code (isa.sm53::mx-vertex-texfmt
-                     (logior (isa.sm53:mxf :3d isa.sm53::set-vertex-attribute-a isa.sm53::component-bit-widths a)
-                             (ash (isa.sm53:mxf :3d isa.sm53::set-vertex-attribute-a isa.sm53::numerical-type a) 6)
-                             (ash (isa.sm53:mxf :3d isa.sm53::set-vertex-attribute-a isa.sm53::swap-r-and-b a) 9)))))
+      (let* ((a (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-vertex-attribute-a i))
+             (active (dev.gpu.nvgpu::mx-is :3d dev.gpu.nvgpu::set-vertex-attribute-a dev.gpu.nvgpu::source dev.gpu.nvgpu::active a))
+             (stream (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-vertex-attribute-a dev.gpu.nvgpu::stream a))
+             (code (dev.gpu.nvgpu::mx-vertex-texfmt
+                     (logior (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-vertex-attribute-a dev.gpu.nvgpu::component-bit-widths a)
+                             (ash (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-vertex-attribute-a dev.gpu.nvgpu::numerical-type a) 6)
+                             (ash (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-vertex-attribute-a dev.gpu.nvgpu::swap-r-and-b a) 9)))))
         (declare (type (unsigned-byte 32) a stream code))
-        (when (and active (or (= code 0) (>= stream 16))) (isa.sm53::mx-undrawn 5))
+        (when (and active (or (= code 0) (>= stream 16))) (dev.gpu.nvgpu::mx-undrawn 5))
         (let ((ok (and active (/= code 0) (< stream 16))))
           (setf (gfx-ref gfx vertex-attribute i enable) (if ok 1 0)
                 (gfx-ref gfx vertex-attribute i binding) (if ok stream 0)
-                (gfx-ref gfx vertex-attribute i offset) (if ok (isa.sm53:mxf :3d isa.sm53::set-vertex-attribute-a isa.sm53::offset a) 0)
+                (gfx-ref gfx vertex-attribute i offset) (if ok (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-vertex-attribute-a dev.gpu.nvgpu::offset a) 0)
                 (gfx-ref gfx vertex-attribute i format) (if ok code 0)))))
-    (let* ((start (isa.sm53::mx-addr (isa.sm53::reg-3d ch isa.sm53::set-index-buffer-a)
-                                     (isa.sm53::reg-3d ch isa.sm53::set-index-buffer-b)))
-           (span (mxgfx-clamp-span start (isa.sm53::mx-index-buffer-size ch start))))
+    (let* ((start (dev.gpu.nvgpu::mx-addr (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-index-buffer-a)
+                                     (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-index-buffer-b)))
+           (span (mxgfx-clamp-span start (dev.gpu.nvgpu::mx-index-buffer-size ch start))))
       (declare (type (unsigned-byte 64) start span))
       (setf (gfx-ref gfx index address) (if (= span 0) 0 start)
             (gfx-ref gfx index size) span
-            (gfx-ref gfx index type) (isa.sm53::mx-value-case :3d isa.sm53::set-index-buffer-e isa.sm53::index-size
-                                           (isa.sm53:mxf :3d isa.sm53::set-index-buffer-e isa.sm53::index-size
-                                                         (isa.sm53::reg-3d ch isa.sm53::set-index-buffer-e))
-                                         ((isa.sm53::one-byte) (gfx-code index-type uint8))
-                                         ((isa.sm53::two-bytes) (gfx-code index-type uint16))
+            (gfx-ref gfx index type) (dev.gpu.nvgpu::mx-value-case :3d dev.gpu.nvgpu::set-index-buffer-e dev.gpu.nvgpu::index-size
+                                           (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-index-buffer-e dev.gpu.nvgpu::index-size
+                                                         (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-index-buffer-e))
+                                         ((dev.gpu.nvgpu::one-byte) (gfx-code index-type uint8))
+                                         ((dev.gpu.nvgpu::two-bytes) (gfx-code index-type uint16))
                                          (otherwise (gfx-code index-type uint32))))))
   nil)
 
 (defun mxgfx-sync-constants (ch gfx)
   "Sync Maxwell 5x18 constant-buffer bindings of channel CH into GFX, clamping spans to 40-bit GMMU space."
   (declare (type (unsigned-byte 32) ch) (type gfx gfx))
-  (isa.sm53::mx-derive-constants ch gfx)
+  (dev.gpu.nvgpu::mx-derive-constants ch gfx)
   (dotimes (i 90)
     (let* ((addr (gfx-ref gfx constant-buffer i address))
            (sz (gfx-ref gfx constant-buffer i size))
@@ -361,18 +361,18 @@
 (defun mxgfx-sync-stream-out (ch gfx)
   "Sync Maxwell stream-out enable and up to 4 transform feedback output buffer bindings of channel CH into GFX."
   (declare (type (unsigned-byte 32) ch) (type gfx gfx))
-  (let ((en (isa.sm53:mxf :3d isa.sm53::set-stream-output isa.sm53::enable
-                          (isa.sm53::reg-3d ch isa.sm53::set-stream-output))))
+  (let ((en (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-stream-output dev.gpu.nvgpu::enable
+                          (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-stream-output))))
     (declare (type (unsigned-byte 32) en))
     (setf (gfx-ref gfx stream-out enable) en)
     (dotimes (i 4)
-      (let* ((on (isa.sm53:mxf :3d isa.sm53::set-stream-out-buffer-enable isa.sm53::v
-                               (isa.sm53::reg-3d ch isa.sm53::set-stream-out-buffer-enable i)))
-             (addr (isa.sm53::mx-addr (isa.sm53::reg-3d ch isa.sm53::set-stream-out-buffer-address-a i)
-                                      (isa.sm53::reg-3d ch isa.sm53::set-stream-out-buffer-address-b i)))
-             (sz (isa.sm53::reg-3d ch isa.sm53::set-stream-out-buffer-size i))
-             (off (isa.sm53::reg-3d ch isa.sm53::set-stream-out-buffer-load-write-pointer i))
-             (stride (isa.sm53::reg-3d ch isa.sm53::set-stream-out-control-stride i))
+      (let* ((on (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-stream-out-buffer-enable dev.gpu.nvgpu::v
+                               (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-stream-out-buffer-enable i)))
+             (addr (dev.gpu.nvgpu::mx-addr (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-stream-out-buffer-address-a i)
+                                      (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-stream-out-buffer-address-b i)))
+             (sz (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-stream-out-buffer-size i))
+             (off (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-stream-out-buffer-load-write-pointer i))
+             (stride (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-stream-out-control-stride i))
              (span (if (and (= en 1) (= on 1)) (mxgfx-clamp-span addr sz) 0))
              (active (/= span 0)))
         (declare (type (unsigned-byte 32) on sz off stride) (type (unsigned-byte 64) addr span))
@@ -386,23 +386,23 @@
 (defun mxgfx-sync-condition (ch gfx)
   "Sync Maxwell conditional rendering predicate state of channel CH into GFX."
   (declare (type (unsigned-byte 32) ch) (type gfx gfx))
-  (let* ((ov (isa.sm53:mxf :3d isa.sm53::set-render-enable-override isa.sm53::mode
-                           (isa.sm53::reg-3d ch isa.sm53::set-render-enable-override)))
-         (c (isa.sm53:mxf :3d isa.sm53::set-render-enable-c isa.sm53::mode
-                          (isa.sm53::reg-3d ch isa.sm53::set-render-enable-c)))
-         (addr (isa.sm53::mx-addr (isa.sm53::reg-3d ch isa.sm53::set-render-enable-a)
-                                  (isa.sm53::reg-3d ch isa.sm53::set-render-enable-b)))
-         (mode (cond ((= ov (isa.sm53:mxv :3d isa.sm53::set-render-enable-override isa.sm53::mode isa.sm53::always-render))
+  (let* ((ov (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-render-enable-override dev.gpu.nvgpu::mode
+                           (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-render-enable-override)))
+         (c (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-render-enable-c dev.gpu.nvgpu::mode
+                          (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-render-enable-c)))
+         (addr (dev.gpu.nvgpu::mx-addr (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-render-enable-a)
+                                  (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-render-enable-b)))
+         (mode (cond ((= ov (dev.gpu.nvgpu:mxv :3d dev.gpu.nvgpu::set-render-enable-override dev.gpu.nvgpu::mode dev.gpu.nvgpu::always-render))
                       (gfx-code condition-mode always))
-                     ((= ov (isa.sm53:mxv :3d isa.sm53::set-render-enable-override isa.sm53::mode isa.sm53::never-render))
+                     ((= ov (dev.gpu.nvgpu:mxv :3d dev.gpu.nvgpu::set-render-enable-override dev.gpu.nvgpu::mode dev.gpu.nvgpu::never-render))
                       (gfx-code condition-mode never))
-                     ((= c (isa.sm53:mxv :3d isa.sm53::set-render-enable-c isa.sm53::mode isa.sm53::false))
+                     ((= c (dev.gpu.nvgpu:mxv :3d dev.gpu.nvgpu::set-render-enable-c dev.gpu.nvgpu::mode dev.gpu.nvgpu::false))
                       (gfx-code condition-mode never))
-                     ((= c (isa.sm53:mxv :3d isa.sm53::set-render-enable-c isa.sm53::mode isa.sm53::conditional))
+                     ((= c (dev.gpu.nvgpu:mxv :3d dev.gpu.nvgpu::set-render-enable-c dev.gpu.nvgpu::mode dev.gpu.nvgpu::conditional))
                       (gfx-code condition-mode non-zero))
-                     ((= c (isa.sm53:mxv :3d isa.sm53::set-render-enable-c isa.sm53::mode isa.sm53::render-if-equal))
+                     ((= c (dev.gpu.nvgpu:mxv :3d dev.gpu.nvgpu::set-render-enable-c dev.gpu.nvgpu::mode dev.gpu.nvgpu::render-if-equal))
                       (gfx-code condition-mode equal))
-                     ((= c (isa.sm53:mxv :3d isa.sm53::set-render-enable-c isa.sm53::mode isa.sm53::render-if-not-equal))
+                     ((= c (dev.gpu.nvgpu:mxv :3d dev.gpu.nvgpu::set-render-enable-c dev.gpu.nvgpu::mode dev.gpu.nvgpu::render-if-not-equal))
                       (gfx-code condition-mode not-equal))
                      (t (gfx-code condition-mode always))))
          (needs-addr (and (/= mode (gfx-code condition-mode always))
@@ -420,53 +420,53 @@
   "Populate texture unit U of GFX from block-linear or pitch TIC header H -> 1 on success, 0 refused."
   (declare (type gfx gfx) (type (unsigned-byte 32) u layers ms) (type (unsigned-byte 8) kind bl)
            (type (simple-array (unsigned-byte 32) (8)) h))
-  (let* ((comps (isa.sm53::mxt :tic-bl h isa.sm53::components))
-         (rt (isa.sm53::mxt :tic-bl h isa.sm53::r-data-type))
-         (fmt (isa.sm53::mx-texture-texfmt (logior comps (ash rt 7)))))
+  (let* ((comps (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::components))
+         (rt (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::r-data-type))
+         (fmt (dev.gpu.nvgpu::mx-texture-texfmt (logior comps (ash rt 7)))))
     (declare (type (unsigned-byte 32) comps rt fmt))
     (when (= fmt 0)
-      (return-from mxgfx-tic-populate (isa.sm53::mx-tex-refuse gfx u 2)))
-    (when (and (not (isa.sm53::mx-tic-any-type-p comps))
-               (not (and (= (isa.sm53::mxt :tic-bl h isa.sm53::g-data-type) rt)
-                         (= (isa.sm53::mxt :tic-bl h isa.sm53::b-data-type) rt)
-                         (= (isa.sm53::mxt :tic-bl h isa.sm53::a-data-type) rt))))
-      (return-from mxgfx-tic-populate (isa.sm53::mx-tex-refuse gfx u 3)))
-    (let* ((w (+ 1 (isa.sm53::mxt :tic-bl h isa.sm53::width-minus-one)))
-           (ttype (isa.sm53::mxt :tic-bl h isa.sm53::texture-type))
-           (ht (if (or (= ttype (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::one-d))
-                       (= ttype (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::one-d-array)))
+      (return-from mxgfx-tic-populate (dev.gpu.nvgpu::mx-tex-refuse gfx u 2)))
+    (when (and (not (dev.gpu.nvgpu::mx-tic-any-type-p comps))
+               (not (and (= (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::g-data-type) rt)
+                         (= (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::b-data-type) rt)
+                         (= (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::a-data-type) rt))))
+      (return-from mxgfx-tic-populate (dev.gpu.nvgpu::mx-tex-refuse gfx u 3)))
+    (let* ((w (+ 1 (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::width-minus-one)))
+           (ttype (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::texture-type))
+           (ht (if (or (= ttype (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::texture-type dev.gpu.nvgpu::one-d))
+                       (= ttype (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::texture-type dev.gpu.nvgpu::one-d-array)))
                    1
-                   (+ 1 (isa.sm53::mxt :tic-bl h isa.sm53::height-minus-one))))
-           (dp (if (= ttype (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::three-d))
-                   (+ 1 (isa.sm53::mxt :tic-bl h isa.sm53::depth-minus-one))
+                   (+ 1 (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::height-minus-one))))
+           (dp (if (= ttype (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::texture-type dev.gpu.nvgpu::three-d))
+                   (+ 1 (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::depth-minus-one))
                    1))
            (lvls (let ((mx (max w ht dp)) (lim 1))
                    (declare (type (unsigned-byte 32) mx lim))
                    (loop while (> mx 1) do (setq mx (ash mx -1) lim (+ lim 1)))
-                   (if (= ttype (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::two-d-no-mipmap))
+                   (if (= ttype (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::texture-type dev.gpu.nvgpu::two-d-no-mipmap))
                        1
-                       (min (+ 1 (isa.sm53::mxt :tic-bl h isa.sm53::max-mip-level)) lim))))
-           (base-lvl (min (- lvls 1) (isa.sm53::mxt :tic-bl h isa.sm53::res-view-min-mip-level)))
+                       (min (+ 1 (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::max-mip-level)) lim))))
+           (base-lvl (min (- lvls 1) (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::res-view-min-mip-level)))
            (pitch (if (= bl 1)
-                      (isa.sm53::mx-tex-row-bytes comps w)
-                      (ash (isa.sm53::mxt :tic-pitch h isa.sm53::pitch-bits20to5) 5)))
+                      (dev.gpu.nvgpu::mx-tex-row-bytes comps w)
+                      (ash (dev.gpu.nvgpu::mxt :tic-pitch h dev.gpu.nvgpu::pitch-bits20to5) 5)))
            (addr (if (= bl 1)
-                     (logior (ash (isa.sm53::mxt :tic-bl h isa.sm53::address-bits47to32) 32)
-                             (ash (isa.sm53::mxt :tic-bl h isa.sm53::address-bits31to9) 9))
-                     (logior (ash (isa.sm53::mxt :tic-pitch h isa.sm53::address-bits47to32) 32)
-                             (ash (isa.sm53::mxt :tic-pitch h isa.sm53::address-bits31to5) 5)))))
+                     (logior (ash (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::address-bits47to32) 32)
+                             (ash (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::address-bits31to9) 9))
+                     (logior (ash (dev.gpu.nvgpu::mxt :tic-pitch h dev.gpu.nvgpu::address-bits47to32) 32)
+                             (ash (dev.gpu.nvgpu::mxt :tic-pitch h dev.gpu.nvgpu::address-bits31to5) 5)))))
       (declare (type (unsigned-byte 32) w ttype ht dp lvls base-lvl pitch) (type (unsigned-byte 64) addr))
       (when (or (= (mxgfx-valid-va-p addr) 0) (= w 0) (= ht 0) (= dp 0) (= layers 0)
                 (and (= bl 0) (= pitch 0)))
-        (return-from mxgfx-tic-populate (isa.sm53::mx-tex-refuse gfx u 1)))
+        (return-from mxgfx-tic-populate (dev.gpu.nvgpu::mx-tex-refuse gfx u 1)))
       (setf (gfx-ref gfx texture u enable) 1
             (gfx-ref gfx texture u kind) kind
             (gfx-ref gfx texture u format) fmt
             (gfx-ref gfx texture u address) addr
             (gfx-ref gfx texture u layout) (if (= bl 1) (gfx-code texture-layout block-linear) (gfx-code texture-layout linear))
             (gfx-ref gfx texture u tile-mode) (if (= bl 1)
-                                                  (logior (isa.sm53::mxt :tic-bl h isa.sm53::gobs-per-block-height)
-                                                          (ash (isa.sm53::mxt :tic-bl h isa.sm53::gobs-per-block-depth) 4))
+                                                  (logior (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::gobs-per-block-height)
+                                                          (ash (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::gobs-per-block-depth) 4))
                                                   0)
             (gfx-ref gfx texture u pitch) pitch
             (gfx-ref gfx texture u width) w
@@ -477,68 +477,68 @@
             (gfx-ref gfx texture u base-layer) 0
             (gfx-ref gfx texture u base-level) base-lvl
             (gfx-ref gfx texture u samples) ms
-            (gfx-ref gfx texture u srgb) (if (= (isa.sm53::mxt :tic-bl h isa.sm53::s-r-g-b-conversion) 1) 7 0)
-            (gfx-ref gfx texture u unnormalized) (if (= (isa.sm53::mxt :tic-bl h isa.sm53::normalized-coords) 0) 1 0)
-            (gfx-ref gfx texture u border) (if (= (isa.sm53::mxt :tic-bl h isa.sm53::border-size)
-                                                  (isa.sm53::mxtv :tic-bl isa.sm53::border-size isa.sm53::border-sampler-color))
+            (gfx-ref gfx texture u srgb) (if (= (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::s-r-g-b-conversion) 1) 7 0)
+            (gfx-ref gfx texture u unnormalized) (if (= (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::normalized-coords) 0) 1 0)
+            (gfx-ref gfx texture u border) (if (= (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::border-size)
+                                                  (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::border-size dev.gpu.nvgpu::border-sampler-color))
                                                1 0)
-            (gfx-ref gfx texture u swizzle-r) (isa.sm53::mx-tic-swizzle (isa.sm53::mxt :tic-bl h isa.sm53::x-source))
-            (gfx-ref gfx texture u swizzle-g) (isa.sm53::mx-tic-swizzle (isa.sm53::mxt :tic-bl h isa.sm53::y-source))
-            (gfx-ref gfx texture u swizzle-b) (isa.sm53::mx-tic-swizzle (isa.sm53::mxt :tic-bl h isa.sm53::z-source))
-            (gfx-ref gfx texture u swizzle-a) (isa.sm53::mx-tic-swizzle (isa.sm53::mxt :tic-bl h isa.sm53::w-source))))
+            (gfx-ref gfx texture u swizzle-r) (dev.gpu.nvgpu::mx-tic-swizzle (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::x-source))
+            (gfx-ref gfx texture u swizzle-g) (dev.gpu.nvgpu::mx-tic-swizzle (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::y-source))
+            (gfx-ref gfx texture u swizzle-b) (dev.gpu.nvgpu::mx-tic-swizzle (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::z-source))
+            (gfx-ref gfx texture u swizzle-a) (dev.gpu.nvgpu::mx-tic-swizzle (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::w-source))))
     1))
 
 (defun mxgfx-sync-texture (ch gfx u handle)
   "Derive texture unit U and sampler U of GFX from HANDLE via channel CH's TIC/TSC pools (including Wave 2 array, buffer, base-level, layers, and samples) -> 1 on success, 0 refused."
   (declare (type (unsigned-byte 32) ch u handle) (type gfx gfx))
   (let* ((tic (logand handle #xFFFFF))
-         (tsc (if (isa.sm53::mx-is :3d isa.sm53::set-sampler-binding isa.sm53::v isa.sm53::via-header-binding
-                                   (isa.sm53::reg-3d ch isa.sm53::set-sampler-binding))
+         (tsc (if (dev.gpu.nvgpu::mx-is :3d dev.gpu.nvgpu::set-sampler-binding dev.gpu.nvgpu::v dev.gpu.nvgpu::via-header-binding
+                                   (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-sampler-binding))
                   tic
                   (ash handle -20)))
-         (tic-pool (isa.sm53::mx-addr (isa.sm53::reg-3d ch isa.sm53::set-tex-header-pool-a)
-                                      (isa.sm53::reg-3d ch isa.sm53::set-tex-header-pool-b)))
-         (tsc-pool (isa.sm53::mx-addr (isa.sm53::reg-3d ch isa.sm53::set-tex-sampler-pool-a)
-                                      (isa.sm53::reg-3d ch isa.sm53::set-tex-sampler-pool-b)))
+         (tic-pool (dev.gpu.nvgpu::mx-addr (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-tex-header-pool-a)
+                                      (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-tex-header-pool-b)))
+         (tsc-pool (dev.gpu.nvgpu::mx-addr (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-tex-sampler-pool-a)
+                                      (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-tex-sampler-pool-b)))
          (tic64 tic)
          (tsc64 tsc))
     (declare (type (unsigned-byte 32) tic tsc) (type (unsigned-byte 64) tic-pool tsc-pool tic64 tsc64))
-    (if (or (> tic (isa.sm53:mxf :3d isa.sm53::set-tex-header-pool-c isa.sm53::maximum-index
-                                (isa.sm53::reg-3d ch isa.sm53::set-tex-header-pool-c)))
-            (> tsc (isa.sm53:mxf :3d isa.sm53::set-tex-sampler-pool-c isa.sm53::maximum-index
-                                (isa.sm53::reg-3d ch isa.sm53::set-tex-sampler-pool-c)))
+    (if (or (> tic (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-tex-header-pool-c dev.gpu.nvgpu::maximum-index
+                                (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-tex-header-pool-c)))
+            (> tsc (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-tex-sampler-pool-c dev.gpu.nvgpu::maximum-index
+                                (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-tex-sampler-pool-c)))
             (= (mxgfx-valid-va-p tic-pool) 0)
             (= (mxgfx-valid-va-p tsc-pool) 0)
             (> (+ tic-pool (* tic64 32) 32) +mxgfx-va-limit+)
             (> (+ tsc-pool (* tsc64 32) 32) +mxgfx-va-limit+))
         (progn
           (setf (gfx-ref gfx texture u address) 0 (gfx-ref gfx texture u width) 0 (gfx-ref gfx texture u height) 0)
-          (isa.sm53::mx-tex-refuse gfx u 5))
+          (dev.gpu.nvgpu::mx-tex-refuse gfx u 5))
         (progn
-          (isa.sm53::mx-pool-read isa.sm53::*mx-tic* tic-pool tic)
-          (isa.sm53::mx-pool-read isa.sm53::*mx-tsc* tsc-pool tsc)
-          (let* ((h isa.sm53::*mx-tic*)
+          (dev.gpu.nvgpu::mx-pool-read dev.gpu.nvgpu::*mx-tic* tic-pool tic)
+          (dev.gpu.nvgpu::mx-pool-read dev.gpu.nvgpu::*mx-tsc* tsc-pool tsc)
+          (let* ((h dev.gpu.nvgpu::*mx-tic*)
                  (nz (if (/= (logior (aref h 0) (aref h 1) (aref h 2) (aref h 3)
                                      (aref h 4) (aref h 5) (aref h 6) (aref h 7))
                              0)
                          1 0))
-                 (ver (isa.sm53::mxt :tic-bl h isa.sm53::header-version))
-                 (bl (if (= ver (isa.sm53::mxtv :tic-bl isa.sm53::header-version isa.sm53::select-blocklinear)) 1 0))
-                 (buf (if (= ver (isa.sm53::mxtv :tic-bl isa.sm53::header-version isa.sm53::select-one-d-buffer)) 1 0))
-                 (pitch-v (if (= ver (isa.sm53::mxtv :tic-bl isa.sm53::header-version isa.sm53::select-pitch)) 1 0))
-                 (ttype (isa.sm53::mxt :tic-bl h isa.sm53::texture-type))
+                 (ver (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::header-version))
+                 (bl (if (= ver (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::header-version dev.gpu.nvgpu::select-blocklinear)) 1 0))
+                 (buf (if (= ver (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::header-version dev.gpu.nvgpu::select-one-d-buffer)) 1 0))
+                 (pitch-v (if (= ver (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::header-version dev.gpu.nvgpu::select-pitch)) 1 0))
+                 (ttype (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::texture-type))
                  (array-p (if (and (= nz 1) (or (= bl 1) (= pitch-v 1))
-                                   (or (= ttype (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::one-d-array))
-                                       (= ttype (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::two-d-array))
-                                       (= ttype (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::cubemap-array))))
+                                   (or (= ttype (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::texture-type dev.gpu.nvgpu::one-d-array))
+                                       (= ttype (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::texture-type dev.gpu.nvgpu::two-d-array))
+                                       (= ttype (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::texture-type dev.gpu.nvgpu::cubemap-array))))
                               1 0))
                  (ms (if (and (= nz 1) (= bl 1))
-                         (let ((mc (isa.sm53::mxt :tic-bl h isa.sm53::multi-sample-count)))
+                         (let ((mc (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::multi-sample-count)))
                            (declare (type (unsigned-byte 32) mc))
-                           (cond ((= mc (isa.sm53::mxtv :tic-bl isa.sm53::multi-sample-count isa.sm53::mode-2x1)) 2)
-                                 ((= mc (isa.sm53::mxtv :tic-bl isa.sm53::multi-sample-count isa.sm53::mode-2x2)) 4)
-                                 ((= mc (isa.sm53::mxtv :tic-bl isa.sm53::multi-sample-count isa.sm53::mode-4x2)) 8)
-                                 ((= mc (isa.sm53::mxtv :tic-bl isa.sm53::multi-sample-count isa.sm53::mode-4x4)) 16)
+                           (cond ((= mc (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::multi-sample-count dev.gpu.nvgpu::mode-2x1)) 2)
+                                 ((= mc (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::multi-sample-count dev.gpu.nvgpu::mode-2x2)) 4)
+                                 ((= mc (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::multi-sample-count dev.gpu.nvgpu::mode-4x2)) 8)
+                                 ((= mc (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::multi-sample-count dev.gpu.nvgpu::mode-4x4)) 16)
                                  (t 1)))
                          1))
                  (ok 0))
@@ -546,37 +546,37 @@
                      (type (unsigned-byte 32) ok ver ttype ms))
             (cond
               ((= array-p 1)
-               (let* ((d (+ 1 (isa.sm53::mxt :tic-bl h isa.sm53::depth-minus-one)))
-                      (cube-p (= ttype (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::cubemap-array))))
+               (let* ((d (+ 1 (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::depth-minus-one)))
+                      (cube-p (= ttype (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::texture-type dev.gpu.nvgpu::cubemap-array))))
                  (declare (type (unsigned-byte 32) d))
                  (setq ok (mxgfx-tic-populate gfx u h
                                               (if cube-p (gfx-code texture-kind cube-array) (gfx-code texture-kind d2-array))
                                               (if cube-p (* d 6) d) ms bl))))
               ((and (= nz 1) (= bl 1) (> ms 1)
-                    (or (= ttype (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::two-d))
-                        (= ttype (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::two-d-no-mipmap))))
+                    (or (= ttype (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::texture-type dev.gpu.nvgpu::two-d))
+                        (= ttype (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::texture-type dev.gpu.nvgpu::two-d-no-mipmap))))
                ;; UNVERIFIED: 2D MSAA TIC layout handled directly for core:gfx; end-to-end presenter MSAA wiring pending.
                (setq ok (mxgfx-tic-populate gfx u h (gfx-code texture-kind d2) 1 ms 1)))
               (t
-               (setq ok (isa.sm53::mx-tic-texture gfx u h))
+               (setq ok (dev.gpu.nvgpu::mx-tic-texture gfx u h))
                (when (= ok 1)
                  (if (and (= nz 1) (= (mxgfx-valid-va-p (gfx-ref gfx texture u address)) 0))
-                     (setq ok (isa.sm53::mx-tex-refuse gfx u 1))
+                     (setq ok (dev.gpu.nvgpu::mx-tex-refuse gfx u 1))
                      (progn
                        (setf (gfx-ref gfx texture u base-level)
-                             (if (or (= nz 0) (= buf 1)) 0 (isa.sm53::mxt :tic-bl h isa.sm53::res-view-min-mip-level))
+                             (if (or (= nz 0) (= buf 1)) 0 (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::res-view-min-mip-level))
                              (gfx-ref gfx texture u base-layer) 0
                              (gfx-ref gfx texture u layers) 1
                              (gfx-ref gfx texture u samples) ms)
-                       (when (and (= nz 1) (= buf 1) (= ttype (isa.sm53::mxtv :tic-bl isa.sm53::texture-type isa.sm53::one-d-buffer)))
+                       (when (and (= nz 1) (= buf 1) (= ttype (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::texture-type dev.gpu.nvgpu::one-d-buffer)))
                          (setf (gfx-ref gfx texture u kind) (gfx-code texture-kind buffer))))))))
             (if (= ok 1)
                 (let ((pre-kind (gfx-ref gfx texture u kind)))
                   (declare (type (unsigned-byte 8) pre-kind))
-                  (isa.sm53::mx-tsc-sampler gfx u isa.sm53::*mx-tsc*)
+                  (dev.gpu.nvgpu::mx-tsc-sampler gfx u dev.gpu.nvgpu::*mx-tsc*)
                   (cond ((= pre-kind (gfx-code texture-kind buffer))
                          (setf (gfx-ref gfx texture u kind) (gfx-code texture-kind buffer)))
-                        ((= (isa.sm53::mxt :tsc isa.sm53::*mx-tsc* isa.sm53::depth-compare) 1)
+                        ((= (dev.gpu.nvgpu::mxt :tsc dev.gpu.nvgpu::*mx-tsc* dev.gpu.nvgpu::depth-compare) 1)
                          (cond ((= pre-kind (gfx-code texture-kind d2-array))
                                 (setf (gfx-ref gfx texture u kind) (gfx-code texture-kind d2-array-shadow)))
                                ((= pre-kind (gfx-code texture-kind cube-array))
@@ -617,9 +617,9 @@
   "Sync channel CH into GFX and record a direct (INDEXED 0) or indexed (INDEXED 1) core:gfx draw -> 1 drawn, 0 skipped."
   (declare (type (unsigned-byte 32) ch indexed op first count instances vertex-offset first-instance)
            (type gfx gfx))
-  (unless (isa.sm53::mx-render-on-p ch)
+  (unless (dev.gpu.nvgpu::mx-render-on-p ch)
     (return-from mxgfx-draw 0))
-  (let ((topo (isa.sm53::mx-draw-topology ch op)))
+  (let ((topo (dev.gpu.nvgpu::mx-draw-topology ch op)))
     (declare (type (unsigned-byte 32) topo))
     (mxgfx-sync ch gfx topo)
     (gfx-draw gfx
@@ -632,11 +632,11 @@
   (declare (type (unsigned-byte 32) ch indexed op draw-count stride)
            (type (unsigned-byte 64) buffer offset)
            (type gfx gfx))
-  (when (or (not (isa.sm53::mx-render-on-p ch))
+  (when (or (not (dev.gpu.nvgpu::mx-render-on-p ch))
             (= (mxgfx-valid-va-p buffer) 0)
             (>= offset (- +mxgfx-va-limit+ buffer)))
     (return-from mxgfx-draw-indirect 0))
-  (let ((topo (isa.sm53::mx-draw-topology ch op)))
+  (let ((topo (dev.gpu.nvgpu::mx-draw-topology ch op)))
     (declare (type (unsigned-byte 32) topo))
     (mxgfx-sync ch gfx topo)
     (gfx-draw-indirect gfx
@@ -669,27 +669,27 @@
 (defun mxgfx-clear-surface (ch gfx v)
   "Decode Maxwell CLEAR_SURFACE word V for channel CH, clip against CLEAR_SURFACE_CONTROL rects, sync GFX, and emit gfx-clear-masked -> 1 cleared, 0 skipped."
   (declare (type (unsigned-byte 32) ch v) (type gfx gfx))
-  (unless (isa.sm53::mx-render-on-p ch)
+  (unless (dev.gpu.nvgpu::mx-render-on-p ch)
     (return-from mxgfx-clear-surface 0))
-  (let* ((ctl (isa.sm53::reg-3d ch isa.sm53::set-clear-surface-control))
-         (hz (isa.sm53::reg-3d ch isa.sm53::set-surface-clip-horizontal))
-         (vt (isa.sm53::reg-3d ch isa.sm53::set-surface-clip-vertical))
-         (x0 (isa.sm53:mxf :3d isa.sm53::set-surface-clip-horizontal isa.sm53::x hz))
-         (y0 (isa.sm53:mxf :3d isa.sm53::set-surface-clip-vertical isa.sm53::y vt))
-         (x1 (+ x0 (isa.sm53:mxf :3d isa.sm53::set-surface-clip-horizontal isa.sm53::width hz)))
-         (y1 (+ y0 (isa.sm53:mxf :3d isa.sm53::set-surface-clip-vertical isa.sm53::height vt)))
-         (mask (logior (isa.sm53:mxf :3d isa.sm53::clear-surface isa.sm53::r-enable v)
-                       (ash (isa.sm53:mxf :3d isa.sm53::clear-surface isa.sm53::g-enable v) 1)
-                       (ash (isa.sm53:mxf :3d isa.sm53::clear-surface isa.sm53::b-enable v) 2)
-                       (ash (isa.sm53:mxf :3d isa.sm53::clear-surface isa.sm53::a-enable v) 3)))
+  (let* ((ctl (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-clear-surface-control))
+         (hz (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-surface-clip-horizontal))
+         (vt (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-surface-clip-vertical))
+         (x0 (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-surface-clip-horizontal dev.gpu.nvgpu::x hz))
+         (y0 (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-surface-clip-vertical dev.gpu.nvgpu::y vt))
+         (x1 (+ x0 (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-surface-clip-horizontal dev.gpu.nvgpu::width hz)))
+         (y1 (+ y0 (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-surface-clip-vertical dev.gpu.nvgpu::height vt)))
+         (mask (logior (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::clear-surface dev.gpu.nvgpu::r-enable v)
+                       (ash (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::clear-surface dev.gpu.nvgpu::g-enable v) 1)
+                       (ash (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::clear-surface dev.gpu.nvgpu::b-enable v) 2)
+                       (ash (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::clear-surface dev.gpu.nvgpu::a-enable v) 3)))
          (aspects (logior (if (/= mask 0) 1 0)
-                          (ash (isa.sm53:mxf :3d isa.sm53::clear-surface isa.sm53::z-enable v) 1)
-                          (ash (isa.sm53:mxf :3d isa.sm53::clear-surface isa.sm53::stencil-enable v) 2)))
-         (layer (isa.sm53:mxf :3d isa.sm53::clear-surface isa.sm53::rt-array-index v))
-         (smask (if (isa.sm53::mx-is :3d isa.sm53::set-clear-surface-control isa.sm53::respect-stencil-mask
-                                     isa.sm53::true ctl)
-                    (logand (isa.sm53:mxf :3d isa.sm53::set-stencil-mask isa.sm53::v
-                                          (isa.sm53::reg-3d ch isa.sm53::set-stencil-mask))
+                          (ash (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::clear-surface dev.gpu.nvgpu::z-enable v) 1)
+                          (ash (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::clear-surface dev.gpu.nvgpu::stencil-enable v) 2)))
+         (layer (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::clear-surface dev.gpu.nvgpu::rt-array-index v))
+         (smask (if (dev.gpu.nvgpu::mx-is :3d dev.gpu.nvgpu::set-clear-surface-control dev.gpu.nvgpu::respect-stencil-mask
+                                     dev.gpu.nvgpu::true ctl)
+                    (logand (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-stencil-mask dev.gpu.nvgpu::v
+                                          (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-stencil-mask))
                             #xFF)
                     #xFF)))
     (declare (type (unsigned-byte 32) ctl hz vt x0 y0 x1 y1 mask aspects layer smask))
@@ -698,18 +698,18 @@
                     (declare (type (unsigned-byte 32) h w))
                     (setq x0 (max x0 (ldb (byte 16 0) h)) x1 (min x1 (ldb (byte 16 16) h))
                           y0 (max y0 (ldb (byte 16 0) w)) y1 (min y1 (ldb (byte 16 16) w))))))
-      (when (isa.sm53::mx-is :3d isa.sm53::set-clear-surface-control isa.sm53::use-clear-rect isa.sm53::true ctl)
-        (cut (isa.sm53::reg-3d ch isa.sm53::set-clear-rect-horizontal)
-             (isa.sm53::reg-3d ch isa.sm53::set-clear-rect-vertical)))
-      (when (and (isa.sm53::mx-is :3d isa.sm53::set-clear-surface-control isa.sm53::use-scissor0 isa.sm53::true ctl)
-                 (= (isa.sm53:mxf :3d isa.sm53::set-scissor-enable isa.sm53::v
-                                  (isa.sm53::reg-3d ch isa.sm53::set-scissor-enable 0))
+      (when (dev.gpu.nvgpu::mx-is :3d dev.gpu.nvgpu::set-clear-surface-control dev.gpu.nvgpu::use-clear-rect dev.gpu.nvgpu::true ctl)
+        (cut (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-clear-rect-horizontal)
+             (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-clear-rect-vertical)))
+      (when (and (dev.gpu.nvgpu::mx-is :3d dev.gpu.nvgpu::set-clear-surface-control dev.gpu.nvgpu::use-scissor0 dev.gpu.nvgpu::true ctl)
+                 (= (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-scissor-enable dev.gpu.nvgpu::v
+                                  (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-scissor-enable 0))
                     1))
-        (cut (isa.sm53::reg-3d ch isa.sm53::set-scissor-horizontal 0)
-             (isa.sm53::reg-3d ch isa.sm53::set-scissor-vertical 0)))
-      (when (isa.sm53::mx-is :3d isa.sm53::set-clear-surface-control isa.sm53::use-viewport-clip0 isa.sm53::true ctl)
-        (let ((h (isa.sm53::reg-3d ch isa.sm53::set-viewport-clip-horizontal 0))
-              (w (isa.sm53::reg-3d ch isa.sm53::set-viewport-clip-vertical 0)))
+        (cut (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-scissor-horizontal 0)
+             (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-scissor-vertical 0)))
+      (when (dev.gpu.nvgpu::mx-is :3d dev.gpu.nvgpu::set-clear-surface-control dev.gpu.nvgpu::use-viewport-clip0 dev.gpu.nvgpu::true ctl)
+        (let ((h (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-viewport-clip-horizontal 0))
+              (w (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-viewport-clip-vertical 0)))
           (declare (type (unsigned-byte 32) h w))
           (cut (logior (ldb (byte 16 0) h)
                        (ash (min #xFFFF (+ (ldb (byte 16 0) h) (ldb (byte 16 16) h))) 16))
@@ -723,13 +723,13 @@
       (when (or (= aspects 0) (= cw 0) (= ch-px 0))
         (return-from mxgfx-clear-surface 0))
       (mxgfx-sync ch gfx (gfx-ref gfx primitive topology))
-      (gfx-clear-masked gfx aspects (isa.sm53:mxf :3d isa.sm53::clear-surface isa.sm53::mrt-select v) mask
-                        (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-color-clear-value 0))
-                        (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-color-clear-value 1))
-                        (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-color-clear-value 2))
-                        (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-color-clear-value 3))
-                        (bits-f32 (isa.sm53::reg-3d ch isa.sm53::set-z-clear-value))
-                        (isa.sm53::reg-3d ch isa.sm53::set-stencil-clear-value)
+      (gfx-clear-masked gfx aspects (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::clear-surface dev.gpu.nvgpu::mrt-select v) mask
+                        (bits-f32 (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-color-clear-value 0))
+                        (bits-f32 (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-color-clear-value 1))
+                        (bits-f32 (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-color-clear-value 2))
+                        (bits-f32 (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-color-clear-value 3))
+                        (bits-f32 (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-z-clear-value))
+                        (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-stencil-clear-value)
                         x0 y0 cw ch-px)
       (setf (gfx-ref gfx clear stencil-mask) smask
             (gfx-ref gfx clear layer) layer)))
@@ -739,11 +739,11 @@
   "Map Horizon NvColorFormat (1 A8B8G8R8, 2 X8B8G8R8, 3 A8R8G8B8, 4 R5G6B5, 5 A8B8G8R8_SRGB) to canonical texfmt code."
   (declare (type (unsigned-byte 32) nv-fmt))
   (case nv-fmt
-    (1 (isa.sm53::mx-color-texfmt (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::a8b8g8r8)))
-    (2 (isa.sm53::mx-color-texfmt (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::x8b8g8r8)))
-    (3 (isa.sm53::mx-color-texfmt (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::a8r8g8b8)))
-    (4 (isa.sm53::mx-color-texfmt (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::r5g6b5)))
-    (5 (isa.sm53::mx-color-texfmt (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::a8bl8gl8rl8)))
+    (1 (dev.gpu.nvgpu::mx-color-texfmt (dev.gpu.nvgpu:mxv :3d dev.gpu.nvgpu::set-color-target-format dev.gpu.nvgpu::v dev.gpu.nvgpu::a8b8g8r8)))
+    (2 (dev.gpu.nvgpu::mx-color-texfmt (dev.gpu.nvgpu:mxv :3d dev.gpu.nvgpu::set-color-target-format dev.gpu.nvgpu::v dev.gpu.nvgpu::x8b8g8r8)))
+    (3 (dev.gpu.nvgpu::mx-color-texfmt (dev.gpu.nvgpu:mxv :3d dev.gpu.nvgpu::set-color-target-format dev.gpu.nvgpu::v dev.gpu.nvgpu::a8r8g8b8)))
+    (4 (dev.gpu.nvgpu::mx-color-texfmt (dev.gpu.nvgpu:mxv :3d dev.gpu.nvgpu::set-color-target-format dev.gpu.nvgpu::v dev.gpu.nvgpu::r5g6b5)))
+    (5 (dev.gpu.nvgpu::mx-color-texfmt (dev.gpu.nvgpu:mxv :3d dev.gpu.nvgpu::set-color-target-format dev.gpu.nvgpu::v dev.gpu.nvgpu::a8bl8gl8rl8)))
     (otherwise 0)))
 
 (defun mxgfx-nv-color-bpp (nv-fmt)
@@ -982,28 +982,28 @@
          (wb (gfx-surface-row-bytes width pitch (not bl) bpp)))
     (declare (type (unsigned-byte 32) wb))
     (if bl
-        (isa.sm53:mx-bl-size wb height 1 (logand tile-mode #xF) (logand (ash tile-mode -4) #xF))
+        (dev.gpu.nvgpu:mx-bl-size wb height 1 (logand tile-mode #xF) (logand (ash tile-mode -4) #xF))
         (* (the (unsigned-byte 64) wb) height))))
 
 (defun mxgfx-code-hash (h gva words)
   "FNV-1a 64-bit hash over WORDS 32-bit shader words at GPU address GVA within 40-bit GMMU space."
   (declare (type (unsigned-byte 64) h gva) (type (unsigned-byte 32) words))
-  (isa.sm53:mx-code-hash h gva words))
+  (dev.gpu.nvgpu:mx-code-hash h gva words))
 
 (defun mxgfx-program-hash (b-gva b-words a-gva a-words)
   "Combined FNV-1a 64-bit hash for a program (B-GVA/B-WORDS, optional VertexA prefix A-GVA/A-WORDS)."
   (declare (type (unsigned-byte 64) b-gva a-gva) (type (unsigned-byte 32) b-words a-words))
-  (isa.sm53:mx-program-hash b-gva b-words a-gva a-words))
+  (dev.gpu.nvgpu:mx-program-hash b-gva b-words a-gva a-words))
 
 ;;; ---- guest GMMU memory access, hashing, texture geometry, stencil classification, and draw bounds ---
 
 (defun mxgfx-read8 (gva)
   (declare (type (unsigned-byte 64) gva))
-  (pt-read isa.sm53::gmmu 8 gva))
+  (pt-read dev.gpu.nvgpu::gmmu 8 gva))
 
 (defun mxgfx-write8 (gva v)
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
-  (pt-write isa.sm53::gmmu 8 gva (logand v #xFF))
+  (pt-write dev.gpu.nvgpu::gmmu 8 gva (logand v #xFF))
   nil)
 
 (macrolet ((def-mxgfx-gmem-rw (bits mask limit)
@@ -1014,7 +1014,7 @@
                   (defun ,rname (gva)
                     (declare (type (unsigned-byte 64) gva))
                     (if (and (= (logand gva ,mask) 0) (<= (logand gva #xFFF) ,limit))
-                        (pt-read isa.sm53::gmmu ,bits gva)
+                        (pt-read dev.gpu.nvgpu::gmmu ,bits gva)
                         (let ((acc 0))
                           (declare (type (unsigned-byte 32) acc))
                           (dotimes (k ,bytes acc)
@@ -1022,7 +1022,7 @@
                   (defun ,wname (gva v)
                     (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
                     (if (and (= (logand gva ,mask) 0) (<= (logand gva #xFFF) ,limit))
-                        (pt-write isa.sm53::gmmu ,bits gva (logand v ,(1- (ash 1 bits))))
+                        (pt-write dev.gpu.nvgpu::gmmu ,bits gva (logand v ,(1- (ash 1 bits))))
                         (dotimes (k ,bytes)
                           (mxgfx-write8 (wrap 64 (+ gva k)) (logand (ash v (* -8 k)) #xFF))))
                     nil)))))
@@ -1044,7 +1044,7 @@
     (loop while (< done n) do
       (let* ((rem (- #x1000 (logand cur-gva #xFFF)))
              (chunk (min (- n done) rem))
-             (cpu (isa.sm53::gmmu-translate cur-gva))
+             (cpu (dev.gpu.nvgpu::gmmu-translate cur-gva))
              (pos 0))
         (declare (type (unsigned-byte 32) rem chunk pos) (type (unsigned-byte 64) cpu))
         (if (= cpu 0)
@@ -1072,7 +1072,7 @@
 (defun mxgfx-tex-comps (code)
   "TIC components code for canonical texture format CODE."
   (declare (type (unsigned-byte 32) code))
-  (logand (isa.sm53::mx-texfmt-gpu code) #x7F))
+  (logand (dev.gpu.nvgpu::mx-texfmt-gpu code) #x7F))
 
 (defun mxgfx-stencil-offset (comps)
   "Guest byte offset of the stencil byte within a texel of TIC COMPONENTS code COMPS, or -1 if none."
@@ -1100,8 +1100,8 @@
   (let* ((lw (max 1 (ash w (- level))))
          (lh (max 1 (ash h (- level))))
          (ld (max 1 (ash d (- level))))
-         (lwb (isa.sm53::mx-tex-row-bytes comps lw))
-         (lrows (isa.sm53::mx-tex-block-rows comps lh)))
+         (lwb (dev.gpu.nvgpu::mx-tex-row-bytes comps lw))
+         (lrows (dev.gpu.nvgpu::mx-tex-block-rows comps lh)))
     (declare (type (unsigned-byte 32) lw lh ld lwb lrows))
     (values lw lh ld lwb lrows)))
 
@@ -1111,7 +1111,7 @@
   (multiple-value-bind (lw lh ld lwb lrows) (mxgfx-tex-level-geom comps w h d level)
     (declare (ignore lw lh) (type (unsigned-byte 32) ld lwb lrows))
     (if bl
-        (isa.sm53:mx-bl-size lwb lrows ld (gfx-bl-level-bh lrows bh) (gfx-bl-level-bd d bd level))
+        (dev.gpu.nvgpu:mx-bl-size lwb lrows ld (gfx-bl-level-bh lrows bh) (gfx-bl-level-bd d bd level))
         (* (if (= pitch 0) lwb pitch) lrows ld))))
 
 (defun mxgfx-unit-handle (gfx ch stage tag word)
@@ -1119,8 +1119,8 @@
   (declare (type gfx gfx) (type (unsigned-byte 32) ch word) (type (unsigned-byte 8) stage)
            (type (unsigned-byte 64) tag))
   (if (= tag 0)
-      (let ((bank (isa.sm53:mxf :3d isa.sm53::set-bindless-texture isa.sm53::constant-buffer-slot-select
-                                (isa.sm53::reg-3d ch isa.sm53::set-bindless-texture)))
+      (let ((bank (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-bindless-texture dev.gpu.nvgpu::constant-buffer-slot-select
+                                (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-bindless-texture)))
             (w (logand word #xFFFF)))
         (declare (type (unsigned-byte 32) bank w))
         (mxgfx-cbuf-word gfx stage bank w))
@@ -1142,12 +1142,12 @@
 (defun mxgfx-depth-bpp (mxfmt)
   "Guest bytes per pixel for Maxwell depth/stencil surface format MXFMT."
   (declare (type (unsigned-byte 32) mxfmt))
-  (case (isa.sm53::mx-texfmt-gpu mxfmt) (#x13 2) (#x17 1) (#x19 8) (otherwise 4)))
+  (case (dev.gpu.nvgpu::mx-texfmt-gpu mxfmt) (#x13 2) (#x17 1) (#x19 8) (otherwise 4)))
 
 (defun mxgfx-depth-wb-info (mxfmt)
   "Guest depth/stencil writeback geometry for MXFMT -> (values zcode d-hbpp s-hbpp)."
   (declare (type (unsigned-byte 32) mxfmt))
-  (let ((zcode (isa.sm53::mx-texfmt-gpu mxfmt)))
+  (let ((zcode (dev.gpu.nvgpu::mx-texfmt-gpu mxfmt)))
     (declare (type (unsigned-byte 32) zcode))
     (values zcode
             (case zcode (#x13 2) (#x17 0) (otherwise 4))
@@ -1191,7 +1191,7 @@
 
 (defmacro mxgfx-guest-put (put32-fn put8-fn off gva bytes)
   "Copy BYTES from guest GPU VA GVA via PUT32-FN / PUT8-FN starting at offset OFF, zeroing unmapped pages."
-  `(gpu-page-walk (,gva ,bytes isa.sm53::gmmu-translate pa pos :off ,off :off-var cur-off)
+  `(gpu-page-walk (,gva ,bytes dev.gpu.nvgpu::gmmu-translate pa pos :off ,off :off-var cur-off)
      :unmap-w (,put32-fn (wrap 32 (+ cur-off pos)) 0)
      :unmap-b (,put8-fn (wrap 32 (+ cur-off pos)) 0)
      :word-form (,put32-fn (wrap 32 (+ cur-off pos)) (wmem-read 32 (+ pa pos)))
@@ -1212,11 +1212,11 @@
                    (declare (type (unsigned-byte 32) x))
                    (loop while (< x ,wb) do
                      (,put32-fn (wrap 32 (+ row-off x))
-                                (mxgfx-read32 (wrap 64 (+ ,gva (isa.sm53::mx-bl-offset x y z ,wb ,full-rows ,bh ,bd)))))
+                                (mxgfx-read32 (wrap 64 (+ ,gva (dev.gpu.nvgpu::mx-bl-offset x y z ,wb ,full-rows ,bh ,bd)))))
                      (setq x (+ x 4))))
                  (dotimes (x ,wb)
                    (,put8-fn (wrap 32 (+ row-off x))
-                             (mxgfx-read8 (wrap 64 (+ ,gva (isa.sm53::mx-bl-offset x y z ,wb ,full-rows ,bh ,bd)))))))))))))
+                             (mxgfx-read8 (wrap 64 (+ ,gva (dev.gpu.nvgpu::mx-bl-offset x y z ,wb ,full-rows ,bh ,bd)))))))))))))
 
 (defmacro mxgfx-put-linear-slice (put32-fn put8-fn off level-gva z0 batch-d lrows lwb lpitch)
   "Copy linear mip slice range [Z0, Z0 + BATCH-D) from LEVEL-GVA into upload offset OFF."
@@ -1245,7 +1245,7 @@
 (defun mxgfx-sph-read (gva out)
   "Read the 20-dword Maxwell SPH header at GPU address GVA into OUT."
   (declare (type (unsigned-byte 64) gva) (type (simple-array (unsigned-byte 32) (20)) out))
-  (isa.sm53:mx-sph-read gva out))
+  (dev.gpu.nvgpu:mx-sph-read gva out))
 
 (defun mxgfx-sph-prepare (a b sph-a sph-b sph-out stage iface in-map in-scale out-word out-reg)
   "Read SPH headers for program B (and optional VertexA prefix A) and derive stage interface -> 1 or 0."
@@ -1257,12 +1257,12 @@
   (mxgfx-sph-read b sph-b)
   (if (= a 0)
       (dotimes (i 20) (setf (aref sph-out i) (aref sph-b i)))
-      (isa.sm53::mx-sph-dual (mxgfx-sph-read a sph-a) sph-b sph-out))
-  (isa.sm53::mx-sph-iface sph-out stage iface in-map in-scale out-word out-reg))
+      (dev.gpu.nvgpu::mx-sph-dual (mxgfx-sph-read a sph-a) sph-b sph-out))
+  (dev.gpu.nvgpu::mx-sph-iface sph-out stage iface in-map in-scale out-word out-reg))
 
 (defmacro mxgfx-load-shader-part (gva code-arr entry-arr end-arr slot base words)
   "Load WORDS 64-bit SM53 instruction words from GPU VA GVA+80 into CODE-ARR[BASE..] and record entry/end."
-  `(isa.sm53:mx-load-shader-part ,gva ,code-arr ,entry-arr ,end-arr ,slot ,base ,words))
+  `(dev.gpu.nvgpu:mx-load-shader-part ,gva ,code-arr ,entry-arr ,end-arr ,slot ,base ,words))
 
 (defun mxgfx-tex-layer-bytes (comps w h d levels bl pitch bh bd &optional (is-3d (> d 1)) (shrink-l0 t))
   "Guest byte stride from one array/cube layer to the next across LEVELS mip levels."
@@ -1275,10 +1275,10 @@
                          (mxgfx-tex-level-bytes comps w h ed bl pitch bh bd l)
                          (multiple-value-bind (lw lh ld lwb lrows) (mxgfx-tex-level-geom comps w h ed l)
                            (declare (ignore lw lh) (type (unsigned-byte 32) ld lwb lrows))
-                           (isa.sm53:mx-bl-size lwb lrows ld (mxgfx-mip-bh bh lrows l)
+                           (dev.gpu.nvgpu:mx-bl-size lwb lrows ld (mxgfx-mip-bh bh lrows l)
                                                 (if is-3d (mxgfx-mip-bd bd ld l) 0)))))))
     (if (and bl (not is-3d) (> levels 1))
-        (let* ((rows0 (isa.sm53::mx-tex-block-rows comps h))
+        (let* ((rows0 (dev.gpu.nvgpu::mx-tex-block-rows comps h))
                (abh (if shrink-l0 (gfx-bl-level-bh rows0 bh) bh))
                (al (ash 512 abh)))
           (declare (type (unsigned-byte 32) rows0 abh) (type (unsigned-byte 64) al))
@@ -1290,7 +1290,7 @@
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) gx gy bpp wb h bh bd linear-p))
   (if (/= linear-p 0)
       (wrap 64 (+ gva (* gy wb) (* gx bpp)))
-      (wrap 64 (+ gva (isa.sm53::mx-bl-offset (* gx bpp) gy 0 wb h bh bd)))))
+      (wrap 64 (+ gva (dev.gpu.nvgpu::mx-bl-offset (* gx bpp) gy 0 wb h bh bd)))))
 
 (defun mxgfx-tex-src-va (level-gva x y z gbytes lwb lrows lpitch bl lbh lbd)
   "Guest VA of block/texel (X, Y, Z) within a texture mip level."
@@ -1298,7 +1298,7 @@
            (type (unsigned-byte 32) x y z gbytes lwb lrows lpitch lbh lbd))
   (wrap 64 (+ level-gva
               (if bl
-                  (isa.sm53::mx-bl-offset (* x gbytes) y z lwb lrows lbh lbd)
+                  (dev.gpu.nvgpu::mx-bl-offset (* x gbytes) y z lwb lrows lbh lbd)
                   (+ (* z lpitch lrows) (* y lpitch) (* x gbytes))))))
 
 (defun mxgfx-max-vertex (gfx)

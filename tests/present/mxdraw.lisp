@@ -25,7 +25,7 @@
 
 (defpackage :present-mxdraw-test
   (:use :cl :core :lib :isa.sm53)
-  (:import-from :isa.sm53 #:mx-method-index #:mx-sph-lo #:mx-color-texfmt
+  (:import-from :dev.gpu.nvgpu #:mx-method-index #:mx-sph-lo #:mx-color-texfmt
                 #:*mx-draws* #:*mx-vk-drawn* #:*mx-vk-unshaded* #:*mx-vk-tex-made* #:*mx-vk-why*)
   (:export #:main))
 

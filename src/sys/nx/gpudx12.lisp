@@ -5,7 +5,7 @@
 ;;;; (MX-WROTE, MX-BEFORE-READ, MX-FLUSH-TARGETS, MX-EVENT, MX-SHOW)
 ;;;; to src/isel/mxdx12.lisp (package MXDX12) and src/present/dx12*.lisp.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defun mx-wrote (gva bytes)
   "guest GPU memory write notification (texture and render-target cache invalidation)"

@@ -556,10 +556,10 @@ endif()
 # real device
 set(present_mx_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
     ${XSPE_SM53_GM20B} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_VK_PINNED} ${XSPE_PRESENT}
-    ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk.lisp)
+    ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp-sm53.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk-sm53.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk.lisp)
 set(present_mx_dev_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
     ${XSPE_SM53_GM20B} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_VK} ${XSPE_PRESENT}
-    ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk.lisp)
+    ${XSPE_ISEL_MXGFX} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp-sm53.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk-sm53.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk.lisp)
 # Shared ctil --eval fixture for the 5 reference-model trace tests (mxtrace, mxdrawt, mxcleart, mxinput, mxreadytrace):
 # evaluates present_mx_lisp (Maxwell/mxgfx/gpuvk) once and splits per-case outputs for golden comparison.
 set(present_mx_trace_kit_dir ${CMAKE_CURRENT_BINARY_DIR}/mx-trace-kit)
@@ -722,7 +722,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         ${CMAKE_CURRENT_BINARY_DIR}/mxdetile)
     # the T239 (GA10F) block linear detile shader on the device against the CPU walk of mx-bl-offset (mxdetile.lisp)
     _present_vk_gpu_test(present_mxdetile_ga10f "${XSPE_VK_PINNED_CC_ARG}" ${present_vk_res_pinned_dir} xspe_vk_resolute_pinned
-        "${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/isa/sm53/hlebuild.lisp;${XSPE_LIB};${XSPE_NVMME_MME2};${XSPE_SM53_GA10F};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT_VK};${present_t}/t239def.lisp;${present_t}/mxdetile.lisp"
+        "${XSPE_CORE};${PROJECT_SOURCE_DIR}/tests/isa/sm53/hlebuild.lisp;${XSPE_LIB};${XSPE_NVMME_MME2};${XSPE_DEV_GPU_NVGPU_GA10F};${XSPE_SPIRV};${XSPE_VK_PINNED};${XSPE_PRESENT_VK};${present_t}/t239def.lisp;${present_t}/mxdetile.lisp"
         ${PROJECT_SOURCE_DIR}/tests/golden/present_mxdetile_ga10f.out ${CMAKE_CURRENT_BINARY_DIR}/mxdetile-ga10f)
     # a draw's textures and buffers made ready, the draw refused; the images checked against the CPU (mxready.lisp)
     _present_mx_kit_test(present_mxready mxready ${PROJECT_SOURCE_DIR}/tests/golden/present_mxready.out
@@ -856,7 +856,7 @@ endif()
 # Switch / Maxwell 3D over Direct3D 12 + DXIL (src/isel/mxdx12.lisp + src/sys/nx/gpudx12.lisp)
 set(present_mx_dx12_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
     ${XSPE_SM53_GM20B} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${XSPE_PRESENT_DX12}
-    ${XSPE_ISEL_MXDX12} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpudx12.lisp)
+    ${XSPE_ISEL_MXDX12} ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp-sm53.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/gpudx12.lisp)
 xspe_eval_test(present_mxdx12_trace ${present_mx_dx12_lisp} ${present_t}/mxdx12.lisp ${present_t}/mxdx12trace.lisp)
 xspe_ctil_opts(TESTS present_mxdx12_trace OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(present_mxdx12_trace PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})

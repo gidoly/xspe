@@ -9,10 +9,14 @@
 set(XSPE_MACHINE_NAME "Nintendo Switch")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND home)
+if(NOT DEFINED CACHE{XSPE_DEV_GPU_NVGPU_MODEL})
+    set(XSPE_DEV_GPU_NVGPU_MODEL gm20b CACHE STRING "NVIDIA GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)")
+endif()
 if(NOT DEFINED CACHE{XSPE_NVMME_MODEL})
     set(XSPE_NVMME_MODEL mme CACHE STRING "NVIDIA macro unit model: src/isa/nvmme/model/<model>.lisp (mme, mme2)")
 endif()
 set(XSPE_GUESTS a64 nvmme sm53)
+set(XSPE_MACHINE_DEV_AREAS dev/gpu/nvgpu)
 set(XSPE_MACHINE_GPUS vk dx12)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A64's, src/rec/a64<host>m.lisp, the program's
 # EL0 code under Horizon (src/rec/a64x86.lisp); an instruction with no plan through its interpreter.

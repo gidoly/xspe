@@ -9,7 +9,7 @@
 
 (defpackage :present-mxgpu-test
   (:use :cl :core :lib :isa.sm53)
-  (:import-from :isa.sm53 #:mx-color-texfmt #:mx-zeta-texfmt #:*mx-vk-unshaded* #:*mx-clears* #:*mx-draws*)
+  (:import-from :dev.gpu.nvgpu #:mx-color-texfmt #:mx-zeta-texfmt #:*mx-vk-unshaded* #:*mx-clears* #:*mx-draws*)
   (:export #:main))
 
 (in-package :present-mxgpu-test)

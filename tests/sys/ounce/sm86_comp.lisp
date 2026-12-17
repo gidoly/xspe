@@ -1,7 +1,7 @@
 ;;;; sm86_comp.lisp - Switch 2 (GA10F / SM86) QMD 3.0 compute dispatch tests in gpucomp.lisp.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (host-wmem-reserve 39)
 

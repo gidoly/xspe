@@ -10,7 +10,7 @@
 (defvar *t-shows* nil)
 (defvar *t-drawn* 0)
 
-(defun isa.sm53::mx-show (gva width height)
+(defun dev.gpu.nvgpu:mx-show (gva width height)
   (setq *t-shows* (append *t-shows* (list (list gva width height))))
   (if (and (/= gva 0) (= gva *t-drawn*)) 1 0))
 

@@ -8,8 +8,8 @@
 ;; tests/isa/sm53/dtref.cmake gives ScarletNX's blocklinear.glsl the same surfaces (maxwell_detile_scarletnx).
 
 (defpackage :present-mxdetile-test
-  (:use :cl :core :lib :isa.sm53)
-  (:import-from :isa.sm53 #:mx-texture-texfmt #:mx-bl-detile #:mx-bl-detile-close)
+  (:use :cl :core :lib :dev.gpu.nvgpu)
+  (:import-from :dev.gpu.nvgpu #:mx-texture-texfmt #:mx-bl-detile #:mx-bl-detile-close)
   (:export #:main))
 
 (in-package :present-mxdetile-test)

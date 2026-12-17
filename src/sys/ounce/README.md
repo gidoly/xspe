@@ -55,15 +55,16 @@ that each build gives UNDEF where its console does (`a64_undef_a78c`,
 `a64_undef_el0`).
 
 **The GPU's guests and presenter:**
-`mme2` (the Turing macro unit, which the model `ga10f` names; `mme`
-with `-DXSPE_SM53_MODEL=gm20b`) and `sm53`. `machine.cmake` declares
+`nvmme` (`mme2`, the Turing macro unit, which the model `ga10f` names; `mme`
+with `-DXSPE_DEV_GPU_NVGPU_MODEL=gm20b`), `dev/gpu/nvgpu` (standalone NVIDIA GPU device core),
+and `nvsass` (`sm86`). `machine.cmake` declares
 `XSPE_MACHINE_GPUS` (`vk` `dx12`) and `XSPE_NN_HOOK_AREAS sys/nx/nvn`, and
 `files.cmake` loads `../nx/gpuvk.lisp` (or `../nx/gpudx12.lisp` when
 `-DXSPE_GPU=dx12`) so GPU channels and NVN calls drive presentation and
 count frames via `*VI-SHOWN*`. The Switch 2 has an Ampere GPU (GA10F)
 with SM86 shaders and Turing's macro unit ([SCARLETNX]). `src/isel/sm86spv.lisp`
-and `src/isel/sm86vk.lisp` lower SM86 shaders onto SPIR-V, while fallback paths
-still route through the Switch's SM53 presenter glue where needed.
+and `src/isel/sm86vk.lisp` lower SM86 shaders onto SPIR-V through `dev/gpu/nvgpu`
+without loading SM53.
 
 ## The NPDM: which machine a program is for
 
@@ -125,9 +126,9 @@ The shared kernel's messages start with `nx:` in this build too
 
 ## The GPU model and nvdrv
 
-`machine.cmake` sets the GPU model `ga10f` (`XSPE_SM53_MODEL`,
+`machine.cmake` sets the GPU model `ga10f` (`XSPE_DEV_GPU_NVGPU_MODEL`,
 src/dev/gpu/nvgpu/model/ga10f.lisp; question 5 of the plan, answer a): the
-`sm53` guest of this build has the Ampere's class tables (AMPERE_B,
+`dev/gpu/nvgpu` device of this build has the Ampere's class tables (AMPERE_B,
 AMPERE_COMPUTE_B, AMPERE_DMA_COPY_B, the GPFIFO class 0xC76F) and the
 launch descriptor QMD 3.0, from NVIDIA's headers ([OPENGPUDOC]). In
 Vulkan builds (`src/isel/sm86vk.lisp`), draws route `gpuvk.lisp`'s

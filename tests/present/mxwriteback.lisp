@@ -11,7 +11,7 @@
 
 (defpackage :present-mxwriteback-test
   (:use :cl :core :lib :isa.sm53)
-  (:import-from :isa.sm53 #:mx-method-index #:mx-vk-target-at)
+  (:import-from :dev.gpu.nvgpu #:mx-method-index #:mx-vk-target-at)
   (:export #:main))
 
 (in-package :present-mxwriteback-test)

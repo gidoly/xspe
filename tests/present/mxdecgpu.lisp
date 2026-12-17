@@ -7,7 +7,7 @@
 ;;   unit 3: block-linear DXN1 / BC4 UNORM (5x3 -> R32_SFLOAT under pinned spec limits)
 (defpackage :present-mxdecgpu-test
   (:use :cl :core :lib :isa.sm53)
-  (:import-from :isa.sm53 #:mx-vk-texture #:mx-vk-view #:mx-vk-swizzle #:*mx-gfx*)
+  (:import-from :dev.gpu.nvgpu #:mx-vk-texture #:mx-vk-view #:mx-vk-swizzle #:*mx-gfx*)
   (:export #:main))
 
 (in-package :present-mxdecgpu-test)

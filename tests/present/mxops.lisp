@@ -3,7 +3,7 @@
 
 (defpackage :present-mxops-test
   (:use :cl :core :lib :isa.sm53)
-  (:import-from :isa.sm53 #:mx-method-index #:mx-sph-lo #:mx-color-texfmt #:*mx-vk-drawn* #:*mx-vk-unshaded*)
+  (:import-from :dev.gpu.nvgpu #:mx-method-index #:mx-sph-lo #:mx-color-texfmt #:*mx-vk-drawn* #:*mx-vk-unshaded*)
   (:export #:main))
 
 (in-package :present-mxops-test)

@@ -18,17 +18,17 @@
         present::*present-input-staged* 0
         present::*present-input-refused* 0
         present::*present-input-cut* 0
-        *mx-vk-unshaded* 0
-        *mx-vk-drawn* 0
-        *mx-vk-tex-refused* 0
-        *mx-vk-tex-made* 0
-        *mx-vk-tex-part-hits* 0
-        *mx-vk-tex-part-misses* 0
-        *mx-vk-cont-vtex-kept* 0
-        *mx-vk-cont-vtex-miss* 0)
-  (dotimes (i 10) (setf (aref *mx-vk-why* i) 0))
-  (dotimes (i 5) (setf (aref *mx-vk-tex-part-why* i) 0))
-  (dotimes (i 20) (setf (aref *mx-sph* i) 0))
+        dev.gpu.nvgpu::*mx-vk-unshaded* 0
+        dev.gpu.nvgpu::*mx-vk-drawn* 0
+        dev.gpu.nvgpu::*mx-vk-tex-refused* 0
+        dev.gpu.nvgpu::*mx-vk-tex-made* 0
+        dev.gpu.nvgpu::*mx-vk-tex-part-hits* 0
+        dev.gpu.nvgpu::*mx-vk-tex-part-misses* 0
+        dev.gpu.nvgpu::*mx-vk-cont-vtex-kept* 0
+        dev.gpu.nvgpu::*mx-vk-cont-vtex-miss* 0)
+  (dotimes (i 10) (setf (aref dev.gpu.nvgpu::*mx-vk-why* i) 0))
+  (dotimes (i 5) (setf (aref dev.gpu.nvgpu::*mx-vk-tex-part-why* i) 0))
+  (dotimes (i 20) (setf (aref dev.gpu.nvgpu::*mx-sph* i) 0))
   nil)
 
 (defun present-mx-trace-run-case (name fn)

@@ -31,7 +31,7 @@
 (defun sm86vk-read32 (gva)
   "Read one 32-bit word at GPU virtual address GVA (0 when unmapped)."
   (declare (type (unsigned-byte 64) gva))
-  (let ((cpu (isa.sm53:gmmu-translate gva)))
+  (let ((cpu (dev.gpu.nvgpu:gmmu-translate gva)))
     (declare (type (unsigned-byte 64) cpu))
     (if (= cpu 0)
         (progn (when (< *sm86vk-unmapped* #xFFFFFFFF) (incf *sm86vk-unmapped*)) 0)
