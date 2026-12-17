@@ -511,6 +511,11 @@ add_test(NAME rec_vecfusion256
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/rec_vecfusion256.rsp --eval ${xspe_ctil_cache_args}
         ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${rec_spu} ${rec_t}/vecfusion256.lisp)
 set_tests_properties(rec_vecfusion256 PROPERTIES PASS_REGULAR_EXPRESSION "rec_vecfusion256: PASS")
+# Unified regret B&B slot placement, :search vs :sat parity, 256-bit fusion placement, and x86-64 emission (2(c2))
+add_test(NAME rec_slotplace
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/rec_slotplace.rsp --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${rec_spu} ${rec_core}/slotplace.lisp ${rec_t}/slotplace.lisp)
+set_tests_properties(rec_slotplace PROPERTIES PASS_REGULAR_EXPRESSION "rec_slotplace: PASS")
 # SPU channel call lowering (rdch, wrch, rchcnt) through spux86.lisp: decode, block formation,
 # stall/resume, outbound mbox, MFC DMA, halt, and lockstep checks against the interpreter
 set(rec_spu_full ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86}

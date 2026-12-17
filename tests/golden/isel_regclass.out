@@ -6,25 +6,25 @@ a64:     gpr(64b)=28 vreg(128b)=32 nzcv(4b)=1
 === Gap 9/10: Multi-file guest-register placement ===
 6502 -> CDC 6600 (hot A/X/Y/S/C):
   baseline (single-file-baseline): cost=139 moves=19 spills=0 usage=((:GPR 5 6) (:BREG 0 7))
-  solver   (exact, 6 nodes): cost=59 moves=0 spills=0 usage=((:GPR 1 6) (:BREG 4 7))
+  solver   (exact, 1 nodes): cost=59 moves=0 spills=0 usage=((:GPR 1 6) (:BREG 4 7))
   assignments: A->GPR(X6) X->BREG(B1) Y->BREG(B2) S->BREG(B3) C->BREG(B4)
 6502 -> CDC 6600 (all 10 regs, Gap 10 pressure):
   baseline (single-file-baseline): cost=230 moves=22 spills=4 usage=((:GPR 6 6) (:BREG 0 7))
-  solver   (exact, 19 nodes): cost=80 moves=0 spills=0 usage=((:GPR 3 6) (:BREG 7 7))
+  solver   (exact, 1 nodes): cost=80 moves=0 spills=0 usage=((:GPR 3 6) (:BREG 7 7))
   assignments: A->GPR(X6) X->BREG(B1) Y->BREG(B2) S->BREG(B3) C->BREG(B4) Z->GPR(X1) N->GPR(X2) V->BREG(B5) I->BREG(B6) D->BREG(B7)
 Mixed scalar+SIMD+flags -> x86-64:
   baseline (single-file-baseline): cost=148 moves=16 spills=2 usage=((:GPR 3 14) (:XMM 0 16) (:FLAGS 0 1))
-  solver   (exact, 6 nodes): cost=20 moves=0 spills=0 usage=((:GPR 2 14) (:XMM 2 16) (:FLAGS 1 1))
+  solver   (exact, 1 nodes): cost=20 moves=0 spills=0 usage=((:GPR 2 14) (:XMM 2 16) (:FLAGS 1 1))
   assignments: PTR->GPR(RAX) IDX->GPR(RCX) V0->XMM(XMM0) V1->XMM(XMM1) CC->FLAGS(RFLAGS)
 Mixed scalar+FP+VMX+CR -> PowerPC PPU:
   baseline (single-file-baseline): cost=201 moves=16 spills=1 usage=((:GPR 4 29) (:FPR 0 32) (:VR 0 32) (:CR 0 1))
-  solver   (exact, 6 nodes): cost=41 moves=0 spills=0 usage=((:GPR 2 29) (:FPR 1 32) (:VR 1 32) (:CR 1 1))
+  solver   (exact, 1 nodes): cost=41 moves=0 spills=0 usage=((:GPR 2 29) (:FPR 1 32) (:VR 1 32) (:CR 1 1))
   assignments: BASE->GPR(R3) CNT->GPR(R0) FP0->FPR(F0) VEC0->VR(V0) COND->CR(CR)
 Mixed scalar+SIMD+FP+NZCV -> A64:
   baseline (single-file-baseline): cost=105 moves=14 spills=1 usage=((:GPR 3 28) (:NZCV 0 1) (:VREG 0 32))
-  solver   (exact, 6 nodes): cost=25 moves=0 spills=0 usage=((:GPR 1 28) (:NZCV 1 1) (:VREG 2 32))
+  solver   (exact, 1 nodes): cost=25 moves=0 spills=0 usage=((:GPR 1 28) (:NZCV 1 1) (:VREG 2 32))
   assignments: ADDR->GPR(X0) SIMD->VREG(V0) FVAL->VREG(V1) NZCV->NZCV(NZCV)
-Large block (20 regs -> x86-64): method=heuristic cost=60 spills=0 usage=((:GPR 10 14) (:XMM 10 16) (:FLAGS 0 1))
+Large block (20 regs -> x86-64): method=exact cost=60 spills=0 usage=((:GPR 10 14) (:XMM 10 16) (:FLAGS 0 1))
 
 === Gap 13: Per-instruction register classes & zero-cost renaming ===
 CDC 6600: LDA $12; ADC #$12; STA $34:

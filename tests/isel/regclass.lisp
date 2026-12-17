@@ -219,7 +219,7 @@
       (assert-rc (eq (placement-file-of opt :nzcv) :nzcv) "A64 nzcv -> :nzcv")
       (assert-rc (= (getf opt :spills) 0) "A64 multi-file 0 spills"))
 
-    ;;; 7. Large-block heuristic fallback (20 registers > exact-limit 16)
+    ;;; 7. Large-block unified B&B (20 registers: no N<=16 cutoff cliff, proves :exact)
     (let* ((big-profs
              (loop for i from 0 below 20
                    collect (if (evenp i)
@@ -227,12 +227,21 @@
                                                        :width 64 :uses '((:alu . 2) (:addr-base . 1)))
                                (make-guest-reg-profile :name (intern (format nil "V~D" i) :keyword)
                                                        :width 128 :uses '((:vec . 3) (:vec-write . 1))))))
-           (opt-big (solve-register-placement x86-model big-profs :exact-limit 16)))
+           (opt-big (solve-register-placement x86-model big-profs :exact-limit 16))
+           (greedy-big (solve-regret-greedy x86-model big-profs))
+           (ambient-big (with-effort (0) (solve-register-placement x86-model big-profs)))
+           (bounded-big (solve-register-placement x86-model big-profs :effort 0)))
       (format t "Large block (20 regs -> x86-64): method=~(~A~) cost=~D spills=~D usage=~S~%"
               (getf opt-big :method) (getf opt-big :total-cost) (getf opt-big :spills)
               (getf opt-big :file-usage))
-      (assert-rc (eq (getf opt-big :method) :heuristic) "20 regs must trigger heuristic solver")
-      (assert-rc (= (getf opt-big :spills) 0) "20 regs (10 GPR + 10 XMM) must fit with 0 spills")))
+      (assert-rc (eq (getf opt-big :method) :exact) "unified B&B must prove exact optimality without N<=16 cutoff")
+      (assert-rc (= (getf opt-big :spills) 0) "20 regs (10 GPR + 10 XMM) must fit with 0 spills")
+      (assert-rc (and (eq (getf greedy-big :method) :greedy) (= (getf greedy-big :total-cost) 60))
+                 "regret-greedy must solve 20-reg block to cost 60")
+      (assert-rc (and (eq (getf ambient-big :method) :heuristic) (= (getf ambient-big :total-cost) 60))
+                 "ambient (with-effort (0) ...) must govern B&B and polish to :heuristic")
+      (assert-rc (and (eq (getf bounded-big :method) :heuristic) (= (getf bounded-big :total-cost) 60))
+                 "effort=0 exhaustion must polish and return :heuristic")))
 
   ;;; ============================================================================
   ;;; 8. Gap 13: Per-Instruction Register Classes & Zero-Cost Renaming

@@ -311,3 +311,56 @@
                                "call barriers across fused pair clobber :park to spill (~S)" b)
                   (assert-slot (eq (slot-file-of r-vz :b) :spill)
                                "vzeroupper barriers across fused pair clobber :park to spill (~S)" b))))))))))
+
+;; (c2): unified regret-ordered B&B (no N<=16 cutoff cliff), regret-greedy seeding, and deterministic effort budget
+(let* ((host (isel-host :x86))
+       (m (slot-file-model 'isa.x86::x86 'isa.x86::xmm :model 'x86-avx2 :abi 'core::sysv-x86-64
+                           :host host :move *move* :spill *spill*))
+       (make-coupled
+         (lambda (n)
+           (let ((profs (loop for i below n
+                              collect (make-guest-reg-profile
+                                       :name (intern (format nil "C~D" i) :keyword)
+                                       :width 128
+                                       :uses (if (evenp i)
+                                                 '((:vec . 3))
+                                                 '((:vec-write . 1))))))
+                 (groups (loop for i from 0 below (1- n) by 2
+                               collect (list (list (intern (format nil "C~D" i) :keyword)
+                                                   (intern (format nil "C~D" (1+ i)) :keyword))
+                                             3))))
+             (values profs (slot-pair-ops groups))))))
+  (dolist (n '(16 17 20 24))
+    (multiple-value-bind (profs po) (funcall make-coupled n)
+      (let* ((res '((:vec . 10)))
+             (rs (solve-register-placement m profs :backend :search :pair-ops po :reserve-temps res))
+             (rl (solve-register-placement m profs :backend :search :pair-ops po :reserve-temps res
+                                           :exact-limit 4))
+             (rt (solve-register-placement m profs :backend :sat :pair-ops po :reserve-temps res)))
+        (assert-slot (eq (getf rs :method) :exact)
+                     "unified B&B must prove exact optimality for N=~D without cutoff" n)
+        (assert-slot (= (getf rs :total-cost) (getf rt :total-cost))
+                     "unified B&B N=~D total (~D) must match :sat (~D)"
+                     n (getf rs :total-cost) (getf rt :total-cost))
+        (assert-slot (equal rs rl)
+                     "N=~D placement must be invariant to legacy :exact-limit" n))))
+  ;; Regret-greedy seeding + ambient WITH-EFFORT / explicit effort-budget exhaustion with local polish
+  (multiple-value-bind (profs po) (funcall make-coupled 20)
+    (let* ((res '((:vec . 10)))
+           (used0 *effort-used*)
+           (rg (solve-regret-greedy m profs :pair-ops po :reserve-temps res))
+           (r0 (solve-register-placement m profs :backend :search :pair-ops po :reserve-temps res :effort 0))
+           (ra1 (with-effort (1)
+                  (solve-register-placement m profs :backend :search :pair-ops po :reserve-temps res)))
+           (r1a (solve-register-placement m profs :backend :search :pair-ops po :reserve-temps res :effort 1))
+           (r1b (solve-register-placement m profs :backend :search :pair-ops po :reserve-temps res :effort 1)))
+      (assert-slot (> *effort-used* used0) "unified B&B must charge EFFORT-CHECK")
+      (assert-slot (eq (getf rg :method) :greedy) "solve-regret-greedy must report :greedy")
+      (assert-slot (eq (getf r0 :method) :heuristic) "effort=0 must report :heuristic after polish")
+      (assert-slot (eq (getf ra1 :method) :heuristic) "ambient (with-effort (1) ...) must force polish")
+      (assert-slot (eq (getf r1a :method) :heuristic) "effort=1 must exhaust cleanly and report :heuristic")
+      (assert-slot (<= (getf r0 :total-cost) (getf rg :total-cost))
+                   "polished effort=0 (~D) must not exceed greedy seed (~D)"
+                   (getf r0 :total-cost) (getf rg :total-cost))
+      (assert-slot (equal ra1 r1a) "ambient with-effort(1) and explicit :effort 1 must match identically")
+      (assert-slot (equal r1a r1b) "effort-bounded B&B must be strictly deterministic"))))
