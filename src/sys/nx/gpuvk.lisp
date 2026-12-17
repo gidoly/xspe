@@ -3515,15 +3515,15 @@
               (setf (present:pr-pipeline p) pipeline))
             (setf (present::pr-kept-valid p) 0 (present::pr-dyn-valid p) 0
                   (present::pr-vb-valid p) 0 (mvtp-valid *mx-vk-tex-part*) 0)
-            (isa.vk:vk-emit-viewport a cb 0 0.0 0.0 (float pw 1.0) (float ph 1.0) 0.0 1.0)
-            (isa.vk:vk-emit-scissor a cb 0 0 0 pw ph)
-            (isa.vk:vk-emit-depth a cb 0 0 (gfx-code compare-op always))
-            (isa.vk:vk-emit-raster a cb (gfx-code cull-mode none) (gfx-code front-face counter-clockwise))
-            (isa.vk:vk-emit-stencil-reference a cb 3 0)
-            (isa.vk:vk-emit-blend-constants a cb (gs blend-constant r) (gs blend-constant g)
-                                            (gs blend-constant b) (gs blend-constant a))
-            (isa.vk:vk-emit-vertex-buffer a cb 0 (present:present-upload-buffer-of p at)
-                                          (present::present-upload-local p at))
+            (present:present-emit-dynamic-state
+             p a cb 0.0 0.0 (float pw 1.0) (float ph 1.0) 0.0 1.0
+             0 0 pw ph
+             0 0 (gfx-code compare-op always)
+             (gfx-code cull-mode none) (gfx-code front-face counter-clockwise)
+             0 0 1
+             (gs blend-constant r) (gs blend-constant g) (gs blend-constant b) (gs blend-constant a))
+            (present:present-emit-vertex-buffer
+             p a cb 0 (present:present-upload-buffer-of p at) (present::present-upload-local p at))
             (isa.vk:vk-emit-draw a cb 6 1 0 0)
             (isa.vk:vka-reset a))))
       1)))
@@ -3688,11 +3688,11 @@
   (present:present-frame p)
   (let ((gfx *mx-gfx*) (c *mx-vk-units*) (cg present::*present-clear-gfx*)
         (a present::*present-arena*))
-    (mx-derive-targets ch gfx)
-    (mx-derive-viewports ch gfx)
-    (mx-derive-raster ch gfx)
-    (mx-derive-tests ch gfx)
-    (mx-derive-blend ch gfx)
+    (isel:mxgfx-sync-targets ch gfx)
+    (isel:mxgfx-sync-viewports ch gfx)
+    (isel:mxgfx-sync-raster ch gfx)
+    (isel:mxgfx-sync-tests ch gfx)
+    (isel:mxgfx-sync-blend ch gfx)
     (multiple-value-bind (handle x0 y0 w h du dv sx0 sy0) (mx-draw-texture-params ch)
       (let ((lower-left (/= (gs coordinates origin-bottom) 0)))
         (declare (type (unsigned-byte 32) handle) (type double-float x0 y0 w h du dv sx0 sy0))
@@ -3808,21 +3808,20 @@
                 (let ((scx (min (max (gfx-ref gfx scissor 0 x) 0) pw))
                       (scy (min (max (gfx-ref gfx scissor 0 y) 0) ph)))
                   (declare (type (signed-byte 32) scx scy))
-                  (isa.vk:vk-emit-viewport a cb 0 0.0 (if lower-left (float ph 1.0) 0.0)
-                                           (float pw 1.0) (if lower-left (- 0.0 (float ph 1.0)) (float ph 1.0))
-                                           0.0 1.0)
-                  (isa.vk:vk-emit-scissor a cb 0 scx scy
-                                          (min (gfx-ref gfx scissor 0 width) (- pw scx))
-                                          (min (gfx-ref gfx scissor 0 height) (- ph scy))))
-                (isa.vk:vk-emit-depth a cb 0 0 (gfx-code compare-op always))
-                (isa.vk:vk-emit-raster a cb (gfx-code cull-mode none) (gfx-code front-face counter-clockwise))
-                (isa.vk:vk-emit-stencil-reference a cb 3 0)
-                (isa.vk:vk-emit-blend-constants a cb (gfx-ref gfx blend-constant r)
-                                                (gfx-ref gfx blend-constant g)
-                                                (gfx-ref gfx blend-constant b)
-                                                (gfx-ref gfx blend-constant a))
-                (isa.vk:vk-emit-vertex-buffer a cb 0 (present:present-upload-buffer-of p at)
-                                              (present::present-upload-local p at))
+                  (present:present-emit-dynamic-state
+                   p a cb 0.0 (if lower-left (float ph 1.0) 0.0)
+                   (float pw 1.0) (if lower-left (- 0.0 (float ph 1.0)) (float ph 1.0))
+                   0.0 1.0
+                   scx scy
+                   (min (gfx-ref gfx scissor 0 width) (- pw scx))
+                   (min (gfx-ref gfx scissor 0 height) (- ph scy))
+                   0 0 (gfx-code compare-op always)
+                   (gfx-code cull-mode none) (gfx-code front-face counter-clockwise)
+                   0 0 1
+                   (gfx-ref gfx blend-constant r) (gfx-ref gfx blend-constant g)
+                   (gfx-ref gfx blend-constant b) (gfx-ref gfx blend-constant a)))
+                (present:present-emit-vertex-buffer
+                 p a cb 0 (present:present-upload-buffer-of p at) (present::present-upload-local p at))
                 (let ((zpass (mxf :3d set-zpass-pixel-count enable (reg-3d ch set-zpass-pixel-count)))
                       (q-on 0))
                   (declare (type (unsigned-byte 32) zpass q-on))
