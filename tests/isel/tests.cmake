@@ -913,6 +913,14 @@ xspe_eval_test(isel_cbcx86_native ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/cbcnati
 set_tests_properties(isel_cbcx86_native PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_cbcx86_native OPTS --workers ${XSPE_CTIL_WORKERS})
+# SUBLEQ sq64 host model (src/isel/sq.lisp): 0-register cell-based tiles, cost model,
+# byte-cell memory semantics, sq64-run execution checks, SAT self-checks, and CBC -> sq64 generic cover/proofs
+xspe_subleq_files(isel_sq64_l "sq64")
+add_test(NAME isel_sqtiles COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_sqtiles.rsp --eval ${xspe_ctil_cache_args}
+    ${XSPE_CORE} ${isel_sq64_l} ${XSPE_CBC} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SQ}
+    ${CMAKE_CURRENT_LIST_DIR}/sqtiles.lisp)
+set_tests_properties(isel_sqtiles PROPERTIES
+    PASS_REGULAR_EXPRESSION "cbc -> :sq64 generic solver: 44/44 covered, 44 verified, 44 proved")
 # the structurizer (src/isel/struct.lisp, Ramsey's placement, for any guest): named graphs, lowered to C
 # (structc.lisp, lower_struct) and evaluated, then random graphs walked through the graph and through
 # the tokens, and structured exactly when they are reducible (struct.lisp, isel_struct)

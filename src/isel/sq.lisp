@@ -340,3 +340,340 @@
       (sq-mov a x) (sq-add a (sq-const table))
       (sq-clr `(:+ ,j 2)) (sq-deref-add `(:+ ,j 2) a)
       (sq-mark j) (sq-op *sq-z* *sq-z* 0))))
+
+;;; ---- generalized isel host model (sq / sq64) --------------------------------------------------
+;;;
+;;; Formalizes SUBLEQ (sq64) as a 0-register, cell-addressed host table (DEFINE-ISEL-HOST :sq64 /
+;;; :sq) for the generic solver (tile.lisp / front.lisp / search.lisp / verify.lisp / prove.lisp).
+;;; Every value lives in a 64-bit memory cell (no architectural register file); every primitive
+;;; arithmetic/logic operation is destructive 2-address or a macro-op over cells maintaining *SQ-Z* = 0;
+;;; guest byte memory is cell-addressed (1 byte per 64-bit cell, little-endian) via self-modifying
+;;; pointer instructions (SQ-DEREF-ADD / SQ-DEREF-STORE). Cost is static SUBLEQ cell count (3 cells
+;;; per instruction, 1 data cell per constant).
+;;;
+;;; Step 2 architectural requirements for full auto-pair codegen (regclass.lisp / cbcsq.lisp):
+;;;   1. 0-register cell allocator: replace fixed-capacity DEFREGS register allocation with an
+;;;      unbounded cell arena + reusable scratch pool (SQ-TEMP), pinned *SQ-Z* = 0 invariant,
+;;;      destructive 2-address copy-on-live-input (SQ-MOV), and per-tile :temps accounting.
+;;;   2. Multi-byte word-memory stores: tile.lisp's WORD-WRITE-FORM currently leaves
+;;;      (mem-write n ...) un-decomposed when n > 8 * :word-bytes; sq works around this via
+;;;      explicit (:sq-store 16/32/64) tiles until generic multi-word store lowering is added.
+;;;   3. Non-delay-slot control flow: cbcsq emission needs direct conditional branch lowering
+;;;      (SQ-JZ / SQ-JNZ / SQ-JLE) for (:slot npc 64) rather than materializing NPC into a cell.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(sq-host-facts sq-tiles sq-trap-tiles sq-tile-of sq-tile-cost
+            sq-leaf-p sq-leaf-cost sq-operand-value sq-bind-target
+            sq-unify-hook sq-alternatives sq-host *sq-memory*))
+
+  (defparameter *sq-memory*
+    '(:order :le :word-bits 64 :word-bytes 1 :read word-mem :write word-store :address-width 32)
+    "sq64 byte-per-cell memory model: 1 guest byte in the low 8 bits of each 64-bit SUBLEQ cell")
+
+  (defun sq-model-word (&optional isa)
+    "Cell width of SUBLEQ model ISA from ISA.SUBLEQ when loaded, defaulting to 64 for sq64."
+    (let ((pkg (find-package :isa.subleq))
+          (name (if isa (symbol-name isa) "SQ64")))
+      (if (and pkg (fboundp (find-symbol "SUBLEQ-MODEL-VALUE" pkg))
+               (fboundp (find-symbol "SUBLEQ-MODELS" pkg))
+               (let ((m (intern name :keyword)))
+                 (member m (funcall (find-symbol "SUBLEQ-MODELS" pkg)))))
+          (funcall (find-symbol "SUBLEQ-MODEL-VALUE" pkg)
+                   (intern name :keyword) :word)
+          64)))
+
+  (defun sq-host-facts (&optional isa)
+    "Declarative architecture facts of SUBLEQ host ISA for the generic solver and Step 2 cell allocator."
+    (let ((w (sq-model-word isa))
+          (target-isa (or isa (let ((pkg (find-package :isa.subleq)))
+                                (and pkg (find-symbol "SQ64" pkg)))
+                          :sq64)))
+      (list :isa target-isa
+            :word-bits w
+            :registers 0
+            :cell-addressed t
+            :destructive-2addr t
+            :branch-cond :leq
+            :io :mk
+            :insn-cells 3
+            :zero-cell '*sq-z*
+            :one-cell '*sq-one*
+            :const-pool t
+            :self-modifying-indirection t
+            :memory *sq-memory*
+            :step2-requirements
+            '(:zero-reg-cell-allocator
+              :destructive-2addr-live-copy
+              :scratch-pool-temps
+              :multi-byte-word-write-lowering
+              :direct-branch-npc-lowering))))
+
+  (defun sq-make-tile (op params okinds body cost &key (rkind :i64) (temps 0) traps destructive clobbers)
+    (list :op op :rkind rkind :params params :okinds okinds :body body :cost cost
+          :temps temps :traps traps :destructive destructive :clobbers clobbers))
+
+  (defun sq-word-read-expr (w n addr)
+    "Normalized N-bit little-endian byte-per-cell read expression matching HOST-MEMORY-MODEL (:word-bytes 1)."
+    (let ((wa `(wrap 32 ,addr)))
+      (if (= n 8)
+          `(wrap 8 (word-mem ,w 1 :le ,wa))
+          (cons 'logior
+                (loop for i below (floor n 8)
+                      for wi = (if (= i 0) wa `(+ ,wa ,i))
+                      for piece = `(wrap 8 (word-mem ,w 1 :le ,wi))
+                      collect (if (= i 0) piece `(ash ,piece ,(* 8 i))))))))
+
+  (defun sq-make-tiles (&optional (w 64))
+    "Construct (values regular-tiles trap-tiles) for W-bit SUBLEQ host."
+    (let ((regular
+           (append
+            (list
+             ;; Primitive straight-line SUBLEQ cell arithmetic & logic (cost = 3 * instructions)
+             (sq-make-tile '(:sq-clr) '() '() `(wrap ,w 0) 3)
+             (sq-make-tile '(:sq-sub) '(a b) '(:i64 :i64) `(wrap ,w (- a b)) 3 :destructive t)
+             (sq-make-tile '(:sq-neg) '(a) '(:i64) `(wrap ,w (- a)) 6)
+             (sq-make-tile '(:sq-add) '(a b) '(:i64 :i64) `(wrap ,w (+ a b)) 9 :destructive t)
+             (sq-make-tile '(:sq-dbl) '(a) '(:i64) `(wrap ,w (ash a 1)) 9 :destructive t)
+             ;; Two's-complement bitwise NOT via 0 - a - 1 (3 instructions = 9 cells vs 189+ for loop)
+             (sq-make-tile '(:sq-not) '(a) '(:i64) `(wrap ,w (lognot a)) 9)
+             ;; Boolean bit inversion (1 - bit) for 0/1 values
+             (sq-make-tile '(:sq-xor-bit) '(a) '(:i64)
+                           `(if (or (< a 0) (> a 1)) (undefined ,w) (logxor a 1))
+                           15)
+             ;; Looped 64-bit bitwise, product, and shifts (sq.lisp runtime sequences)
+             (sq-make-tile '(:sq-or) '(a b) '(:i64 :i64) `(wrap ,w (logior a b)) 186 :temps 4)
+             (sq-make-tile '(:sq-and) '(a b) '(:i64 :i64) `(wrap ,w (logand a b)) 189 :temps 4)
+             (sq-make-tile '(:sq-xor) '(a b) '(:i64 :i64) `(wrap ,w (logxor a b)) 213 :temps 4)
+             (sq-make-tile '(:sq-mul) '(a b) '(:i64 :i64) `(wrap ,w (* a b)) 147 :temps 4)
+             (sq-make-tile '(:sq-shl) '(a c) '(:i64 :i64)
+                           `(if (or (< c 0) (>= c ,w)) (undefined ,w) (wrap ,w (ash a c)))
+                           42 :temps 1)
+             (sq-make-tile '(:sq-shru) '(a c) '(:i64 :i64)
+                           `(if (or (< c 0) (>= c ,w)) (undefined ,w) (wrap ,w (ash (wrap ,w a) (- c))))
+                           210 :temps 3)
+             (sq-make-tile '(:sq-shrs) '(a c) '(:i64 :i64)
+                           `(if (or (< c 0) (>= c ,w)) (undefined ,w) (wrap ,w (ash (sext ,w a) (- c))))
+                           240 :temps 3)
+             ;; Signed <= 0 native branch/borrow comparisons & conditional cell selects
+             (sq-make-tile '(:sq-le0) '(a) '(:i64) `(b2i (<= (sext ,w a) 0)) 18)
+             (sq-make-tile '(:sq-eqz) '(a) '(:i64) `(b2i (= (wrap ,w a) 0)) 39 :temps 1)
+             (sq-make-tile '(:sq-lt0) '(a) '(:i64) `(b2i (< (sext ,w a) 0)) 45 :temps 1)
+             (sq-make-tile '(:sq-eq) '(a b) '(:i64 :i64) `(b2i (= (wrap ,w a) (wrap ,w b))) 54 :temps 2)
+             (sq-make-tile '(:sq-ne) '(a b) '(:i64 :i64) `(b2i (/= (wrap ,w a) (wrap ,w b))) 57 :temps 2)
+             (sq-make-tile '(:sq-lts) '(a b) '(:i64 :i64) `(b2i (< (sext ,w a) (sext ,w b))) 159 :temps 1)
+             (sq-make-tile '(:sq-les) '(a b) '(:i64 :i64) `(b2i (<= (sext ,w a) (sext ,w b))) 174 :temps 2)
+             (sq-make-tile '(:sq-ltu) '(a b) '(:i64 :i64) `(b2i (< (wrap ,w a) (wrap ,w b))) 201 :temps 3)
+             (sq-make-tile '(:sq-leu) '(a b) '(:i64 :i64) `(b2i (<= (wrap ,w a) (wrap ,w b))) 216 :temps 4)
+             (sq-make-tile '(:sq-select-le0) '(c a b) '(:i64 :i64 :i64)
+                           `(wrap ,w (if (<= (sext ,w c) 0) a b)) 30)
+             (sq-make-tile '(:sq-select-z) '(c a b) '(:i64 :i64 :i64)
+                           `(wrap ,w (if (= (wrap ,w c) 0) a b)) 51 :temps 1)
+             (sq-make-tile '(:sq-select-nz) '(c a b) '(:i64 :i64 :i64)
+                           `(wrap ,w (if (/= (wrap ,w c) 0) a b)) 54 :temps 1)
+             (sq-make-tile '(:sq-select-neg) '(c a b) '(:i64 :i64 :i64)
+                           `(wrap ,w (if (< (sext ,w c) 0) a b)) 57 :temps 1)
+             (sq-make-tile '(:sq-select-eq) '(x y a b) '(:i64 :i64 :i64 :i64)
+                           `(wrap ,w (if (= (wrap ,w x) (wrap ,w y)) a b)) 63 :temps 2)
+             (sq-make-tile '(:sq-select-lts) '(x y a b) '(:i64 :i64 :i64 :i64)
+                           `(wrap ,w (if (< (sext ,w x) (sext ,w y)) a b)) 168 :temps 2)
+             (sq-make-tile '(:sq-select-ltu) '(x y a b) '(:i64 :i64 :i64 :i64)
+                           `(wrap ,w (if (< (wrap ,w x) (wrap ,w y)) a b)) 210 :temps 4)
+             ;; Static-non-zero divisions/remainders for non-trapping callers
+             (sq-make-tile '(:sq-divu-safe) '(a b) '(:i64 :i64)
+                           `(if (= (wrap ,w b) 0) (undefined ,w) (wrap ,w (truncate (wrap ,w a) (wrap ,w b))))
+                           375 :temps 6)
+             (sq-make-tile '(:sq-remu-safe) '(a b) '(:i64 :i64)
+                           `(if (= (wrap ,w b) 0) (undefined ,w) (wrap ,w (rem (wrap ,w a) (wrap ,w b))))
+                           375 :temps 6)
+             (sq-make-tile '(:sq-divs-safe) '(a b) '(:i64 :i64)
+                           `(if (= (wrap ,w b) 0) (undefined ,w) (wrap ,w (truncate (sext ,w a) (sext ,w b))))
+                           504 :temps 7)
+             (sq-make-tile '(:sq-rems-safe) '(a b) '(:i64 :i64)
+                           `(if (= (wrap ,w b) 0) (undefined ,w) (wrap ,w (rem (sext ,w a) (sext ,w b))))
+                           504 :temps 7))
+            ;; Sub-word lowbits truncations & sign extensions
+            (loop for k in '(1 3 4 5 6 8 16 32)
+                  when (< k w)
+                    collect (sq-make-tile `(:sq-lowbits ,k) '(a) '(:i64) `(wrap ,k a) 138 :temps 2))
+            (loop for k in '(8 16 32)
+                  when (< k w)
+                    collect (sq-make-tile `(:sq-sext ,k) '(a) '(:i64) `(wrap ,w (sext ,k a)) 186 :temps 3))
+            ;; Self-modifying pointer loads & stores (byte-per-cell memory, little-endian)
+            (loop for n in '(8 16 32 64)
+                  for bytes = (floor n 8)
+                  collect (sq-make-tile `(:sq-load ,n) '(addr) '(:i64)
+                                        (sq-word-read-expr w n 'addr) (* 60 bytes) :temps 2))
+            (cons (sq-make-tile '(:sq-store 8) '(addr val) '(:i64 :i64)
+                                `(word-store ,w 1 :le (wrap 32 addr) (wrap 8 val))
+                                200 :rkind :effect :temps 3)
+                  (loop for n in '(16 32 64)
+                        for bytes = (floor n 8)
+                        collect (sq-make-tile `(:sq-store ,n) '(addr val) '(:i64 :i64)
+                                              `(mem-write ,n (wrap 32 addr) (wrap ,n val) :le)
+                                              (* 200 bytes) :rkind :effect :temps 3)))))
+          (trapping
+           (list
+            (sq-make-tile '(:sq-divu) '(a b) '(:i64 :i64)
+                          `(wrap ,w (truncate (wrap ,w a) (wrap ,w b)))
+                          375 :temps 6 :traps `((b2i (= (wrap ,w b) 0))))
+            (sq-make-tile '(:sq-remu) '(a b) '(:i64 :i64)
+                          `(wrap ,w (rem (wrap ,w a) (wrap ,w b)))
+                          375 :temps 6 :traps `((b2i (= (wrap ,w b) 0))))
+            (sq-make-tile '(:sq-divs) '(a b) '(:i64 :i64)
+                          `(wrap ,w (truncate (sext ,w a) (sext ,w b)))
+                          504 :temps 7 :traps `((b2i (= (wrap ,w b) 0))))
+            (sq-make-tile '(:sq-rems) '(a b) '(:i64 :i64)
+                          `(wrap ,w (rem (sext ,w a) (sext ,w b)))
+                          504 :temps 7 :traps `((b2i (= (wrap ,w b) 0)))))))
+      (values regular trapping)))
+
+  (defvar *sq-tiles-cache* (make-hash-table :test 'eql))
+  (defvar *sq-trap-tiles-cache* (make-hash-table :test 'eql))
+  (defvar *sq-tile-index* (make-hash-table :test 'eql))
+
+  (defun sq-ensure-tiles (&optional (w 64))
+    (unless (gethash w *sq-tiles-cache*)
+      (multiple-value-bind (reg tr) (sq-make-tiles w)
+        (let ((idx (make-hash-table :test 'equal)))
+          (dolist (tl reg) (setf (gethash (getf tl :op) idx) tl))
+          (dolist (tl tr) (setf (gethash (getf tl :op) idx) tl))
+          (setf (gethash w *sq-tiles-cache*) reg
+                (gethash w *sq-trap-tiles-cache*) tr
+                (gethash w *sq-tile-index*) idx)))))
+
+  (defun sq-tiles (&optional isa)
+    "Non-trapping SUBLEQ host tiles for ISA (default sq64)."
+    (let ((w (sq-model-word isa)))
+      (sq-ensure-tiles w)
+      (gethash w *sq-tiles-cache*)))
+
+  (defun sq-trap-tiles (&optional isa)
+    "Trapping division/remainder SUBLEQ host tiles for ISA (default sq64)."
+    (let ((w (sq-model-word isa)))
+      (sq-ensure-tiles w)
+      (gethash w *sq-trap-tiles-cache*)))
+
+  (defun sq-tile-of (op &optional isa)
+    "O(1) lookup of SUBLEQ tile by :op OP."
+    (let ((w (sq-model-word isa)))
+      (sq-ensure-tiles w)
+      (gethash op (gethash w *sq-tile-index*))))
+
+  (defun sq-tile-cost (op kind)
+    "Static SUBLEQ cell count of tile OP (3 cells per SUBLEQ instruction)."
+    (declare (ignore kind))
+    (let ((tl (sq-tile-of op)))
+      (if tl (getf tl :cost) 1000)))
+
+  (defun sq-leaf-p (expr kind leaves)
+    "Free operands on 0-register cell-based sq64: any 64-bit guest register/slot/rf cell or
+     any 64-bit static constant (materialized as a SQ-CONST data cell) for :i64; bounded
+     field/constant for (:field w)."
+    (cond ((eq kind :i64)
+           (or (and (consp expr) (member (car expr) '(:reg :slot :fpr :rf :call-result))
+                    (let ((w (uwidth expr))) (or (null w) (<= w 64))))
+               (and (static-p expr)
+                    (or (let ((w (uwidth expr))) (and w (<= w 64)))
+                        (multiple-value-bind (lo hi) (const-range expr)
+                          (and lo (>= lo (- (ash 1 63))) (< hi (ash 1 63))))))))
+          ((and (consp kind) (eq (car kind) :field))
+           (insn-leaf-p expr kind leaves))
+          (t nil)))
+
+  (defun sq-leaf-cost (expr kind)
+    "Leaf cost on sq64: 0 cells for an existing register/slot cell, 1 data cell for a constant."
+    (if (and (eq kind :i64) (static-p expr)) 1 0))
+
+  (defun sq-operand-value (kind x)
+    "Operand X as a 64-bit sq64 cell sees it."
+    (cond ((eq kind :i64) `(wrap 64 ,x))
+          ((and (consp kind) (eq (car kind) :field)) `(wrap ,(second kind) ,x))
+          (t x)))
+
+  (defvar *sq-bind-target-fn* (width-bind-target 64))
+  (defvar *sq-unify-hook-fn* (insn-unify-hook 64))
+
+  (defun sq-bind-target (tile var kind sub)
+    "Bind target for 64-bit cell operands."
+    (funcall *sq-bind-target-fn* tile var kind sub))
+
+  (defun sq-unify-hook (pattern subject vars bindings)
+    "Unify hook for 64-bit cell operands."
+    (funcall *sq-unify-hook-fn* pattern subject vars bindings))
+
+  (defun sq-alternatives (expr kind)
+    "Width-64 vocabulary alternatives plus SUBLEQ-specific narrow sext lifting and complement forms."
+    (let ((out (funcall (insn-alternatives 64) expr kind)))
+      (when (and (eq kind :i64) (consp expr))
+        (when (and (eq (car expr) 'sext) (= (length expr) 3)
+                   (integerp (second expr)) (< 0 (second expr) 64)
+                   (not (and (consp (third expr)) (eq (car (third expr)) 'wrap)
+                             (eql (second (third expr)) 64))))
+          (push `(sext 64 (wrap 64 ,expr)) out))
+        (when (and (member (car expr) '(< <= > >= truncate rem)) (= (length expr) 3))
+          (let* ((a (second expr)) (b (third expr))
+                 (a-s (and (consp a) (eq (car a) 'sext) (integerp (second a)) (< (second a) 64)))
+                 (b-s (and (consp b) (eq (car b) 'sext) (integerp (second b)) (< (second b) 64))))
+            (when (or a-s b-s)
+              (push `(,(car expr) ,(if a-s `(sext 64 (wrap 64 ,a)) a)
+                                  ,(if b-s `(sext 64 (wrap 64 ,b)) b))
+                    out))))
+        (when (and (eq (car expr) 'wrap) (= (length expr) 3)
+                   (integerp (second expr)) (< 0 (second expr) 64)
+                   (consp (third expr)) (eq (car (third expr)) 'ash) (= (length (third expr)) 3)
+                   (consp (second (third expr))) (eq (car (second (third expr))) 'sext)
+                   (eql (second (second (third expr))) (second expr)))
+          (let* ((k (second expr)) (ash-f (third expr)) (sx (second ash-f)) (c (third ash-f)))
+            (push `(wrap ,k (wrap 64 (ash (sext 64 (wrap 64 ,sx)) ,c))) out)))
+        (when (and (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) 64)
+                   (consp (third expr)) (eq (car (third expr)) 'ash) (= (length (third expr)) 3)
+                   (consp (second (third expr))) (eq (car (second (third expr))) 'sext)
+                   (integerp (second (second (third expr)))) (< 0 (second (second (third expr))) 64))
+          (let* ((ash-f (third expr)) (sx (second ash-f)) (c (third ash-f)))
+            (push `(wrap 64 (ash (sext 64 (wrap 64 ,sx)) ,c)) out)))
+        (when (and (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) 64)
+                   (consp (third expr)) (eq (car (third expr)) 'logxor) (= (length (third expr)) 3)
+                   (eql (third (third expr)) (1- (ash 1 64))))
+          (push `(wrap 64 (lognot ,(second (third expr)))) out)))
+      out))
+
+  (defun sq-host (&optional isa &key (memory *sq-memory*))
+    "Host table (tile.lisp) for SUBLEQ model ISA (default sq64)."
+    (let ((w (sq-model-word isa)))
+      (list :tiles (lambda () (sq-tiles isa))
+            :trap-tiles (lambda () (sq-trap-tiles isa))
+            :gpr-width w
+            :leaf-p #'sq-leaf-p
+            :leaf-cost #'sq-leaf-cost
+            :cost #'sq-tile-cost
+            :bind-target #'sq-bind-target
+            :unify-hook #'sq-unify-hook
+            :alternatives #'sq-alternatives
+            :operand #'sq-operand-value
+            :memory memory)))
+
+  (define-isel-host :sq64
+    :tiles sq-tiles
+    :trap-tiles sq-trap-tiles
+    :gpr-width 64
+    :leaf-p sq-leaf-p
+    :leaf-cost sq-leaf-cost
+    :cost sq-tile-cost
+    :bind-target sq-bind-target
+    :unify-hook sq-unify-hook
+    :alternatives sq-alternatives
+    :operand sq-operand-value
+    :memory (:order :le :word-bits 64 :word-bytes 1 :read word-mem :write word-store :address-width 32))
+
+  (define-isel-host :sq
+    :tiles sq-tiles
+    :trap-tiles sq-trap-tiles
+    :gpr-width 64
+    :leaf-p sq-leaf-p
+    :leaf-cost sq-leaf-cost
+    :cost sq-tile-cost
+    :bind-target sq-bind-target
+    :unify-hook sq-unify-hook
+    :alternatives sq-alternatives
+    :operand sq-operand-value
+    :memory (:order :le :word-bits 64 :word-bytes 1 :read word-mem :write word-store :address-width 32)))
