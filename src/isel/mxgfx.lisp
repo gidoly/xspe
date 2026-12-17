@@ -52,7 +52,9 @@
       #:mxgfx-guest-put #:mxgfx-put-bl-slice #:mxgfx-put-linear-slice #:mxgfx-put-stencil-slice
       #:mxgfx-widen-u8-indices #:mxgfx-bswap-copy
       #:mxgfx-tex-level-geom #:mxgfx-tex-level-bytes #:mxgfx-tex-layer-bytes
-      #:mxgfx-surface-va #:mxgfx-tex-src-va #:mxgfx-max-vertex #:mxgfx-index-stage-info)
+      #:mxgfx-surface-va #:mxgfx-tex-src-va #:mxgfx-max-vertex #:mxgfx-index-stage-info
+      #:mxgfx-alpha-test-code #:mxgfx-prog-span-hash #:mxgfx-load-shader-parts
+      #:mxgfx-pool-ok-p #:mxgfx-tic-peek #:mxgfx-pack-stage-tex-key #:mxgfx-sync-draw-texture)
     :isel))
 
 ;;; ---- compile-time format classification tables -----------------------------------------------------
@@ -1277,6 +1279,33 @@
      (setf (aref ,entry-arr ,slot) ,base
            (aref ,end-arr ,slot) (+ ,base ,words))))
 
+(defmacro mxgfx-load-shader-parts (a b half code-arr entry-arr end-arr)
+  "Load SM53 program B (and optional VertexA prefix A) into CODE-ARR/ENTRY-ARR/END-ARR -> part count."
+  (let ((k (gensym "K")))
+    `(let ((,k 0))
+       (declare (type (unsigned-byte 32) ,k))
+       (unless (= ,a 0)
+         (mxgfx-load-shader-part ,a ,code-arr ,entry-arr ,end-arr 0 0 ,half)
+         (setq ,k 1))
+       (mxgfx-load-shader-part ,b ,code-arr ,entry-arr ,end-arr ,k (* ,k ,half) ,half)
+       (+ ,k 1))))
+
+(defun mxgfx-prog-span-hash (a b hdr stride half why fpc last-e last-last first-last)
+  "Compute read dword counts, FNV-1a program hash, and VA span -> (values wb wa hash lo span)."
+  (declare (type (unsigned-byte 64) a b)
+           (type (unsigned-byte 32) hdr stride half why fpc last-e last-last first-last))
+  (let* ((wb (cond ((= why 0) (+ hdr (* stride (+ 1 (- last-last last-e)))))
+                   ((= why 255) hdr)
+                   (t (+ hdr (* stride (+ 1 (min (- half 1) (if (>= fpc last-e) (- fpc last-e) 15))))))))
+         (wa (cond ((or (= a 0) (= why 255)) hdr)
+                   ((= why 0) (+ hdr (* stride (+ 1 first-last))))
+                   (t (+ hdr (* stride (+ 1 (min (- half 1) (if (< fpc half) fpc 15))))))))
+         (hash (mxgfx-program-hash b wb a wa))
+         (lo (if (= a 0) b (min a b)))
+         (hi (if (= a 0) (+ b (* 4 wb)) (max (+ a (* 4 wa)) (+ b (* 4 wb))))))
+    (declare (type (unsigned-byte 32) wb wa) (type (unsigned-byte 64) hash lo hi))
+    (values wb wa hash lo (- hi lo))))
+
 (defun mxgfx-tex-layer-bytes (comps w h d levels bl pitch bh bd &optional (is-3d (> d 1)) (shrink-l0 t))
   "Guest byte stride from one array/cube layer to the next across LEVELS mip levels."
   (declare (type (unsigned-byte 32) comps w h d levels pitch bh bd))
@@ -1528,3 +1557,73 @@
     (multiple-value-bind (x0 y0 cw ch-px)
         (mxgfx-clamp-rect (gs clear x) (gs clear y) (gs clear width) (gs clear height) pw ph)
       (values x0 y0 cw ch-px pw ph cmask aspects))))
+
+(defun mxgfx-alpha-test-code (gfx)
+  "0 when alpha test is off or ALWAYS, else 1..7 for compare-op 0..6 (NEVER..GREATER-OR-EQUAL)."
+  (declare (type gfx gfx))
+  (if (= (gfx-ref gfx alpha-test enable) 1)
+      (let ((c (logand (gfx-ref gfx alpha-test compare) 7)))
+        (declare (type (unsigned-byte 8) c))
+        (if (< c 7) (+ c 1) 0))
+      0))
+
+(defun mxgfx-pool-ok-p (pool idx)
+  "Non-nil when TIC/TSC entry IDX in POOL lies inside Maxwell's 40-bit GMMU VA space."
+  (declare (type (unsigned-byte 64) pool) (type (unsigned-byte 32) idx))
+  (let ((i64 idx))
+    (declare (type (unsigned-byte 64) i64))
+    (and (/= (mxgfx-valid-va-p pool) 0) (<= (+ pool (* i64 32) 32) +mxgfx-va-limit+))))
+
+(defun mxgfx-tic-peek (ch tic tic-out)
+  "Read TIC entry TIC of channel CH into TIC-OUT -> (values ok code comps taddr swz-r)."
+  (declare (type (unsigned-byte 32) ch tic) (type (simple-array (unsigned-byte 32) (8)) tic-out))
+  (let ((tic-max (isa.sm53:mxf :3d isa.sm53::set-tex-header-pool-c isa.sm53::maximum-index
+                               (isa.sm53::reg-3d ch isa.sm53::set-tex-header-pool-c)))
+        (tic-pool (isa.sm53::mx-addr (isa.sm53::reg-3d ch isa.sm53::set-tex-header-pool-a)
+                                     (isa.sm53::reg-3d ch isa.sm53::set-tex-header-pool-b))))
+    (declare (type (unsigned-byte 32) tic-max) (type (unsigned-byte 64) tic-pool))
+    (when (or (> tic tic-max) (not (mxgfx-pool-ok-p tic-pool tic)))
+      (return-from mxgfx-tic-peek (values nil 0 0 0 0)))
+    (isa.sm53::mx-pool-read tic-out tic-pool tic)
+    (let* ((hv (isa.sm53::mxt :tic-bl tic-out isa.sm53::header-version))
+           (bl (= hv (isa.sm53::mxtv :tic-bl isa.sm53::header-version isa.sm53::select-blocklinear)))
+           (buf (= hv (isa.sm53::mxtv :tic-bl isa.sm53::header-version isa.sm53::select-one-d-buffer)))
+           (comps (isa.sm53::mxt :tic-bl tic-out isa.sm53::components))
+           (rt (isa.sm53::mxt :tic-bl tic-out isa.sm53::r-data-type))
+           (code (isa.sm53::mx-texture-texfmt (logior comps (ash rt 7))))
+           (taddr (cond (bl (logior (ash (isa.sm53::mxt :tic-bl tic-out isa.sm53::address-bits47to32) 32)
+                                    (ash (isa.sm53::mxt :tic-bl tic-out isa.sm53::address-bits31to9) 9)))
+                        (buf (logior (ash (isa.sm53::mxt :tic-1d tic-out isa.sm53::address-bits47to32) 32)
+                                     (isa.sm53::mxt :tic-1d tic-out isa.sm53::address-bits31to0)))
+                        (t (logior (ash (isa.sm53::mxt :tic-pitch tic-out isa.sm53::address-bits47to32) 32)
+                                   (ash (isa.sm53::mxt :tic-pitch tic-out isa.sm53::address-bits31to5) 5)))))
+           (swz-r (isa.sm53::mx-tic-swizzle (isa.sm53::mxt :tic-bl tic-out isa.sm53::x-source))))
+      (declare (type (unsigned-byte 32) hv comps rt code swz-r) (type (unsigned-byte 64) taddr))
+      (values t code comps taddr swz-r))))
+
+(defmacro mxgfx-pack-stage-tex-key ((stage u-var word-var unit-word-form bit-base) &body nk-body)
+  "Accumulate 2-bit per-unit texture numeric kinds for STAGE starting at BIT-BASE."
+  (let ((ubase (gensym "UBASE")) (ucount (gensym "UCOUNT")) (key (gensym "KEY"))
+        (k (gensym "K")) (nk (gensym "NK")))
+    `(multiple-value-bind (,ubase ,ucount) (mxgfx-stage-unit-range ,stage)
+       (let ((,key 0))
+         (declare (type (unsigned-byte 32) ,ubase ,ucount) (type (unsigned-byte 64) ,key))
+         (dotimes (,k ,ucount ,key)
+           (let* ((,u-var (+ ,ubase ,k))
+                  (,word-var ,unit-word-form))
+             (declare (type (unsigned-byte 32) ,u-var ,word-var))
+             (unless (= ,word-var #xFFFFFFFF)
+               (let ((,nk (progn ,@nk-body)))
+                 (declare (type (unsigned-byte 8) ,nk))
+                 (unless (= ,nk 0)
+                   (setq ,key (logior ,key (ash ,nk (+ ,bit-base (* 2 ,k))))))))))))))
+
+(defun mxgfx-sync-draw-texture (ch gfx)
+  "Synchronize Maxwell 3D target, viewport, raster, depth/alpha test, and blend state for DRAW_TEXTURE."
+  (declare (type (unsigned-byte 32) ch) (type gfx gfx))
+  (mxgfx-sync-targets ch gfx)
+  (mxgfx-sync-viewports ch gfx)
+  (mxgfx-sync-raster ch gfx)
+  (mxgfx-sync-tests ch gfx)
+  (mxgfx-sync-blend ch gfx)
+  nil)

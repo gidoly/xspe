@@ -1071,6 +1071,62 @@
         (present-end-pass p)))
   nil)
 
+(defun present-sample-image (p image)
+  "end active pass and transition IMAGE to shader-read once if not already marked sampled"
+  (declare (type present p) (type u32 image))
+  (when (and (/= image 0) (< image (present-max-images)) (= (aref (pr-sampled p) image) 0))
+    (present-end-pass p)
+    (host-vkp-image-use image 1)
+    (setf (aref (pr-sampled p) image) 1))
+  nil)
+
+(defun present-quad-vertices (at x0 y0 u0 v0 x1 y1 u1 v1 b a)
+  "stage 6 quad vertices (two triangles) at upload offset AT with clip bounds (X0,Y0)-(X1,Y1) and attr3 (U0..V1, B, A)"
+  (declare (type u32 at) (type single-float x0 y0 u0 v0 x1 y1 u1 v1 b a))
+  (present-clear-vertex at x0 y0 u0 v0 b a)
+  (present-clear-vertex (+ at 32) x1 y0 u1 v0 b a)
+  (present-clear-vertex (+ at 64) x1 y1 u1 v1 b a)
+  (present-clear-vertex (+ at 96) x0 y0 u0 v0 b a)
+  (present-clear-vertex (+ at 128) x1 y1 u1 v1 b a)
+  (present-clear-vertex (+ at 160) x0 y1 u0 v1 b a)
+  nil)
+
+(defun present-init-quad-gfx (p cg g vs fs colfmt keep-blend0)
+  "configure quad pipeline state CG from G for active pass of P with shaders VS/FS and attr3 format COLFMT"
+  (declare (type present p) (type gfx cg g) (type u64 vs fs) (type u32 colfmt) (type u1 keep-blend0))
+  (let ((rgba (vk-value VK_FORMAT_R32G32B32A32_SFLOAT)))
+    (declare (type u32 rgba))
+    (present-copy-gfx cg g)
+    (dotimes (i 8)
+      (setf (gfx-ref cg color-target i format)
+            (if (and (< i 4) (/= (aref (pr-pass-color p) i) 0)) (present-surface-vk-format (gfx-ref g color-target i format)) 0))
+      (when (or (= keep-blend0 0) (> i 0))
+        (setf (gfx-ref cg blend i enable) 0 (gfx-ref cg blend i write-enable) 1 (gfx-ref cg blend i write-mask) 0)))
+    (setf (gfx-ref cg color-target count) (pr-pass-count p)
+          (gfx-ref cg depth-target format)
+          (if (= (pr-pass-depth p) 0) 0 (present-surface-vk-format (gfx-ref g depth-target format)))
+          (gfx-ref cg depth-target stencil-format)
+          (if (= (pr-pass-depth p) 0) 0 (present-surface-vk-format (gfx-ref g depth-target stencil-format)))
+          (gfx-ref cg program (gfx-code shade-stage vertex) identity) vs
+          (gfx-ref cg program (gfx-code shade-stage fragment) identity) fs
+          (gfx-ref cg primitive topology) (gfx-code topology triangle-list) (gfx-ref cg primitive restart) 0
+          (gfx-ref cg vertex-binding count) 1 (gfx-ref cg vertex-binding 0 stride) 32
+          (gfx-ref cg vertex-binding 0 input-rate) (gfx-code input-rate vertex) (gfx-ref cg vertex-binding 0 divisor) 1
+          (gfx-ref cg raster discard) 0 (gfx-ref cg raster cull-mode) (gfx-code cull-mode none)
+          (gfx-ref cg raster polygon-mode-front) (gfx-code polygon-mode fill)
+          (gfx-ref cg raster polygon-mode-back) (gfx-code polygon-mode fill)
+          (gfx-ref cg depth test) 0 (gfx-ref cg depth write) 0 (gfx-ref cg depth bounds-test) 0
+          (gfx-ref cg stencil test) 0 (gfx-ref cg alpha-test enable) 0
+          (gfx-ref cg multisample samples) 1 (gfx-ref cg multisample alpha-to-coverage) 0
+          (gfx-ref cg viewport count) 1 (gfx-ref cg scissor count) 1)
+    (dotimes (i 16)
+      (setf (gfx-ref cg vertex-attribute i enable) 0))
+    (setf (gfx-ref cg vertex-attribute 0 enable) 1 (gfx-ref cg vertex-attribute 0 binding) 0
+          (gfx-ref cg vertex-attribute 0 format) rgba (gfx-ref cg vertex-attribute 0 offset) 0
+          (gfx-ref cg vertex-attribute 3 enable) 1 (gfx-ref cg vertex-attribute 3 binding) 0
+          (gfx-ref cg vertex-attribute 3 format) colfmt (gfx-ref cg vertex-attribute 3 offset) 16))
+  nil)
+
 (defun present-clear-draw (p g att mask stencil-mask stencil-ref vs fs nk x y w h)
   "PRESENT-CLEAR-MASKED / PRESENT-CLEAR-STENCIL draw, with vertex shader VS, fragment shader FS and numeric kind NK"
   (declare (type present p) (type gfx g) (type u8 att nk) (type u4 mask)
@@ -1080,63 +1136,33 @@
          (x0 (- (/ (* 2.0 (float x 1.0)) pw) 1.0)) (x1 (- (/ (* 2.0 (float (+ x w) 1.0)) pw) 1.0))
          (y0 (- (/ (* 2.0 (float y 1.0)) ph) 1.0)) (y1 (- (/ (* 2.0 (float (+ y h) 1.0)) ph) 1.0))
          (r (gfx-ref g clear r)) (gr (gfx-ref g clear g)) (b (gfx-ref g clear b)) (al (gfx-ref g clear a))
-         (rgba (vk-value VK_FORMAT_R32G32B32A32_SFLOAT))
          (colfmt (case nk
                    (1 (vk-value VK_FORMAT_R32G32B32A32_UINT))
                    (2 (vk-value VK_FORMAT_R32G32B32A32_SINT))
-                   (otherwise rgba))))
+                   (otherwise (vk-value VK_FORMAT_R32G32B32A32_SFLOAT)))))
     ;; the pipeline: the rendering's formats, the clear's shaders and vertices, its write mask
-    (present-copy-gfx cg g)
-    (dotimes (i 8)
-      (setf (gfx-ref cg color-target i format)
-            (if (and (< i 4) (/= (aref (pr-pass-color p) i) 0)) (present-surface-vk-format (gfx-ref g color-target i format)) 0)
-            (gfx-ref cg blend i enable) 0
-            (gfx-ref cg blend i write-enable) 1
-            (gfx-ref cg blend i write-mask) (if (and (= i att) (/= mask 0)) mask 0)))
-    (setf (gfx-ref cg color-target count) (pr-pass-count p)
-          (gfx-ref cg blend count) (pr-pass-count p)
-          (gfx-ref cg depth-target format)
-          (if (= (pr-pass-depth p) 0) 0 (present-surface-vk-format (gfx-ref g depth-target format)))
-          (gfx-ref cg depth-target stencil-format)
-          (if (= (pr-pass-depth p) 0) 0 (present-surface-vk-format (gfx-ref g depth-target stencil-format)))
-          (gfx-ref cg program (gfx-code shade-stage vertex) identity) vs (gfx-ref cg program (gfx-code shade-stage fragment) identity) fs
-          (gfx-ref cg primitive topology) (gfx-code topology triangle-list) (gfx-ref cg primitive restart) 0
-          (gfx-ref cg vertex-binding count) 1 (gfx-ref cg vertex-binding 0 stride) 32
-          (gfx-ref cg vertex-binding 0 input-rate) (gfx-code input-rate vertex) (gfx-ref cg vertex-binding 0 divisor) 1
-          (gfx-ref cg raster discard) 0 (gfx-ref cg raster cull-mode) (gfx-code cull-mode none)
-          (gfx-ref cg raster polygon-mode-front) (gfx-code polygon-mode fill)
-          (gfx-ref cg raster polygon-mode-back) (gfx-code polygon-mode fill)
-          (gfx-ref cg depth test) 0 (gfx-ref cg depth write) 0 (gfx-ref cg depth bounds-test) 0
-          (gfx-ref cg alpha-test enable) 0 (gfx-ref cg logic-op enable) 0
-          (gfx-ref cg multisample samples) 1 (gfx-ref cg multisample alpha-to-coverage) 0
-          (gfx-ref cg viewport count) 1 (gfx-ref cg scissor count) 1)
-    (if (= stencil-mask 0)
-        (setf (gfx-ref cg stencil test) 0)
-        (progn
-          (setf (gfx-ref cg stencil test) 1)
-          (dotimes (face 2)
-            (setf (gfx-ref cg stencil-face face fail-op) (gfx-code stencil-op keep)
-                  (gfx-ref cg stencil-face face depth-fail-op) (gfx-code stencil-op keep)
-                  (gfx-ref cg stencil-face face pass-op) (gfx-code stencil-op replace)
-                  (gfx-ref cg stencil-face face compare) (gfx-code compare-op always)
-                  (gfx-ref cg stencil-face face compare-mask) #xFF
-                  (gfx-ref cg stencil-face face write-mask) stencil-mask
-                  (gfx-ref cg stencil-face face reference) stencil-ref))))
-    (dotimes (i 16)
-      (setf (gfx-ref cg vertex-attribute i enable) 0))
-    (setf (gfx-ref cg vertex-attribute 0 enable) 1 (gfx-ref cg vertex-attribute 0 binding) 0
-          (gfx-ref cg vertex-attribute 0 format) rgba (gfx-ref cg vertex-attribute 0 offset) 0
-          (gfx-ref cg vertex-attribute 3 enable) 1 (gfx-ref cg vertex-attribute 3 binding) 0
-          (gfx-ref cg vertex-attribute 3 format) colfmt (gfx-ref cg vertex-attribute 3 offset) 16)
+    (present-init-quad-gfx p cg g vs fs colfmt 0)
+    (setf (gfx-ref cg blend count) (pr-pass-count p)
+          (gfx-ref cg logic-op enable) 0)
+    (when (and (< att 8) (/= mask 0))
+      (setf (gfx-ref cg blend att write-mask) mask))
+    (unless (= stencil-mask 0)
+      (setf (gfx-ref cg stencil test) 1)
+      (dotimes (face 2)
+        (setf (gfx-ref cg stencil-face face fail-op) (gfx-code stencil-op keep)
+              (gfx-ref cg stencil-face face depth-fail-op) (gfx-code stencil-op keep)
+              (gfx-ref cg stencil-face face pass-op) (gfx-code stencil-op replace)
+              (gfx-ref cg stencil-face face compare) (gfx-code compare-op always)
+              (gfx-ref cg stencil-face face compare-mask) #xFF
+              (gfx-ref cg stencil-face face write-mask) stencil-mask
+              (gfx-ref cg stencil-face face reference) stencil-ref)))
     (let ((pipeline (present-pipeline p cg))
           (at (logand (+ (pr-upload p) 15) (lognot 15))))
       (declare (type u64 pipeline) (type u32 at))
       (when (or (= pipeline 0) (> (+ at (* 6 32)) (pr-upload-size p)))
         (setf (pr-skipped p) (+ (pr-skipped p) 1))
         (return-from present-clear-draw nil))
-      (present-clear-vertex at x0 y0 r gr b al) (present-clear-vertex (+ at 32) x1 y0 r gr b al)
-      (present-clear-vertex (+ at 64) x1 y1 r gr b al) (present-clear-vertex (+ at 96) x0 y0 r gr b al)
-      (present-clear-vertex (+ at 128) x1 y1 r gr b al) (present-clear-vertex (+ at 160) x0 y1 r gr b al)
+      (present-quad-vertices at x0 y0 r gr x1 y1 r gr b al)
       (setf (pr-upload p) (+ at (* 6 32)))
       (unless (= pipeline (pr-pipeline p))
         (vk-emit-bind-pipeline a cb pipeline)
@@ -1154,6 +1180,77 @@
       (vka-reset a)
       (setf (pr-clears p) (+ (pr-clears p) 1))))
   nil)
+
+(defun present-draw-texture-quad (p g x0 y0 w h sx0 sy0 du dv tex-w tex-h unnorm lower-left
+                                    views samplers layouts zpass-on)
+  "draw a textured quad into G's active pass on target 0 using unit 0 in VIEWS/SAMPLERS/LAYOUTS -> 1 if drawn, 0 if skipped"
+  (declare (type present p) (type gfx g)
+           (type double-float x0 y0 w h sx0 sy0 du dv)
+           (type u32 tex-w tex-h) (type u1 unnorm lower-left zpass-on)
+           (type (simple-array u64 (20)) views samplers)
+           (type (simple-array u32 (20)) layouts))
+  (let* ((cg *present-clear-gfx*)
+         (a *present-arena*)
+         (alpha-en (gfx-ref g alpha-test enable))
+         (alpha-cmp (logand (gfx-ref g alpha-test compare) 7))
+         (alpha-ref (if (= alpha-en 1) (gfx-ref g alpha-test reference) 0.0))
+         (fs (present-texture-fs p alpha-en alpha-cmp)))
+    (declare (type u8 alpha-en alpha-cmp) (type single-float alpha-ref) (type u64 fs))
+    (when (= fs 0) (return-from present-draw-texture-quad 0))
+    (when (or (= (present-pass p g) 0) (= (aref (pr-pass-color p) 0) 0))
+      (return-from present-draw-texture-quad 0))
+    (let ((pw (pr-pass-width p))
+          (ph (pr-pass-height p)))
+      (declare (type u32 pw ph))
+      (when (or (= pw 0) (= ph 0))
+        (return-from present-draw-texture-quad 0))
+      (multiple-value-bind (nx0 ny0 nx1 ny1) (gfx-overlay-ndc-rect x0 y0 w h pw ph t)
+        (multiple-value-bind (u0 v0 u1 v1)
+            (gfx-overlay-uv-rect sx0 sy0 w h du dv (if (/= unnorm 0) 1 tex-w) (if (/= unnorm 0) 1 tex-h))
+          (declare (type single-float nx0 ny0 nx1 ny1 u0 v0 u1 v1))
+          (present-init-quad-gfx p cg g (pr-vs p) fs (vk-value VK_FORMAT_R32G32B32A32_SFLOAT) 1)
+          (let ((pipeline (present-pipeline p cg))
+                (at (present-align p))
+                (cb (pr-cb p))
+                (writes (vk-texture-writes a 1 views samplers layouts 0)))
+            (declare (type u64 pipeline writes cb) (type u32 at))
+            (when (or (= pipeline 0) (= writes 0) (> (+ at (* 6 32)) (pr-upload-size p)))
+              (vka-reset a)
+              (setf (pr-skipped p) (+ (pr-skipped p) 1))
+              (return-from present-draw-texture-quad 0))
+            (present-quad-vertices at nx0 ny0 u0 v0 nx1 ny1 u1 v1 alpha-ref 1.0)
+            (setf (pr-upload p) (+ at (* 6 32)))
+            (vk-emit-descriptors a cb (pr-layout p) (pr-device p)
+                                 (host-vkp-texture-pool) (host-vkp-texture-set-layout)
+                                 1 writes)
+            (unless (= pipeline (pr-pipeline p))
+              (vk-emit-bind-pipeline a cb pipeline)
+              (setf (pr-pipeline p) pipeline))
+            (setf (pr-kept-valid p) 0 (pr-dyn-valid p) 0 (pr-vb-valid p) 0)
+            (let ((scx (min (max (gfx-ref g scissor 0 x) 0) pw))
+                  (scy (min (max (gfx-ref g scissor 0 y) 0) ph)))
+              (declare (type (signed-byte 32) scx scy))
+              (present-emit-dynamic-state
+               p a cb 0.0 (if (/= lower-left 0) (float ph 1.0) 0.0)
+               (float pw 1.0) (if (/= lower-left 0) (- 0.0 (float ph 1.0)) (float ph 1.0))
+               0.0 1.0
+               scx scy
+               (min (gfx-ref g scissor 0 width) (- pw scx))
+               (min (gfx-ref g scissor 0 height) (- ph scy))
+               0 0 (gfx-code compare-op always)
+               (gfx-code cull-mode none) (gfx-code front-face counter-clockwise)
+               0 0 1
+               (gfx-ref g blend-constant r) (gfx-ref g blend-constant g)
+               (gfx-ref g blend-constant b) (gfx-ref g blend-constant a)))
+            (present-emit-vertex-buffer
+             p a cb 0 (present-upload-buffer-of p at) (present-upload-local p at))
+            (let ((q-on (if (= zpass-on 1) (host-vkp-query-begin) 0)))
+              (declare (type u32 q-on))
+              (vk-emit-draw a cb 6 1 0 0)
+              (when (= q-on 1)
+                (host-vkp-query-end)))
+            (vka-reset a)
+            1))))))
 
 ;;; ---- pipelines and the upload buffer ----------------------------------------------------------
 

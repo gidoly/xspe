@@ -12,6 +12,7 @@
     #:present-retire-shader #:present-texture-fs #:present-read-tile-w #:present-read-tile-h
     #:present-read-rect #:present-read-depth-stencil-rect #:present-reserve-upload
     #:present-emit-dynamic-state #:present-emit-vertex-buffer
+    #:present-sample-image #:present-quad-vertices #:present-init-quad-gfx #:present-draw-texture-quad
     #:texcache-hash #:texcache-set-hash #:texcache-check-serial
     #:texcache-set-check-serial #:texcache-invalidate
     ;; generic render-target cache (rtcache.lisp)
