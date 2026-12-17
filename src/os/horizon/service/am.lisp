@@ -1366,10 +1366,14 @@
   (am-new-event event 0))
 
 (defipc-command "nn::am::service::IApplicationFunctions" 320 "Unknown320"
-  rc-ok)
+  :outs ((out-raw (bytes #x2 2)))
+  ;; UNVERIFIED: ns1/23.0.1 dump expects 2-byte raw output; zero it
+  (sysh-zero-out out-raw 2) rc-ok)
 
 (defipc-command "nn::am::service::IApplicationFunctions" 321 "Unknown321"
-  rc-ok)
+  :outs ((out-raw (bytes #x1 1)))
+  ;; UNVERIFIED: ns2/23.0.1 dump expects 1-byte raw output; zero it
+  (sysh-zero-out out-raw 1) rc-ok)
 
 (defipc-command "nn::am::service::IApplicationFunctions" 330 "IsLanguageSelectionLimited"
   :outs ((limited b8))

@@ -126,9 +126,9 @@ ok: play statistics by uid buffer zeroed
 ipc: [bad request] nn::am::service::IApplicationFunctions cmd 111: pid 0, A 1, B 1, X 0, W 0, copy handles 0, raw 0x08
 QueryApplicationPlayStatisticsByUid bad: 3480B
 ok: QueryApplicationPlayStatisticsByUid short input rejected
-Unknown320: 0
+Unknown320: 0 00000000
 ok: Unknown320
-Unknown321: 0
+Unknown321: 0 00000000
 ok: Unknown321
 IsLanguageSelectionLimited: 0 00000000
 ok: language selection not limited
