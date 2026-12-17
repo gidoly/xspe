@@ -1723,6 +1723,12 @@ if(Python3_Interpreter_FOUND)
         ${PROJECT_SOURCE_DIR})
     add_test(NAME ci_check_tile_writes COMMAND ${Python3_EXECUTABLE}
         ${PROJECT_SOURCE_DIR}/tools/ci/test-check-tile-writes.py)
+    # generated x86/i386 DEFINSN bit-range guard (tools/ci/check-x86-gen.py): catches Intel SDM slice typos
+    # such as (byte 1 207192) or writes past operand width; then the check itself on small trees
+    add_test(NAME x86_gen_byte_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-x86-gen.py
+        ${PROJECT_SOURCE_DIR})
+    add_test(NAME ci_check_x86_gen COMMAND ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/tools/ci/test-check-x86-gen.py)
     # ctil's run cache held to runs without it (tools/ci/cache-verify.py, ctil --cache-verify): a few runs of this
     # build's ctil that the cache keeps, run again with nothing taken from a cache; then the check itself on a
     # throwaway cache, with a false green made by hand

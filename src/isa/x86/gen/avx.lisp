@@ -5377,7 +5377,7 @@
   (setq dest (dpb (bit-field (ash src1 (- (* (bit-field src2 4 2) 16))) 64 16) (byte 16 96) dest))
   (setq dest (dpb (bit-field (ash src1 (- (* (bit-field src2 6 2) 16))) 64 16) (byte 16 112) dest))
   (setq dest (dpb (bit-field src1 128 64) (byte 64 128) dest))
-  (setq dest (dpb (bit-field (ash src1 (- (* (wrap 2 src2) 16))) 192 16) (byte 1 207192) dest))
+  (setq dest (dpb (bit-field (ash src1 (- (* (wrap 2 src2) 16))) 192 16) (byte 16 192) dest))
   (setq dest (dpb (bit-field (ash src1 (- (* (bit-field src2 2 2) 16))) 192 16) (byte 16 208) dest))
   (setq dest (dpb (bit-field (ash src1 (- (* (bit-field src2 4 2) 16))) 192 16) (byte 16 224) dest))
   (setq dest (dpb (bit-field (ash src1 (- (* (bit-field src2 6 2) 16))) 192 16) (byte 16 240) dest)))

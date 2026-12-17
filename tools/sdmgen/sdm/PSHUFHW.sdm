@@ -1,0 +1,49 @@
+# PSHUFHW—Packed Shuffle High Words -- override
+# Erratum L-105: the VEX.256 section writes 'DEST[207192] := ...', a colon lost between 207 and 192, so sdmgen read
+# it as a 1-bit write at bit 207192 instead of DEST[207:192]. Here each form's section as the page has it, with
+# DEST[207:192] in vpshufhw.ymm.ymm/m256.imm8, under 'FORM <its Lisp name>'; the MMX form isn't read.
+@operation
+FORM pshufhw.xmm.xmm/m128.imm8
+DEST[63:0] := SRC[63:0];
+DEST[79:64] := (SRC >> (ORDER[1:0] * 16))[79:64];
+DEST[95:80] := (SRC >> (ORDER[3:2] * 16))[79:64];
+DEST[111:96] := (SRC >> (ORDER[5:4] * 16))[79:64];
+DEST[127:112] := (SRC >> (ORDER[7:6] * 16))[79:64];
+FORM vpshufhw.xmm.xmm/m128.imm8
+DEST[63:0] := SRC1[63:0];
+DEST[79:64] := (SRC1 >> (ORDER[1:0] * 16))[79:64];
+DEST[95:80] := (SRC1 >> (ORDER[3:2] * 16))[79:64];
+DEST[111:96] := (SRC1 >> (ORDER[5:4] * 16))[79:64];
+DEST[127:112] := (SRC1 >> (ORDER[7:6] * 16))[79:64];
+DEST[MAXVL-1:128] := 0;
+FORM vpshufhw.ymm.ymm/m256.imm8
+DEST[63:0] := SRC1[63:0];
+DEST[79:64] := (SRC1 >> (ORDER[1:0] * 16))[79:64];
+DEST[95:80] := (SRC1 >> (ORDER[3:2] * 16))[79:64];
+DEST[111:96] := (SRC1 >> (ORDER[5:4] * 16))[79:64];
+DEST[127:112] := (SRC1 >> (ORDER[7:6] * 16))[79:64];
+DEST[191:128] := SRC1[191:128];
+DEST[207:192] := (SRC1 >> (ORDER[1:0] * 16))[207:192];
+DEST[223:208] := (SRC1 >> (ORDER[3:2] * 16))[207:192];
+DEST[239:224] := (SRC1 >> (ORDER[5:4] * 16))[207:192];
+DEST[255:240] := (SRC1 >> (ORDER[7:6] * 16))[207:192];
+DEST[MAXVL-1:256] := 0;
+FORM vpshufhw.xmm.xmm/m128.imm8~2
+(KL, VL) = (8, 128), (16, 256), (32, 512)
+TMP_DEST[63:0] := SRC1[63:0];
+TMP_DEST[79:64] := (SRC1 >> (ORDER[1:0] * 16))[79:64];
+TMP_DEST[95:80] := (SRC1 >> (ORDER[3:2] * 16))[79:64];
+TMP_DEST[111:96] := (SRC1 >> (ORDER[5:4] * 16))[79:64];
+TMP_DEST[127:112] := (SRC1 >> (ORDER[7:6] * 16))[79:64];
+FOR j := 0 TO KL-1
+    i := j * 16
+    IF k1[j] OR *no writemask*
+        THEN DEST[i+15:i] := TMP_DEST[i+15:i];
+        ELSE
+            IF *merging-masking*
+                THEN *DEST[i+15:i] remains unchanged*
+                ELSE DEST[i+15:i] := 0;
+            FI;
+    FI;
+ENDFOR;
+DEST[MAXVL-1:VL] := 0;

@@ -1124,7 +1124,7 @@ static V slice(Cx* c, unsigned base, unsigned hi_x, unsigned lo_x, int index) {
         }
         h += c->slice_shift;
         l += c->slice_shift;
-        if (h - l + 1 > 512 || l < 0) return unreadable(c, "a slice it can't place"), vnone();
+        if (h - l + 1 > 512 || l < 0 || h >= 512) return unreadable(c, "a slice it can't place"), vnone();
         if (index && bn->kind == X_NAME && c->f->evex && bn->text[0] == 'k' && bn->text[1] >= '1' &&
             bn->text[1] <= '7' && !bn->text[2])
             return vconst(1);
@@ -1859,6 +1859,11 @@ static int target_store(Cx* c, unsigned t, V v, Store* st, int whole_only) {
                 hi = lo2, lo2 = tt;
             }
             w2 = (int)(hi - lo2 + 1);
+            if (lo2 < 0 || hi >= 512 || w2 > 512) return unreadable(c, "a slice it can't place"), 0;
+            if (cur.k == K_BITS && cur.w > 0 && c->f->nops > 0 && operand_of(c, c->code->nodes[base].text) >= 0) {
+                int maxw = (cur.w == 32 && sd_mode == 64 && c->f->op[0].cls == CL_GPR) ? 64 : cur.w;
+                if (hi >= maxw) return unreadable(c, "a slice it can't place"), 0;
+            }
             v = vint(fmt("(dpb %s (byte %d %lld) %s)", as_int(v), w2, lo2, as_int(cur)));
         } else if (lx == hx || n->kind != X_SLICE) {
             v = vint(fmt("(dpb %s (byte 1 %s) %s)", as_int(v), as_int(l), as_int(cur)));

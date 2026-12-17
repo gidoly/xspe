@@ -340,6 +340,7 @@ L-*n* found here.
 | L-102 | PCLMULQDQ | `define PCLMUL128(X,Y):`, loops closed by indentation, the product bit by bit (4096 steps); the VEX loops of L-100 | the same sum gathered by the second operand's bits: the first shifted left by j for each bit j that is 1 (64 steps), per lane | `PCLMULQDQ.sdm` |
 | L-103 | VINSERTI32X4, VINSERTI64X2 | `TEMP_DEST` set from SRC1, then `TMP_DEST` written; a loop over the writemask | the EVEX.256 forms, unmasked, as VINSERTI128's section | `VINSERTI128_VINSERTI32x4.sdm` |
 | L-104 | VEXTRACTI32X4, VEXTRACTI64X2 | a loop over the writemask into `TMP_DEST` | the EVEX.256 forms, unmasked, as VEXTRACTI128's register destination section | `VEXTRACTI128_VEXTRACTI32x4.sdm` |
+| L-105 | PSHUFHW | VPSHUFHW VEX.256's `DEST[207192]`, a colon lost (read as a 1-bit write at bit 207192) | `DEST[207:192]` | `PSHUFHW.sdm`, `lisp.c` |
 | L-19 | COMISD, COMISS, UCOMISD, UCOMISS | `RESULT := OrderedCompare(DEST[63:0] <> SRC[63:0]) { CASE (RESULT) OF UNORDERED: ZF,PF,CF := 111; ... }` | the compare of two operands, then each flag | the four `.sdm` |
 
 Floating-point pages (a title that says `Floating-Point`, a precision, or
