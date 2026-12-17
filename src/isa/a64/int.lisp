@@ -23,13 +23,26 @@
          (t (rotr ,w ,v ,k))))))
 
 ;; ExtendReg(m, option, shift): the low 8, 16, 32 or 64 bits of X[m] (option
-;; 0-3 unsigned, 4-7 signed), at most W - shift of them, then shifted left
+;; 0-3 unsigned, 4-7 signed), at most W - shift of them, then shifted left.
+;; When W - shift <= width (SXTX/UXTX, or W=32 SXTW/UXTW), bits >= W - shift
+;; are shifted past W and discarded by (wrap W ...), so (ash v shift) is exact.
 (defmacro extend-reg (w m option shift)
-  (let ((v (gensym "V")) (len (gensym "LEN")) (x (gensym "X")))
-    `(let* ((,v (xreg ,m ,w))
-            (,len (min (case (wrap 2 ,option) (0 8) (1 16) (2 32) (t 64)) (- ,w ,shift)))
-            (,x (bit-field ,v 0 ,len)))
-       (wrap ,w (ash (if (= (bit-at ,option 2) 1) (- ,x (ash (bit-at ,x (- ,len 1)) ,len)) ,x) ,shift)))))
+  (let ((v (gensym "V")) (o (gensym "O")) (s (gensym "S")) (rem (gensym "REM")))
+    (flet ((ext (width)
+             `(if (>= ,rem ,width)
+                  (if (= (bit-at ,o 2) 1) (sext ,width ,v) (wrap ,width ,v))
+                  ,v)))
+      `(let* ((,v (xreg ,m ,w))
+              (,o ,option)
+              (,s ,shift)
+              (,rem (- ,w ,s)))
+         (wrap ,w
+               (ash (case (wrap 2 ,o)
+                      (0 ,(ext 8))
+                      (1 ,(ext 16))
+                      (2 ,(if (and (integerp w) (<= w 32)) v (ext 32)))
+                      (t ,v))
+                    ,s))))))
 
 ;; the bits of a field of WIDTH bits from the low one, repeated through W bits (a candidate)
 (defmacro replicate (w x width)
