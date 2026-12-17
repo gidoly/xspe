@@ -256,7 +256,7 @@
 (defipc-interface "nn::ns::detail::IDocumentInterface" :fallback "quiet_ok")
 (defipc-interface "nn::prepo::detail::ipc::IPrepoService" :services ("prepo:u" "prepo:a" "prepo:a2" "prepo:m" "prepo:s") :fallback "stub_ok" :prefix "preposvc")
 (defipc-interface "nn::prepo::detail::ipc::IAsyncContext" :fallback "stub_ok" :prefix "prepoasync")
-(defipc-interface "nn::capsrv::sf::IAlbumApplicationService" :services ("caps:u" "caps:a" "caps:ss") :fallback "stub_ok" :prefix "capsapp")
+(defipc-interface "nn::capsrv::sf::IAlbumApplicationService" :services ("caps:u" "caps:ss") :fallback "stub_ok" :prefix "capsapp")
 (defipc-interface "nn::capsrv::sf::IScreenShotApplicationService" :services ("caps:su") :fallback "stub_ok" :prefix "capssu")
 (defipc-interface "nn::err::context::IWriterForApplication" :services ("ectx:aw") :fallback "stub_ok" :prefix "ectxwriter")
 (defipc-interface "nn::err::context::IContextRegistrar" :fallback "quiet_ok" :prefix "ectxreg")

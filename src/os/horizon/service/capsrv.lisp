@@ -34,7 +34,8 @@
   (setq *si-kv-5* 0)
   nil)
 
-(defipc-interface "nn::capsrv::sf::IAlbumAccessorService" :prefix "si-capsr-ialbumacce" :fallback "stub_ok")
+;; UNVERIFIED: route caps:a to IAlbumAccessorService for album accessor calls
+(defipc-interface "nn::capsrv::sf::IAlbumAccessorService" :prefix "si-capsr-ialbumacce" :services ("caps:a") :fallback "stub_ok")
 (defipc-interface "nn::capsrv::sf::IAlbumAccessorSession" :prefix "si-capsr-ialbumacce-2" :fallback "stub_ok")
 (defipc-interface "nn::capsrv::sf::IAlbumControlSession" :prefix "si-capsr-ialbumcont" :fallback "stub_ok")
 (defipc-interface "nn::capsrv::sf::IScreenShotService" :prefix "si-capsr-iscreensho" :fallback "stub_ok")

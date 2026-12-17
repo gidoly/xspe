@@ -64,3 +64,13 @@
 
 (request 4 5 '())
 (send *usb-ds* "usb:ds ClearDeviceData" 8)
+
+;;; ---- caps:a IAlbumAccessorService -------------------------------------------------------------
+
+(defparameter *caps-a* (sm-open "caps:a"))
+
+(request 4 0 '(0))
+(send *caps-a* "caps:a GetAlbumFileCount" 10)
+
+(request 4 1 '(0) :b (list (list +buf+ 64)))
+(send *caps-a* "caps:a GetAlbumFileList" 10)
