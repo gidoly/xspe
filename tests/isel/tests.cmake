@@ -30,6 +30,11 @@ xspe_eval_test(isel_insnword ${XSPE_CORE} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR
 # names proved
 xspe_eval_test(isel_rview ${XSPE_CORE} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/tests/core/rview.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rview.lisp)
+# verify-plans compares declared :registers (:write ...) files between cpu and cpu-call
+add_test(NAME isel_verify_call_regs
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_verify_call_regs.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${XSPE_ISEL_CORE}
+        ${CMAKE_CURRENT_LIST_DIR}/verifycall.lisp)
+set_tests_properties(isel_verify_call_regs PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 # the PPU's float instructions under an hle build (the kit's, tests/isa/spu/hlebuild.lisp after core) and what
 # keeps each from x86-64 code (the float work's yardstick)
 xspe_eval_test(isel_ppu_floats ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa/spu/hlebuild.lisp ${XSPE_PPC} ${XSPE_SPU}

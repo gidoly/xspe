@@ -771,7 +771,17 @@
                                    (let ((sref (call-slot-reader isa sl-name)))
                                      (when sref
                                        (unless (equalp (funcall sref cpu) (funcall sref cpu-call))
-                                         (setq good nil))))))
+                                         (setq good nil)))))
+                                 ;; Compare every element of declared written register files between
+                                 ;; the guest CPU and the host-called CPU before exempting them from
+                                 ;; the unchanged-from-initial-state check below.
+                                 (dolist (rf-name (core:call-writes-regs call-info))
+                                   (let ((rf (core::regs-file isa rf-name nil)))
+                                     (when (and rf (not (core::rf-view-p rf)))
+                                       (let ((rref (state-access isa rf-name)))
+                                         (dotimes (i (or (core::rf-count rf) 1))
+                                           (unless (equalp (funcall rref cpu i) (funcall rref cpu-call i))
+                                             (setq good nil))))))))
                                (dolist (e expect)
                                  (unless (assoc (car e) state :test #'equal)
                                    (if (string= (car (car e)) (symbol-name gname))
@@ -792,8 +802,10 @@
                                                     (or (member (car (car x)) clobbered
                                                                 :test (lambda (a b) (string= a (symbol-name b))))
                                                         (and call-info cpu-call
-                                                             (member (car (car x)) (core:call-writes-slots call-info)
-                                                                     :test (lambda (a b) (string= a (symbol-name b)))))))
+                                                             (or (member (car (car x)) (core:call-writes-slots call-info)
+                                                                         :test (lambda (a b) (string= a (symbol-name b))))
+                                                                 (member (car (car x)) (core:call-writes-regs call-info)
+                                                                         :test (lambda (a b) (string= a (symbol-name b))))))))
                                                t
                                                (if e
                                                (= (if (string= (car (car x)) (symbol-name gname))
