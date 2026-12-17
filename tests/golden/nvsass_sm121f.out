@@ -1,6 +1,5 @@
 model=sm121f sm=sm_121f arch=:BLACKWELL-GEFORCE bits=128 gpr=255 ugpr=63
 has control-words=NIL uniform=T tensor=T qmma=T
-case=blackwell-128 cost-model=nvsass-sm120
-base=IADD3 IMAD UIADD3 class=:FXU-WITHOUT-DUALALU pipe=:INT-PIPE units=2006
-ffma-units=2004 qmma-units=2029 pair-iadd3=6 pair-ffma=4 occ=NIL/NIL
+case=blackwell-128 cost-model=nil
+no-cost op-class=NIL op-pipe=NIL units=NIL pair=NIL occ=NIL
 [exit 0]

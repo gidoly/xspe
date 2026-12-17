@@ -8,13 +8,19 @@ foreach(_m sm53 sm75 sm80 sm86 sm87 sm89 sm90 sm90a sm100 sm103 sm110 sm120 sm12
     string(TOUPPER ${_m} _M)
     xspe_eval_test(nvsass_${_m} ${XSPE_CORE} ${XSPE_NVSASS_${_M}} ${nvsass_t}/core.lisp)
 endforeach()
-xspe_eval_test(nvsass_all_costs ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${XSPE_NVSASS_ALL_COSTS} ${nvsass_t}/all_costs.lisp)
+xspe_eval_test(nvsass_cost_api ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${nvsass_t}/cost_api.lisp)
 xspe_eval_test(nvsass_sidl_api ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${nvsass_t}/sidl_api.lisp)
 if(XSPE_DOCUMENTSASS_DIR)
     add_test(NAME nvsass_sidl_build
         COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target nvsass_sidl_gen)
     set_tests_properties(nvsass_sidl_build PROPERTIES FIXTURES_SETUP nvsass_sidl_tables)
+    add_test(NAME nvsass_cost_build
+        COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target nvsass_cost_gen)
+    set_tests_properties(nvsass_cost_build PROPERTIES FIXTURES_SETUP nvsass_cost_tables)
 endif()
+add_test(NAME nvsass_all_costs
+    COMMAND $<TARGET_FILE:ctil> --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${XSPE_NVSASS_ALL_COSTS} ${nvsass_t}/all_costs.lisp)
 add_test(NAME nvsass_sidl
     COMMAND $<TARGET_FILE:ctil> --eval ${xspe_ctil_cache_args}
         ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${XSPE_NVSASS_ALL_SIDL} ${nvsass_t}/sidl.lisp)
@@ -32,7 +38,9 @@ xspe_eval_test(sm86_batch ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${nvsass_t}/sm86_batc
 xspe_eval_test(sm86_prog ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${nvsass_t}/sm86_prog.lisp ${nvsass_t}/sm86_run.lisp)
 xspe_lower_test(sm86 ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${nvsass_t}/sm86_prog.lisp)
 xspe_eval_test(sm86_asm ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${nvsass_t}/sm86_asm.lisp)
-xspe_eval_test(sm86_cost ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${nvsass_t}/sm86_cost.lisp)
+add_test(NAME sm86_cost
+    COMMAND $<TARGET_FILE:ctil> --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${nvsass_t}/sm86_cost.lisp)
 xspe_eval_test(sm86_host ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${nvsass_t}/sm86_host.lisp)
 set(XSPE_MESA_DIR "" CACHE PATH "a Mesa checkout, for sm53_witness and sm86_enc_nak (docs/refs.md [MESAGM107], [NAK])")
 if(XSPE_REGEN AND XSPE_MESA_DIR)
@@ -49,7 +57,16 @@ xspe_eval_test(sm89_sem ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${nvsass_t}/sm89_sem.li
 xspe_eval_test(sm89_prog ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${nvsass_t}/sm89_prog.lisp ${nvsass_t}/sm89_run.lisp)
 xspe_lower_test(sm89 ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${nvsass_t}/sm89_prog.lisp)
 xspe_eval_test(sm89_asm ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${nvsass_t}/sm89_asm.lisp)
-xspe_eval_test(sm89_cost ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${nvsass_t}/sm89_cost.lisp)
+add_test(NAME sm89_cost
+    COMMAND $<TARGET_FILE:ctil> --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${nvsass_t}/sm89_cost.lisp)
+set_tests_properties(nvsass_all_costs sm86_cost sm89_cost PROPERTIES
+    SKIP_REGULAR_EXPRESSION "skipped: no DocumentSASS dir"
+    PASS_REGULAR_EXPRESSION "PASS")
+if(XSPE_DOCUMENTSASS_DIR)
+    set_tests_properties(nvsass_all_costs sm86_cost sm89_cost PROPERTIES
+        FIXTURES_REQUIRED "nvsass_cost_tables;nvsass_sidl_tables")
+endif()
 xspe_eval_test(sm89_emit ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${nvsass_t}/sm89_emit.lisp)
 xspe_eval_test(sm89_grv ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/sm89grv.lisp ${nvsass_t}/sm89_grv.lisp)

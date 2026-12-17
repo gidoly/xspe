@@ -7,8 +7,11 @@
 (let* ((h (sm89-insn-host))
        (ts (sm89-pair-tilings h)))
   (print-pair-tilings 'isa.nvsass::sm89 ts
-                      :header (format nil "sm89 tiles: ~D (DocumentSASS nvsass-sm89 cost model)"
-                                      (length (sm89-insn-tiles)))
+                      :header (format nil "sm89 tiles: ~D (~A)"
+                                      (length (sm89-insn-tiles))
+                                      (if (core:find-cost-model 'isa.nvsass::nvsass-sm89 nil)
+                                          "DocumentSASS nvsass-sm89 cost model"
+                                          "generic fallback cost"))
                       :verify-fn (lambda (name plan dest traps samples)
                                    (verify-insn-pair 'isa.nvsass::sm89 h name plan dest traps samples))
                       :traps-p nil

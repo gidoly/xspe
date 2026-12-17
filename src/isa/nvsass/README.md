@@ -12,13 +12,11 @@
 - `sm90`, `sm90a` (`model/sm90.lisp`, `model/sm90a.lisp`, `cost/sm90.lisp`): Hopper (GH100) — WGMMA, TMA, DPX, DocumentSASS cost model `nvsass-sm90`
 - `sm100`, `sm100a`, `sm100f`, `sm103`, `sm103a`, `sm103f`, `sm110`, `sm110a`, `sm110f`, `sm120`, `sm120a`, `sm120f`, `sm121`, `sm121a`, `sm121f` (`model/sm1*.lisp`, `cost/sm1*.lisp`): Blackwell family DocumentSASS models (`nvsass-sm100`, `nvsass-sm103`, `nvsass-sm110`, `nvsass-sm120`)
 
-Per-model CMake file lists `XSPE_NVSASS_<MODEL>`, `XSPE_NVSASS_ALL_COSTS`, and `XSPE_NVSASS_ALL_SIDL` are generated from `model/*.lisp`, `cost/sm*.lisp`, and (when `-DXSPE_DOCUMENTSASS_DIR=<dir>` is provided) build-time `gen/nvsass/sidl-sm*.lisp`, and tested in [`tests/isa/nvsass/tests.cmake`](../../../tests/isa/nvsass/tests.cmake).
+Per-model CMake file lists `XSPE_NVSASS_<MODEL>`, `XSPE_NVSASS_ALL_COSTS`, and `XSPE_NVSASS_ALL_SIDL` are built from `model/*.lisp` and (when `-DXSPE_DOCUMENTSASS_DIR=<dir>` is provided) build-time `gen/nvsass/{cost,sidl}-sm*.lisp`, and tested in [`tests/isa/nvsass/tests.cmake`](../../../tests/isa/nvsass/tests.cmake).
 
 ## Shared DocumentSASS Cost & SIDL Encoding Layers
 
-`cost.lisp` provides a single shared scheduling and latency query API over all 9 `:isa.nvsass` DocumentSASS cost models (`nvsass-default-cost-model`, `nvsass-mnemonic-base`, `nvsass-op-sets-of`, `nvsass-op-class`, `nvsass-op-pipe`, `nvsass-insn-cost`, `nvsass-insn-cost-units`, `nvsass-pair-latency`, and `nvsass-pipeline-occupancy`).
-
-`sidl.lisp` loads the generated DocumentSASS SIDL class encoding tables from `${CMAKE_BINARY_DIR}/gen/nvsass/sidl-sm{75,80,86,89,90,100,103,110,120}.lisp` at build time when configured with `-DXSPE_DOCUMENTSASS_DIR=<dir>` (via `tools/isagen/nvsass.lisp`, target `nvsass_sidl_gen`; nothing `nvdisasm`-derived is committed) and works cleanly with empty tables when absent. It exposes `nvsass-sidl-arch`, `nvsass-sidl-count`, `nvsass-sidl-by-class`, `nvsass-sidl-by-mnemonic`, `nvsass-sidl-decode`, `nvsass-sidl-field`, and `nvsass-sidl-extract`.
+`cost.lisp` provides a single shared scheduling and latency query API over all 9 `:isa.nvsass` DocumentSASS cost models (`nvsass-default-cost-model`, `nvsass-mnemonic-base`, `nvsass-op-sets-of`, `nvsass-op-class`, `nvsass-op-pipe`, `nvsass-insn-cost`, `nvsass-insn-cost-units`, `nvsass-pair-latency`, and `nvsass-pipeline-occupancy`). Both `cost-sm*.lisp` and `sidl-sm*.lisp` are generated into `${CMAKE_BINARY_DIR}/gen/nvsass/` at build time only when `-DXSPE_DOCUMENTSASS_DIR=<dir>` is supplied (`tools/isagen/nvsass_cost.lisp` and `tools/isagen/nvsass.lisp`, targets `nvsass_cost_gen` and `nvsass_sidl_gen`; nothing `nvdisasm`-derived is committed), and both layers return `NIL` cleanly when no generated tables are present.
 
 ## Roadmap
 

@@ -13,8 +13,13 @@
     "Operand-form suffixes stripped to obtain the canonical SASS mnemonic.")
 
   (defun nvsass-default-cost-model ()
-    "Default DocumentSASS cost model symbol for the active nvsass model, or NIL."
-    (model-prop (nvsass-model) :cost-model))
+    "Default DocumentSASS cost model symbol for the active nvsass model when loaded, or NIL."
+    (let ((cm (model-prop (nvsass-model) :cost-model)))
+      (and cm (find-cost-model cm nil) cm)))
+
+  (defun %nvsass-cost-model (model)
+    "Resolve MODEL symbol or cost-model struct cleanly, returning NIL if not loaded."
+    (and model (find-cost-model model nil)))
 
   (defun nvsass-mnemonic-base (op)
     "Canonical uppercase SASS mnemonic string for instruction symbol or string OP."
@@ -32,19 +37,19 @@
 
   (defun nvsass-op-sets-of (op &optional (model (nvsass-default-cost-model)))
     "List of scheduling op-set keywords in MODEL that contain OP's canonical mnemonic."
-    (when model
-      (let* ((m (find-cost-model model))
-             (mnem (nvsass-mnemonic-base op))
-             (op-sets (getf (costm-props m) :op-sets))
-             (out nil))
-        (dolist (entry op-sets (nreverse out))
-          (when (member mnem (cdr entry) :test #'string=)
-            (push (car entry) out))))))
+    (let ((m (%nvsass-cost-model model)))
+      (when m
+        (let ((mnem (nvsass-mnemonic-base op))
+              (op-sets (getf (costm-props m) :op-sets))
+              (out nil))
+          (dolist (entry op-sets (nreverse out))
+            (when (member mnem (cdr entry) :test #'string=)
+              (push (car entry) out)))))))
 
   (defun nvsass-op-class (op &optional (model (nvsass-default-cost-model)))
     "Primary defcostmodel row class keyword for OP in MODEL (e.g. :fxu-ops, :imad-op, :udp-subset)."
-    (when model
-      (let ((m (find-cost-model model)))
+    (let ((m (%nvsass-cost-model model)))
+      (when m
         (dolist (cls (nvsass-op-sets-of op m))
           (when (and (not (member cls '(:mio-cbu-ops :all-ops :all-ops-without-cbu)))
                      (cost-class-entry m cls))
@@ -56,20 +61,21 @@
 
   (defun nvsass-op-pipe (op &optional (model (nvsass-default-cost-model)))
     "Hardware execution pipe keyword for OP in MODEL (e.g. :int-pipe, :fmalighter-pipe, :udp-pipe)."
-    (when model
-      (dolist (cls (nvsass-op-sets-of op model))
-        (let* ((name (symbol-name cls))
-               (len (length name)))
-          (when (and (> len 5) (string= "-PIPE" (subseq name (- len 5))))
-            (return-from nvsass-op-pipe cls))))
-      nil))
+    (let ((m (%nvsass-cost-model model)))
+      (when m
+        (dolist (cls (nvsass-op-sets-of op m))
+          (let* ((name (symbol-name cls))
+                 (len (length name)))
+            (when (and (> len 5) (string= "-PIPE" (subseq name (- len 5))))
+              (return-from nvsass-op-pipe cls))))
+        nil)))
 
   (defun nvsass-insn-cost (op &optional (model (nvsass-default-cost-model)))
     "-> (values cost-entry class) for SASS instruction OP under MODEL."
-    (when model
-      (let* ((m (find-cost-model model))
-             (cls (nvsass-op-class op m)))
-        (values (and cls (cost-class-entry m cls)) cls))))
+    (let ((m (%nvsass-cost-model model)))
+      (when m
+        (let ((cls (nvsass-op-class op m)))
+          (values (and cls (cost-class-entry m cls)) cls)))))
 
   (defun nvsass-insn-cost-units (op &optional (model (nvsass-default-cost-model)))
     "Integer BURS cost units (round(1000*rtp) + round(lat)) for OP under MODEL, or NIL."
@@ -81,38 +87,38 @@
      (:true-gpr, :output-gpr, :anti-gpr, :true-ugpr, :true-pred, :true-upred, ...).
      PRODUCER and CONSUMER may be instruction names/mnemonics or op-set keywords.
      Returns NIL if MODEL is NIL or no pairwise entry exists in TABLE."
-    (when model
-      (let* ((m (find-cost-model model))
-             (mat (getf (costm-props m) table))
-             (p-sets (if (keywordp producer) (list producer) (nvsass-op-sets-of producer m)))
-             (c-sets (if (keywordp consumer) (list consumer) (nvsass-op-sets-of consumer m))))
-        (dolist (ps p-sets)
-          (let ((row (assoc ps mat)))
-            (when row
-              (dolist (cs c-sets)
-                (let ((cell (assoc cs (cdr row))))
-                  (when cell
-                    (return-from nvsass-pair-latency (second cell))))))))
-        nil)))
+    (let ((m (%nvsass-cost-model model)))
+      (when m
+        (let* ((mat (getf (costm-props m) table))
+               (p-sets (if (keywordp producer) (list producer) (nvsass-op-sets-of producer m)))
+               (c-sets (if (keywordp consumer) (list consumer) (nvsass-op-sets-of consumer m))))
+          (dolist (ps p-sets)
+            (let ((row (assoc ps mat)))
+              (when row
+                (dolist (cs c-sets)
+                  (let ((cell (assoc cs (cdr row))))
+                    (when cell
+                      (return-from nvsass-pair-latency (second cell))))))))
+          nil))))
 
   (defun nvsass-pipeline-occupancy (op &optional (model (nvsass-default-cost-model)))
     "-> (values resource-keyword cycles) from MODEL's :pipeline-occupancy table for OP, or NIL."
-    (when model
-      (let* ((m (find-cost-model model))
-             (occ (getf (costm-props m) :pipeline-occupancy))
-             (sets (nvsass-op-sets-of op m))
-             (primary (nvsass-op-class op m)))
-        (when primary
-          (let ((hit (assoc primary occ)))
-            (when hit
-              (return-from nvsass-pipeline-occupancy (values (second hit) (third hit))))))
-        (dolist (cls sets)
-          (unless (member cls '(:all-ops :all-ops-without-bar :all-ops-without-cbu :mio-cbu-ops))
+    (let ((m (%nvsass-cost-model model)))
+      (when m
+        (let* ((occ (getf (costm-props m) :pipeline-occupancy))
+               (sets (nvsass-op-sets-of op m))
+               (primary (nvsass-op-class op m)))
+          (when primary
+            (let ((hit (assoc primary occ)))
+              (when hit
+                (return-from nvsass-pipeline-occupancy (values (second hit) (third hit))))))
+          (dolist (cls sets)
+            (unless (member cls '(:all-ops :all-ops-without-bar :all-ops-without-cbu :mio-cbu-ops))
+              (let ((hit (assoc cls occ)))
+                (when hit
+                  (return-from nvsass-pipeline-occupancy (values (second hit) (third hit)))))))
+          (dolist (cls sets)
             (let ((hit (assoc cls occ)))
               (when hit
-                (return-from nvsass-pipeline-occupancy (values (second hit) (third hit)))))))
-        (dolist (cls sets)
-          (let ((hit (assoc cls occ)))
-            (when hit
-              (return-from nvsass-pipeline-occupancy (values (second hit) (third hit))))))
-        nil))))
+                (return-from nvsass-pipeline-occupancy (values (second hit) (third hit))))))
+          nil)))))

@@ -67,10 +67,12 @@
                expr)))))
 
   (defun sm89-tile-cost (op &optional kind)
-    "Instruction cost in DocumentSASS SM89-SASS cost units for OP (symbol or (symbol . fields))."
+    "Instruction cost in DocumentSASS SM89-SASS cost units for OP, or uniform 2000 when absent."
     (declare (ignore kind))
-    (or (isa.nvsass:nvsass-insn-cost-units (if (consp op) (car op) op) 'isa.nvsass::nvsass-sm89)
-        1000000))
+    (if (core:find-cost-model 'isa.nvsass::nvsass-sm89 nil)
+        (or (isa.nvsass:nvsass-insn-cost-units (if (consp op) (car op) op) 'isa.nvsass::nvsass-sm89)
+            1000000)
+        2000))
 
   (defun sm89-scalar-tile-cost (op kind)
     (sm89-tile-cost op kind))

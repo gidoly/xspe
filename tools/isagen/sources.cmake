@@ -20,39 +20,46 @@ endif()
 set(XSPE_T210_TRM "" CACHE FILEPATH
     "the Tegra X1 TRM, a PDF ([T210TRM]): with XSPE_REGEN, the input of src/dev/soc/tegra/gen/xusb.lisp")
 set(XSPE_DOCUMENTSASS_DIR "" CACHE PATH
-    "DocumentSASS extracted sm_*_instructions.txt directory ([DOCUMENTSASS]): generates build/gen/nvsass/sidl-sm*.lisp at build time")
+    "DocumentSASS extracted sm_*_{instructions,latencies}.txt directory ([DOCUMENTSASS]): generates build/gen/nvsass/{sidl,cost}-sm*.lisp at build time")
 
-# DocumentSASS SIDL instruction encodings for NVIDIA SASS SM75..SM121f: generated into the build dir
-# when -DXSPE_DOCUMENTSASS_DIR=<dir> is supplied (nothing nvdisasm-derived is committed).
+# DocumentSASS SIDL encodings & scheduling cost models for NVIDIA SASS SM75..SM121f: generated
+# into the build dir when -DXSPE_DOCUMENTSASS_DIR=<dir> is supplied (nothing nvdisasm-derived is committed).
 if(XSPE_DOCUMENTSASS_DIR)
-    set(_xspe_sidl_inputs
-        "${XSPE_ISAGEN_DIR}/core/package.lisp|${XSPE_ISAGEN_DIR}/core/text.lisp|${XSPE_ISAGEN_DIR}/core/scan.lisp|${XSPE_ISAGEN_DIR}/nvsass.lisp")
-    set(_xspe_sidl_outputs)
-    foreach(_sm 75 80 86 89 90 100 103 110 120)
-        set(_in_txt "${XSPE_DOCUMENTSASS_DIR}/sm_${_sm}_instructions.txt")
-        if(NOT EXISTS "${_in_txt}")
-            message(FATAL_ERROR "XSPE_DOCUMENTSASS_DIR=${XSPE_DOCUMENTSASS_DIR}: missing sm_${_sm}_instructions.txt")
-        endif()
-        set(_setfile "${CMAKE_BINARY_DIR}/isagen/sets/nvsass_sidl_sm${_sm}.txt")
-        set(_out_lisp "${CMAKE_BINARY_DIR}/gen/nvsass/sidl-sm${_sm}.lisp")
-        set(_sets_content "in=${_in_txt}\nsm=sm${_sm}\n")
-        set(_old_sets "")
-        if(EXISTS "${_setfile}")
-            file(READ "${_setfile}" _old_sets)
-        endif()
-        if(NOT _old_sets STREQUAL "${_sets_content}")
-            file(WRITE "${_setfile}" "${_sets_content}")
-        endif()
-        add_custom_command(
-            OUTPUT "${_out_lisp}"
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${_xspe_sidl_inputs}"
-                -DSETFILE=${_setfile} -DOUT=${_out_lisp} -P ${XSPE_ISAGEN_DIR}/run.cmake
-            DEPENDS ctil "${XSPE_ISAGEN_DIR}/nvsass.lisp" "${_in_txt}" "${_setfile}"
-            COMMENT "isagen nvsass.lisp: generating gen/nvsass/sidl-sm${_sm}.lisp"
-            VERBATIM)
-        list(APPEND _xspe_sidl_outputs "${_out_lisp}")
+    foreach(_spec "sidl|nvsass|instructions|nvsass_sidl_gen" "cost|nvsass_cost|latencies|nvsass_cost_gen")
+        string(REPLACE "|" ";" _parts "${_spec}")
+        list(GET _parts 0 _kind)
+        list(GET _parts 1 _src)
+        list(GET _parts 2 _suffix)
+        list(GET _parts 3 _target)
+        set(_gen_inputs
+            "${XSPE_ISAGEN_DIR}/core/package.lisp|${XSPE_ISAGEN_DIR}/core/text.lisp|${XSPE_ISAGEN_DIR}/core/scan.lisp|${XSPE_ISAGEN_DIR}/${_src}.lisp")
+        set(_gen_outputs)
+        foreach(_sm 75 80 86 89 90 100 103 110 120)
+            set(_in_txt "${XSPE_DOCUMENTSASS_DIR}/sm_${_sm}_${_suffix}.txt")
+            if(NOT EXISTS "${_in_txt}")
+                message(FATAL_ERROR "XSPE_DOCUMENTSASS_DIR=${XSPE_DOCUMENTSASS_DIR}: missing sm_${_sm}_${_suffix}.txt")
+            endif()
+            set(_setfile "${CMAKE_BINARY_DIR}/isagen/sets/nvsass_${_kind}_sm${_sm}.txt")
+            set(_out_lisp "${CMAKE_BINARY_DIR}/gen/nvsass/${_kind}-sm${_sm}.lisp")
+            set(_sets_content "in=${_in_txt}\nsm=sm${_sm}\n")
+            set(_old_sets "")
+            if(EXISTS "${_setfile}")
+                file(READ "${_setfile}" _old_sets)
+            endif()
+            if(NOT _old_sets STREQUAL "${_sets_content}")
+                file(WRITE "${_setfile}" "${_sets_content}")
+            endif()
+            add_custom_command(
+                OUTPUT "${_out_lisp}"
+                COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${_gen_inputs}"
+                    -DSETFILE=${_setfile} -DOUT=${_out_lisp} -P ${XSPE_ISAGEN_DIR}/run.cmake
+                DEPENDS ctil "${XSPE_ISAGEN_DIR}/${_src}.lisp" "${_in_txt}" "${_setfile}"
+                COMMENT "isagen ${_src}.lisp: generating gen/nvsass/${_kind}-sm${_sm}.lisp"
+                VERBATIM)
+            list(APPEND _gen_outputs "${_out_lisp}")
+        endforeach()
+        add_custom_target(${_target} DEPENDS ${_gen_outputs})
     endforeach()
-    add_custom_target(nvsass_sidl_gen DEPENDS ${_xspe_sidl_outputs})
 endif()
 
 # The generators that read another project's files: only with -DXSPE_REGEN=ON.
