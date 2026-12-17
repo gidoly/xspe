@@ -1277,19 +1277,24 @@
      (setf (aref ,entry-arr ,slot) ,base
            (aref ,end-arr ,slot) (+ ,base ,words))))
 
-(defun mxgfx-tex-layer-bytes (comps w h d levels bl pitch bh bd)
+(defun mxgfx-tex-layer-bytes (comps w h d levels bl pitch bh bd &optional (is-3d (> d 1)) (shrink-l0 t))
   "Guest byte stride from one array/cube layer to the next across LEVELS mip levels."
   (declare (type (unsigned-byte 32) comps w h d levels pitch bh bd))
-  (let ((sz 0))
-    (declare (type (unsigned-byte 64) sz))
+  (let ((ed (if is-3d d 1))
+        (sz 0))
+    (declare (type (unsigned-byte 32) ed) (type (unsigned-byte 64) sz))
     (dotimes (l levels)
-      (setq sz (+ sz (mxgfx-tex-level-bytes comps w h d bl pitch bh bd l))))
-    (if bl
+      (setq sz (+ sz (if (or shrink-l0 (not bl))
+                         (mxgfx-tex-level-bytes comps w h ed bl pitch bh bd l)
+                         (multiple-value-bind (lw lh ld lwb lrows) (mxgfx-tex-level-geom comps w h ed l)
+                           (declare (ignore lw lh) (type (unsigned-byte 32) ld lwb lrows))
+                           (isa.sm53:mx-bl-size lwb lrows ld (mxgfx-mip-bh bh lrows l)
+                                                (if is-3d (mxgfx-mip-bd bd ld l) 0)))))))
+    (if (and bl (not is-3d) (> levels 1))
         (let* ((rows0 (isa.sm53::mx-tex-block-rows comps h))
-               (abh (gfx-bl-level-bh rows0 bh))
-               (abd (gfx-bl-level-bd d bd 0))
-               (al (ash 512 (+ abh abd))))
-          (declare (type (unsigned-byte 32) rows0 abh abd) (type (unsigned-byte 64) al))
+               (abh (if shrink-l0 (gfx-bl-level-bh rows0 bh) bh))
+               (al (ash 512 abh)))
+          (declare (type (unsigned-byte 32) rows0 abh) (type (unsigned-byte 64) al))
           (* (floor (+ sz al -1) al) al))
         sz)))
 
@@ -1458,12 +1463,13 @@
   (declare (type (unsigned-byte 32) raw-d))
   (cond (is-cube 6) ((not d3) (max 1 raw-d)) (t 1)))
 
-(defun mxgfx-unit-dim-ok-p (d3 is-cube is-array dim)
-  "Non-nil when texture shape (D3, IS-CUBE, IS-ARRAY) matches shader sample dimension DIM."
+(defun mxgfx-unit-dim-ok-p (d3 is-cube is-array dim &optional (arrayed is-array))
+  "Non-nil when texture shape (D3, IS-CUBE, IS-ARRAY) matches shader sample dimension DIM and ARRAYED."
   (declare (type (unsigned-byte 8) dim))
-  (and (not (and is-array (or d3 is-cube)))
+  (and (not (and is-array d3))
        (eq d3 (= dim (gfx-code shade-dim dim-3d)))
-       (eq is-cube (= dim (gfx-code shade-dim dim-cube)))))
+       (eq is-cube (= dim (gfx-code shade-dim dim-cube)))
+       (eq (not is-array) (not arrayed))))
 
 (defun mxgfx-tsc-sampler-key (force-cmp int-p tsc)
   "64-bit FNV-1a key for FORCE-CMP, INT-P, and 8-word Maxwell TSC descriptor array TSC."
@@ -1476,26 +1482,40 @@
 
 (defmacro mxgfx-with-clamped-sampler (gfx u force-cmp int-p &body body)
   "Temporarily clamp sampler U in GFX for FORCE-CMP / INT-P while evaluating BODY, then restore."
-  (let ((sc (gensym "SC")) (sn (gensym "SN")) (sg (gensym "SG")) (sp (gensym "SP")) (sa (gensym "SA")))
+  (let ((sc (gensym "SC")) (sn (gensym "SN")) (sg (gensym "SG")) (sp (gensym "SP")) (sa (gensym "SA"))
+        (sau (gensym "SAU")) (sav (gensym "SAV")) (saw (gensym "SAW")))
     `(let ((,sc (gfx-ref ,gfx sampler ,u compare-enable))
            (,sn (gfx-ref ,gfx sampler ,u min-filter))
            (,sg (gfx-ref ,gfx sampler ,u mag-filter))
            (,sp (gfx-ref ,gfx sampler ,u mipmap-mode))
-           (,sa (gfx-ref ,gfx sampler ,u anisotropy)))
-       (declare (type (unsigned-byte 8) ,sc ,sn ,sg ,sp) (type single-float ,sa))
+           (,sa (gfx-ref ,gfx sampler ,u anisotropy))
+           (,sau (gfx-ref ,gfx sampler ,u address-u))
+           (,sav (gfx-ref ,gfx sampler ,u address-v))
+           (,saw (gfx-ref ,gfx sampler ,u address-w)))
+       (declare (type (unsigned-byte 8) ,sc ,sn ,sg ,sp ,sau ,sav ,saw) (type single-float ,sa))
        (when (or (= ,force-cmp 0) (/= ,int-p 0))
          (setf (gfx-ref ,gfx sampler ,u compare-enable) 0))
        (when (/= ,int-p 0)
          (setf (gfx-ref ,gfx sampler ,u min-filter) (gfx-code filter nearest)
                (gfx-ref ,gfx sampler ,u mag-filter) (gfx-code filter nearest)
-               (gfx-ref ,gfx sampler ,u mipmap-mode) (gfx-code mipmap-mode nearest)
-               (gfx-ref ,gfx sampler ,u anisotropy) 1.0))
+               (gfx-ref ,gfx sampler ,u anisotropy) 1.0)
+         (when (= ,sp (gfx-code mipmap-mode linear))
+           (setf (gfx-ref ,gfx sampler ,u mipmap-mode) (gfx-code mipmap-mode nearest)))
+         (when (= ,sau (gfx-code address-mode clamp-to-border))
+           (setf (gfx-ref ,gfx sampler ,u address-u) (gfx-code address-mode clamp-to-edge)))
+         (when (= ,sav (gfx-code address-mode clamp-to-border))
+           (setf (gfx-ref ,gfx sampler ,u address-v) (gfx-code address-mode clamp-to-edge)))
+         (when (= ,saw (gfx-code address-mode clamp-to-border))
+           (setf (gfx-ref ,gfx sampler ,u address-w) (gfx-code address-mode clamp-to-edge))))
        (prog1 (progn ,@body)
          (setf (gfx-ref ,gfx sampler ,u compare-enable) ,sc
                (gfx-ref ,gfx sampler ,u min-filter) ,sn
                (gfx-ref ,gfx sampler ,u mag-filter) ,sg
                (gfx-ref ,gfx sampler ,u mipmap-mode) ,sp
-               (gfx-ref ,gfx sampler ,u anisotropy) ,sa)))))
+               (gfx-ref ,gfx sampler ,u anisotropy) ,sa
+               (gfx-ref ,gfx sampler ,u address-u) ,sau
+               (gfx-ref ,gfx sampler ,u address-v) ,sav
+               (gfx-ref ,gfx sampler ,u address-w) ,saw)))))
 
 (defun mxgfx-clear-rect-info (gfx)
   "Compute clamped clear rectangle and active masks -> (values x0 y0 cw ch pw ph cmask aspects)."
