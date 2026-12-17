@@ -139,13 +139,14 @@
         (= (mod (rtti-name-hash (string-downcase (symbol-name (insn-name insn)))) parts) part)))
 
   (defun guest-plans (isa host &key names (part 0) (parts 1) (seeds (guest-seeds isa)) (strategy :cover)
-                                    (limit *auto-pair-limit*))
+                                    (limit *auto-pair-limit*) narrow-scalar)
     "the plans of ISA's instructions on HOST (an isel table), every one of them (or of NAMES), the PART-th of
      PARTS (hashed deterministically by instruction name modulo PARTS), SEEDS GUEST-FRONT's (the fields of a mode
      slot planned at one value each, front.lisp; the guest's, GUEST-SEEDS: seeds.lisp), STRATEGY GUEST-SEARCH's
      (:cover, or :best: each case's cheapest proved plan of the cover, the e-graph and enumeration, search.lisp's
-     BEST-SEARCH-VARIANTS), LIMIT the clock's stop of each instruction (*AUTO-PAIR-LIMIT*'s): -> (values
-     plans refusals), PLANS
+     BEST-SEARCH-VARIANTS), LIMIT the clock's stop of each instruction (*AUTO-PAIR-LIMIT*'s), NARROW-SCALAR
+     GUEST-SEARCH's (an instruction that touches none of the guest's state wider than 64 bits covered with the
+     tiles of the pair without that state): -> (values plans refusals), PLANS
      ((name variant ...) ...) in the ISA's order, the instructions with a proved variant; REFUSALS
      ((name reason) ...) the others, and the instructions some of whose variants (or cases the cover has
      no plan for) were dropped, with the first reason (a partial plan: the dropped guards run in the
@@ -160,6 +161,7 @@
                                  (or (null names) (member (insn-name i) names)))
                          collect (insn-name i)))
            (found (guest-search isa host :names todo :why t :seeds seeds :strategy strategy
+                                         :narrow-scalar narrow-scalar
                                          :limit *auto-pair-limit* :budget *auto-pair-budget*
                                          :failed (lambda (name message)
                                                    (list name :refused (auto-pair-reason message)))))
@@ -190,11 +192,11 @@
                 (sort refused #'< :key #'at)))))
 
   (defun auto-pair-plans (what isa host &key (part 0) (parts 1) names (seeds (guest-seeds isa)) (strategy :cover)
-                                            (limit *auto-pair-limit*) (cache-file nil cache-file-p))
-    "GUEST-PLANS of ISA on HOST (of NAMES, or every instruction) with STRATEGY and LIMIT, from the build's
-     search cache under WHAT (and the part) when it has them (PAIR-SEARCH): (plans . refusals). Each
-     instruction has its own limit, not the pair's"
-    (let* ((what (auto-pair-what what :strategy strategy :limit limit))
+                                            (limit *auto-pair-limit*) narrow-scalar (cache-file nil cache-file-p))
+    "GUEST-PLANS of ISA on HOST (of NAMES, or every instruction) with STRATEGY, LIMIT and NARROW-SCALAR, from
+     the build's search cache under WHAT (and the part) when it has them (PAIR-SEARCH): (plans . refusals).
+     Each instruction has its own limit, not the pair's"
+    (let* ((what (auto-pair-what what :strategy strategy :limit limit :narrow-scalar narrow-scalar))
            (what (if (= parts 1) what (format nil "~A, part ~D of ~D" what (1+ part) parts)))
            (file (if cache-file-p cache-file (search-cache-file what)))
            (kept (and file (%cache-read file))))
@@ -202,7 +204,7 @@
           (search-cache-plans kept)
           (let ((r (multiple-value-bind (plans refusals) (guest-plans isa host :part part :parts parts :names names
                                                                               :seeds seeds :strategy strategy
-                                                                              :limit limit)
+                                                                              :limit limit :narrow-scalar narrow-scalar)
                      (cons plans refusals))))
             ;; a result the clock stopped depends on the machine: not kept
             (when (and file (notany #'auto-pair-timed-out-p (cdr r)))
@@ -244,11 +246,11 @@
         (dolist (e (sort reasons #'> :key (lambda (e) (length (cdr e)))))
           (format t "  ~D ~A:~{ ~(~A~)~}~%" (length (cdr e)) (car e) (reverse (cdr e)))))))
 
-  (defmacro define-auto-pair (name &key guest host var (parts 1) (strategy :cover) limit)
+  (defmacro define-auto-pair (name &key guest host var (parts 1) (strategy :cover) limit narrow-scalar)
     "pair NAME (the build's name, \"a64x86\"): GUEST (an ISA) on HOST (an ISEL-HOST key) with no list, its
      mode fields planned at one value each (GUEST-SEEDS, seeds.lisp), searched with STRATEGY (GUEST-PLANS's:
      :cover, or :best), each instruction stopped by the clock at LIMIT seconds (*AUTO-PAIR-LIMIT* without
-     it). VAR
+     it), its scalar instructions with the narrower tiles where NARROW-SCALAR (GUEST-SEARCH's). VAR
      holds (plans . refusals) once known: the build's plans files (PARTS of them, searched at once,
      DEFINE-PAIR-PLANS) append to it, else the first call of (NAME-PLANS) searches. Defines NAME-PLANS (the
      recompiler's plans), NAME-REFUSALS and DUMP-NAME-PLANS"
@@ -266,7 +268,8 @@
                     (setq ,var (let ((all (loop for k from 0 below ,parts
                                                 collect (auto-pair-plans ,what ',guest (isel-host ,host)
                                                                          :part k :parts ,parts :strategy ,strategy
-                                                                         :limit (or ,limit *auto-pair-limit*)))))
+                                                                         :limit (or ,limit *auto-pair-limit*)
+                                                                         :narrow-scalar ,narrow-scalar))))
                                  (cons (sort-plans-by-insn ',guest (loop for a in all append (car a)))
                                        (sort-plans-by-insn ',guest (loop for a in all append (cdr a)))))))))
          (defun ,refusals () (,plans) (cdr ,var))
@@ -278,7 +281,7 @@
            ,(format nil "print part PART of PARTS of the ~A plans as a file that adds them to ~A" name var)
            (let ((r (if (gethash ',guest core::*isas*)
                         (auto-pair-plans ,what ',guest (isel-host ,host) :part part :parts parts :strategy ,strategy
-                                         :limit (or ,limit *auto-pair-limit*))
+                                         :limit (or ,limit *auto-pair-limit*) :narrow-scalar ,narrow-scalar)
                         (cons nil nil)))
                  (*print-pretty* nil))
              (format t ";;;; ~(~A~)pl~D.lisp - the ~A plans of this build, part ~D of ~D (cmake/isplans.cmake). GENERATED.~%"
