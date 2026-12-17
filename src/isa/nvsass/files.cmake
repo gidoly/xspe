@@ -46,9 +46,7 @@ set(_xspe_nvsass_sm53_files
     ${CMAKE_CURRENT_LIST_DIR}/sm53-asm.lisp)
 set(XSPE_NVSASS_SM53_SURF ${CMAKE_CURRENT_LIST_DIR}/sm53-surf.lisp)
 
-set(_xspe_nvsass_sm86_files
-    ${CMAKE_CURRENT_LIST_DIR}/sm86-state.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm86-defsm.lisp
+set(_xspe_nvsass_sm86_sem_files
     ${CMAKE_CURRENT_LIST_DIR}/gen/sm86-enc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86-int.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86-pred.lisp
@@ -60,14 +58,9 @@ set(_xspe_nvsass_sm86_files
     ${CMAKE_CURRENT_LIST_DIR}/sm86-tex.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86-flow.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86-warp.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm86-tensor.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm86-exec.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm86-asm.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm86-host.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-tensor.lisp)
 
-set(_xspe_nvsass_sm89_files
-    ${CMAKE_CURRENT_LIST_DIR}/sm89-state.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm89-defsm.lisp
+set(_xspe_nvsass_sm89_sem_files
     ${CMAKE_CURRENT_LIST_DIR}/gen/sm89-enc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm89-int.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm89-fpu.lisp
@@ -77,10 +70,7 @@ set(_xspe_nvsass_sm89_files
     ${CMAKE_CURRENT_LIST_DIR}/sm89-flow.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm89-warp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm89-tensor.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm89-tex.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm89-exec.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm89-asm.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm89-enc.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-tex.lisp)
 
 foreach(_m ${xspe_nvsass_models})
     string(TOUPPER ${_m} _M)
@@ -89,10 +79,22 @@ foreach(_m ${xspe_nvsass_models})
         ${CMAKE_CURRENT_LIST_DIR}/model/${_m}.lisp)
     if(_m STREQUAL "sm53")
         list(APPEND _files ${_xspe_nvsass_sm53_files})
-    elseif(_m STREQUAL "sm86")
-        list(APPEND _files ${_xspe_nvsass_sm86_files})
-    elseif(_m STREQUAL "sm89")
-        list(APPEND _files ${_xspe_nvsass_sm89_files})
+    else()
+        list(APPEND _files
+            ${CMAKE_CURRENT_LIST_DIR}/sass128-state.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/sass128-defsm.lisp)
+        if(_m STREQUAL "sm86")
+            list(APPEND _files ${_xspe_nvsass_sm86_sem_files})
+        elseif(_m STREQUAL "sm89")
+            list(APPEND _files ${_xspe_nvsass_sm89_sem_files})
+        endif()
+        list(APPEND _files
+            ${CMAKE_CURRENT_LIST_DIR}/sass128-exec.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/sass128-asm.lisp
+            ${CMAKE_CURRENT_LIST_DIR}/sass128-host.lisp)
+        if(_m STREQUAL "sm89")
+            list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/sm89-enc.lisp)
+        endif()
     endif()
     file(STRINGS ${CMAKE_CURRENT_LIST_DIR}/model/${_m}.lisp _cm_line REGEX ":cost-model nvsass-sm[0-9]+")
     if(_cm_line)

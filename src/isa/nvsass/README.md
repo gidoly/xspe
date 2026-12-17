@@ -5,12 +5,12 @@
 ## Models
 
 - `sm53` (`model/sm53.lisp`, `sm53-*.lisp`, `gen/sm53-enc.lisp`): Maxwell 2nd-gen (Tegra X1 / GM20B) — 64-bit encodings with 3-instruction control words, semantics, warp/lane executor, assembler, and TIC/GMMU surface helpers (`sm53-surf.lisp`)
-- `sm75` (`model/sm75.lisp`, `cost/sm75.lisp`): Turing (TU10x) — 128-bit instructions, uniform datapath, tensor MMA, DocumentSASS cost model `nvsass-sm75`
-- `sm80` (`model/sm80.lisp`, `cost/sm80.lisp`): Ampere (GA100) — 128-bit instructions, TF32/BF16/FP64 MMA, DocumentSASS cost model `nvsass-sm80`
-- `sm86`, `sm87` (`model/sm86.lisp`, `model/sm87.lisp`, `sm86-*.lisp`, `gen/sm86-enc.lisp`): Ampere (GA10x / GA10F / Orin) — full 128-bit instruction set, warp execution state, assembler, SPH v4 host interface, and DocumentSASS cost model `nvsass-sm86`
-- `sm89` (`model/sm89.lisp`, `sm89-*.lisp`, `gen/sm89-enc.lisp`): Ada Lovelace (SM89) — full 128-bit instruction set, warp execution state, assembler, runtime encoder, and DocumentSASS cost model `nvsass-sm89`
-- `sm90`, `sm90a` (`model/sm90.lisp`, `model/sm90a.lisp`, `cost/sm90.lisp`): Hopper (GH100) — WGMMA, TMA, DPX, DocumentSASS cost model `nvsass-sm90`
-- `sm100`, `sm100a`, `sm100f`, `sm103`, `sm103a`, `sm103f`, `sm110`, `sm110a`, `sm110f`, `sm120`, `sm120a`, `sm120f`, `sm121`, `sm121a`, `sm121f` (`model/sm1*.lisp`, `cost/sm1*.lisp`): Blackwell family DocumentSASS models (`nvsass-sm100`, `nvsass-sm103`, `nvsass-sm110`, `nvsass-sm120`)
+- `sm75` (`model/sm75.lisp`, `cost/sm75.lisp`): Turing (TU10x) — 128-bit instructions, uniform datapath, tensor MMA, shared `sass128-*` state/executor/SPHv4, DocumentSASS cost model `nvsass-sm75`
+- `sm80` (`model/sm80.lisp`, `cost/sm80.lisp`): Ampere (GA100) — 128-bit instructions, TF32/BF16/FP64 MMA, shared `sass128-*` state/executor/SPHv4, DocumentSASS cost model `nvsass-sm80`
+- `sm86`, `sm87` (`model/sm86.lisp`, `model/sm87.lisp`, `sass128-*.lisp`, `sm86-*.lisp`, `gen/sm86-enc.lisp`): Ampere (GA10x / GA10F / Orin) — full 128-bit instruction semantics, shared `sass128-*` warp state/defsm/executor/assembler/SPHv4 host interface, and DocumentSASS cost model `nvsass-sm86`
+- `sm89` (`model/sm89.lisp`, `sass128-*.lisp`, `sm89-*.lisp`, `gen/sm89-enc.lisp`): Ada Lovelace (SM89) — full 128-bit instruction semantics, shared `sass128-*` warp state/defsm/executor/assembler/SPHv4 host interface, runtime encoder, and DocumentSASS cost model `nvsass-sm89`
+- `sm90`, `sm90a` (`model/sm90.lisp`, `model/sm90a.lisp`, `cost/sm90.lisp`): Hopper (GH100) — WGMMA, TMA, DPX, shared `sass128-*` state/executor/SPHv4, DocumentSASS cost model `nvsass-sm90`
+- `sm100`, `sm100a`, `sm100f`, `sm103`, `sm103a`, `sm103f`, `sm110`, `sm110a`, `sm110f`, `sm120`, `sm120a`, `sm120f`, `sm121`, `sm121a`, `sm121f` (`model/sm1*.lisp`, `cost/sm1*.lisp`): Blackwell family DocumentSASS models (`nvsass-sm100`, `nvsass-sm103`, `nvsass-sm110`, `nvsass-sm120`) with shared `sass128-*` state/executor/SPHv4
 
 Per-model CMake file lists `XSPE_NVSASS_<MODEL>`, `XSPE_NVSASS_ALL_COSTS`, and `XSPE_NVSASS_ALL_SIDL` are generated from `model/*.lisp`, `cost/sm*.lisp`, and `gen/sidl-sm*.lisp`, and tested in [`tests/isa/nvsass/tests.cmake`](../../../tests/isa/nvsass/tests.cmake).
 

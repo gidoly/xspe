@@ -40,12 +40,6 @@
   "Register index R + K clamped to RZ (255), never wrapping past RZ."
   `(if (>= (+ ,r ,k) 255) 255 (+ ,r ,k)))
 
-(defmacro shared-word (i)
-  `(aref *sm86-shared* (mod ,i +shared-words+)))
-
-(defmacro local-word (i)
-  `(aref (sm86-local cpu) (wrap 12 ,i)))
-
 (defmacro subword-read (word a kind)
   "Extract zero- or sign-extended byte (kind 0,1) or halfword (kind 2,3) of WORD at byte address A."
   `(case ,kind
