@@ -1512,7 +1512,7 @@ Status: active bring-up. An Android build (`XSPE_PLATFORM=android`, `XSPE_HOST=a
 | the tiles: scalar integer, scalar FP and 128-bit NEON encodings derived directly from `src/isa/a64` (`guest-writes`) with no hand-authored mnemonic tables | `src/isel/a64.lisp`, `src/isel/a64vec.lisp` |
 | comparisons: scalar integer CMP/TST + CSET/CSEL (`cc-candidates`) and scalar FP FCMP + CSET/FCSEL (`a64-fcmp-tiles`) | `a64-cc-tiles`, `a64-fcmp-tiles` |
 | memory: `[membase, Waddr, UXTW]` flat 8-to-128-bit loads/stores and `[context + slot + addr]` secondary-space loads/stores | `a64-memory-tiles`, `a64-smem-tiles`, `rec-a64-mem`, `rec-a64-vmem`, `rec-a64-space` |
-| the block: AAPCS64, the ten callee-saved GPRs saved, the state in X19, guest memory in X20, hot PPU GPRs in X21-X28, temporaries X9-X15 and X1-X8; X16 and X17 the emitter's, X18 the platform's | `ppca64m.lisp`, `spua64m.lisp`, `emita64.lisp` |
+| the block: AAPCS64, the ten callee-saved GPRs saved, the state in X19 and guest memory in X20 (pinned), hot PPU GPRs in X21-X28 and temporaries X8-X15 and X1-X7 (derived via `define-derived-regmap`); X16 and X17 the emitter's, X18 the platform's | `ppca64m.lisp`, `spua64m.lisp`, `emita64.lisp` |
 | every word from `isa/a64`'s encodings (`a64w`, `a64-form-word`), branches and literal loads patched once their targets are known | `emita64.lisp`, `veca64.lisp` |
 | links as on x86-64: the chain record at `[sp, #96]`, both single-cell address blocks (PPU) and per-instance epoch-checked local-code cells (SPU, `*rec-cell-per-inst*`) | `emita64.lisp`, `rec-emit-link`; `ppc.lisp`, `spua64.lisp` |
 

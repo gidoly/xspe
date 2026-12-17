@@ -42,6 +42,24 @@
 ;;; ---- Compile-time coverage table & pre-encoded SPU / PPU test programs -------------------------
 
 (defmacro define-a64-rec-tables ()
+  (let ((ppu-map (guest-regmap :ppu))
+        (spu-map (guest-regmap :spu))
+        (bad (append (host-layer-own :a64) (abi-fixed-regs (abi-of-host :a64)))))
+    (dolist (m (list ppu-map spu-map))
+      (let ((*rec-regmap* m)) (check-regmap))
+      (dolist (role '(:membase :context :gpr-alias :scratch))
+        (dolist (r (cdr (assoc role m)))
+          (when (member (symbol-name r) bad :test #'string=)
+            (error "A64 regmap assigned fixed/reserved/own register ~S to ~S" r role)))))
+    (dolist (role *rec-shared-roles*)
+      (unless (equal (mapcar #'symbol-name (cdr (assoc role ppu-map)))
+                     (mapcar #'symbol-name (cdr (assoc role spu-map))))
+        (error "A64 shared role ~S mismatch: PPU=~S SPU=~S"
+               role (cdr (assoc role ppu-map)) (cdr (assoc role spu-map)))))
+    (unless (and (equal (mapcar #'symbol-name (cdr (assoc :gpr-alias ppu-map)))
+                        '("X21" "X22" "X23" "X24" "X25" "X26" "X27" "X28"))
+                 (null (assoc :gpr-alias spu-map)))
+      (error "unexpected A64 alias roles: PPU=~S SPU=~S" ppu-map spu-map)))
   (let* ((spu-cov (spu-rec-covered-names))
          (ppu-cov (rec-covered-names))
          (vmx-sample '(isa.ppc::vaddubm isa.ppc::vadduwm isa.ppc::vsubuwm isa.ppc::vand

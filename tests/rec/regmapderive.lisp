@@ -92,6 +92,31 @@
            (:scratch x9 x10 x11 x12 x13 x14 x15 x1 x2 x3 x4 x5 x6 x7 x8) (:host :a64))
          (regmap-derive :a64))
 
+;; derived A64 regmaps with the bring-up's :membase/:context pins (ppca64m, spua64m): shared roles match,
+;; PPU keeps GPR aliases X21-X28 while SPU (128-bit GPRs) omits them, and reserved/own/SP stay excluded
+(let* ((pins '((:membase (x20) "the A64 emitter bring-up keeps guest memory's base in X20")
+               (:context (x19) "the A64 emitter bring-up keeps the state context in X19")))
+       (ppu (regmap-derive :a64 :pins pins))
+       (spu (regmap-derive :a64 :gpr-alias nil :vec-alias t :pins pins))
+       (bad (append (host-layer-own :a64) (abi-fixed-regs (abi-of-host :a64)))))
+  (dolist (m (list ppu spu))
+    (let ((*rec-regmap* m)) (check-regmap))
+    (dolist (role '(:membase :context :gpr-alias :scratch))
+      (dolist (r (cdr (assoc role m)))
+        (when (member (symbol-name r) bad :test #'string=)
+          (error "derived A64 regmap assigned reserved/own register ~S to ~S" r role)))))
+  (dolist (role *rec-shared-roles*)
+    (unless (equal (cdr (assoc role ppu)) (cdr (assoc role spu)))
+      (error "derived A64 shared role ~S differs between PPU ~S and SPU ~S"
+             role (cdr (assoc role ppu)) (cdr (assoc role spu)))))
+  (unless (and (equal (cdr (assoc :membase ppu)) '(x20))
+               (equal (cdr (assoc :context ppu)) '(x19))
+               (equal (cdr (assoc :gpr-alias ppu)) '(x21 x22 x23 x24 x25 x26 x27 x28))
+               (null (assoc :gpr-alias spu))
+               (equal (cdr (assoc :scratch ppu)) '(x8 x9 x10 x11 x12 x13 x14 x15 x1 x2 x3 x4 x5 x6 x7))
+               (equal (cdr (assoc :host ppu)) '(:a64)))
+    (error "unexpected derived A64 regmap shape: PPU=~S SPU=~S" ppu spu)))
+
 ;; a pin needs its reason: refused, the build stops
 (regmap-derive :x86-64 :pins '((:context (r11))))
 (format t "not reached~%")

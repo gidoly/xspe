@@ -2,6 +2,21 @@
 ;;;; X17, STRH) and the shifts by a 7-bit amount (LSLV or LSRV into X17, UBFX X16 of the amount's bit 6, SUB 1, AND).
 ;;;; The words were read back with llvm-mc -disassemble -triple=aarch64 when this golden was made.
 (in-package :rec)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (let ((*rec-regmap* (guest-regmap :ppu)))
+    (check-regmap)
+    (unless (and (rec-a64-p)
+                 (equal (regmap-numbers :membase) '(20))
+                 (equal (regmap-numbers :context) '(19))
+                 (equal (regmap-numbers :gpr-alias) '(21 22 23 24 25 26 27 28))
+                 (equal (regmap-numbers :scratch) '(8 9 10 11 12 13 14 15 1 2 3 4 5 6 7)))
+      (error "unexpected derived ppca64m regmap: ~S" *rec-regmap*))
+    (dolist (role '(:membase :context :gpr-alias :scratch))
+      (dolist (n (regmap-numbers-opt role))
+        (when (member n '(0 16 17 18 29 30 31))
+          (error "ppca64m placed fixed/reserved/own A64 register ~D in ~S" n role))))))
+
 (defun a64emit-words (from)
   (loop for p from from below *rec-pos* by 4
         do (format t "~8,'0X~%" (logior (aref *rec-code* p) (ash (aref *rec-code* (+ p 1)) 8)
