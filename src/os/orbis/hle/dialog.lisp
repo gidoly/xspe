@@ -162,6 +162,58 @@
 (define-webd-cookie "sceWebBrowserDialogSetCookie" 280)
 (define-webd-cookie "sceWebBrowserDialogResetCookie" 264)
 
+;;; ---- libSceNpProfileDialog: show a PSN profile, cancelled (not signed in) ------------------------
+;;; CommonDialog status machine. Open validates param size/mode and finishes as USER_CANCELED
+;;; (no PSN). AnyPS5 (core/libs/prx/libSceNpProfileDialog/Export.cpp, commit 4c882c3, facts only,
+;;; GPL-2.0-only): mode 1 normal, 4 grief report; param sizes 128 (Open) / 120 (OpenA).
+
+(defconstant +np-profile-mode-normal+ 1)
+(defconstant +np-profile-mode-grief+ 4)
+(declaim (type u32 *nppd-status*) (type u64 *nppd-userdata*))
+(defparameter *nppd-status* 0)
+(defparameter *nppd-userdata* 0)
+
+(defhle "libSceNpProfileDialog" "sceNpProfileDialogInitialize" :ret :i32 :args ()
+  (if (/= *nppd-status* +cdlg-none+) +cdlg-error-already-initialized+
+      (progn (setq *nppd-status* +cdlg-initialized+ *nppd-userdata* 0) 0)))
+(defhle "libSceNpProfileDialog" "sceNpProfileDialogTerminate" :ret :i32 :args ()
+  (if (= *nppd-status* +cdlg-none+) +cdlg-error-not-initialized+
+      (progn (setq *nppd-status* +cdlg-none+ *nppd-userdata* 0) 0)))
+(defhle "libSceNpProfileDialog" "sceNpProfileDialogUpdateStatus" :ret :i32 :args () *nppd-status*)
+(defhle "libSceNpProfileDialog" "sceNpProfileDialogGetStatus" :ret :i32 :args () *nppd-status*)
+
+(defun nppd-open (param size userdata-off)
+  "open the profile dialog (PARAM of SIZE bytes, userData at USERDATA-OFF); finished cancelled"
+  (declare (type u64 param size userdata-off))
+  (cond ((or (= *nppd-status* +cdlg-none+) (= *nppd-status* +cdlg-running+)) +cdlg-error-invalid-state+)
+        ((= param 0) +cdlg-error-arg-null+)
+        (t (let ((psize (mem-read 64 (+ param 48) :le))
+                 (mode (mem-read 32 (+ param 56) :le)))
+             (declare (type u64 psize mode))
+             ;; AnyPS5 marks bad size/mode as unsettled; accept the known layouts/modes only.
+             (cond ((/= psize size) +cdlg-error-parameter+)
+                   ((or (< mode +np-profile-mode-normal+) (> mode +np-profile-mode-grief+)) +cdlg-error-parameter+)
+                   (t (setq *nppd-userdata* (mem-read 64 (+ param userdata-off) :le)
+                            *nppd-status* +cdlg-finished+) 0))))))
+
+(defhle "libSceNpProfileDialog" "sceNpProfileDialogOpen" :ret :i32 :args ((param :addr))
+  (nppd-open param 128 88))
+(defhle "libSceNpProfileDialog" "sceNpProfileDialogOpenA" :ret :i32 :args ((param :addr))
+  (nppd-open param 120 80))
+
+(defhle "libSceNpProfileDialog" "sceNpProfileDialogClose" :ret :i32 :args ()
+  ;; AnyPS5: not initialized -> NOT_INITIALIZED; closing a non-running dialog is unsettled.
+  (if (= *nppd-status* +cdlg-none+) +cdlg-error-not-initialized+ +cdlg-error-not-running+))
+(defhle "libSceNpProfileDialog" "sceNpProfileDialogGetResult" :ret :i32 :args ((result :addr))
+  (cond ((= *nppd-status* +cdlg-none+) +cdlg-error-not-initialized+)
+        ((/= *nppd-status* +cdlg-finished+) +cdlg-error-not-finished+)
+        ((= result 0) +cdlg-error-arg-null+)
+        (t (guest-zero (wrap 32 result) 48)
+           (mem-write 32 result 0 :le)   ; result OK
+           (mem-write 32 (+ result 4) 1 :le) ; userAction: canceled
+           (mem-write 64 (+ result 8) *nppd-userdata* :le)
+           0)))
+
 ;;; ---- errors ----------------------------------------------------------------------------------------
 
 (defconstant +errd-error-not-initialized+ #x80ED0001)

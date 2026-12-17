@@ -2628,16 +2628,6 @@
   "sceNpPartyTerminate" :ret :i32 :args ()
   "sceNpPartyUnregisterPrivateHandler" :ret :i32 :args ())
 
-(defhle-todo "libSceNpProfileDialog"
-  "sceNpProfileDialogClose" :ret :i32 :args ()
-  "sceNpProfileDialogGetResult" :ret :i32 :args ((result :addr))
-  "sceNpProfileDialogGetStatus" :ret :i32 :args ()
-  "sceNpProfileDialogInitialize" :ret :i32 :args ()
-  "sceNpProfileDialogOpen" :ret :i32 :args ((param :addr))
-  "sceNpProfileDialogOpenA" :ret :i32 :args ((param :addr))
-  "sceNpProfileDialogTerminate" :ret :i32 :args ()
-  "sceNpProfileDialogUpdateStatus" :ret :i32 :args ())
-
 (defhle-todo "libSceNpRemotePlaySessionSignaling"
   "sceNpRemotePlaySessionSignalingAbortConnection" :ret :i32 :args ((context-id :u32))
   "sceNpRemotePlaySessionSignalingCreateJoinSession" :ret :i32 :args ((session-id :addr) (group-id :addr) (connection-id :addr))
