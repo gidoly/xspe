@@ -6,6 +6,7 @@
 # hand-built pushbuffers, against the output of ScarletNX's own engines on the
 # same words (ctil --eval, golden output).
 set(sm53_t ${CMAKE_CURRENT_LIST_DIR})
+xspe_eval_test(sm53_isa_standalone ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SM53_ISA} ${sm53_t}/isa_standalone.lisp)
 set(sm53_gm20b ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B})
 set(sm53_ga10f ${XSPE_LIB} ${XSPE_NVMME_MME2} ${XSPE_SM53_GA10F})
 xspe_eval_test(sm53_sem ${XSPE_CORE} ${sm53_gm20b} ${sm53_t}/sem.lisp)

@@ -368,10 +368,7 @@
 ;;; ---- Batch C hooks and helpers (surfaces, gradients, LOD query, gather) ----
 ;;; HYPOTHESIS: derived from [SCARLETNX] sm53_texture.sail, emit_texture.c, and forms.c (unverified against GM20B hardware captures).
 
-(declaim (type (unsigned-byte 64) *mx-launch-code* *mx-launch-tex-pool*)
-         (type (unsigned-byte 32) *mx-launch-tex-max* *mx-launch-tex-bank*))
-
-(declaim (notinline sm53-tex-lod sm53-surf-load sm53-surf-store sm53-surf-atom))
+(declaim (notinline sm53-tex-lod sm53-surf-load sm53-surf-store sm53-surf-atom sm53-launch-surf-handle-p sm53-launch-surf-handle))
 
 (defun sm53-tex-lod (k handle dim flags x y z)
   "HYPOTHESIS: component K (0 mip level, 1 lambda in 24.8 fixed point, 2..3 zero) of TMML for HANDLE -> its bits. Here 0"
@@ -380,381 +377,19 @@
            (ignorable k handle dim flags x y z))
   0)
 
-;;; Compute-shader surface helpers reading TIC entries (gen/tex.lisp bit positions) from GMMU.
-(defun sm53-surf-tic-addr (handle)
-  "GMMU VA of TIC entry for HANDLE's low 20-bit index, or 0 if no pool or out of range"
-  (declare (type (unsigned-byte 32) handle))
-  (let ((idx (logand handle #xFFFFF)))
-    (declare (type (unsigned-byte 32) idx))
-    (if (or (= *mx-launch-tex-pool* 0) (> idx *mx-launch-tex-max*))
-        0
-        (+ *mx-launch-tex-pool* (ash idx 5)))))
-
-(defun sm53-surf-bpp (comps)
-  "Byte size of an uncompressed TIC COMPONENTS format code, or 0 if unsupported"
-  (declare (type (unsigned-byte 32) comps))
-  (case comps
-    (1 16)
-    (2 12)
-    ((3 4 5) 8)
-    ((7 8 9 #xC #xD #xE #xF #x20 #x21) 4)
-    ((#x12 #x13 #x14 #x15 #x16 #x18 #x1B) 2)
-    ((#x1C #x1D #x1E) 1)
-    (otherwise 0)))
-
-(defun sm53-surf-mip-bh (bh lh level)
-  "GM20B block height log2 of mip LEVEL with LH rows from base block height BH"
-  (declare (type (unsigned-byte 32) bh lh level))
-  (if (= level 0)
-      bh
-      (let ((lbh bh))
-        (declare (type (unsigned-byte 32) lbh))
-        (loop while (and (> lbh 0) (<= lh (ash 8 (- lbh 1)))) do (setq lbh (- lbh 1)))
-        lbh)))
-
-(defun sm53-surf-mip-bd (bd ld level)
-  "GM20B block depth log2 of 3D mip LEVEL with LD slices from base block depth BD"
-  (declare (type (unsigned-byte 32) bd ld level))
-  (if (= level 0)
-      bd
-      (let ((lbd bd))
-        (declare (type (unsigned-byte 32) lbd))
-        (loop while (and (> lbd 0) (<= ld (ash 1 (- lbd 1)))) do (setq lbd (- lbd 1)))
-        lbd)))
-
-(defun sm53-surf-texel-addr (tic-addr bpp dim x y z)
-  "GMMU VA of texel (X, Y, Z) in TIC at TIC-ADDR for BPP bytes/texel and surface DIM, or 0 if out of bounds"
-  (declare (type (unsigned-byte 64) tic-addr)
-           (type (unsigned-byte 8) dim)
-           (type (unsigned-byte 32) bpp x y z)
-           (ignorable dim))
-  (if (= bpp 0)
-      0
-      (let* ((w1 (mx-read32 (+ tic-addr 4)))
-             (w2 (mx-read32 (+ tic-addr 8)))
-             (w3 (mx-read32 (+ tic-addr 12)))
-             (w4 (mx-read32 (+ tic-addr 16)))
-             (w5 (mx-read32 (+ tic-addr 20)))
-             (w7 (mx-read32 (+ tic-addr 28)))
-             (ver (ldb (byte 3 21) w2))
-             (hi (logand w2 #xFFFF))
-             (ttype (ldb (byte 4 23) w4)))
-        (declare (type (unsigned-byte 32) w1 w2 w3 w4 w5 w7 ver hi ttype))
-        (cond
-          ((= ver 0)
-           (let ((base (logior (ash hi 32) w1))
-                 (w (+ 1 (logior (ash (logand w3 #xFFFF) 16) (logand w4 #xFFFF)))))
-             (declare (type (unsigned-byte 64) base) (type (unsigned-byte 32) w))
-             (if (or (= base 0) (>= x w) (/= y 0) (/= z 0))
-                 0
-                 (+ base (* (the (unsigned-byte 64) x) bpp)))))
-          ((or (= ver 1) (= ver 2))
-           (let ((base (logior (ash hi 32) (logand w1 (lognot #x1F))))
-                 (pitch (ash (logand w3 #xFFFF) 5))
-                 (w (+ 1 (logand w4 #xFFFF)))
-                 (h (+ 1 (logand w5 #xFFFF)))
-                 (d (if (or (= ttype 2) (= ttype 5) (= ttype 3) (= ttype 8))
-                        (+ 1 (ldb (byte 14 16) w5))
-                        1)))
-             (declare (type (unsigned-byte 64) base) (type (unsigned-byte 32) pitch w h d))
-             (if (or (= base 0) (>= x w) (>= y h) (>= z d))
-                 0
-                 (+ base
-                    (* (the (unsigned-byte 64) z) pitch h)
-                    (* (the (unsigned-byte 64) y) pitch)
-                    (* (the (unsigned-byte 64) x) bpp)))))
-          ((or (= ver 3) (= ver 4))
-           (let* ((base (logior (ash hi 32) (logand w1 (lognot #x1FF))))
-                  (bh (ldb (byte 3 3) w3))
-                  (bd (ldb (byte 3 6) w3))
-                  (max-mip (ldb (byte 4 28) w3))
-                  (min-mip (if (= ttype 7) 0 (ldb (byte 4 0) w7)))
-                  (is-3d (= ttype 2))
-                  (w0 (+ 1 (logand w4 #xFFFF)))
-                  (h0 (+ 1 (logand w5 #xFFFF)))
-                  (d0 (if (or is-3d (= ttype 5) (= ttype 3) (= ttype 8))
-                          (+ 1 (ldb (byte 14 16) w5))
-                          1))
-                  (lw (max 1 (ash w0 (- min-mip))))
-                  (lh (max 1 (ash h0 (- min-mip))))
-                  (ld (if is-3d (max 1 (ash d0 (- min-mip))) d0)))
-             (declare (type (unsigned-byte 64) base)
-                      (type (unsigned-byte 32) bh bd max-mip min-mip w0 h0 d0 lw lh ld))
-             (if (or (= base 0) (>= x lw) (>= y lh) (>= z ld))
-                 0
-                 (let ((layer-off 0)
-                       (mip-off 0))
-                   (declare (type (unsigned-byte 64) layer-off mip-off))
-                   (when (and (not is-3d) (> z 0))
-                     (let ((levels (if (= ttype 7) 1 (+ 1 max-mip)))
-                           (sum 0))
-                       (declare (type (unsigned-byte 32) levels) (type (unsigned-byte 64) sum))
-                       (dotimes (l levels)
-                         (let* ((mw (max 1 (ash w0 (- l))))
-                                (mh (max 1 (ash h0 (- l))))
-                                (mbh (sm53-surf-mip-bh bh mh l)))
-                           (declare (type (unsigned-byte 32) mw mh mbh))
-                           (setq sum (+ sum (mx-bl-size (* mw bpp) mh 1 mbh 0)))))
-                       (when (> levels 1)
-                         (let ((blk (ash 512 bh)))
-                           (declare (type (unsigned-byte 64) blk))
-                           (setq sum (logand (+ sum (- blk 1)) (lognot (- blk 1))))))
-                       (setq layer-off (* (the (unsigned-byte 64) z) sum))))
-                   (dotimes (l min-mip)
-                     (let* ((mw (max 1 (ash w0 (- l))))
-                            (mh (max 1 (ash h0 (- l))))
-                            (md (if is-3d (max 1 (ash d0 (- l))) 1))
-                            (mbh (sm53-surf-mip-bh bh mh l))
-                            (mbd (if is-3d (sm53-surf-mip-bd bd md l) 0)))
-                       (declare (type (unsigned-byte 32) mw mh md mbh mbd))
-                       (setq mip-off (+ mip-off (mx-bl-size (* mw bpp) mh md mbh mbd)))))
-                   (let* ((lbh (sm53-surf-mip-bh bh lh min-mip))
-                          (lbd (if is-3d (sm53-surf-mip-bd bd ld min-mip) 0))
-                          (tex-off (mx-bl-offset (* x bpp) y (if is-3d z 0) (* lw bpp) lh lbh lbd)))
-                     (declare (type (unsigned-byte 32) lbh lbd) (type (unsigned-byte 64) tex-off))
-                     (+ base layer-off mip-off tex-off))))))
-          (t 0)))))
-
-(defun sm53-surf-read16 (gva)
-  (declare (type (unsigned-byte 64) gva))
-  (logior (mx-read8 gva) (ash (mx-read8 (+ gva 1)) 8)))
-
-(defun sm53-surf-write16 (gva v)
-  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
-  (mx-write8 gva (logand v #xFF))
-  (mx-write8 (+ gva 1) (logand (ash v -8) #xFF))
-  nil)
-
-(defun sm53-surf-decode-comp (val bits dtype)
-  "Convert raw BITS-wide texel component VAL using TIC data type DTYPE to SM53 register bits (UNVERIFIED)"
-  (declare (type (unsigned-byte 32) val bits dtype))
-  (case dtype
-    (3 (wrap 32 (case bits (2 (sext 2 val)) (4 (sext 4 val)) (8 (sext 8 val))
-                      (10 (sext 10 val)) (16 (sext 16 val)) (otherwise val))))
-    (4 val)
-    (7 (if (= bits 16) (ldb (byte 32 0) (texfmt-f16-f32-bits (logand val #xFFFF))) val))
-    ((2 6) (case bits
-             (2 (f32-bits (/ (float val 1.0) 3.0)))
-             (4 (f32-bits (/ (float val 1.0) 15.0)))
-             (5 (f32-bits (/ (float val 1.0) 31.0)))
-             (6 (f32-bits (/ (float val 1.0) 63.0)))
-             (8 (f32-bits (/ (float val 1.0) 255.0)))
-             (10 (f32-bits (/ (float val 1.0) 1023.0)))
-             (16 (f32-bits (/ (float val 1.0) 65535.0)))
-             (otherwise 0)))
-    ((1 5) (case bits
-             (2 (f32-bits (max -1.0 (/ (float (sext 2 val) 1.0) 1.0))))
-             (8 (f32-bits (max -1.0 (/ (float (sext 8 val) 1.0) 127.0))))
-             (10 (f32-bits (max -1.0 (/ (float (sext 10 val) 1.0) 511.0))))
-             (16 (f32-bits (max -1.0 (/ (float (sext 16 val) 1.0) 32767.0))))
-             (otherwise 0)))
-    (otherwise 0)))
-
-(defun sm53-surf-encode-comp (c bits dtype)
-  "Convert SM53 register bits C using TIC data type DTYPE into a BITS-wide raw component (UNVERIFIED)"
-  (declare (type (unsigned-byte 32) c bits dtype))
-  (case dtype
-    ((3 4) (if (< bits 32) (logand c (- (ash 1 bits) 1)) c))
-    (7 (if (= bits 16) (ldb (byte 16 0) (f16-bits c)) c))
-    ((2 6) (texfmt-f32-unorm c bits))
-    ((1 5) (case bits
-             (2 (ldb (byte 2 0) (fcvt-to-int :f32 :rne (fmul :f32 :rne c (int-to-f :f32 :rne 1)) -1 1)))
-             (8 (ldb (byte 8 0) (fcvt-to-int :f32 :rne (fmul :f32 :rne c (int-to-f :f32 :rne 127)) -127 127)))
-             (10 (ldb (byte 10 0) (fcvt-to-int :f32 :rne (fmul :f32 :rne c (int-to-f :f32 :rne 511)) -511 511)))
-             (16 (ldb (byte 16 0) (fcvt-to-int :f32 :rne (fmul :f32 :rne c (int-to-f :f32 :rne 32767)) -32767 32767)))
-             (otherwise 0)))
-    (otherwise 0)))
-
-(defun sm53-surf-read-channel (addr comps dtype ch)
-  "Read formatted channel CH (0..3) of texel at GMMU VA ADDR"
-  (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) comps dtype ch))
-  (let* ((is-int (or (= dtype 3) (= dtype 4)))
-         (one (if is-int 1 #x3F800000)))
-    (declare (type (unsigned-byte 32) one))
-    (case comps
-      (1 (sm53-surf-decode-comp (mx-read32 (+ addr (* (the (unsigned-byte 64) ch) 4))) 32 dtype))
-      (2 (if (= ch 3) one (sm53-surf-decode-comp (mx-read32 (+ addr (* (the (unsigned-byte 64) ch) 4))) 32 dtype)))
-      (3 (let ((w (if (< ch 2) (mx-read32 addr) (mx-read32 (+ addr 4)))))
-           (declare (type (unsigned-byte 32) w))
-           (sm53-surf-decode-comp (if (oddp ch) (ash w -16) (logand w #xFFFF)) 16 dtype)))
-      (4 (if (< ch 2) (sm53-surf-decode-comp (mx-read32 (+ addr (* (the (unsigned-byte 64) ch) 4))) 32 dtype)
-             (if (= ch 3) one 0)))
-      ((7 8) (if (and (= comps 7) (= ch 3))
-                 one
-                 (let ((w (mx-read32 addr)))
-                   (declare (type (unsigned-byte 32) w))
-                   (sm53-surf-decode-comp (logand (ash w (- (* ch 8))) #xFF) 8 dtype))))
-      (9 (let ((w (mx-read32 addr)))
-           (declare (type (unsigned-byte 32) w))
-           (if (= ch 3)
-               (sm53-surf-decode-comp (ash w -30) 2 dtype)
-               (sm53-surf-decode-comp (logand (ash w (- (* ch 10))) #x3FF) 10 dtype))))
-      (#xC (if (< ch 2)
-               (let ((w (mx-read32 addr)))
-                 (declare (type (unsigned-byte 32) w))
-                 (sm53-surf-decode-comp (if (= ch 1) (ash w -16) (logand w #xFFFF)) 16 dtype))
-               (if (= ch 3) one 0)))
-      (#xF (if (= ch 0) (sm53-surf-decode-comp (mx-read32 addr) 32 dtype) (if (= ch 3) one 0)))
-      (#x18 (if (< ch 2)
-                (let ((w (sm53-surf-read16 addr)))
-                  (declare (type (unsigned-byte 32) w))
-                  (sm53-surf-decode-comp (logand (ash w (- (* ch 8))) #xFF) 8 dtype))
-                (if (= ch 3) one 0)))
-      (#x1B (if (= ch 0) (sm53-surf-decode-comp (sm53-surf-read16 addr) 16 dtype) (if (= ch 3) one 0)))
-      (#x1D (if (= ch 0) (sm53-surf-decode-comp (mx-read8 addr) 8 dtype) (if (= ch 3) one 0)))
-      (#x21 (let ((w (mx-read32 addr)))
-              (declare (type (unsigned-byte 32) w))
-              (case ch
-                (0 (ldb (byte 32 0) (texfmt-uf-f32-bits (logand w #x7FF) 6)))
-                (1 (ldb (byte 32 0) (texfmt-uf-f32-bits (logand (ash w -11) #x7FF) 6)))
-                (2 (ldb (byte 32 0) (texfmt-uf-f32-bits (ash w -22) 5)))
-                (otherwise one))))
-      (#x12 (let ((w (sm53-surf-read16 addr)))
-              (declare (type (unsigned-byte 32) w))
-              (sm53-surf-decode-comp (logand (ash w (- (* ch 4))) #xF) 4 dtype)))
-      (#x14 (let ((w (sm53-surf-read16 addr)))
-              (declare (type (unsigned-byte 32) w))
-              (case ch
-                (0 (sm53-surf-decode-comp (logand w #x1F) 5 dtype))
-                (1 (sm53-surf-decode-comp (logand (ash w -5) #x1F) 5 dtype))
-                (2 (sm53-surf-decode-comp (logand (ash w -10) #x1F) 5 dtype))
-                (otherwise (sm53-surf-decode-comp (ash w -15) 1 dtype)))))
-      (#x15 (let ((w (sm53-surf-read16 addr)))
-              (declare (type (unsigned-byte 32) w))
-              (case ch
-                (0 (sm53-surf-decode-comp (logand w #x1F) 5 dtype))
-                (1 (sm53-surf-decode-comp (logand (ash w -5) #x3F) 6 dtype))
-                (2 (sm53-surf-decode-comp (ash w -11) 5 dtype))
-                (otherwise one))))
-      (otherwise 0))))
-
-(defun sm53-surf-swiz-channel (addr comps dtype w0 k)
-  "Apply TIC component swizzle for output slot K (UNVERIFIED)"
-  (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) comps dtype w0 k))
-  (let ((src (ldb (byte 3 (+ 19 (* k 3))) w0)))
-    (declare (type (unsigned-byte 32) src))
-    (case src
-      (0 0)
-      (2 (sm53-surf-read-channel addr comps dtype 0))
-      (3 (sm53-surf-read-channel addr comps dtype 1))
-      (4 (sm53-surf-read-channel addr comps dtype 2))
-      (5 (sm53-surf-read-channel addr comps dtype 3))
-      (6 1)
-      (7 #x3F800000)
-      (otherwise (sm53-surf-read-channel addr comps dtype k)))))
 
 (defun sm53-surf-load (k handle dim raw x y z)
-  "Component K of surface HANDLE at X Y Z (DIM: 1 buffer, 3 2d, 4 2d-array, 5 3d; RAW 1 for unformatted) -> its bits"
+  "Component K of surface HANDLE at X Y Z (DIM: 1 buffer, 3 2d, 4 2d-array, 5 3d; RAW 1 for unformatted) -> its bits. Here 0"
   (declare (type (unsigned-byte 8) k dim raw)
-           (type (unsigned-byte 32) handle x y z))
-  (let ((tic (sm53-surf-tic-addr handle)))
-    (declare (type (unsigned-byte 64) tic))
-    (if (= tic 0)
-        0
-        (let* ((w0 (mx-read32 tic))
-               (comps (logand w0 #x7F))
-               (bpp (sm53-surf-bpp comps))
-               (addr (sm53-surf-texel-addr tic bpp dim x y z)))
-          (declare (type (unsigned-byte 32) w0 comps bpp) (type (unsigned-byte 64) addr))
-          (if (= addr 0)
-              0
-              (progn
-                (mx-before-read addr bpp)
-                (if (= raw 1)
-                    (cond ((= bpp 1) (if (= k 0) (mx-read8 addr) 0))
-                          ((= bpp 2) (if (= k 0) (sm53-surf-read16 addr) 0))
-                          ((< (* k 4) bpp) (mx-read32 (+ addr (* (the (unsigned-byte 64) k) 4))))
-                          (t 0))
-                    (sm53-surf-swiz-channel addr comps (ldb (byte 3 7) w0) w0 k))))))))
+           (type (unsigned-byte 32) handle x y z)
+           (ignorable k handle dim raw x y z))
+  0)
 
 (defun sm53-surf-store (handle dim mask x y z c0 c1 c2 c3)
   "Store components C0..C3 masked by MASK into surface HANDLE at X Y Z -> nil"
   (declare (type (unsigned-byte 8) dim mask)
-           (type (unsigned-byte 32) handle x y z c0 c1 c2 c3))
-  (let ((tic (sm53-surf-tic-addr handle)))
-    (declare (type (unsigned-byte 64) tic))
-    (when (/= tic 0)
-      (let* ((w0 (mx-read32 tic))
-             (comps (logand w0 #x7F))
-             (dtype (ldb (byte 3 7) w0))
-             (bpp (sm53-surf-bpp comps))
-             (addr (sm53-surf-texel-addr tic bpp dim x y z)))
-        (declare (type (unsigned-byte 32) w0 comps dtype bpp) (type (unsigned-byte 64) addr))
-        (when (/= addr 0)
-          (when (/= (logand mask #xF) #xF)
-            (mx-before-read addr bpp)
-            (unless (logbitp 0 mask) (setq c0 (sm53-surf-read-channel addr comps dtype 0)))
-            (unless (logbitp 1 mask) (setq c1 (sm53-surf-read-channel addr comps dtype 1)))
-            (unless (logbitp 2 mask) (setq c2 (sm53-surf-read-channel addr comps dtype 2)))
-            (unless (logbitp 3 mask) (setq c3 (sm53-surf-read-channel addr comps dtype 3))))
-          (case comps
-            (1 (when (logbitp 0 mask) (mx-write32 addr (sm53-surf-encode-comp c0 32 dtype)))
-               (when (logbitp 1 mask) (mx-write32 (+ addr 4) (sm53-surf-encode-comp c1 32 dtype)))
-               (when (logbitp 2 mask) (mx-write32 (+ addr 8) (sm53-surf-encode-comp c2 32 dtype)))
-               (when (logbitp 3 mask) (mx-write32 (+ addr 12) (sm53-surf-encode-comp c3 32 dtype))))
-            (2 (when (logbitp 0 mask) (mx-write32 addr (sm53-surf-encode-comp c0 32 dtype)))
-               (when (logbitp 1 mask) (mx-write32 (+ addr 4) (sm53-surf-encode-comp c1 32 dtype)))
-               (when (logbitp 2 mask) (mx-write32 (+ addr 8) (sm53-surf-encode-comp c2 32 dtype))))
-            (3 (when (or (logbitp 0 mask) (logbitp 1 mask))
-                 (mx-write32 addr (logior (sm53-surf-encode-comp c0 16 dtype)
-                                          (ash (sm53-surf-encode-comp c1 16 dtype) 16))))
-               (when (or (logbitp 2 mask) (logbitp 3 mask))
-                 (mx-write32 (+ addr 4) (logior (sm53-surf-encode-comp c2 16 dtype)
-                                                (ash (sm53-surf-encode-comp c3 16 dtype) 16)))))
-            (4 (when (logbitp 0 mask) (mx-write32 addr (sm53-surf-encode-comp c0 32 dtype)))
-               (when (logbitp 1 mask) (mx-write32 (+ addr 4) (sm53-surf-encode-comp c1 32 dtype))))
-            ((7 8)
-             (mx-write32 addr
-                         (logior (sm53-surf-encode-comp c0 8 dtype)
-                                 (ash (sm53-surf-encode-comp c1 8 dtype) 8)
-                                 (ash (sm53-surf-encode-comp c2 8 dtype) 16)
-                                 (ash (if (= comps 7) 255 (sm53-surf-encode-comp c3 8 dtype)) 24))))
-            (9
-             (mx-write32 addr
-                         (logior (sm53-surf-encode-comp c0 10 dtype)
-                                 (ash (sm53-surf-encode-comp c1 10 dtype) 10)
-                                 (ash (sm53-surf-encode-comp c2 10 dtype) 20)
-                                 (ash (sm53-surf-encode-comp c3 2 dtype) 30))))
-            (#xC
-             (mx-write32 addr
-                         (logior (sm53-surf-encode-comp c0 16 dtype)
-                                 (ash (sm53-surf-encode-comp c1 16 dtype) 16))))
-            (#xF
-             (when (logbitp 0 mask)
-               (mx-write32 addr (sm53-surf-encode-comp c0 32 dtype))))
-            (#x18
-             (sm53-surf-write16 addr
-                                (logior (sm53-surf-encode-comp c0 8 dtype)
-                                        (ash (sm53-surf-encode-comp c1 8 dtype) 8))))
-            (#x1B
-             (when (logbitp 0 mask)
-               (sm53-surf-write16 addr (sm53-surf-encode-comp c0 16 dtype))))
-            (#x1D
-             (when (logbitp 0 mask)
-               (mx-write8 addr (logand (sm53-surf-encode-comp c0 8 dtype) #xFF))))
-            (#x21
-             (mx-write32 addr
-                         (logior (texfmt-f32-uf c0 6)
-                                 (ash (texfmt-f32-uf c1 6) 11)
-                                 (ash (texfmt-f32-uf c2 5) 22))))
-            (#x12
-             (sm53-surf-write16 addr
-                                (logior (sm53-surf-encode-comp c0 4 dtype)
-                                        (ash (sm53-surf-encode-comp c1 4 dtype) 4)
-                                        (ash (sm53-surf-encode-comp c2 4 dtype) 8)
-                                        (ash (sm53-surf-encode-comp c3 4 dtype) 12))))
-            (#x14
-             (sm53-surf-write16 addr
-                                (logior (sm53-surf-encode-comp c0 5 dtype)
-                                        (ash (sm53-surf-encode-comp c1 5 dtype) 5)
-                                        (ash (sm53-surf-encode-comp c2 5 dtype) 10)
-                                        (ash (sm53-surf-encode-comp c3 1 dtype) 15))))
-            (#x15
-             (sm53-surf-write16 addr
-                                (logior (sm53-surf-encode-comp c0 5 dtype)
-                                        (ash (sm53-surf-encode-comp c1 6 dtype) 5)
-                                        (ash (sm53-surf-encode-comp c2 5 dtype) 11))))
-            (otherwise nil))))))
+           (type (unsigned-byte 32) handle x y z c0 c1 c2 c3)
+           (ignorable handle dim mask x y z c0 c1 c2 c3))
   nil)
 
 (defun sm53-surf-atom (handle dim op dtype x y z val)
@@ -887,10 +522,19 @@
   (tmml-dispatch (reg gpr rb)))
 
 ;;; ---- SULD, SUST, SURED, SUATOM ([SCARLETNX] execute_SURFACE, shader_tex_surface) -
+(defun sm53-launch-surf-handle-p ()
+  "Non-zero when a compute launch overrides bound surface handles from its texture constant buffer. Here 0"
+  0)
+
+(defun sm53-launch-surf-handle (off)
+  "Bound surface handle for OFF when SM53-LAUNCH-SURF-HANDLE-P is non-zero. Here 0"
+  (declare (type (unsigned-byte 32) off) (ignorable off))
+  0)
+
 (defmacro surf-handle (bound-p off)
   `(if ,bound-p
-       (if (/= *mx-launch-code* 0)
-           (cbuf *mx-launch-tex-bank* (* ,off 4))
+       (if (/= (sm53-launch-surf-handle-p) 0)
+           (sm53-launch-surf-handle ,off)
            (reg th ,off))
        (reg gpr (bit-field ,off 3 8))))
 

@@ -28,6 +28,20 @@ set_property(CACHE XSPE_SM53_MODEL PROPERTY STRINGS ${xspe_sm53_models})
 if(NOT XSPE_SM53_MODEL IN_LIST xspe_sm53_models)
     message(FATAL_ERROR "XSPE_SM53_MODEL=${XSPE_SM53_MODEL}: no such model (${xspe_sm53_models})")
 endif()
+set(XSPE_SM53_ISA
+    ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/state.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/defsm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gen/enc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/int.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ldst.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/fpu.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/flow.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/io.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/pred.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/tex.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/exec.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/asm.lisp)
 foreach(m ${xspe_sm53_models})
     # the model's tables: its :methods and :qmd (gen/<name>.lisp)
     foreach(p methods qmd macro)
@@ -45,21 +59,8 @@ foreach(m ${xspe_sm53_models})
         endif()
     endforeach()
     string(TOUPPER ${m} M)
-    set(XSPE_SM53_${M}
-        ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    set(XSPE_SM53_ENGINE_${M}
         ${CMAKE_CURRENT_LIST_DIR}/model/${m}.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/state.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/defsm.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/gen/enc.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/int.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/ldst.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/fpu.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/flow.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/io.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/pred.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/tex.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/exec.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/asm.lisp
         ${CMAKE_CURRENT_LIST_DIR}/host.lisp
         ${CMAKE_CURRENT_LIST_DIR}/params.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen/gmmu.lisp
@@ -87,8 +88,10 @@ foreach(m ${xspe_sm53_models})
         ${CMAKE_CURRENT_LIST_DIR}/sph.lisp
         ${CMAKE_CURRENT_LIST_DIR}/blit.lisp
         ${CMAKE_CURRENT_LIST_DIR}/compute.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/surf.lisp
         ${CMAKE_CURRENT_LIST_DIR}/dma.lisp
         ${CMAKE_CURRENT_LIST_DIR}/dispatch.lisp)
+    set(XSPE_SM53_${M} ${XSPE_SM53_ISA} ${XSPE_SM53_ENGINE_${M}})
 endforeach()
 string(TOUPPER ${XSPE_SM53_MODEL} M)
 # the model's macro unit is a model of nvmme, which the machine loads before this one

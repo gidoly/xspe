@@ -170,8 +170,11 @@ its characteristics, and opens the TSG device under `:tsg`.
 | `report.lisp` | the report semaphore of the 3D engine and compute (0x6C0 to 0x6C3, and the GA10F's 0x56 to 0x5A): a release of one, two or four words, an acquire that waits, a report of the payload; the counters it does not count, said once; `SET_ZPASS_PIXEL_COUNT` and `CLEAR_REPORT_VALUE` only store (ScarletNX's `query_get`) |
 | `blit.lisp` | the 2D engine's blit from memory, in guest memory: pitch and block linear surfaces, nearest sampled in exact 32.32 fixed point, the bytes copied, or each pixel converted through its canonical value by loads and stores declared at build time from the texel formats (ScarletNX's `fermi2d.c` and `fermi2d_ref.c`) |
 | `compute.lisp` | compute, the I2M class and the 2D engine: their uploads and what they do not do yet |
+| `surf.lisp` | the GPU engine's surface backing (`sm53-surf-load`, `sm53-surf-store`, `sm53-launch-surf-handle*`) over GMMU/TIC memory (decoupled from the standalone shader ISA `XSPE_SM53_ISA`) |
 | `dma.lisp` | the copy engine: pitch and block linear operands, one line through a block linear PTE kind, the remap, the completion semaphore |
 | `dispatch.lisp` | each class's dispatch, from the table; `maxwell-method` by the class's low byte |
+
+(`files.cmake` splits `XSPE_SM53_ISA` — pure shader ISA with no GPU engine dependency — from `XSPE_SM53_ENGINE_<MODEL>`, and combines them in `XSPE_SM53_<MODEL>`.)
 
 ### The channels
 
