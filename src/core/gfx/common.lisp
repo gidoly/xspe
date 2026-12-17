@@ -184,17 +184,68 @@
   "keep HANDLE under KEY: in a free slot, else in the next by round robin, whose pipeline is retired (destroyed when
    the next frame begins, the GPU done with this one)"
   (declare (type present p) (type u64 key handle vs fs))
-  (let ((slot (if (< (pr-pipe-count p) (present-pipelines))
-                  (prog1 (pr-pipe-count p) (setf (pr-pipe-count p) (+ (pr-pipe-count p) 1)))
-                  (let ((s (pr-pipe-next p)))
-                    (setf (pr-pipe-next p) (mod (+ s 1) (present-pipelines)))
-                    (unless (= (aref (pr-pipe-handle p) s) 0)
-                      (setf (aref (pr-pipe-retired p) (pr-pipe-retired-count p)) (aref (pr-pipe-handle p) s)
-                            (pr-pipe-retired-count p) (+ (pr-pipe-retired-count p) 1)))
-                    s))))
+  (gfx-ring-alloc-slot slot (pr-pipe-count p) (pr-pipe-next p) (present-pipelines)
+      (unless (= (aref (pr-pipe-handle p) slot) 0)
+        (setf (aref (pr-pipe-retired p) (pr-pipe-retired-count p)) (aref (pr-pipe-handle p) slot)
+              (pr-pipe-retired-count p) (+ (pr-pipe-retired-count p) 1)))
     (setf (aref (pr-pipe-key p) slot) key (aref (pr-pipe-handle p) slot) handle
-          (aref (pr-pipe-vs p) slot) vs (aref (pr-pipe-fs p) slot) fs)
-    nil))
+          (aref (pr-pipe-vs p) slot) vs (aref (pr-pipe-fs p) slot) fs))
+  nil)
+
+(defmacro present-drain-retire-queues (p in-flight-p pipe-free-fn mod-free-fn)
+  "Drain both retired pipeline and shader module queues on P via PIPE-FREE-FN and MOD-FREE-FN."
+  (let ((pv (gensym "P")) (inf (gensym "INF")))
+    `(let ((,pv ,p) (,inf ,in-flight-p))
+       (gfx-drain-retire-queue ,inf (pr-pipe-retired ,pv) (pr-pipe-retired-prev ,pv)
+                               (pr-pipe-retired-count ,pv) (pr-pipe-retired-prev-count ,pv) ,pipe-free-fn)
+       (gfx-drain-retire-queue ,inf (pr-mod-retired ,pv) (pr-mod-retired-prev ,pv)
+                               (pr-mod-retired-count ,pv) (pr-mod-retired-prev-count ,pv) ,mod-free-fn)
+       nil)))
+
+(defmacro present-drain-retired-with (p flush-p flush-fn wait-fn destroy-fn in-flight-p)
+  "Optionally flush and wait on P, then drain retired queues across all in-flight generations."
+  (let ((pv (gensym "P")))
+    `(let ((,pv ,p))
+       (when ,flush-p
+         (,flush-fn ,pv)
+         (,wait-fn))
+       (,destroy-fn ,pv)
+       (when ,in-flight-p
+         (,destroy-fn ,pv))
+       nil)))
+
+(defmacro present-retire-shader-with (p mod drain-fn &optional on-hit)
+  "Retire shader module MOD on P, invalidating cached pipelines referencing it and draining via DRAIN-FN when full."
+  (let ((pv (gensym "P")) (mv (gensym "MOD")) (s (gensym "S")) (h (gensym "H")) (rc (gensym "RC")) (mc (gensym "MC")))
+    `(let ((,pv ,p) (,mv ,mod))
+       (declare (type present ,pv) (type u64 ,mv))
+       (unless (= ,mv 0)
+         ,@(when on-hit (list on-hit))
+         (dotimes (,s (pr-pipe-count ,pv))
+           (let ((,h (aref (pr-pipe-handle ,pv) ,s)))
+             (declare (type u64 ,h))
+             (when (and (/= ,h 0)
+                        (or (= (aref (pr-pipe-vs ,pv) ,s) ,mv)
+                            (= (aref (pr-pipe-fs ,pv) ,s) ,mv)))
+               (when (>= (pr-pipe-retired-count ,pv) (present-pipelines))
+                 (,drain-fn ,pv))
+               (let ((,rc (pr-pipe-retired-count ,pv)))
+                 (declare (type u32 ,rc))
+                 (setf (aref (pr-pipe-retired ,pv) ,rc) ,h
+                       (pr-pipe-retired-count ,pv) (+ ,rc 1)))
+               (when (= (pr-pipeline ,pv) ,h)
+                 (setf (pr-pipeline ,pv) 0))
+               (setf (aref (pr-pipe-key ,pv) ,s) 0
+                     (aref (pr-pipe-handle ,pv) ,s) 0
+                     (aref (pr-pipe-vs ,pv) ,s) 0
+                     (aref (pr-pipe-fs ,pv) ,s) 0))))
+         (when (>= (pr-mod-retired-count ,pv) 512)
+           (,drain-fn ,pv))
+         (let ((,mc (pr-mod-retired-count ,pv)))
+           (declare (type u32 ,mc))
+           (setf (aref (pr-mod-retired ,pv) ,mc) ,mv
+                 (pr-mod-retired-count ,pv) (+ ,mc 1))))
+       nil)))
 
 (defun present-skip (p why)
   "a draw not made; WHY counts in PR-SKIP-WHY: 0 programs, 1 no rendering or an empty
