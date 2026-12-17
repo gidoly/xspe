@@ -77,6 +77,17 @@
    :type (simple-array (unsigned-byte 64) (256)))
   (image (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (256)))
+  (dirty-lo (make-array 256 :element-type '(unsigned-byte 64) :initial-element #xFFFFFFFFFFFFFFFF)
+   :type (simple-array (unsigned-byte 64) (256)))
+  (dirty-hi (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (256)))
+  (pitch-slot (make-array 4 :element-type '(unsigned-byte 32) :initial-element #xFFFFFFFF)
+   :type (simple-array (unsigned-byte 32) (4)))
+  (pitch-nbands (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (4)))
+  (pitch-hashes (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (256)))
+  (pitch-next 0 :type (unsigned-byte 32))
   (bucket (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (4096)))
   (asked (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -98,8 +109,13 @@
       (setf (aref (tcx-bucket c) b) 0
             (aref (tcx-asked c) b) 0))
     (dotimes (i (+texcache-entries+))
-      (setf (aref (tcx-image c) i) 0 (aref (tcx-hash c) i) 0 (aref (tcx-check-serial c) i) 0))
-    (setf (tcx-count c) 0 (tcx-next c) 0 (tcx-now c) 1 (tcx-hits c) 0 (tcx-uploads c) 0 (tcx-written c) 0
+      (setf (aref (tcx-image c) i) 0 (aref (tcx-hash c) i) 0 (aref (tcx-check-serial c) i) 0
+            (aref (tcx-dirty-lo c) i) #xFFFFFFFFFFFFFFFF (aref (tcx-dirty-hi c) i) 0
+            (aref (tcx-pitch-hashes c) i) 0))
+    (dotimes (k 4)
+      (setf (aref (tcx-pitch-slot c) k) #xFFFFFFFF (aref (tcx-pitch-nbands c) k) 0))
+    (setf (tcx-pitch-next c) 0
+          (tcx-count c) 0 (tcx-next c) 0 (tcx-now c) 1 (tcx-hits c) 0 (tcx-uploads c) 0 (tcx-written c) 0
           (tcx-evicted c) 0 (tcx-bumped c) 0 (tcx-skipped c) 0))
   nil)
 
@@ -162,6 +178,123 @@
   (texcache-mark address bytes)
   (tcx-now *texcache*))
 
+(defun texcache-dirty-lo (i)
+  (declare (type (unsigned-byte 32) i))
+  (aref (tcx-dirty-lo *texcache*) i))
+
+(defun texcache-dirty-hi (i)
+  (declare (type (unsigned-byte 32) i))
+  (aref (tcx-dirty-hi *texcache*) i))
+
+(defun texcache-clear-dirty (i)
+  "Reset the tracked dirty guest byte range for texcache slot I."
+  (declare (type (unsigned-byte 32) i))
+  (let ((c *texcache*))
+    (setf (aref (tcx-dirty-lo c) i) #xFFFFFFFFFFFFFFFF
+          (aref (tcx-dirty-hi c) i) 0))
+  nil)
+
+(defun texcache-mark-dirty (i lo hi)
+  "Expand the dirty guest byte range of texcache slot I to cover [LO, HI)."
+  (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) lo hi))
+  (let ((c *texcache*))
+    (when (< lo (aref (tcx-dirty-lo c) i))
+      (setf (aref (tcx-dirty-lo c) i) lo))
+    (when (> hi (aref (tcx-dirty-hi c) i))
+      (setf (aref (tcx-dirty-hi c) i) hi)))
+  nil)
+
+(defun texcache-pitch-find (slot)
+  "Pitch-band hash slot for texcache entry SLOT, or 4 if none."
+  (declare (type (unsigned-byte 32) slot))
+  (let ((c *texcache*))
+    (dotimes (k 4 4)
+      (when (= (aref (tcx-pitch-slot c) k) slot)
+        (return-from texcache-pitch-find k)))))
+
+(defun texcache-pitch-alloc (slot nbands)
+  "Allocate or reset a pitch-band hash slot for texcache entry SLOT with NBANDS bands -> 0..3."
+  (declare (type (unsigned-byte 32) slot nbands))
+  (let ((c *texcache*)
+        (k (texcache-pitch-find slot)))
+    (declare (type (unsigned-byte 32) k))
+    (when (= k 4)
+      (setq k (tcx-pitch-next c))
+      (setf (tcx-pitch-next c) (mod (+ k 1) 4)))
+    (setf (aref (tcx-pitch-slot c) k) slot
+          (aref (tcx-pitch-nbands c) k) nbands)
+    (dotimes (b 64)
+      (setf (aref (tcx-pitch-hashes c) (+ (* k 64) b)) 0))
+    k))
+
+(defun texcache-pitch-drop (slot)
+  "Clear any pitch-band hash slot belonging to texcache entry SLOT."
+  (declare (type (unsigned-byte 32) slot))
+  (let ((c *texcache*))
+    (dotimes (k 4)
+      (when (= (aref (tcx-pitch-slot c) k) slot)
+        (setf (aref (tcx-pitch-slot c) k) #xFFFFFFFF
+              (aref (tcx-pitch-nbands c) k) 0))))
+  nil)
+
+(defun texcache-pitch-nbands (pslot)
+  (declare (type (unsigned-byte 32) pslot))
+  (aref (tcx-pitch-nbands *texcache*) pslot))
+
+(defun texcache-pitch-hash (pslot b)
+  (declare (type (unsigned-byte 32) pslot b))
+  (aref (tcx-pitch-hashes *texcache*) (+ (* pslot 64) b)))
+
+(defun texcache-set-pitch-hash (pslot b hash)
+  (declare (type (unsigned-byte 32) pslot b) (type (unsigned-byte 64) hash))
+  (setf (aref (tcx-pitch-hashes *texcache*) (+ (* pslot 64) b)) hash)
+  nil)
+
+(defmacro texcache-mark-dirty-range (gva bytes &optional translate-fn)
+  "Mark cached textures overlapping [GVA, GVA + BYTES) dirty (including physical aliases via TRANSLATE-FN) and invalidate buckets."
+  (let ((tc (gensym "TC")) (g (gensym "G")) (n (gensym "N")) (end (gensym "END"))
+        (w-tr (gensym "WTR")) (w-cpu (gensym "WCPU")) (w-cend (gensym "WCEND"))
+        (i (gensym "I")) (tb (gensym "TB")) (ts (gensym "TS")) (te (gensym "TE"))
+        (lo (gensym "LO")) (hi (gensym "HI"))
+        (t-tr (gensym "TTR")) (t-cpu (gensym "TCPU")) (t-cend (gensym "TCEND"))
+        (olo (gensym "OLO")) (ohi (gensym "OHI")))
+    `(let* ((,tc *texcache*) (,g ,gva) (,n ,bytes) (,end (wrap 64 (+ ,g ,n)))
+            (,w-tr ,(if translate-fn `(if (> ,n 0) (,translate-fn ,g) 0) 0))
+            (,w-cpu (if (/= ,w-tr 0) (ldb (byte 39 0) ,w-tr) 0))
+            (,w-cend (if (/= ,w-tr 0) (wrap 64 (+ ,w-cpu ,n)) 0)))
+       (declare (type (unsigned-byte 64) ,g ,n ,end ,w-tr ,w-cpu ,w-cend))
+       (when (> ,n 0)
+         (dotimes (,i (tcx-count ,tc))
+           (when (/= (aref (tcx-image ,tc) ,i) 0)
+             (let* ((,tb (aref (tcx-address ,tc) ,i))
+                    (,ts (aref (tcx-bytes ,tc) ,i))
+                    (,te (wrap 64 (+ ,tb ,ts))))
+               (declare (type (unsigned-byte 64) ,tb ,ts ,te))
+               (cond
+                 ((and (> ,ts 0) (< ,g ,te) (< ,tb ,end))
+                  (let ((,lo (if (> ,g ,tb) ,g ,tb))
+                        (,hi (if (< ,end ,te) ,end ,te)))
+                    (declare (type (unsigned-byte 64) ,lo ,hi))
+                    (texcache-mark-dirty ,i ,lo ,hi)))
+                 ,@(when translate-fn
+                     `(((and (> ,ts 0) (/= ,w-tr 0))
+                        (let ((,t-tr (,translate-fn ,tb)))
+                          (declare (type (unsigned-byte 64) ,t-tr))
+                          (when (/= ,t-tr 0)
+                            (let* ((,t-cpu (ldb (byte 39 0) ,t-tr))
+                                   (,t-cend (wrap 64 (+ ,t-cpu ,ts))))
+                              (declare (type (unsigned-byte 64) ,t-cpu ,t-cend))
+                              (when (and (< ,w-cpu ,t-cend) (< ,t-cpu ,w-cend))
+                                (let* ((,olo (if (> ,w-cpu ,t-cpu) (- ,w-cpu ,t-cpu) 0))
+                                       (,ohi (if (< ,w-cend ,t-cend) (- ,w-cend ,t-cpu) ,ts))
+                                       (,lo (wrap 64 (+ ,tb ,olo)))
+                                       (,hi (wrap 64 (+ ,tb ,ohi))))
+                                  (declare (type (unsigned-byte 64) ,olo ,ohi ,lo ,hi))
+                                  (texcache-mark-dirty ,i ,lo ,hi)
+                                  (texcache-wrote ,lo (- ,hi ,lo)))))))))))))))
+       (texcache-wrote ,g ,n)
+       nil)))
+
 (defun texcache-valid (i)
   "1 when no bucket of entry I's bytes was written after its upload"
   (declare (type (unsigned-byte 32) i))
@@ -205,7 +338,10 @@
                (aref (tcx-serial c) i) 0
                (aref (tcx-hash c) i) 0
                (aref (tcx-check-serial c) i) 0
+               (aref (tcx-dirty-lo c) i) #xFFFFFFFFFFFFFFFF
+               (aref (tcx-dirty-hi c) i) 0
                *texcache-fresh* 1)
+         (texcache-pitch-drop i)
          i)))))
 
 (defun texcache-uploaded (i)

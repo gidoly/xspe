@@ -1189,4 +1189,103 @@
          (and (= (gfx-ref dg color-target count) 2)
               (= (gfx-ref dg viewport 0 width) 1280.0))))
 
+  ;; Slice 4 (silent): upload window/band/slice sizing, BL staging, corner math/refusal, keys, input sync, MS helpers
+  (let ((win #x1000000))
+    (unless (and (mxgfx-region-full-fits-p win nil t 0 0 1 1024 1024 0 0)
+                 (not (mxgfx-region-full-fits-p win nil t 0 0 1 (* 32 1024 1024) (* 32 1024 1024) 0 0))
+                 (mxgfx-region-slice-fits-p win nil t 0 0 4 4096 4096 0 0)
+                 (not (mxgfx-region-slice-fits-p win nil t 0 0 1 4096 4096 0 0))
+                 (mxgfx-region-band-fits-p win nil t 0 0 4096 4096 0 0)
+                 (> (mxgfx-band-step win nil t 0 0 4096 4096 16384 4096 0 1 0 4) 0)
+                 (> (mxgfx-band-step win t t 0 0 4096 4096 16384 4096 3 1 0 4) 0)
+                 (= (mxgfx-band-step win nil t 0 0 (* 16 1024 1024) 1 (* 16 1024 1024) 1 0 1 0 4) 0))
+      (error "slice4 region/band sizing check failed")))
+  (let ((staged-calls 0) (staged-bytes 0))
+    (flet ((rec-put (dst src bytes)
+             (declare (ignore dst src))
+             (setq staged-calls (+ staged-calls 1) staged-bytes (+ staged-bytes bytes))))
+      (mxgfx-stage-bl-gob-rows rec-put 64 #x10000 128 1 0 2)
+      (unless (and (= staged-calls 4) (= staged-bytes 2048))
+        (error "slice4 stage-bl-gob-rows failed: calls=~D bytes=~D" staged-calls staged-bytes))
+      (setq staged-calls 0 staged-bytes 0)
+      (mxgfx-stage-bl-slice rec-put 64 #x10000 4096 128 8 0 0 1)
+      (unless (and (= staged-calls 1) (= staged-bytes 4096))
+        (error "slice4 stage-bl-slice bd=0 failed"))
+      (setq staged-calls 0 staged-bytes 0)
+      (mxgfx-stage-bl-slice rec-put 64 #x10000 4096 128 8 1 1 1)
+      (unless (and (= staged-calls 2) (= staged-bytes 2048))
+        (error "slice4 stage-bl-slice bd=1 failed: calls=~D bytes=~D" staged-calls staged-bytes))))
+  (unless (and (= (mxgfx-corner-share 1 2) (f32-bits 0.5))
+               (= (mxgfx-corner-edge 0 4) 0)
+               (>= (bits-f32 (mxgfx-corner-edge 2 4)) 0.375)
+               (/= (mxgfx-sync-gen 0 0 0) 0))
+    (error "slice4 corner/sync-gen check failed"))
+  (let ((cg (make-gfx))
+        (tsc (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)))
+    (setf (gfx-ref cg sampler 0 address-u) (gfx-code address-mode clamp-to-edge)
+          (gfx-ref cg sampler 0 address-v) (gfx-code address-mode clamp-to-edge)
+          (gfx-ref cg sampler 0 min-filter) (gfx-code filter nearest)
+          (gfx-ref cg sampler 0 mag-filter) (gfx-code filter nearest)
+          (gfx-ref cg sampler 0 anisotropy) 1.0
+          (gfx-ref cg sampler 0 compare-enable) 0
+          (gfx-ref cg texture 0 unnormalized) 0
+          (gfx-ref cg texture 0 kind) (gfx-code texture-kind d2)
+          (gfx-ref cg texture 0 depth) 1
+          (gfx-ref cg texture 0 levels) 1
+          (gfx-ref cg texture 0 width) 64
+          (gfx-ref cg texture 0 height) 64)
+    (unless (= (mxgfx-corner-refusal cg 0 128 128 t tsc) (+mxgfx-corner-ok+))
+      (error "slice4 corner-refusal expected ok"))
+    (setf (gfx-ref cg sampler 0 address-u) (gfx-code address-mode repeat))
+    (unless (= (mxgfx-corner-refusal cg 0 128 128 t tsc) (+mxgfx-corner-wrap+))
+      (error "slice4 corner-refusal expected wrap"))
+    (setf (gfx-ref cg color-target count) 1
+          (gfx-ref cg pass width) 128 (gfx-ref cg pass height) 64
+          (gfx-ref cg attachment 0 address) #x20000000
+          (gfx-ref cg color-target 0 format) #x100D5)
+    (when (= (mxgfx-pass-targets-key cg 1 0) (mxgfx-pass-targets-key cg 2 0))
+      (error "slice4 pass-targets-key did not distinguish target count"))
+    (let ((reads 0))
+      (flet ((on-read (a s) (declare (ignore a s)) (setq reads (+ reads 1))))
+        (setf (gfx-ref cg vertex-buffer 0 address) +mxgfx-va-limit+
+              (gfx-ref cg vertex-buffer 0 size) 64
+              (gfx-ref cg vertex-buffer 1 address) #x10000
+              (gfx-ref cg vertex-buffer 1 size) 64
+              (gfx-ref cg index address) +mxgfx-va-limit+
+              (gfx-ref cg index size) 16
+              (gfx-ref cg constant-buffer 0 address) #x20000
+              (gfx-ref cg constant-buffer 0 size) 64)
+        (mxgfx-sync-draw-inputs cg t on-read)
+        (unless (and (= (gfx-ref cg vertex-buffer 0 address) 0)
+                     (= (gfx-ref cg index address) 0)
+                     (= reads 2))
+          (error "slice4 sync-draw-inputs failed: reads=~D" reads)))))
+  (emit-reg (isa.sm53:mxr :3d isa.sm53::set-anti-alias-enable) 1)
+  (emit-reg (isa.sm53:mxr :3d isa.sm53::set-anti-alias)
+            (isa.sm53:mxv :3d isa.sm53::set-anti-alias isa.sm53::samples isa.sm53::mode-2x2))
+  (emit-reg (isa.sm53:mxr :3d isa.sm53::set-zt-size-a) 2560)
+  (emit-reg (isa.sm53:mxr :3d isa.sm53::set-zt-size-b) 1440)
+  (emit-reg (isa.sm53:mxr :3d isa.sm53::set-attribute-point-size) 0)
+  (run-pb)
+  (let ((mg (make-gfx)))
+    (setf (gfx-ref mg primitive topology) (gfx-code topology point-list)
+          (gfx-ref mg pass width) 1280 (gfx-ref mg pass height) 720
+          (gfx-ref mg depth-attachment address) #x30000000
+          (gfx-ref mg depth-target format) #x10014)
+    (unless (and (= (mxgfx-fixed-point-size-p +ch+ mg) 2)
+                 (= (mxgfx-vs-swizzle-key +ch+) 0)
+                 (= (mxgfx-raster-samples +ch+) 4)
+                 (= (mxgfx-depth-samples +ch+ mg) 4)
+                 (= (mxgfx-sample-pos-byte +ch+ 4 0 0) #x26)
+                 (mxgfx-ms-special-p +ch+ mg))
+      (error "slice4 MS / key helpers check failed"))
+    (let ((tic-buf (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+          (tsc-buf (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)))
+      (flet ((u-none (e u) (declare (ignore e u)) #xFFFFFFFF)
+             (t-none (a) (declare (ignore a)) nil))
+        (unless (= (mxgfx-stage-unit-key mg +ch+ (gfx-code shade-stage vertex) 0 0 u-none t-none tic-buf tsc-buf) 1)
+          (error "slice4 stage-unit-key empty expected 1"))
+        (unless (= (mxgfx-stage-unit-key mg +ch+ (gfx-code shade-stage fragment) 0 1 u-none t-none tic-buf tsc-buf) 0)
+          (error "slice4 stage-unit-key fs-corner expected 0")))))
+
 (format t "isel_mxgfx: ~D checks, ~D fails~%" *checks* *fails*)

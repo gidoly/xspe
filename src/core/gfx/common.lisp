@@ -142,6 +142,23 @@
     (declare (type s32 slot))
     (if (< slot 0) 0 (aref (pr-target-image p) slot))))
 
+(defun present-target-at (p address)
+  "1-based render target slot at guest ADDRESS, or 0 for none"
+  (declare (type present p) (type u64 address))
+  (unless (= address 0)
+    (dotimes (i (pr-target-count p))
+      (when (and (= (aref (pr-target-address p) i) address)
+                 (/= (aref (pr-target-image p) i) 0))
+        (return-from present-target-at (+ i 1)))))
+  0)
+
+(defun present-has-target-image-p (p image)
+  "Non-nil when presenter P currently tracks IMAGE in PR-TARGET-IMAGE"
+  (declare (type present p) (type u32 image))
+  (dotimes (i (pr-target-count p) nil)
+    (when (= (aref (pr-target-image p) i) image)
+      (return t))))
+
 (defun present-target-store (p address width height format image &optional (layers 1))
   "Store IMAGE in render target cache -> evicted image id or 0"
   (declare (type present p) (type u64 address) (type u32 width height format image layers))

@@ -13,8 +13,14 @@
     #:present-read-rect #:present-read-depth-stencil-rect #:present-reserve-upload
     #:present-emit-dynamic-state #:present-emit-vertex-buffer
     #:present-sample-image #:present-quad-vertices #:present-init-quad-gfx #:present-draw-texture-quad
-    #:texcache-hash #:texcache-set-hash #:texcache-check-serial
+    #:present-target-at #:present-has-target-image-p #:present-refresh-crop #:present-show-target
+    #:present-invalidate-targets #:present-note-target-writes
+    #:+texcache-entries+ #:texcache-hash #:texcache-set-hash #:texcache-check-serial
     #:texcache-set-check-serial #:texcache-invalidate
+    #:texcache-dirty-lo #:texcache-dirty-hi #:texcache-clear-dirty #:texcache-mark-dirty
+    #:texcache-pitch-find #:texcache-pitch-alloc #:texcache-pitch-drop
+    #:texcache-pitch-nbands #:texcache-pitch-hash #:texcache-set-pitch-hash
+    #:texcache-mark-dirty-range
     ;; generic render-target cache (rtcache.lisp)
     #:+rtcache-entries+ #:*rtcache* #:rtcache #:rtc-address #:rtc-width #:rtc-height #:rtc-host-fmt
     #:rtc-guest-fmt #:rtc-image #:rtc-layout #:rtc-pitch #:rtc-tile-mode #:rtc-span-bytes
