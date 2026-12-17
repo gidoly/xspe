@@ -76,6 +76,9 @@ xspe_eval_test(ounce_sm86vk ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/sm53/hl
     ${CMAKE_CURRENT_LIST_DIR}/sm86vk.lisp)
 xspe_ctil_opts(TESTS ounce_sm86vk OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(ounce_sm86vk PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_eval_test(ounce_sm86_comp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/sm53/hlebuild.lisp ${XSPE_LIB}
+    ${XSPE_MME2} ${XSPE_SM53_GA10F} ${XSPE_SM86} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_VK_PINNED} ${XSPE_PRESENT_VK}
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/gpucomp.lisp ${CMAKE_CURRENT_LIST_DIR}/sm86_comp.lisp)
 # In a build of the Switch 2 (XSPE_MACHINE=ounce): the emulator binary loads
 # the NRO and the Switch 2 ExeFS, which run on the kernel to their
 # ExitProcess (without the kernel, the A64 interpreter runs them to that
