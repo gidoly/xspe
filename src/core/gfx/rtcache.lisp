@@ -178,7 +178,15 @@
             (aref (rtc-write-gen rc) slot) 0)))
   image)
 
-(defun rtcache-attached-p (gfx image)
+(defun rtcache-dirty-p ()
+  "1 when any cached render target is currently dirty, else 0."
+  (let ((rc *rtcache*))
+    (dotimes (i (+rtcache-entries+) 0)
+      (when (and (/= (aref (rtc-image rc) i) 0)
+                 (/= (aref (rtc-dirty rc) i) 0))
+        (return 1)))))
+
+(defun rtcache-attached-p (gfx image &optional (active-depth-only t))
   "Non-nil when render target IMAGE is currently attached as an active color or depth target in GFX."
   (declare (type core:gfx gfx) (type (unsigned-byte 32) image))
   (let ((nrt (min 8 (core:gfx-ref gfx color-target count))))
@@ -193,7 +201,8 @@
           (df (core:gfx-ref gfx depth-target format)))
       (declare (type (unsigned-byte 64) da) (type (unsigned-byte 32) df))
       (when (and (/= da 0) (/= df 0)
-                 (or (/= (core:gfx-ref gfx depth test) 0)
+                 (or (not active-depth-only)
+                     (/= (core:gfx-ref gfx depth test) 0)
                      (/= (core:gfx-ref gfx depth write) 0)
                      (/= (core:gfx-ref gfx stencil test) 0))
                  (= (rtcache-at da) image))

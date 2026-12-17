@@ -28,6 +28,7 @@ set(XSPE_PRESENT_VK
     ${CMAKE_CURRENT_LIST_DIR}/raster.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sxspr.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texcache.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rtcache.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/progs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/input.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pdraw.lisp

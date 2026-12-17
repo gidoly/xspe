@@ -11,7 +11,7 @@
 
 (defpackage :present-mxwriteback-test
   (:use :cl :core :lib :isa.sm53)
-  (:import-from :isa.sm53 #:mx-method-index #:mvu-rt-dirty #:*mx-vk-units* #:mx-vk-target-at)
+  (:import-from :isa.sm53 #:mx-method-index #:mx-vk-target-at)
   (:export #:main))
 
 (in-package :present-mxwriteback-test)
@@ -108,12 +108,12 @@
         (clear-target #x140000 8 8 #xCF (ash 1 12) 32 1.0 0.0 0.0 1.0)
         (mx-flush-targets)
         (show "bgra ram (0,0)" (gget #x140000))
-        (show-u64 "dirty after flush" (mvu-rt-dirty *mx-vk-units*))
+        (show-u64 "dirty after flush" (present:rtcache-dirty-p))
 
         ;; 4. Guest write invalidation via mx-wrote drops dirty target cleanly
         (clear-target #x100000 16 16 #xD5 (ash 1 12) 64 0.0 1.0 0.0 1.0)
-        (show-u64 "dirty before wrote" (mvu-rt-dirty *mx-vk-units*))
+        (show-u64 "dirty before wrote" (present:rtcache-dirty-p))
         (mx-wrote #x100000 1024)
         (show-u64 "target after wrote" (mx-vk-target-at p #x100000))
-        (show-u64 "dirty after wrote" (mvu-rt-dirty *mx-vk-units*))
+        (show-u64 "dirty after wrote" (present:rtcache-dirty-p))
         (present:present-close))))
