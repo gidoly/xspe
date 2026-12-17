@@ -60,10 +60,10 @@ set(XSPE_NN_HOOK_AREAS ${XSPE_NN_HOOK_AREAS_SAVED})
 set(oz_nvn_nn ${XSPE_LISP})
 set(XSPE_LISP ${XSPE_LISP_SAVED})
 xspe_eval_test(ounce_nvn ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/sm53/hlebuild.lisp ${XSPE_LIB}
-    ${XSPE_A64_A78C} ${XSPE_NVMME_MME2} ${XSPE_SM53_GA10F} ${oz_area_svc} ${oz_nvn_kern} ${oz_nvn_nn}
+    ${XSPE_A64_A78C} ${XSPE_NVMME_MME2} ${XSPE_DEV_GPU_NVGPU_GA10F} ${oz_area_svc} ${oz_nvn_kern} ${oz_nvn_nn}
     ${PROJECT_SOURCE_DIR}/tests/sys/nx/nvnhelp.lisp ${CMAKE_CURRENT_LIST_DIR}/nvn.lisp)
 xspe_eval_test(ounce_nvn_push ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/sm53/hlebuild.lisp ${XSPE_LIB}
-    ${XSPE_A64_A78C} ${XSPE_NVMME_MME2} ${XSPE_SM53_GA10F} ${oz_area_svc} ${oz_nvn_kern} ${oz_nvn_nn}
+    ${XSPE_A64_A78C} ${XSPE_NVMME_MME2} ${XSPE_DEV_GPU_NVGPU_GA10F} ${oz_area_svc} ${oz_nvn_kern} ${oz_nvn_nn}
     ${PROJECT_SOURCE_DIR}/tests/sys/nx/nvnhelp.lisp ${CMAKE_CURRENT_LIST_DIR}/nvn_push.lisp)
 # ounce_sm86vk, in every build: Switch 2 (GA10F / SM86) shaders wired onto the Vulkan presenter
 # (src/isel/sm86vk.lisp before src/sys/nx/gpuvk.lisp, matching kit load order), clearing, drawing,

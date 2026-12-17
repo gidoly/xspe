@@ -6,7 +6,7 @@
 ;;;; the requests and makes the dispatch from these bodies.
 
 (defpackage :os.horizon.service
-  (:use :cl :core :lib :isa.a64 :isa.sm53 :os.horizon :sched :os.horizon.kernel :os.horizon.ipc
+  (:use :cl :core :lib :isa.a64 :dev.gpu.nvgpu :os.horizon :sched :os.horizon.kernel :os.horizon.ipc
         :os.horizon.fs :lib.opus :lib.mii)
   (:export
     ;; the results (sm.lisp, set.lisp)

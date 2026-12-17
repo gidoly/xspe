@@ -3,7 +3,7 @@
 ;; entry point, execution mode and the exact (OpShiftLeftLogical (OpBitwiseAnd _ mask) shift) pairs emitted for the
 ;; T239 GOB swizzle vs GM20B, and checks every (x, y) in a GOB against the exact T239 swizzle and bit-5/bit-6 swap
 ;; relative to GM20B.
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (present::define-detile mx-bl-detile mx-bl-offset 4)
 

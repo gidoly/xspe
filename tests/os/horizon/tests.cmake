@@ -173,7 +173,7 @@ set_tests_properties(lower_horizon_wzpast PROPERTIES
 set(XSPE_LISP_SAVED ${XSPE_LISP})
 set(XSPE_LISP)
 include(${PROJECT_SOURCE_DIR}/src/os/horizon/kernel/files.cmake)
-set(hz_kernel ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B} ${XSPE_LISP})
+set(hz_kernel ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_LISP})
 # the nn hooks (src/os/horizon/nn, the hle area) after the kernel, for the tests of the hooks
 set(XSPE_LISP)
 include(${PROJECT_SOURCE_DIR}/src/os/horizon/nn/files.cmake)
@@ -277,7 +277,7 @@ endif()
 set(XSPE_LISP_SAVED ${XSPE_LISP})
 set(XSPE_LISP)
 include(${PROJECT_SOURCE_DIR}/src/os/horizon/kernel/files.cmake)
-set(hz_kernel_ipc ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B} ${XSPE_LISP})
+set(hz_kernel_ipc ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_LISP})
 set(XSPE_LISP ${XSPE_LISP_SAVED})
 # the IPC declarations as an outside tool collects them (tools/ipclist) against ctil's table of them
 find_program(XSPE_PYTHON3 python3)
@@ -445,7 +445,7 @@ xspe_eval_test(horizon_bringup_w4 ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_
     ${XSPE_LISP} ${hz_t}/bringup_w4.lisp)
 set(XSPE_LISP ${XSPE_LISP_SAVED})
 # nvdrv (src/os/horizon/service/nvdrv.lisp, nvmem.lisp) through sm, with the cases and values of ScarletNX's
-# nvdrv_service.c, and a pushbuffer that a GPU channel of src/isa/sm53 runs
+# nvdrv_service.c, and a pushbuffer that a GPU channel of src/dev/gpu/nvgpu runs
 xspe_eval_test(horizon_nvdrv ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/nvdrvsvc.lisp)
 # the same in an hle build (hlebuild.lisp, right after core): the choices of nvdrv that differ by mode
@@ -462,7 +462,7 @@ set(hz_area_ounce ${XSPE_LISP})
 set(XSPE_HORIZON_PARAMS ${PROJECT_SOURCE_DIR}/src/os/horizon/params.lisp)
 set(XSPE_LISP)
 include(${PROJECT_SOURCE_DIR}/src/os/horizon/kernel/files.cmake)
-set(hz_kernel_ounce ${XSPE_NVMME_MME2} ${XSPE_SM53_GA10F} ${XSPE_LISP})
+set(hz_kernel_ounce ${XSPE_NVMME_MME2} ${XSPE_DEV_GPU_NVGPU_GA10F} ${XSPE_LISP})
 set(XSPE_LISP ${XSPE_LISP_SAVED})
 xspe_eval_test(horizon_nvdrv_ounce ${XSPE_CORE} ${hz_t}/hlebuild.lisp ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_ounce}
     ${hz_kernel_ounce} ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/nvounce.lisp)

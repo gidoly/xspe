@@ -1,6 +1,6 @@
 ;; nvdrv (src/os/horizon/service/nvdrv.lisp, nvmem.lisp) through sm, with the cases and values of ScarletNX's
 ;; tests/nvdrv_service.c at 6954af42 ([SCARLETNX]): each "ok" line checks what ScarletNX's test checks there, named
-;; by its function. Where ScarletNX's test has stand-ins for the GPU, the channels of src/isa/sm53 run here, and
+;; by its function. Where ScarletNX's test has stand-ins for the GPU, the channels of src/dev/gpu/nvgpu run here, and
 ;; the lines say what they did. Then the blocking waits and the syncpoint limit. In an mle build (horizon_nvdrv, no
 ;; build model) a submission runs the GPU before the reply, and a blocking wait parks the request in the kernel; in
 ;; an hle build (horizon_nvdrv_hle, hlebuild.lisp first) the GPU thread runs the submissions (its turn here as the
@@ -110,8 +110,8 @@
 (defconstant +va-base+ (ash 1 34))
 (defconstant +va-end+ (ash 1 40))
 (defun as (cmd n) (io *as* (logior #xC0000000 (ash n 16) (ash #x41 8) cmd) n))
-(defun tr (gva) (isa.sm53:gmmu-translate gva))
-(defun kind (gva) (isa.sm53:gmmu-kind gva))
+(defun tr (gva) (dev.gpu.nvgpu:gmmu-translate gva))
+(defun kind (gva) (dev.gpu.nvgpu:gmmu-kind gva))
 (defun as-map (flags h size gva &optional (kind 0))
   (clear-in 40) (put 0 flags) (put 4 kind) (put 8 h) (put64 24 size) (put64 32 gva)
   (if (= (as 6 40) 0) (got64 32) 'refused))
@@ -179,7 +179,7 @@
       (put (+ o 16) 1)))
   (check "multi-view REMAP past 8 GiB span"
          (list (as #x14 240)
-               (isa.sm53::pt-full-count isa.sm53::gmmu)
+               (core:pt-full-count dev.gpu.nvgpu:gmmu)
                (tr (+ #x400000000 (* 11 #x40000000)))
                (kind (+ #x400000000 (* 11 #x40000000))))
          '(0 0 #x10000 #xDB))
@@ -196,7 +196,7 @@
 ;;; test_ctrl_syncpoints, test_ctrl_get_config, test_ctrl_event_fds
 (format t "~%---- nvhost-ctrl (test_ctrl_syncpoints, test_ctrl_get_config, test_ctrl_event_fds)~%")
 (defun ctl (fd req n) (io fd req n))
-(defun sp (id) (isa.sm53:maxwell-syncpt-read id))
+(defun sp (id) (dev.gpu.nvgpu:maxwell-syncpt-read id))
 (defun slot-ev (fd s) (+ os.horizon:+ev-nv-ctrl+ (* fd 64) s))
 (defun signaled (fd s) (if (os.horizon.kernel::event-signaled-p (slot-ev fd s)) 1 0))
 (defun armed (fd s) (if (logbitp s (aref os.horizon.service::*nvev-armed* fd)) 1 0))
@@ -275,21 +275,21 @@
 (check "the fence promises the host's two increments" (list (<= 20 (gpu-sp) 127) (= (got 16) (gpu-sp)) (got 20))
        '(t t 2))
 (check "at the reply the job ran (mle), or waits for the GPU thread, which has a turn to take (hle)"
-       (list isa.sm53:*mx-jobs* isa.sm53:*mx-njobs* (sched::os-unit-ready-p 0))
+       (list dev.gpu.nvgpu:*mx-jobs* dev.gpu.nvgpu:*mx-njobs* (sched::os-unit-ready-p 0))
        (if (build-has :gpu-thread) '(0 1 t) '(1 0 nil)))
 (gpu-turn)
 (check "the channel ran the job (the test's entries, ScarletNX's, have no words), the increments made"
-       (list isa.sm53:*mx-jobs* isa.sm53:*mx-words* (sp (gpu-sp))) '(1 0 2))
+       (list dev.gpu.nvgpu:*mx-jobs* dev.gpu.nvgpu:*mx-words* (sp (gpu-sp))) '(1 0 2))
 (submit-header 2 2)
-(check "two entries" (list (io-gpu *gpu* +sub-ex+ #x18 :cmd 11 :x (+ +x+ 8) :xn 16) (got 20) isa.sm53:*mx-jobs*)
+(check "two entries" (list (io-gpu *gpu* +sub-ex+ #x18 :cmd 11 :x (+ +x+ 8) :xn 16) (got 20) dev.gpu.nvgpu:*mx-jobs*)
        '(0 4 2))
 (submit-header 3 0)
 (check "the count cut to what the second input holds" (list (io-gpu *gpu* +sub-ex+ #x18 :cmd 11 :x +x+ :xn 8)
-                                                            isa.sm53:*mx-jobs*)
+                                                            dev.gpu.nvgpu:*mx-jobs*)
        '(0 3))
 (submit-header 1 1 7 #x1234)
 (check "FenceWait: the job waits for the fence first, the ioctl returns at once"
-       (list (io-gpu *gpu* +sub-ex+ #x18 :cmd 11 :x +x+ :xn 8) (isa.sm53:mx-parked (gpu-sp)) isa.sm53:*mx-jobs*)
+       (list (io-gpu *gpu* +sub-ex+ #x18 :cmd 11 :x +x+ :xn 8) (dev.gpu.nvgpu:mx-parked (gpu-sp)) dev.gpu.nvgpu:*mx-jobs*)
        '(0 3 3))
 (when (build-has :gpu-thread)
   (check "the GPU thread: no new work; it looks at the job still queued again 1 ms after its turn"
@@ -334,7 +334,7 @@
 (defparameter *sp2* (got 12))
 (defparameter *pbh* (nvmap-new #x1000 #x20000))
 (defparameter *pbva* (as-map 0 *pbh* #x1000 0))
-(ww32 #x20000 (isa.sm53:pb-header 1 0 #x1D 1))
+(ww32 #x20000 (dev.gpu.nvgpu:pb-header 1 0 #x1D 1))
 (ww32 #x20004 (logior (ash *sp2* 8) 1))
 (submit-header 1 #x102 0 1)
 (put64 24 (logior *pbva* (ash 2 42)))

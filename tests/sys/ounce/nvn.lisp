@@ -5,7 +5,7 @@
 
 (defvar *t-shows* nil)
 
-(defun isa.sm53::mx-show (gva width height)
+(defun dev.gpu.nvgpu:mx-show (gva width height)
   (setq *t-shows* (append *t-shows* (list (list gva width height))))
   (if (/= gva 0) 1 0))
 
@@ -17,8 +17,8 @@
 (t-reset)
 (os.horizon.nn:hook-install)
 
-(t-check "gpu gpfifo class is ga10f" (isa.sm53:mx-model-value :gpfifo-class) #xC76F)
-(t-check "gpu model has tsg" (isa.sm53:mx-model-has :tsg) t)
+(t-check "gpu gpfifo class is ga10f" (dev.gpu.nvgpu:mx-model-value :gpfifo-class) #xC76F)
+(t-check "gpu model has tsg" (dev.gpu.nvgpu:mx-model-has :tsg) t)
 (t-check "cpu model is a78c (lse)" (isa.a64::a64-has :lse) t)
 
 (let* ((objs (t-setup-basic))

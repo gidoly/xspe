@@ -5,7 +5,7 @@
 ;;;;
 ;;;; A memory pool maps its guest memory into Maxwell's GMMU (src/dev/gpu/nvgpu/mmu.lisp)
 ;;;; so buffers, textures, shader programs, command memory and events all carry real
-;;;; 40-bit GPU virtual addresses readable by isa.sm53's puller and engines.
+;;;; 40-bit GPU virtual addresses readable by dev.gpu.nvgpu's puller and engines.
 
 (in-package :sys.nx.nvn)
 

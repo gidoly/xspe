@@ -153,7 +153,7 @@
 (setq *gsv-va1* (tout64 0) *gsv-last1* (tout64 2))
 (check "MapNativeImage 3 partition VA, descriptor, and GMMU"
        (list *gsv-va1* *gsv-last1* (tout64 4) (tout64 6) (tout64 12) (tout64 14) (tout32 36)
-             (isa.sm53:gmmu-translate *gsv-va1*))
+             (dev.gpu.nvgpu:gmmu-translate *gsv-va1*))
        (list #xC000000000 (+ #xC000000000 *nv12-bytes* -1) 1 (logior 639 (ash 359 16))
              #x101000001 (ash *nv12-bytes* 32) 0 (+ #x80000000 *nv12-bytes*)))
 (check "MapNativeImage 3 again in as 1 reuses VA"
@@ -163,7 +163,7 @@
        (tipc *gsv* 426 '(3 1 2 1) "MapNativeImage 3 as=2" 0) 0)
 (setq *gsv-va2* (tout64 0) *gsv-last2* (tout64 2))
 (check "MapNativeImage 3 as=2 VA and GMMU"
-       (list *gsv-va2* *gsv-last2* (isa.sm53:gmmu-translate *gsv-va2*))
+       (list *gsv-va2* *gsv-last2* (dev.gpu.nvgpu:gmmu-translate *gsv-va2*))
        (list (+ #xC000000000 (logand (+ *nv12-bytes* #xFFFF) (lognot #xFFFF)))
              (+ #xC000000000 (logand (+ *nv12-bytes* #xFFFF) (lognot #xFFFF)) *nv12-bytes* -1)
              (+ #x80000000 *nv12-bytes*)))
@@ -175,24 +175,24 @@
 (check "a destroyed memory: InvalidCurrentMemory"
        (tipc *gsv* 429 (image-request 2) "CreateNativeImage in memory 2" 0) #xD401)
 (check "GPU mapping stays across pool and memory destroy"
-       (isa.sm53:gmmu-translate *gsv-va1*) (+ #x80000000 *nv12-bytes*))
+       (dev.gpu.nvgpu:gmmu-translate *gsv-va1*) (+ #x80000000 *nv12-bytes*))
 (check "UnmapNativeImage wrong last: NotFound"
        (tipc *gsv* 427 (append (list 3 1) (w64 *gsv-va1*) (w64 (+ *gsv-last1* 1))) "UnmapNativeImage bad last" 0)
        #x17766F)
 (check "UnmapNativeImage as=1 first unmap keeps GMMU"
        (list (tipc *gsv* 427 (append (list 3 1) (w64 *gsv-va1*) (w64 *gsv-last1*)) "UnmapNativeImage as=1 ref 1" 0)
-             (isa.sm53:gmmu-translate *gsv-va1*))
+             (dev.gpu.nvgpu:gmmu-translate *gsv-va1*))
        (list 0 (+ #x80000000 *nv12-bytes*)))
 (check "UnmapNativeImage as=1 last unmap clears GMMU"
        (list (tipc *gsv* 427 (append (list 3 1) (w64 *gsv-va1*) (w64 *gsv-last1*)) "UnmapNativeImage as=1 ref 0" 0)
-             (isa.sm53:gmmu-translate *gsv-va1*))
+             (dev.gpu.nvgpu:gmmu-translate *gsv-va1*))
        (list 0 0))
 (check "UnmapNativeImage as=1 again: NotFound"
        (tipc *gsv* 427 (append (list 3 1) (w64 *gsv-va1*) (w64 *gsv-last1*)) "UnmapNativeImage as=1 gone" 0)
        #x17766F)
 (check "UnmapNativeImage as=2 clears GMMU"
        (list (tipc *gsv* 427 (append (list 3 2) (w64 *gsv-va2*) (w64 *gsv-last2*)) "UnmapNativeImage as=2" 0)
-             (isa.sm53:gmmu-translate *gsv-va2*))
+             (dev.gpu.nvgpu:gmmu-translate *gsv-va2*))
        (list 0 0))
 
 (format t "~%---- the sessions~%")
@@ -318,7 +318,7 @@
   (tipc *sync* 22 '(0) "Syncpt GetEvent 0" 0)
   (let ((ev (first *handles*))
         (enc (logand (lognot sp) #xFFFFFFFF)))
-    (isa.sm53:maxwell-syncpt-incr sp)
+    (dev.gpu.nvgpu:maxwell-syncpt-incr sp)
     (check "QueryCounter reads ~id" (progn (tipc *sync* 103 (list enc) "QueryCounter" 4) (tout64 2)) 1)
     (check "ArmWait and CancelWait"
            (list (tipc *sync* 201 (list 0 enc 5 0 0) "ArmWait" 0)
@@ -338,7 +338,7 @@
                            (make-list 8 :initial-element 0))))
       (check "NormalMapGpuMemory4K maps GMMU"
              (list (tipc *worker* 211 map-req "NormalMapGpuMemory4K" 0)
-                   (isa.sm53:gmmu-translate #x100000000))
+                   (dev.gpu.nvgpu:gmmu-translate #x100000000))
              (list 0 (+ *gsv-heap* #x10000)))
       (check "NormalModifyGpuMemory4K"
              (tipc *worker* 212 (make-list 9 :initial-element 0) "NormalModifyGpuMemory4K" 0)

@@ -13,7 +13,7 @@
 ;;;;   tag 0 (end):     [0, 0]
 ;;;;
 ;;;; nvnQueueSubmitCommands walks the control stream and submits each segment
-;;;; as a GPFIFO entry to isa.sm53's puller (maxwell-submit-begin/entry).
+;;;; as a GPFIFO entry to dev.gpu.nvgpu's puller (maxwell-submit-begin/entry).
 
 (in-package :sys.nx.nvn)
 

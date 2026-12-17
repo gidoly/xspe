@@ -6,8 +6,8 @@ before its dispatch (`XSPE_NN_HOOK_AREAS` in `src/sys/nx/machine.cmake`).
 
 Rather than bypassing the GPU description with a second renderer, this layer
 translates a game's NVN calls directly into **Maxwell pushbuffer words**
-(3D, Compute, I2M, 2D, DMA and puller methods, named through `isa.sm53`'s
-class tables from `[OPENGPUDOC]`) and submits them through `isa.sm53`'s
+(3D, Compute, I2M, 2D, DMA and puller methods, named through `dev.gpu.nvgpu`'s
+class tables from `[OPENGPUDOC]`) and submits them through `dev.gpu.nvgpu`'s
 puller and channels (`maxwell-submit-begin`, `maxwell-submit-entry`,
 `maxwell-run`). `src/isa/sm53`'s engines derive the abstract graphics state
 and perform all draws, clears, copies, blits and sync.

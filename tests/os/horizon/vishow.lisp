@@ -4,7 +4,7 @@
 
 (defparameter *shown-args* nil)
 (defparameter *show-rc* 1)
-(defun isa.sm53::mx-show-buffer (cpu-addr width height pitch layout block-height-log2 format
+(defun dev.gpu.nvgpu:mx-show-buffer (cpu-addr width height pitch layout block-height-log2 format
                                  crop-l crop-t crop-r crop-b transform cpu-bytes)
   (setq *shown-args* (list cpu-addr width height pitch layout block-height-log2 format
                            crop-l crop-t crop-r crop-b transform cpu-bytes))
