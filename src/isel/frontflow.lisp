@@ -155,12 +155,12 @@
      (a branch-likely not taken skips its slot, NULLIFY)"
     (and (some #'guest-branch-target-p targets) (list 'npc)))
 
-  (defun guest-branch-values (isa insn assume targets &key slots files extra-readers)
+  (defun guest-branch-values (isa insn assume targets &key slots files extra-readers (carried 0))
     "((target . condition) ...) for each branch goal among TARGETS, its condition (b2i C) in the pair's terms
      under ASSUME (GUEST-EFFECTS): what VERIFY-PLANS's :values holds its plan to"
     (when (some #'guest-branch-target-p targets)
       (let ((effects (guest-effects isa insn assume :memory-model #'identity :slots slots :files files
-                                                    :extra-readers extra-readers)))
+                                                    :extra-readers extra-readers :carried carried)))
         (unless (eq effects :fail)
           (loop for e in effects when (and (guest-branch-target-p (car e)) (member (car e) targets :test #'equal))
                   collect e))))))

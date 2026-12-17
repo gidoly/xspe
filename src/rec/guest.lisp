@@ -103,13 +103,13 @@
                head))))
 
   (defun rec-word-type (guest ib)
-    "the type of GUEST's instruction word, from DEFCONTROL's :insn-bytes IB: u32 for 4 bytes (every guest
-     with words) and for instructions of varying size (the 68000's, whose decoder takes their first two 16-bit
-     words), u64 for 8 (the C bitcode's)"
+    "the type of GUEST's instruction word, from DEFCONTROL's :insn-bytes IB: u32 for 2 or 4 bytes (every
+     guest with words, including 16-bit sub-ISAs, and for instructions of varying size such as the 68000's,
+     whose decoder takes their first two 16-bit words), u64 for 8 (the C bitcode's)"
     (case ib
-      ((4 :variable) 'u32)
+      ((2 4 :variable) 'u32)
       (8 'u64)
-      (t (error "the recompiler takes instruction words of 4 or 8 bytes; ~S's DEFCONTROL :insn-bytes is ~S"
+      (t (error "the recompiler takes instruction words of 2, 4 or 8 bytes; ~S's DEFCONTROL :insn-bytes is ~S"
                 guest ib))))
 
   (defun rec-guest-emitters (guest isa prefix plans &optional native-p)
@@ -149,7 +149,7 @@
        (<= (+ *rec-npool* +rec-pool-insn+) +rec-pool-max+)
        (<= (+ *rec-nfix* +rec-pool-insn+) +rec-pool-max+)))
 
-  (defun rec-predicate-emitters (isa state prefix)
+  (defun rec-predicate-emitters (isa state prefix &optional (emit-vars t))
     "definitions for ISA's DEFPREDICATE on STATE under PREFIX: condition plans,
      predicate field position/own-cond tables, carried-state tracking, and
      P-GUARDED-NATIVE"
@@ -228,13 +228,16 @@
                          for cmask = (loop for cf in cfs
                                            for (w pos) = (multiple-value-list
                                                           (isel::field-position isa (list :flag sl (second cf))))
-                                           sum (ash (- (ash 1 w) 1) pos))
+                                           when (and (integerp w) (integerp pos))
+                                             sum (ash (- (ash 1 w) 1) pos))
                          for or-terms = (loop for cf in cfs
                                               for (w pos) = (multiple-value-list
                                                              (isel::field-position isa (list :flag sl (second cf))))
-                                              collect `(ash (ldb (byte ,w ,(third cf)) ,pred-now) ,pos))
-                         collect `(rec-slot-mask-update (slot-offset ,state ,sl-sym) ,cmask
-                                                        (logior ,@or-terms))))))
+                                              when (and (integerp w) (integerp pos))
+                                                collect `(ash (ldb (byte ,w ,(third cf)) ,pred-now) ,pos))
+                         when or-terms
+                           collect `(rec-slot-mask-update (slot-offset ,state ,sl-sym) ,cmask
+                                                          (logior ,@or-terms))))))
              (write-forms
                (when carried
                  (let ((by-slot nil))
@@ -243,32 +246,40 @@
                        (if e (push cf (cdr e)) (push (list (first cf) cf) by-slot))))
                    (loop for (sl . cfs) in (nreverse by-slot)
                          for rf = (core::regs-file state sl)
-                         for acc = (and rf (core::rf-slot rf))
+                         for acc = (if rf (core::rf-slot rf)
+                                       (intern (format nil "~A-~A" (symbol-name state) (symbol-name sl))
+                                               (symbol-package state)))
                          collect `(setf (,acc cpu)
                                         ,(reduce (lambda (form cf)
                                                    (multiple-value-bind (w pos)
                                                        (isel::field-position isa (list :flag sl (second cf)))
-                                                     `(dpb (ldb (byte ,w ,(third cf)) v) (byte ,w ,pos) ,form)))
+                                                     (if (and (integerp w) (integerp pos))
+                                                         `(dpb (ldb (byte ,w ,(third cf)) v) (byte ,w ,pos) ,form)
+                                                         form)))
                                                  cfs :initial-value `(,acc cpu)))))))
              (read-terms
                (when carried
                  (loop for cf in cfields
                        for rf = (core::regs-file state (first cf))
-                       for acc = (and rf (core::rf-slot rf))
+                       for acc = (if rf (core::rf-slot rf)
+                                     (intern (format nil "~A-~A" (symbol-name state) (symbol-name (first cf)))
+                                             (symbol-package state)))
                        for (w pos) = (multiple-value-list
                                       (isel::field-position isa (list :flag (first cf) (second cf))))
-                       collect `(ash (ldb (byte ,w ,pos) (,acc cpu)) ,(third cf)))))
+                       when (and (integerp w) (integerp pos))
+                         collect `(ash (ldb (byte ,w ,pos) (,acc cpu)) ,(third cf)))))
              (wt (rec-word-type state (or (isel::guest-insn-bytes isa) 4))))
-        `((declaim (type u32 ,pred-state ,pred-now ,pred-slot))
-          (defparameter ,pred-state 0)
-          (defparameter ,pred-now 0)
-          (defparameter ,pred-slot 0)
+        `(,@(when emit-vars
+              `((declaim (type u32 ,pred-state ,pred-now ,pred-slot))
+                (defparameter ,pred-state 0)
+                (defparameter ,pred-now 0)
+                (defparameter ,pred-slot 0)))
           ,@(nreverse cdefs)
           (defun ,cond-val (c emit)
-            (declare (type u32 c))
+            (declare (type u32 c) ,@(unless ccases '((ignore c emit))))
             (case c ,@(nreverse ccases) (t 255)))
           (defun ,cond-uncond (c)
-            (declare (type u32 c))
+            (declare (type u32 c) ,@(unless unconds '((ignore c))))
             ,(if unconds `(case c (,unconds t) (t nil)) nil))
           (defun ,pred-pos (insn)
             (declare (type ,wt insn) ,@(unless pos-groups '((ignore insn))))
@@ -339,8 +350,11 @@
                            `((when (= *rec-two-ways* 1) (,carried-sync))))
                        (unless (,cond-uncond c)
                          (when (= *rec-writes-npc* 1)
-                           (rec-store-pc (rec-npc-off) (+ at ,ib)))
-                         (setq patch (rec-cond-skip (,cond-val c t))))
+                           (rec-store-pc (rec-npc-off) (wrap 64 (+ at ,ib))))
+                         (let ((r (,cond-val c t)))
+                           (declare (type u8 r))
+                           (setq patch (rec-cond-skip r))
+                           (rec-temp-free r 255)))
                        (,native word t)
                        (when (/= patch 0) (rec-patch-rel32 patch))
                        t)))))))))
@@ -359,6 +373,8 @@
            (carried (and pred (getf pred :carried)))
            (csym (and carried (isel::guest-predicate-carried-sym pred)))
            (pred-state (rec-guest-name prefix "PRED-STATE"))
+           (pred-now (rec-guest-name prefix "PRED-NOW"))
+           (pred-slot (rec-guest-name prefix "PRED-SLOT"))
            (ib (or (and (integerp (getf c :insn-bytes)) (getf c :insn-bytes))
                    (isel::guest-insn-bytes isa))))
       (when (> (length aliases) (length (remove-duplicates aliases)))
@@ -368,6 +384,11 @@
                                *rec-statics*)))
         (multiple-value-bind (defs cases names tests) (rec-guest-emitters guest isa prefix (eval plans) native-p)
           `(progn
+             ,@(when pred
+                 `((declaim (type u32 ,pred-state ,pred-now ,pred-slot))
+                   (defparameter ,pred-state 0)
+                   (defparameter ,pred-now 0)
+                   (defparameter ,pred-slot 0)))
              (defun ,(rec-guest-name prefix "BEGIN") ()
                "the emitter's guest context: this guest's"
                (setq *rec-gprs* ,(getf c :gprs)
@@ -405,7 +426,7 @@
                      (case (,decode insn)
                        ,@tests
                        (t nil)))))
-             ,@(when pred (rec-predicate-emitters isa state prefix))
+             ,@(when pred (rec-predicate-emitters isa state prefix nil))
              (eval-when (:compile-toplevel :load-toplevel :execute)
                (defun ,(rec-guest-name prefix "COVERED-NAMES") () ',names)))))))
 
@@ -993,7 +1014,7 @@
     `(with-isa (,state)
        (let ((pc ,pc))
          ,@(when before (list before))
-         (step-begin)
+         (step-begin ,ib)
          (,fn cpu insn)
          (when (= ,exc 0)
            (step-end))
@@ -1248,7 +1269,7 @@
                           (let* ((pc ,',pc-place)
                                  (cval (,',carried-read cpu))
                                  (in-block ,',(subst 'cval carried-name carried-guard)))
-                            (step-begin)
+                            (step-begin ,',ib)
                             (,fn cpu insn)
                             (when (= ,',exc-place 0)
                               (when in-block (,',carried-write cpu (,',carried-adv cval)))

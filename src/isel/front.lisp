@@ -151,7 +151,17 @@
              (let ((info (gethash isa core::*isas*)))
                (when (and info (null (core::isa-word info)) (integerp (core::isa-width info))
                           (= (mod (core::isa-width info) 8) 0))
-                 (/ (core::isa-width info) 8)))))))
+                 (let ((st (core::isa-state info))
+                       (model (core::isa-model isa nil))
+                       (multi nil))
+                   (maphash (lambda (k v)
+                              (when (and (not (eq k isa))
+                                         (eq (core::isa-state v) st)
+                                         (eq (core::isa-model k nil) model))
+                                (setq multi t)))
+                            core::*isas*)
+                   (when multi
+                     (/ (core::isa-width info) 8)))))))))
 
   (defun guest-default-npc (isa)
     "the default next-PC expression (wrap addr-width (+ pc-place insn-bytes)), or nil"
@@ -1616,7 +1626,8 @@
                (pf (and pred (guest-predicate-field isa insn)))
                (own (and pf (guest-predicate-own-p isa insn)))
                (pass-val (and pf pred (if own (getf pred :pass-field) (getf pred :uncond))))
-               (field-assume (append (if cname (remove cname assume :key #'car) assume)
+               (field-assume (append (let ((a (if cname (remove cname assume :key #'car) assume)))
+                                       (if pf (remove pf a :key #'car) a))
                                      (and pf pass-val (list (cons pf pass-val)))))
                (carried-active (and carried (guest-predicate-carried-p isa insn)))
                (pass-slots (and own pred (getf pred :pass-slots)))
@@ -1631,7 +1642,8 @@
               (verify-plans insn (remove *guest-trap-place* writes :key #'car :test #'equal) samples
                             :canon eff-canon
                             :values (guest-branch-values isa insn field-assume (mapcar #'car writes)
-                                                         :slots sl :files fl :extra-readers extra-readers)
+                                                         :slots sl :files fl :extra-readers extra-readers
+                                                         :carried cval)
                             :clobbered (guest-branch-clobbered (mapcar #'car writes))
                             :guards (remove-if #'seed-guard-p guards)
                             :assume field-assume :host host :slots (append sl seed-slots) :files fl

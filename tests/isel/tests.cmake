@@ -835,6 +835,26 @@ xspe_ctil_opts(TESTS isel_a32_all OPTS --workers ${XSPE_CTIL_WORKERS})
 set_property(TEST isel_a32_all APPEND PROPERTY LABELS slow)
 # isel_a32's and isel_prove_a32's search (a32names.lisp, PAIR-SEARCH) once for both
 xspe_search_fixture(isel_a32_search TESTS isel_a32 isel_prove_a32 INPUT ${isel_a32x86_lisp})
+# DEFPREDICATE / A32 cond-as-block & Thumb ITSTATE guarded-block unit tests (non-golden)
+set(isel_a32cond_rec
+    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/regmap.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/a32x86m.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/hosts.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/emit.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/emitx86.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/vec.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/space.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/gen.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/genx86.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/block.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/lcode.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/guest.lisp)
+add_test(NAME isel_a32cond
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_a32cond.rsp --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${isel_a32_a9} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+        ${isel_a32cond_rec} ${CMAKE_CURRENT_LIST_DIR}/a32cond.lisp)
+set_tests_properties(isel_a32cond PROPERTIES PASS_REGULAR_EXPRESSION "a32cond: PASS")
 # the generic front's (src/isel/front.lisp) other clients on the x86-64 table: the SPU (128-bit
 # registers, the local store as a declared space) and A64 (the wide space, register 31, NZCV),
 # every covering checked on samples and proved
