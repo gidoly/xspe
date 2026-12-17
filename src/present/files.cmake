@@ -58,6 +58,9 @@ set(XSPE_PRESENT_PC
 set(XSPE_PRESENT_DX12
     ${CMAKE_CURRENT_LIST_DIR}/dx12pkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12hosts.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/state.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/dx12state.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/common.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12shader.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12frame.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texcache.lisp
