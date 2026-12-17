@@ -301,6 +301,11 @@
 (check "GetAndClearErrorInfo zeroes 0x80 bytes"
        (list (ask *w6-fsp* "GetAndClearErrorInfo" 32) (reply32 0) (reply32 31))
        '(0 0 0))
+(dotimes (i #x80) (ww8 (+ +buf+ #x600 i) #xAA))
+(request 4 800 '() :c (list (list (+ +buf+ #x600) #x80)))
+(check "GetAndClearErrorInfo zeroes [21.0+] 0x1A C buffer"
+       (list (ask *w6-fsp* "GetAndClearErrorInfo 21.0+" 32) (wr32 (+ +buf+ #x600)) (wr32 (+ +buf+ #x67C)))
+       '(0 0 0))
 (request 4 1009 '())
 (check "GetAndClearMemoryReportInfo zeroes 0x80 bytes"
        (list (ask *w6-fsp* "GetAndClearMemoryReportInfo" 32) (reply32 0) (reply32 31))

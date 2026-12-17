@@ -391,16 +391,20 @@ eboot and sce_module, 311 of the plugins); the run after it has not been made ye
 ## Horizon IPC: hand declarations against the dumps
 
 The stub import of 2026-12-10 ([ALLIPC], [SWGHIDRA] in docs/refs.md) compared xspe's hand-written commands with the
-Switch-Ghidra-Guides dumps; 7 of the original 26 entries are now resolved: `nn::ngc::detail::IService` (`Check`,
+Switch-Ghidra-Guides dumps; 8 of the original 26 entries are now resolved: `nn::ngc::detail::IService` (`Check`,
 `Mask`, `Check2`, `Mask2`) already declare `0x18` (`ProfanityFilterOption` = `(bytes #x14 4)` in
 `src/os/horizon/ipc/ifaces.lisp`, tested in `tests/os/horizon/bringup_w6.lisp`),
 `nn::audio::detail::IAudioInManager [5] OpenAudioInProtocolSpecified` uses AutoSelect buffers `[0x21, 0x22]` (the
-dump's `[0x5, 0x6]` is an AutoSelect decomposition artifact per Switchbrew), and
+dump's `[0x5, 0x6]` is an AutoSelect decomposition artifact per Switchbrew),
 `nn::am::service::IApplicationFunctions` `[320]` / `[321]` now return zeroed `0x2` / `0x1` raw outputs (tested in
-`tests/os/horizon/amsvc.lisp`). The remaining 19 entries differ: 17 have smaller declared `in` sizes than the 23.0.1
-dump (accepted by `cmif.lisp`'s `ipc-counts` via `(>= *rq-raw-size* raw)` for both older-FW and 23.0.1 callers, with
-the extra 23.0.1 fields not yet parsed) and 2 (`GetAndClearErrorInfo`, `GetStorageUsageOld`) have unverified
-buffer/output layout divergences. Check each against the SDK's or the sysmodule's code before changing it.
+`tests/os/horizon/amsvc.lisp`), and `nn::fssrv::sf::IFileSystemProxy [800] GetAndClearErrorInfo` now zeroes both
+inline `0x80` (`<21.0.0`) and the `[21.0.0+]` type-`0x1A` C pointer buffer when supplied (tested in
+`tests/os/horizon/bringup_w6.lisp`). The remaining 18 entries differ: 17 have smaller declared `in` sizes than the
+23.0.1 dump (accepted by `cmif.lisp`'s `ipc-counts` via `(>= *rq-raw-size* raw)` for both older-FW and 23.0.1 callers,
+with the extra 23.0.1 fields not yet parsed) and 1 (`IPrepoService [90100]`) has a layout divergence because
+Nintendo repurposed cmd `90100` from `[1.0-5.1] GetStorageUsage` (`out 0x10`, `buffers []`) to `[6.0+]
+ReadAllReportFiles` (`out 0x8`, `buffers [0x6]`) while `30300` serves `[6.0+] GetStorageUsage`. Check each against
+the SDK's or the sysmodule's code before changing it.
 
 * nn::account::IAccountServiceForAdministrator [52] TrySelectUserWithoutInteraction (ns1/23.0.1): in 0x1, the dump 0x8
 * nn::account::IAccountServiceForAdministrator [140] ListQualifiedUsers (ns1/23.0.1): in 0x0, the dump 0x8
@@ -412,7 +416,6 @@ buffer/output layout divergences. Check each against the SDK's or the sysmodule'
 * nn::account::IAccountServiceForSystemService [401] GetPinCodeLength (ns1/23.0.1): in 0x0, the dump 0x10
 * nn::am::service::ILibraryAppletAccessor [90] Unknown90 (ns1/23.0.1): in 0x0, the dump 0x20
 * nn::fssrv::sf::IFileSystemProxy [632] TestExternalKey (ns1/23.0.1): in 0x0, the dump 0x20
-* nn::fssrv::sf::IFileSystemProxy [800] GetAndClearErrorInfo (ns1/23.0.1): out 0x80, the dump 0x0; buffers [], the dump [0x1A]
 * nn::nfp::detail::IUser [25] StartDetectionWithFilter (ns1/23.0.1): in 0x8, the dump 0xC
 * nn::prepo::detail::ipc::IPrepoService [10106] SaveReport (ns1/23.0.1): in 0x8, the dump 0x10
 * nn::prepo::detail::ipc::IPrepoService [10107] SaveReportWithUser (ns1/23.0.1): in 0x18, the dump 0x20

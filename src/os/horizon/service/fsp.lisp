@@ -457,8 +457,13 @@
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 800 "GetAndClearErrorInfo"
   :outs ((info "nn::fs::FileSystemProxyErrorInfo"))
-  ;; UNVERIFIED: offline HLE zeroes FileSystemProxyErrorInfo (0x80 bytes)
+  ;; UNVERIFIED: offline HLE zeroes FileSystemProxyErrorInfo (0x80 bytes), both inline (<21.0.0)
+  ;; and into the type-0x1A C pointer buffer when supplied ([21.0.0+])
   (sysh-zero-out info #x80)
+  (when (/= (rq-buf buf-c 0) 0)
+    (let ((sz (rq-buf-size buf-c 0)))
+      (declare (type (unsigned-byte 64) sz))
+      (sysmisc-zero-buf (rq-buf buf-c 0) (if (< sz #x80) sz #x80))))
   rc-ok)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 1003 "DisableAutoSaveDataCreation"
