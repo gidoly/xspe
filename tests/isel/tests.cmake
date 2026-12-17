@@ -223,6 +223,37 @@ foreach(model exact unsafe)
             -P ${CMAKE_CURRENT_LIST_DIR}/grvspv.cmake)
     set_tests_properties(${t} PROPERTIES LABELS golden)
 endforeach()
+# grv's DXIL back end (src/isel/grvdxil.lisp): proved DXIL plans + compute DXBC modules
+foreach(model exact unsafe)
+    string(TOUPPER ${model} m)
+    set(grvdxil_plans_${model} ${CMAKE_CURRENT_BINARY_DIR}/grvdxilpl_${model}.lisp)
+    set(grvdxil_plans_in_${model} ${XSPE_CORE} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${grvspv_grv_${model}}
+        ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp)
+    add_custom_command(OUTPUT ${grvdxil_plans_${model}}
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${grvdxil_plans_in_${model}}"
+            -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvdxil.lisp -DOUT=${grvdxil_plans_${model}}
+            ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+        DEPENDS ctil ${grvdxil_plans_in_${model}} ${PROJECT_SOURCE_DIR}/cmake/grvdxil.lisp
+            ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+        COMMENT "isel: grv's plans on DXIL, the ${model} float model"
+        VERBATIM)
+    set(grvdxil_in_${model} ${XSPE_CORE} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${grvspv_grv_${model}}
+        ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_${model}}
+        ${CMAKE_CURRENT_LIST_DIR}/grvdxil.lisp ${CMAKE_CURRENT_LIST_DIR}/grvspvk.lisp ${CMAKE_CURRENT_LIST_DIR}/grvdxil_run.lisp)
+endforeach()
+add_custom_target(grvdxil_plans ALL DEPENDS ${grvdxil_plans_exact} ${grvdxil_plans_unsafe})
+foreach(model exact unsafe)
+    set(t isel_grvdxil)
+    if(model STREQUAL "unsafe")
+        set(t isel_grvdxil_unsafe)
+    endif()
+    add_test(NAME ${t}
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/${t}.rsp
+            -DPLANS=${grvdxil_plans_${model}} "-DINPUT=${grvdxil_in_${model}}"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/${t}.out -DACCEPT=${XSPE_ACCEPT}
+            -P ${CMAKE_CURRENT_LIST_DIR}/grvdxil.cmake)
+    set_tests_properties(${t} PROPERTIES LABELS golden)
+endforeach()
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     add_test(NAME isel_grvspv_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvspv_gpu.rsp
