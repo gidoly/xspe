@@ -870,6 +870,7 @@ foreach(area
         dev/bus/isa
         dev/bus/pci
         dev/bus/spi
+        dev/gpu/nvgpu
         dev/input/ps2
         dev/io/i8255
         dev/io/m6522

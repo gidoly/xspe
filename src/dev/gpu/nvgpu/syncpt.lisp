@@ -30,7 +30,7 @@
 ;;;;   * (maxwell-syncpt-promise id n): the maximum raised by N, from at
 ;;;;     least the value -> the new maximum (a fence's value)
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defconstant +syncpt-ids+ 256)          ; ScarletNX's SYNCPT_IDS: a wait for an id past them does not wait
 (defconstant +syncpt-first+ 20)         ; the first id a channel takes

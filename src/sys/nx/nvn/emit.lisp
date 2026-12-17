@@ -3,7 +3,7 @@
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;;
 ;;;; Each NVN recording call writes Maxwell pushbuffer command headers and data
-;;;; words (src/isa/sm53/host.lisp) into the command buffer's current command
+;;;; words (src/dev/gpu/nvgpu/host.lisp) into the command buffer's current command
 ;;;; memory segment in GPU address space (via mx-write32). The control memory
 ;;;; holds a compact stream of 16-byte segment/call records ended by an 8-byte
 ;;;; terminator:

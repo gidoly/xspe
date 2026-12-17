@@ -1,5 +1,5 @@
 ;; nvdrv for the Switch 2 (src/os/horizon/service/nvdrv.lisp, nvmem.lisp with the GPU model ga10f,
-;; src/isa/sm53/model/ga10f.lisp, and the Switch 2's parameters, src/sys/ounce/params.lisp) through sm, with the
+;; src/dev/gpu/nvgpu/model/ga10f.lisp, and the Switch 2's parameters, src/sys/ounce/params.lisp) through sm, with the
 ;; Switch 2's cases and values of ScarletNX's tests/nvdrv_service.c at 6954af42 ([SCARLETNX]): each "ok" line checks
 ;; what ScarletNX's test checks there, named by its function, or what its nvdrv.c answers (named). Then what only
 ;; the kit checks: the Switch's request of the characteristics still the GM20B's, and the GPU addresses of the

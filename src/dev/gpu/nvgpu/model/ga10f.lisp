@@ -52,9 +52,9 @@
 ;;;; (mmu.lisp keeps the sparse form and refuses the fine form by name on
 ;;;; this model), SM86 programs.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
-(defmodel ga10f :family sm53 :isa sm53 :role :gpu
+(defmodel ga10f :family nvgpu :isa nvgpu :role :gpu
   :doc "the Switch 2's GPU (T239, GA10F): Ampere classes, QMD 3.0"
   :methods :ga10f :qmd :qmd3 :macro :mme2
   :gpfifo-class #xC76F

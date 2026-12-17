@@ -58,7 +58,7 @@ ctil_golden(maxwell_gmmu_ga10f_mle --eval ${XSPE_GOLDEN_DIR}/maxwell_gmmu_ga10f_
     ${XSPE_CORE} ${sm53_t}/gmmusparse.lisp ${sm53_ga10f} ${sm53_t}/gmmu.lisp)
 ctil_golden(maxwell_gmmu_ga10f_refused --eval ${XSPE_GOLDEN_DIR}/maxwell_gmmu_ga10f_refused.out
     ${XSPE_CORE} ${sm53_t}/gmmufine.lisp ${sm53_ga10f})
-# the block linear layout (src/isa/sm53/gob.lisp): a GOB's offsets and random surfaces' bytes, against the lines
+# the block linear layout (src/dev/gpu/nvgpu/gob.lisp): a GOB's offsets and random surfaces' bytes, against the lines
 # blref.c prints from ScarletNX's block linear code (with XSPE_REGEN and a checkout, as the *_regen tests are)
 xspe_eval_test(maxwell_blocklinear ${XSPE_CORE} ${sm53_gm20b} ${sm53_t}/blocklin.lisp)
 # the T239's GOB (model/ga10f.lisp, bits 5 and 6 swapped), against ScarletNX's blocklinear.h with g_gob_native = 1

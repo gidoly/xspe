@@ -18,16 +18,19 @@
 # XSPE_SM53_GM20B and XSPE_SM53_GA10F are each model's files, whatever the build
 # loads: a test names the model it is written for.
 set(XSPE_PAIR_NAME_sm53 mx)
-file(GLOB xspe_sm53_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
+file(GLOB xspe_sm53_models RELATIVE ${PROJECT_SOURCE_DIR}/src/dev/gpu/nvgpu/model ${PROJECT_SOURCE_DIR}/src/dev/gpu/nvgpu/model/*.lisp)
 list(TRANSFORM xspe_sm53_models REPLACE "\\.lisp$" "")
 if(DEFINED XSPE_SM53_MODEL AND NOT DEFINED CACHE{XSPE_SM53_MODEL})
-    set(XSPE_SM53_MODEL ${XSPE_SM53_MODEL} CACHE STRING "SM53/Maxwell GPU model: src/isa/sm53/model/<model>.lisp (gm20b, ga10f)")
+    set(XSPE_SM53_MODEL ${XSPE_SM53_MODEL} CACHE STRING "SM53/Maxwell GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)")
 endif()
-set(XSPE_SM53_MODEL gm20b CACHE STRING "SM53/Maxwell GPU model: src/isa/sm53/model/<model>.lisp (gm20b, ga10f)")
+set(XSPE_SM53_MODEL gm20b CACHE STRING "SM53/Maxwell GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)")
 set_property(CACHE XSPE_SM53_MODEL PROPERTY STRINGS ${xspe_sm53_models})
 if(NOT XSPE_SM53_MODEL IN_LIST xspe_sm53_models)
     message(FATAL_ERROR "XSPE_SM53_MODEL=${XSPE_SM53_MODEL}: no such model (${xspe_sm53_models})")
 endif()
+set(_xspe_sm53_saved ${XSPE_LISP})
+include(${PROJECT_SOURCE_DIR}/src/dev/gpu/nvgpu/files.cmake)
+set(XSPE_LISP ${_xspe_sm53_saved})
 set(XSPE_SM53_ISA
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp
@@ -45,7 +48,7 @@ set(XSPE_SM53_ISA
 foreach(m ${xspe_sm53_models})
     # the model's tables: its :methods and :qmd (gen/<name>.lisp)
     foreach(p methods qmd macro)
-        file(STRINGS ${CMAKE_CURRENT_LIST_DIR}/model/${m}.lisp xspe_mx_${p} REGEX ":${p} :[a-z0-9]+")
+        file(STRINGS ${PROJECT_SOURCE_DIR}/src/dev/gpu/nvgpu/model/${m}.lisp xspe_mx_${p} REGEX ":${p} :[a-z0-9]+")
         # the first match (a table can have the key's name, :methods :methods)
         string(REGEX MATCH ":${p} :[a-z0-9]+" xspe_mx_${p} "${xspe_mx_${p}}")
         string(REPLACE ":${p} :" "" xspe_mx_${p} "${xspe_mx_${p}}")
@@ -60,13 +63,10 @@ foreach(m ${xspe_sm53_models})
     endforeach()
     string(TOUPPER ${m} M)
     set(XSPE_SM53_ENGINE_${M}
-        ${CMAKE_CURRENT_LIST_DIR}/model/${m}.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/host.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/params.lisp
+        ${XSPE_DEV_GPU_NVGPU_${M}}
+        ${CMAKE_CURRENT_LIST_DIR}/nvgpu-use.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen/gmmu.lisp
         ${CMAKE_CURRENT_LIST_DIR}/mmu.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/syncpt.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/gob.lisp
         ${CMAKE_CURRENT_LIST_DIR}/fmtdef.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen/formats.lisp
         ${CMAKE_CURRENT_LIST_DIR}/format.lisp
@@ -95,7 +95,7 @@ foreach(m ${xspe_sm53_models})
 endforeach()
 string(TOUPPER ${XSPE_SM53_MODEL} M)
 # the model's macro unit is a model of nvmme, which the machine loads before this one
-file(STRINGS ${CMAKE_CURRENT_LIST_DIR}/model/${XSPE_SM53_MODEL}.lisp xspe_mx_macro REGEX ":macro :[a-z0-9]+")
+file(STRINGS ${PROJECT_SOURCE_DIR}/src/dev/gpu/nvgpu/model/${XSPE_SM53_MODEL}.lisp xspe_mx_macro REGEX ":macro :[a-z0-9]+")
 string(REGEX REPLACE ".*:macro :([a-z0-9]+).*" "\\1" xspe_mx_macro "${xspe_mx_macro}")
 if("sm53" IN_LIST XSPE_GUESTS)
     list(FIND XSPE_GUESTS sm53 xspe_sm53_at)

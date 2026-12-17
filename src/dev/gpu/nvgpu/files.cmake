@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Shared NVIDIA GPU device core (src/dev/gpu/nvgpu): model metadata (GM20B, GA10F),
+# host GPFIFO/pushbuffer headers, GPU memory bounds, host1x syncpoints, and
+# block-linear GOB layout. Zero shader ISA or host-backend dependencies.
+
+file(GLOB xspe_nvgpu_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
+list(TRANSFORM xspe_nvgpu_models REPLACE "\\.lisp$" "")
+if(DEFINED XSPE_SM53_MODEL AND NOT DEFINED CACHE{XSPE_DEV_GPU_NVGPU_MODEL})
+    set(XSPE_DEV_GPU_NVGPU_MODEL ${XSPE_SM53_MODEL} CACHE STRING
+        "NVIDIA GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)")
+endif()
+set(XSPE_DEV_GPU_NVGPU_MODEL gm20b CACHE STRING
+    "NVIDIA GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)")
+mark_as_advanced(XSPE_DEV_GPU_NVGPU_MODEL)
+set_property(CACHE XSPE_DEV_GPU_NVGPU_MODEL PROPERTY STRINGS ${xspe_nvgpu_models})
+if(NOT XSPE_DEV_GPU_NVGPU_MODEL IN_LIST xspe_nvgpu_models)
+    message(FATAL_ERROR "XSPE_DEV_GPU_NVGPU_MODEL=${XSPE_DEV_GPU_NVGPU_MODEL}: no such model (${xspe_nvgpu_models})")
+endif()
+
+foreach(m ${xspe_nvgpu_models})
+    string(TOUPPER ${m} M)
+    set(XSPE_DEV_GPU_NVGPU_${M}
+        ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/model/${m}.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/host.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/params.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/syncpt.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/gob.lisp)
+endforeach()
+
+string(TOUPPER ${XSPE_DEV_GPU_NVGPU_MODEL} xspe_nvgpu_m)
+list(APPEND XSPE_LISP ${XSPE_DEV_GPU_NVGPU_${xspe_nvgpu_m}})

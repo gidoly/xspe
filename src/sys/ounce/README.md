@@ -126,7 +126,7 @@ The shared kernel's messages start with `nx:` in this build too
 ## The GPU model and nvdrv
 
 `machine.cmake` sets the GPU model `ga10f` (`XSPE_SM53_MODEL`,
-src/isa/sm53/model/ga10f.lisp; question 5 of the plan, answer a): the
+src/dev/gpu/nvgpu/model/ga10f.lisp; question 5 of the plan, answer a): the
 `sm53` guest of this build has the Ampere's class tables (AMPERE_B,
 AMPERE_COMPUTE_B, AMPERE_DMA_COPY_B, the GPFIFO class 0xC76F) and the
 launch descriptor QMD 3.0, from NVIDIA's headers ([OPENGPUDOC]). In

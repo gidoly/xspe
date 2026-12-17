@@ -1,4 +1,4 @@
-;; The block linear layout (src/isa/sm53/gob.lisp) lowered to C (lower_maxwell_gob): the lines of
+;; The block linear layout (src/dev/gpu/nvgpu/gob.lisp) lowered to C (lower_maxwell_gob): the lines of
 ;; blocklin.lisp, from the same cases, so that the C a build makes gives ScarletNX's offsets too (64-bit offsets of
 ;; surfaces past 4 GiB included). Its golden file has maxwell_blocklinear's lines, but
 ;; the exit line that ctil --eval adds.

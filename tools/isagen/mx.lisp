@@ -66,7 +66,7 @@
 ;;;;   memory, and they lie over the _sys address fields. A function of no field (address_shift_v, _size_v) is a
 ;;;;   constant.
 ;;;;
-;;;; With model NAME, the class tables or the QMD of the GPU model NAME (src/isa/sm53/model/NAME.lisp), whose file
+;;;; With model NAME, the class tables or the QMD of the GPU model NAME (src/dev/gpu/nvgpu/model/NAME.lisp), whose file
 ;;;; is not the Switch's (gen/ga10f.lisp, gen/qmd3.lisp: the Switch 2's GA10F): the file's first line names the
 ;;;; file and the model, and its text names the test maxwell_<name>_regen. Without it the output is the Switch's
 ;;;; GM20B.

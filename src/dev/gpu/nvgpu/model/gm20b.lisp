@@ -19,9 +19,9 @@
 ;;;; Its 3D engine's macros run on the Switch's macro unit (:macro :mme,
 ;;;; macro-mme.lisp on src/isa/nvmme model mme).
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
-(defmodel gm20b :family sm53 :isa sm53 :role :gpu
+(defmodel gm20b :family nvgpu :isa nvgpu :role :gpu
   :doc "the Switch's GPU (Tegra X1, GM20B): Maxwell classes, QMD 1.7"
   :methods :methods :qmd :qmd :macro :mme
   :gpfifo-class #xB06F

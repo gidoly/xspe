@@ -451,7 +451,7 @@ xspe_eval_test(horizon_nvdrv ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_
 # the same in an hle build (hlebuild.lisp, right after core): the choices of nvdrv that differ by mode
 xspe_eval_test(horizon_nvdrv_hle ${XSPE_CORE} ${hz_t}/hlebuild.lisp ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc}
     ${hz_kernel_ipc} ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/nvdrvsvc.lisp)
-# nvdrv of the Switch 2 (the GPU model ga10f, src/isa/sm53/model/ga10f.lisp, and the Switch 2's parameters,
+# nvdrv of the Switch 2 (the GPU model ga10f, src/dev/gpu/nvgpu/model/ga10f.lisp, and the Switch 2's parameters,
 # src/sys/ounce/params.lisp) in every build: the TSG, the Ampere's characteristics and the GPU addresses below the
 # end of the guest's space, with the cases and values of ScarletNX's nvdrv_service.c
 set(XSPE_LISP_SAVED ${XSPE_LISP})

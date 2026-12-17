@@ -272,7 +272,7 @@ XSPE_SDL3_LIBRARY:FILEPATH
 XSPE_SEARCH_CACHE:STRING
 // sh CPU models: src/isa/sh/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_SH_MODELS:STRING
-// SM53/Maxwell GPU model: src/isa/sm53/model/<model>.lisp (gm20b, ga10f)
+// SM53/Maxwell GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)
 XSPE_SM53_MODEL:STRING
 // SPARC model: src/isa/sparc/model/<model>.lisp
 XSPE_SPARC_MODEL:STRING

@@ -47,7 +47,7 @@
 ;;;; two DEFLANEs, so *SHADE-LANES* and the detile shader (detile.lisp) take
 ;;;; the model's own form directly, with no run-time test.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defconstant +gob-size-x+ 64)           ; the bytes of a GOB's row
 (defconstant +gob-size-y+ 8)            ; its rows

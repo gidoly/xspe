@@ -1,4 +1,4 @@
-;; The T239 (GA10F) block linear detile shader (src/present/detile.lisp from src/isa/sm53/gob.lisp's MX-BL-OFFSET):
+;; The T239 (GA10F) block linear detile shader (src/present/detile.lisp from src/dev/gpu/nvgpu/gob.lisp's MX-BL-OFFSET):
 ;; builds the SPIR-V compute shader module via DETILE-BEGIN / MX-BL-DETILE-BODY / SX-END, verifies the SPIR-V header,
 ;; entry point, execution mode and the exact (OpShiftLeftLogical (OpBitwiseAnd _ mask) shift) pairs emitted for the
 ;; T239 GOB swizzle vs GM20B, and checks every (x, y) in a GOB against the exact T239 swizzle and bit-5/bit-6 swap

@@ -26,7 +26,7 @@
 ;;;; once (the first word to the method, the rest to method + 1); 0 and 2,
 ;;;; Fermi's old modes, have no data words in this stream.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defmacro gpfifo-addr (e) `(logand ,e #xFFFFFFFFFC))
 (defmacro gpfifo-size (e) `(ldb (byte 21 42) ,e))
@@ -88,7 +88,7 @@
 ;;;   (mx-model-value :gpfifo-class)                  a property of the model, a constant
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun mx-model () (isa-model 'sm53))
+  (defun mx-model () (isa-model 'nvgpu))
   (defun mx-key-is-model (k m)
     (or (eq k t) (and (keywordp k) (string= (symbol-name k) (symbol-name m)))
         (and (consp k) (some (lambda (x) (string= (symbol-name x) (symbol-name m))) k)))))
@@ -102,3 +102,9 @@
 
 (defmacro mx-model-value (key)
   (model-prop (mx-model) key))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun nvgpu-model () (mx-model)))
+(defmacro nvgpu-model-case (&rest clauses) `(mx-model-case ,@clauses))
+(defmacro nvgpu-model-has (feature) `(mx-model-has ,feature))
+(defmacro nvgpu-model-value (key) `(mx-model-value ,key))

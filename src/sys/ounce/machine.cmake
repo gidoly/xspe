@@ -13,7 +13,7 @@
 # it; the model ga10f names it). The SM86 bodies come in a later step of the
 # plan and replace the Switch's here. -DXSPE_SM53_MODEL=gm20b takes the
 # GM20B's unit (src/isa/nvmme, model mme).
-# the GPU's model (src/isa/sm53/model/ga10f.lisp): the Switch 2's Ampere
+# the GPU's model (src/dev/gpu/nvgpu/model/ga10f.lisp): the Switch 2's Ampere
 # (GA10F) on the Switch's host unit and engines, its classes, its QMD 3.0
 # and nvdrv's answers for it (Maty's answer to Q5 of the plan: a model of
 # src/isa/sm53), unless the user's -DXSPE_SM53_MODEL says otherwise
@@ -23,9 +23,9 @@ set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND home)
 if(NOT DEFINED CACHE{XSPE_SM53_MODEL})
     if(DEFINED CACHE{XSPE_MAXWELL_MODEL})
-        set(XSPE_SM53_MODEL $CACHE{XSPE_MAXWELL_MODEL} CACHE STRING "SM53/Maxwell GPU model: src/isa/sm53/model/<model>.lisp (gm20b, ga10f)")
+        set(XSPE_SM53_MODEL $CACHE{XSPE_MAXWELL_MODEL} CACHE STRING "SM53/Maxwell GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)")
     else()
-        set(XSPE_SM53_MODEL ga10f CACHE STRING "SM53/Maxwell GPU model: src/isa/sm53/model/<model>.lisp (gm20b, ga10f)")
+        set(XSPE_SM53_MODEL ga10f CACHE STRING "SM53/Maxwell GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)")
     endif()
 endif()
 # the GA10F has no fine GMMU description yet (src/isa/sm53/mmu.lisp): default gmmu=sparse so

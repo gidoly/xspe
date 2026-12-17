@@ -19,7 +19,7 @@
 ;;;;     one the ioctl number gives, else the larger buffer's; as-gpu and a
 ;;;;     GPU channel read up to the input's size past it.
 ;;;;   * Syncpoints and channels are the GPU device's
-;;;;     (src/isa/sm53/syncpt.lisp): nvdrv keeps no syncpoint state (the
+;;;;     (src/dev/gpu/nvgpu/syncpt.lisp): nvdrv keeps no syncpoint state (the
 ;;;;     maintainer's answer to question 2 of PR #221). An nvhost-gpu fd
 ;;;;     opens a channel on its first use, and the channel's number is its
 ;;;;     syncpoint's id, from 20 to 127. None free: the fd gets none.
@@ -76,7 +76,7 @@
 ;;;;   * hle (the switch on): Timeout at once (counted, *NV-SHORT-WAITS*,
 ;;;;     said once).
 ;;;;
-;;;; The GA10F's (the Switch 2's GPU model, src/isa/sm53/model/ga10f.lisp),
+;;;; The GA10F's (the Switch 2's GPU model, src/dev/gpu/nvgpu/model/ga10f.lisp),
 ;;;; as [SCARLETNX] answers a Switch 2 program (nvdrv.c; the cases of
 ;;;; tests/nvdrv_service.c):
 ;;;;

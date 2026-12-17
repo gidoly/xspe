@@ -38,7 +38,7 @@
 ;;;;     layout. Each piece of a mapping pins its handle: FREE of a mapped
 ;;;;     handle answers no memory, and the handle ends with its last piece.
 ;;;;
-;;;; The GA10F's (the Switch 2's GPU model, src/isa/sm53/model/ga10f.lisp:
+;;;; The GA10F's (the Switch 2's GPU model, src/dev/gpu/nvgpu/model/ga10f.lisp:
 ;;;; its feature :guest-va): a memory pool with storage has its storage's
 ;;;; CPU address as its GPU address ([SCARLETNX] docs/platforms/nx/ounce.md),
 ;;;; so the GPU addresses below the end of the guest's address space are

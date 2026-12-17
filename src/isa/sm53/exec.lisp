@@ -110,3 +110,17 @@
     (declare (type (unsigned-byte 32) n))
     (loop while (and (< n limit) (= (sm53-warp-step w) 1)) do (setf n (+ n 1)))
     n))
+
+;; The modifiers a translator plans together (GUEST-FRONT's COMBINE), on top of each one alone: the sets a
+;; Switch game's 8248 programs set at once, found there as first refusals (an FFMA negated and saturated, an
+;; FADD or F2F negated or rounded to an integer under FTZ, a TEXS of floats with no second destination).
+;; Every pair of changes would be every field's: an IADD3's searched past ctil's cons container.
+(defparameter *sm53-modifier-sets*
+  '((neg-b sat) (neg-c sat) (neg-a sat) (abs-a sat) (abs-b sat)
+    (neg-b ftz) (neg-a ftz) (abs-a ftz) (abs-b ftz) (ftz half) (ftz abs-b neg-b) (sat ftz)
+    (neg-a neg-b ftz) (ftz int-rnd) (int-rnd sat) (neg-b int-rnd) (abs-b int-rnd)
+    (fmz sat) (fmz neg-b) (fmz neg-c) (abs-a neg-b) (neg-b neg-c)
+    (fp32 rd2)
+    (aoffi ms) (lod aoffi) (aoffi dc) (lod aoffi dc)
+    (ftz neg-b signed) (ftz abs-b signed) (ftz abs-b neg-b signed)
+    (hi a-signed b-signed)))

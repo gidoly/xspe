@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The block linear offsets against ScarletNX's: blref.c, built with the C compiler on a ScarletNX checkout (its
 # src/nx/gpu/texture/blocklinear.h), prints the lines of GOLDEN (maxwell_blocklinear's output, from
-# src/isa/sm53/gob.lisp), line for line.
+# src/dev/gpu/nvgpu/gob.lisp), line for line.
 # cmake "-DCC=compiler;flags" -DSRC=blref.c -DSCARLETNX=<checkout> -DOUT=<dir> -DGOLDEN=... -P blref.cmake
 cmake_minimum_required(VERSION 3.28)
 if(NOT DEFINED GOB_NATIVE)

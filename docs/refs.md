@@ -399,7 +399,7 @@ they belong to.
   structure (Tables 8 on: the IMAP and OMAP parts in order) and its
   fields' meaning, for src/isa/sm53/sph.lisp.
   The class headers of the Switch 2's GPU (the GA10F, an Ampere; the
-  model ga10f, src/isa/sm53/model/ga10f.lisp): `classes/3d/clc797.h`
+  model ga10f, src/dev/gpu/nvgpu/model/ga10f.lisp): `classes/3d/clc797.h`
   (AMPERE_B), `classes/compute/clc7c0.h` (AMPERE_COMPUTE_B),
   `classes/inline-to-memory/cla140.h`, `classes/twod/cl902d.h` and
   `classes/dma-copy/clc7b5.h` (AMPERE_DMA_COPY_B), in
@@ -1858,7 +1858,7 @@ they belong to.
   test horizon_nvdrv repeats (src/os/horizon/service/nvmem.lisp,
   nvdrv.lisp). Its nvdrv for the Switch 2, at this commit
   (src/os/horizon/service/nvdrv.lisp and nvmem.lisp with the GPU model
-  ga10f, src/isa/sm53/model/ga10f.lisp): `src/nx/hle/services/nvdrv.c`
+  ga10f, src/dev/gpu/nvgpu/model/ga10f.lisp): `src/nx/hle/services/nvdrv.c`
   (`gpu_characteristics_s2`, the answer of 0xD0 bytes to the request
   0xC0E04705 in the second output only, its classes, versions and limits;
   the TPC mask 0x3F; the twelve SMs of NUM_VSMS; GET_ENGINE_INFO;
@@ -1899,7 +1899,7 @@ they belong to.
   "Surfaces", with `src/nx/gpu/texture/blocklinear.h`'s `g_gob_native`,
   ported from Eden's `native_tiling`, GPL-2.0-or-later: the T239's GOB
   swaps bits 5 and 6 of a byte's offset in a GOB, in
-  src/isa/sm53/gob.lisp and tests/isa/sm53/blref.c).
+  src/dev/gpu/nvgpu/gob.lisp and tests/isa/sm53/blref.c).
   src/isa/a64/gen/enc.lisp (412 encodings), src/isa/sm53/gen/enc.lisp (252
   forms) and src/isa/sm86/gen/enc.lisp (355 forms) as committed are what
   sailscaf writes from this commit, byte for byte. The input is not pinned

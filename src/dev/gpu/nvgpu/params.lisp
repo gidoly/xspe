@@ -15,24 +15,10 @@
 ;;;; The file is the ISA's, loaded before mmu.lisp: Horizon's parameters
 ;;;; (src/os/horizon/params.lisp) load after the ISAs.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defconstant +gmmu-pool+
   (mx-model-case (:ga10f #x300000000) (t #x100000000))) ; DRAM mapped at one time: 12 GiB (Ounce) or 4 GiB (Switch)
 (defconstant +gmmu-views+
   (mx-model-case (:ga10f 2) (t 6)))        ; views mapped at one time: 24 GiB total (6 x 4 GiB Switch, 2 x 12 GiB Ounce)
 (defconstant +gmmu-cover+ (* +gmmu-views+ +gmmu-pool+))
-
-;; The modifiers a translator plans together (GUEST-FRONT's COMBINE), on top of each one alone: the sets a
-;; Switch game's 8248 programs set at once, found there as first refusals (an FFMA negated and saturated, an
-;; FADD or F2F negated or rounded to an integer under FTZ, a TEXS of floats with no second destination).
-;; Every pair of changes would be every field's: an IADD3's searched past ctil's cons container.
-(defparameter *sm53-modifier-sets*
-  '((neg-b sat) (neg-c sat) (neg-a sat) (abs-a sat) (abs-b sat)
-    (neg-b ftz) (neg-a ftz) (abs-a ftz) (abs-b ftz) (ftz half) (ftz abs-b neg-b) (sat ftz)
-    (neg-a neg-b ftz) (ftz int-rnd) (int-rnd sat) (neg-b int-rnd) (abs-b int-rnd)
-    (fmz sat) (fmz neg-b) (fmz neg-c) (abs-a neg-b) (neg-b neg-c)
-    (fp32 rd2)
-    (aoffi ms) (lod aoffi) (aoffi dc) (lod aoffi dc)
-    (ftz neg-b signed) (ftz abs-b signed) (ftz abs-b neg-b signed)
-    (hi a-signed b-signed)))
