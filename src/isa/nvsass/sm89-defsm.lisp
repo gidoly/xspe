@@ -1,7 +1,7 @@
 ;;;; defsm.lisp - SM89 encodings (gen/enc.lisp) and DEFSM89, an instruction's semantics on its encoding.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Mirrors src/isa/sm86/defsm.lisp for Ada Lovelace (SM89): DEFSM89ENC records
+;;;; Mirrors src/isa/nvsass/sm86-defsm.lisp for Ada Lovelace (SM89): DEFSM89ENC records
 ;;;; each 128-bit encoding verified against [DOCUMENTSASS] sm_89_instructions.txt,
 ;;;; DEFSM89 defines a single instruction on its encoding, and DEFSM89-ALU expands
 ;;;; one body across all operand forms (-rr -ri -rc -ir -cr -ur -ru) and their

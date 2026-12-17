@@ -22,6 +22,27 @@
    ;; Cost model names
    #:nvsass-sm86
    #:nvsass-sm89
+   ;; SM86 state (sm86-state.lisp)
+   #:sm86 #:make-sm86 #:sm86-p #:copy-sm86 #:sm86-r #:sm86-pr #:sm86-local #:sm86-lane
+   #:sm86-warp #:make-sm86-warp #:sm86-warp-lanes #:sm86-warp-mask #:sm86-warp-pc #:sm86-warp-exc
+   #:*sm86-ur* #:*sm86-up* #:*sm86-cb* #:*sm86-shared* #:*sm86-isbe*
+   #:sm86-pc #:sm86-npc #:sm86-done #:sm86-killed #:sm86-exc #:sm86-ain #:sm86-aout #:sm86-sv
+   #:sm86-gs-emits #:sm86-gs-cuts #:sm86-gs-stream #:sm86-stub-active
+   ;; SM86 encodings (sm86-defsm.lisp, gen/sm86-enc.lisp)
+   #:defsm86enc #:defsm86 #:sm86-encoding #:sm86-encodings #:defsm86-alu #:*sm86-uniform-guarded*
+   ;; SM86 guest role (sm86-exec.lisp)
+   #:sm86-execute #:sm86-decode #:sm86-guard #:sm86-uniform-guard-p
+   #:sm86-lane-step #:sm86-warp-start #:sm86-warp-step #:sm86-warp-run
+   ;; SM86 assembler (sm86-asm.lisp)
+   #:sm86-assemble #:sm86-program #:sm86-disassemble
+   ;; SM86 host interface, modifier sets, handle tracking and SPH v4 (sm86-host.lisp)
+   #:*sm86-modifier-sets*
+   #:sm86-btag-make #:sm86-btag-mode #:sm86-btag-op #:sm86-btag-bank1 #:sm86-btag-off1
+   #:sm86-btag-bank2 #:sm86-btag-off2 #:sm86-btag-imm #:sm86-track-handle
+   #:+sph4-words+ #:+sph-type-vtg+ #:+sph-type-ps+
+   #:+sph4-refused-output+ #:+sph4-refused-input+ #:+sph4-refused-interp+
+   #:+sph4-refused-type+ #:+sph4-refused-room+ #:*sm86-sph4-refused*
+   #:sm86-sph4-input #:sm86-sph4-output #:sm86-sph4-dual #:sm86-sph4-iface
    ;; SM89 state (sm89-state.lisp)
    #:sm89 #:make-sm89 #:sm89-p #:copy-sm89 #:sm89-r #:sm89-pr #:sm89-local #:sm89-lane #:+warp+
    #:sm89-warp #:make-sm89-warp #:sm89-warp-lanes #:sm89-warp-mask #:sm89-warp-pc #:sm89-warp-exc

@@ -1885,7 +1885,7 @@ they belong to.
   src/sys/ounce/params.lisp and machine.cmake,
   src/os/horizon/kernel/info.lisp, the tests horizon_getinfo,
   ounce_getinfo and ounce_counter). The SM86 semantics without control
-  flow (src/isa/sm86: int.lisp, pred.lisp, io.lisp, exec.lisp), at this
+  flow (src/isa/nvsass: sm86-int.lisp, sm86-pred.lisp, sm86-io.lisp, sm86-exec.lisp), at this
   commit: `src/nx/gpu/shader/sail/sm86.sail`, `gpu.sail` and `lut3.sail`
   (each operation: IADD3's carries, FLO of zero, LEA, ISETP's .EX, PLOP3,
   PRMT, the refusals of their notes); `src/nx/gpu/shader/sm86.h`
@@ -1901,7 +1901,7 @@ they belong to.
   swaps bits 5 and 6 of a byte's offset in a GOB, in
   src/dev/gpu/nvgpu/gob.lisp and tests/isa/sm53/blref.c).
   src/isa/a64/gen/enc.lisp (412 encodings), src/isa/sm53/gen/enc.lisp (252
-  forms) and src/isa/sm86/gen/enc.lisp (355 forms) as committed are what
+  forms) and src/isa/nvsass/gen/sm86-enc.lisp (355 forms) as committed are what
   sailscaf writes from this commit, byte for byte. The input is not pinned
   (`XSPE_SCARLETNX_DIR`): a later commit is cited here when a regeneration
   changes a file. Its PS Vita driver at commit
@@ -2061,7 +2061,7 @@ they belong to.
   scheduling cost models and pairwise `TABLE_TRUE`/`TABLE_OUTPUT`/
   `TABLE_ANTI` matrices (GPR, UGPR, PRED, UPRED) and pipeline occupancies
   for SM89 (`src/isa/nvsass/cost/sm89.lisp`), SM86/87/88
-  (`src/isa/sm86/cost/sm86.lisp`), and SM75, SM80, SM90/90a, SM100/100a/100f,
+  (`src/isa/nvsass/cost/sm86.lisp`), and SM75, SM80, SM90/90a, SM100/100a/100f,
   SM103/103a/103f, SM110/110a/110f, and SM120/120a/120f/121/121a/121f
   (`src/isa/cuda/cost/sm*.lisp`).
 - **[NAK]** Mesa's NAK, the NVIDIA compiler of Mesa,
@@ -2070,7 +2070,7 @@ they belong to.
   scarletnx/mesa fork at commit `ddccd84425715d8b60525627bcd526800b863235`
   (the file last changed in `3c253c7f2363f07bff5167cc6a51148333fc55f3`).
   The SM86 opcodes and operand fields of [SCARLETNX]'s `sm86.decode`, and
-  through it of src/isa/sm86/gen/enc.lisp. The opcodes NAK does not emit
+  through it of src/isa/nvsass/gen/sm86-enc.lisp. The opcodes NAK does not emit
   (FSEL, R2P, I2FP, DEPBAR and four surface forms) are ScarletNX's own,
   from programs it captured, as `sm86.decode`'s header says. Read again
   for step s2j at the same commit, facts only, nothing ported (file
@@ -2093,7 +2093,7 @@ they belong to.
   bit 91 set"; `encode_alu_ureg`; `set_src_cb`'s bindless bit, the field
   cbuf-cx), the uniform register's 6 bits before SM100 (`set_ureg`), LDC's
   memory types (`set_mem_type`), IPA's modes (OpIpa: no multiply mode on
-  SM70 and later), FLO's fold of zero (a divergence: src/isa/sm86/int.lisp),
+  SM70 and later), FLO's fold of zero (a divergence: src/isa/nvsass/sm86-int.lisp),
   and the header's size (SPHV4_SHADER_HEADER_SIZE, 32 words; version 4
   where sm >= 73). Checked by the test sm86_enc_nak (XSPE_REGEN,
   XSPE_MESA_DIR: a checkout of the fork at this commit).

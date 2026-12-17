@@ -1,21 +1,21 @@
 uniform files: (ugpr upr)
 uiadd3-rr: 2 writes, each the same in each lane
-  (:rf ugpr (wrap 6 isa.sm86::rd))
+  (:rf ugpr (wrap 6 isa.nvsass::rd))
     target uniform, value uniform
   (:slot upr 8)
     target uniform, value uniform
 uiadd3-ri: 2 writes, each the same in each lane
-  (:rf ugpr (wrap 6 isa.sm86::rd))
+  (:rf ugpr (wrap 6 isa.nvsass::rd))
     target uniform, value uniform
   (:slot upr 8)
     target uniform, value uniform
-ulop3-rr ((isa.sm86::lut . 192) (isa.sm86::pred-s-all . 15)): 2 writes, each the same in each lane
-  (:rf ugpr (wrap 6 isa.sm86::rd))
+ulop3-rr ((isa.nvsass::lut . 192) (isa.nvsass::pred-s-all . 15)): 2 writes, each the same in each lane
+  (:rf ugpr (wrap 6 isa.nvsass::rd))
     target uniform, value uniform
   (:slot upr 8)
     target uniform, value uniform
-ulop3-rr ((isa.sm86::pred-s-all . 15)): 2 writes, each the same in each lane
-  (:rf ugpr (wrap 6 isa.sm86::rd))
+ulop3-rr ((isa.nvsass::pred-s-all . 15)): 2 writes, each the same in each lane
+  (:rf ugpr (wrap 6 isa.nvsass::rd))
     target uniform, value uniform
   (:slot upr 8)
     target uniform, value uniform
@@ -24,22 +24,22 @@ uisetp-rr: 1 writes, each the same in each lane
   (:slot upr 8)
     target uniform, value uniform
 umov-ir: 1 writes, each the same in each lane
-  (:rf ugpr (wrap 6 isa.sm86::rd))
+  (:rf ugpr (wrap 6 isa.nvsass::rd))
     target uniform, value uniform
 uldc: no effects (:fail)
 s2ur: no effects (:fail)
 r2ur: 1 writes, not the same in each lane
-  (:rf ugpr isa.sm86::urd)
+  (:rf ugpr isa.nvsass::urd)
     target uniform, value a lane's
 iadd3-ur: 2 writes, not the same in each lane
-  (:gpr isa.sm86::rd)
-    target a lane's, value a lane's, its uniform operand (:rf ugpr isa.sm86::ub)
+  (:gpr isa.nvsass::rd)
+    target a lane's, value a lane's, its uniform operand (:rf ugpr isa.nvsass::ub)
   (:slot pr 8)
-    target a lane's, value a lane's, its uniform operand (:rf ugpr isa.sm86::ub)
+    target a lane's, value a lane's, its uniform operand (:rf ugpr isa.nvsass::ub)
 iadd3-rr: 2 writes, not the same in each lane
-  (:gpr isa.sm86::rd)
+  (:gpr isa.nvsass::rd)
     target a lane's, value a lane's
   (:slot pr 8)
     target a lane's, value a lane's
-ulop3 0xc0 writes (if (= (wrap 6 isa.sm86::rd) 63) (:rf ugpr (wrap 6 isa.sm86::rd)) (logand (:rf ugpr (wrap 6 isa.sm86::ra)) (:rf ugpr (wrap 6 isa.sm86::rb))))
+ulop3 0xc0 writes (if (= (wrap 6 isa.nvsass::rd) 63) (:rf ugpr (wrap 6 isa.nvsass::rd)) (logand (:rf ugpr (wrap 6 isa.nvsass::ra)) (:rf ugpr (wrap 6 isa.nvsass::rb))))
 [exit 0]

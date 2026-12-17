@@ -6,32 +6,32 @@
 ;;;; and proved by SAT where supported.
 (in-package :isel)
 
-(defparameter *isa* 'isa.sm86::sm86)
+(defparameter *isa* 'isa.nvsass::sm86)
 (defparameter *host* (isel-host :spv-scalar))
 
 ;; 1. Integer, predicate and uniform instructions on :spv-scalar (representative forms; sm86xl covers the rest)
 (defparameter *int-names*
-  '(isa.sm86::iadd3-rr isa.sm86::iadd3-ri isa.sm86::iadd3-ur isa.sm86::iadd3-ru
-    isa.sm86::uiadd3-rr
-    isa.sm86::imad-rr isa.sm86::imad-ur isa.sm86::imad-ru
-    isa.sm86::uimad-rr
-    isa.sm86::uimad-wide-rr isa.sm86::imad-hi-rr isa.sm86::uimad-hi-rr
-    isa.sm86::imnmx-rr isa.sm86::imnmx-ur isa.sm86::uimnmx-rr
-    isa.sm86::sel-rr isa.sm86::sel-ur isa.sm86::usel-rr isa.sm86::usel-ri
-    isa.sm86::flo-rr isa.sm86::uflo-rr
-    isa.sm86::popc-rr isa.sm86::upopc-rr
-    isa.sm86::brev-rr isa.sm86::ubrev-rr isa.sm86::ubrev-ri
-    isa.sm86::iabs-rr isa.sm86::iabs-ur
-    isa.sm86::sgxt-rr isa.sm86::sgxt-ir isa.sm86::usgxt-rr
-    isa.sm86::mov-rr isa.sm86::mov-ir isa.sm86::mov-ur isa.sm86::umov-ir isa.sm86::umov-ur
-    isa.sm86::lea-rr isa.sm86::lea-ur isa.sm86::ulea-rr
-    isa.sm86::lop3-rr isa.sm86::lop3-ur isa.sm86::ulop3-rr
-    isa.sm86::shf-rr isa.sm86::shf-ri isa.sm86::shf-ur isa.sm86::ushf-rr
-    isa.sm86::prmt-rr isa.sm86::prmt-ur isa.sm86::uprmt-rr
-    isa.sm86::isetp-rr isa.sm86::isetp-ur isa.sm86::uisetp-rr
-    isa.sm86::plop3 isa.sm86::uplop3 isa.sm86::psetp
-    isa.sm86::p2r-ir isa.sm86::r2p-ir
-    isa.sm86::cs2r isa.sm86::r2ur isa.sm86::s2r isa.sm86::s2ur isa.sm86::i2f64-rr))
+  '(isa.nvsass::iadd3-rr isa.nvsass::iadd3-ri isa.nvsass::iadd3-ur isa.nvsass::iadd3-ru
+    isa.nvsass::uiadd3-rr
+    isa.nvsass::imad-rr isa.nvsass::imad-ur isa.nvsass::imad-ru
+    isa.nvsass::uimad-rr
+    isa.nvsass::uimad-wide-rr isa.nvsass::imad-hi-rr isa.nvsass::uimad-hi-rr
+    isa.nvsass::imnmx-rr isa.nvsass::imnmx-ur isa.nvsass::uimnmx-rr
+    isa.nvsass::sel-rr isa.nvsass::sel-ur isa.nvsass::usel-rr isa.nvsass::usel-ri
+    isa.nvsass::flo-rr isa.nvsass::uflo-rr
+    isa.nvsass::popc-rr isa.nvsass::upopc-rr
+    isa.nvsass::brev-rr isa.nvsass::ubrev-rr isa.nvsass::ubrev-ri
+    isa.nvsass::iabs-rr isa.nvsass::iabs-ur
+    isa.nvsass::sgxt-rr isa.nvsass::sgxt-ir isa.nvsass::usgxt-rr
+    isa.nvsass::mov-rr isa.nvsass::mov-ir isa.nvsass::mov-ur isa.nvsass::umov-ir isa.nvsass::umov-ur
+    isa.nvsass::lea-rr isa.nvsass::lea-ur isa.nvsass::ulea-rr
+    isa.nvsass::lop3-rr isa.nvsass::lop3-ur isa.nvsass::ulop3-rr
+    isa.nvsass::shf-rr isa.nvsass::shf-ri isa.nvsass::shf-ur isa.nvsass::ushf-rr
+    isa.nvsass::prmt-rr isa.nvsass::prmt-ur isa.nvsass::uprmt-rr
+    isa.nvsass::isetp-rr isa.nvsass::isetp-ur isa.nvsass::uisetp-rr
+    isa.nvsass::plop3 isa.nvsass::uplop3 isa.nvsass::psetp
+    isa.nvsass::p2r-ir isa.nvsass::r2p-ir
+    isa.nvsass::cs2r isa.nvsass::r2ur isa.nvsass::s2r isa.nvsass::s2ur isa.nvsass::i2f64-rr))
 
 (defparameter *tilings*
   (let ((*seed* *seed*))
@@ -58,18 +58,18 @@
 
 ;; 2. Float instructions across SPIR-V float hosts (representative forms; sm86xl covers the rest)
 (dolist (spec '((:spv-float
-                 (isa.sm86::fadd-rr isa.sm86::fadd-ur isa.sm86::fmul-rr
-                  isa.sm86::fmnmx-rr isa.sm86::fset-rr isa.sm86::fsetp-rr isa.sm86::fsel-rr
-                  isa.sm86::hsetp2-rr
-                  isa.sm86::f2i-rr isa.sm86::f2ip isa.sm86::i2f-rr isa.sm86::i2fp-rr isa.sm86::frnd-rr
-                  isa.sm86::f2i64-rr isa.sm86::f2i64-ir isa.sm86::f2i64-cr isa.sm86::f2i64-ur))
+                 (isa.nvsass::fadd-rr isa.nvsass::fadd-ur isa.nvsass::fmul-rr
+                  isa.nvsass::fmnmx-rr isa.nvsass::fset-rr isa.nvsass::fsetp-rr isa.nvsass::fsel-rr
+                  isa.nvsass::hsetp2-rr
+                  isa.nvsass::f2i-rr isa.nvsass::f2ip isa.nvsass::i2f-rr isa.nvsass::i2fp-rr isa.nvsass::frnd-rr
+                  isa.nvsass::f2i64-rr isa.nvsass::f2i64-ir isa.nvsass::f2i64-cr isa.nvsass::f2i64-ur))
                 (:spv-float-flush
-                 (isa.sm86::fadd-rr isa.sm86::fmul-rr))
+                 (isa.nvsass::fadd-rr isa.nvsass::fmul-rr))
                 (:spv-float-any
-                 (isa.sm86::ffma-rr isa.sm86::fmnmx-rr isa.sm86::mufu-rr
-                  isa.sm86::f2f-ir isa.sm86::f2fp-rr
-                  isa.sm86::hadd2-rr isa.sm86::hmul2-rr isa.sm86::hmnmx2-rr
-                  isa.sm86::hfma2-mma-rr isa.sm86::hfma2-mma-ri isa.sm86::hfma2-rr))))
+                 (isa.nvsass::ffma-rr isa.nvsass::fmnmx-rr isa.nvsass::mufu-rr
+                  isa.nvsass::f2f-ir isa.nvsass::f2fp-rr
+                  isa.nvsass::hadd2-rr isa.nvsass::hmul2-rr isa.nvsass::hmnmx2-rr
+                  isa.nvsass::hfma2-mma-rr isa.nvsass::hfma2-mma-ri isa.nvsass::hfma2-rr))))
   (destructuring-bind (h names) spec
     (let* ((host (isel-host h))
            (tilings (let ((*seed* *seed*))
@@ -96,7 +96,7 @@
               (sort (mapcar #'car (remove-if (lambda (x) (some #'third (cdr x))) tilings)) #'string<)))))
 
 ;; 3. Wave 2: barriers, global memory and bound/bindless/uniform texture instructions
-(let* ((names '(isa.sm86::bar isa.sm86::membar isa.sm86::ldg-nou isa.sm86::stg-nou))
+(let* ((names '(isa.nvsass::bar isa.nvsass::membar isa.nvsass::ldg-nou isa.nvsass::stg-nou))
        (tilings (let ((*seed* *seed*))
                   (pair-search "sm86spv wave2-mem" (lambda () (guest-search *isa* *host* :names names)))))
        (total 0) (proved 0))
@@ -114,9 +114,9 @@
   (format t "wave2 memory and barriers: ~D coverings, proved ~D~%" total proved))
 
 (let* ((host (gpuxl-array-host (isel-host :spv-float)
-                               '((isa.sm86::*sm86-cb* :storage t :banks 18))
+                               '((isa.nvsass::*sm86-cb* :storage t :banks 18))
                                (lambda (a) (declare (ignore a)) 500)))
-       (names '(isa.sm86::txq isa.sm86::txq-b isa.sm86::txq-u))
+       (names '(isa.nvsass::txq isa.nvsass::txq-b isa.nvsass::txq-u))
        (tilings (let ((*seed* *seed*))
                   (pair-search "sm86spv wave2-tex" (lambda () (guest-search *isa* host :names names))))))
   (format t "== wave2 textures~%")
@@ -140,9 +140,9 @@
 
 ;; 64-bit destination pair writes (rd, rd+1) verified by random sampling (like FP64 pairs in sm86spvf64):
 ;; prove-guest-tilings leaves rd unconstrained and hits the hardware-unused rd=254 (rd+1=RZ) edge.
-(let* ((names '(isa.sm86::imad-wide-rr isa.sm86::imad-wide-rc
-                isa.sm86::imad-wide-ir isa.sm86::imad-wide-cr
-                isa.sm86::imad-wide-ur isa.sm86::imad-wide-ru))
+(let* ((names '(isa.nvsass::imad-wide-rr isa.nvsass::imad-wide-rc
+                isa.nvsass::imad-wide-ir isa.nvsass::imad-wide-cr
+                isa.nvsass::imad-wide-ur isa.nvsass::imad-wide-ru))
        (tilings (let ((*seed* *seed*))
                   (pair-search "sm86spv wide-int" (lambda () (guest-search *isa* *host* :names names))))))
   (format t "== wide int pairs~%")

@@ -8,9 +8,9 @@
 (in-package :isel)
 
 (defun spvc-asm (items)
-  (coerce (isa.sm86::sm86-program
+  (coerce (isa.nvsass::sm86-program
            (mapcar (lambda (it)
-                     (if (symbolp it) it (cons (intern (symbol-name (car it)) :isa.sm86) (cdr it))))
+                     (if (symbolp it) it (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))))
                    items)
            :code 0)
           'list))
@@ -252,9 +252,9 @@
                    '((mov-cr :rd 2 :cbuf-bank 3 :cbuf-offset #x40 :lanes 15)
                      (txq-b :rd 0 :ra 2 :rd2 255 :query 0 :mask 15)
                      (exit)))))
-        (spvc-check= "mov-cr mode" (isa.sm86:sm86-btag-mode tag) 1)
-        (spvc-check= "mov-cr bank" (isa.sm86:sm86-btag-bank1 tag) 3)
-        (spvc-check= "mov-cr off" (isa.sm86:sm86-btag-off1 tag) #x10))
+        (spvc-check= "mov-cr mode" (isa.nvsass:sm86-btag-mode tag) 1)
+        (spvc-check= "mov-cr bank" (isa.nvsass:sm86-btag-bank1 tag) 3)
+        (spvc-check= "mov-cr off" (isa.nvsass:sm86-btag-off1 tag) #x10))
       ;; uldc -> mov-ur -> mov-rr -> tex-b
       (let ((tag (run-fs "sm86-btag-uldc-mov-ur"
                    '((uldc :urd 5 :bank 2 :offset #x20 :type 4)
@@ -264,9 +264,9 @@
                      (ipa :rd 5 :ra 0 :roff 255 :attr #x21)
                      (tex-b :rd 0 :ra 4 :rb 7 :rd2 2 :mask 15 :dim 1 :lod 0 :f16 0 :dc 0 :aoffi 0 :scr 0)
                      (exit)))))
-        (spvc-check= "uldc+mov-ur+mov-rr mode" (isa.sm86:sm86-btag-mode tag) 1)
-        (spvc-check= "uldc+mov-ur+mov-rr bank" (isa.sm86:sm86-btag-bank1 tag) 2)
-        (spvc-check= "uldc+mov-ur+mov-rr off" (isa.sm86:sm86-btag-off1 tag) 8))
+        (spvc-check= "uldc+mov-ur+mov-rr mode" (isa.nvsass:sm86-btag-mode tag) 1)
+        (spvc-check= "uldc+mov-ur+mov-rr bank" (isa.nvsass:sm86-btag-bank1 tag) 2)
+        (spvc-check= "uldc+mov-ur+mov-rr off" (isa.nvsass:sm86-btag-off1 tag) 8))
       ;; mov-ir -> ldc -> lop3-ri -> tld4-b
       (let ((tag (run-fs "sm86-btag-ldc-lop3"
                    '((mov-ir :rd 8 :imm #x10 :lanes 15)
@@ -276,10 +276,10 @@
                      (ipa :rd 5 :ra 0 :roff 255 :attr #x21)
                      (tld4-b :rd 0 :ra 4 :rb 6 :rd2 2 :mask 15 :dim 1 :comp 0 :f16 0 :dc 0 :aoffi 0 :scr 0)
                      (exit)))))
-        (spvc-check= "ldc+lop3 mode" (isa.sm86:sm86-btag-mode tag) 4)
-        (spvc-check= "ldc+lop3 bank" (isa.sm86:sm86-btag-bank1 tag) 1)
-        (spvc-check= "ldc+lop3 off" (isa.sm86:sm86-btag-off1 tag) 8)
-        (spvc-check= "ldc+lop3 imm" (isa.sm86:sm86-btag-imm tag) #x00100000))
+        (spvc-check= "ldc+lop3 mode" (isa.nvsass:sm86-btag-mode tag) 4)
+        (spvc-check= "ldc+lop3 bank" (isa.nvsass:sm86-btag-bank1 tag) 1)
+        (spvc-check= "ldc+lop3 off" (isa.nvsass:sm86-btag-off1 tag) 8)
+        (spvc-check= "ldc+lop3 imm" (isa.nvsass:sm86-btag-imm tag) #x00100000))
       ;; mov-ir + mov-cr + lea-ri (:shift 2) -> tex-b
       (let ((tag (run-fs "sm86-btag-lea"
                    '((mov-ir :rd 8 :imm #x1000 :lanes 15)
@@ -289,11 +289,11 @@
                      (ipa :rd 5 :ra 0 :roff 255 :attr #x21)
                      (tex-b :rd 0 :ra 4 :rb 6 :rd2 2 :mask 15 :dim 1 :lod 1 :f16 0 :dc 0 :aoffi 0 :scr 0)
                      (exit)))))
-        (spvc-check= "lea-ri mode" (isa.sm86:sm86-btag-mode tag) 4)
-        (spvc-check= "lea-ri op add" (isa.sm86:sm86-btag-op tag) 1)
-        (spvc-check= "lea-ri bank" (isa.sm86:sm86-btag-bank1 tag) 1)
-        (spvc-check= "lea-ri off" (isa.sm86:sm86-btag-off1 tag) 2)
-        (spvc-check= "lea-ri imm" (isa.sm86:sm86-btag-imm tag) #x4000))
+        (spvc-check= "lea-ri mode" (isa.nvsass:sm86-btag-mode tag) 4)
+        (spvc-check= "lea-ri op add" (isa.nvsass:sm86-btag-op tag) 1)
+        (spvc-check= "lea-ri bank" (isa.nvsass:sm86-btag-bank1 tag) 1)
+        (spvc-check= "lea-ri off" (isa.nvsass:sm86-btag-off1 tag) 2)
+        (spvc-check= "lea-ri imm" (isa.nvsass:sm86-btag-imm tag) #x4000))
       ;; non-RZ shf-ir + ushf-ri right-shift constant folding -> tex-b
       (let ((tag (run-fs "sm86-btag-shf-nonrz"
                    '((mov-ir :rd 8 :imm #x12345678 :lanes 15)
@@ -308,8 +308,8 @@
                      (ipa :rd 5 :ra 0 :roff 255 :attr #x21)
                      (tex-b :rd 0 :ra 4 :rb 6 :rd2 2 :mask 15 :dim 1 :lod 1 :f16 0 :dc 0 :aoffi 0 :scr 0)
                      (exit)))))
-        (spvc-check= "shf-nonrz mode" (isa.sm86:sm86-btag-mode tag) 3)
-        (spvc-check= "shf-nonrz imm" (isa.sm86:sm86-btag-imm tag) #x0322123C))))
+        (spvc-check= "shf-nonrz mode" (isa.nvsass:sm86-btag-mode tag) 3)
+        (spvc-check= "shf-nonrz imm" (isa.nvsass:sm86-btag-imm tag) #x0322123C))))
 
   ;; 6. Refusal checks
   (let ((bad-vs (spvc-sph4 0 #x020C0481 13 1)))

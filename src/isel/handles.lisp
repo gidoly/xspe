@@ -9,7 +9,7 @@
 ;;;; gives each instruction's writes of the general registers as expressions over its fields, the
 ;;;; registers it reads, and the ISA's constant banks; each write's value is compiled into code over the
 ;;;; tags below. At run time the tracker walks back from the texture instruction, as the hand-written
-;;;; trackers did (src/sys/nx/gpuvk.lisp before, src/isa/sm86/host.lisp, src/isel/mxdx12.lisp):
+;;;; trackers did (src/sys/nx/gpuvk.lisp before, src/isa/nvsass/sm86-host.lisp, src/isel/mxdx12.lisp):
 ;;;;
 ;;;;   - in a block, from the last instruction before PC to the first: the first one whose description
 ;;;;     writes the register gives the value; its guard must be 1 (an instruction that may not run

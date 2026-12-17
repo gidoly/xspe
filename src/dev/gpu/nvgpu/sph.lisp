@@ -20,7 +20,7 @@
 ;;;; Version 4 has no tessellation level bits (IMAP_TESSELLATION_*), and its
 ;;;; new words (the VMAP, the barycentrics, the viewport masks and the _EXT
 ;;;; maps of type 2) are fields only: no attribute word of SM86's spaces
-;;;; (src/isa/sm86/io.lisp) is read through them yet.
+;;;; (src/isa/nvsass/sm86-io.lisp) is read through them yet.
 ;;;;
 ;;;; The maps. IMAP says which input attribute words a program reads, OMAP
 ;;;; which output words it writes ([OPENGPUDOC] Shader-Program-Header.html,

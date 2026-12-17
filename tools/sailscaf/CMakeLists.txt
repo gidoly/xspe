@@ -23,10 +23,10 @@ if(XSPE_SCARLETNX_DIR)
         COMMAND sailscaf --isa sm86 --width 128 --opcode-at 0 --guard 12 --operands sm86
             --decode ${sg_dir}/sm86.decode --roots ${sg_dir}/sail/sm86.roots
             --names ${CMAKE_CURRENT_SOURCE_DIR}/sm86.names
-            --enc ${PROJECT_SOURCE_DIR}/src/isa/sm86/gen/enc.lisp
-            --stubs ${PROJECT_SOURCE_DIR}/src/isa/sm86/gen/stubs.lisp
+            --enc ${PROJECT_SOURCE_DIR}/src/isa/nvsass/gen/sm86-enc.lisp
+            --stubs ${PROJECT_SOURCE_DIR}/src/isa/nvsass/gen/sm86-stubs.lisp
             ${sg_dir}/sail/gpu.sail ${sg_dir}/sail/lut3.sail ${sg_dir}/sail/sm86.sail
-        COMMENT "Regenerating src/isa/sm86/gen/enc.lisp from ScarletNX's Sail")
+        COMMENT "Regenerating src/isa/nvsass/gen/sm86-enc.lisp from ScarletNX's Sail")
     set(a64_dir ${XSPE_SCARLETNX_DIR}/src/common/cpu/aarch64/sail)
     add_custom_target(a64-regen
         COMMAND sailscaf --a64 --roots ${a64_dir}/a64.roots --more-roots ${CMAKE_CURRENT_SOURCE_DIR}/a64.roots

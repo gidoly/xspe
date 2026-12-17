@@ -19,6 +19,26 @@ set_property(CACHE XSPE_NVSASS_MODEL PROPERTY STRINGS ${xspe_nvsass_models})
 if(NOT XSPE_NVSASS_MODEL IN_LIST xspe_nvsass_models)
     message(FATAL_ERROR "XSPE_NVSASS_MODEL=${XSPE_NVSASS_MODEL}: no such model (${xspe_nvsass_models})")
 endif()
+set(XSPE_PAIR_NAME_nvsass ${XSPE_NVSASS_MODEL})
+
+set(_xspe_nvsass_sm86_files
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-state.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-defsm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gen/sm86-enc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-int.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-pred.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-io.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-fpu.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-fp64.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-fp16.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-ldst.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-tex.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-flow.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-warp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-tensor.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-exec.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-asm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm86-host.lisp)
 
 set(_xspe_nvsass_sm89_files
     ${CMAKE_CURRENT_LIST_DIR}/sm89-state.lisp
@@ -42,7 +62,9 @@ foreach(_m ${xspe_nvsass_models})
     set(_files
         ${CMAKE_CURRENT_LIST_DIR}/package.lisp
         ${CMAKE_CURRENT_LIST_DIR}/model/${_m}.lisp)
-    if(_m STREQUAL "sm89")
+    if(_m STREQUAL "sm86")
+        list(APPEND _files ${_xspe_nvsass_sm86_files})
+    elseif(_m STREQUAL "sm89")
         list(APPEND _files ${_xspe_nvsass_sm89_files})
     endif()
     if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/cost/${_m}.lisp)

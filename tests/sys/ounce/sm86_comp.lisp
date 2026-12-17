@@ -60,10 +60,10 @@
   (submit-words (list (pb-header 1 1 0 1) #xC7C0)))
 
 (defun put-sm86 (code-va items)
-  (let ((words (isa.sm86:sm86-program
+  (let ((words (isa.nvsass:sm86-program
                 (mapcar (lambda (it)
                           (if (symbolp it) it
-                              (cons (intern (symbol-name (car it)) :isa.sm86) (cdr it))))
+                              (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))))
                         items)
                 :code 0)))
     (dotimes (i (length words))

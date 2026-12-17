@@ -130,7 +130,7 @@
   "the translator's bindless handle tracker (:track-handle below), made from the SM53 description by
    src/isel/handles.lisp: where a texture instruction's handle register got its value (an immediate, a
    constant bank word, or two combined), walked back through the program. Ounce's build has its own
-   (src/isa/sm86)"
+   (src/isa/nvsass)"
   (unless (find-package :sm86vk)
     `(isel:define-handle-tracker mx-sm53-track-handle :isa sm53 :decode sm53-decode :guard sm53-guard
                                  :skip sm53-sched-p :arrays ((*sm53-cb* ,+cb-words+)))))
@@ -682,7 +682,7 @@
   "write the active shader ISA instruction index OP's lowercase mnemonic"
   (let ((g (gensym "OP"))
         (isa (if (find-package :sm86vk)
-                 (or (find-symbol "SM86" :isa.sm86) (error "isa.sm86 lacks SM86"))
+                 (or (find-symbol "SM86" :isa.nvsass) (error "isa.nvsass lacks SM86"))
                  'sm53)))
     `(let ((,g ,op))
        (declare (type (signed-byte 32) ,g))
@@ -709,7 +709,7 @@
          (stride (if sm86 4 2))
          (xl (if sm86 (or (find-symbol "*SM86VK-XL*" pkg) (error "sm86vk lacks *SM86VK-XL*")) '*mx-xl*))
          (refused (if sm86
-                      (or (find-symbol "*SM86-SPH4-REFUSED*" :isa.sm86) (error "isa.sm86 lacks *SM86-SPH4-REFUSED*"))
+                      (or (find-symbol "*SM86-SPH4-REFUSED*" :isa.nvsass) (error "isa.nvsass lacks *SM86-SPH4-REFUSED*"))
                       '*mx-sph-refused*)))
     (flet ((slot (name)
              (or (find-symbol (concatenate 'string pfx name) :isel)

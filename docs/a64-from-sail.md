@@ -18,7 +18,7 @@ ScarletNX keeps three instruction sets in Sail: A64 (sail-arm's model, cut
 to the instructions it recompiles, `src/common/cpu/aarch64/sail/a64.sail`
 with its fixups `nx.sail`), and the Switch GPU's SM53 and SM86
 (`src/nx/gpu/shader/sail/`). This note says how xspe gets
-`src/isa/sm53`, `src/isa/sm86` and `src/isa/a64` from them.
+`src/isa/sm53`, `src/isa/nvsass` and `src/isa/a64` from them.
 
 ## What is generated and what is written by hand
 
@@ -158,7 +158,7 @@ Branch `a64-from-sail`:
   SEL) and the loads and stores (LDG, STG, LDS, STS, LDL, STL, LDC).
   `sm53_sem` checks them on values from the manual's operations, and the
   warp step's mask and guard.
-* `src/isa/sm86`: 355 encodings (each ALU instruction once for each of its
+* `src/isa/nvsass` (SM86): 355 encodings (each ALU instruction once for each of its
   operand forms), the warp's state and step; no semantics. `sm86_enc`
   checks that the scaffold loads and each encoding fixes its opcode.
 

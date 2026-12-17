@@ -7,17 +7,17 @@
 ;;;; SignedZeroInfNanPreserve 64.
 (in-package :isel)
 
-(defparameter *isa* 'isa.sm86::sm86)
+(defparameter *isa* 'isa.nvsass::sm86)
 
-(dolist (spec '((:spv-float-flush isa.sm86::dadd-rr)
-                (:spv-float-flush isa.sm86::dadd-ur)
-                (:spv-float-flush isa.sm86::dadd-ru)
-                (:spv-float-flush isa.sm86::dmul-rr)
-                (:spv-float-flush isa.sm86::dmul-ur)
-                (:spv-float-flush-any isa.sm86::dfma-rr)
-                (:spv-float-flush-fma isa.sm86::dfma-rr)))
+(dolist (spec '((:spv-float-flush isa.nvsass::dadd-rr)
+                (:spv-float-flush isa.nvsass::dadd-ur)
+                (:spv-float-flush isa.nvsass::dadd-ru)
+                (:spv-float-flush isa.nvsass::dmul-rr)
+                (:spv-float-flush isa.nvsass::dmul-ur)
+                (:spv-float-flush-any isa.nvsass::dfma-rr)
+                (:spv-float-flush-fma isa.nvsass::dfma-rr)))
   (let* ((h (first spec)) (name (second spec)) (host (isel-host h))
-         (plans (cdr (assoc name (guest-search *isa* host :names (list name) :combine isa.sm86:*sm86-modifier-sets*)))))
+         (plans (cdr (assoc name (guest-search *isa* host :names (list name) :combine isa.nvsass:*sm86-modifier-sets*)))))
     (with-isel-host (host)
       (let ((ok 0) (n 0))
         (dolist (v plans)
@@ -28,39 +28,39 @@
                 name h (count-if #'third plans) ok n)))))
 
 (let* ((host (isel-host :spv-float))
-       (f2f64 (cdr (assoc 'isa.sm86::f2f64-rr (guest-search *isa* host :names '(isa.sm86::f2f64-rr)))))
+       (f2f64 (cdr (assoc 'isa.nvsass::f2f64-rr (guest-search *isa* host :names '(isa.nvsass::f2f64-rr)))))
        (base (find-if (lambda (v)
                         (and (third v)
                              (every (lambda (f) (eql (cdr (assoc (car f) (fourth v))) 0))
-                                    '((isa.sm86::b80 . 0) (isa.sm86::b-abs . 0) (isa.sm86::b-neg . 0)))))
+                                    '((isa.nvsass::b80 . 0) (isa.nvsass::b-abs . 0) (isa.nvsass::b-neg . 0)))))
                       f2f64)))
   (with-isel-host (host)
     (dolist (pair '((3 2) (2 3)))
       (let ((vv (list (first base) (second base) (third base)
                       (append (fourth base)
-                              (list (cons 'isa.sm86::f75w2 (first pair))
-                                    (cons 'isa.sm86::f84w2 (second pair))
-                                    (cons 'isa.sm86::f78w2 0))))))
-        (multiple-value-bind (ok n) (verify-guest-variant *isa* host 'isa.sm86::f2f64-rr vv 8)
+                              (list (cons 'isa.nvsass::f75w2 (first pair))
+                                    (cons 'isa.nvsass::f84w2 (second pair))
+                                    (cons 'isa.nvsass::f78w2 0))))))
+        (multiple-value-bind (ok n) (verify-guest-variant *isa* host 'isa.nvsass::f2f64-rr vv 8)
           (format t "f2f64-rr (~D<-~D) verified ~D/~D~%" (first pair) (second pair) ok n))))))
 
-(define-spv-translator sm86spv-w2 :isa isa.sm86::sm86
+(define-spv-translator sm86spv-w2 :isa isa.nvsass::sm86
   :hosts (:spv-float-any)
-  :decode isa.sm86:sm86-decode :guard isa.sm86:sm86-guard
-  :combine isa.sm86:*sm86-modifier-sets*
-  :arrays ((isa.sm86::*sm86-cb* :bank-words 16384 :set 1))
-  :names (isa.sm86::exit
-          isa.sm86::dadd-rr isa.sm86::dmul-rr isa.sm86::dfma-rr isa.sm86::f2f64-rr))
+  :decode isa.nvsass:sm86-decode :guard isa.nvsass:sm86-guard
+  :combine isa.nvsass:*sm86-modifier-sets*
+  :arrays ((isa.nvsass::*sm86-cb* :bank-words 16384 :set 1))
+  :names (isa.nvsass::exit
+          isa.nvsass::dadd-rr isa.nvsass::dmul-rr isa.nvsass::dfma-rr isa.nvsass::f2f64-rr))
 
 (let* ((x (make-sm86spv-w2-xl))
-       (prog (isa.sm86::sm86-program
-              '((isa.sm86::f2f64-rr :rd 4 :rb 1 :f75w2 3 :f84w2 2 :f78w2 0 :b80 0)
-                (isa.sm86::f2f64-rr :rd 6 :rb 2 :f75w2 3 :f84w2 2 :f78w2 0 :b80 0)
-                (isa.sm86::dadd-rr :rd 8 :ra 4 :rc 6 :a-neg 1)
-                (isa.sm86::dmul-rr :rd 10 :ra 8 :rb 6 :a-neg 1)
-                (isa.sm86::dfma-rr :rd 12 :ra 8 :rb 10 :rc 4 :b-neg 1)
-                (isa.sm86::f2f64-rr :rd 14 :rb 12 :f75w2 2 :f84w2 3 :f78w2 0 :b80 0)
-                (isa.sm86::exit))
+       (prog (isa.nvsass::sm86-program
+              '((isa.nvsass::f2f64-rr :rd 4 :rb 1 :f75w2 3 :f84w2 2 :f78w2 0 :b80 0)
+                (isa.nvsass::f2f64-rr :rd 6 :rb 2 :f75w2 3 :f84w2 2 :f78w2 0 :b80 0)
+                (isa.nvsass::dadd-rr :rd 8 :ra 4 :rc 6 :a-neg 1)
+                (isa.nvsass::dmul-rr :rd 10 :ra 8 :rb 6 :a-neg 1)
+                (isa.nvsass::dfma-rr :rd 12 :ra 8 :rb 10 :rc 4 :b-neg 1)
+                (isa.nvsass::f2f64-rr :rd 14 :rb 12 :f75w2 2 :f84w2 3 :f78w2 0 :b80 0)
+                (isa.nvsass::exit))
               :code 0)))
   (loop for w across prog for i from 0 do (setf (aref (sm86spv-w2-code x) i) w))
   (let ((n (sm86spv-w2-translate x (length prog) 0 1))

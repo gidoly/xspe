@@ -1073,9 +1073,9 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/rsxrdnadeck.c
 add_custom_target(rsxrdna_deck DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/rsxrdnadeck.c)
 # SM86's writes that are the same in each lane of a warp (the Switch 2 plan's H2): the generic front's
 # guest-uniform-value-p on the effects of the uniform datapath's forms, from the description alone
-xspe_eval_test(isel_sm86uni ${XSPE_CORE} ${XSPE_SM86} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/sm86uni.lisp)
+xspe_eval_test(isel_sm86uni ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/sm86uni.lisp)
 # SM86 integer, uniform and float instructions solved onto SPIR-V scalar/float tiles, plus spirv-val and Vulkan GPU differential tests
-set(sm86spv_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SM86} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV})
+set(sm86spv_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM86} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV})
 xspe_eval_test(isel_sm86spv ${sm86spv_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm86spv.lisp)
 xspe_ctil_opts(TESTS isel_sm86spv OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm86spv PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})

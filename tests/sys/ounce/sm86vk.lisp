@@ -16,9 +16,9 @@
 
 (defun oz-sm86-words (items)
   "Assemble SM86 instruction ITEMS into little-endian 32-bit word lists (4 per 128-bit instruction)."
-  (loop for x across (isa.sm86::sm86-program
+  (loop for x across (isa.nvsass::sm86-program
                       (mapcar (lambda (it)
-                                (if (symbolp it) it (cons (intern (symbol-name (car it)) :isa.sm86) (cdr it))))
+                                (if (symbolp it) it (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))))
                               items)
                       :code 0)
         append (list (ldb (byte 32 0) x)
@@ -234,9 +234,9 @@
     (oz-draw) (present:present-flush p)
     ;; Bindless tag on TexPS unit 0 (c[2][4] -> bank 2, word off 1)
     (let ((e (aref *mx-vk-entry* 1)))
-      (oz-check= "tex unit mask" (isa.sm86:sm86-btag-mode (present::progs-unit-bindless e 0)) 1)
-      (oz-check= "tex unit bank" (isa.sm86:sm86-btag-bank1 (present::progs-unit-bindless e 0)) 2)
-      (oz-check= "tex unit off" (isa.sm86:sm86-btag-off1 (present::progs-unit-bindless e 0)) 1))
+      (oz-check= "tex unit mask" (isa.nvsass:sm86-btag-mode (present::progs-unit-bindless e 0)) 1)
+      (oz-check= "tex unit bank" (isa.nvsass:sm86-btag-bank1 (present::progs-unit-bindless e 0)) 2)
+      (oz-check= "tex unit off" (isa.nvsass:sm86-btag-off1 (present::progs-unit-bindless e 0)) 1))
     ;; Draw 5: bad SM86 op (#x301000) -> refused bucket 2 (translator)
     (oz-programs 0 #x301000 #x300400)
     (oz-draw)
@@ -267,10 +267,10 @@
         (ps (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)))
     (setf (aref ps 0) #x000C5482 (aref ps 5) #x80000000 (aref ps 6) #xAA (aref ps 18) #xF)
     (flet ((xl-run (items)
-             (let ((words (isa.sm86::sm86-program
+             (let ((words (isa.nvsass::sm86-program
                            (mapcar (lambda (it)
                                      (if (symbolp it) it
-                                         (cons (intern (symbol-name (car it)) :isa.sm86) (cdr it))))
+                                         (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))))
                                    items)
                            :code 0)))
                (oz-check= "xl setup sph4" (isel:sm86spv-setup-sph4 xl ps (gfx-code shade-stage fragment)) 1)
@@ -330,9 +330,9 @@
                     0)
                  t)
       (let ((tag (aref (isel:sm86spv-tex-bindless xl) 0)))
-        (oz-check= "uldc-idx tex-b mode" (isa.sm86:sm86-btag-mode tag) 1)
-        (oz-check= "uldc-idx tex-b bank" (isa.sm86:sm86-btag-bank1 tag) 2)
-        (oz-check= "uldc-idx tex-b off" (isa.sm86:sm86-btag-off1 tag) 8))
+        (oz-check= "uldc-idx tex-b mode" (isa.nvsass:sm86-btag-mode tag) 1)
+        (oz-check= "uldc-idx tex-b bank" (isa.nvsass:sm86-btag-bank1 tag) 2)
+        (oz-check= "uldc-idx tex-b off" (isa.nvsass:sm86-btag-off1 tag) 8))
       (oz-check= "sm86vk wave4 fp16x2 spv ok"
                  (> (xl-run '((f2f-ir :rd 4 :imm #x40400000 :f75w2 1 :f84w2 2)
                               (mov-ir :rd 5 :imm #xC0A00000)
@@ -355,11 +355,11 @@
                     0)
                  t)
       (let ((tag (aref (isel:sm86spv-tex-bindless xl) 0)))
-        (oz-check= "lea-ri tex-b mode" (isa.sm86:sm86-btag-mode tag) 4)
-        (oz-check= "lea-ri tex-b op" (isa.sm86:sm86-btag-op tag) 1)
-        (oz-check= "lea-ri tex-b bank" (isa.sm86:sm86-btag-bank1 tag) 1)
-        (oz-check= "lea-ri tex-b off" (isa.sm86:sm86-btag-off1 tag) 2)
-        (oz-check= "lea-ri tex-b imm" (isa.sm86:sm86-btag-imm tag) #x4000))
+        (oz-check= "lea-ri tex-b mode" (isa.nvsass:sm86-btag-mode tag) 4)
+        (oz-check= "lea-ri tex-b op" (isa.nvsass:sm86-btag-op tag) 1)
+        (oz-check= "lea-ri tex-b bank" (isa.nvsass:sm86-btag-bank1 tag) 1)
+        (oz-check= "lea-ri tex-b off" (isa.nvsass:sm86-btag-off1 tag) 2)
+        (oz-check= "lea-ri tex-b imm" (isa.nvsass:sm86-btag-imm tag) #x4000))
       (oz-check= "sm86vk wave5 f2ip/bmov/psetp/lepc spv ok"
                  (> (xl-run '((bmov-r :rd 255)
                               (bmov-bi :ra 0)
@@ -389,8 +389,8 @@
                     0)
                  t)
       (let ((tag (aref (isel:sm86spv-tex-bindless xl) 0)))
-        (oz-check= "shf-ir non-rz mode" (isa.sm86:sm86-btag-mode tag) 3)
-        (oz-check= "shf-ir non-rz imm" (isa.sm86:sm86-btag-imm tag) #x00021234))
+        (oz-check= "shf-ir non-rz mode" (isa.nvsass:sm86-btag-mode tag) 3)
+        (oz-check= "shf-ir non-rz imm" (isa.nvsass:sm86-btag-imm tag) #x00021234))
       (oz-check= "sm86vk wave6 hfma2/f2i64/i2f64/s2r spv ok"
                  (> (xl-run '((mov-ir :rd 4 :imm #x40003C00)
                               (mov-ir :rd 5 :imm #x42004000)

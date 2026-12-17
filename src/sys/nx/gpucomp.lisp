@@ -818,16 +818,18 @@
          nil))))
 
 (defmacro mx-define-sm86-compute-runner ()
-  (let ((pkg (find-package :isa.sm86)))
-    (if (not pkg)
+  (let* ((pkg (find-package :isa.nvsass))
+         (sm86-sym (and pkg (find-symbol "SM86" pkg)))
+         (loaded (and sm86-sym (gethash sm86-sym core::*isas*))))
+    (if (not loaded)
         '(defun mx-comp-launch (p ch)
-           "GA10F (Switch 2) compute dispatches require ISA.SM86."
+           "GA10F (Switch 2) compute dispatches require ISA.NVSASS (SM86)."
            (declare (type present:present p) (type (unsigned-byte 32) ch) (ignorable p ch))
            nil)
         (flet ((s (name)
-                 (or (find-symbol name pkg) (error "isa.sm86 lacks ~A" name))))
+                 (or (find-symbol name pkg) (error "isa.nvsass lacks ~A" name))))
           (flet ((op (name)
-                   (core::insn-index (core::find-insn (s "SM86") (s (symbol-name name))))))
+                   (core::insn-index (core::find-insn sm86-sym (s (symbol-name name))))))
         (let ((bar-op (op 'bar))
               (ldg-op (op 'ldg))
               (ldg-nou-op (op 'ldg-nou))

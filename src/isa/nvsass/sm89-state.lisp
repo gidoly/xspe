@@ -3,7 +3,7 @@
 ;;;;
 ;;;; An Ada Lovelace (SM89) shader runs in warps of +WARP+ (32) lanes, sharing
 ;;;; the 128-bit instruction format and register file structure of Ampere
-;;;; (src/isa/sm86/state.lisp). Each lane holds R0-R254 and RZ (255), P0-P6
+;;;; (src/isa/nvsass/sm86-state.lisp). Each lane holds R0-R254 and RZ (255), P0-P6
 ;;;; and PT (bit 7, always 1), local memory, attribute spaces (AIN, AOUT),
 ;;;; system values (SV), and pc/npc/exc. The warp shares uniform registers
 ;;;; UR0-UR62 and URZ (63), uniform predicates UP0-UP6 and UPT (7), constant

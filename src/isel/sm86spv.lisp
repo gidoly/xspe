@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Instantiates the generic SPIR-V run-time translator (spvxl.lisp,
-;;;; DEFINE-SPV-TRANSLATOR) for SM86 (src/isa/sm86) using SM86's uniform-aware
+;;;; DEFINE-SPV-TRANSLATOR) for SM86 (src/isa/nvsass) using SM86's uniform-aware
 ;;;; guard (SM86-GUARD), combined modifier sets (*SM86-MODIFIER-SETS*), bindless
 ;;;; handle tracker (SM86-TRACK-HANDLE), and SPH v4 stage interface setup
 ;;;; (SM86SPV-SETUP-SPH4, SM86SPV-SETUP-DUAL-VS over SM86-SPH4-IFACE).
@@ -39,116 +39,116 @@
 
   (defparameter *sm86spv-names*
     '(;; control flow and convergence / barriers
-      isa.sm86::exit isa.sm86::bra isa.sm86::kill
-      isa.sm86::nop isa.sm86::depbar isa.sm86::bssy isa.sm86::bsync
-      isa.sm86::break isa.sm86::errbar
-      isa.sm86::warpsync-rr isa.sm86::warpsync-ir isa.sm86::warpsync-cr isa.sm86::warpsync-ur
-      isa.sm86::lepc
+      isa.nvsass::exit isa.nvsass::bra isa.nvsass::kill
+      isa.nvsass::nop isa.nvsass::depbar isa.nvsass::bssy isa.nvsass::bsync
+      isa.nvsass::break isa.nvsass::errbar
+      isa.nvsass::warpsync-rr isa.nvsass::warpsync-ir isa.nvsass::warpsync-cr isa.nvsass::warpsync-ur
+      isa.nvsass::lepc
       ;; UNVERIFIED: derived from ScarletNX sm86.sail execute_BMOV_* (barrier clears into RZ / B0..B15).
-      isa.sm86::bmov-r isa.sm86::bmov-bi isa.sm86::bmov-bl
+      isa.nvsass::bmov-r isa.nvsass::bmov-bi isa.nvsass::bmov-bl
       ;; moves
-      isa.sm86::mov-rr isa.sm86::mov-ir isa.sm86::mov-cr isa.sm86::mov-ur
-      isa.sm86::umov-ir isa.sm86::umov-ur
+      isa.nvsass::mov-rr isa.nvsass::mov-ir isa.nvsass::mov-cr isa.nvsass::mov-ur
+      isa.nvsass::umov-ir isa.nvsass::umov-ur
       ;; integer and uniform arithmetic / logic
-      isa.sm86::iadd3-rr isa.sm86::iadd3-ri isa.sm86::iadd3-rc
-      isa.sm86::iadd3-ir isa.sm86::iadd3-cr isa.sm86::iadd3-ur isa.sm86::iadd3-ru
-      isa.sm86::uiadd3-rr isa.sm86::uiadd3-ri isa.sm86::uiadd3-ir
-      isa.sm86::imad-rr isa.sm86::imad-ri isa.sm86::imad-rc
-      isa.sm86::imad-ir isa.sm86::imad-cr isa.sm86::imad-ur isa.sm86::imad-ru
-      isa.sm86::uimad-rr isa.sm86::uimad-ri isa.sm86::uimad-ir
-      isa.sm86::imad-wide-rr isa.sm86::imad-wide-rc isa.sm86::imad-wide-ir
-      isa.sm86::imad-wide-cr isa.sm86::imad-wide-ur isa.sm86::imad-wide-ru
-      isa.sm86::uimad-wide-rr isa.sm86::uimad-wide-ir
-      isa.sm86::imad-hi-rr isa.sm86::imad-hi-ri isa.sm86::imad-hi-rc
-      isa.sm86::imad-hi-ir isa.sm86::imad-hi-cr isa.sm86::imad-hi-ur isa.sm86::imad-hi-ru
-      isa.sm86::imnmx-rr isa.sm86::imnmx-ir isa.sm86::imnmx-cr isa.sm86::imnmx-ur
-      isa.sm86::uimnmx-rr isa.sm86::uimnmx-ri isa.sm86::uimnmx-ir
-      isa.sm86::sel-rr isa.sm86::sel-ir isa.sm86::sel-cr isa.sm86::sel-ur
-      isa.sm86::usel-rr isa.sm86::usel-ri isa.sm86::usel-ir
-      isa.sm86::flo-rr isa.sm86::flo-cr isa.sm86::flo-ur
-      isa.sm86::uflo-rr isa.sm86::uflo-ri
-      isa.sm86::popc-rr isa.sm86::popc-cr isa.sm86::popc-ur
-      isa.sm86::upopc-rr isa.sm86::upopc-ri
-      isa.sm86::brev-rr isa.sm86::brev-ir isa.sm86::brev-cr isa.sm86::brev-ur
-      isa.sm86::ubrev-rr isa.sm86::ubrev-ri isa.sm86::ubrev-ir
-      isa.sm86::iabs-rr isa.sm86::iabs-ir isa.sm86::iabs-cr isa.sm86::iabs-ur
-      isa.sm86::sgxt-rr isa.sm86::sgxt-ir isa.sm86::sgxt-cr isa.sm86::sgxt-ur
-      isa.sm86::usgxt-rr isa.sm86::usgxt-ri isa.sm86::usgxt-ir
-      isa.sm86::lea-rr isa.sm86::lea-ri isa.sm86::lea-rc
-      isa.sm86::lea-ir isa.sm86::lea-cr isa.sm86::lea-ur isa.sm86::lea-ru
-      isa.sm86::ulea-rr isa.sm86::ulea-ri isa.sm86::ulea-ir
-      isa.sm86::lop3-rr isa.sm86::lop3-ri isa.sm86::lop3-rc
-      isa.sm86::lop3-ir isa.sm86::lop3-cr isa.sm86::lop3-ur isa.sm86::lop3-ru
-      isa.sm86::ulop3-rr isa.sm86::ulop3-ri isa.sm86::ulop3-ir
-      isa.sm86::shf-rr isa.sm86::shf-ri isa.sm86::shf-rc
-      isa.sm86::shf-ir isa.sm86::shf-cr isa.sm86::shf-ur isa.sm86::shf-ru
-      isa.sm86::ushf-rr isa.sm86::ushf-ri isa.sm86::ushf-ir
-      isa.sm86::prmt-rr isa.sm86::prmt-ri isa.sm86::prmt-rc
-      isa.sm86::prmt-ir isa.sm86::prmt-cr isa.sm86::prmt-ur isa.sm86::prmt-ru
-      isa.sm86::uprmt-rr isa.sm86::uprmt-ri isa.sm86::uprmt-ir
+      isa.nvsass::iadd3-rr isa.nvsass::iadd3-ri isa.nvsass::iadd3-rc
+      isa.nvsass::iadd3-ir isa.nvsass::iadd3-cr isa.nvsass::iadd3-ur isa.nvsass::iadd3-ru
+      isa.nvsass::uiadd3-rr isa.nvsass::uiadd3-ri isa.nvsass::uiadd3-ir
+      isa.nvsass::imad-rr isa.nvsass::imad-ri isa.nvsass::imad-rc
+      isa.nvsass::imad-ir isa.nvsass::imad-cr isa.nvsass::imad-ur isa.nvsass::imad-ru
+      isa.nvsass::uimad-rr isa.nvsass::uimad-ri isa.nvsass::uimad-ir
+      isa.nvsass::imad-wide-rr isa.nvsass::imad-wide-rc isa.nvsass::imad-wide-ir
+      isa.nvsass::imad-wide-cr isa.nvsass::imad-wide-ur isa.nvsass::imad-wide-ru
+      isa.nvsass::uimad-wide-rr isa.nvsass::uimad-wide-ir
+      isa.nvsass::imad-hi-rr isa.nvsass::imad-hi-ri isa.nvsass::imad-hi-rc
+      isa.nvsass::imad-hi-ir isa.nvsass::imad-hi-cr isa.nvsass::imad-hi-ur isa.nvsass::imad-hi-ru
+      isa.nvsass::imnmx-rr isa.nvsass::imnmx-ir isa.nvsass::imnmx-cr isa.nvsass::imnmx-ur
+      isa.nvsass::uimnmx-rr isa.nvsass::uimnmx-ri isa.nvsass::uimnmx-ir
+      isa.nvsass::sel-rr isa.nvsass::sel-ir isa.nvsass::sel-cr isa.nvsass::sel-ur
+      isa.nvsass::usel-rr isa.nvsass::usel-ri isa.nvsass::usel-ir
+      isa.nvsass::flo-rr isa.nvsass::flo-cr isa.nvsass::flo-ur
+      isa.nvsass::uflo-rr isa.nvsass::uflo-ri
+      isa.nvsass::popc-rr isa.nvsass::popc-cr isa.nvsass::popc-ur
+      isa.nvsass::upopc-rr isa.nvsass::upopc-ri
+      isa.nvsass::brev-rr isa.nvsass::brev-ir isa.nvsass::brev-cr isa.nvsass::brev-ur
+      isa.nvsass::ubrev-rr isa.nvsass::ubrev-ri isa.nvsass::ubrev-ir
+      isa.nvsass::iabs-rr isa.nvsass::iabs-ir isa.nvsass::iabs-cr isa.nvsass::iabs-ur
+      isa.nvsass::sgxt-rr isa.nvsass::sgxt-ir isa.nvsass::sgxt-cr isa.nvsass::sgxt-ur
+      isa.nvsass::usgxt-rr isa.nvsass::usgxt-ri isa.nvsass::usgxt-ir
+      isa.nvsass::lea-rr isa.nvsass::lea-ri isa.nvsass::lea-rc
+      isa.nvsass::lea-ir isa.nvsass::lea-cr isa.nvsass::lea-ur isa.nvsass::lea-ru
+      isa.nvsass::ulea-rr isa.nvsass::ulea-ri isa.nvsass::ulea-ir
+      isa.nvsass::lop3-rr isa.nvsass::lop3-ri isa.nvsass::lop3-rc
+      isa.nvsass::lop3-ir isa.nvsass::lop3-cr isa.nvsass::lop3-ur isa.nvsass::lop3-ru
+      isa.nvsass::ulop3-rr isa.nvsass::ulop3-ri isa.nvsass::ulop3-ir
+      isa.nvsass::shf-rr isa.nvsass::shf-ri isa.nvsass::shf-rc
+      isa.nvsass::shf-ir isa.nvsass::shf-cr isa.nvsass::shf-ur isa.nvsass::shf-ru
+      isa.nvsass::ushf-rr isa.nvsass::ushf-ri isa.nvsass::ushf-ir
+      isa.nvsass::prmt-rr isa.nvsass::prmt-ri isa.nvsass::prmt-rc
+      isa.nvsass::prmt-ir isa.nvsass::prmt-cr isa.nvsass::prmt-ur isa.nvsass::prmt-ru
+      isa.nvsass::uprmt-rr isa.nvsass::uprmt-ri isa.nvsass::uprmt-ir
       ;; predicates and system register transfers
-      isa.sm86::isetp-rr isa.sm86::isetp-ir isa.sm86::isetp-cr isa.sm86::isetp-ur
-      isa.sm86::uisetp-rr isa.sm86::uisetp-ir
-      isa.sm86::plop3 isa.sm86::uplop3
+      isa.nvsass::isetp-rr isa.nvsass::isetp-ir isa.nvsass::isetp-cr isa.nvsass::isetp-ur
+      isa.nvsass::uisetp-rr isa.nvsass::uisetp-ir
+      isa.nvsass::plop3 isa.nvsass::uplop3
       ;; UNVERIFIED: derived from ScarletNX sm86.sail execute_PSETP (predicate combine inferred).
-      isa.sm86::psetp
-      isa.sm86::p2r-ir isa.sm86::up2ur-rr isa.sm86::up2ur-ri isa.sm86::up2ur-ir
-      isa.sm86::r2p-ir
+      isa.nvsass::psetp
+      isa.nvsass::p2r-ir isa.nvsass::up2ur-rr isa.nvsass::up2ur-ri isa.nvsass::up2ur-ir
+      isa.nvsass::r2p-ir
       ;; UNVERIFIED: S2R/S2UR SRZ (#xFF) reads 0 per Ampere SASS; non-SRZ system registers refuse (+SPVXL-WHY-PLAN+).
-      isa.sm86::cs2r isa.sm86::r2ur isa.sm86::s2r isa.sm86::s2ur
+      isa.nvsass::cs2r isa.nvsass::r2ur isa.nvsass::s2r isa.nvsass::s2ur
       ;; single-precision floating point
-      isa.sm86::fadd-rr isa.sm86::fadd-ri isa.sm86::fadd-rc
-      isa.sm86::fadd-ir isa.sm86::fadd-cr isa.sm86::fadd-ur isa.sm86::fadd-ru
-      isa.sm86::fmul-rr isa.sm86::fmul-ir isa.sm86::fmul-cr isa.sm86::fmul-ur
-      isa.sm86::ffma-rr isa.sm86::ffma-ri isa.sm86::ffma-rc
-      isa.sm86::ffma-ir isa.sm86::ffma-cr isa.sm86::ffma-ur isa.sm86::ffma-ru
-      isa.sm86::fmnmx-rr isa.sm86::fmnmx-ir isa.sm86::fmnmx-cr isa.sm86::fmnmx-ur
-      isa.sm86::fset-rr isa.sm86::fset-ir isa.sm86::fset-cr isa.sm86::fset-ur
-      isa.sm86::fsetp-rr isa.sm86::fsetp-ir isa.sm86::fsetp-cr isa.sm86::fsetp-ur
-      isa.sm86::fsel-rr isa.sm86::fsel-ir isa.sm86::fsel-cr isa.sm86::fsel-ur
-      isa.sm86::mufu-rr isa.sm86::mufu-cr isa.sm86::mufu-ur
-      isa.sm86::f2f-rr isa.sm86::f2f-ir isa.sm86::f2f-cr isa.sm86::f2f-ur
-      isa.sm86::f2i-rr isa.sm86::f2i-cr isa.sm86::f2i-ur
-      isa.sm86::i2f-rr isa.sm86::i2f-cr isa.sm86::i2f-ur
-      isa.sm86::i2fp-rr isa.sm86::i2fp-cr isa.sm86::i2fp-ur
-      isa.sm86::frnd-rr isa.sm86::frnd-ir isa.sm86::frnd-cr isa.sm86::frnd-ur
+      isa.nvsass::fadd-rr isa.nvsass::fadd-ri isa.nvsass::fadd-rc
+      isa.nvsass::fadd-ir isa.nvsass::fadd-cr isa.nvsass::fadd-ur isa.nvsass::fadd-ru
+      isa.nvsass::fmul-rr isa.nvsass::fmul-ir isa.nvsass::fmul-cr isa.nvsass::fmul-ur
+      isa.nvsass::ffma-rr isa.nvsass::ffma-ri isa.nvsass::ffma-rc
+      isa.nvsass::ffma-ir isa.nvsass::ffma-cr isa.nvsass::ffma-ur isa.nvsass::ffma-ru
+      isa.nvsass::fmnmx-rr isa.nvsass::fmnmx-ir isa.nvsass::fmnmx-cr isa.nvsass::fmnmx-ur
+      isa.nvsass::fset-rr isa.nvsass::fset-ir isa.nvsass::fset-cr isa.nvsass::fset-ur
+      isa.nvsass::fsetp-rr isa.nvsass::fsetp-ir isa.nvsass::fsetp-cr isa.nvsass::fsetp-ur
+      isa.nvsass::fsel-rr isa.nvsass::fsel-ir isa.nvsass::fsel-cr isa.nvsass::fsel-ur
+      isa.nvsass::mufu-rr isa.nvsass::mufu-cr isa.nvsass::mufu-ur
+      isa.nvsass::f2f-rr isa.nvsass::f2f-ir isa.nvsass::f2f-cr isa.nvsass::f2f-ur
+      isa.nvsass::f2i-rr isa.nvsass::f2i-cr isa.nvsass::f2i-ur
+      isa.nvsass::i2f-rr isa.nvsass::i2f-cr isa.nvsass::i2f-ur
+      isa.nvsass::i2fp-rr isa.nvsass::i2fp-cr isa.nvsass::i2fp-ur
+      isa.nvsass::frnd-rr isa.nvsass::frnd-ir isa.nvsass::frnd-cr isa.nvsass::frnd-ur
       ;; packed FP16x2 (exact F32 widening), HADD2 / HADD2.F32, HFMA2.MMA, and F32 -> F16x2 packing
-      isa.sm86::hadd2-rr isa.sm86::hadd2-rc isa.sm86::hadd2-cr
-      isa.sm86::hadd2-ur isa.sm86::hadd2-ru
-      isa.sm86::hmul2-rr isa.sm86::hmul2-cr isa.sm86::hmul2-ur
-      isa.sm86::hmnmx2-rr isa.sm86::hmnmx2-cr isa.sm86::hmnmx2-ur
-      isa.sm86::hsetp2-rr isa.sm86::hsetp2-rc
+      isa.nvsass::hadd2-rr isa.nvsass::hadd2-rc isa.nvsass::hadd2-cr
+      isa.nvsass::hadd2-ur isa.nvsass::hadd2-ru
+      isa.nvsass::hmul2-rr isa.nvsass::hmul2-cr isa.nvsass::hmul2-ur
+      isa.nvsass::hmnmx2-rr isa.nvsass::hmnmx2-cr isa.nvsass::hmnmx2-ur
+      isa.nvsass::hsetp2-rr isa.nvsass::hsetp2-rc
       ;; UNVERIFIED: HFMA2 (non-MMA) lowered via exact F32 widening + TwoSum tie-break; untested on Switch 2.
-      isa.sm86::hfma2-rr isa.sm86::hfma2-rc isa.sm86::hfma2-cr
-      isa.sm86::hfma2-ur isa.sm86::hfma2-ru
+      isa.nvsass::hfma2-rr isa.nvsass::hfma2-rc isa.nvsass::hfma2-cr
+      isa.nvsass::hfma2-ur isa.nvsass::hfma2-ru
       ;; UNVERIFIED: HFMA2.MMA (RZ product + C) lowered via F32 widening; untested on retail Switch 2 hardware
       ;; (HFMA2.MMA-RR matches b-neg=0 with a-neg=0..1; symmetric b-neg=1 is deduplicated by guest-front).
-      isa.sm86::hfma2-mma-rr isa.sm86::hfma2-mma-ri
-      isa.sm86::f2fp-rr isa.sm86::f2fp-ri isa.sm86::f2fp-rc
-      isa.sm86::f2fp-ir isa.sm86::f2fp-cr isa.sm86::f2fp-ur isa.sm86::f2fp-ru
+      isa.nvsass::hfma2-mma-rr isa.nvsass::hfma2-mma-ri
+      isa.nvsass::f2fp-rr isa.nvsass::f2fp-ri isa.nvsass::f2fp-rc
+      isa.nvsass::f2fp-ir isa.nvsass::f2fp-cr isa.nvsass::f2fp-ur isa.nvsass::f2fp-ru
       ;; UNVERIFIED: F2IP packed 2x float->int8 conversion; untested on retail Switch 2 hardware.
-      isa.sm86::f2ip
+      isa.nvsass::f2ip
       ;; double-precision floating point (binary64, Float64 capability)
-      isa.sm86::dadd-rr isa.sm86::dadd-rc isa.sm86::dadd-ir
-      isa.sm86::dadd-cr isa.sm86::dadd-ur isa.sm86::dadd-ru
-      isa.sm86::dmul-rr isa.sm86::dmul-cr isa.sm86::dmul-ur
-      isa.sm86::dfma-rr isa.sm86::dfma-rc isa.sm86::dfma-cr
-      isa.sm86::dfma-ur isa.sm86::dfma-ru
-      isa.sm86::f2f64-rr isa.sm86::f2f64-cr isa.sm86::f2f64-ur
+      isa.nvsass::dadd-rr isa.nvsass::dadd-rc isa.nvsass::dadd-ir
+      isa.nvsass::dadd-cr isa.nvsass::dadd-ur isa.nvsass::dadd-ru
+      isa.nvsass::dmul-rr isa.nvsass::dmul-cr isa.nvsass::dmul-ur
+      isa.nvsass::dfma-rr isa.nvsass::dfma-rc isa.nvsass::dfma-cr
+      isa.nvsass::dfma-ur isa.nvsass::dfma-ru
+      isa.nvsass::f2f64-rr isa.nvsass::f2f64-cr isa.nvsass::f2f64-ur
       ;; UNVERIFIED: F2I.U64.F32 & I2F.F32.U64 decomposed into 32-bit limbs/MSB; untested on Switch 2 hardware.
-      isa.sm86::f2i64-rr isa.sm86::f2i64-ir isa.sm86::f2i64-cr isa.sm86::f2i64-ur
-      isa.sm86::i2f64-rr
+      isa.nvsass::f2i64-rr isa.nvsass::f2i64-ir isa.nvsass::f2i64-cr isa.nvsass::f2i64-ur
+      isa.nvsass::i2f64-rr
       ;; constant buffers and stage I/O
-      isa.sm86::ldc isa.sm86::uldc isa.sm86::uldc-idx
-      isa.sm86::ald isa.sm86::ast isa.sm86::ipa isa.sm86::ipa-u
+      isa.nvsass::ldc isa.nvsass::uldc isa.nvsass::uldc-idx
+      isa.nvsass::ald isa.nvsass::ast isa.nvsass::ipa isa.nvsass::ipa-u
       ;; barriers and memory (memory loads/stores raise +spvxl-why-memory+ at run time)
-      isa.sm86::bar isa.sm86::membar
-      isa.sm86::ldg isa.sm86::ldg-nou isa.sm86::stg isa.sm86::stg-nou
+      isa.nvsass::bar isa.nvsass::membar
+      isa.nvsass::ldg isa.nvsass::ldg-nou isa.nvsass::stg isa.nvsass::stg-nou
       ;; textures (bound, bindless via sm86-track-handle, uniform queries and uniform handles)
-      isa.sm86::txq isa.sm86::txq-b isa.sm86::txq-u isa.sm86::tmml
-      isa.sm86::tex isa.sm86::tex-b isa.sm86::tex-u
-      isa.sm86::tld isa.sm86::tld-u isa.sm86::tld4 isa.sm86::tld4-b isa.sm86::tld4-u
-      isa.sm86::txd isa.sm86::txd-u)
+      isa.nvsass::txq isa.nvsass::txq-b isa.nvsass::txq-u isa.nvsass::tmml
+      isa.nvsass::tex isa.nvsass::tex-b isa.nvsass::tex-u
+      isa.nvsass::tld isa.nvsass::tld-u isa.nvsass::tld4 isa.nvsass::tld4-b isa.nvsass::tld4-u
+      isa.nvsass::txd isa.nvsass::txd-u)
     "SM86 instructions lowered onto SPIR-V by DEFINE-SM86-SPV-TRANSLATOR."))
 
 (defmacro define-sm86-spv-translator
@@ -157,15 +157,15 @@
                (uniform-range 16384))
   "Define an SM86 -> SPIR-V run-time translator NAME using SM86's guard, modifier combine sets,
    18-bank storage constant buffers, AIN/AOUT stage interface, and bindless handle tracker."
-  `(define-spv-translator ,name :isa isa.sm86::sm86
-     :combine isa.sm86:*sm86-modifier-sets*
+  `(define-spv-translator ,name :isa isa.nvsass::sm86
+     :combine isa.nvsass:*sm86-modifier-sets*
      :hosts ,hosts
      :device-modes ,device-modes
-     :decode isa.sm86:sm86-decode
-     :guard isa.sm86:sm86-guard
-     :io (:in isa.sm86::ain :out isa.sm86::aout)
-     :track-handle isa.sm86:sm86-track-handle
-     :arrays ((isa.sm86::*sm86-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
+     :decode isa.nvsass:sm86-decode
+     :guard isa.nvsass:sm86-guard
+     :io (:in isa.nvsass::ain :out isa.nvsass::aout)
+     :track-handle isa.nvsass:sm86-track-handle
+     :arrays ((isa.nvsass::*sm86-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
      :uniform-range ,uniform-range
      :names #.*sm86spv-names*))
 
@@ -183,7 +183,7 @@
            (type (simple-array (unsigned-byte 32) (32)) sph4)
            (type (unsigned-byte 8) stage)
            (type (unsigned-byte 8) parts))
-  (let ((ok (isa.sm86:sm86-sph4-iface sph4 stage (sm86spv-iface x)
+  (let ((ok (isa.nvsass:sm86-sph4-iface sph4 stage (sm86spv-iface x)
                                       (sm86spv-in-map x) (sm86spv-in-scale x)
                                       (sm86spv-out-word x) (sm86spv-out-reg x))))
     (declare (type (unsigned-byte 8) ok))
@@ -201,7 +201,7 @@
            (type (unsigned-byte 32) entry-a end-a entry-b end-b))
   (let ((merged *sm86spv-dual-sph*))
     (dotimes (i 32) (setf (aref merged i) 0))
-    (isa.sm86:sm86-sph4-dual sph-a sph-b merged)
+    (isa.nvsass:sm86-sph4-dual sph-a sph-b merged)
     (setf (aref (sm86spv-part-entry x) 0) entry-a
           (aref (sm86spv-part-end x) 0) end-a
           (aref (sm86spv-part-entry x) 1) entry-b

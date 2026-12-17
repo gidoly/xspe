@@ -327,7 +327,7 @@
       ("NVC9C0_QMDV03_00_DEPENDENT_ACTION_SCHEDULE" 1)
       ("NVC9C0_QMDV03_00_DEPENDENT_ACTION_INVALIDATE_COPY_SCHEDULE" 3)
       ("NVC9C0_QMDV03_00_DEPENDENT_ACTION_DECREMENT_DEPENDENCE" 4)
-      ;; Minimal SM89 compute instruction opcodes ([NAK] sm70_encode.rs / src/isa/sm86/gen/enc.lisp)
+      ;; Minimal SM89 compute instruction opcodes ([NAK] sm70_encode.rs / src/isa/nvsass/gen/sm86-enc.lisp)
       ("NV_SM89_SR_LANEID" #x00)
       ("NV_SM89_SR_TID_X" #x21)
       ("NV_SM89_SR_TID_Y" #x22)
@@ -998,7 +998,7 @@
       (#x0130 60)                                ; GP10x Pascal
       (#x0140 70)                                ; GV10x Volta
       (#x0160 75)                                ; TU10x Turing -> src/isa/cuda/cost/sm75.lisp
-      (#x0170 (if (= minor 0) 80 86))            ; GA100 -> sm80, GA10x -> src/isa/sm86
+      (#x0170 (if (= minor 0) 80 86))            ; GA100 -> sm80, GA10x -> src/isa/nvsass
       (#x0190 89)                                ; AD10x Ada Lovelace -> src/isa/nvsass
       (#x01A0 90)                                ; GH100 Hopper -> src/isa/cuda/cost/sm90.lisp
       (#x01B0 (if (>= minor 2) 120 100))         ; GB10x -> sm100, GB20x -> sm120

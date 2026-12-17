@@ -10,85 +10,85 @@
 
 (in-package :isel)
 
-(define-spv-translator sm86xl :isa isa.sm86::sm86 :hosts (:spv-float-flush :spv-float)
-  :combine isa.sm86:*sm86-modifier-sets*
-  :decode isa.sm86::sm86-decode :guard isa.sm86::sm86-guard
-  :arrays ((isa.sm86::*sm86-cb* :bank-words 16384 :set 1))
-  :names (isa.sm86::exit isa.sm86::bra isa.sm86::kill
-          isa.sm86::nop isa.sm86::depbar isa.sm86::bssy isa.sm86::bsync isa.sm86::break isa.sm86::errbar
-          isa.sm86::bmov-r isa.sm86::bmov-bi isa.sm86::bmov-bl
-          isa.sm86::mov-rr isa.sm86::mov-ir isa.sm86::mov-cr isa.sm86::mov-ur
-          isa.sm86::umov-ir isa.sm86::umov-ur
-          isa.sm86::iadd3-rr isa.sm86::iadd3-ri isa.sm86::iadd3-ir isa.sm86::iadd3-cr isa.sm86::iadd3-ur isa.sm86::iadd3-ru
-          isa.sm86::uiadd3-rr isa.sm86::uiadd3-ri isa.sm86::uiadd3-ir
-          isa.sm86::imad-rr isa.sm86::imad-ri isa.sm86::imad-ir isa.sm86::imad-ur
-          isa.sm86::uimad-rr isa.sm86::uimad-ri
-          isa.sm86::imad-wide-rr isa.sm86::imad-wide-ur isa.sm86::uimad-wide-rr
-          isa.sm86::imad-hi-rr isa.sm86::imad-hi-ir isa.sm86::imad-hi-ur
-          isa.sm86::imnmx-rr isa.sm86::imnmx-ir isa.sm86::uimnmx-rr
-          isa.sm86::sel-rr isa.sm86::sel-ir isa.sm86::sel-ur isa.sm86::usel-rr isa.sm86::usel-ri isa.sm86::usel-ir
-          isa.sm86::flo-rr isa.sm86::flo-ur isa.sm86::uflo-rr isa.sm86::popc-rr isa.sm86::upopc-rr
-          isa.sm86::brev-rr isa.sm86::ubrev-rr isa.sm86::ubrev-ri isa.sm86::iabs-rr
-          isa.sm86::sgxt-rr isa.sm86::sgxt-ir isa.sm86::sgxt-ur isa.sm86::usgxt-rr
-          isa.sm86::lea-rr isa.sm86::lea-ri isa.sm86::lea-ir isa.sm86::ulea-rr isa.sm86::ulea-ri
-          isa.sm86::lop3-rr isa.sm86::lop3-ri isa.sm86::lop3-ir isa.sm86::ulop3-rr isa.sm86::ulop3-ri
-          isa.sm86::shf-rr isa.sm86::shf-ri isa.sm86::shf-ir isa.sm86::ushf-rr isa.sm86::ushf-ri
-          isa.sm86::prmt-rr isa.sm86::prmt-ir isa.sm86::prmt-ur isa.sm86::uprmt-rr
-          isa.sm86::isetp-rr isa.sm86::isetp-ir isa.sm86::uisetp-rr
-          isa.sm86::plop3 isa.sm86::uplop3 isa.sm86::psetp isa.sm86::p2r-ir isa.sm86::r2p-ir isa.sm86::cs2r
-          isa.sm86::s2r isa.sm86::s2ur
-          isa.sm86::uldc
-          isa.sm86::fadd-rr isa.sm86::fadd-ri isa.sm86::fadd-ir isa.sm86::fadd-cr isa.sm86::fadd-ur isa.sm86::fadd-ru
-          isa.sm86::fmul-rr isa.sm86::fmul-ir isa.sm86::fmul-cr isa.sm86::fmul-ur
-          isa.sm86::fmnmx-rr isa.sm86::fmnmx-ir
-          isa.sm86::fset-rr isa.sm86::fset-ir
-          isa.sm86::fsetp-rr isa.sm86::fsetp-ir
-          isa.sm86::hsetp2-rr
-          isa.sm86::fsel-rr isa.sm86::fsel-ir
-          isa.sm86::f2i-rr isa.sm86::f2ip isa.sm86::i2f-rr isa.sm86::i2fp-rr isa.sm86::i2fp-ur isa.sm86::frnd-rr isa.sm86::frnd-ir
-          isa.sm86::dadd-rr isa.sm86::dmul-rr isa.sm86::f2f64-rr
-          isa.sm86::f2i64-rr isa.sm86::f2i64-ir isa.sm86::f2i64-cr isa.sm86::f2i64-ur
-          isa.sm86::i2f64-rr
-          isa.sm86::bar isa.sm86::membar isa.sm86::ldg isa.sm86::ldg-nou))
+(define-spv-translator sm86xl :isa isa.nvsass::sm86 :hosts (:spv-float-flush :spv-float)
+  :combine isa.nvsass:*sm86-modifier-sets*
+  :decode isa.nvsass::sm86-decode :guard isa.nvsass::sm86-guard
+  :arrays ((isa.nvsass::*sm86-cb* :bank-words 16384 :set 1))
+  :names (isa.nvsass::exit isa.nvsass::bra isa.nvsass::kill
+          isa.nvsass::nop isa.nvsass::depbar isa.nvsass::bssy isa.nvsass::bsync isa.nvsass::break isa.nvsass::errbar
+          isa.nvsass::bmov-r isa.nvsass::bmov-bi isa.nvsass::bmov-bl
+          isa.nvsass::mov-rr isa.nvsass::mov-ir isa.nvsass::mov-cr isa.nvsass::mov-ur
+          isa.nvsass::umov-ir isa.nvsass::umov-ur
+          isa.nvsass::iadd3-rr isa.nvsass::iadd3-ri isa.nvsass::iadd3-ir isa.nvsass::iadd3-cr isa.nvsass::iadd3-ur isa.nvsass::iadd3-ru
+          isa.nvsass::uiadd3-rr isa.nvsass::uiadd3-ri isa.nvsass::uiadd3-ir
+          isa.nvsass::imad-rr isa.nvsass::imad-ri isa.nvsass::imad-ir isa.nvsass::imad-ur
+          isa.nvsass::uimad-rr isa.nvsass::uimad-ri
+          isa.nvsass::imad-wide-rr isa.nvsass::imad-wide-ur isa.nvsass::uimad-wide-rr
+          isa.nvsass::imad-hi-rr isa.nvsass::imad-hi-ir isa.nvsass::imad-hi-ur
+          isa.nvsass::imnmx-rr isa.nvsass::imnmx-ir isa.nvsass::uimnmx-rr
+          isa.nvsass::sel-rr isa.nvsass::sel-ir isa.nvsass::sel-ur isa.nvsass::usel-rr isa.nvsass::usel-ri isa.nvsass::usel-ir
+          isa.nvsass::flo-rr isa.nvsass::flo-ur isa.nvsass::uflo-rr isa.nvsass::popc-rr isa.nvsass::upopc-rr
+          isa.nvsass::brev-rr isa.nvsass::ubrev-rr isa.nvsass::ubrev-ri isa.nvsass::iabs-rr
+          isa.nvsass::sgxt-rr isa.nvsass::sgxt-ir isa.nvsass::sgxt-ur isa.nvsass::usgxt-rr
+          isa.nvsass::lea-rr isa.nvsass::lea-ri isa.nvsass::lea-ir isa.nvsass::ulea-rr isa.nvsass::ulea-ri
+          isa.nvsass::lop3-rr isa.nvsass::lop3-ri isa.nvsass::lop3-ir isa.nvsass::ulop3-rr isa.nvsass::ulop3-ri
+          isa.nvsass::shf-rr isa.nvsass::shf-ri isa.nvsass::shf-ir isa.nvsass::ushf-rr isa.nvsass::ushf-ri
+          isa.nvsass::prmt-rr isa.nvsass::prmt-ir isa.nvsass::prmt-ur isa.nvsass::uprmt-rr
+          isa.nvsass::isetp-rr isa.nvsass::isetp-ir isa.nvsass::uisetp-rr
+          isa.nvsass::plop3 isa.nvsass::uplop3 isa.nvsass::psetp isa.nvsass::p2r-ir isa.nvsass::r2p-ir isa.nvsass::cs2r
+          isa.nvsass::s2r isa.nvsass::s2ur
+          isa.nvsass::uldc
+          isa.nvsass::fadd-rr isa.nvsass::fadd-ri isa.nvsass::fadd-ir isa.nvsass::fadd-cr isa.nvsass::fadd-ur isa.nvsass::fadd-ru
+          isa.nvsass::fmul-rr isa.nvsass::fmul-ir isa.nvsass::fmul-cr isa.nvsass::fmul-ur
+          isa.nvsass::fmnmx-rr isa.nvsass::fmnmx-ir
+          isa.nvsass::fset-rr isa.nvsass::fset-ir
+          isa.nvsass::fsetp-rr isa.nvsass::fsetp-ir
+          isa.nvsass::hsetp2-rr
+          isa.nvsass::fsel-rr isa.nvsass::fsel-ir
+          isa.nvsass::f2i-rr isa.nvsass::f2ip isa.nvsass::i2f-rr isa.nvsass::i2fp-rr isa.nvsass::i2fp-ur isa.nvsass::frnd-rr isa.nvsass::frnd-ir
+          isa.nvsass::dadd-rr isa.nvsass::dmul-rr isa.nvsass::f2f64-rr
+          isa.nvsass::f2i64-rr isa.nvsass::f2i64-ir isa.nvsass::f2i64-cr isa.nvsass::f2i64-ur
+          isa.nvsass::i2f64-rr
+          isa.nvsass::bar isa.nvsass::membar isa.nvsass::ldg isa.nvsass::ldg-nou))
 
-(define-spv-translator sm86xla :isa isa.sm86::sm86 :hosts (:spv-float-any)
-  :combine ((isa.sm86::b78 isa.sm86::b77))
-  :decode isa.sm86::sm86-decode :guard isa.sm86::sm86-guard
-  :arrays ((isa.sm86::*sm86-cb* :bank-words 16384 :set 1))
-  :names (isa.sm86::exit isa.sm86::mov-ir isa.sm86::umov-ir isa.sm86::lop3-ri isa.sm86::i2f-rr isa.sm86::fadd-rr isa.sm86::mufu-rr isa.sm86::ffma-rr
-          isa.sm86::f2f-ir isa.sm86::f2fp-rr
-          isa.sm86::hadd2-rr isa.sm86::hmul2-rr isa.sm86::hmnmx2-rr
-          isa.sm86::hfma2-mma-rr isa.sm86::hfma2-mma-ri
-          isa.sm86::hfma2-rr isa.sm86::hfma2-ur isa.sm86::hfma2-ru))
+(define-spv-translator sm86xla :isa isa.nvsass::sm86 :hosts (:spv-float-any)
+  :combine ((isa.nvsass::b78 isa.nvsass::b77))
+  :decode isa.nvsass::sm86-decode :guard isa.nvsass::sm86-guard
+  :arrays ((isa.nvsass::*sm86-cb* :bank-words 16384 :set 1))
+  :names (isa.nvsass::exit isa.nvsass::mov-ir isa.nvsass::umov-ir isa.nvsass::lop3-ri isa.nvsass::i2f-rr isa.nvsass::fadd-rr isa.nvsass::mufu-rr isa.nvsass::ffma-rr
+          isa.nvsass::f2f-ir isa.nvsass::f2fp-rr
+          isa.nvsass::hadd2-rr isa.nvsass::hmul2-rr isa.nvsass::hmnmx2-rr
+          isa.nvsass::hfma2-mma-rr isa.nvsass::hfma2-mma-ri
+          isa.nvsass::hfma2-rr isa.nvsass::hfma2-ur isa.nvsass::hfma2-ru))
 
-(define-spv-translator sm86xlf :isa isa.sm86::sm86 :hosts (:spv-float-flush-fma :spv-float-fma)
+(define-spv-translator sm86xlf :isa isa.nvsass::sm86 :hosts (:spv-float-flush-fma :spv-float-fma)
   :device-modes (:nan-preserve :denorm-preserve :denorm-flush :fma)
-  :decode isa.sm86::sm86-decode :guard isa.sm86::sm86-guard
-  :arrays ((isa.sm86::*sm86-cb* :bank-words 16384 :set 1))
-  :names (isa.sm86::exit isa.sm86::mov-ir isa.sm86::i2f-rr isa.sm86::ffma-rr isa.sm86::ffma-ri isa.sm86::ffma-cr isa.sm86::ffma-ir))
+  :decode isa.nvsass::sm86-decode :guard isa.nvsass::sm86-guard
+  :arrays ((isa.nvsass::*sm86-cb* :bank-words 16384 :set 1))
+  :names (isa.nvsass::exit isa.nvsass::mov-ir isa.nvsass::i2f-rr isa.nvsass::ffma-rr isa.nvsass::ffma-ri isa.nvsass::ffma-cr isa.nvsass::ffma-ir))
 
-(define-spv-translator sm86io :isa isa.sm86::sm86 :hosts (:spv-float-flush :spv-float)
-  :decode isa.sm86::sm86-decode :guard isa.sm86::sm86-guard
-  :io (:in isa.sm86::ain :out isa.sm86::aout)
-  :arrays ((isa.sm86::*sm86-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
-  :names (isa.sm86::exit isa.sm86::mov-ir isa.sm86::mov-ur isa.sm86::umov-ir
-          isa.sm86::fadd-rr isa.sm86::fadd-cr isa.sm86::fmul-rr
-          isa.sm86::lop3-ri isa.sm86::ldc isa.sm86::uldc isa.sm86::uldc-idx
-          isa.sm86::ald isa.sm86::ast isa.sm86::ipa isa.sm86::ipa-u))
+(define-spv-translator sm86io :isa isa.nvsass::sm86 :hosts (:spv-float-flush :spv-float)
+  :decode isa.nvsass::sm86-decode :guard isa.nvsass::sm86-guard
+  :io (:in isa.nvsass::ain :out isa.nvsass::aout)
+  :arrays ((isa.nvsass::*sm86-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
+  :names (isa.nvsass::exit isa.nvsass::mov-ir isa.nvsass::mov-ur isa.nvsass::umov-ir
+          isa.nvsass::fadd-rr isa.nvsass::fadd-cr isa.nvsass::fmul-rr
+          isa.nvsass::lop3-ri isa.nvsass::ldc isa.nvsass::uldc isa.nvsass::uldc-idx
+          isa.nvsass::ald isa.nvsass::ast isa.nvsass::ipa isa.nvsass::ipa-u))
 
-(define-spv-translator sm86tex :isa isa.sm86::sm86 :hosts (:spv-float)
-  :decode isa.sm86::sm86-decode :guard isa.sm86::sm86-guard
-  :io (:in isa.sm86::ain :out isa.sm86::aout)
-  :arrays ((isa.sm86::*sm86-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
-  :names (isa.sm86::exit isa.sm86::mov-ir isa.sm86::ipa
-          isa.sm86::txq isa.sm86::txq-b isa.sm86::txq-u
-          isa.sm86::tex isa.sm86::tex-u isa.sm86::tld isa.sm86::tld-u isa.sm86::tld4 isa.sm86::tld4-u))
+(define-spv-translator sm86tex :isa isa.nvsass::sm86 :hosts (:spv-float)
+  :decode isa.nvsass::sm86-decode :guard isa.nvsass::sm86-guard
+  :io (:in isa.nvsass::ain :out isa.nvsass::aout)
+  :arrays ((isa.nvsass::*sm86-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
+  :names (isa.nvsass::exit isa.nvsass::mov-ir isa.nvsass::ipa
+          isa.nvsass::txq isa.nvsass::txq-b isa.nvsass::txq-u
+          isa.nvsass::tex isa.nvsass::tex-u isa.nvsass::tld isa.nvsass::tld-u isa.nvsass::tld4 isa.nvsass::tld4-u))
 
 (defun x86l-program (items)
   "assemble ITEMS into a list of 128-bit instruction words starting at byte address 0"
-  (coerce (isa.sm86::sm86-program
+  (coerce (isa.nvsass::sm86-program
            (mapcar (lambda (it)
-                     (if (symbolp it) it (cons (intern (symbol-name (car it)) :isa.sm86) (cdr it))))
+                     (if (symbolp it) it (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))))
                    items)
            :code 0)
           'list))
