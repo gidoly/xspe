@@ -1073,9 +1073,22 @@
     "PLANS ((name ...) ...) sorted by ISA's instruction definition index"
     (sort (copy-list plans) #'< :key (lambda (e) (insn-index (find-insn isa (first e))))))
 
+  (defparameter *auto-pair-default-limit* 900
+    "the clock's stop of each instruction of an auto pair that declares none (autopair.lisp,
+     *AUTO-PAIR-LIMIT*)")
+
+  (defun auto-pair-what (what &key (strategy :cover) limit)
+    "WHAT, the name an auto pair's plans are kept under in the search cache, with its search's STRATEGY and
+     clock (LIMIT) where they are not the defaults (:cover, *AUTO-PAIR-DEFAULT-LIMIT*), so that plans searched
+     otherwise are kept apart (AUTO-PAIR-PLANS, RUN-SHARDED-PLANS)"
+    (let* ((what (if (eq strategy :cover) what (format nil "~A (~(~A~))" what strategy))))
+      (if (or (null limit) (eql limit *auto-pair-default-limit*)) what (format nil "~A (~D s)" what limit))))
+
   (defun run-sharded-plans (specs)
     "Run or load sharded plan searches for SPECS, each a plist:
-       (:key STRING :what STRING :isa SYMBOL :parts N :search FN :var SYMBOL [:auto BOOL])
+       (:key STRING :what STRING :isa SYMBOL :parts N :search FN :var SYMBOL [:auto BOOL :strategy S :limit L])
+     An :auto spec's search is an auto pair's (AUTO-PAIR-PLANS, given the cache file): its cache key names its
+     STRATEGY and LIMIT where they are not the defaults (AUTO-PAIR-WHAT), as AUTO-PAIR-PLANS's does.
      Computes every shard's search-cache file path BEFORE reading (%setting \"search-part\") or
      (%setting \"search-pair\"), so parallel fixture shards and full downstream runs share identical
      %input-digest keys. When search-part is set (matching :key if search-pair is given), runs only
@@ -1084,7 +1097,10 @@
     (let* ((prepared
              (loop for sp in specs
                    for parts = (getf sp :parts 1)
-                   for what = (getf sp :what)
+                   for what = (if (getf sp :auto)
+                                  (auto-pair-what (getf sp :what) :strategy (getf sp :strategy :cover)
+                                                                  :limit (getf sp :limit))
+                                  (getf sp :what))
                    for labels = (loop for k from 0 below parts
                                       collect (if (= parts 1) what (format nil "~A, part ~D of ~D" what (1+ k) parts)))
                    for files = (loop for lbl in labels collect (search-cache-file lbl))
