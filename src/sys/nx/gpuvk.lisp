@@ -1054,11 +1054,6 @@
   (declare (type (unsigned-byte 32) bh lrows level))
   (isel:mxgfx-mip-bh bh lrows level))
 
-(defun mx-vk-mip-bd (bd ld level)
-  "GM20B block depth log2 of 3D mip LEVEL with LD slices from base block depth BD"
-  (declare (type (unsigned-byte 32) bd ld level))
-  (isel:mxgfx-mip-bd bd ld level))
-
 (defun mx-vk-layer-stride (comps w h d bl bh bd pitch is-3d levels)
   "guest byte span of one layer (all LEVELS mip levels, aligned to level-0 block size for multi-level block-linear)"
   (declare (type (unsigned-byte 32) comps w h d bh bd pitch levels))
@@ -1662,7 +1657,7 @@
                                    (lwb (mx-tex-row-bytes comps lw))
                                    (lrows (mx-tex-block-rows comps lh))
                                    (lbh (if bl (isel:mxgfx-mip-bh bh lrows level) 0))
-                                   (lbd (if (and bl is-3d) (mx-vk-mip-bd bd ld level) 0))
+                                   (lbd (if (and bl is-3d) (isel:mxgfx-mip-bd bd ld level) 0))
                                    (lpitch (if bl lwb pitch))
                                    (lw64 lw) (lh64 lh) (ld64 ld) (lwb64 lwb) (lrows64 lrows) (lpitch64 lpitch)
                                    (lsize (if bl (mx-bl-size lwb lrows ld lbh lbd) (* lpitch64 lrows64 ld64)))
@@ -2841,22 +2836,6 @@
         (setf (mvu-cov-sampler c) s)
         s))))
 
-(defun mx-vk-cov-compile-spv (p)
-  "finish *PRESENT-SPV* and create a VkShaderModule -> handle or 0"
-  (declare (type present:present p))
-  (let* ((m present::*present-spv*) (words present::*present-spv-words*)
-         (n (isa.spirv:spv-finish m words #x00010000)) (h 0))
-    (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) h))
-    (unless (= n 0)
-      (let* ((ar present::*present-arena*) (code (isa.vk:vk-alloc ar "uint32_t" n)))
-        (if (= (isa.vk:vka-overflow ar) 1)
-            (isa.vk:vka-reset ar)
-            (progn
-              (dotimes (i n) (isa.vk:vk-set ar "uint32_t" (isa.vk:vk-elt "uint32_t" code i) (aref words i)))
-              (setq h (isa.vk:vk-emit-shader-module ar (present:pr-device p) code (* 4 n)))
-              (isa.vk:vka-reset ar)))))
-    h))
-
 (defun mx-vk-cov-bit-fs (p bit-mask phase-mask)
   "cached SPIR-V fragment shader writing uvec4(BIT-MASK,0,0,0) on pixels whose 2x2 parity bit is in PHASE-MASK"
   (declare (type present:present p) (type (unsigned-byte 32) bit-mask phase-mask))
@@ -2922,7 +2901,9 @@
         (isa.spirv:spv-op m OpStore o0 cval)
         (isa.spirv:spv-op m OpReturn)
         (isa.spirv:spv-op m OpFunctionEnd)))
-    (let ((h (mx-vk-cov-compile-spv p)))
+    (let* ((ar present::*present-arena*)
+           (h (prog1 (present::present-emit-spv-module ar (present:pr-device p) present::*present-spv*)
+                (isa.vk:vka-reset ar))))
       (declare (type (unsigned-byte 64) h))
       (when (and (/= h 0) (< (mvu-cov-bit-count c) 32))
         (let ((idx (mvu-cov-bit-count c)))
@@ -3151,7 +3132,9 @@
                 (when (> n-ct 3) (emit-out 3 o3 t3 nk3))))))
         (isa.spirv:spv-op m OpReturn)
         (isa.spirv:spv-op m OpFunctionEnd)))
-    (let ((h (mx-vk-cov-compile-spv p)))
+    (let* ((ar present::*present-arena*)
+           (h (prog1 (present::present-emit-spv-module ar (present:pr-device p) present::*present-spv*)
+                (isa.vk:vka-reset ar))))
       (declare (type (unsigned-byte 64) h))
       (when (and (/= h 0) (< (mvu-cov-res-count c) 32))
         (let ((idx (mvu-cov-res-count c)))
@@ -3596,29 +3579,25 @@
 (defun mx-vk-units-close (p)
   "the kept views and samplers destroyed"
   (declare (type present:present p))
-  (let ((c *mx-vk-units*))
-    (dotimes (i (+mx-vk-views+))
-      (unless (= (aref (mvu-view-handle c) i) 0)
-        (isa.vk:vk-destroy-image-view (present:pr-device p) (aref (mvu-view-handle c) i)))
-      (setf (aref (mvu-view-handle c) i) 0 (aref (mvu-view-image c) i) 0))
-    (dotimes (i (+mx-vk-samplers+))
-      (unless (= (aref (mvu-sampler-handle c) i) 0)
-        (isa.vk:vk-destroy-sampler (present:pr-device p) (aref (mvu-sampler-handle c) i)))
-      (setf (aref (mvu-sampler-handle c) i) 0 (aref (mvu-sampler-key c) i) 0))
-    (dotimes (i (+mx-vk-crops+))
-      (unless (= (aref (mvu-crop-image c) i) 0)
-        (present:host-vkp-image-free (aref (mvu-crop-image c) i)))
-      (setf (aref (mvu-crop-image c) i) 0 (aref (mvu-crop-rt c) i) 0 (aref (mvu-crop-rt-gen c) i) 0))
-    (dotimes (i (mvu-cov-bit-count c))
-      (unless (= (aref (mvu-cov-bit-mods c) i) 0)
-        (isa.vk:host-vk-destroy-shader-module (present:pr-device p) (aref (mvu-cov-bit-mods c) i) 0))
-      (setf (aref (mvu-cov-bit-mods c) i) 0 (aref (mvu-cov-bit-keys c) i) 0))
-    (dotimes (i (mvu-cov-res-count c))
-      (unless (= (aref (mvu-cov-res-mods c) i) 0)
-        (isa.vk:host-vk-destroy-shader-module (present:pr-device p) (aref (mvu-cov-res-mods c) i) 0))
-      (setf (aref (mvu-cov-res-mods c) i) 0 (aref (mvu-cov-res-keys c) i) 0))
+  (let ((c *mx-vk-units*)
+        (dev (present:pr-device p)))
+    (declare (type (unsigned-byte 64) dev))
+    (flet ((free-view (h) (declare (type (unsigned-byte 64) h)) (isa.vk:vk-destroy-image-view dev h))
+           (free-sampler (h) (declare (type (unsigned-byte 64) h)) (isa.vk:vk-destroy-sampler dev h))
+           (free-crop (h) (declare (type (unsigned-byte 64) h)) (present:host-vkp-image-free (wrap 32 h)))
+           (free-mod (h) (declare (type (unsigned-byte 64) h)) (isa.vk:host-vk-destroy-shader-module dev h 0)))
+      (gfx-clear-table i (+mx-vk-views+) (aref (mvu-view-handle c) i) free-view
+                       ((aref (mvu-view-handle c) i) (aref (mvu-view-image c) i)))
+      (gfx-clear-table i (+mx-vk-samplers+) (aref (mvu-sampler-handle c) i) free-sampler
+                       ((aref (mvu-sampler-handle c) i) (aref (mvu-sampler-key c) i)))
+      (gfx-clear-table i (+mx-vk-crops+) (aref (mvu-crop-image c) i) free-crop
+                       ((aref (mvu-crop-image c) i) (aref (mvu-crop-rt c) i) (aref (mvu-crop-rt-gen c) i)))
+      (gfx-clear-table i (mvu-cov-bit-count c) (aref (mvu-cov-bit-mods c) i) free-mod
+                       ((aref (mvu-cov-bit-mods c) i) (aref (mvu-cov-bit-keys c) i)))
+      (gfx-clear-table i (mvu-cov-res-count c) (aref (mvu-cov-res-mods c) i) free-mod
+                       ((aref (mvu-cov-res-mods c) i) (aref (mvu-cov-res-keys c) i))))
     (unless (= (mvu-cov-sampler c) 0)
-      (isa.vk:vk-destroy-sampler (present:pr-device p) (mvu-cov-sampler c))
+      (isa.vk:vk-destroy-sampler dev (mvu-cov-sampler c))
       (setf (mvu-cov-sampler c) 0))
     (setf (mvu-view-next c) 0 (mvu-sampler-next c) 0 (mvu-crop-next c) 0
           (mvu-cov-bit-count c) 0 (mvu-cov-res-count c) 0))
