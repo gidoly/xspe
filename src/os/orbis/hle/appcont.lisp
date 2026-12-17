@@ -133,7 +133,13 @@
   (cond ((= *ac-init* 0) +ac-error-not-initialized+) ((or (= out 0) (= mp 0)) +ac-error-parameter+)
         ((not (ac-download-p mp)) +ac-error-not-mounted+)
         (t (mem-write 64 out #x8000 :le) 0)))
-;; (size): "/download1" / "/download2" may hold SIZE bytes (a quota only grows)
+;; (size): "/download0/1/2" may hold SIZE bytes (a quota only grows). AnyPS5
+;; (core/libs/prx/libSceAppContent/Export.cpp, commit 4c882c3, facts only, GPL-2.0-only) creates the host
+;; directory and keeps the maximum; download0 accepts size 0 (it still makes the directory), download1/2
+;; refuse size 0.
+(defhle "libSceAppContent" "sceAppContentDownload0Expand" :ret :i32 :args ((size :usize))
+  (cond ((= *ac-init* 0) +ac-error-not-initialized+)
+        (t (when (> size (aref *ac-dl-quota* 0)) (setf (aref *ac-dl-quota* 0) size)) 0)))
 (defmacro define-ac-expand (name i)
   `(defhle "libSceAppContent" ,name (size)
      (cond ((= *ac-init* 0) +ac-error-not-initialized+) ((= size 0) +ac-error-parameter+)
@@ -150,16 +156,33 @@
         ((not (ac-temp-p mp)) +ac-error-not-mounted+)
         (t (setq *ac-temp-mounted* 0) 0)))
 
-;;; ---- no known behaviour -----------------------------------------------------------------------------
-;;; Neither reference describes these (AnyPS5 says only NotImplemented; "#" names: NIDs whose names are
-;;; not known): each logs its name at its first call and returns 0.
+;;; ---- checked, no known result --------------------------------------------------------------------
+;;; AnyPS5 (core/libs/prx/libSceAppContent/Export.cpp, commit 4c882c3, facts only, GPL-2.0-only) checks
+;;; the arguments, then returns NotImplemented (logged, 0). The checks are kept; the missing behaviour is
+;;; named by TODO.
+
+(defhle "libSceAppContent" "sceAppContentGetRegion" :ret :i32 :args ((region :addr))
+  (cond ((= *ac-init* 0) +ac-error-not-initialized+)
+        ((= region 0) +ac-error-parameter+)
+        (t (say 1 "hle: TODO sceAppContentGetRegion") 0)))
+(defhle "libSceAppContent" "sceAppContentAppParamGetString" :ret :i32 :args ((param-id :u32) (value :addr) (value-size :usize))
+  (cond ((= *ac-init* 0) +ac-error-not-initialized+)
+        ((= value 0) +ac-error-parameter+)
+        (t (say 1 "hle: TODO sceAppContentAppParamGetString") 0)))
+(defhle "libSceAppContent" "sceAppContentRequestPatchInstall" :ret :i32 :args ((text :addr))
+  (cond ((= *ac-init* 0) +ac-error-not-initialized+)
+        ((= text 0) +ac-error-parameter+)
+        (t (say 1 "hle: TODO sceAppContentRequestPatchInstall") 0)))
+(defhle "libSceAppContent" "sceAppContentDownload0Shrink" :ret :i32 :args ((size :usize))
+  (cond ((= *ac-init* 0) +ac-error-not-initialized+)
+        (t (say 1 "hle: TODO sceAppContentDownload0Shrink") 0)))
+(defhle "libSceAppContent" "sceAppContentDownload1Shrink" :ret :i32 :args ((size :usize))
+  (cond ((= *ac-init* 0) +ac-error-not-initialized+)
+        (t (say 1 "hle: TODO sceAppContentDownload1Shrink") 0)))
+(defhle "libSceAppContent" "sceAppContentDownload2Shrink" :ret :i32 :args ((size :usize))
+  (cond ((= *ac-init* 0) +ac-error-not-initialized+)
+        ((= size 0) +ac-error-parameter+)
+        (t (say 1 "hle: TODO sceAppContentDownload2Shrink") 0)))
 
 (defhle-todo "libSceAppContent"
-  "sceAppContentAppParamGetString" :ret :i32 :args ((param-id :u32) (value :addr) (value-size :usize))
-  "sceAppContentDownload0Expand" :ret :i32 :args ((size :usize))
-  "sceAppContentDownload0Shrink" :ret :i32 :args ((size :usize))
-  "sceAppContentDownload1Shrink" :ret :i32 :args ((size :usize))
-  "sceAppContentDownload2Shrink" :ret :i32 :args ((size :usize))
-  "sceAppContentGetRegion" :ret :i32 :args ((region :addr))
-  "sceAppContentRequestPatchInstall" :ret :i32 :args ((text :addr))
   "sceAppContentUnknown_SWVxsi_ZBlw" "#SWVxsi-ZBlw")
