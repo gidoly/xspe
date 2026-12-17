@@ -500,13 +500,16 @@
                                             :initial-value (insn-mask insn)))
                           0))
            (args (append (cons 'pc fields) (and word-read '(insn)) (mapcar #'car statics)))
+           (jviews (join-views isa))
            (plan-fns (mapcar (lambda (w)
                                (if (eq (caar w) :call)
                                    (constantly :call)
                                    (state-function (if exprs
                                                        (cdr (assoc (car w) exprs :test #'equal))
-                                                       (host-plan-expr (cdr w) host
-                                                                       :uncovered '(throw 'uncovered :none) :traps t))
+                                                       (join-view-unfold
+                                                        (host-plan-expr (cdr w) host
+                                                                        :uncovered '(throw 'uncovered :none) :traps t)
+                                                        isa))
                                                    isa args)))
                              plans))
            (writes (if canon (let ((*assume* assume)) (symexec canon)) (guest-writes insn assume)))
@@ -590,9 +593,15 @@
                              slots))
                  (fl (loop for name in files
                            append (let* ((w (state-width isa name)) (f (core::regs-file isa name))
-                                         (z (and *sx-state-view* (core::rf-zero f))))
+                                         (jzero (loop for (nil lo hi nil) in jviews
+                                                      for lz = (core::rf-zero (core::regs-file isa lo))
+                                                      when (and lz (or (core::same-name-p hi name)
+                                                                       (core::same-name-p lo name)))
+                                                        return lz))
+                                         (z (or (and *sx-state-view* (core::rf-zero f)) jzero)))
                                     ;; a file of one register (no count): register 0; under *SX-STATE-VIEW* one that
-                                    ;; reads 0 (the CDC 6600's B0, DEFREGS :zero) holds 0, as the guest reads it
+                                    ;; reads 0 (the CDC 6600's B0, DEFREGS :zero) holds 0, as the guest reads it;
+                                    ;; and a :join view's high part holds 0 at its low file's :zero register
                                     (loop for r below (or (core::rf-count f) 1)
                                           collect (cons (cons name r) (if (eql r z) 0 (rnd w)))))))
                  ;; every sampled register: ((name . n) . value), names as strings
@@ -758,13 +767,31 @@
                                                                e))))
                                                  (setf (cdr e) (dpb v (byte (fourth target) (third target)) (cdr e)))))
                                               (t
-                                               (push (cons (target-key isa target fields fv)
-                                                           (ldb (byte (if (member (car target) '(:gpr :reg))
-                                                                          (max 64 gw)
-                                                                          (target-width isa target))
-                                                                      0)
-                                                                v))
-                                                     expect))))
+                                               (let ((jview (and (eq (car target) :rf)
+                                                                 (find (second target) jviews
+                                                                       :key #'first :test #'core::same-name-p))))
+                                                 (if jview
+                                                     (destructuring-bind (view lo hi lw) jview
+                                                       (let* ((vw (state-width isa view))
+                                                              (idx (target-eval-index target fields fv))
+                                                              (lo-zero (core::rf-zero (core::regs-file isa lo)))
+                                                              (hi-zero (or (core::rf-zero (core::regs-file isa hi))
+                                                                           lo-zero)))
+                                                         (push (cons (cons (symbol-name lo) idx)
+                                                                     (if (eql idx lo-zero) 0 (ldb (byte lw 0) v)))
+                                                               expect)
+                                                         (push (cons (cons (symbol-name hi) idx)
+                                                                     (if (eql idx hi-zero)
+                                                                         0
+                                                                         (ldb (byte (- vw lw) lw) v)))
+                                                               expect)))
+                                                     (push (cons (target-key isa target fields fv)
+                                                                 (ldb (byte (if (member (car target) '(:gpr :reg))
+                                                                                (max 64 gw)
+                                                                                (target-width isa target))
+                                                                            0)
+                                                                      v))
+                                                           expect))))))
                                (when (and stored (not (equal (span-bytes) want))) (setq good nil))
                                (when (and call-info cpu-call)
                                  (dolist (sl-name (core:call-writes-slots call-info))
@@ -816,12 +843,22 @@
                                      (setq good nil))))
                                (when good (incf ok)))))))))))))))
 
+  (defun target-eval-index (target fields fv)
+    "evaluate TARGET's register index expression under FIELDS/FV (0 when none)"
+    (let ((expr (ecase (car target)
+                  ((:gpr :reg :fpr) (second target))
+                  (:rf (if (cddr target) (third target) 0))
+                  (:slot 0))))
+      (if (integerp expr)
+          expr
+          (eval `(let ,(mapcar #'list fields fv) (declare (ignorable ,@fields)) ,expr)))))
+
   (defun target-key (isa target fields fv)
     "the sampled register ((name . n), the name a string) TARGET names, for
      field values FV of FIELDS"
-    (flet ((value (x) (eval `(let ,(mapcar #'list fields fv) (declare (ignorable ,@fields)) ,x))))
+    (let ((idx (target-eval-index target fields fv)))
       (ecase (car target)
-        ((:gpr :reg) (cons (symbol-name (core::rf-name (gpr-file isa))) (value (second target))))
-        (:fpr (cons "FPR" (value (second target))))
-        (:rf (cons (symbol-name (second target)) (if (cddr target) (value (third target)) 0)))
+        ((:gpr :reg) (cons (symbol-name (core::rf-name (gpr-file isa))) idx))
+        (:fpr (cons "FPR" idx))
+        (:rf (cons (symbol-name (second target)) idx))
         (:slot (cons (symbol-name (second target)) 0))))))
