@@ -25,11 +25,7 @@
 
 (in-package :rec)
 
-(define-regmap :spu
-    ((:host :i386)
-     (:context ebp)
-     (:gpr-alias)
-     (:scratch eax ecx edx ebx esi edi)
-     (:pc-bits 32)
-     (:slot-bits 16))
-  :state isa.spu::spu)
+(define-derived-regmap :spu :state isa.spu::spu :host :i386
+  :pins ((:context (ebp) "shared PS3 PPU/SPU IA-32 context base")
+         (:scratch (eax ecx edx ebx esi edi) "four SPU words share the PPU IA-32 scratch pool"))
+  :keys ((:pc-bits 32) (:slot-bits 16)))

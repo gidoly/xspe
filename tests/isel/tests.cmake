@@ -711,6 +711,12 @@ i386_files(isel_spu_i386 i686 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/feat0.lis
 xspe_eval_test(isel_spui386 ${XSPE_CORE} ${XSPE_SPU} ${isel_spu_i386} ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/p6.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${XSPE_ISEL_SPUI386}
     ${CMAKE_CURRENT_LIST_DIR}/spui386.lisp)
+add_test(NAME isel_spui386auto COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_spui386auto.rsp --eval ${xspe_ctil_cache_args}
+    ${XSPE_CORE} ${XSPE_SPU} ${isel_spu_i386} ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/p6.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386}
+    ${CMAKE_CURRENT_LIST_DIR}/spui386au.lisp)
+set_tests_properties(isel_spui386auto PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_spui386auto OPTS --workers ${XSPE_CTIL_WORKERS})
 # 680x0 -> 680x0: the 68020 as its own host and as the 68000's, the 68060 as its own
 # (src/isel/m68k.lisp, pair.lisp), every covering against the guest instruction on random inputs
 xspe_m68k_files(isel_m68k_files "m68000;m68020;m68060")

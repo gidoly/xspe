@@ -32,10 +32,11 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(wide-limb-spec wide-reg-limb wide-split-none-p wide-split
-            wide-uwidth wide-bits wide-wraps wide-normal
+  (export '(wide-limb-spec wide-reg-limb wide-packed-reg-limb wide-reg-limb-of
+            wide-split-none-p wide-vector-p wide-static-int
+            wide-split wide-scalar wide-uwidth wide-bits wide-wraps wide-normal
             wide-sext-p wide-reassemble wide-reg-view wide-hi-name
-            wide-gpr-writes wide-split-writes
+            wide-reads wide-sequential-guards wide-gpr-writes wide-split-writes
             wide-prove-split wide-pair-tilings prove-wide-pair)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -65,6 +66,30 @@
         (list :reg f)
         (list :reg (list '+ (* k stride) f))))
 
+  (defun wide-packed-reg-limb (&optional (limbs 4))
+    "a :reg-limb function packing each guest register field F into LIMBS
+     contiguous host register numbers: (:reg (* LIMBS f)) for limb 0 and
+     (:reg (+ (* LIMBS f) k)) for limb k."
+    (lambda (f k)
+      (if (= k 0)
+          (list :reg (list '* limbs f))
+          (list :reg (list '+ (list '* limbs f) k)))))
+
+  (defun wide-reg-limb-of (leaf &optional (stride 32))
+    "-> (values field limb-index) for a host-width register leaf produced by
+     WIDE-REG-LIMB or WIDE-PACKED-REG-LIMB."
+    (cond
+      ((symbolp leaf) (values leaf 0))
+      ((and (consp leaf) (eq (car leaf) '*) (integerp (second leaf)) (= (length leaf) 3))
+       (values (third leaf) 0))
+      ((and (consp leaf) (eq (car leaf) '+) (= (length leaf) 3)
+            (consp (second leaf)) (eq (car (second leaf)) '*)
+            (integerp (second (second leaf))) (integerp (third leaf)))
+       (values (third (second leaf)) (third leaf)))
+      ((and (consp leaf) (eq (car leaf) '+) (integerp (second leaf)) (= (length leaf) 3))
+       (values (third leaf) (floor (second leaf) stride)))
+      (t (values leaf 0))))
+
   (defun wide-hi-name (s &optional (k 1))
     "synthetic proof slot name for upper limb K of slot S: S-HI for K = 1,
      S-L<k> for K > 1."
@@ -79,6 +104,15 @@
           ((eq (car x) 'quote) nil)
           ((member (car x) '(:none :slot-hi :slot-limb)) t)
           (t (some #'wide-split-none-p x))))
+
+  (defun wide-vector-p (e)
+    "is E a vector constructor or lane operation?"
+    (and (consp e) (member (car e) '(vsplat vmap set-lane-le lane-le vreduce))))
+
+  (defun wide-static-int (e)
+    "static integer value of E, or nil."
+    (multiple-value-bind (lo hi) (const-range e)
+      (and lo hi (= lo hi) lo)))
 
   (defun wide-uwidth (insn &optional (limb-width 32))
     "default *UWIDTH-LEAF* for a split pair: register halves and state slots
@@ -127,16 +161,42 @@
   (defun wide-wraps (x &optional outer (limb-width 32))
     "X with the low LIMB-WIDTH bits kept by a logical operation (OUTER, or an
      explicit (wrap LIMB-WIDTH ...)) pushed into operands wider than LIMB-WIDTH
-     bits, and left shifts that stay within LIMB-WIDTH bits explicitly wrapped."
+     bits, narrow wraps of masked values lowered to LOGAND masks, modular + / -
+     under narrow constant LOGAND masks wrapped to LIMB-WIDTH, and left shifts
+     that stay within LIMB-WIDTH bits explicitly wrapped."
     (let ((lim (ash 1 limb-width)))
-      (declare (ignore lim))
       (labels ((walk (e out)
                  (cond ((atom e) e)
                        ((eq (car e) 'quote) e)
                        ((keywordp (car e)) e)
+                       ((and (eq (car e) 'wrap) (integerp (second e)) (< (second e) limb-width)
+                             (consp (third e)) (= (length (third e)) 3)
+                             (member (car (third e)) '(logand logandc2)))
+                        (let ((mv (wide-static-int (third (third e)))))
+                          (if (integerp mv)
+                              (let ((mask (ldb (byte (second e) 0)
+                                               (if (eq (car (third e)) 'logandc2) (lognot mv) mv))))
+                                (walk `(logand ,(second (third e)) ,mask) out))
+                              `(wrap ,(second e) ,(walk (third e) t)))))
                        ((and (eq (car e) 'wrap) (eql (second e) limb-width) (consp (third e))
                              (member (car (third e)) '(logand logior logxor lognot)))
                         `(wrap ,limb-width ,(walk (third e) t)))
+                       ((and (eq (car e) 'logand) (= (length e) 3) (consp (second e)))
+                        (let ((mv (wide-static-int (third e))))
+                          (if (and mv (>= mv 0) (< mv lim)
+                                   (or (member (car (second e)) '(+ -))
+                                       (and (eq (car (second e)) 'ash) (static-p (third (second e)))
+                                            (multiple-value-bind (lo) (const-range (third (second e)))
+                                              (and lo (>= lo 0))))))
+                              `(logand (wrap ,limb-width ,(walk (second e) t)) ,(third e))
+                              (let ((args (mapcar (lambda (a)
+                                                    (let ((y (walk a out)))
+                                                      (if (or (not out) (static-p y)
+                                                              (let ((w (uwidth y))) (and w (<= w limb-width))))
+                                                          y
+                                                          `(wrap ,limb-width ,y))))
+                                                  (cdr e))))
+                                (cons 'logand args)))))
                        ((and out (member (car e) '(logand logior logxor lognot)))
                         (cons (car e)
                               (mapcar (lambda (a)
@@ -149,6 +209,9 @@
                              (multiple-value-bind (lo) (const-range (third e)) (and lo (>= lo 0)))
                              (let ((w (uwidth e))) (and w (<= w limb-width))))
                         `(wrap ,limb-width (ash ,(walk (second e) nil) ,(third e))))
+                       ((and (not out) (member (car e) '(+ -))
+                             (let ((w (uwidth e))) (and w (<= w limb-width))))
+                        `(wrap ,limb-width ,(cons (car e) (mapcar (lambda (a) (walk a nil)) (cdr e)))))
                        (t (cons (car e) (mapcar (lambda (a) (walk a nil)) (cdr e)))))))
         (walk x outer))))
 
@@ -164,7 +227,7 @@
   ;; ---- N-limb expression splitter --------------------------------------------------
 
   (defun wide-split (x &key (limb-width 32) (limbs 2) (reg-stride 32)
-                         reg-limb slot-limbs rf-limbs slots addr-slots (drop-add-zero t))
+                         reg-limb slot-limbs rf-limbs slots addr-slots lane-env (drop-add-zero t))
     "-> list of LIMBS expressions (LSB-0, each representing a LIMB-WIDTH-bit
      value) for the (* LIMBS LIMB-WIDTH)-bit expression X, or nil when X
      contains a form this splitter does not decompose. An unrepresented upper
@@ -200,6 +263,143 @@
              (or (cdr (find s slots :key #'car :test #'core::same-name-p)) w-total))
            (addr-slot-p (s)
              (and addr-slots (member (symbol-name s) addr-slots :test #'string=)))
+           (logior-chain (xs)
+             (cond ((null xs) 0)
+                   ((null (cdr xs)) (first xs))
+                   (t (cons 'logior xs))))
+           (extract-bits (src pos bw)
+             ;; extract static BW <= L bits at static bit offset POS >= 0 from split expression SRC
+             (let ((sa (split src)))
+               (when (and sa (>= pos 0) (<= (+ pos bw) w-total))
+                 (let* ((q (floor pos l))
+                        (r (mod pos l))
+                        (lo (nth q sa)))
+                   (when (not (wide-split-none-p lo))
+                     (cond ((<= (+ r bw) l)
+                            (let ((sh (if (= r 0) lo `(wrap ,l (ash ,(w lo) ,(- r))))))
+                              (zero `(wrap ,bw ,sh))))
+                           ((< (1+ q) n)
+                            (let ((hi (nth (1+ q) sa)))
+                              (when (not (wide-split-none-p hi))
+                                (zero `(wrap ,bw (logior (wrap ,l (ash ,(w lo) ,(- r)))
+                                                         (wrap ,l (ash ,(w hi) ,(- l r)))))))))
+                           (t nil)))))))
+           (scalar (e &optional wrapped)
+             ;; lower a <= L-bit expression (or predicate) without rewriting scalar comparisons
+             ;; into multi-limb carry/borrow chains; only truncate wide leaves when WRAPPED is true
+             (cond ((atom e)
+                    (let ((hit (and (symbolp e) lane-env (assoc e lane-env))))
+                      (if hit
+                          (and wrapped (w (first (cdr hit))))
+                          e)))
+                   ((eq (car e) 'quote) e)
+                   ((eq (car e) :reg)
+                    (and wrapped (w (funcall reg-fn (second e) 0))))
+                   ((eq (car e) :slot)
+                    (let ((sw (slot-width (second e))))
+                      (cond ((and (<= sw l) (not slot-limbs) (not slots)) e)
+                            ((<= sw l)
+                             (if slot-limbs
+                                 (first (funcall slot-limbs (second e) l n))
+                                 e))
+                            (wrapped
+                             (if slot-limbs
+                                 (first (funcall slot-limbs (second e) l n))
+                                 `(wrap ,l ,e)))
+                            (t nil))))
+                   ((eq (car e) :rf)
+                    (and wrapped rf-limbs
+                         (let ((p (funcall rf-limbs e l n)))
+                           (and p (not (wide-split-none-p (first p))) (first p)))))
+                   ((keywordp (car e)) e)
+                   ((and (eq (car e) 'wrap) (integerp (second e)) (<= (second e) l))
+                    (let ((bw (second e)) (arg (third e)))
+                      (cond ((and (consp arg) (eq (car arg) 'ash) (static-p (third arg)))
+                             (let ((k (wide-static-int (third arg))))
+                               (if (and k (<= k 0))
+                                   (extract-bits (second arg) (- k) bw)
+                                   (let ((s (scalar arg t))) (and s (zero `(wrap ,bw ,s)))))))
+                            ((and (consp arg) (eq (car arg) 'sext) (integerp (second arg)) (> (second arg) l))
+                             (let ((s (scalar (third arg) t))) (and s (zero `(wrap ,bw ,s)))))
+                            (t (let ((s (scalar arg t))) (and s (zero `(wrap ,bw ,s))))))))
+                   ((and (eq (car e) 'sext) (integerp (second e)) (<= (second e) l))
+                    (let ((bw (second e)) (arg (third e)))
+                      (if (and (consp arg) (eq (car arg) 'ash) (static-p (third arg)))
+                          (let ((k (wide-static-int (third arg))))
+                            (if (and k (<= k 0))
+                                (let ((ex (extract-bits (second arg) (- k) bw)))
+                                  (and ex `(sext ,bw ,ex)))
+                                (let ((s (scalar arg t))) (and s `(sext ,bw ,s)))))
+                          (let ((s (scalar arg t))) (and s `(sext ,bw ,s))))))
+                   ((and (eq (car e) 'lane-le) (integerp (second e)) (<= (second e) l))
+                    (let ((idx (wide-static-int (fourth e))))
+                      (if idx
+                          (extract-bits (third e) (* (second e) idx) (second e))
+                          (when (= (second e) l)
+                            (let ((sa (split (third e)))
+                                  (si (scalar (fourth e) nil)))
+                              (when (and sa si (not (wide-split-none-p sa)))
+                                (let ((acc (w (nth (1- n) sa))))
+                                  (loop for k from (- n 2) downto 0
+                                        do (setq acc `(if (= ,si ,k) ,(w (nth k sa)) ,acc)))
+                                  acc)))))))
+                   ((and (eq (car e) 'bit-at) (static-p (third e)))
+                    (let ((pos (wide-static-int (third e))))
+                      (if pos
+                          (extract-bits (second e) pos 1)
+                          (let ((s (scalar (second e) nil))) (and s `(bit-at ,s ,(third e)))))))
+                   ((and (eq (car e) 'bit-field) (static-p (third e)) (static-p (fourth e)))
+                    (let ((pos (wide-static-int (third e)))
+                          (fw (wide-static-int (fourth e))))
+                      (if (and pos fw (<= fw l))
+                          (extract-bits (second e) pos fw)
+                          (let ((s (scalar (second e) nil)))
+                            (and s `(bit-field ,s ,(third e) ,(fourth e)))))))
+                   ((and (eq (car e) 'ldb) (consp (second e)) (eq (car (second e)) 'byte)
+                         (static-p (second e)))
+                    (scalar `(bit-field ,(third e) ,(third (second e)) ,(second (second e))) wrapped))
+                   ((and (member (car e) '(le-mem smem-read x86-smem))
+                         (integerp (second e)) (<= (second e) l))
+                    (let ((a (scalar (third e) t)))
+                      (and a (list* (car e) (second e) a (cdddr e)))))
+                   ((and (eq (car e) 'logand)
+                         (some (lambda (a)
+                                 (let ((mv (wide-static-int a)))
+                                   (and mv (>= mv 0) (<= mv mask))))
+                               (cdr e)))
+                    (let ((args (mapcar (lambda (a) (scalar a t)) (cdr e))))
+                      (and (every #'identity args) (cons 'logand args))))
+                   ((and (eq (car e) 'rotl) (integerp (second e)) (<= (second e) l))
+                    (let ((x0 (scalar (third e) t))
+                          (k0 (scalar (fourth e) nil)))
+                      (and x0 k0 `(rotl ,(second e) ,x0 ,k0))))
+                   ((and (eq (car e) 'if) (= (length e) 4))
+                    (let ((c (or (scalar (second e) nil)
+                                 (let ((bc (split `(b2i ,(second e)))))
+                                   (and bc (not (wide-split-none-p (first bc))) `(/= ,(first bc) 0)))))
+                          (a (scalar (third e) wrapped))
+                          (b (scalar (fourth e) wrapped)))
+                      (and c a b `(if ,c ,a ,b))))
+                   ((and (eq (car e) 'b2i) (= (length e) 2))
+                    (let ((c (scalar (second e) nil)))
+                      (if c `(b2i ,c)
+                          (let ((bc (split e))) (and bc (not (wide-split-none-p (first bc))) (first bc))))))
+                   ((member (car e) '(= /= < > <= >=))
+                    (let ((args (mapcar (lambda (a) (scalar a nil)) (cdr e))))
+                      (if (every #'identity args)
+                          (cons (car e) args)
+                          (let ((bc (split `(b2i ,e))))
+                            (and bc (not (wide-split-none-p (first bc))) `(/= ,(first bc) 0))))))
+                   ((and (member (car e) '(and or not + - * logand logior logxor lognot ash dpb))
+                         (not (wide-vector-p e)))
+                    (let ((w-op (and wrapped (member (car e) '(+ - * logand logior logxor lognot))))
+                          (args (mapcar (lambda (a) (scalar a nil)) (cdr e))))
+                      (if (every #'identity args)
+                          (cons (car e) args)
+                          (when w-op
+                            (let ((wargs (mapcar (lambda (a) (scalar a t)) (cdr e))))
+                              (and (every #'identity wargs) (cons (car e) wargs)))))))
+                   (t nil)))
            (narrow (e)
              ;; :both when E is in [0, 2^(L-1)-1], :sext in [-2^(L-1), 2^(L-1)-1],
              ;; :zext in [0, 2^L-1], nil otherwise
@@ -372,6 +572,8 @@
                    (t nil)))))
            (split (e)
              (cond
+               ((and (symbolp e) lane-env (assoc e lane-env))
+                (cdr (assoc e lane-env)))
                ((and (consp e) (eq (car e) :reg))
                 (loop for k below n collect `(wrap ,l ,(funcall reg-fn (second e) k))))
                ((and (consp e) (eq (car e) :slot))
@@ -406,8 +608,13 @@
                ((and (member (car e) '(wrap sext)) (eql (second e) w-total))
                 (split (third e)))
                ((and (eq (car e) 'wrap) (integerp (second e)) (<= (second e) l))
-                (let ((a (split (third e))))
-                  (and a (cons (zero `(wrap ,(second e) ,(first a))) (zeros (1- n))))))
+                (or (and (consp (third e)) (eq (car (third e)) 'ash) (static-p (third (third e)))
+                         (let ((k (wide-static-int (third (third e)))))
+                           (and k (<= k 0)
+                                (let ((ex (extract-bits (second (third e)) (- k) (second e))))
+                                  (and ex (cons ex (zeros (1- n))))))))
+                    (let ((a (split (third e))))
+                      (and a (cons (zero `(wrap ,(second e) ,(first a))) (zeros (1- n)))))))
                ((and (eq (car e) 'wrap) (integerp (second e)) (< (second e) w-total))
                 (let ((a (split (third e))) (bw (second e)))
                   (when a
@@ -583,42 +790,281 @@
                 (let ((v (split (second e))) (y (split (fourth e)))
                       (fw (second (third e))) (p (third (third e))))
                   (when (and v y)
-                    (loop for j below n
-                          when (if (= j 0)
-                                   (range-in `(+ ,p ,fw) 0 l)
-                                   (and (range-in p (* j l) (1- (* (1+ j) l)))
-                                        (range-in `(+ ,p ,fw) (* j l) (* (1+ j) l))))
-                            return (loop for i below n
-                                         collect (if (= i j)
-                                                     `(dpb ,(w (first v))
-                                                           (byte ,fw ,(if (= j 0) p `(- ,p ,(* j l))))
-                                                           ,(w (nth j y)))
-                                                     (nth i y)))))))
-               ;; limb-width rotate and byte swaps
+                    (let ((pf (wide-static-int p)) (fwf (wide-static-int fw)))
+                      (or (and pf fwf (> fwf l) (= (mod pf l) 0) (= (mod fwf l) 0)
+                               (<= (+ pf fwf) w-total)
+                               (let ((q (/ pf l)) (m (/ fwf l)))
+                                 (loop for i below n
+                                       collect (if (and (>= i q) (< i (+ q m)))
+                                                   (nth (- i q) v)
+                                                   (nth i y)))))
+                          (loop for j below n
+                                when (if (= j 0)
+                                         (range-in `(+ ,p ,fw) 0 l)
+                                         (and (range-in p (* j l) (1- (* (1+ j) l)))
+                                              (range-in `(+ ,p ,fw) (* j l) (* (1+ j) l))))
+                                  return (loop for i below n
+                                               collect (if (= i j)
+                                                           `(dpb ,(w (first v))
+                                                                 (byte ,fw ,(if (= j 0) p `(- ,p ,(* j l))))
+                                                                 ,(w (nth j y)))
+                                                           (nth i y)))))))))
+               ;; vector constructors and lane operations (vsplat, vmap, lane-le, set-lane-le)
+               ((and (eq (car e) 'vsplat) (= (length e) 3))
+                (let ((vw (wide-static-int (second e))))
+                  (cond ((and vw (> vw 0) (<= vw l) (= (mod l vw) 0))
+                         (let ((s (scalar (third e) t)))
+                           (when s
+                             (let* ((elem (zero `(wrap ,vw ,s)))
+                                    (limb (if (= vw l)
+                                              (w elem)
+                                              (w (logior-chain
+                                                  (loop for j below (/ l vw)
+                                                        collect (if (= j 0) elem `(ash ,elem ,(* j vw)))))))))
+                               (make-list n :initial-element limb)))))
+                        ((and vw (> vw l) (= (mod vw l) 0) (= (mod w-total vw) 0))
+                         (let ((sv (split (third e))) (m (/ vw l)))
+                           (when sv
+                             (loop for i below (/ n m)
+                                   append (subseq sv 0 m)))))
+                        (t nil))))
+               ((eq (car e) 'vmap)
+                (let ((vp (vmap-parts e)))
+                  (when vp
+                    (destructuring-bind (vw params body args) vp
+                      (let ((sargs (mapcar #'split args)))
+                        (when (every #'identity sargs)
+                          (cond
+                            ((and (<= vw l) (= (mod l vw) 0))
+                             (let ((per (/ l vw)))
+                               (loop for k below n
+                                     for sub = (loop for j below per
+                                                     for pos = (* j vw)
+                                                     for lvals = (loop for sa in sargs
+                                                                       for lk = (nth k sa)
+                                                                       collect (if (wide-split-none-p lk)
+                                                                                   (return-from split nil)
+                                                                                   (let ((sh (if (= pos 0) lk `(ash ,(w lk) ,(- pos)))))
+                                                                                     (zero `(wrap ,vw ,sh)))))
+                                                     for sbody = (simp (sublis (mapcar #'cons params lvals) body))
+                                                     for evald = (scalar sbody nil)
+                                                     unless evald do (return-from split nil)
+                                                     collect (let ((r (zero `(wrap ,vw ,evald))))
+                                                               (if (= pos 0) r `(ash ,r ,pos))))
+                                     collect (if (= per 1)
+                                                 (w (first sub))
+                                                 (w (logior-chain sub))))))
+                            ((and (> vw l) (= (mod vw l) 0) (= (mod w-total vw) 0))
+                             (let ((m (/ vw l)) (cnt (/ w-total vw)))
+                               (loop for i below cnt
+                                     for lenv = (loop for p in params for sa in sargs
+                                                      collect (cons p (subseq sa (* i m) (* (1+ i) m))))
+                                     for sub = (wide-split body :limb-width l :limbs m :reg-stride reg-stride
+                                                           :reg-limb reg-limb :slot-limbs slot-limbs
+                                                           :rf-limbs rf-limbs :slots slots :addr-slots addr-slots
+                                                           :lane-env lenv :drop-add-zero drop-add-zero)
+                                     unless sub do (return-from split nil)
+                                     append sub)))
+                            (t nil))))))))
+               ((and (eq (car e) 'lane-le) (integerp (second e)))
+                (let ((vw (second e)) (idx (wide-static-int (fourth e))))
+                  (cond ((and idx (<= vw l))
+                         (let ((ex (extract-bits (third e) (* vw idx) vw)))
+                           (and ex (cons ex (zeros (1- n))))))
+                        ((and idx (> vw l) (= (mod vw l) 0) (<= (* vw (1+ idx)) w-total))
+                         (let ((sa (split (third e))) (m (/ vw l)))
+                           (when sa
+                             (append (subseq sa (* idx m) (* (1+ idx) m)) (zeros (- n m))))))
+                        ((and (not idx) (= vw l))
+                         (let ((s (scalar e nil)))
+                           (and s (cons s (zeros (1- n))))))
+                        (t nil))))
+               ((and (eq (car e) 'set-lane-le) (integerp (second e)))
+                (let ((vw (second e)) (idx (wide-static-int (fourth e))))
+                  (cond (idx
+                         (split `(dpb ,(fifth e) (byte ,vw ,(* vw idx)) ,(third e))))
+                        ((= vw l)
+                         (let ((sv (split (third e)))
+                               (si (scalar (fourth e) nil))
+                               (sx (scalar (fifth e) t)))
+                           (when (and sv si sx (not (wide-split-none-p sv)))
+                             (loop for k below n
+                                   collect `(if (= ,si ,k) ,(w sx) ,(w (nth k sv)))))))
+                        (t nil))))
+               ;; limb-width and full-width rotate and byte swaps
                ((and (eq (car e) 'rotl) (eql (second e) l))
-                (let ((a (split (third e))))
-                  (and a (cons `(rotl ,l ,(w (first a)) ,(fourth e)) (zeros (1- n))))))
+                (let ((a (split (third e))) (k (scalar (fourth e) nil)))
+                  (and a k (cons `(rotl ,l ,(w (first a)) ,k) (zeros (1- n))))))
+               ((and (eq (car e) 'rotl) (eql (second e) w-total))
+                (let ((kv (wide-static-int (fourth e))))
+                  (when kv
+                    (let ((r (mod kv w-total)))
+                      (if (= r 0)
+                          (split (third e))
+                          (split `(logior (ash (wrap ,w-total ,(third e)) ,r)
+                                          (ash (wrap ,w-total ,(third e)) ,(- r w-total)))))))))
                ((and (eq (car e) 'bswap) (integerp (second e)) (<= (second e) l) (= (mod (second e) 8) 0))
                 (let ((a (split (third e))))
                   (and a (cons `(bswap ,(second e) ,(zero `(wrap ,(second e) ,(first a)))) (zeros (1- n))))))
                ((and (eq (car e) 'bswap) (eql (second e) w-total) (= (mod l 8) 0))
                 (let ((a (split (third e))))
                   (and a (loop for j from (1- n) downto 0 collect `(bswap ,l ,(w (nth j a)))))))
-               ;; little-endian memory loads at a limb-width address
-               ((and (eq (car e) 'le-mem) (integerp (second e)) (<= (second e) l))
-                (let ((a (split (third e))))
-                  (and a (cons `(le-mem ,(second e) ,(w (first a))) (zeros (1- n))))))
-               ((and (eq (car e) 'le-mem) (integerp (second e)) (<= (second e) w-total)
-                     (= (mod l 8) 0) (= (mod (second e) l) 0))
-                (let ((a (split (third e))) (m (/ (second e) l)) (step (/ l 8)))
-                  (when a
+               ;; little-endian memory loads (LE-MEM, SMEM-READ, X86-SMEM)
+               ((and (member (car e) '(le-mem smem-read x86-smem)) (integerp (second e))
+                     (or (<= (second e) l)
+                         (and (<= (second e) w-total) (= (mod l 8) 0) (= (mod (second e) l) 0))))
+                (let* ((op (car e)) (bw (second e)) (sp (fourth e))
+                       (a (or (split (third e))
+                              (let ((sa (scalar (third e) t))) (and sa (list sa))))))
+                  (when (and a (not (wide-split-none-p (first a))))
                     (let ((base (w (first a))))
-                      (append (loop for j below m
-                                    collect `(le-mem ,l ,(if (= j 0) base (w `(+ ,base ,(* j step))))))
-                              (zeros (- n m)))))))
+                      (flet ((mk (addr w-read)
+                               (if (eq op 'le-mem) (list op w-read addr) (list op w-read addr sp))))
+                        (if (<= bw l)
+                            (cons (mk base bw) (zeros (1- n)))
+                            (let ((m (/ bw l)) (step (/ l 8)))
+                              (append (loop for j below m
+                                            for addr = (if (= j 0) base (w `(+ ,base ,(* j step))))
+                                            collect (mk addr l))
+                                      (zeros (- n m))))))))))
                (t nil))))
         (let ((h (split x)))
           (and h (mapcar #'zero h))))))
+
+  (defun wide-scalar (e &key (limb-width 32) (limbs 2) (reg-stride 32)
+                          reg-limb slot-limbs rf-limbs slots addr-slots (drop-add-zero t))
+    "lower a scalar expression (or predicate) E of at most LIMB-WIDTH bits
+     (which may still extract lanes, bit-fields, or low bits from wide values)
+     without splitting scalar comparisons into multi-limb carry chains."
+    (let* ((l limb-width) (n limbs) (w-total (* n l)) (mask (1- (ash 1 l)))
+           (reg-fn (or reg-limb (lambda (f k) (wide-reg-limb f k reg-stride))))
+           (zero-ops (if drop-add-zero '(logior logxor +) '(logior logxor)))
+           (split-args (list :limb-width l :limbs n :reg-stride reg-stride
+                             :reg-limb reg-fn :slot-limbs slot-limbs :rf-limbs rf-limbs
+                             :slots slots :addr-slots addr-slots :drop-add-zero drop-add-zero)))
+      (labels
+          ((fail () (throw 'not-scalar 'wide-scalar-fail))
+           (zero (x)
+             (cond ((atom x) x)
+                   ((or (eq (car x) 'quote) (keywordp (car x))) x)
+                   (t (let ((x (cons (car x) (mapcar #'zero (cdr x)))))
+                        (cond ((and (member (car x) zero-ops) (member 0 (cdr x)))
+                               (let ((rest (remove 0 (cdr x))))
+                                 (cond ((null rest) 0) ((null (cdr rest)) (car rest)) (t (cons (car x) rest)))))
+                              ((and (eq (car x) 'logand) (member 0 (cdr x))) 0)
+                              ((and (eq (car x) 'ash) (eql (second x) 0)) 0)
+                              ((and (eq (car x) 'wrap) (eql (third x) 0)) 0)
+                              (t x))))))
+           (w (x) (zero `(wrap ,l ,x)))
+           (extract (src pos bw)
+             (let ((sa (apply #'wide-split src split-args)))
+               (if (and sa (>= pos 0) (<= (+ pos bw) w-total))
+                   (let* ((q (floor pos l)) (r (mod pos l)) (lo (nth q sa)))
+                     (when (wide-split-none-p lo) (fail))
+                     (cond ((<= (+ r bw) l)
+                            (zero `(wrap ,bw ,(if (= r 0) lo `(wrap ,l (ash ,(w lo) ,(- r)))))))
+                           ((< (1+ q) n)
+                            (let ((hi (nth (1+ q) sa)))
+                              (when (wide-split-none-p hi) (fail))
+                              (zero `(wrap ,bw (logior (wrap ,l (ash ,(w lo) ,(- r)))
+                                                       (wrap ,l (ash ,(w hi) ,(- l r))))))))
+                           (t (fail))))
+                   (fail))))
+           (try-split-bool (cond-expr)
+             (let ((bc (apply #'wide-split `(b2i ,cond-expr) split-args)))
+               (if (and bc (not (wide-split-none-p (first bc))))
+                   (first bc)
+                   (fail))))
+           (walk (x wrapped)
+             (cond ((atom x) x)
+                   ((eq (car x) 'quote) x)
+                   ((eq (car x) :reg)
+                    (if wrapped (w (funcall reg-fn (second x) 0)) (fail)))
+                   ((eq (car x) :slot)
+                    (let ((sw (or (cdr (find (second x) slots :key #'car :test #'core::same-name-p)) w-total)))
+                      (cond ((<= sw l) (if slot-limbs (first (funcall slot-limbs (second x) l n)) x))
+                            (wrapped (if slot-limbs (first (funcall slot-limbs (second x) l n)) `(wrap ,l ,x)))
+                            (t (fail)))))
+                   ((eq (car x) :rf)
+                    (let ((p (and wrapped rf-limbs (funcall rf-limbs x l n))))
+                      (if (and p (not (wide-split-none-p (first p)))) (first p) (fail))))
+                   ((keywordp (car x)) x)
+                   ((and (eq (car x) 'wrap) (integerp (second x)) (<= (second x) l))
+                    (let ((bw (second x)) (arg (third x)))
+                      (cond ((and (consp arg) (eq (car arg) 'ash) (static-p (third arg)))
+                             (let ((k (wide-static-int (third arg))))
+                               (if (and k (<= k 0))
+                                   (extract (second arg) (- k) bw)
+                                   (zero `(wrap ,bw ,(walk arg t))))))
+                            ((and (consp arg) (eq (car arg) 'sext) (integerp (second arg)) (> (second arg) l))
+                             (zero `(wrap ,bw ,(walk (third arg) t))))
+                            (t (zero `(wrap ,bw ,(walk arg t)))))))
+                   ((and (eq (car x) 'sext) (integerp (second x)) (<= (second x) l))
+                    (let ((bw (second x)) (arg (third x)))
+                      (if (and (consp arg) (eq (car arg) 'ash) (static-p (third arg)))
+                          (let ((k (wide-static-int (third arg))))
+                            (if (and k (<= k 0))
+                                `(sext ,bw ,(extract (second arg) (- k) bw))
+                                `(sext ,bw ,(walk arg t))))
+                          `(sext ,bw ,(walk arg t)))))
+                   ((and (eq (car x) 'lane-le) (integerp (second x)) (<= (second x) l))
+                    (let ((idx (wide-static-int (fourth x))))
+                      (if idx
+                          (extract (third x) (* (second x) idx) (second x))
+                          (let ((sa (and (= (second x) l) (apply #'wide-split (third x) split-args))))
+                            (if (and sa (not (wide-split-none-p sa)))
+                                (let ((si (walk (fourth x) nil))
+                                      (acc (w (nth (1- n) sa))))
+                                  (loop for k from (- n 2) downto 0
+                                        do (setq acc `(if (= ,si ,k) ,(w (nth k sa)) ,acc)))
+                                  acc)
+                                (fail))))))
+                   ((and (eq (car x) 'bit-at) (static-p (third x)))
+                    (let ((pos (wide-static-int (third x))))
+                      (if pos (extract (second x) pos 1)
+                          `(bit-at ,(walk (second x) nil) ,(third x)))))
+                   ((and (eq (car x) 'bit-field) (static-p (third x)) (static-p (fourth x)))
+                    (let ((pos (wide-static-int (third x))) (fw (wide-static-int (fourth x))))
+                      (if (and pos fw (<= fw l))
+                          (extract (second x) pos fw)
+                          `(bit-field ,(walk (second x) nil) ,(third x) ,(fourth x)))))
+                   ((and (eq (car x) 'ldb) (consp (second x)) (eq (car (second x)) 'byte) (static-p (second x)))
+                    (walk `(bit-field ,(third x) ,(third (second x)) ,(second (second x))) wrapped))
+                   ((and (member (car x) '(le-mem smem-read x86-smem)) (integerp (second x)) (<= (second x) l))
+                    (list* (car x) (second x) (walk (third x) t) (cdddr x)))
+                   ((and (eq (car x) 'logand)
+                         (some (lambda (a) (let ((mv (wide-static-int a))) (and mv (>= mv 0) (<= mv mask))))
+                               (cdr x)))
+                    (cons 'logand (mapcar (lambda (a) (walk a t)) (cdr x))))
+                   ((and (eq (car x) 'rotl) (integerp (second x)) (<= (second x) l))
+                    `(rotl ,(second x) ,(walk (third x) t) ,(walk (fourth x) nil)))
+                   ((and (eq (car x) 'if) (= (length x) 4))
+                    (let ((c (catch 'not-scalar (walk (second x) nil))))
+                      (when (eq c 'wide-scalar-fail)
+                        (setq c `(/= ,(try-split-bool (second x)) 0)))
+                      `(if ,c ,(walk (third x) wrapped) ,(walk (fourth x) wrapped))))
+                   ((and (eq (car x) 'b2i) (= (length x) 2))
+                    (let ((c (catch 'not-scalar (walk (second x) nil))))
+                      (if (eq c 'wide-scalar-fail)
+                          (try-split-bool (second x))
+                          `(b2i ,c))))
+                   ((member (car x) '(= /= < > <= >=))
+                    (let ((res (catch 'not-scalar (cons (car x) (mapcar (lambda (a) (walk a nil)) (cdr x))))))
+                      (if (eq res 'wide-scalar-fail)
+                          `(/= ,(try-split-bool x) 0)
+                          res)))
+                   ((or (wide-vector-p x)
+                        (member (car x) '(le-mem smem-read x86-smem le-store smem-write x86-sstore wrap sext))
+                        (and (member (car x) '(bswap rotr)) (or (not (integerp (second x))) (> (second x) l))))
+                    (fail))
+                   ((and wrapped (member (car x) '(+ - * logand logior logxor lognot)))
+                    (let ((res (catch 'not-scalar (cons (car x) (mapcar (lambda (a) (walk a nil)) (cdr x))))))
+                      (if (eq res 'wide-scalar-fail)
+                          (cons (car x) (mapcar (lambda (a) (walk a t)) (cdr x)))
+                          res)))
+                   (t (cons (car x) (mapcar (lambda (a) (walk a nil)) (cdr x)))))))
+        (let ((res (catch 'not-scalar (walk e nil))))
+          (if (eq res 'wide-scalar-fail) nil res)))))
 
   ;; ---- sign-extension proving and proof reconstruction -----------------------------
 
@@ -667,14 +1113,48 @@
 
   ;; ---- write splitting -------------------------------------------------------------
 
+  (defun wide-reads (x &optional (reg-stride 32))
+    "list of (field . limb-index) for every (:reg ...) leaf read in X."
+    (let ((out nil))
+      (labels ((walk (e)
+                 (cond ((atom e) nil)
+                       ((eq (car e) 'quote) nil)
+                       ((eq (car e) :reg)
+                        (multiple-value-bind (f j) (wide-reg-limb-of (second e) reg-stride)
+                          (push (cons f j) out)))
+                       (t (mapc #'walk (cdr e))))))
+        (walk x)
+        (nreverse out))))
+
+  (defun wide-sequential-guards (dest limb-exprs &key (reg-stride 32) sext)
+    "-> (values ok guards) for writing LIMB-EXPRS sequentially to DEST's limbs
+     0 .. N-1 (committing limb j before computing limb k > j). OK is nil if
+     any limb k reads an already-committed limb j < k of DEST itself (unless
+     SEXT, where limbs > 0 read newly committed limb 0 of DEST). GUARDS is the
+     deduplicated list of (/= dest src) constraints for src /= dest read at j < k."
+    (let ((guards nil))
+      (loop for k from 1 below (length limb-exprs)
+            unless sext
+              do (loop for (src . j) in (wide-reads (nth k limb-exprs) reg-stride)
+                       when (< j k)
+                         do (if (equal src dest)
+                                (return-from wide-sequential-guards (values nil nil))
+                                (let ((g (list '/= dest src)))
+                                  (unless (member g guards :test #'equal)
+                                    (push g guards))))))
+      (values t (nreverse guards))))
+
   (defun wide-gpr-writes (insn dest e &key (limb-width 32) (limbs 2) (reg-stride 32)
                                         reg-limb slot-limbs rf-limbs slots addr-slots
                                         fields isa normalizer (allow-sext-then t)
-                                        (drop-add-zero t))
-    "split a guest GPR write DEST <- E into LIMBS host-width writes; returns
-     nil when WIDE-SPLIT cannot decompose E. When ALLOW-SEXT-THEN is true and
-     WIDE-SEXT-P proves the upper limbs equal the sign of limb 0, upper limbs
-     are emitted as (:gpr-then ...) reading the committed low limb."
+                                        (sequential nil) (drop-add-zero t))
+    "-> (values writes guards) splitting guest GPR write DEST <- E into LIMBS
+     host-width writes, or (values nil nil) when WIDE-SPLIT cannot decompose E
+     or SEQUENTIAL self-aliases. When SEQUENTIAL is true, all limbs are emitted
+     as (:gpr-then ...) writes committed in order 0 .. LIMBS-1 with GUARDS
+     holding any (/= dest src) aliasing constraints. When SEQUENTIAL is nil,
+     limb 0 is (:gpr ...) and limbs > 0 are (:gpr-then ...) when WIDE-SEXT-P
+     proves they equal the sign of limb 0."
     (let ((parts (wide-split e :limb-width limb-width :limbs limbs :reg-stride reg-stride
                                :reg-limb reg-limb :slot-limbs slot-limbs :rf-limbs rf-limbs
                                :slots slots :addr-slots addr-slots
@@ -686,15 +1166,21 @@
                           (wide-sext-p e :limb-width limb-width :limbs limbs
                                          :fields fields :slots slots :isa isa)))
                (lo-reg (funcall reg-fn dest 0))
-               (sext-expr (and sext (funcall norm `(wrap ,limb-width (ash (sext ,limb-width (wrap ,limb-width ,lo-reg)) ,(- (1- limb-width))))))))
-          (cons (cons (list :gpr (second lo-reg))
-                      (funcall norm `(wrap ,limb-width ,(first parts))))
-                (loop for k from 1 below limbs
-                      for dst-k = (second (funcall reg-fn dest k))
-                      collect (if sext
-                                  (cons (list :gpr-then dst-k) sext-expr)
-                                  (cons (list :gpr dst-k)
-                                        (funcall norm `(wrap ,limb-width ,(nth k parts)))))))))))
+               (sext-expr (and sext (funcall norm `(wrap ,limb-width (ash (sext ,limb-width (wrap ,limb-width ,lo-reg)) ,(- (1- limb-width)))))))
+               (exprs (cons (funcall norm `(wrap ,limb-width ,(first parts)))
+                            (loop for k from 1 below limbs
+                                  collect (if sext sext-expr
+                                              (funcall norm `(wrap ,limb-width ,(nth k parts))))))))
+          (multiple-value-bind (ok guards)
+              (if sequential
+                  (wide-sequential-guards dest exprs :reg-stride reg-stride :sext sext)
+                  (values t nil))
+            (when ok
+              (values (loop for k below limbs
+                            for dst-k = (second (funcall reg-fn dest k))
+                            collect (cons (list (if (or sequential (and sext (> k 0))) :gpr-then :gpr) dst-k)
+                                          (nth k exprs)))
+                      guards)))))))
 
   (defun wide-split-writes (insn effects &key (limb-width 32) (limbs 2) (reg-stride 32)
                                            reg-limb slot-limbs slots addr-slots
