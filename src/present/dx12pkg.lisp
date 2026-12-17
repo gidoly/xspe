@@ -76,4 +76,6 @@
     ;; run-layer title compatibility aliases
     #:host-vkp-title #:host-vkp-title-fact
     ;; eval-time reference trace state
-    #:*present-dx12-trace* #:present-dx12-trace-reset))
+    #:*present-dx12-trace* #:present-dx12-trace-reset
+    #:*present-dx12-shader-live* #:*present-dx12-shader-made*
+    #:*present-dx12-shader-freed* #:*present-dx12-shader-double-freed*))

@@ -837,6 +837,11 @@ set(present_dx12_grv_lisp ${XSPE_CORE} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_COR
     ${PROJECT_SOURCE_DIR}/src/isel/grvpass.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp
     ${CMAKE_CURRENT_BINARY_DIR}/grvdxilpl_exact.lisp ${XSPE_PRESENT_DX12} ${XSPE_PRESENT_DX12_GRV})
 xspe_eval_test(present_dx12_grv_trace ${present_dx12_grv_lisp} ${present_t}/dx12grvtrace.lisp)
+add_test(NAME present_dx12_grv_shader_retire
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/present_dx12_grv_shader_retire.rsp --eval ${xspe_ctil_cache_args}
+        ${present_dx12_grv_lisp} ${present_t}/dx12grvretire.lisp)
+set_tests_properties(present_dx12_grv_shader_retire PROPERTIES
+    PASS_REGULAR_EXPRESSION "PASS: present_dx12_grv_shader_retire part1=2053/2053 part2=1029/1029 live=0 dbl=0")
 if(WIN32)
     add_test(NAME present_dx12_grv_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_dx12_grv_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} ${present_cc_launcher_arg}

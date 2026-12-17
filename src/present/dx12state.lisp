@@ -39,6 +39,8 @@
    :type (simple-array (unsigned-byte 64) (1024)))
   (shader-len (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (1024)))
+  (shader-owned (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (1024)))
   (shader-count 0 :type u32)
   (shader-next 0 :type u32)
   (picture-put-idx 0 :type u32))

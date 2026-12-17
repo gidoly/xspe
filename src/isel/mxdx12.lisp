@@ -383,7 +383,7 @@
                     (when (= h 0)
                       (setf (isel::mxdxil-why x) 254))
                     (unless (= h 0)
-                      (present:present-register-shader h len))))))))
+                      (present:present-register-shader h len nil))))))))
     (let* ((k (if (= a 0) 0 1))
            (wa (if (= a 0) 0 (mxgfx-part-words 0 (aref (isel::mxdxil-part-last x) 0))))
            (wb (if (= (isel::mxdxil-why x) 255)

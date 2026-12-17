@@ -17,6 +17,10 @@
 (defvar *present-dx12-next-srv* 513)
 (defvar *present-dx12-next-smp* 1)
 (defvar *present-dx12-next-shader* #x80000)
+(defvar *present-dx12-shader-live* (make-hash-table :test 'eql))
+(defvar *present-dx12-shader-made* 0)
+(defvar *present-dx12-shader-freed* 0)
+(defvar *present-dx12-shader-double-freed* 0)
 (defvar *present-dx12-upload* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *present-dx12-img-fmt* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *present-dx12-img-size* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -30,6 +34,10 @@
         *present-dx12-next-srv* 513
         *present-dx12-next-smp* 1
         *present-dx12-next-shader* #x80000)
+  (clrhash *present-dx12-shader-live*)
+  (setq *present-dx12-shader-made* 0
+        *present-dx12-shader-freed* 0
+        *present-dx12-shader-double-freed* 0)
   (fill *present-dx12-upload* 0)
   (fill *present-dx12-img-fmt* 0)
   (fill *present-dx12-img-size* 0)
@@ -184,10 +192,17 @@
   (declare (ignore bytes len))
   (let ((h *present-dx12-next-shader*))
     (incf *present-dx12-next-shader* #x100)
+    (setf (gethash h *present-dx12-shader-live*) t)
+    (incf *present-dx12-shader-made*)
     h))
 
 (defhost host-dx12p-shader-free ((handle u64)) nil
-  (declare (ignore handle))
+  (unless (= handle 0)
+    (if (gethash handle *present-dx12-shader-live*)
+        (progn
+          (remhash handle *present-dx12-shader-live*)
+          (incf *present-dx12-shader-freed*))
+        (incf *present-dx12-shader-double-freed*)))
   nil)
 
 (defhost host-dx12p-upload-buffer ((k u32)) u64

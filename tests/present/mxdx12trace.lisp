@@ -321,6 +321,8 @@
     (mxm (mxi set-scissor-horizontal 0) (ash 64 16))
     (mxm (mxi set-scissor-vertical 0) (ash 64 16))
     (present:present-close)
-    (assert (= mxdx12:*mx-dx12-root-sig* 0))))
+    (assert (= mxdx12:*mx-dx12-root-sig* 0))
+    (assert (= present:*present-dx12-shader-double-freed* 0))
+    (assert (= (hash-table-count present:*present-dx12-shader-live*) 0))))
 
 (run-mxdx12-trace-test)
