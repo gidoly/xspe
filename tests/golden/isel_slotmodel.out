@@ -19,6 +19,14 @@ zmm quad (w=2, all 4 pack in zmm), :search: total 8026, spills 0; :vec 1 :park 1
 zmm quad (w=0), :sat: total 2648, spills 3; :vec 1 :spill 3
 zmm quad (w=1, lone write spills), :sat: total 7666, spills 1; :vec 1 :park 1 :park-2 1 :spill 1
 zmm quad (w=2, all 4 pack in zmm), :sat: total 8026, spills 0; :vec 1 :park 1 :park-2 2
+evex ymm write-lane0 (w=2, spills), :search: total 3994, spills 1; :vec 16 :wide 16 :spill 1
+evex ymm write-lane0 (w=3, packs), :search: total 4016, spills 0; :vec 16 :wide 16 :park 1
+zmm quad write-lane0 (w=2), :search: total 8026, spills 0; :vec 1 :park 1 :park-2 2
+evex ymm write-lane0 (w=2, spills), :sat: total 3994, spills 1; :vec 16 :wide 16 :spill 1
+evex ymm write-lane0 (w=3, packs), :sat: total 4016, spills 0; :vec 16 :wide 16 :park 1
+zmm quad write-lane0 (w=2), :sat: total 8026, spills 0; :vec 1 :park 1 :park-2 2
+evex vzeroupper keeps :wide, :search: total 1004, spills 0; :wide 1 :park 1
+evex vzeroupper keeps :wide, :sat: total 1004, spills 0; :wide 1 :park 1
 64 temporaries, 1 use each (spill 5000), :search: total 37424, spills 0; :vec 16 :wide 16 :park 32
 64 temporaries, 1 use each (spill 5000), :sat: total 37424, spills 0; :vec 16 :wide 16 :park 32
 128 temporaries, 1 use each (spill 5000), :search: total 165808, spills 0; :vec 16 :wide 16 :park 32 :park-2 64
@@ -31,15 +39,30 @@ x86-64, a model without AVX-512:
 23 temporaries, 3 uses each, :sat: total 13902, spills 7; :vec 16 :spill 7
 avx2 ymm pair (w=0), :search: total 1324, spills 1; :vec 1 :spill 1
 avx2 ymm pair (w=1, 2 lone writes spill), :search: total 2990, spills 1; :vec 1 :spill 1
-avx2 ymm pair (w=2, packs in ymm), :search: total 4016, spills 0; :vec 1 :park 1
+avx2 ymm pair (w=2, lane-0 writes tip to spill), :search: total 4656, spills 1; :vec 1 :spill 1
+avx2 ymm pair (w=3, packs in ymm), :search: total 5009, spills 0; :vec 1 :park 1
+avx2 ymm pair read-only lane0 (w=2, packs), :search: total 3674, spills 0; :vec 1 :park 1
 avx2 ymm pair (w=0), :sat: total 1324, spills 1; :vec 1 :spill 1
 avx2 ymm pair (w=1, 2 lone writes spill), :sat: total 2990, spills 1; :vec 1 :spill 1
-avx2 ymm pair (w=2, packs in ymm), :sat: total 4016, spills 0; :vec 1 :park 1
-avx2 two ymm pairs + unpaired, :search: total 8032, spills 0; :vec 3 :park 2
-avx2 two ymm pairs + unpaired, :sat: total 8032, spills 0; :vec 3 :park 2
+avx2 ymm pair (w=2, lane-0 writes tip to spill), :sat: total 4656, spills 1; :vec 1 :spill 1
+avx2 ymm pair (w=3, packs in ymm), :sat: total 5009, spills 0; :vec 1 :park 1
+avx2 ymm pair read-only lane0 (w=2, packs), :sat: total 3674, spills 0; :vec 1 :park 1
+avx2 two ymm pairs + unpaired, :search: total 10018, spills 0; :vec 3 :park 2
+avx2 two ymm pairs + unpaired, :sat: total 10018, spills 0; :vec 3 :park 2
+avx2 unpaired overflow (spill 1500, spills), :search: total 1500, spills 1; :vec 16 :spill 1
+avx2 unpaired overflow (spill 2000, parks), :search: total 1666, spills 0; :vec 16 :park 1
+avx2 no-call baseline (parks), :search: total 1004, spills 0; :vec 1 :park 1
+avx2 call clobbers :park (spills), :search: total 2000, spills 1; :vec 1 :spill 1
+avx2 vzeroupper clobbers :park (spills), :search: total 2000, spills 1; :vec 1 :spill 1
+avx2 vzeroupper keeps :vec, parks other, :search: total 1004, spills 0; :vec 1 :park 1
+avx2 unpaired overflow (spill 1500, spills), :sat: total 1500, spills 1; :vec 16 :spill 1
+avx2 unpaired overflow (spill 2000, parks), :sat: total 1666, spills 0; :vec 16 :park 1
+avx2 no-call baseline (parks), :sat: total 1004, spills 0; :vec 1 :park 1
+avx2 call clobbers :park (spills), :sat: total 2000, spills 1; :vec 1 :spill 1
+avx2 vzeroupper clobbers :park (spills), :sat: total 2000, spills 1; :vec 1 :spill 1
+avx2 vzeroupper keeps :vec, parks other, :sat: total 1004, spills 0; :vec 1 :park 1
 A64, AAPCS64:
   :vec 128 bits, 24 homes: vreg0 vreg1 vreg2 vreg3 vreg4 vreg5 vreg6 vreg7 vreg16 vreg17 vreg18 vreg19 vreg20 vreg21 vreg22 vreg23 vreg24 vreg25 vreg26 vreg27 vreg28 vreg29 vreg30 vreg31
   moves nil, spill 10
 30 temporaries, 1 use each, :search: total 60, spills 6; :vec 24 :spill 6
 30 temporaries, 1 use each, :sat: total 60, spills 6; :vec 24 :spill 6
-[exit 0]

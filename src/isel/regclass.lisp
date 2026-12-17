@@ -119,7 +119,7 @@
       dist))
 
   (defun make-host-file-model (&key name files moves (spill-cost 10) (same-file-copy-cost 1)
-                                    pair-costs classes home-groups)
+                                    pair-costs classes home-groups spill-roles share-write-costs)
     "Declarative multi-file host description for Gap 9/10 register placement."
     (let* ((fnames (mapcar (lambda (f) (getf f :name)) files))
            (mmat (compute-move-matrix fnames moves)))
@@ -132,7 +132,9 @@
             :same-file-copy-cost same-file-copy-cost
             :pair-costs pair-costs
             :classes classes
-            :home-groups home-groups)))
+            :home-groups home-groups
+            :spill-roles spill-roles
+            :share-write-costs share-write-costs)))
 
   (defun infer-tile-file-roles (tiles gpr-file)
     "Infer operation-role support per register file from host DEFINSN tiles.
@@ -241,14 +243,17 @@
           (spill (getf model :spill-cost)))
       (cond
         ((eq file-name :spill)
-         (let ((best +rc-inf+) (best-f nil))
-           (dolist (f files)
-             (let ((nc (native-role-cost f role)))
-               (when (and nc (< nc best))
-                 (setq best nc best-f (getf f :name)))))
-           (if (< best +rc-inf+)
-               (values (+ spill best) t best-f)
-               (values (+ spill 1) t nil))))
+         (let ((sr (assoc role (getf model :spill-roles))))
+           (if sr
+               (values (cdr sr) nil :spill)
+               (let ((best +rc-inf+) (best-f nil))
+                 (dolist (f files)
+                   (let ((nc (native-role-cost f role)))
+                     (when (and nc (< nc best))
+                       (setq best nc best-f (getf f :name)))))
+                 (if (< best +rc-inf+)
+                     (values (+ spill best) t best-f)
+                     (values (+ spill 1) t nil))))))
         (t
          (let* ((fspec (host-file-spec model file-name))
                 (nc (and fspec (native-role-cost fspec role))))
@@ -417,38 +422,157 @@
             (choose-preferred-home model fn prof used-homes)
             best-r))))
 
+  (defun profile-share-write-weight (model prof)
+    "Sum of write-role weights in PROF that trigger shared-unit lane-0 preservation in MODEL."
+    (let* ((swc (getf model :share-write-costs))
+           (wroles (getf swc :write-roles))
+           (tot 0))
+      (when wroles
+        (dolist (u (getf prof :uses))
+          (when (member (car u) wroles :test #'eq)
+            (incf tot (cdr u)))))
+      tot))
+
+  (defun share-tier-cost (swc lane0-file upper-file)
+    "Preservation cost per write of LANE0-FILE when sharing a wider unit with UPPER-FILE, or 0."
+    (let ((tier (find upper-file (getf swc :tiers) :key #'first :test #'eq)))
+      (if tier
+          (or (cdr (assoc lane0-file (third tier))) 0)
+          0)))
+
+  (defun share-file-tiers (swc lane0-file)
+    "Sorted ((upper-file slots cost) ...) for LANE0-FILE, ascending by positive cost."
+    (let ((out nil))
+      (dolist (tier (getf swc :tiers))
+        (let ((c (cdr (assoc lane0-file (third tier)))))
+          (when (and c (> c 0))
+            (push (list (first tier) (second tier) c) out))))
+      (sort out #'< :key #'third)))
+
+  (defun share-lane0-file-p (swc file-name)
+    "Is FILE-NAME a lane-0 file listed in SWC's tiers?"
+    (and swc (some (lambda (tr) (assoc file-name (third tr))) (getf swc :tiers))))
+
+  (defun placement-share-write-cost (model pvec assign-vec pair-list &optional fvec)
+    "Additional lane-0 write preservation cost for ASSIGN-VEC due to lane-0 values sharing wider
+     units with upper-lane values via PAIR-LIST or capacity overflow. If FVEC is provided, ASSIGN-VEC
+     holds indices into FVEC; otherwise ASSIGN-VEC holds file names directly."
+    (let ((swc (getf model :share-write-costs)))
+      (unless swc (return-from placement-share-write-cost 0))
+      (let* ((n (length pvec))
+             (units (getf swc :units))
+             (wvec (make-array n :initial-element 0))
+             (fassign (if fvec
+                          (let ((v (make-array n)))
+                            (dotimes (i n v) (setf (svref v i) (svref fvec (svref assign-vec i)))))
+                          assign-vec))
+             (cur-cost (make-array n :initial-element 0))
+             (covered (make-hash-table :test 'equal))
+             (has-w nil))
+        (dotimes (i n)
+          (let ((w (profile-share-write-weight model (svref pvec i))))
+            (when (> w 0)
+              (setf (svref wvec i) w)
+              (setq has-w t))))
+        (unless has-w (return-from placement-share-write-cost 0))
+        ;; 1. Explicit pairing via PAIR-LIST (each entry (op-role i1 i2 weight))
+        (dolist (pe pair-list)
+          (let ((i1 (second pe)) (i2 (third pe)))
+            (flet ((note (l0 up)
+                     (when (> (svref wvec l0) 0)
+                       (let ((c (share-tier-cost swc (svref fassign l0) (svref fassign up))))
+                         (when (> c 0)
+                           (setf (gethash (cons l0 (svref fassign up)) covered) t)
+                           (when (> c (svref cur-cost l0))
+                             (setf (svref cur-cost l0) c)))))))
+              (note i1 i2)
+              (note i2 i1))))
+        ;; 2. Capacity-forced overflow at each live point, dearest tier first
+        (let* ((starts (remove-duplicates
+                        (remove nil (loop for i below n
+                                          for p = (svref pvec i)
+                                          when (and (getf p :live-end) (getf p :live-start))
+                                            collect (getf p :live-start)))))
+               (times (or (sort starts #'<) (list nil)))
+               (tiers-desc (sort (copy-list (getf swc :tiers)) #'>
+                                 :key (lambda (tr)
+                                        (reduce #'max (third tr) :key #'cdr :initial-value 0)))))
+          (dolist (tm times)
+            (let ((live nil))
+              (dotimes (i n)
+                (let ((p (svref pvec i)))
+                  (when (or (null tm) (null (getf p :live-start)) (null (getf p :live-end))
+                            (<= (getf p :live-start) tm (getf p :live-end)))
+                    (push i live))))
+              (dolist (tier tiers-desc)
+                (let* ((tf (first tier))
+                       (slots (second tier))
+                       (fcosts (third tier))
+                       (n-l0 0) (n-up 0) (n-cov 0) (uncov nil))
+                  (dolist (i live)
+                    (let ((fn (svref fassign i)))
+                      (when (eq fn tf) (incf n-up))
+                      (when (and (> (svref wvec i) 0) (assoc fn fcosts))
+                        (incf n-l0)
+                        (if (gethash (cons i tf) covered)
+                            (incf n-cov)
+                            (push i uncov)))))
+                  (let ((excess (+ (* slots n-l0) n-up (- (* slots n-cov)) (- (* slots units)))))
+                    (when (> excess 0)
+                      (let ((need (ceiling excess slots)))
+                        (setq uncov
+                              (sort uncov #'<
+                                    :key (lambda (i)
+                                           (let ((tc (cdr (assoc (svref fassign i) fcosts))))
+                                             (* (svref wvec i) (max 0 (- tc (svref cur-cost i))))))))
+                        (loop for i in uncov repeat need
+                              do (let ((tc (cdr (assoc (svref fassign i) fcosts))))
+                                   (setf (gethash (cons i tf) covered) t)
+                                   (when (> tc (svref cur-cost i))
+                                     (setf (svref cur-cost i) tc))))))))))))
+        (let ((tot 0))
+          (dotimes (i n tot)
+            (incf tot (* (svref wvec i) (svref cur-cost i))))))))
+
   (defun build-placement-result (model profiles assign-vec pair-ops reserve-temps method nodes)
     "Package solved assignment vector ASSIGN-VEC (index -> file-name) into a rich report."
     (let* ((pair-ops (active-pair-ops model pair-ops))
            (home-groups (getf model :home-groups))
+           (swc (getf model :share-write-costs))
            (n (length profiles))
            (pvec (coerce profiles 'vector))
            (unary-tot 0)
            (pair-tot 0)
+           (share-tot 0)
            (cross-moves 0)
            (spills 0)
            (used-by-file (make-hash-table :test 'eq))
            (count-by-file (make-hash-table :test 'eq))
            (assignments nil)
-           (name-to-idx (make-hash-table :test 'eq)))
+           (name-to-idx (make-hash-table :test 'eq))
+           (pair-list nil))
       (dotimes (i n)
         (setf (gethash (getf (svref pvec i) :name) name-to-idx) i))
       ;; Assign concrete home registers: paired registers (when home-groups exist) & subclass affinities pick first
       (let ((order (loop for i from 0 below n collect i))
             (reg-pair-adj (make-array n :initial-element nil))
             (pair-weight (make-array n :initial-element 0))
-            (home-group (and pair-ops home-groups (make-hash-table :test 'eq)))
-            (group-free (and pair-ops home-groups (make-hash-table :test 'equal))))
-        (when (and pair-ops home-groups)
+            (home-group (and home-groups (or pair-ops swc) (make-hash-table :test 'eq)))
+            (group-free (and home-groups (or pair-ops swc) (make-hash-table :test 'equal)))
+            (group-writes (and home-groups swc (make-hash-table :test 'eql))))
+        (when pair-ops
           (dolist (po pair-ops)
             (let ((i1 (gethash (second po) name-to-idx))
                   (i2 (gethash (third po) name-to-idx))
                   (w (fourth po)))
               (when (and i1 i2 (/= i1 i2))
-                (push (cons i2 w) (svref reg-pair-adj i1))
-                (push (cons i1 w) (svref reg-pair-adj i2))
-                (incf (svref pair-weight i1) w)
-                (incf (svref pair-weight i2) w))))
+                (push (list (first po) i1 i2 w) pair-list)
+                (when home-group
+                  (push (cons i2 w) (svref reg-pair-adj i1))
+                  (push (cons i1 w) (svref reg-pair-adj i2))
+                  (incf (svref pair-weight i1) w)
+                  (incf (svref pair-weight i2) w))))))
+        (when home-group
           (loop for grp in home-groups for gi from 0
                 do (dolist (h grp) (setf (gethash h home-group) gi)))
           (dolist (f (getf model :files))
@@ -465,6 +589,7 @@
                                          (subs (and fspec (getf fspec :subclasses)))
                                          (score (+ (if (> (svref pair-weight i) 0) 1000000 0)
                                                    (* 1000 (svref pair-weight i))
+                                                   (if (share-lane0-file-p swc fn) 10000 0)
                                                    (if (getf p :home-role) 1000 0))))
                                     (dolist (u (getf p :uses) score)
                                       (when (assoc (car u) subs)
@@ -473,16 +598,30 @@
           (dolist (i order)
             (let* ((p (svref pvec i))
                    (fn (svref assign-vec i))
-                   (h (if (and home-group (svref reg-pair-adj i))
-                          (choose-paired-home model fn p (gethash fn used-by-file)
-                                              (svref reg-pair-adj i) homes assign-vec home-group group-free)
-                          (choose-preferred-home model fn p (gethash fn used-by-file)))))
+                   (h (cond ((and home-group (svref reg-pair-adj i))
+                             (choose-paired-home model fn p (gethash fn used-by-file)
+                                                 (svref reg-pair-adj i) homes assign-vec home-group group-free))
+                            ((and group-writes (find fn (getf swc :tiers) :key #'first :test #'eq))
+                             (let* ((fspec (host-file-spec model fn))
+                                    (avail (remove-if (lambda (r) (member r (gethash fn used-by-file) :test #'eq))
+                                                      (getf fspec :usable)))
+                                    (best-r (first avail))
+                                    (best-w +rc-inf+))
+                               (dolist (r avail best-r)
+                                 (let* ((gi (gethash r home-group))
+                                        (gw (if gi (gethash gi group-writes 0) 0)))
+                                   (when (< gw best-w)
+                                     (setq best-w gw best-r r))))))
+                            (t (choose-preferred-home model fn p (gethash fn used-by-file))))))
               (setf (svref homes i) h)
               (when (and h (not (eq fn :spill)))
                 (push h (gethash fn used-by-file))
                 (when home-group
                   (let ((gi (gethash h home-group)))
-                    (when gi (decf (gethash (cons gi fn) group-free 0))))))))
+                    (when gi
+                      (decf (gethash (cons gi fn) group-free 0))
+                      (when (and group-writes (share-lane0-file-p swc fn))
+                        (incf (gethash gi group-writes 0) (profile-share-write-weight model p)))))))))
           (dotimes (i n)
             (let* ((p (svref pvec i))
                    (fn (svref assign-vec i)))
@@ -499,7 +638,7 @@
                             :moved-uses mv
                             :width (getf p :width))
                       assignments))))))
-      ;; Sum pairwise costs
+      ;; Sum pairwise costs & shared-unit lane-0 write costs
       (dolist (po pair-ops)
         (destructuring-bind (op-role r1 r2 &optional (w 1)) po
           (let ((i1 (gethash r1 name-to-idx))
@@ -508,6 +647,7 @@
               (incf pair-tot (* w (host-pair-cost model op-role
                                                   (svref assign-vec i1)
                                                   (svref assign-vec i2))))))))
+      (setq share-tot (placement-share-write-cost model pvec assign-vec pair-list))
       (let ((usage (mapcar (lambda (f)
                              (let ((fn (getf f :name)))
                                (list fn
@@ -515,9 +655,10 @@
                                      (effective-file-capacity model fn reserve-temps))))
                            (getf model :files))))
         (list :method method
-              :total-cost (+ unary-tot pair-tot)
+              :total-cost (+ unary-tot pair-tot share-tot)
               :unary-cost unary-tot
               :pair-cost pair-tot
+              :share-write-cost share-tot
               :cross-moves cross-moves
               :spills spills
               :assignments (nreverse assignments)
@@ -653,11 +794,12 @@
                      (let ((tot 0))
                        (dotimes (i n)
                          (incf tot (svref ucost (+ (* i nf) (svref assign i)))))
-                       (dolist (pe pair-list tot)
+                       (dolist (pe pair-list)
                          (incf tot (* (fourth pe)
                                       (host-pair-cost model (first pe)
                                                       (svref fvec (svref assign (second pe)))
-                                                      (svref fvec (svref assign (third pe))))))))))
+                                                      (svref fvec (svref assign (third pe)))))))
+                       (+ tot (placement-share-write-cost model pvec assign pair-list fvec)))))
                 (if (<= n exact-limit)
                     ;; Exact branch-and-bound
                     (let ((cur (make-array n :initial-element -1))
@@ -667,10 +809,12 @@
                       (labels ((dfs (depth cost-so-far)
                                  (incf nodes)
                                  (if (= depth n)
-                                     (when (< cost-so-far best-cost)
-                                       (setq best-cost cost-so-far)
-                                       (dotimes (i n)
-                                         (setf (svref best-assign i) (svref cur i))))
+                                     (let ((tot (+ cost-so-far
+                                                   (placement-share-write-cost model pvec cur pair-list fvec))))
+                                       (when (< tot best-cost)
+                                         (setq best-cost tot)
+                                         (dotimes (i n)
+                                           (setf (svref best-assign i) (svref cur i)))))
                                      (when (< (+ cost-so-far (rem-lower-bound depth cur)) best-cost)
                                        (let ((r (svref ord-vec depth)))
                                          (dolist (fi (svref cands r))
