@@ -23,6 +23,10 @@
 (defparameter *user-init* 0)
 (defhle "libSceUserService" "sceUserServiceInitialize" :ret :i32 :args ((params :addr)) (setq *user-init* 1) 0)
 (defhle "libSceUserService" "sceUserServiceTerminate" :ret :i32 :args () (setq *user-init* 0) 0)
+;; Shell-core variants: the same initialization state, no callback list is kept ([ANYPS5]
+;; core/libs/prx/libSceUserService/Export.cpp, commit 4c882c3, facts only, GPL-2.0-only).
+(defhle "libSceUserService" "sceUserServiceInitializeForShellCore" :ret :i32 :args ((callbacks :addr)) (setq *user-init* 1) 0)
+(defhle "libSceUserService" "sceUserServiceTerminateForShellCore" :ret :i32 :args () (setq *user-init* 0) 0)
 (defhle "libSceUserService" "sceUserServiceGetInitialUser" :ret :i32 :args ((out :addr)) (mem-write 32 out +user-id+ :le) 0)
 ;; SceUserServiceLoginUserIdList: four user ids, -1 where none
 (defhle "libSceUserService" "sceUserServiceGetLoginUserIdList" :ret :i32 :args ((out :addr))
@@ -39,12 +43,18 @@
 ;; pad) only from these events
 (declaim (type u32 *user-login-sent*))
 (defparameter *user-login-sent* 0)
-(defhle "libSceUserService" "sceUserServiceGetEvent" :ret :i32 :args ((event :addr))
+(defun user-pop-event (event)
+  "the next user event, or NO_EVENT: the one logged-in user's login, once"
+  (declare (type u64 event))
   (cond ((= *user-login-sent* 1) +user-error-no-event+)
         (t (setq *user-login-sent* 1)
            (mem-write 32 event 0 :le)
            (mem-write 32 (+ event 4) +user-id+ :le)
            0)))
+(defhle "libSceUserService" "sceUserServiceGetEvent" :ret :i32 :args ((event :addr)) (user-pop-event event))
+;; VSH's variant reports the same event queue ([ANYPS5] core/libs/prx/libSceUserService/Export.cpp,
+;; commit 4c882c3, facts only, GPL-2.0-only).
+(defhle "libSceUserService" "sceUserServiceGetEventVsh" :ret :i32 :args ((event :addr)) (user-pop-event event))
 ;; SceUserServiceUserColor: 0 blue, the first player's
 (defhle "libSceUserService" "sceUserServiceGetUserColor" :ret :i32 :args ((user :i32) (out :addr))
   (cond ((= out 0) #x80960005)          ; SCE_USER_SERVICE_ERROR_INVALID_ARGUMENT
@@ -70,6 +80,16 @@
 (define-user-setting "sceUserServiceGetAccessibilityZoomEnabled" 0)
 (define-user-setting "sceUserServiceGetAccessibilityZoomFollowFocus" 1)
 (define-user-setting "sceUserServiceGetAgeLevel" #xFFFFFFFF)
+;; Key remap / zoom value: AnyPS5 checks logged-in and argument, then reports NotImplemented
+;; (core/libs/prx/libSceUserService/Export.cpp, commit 4c882c3, facts only, GPL-2.0-only).
+(defhle "libSceUserService" "sceUserServiceGetAccessibilityKeyremapEnable" :ret :i32 :args ((user :i32) (out :addr))
+  (cond ((not (user-logged-in-p user)) +user-error-not-logged-in+)
+        ((= out 0) +user-error-invalid-argument+)
+        (t (say 1 "hle: TODO sceUserServiceGetAccessibilityKeyremapEnable") 0)))
+(defhle "libSceUserService" "sceUserServiceGetAccessibilityZoom" :ret :i32 :args ((user :i32) (out :addr))
+  (cond ((not (user-logged-in-p user)) +user-error-not-logged-in+)
+        ((= out 0) +user-error-invalid-argument+)
+        (t (say 1 "hle: TODO sceUserServiceGetAccessibilityZoom") 0)))
 ;; the presets: the size the game set (40 when 0 or more) cleared, then 40 as the size
 (defhle "libSceUserService" "sceUserServiceGetGamePresets" :ret :i32 :args ((user :i32) (presets :addr))
   (cond ((= presets 0) +user-error-invalid-argument+)
@@ -135,6 +155,16 @@
 ;; a guest's id has #x2 in its top three bits
 (defhle "libSceUserService" "sceUserServiceIsGuestUser" :ret :i32 :args ((user :i32))
   (if (= (logand user #xE0000000) #x20000000) 1 0))
+;; a Share Play client's id has #x3 in its top four bits ([ANYPS5]
+;; core/libs/prx/libSceUserService/Export.cpp, commit 4c882c3, facts only, GPL-2.0-only).
+(defhle "libSceUserService" "sceUserServiceIsSharePlayClientUser" :ret :i32 :args ((user :i32))
+  (if (= (logand user #xF0000000) #x30000000) 1 0))
+;; logged-in state: 1 for the one user, 0 for others; NOT_INITIALIZED before Initialize ([ANYPS5]
+;; core/libs/prx/libSceUserService/Export.cpp, commit 4c882c3, facts only, GPL-2.0-only).
+(defhle "libSceUserService" "sceUserServiceIsLoggedIn" :ret :i32 :args ((user :i32))
+  (cond ((= *user-init* 0) +user-error-not-initialized+)
+        ((user-logged-in-p user) 1)
+        (t 0)))
 ;; the PSN account: none signed in, so 0
 (defhle "libSceUserService" "sceUserServiceGetNpAccountId" :ret :i32 :args ((user :i32) (out :addr))
   (cond ((= *user-init* 0) +user-error-not-initialized+)
@@ -250,9 +280,7 @@
   "sceUserServiceGetA11yControllerLedBrightness" :ret :i32 :args ()
   "sceUserServiceGetAccessibilityKeyremapData" :ret :i32 :args ()
   "sceUserServiceGetAccessibilityKeyremapDataAston" :ret :i32 :args ()
-  "sceUserServiceGetAccessibilityKeyremapEnable" :ret :i32 :args ((user-id :i32) (enabled :addr))
   "sceUserServiceGetAccessibilityKeyremapEnableAston" :ret :i32 :args ()
-  "sceUserServiceGetAccessibilityZoom" :ret :i32 :args ((user-id :i32) (zoom :addr))
   "sceUserServiceGetAccountRemarks" :ret :i32 :args ()
   "sceUserServiceGetAgeVerified" :ret :i32 :args ()
   "sceUserServiceGetAppSortOrder" :ret :i32 :args ()
@@ -273,7 +301,6 @@
   "sceUserServiceGetEventSortEvent" :ret :i32 :args ()
   "sceUserServiceGetEventSortTitle" :ret :i32 :args ()
   "sceUserServiceGetEventUiFlag" :ret :i32 :args ()
-  "sceUserServiceGetEventVsh" :ret :i32 :args ((event :addr))
   "sceUserServiceGetFaceRecognitionDeleteCount" :ret :i32 :args ()
   "sceUserServiceGetFaceRecognitionRegisterCount" :ret :i32 :args ()
   "sceUserServiceGetFileBrowserFilter" :ret :i32 :args ()
@@ -513,11 +540,8 @@
   "sceUserServiceGetVolumeForGenericUSB" :ret :i32 :args ()
   "sceUserServiceGetVolumeForMorpheusSidetone" :ret :i32 :args ()
   "sceUserServiceGetVolumeForSidetone" :ret :i32 :args ()
-  "sceUserServiceInitializeForShellCore" :ret :i32 :args ((callbacks :addr))
   "sceUserServiceIsKratosPrimaryUser" :ret :bool :args ((user-id :i32))
   "sceUserServiceIsKratosUser" :ret :i32 :args ()
-  "sceUserServiceIsLoggedIn" :ret :i32 :args ((user-id :i32))
-  "sceUserServiceIsSharePlayClientUser" :ret :i32 :args ((user-id :i32))
   "sceUserServiceIsUserStorageAccountBound" :ret :i32 :args ()
   "sceUserServiceLogin" :ret :i32 :args ((user-id :i32) (request :u64))
   "sceUserServiceLogout" :ret :i32 :args ((user-id :i32) (request :i32))
@@ -786,7 +810,6 @@
   "sceUserServiceSetVolumeForGenericUSB" :ret :i32 :args ()
   "sceUserServiceSetVolumeForMorpheusSidetone" :ret :i32 :args ()
   "sceUserServiceSetVolumeForSidetone" :ret :i32 :args ()
-  "sceUserServiceTerminateForShellCore" :ret :i32 :args ()
   "sceUserServiceUpdateCronosCountryList" :ret :i32 :args ()
   "#-JCFmPNhxY8" "#-dkPbHlL9O8" "#-o+vKoB+bIw" "#0VWuaS7yx4Q" "#0X4L-lGkR0U" "#0kfh-kXBoGw" "#0rgUYD57RHc"
   "#1OMFZTrGEOY" "#1b1BuBizZ2Q" "#1fV-P4lyYAM" "#213TW6eCaV0" "#2Sr4VoLCSNI" "#2lFquavP21M" "#3eALPjo6QXU"
