@@ -96,7 +96,7 @@
 ;; SignalException(IntegerOverflow) else GPR[rd] <- sign_extend(temp31..0)":
 ;; the overflow is the signed difference not fitting 32 bits
 (defmips sub (:asm "sub" rd rs rt) (:doc "Subtract Word")
-  (if (/= (- (sext 32 (reg gpr rs)) (sext 32 (reg gpr rt))) (sext 32 (- (reg gpr rs) (reg gpr rt))))
+  (if (= (sub-overflow 32 (reg gpr rs) (reg gpr rt)) 1)
       (raise :overflow)
       (set-gpr32 rd (- (reg gpr rs) (reg gpr rt)))))
 
