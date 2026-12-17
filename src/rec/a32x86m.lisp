@@ -15,6 +15,7 @@
 (in-package :rec)
 
 (define-derived-regmap :a32
+  :state isa.a32::arm
   ;; pinned: one XMM temporary and the other fifteen as vector aliases, as the Vita's recompiler was brought up
   ;; (the rule gives a guest of 32-bit GPRs all sixteen as scratch and no vector alias); kept so its code stays
   ;; the same until its plans are measured with the derived roles
