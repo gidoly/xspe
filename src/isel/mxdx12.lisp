@@ -128,20 +128,6 @@
 (defmacro mx-dx12-valid-va-p (addr)
   `(/= (mxgfx-valid-va-p ,addr) 0))
 
-(defhost host-dx12p-texture-copy-box ((image u32) (level u32) (layer u32) (x u32) (y u32) (z u32)
-                                      (width u32) (height u32) (depth u32) (offset u32) (aspect u32))
-    nil
-  (present::dx12p-trace "texture-copy-box" image level layer x y z width height depth offset aspect)
-  nil)
-
-(defhost host-dx12p-tex-stage-used () u32 0)
-
-(defhost host-dx12p-read-image-rect ((image u32) (x u32) (y u32) (width u32) (height u32)
-                                     (offset u32) (texel-bytes u32) (plane u32))
-    s32
-  (present::dx12p-trace "read-image-rect" image x y width height offset texel-bytes plane)
-  0)
-
 (declaim (type (unsigned-byte 64) *mx-dx12-root-sig* *mx-dx12-saved-root-sig*
                *mx-dx12-unshaded* *mx-dx12-drawn* *mx-dx12-say-mask* *mx-dx12-zero-serial*
                *mx-dx12-sync-gen*)
@@ -333,7 +319,7 @@
 (defun mx-dx12-tex-stage-fits-p (stage-bytes)
   "true when STAGE-BYTES fit in the remaining 512-byte-aligned texture staging buffer"
   (declare (type (unsigned-byte 32) stage-bytes))
-  (let ((aligned (gfx-align-up-u32 (host-dx12p-tex-stage-used) 512)))
+  (let ((aligned (gfx-align-up-u32 (present:host-dx12p-tex-stage-used) 512)))
     (declare (type (unsigned-byte 32) aligned))
     (<= (+ aligned stage-bytes) (+mx-dx12-tex-stage-size+))))
 
@@ -488,7 +474,7 @@
           (flet ((frame () (present:present-frame p))
                  (flush () (present:present-flush p)))
             (mxgfx-do-wb-pixels ((+mx-dx12-tile-px+) max-t img w h hpp 0 gva hpp wb bh bd linear-p dst px
-                                 frame host-dx12p-read-image-rect flush present:present-wait)
+                                 frame present:host-dx12p-read-image-rect flush present:present-wait)
               (mxgfx-wb-color-texel hpp xfm present:host-dx12p-get dst (* hpp px))))
           (present:rtcache-finish-writeback slot gva)))))
   nil)
@@ -508,11 +494,11 @@
                  (flush () (present:present-flush p)))
             (when (> d-hbpp 0)
               (mxgfx-do-wb-pixels ((+mx-dx12-tile-px+) (+mx-dx12-tile-px+) img w h d-hbpp 0 gva bpp wb bh bd linear-p dst px
-                                   frame host-dx12p-read-image-rect flush present:present-wait)
+                                   frame present:host-dx12p-read-image-rect flush present:present-wait)
                 (mxgfx-wb-depth-texel zcode dst (present:host-dx12p-get (* d-hbpp px) d-hbpp) d32f)))
             (when (> s-hbpp 0)
               (mxgfx-do-wb-pixels ((+mx-dx12-tile-px+) (+mx-dx12-tile-px+) img w h 1 1 gva bpp wb bh bd linear-p dst px
-                                   frame host-dx12p-read-image-rect flush present:present-wait)
+                                   frame present:host-dx12p-read-image-rect flush present:present-wait)
                 (mxgfx-wb-stencil-texel zcode dst (present:host-dx12p-get px 1)))))
           (present:rtcache-finish-writeback slot gva)))))
   nil)
@@ -881,7 +867,7 @@
                           (when (= image 0) (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 0)))
                           (if (and (= z0 0) (= batch-d ld) (not has-ds-stencil))
                               (present:host-dx12p-texture-copy image lvl layer lw lh ld at)
-                              (host-dx12p-texture-copy-box image lvl layer 0 0 z0 lw lh batch-d at 0))
+                              (present:host-dx12p-texture-copy-box image lvl layer 0 0 z0 lw lh batch-d at 0))
                           (when has-ds-stencil
                             (let* ((sb-up (wrap 32 (* batch-d lw lh)))
                                    (sb-st (wrap 32 (* batch-d (gfx-align-up-span lw lh))))
@@ -890,7 +876,7 @@
                               (when (= sat #xFFFFFFFF) (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 3)))
                               (mxgfx-put-stencil-slice present:present-put8 sat level-gva z0 batch-d
                                                        lw lh gbytes lwb lrows lpitch bl lbh lbd st-off)
-                              (host-dx12p-texture-copy-box image lvl layer 0 0 z0 lw lh batch-d sat 1)))
+                              (present:host-dx12p-texture-copy-box image lvl layer 0 0 z0 lw lh batch-d sat 1)))
                           (setq z0 (+ z0 batch-d))))
                       (setq lvl-off (+ lvl-off (mxgfx-tex-level-bytes comps w h d bl pitch bh bd lvl))))))))
             (present:host-dx12p-image-use image 1)
