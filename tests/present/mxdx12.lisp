@@ -1,7 +1,7 @@
 ;;;; mxdx12.lisp - shared Switch/Maxwell 3D state & SM53 shader helpers for DX12 presenter tests.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defmacro mxi (name &rest idx) (apply #'mx-method-index :3d name idx))
 (defun mxm (m v) (mx-3d-method 0 m v 1))
@@ -29,8 +29,8 @@
       w))
 
   (defun dx12t-code-words (items)
-    (loop for x across (isa.sm53::sm53-program
-                        (mapcar (lambda (it) (cons (intern (symbol-name (car it)) :isa.sm53) (cdr it))) items))
+    (loop for x across (isa.nvsass::sm53-program
+                        (mapcar (lambda (it) (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))) items))
           append (list (ldb (byte 32 0) x) (ldb (byte 32 32) x))))
 
   (defun mxdx12-programs ()

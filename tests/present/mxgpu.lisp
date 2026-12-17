@@ -8,7 +8,7 @@
 ;; and model.
 
 (defpackage :present-mxgpu-test
-  (:use :cl :core :lib :isa.sm53)
+  (:use :cl :core :lib :dev.gpu.nvgpu :isa.nvsass)
   (:import-from :dev.gpu.nvgpu #:mx-color-texfmt #:mx-zeta-texfmt #:*mx-vk-unshaded* #:*mx-clears* #:*mx-draws*)
   (:export #:main))
 

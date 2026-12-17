@@ -19,10 +19,29 @@ set_property(CACHE XSPE_NVSASS_MODEL PROPERTY STRINGS ${xspe_nvsass_models})
 if(NOT XSPE_NVSASS_MODEL IN_LIST xspe_nvsass_models)
     message(FATAL_ERROR "XSPE_NVSASS_MODEL=${XSPE_NVSASS_MODEL}: no such model (${xspe_nvsass_models})")
 endif()
-set(XSPE_PAIR_NAME_nvsass ${XSPE_NVSASS_MODEL})
+if(XSPE_NVSASS_MODEL STREQUAL "sm53")
+    set(XSPE_PAIR_NAME_nvsass mx)
+else()
+    set(XSPE_PAIR_NAME_nvsass ${XSPE_NVSASS_MODEL})
+endif()
 
 file(GLOB XSPE_NVSASS_ALL_COSTS ${CMAKE_CURRENT_LIST_DIR}/cost/sm*.lisp)
 list(SORT XSPE_NVSASS_ALL_COSTS)
+
+set(_xspe_nvsass_sm53_files
+    ${CMAKE_CURRENT_LIST_DIR}/sm53-state.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm53-defsm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gen/sm53-enc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm53-int.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm53-ldst.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm53-fpu.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm53-flow.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm53-io.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm53-pred.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm53-tex.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm53-exec.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm53-asm.lisp)
+set(XSPE_NVSASS_SM53_SURF ${CMAKE_CURRENT_LIST_DIR}/sm53-surf.lisp)
 
 set(_xspe_nvsass_sm86_files
     ${CMAKE_CURRENT_LIST_DIR}/sm86-state.lisp
@@ -65,7 +84,9 @@ foreach(_m ${xspe_nvsass_models})
     set(_files
         ${CMAKE_CURRENT_LIST_DIR}/package.lisp
         ${CMAKE_CURRENT_LIST_DIR}/model/${_m}.lisp)
-    if(_m STREQUAL "sm86")
+    if(_m STREQUAL "sm53")
+        list(APPEND _files ${_xspe_nvsass_sm53_files})
+    elseif(_m STREQUAL "sm86")
         list(APPEND _files ${_xspe_nvsass_sm86_files})
     elseif(_m STREQUAL "sm89")
         list(APPEND _files ${_xspe_nvsass_sm89_files})

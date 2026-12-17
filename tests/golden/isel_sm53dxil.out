@@ -3,85 +3,85 @@ guest view shared with host-gpu: leaf-p operand write-kind
 window load spec==body: proved
 window store spec==body: proved
 window unaligned load (refuted): refuted
-iadd-r [4000] (:GPR ISA.SM53::RD): 20 steps when 3 guards verified 8/8
-iadd-r [43000] (:SLOT CC 4): 162 steps (:GPR ISA.SM53::RD): 20 steps when 4 guards verified 8/8
-iadd-r [6000] (:GPR ISA.SM53::RD): 32 steps when 3 guards verified 8/8
+iadd-r [4000] (:GPR ISA.NVSASS::RD): 20 steps when 3 guards verified 8/8
+iadd-r [43000] (:SLOT CC 4): 162 steps (:GPR ISA.NVSASS::RD): 20 steps when 4 guards verified 8/8
+iadd-r [6000] (:GPR ISA.NVSASS::RD): 32 steps when 3 guards verified 8/8
 iadd-r [0] when 1 guards verified 8/8
-iadd-c [4000] (:GPR ISA.SM53::RD): 20 steps when 3 guards verified 8/8
-iadd-c [43000] (:SLOT CC 4): 162 steps (:GPR ISA.SM53::RD): 20 steps when 4 guards verified 6/6
-iadd-c [6000] (:GPR ISA.SM53::RD): 32 steps when 3 guards verified 8/8
+iadd-c [4000] (:GPR ISA.NVSASS::RD): 20 steps when 3 guards verified 8/8
+iadd-c [43000] (:SLOT CC 4): 162 steps (:GPR ISA.NVSASS::RD): 20 steps when 4 guards verified 6/6
+iadd-c [6000] (:GPR ISA.NVSASS::RD): 32 steps when 3 guards verified 8/8
 iadd-c [0] when 1 guards verified 8/8
-iadd-i [3000] (:GPR ISA.SM53::RD): 18 steps when 3 guards verified 8/8
-iadd-i [36000] (:SLOT CC 4): 151 steps (:GPR ISA.SM53::RD): 18 steps when 4 guards verified 8/8
-iadd-i [5000] (:GPR ISA.SM53::RD): 30 steps when 3 guards verified 8/8
+iadd-i [3000] (:GPR ISA.NVSASS::RD): 18 steps when 3 guards verified 8/8
+iadd-i [36000] (:SLOT CC 4): 151 steps (:GPR ISA.NVSASS::RD): 18 steps when 4 guards verified 8/8
+iadd-i [5000] (:GPR ISA.NVSASS::RD): 30 steps when 3 guards verified 8/8
 iadd-i [0] when 1 guards verified 8/8
-iadd32i [3000] (:GPR ISA.SM53::RD): 18 steps when 3 guards verified 8/8
-iadd32i [5000] (:GPR ISA.SM53::RD): 30 steps when 3 guards verified 8/8
-iadd32i [36000] (:SLOT CC 4): 151 steps (:GPR ISA.SM53::RD): 18 steps when 4 guards verified 6/6
+iadd32i [3000] (:GPR ISA.NVSASS::RD): 18 steps when 3 guards verified 8/8
+iadd32i [5000] (:GPR ISA.NVSASS::RD): 30 steps when 3 guards verified 8/8
+iadd32i [36000] (:SLOT CC 4): 151 steps (:GPR ISA.NVSASS::RD): 18 steps when 4 guards verified 6/6
 iadd32i [0] when 1 guards verified 8/8
-iadd3-r [6000] (:GPR ISA.SM53::RD): 94 steps when 21 guards verified 8/8
-iadd3-r [7000] (:GPR ISA.SM53::RD): 110 steps when 21 guards verified 8/8
-iadd3-r [7000] (:GPR ISA.SM53::RD): 110 steps when 21 guards verified 8/8
-iadd3-r [7000] (:GPR ISA.SM53::RD): 110 steps when 21 guards verified 8/8
-iadd3-r [8000] (:GPR ISA.SM53::RD): 126 steps when 21 guards verified 8/8
-iadd3-r [58000] (:SLOT CC 4): 1156 steps (:GPR ISA.SM53::RD): 94 steps when 36 guards verified 8/8
+iadd3-r [6000] (:GPR ISA.NVSASS::RD): 94 steps when 21 guards verified 8/8
+iadd3-r [7000] (:GPR ISA.NVSASS::RD): 110 steps when 21 guards verified 8/8
+iadd3-r [7000] (:GPR ISA.NVSASS::RD): 110 steps when 21 guards verified 8/8
+iadd3-r [7000] (:GPR ISA.NVSASS::RD): 110 steps when 21 guards verified 8/8
+iadd3-r [8000] (:GPR ISA.NVSASS::RD): 126 steps when 21 guards verified 8/8
+iadd3-r [58000] (:SLOT CC 4): 1156 steps (:GPR ISA.NVSASS::RD): 94 steps when 36 guards verified 8/8
 iadd3-r [0] when 2 guards verified 8/8
-iadd3-c [2000] (:GPR ISA.SM53::RD): 2 steps when 6 guards verified 8/8
-iadd3-c [3000] (:GPR ISA.SM53::RD): 3 steps when 6 guards verified 8/8
-iadd3-c [3000] (:GPR ISA.SM53::RD): 3 steps when 6 guards verified 8/8
-iadd3-c [3000] (:GPR ISA.SM53::RD): 3 steps when 6 guards verified 8/8
-iadd3-c [4000] (:GPR ISA.SM53::RD): 4 steps when 6 guards verified 8/8
-iadd3-c [28000] (:SLOT CC 4): 26 steps (:GPR ISA.SM53::RD): 2 steps when 6 guards verified 8/8
+iadd3-c [2000] (:GPR ISA.NVSASS::RD): 2 steps when 6 guards verified 8/8
+iadd3-c [3000] (:GPR ISA.NVSASS::RD): 3 steps when 6 guards verified 8/8
+iadd3-c [3000] (:GPR ISA.NVSASS::RD): 3 steps when 6 guards verified 8/8
+iadd3-c [3000] (:GPR ISA.NVSASS::RD): 3 steps when 6 guards verified 8/8
+iadd3-c [4000] (:GPR ISA.NVSASS::RD): 4 steps when 6 guards verified 8/8
+iadd3-c [28000] (:SLOT CC 4): 26 steps (:GPR ISA.NVSASS::RD): 2 steps when 6 guards verified 8/8
 iadd3-c [0] when 2 guards verified 8/8
-iadd3-i [2000] (:GPR ISA.SM53::RD): 2 steps when 6 guards verified 8/8
-iadd3-i [3000] (:GPR ISA.SM53::RD): 3 steps when 6 guards verified 8/8
-iadd3-i [2000] (:GPR ISA.SM53::RD): 2 steps when 6 guards verified 8/8
-iadd3-i [3000] (:GPR ISA.SM53::RD): 3 steps when 6 guards verified 8/8
-iadd3-i [4000] (:GPR ISA.SM53::RD): 4 steps when 6 guards verified 8/8
-iadd3-i [28000] (:SLOT CC 4): 26 steps (:GPR ISA.SM53::RD): 2 steps when 6 guards verified 8/8
+iadd3-i [2000] (:GPR ISA.NVSASS::RD): 2 steps when 6 guards verified 8/8
+iadd3-i [3000] (:GPR ISA.NVSASS::RD): 3 steps when 6 guards verified 8/8
+iadd3-i [2000] (:GPR ISA.NVSASS::RD): 2 steps when 6 guards verified 8/8
+iadd3-i [3000] (:GPR ISA.NVSASS::RD): 3 steps when 6 guards verified 8/8
+iadd3-i [4000] (:GPR ISA.NVSASS::RD): 4 steps when 6 guards verified 8/8
+iadd3-i [28000] (:SLOT CC 4): 26 steps (:GPR ISA.NVSASS::RD): 2 steps when 6 guards verified 8/8
 iadd3-i [0] when 2 guards verified 8/8
-lop-r [5000] (:GPR ISA.SM53::RD): 6 steps (:SLOT PR 8): 44 steps when 4 guards verified 8/8
-lop-r [12000] (:GPR ISA.SM53::RD): 6 steps (:SLOT CC 4): 29 steps (:SLOT PR 8): 44 steps when 5 guards verified 8/8
-lop-r [7000] (:GPR ISA.SM53::RD): 10 steps (:SLOT PR 8): 52 steps when 4 guards verified 8/8
-lop-r [7000] (:GPR ISA.SM53::RD): 9 steps (:SLOT PR 8): 50 steps when 4 guards verified 8/8
+lop-r [5000] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT PR 8): 44 steps when 4 guards verified 8/8
+lop-r [12000] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT CC 4): 29 steps (:SLOT PR 8): 44 steps when 5 guards verified 8/8
+lop-r [7000] (:GPR ISA.NVSASS::RD): 10 steps (:SLOT PR 8): 52 steps when 4 guards verified 8/8
+lop-r [7000] (:GPR ISA.NVSASS::RD): 9 steps (:SLOT PR 8): 50 steps when 4 guards verified 8/8
 lop-r [4000] (:SLOT PR 8): 44 steps when 4 guards verified 8/8
-lop-c [5000] (:GPR ISA.SM53::RD): 6 steps (:SLOT PR 8): 44 steps when 4 guards verified 8/8
-lop-c [12000] (:GPR ISA.SM53::RD): 6 steps (:SLOT CC 4): 29 steps (:SLOT PR 8): 44 steps when 5 guards verified 8/8
-lop-c [7000] (:GPR ISA.SM53::RD): 10 steps (:SLOT PR 8): 52 steps when 4 guards verified 8/8
-lop-c [7000] (:GPR ISA.SM53::RD): 9 steps (:SLOT PR 8): 50 steps when 4 guards verified 8/8
+lop-c [5000] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT PR 8): 44 steps when 4 guards verified 8/8
+lop-c [12000] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT CC 4): 29 steps (:SLOT PR 8): 44 steps when 5 guards verified 8/8
+lop-c [7000] (:GPR ISA.NVSASS::RD): 10 steps (:SLOT PR 8): 52 steps when 4 guards verified 8/8
+lop-c [7000] (:GPR ISA.NVSASS::RD): 9 steps (:SLOT PR 8): 50 steps when 4 guards verified 8/8
 lop-c [4000] (:SLOT PR 8): 44 steps when 4 guards verified 8/8
-lop-i [5000] (:GPR ISA.SM53::RD): 6 steps (:SLOT PR 8): 40 steps when 4 guards verified 8/8
-lop-i [12000] (:GPR ISA.SM53::RD): 6 steps (:SLOT CC 4): 26 steps (:SLOT PR 8): 40 steps when 5 guards verified 8/8
-lop-i [5000] (:GPR ISA.SM53::RD): 6 steps (:SLOT PR 8): 40 steps when 4 guards verified 8/8
-lop-i [7000] (:GPR ISA.SM53::RD): 9 steps (:SLOT PR 8): 46 steps when 4 guards verified 8/8
+lop-i [5000] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT PR 8): 40 steps when 4 guards verified 8/8
+lop-i [12000] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT CC 4): 26 steps (:SLOT PR 8): 40 steps when 5 guards verified 8/8
+lop-i [5000] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT PR 8): 40 steps when 4 guards verified 8/8
+lop-i [7000] (:GPR ISA.NVSASS::RD): 9 steps (:SLOT PR 8): 46 steps when 4 guards verified 8/8
 lop-i [4000] (:SLOT PR 8): 40 steps when 4 guards verified 8/8
-lop32i [1000] (:GPR ISA.SM53::RD): 6 steps when 4 guards verified 8/8
-lop32i [1000] (:GPR ISA.SM53::RD): 6 steps when 4 guards verified 8/8
-lop32i [2000] (:GPR ISA.SM53::RD): 9 steps when 4 guards verified 8/8
-lop32i [8000] (:GPR ISA.SM53::RD): 6 steps (:SLOT CC 4): 26 steps when 5 guards verified 8/8
+lop32i [1000] (:GPR ISA.NVSASS::RD): 6 steps when 4 guards verified 8/8
+lop32i [1000] (:GPR ISA.NVSASS::RD): 6 steps when 4 guards verified 8/8
+lop32i [2000] (:GPR ISA.NVSASS::RD): 9 steps when 4 guards verified 8/8
+lop32i [8000] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT CC 4): 26 steps when 5 guards verified 8/8
 lop32i [0] when 2 guards verified 8/8
-lop3-r [89000] (:GPR ISA.SM53::RD): 43 steps (:SLOT PR 8): 100 steps when 2 guards verified 8/8
-lop3-r [180000] (:GPR ISA.SM53::RD): 43 steps (:SLOT CC 4): 91 steps (:SLOT PR 8): 100 steps when 3 guards verified 8/8
+lop3-r [89000] (:GPR ISA.NVSASS::RD): 43 steps (:SLOT PR 8): 100 steps when 2 guards verified 8/8
+lop3-r [180000] (:GPR ISA.NVSASS::RD): 43 steps (:SLOT CC 4): 91 steps (:SLOT PR 8): 100 steps when 3 guards verified 8/8
 lop3-r [46000] (:SLOT PR 8): 100 steps when 2 guards verified 8/8
-lop3-c [43000] (:GPR ISA.SM53::RD): 43 steps when 2 guards verified 8/8
-lop3-c [134000] (:GPR ISA.SM53::RD): 43 steps (:SLOT CC 4): 91 steps when 3 guards verified 8/8
+lop3-c [43000] (:GPR ISA.NVSASS::RD): 43 steps when 2 guards verified 8/8
+lop3-c [134000] (:GPR ISA.NVSASS::RD): 43 steps (:SLOT CC 4): 91 steps when 3 guards verified 8/8
 lop3-c [0] when 2 guards verified 8/8
-lop3-i [39000] (:GPR ISA.SM53::RD): 39 steps when 2 guards verified 8/8
-lop3-i [122000] (:GPR ISA.SM53::RD): 39 steps (:SLOT CC 4): 83 steps when 3 guards verified 8/8
+lop3-i [39000] (:GPR ISA.NVSASS::RD): 39 steps when 2 guards verified 8/8
+lop3-i [122000] (:GPR ISA.NVSASS::RD): 39 steps (:SLOT CC 4): 83 steps when 3 guards verified 8/8
 lop3-i [0] when 2 guards verified 8/8
-mov-r [0] (:GPR ISA.SM53::RD): 1 steps when 1 guards verified 8/8
+mov-r [0] (:GPR ISA.NVSASS::RD): 1 steps when 1 guards verified 8/8
 mov-r [0] when 1 guards verified 8/8
-mov-c [0] (:GPR ISA.SM53::RD): 1 steps when 1 guards verified 8/8
+mov-c [0] (:GPR ISA.NVSASS::RD): 1 steps when 1 guards verified 8/8
 mov-c [0] when 1 guards verified 8/8
-mov-i [0] (:GPR ISA.SM53::RD): 1 steps when 1 guards verified 8/8
+mov-i [0] (:GPR ISA.NVSASS::RD): 1 steps when 1 guards verified 8/8
 mov-i [0] when 1 guards verified 8/8
-mov32i [0] (:GPR ISA.SM53::RD): 0 steps when 1 guards verified 8/8
+mov32i [0] (:GPR ISA.NVSASS::RD): 0 steps when 1 guards verified 8/8
 mov32i [0] when 1 guards verified 8/8
-sel-r [4000] (:GPR ISA.SM53::RD): 6 steps when 1 guards verified 8/8
+sel-r [4000] (:GPR ISA.NVSASS::RD): 6 steps when 1 guards verified 8/8
 sel-r [0] when 1 guards verified 8/8
-sel-c [4000] (:GPR ISA.SM53::RD): 6 steps when 1 guards verified 8/8
+sel-c [4000] (:GPR ISA.NVSASS::RD): 6 steps when 1 guards verified 8/8
 sel-c [0] when 1 guards verified 8/8
-sel-i [4000] (:GPR ISA.SM53::RD): 6 steps when 1 guards verified 8/8
+sel-i [4000] (:GPR ISA.NVSASS::RD): 6 steps when 1 guards verified 8/8
 sel-i [0] when 1 guards verified 8/8
 isetp-r [19000] (:SLOT PR 8): 1009 steps when 2 guards verified 8/8
 isetp-r [19000] (:SLOT PR 8): 1009 steps when 2 guards verified 8/8
@@ -92,239 +92,239 @@ isetp-c [29000] (:SLOT PR 8): 1590 steps when 2 guards verified 8/8
 isetp-i [19000] (:SLOT PR 8): 1009 steps when 2 guards verified 8/8
 isetp-i [13000] (:SLOT PR 8): 385 steps when 37 guards verified 8/8
 isetp-i [29000] (:SLOT PR 8): 1590 steps when 2 guards verified 8/8
-iset-r [8000] (:GPR ISA.SM53::RD): 277 steps when 5 guards verified 8/8
-iset-r [8000] (:GPR ISA.SM53::RD): 277 steps when 5 guards verified 8/8
-iset-r [31000] (:SLOT CC 4): 807 steps (:GPR ISA.SM53::RD): 277 steps when 5 guards verified 8/8
-iset-r [8000] (:GPR ISA.SM53::RD): 277 steps when 5 guards verified 8/8
-iset-r [15000] (:GPR ISA.SM53::RD): 471 steps when 5 guards verified 8/8
+iset-r [8000] (:GPR ISA.NVSASS::RD): 277 steps when 5 guards verified 8/8
+iset-r [8000] (:GPR ISA.NVSASS::RD): 277 steps when 5 guards verified 8/8
+iset-r [31000] (:SLOT CC 4): 807 steps (:GPR ISA.NVSASS::RD): 277 steps when 5 guards verified 8/8
+iset-r [8000] (:GPR ISA.NVSASS::RD): 277 steps when 5 guards verified 8/8
+iset-r [15000] (:GPR ISA.NVSASS::RD): 471 steps when 5 guards verified 8/8
 iset-r [0] when 2 guards verified 8/8
-iset-c [8000] (:GPR ISA.SM53::RD): 277 steps when 5 guards verified 8/8
-iset-c [8000] (:GPR ISA.SM53::RD): 277 steps when 5 guards verified 8/8
-iset-c [31000] (:SLOT CC 4): 807 steps (:GPR ISA.SM53::RD): 277 steps when 5 guards verified 8/8
-iset-c [8000] (:GPR ISA.SM53::RD): 277 steps when 5 guards verified 8/8
-iset-c [15000] (:GPR ISA.SM53::RD): 471 steps when 5 guards verified 8/8
+iset-c [8000] (:GPR ISA.NVSASS::RD): 277 steps when 5 guards verified 8/8
+iset-c [8000] (:GPR ISA.NVSASS::RD): 277 steps when 5 guards verified 8/8
+iset-c [31000] (:SLOT CC 4): 807 steps (:GPR ISA.NVSASS::RD): 277 steps when 5 guards verified 8/8
+iset-c [8000] (:GPR ISA.NVSASS::RD): 277 steps when 5 guards verified 8/8
+iset-c [15000] (:GPR ISA.NVSASS::RD): 471 steps when 5 guards verified 8/8
 iset-c [0] when 2 guards verified 8/8
-iset-i [8000] (:GPR ISA.SM53::RD): 277 steps when 5 guards verified 8/8
-iset-i [7000] (:GPR ISA.SM53::RD): 128 steps when 21 guards verified 8/8
-iset-i [31000] (:SLOT CC 4): 807 steps (:GPR ISA.SM53::RD): 277 steps when 5 guards verified 8/8
-iset-i [8000] (:GPR ISA.SM53::RD): 277 steps when 5 guards verified 8/8
-iset-i [15000] (:GPR ISA.SM53::RD): 471 steps when 5 guards verified 8/8
+iset-i [8000] (:GPR ISA.NVSASS::RD): 277 steps when 5 guards verified 8/8
+iset-i [7000] (:GPR ISA.NVSASS::RD): 128 steps when 21 guards verified 8/8
+iset-i [31000] (:SLOT CC 4): 807 steps (:GPR ISA.NVSASS::RD): 277 steps when 5 guards verified 8/8
+iset-i [8000] (:GPR ISA.NVSASS::RD): 277 steps when 5 guards verified 8/8
+iset-i [15000] (:GPR ISA.NVSASS::RD): 471 steps when 5 guards verified 8/8
 iset-i [0] when 2 guards verified 8/8
-imnmx-r [8000] (:GPR ISA.SM53::RD): 14 steps when 3 guards verified 8/8
-imnmx-r [8000] (:GPR ISA.SM53::RD): 14 steps when 3 guards verified 8/8
-imnmx-r [31000] (:SLOT CC 4): 47 steps (:GPR ISA.SM53::RD): 14 steps when 3 guards verified 8/8
+imnmx-r [8000] (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
+imnmx-r [8000] (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
+imnmx-r [31000] (:SLOT CC 4): 47 steps (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
 imnmx-r [0] when 2 guards verified 8/8
-imnmx-c [8000] (:GPR ISA.SM53::RD): 14 steps when 3 guards verified 8/8
-imnmx-c [8000] (:GPR ISA.SM53::RD): 14 steps when 3 guards verified 8/8
-imnmx-c [31000] (:SLOT CC 4): 47 steps (:GPR ISA.SM53::RD): 14 steps when 3 guards verified 8/8
+imnmx-c [8000] (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
+imnmx-c [8000] (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
+imnmx-c [31000] (:SLOT CC 4): 47 steps (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
 imnmx-c [0] when 2 guards verified 8/8
-imnmx-i [8000] (:GPR ISA.SM53::RD): 14 steps when 3 guards verified 8/8
-imnmx-i [31000] (:SLOT CC 4): 47 steps (:GPR ISA.SM53::RD): 14 steps when 3 guards verified 8/8
+imnmx-i [8000] (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
+imnmx-i [31000] (:SLOT CC 4): 47 steps (:GPR ISA.NVSASS::RD): 14 steps when 3 guards verified 8/8
 imnmx-i [0] when 2 guards verified 8/8
-shl-r [4000] (:GPR ISA.SM53::RD): 4 steps when 2 guards verified 8/8
-shl-r [2000] (:GPR ISA.SM53::RD): 2 steps when 2 guards verified 8/8
+shl-r [4000] (:GPR ISA.NVSASS::RD): 4 steps when 2 guards verified 8/8
+shl-r [2000] (:GPR ISA.NVSASS::RD): 2 steps when 2 guards verified 8/8
 shl-r [0] when 1 guards verified 8/8
-shl-c [4000] (:GPR ISA.SM53::RD): 4 steps when 2 guards verified 8/8
-shl-c [2000] (:GPR ISA.SM53::RD): 2 steps when 2 guards verified 8/8
+shl-c [4000] (:GPR ISA.NVSASS::RD): 4 steps when 2 guards verified 8/8
+shl-c [2000] (:GPR ISA.NVSASS::RD): 2 steps when 2 guards verified 8/8
 shl-c [0] when 1 guards verified 8/8
-shl-i [1000] (:GPR ISA.SM53::RD): 2 steps when 2 guards verified 8/8
-shl-i [1000] (:GPR ISA.SM53::RD): 1 steps when 2 guards verified 8/8
+shl-i [1000] (:GPR ISA.NVSASS::RD): 2 steps when 2 guards verified 8/8
+shl-i [1000] (:GPR ISA.NVSASS::RD): 1 steps when 2 guards verified 8/8
 shl-i [0] when 1 guards verified 8/8
-shr-r [4000] (:GPR ISA.SM53::RD): 4 steps when 4 guards verified 8/8
-shr-r [2000] (:GPR ISA.SM53::RD): 2 steps when 4 guards verified 8/8
-shr-r [5000] (:GPR ISA.SM53::RD): 5 steps when 4 guards verified 8/8
-shr-r [2000] (:GPR ISA.SM53::RD): 2 steps when 4 guards verified 8/8
+shr-r [4000] (:GPR ISA.NVSASS::RD): 4 steps when 4 guards verified 8/8
+shr-r [2000] (:GPR ISA.NVSASS::RD): 2 steps when 4 guards verified 8/8
+shr-r [5000] (:GPR ISA.NVSASS::RD): 5 steps when 4 guards verified 8/8
+shr-r [2000] (:GPR ISA.NVSASS::RD): 2 steps when 4 guards verified 8/8
 shr-r [0] when 1 guards verified 8/8
-shr-c [4000] (:GPR ISA.SM53::RD): 4 steps when 4 guards verified 8/8
-shr-c [2000] (:GPR ISA.SM53::RD): 2 steps when 4 guards verified 8/8
-shr-c [5000] (:GPR ISA.SM53::RD): 5 steps when 4 guards verified 8/8
-shr-c [2000] (:GPR ISA.SM53::RD): 2 steps when 4 guards verified 8/8
+shr-c [4000] (:GPR ISA.NVSASS::RD): 4 steps when 4 guards verified 8/8
+shr-c [2000] (:GPR ISA.NVSASS::RD): 2 steps when 4 guards verified 8/8
+shr-c [5000] (:GPR ISA.NVSASS::RD): 5 steps when 4 guards verified 8/8
+shr-c [2000] (:GPR ISA.NVSASS::RD): 2 steps when 4 guards verified 8/8
 shr-c [0] when 1 guards verified 8/8
-shr-i [1000] (:GPR ISA.SM53::RD): 2 steps when 4 guards verified 8/8
-shr-i [1000] (:GPR ISA.SM53::RD): 3 steps when 4 guards verified 8/8
-shr-i [2000] (:GPR ISA.SM53::RD): 3 steps when 4 guards verified 8/8
-shr-i [1000] (:GPR ISA.SM53::RD): 1 steps when 4 guards verified 8/8
+shr-i [1000] (:GPR ISA.NVSASS::RD): 2 steps when 4 guards verified 8/8
+shr-i [1000] (:GPR ISA.NVSASS::RD): 3 steps when 4 guards verified 8/8
+shr-i [2000] (:GPR ISA.NVSASS::RD): 3 steps when 4 guards verified 8/8
+shr-i [1000] (:GPR ISA.NVSASS::RD): 1 steps when 4 guards verified 8/8
 shr-i [0] when 1 guards verified 8/8
 bfe-r [0] when 2 guards verified 8/8
 bfe-c [0] when 2 guards verified 8/8
-bfe-i [2000] (:GPR ISA.SM53::RD): 9 steps when 5 guards verified 8/8
-bfe-i [1000] (:GPR ISA.SM53::RD): 4 steps when 6 guards verified 8/8
-bfe-i [13000] (:SLOT CC 4): 35 steps (:GPR ISA.SM53::RD): 9 steps when 6 guards verified 8/8
-bfe-i [3000] (:GPR ISA.SM53::RD): 12 steps when 5 guards verified 8/8
+bfe-i [2000] (:GPR ISA.NVSASS::RD): 9 steps when 5 guards verified 8/8
+bfe-i [1000] (:GPR ISA.NVSASS::RD): 4 steps when 6 guards verified 8/8
+bfe-i [13000] (:SLOT CC 4): 35 steps (:GPR ISA.NVSASS::RD): 9 steps when 6 guards verified 8/8
+bfe-i [3000] (:GPR ISA.NVSASS::RD): 12 steps when 5 guards verified 8/8
 bfe-i [0] when 2 guards verified 8/8
 bfi-r [0] when 2 guards verified 8/8
 bfi-rc [0] when 2 guards verified 8/8
 bfi-cr [0] when 2 guards verified 8/8
-bfi-i [4000] (:GPR ISA.SM53::RD): 9 steps when 2 guards verified 8/8
-bfi-i [19000] (:SLOT CC 4): 31 steps (:GPR ISA.SM53::RD): 9 steps when 2 guards verified 8/8
+bfi-i [4000] (:GPR ISA.NVSASS::RD): 9 steps when 2 guards verified 8/8
+bfi-i [19000] (:SLOT CC 4): 31 steps (:GPR ISA.NVSASS::RD): 9 steps when 2 guards verified 8/8
 bfi-i [0] when 2 guards verified 8/8
-iscadd-r [5000] (:GPR ISA.SM53::RD): 26 steps when 2 guards verified 8/8
-iscadd-r [53000] (:SLOT CC 4): 207 steps (:GPR ISA.SM53::RD): 26 steps when 3 guards verified 8/8
+iscadd-r [5000] (:GPR ISA.NVSASS::RD): 26 steps when 2 guards verified 8/8
+iscadd-r [53000] (:SLOT CC 4): 207 steps (:GPR ISA.NVSASS::RD): 26 steps when 3 guards verified 8/8
 iscadd-r [0] when 1 guards verified 8/8
-iscadd-c [5000] (:GPR ISA.SM53::RD): 26 steps when 2 guards verified 8/8
-iscadd-c [53000] (:SLOT CC 4): 207 steps (:GPR ISA.SM53::RD): 26 steps when 3 guards verified 8/8
+iscadd-c [5000] (:GPR ISA.NVSASS::RD): 26 steps when 2 guards verified 8/8
+iscadd-c [53000] (:SLOT CC 4): 207 steps (:GPR ISA.NVSASS::RD): 26 steps when 3 guards verified 8/8
 iscadd-c [0] when 1 guards verified 8/8
-iscadd-i [4000] (:GPR ISA.SM53::RD): 24 steps when 2 guards verified 8/8
-iscadd-i [46000] (:SLOT CC 4): 196 steps (:GPR ISA.SM53::RD): 24 steps when 3 guards verified 6/6
+iscadd-i [4000] (:GPR ISA.NVSASS::RD): 24 steps when 2 guards verified 8/8
+iscadd-i [46000] (:SLOT CC 4): 196 steps (:GPR ISA.NVSASS::RD): 24 steps when 3 guards verified 6/6
 iscadd-i [0] when 1 guards verified 8/8
-iscadd32i [2000] (:GPR ISA.SM53::RD): 2 steps when 2 guards verified 8/8
-iscadd32i [34000] (:SLOT CC 4): 32 steps (:GPR ISA.SM53::RD): 2 steps when 2 guards verified 8/8
+iscadd32i [2000] (:GPR ISA.NVSASS::RD): 2 steps when 2 guards verified 8/8
+iscadd32i [34000] (:SLOT CC 4): 32 steps (:GPR ISA.NVSASS::RD): 2 steps when 2 guards verified 8/8
 iscadd32i [0] when 1 guards verified 8/8
-popc-r [1000] (:GPR ISA.SM53::RD): 1 steps when 2 guards verified 8/8
-popc-r [2000] (:GPR ISA.SM53::RD): 2 steps when 2 guards verified 8/8
+popc-r [1000] (:GPR ISA.NVSASS::RD): 1 steps when 2 guards verified 8/8
+popc-r [2000] (:GPR ISA.NVSASS::RD): 2 steps when 2 guards verified 8/8
 popc-r [0] when 1 guards verified 8/8
-popc-c [1000] (:GPR ISA.SM53::RD): 1 steps when 2 guards verified 8/8
-popc-c [2000] (:GPR ISA.SM53::RD): 2 steps when 2 guards verified 8/8
+popc-c [1000] (:GPR ISA.NVSASS::RD): 1 steps when 2 guards verified 8/8
+popc-c [2000] (:GPR ISA.NVSASS::RD): 2 steps when 2 guards verified 8/8
 popc-c [0] when 1 guards verified 8/8
-popc-i [0] (:GPR ISA.SM53::RD): 0 steps when 2 guards verified 8/8
-popc-i [0] (:GPR ISA.SM53::RD): 0 steps when 2 guards verified 8/8
+popc-i [0] (:GPR ISA.NVSASS::RD): 0 steps when 2 guards verified 8/8
+popc-i [0] (:GPR ISA.NVSASS::RD): 0 steps when 2 guards verified 8/8
 popc-i [0] when 1 guards verified 8/8
-flo-r [4000] (:GPR ISA.SM53::RD): 4 steps when 4 guards verified 8/8
-flo-r [12000] (:GPR ISA.SM53::RD): 12 steps when 4 guards verified 8/8
-flo-r [11000] (:GPR ISA.SM53::RD): 11 steps when 4 guards verified 8/8
-flo-r [6000] (:GPR ISA.SM53::RD): 6 steps when 4 guards verified 8/8
+flo-r [4000] (:GPR ISA.NVSASS::RD): 4 steps when 4 guards verified 8/8
+flo-r [12000] (:GPR ISA.NVSASS::RD): 12 steps when 4 guards verified 8/8
+flo-r [11000] (:GPR ISA.NVSASS::RD): 11 steps when 4 guards verified 8/8
+flo-r [6000] (:GPR ISA.NVSASS::RD): 6 steps when 4 guards verified 8/8
 flo-r [0] when 1 guards verified 8/8
-flo-c [4000] (:GPR ISA.SM53::RD): 4 steps when 4 guards verified 8/8
-flo-c [12000] (:GPR ISA.SM53::RD): 12 steps when 4 guards verified 8/8
-flo-c [11000] (:GPR ISA.SM53::RD): 11 steps when 4 guards verified 8/8
-flo-c [6000] (:GPR ISA.SM53::RD): 6 steps when 4 guards verified 8/8
+flo-c [4000] (:GPR ISA.NVSASS::RD): 4 steps when 4 guards verified 8/8
+flo-c [12000] (:GPR ISA.NVSASS::RD): 12 steps when 4 guards verified 8/8
+flo-c [11000] (:GPR ISA.NVSASS::RD): 11 steps when 4 guards verified 8/8
+flo-c [6000] (:GPR ISA.NVSASS::RD): 6 steps when 4 guards verified 8/8
 flo-c [0] when 1 guards verified 8/8
-flo-i [0] (:GPR ISA.SM53::RD): 0 steps when 4 guards verified 8/8
-flo-i [0] (:GPR ISA.SM53::RD): 1 steps when 4 guards verified 8/8
-flo-i [0] (:GPR ISA.SM53::RD): 1 steps when 4 guards verified 8/8
-flo-i [0] (:GPR ISA.SM53::RD): 0 steps when 4 guards verified 8/8
+flo-i [0] (:GPR ISA.NVSASS::RD): 0 steps when 4 guards verified 8/8
+flo-i [0] (:GPR ISA.NVSASS::RD): 1 steps when 4 guards verified 8/8
+flo-i [0] (:GPR ISA.NVSASS::RD): 1 steps when 4 guards verified 8/8
+flo-i [0] (:GPR ISA.NVSASS::RD): 0 steps when 4 guards verified 8/8
 flo-i [0] when 1 guards verified 8/8
-imul-r [1000] (:GPR ISA.SM53::RD): 1 steps when 2 guards verified 8/8
+imul-r [1000] (:GPR ISA.NVSASS::RD): 1 steps when 2 guards verified 8/8
 imul-r [0] when 1 guards verified 8/8
-imul-c [1000] (:GPR ISA.SM53::RD): 1 steps when 2 guards verified 8/8
+imul-c [1000] (:GPR ISA.NVSASS::RD): 1 steps when 2 guards verified 8/8
 imul-c [0] when 1 guards verified 8/8
-imul-i [1000] (:GPR ISA.SM53::RD): 1 steps when 2 guards verified 8/8
+imul-i [1000] (:GPR ISA.NVSASS::RD): 1 steps when 2 guards verified 8/8
 imul-i [0] when 1 guards verified 8/8
-imul32i [1000] (:GPR ISA.SM53::RD): 1 steps when 2 guards verified 8/8
+imul32i [1000] (:GPR ISA.NVSASS::RD): 1 steps when 2 guards verified 8/8
 imul32i [0] when 1 guards verified 8/8
-imad-r [3000] (:GPR ISA.SM53::RD): 18 steps when 3 guards verified 8/8
-imad-r [5000] (:GPR ISA.SM53::RD): 30 steps when 3 guards verified 8/8
+imad-r [3000] (:GPR ISA.NVSASS::RD): 18 steps when 3 guards verified 8/8
+imad-r [5000] (:GPR ISA.NVSASS::RD): 30 steps when 3 guards verified 8/8
 imad-r [0] when 1 guards verified 8/8
-imad-rc [3000] (:GPR ISA.SM53::RD): 18 steps when 3 guards verified 8/8
-imad-rc [5000] (:GPR ISA.SM53::RD): 30 steps when 3 guards verified 8/8
+imad-rc [3000] (:GPR ISA.NVSASS::RD): 18 steps when 3 guards verified 8/8
+imad-rc [5000] (:GPR ISA.NVSASS::RD): 30 steps when 3 guards verified 8/8
 imad-rc [0] when 1 guards verified 8/8
-imad-cr [3000] (:GPR ISA.SM53::RD): 18 steps when 3 guards verified 8/8
-imad-cr [5000] (:GPR ISA.SM53::RD): 30 steps when 3 guards verified 8/8
+imad-cr [3000] (:GPR ISA.NVSASS::RD): 18 steps when 3 guards verified 8/8
+imad-cr [5000] (:GPR ISA.NVSASS::RD): 30 steps when 3 guards verified 8/8
 imad-cr [0] when 1 guards verified 8/8
-imad-i [2000] (:GPR ISA.SM53::RD): 15 steps when 3 guards verified 8/8
-imad-i [4000] (:GPR ISA.SM53::RD): 27 steps when 3 guards verified 8/8
+imad-i [2000] (:GPR ISA.NVSASS::RD): 15 steps when 3 guards verified 8/8
+imad-i [4000] (:GPR ISA.NVSASS::RD): 27 steps when 3 guards verified 8/8
 imad-i [0] when 1 guards verified 8/8
-imad32i [2000] (:GPR ISA.SM53::RD): 15 steps when 2 guards verified 8/8
+imad32i [2000] (:GPR ISA.NVSASS::RD): 15 steps when 2 guards verified 8/8
 imad32i [0] when 1 guards verified 8/8
-xmad-r [5000] (:GPR ISA.SM53::RD): 19 steps when 8 guards verified 8/8
-xmad-r [5000] (:GPR ISA.SM53::RD): 19 steps when 8 guards verified 8/8
+xmad-r [5000] (:GPR ISA.NVSASS::RD): 19 steps when 8 guards verified 8/8
+xmad-r [5000] (:GPR ISA.NVSASS::RD): 19 steps when 8 guards verified 8/8
 xmad-r [0] when 3 guards verified 8/8
-xmad-rc [5000] (:GPR ISA.SM53::RD): 19 steps when 6 guards verified 6/6
-xmad-rc [5000] (:GPR ISA.SM53::RD): 19 steps when 6 guards verified 6/6
+xmad-rc [5000] (:GPR ISA.NVSASS::RD): 19 steps when 6 guards verified 6/6
+xmad-rc [5000] (:GPR ISA.NVSASS::RD): 19 steps when 6 guards verified 6/6
 xmad-rc [0] when 3 guards verified 6/6
-xmad-cr [5000] (:GPR ISA.SM53::RD): 19 steps when 8 guards verified 6/6
-xmad-cr [5000] (:GPR ISA.SM53::RD): 19 steps when 8 guards verified 6/6
+xmad-cr [5000] (:GPR ISA.NVSASS::RD): 19 steps when 8 guards verified 6/6
+xmad-cr [5000] (:GPR ISA.NVSASS::RD): 19 steps when 8 guards verified 6/6
 xmad-cr [0] when 3 guards verified 6/6
-xmad-i [3000] (:GPR ISA.SM53::RD): 14 steps when 8 guards verified 8/8
-xmad-i [3000] (:GPR ISA.SM53::RD): 14 steps when 8 guards verified 8/8
+xmad-i [3000] (:GPR ISA.NVSASS::RD): 14 steps when 8 guards verified 8/8
+xmad-i [3000] (:GPR ISA.NVSASS::RD): 14 steps when 8 guards verified 8/8
 xmad-i [0] when 3 guards verified 8/8
-lea-lr [15000] (:GPR ISA.SM53::RD): 2 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
-lea-lr [47000] (:SLOT CC 4): 32 steps (:GPR ISA.SM53::RD): 2 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
-lea-lr [22000] (:GPR ISA.SM53::RD): 4 steps (:SLOT PR 8): 21 steps when 4 guards verified 8/8
-lea-lr [20000] (:GPR ISA.SM53::RD): 3 steps (:SLOT PR 8): 20 steps when 4 guards verified 8/8
+lea-lr [15000] (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
+lea-lr [47000] (:SLOT CC 4): 32 steps (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
+lea-lr [22000] (:GPR ISA.NVSASS::RD): 4 steps (:SLOT PR 8): 21 steps when 4 guards verified 8/8
+lea-lr [20000] (:GPR ISA.NVSASS::RD): 3 steps (:SLOT PR 8): 20 steps when 4 guards verified 8/8
 lea-lr [13000] (:SLOT PR 8): 16 steps when 4 guards verified 8/8
-lea-lc [15000] (:GPR ISA.SM53::RD): 2 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
-lea-lc [47000] (:SLOT CC 4): 32 steps (:GPR ISA.SM53::RD): 2 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
-lea-lc [22000] (:GPR ISA.SM53::RD): 4 steps (:SLOT PR 8): 21 steps when 4 guards verified 8/8
-lea-lc [20000] (:GPR ISA.SM53::RD): 3 steps (:SLOT PR 8): 20 steps when 4 guards verified 8/8
+lea-lc [15000] (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
+lea-lc [47000] (:SLOT CC 4): 32 steps (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
+lea-lc [22000] (:GPR ISA.NVSASS::RD): 4 steps (:SLOT PR 8): 21 steps when 4 guards verified 8/8
+lea-lc [20000] (:GPR ISA.NVSASS::RD): 3 steps (:SLOT PR 8): 20 steps when 4 guards verified 8/8
 lea-lc [13000] (:SLOT PR 8): 16 steps when 4 guards verified 8/8
-lea-li [15000] (:GPR ISA.SM53::RD): 2 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
-lea-li [47000] (:SLOT CC 4): 32 steps (:GPR ISA.SM53::RD): 2 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
-lea-li [22000] (:GPR ISA.SM53::RD): 4 steps (:SLOT PR 8): 21 steps when 4 guards verified 8/8
-lea-li [20000] (:GPR ISA.SM53::RD): 3 steps (:SLOT PR 8): 20 steps when 4 guards verified 8/8
+lea-li [15000] (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
+lea-li [47000] (:SLOT CC 4): 32 steps (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 16 steps when 4 guards verified 8/8
+lea-li [22000] (:GPR ISA.NVSASS::RD): 4 steps (:SLOT PR 8): 21 steps when 4 guards verified 8/8
+lea-li [20000] (:GPR ISA.NVSASS::RD): 3 steps (:SLOT PR 8): 20 steps when 4 guards verified 8/8
 lea-li [13000] (:SLOT PR 8): 16 steps when 4 guards verified 8/8
-lea-hr [10000] (:GPR ISA.SM53::RD): 2 steps (:SLOT PR 8): 13 steps when 6 guards verified 8/8
-lea-hr [33000] (:SLOT CC 4): 24 steps (:GPR ISA.SM53::RD): 2 steps (:SLOT PR 8): 13 steps when 7 guards verified 8/8
-lea-hr [17000] (:GPR ISA.SM53::RD): 4 steps (:SLOT PR 8): 18 steps when 6 guards verified 8/8
-lea-hr [35000] (:GPR ISA.SM53::RD): 7 steps (:SLOT PR 8): 33 steps when 6 guards verified 8/8
+lea-hr [10000] (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 13 steps when 6 guards verified 8/8
+lea-hr [33000] (:SLOT CC 4): 24 steps (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 13 steps when 7 guards verified 8/8
+lea-hr [17000] (:GPR ISA.NVSASS::RD): 4 steps (:SLOT PR 8): 18 steps when 6 guards verified 8/8
+lea-hr [35000] (:GPR ISA.NVSASS::RD): 7 steps (:SLOT PR 8): 33 steps when 6 guards verified 8/8
 lea-hr [9000] (:SLOT PR 8): 13 steps when 5 guards verified 8/8
-lea-hc [10000] (:GPR ISA.SM53::RD): 2 steps (:SLOT PR 8): 13 steps when 6 guards verified 8/8
-lea-hc [17000] (:GPR ISA.SM53::RD): 4 steps (:SLOT PR 8): 18 steps when 6 guards verified 8/8
-lea-hc [35000] (:GPR ISA.SM53::RD): 7 steps (:SLOT PR 8): 33 steps when 6 guards verified 8/8
-lea-hc [33000] (:SLOT CC 4): 24 steps (:GPR ISA.SM53::RD): 2 steps (:SLOT PR 8): 13 steps when 7 guards verified 8/8
+lea-hc [10000] (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 13 steps when 6 guards verified 8/8
+lea-hc [17000] (:GPR ISA.NVSASS::RD): 4 steps (:SLOT PR 8): 18 steps when 6 guards verified 8/8
+lea-hc [35000] (:GPR ISA.NVSASS::RD): 7 steps (:SLOT PR 8): 33 steps when 6 guards verified 8/8
+lea-hc [33000] (:SLOT CC 4): 24 steps (:GPR ISA.NVSASS::RD): 2 steps (:SLOT PR 8): 13 steps when 7 guards verified 8/8
 lea-hc [9000] (:SLOT PR 8): 13 steps when 5 guards verified 8/8
-shf-lr [18000] (:GPR ISA.SM53::RD): 37 steps when 4 guards verified 0/0
-shf-lr [18000] (:GPR ISA.SM53::RD): 36 steps when 4 guards verified 0/0
+shf-lr [18000] (:GPR ISA.NVSASS::RD): 37 steps when 4 guards verified 0/0
+shf-lr [18000] (:GPR ISA.NVSASS::RD): 36 steps when 4 guards verified 0/0
 shf-lr [0] when 2 guards verified 0/0
-shf-li [3000] (:GPR ISA.SM53::RD): 12 steps when 5 guards verified 8/8
-shf-li [3000] (:GPR ISA.SM53::RD): 12 steps when 4 guards verified 8/8
+shf-li [3000] (:GPR ISA.NVSASS::RD): 12 steps when 5 guards verified 8/8
+shf-li [3000] (:GPR ISA.NVSASS::RD): 12 steps when 4 guards verified 8/8
 shf-li [0] when 2 guards verified 8/8
-shf-rr [18000] (:GPR ISA.SM53::RD): 76 steps when 5 guards verified 0/0
-shf-rr [18000] (:GPR ISA.SM53::RD): 81 steps when 6 guards verified 0/0
+shf-rr [18000] (:GPR ISA.NVSASS::RD): 76 steps when 5 guards verified 0/0
+shf-rr [18000] (:GPR ISA.NVSASS::RD): 81 steps when 6 guards verified 0/0
 shf-rr [0] when 2 guards verified 8/8
-shf-ri [3000] (:GPR ISA.SM53::RD): 21 steps when 8 guards verified 8/8
-shf-ri [3000] (:GPR ISA.SM53::RD): 24 steps when 5 guards verified 8/8
+shf-ri [3000] (:GPR ISA.NVSASS::RD): 21 steps when 8 guards verified 8/8
+shf-ri [3000] (:GPR ISA.NVSASS::RD): 24 steps when 5 guards verified 8/8
 shf-ri [0] when 2 guards verified 8/8
 prmt-r [0] when 2 guards verified 8/8
 prmt-rc [0] when 2 guards verified 8/8
 prmt-cr [0] when 2 guards verified 8/8
-prmt-i [22000] (:GPR ISA.SM53::RD): 5021 steps when 10 guards verified 8/8
+prmt-i [22000] (:GPR ISA.NVSASS::RD): 5021 steps when 10 guards verified 8/8
 prmt-i [0] when 2 guards verified 8/8
-icmp-r [4000] (:GPR ISA.SM53::RD): 24 steps when 2 guards verified 8/8
-icmp-r [4000] (:GPR ISA.SM53::RD): 24 steps when 2 guards verified 8/8
+icmp-r [4000] (:GPR ISA.NVSASS::RD): 24 steps when 2 guards verified 8/8
+icmp-r [4000] (:GPR ISA.NVSASS::RD): 24 steps when 2 guards verified 8/8
 icmp-r [0] when 1 guards verified 8/8
-icmp-rc [4000] (:GPR ISA.SM53::RD): 24 steps when 2 guards verified 8/8
-icmp-rc [4000] (:GPR ISA.SM53::RD): 24 steps when 2 guards verified 8/8
+icmp-rc [4000] (:GPR ISA.NVSASS::RD): 24 steps when 2 guards verified 8/8
+icmp-rc [4000] (:GPR ISA.NVSASS::RD): 24 steps when 2 guards verified 8/8
 icmp-rc [0] when 1 guards verified 8/8
-icmp-cr [4000] (:GPR ISA.SM53::RD): 24 steps when 2 guards verified 8/8
-icmp-cr [4000] (:GPR ISA.SM53::RD): 24 steps when 2 guards verified 8/8
+icmp-cr [4000] (:GPR ISA.NVSASS::RD): 24 steps when 2 guards verified 8/8
+icmp-cr [4000] (:GPR ISA.NVSASS::RD): 24 steps when 2 guards verified 8/8
 icmp-cr [0] when 1 guards verified 8/8
-icmp-i [4000] (:GPR ISA.SM53::RD): 24 steps when 2 guards verified 8/8
-icmp-i [4000] (:GPR ISA.SM53::RD): 24 steps when 2 guards verified 8/8
+icmp-i [4000] (:GPR ISA.NVSASS::RD): 24 steps when 2 guards verified 8/8
+icmp-i [4000] (:GPR ISA.NVSASS::RD): 24 steps when 2 guards verified 8/8
 icmp-i [0] when 1 guards verified 8/8
-i2i-r [3000] (:GPR ISA.SM53::RD): 40 steps when 7 guards verified 2/2
-i2i-r [4000] (:GPR ISA.SM53::RD): 152 steps when 8 guards verified 2/2
-i2i-r [11000] (:GPR ISA.SM53::RD): 139 steps when 7 guards verified 2/2
-i2i-r [16000] (:SLOT CC 4): 153 steps (:GPR ISA.SM53::RD): 40 steps when 7 guards verified 2/2
-i2i-r [4000] (:GPR ISA.SM53::RD): 55 steps when 7 guards verified 2/2
-i2i-r [3000] (:GPR ISA.SM53::RD): 31 steps when 10 guards verified 0/0
+i2i-r [3000] (:GPR ISA.NVSASS::RD): 40 steps when 7 guards verified 2/2
+i2i-r [4000] (:GPR ISA.NVSASS::RD): 152 steps when 8 guards verified 2/2
+i2i-r [11000] (:GPR ISA.NVSASS::RD): 139 steps when 7 guards verified 2/2
+i2i-r [16000] (:SLOT CC 4): 153 steps (:GPR ISA.NVSASS::RD): 40 steps when 7 guards verified 2/2
+i2i-r [4000] (:GPR ISA.NVSASS::RD): 55 steps when 7 guards verified 2/2
+i2i-r [3000] (:GPR ISA.NVSASS::RD): 31 steps when 10 guards verified 0/0
 i2i-r [0] when 3 guards verified 2/2
-i2i-c [3000] (:GPR ISA.SM53::RD): 40 steps when 7 guards verified 4/4
-i2i-c [4000] (:GPR ISA.SM53::RD): 152 steps when 8 guards verified 4/4
-i2i-c [11000] (:GPR ISA.SM53::RD): 139 steps when 7 guards verified 4/4
-i2i-c [16000] (:SLOT CC 4): 153 steps (:GPR ISA.SM53::RD): 40 steps when 7 guards verified 4/4
-i2i-c [4000] (:GPR ISA.SM53::RD): 55 steps when 7 guards verified 4/4
-i2i-c [3000] (:GPR ISA.SM53::RD): 31 steps when 10 guards verified 0/0
+i2i-c [3000] (:GPR ISA.NVSASS::RD): 40 steps when 7 guards verified 4/4
+i2i-c [4000] (:GPR ISA.NVSASS::RD): 152 steps when 8 guards verified 4/4
+i2i-c [11000] (:GPR ISA.NVSASS::RD): 139 steps when 7 guards verified 4/4
+i2i-c [16000] (:SLOT CC 4): 153 steps (:GPR ISA.NVSASS::RD): 40 steps when 7 guards verified 4/4
+i2i-c [4000] (:GPR ISA.NVSASS::RD): 55 steps when 7 guards verified 4/4
+i2i-c [3000] (:GPR ISA.NVSASS::RD): 31 steps when 10 guards verified 0/0
 i2i-c [0] when 3 guards verified 4/4
-i2i-i [0] (:GPR ISA.SM53::RD): 11 steps when 7 guards verified 8/8
-i2i-i [0] (:GPR ISA.SM53::RD): 29 steps when 8 guards verified 8/8
-i2i-i [0] (:GPR ISA.SM53::RD): 23 steps when 7 guards verified 8/8
-i2i-i [0] (:SLOT CC 4): 11 steps (:GPR ISA.SM53::RD): 11 steps when 7 guards verified 8/8
-i2i-i [0] (:GPR ISA.SM53::RD): 11 steps when 7 guards verified 8/8
-i2i-i [0] (:GPR ISA.SM53::RD): 11 steps when 7 guards verified 8/8
+i2i-i [0] (:GPR ISA.NVSASS::RD): 11 steps when 7 guards verified 8/8
+i2i-i [0] (:GPR ISA.NVSASS::RD): 29 steps when 8 guards verified 8/8
+i2i-i [0] (:GPR ISA.NVSASS::RD): 23 steps when 7 guards verified 8/8
+i2i-i [0] (:SLOT CC 4): 11 steps (:GPR ISA.NVSASS::RD): 11 steps when 7 guards verified 8/8
+i2i-i [0] (:GPR ISA.NVSASS::RD): 11 steps when 7 guards verified 8/8
+i2i-i [0] (:GPR ISA.NVSASS::RD): 11 steps when 7 guards verified 8/8
 i2i-i [0] when 3 guards verified 8/8
-ldg [22000] (:GPR ISA.SM53::RD): 12 steps (:GPR (MIN 255 (+ ISA.SM53::RD 3))): 5 steps (:GPR (MIN 255 (+ ISA.SM53::RD 2))): 5 steps (:GPR (MIN 255 (+ ISA.SM53::RD 1))): 5 steps when 2 guards verified 8/8
-ldg [22000] (:GPR ISA.SM53::RD): 12 steps (:GPR (MIN 255 (+ ISA.SM53::RD 3))): 5 steps (:GPR (MIN 255 (+ ISA.SM53::RD 2))): 5 steps (:GPR (MIN 255 (+ ISA.SM53::RD 1))): 5 steps when 3 guards verified 8/8
+ldg [22000] (:GPR ISA.NVSASS::RD): 12 steps (:GPR (MIN 255 (+ ISA.NVSASS::RD 3))): 5 steps (:GPR (MIN 255 (+ ISA.NVSASS::RD 2))): 5 steps (:GPR (MIN 255 (+ ISA.NVSASS::RD 1))): 5 steps when 2 guards verified 8/8
+ldg [22000] (:GPR ISA.NVSASS::RD): 12 steps (:GPR (MIN 255 (+ ISA.NVSASS::RD 3))): 5 steps (:GPR (MIN 255 (+ ISA.NVSASS::RD 2))): 5 steps (:GPR (MIN 255 (+ ISA.NVSASS::RD 1))): 5 steps when 3 guards verified 8/8
 ldg [0] when 1 guards verified 8/8
 stg [0] when 6 guards verified 0/0
-pset [10000] (:GPR ISA.SM53::RD): 657 steps when 3 guards verified 8/8
-pset [37000] (:SLOT CC 4): 1783 steps (:GPR ISA.SM53::RD): 657 steps when 3 guards verified 8/8
-pset [10000] (:GPR ISA.SM53::RD): 657 steps when 3 guards verified 8/8
+pset [10000] (:GPR ISA.NVSASS::RD): 657 steps when 3 guards verified 8/8
+pset [37000] (:SLOT CC 4): 1783 steps (:GPR ISA.NVSASS::RD): 657 steps when 3 guards verified 8/8
+pset [10000] (:GPR ISA.NVSASS::RD): 657 steps when 3 guards verified 8/8
 pset [0] when 2 guards verified 8/8
 psetp [19000] (:SLOT PR 8): 1899 steps verified 8/8
-cset [11000] (:GPR ISA.SM53::RD): 670 steps when 4 guards verified 8/8
-cset [40000] (:SLOT CC 4): 1532 steps (:GPR ISA.SM53::RD): 670 steps when 4 guards verified 8/8
-cset [11000] (:GPR ISA.SM53::RD): 670 steps when 4 guards verified 8/8
+cset [11000] (:GPR ISA.NVSASS::RD): 670 steps when 4 guards verified 8/8
+cset [40000] (:SLOT CC 4): 1532 steps (:GPR ISA.NVSASS::RD): 670 steps when 4 guards verified 8/8
+cset [11000] (:GPR ISA.NVSASS::RD): 670 steps when 4 guards verified 8/8
 cset [0] when 3 guards verified 8/8
 csetp [21000] (:SLOT PR 8): 1944 steps when 1 guards verified 8/8
-p2r-r [10000] (:GPR ISA.SM53::RD): 10 steps when 2 guards verified 8/8
-p2r-r [9000] (:GPR ISA.SM53::RD): 9 steps when 2 guards verified 8/8
+p2r-r [10000] (:GPR ISA.NVSASS::RD): 10 steps when 2 guards verified 8/8
+p2r-r [9000] (:GPR ISA.NVSASS::RD): 9 steps when 2 guards verified 8/8
 p2r-r [0] when 1 guards verified 8/8
-p2r-c [10000] (:GPR ISA.SM53::RD): 10 steps when 2 guards verified 8/8
-p2r-c [9000] (:GPR ISA.SM53::RD): 9 steps when 2 guards verified 8/8
+p2r-c [10000] (:GPR ISA.NVSASS::RD): 10 steps when 2 guards verified 8/8
+p2r-c [9000] (:GPR ISA.NVSASS::RD): 9 steps when 2 guards verified 8/8
 p2r-c [0] when 1 guards verified 8/8
-p2r-i [5000] (:GPR ISA.SM53::RD): 5 steps when 2 guards verified 8/8
-p2r-i [4000] (:GPR ISA.SM53::RD): 4 steps when 2 guards verified 8/8
+p2r-i [5000] (:GPR ISA.NVSASS::RD): 5 steps when 2 guards verified 8/8
+p2r-i [4000] (:GPR ISA.NVSASS::RD): 4 steps when 2 guards verified 8/8
 p2r-i [0] when 1 guards verified 8/8
 r2p-r [7000] (:SLOT PR 8): 7 steps when 1 guards verified 8/8
 r2p-r [7000] (:SLOT CC 4): 7 steps when 1 guards verified 8/8

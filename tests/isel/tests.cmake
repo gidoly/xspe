@@ -983,7 +983,7 @@ xspe_eval_test(isel_struct ${struct_lisp} ${CMAKE_CURRENT_LIST_DIR}/structc.lisp
 xspe_lower_test(struct ${struct_lisp} ${CMAKE_CURRENT_LIST_DIR}/structc.lisp)
 # SM53's integer instructions on SPIR-V's scalar tiles (src/isel/spv.lisp, :spv-scalar) through the generic
 # front: no pair code (step 9); each plan checked on samples and proved, the others counted by reason
-set(sm53spv_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV})
+set(sm53spv_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_NVSASS_SM53} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV})
 xspe_eval_test(isel_sm53spv ${sm53spv_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53spv.lisp)
 xspe_ctil_opts(TESTS isel_sm53spv OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm53spv PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
@@ -1019,7 +1019,7 @@ xspe_ctil_opts(TESTS isel_sm53rdna OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm53rdna PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 # SM53's integer, float and constant-buffer instructions on the DXIL host's scalar/float tiles
 # (src/isel/dxil.lisp: :dxil-gpu, :dxil-float, :dxil-float-any) through host-gpu and the generic front.
-set(sm53dxil_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL})
+set(sm53dxil_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_NVSASS_SM53} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL})
 xspe_eval_test(isel_sm53dxil ${sm53dxil_lisp} ${CMAKE_CURRENT_LIST_DIR}/sm53dxil.lisp)
 xspe_ctil_opts(TESTS isel_sm53dxil OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm53dxil PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
@@ -1447,16 +1447,16 @@ set_tests_properties(isel_vux86 PROPERTIES TIMEOUT 3600
 xspe_ctil_opts(TESTS isel_vux86 OPTS --workers ${XSPE_CTIL_WORKERS})
 set_property(TEST isel_vux86 APPEND PROPERTY LABELS slow)
 # Backend-neutral Maxwell 3D -> core:gfx state sync, operations, and interface helpers (src/isel/mxgfx.lisp)
-xspe_eval_test(isel_mxgfx ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B}
+xspe_eval_test(isel_mxgfx ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B}
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${PROJECT_SOURCE_DIR}/src/isel/mxgfx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mxgfx.lisp)
 # Shared GPU host view (src/isel/host-gpu.lisp): dynamic dpb lowering and :unsafe-gated RM/RP/RZ -> RNE relaxation
-xspe_eval_test(isel_hostgpu ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B}
+xspe_eval_test(isel_hostgpu ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_NVSASS_SM53}
     ${XSPE_SPIRV} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV}
     ${PROJECT_SOURCE_DIR}/src/isel/dxil.lisp ${CMAKE_CURRENT_LIST_DIR}/hostgpu.lisp)
 # a bindless handle traced back through SM53 programs by the tracker made from the description
 # (src/isel/handles.lisp, as src/sys/nx/gpuvk.lisp makes it)
-xspe_eval_test(isel_handles ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B} ${XSPE_ISEL_CORE}
+xspe_eval_test(isel_handles ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_NVSASS_SM53} ${XSPE_ISEL_CORE}
     ${PROJECT_SOURCE_DIR}/src/isel/struct.lisp ${CMAKE_CURRENT_LIST_DIR}/handles.lisp)
 # Multi-file guest-register placement solver (Gaps 9 & 10) and per-instruction register classes with
 # zero-cost renaming (Gap 13) across CDC 6600, PowerPC/Cell PPU, A64 and x86-64 (src/isel/regclass.lisp)

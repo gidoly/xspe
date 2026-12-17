@@ -3,7 +3,7 @@
 ;;;;
 ;;;; Its "case" lines must be tests/golden/present_mxdetile.out's, the Vulkan device's.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defvar *detd* (isa.i915:make-i915-drm))
 

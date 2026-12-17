@@ -9,7 +9,7 @@
 ;;;; had before (the same tags on each program it resolves); two differ, as the description says: MOV
 ;;;; with a mask other than 1 and 15 writes nothing, and an instruction under !PT never runs.
 
-(in-package :isa.sm53)
+(in-package :isa.nvsass)
 
 (isel:define-handle-tracker hnd-track :isa sm53 :decode sm53-decode :guard sm53-guard
                             :skip sm53-sched-p :arrays ((*sm53-cb* 16384)))

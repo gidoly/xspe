@@ -6,7 +6,7 @@
 ;;   unit 2: pitch BC6H_UF16 (4x4, pitch=32 -> RGBA16F)
 ;;   unit 3: block-linear DXN1 / BC4 UNORM (5x3 -> R32_SFLOAT under pinned spec limits)
 (defpackage :present-mxdecgpu-test
-  (:use :cl :core :lib :isa.sm53)
+  (:use :cl :core :lib :dev.gpu.nvgpu :isa.nvsass)
   (:import-from :dev.gpu.nvgpu #:mx-vk-texture #:mx-vk-view #:mx-vk-swizzle #:*mx-gfx*)
   (:export #:main))
 

@@ -3,10 +3,10 @@
 
 (defvar *t-events* nil)
 
-(defun isa.sm53::mx-event (ch kind)
+(defun dev.gpu.nvgpu::mx-event (ch kind)
   (declare (ignore ch))
-  (let ((gfx isa.sm53::*mx-gfx*))
-    (cond ((= kind isa.sm53::+mx-event-draw+)
+  (let ((gfx dev.gpu.nvgpu::*mx-gfx*))
+    (cond ((= kind dev.gpu.nvgpu::+mx-event-draw+)
            (setq *t-events*
                  (append *t-events*
                          (list (list :draw (gs draw kind) (gs draw count) (gs draw first)
@@ -15,24 +15,24 @@
                                      (gs program (gfx-code shade-stage vertex) identity)
                                      (gs program (gfx-code shade-stage vertex) prefix)
                                      (gs program (gfx-code shade-stage fragment) identity))))))
-          ((= kind isa.sm53::+mx-event-clear+)
+          ((= kind dev.gpu.nvgpu::+mx-event-clear+)
            (setq *t-events*
                  (append *t-events*
                          (list (list :clear (gs clear aspects) (gs clear attachment)
                                      (gs clear write-mask)
                                      (f32-bits (gs clear r)) (f32-bits (gs clear depth))
                                      (gs clear stencil))))))
-          ((= kind isa.sm53::+mx-event-launch+)
+          ((= kind dev.gpu.nvgpu::+mx-event-launch+)
            (setq *t-events*
                  (append *t-events*
-                         (list (list :launch isa.sm53::*mx-launch-code*
-                                     (aref isa.sm53::*mx-launch-grid* 0)
-                                     (aref isa.sm53::*mx-launch-grid* 1)
-                                     (aref isa.sm53::*mx-launch-grid* 2)
-                                     (aref isa.sm53::*mx-launch-block* 0)
-                                     (aref isa.sm53::*mx-launch-block* 1)
-                                     (aref isa.sm53::*mx-launch-block* 2)
-                                     isa.sm53::*mx-launch-shared*)))))))
+                         (list (list :launch dev.gpu.nvgpu::*mx-launch-code*
+                                     (aref dev.gpu.nvgpu::*mx-launch-grid* 0)
+                                     (aref dev.gpu.nvgpu::*mx-launch-grid* 1)
+                                     (aref dev.gpu.nvgpu::*mx-launch-grid* 2)
+                                     (aref dev.gpu.nvgpu::*mx-launch-block* 0)
+                                     (aref dev.gpu.nvgpu::*mx-launch-block* 1)
+                                     (aref dev.gpu.nvgpu::*mx-launch-block* 2)
+                                     dev.gpu.nvgpu::*mx-launch-shared*)))))))
   nil)
 
 (defun t-make-ctrl (addr stage off cb size)
@@ -140,7 +140,7 @@
                    (logbitp 2 (mx-read32 (+ qmd 80)))
                    (= (mx-read32 (+ qmd (* 4 29))) (ldb (byte 32 0) (nvn-bank-gpu +nvn-stage-compute+ 0)))
                    (= (mx-read32 (+ qmd (* 4 33))) (ldb (byte 32 0) (nvn-bank-gpu +nvn-stage-compute+ 2)))
-                   isa.sm53::*mx-launch-tex-bank*)
+                   dev.gpu.nvgpu::*mx-launch-tex-bank*)
              '(t t t t 2)))
   (nvn-cmd-begin-recording cb)
   (nvn-cmd-bind-uniform-buffer cb +nvn-stage-compute+ 0 (+ gva #x4000) #x300)
@@ -150,8 +150,8 @@
   (nvn-queue-submit-commands q 1 handles)
   (nvn-queue-finish q)
   (t-check "compute UBOs in QMD slots 3 and 7"
-           (list (aref isa.sm53::*mx-launch-cb-addr* 3) (aref isa.sm53::*mx-launch-cb-size* 3)
-                 (aref isa.sm53::*mx-launch-cb-addr* 7) (aref isa.sm53::*mx-launch-cb-size* 7))
+           (list (aref dev.gpu.nvgpu::*mx-launch-cb-addr* 3) (aref dev.gpu.nvgpu::*mx-launch-cb-size* 3)
+                 (aref dev.gpu.nvgpu::*mx-launch-cb-addr* 7) (aref dev.gpu.nvgpu::*mx-launch-cb-size* 7))
            (list (+ gva #x4000) #x300 (+ gva #x5000) #x100))
 
   ;; Ounce control sections (ver #xC9): compute + task + mesh accepted; stage > 7 refused
@@ -182,7 +182,7 @@
 
   ;; Queue initializes zpass pixel counter enabled, and indirect draws expand from GPU memory
   (t-check "queue enables zpass pixel count"
-           (isa.sm53::mx-r3d (nvn-queue-channel q) (mxr :3d set-zpass-pixel-count)) 1)
+           (dev.gpu.nvgpu::mx-r3d (nvn-queue-channel q) (mxr :3d set-zpass-pixel-count)) 1)
   (let ((ind-a (+ gva #x8000))
         (ind-e (+ gva #x8100))
         (cnt-g (+ gva #x8200)))
@@ -280,8 +280,8 @@
                    '(11 19))))))
 
   ;; Wave 6: Bank 1 constants (graphics + compute), compute gl_NumWorkGroups/UBOs in bank 0, and negative/null guards
-  (flet ((cbaddr (ch grp slot) (aref isa.sm53::*mx-cb-addr* (+ (* ch 90) (* grp 18) slot)))
-         (cbsize (ch grp slot) (aref isa.sm53::*mx-cb-size* (+ (* ch 90) (* grp 18) slot)))
+  (flet ((cbaddr (ch grp slot) (aref dev.gpu.nvgpu::*mx-cb-addr* (+ (* ch 90) (* grp 18) slot)))
+         (cbsize (ch grp slot) (aref dev.gpu.nvgpu::*mx-cb-size* (+ (* ch 90) (* grp 18) slot)))
          (put-name (at s)
            (dotimes (i (length s)) (nw8 (+ at i) (char-code (char s i))))
            (nw8 (+ at (length s)) 0)
@@ -335,9 +335,9 @@
       (nvn-queue-submit-commands q 1 handles)
       (nvn-queue-finish q)
       (t-check "compute bank 1 QMD slot 1 and graphics CB1 unbind"
-               (list (logbitp 1 isa.sm53::*mx-launch-cb-on*)
-                     (= (aref isa.sm53::*mx-launch-cb-addr* 1) (+ gva #x800))
-                     (aref isa.sm53::*mx-launch-cb-size* 1)
+               (list (logbitp 1 dev.gpu.nvgpu::*mx-launch-cb-on*)
+                     (= (aref dev.gpu.nvgpu::*mx-launch-cb-addr* 1) (+ gva #x800))
+                     (aref dev.gpu.nvgpu::*mx-launch-cb-size* 1)
                      (cbaddr ch 0 1)
                      (cbaddr ch 4 1)
                      (length *t-events*)

@@ -1,7 +1,7 @@
 ;;;; grvdete.lisp - grvdet.lisp's cases on the EU guest (the reference kernel).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defvar *detd* (isa.i915:make-i915-drm))
 

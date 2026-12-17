@@ -9,7 +9,7 @@
 ;;;;      and invalidate cleanly when mx-wrote marks guest texels dirty (*mx-vk-tex-part-why*[3]).
 
 (defpackage :present-mxcont-test
-  (:use :cl :core :lib :isa.sm53)
+  (:use :cl :core :lib :dev.gpu.nvgpu :isa.nvsass)
   (:import-from :dev.gpu.nvgpu #:mx-method-index #:mx-sph-lo #:mx-color-texfmt
                 #:*mx-vk-tex-part-hits* #:*mx-vk-tex-part-misses* #:*mx-vk-tex-part-why*
                 #:*mx-vk-cont-vtex-kept* #:*mx-vk-cont-vtex-miss*)
@@ -62,8 +62,8 @@
       w))
 
   (defun code-words (items)
-    (loop for x across (isa.sm53::sm53-program
-                        (mapcar (lambda (it) (cons (intern (symbol-name (car it)) :isa.sm53) (cdr it))) items))
+    (loop for x across (isa.nvsass::sm53-program
+                        (mapcar (lambda (it) (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))) items))
           append (list (ldb (byte 32 0) x) (ldb (byte 32 32) x))))
 
   (defun mxcont-programs ()

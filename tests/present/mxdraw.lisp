@@ -24,7 +24,7 @@
 ;; (mxdrawt.lisp) against the reference device and model.
 
 (defpackage :present-mxdraw-test
-  (:use :cl :core :lib :isa.sm53)
+  (:use :cl :core :lib :dev.gpu.nvgpu :isa.nvsass)
   (:import-from :dev.gpu.nvgpu #:mx-method-index #:mx-sph-lo #:mx-color-texfmt
                 #:*mx-draws* #:*mx-vk-drawn* #:*mx-vk-unshaded* #:*mx-vk-tex-made* #:*mx-vk-why*)
   (:export #:main))
@@ -69,8 +69,8 @@
 
   (defun code-words (items)
     "ITEMS (SM53-PROGRAM) as 32-bit words, low then high"
-    (loop for x across (isa.sm53::sm53-program
-                        (mapcar (lambda (it) (cons (intern (symbol-name (car it)) :isa.sm53) (cdr it))) items))
+    (loop for x across (isa.nvsass::sm53-program
+                        (mapcar (lambda (it) (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))) items))
           append (list (ldb (byte 32 0) x) (ldb (byte 32 32) x))))
 
   (defun mxdraw-programs ()

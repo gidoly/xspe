@@ -16,9 +16,9 @@ if(XSPE_SCARLETNX_DIR)
     add_custom_target(sm53-regen
         COMMAND sailscaf --isa sm53 --decode ${sg_dir}/sm53.decode --roots ${sg_dir}/sail/sm53.roots
             --names ${CMAKE_CURRENT_SOURCE_DIR}/sm53.names
-            --enc ${PROJECT_SOURCE_DIR}/src/isa/sm53/gen/enc.lisp
-            --stubs ${PROJECT_SOURCE_DIR}/src/isa/sm53/gen/stubs.lisp ${sm53_sail}
-        COMMENT "Regenerating src/isa/sm53/gen/enc.lisp from ScarletNX's Sail")
+            --enc ${PROJECT_SOURCE_DIR}/src/isa/nvsass/gen/sm53-enc.lisp
+            --stubs ${PROJECT_SOURCE_DIR}/src/isa/nvsass/gen/sm53-stubs.lisp ${sm53_sail}
+        COMMENT "Regenerating src/isa/nvsass/gen/sm53-enc.lisp from ScarletNX's Sail")
     add_custom_target(sm86-regen
         COMMAND sailscaf --isa sm86 --width 128 --opcode-at 0 --guard 12 --operands sm86
             --decode ${sg_dir}/sm86.decode --roots ${sg_dir}/sail/sm86.roots

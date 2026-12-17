@@ -1,13 +1,13 @@
 ;;;; gpucomp-sm53.lisp - SM53 compute runner (+mx-event-launch+) for Switch.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Loaded after gpucomp.lisp when isa.sm53 is present.
+;;;; Loaded after gpucomp.lisp when isa.nvsass sm53 is present.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun mx-sm53-op-id (name)
-    (core::insn-index (core::find-insn 'isa.sm53::sm53 name))))
+    (core::insn-index (core::find-insn 'isa.nvsass::sm53 (intern (symbol-name name) :isa.nvsass)))))
 
 ;;; ---- SM53 compute execution (+mx-event-launch+) ------------------------------------------------------------
 ;;; Executes Maxwell compute dispatches (MAXWELL_COMPUTE_B QMD 1.7) synchronously against 40-bit GMMU memory,
@@ -49,7 +49,7 @@
   (prog-max 0 :type (unsigned-byte 32))
   (wr-lo #xFFFFFFFFFFFFFFFF :type (unsigned-byte 64))
   (wr-hi 0 :type (unsigned-byte 64))
-  (lane (make-sm53) :type sm53))
+  (lane (isa.nvsass::make-sm53) :type isa.nvsass::sm53))
 (declaim (type mx-comp-state *mx-comp*))
 (defparameter *mx-comp* (make-mx-comp-state))
 
@@ -63,13 +63,13 @@
 (defun mx-comp-fetch (st code pc)
   "ensure instruction word PC from GPU address CODE is fetched and decoded in ST -> opcode index"
   (declare (type mx-comp-state st) (type (unsigned-byte 64) code) (type (unsigned-byte 32) pc))
-  (when (>= pc dev.gpu.nvgpu::+mx-comp-max-insns+) (return-from mx-comp-fetch #xFFFFFFFF))
+  (when (>= pc +mx-comp-max-insns+) (return-from mx-comp-fetch #xFFFFFFFF))
   (let ((op (aref (mxc-prog-op st) pc)))
     (declare (type (unsigned-byte 32) op))
     (when (/= op #xFFFFFFFF) (return-from mx-comp-fetch op))
     (let* ((ea (wrap 64 (+ code (* pc 8))))
-           (w (logior (dev.gpu.nvgpu::mx-gpu-read32 ea) (ash (dev.gpu.nvgpu::mx-gpu-read32 (+ ea 4)) 32)))
-           (dec (isa.sm53::sm53-decode w)))
+           (w (logior (mx-gpu-read32 ea) (ash (mx-gpu-read32 (+ ea 4)) 32)))
+           (dec (isa.nvsass::sm53-decode w)))
       (declare (type (unsigned-byte 64) ea w) (type (unsigned-byte 32) dec))
       (setf (aref (mxc-prog-word st) pc) w
             (aref (mxc-prog-op st) pc) dec)
@@ -108,7 +108,7 @@
 
 (defun mx-comp-cbuf (bank off)
   (declare (type (unsigned-byte 32) bank off))
-  (aref *sm53-cb* (+ (* (logand bank 31) +cb-words+) (logand (ash off -2) #x3FFF))))
+  (aref isa.nvsass::*sm53-cb* (+ (* (logand bank 31) isa.nvsass::+cb-words+) (logand (ash off -2) #x3FFF))))
 
 (defun mx-comp-set-pred (pr-arr t-idx pd val)
   (declare (type (simple-array (unsigned-byte 8) (1024)) pr-arr)
@@ -131,7 +131,7 @@
                 (wbase (ash w-idx 13))
                 (pc (aref (mxc-pc st) t-idx))
                 (op (mx-comp-fetch st code pc))
-                (word (if (< pc dev.gpu.nvgpu::+mx-comp-max-insns+) (aref (mxc-prog-word st) pc) 0))
+                (word (if (< pc +mx-comp-max-insns+) (aref (mxc-prog-word st) pc) 0))
                 (r (mxc-r st))
                 (pr (aref (mxc-pr st) t-idx))
                 (gp (ldb (byte 3 16) word))
@@ -165,7 +165,7 @@
                          (type (signed-byte 32) off) (type (unsigned-byte 64) ea))
                 (if (< size 4)
                     (when (< rd 255)
-                      (setf (aref r (+ wbase (ash rd 5) lane)) (dev.gpu.nvgpu::mx-comp-gmmu-load-sub ea size)))
+                      (setf (aref r (+ wbase (ash rd 5) lane)) (mx-comp-gmmu-load-sub ea size)))
                     (let ((nw (case size (5 2) ((6 7) 4) (t 1))))
                       (declare (type (unsigned-byte 32) nw))
                       (dotimes (k nw)
@@ -173,7 +173,7 @@
                           (declare (type (unsigned-byte 32) dr))
                           (when (< dr 255)
                             (setf (aref r (+ wbase (ash dr 5) lane))
-                                  (dev.gpu.nvgpu::mx-comp-gmmu-read32 (wrap 64 (+ ea (* k 4))))))))))
+                                  (mx-comp-gmmu-read32 (wrap 64 (+ ea (* k 4))))))))))
                 (setf (aref (mxc-pc st) t-idx) (mx-comp-step-pc pc))
                 (return-from mx-comp-fallback-lane nil)))
              ((= op ,(op 'stg))
@@ -193,7 +193,7 @@
                       (dotimes (k nw)
                         (let ((sr (logand (+ rd k) 255)))
                           (declare (type (unsigned-byte 32) sr))
-                          (dev.gpu.nvgpu::mx-comp-gmmu-write32 (wrap 64 (+ ea (* k 4)))
+                          (mx-comp-gmmu-write32 (wrap 64 (+ ea (* k 4)))
                                                 (if (= sr 255) 0 (aref r (+ wbase (ash sr 5) lane))))))
                       (mx-comp-note-write st ea (* nw 4))))
                 (setf (aref (mxc-pc st) t-idx) (mx-comp-step-pc pc))
@@ -205,7 +205,7 @@
                      (ra1 (if (< ra 254) (+ ra 1) 255))
                      (hi (if (or (= e 0) (= ra1 255)) 0 (aref r (+ wbase (ash ra1 5) lane))))
                      (ea (wrap 64 (+ (logior lo (ash hi 32)) off)))
-                     (old (dev.gpu.nvgpu::mx-comp-gmmu-read32 ea))
+                     (old (mx-comp-gmmu-read32 ea))
                      (new old))
                 (declare (type (unsigned-byte 32) rd ra rb e lo ra1 hi old new)
                          (type (signed-byte 32) off) (type (unsigned-byte 64) ea))
@@ -221,13 +221,13 @@
                          (bv (if (= rb 255) 0 (aref r (+ wbase (ash rb 5) lane)))))
                      (declare (type (unsigned-byte 32) aop asz bv))
                      (when (= aop 10) (setq aop 0))
-                     (setq new (isa.sm53::atomic-int-step aop asz old bv))))
+                     (setq new (isa.nvsass::atomic-int-step aop asz old bv))))
                   (t
                    (let ((aop (ldb (byte 3 23) word)) (asz (ldb (byte 3 20) word))
                          (dv (if (= rd 255) 0 (aref r (+ wbase (ash rd 5) lane)))))
                      (declare (type (unsigned-byte 32) aop asz dv))
-                     (setq new (isa.sm53::atomic-int-step aop asz old dv)))))
-                (dev.gpu.nvgpu::mx-comp-gmmu-write32 ea new)
+                     (setq new (isa.nvsass::atomic-int-step aop asz old dv)))))
+                (mx-comp-gmmu-write32 ea new)
                 (mx-comp-note-write st ea 4)
                 (when (and (/= op ,(op 'red)) (< rd 255))
                   (setf (aref r (+ wbase (ash rd 5) lane)) old))
@@ -235,10 +235,10 @@
                 (return-from mx-comp-fallback-lane nil))))
            ;; General SM53 fallback via ISA.SM53::SM53-LANE-STEP
            (let* ((cpu (mxc-lane st))
-                  (cr (sm53-r cpu))
-                  (ck (sm53-crs-kind cpu))
-                  (ct (sm53-crs-target cpu))
-                  (sv (sm53-sv cpu))
+                  (cr (isa.nvsass::sm53-r cpu))
+                  (ck (isa.nvsass::sm53-crs-kind cpu))
+                  (ct (isa.nvsass::sm53-crs-target cpu))
+                  (sv (isa.nvsass::sm53-sv cpu))
                   (depth (aref (mxc-crs-depth st) t-idx))
                   (cbase (ash t-idx 4))
                   (tx (aref (mxc-tid-x st) t-idx))
@@ -248,34 +248,34 @@
              (dotimes (reg n-regs)
                (setf (aref cr reg) (aref r (+ wbase (ash reg 5) lane))))
              (setf (aref cr 255) 0
-                   (sm53-pr cpu) (logior pr #x80)
-                   (sm53-cc cpu) (logand (aref (mxc-cc st) t-idx) 15)
-                   (sm53-lane cpu) lane
-                   (sm53-pc cpu) (wrap 64 (+ code (* pc 8)))
-                   (sm53-code cpu) code
-                   (sm53-region cpu) region
-                   (sm53-done cpu) 0
-                   (sm53-killed cpu) 0
-                   (sm53-exc cpu) 0
-                   (sm53-crs-depth cpu) depth
-                   (aref sv +sr-tid+) (logior tx (ash ty 16) (ash tz 26))
-                   (aref sv +sr-tid-x+) tx (aref sv +sr-tid-y+) ty (aref sv +sr-tid-z+) tz
-                   (aref sv +sr-ctaid-x+) bx (aref sv +sr-ctaid-y+) by (aref sv +sr-ctaid-z+) bz)
+                   (isa.nvsass::sm53-pr cpu) (logior pr #x80)
+                   (isa.nvsass::sm53-cc cpu) (logand (aref (mxc-cc st) t-idx) 15)
+                   (isa.nvsass::sm53-lane cpu) lane
+                   (isa.nvsass::sm53-pc cpu) (wrap 64 (+ code (* pc 8)))
+                   (isa.nvsass::sm53-code cpu) code
+                   (isa.nvsass::sm53-region cpu) region
+                   (isa.nvsass::sm53-done cpu) 0
+                   (isa.nvsass::sm53-killed cpu) 0
+                   (isa.nvsass::sm53-exc cpu) 0
+                   (isa.nvsass::sm53-crs-depth cpu) depth
+                   (aref sv isa.nvsass::+sr-tid+) (logior tx (ash ty 16) (ash tz 26))
+                   (aref sv isa.nvsass::+sr-tid-x+) tx (aref sv isa.nvsass::+sr-tid-y+) ty (aref sv isa.nvsass::+sr-tid-z+) tz
+                   (aref sv isa.nvsass::+sr-ctaid-x+) bx (aref sv isa.nvsass::+sr-ctaid-y+) by (aref sv isa.nvsass::+sr-ctaid-z+) bz)
              (dotimes (k depth)
                (setf (aref ck k) (aref (mxc-crs-kind st) (+ cbase k))
                      (aref ct k) (aref (mxc-crs-target st) (+ cbase k))))
-             (isa.sm53::sm53-lane-step cpu word)
+             (isa.nvsass::sm53-lane-step cpu word)
              (dotimes (reg n-regs)
                (setf (aref r (+ wbase (ash reg 5) lane)) (aref cr reg)))
-             (setf (aref (mxc-pr st) t-idx) (logior (sm53-pr cpu) #x80)
-                   (aref (mxc-cc st) t-idx) (sm53-cc cpu)
-                   (aref (mxc-crs-depth st) t-idx) (sm53-crs-depth cpu))
-             (dotimes (k (sm53-crs-depth cpu))
+             (setf (aref (mxc-pr st) t-idx) (logior (isa.nvsass::sm53-pr cpu) #x80)
+                   (aref (mxc-cc st) t-idx) (isa.nvsass::sm53-cc cpu)
+                   (aref (mxc-crs-depth st) t-idx) (isa.nvsass::sm53-crs-depth cpu))
+             (dotimes (k (isa.nvsass::sm53-crs-depth cpu))
                (setf (aref (mxc-crs-kind st) (+ cbase k)) (aref ck k)
                      (aref (mxc-crs-target st) (+ cbase k)) (aref ct k)))
-             (if (or (= (sm53-done cpu) 1) (/= (sm53-exc cpu) 0))
+             (if (or (= (isa.nvsass::sm53-done cpu) 1) (/= (isa.nvsass::sm53-exc cpu) 0))
                  (setf (aref (mxc-done st) t-idx) 1)
-                 (let ((npc (wrap 32 (ash (wrap 64 (- (sm53-pc cpu) code)) -3))))
+                 (let ((npc (wrap 32 (ash (wrap 64 (- (isa.nvsass::sm53-pc cpu) code)) -3))))
                    (declare (type (unsigned-byte 32) npc))
                    (setf (aref (mxc-pc st) t-idx) npc)))))
          nil)
@@ -327,7 +327,7 @@
                        (when (= conv-mask full-mask) (setq conv-all 1 conv-pc min-pc))))
                  (when (= active-mask 0) (return))
                  (let* ((op (mx-comp-fetch st code min-pc))
-                        (word (if (< min-pc dev.gpu.nvgpu::+mx-comp-max-insns+) (aref (mxc-prog-word st) min-pc) 0))
+                        (word (if (< min-pc +mx-comp-max-insns+) (aref (mxc-prog-word st) min-pc) 0))
                         (next-pc (mx-comp-step-pc min-pc))
                         (gp (ldb (byte 3 16) word))
                         (gn (ldb (byte 1 19) word))
@@ -667,7 +667,7 @@
                                   (declare (type (unsigned-byte 32) dr))
                                   (when (< dr 255)
                                     (setf (aref r (+ wbase (ash dr 5) l))
-                                          (aref *sm53-shared* (mod (+ wi k) +shared-words+)))))))))
+                                          (aref isa.nvsass::*sm53-shared* (mod (+ wi k) isa.nvsass::+shared-words+)))))))))
                         (adv next-pc)))
                      ((and (= op ,(op 'sts)) (>= (ldb (byte 3 48) word) 4))
                       (let* ((rd (ldb (byte 8 0) word)) (ra (ldb (byte 8 8) word))
@@ -682,7 +682,7 @@
                               (dotimes (k nw)
                                 (let ((sr (logand (+ rd k) 255)))
                                   (declare (type (unsigned-byte 32) sr))
-                                  (setf (aref *sm53-shared* (mod (+ wi k) +shared-words+))
+                                  (setf (aref isa.nvsass::*sm53-shared* (mod (+ wi k) isa.nvsass::+shared-words+))
                                         (if (= sr 255) 0 (aref r (+ wbase (ash sr 5) l)))))))))
                         (adv next-pc)))
                      (t (setq fast 0)))
@@ -693,7 +693,7 @@
                          (mx-comp-fallback-lane st code region bx by bz w-idx l n-regs)))))))))
          nil)
 
-       (defun dev.gpu.nvgpu::mx-comp-launch (p ch)
+       (defun mx-comp-launch (p ch)
          "execute a Maxwell compute dispatch (*MX-LAUNCH-*) on channel CH against 40-bit GMMU memory"
          (declare (type present:present p) (type (unsigned-byte 32) ch))
          (let* ((gx (aref *mx-launch-grid* 0)) (gy (aref *mx-launch-grid* 1)) (gz (aref *mx-launch-grid* 2))
@@ -701,8 +701,8 @@
                 (n-thr (* tx ty tz))
                 (code *mx-launch-code*))
            (declare (type (unsigned-byte 32) gx gy gz tx ty tz n-thr) (type (unsigned-byte 64) code))
-           (when (or (= gx 0) (= gy 0) (= gz 0) (= n-thr 0) (> n-thr dev.gpu.nvgpu::+mx-comp-max-threads+) (= code 0))
-             (return-from dev.gpu.nvgpu::mx-comp-launch nil))
+           (when (or (= gx 0) (= gy 0) (= gz 0) (= n-thr 0) (> n-thr +mx-comp-max-threads+) (= code 0))
+             (return-from mx-comp-launch nil))
            (when (= (present:pr-open p) 1) (mx-flush-targets))
            ;; copy bound constant buffers c[0..7] into *sm53-cb*
            (dotimes (b 8)
@@ -710,16 +710,16 @@
                (let* ((addr (aref *mx-launch-cb-addr* b))
                       (sz (min #x10000 (aref *mx-launch-cb-size* b)))
                       (nw (ash sz -2))
-                      (base (* b +cb-words+)))
+                      (base (* b isa.nvsass::+cb-words+)))
                  (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) sz nw base))
                  (dotimes (k nw)
-                   (setf (aref *sm53-cb* (+ base k)) (mx-read32 (wrap 64 (+ addr (* 4 k)))))))))
+                   (setf (aref isa.nvsass::*sm53-cb* (+ base k)) (mx-read32 (wrap 64 (+ addr (* 4 k)))))))))
            (let* ((st *mx-comp*)
                   (region (mx-addr (reg-comp ch set-program-region-a) (reg-comp ch set-program-region-b)))
                   (n-warps (floor (+ n-thr 31) 32))
                   (qregs (mxq *mx-qmd* register-count))
                   (n-regs (if (= qregs 0) 64 (min 255 (+ qregs 8))))
-                  (sh-words (min +shared-words+ (floor (+ *mx-launch-shared* 3) 4)))
+                  (sh-words (min isa.nvsass::+shared-words+ (floor (+ *mx-launch-shared* 3) 4)))
                   (r (mxc-r st))
                   (pr-arr (mxc-pr st))
                   (cc-arr (mxc-cc st))
@@ -749,7 +749,7 @@
              (dotimes (bz gz)
                (dotimes (by gy)
                  (dotimes (bx gx)
-                   (dotimes (s sh-words) (setf (aref *sm53-shared* s) 0))
+                   (dotimes (s sh-words) (setf (aref isa.nvsass::*sm53-shared* s) 0))
                    (dotimes (w n-warps)
                      (let ((wbase (ash w 13))
                            (nl (min 32 (- n-thr (ash w 5)))))

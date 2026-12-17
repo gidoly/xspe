@@ -1,7 +1,7 @@
 ;; mxclear.lisp against the reference device and Vulkan model: verifies layered image creation,
 ;; partial stencil clears (layer 0 and layer 2), masked colour clear on layer 2, and OOB layer skip.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defun present-mxcleart-run ()
   (let ((model (isa.vk:make-vk-model)))

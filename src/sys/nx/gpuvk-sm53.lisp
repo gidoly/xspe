@@ -1,9 +1,9 @@
 ;;;; gpuvk-sm53.lisp - SM53 SPIR-V translator (MXSPV) and bindless handle tracker for Switch.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Loaded before gpuvk.lisp when isa.sm53 is present.
+;;;; Loaded before gpuvk.lisp when isa.nvsass sm53 is present.
 
-(in-package :isa.sm53)
+(in-package :isa.nvsass)
 
 ;;; ---- the programs (step 9f) ----------------------------------------------------------------------------------
 ;;; The translator of the build (src/isel/spvxl.lisp) on SM53: the attribute spaces as the stage's interface
@@ -32,7 +32,7 @@
 (defmacro mx-define-spv ()
   (when (find-package :sm86vk)
     (return-from mx-define-spv nil))
-  `(isel:define-spv-translator mxspv :isa isa.sm53::sm53 :combine isa.sm53::*sm53-modifier-sets*
+  `(isel:define-spv-translator mxspv :isa isa.nvsass::sm53 :combine isa.nvsass::*sm53-modifier-sets*
      :hosts ,(let ((fma (and (isa.vk:vk-extension "VK_KHR_shader_fma") (isa.vk:vk-feature isa.vk::shader-fma-float32)))
                    (mle (eq (build-value :mode :hle) :mle)))
                (cond ((and fma mle) '(:spv-float-flush-fma :spv-float-fma))
@@ -44,73 +44,73 @@
                             (and (isa.vk:vk-limit isa.vk::shader-denorm-flush-to-zero-float32) '(:denorm-flush))
                             (and (isa.vk:vk-extension "VK_KHR_shader_fma") (isa.vk:vk-feature isa.vk::shader-fma-float32)
                                  '(:fma)))
-     :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
-     :io (:in isa.sm53::ain :out isa.sm53::aout :handles isa.sm53::th)
-     :track-handle isa.sm53::mx-sm53-track-handle
-     :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
-     :names (isa.sm53::exit
-             isa.sm53::mov-r isa.sm53::mov-c isa.sm53::mov-i isa.sm53::mov32i
-             isa.sm53::iadd-r isa.sm53::iadd-c isa.sm53::iadd-i isa.sm53::iadd32i isa.sm53::iadd3-r
-             isa.sm53::lop-r isa.sm53::lop-c isa.sm53::lop32i
-             isa.sm53::sel-r isa.sm53::sel-c
-             isa.sm53::isetp-r isa.sm53::isetp-c isa.sm53::isetp-i isa.sm53::iset-r isa.sm53::imnmx-r
-             isa.sm53::shl-i isa.sm53::shr-i isa.sm53::shl-r
-             isa.sm53::iscadd-r isa.sm53::iscadd32i isa.sm53::popc-r
-             isa.sm53::imul-r isa.sm53::imad-r isa.sm53::xmad-r isa.sm53::lea-lr isa.sm53::shf-lr
-             isa.sm53::icmp-r isa.sm53::i2i-r
-             isa.sm53::pset isa.sm53::psetp
-             isa.sm53::bra
-             isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fmul-r isa.sm53::ffma-r isa.sm53::fmnmx-r
-             isa.sm53::fsetp-r isa.sm53::fset-r isa.sm53::fcmp-r isa.sm53::rro-r isa.sm53::fchk-r isa.sm53::mufu
-             isa.sm53::ald isa.sm53::ast isa.sm53::ipa
-             isa.sm53::texs isa.sm53::tlds isa.sm53::tld4s isa.sm53::tex isa.sm53::tld
-             isa.sm53::tex-b isa.sm53::tld-b isa.sm53::txq-b
+     :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+     :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
+     :track-handle isa.nvsass::mx-sm53-track-handle
+     :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
+     :names (isa.nvsass::exit
+             isa.nvsass::mov-r isa.nvsass::mov-c isa.nvsass::mov-i isa.nvsass::mov32i
+             isa.nvsass::iadd-r isa.nvsass::iadd-c isa.nvsass::iadd-i isa.nvsass::iadd32i isa.nvsass::iadd3-r
+             isa.nvsass::lop-r isa.nvsass::lop-c isa.nvsass::lop32i
+             isa.nvsass::sel-r isa.nvsass::sel-c
+             isa.nvsass::isetp-r isa.nvsass::isetp-c isa.nvsass::isetp-i isa.nvsass::iset-r isa.nvsass::imnmx-r
+             isa.nvsass::shl-i isa.nvsass::shr-i isa.nvsass::shl-r
+             isa.nvsass::iscadd-r isa.nvsass::iscadd32i isa.nvsass::popc-r
+             isa.nvsass::imul-r isa.nvsass::imad-r isa.nvsass::xmad-r isa.nvsass::lea-lr isa.nvsass::shf-lr
+             isa.nvsass::icmp-r isa.nvsass::i2i-r
+             isa.nvsass::pset isa.nvsass::psetp
+             isa.nvsass::bra
+             isa.nvsass::fadd-r isa.nvsass::fadd-c isa.nvsass::fmul-r isa.nvsass::ffma-r isa.nvsass::fmnmx-r
+             isa.nvsass::fsetp-r isa.nvsass::fset-r isa.nvsass::fcmp-r isa.nvsass::rro-r isa.nvsass::fchk-r isa.nvsass::mufu
+             isa.nvsass::ald isa.nvsass::ast isa.nvsass::ipa
+             isa.nvsass::texs isa.nvsass::tlds isa.nvsass::tld4s isa.nvsass::tex isa.nvsass::tld
+             isa.nvsass::tex-b isa.nvsass::tld-b isa.nvsass::txq-b
              ;; FMUL and FSETP with a constant: refusals of step 9f's corpus that need no new feature (F2I and
              ;; ISCADD with a constant have no plan yet: no gain)
-             isa.sm53::fmul-c isa.sm53::fsetp-c
+             isa.nvsass::fmul-c isa.nvsass::fsetp-c
              ;; the described instructions that a Switch game's 8248 programs use, and NOP and DEPBAR: with an
              ;; instruction outside this list, a program is refused at its first use (reason 2), so the corpus
              ;; test names the first instruction that has no plan, not the first that is not listed
-             isa.sm53::ffma-cr isa.sm53::ffma-rc isa.sm53::ffma-i isa.sm53::fmul-i isa.sm53::fmul32i
-             isa.sm53::fadd-i isa.sm53::fadd32i isa.sm53::fmnmx-c isa.sm53::fmnmx-i isa.sm53::fsetp-i
-             isa.sm53::fset-i isa.sm53::fset-c isa.sm53::fcmp-cr isa.sm53::csetp
-             isa.sm53::f2f-r isa.sm53::f2f-c isa.sm53::f2i-r isa.sm53::f2i-c isa.sm53::i2f-r isa.sm53::i2f-c
-             isa.sm53::i2i-c isa.sm53::dmul-r isa.sm53::dfma-r isa.sm53::dadd-r
-             isa.sm53::sel-i isa.sm53::lop-i isa.sm53::lop3-r isa.sm53::lop3-i isa.sm53::lop3-c
-             isa.sm53::xmad-i isa.sm53::xmad-cr isa.sm53::xmad-rc isa.sm53::iscadd-i isa.sm53::iscadd-c
-             isa.sm53::iadd3-i isa.sm53::imnmx-i isa.sm53::icmp-i isa.sm53::icmp-cr isa.sm53::lea-li isa.sm53::shf-rr
-             isa.sm53::shr-r isa.sm53::shr-c isa.sm53::iset-i isa.sm53::iset-c
-             isa.sm53::bfi-i isa.sm53::bfi-r isa.sm53::bfi-rc isa.sm53::bfi-cr
-             isa.sm53::bfe-i isa.sm53::bfe-r isa.sm53::bfe-c
-             isa.sm53::prmt-r isa.sm53::prmt-rc isa.sm53::prmt-cr isa.sm53::prmt-i
-             isa.sm53::r2p-i isa.sm53::r2p-r isa.sm53::r2p-c
-             isa.sm53::p2r-i isa.sm53::p2r-r isa.sm53::p2r-c isa.sm53::s2r
-             isa.sm53::ldc isa.sm53::ldg isa.sm53::stg isa.sm53::ldl isa.sm53::stl
-             isa.sm53::ssy isa.sm53::sync isa.sm53::pbk isa.sm53::brk isa.sm53::brx isa.sm53::kil
-             isa.sm53::cal isa.sm53::jcal isa.sm53::pret isa.sm53::ret isa.sm53::pcnt isa.sm53::pexit isa.sm53::cont
-             isa.sm53::bpt
-             isa.sm53::shl-c isa.sm53::imul-c isa.sm53::imul-i isa.sm53::imul32i
-             isa.sm53::imad-rc isa.sm53::imad-cr isa.sm53::imad-i isa.sm53::imad32i
-             isa.sm53::iadd3-c isa.sm53::imnmx-c
-             isa.sm53::popc-c isa.sm53::popc-i isa.sm53::flo-r isa.sm53::flo-c isa.sm53::flo-i
-             isa.sm53::lea-lc isa.sm53::lea-hr isa.sm53::lea-hc isa.sm53::shf-li isa.sm53::shf-ri
-             isa.sm53::icmp-rc isa.sm53::i2i-i isa.sm53::cset
-             isa.sm53::ffma32i isa.sm53::f2f-i isa.sm53::f2i-i isa.sm53::i2f-i
-             isa.sm53::dadd-c isa.sm53::dadd-i isa.sm53::dmul-c isa.sm53::dmul-i
-             isa.sm53::dfma-rc isa.sm53::dfma-cr isa.sm53::dfma-i
-             isa.sm53::dmnmx-r isa.sm53::dmnmx-c isa.sm53::dmnmx-i
-             isa.sm53::dset-r isa.sm53::dset-c isa.sm53::dset-i
-             isa.sm53::dsetp-r isa.sm53::dsetp-c isa.sm53::dsetp-i
-             isa.sm53::rro-c isa.sm53::rro-i isa.sm53::fcmp-rc isa.sm53::fcmp-i isa.sm53::fchk-c isa.sm53::fchk-i
-             isa.sm53::isberd isa.sm53::txq isa.sm53::tld4 isa.sm53::tld4-b
-             isa.sm53::al2p isa.sm53::cs2r
-             isa.sm53::nop isa.sm53::depbar isa.sm53::bar isa.sm53::membar
-             isa.sm53::cctl isa.sm53::cctll isa.sm53::ide)))
+             isa.nvsass::ffma-cr isa.nvsass::ffma-rc isa.nvsass::ffma-i isa.nvsass::fmul-i isa.nvsass::fmul32i
+             isa.nvsass::fadd-i isa.nvsass::fadd32i isa.nvsass::fmnmx-c isa.nvsass::fmnmx-i isa.nvsass::fsetp-i
+             isa.nvsass::fset-i isa.nvsass::fset-c isa.nvsass::fcmp-cr isa.nvsass::csetp
+             isa.nvsass::f2f-r isa.nvsass::f2f-c isa.nvsass::f2i-r isa.nvsass::f2i-c isa.nvsass::i2f-r isa.nvsass::i2f-c
+             isa.nvsass::i2i-c isa.nvsass::dmul-r isa.nvsass::dfma-r isa.nvsass::dadd-r
+             isa.nvsass::sel-i isa.nvsass::lop-i isa.nvsass::lop3-r isa.nvsass::lop3-i isa.nvsass::lop3-c
+             isa.nvsass::xmad-i isa.nvsass::xmad-cr isa.nvsass::xmad-rc isa.nvsass::iscadd-i isa.nvsass::iscadd-c
+             isa.nvsass::iadd3-i isa.nvsass::imnmx-i isa.nvsass::icmp-i isa.nvsass::icmp-cr isa.nvsass::lea-li isa.nvsass::shf-rr
+             isa.nvsass::shr-r isa.nvsass::shr-c isa.nvsass::iset-i isa.nvsass::iset-c
+             isa.nvsass::bfi-i isa.nvsass::bfi-r isa.nvsass::bfi-rc isa.nvsass::bfi-cr
+             isa.nvsass::bfe-i isa.nvsass::bfe-r isa.nvsass::bfe-c
+             isa.nvsass::prmt-r isa.nvsass::prmt-rc isa.nvsass::prmt-cr isa.nvsass::prmt-i
+             isa.nvsass::r2p-i isa.nvsass::r2p-r isa.nvsass::r2p-c
+             isa.nvsass::p2r-i isa.nvsass::p2r-r isa.nvsass::p2r-c isa.nvsass::s2r
+             isa.nvsass::ldc isa.nvsass::ldg isa.nvsass::stg isa.nvsass::ldl isa.nvsass::stl
+             isa.nvsass::ssy isa.nvsass::sync isa.nvsass::pbk isa.nvsass::brk isa.nvsass::brx isa.nvsass::kil
+             isa.nvsass::cal isa.nvsass::jcal isa.nvsass::pret isa.nvsass::ret isa.nvsass::pcnt isa.nvsass::pexit isa.nvsass::cont
+             isa.nvsass::bpt
+             isa.nvsass::shl-c isa.nvsass::imul-c isa.nvsass::imul-i isa.nvsass::imul32i
+             isa.nvsass::imad-rc isa.nvsass::imad-cr isa.nvsass::imad-i isa.nvsass::imad32i
+             isa.nvsass::iadd3-c isa.nvsass::imnmx-c
+             isa.nvsass::popc-c isa.nvsass::popc-i isa.nvsass::flo-r isa.nvsass::flo-c isa.nvsass::flo-i
+             isa.nvsass::lea-lc isa.nvsass::lea-hr isa.nvsass::lea-hc isa.nvsass::shf-li isa.nvsass::shf-ri
+             isa.nvsass::icmp-rc isa.nvsass::i2i-i isa.nvsass::cset
+             isa.nvsass::ffma32i isa.nvsass::f2f-i isa.nvsass::f2i-i isa.nvsass::i2f-i
+             isa.nvsass::dadd-c isa.nvsass::dadd-i isa.nvsass::dmul-c isa.nvsass::dmul-i
+             isa.nvsass::dfma-rc isa.nvsass::dfma-cr isa.nvsass::dfma-i
+             isa.nvsass::dmnmx-r isa.nvsass::dmnmx-c isa.nvsass::dmnmx-i
+             isa.nvsass::dset-r isa.nvsass::dset-c isa.nvsass::dset-i
+             isa.nvsass::dsetp-r isa.nvsass::dsetp-c isa.nvsass::dsetp-i
+             isa.nvsass::rro-c isa.nvsass::rro-i isa.nvsass::fcmp-rc isa.nvsass::fcmp-i isa.nvsass::fchk-c isa.nvsass::fchk-i
+             isa.nvsass::isberd isa.nvsass::txq isa.nvsass::tld4 isa.nvsass::tld4-b
+             isa.nvsass::al2p isa.nvsass::cs2r
+             isa.nvsass::nop isa.nvsass::depbar isa.nvsass::bar isa.nvsass::membar
+             isa.nvsass::cctl isa.nvsass::cctll isa.nvsass::ide)))
 ;; in ISEL's package, as the translator's own functions are: DEFSTRUCT interns its constructor and accessors in
 ;; the package of its expansion
 (in-package :isel)
-(isa.sm53::mx-define-spv)
-(in-package :isa.sm53)
+(isa.nvsass::mx-define-spv)
+(in-package :isa.nvsass)
 
 (defmacro mx-define-sm53-xl ()
   (unless (find-package :sm86vk)

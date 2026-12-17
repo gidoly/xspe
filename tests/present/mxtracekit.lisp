@@ -5,7 +5,7 @@
 ;;;; Maxwell/mxgfx/gpuvk evaluation runs once and all 5 cases emit delimited stdout sections
 ;;;; that tests/present/tracekit.cmake splits into per-case outputs for golden comparison.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defun present-mx-trace-reset ()
   "Reset mutable Maxwell, presenter, and wide-memory state between trace cases."

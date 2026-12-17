@@ -16,22 +16,22 @@
 
 (in-package :isel)
 
-(define-rdna-translator sm53rx :isa isa.sm53::sm53
-  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
-  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384))
-  :names (isa.sm53::exit isa.sm53::mov-r isa.sm53::mov-c isa.sm53::mov32i isa.sm53::iadd-r isa.sm53::iadd-c
-          isa.sm53::iadd32i isa.sm53::iadd3-r isa.sm53::lop32i isa.sm53::sel-r isa.sm53::sel-c isa.sm53::imnmx-r
-          isa.sm53::shl-i isa.sm53::shr-i isa.sm53::imul-r isa.sm53::imad-r isa.sm53::icmp-r isa.sm53::pset
-          isa.sm53::iset-r isa.sm53::iset-i isa.sm53::r2p-i
-          isa.sm53::bra isa.sm53::brx isa.sm53::ssy isa.sm53::sync isa.sm53::pbk isa.sm53::brk isa.sm53::pcnt
-          isa.sm53::cont isa.sm53::cal isa.sm53::ret isa.sm53::kil))
+(define-rdna-translator sm53rx :isa isa.nvsass::sm53
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384))
+  :names (isa.nvsass::exit isa.nvsass::mov-r isa.nvsass::mov-c isa.nvsass::mov32i isa.nvsass::iadd-r isa.nvsass::iadd-c
+          isa.nvsass::iadd32i isa.nvsass::iadd3-r isa.nvsass::lop32i isa.nvsass::sel-r isa.nvsass::sel-c isa.nvsass::imnmx-r
+          isa.nvsass::shl-i isa.nvsass::shr-i isa.nvsass::imul-r isa.nvsass::imad-r isa.nvsass::icmp-r isa.nvsass::pset
+          isa.nvsass::iset-r isa.nvsass::iset-i isa.nvsass::r2p-i
+          isa.nvsass::bra isa.nvsass::brx isa.nvsass::ssy isa.nvsass::sync isa.nvsass::pbk isa.nvsass::brk isa.nvsass::pcnt
+          isa.nvsass::cont isa.nvsass::cal isa.nvsass::ret isa.nvsass::kil))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rx-program (items)
     "ITEMS ((name field value ...) or a label ...) laid out from word 0, a scheduling word before each three
      (SM53-PROGRAM) -> the words"
-    (coerce (isa.sm53::sm53-program (mapcar (lambda (it)
-                                              (if (symbolp it) it (cons (intern (symbol-name (car it)) :isa.sm53) (cdr it))))
+    (coerce (isa.nvsass::sm53-program (mapcar (lambda (it)
+                                              (if (symbolp it) it (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))))
                                             items))
             'list))
 

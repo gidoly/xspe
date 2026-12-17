@@ -38,3 +38,24 @@ xspe_eval_test(sm89_cost ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${nvsass_t}/sm89_cost.
 xspe_eval_test(sm89_emit ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${nvsass_t}/sm89_emit.lisp)
 xspe_eval_test(sm89_grv ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/sm89grv.lisp ${nvsass_t}/sm89_grv.lisp)
+
+# SM53 (Maxwell) encodings, semantics, guest warp/lane execution, assembler, and texture surface hooks
+xspe_eval_test(sm53_isa_standalone ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM53} ${nvsass_t}/sm53_isa_standalone.lisp)
+set(sm53_tex_deps ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53} ${XSPE_NVSASS_SM53_SURF})
+xspe_eval_test(sm53_sem ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM53} ${nvsass_t}/sm53_sem.lisp)
+xspe_eval_test(sm53_lle ${XSPE_CORE} ${nvsass_t}/sm53_llemodel.lisp ${XSPE_LIB} ${XSPE_NVSASS_SM53} ${nvsass_t}/sm53_lle.lisp)
+xspe_eval_test(sm53_prog ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM53} ${nvsass_t}/sm53_prog.lisp ${nvsass_t}/sm53_run.lisp)
+xspe_lower_test(sm53 ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM53} ${nvsass_t}/sm53_prog.lisp)
+xspe_eval_test(sm53_fp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM53} ${nvsass_t}/sm53_fp.lisp ${nvsass_t}/sm53_fprun.lisp)
+xspe_lower_run(lower_sm53fp sm53fp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM53} ${nvsass_t}/sm53_fp.lisp)
+xspe_eval_test(sm53_flow ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM53} ${nvsass_t}/sm53_flow.lisp ${nvsass_t}/sm53_run.lisp)
+xspe_lower_run(lower_sm53flow sm53flow ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM53} ${nvsass_t}/sm53_flow.lisp)
+xspe_eval_test(sm53_asm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM53} ${nvsass_t}/sm53_asm.lisp)
+if(XSPE_REGEN AND XSPE_MESA_DIR AND XSPE_ENVYTOOLS_DIR)
+    add_test(NAME sm53_witness
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DSRC=${nvsass_t}/sm53_witness.c
+            -DENC=${PROJECT_SOURCE_DIR}/src/isa/nvsass/gen/sm53-enc.lisp -DMESA=${XSPE_MESA_DIR}
+            -DENVY=${XSPE_ENVYTOOLS_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sm53-witness -P ${nvsass_t}/sm53_witness.cmake)
+    set_tests_properties(sm53_witness PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
+endif()
+xspe_eval_test(sm53_tex ${XSPE_CORE} ${sm53_tex_deps} ${nvsass_t}/sm53_tex.lisp)

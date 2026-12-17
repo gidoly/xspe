@@ -49,11 +49,13 @@
          (sm86-sym (and pkg (find-symbol "SM86" pkg)))
          (loaded (and sm86-sym (gethash sm86-sym core::*isas*))))
     (if (not loaded)
-        (unless (and (find-package :isa.sm53) (find-symbol "SM53" :isa.sm53))
-          '(defun mx-comp-launch (p ch)
-             "GA10F (Switch 2) compute dispatches require ISA.NVSASS (SM86)."
-             (declare (type present:present p) (type (unsigned-byte 32) ch) (ignorable p ch))
-             nil))
+        (let* ((sm53-sym (and pkg (find-symbol "SM53" pkg)))
+               (sm53-loaded (and sm53-sym (gethash sm53-sym core::*isas*))))
+          (unless sm53-loaded
+            '(defun mx-comp-launch (p ch)
+               "GA10F (Switch 2) compute dispatches require ISA.NVSASS (SM86)."
+               (declare (type present:present p) (type (unsigned-byte 32) ch) (ignorable p ch))
+               nil)))
         (flet ((s (name)
                  (or (find-symbol name pkg) (error "isa.nvsass lacks ~A" name))))
           (flet ((op (name)

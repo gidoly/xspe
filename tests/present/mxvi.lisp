@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :present-mxvi-test
-  (:use :cl :core :lib :isa.sm53)
+  (:use :cl :core :lib :dev.gpu.nvgpu :isa.nvsass)
   (:import-from :dev.gpu.nvgpu #:mx-color-texfmt)
   (:export #:main))
 

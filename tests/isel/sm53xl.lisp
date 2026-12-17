@@ -34,46 +34,46 @@
 
 (in-package :isel)
 
-(define-spv-translator sm53xl :isa isa.sm53::sm53 :hosts (:spv-float-flush :spv-float)
-  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p :combine isa.sm53::*sm53-modifier-sets*
-  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
-  :names (isa.sm53::exit
-          isa.sm53::mov-r isa.sm53::mov-c isa.sm53::mov-i isa.sm53::mov32i
-          isa.sm53::iadd-r isa.sm53::iadd-c isa.sm53::iadd-i isa.sm53::iadd32i isa.sm53::iadd3-r
-          isa.sm53::lop-r isa.sm53::lop-c isa.sm53::lop32i
-          isa.sm53::sel-r isa.sm53::sel-c
-          isa.sm53::isetp-r isa.sm53::isetp-c isa.sm53::isetp-i isa.sm53::iset-r isa.sm53::iset-i isa.sm53::imnmx-r
-          isa.sm53::shl-i isa.sm53::shr-i isa.sm53::shl-r
-          isa.sm53::iscadd-r isa.sm53::iscadd-c isa.sm53::iscadd32i isa.sm53::popc-r
-          isa.sm53::imul-r isa.sm53::imad-r isa.sm53::xmad-r isa.sm53::lea-lr isa.sm53::shf-lr
-          isa.sm53::icmp-r isa.sm53::i2i-r
-          isa.sm53::pset isa.sm53::psetp isa.sm53::r2p-i
-          isa.sm53::bra isa.sm53::brx isa.sm53::jmp isa.sm53::ssy isa.sm53::sync isa.sm53::pbk isa.sm53::brk
-          isa.sm53::pcnt isa.sm53::cont isa.sm53::cal isa.sm53::ret isa.sm53::pret isa.sm53::pexit isa.sm53::kil
-          isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fmul-r isa.sm53::ffma-r isa.sm53::fmnmx-r
-          isa.sm53::fsetp-r isa.sm53::fset-r isa.sm53::fcmp-r isa.sm53::rro-r isa.sm53::fchk-r isa.sm53::mufu
-          isa.sm53::f2f-r isa.sm53::f2f-c isa.sm53::f2i-r isa.sm53::f2i-c
-          isa.sm53::nop isa.sm53::depbar))
+(define-spv-translator sm53xl :isa isa.nvsass::sm53 :hosts (:spv-float-flush :spv-float)
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p :combine isa.nvsass::*sm53-modifier-sets*
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1))
+  :names (isa.nvsass::exit
+          isa.nvsass::mov-r isa.nvsass::mov-c isa.nvsass::mov-i isa.nvsass::mov32i
+          isa.nvsass::iadd-r isa.nvsass::iadd-c isa.nvsass::iadd-i isa.nvsass::iadd32i isa.nvsass::iadd3-r
+          isa.nvsass::lop-r isa.nvsass::lop-c isa.nvsass::lop32i
+          isa.nvsass::sel-r isa.nvsass::sel-c
+          isa.nvsass::isetp-r isa.nvsass::isetp-c isa.nvsass::isetp-i isa.nvsass::iset-r isa.nvsass::iset-i isa.nvsass::imnmx-r
+          isa.nvsass::shl-i isa.nvsass::shr-i isa.nvsass::shl-r
+          isa.nvsass::iscadd-r isa.nvsass::iscadd-c isa.nvsass::iscadd32i isa.nvsass::popc-r
+          isa.nvsass::imul-r isa.nvsass::imad-r isa.nvsass::xmad-r isa.nvsass::lea-lr isa.nvsass::shf-lr
+          isa.nvsass::icmp-r isa.nvsass::i2i-r
+          isa.nvsass::pset isa.nvsass::psetp isa.nvsass::r2p-i
+          isa.nvsass::bra isa.nvsass::brx isa.nvsass::jmp isa.nvsass::ssy isa.nvsass::sync isa.nvsass::pbk isa.nvsass::brk
+          isa.nvsass::pcnt isa.nvsass::cont isa.nvsass::cal isa.nvsass::ret isa.nvsass::pret isa.nvsass::pexit isa.nvsass::kil
+          isa.nvsass::fadd-r isa.nvsass::fadd-c isa.nvsass::fmul-r isa.nvsass::ffma-r isa.nvsass::fmnmx-r
+          isa.nvsass::fsetp-r isa.nvsass::fset-r isa.nvsass::fcmp-r isa.nvsass::rro-r isa.nvsass::fchk-r isa.nvsass::mufu
+          isa.nvsass::f2f-r isa.nvsass::f2f-c isa.nvsass::f2i-r isa.nvsass::f2i-c
+          isa.nvsass::nop isa.nvsass::depbar))
 
-(define-spv-translator sm53xla :isa isa.sm53::sm53 :hosts (:spv-float-any)
-  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p :combine isa.sm53::*sm53-modifier-sets*
-  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
-  :names (isa.sm53::exit isa.sm53::mov32i isa.sm53::fadd-r isa.sm53::mufu isa.sm53::ffma-r))
+(define-spv-translator sm53xla :isa isa.nvsass::sm53 :hosts (:spv-float-any)
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p :combine isa.nvsass::*sm53-modifier-sets*
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1))
+  :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::mufu isa.nvsass::ffma-r))
 
-(define-spv-translator sm53xlf :isa isa.sm53::sm53 :hosts (:spv-float-flush-fma :spv-float-fma)
+(define-spv-translator sm53xlf :isa isa.nvsass::sm53 :hosts (:spv-float-flush-fma :spv-float-fma)
   :device-modes (:nan-preserve :denorm-preserve :denorm-flush :fma)
-  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p :combine isa.sm53::*sm53-modifier-sets*
-  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
-  :names (isa.sm53::exit isa.sm53::mov32i isa.sm53::ffma-r isa.sm53::ffma-cr isa.sm53::ffma-i))
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p :combine isa.nvsass::*sm53-modifier-sets*
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1))
+  :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::ffma-r isa.nvsass::ffma-cr isa.nvsass::ffma-i))
 
-(define-spv-translator sm53io :isa isa.sm53::sm53 :hosts (:spv-float-flush :spv-float)
-  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p :combine isa.sm53::*sm53-modifier-sets*
-  :io (:in isa.sm53::ain :out isa.sm53::aout :handles isa.sm53::th)
-  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
-  :names (isa.sm53::exit isa.sm53::mov32i isa.sm53::mov-c isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fmul-r
-          isa.sm53::lop32i isa.sm53::ldc
-          isa.sm53::ald isa.sm53::ast isa.sm53::ipa
-          isa.sm53::texs isa.sm53::tlds isa.sm53::tld4s isa.sm53::tex isa.sm53::tld))
+(define-spv-translator sm53io :isa isa.nvsass::sm53 :hosts (:spv-float-flush :spv-float)
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p :combine isa.nvsass::*sm53-modifier-sets*
+  :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
+  :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::fadd-r isa.nvsass::fadd-c isa.nvsass::fmul-r
+          isa.nvsass::lop32i isa.nvsass::ldc
+          isa.nvsass::ald isa.nvsass::ast isa.nvsass::ipa
+          isa.nvsass::texs isa.nvsass::tlds isa.nvsass::tld4s isa.nvsass::tex isa.nvsass::tld))
 
 (defun xl-io-setup (x stage)
   "SM53IO's interface for STAGE (0 vertex, 1 fragment), as an SPH that names these words maps it: the vertex
@@ -186,13 +186,13 @@
 
   (defun xl-asm (name &rest fields)
     "the word of SM53 instruction NAME (a symbol of any package) with FIELDS (SM53-ASSEMBLE)"
-    (apply #'isa.sm53::sm53-assemble (intern (symbol-name name) :isa.sm53) fields))
+    (apply #'isa.nvsass::sm53-assemble (intern (symbol-name name) :isa.nvsass) fields))
 
   (defun xl-program (items)
     "ITEMS ((name field value ...) or a label ...) laid out from word 0, a scheduling word before
      each three (SM53-PROGRAM; a field (:to label) is the label's target) -> the words"
-    (coerce (isa.sm53::sm53-program (mapcar (lambda (it)
-                                              (if (symbolp it) it (cons (intern (symbol-name (car it)) :isa.sm53) (cdr it))))
+    (coerce (isa.nvsass::sm53-program (mapcar (lambda (it)
+                                              (if (symbolp it) it (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))))
                                             items))
             'list))
 

@@ -111,7 +111,7 @@
   (nvn-event-signal ev +nvn-event-signal-add+ 3)
   (t-check "event wrapped to 1" (nvn-event-get-value ev) 1)
   (t-check "q2 unparked on GEQUAL wrap" (mx-parked (nvn-queue-channel q2)) 0)
-  (t-check "zero skipped ops or timeouts" (list isa.sm53::*mx-skipped* isa.sm53::*mx-timeouts*) '(0 0))
+  (t-check "zero skipped ops or timeouts" (list dev.gpu.nvgpu::*mx-skipped* dev.gpu.nvgpu::*mx-timeouts*) '(0 0))
 
   ;; 3. nvnBootstrapLoader & nvnDeviceGetProcAddress + os.horizon.nn hook-trap dispatch (int + float args)
   (hook-install)

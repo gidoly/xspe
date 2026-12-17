@@ -2,7 +2,7 @@
 ;;;;   cube textures, mip levels > 0, and integer vertex/target/texture support.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defvar *model* (isa.vk:make-vk-model))
 (setq present:*present-arena* (isa.vk:vkm-arena *model*)
@@ -61,7 +61,7 @@
                     (incf at len))
            (list (if (/= v4u-id 0) 1 0) ptr-in-u ptr-in-i ptr-out-u ptr-out-i img-u img-i bitcasts))))
   (flet ((translate-at (stage off key)
-           (let ((x *mx-xl*) (b (+ #x300000 off)))
+           (let ((x isa.nvsass::*mx-xl*) (b (+ #x300000 off)))
              (mx-sph-read b dev.gpu.nvgpu::*mx-sph*)
              (setf (isel::mxspv-stage x) stage
                    (isel::mxspv-array-base x) (if (= stage (gfx-code shade-stage vertex)) 0 72)
@@ -83,21 +83,21 @@
                n))))
     ;; Cube FS: verify sps-iface recorded dim-cube (3) on unit 0
     (let* ((n (translate-at (gfx-code shade-stage fragment) #x400 0))
-           (f (isa.spirv::sps-iface (isel::mxspv-sh *mx-xl*))))
+           (f (isa.spirv::sps-iface (isel::mxspv-sh isa.nvsass::*mx-xl*))))
       (format t "spv cube fs: ok ~D unit0-dim ~D~%" (if (> n 0) 1 0) (aref (sif-sampler-dim f) 0)))
     ;; Integer VS: attr 1 UINT (nk=1 at bits 2..3), attr 2 SINT (nk=2 at bits 4..5)
     (let* ((n (translate-at (gfx-code shade-stage vertex) #x1000 (logior (ash 1 2) (ash 2 4))))
-           (s (spv-stats (isel::mxspv-words *mx-xl*) n)))
+           (s (spv-stats (isel::mxspv-words isa.nvsass::*mx-xl*) n)))
       (format t "spv int vs: ok ~D v4u ~D in-u ~D in-i ~D bitcasts ~D~%"
               (if (> n 0) 1 0) (nth 0 s) (nth 1 s) (nth 2 s) (nth 7 s)))
     ;; Integer FS target UINT (nk=1 at bits 16..17)
     (let* ((n (translate-at (gfx-code shade-stage fragment) #x1400 (ash 1 16)))
-           (s (spv-stats (isel::mxspv-words *mx-xl*) n)))
+           (s (spv-stats (isel::mxspv-words isa.nvsass::*mx-xl*) n)))
       (format t "spv int fs rt-uint: ok ~D v4u ~D out-u ~D bitcasts ~D~%"
               (if (> n 0) 1 0) (nth 0 s) (nth 3 s) (nth 7 s)))
     ;; Integer FS textures (unit 0 UINT at bits 32..33, unit 1 SINT at bits 34..35) + target SINT (bits 16..17)
     (let* ((n (translate-at (gfx-code shade-stage fragment) #x1800
                             (logior (ash 2 16) (ash 1 32) (ash 2 34))))
-           (s (spv-stats (isel::mxspv-words *mx-xl*) n)))
+           (s (spv-stats (isel::mxspv-words isa.nvsass::*mx-xl*) n)))
       (format t "spv int fs tex+rt: ok ~D v4u ~D out-i ~D img-u ~D img-i ~D bitcasts ~D~%"
               (if (> n 0) 1 0) (nth 0 s) (nth 4 s) (nth 5 s) (nth 6 s) (nth 7 s)))))

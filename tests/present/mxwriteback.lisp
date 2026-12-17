@@ -10,7 +10,7 @@
 ;;   4. Guest write invalidation via mx-wrote clears dirty state and drops the cached target.
 
 (defpackage :present-mxwriteback-test
-  (:use :cl :core :lib :isa.sm53)
+  (:use :cl :core :lib :dev.gpu.nvgpu :isa.nvsass)
   (:import-from :dev.gpu.nvgpu #:mx-method-index #:mx-vk-target-at)
   (:export #:main))
 

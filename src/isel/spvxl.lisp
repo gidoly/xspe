@@ -10,11 +10,11 @@
 ;;;; is gpuxl.lisp's, shared with the ROCm host's translator (rdnaxl.lisp);
 ;;;; this file gives it the leaves, the operations and the module:
 ;;;;
-;;;;   (define-spv-translator sm53xl :isa isa.sm53::sm53
+;;;;   (define-spv-translator sm53xl :isa isa.nvsass::sm53
 ;;;;     :hosts (:spv-float-flush :spv-float)
-;;;;     :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard
-;;;;     :skip isa.sm53::sm53-sched-p
-;;;;     :arrays ((isa.sm53:*sm53-cb* :bank-words 16384 :set 1))
+;;;;     :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard
+;;;;     :skip isa.nvsass::sm53-sched-p
+;;;;     :arrays ((isa.nvsass:*sm53-cb* :bank-words 16384 :set 1))
 ;;;;     :names (...) :combine 2)
 ;;;;
 ;;;; At build time the macro takes, for each instruction of NAMES, the

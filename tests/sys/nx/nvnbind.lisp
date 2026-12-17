@@ -18,7 +18,7 @@
 
 (defun bank32 (stage bank off) (mx-read32 (+ (nvn-bank-gpu stage bank) off)))
 (defun bank64 (stage bank off) (logior (bank32 stage bank off) (ash (bank32 stage bank (+ off 4)) 32)))
-(defun cbaddr (ch grp slot) (aref isa.sm53::*mx-cb-addr* (+ (* ch 90) (* grp 18) slot)))
+(defun cbaddr (ch grp slot) (aref dev.gpu.nvgpu::*mx-cb-addr* (+ (* ch 90) (* grp 18) slot)))
 (defun put64s (at &rest vs) (loop for v in vs for i from 0 do (nw64 (+ at (* 8 i)) v)))
 (defun put32s (at &rest vs) (loop for v in vs for i from 0 do (nw32 (+ at (* 4 i)) v)))
 

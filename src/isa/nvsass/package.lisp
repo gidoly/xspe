@@ -29,6 +29,20 @@
    #:nvsass-sm103
    #:nvsass-sm110
    #:nvsass-sm120
+   ;; SM53 state (sm53-state.lisp)
+   #:sm53 #:make-sm53 #:sm53-p #:copy-sm53 #:sm53-r #:sm53-pr #:sm53-cc #:sm53-local #:sm53-lane
+   #:sm53-pc #:sm53-npc #:sm53-exc #:+exc-crs+
+   #:sm53-crs-kind #:sm53-crs-target #:sm53-crs-depth #:sm53-done #:sm53-killed #:sm53-code #:sm53-region
+   #:sm53-ain #:sm53-aout #:sm53-sv #:sm53-pix
+   #:+crs-depth+ #:+crs-sync+ #:+crs-brk+ #:+crs-cont+ #:+crs-exit+ #:+crs-call+
+   #:sm53-warp #:make-sm53-warp #:sm53-warp-lanes #:sm53-warp-mask #:sm53-warp-pc #:sm53-warp-exc
+   #:*sm53-cb* #:*sm53-shared*
+   ;; SM53 encodings (sm53-defsm.lisp, gen/sm53-enc.lisp)
+   #:defsm53enc #:defsm53 #:sm53-encoding #:sm53-encodings
+   ;; SM53 guest role (sm53-exec.lisp)
+   #:sm53-execute #:sm53-decode #:sm53-lane-step #:sm53-warp-step #:sm53-warp-start #:sm53-warp-run
+   ;; SM53 assembler (sm53-asm.lisp)
+   #:sm53-assemble #:sm53-program #:sm53-disassemble #:+sm53-sched-word+
    ;; SM86 state (sm86-state.lisp)
    #:sm86 #:make-sm86 #:sm86-p #:copy-sm86 #:sm86-r #:sm86-pr #:sm86-local #:sm86-lane
    #:sm86-warp #:make-sm86-warp #:sm86-warp-lanes #:sm86-warp-mask #:sm86-warp-pc #:sm86-warp-exc

@@ -202,7 +202,7 @@
   (nvn-queue-finish q)
   (let ((ch (nr32 (+ q +q-channel+))))
     (t-check "cbmem ctl: both linked segments executed"
-             (list isa.sm53::*mx-clears*
+             (list dev.gpu.nvgpu::*mx-clears*
                    (mx-r3d ch (mxr :3d set-color-clear-value 0))
                    (mx-r3d ch (mxr :3d set-color-clear-value 2)))
              '(3 #x55555555 #xCCCCDDDD)))

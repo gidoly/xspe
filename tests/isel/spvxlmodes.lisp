@@ -3,43 +3,43 @@
 
 (in-package :isel)
 
-(define-spv-translator spvxlm-nan :isa isa.sm53::sm53
+(define-spv-translator spvxlm-nan :isa isa.nvsass::sm53
   :hosts (:spv-float-flush-any :spv-float-any)
   :device-modes (:nan-preserve)
-  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
-  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
-  :names (isa.sm53::exit isa.sm53::fadd-r isa.sm53::fmul-i))
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1))
+  :names (isa.nvsass::exit isa.nvsass::fadd-r isa.nvsass::fmul-i))
 
-(define-spv-translator spvxlm-none :isa isa.sm53::sm53
+(define-spv-translator spvxlm-none :isa isa.nvsass::sm53
   :hosts (:spv-float-flush-any :spv-float-any)
   :device-modes ()
-  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
-  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
-  :names (isa.sm53::exit isa.sm53::fadd-r))
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1))
+  :names (isa.nvsass::exit isa.nvsass::fadd-r))
 
-(define-spv-translator spvxlm-all :isa isa.sm53::sm53
+(define-spv-translator spvxlm-all :isa isa.nvsass::sm53
   :hosts (:spv-float-flush-any :spv-float-any)
   :device-modes (:nan-preserve :denorm-preserve :denorm-flush)
-  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
-  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
-  :names (isa.sm53::exit isa.sm53::fadd-r isa.sm53::i2f-r isa.sm53::bfi-i isa.sm53::fmul-i))
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1))
+  :names (isa.nvsass::exit isa.nvsass::fadd-r isa.nvsass::i2f-r isa.nvsass::bfi-i isa.nvsass::fmul-i))
 
-(define-spv-translator spvxlm-exact :isa isa.sm53::sm53
+(define-spv-translator spvxlm-exact :isa isa.nvsass::sm53
   :hosts (:spv-float-flush :spv-float)
   :device-modes (:nan-preserve)
-  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
-  :io (:handles isa.sm53::th)
-  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
-  :names (isa.sm53::exit isa.sm53::fadd-r isa.sm53::txq))
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :io (:handles isa.nvsass::th)
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1))
+  :names (isa.nvsass::exit isa.nvsass::fadd-r isa.nvsass::txq))
 
-(define-spv-translator spvxlm-texq :isa isa.sm53::sm53
+(define-spv-translator spvxlm-texq :isa isa.nvsass::sm53
   :hosts (:spv-float-flush-any :spv-float-any)
   :device-modes (:nan-preserve :denorm-preserve :denorm-flush)
-  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
-  :combine isa.sm53::*sm53-modifier-sets*
-  :io (:handles isa.sm53::th)
-  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
-  :names (isa.sm53::exit isa.sm53::fadd-r isa.sm53::f2i-r isa.sm53::txq isa.sm53::tex))
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :combine isa.nvsass::*sm53-modifier-sets*
+  :io (:handles isa.nvsass::th)
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1))
+  :names (isa.nvsass::exit isa.nvsass::fadd-r isa.nvsass::f2i-r isa.nvsass::txq isa.nvsass::tex))
 
 (defun spvxlm-ext-name (words at len)
   "decode the null-terminated OpExtension string starting at AT+1"
@@ -83,8 +83,8 @@
         (format t "~A ~A: ok 1 modes-missing ~D floats ~D caps ~S modes ~S ext ~D~%"
                 label tag modes-missing floats caps modes ext))))
 
-(let ((prog-ftz (isa.sm53::sm53-program '((isa.sm53::fadd-r :rd 4 :ra 1 :rb 2 :ftz 1) (isa.sm53::exit))))
-      (prog-preserve (isa.sm53::sm53-program '((isa.sm53::fadd-r :rd 4 :ra 1 :rb 2) (isa.sm53::exit)))))
+(let ((prog-ftz (isa.nvsass::sm53-program '((isa.nvsass::fadd-r :rd 4 :ra 1 :rb 2 :ftz 1) (isa.nvsass::exit))))
+      (prog-preserve (isa.nvsass::sm53-program '((isa.nvsass::fadd-r :rd 4 :ra 1 :rb 2) (isa.nvsass::exit)))))
   (dolist (spec `(("nan-only"
                    ,(lambda (p tag)
                       (let ((x (make-spvxlm-nan-xl)))
@@ -117,14 +117,14 @@
     (funcall (second spec) prog-preserve "preserve")))
 
 ;; Sub-32-bit signed I2F (S8/S16 -> F32), immediate BFI_I with offset+width < 32, and :spv-scalar texture tiles.
-(let ((prog-i2f-s8 (isa.sm53::sm53-program '((isa.sm53::i2f-r :rd 0 :rb 3 :signed 1 :src-fmt 0 :dst-fmt 2 :rnd 0)
-                                              (isa.sm53::exit))))
-      (prog-i2f-s16 (isa.sm53::sm53-program '((isa.sm53::i2f-r :rd 0 :rb 3 :signed 1 :src-fmt 1 :dst-fmt 2 :rnd 0)
-                                               (isa.sm53::exit))))
-      (prog-bfi-i (isa.sm53::sm53-program '((isa.sm53::bfi-i :rd 0 :ra 7 :rc 6 :imm #x0808 :imm-sign 0 :cc 0)
-                                             (isa.sm53::exit))))
-      (prog-txq (isa.sm53::sm53-program '((isa.sm53::txq :rd 0 :ra 1 :query 1 :mask 1 :offset 0)
-                                           (isa.sm53::exit)))))
+(let ((prog-i2f-s8 (isa.nvsass::sm53-program '((isa.nvsass::i2f-r :rd 0 :rb 3 :signed 1 :src-fmt 0 :dst-fmt 2 :rnd 0)
+                                              (isa.nvsass::exit))))
+      (prog-i2f-s16 (isa.nvsass::sm53-program '((isa.nvsass::i2f-r :rd 0 :rb 3 :signed 1 :src-fmt 1 :dst-fmt 2 :rnd 0)
+                                               (isa.nvsass::exit))))
+      (prog-bfi-i (isa.nvsass::sm53-program '((isa.nvsass::bfi-i :rd 0 :ra 7 :rc 6 :imm #x0808 :imm-sign 0 :cc 0)
+                                             (isa.nvsass::exit))))
+      (prog-txq (isa.nvsass::sm53-program '((isa.nvsass::txq :rd 0 :ra 1 :query 1 :mask 1 :offset 0)
+                                           (isa.nvsass::exit)))))
   (dolist (pair (list (cons "i2f-s8" prog-i2f-s8) (cons "i2f-s16" prog-i2f-s16) (cons "bfi-i" prog-bfi-i)))
     (let ((x (make-spvxlm-all-xl)))
       (loop for w across (cdr pair) for i from 0 do (setf (aref (spvxlm-all-code x) i) w))
@@ -138,8 +138,8 @@
 
 ;; Mutable guest word arrays (*sm53-cb*): not a constant table, 32-bit elements under ctil,
 ;; and narrower (31-bit, fabs) wraps preserved while 32-bit wraps prove redundant.
-(let ((*uwidth-leaf* (guest-uwidth-leaf-for 'isa.sm53::sm53))
-      (a 'isa.sm53::*sm53-cb*))
+(let ((*uwidth-leaf* (guest-uwidth-leaf-for 'isa.nvsass::sm53))
+      (a 'isa.nvsass::*sm53-cb*))
   (format t "cb array: width ~D, const ~(~A~), wrap31 kept ~(~A~), wrap31=word ~(~A~), wrap32=word ~(~A~)~%"
           (word-array-width a)
           (not (null (table-constant a)))
@@ -166,12 +166,12 @@
     (format t "~A ~A: ok ~D why ~D flush-missing ~D uless ~D sel ~D~%"
             label tag (if (> n 0) 1 0) (if (> n 0) 0 why) fm uless sel)))
 
-(let ((prog-ftz (isa.sm53::sm53-program '((isa.sm53::fadd-r :rd 4 :ra 1 :rb 2 :ftz 1) (isa.sm53::exit))))
-      (prog-preserve (isa.sm53::sm53-program '((isa.sm53::fadd-r :rd 4 :ra 1 :rb 2) (isa.sm53::exit))))
-      (prog-chain (isa.sm53::sm53-program '((isa.sm53::fmul-i :rd 0 :ra 1 :imm 126976 :fmz 1)
-                                            (isa.sm53::fmul-i :rd 0 :ra 0 :imm 126976 :fmz 1)
-                                            (isa.sm53::fmul-i :rd 0 :ra 0 :imm 342016 :fmz 1)
-                                            (isa.sm53::exit)))))
+(let ((prog-ftz (isa.nvsass::sm53-program '((isa.nvsass::fadd-r :rd 4 :ra 1 :rb 2 :ftz 1) (isa.nvsass::exit))))
+      (prog-preserve (isa.nvsass::sm53-program '((isa.nvsass::fadd-r :rd 4 :ra 1 :rb 2) (isa.nvsass::exit))))
+      (prog-chain (isa.nvsass::sm53-program '((isa.nvsass::fmul-i :rd 0 :ra 1 :imm 126976 :fmz 1)
+                                            (isa.nvsass::fmul-i :rd 0 :ra 0 :imm 126976 :fmz 1)
+                                            (isa.nvsass::fmul-i :rd 0 :ra 0 :imm 342016 :fmz 1)
+                                            (isa.nvsass::exit)))))
   (flet ((run-nan (p tag)
            (let ((x (make-spvxlm-nan-xl)))
              (loop for w across p for i from 0 do (setf (aref (spvxlm-nan-code x) i) w))
@@ -191,15 +191,15 @@
     (run-all prog-chain "chain")))
 
 ;; TXQ before non-2D TEX triggers TXQ-RETRY pre-declaration, and :f32 rnd=3 F2I pairs with both ftz=0 and ftz=1.
-(let ((prog-txq-retry (isa.sm53::sm53-program '((isa.sm53::txq :rd 0 :ra 1 :query 1 :offset 0 :mask 15)
-                                                (isa.sm53::tex :rd 4 :ra 2 :rb 255 :offset 0 :ttype 2 :array 0 :mask 15)
-                                                (isa.sm53::exit))))
-      (prog-pres-f2i (isa.sm53::sm53-program '((isa.sm53::fadd-r :rd 4 :ra 1 :rb 2)
-                                               (isa.sm53::f2i-r :rd 5 :rb 4 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 3)
-                                               (isa.sm53::exit))))
-      (prog-ftz-f2i (isa.sm53::sm53-program '((isa.sm53::fadd-r :rd 4 :ra 1 :rb 2 :ftz 1)
-                                              (isa.sm53::f2i-r :rd 5 :rb 4 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 3)
-                                              (isa.sm53::exit)))))
+(let ((prog-txq-retry (isa.nvsass::sm53-program '((isa.nvsass::txq :rd 0 :ra 1 :query 1 :offset 0 :mask 15)
+                                                (isa.nvsass::tex :rd 4 :ra 2 :rb 255 :offset 0 :ttype 2 :array 0 :mask 15)
+                                                (isa.nvsass::exit))))
+      (prog-pres-f2i (isa.nvsass::sm53-program '((isa.nvsass::fadd-r :rd 4 :ra 1 :rb 2)
+                                               (isa.nvsass::f2i-r :rd 5 :rb 4 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 3)
+                                               (isa.nvsass::exit))))
+      (prog-ftz-f2i (isa.nvsass::sm53-program '((isa.nvsass::fadd-r :rd 4 :ra 1 :rb 2 :ftz 1)
+                                              (isa.nvsass::f2i-r :rd 5 :rb 4 :src-fmt 2 :dst-fmt 2 :signed 1 :rnd 3)
+                                              (isa.nvsass::exit)))))
   (flet ((run-texq (tag prog)
            (let ((x (make-spvxlm-texq-xl)))
              (setf (spvxlm-texq-unit-count x) 4)
@@ -213,42 +213,42 @@
 
 ;; Under :any-nan (HLE), directed rounding on FMUL/FFMA relaxes to :rne even with modifiers,
 ;; and BFI-I (raw >= 32, 32-bit, cc) and BFI-R translate through shared SPV tiles.
-(define-spv-translator spvxlm-hle :isa isa.sm53::sm53
+(define-spv-translator spvxlm-hle :isa isa.nvsass::sm53
   :hosts (:spv-float-flush-any :spv-float-any)
-  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
-  :combine isa.sm53::*sm53-modifier-sets*
-  :io (:handles isa.sm53::th)
-  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :set 1))
-  :names (isa.sm53::exit isa.sm53::fmul-r isa.sm53::ffma-r isa.sm53::ffma32i isa.sm53::fadd-r
-          isa.sm53::f2f-r isa.sm53::f2i-r isa.sm53::i2f-r isa.sm53::dadd-r isa.sm53::mufu
-          isa.sm53::bfi-i isa.sm53::bfi-r isa.sm53::tex isa.sm53::tlds isa.sm53::tld))
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :combine isa.nvsass::*sm53-modifier-sets*
+  :io (:handles isa.nvsass::th)
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1))
+  :names (isa.nvsass::exit isa.nvsass::fmul-r isa.nvsass::ffma-r isa.nvsass::ffma32i isa.nvsass::fadd-r
+          isa.nvsass::f2f-r isa.nvsass::f2i-r isa.nvsass::i2f-r isa.nvsass::dadd-r isa.nvsass::mufu
+          isa.nvsass::bfi-i isa.nvsass::bfi-r isa.nvsass::tex isa.nvsass::tlds isa.nvsass::tld))
 
 (dolist (spec
-         '(("fmul-r rz" ((isa.sm53::fmul-r :rd 4 :ra 1 :rb 2 :rnd 3) (isa.sm53::exit)))
-           ("fmul-r rm+fmz" ((isa.sm53::fmul-r :rd 4 :ra 1 :rb 2 :rnd 1 :fmz 1) (isa.sm53::exit)))
-           ("fmul-r rp+neg+sat" ((isa.sm53::fmul-r :rd 4 :ra 1 :rb 2 :rnd 2 :neg-b 1 :sat 1) (isa.sm53::exit)))
-           ("ffma-r rz" ((isa.sm53::ffma-r :rd 4 :ra 1 :rb 2 :rc 3 :rnd 3) (isa.sm53::exit)))
-           ("bfi-i 4@32" ((isa.sm53::bfi-i :rd 4 :ra 1 :rc 2 :imm #x0420) (isa.sm53::exit)))
-           ("bfi-i 32@0+cc" ((isa.sm53::bfi-i :rd 4 :ra 1 :rc 2 :imm #x2000 :cc 1) (isa.sm53::exit)))
-           ("bfi-r" ((isa.sm53::bfi-r :rd 4 :ra 1 :rb 2 :rc 3) (isa.sm53::exit)))
-           ("i2f-r rm+signed" ((isa.sm53::i2f-r :rd 4 :rb 1 :src-fmt 2 :dst-fmt 2 :rnd 1 :signed 1) (isa.sm53::exit)))
-           ("dadd-r rm" ((isa.sm53::dadd-r :rd 4 :ra 0 :rb 2 :rnd 1) (isa.sm53::exit)))
-           ("fadd-r neg-a+sat" ((isa.sm53::fadd-r :rd 4 :ra 1 :rb 2 :neg-a 1 :sat 1) (isa.sm53::exit)))
-           ("ffma32i neg-a+sat" ((isa.sm53::ffma32i :rd 4 :ra 1 :rc 2 :imm32 #x3F800000 :neg-a 1 :sat 1) (isa.sm53::exit)))
-           ("f2f-r f16+sat" ((isa.sm53::f2f-r :rd 4 :rb 1 :src-fmt 2 :dst-fmt 1 :sat 1) (isa.sm53::exit)))
-           ("f2f-r f16->f16+sat" ((isa.sm53::f2f-r :rd 4 :rb 1 :src-fmt 1 :dst-fmt 1 :sat 1) (isa.sm53::exit)))
-           ("f2f-r f16->f32 mods" ((isa.sm53::f2f-r :rd 4 :rb 1 :src-fmt 1 :dst-fmt 2 :ftz 1 :abs-b 1 :neg-b 1) (isa.sm53::exit)))
-           ("f2f-r f16 hi+ftz" ((isa.sm53::f2f-r :rd 4 :rb 1 :src-fmt 1 :dst-fmt 2 :half 1 :ftz 1) (isa.sm53::exit)))
-           ("f2f-r int-rnd+sat" ((isa.sm53::f2f-r :rd 4 :rb 1 :src-fmt 2 :dst-fmt 2 :int-rnd 1 :sat 1) (isa.sm53::exit)))
-           ("f2i-r f16+mods" ((isa.sm53::f2i-r :rd 4 :rb 1 :src-fmt 1 :dst-fmt 2 :signed 1 :ftz 1 :abs-b 1 :neg-b 1) (isa.sm53::exit)))
-           ("mufu rcp+abs+sat" ((isa.sm53::mufu :rd 4 :ra 1 :fn 4 :abs-a 1 :sat 1) (isa.sm53::exit)))
-           ("tex 2d aoffi lod=3" ((isa.sm53::tex :rd 0 :ra 0 :rb 4 :ttype 1 :lod 3 :aoffi 1 :mask 1 :offset 0) (isa.sm53::exit)))
-           ("tlds ttype=4 aoffi" ((isa.sm53::tlds :rd 0 :rd2 2 :ra 0 :rb 2 :ttype 4 :swz 4 :fp32 1 :offset 0) (isa.sm53::exit)))
-           ("tlds ttype=6 2dms" ((isa.sm53::tlds :rd 0 :rd2 2 :ra 0 :rb 2 :ttype 6 :swz 4 :fp32 1 :offset 0) (isa.sm53::exit)))
-           ("tlds ttype=12 lod+aoffi" ((isa.sm53::tlds :rd 0 :rd2 2 :ra 0 :rb 2 :ttype 12 :swz 4 :fp32 1 :offset 0) (isa.sm53::exit)))
-           ("tld 2d aoffi+ms" ((isa.sm53::tld :rd 0 :ra 0 :rb 2 :ttype 1 :aoffi 1 :ms 1 :mask 1 :offset 0) (isa.sm53::exit)))))
+         '(("fmul-r rz" ((isa.nvsass::fmul-r :rd 4 :ra 1 :rb 2 :rnd 3) (isa.nvsass::exit)))
+           ("fmul-r rm+fmz" ((isa.nvsass::fmul-r :rd 4 :ra 1 :rb 2 :rnd 1 :fmz 1) (isa.nvsass::exit)))
+           ("fmul-r rp+neg+sat" ((isa.nvsass::fmul-r :rd 4 :ra 1 :rb 2 :rnd 2 :neg-b 1 :sat 1) (isa.nvsass::exit)))
+           ("ffma-r rz" ((isa.nvsass::ffma-r :rd 4 :ra 1 :rb 2 :rc 3 :rnd 3) (isa.nvsass::exit)))
+           ("bfi-i 4@32" ((isa.nvsass::bfi-i :rd 4 :ra 1 :rc 2 :imm #x0420) (isa.nvsass::exit)))
+           ("bfi-i 32@0+cc" ((isa.nvsass::bfi-i :rd 4 :ra 1 :rc 2 :imm #x2000 :cc 1) (isa.nvsass::exit)))
+           ("bfi-r" ((isa.nvsass::bfi-r :rd 4 :ra 1 :rb 2 :rc 3) (isa.nvsass::exit)))
+           ("i2f-r rm+signed" ((isa.nvsass::i2f-r :rd 4 :rb 1 :src-fmt 2 :dst-fmt 2 :rnd 1 :signed 1) (isa.nvsass::exit)))
+           ("dadd-r rm" ((isa.nvsass::dadd-r :rd 4 :ra 0 :rb 2 :rnd 1) (isa.nvsass::exit)))
+           ("fadd-r neg-a+sat" ((isa.nvsass::fadd-r :rd 4 :ra 1 :rb 2 :neg-a 1 :sat 1) (isa.nvsass::exit)))
+           ("ffma32i neg-a+sat" ((isa.nvsass::ffma32i :rd 4 :ra 1 :rc 2 :imm32 #x3F800000 :neg-a 1 :sat 1) (isa.nvsass::exit)))
+           ("f2f-r f16+sat" ((isa.nvsass::f2f-r :rd 4 :rb 1 :src-fmt 2 :dst-fmt 1 :sat 1) (isa.nvsass::exit)))
+           ("f2f-r f16->f16+sat" ((isa.nvsass::f2f-r :rd 4 :rb 1 :src-fmt 1 :dst-fmt 1 :sat 1) (isa.nvsass::exit)))
+           ("f2f-r f16->f32 mods" ((isa.nvsass::f2f-r :rd 4 :rb 1 :src-fmt 1 :dst-fmt 2 :ftz 1 :abs-b 1 :neg-b 1) (isa.nvsass::exit)))
+           ("f2f-r f16 hi+ftz" ((isa.nvsass::f2f-r :rd 4 :rb 1 :src-fmt 1 :dst-fmt 2 :half 1 :ftz 1) (isa.nvsass::exit)))
+           ("f2f-r int-rnd+sat" ((isa.nvsass::f2f-r :rd 4 :rb 1 :src-fmt 2 :dst-fmt 2 :int-rnd 1 :sat 1) (isa.nvsass::exit)))
+           ("f2i-r f16+mods" ((isa.nvsass::f2i-r :rd 4 :rb 1 :src-fmt 1 :dst-fmt 2 :signed 1 :ftz 1 :abs-b 1 :neg-b 1) (isa.nvsass::exit)))
+           ("mufu rcp+abs+sat" ((isa.nvsass::mufu :rd 4 :ra 1 :fn 4 :abs-a 1 :sat 1) (isa.nvsass::exit)))
+           ("tex 2d aoffi lod=3" ((isa.nvsass::tex :rd 0 :ra 0 :rb 4 :ttype 1 :lod 3 :aoffi 1 :mask 1 :offset 0) (isa.nvsass::exit)))
+           ("tlds ttype=4 aoffi" ((isa.nvsass::tlds :rd 0 :rd2 2 :ra 0 :rb 2 :ttype 4 :swz 4 :fp32 1 :offset 0) (isa.nvsass::exit)))
+           ("tlds ttype=6 2dms" ((isa.nvsass::tlds :rd 0 :rd2 2 :ra 0 :rb 2 :ttype 6 :swz 4 :fp32 1 :offset 0) (isa.nvsass::exit)))
+           ("tlds ttype=12 lod+aoffi" ((isa.nvsass::tlds :rd 0 :rd2 2 :ra 0 :rb 2 :ttype 12 :swz 4 :fp32 1 :offset 0) (isa.nvsass::exit)))
+           ("tld 2d aoffi+ms" ((isa.nvsass::tld :rd 0 :ra 0 :rb 2 :ttype 1 :aoffi 1 :ms 1 :mask 1 :offset 0) (isa.nvsass::exit)))))
   (let* ((x (make-spvxlm-hle-xl))
-         (prog (isa.sm53::sm53-program (second spec))))
+         (prog (isa.nvsass::sm53-program (second spec))))
     (setf (spvxlm-hle-stage x) 4
           (spvxlm-hle-unit-count x) 4)
     (loop for w across prog for i from 0 do (setf (aref (spvxlm-hle-code x) i) w))

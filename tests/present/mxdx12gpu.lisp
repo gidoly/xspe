@@ -1,7 +1,7 @@
 ;;;; mxdx12gpu.lisp - live RTX 4090 D3D12 + DXIL execution of Switch/Maxwell 3D shaders and CBVs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defun mxdx12-print-status (label v)
   (declare (type (unsigned-byte 64) v))

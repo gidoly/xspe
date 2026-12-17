@@ -12,7 +12,7 @@
 ;; reference device with no check of bytes.
 
 (defpackage :present-mxready-test
-  (:use :cl :core :lib :isa.sm53)
+  (:use :cl :core :lib :dev.gpu.nvgpu :isa.nvsass)
   (:import-from :dev.gpu.nvgpu #:mx-vk-texture #:*mx-vk-tex-made* #:*mx-vk-unshaded* #:*mx-vk-tex-refused*
                 #:mx-bl-detile-close)
   (:export #:main #:*check*))

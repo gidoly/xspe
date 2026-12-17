@@ -86,7 +86,7 @@
 
 (defvar *rb-rdna* (make-sm53rx-xl))
 (defvar *rb-spv* (make-sm53xl-xl))
-(defvar *rb-warp* (isa.sm53::make-sm53-warp))
+(defvar *rb-warp* (isa.nvsass::make-sm53-warp))
 (defvar *rb-cases* nil)
 
 (defun rb-write (name ext words)
@@ -104,21 +104,21 @@
   "WORDS on the interpreter for each of INPUTS -> the 128 words each leaves"
   (let ((code #x10000) (out nil) (w *rb-warp*))
     (loop for word in words for i from 0
-          do (with-isa (isa.sm53::sm53) (set-mem 64 (+ code (* 8 i)) word)))
+          do (with-isa (isa.nvsass::sm53) (set-mem 64 (+ code (* 8 i)) word)))
     (loop for base from 0 below 64 by 32
           do (dotimes (lane 32)
-               (let ((cpu (aref (isa.sm53::sm53-warp-lanes w) lane)) (in (nth (+ base lane) inputs)))
-                 (dotimes (r 256) (setf (aref (isa.sm53::sm53-r cpu) r) (if (< r 125) (nth r in) 0)))
-                 (setf (isa.sm53::sm53-pr cpu) (nth 125 in) (isa.sm53::sm53-cc cpu) (nth 126 in))))
-             (isa.sm53::sm53-warp-start w #xFFFFFFFF code 0)
-             (isa.sm53::sm53-warp-run w 100000000)
+               (let ((cpu (aref (isa.nvsass::sm53-warp-lanes w) lane)) (in (nth (+ base lane) inputs)))
+                 (dotimes (r 256) (setf (aref (isa.nvsass::sm53-r cpu) r) (if (< r 125) (nth r in) 0)))
+                 (setf (isa.nvsass::sm53-pr cpu) (nth 125 in) (isa.nvsass::sm53-cc cpu) (nth 126 in))))
+             (isa.nvsass::sm53-warp-start w #xFFFFFFFF code 0)
+             (isa.nvsass::sm53-warp-run w 100000000)
              (dotimes (lane 32)
-               (let ((cpu (aref (isa.sm53::sm53-warp-lanes w) lane)))
-                 (unless (and (= (isa.sm53::sm53-warp-exc w) 0) (= (isa.sm53::sm53-done cpu) 1))
-                   (error "the interpreter stopped: exc ~D, lane ~D done ~D" (isa.sm53::sm53-warp-exc w) lane
-                          (isa.sm53::sm53-done cpu)))
-                 (push (append (loop for r below 125 collect (aref (isa.sm53::sm53-r cpu) r))
-                               (list (isa.sm53::sm53-pr cpu) (isa.sm53::sm53-cc cpu) (isa.sm53::sm53-killed cpu)))
+               (let ((cpu (aref (isa.nvsass::sm53-warp-lanes w) lane)))
+                 (unless (and (= (isa.nvsass::sm53-warp-exc w) 0) (= (isa.nvsass::sm53-done cpu) 1))
+                   (error "the interpreter stopped: exc ~D, lane ~D done ~D" (isa.nvsass::sm53-warp-exc w) lane
+                          (isa.nvsass::sm53-done cpu)))
+                 (push (append (loop for r below 125 collect (aref (isa.nvsass::sm53-r cpu) r))
+                               (list (isa.nvsass::sm53-pr cpu) (isa.nvsass::sm53-cc cpu) (isa.nvsass::sm53-killed cpu)))
                        out))))
     (reverse out)))
 
@@ -132,7 +132,7 @@
     (when (= n 0)
       (error "~A: the RDNA translator refuses it: why ~D at word ~D (~(~A~))" name (sm53rx-why x) (sm53rx-fail-pc x)
              (if (< (sm53rx-fail-op x) 0) "no instruction"
-                 (insn-name (nth (sm53rx-fail-op x) (isa-insn-list 'isa.sm53::sm53))))))
+                 (insn-name (nth (sm53rx-fail-op x) (isa-insn-list 'isa.nvsass::sm53))))))
     (when (= m 0) (error "~A: the SPIR-V translator refuses it: why ~D" name (sm53xl-why *rb-spv*)))
     (with-open-file (f (format nil "~A/~A.co" *rb-dir* name) :direction :output :element-type '(unsigned-byte 8)
                                                            :if-exists :supersede)
@@ -141,9 +141,9 @@
         (write-byte b f)))
     (rb-write name "spv" (loop for i below m collect (aref (sm53xl-words *rb-spv*) i)))
     (dotimes (bank 2)
-      (dotimes (i 4096) (setf (aref isa.sm53:*sm53-cb* (+ (* bank 16384) i)) (rb-rnd 32)))
+      (dotimes (i 4096) (setf (aref isa.nvsass:*sm53-cb* (+ (* bank 16384) i)) (rb-rnd 32)))
       (rb-write name (if (= bank 0) "u0" "u1")
-                (loop for i below 4096 collect (aref isa.sm53:*sm53-cb* (+ (* bank 16384) i)))))
+                (loop for i below 4096 collect (aref isa.nvsass:*sm53-cb* (+ (* bank 16384) i)))))
     (let* ((inputs (rb-inputs)) (outputs (rb-run words inputs)))
       (rb-write name "in" (loop for in in inputs append in append (make-list 128 :initial-element 0)))
       (rb-write name "want" (loop for in in inputs for o in outputs append in append o)))

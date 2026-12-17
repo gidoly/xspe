@@ -13,7 +13,7 @@
 ;;;;   4. Integer textures (A8B8G8R8 UINT via TLD, A8B8G8R8 SINT via TEX with linear+border+aniso TSC
 ;;;;      clamped by mx-vk-sampler) added in FS and written to an A8B8G8R8_SINT (#xD8) colour target.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defmacro mxi (name &rest idx) (apply #'mx-method-index :3d name idx))
 (defun mxm (m v) (mx-3d-method 0 m v 1))
@@ -71,8 +71,8 @@
       w))
 
   (defun code-words (items)
-    (loop for x across (isa.sm53::sm53-program
-                        (mapcar (lambda (it) (cons (intern (symbol-name (car it)) :isa.sm53) (cdr it))) items))
+    (loop for x across (isa.nvsass::sm53-program
+                        (mapcar (lambda (it) (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))) items))
           append (list (ldb (byte 32 0) x) (ldb (byte 32 32) x))))
 
   (defun cmi-programs ()

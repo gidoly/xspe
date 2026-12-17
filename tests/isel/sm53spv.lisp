@@ -8,7 +8,7 @@
 ;;;; the instructions with no plan are counted by their reason.
 (in-package :isel)
 
-(defparameter *isa* 'isa.sm53::sm53)
+(defparameter *isa* 'isa.nvsass::sm53)
 (defparameter *host* (isel-host :spv-scalar))
 
 ;; 1. The scalar tiles: the vector tiles' operations on one lane.
@@ -37,32 +37,32 @@
 ;; 2. The plans of every integer encoding, and of LDG and STG through the window:
 ;;    8 samples each, then each write proved.
 (defparameter *names*
-  '(isa.sm53::iadd-r isa.sm53::iadd-c isa.sm53::iadd-i isa.sm53::iadd32i
-    isa.sm53::iadd3-r isa.sm53::iadd3-c isa.sm53::iadd3-i
-    isa.sm53::lop-r isa.sm53::lop-c isa.sm53::lop-i isa.sm53::lop32i
-    isa.sm53::lop3-r isa.sm53::lop3-c isa.sm53::lop3-i
-    isa.sm53::mov-r isa.sm53::mov-c isa.sm53::mov-i isa.sm53::mov32i
-    isa.sm53::sel-r isa.sm53::sel-c isa.sm53::sel-i
-    isa.sm53::isetp-r isa.sm53::isetp-c isa.sm53::isetp-i isa.sm53::iset-r isa.sm53::iset-c isa.sm53::iset-i
-    isa.sm53::imnmx-r isa.sm53::imnmx-c isa.sm53::imnmx-i
-    isa.sm53::shl-r isa.sm53::shl-c isa.sm53::shl-i isa.sm53::shr-r isa.sm53::shr-c isa.sm53::shr-i
-    isa.sm53::bfe-r isa.sm53::bfe-c isa.sm53::bfe-i
-    isa.sm53::bfi-r isa.sm53::bfi-rc isa.sm53::bfi-cr isa.sm53::bfi-i
-    isa.sm53::iscadd-r isa.sm53::iscadd-c isa.sm53::iscadd-i isa.sm53::iscadd32i
-    isa.sm53::popc-r isa.sm53::popc-c isa.sm53::popc-i isa.sm53::flo-r isa.sm53::flo-c isa.sm53::flo-i
-    isa.sm53::imul-r isa.sm53::imul-c isa.sm53::imul-i isa.sm53::imul32i
-    isa.sm53::imad-r isa.sm53::imad-rc isa.sm53::imad-cr isa.sm53::imad-i isa.sm53::imad32i
-    isa.sm53::xmad-r isa.sm53::xmad-rc isa.sm53::xmad-cr isa.sm53::xmad-i
-    isa.sm53::lea-lr isa.sm53::lea-lc isa.sm53::lea-li isa.sm53::lea-hr isa.sm53::lea-hc
-    isa.sm53::shf-lr isa.sm53::shf-li isa.sm53::shf-rr isa.sm53::shf-ri
-    isa.sm53::prmt-r isa.sm53::prmt-rc isa.sm53::prmt-cr isa.sm53::prmt-i
-    isa.sm53::icmp-r isa.sm53::icmp-rc isa.sm53::icmp-cr isa.sm53::icmp-i
-    isa.sm53::i2i-r isa.sm53::i2i-c isa.sm53::i2i-i
-    isa.sm53::pset isa.sm53::psetp isa.sm53::cset isa.sm53::csetp
-    isa.sm53::p2r-r isa.sm53::p2r-c isa.sm53::p2r-i isa.sm53::r2p-r isa.sm53::r2p-c isa.sm53::r2p-i
-    isa.sm53::ldg isa.sm53::stg))
+  '(isa.nvsass::iadd-r isa.nvsass::iadd-c isa.nvsass::iadd-i isa.nvsass::iadd32i
+    isa.nvsass::iadd3-r isa.nvsass::iadd3-c isa.nvsass::iadd3-i
+    isa.nvsass::lop-r isa.nvsass::lop-c isa.nvsass::lop-i isa.nvsass::lop32i
+    isa.nvsass::lop3-r isa.nvsass::lop3-c isa.nvsass::lop3-i
+    isa.nvsass::mov-r isa.nvsass::mov-c isa.nvsass::mov-i isa.nvsass::mov32i
+    isa.nvsass::sel-r isa.nvsass::sel-c isa.nvsass::sel-i
+    isa.nvsass::isetp-r isa.nvsass::isetp-c isa.nvsass::isetp-i isa.nvsass::iset-r isa.nvsass::iset-c isa.nvsass::iset-i
+    isa.nvsass::imnmx-r isa.nvsass::imnmx-c isa.nvsass::imnmx-i
+    isa.nvsass::shl-r isa.nvsass::shl-c isa.nvsass::shl-i isa.nvsass::shr-r isa.nvsass::shr-c isa.nvsass::shr-i
+    isa.nvsass::bfe-r isa.nvsass::bfe-c isa.nvsass::bfe-i
+    isa.nvsass::bfi-r isa.nvsass::bfi-rc isa.nvsass::bfi-cr isa.nvsass::bfi-i
+    isa.nvsass::iscadd-r isa.nvsass::iscadd-c isa.nvsass::iscadd-i isa.nvsass::iscadd32i
+    isa.nvsass::popc-r isa.nvsass::popc-c isa.nvsass::popc-i isa.nvsass::flo-r isa.nvsass::flo-c isa.nvsass::flo-i
+    isa.nvsass::imul-r isa.nvsass::imul-c isa.nvsass::imul-i isa.nvsass::imul32i
+    isa.nvsass::imad-r isa.nvsass::imad-rc isa.nvsass::imad-cr isa.nvsass::imad-i isa.nvsass::imad32i
+    isa.nvsass::xmad-r isa.nvsass::xmad-rc isa.nvsass::xmad-cr isa.nvsass::xmad-i
+    isa.nvsass::lea-lr isa.nvsass::lea-lc isa.nvsass::lea-li isa.nvsass::lea-hr isa.nvsass::lea-hc
+    isa.nvsass::shf-lr isa.nvsass::shf-li isa.nvsass::shf-rr isa.nvsass::shf-ri
+    isa.nvsass::prmt-r isa.nvsass::prmt-rc isa.nvsass::prmt-cr isa.nvsass::prmt-i
+    isa.nvsass::icmp-r isa.nvsass::icmp-rc isa.nvsass::icmp-cr isa.nvsass::icmp-i
+    isa.nvsass::i2i-r isa.nvsass::i2i-c isa.nvsass::i2i-i
+    isa.nvsass::pset isa.nvsass::psetp isa.nvsass::cset isa.nvsass::csetp
+    isa.nvsass::p2r-r isa.nvsass::p2r-c isa.nvsass::p2r-i isa.nvsass::r2p-r isa.nvsass::r2p-c isa.nvsass::r2p-i
+    isa.nvsass::ldg isa.nvsass::stg))
 
-(defparameter *tilings* (guest-search *isa* *host* :names *names* :combine isa.sm53::*sm53-modifier-sets*))
+(defparameter *tilings* (guest-search *isa* *host* :names *names* :combine isa.nvsass::*sm53-modifier-sets*))
 
 (with-isel-host (*host*)
   (let ((*print-pretty* nil) (*prove-isa* *isa*))
@@ -93,7 +93,7 @@
 ;;    The front refuses an instruction whose effects it cannot read (FAIL),
 ;;    the cover one whose writes no tiles give (NO COVER); a variant a body
 ;;    refuses (RAISE :NOT-DESCRIBED) has its own plan, the write of EXC.
-(let ((front (guest-front *isa* *host* :combine isa.sm53::*sm53-modifier-sets*)) (rows nil))
+(let ((front (guest-front *isa* *host* :combine isa.nvsass::*sm53-modifier-sets*)) (rows nil))
   (dolist (x *tilings*)
     (let* ((insn (find-insn *isa* (car x)))
            (variants (funcall front insn))
@@ -109,7 +109,7 @@
 
 ;; 4. Mutants: one encoding's plan (its first that writes) against another's
 ;;    meaning must be refuted.
-(dolist (m '((isa.sm53::shf-li . isa.sm53::shf-ri) (isa.sm53::popc-r . isa.sm53::flo-r)))
+(dolist (m '((isa.nvsass::shf-li . isa.nvsass::shf-ri) (isa.nvsass::popc-r . isa.nvsass::flo-r)))
   (let ((v (find-if #'third (cdr (assoc (car m) *tilings*)))))
     (format t "~(~A~)'s plan as ~(~A~): ~(~A~)~%" (car m) (cdr m)
             (if v (car (prove-guest-variant *isa* *host* (cdr m) v)) :no-plan))))
@@ -124,14 +124,14 @@
 ;;    with no OpFmaKHR (step 9's Q3), while F64 arithmetic/min-max/compares
 ;;    lower via PackDouble2x32/UnpackDouble2x32.
 (defparameter *float-names*
-  '(isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fadd-i isa.sm53::fadd32i
-    isa.sm53::fmul-r isa.sm53::fmul32i isa.sm53::ffma-r isa.sm53::fmnmx-r
-    isa.sm53::fsetp-r isa.sm53::fset-r isa.sm53::fcmp-r isa.sm53::rro-r isa.sm53::fchk-r
-    isa.sm53::mufu isa.sm53::dadd-r))
+  '(isa.nvsass::fadd-r isa.nvsass::fadd-c isa.nvsass::fadd-i isa.nvsass::fadd32i
+    isa.nvsass::fmul-r isa.nvsass::fmul32i isa.nvsass::ffma-r isa.nvsass::fmnmx-r
+    isa.nvsass::fsetp-r isa.nvsass::fset-r isa.nvsass::fcmp-r isa.nvsass::rro-r isa.nvsass::fchk-r
+    isa.nvsass::mufu isa.nvsass::dadd-r))
 
 (dolist (h '(:spv-float :spv-float-flush :spv-float-any))
   (let* ((host (isel-host h))
-         (tilings (guest-search *isa* host :names *float-names* :combine isa.sm53::*sm53-modifier-sets*))
+         (tilings (guest-search *isa* host :names *float-names* :combine isa.nvsass::*sm53-modifier-sets*))
          (*prove-fdir32* t))
     (format t "== ~(~S~)~%" h)
     (with-isel-host (host)
@@ -160,26 +160,26 @@
 ;;    be proved: the prover's floats are free values, so only an hle build's
 ;;    sampled inputs refute it, and an lle build's proof is unknown.
 (let* ((host (isel-host :spv-float))
-       (tilings (guest-search *isa* host :names '(isa.sm53::fadd-r isa.sm53::rro-r)))
+       (tilings (guest-search *isa* host :names '(isa.nvsass::fadd-r isa.nvsass::rro-r)))
        (*prove-fdir32* t))
   (with-isel-host (host)
     (let* ((*prove-isa* *isa*)
            ;; each the first plan that writes: no modifier set
-           (add (find-if #'third (cdr (assoc 'isa.sm53::fadd-r tilings))))
+           (add (find-if #'third (cdr (assoc 'isa.nvsass::fadd-r tilings))))
            (swapped (list* (first add) (second add)
-                           (subst '(eql isa.sm53::rnd '2) '(eql isa.sm53::rnd '1) (third add) :test #'equal)
+                           (subst '(eql isa.nvsass::rnd '2) '(eql isa.nvsass::rnd '1) (third add) :test #'equal)
                            (cdddr add)))
-           (rro (find-if #'third (cdr (assoc 'isa.sm53::rro-r tilings))))
+           (rro (find-if #'third (cdr (assoc 'isa.nvsass::rro-r tilings))))
            ;; its field tests and its seed (the fields' values a sample starts from)
            (rro-abs (list (first rro)
-                          (subst '(= isa.sm53::abs-b 1) '(= isa.sm53::abs-b 0) (second rro) :test #'equal)
+                          (subst '(= isa.nvsass::abs-b 1) '(= isa.nvsass::abs-b 0) (second rro) :test #'equal)
                           (third rro)
-                          (subst '(isa.sm53::abs-b . 1) '(isa.sm53::abs-b . 0) (fourth rro) :test #'equal))))
-      (format t "fadd-r's plan: ~(~A~)~%" (car (prove-guest-variant *isa* host 'isa.sm53::fadd-r add)))
+                          (subst '(isa.nvsass::abs-b . 1) '(isa.nvsass::abs-b . 0) (fourth rro) :test #'equal))))
+      (format t "fadd-r's plan: ~(~A~)~%" (car (prove-guest-variant *isa* host 'isa.nvsass::fadd-r add)))
       (format t "fadd-r's plan with rm for rp: ~A~%"
-              (if (eq (car (prove-guest-variant *isa* host 'isa.sm53::fadd-r swapped)) :proved) "proved" "not proved"))
-      (format t "rro-r's plan: ~(~A~)~%" (car (prove-guest-variant *isa* host 'isa.sm53::rro-r rro)))
-      (format t "rro-r's plan for |b|: ~(~A~)~%" (car (prove-guest-variant *isa* host 'isa.sm53::rro-r rro-abs))))))
+              (if (eq (car (prove-guest-variant *isa* host 'isa.nvsass::fadd-r swapped)) :proved) "proved" "not proved"))
+      (format t "rro-r's plan: ~(~A~)~%" (car (prove-guest-variant *isa* host 'isa.nvsass::rro-r rro)))
+      (format t "rro-r's plan for |b|: ~(~A~)~%" (car (prove-guest-variant *isa* host 'isa.nvsass::rro-r rro-abs))))))
 
 ;; 7. LDC at an index read at run time (Ra not RZ): the scalar host with the
 ;;    tile of the declared constant banks (gpuxl.lisp, (:array A): its body
@@ -191,9 +191,9 @@
 ;;    prover's reading of a word at an unknown index: the tile's body against
 ;;    the guest's word at the same index (proved), at the index wrapped to
 ;;    14 bits (refuted) and at the next word (refuted).
-(let* ((arrays '((isa.sm53::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18)))
+(let* ((arrays '((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18)))
        (host (gpuxl-array-host *host* arrays #'spvxl-array-cost))
-       (tilings (guest-search *isa* host :names '(isa.sm53::ldc))))
+       (tilings (guest-search *isa* host :names '(isa.nvsass::ldc))))
   (format t "array tiles:~{ ~(~S~)~}~%" (mapcar (lambda (x) (getf x :op)) (gpuxl-array-tiles arrays)))
   (with-isel-host (host)
     (let ((*print-pretty* nil) (*prove-isa* *isa*))
@@ -211,8 +211,8 @@
   (dolist (row (prove-guest-tilings *isa* host tilings))
     (let ((r (second row)))
       (format t "~(~A~): ~(~A~)~@[ at rd ~D~]~%" (first row) (car r)
-              (and (eq (car r) :refuted) (consp (second r)) (cdr (assoc 'isa.sm53::rd (second r)))))))
-  (let ((a 'isa.sm53::*sm53-cb*))
+              (and (eq (car r) :refuted) (consp (second r)) (cdr (assoc 'isa.nvsass::rd (second r)))))))
+  (let ((a 'isa.nvsass::*sm53-cb*))
     (format t "the tile's word at an unknown index: ~(~A~)~%"
             (car (prove-same `(aref ,a (wrap 32 (:reg a))) `(aref ,a (:reg a)))))
     (format t "at the index wrapped to 14 bits (false): ~(~A~)~%"
@@ -226,39 +226,39 @@
 ;;    with the sets SM53's translators plan together (*SM53-MODIFIER-SETS*), and the one of the sets checked
 ;;    on samples and proved. RD2 255 is RZ. For F2F (src-fmt, dst-fmt free), RND's 4-step mod-4 period
 ;;    locks random draws onto F16 dst-fmt 1, so verification pins F32 -> F32 (2, 2) on a covered plan.
-(dolist (c '((:spv-float-fma isa.sm53::ffma-rc ((isa.sm53::neg-b . 1) (isa.sm53::sat . 1)))
-             (:spv-float-fma isa.sm53::ffma-rc ((isa.sm53::neg-c . 1) (isa.sm53::sat . 1)))
-             (:spv-float-fma isa.sm53::ffma-r ((isa.sm53::neg-b . 1) (isa.sm53::sat . 1)))
-             (:spv-float isa.sm53::fadd-r ((isa.sm53::neg-b . 1) (isa.sm53::ftz . 1)))
-             (:spv-float-flush isa.sm53::fadd-r ((isa.sm53::neg-b . 1) (isa.sm53::ftz . 1)))
-             (:spv-float isa.sm53::f2f-r ((isa.sm53::ftz . 1) (isa.sm53::int-rnd . 1))
-                         ((isa.sm53::src-fmt . 2) (isa.sm53::dst-fmt . 2)))
-             (:spv-float-flush isa.sm53::f2f-r ((isa.sm53::ftz . 1) (isa.sm53::int-rnd . 1))
-                               ((isa.sm53::src-fmt . 2) (isa.sm53::dst-fmt . 2)))
-             (:spv-float isa.sm53::f2f-c ((isa.sm53::ftz . 1) (isa.sm53::int-rnd . 1))
-                         ((isa.sm53::src-fmt . 2) (isa.sm53::dst-fmt . 2)))
-             (:spv-float-flush isa.sm53::f2f-c ((isa.sm53::ftz . 1) (isa.sm53::int-rnd . 1))
-                               ((isa.sm53::src-fmt . 2) (isa.sm53::dst-fmt . 2)))
-             (:spv-float-flush isa.sm53::fsetp-r ((isa.sm53::ftz . 1) (isa.sm53::neg-b . 1)))
-             (:spv-float isa.sm53::f2i-r ((isa.sm53::abs-b . 1) (isa.sm53::signed . 1))
-                         ((isa.sm53::src-fmt . 2) (isa.sm53::dst-fmt . 2) (isa.sm53::rnd . 0)))
-             (:spv-float-flush isa.sm53::f2i-r ((isa.sm53::ftz . 1) (isa.sm53::signed . 1))
-                               ((isa.sm53::src-fmt . 2) (isa.sm53::dst-fmt . 2) (isa.sm53::rnd . 0)))
-             (:spv-float-flush isa.sm53::f2i-r ((isa.sm53::ftz . 1) (isa.sm53::neg-b . 1) (isa.sm53::signed . 1))
-                               ((isa.sm53::src-fmt . 2) (isa.sm53::dst-fmt . 2) (isa.sm53::rnd . 0)))
-             (:spv-float-flush isa.sm53::f2i-c ((isa.sm53::ftz . 1) (isa.sm53::signed . 1))
-                               ((isa.sm53::src-fmt . 2) (isa.sm53::dst-fmt . 2) (isa.sm53::rnd . 0)))
-             (:spv-float isa.sm53::i2f-r ((isa.sm53::signed . 1))
-                         ((isa.sm53::src-fmt . 2) (isa.sm53::dst-fmt . 2) (isa.sm53::rnd . 0)))
-             (:spv-float isa.sm53::i2f-r ((isa.sm53::neg-b . 1) (isa.sm53::signed . 1))
-                         ((isa.sm53::src-fmt . 0) (isa.sm53::dst-fmt . 2) (isa.sm53::rnd . 0)))
-             (:spv-float isa.sm53::i2f-r ((isa.sm53::neg-b . 1) (isa.sm53::signed . 0))
-                         ((isa.sm53::src-fmt . 2) (isa.sm53::dst-fmt . 2) (isa.sm53::rnd . 0)))
-             (:spv-float isa.sm53::i2f-c ((isa.sm53::signed . 1))
-                         ((isa.sm53::src-fmt . 1) (isa.sm53::dst-fmt . 2) (isa.sm53::rnd . 0)))
-             (:spv-float isa.sm53::i2f-i ((isa.sm53::neg-b . 1) (isa.sm53::signed . 1))
-                         ((isa.sm53::src-fmt . 2) (isa.sm53::dst-fmt . 2) (isa.sm53::rnd . 0)))
-             (:spv-float isa.sm53::texs ((isa.sm53::fp32 . 1) (isa.sm53::rd2 . 255)))))
+(dolist (c '((:spv-float-fma isa.nvsass::ffma-rc ((isa.nvsass::neg-b . 1) (isa.nvsass::sat . 1)))
+             (:spv-float-fma isa.nvsass::ffma-rc ((isa.nvsass::neg-c . 1) (isa.nvsass::sat . 1)))
+             (:spv-float-fma isa.nvsass::ffma-r ((isa.nvsass::neg-b . 1) (isa.nvsass::sat . 1)))
+             (:spv-float isa.nvsass::fadd-r ((isa.nvsass::neg-b . 1) (isa.nvsass::ftz . 1)))
+             (:spv-float-flush isa.nvsass::fadd-r ((isa.nvsass::neg-b . 1) (isa.nvsass::ftz . 1)))
+             (:spv-float isa.nvsass::f2f-r ((isa.nvsass::ftz . 1) (isa.nvsass::int-rnd . 1))
+                         ((isa.nvsass::src-fmt . 2) (isa.nvsass::dst-fmt . 2)))
+             (:spv-float-flush isa.nvsass::f2f-r ((isa.nvsass::ftz . 1) (isa.nvsass::int-rnd . 1))
+                               ((isa.nvsass::src-fmt . 2) (isa.nvsass::dst-fmt . 2)))
+             (:spv-float isa.nvsass::f2f-c ((isa.nvsass::ftz . 1) (isa.nvsass::int-rnd . 1))
+                         ((isa.nvsass::src-fmt . 2) (isa.nvsass::dst-fmt . 2)))
+             (:spv-float-flush isa.nvsass::f2f-c ((isa.nvsass::ftz . 1) (isa.nvsass::int-rnd . 1))
+                               ((isa.nvsass::src-fmt . 2) (isa.nvsass::dst-fmt . 2)))
+             (:spv-float-flush isa.nvsass::fsetp-r ((isa.nvsass::ftz . 1) (isa.nvsass::neg-b . 1)))
+             (:spv-float isa.nvsass::f2i-r ((isa.nvsass::abs-b . 1) (isa.nvsass::signed . 1))
+                         ((isa.nvsass::src-fmt . 2) (isa.nvsass::dst-fmt . 2) (isa.nvsass::rnd . 0)))
+             (:spv-float-flush isa.nvsass::f2i-r ((isa.nvsass::ftz . 1) (isa.nvsass::signed . 1))
+                               ((isa.nvsass::src-fmt . 2) (isa.nvsass::dst-fmt . 2) (isa.nvsass::rnd . 0)))
+             (:spv-float-flush isa.nvsass::f2i-r ((isa.nvsass::ftz . 1) (isa.nvsass::neg-b . 1) (isa.nvsass::signed . 1))
+                               ((isa.nvsass::src-fmt . 2) (isa.nvsass::dst-fmt . 2) (isa.nvsass::rnd . 0)))
+             (:spv-float-flush isa.nvsass::f2i-c ((isa.nvsass::ftz . 1) (isa.nvsass::signed . 1))
+                               ((isa.nvsass::src-fmt . 2) (isa.nvsass::dst-fmt . 2) (isa.nvsass::rnd . 0)))
+             (:spv-float isa.nvsass::i2f-r ((isa.nvsass::signed . 1))
+                         ((isa.nvsass::src-fmt . 2) (isa.nvsass::dst-fmt . 2) (isa.nvsass::rnd . 0)))
+             (:spv-float isa.nvsass::i2f-r ((isa.nvsass::neg-b . 1) (isa.nvsass::signed . 1))
+                         ((isa.nvsass::src-fmt . 0) (isa.nvsass::dst-fmt . 2) (isa.nvsass::rnd . 0)))
+             (:spv-float isa.nvsass::i2f-r ((isa.nvsass::neg-b . 1) (isa.nvsass::signed . 0))
+                         ((isa.nvsass::src-fmt . 2) (isa.nvsass::dst-fmt . 2) (isa.nvsass::rnd . 0)))
+             (:spv-float isa.nvsass::i2f-c ((isa.nvsass::signed . 1))
+                         ((isa.nvsass::src-fmt . 1) (isa.nvsass::dst-fmt . 2) (isa.nvsass::rnd . 0)))
+             (:spv-float isa.nvsass::i2f-i ((isa.nvsass::neg-b . 1) (isa.nvsass::signed . 1))
+                         ((isa.nvsass::src-fmt . 2) (isa.nvsass::dst-fmt . 2) (isa.nvsass::rnd . 0)))
+             (:spv-float isa.nvsass::texs ((isa.nvsass::fp32 . 1) (isa.nvsass::rd2 . 255)))))
   (destructuring-bind (h name fields &optional pin) c
     (let* ((host (isel-host h))
            (*prove-fdir32* t)
@@ -268,7 +268,7 @@
                                       (cdr (assoc name (guest-search *isa* host :names (list name)
                                                                                 :combine combine))))))
            (one (funcall matching 1))
-           (two (funcall matching isa.sm53::*sm53-modifier-sets*)))
+           (two (funcall matching isa.nvsass::*sm53-modifier-sets*)))
       (with-isel-host (host)
         (let ((*print-pretty* nil) (*prove-isa* *isa*))
           (format t "~(~A~)~{ ~(~A~)=~D~} on ~(~S~): combine 1 ~D variants, the sets ~D~{; ~A~}~%"

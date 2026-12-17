@@ -42,7 +42,7 @@
 (defvar *xg-x* (make-sm53xl-xl))
 (defvar *xg-xa* (make-sm53xla-xl))
 (defvar *xg-xf* (make-sm53xlf-xl))
-(defvar *xg-warp* (isa.sm53::make-sm53-warp))
+(defvar *xg-warp* (isa.nvsass::make-sm53-warp))
 (defvar *xg-cases* nil)
 
 (defun xg-write (name ext words)
@@ -59,21 +59,21 @@
   "WORDS on the interpreter for each of INPUTS -> the 128 words each leaves"
   (let ((code #x10000) (out nil) (w *xg-warp*))
     (loop for word in words for i from 0
-          do (with-isa (isa.sm53::sm53) (set-mem 64 (+ code (* 8 i)) word)))
+          do (with-isa (isa.nvsass::sm53) (set-mem 64 (+ code (* 8 i)) word)))
     (loop for base from 0 below +xg-n+ by 32
           do (dotimes (lane 32)
-               (let ((cpu (aref (isa.sm53::sm53-warp-lanes w) lane)) (in (nth (+ base lane) inputs)))
-                 (dotimes (r 256) (setf (aref (isa.sm53::sm53-r cpu) r) (if (< r 125) (nth r in) 0)))
-                 (setf (isa.sm53::sm53-pr cpu) (nth 125 in) (isa.sm53::sm53-cc cpu) (nth 126 in))))
-             (isa.sm53::sm53-warp-start w #xFFFFFFFF code 0)
-             (isa.sm53::sm53-warp-run w 10000)
+               (let ((cpu (aref (isa.nvsass::sm53-warp-lanes w) lane)) (in (nth (+ base lane) inputs)))
+                 (dotimes (r 256) (setf (aref (isa.nvsass::sm53-r cpu) r) (if (< r 125) (nth r in) 0)))
+                 (setf (isa.nvsass::sm53-pr cpu) (nth 125 in) (isa.nvsass::sm53-cc cpu) (nth 126 in))))
+             (isa.nvsass::sm53-warp-start w #xFFFFFFFF code 0)
+             (isa.nvsass::sm53-warp-run w 10000)
              (dotimes (lane 32)
-               (let ((cpu (aref (isa.sm53::sm53-warp-lanes w) lane)))
-                 (unless (and (= (isa.sm53::sm53-warp-exc w) 0) (= (isa.sm53::sm53-done cpu) 1))
-                   (error "the interpreter stopped: exc ~D, lane ~D done ~D" (isa.sm53::sm53-warp-exc w) lane
-                          (isa.sm53::sm53-done cpu)))
-                 (push (append (loop for r below 125 collect (aref (isa.sm53::sm53-r cpu) r))
-                               (list (isa.sm53::sm53-pr cpu) (isa.sm53::sm53-cc cpu) (isa.sm53::sm53-killed cpu)))
+               (let ((cpu (aref (isa.nvsass::sm53-warp-lanes w) lane)))
+                 (unless (and (= (isa.nvsass::sm53-warp-exc w) 0) (= (isa.nvsass::sm53-done cpu) 1))
+                   (error "the interpreter stopped: exc ~D, lane ~D done ~D" (isa.nvsass::sm53-warp-exc w) lane
+                          (isa.nvsass::sm53-done cpu)))
+                 (push (append (loop for r below 125 collect (aref (isa.nvsass::sm53-r cpu) r))
+                               (list (isa.nvsass::sm53-pr cpu) (isa.nvsass::sm53-cc cpu) (isa.nvsass::sm53-killed cpu)))
                        out))))
     (reverse out)))
 
@@ -131,9 +131,9 @@
       (setf (sm53xl-stage *xg-x*) (gfx-code shade-stage vertex)))
     ;; banks 0 and 1: random words, the same in the interpreter's banks and the uniform buffers
     (dotimes (bank 2)
-      (dotimes (i +xg-bank-words+) (setf (aref isa.sm53:*sm53-cb* (+ (* bank 16384) i)) (xg-rnd 32)))
+      (dotimes (i +xg-bank-words+) (setf (aref isa.nvsass:*sm53-cb* (+ (* bank 16384) i)) (xg-rnd 32)))
       (xg-write name (if (= bank 0) "u0" "u1")
-                (loop for i below +xg-bank-words+ collect (aref isa.sm53:*sm53-cb* (+ (* bank 16384) i)))))
+                (loop for i below +xg-bank-words+ collect (aref isa.nvsass:*sm53-cb* (+ (* bank 16384) i)))))
     (let* ((inputs (xg-inputs)) (outputs (xg-run words inputs)))
       (xg-write name "in" (loop for in in inputs append in append (make-list 128 :initial-element 0)))
       (xg-write name "want" (loop for in in inputs for o in outputs append in append o)))
@@ -166,7 +166,7 @@
 
 (defun xg-ldc-case (name items)
   "ITEMS' program translated by SM53IO in the harness, with its storage table; run on the interpreter; the case"
-  (let ((words (xl-program items)) (x *xg-ldc*) (cb isa.sm53:*sm53-cb*))
+  (let ((words (xl-program items)) (x *xg-ldc*) (cb isa.nvsass:*sm53-cb*))
     (loop for word in words for i from 0 do (setf (aref (sm53io-code x) i) word))
     (setf (sm53io-array-base x) 0)
     (let ((m (sm53io-translate x (length words) 0 1)))

@@ -1,7 +1,7 @@
 ;;;; mxdx12trace.lisp - eval/reference tests for Switch gpudx12 (DXIL + D3D12 root sig + CBVs + draws).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defun run-mxdx12-trace-test ()
   (mxdx12-setup)

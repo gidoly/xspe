@@ -19,7 +19,7 @@
 ;;;; is zeros (no SM53 code: an Ounce's SM86 program). Each module goes
 ;;;; to *CORPUS-OUT* for spirv-val.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defun corpus-bytes (path)
   (with-open-file (f path :element-type '(unsigned-byte 8))
@@ -35,7 +35,7 @@
 (defvar *corpus-counts* (list :translated 0 :header 0 :other-stage 0 :not-corpus 0 :no-sm53-code 0))
 
 (defun corpus-one (path n)
-  (let* ((v (corpus-bytes path)) (x *mx-xl*))
+  (let* ((v (corpus-bytes path)) (x isa.nvsass::*mx-xl*))
     (unless (and (> (length v) 24) (= (corpus-u32 v 0) #x53584E53) (= (corpus-u32 v 4) 1))
       (incf (getf *corpus-counts* :not-corpus))
       (return-from corpus-one nil))

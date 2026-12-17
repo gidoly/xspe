@@ -288,7 +288,7 @@ set(XSPE_ISEL_NEEDS_RDNAVK pm4)
 set(XSPE_ISEL_NEEDS_VUX86 mips)
 # Load mxgfx.lisp whenever dev/gpu/nvgpu (or sm53) is present, before pair files and sys/nx/gpuvk.lisp
 # (xspe_isel_added deduplicates if XSPE_ISEL_MXDX12 also includes mxgfx.lisp).
-if("dev/gpu/nvgpu" IN_LIST XSPE_MACHINE_DEV_AREAS OR "sm53" IN_LIST XSPE_GUESTS)
+if("dev/gpu/nvgpu" IN_LIST XSPE_MACHINE_DEV_AREAS)
     list(APPEND XSPE_LISP ${XSPE_ISEL_MXGFX})
 endif()
 foreach(guest ${XSPE_GUESTS})

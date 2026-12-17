@@ -13,54 +13,54 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun dx-prog (items)
-    (isa.sm53::sm53-program
+    (isa.nvsass::sm53-program
      (mapcar (lambda (it)
                (if (symbolp it)
                    it
-                   (cons (intern (symbol-name (car it)) :isa.sm53) (cdr it))))
+                   (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))))
              items))))
 
-(define-dxil-translator sm53dxl :isa isa.sm53::sm53
+(define-dxil-translator sm53dxl :isa isa.nvsass::sm53
   :hosts (:dxil-float-flush :dxil-float)
-  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
-  :combine isa.sm53::*sm53-modifier-sets*
-  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :banks 15))
-  :names (isa.sm53::exit
-          isa.sm53::mov-r isa.sm53::mov-c isa.sm53::mov-i isa.sm53::mov32i
-          isa.sm53::iadd-r isa.sm53::iadd-c isa.sm53::iadd-i isa.sm53::iadd32i
-          isa.sm53::iadd3-r isa.sm53::iadd3-i
-          isa.sm53::lop-r isa.sm53::lop-c isa.sm53::lop3-r isa.sm53::lop3-c isa.sm53::lop3-i isa.sm53::lop32i
-          isa.sm53::sel-r isa.sm53::isetp-r isa.sm53::isetp-c isa.sm53::isetp-i
-          isa.sm53::iset-r isa.sm53::iset-i isa.sm53::imnmx-r
-          isa.sm53::shl-i isa.sm53::shr-i isa.sm53::shf-li isa.sm53::shf-rr isa.sm53::shf-ri
-          isa.sm53::iscadd-r isa.sm53::iscadd-i isa.sm53::iscadd32i
-          isa.sm53::popc-r isa.sm53::popc-i isa.sm53::flo-r isa.sm53::flo-c isa.sm53::flo-i
-          isa.sm53::bfe-i isa.sm53::bfi-i isa.sm53::prmt-i
-          isa.sm53::imul-r isa.sm53::imul-i isa.sm53::imul32i isa.sm53::imad-r isa.sm53::imad-i isa.sm53::imad32i
-          isa.sm53::xmad-r isa.sm53::xmad-i isa.sm53::lea-lr isa.sm53::lea-hr isa.sm53::icmp-r isa.sm53::icmp-i
-          isa.sm53::i2i-r isa.sm53::pset isa.sm53::psetp isa.sm53::cset isa.sm53::csetp
-          isa.sm53::p2r-r isa.sm53::p2r-c isa.sm53::p2r-i isa.sm53::r2p-r isa.sm53::r2p-c isa.sm53::r2p-i
-          isa.sm53::ldc isa.sm53::al2p
-          isa.sm53::bra isa.sm53::brx isa.sm53::ssy isa.sm53::sync
-          isa.sm53::pbk isa.sm53::brk
-          isa.sm53::cal isa.sm53::ret isa.sm53::kil
-          isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fmul-r
-          isa.sm53::fsetp-r isa.sm53::fset-r isa.sm53::fcmp-r isa.sm53::fcmp-i
-          isa.sm53::fchk-r isa.sm53::rro-r isa.sm53::rro-i
-          isa.sm53::f2f-r isa.sm53::f2i-r isa.sm53::f2i-i isa.sm53::i2f-r isa.sm53::i2f-c
-          isa.sm53::nop isa.sm53::depbar isa.sm53::bar isa.sm53::membar
-          isa.sm53::cctl isa.sm53::cctll isa.sm53::bpt))
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :combine isa.nvsass::*sm53-modifier-sets*
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 15))
+  :names (isa.nvsass::exit
+          isa.nvsass::mov-r isa.nvsass::mov-c isa.nvsass::mov-i isa.nvsass::mov32i
+          isa.nvsass::iadd-r isa.nvsass::iadd-c isa.nvsass::iadd-i isa.nvsass::iadd32i
+          isa.nvsass::iadd3-r isa.nvsass::iadd3-i
+          isa.nvsass::lop-r isa.nvsass::lop-c isa.nvsass::lop3-r isa.nvsass::lop3-c isa.nvsass::lop3-i isa.nvsass::lop32i
+          isa.nvsass::sel-r isa.nvsass::isetp-r isa.nvsass::isetp-c isa.nvsass::isetp-i
+          isa.nvsass::iset-r isa.nvsass::iset-i isa.nvsass::imnmx-r
+          isa.nvsass::shl-i isa.nvsass::shr-i isa.nvsass::shf-li isa.nvsass::shf-rr isa.nvsass::shf-ri
+          isa.nvsass::iscadd-r isa.nvsass::iscadd-i isa.nvsass::iscadd32i
+          isa.nvsass::popc-r isa.nvsass::popc-i isa.nvsass::flo-r isa.nvsass::flo-c isa.nvsass::flo-i
+          isa.nvsass::bfe-i isa.nvsass::bfi-i isa.nvsass::prmt-i
+          isa.nvsass::imul-r isa.nvsass::imul-i isa.nvsass::imul32i isa.nvsass::imad-r isa.nvsass::imad-i isa.nvsass::imad32i
+          isa.nvsass::xmad-r isa.nvsass::xmad-i isa.nvsass::lea-lr isa.nvsass::lea-hr isa.nvsass::icmp-r isa.nvsass::icmp-i
+          isa.nvsass::i2i-r isa.nvsass::pset isa.nvsass::psetp isa.nvsass::cset isa.nvsass::csetp
+          isa.nvsass::p2r-r isa.nvsass::p2r-c isa.nvsass::p2r-i isa.nvsass::r2p-r isa.nvsass::r2p-c isa.nvsass::r2p-i
+          isa.nvsass::ldc isa.nvsass::al2p
+          isa.nvsass::bra isa.nvsass::brx isa.nvsass::ssy isa.nvsass::sync
+          isa.nvsass::pbk isa.nvsass::brk
+          isa.nvsass::cal isa.nvsass::ret isa.nvsass::kil
+          isa.nvsass::fadd-r isa.nvsass::fadd-c isa.nvsass::fmul-r
+          isa.nvsass::fsetp-r isa.nvsass::fset-r isa.nvsass::fcmp-r isa.nvsass::fcmp-i
+          isa.nvsass::fchk-r isa.nvsass::rro-r isa.nvsass::rro-i
+          isa.nvsass::f2f-r isa.nvsass::f2i-r isa.nvsass::f2i-i isa.nvsass::i2f-r isa.nvsass::i2f-c
+          isa.nvsass::nop isa.nvsass::depbar isa.nvsass::bar isa.nvsass::membar
+          isa.nvsass::cctl isa.nvsass::cctll isa.nvsass::bpt))
 
-(define-dxil-translator sm53dxla :isa isa.sm53::sm53
+(define-dxil-translator sm53dxla :isa isa.nvsass::sm53
   :hosts (:dxil-float-any)
-  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
-  :combine isa.sm53::*sm53-modifier-sets*
-  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :banks 15))
-  :names (isa.sm53::exit isa.sm53::mov32i isa.sm53::fadd-r isa.sm53::mufu isa.sm53::ffma-r isa.sm53::ffma-i isa.sm53::fmnmx-r))
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :combine isa.nvsass::*sm53-modifier-sets*
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 15))
+  :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::mufu isa.nvsass::ffma-r isa.nvsass::ffma-i isa.nvsass::fmnmx-r))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defconstant +sm53dx-mov32i-op+
-    (isa.sm53::sm53-decode (isa.sm53::sm53-assemble 'isa.sm53::mov32i :rd 0 :imm32 0))))
+    (isa.nvsass::sm53-decode (isa.nvsass::sm53-assemble 'isa.nvsass::mov32i :rd 0 :imm32 0))))
 
 (defun sm53dx-track-handle (code i-block b-start b-end i-term i-a exitb pc reg)
   (declare (type (simple-array (unsigned-byte 64) (4096)) code)
@@ -78,7 +78,7 @@
       (loop
         (when (/= (logand i 3) 0)
           (let* ((w (aref code i))
-                 (idx (isa.sm53::sm53-decode w))
+                 (idx (isa.nvsass::sm53-decode w))
                  (rd (ldb (byte 8 0) w)))
             (declare (type (unsigned-byte 64) w) (type (unsigned-byte 32) idx rd))
             (when (= rd reg)
@@ -90,19 +90,19 @@
         (setq i (- i 1))))
     0))
 
-(define-dxil-translator sm53dio :isa isa.sm53::sm53
+(define-dxil-translator sm53dio :isa isa.nvsass::sm53
   :hosts (:dxil-float-flush :dxil-float)
-  :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
-  :combine isa.sm53::*sm53-modifier-sets*
-  :io (:in isa.sm53::ain :out isa.sm53::aout :handles isa.sm53::th)
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :combine isa.nvsass::*sm53-modifier-sets*
+  :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
   :track-handle sm53dx-track-handle
-  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :banks 15))
-  :names (isa.sm53::exit isa.sm53::mov32i isa.sm53::mov-c isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fmul-r
-          isa.sm53::iadd-r isa.sm53::lop32i isa.sm53::ldc isa.sm53::ald isa.sm53::ast isa.sm53::ipa isa.sm53::kil
-          isa.sm53::i2f-r
-          isa.sm53::texs isa.sm53::tlds isa.sm53::txq isa.sm53::tld4s
-          isa.sm53::tex isa.sm53::tld isa.sm53::tld4
-          isa.sm53::tex-b isa.sm53::tld-b isa.sm53::txq-b isa.sm53::tld4-b))
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 15))
+  :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::fadd-r isa.nvsass::fadd-c isa.nvsass::fmul-r
+          isa.nvsass::iadd-r isa.nvsass::lop32i isa.nvsass::ldc isa.nvsass::ald isa.nvsass::ast isa.nvsass::ipa isa.nvsass::kil
+          isa.nvsass::i2f-r
+          isa.nvsass::texs isa.nvsass::tlds isa.nvsass::txq isa.nvsass::tld4s
+          isa.nvsass::tex isa.nvsass::tld isa.nvsass::tld4
+          isa.nvsass::tex-b isa.nvsass::tld-b isa.nvsass::txq-b isa.nvsass::tld4-b))
 
 (defun dx-u32-le (buf off)
   (logior (aref buf off) (ash (aref buf (+ off 1)) 8)

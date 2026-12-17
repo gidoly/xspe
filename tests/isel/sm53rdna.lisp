@@ -10,7 +10,7 @@
 ;;;; the instructions with no plan are counted by their reason.
 (in-package :isel)
 
-(defparameter *isa* 'isa.sm53::sm53)
+(defparameter *isa* 'isa.nvsass::sm53)
 (defparameter *host* (isel-host :rdna-scalar))
 
 ;; 1. The tiles: RDNA's integer VALU opcodes, each with its lane body from its semantics.
@@ -30,29 +30,29 @@
 
 ;; 2. The plans of every integer encoding: 8 samples each, then each write proved.
 (defparameter *names*
-  '(isa.sm53::iadd-r isa.sm53::iadd-c isa.sm53::iadd-i isa.sm53::iadd32i
-    isa.sm53::iadd3-r isa.sm53::iadd3-c isa.sm53::iadd3-i
-    isa.sm53::lop-r isa.sm53::lop-c isa.sm53::lop-i isa.sm53::lop32i
-    isa.sm53::lop3-r isa.sm53::lop3-c isa.sm53::lop3-i
-    isa.sm53::mov-r isa.sm53::mov-c isa.sm53::mov-i isa.sm53::mov32i
-    isa.sm53::sel-r isa.sm53::sel-c isa.sm53::sel-i
-    isa.sm53::isetp-r isa.sm53::isetp-c isa.sm53::isetp-i isa.sm53::iset-r isa.sm53::iset-c isa.sm53::iset-i
-    isa.sm53::imnmx-r isa.sm53::imnmx-c isa.sm53::imnmx-i
-    isa.sm53::shl-r isa.sm53::shl-c isa.sm53::shl-i isa.sm53::shr-r isa.sm53::shr-c isa.sm53::shr-i
-    isa.sm53::bfe-r isa.sm53::bfe-c isa.sm53::bfe-i
-    isa.sm53::bfi-r isa.sm53::bfi-rc isa.sm53::bfi-cr isa.sm53::bfi-i
-    isa.sm53::iscadd-r isa.sm53::iscadd-c isa.sm53::iscadd-i isa.sm53::iscadd32i
-    isa.sm53::popc-r isa.sm53::popc-c isa.sm53::popc-i isa.sm53::flo-r isa.sm53::flo-c isa.sm53::flo-i
-    isa.sm53::imul-r isa.sm53::imul-c isa.sm53::imul-i isa.sm53::imul32i
-    isa.sm53::imad-r isa.sm53::imad-rc isa.sm53::imad-cr isa.sm53::imad-i isa.sm53::imad32i
-    isa.sm53::xmad-r isa.sm53::xmad-rc isa.sm53::xmad-cr isa.sm53::xmad-i
-    isa.sm53::lea-lr isa.sm53::lea-lc isa.sm53::lea-li isa.sm53::lea-hr isa.sm53::lea-hc
-    isa.sm53::shf-lr isa.sm53::shf-li isa.sm53::shf-rr isa.sm53::shf-ri
-    isa.sm53::prmt-r isa.sm53::prmt-rc isa.sm53::prmt-cr isa.sm53::prmt-i
-    isa.sm53::icmp-r isa.sm53::icmp-rc isa.sm53::icmp-cr isa.sm53::icmp-i
-    isa.sm53::i2i-r isa.sm53::i2i-c isa.sm53::i2i-i
-    isa.sm53::pset isa.sm53::psetp isa.sm53::cset isa.sm53::csetp
-    isa.sm53::p2r-r isa.sm53::p2r-c isa.sm53::p2r-i isa.sm53::r2p-r isa.sm53::r2p-c isa.sm53::r2p-i))
+  '(isa.nvsass::iadd-r isa.nvsass::iadd-c isa.nvsass::iadd-i isa.nvsass::iadd32i
+    isa.nvsass::iadd3-r isa.nvsass::iadd3-c isa.nvsass::iadd3-i
+    isa.nvsass::lop-r isa.nvsass::lop-c isa.nvsass::lop-i isa.nvsass::lop32i
+    isa.nvsass::lop3-r isa.nvsass::lop3-c isa.nvsass::lop3-i
+    isa.nvsass::mov-r isa.nvsass::mov-c isa.nvsass::mov-i isa.nvsass::mov32i
+    isa.nvsass::sel-r isa.nvsass::sel-c isa.nvsass::sel-i
+    isa.nvsass::isetp-r isa.nvsass::isetp-c isa.nvsass::isetp-i isa.nvsass::iset-r isa.nvsass::iset-c isa.nvsass::iset-i
+    isa.nvsass::imnmx-r isa.nvsass::imnmx-c isa.nvsass::imnmx-i
+    isa.nvsass::shl-r isa.nvsass::shl-c isa.nvsass::shl-i isa.nvsass::shr-r isa.nvsass::shr-c isa.nvsass::shr-i
+    isa.nvsass::bfe-r isa.nvsass::bfe-c isa.nvsass::bfe-i
+    isa.nvsass::bfi-r isa.nvsass::bfi-rc isa.nvsass::bfi-cr isa.nvsass::bfi-i
+    isa.nvsass::iscadd-r isa.nvsass::iscadd-c isa.nvsass::iscadd-i isa.nvsass::iscadd32i
+    isa.nvsass::popc-r isa.nvsass::popc-c isa.nvsass::popc-i isa.nvsass::flo-r isa.nvsass::flo-c isa.nvsass::flo-i
+    isa.nvsass::imul-r isa.nvsass::imul-c isa.nvsass::imul-i isa.nvsass::imul32i
+    isa.nvsass::imad-r isa.nvsass::imad-rc isa.nvsass::imad-cr isa.nvsass::imad-i isa.nvsass::imad32i
+    isa.nvsass::xmad-r isa.nvsass::xmad-rc isa.nvsass::xmad-cr isa.nvsass::xmad-i
+    isa.nvsass::lea-lr isa.nvsass::lea-lc isa.nvsass::lea-li isa.nvsass::lea-hr isa.nvsass::lea-hc
+    isa.nvsass::shf-lr isa.nvsass::shf-li isa.nvsass::shf-rr isa.nvsass::shf-ri
+    isa.nvsass::prmt-r isa.nvsass::prmt-rc isa.nvsass::prmt-cr isa.nvsass::prmt-i
+    isa.nvsass::icmp-r isa.nvsass::icmp-rc isa.nvsass::icmp-cr isa.nvsass::icmp-i
+    isa.nvsass::i2i-r isa.nvsass::i2i-c isa.nvsass::i2i-i
+    isa.nvsass::pset isa.nvsass::psetp isa.nvsass::cset isa.nvsass::csetp
+    isa.nvsass::p2r-r isa.nvsass::p2r-c isa.nvsass::p2r-i isa.nvsass::r2p-r isa.nvsass::r2p-c isa.nvsass::r2p-i))
 
 (defparameter *tilings* (guest-search *isa* *host* :names *names*))
 
@@ -95,7 +95,7 @@
       (format t "~(~A~): ~D~{ ~(~A~)~}~%" r (length names) (sort (copy-list names) #'string<)))))
 
 ;; 4. Mutants: one encoding's plan (its first that writes) against another's meaning must be refuted.
-(dolist (m '((isa.sm53::shf-li . isa.sm53::shf-ri) (isa.sm53::shl-i . isa.sm53::shr-i)))
+(dolist (m '((isa.nvsass::shf-li . isa.nvsass::shf-ri) (isa.nvsass::shl-i . isa.nvsass::shr-i)))
   (let ((v (find-if #'third (cdr (assoc (car m) *tilings*)))))
     (format t "~(~A~)'s plan as ~(~A~): ~(~A~)~%" (car m) (cdr m)
             (if v (car (prove-guest-variant *isa* *host* (cdr m) v)) :no-plan))))

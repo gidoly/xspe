@@ -89,11 +89,11 @@
             (format t "exact ~(~S~) ~A: refused~%" h (first spec))))))))
 
 (let* ((host (isel-host :spv-float))
-       (variants (cdr (assoc 'isa.sm53::fadd-r
-                             (guest-search 'isa.sm53::sm53 host :names '(isa.sm53::fadd-r)))))
+       (variants (cdr (assoc 'isa.nvsass::fadd-r
+                             (guest-search 'isa.nvsass::sm53 host :names '(isa.nvsass::fadd-r)))))
        (rtz-var (find-if (lambda (v)
                            (and (third v)
-                                (not (hg-tree-has-p (second v) '(eql isa.sm53::rnd '0)))))
+                                (not (hg-tree-has-p (second v) '(eql isa.nvsass::rnd '0)))))
                          variants)))
   (hg-assert rtz-var ":exact :spv-float fadd-r rtz must cover via fdir-sum32")
   (hg-assert (null (gpu-rounding-relaxed-p '(fadd :f32 :rtz (:reg a) (:reg b))
@@ -101,18 +101,18 @@
              ":exact fadd-r rtz must not be marked rounding-relaxed")
   (let* ((*prove-fdir32* t)
          (*prove-build-mode* :hle)
-         (pr (prove-guest-variant 'isa.sm53::sm53 host 'isa.sm53::fadd-r rtz-var)))
+         (pr (prove-guest-variant 'isa.nvsass::sm53 host 'isa.nvsass::fadd-r rtz-var)))
     (hg-assert (and (eq (car pr) :proved) (null (getf (cdr pr) :assume)))
                (format nil ":exact fdir-sum32 proof failed: ~S" pr))
     (format t "exact :spv-float fadd-r rz: ~(~A~), :assume ~S~%"
             (car pr) (getf (cdr pr) :assume))))
 
 (let* ((host (isel-host :spv-float-any))
-       (variants (cdr (assoc 'isa.sm53::fmul-r
-                             (guest-search 'isa.sm53::sm53 host :names '(isa.sm53::fmul-r)))))
+       (variants (cdr (assoc 'isa.nvsass::fmul-r
+                             (guest-search 'isa.nvsass::sm53 host :names '(isa.nvsass::fmul-r)))))
        (dir-variants (remove-if (lambda (v)
                                   (or (null (third v))
-                                      (hg-tree-has-p (second v) '(eql isa.sm53::rnd '0))))
+                                      (hg-tree-has-p (second v) '(eql isa.nvsass::rnd '0))))
                                 variants)))
   (hg-assert (null dir-variants) ":exact SM53 fmul-r unexpectedly covered directed rounding")
   (format t "exact sm53 fmul-r directed variants on :spv-float-any: ~D~%" (length dir-variants)))
@@ -156,7 +156,7 @@
                                                 :host host :fields '((a . 32) (b . 32) (c . 32))
                                                 :assume `(<= (logand ,(float-relax-rounding expr) #x7FFFFFFF)
                                                              #x7F800000)
-                                                :isa 'isa.sm53::sm53)))
+                                                :isa 'isa.nvsass::sm53)))
                           (hg-assert (and (eq (car pw) :proved)
                                           (eq (getf (cdr pw) :assume) :unsafe-rm->rne))
                                      (format nil ":unsafe ~(~S~) ~A prove-writes missing :assume :unsafe-rm->rne: ~S"
@@ -170,7 +170,7 @@
 
   ;; spv-relaxed-p and gpu-relaxed-p mark directed-rounding bodies without CANON/FAPPROX under :unsafe
   (let ((raw-body '(set-reg gpr rd (fmul :f32 :rtz (reg gpr ra) (reg gpr rb))))
-        (pkg (find-package :isa.sm53)))
+        (pkg (find-package :isa.nvsass)))
     (hg-assert (spv-relaxed-p raw-body pkg nil) "spv-relaxed-p must be true under :unsafe")
     (hg-assert (gpu-relaxed-p raw-body pkg) "gpu-relaxed-p must be true under :unsafe")
     (let ((*grv-float-model* :exact))
@@ -179,11 +179,11 @@
 
   ;; SM53 fmul-r under :unsafe + :spv-float-any covers without an RND=0 guard and marks rounding-relaxed
   (let* ((host (isel-host :spv-float-any))
-         (variants (cdr (assoc 'isa.sm53::fmul-r
-                               (guest-search 'isa.sm53::sm53 host :names '(isa.sm53::fmul-r)))))
+         (variants (cdr (assoc 'isa.nvsass::fmul-r
+                               (guest-search 'isa.nvsass::sm53 host :names '(isa.nvsass::fmul-r)))))
          (dir-var (find-if (lambda (v)
                              (and (third v)
-                                  (not (hg-tree-has-p (second v) '(eql isa.sm53::rnd '0)))))
+                                  (not (hg-tree-has-p (second v) '(eql isa.nvsass::rnd '0)))))
                            variants)))
     (hg-assert dir-var ":unsafe SM53 fmul-r directed-rounding variant not covered")
     (let ((mark (gpu-rounding-relaxed-p '(fmul :f32 :rtz (:reg a) (:reg b))

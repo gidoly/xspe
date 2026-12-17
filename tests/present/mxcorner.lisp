@@ -13,7 +13,7 @@
 ;;   - A TLD4S gather shader reports tex-corner-mask 0 and refuses a corner-slots=1 translation key.
 
 (defpackage :present-mxcorner-test
-  (:use :cl :core :lib :isa.sm53)
+  (:use :cl :core :lib :dev.gpu.nvgpu :isa.nvsass)
   (:import-from :dev.gpu.nvgpu #:mx-method-index #:mx-sph-lo #:mx-color-texfmt #:mx-vk-translate
                 #:*mx-vk-corner-in-place* #:*mx-vk-corner-copy* #:*mx-vk-corner-why*
                 #:+mx-corner-wrap+ #:+mx-corner-filter+)
@@ -54,8 +54,8 @@
       w))
 
   (defun code-words (items)
-    (loop for x across (isa.sm53::sm53-program
-                        (mapcar (lambda (it) (cons (intern (symbol-name (car it)) :isa.sm53) (cdr it))) items))
+    (loop for x across (isa.nvsass::sm53-program
+                        (mapcar (lambda (it) (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))) items))
           append (list (ldb (byte 32 0) x) (ldb (byte 32 32) x))))
 
   (defun mxcorner-programs ()

@@ -534,7 +534,7 @@
   (let ((g (gensym "OP"))
         (isa (if (find-package :sm86vk)
                  (or (find-symbol "SM86" :isa.nvsass) (error "isa.nvsass lacks SM86"))
-                 (or (find-symbol "SM53" :isa.sm53) (error "isa.sm53 lacks SM53")))))
+                 (or (find-symbol "SM53" :isa.nvsass) (error "isa.nvsass lacks SM53")))))
     `(let ((,g ,op))
        (declare (type (signed-byte 32) ,g))
        (case ,g
@@ -549,7 +549,7 @@
     (if pkg
         `(,(or (find-symbol "SM86SPV-WHY" :isel) (error "isel lacks SM86SPV-WHY"))
           ,(or (find-symbol "*SM86VK-XL*" pkg) (error "sm86vk lacks *SM86VK-XL*")))
-        `(isel::mxspv-why ,(or (find-symbol "*MX-XL*" :isa.sm53) (error "isa.sm53 lacks *MX-XL*"))))))
+        `(isel::mxspv-why ,(or (find-symbol "*MX-XL*" :isa.nvsass) (error "isa.nvsass lacks *MX-XL*"))))))
 
 (defmacro mx-define-vk-translate ()
   "Define MX-VK-TRANSLATE parameterized over the active SPVXL translator (SM86VK when loaded, else SM53 MXSPV)."
@@ -558,7 +558,7 @@
          (pfx (if sm86 "SM86SPV-" "MXSPV-"))
          (hdr (if sm86 32 20))
          (stride (if sm86 4 2))
-         (xl (if sm86 (or (find-symbol "*SM86VK-XL*" pkg) (error "sm86vk lacks *SM86VK-XL*")) (or (find-symbol "*MX-XL*" :isa.sm53) (error "isa.sm53 lacks *MX-XL*"))))
+         (xl (if sm86 (or (find-symbol "*SM86VK-XL*" pkg) (error "sm86vk lacks *SM86VK-XL*")) (or (find-symbol "*MX-XL*" :isa.nvsass) (error "isa.nvsass lacks *MX-XL*"))))
          (refused (if sm86
                       (or (find-symbol "*SM86-SPH4-REFUSED*" :isa.nvsass) (error "isa.nvsass lacks *SM86-SPH4-REFUSED*"))
                       '*mx-sph-refused*)))

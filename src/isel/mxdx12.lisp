@@ -8,7 +8,7 @@
 ;;;; src/sys/nx/gpudx12.lisp.
 
 (defpackage :mxdx12
-  (:use :cl :core :lib :isa.sm53)
+  (:use :cl :core :lib :dev.gpu.nvgpu :isa.nvsass)
   (:import-from :isel
     #:+mxgfx-va-limit+ #:mxgfx-valid-va-p #:mxgfx-clamp-span #:mxgfx-clamp-rect
     #:mxgfx-texfmt-num-kind #:mxgfx-attr-types #:mxgfx-bound-rt-types
@@ -31,7 +31,7 @@
     #:mxgfx-tsc-sampler-key #:mxgfx-with-clamped-sampler #:mxgfx-clear-rect-info
     #:gpu-page-walk #:gpu-gfx-normalize-viewports #:gpu-gfx-clamp-scissor
     #:gpu-tex-levels #:gpu-bl-level-bh #:gpu-bl-level-bd)
-  (:import-from :isa.sm53
+  (:import-from :dev.gpu.nvgpu
     #:*mx-gfx* #:*mx-tsc* #:+mx-texfmt-first+
     #:mx-derive-targets #:mx-derive-viewports #:mx-derive-raster
     #:mx-derive-tests #:mx-derive-blend #:mx-derive-texture #:mx-gfx-formats
@@ -52,69 +52,69 @@
 ;; UNVERIFIED on RTX 4090: iscadd-r, iscadd-c, and iscadd32i bindless handle tracking
 ;; untested live (iscadd-i bindless PS handle verified in present_mxdx12_gpu).
 (isel:define-handle-tracker mx-dx12-track-handle
-  :isa isa.sm53::sm53 :decode isa.sm53::sm53-decode
-  :guard isa.sm53::sm53-guard :skip isa.sm53::sm53-sched-p
-  :arrays ((isa.sm53::*sm53-cb* 16384)))
+  :isa isa.nvsass::sm53 :decode isa.nvsass::sm53-decode
+  :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :arrays ((isa.nvsass::*sm53-cb* 16384)))
 
 (in-package :isel)
 
-(define-dxil-translator mxdxil :isa isa.sm53::sm53
+(define-dxil-translator mxdxil :isa isa.nvsass::sm53
   :hosts (:dxil-float-flush-any :dxil-float-any)
-  :decode isa.sm53::sm53-decode
-  :guard isa.sm53::sm53-guard
-  :skip isa.sm53::sm53-sched-p
-  :combine isa.sm53::*sm53-modifier-sets*
-  :io (:in isa.sm53::ain :out isa.sm53::aout :handles isa.sm53::th)
+  :decode isa.nvsass::sm53-decode
+  :guard isa.nvsass::sm53-guard
+  :skip isa.nvsass::sm53-sched-p
+  :combine isa.nvsass::*sm53-modifier-sets*
+  :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
   :track-handle mxdx12::mx-dx12-track-handle
-  :arrays ((isa.sm53::*sm53-cb* :bank-words 16384 :banks 15))
-  :names (isa.sm53::exit isa.sm53::nop isa.sm53::depbar
-          isa.sm53::mov-r isa.sm53::mov-c isa.sm53::mov-i isa.sm53::mov32i
-          isa.sm53::iadd-r isa.sm53::iadd-c isa.sm53::iadd-i isa.sm53::iadd32i
-          isa.sm53::iadd3-r isa.sm53::iadd3-c isa.sm53::iadd3-i
-          isa.sm53::iscadd-r isa.sm53::iscadd-c isa.sm53::iscadd-i isa.sm53::iscadd32i
-          isa.sm53::lop-r isa.sm53::lop-c isa.sm53::lop-i isa.sm53::lop32i
-          isa.sm53::lop3-r isa.sm53::lop3-c isa.sm53::lop3-i
-          isa.sm53::sel-r isa.sm53::sel-c isa.sm53::sel-i
-          isa.sm53::iset-r isa.sm53::iset-c isa.sm53::iset-i
-          isa.sm53::isetp-r isa.sm53::isetp-c isa.sm53::isetp-i
-          isa.sm53::imnmx-r isa.sm53::imnmx-c isa.sm53::imnmx-i
-          isa.sm53::shl-r isa.sm53::shl-c isa.sm53::shl-i
-          isa.sm53::shr-r isa.sm53::shr-c isa.sm53::shr-i
-          isa.sm53::shf-li isa.sm53::shf-rr isa.sm53::shf-ri
-          isa.sm53::popc-r isa.sm53::popc-c isa.sm53::popc-i
-          isa.sm53::flo-r isa.sm53::flo-c isa.sm53::flo-i
-          isa.sm53::bfe-i isa.sm53::bfi-i isa.sm53::prmt-i
-          isa.sm53::imul-r isa.sm53::imul-c isa.sm53::imul-i isa.sm53::imul32i
-          isa.sm53::imad-r isa.sm53::imad-rc isa.sm53::imad-cr isa.sm53::imad-i isa.sm53::imad32i
-          isa.sm53::xmad-r isa.sm53::xmad-rc isa.sm53::xmad-cr isa.sm53::xmad-i
-          isa.sm53::lea-lr isa.sm53::lea-lc isa.sm53::lea-li isa.sm53::lea-hr isa.sm53::lea-hc
-          isa.sm53::icmp-r isa.sm53::icmp-rc isa.sm53::icmp-cr isa.sm53::icmp-i
-          isa.sm53::i2i-r isa.sm53::i2i-c isa.sm53::i2i-i
-          isa.sm53::i2f-r isa.sm53::i2f-c isa.sm53::i2f-i
-          isa.sm53::pset isa.sm53::psetp isa.sm53::cset isa.sm53::csetp
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 15))
+  :names (isa.nvsass::exit isa.nvsass::nop isa.nvsass::depbar
+          isa.nvsass::mov-r isa.nvsass::mov-c isa.nvsass::mov-i isa.nvsass::mov32i
+          isa.nvsass::iadd-r isa.nvsass::iadd-c isa.nvsass::iadd-i isa.nvsass::iadd32i
+          isa.nvsass::iadd3-r isa.nvsass::iadd3-c isa.nvsass::iadd3-i
+          isa.nvsass::iscadd-r isa.nvsass::iscadd-c isa.nvsass::iscadd-i isa.nvsass::iscadd32i
+          isa.nvsass::lop-r isa.nvsass::lop-c isa.nvsass::lop-i isa.nvsass::lop32i
+          isa.nvsass::lop3-r isa.nvsass::lop3-c isa.nvsass::lop3-i
+          isa.nvsass::sel-r isa.nvsass::sel-c isa.nvsass::sel-i
+          isa.nvsass::iset-r isa.nvsass::iset-c isa.nvsass::iset-i
+          isa.nvsass::isetp-r isa.nvsass::isetp-c isa.nvsass::isetp-i
+          isa.nvsass::imnmx-r isa.nvsass::imnmx-c isa.nvsass::imnmx-i
+          isa.nvsass::shl-r isa.nvsass::shl-c isa.nvsass::shl-i
+          isa.nvsass::shr-r isa.nvsass::shr-c isa.nvsass::shr-i
+          isa.nvsass::shf-li isa.nvsass::shf-rr isa.nvsass::shf-ri
+          isa.nvsass::popc-r isa.nvsass::popc-c isa.nvsass::popc-i
+          isa.nvsass::flo-r isa.nvsass::flo-c isa.nvsass::flo-i
+          isa.nvsass::bfe-i isa.nvsass::bfi-i isa.nvsass::prmt-i
+          isa.nvsass::imul-r isa.nvsass::imul-c isa.nvsass::imul-i isa.nvsass::imul32i
+          isa.nvsass::imad-r isa.nvsass::imad-rc isa.nvsass::imad-cr isa.nvsass::imad-i isa.nvsass::imad32i
+          isa.nvsass::xmad-r isa.nvsass::xmad-rc isa.nvsass::xmad-cr isa.nvsass::xmad-i
+          isa.nvsass::lea-lr isa.nvsass::lea-lc isa.nvsass::lea-li isa.nvsass::lea-hr isa.nvsass::lea-hc
+          isa.nvsass::icmp-r isa.nvsass::icmp-rc isa.nvsass::icmp-cr isa.nvsass::icmp-i
+          isa.nvsass::i2i-r isa.nvsass::i2i-c isa.nvsass::i2i-i
+          isa.nvsass::i2f-r isa.nvsass::i2f-c isa.nvsass::i2f-i
+          isa.nvsass::pset isa.nvsass::psetp isa.nvsass::cset isa.nvsass::csetp
           ;; UNVERIFIED on RTX 4090: p2r-r, p2r-c, and r2p-c verified in isel_sm53dxil_xl (dxc/dxil.dll)
           ;; only; r2p-r and p2r-i verified live on RTX 4090 in present_mxdx12_gpu.
-          isa.sm53::p2r-r isa.sm53::p2r-c isa.sm53::p2r-i
-          isa.sm53::r2p-r isa.sm53::r2p-c isa.sm53::r2p-i
-          isa.sm53::bra isa.sm53::brx isa.sm53::jmp isa.sm53::jmx
-          isa.sm53::ssy isa.sm53::sync isa.sm53::pbk isa.sm53::brk
-          isa.sm53::cal isa.sm53::jcal isa.sm53::pret isa.sm53::ret
-          isa.sm53::pcnt isa.sm53::pexit isa.sm53::cont isa.sm53::kil
-          isa.sm53::bar isa.sm53::membar isa.sm53::cctl isa.sm53::cctll isa.sm53::bpt
-          isa.sm53::fadd-r isa.sm53::fadd-c isa.sm53::fadd-i isa.sm53::fadd32i
-          isa.sm53::fmul-r isa.sm53::fmul-c isa.sm53::fmul-i isa.sm53::fmul32i
-          isa.sm53::ffma-r isa.sm53::ffma-rc isa.sm53::ffma-cr isa.sm53::ffma-i isa.sm53::ffma32i
-          isa.sm53::fmnmx-r isa.sm53::fmnmx-c isa.sm53::fmnmx-i
-          isa.sm53::fset-r isa.sm53::fset-c isa.sm53::fset-i
-          isa.sm53::fsetp-r isa.sm53::fsetp-c isa.sm53::fsetp-i
-          isa.sm53::fcmp-r isa.sm53::fcmp-rc isa.sm53::fcmp-cr isa.sm53::fcmp-i
-          isa.sm53::fchk-r isa.sm53::fchk-c isa.sm53::fchk-i
-          isa.sm53::rro-r isa.sm53::rro-c isa.sm53::rro-i isa.sm53::mufu
-          isa.sm53::f2f-r isa.sm53::f2f-c isa.sm53::f2f-i isa.sm53::f2i-r isa.sm53::f2i-c isa.sm53::f2i-i
-          isa.sm53::ldc isa.sm53::al2p isa.sm53::ald isa.sm53::ast isa.sm53::ipa isa.sm53::isberd
-          isa.sm53::texs isa.sm53::tlds isa.sm53::tld4s
-          isa.sm53::tex isa.sm53::tld isa.sm53::tld4 isa.sm53::txq
-          isa.sm53::tex-b isa.sm53::tld-b isa.sm53::tld4-b isa.sm53::txq-b))
+          isa.nvsass::p2r-r isa.nvsass::p2r-c isa.nvsass::p2r-i
+          isa.nvsass::r2p-r isa.nvsass::r2p-c isa.nvsass::r2p-i
+          isa.nvsass::bra isa.nvsass::brx isa.nvsass::jmp isa.nvsass::jmx
+          isa.nvsass::ssy isa.nvsass::sync isa.nvsass::pbk isa.nvsass::brk
+          isa.nvsass::cal isa.nvsass::jcal isa.nvsass::pret isa.nvsass::ret
+          isa.nvsass::pcnt isa.nvsass::pexit isa.nvsass::cont isa.nvsass::kil
+          isa.nvsass::bar isa.nvsass::membar isa.nvsass::cctl isa.nvsass::cctll isa.nvsass::bpt
+          isa.nvsass::fadd-r isa.nvsass::fadd-c isa.nvsass::fadd-i isa.nvsass::fadd32i
+          isa.nvsass::fmul-r isa.nvsass::fmul-c isa.nvsass::fmul-i isa.nvsass::fmul32i
+          isa.nvsass::ffma-r isa.nvsass::ffma-rc isa.nvsass::ffma-cr isa.nvsass::ffma-i isa.nvsass::ffma32i
+          isa.nvsass::fmnmx-r isa.nvsass::fmnmx-c isa.nvsass::fmnmx-i
+          isa.nvsass::fset-r isa.nvsass::fset-c isa.nvsass::fset-i
+          isa.nvsass::fsetp-r isa.nvsass::fsetp-c isa.nvsass::fsetp-i
+          isa.nvsass::fcmp-r isa.nvsass::fcmp-rc isa.nvsass::fcmp-cr isa.nvsass::fcmp-i
+          isa.nvsass::fchk-r isa.nvsass::fchk-c isa.nvsass::fchk-i
+          isa.nvsass::rro-r isa.nvsass::rro-c isa.nvsass::rro-i isa.nvsass::mufu
+          isa.nvsass::f2f-r isa.nvsass::f2f-c isa.nvsass::f2f-i isa.nvsass::f2i-r isa.nvsass::f2i-c isa.nvsass::f2i-i
+          isa.nvsass::ldc isa.nvsass::al2p isa.nvsass::ald isa.nvsass::ast isa.nvsass::ipa isa.nvsass::isberd
+          isa.nvsass::texs isa.nvsass::tlds isa.nvsass::tld4s
+          isa.nvsass::tex isa.nvsass::tld isa.nvsass::tld4 isa.nvsass::txq
+          isa.nvsass::tex-b isa.nvsass::tld-b isa.nvsass::tld4-b isa.nvsass::txq-b))
 
 (in-package :mxdx12)
 
@@ -626,7 +626,7 @@
 (defun mx-dx12-clear (p ch)
   "execute a Maxwell 3D clear event on the DX12 presenter over abstract *MX-GFX*"
   (declare (type present:present p) (type (unsigned-byte 32) ch))
-  (unless (isa.sm53::mx-render-on-p ch)
+  (unless (dev.gpu.nvgpu::mx-render-on-p ch)
     (return-from mx-dx12-clear nil))
   (let* ((gfx *mx-gfx*)
          (att (gs clear attachment))
@@ -1197,7 +1197,7 @@
 (defun mx-dx12-draw (p ch)
   "execute a Maxwell 3D draw event through the DX12 presenter"
   (declare (type present:present p) (type (unsigned-byte 32) ch))
-  (unless (isa.sm53::mx-render-on-p ch) (return-from mx-dx12-draw nil))
+  (unless (dev.gpu.nvgpu::mx-render-on-p ch) (return-from mx-dx12-draw nil))
   (present:present-frame p)
   (setq *mx-dx12-sync-gen* (+ *mx-dx12-sync-gen* 1))
   (let* ((gfx *mx-gfx*)

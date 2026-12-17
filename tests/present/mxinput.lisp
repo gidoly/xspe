@@ -10,7 +10,7 @@
 ;;   #x200000 (#x40 bytes, not mapped: zeros, counted) to the fragment group's slot 3, the vertex group's slot 1
 ;;   bound then freed, and slot 18 (no slot: nothing).
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defun present-mxinput-run ()
   (host-wmem-reserve 39)

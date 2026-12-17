@@ -8,7 +8,7 @@
 ;;;; CPU walk of MX-BL-OFFSET, and FNV-1a of every byte of the packed rows. The digests must be
 ;;;; tests/golden/present_mxdetile.out's, which the Vulkan device's read-back gave: byte for byte the same.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (present::define-detile mx-bl-detile mx-bl-offset 4)
 

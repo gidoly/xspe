@@ -9,7 +9,7 @@
 ;;      and an out-of-bounds layer 5 clear (skipped cleanly). Layer 0 pixel stays green (FF00FF00).
 
 (defpackage :present-mxclear-test
-  (:use :cl :core :lib :isa.sm53)
+  (:use :cl :core :lib :dev.gpu.nvgpu :isa.nvsass)
   (:import-from :dev.gpu.nvgpu #:mx-method-index #:mx-sph-lo #:mx-color-texfmt #:*mx-undrawn*)
   (:export #:main))
 
@@ -48,8 +48,8 @@
       w))
 
   (defun code-words (items)
-    (loop for x across (isa.sm53::sm53-program
-                        (mapcar (lambda (it) (cons (intern (symbol-name (car it)) :isa.sm53) (cdr it))) items))
+    (loop for x across (isa.nvsass::sm53-program
+                        (mapcar (lambda (it) (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))) items))
           append (list (ldb (byte 32 0) x) (ldb (byte 32 32) x))))
 
   (defun mxclear-programs ()

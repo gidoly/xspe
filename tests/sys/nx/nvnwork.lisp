@@ -23,9 +23,9 @@
 (defun put32s (at &rest vs) (loop for v in vs for i from 0 do (nw32 (+ at (* 4 i)) v)))
 (defun regs (ch &rest ms) (mapcar (lambda (m) (mx-r3d ch m)) ms))
 (defvar *t-clears* nil)
-(defun isa.sm53::mx-event (ch kind)
-  (when (= kind isa.sm53::+mx-event-clear+)
-    (let ((gfx isa.sm53::*mx-gfx*))
+(defun dev.gpu.nvgpu::mx-event (ch kind)
+  (when (= kind dev.gpu.nvgpu::+mx-event-clear+)
+    (let ((gfx dev.gpu.nvgpu::*mx-gfx*))
       (push (list (gs attachment 0 address)
                   (gs color-target 0 format)
                   (gs clear x) (gs clear y)
@@ -171,8 +171,8 @@
       (nvn-queue-submit-commands q 1 handles)
       (nvn-queue-finish q)
       (t-check "downsample view: mip 1 dimensions and level offset"
-               (list (isa.sm53::reg-2d ch set-pixels-from-memory-dst-width)
-                     (isa.sm53::reg-2d ch set-pixels-from-memory-dst-height)
+               (list (dev.gpu.nvgpu::reg-2d ch set-pixels-from-memory-dst-width)
+                     (dev.gpu.nvgpu::reg-2d ch set-pixels-from-memory-dst-height)
                      (nr32 (+ +t-pool-mem+ #x3C000 dl-off)))
                (list 4 2 (nr32 (+ +t-pool-mem+ #x3A000 sl-off))))))
 

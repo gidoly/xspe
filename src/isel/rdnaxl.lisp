@@ -6,10 +6,10 @@
 ;;;; (gpuxl.lisp: the plans as a step table, the guard, each instruction's
 ;;;; emitter), and lowered to C with the rest of a build:
 ;;;;
-;;;;   (define-rdna-translator sm53rx :isa isa.sm53::sm53
-;;;;     :decode isa.sm53::sm53-decode :guard isa.sm53::sm53-guard
-;;;;     :skip isa.sm53::sm53-sched-p
-;;;;     :arrays ((isa.sm53:*sm53-cb* :bank-words 16384))
+;;;;   (define-rdna-translator sm53rx :isa isa.nvsass::sm53
+;;;;     :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard
+;;;;     :skip isa.nvsass::sm53-sched-p
+;;;;     :arrays ((isa.nvsass:*sm53-cb* :bank-words 16384))
 ;;;;     :names (...))
 ;;;;
 ;;;; At build time the macro takes, for each instruction of NAMES, the

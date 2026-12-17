@@ -1,7 +1,7 @@
 ;; mxdraw.lisp against the reference device and Vulkan (the DEFVK model): the first draws of the 3D engine reach the
 ;; model as Vulkan draws with their pipeline's modules (step 9f), the draw with a bad branch reaches none
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defun present-mxdrawt-run ()
   (let ((model (isa.vk:make-vk-model)))
@@ -12,7 +12,7 @@
       (format t "model: clears ~D draws ~D, last draw count ~D, attachment 0 write mask #x~X~%"
               (gfx-clear-serial g) (gfx-draw-serial g) (gfx-draw-count g) (gfx-ref g blend 0 write-mask))))
 (let* ((x (isel::make-mxspv-xl))
-       (words (sm53-program '((fadd-r :rd 4 :ra 1 :rb 2 :ftz 1) (exit)))))
+       (words (isa.nvsass::sm53-program '((fadd-r :rd 4 :ra 1 :rb 2 :ftz 1) (exit)))))
   (loop for w across words for i from 0 do (setf (aref (isel::mxspv-code x) i) w))
   (setf (isel::mxspv-stage x) (gfx-code shade-stage fragment))
   (let ((n (isel::mxspv-translate x (length words) 0 0))
@@ -42,11 +42,11 @@
                     (incf at len))
            locs)))
   (let* ((x (isel::make-mxspv-xl))
-         (vs-words (sm53-program '((ald :rd 0 :ra 255 :offset #x80 :size 3 :rc 255)
+         (vs-words (isa.nvsass::sm53-program '((ald :rd 0 :ra 255 :offset #x80 :size 3 :rc 255)
                                    (ast :rd 0 :ra 255 :offset #x70 :size 3 :rc 255)
                                    (ast :rd 0 :ra 255 :offset #x280 :size 3 :rc 255)
                                    (exit))))
-         (ps-words (sm53-program '((ipa :rd 0 :ra 255 :attr #x280 :mode 0 :pred-d 7)
+         (ps-words (isa.nvsass::sm53-program '((ipa :rd 0 :ra 255 :attr #x280 :mode 0 :pred-d 7)
                                    (ipa :rd 1 :ra 255 :attr #x284 :mode 0 :pred-d 7)
                                    (ipa :rd 2 :ra 255 :attr #x288 :mode 0 :pred-d 7)
                                    (ipa :rd 3 :ra 255 :attr #x28c :mode 0 :pred-d 7)
@@ -84,11 +84,11 @@
                           (incf hits))
                         (incf at len))
                hits)))
-      (let ((vs-clip (sm53-program '((ald :rd 0 :ra 255 :offset #x80 :size 3 :rc 255)
+      (let ((vs-clip (isa.nvsass::sm53-program '((ald :rd 0 :ra 255 :offset #x80 :size 3 :rc 255)
                                      (ast :rd 0 :ra 255 :offset #x70 :size 3 :rc 255)
                                      (ast :rd 0 :ra 255 :offset #x2c0 :size 0 :rc 255)
                                      (exit))))
-            (ps-pt (sm53-program '((ipa :rd 0 :ra 255 :attr #x2e0 :mode 0 :pred-d 7)
+            (ps-pt (isa.nvsass::sm53-program '((ipa :rd 0 :ra 255 :attr #x2e0 :mode 0 :pred-d 7)
                                    (ipa :rd 1 :ra 255 :attr #x2e4 :mode 0 :pred-d 7)
                                    (mov32i :rd 2 :imm32 0)
                                    (mov32i :rd 3 :imm32 #x3F800000)

@@ -3,7 +3,7 @@
 ;; write beside it that does not, two pages that share a bucket, and the bound: one entry more than
 ;; +TEXCACHE-ENTRIES+ takes the first over and gives its image back.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (host-wmem-reserve 39)
 
