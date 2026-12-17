@@ -1143,4 +1143,50 @@
       (error "MX format #x~X num-kind mismatch: got ~D, want ~D"
              (car ct-pair) (mxgfx-texfmt-num-kind (car ct-pair)) (cdr ct-pair)))))
 
+  ;; Wave 10: alpha-test code, pool bounds, prog-span-hash, load-shader-parts, tic-peek, stage-tex-key, sync-draw-texture
+  (let ((ag (make-gfx)))
+    (setf (gfx-ref ag alpha-test enable) 0)
+    (chk "wave10-alpha-off" (= (mxgfx-alpha-test-code ag) 0))
+    (setf (gfx-ref ag alpha-test enable) 1
+          (gfx-ref ag alpha-test compare) 4)
+    (chk "wave10-alpha-greater" (= (mxgfx-alpha-test-code ag) 5))
+    (setf (gfx-ref ag alpha-test compare) 7)
+    (chk "wave10-alpha-always" (= (mxgfx-alpha-test-code ag) 0)))
+  (chk "wave10-pool-ok"
+       (and (mxgfx-pool-ok-p +tic-pool+ 0)
+            (not (mxgfx-pool-ok-p 0 0))
+            (not (mxgfx-pool-ok-p +mxgfx-va-limit+ 0))))
+  (let ((code (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+        (pe (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+        (pd (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)))
+    (chk "wave10-load-parts-single"
+         (and (= (mxgfx-load-shader-parts 0 +shader-b+ 4 code pe pd) 1)
+              (= (aref pe 0) 0) (= (aref pd 0) 4)))
+    (chk "wave10-load-parts-dual"
+         (and (= (mxgfx-load-shader-parts +shader-a+ +shader-b+ 4 code pe pd) 2)
+              (= (aref pe 0) 0) (= (aref pd 0) 4)
+              (= (aref pe 1) 4) (= (aref pd 1) 8))))
+  (multiple-value-bind (wb wa h lo span)
+      (mxgfx-prog-span-hash +shader-a+ +shader-b+ 20 2 2048 0 0 2048 2051 2)
+    (chk "wave10-prog-span-hash"
+         (and (= wb 28) (= wa 26) (/= h 0) (= lo +shader-a+)
+              (= span (- (+ +shader-b+ (* 4 28)) +shader-a+)))))
+  (let ((tic-out (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)))
+    (multiple-value-bind (ok code comps taddr swz-r) (mxgfx-tic-peek +ch+ 4 tic-out)
+      (chk "wave10-tic-peek"
+           (and ok (/= code 0) (/= comps 0) (= taddr #x600000)
+                (= swz-r (gfx-code component-swizzle r)))))
+    (multiple-value-bind (bad-ok _1 _2 _3 _4) (mxgfx-tic-peek +ch+ #xFFFFFF tic-out)
+      (declare (ignore _1 _2 _3 _4))
+      (chk "wave10-tic-peek-oob" (not bad-ok))))
+  (chk "wave10-pack-stage-tex-key"
+       (= (mxgfx-pack-stage-tex-key ((gfx-code shade-stage fragment) u w (if (= u 1) 5 #xFFFFFFFF) 32)
+            (if (= w 5) 2 0))
+          (ash 2 34)))
+  (let ((dg (make-gfx)))
+    (mxgfx-sync-draw-texture +ch+ dg)
+    (chk "wave10-sync-draw-texture"
+         (and (= (gfx-ref dg color-target count) 2)
+              (= (gfx-ref dg viewport 0 width) 1280.0))))
+
 (format t "isel_mxgfx: ~D checks, ~D fails~%" *checks* *fails*)

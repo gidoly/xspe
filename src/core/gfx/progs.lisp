@@ -91,6 +91,26 @@
         (progn (setf (pgc-hits c) (+ (pgc-hits c) 1)) 1)
         (progn (setf (pgc-written c) (+ (pgc-written c) 1)) 0))))
 
+(defmacro progs-resolve (b a stage key hash-fn translate-expr mask-arr entry-arr why-expr unshaded-fn)
+  "Look up or translate program B (prefix A) of STAGE with KEY in *PROGS*, updating MASK-ARR/ENTRY-ARR and UNSHADED-FN."
+  (let ((slot (gensym "SLOT")) (i (gensym "I")) (hit (gensym "HIT")) (j (gensym "J")) (h (gensym "H")))
+    `(if (= ,b 0)
+         (progn (,unshaded-fn 0) 0)
+         (let* ((,slot (if (= ,stage (gfx-code shade-stage vertex)) 0 1))
+                (,i (progs-find ,b ,a ,stage ,key))
+                (,hit (not (or (= ,i (+progs-entries+))
+                               (= (progs-check ,i (,hash-fn ,b (ldb (byte 32 0) (progs-extra ,i))
+                                                            ,a (ldb (byte 32 32) (progs-extra ,i))))
+                                  0))))
+                (,j (if ,hit ,i ,translate-expr))
+                (,h (progs-handle ,j)))
+           (declare (type u32 ,slot ,i ,j) (type u64 ,h))
+           (setf (aref ,mask-arr ,slot) (progs-mask ,j)
+                 (aref ,entry-arr ,slot) ,j)
+           (when (= ,h 0)
+             (,unshaded-fn (if ,hit 2 (case ,why-expr (255 1) (254 3) (otherwise 2)))))
+           ,h))))
+
 (defun progs-store (address prefix stage key hash start bytes handle mask extra)
   "a translation of this key: its bytes' HASH over BYTES from START, its module HANDLE (0: it failed), the banks it
    reads (MASK), a word of the machine's (EXTRA: what it hashed) -> its index; *PROGS-EVICTED* the handle of the
