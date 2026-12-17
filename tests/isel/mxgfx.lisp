@@ -1101,5 +1101,46 @@
                                 (dotimes (l 4 sum)
                                   (setq sum (+ sum (mxgfx-tex-level-bytes #x08 16 16 8 t 64 2 3 l))))))
         (error "gap3 default 3D tex-layer-bytes unexpectedly tail-aligned: ~D" unaligned-3d))))
+;; Silent assertions for X-padding numeric-kind classification across MX-VX/TX/CT/ZT formats
+(let ((vg (make-gfx))
+      (x8b8g8r8-v (isa.sm53:mxv :3d isa.sm53::set-vertex-attribute-a isa.sm53::component-bit-widths isa.sm53::x8b8g8r8))
+      (vx-cases (list (list (isa.sm53:mxv :3d isa.sm53::set-vertex-attribute-a isa.sm53::numerical-type isa.sm53::num-unorm) 0)
+                      (list (isa.sm53:mxv :3d isa.sm53::set-vertex-attribute-a isa.sm53::numerical-type isa.sm53::num-snorm) 0)
+                      (list (isa.sm53:mxv :3d isa.sm53::set-vertex-attribute-a isa.sm53::numerical-type isa.sm53::num-uscaled) 0)
+                      (list (isa.sm53:mxv :3d isa.sm53::set-vertex-attribute-a isa.sm53::numerical-type isa.sm53::num-sscaled) 0)
+                      (list (isa.sm53:mxv :3d isa.sm53::set-vertex-attribute-a isa.sm53::numerical-type isa.sm53::num-sint) 2)
+                      (list (isa.sm53:mxv :3d isa.sm53::set-vertex-attribute-a isa.sm53::numerical-type isa.sm53::num-uint) 1))))
+  (loop for entry in vx-cases
+        for idx from 0
+        do (let* ((nt (first entry))
+                  (want (second entry))
+                  (c0 (isa.sm53::mx-vertex-texfmt (logior x8b8g8r8-v (ash nt 6))))
+                  (c1 (isa.sm53::mx-vertex-texfmt (logior x8b8g8r8-v (ash nt 6) #x200))))
+             (unless (and (/= c0 0) (/= c1 0)
+                          (= (core::texfmt-num-kind (core:texfmt-find c0)) want)
+                          (= (mxgfx-texfmt-num-kind c0) want)
+                          (= (mxgfx-texfmt-num-kind c1) want))
+               (error "MX-VX-X8B8G8R8 num-kind mismatch for numerical-type ~D: got ~D/~D, want ~D"
+                      nt (mxgfx-texfmt-num-kind c0) (mxgfx-texfmt-num-kind c1) want))
+             (setf (gfx-ref vg vertex-attribute idx enable) 1
+                   (gfx-ref vg vertex-attribute idx format) c0)))
+  (unless (= (mxgfx-attr-types vg) (logior (ash 2 8) (ash 1 10)))
+    (error "mxgfx-attr-types mismatch for MX-VX-X8B8G8R8-*: got #x~X, want #x600"
+           (mxgfx-attr-types vg)))
+  (dolist (tx-pair '((1 . 0) (2 . 0) (3 . 2) (4 . 1)))
+    (let ((tc (isa.sm53::mx-texture-texfmt (logior #x07 (ash (car tx-pair) 7)))))
+      (unless (and (/= tc 0) (= (mxgfx-texfmt-num-kind tc) (cdr tx-pair)))
+        (error "MX-TX-X8B8G8R8 num-kind mismatch for r-data-type ~D: got ~D, want ~D"
+               (car tx-pair) (mxgfx-texfmt-num-kind tc) (cdr tx-pair)))))
+  (dolist (ct-pair `((,(isa.sm53::mx-color-texfmt (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::a8b8g8r8)) . 0)
+                     (,(isa.sm53::mx-color-texfmt (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::x8b8g8r8)) . 0)
+                     (,(isa.sm53::mx-color-texfmt (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::au8bu8gu8ru8)) . 1)
+                     (,(isa.sm53::mx-color-texfmt (isa.sm53:mxv :3d isa.sm53::set-color-target-format isa.sm53::v isa.sm53::as8bs8gs8rs8)) . 2)
+                     (,(isa.sm53::mx-zeta-texfmt (isa.sm53:mxv :3d isa.sm53::set-zt-format isa.sm53::v isa.sm53::z24s8)) . 0)
+                     (,(isa.sm53::mx-zeta-texfmt (isa.sm53:mxv :3d isa.sm53::set-zt-format isa.sm53::v isa.sm53::x8z24)) . 0)
+                     (,(isa.sm53::mx-zeta-texfmt (isa.sm53:mxv :3d isa.sm53::set-zt-format isa.sm53::v isa.sm53::s8)) . 0)))
+    (unless (and (/= (car ct-pair) 0) (= (mxgfx-texfmt-num-kind (car ct-pair)) (cdr ct-pair)))
+      (error "MX format #x~X num-kind mismatch: got ~D, want ~D"
+             (car ct-pair) (mxgfx-texfmt-num-kind (car ct-pair)) (cdr ct-pair)))))
 
 (format t "isel_mxgfx: ~D checks, ~D fails~%" *checks* *fails*)

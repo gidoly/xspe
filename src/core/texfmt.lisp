@@ -833,9 +833,17 @@
        (otherwise 0))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun texfmt-pad-field-p (c)
+    "Non-nil when field C is an unused/padding component (X, X1, X2, ...)."
+    (let* ((s (symbol-name (first c)))
+           (n (length s)))
+      (and (> n 0)
+           (char-equal (char s 0) #\X)
+           (loop for i from 1 below n always (digit-char-p (char s i))))))
+
   (defun texfmt-num-kind (f)
     "Compile-time numeric kind of texfmt F: 0=float/norm/depth, 1=UINT, 2=SINT."
-    (let ((fields (texfmt-fields f)))
+    (let ((fields (remove-if #'texfmt-pad-field-p (texfmt-fields f))))
       (if (or (null fields)
               (some (lambda (c) (member (symbol-name (first c)) '("D" "S") :test #'string=)) fields))
           0
