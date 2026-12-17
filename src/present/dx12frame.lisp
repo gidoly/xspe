@@ -8,113 +8,17 @@
 
 (in-package :present)
 
-(defconstant +dx12p-pic-max-pixels+ 4194304) ; up to 16 MiB RGBA8 display/picture upload (covers 1080p)
-(defmacro +dx12p-max-pipelines+ () 512)
-(defmacro +dx12p-max-shaders+ () 1024)
-
-(defstruct (present (:conc-name pr-))
-  (open 0 :type u1)
-  (frames 0 :type u64)
-  (width 640 :type u32)
-  (height 480 :type u32)
-  (mode 2 :type u32)
-  (device 0 :type u64)
-  (queue 0 :type u64)
-  (root-sig 0 :type u64)
-  (srv-heap 0 :type u64)
-  (sampler-heap 0 :type u64)
-  (cmd 0 :type u64)
-  (draws 0 :type u64)
-  (skipped 0 :type u64)
-  (skip-why (make-array 5 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (5)))
-  (uploads 0 :type u64)
-  (arena (make-dx12-arena) :type dx12-arena)
-  (shader-arena (make-dx12-arena) :type dx12-arena)
-  (vs-ptr 0 :type u64)
-  (vs-len 0 :type u32)
-  (ps-ptr 0 :type u64)
-  (ps-len 0 :type u32)
-  (clear-vs-ptr 0 :type u64)
-  (clear-vs-len 0 :type u32)
-  (clear-ps-u-ptr 0 :type u64)
-  (clear-ps-u-len 0 :type u32)
-  (clear-ps-i-ptr 0 :type u64)
-  (clear-ps-i-len 0 :type u32)
-  (clear-ps-f-ptr 0 :type u64)
-  (clear-ps-f-len 0 :type u32)
-  (tex-vs-ptr 0 :type u64)
-  (tex-vs-len 0 :type u32)
-  (tex-ps-ptr (make-array 9 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (9)))
-  (tex-ps-len (make-array 9 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (9)))
-  (pso 0 :type u64)
-  (pipe-key (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (512)))
-  (pipe-handle (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (512)))
-  (pipe-vs (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (512)))
-  (pipe-fs (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (512)))
-  (pipe-count 0 :type u32)
-  (pipe-next 0 :type u32)
-  (pipe-retire (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (512)))
-  (pipe-retire-prev (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (512)))
-  (pipe-retire-count 0 :type u32)
-  (pipe-retire-prev-count 0 :type u32)
-  (mod-retire (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (1024)))
-  (mod-retire-prev (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (1024)))
-  (mod-retire-count 0 :type u32)
-  (mod-retire-prev-count 0 :type u32)
-  (shader-ptr (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (1024)))
-  (shader-len (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (1024)))
-  (shader-count 0 :type u32)
-  (shader-next 0 :type u32)
-  (upload-off 0 :type u32)
-  (frame-slot 0 :type u32)
-  (picture-img 0 :type u32)
-  (picture-w 0 :type u32)
-  (picture-h 0 :type u32)
-  (picture-put-idx 0 :type u32))
-
-(declaim (type present *present*) (type core:gfx *present-gfx* *present-clear-gfx*))
-(defvar *present* (make-present))
-(defvar *present-gfx* (make-gfx))
-(defvar *present-clear-gfx* (make-gfx))
-
 (declaim (notinline present-gpu-open present-gpu-close))
 (defun present-gpu-open (p) (declare (type present p) (ignorable p)) nil)
 (defun present-gpu-close (p) (declare (type present p) (ignorable p)) nil)
 
-(defun present-mix (h v)
-  "FNV-1a over 64-bit values."
-  (declare (type (unsigned-byte 64) h v))
-  (gfx-mix h v))
-
-(define-gfx-copy-fn present-copy-gfx :doc "Copy every field of FROM into TO.")
-
-(defun present-align (p)
-  (declare (type present p))
-  (let ((off (gfx-align-up-u32 (pr-upload-off p) 16)))
-    (declare (type u32 off))
-    (setf (pr-upload-off p) off)
-    off))
-
 (defun present-destroy-retired (p)
   (declare (type present p))
   (let ((in-flight (>= (max 1 (host-dx12p-in-flight)) 2)))
-    (gfx-drain-retire-queue in-flight (pr-pipe-retire p) (pr-pipe-retire-prev p)
-                            (pr-pipe-retire-count p) (pr-pipe-retire-prev-count p) host-dx12-release)
-    (gfx-drain-retire-queue in-flight (pr-mod-retire p) (pr-mod-retire-prev p)
-                            (pr-mod-retire-count p) (pr-mod-retire-prev-count p) host-dx12p-shader-free))
+    (gfx-drain-retire-queue in-flight (pr-pipe-retired p) (pr-pipe-retired-prev p)
+                            (pr-pipe-retired-count p) (pr-pipe-retired-prev-count p) host-dx12-release)
+    (gfx-drain-retire-queue in-flight (pr-mod-retired p) (pr-mod-retired-prev p)
+                            (pr-mod-retired-count p) (pr-mod-retired-prev-count p) host-dx12p-shader-free))
   nil)
 
 (defun present-drain-retired (p &optional (flush-p t))
@@ -137,24 +41,24 @@
     (when (and (/= (aref (pr-pipe-handle p) s) 0)
                (or (= (aref (pr-pipe-vs p) s) mod)
                    (= (aref (pr-pipe-fs p) s) mod)))
-      (when (>= (pr-pipe-retire-count p) (+dx12p-max-pipelines+))
+      (when (>= (pr-pipe-retired-count p) (present-pipelines))
         (present-drain-retired p))
-      (let ((rc (pr-pipe-retire-count p)))
+      (let ((rc (pr-pipe-retired-count p)))
         (declare (type u32 rc))
-        (setf (aref (pr-pipe-retire p) rc) (aref (pr-pipe-handle p) s)
-              (pr-pipe-retire-count p) (+ rc 1)))
-      (when (= (pr-pso p) (aref (pr-pipe-handle p) s))
-        (setf (pr-pso p) 0))
+        (setf (aref (pr-pipe-retired p) rc) (aref (pr-pipe-handle p) s)
+              (pr-pipe-retired-count p) (+ rc 1)))
+      (when (= (pr-pipeline p) (aref (pr-pipe-handle p) s))
+        (setf (pr-pipeline p) 0))
       (setf (aref (pr-pipe-key p) s) 0
             (aref (pr-pipe-handle p) s) 0
             (aref (pr-pipe-vs p) s) 0
             (aref (pr-pipe-fs p) s) 0)))
-  (when (>= (pr-mod-retire-count p) (+dx12p-max-shaders+))
+  (when (>= (pr-mod-retired-count p) 512)
     (present-drain-retired p))
-  (let ((mc (pr-mod-retire-count p)))
+  (let ((mc (pr-mod-retired-count p)))
     (declare (type u32 mc))
-    (setf (aref (pr-mod-retire p) mc) mod
-          (pr-mod-retire-count p) (+ mc 1)))
+    (setf (aref (pr-mod-retired p) mc) mod
+          (pr-mod-retired-count p) (+ mc 1)))
   nil)
 
 (defun present-register-shader (ptr len)
@@ -196,10 +100,42 @@
 (defun present-reset-upload (p)
   (declare (type present p))
   (let* ((slice (present-upload-slice))
-         (base (wrap 32 (* (pr-frame-slot p) slice))))
+         (base (wrap 32 (* (pr-slot p) slice))))
     (declare (type u32 slice base))
-    (setf (pr-upload-off p) base)
+    (setf (pr-upload p) base)
     (dx12a-init (pr-arena p))))
+
+(defun present-reset (p)
+  "Reset shared and DX12-specific presenter state on P."
+  (declare (type present p))
+  (present-reset-common p)
+  (setf (pr-device p) 0
+        (pr-queue p) 0
+        (pr-root-sig p) 0
+        (pr-srv-heap p) 0
+        (pr-sampler-heap p) 0
+        (pr-cmd p) 0
+        (pr-shader-count p) 0
+        (pr-shader-next p) 0
+        (pr-picture-put-idx p) 0
+        (pr-vs-ptr p) 0
+        (pr-vs-len p) 0
+        (pr-ps-ptr p) 0
+        (pr-ps-len p) 0
+        (pr-clear-vs-ptr p) 0
+        (pr-clear-vs-len p) 0
+        (pr-clear-ps-u-ptr p) 0
+        (pr-clear-ps-u-len p) 0
+        (pr-clear-ps-i-ptr p) 0
+        (pr-clear-ps-i-len p) 0
+        (pr-clear-ps-f-ptr p) 0
+        (pr-clear-ps-f-len p) 0
+        (pr-tex-vs-ptr p) 0
+        (pr-tex-vs-len p) 0)
+  (dotimes (i 9)
+    (setf (aref (pr-tex-ps-ptr p) i) 0
+          (aref (pr-tex-ps-len p) i) 0))
+  nil)
 
 (defun present-open (width height mode)
   (declare (type u32 width height mode))
@@ -210,8 +146,8 @@
       (declare (type s32 rc))
       (when (< rc 0)
         (return-from present-open rc))
+      (present-reset p)
       (setf (pr-open p) 1
-            (pr-frames p) 0
             (pr-width p) width
             (pr-height p) height
             (pr-mode p) mode
@@ -220,42 +156,7 @@
             (pr-root-sig p) (host-dx12p-root-signature)
             (pr-srv-heap p) (host-dx12p-srv-heap)
             (pr-sampler-heap p) (host-dx12p-sampler-heap)
-            (pr-cmd p) 0
-            (pr-draws p) 0
-            (pr-skipped p) 0
-            (pr-uploads p) 0
-            (pr-pso p) 0
-            (pr-pipe-count p) 0
-            (pr-pipe-next p) 0
-            (pr-pipe-retire-count p) 0
-            (pr-pipe-retire-prev-count p) 0
-            (pr-mod-retire-count p) 0
-            (pr-mod-retire-prev-count p) 0
-            (pr-shader-count p) 0
-            (pr-shader-next p) 0
-            (pr-frame-slot p) 0
-            (pr-picture-img p) 0
-            (pr-picture-w p) 0
-            (pr-picture-h p) 0
-            (pr-vs-ptr p) 0
-            (pr-vs-len p) 0
-            (pr-ps-ptr p) 0
-            (pr-ps-len p) 0
-            (pr-clear-vs-ptr p) 0
-            (pr-clear-vs-len p) 0
-            (pr-clear-ps-u-ptr p) 0
-            (pr-clear-ps-u-len p) 0
-            (pr-clear-ps-i-ptr p) 0
-            (pr-clear-ps-i-len p) 0
-            (pr-clear-ps-f-ptr p) 0
-            (pr-clear-ps-f-len p) 0
-            (pr-tex-vs-ptr p) 0
-            (pr-tex-vs-len p) 0)
-      (dotimes (i 9)
-        (setf (aref (pr-tex-ps-ptr p) i) 0
-              (aref (pr-tex-ps-len p) i) 0))
-      (dotimes (i 5)
-        (setf (aref (pr-skip-why p) i) 0))
+            (pr-in-flight p) (logand (max 1 (min 8 (host-dx12p-in-flight))) #xFF))
       (present-dx12-ensure-shaders p)
       (present-reset-upload p)
       (present-gpu-open p)
@@ -285,10 +186,10 @@
           (host-dx12p-shader-free (aref (pr-tex-ps-ptr p) i)))
         (setf (aref (pr-tex-ps-ptr p) i) 0
               (aref (pr-tex-ps-len p) i) 0))
-      (setf (pr-pso p) 0 (pr-pipe-count p) 0 (pr-pipe-next p) 0)
-      (when (/= (pr-picture-img p) 0)
-        (host-dx12p-image-free (pr-picture-img p))
-        (setf (pr-picture-img p) 0))
+      (setf (pr-pipeline p) 0 (pr-pipe-count p) 0 (pr-pipe-next p) 0)
+      (when (/= (pr-pic-image p) 0)
+        (host-dx12p-image-free (pr-pic-image p))
+        (setf (pr-pic-image p) 0))
       (host-dx12p-close)
       (setf (pr-open p) 0
             (pr-cmd p) 0))
@@ -309,7 +210,7 @@
              (h (if (> sh 0) sh height))
              (asp-w (if (> aw 0) aw width))
              (asp-h (if (> ah 0) ah height))
-             (rect (gfx-fit-rect w h asp-w asp-h)))
+             (rect (present-fit-rect w h asp-w asp-h)))
         (declare (type u32 sz sw sh w h asp-w asp-h) (type u64 rect))
         (if (= rect 0)
             (host-dx12p-show-rect 0 0 w h)
@@ -324,7 +225,7 @@
     (let ((cmd (host-dx12p-frame-begin)))
       (declare (type u64 cmd))
       (setf (pr-cmd p) cmd
-            (pr-pso p) 0)
+            (pr-pipeline p) 0)
       (when (/= cmd 0)
         (present-destroy-retired p)
         (host-dx12-cmd-set-graphics-root-signature cmd (pr-root-sig p)))))
@@ -334,15 +235,15 @@
   "Reset current command-list/PSO state and advance the frame-in-flight slot on P."
   (declare (type present p))
   (setf (pr-cmd p) 0
-        (pr-pso p) 0
-        (pr-frame-slot p) (mod (+ (pr-frame-slot p) 1) (max 1 (host-dx12p-in-flight))))
+        (pr-pipeline p) 0
+        (pr-slot p) (logand (mod (+ (pr-slot p) 1) (max 1 (host-dx12p-in-flight))) #xFF))
   nil)
 
 (defun present-frame-end (p image)
   (declare (type present p) (type u32 image))
   (let ((rc (host-dx12p-frame-end image)))
     (declare (type s32 rc))
-    (setf (pr-frames p) (wrap 64 (+ (pr-frames p) 1)))
+    (setf (pr-frames p) (wrap 32 (+ (pr-frames p) 1)))
     (present-end-cmd p)
     rc))
 
@@ -387,17 +288,17 @@
   (let* ((p *present*)
          (al (max 1 align))
          (slice (present-upload-slice))
-         (base (wrap 32 (* (pr-frame-slot p) slice)))
+         (base (wrap 32 (* (pr-slot p) slice)))
          (limit (+ (the u64 base) slice))
-         (off (gfx-align-up-u32 (pr-upload-off p) al)))
+         (off (gfx-align-up-u32 (pr-upload p) al)))
     (declare (type u32 al slice base off) (type (unsigned-byte 64) limit))
     (when (and (/= (pr-cmd p) 0) (<= size slice) (> (+ (the u64 off) size) limit))
       (present-flush p)
       (present-frame p)
-      (setq base (wrap 32 (* (pr-frame-slot p) slice)))
-      (setq off (gfx-align-up-u32 (pr-upload-off p) al)))
-    (setf (pr-upload-off p) (wrap 32 (+ off size)))
-    (setf (pr-uploads p) (wrap 64 (+ (pr-uploads p) 1)))
+      (setq base (wrap 32 (* (pr-slot p) slice)))
+      (setq off (gfx-align-up-u32 (pr-upload p) al)))
+    (setf (pr-upload p) (wrap 32 (+ off size)))
+    (setf (pr-uploads p) (wrap 32 (+ (pr-uploads p) 1)))
     off))
 
 (defun present-reserve-upload (p bytes align can-flush)
@@ -412,8 +313,8 @@
       (return-from present-reserve-upload #xFFFFFFFF))
     (dotimes (try 2)
       (declare (type u32 try))
-      (let* ((off (gfx-align-up-u32 (pr-upload-off p) al))
-             (slot-base (wrap 32 (* (pr-frame-slot p) slice)))
+      (let* ((off (gfx-align-up-u32 (pr-upload p) al))
+             (slot-base (wrap 32 (* (pr-slot p) slice)))
              (slot-end (wrap 32 (+ slot-base slice))))
         (declare (type u32 off slot-base slot-end))
         (when (or (= slice 0)
@@ -555,10 +456,9 @@
           (setq pso (aref (pr-pipe-handle p) i))
           (return)))
       (when (= pso 0)
-        (when (and (>= (pr-pipe-count p) (+dx12p-max-pipelines+))
-                   (>= (pr-pipe-retire-count p) (+dx12p-max-pipelines+)))
-          (setf (pr-skipped p) (wrap 64 (+ (pr-skipped p) 1)))
-          (setf (aref (pr-skip-why p) 4) (wrap 64 (+ (aref (pr-skip-why p) 4) 1)))
+        (when (and (>= (pr-pipe-count p) (present-pipelines))
+                   (>= (pr-pipe-retired-count p) (present-pipelines)))
+          (present-skip p 4)
           (return-from present-pipeline 0))
         (let ((vs-sz (present-shader-size p (gfx-ref g program 0 identity)))
               (ps-sz (present-shader-size p (gfx-ref g program 1 identity)))
@@ -569,19 +469,18 @@
           (dx12a-reset ar)
           (setf (gfx-multisample-samples g) saved-samples))
         (when (= pso 0)
-          (setf (pr-skipped p) (wrap 64 (+ (pr-skipped p) 1)))
-          (setf (aref (pr-skip-why p) 4) (wrap 64 (+ (aref (pr-skip-why p) 4) 1)))
+          (present-skip p 4)
           (return-from present-pipeline 0))
-        (gfx-ring-alloc-slot slot (pr-pipe-count p) (pr-pipe-next p) (+dx12p-max-pipelines+)
+        (gfx-ring-alloc-slot slot (pr-pipe-count p) (pr-pipe-next p) (present-pipelines)
             (unless (= (aref (pr-pipe-handle p) slot) 0)
-              (setf (aref (pr-pipe-retire p) (pr-pipe-retire-count p)) (aref (pr-pipe-handle p) slot)
-                    (pr-pipe-retire-count p) (+ (pr-pipe-retire-count p) 1)))
+              (setf (aref (pr-pipe-retired p) (pr-pipe-retired-count p)) (aref (pr-pipe-handle p) slot)
+                    (pr-pipe-retired-count p) (+ (pr-pipe-retired-count p) 1)))
           (setf (aref (pr-pipe-key p) slot) key
                 (aref (pr-pipe-handle p) slot) pso
                 (aref (pr-pipe-vs p) slot) (gfx-ref g program 0 identity)
                 (aref (pr-pipe-fs p) slot) (gfx-ref g program 1 identity))))
-      (unless (= pso (pr-pso p))
-        (setf (pr-pso p) pso)
+      (unless (= pso (pr-pipeline p))
+        (setf (pr-pipeline p) pso)
         (host-dx12-cmd-set-graphics-root-signature cmd (pr-root-sig p))
         (host-dx12-cmd-set-pipeline-state cmd pso))
       pso)))
@@ -601,7 +500,7 @@
     (if (= indexed 0)
         (dx12-emit-draw cmd (gfx-primitive-topology g) first-vertex vertex-count instance-count base-instance)
         (dx12-emit-draw-indexed cmd (gfx-primitive-topology g) index-count instance-count first-index base-vertex base-instance))
-    (setf (pr-draws p) (wrap 64 (+ (pr-draws p) 1)))
+    (setf (pr-draws p) (wrap 32 (+ (pr-draws p) 1)))
     1))
 
 ;; ---- CPU picture presenter (for non-GPU consoles & shots) ----
@@ -611,17 +510,17 @@
   (let ((p *present*))
     (when (or (= (pr-open p) 0) (= width 0) (= height 0) (> (* width height) +dx12p-pic-max-pixels+))
       (return-from present-picture 0))
-    (when (or (= (pr-picture-img p) 0) (/= (pr-picture-w p) width) (/= (pr-picture-h p) height))
-      (when (/= (pr-picture-img p) 0)
-        (host-dx12p-image-free (pr-picture-img p)))
+    (when (or (= (pr-pic-image p) 0) (/= (pr-pic-width p) width) (/= (pr-pic-height p) height))
+      (when (/= (pr-pic-image p) 0)
+        (host-dx12p-image-free (pr-pic-image p)))
       (let ((img (host-dx12p-texture width height 1 1 1 (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM") 1)))
         (declare (type u32 img))
         (when (= img 0)
-          (setf (pr-picture-img p) 0)
+          (setf (pr-pic-image p) 0)
           (return-from present-picture 0))
-        (setf (pr-picture-img p) img
-              (pr-picture-w p) width
-              (pr-picture-h p) height)))
+        (setf (pr-pic-image p) img
+              (pr-pic-width p) width
+              (pr-pic-height p) height)))
     (setf (pr-picture-put-idx p) (present-upload (* width height 4) 256))
     1))
 
@@ -634,7 +533,7 @@
 (defun present-picture-guest (ea)
   (declare (type u32 ea))
   (let* ((p *present*)
-         (n (wrap 32 (* (pr-picture-w p) (pr-picture-h p))))
+         (n (wrap 32 (* (pr-pic-width p) (pr-pic-height p))))
          (base (pr-picture-put-idx p)))
     (declare (type u32 n base))
     (dotimes (i n)
@@ -644,23 +543,23 @@
 
 (defun present-show ()
   (let ((p *present*))
-    (when (and (= (pr-open p) 1) (/= (pr-picture-img p) 0))
+    (when (and (= (pr-open p) 1) (/= (pr-pic-image p) 0))
       (present-frame p)
-      (host-dx12p-texture-copy (pr-picture-img p) 0 0 (pr-picture-w p) (pr-picture-h p) 1 (pr-picture-put-idx p))
-      (present-frame-end p (pr-picture-img p)))
+      (host-dx12p-texture-copy (pr-pic-image p) 0 0 (pr-pic-width p) (pr-pic-height p) 1 (pr-picture-put-idx p))
+      (present-frame-end p (pr-pic-image p)))
     0))
 
 (defun present-show-black ()
   (let ((p *present*))
     (when (= (pr-open p) 1)
       (present-frame p)
-      (let ((img (if (/= (pr-picture-img p) 0)
-                     (pr-picture-img p)
+      (let ((img (if (/= (pr-pic-image p) 0)
+                     (pr-pic-image p)
                      (host-dx12p-image (max 1 (pr-width p)) (max 1 (pr-height p))
                                        (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM")))))
         (declare (type u32 img))
         (when (/= img 0)
-          (setf (pr-picture-img p) img)
+          (setf (pr-pic-image p) img)
           (host-dx12p-image-use img 0)
           (dx12-emit-clear-rtv (pr-arena p) (pr-cmd p) (host-dx12p-image-view img)
                                0.0 0.0 0.0 1.0 0 0 0 0)

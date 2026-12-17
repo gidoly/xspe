@@ -9,23 +9,23 @@
 (defpackage :present
   (:use :cl :core :isa.dx12 :isa.dxil)
   (:export
-    ;; presenter state (dx12frame.lisp)
+    ;; presenter state (dx12state.lisp / dx12frame.lisp)
     #:present #:make-present #:*present* #:*present-gfx*
     #:pr-open #:pr-frames #:pr-width #:pr-height #:pr-mode
     #:pr-device #:pr-queue #:pr-root-sig #:pr-srv-heap #:pr-sampler-heap
     #:pr-cmd #:pr-draws #:pr-skipped #:pr-skip-why #:pr-uploads
     #:pr-arena #:pr-shader-arena #:pr-vs-ptr #:pr-vs-len #:pr-ps-ptr #:pr-ps-len
     #:pr-clear-vs-ptr #:pr-clear-ps-u-ptr #:pr-clear-ps-i-ptr #:pr-clear-ps-f-ptr #:pr-tex-vs-ptr
-    #:pr-pso #:pr-upload-off #:pr-frame-slot #:pr-picture-img #:pr-picture-w #:pr-picture-h
+    #:pr-pipeline #:pr-upload #:pr-slot #:pr-pic-image #:pr-pic-width #:pr-pic-height
     ;; presenter lifecycle & run-layer interface
-    #:present-open #:present-close #:present-poll #:present-video-mode #:present-shot
+    #:present-open #:present-close #:present-poll #:present-video-mode #:present-fit-rect #:present-shot
     #:present-gpu-open #:present-gpu-close
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     ;; frame, target, state & drawing API (for Direct3D 12 & vkdx12)
     #:present-frame #:present-frame-end #:present-wait #:present-flush #:present-pass-barrier
     #:present-target #:present-target-free #:present-target-handle #:present-target-view #:present-target-use
     #:present-clear #:present-clear-masked #:present-pass #:present-pipeline #:present-draw
-    #:present-align #:present-mix #:present-copy-gfx #:present-register-shader #:present-retire-shader
+    #:present-align #:present-skip #:present-mix #:present-copy-gfx #:present-register-shader #:present-retire-shader
     #:present-destroy-retired #:present-drain-retired #:present-upload-slice #:present-reserve-upload #:present-bind-cbv
     #:present-upload #:present-put8 #:present-put16 #:present-put32 #:present-put-bytes
     #:present-upload-gpu-va #:present-shader-stage-arena
