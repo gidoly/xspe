@@ -12,6 +12,12 @@
 ;;;;     (reg R), R a single register of the ISA that is no flags register (A64's FPCR);
 ;;;;   - the expansion reads that argument by fields, (bit-field c POS WIDTH) or (bit-at c POS): each is a
 ;;;;     seed of R (RMode 22-23, FZ 24, DN 25, AHP 26, FZ16 19 where the model has half precision);
+;;;;   - an instruction's own body reads a field of such a register as a float rule: the rounding mode of
+;;;;     a float primitive (FADD .. FCVT, and FFLAGS of one: core's float.lisp), or the test of a choice one
+;;;;     of whose arms is a float primitive (a flush, FDAZ or FFTZ, or not), reads (bit-field (reg R) POS
+;;;;     WIDTH), (bit-at (reg R) POS) or a named field (reg-field R F), there or through the variables it
+;;;;     is bound to. Each such field is a seed of R (the SPU's double-precision rounding modes, FPSCR
+;;;;     104-107: src/isa/spu/float.lisp's DP-RM; the PowerPC's FPSCR[RN] and VSCR[NJ]);
 ;;;;   - its value is the field's in R's reset value (the state's initial value: FPCR 0, round to nearest
 ;;;;     even, no flush, NaNs propagated), the mode a host's float tiles are made under (x86: MXCSR's reset
 ;;;;     value, x86vec.lisp).
@@ -79,6 +85,64 @@
                        (when (integerp w) (pushnew (list (third x) w) out :test #'equal))))))
       out))
 
+  (defun seed-rounding-operand (x)
+    "the rounding mode operand of X, a call of a float primitive that rounds (core's float.lisp: the mode
+     after the format, after both formats in FCVT; FFLAGS's of the primitive it names), else nil"
+    (case (car x)
+      ((fadd fsub fmul fdiv fsqrt ffma ffma-scale fround-int int-to-f fcvt-to-int fround-parts)
+       (and (consp (cddr x)) (third x)))
+      (fcvt (and (consp (cdddr x)) (fourth x)))
+      (fflags (and (consp (cdr x)) (symbolp (second x)) (seed-rounding-operand (cdr x))))
+      (t nil)))
+
+  (defun seed-float-call-p (x)
+    "is X a call of one of core's float primitives on a format, (op :f32 ...)?"
+    (and (consp x) (symbolp (car x)) (consp (cdr x)) (keywordp (second x))
+         (assoc (second x) core::*float-formats*) t))
+
+  (defun seed-field-of (isa x env)
+    "(register pos width) when X, a canonical form, reads a field of a mode register of ISA
+     (SEED-MODE-REGISTER): (bit-field (:rf R) POS WIDTH), (bit-at (:rf R) POS), (:flag R F); else nil"
+    (cond ((and (member (car x) '(bit-field bit-at)) (consp (cdr x)) (integerp (third x)))
+           (let ((r (seed-mode-register isa (seed-value (second x) env)))
+                 (w (if (eq (car x) 'bit-at) 1 (fourth x))))
+             (and r (integerp w) (list r (third x) w))))
+          ((and (eq (car x) :flag) (symbolp (second x)) (symbolp (third x)) (null (cdddr x)))
+           (let ((r (seed-mode-register isa (list :rf (second x)))))
+             (when r
+               (multiple-value-bind (w pos) (field-position isa x)
+                 (and (integerp w) (integerp pos) (list r pos w))))))
+          (t nil)))
+
+  (defun seed-float-mode-fields (isa body)
+    "(register pos width) of each field of a mode register of ISA that BODY, a canonical body, reads as a
+     float rule (the header): in the rounding operand of a float primitive that rounds, or in the test of
+     an IF one of whose arms is a float primitive, itself or through the variables bound to it"
+    (let ((out nil))
+      (labels ((reads (x env seen)
+                 ;; the fields X reads, each variable of X followed to its value once
+                 (cond ((and (symbolp x) (assoc x env) (not (member x seen)))
+                        (reads (cdr (assoc x env)) env (cons x seen)))
+                       ((consp x)
+                        (let ((f (seed-field-of isa x env)))
+                          (when f (pushnew f out :test #'equal)))
+                        (seed-walk x env
+                                   (lambda (y inner)
+                                     (let ((f (seed-field-of isa y inner)))
+                                       (when f (pushnew f out :test #'equal)))
+                                     (dolist (a (cdr y))
+                                       (when (and (symbolp a) (assoc a inner) (not (member a seen)))
+                                         (reads (cdr (assoc a inner)) inner (cons a seen))))))))))
+        (seed-walk body nil
+                   (lambda (x env)
+                     (let ((rm (seed-rounding-operand x)))
+                       (unless (or (null rm) (keywordp rm) (integerp rm))
+                         (reads rm env nil)))
+                     (when (and (eq (car x) 'if) (consp (cdr x))
+                                (or (seed-float-call-p (third x)) (seed-float-call-p (fourth x))))
+                       (reads (second x) env nil)))))
+      out))
+
   (defun seed-reset-value (isa reg)
     "the reset value of ISA's single register REG (in :isel): its state slot's initial value, 0 when the
      description gives none"
@@ -92,15 +156,21 @@
 
   (defun guest-seeds (isa)
     "ISA's seeds, ((slot pos width value) ...): each field of a mode register that the expansions of its
-     functions read (the header), at its reset value; nil for an ISA with none"
+     functions read, or that its instructions read as a float rule (the header), at its reset value; nil for
+     an ISA with none"
     (let ((hit (assoc isa *guest-seeds-memo*)))
       (if hit
           (cdr hit)
           (let ((calls nil) (seeds nil))
             (let ((*canon-expand-calls* nil))
               (dolist (insn (isa-insn-list isa))
-                (dolist (c (seed-expansion-calls isa (cons 'progn (insn-canon insn))))
-                  (pushnew c calls :test #'equal))))
+                (let ((body (cons 'progn (insn-canon insn))))
+                  (dolist (c (seed-expansion-calls isa body))
+                    (pushnew c calls :test #'equal))
+                  (dolist (f (seed-float-mode-fields isa body))
+                    (destructuring-bind (reg pos width) f
+                      (pushnew (list reg pos width (ldb (byte width pos) (seed-reset-value isa reg))) seeds
+                               :test #'equal))))))
             (dolist (c calls)
               (destructuring-bind (fn reg nargs) c
                 (let* ((mark (make-symbol "MODE"))
