@@ -131,263 +131,263 @@ ftoi32 [3775] (:GPR ISA.CBC::RD): (%1 (:XMM ISA.X86::CVTTSS2SI.R64.XMM/M32) (:RE
 ftoi64 [4528] (:GPR ISA.CBC::RD): (%1 (:XMM ISA.X86::CVTTSD2SI.R64.XMM/M64) (:REG ISA.CBC::RA)) (%2 ISA.X86::AND.R/M64.R64 (:REG ISA.CBC::RA) 9223372036854775807) (%3 (:CC ISA.X86::CMP.R/M64.R64 ISA.X86::CMOVA.R64.R/M64) (:REG ISA.CBC::RA) 9223372036854775807 9223372036854775808 9223372036854775807) (%4 (:CC ISA.X86::CMP.R/M64.R64 ISA.X86::CMOVA.R64.R/M64) %2 9218868437227405312 0 %3) (%5 (:CC ISA.X86::CMP.R/M64.R64 ISA.X86::CMOVE.R64.R/M64) %1 9223372036854775808 %4 %1) verified 64/64
 ftou32 [2771] (:GPR ISA.CBC::RD): (%1 (:XMM ISA.X86::VCVTSS2USI.R64.XMM.RZ-SAE) (:REG ISA.CBC::RA)) (%2 (:CC ISA.X86::CMP.R/M32.IMM32 ISA.X86::CMOVA.R64.R/M64) (:REG ISA.CBC::RA) 2139095040 0 18446744073709551615) (%3 (:CC ISA.X86::CMP.R/M64.R64 ISA.X86::CMOVE.R64.R/M64) %1 18446744073709551615 %2 %1) verified 64/64
 ftou64 [3022] (:GPR ISA.CBC::RD): (%1 (:XMM ISA.X86::VCVTSD2USI.R64.XMM.RZ-SAE) (:REG ISA.CBC::RA)) (%2 (:CC ISA.X86::CMP.R/M64.R64 ISA.X86::CMOVA.R64.R/M64) (:REG ISA.CBC::RA) 9218868437227405312 0 18446744073709551615) (%3 (:CC ISA.X86::CMP.R/M64.R64 ISA.X86::CMOVE.R64.R/M64) %1 18446744073709551615 %2 %1) verified 64/64
-sys [5773] (:CALL-ARG ISA.CBC::CBC-SYS 0 32): (:LEAF ISA.CBC::IMM) (:CALL ISA.CBC::CBC-SYS): (:CALL ISA.CBC::CBC-SYS) (:GPR 0): (:LEAF (:CALL-RESULT ISA.CBC::CBC-SYS 64)) when (NOT (= (SEXT 32 ISA.CBC::IMM) ISA.CBC::+SYS-EXIT+))cbc sys 3853838450: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3853838450: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3820894832: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3820894832: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2353286942: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2353286942: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2335115772: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2335115772: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4071135882: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4071135882: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3529989192: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3529989192: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2192750262: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2192750262: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4158324052: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4158324052: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3684454306: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3684454306: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3500439840: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3500439840: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3644051790: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3644051790: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2358320044: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2358320044: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3351799738: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3351799738: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2230120696: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2230120696: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2966814438: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2966814438: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3792618756: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3792618756: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3966845650: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3966845650: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2745443280: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2745443280: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3816005502: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3816005502: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3619510620: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3619510620: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2926002410: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2926002410: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2358866344: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2358866344: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4247982870: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4247982870: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3375511732: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3375511732: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4085694978: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4085694978: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2559064704: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2559064704: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3859200430: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3859200430: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4088316684: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4088316684: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2755143194: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2755143194: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2526535256: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2526535256: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3140285254: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3140285254: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2342541412: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2342541412: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3706703154: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3706703154: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4191927600: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4191927600: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3635421150: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3635421150: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2183157948: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2183157948: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3484292938: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3484292938: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3067295496: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3067295496: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2464587638: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2464587638: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4201915412: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4201915412: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3581895778: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3581895778: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3504974816: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3504974816: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2683490830: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2683490830: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4019001964: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4019001964: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2952533114: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2952533114: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2549513144: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2549513144: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2973964198: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2973964198: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2307431364: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2307431364: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4207445906: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4207445906: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2512193168: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2512193168: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3172061246: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3172061246: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2737834012: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2737834012: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3440713130: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3440713130: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2876025960: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2876025960: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4159003606: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4159003606: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4286103412: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4286103412: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2334013122: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2334013122: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3743468864: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3743468864: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4262468206: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 4262468206: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2936283596: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2936283596: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3886822106: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3886822106: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3646998808: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 3646998808: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2905631750: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2905631750: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2778697508: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
-cbc sys 2778697508: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+sys [5773] (:CALL-ARG ISA.CBC::CBC-SYS 0 32): (:LEAF ISA.CBC::IMM) (:CALL ISA.CBC::CBC-SYS): (:CALL ISA.CBC::CBC-SYS) (:GPR 0): (:LEAF (:CALL-RESULT ISA.CBC::CBC-SYS 64)) when (NOT (= (SEXT 32 ISA.CBC::IMM) ISA.CBC::+SYS-EXIT+))cbc sys 1228196713: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1228196713: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2806629820: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2806629820: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2843926395: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2843926395: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3562209384: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3562209384: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2007008936: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2007008936: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1223001643: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1223001643: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 419496870: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 419496870: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2000101719: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2000101719: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 4075079423: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 4075079423: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2496846496: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2496846496: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1209850039: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1209850039: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1638602071: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1638602071: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1278838210: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1278838210: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 972032085: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 972032085: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3380571232: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3380571232: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 4177444575: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 4177444575: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2120217590: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2120217590: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 4188464223: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 4188464223: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2463273572: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2463273572: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2303043890: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2303043890: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 359029369: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 359029369: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3502632560: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3502632560: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 859868294: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 859868294: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3893131750: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3893131750: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3052839852: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3052839852: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3724090149: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3724090149: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 494993390: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 494993390: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1484015084: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1484015084: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1276655257: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1276655257: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1839633862: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1839633862: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 224108562: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 224108562: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3638743578: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3638743578: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2843233179: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2843233179: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 324616597: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 324616597: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 280459036: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 280459036: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2183350063: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2183350063: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3677774470: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3677774470: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 950747797: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 950747797: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1008612309: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1008612309: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 538337632: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 538337632: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 4280812112: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 4280812112: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 162223566: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 162223566: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2462278922: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2462278922: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2882839389: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2882839389: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3768740409: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3768740409: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 650526999: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 650526999: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 705563255: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 705563255: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3478688984: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3478688984: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 616717427: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 616717427: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 70001250: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 70001250: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 279208750: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 279208750: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 446993552: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 446993552: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1312074312: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1312074312: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1589634684: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1589634684: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 15491451: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 15491451: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 309282263: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 309282263: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1618717124: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1618717124: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2926817117: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 2926817117: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1729539156: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1729539156: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3225821595: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3225821595: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1790655708: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 1790655708: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 4265177580: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 4265177580: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3266025017: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3266025017: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3963237101: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
+cbc sys 3963237101: the reference answers only write, getpid, map, unmap, arg and env: -ENOSYS
  verified 64/64
-hcall [5773] (:CALL-ARG ISA.CBC::CBC-HCALL 0 32): (:LEAF ISA.CBC::IMM) (:CALL ISA.CBC::CBC-HCALL): (:CALL ISA.CBC::CBC-HCALL) (:GPR 0): (:LEAF (:CALL-RESULT ISA.CBC::CBC-HCALL 64))cbc hcall 1686411219: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1686411219: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 824952697: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 824952697: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1574903823: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1574903823: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1101471509: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1101471509: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 332373515: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 332373515: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 38023793: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 38023793: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 248221127: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 248221127: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1870257549: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1870257549: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1483877187: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1483877187: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 617528425: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 617528425: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 977826431: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 977826431: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 787819269: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 787819269: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 439689083: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 439689083: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 27739489: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 27739489: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1891413559: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1891413559: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1833101181: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1833101181: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 352148147: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 352148147: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 807775577: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 807775577: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1516970223: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1516970223: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 2143875829: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 2143875829: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1011596523: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1011596523: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 631100497: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 631100497: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 317893287: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 317893287: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 195636589: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 195636589: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 247277091: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 247277091: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1423940169: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1423940169: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1959668575: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1959668575: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1564571365: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1564571365: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1502246491: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1502246491: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1035394881: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1035394881: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1423213335: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1423213335: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 799780701: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 799780701: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1812499859: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1812499859: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1818985273: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1818985273: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 767070671: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 767070671: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1681766101: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1681766101: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 992496587: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 992496587: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1765893681: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1765893681: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 998848391: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 998848391: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 705260877: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 705260877: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1962316035: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1962316035: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 402155561: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 402155561: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 120673343: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 120673343: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 358396613: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 358396613: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 68959547: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 68959547: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 122448161: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 122448161: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1643628535: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1643628535: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 658597693: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 658597693: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 56504435: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 56504435: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 812992793: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 812992793: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1358918319: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1358918319: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1157458613: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1157458613: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 555567787: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 555567787: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 648472593: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 648472593: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1757885543: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1757885543: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 529702189: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 529702189: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1926654947: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1926654947: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 915482121: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 915482121: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 413789471: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 413789471: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 188669605: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 188669605: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 950170651: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 950170651: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1977606913: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1977606913: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1717468375: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1717468375: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1190924061: this machine calls no host function (an ahead-of-time object does): -ENOSYS
-cbc hcall 1190924061: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+hcall [5773] (:CALL-ARG ISA.CBC::CBC-HCALL 0 32): (:LEAF ISA.CBC::IMM) (:CALL ISA.CBC::CBC-HCALL): (:CALL ISA.CBC::CBC-HCALL) (:GPR 0): (:LEAF (:CALL-RESULT ISA.CBC::CBC-HCALL 64))cbc hcall 2067974409: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2067974409: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 4197463704: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 4197463704: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1819056984: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1819056984: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 261827814: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 261827814: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3852249949: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3852249949: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1587396003: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1587396003: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2167523651: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2167523651: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2529697210: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2529697210: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 4037725687: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 4037725687: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 855997034: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 855997034: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3594079729: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3594079729: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3782829546: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3782829546: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2024240787: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2024240787: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3634578605: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3634578605: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3366561791: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3366561791: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 284321865: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 284321865: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3223212193: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3223212193: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2443781776: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2443781776: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 425531218: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 425531218: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 728023283: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 728023283: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 370367565: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 370367565: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 4194810300: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 4194810300: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3939264734: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3939264734: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3144852013: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3144852013: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3316459782: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3316459782: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1337515536: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1337515536: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2893406704: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2893406704: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1933422294: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1933422294: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 4149928838: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 4149928838: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3531764163: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3531764163: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1539543793: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1539543793: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3672685127: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3672685127: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2877112155: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2877112155: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 54997771: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 54997771: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 41408950: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 41408950: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2460046785: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2460046785: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1989198831: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1989198831: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 180646732: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 180646732: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3666828097: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3666828097: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 808031057: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 808031057: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 651134223: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 651134223: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 266453944: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 266453944: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 4289740042: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 4289740042: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1071703609: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1071703609: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 4217425651: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 4217425651: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3312796540: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3312796540: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 369812940: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 369812940: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1900316891: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1900316891: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2499399112: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2499399112: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 4153194341: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 4153194341: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3469020615: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3469020615: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1996771356: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1996771356: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1208858805: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1208858805: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1614025485: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1614025485: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2984535692: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2984535692: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2726319183: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2726319183: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 4167862372: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 4167862372: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2344852347: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2344852347: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 364094018: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 364094018: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3268499358: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 3268499358: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 645054733: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 645054733: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 345787218: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 345787218: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2879922801: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 2879922801: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1331253743: this machine calls no host function (an ahead-of-time object does): -ENOSYS
+cbc hcall 1331253743: this machine calls no host function (an ahead-of-time object does): -ENOSYS
  verified 64/64
 lda8 [760] (:GPR ISA.CBC::RD): (%1 ISA.X86::MOV.R/M32.R32 (:REG ISA.CBC::RA)) (%2 (:MEM ISA.X86::MOVZX.R32.R/M8) %1) verified 64/64
 lda16 [760] (:GPR ISA.CBC::RD): (%1 ISA.X86::MOV.R/M32.R32 (:REG ISA.CBC::RA)) (%2 (:MEM ISA.X86::MOVZX.R32.R/M16) %1) verified 64/64
