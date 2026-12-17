@@ -251,12 +251,63 @@
                              (incf (gethash key counts 0) weight)))))))))
       (mapcar (lambda (k) (append k (list (gethash k counts)))) (nreverse order))))
 
+  (defun slot-share-write-costs (state file w host model model-p containers home-reg home-groups)
+    "derive :SHARE-WRITE-COSTS from CONTAINERS and HOST: when a W-bit write to FILE zeroes upper
+     lanes of a UW-bit container (LANE-WRITE-ZEROES-UPPER-P), price lane-0 write preservation
+     (LANE-PRESERVE-PRICE: VINSERT/VPBLENDD) per (upper-tier, lane0-file), with per-container slot
+     counts and total container count"
+    (when (and host containers home-groups)
+      (let ((pcache (make-hash-table :test 'equal))
+            (tier-costs (make-hash-table :test 'eq))
+            (tier-slots (make-hash-table :test 'eq)))
+        (dolist (kc containers)
+          (let* ((k (car kc))
+                 (cs (cdr kc))
+                 (uw (* k w)))
+            (when (if model-p
+                      (lane-write-zeroes-upper-p host state file w uw model)
+                      (lane-write-zeroes-upper-p host state file w uw))
+              (dolist (c cs)
+                (let* ((f0 (cdr (first c)))
+                       (ckey (cons f0 uw))
+                       (pcost (multiple-value-bind (hit found) (gethash ckey pcache)
+                                (if found
+                                    hit
+                                    (let* ((reg (gethash (car (first c)) home-reg 0))
+                                           (put (if model-p
+                                                    (lane-preserve-price host uw w reg model)
+                                                    (lane-preserve-price host uw w reg))))
+                                      (setf (gethash ckey pcache) (if put (first put) +rc-inf+))))))
+                       (counts (make-hash-table :test 'eq)))
+                  (dolist (lane (rest c))
+                    (let ((fj (cdr lane)))
+                      (incf (gethash fj counts 0))
+                      (let* ((fc (gethash fj tier-costs))
+                             (old (assoc f0 fc)))
+                        (if old
+                            (when (< pcost (cdr old)) (setf (cdr old) pcost))
+                            (setf (gethash fj tier-costs) (acons f0 pcost fc))))))
+                  (maphash (lambda (fj cnt)
+                             (when (> cnt (gethash fj tier-slots 0))
+                               (setf (gethash fj tier-slots) cnt)))
+                           counts))))))
+        (let ((tiers nil))
+          (maphash (lambda (fj fc)
+                     (let ((pos (remove-if-not (lambda (e) (> (cdr e) 0)) fc)))
+                       (when pos
+                         (push (list fj (gethash fj tier-slots 1) (nreverse pos)) tiers))))
+                   tier-costs)
+          (when tiers
+            (list :write-roles '(:vec-write :vec-evex-write)
+                  :tiers (sort tiers #'string< :key (lambda (tr) (symbol-name (first tr))))
+                  :units (length home-groups)))))))
+
   (defun slot-file-model (state file &key (model nil model-p) abi host (move 1) (spill 10) (name :slots))
     "-> regclass's model (MAKE-HOST-FILE-MODEL) of STATE's vector FILE for the host MODEL (a model's name, as
      REGS-REACHED takes it) and ABI (its :callee-saved-bits), the files :vec, :wide and :park (all lanes
      of FILE's family from REGS-LANES, proved and priced on HOST by LANE-PRICE), plus wider family
-     :pair-costs and :home-groups; MOVE a register move's price, SPILL a store and a load's. MODEL given as
-     nil: a model with no feature, so no encoding that needs one"
+     :pair-costs, :home-groups, :spill-roles, and :share-write-costs; MOVE a register move's price, SPILL a
+     store and a load's. MODEL given as nil: a model with no feature, so no encoding that needs one"
     (let* ((mk (if model-p (list :model model) nil))
            (kept (and abi (mapcar #'first (abi-callee-saved-slots abi state))))
            (free (lambda (ns) (remove-if (lambda (n) (member (regs-unit state file n) kept)) ns)))
@@ -265,18 +316,27 @@
            (wide (remove-if (lambda (n) (member n every)) all))
            (w (rf-unit-bits state (regs-file state file)))
            (slot-home (make-hash-table :test 'equal))
+           (home-reg (make-hash-table :test 'eq))
+           (upper-clobber (and host (if model-p
+                                        (lane-upper-clobber-p host model)
+                                        (lane-upper-clobber-p host))))
            (files (list (make-regfile-spec :name :vec :width w :regs (slot-names file every)
-                                           :roles '((:vec . 0) (:vec-write . 0) (:vec-evex . 0) (:vec-evex-write . 0)))))
+                                           :roles `((:vec . 0) (:vec-write . 0) (:vec-evex . 0)
+                                                    (:vec-evex-write . 0) (:call . ,spill)
+                                                    (:vzeroupper . 0)))))
            (moves nil))
       (loop for n in every for h in (slot-names file every)
-            do (setf (gethash (regs-slots state file n) slot-home) (cons h :vec)))
+            do (setf (gethash (regs-slots state file n) slot-home) (cons h :vec)
+                     (gethash h home-reg) n))
       (when wide
         (let ((whomes (slot-names file wide)))
           (setq files (append files (list (make-regfile-spec :name :wide :width w :regs whomes
-                                                             :roles '((:vec-evex . 0) (:vec-evex-write . 0))))))
+                                                             :roles `((:vec-evex . 0) (:vec-evex-write . 0)
+                                                                      (:call . ,spill) (:vzeroupper . 0))))))
           (setq moves (append moves (list (list :wide :vec move) (list :vec :wide move))))
           (loop for n in wide for h in whomes
-                do (setf (gethash (regs-slots state file n) slot-home) (cons h :wide)))))
+                do (setf (gethash (regs-slots state file n) slot-home) (cons h :wide)
+                         (gethash h home-reg) n))))
       (let* ((entries (if model-p
                           (slot-park-entries state file w all kept host model)
                           (slot-park-entries state file w all kept host)))
@@ -284,7 +344,12 @@
         (loop for ((get-cost . put-cost) . regs) in groups
               for i from 0
               for fname = (if (= i 0) :park (intern (format nil "PARK-~D" (1+ i)) :keyword))
-              do (setq files (append files (list (make-regfile-spec :name fname :width w :regs regs :roles nil))))
+              for clob-cost = (+ get-cost spill put-cost)
+              do (setq files (append files (list (make-regfile-spec
+                                                  :name fname :width w :regs regs
+                                                  :roles (list (cons :call clob-cost)
+                                                               (cons :vzeroupper
+                                                                     (if upper-clobber clob-cost 0)))))))
                  (setq moves (append moves (list (list fname :vec get-cost) (list :vec fname put-cost))))
                  (dolist (h regs)
                    (let ((e (find h entries :key #'second :test #'eq)))
@@ -292,6 +357,10 @@
       (let* ((fnames (mapcar (lambda (f) (getf f :name)) files))
              (containers (slot-wider-containers state file w slot-home))
              (pair-costs (slot-pair-costs containers fnames moves spill))
-             (home-groups (slot-home-groups containers)))
+             (home-groups (slot-home-groups containers))
+             (share-write (slot-share-write-costs state file w host model model-p
+                                                  containers home-reg home-groups)))
         (make-host-file-model :name name :files files :moves moves :spill-cost spill
-                              :pair-costs pair-costs :home-groups home-groups)))))
+                              :pair-costs pair-costs :home-groups home-groups
+                              :spill-roles '((:call . 0) (:vzeroupper . 0))
+                              :share-write-costs share-write)))))
