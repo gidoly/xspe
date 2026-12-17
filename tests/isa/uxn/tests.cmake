@@ -17,5 +17,5 @@ endif()
 
 # src/isel/uxn.lisp's runtime (Uxn as a host): each routine on 64-bit cells, run by the interpreter,
 # against Common Lisp's arithmetic on edge values (tests/isel/uxn/rt.lisp)
-xspe_eval_test(isel_uxn_rt ${XSPE_CORE} ${XSPE_UXN} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/uxn.lisp ${PROJECT_SOURCE_DIR}/tests/isel/uxn/rt.lisp)
+xspe_eval_test(isel_uxn_rt ${XSPE_CORE} ${XSPE_UXN} ${XSPE_ISEL_CORE}
+    ${XSPE_ISEL_UXN} ${PROJECT_SOURCE_DIR}/tests/isel/uxn/rt.lisp)

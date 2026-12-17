@@ -765,6 +765,9 @@ xspe_eval_test(isel_ciltiles ${XSPE_CORE} ${isel_cil_l} ${XSPE_ISEL_CORE} ${XSPE
     ${CMAKE_CURRENT_LIST_DIR}/ciltiles.lisp)
 xspe_eval_test(isel_cil ${XSPE_CORE} ${isel_cil_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CIL}
     ${CMAKE_CURRENT_LIST_DIR}/cil.lisp)
+# Uxn host tiles derived from src/isa/uxn DEFINSNs (src/isel/uxn.lisp): soundness, round-trip, dual-stack & cover
+xspe_eval_test(isel_uxntiles ${XSPE_CORE} ${XSPE_UXN} ${XSPE_ISEL_CORE} ${XSPE_ISEL_UXN}
+    ${CMAKE_CURRENT_LIST_DIR}/uxntiles.lisp)
 # USSE programs (the PS Vita's shaders) -> SPIR-V (src/isel/ussespv*.lisp): the plans, each covering against the
 # USSE semantics on samples; the translator evaluated and lowered (the same modules); spirv-val on its modules; the
 # interpreter against the device (the RSX's runner, gpurun.c)
