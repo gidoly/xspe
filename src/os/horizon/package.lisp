@@ -42,6 +42,7 @@
     #:host-nx-keys-path #:*ref-nx-keys-paths* #:*nca-key* #:*tik-key* #:dump-options #:dump-romfs-read
     #:*program-dump* #:*dump-romfs* #:*dump-romfs-size*
     #:*nro-romfs-off* #:*nro-romfs-size* #:*nro-path* #:*nro-path-len* #:nro-path-max
+    #:*nro-sd-path* #:*nro-sd-path-len* #:nro-derive-sd-path
     ;; programs (loader/program.lisp)
     #:path-sep-p #:game-dir-len
     #:*nacp-bytes* #:*nacp-size* #:+nacp-max+ #:nacp-reset #:nacp-stage-set #:nacp-present-p

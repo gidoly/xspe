@@ -63,3 +63,43 @@
 ;; main thread registers remain at kernel defaults (no HBL override)
 (check-eq "NSO: x0 == 0" (aref (a64-x (aref *k-cpu* 0)) 0) 0)
 (check-eq "NSO: x1 == handle" (aref (a64-x (aref *k-cpu* 0)) 1) (aref *k-handle* 0))
+
+(defmacro set-nro-path (s)
+  `(progn
+     ,@(loop for c across s for i from 0 collect `(setf (aref *nro-path* ,i) ,(char-code c)))
+     (setq *nro-path-len* ,(length s))
+     (nro-derive-sd-path)))
+
+(defmacro check-guest-str (msg addr want)
+  `(let ((ok 1))
+     ,@(loop for c across want for i from 0
+             collect `(when (/= (wr8 (+ ,addr ,i)) ,(char-code c)) (setq ok 0)))
+     (when (/= (wr8 (+ ,addr ,(length want))) 0) (setq ok 0))
+     (check-eq ,msg ok 1)))
+
+;; Test 3: Windows NRO path containing \switch\ derives sdmc:/switch/...
+(module-reset)
+(setq *mod-count* 1)
+(setf (aref *mod-kind* 0) +mod-nro+)
+(set-nro-path "C:\\sd\\switch\\megazeux\\megazeux.nro")
+(horizon-boot #x08000000 0 0 #x08000000)
+(os-setup 0)
+(check-guest-str "win switch argv" (+ +hbl-config-base+ #x200) "sdmc:/switch/megazeux/megazeux.nro")
+
+;; Test 4: nested POSIX path picks last switch/ segment and normalizes case
+(module-reset)
+(setq *mod-count* 1)
+(setf (aref *mod-kind* 0) +mod-nro+)
+(set-nro-path "/home/switch/sd/Switch/hbmenu.nro")
+(horizon-boot #x08000000 0 0 #x08000000)
+(os-setup 0)
+(check-guest-str "posix nested Switch argv" (+ +hbl-config-base+ #x200) "sdmc:/switch/hbmenu.nro")
+
+;; Test 5: path without switch/ falls back to sdmc:/switch/app.nro
+(module-reset)
+(setq *mod-count* 1)
+(setf (aref *mod-kind* 0) +mod-nro+)
+(set-nro-path "/tmp/test.nro")
+(horizon-boot #x08000000 0 0 #x08000000)
+(os-setup 0)
+(check-guest-str "fallback non-switch argv" (+ +hbl-config-base+ #x200) "sdmc:/switch/app.nro")

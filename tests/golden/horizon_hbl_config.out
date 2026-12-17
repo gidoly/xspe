@@ -25,4 +25,10 @@ ok: entry4 val1
 fs: an NRO has no game folder: no RomFS
 ok: NSO: x0 == 0
 ok: NSO: x1 == handle
+fs: an NRO has no game folder: no RomFS
+ok: win switch argv
+fs: an NRO has no game folder: no RomFS
+ok: posix nested Switch argv
+fs: an NRO has no game folder: no RomFS
+ok: fallback non-switch argv
 [exit 0]

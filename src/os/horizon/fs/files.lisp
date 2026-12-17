@@ -399,14 +399,20 @@
        (declare (type u32 ,o))
        (and ,@(loop for c across s for i from 0 collect `(= (aref ,arr (+ ,o ,i)) ,(char-code c)))))))
 
-;; UNVERIFIED: read-only alias from sdmc:/switch/app.nro to loaded host NRO
+;; UNVERIFIED: read-only alias from derived sdmc:/switch/... path to loaded host NRO
 (defun fs-nro-alias-p (fss)
   (declare (type u32 fss))
   (and (> *nro-path-len* 0)
+       (> *nro-sd-path-len* 0)
        (= (aref *fss-root-len* fss) 8)
        (fs-array-bytes= *fss-root* (* fss root-max) "/nx/sdmc")
-       (= (aref *fs-norm-len* 0) 14)
-       (fs-array-bytes= *fs-norm* 0 "switch/app.nro")))
+       (= (aref *fs-norm-len* 0) *nro-sd-path-len*)
+       (let ((same 1))
+         (declare (type u32 same))
+         (dotimes (i *nro-sd-path-len*)
+           (declare (type u32 i))
+           (when (/= (aref *fs-norm* i) (aref *nro-sd-path* i)) (setq same 0)))
+         (= same 1))))
 
 (defun fs-entry-type (fss)
   "path slot 0's nn::fs::DirectoryEntryType in *FS-OUT* (0 a folder, 1 a file) -> a result"
@@ -426,7 +432,7 @@
     (declare (type (signed-byte 64) t0))
     (setq *stage-top* top)
     (setq *fs-out* (wrap 64 (max t0 0)))
-    (if (< t0 0) rc-fs-path-not-found rc-ok)))
+    (if (and (< t0 0) (not (fs-nro-alias-p fss))) rc-fs-path-not-found rc-ok)))
 
 ;;; ---- files --------------------------------------------------------------------------------
 
