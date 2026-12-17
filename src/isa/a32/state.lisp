@@ -226,6 +226,25 @@
 (defmacro it-condition-passed ()
   `(or (not (in-it-block)) (condition-holds (ash (itstate) -4))))
 
+;; Predicated execution for A32 (cond field), Thumb branches (:own-cond), and Thumb IT blocks (ITSTATE)
+(defpredicate arm
+  :field cond
+  :width 4
+  :uncond 14
+  :test condition-holds
+  :pass-field 0
+  :pass-slots ((cpsr z 1))
+  :carried (:name itstate
+            :width 8
+            :fields ((cpsr it-hi 2) (cpsr it-lo 0))
+            :active-mask 15
+            :cond-shift 4
+            :advance it-advance
+            :cases ((0 ((= (logand itstate 15) 0)))
+                    (#xE8 ((= (logand itstate 15) 8)))
+                    (#xE4 ((/= (logand itstate 15) 0) (/= (logand itstate 15) 8))))
+            :active-guard (/= (logand itstate 15) 0)))
+
 ;;; ---- the flags ------------------------------------------------------------------------
 
 ;; AddWithCarry's NZCV (Arm ARM J1.1.3): of the 32-bit result r of a + b + cin

@@ -71,7 +71,29 @@
     (find-control (isa-in-scope env form)))
 
   (defun control-place (c key form)
-    (or (getf c key) (error "~S: the ISA declares no ~S (DEFCONTROL)" form key))))
+    (or (getf c key) (error "~S: the ISA declares no ~S (DEFCONTROL)" form key)))
+
+  (defvar *predicates* (make-hash-table :test 'eq) "ISA or state type -> its predicate plist")
+
+  (defun find-predicate (key)
+    "predicate declaration (DEFPREDICATE) for ISA KEY, or its state type, or nil"
+    (or (gethash key *predicates*)
+        (gethash (isa-key key) *predicates*))))
+
+(defmacro defpredicate (key &key field width uncond test pass-field pass-slots carried)
+  "declare instruction/block predication for ISA or state type KEY:
+   FIELD is the instruction predicate field name, WIDTH its condition width in
+   bits, UNCOND its always-true code, TEST the predicate macro/operator taking a
+   condition code, PASS-FIELD and PASS-SLOTS ((slot field value) ...) a witness
+   where TEST holds when an encoding rejects UNCOND, and CARRIED a plist
+   (:name :width :fields ((slot field shift) ...) :active-mask :cond-shift
+   :advance :cases :active-guard) for block-carried predicate state (e.g.
+   Thumb ITSTATE)"
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (setf (gethash ',key *predicates*)
+           '(:field ,field :width ,width :uncond ,uncond :test ,test
+             :pass-field ,pass-field :pass-slots ,pass-slots :carried ,carried))
+     ',key))
 
 (defmacro defcontrol (state &rest props &key pc npc nnpc taken (delay 0) delay-state load-delay
                                              (addr-width 64) storage align (insn-bytes 4) insn-align (rel-base :pc) carried)

@@ -977,6 +977,23 @@
   (rec-x86 (rec-form jne.rel32) 0 0 0 0)
   *rec-pos*)
 
+(defun rec-cond-skip (r)
+  "the test of a predicate condition's value in register R (its low 32 bits):
+   a jump past the instruction's body where it is 0 -> where that jump's
+   rel32 ends (REC-PATCH-REL32 patches it)"
+  (declare (type u8 r))
+  (rec-x86 (rec-form test.r/m32.r32) r r 0 0)
+  (rec-x86 (rec-form je.rel32) 0 0 0 0)
+  *rec-pos*)
+
+(defun rec-slot-mask-update (off clear-mask or-val)
+  "update the 32-bit state slot at OFF: clear CLEAR-MASK and OR in OR-VAL"
+  (declare (type u32 off clear-mask or-val))
+  (rec-x86-ctx-imm (rec-form and.r/m32.imm32) off (wrap 32 (lognot clear-mask)))
+  (when (/= or-val 0)
+    (rec-x86-ctx-imm (rec-form or.r/m32.imm32) off or-val))
+  nil)
+
 (defun rec-emit-fallback (pc i insn &optional (step (rec-step-address (ldb (byte 32 0) insn))))
   "guest instruction I of the block (at PC, the word INSN) through the
    interpreter: the state is made exact, then the guest's step entry for

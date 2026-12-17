@@ -487,7 +487,7 @@
            ;; a sample's pc: a multiple of the instruction size: an explicit
            ;; BYTES, else the control's, else 2 bytes (the smallest unit, for a
            ;; variable-length ISA: the 680x0's)
-           (bytes (or bytes (let ((b (getf control :insn-bytes))) (if (integerp b) b 2))))
+           (bytes (or bytes (guest-insn-bytes isa) (let ((b (getf control :insn-bytes))) (if (integerp b) b 2))))
            (fields (mapcar #'first (insn-fields insn)))
            ;; plans or guards that read a bit of the word no field names (front.lisp, GUEST-FIELD-WIDTHS):
            ;; the word an argument too, after the fields, its bits that no field and no fixed bit hold drawn

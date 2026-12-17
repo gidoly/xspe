@@ -52,6 +52,7 @@
         (let* ((options (loop while (and (consp (car body)) (keywordp (caar body))) collect (pop body)))
                (arch (a32-arch-features name set))
                (options (if arch (cons (cons :feature arch) options) options))
+               (options (if own-cond (cons '(:props :own-cond t) options) options))
                (has-cond (search "cond:4" encoding))
                (guarded (cond ((eq set 'a32)
                                (if has-cond
