@@ -260,6 +260,7 @@
   (has-uav-handle 0 :type (unsigned-byte 1))
   (has-ret 0 :type (unsigned-byte 1))
   (has-ext 0 :type (unsigned-byte 1))
+  (uses-i64 0 :type (unsigned-byte 8))
   (term-n 0 :type (unsigned-byte 32))
   (num-threads-x 1 :type (unsigned-byte 32))
   (num-threads-y 1 :type (unsigned-byte 32))
@@ -801,6 +802,7 @@
         (dxm-has-uav-handle m) 0
         (dxm-has-ret m) 0
         (dxm-has-ext m) 0
+        (dxm-uses-i64 m) 0
         (dxm-term-n m) 0
         (dxm-stage m) stage
         (dxm-sig-in-n m) 0
@@ -810,6 +812,12 @@
   (dotimes (i 32)
     (setf (aref (dxm-sig-in-cty m) i) 0
           (aref (dxm-sig-out-cty m) i) 0))
+  0)
+
+(defun dxil-set-uses-i64 (m)
+  "Mark module M as requiring SM 6.0 Int64Ops (#x100000)."
+  (declare (type dxil-module m))
+  (setf (dxm-uses-i64 m) 1)
   0)
 
 (defun dxil-add-res (m kind id reg shape extra)
@@ -1886,7 +1894,8 @@
                      (when (= (aref (dxm-res-kind m) r) +dxil-res-uav+)
                        (setq has-res-uav t)))
                    (if (= (dxm-stage m) +dxil-stage-cs+)
-                       (dxil-const-i64 m (if (or (> (dxm-uav-count m) 0) has-res-uav) 16 0))
+                       (dxil-const-i64 m (logior (if (or (> (dxm-uav-count m) 0) has-res-uav) 16 0)
+                                                 (if (= (dxm-uses-i64 m) 1) #x100000 0)))
                        0)))
          (c-uav  (if (and (= (dxm-stage m) +dxil-stage-cs+) (> (dxm-uav-count m) 0))
                      (dxil-const-undef m +ty-uav-ptr+)
@@ -2474,7 +2483,10 @@
     (dxil-out-u32 m off-psv0)
     (dxil-out-u32 m off-dxil)
     ;; SFI0
-    (dxil-out-fourcc m 83 70 73 48) (dxil-out-u32 m 8) (dxil-out-u32 m 0) (dxil-out-u32 m 0)
+    (dxil-out-fourcc m 83 70 73 48)
+    (dxil-out-u32 m 8)
+    (dxil-out-u32 m (if (= (dxm-uses-i64 m) 1) #x8000 0))
+    (dxil-out-u32 m 0)
     ;; ISG1 & OSG1
     (dxil-out-sig-chunk m 73 83 71 49 n-in (dxm-sig-in-sem m) (dxm-sig-in-idx m)
                         (dxm-sig-in-sysval m) (dxm-sig-in-cty m) (dxm-sig-in-reg m)
@@ -2606,10 +2618,10 @@
       (dxil-out-u32 m off-osg1)
       (dxil-out-u32 m off-psv0)
       (dxil-out-u32 m off-dxil)
-      ;; SFI0 (8 bytes): ShaderFeatureInfo flags (64-bit, 0 for SM 6.0 baseline)
+      ;; SFI0 (8 bytes): ShaderFeatureInfo flags (64-bit, #x8000 when Int64Ops is used)
       (dxil-out-fourcc m 83 70 73 48)
       (dxil-out-u32 m 8)
-      (dxil-out-u32 m 0)
+      (dxil-out-u32 m (if (= (dxm-uses-i64 m) 1) #x8000 0))
       (dxil-out-u32 m 0)
       ;; ISG1 (8 bytes)
       (dxil-out-fourcc m 73 83 71 49)

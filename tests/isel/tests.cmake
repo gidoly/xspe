@@ -287,6 +287,14 @@ add_test(NAME isel_grvdxil_gfx
         -DDXC=${XSPE_DXC_GRV} -DDXILVAL=${grvdxil_dxilval_target} -DDXIL_DLL=${grvdxil_dxil_dll}
         "-DINPUT=${grvdxil_gfx_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvdxil_gfx
         -P ${CMAKE_CURRENT_LIST_DIR}/grvdxilgfx.cmake)
+set(grvdxil64_in ${XSPE_CORE} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${grvspv_grv_exact}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_exact}
+    ${CMAKE_CURRENT_LIST_DIR}/grvdxil.lisp ${CMAKE_CURRENT_LIST_DIR}/grvspvk.lisp ${CMAKE_CURRENT_LIST_DIR}/grvdxil64.lisp)
+add_test(NAME isel_grvdxil64
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvdxil64.rsp
+        -DDXC=${XSPE_DXC_GRV} -DDXILVAL=${grvdxil_dxilval_target} -DDXIL_DLL=${grvdxil_dxil_dll}
+        "-DINPUT=${grvdxil64_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvdxil64
+        -P ${CMAKE_CURRENT_LIST_DIR}/grvdxil64.cmake)
 if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
     add_test(NAME isel_grvspv_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvspv_gpu.rsp
