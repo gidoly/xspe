@@ -77,8 +77,8 @@
                (if (> (length s) 120) (subseq s 0 120) s))))))
 
   (defun auto-pair-guard-unsat-p (isa name guards)
-    "true when GUARDS (non-seed guards) of ISA instruction NAME are unsatisfiable by SAT"
-    (let ((g (remove-if #'seed-guard-p guards)))
+    "true when GUARDS (non-seed, non-contract guards) of ISA instruction NAME are unsatisfiable by SAT"
+    (let ((g (strip-contract-guards (remove-if #'seed-guard-p guards))))
       (and g
            (let ((insn (find-insn isa name)))
              (eq (car (prove-same 0 1

@@ -35,7 +35,8 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(guest-register-fields guest-register-specials guest-flag-field-p guest-mode-field-p guest-assumptions
+  (export '(guest-register-fields guest-register-specials guest-split-registers guest-flag-field-p
+            guest-tested-flag-fields guest-mode-field-p guest-assumptions
             guest-variant-assumptions guest-combined-assumptions guest-writes guest-guards field-position
             guest-pc-width guest-static-pc guest-static-field-widths
             merge-field-writes
@@ -77,11 +78,32 @@
      that name (A32's (let ((n (logior (ash n 3) rn))) ...) reads no field N)"
     (let* ((a (assoc x aliases))
            (y (if a (cdr a) x)))
-      (and y (member y fields) y)))
+      (and (symbolp y) (member y fields) y)))
+
+  (defun parse-split-register-form (x aliases fields)
+    "if X is (logior (ash hi shift) lo) or (logior lo (ash hi shift)) over FIELDS
+     with non-negative integer SHIFT, return (list hi shift lo); else nil"
+    (when (and (consp x) (eq (car x) 'logior) (= (length x) 3))
+      (flet ((ash-hi (a b)
+               (when (and (consp a) (eq (car a) 'ash) (= (length a) 3)
+                          (integerp (third a)) (>= (third a) 0))
+                 (let ((hi (resolve-field-alias (second a) aliases fields))
+                       (lo (resolve-field-alias b aliases fields)))
+                   (when (and hi lo) (list hi (third a) lo))))))
+        (or (ash-hi (second x) (third x))
+            (ash-hi (third x) (second x))))))
+
+  (defun resolve-split-register (x aliases fields)
+    "if X names a split register (hi shift lo) directly or via a LET alias in ALIASES,
+     return (list hi shift lo); else nil"
+    (let ((a (and (symbolp x) (assoc x aliases))))
+      (cond ((and a (consp (cdr a)) (eq (cadr a) :split)) (cddr a))
+            (a nil)
+            (t (parse-split-register-form x aliases fields)))))
 
   (defun walk-with-field-aliases (body fields fn)
-    "walk BODY tracking trivial LET/LET* aliases of FIELDS, calling (FN form aliases)
-     at every non-quoted cons form"
+    "walk BODY tracking trivial LET/LET* aliases and split-register bindings of FIELDS,
+     calling (FN form aliases) at every non-quoted cons form"
     (labels ((walk (x aliases)
                (when (and (consp x) (not (eq (car x) 'quote)))
                  (cond ((and (member (car x) '(let let*)) (listp (second x)))
@@ -90,10 +112,11 @@
                             (when (consp b)
                               (let ((init (second b)) (env (if (eq (car x) 'let*) next aliases)))
                                 (walk init env)
-                                (let ((f (resolve-field-alias init env fields)))
-                                  (if f
-                                      (push (cons (first b) f) next)
-                                      (push (cons (first b) nil) next))))))
+                                (let ((f (resolve-field-alias init env fields))
+                                      (sp (parse-split-register-form init env fields)))
+                                  (cond (f (push (cons (first b) f) next))
+                                        (sp (push (cons (first b) (cons :split sp)) next))
+                                        (t (push (cons (first b) nil) next)))))))
                           (dolist (form (cddr x)) (walk form next))))
                        (t
                         (funcall fn x aliases)
@@ -102,33 +125,72 @@
       (dolist (form body) (walk form nil))))
 
   (defun guest-register-fields (insn &optional (body (insn-canon insn)))
-    "the fields of INSN that BODY uses as register numbers (directly or through
-     LET aliases such as A64's xreg/set-x), in field order"
+    "the fields of INSN that BODY uses as register numbers (directly, through
+     LET aliases such as A64's xreg/set-x, or via Thumb16 split high-register
+     forms (logior (ash hi shift) lo)), in field order"
     (let ((fields (mapcar #'first (insn-fields insn))) (ld (load-delay-place insn)) (used nil)
           (isa (insn-isa insn)))
-      (walk-with-field-aliases
-       body fields
-       (lambda (x aliases)
-         (cond ((eq (car x) :reg)
-                (let ((f (resolve-field-alias (second x) aliases fields)))
-                  (when f (pushnew f used))))
-               ;; a register of another operand file (host.lisp: the :fpr file, the CDC 6600's A and B)
-               ((and (eq (car x) :rf) (consp (cdr x)) (symbolp (second x)) (consp (cddr x))
-                     (operand-file (second x) isa))
-                (let ((f (resolve-field-alias (third x) aliases fields)))
-                  (when f (pushnew f used))))
-               ((and ld (eq (car x) 'setf))
-                (loop for (place v) on (cdr x) by #'cddr
-                      for f = (and (equal place ld) (resolve-field-alias v aliases fields))
-                      when f do (pushnew f used))))))
+      (flet ((note-reg (x aliases)
+               (let ((f (resolve-field-alias x aliases fields)))
+                 (if f
+                     (pushnew f used)
+                     (let ((sp (resolve-split-register x aliases fields)))
+                       (when sp
+                         (pushnew (first sp) used)
+                         (pushnew (third sp) used)))))))
+        (walk-with-field-aliases
+         body fields
+         (lambda (x aliases)
+           (cond ((eq (car x) :reg) (note-reg (second x) aliases))
+                 ;; a register of another operand file (host.lisp: the :fpr file, the CDC 6600's A and B)
+                 ((and (eq (car x) :rf) (consp (cdr x)) (symbolp (second x)) (consp (cddr x))
+                       (operand-file (second x) isa))
+                  (note-reg (third x) aliases))
+                 ((and ld (eq (car x) 'setf))
+                  (loop for (place v) on (cdr x) by #'cddr
+                        when (equal place ld) do (note-reg v aliases)))))))
       (remove-if-not (lambda (f) (member f used)) fields)))
+
+  (defun guest-split-registers (insn &optional (body (insn-canon insn)))
+    "alist (((hi shift lo) k1 k2 ...) ...) of split register expressions
+     (logior (ash hi shift) lo) used as registers in BODY and the integer
+     constants K compared against them"
+    (let ((fields (mapcar #'first (insn-fields insn)))
+          (ld (load-delay-place insn))
+          (isa (insn-isa insn))
+          (map nil))
+      (flet ((ensure-split (sp)
+               (when sp
+                 (or (assoc sp map :test #'equal)
+                     (let ((e (list sp))) (push e map) e)))))
+        (walk-with-field-aliases
+         body fields
+         (lambda (x aliases)
+           (cond ((eq (car x) :reg)
+                  (ensure-split (resolve-split-register (second x) aliases fields)))
+                 ((and (eq (car x) :rf) (consp (cdr x)) (symbolp (second x)) (consp (cddr x))
+                       (operand-file (second x) isa))
+                  (ensure-split (resolve-split-register (third x) aliases fields)))
+                 ((and ld (eq (car x) 'setf))
+                  (loop for (place v) on (cdr x) by #'cddr
+                        when (equal place ld)
+                          do (ensure-split (resolve-split-register v aliases fields))))
+                 ((and (member (car x) '(= /=)) (= (length x) 3))
+                  (let ((s1 (resolve-split-register (second x) aliases fields))
+                        (s2 (resolve-split-register (third x) aliases fields)))
+                    (cond ((and s1 (integerp (third x)))
+                           (let ((e (ensure-split s1))) (pushnew (third x) (cdr e))))
+                          ((and s2 (integerp (second x)))
+                           (let ((e (ensure-split s2))) (pushnew (second x) (cdr e)))))))))))
+      (dolist (e (nreverse map) (nreverse map))
+        (setf (cdr e) (sort (remove-if-not (lambda (k) (>= k 0)) (cdr e)) #'<)))))
 
   (defun guest-register-specials (insn &optional (body (insn-canon insn)))
     "alist ((field k1 k2 ...) ...) of integer register constants K that BODY
-     compares register field FIELD against (e.g. 0 for PowerPC reg0, 31 for
-     A64 XZR), plus the GPR file's declared :zero / :zero-reads when present,
-     each one the field's width can hold (A32's 15, the pc, is no value of a
-     Thumb low register's 3-bit field)"
+     compares register field FIELD (or a split high-register expression over it)
+     against (e.g. 0 for PowerPC reg0, 31 for A64 XZR), plus the GPR file's
+     declared :zero / :zero-reads when present, each one the field's width can
+     hold (A32's 15, the pc, is no value of a Thumb low register's 3-bit field)"
     (let* ((fields (guest-register-fields insn body))
            (gpr (find :gpr (core::find-regs (insn-isa insn) nil) :key #'core::rf-role))
            (dz (remove nil (remove-duplicates (list (and gpr (core::rf-zero gpr))
@@ -139,11 +201,21 @@
        (lambda (x aliases)
          (when (and (member (car x) '(= /=)) (= (length x) 3))
            (let ((f1 (resolve-field-alias (second x) aliases fields))
-                 (f2 (resolve-field-alias (third x) aliases fields)))
+                 (f2 (resolve-field-alias (third x) aliases fields))
+                 (s1 (resolve-split-register (second x) aliases fields))
+                 (s2 (resolve-split-register (third x) aliases fields)))
              (cond ((and f1 (integerp (third x)))
                     (pushnew (third x) (cdr (assoc f1 map))))
                    ((and f2 (integerp (second x)))
-                    (pushnew (second x) (cdr (assoc f2 map)))))))))
+                    (pushnew (second x) (cdr (assoc f2 map))))
+                   ((and s1 (integerp (third x)) (>= (third x) 0))
+                    (let ((k (third x)))
+                      (pushnew (ash k (- (second s1))) (cdr (assoc (first s1) map)))
+                      (pushnew (ldb (byte (second s1) 0) k) (cdr (assoc (third s1) map)))))
+                   ((and s2 (integerp (second x)) (>= (second x) 0))
+                    (let ((k (second x)))
+                      (pushnew (ash k (- (second s2))) (cdr (assoc (first s2) map)))
+                      (pushnew (ldb (byte (second s2) 0) k) (cdr (assoc (third s2) map))))))))))
       (dolist (p map map)
         (let ((w (third (find (car p) (insn-fields insn) :key #'first))))
           (setf (cdr p) (sort (if (integerp w)
@@ -152,17 +224,22 @@
                               #'<))))))
 
   (defvar *register-field-names* (make-hash-table :test 'eq)
-    "an ISA -> the names of its instructions' register fields, sorted")
+    "an ISA -> the names of its instructions' multi-bit register fields, sorted")
 
   (defun register-field-names (isa)
-    "the names of ISA's register fields, made once per ISA: an empty list (the 6502's) is kept too"
+    "the names of ISA's multi-bit register fields, made once per ISA: an empty
+     list (the 6502's) is kept too"
     (multiple-value-bind (names made) (gethash isa *register-field-names*)
       (if made
           names
           (setf (gethash isa *register-field-names*)
-                (sort (remove-duplicates (loop for i in (isa-insn-list isa)
-                                               append (mapcar #'symbol-name (guest-register-fields i)))
-                                         :test #'string=)
+                (sort (remove-duplicates
+                       (loop for i in (isa-insn-list isa)
+                             append (loop for f in (guest-register-fields i)
+                                          for spec = (find f (insn-fields i) :key #'first)
+                                          when (and spec (> (third spec) 1))
+                                            collect (symbol-name f)))
+                       :test #'string=)
                       #'string<)))))
 
   (defun guest-mode-field-p (insn f)
@@ -176,37 +253,81 @@
     "the modes of mode field F of INSN in which its register field is a register"
     (nth-value 1 (find-mode-field (insn-isa insn) f)))
 
+  (defun guest-tested-flag-fields (insn)
+    "1-bit flag fields of INSN (excluding split high-register bits) that INSN's
+     canonical body tests in IF/WHEN/UNLESS/CASE/ECASE/COND"
+    (let ((regs (guest-register-fields insn))
+          (fields (mapcar #'first (insn-fields insn)))
+          (out nil))
+      (labels ((note (x)
+                 (cond ((symbolp x) (when (member x fields) (pushnew x out)))
+                       ((and (consp x) (not (eq (car x) 'quote))) (mapc #'note x))))
+               (walk (x)
+                 (when (and (consp x) (not (eq (car x) 'quote)))
+                   (cond ((member (car x) '(if when unless case ecase)) (note (second x)))
+                         ((eq (car x) 'cond) (dolist (c (cdr x)) (when (consp c) (note (car c))))))
+                   (when (null (cdr (last x))) (mapc #'walk x)))))
+        (walk (insn-canon insn)))
+      (remove-if-not (lambda (f)
+                       (and (member f out)
+                            (not (member f regs))
+                            (guest-flag-field-p insn f)))
+                     fields)))
+
   (defun guest-assumptions (insn)
     "the base assumptions ((field . value) ...), in INSN's field order: a
      register field its value (the place of its name among the ISA's
-     register field names, from 1), a flag field 0, a mode field its first
-     register mode"
+     multi-bit register field names, from 1; 0 for a 1-bit high-register
+     piece), a flag field 0, a mode field its first register mode"
     (let ((regs (guest-register-fields insn)) (names (register-field-names (insn-isa insn))))
       (loop for f in (insn-fields insn)
             when (member (first f) regs)
-              collect (cons (first f) (1+ (position (symbol-name (first f)) names :test #'string=)))
+              collect (cons (first f)
+                            (if (= (third f) 1)
+                                0
+                                (1+ (position (symbol-name (first f)) names :test #'string=))))
             else when (guest-flag-field-p insn (first f)) collect (cons (first f) 0)
             else when (guest-mode-field-p insn (first f))
                    collect (cons (first f) (first (guest-mode-field-modes insn (first f)))))))
 
   (defun guest-variant-assumptions (insn)
-    "the assumptions plans are made under: the base ones, and each with one
+    "the assumptions plans are made under: the base ones, each with one
      field changed (a flag field set, a register field set to each special
      constant it tests, e.g. 0 for PowerPC (RA|0) or 31 for A64 XZR, a mode
-     field set to each other mode of its register field: the 680x0's An)"
-    (let ((base (guest-assumptions insn))
-          (specials (guest-register-specials insn)))
-      (cons base
-            (loop for a in base
-                  append (cond ((guest-flag-field-p insn (car a))
-                                (list (cons (cons (car a) 1) (remove a base))))
-                               ((guest-mode-field-p insn (car a))
-                                (loop for k in (guest-mode-field-modes insn (car a))
-                                      unless (= k (cdr a))
-                                        collect (cons (cons (car a) k) (remove a base))))
-                               (t
-                                (loop for k in (cdr (assoc (car a) specials))
-                                      collect (cons (cons (car a) k) (remove a base)))))))))
+     field set to each other mode of its register field: the 680x0's An),
+     and each split high-register pair set together to each special constant
+     it tests (e.g. Thumb16 d:1 + rd:3 = 15)"
+    (let* ((base (guest-assumptions insn))
+           (specials (guest-register-specials insn))
+           (singles
+             (cons base
+                   (loop for a in base
+                         append (cond ((guest-flag-field-p insn (car a))
+                                       (list (cons (cons (car a) 1) (remove a base))))
+                                      ((guest-mode-field-p insn (car a))
+                                       (loop for k in (guest-mode-field-modes insn (car a))
+                                             unless (= k (cdr a))
+                                               collect (cons (cons (car a) k) (remove a base))))
+                                      (t
+                                       (loop for k in (cdr (assoc (car a) specials))
+                                             collect (cons (cons (car a) k) (remove a base))))))))
+           (splits nil))
+      (dolist (sp (guest-split-registers insn))
+        (destructuring-bind ((hi shift lo) . ks) sp
+          (let ((bh (assoc hi base)) (bl (assoc lo base))
+                (wh (third (find hi (insn-fields insn) :key #'first)))
+                (wl (third (find lo (insn-fields insn) :key #'first))))
+            (when (and bh bl (integerp wh) (integerp wl))
+              (dolist (k ks)
+                (let ((kh (ash k (- shift)))
+                      (kl (ldb (byte shift 0) k)))
+                  (when (and (< -1 kh (ash 1 wh)) (< -1 kl (ash 1 wl))
+                             (not (and (eql (cdr bh) kh) (eql (cdr bl) kl))))
+                    (let ((cand (cons (cons hi kh) (cons (cons lo kl) (remove bh (remove bl base))))))
+                      (unless (or (member cand singles :test #'equal)
+                                  (member cand splits :test #'equal))
+                        (push cand splits))))))))))
+      (append singles (nreverse splits))))
 
   (defun guest-combined-assumptions (base changes most &optional named)
     "BASE with every set of 2 to MOST of CHANGES ((field . value) ...) at once, no two on one field, and with
@@ -323,7 +444,7 @@
     (let ((w0 (funcall writes insn base))
           (specials (guest-register-specials insn))
           (guards nil))
-      (dolist (a base (nreverse guards))
+      (dolist (a base)
         (let* ((f (car a)) (v (cdr a))
                (ks (cdr (assoc f specials))))
           (flet ((try (alt guard)
@@ -364,7 +485,25 @@
                                    (member (cdr b) bks))
                          (try (cdr b) (if (string< (symbol-name f) (symbol-name (car b)))
                                           `(/= ,f ,(car b))
-                                          `(/= ,(car b) ,f)))))))))))))
+                                          `(/= ,(car b) ,f)))))))))))
+      ;; split high-register expressions (e.g. Thumb16 d:1 + rd:3): test combined specials
+      ;; when neither piece alone matches the special's value in BASE
+      (dolist (sp (guest-split-registers insn) (nreverse guards))
+        (destructuring-bind ((hi shift lo) . ks) sp
+          (let ((bh (assoc hi base)) (bl (assoc lo base))
+                (wh (third (find hi (insn-fields insn) :key #'first)))
+                (wl (third (find lo (insn-fields insn) :key #'first))))
+            (when (and bh bl (integerp wh) (integerp wl))
+              (dolist (k ks)
+                (let ((kh (ash k (- shift)))
+                      (kl (ldb (byte shift 0) k)))
+                  (when (and (< -1 kh (ash 1 wh)) (< -1 kl (ash 1 wl))
+                             (/= (cdr bh) kh) (/= (cdr bl) kl))
+                    (let ((guard `(/= (logior (ash ,hi ,shift) ,lo) ,k))
+                          (alt (cons (cons hi kh) (cons (cons lo kl) (remove bh (remove bl base))))))
+                      (unless (or (member guard guards :test #'equal)
+                                  (alpha-equal (funcall writes insn alt) w0))
+                        (push guard guards))))))))))))
 
   (defun field-position (isa place)
     "-> width and position (a number, or an expression on fields for an

@@ -37,6 +37,7 @@
             guest-readers guest-insn-bytes guest-default-npc
             guest-field-widths guest-uwidth-leaf-for guest-state-view static-unchanged
             guest-effects guest-flow guest-front guest-search guest-flag-target-p
+            guest-per-field-writes-p guest-live-flags-mask guest-write-contract guest-split-trap
             guest-insn-flag-info block-live-flags variant-for-live-flags variant-dead-flags-cost
             guest-predicate-field guest-predicate-own-p guest-predicate-canon
             guest-predicate-carried-sym guest-predicate-carried-written
@@ -390,6 +391,131 @@
     (let ((c (simp (subst 0 *guest-trap-place* v :test #'equal))))
       (if (and (consp c) (eq (car c) 'logior) (= (length c) 3) (eql (second c) 0)) (third c) c)))
 
+  (defun guest-trap-spell (e)
+    "E, the trap place's value, with *GUEST-TRAP-PLACE* replaced by 0 and (b2i (if p p q))
+     rewritten to (logior (b2i p) (b2i q))"
+    (cond ((atom e) e)
+          ((equal e *guest-trap-place*) 0)
+          ((eq (car e) 'quote) e)
+          ((and (eq (car e) 'b2i) (consp (second e)) (eq (car (second e)) 'if) (= (length (second e)) 4)
+                (or (eq (third (second e)) t) (equal (third (second e)) (second (second e)))))
+           (guest-trap-spell `(logior (b2i ,(second (second e))) (b2i ,(fourth (second e))))))
+          (t (cons (car e) (mapcar #'guest-trap-spell (cdr e))))))
+
+  (defun guest-split-trap (e)
+    "split viewed trap expression E into dynamic trap tree and promoted static guards:
+     -> (values tree guards), :always when every path traps unconditionally"
+    (let ((guards nil))
+      (labels ((always-p (x)
+                 (or (and (integerp x) (/= x 0))
+                     (and (consp x) (eq (car x) 'logior) (some #'always-p (cdr x)))))
+               (guard (g path)
+                 (push (if path `(or (not (and ,@(reverse path))) ,g) g) guards))
+               (leaf (x path)
+                 (let* ((terms (if (and (consp x) (eq (car x) 'logior)) (cdr x) (list x)))
+                        (dynamic (remove-if #'static-p terms)))
+                   (dolist (s terms)
+                     (when (and (static-p s) (not (eql s 0)))
+                       (guard (if (and (consp s) (eq (car s) 'b2i) (= (length s) 2))
+                                  `(not ,(second s))
+                                  `(= ,s 0))
+                              path)))
+                   (cond ((null dynamic) 0)
+                         ((cdr dynamic) (cons 'logior dynamic))
+                         (t (first dynamic)))))
+               (walk (x path)
+                 (cond ((and (consp x) (eq (car x) 'if) (= (length x) 4) (static-p (second x)))
+                        (let* ((c (second x))
+                               (a (walk (third x) (cons c path)))
+                               (b (walk (fourth x) (cons `(not ,c) path))))
+                          (cond ((and (eq a :always) (eq b :always)) :always)
+                                ((eq a :always) (guard `(not ,c) path) b)
+                                ((eq b :always) (guard c path) a)
+                                ((equal a b) a)
+                                (t (list 'if c a b)))))
+                       ((always-p x) :always)
+                       (t (leaf x path)))))
+        (let ((tree (walk (static-split (simp (guest-trap-spell e))) nil)))
+          (values tree (nreverse guards))))))
+
+  (defun guest-per-field-writes-p (isa)
+    "true when ISA keeps individual :flag writes as (:field slot pos width) instead of
+     folding them into full-slot RMWs (predicated ISAs with mixed control+flag slots such
+     as A32 CPSR, and not *FLAG-REGISTERS* guests such as MIPS)"
+    (and (find-predicate isa) (null (guest-flags-file isa)) t))
+
+  (defun guest-merge-field-writes (isa w)
+    "merge field writes of W: for per-field ISAs (GUEST-PER-FIELD-WRITES-P), only merge
+     fields of a register that is also written whole ((:place (:rf F))); otherwise merge all"
+    (if (not (guest-per-field-writes-p isa))
+        (merge-field-writes isa w)
+        (let ((whole (loop for p in w
+                           when (and (consp (car p)) (eq (car (car p)) :place) (consp (second (car p)))
+                                     (eq (car (second (car p))) :rf) (null (cddr (second (car p)))))
+                             collect (second (second (car p))))))
+          (if (null whole)
+              w
+              (let ((kept nil) (for-whole nil))
+                (dolist (p w)
+                  (let ((pl (and (consp (car p)) (eq (car (car p)) :place) (second (car p)))))
+                    (if (and (consp pl) (member (car pl) '(:rf :flag))
+                             (member (second pl) whole :test #'equal))
+                        (push p for-whole)
+                        (push p kept))))
+                (append (merge-field-writes isa (nreverse for-whole)) (nreverse kept)))))))
+
+  (defvar *guest-live-flags-masks* (make-hash-table :test 'eq)
+    "an ISA -> alist ((slot-sym . mask) ...) of fields eligible for dead-flag contracts")
+
+  (defun guest-live-flags-mask (isa)
+    "alist ((slot-sym . mask) ...) of flag bits eligible for *WRITE-CONTRACT* on ISA"
+    (when (guest-per-field-writes-p isa)
+      (multiple-value-bind (hit there) (gethash isa *guest-live-flags-masks*)
+        (if there
+            hit
+            (setf (gethash isa *guest-live-flags-masks*)
+                  (let* ((pred (find-predicate isa))
+                         (declared (getf pred :live-flags))
+                         (out nil))
+                    (if declared
+                        (dolist (entry declared)
+                          (let ((sl (guest-slot-sym (first entry)))
+                                (m 0))
+                            (dolist (fname (rest entry))
+                              (multiple-value-bind (w pos)
+                                  (field-position isa (list :flag (first entry) fname))
+                                (when (and (integerp w) (integerp pos))
+                                  (setq m (logior m (ash (- (ash 1 w) 1) pos))))))
+                            (when (/= m 0) (push (cons sl m) out))))
+                        (let* ((cfields (getf (getf pred :carried) :fields))
+                               (ctrl (find-control isa nil))
+                               (npc-sym (and ctrl (consp (getf ctrl :npc)) (car (getf ctrl :npc)))))
+                          (dolist (insn (isa-insn-list isa))
+                            (unless (and npc-sym (mentions-p (insn-canon insn) (list npc-sym)))
+                              (dolist (p (guest-writes insn (guest-assumptions insn)))
+                                (let ((pl (and (consp (car p)) (eq (caar p) :place) (second (car p)))))
+                                  (when (and (consp pl) (eq (car pl) :flag)
+                                             (not (guest-predicate-carried-field-p pl cfields)))
+                                    (multiple-value-bind (w pos) (field-position isa pl)
+                                      (when (and (integerp w) (integerp pos))
+                                        (let* ((sl (guest-slot-sym (second pl)))
+                                               (m (ash (- (ash 1 w) 1) pos))
+                                               (e (assoc sl out)))
+                                          (if e (setf (cdr e) (logior (cdr e) m)) (push (cons sl m) out))))))))))))
+                    (nreverse out)))))))
+
+  (defun guest-write-contract (isa)
+    "contract function (target -> (dead-fields slot mask)) for ISA's per-bit flag writes, or nil"
+    (let ((masks (guest-live-flags-mask isa)))
+      (when masks
+        (lambda (target)
+          (when (and (consp target) (eq (car target) :field))
+            (let ((entry (assoc (second target) masks)))
+              (when entry
+                (let ((mask (ash (- (ash 1 (fourth target)) 1) (third target))))
+                  (when (= (logand mask (lognot (cdr entry))) 0)
+                    (list 'dead-fields (second target) mask))))))))))
+
   (defvar *guest-effects-why* nil
     "why GUEST-EFFECTS last gave :fail (a string), for a refusal's reason (GUEST-SEARCH :why)")
 
@@ -414,11 +540,15 @@
            (scratch (guest-scratch-registers isa))
            (flag-slots (and drop-flags (guest-flag-slots isa)))
            (ctrl (find-control isa nil))
+           (pc-place (and ctrl (getf ctrl :pc)))
            (npc-place (and ctrl (getf ctrl :npc)))
-           (def-npc (guest-default-npc isa))
+           (*sx-control* (or *sx-control* (and (consp pc-place) (cons pc-place nil))))
+           (def-npc (let ((d (guest-default-npc isa)))
+                      (if *sx-control* (guest-static-pc isa d) d)))
            (mmodel (if mp memory-model (lambda (e) (if host (host-memory-model e host isa) e))))
            ;; a call of the ISA's with an expansion read as it (match.lisp): A64's FP rules
            (*canon-expand-calls* t)
+           (*field-widths* (or *field-widths* (guest-field-widths isa insn)))
            (*assume* assume)
            (*pure-fns* (guest-readers isa :extra extra-readers))
            (*static-test-p* #'static-p)
@@ -436,8 +566,9 @@
            ;; a register written whole in one branch and by fields in the other is one value
            ;; (symexec.lisp, SX-FOLD-REGISTERS)
            (w (flet ((run ()
-                       (merge-field-writes isa (let ((*sx-field-position* (lambda (place) (field-position isa place))))
-                                                 (guest-flag-view-writes isa (symexec body))))))
+                       (guest-merge-field-writes
+                        isa (let ((*sx-field-position* (lambda (place) (field-position isa place))))
+                              (guest-flag-view-writes isa (symexec body))))))
                 (let* ((w (run))
                        ;; a delay slot's branch: NULLIFY and the target's calls followed under their test
                        (g (guest-control-guards isa w)))
@@ -527,6 +658,14 @@
                                             (t (list :slot s (cdr (assoc s sl)))))))
                                    ((member (second r) scratch :test #'core::same-name-p) :drop)
                                    (t :fail))))
+                          ((and (eq (car place) :place) (consp (second place)) (eq (car (second place)) :flag))
+                           (let ((s (guest-norm-slot (second (second place)) sl)))
+                             (if (equal v (second place))
+                                 :drop
+                                 (multiple-value-bind (width pos) (field-position isa (second place))
+                                   (cond ((and s (integerp pos) (member s flag-slots)) :drop)
+                                         ((and s (integerp pos)) (list :field s pos width))
+                                         (t :fail))))))
                           ((eq (car place) :place)
                            (let ((s (guest-slot-of-form isa (second place) sl scratch)))
                              (cond ((and s (member s scratch :test #'core::same-name-p)) :drop)
@@ -541,13 +680,20 @@
                      (let ((why (format nil "a value symexec cannot follow: ~S" place)))
                        (if *guest-effects-each* (push (list* :refused place why) out)
                            (return-from guest-effects (guest-effects-fail why)))))
-                    ;; the trap conditions: none left (0), or a write of the state they read
+                    ;; the trap conditions: promote purely static conditions into guards;
+                    ;; none left (0), or a write of the state they read
                     ((equal target *guest-trap-place*)
                      (let* ((c (guest-trap-value v))
                             (view (guest-state-view isa c :slots sl :files fl :fpr-compat fpr-compat)))
                        (unless (eql c 0)
-                         (when (guest-unnamed-state-p view sl fl) (return-from guest-effects (guest-effects-fail "trap conditions that read state the pair does not name")))
-                         (setq trap (cons target (funcall mmodel view))))))
+                         (multiple-value-bind (dyn gs) (guest-split-trap view)
+                           (when (eq dyn :always)
+                             (return-from guest-effects (guest-effects-fail "trap always holds")))
+                           (dolist (g gs) (push g guards))
+                           (unless (eql dyn 0)
+                             (when (guest-unnamed-state-p dyn sl fl)
+                               (return-from guest-effects (guest-effects-fail "trap conditions that read state the pair does not name")))
+                             (setq trap (cons target (funcall mmodel dyn))))))))
                     ((and (eq target :fail) (eq (car place) :place)
                           (static-unchanged (second place) v))
                      (let ((g (static-unchanged (second place) v)))
@@ -876,7 +1022,8 @@
                  (base (guest-assumptions insn))
                  (writes (mapcar (lambda (c)
                                    (let ((*pure-fns* (guest-readers isa)))
-                                     (guest-writes insn base :canon (guest-predicate-canon isa insn (first c)))))
+                                     (guest-writes insn base :canon (guest-predicate-canon isa insn (first c))
+                                                   :static-pc t)))
                                  cases)))
             (flet ((fix (gs) (subst cname cvar gs)))
               (cond ((every (lambda (w) (alpha-equal w (first writes))) (cdr writes))
@@ -1117,23 +1264,56 @@
                                                           (let ((*field-widths* (guest-field-widths isa i))
                                                                 (*static-test-p* #'static-p) (*static-guards* nil)
                                                                 (*trap-place* (and (member isa *trap-guests*) *guest-trap-place*)))
-                                                            (guest-writes i a :canon (guest-predicate-canon isa i cv-val)))))
+                                                            (guest-writes i a :canon (guest-predicate-canon isa i cv-val)
+                                                                          :static-pc t))))
                                                    (append cg (guest-guards insn #'writes a) s)))))
                                            seed-guards)
                                      out)))
                            effects)))
-                  (dolist (assume singles)
-                    (let ((effects (variant assume)))
-                      ;; which changes alter the effects: only where sets of them are tried
-                      (when (> most 1)
-                        (cond ((eq assume base) (setq base-effects effects))
-                              ;; a single's change is its first assumption (GUEST-VARIANT-ASSUMPTIONS)
-                              ((or (not (or (eq effects :fail) (equal effects base-effects)))
-                                   (and (listp combine)
-                                        (some (lambda (set) (member (caar assume) set)) combine)))
-                               (unless (eq effects :fail)
-                                 (push (cons (car assume) effects) single-effects))
-                               (push (car assume) changes))))))
+                  (let ((tried (copy-list singles)))
+                    (dolist (assume singles)
+                      (let ((effects (variant assume)))
+                        ;; which changes alter the effects: only where sets of them are tried
+                        (when (> most 1)
+                          (cond ((eq assume base) (setq base-effects effects))
+                                ;; a single's change is its first assumption (GUEST-VARIANT-ASSUMPTIONS)
+                                ((or (not (equal effects base-effects))
+                                     (and (listp combine)
+                                          (some (lambda (set) (member (caar assume) set)) combine)))
+                                 (unless (eq effects :fail)
+                                   (push (cons (car assume) effects) single-effects))
+                                 (when (or (not (eq effects :fail)) (eq base-effects :fail))
+                                   (push (car assume) changes)))))))
+                    ;; for predicated ISAs (e.g. A32/Thumb P/U/W and R15 + S/P/U/W combos),
+                    ;; try tested flag combinations and pair them with register-special assumptions
+                    (when pred
+                      (let* ((tflags (guest-tested-flag-fields insn))
+                             (nflags (length tflags))
+                             (flag-combos
+                               (when (<= 1 nflags 5)
+                                 (loop for bits from 1 below (ash 1 nflags)
+                                       collect (loop for f in tflags for k from 0
+                                                     when (logbitp k bits) collect (cons f 1)))))
+                             (special-diffs
+                               (loop for s in (cdr singles)
+                                     for diff = (remove-if (lambda (a)
+                                                             (let ((b (assoc (car a) base)))
+                                                               (and b (eql (cdr a) (cdr b)))))
+                                                           s)
+                                     when (and diff (not (some (lambda (d) (member (car d) tflags)) diff)))
+                                       collect diff))
+                             (extras nil))
+                        (dolist (fc flag-combos)
+                          (when (cdr fc)
+                            (push (append fc (remove-if (lambda (a) (assoc (car a) fc)) base)) extras)))
+                        (dolist (sd special-diffs)
+                          (dolist (fc flag-combos)
+                            (let ((over (append sd fc)))
+                              (push (append over (remove-if (lambda (a) (assoc (car a) over)) base)) extras))))
+                        (dolist (assume (nreverse extras))
+                          (unless (member assume tried :test #'equal)
+                            (push assume tried)
+                            (variant assume))))))
                   (when (> most 1)
                     (dolist (assume (guest-combined-assumptions base (reverse changes) most
                                                                 (and (listp combine) combine)))
@@ -1444,8 +1624,8 @@
               (return-from prove-no-host-traps (list* (car r) :host-tile-traps (cdr r)))))))))
 
   (defun guest-search (isa host &key names (strategy :cover) no-stores slots files extra-readers drop-flags fpr-compat
-                                    seeds narrow-scalar (combine 1) limit failed why budget fresh
-                                    (part 0) (parts 1))
+                                    seeds narrow-scalar (combine 1) (write-contract (guest-write-contract isa))
+                                    limit failed why budget fresh (part 0) (parts 1))
     "for each instruction of ISA (of NAMES, or all), (name variant ...);
      STRATEGY: :best, :cover, :egraph or :synth (SEARCH-VARIANTS). The
      instructions are searched in WORKER-COUNT workers at once (WORKER-MAP).
@@ -1480,6 +1660,7 @@
                                  (guest-uwidth-leaf-for isa :slots sl)))
               (*pure-fns* (guest-readers isa :extra extra-readers))
               (*prove-isa* isa)
+              (*write-contract* (or *write-contract* write-contract))
               (memos (make-hash-table :test 'equal))
               (narrow-memos (make-hash-table :test 'equal))
               (*port-cover-memo* (or *port-cover-memo* (make-hash-table :test 'equal)))
@@ -1563,7 +1744,8 @@
                                               (lambda (v)
                                                 (prove-guest-variant isa host (insn-name insn) v
                                                                      :slots sl :files fl :extra-readers extra-readers
-                                                                     :fpr-compat fpr-compat)))
+                                                                     :fpr-compat fpr-compat
+                                                                     :write-contract *write-contract*)))
                                              (search-variants insn (lambda (i) (declare (ignore i)) cases)
                                                               (ecase strategy
                                                                 (:cover (cover-strategy (guest-memo isa insn memo-table) cover-slots hw))
@@ -1645,7 +1827,8 @@
                                                          :slots sl :files fl :extra-readers extra-readers
                                                          :carried cval)
                             :clobbered (guest-branch-clobbered (mapcar #'car writes))
-                            :guards (remove-if #'seed-guard-p guards)
+                            :guards (strip-contract-guards (remove-if #'seed-guard-p guards))
+                            :dead (contract-dead-masks guards)
                             :assume field-assume :host host :slots (append sl seed-slots) :files fl
                             :statics (and carried (list (cons cname cval)))
                             ;; a trap guest's (:trap) plan, as the recompiled code tests it (REC-TRAP-CHECK)
@@ -1672,7 +1855,15 @@
                                               (when (core::same-name-p slot (first sd))
                                                 (setq v (dpb (fourth sd) (byte (third sd) (second sd)) v)))))))))))))
 
-  (defun guest-proof-effects (isa insn guards writes assume &key host slots files extra-readers fpr-compat (carried 0))
+  (defun guest-proof-guard-implied-p (g guards)
+    "is static guard G present in GUARDS, or equivalent via (not (= a b)) <-> (/= a b)?"
+    (or (member g guards :test #'equal)
+        (and (consp g) (eq (car g) 'not) (= (length g) 2)
+             (consp (second g)) (eq (car (second g)) '=) (= (length (second g)) 3)
+             (member `(/= ,(second (second g)) ,(third (second g))) guards :test #'equal))))
+
+  (defun guest-proof-effects (isa insn guards writes assume &key host slots files extra-readers fpr-compat
+                                                                 (carried 0) (write-contract (guest-write-contract isa)))
     "-> guest writes for SAT proof (memory-model = #'identity) and optional pin assumption; HOST's own trap
      conditions in a (:trap) write (GUEST-EFFECTS)"
     (let* ((specials (guest-register-specials insn))
@@ -1690,18 +1881,25 @@
                                 (multiple-value-bind (e st) (apply #'guest-seeded-effects isa insn assume seeds keys)
                                   (values e st)))
                               #'guest-effects))
-           (guards (remove-if #'seed-guard-p guards)))
-      (multiple-value-bind (e static)
-          (funcall guest-effects isa insn loose :host host :memory-model #'identity :slots slots :files files
-                   :extra-readers extra-readers :fpr-compat fpr-compat :carried carried)
-        (if (and (not (eq e :fail)) (equal (mapcar #'car e) targets)
-                 (every (lambda (g) (member g guards :test #'equal)) static))
-            (values e nil)
-            (values (funcall guest-effects isa insn assume :host host :memory-model #'identity :slots slots :files files
-                             :extra-readers extra-readers :fpr-compat fpr-compat :carried carried)
-                    `(and ,@(mapcar (lambda (a) `(= ,(car a) ,(cdr a))) assume)))))))
+           (plain-guards (strip-contract-guards (remove-if #'seed-guard-p guards))))
+      (flet ((kept (e)
+               (if (or (eq e :fail) (null write-contract))
+                   e
+                   (remove-if (lambda (w) (contract-dropped-p (car w) guards write-contract)) e))))
+        (multiple-value-bind (e static)
+            (funcall guest-effects isa insn loose :host host :memory-model #'identity :slots slots :files files
+                     :extra-readers extra-readers :fpr-compat fpr-compat :carried carried)
+          (let ((e (kept e)))
+            (if (and (not (eq e :fail)) (equal (mapcar #'car e) targets)
+                     (every (lambda (g) (guest-proof-guard-implied-p g plain-guards)) static))
+                (values e nil)
+                (values (kept (funcall guest-effects isa insn assume :host host :memory-model #'identity
+                                       :slots slots :files files :extra-readers extra-readers
+                                       :fpr-compat fpr-compat :carried carried))
+                        `(and ,@(mapcar (lambda (a) `(= ,(car a) ,(cdr a))) assume)))))))))
 
-  (defun prove-guest-variant (isa host name variant &key slots files extra-readers fpr-compat)
+  (defun prove-guest-variant (isa host name variant &key slots files extra-readers fpr-compat
+                                                        (write-contract (guest-write-contract isa)))
     "-> (values status pinned-p) proving every write of VARIANT against raw
      guest semantics by SAT (memory model, byte order, :space wrapping,
      128-bit lanes and flags included); a guest's registers wider than the host's, write by host word
@@ -1723,17 +1921,19 @@
                (cname (and carried (guest-predicate-carried-sym pred)))
                (centry (and cname (assoc cname assume)))
                (cval (if centry (cdr centry) 0))
-               (field-assume (if cname (remove cname assume :key #'car) assume)))
+               (field-assume (if cname (remove cname assume :key #'car) assume))
+               (plain-guards (strip-contract-guards (remove-if #'seed-guard-p guards))))
           (multiple-value-bind (effects pin)
               (guest-proof-effects isa insn guards writes field-assume :host host :slots sl :files fl
-                                   :extra-readers extra-readers :fpr-compat fpr-compat :carried cval)
+                                   :extra-readers extra-readers :fpr-compat fpr-compat :carried cval
+                                   :write-contract write-contract)
             (cond ((or (eq effects :fail) (not (equal (mapcar #'car effects) (mapcar #'car writes))))
                    (values (list :unsupported "symexec gives other writes") nil))
                   ;; trap conditions: their plan first, then the rest where they are 0 (PROVE-TRAP-WRITES)
                   ((assoc *guest-trap-place* effects :test #'equal)
                    (values (prove-trap-writes effects writes host (guest-field-widths isa insn) sl
                                               `(and ,@(and centry `((= ,cname ,cval)))
-                                                    ,@(remove-if #'seed-guard-p guards) ,@(and pin (list pin)))
+                                                    ,@plain-guards ,@(and pin (list pin)))
                                               isa)
                            pin))
                   ;; a seed is in the effects already (GUEST-PROOF-EFFECTS folds it): no test of the plans.
@@ -1741,7 +1941,7 @@
                   ;; GUARD-DIVISORS), none of them traps where the variant runs (PROVE-NO-HOST-TRAPS)
                   (t
                    (let* ((assume `(and ,@(and centry `((= ,cname ,cval)))
-                                        ,@(remove-if #'seed-guard-p guards) ,@(and pin (list pin))))
+                                        ,@plain-guards ,@(and pin (list pin))))
                           (r (prove-writes effects writes :host host
                                                           :fields (guest-field-widths isa insn)
                                                           :slots sl :assume assume :isa isa)))

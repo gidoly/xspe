@@ -855,6 +855,11 @@ add_test(NAME isel_a32cond
         ${XSPE_CORE} ${isel_a32_a9} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
         ${isel_a32cond_rec} ${CMAKE_CURRENT_LIST_DIR}/a32cond.lisp)
 set_tests_properties(isel_a32cond PROPERTIES PASS_REGULAR_EXPRESSION "a32cond: PASS")
+add_test(NAME isel_a32pc
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_a32pc.rsp --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${isel_a32_a9} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+        ${isel_a32cond_rec} ${CMAKE_CURRENT_LIST_DIR}/a32pc.lisp)
+set_tests_properties(isel_a32pc PROPERTIES PASS_REGULAR_EXPRESSION "a32pc: PASS")
 # the generic front's (src/isel/front.lisp) other clients on the x86-64 table: the SPU (128-bit
 # registers, the local store as a declared space) and A64 (the wide space, register 31, NZCV),
 # every covering checked on samples and proved

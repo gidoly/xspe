@@ -234,6 +234,7 @@
   :test condition-holds
   :pass-field 0
   :pass-slots ((cpsr z 1))
+  :live-flags ((cpsr n z c v q ge))
   :carried (:name itstate
             :width 8
             :fields ((cpsr it-hi 2) (cpsr it-lo 0))

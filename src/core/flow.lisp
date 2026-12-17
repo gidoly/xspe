@@ -80,19 +80,21 @@
     (or (gethash key *predicates*)
         (gethash (isa-key key) *predicates*))))
 
-(defmacro defpredicate (key &key field width uncond test pass-field pass-slots carried)
+(defmacro defpredicate (key &key field width uncond test pass-field pass-slots live-flags carried)
   "declare instruction/block predication for ISA or state type KEY:
    FIELD is the instruction predicate field name, WIDTH its condition width in
    bits, UNCOND its always-true code, TEST the predicate macro/operator taking a
    condition code, PASS-FIELD and PASS-SLOTS ((slot field value) ...) a witness
-   where TEST holds when an encoding rejects UNCOND, and CARRIED a plist
-   (:name :width :fields ((slot field shift) ...) :active-mask :cond-shift
-   :advance :cases :active-guard) for block-carried predicate state (e.g.
-   Thumb ITSTATE)"
+   where TEST holds when an encoding rejects UNCOND, LIVE-FLAGS ((slot flag ...)
+   ...) the condition/status fields tracked by dead-flag contracts, and CARRIED
+   a plist (:name :width :fields ((slot field shift) ...) :active-mask
+   :cond-shift :advance :cases :active-guard) for block-carried predicate state
+   (e.g. Thumb ITSTATE)"
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setf (gethash ',key *predicates*)
            '(:field ,field :width ,width :uncond ,uncond :test ,test
-             :pass-field ,pass-field :pass-slots ,pass-slots :carried ,carried))
+             :pass-field ,pass-field :pass-slots ,pass-slots
+             :live-flags ,live-flags :carried ,carried))
      ',key))
 
 (defmacro defcontrol (state &rest props &key pc npc nnpc taken (delay 0) delay-state load-delay
