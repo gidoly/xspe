@@ -103,7 +103,7 @@ plans ([isel.md](isel.md), [refs.md](refs.md)).
 
 ## From plan to emitter
 
-`(ppu-x86-tilings)` gives, for each PPU instruction it can cover, the
+`(ppu-x86-tilings)` (the auto pair's plans, `define-auto-pair "ppcx86"`) gives, for each PPU instruction it can cover, the
 cheapest plan of x86-64 forms (priced by the build's cost model, verified
 against the PPU semantics on random inputs) and its *guards*: the tests on
 the instruction's fields under which the plan holds. The plans assume

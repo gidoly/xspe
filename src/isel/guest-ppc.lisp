@@ -19,7 +19,10 @@
     (let ((*pure-fns* (ppu-readers)))
       (guest-writes insn assume)))
 
-  ;; the PPU's state and seeds every pair onto a host plans with (ppcx86.lisp's and ppca64.lisp's)
+  ;; the PPU's state and seeds the hand pairs onto A64 and IA-32 plan with (ppca64.lisp, ppci386.lisp), until
+  ;; they retire as the x86-64 pair did: that one is an auto pair (ppcx86.lisp), whose state and seeds come from
+  ;; the description (GUEST-SLOTS, GUEST-FILES, GUEST-SEEDS with the machine's start state:
+  ;; src/sys/ps3/start.lisp), the same seed values as *PPU-SEEDS*
 
   (defparameter *ppu-slots*
     (guest-slots 'isa.ppc::ppu :exclude '(fpscr))

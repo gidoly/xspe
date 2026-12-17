@@ -316,9 +316,12 @@ add_custom_command(OUTPUT ${isel_x86_tiles}
 add_custom_target(isel_x86_tiles ALL DEPENDS ${isel_x86_tiles})
 # The PPU -> x86-64 plans of that pinned selection, searched once per build as the kit's are
 # (cmake/kit.cmake, in XSPE_CTIL_WORKERS workers too) and loaded by the tests that read them, instead
-# of each test searching again
+# of each test searching again; under the PS3's start state (VSCR[NJ] set: src/sys/ps3/start.lisp), as a
+# PS3 kit's are
+set(isel_ppu_start ${PROJECT_SOURCE_DIR}/src/sys/ps3/start.lisp)
 set(isel_ppu_plans ${CMAKE_CURRENT_BINARY_DIR}/ppcx86pl.lisp)
-set(isel_ppu_plans_in ${XSPE_CORE} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${XSPE_ISEL_PPCX86})
+set(isel_ppu_plans_in ${XSPE_CORE} ${isel_ppu_start} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles}
+    ${XSPE_ISEL_PPCX86})
 add_custom_command(OUTPUT ${isel_ppu_plans}
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${isel_ppu_plans_in}"
         "-DFORM=(dump-pair-plans \"ppcx86\")" -DOUT=${isel_ppu_plans}

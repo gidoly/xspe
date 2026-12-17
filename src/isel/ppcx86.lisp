@@ -1,70 +1,51 @@
-;;;; ppcx86.lisp - PowerPC -> x86-64: thin client over the generic DEFINSN front (front.lisp).
+;;;; ppcx86.lisp - PowerPC -> x86-64: the auto pair, every instruction searched, sampled and proved (autopair.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; The PPU (src/isa/ppc) as a guest and x86-64 as a host, a client of the generic front (front.lisp). Its
+;;;; plans are the auto pair's: no list, each variant checked on samples and proved by SAT, its state as the
+;;;; description declares it (GUEST-SLOTS, GUEST-FILES: FPSCR a slot, the FPRs and VRs files). Its seeds come
+;;;; from the description too (GUEST-SEEDS, seeds.lisp): FPSCR[RN] at 0, and VSCR[NJ] at the value the
+;;;; machine's system starts a thread with (src/sys/ps3/start.lisp: 1, LV2's), each plan guarded by them.
+;;;; It searches with :best (each case's cheapest proved plan of the cover, the e-graph and enumeration), its
+;;;; scalar instructions with the tiles of the pair without the VRs (:narrow-scalar, GUEST-SEARCH): with the
+;;;; 128-bit set the cover finds costlier plans for some (lha, srad, cntlzw) or ones MCA prices dearer.
 
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  ;; for the recompiler (src/rec/ppcx86.lisp)
-  (export '(ppu-x86-tilings ppu-writes ppu-guards print-ppu-x86 dump-ppu-x86-tilings))
+  ;; for the recompiler (src/rec/ppc.lisp)
+  (export '(ppu-x86-tilings ppu-writes ppu-guards print-ppu-x86))
 
   (defun ppu-effects (insn assume)
     "GUEST-EFFECTS of PPU instruction INSN under ASSUME, in the x86-64 host's terms"
-    (guest-effects 'isa.ppc::ppu insn assume :host (isel-host :x86) :slots *ppu-slots* :files *ppu-files*
-                   :extra-readers *ppu-extra-readers* :fpr-compat t))
+    (guest-effects 'isa.ppc::ppu insn assume :host (isel-host :x86)))
 
   (defvar *ppu-x86-tilings* nil
-    "the plans, when a build computed them before (<build>/gen/ppcx86pl.lisp,
-     cmake/isplans.cmake: the kit's emitters do not search again)")
+    "PPU-X86-TILINGS, once known (a test sets it to the plans of some instructions alone)")
 
   (defun ppu-x86-tilings ()
-    "PPU-X86-SEARCH's result, from the build's file when there is one"
-    (or *ppu-x86-tilings* (pair-search "PPU -> x86-64" #'ppu-x86-search)))
-
-  (defun dump-ppu-x86-tilings ()
-    "print the plans as a file that sets *ppu-x86-tilings* (every symbol
-     with its package)"
-    (x86-mca-reset-fallback)
-    (when (and *p2-egraph-fuse-enabled* (isel-superopt-enabled-p))
-      (ensure-inferred-rules))
-    (let ((ts (ppu-x86-search)) (*print-pretty* nil))
-      (let ((summary (x86-mca-report-fallback)))
-        (format t ";;;; ppcx86pl.lisp - the PPU -> x86-64 plans of this build (cmake/isplans.cmake). GENERATED.~%")
-        (format t ";;;; ~A; feg inferred rules: ~D~%" summary (length *feg-inferred-rules*)))
-      (format t "(in-package :isel)~%")
-      (let ((*package* (find-package :keyword)))
-        (format t "(setq isel::*ppu-x86-tilings* '")
-        (prin1 ts)
-        (format t ")~%")
-        ;; the tiles they use (x86-tile-of)
-        (format t "(setq isel::*x86-plan-tiles* '")
-        (prin1 (x86-plan-tiles (loop for x in ts append (loop for v in (cdr x) append (mapcar #'cdr (third v))))))
-        (format t ")~%"))))
+    "the recompiler's plans: the auto pair's (PPCX86-PLANS, below), kept once in a run of ctil"
+    (or *ppu-x86-tilings* (setq *ppu-x86-tilings* (ppcx86-plans))))
 
   (defmacro with-ppu-x86 (&body body)
     "BODY with the cover's hooks bound to the x86-64 host's table and the PPU"
     `(with-isel-host ((isel-host :x86))
        (let ((*static-p* #'static-p)
-             (*uwidth-leaf* (guest-uwidth-leaf-for 'isa.ppc::ppu :slots *ppu-slots*))
-             (*pure-fns* (ppu-readers))
+             (*uwidth-leaf* (guest-uwidth-leaf-for 'isa.ppc::ppu))
+             (*pure-fns* (guest-readers 'isa.ppc::ppu))
              (*prove-isa* 'isa.ppc::ppu))
          ,@body)))
 
   (defun ppu-x86-search (&optional names (strategy :best))
-    "PPU -> x86-64 variants via the generic DEFINSN front (GUEST-SEARCH)"
+    "PPU -> x86-64 variants via the generic DEFINSN front (GUEST-SEARCH), under the PPU's seeds"
     (guest-search 'isa.ppc::ppu (isel-host :x86)
-                  :names names :strategy strategy
-                  :slots *ppu-slots* :files *ppu-files*
-                  :extra-readers *ppu-extra-readers* :fpr-compat t :seeds *ppu-seeds* :narrow-scalar t))
+                  :names names :strategy strategy :seeds (guest-seeds 'isa.ppc::ppu) :narrow-scalar t))
 
   (defun verify-ppu (name variant samples)
-    (verify-guest-variant 'isa.ppc::ppu (isel-host :x86) name variant samples
-                          :slots *ppu-slots* :files *ppu-files*
-                          :extra-readers *ppu-extra-readers*))
+    (verify-guest-variant 'isa.ppc::ppu (isel-host :x86) name variant samples))
 
   (defun print-ppu-x86 (&optional (samples 0))
-    (print-guest-tilings 'isa.ppc::ppu (isel-host :x86) (ppu-x86-tilings)
-                         :samples samples :slots *ppu-slots* :files *ppu-files*
-                         :extra-readers *ppu-extra-readers*)))
+    (print-guest-tilings 'isa.ppc::ppu (isel-host :x86) (ppu-x86-tilings) :samples samples)))
 
-;; the kit makes these ahead (pair.lisp, cmake/kit.cmake)
-(define-pair-plans "ppcx86" dump-ppu-x86-tilings)
+;; the recompiler's plans with no list; a kit searches them ahead (cmake/pairplans.cmake)
+(define-auto-pair "ppcx86" :guest isa.ppc::ppu :host :x86 :var *ppcx86-auto* :strategy :best :narrow-scalar t)

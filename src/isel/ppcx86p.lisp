@@ -7,17 +7,13 @@
   (export '(prove-ppu-x86 print-ppu-x86-proofs))
 
   (defun prove-ppu-variant (name variant)
-    (prove-guest-variant 'isa.ppc::ppu (isel-host :x86) name variant
-                         :slots *ppu-slots* :files *ppu-files*
-                         :extra-readers *ppu-extra-readers* :fpr-compat t))
+    (prove-guest-variant 'isa.ppc::ppu (isel-host :x86) name variant))
 
   (defvar *ppu-pinned* 0 "variants proved only under their own register numbers")
 
   (defun prove-ppu-x86 ()
     (multiple-value-bind (rows pinned)
-        (prove-guest-tilings 'isa.ppc::ppu (isel-host :x86) (ppu-x86-tilings)
-                             :slots *ppu-slots* :files *ppu-files*
-                             :extra-readers *ppu-extra-readers* :fpr-compat t)
+        (prove-guest-tilings 'isa.ppc::ppu (isel-host :x86) (ppu-x86-tilings))
       (setq *ppu-pinned* pinned)
       rows))
 

@@ -623,7 +623,7 @@ native variants (`isel_ppu`'s golden file prints the count and each plan):
 | loads, stores (D, X, update forms) | ADD r32 (the address), MOVZX / MOVBE / MOV, ADD r64 (the updated base) |
 | adde, addme, addze, subfe, subfme, subfze | BT XER.CA into CF, ADC (NOT first for the subtracts); CA out: BT, ADC, SETB, MOVZX, put in XER |
 | mulhd, mulhdu | IMUL or MUL r/m64, the operand in RAX, RDX out |
-| lfd, stfd (D, X, update forms), stfiwx | the same, the FPR's bits through a GPR: MOVBE r64, m64 then MOV to the state (an FPR is a `(:fpr f)` leaf and target, its double's bits in the state struct) |
+| lfd, stfd (D, X, update forms), stfiwx | the same, the FPR's bits through a GPR: MOVBE r64, m64 then MOV to the state (an FPR is a `(:rf fpr f)` leaf and target, its double's bits in the state struct) |
 | fmr, fneg, fabs, fnabs | MOV; XOR / AND / OR with the sign bit |
 | lfs, stfs (D, X, update forms) | MOVBE; the single's or the double's fields by SHR, AND, SAL and OR, LZCNT and SHLX (SHRX) for a denormal, CMOVcc among the cases |
 | lhz, lha (D, X, update forms) | MOVZX r32, m16; BSWAP r32; SHR (and MOVSX r64, r/m16) |
@@ -636,12 +636,15 @@ native variants (`isel_ppu`'s golden file prints the count and each plan):
 | VMX logic, shifts and permutes: vand, vandc, vor, vnor, vxor, vsel, vsl, vsr, vslh, vslw, vsrh, vsrw, vsrah, vsraw, vsldoi, vperm, vmrghb, vmrglb, vspltb, vsplth, vspltw, vspltisb, vspltish, vspltisw | PAND, PANDN, POR, PXOR, the shifts, PSHUFB and the broadcasts |
 | VMX float: vaddfp, vsubfp, vmaddfp, vrefp, vcmpgtfp | the SSE float forms, between the PAND, PCMPEQD and PANDN masks `isel_ppu`'s golden file shows |
 
-The plans are searched once per build into `<build>/gen/ppcx86pl.lisp`
-(`cmake/isplans.cmake`), with the tiles they use (`*x86-plan-tiles*`,
-`x86-tile-of`), which the kit's lowering and the tests that run the
-build's recompiled code (rec_diff, rec_bench, gamerun_rec_disc) load instead of
-searching again (`*ppu-x86-tilings*`): the kit's lowering went from about
-87 s to 31-48 s, rec_diff and rec_bench from minutes to 20-30 s.
+The plans are the auto pair's (`define-auto-pair "ppcx86"`, `ppcx86.lisp`):
+every instruction searched with `:best` and the narrower scalar tiles,
+sampled and proved, under the seeds the description gives (FPSCR[RN] at 0,
+VSCR[NJ] at the machine's start value: `src/sys/ps3/start.lisp`, LV2's 1). They are searched once per build into
+`<build>/gen/ppcx86pl.lisp` (`cmake/pairplans.cmake`), which the kit's
+lowering and the tests that run the build's recompiled code (rec_diff,
+rec_bench, gamerun_rec_disc) load instead of searching again
+(`*ppcx86-auto*`): the kit's lowering went from about 87 s to 31-48 s,
+rec_diff and rec_bench from minutes to 20-30 s.
 
 The searches of the generic front (`guest-search`: the SPU, the PPU, A64),
 of AArch32 (`a32-x86-search`) and of the MIPS recompiler's emitters
@@ -763,16 +766,20 @@ variants `(cost guards writes assume)` as before.
 | `defcontrol` | `PC` static, `npc` a slot; the step's `npc = pc + insn-bytes` first, so a branch chooses |
 | `defmem` | the flat memory, or a declared space (below) |
 
-A pair passes only what it leaves out: the PowerPC its slots without FPSCR
-(VSCR is one, and its NJ a seed below), its FPRs under the name the recompiler knows (`:fpr-compat`) and
-its vector registers as `(:rf vr n)` (`*ppu-files*`). State the pair names
-no leaf for makes the instruction not native, wherever it is read: a lane
-map's `let` bindings too.
+A pair passes only what it leaves out (the PowerPC on A64 and on IA-32 its
+slots without FPSCR, its FPRs under the name their recompilers know,
+`:fpr-compat`, `guest-ppc.lisp`). The auto pairs leave nothing out: the
+PowerPC on x86-64 has FPSCR as a slot, its FPRs as `(:rf fpr n)` and its
+vector registers as `(:rf vr n)`. State the pair names no leaf for makes
+the instruction not native, wherever it is read: a lane map's `let`
+bindings too.
 
 **Seeds.** A pair may name fields of slots it leaves out, or of slots it
 holds that other instructions read whole (the SPU's FPSCR, the PPU's VSCR),
-that a machine declares a value of (`guest-search :seeds`; the PPU's `*ppu-seeds*`:
-FPSCR[RN], 0 at reset and in the games seen). An instruction whose writes
+that a machine declares a value of (`guest-search :seeds`; a guest's
+`guest-seeds`, from its description, `seeds.lisp`: the PPU's FPSCR[RN], 0 at
+reset and in the games seen, and VSCR[NJ], 1 as LV2 starts a thread,
+`src/sys/ps3/start.lisp`). An instruction whose writes
 read such a slot only through the field is searched with the field folded
 to its value (`guest-seeded-effects`: the mode its float operations take
 becomes `:rne`), and its variant carries the guard `(seed fpscr 0 2 0)`

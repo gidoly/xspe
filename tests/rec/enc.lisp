@@ -2,7 +2,8 @@
 ;; emitted for a sample, its bytes decoded with x86-decode, and the decoded
 ;; forms compared with the isel plans of its first variant (the plans'
 ;; forms in order, a static choice's forms those of one branch, plus only
-;; moves between registers and the state); then the guards (an instruction
+;; moves between registers and the state, a seed's or a trap's test and the
+;; interpreter's way, a host division's setup); then the guards (an instruction
 ;; outside its plan's assumptions is not native) and the trampolines
 (in-package :rec)
 
@@ -59,6 +60,9 @@
                    (list (second op) (third op) 'isa.x86::seto.r/m8 'isa.x86::movzx.r32.r/m8))
                   ;; a result in an implicit register: its form (RAX and RDX moved around it)
                   ((and (consp op) (eq (car op) :out)) (list (second op)))
+                  ;; a host division (isel's :traps tiles: DIV, IDIV): its form, its dividend's high half set
+                  ;; up and the fixed registers kept around it (*DIV-FORMS*)
+                  ((and (consp op) (eq (car op) :div)) (list (second op)))
                   ;; one form's carry or overflow: the form, SETB or SETO, MOVZX
                   ((and (consp op) (eq (car op) :cfout1))
                    (list (second op) 'isa.x86::setb.r/m8 'isa.x86::movzx.r32.r/m8))
@@ -90,12 +94,26 @@
 (defun seeded-p (name)
   (some #'isel::seed-guard-p (second (second (find name *tilings* :key #'first)))))
 
+;; a variant with trap conditions (isel's (:trap) write: the PowerPC's tw, twi, td, tdi, an auto pair's guest
+;; being a trap guest): their TEST and JNE to the interpreter's way once computed (gen.lisp, REC-TRAP-CHECK),
+;; the way itself after the plan; a host division's setup around its form (gen.lisp: CQO or the high half
+;; cleared, a fixed register kept on the stack)
+(defvar *trap-forms* '(isa.x86::test.r/m32.r32 isa.x86::jne.rel32))
+(defvar *div-forms* '(isa.x86::cqo isa.x86::xor.r/m32.r32 isa.x86::push.r64 isa.x86::pop.r64))
+
+(defun trap-p (name)
+  (and (find :trap (third (second (find name *tilings* :key #'first))) :key #'caar) t))
+
+(defun div-p (name)
+  (some (lambda (p) (isel::mentions-p p '(:div))) (variant-plans name)))
+
 (defun check-plan (name forms)
   "are FORMS the plans' forms in order, with only moves between? (with a
    static choice: some of them in order, those of the branches taken; a
    seeded variant: its seed's test and jump first, its interpreter's way
    after)"
-  (let ((want (plan-forms name)) (got (mapcar #'first forms)) (static (static-plans-p name)) (seeded (seeded-p name)))
+  (let ((want (plan-forms name)) (got (mapcar #'first forms)) (static (static-plans-p name)) (seeded (seeded-p name))
+        (trap (trap-p name)) (div (div-p name)))
     (when seeded
       (unless (and (eq (first got) 'isa.x86::test.r/m32.imm32)
                    (member (second got) '(isa.x86::jne.rel32 isa.x86::je.rel32)))
@@ -106,6 +124,9 @@
                    ((member g *moves*))
                    ((and static (member g want)) (setq want (cdr (member g want))))
                    ((and seeded (null want) (member g *seed-forms*)))
+                   ((and trap (member g *trap-forms*)))
+                   ((and trap (null want) (member g *seed-forms*)))
+                   ((and div (member g *div-forms*)))
                    (t (return-from check-plan nil))))
     (or static (null want))))
 

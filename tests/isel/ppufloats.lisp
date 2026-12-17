@@ -69,22 +69,19 @@
         (let* ((today (ppu-effects insn assume))
                ;; the pair's first variant, if it has one
                (v (first (rest (first (ppu-x86-search (list (insn-name insn)))))))
-               ;; under the PPU's seed, FPSCR[RN] = 0 (front.lisp, *ppu-seeds*)
-               (seeded (and (not (listp today))
-                            (guest-seeded-effects 'isa.ppc::ppu insn assume *ppu-seeds* :host (isel-host :x86)
-                                                  :slots *ppu-slots* :files *ppu-files*
-                                                  :extra-readers *ppu-extra-readers* :fpr-compat t)))
-               ;; the effects with FPSCR a slot, as a pair that names it would see them
-               (effs (guest-effects 'isa.ppc::ppu insn assume :host (isel-host :x86)
-                                    :slots (guest-slots 'isa.ppc::ppu) :files *ppu-files*
-                                    :extra-readers *ppu-extra-readers* :fpr-compat t))
-               (fpr (and (listp effs) (find :fpr effs :key #'caar)))
+               ;; under the PPU's seeds, FPSCR[RN] = 0 (GUEST-SEEDS, seeds.lisp), as the pair searches it
+               (seeded (guest-seeded-effects 'isa.ppc::ppu insn assume (guest-seeds 'isa.ppc::ppu)
+                                             :host (isel-host :x86)))
+               ;; the effects, FPSCR a slot of the pair's
+               (effs today)
+               (fpr (and (listp effs)
+                         (find-if (lambda (e) (and (eq (caar e) :rf) (string= (symbol-name (second (car e))) "FPR")))
+                                  effs)))
                (memo (make-hash-table :test 'equal)))
           (when v (incf *ppuf-native*))
           (format t "~(~A~): ~A~%" n
-                  (cond ((listp today) (format nil "the pair takes it: ~(~{~S~^ ~}~)" (mapcar #'car today)))
-                        ((listp seeded) (format nil "the pair takes it under its seed: ~(~{~S~^ ~}~)" (mapcar #'car seeded)))
-                        ((and (listp effs) (mentions-name-p effs "FPSCR")) "not taken: it reads FPSCR, which the pair leaves out")
+                  (cond ((listp seeded) (format nil "the pair takes it under its seed: ~(~{~S~^ ~}~)" (mapcar #'car seeded)))
+                        ((listp today) (format nil "the pair takes it: ~(~{~S~^ ~}~)" (mapcar #'car today)))
                         (t "not taken")))
           (when fpr
             (let ((e (static-split (simp `(wrap 64 ,(ppuf-fold-rn (cdr fpr) 0))))))
@@ -122,16 +119,15 @@
                 "no plan"))))
 
 ;; the VMX float instructions: their VSCR reads (NJ, bit 16) under its seed (1, denormals flushed, as lv2
-;; starts every thread), and whether the pair has a plan for them
+;; starts every thread: src/sys/ps3/start.lisp, which this test loads), and whether the pair has a plan for them
 (let ((*print-pretty* nil) (*package* (find-package :isa.ppc)))
   (dolist (n '(vaddfp vsubfp vmaddfp vnmsubfp vmaxfp vminfp vcmpgtfp vcmpeqfp vcmpgefp))
     (let* ((insn (find-insn 'isa.ppc::ppu (intern (symbol-name n) :isa.ppc)))
            (assume (first (guest-variant-assumptions insn)))
            (*field-widths* (ppu-field-widths insn)))
       (with-ppu-x86
-        (let ((seeded (guest-seeded-effects 'isa.ppc::ppu insn assume *ppu-seeds* :host (isel-host :x86)
-                                            :slots *ppu-slots* :files *ppu-files*
-                                            :extra-readers *ppu-extra-readers* :fpr-compat t))
+        (let ((seeded (guest-seeded-effects 'isa.ppc::ppu insn assume (guest-seeds 'isa.ppc::ppu)
+                                            :host (isel-host :x86)))
               (v (first (rest (first (ppu-x86-search (list (insn-name insn))))))))
           (format t "~(~A~): ~A; ~A~%" n
                   (if (listp seeded)
