@@ -1044,21 +1044,6 @@
       (otherwise (say 0 "maxwell: a texture with no room in the frame's upload space is not made (counted)"))))
   0)
 
-(defun mx-vk-eff-levels (bl w h d is-3d raw-levels)
-  "effective Vulkan mipmap count: 1 for pitch, else RAW-LEVELS clamped to [1, max-levels]"
-  (declare (type (unsigned-byte 32) w h d raw-levels))
-  (if bl (gfx-tex-levels w h (if is-3d d 1) nil raw-levels) 1))
-
-(defun mx-vk-mip-bh (bh lrows level)
-  "GM20B block height log2 of mip LEVEL with LROWS block rows from base block height BH"
-  (declare (type (unsigned-byte 32) bh lrows level))
-  (isel:mxgfx-mip-bh bh lrows level))
-
-(defun mx-vk-layer-stride (comps w h d bl bh bd pitch is-3d levels)
-  "guest byte span of one layer (all LEVELS mip levels, aligned to level-0 block size for multi-level block-linear)"
-  (declare (type (unsigned-byte 32) comps w h d bh bd pitch levels))
-  (isel:mxgfx-tex-layer-bytes comps w h d levels bl pitch bh bd is-3d nil))
-
 (defun mx-vk-region-full-fits-p (bl vkf dec-kind tx-mode d size lin-bytes dec-bytes repack-bytes)
   "non-nil when a level region fits in one detile/upload window without per-slice or per-band splitting"
   (declare (type (unsigned-byte 32) vkf dec-kind tx-mode d)
@@ -1446,7 +1431,7 @@
            (wb (mx-tex-row-bytes comps w)) (rows (mx-tex-block-rows comps h))
            (bl (= (gs texture u layout) (gfx-code texture-layout block-linear)))
            (bl-flag (if bl 1 0))
-           (eff-levels (mx-vk-eff-levels bl w h d is-3d (gs texture u levels)))
+           (eff-levels (if bl (gfx-tex-levels w h (if is-3d d 1) nil (gs texture u levels)) 1))
            (tile (gs texture u tile-mode)) (bh (logand tile 15)) (bd (if is-3d (ash tile -4) 0))
            (pitch (gs texture u pitch))
            (w64 w) (h64 h) (d64 d) (wb64 wb) (rows64 rows) (pitch64 pitch) (layers64 layers)
@@ -1467,7 +1452,7 @@
                            (mx-vk-band-step bl vkf dec-kind tx-mode w h wb rows bh fmt-bh out-bpp host-bpp)
                            0))
            (band-fits0 (/= band-plan0 0))
-           (layer-stride (mx-vk-layer-stride comps w h d bl bh bd pitch is-3d eff-levels))
+           (layer-stride (isel:mxgfx-tex-layer-bytes comps w h d eff-levels bl pitch bh bd is-3d nil))
            (total-bytes (* layers64 layer-stride))
            (srgb-astc (if (= dec-kind present:+texdec-astc+) (logand (gs texture u srgb) 1) 0))
            (kind-tag (cond (is-cube-arr 4) (is-d2-arr 3) (is-cube 2) (is-3d 1) (t 0)))
@@ -2339,8 +2324,10 @@
              (is-d2-arr (gfx-texture-d2-array-p kind))
              (d3 (gfx-texture-3d-p kind))
              (bl (= (gs texture u layout) (gfx-code texture-layout block-linear)))
-             (eff-levels (mx-vk-eff-levels bl (gs texture u width) (gs texture u height)
-                                           (if d3 (gs texture u depth) 1) d3 (gs texture u levels)))
+             (eff-levels (if bl
+                             (gfx-tex-levels (gs texture u width) (gs texture u height)
+                                             (if d3 (gs texture u depth) 1) nil (gs texture u levels))
+                             1))
              (layers (isel:mxgfx-tex-layers d3 is-cube (gs texture u layers)))
              (view-type (cond (is-cube (isa.vk:vk-value VK_IMAGE_VIEW_TYPE_CUBE))
                               (is-cube-arr (isa.vk:vk-value VK_IMAGE_VIEW_TYPE_CUBE_ARRAY))
