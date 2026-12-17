@@ -136,7 +136,7 @@ shader translation step to SM86 -> SPIR-V (`isel:sm86spv`,
 SM86 instructions and emitting modules through the presenter while
 reusing `gpuvk.lisp`'s clears, targets, constant data blocks, and
 unit/bindless binding; the 3D engine's
-macros run on the Turing macro unit (src/isa/mme2, with its data RAM and
+macros run on the Turing macro unit (src/isa/nvmme model `mme2`, with its data RAM and
 the MME DMA methods: src/isa/sm53/macro-mme2.lisp). With the model, nvdrv answers as ScarletNX's
 does for the Switch 2 ([SCARLETNX] `src/nx/hle/services/nvdrv.c`): the
 characteristics of 0xD0 bytes (the request 0xC0E04705), six TPCs, twelve
@@ -171,7 +171,7 @@ SPH v4 dual vertex programs, bindless textures, and refusals) through
 The Switch 2's plan, after this step: LSE (done: src/isa/a64/lse.lisp),
 the A78C's EL0 model and its features (done: the a78c model), nvdrv and
 the Ampere GPU model (done: `ga10f`), the Turing macros (done:
-src/isa/mme2), GPU presenter and NVN hooks wiring (done: `gpuvk.lisp` /
+src/isa/nvmme), GPU presenter and NVN hooks wiring (done: `gpuvk.lisp` /
 `gpudx12.lisp` and `XSPE_NN_HOOK_AREAS sys/nx/nvn`), FP16 (done: `a78c.lisp`),
 SM86 to SPIR-V core and `ounce` draw wiring (done: `src/isel/sm86spv.lisp` and
 `src/isel/sm86vk.lisp`, expanded with Wave 4 FP16x2 `HADD2`/`HADD2.F32`/`HFMA2.MMA`/`F2F-IR`,

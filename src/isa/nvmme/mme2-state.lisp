@@ -4,7 +4,7 @@
 ;;;; The macro unit of the 3D engine from Turing on (TU104; the Switch 2's
 ;;;; GA10F has it, [SCARLETNX] docs/platforms/nx/ounce.md) runs a macro of
 ;;;; 96-bit instructions. Each instruction has two ALUs and two outputs
-;;;; (src/isa/mme2/insn.lisp). Its state, as Mesa's simulator keeps it
+;;;; (src/isa/nvmme/mme2-insn.lisp). Its state, as Mesa's simulator keeps it
 ;;;; ([MESAMME] mme_tu104_sim.c, struct mme_tu104_sim):
 ;;;;
 ;;;;   * 24 registers of 32 bits, R0 to R23 (code 24 is ZERO, not a register)
@@ -31,7 +31,7 @@
 (in-package :isa.nvmme)
 
 (defisa nvmme :width 96 :endian :little :state mme2
-  :doc "the macro unit of the Turing to Ada 3D engine (src/isa/mme2/README.md)")
+  :doc "the macro unit of the Turing to Ada 3D engine (src/isa/nvmme/README.md)")
 
 (defstruct (mme2 (:conc-name mme2-))
   (r (make-array 24 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -54,7 +54,7 @@
   (loop-start 0 :type (unsigned-byte 16)) ; the LOOP instruction: the body starts after it
   (loop-end 0 :type (unsigned-byte 16)))  ; the body's last instruction
 
-;; the instructions one macro call may run, as the Switch's unit (src/isa/mme: ScarletNX's MME_STEPS)
+;; the instructions one macro call may run, as the Switch's unit (src/isa/nvmme: ScarletNX's MME_STEPS)
 (defconstant +mme2-steps+ 5000000)
 
 (defregs mme2

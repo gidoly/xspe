@@ -1,5 +1,5 @@
-;; The macro unit's instructions (src/isa/mme) on edge values, each expected value worked out by hand from the
-;; instruction table of src/isa/mme/insn.lisp (Eden's Opcode fields and ScarletNX's mme.c, [SCARLETNX]). The
+;; The macro unit's instructions (src/isa/nvmme) on edge values, each expected value worked out by hand from the
+;; instruction table of src/isa/nvmme/mme-insn.lisp (Eden's Opcode fields and ScarletNX's mme.c, [SCARLETNX]). The
 ;; engines test (maxwell_engines) runs whole macros against ScarletNX's own interpreter.
 
 (in-package :isa.nvmme)

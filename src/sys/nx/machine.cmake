@@ -2,14 +2,17 @@
 # The Nintendo Switch (README.md): its CPU runs A64 (src/isa/a64 as a guest,
 # recompiled to x86-64 in hle and mle: the pair a64x86 below), its GPU's channels, engines and
 # SM53 shaders live in src/isa/sm53, and the 3D engine's macro unit runs
-# macros (src/isa/mme, before sm53, which uses it). Horizon's shared
+# macros (src/isa/nvmme, before sm53, which uses it). Horizon's shared
 # area (src/os/horizon: the loader, later the kernel and the services) comes
 # first, XSPE_MACHINE_BASE, with its parameters (src/os/horizon/params.lisp, XSPE_HORIZON_PARAMS).
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Nintendo Switch")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND home)
-set(XSPE_GUESTS a64 mme sm53)
+if(NOT DEFINED CACHE{XSPE_NVMME_MODEL})
+    set(XSPE_NVMME_MODEL mme CACHE STRING "NVIDIA macro unit model: src/isa/nvmme/model/<model>.lisp (mme, mme2)")
+endif()
+set(XSPE_GUESTS a64 nvmme sm53)
 set(XSPE_MACHINE_GPUS vk dx12)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A64's, src/rec/a64<host>m.lisp, the program's
 # EL0 code under Horizon (src/rec/a64x86.lisp); an instruction with no plan through its interpreter.

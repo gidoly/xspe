@@ -15,7 +15,7 @@
 ;;;;               an immediate's bit, 5 read a 3D register, 7 branch
 ;;;;   bits 6:4    the result operation (below); for a branch, bit 4 is
 ;;;;               "branch when not zero" and bit 5 "annul" (no delay slot)
-;;;;   bit 7       exit (src/isa/mme/exec.lisp)
+;;;;   bit 7       exit (src/isa/nvmme/mme-exec.lisp)
 ;;;;   bits 10:8   the destination register
 ;;;;   bits 13:11  register A
 ;;;;   bits 16:14  register B

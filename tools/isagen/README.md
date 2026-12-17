@@ -42,7 +42,7 @@ variable names a checkout (`XSPE_SCARLETNX_DIR`).
 | `psp.lisp` | pspsdk's `pspkerror.h` to `src/sys/psp/gen/sce.lisp` |
 | The binutils generators | GNU binutils' opcode tables to each ISA's `gen/` (`targets`: each model's features): the list below |
 | `mx.lisp` | NVIDIA's open-gpu-doc class headers and nvgpu's GMMU header to `src/isa/sm53/gen/` (`part`, `model`) |
-| `mme2.lisp` | Mesa's description of the Turing macro unit to `src/isa/mme2/gen/enc.lisp` |
+| `mme2.lisp` | Mesa's description of the Turing macro unit to `src/isa/nvmme/gen/mme2-enc.lisp` |
 | `adreno.lisp`, `mali.lisp`, `i915.lisp` | Mesa's freedreno, panfrost and Intel XML and tables to each ISA's `gen/` (`part`), each with its own XML reader |
 | `agx.lisp` | The Asahi Mesa fork's XML to `src/isa/agx/gen/` (`part`: isa, cmds) |
 | `vnidgen.lisp` | ScarletNX's Vita `.hook` specifications to `src/sys/vita/gen/nid.lisp`, each argument placed by AAPCS32 |

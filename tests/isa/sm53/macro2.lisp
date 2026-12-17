@@ -1,6 +1,6 @@
 ;; The GA10F's 3D engine (AMPERE_B, 0xC797) with its macro unit, the Turing one (src/isa/sm53/macro-mme2.lisp on
-;; src/isa/mme2), on hand-built pushbuffers: the upload of the code and the starts (0x45 to 0x48), the calls (0xE00 +
-;; 2 n, increase-once), and what a macro reaches through the engine. The words come from tests/isa/mme2/asm.lisp;
+;; src/isa/nvmme), on hand-built pushbuffers: the upload of the code and the starts (0x45 to 0x48), the calls (0xE00 +
+;; 2 n, increase-once), and what a macro reaches through the engine. The words come from tests/isa/nvmme/mme2_asm.lisp;
 ;; mme2_sem checks the unit itself against Mesa's simulator. Each result is worked out by hand from the rules in the
 ;; header of macro-mme2.lisp: Mesa's mme_tu104_state_sim for the data RAM, MME_DMA_READ, MME_DMA_SYNC and the
 ;; barrier of MME_DMA_READ_FIFOED (its hardware test dma_read_fifoed, [MESAMME]), and the HYPOTHESIS lines.
@@ -45,7 +45,7 @@
 ;; macro K's words at code word 0x40 K, its start in slot K: the pointer, the words as a non-increasing batch, then
 ;; the start
 (defun upload (k insns)
-  (let ((ws (isa.mme2::assemble insns)))
+  (let ((ws (isa.nvmme::assemble insns)))
     (w (h 1 0 #x45 1) (* #x40 k) (h 3 0 #x46 (length ws)))
     (wl ws)
     (w (h 1 0 #x47 1) k (h 1 0 #x48 1) (* #x40 k))
@@ -58,12 +58,12 @@
   (run))
 
 (defmacro with-asm (&body body)
-  `(flet ((ins (&rest a) (apply #'isa.mme2::ins a))
-          (mov (&rest a) (apply #'isa.mme2::mov a))
-          (mov2 (&rest a) (apply #'isa.mme2::mov2 a))
-          (snd (&rest a) (apply #'isa.mme2::snd a))
-          (snd2 (&rest a) (apply #'isa.mme2::snd2 a))
-          (nop () (isa.mme2::nop)))
+  `(flet ((ins (&rest a) (apply #'isa.nvmme::ins a))
+          (mov (&rest a) (apply #'isa.nvmme::mov a))
+          (mov2 (&rest a) (apply #'isa.nvmme::mov2 a))
+          (snd (&rest a) (apply #'isa.nvmme::snd a))
+          (snd2 (&rest a) (apply #'isa.nvmme::snd2 a))
+          (nop () (isa.nvmme::nop)))
      ,@body))
 
 (with-asm
@@ -100,26 +100,26 @@
 (check "dram" (list (mx-mme2-dram +ch+ 4) (mx-mme2-dram +ch+ 5) (mx-mme2-dram +ch+ 6)) '(#xAB 1001 0))
 ;; the parameter 7 is not read: the loads take the FIFO's two words, and none past them
 (call 2 7)
-(check "fifoed" (list (regs #xD00 #xD01) isa.mme2:*mme2-past-params*) '((1000 1001) 0))
+(check "fifoed" (list (regs #xD00 #xD01) isa.nvmme:*mme2-past-params*) '((1000 1001) 0))
 ;; 0xFFF only set (no call starts inside a call); 0x1000 dropped and counted
 (let ((skipped *mx-skipped*))
   (call 3)
   (check "past-0xFFF" (list (mx-r3d +ch+ #xFFF) (- *mx-skipped* skipped)) '(#x11 1)))
 ;; HYPOTHESIS: one parameter past the call's last reads 0, counted
 (call 4 5)
-(check "past-param" (list (regs #xD00 #xD01) isa.mme2:*mme2-past-params*) '((5 0) 1))
+(check "past-param" (list (regs #xD00 #xD01) isa.nvmme:*mme2-past-params*) '((5 0) 1))
 (check "calls" *mx-macros* 5)
 ;; a channel opens with a data RAM of 0
 (maxwell-reset)
-(check "reset" (list (mx-mme2-dram +ch+ 4) (mx-mme2-dram +ch+ 5) isa.mme2:*mme2-past-params*) '(0 0 0))
+(check "reset" (list (mx-mme2-dram +ch+ 4) (mx-mme2-dram +ch+ 5) isa.nvmme:*mme2-past-params*) '(0 0 0))
 (gmmu-map 0 +guest+ #x10000 0)
 
 ;; GA10F 0x45/0x48 instruction-group addressing, :compute (0xC7C0) MME2 dispatch, TSG sharing, and syncpoint shims:
 ;; upload two 2-instruction macros packed consecutively at instruction indices 0x100 and 0x102 (without * 3 scaling,
 ;; macro 6 at 0x102 would overwrite words 2..5 of macro 5 at 0x100)
 (with-asm
-  (let ((ws5 (isa.mme2::assemble (list (mov2 'r0 'load0 0 'r1 'load1 0) (snd2 #xD00 'r0 #xD01 'r1 1) (nop))))
-        (ws6 (isa.mme2::assemble (list (mov2 'r0 'load0 0 'r1 'load1 0) (snd2 #xD02 'r0 #xD03 'r1 1) (nop)))))
+  (let ((ws5 (isa.nvmme::assemble (list (mov2 'r0 'load0 0 'r1 'load1 0) (snd2 #xD00 'r0 #xD01 'r1 1) (nop))))
+        (ws6 (isa.nvmme::assemble (list (mov2 'r0 'load0 0 'r1 'load1 0) (snd2 #xD02 'r0 #xD03 'r1 1) (nop)))))
     ;; Note: 3 instructions each (end=1 on 2nd + trailing nop), so stride is 3 instructions
     (w (h 1 0 0 1) #xC797 (h 1 1 0 1) #xC7C0)
     (w (h 1 0 #x45 1) #x100 (h 3 0 #x46 (length ws5)))
@@ -168,7 +168,7 @@
 
 ;; :compute (0xC7C0) uploads macros directly via 0x45..0x48 and calls them via 0xE00 + 2n
 (with-asm
-  (let ((ws7 (isa.mme2::assemble (list (mov2 'r0 'load0 0 'r1 'load1 0) (snd2 #xD04 'r0 #xD05 'r1 1) (nop)))))
+  (let ((ws7 (isa.nvmme::assemble (list (mov2 'r0 'load0 0 'r1 'load1 0) (snd2 #xD04 'r0 #xD05 'r1 1) (nop)))))
     (w (h 1 1 0 1) #xC7C0)
     (w (h 1 1 #x45 1) #x120 (h 3 1 #x46 (length ws7)))
     (wl ws7)

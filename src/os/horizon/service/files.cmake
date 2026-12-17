@@ -2,7 +2,7 @@
 # Horizon's services (README.md), in load order: their DEFIPC-COMMAND forms on
 # the IPC area's interfaces, after the storage of fsp-srv (../fs). nvdrv
 # drives the GPU's channels of src/isa/sm53 (a guest ISA of the Switch,
-# loaded before the machine's areas; the tests put XSPE_MME and XSPE_SM53_GM20B
+# loaded before the machine's areas; the tests put XSPE_NVMME_MME and XSPE_SM53_GM20B
 # first). hooks.lisp comes last. ipc/files.cmake includes this file before
 # its dispatch.lisp, which makes each interface's dispatch from the bodies.
 include(${CMAKE_CURRENT_LIST_DIR}/../fs/files.cmake)

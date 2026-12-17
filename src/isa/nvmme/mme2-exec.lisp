@@ -9,7 +9,7 @@
 ;;;; stores the 96 bits' high word first). A step runs one instruction; the
 ;;;; instruction itself moves to the next one, loops and ends the macro
 ;;;; (insn.lisp). A call that runs past +MME2-STEPS+ instructions is cut off
-;;;; (*MME2-CUT*, said once), as the Switch's unit's (src/isa/mme).
+;;;; (*MME2-CUT*, said once), as the Switch's unit's (src/isa/nvmme).
 
 (in-package :isa.nvmme)
 

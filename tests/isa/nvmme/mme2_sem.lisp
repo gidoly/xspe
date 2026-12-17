@@ -1,9 +1,9 @@
-;; The Turing macro unit (src/isa/mme2) on our own macros. The cases before "kit:" print each macro's words, its
+;; The Turing macro unit (src/isa/nvmme) on our own macros. The cases before "kit:" print each macro's words, its
 ;; parameters and what it does that Mesa's simulator also shows (the sends, the barriers, the data RAM's words that
 ;; are not 0): mme2_sim (XSPE_REGEN, with a Mesa checkout) runs the same words through Mesa's mme_tu104_sim_core
 ;; ([MESAMME], simref.c) and must print the same lines. The cases use the inputs of Mesa's hardware tests
 ;; (tests/mme_tu104_sim_hw_test.cpp) where one fits. After "kit:", each result is checked against a value worked
-;; out by hand from the rules of src/isa/mme2/insn.lisp, and the rules that Mesa's simulator does not give (the
+;; out by hand from the rules of src/isa/nvmme/mme2-insn.lisp, and the rules that Mesa's simulator does not give (the
 ;; HYPOTHESIS list of insn.lisp) are run.
 
 (in-package :isa.nvmme)

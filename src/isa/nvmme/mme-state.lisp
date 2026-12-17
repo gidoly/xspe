@@ -30,7 +30,7 @@
 (in-package :isa.nvmme)
 
 (defisa nvmme :width 32 :endian :little :state mme
-  :doc "the Maxwell 3D engine's macro unit (src/isa/mme/README.md)")
+  :doc "the Maxwell 3D engine's macro unit (src/isa/nvmme/README.md)")
 
 (defstruct (mme (:conc-name mme-))
   (r (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)

@@ -6,8 +6,8 @@
 # hand-built pushbuffers, against the output of ScarletNX's own engines on the
 # same words (ctil --eval, golden output).
 set(sm53_t ${CMAKE_CURRENT_LIST_DIR})
-set(sm53_gm20b ${XSPE_LIB} ${XSPE_MME} ${XSPE_SM53_GM20B})
-set(sm53_ga10f ${XSPE_LIB} ${XSPE_MME2} ${XSPE_SM53_GA10F})
+set(sm53_gm20b ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B})
+set(sm53_ga10f ${XSPE_LIB} ${XSPE_NVMME_MME2} ${XSPE_SM53_GA10F})
 xspe_eval_test(sm53_sem ${XSPE_CORE} ${sm53_gm20b} ${sm53_t}/sem.lisp)
 # an lle build's SM53 (a build model with devices before it): a misaligned LDG faults (Maty's answer 6 to 9b)
 xspe_eval_test(sm53_lle ${XSPE_CORE} ${sm53_t}/llemodel.lisp ${sm53_gm20b} ${sm53_t}/lle.lisp)
@@ -121,11 +121,11 @@ endif()
 # the GA10F's compute launch (compute.lisp, model/ga10f.lisp, gen/qmd3.lisp): the model's classes, a QMD 3.0 with
 # the values of maxwell_launch's, SEND_SIGNALING_PCAS2_B's scheduling actions, NOP and the dependence counter down and up
 xspe_eval_test(maxwell_qmd3 ${XSPE_CORE} ${sm53_t}/hlebuild.lisp ${sm53_ga10f} ${sm53_t}/qmd3.lisp)
-# the GA10F's 3D engine with the Turing macro unit (macro-mme2.lisp, src/isa/mme2): the upload, the calls, the
+# the GA10F's 3D engine with the Turing macro unit (macro-mme2.lisp, src/isa/nvmme): the upload, the calls, the
 # data RAM and its DMA methods, the barrier of MME_DMA_READ_FIFOED, the sends past 0xFFF and the parameters past the
 # last, each result worked out by hand (Mesa's state simulator's rules, [MESAMME])
 xspe_eval_test(maxwell_macro2 ${XSPE_CORE} ${sm53_t}/hlebuild.lisp ${sm53_ga10f}
-    ${PROJECT_SOURCE_DIR}/tests/isa/mme2/asm.lisp ${sm53_t}/macro2.lisp)
+    ${PROJECT_SOURCE_DIR}/tests/isa/nvmme/mme2_asm.lisp ${sm53_t}/macro2.lisp)
 # the compute launch (compute.lisp, gen/qmd.lisp): a QMD and the registers, the launch as an event; cxref.c runs
 # ScarletNX's mx_dispatch_state on the same words (with a checkout), which must give the lines of maxwell_launch.out
 # before "kit:"

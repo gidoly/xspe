@@ -17,7 +17,7 @@
 ;;;; Eden's split.
 ;;;;
 ;;;; Its 3D engine's macros run on the Switch's macro unit (:macro :mme,
-;;;; macro-mme.lisp on src/isa/mme).
+;;;; macro-mme.lisp on src/isa/nvmme model mme).
 
 (in-package :isa.sm53)
 

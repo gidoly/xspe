@@ -1,9 +1,9 @@
-;;;; mme2.lisp - the Turing macro unit's encoding as src/isa/mme2/gen/enc.lisp (was tools/mme2gen)
+;;;; mme2.lisp - the Turing macro unit's encoding as src/isa/nvmme/gen/mme2-enc.lisp (was tools/mme2gen)
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Settings: root (a Mesa checkout), version (the commit it names). It reads Mesa's description of the MME of
 ;;;; the 3D engine of Turing, Ampere and Ada ([MESAMME] in docs/refs.md, MIT): src/nouveau/mme/mme_tu104.h and
-;;;; mme_tu104.c, and writes the forms that src/isa/mme2/defmme2.lisp reads:
+;;;; mme_tu104.c, and writes the forms that src/isa/nvmme/mme2-def.lisp reads:
 ;;;;
 ;;;;   (defmme2enc "FIELD:WIDTH ...")           the fields of an instruction, bit 95 first, as DEFINSN takes them
 ;;;;   (defmme2words B0 B1 B2)                  the word of memory that holds bits 0-31, 32-63 and 64-95
@@ -163,7 +163,7 @@
     (emit-line ";;;; the fields that mme_tu104_encode packs, the order of the three words in memory, and the codes of")
     (emit-line ";;;; its enumerations.")
     (emit-line)
-    (emit-line "(in-package :isa.mme2)")
+    (emit-line "(in-package :isa.nvmme)")
     (emit-line)
     ;; the fields, bit 95 first
     (emit "(defmme2enc \"")

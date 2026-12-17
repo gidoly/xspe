@@ -9,10 +9,10 @@
 # the Cortex-A78C's instructions at EL0, in mle and hle. The GPU's guests are
 # the Switch's for now (src/sys/nx/machine.cmake), but for the 3D engine's
 # macro unit: the Switch 2's GPU is an Ampere (GA10F) whose shaders are SM86
-# and whose macro unit is Turing's (src/isa/mme2, before sm53, which uses
+# and whose macro unit is Turing's (src/isa/nvmme, model mme2, before sm53, which uses
 # it; the model ga10f names it). The SM86 bodies come in a later step of the
 # plan and replace the Switch's here. -DXSPE_SM53_MODEL=gm20b takes the
-# GM20B's unit (src/isa/mme).
+# GM20B's unit (src/isa/nvmme, model mme).
 # the GPU's model (src/isa/sm53/model/ga10f.lisp): the Switch 2's Ampere
 # (GA10F) on the Switch's host unit and engines, its classes, its QMD 3.0
 # and nvdrv's answers for it (Maty's answer to Q5 of the plan: a model of
@@ -34,9 +34,15 @@ if(XSPE_SM53_MODEL STREQUAL "ga10f" AND NOT DEFINED CACHE{XSPE_PT_FORMS})
     set(XSPE_PT_FORMS gmmu=sparse CACHE STRING "the page tables whose form is not pt-sparse's: name=fine|sparse;... (src/core/pt.lisp)")
 endif()
 if(XSPE_SM53_MODEL STREQUAL "gm20b")
-    set(XSPE_GUESTS a64 mme sm53)
+    if(NOT DEFINED CACHE{XSPE_NVMME_MODEL})
+        set(XSPE_NVMME_MODEL mme CACHE STRING "NVIDIA macro unit model: src/isa/nvmme/model/<model>.lisp (mme, mme2)")
+    endif()
+    set(XSPE_GUESTS a64 nvmme sm53)
 else()
-    set(XSPE_GUESTS a64 mme2 sm53 sm86)
+    if(NOT DEFINED CACHE{XSPE_NVMME_MODEL})
+        set(XSPE_NVMME_MODEL mme2 CACHE STRING "NVIDIA macro unit model: src/isa/nvmme/model/<model>.lisp (mme, mme2)")
+    endif()
+    set(XSPE_GUESTS a64 nvmme sm53 sm86)
 endif()
 set(XSPE_MACHINE_GPUS vk dx12)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A64's, as on the Switch (src/sys/nx/machine.cmake,

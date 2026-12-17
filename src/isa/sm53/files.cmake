@@ -4,7 +4,7 @@
 # semantics, executor, assembler), plus the GPU as its host sees it: the GPFIFO
 # and pushbuffer formats, the GPU's address space, the host1x syncpoints and
 # channels' numbers, the channels' puller, and the engines' methods (3D with
-# its macro unit, src/isa/mme or src/isa/mme2; compute, inline to memory, 2D,
+# its macro unit (src/isa/nvmme, model mme or mme2); compute, inline to memory, 2D,
 # copy). dispatch.lisp comes after every file that defines methods.
 # gen/stubs.lisp is not loaded: it is the scaffold the semantics are copied from.
 #
@@ -13,7 +13,7 @@
 # Ampere; src/sys/ounce/machine.cmake sets it). The model names its class
 # tables (:methods, gen/<name>.lisp), its compute launch descriptor (:qmd,
 # gen/<name>.lisp) and the 3D engine's macro unit (:macro, macro-<name>.lisp:
-# mme, the GM20B's on src/isa/mme, or mme2, the GA10F's on src/isa/mme2; the
+# mme, the GM20B's on src/isa/nvmme (model mme), or mme2, the GA10F's on src/isa/nvmme (model mme2); the
 # build loads that ISA before this one); the other files are every model's.
 # XSPE_SM53_GM20B and XSPE_SM53_GA10F are each model's files, whatever the build
 # loads: a test names the model it is written for.

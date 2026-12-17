@@ -263,7 +263,7 @@ xspe_isagen(maxwell_qmd3 SOURCE mx.lisp OUT ${xspe_sm53_gen}/qmd3.lisp TARGET ma
 
 # Mesa (cmake/deps.cmake): the MME2's encodings (ScarletNX's Mesa fork), Adreno, Mali and Intel's GPUs
 if(XSPE_MESA_DIR)
-    xspe_isagen(mme2 SOURCE mme2.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/mme2/gen/enc.lisp TARGET mme2_gen
+    xspe_isagen(mme2 SOURCE mme2.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/nvmme/gen/mme2-enc.lisp TARGET mme2_gen
         SETTINGS root=${XSPE_MESA_DIR} "version=scarletnx/mesa ddccd84425715d8b60525627bcd526800b863235")
     set(xspe_mesa mesa=${XSPE_MESA_DIR} version=${XSPE_MESA_VERSION} sha512=${XSPE_MESA_SHA512})
     foreach(p regs ir3)

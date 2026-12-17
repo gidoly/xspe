@@ -53,8 +53,8 @@
 
 ;;; ---- the macro calls --------------------------------------------------------------------------------------------
 ;;;
-;;; The model's macro unit (its :macro, model/<name>.lisp) runs a call: macro-mme.lisp (the GM20B's, src/isa/mme)
-;;; or macro-mme2.lisp (the GA10F's, src/isa/mme2) defines MX-MACRO-RUN, MX-MACRO-CHANNEL-RESET and
+;;; The model's macro unit (its :macro, model/<name>.lisp) runs a call: macro-mme.lisp (the GM20B's, src/isa/nvmme model mme)
+;;; or macro-mme2.lisp (the GA10F's, src/isa/nvmme model mme2) defines MX-MACRO-RUN, MX-MACRO-CHANNEL-RESET and
 ;;; MX-MACRO-COUNTS-RESET. This file collects a call's parameters, the same for both.
 
 (declaim (type (unsigned-byte 64) *mx-macros*) (type (unsigned-byte 8) *mx-in-macro*)

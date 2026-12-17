@@ -1,8 +1,8 @@
-;;;; macro-mme2.lisp - the 3D and compute engines' macro unit on the GA10F (model :macro :mme2): a call on src/isa/mme2.
+;;;; macro-mme2.lisp - the 3D and compute engines' macro unit on the GA10F (model :macro :mme2): a call on src/isa/nvmme (model mme2).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The Switch 2's 3D (AMPERE_B, 0xC797) and compute (AMPERE_COMPUTE_B,
-;;;; 0xC7C0) engines run macros on the Turing macro unit (src/isa/mme2):
+;;;; 0xC7C0) engines run macros on the Turing macro unit (src/isa/nvmme, model mme2):
 ;;;; the driver uploads Turing macros through 0x45 to 0x48 (in 96-bit
 ;;;; instruction group units on GA10F, shared across channels of a TSG)
 ;;;; and calls them with 0xE00 + 2 n on either engine ([SCARLETNX]
@@ -52,19 +52,19 @@
 ;;;; work or size the FIFO: every method here is done before the next, so
 ;;;; they only store their value.
 ;;;;
-;;;; The package names isa.mme2's symbols in full: the GM20B loads
-;;;; src/isa/mme and not src/isa/mme2.
+;;;; The package names isa.nvmme's symbols in full: the GM20B loads
+;;;; model mme and not model mme2.
 
 (in-package :isa.sm53)
 
 (defconstant +mme2-fifo-words+ 1024)    ; SET_MME_DATA_FIFO_CONFIG SIZE_4KB, NVK's
 
-(declaim (type isa.mme2:mme2 *mx-mme2*)
+(declaim (type isa.nvmme:mme2 *mx-mme2*)
          (type (unsigned-byte 32) *mx-mme2-ch* *mx-mme2-next* *mx-mme2-n* *mx-mme2-fifo-n*)
          (type (unsigned-byte 8) *mx-mme2-from-fifo*)
          (type (simple-array (unsigned-byte 32) (1024)) *mx-mme2-fifo*)
          (type (simple-array (unsigned-byte 32) (393216)) *mx-mme2-dram*))
-(defparameter *mx-mme2* (isa.mme2:make-mme2)) ; the unit: one call runs at a time
+(defparameter *mx-mme2* (isa.nvmme:make-mme2)) ; the unit: one call runs at a time
 (defparameter *mx-mme2-ch* 0)           ; the channel of the call that runs
 (defparameter *mx-mme2-next* 0)         ; its next parameter
 (defparameter *mx-mme2-n* 0)            ; its parameters
@@ -73,7 +73,7 @@
 (defparameter *mx-mme2-fifo* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-mme2-dram* (make-array 393216 :element-type '(unsigned-byte 32) :initial-element 0))
 
-(defmacro mx-mme2-dram (ch i) `(aref *mx-mme2-dram* (+ (* ,ch isa.mme2:+mme2-dram-words+) ,i)))
+(defmacro mx-mme2-dram (ch i) `(aref *mx-mme2-dram* (+ (* ,ch isa.nvmme:+mme2-dram-words+) ,i)))
 
 (declaim (type (unsigned-byte 8) *mx-mme2-comp*))
 (defparameter *mx-mme2-comp* 0)          ; 0: :3d engine, 1: :compute engine
@@ -100,21 +100,21 @@
 
 ;;; ---- what a macro reaches ---------------------------------------------------------------------------------------
 
-(defun isa.mme2:mme2-fetch (word)
+(defun isa.nvmme:mme2-fetch (word)
   (declare (type (unsigned-byte 32) word))
   (mx-mme-code *mx-mme2-ch* word))
 
-(defun isa.mme2:mme2-param ()
+(defun isa.nvmme:mme2-param ()
   (cond ((and (= *mx-mme2-from-fifo* 1) (< *mx-mme2-next* *mx-mme2-fifo-n*))
          (prog1 (aref *mx-mme2-fifo* *mx-mme2-next*) (setq *mx-mme2-next* (+ *mx-mme2-next* 1))))
         ((and (= *mx-mme2-from-fifo* 0) (< *mx-mme2-next* *mx-mme2-n*))
          (prog1 (mx-mme-param *mx-mme2-ch* *mx-mme2-next*) (setq *mx-mme2-next* (+ *mx-mme2-next* 1))))
-        (t (setq isa.mme2:*mme2-past-params* (+ isa.mme2:*mme2-past-params* 1))
+        (t (setq isa.nvmme:*mme2-past-params* (+ isa.nvmme:*mme2-past-params* 1))
            (when (mx-say-once 23)
              (say 0 "maxwell: a macro reads a parameter past its call's last: it reads 0"))
            0)))
 
-(defun isa.mme2:mme2-send (method value)
+(defun isa.nvmme:mme2-send (method value)
   (declare (type (unsigned-byte 32) method value))
   (if (= *mx-mme2-comp* 1)
       (cond ((>= method +compute-regs+) (mx-mme2-skip 20))
@@ -125,22 +125,22 @@
             (t (mx-3d-method *mx-mme2-ch* method value 1))))
   nil)
 
-(defun isa.mme2:mme2-state (method)
+(defun isa.nvmme:mme2-state (method)
   (declare (type (unsigned-byte 32) method))
   (if (= *mx-mme2-comp* 1)
       (if (< method +compute-regs+) (mx-rcomp *mx-mme2-ch* method) 0)
       (if (< method +m3d-regs+) (mx-r3d *mx-mme2-ch* method) 0)))
 
-(defun isa.mme2:mme2-dread (index)
+(defun isa.nvmme:mme2-dread (index)
   (declare (type (unsigned-byte 32) index))
   (mx-mme2-dram *mx-mme2-ch* index))
 
-(defun isa.mme2:mme2-dwrite (index value)
+(defun isa.nvmme:mme2-dwrite (index value)
   (declare (type (unsigned-byte 32) index value))
   (setf (mx-mme2-dram *mx-mme2-ch* index) value)
   nil)
 
-(defun isa.mme2:mme2-barrier ()
+(defun isa.nvmme:mme2-barrier ()
   (let ((n (if (= *mx-mme2-comp* 1)
                (reg-comp *mx-mme2-ch* mme-dma-read-fifoed)
                (reg-3d *mx-mme2-ch* mme-dma-read-fifoed)))
@@ -160,7 +160,7 @@
   "copy V words from GPU address A to channel CH's data RAM starting at word W"
   (declare (type (unsigned-byte 32) ch w v) (type (unsigned-byte 64) a))
   (dotimes (k v)
-    (if (< (+ w k) isa.mme2:+mme2-dram-words+)
+    (if (< (+ w k) isa.nvmme:+mme2-dram-words+)
         (setf (mx-mme2-dram ch (+ w k)) (mx-read32 (+ a (* k 4))))
         (progn (mx-mme2-skip 21) (return))))
   nil)
@@ -168,7 +168,7 @@
 (defun mx-mme2-dma-sync (ch w v)
   "write sentinel V to channel CH's data RAM at word W"
   (declare (type (unsigned-byte 32) ch w v))
-  (if (< w isa.mme2:+mme2-dram-words+)
+  (if (< w isa.nvmme:+mme2-dram-words+)
       (setf (mx-mme2-dram ch w) v)
       (mx-mme2-skip 21))
   nil)
@@ -209,8 +209,8 @@
   (declare (type (unsigned-byte 32) ch index n) (type (unsigned-byte 8) comp))
   (setq *mx-mme2-ch* ch *mx-mme2-comp* comp *mx-mme2-next* 0 *mx-mme2-n* n *mx-mme2-from-fifo* 0 *mx-mme2-fifo-n* 0
         *mx-macros* (+ *mx-macros* 1))
-  (isa.mme2:mme2-start *mx-mme2* (mx-mme-start ch index))
-  (isa.mme2:mme2-run *mx-mme2*)
+  (isa.nvmme:mme2-start *mx-mme2* (mx-mme-start ch index))
+  (isa.nvmme:mme2-run *mx-mme2*)
   (setq *mx-mme2-comp* 0)
   nil)
 
@@ -222,10 +222,10 @@
 (defun mx-macro-channel-reset (ch)
   "channel CH's data RAM: 0"
   (declare (type (unsigned-byte 32) ch))
-  (dotimes (i isa.mme2:+mme2-dram-words+) (setf (mx-mme2-dram ch i) 0))
+  (dotimes (i isa.nvmme:+mme2-dram-words+) (setf (mx-mme2-dram ch i) 0))
   nil)
 
 (defun mx-macro-counts-reset ()
   "the unit's counts as at power on"
-  (isa.mme2:mme2-counts-reset)
+  (isa.nvmme:mme2-counts-reset)
   nil)

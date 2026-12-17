@@ -45,7 +45,7 @@ set(XSPE_NN_HOOK_AREAS ${XSPE_NN_HOOK_AREAS_SAVED})
 set(nx_nvn_nn ${XSPE_LISP})
 set(XSPE_LISP ${XSPE_LISP_SAVED})
 foreach(t dev que st draw copy sync win)
-    xspe_eval_test(nx_nvn_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_SM53_GM20B}
+    xspe_eval_test(nx_nvn_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B}
         ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvnhelp.lisp ${CMAKE_CURRENT_LIST_DIR}/nvn${t}.lisp)
 endforeach()
 # the nn hooks as an outside tool collects them (tools/ipclist --hooks on src/os/horizon/nn and src/sys/nx/nvn)
@@ -55,56 +55,56 @@ add_test(NAME nx_hooklist
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/nx_hooklist.rsp -DPYTHON=${XSPE_PYTHON3} -DMODE=--hooks
         -DIPCLIST=${PROJECT_SOURCE_DIR}/tools/ipclist/ipclist.py
         "-DDIR=${PROJECT_SOURCE_DIR}/src/os/horizon/nn;${PROJECT_SOURCE_DIR}/src/sys/nx/nvn"
-        "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_A64_EL0};${XSPE_MME};${XSPE_SM53_GM20B};${nx_nvn_hz};${nx_nvn_kern};${nx_nvn_nn};${CMAKE_CURRENT_LIST_DIR}/hooklist.lisp"
+        "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_A64_EL0};${XSPE_NVMME_MME};${XSPE_SM53_GM20B};${nx_nvn_hz};${nx_nvn_kern};${nx_nvn_nn};${CMAKE_CURRENT_LIST_DIR}/hooklist.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR} -P ${PROJECT_SOURCE_DIR}/tests/os/horizon/ipclist.cmake)
 set_tests_properties(nx_hooklist PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 # the trace at --log 4 of the NVN lookups (nvnBootstrapLoader, nvnDeviceGetProcAddress): a line for each one
 # that gives 0, with its name, x30 and why, and the counts one time
-xspe_eval_test(nx_nvn_trace ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_SM53_GM20B}
+xspe_eval_test(nx_nvn_trace ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B}
     ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvntrace.lisp)
 # the state objects' getters (src/sys/nx/nvn/stateget.lisp) and the debug calls (debug.lisp), called and
 # looked up
-xspe_eval_test(nx_nvn_get ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_SM53_GM20B}
+xspe_eval_test(nx_nvn_get ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B}
     ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvnget.lisp)
 # the command buffer's binds into the driver's constant banks (src/sys/nx/nvn/cmdbind.lisp, bank.lisp), its
 # dynamic state and its fields (cmdstate.lisp), run through the 3D engine
-xspe_eval_test(nx_nvn_bind ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_SM53_GM20B}
+xspe_eval_test(nx_nvn_bind ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B}
     ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvnhelp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvnbind.lisp)
 # the command buffer's other work (src/sys/nx/nvn/cmdwork.lisp): clears, reports, texture draws, transform
 # feedback, copied commands and downsamples, run through the 3D and copy engines
-xspe_eval_test(nx_nvn_work ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_SM53_GM20B}
+xspe_eval_test(nx_nvn_work ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B}
     ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvnhelp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvnwork.lisp)
 # the device's handles, timestamps and hints, its command and message buffers, and the events' getters
 # (src/sys/nx/nvn/devext.lisp), each through its hook's trap
-xspe_eval_test(nx_nvn_devx ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_SM53_GM20B}
+xspe_eval_test(nx_nvn_devx ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B}
     ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvnhelp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvndevx.lisp)
 # the state objects' other fields: the advanced blend modes and the multisample extras (src/sys/nx/nvn/stateext.lisp),
 # each through its hook's trap, and their bind through the 3D engine; the sync's and the window's debug labels
-xspe_eval_test(nx_nvn_stx ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_SM53_GM20B}
+xspe_eval_test(nx_nvn_stx ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B}
     ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvnhelp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvnstx.lisp)
 # the Switch 2's DLSS: the network builder, the network and the parameters (src/sys/nx/nvn/dlss.lisp), each through
 # its hook's trap
-xspe_eval_test(nx_nvn_dlss ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_SM53_GM20B}
+xspe_eval_test(nx_nvn_dlss ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B}
     ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvnhelp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvndlss.lisp)
 # the texture builder, texture, texture view and texture pool calls (src/sys/nx/nvn/texture.lisp)
-xspe_eval_test(nx_nvn_tex ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_SM53_GM20B}
+xspe_eval_test(nx_nvn_tex ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B}
     ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvntex.lisp)
 # the sampler builder, sampler and sampler pool calls (src/sys/nx/nvn/sampler.lisp)
-xspe_eval_test(nx_nvn_smp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_SM53_GM20B}
+xspe_eval_test(nx_nvn_smp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B}
     ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvnsmp.lisp)
 # the memory pool and buffer calls (src/sys/nx/nvn/pool.lisp)
-xspe_eval_test(nx_nvn_pool ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_SM53_GM20B}
+xspe_eval_test(nx_nvn_pool ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B}
     ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvnpool.lisp)
 # the program builder, program and queue calls (src/sys/nx/nvn/progqueue.lisp)
-xspe_eval_test(nx_nvn_pq ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_SM53_GM20B}
+xspe_eval_test(nx_nvn_pq ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B}
     ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvnpq.lisp)
 # NVNcommandBuffer out-of-memory callbacks through guest A64 code (src/sys/nx/nvn/emit.lisp,
 # src/os/horizon/nn/dispatch.lisp)
-xspe_eval_test(nx_nvn_cbmem ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_MME} ${XSPE_SM53_GM20B}
+xspe_eval_test(nx_nvn_cbmem ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_SM53_GM20B}
     ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvnhelp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvncbmem.lisp)

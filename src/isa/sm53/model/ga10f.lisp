@@ -39,7 +39,7 @@
 ;;;; its place (draw.lisp, compute.lisp).
 ;;;;
 ;;;; The 3D engine's macros run on the Turing macro unit (:macro :mme2,
-;;;; macro-mme2.lisp on src/isa/mme2): the game uploads Turing macros with
+;;;; macro-mme2.lisp on src/isa/nvmme model mme2): the game uploads Turing macros with
 ;;;; methods 0x45 to 0x48 ([SCARLETNX] docs/platforms/nx/ounce.md, "The GPU
 ;;;; path").
 ;;;;

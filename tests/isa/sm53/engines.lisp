@@ -1,5 +1,5 @@
 ;; The GPU's engines (src/isa/sm53: m3d.lisp, compute.lisp, upload.lisp, dma.lisp, with the macro unit of
-;; src/isa/mme) on hand-built pushbuffers. The cases are those of a program that runs ScarletNX's own puller, 3D
+;; src/isa/nvmme) on hand-built pushbuffers. The cases are those of a program that runs ScarletNX's own puller, 3D
 ;; engine, macro interpreter, inline-to-memory engine and copy engine (its CPU reference, tests/support/dma_ref.c) on
 ;; the same words, built from ScarletNX's tests/gpu_park.c ([SCARLETNX]); the lines up to "syncpoint 50" are that
 ;; program's output, line for line. Then the counts of what the kit does not describe yet.
@@ -37,7 +37,7 @@
 (defun pr (what a n)
   (format t "~A:~{ ~X~}~%" what (loop for i below n collect (gget (+ a (* 4 i))))))
 
-;;; the macro unit's words (src/isa/mme/insn.lisp's fields)
+;;; the macro unit's words (src/isa/nvmme/mme-insn.lisp's fields)
 (defun f18 (imm) (logand imm #x3FFFF))
 (defun alu (rop d a b op x) (logior (ash rop 4) (ash x 7) (ash d 8) (ash a 11) (ash b 14) (ash op 17)))
 (defun addi (rop d a imm x) (logior 1 (ash rop 4) (ash x 7) (ash d 8) (ash a 11) (ash (f18 imm) 14)))
@@ -172,5 +172,5 @@
 
 ;;; the kit's own counts: the runs ended, the calls, the copies, what it did not do
 (format t "runs ~D, jobs ~D, macros ~D, copies ~D, illegal ~D, skipped ~D, unrun ~D, past ~D, no class ~D, refused ~D~%"
-        (gget +done+) *mx-jobs* *mx-macros* *mx-dma-copies* isa.mme:*mme-illegal* *mx-skipped* *mx-unrun* *mx-past*
+        (gget +done+) *mx-jobs* *mx-macros* *mx-dma-copies* isa.nvmme:*mme-illegal* *mx-skipped* *mx-unrun* *mx-past*
         *mx-noclass* *mx-refused*)

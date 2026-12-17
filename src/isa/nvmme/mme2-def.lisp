@@ -21,16 +21,16 @@
   (defvar *mme2-enums* nil "((kind (name code) ...) ...)")
 
   (defun mme2-encoding ()
-    (or *mme2-encoding* (error "no MME2 encoding: src/isa/mme2/gen/enc.lisp is not loaded")))
+    (or *mme2-encoding* (error "no MME2 encoding: src/isa/nvmme/gen/mme2-enc.lisp is not loaded")))
 
   (defun mme2-enum (kind)
     (or (cdr (assoc kind *mme2-enums*))
-        (error "no MME2 enumeration ~S in src/isa/mme2/gen/enc.lisp" kind)))
+        (error "no MME2 enumeration ~S in src/isa/nvmme/gen/mme2-enc.lisp" kind)))
 
   (defun mme2-code-of (kind name)
     "the code of NAME, by its name: a test in another package names it too"
     (let ((e (assoc (symbol-name name) (mme2-enum kind) :test #'string=)))
-      (if e (second e) (error "no MME2 ~S ~S in src/isa/mme2/gen/enc.lisp" kind name)))))
+      (if e (second e) (error "no MME2 ~S ~S in src/isa/nvmme/gen/mme2-enc.lisp" kind name)))))
 
 (defmacro defmme2enc (encoding)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
@@ -53,7 +53,7 @@
 
 (defmacro mme2-word-order (k)
   "the word in memory (0 to 2) that holds bits 32 K to 32 K + 31 of an instruction, a constant"
-  (or (nth k *mme2-words*) (error "no MME2 word order: src/isa/mme2/gen/enc.lisp is not loaded")))
+  (or (nth k *mme2-words*) (error "no MME2 word order: src/isa/nvmme/gen/mme2-enc.lisp is not loaded")))
 
 (defmacro defmme2 (name &rest options-and-body)
   "an instruction of the unit on the generated encoding (gen/enc.lisp)"

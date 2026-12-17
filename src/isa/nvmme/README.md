@@ -15,4 +15,4 @@ Unifies NVIDIA's two GPU macro unit generations as selectable models of a single
 
 ## Status
 
-Slice 1 introduces `src/isa/nvmme/` and its per-model unit tests while keeping `src/isa/mme/` and `src/isa/mme2/` intact until callers (`sm53`, `nx`, `ounce`) migrate.
+All `sm53`, `nx`, `ounce`, and test callers use `src/isa/nvmme/` directly (`XSPE_NVMME_MODEL=mme` on `nx`, `mme2` on `ounce` GA10F).

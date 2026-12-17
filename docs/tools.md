@@ -78,7 +78,7 @@ licence allows it, and writes Lisp forms the ISA's own macros read
 | `tools/isagen/i915.lisp` | Mesa's genxml and its EU encodings (`src/intel/genxml`, `src/intel/compiler/gen`) | `src/isa/i915/gen` | [src/isa/i915/README.md](../src/isa/i915/README.md) |
 | `tools/isagen/mali.lisp` | Mesa's panfrost genxml and Arm's Valhall ISA XML (`src/panfrost/genxml`, `src/panfrost/compiler/kraid`) | `src/isa/mali/gen` | [src/isa/mali/README.md](../src/isa/mali/README.md) |
 | `tools/isagen/mx.lisp` | NVIDIA's open-gpu-doc class headers | `src/isa/sm53/gen` (the class methods, the formats, the GMMU, the compute launch descriptor) | [src/isa/sm53/README.md](../src/isa/sm53/README.md) |
-| `tools/isagen/mme2.lisp` | Mesa's description of the Turing macro unit | `src/isa/mme2/gen` | [src/isa/mme2/README.md](../src/isa/mme2/README.md) |
+| `tools/isagen/mme2.lisp` | Mesa's description of the Turing macro unit | `src/isa/nvmme/gen` | [src/isa/nvmme/README.md](../src/isa/nvmme/README.md) |
 | `tools/isagen/voodoo.lisp` | 3dfx's specifications of the Voodoo Graphics and the Voodoo2 | `src/isa/voodoo/gen` | [src/isa/voodoo/README.md](../src/isa/voodoo/README.md) |
 
 ## Generators: a system's tables from another project

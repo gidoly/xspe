@@ -851,7 +851,7 @@ xspe_switch(gpu-thread VAR XSPE_GPU_THREAD HLE ON MLE OFF LLE OFF
 xspe_switch(nv-short-wait VAR XSPE_NV_SHORT_WAIT HLE ON MLE OFF LLE OFF
     DOC "nvdrv's blocking syncpoint waits not reached are answered Timeout at once, counted (src/os/horizon/service/nvdrv.lisp); off, the IPC request parks until the value or the timeout")
 xspe_switch(mme-alu-zero VAR XSPE_MME_ALU_ZERO HLE ON MLE OFF LLE OFF
-    DOC "an MME ALU operation that does not exist gives the result 0, as ScarletNX does (src/isa/mme/insn.lisp); off, the word is skipped and counted")
+    DOC "an MME ALU operation that does not exist gives the result 0, as ScarletNX does (src/isa/nvmme/mme-insn.lisp); off, the word is skipped and counted")
 # the form of the page tables (src/core/pt.lisp, the maintainer's answers to C3): hle takes the sparse form, mle and
 # lle the fine one; XSPE_PT_FORMS gives a table another form, as name=fine or name=sparse (gmmu=fine;i486=sparse)
 xspe_switch(pt-sparse VAR XSPE_PT_SPARSE HLE ON MLE OFF LLE OFF

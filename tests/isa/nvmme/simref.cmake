@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # mme2_sim: our macros against Mesa's simulator of the Turing macro unit. simref.c, with Mesa's mme_tu104.c and
 # mme_tu104_sim.c from the checkout ([MESAMME]) and the shims of shim/ for Mesa's util headers, runs the words of
-# GOLDEN (mme2_sem's output) and must print its lines before "kit:".
+# GOLDEN (nvmme_mme2's output) and must print its lines before "kit:".
 # cmake "-DCC=compiler;flags" -DSRC=simref.c -DMESA=<checkout> -DOGD=<open-gpu-doc> -DOUT=<dir> -DGOLDEN=...
 #   -P simref.cmake
 cmake_minimum_required(VERSION 3.28)
@@ -36,4 +36,4 @@ execute_process(COMMAND ${CMAKE_COMMAND} -E compare_files ${OUT}/simref.out ${OU
 if(NOT d EQUAL 0)
     message(FATAL_ERROR "Mesa's simulator differs: diff ${OUT}/simref.out ${OUT}/want.out")
 endif()
-message("PASS: Mesa's mme_tu104_sim_core gives the lines of mme2_sem.out before kit:")
+message("PASS: Mesa's mme_tu104_sim_core gives the lines of nvmme_mme2.out before kit:")
