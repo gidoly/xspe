@@ -147,9 +147,77 @@
   :handles ((handle0 copy))
   rc-ok)
 
+(defun usb-ds-clear-data ()
+  (setq *usb-ds-enabled* 0)
+  (dotimes (i usb-str-max) (setf (aref *usb-str-used* i) 0))
+  (dotimes (i usb-ep-max) (setf (aref *usb-ep-stall* i) 0 (aref *usb-ep-zlt* i) 0))
+  rc-ok)
+
+(defun usb-ds-add-string (out-raw)
+  (declare (type (unsigned-byte 64) out-raw))
+  (let ((idx (dotimes (i usb-str-max usb-str-max)
+               (when (= (aref *usb-str-used* i) 0) (return i)))))
+    (declare (type (unsigned-byte 32) idx))
+    (if (= idx usb-str-max)
+        (progn (out-put out-raw 1 0) rc-out-of-resource)
+        (progn (setf (aref *usb-str-used* idx) 1) (out-put out-raw 1 (+ idx 1)) rc-ok))))
+
+(defun usb-ds-del-string (idx)
+  (declare (type (signed-byte 32) idx))
+  (when (and (>= idx 0) (< idx usb-str-max))
+    (setf (aref *usb-str-used* idx) 0))
+  rc-ok)
+
 (defipc-command "nn::usb::ds::IDsRootSession" 0 "CreateDsService"
   :out-objects ((out-obj0 "nn::usb::ds::IDsService"))
   (sysmisc-give out-obj0 "nn::usb::ds::IDsService"))
+
+;; UNVERIFIED: Horizon 5.0+ usb:ds commands called directly on IDsRootSession
+(defipc-command "nn::usb::ds::IDsRootSession" 1 "BindClientProcess"
+  :handles ((handle0 copy))
+  rc-ok)
+
+(defipc-command "nn::usb::ds::IDsRootSession" 2 "RegisterInterface"
+  :args ((in-raw (bytes #x1 1)))
+  :out-objects ((out-obj0 "nn::usb::ds::IDsInterface"))
+  (sysmisc-give out-obj0 "nn::usb::ds::IDsInterface"))
+
+(defipc-command "nn::usb::ds::IDsRootSession" 3 "GetStateChangeEvent"
+  :out-handles ((out-handle0 copy))
+  (sysmisc-event out-handle0 0))
+
+(defipc-command "nn::usb::ds::IDsRootSession" 4 "GetState"
+  :outs ((out-raw (bytes #x4 4)))
+  (out-put out-raw 4 (if (= *usb-ds-enabled* 1) 6 0)) rc-ok)
+
+(defipc-command "nn::usb::ds::IDsRootSession" 5 "ClearDeviceData"
+  (usb-ds-clear-data))
+
+(defipc-command "nn::usb::ds::IDsRootSession" 6 "AddUsbStringDescriptor"
+  :buffers ((buf0 #x5))
+  :outs ((out-raw (bytes #x1 1)))
+  (usb-ds-add-string out-raw))
+
+(defipc-command "nn::usb::ds::IDsRootSession" 7 "DeleteUsbStringDescriptor"
+  :args ((in-raw (bytes #x1 1)))
+  (usb-ds-del-string (- (wr8 in-raw) 1)))
+
+(defipc-command "nn::usb::ds::IDsRootSession" 8 "SetUsbDeviceDescriptor"
+  :args ((in-raw (bytes #x4 4)))
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::usb::ds::IDsRootSession" 9 "SetUsbBinaryObjectStoreDescriptor"
+  :buffers ((buf0 #x5))
+  rc-ok)
+
+(defipc-command "nn::usb::ds::IDsRootSession" 10 "Enable"
+  (setq *usb-ds-enabled* 1)
+  rc-ok)
+
+(defipc-command "nn::usb::ds::IDsRootSession" 11 "Disable"
+  (setq *usb-ds-enabled* 0)
+  rc-ok)
 
 (defipc-command "nn::usb::ds::IDsService" 0 "Initialize"
   :args ((in-raw (bytes #x4 4)))
@@ -170,26 +238,16 @@
   (out-put out-raw 4 (if (= *usb-ds-enabled* 1) 6 0)) rc-ok)
 
 (defipc-command "nn::usb::ds::IDsService" 4 "ClearDeviceData"
-  (setq *usb-ds-enabled* 0)
-  (dotimes (i usb-str-max) (setf (aref *usb-str-used* i) 0))
-  (dotimes (i usb-ep-max) (setf (aref *usb-ep-stall* i) 0 (aref *usb-ep-zlt* i) 0))
-  rc-ok)
+  (usb-ds-clear-data))
 
 (defipc-command "nn::usb::ds::IDsService" 5 "AddUsbStringDescriptor"
   :buffers ((buf0 #x5))
   :outs ((out-raw (bytes #x1 1)))
-  (let ((idx (dotimes (i usb-str-max usb-str-max)
-               (when (= (aref *usb-str-used* i) 0) (return i)))))
-    (if (= idx usb-str-max)
-        (progn (out-put out-raw 1 0) rc-out-of-resource)
-        (progn (setf (aref *usb-str-used* idx) 1) (out-put out-raw 1 (+ idx 1)) rc-ok))))
+  (usb-ds-add-string out-raw))
 
 (defipc-command "nn::usb::ds::IDsService" 6 "DeleteUsbStringDescriptor"
   :args ((in-raw (bytes #x1 1)))
-  (let ((idx (- (wr8 in-raw) 1)))
-    (when (and (>= idx 0) (< idx usb-str-max))
-      (setf (aref *usb-str-used* idx) 0)))
-  rc-ok)
+  (usb-ds-del-string (- (wr8 in-raw) 1)))
 
 (defipc-command "nn::usb::ds::IDsService" 7 "SetUsbDeviceDescriptor"
   :args ((in-raw (bytes #x4 4)))

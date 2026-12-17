@@ -297,6 +297,9 @@ xspe_eval_test(horizon_nothere ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_are
 # HasService, WaitService, and Mitm commands over CMIF and TIPC
 xspe_eval_test(horizon_sm_ams ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/ipcmsg.lisp ${hz_t}/sm_ams.lisp)
+# Homebrew service additions: ns:vm NeedsUpdateVulnerability, ldn:u 65000 probe, usb:ds 5.0+ root cmds
+xspe_eval_test(horizon_hb_services ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${hz_t}/ipcmsg.lisp ${hz_t}/hb_services.lisp)
 # SwitchBrew Homebrew ABI LoaderConfig for standalone NRO boot:
 # verifies ConfigEntry records, path string, and main-thread registers
 xspe_eval_test(horizon_hbl_config ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}

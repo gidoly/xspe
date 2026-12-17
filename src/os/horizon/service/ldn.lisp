@@ -425,6 +425,10 @@
     (declare (type (unsigned-byte 32) o))
     (if (= o obj-max) rc-out-of-handles (progn (setq monitor (+ o 1)) rc-ok))))
 
+;; UNVERIFIED: Atmosphere ldn_mitm extension probe; refuse cleanly when ldn_mitm is absent
+(defipc-command "nn::ldn::detail::IUserServiceCreator" 65000 "AtmosphereCreateUserLocalCommunicationService"
+  #x0001A60B)
+
 (defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 0 "GetState"
   :outs ((state "nn::ldn::State"))
   (setq state (aref *ldn-state* (aref *obj-data* self))) rc-ok)

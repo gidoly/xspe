@@ -28,6 +28,12 @@
 (defipc-interface "nn::ns::detail::ISystemUpdateControl" :prefix "ns-suc" :fallback "stub_ok")
 (defipc-interface "nn::ns::detail::ISystemUpdateInterface" :prefix "ns-sui" :fallback "stub_ok")
 (defipc-alias "ns:su" "nn::ns::detail::ISystemUpdateInterface")
+;; UNVERIFIED: ns:vm vulnerability manager interface for homebrew checks
+(defipc-interface "nn::ns::detail::IVulnerabilityManagerInterface" :prefix "ns-vm" :services ("ns:vm") :fallback "stub_ok")
+
+(defipc-command "nn::ns::detail::IVulnerabilityManagerInterface" 1200 "NeedsUpdateVulnerability"
+  :outs ((out-raw (bytes #x1 1)))
+  (out-put out-raw 1 0) rc-ok)
 
 (defipc-command "nn::ns::detail::ISystemUpdateControl" 0 "HasDownloaded"
   :outs ((out-raw (bytes #x1 1)))
