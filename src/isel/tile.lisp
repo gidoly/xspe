@@ -920,7 +920,7 @@
                (if (integerp x)
                    (if strict (<= x n) (< x n))
                    (or (let ((w (uwidth x))) (and w (if strict (<= (1- (ash 1 w)) n) (<= (ash 1 w) n))))
-                       (multiple-value-bind (lo hi) (const-range x)
+                       (multiple-value-bind (lo hi) (range-bounds x)
                          (declare (ignore lo))
                          (and hi (if strict (<= hi n) (< hi n))))))))
             ((and (member (car g) '(< <=)) (integerp (third g)))
@@ -928,7 +928,7 @@
                (if (integerp x)
                    (if strict (>= x n) (> x n))
                    (or (let ((w (uwidth x))) (and w (if strict (>= 0 n) (> 0 n))))
-                       (multiple-value-bind (lo hi) (const-range x)
+                       (multiple-value-bind (lo hi) (range-bounds x)
                          (declare (ignore hi))
                          (and lo (if strict (>= lo n) (> lo n))))))))
             (t nil))))
@@ -1166,13 +1166,15 @@
   (defun cover-branch (x test truth kind leaves memo)
     "COVER of X, a branch of a choice on the static TEST taken when TEST is TRUTH: under what the test
      says of the ranges of what it compares (TEST-RANGES, *RANGE-FACTS*: a shift count below 32 there is
-     its five low bits, UNIFY), in a memo of its own when it says something, as a cover made under it is
-     true only in that branch"
-    (let ((facts (test-ranges test truth)))
-      (if facts
-          (let ((*range-facts* (append facts *range-facts*)))
-            (cover x kind leaves (make-hash-table :test 'equal)))
-          (cover x kind leaves memo))))
+     its five low bits, UNIFY), in a memo of its own only when it adds a new range bound (repeated or
+     already implied facts keep MEMO so cycles terminate), and nil at once when its facts contradict
+     *RANGE-FACTS* or CONST-RANGE-1"
+    (multiple-value-bind (status new-facts)
+        (filter-new-range-facts (test-ranges test truth) *range-facts* #'const-range-1-cached)
+      (cond ((eq status :contradiction) (values nil nil))
+            (new-facts (let ((*range-facts* (append new-facts *range-facts*)))
+                         (cover x kind leaves (make-hash-table :test 'equal))))
+            (t (cover x kind leaves memo)))))
 
   (defun tile-match (tile expr &optional (b :ask))
     "the bindings under which TILE's body is EXPR (UNIFY under the pair's hook where B is :ask, else B),
@@ -1253,16 +1255,21 @@
           ;; a choice made when the instruction is translated
           (when (and (null best) *static-p* (consp expr) (eq (car expr) 'if) (= (length expr) 4)
                      (funcall *static-p* (second expr)))
-            (multiple-value-bind (ca pa) (cover-branch (third expr) (second expr) t kind leaves memo)
-              (multiple-value-bind (cb pb) (cover-branch (fourth expr) (second expr) nil kind leaves memo)
-                (let ((c (and (or ca cb) (max (or ca 0) (or cb 0)))))
-                  (setf (car pending) nil)
-                  (cover-keep memo key c (and c (list :static (second expr) pa pb)))
-                  (setq *cover-cycle* (or outer *cover-cycle*)
-                        *cover-cycle-keys* (if *cover-cycle-keys*
-                                               (merge-cycle-keys *cover-cycle-keys* outer-keys)
-                                               outer-keys))
-                  (return-from cover-1 (values c (and c (list :static (second expr) pa pb))))))))
+            (let ((dec (static-decided (second expr))))
+              (multiple-value-bind (c p)
+                  (if (not (eq dec :unknown))
+                      (cover (if dec (third expr) (fourth expr)) kind leaves memo)
+                      (multiple-value-bind (ca pa) (cover-branch (third expr) (second expr) t kind leaves memo)
+                        (multiple-value-bind (cb pb) (cover-branch (fourth expr) (second expr) nil kind leaves memo)
+                          (let ((c (and (or ca cb) (max (or ca 0) (or cb 0)))))
+                            (values c (and c (list :static (second expr) pa pb)))))))
+                (setf (car pending) nil)
+                (cover-keep memo key c p)
+                (setq *cover-cycle* (or outer *cover-cycle*)
+                      *cover-cycle-keys* (if *cover-cycle-keys*
+                                             (merge-cycle-keys *cover-cycle-keys* outer-keys)
+                                             outer-keys))
+                (return-from cover-1 (values c p)))))
           ;; a 0/1 flag as a lane: select 1 or 0 on the condition
           (when (and (eq kind :u32) (consp expr) (eq (car expr) 'b2i))
             (multiple-value-bind (c plan) (cover `(if (= ,expr 1) 1 0) kind leaves memo)
@@ -1657,59 +1664,34 @@
                 (unless (and (integerp r) (<= (integer-length r) *field-immediate-max-bits*)) (return nil))
                 (setq lo (if lo (min lo r) r) hi (if hi (max hi r) r)))))))))
 
+  (defun const-range-1-cached (x)
+    "CONST-RANGE-1 with *CONST-RANGE-MEMO* when *RANGE-FACTS* is nil"
+    (if (and *const-range-memo* (consp x) (null *range-facts*))
+        (let ((m (gethash x *const-range-memo*)))
+          (if (and m (eq (first m) *uwidth-leaf*) (eq (second m) *field-widths*) (eq (third m) *range-leaf*))
+              (values (fourth m) (fifth m))
+              (multiple-value-bind (lo hi) (const-range-1 x)
+                (memo-keep *const-range-memo* x (list *uwidth-leaf* *field-widths* *range-leaf* lo hi))
+                (values lo hi))))
+        (const-range-1 x)))
+
+  (defun range-bounds (x)
+    "-> lo, hi of X from CONST-RANGE-1 and every matching entry in *RANGE-FACTS* (either bound may be nil;
+     both nil when unknown or when bounds contradict)"
+    (if (and *range-facts* (consp x))
+        (multiple-value-bind (flo fhi) (range-facts-bounds x *range-facts*)
+          (if (and (null flo) (null fhi))
+              (const-range-1-cached x)
+              (multiple-value-bind (lo hi) (const-range-1-cached x)
+                (multiple-value-bind (mlo mhi ok) (merge-range-bounds lo hi flo fhi)
+                  (and ok (values mlo mhi))))))
+        (const-range-1-cached x)))
+
   (defun const-range (x)
     "-> lo, hi of the expression X (a constant's, a field's, a sum's of them ...), or nil when
      unknown; within what *RANGE-FACTS* say of X where a choice's test bounds it"
-    (let ((fact (and *range-facts* (consp x) (cdr (assoc x *range-facts* :test #'equal)))))
-      (if (null fact)
-          (if (and *const-range-memo* (consp x) (null *range-facts*))
-              (let ((m (gethash x *const-range-memo*)))
-                (if (and m (eq (first m) *uwidth-leaf*) (eq (second m) *field-widths*) (eq (third m) *range-leaf*))
-                    (values (fourth m) (fifth m))
-                    (multiple-value-bind (lo hi) (const-range-1 x)
-                      (memo-keep *const-range-memo* x (list *uwidth-leaf* *field-widths* *range-leaf* lo hi))
-                      (values lo hi))))
-              (const-range-1 x))
-          (multiple-value-bind (lo hi) (const-range-1 x)
-            (let ((lo (if (and lo (car fact)) (max lo (car fact)) (or lo (car fact))))
-                  (hi (if (and hi (cdr fact)) (min hi (cdr fact)) (or hi (cdr fact)))))
-              (and lo hi (values lo hi)))))))
-
-  (defun test-ranges (test truth)
-    "-> ((expr lo . hi) ...): what TEST being true (TRUTH) or false says of each expression it
-     compares with a constant, through AND, OR and NOT (symexec writes (and p q) as (if p q nil)
-     and (or p q) as (if p t q) or (if p p q))"
-    (cond ((atom test) nil)
-          ((and (eq (car test) 'if) (= (length test) 4))
-           (destructuring-bind (p q r) (cdr test)
-             (cond ((and (null r) truth) (append (test-ranges p t) (test-ranges q t)))
-                   ((and (or (eq q t) (equal q p)) (not truth)) (append (test-ranges p nil) (test-ranges r nil)))
-                   (t nil))))
-          ((eq (car test) 'and) (and truth (loop for c in (cdr test) append (test-ranges c t))))
-          ((eq (car test) 'or) (and (not truth) (loop for c in (cdr test) append (test-ranges c nil))))
-          ((eq (car test) 'not) (test-ranges (second test) (not truth)))
-          ((and (member (car test) '(> < >= <= =)) (= (length test) 3))
-           (destructuring-bind (op a b) test
-             ;; the constant on the right; with it on the left the comparison reads the other way
-             (when (and (integerp a) (not (integerp b)))
-               (psetq a b b a op (case op (> '<) (< '>) (>= '<=) (<= '>=) (t op))))
-             (let ((eff (if truth op (case op (> '<=) (< '>=) (>= '<) (<= '>) (t nil)))))
-               (cond ((and (integerp b) (consp a))
-                      (case eff
-                        (> (list (list* a (1+ b) nil)))
-                        (>= (list (list* a b nil)))
-                        (< (list (list* a nil (1- b))))
-                        (<= (list (list* a nil b)))
-                        (= (list (list* a b b)))
-                        (t nil)))
-                     ((and (member eff '(< <=))
-                           (consp b) (eq (car b) '-) (= (length b) 3) (integerp (second b)))
-                      (let* ((n (second b)) (x (third b))
-                             (hi (if (eq eff '<) (1- n) n)))
-                        (list (list* (list '+ x a) nil hi)
-                              (list* (list '+ a x) nil hi))))
-                     (t nil)))))
-          (t nil)))
+    (multiple-value-bind (lo hi) (range-bounds x)
+      (and lo hi (values lo hi))))
 
   (defun range-assume (x)
     "X with each sum or difference in it that is never negative where it stands, by the tests
@@ -1947,21 +1929,13 @@
   ;; of its shapes, each covered on its own.
 
   (defun static-decided (x)
-    "t, nil, or :unknown: the value of the static test X from the ranges of
-     its operands"
+    "t, nil, or :unknown: the value of the static test X from the bounds of
+     its operands (RANGE-BOUNDS, including one-sided *RANGE-FACTS*)"
     (if (and (consp x) (member (car x) '(< <= > >= = /=)) (= (length x) 3)
              (static-p (second x)) (static-p (third x)))
-        (multiple-value-bind (l1 h1) (const-range (second x))
-          (multiple-value-bind (l2 h2) (const-range (third x))
-            (if (and l1 l2)
-                (case (car x)
-                  (< (cond ((< h1 l2) t) ((>= l1 h2) nil) (t :unknown)))
-                  (<= (cond ((<= h1 l2) t) ((> l1 h2) nil) (t :unknown)))
-                  (> (cond ((> l1 h2) t) ((<= h1 l2) nil) (t :unknown)))
-                  (>= (cond ((>= l1 h2) t) ((< h1 l2) nil) (t :unknown)))
-                  (= (cond ((and (= l1 h1 l2 h2)) t) ((or (< h1 l2) (> l1 h2)) nil) (t :unknown)))
-                  (/= (cond ((and (= l1 h1 l2 h2)) nil) ((or (< h1 l2) (> l1 h2)) t) (t :unknown))))
-                :unknown)))
+        (multiple-value-bind (l1 h1) (range-bounds (second x))
+          (multiple-value-bind (l2 h2) (range-bounds (third x))
+            (decide-comparison-from-bounds (car x) l1 h1 l2 h2)))
         :unknown))
 
   (defun static-fold (x)
