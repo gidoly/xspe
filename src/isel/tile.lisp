@@ -1331,7 +1331,7 @@
                                  (let ((*walk-static* (1+ *walk-static*)))
                                    (list (walk (third p) kind (cons (list p 1) path))
                                          (walk (fourth p) kind (cons (list p 2) path))))))
-                       ((not (member kind '(:i64 :v128)))
+                       ((not (member kind '(:i64 :v128 :v256)))
                         (when (and enter (not (member (car p) '(:leaf :call)))) (funcall enter p kind))
                         (funcall fn p kind t (and (not (member (car p) '(:leaf :call))) (operands p path))))
                        ((known (key-of kind p) path) (funcall fn p kind nil nil))

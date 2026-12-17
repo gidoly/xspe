@@ -51,19 +51,24 @@
             (error "the build CPU cannot run ~S" name))))
   (defun pool-operand-form-p (op i)
     "may operand I of the plain form OP be the block's pool, read where it
-     lies: its r/m, 128 bits of memory there, only read, and no immediate
-     after the displacement (REC-X86-POOL patches the code's last four
-     bytes)?"
+     lies: its r/m, 128 or unaligned 256 bits of memory there, only read, and no
+     immediate after the displacement (REC-X86-POOL / REC-X86-POOL256 patches
+     the code's last four bytes)?"
     (and (symbolp op)
          (let* ((tile (isel::x86-tile-of op))
                 (form (and tile (not (getf tile :mem)) (x86-form-host-p op) (find-x86-form op)))
                 (ops (and form (x86f-operands form)))
-                (o (and ops (find (nth i (getf tile :params)) ops :key #'first))))
-           (and o (eq o (isa.x86::x86-mem-operand ops)) (= (isa.x86::x86-mem-width o) 128)
+                (o (and ops (find (nth i (getf tile :params)) ops :key #'first)))
+                (w (and o (isa.x86::x86-mem-width o))))
+           (and o (eq o (isa.x86::x86-mem-operand ops))
+                (or (= w 128)
+                    (and (= w 256)
+                         (fboundp 'isel::x86-unaligned-memory-p)
+                         (funcall 'isel::x86-unaligned-memory-p form)))
                 (not (member (fifth o) '(:w :rw)))
                 (notany (lambda (f)
-                          (destructuring-bind (w pos) (isa.x86::x86-enc-field f)
-                            (/= (ldb (byte w pos) (x86f-enc form)) 0)))
+                          (destructuring-bind (fw pos) (isa.x86::x86-enc-field f)
+                            (/= (ldb (byte fw pos) (x86f-enc form)) 0)))
                         '(isa.x86::imm isa.x86::imm2 isa.x86::is4))))))
   (defvar *op-steps* (make-hash-table :test 'equal) "tile operation -> OP-STEPS of it")
   (defun op-steps (op)
@@ -113,6 +118,10 @@
           ((and (member (car expr) '(logand logior logxor + * min max)) (= (length expr) 3))
            (or (and (equal (second expr) a) (equal (third expr) b))
                (and (equal (second expr) b) (equal (third expr) a))))
+          ((and (eq (car expr) 'dpb) (= (length expr) 4)
+                (equal (third expr) '(byte 128 128)))
+           (and (symmetric-2-expr-p (second expr) `(core:bit-field ,a 128 128) `(core:bit-field ,b 128 128))
+                (symmetric-2-expr-p (fourth expr) `(core:wrap 128 ,a) `(core:wrap 128 ,b))))
           ((and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr))
                 (eq (car (second expr)) '=) (= (length (second expr)) 3))
            (let ((t1 (second (second expr))) (t2 (third (second expr))))
@@ -123,7 +132,7 @@
   (defvar *comm-pool-swap* (make-hash-table :test 'eq) "x86 op -> COMM-POOL-SWAP-P")
   (defun comm-pool-swap-p (op)
     "may a 2-operand x86 form OP commute its operands so a pool constant at operand 0 moves into
-     operand 1's 128-bit memory operand (derived declaratively from the tile's :body)?"
+     operand 1's 128-bit or unaligned 256-bit memory operand (derived declaratively from the tile's :body)?"
     (if (not (symbolp op))
         nil
         (multiple-value-bind (v hit) (gethash op *comm-pool-swap*)
@@ -151,19 +160,25 @@
                      (let ((a (pool-operands (third plan))) (b (pool-operands (fourth plan))))
                        (if (and (eq a (third plan)) (eq b (fourth plan))) plan (list :static (second plan) a b)))
                      (destructuring-bind (op rkind okinds &rest children) (cdr plan)
-                       (if (and (= (length children) 2)
-                                (eq (first okinds) :v128) (eq (second okinds) :v128)
-                                (pool-leaf-p (first children) :v128) (not (mem-leaf-p (first children)))
-                                (not (pool-leaf-p (second children) :v128))
-                                (comm-pool-swap-p op))
-                           (list :op op rkind okinds (pool-operands (second children))
-                                 (list :leaf (list :pool (second (first children)))))
-                           (let ((new (loop for c in children for k in okinds for i from 0
-                                            collect (if (and (eq k :v128) (pool-leaf-p c k) (not (mem-leaf-p c))
-                                                             (pool-operand-form-p op i))
-                                                        (list :leaf (list :pool (second c)))
-                                                        (pool-operands c)))))
-                             (if (every #'eq new children) plan (list* :op op rkind okinds new))))))))))
+                       (flet ((as-pool-mem (c k)
+                                (if (eq k :v256)
+                                    (list :leaf (cons :pool256-mem (cdr (second c))))
+                                    (list :leaf (list :pool (second c))))))
+                         (let ((k0 (first okinds)))
+                           (if (and (= (length children) 2)
+                                    (member k0 '(:v128 :v256)) (eq (second okinds) k0)
+                                    (pool-leaf-p (first children) k0) (not (mem-leaf-p (first children)))
+                                    (not (pool-leaf-p (second children) k0))
+                                    (comm-pool-swap-p op))
+                               (list :op op rkind okinds (pool-operands (second children))
+                                     (as-pool-mem (first children) k0))
+                               (let ((new (loop for c in children for k in okinds for i from 0
+                                                collect (if (and (member k '(:v128 :v256))
+                                                                 (pool-leaf-p c k) (not (mem-leaf-p c))
+                                                                 (pool-operand-form-p op i))
+                                                            (as-pool-mem c k)
+                                                            (pool-operands c)))))
+                                 (if (every #'eq new children) plan (list* :op op rkind okinds new))))))))))))
   (defun bitwise-2-expr-kind (expr a b)
     "classify a 2-operand :v128 bitwise tile body EXPR over params A, B:
      :and, :or, :xor, :andn ((~a)&b), :andn-rev (a&(~b)), or nil"
@@ -351,8 +366,58 @@
                                        (let ((new (mapcar #'fuse children)))
                                          (if (every #'eq new children) p (list* :op op rkind okinds new)))))))))))
             (mapcar (lambda (w) (cons (car w) (fuse (cdr w)))) writes)))))
+  (defun fuse-256-writes (writes)
+    "pair compatible independent :gpr :v128 writes into a single :pair :v256 write using ISEL::FUSE-256-PLAN-PAIR
+     whenever the x86 host has 256-bit pair-fusion forms and pairing strictly reduces cost"
+    (let ((host (and (not (rec-i386-p))
+                     (find-package :isel)
+                     (fboundp 'isel::isel-host)
+                     (fboundp 'isel::fuse-256-plan-pair)
+                     (funcall 'isel::isel-host :x86))))
+      (if (not (and host (getf host :pair-256-form)))
+          writes
+          (let ((cands (loop for w in writes for idx from 0
+                             when (and (consp (car w)) (eq (caar w) :gpr)
+                                       (consp (cdr w)) (eq (car (cdr w)) :op) (eq (third (cdr w)) :v128))
+                               collect idx)))
+            (if (< (length cands) 2)
+                writes
+                (let ((vec (coerce writes 'vector))
+                      (used (make-hash-table :test 'eql))
+                      (pairs (make-hash-table :test 'eql)))
+                  (loop for rest on cands
+                        for i = (car rest)
+                        unless (gethash i used)
+                          do (let* ((wi (aref vec i))
+                                    (gi (second (car wi)))
+                                    (best-j nil)
+                                    (best-plan nil)
+                                    (best-gain 0))
+                               (dolist (j (cdr rest))
+                                 (unless (gethash j used)
+                                   (let* ((wj (aref vec j))
+                                          (gj (second (car wj))))
+                                     (unless (eql gi gj)
+                                       (multiple-value-bind (fp fc uc)
+                                           (funcall 'isel::fuse-256-plan-pair host (cdr wi) (cdr wj))
+                                         (when (and fp (> (- uc fc) best-gain))
+                                           (setq best-j j best-plan fp best-gain (- uc fc))))))))
+                               (when best-j
+                                 (setf (gethash i used) t
+                                       (gethash best-j used) t
+                                       (gethash i pairs) (cons (list :pair (car wi) (car (aref vec best-j)))
+                                                               best-plan)))))
+                  (if (= (hash-table-count pairs) 0)
+                      writes
+                      (loop for i below (length vec)
+                            for paired = (gethash i pairs)
+                            if paired collect paired
+                            else unless (gethash i used) collect (aref vec i)))))))))
+
   (defun writes-pool-operands (writes)
-    (ternlog-fuse-writes (mapcar (lambda (w) (cons (car w) (pool-operands (cdr w)))) writes)))
+    (ternlog-fuse-writes
+     (mapcar (lambda (w) (cons (car w) (pool-operands (cdr w))))
+             (fuse-256-writes writes))))
   (defun byte-operands (ops mem)
     "a bit per 8-bit general register operand of a form's OPS: 1 its :reg,
      2 its :rm (not when MEM: the r/m is memory). On IA-32 such an operand
@@ -399,10 +464,10 @@
                               (setf (nth i out) v)
                               (when (and (eql spill 2) (not static) v (< at (length order))
                                          (spill-operand-p c k (getf (cdr share) :roots) (not last-repeat)))
-                                (let ((slot (getf (cdr share) :opnext)) (code (if (eq k :v128) 1 0)))
+                                (let ((slot (getf (cdr share) :opnext)) (code (if (member k '(:v128 :v256)) 1 0)))
                                   (setf (getf (cdr share) :opnext) (1+ slot))
                                   (push `(rec-spill-out ,slot ,code ,v) forms)
-                                  (push (if (eq k :v128) `(rec-vtemp-free ,v 255) `(rec-temp-free ,v 255)) forms)
+                                  (push (if (member k '(:v128 :v256)) `(rec-vtemp-free ,v 255) `(rec-temp-free ,v 255)) forms)
                                   (push (list i slot code) stored)))))
                    (dolist (e (reverse stored))
                      (destructuring-bind (i slot code) e
@@ -412,7 +477,21 @@
                    (when stored (decf (getf (cdr share) :opnext) (length stored)))
                    out))
                (leaf (x kind)
-                 (cond ((eq kind :v128)
+                 (cond ((eq kind :v256)
+                        (let ((v (new-var 'u8)))
+                          (cond ((and (consp x) (eq (car x) :pair))
+                                 (push `(setq ,v (rec-vpair-in ,(second x) ,(third x))) forms))
+                                ((and (consp x) (eq (car x) :pool256))
+                                 (let ((c0 (new-var '(unsigned-byte 128)))
+                                       (c1 (new-var '(unsigned-byte 128))))
+                                   (push `(setq ,c0 (wrap 128 ,(second x))) forms)
+                                   (push `(setq ,c1 (wrap 128 ,(third x))) forms)
+                                   (push `(setq ,v (rec-vconst256-in (ldb (byte 64 64) ,c1) (ldb (byte 64 0) ,c1)
+                                                                    (ldb (byte 64 64) ,c0) (ldb (byte 64 0) ,c0)))
+                                         forms)))
+                                (t (error "no emitter for the 256-bit leaf ~S" x)))
+                          v))
+                       ((eq kind :v128)
                         (let ((v (new-var 'u8)))
                           (cond ((and (consp x) (eq (car x) :reg))
                                  (push `(setq ,v (rec-vec-in ,(second x))) forms))
@@ -568,7 +647,7 @@
                  "P's result: computed (NODE-1), or the register of the same subplan computed before, or
                   under the spill (VARIANT-SPILL) that subplan loaded back from its slot"
                  (let* ((key (cons kind p))
-                        (uses (and share (member kind '(:i64 :v128 :k64)) (not (eq (car p) :static))
+                        (uses (and share (member kind '(:i64 :v128 :v256 :k64)) (not (eq (car p) :static))
                                    (cdr (assoc key (getf (cdr share) :uses) :test #'equal))))
                         ;; under the spill a leaf is read again where it lives, held by no register
                         (shared (and uses (> uses 1) (not (and (eql spill 2) (eq (car p) :leaf)))))
@@ -583,7 +662,7 @@
                                            (getf (cdr share) :defs)))))
                    (cond ((and spilled def)
                           (let ((v (new-var 'u8)))
-                            (push `(setq ,v (rec-spill-in ,(third def) ,(if (eq kind :v128) 1 0))) forms)
+                            (push `(setq ,v (rec-spill-in ,(third def) ,(if (member kind '(:v128 :v256)) 1 0))) forms)
                             (setq last-repeat t)
                             v))
                          (spilled
@@ -596,7 +675,7 @@
                             (unless (find key (getf (cdr share) :defs) :key #'first :test #'equal)
                               (let ((slot (getf (cdr share) :next)))
                                 (setf (getf (cdr share) :next) (1+ slot))
-                                (push `(rec-spill-out ,slot ,(if (eq kind :v128) 1 0) ,r) forms)
+                                (push `(rec-spill-out ,slot ,(if (member kind '(:v128 :v256)) 1 0) ,r) forms)
                                 (push (list key path slot :spill) (getf (cdr share) :defs))))
                             (setq last-repeat nil)
                             r))
@@ -612,7 +691,7 @@
                             (when (= (fourth def) 0)
                               (if (some (lambda (f) (member key (car f) :test #'equal)) frames)
                                   (setf (fourth def) nil)
-                                  (push `(,(ecase kind (:v128 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin))
+                                  (push `(,(ecase kind ((:v128 :v256) 'rec-vunpin) (:k64 'rec-kunpin) (:i64 'rec-unpin))
                                           ,(third def))
                                         forms))))
                           (when (and shared frames) (push key (car (first frames))))
@@ -625,7 +704,7 @@
                             ;; one register a shared value: an occurrence its first does not
                             ;; always precede is computed again, as a tree's
                             (when (and shared (not (find key (getf (cdr share) :defs) :key #'first :test #'equal)))
-                              (push `(,(ecase kind (:v128 'rec-vpin) (:k64 'rec-kpin) (:i64 'rec-pin)) ,r) forms)
+                              (push `(,(ecase kind ((:v128 :v256) 'rec-vpin) (:k64 'rec-kpin) (:i64 'rec-pin)) ,r) forms)
                               (push (list key path r (and (null path) (1- uses))) (getf (cdr share) :defs)))
                             (setq last-repeat nil)
                             r)))))
@@ -670,10 +749,12 @@
                              (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops))
                              (store (and mem (eq mem (first dest))))
                              (vec (eq rkind :v128))
+                             (vec256 (eq rkind :v256))
+                             (any-vec (or vec vec256))
                              (kreg (eq rkind :k64))
                              (evex (and (> +rec-nvalias-extra+ 0) ; IA-32 builds have no EVEX field
                                          (= (isa.x86::x86e isa.x86::evex (isa.x86::x86f-enc form)) 1)))
-                             (bounce (and (> +rec-nvalias-extra+ 0) (not evex) (or vec (member :v128 okinds))))
+                             (bounce (and (> +rec-nvalias-extra+ 0) (not evex) (or any-vec (member :v128 okinds))))
                              (call-args (if bounce
                                             (loop for a in args for k in okinds
                                                   collect (if (and a (eq k :v128)) (new-var 'u8) a))
@@ -685,8 +766,11 @@
                              (rwin (let ((i (position (first dest) params)))
                                      (if i (nth i call-args) 255)))
                              (r (if store nil (new-var 'u8)))
-                             (spilled-pool (and pool (const-slot (second (second pool)))))
-                             (c (and pool (not spilled-pool) (new-var '(unsigned-byte 128)))))
+                             (pool256 (and pool (eq (car (second pool)) :pool256-mem)))
+                             (spilled-pool (and pool (not pool256) (const-slot (second (second pool)))))
+                             (c (and pool (not pool256) (not spilled-pool) (new-var '(unsigned-byte 128))))
+                             (c0 (and pool256 (new-var '(unsigned-byte 128))))
+                             (c1 (and pool256 (new-var '(unsigned-byte 128)))))
                         (when (> (length regargs) 2)
                           (error "~S: more than two register inputs" op))
                         ;; a form with no EVEX encoding names no XMM register from 16 up (a VEX one keeps the low
@@ -697,9 +781,12 @@
                                 when (and a (eq k :v128))
                                   do (push `(setq ,ca (rec-vlow ,a)) forms)))
                         (when c (push `(setq ,c (wrap 128 ,(second (second pool)))) forms))
+                        (when pool256
+                          (push `(setq ,c0 (wrap 128 ,(second (second pool)))) forms)
+                          (push `(setq ,c1 (wrap 128 ,(third (second pool)))) forms))
                         (unless store
-                          (push `(setq ,r (,(cond (vec 'rec-vdest) (kreg 'rec-kdest) (t 'rec-dest))
-                                           ,(if (and bounce vec) `(rec-vlow-want ,want) want)
+                          (push `(setq ,r (,(cond (vec256 'rec-vdest256) (vec 'rec-vdest) (kreg 'rec-kdest) (t 'rec-dest))
+                                           ,(if (and bounce any-vec) `(rec-vlow-want ,want) want)
                                            ,rwin ,(or (first regargs) 255) ,(or (second regargs) 255)))
                                 forms))
                         (flet ((role (role)
@@ -713,6 +800,12 @@
                           (push (cond (spilled-pool
                                        ;; the r/m is the value where the spill copied it
                                        `(rec-x86-spill (x86-form-index ,name) ,(role :reg) ,spilled-pool ,(role :vvvv)))
+                                      (pool256
+                                       ;; the r/m is the 256-bit value in the block's pool (low 128 first)
+                                       `(rec-x86-pool256 (x86-form-index ,name) ,(role :reg)
+                                                         (ldb (byte 64 64) ,c1) (ldb (byte 64 0) ,c1)
+                                                         (ldb (byte 64 64) ,c0) (ldb (byte 64 0) ,c0)
+                                                         ,(role :vvvv)))
                                       (pool
                                        ;; the r/m is the value in the block's pool
                                        `(rec-x86-pool (x86-form-index ,name) ,(role :reg)
@@ -744,8 +837,8 @@
                         ;; a high alias into a low temporary for this form alone.
                         (loop for a in args for ca in call-args for k in okinds
                               do (cond ((null a))
-                                       ((eq k :i64) (push `(rec-temp-free ,a ,(if (or vec kreg) 255 (or r 255))) forms))
-                                       ((eq k :v128) (push `(rec-vtemp-free ,ca ,(if vec r 255)) forms))
+                                       ((eq k :i64) (push `(rec-temp-free ,a ,(if (or any-vec kreg) 255 (or r 255))) forms))
+                                       ((member k '(:v128 :v256)) (push `(rec-vtemp-free ,ca ,(if any-vec r 255)) forms))
                                        ((eq k :k64) (push `(rec-ktemp-free ,a ,(if kreg r 255)) forms))))
                         r))))))
         (let ((root (node plan kind want)))

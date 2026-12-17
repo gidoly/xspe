@@ -15,6 +15,9 @@
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(lane-access lane-price lane-preserve-price
+            lane-write-zeroes-upper-p lane-upper-clobber-p
+            host-pair-256-form host-pair-256-tile-of))
 
   (defun lane-reference (op w lsb)
     "the expression of OP (:get or :put) of a W-bit lane at LSB of U, V the value put"
@@ -99,4 +102,18 @@
     (let ((fn (host-entry host :upper-clobber-p nil)))
       (and fn (if model-p
                   (funcall fn model)
-                  (funcall fn))))))
+                  (funcall fn)))))
+
+  (defun host-pair-256-form (host op128 &optional (model nil model-p))
+    "-> (values op256 cost256 tile256): the cheapest semantically proved 256-bit fusion form of HOST
+     (under MODEL when supplied) that executes OP128 independently on both 128-bit lanes, or nil"
+    (let ((fn (host-entry host :pair-256-form nil)))
+      (when fn
+        (if model-p
+            (funcall fn op128 model)
+            (funcall fn op128)))))
+
+  (defun host-pair-256-tile-of (host op256)
+    "-> the :v256 tile plist of HOST for 256-bit fusion form OP256, or nil"
+    (let ((fn (host-entry host :pair-256-tile-of nil)))
+      (and fn (funcall fn op256)))))

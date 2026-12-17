@@ -661,6 +661,7 @@
     (cond ((eq kind :i64) `(wrap 64 ,x))
           ((eq kind :k64) `(wrap 64 ,x))
           ((eq kind :v128) `(wrap 128 ,x))
+          ((eq kind :v256) `(wrap 256 ,x))
           ((eq kind :space) x)
           ((and (consp kind) (eq (car kind) :imm))
            (if (eq (third kind) :sext)
@@ -695,7 +696,8 @@
         (values (gethash op (cdr (setq *x86-scalar-tiles-by-op*
                                        (x86-tiles-by-op (x86-scalar-tiles) *x86-scalar-tiles-by-op*)))))
         (values (gethash op (cdr (setq *x86-tiles-by-op* (x86-tiles-by-op (x86-tiles) *x86-tiles-by-op*)))))
-        (and (consp op) (eq (car op) :div) (find op (x86-div-tiles) :key (lambda (tl) (getf tl :op)) :test #'equal))))
+        (and (consp op) (eq (car op) :div) (find op (x86-div-tiles) :key (lambda (tl) (getf tl :op)) :test #'equal))
+        (and (fboundp 'x86-pair-256-tile-of) (x86-pair-256-tile-of op))))
 
   (defun x86-plan-ops (plan)
     "the tile names a plan uses"
@@ -791,6 +793,12 @@
            (if (and (consp expr) (eq (car expr) :reg))
                0
                (x86-cost 'isa.x86::movdqu.xmm.xmm/m128 kind)))
+          ((eq kind :v256)
+           (if (and (consp expr) (eq (car expr) :pair))
+               0
+               (if (isa.x86:x86-form-host-p 'isa.x86::vmovdqu.ymm.ymm/m256)
+                   (x86-cost 'isa.x86::vmovdqu.ymm.ymm/m256 kind)
+                   (x86-cost 'isa.x86::movdqu.xmm.xmm/m128 kind))))
           ((not (eq kind :i64)) 0)
           ((and (consp expr) (member (car expr) '(:reg :call-result))) 0)
           ((and (consp expr) (member (car expr) '(:slot :fpr :rf))) (x86-cost 'isa.x86::mov.r64.r/m64 kind))
@@ -1784,6 +1792,7 @@
     :operand x86-operand-value :lane-cover x86-vec-lane-cover :imm-forms x86-imm-forms :lane-forms x86-lane-forms
     :lane-form-runs-p x86-lane-form-runs-p :lane-write-zeroes-p x86-lane-write-zeroes-p
     :upper-clobber-p x86-upper-clobber-p
+    :pair-256-form x86-pair-256-form :pair-256-tile-of x86-pair-256-tile-of
     :memory (:order :le :read le-mem :write le-store :address-width 32 :space-read x86-smem :space-write x86-sstore)
     :emitter (:rec "GEN-EMITTER")))
 

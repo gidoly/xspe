@@ -217,13 +217,16 @@
 
   (defun mem-leaf-p (p)
     "a value of the pool a form reads from memory (POOL-OPERANDS)"
-    (and (eq (car p) :leaf) (consp (second p)) (eq (car (second p)) :pool)))
+    (and (eq (car p) :leaf) (consp (second p)) (member (car (second p)) '(:pool :pool256-mem))))
 
   (defun pool-leaf-p (p kind)
-    "a 128-bit static leaf: a value of the block's constant pool, loaded
+    "a 128-bit or 256-bit static leaf: a value of the block's constant pool, loaded
      into a register or read where it lies (MEM-LEAF-P)"
-    (and (eq (car p) :leaf) (eq kind :v128)
-         (or (mem-leaf-p p) (not (and (consp (second p)) (keywordp (car (second p))))))))
+    (and (eq (car p) :leaf)
+         (or (and (eq kind :v128)
+                  (or (mem-leaf-p p) (not (and (consp (second p)) (keywordp (car (second p)))))))
+             (and (eq kind :v256) (consp (second p))
+                  (member (car (second p)) '(:pool256 :pool256-mem))))))
 
   (defun pool-leaf-value (p)
     (if (mem-leaf-p p) (second (second p)) (second p)))
@@ -282,6 +285,8 @@
                        ((eq (car p) :leaf)
                         (let ((x (second p)))
                           (cond ((and (eq k class) (consp x) (eq (car x) :reg)) (list (second x)))
+                                ((and (eq class :v128) (eq k :v256) (consp x) (eq (car x) :pair))
+                                 (list (second x) (third x)))
                                 ;; a :join view's register whose low part is a GPR (GEN-JOIN): that GPR
                                 ((and (eq class :i64) (consp x) (eq (car x) :rf) (cddr x) (gen-join (second x)))
                                  (list (third x))))))
@@ -296,11 +301,15 @@
                                   v)))))))
         (walk plan kind))))
 
+  (defun plan-class-match-p (kind class)
+    "does plan node kind KIND allocate registers from scratch class CLASS?"
+    (or (eq kind class) (and (eq class :v128) (eq kind :v256))))
+
   (defun plan-temps-1 (plan kind class memo)
     "-> the most scratch registers of CLASS PLAN (a value of KIND) holds at once,
      and how many its result holds (0 or 1), memoized in MEMO"
     (cond ((or (null plan) (eq (car plan) :call)) (values 0 0))
-          ((eq (car plan) :leaf) (if (and (eq kind class) (not (mem-leaf-p plan))) (values 1 1) (values 0 0)))
+          ((eq (car plan) :leaf) (if (and (plan-class-match-p kind class) (not (mem-leaf-p plan))) (values 1 1) (values 0 0)))
           (t (let ((hit (assoc (cons kind class) (gethash plan memo) :test #'equal)))
                (if hit
                    (values (cadr hit) (cddr hit))
@@ -308,7 +317,7 @@
                        (if (eq (car plan) :static)
                            (let ((a (plan-temps-1 (third plan) kind class memo))
                                  (b (plan-temps-1 (fourth plan) kind class memo)))
-                             (values (max a b) (if (eq kind class) 1 0)))
+                             (values (max a b) (if (plan-class-match-p kind class) 1 0)))
                            (let* ((need 0) (held 0)
                                   (needs (loop for c in (cddddr plan) for k in (fourth plan)
                                                collect (multiple-value-list (plan-temps-1 c k class memo))))
@@ -326,9 +335,9 @@
                                (return-from plan-temps-1
                                  (if (eq class :v128)
                                      (values (max need (max 1 (count-if #'identity (getf (tile-of (second plan)) :widths)))) 0)
-                                     (values (max need held 1) (if (eq kind class) 1 0)))))
+                                     (values (max need held 1) (if (plan-class-match-p kind class) 1 0)))))
                              (let ((vbounce (if (eq class :v128) (non-evex-vec-bounce-count plan) 0)))
-                             (cond ((not (eq kind class)) (values (max need (+ held vbounce)) 0))
+                             (cond ((not (plan-class-match-p kind class)) (values (max need (+ held vbounce)) 0))
                                    ;; a form with fixed registers (MUL's RAX and RDX, a shift's CL): its
                                    ;; result passes over them, an operand may be copied out (FIXED-TEMPS)
                                    ((fixed-temps (second plan)) (values (max need (+ held (fixed-temps (second plan)))) 1))
@@ -371,6 +380,7 @@
     (cond ((eq (car target) :store) :effect)
           ((eq (car target) :call) :call)
           ((eq (car target) :call-arg) :i64)
+          ((eq (car target) :pair) :v256)
           ((member (car target) '(:gpr-then :word :word-then)) :i64)
           ((and plan (eq (car plan) :op)) (third plan))
           (isel::*prove-isa* (isel::write-kind target))
@@ -512,8 +522,8 @@
                (prog1
                 (cond ((eq first :static)
                        ;; its register is a branch's: freed by its reader only if either's would be
-                       (if (eq kind class) (min (or (first args) 1) (or (second args) 1)) 0))
-                      ((not (eq kind class))
+                       (if (plan-class-match-p kind class) (min (or (first args) 1) (or (second args) 1)) 0))
+                      ((not (plan-class-match-p kind class))
                        (unless (or (eq (car p) :leaf) (null first))
                          (let ((vbounce (if (eq class :v128) (non-evex-vec-bounce-count p) 0)))
                            (take vbounce)
@@ -860,7 +870,8 @@
     "may WRITES' plans take the spill: the guest's state has a spill area, the host is x86-64, no write is
      a call's or a trap's, and no plan has a result in an implicit register or a division?"
     (and (> (rec-gen-spill-slots) 0) (eq (rec-host-key) :x86-64)
-         (notany (lambda (w) (member (caar w) '(:call :call-arg :trap))) writes)
+         (notany (lambda (w) (member (caar w) '(:call :call-arg :trap :pair))) writes)
+         (notany (lambda (w) (eq (plan-kind (car w) (cdr w)) :v256)) writes)
          (notany (lambda (w) (> (plan-count (cdr w) (lambda (p kind)
                                                       (declare (ignore kind))
                                                       (and (eq (car p) :op) (implicit-result-p (second p)))))
@@ -1234,8 +1245,9 @@
                             (remove-if (lambda (w) (member (caar w) '(:call :call-arg))) writes)
                             writes))
            (main (remove-if #'then-write-p rest-writes))
-           (single (and (not calls) (= (count :gpr main :key #'caar) 1) (null (remove :gpr main :key #'caar))
-                        (member (plan-kind (car (first main)) (cdr (first main))) '(:i64 :v128))))
+           (single (and (not calls) (= (length main) 1)
+                        (member (caar (first main)) '(:gpr :pair))
+                        (member (plan-kind (car (first main)) (cdr (first main))) '(:i64 :v128 :v256))))
            (order (append (remove :store main :key #'caar) (remove-if-not (lambda (w) (eq (caar w) :store)) main)
                           (remove-if-not #'then-write-p rest-writes)))
            (stores (loop for w in writes sum (plan-count (cdr w) #'space-store-p)))
@@ -1272,7 +1284,12 @@
                      (multiple-value-bind (forms root vs)
                          (gen-plan plan kind
                                    (if single
-                                       (if (eq kind :v128) `(rec-vec-want ,(second target)) `(rec-gpr-want ,(second target)))
+                                       (cond ((eq kind :v256)
+                                              (if (eq (car target) :pair)
+                                                  `(rec-vpair-want ,(second (second target)) ,(second (third target)))
+                                                  255))
+                                             ((eq kind :v128) `(rec-vec-want ,(second target)))
+                                             (t `(rec-gpr-want ,(second target))))
                                        255)
                                    share
                                    ;; a write left out under a static test: what it computes is not there for the others
@@ -1295,9 +1312,13 @@
                                    root sv
                                    staged (+ staged 1))))
                          (let ((out (unless no-commit
-                                    (if (eq kind :v128)
+                                    (if (member kind '(:v128 :v256))
                                         (case (car target)
                                           (:gpr `((rec-vec-out ,(second target) ,root)))
+                                          (:pair (let ((t0 (second target)) (t1 (third target)))
+                                                   (unless (and (eq (car t0) :gpr) (eq (car t1) :gpr))
+                                                     (error "no emitter for the 256-bit pair target ~S" target))
+                                                   `((rec-vpair-out ,(second t0) ,(second t1) ,root))))
                                           (:slot `((rec-vstate-out (rec-state-off ,(second target)) ,root)))
                                           (:rf (let ((hi (gen-join (second target))))
                                                  (if hi
@@ -1379,8 +1400,11 @@
                       (mapcan (lambda (w) (plan-gprs (cdr w) (plan-kind (car w) (cdr w)) :v128)) writes)))
              (vwrites (remove-duplicates
                        (loop for w in writes
-                             when (and (eq (caar w) :gpr) (eq (plan-kind (car w) (cdr w)) :v128))
-                               collect (second (car w)))))
+                             for k = (plan-kind (car w) (cdr w))
+                             when (and (eq (caar w) :gpr) (eq k :v128))
+                               collect (second (car w))
+                             when (and (eq (caar w) :pair) (eq k :v256))
+                               append (list (second (second (car w))) (second (third (car w)))))))
              (vgprs (remove-duplicates (append vwrites vreads))))
         ;; a variant with no store: the test after its last plan
         (when (and trap (not trap-tested))

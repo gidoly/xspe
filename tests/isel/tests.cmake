@@ -490,6 +490,11 @@ xspe_eval_test(isel_x86tileof ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/x86t
 xspe_eval_test(isel_lanes ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/lanes.lisp)
 # a host's vector slots as regclass's file model (src/isel/slotmodel.lisp), and fixed placements solved on it
 xspe_eval_test(isel_slotmodel ${isel_ppcx86_lisp} ${XSPE_A64_EL0} ${CMAKE_CURRENT_LIST_DIR}/slotmodel.lisp)
+# 256-bit pair-fusion form discovery, block fusion, and (c0) lane-0/barrier slotmodel placement weights (2(c1))
+add_test(NAME isel_vecfusion256
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/isel_vecfusion256.rsp --eval ${xspe_ctil_cache_args}
+        ${isel_ppcx86_lisp} ${XSPE_A64_EL0} ${CMAKE_CURRENT_LIST_DIR}/vecfusion256.lisp)
+set_tests_properties(isel_vecfusion256 PROPERTIES PASS_REGULAR_EXPRESSION "vecfusion256: PASS")
 # MIPS -> MIPS: the R5900 as its own host and as the R3000A's (src/isel/mips.lisp,
 # mipsmips.lisp), every covering against the guest instruction on random inputs
 # (not in a build whose machine maps MIPS memory, XSPE_MIPS_BUS: the loads and

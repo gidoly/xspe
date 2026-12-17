@@ -506,6 +506,11 @@ set(rec_spu ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${rec_core}/p
 xspe_eval_test(rec_spuenc ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${rec_spu} ${rec_t}/spuenc.lisp)
 # its SPU plan search (spuglue.lisp's, in the pinned selection)
 xspe_search_fixture(rec_spuenc_search TESTS rec_spuenc INPUT ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${rec_spu})
+# 256-bit pair fusion, :pool256-mem constants, :park lane-0 preservation, and x86-64 decode checks (2(c1))
+add_test(NAME rec_vecfusion256
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/rec_vecfusion256.rsp --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${rec_spu} ${rec_t}/vecfusion256.lisp)
+set_tests_properties(rec_vecfusion256 PROPERTIES PASS_REGULAR_EXPRESSION "rec_vecfusion256: PASS")
 # SPU channel call lowering (rdch, wrch, rchcnt) through spux86.lisp: decode, block formation,
 # stall/resume, outbound mbox, MFC DMA, halt, and lockstep checks against the interpreter
 set(rec_spu_full ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86}
