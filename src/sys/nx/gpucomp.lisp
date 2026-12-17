@@ -818,13 +818,16 @@
          nil))))
 
 (defmacro mx-define-sm86-compute-runner ()
-  (if (not (find-package :isa.sm86))
-      '(defun mx-comp-launch (p ch)
-         "GA10F (Switch 2) compute dispatches require ISA.SM86."
-         (declare (type present:present p) (type (unsigned-byte 32) ch) (ignorable p ch))
-         nil)
-      (flet ((op (name)
-               (core::insn-index (core::find-insn 'isa.sm86::sm86 (intern (symbol-name name) :isa.sm86)))))
+  (let ((pkg (find-package :isa.sm86)))
+    (if (not pkg)
+        '(defun mx-comp-launch (p ch)
+           "GA10F (Switch 2) compute dispatches require ISA.SM86."
+           (declare (type present:present p) (type (unsigned-byte 32) ch) (ignorable p ch))
+           nil)
+        (flet ((s (name)
+                 (or (find-symbol name pkg) (error "isa.sm86 lacks ~A" name))))
+          (flet ((op (name)
+                   (core::insn-index (core::find-insn (s "SM86") (s (symbol-name name))))))
         (let ((bar-op (op 'bar))
               (ldg-op (op 'ldg))
               (ldg-nou-op (op 'ldg-nou))
@@ -864,7 +867,7 @@
                (prog-max 0 :type (unsigned-byte 32))
                (wr-lo #xFFFFFFFFFFFFFFFF :type (unsigned-byte 64))
                (wr-hi 0 :type (unsigned-byte 64))
-               (lane (isa.sm86:make-sm86) :type isa.sm86:sm86))
+               (lane (,(s "MAKE-SM86")) :type ,(s "SM86")))
              (declaim (type mx-sm86-comp-state *mx-sm86-comp*))
              (defparameter *mx-sm86-comp* (make-mx-sm86-comp-state))
 
@@ -880,7 +883,7 @@
                                    (ash (mx-gpu-read32 (+ ea 4)) 32)
                                    (ash (mx-gpu-read32 (+ ea 8)) 64)
                                    (ash (mx-gpu-read32 (+ ea 12)) 96)))
-                        (dec (isa.sm86:sm86-decode w)))
+                        (dec (,(s "SM86-DECODE") w)))
                    (declare (type (unsigned-byte 64) ea) (type (unsigned-byte 128) w) (type (unsigned-byte 32) dec))
                    (setf (aref (mxs-prog-word st) pc) w
                          (aref (mxs-prog-op st) pc) dec)
@@ -946,9 +949,9 @@
                       (step 0))
                  (declare (type (unsigned-byte 32) tbase wbase ubase step))
                  (dotimes (i 63)
-                   (setf (aref isa.sm86:*sm86-ur* i) (aref ur-arr (+ ubase i))))
-                 (setf (aref isa.sm86:*sm86-ur* 63) 0
-                       isa.sm86:*sm86-up* (logior (aref up-arr w-idx) #x80))
+                   (setf (aref ,(s "*SM86-UR*") i) (aref ur-arr (+ ubase i))))
+                 (setf (aref ,(s "*SM86-UR*") 63) 0
+                       ,(s "*SM86-UP*") (logior (aref up-arr w-idx) #x80))
                  (loop
                    (when (>= step 1000000) (return))
                    (setq step (+ step 1))
@@ -1024,7 +1027,7 @@
                                             ((= guard 0) (setf (aref pc-arr t-idx) next-pc))
                                             ((> kind 6) (setf (aref done-arr t-idx) 1))
                                             (t
-                                             (let ((ea (mx-sm86-global-addr r-arr wbase l isa.sm86:*sm86-ur* ra e has-ur ur-idx ue off)))
+                                             (let ((ea (mx-sm86-global-addr r-arr wbase l ,(s "*SM86-UR*") ra e has-ur ur-idx ue off)))
                                                (declare (type (unsigned-byte 64) ea))
                                                (if (< kind 4)
                                                    (when (< rd 255)
@@ -1068,7 +1071,7 @@
                                             ((= guard 0) (setf (aref pc-arr t-idx) next-pc))
                                             ((> kind 6) (setf (aref done-arr t-idx) 1))
                                             (t
-                                             (let ((ea (mx-sm86-global-addr r-arr wbase l isa.sm86:*sm86-ur* ra e has-ur ur-idx ue off)))
+                                             (let ((ea (mx-sm86-global-addr r-arr wbase l ,(s "*SM86-UR*") ra e has-ur ur-idx ue off)))
                                                (declare (type (unsigned-byte 64) ea))
                                                (if (< kind 4)
                                                    (mx-sm86-gmmu-store-sub st ea kind
@@ -1117,7 +1120,7 @@
                                             ((= guard 0) (setf (aref pc-arr t-idx) next-pc))
                                             ((not (or fadd-p int-ok-p)) (setf (aref done-arr t-idx) 1))
                                             (t
-                                             (let* ((ea (mx-sm86-global-addr r-arr wbase l isa.sm86:*sm86-ur* ra e has-ur ur-idx ue off))
+                                             (let* ((ea (mx-sm86-global-addr r-arr wbase l ,(s "*SM86-UR*") ra e has-ur ur-idx ue off))
                                                     (a (logand ea (lognot 3)))
                                                     (v (if (= data 255) 0 (aref r-arr (+ wbase (ash data 5) l))))
                                                     (old (mx-comp-gmmu-read32 a))
@@ -1142,13 +1145,13 @@
                                                  (setf (aref r-arr (+ wbase (ash rd 5) l)) old))
                                                (setf (aref pc-arr t-idx) next-pc))))))))))
                                (t
-                                (let ((cr (isa.sm86:sm86-r cpu))
-                                      (sv (isa.sm86:sm86-sv cpu))
+                                (let ((cr (,(s "SM86-R") cpu))
+                                      (sv (,(s "SM86-SV") cpu))
                                       (pc-byte (wrap 64 (+ code (* cur-pc 16))))
                                       (op12 (logand w #xFFF)))
                                   (declare (type (unsigned-byte 64) pc-byte) (type (unsigned-byte 12) op12))
-                                  (setf isa.sm86::*sm86-warp-active* 0 isa.sm86::*sm86-warp-p0* 0)
-                                  (when (isa.sm86::sm86-warp-collect-p op12)
+                                  (setf ,(s "*SM86-WARP-ACTIVE*") 0 ,(s "*SM86-WARP-P0*") 0)
+                                  (when (,(s "SM86-WARP-COLLECT-P") op12)
                                     (let* ((ra (ldb (byte 8 24) w))
                                            (rb (ldb (byte 8 32) w))
                                            (ra1 (if (< ra 255) (+ ra 1) 255))
@@ -1180,13 +1183,13 @@
                                                   (declare (type (unsigned-byte 32) bit pv))
                                                   (setq act (logior act bit))
                                                   (when (= pv 1) (setq pm (logior pm bit)))
-                                                  (setf (aref isa.sm86::*sm86-warp-r0* l) (if (= ra 255) 0 (aref r-arr (+ wbase (ash ra 5) l)))
-                                                        (aref isa.sm86::*sm86-warp-r1* l) (if (= ra1 255) 0 (aref r-arr (+ wbase (ash ra1 5) l)))
-                                                        (aref isa.sm86::*sm86-warp-r2* l) (if (= ra2 255) 0 (aref r-arr (+ wbase (ash ra2 5) l)))
-                                                        (aref isa.sm86::*sm86-warp-r3* l) (if (= ra3 255) 0 (aref r-arr (+ wbase (ash ra3 5) l)))
-                                                        (aref isa.sm86::*sm86-warp-b0* l) (if (= rb 255) 0 (aref r-arr (+ wbase (ash rb 5) l)))
-                                                        (aref isa.sm86::*sm86-warp-b1* l) (if (= rb1 255) 0 (aref r-arr (+ wbase (ash rb1 5) l))))))))))
-                                      (setf isa.sm86::*sm86-warp-active* act isa.sm86::*sm86-warp-p0* pm)))
+                                                  (setf (aref ,(s "*SM86-WARP-R0*") l) (if (= ra 255) 0 (aref r-arr (+ wbase (ash ra 5) l)))
+                                                        (aref ,(s "*SM86-WARP-R1*") l) (if (= ra1 255) 0 (aref r-arr (+ wbase (ash ra1 5) l)))
+                                                        (aref ,(s "*SM86-WARP-R2*") l) (if (= ra2 255) 0 (aref r-arr (+ wbase (ash ra2 5) l)))
+                                                        (aref ,(s "*SM86-WARP-R3*") l) (if (= ra3 255) 0 (aref r-arr (+ wbase (ash ra3 5) l)))
+                                                        (aref ,(s "*SM86-WARP-B0*") l) (if (= rb 255) 0 (aref r-arr (+ wbase (ash rb 5) l)))
+                                                        (aref ,(s "*SM86-WARP-B1*") l) (if (= rb1 255) 0 (aref r-arr (+ wbase (ash rb1 5) l))))))))))
+                                      (setf ,(s "*SM86-WARP-ACTIVE*") act ,(s "*SM86-WARP-P0*") pm)))
                                   (dotimes (l n-lanes)
                                     (let ((t-idx (+ tbase l)))
                                       (declare (type (unsigned-byte 32) t-idx))
@@ -1200,30 +1203,30 @@
                                           (dotimes (reg n-regs)
                                             (setf (aref cr reg) (aref r-arr (+ wbase (ash reg 5) l))))
                                           (setf (aref cr 255) 0
-                                                (isa.sm86:sm86-pr cpu) (logior (aref pr-arr t-idx) #x80)
-                                                (isa.sm86:sm86-lane cpu) l
-                                                (isa.sm86:sm86-pc cpu) pc-byte
-                                                (isa.sm86:sm86-done cpu) 0
-                                                (isa.sm86:sm86-killed cpu) 0
-                                                (isa.sm86:sm86-exc cpu) 0
+                                                (,(s "SM86-PR") cpu) (logior (aref pr-arr t-idx) #x80)
+                                                (,(s "SM86-LANE") cpu) l
+                                                (,(s "SM86-PC") cpu) pc-byte
+                                                (,(s "SM86-DONE") cpu) 0
+                                                (,(s "SM86-KILLED") cpu) 0
+                                                (,(s "SM86-EXC") cpu) 0
                                                 (aref sv +sr-tid+) (logior tx (ash ty 16) (ash tz 26))
                                                 (aref sv +sr-tid-x+) tx (aref sv +sr-tid-y+) ty (aref sv +sr-tid-z+) tz
                                                 (aref sv +sr-ctaid-x+) bx (aref sv +sr-ctaid-y+) by (aref sv +sr-ctaid-z+) bz)
-                                          (isa.sm86:sm86-lane-step cpu w pc-byte)
+                                          (,(s "SM86-LANE-STEP") cpu w pc-byte)
                                           (dotimes (reg n-regs)
                                             (setf (aref r-arr (+ wbase (ash reg 5) l)) (aref cr reg)))
                                           (setf (aref r-arr (+ wbase (ash 255 5) l)) 0
-                                                (aref pr-arr t-idx) (logior (isa.sm86:sm86-pr cpu) #x80))
-                                          (if (or (= (isa.sm86:sm86-done cpu) 1)
-                                                  (/= (isa.sm86:sm86-exc cpu) 0)
-                                                  (= (isa.sm86:sm86-killed cpu) 1))
+                                                (aref pr-arr t-idx) (logior (,(s "SM86-PR") cpu) #x80))
+                                          (if (or (= (,(s "SM86-DONE") cpu) 1)
+                                                  (/= (,(s "SM86-EXC") cpu) 0)
+                                                  (= (,(s "SM86-KILLED") cpu) 1))
                                               (setf (aref done-arr t-idx) 1)
                                               (setf (aref pc-arr t-idx)
-                                                    (wrap 32 (ash (wrap 64 (- (isa.sm86:sm86-pc cpu) code)) -4))))))))
-                                  (setf isa.sm86::*sm86-warp-active* 0 isa.sm86::*sm86-warp-p0* 0)))))))))
+                                                    (wrap 32 (ash (wrap 64 (- (,(s "SM86-PC") cpu) code)) -4))))))))
+                                  (setf ,(s "*SM86-WARP-ACTIVE*") 0 ,(s "*SM86-WARP-P0*") 0)))))))))
                  (dotimes (i 63)
-                   (setf (aref ur-arr (+ ubase i)) (aref isa.sm86:*sm86-ur* i)))
-                 (setf (aref up-arr w-idx) (logior isa.sm86:*sm86-up* #x80))
+                   (setf (aref ur-arr (+ ubase i)) (aref ,(s "*SM86-UR*") i)))
+                 (setf (aref up-arr w-idx) (logior ,(s "*SM86-UP*") #x80))
                  nil))
 
              (defun mx-comp-launch (p ch)
@@ -1243,15 +1246,15 @@
                      (let* ((addr (aref *mx-launch-cb-addr* b))
                             (sz (min #x10000 (aref *mx-launch-cb-size* b)))
                             (nw (ash sz -2))
-                            (base (* b isa.sm86::+cb-words+)))
+                            (base (* b ,(s "+CB-WORDS+"))))
                        (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) sz nw base))
                        (dotimes (k nw)
-                         (setf (aref isa.sm86:*sm86-cb* (+ base k)) (mx-read32 (wrap 64 (+ addr (* 4 k)))))))))
+                         (setf (aref ,(s "*SM86-CB*") (+ base k)) (mx-read32 (wrap 64 (+ addr (* 4 k)))))))))
                  (let* ((st *mx-sm86-comp*)
                         (n-warps (floor (+ n-thr 31) 32))
                         (qregs (mxq *mx-qmd* register-count-v))
                         (n-regs (if (= qregs 0) 64 (min 255 (+ qregs 8))))
-                        (sh-words (min isa.sm86::+shared-words+ (floor (+ *mx-launch-shared* 3) 4)))
+                        (sh-words (min ,(s "+SHARED-WORDS+") (floor (+ *mx-launch-shared* 3) 4)))
                         (r (mxs-r st))
                         (ur (mxs-ur st))
                         (up-arr (mxs-up st))
@@ -1278,7 +1281,7 @@
                    (dotimes (bz gz)
                      (dotimes (by gy)
                        (dotimes (bx gx)
-                         (dotimes (s sh-words) (setf (aref isa.sm86:*sm86-shared* s) 0))
+                         (dotimes (s sh-words) (setf (aref ,(s "*SM86-SHARED*") s) 0))
                          (dotimes (w n-warps)
                            (let ((wbase (ash w 13))
                                  (ubase (ash w 6))
@@ -1307,7 +1310,7 @@
                              (when (= any-bar 0) (return)))))))
                    (when (< (mxs-wr-lo st) (mxs-wr-hi st))
                      (mx-wrote (mxs-wr-lo st) (- (mxs-wr-hi st) (mxs-wr-lo st)))))
-                 nil)))))))
+                 nil)))))))))
 
 (mx-model-case
   (:ga10f (mx-define-sm86-compute-runner))
