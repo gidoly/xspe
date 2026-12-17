@@ -647,9 +647,10 @@ struct ctil_opts {
 	long workers;            /* --workers N: the most worker processes (WORKER-MAP); 1 when not given */
 	int gc_stats;            /* --gc-stats: each collection on stderr (obj.c) */
 	long gc_stress;          /* --gc-stress N: a collection every N allocations (0: none forced) */
-	const char *independent; /* --independent serial|workers|lanes|all: the plans an independent loop may have */
+	const char *independent; /* --independent serial|workers|lanes|gpu|all: the plans an independent loop may have */
 	int indep_debug;         /* --indep-debug: each independent loop's checks on stderr (lower.c) */
 	int plan_debug;          /* --plan-debug: each independent loop's facts and plan on stderr (lower.c) */
+	int gpu_plan;            /* --gpu-plan: calibrate CPU/GPU probes for plancore +PLNK-GPU+ (lower.c) */
 	const char *profile;     /* --profile FILE: the evaluator's functions sampled, to FILE (prof.c) */
 	long profile_us;         /* --profile-us N: the samples' interval that ctil asks, microseconds (0: 1000) */
 	int nsets;               /* --set NAME=VALUE: the settings the Lisp reads with %SETTING */

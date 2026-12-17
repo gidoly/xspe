@@ -468,6 +468,8 @@
                     :ban-srem (not (null (getf disc :ban-srem)))
                     :int64 (not (null (getf disc :int64)))
                     :compute-queues (or (getf disc :compute-queues) 0))))
+      (when (integerp (getf disc :index))
+        (setq sp (gpu-plist-set sp :probe-index (getf disc :index))))
       (dolist (k '(:launch-fs :wg-fs :op-fs :cost-fs :copy-mbps :link-mbps))
         (let ((v (getf disc k)))
           (when v (setq sp (gpu-plist-set sp k v)))))
@@ -542,7 +544,84 @@
         (gpu-cover-pick-slot n-cand bytes-per-cand
                              :work-item work-item
                              :cpu-per-fs cpu-per
-                             :measured-rt-fs rt)))))
+                             :measured-rt-fs rt))))
+
+  (defun gpu-dispatch-split (n &key (gran 1) (bytes-per-item 0) work-item cpu-per-fs measured-rt-fs)
+    "Split N work items in whole GRAN across calibrated *GPU-SLOTS* via GPU-SPLIT using calibrated
+     launch, compute, and transfer prices (zero fixed thresholds). Uncalibrated / nogpu defaults
+     to 100% CPU. Returns (values shares end-fs notes launch per)."
+    (let* ((nslots (if *gpu-slots*
+                       (min +gpu-slots-max+ (1+ (loop for s in *gpu-slots* maximize (car s))))
+                       0))
+           (work (gpu-cover-batch-work n bytes-per-item work-item))
+           (launch (make-array 8 :element-type 'u64 :initial-element 0))
+           (per (make-array 8 :element-type 'u64 :initial-element 0))
+           (out (make-array 8 :element-type 'u64 :initial-element 0))
+           (notes nil)
+           (cpu-slot nil))
+      (when (or (zerop nslots) (<= n 0))
+        (return-from gpu-dispatch-split
+          (values (if (> n 0) (list (cons 0 n)) nil) 0
+                  '("no calibrated GPU slots; defaulting to CPU") launch per)))
+      (dolist (s *gpu-slots*)
+        (let* ((idx (car s))
+               (spec (cdr s))
+               (is-sw (eq (getf spec :host) :sw)))
+          (when (< idx +gpu-slots-max+)
+            (when (and is-sw (null cpu-slot))
+              (setq cpu-slot idx))
+            (multiple-value-bind (l p why) (gpu-slot-price idx work)
+              (cond ((and is-sw cpu-per-fs (> cpu-per-fs 0))
+                     (setf (aref launch idx) 0 (aref per idx) cpu-per-fs))
+                    ((and l (or is-sw (> l 0)))
+                     (setf (aref launch idx) l (aref per idx) p)
+                     (dolist (w why) (push w notes)))
+                    ((and l (not is-sw))
+                     (let ((rt (cdr (assoc idx measured-rt-fs))))
+                       (if (and rt (> rt 0))
+                           (progn
+                             (setf (aref launch idx) rt (aref per idx) p)
+                             (dolist (w why) (push w notes)))
+                           (push (format nil "slot ~D: unmeasured GPU launch, skipped for dispatch" idx) notes))))
+                    (t
+                     (push why notes)))))))
+      (let* ((g (max 1 (min n gran)))
+             (end (gpu-split n g nslots launch per out))
+             (shares (loop for s in *gpu-slots*
+                           for idx = (car s)
+                           when (and (< idx +gpu-slots-max+) (> (aref out idx) 0))
+                             collect (cons idx (aref out idx)))))
+        (unless shares
+          (setq shares (list (cons (or cpu-slot 0) n))))
+        (values shares end (nreverse notes) launch per))))
+
+  (defun gpu-dispatch-cover (mem params spv-words spv-n &key n-cand total-words cpu-fn work-item
+                                                         cpu-probe gpu-probes discovered)
+    "Route a compiled SPIR-V cover batch (MEM, PARAMS, SPV-WORDS[0..SPV-N-1]) between CPU and GPU
+     purely by calibrated prices (GPU-SPLIT). Uncalibrated, nogpu, or failed probe/dispatch falls
+     back silently to CPU-FN with zero behavior change. Returns (values backend slot end-fs notes)."
+    (let* ((n (or n-cand (aref params 0)))
+           (words (or total-words (length mem)))
+           (bytes-per (if (> n 0) (ceiling (* words 4) n) 0)))
+      (multiple-value-bind (slots gprobes rt cprobe)
+          (gpu-calibrate-slots :cpu-probe cpu-probe :gpu-probes gpu-probes :discovered discovered)
+        (declare (ignore gprobes))
+        (let* ((*gpu-slots* (or *gpu-slots* slots))
+               (cpu-per (and cprobe (getf cprobe :ok) (getf cprobe :item-fs))))
+          (multiple-value-bind (winner end-fs notes)
+              (gpu-cover-pick-slot n bytes-per :work-item work-item :cpu-per-fs cpu-per :measured-rt-fs rt)
+            (let* ((spec (cdr (assoc winner *gpu-slots*)))
+                   (is-vk (and spec (eq (getf spec :host) :vk)))
+                   (gpu-idx (or (and spec (getf spec :probe-index))
+                                (and spec (getf spec :index))
+                                winner)))
+              (when (and is-vk (> n 0) spv-words (> spv-n 0) (fboundp '%gpu-dispatch)
+                         (funcall '%gpu-dispatch gpu-idx spv-words spv-n
+                                  params (length params) mem words (max 1 (ceiling n 64))))
+                (return-from gpu-dispatch-cover (values :gpu winner end-fs notes)))
+              (when cpu-fn
+                (funcall cpu-fn mem params))
+              (values :cpu (if is-vk 0 winner) end-fs notes))))))))
 
 (defmacro defgpuslot (index &rest props)
   "GPU slot INDEX of the build: :host (an XSPE_GPU host), :model (its ISA's model), :cost (its cost model),

@@ -61,4 +61,28 @@ uint32_t ctil_gpu_probe(uint32_t slot_index, struct ctil_gpu_probe *out, uint32_
 /* Run a fast CPU reference calibration probe matching the GPU ALU probe kernel. */
 void ctil_cpu_probe(struct ctil_cpu_probe *out);
 
+/* Split n items in whole gran across nslots (<= CTIL_GPU_SLOTS_MAX) by calibrated
+ * launch[k] + items * per[k] (femtoseconds; per[k] == 0 excludes slot k).
+ * Mirrors core:gpu-split exactly; returns 1 if at least one slot participates, 0 otherwise. */
+int ctil_gpu_split(uint64_t n, uint64_t gran, uint32_t nslots,
+                   const uint64_t *launch, const uint64_t *per,
+                   uint64_t *out, uint64_t *out_end_fs);
+
+struct ctil_gpu_dispatch_desc {
+	uint32_t slot_index;       /* discovered Vulkan slot index */
+	const uint32_t *spv_words; /* GLCompute SPIR-V module words */
+	uint32_t spv_word_count;
+	const uint32_t *u0_words;  /* set 1 binding 0 uniform buffer words (or NULL) */
+	uint32_t u0_word_count;
+	uint32_t *buf_words;       /* set 2 binding 0 storage buffer words (in/out) */
+	uint32_t buf_word_count;
+	uint32_t groups_x;
+	uint32_t groups_y;
+	uint32_t groups_z;
+};
+
+/* Dispatch a compiled grvspv GLCompute SPIR-V kernel on slot_index.
+ * Returns 1 on success (buf_words updated in place), 0 on failure / nogpu / xcc / headless. */
+int ctil_gpu_dispatch(const struct ctil_gpu_dispatch_desc *desc);
+
 #endif

@@ -18,6 +18,7 @@
  */
 #include "lower.h"
 #include "engine.h"
+#include "gpudisp.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -6114,9 +6115,9 @@ static cv lw_weak_section(fctx *c, L form, int want)
  * measure each (the speed of a plan against the ordinary loop): a plan it does not allow is serial, a
  * split's half it does not allow is serial. ctil --plan-debug says each loop's facts and plan on stderr. */
 
-enum { PLAN_SERIAL, PLAN_LANES, PLAN_WORKERS, PLAN_SPLIT }; /* plancore's +PLNK-...+ */
+enum { PLAN_SERIAL, PLAN_LANES, PLAN_WORKERS, PLAN_SPLIT, PLAN_GPU }; /* plancore's +PLNK-...+ */
 
-static const char *const plan_name[] = {"serial", "lanes", "workers", "split"};
+static const char *const plan_name[] = {"serial", "lanes", "workers", "split", "gpu"};
 
 /* the entry NAME of the plan engine, or NULL in a ctil built without it (ctil1) */
 static const struct ctil_engine_entry *plan_entry(const char *name)
@@ -6138,15 +6139,48 @@ static uint64_t plan_call(const char *name, const uint64_t *a)
 	return e->call(a);
 }
 
+static void plan_calibrate_gpu(void)
+{
+	struct ctil_cpu_probe cp;
+	struct ctil_gpu_probe gp[CTIL_GPU_SLOTS_MAX];
+	uint32_t ng, i;
+	const struct ctil_gpu_probe *best = NULL;
+	uint64_t a[8];
+
+	if (!plan_entry("PLNG-GPU-CAL"))
+		return;
+	memset(a, 0, sizeof a);
+	ctil_cpu_probe(&cp);
+	ng = ctil_gpu_probe(UINT32_MAX, gp, CTIL_GPU_SLOTS_MAX);
+	for (i = 0; i < ng; i++) {
+		if (!gp[i].ok || gp[i].op_fs == 0)
+			continue;
+		if (!best || gp[i].cost_fs < best->cost_fs)
+			best = &gp[i];
+	}
+	if (cp.ok && cp.op_fs > 0 && best) {
+		a[0] = 1;
+		a[1] = best->launch_fs;
+		a[2] = best->op_fs;
+		a[3] = best->copy_mbps;
+		a[4] = cp.op_fs;
+	}
+	plan_call("PLNG-GPU-CAL", a);
+}
+
 /* the plan of a loop of facts F; *THR and *SMALL the split's threshold and plan of one thread */
 static int plan_decide(const pfacts *f, int leaf, int nest, int has_const, uint32_t count, int cbits, uint32_t ctx,
-		       uint32_t *thr, int *small, uint64_t *item)
+		       uint32_t *thr, int *small, uint64_t *item,
+		       uint64_t *gpu_launch, uint64_t *gpu_per, uint64_t *cpu_per)
 {
 	uint64_t a[8];
 	int k, d, plan;
 	*thr = 0;
 	*small = leaf ? PLAN_LANES : PLAN_SERIAL;
 	*item = 0;
+	*gpu_launch = 0;
+	*gpu_per = 0;
+	*cpu_per = 0;
 	if (!plan_entry("PLNG-BEGIN"))
 		return leaf ? PLAN_LANES : nest == 0 ? PLAN_WORKERS : PLAN_SERIAL;
 	a[0] = (uint64_t)leaf, a[1] = (uint64_t)nest, a[2] = (uint64_t)has_const, a[3] = count, a[4] = (uint64_t)cbits;
@@ -6162,7 +6196,12 @@ static int plan_decide(const pfacts *f, int leaf, int nest, int has_const, uint3
 	*thr = (uint32_t)plan_call("PLNG-THRESHOLD", a);
 	*small = (int)plan_call("PLNG-SMALL", a);
 	*item = plan_call("PLNG-ITEM", a);
-	if (plan < PLAN_SERIAL || plan > PLAN_SPLIT || *small < PLAN_SERIAL || *small > PLAN_LANES)
+	if (plan == PLAN_GPU) {
+		*gpu_launch = plan_entry("PLNG-GPU-LAUNCH") ? plan_call("PLNG-GPU-LAUNCH", a) : 0;
+		*gpu_per = plan_entry("PLNG-GPU-PER") ? plan_call("PLNG-GPU-PER", a) : 0;
+		*cpu_per = plan_entry("PLNG-CPU-PER") ? plan_call("PLNG-CPU-PER", a) : 0;
+	}
+	if (plan < PLAN_SERIAL || plan > PLAN_GPU || *small < PLAN_SERIAL || *small > PLAN_LANES)
 		ctil_error(ABSENT, "the plan engine gave the plan %d (small %d): no such plan", plan, *small);
 	return plan;
 }
@@ -6309,8 +6348,9 @@ static L indep_assigns(L form, L capt, int depth)
 	return NIL;
 }
 
-/* the loop's body as a worker's function, and the CTIL_PAR_FOR that runs it (the workers plan) */
-static void indep_workers(fctx *c, L form, L lvar, L body, L capt, lt *it, const char *nv)
+/* outline the loop's body into a worker/kernel callback FN(ctx, i) */
+static void indep_outline(fctx *c, L form, L lvar, L body, L capt, lt *it,
+			  char **out_fname, char **out_ctx)
 {
 	var *v, *iv2;
 	fctx c2;
@@ -6358,7 +6398,27 @@ static void indep_workers(fctx *c, L form, L lvar, L body, L capt, lt *it, const
 	}
 	free(fb.p);
 	free(sb.p);
+	*out_fname = fname;
+	*out_ctx = ctx;
+}
+
+/* the CTIL_PAR_FOR that runs an outlined body (the workers plan) */
+static void indep_workers(fctx *c, L form, L lvar, L body, L capt, lt *it, const char *nv)
+{
+	char *fname, *ctx;
+	indep_outline(c, form, lvar, body, capt, it, &fname, &ctx);
 	emit(c, "CTIL_PAR_FOR(%s, &%s, %s);", fname, ctx, nv);
+}
+
+/* the CTIL_GPU_FOR that runs an outlined body with calibrated GPU/CPU prices (the gpu plan) */
+static void indep_gpu(fctx *c, L form, L lvar, L body, L capt, lt *it, const char *nv,
+		      uint64_t gpu_launch, uint64_t gpu_per, uint64_t cpu_per)
+{
+	char *fname, *ctx;
+	indep_outline(c, form, lvar, body, capt, it, &fname, &ctx);
+	emit(c, "CTIL_GPU_FOR(%s, &%s, %s, UINT64_C(0x%llx), UINT64_C(0x%llx), UINT64_C(0x%llx));",
+	     fname, ctx, nv,
+	     (unsigned long long)gpu_launch, (unsigned long long)gpu_per, (unsigned long long)cpu_per);
 }
 
 static cv lw_independent(fctx *c, L form, int want)
@@ -6368,7 +6428,7 @@ static cv lw_independent(fctx *c, L form, int want)
 	int leaf = indep_leaf(cons(intern("PROGN"), body), c->fenv, 0);
 	int plan, small, has_const = 0, cbits = 32;
 	uint32_t thr, kount = 0, ctxb = 0;
-	uint64_t item;
+	uint64_t item, gpu_launch = 0, gpu_per = 0, cpu_per = 0;
 	lt *it = lt_int(0, 32);
 	L capt = NIL;
 	cv n;
@@ -6459,13 +6519,18 @@ static cv lw_independent(fctx *c, L form, int want)
 			pf_merge(&f, 1);
 		pf_mult = m;
 	}
-	plan = plan_decide(&f, leaf, indep_depth, has_const, kount, cbits, ctxb, &thr, &small, &item);
+	plan = plan_decide(&f, leaf, indep_depth, has_const, kount, cbits, ctxb, &thr, &small, &item,
+			   &gpu_launch, &gpu_per, &cpu_per);
 	if (ctil_opt.plan_debug) {
 		int k, d;
 		fprintf(stderr, "ctil: plan %s:%ld %s: %s", lowering_fn ? lowering_fn : "?", (long)OBJ_LINE(form),
 			c->sp ? c->sp->cname : "", plan_name[plan]);
 		if (plan == PLAN_SPLIT)
 			fprintf(stderr, " (n < %u: %s)", thr, plan_name[small]);
+		else if (plan == PLAN_GPU)
+			fprintf(stderr, " (n < %u: %s; gpu launch=%llu per=%llu cpu_per=%llu fs)",
+				thr, plan_name[small],
+				(unsigned long long)gpu_launch, (unsigned long long)gpu_per, (unsigned long long)cpu_per);
 		fprintf(stderr, "; leaf %d nest %d count %s%u bits %d ctx %u wmax %u item %.1f cycles; facts", leaf,
 			indep_depth, has_const ? "" : "max ", has_const ? kount : (cbits >= 32 ? 0xFFFFFFFFu : (1u << cbits) - 1),
 			cbits, ctxb, f.wmax, (double)item / 1000.0);
@@ -6476,19 +6541,26 @@ static cv lw_independent(fctx *c, L form, int want)
 		fprintf(stderr, "\n");
 	}
 	/* ctil --independent: a plan it does not allow is serial */
+	if (plan == PLAN_GPU && !indep_allows("gpu")) {
+		if (indep_allows("workers"))
+			plan = has_const ? PLAN_WORKERS : (thr > 0 ? PLAN_SPLIT : PLAN_WORKERS);
+		else
+			plan = small;
+	}
 	if (plan == PLAN_SPLIT && !indep_allows("workers"))
 		plan = small;
-	else if (plan == PLAN_SPLIT && !indep_allows(plan_name[small]))
+	else if ((plan == PLAN_SPLIT || plan == PLAN_GPU) && !indep_allows(plan_name[small]))
 		small = PLAN_SERIAL;
-	if (plan != PLAN_SPLIT && !indep_allows(plan_name[plan]))
+	if (plan != PLAN_SPLIT && plan != PLAN_GPU && !indep_allows(plan_name[plan]))
 		plan = PLAN_SERIAL;
 	if (plan == PLAN_SERIAL || plan == PLAN_LANES) {
 		if (plan == PLAN_LANES)
 			emit(c, "CTIL_LANES");
 		sb_add(c->out, lb.p ? lb.p : "");
 	} else {
+		int emit_split = (plan == PLAN_SPLIT) || (plan == PLAN_GPU && !has_const && thr > 1);
 		pf_cur = NULL; /* counted already */
-		if (plan == PLAN_SPLIT) {
+		if (emit_split) {
 			emit(c, "if (%s < UINT32_C(%u)) {", nv, thr);
 			if (small == PLAN_LANES) {
 				c->ind++;
@@ -6499,8 +6571,11 @@ static cv lw_independent(fctx *c, L form, int want)
 			emit(c, "} else {");
 			c->ind++;
 		}
-		indep_workers(c, form, lvar, body, capt, it, nv);
-		if (plan == PLAN_SPLIT) {
+		if (plan == PLAN_GPU)
+			indep_gpu(c, form, lvar, body, capt, it, nv, gpu_launch, gpu_per, cpu_per);
+		else
+			indep_workers(c, form, lvar, body, capt, it, nv);
+		if (emit_split) {
 			c->ind--;
 			emit(c, "}");
 		}
@@ -9482,6 +9557,8 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	spec **esps = ctil_alloc(sizeof(spec *) * (size_t)(nent ? nent : 1));
 	lt ***eplts = ctil_alloc(sizeof(lt **) * (size_t)(nent ? nent : 1));
 	addr_entries = NIL;
+	if (ctil_opt.gpu_plan)
+		plan_calibrate_gpu();
 	for (e = entries; CONSP(e); e = CDR(e), k++) {
 		L sym = car(CAR(e)), cname = cdr(CAR(e)), p, decls = NIL, types = NIL;
 		L fn;
@@ -9561,9 +9638,12 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 			fprintf(out, "#include \"%s.h\"\n", tok);
 	}
 	fprintf(out, "\n");
-	/* independent loops' workers (lw_independent): a resolute with workers defines both; else a C loop */
+	/* independent loops' workers and GPU dispatch (lw_independent): a resolute with workers/GPU defines them;
+	 * else CPU fallback / plain C loop */
 	fprintf(out, "#ifndef CTIL_PAR_FOR\n#define CTIL_PAR_FOR(fn, ctx, n) do { uint32_t ctil_i_; "
 		     "for (ctil_i_ = 0; ctil_i_ < (n); ctil_i_++) (fn)((ctx), ctil_i_); } while (0)\n#endif\n"
+		     "#ifndef CTIL_GPU_FOR\n#define CTIL_GPU_FOR(fn, ctx, n, gl, gp, cp) do { (void)(gl); "
+		     "(void)(gp); (void)(cp); CTIL_PAR_FOR((fn), (ctx), (n)); } while (0)\n#endif\n"
 		     "#ifndef CTIL_PAR_WORKER\n#define CTIL_PAR_WORKER() 0u\n#endif\n\n");
 	fputs(structs_out.p ? structs_out.p : "", out);
 	/* the entries first: lowered code may take their addresses */

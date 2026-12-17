@@ -109,6 +109,81 @@ void ctil_cpu_probe(struct ctil_cpu_probe *out)
 		out->op_fs = 1;
 }
 
+int ctil_gpu_split(uint64_t n, uint64_t gran, uint32_t nslots,
+                   const uint64_t *launch, const uint64_t *per,
+                   uint64_t *out, uint64_t *out_end_fs)
+{
+	uint32_t order[CTIL_GPU_SLOTS_MAX];
+	uint32_t k, i, m = 0, best_k = 0, fast;
+	double best_t = 0.0, sum_r = 0.0, sum_ar = 0.0;
+	uint64_t g = gran ? gran : 1, given = 0, end = 0;
+
+	if (out_end_fs)
+		*out_end_fs = 0;
+	if (!launch || !per || !out || nslots == 0)
+		return 0;
+	if (nslots > CTIL_GPU_SLOTS_MAX)
+		nslots = CTIL_GPU_SLOTS_MAX;
+	for (k = 0; k < nslots; k++)
+		out[k] = 0;
+	for (k = 0; k < nslots; k++) {
+		if (per[k] > 0) {
+			uint32_t j = m;
+			while (j > 0 && launch[order[j - 1]] > launch[k]) {
+				order[j] = order[j - 1];
+				j--;
+			}
+			order[j] = k;
+			m++;
+		}
+	}
+	if (m == 0)
+		return 0;
+	if (n == 0)
+		return 1;
+	for (i = 0; i < m; i++) {
+		uint32_t sk = order[i];
+		double r = 1.0 / (double)per[sk];
+		double tt;
+		sum_r += r;
+		sum_ar += (double)launch[sk] * r;
+		tt = ((double)n + sum_ar) / sum_r;
+		if (i == 0 || tt < best_t) {
+			best_t = tt;
+			best_k = i + 1;
+		}
+		if (i + 1 < m && (double)launch[order[i + 1]] >= best_t)
+			break;
+	}
+	fast = order[0];
+	for (i = 0; i < best_k; i++) {
+		uint32_t sk = order[i];
+		double items = (best_t - (double)launch[sk]) / (double)per[sk];
+		uint64_t q, whole;
+		if (items < 0.0)
+			items = 0.0;
+		q = (items / (double)g) >= (double)n ? (n / g) : (uint64_t)(items / (double)g);
+		whole = g * q;
+		if (whole > n - given)
+			whole = n - given;
+		out[sk] = whole;
+		given += whole;
+		if (per[sk] < per[fast])
+			fast = sk;
+	}
+	out[fast] += n - given;
+	for (k = 0; k < nslots; k++) {
+		if (out[k] > 0) {
+			uint64_t e = launch[k] + out[k] * per[k];
+			if (e > end)
+				end = e;
+		}
+	}
+	if (out_end_fs)
+		*out_end_fs = end;
+	return 1;
+}
+
 #if !defined(CTIL_NO_GPU) && !defined(__XCC__) && defined(CTIL_HAVE_VULKAN_H)
 
 #define VK_NO_PROTOTYPES
@@ -1059,6 +1134,422 @@ uint32_t ctil_gpu_probe(uint32_t slot_index, struct ctil_gpu_probe *out, uint32_
 	return ctil_probe_vk(slot_index, out, max_slots);
 }
 
+static int ctil_dispatch_vk(const struct ctil_gpu_dispatch_desc *desc)
+{
+	struct vk_session vs;
+	VkPhysicalDevice pd;
+	VkPhysicalDeviceFeatures feats, enable_feats;
+	VkPhysicalDeviceMemoryProperties mp;
+	VkQueueFamilyProperties qf[32];
+	uint32_t nqf = 32, qfam = UINT32_MAX, qi, gy, gz, i;
+	int have_ded = 0, ok = 0;
+	float qprio = 1.0f;
+
+	PFN_vkCreateDevice p_cdev;
+	PFN_vkGetDeviceProcAddr p_gdpa;
+	PFN_vkDestroyDevice d_destroy = NULL;
+	PFN_vkGetDeviceQueue d_queue = NULL;
+	PFN_vkDeviceWaitIdle d_idle = NULL;
+	PFN_vkCreateCommandPool d_cpool = NULL;
+	PFN_vkDestroyCommandPool d_dpool = NULL;
+	PFN_vkAllocateCommandBuffers d_acb = NULL;
+	PFN_vkBeginCommandBuffer d_bcb = NULL;
+	PFN_vkEndCommandBuffer d_ecb = NULL;
+	PFN_vkCreateFence d_cfence = NULL;
+	PFN_vkDestroyFence d_dfence = NULL;
+	PFN_vkResetFences d_rfences = NULL;
+	PFN_vkWaitForFences d_wfences = NULL;
+	PFN_vkQueueSubmit d_submit = NULL;
+	PFN_vkCreateBuffer d_cbuf = NULL;
+	PFN_vkDestroyBuffer d_dbuf = NULL;
+	PFN_vkGetBufferMemoryRequirements d_req = NULL;
+	PFN_vkAllocateMemory d_amem = NULL;
+	PFN_vkFreeMemory d_fmem = NULL;
+	PFN_vkBindBufferMemory d_bind = NULL;
+	PFN_vkMapMemory d_map = NULL;
+	PFN_vkUnmapMemory d_unmap = NULL;
+	PFN_vkCreateDescriptorSetLayout d_cdsl = NULL;
+	PFN_vkDestroyDescriptorSetLayout d_ddsl = NULL;
+	PFN_vkCreatePipelineLayout d_cpl = NULL;
+	PFN_vkDestroyPipelineLayout d_dpl = NULL;
+	PFN_vkCreateShaderModule d_csm = NULL;
+	PFN_vkDestroyShaderModule d_dsm = NULL;
+	PFN_vkCreateComputePipelines d_ccp = NULL;
+	PFN_vkDestroyPipeline d_dp = NULL;
+	PFN_vkCreateDescriptorPool d_cdp = NULL;
+	PFN_vkDestroyDescriptorPool d_ddp = NULL;
+	PFN_vkAllocateDescriptorSets d_ads = NULL;
+	PFN_vkUpdateDescriptorSets d_uds = NULL;
+	PFN_vkCmdBindPipeline d_bindp = NULL;
+	PFN_vkCmdBindDescriptorSets d_bindds = NULL;
+	PFN_vkCmdDispatch d_disp = NULL;
+
+	VkDeviceQueueCreateInfo qci;
+	VkDeviceCreateInfo dci;
+	VkDevice dev = VK_NULL_HANDLE;
+	VkQueue q = VK_NULL_HANDLE;
+	VkCommandPool cpool = VK_NULL_HANDLE;
+	VkCommandBuffer cb = VK_NULL_HANDLE;
+	VkFence fence = VK_NULL_HANDLE;
+	VkBuffer b0 = VK_NULL_HANDLE, b1 = VK_NULL_HANDLE, bs = VK_NULL_HANDLE;
+	VkDeviceMemory m0 = VK_NULL_HANDLE, m1 = VK_NULL_HANDLE, ms = VK_NULL_HANDLE;
+	VkDescriptorSetLayout sl[3] = {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
+	VkPipelineLayout pl = VK_NULL_HANDLE;
+	VkShaderModule sm = VK_NULL_HANDLE;
+	VkPipeline pipe = VK_NULL_HANDLE;
+	VkDescriptorPool dp = VK_NULL_HANDLE;
+	VkDescriptorSet sets[3] = {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
+	VkDeviceSize u0_bytes, u1_bytes = 64u, buf_bytes;
+	void *mapped = NULL;
+
+	if (!desc || !desc->spv_words || desc->spv_word_count == 0 ||
+	    !desc->buf_words || desc->buf_word_count == 0 || desc->groups_x == 0)
+		return 0;
+	gy = desc->groups_y ? desc->groups_y : 1u;
+	gz = desc->groups_z ? desc->groups_z : 1u;
+	u0_bytes = (desc->u0_words && desc->u0_word_count > 0)
+	               ? (VkDeviceSize)desc->u0_word_count * sizeof(uint32_t)
+	               : (VkDeviceSize)64u;
+	buf_bytes = (VkDeviceSize)desc->buf_word_count * sizeof(uint32_t);
+
+	if (!vk_session_open(&vs, "xspe-ctil-dispatch", CTIL_GPU_SLOTS_MAX))
+		return 0;
+	if (desc->slot_index >= vs.ndevs) {
+		vk_session_close(&vs);
+		return 0;
+	}
+	pd = vs.pds[desc->slot_index];
+
+	VK_SYM(vs.gipa, vs.inst, p_cdev, "vkCreateDevice");
+	VK_SYM(vs.gipa, vs.inst, p_gdpa, "vkGetDeviceProcAddr");
+	if (!p_cdev || !p_gdpa) {
+		vk_session_close(&vs);
+		return 0;
+	}
+
+	memset(&mp, 0, sizeof mp);
+	vs.mem(pd, &mp);
+	vs.queues(pd, &nqf, qf);
+	for (qi = 0; qi < nqf; qi++) {
+		if (qf[qi].queueFlags & VK_QUEUE_COMPUTE_BIT) {
+			int ded = !(qf[qi].queueFlags & VK_QUEUE_GRAPHICS_BIT);
+			if (qfam == UINT32_MAX || (ded && !have_ded)) {
+				qfam = qi;
+				have_ded = ded;
+			}
+		}
+	}
+	if (qfam == UINT32_MAX) {
+		vk_session_close(&vs);
+		return 0;
+	}
+
+	memset(&feats, 0, sizeof feats);
+	memset(&enable_feats, 0, sizeof enable_feats);
+	vs.feats(pd, &feats);
+	if (feats.shaderInt64)
+		enable_feats.shaderInt64 = VK_TRUE;
+
+	memset(&qci, 0, sizeof qci);
+	qci.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+	qci.queueFamilyIndex = qfam;
+	qci.queueCount = 1;
+	qci.pQueuePriorities = &qprio;
+	memset(&dci, 0, sizeof dci);
+	dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+	dci.queueCreateInfoCount = 1;
+	dci.pQueueCreateInfos = &qci;
+	if (feats.shaderInt64)
+		dci.pEnabledFeatures = &enable_feats;
+	if (p_cdev(pd, &dci, NULL, &dev) != VK_SUCCESS || dev == VK_NULL_HANDLE) {
+		vk_session_close(&vs);
+		return 0;
+	}
+
+#define DSYM(dst, name)                                 \
+	do {                                            \
+		union {                                 \
+			PFN_vkVoidFunction vf;          \
+			__typeof__(dst) fn;             \
+		} _u;                                   \
+		_u.vf = p_gdpa(dev, name);              \
+		dst = _u.fn;                            \
+	} while (0)
+	DSYM(d_destroy, "vkDestroyDevice");
+	DSYM(d_queue, "vkGetDeviceQueue");
+	DSYM(d_idle, "vkDeviceWaitIdle");
+	DSYM(d_cpool, "vkCreateCommandPool");
+	DSYM(d_dpool, "vkDestroyCommandPool");
+	DSYM(d_acb, "vkAllocateCommandBuffers");
+	DSYM(d_bcb, "vkBeginCommandBuffer");
+	DSYM(d_ecb, "vkEndCommandBuffer");
+	DSYM(d_cfence, "vkCreateFence");
+	DSYM(d_dfence, "vkDestroyFence");
+	DSYM(d_rfences, "vkResetFences");
+	DSYM(d_wfences, "vkWaitForFences");
+	DSYM(d_submit, "vkQueueSubmit");
+	DSYM(d_cbuf, "vkCreateBuffer");
+	DSYM(d_dbuf, "vkDestroyBuffer");
+	DSYM(d_req, "vkGetBufferMemoryRequirements");
+	DSYM(d_amem, "vkAllocateMemory");
+	DSYM(d_fmem, "vkFreeMemory");
+	DSYM(d_bind, "vkBindBufferMemory");
+	DSYM(d_map, "vkMapMemory");
+	DSYM(d_unmap, "vkUnmapMemory");
+	DSYM(d_cdsl, "vkCreateDescriptorSetLayout");
+	DSYM(d_ddsl, "vkDestroyDescriptorSetLayout");
+	DSYM(d_cpl, "vkCreatePipelineLayout");
+	DSYM(d_dpl, "vkDestroyPipelineLayout");
+	DSYM(d_csm, "vkCreateShaderModule");
+	DSYM(d_dsm, "vkDestroyShaderModule");
+	DSYM(d_ccp, "vkCreateComputePipelines");
+	DSYM(d_dp, "vkDestroyPipeline");
+	DSYM(d_cdp, "vkCreateDescriptorPool");
+	DSYM(d_ddp, "vkDestroyDescriptorPool");
+	DSYM(d_ads, "vkAllocateDescriptorSets");
+	DSYM(d_uds, "vkUpdateDescriptorSets");
+	DSYM(d_bindp, "vkCmdBindPipeline");
+	DSYM(d_bindds, "vkCmdBindDescriptorSets");
+	DSYM(d_disp, "vkCmdDispatch");
+#undef DSYM
+
+	if (!d_destroy || !d_queue || !d_cpool || !d_dpool || !d_acb || !d_bcb || !d_ecb ||
+	    !d_cfence || !d_dfence || !d_rfences || !d_wfences || !d_submit || !d_cbuf || !d_dbuf ||
+	    !d_req || !d_amem || !d_fmem || !d_bind || !d_map || !d_unmap || !d_cdsl || !d_ddsl ||
+	    !d_cpl || !d_dpl || !d_csm || !d_dsm || !d_ccp || !d_dp || !d_cdp || !d_ddp || !d_ads ||
+	    !d_uds || !d_bindp || !d_bindds || !d_disp)
+		goto cleanup;
+
+	d_queue(dev, qfam, 0, &q);
+
+	{
+		VkCommandPoolCreateInfo cpci;
+		VkCommandBufferAllocateInfo cbai;
+		VkFenceCreateInfo fci;
+		memset(&cpci, 0, sizeof cpci);
+		cpci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+		cpci.queueFamilyIndex = qfam;
+		if (d_cpool(dev, &cpci, NULL, &cpool) != VK_SUCCESS)
+			goto cleanup;
+		memset(&cbai, 0, sizeof cbai);
+		cbai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+		cbai.commandPool = cpool;
+		cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+		cbai.commandBufferCount = 1;
+		if (d_acb(dev, &cbai, &cb) != VK_SUCCESS)
+			goto cleanup;
+		memset(&fci, 0, sizeof fci);
+		fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+		if (d_cfence(dev, &fci, NULL, &fence) != VK_SUCCESS)
+			goto cleanup;
+	}
+
+	if (!probe_alloc_buf(dev, &mp, u0_bytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+	                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0,
+	                     d_cbuf, d_req, d_amem, d_bind, &b0, &m0) ||
+	    !probe_alloc_buf(dev, &mp, u1_bytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+	                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0,
+	                     d_cbuf, d_req, d_amem, d_bind, &b1, &m1) ||
+	    !probe_alloc_buf(dev, &mp, buf_bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+	                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0,
+	                     d_cbuf, d_req, d_amem, d_bind, &bs, &ms))
+		goto cleanup;
+
+	if (d_map(dev, m0, 0, u0_bytes, 0, &mapped) != VK_SUCCESS || !mapped)
+		goto cleanup;
+	if (desc->u0_words && desc->u0_word_count > 0)
+		memcpy(mapped, desc->u0_words, (size_t)u0_bytes);
+	else
+		memset(mapped, 0, (size_t)u0_bytes);
+	d_unmap(dev, m0);
+
+	if (d_map(dev, m1, 0, u1_bytes, 0, &mapped) != VK_SUCCESS || !mapped)
+		goto cleanup;
+	memset(mapped, 0, (size_t)u1_bytes);
+	d_unmap(dev, m1);
+
+	if (d_map(dev, ms, 0, buf_bytes, 0, &mapped) != VK_SUCCESS || !mapped)
+		goto cleanup;
+	memcpy(mapped, desc->buf_words, (size_t)buf_bytes);
+	d_unmap(dev, ms);
+
+	{
+		VkDescriptorSetLayoutBinding lb[2];
+		VkDescriptorSetLayoutCreateInfo dl;
+		VkPipelineLayoutCreateInfo pli;
+		VkShaderModuleCreateInfo smci;
+		VkComputePipelineCreateInfo cpci;
+		VkDescriptorPoolSize dps[2];
+		VkDescriptorPoolCreateInfo dpci;
+		VkDescriptorSetAllocateInfo dsai;
+		VkDescriptorBufferInfo dbi[3];
+		VkWriteDescriptorSet w[3];
+		VkCommandBufferBeginInfo cbbi;
+		VkSubmitInfo si;
+
+		memset(&dl, 0, sizeof dl);
+		dl.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+		if (d_cdsl(dev, &dl, NULL, &sl[0]) != VK_SUCCESS)
+			goto cleanup;
+		memset(lb, 0, sizeof lb);
+		for (i = 0; i < 2; i++) {
+			lb[i].binding = i;
+			lb[i].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+			lb[i].descriptorCount = 1;
+			lb[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+		}
+		dl.bindingCount = 2;
+		dl.pBindings = lb;
+		if (d_cdsl(dev, &dl, NULL, &sl[1]) != VK_SUCCESS)
+			goto cleanup;
+		lb[0].binding = 0;
+		lb[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		dl.bindingCount = 1;
+		dl.pBindings = lb;
+		if (d_cdsl(dev, &dl, NULL, &sl[2]) != VK_SUCCESS)
+			goto cleanup;
+
+		memset(&pli, 0, sizeof pli);
+		pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+		pli.setLayoutCount = 3;
+		pli.pSetLayouts = sl;
+		if (d_cpl(dev, &pli, NULL, &pl) != VK_SUCCESS)
+			goto cleanup;
+
+		memset(&smci, 0, sizeof smci);
+		smci.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+		smci.codeSize = (size_t)desc->spv_word_count * sizeof(uint32_t);
+		smci.pCode = desc->spv_words;
+		if (d_csm(dev, &smci, NULL, &sm) != VK_SUCCESS)
+			goto cleanup;
+
+		memset(&cpci, 0, sizeof cpci);
+		cpci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+		cpci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+		cpci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+		cpci.stage.module = sm;
+		cpci.stage.pName = "main";
+		cpci.layout = pl;
+		if (d_ccp(dev, VK_NULL_HANDLE, 1, &cpci, NULL, &pipe) != VK_SUCCESS)
+			goto cleanup;
+
+		memset(dps, 0, sizeof dps);
+		dps[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		dps[0].descriptorCount = 2;
+		dps[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		dps[1].descriptorCount = 1;
+		memset(&dpci, 0, sizeof dpci);
+		dpci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+		dpci.maxSets = 3;
+		dpci.poolSizeCount = 2;
+		dpci.pPoolSizes = dps;
+		if (d_cdp(dev, &dpci, NULL, &dp) != VK_SUCCESS)
+			goto cleanup;
+
+		memset(&dsai, 0, sizeof dsai);
+		dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+		dsai.descriptorPool = dp;
+		dsai.descriptorSetCount = 3;
+		dsai.pSetLayouts = sl;
+		if (d_ads(dev, &dsai, sets) != VK_SUCCESS)
+			goto cleanup;
+
+		memset(dbi, 0, sizeof dbi);
+		dbi[0].buffer = b0;
+		dbi[0].range = u0_bytes;
+		dbi[1].buffer = b1;
+		dbi[1].range = u1_bytes;
+		dbi[2].buffer = bs;
+		dbi[2].range = buf_bytes;
+		memset(w, 0, sizeof w);
+		w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		w[0].dstSet = sets[1];
+		w[0].dstBinding = 0;
+		w[0].descriptorCount = 1;
+		w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		w[0].pBufferInfo = &dbi[0];
+		w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		w[1].dstSet = sets[1];
+		w[1].dstBinding = 1;
+		w[1].descriptorCount = 1;
+		w[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		w[1].pBufferInfo = &dbi[1];
+		w[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		w[2].dstSet = sets[2];
+		w[2].dstBinding = 0;
+		w[2].descriptorCount = 1;
+		w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		w[2].pBufferInfo = &dbi[2];
+		d_uds(dev, 3, w, 0, NULL);
+
+		memset(&cbbi, 0, sizeof cbbi);
+		cbbi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+		if (d_bcb(cb, &cbbi) != VK_SUCCESS)
+			goto cleanup;
+		d_bindp(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+		d_bindds(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl, 0, 3, sets, 0, NULL);
+		d_disp(cb, desc->groups_x, gy, gz);
+		if (d_ecb(cb) != VK_SUCCESS)
+			goto cleanup;
+
+		memset(&si, 0, sizeof si);
+		si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+		si.commandBufferCount = 1;
+		si.pCommandBuffers = &cb;
+		d_rfences(dev, 1, &fence);
+		if (d_submit(q, 1, &si, fence) != VK_SUCCESS ||
+		    d_wfences(dev, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
+			goto cleanup;
+	}
+
+	if (d_map(dev, ms, 0, buf_bytes, 0, &mapped) != VK_SUCCESS || !mapped)
+		goto cleanup;
+	memcpy(desc->buf_words, mapped, (size_t)buf_bytes);
+	d_unmap(dev, ms);
+	ok = 1;
+
+cleanup:
+	if (d_idle && dev != VK_NULL_HANDLE)
+		d_idle(dev);
+	if (d_ddp && dp != VK_NULL_HANDLE)
+		d_ddp(dev, dp, NULL);
+	if (d_dp && pipe != VK_NULL_HANDLE)
+		d_dp(dev, pipe, NULL);
+	if (d_dsm && sm != VK_NULL_HANDLE)
+		d_dsm(dev, sm, NULL);
+	if (d_dpl && pl != VK_NULL_HANDLE)
+		d_dpl(dev, pl, NULL);
+	for (i = 0; i < 3; i++) {
+		if (d_ddsl && sl[i] != VK_NULL_HANDLE)
+			d_ddsl(dev, sl[i], NULL);
+	}
+	if (d_dbuf && b0 != VK_NULL_HANDLE)
+		d_dbuf(dev, b0, NULL);
+	if (d_dbuf && b1 != VK_NULL_HANDLE)
+		d_dbuf(dev, b1, NULL);
+	if (d_dbuf && bs != VK_NULL_HANDLE)
+		d_dbuf(dev, bs, NULL);
+	if (d_fmem && m0 != VK_NULL_HANDLE)
+		d_fmem(dev, m0, NULL);
+	if (d_fmem && m1 != VK_NULL_HANDLE)
+		d_fmem(dev, m1, NULL);
+	if (d_fmem && ms != VK_NULL_HANDLE)
+		d_fmem(dev, ms, NULL);
+	if (d_dfence && fence != VK_NULL_HANDLE)
+		d_dfence(dev, fence, NULL);
+	if (d_dpool && cpool != VK_NULL_HANDLE)
+		d_dpool(dev, cpool, NULL);
+	if (d_destroy && dev != VK_NULL_HANDLE)
+		d_destroy(dev, NULL);
+	vk_session_close(&vs);
+	return ok;
+}
+
+int ctil_gpu_dispatch(const struct ctil_gpu_dispatch_desc *desc)
+{
+	return ctil_dispatch_vk(desc);
+}
+
 #else
 
 uint32_t ctil_gpu_discover(struct ctil_gpu_slot *out, uint32_t max_slots)
@@ -1073,6 +1564,12 @@ uint32_t ctil_gpu_probe(uint32_t slot_index, struct ctil_gpu_probe *out, uint32_
 	(void)slot_index;
 	(void)out;
 	(void)max_slots;
+	return 0;
+}
+
+int ctil_gpu_dispatch(const struct ctil_gpu_dispatch_desc *desc)
+{
+	(void)desc;
 	return 0;
 }
 

@@ -3435,6 +3435,58 @@ DEF(p_cpu_probe)
 	return pl;
 }
 
+/* (%gpu-dispatch slot-index spv-words spv-n u0-words u0-n buf-words buf-n groups-x) -> T on GPU run, NIL on fallback */
+DEF(p_gpu_dispatch)
+{
+	L av[8], p;
+	int i;
+	int slot_idx, spv_n, u0_n, buf_n, groups_x;
+	struct ctil_gpu_dispatch_desc desc;
+
+	for (i = 0, p = args; i < 8 && CONSP(p); i++, p = CDR(p))
+		av[i] = CAR(p);
+	slot_idx = small_int(av[0], form);
+	spv_n = small_int(av[2], form);
+	u0_n = small_int(av[4], form);
+	buf_n = small_int(av[6], form);
+	groups_x = small_int(av[7], form);
+
+	if (KIND(av[1]) != K_PVEC || PVEC_TYPE(av[1]) != 32)
+		type_err(av[1], "a (simple-array (unsigned-byte 32) (*))", form);
+	if (spv_n < 0 || (size_t)spv_n > PVEC_N(av[1]))
+		ctil_error(form, "%%GPU-DISPATCH: spv-n %d out of range [0, %zu]", spv_n, PVEC_N(av[1]));
+
+	if (av[3] != NIL) {
+		if (KIND(av[3]) != K_PVEC || PVEC_TYPE(av[3]) != 32)
+			type_err(av[3], "nil or a (simple-array (unsigned-byte 32) (*))", form);
+		if (u0_n < 0 || (size_t)u0_n > PVEC_N(av[3]))
+			ctil_error(form, "%%GPU-DISPATCH: u0-n %d out of range [0, %zu]", u0_n, PVEC_N(av[3]));
+	} else {
+		u0_n = 0;
+	}
+
+	if (KIND(av[5]) != K_PVEC || PVEC_TYPE(av[5]) != 32)
+		type_err(av[5], "a (simple-array (unsigned-byte 32) (*))", form);
+	if (buf_n < 0 || (size_t)buf_n > PVEC_N(av[5]))
+		ctil_error(form, "%%GPU-DISPATCH: buf-n %d out of range [0, %zu]", buf_n, PVEC_N(av[5]));
+
+	if (slot_idx < 0 || spv_n == 0 || buf_n == 0 || groups_x <= 0)
+		return NIL;
+
+	memset(&desc, 0, sizeof desc);
+	desc.slot_index = (uint32_t)slot_idx;
+	desc.spv_words = (const uint32_t *)PVEC_P(av[1]);
+	desc.spv_word_count = (uint32_t)spv_n;
+	desc.u0_words = av[3] != NIL ? (const uint32_t *)PVEC_P(av[3]) : NULL;
+	desc.u0_word_count = (uint32_t)u0_n;
+	desc.buf_words = (uint32_t *)PVEC_P(av[5]);
+	desc.buf_word_count = (uint32_t)buf_n;
+	desc.groups_x = (uint32_t)groups_x;
+	desc.groups_y = 1u;
+	desc.groups_z = 1u;
+	return ctil_gpu_dispatch(&desc) ? T : NIL;
+}
+
 DEF(p_load) {
 	load_file(str_arg(A0, form));
 	return T;
@@ -3665,6 +3717,7 @@ void builtins_init(void)
 	defprim("%GPU-SLOTS", p_gpu_slots, 0, 0);
 	defprim("%GPU-PROBE", p_gpu_probe, 0, 1);
 	defprim("%CPU-PROBE", p_cpu_probe, 0, 0);
+	defprim("%GPU-DISPATCH", p_gpu_dispatch, 8, 8);
 	defprim("LOAD", p_load, 1, 1);
 	{
 		L so = intern("*STANDARD-OUTPUT*");

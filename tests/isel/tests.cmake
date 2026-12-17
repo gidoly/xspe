@@ -314,6 +314,28 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/grvcovergpu -P ${CMAKE_CURRENT_LIST_DIR}/grvcover.cmake)
     set_tests_properties(isel_grvcover_gpu PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 endif()
+# Phase 1.5 PR 3 GPU dispatcher: calibrated gpuslot split, plancore +PLNK-GPU+, lower.c CTIL_GPU_FOR,
+# and CPU==GPU cover parity (runs cleanly on both GPU and nogpu builds)
+set(gpudispatch_core ${XSPE_CORE})
+list(REMOVE_ITEM gpudispatch_core ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp ${PROJECT_SOURCE_DIR}/src/core/contend.lisp)
+set(gpudispatch_in ${gpudispatch_core}
+    ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp ${PROJECT_SOURCE_DIR}/src/core/contend.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp ${PROJECT_SOURCE_DIR}/src/core/cost/pool.lisp
+    ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${grvspv_grv_exact}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvcover.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${grvspv_plans_exact}
+    ${PROJECT_SOURCE_DIR}/src/isel/plancore.lisp ${CMAKE_CURRENT_LIST_DIR}/gpudispatch.lisp)
+list(REMOVE_DUPLICATES gpudispatch_in)
+add_test(NAME isel_gpudispatch
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+        -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_gpudispatch.rsp
+        "-DCORE=${gpudispatch_core}" "-DPOOL=${PROJECT_SOURCE_DIR}/src/core/cost/pool.lisp"
+        "-DISEL_PKG=${PROJECT_SOURCE_DIR}/src/isel/package.lisp"
+        "-DPLANCORE=${PROJECT_SOURCE_DIR}/src/isel/plancore.lisp"
+        "-DINPUT=${gpudispatch_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_gpudispatch
+        -P ${CMAKE_CURRENT_LIST_DIR}/gpudispatch.cmake)
+set_tests_properties(isel_gpudispatch PROPERTIES RUN_SERIAL TRUE)
 # 64-bit integer and IEEE binary64 float kinds in grv: folding, rules, f64 expansions, and 8-lane grvrun compute
 xspe_eval_test(isel_grv64 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${CMAKE_CURRENT_LIST_DIR}/grv64.lisp)
