@@ -3383,6 +3383,58 @@ DEF(p_gpu_slots)
 	return res;
 }
 
+static L gpu_probe_plist(const struct ctil_gpu_probe *p)
+{
+	L pl = NIL;
+	pl = cons(intern(":COST-FS"), cons(mk_int(iv_from_u64(p->cost_fs)), pl));
+	pl = cons(intern(":COPY-MBPS"), cons(mk_int(iv_from_u64(p->copy_mbps)), pl));
+	pl = cons(intern(":OP-FS"), cons(mk_int(iv_from_u64(p->op_fs)), pl));
+	pl = cons(intern(":WG-FS"), cons(mk_int(iv_from_u64(p->wg_fs)), pl));
+	pl = cons(intern(":LAUNCH-FS"), cons(mk_int(iv_from_u64(p->launch_fs)), pl));
+	pl = cons(intern(":TIMESTAMP"), cons(p->used_timestamp ? T : NIL, pl));
+	pl = cons(intern(":OK"), cons(p->ok ? T : NIL, pl));
+	pl = cons(intern(":INDEX"), cons(mk_int(iv_from_u64(p->index)), pl));
+	return pl;
+}
+
+/* (%gpu-probe [index]) -> runtime compute calibration probe plist (for index) or list of plists */
+DEF(p_gpu_probe)
+{
+	struct ctil_gpu_probe probes[CTIL_GPU_SLOTS_MAX];
+	uint32_t target = UINT32_MAX, n, i;
+	int single = 0;
+	if (args != NIL && A0 != NIL) {
+		int idx = small_int(A0, form);
+		if (idx < 0)
+			return NIL;
+		target = (uint32_t)idx;
+		single = 1;
+	}
+	n = ctil_gpu_probe(target, probes, CTIL_GPU_SLOTS_MAX);
+	if (single)
+		return n > 0 ? gpu_probe_plist(&probes[0]) : NIL;
+	{
+		L res = NIL;
+		for (i = n; i-- > 0;)
+			res = cons(gpu_probe_plist(&probes[i]), res);
+		return res;
+	}
+}
+
+/* (%cpu-probe) -> runtime CPU reference calibration probe plist */
+DEF(p_cpu_probe)
+{
+	struct ctil_cpu_probe p;
+	L pl = NIL;
+	(void)args;
+	(void)form;
+	ctil_cpu_probe(&p);
+	pl = cons(intern(":ITEM-FS"), cons(mk_int(iv_from_u64(p.item_fs)), pl));
+	pl = cons(intern(":OP-FS"), cons(mk_int(iv_from_u64(p.op_fs)), pl));
+	pl = cons(intern(":OK"), cons(p.ok ? T : NIL, pl));
+	return pl;
+}
+
 DEF(p_load) {
 	load_file(str_arg(A0, form));
 	return T;
@@ -3611,6 +3663,8 @@ void builtins_init(void)
 	defprim("%KIND", p_type_of_kind, 1, 1);
 	defprim("%SETTING", p_setting, 1, 1);
 	defprim("%GPU-SLOTS", p_gpu_slots, 0, 0);
+	defprim("%GPU-PROBE", p_gpu_probe, 0, 1);
+	defprim("%CPU-PROBE", p_cpu_probe, 0, 0);
 	defprim("LOAD", p_load, 1, 1);
 	{
 		L so = intern("*STANDARD-OUTPUT*");

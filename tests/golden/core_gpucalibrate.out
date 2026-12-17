@@ -1,0 +1,3 @@
+calibrate-ok: order=0,1 pick=0,1,2 nogpu=0
+calibrate-live-ok: t
+[exit 0]

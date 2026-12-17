@@ -37,4 +37,28 @@ struct ctil_gpu_slot {
 /* Discover currently available GPU slots without filtering candidates out; returns 0..max_slots. */
 uint32_t ctil_gpu_discover(struct ctil_gpu_slot *out, uint32_t max_slots);
 
+struct ctil_gpu_probe {
+	uint32_t index;
+	uint8_t ok;             /* 1 when compute probe executed, verified, and produced timings */
+	uint8_t used_timestamp; /* 1 when GPU timestamp queries measured compute throughput */
+	uint64_t launch_fs;     /* submit+wait round-trip latency of 1-WG dispatch (fs) */
+	uint64_t wg_fs;         /* marginal GPU execution time per 64-invocation ALU workgroup (fs) */
+	uint64_t op_fs;         /* effective time per 32-bit ALU op across the device (fs) */
+	uint64_t copy_mbps;     /* host-visible -> device-local copy rate (MB/s), 0 if UMA/unmeasured */
+	uint64_t cost_fs;       /* composite 64-WG reference batch cost (launch_fs + 64 * wg_fs, fs) */
+};
+
+struct ctil_cpu_probe {
+	uint8_t ok;       /* 1 when CPU probe executed and produced timings */
+	uint64_t op_fs;   /* effective time per 32-bit ALU op on the host CPU (fs) */
+	uint64_t item_fs; /* effective time per 64-step work item on the host CPU (fs) */
+};
+
+/* Run compute calibration probes on slot_index (or all compute-capable slots when slot_index == UINT32_MAX).
+ * Returns count of probe records written (0..max_slots); degrades cleanly to 0 on nogpu/xcc/headless. */
+uint32_t ctil_gpu_probe(uint32_t slot_index, struct ctil_gpu_probe *out, uint32_t max_slots);
+
+/* Run a fast CPU reference calibration probe matching the GPU ALU probe kernel. */
+void ctil_cpu_probe(struct ctil_cpu_probe *out);
+
 #endif

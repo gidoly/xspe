@@ -99,42 +99,64 @@
           (unless u (return (values nil why)))
           (setq sum (+ sum (* (cdr it) u)))))))
 
+  (defun gpu-slot-cal-fs (slot)
+    "Runtime-calibrated unit time in femtoseconds on SLOT, or nil when uncalibrated."
+    (let ((v (or (getf slot :fadd-fs) (getf slot :cycle-fs) (getf slot :op-fs))))
+      (and (integerp v) (> v 0) v)))
+
+  (defun gpu-raw-items-units (items)
+    "Fallback item count sum when no cost model is loaded for a runtime-calibrated slot."
+    (let ((sum 0))
+      (dolist (it items sum)
+        (setq sum (+ sum (cdr it))))))
+
   (defun gpu-slot-price (index work)
     "slot INDEX's price of WORK, a plist (:item ((kind . count) ...) :launch ((kind . count) ...) :groups N
      :bytes B): (launch-fs per-item-fs) as two integers, and a third value: the notes (why a part is priced 0).
      B is the bytes of one item in the CPU's memory (read and written): a slot of the CPU's memory (sw, an
      integrated GPU, :memory :shared) reads them in place, its model's :load prices that; a slot of its own memory
      (:memory :local) moves them over its link, :link-mbps. nil, with why, when the slot cannot run the work, or
-     when it is priced at run time (:dynamic)"
+     when it is an uncalibrated :dynamic slot"
     (let* ((slot (gpu-slot index))
            (model (gpu-slot-model slot))
-           (m (and model (find-cost-model model nil))))
-      (when (getf slot :dynamic)
+           (m (and model (find-cost-model model nil)))
+           (cal-fs (gpu-slot-cal-fs slot))
+           (cal-launch (let ((v (getf slot :launch-fs)))
+                         (and (integerp v) (>= v 0) v))))
+      (when (and (getf slot :dynamic) (null cal-fs))
         (return-from gpu-slot-price
           (values nil (format nil "slot ~D: dynamic, priced at run time (docs/multigpu.md, step 2)" index))))
-      (unless m
+      (unless (or m cal-fs)
         (return-from gpu-slot-price (values nil (format nil "slot ~D: no cost model ~(~A~) is loaded" index model))))
-      (multiple-value-bind (fs why) (gpu-unit-fs m slot)
+      (multiple-value-bind (fs why)
+          (if cal-fs (values cal-fs nil) (gpu-unit-fs m slot))
         (unless fs (return-from gpu-slot-price (values nil (format nil "slot ~D: ~A" index why))))
-        (multiple-value-bind (per why) (gpu-items-units m (getf work :item))
+        (multiple-value-bind (per why)
+            (if m (gpu-items-units m (getf work :item)) (values (gpu-raw-items-units (getf work :item)) nil))
           (unless per (return-from gpu-slot-price (values nil (format nil "slot ~D: ~A" index why))))
-          (multiple-value-bind (lu why) (gpu-items-units m (getf work :launch))
+          (multiple-value-bind (lu why)
+              (if m (gpu-items-units m (getf work :launch)) (values (gpu-raw-items-units (getf work :launch)) nil))
             (unless lu (return-from gpu-slot-price (values nil (format nil "slot ~D: ~A" index why))))
             (let* ((groups (or (getf work :groups) 1))
-                   (vk (and (costm-commands m)
+                   (vk (and m (costm-commands m)
                             (cost-command-price m "vkCmdDispatch" :counts (list :groups-of-64 (ceiling groups 64)))))
                    ;; the CPU's round trip of a submit and its wait (tools/vkcost): the latency of the slot's
                    ;; link as the CPU sees it, an iGPU's shorter than a dGPU's behind PCIe
-                   (rt (and (costm-commands m)
+                   (rt (and m (costm-commands m)
                             (cost-command-price m "vkWaitForFences" :group "submit+wait round trip" :metric :cpu)))
-                   (launch (round (+ (* lu fs) (* (+ (or vk 0) (or rt 0)) 1000000))))
+                   (launch (if cal-launch
+                               (round (+ (* lu fs) cal-launch))
+                               (round (+ (* lu fs) (* (+ (or vk 0) (or rt 0)) 1000000)))))
                    (bytes (or (getf work :bytes) 0))
                    (shared (or (eq (getf slot :host) :sw) (eq (getf slot :memory) :shared)))
-                   (mbps (getf slot :link-mbps))
+                   (mbps (or (let ((v (getf slot :link-mbps))) (and (integerp v) (> v 0) v))
+                             (let ((v (getf slot :copy-mbps))) (and (integerp v) (> v 0) v))))
                    (move (if (and (> bytes 0) (not shared) mbps) (floor (* bytes 1000000000) mbps) 0))
                    (notes nil))
-              (when (and (null vk) (null rt) (zerop lu))
-                (push (format nil "slot ~D: ~(~A~) has no measured launch, priced 0" index (costm-name m)) notes))
+              (when (and (null cal-launch) (null vk) (null rt) (zerop lu))
+                (push (format nil "slot ~D: ~(~A~) has no measured launch, priced 0"
+                              index (if m (costm-name m) model))
+                      notes))
               (when (and (> bytes 0) (not shared) (null mbps))
                 (push (format nil "slot ~D: no link to the CPU's memory is known, its bytes priced 0" index) notes))
               (values launch (+ (max 1 (round (* per fs))) move) (nreverse notes)))))))))
@@ -374,18 +396,82 @@
              (getf a :discrete))
             (t (> (or (getf a :compute-queues) 0) (or (getf b :compute-queues) 0))))))
 
+  (defun gpu-plist-set (plist key val)
+    "Return a copy of PLIST with KEY set to VAL."
+    (let ((out nil) (found nil) (p plist))
+      (loop while p do
+        (let ((k (pop p)) (v (pop p)))
+          (if (eq k key)
+              (setq out (cons val (cons k out)) found t)
+              (setq out (cons v (cons k out))))))
+      (unless found
+        (setq out (cons val (cons key out))))
+      (nreverse out)))
+
+  (defun gpu-apply-probe (slot probe)
+    "Merge valid runtime GPU calibration PROBE measurements into SLOT spec/discovered plist."
+    (unless (and probe (getf probe :ok))
+      (return-from gpu-apply-probe slot))
+    (let ((s (copy-list slot)))
+      (dolist (kv '((:launch-fs . :launch-fs) (:wg-fs . :wg-fs) (:op-fs . :op-fs) (:cost-fs . :cost-fs)))
+        (let ((v (getf probe (car kv))))
+          (when (and (integerp v) (if (eq (car kv) :launch-fs) (>= v 0) (> v 0)))
+            (setq s (gpu-plist-set s (cdr kv) v)))))
+      (let ((mbps (getf probe :copy-mbps)))
+        (when (and (integerp mbps) (> mbps 0))
+          (setq s (gpu-plist-set s :copy-mbps mbps))
+          (unless (let ((cur (getf s :link-mbps))) (and (integerp cur) (> cur 0)))
+            (setq s (gpu-plist-set s :link-mbps mbps)))))
+      s))
+
+  (defun gpu-apply-cpu-probe (slot probe)
+    "Merge valid runtime CPU reference PROBE measurements into an :sw SLOT plist."
+    (unless (and probe (getf probe :ok))
+      (return-from gpu-apply-cpu-probe slot))
+    (let ((s (copy-list slot))
+          (op (getf probe :op-fs))
+          (it (getf probe :item-fs)))
+      (when (and (integerp op) (> op 0))
+        (setq s (gpu-plist-set s :op-fs op))
+        (unless (getf s :launch-fs)
+          (setq s (gpu-plist-set s :launch-fs 0))))
+      (when (and (integerp it) (> it 0))
+        (setq s (gpu-plist-set s :item-fs it)))
+      s))
+
+  (defun gpu-discovered-with-probes (slots probes)
+    "Attach matching :index calibration PROBES onto discovered SLOTS plists."
+    (mapcar (lambda (s)
+              (let* ((idx (getf s :index))
+                     (p (find idx probes :key (lambda (x) (getf x :index)) :test #'eql)))
+                (gpu-apply-probe s p)))
+            slots))
+
+  (defun gpu-probe-rt-alist (probes &optional slot-map)
+    "Convert runtime PROBES into ((slot-index . launch-fs) ...) for GPU-COVER-PICK-SLOT."
+    (let ((res nil))
+      (dolist (p probes (nreverse res))
+        (when (and (getf p :ok) (integerp (getf p :launch-fs)) (> (getf p :launch-fs) 0))
+          (let* ((didx (getf p :index))
+                 (sidx (if slot-map (or (cdr (assoc didx slot-map)) didx) didx)))
+            (push (cons sidx (getf p :launch-fs)) res))))))
+
   (defun gpu-discovered-slot->spec (disc)
     "Convert a discovered GPU slot plist (e.g. from %GPU-SLOTS) into a DEFGPUSLOT-style spec plist."
-    (list :host (or (getf disc :host) :vk)
-          :cost 'generic-gpu
-          :dynamic t
-          :memory (if (getf disc :uma) :shared :local)
-          :uses '(:dram)
-          :tier (getf disc :tier)
-          :shadowed (not (null (getf disc :shadowed)))
-          :ban-srem (not (null (getf disc :ban-srem)))
-          :int64 (not (null (getf disc :int64)))
-          :compute-queues (or (getf disc :compute-queues) 0)))
+    (let ((sp (list :host (or (getf disc :host) :vk)
+                    :cost 'generic-gpu
+                    :dynamic t
+                    :memory (if (getf disc :uma) :shared :local)
+                    :uses '(:dram)
+                    :tier (getf disc :tier)
+                    :shadowed (not (null (getf disc :shadowed)))
+                    :ban-srem (not (null (getf disc :ban-srem)))
+                    :int64 (not (null (getf disc :int64)))
+                    :compute-queues (or (getf disc :compute-queues) 0))))
+      (dolist (k '(:launch-fs :wg-fs :op-fs :cost-fs :copy-mbps :link-mbps))
+        (let ((v (getf disc k)))
+          (when v (setq sp (gpu-plist-set sp k v)))))
+      sp))
 
   (defun gpu-select-discovered (slots)
     "Order all discovered slots by measured cost first, then tier tie-break: keeps measured slots and
@@ -396,7 +482,67 @@
                                    (or (getf s :shadowed)
                                        (= (gpu-tier-rank (getf s :tier)) 0))))
                             sorted)))
-      (or good (and sorted (list (first sorted)))))))
+      (or good (and sorted (list (first sorted))))))
+
+  (defun gpu-calibrate-slots (&key cpu-probe gpu-probes discovered register)
+    "Calibrate *GPU-SLOTS* (or DISCOVERED slots when *GPU-SLOTS* is empty) using runtime CPU/GPU
+     compute probes (%CPU-PROBE / %GPU-PROBE when bound), returning (values slots gpu-probes rt-alist cpu-probe).
+     Degrades cleanly to CPU-only / uncalibrated slots on nogpu, xcc, or headless builds."
+    (let* ((cprobe (or cpu-probe (and (fboundp '%cpu-probe) (funcall '%cpu-probe))))
+           (gprobes (or gpu-probes (and (fboundp '%gpu-probe) (funcall '%gpu-probe))))
+           (disc (or discovered (and (fboundp '%gpu-slots) (funcall '%gpu-slots))))
+           (cal-disc (gpu-discovered-with-probes disc gprobes))
+           (gidx 0)
+           (new-slots nil)
+           (slot-map nil))
+      (cond
+        (*gpu-slots*
+         (dolist (entry *gpu-slots*)
+           (let* ((idx (car entry))
+                  (sp (cdr entry))
+                  (is-sw (eq (getf sp :host) :sw)))
+             (cond
+               (is-sw
+                (push (cons idx (if (getf sp :dynamic) (gpu-apply-cpu-probe sp cprobe) sp)) new-slots))
+               (t
+                (let* ((p (or (find idx gprobes :key (lambda (x) (getf x :slot-index)) :test #'eql)
+                              (and (integerp (getf sp :probe-index))
+                                   (find (getf sp :probe-index) gprobes
+                                         :key (lambda (x) (getf x :index)) :test #'eql))
+                              (nth gidx gprobes))))
+                  (when (and p (integerp (getf p :index)))
+                    (push (cons (getf p :index) idx) slot-map))
+                  (incf gidx)
+                  (push (cons idx (gpu-apply-probe sp p)) new-slots))))))
+         (setq new-slots (nreverse new-slots))
+         (setq *gpu-slots* new-slots))
+        (t
+         (let ((idx 0))
+           (when (and cprobe (getf cprobe :ok))
+             (push (cons idx (gpu-apply-cpu-probe '(:host :sw :cost :cpu :dynamic t) cprobe)) new-slots)
+             (incf idx))
+           (dolist (d (gpu-select-discovered cal-disc))
+             (when (integerp (getf d :index))
+               (push (cons (getf d :index) idx) slot-map))
+             (push (cons idx (gpu-discovered-slot->spec d)) new-slots)
+             (incf idx))
+           (setq new-slots (nreverse new-slots))
+           (when register
+             (setq *gpu-slots* new-slots)))))
+      (values new-slots gprobes (gpu-probe-rt-alist gprobes (nreverse slot-map)) cprobe)))
+
+  (defun gpu-calibrate-cover-pick (n-cand bytes-per-cand &key work-item cpu-probe gpu-probes discovered)
+    "Pick CPU vs GPU slot for an N-CAND UNIFY batch using live/provided calibration probes and
+     GPU-COVER-PICK-SLOT (zero hardcoded thresholds)."
+    (multiple-value-bind (slots gprobes rt cprobe)
+        (gpu-calibrate-slots :cpu-probe cpu-probe :gpu-probes gpu-probes :discovered discovered)
+      (declare (ignore gprobes))
+      (let ((*gpu-slots* (or *gpu-slots* slots))
+            (cpu-per (and cprobe (getf cprobe :ok) (getf cprobe :item-fs))))
+        (gpu-cover-pick-slot n-cand bytes-per-cand
+                             :work-item work-item
+                             :cpu-per-fs cpu-per
+                             :measured-rt-fs rt)))))
 
 (defmacro defgpuslot (index &rest props)
   "GPU slot INDEX of the build: :host (an XSPE_GPU host), :model (its ISA's model), :cost (its cost model),
