@@ -95,7 +95,12 @@
    #:defnvsass-sidl #:register-nvsass-sidl #:nvsass-sidl-arch
    #:nvsass-sidl-entries #:nvsass-sidl-count #:nvsass-sidl-by-class #:nvsass-sidl-by-mnemonic
    #:nvsass-sidl-match-p #:nvsass-sidl-decode-all #:nvsass-sidl-decode
-   #:nvsass-sidl-field #:nvsass-sidl-extract))
+   #:nvsass-sidl-field #:nvsass-sidl-extract
+   ;; Unified 128-bit SIDL definsn, control-word, encode & disasm bridge (sidl-isa.lisp)
+   #:+nvsass-ctrl-mask+ #:+nvsass-ctrl-clear-mask+
+   #:nvsass-ctrl-pack #:nvsass-set-ctrl #:nvsass-ctrl-unpack
+   #:nvsass-sidl-bitstring #:nvsass-sidl-insn-symbol #:define-nvsass-sidl-isa #:nvsass-sidl
+   #:nvsass-encode #:nvsass-disassemble))
 
 (in-package :isa.nvsass)
 

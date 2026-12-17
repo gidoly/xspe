@@ -1,0 +1,6 @@
+bitstrings verified: 8935 (mismatch=0)
+sm86 disasm: IADD3 rd=2 ra=4 sb=305419896 rc=6
+ffma disasm: @!P2 FFMA fmz=3 rnd=2 sat=1 rd=9 ra=10 rc=11
+nvsass_sidl_isa: 56/56 passed
+PASS
+[exit 0]

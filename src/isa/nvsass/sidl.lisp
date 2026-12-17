@@ -118,7 +118,7 @@
   (defun %sidl-extract-spec (spec lo hi)
     "Extract unsigned value across flat (hi1 lo1 hi2 lo2 ...) list from (LO, HI)."
     (let ((acc 0))
-      (loop for tail on spec by #'cddr
+      (loop for tail on (if (every #'integerp spec) spec (remove-if-not #'integerp spec)) by #'cddr
             do (let* ((hi-b (first tail))
                       (lo-b (second tail))
                       (w (1+ (- hi-b lo-b))))
