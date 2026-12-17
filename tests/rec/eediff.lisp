@@ -236,11 +236,203 @@
                         (ldb (byte 64 0) (- lo (if (logbitp 31 lo) (ash 1 32) 0)))
                         (logior (ash hi 32) lo))))))
 
+  ;; Phase C: all 62 covered :join MMI ops, 12 new edge cases, MMI in delay slots (taken/not-taken/BEQL),
+  ;; LQ->MMI->SQ chains, and scalar/MMI alias hazards + uncovered MMI fallback flush/reload
+  (defparameter *mmi-join-names*
+    '("PADDW" "PADDH" "PADDB" "PSUBW" "PSUBH" "PSUBB"
+      "PADDSH" "PADDSB" "PSUBSH" "PSUBSB" "PADDUH" "PADDUB" "PSUBUH" "PSUBUB"
+      "PADSBH"
+      "PCEQW" "PCEQH" "PCEQB" "PCGTW" "PCGTH" "PCGTB"
+      "PMAXW" "PMAXH" "PMINW" "PMINH" "PABSW" "PABSH"
+      "PAND" "POR" "PXOR" "PNOR"
+      "PSLLH" "PSRLH" "PSRAH" "PSLLW" "PSRLW" "PSRAW"
+      "PSLLVW" "PSRLVW" "PSRAVW"
+      "PEXTLB" "PEXTUB" "PEXTLH" "PEXTUH" "PEXTLW" "PEXTUW"
+      "PPACB" "PPACH" "PPACW" "PINTH" "PINTEH"
+      "PCPYLD" "PCPYUD" "PCPYH"
+      "PEXCH" "PEXCW" "PEXEH" "PEXEW" "PREVH" "PROT3W"
+      "PEXT5" "PPAC5")
+    "all 62 R5900 MMI instructions covered through the :join view gprq")
+
+  (defun mmi-encode-op (name i)
+    "encode MMI instruction NAME with non-zero varied GPRs and varied SA"
+    (let ((insn (find-insn 'isa.mips::r5900 (intern name :isa.mips))))
+      (unless insn (error "eediff: unknown R5900 MMI instruction ~A" name))
+      (apply #'isa-encode 'isa.mips::r5900 (insn-name insn)
+             (loop for (f nil w) in (insn-fields insn)
+                   for n = (symbol-name f)
+                   append (list (intern n :keyword)
+                                (cond ((string= n "RD") (+ 9 (mod i 12)))
+                                      ((string= n "RS") (+ 1 (mod i 8)))
+                                      ((string= n "RT") (+ 1 (mod (+ i 3) 8)))
+                                      ((string= n "SA") (nth (mod i 5) '(0 1 5 11 15)))
+                                      (t (lcg (ash 1 w)))))))))
+
+  (defun mmi-all-covered-words ()
+    "program exercising all 62 :join MMI ops across two blocks below +rec-max-insns+"
+    (let ((half (floor (length *mmi-join-names*) 2)))
+      (append
+       (loop for i below half collect (mmi-encode-op (nth i *mmi-join-names*) i))
+       (isa.mips::mips-assemble :r5900 '(start (beq 0 0 part2) (sll 0 0 0) part2) (+ #x00906000 (* 4 half)))
+       (loop for i from half below (length *mmi-join-names*)
+             collect (mmi-encode-op (nth i *mmi-join-names*) i))
+       (isa.mips::mips-assemble
+        :r5900
+        `(,@(loop for r from 9 to 20 collect `(paddw 21 21 ,r))
+          (j #x00906000) (sll 0 0 0))
+        (+ #x00906000 (* 4 (+ (length *mmi-join-names*) 2)))))))
+
+  (defparameter *mmi-12-new*
+    (isa.mips::mips-assemble
+     :r5900
+     '(start
+       ;; PADSBH with varied halfwords + repeated-source / alias combinations
+       (padsbh 10 1 2) (padsbh 11 1 1) (padsbh 12 12 2) (padsbh 13 1 13) (padsbh 14 14 14)
+       ;; PSLLVW / PSRLVW / PSRAVW (rd rt rs) with masked/large shift counts and sign-extension edge patterns
+       (psllvw 15 3 4) (psrlvw 16 3 4) (psravw 17 3 4)
+       (psllvw 18 3 5) (psrlvw 19 3 5) (psravw 20 3 5)
+       (psllvw 21 3 6) (psrlvw 22 3 6) (psravw 23 3 6)
+       (psllvw 15 15 4) (psrlvw 16 3 16) (psravw 24 4 4)
+       (paddw 25 25 15) (pxor 25 25 16) (paddw 25 25 17) (pxor 25 25 18)
+       (paddw 25 25 19) (pxor 25 25 20) (paddw 25 25 21) (pxor 25 25 22)
+       (paddw 25 25 23) (pxor 25 25 24)
+       ;; PINTH / PINTEH / PEXCH / PEXCW / PEXEH / PEXEW / PREVH / PROT3W
+       (pinth 15 7 8) (pinteh 16 7 8) (pexch 17 7) (pexcw 18 7)
+       (pexeh 19 7) (pexew 20 7) (prevh 21 7) (prot3w 22 7)
+       (paddw 25 25 10) (pxor 25 25 11) (paddw 25 25 12) (pxor 25 25 13)
+       (paddw 25 25 14) (pxor 25 25 15) (paddw 25 25 16) (pxor 25 25 17)
+       (paddw 25 25 18) (pxor 25 25 19) (paddw 25 25 20) (pxor 25 25 21)
+       (paddw 25 25 22)
+       (j start) (sll 0 0 0))
+     #x00906200))
+
+  (defparameter *mmi-delay-slots*
+    (isa.mips::mips-assemble
+     :r5900
+     '(start
+       (addiu 9 9 1) (andi 18 9 1)
+       (beq 0 0 t1) (paddw 10 1 2) (addu 22 22 10)
+       t1 (beq 1 2 t2) (padsbh 11 1 2) (addu 22 22 11)
+       t2 (bne 1 2 t3) (pcpyld 12 1 2) (addu 22 22 12)
+       t3 (bne 3 3 t4) (paddw 13 1 2) (addu 22 22 13)
+       ;; BEQL not taken: delay slot annulled, gpr and gprhi of r14/r15/r16 must remain unchanged
+       t4 (beql 1 2 t5) (paddw 14 1 2)
+       t5 (beql 1 2 t6) (padsbh 15 1 2)
+       t6 (beql 1 2 t7) (pcpyld 16 1 2)
+       ;; BEQL taken: delay slot executes
+       t7 (beql 0 0 t8) (padsbh 17 1 2) (addu 22 22 17)
+       ;; dynamic alternating BEQ / BNE / BEQL on r18
+       t8 (beq 18 0 d1) (paddw 19 19 1) (pcpyld 20 19 2)
+       d1 (bne 18 0 d2) (padsbh 21 20 3) (paddw 22 22 21)
+       d2 (beql 18 0 d3) (paddw 23 20 19)
+       d3 (j start) (sll 0 0 0))
+     #x00906400))
+
+  (defparameter *mmi-lq-sq*
+    (isa.mips::mips-assemble
+     :r5900
+     '(start
+       (lq 1 0 29) (lq 2 16 29) (addiu 19 29 32) (lq 3 0 19)
+       (addu 4 1 2) (lq 4 48 29)
+       (paddw 5 1 2) (sq 5 256 29)
+       (padsbh 6 5 3) (sq 6 272 29)
+       (pcpyud 7 6 4) (sq 7 288 29)
+       (psllvw 8 7 1) (sq 8 304 29) (sq 8 0 27)
+       (lq 10 256 29) (lq 11 272 29) (lq 12 288 29) (lq 13 304 29) (lq 14 0 27)
+       (paddw 15 10 11) (pxor 15 15 12) (paddw 15 15 13) (pxor 15 15 14)
+       (sq 15 320 29)
+       (paddw 1 1 5) (sq 1 0 29)
+       (j start) (sll 0 0 0))
+     #x00906600))
+
+  (defparameter *mmi-hazards*
+    (isa.mips::mips-assemble
+     :r5900
+     '(start
+       ;; hot scalar ALU interleaved with MMI (rd=rs, rd=rt, rs=rt, rd=rs=rt, rd=0)
+       (addu 1 1 2) (paddw 1 1 4) (daddu 1 1 5) (padsbh 1 1 6)
+       (addiu 2 2 7) (psllvw 2 2 3) (addu 2 2 1) (pinth 2 4 2)
+       (daddu 3 1 2) (paddw 7 3 3) (padsbh 8 3 3) (pcpyld 9 3 3)
+       (paddw 0 1 2) (padsbh 0 1 2) (psllvw 0 1 2) (pexch 0 1)
+       ;; dirty scalar + MMI aliases -> uncovered MMI fallback -> native reload
+       (addu 10 1 2) (daddu 11 2 3)
+       (paddw 10 10 4) (paddw 11 11 5)
+       (paddw 4 4 4) (padsbh 5 5 5) (psllvw 6 6 6)
+       (paddsw 12 10 11)
+       (mtsab 1 3)
+       (qfsrv 13 12 10)
+       (pmaddw 14 13 11)
+       (daddu 15 12 14) (paddw 16 12 14) (padsbh 17 13 10)
+       (paddsw 10 10 11) (paddw 10 10 1) (daddu 18 10 11)
+       (j start) (sll 0 0 0))
+     #x00906800))
+
+  (defun make-c-init ()
+    "5 deterministic 64-u64 register tables (gpr[0..31], gprhi[0..31]) for the Phase C cases"
+    (flet ((tab (pairs)
+             (let ((a (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)))
+               (dotimes (i 64)
+                 (setf (aref a i) (logior (ash (lcg (ash 1 32)) 32) (lcg (ash 1 32)))))
+               (setf (aref a 0) 0 (aref a 32) 0)
+               (dolist (p pairs)
+                 (setf (aref a (first p)) (second p)
+                       (aref a (+ 32 (first p))) (third p)))
+               (coerce a 'list))))
+      (append
+       ;; 0: mmi-all-covered (rich varied 128-bit lanes + non-zero high halves)
+       (tab '((1 #x0000FFFF7FFF8000 #x8000FFFF7FFF0001)
+              (2 #x0001000280007FFF #x0001000280007FFF)
+              (3 #x7FFFFFFF00000001 #x4000000080000001)
+              (4 #x1234567F00000020 #xFFFFFFFF00000021)
+              (5 #x1103110211011100 #x1107110611051104)
+              (6 #x2203220222012200 #x2207220622052204)
+              (7 #x80807F7F00FF8001 #xFFEEDDCCBBAA9988)
+              (8 #x0102030405060708 #xF1F2F3F4F5F6F7F8)))
+       ;; 1: mmi-12-new
+       (tab '((1 #x0000FFFF7FFF8000 #x8000FFFF7FFF0001)
+              (2 #x0001000280007FFF #x0001000280007FFF)
+              (3 #x7FFFFFFF00000001 #x4000000080000001)
+              (4 #x1234567F00000020 #xFFFFFFFF00000021)
+              (5 #xCAFEBABE0000001F #xDEADBEEF0000003F)
+              (6 #x00000000FFFFFFE0 #x00000000FFFFFFFF)
+              (7 #x1103110211011100 #x1107110611051104)
+              (8 #x2203220222012200 #x2207220622052204)
+              (12 #x9ABCDEF0FEDCBA98 #xAAAA555512345678)
+              (13 #x55555555AAAAAAAA #x0F0F0F0FF0F0F0F0)
+              (14 #x7FFF80000001FFFF #x80017FFE0003FFFC)))
+       ;; 2: mmi-delay-slots (r1 /= r2; r14/r15/r16 non-zero sentinels for annulled BEQL)
+       (tab '((1 #x0001000200030004 #x80017FFE0005FFFB)
+              (2 #x1111222233334444 #x5555666677778888)
+              (3 #x0102030405060708 #xF1F2F3F4F5F6F7F8)
+              (9 0 0)
+              (14 #xAAAABBBBCCCCDDDD #x123456789ABCDEF0)
+              (15 #x0F1E2D3C4B5A6978 #x8796A5B4C3D2E1F0)
+              (16 #x13572468ACE0BDF1 #xFEDCBA9876543210)
+              (19 #x0001000200030004 #x80017FFE0005FFFB)
+              (20 #x1111222233334444 #x5555666677778888)))
+       ;; 3: mmi-lq-sq
+       (tab '())
+       ;; 4: mmi-hazards
+       (tab '((1 #x0001000200030004 #x80017FFE0005FFFB)
+              (2 #x1111222233334444 #x5555666677778888)
+              (3 #x7FFFFFFF00000001 #x4000000080000001)
+              (4 #x1234567F00000020 #xFFFFFFFF00000021)
+              (5 #xCAFEBABE0000001F #xDEADBEEF0000003F)
+              (6 #x0001000280007FFF #x0001000280007FFF))))))
+
 (defmacro define-programs ()
   ;; drawn in this order: the multimedia programs after the others' registers, which stay as they were
   (let* ((progs (all-programs)) (init (random-registers (length progs)))
          (mmi (mmi-programs)) (mmi-init (random-registers +nmmi+))
-         (words (append (apply #'append progs) *selfmod* *slotexc* *selfmod-far* (apply #'append mmi) *noops* *regjumps* *regjump-err* *slotmem*)))
+         (mmi-all (mmi-all-covered-words))
+         (c-init (make-c-init))
+         (cov (mapcar #'symbol-name (rec-covered-names)))
+         (mmi-cov (count-if (lambda (n) (member n cov :test #'string=)) *mmi-join-names*))
+         (base-len (+ (* +rlen+ (length progs)) (length *selfmod*) (length *slotexc*) (length *selfmod-far*)
+                      (* +rlen+ +nmmi+) (length *noops*) (length *regjumps*) (length *regjump-err*) (length *slotmem*)))
+         (words (append (apply #'append progs) *selfmod* *slotexc* *selfmod-far* (apply #'append mmi)
+                        *noops* *regjumps* *regjump-err* *slotmem*
+                        mmi-all *mmi-12-new* *mmi-delay-slots* *mmi-lq-sq* *mmi-hazards*)))
     `(progn
        (defconstant +nprogs+ ,(length progs))
        (defconstant +selfmod-at+ ,(* +rlen+ (length progs)) "where the self-modifying loop's words are in *WORDS*")
@@ -252,26 +444,44 @@
        (defconstant +selfmod-far-len+ ,(length *selfmod-far*))
        (defconstant +mmi-at+ ,(+ (* +rlen+ (length progs)) (length *selfmod*) (length *slotexc*) (length *selfmod-far*))
          "the multimedia programs' words")
-       (defconstant +noops-at+ ,(- (length words) (length *noops*) (length *regjumps*) (length *regjump-err*)
-                                   (length *slotmem*))
+       (defconstant +noops-at+ ,(+ (* +rlen+ (length progs)) (length *selfmod*) (length *slotexc*) (length *selfmod-far*)
+                                   (* +rlen+ +nmmi+))
          "the no-effect loop's words")
-       (defconstant +regjumps-at+ ,(- (length words) (length *regjumps*) (length *regjump-err*) (length *slotmem*))
+       (defconstant +regjumps-at+ ,(+ (* +rlen+ (length progs)) (length *selfmod*) (length *slotexc*) (length *selfmod-far*)
+                                      (* +rlen+ +nmmi+) (length *noops*))
          "the register jumps'")
        (defconstant +regjumps-len+ ,(length *regjumps*))
-       (defconstant +regjump-err-at+ ,(- (length words) (length *regjump-err*) (length *slotmem*))
+       (defconstant +regjump-err-at+ ,(+ (* +rlen+ (length progs)) (length *selfmod*) (length *slotexc*) (length *selfmod-far*)
+                                         (* +rlen+ +nmmi+) (length *noops*) (length *regjumps*))
          "the misaligned register jump's")
-       (defconstant +slotmem-at+ ,(- (length words) (length *slotmem*)) "the delay slots' accesses'")
+       (defconstant +slotmem-at+ ,(+ (* +rlen+ (length progs)) (length *selfmod*) (length *slotexc*) (length *selfmod-far*)
+                                     (* +rlen+ +nmmi+) (length *noops*) (length *regjumps*) (length *regjump-err*))
+         "the delay slots' accesses'")
        (defconstant +slotmem-len+ ,(length *slotmem*))
        (defconstant +regjump-err-len+ ,(length *regjump-err*))
        (defconstant +noops-len+ ,(length *noops*))
+       (defconstant +mmi-join-count+ ,(length *mmi-join-names*))
+       (defconstant +mmi-covered-count+ ,mmi-cov)
+       (defconstant +mmi-c-k0+ ,(+ (length progs) +nmmi+))
+       (defconstant +mmi-all-at+ ,base-len)
+       (defconstant +mmi-all-len+ ,(length mmi-all))
+       (defconstant +mmi-12-at+ ,(+ base-len (length mmi-all)))
+       (defconstant +mmi-12-len+ ,(length *mmi-12-new*))
+       (defconstant +mmi-slot-at+ ,(+ base-len (length mmi-all) (length *mmi-12-new*)))
+       (defconstant +mmi-slot-len+ ,(length *mmi-delay-slots*))
+       (defconstant +mmi-lqsq-at+ ,(+ base-len (length mmi-all) (length *mmi-12-new*) (length *mmi-delay-slots*)))
+       (defconstant +mmi-lqsq-len+ ,(length *mmi-lq-sq*))
+       (defconstant +mmi-haz-at+ ,(+ base-len (length mmi-all) (length *mmi-12-new*) (length *mmi-delay-slots*)
+                                     (length *mmi-lq-sq*)))
+       (defconstant +mmi-haz-len+ ,(length *mmi-hazards*))
        (declaim (type (simple-array u32 (,(length words))) *words*)
-                (type (simple-array u64 (,(* 64 (+ (length progs) +nmmi+)))) *init*))
+                (type (simple-array u64 (,(* 64 (+ (length progs) +nmmi+ 5)))) *init*))
        (defparameter *words* (make-array ,(length words) :element-type '(unsigned-byte 32) :initial-contents ',words))
        ;; each program's 32 registers (half of them sign-extended 32-bit values) then their 32 high halves, the
-       ;; multimedia programs' last
+       ;; multimedia programs' last, followed by the Phase C cases' initial registers
        (defparameter *init*
-         (make-array ,(* 64 (+ (length progs) +nmmi+)) :element-type '(unsigned-byte 64)
-                     :initial-contents ',(append init mmi-init))))))
+         (make-array ,(* 64 (+ (length progs) +nmmi+ 5)) :element-type '(unsigned-byte 64)
+                     :initial-contents ',(append init mmi-init c-init))))))
 
 (define-programs)
 
@@ -401,6 +611,50 @@
               (host-write-hex (aref *was* i) 16) (host-write-string "/") (host-write-hex (aref *got* i) 16)))))
     (host-newline)))
 
+(declaim (type (simple-array u64 (32)) *was-hi*))
+(defparameter *was-hi* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+
+(defun verify-phase-c (name pc from n k min-native min-fallback max-fallback)
+  "run Phase C case NAME interpreted then recompiled; silent on pass, prints DIFFER lines on any mismatch
+   for gpr, gprhi, r0/gprhi[0], or native/fallback expectations"
+  (declare (type u32 pc from n min-native min-fallback max-fallback) (type s32 k))
+  (let ((cpu sys.ps2:*ee*))
+    (arm pc from n k 0)
+    (dotimes (i +parts+) (setf (aref *was* i) (aref *got* i)))
+    (dotimes (i 32) (setf (aref *was-hi* i) (aref (isa.mips::mips-gprhi cpu) i)))
+    (let ((nat0 *rec-native*) (fb0 *rec-fallback*))
+      (declare (type u64 nat0 fb0))
+      (arm pc from n k 1)
+      (let ((nat (- *rec-native* nat0)) (fb (- *rec-fallback* fb0)))
+        (declare (type u64 nat fb))
+        (dotimes (i +parts+)
+          (unless (= (aref *was* i) (aref *got* i))
+            (host-write-string "PHASE C DIFFER ") (host-write-string name) (host-write-string ": ")
+            (say-part i) (host-write-string " ")
+            (host-write-hex (aref *was* i) 16) (host-write-string "/") (host-write-hex (aref *got* i) 16)
+            (host-newline)))
+        (dotimes (i 32)
+          (unless (= (aref *was-hi* i) (aref (isa.mips::mips-gprhi cpu) i))
+            (host-write-string "PHASE C DIFFER ") (host-write-string name) (host-write-string ": gprhi")
+            (host-write-dec i) (host-write-string " ")
+            (host-write-hex (aref *was-hi* i) 16) (host-write-string "/")
+            (host-write-hex (aref (isa.mips::mips-gprhi cpu) i) 16) (host-newline)))
+        (when (or (/= (aref (isa.mips::mips-gpr cpu) 0) 0)
+                  (/= (aref (isa.mips::mips-gprhi cpu) 0) 0))
+          (host-write-string "PHASE C DIFFER ") (host-write-string name)
+          (host-write-string ": r0/gprhi0 non-zero ")
+          (host-write-hex (aref (isa.mips::mips-gpr cpu) 0) 16) (host-write-string "/")
+          (host-write-hex (aref (isa.mips::mips-gprhi cpu) 0) 16) (host-newline))
+        (when (or (< nat min-native) (< fb min-fallback) (> fb max-fallback))
+          (host-write-string "PHASE C DIFFER ") (host-write-string name)
+          (host-write-string ": native ") (host-write-udec nat)
+          (host-write-string " (< ") (host-write-udec min-native)
+          (host-write-string "), fallback ") (host-write-udec fb)
+          (host-write-string " (want ") (host-write-udec min-fallback)
+          (host-write-string "..") (host-write-udec max-fallback) (host-write-string ")")
+          (host-newline)))))
+  nil)
+
 (define-entry main "main" ()
   (dotimes (k +nprogs+)
     (host-write-string "prog ") (host-write-dec k)
@@ -439,6 +693,15 @@
   (host-write-string " (native slots ") (host-write-udec *rec-slots-native*) (host-write-string ")")
   (host-write-string ", lines dropped ") (host-write-udec *rec-dropped*)
   (host-write-string ", cells emptied for a dropped block ") (host-write-udec *rec-unlinked*)
-  (host-newline))
+  (host-newline)
+  ;; Phase C differential verification: silent on pass (preserving rec_r5900_ps2.out), loud DIFFER on failure
+  (unless (= +mmi-covered-count+ +mmi-join-count+)
+    (host-write-string "PHASE C DIFFER mmi-all-covered: covered ") (host-write-udec +mmi-covered-count+)
+    (host-write-string "/") (host-write-udec +mmi-join-count+) (host-newline))
+  (verify-phase-c "mmi-all-covered" #x00906000 +mmi-all-at+ +mmi-all-len+ +mmi-c-k0+ 75 0 0)
+  (verify-phase-c "mmi-12-new" #x00906200 +mmi-12-at+ +mmi-12-len+ (+ +mmi-c-k0+ 1) 50 0 0)
+  (verify-phase-c "mmi-delay-slots" #x00906400 +mmi-slot-at+ +mmi-slot-len+ (+ +mmi-c-k0+ 2) 28 0 0)
+  (verify-phase-c "mmi-lq-sq-chain" #x00906600 +mmi-lqsq-at+ +mmi-lqsq-len+ (+ +mmi-c-k0+ 3) 29 0 0)
+  (verify-phase-c "mmi-alias-hazards-fallback" #x00906800 +mmi-haz-at+ +mmi-haz-len+ (+ +mmi-c-k0+ 4) 30 4 5))
 
 #-ctil (main)
