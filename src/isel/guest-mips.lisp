@@ -726,12 +726,13 @@
 
   ;; ---- proofs -------------------------------------------------------------------------
 
-  (defun mips-rec-prove-writes (key guest insn writes want &optional dest v)
+  (defun mips-rec-prove-writes (key guest insn writes want &optional dest v assume)
     "the status of WRITES ((target . plan) ...), a variant's of INSN on host
      KEY: each plan proved equal to (funcall WANT target) as the guest's
      semantics give it, at the target's width (a slot's own, else a host
-     register's); a (:gpr-then ...) plan reads (:reg DEST) as the new value
-     V. The first status that is not :proved, else (:proved)"
+     register's), under ASSUME (the variant's guards, or nil); a (:gpr-then ...)
+     plan reads (:reg DEST) as the new value V. The first status that is not
+     :proved, else (:proved)"
     (let ((host (isel-host key)) (bits (mips-rec-host key guest :bits)) (fields (mips-field-widths insn)))
       (or (loop for (target . plan) in writes
                 for p = (catch 'unprovable (host-plan-expr plan host))
@@ -745,7 +746,7 @@
                                 (setq x (subst v (list :reg dest) x :test #'equal)))
                               (prove-same (funcall want target)
                                           `(wrap ,(if (eq (car target) :slot) (third target) w) ,x)
-                                          :fields fields :isa guest)))
+                                          :fields fields :assume assume :isa guest)))
                 unless (eq (car r) :proved) return r)
           (list :proved))))
 
@@ -763,31 +764,86 @@
   (defun mips-rec-view (key insn &optional loaded)
     (let ((f (mips-rec-host key (insn-isa insn) :view))) (and f (funcall f insn loaded))))
 
+  (defun mips-noop-guard-assume (guards)
+    "field-value alist ((field . value) ...) implied by equality guards (= FIELD INT) in GUARDS"
+    (loop for g in guards
+          when (and (consp g) (eq (car g) '=) (= (length g) 3) (symbolp (second g)) (integerp (third g)))
+            collect (cons (second g) (third g))))
+
+  (defun mips-rec-prove-noop (guest insn variant)
+    "prove that r0 noop VARIANT ((cost guards writes assume), WRITES nil) of
+     GUEST instruction INSN writes nothing and cannot trap under its GUARDS:
+     symexec under the guards' field assumptions alone (leaving all other
+     fields free) produces no writes or traps, or any residual write/trap
+     proves equal to the unchanged place / 0 by SAT under GUARDS"
+    (destructuring-bind (cost guards writes alt) variant
+      (declare (ignore cost alt))
+      (if writes
+          (list :refuted "noop variant has writes")
+          (let* ((fields (mips-field-widths insn))
+                 (guard-assume (mips-noop-guard-assume guards))
+                 (assume (when guards `(and ,@guards))))
+            (multiple-value-bind (w traps) (mips-writes insn guard-assume)
+              (let ((w (drop-place-reads w)))
+                (cond
+                  ((or (assoc :unsupported w) (member :unknown traps))
+                   (list :unsupported "symexec gives unknown writes under noop guard"))
+                  ((or w traps)
+                   (or (loop for tr in traps
+                             for r = (prove-same `(b2i ,tr) 0 :fields fields :assume assume :isa guest)
+                             unless (eq (car r) :proved) return r)
+                       (loop for (target . expr) in w
+                             for old = (cond ((and (consp target) (eq (car target) :reg)) target)
+                                             ((and (consp target) (eq (car target) :place)
+                                                   (consp (second target))
+                                                   (member (car (second target)) '(:rf :flag :slot)))
+                                              (second target)))
+                             for r = (if old
+                                         (prove-same expr old :fields fields :assume assume :isa guest)
+                                         (list :refuted "hidden non-register write under noop guard"))
+                             unless (eq (car r) :proved) return r)
+                       (list :proved)))
+                  (t
+                   (list :proved)))))))))
+
   (defun prove-mips-rec (key guest rows)
-    "((name status microseconds) ...): the writes of the cheapest variant of
-     each row of ROWS (MIPS-REC-VARIANTS) proved equal to what the guest
-     instruction writes as symexec finds it, in host KEY's registers, the
-     trap conditions apart"
+    "((name status microseconds) ...): the writes of every non-noop variant
+     of each row of ROWS (MIPS-REC-VARIANTS) proved equal under its guards
+     to what the guest instruction writes as symexec finds it, in host
+     KEY's registers, the trap conditions apart; and every r0 noop variant
+     verified to write nothing and raise no trap under its guard"
     (loop for (name variants) in rows
           for insn = (find-insn guest name)
           for (dest e) = (multiple-value-list (mips-guest-raw insn))
           for wide = (and (null dest) (with-mips-rec-leaves (key insn) (nth-value 1 (mips-rec-writes key insn))))
           for v = (sublis (mips-rec-view key insn) e :test #'equal)
-          for cover = (find-if-not #'mips-noop-variant-p variants)
-          when cover
-            collect (multiple-value-bind (r us)
-                        (timed (mips-rec-prove-writes key guest insn (third cover)
-                                                      (if wide
-                                                          ;; a wide result: each write its own value (MIPS-REC-WRITES)
-                                                          (lambda (target)
-                                                            (let ((x (cdr (assoc target wide :test #'equal))))
-                                                              `(wrap ,(if (eq (car target) :rf)
-                                                                          (mips-file-width (second target) guest)
-                                                                          (mips-rec-host key guest :bits))
-                                                                     ,(sublis (mips-rec-view key insn) x :test #'equal))))
-                                                          (mips-rec-value-want key guest dest v))
-                                                      dest v))
-                      (list name r us))))
+          for want = (if wide
+                         ;; a wide result: each write its own value (MIPS-REC-WRITES)
+                         (lambda (target)
+                           (let ((x (cdr (assoc target wide :test #'equal))))
+                             `(wrap ,(if (eq (car target) :rf)
+                                         (mips-file-width (second target) guest)
+                                         (mips-rec-host key guest :bits))
+                                    ,(sublis (mips-rec-view key insn) x :test #'equal))))
+                         (mips-rec-value-want key guest dest v))
+          for covers = (remove-if #'mips-noop-variant-p variants)
+          for noops = (remove-if-not #'mips-noop-variant-p variants)
+          append (loop for cov in covers
+                       for k from 1
+                       for vname = (if (= k 1) name (format nil "~(~A~)/~D" name k))
+                       for assume = (when (second cov) `(and ,@(second cov)))
+                       collect (multiple-value-bind (r us)
+                                   (timed (mips-rec-prove-writes key guest insn (third cov) want dest v assume))
+                                 (list vname r us)))
+          append (loop for nv in noops
+                       for k from 1
+                       for vname = (if (= k 1)
+                                       (format nil "~(~A~)/r0" name)
+                                       (format nil "~(~A~)/r0/~D" name k))
+                       collect (multiple-value-bind (r us)
+                                   (timed (with-mips-rec-leaves (key insn)
+                                            (mips-rec-prove-noop guest insn nv)))
+                                 (list vname r us)))))
 
   (defun prove-mips-rec-branches (key guest rows)
     "((name status microseconds) ...): the condition plan of each branch of
