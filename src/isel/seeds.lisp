@@ -18,9 +18,12 @@
 ;;;;     WIDTH), (bit-at (reg R) POS) or a named field (reg-field R F), there or through the variables it
 ;;;;     is bound to. Each such field is a seed of R (the SPU's double-precision rounding modes, FPSCR
 ;;;;     104-107: src/isa/spu/float.lisp's DP-RM; the PowerPC's FPSCR[RN] and VSCR[NJ]);
-;;;;   - its value is the field's in R's reset value (the state's initial value: FPCR 0, round to nearest
-;;;;     even, no flush, NaNs propagated), the mode a host's float tiles are made under (x86: MXCSR's reset
-;;;;     value, x86vec.lisp).
+;;;;   - its value is the field's in R's start value: the one the machine's system starts a thread with
+;;;;     where the machine declares it (its start.lisp, core's *START-STATE*: LV2 starts a
+;;;;     PPU thread with VSCR[NJ] set), else R's reset value (the state's initial value: FPCR 0, round to
+;;;;     nearest even, no flush, NaNs propagated), the mode a host's float tiles are made under (x86: MXCSR's
+;;;;     reset value, x86vec.lisp). A plan holds only at its seeds' values: the recompiled code tests them
+;;;;     and runs the interpreter where one differs, so a seed of another value costs speed, never a result.
 ;;;;
 ;;;; GUEST-SEEDS is GUEST-PLANS's default (autopair.lisp): every pair of the guest plans under the same seeds.
 
@@ -29,7 +32,9 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(guest-seeds))
 
-  (defvar *guest-seeds-memo* nil "((isa . seeds) ...): GUEST-SEEDS's answers")
+  (defvar *guest-seeds-memo* nil
+    "(((isa . start-state) . seeds) ...): GUEST-SEEDS's answers, each under the start state it read (SEED-START-STATE),
+     so that a start state loaded later is not answered from before it")
 
   (defun seed-mode-register (isa x)
     "the name (in :isel) of the single register of ISA that X, a canonical form, reads whole, when it is no
@@ -154,11 +159,23 @@
                (let ((v (funcall acc (funcall make)))) (and (integerp v) v)))
           0)))
 
+  (defun seed-start-state ()
+    "the machine's start state where the load has one (core's *START-STATE*: src/sys/ps3/start.lisp), else nil"
+    (and (boundp 'core::*start-state*) (symbol-value 'core::*start-state*)))
+
+  (defun seed-start-value (isa reg)
+    "the value ISA's single register REG (in :isel) starts a thread at: the machine's start state's where it
+     names ISA and REG (core's START-STATE-VALUE, src/sys/ps3/start.lisp: the one rule, by name), else REG's
+     reset value (SEED-RESET-VALUE)"
+    (or (and (seed-start-state) (funcall 'core::start-state-value isa reg))
+        (seed-reset-value isa reg)))
+
   (defun guest-seeds (isa)
     "ISA's seeds, ((slot pos width value) ...): each field of a mode register that the expansions of its
-     functions read, or that its instructions read as a float rule (the header), at its reset value; nil for
-     an ISA with none"
-    (let ((hit (assoc isa *guest-seeds-memo*)))
+     functions read, or that its instructions read as a float rule (the header), at its start value
+     (SEED-START-VALUE); nil for an ISA with none"
+    (let* ((key (cons isa (seed-start-state)))
+           (hit (assoc key *guest-seeds-memo* :test #'equal)))
       (if hit
           (cdr hit)
           (let ((calls nil) (seeds nil))
@@ -169,7 +186,7 @@
                     (pushnew c calls :test #'equal))
                   (dolist (f (seed-float-mode-fields isa body))
                     (destructuring-bind (reg pos width) f
-                      (pushnew (list reg pos width (ldb (byte width pos) (seed-reset-value isa reg))) seeds
+                      (pushnew (list reg pos width (ldb (byte width pos) (seed-start-value isa reg))) seeds
                                :test #'equal))))))
             (dolist (c calls)
               (destructuring-bind (fn reg nargs) c
@@ -177,12 +194,12 @@
                        (args (loop for k below nargs collect (make-symbol (format nil "A~D" k))))
                        (body (let ((*isa-context* isa) (*canon-expand-calls* t))
                                (canon (macroexpand-1 (list* (get fn :expansion) mark args)))))
-                       (reset (seed-reset-value isa reg)))
+                       (reset (seed-start-value isa reg)))
                   (dolist (fw (seed-fields-read body mark))
                     (let ((s (list reg (first fw) (second fw) (ldb (byte (second fw) (first fw)) reset))))
                       (pushnew s seeds :test #'equal))))))
             (let ((sorted (sort seeds (lambda (a b) (or (string< (symbol-name (first a)) (symbol-name (first b)))
                                                         (and (string= (symbol-name (first a)) (symbol-name (first b)))
                                                              (< (second a) (second b))))))))
-              (push (cons isa sorted) *guest-seeds-memo*)
+              (push (cons key sorted) *guest-seeds-memo*)
               sorted))))))

@@ -70,7 +70,8 @@ function(xspe_pair_plans out pair tiles)
         string(TOUPPER ${need} N)
         list(APPEND needs ${XSPE_${N}})
     endforeach()
-    set(in ${XSPE_CORE} ${XSPE_BUILD_LISP} ${needs} ${XSPE_${G}} ${XSPE_${HI}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_${H}} ${tiles}
+    # the machine's start state (XSPE_MACHINE_START, its machine.cmake): the value a mode field is planned at
+    set(in ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_MACHINE_START} ${needs} ${XSPE_${G}} ${XSPE_${HI}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_${H}} ${tiles}
         ${XSPE_ISEL_${P}})
     # the parts run at once: the workers shared among them
     math(EXPR workers "(${XSPE_CTIL_WORKERS} + ${parts} - 1) / ${parts}")

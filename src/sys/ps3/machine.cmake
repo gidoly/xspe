@@ -19,6 +19,10 @@ set(XSPE_MACHINE_AREAS sys/ps3/lv2 sys/ps3/loader)
 # where the console's needs the host (src/sys/ps3/lv2/prx.lisp, "The firmware's libraries"). No lle:
 # the RSX, the SPUs' MFC and the rest of the hardware are not modelled as devices. hle stays the default.
 set(XSPE_MACHINE_MODES hle mle)
+# the registers LV2 starts a PPU thread with where they differ from the PowerPC's reset, one Lisp file (start.lisp:
+# VSCR[NJ] set) that LV2's files load and the plans a kit searches ahead too (cmake/pairplans.cmake), so that
+# instruction selection plans VSCR[NJ] at that value (src/isel/seeds.lisp)
+set(XSPE_MACHINE_START ${CMAKE_CURRENT_LIST_DIR}/start.lisp)
 # the main CPU's model, which a window's title names after the machine (cmake/switch.cmake): the PPU's model
 set(XSPE_MACHINE_CPU ${XSPE_PPC_MODEL})
 # the display buffers' pixel format as a DRM fourcc (cmake/switch.cmake, :display-fourcc): video out's format 0,

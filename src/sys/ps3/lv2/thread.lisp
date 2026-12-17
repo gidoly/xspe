@@ -192,16 +192,22 @@
   (setq *thr-created* 1 *sched-adopt* 1)
   (ppu-thread-current-id))
 
+;; a register's value as LV2 starts a thread: the PS3's start state's (src/sys/ps3/start.lisp, which
+;; instruction selection plans the mode fields at: src/isel/seeds.lisp), else RESET, the PowerPC's reset value
+(defmacro ppu-start-value (reg reset)
+  (or (core::start-state-value :ppu reg) reset))
+
 (defun ppu-thread-setup-cpu (cpu slot exit-lr)
   "The initial registers of the thread in SLOT, as LV2 starts a thread: PC
    and r2 from the entry OPD, r3/r4 the arguments, r1 0x70 below the stack
-   top, r13 the TLS pointer; returning from the entry function goes to
-   EXIT-LR (the sys_ppu_thread_exit thunk)."
+   top, r13 the TLS pointer, VSCR the machine's declared start value (NJ
+   set); returning from the entry function goes to EXIT-LR (the
+   sys_ppu_thread_exit thunk)."
   (declare (type ppu cpu) (type (unsigned-byte 32) slot exit-lr))
   (let ((opd (aref *thr-entry* slot)))
     (dotimes (i 32)
       (setf (aref (ppu-gpr cpu) i) 0 (aref (ppu-fpr cpu) i) 0 (aref (ppu-vr cpu) i) 0))
-    (setf (ppu-cr cpu) 0 (ppu-ctr cpu) 0 (ppu-xer cpu) 0 (ppu-fpscr cpu) 0 (ppu-vscr cpu) #x10000
+    (setf (ppu-cr cpu) 0 (ppu-ctr cpu) 0 (ppu-xer cpu) 0 (ppu-fpscr cpu) 0 (ppu-vscr cpu) (ppu-start-value :vscr 0)
           (ppu-reserve-valid cpu) 0 (isa.ppc::ppu-reserve-monitor cpu) 0 (ppu-exc cpu) 0
           (ppu-pc cpu) (mem-read 32 opd)
           (ppu-npc cpu) (mem-read 32 opd)

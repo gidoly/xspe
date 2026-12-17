@@ -175,6 +175,16 @@ run-time dispatch on it.
   off. The `<isa>-bus` switches put the machine's memory map under the ISA
   ([bus.md](bus.md)).
 
+A machine's start state, the registers its system starts a thread with
+where they differ from the ISA's reset, is one Lisp file of the machine
+(`XSPE_MACHINE_START` in its `machine.cmake`): the PS3's
+`src/sys/ps3/start.lisp`, `((:ppu :vscr #x10000))` (LV2 starts a PPU thread
+with VSCR[NJ] set). LV2's files load it first and its thread setup writes it;
+the plans a kit searches ahead load it too (`cmake/pairplans.cmake`), and
+instruction selection plans a mode field of that register at it
+(`src/isel/seeds.lisp`), each plan guarded by the value, so a thread that
+changes it runs those instructions in the interpreter.
+
 | Switch | Variable | Set by | What it does |
 |---|---|---|---|
 | `hle` | `XSPE_HLE` | the mode (hle on, mle and lle off) | the machine's hooks of a game's functions (`XSPE_MACHINE_HLE_AREAS`) are in the build, and guarantees that only cost may be relaxed |

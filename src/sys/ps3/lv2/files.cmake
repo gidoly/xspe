@@ -2,7 +2,9 @@
 # The HLE firmware, in load order; dispatch.lisp must stay last. The thread
 # machinery (src/core/sched) comes first, in XSPE_LV2 with LV2's own files.
 include(${CMAKE_CURRENT_LIST_DIR}/../../../core/sched/files.cmake)
+# the PS3's start state first (../start.lisp): thread.lisp's PPU-START-VALUE reads it as it expands
 list(APPEND XSPE_LISP
+    ${CMAKE_CURRENT_LIST_DIR}/../start.lisp
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nid.lisp
     ${CMAKE_CURRENT_LIST_DIR}/abi.lisp
