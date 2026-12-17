@@ -1879,8 +1879,8 @@
   "the sampler of unit U of *MX-GFX* (derived from *MX-TSC*), kept by its TSC words or made -> its handle;
    when INT-P is 1, forces nearest filtering, no anisotropy/compare, and non-float-border addressing for integer views"
   (declare (type present:present p) (type (unsigned-byte 32) u) (type (unsigned-byte 8) int-p))
-  (let ((c *mx-vk-units*) (gfx *mx-gfx*)
-        (key (isel:mxgfx-tsc-sampler-key (gs texture u unnormalized) int-p *mx-tsc*)))
+  (let* ((c *mx-vk-units*) (gfx *mx-gfx*)
+         (key (isel:mxgfx-tsc-sampler-key (gs texture u unnormalized) int-p *mx-tsc*)))
     (declare (type (unsigned-byte 64) key))
     (dotimes (i (+mx-vk-samplers+))
       (when (and (= (aref (mvu-sampler-key c) i) key) (/= (aref (mvu-sampler-handle c) i) 0))
