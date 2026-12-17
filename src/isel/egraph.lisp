@@ -763,7 +763,7 @@
                       (setq best cost best-plan (list :static (%eg-term g (second n)) pa pb)))))))))
         (unless (eql best 0)
           (dolist (op (remove-duplicates (mapcar #'car nodes)))
-            (dolist (hit (eg-tile-hits g c op kind))
+            (dolist (hit (let ((*unify-expr* term)) (eg-tile-hits g c op kind)))
               (let* ((tile (car hit))
                      (tc (funcall *tile-cost* (getf tile :op) (getf tile :rkind))))
                 (when (or *plan-cost* (null best) (< tc best))

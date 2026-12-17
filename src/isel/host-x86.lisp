@@ -208,7 +208,8 @@
             ((or (null views) (assoc var bindings))
              (dshift-unify-hook pattern subject vars bindings))
             ((and (= (length views) 1) (eq (car (first views)) 'wrap) (not (static-p subject))
-                  (uwidth subject) (<= (uwidth subject) (second (first views))))
+                  (or (and (uwidth subject) (<= (uwidth subject) (second (first views))))
+                      (modular-wrap-fit-p subject (second (first views)))))
              (acons var subject bindings))
             ;; (logand v 2^k-1) (a shift count read modulo 2^k): a value of k
             ;; bits, or the register whose low k bits the subject is

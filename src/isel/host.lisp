@@ -291,8 +291,9 @@
      A sign extension from bit w reads the low w bits alone, as a wrap
      does (MOVSXD's (sext 32 v))"
     (labels ((walk (x modular)
-               (cond ((eq x var) modular)
+               (cond ((equal x var) modular)
                      ((atom x) t)
+                     ((eq (car x) 'quote) t)
                      ((and (member (car x) '(wrap sext)) (integerp (second x)) (<= (second x) max-width))
                       (walk (third x) t))
                      ((and (member (car x) '(carry-out borrow-out add-overflow sub-overflow))
@@ -324,8 +325,9 @@
      CL's own wrap is gone, a count used modulo 2^5"
     (let ((most 0))
       (labels ((walk (x m)
-                 (cond ((eq x var) (if m (progn (setq most (max most m)) t) nil))
+                 (cond ((equal x var) (if m (progn (setq most (max most m)) t) nil))
                        ((atom x) t)
+                       ((eq (car x) 'quote) t)
                        ((and (member (car x) '(wrap sext)) (integerp (second x)))
                         (walk (third x) (if m (min m (second x)) (second x))))
                        ((and (member (car x) '(carry-out borrow-out add-overflow sub-overflow))
@@ -346,6 +348,13 @@
                         (walk (second x) m))
                        (t (every (lambda (y) (walk y nil)) (cdr x))))))
         (and (walk form nil) (> most 0) most))))
+
+  (defun modular-wrap-fit-p (subject w)
+    "true when non-static SUBJECT is read only modulo 2^W in *UNIFY-EXPR*
+     (MODULAR-WIDTH <= W)"
+    (and *unify-expr* (not (static-p subject))
+         (let ((m (modular-width subject *unify-expr*)))
+           (and m (<= m w)))))
 
   (defun signed-only-p (var w form)
     "is every use of VAR in FORM as (sext W VAR)?"
@@ -1139,7 +1148,9 @@
                      (eql (third subject) (1- (ash 1 k)))
                      (let ((u (uwidth (second subject)))) (and u (<= u w))))
                 (insn-unify-bind-val var (second subject) bindings))
-               ((and (not (integerp subject)) (let ((u (uwidth subject))) (and u (<= u k))))
+               ((and (not (integerp subject))
+                     (or (let ((u (uwidth subject))) (and u (<= u k)))
+                         (modular-wrap-fit-p subject k)))
                 (insn-unify-bind-val var subject bindings))
                (t :none))))
       ;; (logand var (2^k - 1)) against (wrap k sub), an integer in [0, 2^k), or a value <= k bits
@@ -1154,7 +1165,9 @@
                      (eql (second subject) k)
                      (let ((u (uwidth (third subject)))) (and u (<= u w))))
                 (insn-unify-bind-val var (third subject) bindings))
-               ((and (not (integerp subject)) (let ((u (uwidth subject))) (and u (<= u k))))
+               ((and (not (integerp subject))
+                     (or (let ((u (uwidth subject))) (and u (<= u k)))
+                         (modular-wrap-fit-p subject k)))
                 (insn-unify-bind-val var subject bindings))
                (t :none))))
       (t :none)))

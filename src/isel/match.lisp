@@ -1342,6 +1342,11 @@
      to unify as usual; a pair binds one to read an immediate operand's view
      ((sext 32 imm), (wrap 5 imm)) as any constant that fits it")
 
+  (defvar *unify-expr* nil
+    "the whole expression being matched by a tile (TILE-MATCH, %EG-COVER), or nil;
+     unify hooks use it to check whether a wider leaf is read only modulo a
+     tile operand's width")
+
   (defun unify (pattern subject vars bindings)
     "bindings (alist) under which PATTERN, with variables VARS, equals SUBJECT,
      or :FAIL"

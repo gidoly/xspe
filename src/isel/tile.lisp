@@ -1112,7 +1112,10 @@
     "the bindings under which TILE's body is EXPR (UNIFY under the pair's hook where B is :ask, else B),
      where the tile is defined there (its guard false: TILE-DEFINED-BODY), else :fail"
     (multiple-value-bind (body guard) (tile-defined-body tile)
-      (let ((b (if (eq b :ask) (unify body expr (getf tile :params) nil) b)))
+      (let ((b (if (eq b :ask)
+                   (let ((*unify-expr* expr))
+                     (unify body expr (getf tile :params) nil))
+                   b)))
         (if (or (eq b :fail) (null guard) (guard-false-p (sublis b guard))) b :fail))))
 
   (defun tile-matches (expr kind)
