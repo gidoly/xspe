@@ -485,6 +485,25 @@
   (rec-a64 (a64w cbnz-32 :rt r :imm19 0))
   *rec-pos*)
 
+(defun rec-cond-skip (r)
+  "the test of a predicate condition's value in register R (its low 32 bits): a branch past the
+   instruction's body where it is 0 -> where that branch ends (CBZ W, REC-PATCH-REL32 patches it)"
+  (declare (type u8 r))
+  (rec-a64 (a64w cbz-32 :rt r :imm19 0))
+  *rec-pos*)
+
+(defun rec-slot-mask-update (off clear-mask or-val)
+  "update the 32-bit state slot at OFF: clear CLEAR-MASK and OR in OR-VAL"
+  (declare (type u32 off clear-mask or-val))
+  (rec-a64-ctx 4 1 +a64-ip1+ off)
+  (rec-mov-imm +a64-ip0+ (wrap 32 (lognot clear-mask)))
+  (rec-a64 (a64w and-log-shift-32 :rd +a64-ip1+ :rn +a64-ip1+ :rm +a64-ip0+ :shift 0 :imm6 0))
+  (when (/= or-val 0)
+    (rec-mov-imm +a64-ip0+ or-val)
+    (rec-a64 (a64w orr-log-shift-32 :rd +a64-ip1+ :rn +a64-ip1+ :rm +a64-ip0+ :shift 0 :imm6 0)))
+  (rec-a64-ctx 4 0 +a64-ip1+ off)
+  nil)
+
 ;;; ---- calls ---------------------------------------------------------------------------------------------
 
 (defun rec-emit-entry-call (addr kind)

@@ -149,59 +149,265 @@
        (<= (+ *rec-npool* +rec-pool-insn+) +rec-pool-max+)
        (<= (+ *rec-nfix* +rec-pool-insn+) +rec-pool-max+)))
 
-(defmacro define-rec-emitters (guest &key isa prefix decode plans native-p)
-  "GUEST's emitter context and emitters alone (P-begin, P-native,
-   P-native/NAME, P-covered-names; the file's header): what a test that
-   writes its blocks itself needs. With NATIVE-P, also P-native-p: (P-native-p
-   insn), true when P-native would take INSN, with nothing emitted or
-   counted (a guest whose plans have guards on a mode, the 68000's: its
-   block ends at an instruction no plan takes)"
-  (let* ((c (guest-context guest))
-         (state (getf c :state))
-         (aliases (getf c :aliases)))
-    (when (> (length aliases) (length (remove-duplicates aliases)))
-      (error "define-rec-guest: ~S names an alias register twice" guest))
-    (multiple-value-bind (defs cases names tests) (rec-guest-emitters guest isa prefix (eval plans) native-p)
-      `(progn
-         (defun ,(rec-guest-name prefix "BEGIN") ()
-           "the emitter's guest context: this guest's"
-           (setq *rec-gprs* ,(getf c :gprs)
-                 *rec-gpr-count* ,(getf c :gpr-count)
-                 *rec-gprs-held* ,(getf c :held)
-                 *rec-vgprs* ,(getf c :vgprs)
-                 *rec-gpr-bytes* ,(getf c :gpr-bytes)
-                 *rec-gpr-stride* ,(getf c :gpr-slot-bytes)
-                 *rec-gpr-base* (slot-offset ,state ,(getf c :gpr-slot))
-                 *rec-fpr-base* ,(if (getf c :fpr-slot) `(slot-offset ,state ,(getf c :fpr-slot)) 0)
-                 *rec-spill-base* ,(if (> (rec-spill-slots state) 0) `(slot-offset ,state ,(rec-spill-slot state)) 0)
-                 *rec-pc-at* (slot-offset ,state ,(getf c :pc-slot))
-                 *rec-npc-at* (slot-offset ,state ,(getf c :npc-slot))
-                 *rec-pc-bytes* ,(getf c :pc-bytes)
-                 *rec-insn-bytes* ,(if (integerp (getf c :insn-bytes)) (getf c :insn-bytes) 0)
-                 *rec-nalias* ,(length aliases)
-                 *rec-call-hook* 0
-                 *rec-call-hook-on* 0
-                 *rec-chain* 0                  ; a linking guest's translator sets it after
-                 *rec-step-pos* 0)
-           ,@(loop for r in aliases for k from 0 collect `(setf (aref *rec-alias-regs* ,k) ,r))
-           nil)
-         ,@defs
-         (defun ,(rec-guest-name prefix "NATIVE") (insn emit)
-           "INSN's native emitter (EMIT: write its code, else count its
-            registers) -> t, or nil: no plan or a guard fails"
-           (declare (type ,(rec-word-type guest (getf c :insn-bytes)) insn))
-           (case (,decode insn)
-             ,@cases
-             (t nil)))
-         ,@(when native-p
-             `((defun ,(rec-guest-name prefix "NATIVE-P") (insn)
-                 "true when INSN has a native plan whose guards hold (P-NATIVE's test, nothing emitted)"
-                 (declare (type ,(rec-word-type guest (getf c :insn-bytes)) insn))
-                 (case (,decode insn)
-                   ,@tests
-                   (t nil)))))
-         (eval-when (:compile-toplevel :load-toplevel :execute)
-           (defun ,(rec-guest-name prefix "COVERED-NAMES") () ',names))))))
+  (defun rec-predicate-emitters (isa state prefix)
+    "definitions for ISA's DEFPREDICATE on STATE under PREFIX: condition plans,
+     predicate field position/own-cond tables, carried-state tracking, and
+     P-GUARDED-NATIVE"
+    (let* ((pred (core:find-predicate isa))
+           (ih (host-layer (rec-host-key) :isel-host))
+           (cplans (isel::guest-predicate-plans isa (isel::isel-host ih)))
+           (unconds (isel::guest-predicate-uncond-codes isa))
+           (pfield (getf pred :field))
+           (pwidth (or (getf pred :width) 4))
+           (puncond (or (getf pred :uncond) 14))
+           (carried (getf pred :carried))
+           (insns (isa-insn-list isa))
+           (pkg (symbol-package isa))
+           (decode (find-symbol (format nil "~A-DECODE" (symbol-name isa)) pkg))
+           (native (rec-guest-name prefix "NATIVE"))
+           (cond-val (rec-guest-name prefix "COND-VALUE"))
+           (cond-uncond (rec-guest-name prefix "COND-UNCOND-P"))
+           (pred-pos (rec-guest-name prefix "PRED-POS"))
+           (pred-own (rec-guest-name prefix "PRED-OWN-P"))
+           (pred-state (rec-guest-name prefix "PRED-STATE"))
+           (pred-now (rec-guest-name prefix "PRED-NOW"))
+           (pred-slot (rec-guest-name prefix "PRED-SLOT"))
+           (carried-written (rec-guest-name prefix "CARRIED-WRITTEN"))
+           (carried-read (rec-guest-name prefix "CARRIED-READ"))
+           (carried-write (rec-guest-name prefix "CARRIED-WRITE"))
+           (carried-sync (rec-guest-name prefix "CARRIED-SYNC"))
+           (carried-done (rec-guest-name prefix "CARRIED-DONE"))
+           (guarded-native (rec-guest-name prefix "GUARDED-NATIVE"))
+           (ib (or (isel::guest-insn-bytes isa) 4))
+           (cdefs nil)
+           (ccases nil))
+      (dolist (c cplans)
+        (when (third c)
+          (let ((fn (rec-guest-name prefix (format nil "COND/~D" (first c)))))
+            (push (rec-guest-slots (gen-value-emitter fn (third c)) state) cdefs)
+            (push `(,(first c) (,fn emit)) ccases))))
+      (let* ((pos-groups
+               (when pfield
+                 (let ((by nil))
+                   (dolist (i insns by)
+                     (let ((f (find pfield (insn-fields i) :key #'first :test #'core::same-name-p)))
+                       (when f
+                         (let ((e (assoc (second f) by)))
+                           (if e (push (insn-index i) (cdr e)) (push (list (second f) (insn-index i)) by)))))))))
+             (own-indices
+               (when pfield
+                 (loop for i in insns
+                       when (and (find pfield (insn-fields i) :key #'first :test #'core::same-name-p)
+                                 (getf (insn-props i) :own-cond))
+                         collect (insn-index i))))
+             (cfields (and carried (getf carried :fields)))
+             (active-mask (and carried (getf carried :active-mask)))
+             (cond-shift (and carried (getf carried :cond-shift)))
+             (cond-width (and carried (or (getf carried :cond-width) pwidth)))
+             (advance (and carried (getf carried :advance)))
+             (written-cases
+               (when carried
+                 (loop for i in insns
+                       for expr = (isel::guest-predicate-carried-written isa i)
+                       when expr
+                         collect `(,(insn-index i)
+                                   (let ,(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn)))
+                                                 (insn-fields i))
+                                     (declare (ignorable ,@(mapcar #'first (insn-fields i))))
+                                     (wrap ,(getf carried :width) ,expr))))))
+             (sync-forms
+               (when carried
+                 (let ((by-slot nil))
+                   (dolist (cf cfields)
+                     (let ((e (assoc (first cf) by-slot :test #'core::same-name-p)))
+                       (if e (push cf (cdr e)) (push (list (first cf) cf) by-slot))))
+                   (loop for (sl . cfs) in (nreverse by-slot)
+                         for rf = (core::regs-file state sl)
+                         for sl-sym = (if rf (state-slot state (core::rf-slot rf))
+                                          (intern (symbol-name sl) (symbol-package state)))
+                         for cmask = (loop for cf in cfs
+                                           for (w pos) = (multiple-value-list
+                                                          (isel::field-position isa (list :flag sl (second cf))))
+                                           sum (ash (- (ash 1 w) 1) pos))
+                         for or-terms = (loop for cf in cfs
+                                              for (w pos) = (multiple-value-list
+                                                             (isel::field-position isa (list :flag sl (second cf))))
+                                              collect `(ash (ldb (byte ,w ,(third cf)) ,pred-now) ,pos))
+                         collect `(rec-slot-mask-update (slot-offset ,state ,sl-sym) ,cmask
+                                                        (logior ,@or-terms))))))
+             (write-forms
+               (when carried
+                 (let ((by-slot nil))
+                   (dolist (cf cfields)
+                     (let ((e (assoc (first cf) by-slot :test #'core::same-name-p)))
+                       (if e (push cf (cdr e)) (push (list (first cf) cf) by-slot))))
+                   (loop for (sl . cfs) in (nreverse by-slot)
+                         for rf = (core::regs-file state sl)
+                         for acc = (and rf (core::rf-slot rf))
+                         collect `(setf (,acc cpu)
+                                        ,(reduce (lambda (form cf)
+                                                   (multiple-value-bind (w pos)
+                                                       (isel::field-position isa (list :flag sl (second cf)))
+                                                     `(dpb (ldb (byte ,w ,(third cf)) v) (byte ,w ,pos) ,form)))
+                                                 cfs :initial-value `(,acc cpu)))))))
+             (read-terms
+               (when carried
+                 (loop for cf in cfields
+                       for rf = (core::regs-file state (first cf))
+                       for acc = (and rf (core::rf-slot rf))
+                       for (w pos) = (multiple-value-list
+                                      (isel::field-position isa (list :flag (first cf) (second cf))))
+                       collect `(ash (ldb (byte ,w ,pos) (,acc cpu)) ,(third cf)))))
+             (wt (rec-word-type state (or (isel::guest-insn-bytes isa) 4))))
+        `((declaim (type u32 ,pred-state ,pred-now ,pred-slot))
+          (defparameter ,pred-state 0)
+          (defparameter ,pred-now 0)
+          (defparameter ,pred-slot 0)
+          ,@(nreverse cdefs)
+          (defun ,cond-val (c emit)
+            (declare (type u32 c))
+            (case c ,@(nreverse ccases) (t 255)))
+          (defun ,cond-uncond (c)
+            (declare (type u32 c))
+            ,(if unconds `(case c (,unconds t) (t nil)) nil))
+          (defun ,pred-pos (insn)
+            (declare (type ,wt insn) ,@(unless pos-groups '((ignore insn))))
+            ,(if pos-groups
+                 `(case (,decode insn)
+                    ,@(mapcar (lambda (e) `(,(sort (cdr e) #'<) ,(car e))) pos-groups)
+                    (t 255))
+                 255))
+          (defun ,pred-own (insn)
+            (declare (type ,wt insn) ,@(unless own-indices '((ignore insn))))
+            ,(if own-indices `(case (,decode insn) (,(sort own-indices #'<) t) (t nil)) nil))
+          ,@(when carried
+              `((defun ,carried-written (insn)
+                  (declare (type ,wt insn) ,@(unless written-cases '((ignore insn))))
+                  ,(if written-cases `(case (,decode insn) ,@written-cases (t #x100)) #x100))
+                (defun ,carried-read (cpu)
+                  (declare (type ,state cpu))
+                  (logior ,@read-terms))
+                (defun ,carried-write (cpu v)
+                  (declare (type ,state cpu) (type u32 v))
+                  ,@write-forms
+                  nil)
+                (defun ,carried-sync ()
+                  (when (/= ,pred-now ,pred-slot)
+                    ,@sync-forms
+                    (setq ,pred-slot ,pred-now))
+                  nil)
+                (defun ,carried-done (insn fallback)
+                  (declare (type ,wt insn) (type u8 fallback))
+                  (let* ((w (,carried-written insn))
+                         (cur ,pred-now)
+                         (new (cond ((/= w #x100) w)
+                                    ((/= (logand cur ,active-mask) 0) (,advance cur))
+                                    (t cur))))
+                    (when (or (= fallback 1) (/= w #x100))
+                      (setq ,pred-slot new))
+                    (when (and (= fallback 0) (= *rec-two-ways* 1) (/= (logand cur ,active-mask) 0))
+                      (setq ,pred-slot #x100))
+                    (setq ,pred-now new))
+                  nil)))
+          (defun ,guarded-native (at insn emit)
+            "emit or count INSN at AT under its declared predicate (DEFPREDICATE)"
+            (declare (type u64 at) (type ,wt insn) (ignorable at))
+            (let* ((pos (,pred-pos insn))
+                   ,@(when carried
+                       `((in-carried (/= (logand ,pred-now ,active-mask) 0))))
+                   (c (cond ,@(when pfield `(((/= pos 255) (ldb (byte ,pwidth pos) insn))))
+                            ,@(when carried `((in-carried (ldb (byte ,cond-width ,cond-shift) ,pred-now))))
+                            (t ,puncond)))
+                   (word ,(if pfield
+                              `(if (and (/= pos 255) (not (,pred-own insn)))
+                                   (dpb ,puncond (byte ,pwidth pos) insn)
+                                   insn)
+                              'insn)))
+              (declare (type u32 c) (type ,wt word) (type u8 pos) ,@(unless pfield '((ignorable pos))))
+              ,@(when carried
+                  `((setq ,pred-state (if in-carried (logior (ash ,puncond ,cond-shift) (logand ,pred-now ,active-mask)) 0))))
+              (setq *rec-writes-npc* 0 *rec-two-ways* 0)
+              (cond ((not (,native word nil)) nil)
+                    ((and (not (,cond-uncond c)) (= (,cond-val c nil) 255)) nil)
+                    ((not emit)
+                     (unless (,cond-uncond c) (rec-need-temps (,cond-val c nil)))
+                     t)
+                    (t
+                     (let ((patch 0))
+                       (declare (type u32 patch))
+                       ,@(when carried
+                           `((when (= *rec-two-ways* 1) (,carried-sync))))
+                       (unless (,cond-uncond c)
+                         (when (= *rec-writes-npc* 1)
+                           (rec-store-pc (rec-npc-off) (+ at ,ib)))
+                         (setq patch (rec-cond-skip (,cond-val c t))))
+                       (,native word t)
+                       (when (/= patch 0) (rec-patch-rel32 patch))
+                       t)))))))))
+
+  (defmacro define-rec-emitters (guest &key isa prefix decode plans native-p)
+    "GUEST's emitter context and emitters alone (P-begin, P-native,
+     P-native/NAME, P-covered-names; the file's header): what a test that
+     writes its blocks itself needs. With NATIVE-P, also P-native-p: (P-native-p
+     insn), true when P-native would take INSN, with nothing emitted or
+     counted (a guest whose plans have guards on a mode, the 68000's: its
+     block ends at an instruction no plan takes)"
+    (let* ((c (guest-context guest))
+           (state (getf c :state))
+           (aliases (getf c :aliases))
+           (pred (core:find-predicate isa))
+           (carried (and pred (getf pred :carried)))
+           (csym (and carried (isel::guest-predicate-carried-sym pred)))
+           (pred-state (rec-guest-name prefix "PRED-STATE"))
+           (ib (or (and (integerp (getf c :insn-bytes)) (getf c :insn-bytes))
+                   (isel::guest-insn-bytes isa))))
+      (when (> (length aliases) (length (remove-duplicates aliases)))
+        (error "define-rec-guest: ~S names an alias register twice" guest))
+      (let ((*rec-statics* (if (and csym (not (assoc csym *rec-statics*)))
+                               (cons (list csym pred-state) *rec-statics*)
+                               *rec-statics*)))
+        (multiple-value-bind (defs cases names tests) (rec-guest-emitters guest isa prefix (eval plans) native-p)
+          `(progn
+             (defun ,(rec-guest-name prefix "BEGIN") ()
+               "the emitter's guest context: this guest's"
+               (setq *rec-gprs* ,(getf c :gprs)
+                     *rec-gpr-count* ,(getf c :gpr-count)
+                     *rec-gprs-held* ,(getf c :held)
+                     *rec-vgprs* ,(getf c :vgprs)
+                     *rec-gpr-bytes* ,(getf c :gpr-bytes)
+                     *rec-gpr-stride* ,(getf c :gpr-slot-bytes)
+                     *rec-gpr-base* (slot-offset ,state ,(getf c :gpr-slot))
+                     *rec-fpr-base* ,(if (getf c :fpr-slot) `(slot-offset ,state ,(getf c :fpr-slot)) 0)
+                     *rec-spill-base* ,(if (> (rec-spill-slots state) 0) `(slot-offset ,state ,(rec-spill-slot state)) 0)
+                     *rec-pc-at* (slot-offset ,state ,(getf c :pc-slot))
+                     *rec-npc-at* (slot-offset ,state ,(getf c :npc-slot))
+                     *rec-pc-bytes* ,(getf c :pc-bytes)
+                     *rec-insn-bytes* ,(or ib 0)
+                     *rec-nalias* ,(length aliases)
+                     *rec-call-hook* 0
+                     *rec-call-hook-on* 0
+                     *rec-chain* 0                  ; a linking guest's translator sets it after
+                     *rec-step-pos* 0)
+               ,@(loop for r in aliases for k from 0 collect `(setf (aref *rec-alias-regs* ,k) ,r))
+               nil)
+             ,@defs
+             (defun ,(rec-guest-name prefix "NATIVE") (insn emit)
+               "INSN's native emitter (EMIT: write its code, else count its
+                registers) -> t, or nil: no plan or a guard fails"
+               (declare (type ,(rec-word-type guest (getf c :insn-bytes)) insn))
+               (case (,decode insn)
+                 ,@cases
+                 (t nil)))
+             ,@(when native-p
+                 `((defun ,(rec-guest-name prefix "NATIVE-P") (insn)
+                     "true when INSN has a native plan whose guards hold (P-NATIVE's test, nothing emitted)"
+                     (declare (type ,(rec-word-type guest (getf c :insn-bytes)) insn))
+                     (case (,decode insn)
+                       ,@tests
+                       (t nil)))))
+             ,@(when pred (rec-predicate-emitters isa state prefix))
+             (eval-when (:compile-toplevel :load-toplevel :execute)
+               (defun ,(rec-guest-name prefix "COVERED-NAMES") () ',names)))))))
 
 ;;; ---- the guarded call: a call through a slot made direct where the fold knows its target ----------------
 ;;; A guest's devirtualisation fold (devirt.lisp's DEFINE-REC-DEVIRT, made from its description) and the RTTI
@@ -259,7 +465,7 @@
                   (intern (format nil "~A-TARGET" (symbol-name rtti)) (symbol-package rtti))))))))
 
   (defun rec-guest-translator (table chain begin translate lookup fetch hook native ends step-address ib
-                               &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt)
+                               &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -271,9 +477,17 @@
     (when explore
       (setq fetch 'rec-explore-fetch stop-p 'rec-explore-stop-p))
     (let* ((local (eq table :local))
+           (p-guarded (getf pred-hooks :guarded-native))
+           (p-now (getf pred-hooks :pred-now))
+           (p-slot (getf pred-hooks :pred-slot))
+           (p-done (getf pred-hooks :carried-done))
+           (p-sync (getf pred-hooks :carried-sync))
+           (p-cwidth (getf pred-hooks :carried-width))
+           (p-abits (or (getf pred-hooks :addr-bits) 32))
            (args (if local '(inst mem pc) '(pc)))
            (decl (if local `(declare (type u32 inst pc) (type ,*lcode-mem-type* mem)) '(declare (type u64 pc))))
-           (at (lambda (k) (if local `(logand (+ pc (* ,ib ,k)) +lcode-addr-mask+) `(wrap 64 (+ pc (* ,ib ,k))))))
+           (base-pc (if (and (not local) p-cwidth) `(ldb (byte ,p-abits 0) pc) 'pc))
+           (at (lambda (k) (if local `(logand (+ pc (* ,ib ,k)) +lcode-addr-mask+) `(wrap 64 (+ ,base-pc (* ,ib ,k))))))
            (word (lambda (a) (if local `(,fetch mem ,a) `(,fetch ,a))))
            (dv (rec-devirt-plan devirt local explore))
            (dv-exit (and dv (intern (format nil "~A-DEVIRT-EXIT" (symbol-name translate)) :rec))))
@@ -311,6 +525,9 @@
                                          `(if ,call-hook-if (entry-address ,call-hook) 0)
                                          `(entry-address ,call-hook))
                                      0))
+          ,@(when p-cwidth
+              `((setq ,p-now (ldb (byte ,p-cwidth ,p-abits) pc)
+                      ,p-slot ,p-now)))
           (let ((n 0) (first-hook 0) (end nil) ,@(when dv-exit '((dvk 0) (dvt 0) (dvw 0))))
             (declare (type u32 n) (type u8 first-hook) ,@(when dv-exit '((type u8 dvk dvw) (type u64 dvt))))
             ;; pass 1: the block's extent and its register uses
@@ -328,14 +545,24 @@
                     (setq end t)                ; a hook starts its own block
                     (progn
                       (setq *rec-insn-pc* ,(funcall at 'n))
-                      (,native insn nil)
-                      ,@(when dv-exit
-                          `((setq dvk (,(second dv) insn *rec-insn-pc*) dvt (if (= dvk 0) 0 ,(third dv)))))
-                      (setq end (,ends insn))
+                      ,(if p-guarded
+                           `(let ((ok (,p-guarded *rec-insn-pc* insn nil)))
+                              ,@(when dv-exit
+                                  `((setq dvk (,(second dv) insn *rec-insn-pc*) dvt (if (= dvk 0) 0 ,(third dv)))))
+                              (setq end (if ok (= *rec-writes-npc* 1) (,ends insn))))
+                           `(progn
+                              (,native insn nil)
+                              ,@(when dv-exit
+                                  `((setq dvk (,(second dv) insn *rec-insn-pc*) dvt (if (= dvk 0) 0 ,(third dv)))))
+                              (setq end (,ends insn))))
+                      ,@(when p-done `((,p-done insn 0)))
                       (setq n (+ n 1))
                       ;; STOP-P (a guest's, of an address): no block holds the code there
                       ,@(when stop-p `((when (,stop-p ,(funcall at 'n)) (setq end t))))))))
             (rec-choose-hot)
+            ,@(when p-cwidth
+                `((setq ,p-now (ldb (byte ,p-cwidth ,p-abits) pc)
+                        ,p-slot ,p-now)))
             ;; pass 2: the code, ending the block before an instruction
             ;; that might not fit (rec-room-p)
             (let ((entry (rec-emit-prologue)) (mask 0) (i 0))
@@ -350,13 +577,19 @@
                   ;; block.lisp's counts are the address guest's (the PPU's
                   ;; summary line); a local table counts its runs (lcode-count-run)
                   ;; an ahead-of-time block writes some instructions itself (rec-aot-own-p), through the fallback
-                  (if (and (not (and (= *rec-aot* 1) (rec-aot-own-p insn))) (,native insn t))
-                      ,(if local
-                           '(setq mask (logior mask (ash 1 i)))
-                           '(setq *rec-native* (+ *rec-native* 1) mask (logior mask (ash 1 i))))
-                      (progn (rec-emit-fallback at i insn (,step-address insn))
-                             ,@(unless local '((setq *rec-fallback* (+ *rec-fallback* 1)))))))
+                  (if (and (not (and (= *rec-aot* 1) (rec-aot-own-p insn)))
+                           ,(if p-guarded `(,p-guarded at insn t) `(,native insn t)))
+                      (progn
+                        ,(if local
+                             '(setq mask (logior mask (ash 1 i)))
+                             '(setq *rec-native* (+ *rec-native* 1) mask (logior mask (ash 1 i))))
+                        ,@(when p-done `((,p-done insn 0))))
+                      (progn ,@(when p-sync `((,p-sync)))
+                             (rec-emit-fallback at i insn (,step-address insn))
+                             ,@(unless local '((setq *rec-fallback* (+ *rec-fallback* 1))))
+                             ,@(when p-done `((,p-done insn 1))))))
                 (setq i (+ i 1)))
+              ,@(when p-sync `((,p-sync)))
               ,@(when dv-exit '((setq dvw (if (= i n) 1 0))))
               (setq n i)
               ,@(let ((no-link (if (and chain no-chain) `(and (> n 0) (,no-chain *rec-insn-word*)) nil)))
@@ -451,10 +684,21 @@
          (lookup (funcall n "LOOKUP"))
          (cprefix (string-downcase (substitute #\_ #\- (symbol-name prefix))))
          (insns (isa-insn-list isa))
-         (ib (getf c :insn-bytes)))
+         (ib (or (and (integerp (getf c :insn-bytes)) (getf c :insn-bytes))
+                 (isel::guest-insn-bytes isa)))
+         (pred (core:find-predicate isa))
+         (carried (and pred (getf pred :carried)))
+         (pred-hooks (when pred
+                       (list :guarded-native (funcall n "GUARDED-NATIVE")
+                             :pred-now (and carried (funcall n "PRED-NOW"))
+                             :pred-slot (and carried (funcall n "PRED-SLOT"))
+                             :carried-done (and carried (funcall n "CARRIED-DONE"))
+                             :carried-sync (and carried (funcall n "CARRIED-SYNC"))
+                             :carried-width (and carried (getf carried :width))
+                             :addr-bits (or (getf (find-control state) :addr-width) 32)))))
     (setq *rec-guest-hooked* (acons guest (and (some (lambda (i) (funcall hook-p i)) insns) t) *rec-guest-hooked*))
     (unless (integerp ib)
-      (error "define-rec-guest: ~S's instructions have no fixed size (DEFCONTROL :insn-bytes ~S)" guest ib))
+      (error "define-rec-guest: ~S's instructions have no fixed size (DEFCONTROL :insn-bytes ~S)" guest (getf c :insn-bytes)))
     (let ((wt (rec-word-type guest ib)))
     (flet ((step-name (i) (rec-guest-name prefix (format nil "STEP/~A" (symbol-name (insn-name i))))))
       `(progn
@@ -498,13 +742,14 @@
                                  ;; its devirtualisation fold, when one was declared for it (the guarded call),
                                  ;; and its pc's width, which the exits' prices read
                                  (let ((d (cdr (assoc guest *rec-guest-devirt*))))
-                                   (and d (append d (list (getf c :pc-bytes))))))
+                                   (and d (append d (list (getf c :pc-bytes)))))
+                                 pred-hooks)
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))
              `(,@(rec-guest-translator table chain begin 'rec-explore-translate nil fetch hook native ends step-address
                                        ib (if chain-guard `(slot-offset ,state ,chain-guard) -1)
-                                       call-hook call-hook-if stop-p t no-chain)
+                                       call-hook call-hook-if stop-p t no-chain nil pred-hooks)
                (define-rec-explore ,guest :isa ,isa :decode ,decode :asm ,asm))))))))
 
 ;;; ---- the run loops of a guest of block.lisp's table ------------------------------------------------
@@ -559,14 +804,15 @@
     (some (lambda (f) (and (consp f) (symbolp (car f)) (string= (symbol-name (car f)) "RAISE")))
           (insn-body insn))))
 
-(defmacro define-rec-run-loops (guest &key step (run-chain 'host-code-run-chain) no-block-at)
+(defmacro define-rec-run-loops (guest &key step (run-chain 'host-code-run-chain) no-block-at key-fn ib-override)
   "GUEST's run loops and their reference (above)"
   (let* ((c (guest-context guest))
          (state (getf c :state))
-         (ib (getf c :insn-bytes))
+         (ib (or ib-override (getf c :insn-bytes)))
          (pc (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" guest))
          (exc (rec-guest-place (core::exct-place (find-exceptions state)) "exception (DEFEXCEPTIONS :place)" guest))
          (hooked (assoc guest *rec-guest-hooked*))
+         (key-expr (if key-fn `(,key-fn cpu) 'pc))
          (none #xFFFFFFFFFFFFFFFF))
     (unless hooked
       (error "define-rec-run-loops: ~S has no DEFINE-REC-GUEST before it" guest))
@@ -601,15 +847,15 @@
           when the block would pass STOP or MAX (> 0), interpret its instructions up to them instead -> the
           instructions run"
          (declare (type ,state cpu) (type u64 stop) (type u32 max))
-         (let* ((pc ,pc) (slot (rec-lookup pc)) (len (aref *rec-len* slot)))
-           (rec-link-pending pc slot)
+         (let* ((pc ,pc) (key ,key-expr) (slot (rec-lookup key)) (len (aref *rec-len* slot)))
+           (rec-link-pending key slot)
            (if (and (<= len max) (not (and (> stop pc) (< stop (+ pc (* ,ib len))))))
                (let ((n (,run-chain (aref *rec-entry* slot) cpu (rec-chain-room stop max len))))
                  (host-rec-count-add +rec-count-entered+ 1)
                  (when (> n len) (host-rec-count-add +rec-count-linked+ 1))
                  (host-rec-count-add +rec-count-ran+ n)
                  (host-rec-count-add +rec-count-ran-native+ (host-code-chain-native))
-                 (host-rec-pending-set (host-code-last-cell) ,pc *rec-gen*)
+                 (host-rec-pending-set (host-code-last-cell) key *rec-gen*)
                  n)
                ;; the block at each next address reaches at least as far as this one, so it would not
                ;; fit either: stepping here rather than through the run loop translates none of them
@@ -630,9 +876,9 @@
            (declare (type u32 total))
            (loop
              (when (or (>= total max) (= ,pc stop) (/= ,exc 0) (/= *rec-stale* 0)) (return total))
-             (let* ((pc ,pc) (slot (rec-lookup pc)) (len (aref *rec-len* slot)) (rem (- max total)))
+             (let* ((pc ,pc) (key ,key-expr) (slot (rec-lookup key)) (len (aref *rec-len* slot)) (rem (- max total)))
                (declare (type u32 slot len rem))
-               (rec-link-pending pc slot)
+               (rec-link-pending key slot)
                ,@(when (cdr hooked)
                    '((when (/= (aref *rec-hook* slot) 0) (return total))))
                (let ((n (if (and (<= len rem) (not (and (> stop pc) (< stop (+ pc (* ,ib len))))))
@@ -641,7 +887,7 @@
                               (when (> k len) (host-rec-count-add +rec-count-linked+ 1))
                               (host-rec-count-add +rec-count-ran+ k)
                               (host-rec-count-add +rec-count-ran-native+ (host-code-chain-native))
-                              (host-rec-pending-set (host-code-last-cell) ,pc *rec-gen*)
+                              (host-rec-pending-set (host-code-last-cell) key *rec-gen*)
                               k)
                             (let ((k 0))
                               (declare (type u32 k))
@@ -668,7 +914,8 @@
 
        ;; the reference of host-code-run (hosts.lisp): what the block's code does, by the interpreter
        (defun rec-reference-run (entry cpu)
-         (let* ((slot (rec-slot ,pc)) (len (aref *rec-len* slot)) (n 0))
+         (let* ((pc ,pc) (slot (rec-slot ,key-expr)) (len (aref *rec-len* slot)) (n 0))
+           (declare (ignorable pc))
            (unless (= (aref *rec-entry* slot) entry)
              (error "no block at ~X has entry ~D" ,pc entry))
            (loop
@@ -696,7 +943,8 @@
 
        (defun rec-reference-chain (entry cpu left)
          (setq *ref-chain-total* 0 *ref-chain-left* left *ref-chain-last* +code-full+ *ref-chain-native* 0)
-         (let ((slot (rec-slot ,pc)))
+         (let* ((pc ,pc) (slot (rec-slot ,key-expr)))
+           (declare (ignorable pc))
            (unless (= (aref *rec-entry* slot) entry)
              (error "no block at ~X has entry ~D" ,pc entry))
            (loop
@@ -708,17 +956,19 @@
                  (return (+ *ref-chain-total* n)))
                (setq *ref-chain-total* (+ *ref-chain-total* n) *ref-chain-left* (- *ref-chain-left* n)
                      *ref-chain-native* (+ *ref-chain-native* native))
-               (let* ((cell (aref *rec-cell* slot)) (e (aref *ref-link-entry* cell)) (pc ,pc))
+               (let* ((cell (aref *rec-cell* slot)) (e (aref *ref-link-entry* cell))
+                      (pc ,pc) (key ,key-expr))
+                 (declare (ignorable pc))
                  (cond
                    ((= e 0) (setq *ref-chain-last* cell) (return *ref-chain-total*))
-                   ((= (aref *ref-link-pc* cell) pc)
+                   ((= (aref *ref-link-pc* cell) key)
                     (if (<= (aref *ref-link-len* cell) *ref-chain-left*)
-                        (setq slot (rec-slot pc))
+                        (setq slot (rec-slot key))
                         (progn (setq *ref-chain-last* cell) (return *ref-chain-total*))))
                    ,@(unless (rec-i386-p)
                        `((t (let* ((c1 (+ cell 1)) (e1 (aref *ref-link-entry* c1)))
-                              (if (and (/= e1 0) (= (aref *ref-link-pc* c1) pc) (<= (aref *ref-link-len* c1) *ref-chain-left*))
-                                  (setq slot (rec-slot pc))
+                              (if (and (/= e1 0) (= (aref *ref-link-pc* c1) key) (<= (aref *ref-link-len* c1) *ref-chain-left*))
+                                  (setq slot (rec-slot key))
                                   (progn (setq *ref-chain-last* c1) (return *ref-chain-total*)))))))
                    ,@(when (rec-i386-p)
                        `((t (setq *ref-chain-last* cell) (return *ref-chain-total*)))))))))))))
@@ -732,14 +982,14 @@
 ;;; around STEP, the interpreter's step that decodes (an entry for a word no instruction decodes).
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun rec-step-facts (state)
+  (defun rec-step-facts (state &optional insn-bytes)
     "(values pc-place exception-place insn-bytes) of STATE, its places read from CPU"
     (values (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" state)
             (rec-guest-place (core::exct-place (find-exceptions state)) "exception (DEFEXCEPTIONS :place)" state)
-            (getf (find-control state) :insn-bytes))))
+            (or insn-bytes (getf (find-control state) :insn-bytes)))))
 
-(defmacro rec-step-body-of (state fn &key before leave)
-  (multiple-value-bind (pc exc ib) (rec-step-facts state)
+(defmacro rec-step-body-of (state fn &key before leave insn-bytes)
+  (multiple-value-bind (pc exc ib) (rec-step-facts state insn-bytes)
     `(with-isa (,state)
        (let ((pc ,pc))
          ,@(when before (list before))
@@ -749,8 +999,8 @@
            (step-end))
          (or (/= ,exc 0) (/= ,pc (wrap 64 (+ pc ,ib))) ,@(when leave (list leave)))))))
 
-(defmacro define-rec-step-entry (state step)
-  (multiple-value-bind (pc exc ib) (rec-step-facts state)
+(defmacro define-rec-step-entry (state step &key insn-bytes)
+  (multiple-value-bind (pc exc ib) (rec-step-facts state insn-bytes)
     `(define-entry rec-step "rec_step" (cpu insn)
        (declare (type ,state cpu) (type ,(rec-word-type state ib) insn) (ignore insn))
        (let ((pc ,pc))
@@ -858,12 +1108,24 @@
            (ib (getf ctrl :insn-bytes 4))
            (align (or (getf ctrl :insn-align) (if (integerp ib) ib 1)))
            (wt (rec-word-type key ib))
+           (pred (core:find-predicate isa))
+           (carried (and pred (getf pred :carried)))
            (end-indices (loop for i in (isa-insn-list isa)
                               when (rec-auto-ends-block-p i state)
                                 collect (insn-index i)))
            (begin-fn (rec-guest-name prefix "BEGIN"))
            (native-fn (rec-guest-name prefix "NATIVE"))
            (native-p-fn (rec-guest-name prefix "NATIVE-P"))
+           (guarded-native (and pred (rec-guest-name prefix "GUARDED-NATIVE")))
+           (cond-val (and pred (rec-guest-name prefix "COND-VALUE")))
+           (cond-uncond (and pred (rec-guest-name prefix "COND-UNCOND-P")))
+           (pred-pos (and pred (rec-guest-name prefix "PRED-POS")))
+           (pred-own (and pred (rec-guest-name prefix "PRED-OWN-P")))
+           (pred-now (and carried (rec-guest-name prefix "PRED-NOW")))
+           (pred-slot (and carried (rec-guest-name prefix "PRED-SLOT")))
+           (pred-state (and carried (rec-guest-name prefix "PRED-STATE")))
+           (carried-done (and carried (rec-guest-name prefix "CARRIED-DONE")))
+           (carried-sync (and carried (rec-guest-name prefix "CARRIED-SYNC")))
            (ends-fn (rec-guest-name prefix "ENDS-BLOCK-P")))
       `(progn
          (define-rec-emitters ,key :isa ,isa :prefix ,prefix :decode ,decode
@@ -871,13 +1133,42 @@
          (defun ,ends-fn (insn)
            (declare (type ,wt insn))
            (or ,@(when end-indices `((case (,decode insn) (,end-indices t))))
-               (not (,native-p-fn insn))))
+               ,(if pred
+                    `(let* ((pos (,pred-pos insn))
+                            (pwidth ,(or (getf pred :width) 4))
+                            (puncond ,(or (getf pred :uncond) 14))
+                            ,@(when carried
+                                `((in-carried (/= (logand ,pred-now ,(getf carried :active-mask)) 0))))
+                            (c (cond ,@(when (getf pred :field)
+                                         `(((/= pos 255) (ldb (byte pwidth pos) insn))))
+                                     ,@(when carried
+                                         `((in-carried (ldb (byte ,(or (getf carried :cond-width) (getf pred :width) 4)
+                                                                  ,(getf carried :cond-shift))
+                                                            ,pred-now))))
+                                     (t puncond)))
+                            (word ,(if (getf pred :field)
+                                       `(if (and (/= pos 255) (not (,pred-own insn)))
+                                            (dpb puncond (byte pwidth pos) insn)
+                                            insn)
+                                       'insn)))
+                       (declare ,@(unless (getf pred :field) '((ignorable pos))))
+                       ,@(when carried
+                           `((setq ,pred-state (if in-carried
+                                                   (logior (ash puncond ,(getf carried :cond-shift))
+                                                           (logand ,pred-now ,(getf carried :active-mask)))
+                                                   0))))
+                       (or (and (not (,cond-uncond c)) (= (,cond-val c nil) 255))
+                           (not (,native-p-fn word))))
+                    `(not (,native-p-fn insn)))))
          (defun rec-insn-bytes (insn)
            (declare (type ,wt insn) (ignore insn))
            ,align)
          (defun rec-block-begin (key)
-           (declare (type u64 key) (ignore key))
+           (declare (type u64 key) ,@(unless carried '((ignore key))))
            (,begin-fn)
+           ,@(when carried
+               `((setq ,pred-now (ldb (byte ,(getf carried :width) ,(or (getf ctrl :addr-width) 32)) key)
+                       ,pred-slot ,pred-now)))
            nil)
          (defun rec-delay-branch-p (at insn)
            (declare (type u64 at) (type ,wt insn) (ignore at insn))
@@ -890,20 +1181,23 @@
            nil)
          (defun rec-count-one (insn)
            (declare (type ,wt insn))
-           (,native-fn insn nil)
+           ,(if guarded-native
+                `(,guarded-native *rec-insn-pc* insn nil)
+                `(,native-fn insn nil))
            nil)
          (defun rec-emit-one (at i insn)
            (declare (type u64 at) (type u32 i) (type ,wt insn))
-           (if (,native-fn insn t)
+           (if ,(if guarded-native `(,guarded-native at insn t) `(,native-fn insn t))
                t
-               (progn (rec-emit-fallback at i insn)
+               (progn ,@(when carried-sync `((,carried-sync)))
+                      (rec-emit-fallback at i insn)
                       nil)))
          (defun rec-insn-done (insn fallback)
-           (declare (type ,wt insn) (type u32 fallback) (ignore insn fallback))
-           nil)
+           (declare (type ,wt insn) (type u32 fallback) ,@(unless carried-done '((ignore insn fallback))))
+           ,(if carried-done `(,carried-done insn (ldb (byte 8 0) fallback)) nil))
          (defun rec-block-end-sync (at)
            (declare (type u64 at) (ignore at))
-           nil)
+           ,(if carried-sync `(,carried-sync) nil))
          (defun rec-block-counted (n)
            (declare (type u32 n))
            n)
@@ -915,13 +1209,17 @@
   "derive and install complete recompiler guest glue for GUEST on HOST from core/ISA declarations"
   (multiple-value-bind (key isa state) (rec-resolve-guest guest)
     (let* ((ctrl (find-control state))
-           (ib (getf ctrl :insn-bytes 4)))
+           (raw-ib (getf ctrl :insn-bytes 4))
+           (ib (or (and (integerp raw-ib) raw-ib) (isel::guest-insn-bytes isa)))
+           (pred (core:find-predicate isa))
+           (carried (and pred (getf pred :carried))))
       (if (not (integerp ib))
           `(define-rec-block-guest ,guest ,host :prefix ,prefix)
           (let* ((pkg (symbol-package isa))
                  (decode (find-symbol (format nil "~A-DECODE" (symbol-name isa)) pkg))
                  (fetch (find-symbol (format nil "~A-FETCH" (symbol-name isa)) pkg))
-                 (step-fn (find-symbol (format nil "~A-STEP" (symbol-name isa)) pkg))
+                 (step-fn (or (find-symbol (format nil "~A-STEP" (symbol-name isa)) pkg)
+                              (find-symbol (format nil "~A-STEP" (symbol-name state)) pkg)))
                  (mem (core::find-mem state nil))
                  (space-bits (and mem (null (getf mem :slot)) (getf mem :space)))
                  (wide-space-p (and space-bits t))
@@ -929,24 +1227,51 @@
                  (ends-pred (rec-guest-name prefix "AUTO-ENDS-P"))
                  (step-macro (rec-guest-name prefix "STEP-BODY"))
                  (fetch-fn (rec-guest-name prefix "FETCH"))
+                 (key-fn (and carried (rec-guest-name prefix "BLOCK-KEY")))
+                 (carried-read (and carried (rec-guest-name prefix "CARRIED-READ")))
+                 (carried-write (and carried (rec-guest-name prefix "CARRIED-WRITE")))
+                 (carried-adv (and carried (getf carried :advance)))
+                 (carried-guard (and carried (getf carried :active-guard)))
+                 (carried-name (and carried (getf carried :name)))
+                 (abits (or (getf ctrl :addr-width) 32))
+                 (pc-place (rec-guest-place (getf ctrl :pc) "pc (DEFCONTROL :pc)" state))
+                 (exc-place (rec-guest-place (core::exct-place (find-exceptions state)) "exception (DEFEXCEPTIONS :place)" state))
                  (run-fn (if wide-run-p 'host-code-run-wide 'host-code-run))
                  (run-chain-fn (if wide-run-p 'host-code-run-chain-wide 'host-code-run-chain)))
             `(progn
                ,@(when wide-space-p `((define-rec-wide-space ,state)))
                (eval-when (:compile-toplevel :load-toplevel :execute)
                  (defun ,ends-pred (insn) (rec-auto-ends-block-p insn ',state)))
-               (defmacro ,step-macro (fn)
-                 `(rec-step-body-of ,',state ,fn))
+               ,(if (and carried carried-adv carried-guard)
+                    `(defmacro ,step-macro (fn)
+                       `(with-isa (,',state)
+                          (let* ((pc ,',pc-place)
+                                 (cval (,',carried-read cpu))
+                                 (in-block ,',(subst 'cval carried-name carried-guard)))
+                            (step-begin)
+                            (,fn cpu insn)
+                            (when (= ,',exc-place 0)
+                              (when in-block (,',carried-write cpu (,',carried-adv cval)))
+                              (step-end))
+                            (or (/= ,',exc-place 0) (/= ,',pc-place (wrap 64 (+ pc ,',ib)))))))
+                    `(defmacro ,step-macro (fn)
+                       `(rec-step-body-of ,',state ,fn :insn-bytes ,',ib)))
                (declaim (notinline ,fetch-fn))
                (defun ,fetch-fn (addr)
                  (declare (type u64 addr))
                  (,fetch addr))
-               (define-rec-step-entry ,state ,step-fn)
+               (define-rec-step-entry ,state ,step-fn :insn-bytes ,ib)
                (define-rec-guest ,key :isa ,isa :prefix ,prefix :decode ,decode :fetch ,fetch-fn
                  :plans (rec-host-tilings ',isa ',state) :ends-block-p ,ends-pred :hook-p rec-no-hook-p
-                 :step ,step-macro :step-default rec-step :chain ,chain)
+                 :step ,step-macro :step-default rec-step :chain ,(and chain (not carried)))
+               ,@(when key-fn
+                   `((defun ,key-fn (cpu)
+                       (declare (type ,state cpu))
+                       (logior ,(rec-guest-place (getf ctrl :pc) "pc (DEFCONTROL :pc)" guest)
+                               (ash (,carried-read cpu) ,abits)))))
                (defhost ,run-fn ((entry u32) (cpu ,state)) u32
                  (rec-reference-run entry cpu))
                (defhost ,run-chain-fn ((entry u32) (cpu ,state) (left u32)) u32
                  (rec-reference-chain entry cpu left))
-               (define-rec-run-loops ,key :step ,step-fn :run-chain ,run-chain-fn)))))))
+               (define-rec-run-loops ,key :step ,step-fn :run-chain ,run-chain-fn
+                 :key-fn ,key-fn :ib-override ,ib)))))))

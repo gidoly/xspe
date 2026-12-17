@@ -132,7 +132,7 @@
     #:raise #:defexceptions #:find-exceptions #:exception-kinds #:exception-code #:*exception-kinds*
     ;; control flow and delay slots (flow.lisp): docs/norm.md, topic 4
     #:defstack #:find-stack #:push-token #:pop-token
-    #:defcontrol #:find-control #:defspecifiers #:find-specifier #:find-mode-field #:insn-pc #:branch-to #:pc-rel #:link-address #:nullify #:branch-now
+    #:defcontrol #:find-control #:defpredicate #:find-predicate #:defspecifiers #:find-specifier #:find-mode-field #:insn-pc #:branch-to #:pc-rel #:link-address #:nullify #:branch-now
     #:set-reg-load #:end-block #:step-begin #:step-end
     ;; lanes (vec.lisp): docs/norm.md, topic 5; LSB-0 canonical, big-endian a view
     #:lane-le #:set-lane-le #:vlanes-le #:lane-be #:set-lane-be #:vlanes-be

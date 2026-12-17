@@ -59,9 +59,12 @@
       out))
 
   (defun guest-flag-field-p (insn f)
-    "is field F of INSN a flag field: 1 bit wide, not an operand of its assembler form?"
-    (let ((spec (find f (insn-fields insn) :key #'first)))
+    "is field F of INSN a flag field: 1 bit wide, not an operand of its assembler form,
+     and not the ISA's declared predicate field?"
+    (let ((spec (find f (insn-fields insn) :key #'first))
+          (pred (find-predicate (insn-isa insn))))
       (and spec (= (third spec) 1)
+           (not (and pred (getf pred :field) (core::same-name-p f (getf pred :field))))
            (not (member (symbol-name f) (asm-operand-names insn) :test #'string=)))))
 
   (defun load-delay-place (insn)
@@ -275,8 +278,8 @@
           (cons (cons 'pc pw) fields)
           fields)))
 
-  (defun guest-writes (insn assume &key traps static-pc)
-    "what INSN writes (symexec of its canonical body) under the field values
+  (defun guest-writes (insn assume &key traps static-pc canon)
+    "what INSN writes (symexec of its canonical body, or CANON) under the field values
      ASSUME, latest first; with TRAPS, SYMEXEC-TRAPS's: the writes when no
      trap condition holds, and those conditions. Under *SX-STATE-VIEW* a scalar field of the state
      (STATE-FIELDS) is a slot and DEFCONTROL's places are PC and the slot NPC; with STATIC-PC,
@@ -289,8 +292,9 @@
                                 (cons (getf ctrl :pc) (getf ctrl :npc)))
                                ((and static-pc ctrl (consp (getf ctrl :pc)))
                                 (cons (getf ctrl :pc) nil))
-                               (t nil))))
-      (if traps (symexec-traps (insn-canon insn)) (symexec (insn-canon insn)))))
+                               (t nil)))
+           (body (or canon (insn-canon insn))))
+      (if traps (symexec-traps body) (symexec body))))
 
   (defun alpha-equal (a b &optional (pairs (list nil)))
     "are A and B the same expression up to the names of their uninterned
