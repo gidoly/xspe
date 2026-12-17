@@ -831,6 +831,23 @@ if(WIN32)
             ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
     set_tests_properties(present_dx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE)
 endif()
+# shared grv -> DXIL presenter shader bridge (src/present/dx12grv.lisp)
+set(present_dx12_grv_lisp ${XSPE_CORE} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}
+    ${XSPE_ISEL_FMODEL_EXACT} ${PROJECT_SOURCE_DIR}/src/isel/grv.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvexp.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvpass.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp
+    ${CMAKE_CURRENT_BINARY_DIR}/grvdxilpl_exact.lisp ${XSPE_PRESENT_DX12} ${XSPE_PRESENT_DX12_GRV})
+xspe_eval_test(present_dx12_grv_trace ${present_dx12_grv_lisp} ${present_t}/dx12grvtrace.lisp)
+if(WIN32)
+    add_test(NAME present_dx12_grv_gpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_dx12_grv_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} ${present_cc_launcher_arg}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+            "-DINPUT=${present_dx12_grv_lisp};${present_t}/dx12grvgpu.lisp"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/present_dx12_grv_gpu.out
+            -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_dx12_grv_gpu
+            ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
+    xspe_ctil_opts(TESTS present_dx12_grv_gpu OPTS --workers ${XSPE_CTIL_WORKERS})
+    set_tests_properties(present_dx12_grv_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE PROCESSORS ${XSPE_CTIL_WORKERS})
+endif()
 # Switch / Maxwell 3D over Direct3D 12 + DXIL (src/isel/mxdx12.lisp + src/sys/nx/gpudx12.lisp)
 set(present_mx_dx12_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_MME}
     ${XSPE_SM53_GM20B} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL} ${XSPE_PRESENT_DX12}

@@ -707,7 +707,7 @@
           (dotimes (s +gd-io-slots+)
             (let ((mask (aref *gd-in-mask* s)))
               (declare (type (unsigned-byte 8) mask))
-              (when (/= mask 0)
+              (when (or (= s 0) (/= mask 0))
                 (setf (aref *gd-in-sig* s)
                       (if (= s 0)
                           (isa.dxil:dxil-add-sig-in m isa.dxil:+dxil-sem-sv-position+ 0 1 4 in-reg #x0F mask)
@@ -1124,3 +1124,8 @@
 (defun grvdxil-compile-ps ()
   "Lower the active grv pixel graph to a ps_6_0 DXBC/DXIL container in (dxm-out *gd-m*) -> bytes, or 0."
   (grvdxil-compile-stage isa.dxil:+dxil-stage-ps+))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(grvdxil-compile-stage grvdxil-compile grvdxil-compile-vs grvdxil-compile-ps
+            *gd-m* *gd-bytes* *grvdxil-why* *grvdxil-why-kind*
+            grv-reset grv grv-root)))

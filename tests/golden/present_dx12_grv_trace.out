@@ -1,0 +1,2 @@
+open=0 vs-ok=1 vs-why=0 vs-sz=1 ps-ok=1 ps-why=0 ps-sz=1 bad-ptr=0 bad-why=1 kept=1 pso-ok=1
+[exit 0]

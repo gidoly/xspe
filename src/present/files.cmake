@@ -63,6 +63,7 @@ set(XSPE_PRESENT_DX12
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texcache.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rtcache.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/progs.lisp)
+set(XSPE_PRESENT_DX12_GRV ${CMAKE_CURRENT_LIST_DIR}/dx12grv.lisp)
 # on an Intel GPU (XSPE_GPU=i915): the GPU's fills of guest memory through the freebsd-drm host (i9frame.lisp),
 # shared 4 KiB page/range tracker and N-in-flight ring (../core/gfx/gputrack.lisp), pictures to the platform's screen
 # (vdhosts.lisp's); SX's forms built as grv graphs (sxgrv.lisp: the build's choice of sink, SPIR-V's sx.lisp on Vulkan)
