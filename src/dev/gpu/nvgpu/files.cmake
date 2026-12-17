@@ -25,7 +25,13 @@ foreach(m ${xspe_nvgpu_models})
         ${CMAKE_CURRENT_LIST_DIR}/host.lisp
         ${CMAKE_CURRENT_LIST_DIR}/params.lisp
         ${CMAKE_CURRENT_LIST_DIR}/syncpt.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/gob.lisp)
+        ${CMAKE_CURRENT_LIST_DIR}/gob.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/gen/gmmu.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/mmu.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/fmtdef.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/gen/formats.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/format.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/puller.lisp)
 endforeach()
 
 string(TOUPPER ${XSPE_DEV_GPU_NVGPU_MODEL} xspe_nvgpu_m)

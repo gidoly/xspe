@@ -65,12 +65,6 @@ foreach(m ${xspe_sm53_models})
     set(XSPE_SM53_ENGINE_${M}
         ${XSPE_DEV_GPU_NVGPU_${M}}
         ${CMAKE_CURRENT_LIST_DIR}/nvgpu-use.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/gen/gmmu.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/mmu.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/fmtdef.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/gen/formats.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/format.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/puller.lisp
         ${CMAKE_CURRENT_LIST_DIR}/regs.lisp
         ${CMAKE_CURRENT_LIST_DIR}/defmx.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen/${xspe_mx_methods}.lisp

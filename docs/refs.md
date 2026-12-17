@@ -387,7 +387,7 @@ they belong to.
   `classes/3d/clb197tex.h` (the texture header's
   TEXHEAD_BL_COMPONENTS_SIZES) and `clb197.h`'s SET_COLOR_TARGET_FORMAT
   and SET_ZT_FORMAT values: the formats, in
-  src/isa/sm53/gen/formats.lisp (tools/isagen/mx.lisp; cpmfile `open-gpu-doc`,
+  src/dev/gpu/nvgpu/gen/formats.lisp (tools/isagen/mx.lisp; cpmfile `open-gpu-doc`,
   fetched only with XSPE_REGEN). `classes/3d/cla097sph.h`: the shader
   program header's type 1 (SPHV3T1_) and type 2 (SPHV3T2_) fields, and
   `classes/3d/clc797sph.h` (file SHA-256
@@ -416,7 +416,7 @@ they belong to.
   the GM20B GMMU's PDE (the big and small table's aperture, address and
   volatile bits) and PTE (valid, privilege, read_only, the system address,
   vol, aperture, kind, comptagline, read_disable, write_disable) fields
-  and their values, in src/isa/sm53/gen/gmmu.lisp (tools/isagen/mx.lisp
+  and their values, in src/dev/gpu/nvgpu/gen/gmmu.lisp (tools/isagen/mx.lisp
   `--gmmu`; cpmfile `nvgpu`, fetched only with XSPE_REGEN).
   `hw/gm20b/hw_flush_gm20b.h` (SHA-256
   24981ce8478339ba180da7367bf31288fbe1934af281b6e66958f76b784bfdca,
@@ -8428,7 +8428,7 @@ code is never translated or copied. Cite the file and the commit.
   fields; the index bits of each level (a directory of 2^13 entries with
   128 KiB big pages, 2^14 with 64 KiB; 2^15 or 2^14 small and 2^10 big
   entries under it); the MMU reads the big page's entry before the small
-  ones. src/isa/sm53/mmu.lisp and tests/isa/sm53/gmmu.lisp.
+  ones. src/dev/gpu/nvgpu/mmu.lisp and tests/isa/sm53/gmmu.lisp.
 
 - **[XPS1EMU]** xps1emu, the PS1 emulator of the xpos project (its emulation
   core derived from psxe, https://github.com/allkern/psxe, by L. Alarcón,

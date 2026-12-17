@@ -237,11 +237,12 @@ xspe_isagen(mips SOURCE mips.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/mips/gen/opc
 string(JSON xspe_ogd_version GET "${xspe_cpm_json}" open-gpu-doc version)
 string(JSON xspe_nvgpu_version GET "${xspe_cpm_json}" nvgpu version)
 set(xspe_sm53_gen ${PROJECT_SOURCE_DIR}/src/isa/sm53/gen)
+set(xspe_nvgpu_gen ${PROJECT_SOURCE_DIR}/src/dev/gpu/nvgpu/gen)
 set(xspe_ogd root=${XSPE_OPEN_GPU_DOC_DIR} version=${xspe_ogd_version})
 xspe_isagen(maxwell SOURCE mx.lisp OUT ${xspe_sm53_gen}/methods.lisp TARGET maxwell_gen
     SETTINGS part=methods ${xspe_ogd}
         specs=3d=classes/3d/clb197.h,compute=classes/compute/clb1c0.h,i2m=classes/inline-to-memory/cla140.h,2d=classes/twod/cl902d.h,dma=classes/dma-copy/clb0b5.h)
-xspe_isagen(maxwell_formats SOURCE mx.lisp OUT ${xspe_sm53_gen}/formats.lisp TARGET maxwell_gen
+xspe_isagen(maxwell_formats SOURCE mx.lisp OUT ${xspe_nvgpu_gen}/formats.lisp TARGET maxwell_gen
     SETTINGS part=formats ${xspe_ogd}
         specs=texture=classes/3d/clb197tex.h:NVB197_TEXHEAD_BL_COMPONENTS_SIZES_,color=classes/3d/clb197.h:NVB197_SET_COLOR_TARGET_FORMAT_V_,zeta=classes/3d/clb197.h:NVB197_SET_ZT_FORMAT_V_)
 xspe_isagen(maxwell_qmd SOURCE mx.lisp OUT ${xspe_sm53_gen}/qmd.lisp TARGET maxwell_gen
@@ -252,7 +253,7 @@ xspe_isagen(maxwell_tex SOURCE mx.lisp OUT ${xspe_sm53_gen}/tex.lisp TARGET maxw
 xspe_isagen(maxwell_sph SOURCE mx.lisp OUT ${xspe_sm53_gen}/sph.lisp TARGET maxwell_gen
     SETTINGS part=sph ${xspe_ogd}
         specs=vtg=classes/3d/cla097sph.h:NVA097_SPHV3T1_,ps=classes/3d/cla097sph.h:NVA097_SPHV3T2_,vtg4=classes/3d/clc797sph.h:NVC797_SPHV4T1_,ps4=classes/3d/clc797sph.h:NVC797_SPHV4T2_)
-xspe_isagen(maxwell_gmmu SOURCE mx.lisp OUT ${xspe_sm53_gen}/gmmu.lisp TARGET maxwell_gen
+xspe_isagen(maxwell_gmmu SOURCE mx.lisp OUT ${xspe_nvgpu_gen}/gmmu.lisp TARGET maxwell_gen
     SETTINGS part=gmmu root=${XSPE_NVGPU_DIR} version=${xspe_nvgpu_version}
         specs=gm20b=drivers/gpu/nvgpu/include/nvgpu/hw/gm20b/hw_gmmu_gm20b.h)
 xspe_isagen(maxwell_ga10f SOURCE mx.lisp OUT ${xspe_sm53_gen}/ga10f.lisp TARGET maxwell_gen

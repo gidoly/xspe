@@ -21,7 +21,7 @@
 ;;;; R1's, which the kit does not size). (mx-format KIND NAME) is a
 ;;;; format's code at build time.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *mx-formats* (make-hash-table :test 'equal) "KIND -> ((name code w h bits) ...)")
@@ -43,7 +43,7 @@
 
 (defmacro define-mx-format-lookup (kind prefix)
   "PREFIX-BW, PREFIX-BH, PREFIX-BITS and PREFIX-BYTES of a code of KIND"
-  (flet ((fn (suffix) (intern (format nil "~A-~A" (symbol-name prefix) suffix) :isa.sm53))
+  (flet ((fn (suffix) (intern (format nil "~A-~A" (symbol-name prefix) suffix) :dev.gpu.nvgpu))
          (cases (key) (mapcar (lambda (f) `(,(second f) ,(funcall key f))) (mx-formats-of kind))))
     `(progn
        (defun ,(fn "BW") (code)

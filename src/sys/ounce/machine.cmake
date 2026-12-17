@@ -28,7 +28,7 @@ if(NOT DEFINED CACHE{XSPE_SM53_MODEL})
         set(XSPE_SM53_MODEL ga10f CACHE STRING "SM53/Maxwell GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)")
     endif()
 endif()
-# the GA10F has no fine GMMU description yet (src/isa/sm53/mmu.lisp): default gmmu=sparse so
+# the GA10F has no fine GMMU description yet (src/dev/gpu/nvgpu/mmu.lisp): default gmmu=sparse so
 # -DXSPE_MACHINE=ounce -DXSPE_MODE=mle builds out of the box; only an explicit -DXSPE_PT_FORMS=gmmu=fine is refused
 if(XSPE_SM53_MODEL STREQUAL "ga10f" AND NOT DEFINED CACHE{XSPE_PT_FORMS})
     set(XSPE_PT_FORMS gmmu=sparse CACHE STRING "the page tables whose form is not pt-sparse's: name=fine|sparse;... (src/core/pt.lisp)")

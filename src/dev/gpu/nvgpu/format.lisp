@@ -8,7 +8,7 @@
 ;;;; refuses the surface, with a message, as "a render target of format 0
 ;;;; is refused".
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (define-mx-format-lookup :texture mx-tex)
 (define-mx-format-lookup :color mx-color)

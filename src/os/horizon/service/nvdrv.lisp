@@ -35,7 +35,7 @@
 ;;;;   * nvhost-ctrl-gpu: what the Tegra X1's GM20B reports.
 ;;;;   * nvhost-gpu: SUBMIT_GPFIFO (the entries after the header) and
 ;;;;     SUBMIT_GPFIFO_EX (the entries in Ioctl2's second input) queue a
-;;;;     job on the channel (src/isa/sm53/puller.lisp): a fence wait
+;;;;     job on the channel (src/dev/gpu/nvgpu/puller.lisp): a fence wait
 ;;;;     first with FENCE_WAIT, the host's 2 increments after the entries
 ;;;;     with FENCE_INCREMENT. The fence answered promises every increment:
 ;;;;     the host's, and with INCREMENT_VALUE the fence value's, which the

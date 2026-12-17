@@ -83,7 +83,7 @@
 ;;;; word 128 holds the page directory's target (1:0), the big page size
 ;;;; (11: 0 128 KiB, 1 64 KiB) and its address 31:12, word 129 its bits
 ;;;; 39:32 ([NVGPU] hw_ram_gm20b.h). The walk is the GM20B GMMU's two
-;;;; levels (src/isa/sm53/mmu.lisp, gen/gmmu.lisp: an 8-byte dual PDE, its
+;;;; levels (src/dev/gpu/nvgpu/mmu.lisp, src/dev/gpu/nvgpu/gen/gmmu.lisp: an 8-byte dual PDE, its
 ;;;; big table's aperture 1:0 and address 31:4, its small table's 33:32
 ;;;; and 63:36; an 8-byte PTE, VALID 0, address 31:4, each address >> 12;
 ;;;; the directory's index va 39:27 with 128 KiB big pages, 39:26 with 64

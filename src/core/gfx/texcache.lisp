@@ -30,7 +30,7 @@
 ;;;;             buckets and counting both in TCX-BUMPED / TCX-SKIPPED
 ;;;;
 ;;;; The writes that reach the cache are those that a machine sends: on the
-;;;; Switch, the GPU engines' own (src/isa/sm53/puller.lisp MX-WROTE, which
+;;;; Switch, the GPU engines' own (src/dev/gpu/nvgpu/puller.lisp MX-WROTE, which
 ;;;; src/sys/nx/gpuvk.lisp defines again over TEXCACHE-WROTE). A CPU store
 ;;;; over a texture is not sent yet: the cache then keeps the old copy.
 ;;;;

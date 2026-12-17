@@ -26,5 +26,15 @@
             maxwell-channel-open
             +gob-size-x+ +gob-size-y+ +gob-size+ +gob-block-log2-max+
             mx-gob-x mx-gob-y mx-bl-gobs-x mx-bl-block-rows mx-bl-block-size
-            mx-bl-x mx-bl-yz mx-bl-offset mx-bl-size)
+            mx-bl-x mx-bl-yz mx-bl-offset mx-bl-size
+            +gmmu-va-bits+ +gmmu-page+ +gmmu-kind-pitch+ gmmu-reset
+            gmmu-map gmmu-unmap gmmu-set-kind gmmu-translate gmmu-kind gmmu-set-big-page gmmu
+            gm20b-gmmu-64k gm20b-gmmu-128k gm20b-pde gm20b-pte
+            +jobs+ +job-entries+ maxwell-reset maxwell-submit-begin
+            maxwell-submit-entry maxwell-run maxwell-channel-close maxwell-method
+            *maxwell-ticks* *mx-methods* *mx-unrun* *mx-jobs* *mx-unmapped* *mx-timeouts*
+            *mx-skipped* *mx-words* *mx-njobs*
+            mx-parked mx-sub-class mx-puller mx-read8 mx-write8 mx-read32 mx-write32
+            mx-wrote mx-before-read mx-flush-targets
+            mx-engines-reset mx-3d-reset)
           :isa.sm53))

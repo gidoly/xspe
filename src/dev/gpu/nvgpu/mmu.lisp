@@ -55,7 +55,7 @@
 ;;;; space. Not done: ScarletNX's check that the guest memory behind a page
 ;;;; is still mapped (the kit has no memory map yet).
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defconstant +gmmu-va-bits+ 40)
 (defconstant +gmmu-page+ #x1000)

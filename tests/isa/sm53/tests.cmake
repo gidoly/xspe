@@ -47,11 +47,11 @@ xspe_eval_test(maxwell_report ${XSPE_CORE} ${sm53_gm20b} ${sm53_t}/report.lisp)
 add_test(NAME maxwell_report_flush
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/maxwell_report_flush.rsp
         --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${sm53_gm20b} ${sm53_t}/report_flush.lisp)
-# the GPU's page tables (mmu.lisp on src/core/pt.lisp, gen/gmmu.lisp): the fine form with no build model, its PDE
+# the GPU's page tables (src/dev/gpu/nvgpu/mmu.lisp on src/core/pt.lisp, gen/gmmu.lisp): the fine form with no build model, its PDE
 # and PTE words against nouveau's; the sparse form in an hle build
 xspe_eval_test(maxwell_gmmu ${XSPE_CORE} ${sm53_gm20b} ${sm53_t}/gmmu.lisp)
 xspe_eval_test(maxwell_gmmu_hle ${XSPE_CORE} ${sm53_t}/hlebuild.lisp ${sm53_gm20b} ${sm53_t}/gmmu.lisp)
-# the GA10F's GMMU (model/ga10f.lisp, mmu.lisp): keeps the sparse form in hle and in ounce's mle (gmmu=sparse),
+# the GA10F's GMMU (src/dev/gpu/nvgpu/model/ga10f.lisp, src/dev/gpu/nvgpu/mmu.lisp): keeps the sparse form in hle and in ounce's mle (gmmu=sparse),
 # and refuses an explicit gmmu=fine by name
 xspe_eval_test(maxwell_gmmu_ga10f_hle ${XSPE_CORE} ${sm53_t}/hlebuild.lisp ${sm53_ga10f} ${sm53_t}/gmmu.lisp)
 ctil_golden(maxwell_gmmu_ga10f_mle --eval ${XSPE_GOLDEN_DIR}/maxwell_gmmu_ga10f_hle.out
@@ -77,10 +77,10 @@ if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
             -DGOLDEN=${XSPE_GOLDEN_DIR}/maxwell_gob_t239.out -P ${sm53_t}/blref.cmake)
     set_tests_properties(maxwell_gob_t239_scarletnx PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 endif()
-# the formats (src/isa/sm53/format.lisp, gen/formats.lisp): each format's block, against the sizes ScarletNX's
+# the formats (src/dev/gpu/nvgpu/format.lisp, gen/formats.lisp): each format's block, against the sizes ScarletNX's
 # renderer gives the same codes
 xspe_eval_test(maxwell_formats ${XSPE_CORE} ${sm53_gm20b} ${sm53_t}/fmts.lisp)
-# the colour and depth target formats as texel formats (format.lisp, DEFINE-MX-SURFACE-FORMATS): their words from the
+# the colour and depth target formats as texel formats (src/dev/gpu/nvgpu/format.lisp, DEFINE-MX-SURFACE-FORMATS): their words from the
 # header's names, the Vulkan format of each under the specification's limits, and whether ScarletNX's renderer takes a
 # Vulkan format with the same bytes for the same code
 xspe_eval_test(maxwell_rtvk ${XSPE_CORE} ${sm53_gm20b} ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${sm53_t}/rtvk.lisp)

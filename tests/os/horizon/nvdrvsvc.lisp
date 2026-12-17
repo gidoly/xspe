@@ -327,7 +327,7 @@
 
 ;;; a pushbuffer of the program's own, mapped through nvhost-as-gpu and run by a second channel: SUBMIT_GPFIFO (the
 ;;; entry after the header), IncrementWithValue 1 and FenceIncrement; its one method is SYNCPOINTB's increment of the
-;;; channel's own syncpoint, as NVN's fences make them (src/isa/sm53/puller.lisp)
+;;; channel's own syncpoint, as NVN's fences make them (src/dev/gpu/nvgpu/puller.lisp)
 (format t "~%---- a pushbuffer through a second channel~%")
 (defparameter *gpu2* (first (nv-open "/dev/nvhost-gpu")))
 (clear-in 32) (io *gpu2* #xC020481A 32)

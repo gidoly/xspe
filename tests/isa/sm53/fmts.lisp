@@ -1,4 +1,4 @@
-;; The GPU's formats (src/isa/sm53/fmtdef.lisp, format.lisp, gen/formats.lisp): each format's block through the
+;; The GPU's formats (src/dev/gpu/nvgpu/fmtdef.lisp, src/dev/gpu/nvgpu/format.lisp, src/dev/gpu/nvgpu/gen/formats.lisp): each format's block through the
 ;; run-time lookups, against the sizes that ScarletNX's renderer gives the same codes ([SCARLETNX]
 ;; src/nx/gpu/vk/format.c: rt_format's, vk_zt_format's and tic_format's bytes for each texel or block, and TC's
 ;; and TA's blocks). A line ends "ok" when the two agree, "differs" when they do not, and "-" when ScarletNX gives

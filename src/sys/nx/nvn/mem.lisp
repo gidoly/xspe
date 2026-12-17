@@ -3,7 +3,7 @@
 ;;;; Copyright 2026 the ScarletNX contributors
 ;;;; After ScarletNX's src/nx/gpu/nvn/nvn_object.c and nvn_tex.c ([SCARLETNX]).
 ;;;;
-;;;; A memory pool maps its guest memory into Maxwell's GMMU (src/isa/sm53/mmu.lisp)
+;;;; A memory pool maps its guest memory into Maxwell's GMMU (src/dev/gpu/nvgpu/mmu.lisp)
 ;;;; so buffers, textures, shader programs, command memory and events all carry real
 ;;;; 40-bit GPU virtual addresses readable by isa.sm53's puller and engines.
 

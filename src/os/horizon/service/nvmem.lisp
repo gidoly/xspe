@@ -27,7 +27,7 @@
 ;;;;     ALLOC backs the handle with page-aligned guest memory; FREE gives a
 ;;;;     reference back and, with the last one and no GPU mapping of it,
 ;;;;     answers the memory and ends the handle; PARAM and GET_ID read it.
-;;;;   * /dev/nvhost-as-gpu: the GPU's address space (src/isa/sm53/mmu.lisp)
+;;;;   * /dev/nvhost-as-gpu: the GPU's address space (src/dev/gpu/nvgpu/mmu.lisp)
 ;;;;     and its allocator, first fit in units of 64 KiB from 0x4_0000_0000
 ;;;;     (Eden's split) to the end of the 40 bits. ALLOC_SPACE and FREE_SPACE
 ;;;;     reserve and give back; MAP_BUFFER_EX maps a handle's memory (at the

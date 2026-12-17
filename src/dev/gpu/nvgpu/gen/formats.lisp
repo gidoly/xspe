@@ -21,10 +21,10 @@
 ;;;; The blocks of the compressed formats are the Vulkan registry's for the same codecs ([VKXML]).
 ;;;;
 ;;;; Made again with the target maxwell_gen (XSPE_REGEN); the test maxwell_formats_regen checks this file
-;;;; against a fresh run. src/isa/sm53/format.lisp reads the forms: (define-mx-formats KIND HEADER
+;;;; against a fresh run. src/dev/gpu/nvgpu/format.lisp reads the forms: (define-mx-formats KIND HEADER
 ;;;; PREFIX (FORMAT CODE WIDTH HEIGHT BITS)...): a block of WIDTH by HEIGHT texels in BITS bits.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (define-mx-formats :texture "classes/3d/clb197tex.h" "NVB197_TEXHEAD_BL_COMPONENTS_SIZES_"
   (r32-g32-b32-a32 #x01 1 1 128)

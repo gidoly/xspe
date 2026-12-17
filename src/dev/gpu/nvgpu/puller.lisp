@@ -57,7 +57,7 @@
 ;;;; any subchannel, as the hardware does; ScarletNX binds NVN's five
 ;;;; classes at the start.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defconstant +jobs+ 256)                ; ScarletNX's QUEUE_ROOM
 (defconstant +job-entries+ 32768)       ; the queued jobs' GPFIFO entries
@@ -201,6 +201,39 @@
     (declare (type (unsigned-byte 64) refused))
     (pt-write gmmu 8 gva v)
     (when (= refused *mx-unmapped*) (mx-wrote gva 1)))
+  nil)
+
+;;; ---- engine / dispatch hooks (defined later by the engine layer, or stubbed here for standalone nvgpu) ------
+
+(declaim (notinline mx-engines-reset mx-3d-reset mx-launch-channel-reset mx-macro-channel-reset
+                    mx-counts-reset mx-draw-reset mx-report-reset mx-blit-reset mx-launch-reset
+                    maxwell-method))
+
+(defun mx-engines-reset (ch)
+  (declare (type (unsigned-byte 32) ch) (ignorable ch))
+  nil)
+
+(defun mx-3d-reset (ch)
+  (declare (type (unsigned-byte 32) ch) (ignorable ch))
+  nil)
+
+(defun mx-launch-channel-reset (ch)
+  (declare (type (unsigned-byte 32) ch) (ignorable ch))
+  nil)
+
+(defun mx-macro-channel-reset (ch)
+  (declare (type (unsigned-byte 32) ch) (ignorable ch))
+  nil)
+
+(defun mx-counts-reset () nil)
+(defun mx-draw-reset () nil)
+(defun mx-report-reset () nil)
+(defun mx-blit-reset () nil)
+(defun mx-launch-reset () nil)
+
+(defun maxwell-method (ch sub class method value last)
+  (declare (type (unsigned-byte 32) ch sub class method value) (type (unsigned-byte 8) last)
+           (ignorable ch sub class method value last))
   nil)
 
 ;;; ---- channels ------------------------------------------------------------------------------------------------

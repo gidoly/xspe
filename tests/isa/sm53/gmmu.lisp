@@ -1,4 +1,4 @@
-;; The GPU's page tables (src/isa/sm53/mmu.lisp on src/core/pt.lisp), in the build's form: maxwell_gmmu has no
+;; The GPU's page tables (src/dev/gpu/nvgpu/mmu.lisp on src/core/pt.lisp), in the build's form: maxwell_gmmu has no
 ;; build model (the fine form, as mle), maxwell_gmmu_hle loads hlebuild.lisp (the sparse form, as hle). In the fine
 ;; form the PDE and PTE words are checked against the words nouveau writes for the same map ([NOUVEAU-VMM]:
 ;; gf100_vmm_valid and gf100_vmm_pgt_pte write a PTE as (addr >> 8) | 1 | priv << 1 | ro << 2 | vol << 32 |

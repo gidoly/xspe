@@ -331,7 +331,7 @@ if(XSPE_REGEN)
     AddJsonPackage(NAME open-gpu-doc DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)
     set(XSPE_OPEN_GPU_DOC_DIR "${open-gpu-doc_SOURCE_DIR}" CACHE INTERNAL "open-gpu-doc")
     message(STATUS "open-gpu-doc: ${XSPE_OPEN_GPU_DOC_DIR}")
-    # the GM20B GMMU's entries (src/isa/sm53/gen/gmmu.lisp, tools/isagen/mx.lisp --gmmu): nvgpu's hw_gmmu_gm20b.h
+    # the GM20B GMMU's entries (src/dev/gpu/nvgpu/gen/gmmu.lisp, tools/isagen/mx.lisp --gmmu): nvgpu's hw_gmmu_gm20b.h
     AddJsonPackage(NAME nvgpu DOWNLOAD_ONLY FORCE_BUNDLED_PACKAGE ON)
     set(XSPE_NVGPU_DIR "${nvgpu_SOURCE_DIR}" CACHE INTERNAL "nvgpu")
     message(STATUS "nvgpu: ${XSPE_NVGPU_DIR}")

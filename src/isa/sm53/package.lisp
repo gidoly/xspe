@@ -21,23 +21,13 @@
     ;; the GPU class tables (defmx.lisp, gen/<model>.lisp)
     #:+class-3d+ #:+class-compute+ #:+class-i2m+ #:+class-2d+ #:+class-dma+
     #:mxr #:mxf #:mxw #:mxv #:mxq-word #:mxq-with #:mxqv
-    ;; the GPU's address space (mmu.lisp)
-    #:+gmmu-va-bits+ #:+gmmu-page+ #:+gmmu-kind-pitch+ #:gmmu-reset
-    #:gmmu-map #:gmmu-unmap #:gmmu-set-kind #:gmmu-translate #:gmmu-kind #:gmmu-set-big-page #:gmmu
-    #:gm20b-gmmu-64k #:gm20b-gmmu-128k #:gm20b-pde #:gm20b-pte
-    ;; the channels and puller (puller.lisp)
+    ;; the channels and report helpers (regs.lisp, report.lisp; GMMU and puller come via nvgpu-use.lisp)
     #:maxwell-channel-share
-    #:+jobs+ #:+job-entries+ #:maxwell-reset #:maxwell-submit-begin
-    #:maxwell-submit-entry #:maxwell-run #:maxwell-channel-close #:maxwell-method
-    #:*maxwell-ticks* #:*mx-methods* #:*mx-unrun* #:*mx-jobs* #:*mx-unmapped* #:*mx-timeouts*
-    #:*mx-skipped* #:*mx-words* #:*mx-njobs*
-    #:mx-parked #:mx-sub-class #:mx-puller #:mx-read8 #:mx-write8 #:mx-read32 #:mx-write32
-    #:mx-wrote #:mx-before-read #:mx-flush-targets
     #:mx-query-zpass-p #:mx-query-zpass #:mx-query-zpass-clear
     ;; the engines' register files and their state (regs.lisp)
     #:+m3d-regs+ #:+m3d-shadow-regs+ #:+compute-regs+ #:+i2m-regs+ #:+twod-regs+ #:+dma-regs+ #:+mme-code-words+
     #:+mme-starts+ #:+mme-params+ #:mx-r3d #:mx-rcomp #:mx-ri2m #:mx-r2d #:mx-rdma #:mx-r3d-shadow #:mx-mme-code
-    #:mx-mme-start #:mx-engines-reset #:mx-3d-reset #:*mx-past* #:*mx-noclass* #:*mx-refused*
+    #:mx-mme-start #:*mx-past* #:*mx-noclass* #:*mx-refused*
     ;; the engines (m3d.lisp, compute.lisp, upload.lisp, dma.lisp, dispatch.lisp)
     #:mx-3d-method #:mx-compute-method #:mx-i2m-method #:mx-2d-method #:mx-dma-method #:mx-i2m-launch
     #:mx-i2m-data #:*mx-macros* #:*mx-dma-copies*
