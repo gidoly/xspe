@@ -47,7 +47,7 @@ file(WRITE ${OUT}/loop_cpu.lisp
   (aref *gd-out* 0))
 ")
 
-execute_process(COMMAND ${CTIL} --emit ${OUT}/loop_gpu.c ${ctil_cache_args} ${CORE} ${POOL} ${ISEL_PKG} ${PLANCORE} ${OUT}/loop_gpu.lisp
+execute_process(COMMAND ${CTIL} --emit ${OUT}/loop_gpu.c ${ctil_cache_args} ${CORE} ${MODEL} ${POOL} ${ISEL_PKG} ${PLANCORE} ${OUT}/loop_gpu.lisp
     OUTPUT_VARIABLE out2 ERROR_VARIABLE err2 RESULT_VARIABLE rc2)
 if(NOT rc2 EQUAL 0)
     message(FATAL_ERROR "gpudispatch emit (gpu) failed (${rc2}): ${out2}${err2}")
@@ -57,7 +57,7 @@ if(NOT c_gpu MATCHES "CTIL_GPU_FOR\\(")
     message(FATAL_ERROR "expected CTIL_GPU_FOR in calibrated GPU-lowered C")
 endif()
 
-execute_process(COMMAND ${CTIL} --emit ${OUT}/loop_cpu.c ${ctil_cache_args} ${CORE} ${POOL} ${ISEL_PKG} ${PLANCORE} ${OUT}/loop_cpu.lisp
+execute_process(COMMAND ${CTIL} --emit ${OUT}/loop_cpu.c ${ctil_cache_args} ${CORE} ${MODEL} ${POOL} ${ISEL_PKG} ${PLANCORE} ${OUT}/loop_cpu.lisp
     OUTPUT_VARIABLE out3 ERROR_VARIABLE err3 RESULT_VARIABLE rc3)
 if(NOT rc3 EQUAL 0)
     message(FATAL_ERROR "gpudispatch emit (cpu) failed (${rc3}): ${out3}${err3}")

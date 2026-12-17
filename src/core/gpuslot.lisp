@@ -271,7 +271,9 @@
      MEASURED-RT-FS ((slot . round-trip-fs) ...) supplies runtime round-trip latencies when a GPU cost model lacks one.
      Non-CPU slots with unmeasured (zero) launch latency are skipped so cover batches fail safe to CPU."
     (let* ((work (gpu-cover-batch-work n-cand bytes-per-cand work-item))
-           (nslots (length *gpu-slots*))
+           (nslots (if *gpu-slots*
+                       (min +gpu-slots-max+ (1+ (loop for s in *gpu-slots* maximize (car s))))
+                       0))
            (launch (make-array 8 :element-type 'u64 :initial-element 0))
            (per (make-array 8 :element-type 'u64 :initial-element 0))
            (out (make-array 8 :element-type 'u64 :initial-element 0))
@@ -283,23 +285,24 @@
         (let* ((idx (car s))
                (spec (cdr s))
                (is-sw (eq (getf spec :host) :sw)))
-          (when is-sw
-            (setq cpu-slot idx))
-          (multiple-value-bind (l p why) (gpu-slot-price idx work)
-            (cond ((and is-sw cpu-per-fs (> cpu-per-fs 0))
-                   (setf (aref launch idx) 0 (aref per idx) cpu-per-fs))
-                  ((and l (or is-sw (> l 0)))
-                   (setf (aref launch idx) l (aref per idx) p)
-                   (dolist (w why) (push w notes)))
-                  ((and l (not is-sw))
-                   (let ((rt (cdr (assoc idx measured-rt-fs))))
-                     (if (and rt (> rt 0))
-                         (progn
-                           (setf (aref launch idx) rt (aref per idx) p)
-                           (dolist (w why) (push w notes)))
-                         (push (format nil "slot ~D: unmeasured GPU launch, skipped for cover batch" idx) notes))))
-                  (t
-                   (push why notes))))))
+          (when (< idx +gpu-slots-max+)
+            (when is-sw
+              (setq cpu-slot idx))
+            (multiple-value-bind (l p why) (gpu-slot-price idx work)
+              (cond ((and is-sw cpu-per-fs (> cpu-per-fs 0))
+                     (setf (aref launch idx) 0 (aref per idx) cpu-per-fs))
+                    ((and l (or is-sw (> l 0)))
+                     (setf (aref launch idx) l (aref per idx) p)
+                     (dolist (w why) (push w notes)))
+                    ((and l (not is-sw))
+                     (let ((rt (cdr (assoc idx measured-rt-fs))))
+                       (if (and rt (> rt 0))
+                           (progn
+                             (setf (aref launch idx) rt (aref per idx) p)
+                             (dolist (w why) (push w notes)))
+                           (push (format nil "slot ~D: unmeasured GPU launch, skipped for cover batch" idx) notes))))
+                    (t
+                     (push why notes)))))))
       (let* ((end (gpu-split (max 1 n-cand) (max 1 n-cand) nslots launch per out))
              (winner (loop for s in *gpu-slots*
                            when (> (aref out (car s)) 0)
@@ -486,13 +489,22 @@
                             sorted)))
       (or good (and sorted (list (first sorted))))))
 
-  (defun gpu-calibrate-slots (&key cpu-probe gpu-probes discovered register)
+  (defun gpu-probe-kwargs (cpu-probe cpu-probe-p gpu-probes gpu-probes-p discovered discovered-p)
+    "Build a keyword arg list preserving explicit NIL probe/discovery overrides."
+    (nconc (when cpu-probe-p (list :cpu-probe cpu-probe))
+           (when gpu-probes-p (list :gpu-probes gpu-probes))
+           (when discovered-p (list :discovered discovered))))
+
+  (defun gpu-calibrate-slots (&key (cpu-probe nil cpu-probe-p)
+                                   (gpu-probes nil gpu-probes-p)
+                                   (discovered nil discovered-p)
+                                   register)
     "Calibrate *GPU-SLOTS* (or DISCOVERED slots when *GPU-SLOTS* is empty) using runtime CPU/GPU
      compute probes (%CPU-PROBE / %GPU-PROBE when bound), returning (values slots gpu-probes rt-alist cpu-probe).
      Degrades cleanly to CPU-only / uncalibrated slots on nogpu, xcc, or headless builds."
-    (let* ((cprobe (or cpu-probe (and (fboundp '%cpu-probe) (funcall '%cpu-probe))))
-           (gprobes (or gpu-probes (and (fboundp '%gpu-probe) (funcall '%gpu-probe))))
-           (disc (or discovered (and (fboundp '%gpu-slots) (funcall '%gpu-slots))))
+    (let* ((cprobe (if cpu-probe-p cpu-probe (and (fboundp '%cpu-probe) (funcall '%cpu-probe))))
+           (gprobes (if gpu-probes-p gpu-probes (and (fboundp '%gpu-probe) (funcall '%gpu-probe))))
+           (disc (if discovered-p discovered (and (fboundp '%gpu-slots) (funcall '%gpu-slots))))
            (cal-disc (gpu-discovered-with-probes disc gprobes))
            (gidx 0)
            (new-slots nil)
@@ -533,11 +545,15 @@
              (setq *gpu-slots* new-slots)))))
       (values new-slots gprobes (gpu-probe-rt-alist gprobes (nreverse slot-map)) cprobe)))
 
-  (defun gpu-calibrate-cover-pick (n-cand bytes-per-cand &key work-item cpu-probe gpu-probes discovered)
+  (defun gpu-calibrate-cover-pick (n-cand bytes-per-cand
+                                   &key work-item (cpu-probe nil cpu-probe-p)
+                                        (gpu-probes nil gpu-probes-p)
+                                        (discovered nil discovered-p))
     "Pick CPU vs GPU slot for an N-CAND UNIFY batch using live/provided calibration probes and
      GPU-COVER-PICK-SLOT (zero hardcoded thresholds)."
     (multiple-value-bind (slots gprobes rt cprobe)
-        (gpu-calibrate-slots :cpu-probe cpu-probe :gpu-probes gpu-probes :discovered discovered)
+        (apply #'gpu-calibrate-slots
+               (gpu-probe-kwargs cpu-probe cpu-probe-p gpu-probes gpu-probes-p discovered discovered-p))
       (declare (ignore gprobes))
       (let ((*gpu-slots* (or *gpu-slots* slots))
             (cpu-per (and cprobe (getf cprobe :ok) (getf cprobe :item-fs))))
@@ -595,8 +611,11 @@
           (setq shares (list (cons (or cpu-slot 0) n))))
         (values shares end (nreverse notes) launch per))))
 
-  (defun gpu-dispatch-cover (mem params spv-words spv-n &key n-cand total-words cpu-fn work-item
-                                                         cpu-probe gpu-probes discovered)
+  (defun gpu-dispatch-cover (mem params spv-words spv-n
+                             &key n-cand total-words cpu-fn work-item
+                                  (cpu-probe nil cpu-probe-p)
+                                  (gpu-probes nil gpu-probes-p)
+                                  (discovered nil discovered-p))
     "Route a compiled SPIR-V cover batch (MEM, PARAMS, SPV-WORDS[0..SPV-N-1]) between CPU and GPU
      purely by calibrated prices (GPU-SPLIT). Uncalibrated, nogpu, or failed probe/dispatch falls
      back silently to CPU-FN with zero behavior change. Returns (values backend slot end-fs notes)."
@@ -604,14 +623,16 @@
            (words (or total-words (length mem)))
            (bytes-per (if (> n 0) (ceiling (* words 4) n) 0)))
       (multiple-value-bind (slots gprobes rt cprobe)
-          (gpu-calibrate-slots :cpu-probe cpu-probe :gpu-probes gpu-probes :discovered discovered)
+          (apply #'gpu-calibrate-slots
+                 (gpu-probe-kwargs cpu-probe cpu-probe-p gpu-probes gpu-probes-p discovered discovered-p))
         (declare (ignore gprobes))
         (let* ((*gpu-slots* (or *gpu-slots* slots))
-               (cpu-per (and cprobe (getf cprobe :ok) (getf cprobe :item-fs))))
+               (cpu-per (and cprobe (getf cprobe :ok) (getf cprobe :item-fs)))
+               (has-cpu (some (lambda (s) (eq (getf (cdr s) :host) :sw)) *gpu-slots*)))
           (multiple-value-bind (winner end-fs notes)
               (gpu-cover-pick-slot n bytes-per :work-item work-item :cpu-per-fs cpu-per :measured-rt-fs rt)
             (let* ((spec (cdr (assoc winner *gpu-slots*)))
-                   (is-vk (and spec (eq (getf spec :host) :vk)))
+                   (is-vk (and spec has-cpu (eq (getf spec :host) :vk)))
                    (gpu-idx (or (and spec (getf spec :probe-index))
                                 (and spec (getf spec :index))
                                 winner)))

@@ -241,6 +241,22 @@
         (dotimes (i total-words)
           (assert (= (aref mem-cpu i) (aref mem-want i))))))
 
+    ;; 4a-bis. Failed CPU probe falls back to CPU even when GPU discovery/probes are supplied
+    (let ((core::*gpu-slots* nil))
+      (dotimes (i total-words)
+        (setf (aref mem-disp i) (aref mem-init i)))
+      (multiple-value-bind (backend slot end)
+          (core::gpu-dispatch-cover mem-disp params *gs-words* spv-n
+                                    :n-cand 11 :total-words total-words
+                                    :cpu-fn #'grv-cover-cpu-run
+                                    :cpu-probe (list :ok nil)
+                                    :gpu-probes (list (list :index 0 :ok t :launch-fs 1 :wg-fs 1 :op-fs 1 :copy-mbps 0 :cost-fs 65))
+                                    :discovered (list (list :index 0 :host :vk :tier :native :uma t :compute-queues 1 :int64 t)))
+        (declare (ignore slot end))
+        (assert (eq backend :cpu))
+        (dotimes (i total-words)
+          (assert (= (aref mem-disp i) (aref mem-want i))))))
+
     ;; 4b. Invalid GPU slot in %gpu-dispatch degrades cleanly to NIL
     (when (fboundp '%gpu-dispatch)
       (assert (null (%gpu-dispatch -1 *gs-words* spv-n params 16 mem-disp total-words 1))))

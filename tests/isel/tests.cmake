@@ -319,9 +319,12 @@ endif()
 set(gpudispatch_core ${XSPE_CORE})
 list(REMOVE_ITEM gpudispatch_core ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp
     ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp ${PROJECT_SOURCE_DIR}/src/core/contend.lisp)
+set(gpudispatch_model
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp)
 set(gpudispatch_in ${gpudispatch_core}
     ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp ${PROJECT_SOURCE_DIR}/src/core/contend.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp ${PROJECT_SOURCE_DIR}/src/core/cost/pool.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp
+    ${gpudispatch_model} ${PROJECT_SOURCE_DIR}/src/core/cost/pool.lisp
     ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${grvspv_grv_exact}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvcover.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${grvspv_plans_exact}
@@ -330,7 +333,8 @@ list(REMOVE_DUPLICATES gpudispatch_in)
 add_test(NAME isel_gpudispatch
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
         -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_gpudispatch.rsp
-        "-DCORE=${gpudispatch_core}" "-DPOOL=${PROJECT_SOURCE_DIR}/src/core/cost/pool.lisp"
+        "-DCORE=${gpudispatch_core}" "-DMODEL=${gpudispatch_model}"
+        "-DPOOL=${PROJECT_SOURCE_DIR}/src/core/cost/pool.lisp"
         "-DISEL_PKG=${PROJECT_SOURCE_DIR}/src/isel/package.lisp"
         "-DPLANCORE=${PROJECT_SOURCE_DIR}/src/isel/plancore.lisp"
         "-DINPUT=${gpudispatch_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_gpudispatch
