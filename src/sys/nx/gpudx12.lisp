@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Thin machine glue binding SM53/Maxwell engine and Horizon display callbacks
-;;;; (MX-WROTE, MX-BEFORE-READ, MX-FLUSH-TARGETS, MX-EVENT, MX-SHOW, MX-SHOW-BUFFER)
+;;;; (MX-WROTE, MX-BEFORE-READ, MX-FLUSH-TARGETS, MX-EVENT, MX-SHOW)
 ;;;; to src/isel/mxdx12.lisp (package MXDX12) and src/present/dx12*.lisp.
 
 (in-package :isa.sm53)
@@ -26,17 +26,13 @@
   nil)
 
 (defun mx-event (ch kind)
-  "handle Maxwell clear/draw/texture-draw/compute events from puller/draw.lisp on the DX12 presenter"
+  "handle Maxwell clear/draw events from puller/draw.lisp on the DX12 presenter"
   (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 8) kind))
   (let ((p present:*present*))
-    (cond ((= kind +mx-event-launch+) (mx-comp-launch p ch))
-          ((and p (/= (present:pr-open p) 0))
-           (case kind
-             (#.+mx-event-clear+ (mxdx12:mx-dx12-clear p ch))
-             (#.+mx-event-draw+ (mxdx12:mx-dx12-draw p ch))
-             (#.+mx-event-draw-texture+
-              (multiple-value-bind (handle x0 y0 w h du dv sx0 sy0) (mx-draw-texture-params ch)
-                (mxdx12:mx-dx12-draw-texture p ch handle x0 y0 w h du dv sx0 sy0)))))))
+    (when (and p (/= (present:pr-open p) 0))
+      (case kind
+        (#.+mx-event-clear+ (mxdx12:mx-dx12-clear p ch))
+        (#.+mx-event-draw+ (mxdx12:mx-dx12-draw p ch)))))
   nil)
 
 (defun mx-present-image (p img)
@@ -52,19 +48,3 @@
         (mx-present-image p 0)
         (let ((img (mxdx12:mx-dx12-target-at gva)))
           (mx-present-image p (if (/= img 0) img mxdx12:*mx-dx12-last-image*))))))
-
-(defun mx-show-buffer (cpu-addr width height pitch layout block-height-log2 format
-                       crop-l crop-t crop-r crop-b transform cpu-bytes)
-  "present GPU render target or CPU guest framebuffer through DX12"
-  (declare (type (unsigned-byte 64) cpu-addr)
-           (type (unsigned-byte 32) width height pitch layout block-height-log2 format
-                 crop-l crop-t crop-r crop-b transform cpu-bytes))
-  (let ((p present:*present*))
-    (when (or (null p) (= (present:pr-open p) 0)) (return-from mx-show-buffer 0))
-    (if (= cpu-addr 0)
-        (mx-present-image p 0)
-        (let ((img (mxdx12:mx-dx12-target-for-cpu cpu-addr width height)))
-          (if (/= img 0)
-              (mx-present-image p img)
-              (mx-show-cpu-buffer cpu-addr width height pitch layout block-height-log2 format
-                                  crop-l crop-t crop-r crop-b transform cpu-bytes))))))

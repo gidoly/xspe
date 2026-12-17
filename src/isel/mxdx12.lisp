@@ -10,7 +10,7 @@
 (defpackage :mxdx12
   (:use :cl :core :lib :isa.sm53)
   (:import-from :isel
-    #:+mxgfx-va-limit+ #:mxgfx-valid-va-p #:mxgfx-clamp-span #:mxgfx-clamp-rect #:mxgfx-init-overlay-gfx
+    #:+mxgfx-va-limit+ #:mxgfx-valid-va-p #:mxgfx-clamp-span #:mxgfx-clamp-rect
     #:mxgfx-texfmt-num-kind #:mxgfx-attr-types #:mxgfx-bound-rt-types
     #:mxgfx-read8 #:mxgfx-read16 #:mxgfx-read32 #:mxgfx-read64
     #:mxgfx-write8 #:mxgfx-write16 #:mxgfx-write32 #:mxgfx-bytes-hash
@@ -38,7 +38,7 @@
     #:mx-is #:mx-sph-iface #:mx-tex-block-rows #:mx-tex-row-bytes #:mx-texfmt-gpu
     #:reg-3d)
   (:export
-    #:mx-dx12-clear #:mx-dx12-draw #:mx-dx12-draw-texture #:mx-dx12-target-at #:mx-dx12-target-for-cpu
+    #:mx-dx12-clear #:mx-dx12-draw #:mx-dx12-target-at
     #:mx-dx12-wrote #:mx-dx12-before-read #:mx-dx12-flush-targets
     #:*mx-dx12-last-image* #:*mx-dx12-root-sig*
     #:*mx-dx12-unshaded* #:*mx-dx12-drawn* #:*mx-dx12-why* #:*mx-dx12-mask*
@@ -132,11 +132,6 @@
                                       (width u32) (height u32) (depth u32) (offset u32) (aspect u32))
     nil
   (present::dx12p-trace "texture-copy-box" image level layer x y z width height depth offset aspect)
-  nil)
-
-(defhost host-dx12p-copy-image-rect ((dst-image u32) (src-image u32) (sx u32) (sy u32) (width u32) (height u32))
-    nil
-  (present::dx12p-trace "copy-image-rect" dst-image src-image sx sy width height)
   nil)
 
 (defhost host-dx12p-tex-stage-used () u32 0)
@@ -247,7 +242,6 @@
 
 (defmacro +mx-dx12-srvs+ () 64)
 (defmacro +mx-dx12-samplers+ () 64)
-(defmacro +mx-dx12-crops+ () 16)
 (defstruct (mx-dx12-units (:conc-name mxdu-))
   (srv-image (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (64)))
@@ -261,19 +255,6 @@
   (smp-id (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (64)))
   (smp-next 0 :type (unsigned-byte 32))
-  (crop-rt (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (16)))
-  (crop-w (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (16)))
-  (crop-h (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (16)))
-  (crop-dxf (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (16)))
-  (crop-rt-gen (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (16)))
-  (crop-image (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (16)))
-  (crop-next 0 :type (unsigned-byte 32))
   (unit-srvs (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (20)))
   (unit-smps (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -283,16 +264,13 @@
 (defparameter *mx-dx12-units* (make-mx-dx12-units))
 
 (defun mx-dx12-units-reset ()
-  "release cached DX12 SRV, crop, and sampler descriptors and clear texture unit cache"
+  "release cached DX12 SRV and sampler descriptors and clear texture unit cache"
   (let ((c *mx-dx12-units*))
     (gfx-clear-table i (+mx-dx12-srvs+) (aref (mxdu-srv-id c) i) present:host-dx12p-srv-free
                      ((aref (mxdu-srv-image c) i) (aref (mxdu-srv-key c) i) (aref (mxdu-srv-id c) i)))
-    (gfx-clear-table i (+mx-dx12-crops+) (aref (mxdu-crop-image c) i) present:host-dx12p-image-free
-                     ((aref (mxdu-crop-rt c) i) (aref (mxdu-crop-w c) i) (aref (mxdu-crop-h c) i)
-                      (aref (mxdu-crop-dxf c) i) (aref (mxdu-crop-rt-gen c) i) (aref (mxdu-crop-image c) i)))
     (gfx-clear-table i (+mx-dx12-samplers+) (aref (mxdu-smp-id c) i) present:host-dx12p-sampler-free
                      ((aref (mxdu-smp-key c) i) (aref (mxdu-smp-id c) i)))
-    (setf (mxdu-srv-next c) 0 (mxdu-crop-next c) 0 (mxdu-smp-next c) 0 (mxdu-unit-mask c) 0)
+    (setf (mxdu-srv-next c) 0 (mxdu-smp-next c) 0 (mxdu-unit-mask c) 0)
     (gfx-zero-table i 20 ((aref (mxdu-unit-srvs c) i) (aref (mxdu-unit-smps c) i))))
   nil)
 
@@ -472,7 +450,7 @@
         (mx-dx12-unshaded (if hit 2 (case (isel::mxdxil-why *mx-dx12-xl*) (255 1) (254 3) (otherwise 2)))))
       h)))
 
-;;; ---- render targets, clears, crops, and guest writeback --------------------------------------------------------
+;;; ---- render targets, clears, and guest writeback ---------------------------------------------------------------
 
 (defun mx-dx12-drop-image (img)
   "release cached SRVs referencing IMG and free the host DX12 image"
@@ -482,20 +460,10 @@
   nil)
 
 (defun mx-dx12-drop-target-image (img)
-  "release cached crops and SRVs referencing target IMG and free it"
+  "release cached SRVs referencing target IMG and free it"
   (declare (type (unsigned-byte 32) img))
-  (mx-dx12-crops-drop img)
   (mx-dx12-srvs-drop img)
   (present:present-target-free img)
-  nil)
-
-(defun mx-dx12-crops-drop (rt-image)
-  "release all cached sub-rect crop images referencing RT-IMAGE"
-  (declare (type (unsigned-byte 32) rt-image))
-  (let ((c *mx-dx12-units*))
-    (gfx-drop-matching i (+mx-dx12-crops+) (mxdu-crop-rt c) rt-image (mxdu-crop-image c) mx-dx12-drop-image
-                       (mxdu-crop-rt c) (mxdu-crop-w c) (mxdu-crop-h c)
-                       (mxdu-crop-dxf c) (mxdu-crop-rt-gen c)))
   nil)
 
 (defun mx-dx12-target-bpp (mxfmt depth-p)
@@ -657,11 +625,6 @@
   (declare (type gfx gfx))
   (mxgfx-max-vertex gfx))
 
-(defun mx-dx12-target-for-cpu (cpu-addr width height)
-  "colour target in present:*rtcache* whose GMMU address maps to CPU-ADDR, preferring WIDTH x HEIGHT and latest write-gen -> image id or 0"
-  (declare (type (unsigned-byte 64) cpu-addr) (type (unsigned-byte 32) width height))
-  (present:rtcache-find-for-cpu cpu-addr width height mx-dx12-valid-va-p gmmu-translate))
-
 (defun mx-dx12-use-target (addr pw ph fmt depth-p layout pitch tile-mode dirty-p)
   "obtain/allocate render target for ADDR and mark write usage + optional dirty tracking"
   (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) pw ph fmt pitch)
@@ -779,35 +742,6 @@
           (when (<= (+ ,off 8) ,limit)
             (present:present-put32 (wrap 32 (+ ,base ,off 4)) (ldb (byte 32 32) v64)))))))
 
-(defun mx-dx12-target-crop (rt-image w h dxf)
-  "return cached or newly copied W x H crop image of render target RT-IMAGE"
-  (declare (type (unsigned-byte 32) rt-image w h dxf))
-  (let* ((c *mx-dx12-units*)
-         (rt-gen (present:rtcache-write-gen rt-image)))
-    (declare (type (unsigned-byte 64) rt-gen))
-  (flet ((refresh (img)
-           (declare (type (unsigned-byte 32) img))
-           (host-dx12p-copy-image-rect img rt-image 0 0 w h)
-           (present:host-dx12p-image-use img 1)
-           img))
-    (dotimes (i (+mx-dx12-crops+))
-      (let ((img (aref (mxdu-crop-image c) i)))
-        (declare (type (unsigned-byte 32) img))
-        (when (and (/= img 0) (= (aref (mxdu-crop-rt c) i) rt-image)
-                   (= (aref (mxdu-crop-w c) i) w) (= (aref (mxdu-crop-h c) i) h) (= (aref (mxdu-crop-dxf c) i) dxf))
-          (unless (= (aref (mxdu-crop-rt-gen c) i) rt-gen)
-            (refresh img)
-            (setf (aref (mxdu-crop-rt-gen c) i) rt-gen))
-          (return-from mx-dx12-target-crop img))))
-    (gfx-ring-store slot (+mx-dx12-crops+) (mxdu-crop-next c) (mxdu-crop-image c)
-                    mx-dx12-drop-image
-                    (let ((img (present:host-dx12p-texture w h 1 1 1 dxf 0)))
-                      (declare (type (unsigned-byte 32) img))
-                      (if (= img 0) 0 (refresh img)))
-                    (aref (mxdu-crop-rt c) slot) rt-image (aref (mxdu-crop-w c) slot) w
-                    (aref (mxdu-crop-h c) slot) h (aref (mxdu-crop-dxf c) slot) dxf
-                    (aref (mxdu-crop-rt-gen c) slot) rt-gen))))
-
 (defun mx-dx12-put-xfm-texels (at level-gva lw lh z0 batch-d bl lwb lrows lbh lbd lpitch
                                gbytes comps code xfm ds-repack copy-bpp)
   (declare (type (unsigned-byte 32) at lw lh z0 batch-d lwb lrows lbh lbd lpitch gbytes comps code xfm copy-bpp)
@@ -872,7 +806,6 @@
            (size (* (wrap 64 layers) layer-stride))
            (gbytes (if (= w 0) 0 (floor wb w)))
            (host-bpp (if (/= xfm 0) (isa.dx12:dx12-format-host-bytes code :texture) 0))
-           (depth-p (isa.dx12:dx12-depth-format-p host-dxf))
            (d32s8 (= host-dxf (isa.dx12:dx12-value "DXGI_FORMAT_D32_FLOAT_S8X24_UINT")))
            (copy-bpp (if ds-repack 4 (if (/= xfm 0) (if d32s8 4 host-bpp) 0)))
            (st-off (mxgfx-stencil-offset comps))
@@ -898,22 +831,6 @@
             ((or (= slice-upload 0) (> slice-upload ring-slice) (> slice-stage (+mx-dx12-tex-stage-size+))
                  (and has-ds-stencil (or (> (* w h) ring-slice) (> st-slice-stage (+mx-dx12-tex-stage-size+)))))
              (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 2))))
-      (let ((rt-img (mx-dx12-target-at gva)))
-        (declare (type (unsigned-byte 32) rt-img))
-        (when (/= rt-img 0)
-          (multiple-value-bind (rw rh tdxf) (present:rtcache-dims rt-img)
-            (let ((alias-dxf (mx-dx12-tex-alias-dxf comps host-dxf tdxf)))
-              (declare (type (unsigned-byte 32) alias-dxf))
-              (when (and (not d3) (not is-cube) (= layers 1) (= d 1) (= levels 1)
-                         (/= tdxf 0) (= tdxf alias-dxf) (<= w rw) (<= h rh)
-                         (not (present:rtcache-attached-p gfx rt-img)))
-                (when (and (= w rw) (= h rh))
-                  (present:host-dx12p-image-use rt-img 1)
-                  (return-from mx-dx12-texture-at rt-img))
-                (unless depth-p
-                  (let ((crop (mx-dx12-target-crop rt-img w h alias-dxf)))
-                    (declare (type (unsigned-byte 32) crop))
-                    (when (/= crop 0) (return-from mx-dx12-texture-at crop)))))))))
       (let* ((tkey (mxgfx-tex-cache-key tile layers srgb-bit is-cube))
              (i (present::texcache-find gva code w h d levels (gs texture u layout) tkey pitch size)))
         (declare (type (unsigned-byte 32) tkey i))
@@ -1342,89 +1259,4 @@
                                        indexed cnt first (gfx-ref pg draw vertex-offset))))
         (declare (type (unsigned-byte 32) indexed cnt first ok))
         (if (= ok 0) (mx-dx12-unshaded 7) (setq *mx-dx12-drawn* (+ *mx-dx12-drawn* 1))))))
-  nil)
-
-(defun mx-dx12-draw-texture (p ch handle x0 y0 w h du dv sx0 sy0)
-  "execute a 3D engine DRAW_TEXTURE on color target 0 via a DX12 textured quad over abstract *MX-GFX*"
-  (declare (type present:present p) (type (unsigned-byte 32) ch handle)
-           (type double-float x0 y0 w h du dv sx0 sy0))
-  (when (or (= w 0.0d0) (= h 0.0d0))
-    (return-from mx-dx12-draw-texture nil))
-  (present:present-frame p)
-  (let ((gfx *mx-gfx*)
-        (cg present::*present-clear-gfx*)
-        (c *mx-dx12-units*))
-    (mx-derive-targets ch gfx)
-    (mx-derive-viewports ch gfx)
-    (mx-derive-tests ch gfx)
-    (mx-derive-blend ch gfx)
-    (let ((lower-left (/= (gfx-ref gfx coordinates origin-bottom) 0)))
-      (when lower-left
-        (setq y0 (- y0 h)
-              sy0 (+ sy0 (* dv h))
-              dv (- dv)))
-      (let ((image (mx-dx12-texture-at p ch 0 handle)))
-        (declare (type (unsigned-byte 32) image))
-        (when (or (= image 0)
-                  (/= (gfx-ref gfx texture 0 kind) (gfx-code texture-kind d2))
-                  (/= (mxgfx-texfmt-num-kind (gfx-ref gfx texture 0 format)) 0))
-          (return-from mx-dx12-draw-texture nil))
-        (let* ((code (gfx-ref gfx texture 0 format))
-               (host-dxf (mx-dx12-host-tex-dxf code (mxgfx-tex-comps code)
-                                               (if (/= (gfx-ref gfx texture 0 srgb) 0) 1 0)))
-               (srv-dxf (mx-dx12-tex-depth-dxf image host-dxf))
-               (tex-w (max 1 (gfx-ref gfx texture 0 width)))
-               (tex-h (max 1 (gfx-ref gfx texture 0 height)))
-               (levels (gpu-tex-levels tex-w tex-h (gfx-ref gfx texture 0 depth)
-                                       nil (gfx-ref gfx texture 0 levels)))
-               (srv (mx-dx12-srv image srv-dxf 0 (mx-dx12-swizzle code 0) levels))
-               (smp (mx-dx12-sampler p 0 0 0))
-               (pw (max 1 (gfx-ref gfx pass width)))
-               (ph (max 1 (gfx-ref gfx pass height)))
-               (ca (gfx-ref gfx attachment 0 address))
-               (cf (gfx-ref gfx color-target 0 format)))
-          (declare (type (unsigned-byte 32) code host-dxf srv-dxf tex-w tex-h levels srv smp pw ph cf)
-                   (type (unsigned-byte 64) ca))
-          (multiple-value-bind (cdxf cxfm cok)
-              (if (/= cf 0) (mx-dx12-target-dxf-info cf nil) (values 0 1 nil))
-            (declare (ignore cxfm))
-            (when (or (= srv 0) (= smp 0) (= (gfx-ref gfx color-target count) 0) (= ca 0) (not cok))
-              (return-from mx-dx12-draw-texture nil))
-            (let ((dst-img (mx-dx12-use-target ca pw ph cf nil (gfx-ref gfx attachment 0 layout)
-                                               (gfx-ref gfx attachment 0 pitch) (gfx-ref gfx attachment 0 tile-mode) 1)))
-              (declare (type (unsigned-byte 32) dst-img))
-              (when (or (= dst-img 0) (= dst-img image))
-                (return-from mx-dx12-draw-texture nil))
-              (let* ((alpha-en (gfx-ref gfx alpha-test enable))
-                     (alpha-cmp (logand (gfx-ref gfx alpha-test compare) 7))
-                     (alpha-ref (if (= alpha-en 1) (gfx-ref gfx alpha-test reference) 0.0))
-                     (vs (present:present-dx12-ensure-tex-vs p))
-                     (ps (present:present-dx12-texture-ps p alpha-en alpha-cmp)))
-                (declare (type (unsigned-byte 8) alpha-en alpha-cmp)
-                         (type single-float alpha-ref)
-                         (type (unsigned-byte 64) vs ps))
-                (when (or (= vs 0) (= ps 0))
-                  (return-from mx-dx12-draw-texture nil))
-                (present:present-target-use image 1)
-                (setq *mx-dx12-last-image* dst-img)
-                (let ((cb-off (present:present-upload 256 256)))
-                  (declare (type (unsigned-byte 32) cb-off))
-                  (gfx-write-overlay-quad-cbv present:present-put32 cb-off x0 y0 w h pw ph lower-left
-                                              sx0 sy0 du dv tex-w tex-h alpha-ref)
-                  (mxgfx-init-overlay-gfx cg gfx pw ph cdxf (present:present-target-view dst-img) vs ps)
-                  (unless (= (mxgfx-texfmt-num-kind cf) 0) (setf (gfx-ref cg blend 0 enable) 0))
-                  ;; UNVERIFIED on RTX 4090: negative scissor rx/ry clamping in draw-texture path.
-                  (gpu-gfx-clamp-scissor cg gfx 0 pw ph)
-                  (present:present-pass cg)
-                  (let ((pso (present:present-pipeline cg)))
-                    (declare (type (unsigned-byte 64) pso))
-                    (when (/= pso 0)
-                      (setf (aref (mxdu-unit-srvs c) 0) srv (aref (mxdu-unit-smps c) 0) smp)
-                      (present:host-dx12p-bind-textures 1 (mxdu-unit-srvs c) (mxdu-unit-smps c))
-                      (present:present-bind-cbv 0 cb-off)
-                      (isa.dx12:dx12-emit-blend-factor (present:pr-arena p) (present:pr-cmd p)
-                                                       (gfx-ref gfx blend-constant r) (gfx-ref gfx blend-constant g)
-                                                       (gfx-ref gfx blend-constant b) (gfx-ref gfx blend-constant a))
-                      (isa.dx12:dx12-emit-draw (present:pr-cmd p) (gfx-code topology triangle-strip) 0 4 1 0)
-                      (setq *mx-dx12-drawn* (+ *mx-dx12-drawn* 1))))))))))))
   nil)

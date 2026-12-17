@@ -13,7 +13,7 @@
     #:vkdx12-state #:make-vkdx12-state #:*vkdx12*
     #:vkdx12-vk #:vkdx12-gfx #:vkdx12-arena #:vkdx12-color-img #:vkdx12-depth-img
     #:vk->dx12-format #:vk->dx12-copy-gfx
-    #:vkdx12-lower-command #:vkdx12-reset #:vkdx12-set-targets
+    #:vkdx12-reset #:vkdx12-set-targets
     #:vkdx12-flush-ops #:vkdx12-step
     #:vkdx12-define-compute-shader #:vkdx12-dispatch-uav))
 
@@ -37,40 +37,7 @@
     (mapcar (lambda (gf)
               (list (intern (symbol-name (first gf)) :isa.dx12)
                     (intern (symbol-name (second gf)) :isa.dx12)))
-            fields))
-
-  (defun vkdx12-emit-step-form (cmd-spec a cmd g pso-dirty-sym)
-    (let ((method (second cmd-spec)))
-      (cond
-        ((string= method "RSSetViewports") `(isa.dx12:dx12-emit-viewports ,a ,cmd ,g))
-        ((string= method "RSSetScissorRects") `(isa.dx12:dx12-emit-scissors ,a ,cmd ,g))
-        ((string= method "IASetPrimitiveTopology")
-         `(isa.dx12:dx12-emit-topology ,cmd (core:gfx-primitive-topology ,g)))
-        ((string= method "OMSetBlendFactor")
-         `(isa.dx12:dx12-emit-blend-factor ,a ,cmd
-                                            (core:gfx-blend-constant-r ,g)
-                                            (core:gfx-blend-constant-g ,g)
-                                            (core:gfx-blend-constant-b ,g)
-                                            (core:gfx-blend-constant-a ,g)))
-        ((string= method "OMSetStencilRef")
-         `(isa.dx12:dx12-emit-stencil-ref ,cmd (core:gfx-ref ,g stencil-face 0 reference)))
-        ((string= method "IASetVertexBuffers") `(isa.dx12:dx12-emit-vertex-buffers ,a ,cmd ,g))
-        ((string= method "IASetIndexBuffer")
-         `(when (/= (core:gfx-index-address ,g) 0)
-            (isa.dx12:dx12-emit-index-buffer ,a ,cmd (core:gfx-index-address ,g)
-                                             (ldb (byte 32 0) (core:gfx-index-size ,g))
-                                             (core:gfx-index-type ,g))))
-        ((string= method "OMSetRenderTargets") `(isa.dx12:dx12-emit-render-targets ,a ,cmd ,g))
-        ((string= method "SetPipelineState") `(setf ,pso-dirty-sym 1))
-        (t nil)))))
-
-(defmacro vkdx12-lower-command (vk-cmd-name arena cmd-list dst-gfx pso-dirty-place)
-  "At compile time, plan D3D12 emissions for VK-CMD-NAME via isa.vk:vk-writes -> dx12-state-change-plan."
-  (let* ((writes (vkdx12-dx12-fields (isa.vk:vk-writes vk-cmd-name)))
-         (plan (isa.dx12:dx12-state-change-plan writes :pipeline-cached t))
-         (forms (remove nil (mapcar (lambda (c) (vkdx12-emit-step-form c arena cmd-list dst-gfx pso-dirty-place))
-                                    (getf plan :commands)))))
-    `(progn ,@forms 0)))
+            fields)))
 
 ;;; ---- 4. Translator runtime state & operation execution ----
 

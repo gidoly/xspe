@@ -19,7 +19,7 @@ following `src/isa/spirv/` and `src/isa/cuda/`.
 
 ## Translators and SAT proofs
 
-- `src/isel/dxil.lisp`: DXIL host layer (`:dxil-int`, `:dxil-scalar`, `dxil-float-host`, `dxil-emit-plan`)
+- `src/isel/dxil.lisp`: DXIL host layer (`:dxil-scalar`, `:dxil-gpu`, `dxil-scalar-float-host`, `dxil-gpu-float-host`, `dxil-emit-plan`)
 - `src/isel/spvdxil.lisp`: SPIR-V -> DXIL matcher, SAT proofs (`prove-same`), and DXBC/DXIL translator
 - `src/isel/dxilspv.lisp`: DXIL -> SPIR-V matcher, SAT proofs (`prove-same`), and SPIR-V translator
 

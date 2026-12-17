@@ -3,17 +3,17 @@
 ;;;;
 ;;;; Mirrors src/isel/spv.lisp and src/isel/cuda.lisp: builds host tiles
 ;;;; directly from DEFDXIL semantics (ISA.DXIL:DXIL-SEM-LAMBDA) on scalar
-;;;; (:u32, :f32, :bool) and 4-lane vector types, priced by DXIL-OP-COST-UNITS
-;;;; on core's GPU cost model. Defines the :dxil-scalar and :dxil-int host
-;;;; tables, DXIL-FLOAT-HOST, and DXIL-EMIT-PLAN.
+;;;; (:u32, :f32, :bool) scalar types, priced by DXIL-OP-COST-UNITS
+;;;; on core's GPU cost model. Defines the :dxil-scalar and :dxil-gpu host
+;;;; tables, DXIL-SCALAR-FLOAT-HOST, DXIL-GPU-FLOAT-HOST, and DXIL-EMIT-PLAN.
 
 (in-package :isel)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(dxil-lane-type dxil-tile dxil-int-ops dxil-int-tiles dxil-scalar-int-tiles
-            dxil-float-tiles dxil-scalar-float-tiles dxil-tile-cost dxil-scalar-tile-cost
-            dxil-operand-value *dxil-float-rules* dxil-float-body dxil-float-leaf-p
-            dxil-float-host dxil-scalar-float-host dxil-emit-plan
+  (export '(dxil-lane-type dxil-tile dxil-scalar-int-tiles
+            dxil-scalar-float-tiles dxil-scalar-tile-cost
+            *dxil-float-rules* dxil-float-body dxil-float-leaf-p
+            dxil-scalar-float-host dxil-emit-plan
             dxil-gpu-bitcast-tile dxil-gpu-int-tiles dxil-gpu-float-tiles
             dxil-window-tiles dxil-gpu-mem-tiles dxil-gpu-tex-tiles
             dxil-gpu-alternatives dxil-gpu-any-nan-alternatives
@@ -103,9 +103,7 @@
              '("and" "or" "xor"))))
 
   (defvar *dxil-scalar-int-tiles* nil)
-  (defvar *dxil-int-tiles* nil)
   (defvar *dxil-scalar-float-tiles* nil)
-  (defvar *dxil-float-tiles* nil)
 
   (defun dxil-make-int-tiles (lanes)
     (remove nil (mapcar (lambda (s) (dxil-tile (first s) (second s) (third s) :lanes lanes))
@@ -113,9 +111,6 @@
 
   (defun dxil-scalar-int-tiles ()
     (or *dxil-scalar-int-tiles* (setq *dxil-scalar-int-tiles* (dxil-make-int-tiles 1))))
-
-  (defun dxil-int-tiles ()
-    (or *dxil-int-tiles* (setq *dxil-int-tiles* (dxil-make-int-tiles 4))))
 
   (defun dxil-make-float-tiles (lanes fenv cache-place)
     (or (cdr (assoc fenv (symbol-value cache-place) :test #'equal))
@@ -131,9 +126,6 @@
   (defun dxil-scalar-float-tiles (fenv)
     (dxil-make-float-tiles 1 fenv '*dxil-scalar-float-tiles*))
 
-  (defun dxil-float-tiles (fenv)
-    (dxil-make-float-tiles 4 fenv '*dxil-float-tiles*))
-
   (defun dxil-op-cost-for (op kind lanes)
     (let ((f (find-symbol "DXIL-OP-COST-UNITS" :isa.dxil)))
       (cond ((not (and f (fboundp f))) 1)
@@ -143,7 +135,6 @@
             (t (or (funcall f op (dxil-lane-type kind lanes)) 1000000)))))
 
   (defun dxil-scalar-tile-cost (op kind) (dxil-op-cost-for op kind 1))
-  (defun dxil-tile-cost (op kind) (dxil-op-cost-for op kind 4))
 
   (defun dxil-leaf-p (expr kind leaves &key int)
     (or (and (eq kind :f32) (or (member expr leaves) (integerp expr)))
@@ -157,18 +148,12 @@
     :tiles dxil-scalar-int-tiles :leaf-p dxil-scalar-leaf-p
     :cost dxil-scalar-tile-cost :operand gpu-operand-value)
 
-  (define-isel-host :dxil-int
-    :tiles dxil-int-tiles :cost dxil-tile-cost :operand gpu-operand-value)
-
   (defun dxil-make-float-host (tiles-fn cost-fn)
     (list :tiles tiles-fn :leaf-p #'dxil-float-leaf-p
           :cost cost-fn :operand #'gpu-operand-value))
 
   (defun dxil-scalar-float-host (fenv)
     (dxil-make-float-host (lambda () (dxil-scalar-float-tiles fenv)) #'dxil-scalar-tile-cost))
-
-  (defun dxil-float-host (fenv)
-    (dxil-make-float-host (lambda () (dxil-float-tiles fenv)) #'dxil-tile-cost))
 
   ;; ---- scalar GPU host layer (:dxil-gpu, *dxil-gpu-float-hosts*, over host-gpu.lisp) ----
 
@@ -252,7 +237,6 @@
       (list :op "bitcast" :rkind :u32 :params params :okinds '(:f32) :body body :lanes 1)))
 
   (defvar *dxil-gpu-float-tiles* nil)
-  (defvar *dxil-gpu-tex-tiles* nil)
 
   (defun dxil-gpu-tex-tiles ()
     "DXIL texture sample/fetch/gather/query tiles over core's SHADE-TEX-* forms."
