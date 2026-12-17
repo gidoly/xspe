@@ -58,6 +58,25 @@
     (present-clear *present* g)
     (chk "clears-gpu" *d3dkmt-nv-gpu-clears* 2)
     (chk "clears-fb" *d3dkmt-nv-fallback-clears* 1)
+    ;; Depth/stencil clear packing and masked guest RAM depth clear (#x13008 = d32, #x13009 = x8d24, BE)
+    (chk "pack-d32" (present-nv-pack-depth #x13008 (f32-bits 0.5) 0) #x00000080)
+    (chk "pack-x8d24" (present-nv-pack-depth #x13009 (f32-bits 1.0) 0) #xFFFFFF00)
+    (chk "dmask-d32" (present-nv-pack-depth-mask #x13008 2 #xFF) #xFFFFFFFF)
+    (chk "dmask-x8d24" (present-nv-pack-depth-mask #x13009 2 #xFF) #xFFFFFF00)
+    (chk "smask-x8d24-none" (present-nv-pack-depth-mask #x13009 4 #xFF) 0)
+    (dotimes (i 32)
+      (mem-write 32 (+ #x24000 (* i 4)) #xA5112233 :le))
+    (setf (gfx-ref g depth-attachment address) #x24000
+          (gfx-ref g depth-attachment pitch) 32
+          (gfx-ref g depth-attachment layout) 0
+          (gfx-ref g depth-target format) #x13009)
+    (gfx-clear g 2 0 0.0 0.0 0.0 0.0 1.0 0 0 0 4 2)
+    (present-clear *present* g)
+    (chk "depth-00-le" (mem-read 32 #x24000 :le) #xFFFFFF33)
+    (chk "depth-00-be" (mem-read 32 #x24000 :be) #x33FFFFFF)
+    (chk "depth-05-oob" (mem-read 32 #x24014 :le) #xA5112233)
+    (chk "clears-gpu-ds" *d3dkmt-nv-gpu-clears* 3)
+    (chk "clears-fb-ds" *d3dkmt-nv-fallback-clears* 1)
     ;; Wave 2: 2D scaled PRMT blit in guest RAM (#x13001 opaque x8b8g8r8 -> #x13000 a8b8g8r8)
     (mem-write 32 #x30000 #xFF000010 :le) ; BE x=10, B=00, G=00, R=FF
     (mem-write 32 #x30004 #x00FF0020 :le) ; BE x=20, B=00, G=FF, R=00
@@ -132,7 +151,16 @@
       (chk "compute" (present-nv-compute 1 1 1 8 1 1 256 16 0) 1)
       (chk "compute-0" (host-d3dkmt-read-u32 out-cpu) #x3040)
       (chk "compute-7" (host-d3dkmt-read-u32 (+ out-cpu (* 7 4))) #x3047))
-    ;; Picture / show path
+    ;; Picture / video mode / frame sync / show path
+    (present-video-mode 1280 720 16 9)
+    (chk "video-w" *d3dkmt-video-w* 1280)
+    (chk "video-h" *d3dkmt-video-h* 720)
+    (chk "aspect-w" *d3dkmt-aspect-w* 16)
+    (chk "aspect-h" *d3dkmt-aspect-h* 9)
+    (chk "shown-w" *d3dkmt-shown-w* 1280)
+    (chk "shown-h" *d3dkmt-shown-h* 720)
+    (present-frame *present*)
+    (chk "frame-synced" *d3dkmt-nv-pending* 0)
     (chk "pic" (present-picture 4 4) 1)
     (present-picture-put 0 #x12345678)
     (present-show)

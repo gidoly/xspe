@@ -27,6 +27,7 @@
 
 (declaim (type u8 *d3dkmt-open* *d3dkmt-screen* *d3dkmt-gpu* *d3dkmt-exec-open* *d3dkmt-stg-open*)
          (type u32 *d3dkmt-pic-w* *d3dkmt-pic-h* *d3dkmt-shown-w* *d3dkmt-shown-h*
+               *d3dkmt-video-w* *d3dkmt-video-h* *d3dkmt-aspect-w* *d3dkmt-aspect-h*
                *d3dkmt-clears* *d3dkmt-nv-gpu-clears* *d3dkmt-nv-fallback-clears*
                *d3dkmt-draws* *d3dkmt-nv-gpu-draws* *d3dkmt-nv-fallback-draws*
                *d3dkmt-nv-slot* *d3dkmt-nv-pending*
@@ -41,6 +42,10 @@
 (defparameter *d3dkmt-pic-h* 0)
 (defparameter *d3dkmt-shown-w* 640)
 (defparameter *d3dkmt-shown-h* 480)
+(defparameter *d3dkmt-video-w* 0)
+(defparameter *d3dkmt-video-h* 0)
+(defparameter *d3dkmt-aspect-w* 0)
+(defparameter *d3dkmt-aspect-h* 0)
 (defparameter *d3dkmt-clears* 0)
 (defparameter *d3dkmt-nv-gpu-clears* 0)
 (defparameter *d3dkmt-nv-fallback-clears* 0)
@@ -82,6 +87,7 @@
   (logior (ash (logand v #xFF) 8) (logand (ash v -8) #xFF)))
 
 (declaim (notinline present-nv-pack-color present-nv-pack-color16 present-nv-pack-mask
+                    present-nv-pack-depth present-nv-pack-depth-mask
                     present-nv-prmt-sel present-nv-prmt-alpha-or))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -94,6 +100,33 @@
            (notany (lambda (fl) (member (symbol-name (first fl)) '("D" "S") :test #'string=)) fields)
            (texfmt-store-form f (lambda (k) (nth k '(r g b a))) (lambda (o b expr) (declare (ignore o b)) expr)
                               :channels '(r g b a)))))
+
+  (defun d3dkmt-depth-texfmt-p (f &optional (bytes 4))
+    "Return a store-form when F in core:*texfmts* is a 1-word BYTES-byte depth/stencil format, else NIL."
+    (let* ((wo (and (null (tf-codec f)) (= (texfmt-block-bytes f) bytes) (core::texfmt-word-offsets f)))
+           (fields (and (= (length wo) 1) (= (second (first wo)) (* bytes 8)) (third (first wo)))))
+      (and fields
+           (some (lambda (fl) (member (symbol-name (first fl)) '("D" "S") :test #'string=)) fields)
+           (notany (lambda (fl) (member (symbol-name (first fl)) '("R" "G" "B" "A") :test #'string=)) fields)
+           (texfmt-store-form f (lambda (k) (if (= k 0) 'd '(int-to-f :f32 :rne s)))
+                              (lambda (o b expr) (declare (ignore o b)) expr)
+                              :channels '(d s)))))
+
+  (defun d3dkmt-depth-mask-arms (f aspects-sym smask-sym)
+    "Build a 32-bit write-mask form for depth/stencil F from ASPECTS-SYM (bit 1=D, bit 2=S) and SMASK-SYM."
+    (let ((hi 32) (parts nil))
+      (dolist (fl (third (first (core::texfmt-word-offsets f))))
+        (let ((bits (second fl))
+              (fn (symbol-name (first fl))))
+          (setq hi (- hi bits))
+          (let ((fmask (ash (1- (ash 1 bits)) hi)))
+            (cond
+              ((string= fn "D") (push `(if (logbitp 1 ,aspects-sym) ,fmask 0) parts))
+              ((string= fn "S")
+               (push `(if (logbitp 2 ,aspects-sym) (ash (logand ,smask-sym ,(1- (ash 1 bits))) ,hi) 0) parts))
+              (t (push 0 parts))))))
+      (let ((raw `(logior 0 ,@(nreverse parts))))
+        (if (d3dkmt-texfmt-big-endian-p f) `(d3dkmt-bswap32 ,raw) raw))))
 
   (defun d3dkmt-texfmt-big-endian-p (f)
     "True when texel format F stores its word in guest big-endian order."
@@ -150,16 +183,19 @@
                 (values to-sel to-aor from-sel from-aor)))))))))
 
 (defmacro define-d3dkmt-clear-pack ()
-  "Derive PRESENT-NV-PACK-COLOR{,16}, PRESENT-NV-PACK-MASK, and PRESENT-NV-PRMT-* from core:*texfmts*."
+  "Derive PRESENT-NV-PACK-COLOR{,16}, PRESENT-NV-PACK-MASK, PRESENT-NV-PACK-DEPTH{,-MASK}, and PRMT from core:*texfmts*."
   (let ((color-arms nil)
         (color16-arms nil)
         (mask-arms nil)
+        (depth-arms nil)
+        (depth-mask-arms nil)
         (prmt-to-sel-arms nil)
         (prmt-to-aor-arms nil)
         (prmt-from-sel-arms nil)
         (prmt-from-aor-arms nil)
         (seen32 nil)
-        (seen16 nil))
+        (seen16 nil)
+        (seen-depth nil))
     (dolist (f *texfmts*)
       (let ((store32 (d3dkmt-color-texfmt-p f 4)))
         (when (and store32 (not (member (tf-code f) seen32 :test #'=)))
@@ -179,7 +215,14 @@
           (push (tf-code f) seen16)
           (let ((code (tf-code f))
                 (be (d3dkmt-texfmt-big-endian-p f)))
-            (push `(,code ,(if be `(d3dkmt-bswap16 ,store16) store16)) color16-arms)))))
+            (push `(,code ,(if be `(d3dkmt-bswap16 ,store16) store16)) color16-arms))))
+      (let ((store-d (d3dkmt-depth-texfmt-p f 4)))
+        (when (and store-d (not (member (tf-code f) seen-depth :test #'=)))
+          (push (tf-code f) seen-depth)
+          (let ((code (tf-code f))
+                (be (d3dkmt-texfmt-big-endian-p f)))
+            (push `(,code ,(if be `(d3dkmt-bswap32 ,store-d) store-d)) depth-arms)
+            (push `(,code ,(d3dkmt-depth-mask-arms f 'aspects 'smask)) depth-mask-arms)))))
     `(progn
        (defun present-nv-pack-color (fmt r g b a)
          "Pack single-float bit patterns R G B A into little-endian 32-bit pixel for FMT -> u32."
@@ -197,6 +240,17 @@
          (declare (type u32 fmt mask4))
          (declare (ignorable mask4))
          (case fmt ,@(nreverse mask-arms) (otherwise 0)))
+       ;; UNVERIFIED: Depth/stencil packing verified on :nv ref and selected RTX 4090 depth formats; other *texfmts* layouts unverified.
+       (defun present-nv-pack-depth (fmt d s)
+         "Pack single-float depth bit pattern D and stencil S into little-endian 32-bit word for FMT -> u32."
+         (declare (type u32 fmt d s))
+         (declare (ignorable d s))
+         (case fmt ,@(nreverse depth-arms) (otherwise 0)))
+       (defun present-nv-pack-depth-mask (fmt aspects smask)
+         "Pack depth/stencil aspect bits (bit 1=D, bit 2=S) and 8-bit SMASK into 32-bit mask for FMT -> u32."
+         (declare (type u32 fmt aspects smask))
+         (declare (ignorable aspects smask))
+         (case fmt ,@(nreverse depth-mask-arms) (otherwise 0)))
        ;; UNVERIFIED: Only RGBA8888/BGRA8888/ARGB8888/XRGB8888 PRMT verified on RTX 4090; other 8bpc layouts ref-only.
        (defun present-nv-prmt-sel (fmt &optional (to-rgba8 1))
          "Derive SM89 PRMT selector (bits 0..15) + #x80000 supported bit for 32-bit 8bpc FMT -> u32 (0 if unsupported)."
@@ -672,6 +726,7 @@
     (unless (= r 0)
       (return-from present-open r)))
   (setq *d3dkmt-open* 1 *d3dkmt-screen* 1 *d3dkmt-frames* 0
+        *d3dkmt-video-w* 0 *d3dkmt-video-h* 0 *d3dkmt-aspect-w* 0 *d3dkmt-aspect-h* 0
         *d3dkmt-clears* 0 *d3dkmt-nv-gpu-clears* 0 *d3dkmt-nv-fallback-clears* 0
         *d3dkmt-draws* 0 *d3dkmt-nv-gpu-draws* 0 *d3dkmt-nv-fallback-draws* 0
         *d3dkmt-nv-slot* 0 *d3dkmt-nv-pending* 0
@@ -680,13 +735,15 @@
   (setq *d3dkmt-gpu* (d3dkmt-nv-gpu-open))
   0)
 
-;; UNVERIFIED: PRESENT-NV-PACK-COLOR / PRESENT-NV-PACK-MASK only tested on RTX 4090 for RGBA8888;
-;; other core:*texfmts* 32-bit layouts and big-endian swaps are unverified on silicon.
+;; UNVERIFIED: PRESENT-NV-PACK-COLOR / PRESENT-NV-PACK-MASK / PRESENT-NV-PACK-DEPTH only tested
+;; on RTX 4090 for selected 32-bit formats; other core:*texfmts* layouts and big-endian swaps unverified on silicon.
 (defun present-clear (p gfx)
-  "Execute a linear 32-bit colour clear from GFX on the RTX 4090 when supported, else count fallback."
+  "Execute linear 32-bit colour and/or depth/stencil clears from GFX on the RTX 4090 when supported, else count fallback."
   (declare (type present p) (type gfx gfx) (ignore p))
   (setq *d3dkmt-clears* (wrap 32 (+ *d3dkmt-clears* 1)))
   (let* ((aspects (gfx-ref gfx clear aspects))
+         (want-col (logand aspects 1))
+         (want-ds (logand aspects 6))
          (att (gfx-ref gfx clear attachment))
          (wmask4 (gfx-ref gfx clear write-mask))
          (pass-w (gfx-ref gfx pass width))
@@ -695,39 +752,61 @@
          (cy (gfx-ref gfx clear y))
          (cw (gfx-ref gfx clear width))
          (ch (gfx-ref gfx clear height)))
-    (declare (type u32 aspects att wmask4 pass-w pass-h cw ch) (type s32 cx cy))
-    (when (or (= (present-nv-gpu) 0) (= (logand aspects 1) 0) (= wmask4 0) (>= att 8))
+    (declare (type u32 aspects want-col want-ds att wmask4 pass-w pass-h cw ch) (type s32 cx cy))
+    (when (or (= (present-nv-gpu) 0) (= (logior want-col want-ds) 0))
       (setq *d3dkmt-nv-fallback-clears* (wrap 32 (+ *d3dkmt-nv-fallback-clears* 1)))
       (return-from present-clear nil))
-    (let* ((addr (gfx-ref gfx attachment att address))
-           (pitch (gfx-ref gfx attachment att pitch))
-           (layout (gfx-ref gfx attachment att layout))
-           (fmt (gfx-ref gfx color-target att format))
-           (wmask32 (present-nv-pack-mask fmt wmask4)))
-      (declare (type u64 addr) (type u32 pitch layout fmt wmask32))
-      (when (or (= addr 0) (> addr #xFFFFFFFF) (= pitch 0) (/= layout 0) (= wmask32 0))
+    (let* ((x0 (if (< cx 0) 0 (wrap 32 cx)))
+           (y0 (if (< cy 0) 0 (wrap 32 cy)))
+           (x1 (if (> pass-w 0) (min pass-w (wrap 32 (+ (wrap 64 x0) (wrap 64 cw)))) (wrap 32 (+ (wrap 64 x0) (wrap 64 cw)))))
+           (y1 (if (> pass-h 0) (min pass-h (wrap 32 (+ (wrap 64 y0) (wrap 64 ch)))) (wrap 32 (+ (wrap 64 y0) (wrap 64 ch)))))
+           (rw (if (> x1 x0) (- x1 x0) 0))
+           (rh (if (> y1 y0) (- y1 y0) 0))
+           (all-gpu 1))
+      (declare (type u32 x0 y0 x1 y1 rw rh all-gpu))
+      (when (or (= rw 0) (= rh 0))
         (setq *d3dkmt-nv-fallback-clears* (wrap 32 (+ *d3dkmt-nv-fallback-clears* 1)))
         (return-from present-clear nil))
-      (let* ((x0 (if (< cx 0) 0 (wrap 32 cx)))
-             (y0 (if (< cy 0) 0 (wrap 32 cy)))
-             (x1 (if (> pass-w 0) (min pass-w (wrap 32 (+ (wrap 64 x0) (wrap 64 cw)))) (wrap 32 (+ (wrap 64 x0) (wrap 64 cw)))))
-             (y1 (if (> pass-h 0) (min pass-h (wrap 32 (+ (wrap 64 y0) (wrap 64 ch)))) (wrap 32 (+ (wrap 64 y0) (wrap 64 ch)))))
-             (rw (if (> x1 x0) (- x1 x0) 0))
-             (rh (if (> y1 y0) (- y1 y0) 0)))
-        (declare (type u32 x0 y0 x1 y1 rw rh))
-        (when (or (= rw 0) (= rh 0))
-          (setq *d3dkmt-nv-fallback-clears* (wrap 32 (+ *d3dkmt-nv-fallback-clears* 1)))
-          (return-from present-clear nil))
-        (let* ((ea (wrap 32 (+ addr (* (wrap 64 y0) (wrap 64 pitch)) (* (wrap 64 x0) 4))))
-               (val (present-nv-pack-color fmt
-                                           (f32-bits (gfx-ref gfx clear r))
-                                           (f32-bits (gfx-ref gfx clear g))
-                                           (f32-bits (gfx-ref gfx clear b))
-                                           (f32-bits (gfx-ref gfx clear a)))))
-          (declare (type u32 ea val))
-          (if (= (present-nv-fill-guest ea rw rh pitch val wmask32) 1)
-              (setq *d3dkmt-nv-gpu-clears* (wrap 32 (+ *d3dkmt-nv-gpu-clears* 1)))
-              (setq *d3dkmt-nv-fallback-clears* (wrap 32 (+ *d3dkmt-nv-fallback-clears* 1))))))))
+      (when (/= want-col 0)
+        (if (or (= wmask4 0) (>= att 8))
+            (setq all-gpu 0)
+            (let* ((addr (gfx-ref gfx attachment att address))
+                   (pitch (gfx-ref gfx attachment att pitch))
+                   (layout (gfx-ref gfx attachment att layout))
+                   (fmt (gfx-ref gfx color-target att format))
+                   (wmask32 (present-nv-pack-mask fmt wmask4)))
+              (declare (type u64 addr) (type u32 pitch layout fmt wmask32))
+              (if (or (= addr 0) (> addr #xFFFFFFFF) (= pitch 0) (/= layout 0) (= wmask32 0))
+                  (setq all-gpu 0)
+                  (let* ((ea (wrap 32 (+ addr (* (wrap 64 y0) (wrap 64 pitch)) (* (wrap 64 x0) 4))))
+                         (val (present-nv-pack-color fmt
+                                                     (f32-bits (gfx-ref gfx clear r))
+                                                     (f32-bits (gfx-ref gfx clear g))
+                                                     (f32-bits (gfx-ref gfx clear b))
+                                                     (f32-bits (gfx-ref gfx clear a)))))
+                    (declare (type u32 ea val))
+                    (unless (= (present-nv-fill-guest ea rw rh pitch val wmask32) 1)
+                      (setq all-gpu 0)))))))
+      (when (/= want-ds 0)
+        (let* ((daddr (gfx-ref gfx depth-attachment address))
+               (dpitch (gfx-ref gfx depth-attachment pitch))
+               (dlayout (gfx-ref gfx depth-attachment layout))
+               (dfmt (gfx-ref gfx depth-target format))
+               (smask (logand (gfx-ref gfx clear stencil-mask) #xFF))
+               (dmask (present-nv-pack-depth-mask dfmt want-ds smask)))
+          (declare (type u64 daddr) (type u32 dpitch dlayout dfmt smask dmask))
+          (if (or (= daddr 0) (> daddr #xFFFFFFFF) (= dpitch 0) (/= dlayout 0) (= dmask 0))
+              (setq all-gpu 0)
+              (let* ((dea (wrap 32 (+ daddr (* (wrap 64 y0) (wrap 64 dpitch)) (* (wrap 64 x0) 4))))
+                     (dval (present-nv-pack-depth dfmt
+                                                  (f32-bits (gfx-ref gfx clear depth))
+                                                  (logand (gfx-ref gfx clear stencil) #xFF))))
+                (declare (type u32 dea dval))
+                (unless (= (present-nv-fill-guest dea rw rh dpitch dval dmask) 1)
+                  (setq all-gpu 0))))))
+      (if (= all-gpu 1)
+          (setq *d3dkmt-nv-gpu-clears* (wrap 32 (+ *d3dkmt-nv-gpu-clears* 1)))
+          (setq *d3dkmt-nv-fallback-clears* (wrap 32 (+ *d3dkmt-nv-fallback-clears* 1))))))
   nil)
 
 (defun nv-imm-coord-q4 (val xy-frac)
@@ -972,7 +1051,10 @@
   nil)
 
 (defun present-frame (p)
+  "Flush pending GPU commands before starting a new frame."
   (declare (ignore p))
+  (when (> *d3dkmt-nv-pending* 0)
+    (present-nv-sync))
   nil)
 
 (defun present-frame-end (p)
@@ -1009,7 +1091,14 @@
   nil)
 
 (defun present-video-mode (width height aspect-w aspect-h)
-  (declare (type u32 width height aspect-w aspect-h) (ignore width height aspect-w aspect-h))
+  "Record active video mode dimensions and display aspect ratio."
+  (declare (type u32 width height aspect-w aspect-h))
+  (setq *d3dkmt-video-w* width
+        *d3dkmt-video-h* height
+        *d3dkmt-aspect-w* aspect-w
+        *d3dkmt-aspect-h* aspect-h)
+  (when (and (> width 0) (> height 0))
+    (setq *d3dkmt-shown-w* width *d3dkmt-shown-h* height))
   nil)
 
 (defun present-poll ()

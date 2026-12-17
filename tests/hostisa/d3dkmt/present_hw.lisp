@@ -23,9 +23,9 @@
     ;; 1. Direct GPU buffer fill + partial channel mask RMW on live RTX 4090
     (let ((bgpu (present-nv-buf-gpu))
           (bcpu (present-nv-buf-cpu))
-          (g0 0) (g1 0) (g2 0) (m0 0) (m1 0) (m2 0) (c0 0) (c7 0)
+          (g0 0) (g1 0) (g2 0) (m0 0) (m1 0) (m2 0) (z0 0) (z2 0) (c0 0) (c7 0)
           (b0 0) (b3 0) (t0 0) (t7 0) (d0 0) (d7 0))
-      (declare (type u64 bgpu bcpu) (type u32 g0 g1 g2 m0 m1 m2 c0 c7 b0 b3 t0 t7 d0 d7))
+      (declare (type u64 bgpu bcpu) (type u32 g0 g1 g2 m0 m1 m2 z0 z2 c0 c7 b0 b3 t0 t7 d0 d7))
       (when (< (present-nv-buf-cap) #x10000) (setq ok 0))
       (unless (= (present-nv-fill-gpu bgpu 4 2 4 #xAABBCCDD #xFFFFFFFF) 1) (setq ok 0))
       (unless (= (present-nv-fill-gpu bgpu 2 1 4 #x00110022 #x00FF00FF) 1) (setq ok 0))
@@ -56,6 +56,23 @@
                    (= m1 #xFF8040FF) (= m2 #x11223344)
                    (= (mem-read 32 (+ #x20000 (* (+ 8 3) 4)) :le) #xFF8040FF)
                    (= *d3dkmt-nv-gpu-clears* 2))
+        (setq ok 0))
+      ;; 2b. Guest RAM depth clear (x8d24 = #x13009, BE) preserving padding byte on RTX 4090
+      (let ((zi 0))
+        (declare (type u32 zi))
+        (loop while (< zi 32) do
+          (mem-write 32 (+ #x24000 (* zi 4)) #xA5112233 :le)
+          (incf zi)))
+      (setf (gfx-ref g depth-attachment address) #x24000
+            (gfx-ref g depth-attachment pitch) 32
+            (gfx-ref g depth-attachment layout) 0
+            (gfx-ref g depth-target format) #x13009)
+      (gfx-clear g 2 0 0.0 0.0 0.0 0.0 1.0 0 0 0 4 2)
+      (present-clear *present* g)
+      (setq z0 (mem-read 32 #x24000 :le)
+            z2 (mem-read 32 #x24014 :le))
+      (unless (and (= z0 #xFFFFFF33) (= (mem-read 32 #x24000 :be) #x33FFFFFF)
+                   (= z2 #xA5112233) (= *d3dkmt-nv-gpu-clears* 3))
         (setq ok 0))
       ;; 3. Direct SM89 compute kernel launch via present-nv-compute on RTX 4090
       (let ((out-cpu (+ bcpu #x1000))
@@ -152,7 +169,13 @@
       (setq d0 (mem-read 32 (+ #x32000 (* (+ (* 4 8) 4) 4)) :le)
             d7 (mem-read 32 (+ #x32000 (* (+ (* 7 8) 7) 4)) :le))
       (unless (and (= d0 #xFF0000FF) (= d7 #x808080FF) (= *d3dkmt-nv-gpu-draws* 2)) (setq ok 0))
-      ;; 5. Picture / show / close
+      ;; 5. Video mode / frame sync / picture / show / close
+      (present-video-mode 1280 720 16 9)
+      (unless (and (= *d3dkmt-video-w* 1280) (= *d3dkmt-video-h* 720)
+                   (= *d3dkmt-aspect-w* 16) (= *d3dkmt-aspect-h* 9))
+        (setq ok 0))
+      (present-frame *present*)
+      (unless (= *d3dkmt-nv-pending* 0) (setq ok 0))
       (unless (= (present-picture 4 4) 1) (setq ok 0))
       (present-picture-put 0 #x12345678)
       (present-show)
@@ -160,6 +183,8 @@
       (host-write-string "d3dkmt_nv_present_hw: fill=") (host-write-hex g0 8)
       (host-write-string " clear=") (host-write-hex m0 8)
       (host-write-string "/") (host-write-hex m1 8)
+      (host-write-string " depth=") (host-write-hex z0 8)
+      (host-write-string "/") (host-write-hex z2 8)
       (host-write-string " compute=") (host-write-hex c0 8)
       (host-write-string ":") (host-write-hex c7 8)
       (host-write-string " blit=") (host-write-hex b0 8)

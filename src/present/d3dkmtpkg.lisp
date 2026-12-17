@@ -15,6 +15,7 @@
     #:present-nv-blit-gpu #:present-nv-blit-guest #:present-nv-draw-tri-gpu
     #:present-nv-compute #:present-nv-compute-at #:present-nv-status
     #:present-nv-pack-color #:present-nv-pack-color16 #:present-nv-pack-mask
+    #:present-nv-pack-depth #:present-nv-pack-depth-mask
     #:present-nv-prmt-sel #:present-nv-prmt-alpha-or #:present-nv-prmt-compose
     #:define-d3dkmt-clear-pack
     #:*d3dkmt-nv-ctx* #:*d3dkmt-nv-exec* #:*d3dkmt-nv-stg* #:*d3dkmt-exec-open*
