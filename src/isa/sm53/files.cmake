@@ -91,15 +91,19 @@ foreach(m ${xspe_sm53_models})
         ${CMAKE_CURRENT_LIST_DIR}/dispatch.lisp)
 endforeach()
 string(TOUPPER ${XSPE_SM53_MODEL} M)
-# the model's macro unit is an ISA of its own, which the machine loads before this one
+# the model's macro unit is a model of nvmme, which the machine loads before this one
 file(STRINGS ${CMAKE_CURRENT_LIST_DIR}/model/${XSPE_SM53_MODEL}.lisp xspe_mx_macro REGEX ":macro :[a-z0-9]+")
 string(REGEX REPLACE ".*:macro :([a-z0-9]+).*" "\\1" xspe_mx_macro "${xspe_mx_macro}")
 if("sm53" IN_LIST XSPE_GUESTS)
     list(FIND XSPE_GUESTS sm53 xspe_sm53_at)
-    list(FIND XSPE_GUESTS ${xspe_mx_macro} xspe_macro_at)
+    list(FIND XSPE_GUESTS nvmme xspe_macro_at)
     if(xspe_macro_at LESS 0 OR xspe_macro_at GREATER xspe_sm53_at)
-        message(FATAL_ERROR "the SM53 GPU model ${XSPE_SM53_MODEL} runs its macros on src/isa/${xspe_mx_macro}: "
-            "XSPE_GUESTS (${XSPE_GUESTS}) must have ${xspe_mx_macro} before sm53")
+        message(FATAL_ERROR "the SM53 GPU model ${XSPE_SM53_MODEL} runs its macros on src/isa/nvmme (${xspe_mx_macro}): "
+            "XSPE_GUESTS (${XSPE_GUESTS}) must have nvmme before sm53")
+    endif()
+    if(NOT XSPE_NVMME_MODEL STREQUAL xspe_mx_macro)
+        message(FATAL_ERROR "the SM53 GPU model ${XSPE_SM53_MODEL} requires XSPE_NVMME_MODEL=${xspe_mx_macro} "
+            "(got ${XSPE_NVMME_MODEL})")
     endif()
 endif()
 list(APPEND XSPE_LISP ${XSPE_SM53_${M}})
