@@ -143,7 +143,7 @@
 ;;;; bytes there against the 8 bytes 16 further on). A draw or a clear with
 ;;;; rendering off is counted (*MX-RENDER-OFF*), and no event comes.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 ;;; ---- the header's values by name, at build time ----------------------------------------------------------------
 

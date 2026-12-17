@@ -39,7 +39,7 @@
 ;;;; counter before a REPORT_ONLY of ZPASS_PIXEL_CNT or another counter reads it. The kit keeps no count, so both
 ;;;; methods only store their values; the report says what is not done.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (declaim (type (unsigned-byte 64) *mx-reports* *mx-reports-uncounted*))
 (defparameter *mx-reports* 0)              ; report semaphore operations done

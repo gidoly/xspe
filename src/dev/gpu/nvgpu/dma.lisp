@@ -70,7 +70,7 @@
 ;;;; that is not in whole 64-byte GOB rows from a row's start, or with
 ;;;; the remap, goes as it lies, as in ScarletNX (said once).
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defconstant +dma-max-bytes+ (ash 256 20))   ; ScarletNX's DMA_MAX_BYTES
 

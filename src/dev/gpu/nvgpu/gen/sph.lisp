@@ -19,7 +19,7 @@
 ;;;;   CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ;;;;
 ;;;; Made again with the target maxwell_gen (XSPE_REGEN); the test maxwell_sph_regen checks this file
-;;;; against a fresh run. src/isa/sm53/sph.lisp reads the forms: (define-mx-sph KIND HEADER PREFIX
+;;;; against a fresh run. src/dev/gpu/nvgpu/sph.lisp reads the forms: (define-mx-sph KIND HEADER PREFIX
 ;;;; (FIELD HI LO (STRIDE...) (VALUE N)...)...): bits of the header's words (bit 32 w + b is bit b of
 ;;;; word w), the stride in bits.
 

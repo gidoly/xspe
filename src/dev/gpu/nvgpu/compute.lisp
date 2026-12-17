@@ -57,7 +57,7 @@
 ;;;; * The 2D engine (0x902D): its 0x400 registers. The blit that
 ;;;;   PIXELS_FROM_MEMORY_SRC_Y0_INT (0x237) starts is blit.lisp's.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defmethod-mx :compute launch-dma (ch v i last)
   (mx-i2m-launch ch 1 (reg-comp ch line-length-in) (reg-comp ch line-count) (reg-comp ch offset-out-upper)
@@ -174,7 +174,7 @@
     "run QMD Q's enabled semaphore releases (RELEASE0 to 2) and dependent QMD actions (DEPENDENT_QMD0 and 1)"
     (declare (type (unsigned-byte 32) ch) (type (simple-array (unsigned-byte 32) (64)) q))
     (macrolet ((rel (k)
-                 (flet ((sym (s) (intern (format nil "RELEASE~D-~A" k s) :isa.sm53)))
+                 (flet ((sym (s) (intern (format nil "RELEASE~D-~A" k s) :dev.gpu.nvgpu)))
                    `(when (= (mxq q ,(sym "ENABLE")) 1)
                       (let* ((a (logior (ash (logand (mxq q ,(sym "ADDRESS-UPPER")) #xFF) 32)
                                         (mxq q ,(sym "ADDRESS-LOWER"))))

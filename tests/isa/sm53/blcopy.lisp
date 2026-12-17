@@ -1,4 +1,4 @@
-;; Block linear operands of the inline-to-memory upload (src/isa/sm53/upload.lisp) and of the copy engine
+;; Block linear operands of the inline-to-memory upload (src/dev/gpu/nvgpu/upload.lisp) and of the copy engine
 ;; (dma.lisp) on hand-built pushbuffers. Each case (CASE-OF ADDR WORDS (SUB METHOD VALUE...)...) sends each group's
 ;; values to METHOD, METHOD + 1 and on (but LOAD_INLINE_DATA, #x6D, which takes them all), then prints WORDS words
 ;; at ADDR. The lines before "kit:" are those that bxref.c prints from ScarletNX's i2m_launch and

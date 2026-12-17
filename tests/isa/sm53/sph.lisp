@@ -1,4 +1,4 @@
-;; The shader program header (src/isa/sm53/sph.lisp, gen/sph.lisp), versions 3 and 4: our own headers, built by
+;; The shader program header (src/dev/gpu/nvgpu/sph.lisp, gen/sph.lisp), versions 3 and 4: our own headers, built by
 ;; hand from the fields' bits (no header of a game). Each line prints a field by name or what the maps say of an
 ;; attribute word, and the value the bits give, worked out in the comments. The same words in Mesa's form
 ;; (nvc0_program.c, [MESANVC0]) are the checks: hdr[0] = 0x20061 | (1 << 10) for a vertex program,

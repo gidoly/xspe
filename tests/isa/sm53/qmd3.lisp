@@ -1,4 +1,4 @@
-;; The GA10F's compute launch (src/isa/sm53/compute.lisp with model/ga10f.lisp): the class numbers of the model's
+;; The GA10F's compute launch (src/dev/gpu/nvgpu/compute.lisp with model/ga10f.lisp): the class numbers of the model's
 ;; tables, then a QMD of version 3.0 in memory ([OPENGPUDOC] clc7c0qmd.h, NVC7C0_QMDV03_00_, gen/qmd3.lisp), the
 ;; registers, and SEND_SIGNALING_PCAS2_B (0xB0) with SCHEDULE, INVALIDATE_COPY_SCHEDULE, PREFETCH_SCHEDULE,
 ;; INVALIDATE_PREFETCH_COPY_SCHEDULE and NOP; the event prints the launch. It is the launch of

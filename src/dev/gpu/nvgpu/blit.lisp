@@ -55,7 +55,7 @@
 ;;;; bilinear filter (said once), and every SET_OPERATION is a copy, as in
 ;;;; ScarletNX.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (declaim (type (unsigned-byte 64) *mx-blits* *mx-blit-pixels* *mx-blits-unconverted*))
 (defparameter *mx-blits* 0)             ; blits done
@@ -176,7 +176,7 @@
 
 (defmacro mx-blit-at (ch side x y bpp base)
   "the address of pixel X Y of SIDE (dst or src) of the blit"
-  (flet ((r (n) (intern (format nil "SET-~A-~A" side n) :isa.sm53)))
+  (flet ((r (n) (intern (format nil "SET-~A-~A" side n) :dev.gpu.nvgpu)))
     `(if (mx-is :2d ,(r "MEMORY-LAYOUT") v pitch (reg-2d ,ch ,(r "MEMORY-LAYOUT")))
          (wrap 64 (+ ,base (* ,y (reg-2d ,ch ,(r "PITCH"))) (* ,x ,bpp)))
          (let ((blk (reg-2d ,ch ,(r "BLOCK-SIZE"))) (deep (> (reg-2d ,ch ,(r "DEPTH")) 1)))
@@ -188,7 +188,7 @@
 
 (defmacro mx-blit-span (ch side bpp)
   "the byte span of SIDE (\"SRC\" or \"DST\")'s active layer/plane"
-  (flet ((r (n) (intern (format nil "SET-~A-~A" side n) :isa.sm53)))
+  (flet ((r (n) (intern (format nil "SET-~A-~A" side n) :dev.gpu.nvgpu)))
     `(let ((w (reg-2d ,ch ,(r "WIDTH")))
            (h (reg-2d ,ch ,(r "HEIGHT"))))
        (declare (type (unsigned-byte 32) w h))

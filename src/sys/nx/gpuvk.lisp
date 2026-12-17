@@ -3,7 +3,7 @@
 ;;;; Copyright 2026 the ScarletNX contributors (render-target corner read in place, kept texture parts,
 ;;;;   and vertex-texture continuations, [SCARLETNX]).
 ;;;;
-;;;; The 3D engine (src/isa/sm53/draw.lisp) derives the abstract graphics
+;;;; The 3D engine (src/dev/gpu/nvgpu/draw.lisp) derives the abstract graphics
 ;;;; state (src/core/gfx.lisp) at each draw and clear, and calls
 ;;;; (MX-EVENT CH KIND). On the Switch the presenter is its consumer, so
 ;;;; this file defines MX-EVENT again over the presenter's entry points, as

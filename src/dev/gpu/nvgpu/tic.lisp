@@ -68,7 +68,7 @@
 ;;;; (word 1 whole, here bits 31:9) and the magnification filter (2 bits,
 ;;;; here the header's 3).
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (declaim (type (simple-array (unsigned-byte 32) (8)) *mx-tic* *mx-tsc*)
          (type (unsigned-byte 64) *mx-tex-refused* *mx-tex-derived*))

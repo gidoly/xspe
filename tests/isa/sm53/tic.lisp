@@ -1,4 +1,4 @@
-;; The texture headers and samplers (src/isa/sm53/tic.lisp, gen/tex.lisp) on hand-built words: each
+;; The texture headers and samplers (src/dev/gpu/nvgpu/tic.lisp, gen/tex.lisp) on hand-built words: each
 ;; descriptor's raw fields, then what the abstract state's texture and sampler units become. The lines before
 ;; "kit:" are those that txref.c prints from ScarletNX's tic_decode and tsc_decode (descriptor.h) for the same
 ;; words (maxwell_tex_scarletnx); the rest are this test's own. The words were encoded from the field table of

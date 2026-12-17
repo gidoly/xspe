@@ -47,7 +47,7 @@
 ;;;; Its data words are taken and dropped; the launch is counted
 ;;;; (*MX-UNRUN*) and named once. It comes with the block linear layout.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defconstant +i2m-max+ (ash 64 20))     ; ScarletNX's I2M_MAX
 

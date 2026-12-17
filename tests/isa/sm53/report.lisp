@@ -1,7 +1,7 @@
 ;;;; report.lisp - the report semaphore of the 3D engine and compute, and the samples-passed enable, on hand-built pushbuffers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; src/isa/sm53/report.lisp: SET_REPORT_SEMAPHORE_D (0x6C3) on the address of _A and _B and the payload of _C. A
+;;;; src/dev/gpu/nvgpu/report.lisp: SET_REPORT_SEMAPHORE_D (0x6C3) on the address of _A and _B and the payload of _C. A
 ;;;; release of one word and of four (the payload as 64 bits, then the timestamp); a report of NONE (the payload);
 ;;;; a report of a counter the kit does not count (nothing written, said once) after SET_ZPASS_PIXEL_COUNT (0x545),
 ;;;; which only stores; reductions (add, min/max unsigned & signed, inc, dec, and, or, xor) and a trap (nothing, said once); compute's

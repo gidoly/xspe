@@ -1,4 +1,4 @@
-;; Layered and stencil-masked Maxwell clears through the presenter (src/isa/sm53/draw.lisp,
+;; Layered and stencil-masked Maxwell clears through the presenter (src/dev/gpu/nvgpu/draw.lisp,
 ;; src/present/frame.lisp): 64 x 32 A8B8G8R8 (#xD5) + Z24S8 (#x14) targets with 4 layers.
 ;;
 ;;   1. Layer 0: clear colour to black, depth 1.0, stencil #xAA (unmasked); then clear stencil to

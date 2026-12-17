@@ -16,7 +16,7 @@
 ;;;;
 ;;;; The bound: 128 channels x 5 groups x 18 slots, fixed arrays.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defconstant +mx-cb-groups+ 5)
 (defconstant +mx-cb-slots+ 18)

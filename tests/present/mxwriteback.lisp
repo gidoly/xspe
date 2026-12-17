@@ -1,4 +1,4 @@
-;; Maxwell render target writeback to guest memory (src/sys/nx/gpuvk.lisp, src/isa/sm53/dma.lisp):
+;; Maxwell render target writeback to guest memory (src/sys/nx/gpuvk.lisp, src/dev/gpu/nvgpu/dma.lisp):
 ;;
 ;;   1. Pitch-linear 16x16 A8B8G8R8 (#xD5) target cleared to opaque red (FF0000FF), then read via
 ;;      Maxwell DMA copy (triggering mx-before-read -> host-vkp-read-image -> guest RAM) without

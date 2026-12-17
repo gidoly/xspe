@@ -1,8 +1,8 @@
 ;;;; copy.lisp - NVN copies and inline uniform buffer updates, writing Maxwell DMA, 2D and 3D methods.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
-;;;; After ScarletNX's src/nx/gpu/nvn/nvn_copy.c, src/isa/sm53/dma.lisp and
-;;;; src/isa/sm53/blit.lisp ([SCARLETNX], [OPENGPUDOC] clb0b5.h, cl902d.h, clb197.h).
+;;;; After ScarletNX's src/nx/gpu/nvn/nvn_copy.c, src/dev/gpu/nvgpu/dma.lisp and
+;;;; src/dev/gpu/nvgpu/blit.lisp ([SCARLETNX], [OPENGPUDOC] clb0b5.h, cl902d.h, clb197.h).
 
 (in-package :sys.nx.nvn)
 

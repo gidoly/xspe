@@ -55,7 +55,7 @@
 ;;;; The package names isa.nvmme's symbols in full: the GM20B loads
 ;;;; model mme and not model mme2.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defconstant +mme2-fifo-words+ 1024)    ; SET_MME_DATA_FIFO_CONFIG SIZE_4KB, NVK's
 

@@ -49,7 +49,7 @@
 ;;;; from there in ScarletNX; here each macro runs to its end, and the wait
 ;;;; starts after it (report.lisp, said once).
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 ;;; ---- the macro calls --------------------------------------------------------------------------------------------
 ;;;

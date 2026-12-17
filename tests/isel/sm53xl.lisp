@@ -13,7 +13,7 @@
 ;;;; SM53IO (step 9f) reads and writes a stage's interface: the attribute
 ;;;; spaces AIN and AOUT as files (:io), each word mapped onto a slot of
 ;;;; the stage's SHADE-IFACE by XL-IO-SETUP as the SPH would map it
-;;;; (src/isa/sm53/sph.lisp MX-SPH-IFACE), the constant banks through the
+;;;; (src/dev/gpu/nvgpu/sph.lisp MX-SPH-IFACE), the constant banks through the
 ;;;; storage table of the draw (:storage 2, 18 banks as a stage's). LDC
 ;;;; reads a bank at an index read at run time through the array's tile
 ;;;; (gpuxl.lisp). Its programs (XL-IO-PROGRAMS):

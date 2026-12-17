@@ -22,7 +22,7 @@
 ;;;; The package names isa.nvmme's symbols in full: the GA10F loads
 ;;;; model mme2 and not model mme.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (declaim (type isa.nvmme:mme *mx-mme*) (type (unsigned-byte 32) *mx-mme-ch* *mx-mme-next* *mx-mme-n*))
 (defparameter *mx-mme* (isa.nvmme:make-mme)) ; the unit: one call runs at a time

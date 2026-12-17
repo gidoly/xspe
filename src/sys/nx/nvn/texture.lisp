@@ -30,7 +30,7 @@
 ;;;; The texture header (TIC) that RegisterTexture writes describes that
 ;;;; surface, as ScarletNX's nvn_tic_encode does with that block height:
 ;;;; the TIC entries are 32 bytes each, at their ID in the texture pool's
-;;;; memory, where src/isa/sm53/tic.lisp reads them. The driver's API
+;;;; memory, where src/dev/gpu/nvgpu/tic.lisp reads them. The driver's API
 ;;;; version is not known here: each answer is ScarletNX's for API 0
 ;;;; (a depth format as API 55 describes it, NvRm colors of 55.12).
 

@@ -137,7 +137,7 @@ SM86 instructions and emitting modules through the presenter while
 reusing `gpuvk.lisp`'s clears, targets, constant data blocks, and
 unit/bindless binding; the 3D engine's
 macros run on the Turing macro unit (src/isa/nvmme model `mme2`, with its data RAM and
-the MME DMA methods: src/isa/sm53/macro-mme2.lisp). With the model, nvdrv answers as ScarletNX's
+the MME DMA methods: src/dev/gpu/nvgpu/macro-mme2.lisp). With the model, nvdrv answers as ScarletNX's
 does for the Switch 2 ([SCARLETNX] `src/nx/hle/services/nvdrv.c`): the
 characteristics of 0xD0 bytes (the request 0xC0E04705), six TPCs, twelve
 SMs, the engine info, `/dev/nvhost-tsg-gpu` and its binds, and the GPU

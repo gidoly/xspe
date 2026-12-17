@@ -42,5 +42,11 @@
             +m3d-regs+ +m3d-shadow-regs+ +compute-regs+ +i2m-regs+ +twod-regs+ +dma-regs+
             +mme-code-words+ +mme-starts+ +mme-params+
             mx-r3d mx-rcomp mx-ri2m mx-r2d mx-rdma mx-r3d-shadow mx-mme-code mx-mme-start
-            mx-engines-reset mx-3d-reset *mx-past* *mx-noclass* *mx-refused*)
+            mx-engines-reset mx-3d-reset *mx-past* *mx-noclass* *mx-refused*
+            mx-query-zpass-p mx-query-zpass mx-query-zpass-clear
+            mx-3d-method mx-compute-method mx-i2m-method mx-2d-method mx-dma-method
+            mx-i2m-launch mx-i2m-data *mx-macros* *mx-dma-copies*
+            mx-show mx-show-buffer
+            +sph-words+ +sph-type-vtg+ +sph-type-ps+ mx-sph-input mx-sph-output mx-sph-dual
+            +sph4-words+ mx-sph4-input mx-sph4-output)
           :isa.sm53))

@@ -18,12 +18,17 @@ if(NOT XSPE_DEV_GPU_NVGPU_MODEL IN_LIST xspe_nvgpu_models)
 endif()
 
 foreach(m ${xspe_nvgpu_models})
-    foreach(p methods qmd)
+    foreach(p methods qmd macro)
         file(STRINGS ${CMAKE_CURRENT_LIST_DIR}/model/${m}.lisp xspe_nvgpu_${p} REGEX ":${p} :[a-z0-9]+")
         string(REGEX MATCH ":${p} :[a-z0-9]+" xspe_nvgpu_${p} "${xspe_nvgpu_${p}}")
         string(REPLACE ":${p} :" "" xspe_nvgpu_${p} "${xspe_nvgpu_${p}}")
-        if(NOT xspe_nvgpu_${p} OR NOT EXISTS ${CMAKE_CURRENT_LIST_DIR}/gen/${xspe_nvgpu_${p}}.lisp)
-            message(FATAL_ERROR "NVIDIA GPU model ${m} names :${p} gen/${xspe_nvgpu_${p}}.lisp, which is not there")
+        if(p STREQUAL "macro")
+            set(f macro-${xspe_nvgpu_${p}}.lisp)
+        else()
+            set(f gen/${xspe_nvgpu_${p}}.lisp)
+        endif()
+        if(NOT xspe_nvgpu_${p} OR NOT EXISTS ${CMAKE_CURRENT_LIST_DIR}/${f})
+            message(FATAL_ERROR "NVIDIA GPU model ${m} names :${p} ${f}, which is not there")
         endif()
     endforeach()
     string(TOUPPER ${m} M)
@@ -46,7 +51,19 @@ foreach(m ${xspe_nvgpu_models})
         ${CMAKE_CURRENT_LIST_DIR}/gen/${xspe_nvgpu_qmd}.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen/tex.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen/sph.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/fmtgfx.lisp)
+        ${CMAKE_CURRENT_LIST_DIR}/fmtgfx.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/upload.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/m3d.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/macro-${xspe_nvgpu_macro}.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/cbuf.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/draw.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/report.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/tic.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/sph.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/blit.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/compute.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/dma.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/dispatch.lisp)
 endforeach()
 
 string(TOUPPER ${XSPE_DEV_GPU_NVGPU_MODEL} xspe_nvgpu_m)

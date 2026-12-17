@@ -1,4 +1,4 @@
-;; The 3D engine's draws and clears (src/isa/sm53/draw.lisp) on hand-built pushbuffers: the abstract state of
+;; The 3D engine's draws and clears (src/dev/gpu/nvgpu/draw.lisp) on hand-built pushbuffers: the abstract state of
 ;; each event, then the draws' and clears' own values. The state's lines ("rt", "zt", "vp", "sc", "rs", "ds", "st",
 ;; "bl", "vx", "ix", "pg") are those that dsref.c prints from ScarletNX's draw_state.c for the same register words
 ;; (maxwell_draw3d_scarletnx); the lines of the events and the counts are this test's own, each worked out from the

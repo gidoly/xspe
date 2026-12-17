@@ -494,7 +494,7 @@
 
 ;;; Textures by a machine's handle. A GPU whose programs name a texture
 ;;; and its sampler by a number of its own (Maxwell's handle: a texture
-;;; header's index and a sampler's, src/isa/sm53/tic.lisp) samples
+;;; header's index and a sampler's, src/dev/gpu/nvgpu/tic.lisp) samples
 ;;; through these, one component at a time: K (0 to 3, x y z w) of the
 ;;; result, as its bits (a float's, or an integer's for an integer
 ;;; texture). DIM is a shade-dim code, FLAGS +shade-sample-...+; X Y Z are

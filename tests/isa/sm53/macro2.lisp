@@ -1,4 +1,4 @@
-;; The GA10F's 3D engine (AMPERE_B, 0xC797) with its macro unit, the Turing one (src/isa/sm53/macro-mme2.lisp on
+;; The GA10F's 3D engine (AMPERE_B, 0xC797) with its macro unit, the Turing one (src/dev/gpu/nvgpu/macro-mme2.lisp on
 ;; src/isa/nvmme), on hand-built pushbuffers: the upload of the code and the starts (0x45 to 0x48), the calls (0xE00 +
 ;; 2 n, increase-once), and what a macro reaches through the engine. The words come from tests/isa/nvmme/mme2_asm.lisp;
 ;; mme2_sem checks the unit itself against Mesa's simulator. Each result is worked out by hand from the rules in the

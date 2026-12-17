@@ -31,7 +31,7 @@
 ;;;; sampler is a magic word and the state. The floats are kept as their
 ;;;; IEEE bits, as the calls give and take them. RegisterSampler and
 ;;;; RegisterSamplerBuilder write the sampler's TSC entry (32 bytes) at its
-;;;; ID in the pool's memory, where src/isa/sm53/tic.lisp reads it.
+;;;; ID in the pool's memory, where src/dev/gpu/nvgpu/tic.lisp reads it.
 
 (in-package :sys.nx.nvn)
 

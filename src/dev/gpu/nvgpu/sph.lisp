@@ -114,7 +114,7 @@
 ;;;; tessellation levels at 0x00-0x1f; Mesa writes no IMAP bit for a patch
 ;;;; word. Tessellation is not described yet.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (defconstant +sph-words+ 20)
 (defconstant +sph4-words+ 32)

@@ -17,14 +17,4 @@
     ;; the SM53 guest role (exec.lisp)
     #:sm53-execute #:sm53-decode #:sm53-lane-step #:sm53-warp-step #:sm53-warp-start #:sm53-warp-run
     ;; the SM53 assembler (asm.lisp)
-    #:sm53-assemble #:sm53-program #:sm53-disassemble #:+sm53-sched-word+
-    ;; report & 3D reset helpers (report.lisp, m3d.lisp; class tables and regs come via nvgpu-use.lisp)
-    #:mx-query-zpass-p #:mx-query-zpass #:mx-query-zpass-clear
-    ;; the engines (m3d.lisp, compute.lisp, upload.lisp, dma.lisp, dispatch.lisp)
-    #:mx-3d-method #:mx-compute-method #:mx-i2m-method #:mx-2d-method #:mx-dma-method #:mx-i2m-launch
-    #:mx-i2m-data #:*mx-macros* #:*mx-dma-copies*
-    ;; the display's show of a colour target, which a consumer defines again (draw.lisp)
-    #:mx-show #:mx-show-buffer
-    ;; the shader program header (sph.lisp, gen/sph.lisp)
-    #:+sph-words+ #:+sph-type-vtg+ #:+sph-type-ps+ #:mx-sph-input #:mx-sph-output #:mx-sph-dual
-    #:+sph4-words+ #:mx-sph4-input #:mx-sph4-output))
+    #:sm53-assemble #:sm53-program #:sm53-disassemble #:+sm53-sched-word+))

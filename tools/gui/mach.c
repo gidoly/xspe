@@ -620,7 +620,7 @@ static void part_role(const char *src, MachPart *q)
    ISA's name (the N64's RDP), unless the tree shows it is a part drawn already or inside one:
    - a file isa/<guest>/model/<part>.lisp of a part drawn (sm53's gm20b.lisp: the Switch's GM20B; a64's a57.lisp:
      the CPU);
-   - another guest's file named after it (isa/sm53/macro-mme.lisp: MME is the SM53 GPU's macro unit). */
+   - another guest's file named after it (dev/gpu/nvgpu/macro-mme.lisp: MME is the SM53 GPU's macro unit). */
 static void units_without_models(Cmk *m, const char *src, MachParts *p)
 {
 	char path[4096], var[96];

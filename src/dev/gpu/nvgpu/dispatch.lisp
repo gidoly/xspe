@@ -11,7 +11,7 @@
 ;;;; the kit knows (none bound, as at power on) is counted (*MX-NOCLASS*)
 ;;;; and its class named once.
 
-(in-package :isa.sm53)
+(in-package :dev.gpu.nvgpu)
 
 (define-mx-dispatch :3d mx-3d-dispatch #x1000 mx-r3d)
 (define-mx-dispatch :compute mx-compute-method #x1000 mx-rcomp)

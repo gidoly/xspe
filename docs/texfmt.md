@@ -218,7 +218,7 @@ zero), sfloat 16 (`f16-bits`) and the unsigned small floats
 takes the value the caller names. A guest declares each conversion that
 can occur as one load for each source format and one store for each
 destination format (the Maxwell 2D engine: `define-mx-blit-conversions`,
-`src/isa/sm53/blit.lisp`). Nothing is converted by a format pair
+`src/dev/gpu/nvgpu/blit.lisp`). Nothing is converted by a format pair
 written by hand. `core_texstore` tests the round trips.
 
 ## Tests

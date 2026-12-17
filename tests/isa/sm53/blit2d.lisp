@@ -1,4 +1,4 @@
-;; The 2D engine's blit (src/isa/sm53/blit.lisp) on hand-built pushbuffers. Each case (BLIT ADDR WORDS PAIRS...)
+;; The 2D engine's blit (src/dev/gpu/nvgpu/blit.lisp) on hand-built pushbuffers. Each case (BLIT ADDR WORDS PAIRS...)
 ;; writes its 2D registers (each (method value)), the last the start (#x237), then prints WORDS words of the
 ;; destination at ADDR. The lines before "kit:" are those that f2ref.c prints from ScarletNX's fermi2d.c and
 ;; fermi2d_ref.c for the same words (maxwell_blit2d_scarletnx); the rest are this test's own.

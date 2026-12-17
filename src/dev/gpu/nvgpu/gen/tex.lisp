@@ -18,7 +18,7 @@
 ;;;;   CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ;;;;
 ;;;; Made again with the target maxwell_gen (XSPE_REGEN); the test maxwell_tex_regen checks this file
-;;;; against a fresh run. src/isa/sm53/tic.lisp reads the forms: (define-mx-tex KIND HEADER PREFIX
+;;;; against a fresh run. src/dev/gpu/nvgpu/tic.lisp reads the forms: (define-mx-tex KIND HEADER PREFIX
 ;;;; (FIELD HI LO (STRIDE...) (VALUE N)...)...): bits of the descriptor's words (bit 32 w + b is bit b
 ;;;; of word w).
 

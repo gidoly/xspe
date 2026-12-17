@@ -16,3 +16,4 @@ Shared GPU device definitions (`:dev.gpu.nvgpu`) factored out of `src/isa/sm53/`
 - `regs.lisp`, `defmx.lisp`: engine register banks, method table macros (`define-mx-class`, `defmethod-mx`, `define-mx-dispatch`), and `mxq`/`mxs`/`mxt` field readers.
 - `gen/{methods,ga10f,qmd,qmd3,tex,sph}.lisp`: generated NVIDIA class method tables, QMD 1.7/3.0 layouts, and TIC/TSC/SPH bitfield definitions (`tools/isagen/mx.lisp`).
 - `fmtgfx.lisp`: colour, depth, vertex, and TIC texture `deftexfmt` descriptors and GPU format-code lookup helpers.
+- `upload.lisp`, `m3d.lisp`, `macro-{mme,mme2}.lisp`, `cbuf.lisp`, `draw.lisp`, `report.lisp`, `tic.lisp`, `sph.lisp`, `blit.lisp`, `compute.lisp`, `dma.lisp`, `dispatch.lisp`: GPU engine state machines (3D, compute, I2M, 2D, copy DMA, MME/MME2 macros), TIC/TSC/SPH decoders, and top-level `maxwell-method` class dispatch.

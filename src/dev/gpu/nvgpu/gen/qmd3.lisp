@@ -18,7 +18,7 @@
 ;;;;   CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ;;;;
 ;;;; Made again with the target maxwell_gen (XSPE_REGEN); the test maxwell_qmd3_regen checks this file
-;;;; against a fresh run. src/isa/sm53/compute.lisp reads the forms: (define-mx-qmd ENGINE HEADER
+;;;; against a fresh run. src/dev/gpu/nvgpu/compute.lisp reads the forms: (define-mx-qmd ENGINE HEADER
 ;;;; PREFIX (FIELD HI LO (STRIDE...) (VALUE N)...)...): bits of its words, the stride in bits.
 
 (in-package :dev.gpu.nvgpu)
