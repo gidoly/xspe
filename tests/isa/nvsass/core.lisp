@@ -19,8 +19,13 @@
   (format t "case=~A cost-model=~(~A~)~%"
           (nvsass-model-case
             (:sm53 "maxwell-64")
-            (:sm86 "ampere-128")
+            (:sm75 "turing-128")
+            ((:sm80 :sm86 :sm87) "ampere-128")
             (:sm89 "ada-128")
+            ((:sm90 :sm90a) "hopper-128")
+            ((:sm100 :sm100a :sm100f :sm103 :sm103a :sm103f
+              :sm110 :sm110a :sm110f :sm120 :sm120a :sm120f
+              :sm121 :sm121a :sm121f) "blackwell-128")
             (t "unknown"))
           cm)
   (if cm

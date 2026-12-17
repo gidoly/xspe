@@ -427,7 +427,7 @@ src/isa/rdna      AMD RDNA (gfx10, gfx11, gfx12 / RDNA 4 gfx1201): the PS5 GPU's
 src/isa/adreno    Qualcomm Adreno (a6xx-a8xx): the register database, PM4 packets and ir3 semantics (214/249), from Mesa's XML
 src/isa/i915      Intel GPUs (gen 4 to Xe3P): genxml's commands and MMIO registers, the EU encodings, from Mesa
 src/isa/nvsass    unified NVIDIA SASS shaders (SM53/SM86/SM89): host<->guest ISAs, scheduling control-code bits,
-                  and shared DocumentSASS scheduling cost models (src/isa/nvsass/cost, src/isa/cuda/cost)
+                  and shared DocumentSASS scheduling cost models (src/isa/nvsass/cost)
 src/isa/vk        Vulkan as an ISA: commands, structs, the abstract graphics
                   state the RSX is matched against (gen/ from vk.xml)
 src/isa/mtl       Metal 4 as an ISA: SDK enums, structs, descriptors, protocol

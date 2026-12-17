@@ -10,9 +10,9 @@
 ;;;; :props holds the full pairwise scheduling matrices (TRUE/OUTPUT/ANTI for
 ;;;; GPR, UGPR, PRED, UPRED) and the operation-set mnemonic memberships.
 
-(in-package :isa.cuda)
+(in-package :isa.nvsass)
 
-(defcostmodel sm120-sass :isa :cuda :role :gpu :unit :cycle
+(defcostmodel nvsass-sm120 :isa :nvsass :role :gpu :unit :cycle
   :doc "NVIDIA Blackwell GeForce (SM120; identical latencies to SM120a, SM120f, SM121, SM121a, SM121f) SASS scheduling model from [DOCUMENTSASS]"
   :props
   (:sm "sm_120"

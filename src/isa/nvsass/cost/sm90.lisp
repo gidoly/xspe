@@ -10,9 +10,9 @@
 ;;;; :props holds the full pairwise scheduling matrices (TRUE/OUTPUT/ANTI for
 ;;;; GPR, UGPR, PRED, UPRED) and the operation-set mnemonic memberships.
 
-(in-package :isa.cuda)
+(in-package :isa.nvsass)
 
-(defcostmodel sm90-sass :isa :cuda :role :gpu :unit :cycle
+(defcostmodel nvsass-sm90 :isa :nvsass :role :gpu :unit :cycle
   :doc "NVIDIA Hopper (SM90; identical latencies to SM90a) SASS scheduling model from [DOCUMENTSASS]"
   :props
   (:sm "sm_90"

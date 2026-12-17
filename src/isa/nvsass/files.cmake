@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Unified NVIDIA SASS shader ISA family (src/isa/nvsass, package :isa.nvsass):
-# consolidates Maxwell (sm53), Ampere (sm86), Ada Lovelace (sm89), and future
-# DocumentSASS SM architectures as models selected by XSPE_NVSASS_MODEL.
-# Tests also load XSPE_NVSASS_SM53, XSPE_NVSASS_SM86, and XSPE_NVSASS_SM89 directly.
+# consolidates Maxwell (sm53), Turing (sm75), Ampere (sm80/sm86/sm87), Ada (sm89),
+# Hopper (sm90/sm90a), and Blackwell (sm100..sm121f) as models selected by XSPE_NVSASS_MODEL.
+# Tests also load XSPE_NVSASS_<MODEL> and XSPE_NVSASS_ALL_COSTS directly.
 
 file(GLOB xspe_nvsass_model_files RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(SORT xspe_nvsass_model_files)
@@ -14,12 +14,15 @@ endforeach()
 set(XSPE_PAIR_MODELS_nvsass ${xspe_nvsass_models})
 
 set(XSPE_NVSASS_MODEL sm86 CACHE STRING
-    "NVIDIA SASS shader ISA model: src/isa/nvsass/model/<model>.lisp (sm53, sm86, sm89)")
+    "NVIDIA SASS shader ISA model: src/isa/nvsass/model/<model>.lisp (sm53, sm75..sm121f)")
 set_property(CACHE XSPE_NVSASS_MODEL PROPERTY STRINGS ${xspe_nvsass_models})
 if(NOT XSPE_NVSASS_MODEL IN_LIST xspe_nvsass_models)
     message(FATAL_ERROR "XSPE_NVSASS_MODEL=${XSPE_NVSASS_MODEL}: no such model (${xspe_nvsass_models})")
 endif()
 set(XSPE_PAIR_NAME_nvsass ${XSPE_NVSASS_MODEL})
+
+file(GLOB XSPE_NVSASS_ALL_COSTS ${CMAKE_CURRENT_LIST_DIR}/cost/sm*.lisp)
+list(SORT XSPE_NVSASS_ALL_COSTS)
 
 set(_xspe_nvsass_sm86_files
     ${CMAKE_CURRENT_LIST_DIR}/sm86-state.lisp
@@ -67,7 +70,13 @@ foreach(_m ${xspe_nvsass_models})
     elseif(_m STREQUAL "sm89")
         list(APPEND _files ${_xspe_nvsass_sm89_files})
     endif()
-    if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/cost/${_m}.lisp)
+    file(STRINGS ${CMAKE_CURRENT_LIST_DIR}/model/${_m}.lisp _cm_line REGEX ":cost-model nvsass-sm[0-9]+")
+    if(_cm_line)
+        string(REGEX REPLACE ".*:cost-model nvsass-(sm[0-9]+).*" "\\1" _cm_file "${_cm_line}")
+        if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/cost/${_cm_file}.lisp)
+            list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/cost/${_cm_file}.lisp)
+        endif()
+    elseif(EXISTS ${CMAKE_CURRENT_LIST_DIR}/cost/${_m}.lisp)
         list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/cost/${_m}.lisp)
     endif()
     list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/cost.lisp)

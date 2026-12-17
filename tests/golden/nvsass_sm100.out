@@ -1,0 +1,6 @@
+model=sm100 sm=sm_100 arch=:BLACKWELL bits=128 gpr=255 ugpr=63
+has control-words=NIL uniform=T tensor=T qmma=T
+case=blackwell-128 cost-model=nvsass-sm100
+base=IADD3 IMAD UIADD3 class=:FXU-OPS pipe=:INT-PIPE units=2006
+ffma-units=2004 qmma-units=NIL pair-iadd3=6 pair-ffma=4 occ=:FXU-OCCUPANCY/2
+[exit 0]

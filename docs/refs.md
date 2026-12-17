@@ -2063,7 +2063,7 @@ they belong to.
   for SM89 (`src/isa/nvsass/cost/sm89.lisp`), SM86/87/88
   (`src/isa/nvsass/cost/sm86.lisp`), and SM75, SM80, SM90/90a, SM100/100a/100f,
   SM103/103a/103f, SM110/110a/110f, and SM120/120a/120f/121/121a/121f
-  (`src/isa/cuda/cost/sm*.lisp`).
+  (`src/isa/nvsass/cost/sm*.lisp`).
 - **[NAK]** Mesa's NAK, the NVIDIA compiler of Mesa,
   `src/nouveau/compiler/nak/sm70_encode.rs` (the encoder of SM70 to SM89)
   and `sph.rs`, copyright 2022-2023 Collabora, Ltd., MIT; read in the

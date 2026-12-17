@@ -1,0 +1,12 @@
+NVSASS-SM75: 13 classes, 7 true-gpr rows, cls=:FXU-OPS pipe=:INT-PIPE units=2006 iadd3->iadd3=6
+NVSASS-SM80: 16 classes, 10 true-gpr rows, cls=:FXU-OPS pipe=:INT-PIPE units=2006 iadd3->iadd3=6
+NVSASS-SM86: 17 classes, 11 true-gpr rows, cls=:FXU-OPS pipe=:INT-PIPE units=2006 iadd3->iadd3=6
+NVSASS-SM89: 17 classes, 11 true-gpr rows, cls=:FXU-OPS pipe=:INT-PIPE units=2006 iadd3->iadd3=6
+NVSASS-SM90: 19 classes, 10 true-gpr rows, cls=:FXU-OPS pipe=:INT-PIPE units=2006 iadd3->iadd3=6
+NVSASS-SM100: 19 classes, 10 true-gpr rows, cls=:FXU-OPS pipe=:INT-PIPE units=2006 iadd3->iadd3=6
+NVSASS-SM103: 19 classes, 10 true-gpr rows, cls=:FXU-OPS pipe=:INT-PIPE units=2006 iadd3->iadd3=6
+NVSASS-SM110: 19 classes, 10 true-gpr rows, cls=:FXU-OPS pipe=:INT-PIPE units=2006 iadd3->iadd3=6
+NVSASS-SM120: 19 classes, 11 true-gpr rows, cls=:FXU-WITHOUT-DUALALU pipe=:INT-PIPE units=2006 iadd3->iadd3=6
+nvsass_all_costs: 81/81 passed
+PASS
+[exit 0]

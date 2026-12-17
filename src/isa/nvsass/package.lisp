@@ -20,8 +20,15 @@
    #:nvsass-pair-latency
    #:nvsass-pipeline-occupancy
    ;; Cost model names
+   #:nvsass-sm75
+   #:nvsass-sm80
    #:nvsass-sm86
    #:nvsass-sm89
+   #:nvsass-sm90
+   #:nvsass-sm100
+   #:nvsass-sm103
+   #:nvsass-sm110
+   #:nvsass-sm120
    ;; SM86 state (sm86-state.lisp)
    #:sm86 #:make-sm86 #:sm86-p #:copy-sm86 #:sm86-r #:sm86-pr #:sm86-local #:sm86-lane
    #:sm86-warp #:make-sm86-warp #:sm86-warp-lanes #:sm86-warp-mask #:sm86-warp-pc #:sm86-warp-exc
