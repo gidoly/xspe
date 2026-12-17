@@ -10,12 +10,12 @@
 ;;;; SM89-EMIT128 writes a 128-bit word little-endian to a byte buffer and
 ;;;; SM89-MODULE collects emitted 128-bit words in static Lisp.
 
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun sm89-encoder-name (insn-name)
-    "Return the runtime encoder symbol SM89-ENC/<INSN-NAME> in :ISA.SM89."
-    (intern (concatenate 'string "SM89-ENC/" (symbol-name insn-name)) :isa.sm89))
+    "Return the runtime encoder symbol SM89-ENC/<INSN-NAME> in :ISA.NVSASS."
+    (intern (concatenate 'string "SM89-ENC/" (symbol-name insn-name)) :isa.nvsass))
 
   (defun sm89-ualu-bit91-p (name)
     "True when SM89 instruction NAME requires uniform ALU bit 91 set."
@@ -37,7 +37,7 @@
                                 ,@(mapcar (lambda (f)
                                             `(ash (ldb (byte ,(third f) 0) ,(first f)) ,(second f)))
                                           fields)))
-             collect `(export ',fn :isa.sm89))))
+             collect `(export ',fn :isa.nvsass))))
 
 (define-sm89-encoders)
 

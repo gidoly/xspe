@@ -13,7 +13,7 @@
 ;;;;   HMMA       warp m16n8k8 / m16n8k16 D = A * B + C on .F16 or .F32 C/D
 ;;;;              with f16 A/B accumulated in f32 :rne.
 
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 (defmacro sm89-canon (fmt x)
   (let ((v (gensym "V")))

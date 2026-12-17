@@ -11,6 +11,7 @@ foreach(_f ${xspe_nvsass_model_files})
     get_filename_component(_name ${_f} NAME_WE)
     list(APPEND xspe_nvsass_models ${_name})
 endforeach()
+set(XSPE_PAIR_MODELS_nvsass ${xspe_nvsass_models})
 
 set(XSPE_NVSASS_MODEL sm86 CACHE STRING
     "NVIDIA SASS shader ISA model: src/isa/nvsass/model/<model>.lisp (sm53, sm86, sm89)")
@@ -19,11 +20,31 @@ if(NOT XSPE_NVSASS_MODEL IN_LIST xspe_nvsass_models)
     message(FATAL_ERROR "XSPE_NVSASS_MODEL=${XSPE_NVSASS_MODEL}: no such model (${xspe_nvsass_models})")
 endif()
 
+set(_xspe_nvsass_sm89_files
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-state.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-defsm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gen/sm89-enc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-int.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-fpu.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-pred.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-io.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-ldst.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-flow.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-warp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-tensor.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-tex.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-exec.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-asm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-enc.lisp)
+
 foreach(_m ${xspe_nvsass_models})
     string(TOUPPER ${_m} _M)
     set(_files
         ${CMAKE_CURRENT_LIST_DIR}/package.lisp
         ${CMAKE_CURRENT_LIST_DIR}/model/${_m}.lisp)
+    if(_m STREQUAL "sm89")
+        list(APPEND _files ${_xspe_nvsass_sm89_files})
+    endif()
     if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/cost/${_m}.lisp)
         list(APPEND _files ${CMAKE_CURRENT_LIST_DIR}/cost/${_m}.lisp)
     endif()

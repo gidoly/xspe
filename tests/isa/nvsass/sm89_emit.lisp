@@ -1,7 +1,7 @@
 ;;;; emit.lisp - SM89 runtime 128-bit encoder, control-code, and emitter checks (static subset).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 (let ((fails 0) (checks 0))
   (labels ((chk (label got want)

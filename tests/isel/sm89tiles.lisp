@@ -1,14 +1,14 @@
-;;;; SM89 host tiles derived from src/isa/sm89 DEFINSNs (src/isel/sm89.lisp):
+;;;; SM89 host tiles derived from src/isa/nvsass DEFINSNs (src/isel/sm89.lisp):
 ;;;; checks DEFREGS width/zero-reg, O(1) tile lookup, semantic soundness
 ;;;; (:body == :raw on concrete samples), and 128-bit encode/decode round-trip
 ;;;; across both derived scalar tiles and DEFINSN tiles.
 (in-package :isel)
 
 (defun sm89-tile-sample-word (tl &key scalar-p)
-  (let* ((isa 'isa.sm89::sm89)
+  (let* ((isa 'isa.nvsass::sm89)
          (insn (find-insn isa (getf tl :insn)))
          (w (logior (insn-match insn)
-                    (if (isa.sm89::sm89-ualu-bit91-p (getf tl :insn)) (ash 1 91) 0)))
+                    (if (isa.nvsass::sm89-ualu-bit91-p (getf tl :insn)) (ash 1 91) 0)))
          (dest (getf tl :dest))
          (fields (getf tl :fields))
          (fixed (getf tl :fixed))
@@ -23,7 +23,7 @@
                    (push (symbol-name (first fi)) set-fields))))))
       (loop for (f . v) in fixed do (put-field f v))
       (when dest
-        (put-field dest (if (eq dest 'isa.sm89::pred-d) 1 10)))
+        (put-field dest (if (eq dest 'isa.nvsass::pred-d) 1 10)))
       (loop for f in fields for k in okinds for idx from 1
             do (put-field f (cond ((eq k :bool) (min idx 6))
                                   ((consp k) (logand 1 (1- (ash 1 (second k)))))
@@ -53,7 +53,7 @@
        (not (tree-has :reg (getf tl :raw)))))
 
 (let* ((*print-pretty* nil)
-       (isa 'isa.sm89::sm89)
+       (isa 'isa.nvsass::sm89)
        (all (isa-insn-list isa))
        (gw (sm89-gpr-width))
        (zreg (sm89-zero-reg))
@@ -134,16 +134,16 @@
           s-sem s-sem-bad s-enc-bad s-idx-bad)
   (format t "sm89 insn tiles: ~D total, ~D pure checked: ~D semantic mismatches, ~D encode/decode mismatches, ~D lookup mismatches~%"
           (length itiles) i-sem i-sem-bad i-enc-bad i-idx-bad)
-  (dolist (op '(isa.sm89::iadd3-rr
-                (isa.sm89::iadd3-rr (:rc . 255))
-                (isa.sm89::iadd3-rr (:rc . 255) (:b-neg . 1))
-                (isa.sm89::iadd3-rr (:ra . 255) (:rc . 255) (:b-neg . 1))
-                (isa.sm89::imad-rr (:rc . 255))
-                (isa.sm89::lop3-rr (:lut . 192) (:rc . 255))
-                (isa.sm89::shf-rr (:dtype . 2) (:right . 0) (:hi . 0) (:w . 0) (:rc . 255))
-                (isa.sm89::isetp-rr (:cmp . 1) (:signed . 0))
-                (isa.sm89::plop3 (:lut0-lo . 7) (:lut0-hi . 1) (:lut1 . 0) (:pred-b . 7) (:pred-c . 7))
-                isa.sm89::sel-rr))
+  (dolist (op '(isa.nvsass::iadd3-rr
+                (isa.nvsass::iadd3-rr (:rc . 255))
+                (isa.nvsass::iadd3-rr (:rc . 255) (:b-neg . 1))
+                (isa.nvsass::iadd3-rr (:ra . 255) (:rc . 255) (:b-neg . 1))
+                (isa.nvsass::imad-rr (:rc . 255))
+                (isa.nvsass::lop3-rr (:lut . 192) (:rc . 255))
+                (isa.nvsass::shf-rr (:dtype . 2) (:right . 0) (:hi . 0) (:w . 0) (:rc . 255))
+                (isa.nvsass::isetp-rr (:cmp . 1) (:signed . 0))
+                (isa.nvsass::plop3 (:lut0-lo . 7) (:lut0-hi . 1) (:lut1 . 0) (:pred-b . 7) (:pred-c . 7))
+                isa.nvsass::sel-rr))
     (let ((tl (sm89-tile-of op)))
       (format t "  ~(~S~) insn=~(~A~) dest=~(~A~) fields=~(~S~) body=~(~S~)~%"
               op (getf tl :insn) (getf tl :dest) (getf tl :fields) (getf tl :body))))

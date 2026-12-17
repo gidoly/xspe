@@ -1,7 +1,7 @@
 ;;;; io.lisp - SM89 attributes, system values, uniform constant loads and refused Ada tensor ops.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 (defmacro ain-word (a) `(aref (sm89-ain cpu) (ash ,a -2)))
 (defmacro aout-word (a) `(aref (sm89-aout cpu) (ash ,a -2)))

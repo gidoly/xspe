@@ -1,7 +1,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; SM89's encodings: every encoding parses at 128 bits, has a unique name,
 ;; fixes bits 0-11, and includes Ada's QMMA (0x27A).
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 (let ((names (mapcar #'first (sm89-encodings))) (fails 0))
   (dolist (e (sm89-encodings))

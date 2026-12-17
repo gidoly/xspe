@@ -1,7 +1,7 @@
 ;;;; pred.lisp - SM89 predicate instructions: ISETP, PLOP3 and their uniform forms, PSETP.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 (defmacro int-cmp (cmp signed a b)
   `(let ((x (if (= ,signed 1) (sext 32 ,a) ,a)) (y (if (= ,signed 1) (sext 32 ,b) ,b)))

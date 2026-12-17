@@ -20,7 +20,7 @@
 ;;;; unsupported surface atype/how combinations. Illegal encodings (dim 6 on
 ;;;; textures, aoffi 3 on TLD4, dim > 5 on surfaces) raise :illegal.
 
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 ;;; ---- Hooks for ops without core shade primitives --------------------------------
 

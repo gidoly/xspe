@@ -1,7 +1,7 @@
 ;;;; asm.lisp - assembling SM89 words and programs from named fields, and listing a word.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *sm89-asm-defaults*

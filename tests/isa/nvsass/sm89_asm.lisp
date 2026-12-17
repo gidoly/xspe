@@ -1,6 +1,6 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; SM89 assembler and scheduling control-code bitfields (bits 105-125).
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 (let ((fails 0) (checks 0))
   (labels ((chk (label got want)

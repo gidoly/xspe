@@ -1,7 +1,7 @@
 ;;;; exec.lisp - SM89 as a guest: the executor, decoder and one warp's step.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 (defun sm89-illegal (cpu insn)
   (declare (type sm89 cpu) (type (unsigned-byte 128) insn) (ignore insn))

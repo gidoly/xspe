@@ -1303,19 +1303,19 @@ add_test(NAME isel_dxilspv_val
 set_tests_properties(isel_dxilspv_val PROPERTIES LABELS golden)
 
 # SM89 <-> SM89: identity pair covering, verification, and SAT proofs
-xspe_eval_test(isel_sm89tiles ${XSPE_CORE} ${XSPE_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
+xspe_eval_test(isel_sm89tiles ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
     ${CMAKE_CURRENT_LIST_DIR}/sm89tiles.lisp)
-xspe_eval_test(isel_sm89 ${XSPE_CORE} ${XSPE_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
+xspe_eval_test(isel_sm89 ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
     ${CMAKE_CURRENT_LIST_DIR}/sm89.lisp)
-xspe_eval_test(isel_prove_sm89 ${XSPE_CORE} ${XSPE_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
+xspe_eval_test(isel_prove_sm89 ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
     ${CMAKE_CURRENT_LIST_DIR}/provesm89.lisp)
-xspe_eval_test(isel_sm89grv_opt ${XSPE_CORE} ${XSPE_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_GRV}
+xspe_eval_test(isel_sm89grv_opt ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/sm89grv.lisp ${CMAKE_CURRENT_LIST_DIR}/sm89grvopt.lisp)
 
 # CUDA/PTX <-> SM89: SAT-matched instruction selection, 128-bit SASS and PTX translation
-xspe_eval_test(isel_cudasm89 ${XSPE_CORE} ${XSPE_SM89} ${XSPE_CUDA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
+xspe_eval_test(isel_cudasm89 ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_CUDA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
     ${XSPE_ISEL_CUDA} ${XSPE_ISEL_CUDASM89} ${CMAKE_CURRENT_LIST_DIR}/cudasm89.lisp)
-xspe_eval_test(isel_sm89cuda ${XSPE_CORE} ${XSPE_SM89} ${XSPE_CUDA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
+xspe_eval_test(isel_sm89cuda ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_CUDA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
     ${XSPE_ISEL_CUDA} ${XSPE_ISEL_SM89CUDA} ${CMAKE_CURRENT_LIST_DIR}/sm89cuda.lisp)
 
 # Bidirectional Vulkan <-> DX12 lowering: thin pairs routed via core:gfx + spvdxil / dxilspv

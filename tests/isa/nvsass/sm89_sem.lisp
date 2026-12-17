@@ -1,6 +1,6 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; SM89 semantics checks: integer ALU, predicates, uniform datapath, I/O, and refusals.
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 (defvar *tex-store-tag* 0)
 (defvar *surf-atom-val* #x100)

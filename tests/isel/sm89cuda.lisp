@@ -12,11 +12,11 @@
 ;; End-to-end PTX emission from SM89 operations (using distinct input register names %in*)
 (let ((ptx (sm89->cuda-translate
             "sm89_kernel"
-            '((t0 isa.sm89::iadd3-rr ("%in0" "%in1" "%in2"))
-              (t1 (isa.sm89::sgxt-rr (:signed . 0)) (t0 "%in3"))
-              (t2 (isa.sm89::flo-rr (:sh . 1) (:signed . 0) (:inv . 0)) (t1))
-              (p0 (isa.sm89::isetp-rr (:cmp . 1) (:signed . 0)) (t2 "%in4"))
-              (res isa.sm89::sel-rr (t1 t0 p0))))))
+            '((t0 isa.nvsass::iadd3-rr ("%in0" "%in1" "%in2"))
+              (t1 (isa.nvsass::sgxt-rr (:signed . 0)) (t0 "%in3"))
+              (t2 (isa.nvsass::flo-rr (:sh . 1) (:signed . 0) (:inv . 0)) (t1))
+              (p0 (isa.nvsass::isetp-rr (:cmp . 1) (:signed . 0)) (t2 "%in4"))
+              (res isa.nvsass::sel-rr (t1 t0 p0))))))
   (unless (and (search ".visible .entry sm89_kernel" ptx)
                (search "add.u32" ptx)
                (search "bfe.u32" ptx)

@@ -8,7 +8,7 @@
 ;;;; UVOTE, MATCH, REDUX, BMOV) and convergence-query branches (.DIV/.CONV)
 ;;;; raise :not-described cleanly.
 
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 (defmacro sm89-reg64-at (r)
   `(progn

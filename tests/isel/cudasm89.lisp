@@ -32,24 +32,24 @@
               (res "selp"      :u32  (:u32 :u32 :bool)     (t6 t4 p2))))
        (init-regs '((x . 0) (y . 1) (z . 2) (f . 3) (pos . 4) (len . 5))))
   (multiple-value-bind (mod env) (cuda->sm89-translate ops :init-regs init-regs)
-    (let* ((words (isa.sm89:sm89-module-words mod))
+    (let* ((words (isa.nvsass:sm89-module-words mod))
            (buf (make-array (* 16 (length words)) :element-type '(unsigned-byte 8) :initial-element 0))
-           (nbytes (isa.sm89:sm89-module-bytes mod buf))
-           (cpu (isa.sm89:make-sm89 :lane 0))
+           (nbytes (isa.nvsass:sm89-module-bytes mod buf))
+           (cpu (isa.nvsass:make-sm89 :lane 0))
            (saw-bar nil)
            (saw-wait nil))
-      (setf (aref (isa.sm89:sm89-r cpu) 0) a
-            (aref (isa.sm89:sm89-r cpu) 1) b
-            (aref (isa.sm89:sm89-r cpu) 2) c
-            (aref (isa.sm89:sm89-r cpu) 3) f
-            (aref (isa.sm89:sm89-r cpu) 4) pos
-            (aref (isa.sm89:sm89-r cpu) 5) len)
+      (setf (aref (isa.nvsass:sm89-r cpu) 0) a
+            (aref (isa.nvsass:sm89-r cpu) 1) b
+            (aref (isa.nvsass:sm89-r cpu) 2) c
+            (aref (isa.nvsass:sm89-r cpu) 3) f
+            (aref (isa.nvsass:sm89-r cpu) 4) pos
+            (aref (isa.nvsass:sm89-r cpu) 5) len)
       (dotimes (i (length words))
         (let ((w (aref words i)))
-          (when (< (isa.sm89:sm89-ctrl-wr-bar w) 6) (setq saw-bar t))
-          (when (/= (isa.sm89:sm89-ctrl-wait-mask w) 0) (setq saw-wait t))
-          (isa.sm89:sm89-lane-step cpu w #x1000)))
-      (let* ((got (aref (isa.sm89:sm89-r cpu) (cdr (assoc 'res env))))
+          (when (< (isa.nvsass:sm89-ctrl-wr-bar w) 6) (setq saw-bar t))
+          (when (/= (isa.nvsass:sm89-ctrl-wait-mask w) 0) (setq saw-wait t))
+          (isa.nvsass:sm89-lane-step cpu w #x1000)))
+      (let* ((got (aref (isa.nvsass:sm89-r cpu) (cdr (assoc 'res env))))
              (wt0 (isa.cuda:cuda-eval (isa.cuda::add isa.cuda::i32) a b))
              (wt1 (isa.cuda:cuda-eval (isa.cuda::sub isa.cuda::i32) wt0 c))
              (wt2 (isa.cuda:cuda-eval (isa.cuda::mad.lo isa.cuda::i32) wt1 b c))
@@ -90,23 +90,23 @@
               (res "cvt.rzi.s.f"   :u32  (:f32)           (t13))))
        (init-regs '((fa . 0) (fb . 1) (fc . 2) (iu . 3) (is . 4))))
   (multiple-value-bind (mod env) (cuda->sm89-translate ops :init-regs init-regs)
-    (let* ((words (isa.sm89:sm89-module-words mod))
+    (let* ((words (isa.nvsass:sm89-module-words mod))
            (buf (make-array (* 16 (length words)) :element-type '(unsigned-byte 8) :initial-element 0))
-           (nbytes (isa.sm89:sm89-module-bytes mod buf))
-           (cpu (isa.sm89:make-sm89 :lane 0))
+           (nbytes (isa.nvsass:sm89-module-bytes mod buf))
+           (cpu (isa.nvsass:make-sm89 :lane 0))
            (saw-bar nil)
            (saw-wait nil))
-      (setf (aref (isa.sm89:sm89-r cpu) 0) fa
-            (aref (isa.sm89:sm89-r cpu) 1) fb
-            (aref (isa.sm89:sm89-r cpu) 2) fc
-            (aref (isa.sm89:sm89-r cpu) 3) iu
-            (aref (isa.sm89:sm89-r cpu) 4) is)
+      (setf (aref (isa.nvsass:sm89-r cpu) 0) fa
+            (aref (isa.nvsass:sm89-r cpu) 1) fb
+            (aref (isa.nvsass:sm89-r cpu) 2) fc
+            (aref (isa.nvsass:sm89-r cpu) 3) iu
+            (aref (isa.nvsass:sm89-r cpu) 4) is)
       (dotimes (i (length words))
         (let ((w (aref words i)))
-          (when (< (isa.sm89:sm89-ctrl-wr-bar w) 6) (setq saw-bar t))
-          (when (/= (isa.sm89:sm89-ctrl-wait-mask w) 0) (setq saw-wait t))
-          (isa.sm89:sm89-lane-step cpu w #x1000)))
-      (let* ((got (aref (isa.sm89:sm89-r cpu) (cdr (assoc 'res env))))
+          (when (< (isa.nvsass:sm89-ctrl-wr-bar w) 6) (setq saw-bar t))
+          (when (/= (isa.nvsass:sm89-ctrl-wait-mask w) 0) (setq saw-wait t))
+          (isa.nvsass:sm89-lane-step cpu w #x1000)))
+      (let* ((got (aref (isa.nvsass:sm89-r cpu) (cdr (assoc 'res env))))
              (wt0 (isa.cuda:cuda-eval (isa.cuda::cvt.rn.f.s isa.cuda::f32 :ops (isa.cuda::u32)) is))
              (wt1 (isa.cuda:cuda-eval (isa.cuda::cvt.rn.f.u isa.cuda::f32 :ops (isa.cuda::u32)) iu))
              (wt2 (isa.cuda:cuda-eval (isa.cuda::add.f isa.cuda::f32) fa fb))
@@ -160,46 +160,46 @@
       (init-regs '((addr . 0) (saddr . 2) (vaddr . 4))))
   (multiple-value-bind (mod env) (cuda->sm89-translate ops :init-regs init-regs)
     (declare (ignore env))
-    (let* ((words (isa.sm89:sm89-module-words mod))
-           (n (isa.sm89:sm89m-count mod))
-           (il (core:isa-insn-list 'isa.sm89::sm89))
+    (let* ((words (isa.nvsass:sm89-module-words mod))
+           (n (isa.nvsass:sm89m-count mod))
+           (il (core:isa-insn-list 'isa.nvsass::sm89))
            (names (loop for i below n
-                        collect (core:insn-name (nth (isa.sm89:sm89-decode (aref words i)) il)))))
-      (unless (and (= (isa.sm89:sm89m-overflow mod) 0)
-                   (member 'isa.sm89::s2r names)
-                   (member 'isa.sm89::ldc names)
-                   (member 'isa.sm89::sgxt-rr names)
-                   (member 'isa.sm89::bra names)
-                   (member 'isa.sm89::atomg-nou names)
-                   (member 'isa.sm89::sts-nou names)
-                   (member 'isa.sm89::bar names)
-                   (member 'isa.sm89::lds names)
-                   (member 'isa.sm89::ldg-nou names)
-                   (member 'isa.sm89::stg-nou names)
-                   (member 'isa.sm89::membar names)
-                   (member 'isa.sm89::exit names))
+                        collect (core:insn-name (nth (isa.nvsass:sm89-decode (aref words i)) il)))))
+      (unless (and (= (isa.nvsass:sm89m-overflow mod) 0)
+                   (member 'isa.nvsass::s2r names)
+                   (member 'isa.nvsass::ldc names)
+                   (member 'isa.nvsass::sgxt-rr names)
+                   (member 'isa.nvsass::bra names)
+                   (member 'isa.nvsass::atomg-nou names)
+                   (member 'isa.nvsass::sts-nou names)
+                   (member 'isa.nvsass::bar names)
+                   (member 'isa.nvsass::lds names)
+                   (member 'isa.nvsass::ldg-nou names)
+                   (member 'isa.nvsass::stg-nou names)
+                   (member 'isa.nvsass::membar names)
+                   (member 'isa.nvsass::exit names))
         (error "isel_cudasm89 ext FAILED: missing expected SM89 insns in ~S" names))
       ;; Execute a branch + v4i32 + ld.const + shared mem + global mem sequence via SM89-WARP-RUN
-      (let* ((warp (isa.sm89:make-sm89-warp :mask 1 :pc #x1000))
-             (cpu (aref (isa.sm89:sm89-warp-lanes warp) 0))
+      (let* ((warp (isa.nvsass:make-sm89-warp :mask 1 :pc #x1000))
+             (cpu (aref (isa.nvsass:sm89-warp-lanes warp) 0))
              (g0 #x40000) (g1 #x40100))
-        (setf (aref (isa.sm89:sm89-r cpu) 0) g0
-              (aref (isa.sm89:sm89-r cpu) 1) 0
-              (aref (isa.sm89:sm89-r cpu) 2) #x100
-              (aref (isa.sm89:sm89-r cpu) 4) g1
-              (aref (isa.sm89:sm89-r cpu) 5) 0
-              (aref (isa.sm89:sm89-sv cpu) #x21) 3
-              (aref isa.sm89:*sm89-cb* 4) #x0000000A) ; c[0][0x10] -> sext16 = 10
+        (setf (aref (isa.nvsass:sm89-r cpu) 0) g0
+              (aref (isa.nvsass:sm89-r cpu) 1) 0
+              (aref (isa.nvsass:sm89-r cpu) 2) #x100
+              (aref (isa.nvsass:sm89-r cpu) 4) g1
+              (aref (isa.nvsass:sm89-r cpu) 5) 0
+              (aref (isa.nvsass:sm89-sv cpu) #x21) 3
+              (aref isa.nvsass:*sm89-cb* 4) #x0000000A) ; c[0][0x10] -> sext16 = 10
         (dotimes (i n)
           (core:mem-write 128 (+ #x1000 (* 16 i)) (aref words i) :le))
         (core:mem-write 32 g0 100 :le)
         (dotimes (k 4) (core:mem-write 32 (+ g1 (* k 4)) (+ 10 k) :le))
-        (isa.sm89:sm89-warp-run warp 64)
-        (unless (and (= (isa.sm89:sm89-warp-exc warp) 0)
+        (isa.nvsass:sm89-warp-run warp 64)
+        (unless (and (= (isa.nvsass:sm89-warp-exc warp) 0)
                      (= (core:mem-read 32 (+ g0 4) :le) 100)
                      (= (core:mem-read 32 (+ g1 16) :le) 17)
                      (= (core:mem-read 32 (+ g1 28) :le) 20))
           (error "isel_cudasm89 ext exec FAILED: exc=~D g0+4=~D g1+16=~D g1+28=~D"
-                 (isa.sm89:sm89-warp-exc warp)
+                 (isa.nvsass:sm89-warp-exc warp)
                  (core:mem-read 32 (+ g0 4) :le) (core:mem-read 32 (+ g1 16) :le) (core:mem-read 32 (+ g1 28) :le)))
         (format t "cuda->sm89 ext+vec+mem+ctrl: ok (~D words, decode+exec verified)~%" n))))))

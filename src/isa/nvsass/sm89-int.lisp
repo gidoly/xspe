@@ -5,7 +5,7 @@
 ;;;; instruction semantics ([SCARLETNX] sm86.sail, [NAK] sm70_encode.rs,
 ;;;; verified against [DOCUMENTSASS] sm_89_instructions.txt).
 
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 (defmacro int-neg (v n) `(if (= ,n 1) (wrap 32 (- ,v)) ,v))
 (defmacro term33 (v n x) `(if (= ,n 1) (+ (logxor ,v #xFFFFFFFF) (- 1 ,x)) ,v))

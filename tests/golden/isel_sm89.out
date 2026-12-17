@@ -1,4 +1,4 @@
-sm89 tiles: 63 (DocumentSASS sm89-sass cost model)
+sm89 tiles: 63 (DocumentSASS nvsass-sm89 cost model)
 flo-rr [4016] (%1 flo-rr (reg rb)) when (= sh 0) (= signed 0) (= inv 0) (/= rd 255) verified 50/50
 flo-cr [4016] (%1 flo-cr cbuf-bank cbuf-offset) when (= sh 0) (= signed 0) (= inv 0) (/= rd 255) verified 50/50
 popc-rr [4016] (%1 popc-rr (reg rb)) when (= inv 0) (/= rd 255) verified 50/50

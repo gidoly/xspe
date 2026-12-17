@@ -3,7 +3,7 @@
 
 SASS scheduling cost models extracted from `[DOCUMENTSASS]` (`sm_*_latencies.txt`)
 for NVIDIA SM architectures that do not yet have their own `src/isa/smXX/` directory
-(SM86/87/88 lives in `src/isa/sm86/cost/sm86.lisp`; SM89 lives in `src/isa/sm89/cost/sm89.lisp`):
+(SM86/87/88 lives in `src/isa/sm86/cost/sm86.lisp`; SM89 lives in `src/isa/nvsass/cost/sm89.lisp`):
 
 | File | Model | Architecture | Identical latency aliases |
 |---|---|---|---|

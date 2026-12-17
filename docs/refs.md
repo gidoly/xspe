@@ -2057,10 +2057,10 @@ they belong to.
   tables (`sm_*_latencies.txt`). Read for facts only (extracted outputs are
   not committed; processed into Lisp tables): SM89 opcode verification,
   Ada `QMMA` (`0x27A`) bitfield layout, and scheduling control-code bits
-  105-125 (`src/isa/sm89/gen/enc.lisp`, `state.lisp`), plus the SASS
+  105-125 (`src/isa/nvsass/gen/sm89-enc.lisp`, `sm89-state.lisp`), plus the SASS
   scheduling cost models and pairwise `TABLE_TRUE`/`TABLE_OUTPUT`/
   `TABLE_ANTI` matrices (GPR, UGPR, PRED, UPRED) and pipeline occupancies
-  for SM89 (`src/isa/sm89/cost/sm89.lisp`), SM86/87/88
+  for SM89 (`src/isa/nvsass/cost/sm89.lisp`), SM86/87/88
   (`src/isa/sm86/cost/sm86.lisp`), and SM75, SM80, SM90/90a, SM100/100a/100f,
   SM103/103a/103f, SM110/110a/110f, and SM120/120a/120f/121/121a/121f
   (`src/isa/cuda/cost/sm*.lisp`).

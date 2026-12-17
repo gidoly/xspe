@@ -7,14 +7,14 @@
 ;;;; one body across all operand forms (-rr -ri -rc -ir -cr -ur -ru) and their
 ;;;; uniform datapath counterparts (uBASE-*).
 
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *sm89-encodings* nil "((name encoding sail form docsass) ...), the last defined first")
 
   (defun sm89-encoding (name)
     (or (second (assoc name *sm89-encodings*))
-        (error "no SM89 encoding ~S in src/isa/sm89/gen" name)))
+        (error "no SM89 encoding ~S in src/isa/nvsass/gen" name)))
 
   (defun sm89-encodings () (reverse *sm89-encodings*)))
 

@@ -8,7 +8,7 @@
 ;;;; matrix FMA, F2IP, F2FP stochastic rounding .RS, E6M9, and tanh/RELU2
 ;;;; variants) raise :not-described cleanly.
 
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 ;;; ---- rounding-mode and modifier helpers -----------------------------------
 

@@ -11,7 +11,7 @@
 ;;;; * Single-lane calls (SM89-EXECUTE with *SM89-WARP-ACTIVE* = 0) execute
 ;;;;   against the lane's own bit (ash 1 lane) and register values.
 
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 ;;; ---- SHFL -----------------------------------------------------------------------
 

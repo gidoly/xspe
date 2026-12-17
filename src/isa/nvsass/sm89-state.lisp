@@ -17,7 +17,7 @@
 ;;;; not change the architectural value computed by a lane, but are modelled
 ;;;; explicitly for the host emitter and DocumentSASS scheduler.
 
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 (defisa sm89 :width 128 :endian :little :state sm89
   :doc "NVIDIA Ada Lovelace (SM89) shaders: host<->guest ISA with [DOCUMENTSASS] scheduling model")

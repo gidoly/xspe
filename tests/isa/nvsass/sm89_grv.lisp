@@ -18,48 +18,48 @@
 
 (defun grvt-run-kernel (words params bindings &key (lanes 4) (gx 0) (prog-pc #x80000))
   "Load SM89 WORDS at PROG-PC, populate c[0] bindings+params, and execute LANES in sm89-warp-run."
-  (let ((w (isa.sm89:make-sm89-warp)))
-    (core:with-isa (isa.sm89::sm89)
+  (let ((w (isa.nvsass:make-sm89-warp)))
+    (core:with-isa (isa.nvsass::sm89)
       (dotimes (i (length words))
         (core:set-mem 128 (+ prog-pc (* 16 i)) (aref words i)))
       (dotimes (b (length bindings))
         (let ((va (nth b bindings)))
-          (setf (isa.sm89::cbuf 0 (* 8 b)) (core:wrap 32 va)
-                (isa.sm89::cbuf 0 (+ (* 8 b) 4)) (core:wrap 32 (ash va -32)))))
+          (setf (isa.nvsass::cbuf 0 (* 8 b)) (core:wrap 32 va)
+                (isa.nvsass::cbuf 0 (+ (* 8 b) 4)) (core:wrap 32 (ash va -32)))))
       (dotimes (p (length params))
-        (setf (isa.sm89::cbuf 0 (+ 64 (* 4 p))) (core:wrap 32 (nth p params))))
-      (setf (isa.sm89:sm89-warp-mask w) (- (ash 1 lanes) 1)
-            (isa.sm89:sm89-warp-pc w) prog-pc)
+        (setf (isa.nvsass::cbuf 0 (+ 64 (* 4 p))) (core:wrap 32 (nth p params))))
+      (setf (isa.nvsass:sm89-warp-mask w) (- (ash 1 lanes) 1)
+            (isa.nvsass:sm89-warp-pc w) prog-pc)
       (dotimes (lane lanes)
-        (let ((cpu (aref (isa.sm89:sm89-warp-lanes w) lane)))
-          (setf (isa.sm89::sm89-pc cpu) prog-pc
-                (isa.sm89::sm89-done cpu) 0
-                (isa.sm89::sm89-killed cpu) 0
-                (aref (isa.sm89::sm89-sv cpu) #x21) lane
-                (aref (isa.sm89::sm89-sv cpu) #x25) gx)))
-      (let ((steps (isa.sm89:sm89-warp-run w 8192)))
-        (unless (= (isa.sm89:sm89-warp-exc w) 0)
-          (let* ((pc (isa.sm89:sm89-warp-pc w))
+        (let ((cpu (aref (isa.nvsass:sm89-warp-lanes w) lane)))
+          (setf (isa.nvsass::sm89-pc cpu) prog-pc
+                (isa.nvsass::sm89-done cpu) 0
+                (isa.nvsass::sm89-killed cpu) 0
+                (aref (isa.nvsass::sm89-sv cpu) #x21) lane
+                (aref (isa.nvsass::sm89-sv cpu) #x25) gx)))
+      (let ((steps (isa.nvsass:sm89-warp-run w 8192)))
+        (unless (= (isa.nvsass:sm89-warp-exc w) 0)
+          (let* ((pc (isa.nvsass:sm89-warp-pc w))
                  (insn (core:mem 128 pc))
-                 (idx (isa.sm89:sm89-decode insn))
-                 (in (and (integerp idx) (nth idx (core:isa-insn-list 'isa.sm89::sm89)))))
+                 (idx (isa.nvsass:sm89-decode insn))
+                 (in (and (integerp idx) (nth idx (core:isa-insn-list 'isa.nvsass::sm89)))))
             (format t "  WARP EXC=~D at PC=#x~X (word=~D) dec=~S name=~S raw=#x~32,'0X~%"
-                    (isa.sm89:sm89-warp-exc w) pc (ash (- pc prog-pc) -4) idx (and in (core:insn-name in)) insn)))
-        (grvt-chk-true "warp-no-exc" (= (isa.sm89:sm89-warp-exc w) 0))
+                    (isa.nvsass:sm89-warp-exc w) pc (ash (- pc prog-pc) -4) idx (and in (core:insn-name in)) insn)))
+        (grvt-chk-true "warp-no-exc" (= (isa.nvsass:sm89-warp-exc w) 0))
         (grvt-chk-true "warp-finished" (< steps 8192))
         w))))
 
 (defun grvt-mem32 (addr)
-  (core:with-isa (isa.sm89::sm89) (core:mem 32 addr)))
+  (core:with-isa (isa.nvsass::sm89) (core:mem 32 addr)))
 
 (defun grvt-set32 (addr val)
-  (core:with-isa (isa.sm89::sm89) (core:set-mem 32 addr val)))
+  (core:with-isa (isa.nvsass::sm89) (core:set-mem 32 addr val)))
 
 (defun grvt-mem64 (addr)
-  (core:with-isa (isa.sm89::sm89) (core:mem 64 addr)))
+  (core:with-isa (isa.nvsass::sm89) (core:mem 64 addr)))
 
 (defun grvt-set64 (addr val)
-  (core:with-isa (isa.sm89::sm89) (core:set-mem 64 addr val)))
+  (core:with-isa (isa.nvsass::sm89) (core:set-mem 64 addr val)))
 
 (defun grvt-store-at (binding s byte-off val)
   (grv-node (grv-kind "store") +grv-state+ binding s byte-off val 3))

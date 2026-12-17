@@ -4,7 +4,7 @@
 ;;;; Base Ampere-family (SM86) 128-bit encodings (verified present in SM89's
 ;;;; SIDL opcodes) plus Ada Lovelace additions (QMMA). Bits nothing reads are '.'.
 
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 (defsm89enc iadd3-rr "..................................... carry-1-not:1 carry-1:3 q:3 p:3 carry-0-not:1 carry-0:3 . c-neg:1 x:1 . a-neg:1 rc:8 b-neg:1 ....................... rb:8 ra:8 rd:8 pred-not:1 pred:3 001000010000" :sail "execute_IADD3" :form 0)
 (defsm89enc iadd3-ri "..................................... carry-1-not:1 carry-1:3 q:3 p:3 carry-0-not:1 carry-0:3 . b-neg:1 x:1 . a-neg:1 rb:8 imm:32 ra:8 rd:8 pred-not:1 pred:3 010000010000" :sail "execute_IADD3" :form 0)

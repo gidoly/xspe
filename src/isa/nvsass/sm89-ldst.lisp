@@ -7,7 +7,7 @@
 ;;;; Global/shared/local atomics, reductions, LDSM matrix loads, MOVM and
 ;;;; descriptor-backed memory transfers raise :not-described cleanly.
 
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 ;;; ---- alignment and subword helpers ----------------------------------------
 

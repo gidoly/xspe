@@ -171,8 +171,8 @@
           (when hit
             (destructuring-bind (emit-c prod-op . bar) (cdr hit)
               (let* ((tbl (if (eq (car d) :pred) :true-pred :true-gpr))
-                     (lat (or (isa.sm89:sm89-pair-latency prod-op consumer-op :table tbl :model 'isa.sm89::sm89-sass)
-                              (isa.sm89:sm89-pair-latency prod-op :all-ops :table tbl :model 'isa.sm89::sm89-sass)
+                     (lat (or (isa.nvsass:nvsass-pair-latency prod-op consumer-op :table tbl :model 'isa.nvsass::nvsass-sm89)
+                              (isa.nvsass:nvsass-pair-latency prod-op :all-ops :table tbl :model 'isa.nvsass::nvsass-sm89)
                               6)))
                 (when (< cur (+ emit-c lat))
                   (setq max-ready (max max-ready (+ emit-c lat))))
@@ -184,8 +184,8 @@
 
   (defun sm89-sched-record (sched dest-key op-name)
     "Record producer cycle, op, and scoreboard barrier for DEST-KEY."
-    (let* ((pipe (isa.sm89:sm89-op-pipe op-name 'isa.sm89::sm89-sass))
-           (cls (isa.sm89:sm89-op-class op-name 'isa.sm89::sm89-sass))
+    (let* ((pipe (isa.nvsass:nvsass-op-pipe op-name 'isa.nvsass::nvsass-sm89))
+           (cls (isa.nvsass:nvsass-op-class op-name 'isa.nvsass::nvsass-sm89))
            (var-pipe (or (eq cls :mio-fast-ops) (member pipe '(:mio-pipe :mio :lsu :tex))))
            (wr-bar (if var-pipe
                        (prog1 (sm89-sched-next-bar sched)
@@ -201,13 +201,13 @@
     (let ((u (ldb (byte 32 0) val)))
       (if (= u 0)
           255
-          (let ((rd (isa.sm89:sm89-alloc-reg mod)))
-            (multiple-value-bind (stall wait) (sm89-sched-wait sched nil 'isa.sm89::mov-ir)
-              (let* ((wr-bar (sm89-sched-record sched (list :reg rd) 'isa.sm89::mov-ir))
-                     (raw (isa.sm89:sm89-encode-word 'isa.sm89::mov-ir
+          (let ((rd (isa.nvsass:sm89-alloc-reg mod)))
+            (multiple-value-bind (stall wait) (sm89-sched-wait sched nil 'isa.nvsass::mov-ir)
+              (let* ((wr-bar (sm89-sched-record sched (list :reg rd) 'isa.nvsass::mov-ir))
+                     (raw (isa.nvsass:sm89-encode-word 'isa.nvsass::mov-ir
                                                       :rd rd :imm u :lanes 15 :pred 7 :pred-not 0))
-                     (word (isa.sm89:sm89-set-ctrl raw stall 0 wr-bar 7 wait 0)))
-                (isa.sm89:sm89-push-word-ctrl mod word stall 0 wr-bar 7 wait 0)))
+                     (word (isa.nvsass:sm89-set-ctrl raw stall 0 wr-bar 7 wait 0)))
+                (isa.nvsass:sm89-push-word-ctrl mod word stall 0 wr-bar 7 wait 0)))
             rd))))
 
   (defun sm89-emit-plan-node (mod sched plan leaf-map memo)
@@ -225,15 +225,15 @@
                                  (cddddr plan)))
                (insn-name (if (consp op-spec) (car op-spec) op-spec))
                (fixed (if (consp op-spec) (cdr op-spec) nil))
-               (dst (if is-pred (isa.sm89:sm89-alloc-pred mod) (isa.sm89:sm89-alloc-reg mod)))
+               (dst (if is-pred (isa.nvsass:sm89-alloc-pred mod) (isa.nvsass:sm89-alloc-reg mod)))
                (insn-fields (mapcar #'car
                                     (core::insn-fields
-                                     (find insn-name (core::isa-insns (core:find-isa 'isa.sm89::sm89))
+                                     (find insn-name (core::isa-insns (core:find-isa 'isa.nvsass::sm89))
                                            :key #'core::insn-name))))
-               (neutral-pool (if (member insn-name '(isa.sm89::fadd-rr isa.sm89::fmul-rr isa.sm89::ffma-rr
-                                                     isa.sm89::fmnmx-rr isa.sm89::fsel-rr isa.sm89::mufu-rr
-                                                     isa.sm89::frnd-rr isa.sm89::fsetp-rr isa.sm89::f2i-rr
-                                                     isa.sm89::i2f-rr isa.sm89::f2f-rr))
+               (neutral-pool (if (member insn-name '(isa.nvsass::fadd-rr isa.nvsass::fmul-rr isa.nvsass::ffma-rr
+                                                     isa.nvsass::fmnmx-rr isa.nvsass::fsel-rr isa.nvsass::mufu-rr
+                                                     isa.nvsass::frnd-rr isa.nvsass::fsetp-rr isa.nvsass::f2i-rr
+                                                     isa.nvsass::i2f-rr isa.nvsass::f2f-rr))
                                  (append *sm89-neutral-fields* *sm89-float-neutral-fields*)
                                  *sm89-neutral-fields*))
                (fields (loop for p in neutral-pool
@@ -247,60 +247,60 @@
                      (if c (setf (cdr c) val) (push (cons sym val) fields)))
                    (push (list kind val) deps)))
             (dolist (p fixed) (set-f (car p) (cdr p)))
-            (set-f (if is-pred 'isa.sm89::pred-d 'isa.sm89::rd) dst)
+            (set-f (if is-pred 'isa.nvsass::pred-d 'isa.nvsass::rd) dst)
             (cond
-              ((eq insn-name 'isa.sm89::cs2r) nil)
-              ((eq insn-name 'isa.sm89::plop3)
-               (bind-arg 'isa.sm89::pred-a (first arg-regs) :pred)
-               (when (second arg-regs) (bind-arg 'isa.sm89::pred-b (second arg-regs) :pred)))
-              ((eq insn-name 'isa.sm89::sel-rr)
-               (bind-arg 'isa.sm89::ra (first arg-regs) :reg)
-               (bind-arg 'isa.sm89::rb (second arg-regs) :reg)
-               (bind-arg 'isa.sm89::pred-s (third arg-regs) :pred))
-              ((eq insn-name 'isa.sm89::fsel-rr)
-               (bind-arg 'isa.sm89::ra (first arg-regs) :reg)
+              ((eq insn-name 'isa.nvsass::cs2r) nil)
+              ((eq insn-name 'isa.nvsass::plop3)
+               (bind-arg 'isa.nvsass::pred-a (first arg-regs) :pred)
+               (when (second arg-regs) (bind-arg 'isa.nvsass::pred-b (second arg-regs) :pred)))
+              ((eq insn-name 'isa.nvsass::sel-rr)
+               (bind-arg 'isa.nvsass::ra (first arg-regs) :reg)
+               (bind-arg 'isa.nvsass::rb (second arg-regs) :reg)
+               (bind-arg 'isa.nvsass::pred-s (third arg-regs) :pred))
+              ((eq insn-name 'isa.nvsass::fsel-rr)
+               (bind-arg 'isa.nvsass::ra (first arg-regs) :reg)
                (when (third arg-regs)
-                 (bind-arg 'isa.sm89::rb (second arg-regs) :reg)
-                 (bind-arg 'isa.sm89::f87w3 (third arg-regs) :pred)))
-              ((and (eq insn-name 'isa.sm89::shf-rr) (eql (cdr (assoc 'isa.sm89::ra fixed)) 255))
-               (bind-arg 'isa.sm89::rc (first arg-regs) :reg)
-               (bind-arg 'isa.sm89::rb (second arg-regs) :reg))
-              ((or (member insn-name '(isa.sm89::iabs-rr isa.sm89::brev-rr isa.sm89::popc-rr
-                                       isa.sm89::flo-rr isa.sm89::mov-rr
-                                       isa.sm89::mufu-rr isa.sm89::frnd-rr
-                                       isa.sm89::f2i-rr isa.sm89::i2f-rr isa.sm89::f2f-rr))
-                   (and (eq insn-name 'isa.sm89::iadd3-rr) (eql (cdr (assoc 'isa.sm89::ra fixed)) 255)))
-               (bind-arg 'isa.sm89::rb (first arg-regs) :reg))
+                 (bind-arg 'isa.nvsass::rb (second arg-regs) :reg)
+                 (bind-arg 'isa.nvsass::f87w3 (third arg-regs) :pred)))
+              ((and (eq insn-name 'isa.nvsass::shf-rr) (eql (cdr (assoc 'isa.nvsass::ra fixed)) 255))
+               (bind-arg 'isa.nvsass::rc (first arg-regs) :reg)
+               (bind-arg 'isa.nvsass::rb (second arg-regs) :reg))
+              ((or (member insn-name '(isa.nvsass::iabs-rr isa.nvsass::brev-rr isa.nvsass::popc-rr
+                                       isa.nvsass::flo-rr isa.nvsass::mov-rr
+                                       isa.nvsass::mufu-rr isa.nvsass::frnd-rr
+                                       isa.nvsass::f2i-rr isa.nvsass::i2f-rr isa.nvsass::f2f-rr))
+                   (and (eq insn-name 'isa.nvsass::iadd3-rr) (eql (cdr (assoc 'isa.nvsass::ra fixed)) 255)))
+               (bind-arg 'isa.nvsass::rb (first arg-regs) :reg))
               (t
-               (loop for sym in '(isa.sm89::ra isa.sm89::rb isa.sm89::rc)
+               (loop for sym in '(isa.nvsass::ra isa.nvsass::rb isa.nvsass::rc)
                      for reg in arg-regs do (bind-arg sym reg :reg)))))
           (multiple-value-bind (stall wait) (sm89-sched-wait sched deps insn-name)
             (let* ((wr-bar (sm89-sched-record sched (if is-pred (list :pred dst) (list :reg dst)) insn-name))
                    (kw-args (loop for (k . v) in fields append (list (intern (symbol-name k) :keyword) v)))
-                   (word (isa.sm89:sm89-set-ctrl (apply #'isa.sm89:sm89-encode-word insn-name kw-args)
+                   (word (isa.nvsass:sm89-set-ctrl (apply #'isa.nvsass:sm89-encode-word insn-name kw-args)
                                                  stall 0 wr-bar 7 wait 0)))
-              (isa.sm89:sm89-push-word-ctrl mod word stall 0 wr-bar 7 wait 0)
+              (isa.nvsass:sm89-push-word-ctrl mod word stall 0 wr-bar 7 wait 0)
               (setf (gethash plan memo) dst)
               dst)))))
 
   (defun sm89-alloc-reg-aligned (mod count align)
     "Allocate COUNT consecutive GPRs aligned to ALIGN in MOD; returns base register index."
-    (let ((cur (isa.sm89:sm89m-next-reg mod)))
+    (let ((cur (isa.nvsass:sm89m-next-reg mod)))
       (loop while (/= (mod cur align) 0) do
-        (isa.sm89:sm89-alloc-reg mod)
-        (setq cur (isa.sm89:sm89m-next-reg mod)))
+        (isa.nvsass:sm89-alloc-reg mod)
+        (setq cur (isa.nvsass:sm89m-next-reg mod)))
       (dotimes (i count cur)
         (declare (ignore i))
-        (isa.sm89:sm89-alloc-reg mod))))
+        (isa.nvsass:sm89-alloc-reg mod))))
 
   (defun sm89-emit-insn-ctrl (mod sched insn-name dest-key deps &rest kw-args)
     "Encode INSN-NAME with KW-ARGS, attach SM89-SCHED barriers/stalls, and push into MOD."
     (multiple-value-bind (stall wait) (sm89-sched-wait sched deps insn-name)
       (let* ((wr-bar (if dest-key (sm89-sched-record sched dest-key insn-name) 7))
              (args (if (getf kw-args :pred) kw-args (append kw-args '(:pred 7 :pred-not 0))))
-             (raw (apply #'isa.sm89:sm89-encode-word insn-name args))
-             (word (isa.sm89:sm89-set-ctrl raw stall 0 wr-bar 7 wait 0)))
-        (isa.sm89:sm89-push-word-ctrl mod word stall 0 wr-bar 7 wait 0)
+             (raw (apply #'isa.nvsass:sm89-encode-word insn-name args))
+             (word (isa.nvsass:sm89-set-ctrl raw stall 0 wr-bar 7 wait 0)))
+        (isa.nvsass:sm89-push-word-ctrl mod word stall 0 wr-bar 7 wait 0)
         word)))
 
   (defun cudasm89-sreg-code (which)
@@ -331,7 +331,7 @@
     (or (cdr (assoc a env :test #'equal))
         (if (integerp a)
             (sm89-emit-constant mod sched a)
-            (let ((r (isa.sm89:sm89-alloc-reg mod)))
+            (let ((r (isa.nvsass:sm89-alloc-reg mod)))
               (push (cons a r) env)
               r))))
 
@@ -343,7 +343,7 @@
 
   (defun cuda->sm89-translate (ops &key init-regs init-preds)
     "Translate CUDA/PTX scalar, vector, memory, atomic, barrier and control ops into an SM89-MODULE with bits 105-125 control codes."
-    (let ((mod (isa.sm89:make-sm89-module))
+    (let ((mod (isa.nvsass:make-sm89-module))
           (sched (make-sm89-sched))
           (env (append (loop for (nm . r) in init-regs collect (cons nm r))
                        (loop for (nm . p) in init-preds collect (cons nm p))))
@@ -351,10 +351,10 @@
           (bra-fixups nil))
       (when init-regs
         (dotimes (i (1+ (reduce #'max (mapcar (lambda (x) (if (consp (cdr x)) (reduce #'max (cdr x)) (cdr x))) init-regs))))
-          (declare (ignore i)) (isa.sm89:sm89-alloc-reg mod)))
+          (declare (ignore i)) (isa.nvsass:sm89-alloc-reg mod)))
       (when init-preds
         (dotimes (i (1+ (reduce #'max (mapcar (lambda (x) (if (consp (cdr x)) (reduce #'max (cdr x)) (cdr x))) init-preds))))
-          (declare (ignore i)) (isa.sm89:sm89-alloc-pred mod)))
+          (declare (ignore i)) (isa.nvsass:sm89-alloc-pred mod)))
       (flet ((get-val (a k)
                (or (cdr (assoc a env :test #'equal))
                    (if (integerp a)
@@ -362,53 +362,53 @@
                            (if (= a 1) 7 (error "SM89 constant 0 predicate leaf not supported directly"))
                            (sm89-emit-constant mod sched a))
                        (let ((r (if (eq k :bool)
-                                    (isa.sm89:sm89-alloc-pred mod)
-                                    (isa.sm89:sm89-alloc-reg mod))))
+                                    (isa.nvsass:sm89-alloc-pred mod)
+                                    (isa.nvsass:sm89-alloc-reg mod))))
                          (push (cons a r) env)
                          r)))))
         (dolist (entry ops)
           (destructuring-bind (dst op rkind okinds args) entry
             (cond
               ((string= op "label")
-               (push (cons (first args) (isa.sm89:sm89m-count mod)) labels-map))
+               (push (cons (first args) (isa.nvsass:sm89m-count mod)) labels-map))
               ((string= op "exit")
-               (multiple-value-bind (stall wait) (sm89-sched-wait sched nil 'isa.sm89::exit)
+               (multiple-value-bind (stall wait) (sm89-sched-wait sched nil 'isa.nvsass::exit)
                  (declare (ignore wait))
-                 (let ((word (isa.sm89:sm89-set-ctrl
-                              (isa.sm89:sm89-encode-word 'isa.sm89::exit :pred 7 :pred-not 0 :mode 0 :no-atexit 0 :pp 7 :pp-not 0)
+                 (let ((word (isa.nvsass:sm89-set-ctrl
+                              (isa.nvsass:sm89-encode-word 'isa.nvsass::exit :pred 7 :pred-not 0 :mode 0 :no-atexit 0 :pp 7 :pp-not 0)
                               stall 0 7 7 #x3F 0)))
-                   (isa.sm89:sm89-push-word-ctrl mod word stall 0 7 7 #x3F 0))))
+                   (isa.nvsass:sm89-push-word-ctrl mod word stall 0 7 7 #x3F 0))))
               ((string= op "bar.sync")
-               (multiple-value-bind (stall wait) (sm89-sched-wait sched nil 'isa.sm89::bar)
+               (multiple-value-bind (stall wait) (sm89-sched-wait sched nil 'isa.nvsass::bar)
                  (declare (ignore wait))
-                 (let ((word (isa.sm89:sm89-set-ctrl
-                              (isa.sm89:sm89-encode-word 'isa.sm89::bar :pred 7 :pred-not 0 :mode 0 :bar-hi 0 :bar-lo 0)
+                 (let ((word (isa.nvsass:sm89-set-ctrl
+                              (isa.nvsass:sm89-encode-word 'isa.nvsass::bar :pred 7 :pred-not 0 :mode 0 :bar-hi 0 :bar-lo 0)
                               stall 0 7 7 #x3F 0)))
-                   (isa.sm89:sm89-push-word-ctrl mod word stall 0 7 7 #x3F 0))))
+                   (isa.nvsass:sm89-push-word-ctrl mod word stall 0 7 7 #x3F 0))))
               ((or (string= op "membar.cta") (string= op "membar.gl"))
                (let ((sco (if (string= op "membar.gl") 2 0)))
-                 (multiple-value-bind (stall wait) (sm89-sched-wait sched nil 'isa.sm89::membar)
+                 (multiple-value-bind (stall wait) (sm89-sched-wait sched nil 'isa.nvsass::membar)
                    (declare (ignore wait))
-                   (let ((word (isa.sm89:sm89-set-ctrl
-                                (isa.sm89:sm89-encode-word 'isa.sm89::membar :pred 7 :pred-not 0 :sem 0 :sco sco)
+                   (let ((word (isa.nvsass:sm89-set-ctrl
+                                (isa.nvsass:sm89-encode-word 'isa.nvsass::membar :pred 7 :pred-not 0 :sem 0 :sco sco)
                                 stall 0 7 7 #x3F 0)))
-                     (isa.sm89:sm89-push-word-ctrl mod word stall 0 7 7 #x3F 0)))))
+                     (isa.nvsass:sm89-push-word-ctrl mod word stall 0 7 7 #x3F 0)))))
               ((string= op "bra")
                (let* ((lbl (first args))
                       (psym (second args))
                       (pnot (or (third args) 0))
                       (pred (if psym (get-val psym :bool) 7))
-                      (idx (isa.sm89:sm89m-count mod)))
+                      (idx (isa.nvsass:sm89m-count mod)))
                  (multiple-value-bind (stall wait)
-                     (sm89-sched-wait sched (when (< pred 7) (list (list :pred pred))) 'isa.sm89::bra)
-                   (let ((word (isa.sm89:sm89-set-ctrl
-                                (isa.sm89:sm89-encode-word 'isa.sm89::bra :pred 7 :pred-not 0 :pp pred :pp-not pnot :depth 0 :cond 0 :offset 0)
+                     (sm89-sched-wait sched (when (< pred 7) (list (list :pred pred))) 'isa.nvsass::bra)
+                   (let ((word (isa.nvsass:sm89-set-ctrl
+                                (isa.nvsass:sm89-encode-word 'isa.nvsass::bra :pred 7 :pred-not 0 :pp pred :pp-not pnot :depth 0 :cond 0 :offset 0)
                                 stall 0 7 7 wait 0)))
-                     (isa.sm89:sm89-push-word-ctrl mod word stall 0 7 7 wait 0)))
+                     (isa.nvsass:sm89-push-word-ctrl mod word stall 0 7 7 wait 0)))
                  (push (list idx lbl pred pnot) bra-fixups)))
               ((string= op "sreg")
-               (let ((rd (isa.sm89:sm89-alloc-reg mod)))
-                 (sm89-emit-insn-ctrl mod sched 'isa.sm89::s2r (list :reg rd) nil
+               (let ((rd (isa.nvsass:sm89-alloc-reg mod)))
+                 (sm89-emit-insn-ctrl mod sched 'isa.nvsass::s2r (list :reg rd) nil
                                       :rd rd :sr (cudasm89-sreg-code (first args)))
                  (push (cons dst rd) env)))
               ((string= op "mov.b")
@@ -417,23 +417,23 @@
                          (rd (sm89-alloc-reg-aligned mod 4 4)))
                      (dotimes (lane 4)
                        (let ((sr (nth lane src)) (dr (+ rd lane)))
-                         (sm89-emit-insn-ctrl mod sched 'isa.sm89::mov-rr (list :reg dr) (list (list :reg sr))
+                         (sm89-emit-insn-ctrl mod sched 'isa.nvsass::mov-rr (list :reg dr) (list (list :reg sr))
                                               :rd dr :rb sr :lanes 15)))
                      (push (cons dst (list rd (+ rd 1) (+ rd 2) (+ rd 3))) env))
                    (let ((sr (get-val (first args) (or (first okinds) :u32)))
-                         (rd (isa.sm89:sm89-alloc-reg mod)))
-                     (sm89-emit-insn-ctrl mod sched 'isa.sm89::mov-rr (list :reg rd) (list (list :reg sr))
+                         (rd (isa.nvsass:sm89-alloc-reg mod)))
+                     (sm89-emit-insn-ctrl mod sched 'isa.nvsass::mov-rr (list :reg rd) (list (list :reg sr))
                                           :rd rd :rb sr :lanes 15)
                      (push (cons dst rd) env))))
               ((or (string= op "cvt.u") (string= op "cvt.s"))
                (let* ((sr (get-val (first args) :u32))
                       (bits (second args))
-                      (rd (isa.sm89:sm89-alloc-reg mod)))
+                      (rd (isa.nvsass:sm89-alloc-reg mod)))
                  (if (or (null bits) (= bits 32))
-                     (sm89-emit-insn-ctrl mod sched 'isa.sm89::mov-rr (list :reg rd) (list (list :reg sr))
+                     (sm89-emit-insn-ctrl mod sched 'isa.nvsass::mov-rr (list :reg rd) (list (list :reg sr))
                                           :rd rd :rb sr :lanes 15)
                      (let ((br (sm89-emit-constant mod sched bits)))
-                       (sm89-emit-insn-ctrl mod sched 'isa.sm89::sgxt-rr (list :reg rd)
+                       (sm89-emit-insn-ctrl mod sched 'isa.nvsass::sgxt-rr (list :reg rd)
                                             (list (list :reg sr) (list :reg br))
                                             :rd rd :ra sr :rb br :signed (if (string= op "cvt.s") 1 0))))
                  (push (cons dst rd) env)))
@@ -441,11 +441,11 @@
                (let* ((bank (or (first args) 0))
                       (off (or (second args) 0))
                       (sz (cudasm89-mem-sz rkind))
-                      (rd (if (= sz 5) (sm89-alloc-reg-aligned mod 2 2) (isa.sm89:sm89-alloc-reg mod))))
-                 (sm89-emit-insn-ctrl mod sched 'isa.sm89::ldc (list :reg rd) nil
+                      (rd (if (= sz 5) (sm89-alloc-reg-aligned mod 2 2) (isa.nvsass:sm89-alloc-reg mod))))
+                 (sm89-emit-insn-ctrl mod sched 'isa.nvsass::ldc (list :reg rd) nil
                                       :rd rd :ra 255 :ad 0 :sz sz :cbuf-bank bank :cbuf-offset (logand off #xFFFF))
                  (when (= sz 5)
-                   (sm89-sched-record sched (list :reg (+ rd 1)) 'isa.sm89::ldc))
+                   (sm89-sched-record sched (list :reg (+ rd 1)) 'isa.nvsass::ldc))
                  (push (cons dst rd) env)))
               ((string= op "ld.global")
                (let* ((sz (cudasm89-mem-sz rkind))
@@ -454,16 +454,16 @@
                       (rd (case sz
                             (5 (sm89-alloc-reg-aligned mod 2 2))
                             (6 (sm89-alloc-reg-aligned mod 4 4))
-                            (t (isa.sm89:sm89-alloc-reg mod)))))
-                 (sm89-emit-insn-ctrl mod sched 'isa.sm89::ldg-nou (list :reg rd)
+                            (t (isa.nvsass:sm89-alloc-reg mod)))))
+                 (sm89-emit-insn-ctrl mod sched 'isa.nvsass::ldg-nou (list :reg rd)
                                       (list (list :reg ra) (list :reg (1+ ra)))
                                       :rd rd :ra ra :offset (logand off #xFFFFFF)
                                       :e 1 :sz sz :cop 1 :pu 7 :mem #xA :memdesc 0 :sp2 0 :pnz 0)
                  (cond ((= sz 5)
-                        (sm89-sched-record sched (list :reg (+ rd 1)) 'isa.sm89::ldg-nou)
+                        (sm89-sched-record sched (list :reg (+ rd 1)) 'isa.nvsass::ldg-nou)
                         (push (cons dst rd) env))
                        ((= sz 6)
-                        (dotimes (k 4) (sm89-sched-record sched (list :reg (+ rd k)) 'isa.sm89::ldg-nou))
+                        (dotimes (k 4) (sm89-sched-record sched (list :reg (+ rd k)) 'isa.nvsass::ldg-nou))
                         (push (cons dst (list rd (+ rd 1) (+ rd 2) (+ rd 3))) env))
                        (t (push (cons dst rd) env)))))
               ((string= op "st.global")
@@ -474,15 +474,15 @@
                       (off (or (third args) 0))
                       (deps (append (list (list :reg ra) (list :reg (1+ ra)))
                                     (if (consp v) (mapcar (lambda (r) (list :reg r)) v) (list (list :reg rb))))))
-                 (sm89-emit-insn-ctrl mod sched 'isa.sm89::stg-nou nil deps
+                 (sm89-emit-insn-ctrl mod sched 'isa.nvsass::stg-nou nil deps
                                       :ra ra :rb rb :offset (logand off #xFFFFFF)
                                       :e 1 :sz sz :cop 1 :mem #xA :memdesc 0)))
               ((string= op "ld.shared")
                (let* ((sz (cudasm89-mem-sz rkind))
                       (ra (get-val (first args) :u32))
                       (off (or (second args) 0))
-                      (rd (isa.sm89:sm89-alloc-reg mod)))
-                 (sm89-emit-insn-ctrl mod sched 'isa.sm89::lds (list :reg rd) (list (list :reg ra))
+                      (rd (isa.nvsass:sm89-alloc-reg mod)))
+                 (sm89-emit-insn-ctrl mod sched 'isa.nvsass::lds (list :reg rd) (list (list :reg ra))
                                       :rd rd :ra ra :offset (logand off #xFFFFFF) :sz sz :stride 0 :b91 0 :urb 63)
                  (push (cons dst rd) env)))
               ((string= op "st.shared")
@@ -490,7 +490,7 @@
                       (ra (get-val (first args) :u32))
                       (rb (get-val (second args) (second okinds)))
                       (off (or (third args) 0)))
-                 (sm89-emit-insn-ctrl mod sched 'isa.sm89::sts-nou nil
+                 (sm89-emit-insn-ctrl mod sched 'isa.nvsass::sts-nou nil
                                       (list (list :reg ra) (list :reg rb))
                                       :ra ra :rb rb :offset (logand off #xFFFFFF) :sz sz :stride 0)))
               ((cudasm89-atom-spec op)
@@ -500,12 +500,12 @@
                         (off (or (third args) 0))
                         (deps (list (list :reg ra) (list :reg (1+ ra)) (list :reg data))))
                    (if dst
-                       (let ((rd (isa.sm89:sm89-alloc-reg mod)))
-                         (sm89-emit-insn-ctrl mod sched 'isa.sm89::atomg-nou (list :reg rd) deps
+                       (let ((rd (isa.nvsass:sm89-alloc-reg mod)))
+                         (sm89-emit-insn-ctrl mod sched 'isa.nvsass::atomg-nou (list :reg rd) deps
                                               :rd rd :ra ra :data data :offset (logand off #xFFFFFF)
                                               :e 1 :kind kind :how how)
                          (push (cons dst rd) env))
-                       (sm89-emit-insn-ctrl mod sched 'isa.sm89::red nil deps
+                       (sm89-emit-insn-ctrl mod sched 'isa.nvsass::red nil deps
                                             :rd 255 :ra ra :data data :offset (logand off #xFFFFFF)
                                             :e 1 :kind kind :how how :b91 0 :ur 63)))))
               ((cudasm89-vec-kind-p rkind)
@@ -536,7 +536,7 @@
                          (rd (sm89-alloc-reg-aligned mod 4 4)))
                      (dotimes (lane 4)
                        (let ((sr (nth lane lanes)) (dr (+ rd lane)))
-                         (sm89-emit-insn-ctrl mod sched 'isa.sm89::mov-rr (list :reg dr) (list (list :reg sr))
+                         (sm89-emit-insn-ctrl mod sched 'isa.nvsass::mov-rr (list :reg dr) (list (list :reg sr))
                                               :rd dr :rb sr :lanes 15)))
                      (push (cons dst (list rd (+ rd 1) (+ rd 2) (+ rd 3))) env)))))
               (t
@@ -560,11 +560,11 @@
         (destructuring-bind (idx lbl pred pnot) fx
           (let ((tgt (or (cdr (assoc lbl labels-map :test #'equal))
                          (error "CUDA->SM89-TRANSLATE: undefined label ~S" lbl)))
-                (old (aref (isa.sm89:sm89m-words mod) idx)))
+                (old (aref (isa.nvsass:sm89m-words mod) idx)))
             (let* ((rel-words (* 4 (- tgt (1+ idx))))
-                   (ctrl (logand old isa.sm89::+sm89-ctrl-mask+))
-                   (patched (isa.sm89:sm89-encode-word 'isa.sm89::bra
+                   (ctrl (logand old isa.nvsass::+sm89-ctrl-mask+))
+                   (patched (isa.nvsass:sm89-encode-word 'isa.nvsass::bra
                                                        :pred 7 :pred-not 0 :pp pred :pp-not pnot :depth 0 :cond 0
                                                        :offset (logand rel-words #xFFFFFFFFFFFF))))
-              (setf (aref (isa.sm89:sm89m-words mod) idx) (logior (logand patched isa.sm89::+sm89-ctrl-clear-mask+) ctrl))))))
+              (setf (aref (isa.nvsass:sm89m-words mod) idx) (logior (logand patched isa.nvsass::+sm89-ctrl-clear-mask+) ctrl))))))
       (values mod env))))

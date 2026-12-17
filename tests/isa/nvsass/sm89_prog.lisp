@@ -1,6 +1,6 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; SM89 as a guest: two-lane warp program assembled from gen/enc.lisp.
-(in-package :isa.sm89)
+(in-package :isa.nvsass)
 
 (defconstant +org+ #x10000)
 (defparameter *prog*

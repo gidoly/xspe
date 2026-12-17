@@ -999,7 +999,7 @@
       (#x0140 70)                                ; GV10x Volta
       (#x0160 75)                                ; TU10x Turing -> src/isa/cuda/cost/sm75.lisp
       (#x0170 (if (= minor 0) 80 86))            ; GA100 -> sm80, GA10x -> src/isa/sm86
-      (#x0190 89)                                ; AD10x Ada Lovelace -> src/isa/sm89
+      (#x0190 89)                                ; AD10x Ada Lovelace -> src/isa/nvsass
       (#x01A0 90)                                ; GH100 Hopper -> src/isa/cuda/cost/sm90.lisp
       (#x01B0 (if (>= minor 2) 120 100))         ; GB10x -> sm100, GB20x -> sm120
       (otherwise 0))))

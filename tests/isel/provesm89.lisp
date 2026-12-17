@@ -9,10 +9,10 @@
   (prove-report "sm89 -> sm89" rows)
   (print-prove-gate "sm89 -> sm89" rows)
   ;; the gate itself: POPC given BREV's plan is refuted, and the instruction is left with no plan
-  (let* ((popc (find 'isa.sm89::popc-rr ts :key #'first))
-         (brev (find 'isa.sm89::brev-rr ts :key #'first)))
+  (let* ((popc (find 'isa.nvsass::popc-rr ts :key #'first))
+         (brev (find 'isa.nvsass::brev-rr ts :key #'first)))
     (multiple-value-bind (gated grows)
-        (prove-gate-tilings 'isa.sm89::sm89 (sm89-insn-host)
+        (prove-gate-tilings 'isa.nvsass::sm89 (sm89-insn-host)
                             (list (list* (first popc) (second brev) (third brev) (cdddr popc)))
                             :assume-fn #'sm89-pair-assume)
       (format t "gate: popc-rr with brev-rr's plan: ~(~A~), ~:[a plan kept~;no plan~]~%"

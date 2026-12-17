@@ -6,11 +6,11 @@
 ;; the coverings a proof does not refute (SM89-PAIR-TILINGS), each then run on samples
 (let* ((h (sm89-insn-host))
        (ts (sm89-pair-tilings h)))
-  (print-pair-tilings 'isa.sm89::sm89 ts
-                      :header (format nil "sm89 tiles: ~D (DocumentSASS sm89-sass cost model)"
+  (print-pair-tilings 'isa.nvsass::sm89 ts
+                      :header (format nil "sm89 tiles: ~D (DocumentSASS nvsass-sm89 cost model)"
                                       (length (sm89-insn-tiles)))
                       :verify-fn (lambda (name plan dest traps samples)
-                                   (verify-insn-pair 'isa.sm89::sm89 h name plan dest traps samples))
+                                   (verify-insn-pair 'isa.nvsass::sm89 h name plan dest traps samples))
                       :traps-p nil
                       :samples 50
                       :not-covered-p nil
@@ -19,7 +19,7 @@
                                             (count-if #'second rows) (length rows))))
   (dolist (x ts)
     (when (second x)
-      (let ((ok (verify-insn-pair 'isa.sm89::sm89 h (first x) (third x) (fourth x) (sixth x) 50)))
+      (let ((ok (verify-insn-pair 'isa.nvsass::sm89 h (first x) (third x) (fourth x) (sixth x) 50)))
         (unless (= ok 50)
           (error "isel_sm89 FAILED: ~S verified ~D/50" (first x) ok))))))
 (multiple-value-bind (passed total) (verify-sm89-scalar-tiles 20)
