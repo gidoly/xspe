@@ -722,6 +722,7 @@ static void amd_atexit(void)
 {
 	gpu_lock();
 	amd_global_shutdown_locked();
+	nv_global_shutdown_locked();
 	gpu_unlock();
 }
 
@@ -1467,6 +1468,1511 @@ static uint32_t ctil_probe_amdgpu(uint32_t slot_index, struct ctil_gpu_probe *ou
 	return 0;
 }
 static void amd_global_shutdown_locked(void) {}
+#endif
+
+/* ---- Raw Windows NVIDIA D3DKMT compute backend (SM89 Ada NVC9C0, zero CUDA/Vulkan/DX12 deps) ---- */
+#if defined(_WIN32) && !defined(CTIL_NO_GPU) && !defined(__XCC__)
+
+#define NV_WINAPI __stdcall
+#ifndef CTIL_NV_DLLIMPORT
+#define CTIL_NV_DLLIMPORT __declspec(dllimport)
+#endif
+
+typedef void (*ctil_nv_dyn_fn)(void);
+CTIL_NV_DLLIMPORT void *NV_WINAPI LoadLibraryA(const char *);
+CTIL_NV_DLLIMPORT ctil_nv_dyn_fn NV_WINAPI GetProcAddress(void *, const char *);
+CTIL_NV_DLLIMPORT void *NV_WINAPI VirtualAlloc(void *, size_t, uint32_t, uint32_t);
+CTIL_NV_DLLIMPORT int NV_WINAPI VirtualFree(void *, size_t, uint32_t);
+CTIL_NV_DLLIMPORT uint32_t NV_WINAPI GetCurrentProcessId(void);
+CTIL_NV_DLLIMPORT void *NV_WINAPI CreateEventW(void *, int, int, const void *);
+CTIL_NV_DLLIMPORT uint32_t NV_WINAPI WaitForSingleObject(void *, uint32_t);
+CTIL_NV_DLLIMPORT int NV_WINAPI CloseHandle(void *);
+
+#define NV_BLOB_MAGIC UINT32_C(0x534D3839) /* "SM89" */
+#define NV_KERN_CACHE_CAP 64u
+#define NV_RING_ENTRIES 1024u
+#define NV_RING_BO_BYTES UINT32_C(0x20000)
+#define NV_CMD_BO_BYTES UINT32_C(0x20000)
+#define NV_KERN_BO_BYTES UINT32_C(0x20000)
+#define NV_CB0_OFF UINT32_C(0x0000)
+#define NV_QMD_OFF UINT32_C(0x0200)
+#define NV_PB_OFF UINT32_C(0x0400)
+#define NV_TS_OFF UINT32_C(0x0800)
+
+struct nv_wddm_adapterinfo {
+	uint32_t h_adapter;
+	uint32_t luid_low;
+	int32_t luid_high;
+	uint32_t num_of_sources;
+	uint32_t b_precise_present_preferred;
+};
+
+struct nv_wddm_enumadapters2 {
+	uint32_t num_adapters;
+	uint32_t pad0;
+	struct nv_wddm_adapterinfo *p_adapters;
+};
+
+struct nv_wddm_closeadapter {
+	uint32_t h_adapter;
+};
+
+struct nv_wddm_qai {
+	uint32_t h_adapter;
+	uint32_t type;
+	uint64_t p_private_driver_data;
+	uint32_t private_driver_data_size;
+	uint32_t pad0;
+};
+
+struct nv_wddm_phys_ids {
+	uint32_t physical_adapter_index;
+	uint32_t vendor_id;
+	uint32_t device_id;
+	uint32_t sub_vendor_id;
+	uint32_t sub_system_id;
+	uint32_t revision_id;
+	uint32_t bus_type;
+};
+
+struct nv_wddm_escape {
+	uint32_t h_adapter;
+	uint32_t h_device;
+	uint32_t type;
+	uint32_t flags;
+	uint64_t p_private_driver_data;
+	uint32_t private_driver_data_size;
+	uint32_t h_context;
+};
+
+struct nv_wddm_createdev {
+	uint64_t h_adapter;
+	uint32_t flags;
+	uint32_t h_device;
+	uint64_t p_command_buffer;
+	uint32_t command_buffer_size;
+	uint32_t pad1;
+	uint64_t p_allocation_list;
+	uint32_t allocation_list_size;
+	uint32_t pad2;
+	uint64_t p_patch_location_list;
+	uint32_t patch_location_list_size;
+	uint32_t pad3;
+};
+
+struct nv_wddm_destroydev {
+	uint32_t h_device;
+};
+
+struct nv_wddm_handle_arg {
+	uint32_t handle;
+};
+
+struct nv_wddm_createctxvirt {
+	uint32_t h_device;
+	uint32_t node_ordinal;
+	uint32_t engine_affinity;
+	uint32_t flags;
+	uint64_t p_private_driver_data;
+	uint32_t private_driver_data_size;
+	uint32_t client_hint;
+	uint32_t h_context;
+	uint32_t pad0;
+};
+
+struct nv_wddm_createhwq {
+	uint32_t h_hw_context;
+	uint32_t flags;
+	uint32_t private_driver_data_size;
+	uint32_t pad0;
+	uint64_t p_private_driver_data;
+	uint32_t h_hw_queue;
+	uint32_t h_hw_queue_progress_fence;
+	uint64_t fence_cpu_va;
+	uint64_t fence_gpu_va;
+};
+
+struct nv_wddm_createpq {
+	uint32_t h_device;
+	uint32_t priority;
+	uint32_t h_paging_queue;
+	uint32_t h_sync_object;
+	uint64_t fence_cpu_va;
+	uint32_t physical_adapter_index;
+	uint32_t pad0;
+};
+
+struct nv_wddm_createsync2 {
+	uint32_t h_device;
+	uint32_t pad0;
+	uint32_t info_type;
+	uint32_t info_flags;
+	uint64_t initial_fence_value;
+	uint64_t fence_cpu_va;
+	uint64_t fence_gpu_va;
+	uint32_t engine_affinity;
+	uint32_t pad1;
+	uint64_t reserved[5];
+	uint32_t h_sync_object;
+	uint32_t pad2;
+};
+
+struct nv_wddm_waitcpu {
+	uint32_t h_device;
+	uint32_t object_count;
+	uint64_t object_handle_array;
+	uint64_t fence_value_array;
+	uint64_t h_async_event;
+	uint32_t flags;
+	uint32_t pad0;
+};
+
+struct nv_wddm_mapva {
+	uint32_t h_paging_queue;
+	uint32_t pad0;
+	uint64_t base_address;
+	uint64_t minimum_address;
+	uint64_t maximum_address;
+	uint32_t h_allocation;
+	uint32_t pad1;
+	uint64_t offset_in_pages;
+	uint64_t size_in_pages;
+	uint64_t protection;
+	uint64_t driver_protection;
+	uint32_t reserved0;
+	uint32_t pad2;
+	uint64_t reserved1;
+	uint64_t virtual_address;
+	uint64_t paging_fence_value;
+};
+
+struct nv_wddm_freeva {
+	uint32_t h_adapter;
+	uint32_t pad0;
+	uint64_t base_address;
+	uint64_t size;
+};
+
+struct nv_wddm_allocinfo2 {
+	uint32_t h_allocation;
+	uint32_t pad0;
+	uint64_t p_system_mem;
+	uint64_t p_private_driver_data;
+	uint32_t private_driver_data_size;
+	uint32_t vidpn_source_id;
+	uint32_t flags;
+	uint32_t pad1;
+	uint64_t gpu_virtual_address;
+	uint32_t priority;
+	uint32_t pad2;
+	uint64_t reserved[5];
+};
+
+struct nv_wddm_stdalloc {
+	uint32_t type;
+	uint32_t pad0;
+	uint64_t existing_heap_size;
+	uint32_t flags;
+	uint32_t pad1;
+};
+
+struct nv_wddm_createalloc {
+	uint32_t h_device;
+	uint32_t h_resource;
+	uint32_t h_global_share;
+	uint32_t pad0;
+	uint64_t p_private_runtime_data;
+	uint32_t private_runtime_data_size;
+	uint32_t pad1;
+	uint64_t p_standard_allocation;
+	uint32_t private_driver_data_size;
+	uint32_t num_allocations;
+	uint64_t p_allocation_info2;
+	uint32_t flags;
+	uint32_t pad2;
+	uint64_t h_private_runtime_resource_handle;
+};
+
+struct nv_wddm_destroyalloc2 {
+	uint32_t h_device;
+	uint32_t h_resource;
+	uint64_t p_allocation_list;
+	uint32_t allocation_count;
+	uint32_t flags;
+};
+
+struct nv_wddm_lock2 {
+	uint32_t h_device;
+	uint32_t h_allocation;
+	uint32_t flags;
+	uint32_t pad0;
+	uint64_t p_data;
+};
+
+struct nv_wddm_unlock2 {
+	uint32_t h_device;
+	uint32_t h_allocation;
+};
+
+struct nv_wddm_makeresident {
+	uint32_t h_paging_queue;
+	uint32_t num_allocations;
+	uint64_t allocation_list;
+	uint64_t priority_list;
+	uint32_t flags;
+	uint32_t pad0;
+	uint64_t paging_fence_value;
+	uint64_t num_bytes_to_trim;
+};
+
+struct nv_wddm_evict {
+	uint32_t h_device;
+	uint32_t num_allocations;
+	uint64_t allocation_list;
+	uint32_t flags;
+	uint32_t pad0;
+	uint64_t num_bytes_to_trim;
+};
+
+struct nv_wddm_submithwq {
+	uint32_t h_hw_queue;
+	uint32_t pad0;
+	uint64_t hw_queue_progress_fence_id;
+	uint64_t command_buffer;
+	uint32_t command_length;
+	uint32_t private_driver_data_size;
+	uint64_t p_private_driver_data;
+	uint32_t num_primaries;
+	uint32_t pad1;
+	uint64_t written_primaries;
+};
+
+struct nv_kmt_api {
+	int loaded;
+	int failed;
+	int32_t(NV_WINAPI *enum_adapters2)(struct nv_wddm_enumadapters2 *);
+	int32_t(NV_WINAPI *close_adapter)(const struct nv_wddm_closeadapter *);
+	int32_t(NV_WINAPI *query_adapter_info)(struct nv_wddm_qai *);
+	int32_t(NV_WINAPI *escape)(const struct nv_wddm_escape *);
+	int32_t(NV_WINAPI *create_device)(struct nv_wddm_createdev *);
+	int32_t(NV_WINAPI *destroy_device)(const struct nv_wddm_destroydev *);
+	int32_t(NV_WINAPI *create_paging_queue)(struct nv_wddm_createpq *);
+	int32_t(NV_WINAPI *destroy_paging_queue)(const struct nv_wddm_handle_arg *);
+	int32_t(NV_WINAPI *create_sync2)(struct nv_wddm_createsync2 *);
+	int32_t(NV_WINAPI *destroy_sync)(const struct nv_wddm_handle_arg *);
+	int32_t(NV_WINAPI *wait_cpu)(const struct nv_wddm_waitcpu *);
+	int32_t(NV_WINAPI *create_alloc2)(struct nv_wddm_createalloc *);
+	int32_t(NV_WINAPI *destroy_alloc2)(const struct nv_wddm_destroyalloc2 *);
+	int32_t(NV_WINAPI *lock2)(struct nv_wddm_lock2 *);
+	int32_t(NV_WINAPI *unlock2)(const struct nv_wddm_unlock2 *);
+	int32_t(NV_WINAPI *map_gpu_va)(struct nv_wddm_mapva *);
+	int32_t(NV_WINAPI *free_gpu_va)(const struct nv_wddm_freeva *);
+	int32_t(NV_WINAPI *make_resident)(struct nv_wddm_makeresident *);
+	int32_t(NV_WINAPI *evict)(struct nv_wddm_evict *);
+	int32_t(NV_WINAPI *create_ctx_virt)(struct nv_wddm_createctxvirt *);
+	int32_t(NV_WINAPI *destroy_ctx)(const struct nv_wddm_handle_arg *);
+	int32_t(NV_WINAPI *create_hwq)(struct nv_wddm_createhwq *);
+	int32_t(NV_WINAPI *destroy_hwq)(const struct nv_wddm_handle_arg *);
+	int32_t(NV_WINAPI *submit_hwq)(const struct nv_wddm_submithwq *);
+};
+
+static struct nv_kmt_api g_nvk;
+
+static int nv_kmt_load(void)
+{
+	void *gdi;
+	if (g_nvk.loaded)
+		return 1;
+	if (g_nvk.failed)
+		return 0;
+	gdi = LoadLibraryA("gdi32.dll");
+	if (!gdi) {
+		g_nvk.failed = 1;
+		return 0;
+	}
+#define NV_SYM(field, sym)                                                                                              \
+	do {                                                                                                           \
+		ctil_nv_dyn_fn p_ = GetProcAddress(gdi, sym);                                                          \
+		memcpy(&g_nvk.field, &p_, sizeof p_);                                                                  \
+		if (!p_) {                                                                                             \
+			g_nvk.failed = 1;                                                                              \
+			return 0;                                                                                      \
+		}                                                                                                      \
+	} while (0)
+	NV_SYM(enum_adapters2, "D3DKMTEnumAdapters2");
+	NV_SYM(close_adapter, "D3DKMTCloseAdapter");
+	NV_SYM(query_adapter_info, "D3DKMTQueryAdapterInfo");
+	NV_SYM(escape, "D3DKMTEscape");
+	NV_SYM(create_device, "D3DKMTCreateDevice");
+	NV_SYM(destroy_device, "D3DKMTDestroyDevice");
+	NV_SYM(create_paging_queue, "D3DKMTCreatePagingQueue");
+	NV_SYM(destroy_paging_queue, "D3DKMTDestroyPagingQueue");
+	NV_SYM(create_sync2, "D3DKMTCreateSynchronizationObject2");
+	NV_SYM(destroy_sync, "D3DKMTDestroySynchronizationObject");
+	NV_SYM(wait_cpu, "D3DKMTWaitForSynchronizationObjectFromCpu");
+	NV_SYM(create_alloc2, "D3DKMTCreateAllocation2");
+	NV_SYM(destroy_alloc2, "D3DKMTDestroyAllocation2");
+	NV_SYM(lock2, "D3DKMTLock2");
+	NV_SYM(unlock2, "D3DKMTUnlock2");
+	NV_SYM(map_gpu_va, "D3DKMTMapGpuVirtualAddress");
+	NV_SYM(free_gpu_va, "D3DKMTFreeGpuVirtualAddress");
+	NV_SYM(make_resident, "D3DKMTMakeResident");
+	NV_SYM(evict, "D3DKMTEvict");
+	NV_SYM(create_ctx_virt, "D3DKMTCreateContextVirtual");
+	NV_SYM(destroy_ctx, "D3DKMTDestroyContext");
+	NV_SYM(create_hwq, "D3DKMTCreateHwQueue");
+	NV_SYM(destroy_hwq, "D3DKMTDestroyHwQueue");
+	NV_SYM(submit_hwq, "D3DKMTSubmitCommandToHwQueue");
+#undef NV_SYM
+	g_nvk.loaded = 1;
+	return 1;
+}
+
+struct nv_bo {
+	uint32_t handle;
+	uint64_t size;
+	uint64_t gpu_va;
+	void *cpu_va;
+	int locked;
+	int sysmem;
+	int resident;
+};
+
+struct nv_kern_ent {
+	uint64_t hash;
+	uint32_t dwords;
+	uint32_t *words;
+	uint64_t va;
+};
+
+struct nv_slot_dev {
+	int ready;
+	uint32_t h_adapter;
+	uint32_t h_device;
+	uint32_t h_paging_queue;
+	uint32_t h_paging_sync;
+	uint32_t h_fence;
+	uint32_t h_context;
+	uint32_t h_hw_queue;
+	uint32_t h_hw_fence;
+	uint64_t hw_fence_cpu_va;
+	uint64_t hw_fence_gpu_va;
+	uint64_t progress_id;
+	uint32_t ring_put;
+	struct nv_bo ring;
+	struct nv_bo cmd;
+	struct nv_bo kern;
+	struct nv_bo ssbo;
+	uint64_t kern_top;
+	struct nv_kern_ent kcache[NV_KERN_CACHE_CAP];
+	uint32_t nkcache;
+};
+
+static uint8_t g_nv_slot_set[CTIL_GPU_SLOTS_MAX];
+static uint32_t g_nv_slot_luid_lo[CTIL_GPU_SLOTS_MAX];
+static int32_t g_nv_slot_luid_hi[CTIL_GPU_SLOTS_MAX];
+static struct nv_slot_dev g_nv_devs[CTIL_GPU_SLOTS_MAX];
+
+/* SM89 compute ALU calibration probe generated via src/isel/sm89grv.lisp:
+ * binding 0 = uint32_t dst[], param 0 = iters, param 1 = n_items, wg_size = 64. */
+static const uint32_t nv_sm89_probe[] = {
+	UINT32_C(0x534D3839), 18u, UINT32_C(0x00067A02), UINT32_C(0x00000000), UINT32_C(0x00000F00), UINT32_C(0x000E1E00), UINT32_C(0x00077A02), UINT32_C(0x00000100),
+	UINT32_C(0x00000F00), UINT32_C(0x000E1E00), UINT32_C(0x00087919), UINT32_C(0x00000000), UINT32_C(0x00002100), UINT32_C(0x000E1E00), UINT32_C(0x00097919), UINT32_C(0x00000000),
+	UINT32_C(0x00002500), UINT32_C(0x000E1E00), UINT32_C(0x000A7A02), UINT32_C(0x00001000), UINT32_C(0x00000F00), UINT32_C(0x000E1E00), UINT32_C(0x000B7A02), UINT32_C(0x00001100),
+	UINT32_C(0x00000F00), UINT32_C(0x000E1E00), UINT32_C(0x00047802), UINT32_C(0x00000006), UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x090C7219), UINT32_C(0x00000004),
+	UINT32_C(0x000004FF), UINT32_C(0x001FCC00), UINT32_C(0x0C097210), UINT32_C(0x00000008), UINT32_C(0x07FFE0FF), UINT32_C(0x000FCC00), UINT32_C(0x00047802), UINT32_C(0x9E3779B9),
+	UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x09087212), UINT32_C(0x00000004), UINT32_C(0x078E3CFF), UINT32_C(0x000FCC00), UINT32_C(0x0A00720C), UINT32_C(0x000000FF),
+	UINT32_C(0x03F25070), UINT32_C(0x000FD000), UINT32_C(0x00007945), UINT32_C(0x00000150), UINT32_C(0x03800000), UINT32_C(0x000FCC00), UINT32_C(0x00007947), UINT32_C(0x00000130),
+	UINT32_C(0x04800000), UINT32_C(0x000FDE00), UINT32_C(0x000E7202), UINT32_C(0x00000008), UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x000D7802), UINT32_C(0x00000000),
+	UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x00017945), UINT32_C(0x000000D0), UINT32_C(0x03800000), UINT32_C(0x000FCC00), UINT32_C(0x00047802), UINT32_C(0x0019660D),
+	UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x0E0F7224), UINT32_C(0x00000004), UINT32_C(0x078E00FF), UINT32_C(0x000FCC00), UINT32_C(0x00047802), UINT32_C(0x3C6EF35F),
+	UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x0F107210), UINT32_C(0x00000004), UINT32_C(0x07FFE0FF), UINT32_C(0x000FCC00), UINT32_C(0x00047802), UINT32_C(0x00000010),
+	UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x100F7219), UINT32_C(0x00000004), UINT32_C(0x000016FF), UINT32_C(0x000FCC00), UINT32_C(0x10117212), UINT32_C(0x0000000F),
+	UINT32_C(0x078E3CFF), UINT32_C(0x000FCC00), UINT32_C(0x00047802), UINT32_C(0x00000001), UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x0D0F7210), UINT32_C(0x00000004),
+	UINT32_C(0x07FFE0FF), UINT32_C(0x000FCC00), UINT32_C(0x0F00720C), UINT32_C(0x0000000A), UINT32_C(0x03F21070), UINT32_C(0x000FD000), UINT32_C(0x000E7202), UINT32_C(0x00000011),
+	UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x000D7202), UINT32_C(0x0000000F), UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x00007947), UINT32_C(0xFFFFFF30),
+	UINT32_C(0x0083FFFF), UINT32_C(0x000FDE00), UINT32_C(0x00017941), UINT32_C(0x00000000), UINT32_C(0x03800000), UINT32_C(0x000FDE00), UINT32_C(0x000C7202), UINT32_C(0x0000000E),
+	UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x00007947), UINT32_C(0x00000010), UINT32_C(0x03800000), UINT32_C(0x000FCC00), UINT32_C(0x000C7202), UINT32_C(0x00000008),
+	UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x00007941), UINT32_C(0x00000000), UINT32_C(0x03800000), UINT32_C(0x000FDE00), UINT32_C(0x0900720C), UINT32_C(0x0000000B),
+	UINT32_C(0x03F21070), UINT32_C(0x000FD000), UINT32_C(0x00007945), UINT32_C(0x00000070), UINT32_C(0x03800000), UINT32_C(0x000FCC00), UINT32_C(0x00007947), UINT32_C(0x00000060),
+	UINT32_C(0x04800000), UINT32_C(0x000FDE00), UINT32_C(0x00047802), UINT32_C(0x00000002), UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x09087219), UINT32_C(0x00000004),
+	UINT32_C(0x000004FF), UINT32_C(0x000FCC00), UINT32_C(0x06007210), UINT32_C(0x00000008), UINT32_C(0x07F1E0FF), UINT32_C(0x000FC800), UINT32_C(0x07017210), UINT32_C(0x000000FF),
+	UINT32_C(0x07FE04FF), UINT32_C(0x000FCC00), UINT32_C(0x00007986), UINT32_C(0x0000000C), UINT32_C(0x0C11493F), UINT32_C(0x0001DE00), UINT32_C(0x00007947), UINT32_C(0x00000000),
+	UINT32_C(0x03800000), UINT32_C(0x000FCC00), UINT32_C(0x00007941), UINT32_C(0x00000000), UINT32_C(0x03800000), UINT32_C(0x000FDE00), UINT32_C(0x0000794D), UINT32_C(0x00000000),
+	UINT32_C(0x03800000), UINT32_C(0x000FDE00)
+};
+
+static uint64_t nv_align_up(uint64_t v, uint64_t a)
+{
+	return a <= 1u ? v : ((v + a - 1u) / a) * a;
+}
+
+static uint64_t nv_fnv1a_64(const uint32_t *w, uint32_t n)
+{
+	uint64_t h = UINT64_C(14695981039346656037);
+	uint32_t i;
+	for (i = 0; i < n; i++)
+		h = (h ^ (uint64_t)w[i]) * UINT64_C(1099511628211);
+	return h;
+}
+
+static uint32_t nv_pb_hdr(uint32_t mode, uint32_t method, uint32_t subch, uint32_t count)
+{
+	return (mode << 29) | (count << 16) | (subch << 13) | (method >> 2);
+}
+
+static uint64_t nv_gpfifo_turing(uint64_t addr, uint32_t bytes)
+{
+	uint32_t lo = (uint32_t)addr & UINT32_C(0xFFFFFFFC);
+	uint32_t hi = (uint32_t)((addr >> 32) & UINT64_C(0xFF)) | ((bytes >> 2) << 10);
+	return (uint64_t)lo | ((uint64_t)hi << 32);
+}
+
+static void nv_bits_set(uint32_t *words, uint32_t lo_bit, uint32_t hi_bit, uint64_t val)
+{
+	uint32_t b;
+	for (b = lo_bit; b <= hi_bit; b++, val >>= 1) {
+		uint32_t wi = b >> 5;
+		uint32_t mask = UINT32_C(1) << (b & 31u);
+		if (val & 1u)
+			words[wi] |= mask;
+		else
+			words[wi] &= ~mask;
+	}
+}
+
+static int nv_wait_sync_cpu(uint32_t h_device, uint32_t h_sync, uint64_t val, uint32_t timeout_ms)
+{
+	struct nv_wddm_waitcpu wc;
+	void *ev;
+	int32_t st;
+	uint32_t wr;
+	if (!h_device || !h_sync)
+		return 0;
+	ev = CreateEventW(NULL, 0, 0, NULL);
+	if (!ev)
+		return 0;
+	memset(&wc, 0, sizeof wc);
+	wc.h_device = h_device;
+	wc.object_count = 1u;
+	wc.object_handle_array = (uint64_t)(uintptr_t)&h_sync;
+	wc.fence_value_array = (uint64_t)(uintptr_t)&val;
+	wc.h_async_event = (uint64_t)(uintptr_t)ev;
+	st = g_nvk.wait_cpu(&wc);
+	if (st != 0) {
+		CloseHandle(ev);
+		return 0;
+	}
+	wr = WaitForSingleObject(ev, timeout_ms);
+	CloseHandle(ev);
+	return wr == 0u ? 1 : 0;
+}
+
+static void nv_bo_free(struct nv_slot_dev *nd, struct nv_bo *bo)
+{
+	if (!nd || !bo)
+		return;
+	if (bo->resident && nd->h_device && bo->handle) {
+		struct nv_wddm_evict ev;
+		memset(&ev, 0, sizeof ev);
+		ev.h_device = nd->h_device;
+		ev.num_allocations = 1u;
+		ev.allocation_list = (uint64_t)(uintptr_t)&bo->handle;
+		(void)g_nvk.evict(&ev);
+	}
+	if (bo->gpu_va && nd->h_adapter) {
+		struct nv_wddm_freeva fva;
+		memset(&fva, 0, sizeof fva);
+		fva.h_adapter = nd->h_adapter;
+		fva.base_address = bo->gpu_va;
+		fva.size = bo->size;
+		(void)g_nvk.free_gpu_va(&fva);
+	}
+	if (bo->locked && nd->h_device && bo->handle) {
+		struct nv_wddm_unlock2 ul;
+		ul.h_device = nd->h_device;
+		ul.h_allocation = bo->handle;
+		(void)g_nvk.unlock2(&ul);
+	}
+	if (nd->h_device && bo->handle) {
+		struct nv_wddm_destroyalloc2 da;
+		memset(&da, 0, sizeof da);
+		da.h_device = nd->h_device;
+		da.p_allocation_list = (uint64_t)(uintptr_t)&bo->handle;
+		da.allocation_count = 1u;
+		(void)g_nvk.destroy_alloc2(&da);
+	}
+	if (bo->sysmem && bo->cpu_va)
+		VirtualFree(bo->cpu_va, 0, 0x8000u);
+	memset(bo, 0, sizeof *bo);
+}
+
+static int nv_bo_finish_map(struct nv_slot_dev *nd, struct nv_bo *bo, uint32_t pages)
+{
+	struct nv_wddm_mapva mva;
+	struct nv_wddm_makeresident mr;
+	int32_t st;
+	memset(&mva, 0, sizeof mva);
+	mva.h_paging_queue = nd->h_paging_queue;
+	mva.h_allocation = bo->handle;
+	mva.size_in_pages = pages;
+	mva.protection = 1u; /* D3DDDI_ALLOCATION_PROTECTION_WRITE */
+	st = g_nvk.map_gpu_va(&mva);
+	if (st != 0 && st != 0x00000103)
+		return 0;
+	bo->gpu_va = mva.virtual_address;
+	if (!bo->gpu_va)
+		return 0;
+	if (mva.paging_fence_value > 0 && nd->h_paging_sync) {
+		if (!nv_wait_sync_cpu(nd->h_device, nd->h_paging_sync, mva.paging_fence_value, 2000u))
+			return 0;
+	}
+	memset(&mr, 0, sizeof mr);
+	mr.h_paging_queue = nd->h_paging_queue;
+	mr.num_allocations = 1u;
+	mr.allocation_list = (uint64_t)(uintptr_t)&bo->handle;
+	st = g_nvk.make_resident(&mr);
+	if (st != 0 && st != 0x00000103)
+		return 0;
+	bo->resident = 1;
+	if (mr.paging_fence_value > 0 && nd->h_paging_sync) {
+		if (!nv_wait_sync_cpu(nd->h_device, nd->h_paging_sync, mr.paging_fence_value, 2000u))
+			return 0;
+	}
+	return 1;
+}
+
+static int nv_bo_alloc(struct nv_slot_dev *nd, uint64_t size_bytes, int prefer_sysmem, struct nv_bo *out)
+{
+	uint64_t asize = nv_align_up(size_bytes ? size_bytes : 4096u, 4096u);
+	uint32_t pages = (uint32_t)(asize >> 12);
+	uint8_t pdd[0x24A];
+	memset(out, 0, sizeof *out);
+	if (pages == 0)
+		return 0;
+	if (prefer_sysmem) {
+		void *mem = VirtualAlloc(NULL, (size_t)asize, 0x3000u, 0x04u);
+		if (mem) {
+			struct nv_wddm_stdalloc sa;
+			struct nv_wddm_allocinfo2 ai;
+			struct nv_wddm_createalloc ca;
+			memset(&sa, 0, sizeof sa);
+			memset(&ai, 0, sizeof ai);
+			memset(&ca, 0, sizeof ca);
+			sa.type = 1u; /* EXISTINGHEAP */
+			sa.existing_heap_size = asize;
+			ai.p_system_mem = (uint64_t)(uintptr_t)mem;
+			ca.h_device = nd->h_device;
+			ca.p_standard_allocation = (uint64_t)(uintptr_t)&sa;
+			ca.num_allocations = 1u;
+			ca.p_allocation_info2 = (uint64_t)(uintptr_t)&ai;
+			ca.flags = 0x00010020u; /* StandardAllocation | ExistingSysMem */
+			if (g_nvk.create_alloc2(&ca) == 0 && ai.h_allocation) {
+				out->handle = ai.h_allocation;
+				out->size = asize;
+				out->cpu_va = mem;
+				out->sysmem = 1;
+				if (nv_bo_finish_map(nd, out, pages))
+					return 1;
+			} else {
+				VirtualFree(mem, 0, 0x8000u);
+			}
+			nv_bo_free(nd, out);
+		}
+	}
+	/* NVDX 0x24A descriptor fallback / command allocations (>= 0x20000 for 128 KiB alignment) */
+	{
+		struct nv_wddm_allocinfo2 ai;
+		struct nv_wddm_createalloc ca;
+		struct nv_wddm_lock2 lk;
+		if (asize < UINT64_C(0x20000)) {
+			asize = UINT64_C(0x20000);
+			pages = 32u;
+		}
+		memset(pdd, 0, sizeof pdd);
+		*(uint32_t *)(pdd + 0x000) = UINT32_C(0x4E564441);
+		*(uint32_t *)(pdd + 0x004) = UINT32_C(0x00010004);
+		*(uint32_t *)(pdd + 0x008) = UINT32_C(0x0000024A);
+		*(uint32_t *)(pdd + 0x00C) = UINT32_C(0x4E564458);
+		*(uint32_t *)(pdd + 0x014) = UINT32_C(0x00000100);
+		*(uint32_t *)(pdd + 0x020) = (uint32_t)asize;
+		*(uint32_t *)(pdd + 0x070) = UINT32_C(0x00020000);
+		*(uint32_t *)(pdd + 0x074) = UINT32_C(0x00020000);
+		*(uint32_t *)(pdd + 0x078) = UINT32_C(0x00020000);
+		*(uint32_t *)(pdd + 0x08C) = UINT32_C(0x00007810);
+		*(uint32_t *)(pdd + 0x090) = UINT32_C(0x00010000);
+		*(uint32_t *)(pdd + 0x110) = 1u;
+		*(uint32_t *)(pdd + 0x114) = 1u;
+		*(uint32_t *)(pdd + 0x120) = UINT32_C(0x00080000);
+		*(uint32_t *)(pdd + 0x1AC) = UINT32_C(0xFFFF0000);
+		*(uint32_t *)(pdd + 0x1B0) = UINT32_C(0x0000FFFF);
+		*(uint32_t *)(pdd + 0x1CC) = 1u;
+		memset(&ai, 0, sizeof ai);
+		memset(&ca, 0, sizeof ca);
+		ai.p_private_driver_data = (uint64_t)(uintptr_t)pdd;
+		ai.private_driver_data_size = (uint32_t)sizeof pdd;
+		ca.h_device = nd->h_device;
+		ca.num_allocations = 1u;
+		ca.p_allocation_info2 = (uint64_t)(uintptr_t)&ai;
+		ca.flags = 0x00004000u; /* ZEROED */
+		if (g_nvk.create_alloc2(&ca) != 0 || !ai.h_allocation)
+			return 0;
+		out->handle = ai.h_allocation;
+		out->size = asize;
+		memset(&lk, 0, sizeof lk);
+		lk.h_device = nd->h_device;
+		lk.h_allocation = ai.h_allocation;
+		if (g_nvk.lock2(&lk) != 0 || !lk.p_data) {
+			nv_bo_free(nd, out);
+			return 0;
+		}
+		out->cpu_va = (void *)(uintptr_t)lk.p_data;
+		out->locked = 1;
+		if (!nv_bo_finish_map(nd, out, pages)) {
+			nv_bo_free(nd, out);
+			return 0;
+		}
+		return 1;
+	}
+}
+
+static void nv_slot_dev_destroy(struct nv_slot_dev *nd)
+{
+	uint32_t i;
+	if (!nd)
+		return;
+	for (i = 0; i < nd->nkcache; i++)
+		free(nd->kcache[i].words);
+	if (nd->h_hw_queue && g_nvk.destroy_hwq) {
+		struct nv_wddm_handle_arg ha = {nd->h_hw_queue};
+		(void)g_nvk.destroy_hwq(&ha);
+	}
+	if (nd->h_context && g_nvk.destroy_ctx) {
+		struct nv_wddm_handle_arg ha = {nd->h_context};
+		(void)g_nvk.destroy_ctx(&ha);
+	}
+	nv_bo_free(nd, &nd->ssbo);
+	nv_bo_free(nd, &nd->kern);
+	nv_bo_free(nd, &nd->cmd);
+	nv_bo_free(nd, &nd->ring);
+	if (nd->h_fence && g_nvk.destroy_sync) {
+		struct nv_wddm_handle_arg ha = {nd->h_fence};
+		(void)g_nvk.destroy_sync(&ha);
+	}
+	if (nd->h_paging_queue && g_nvk.destroy_paging_queue) {
+		struct nv_wddm_handle_arg ha = {nd->h_paging_queue};
+		(void)g_nvk.destroy_paging_queue(&ha);
+	}
+	if (nd->h_device && g_nvk.destroy_device) {
+		struct nv_wddm_destroydev dd = {nd->h_device};
+		(void)g_nvk.destroy_device(&dd);
+	}
+	if (nd->h_adapter && g_nvk.close_adapter) {
+		struct nv_wddm_closeadapter ca = {nd->h_adapter};
+		(void)g_nvk.close_adapter(&ca);
+	}
+	memset(nd, 0, sizeof *nd);
+}
+
+static void nv_global_shutdown_locked(void)
+{
+	uint32_t i;
+	for (i = 0; i < CTIL_GPU_SLOTS_MAX; i++) {
+		nv_slot_dev_destroy(&g_nv_devs[i]);
+		g_nv_slot_set[i] = 0u;
+	}
+}
+
+static int g_nv_atexit_reg = 0;
+
+static void nv_atexit(void)
+{
+	gpu_lock();
+	nv_global_shutdown_locked();
+	gpu_unlock();
+}
+
+static int nv_query_umdriver(uint32_t h_adapter, uint32_t *arch_out, uint32_t *drv_out)
+{
+	uint32_t sizes[2] = {UINT32_C(0xCDF8), UINT32_C(0xC115)};
+	uint32_t s;
+	uint8_t *buf = (uint8_t *)calloc(1, sizes[0]);
+	if (!buf)
+		return 0;
+	for (s = 0; s < 2; s++) {
+		uint32_t sz = sizes[s];
+		struct nv_wddm_qai q;
+		memset(buf, 0, sz);
+		*(uint32_t *)(buf + 0) = UINT32_C(0x4E564441);
+		*(uint32_t *)(buf + 4) = UINT32_C(0x00010004);
+		*(uint32_t *)(buf + 8) = sz;
+		*(uint32_t *)(buf + 12) = UINT32_C(0x4E562A2A);
+		memset(&q, 0, sizeof q);
+		q.h_adapter = h_adapter;
+		q.type = 0u; /* KMTQAITYPE_UMDRIVERPRIVATE */
+		q.p_private_driver_data = (uint64_t)(uintptr_t)buf;
+		q.private_driver_data_size = sz;
+		if (g_nvk.query_adapter_info(&q) == 0) {
+			if (arch_out)
+				*arch_out = *(uint32_t *)(buf + 0x00ECu);
+			if (drv_out)
+				*drv_out = (sz >= UINT32_C(0xBCC4)) ? *(uint32_t *)(buf + 0xBCC0u) : 0u;
+			free(buf);
+			return 1;
+		}
+	}
+	free(buf);
+	return 0;
+}
+
+static uint32_t nv_query_vram_kb(uint32_t h_adapter)
+{
+	uint8_t buf[0x30u + 36u];
+	struct nv_wddm_escape esc;
+	memset(buf, 0, sizeof buf);
+	*(uint32_t *)(buf + 0x00) = UINT32_C(0x4E564441);
+	*(uint32_t *)(buf + 0x04) = UINT32_C(0x00010002);
+	*(uint32_t *)(buf + 0x08) = (uint32_t)sizeof buf;
+	*(uint32_t *)(buf + 0x0C) = UINT32_C(0x4E564B4D); /* NVKM */
+	*(uint32_t *)(buf + 0x10) = UINT32_C(0x01000012); /* GET_VRAM_MEMORY_INFO */
+	memset(&esc, 0, sizeof esc);
+	esc.h_adapter = h_adapter;
+	esc.p_private_driver_data = (uint64_t)(uintptr_t)buf;
+	esc.private_driver_data_size = (uint32_t)sizeof buf;
+	if (g_nvk.escape(&esc) != 0)
+		return 0u;
+	return *(uint32_t *)(buf + 0x30u);
+}
+
+static uint32_t nv_open_adapter_by_luid(uint32_t luid_lo, int32_t luid_hi)
+{
+	struct nv_wddm_adapterinfo ad[64];
+	struct nv_wddm_enumadapters2 req;
+	uint32_t chosen = 0u, i;
+	memset(ad, 0, sizeof ad);
+	memset(&req, 0, sizeof req);
+	req.num_adapters = 64u;
+	req.p_adapters = ad;
+	if (g_nvk.enum_adapters2(&req) != 0)
+		return 0u;
+	if (req.num_adapters > 64u)
+		req.num_adapters = 64u;
+	for (i = 0; i < req.num_adapters; i++) {
+		uint32_t h = ad[i].h_adapter;
+		if (!h)
+			continue;
+		if (!chosen && ad[i].luid_low == luid_lo && ad[i].luid_high == luid_hi) {
+			chosen = h;
+		} else {
+			struct nv_wddm_closeadapter ca = {h};
+			(void)g_nvk.close_adapter(&ca);
+		}
+	}
+	return chosen;
+}
+
+static struct nv_slot_dev *nv_get_slot_dev_locked(uint32_t slot_index)
+{
+	struct nv_slot_dev *nd;
+	uint32_t h_ad, k;
+	struct nv_wddm_createdev cd;
+	struct nv_wddm_createpq pq;
+	struct nv_wddm_createsync2 cs;
+	struct nv_wddm_createctxvirt cv;
+	struct nv_wddm_createhwq hq;
+	uint8_t *ctx_pdd;
+	uint8_t hq_pdd[0xB4];
+
+	if (slot_index >= CTIL_GPU_SLOTS_MAX || !g_nv_slot_set[slot_index])
+		return NULL;
+	nd = &g_nv_devs[slot_index];
+	if (nd->ready)
+		return nd;
+	if (!nv_kmt_load())
+		return NULL;
+	h_ad = nv_open_adapter_by_luid(g_nv_slot_luid_lo[slot_index], g_nv_slot_luid_hi[slot_index]);
+	if (!h_ad)
+		return NULL;
+	memset(nd, 0, sizeof *nd);
+	nd->h_adapter = h_ad;
+	memset(&cd, 0, sizeof cd);
+	cd.h_adapter = (uint64_t)h_ad;
+	if (g_nvk.create_device(&cd) != 0 || !cd.h_device)
+		goto fail;
+	nd->h_device = cd.h_device;
+
+	memset(&pq, 0, sizeof pq);
+	pq.h_device = nd->h_device;
+	if (g_nvk.create_paging_queue(&pq) != 0 || !pq.h_paging_queue)
+		goto fail;
+	nd->h_paging_queue = pq.h_paging_queue;
+	nd->h_paging_sync = pq.h_sync_object;
+
+	memset(&cs, 0, sizeof cs);
+	cs.h_device = nd->h_device;
+	cs.info_type = 5u; /* MONITORED_FENCE */
+	cs.engine_affinity = 1u;
+	if (g_nvk.create_sync2(&cs) != 0 || !cs.h_sync_object)
+		goto fail;
+	nd->h_fence = cs.h_sync_object;
+
+	if (!nv_bo_alloc(nd, NV_RING_BO_BYTES, 0, &nd->ring) ||
+	    !nv_bo_alloc(nd, NV_CMD_BO_BYTES, 0, &nd->cmd) ||
+	    !nv_bo_alloc(nd, NV_KERN_BO_BYTES, 0, &nd->kern))
+		goto fail;
+
+	ctx_pdd = (uint8_t *)calloc(1, 0x0C84u);
+	if (!ctx_pdd)
+		goto fail;
+	*(uint32_t *)(ctx_pdd + 0x000) = UINT32_C(0x4E564441);
+	*(uint32_t *)(ctx_pdd + 0x004) = UINT32_C(0x00010000);
+	*(uint32_t *)(ctx_pdd + 0x008) = UINT32_C(0x00000C84);
+	*(uint32_t *)(ctx_pdd + 0x00C) = UINT32_C(0x4E562A2A);
+	*(uint32_t *)(ctx_pdd + 0x010) = 5u;
+	*(uint32_t *)(ctx_pdd + 0x018) = 3u;
+	*(uint32_t *)(ctx_pdd + 0x01C) = 0x0Cu;
+	*(uint32_t *)(ctx_pdd + 0xC40) = GetCurrentProcessId();
+	for (k = 0; k < 6u; k++)
+		*(uint32_t *)(ctx_pdd + 0xC48u + k * 4u) = UINT32_C(0xFFFFFFFF);
+	*(uint32_t *)(ctx_pdd + 0xC74) = 1u;
+	memset(&cv, 0, sizeof cv);
+	cv.h_device = nd->h_device;
+	cv.engine_affinity = 1u;
+	cv.flags = 0x04u | 0x10u; /* DISABLE_GPU_TIMEOUT | HW_QUEUE_SUPPORTED */
+	cv.p_private_driver_data = (uint64_t)(uintptr_t)ctx_pdd;
+	cv.private_driver_data_size = 0x0C84u;
+	cv.client_hint = 5u; /* D3DKMT_CLIENTHINT_CUDA */
+	if (g_nvk.create_ctx_virt(&cv) != 0 || !cv.h_context) {
+		free(ctx_pdd);
+		goto fail;
+	}
+	free(ctx_pdd);
+	nd->h_context = cv.h_context;
+
+	memset(hq_pdd, 0, sizeof hq_pdd);
+	*(uint32_t *)(hq_pdd + 0x00) = UINT32_C(0x4E564441);
+	*(uint32_t *)(hq_pdd + 0x04) = UINT32_C(0x00010000);
+	*(uint32_t *)(hq_pdd + 0x08) = UINT32_C(0x000000B4);
+	*(uint32_t *)(hq_pdd + 0x0C) = UINT32_C(0x4E562A2A);
+	*(uint32_t *)(hq_pdd + 0x10) = UINT32_C(0x00000A00);
+	*(uint64_t *)(hq_pdd + 0x18) = nd->ring.gpu_va;
+	*(uint32_t *)(hq_pdd + 0x20) = NV_RING_ENTRIES * 8u;
+	*(uint32_t *)(hq_pdd + 0x24) = nd->ring.handle;
+	memset(&hq, 0, sizeof hq);
+	hq.h_hw_context = nd->h_context;
+	hq.flags = 1u;
+	hq.private_driver_data_size = (uint32_t)sizeof hq_pdd;
+	hq.p_private_driver_data = (uint64_t)(uintptr_t)hq_pdd;
+	if (g_nvk.create_hwq(&hq) != 0 || !hq.h_hw_queue)
+		goto fail;
+	nd->h_hw_queue = hq.h_hw_queue;
+	nd->h_hw_fence = hq.h_hw_queue_progress_fence;
+	nd->hw_fence_cpu_va = hq.fence_cpu_va;
+	nd->hw_fence_gpu_va = hq.fence_gpu_va;
+
+	/* Static 8-byte NVC56F_NON_STALL_INTERRUPT pushbuffer right after the 8 KiB ring */
+	{
+		uint32_t *intr = (uint32_t *)((uint8_t *)nd->ring.cpu_va + (NV_RING_ENTRIES * 8u));
+		intr[0] = nv_pb_hdr(1u, 0x0020u, 0u, 1u);
+		intr[1] = 0u;
+	}
+	if (!g_nv_atexit_reg) {
+		atexit(nv_atexit);
+		g_nv_atexit_reg = 1;
+	}
+	nd->ready = 1;
+	return nd;
+
+fail:
+	nv_slot_dev_destroy(nd);
+	return NULL;
+}
+
+static uint64_t nv_get_shader_va_locked(struct nv_slot_dev *nd, const uint32_t *words, uint32_t dwords)
+{
+	uint64_t h = nv_fnv1a_64(words, dwords);
+	uint64_t bytes = (uint64_t)dwords * 4u;
+	uint64_t aligned = nv_align_up(bytes, 256u);
+	uint32_t i;
+	for (i = 0; i < nd->nkcache; i++) {
+		if (nd->kcache[i].hash == h && nd->kcache[i].dwords == dwords &&
+		    memcmp(nd->kcache[i].words, words, (size_t)bytes) == 0)
+			return nd->kcache[i].va;
+	}
+	if (nd->nkcache >= NV_KERN_CACHE_CAP || nd->kern_top + aligned > nd->kern.size) {
+		for (i = 0; i < nd->nkcache; i++)
+			free(nd->kcache[i].words);
+		nd->nkcache = 0;
+		nd->kern_top = 0;
+		if (aligned > nd->kern.size)
+			return 0;
+	}
+	{
+		struct nv_kern_ent *ke = &nd->kcache[nd->nkcache];
+		ke->words = (uint32_t *)malloc((size_t)bytes);
+		if (!ke->words)
+			return 0;
+		memcpy(ke->words, words, (size_t)bytes);
+		memcpy((uint8_t *)nd->kern.cpu_va + nd->kern_top, words, (size_t)bytes);
+		ke->hash = h;
+		ke->dwords = dwords;
+		ke->va = nd->kern.gpu_va + nd->kern_top;
+		nd->kern_top += aligned;
+		nd->nkcache++;
+		return ke->va;
+	}
+}
+
+static int nv_ensure_ssbo_locked(struct nv_slot_dev *nd, uint32_t slot_index, uint64_t ssbo_needed, int for_resident)
+{
+	uint64_t alloc_bytes = ssbo_needed;
+	if (nd->ssbo.handle == 0 || nd->ssbo.size < ssbo_needed) {
+		if (for_resident && alloc_bytes < CTIL_RO_MIN_SSBO_BYTES)
+			alloc_bytes = CTIL_RO_MIN_SSBO_BYTES;
+		if (nd->ssbo.size > 0 && alloc_bytes < nd->ssbo.size * 2u)
+			alloc_bytes = nd->ssbo.size * 2u;
+		nv_bo_free(nd, &nd->ssbo);
+		if (!nv_bo_alloc(nd, alloc_bytes, 1, &nd->ssbo))
+			return 0;
+	}
+	if (slot_index < CTIL_GPU_SLOTS_MAX)
+		g_ro_arenas[slot_index].ssbo_cap_bytes = nd->ssbo.size;
+	return 1;
+}
+
+static int nv_launch_qmd_wait(struct nv_slot_dev *nd, uint64_t prog_va, uint32_t gx, uint32_t bx, uint32_t cb0_bytes,
+                              uint32_t gpr_count, uint64_t *gpu_fs_out)
+{
+	uint32_t *qmd = (uint32_t *)((uint8_t *)nd->cmd.cpu_va + NV_QMD_OFF);
+	uint32_t *pb = (uint32_t *)((uint8_t *)nd->cmd.cpu_va + NV_PB_OFF);
+	volatile uint64_t *ts0 = (volatile uint64_t *)((uint8_t *)nd->cmd.cpu_va + NV_TS_OFF);
+	volatile uint64_t *ts1 = (volatile uint64_t *)((uint8_t *)nd->cmd.cpu_va + NV_TS_OFF + 32u);
+	uint64_t cb0_va = nd->cmd.gpu_va + NV_CB0_OFF;
+	uint64_t qmd_va = nd->cmd.gpu_va + NV_QMD_OFF;
+	uint64_t pb_va = nd->cmd.gpu_va + NV_PB_OFF;
+	uint64_t ts0_va = nd->cmd.gpu_va + NV_TS_OFF;
+	uint64_t ts1_va = nd->cmd.gpu_va + NV_TS_OFF + 32u;
+	uint64_t intr_va = nd->ring.gpu_va + (NV_RING_ENTRIES * 8u);
+	uint32_t need = gpr_count + 2u;
+	uint32_t regs = ((need < 16u ? 16u : need) + 7u) & ~7u;
+	uint32_t sz4 = ((cb0_bytes + 15u) >> 4) & 0x1FFFu;
+	uint32_t slot, slot1, put, pi = 0;
+	uint64_t *ring = (uint64_t *)nd->ring.cpu_va;
+	uint64_t fid, max_inflight = NV_RING_ENTRIES >> 1;
+	uint8_t sub_pdd[0x180];
+	struct nv_wddm_submithwq shw;
+	int32_t st;
+	uint64_t got;
+
+	if (regs > 255u)
+		regs = 255u;
+	memset(qmd, 0, 256u);
+	nv_bits_set(qmd, 128u, 133u, 0x3Fu);
+	nv_bits_set(qmd, 134u, 134u, 1u);
+	nv_bits_set(qmd, 186u, 191u, 0x3Fu);
+	nv_bits_set(qmd, 256u, 287u, (prog_va >> 8) & UINT64_C(0xFFFFFFFF));
+	nv_bits_set(qmd, 368u, 369u, 1u); /* CWD_MEMBAR_L1_SYSMEMBAR */
+	nv_bits_set(qmd, 378u, 378u, 1u);
+	nv_bits_set(qmd, 382u, 382u, 1u);
+	nv_bits_set(qmd, 384u, 415u, gx);
+	nv_bits_set(qmd, 416u, 431u, 1u);
+	nv_bits_set(qmd, 448u, 463u, 1u);
+	nv_bits_set(qmd, 562u, 567u, 0x09u);
+	nv_bits_set(qmd, 569u, 574u, 0x1Au);
+	nv_bits_set(qmd, 576u, 579u, 0u);
+	nv_bits_set(qmd, 580u, 583u, 3u);
+	nv_bits_set(qmd, 592u, 607u, bx);
+	nv_bits_set(qmd, 608u, 623u, 1u);
+	nv_bits_set(qmd, 624u, 639u, 1u);
+	nv_bits_set(qmd, 648u, 656u, regs);
+	nv_bits_set(qmd, 657u, 662u, 0x09u);
+	nv_bits_set(qmd, 1536u, 1567u, prog_va & UINT64_C(0xFFFFFFFF));
+	nv_bits_set(qmd, 1568u, 1584u, (prog_va >> 32) & UINT64_C(0x1FFFF));
+	nv_bits_set(qmd, 1632u, 1640u, (prog_va >> 40) & UINT64_C(0x1FF));
+	nv_bits_set(qmd, 1641u, 1649u, 4u);
+	nv_bits_set(qmd, 1656u, 1663u, 0x89u);
+	if (cb0_bytes > 0) {
+		nv_bits_set(qmd, 640u, 640u, 1u);
+		nv_bits_set(qmd, 1024u, 1055u, cb0_va & UINT64_C(0xFFFFFFFF));
+		nv_bits_set(qmd, 1056u, 1072u, (cb0_va >> 32) & UINT64_C(0x1FFFF));
+		nv_bits_set(qmd, 1074u, 1074u, 1u);
+		nv_bits_set(qmd, 1075u, 1087u, sz4);
+	}
+
+	ts0[0] = 0u;
+	ts0[1] = 0u;
+	ts1[0] = 0u;
+	ts1[1] = 0u;
+
+	pb[pi++] = nv_pb_hdr(1u, 0x02A0u, 1u, 2u); /* SET_SHADER_SHARED_MEMORY_WINDOW */
+	pb[pi++] = 0u;
+	pb[pi++] = UINT32_C(0xFE000000);
+	pb[pi++] = nv_pb_hdr(1u, 0x07B0u, 1u, 2u); /* SET_SHADER_LOCAL_MEMORY_WINDOW */
+	pb[pi++] = 0u;
+	pb[pi++] = UINT32_C(0xFF000000);
+	if (gpu_fs_out) {
+		pb[pi++] = nv_pb_hdr(1u, 0x0010u, 0u, 4u); /* NVC56F_SEMAPHOREA..D (pre-TS) */
+		pb[pi++] = (uint32_t)(ts0_va >> 32);
+		pb[pi++] = (uint32_t)(ts0_va & UINT64_C(0xFFFFFFFF));
+		pb[pi++] = 1u;
+		pb[pi++] = UINT32_C(0x10000002);
+	}
+	pb[pi++] = nv_pb_hdr(1u, 0x1698u, 1u, 1u); /* INVALIDATE_SHADER_CACHES_NO_WFI */
+	pb[pi++] = 0x1011u;
+	pb[pi++] = nv_pb_hdr(1u, 0x02B4u, 1u, 1u); /* SEND_PCAS_A */
+	pb[pi++] = (uint32_t)(qmd_va >> 8);
+	pb[pi++] = nv_pb_hdr(1u, 0x02C0u, 1u, 1u); /* SEND_SIGNALING_PCAS2_B */
+	pb[pi++] = 3u;
+	if (gpu_fs_out) {
+		pb[pi++] = nv_pb_hdr(1u, 0x0010u, 0u, 4u); /* NVC56F_SEMAPHOREA..D (post-TS + WFI) */
+		pb[pi++] = (uint32_t)(ts1_va >> 32);
+		pb[pi++] = (uint32_t)(ts1_va & UINT64_C(0xFFFFFFFF));
+		pb[pi++] = 2u;
+		pb[pi++] = UINT32_C(0x10000002);
+	}
+	pb[pi++] = nv_pb_hdr(1u, 0x0010u, 0u, 4u); /* HwQueue progress fence release */
+	pb[pi++] = (uint32_t)(nd->hw_fence_gpu_va >> 32);
+	pb[pi++] = (uint32_t)(nd->hw_fence_gpu_va & UINT64_C(0xFFFFFFFF));
+	fid = nd->progress_id + 1u;
+	pb[pi++] = (uint32_t)fid;
+	pb[pi++] = UINT32_C(0x10000002);
+
+	slot = nd->ring_put % NV_RING_ENTRIES;
+	if (fid > max_inflight && nd->hw_fence_cpu_va) {
+		uint64_t need_f = fid - max_inflight;
+		uint32_t spins = 0u;
+		while (*(volatile uint64_t *)(uintptr_t)nd->hw_fence_cpu_va < need_f && spins < 2000000u)
+			spins++;
+		if (*(volatile uint64_t *)(uintptr_t)nd->hw_fence_cpu_va < need_f)
+			return 0;
+	}
+	ring[slot] = nv_gpfifo_turing(pb_va, pi * 4u);
+	slot1 = (slot + 1u == NV_RING_ENTRIES) ? 0u : (slot + 1u);
+	ring[slot1] = nv_gpfifo_turing(intr_va, 8u);
+	put = (slot1 + 1u == NV_RING_ENTRIES) ? 0u : (slot1 + 1u);
+	nd->ring_put = put;
+	nd->progress_id = fid;
+
+	memset(sub_pdd, 0, sizeof sub_pdd);
+	*(uint32_t *)(sub_pdd + 0x000) = UINT32_C(0x4E564441);
+	*(uint32_t *)(sub_pdd + 0x004) = UINT32_C(0x00010000);
+	*(uint32_t *)(sub_pdd + 0x00C) = UINT32_C(0x00000180);
+	*(uint32_t *)(sub_pdd + 0x010) = UINT32_C(0x00000020);
+	*(uint32_t *)(sub_pdd + 0x014) = 2u;
+	*(uint32_t *)(sub_pdd + 0x078) = put;
+	*(uint32_t *)(sub_pdd + 0x178) = UINT32_C(0x00000010);
+	memset(&shw, 0, sizeof shw);
+	shw.h_hw_queue = nd->h_hw_queue;
+	shw.hw_queue_progress_fence_id = fid;
+	shw.command_buffer = pb_va;
+	shw.command_length = 1u;
+	shw.private_driver_data_size = (uint32_t)sizeof sub_pdd;
+	shw.p_private_driver_data = (uint64_t)(uintptr_t)sub_pdd;
+	st = g_nvk.submit_hwq(&shw);
+	if (st != 0)
+		return 0;
+	if (!nv_wait_sync_cpu(nd->h_device, nd->h_hw_fence, fid, 2000u))
+		return 0;
+	got = *(volatile uint64_t *)(uintptr_t)nd->hw_fence_cpu_va;
+	if (got == UINT64_MAX || got < fid)
+		return 0;
+	if (gpu_fs_out) {
+		uint64_t t0_gpu = ts0[1], t1_gpu = ts1[1];
+		if (t1_gpu > t0_gpu)
+			*gpu_fs_out = sat_mul_u64(t1_gpu - t0_gpu, UINT64_C(1000000));
+		else
+			*gpu_fs_out = 0u;
+	}
+	return 1;
+}
+
+static uint32_t ctil_discover_nv(struct ctil_gpu_slot *out, uint32_t base_index, uint32_t max_slots)
+{
+	struct nv_wddm_adapterinfo adapters[64];
+	struct nv_wddm_enumadapters2 req;
+	uint32_t count = 0u, i;
+
+	if (!out || max_slots == 0 || !nv_kmt_load())
+		return 0u;
+	memset(adapters, 0, sizeof adapters);
+	memset(&req, 0, sizeof req);
+	req.num_adapters = 64u;
+	req.p_adapters = adapters;
+	if (g_nvk.enum_adapters2(&req) != 0)
+		return 0u;
+	if (req.num_adapters > 64u)
+		req.num_adapters = 64u;
+
+	for (i = 0; i < req.num_adapters; i++) {
+		uint32_t h = adapters[i].h_adapter;
+		struct nv_wddm_closeadapter ca;
+		struct nv_wddm_phys_ids ids;
+		struct nv_wddm_qai q;
+		uint32_t arch_id = 0u, drv_ver = 0u, vram_kb = 0u;
+		if (!h)
+			continue;
+		if (count < max_slots && base_index + count < CTIL_GPU_SLOTS_MAX) {
+			memset(&ids, 0, sizeof ids);
+			memset(&q, 0, sizeof q);
+			q.h_adapter = h;
+			q.type = 31u; /* PHYSICALADAPTERDEVICEIDS */
+			q.p_private_driver_data = (uint64_t)(uintptr_t)&ids;
+			q.private_driver_data_size = (uint32_t)sizeof ids;
+			if (g_nvk.query_adapter_info(&q) == 0 && ids.vendor_id == UINT32_C(0x10DE) &&
+			    nv_query_umdriver(h, &arch_id, &drv_ver) && arch_id == UINT32_C(0x0190)) {
+				struct ctil_gpu_slot *sl = &out[count];
+				vram_kb = nv_query_vram_kb(h);
+				memset(sl, 0, sizeof *sl);
+				sl->index = base_index + count;
+				sl->backend = "d3dkmt_nv";
+				sl->vendor_id = ids.vendor_id;
+				sl->device_id = ids.device_id;
+				sl->driver_version = drv_ver;
+				sl->tier = CTIL_GPU_TIER_RAW;
+				sl->shadowed = 0u;
+				sl->discrete = 1u;
+				sl->uma = 0u;
+				sl->int64_ok = 1u;
+				sl->ban_opsrem = 0u;
+				sl->compute_queues = 1u;
+				sl->shared_mem_bytes = 49152u;
+				sl->max_wg_invocations = 1024u;
+				sl->subgroup_size = 32u;
+				sl->wg_size = 64u;
+				sl->vram_mib = vram_kb >> 10;
+				snprintf(sl->name, sizeof sl->name, "NVIDIA SM89 raw (D3DKMT, 0x%04x)", ids.device_id);
+				g_nv_slot_luid_lo[sl->index] = adapters[i].luid_low;
+				g_nv_slot_luid_hi[sl->index] = adapters[i].luid_high;
+				g_nv_slot_set[sl->index] = 1u;
+				count++;
+			}
+		}
+		ca.h_adapter = h;
+		(void)g_nvk.close_adapter(&ca);
+	}
+	return count;
+}
+
+static int nv_run_probe_once(struct nv_slot_dev *nd, uint64_t shader_va, uint32_t gpr_count, uint32_t groups_x,
+                             uint32_t iters, uint32_t n_items, uint64_t *wall_ns_out, uint64_t *gpu_fs_out)
+{
+	uint32_t *cb0 = (uint32_t *)((uint8_t *)nd->cmd.cpu_va + NV_CB0_OFF);
+	uint64_t t0, t1;
+	uint64_t gfs = 0u;
+	memset(cb0, 0, 128u);
+	cb0[0] = (uint32_t)(nd->ssbo.gpu_va & UINT64_C(0xFFFFFFFF));
+	cb0[1] = (uint32_t)(nd->ssbo.gpu_va >> 32);
+	cb0[16] = iters;
+	cb0[17] = n_items;
+	t0 = probe_now_ns();
+	if (!nv_launch_qmd_wait(nd, shader_va, groups_x, 64u, 128u, gpr_count, gpu_fs_out ? &gfs : NULL))
+		return 0;
+	t1 = probe_now_ns();
+	if (wall_ns_out)
+		*wall_ns_out = t1 > t0 ? (t1 - t0) : 1u;
+	if (gpu_fs_out) {
+		if (gfs > 0)
+			*gpu_fs_out = gfs;
+		else
+			*gpu_fs_out = sat_mul_u64(t1 > t0 ? (t1 - t0) : 1u, UINT64_C(1000000));
+	}
+	return 1;
+}
+
+static uint32_t ctil_probe_nv(uint32_t slot_index, struct ctil_gpu_probe *out, uint32_t max_slots)
+{
+	uint32_t s, count = 0u;
+	if (!out || max_slots == 0 || !nv_kmt_load())
+		return 0u;
+	for (s = 0; s < CTIL_GPU_SLOTS_MAX && count < max_slots; s++) {
+		struct nv_slot_dev *nd;
+		struct ctil_gpu_probe *pr;
+		uint64_t shader_va;
+		uint64_t samples[PROBE_RUNS];
+		uint64_t launch_fs = 0, wg_fs = 0, op_fs = 0, lane_fs = 0, stage_mbps = 0, copy_mbps = 0;
+		uint32_t gprs = nv_sm89_probe[1];
+		uint32_t dwords = (uint32_t)(sizeof nv_sm89_probe / sizeof nv_sm89_probe[0]) - 2u;
+		uint32_t r, i;
+		const uint32_t n_wgs = 64u;
+		const uint32_t n_items = n_wgs * 64u;
+		const uint32_t big_wgs = 1024u;
+		uint8_t used_ts = 1u;
+
+		if (!g_nv_slot_set[s])
+			continue;
+		if (slot_index != UINT32_MAX && s != slot_index)
+			continue;
+		nd = nv_get_slot_dev_locked(s);
+		if (!nd)
+			continue;
+		if (!nv_ensure_ssbo_locked(nd, s, (uint64_t)big_wgs * 64u * 4u, 0))
+			continue;
+		shader_va = nv_get_shader_va_locked(nd, nv_sm89_probe + 2u, dwords);
+		if (!shader_va)
+			continue;
+
+		pr = &out[count];
+		memset(pr, 0, sizeof *pr);
+		pr->index = s;
+
+		/* Correctness check on 4096 lanes against probe_alu_ref_item(i, PROBE_ALU_ITERS) */
+		if (!nv_run_probe_once(nd, shader_va, gprs, n_wgs, PROBE_ALU_ITERS, n_items, NULL, NULL))
+			continue;
+		{
+			const uint32_t *got = (const uint32_t *)nd->ssbo.cpu_va;
+			for (i = 0; i < n_items; i++) {
+				if (got[i] != probe_alu_ref_item(i, PROBE_ALU_ITERS))
+					break;
+			}
+			if (i < n_items)
+				continue;
+		}
+
+		for (r = 0; r < PROBE_WARM_DISPATCHES; r++)
+			(void)nv_run_probe_once(nd, shader_va, gprs, big_wgs, PROBE_ALU_ITERS, big_wgs * 64u, NULL, NULL);
+
+		/* Probe A: noop launch round-trip latency */
+		{
+			uint64_t best_ns = UINT64_MAX;
+			for (r = 0; r < PROBE_LAUNCH_RUNS; r++) {
+				uint64_t sub[PROBE_RUNS];
+				uint32_t k;
+				for (k = 0; k < PROBE_RUNS; k++) {
+					uint64_t wns = 0;
+					(void)nv_run_probe_once(nd, shader_va, gprs, 1u, 0u, 64u, &wns, NULL);
+					sub[k] = wns;
+				}
+				{
+					uint64_t med = probe_median_u64(sub, PROBE_RUNS);
+					if (med < best_ns)
+						best_ns = med;
+				}
+			}
+			launch_fs = sat_mul_u64(best_ns, UINT64_C(1000000));
+		}
+
+		/* Probe B: saturated throughput */
+		{
+			uint64_t gfs_lo[PROBE_RUNS], gfs_hi[PROBE_RUNS];
+			uint64_t med_lo, med_hi, delta_fs;
+			const uint32_t it_lo = PROBE_ALU_ITERS, it_hi = PROBE_ALU_ITERS * 8u;
+			for (r = 0; r < PROBE_RUNS; r++) {
+				uint64_t raw_gfs = 0u;
+				(void)nv_run_probe_once(nd, shader_va, gprs, big_wgs, it_lo, big_wgs * 64u, NULL, &raw_gfs);
+				gfs_lo[r] = raw_gfs;
+				(void)nv_run_probe_once(nd, shader_va, gprs, big_wgs, it_hi, big_wgs * 64u, NULL, &gfs_hi[r]);
+			}
+			med_lo = probe_median_u64(gfs_lo, PROBE_RUNS);
+			med_hi = probe_median_u64(gfs_hi, PROBE_RUNS);
+			delta_fs = med_hi > med_lo ? (med_hi - med_lo) : (med_hi ? med_hi : UINT64_C(1000000));
+			{
+				uint64_t total_ops = (uint64_t)big_wgs * UINT64_C(64) * (uint64_t)(it_hi - it_lo) * UINT64_C(4);
+				op_fs = delta_fs / total_ops;
+				if (op_fs == 0)
+					op_fs = 1u;
+				wg_fs = sat_mul_u64(op_fs, UINT64_C(64) * (uint64_t)PROBE_ALU_ITERS * UINT64_C(4));
+			}
+		}
+
+		/* Probe D: single-lane dependent chain latency */
+		{
+			uint64_t gfs_s[PROBE_RUNS], gfs_l[PROBE_RUNS];
+			uint64_t med_s, med_l, df;
+			for (r = 0; r < PROBE_RUNS; r++) {
+				(void)nv_run_probe_once(nd, shader_va, gprs, 1u, PROBE_ALU_ITERS, 64u, NULL, &gfs_s[r]);
+				(void)nv_run_probe_once(nd, shader_va, gprs, 1u, PROBE_LANE_ITERS, 64u, NULL, &gfs_l[r]);
+			}
+			med_s = probe_median_u64(gfs_s, PROBE_RUNS);
+			med_l = probe_median_u64(gfs_l, PROBE_RUNS);
+			df = med_l > med_s ? (med_l - med_s) : (med_l ? med_l : UINT64_C(1000000));
+			lane_fs = df / ((uint64_t)(PROBE_LANE_ITERS - PROBE_ALU_ITERS) * UINT64_C(4));
+			if (lane_fs == 0)
+				lane_fs = op_fs;
+		}
+
+		/* Probe C: host -> SSBO write bandwidth (4 MiB or available SSBO size) */
+		{
+			size_t cbytes = nd->ssbo.size >= (4u << 20) ? (4u << 20) : (size_t)nd->ssbo.size;
+			uint8_t *tmp = (uint8_t *)malloc(cbytes);
+			if (tmp) {
+				memset(tmp, 0x5A, cbytes);
+				for (r = 0; r < PROBE_RUNS; r++) {
+					uint64_t t0 = probe_now_ns();
+					memcpy(nd->ssbo.cpu_va, tmp, cbytes);
+					uint64_t t1 = probe_now_ns();
+					samples[r] = t1 > t0 ? (t1 - t0) : 1u;
+				}
+				free(tmp);
+				{
+					uint64_t med_ns = probe_median_u64(samples, PROBE_RUNS);
+					stage_mbps = med_ns ? ((uint64_t)cbytes * UINT64_C(1000)) / med_ns : UINT64_C(10000);
+					copy_mbps = stage_mbps;
+				}
+			}
+		}
+
+		pr->ok = 1u;
+		pr->used_timestamp = used_ts;
+		pr->launch_fs = launch_fs;
+		pr->wg_fs = wg_fs;
+		pr->op_fs = op_fs;
+		pr->lane_fs = lane_fs;
+		pr->copy_mbps = copy_mbps;
+		pr->stage_mbps = stage_mbps;
+		pr->cost_fs = launch_fs + sat_mul_u64(UINT64_C(64), wg_fs);
+		pr->wg_size = 64u;
+		pr->warm_dispatches = PROBE_WARM_DISPATCHES;
+		pr->launch_runs = PROBE_LAUNCH_RUNS;
+		count++;
+	}
+	return count;
+}
+
+static int nv_exec_cached(uint32_t slot_index, const uint32_t *blob_words, uint32_t blob_word_count,
+                          uint32_t wg_size, const uint32_t *u0_words, uint32_t u0_word_count,
+                          uint32_t *buf_words, uint32_t buf_word_count, uint32_t readback_word_count,
+                          uint32_t ssbo_min_words, const struct ctil_gpu_ro_upload *ro_uploads,
+                          uint32_t nro_uploads, uint32_t groups_x)
+{
+	struct nv_slot_dev *nd;
+	uint32_t gprs, code_dwords, k;
+	uint32_t rb_words = (readback_word_count > 0 && readback_word_count < buf_word_count)
+	                        ? readback_word_count
+	                        : buf_word_count;
+	uint64_t buf_bytes = (uint64_t)buf_word_count * 4u;
+	uint64_t rb_bytes = (uint64_t)rb_words * 4u;
+	uint64_t ssbo_needed = buf_bytes;
+	uint64_t shader_va;
+	uint32_t *cb0;
+	uint64_t t0, t1;
+	int ok = 0;
+
+	if (!blob_words || blob_word_count < 3u || blob_words[0] != NV_BLOB_MAGIC ||
+	    !buf_words || buf_word_count == 0 || groups_x == 0 || nro_uploads > CTIL_RO_CACHE_MAX)
+		return 0;
+	gprs = blob_words[1] & 0xFFFFu;
+	code_dwords = blob_word_count - 2u;
+	if (ssbo_min_words > 0 && (uint64_t)ssbo_min_words * 4u > ssbo_needed)
+		ssbo_needed = (uint64_t)ssbo_min_words * 4u;
+	for (k = 0; k < nro_uploads; k++) {
+		uint64_t eb = (uint64_t)(ro_uploads[k].vram_word_off + ro_uploads[k].word_count) * 4u;
+		if (eb > ssbo_needed)
+			ssbo_needed = eb;
+	}
+
+	gpu_lock();
+	nd = nv_get_slot_dev_locked(slot_index);
+	if (!nd)
+		goto out;
+	if (!nv_ensure_ssbo_locked(nd, slot_index, ssbo_needed, ssbo_min_words > 0 || nro_uploads > 0))
+		goto out;
+	shader_va = nv_get_shader_va_locked(nd, blob_words + 2u, code_dwords);
+	if (shader_va == 0)
+		goto out;
+
+	memcpy(nd->ssbo.cpu_va, buf_words, (size_t)buf_bytes);
+	for (k = 0; k < nro_uploads; k++)
+		ro_pack_upload((uint32_t *)nd->ssbo.cpu_va + ro_uploads[k].vram_word_off, &ro_uploads[k]);
+
+	/* sm89grv c[0] ABI: c[0][0..63] = 8 x 64-bit binding VAs; c[0][64..127] = params 0..15 */
+	cb0 = (uint32_t *)((uint8_t *)nd->cmd.cpu_va + NV_CB0_OFF);
+	memset(cb0, 0, 128u);
+	for (k = 0; k < 8u; k++) {
+		cb0[k * 2u] = (uint32_t)(nd->ssbo.gpu_va & UINT64_C(0xFFFFFFFF));
+		cb0[k * 2u + 1u] = (uint32_t)(nd->ssbo.gpu_va >> 32);
+	}
+	if (u0_words && u0_word_count > 0) {
+		uint32_t np = u0_word_count < 16u ? u0_word_count : 16u;
+		for (k = 0; k < np; k++)
+			cb0[16u + k] = u0_words[k];
+	}
+
+	t0 = probe_now_ns();
+	if (!nv_launch_qmd_wait(nd, shader_va, groups_x, wg_size ? wg_size : 64u, 128u, gprs ? gprs : 16u, NULL))
+		goto out;
+	t1 = probe_now_ns();
+	g_last_vk_exec_ns = t1 > t0 ? (t1 - t0) : 0u;
+
+	memcpy(buf_words, nd->ssbo.cpu_va, (size_t)rb_bytes);
+	ok = 1;
+
+out:
+	gpu_unlock();
+	return ok;
+}
+
+struct nv_launch_handle {
+	int executed;
+};
+
+static int nv_backend_upload(void **handle, const struct ctil_gpu_launch_req *req)
+{
+	struct nv_launch_handle *h;
+	if (!handle || !req || !req->blob || !req->blob->code || req->blob->code_bytes < 12u)
+		return 0;
+	h = (struct nv_launch_handle *)calloc(1, sizeof *h);
+	if (!h)
+		return 0;
+	*handle = h;
+	return 1;
+}
+
+static int nv_backend_launch(void *handle, const struct ctil_gpu_launch_req *req)
+{
+	struct nv_launch_handle *h = (struct nv_launch_handle *)handle;
+	if (!h || !req || !req->blob || !req->blob->code)
+		return 0;
+	if (!nv_exec_cached(req->slot_index, (const uint32_t *)req->blob->code, req->blob->code_bytes / 4u,
+	                    req->wg_size, req->u0_words, req->u0_word_count, req->buf_words, req->buf_word_count,
+	                    req->readback_word_count, req->ssbo_min_words, req->ro_uploads, req->nro_uploads,
+	                    req->groups_x))
+		return 0;
+	h->executed = 1;
+	return 1;
+}
+
+static int nv_backend_readback(void *handle, struct ctil_gpu_launch_req *req)
+{
+	struct nv_launch_handle *h = (struct nv_launch_handle *)handle;
+	(void)req;
+	return h && h->executed ? 1 : 0;
+}
+
+static uint32_t nv_backend_counter(void *handle, const struct ctil_gpu_launch_req *req)
+{
+	(void)handle;
+	return (req && req->buf_words && req->buf_word_count > 0) ? req->buf_words[0] : 0u;
+}
+
+static void nv_backend_finish(void *handle)
+{
+	free(handle);
+}
+
+static const struct ctil_gpu_backend_ops g_nv_backend_ops = {
+	"d3dkmt_nv",
+	nv_backend_upload,
+	nv_backend_launch,
+	nv_backend_readback,
+	nv_backend_counter,
+	nv_backend_finish
+};
+#else
+static uint32_t ctil_discover_nv(struct ctil_gpu_slot *out, uint32_t base_index, uint32_t max_slots)
+{
+	(void)out;
+	(void)base_index;
+	(void)max_slots;
+	return 0u;
+}
+static uint32_t ctil_probe_nv(uint32_t slot_index, struct ctil_gpu_probe *out, uint32_t max_slots)
+{
+	(void)slot_index;
+	(void)out;
+	(void)max_slots;
+	return 0u;
+}
+static void nv_global_shutdown_locked(void) {}
 #endif
 
 #if !defined(CTIL_NO_GPU) && !defined(__XCC__) && defined(CTIL_HAVE_VULKAN_H)
@@ -2714,6 +4220,8 @@ uint32_t ctil_gpu_discover(struct ctil_gpu_slot *out, uint32_t max_slots)
 	n += ctil_discover_vk(out, max_slots);
 	if (n < max_slots)
 		n += ctil_discover_amdgpu(out + n, n, max_slots - n);
+	if (n < max_slots)
+		n += ctil_discover_nv(out + n, n, max_slots - n);
 	return n;
 }
 
@@ -2725,6 +4233,8 @@ uint32_t ctil_gpu_probe(uint32_t slot_index, struct ctil_gpu_probe *out, uint32_
 	n += ctil_probe_vk(slot_index, out, max_slots);
 	if (n < max_slots)
 		n += ctil_probe_amdgpu(slot_index, out + n, max_slots - n);
+	if (n < max_slots)
+		n += ctil_probe_nv(slot_index, out + n, max_slots - n);
 	return n;
 }
 
@@ -2894,6 +4404,7 @@ static void vk_global_atexit(void)
 		ro_arena_reset_locked(i, 0);
 	}
 	amd_global_shutdown_locked();
+	nv_global_shutdown_locked();
 	if (g_vk.vs_open) {
 		vk_session_close(&g_vk.vs);
 		g_vk.vs_open = 0;
@@ -3683,16 +5194,24 @@ int ctil_gpu_dispatch(const struct ctil_gpu_dispatch_desc *desc)
 
 uint32_t ctil_gpu_discover(struct ctil_gpu_slot *out, uint32_t max_slots)
 {
+	uint32_t n = 0;
 	if (!out || max_slots == 0)
 		return 0;
-	return ctil_discover_amdgpu(out, 0u, max_slots);
+	n += ctil_discover_amdgpu(out, 0u, max_slots);
+	if (n < max_slots)
+		n += ctil_discover_nv(out + n, n, max_slots - n);
+	return n;
 }
 
 uint32_t ctil_gpu_probe(uint32_t slot_index, struct ctil_gpu_probe *out, uint32_t max_slots)
 {
+	uint32_t n = 0;
 	if (!out || max_slots == 0)
 		return 0;
-	return ctil_probe_amdgpu(slot_index, out, max_slots);
+	n += ctil_probe_amdgpu(slot_index, out, max_slots);
+	if (n < max_slots)
+		n += ctil_probe_nv(slot_index, out + n, max_slots - n);
+	return n;
 }
 
 int ctil_gpu_dispatch(const struct ctil_gpu_dispatch_desc *desc)
@@ -3854,6 +5373,10 @@ static void gpu_ensure_default_backends_locked(void)
 #ifdef CTIL_HAVE_AMDGPU_DRM
 		if (g_gpu_nbackends < CTIL_GPU_BACKENDS_MAX)
 			g_gpu_backends[g_gpu_nbackends++] = &g_amdgpu_backend_ops;
+#endif
+#if defined(_WIN32) && !defined(CTIL_NO_GPU) && !defined(__XCC__)
+		if (g_gpu_nbackends < CTIL_GPU_BACKENDS_MAX)
+			g_gpu_backends[g_gpu_nbackends++] = &g_nv_backend_ops;
 #endif
 	}
 }

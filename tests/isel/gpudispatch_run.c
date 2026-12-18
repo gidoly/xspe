@@ -94,7 +94,7 @@ static void verify_midbatch_pre_cpu(void)
 
 static int is_real_gpu_backend(const char *b)
 {
-	return b && (strcmp(b, "vk") == 0 || strcmp(b, "amdgpu") == 0);
+	return b && (strcmp(b, "vk") == 0 || strcmp(b, "amdgpu") == 0 || strcmp(b, "d3dkmt_nv") == 0);
 }
 
 static int has_viable_vk_compute(void)
@@ -778,6 +778,208 @@ int main(void)
 				}
 			}
 			printf("PASS: raw RDNA2 (amdgpu) silicon backend verified on slot %u\n", amd_slot);
+		}
+	}
+
+	/* (l) Raw Windows NVIDIA D3DKMT (d3dkmt_nv) SM89 compute backend alongside Vulkan */
+	{
+		struct ctil_gpu_slot nv_slots[CTIL_GPU_SLOTS_MAX];
+		uint32_t n_slots = ctil_gpu_discover(nv_slots, CTIL_GPU_SLOTS_MAX);
+		uint32_t si, nv_slot = UINT32_MAX;
+		for (si = 0; si < n_slots; si++) {
+			if (nv_slots[si].backend && strcmp(nv_slots[si].backend, "d3dkmt_nv") == 0 &&
+			    !nv_slots[si].shadowed && nv_slots[si].compute_queues > 0) {
+				nv_slot = nv_slots[si].index;
+				break;
+			}
+		}
+		if (nv_slot != UINT32_MAX) {
+			/* sm89grv test kernel (GPRs=16, 40 insns = 160 dwords):
+			 * gid = group_id.x * 64 + local_id.x;
+			 * if (gid < p0) b0[gid] = ((b0[p1 + gid] ^ p3) + p4) ^ b0[p2 + (gid & 255)]. */
+			static const uint32_t nv_sm89_test[] = {
+				UINT32_C(0x534D3839), 16u, UINT32_C(0x00067A02), UINT32_C(0x00000000),
+				UINT32_C(0x00000F00), UINT32_C(0x000E1E00), UINT32_C(0x00077A02), UINT32_C(0x00000100),
+				UINT32_C(0x00000F00), UINT32_C(0x000E1E00), UINT32_C(0x00087919), UINT32_C(0x00000000),
+				UINT32_C(0x00002100), UINT32_C(0x000E1E00), UINT32_C(0x00097919), UINT32_C(0x00000000),
+				UINT32_C(0x00002500), UINT32_C(0x000E1E00), UINT32_C(0x000A7A02), UINT32_C(0x00001000),
+				UINT32_C(0x00000F00), UINT32_C(0x000E1E00), UINT32_C(0x000B7A02), UINT32_C(0x00001100),
+				UINT32_C(0x00000F00), UINT32_C(0x000E1E00), UINT32_C(0x000C7A02), UINT32_C(0x00001200),
+				UINT32_C(0x00000F00), UINT32_C(0x000E1E00), UINT32_C(0x000D7A02), UINT32_C(0x00001300),
+				UINT32_C(0x00000F00), UINT32_C(0x000E1E00), UINT32_C(0x000E7A02), UINT32_C(0x00001400),
+				UINT32_C(0x00000F00), UINT32_C(0x000E1E00), UINT32_C(0x00047802), UINT32_C(0x00000006),
+				UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x090F7219), UINT32_C(0x00000004),
+				UINT32_C(0x000004FF), UINT32_C(0x001FCC00), UINT32_C(0x0F097210), UINT32_C(0x00000008),
+				UINT32_C(0x07FFE0FF), UINT32_C(0x000FCC00), UINT32_C(0x0900720C), UINT32_C(0x0000000A),
+				UINT32_C(0x03F21070), UINT32_C(0x000FD000), UINT32_C(0x00007945), UINT32_C(0x00000180),
+				UINT32_C(0x03800000), UINT32_C(0x000FCC00), UINT32_C(0x00007947), UINT32_C(0x00000170),
+				UINT32_C(0x04800000), UINT32_C(0x000FDE00), UINT32_C(0x0B087210), UINT32_C(0x00000009),
+				UINT32_C(0x07FFE0FF), UINT32_C(0x000FCC00), UINT32_C(0x00047802), UINT32_C(0x00000002),
+				UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x080A7219), UINT32_C(0x00000004),
+				UINT32_C(0x000004FF), UINT32_C(0x000FCC00), UINT32_C(0x06007210), UINT32_C(0x0000000A),
+				UINT32_C(0x07F1E0FF), UINT32_C(0x000FC800), UINT32_C(0x07017210), UINT32_C(0x000000FF),
+				UINT32_C(0x07FE04FF), UINT32_C(0x000FCC00), UINT32_C(0x00087981), UINT32_C(0x0000003F),
+				UINT32_C(0x0C1F4900), UINT32_C(0x000E1E00), UINT32_C(0x00047802), UINT32_C(0x000000FF),
+				UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x090A7212), UINT32_C(0x00000004),
+				UINT32_C(0x078EC0FF), UINT32_C(0x000FCC00), UINT32_C(0x0C0B7210), UINT32_C(0x0000000A),
+				UINT32_C(0x07FFE0FF), UINT32_C(0x000FCC00), UINT32_C(0x00047802), UINT32_C(0x00000002),
+				UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x0B0A7219), UINT32_C(0x00000004),
+				UINT32_C(0x000004FF), UINT32_C(0x000FCC00), UINT32_C(0x06007210), UINT32_C(0x0000000A),
+				UINT32_C(0x07F1E0FF), UINT32_C(0x000FC800), UINT32_C(0x07017210), UINT32_C(0x000000FF),
+				UINT32_C(0x07FE04FF), UINT32_C(0x000FCC00), UINT32_C(0x000B7981), UINT32_C(0x0000003F),
+				UINT32_C(0x0C1F4900), UINT32_C(0x000E1E00), UINT32_C(0x080A7212), UINT32_C(0x0000000D),
+				UINT32_C(0x078E3CFF), UINT32_C(0x001FCC00), UINT32_C(0x0A087210), UINT32_C(0x0000000E),
+				UINT32_C(0x07FFE0FF), UINT32_C(0x000FCC00), UINT32_C(0x080A7212), UINT32_C(0x0000000B),
+				UINT32_C(0x078E3CFF), UINT32_C(0x000FCC00), UINT32_C(0x00047802), UINT32_C(0x00000002),
+				UINT32_C(0x00000F00), UINT32_C(0x000FCC00), UINT32_C(0x09087219), UINT32_C(0x00000004),
+				UINT32_C(0x000004FF), UINT32_C(0x000FCC00), UINT32_C(0x06007210), UINT32_C(0x00000008),
+				UINT32_C(0x07F1E0FF), UINT32_C(0x000FC800), UINT32_C(0x07017210), UINT32_C(0x000000FF),
+				UINT32_C(0x07FE04FF), UINT32_C(0x000FCC00), UINT32_C(0x00007986), UINT32_C(0x0000000A),
+				UINT32_C(0x0C11493F), UINT32_C(0x0001DE00), UINT32_C(0x00007947), UINT32_C(0x00000000),
+				UINT32_C(0x03800000), UINT32_C(0x000FCC00), UINT32_C(0x00007941), UINT32_C(0x00000000),
+				UINT32_C(0x03800000), UINT32_C(0x000FDE00), UINT32_C(0x0000794D), UINT32_C(0x00000000),
+				UINT32_C(0x03800000), UINT32_C(0x000FDE00)
+			};
+			struct ctil_gpu_probe np;
+			const struct ctil_gpu_backend_ops *nv_ops;
+			struct ctil_gpu_kernel_blob nv_blob;
+			struct ctil_gpu_ro_upload nv_ro;
+			struct ctil_gpu_launch_req req;
+			uint32_t u0[5];
+			uint32_t tbl[256];
+			const uint32_t n_items = 16384u;
+			uint32_t *buf_words;
+			void *h = NULL;
+
+			memset(&np, 0, sizeof np);
+			if (ctil_gpu_probe(nv_slot, &np, 1u) != 1u || !np.ok || np.index != nv_slot ||
+			    np.wg_size == 0 || np.launch_fs == 0 || np.op_fs == 0) {
+				fprintf(stderr, "FAIL(l-probe): d3dkmt_nv probe failed on slot %u\n", nv_slot);
+				return 1;
+			}
+			nv_ops = ctil_gpu_find_backend("d3dkmt_nv");
+			if (!nv_ops) {
+				fprintf(stderr, "FAIL(l-ops): d3dkmt_nv backend ops not registered\n");
+				return 1;
+			}
+			buf_words = (uint32_t *)calloc((size_t)(n_items * 2u + 256u), sizeof(uint32_t));
+			if (!buf_words) {
+				fprintf(stderr, "FAIL(l-alloc): calloc failed\n");
+				return 1;
+			}
+			for (i = 0; i < n_items; i++)
+				buf_words[n_items + i] = i * UINT32_C(2654435761) + UINT32_C(0x13579BDF);
+			for (i = 0; i < 256u; i++)
+				tbl[i] = i * UINT32_C(0x01010101) ^ UINT32_C(0xA5A55A5A);
+
+			memset(&nv_blob, 0, sizeof nv_blob);
+			nv_blob.backend = "d3dkmt_nv";
+			nv_blob.code = nv_sm89_test;
+			nv_blob.code_bytes = (uint32_t)sizeof nv_sm89_test;
+			nv_blob.ban_opsrem_ok = 1u;
+			nv_blob.max_u0_params = 16u;
+
+			/* 1. Cold dispatch + RO upload (>128 KiB total SSBO) + partial readback */
+			u0[0] = n_items;
+			u0[1] = n_items;
+			u0[2] = n_items * 2u;
+			u0[3] = UINT32_C(0x12345678);
+			u0[4] = UINT32_C(0x00001001);
+			memset(&nv_ro, 0, sizeof nv_ro);
+			nv_ro.host_ptr = tbl;
+			nv_ro.eff_len = 256u;
+			nv_ro.elem_bytes = 4u;
+			nv_ro.vram_word_off = n_items * 2u;
+			nv_ro.word_count = 256u;
+			nv_ro.epoch = 1u;
+
+			memset(&req, 0, sizeof req);
+			req.slot_index = nv_slot;
+			req.blob = &nv_blob;
+			req.wg_size = 64u;
+			req.u0_words = u0;
+			req.u0_word_count = 5u;
+			req.buf_words = buf_words;
+			req.buf_word_count = n_items * 2u;
+			req.readback_word_count = n_items;
+			req.ssbo_min_words = n_items * 2u + 256u;
+			req.ro_uploads = &nv_ro;
+			req.nro_uploads = 1u;
+			req.groups_x = n_items / 64u;
+			req.groups_y = 1u;
+			req.groups_z = 1u;
+
+			if (!nv_ops->upload(&h, &req) || !nv_ops->launch(h, &req) || !nv_ops->readback(h, &req)) {
+				nv_ops->finish(h);
+				free(buf_words);
+				fprintf(stderr, "FAIL(l-run1): d3dkmt_nv cold dispatch failed\n");
+				return 1;
+			}
+			nv_ops->finish(h);
+			h = NULL;
+			for (i = 0; i < n_items; i++) {
+				uint32_t exp = ((buf_words[n_items + i] ^ u0[3]) + u0[4]) ^ tbl[i & 255u];
+				if (buf_words[i] != exp) {
+					fprintf(stderr, "FAIL(l-run1): mismatch at %u (got 0x%08X exp 0x%08X)\n",
+					        i, buf_words[i], exp);
+					free(buf_words);
+					return 1;
+				}
+			}
+
+			/* 2. Warm RO hit: change scalars, poison host buf_words at RO offset, omit ro_uploads */
+			u0[3] = UINT32_C(0x9E3779B9);
+			u0[4] = UINT32_C(0x00000042);
+			for (i = 0; i < n_items; i++)
+				buf_words[i] = UINT32_C(0xDEADBEEF);
+			for (i = 0; i < 256u; i++)
+				buf_words[n_items * 2u + i] = UINT32_C(0xBAD0BEEF);
+			req.ro_uploads = NULL;
+			req.nro_uploads = 0u;
+			if (!nv_ops->upload(&h, &req) || !nv_ops->launch(h, &req) || !nv_ops->readback(h, &req)) {
+				nv_ops->finish(h);
+				free(buf_words);
+				fprintf(stderr, "FAIL(l-run2): d3dkmt_nv warm RO dispatch failed\n");
+				return 1;
+			}
+			nv_ops->finish(h);
+			h = NULL;
+			for (i = 0; i < n_items; i++) {
+				uint32_t exp = ((buf_words[n_items + i] ^ u0[3]) + u0[4]) ^ tbl[i & 255u];
+				if (buf_words[i] != exp) {
+					free(buf_words);
+					fprintf(stderr, "FAIL(l-run2): warm RO mismatch at %u\n", i);
+					return 1;
+				}
+			}
+			if (buf_words[n_items * 2u] != UINT32_C(0xBAD0BEEF)) {
+				free(buf_words);
+				fprintf(stderr, "FAIL(l-run2): partial readback overwrote beyond readback_word_count\n");
+				return 1;
+			}
+
+			/* 3. RO mutation: update tbl[77] and re-upload */
+			tbl[77u] = UINT32_C(0xCAFE1234);
+			nv_ro.epoch = 2u;
+			req.ro_uploads = &nv_ro;
+			req.nro_uploads = 1u;
+			if (!nv_ops->upload(&h, &req) || !nv_ops->launch(h, &req) || !nv_ops->readback(h, &req)) {
+				nv_ops->finish(h);
+				free(buf_words);
+				fprintf(stderr, "FAIL(l-run3): d3dkmt_nv mutated RO dispatch failed\n");
+				return 1;
+			}
+			nv_ops->finish(h);
+			for (i = 0; i < n_items; i++) {
+				uint32_t exp = ((buf_words[n_items + i] ^ u0[3]) + u0[4]) ^ tbl[i & 255u];
+				if (buf_words[i] != exp) {
+					free(buf_words);
+					fprintf(stderr, "FAIL(l-run3): mutated RO mismatch at %u\n", i);
+					return 1;
+				}
+			}
+			free(buf_words);
+			printf("PASS: raw NVIDIA (d3dkmt_nv) silicon backend verified on slot %u\n", nv_slot);
 		}
 	}
 
