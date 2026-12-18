@@ -46,33 +46,18 @@ set(_xspe_nvsass_sm53_files
     ${CMAKE_CURRENT_LIST_DIR}/sm53-asm.lisp)
 set(XSPE_NVSASS_SM53_SURF ${CMAKE_CURRENT_LIST_DIR}/sm53-surf.lisp)
 
-set(_xspe_nvsass_sm86_sem_files
-    ${CMAKE_CURRENT_LIST_DIR}/gen/sm86-enc.lisp
+set(_xspe_nvsass_sass128_sem_files
     ${CMAKE_CURRENT_LIST_DIR}/sass128-int.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sass128-pred.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sass128-io.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sass128-fpu.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm86-fpu.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm86-fp64.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm86-fp16.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sass128-fp64.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sass128-fp16.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sass128-ldst.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sass128-tex.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sass128-flow.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sass128-warp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sass128-tensor.lisp)
-
-set(_xspe_nvsass_sm89_sem_files
-    ${CMAKE_CURRENT_LIST_DIR}/gen/sm89-enc.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sass128-int.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sass128-fpu.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm89-fpu.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sass128-pred.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sass128-io.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sass128-ldst.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sass128-flow.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sass128-warp.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sass128-tensor.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sass128-tex.lisp)
 
 foreach(_m ${xspe_nvsass_models})
     string(TOUPPER ${_m} _M)
@@ -85,10 +70,10 @@ foreach(_m ${xspe_nvsass_models})
         list(APPEND _files
             ${CMAKE_CURRENT_LIST_DIR}/sass128-state.lisp
             ${CMAKE_CURRENT_LIST_DIR}/sass128-defsm.lisp)
-        if(_m STREQUAL "sm86")
-            list(APPEND _files ${_xspe_nvsass_sm86_sem_files})
-        elseif(_m STREQUAL "sm89")
-            list(APPEND _files ${_xspe_nvsass_sm89_sem_files})
+        if(_m STREQUAL "sm86" OR _m STREQUAL "sm89")
+            list(APPEND _files
+                ${CMAKE_CURRENT_LIST_DIR}/gen/${_m}-enc.lisp
+                ${_xspe_nvsass_sass128_sem_files})
         endif()
         list(APPEND _files
             ${CMAKE_CURRENT_LIST_DIR}/sass128-exec.lisp
