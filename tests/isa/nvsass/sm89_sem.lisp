@@ -366,6 +366,10 @@
       (chk "bar-sync0" (sm89-exc cpu) 0)
       (run1 cpu (sm89-assemble 'bar :mode 1))
       (chk "bar-mode1-refused" (sm89-exc cpu) +exc-refused+)
+      (run1 cpu (sm89-assemble 'membar :sco 0))
+      (chk "membar-sco0" (sm89-exc cpu) 0)
+      (run1 cpu (sm89-assemble 'membar :sco 4))
+      (chk "membar-sco4-illegal" (sm89-exc cpu) +exc-illegal+)
 
       (setf (aref (sm89-r cpu) 75) #x40003C00)
       (run1 cpu (sm89-assemble 'hfma2-mma-ri :rd 76 :ra 255 :rb 255 :imm #x40003C00 :a-neg 1))
