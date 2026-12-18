@@ -84,8 +84,8 @@
    #:sm89-tex-sample-grad #:sm89-tex-lod #:sm89-surf-load #:sm89-surf-store #:sm89-surf-atom
    ;; SM89 assembler (sm89-asm.lisp)
    #:sm89-assemble #:sm89-program #:sm89-disassemble
-   ;; SM89 host role runtime emitter (sm89-enc.lisp)
-   #:sm89-encoder-name #:sm89-set-ctrl #:sm89-with-ctrl #:sm89-emit128 #:sm89-emit128-ctrl
+   ;; SM89 host role runtime emitter (sm89-enc.lisp, sm89-enc64.lisp)
+   #:sm89-encoder-name #:sm89-set-ctrl #:sm89-set-ctrl-hi #:sm89-with-ctrl #:sm89-emit128 #:sm89-emit128-ctrl
    #:sm89-module #:make-sm89-module #:sm89m-words #:sm89m-count #:sm89m-next-reg #:sm89m-next-pred #:sm89m-overflow
    #:sm89-alloc-reg #:sm89-alloc-pred #:sm89-push-word #:sm89-push-word-ctrl
    #:sm89-module-bytes #:sm89-module-words #:sm89-encode-word

@@ -2985,6 +2985,29 @@ static void kn_inspect(fctx *c, L form, L lvar, lt *it, L body, gpu_loop_info *g
 			gi->spill = saved_spill;
 			free(kr);
 		}
+		if (gpu_cal_nslots > 0 && grvk_entry("GRVK-COMPILE-SM89")) {
+			kctx *ks = kn_alloc(sizeof *ks);
+			int saved_spill = gi->spill;
+			uint32_t scnt;
+			gi->spill = (2 + gi->scalar_words + gi->nbufs > 16);
+			kn_init(ks, c, gi, 2);
+			if (kn_walk(ks, lvar, it, body)) {
+				scnt = kg(ks, "GRVK-COMPILE-SM89", 0, 0, 0, 0);
+				if (scnt && !kg(ks, "GRVK-SM89-WHY", 0, 0, 0, 0)) {
+					uint32_t gprs = kg(ks, "GRVK-SM89-GPRS", 0, 0, 0, 0);
+					uint32_t *sw = kn_alloc((size_t)(scnt + 2u) * sizeof *sw), j;
+					sw[0] = 0x534d3839u;
+					sw[1] = gprs;
+					for (j = 0; j < scnt; j++)
+						sw[2u + j] = kg(ks, "GRVK-SM89-WORD", j, 0, 0, 0);
+					gi->has_sm89 = 1;
+					gi->sm89_key = ctil_gpu_kernel_key(sw, scnt + 2u);
+					free(sw);
+				}
+			}
+			gi->spill = saved_spill;
+			free(ks);
+		}
 	}
 	free(k);
 }
@@ -2999,7 +3022,7 @@ static void kn_emit_core(fctx *c, L form, L lvar, L body, L capt, lt *it, const 
 {
 	char *fname, *ctx, *sname;
 	kctx *k = kn_alloc(sizeof *k);
-	uint32_t wcnt, rcnt = 0, r_vgprs = 0, r_sgprs = 0, i;
+	uint32_t wcnt, rcnt = 0, r_vgprs = 0, r_sgprs = 0, scnt = 0, s_gprs = 0, i;
 	int needs_int64, nblobs = 1;
 	indep_outline(c, form, lvar, body, capt, it, &fname, &ctx, &sname);
 	kn_init(k, c, gi, 2);
@@ -3028,7 +3051,7 @@ static void kn_emit_core(fctx *c, L form, L lvar, L body, L capt, lt *it, const 
 				if (rcnt && !kg(kr, "GRVK-RDNA-WHY", 0, 0, 0, 0)) {
 					r_vgprs = kg(kr, "GRVK-RDNA-VGPRS", 0, 0, 0, 0);
 					r_sgprs = kg(kr, "GRVK-RDNA-SGPRS", 0, 0, 0, 0);
-					nblobs = 2;
+					nblobs++;
 					sb_printf(par_out,
 						  "static const uint32_t %s_rdna[] = {\n\t0x52444e32u, 0x%08xu",
 						  fname, (r_vgprs & 0xFFFFu) | ((r_sgprs & 0xFFFFu) << 16));
@@ -3047,6 +3070,33 @@ static void kn_emit_core(fctx *c, L form, L lvar, L body, L capt, lt *it, const 
 			gi->spill = saved_spill;
 			free(kr);
 		}
+		if (grvk_entry("GRVK-COMPILE-SM89")) {
+			kctx *ks = kn_alloc(sizeof *ks);
+			int saved_spill = gi->spill;
+			gi->spill = (2 + gi->scalar_words + gi->nbufs > 16);
+			kn_init(ks, c, gi, 2);
+			if (kn_walk(ks, lvar, it, body)) {
+				scnt = kg(ks, "GRVK-COMPILE-SM89", 0, 0, 0, 0);
+				if (scnt && !kg(ks, "GRVK-SM89-WHY", 0, 0, 0, 0)) {
+					s_gprs = kg(ks, "GRVK-SM89-GPRS", 0, 0, 0, 0);
+					nblobs++;
+					sb_printf(par_out, "static const uint32_t %s_sm89[] = {\n\t0x534d3839u, 0x%08xu",
+						  fname, s_gprs);
+					for (i = 0; i < scnt; i++) {
+						if (((i + 2u) % 8u) == 0)
+							sb_add(par_out, ",\n\t");
+						else
+							sb_add(par_out, ", ");
+						sb_printf(par_out, "0x%08xu", kg(ks, "GRVK-SM89-WORD", i, 0, 0, 0));
+					}
+					sb_add(par_out, "};\n");
+				} else {
+					scnt = 0;
+				}
+			}
+			gi->spill = saved_spill;
+			free(ks);
+		}
 		if (gi->nscalars > 0) {
 			sb_printf(par_out, "static const struct ctil_gpu_scalar_desc %s_sc[] = {\n", fname);
 			for (i = 0; i < (uint32_t)gi->nscalars; i++) {
@@ -3062,20 +3112,19 @@ static void kn_emit_core(fctx *c, L form, L lvar, L body, L capt, lt *it, const 
 			}
 			sb_add(par_out, "};\n");
 		}
-		if (nblobs == 2) {
+		sb_printf(par_out,
+			  "static const struct ctil_gpu_kernel_blob %s_blobs[] = {\n"
+			  "\t{ \"vk\", %s_spv, %uu * (uint32_t)sizeof(uint32_t), %du, 1u, 16u }",
+			  fname, fname, wcnt, needs_int64);
+		if (rcnt > 0)
 			sb_printf(par_out,
-				  "static const struct ctil_gpu_kernel_blob %s_blobs[] = {\n"
-				  "\t{ \"vk\", %s_spv, %uu * (uint32_t)sizeof(uint32_t), %du, 1u, 16u },\n"
-				  "\t{ \"amdgpu\", %s_rdna, %uu * (uint32_t)sizeof(uint32_t), %du, 1u, 8u }\n"
-				  "};\n\n",
-				  fname, fname, wcnt, needs_int64, fname, rcnt + 2u, needs_int64);
-		} else {
+				  ",\n\t{ \"amdgpu\", %s_rdna, %uu * (uint32_t)sizeof(uint32_t), %du, 1u, 8u }",
+				  fname, rcnt + 2u, needs_int64);
+		if (scnt > 0)
 			sb_printf(par_out,
-				  "static const struct ctil_gpu_kernel_blob %s_blobs[] = {\n"
-				  "\t{ \"vk\", %s_spv, %uu * (uint32_t)sizeof(uint32_t), %du, 1u, 16u }\n"
-				  "};\n\n",
-				  fname, fname, wcnt, needs_int64);
-		}
+				  ",\n\t{ \"d3dkmt_nv\", %s_sm89, %uu * (uint32_t)sizeof(uint32_t), %du, 1u, 16u }",
+				  fname, scnt + 2u, needs_int64);
+		sb_add(par_out, "\n};\n\n");
 	}
 	free(k);
 	emit(c, "{");

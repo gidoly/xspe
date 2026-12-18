@@ -410,6 +410,13 @@ add_custom_command(OUTPUT ${grvkern_rdna_plans}
     DEPENDS ctil2 ${grvkern_rdna_plans_in} ${PROJECT_SOURCE_DIR}/cmake/grvrdna.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
     COMMENT "ctil: grvrdna plans for grvkern (ctil2)"
     VERBATIM)
+set(grvkern_sm89_rt
+    ${PROJECT_SOURCE_DIR}/src/isa/nvsass/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/nvsass/model/sm89.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/nvsass/sass128-state.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/nvsass/sass128-defsm.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/nvsass/gen/sm89-enc.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/nvsass/sm89-enc64.lisp)
 set(ctil_engine_lisp_grvkern
     ${grvkern_lisp_base}
     ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp
@@ -418,6 +425,8 @@ set(ctil_engine_lisp_grvkern
     ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
     ${grvkern_rdna_plans}
+    ${grvkern_sm89_rt}
+    ${PROJECT_SOURCE_DIR}/src/isel/sm89grv.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/grvkern.lisp)
 include(${PROJECT_SOURCE_DIR}/cmake/rsp.cmake)
 set(grvkern_rsp ${CMAKE_CURRENT_BINARY_DIR}/grvkern.rsp)
