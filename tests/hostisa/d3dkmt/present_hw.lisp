@@ -169,6 +169,70 @@
       (setq d0 (mem-read 32 (+ #x32000 (* (+ (* 4 8) 4) 4)) :le)
             d7 (mem-read 32 (+ #x32000 (* (+ (* 7 8) 7) 4)) :le))
       (unless (and (= d0 #xFF0000FF) (= d7 #x808080FF) (= *d3dkmt-nv-gpu-draws* 2)) (setq ok 0))
+      ;; 4b. Live RTX 4090 16-bit clear (#x13002), tiled blit (> 32 KiB), and tiled draw (> 64 KiB)
+      (let ((ci 0))
+        (declare (type u32 ci))
+        (loop while (< ci 32) do
+          (mem-write 32 (+ #x40000 (* ci 4)) #xFFFFFFFF :le)
+          (incf ci)))
+      (setf (gfx-ref g pass width) 16
+            (gfx-ref g pass height) 4
+            (gfx-ref g attachment 0 address) #x40000
+            (gfx-ref g attachment 0 pitch) 32
+            (gfx-ref g attachment 0 layout) 0
+            (gfx-ref g color-target 0 format) #x13002)
+      (gfx-clear g 1 0 1.0 0.0 0.0 1.0 1.0 0 0 0 4 2)
+      (present-clear *present* g)
+      (gfx-clear-masked g 1 0 #x5 0.0 1.0 1.0 0.0 1.0 0 0 0 2 1)
+      (present-clear *present* g)
+      (unless (and (= (mem-read 32 #x40000 :le) #x00FC00FC)
+                   (= (mem-read 32 #x40004 :le) #x1F801F80)
+                   (= (mem-read 32 #x40028 :le) #xFFFFFFFF))
+        (setq ok 0))
+      (mem-write 32 #x100000 #x11223344 :le)
+      (mem-write 32 (+ #x100000 (* (+ (* 95 128) 127) 4)) #x11223344 :le)
+      (unless (= (present-nv-blit-guest #x100000 128 96 512 #x30000 2 2 8 #x13001 #x13000
+                                        0 #x0400 0 #x0555 #xFFFFFFFF)
+                 1)
+        (setq ok 0))
+      (unless (and (= (mem-read 32 #x100000 :le) #xFF0000FF)
+                   (= (mem-read 32 (+ #x100000 (* (+ (* 95 128) 127) 4)) :le) #x808080FF))
+        (setq ok 0))
+      (mem-write 32 #x140000 #x11223344 :le)
+      (mem-write 32 (+ #x140000 (* (+ (* 95 128) 127) 4)) #x11223344 :le)
+      (unless (= (present-nv-blit-guest #x140000 128 96 512 #x100000 128 96 512 #x13000 #x13000
+                                        0 #x10000 0 #x10000 #xFFFFFFFF)
+                 1)
+        (setq ok 0))
+      (unless (and (= (mem-read 32 #x140000 :le) #xFF0000FF)
+                   (= (mem-read 32 (+ #x140000 (* (+ (* 95 128) 127) 4)) :le) #x808080FF))
+        (setq ok 0))
+      (mem-write 32 #x200000 #x11223344 :le)
+      (mem-write 32 (+ #x200000 (* (+ (* 159 128) 127) 4)) #x11223344 :le)
+      (setf (gfx-ref g pass width) 128
+            (gfx-ref g pass height) 160
+            (gfx-ref g attachment 0 address) #x200000
+            (gfx-ref g attachment 0 pitch) 512
+            (gfx-ref g attachment 0 layout) 0
+            (gfx-ref g color-target 0 format) #x13000
+            (gfx-ref g blend 0 enable) 0
+            (gfx-ref g blend 0 write-enable) 1
+            (gfx-ref g blend 0 write-mask) #xF
+            (gfx-ref g depth test) 0
+            (gfx-ref g scissor 0 width) 128
+            (gfx-ref g scissor 0 height) 160
+            (gfx-ref g scissor 0 x) 0
+            (gfx-ref g scissor 0 y) 0
+            (gfx-ref g texture 0 enable) 0
+            (gfx-ref g primitive topology) (gfx-code topology rectangle-list)
+            (gfx-ref g immediate count) 2
+            (gfx-ref g immediate 0 x) 0 (gfx-ref g immediate 0 y) 0 (gfx-ref g immediate 0 color) #x664422FF
+            (gfx-ref g immediate 1 x) 128 (gfx-ref g immediate 1 y) 160 (gfx-ref g immediate 1 color) #x664422FF)
+      (present-draw *present* g)
+      (unless (and (= (mem-read 32 #x200000 :le) #xFF224466)
+                   (= (mem-read 32 (+ #x200000 (* (+ (* 159 128) 127) 4)) :le) #xFF224466)
+                   (= *d3dkmt-nv-gpu-draws* 3))
+        (setq ok 0))
       ;; 5. Video mode / frame sync / picture / show / close
       (present-video-mode 1280 720 16 9)
       (unless (and (= *d3dkmt-video-w* 1280) (= *d3dkmt-video-h* 720)

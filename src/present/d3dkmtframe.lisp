@@ -32,7 +32,7 @@
                *d3dkmt-draws* *d3dkmt-nv-gpu-draws* *d3dkmt-nv-fallback-draws*
                *d3dkmt-nv-slot* *d3dkmt-nv-pending*
                *d3dkmt-nv-dispatches* *d3dkmt-skipped* *d3dkmt-uploads*)
-         (type u64 *d3dkmt-frames*))
+         (type u64 *d3dkmt-frames* *d3dkmt-in-place*))
 (defparameter *d3dkmt-open* 0)
 (defparameter *d3dkmt-screen* 0)
 (defparameter *d3dkmt-gpu* 0)
@@ -58,6 +58,7 @@
 (defparameter *d3dkmt-skipped* 0)
 (defparameter *d3dkmt-uploads* 0)
 (defparameter *d3dkmt-frames* 0)
+(defparameter *d3dkmt-in-place* 0)
 
 ;; Extra accessors for presentgen.lisp beyond vdhosts.lisp's PRESENT struct.
 (defmacro pr-draws (p) (declare (ignore p)) '*d3dkmt-draws*)
@@ -86,7 +87,7 @@
   (declare (type u32 v))
   (logior (ash (logand v #xFF) 8) (logand (ash v -8) #xFF)))
 
-(declaim (notinline present-nv-pack-color present-nv-pack-color16 present-nv-pack-mask
+(declaim (notinline present-nv-pack-color present-nv-pack-color16 present-nv-pack-mask present-nv-pack-mask16
                     present-nv-pack-depth present-nv-pack-depth-mask
                     present-nv-prmt-sel present-nv-prmt-alpha-or))
 
@@ -132,9 +133,9 @@
     "True when texel format F stores its word in guest big-endian order."
     (not (eq (getf (tf-props f) :endian (if (tf-host f) :little :big)) :little)))
 
-  (defun d3dkmt-texfmt-mask-arms (f ch mask4-sym)
-    "Build a 32-bit write-mask form for F from 4-bit RGBA MASK4-SYM (bits 0..3 = R,G,B,A)."
-    (let ((hi 32) (parts nil))
+  (defun d3dkmt-texfmt-mask-arms (f ch mask4-sym &optional (bits 32))
+    "Build a 16- or 32-bit write-mask form for F from 4-bit RGBA MASK4-SYM (bits 0..3 = R,G,B,A)."
+    (let ((hi bits) (parts nil))
       (dolist (fl (third (first (core::texfmt-word-offsets f))))
         (setq hi (- hi (second fl)))
         (let* ((fn (symbol-name (first fl)))
@@ -145,7 +146,9 @@
             (bit-idx (push `(if (logbitp ,bit-idx ,mask4-sym) ,fmask 0) parts))
             (t (push `(if (= ,mask4-sym #xF) ,fmask 0) parts)))))
       (let ((raw `(logior 0 ,@(nreverse parts))))
-        (if (d3dkmt-texfmt-big-endian-p f) `(d3dkmt-bswap32 ,raw) raw))))
+        (if (d3dkmt-texfmt-big-endian-p f)
+            (if (= bits 16) `(d3dkmt-bswap16 ,raw) `(d3dkmt-bswap32 ,raw))
+            raw))))
 
   (defun d3dkmt-texfmt-prmt-info (f)
     "Return (values to-sel to-alpha-or from-sel from-alpha-or) when F is byte-aligned 4x8bpc colour, else NIL."
@@ -183,10 +186,11 @@
                 (values to-sel to-aor from-sel from-aor)))))))))
 
 (defmacro define-d3dkmt-clear-pack ()
-  "Derive PRESENT-NV-PACK-COLOR{,16}, PRESENT-NV-PACK-MASK, PRESENT-NV-PACK-DEPTH{,-MASK}, and PRMT from core:*texfmts*."
+  "Derive PRESENT-NV-PACK-COLOR{,16}, PRESENT-NV-PACK-MASK{,16}, PRESENT-NV-PACK-DEPTH{,-MASK}, and PRMT from core:*texfmts*."
   (let ((color-arms nil)
         (color16-arms nil)
         (mask-arms nil)
+        (mask16-arms nil)
         (depth-arms nil)
         (depth-mask-arms nil)
         (prmt-to-sel-arms nil)
@@ -215,7 +219,8 @@
           (push (tf-code f) seen16)
           (let ((code (tf-code f))
                 (be (d3dkmt-texfmt-big-endian-p f)))
-            (push `(,code ,(if be `(d3dkmt-bswap16 ,store16) store16)) color16-arms))))
+            (push `(,code ,(if be `(d3dkmt-bswap16 ,store16) store16)) color16-arms)
+            (push `(,code ,(d3dkmt-texfmt-mask-arms f (tf-channels f) 'mask4 16)) mask16-arms))))
       (let ((store-d (d3dkmt-depth-texfmt-p f 4)))
         (when (and store-d (not (member (tf-code f) seen-depth :test #'=)))
           (push (tf-code f) seen-depth)
@@ -240,6 +245,11 @@
          (declare (type u32 fmt mask4))
          (declare (ignorable mask4))
          (case fmt ,@(nreverse mask-arms) (otherwise 0)))
+       (defun present-nv-pack-mask16 (fmt mask4)
+         "Pack 4-bit RGBA colour write mask into little-endian 16-bit pixel mask for FMT -> u32 (0 = unsupported)."
+         (declare (type u32 fmt mask4))
+         (declare (ignorable mask4))
+         (case fmt ,@(nreverse mask16-arms) (otherwise 0)))
        ;; UNVERIFIED: Depth/stencil packing verified on :nv ref and selected RTX 4090 depth formats; other *texfmts* layouts unverified.
        (defun present-nv-pack-depth (fmt d s)
          "Pack single-float depth bit pattern D and stencil S into little-endian 32-bit word for FMT -> u32."
@@ -520,9 +530,53 @@
         (incf k))
       out)))
 
+(defun nv-upload-guest-rows (src-ea src-pitch-bytes dst-cpu cols rows)
+  "Copy ROWS x COLS 32-bit words from guest RAM SRC-EA to staging CPU VA DST-CPU."
+  (declare (type u32 src-ea src-pitch-bytes cols rows) (type u64 dst-cpu))
+  (let ((row-bytes (wrap 64 (* (wrap 64 cols) 4)))
+        (r 0))
+    (declare (type u64 row-bytes) (type u32 r))
+    (loop while (< r rows) do
+      (let ((gea-row (wrap 32 (+ (wrap 64 src-ea) (* (wrap 64 r) (wrap 64 src-pitch-bytes)))))
+            (scpu (+ dst-cpu (* (wrap 64 r) row-bytes)))
+            (c 0))
+        (declare (type u32 gea-row c) (type u64 scpu))
+        (loop while (< c cols) do
+          (host-d3dkmt-write-u32 (+ scpu (* (wrap 64 c) 4)) (mem-read 32 (wrap 32 (+ gea-row (* c 4))) :le))
+          (incf c)))
+      (incf r)))
+  nil)
+
+(defun nv-download-guest-rows (dst-ea dst-pitch-bytes src-cpu cols rows)
+  "Copy ROWS x COLS 32-bit words from staging CPU VA SRC-CPU back to guest RAM DST-EA."
+  (declare (type u32 dst-ea dst-pitch-bytes cols rows) (type u64 src-cpu))
+  (let ((row-bytes (wrap 64 (* (wrap 64 cols) 4)))
+        (r 0))
+    (declare (type u64 row-bytes) (type u32 r))
+    (loop while (< r rows) do
+      (let ((dea-row (wrap 32 (+ (wrap 64 dst-ea) (* (wrap 64 r) (wrap 64 dst-pitch-bytes)))))
+            (dcpu (+ src-cpu (* (wrap 64 r) row-bytes)))
+            (c 0))
+        (declare (type u32 dea-row c) (type u64 dcpu))
+        (loop while (< c cols) do
+          (mem-write 32 (wrap 32 (+ dea-row (* c 4))) (host-d3dkmt-read-u32 (+ dcpu (* (wrap 64 c) 4))) :le)
+          (incf c)))
+      (incf r)))
+  nil)
+
+(defun nv-clamp-tex-row (v-q16 src-h)
+  "Clamp signed 16.16 V-Q16 texel row coordinate into [0, SRC-H - 1]."
+  (declare (type s32 v-q16) (type u32 src-h))
+  (let ((vy (ash v-q16 -16))
+        (hi (if (> src-h 0) (the s32 (- (the s32 src-h) 1)) 0)))
+    (declare (type s32 vy hi))
+    (cond ((< vy 0) 0)
+          ((> vy hi) hi)
+          (t vy))))
+
 (defun present-nv-blit-guest (dst-ea dst-w dst-h dst-pitch-bytes src-ea src-w src-h src-pitch-bytes
                               src-fmt dst-fmt u0-q16 du-q16 v0-q16 dv-q16 write-mask)
-  "Execute 2D PRMT-swizzled textured blit from guest SRC-EA to guest DST-EA on RTX 4090 -> 1 or 0."
+  "Execute row-band tiled 2D PRMT-swizzled textured blit from guest SRC-EA to guest DST-EA on RTX 4090 -> 1 or 0."
   (declare (type u32 dst-ea dst-w dst-h dst-pitch-bytes src-ea src-w src-h src-pitch-bytes
                  src-fmt dst-fmt write-mask)
            (type s32 u0-q16 du-q16 v0-q16 dv-q16))
@@ -531,16 +585,15 @@
          (src-row-bytes (wrap 64 (* (wrap 64 src-w) 4)))
          (dst-row-bytes (wrap 64 (* (wrap 64 dst-w) 4)))
          (src-need (* src-row-bytes (wrap 64 src-h)))
-         (dst-need (* dst-row-bytes (wrap 64 dst-h)))
          (to-info (present-nv-prmt-sel src-fmt 1))
          (from-info (present-nv-prmt-sel dst-fmt 0)))
-    (declare (type u32 cap half to-info from-info) (type u64 src-row-bytes dst-row-bytes src-need dst-need))
+    (declare (type u32 cap half to-info from-info) (type u64 src-row-bytes dst-row-bytes src-need))
     (when (or (= (present-nv-gpu) 0) (= dst-ea 0) (= src-ea 0)
               (= dst-w 0) (= dst-h 0) (= src-w 0) (= src-h 0)
               (/= (logand dst-pitch-bytes 3) 0) (/= (logand src-pitch-bytes 3) 0)
               (< (wrap 64 dst-pitch-bytes) dst-row-bytes) (< (wrap 64 src-pitch-bytes) src-row-bytes)
               (= (logand to-info #x80000) 0) (= (logand from-info #x80000) 0)
-              (= half 0) (> src-need (wrap 64 half)) (> dst-need (wrap 64 half)))
+              (= half 0) (> src-row-bytes (wrap 64 half)) (> dst-row-bytes (wrap 64 half)))
       (return-from present-nv-blit-guest 0))
     (let* ((dst-stg-cpu (present-nv-buf-cpu))
            (dst-stg-gpu (present-nv-buf-gpu))
@@ -548,43 +601,50 @@
            (src-stg-gpu (+ dst-stg-gpu (wrap 64 half)))
            (sel (present-nv-prmt-compose (logand to-info #xFFFF) (logand from-info #xFFFF)))
            (aor (present-nv-prmt-dst-aor src-fmt dst-fmt))
-           (r 0))
-      (declare (type u64 dst-stg-cpu dst-stg-gpu src-stg-cpu src-stg-gpu) (type u32 sel aor r))
-      (loop while (< r src-h) do
-        (let ((sea (wrap 32 (+ (wrap 64 src-ea) (* (wrap 64 r) (wrap 64 src-pitch-bytes)))))
-              (scpu (+ src-stg-cpu (* (wrap 64 r) src-row-bytes)))
-              (c 0))
-          (declare (type u32 sea c) (type u64 scpu))
-          (loop while (< c src-w) do
-            (host-d3dkmt-write-u32 (+ scpu (* (wrap 64 c) 4)) (mem-read 32 (wrap 32 (+ sea (* c 4))) :le))
-            (incf c)))
-        (incf r))
-      (when (/= write-mask #xFFFFFFFF)
-        (setq r 0)
-        (loop while (< r dst-h) do
-          (let ((dea (wrap 32 (+ (wrap 64 dst-ea) (* (wrap 64 r) (wrap 64 dst-pitch-bytes)))))
-                (dcpu (+ dst-stg-cpu (* (wrap 64 r) dst-row-bytes)))
-                (c 0))
-            (declare (type u32 dea c) (type u64 dcpu))
-            (loop while (< c dst-w) do
-              (host-d3dkmt-write-u32 (+ dcpu (* (wrap 64 c) 4)) (mem-read 32 (wrap 32 (+ dea (* c 4))) :le))
-              (incf c)))
-          (incf r)))
+           (dst-band-max (wrap 32 (floor (wrap 64 half) dst-row-bytes)))
+           (src-fits (if (<= src-need (wrap 64 half)) 1 0))
+           (y 0))
+      (declare (type u64 dst-stg-cpu dst-stg-gpu src-stg-cpu src-stg-gpu)
+               (type u32 sel aor dst-band-max src-fits y))
+      (when (= src-fits 1)
+        (nv-upload-guest-rows src-ea src-pitch-bytes src-stg-cpu src-w src-h))
       (setq *d3dkmt-uploads* (wrap 32 (+ *d3dkmt-uploads* 1)))
-      (when (= (present-nv-blit-gpu dst-stg-gpu src-stg-gpu dst-w dst-h dst-w src-w src-h src-w
-                                    u0-q16 du-q16 v0-q16 dv-q16 sel aor write-mask 1)
-               0)
-        (return-from present-nv-blit-guest 0))
-      (setq r 0)
-      (loop while (< r dst-h) do
-        (let ((dea (wrap 32 (+ (wrap 64 dst-ea) (* (wrap 64 r) (wrap 64 dst-pitch-bytes)))))
-              (dcpu (+ dst-stg-cpu (* (wrap 64 r) dst-row-bytes)))
-              (c 0))
-          (declare (type u32 dea c) (type u64 dcpu))
-          (loop while (< c dst-w) do
-            (mem-write 32 (wrap 32 (+ dea (* c 4))) (host-d3dkmt-read-u32 (+ dcpu (* (wrap 64 c) 4))) :le)
-            (incf c)))
-        (incf r))
+      (loop while (< y dst-h) do
+        (let* ((rem (- dst-h y))
+               (band-h (if (< rem dst-band-max) rem dst-band-max))
+               (band-v0 (+ v0-q16 (* (the s32 y) dv-q16)))
+               (sy0 0)
+               (sy1 0)
+               (src-band-h src-h)
+               (v0-adj band-v0))
+          (declare (type u32 rem band-h src-band-h) (type s32 band-v0 sy0 sy1 v0-adj))
+          (when (= src-fits 0)
+            (loop
+              (let ((ya (nv-clamp-tex-row band-v0 src-h))
+                    (yb (nv-clamp-tex-row (+ band-v0 (* (the s32 (- band-h 1)) dv-q16)) src-h)))
+                (declare (type s32 ya yb))
+                (setq sy0 (min ya yb)
+                      sy1 (max ya yb)
+                      src-band-h (wrap 32 (+ (- sy1 sy0) 1))))
+              (when (<= (* (wrap 64 src-band-h) src-row-bytes) (wrap 64 half))
+                (return))
+              (when (<= band-h 1)
+                (return-from present-nv-blit-guest 0))
+              (setq band-h (max 1 (ash band-h -1))))
+            (setq v0-adj (- band-v0 (ash sy0 16)))
+            (let ((src-band-ea (wrap 32 (+ (wrap 64 src-ea) (* (wrap 64 sy0) (wrap 64 src-pitch-bytes))))))
+              (declare (type u32 src-band-ea))
+              (nv-upload-guest-rows src-band-ea src-pitch-bytes src-stg-cpu src-w src-band-h)))
+          (let ((band-dea (wrap 32 (+ (wrap 64 dst-ea) (* (wrap 64 y) (wrap 64 dst-pitch-bytes))))))
+            (declare (type u32 band-dea))
+            (when (/= write-mask #xFFFFFFFF)
+              (nv-upload-guest-rows band-dea dst-pitch-bytes dst-stg-cpu dst-w band-h))
+            (when (= (present-nv-blit-gpu dst-stg-gpu src-stg-gpu dst-w band-h dst-w src-w src-band-h src-w
+                                          u0-q16 du-q16 v0-adj dv-q16 sel aor write-mask 1)
+                     0)
+              (return-from present-nv-blit-guest 0))
+            (nv-download-guest-rows band-dea dst-pitch-bytes dst-stg-cpu dst-w band-h))
+          (incf y band-h)))
       1)))
 
 (defun nv-tri-edge-c (vx-q4 vy-q4 wx-q4 wy-q4)
@@ -725,7 +785,7 @@
     (declare (type s32 r))
     (unless (= r 0)
       (return-from present-open r)))
-  (setq *d3dkmt-open* 1 *d3dkmt-screen* 1 *d3dkmt-frames* 0
+  (setq *d3dkmt-open* 1 *d3dkmt-screen* 1 *d3dkmt-frames* 0 *d3dkmt-in-place* 0
         *d3dkmt-video-w* 0 *d3dkmt-video-h* 0 *d3dkmt-aspect-w* 0 *d3dkmt-aspect-h* 0
         *d3dkmt-clears* 0 *d3dkmt-nv-gpu-clears* 0 *d3dkmt-nv-fallback-clears* 0
         *d3dkmt-draws* 0 *d3dkmt-nv-gpu-draws* 0 *d3dkmt-nv-fallback-draws* 0
@@ -776,17 +836,39 @@
                    (fmt (gfx-ref gfx color-target att format))
                    (wmask32 (present-nv-pack-mask fmt wmask4)))
               (declare (type u64 addr) (type u32 pitch layout fmt wmask32))
-              (if (or (= addr 0) (> addr #xFFFFFFFF) (= pitch 0) (/= layout 0) (= wmask32 0))
-                  (setq all-gpu 0)
-                  (let* ((ea (wrap 32 (+ addr (* (wrap 64 y0) (wrap 64 pitch)) (* (wrap 64 x0) 4))))
-                         (val (present-nv-pack-color fmt
-                                                     (f32-bits (gfx-ref gfx clear r))
-                                                     (f32-bits (gfx-ref gfx clear g))
-                                                     (f32-bits (gfx-ref gfx clear b))
-                                                     (f32-bits (gfx-ref gfx clear a)))))
-                    (declare (type u32 ea val))
-                    (unless (= (present-nv-fill-guest ea rw rh pitch val wmask32) 1)
-                      (setq all-gpu 0)))))))
+              (cond
+                ((/= wmask32 0)
+                 (if (or (= addr 0) (> addr #xFFFFFFFF) (= pitch 0) (/= layout 0))
+                     (setq all-gpu 0)
+                     (let* ((ea (wrap 32 (+ addr (* (wrap 64 y0) (wrap 64 pitch)) (* (wrap 64 x0) 4))))
+                            (val (present-nv-pack-color fmt
+                                                        (f32-bits (gfx-ref gfx clear r))
+                                                        (f32-bits (gfx-ref gfx clear g))
+                                                        (f32-bits (gfx-ref gfx clear b))
+                                                        (f32-bits (gfx-ref gfx clear a)))))
+                       (declare (type u32 ea val))
+                       (unless (= (present-nv-fill-guest ea rw rh pitch val wmask32) 1)
+                         (setq all-gpu 0)))))
+                (t
+                 (let ((wmask16 (present-nv-pack-mask16 fmt wmask4)))
+                   (declare (type u32 wmask16))
+                   (if (or (= wmask16 0) (= addr 0) (> addr #xFFFFFFFF) (= pitch 0) (/= layout 0)
+                           (/= (logand addr 3) 0) (/= (logand pitch 3) 0)
+                           (/= (logand x0 1) 0) (/= (logand rw 1) 0))
+                       (setq all-gpu 0)
+                       (let* ((ea (wrap 32 (+ addr (* (wrap 64 y0) (wrap 64 pitch)) (* (wrap 64 x0) 2))))
+                              (p16 (logand (present-nv-pack-color16 fmt
+                                                                    (f32-bits (gfx-ref gfx clear r))
+                                                                    (f32-bits (gfx-ref gfx clear g))
+                                                                    (f32-bits (gfx-ref gfx clear b))
+                                                                    (f32-bits (gfx-ref gfx clear a)))
+                                           #xFFFF))
+                              (val32 (logior p16 (ash p16 16)))
+                              (m16 (logand wmask16 #xFFFF))
+                              (mask32 (logior m16 (ash m16 16))))
+                         (declare (type u32 ea p16 val32 m16 mask32))
+                         (unless (= (present-nv-fill-guest ea (ash rw -1) rh pitch val32 mask32) 1)
+                           (setq all-gpu 0))))))))))
       (when (/= want-ds 0)
         (let* ((daddr (gfx-ref gfx depth-attachment address))
                (dpitch (gfx-ref gfx depth-attachment pitch))
@@ -834,9 +916,9 @@
     (present-nv-draw-tri-gpu stg-gpu bw 0 0 bw bh x0 y0 c0 x1 y1 c1 x2 y2 c2 wmask32 prmt-sel alpha-or 0)))
 
 ;; UNVERIFIED: Vertex-buffer, indexed draws, blending, depth test, and non-linear targets fall back and
-;; increment skipped counts; only immediate triangles/strips/fans/quads and textured/solid rects run on RTX 4090 HW.
+;; increment skipped counts; full-resolution tiled immediate triangles/strips/fans/quads and textured/solid rects run on RTX 4090 HW.
 (defun present-draw (p gfx)
-  "Execute an immediate-mode triangle/quad/rect draw or textured quad blit from GFX on RTX 4090 -> nil."
+  "Execute an immediate-mode triangle/quad/rect draw (row-band tiled) or textured quad blit from GFX on RTX 4090 -> nil."
   (declare (type present p) (type gfx gfx))
   (setq *d3dkmt-draws* (wrap 32 (+ *d3dkmt-draws* 1)))
   (let* ((topo (gfx-ref gfx primitive topology))
@@ -934,114 +1016,105 @@
                (bh (if (> by1 by0) (- by1 by0) 0))
                (cap (present-nv-buf-cap))
                (row-bytes (wrap 64 (* (wrap 64 bw) 4)))
-               (need (* row-bytes (wrap 64 bh)))
                (prmt-sel (logand from-info #xFFFF))
                (alpha-or (present-nv-prmt-alpha-or fmt 0)))
-          (declare (type s32 bx0 by0 bx1 by1) (type u32 bw bh cap prmt-sel alpha-or) (type u64 row-bytes need))
-          (when (or (= bw 0) (= bh 0) (= cap 0) (> need (wrap 64 cap)) (/= (logand pitch 3) 0))
+          (declare (type s32 bx0 by0 bx1 by1) (type u32 bw bh cap prmt-sel alpha-or) (type u64 row-bytes))
+          (when (or (= bw 0) (= bh 0) (= cap 0) (> row-bytes (wrap 64 cap)) (/= (logand pitch 3) 0))
             (setq *d3dkmt-nv-fallback-draws* (wrap 32 (+ *d3dkmt-nv-fallback-draws* 1)))
             (present-skip p 0)
             (return-from present-draw nil))
           (let ((stg-cpu (present-nv-buf-cpu))
                 (stg-gpu (present-nv-buf-gpu))
-                (r 0))
-            (declare (type u64 stg-cpu stg-gpu) (type u32 r))
-            (loop while (< r bh) do
-              (let ((gea-row (wrap 32 (+ ea (* (wrap 64 (+ by0 r)) (wrap 64 pitch)) (* (wrap 64 bx0) 4))))
-                    (dcpu (+ stg-cpu (* (wrap 64 r) row-bytes)))
-                    (c 0))
-                (declare (type u32 gea-row c) (type u64 dcpu))
-                (loop while (< c bw) do
-                  (host-d3dkmt-write-u32 (+ dcpu (* (wrap 64 c) 4)) (mem-read 32 (wrap 32 (+ gea-row (* c 4))) :le))
-                  (incf c)))
-              (incf r))
-            (let ((ok 1) (dispatched 0))
-              (declare (type u32 ok dispatched))
-              (cond
-                ((= topo (gfx-code topology triangle-list))
-                 (let ((i 0))
-                   (declare (type u32 i))
-                   (loop while (and (= ok 1) (<= (+ i 3) imm-n)) do
-                     (when (= (nv-present-draw-tri-idx gfx xy-frac bx0 by0 stg-gpu bw bh
-                                                       wmask32 prmt-sel alpha-or i (+ i 1) (+ i 2))
-                              0)
-                       (setq ok 0))
-                     (incf dispatched)
-                     (incf i 3))))
-                ((= topo (gfx-code topology triangle-strip))
-                 (let ((i 0))
-                   (declare (type u32 i))
-                   (loop while (and (= ok 1) (<= (+ i 3) imm-n)) do
-                     (when (= (nv-present-draw-tri-idx gfx xy-frac bx0 by0 stg-gpu bw bh
-                                                       wmask32 prmt-sel alpha-or i (+ i 1) (+ i 2))
-                              0)
-                       (setq ok 0))
-                     (incf dispatched)
-                     (incf i))))
-                ((= topo (gfx-code topology triangle-fan))
-                 (let ((i 1))
-                   (declare (type u32 i))
-                   (loop while (and (= ok 1) (<= (+ i 2) imm-n)) do
-                     (when (= (nv-present-draw-tri-idx gfx xy-frac bx0 by0 stg-gpu bw bh
-                                                       wmask32 prmt-sel alpha-or 0 i (+ i 1))
-                              0)
-                       (setq ok 0))
-                     (incf dispatched)
-                     (incf i))))
-                ((= topo (gfx-code topology quad-list))
-                 (let ((i 0))
-                   (declare (type u32 i))
-                   (loop while (and (= ok 1) (<= (+ i 4) imm-n)) do
-                     (when (= (nv-present-draw-tri-idx gfx xy-frac bx0 by0 stg-gpu bw bh
-                                                       wmask32 prmt-sel alpha-or i (+ i 1) (+ i 2))
-                              0)
-                       (setq ok 0))
-                     (when (= (nv-present-draw-tri-idx gfx xy-frac bx0 by0 stg-gpu bw bh
-                                                       wmask32 prmt-sel alpha-or i (+ i 2) (+ i 3))
-                              0)
-                       (setq ok 0))
-                     (incf dispatched 2)
-                     (incf i 4))))
-                ((= topo (gfx-code topology rectangle-list))
-                 (let ((i 0))
-                   (declare (type u32 i))
-                   (loop while (and (= ok 1) (<= (+ i 2) imm-n)) do
-                     (let* ((vx0 (nv-imm-coord-q4 (gfx-ref gfx immediate i x) xy-frac))
-                            (vy0 (nv-imm-coord-q4 (gfx-ref gfx immediate i y) xy-frac))
-                            (vx1 (nv-imm-coord-q4 (gfx-ref gfx immediate (+ i 1) x) xy-frac))
-                            (vy1 (nv-imm-coord-q4 (gfx-ref gfx immediate (+ i 1) y) xy-frac))
-                            (c (gfx-ref gfx immediate (+ i 1) color))
-                            (x0 (- (min vx0 vx1) (ash bx0 4)))
-                            (y0 (- (min vy0 vy1) (ash by0 4)))
-                            (x1 (- (max vx0 vx1) (ash bx0 4)))
-                            (y1 (- (max vy0 vy1) (ash by0 4))))
-                       (declare (type s32 vx0 vy0 vx1 vy1 x0 y0 x1 y1) (type u32 c))
-                       (when (= (present-nv-draw-tri-gpu stg-gpu bw 0 0 bw bh
-                                                         x0 y0 c x1 y0 c x1 y1 c wmask32 prmt-sel alpha-or 0)
+                (band-max (wrap 32 (floor (wrap 64 cap) row-bytes)))
+                (y-off 0))
+            (declare (type u64 stg-cpu stg-gpu) (type u32 band-max y-off))
+            (loop while (< y-off bh) do
+              (let* ((rem (- bh y-off))
+                     (band-h (if (< rem band-max) rem band-max))
+                     (band-y0 (+ by0 (the s32 y-off)))
+                     (gea-top (wrap 32 (+ ea (* (wrap 64 band-y0) (wrap 64 pitch)) (* (wrap 64 bx0) 4))))
+                     (ok 1)
+                     (dispatched 0))
+                (declare (type u32 rem band-h gea-top ok dispatched) (type s32 band-y0))
+                (nv-upload-guest-rows gea-top pitch stg-cpu bw band-h)
+                (cond
+                  ((= topo (gfx-code topology triangle-list))
+                   (let ((i 0))
+                     (declare (type u32 i))
+                     (loop while (and (= ok 1) (<= (+ i 3) imm-n)) do
+                       (when (= (nv-present-draw-tri-idx gfx xy-frac bx0 band-y0 stg-gpu bw band-h
+                                                         wmask32 prmt-sel alpha-or i (+ i 1) (+ i 2))
                                 0)
                          (setq ok 0))
-                       (when (= (present-nv-draw-tri-gpu stg-gpu bw 0 0 bw bh
-                                                         x0 y0 c x1 y1 c x0 y1 c wmask32 prmt-sel alpha-or 0)
+                       (incf dispatched)
+                       (incf i 3))))
+                  ((= topo (gfx-code topology triangle-strip))
+                   (let ((i 0))
+                     (declare (type u32 i))
+                     (loop while (and (= ok 1) (<= (+ i 3) imm-n)) do
+                       (when (= (nv-present-draw-tri-idx gfx xy-frac bx0 band-y0 stg-gpu bw band-h
+                                                         wmask32 prmt-sel alpha-or i (+ i 1) (+ i 2))
                                 0)
                          (setq ok 0))
-                       (incf dispatched 2))
-                     (incf i 2))))
-                (t (setq ok 0)))
-              (when (and (= ok 1) (> dispatched 0) (= (present-nv-sync) 1))
-                (setq r 0)
-                (loop while (< r bh) do
-                  (let ((gea-row (wrap 32 (+ ea (* (wrap 64 (+ by0 r)) (wrap 64 pitch)) (* (wrap 64 bx0) 4))))
-                        (dcpu (+ stg-cpu (* (wrap 64 r) row-bytes)))
-                        (c 0))
-                    (declare (type u32 gea-row c) (type u64 dcpu))
-                    (loop while (< c bw) do
-                      (mem-write 32 (wrap 32 (+ gea-row (* c 4))) (host-d3dkmt-read-u32 (+ dcpu (* (wrap 64 c) 4))) :le)
-                      (incf c)))
-                  (incf r))
-                (setq *d3dkmt-nv-gpu-draws* (wrap 32 (+ *d3dkmt-nv-gpu-draws* 1)))
-                (return-from present-draw nil))
-              (setq *d3dkmt-nv-fallback-draws* (wrap 32 (+ *d3dkmt-nv-fallback-draws* 1)))
-              (present-skip p 0)))))))
+                       (incf dispatched)
+                       (incf i))))
+                  ((= topo (gfx-code topology triangle-fan))
+                   (let ((i 1))
+                     (declare (type u32 i))
+                     (loop while (and (= ok 1) (<= (+ i 2) imm-n)) do
+                       (when (= (nv-present-draw-tri-idx gfx xy-frac bx0 band-y0 stg-gpu bw band-h
+                                                         wmask32 prmt-sel alpha-or 0 i (+ i 1))
+                                0)
+                         (setq ok 0))
+                       (incf dispatched)
+                       (incf i))))
+                  ((= topo (gfx-code topology quad-list))
+                   (let ((i 0))
+                     (declare (type u32 i))
+                     (loop while (and (= ok 1) (<= (+ i 4) imm-n)) do
+                       (when (= (nv-present-draw-tri-idx gfx xy-frac bx0 band-y0 stg-gpu bw band-h
+                                                         wmask32 prmt-sel alpha-or i (+ i 1) (+ i 2))
+                                0)
+                         (setq ok 0))
+                       (when (= (nv-present-draw-tri-idx gfx xy-frac bx0 band-y0 stg-gpu bw band-h
+                                                         wmask32 prmt-sel alpha-or i (+ i 2) (+ i 3))
+                                0)
+                         (setq ok 0))
+                       (incf dispatched 2)
+                       (incf i 4))))
+                  ((= topo (gfx-code topology rectangle-list))
+                   (let ((i 0))
+                     (declare (type u32 i))
+                     (loop while (and (= ok 1) (<= (+ i 2) imm-n)) do
+                       (let* ((vx0 (nv-imm-coord-q4 (gfx-ref gfx immediate i x) xy-frac))
+                              (vy0 (nv-imm-coord-q4 (gfx-ref gfx immediate i y) xy-frac))
+                              (vx1 (nv-imm-coord-q4 (gfx-ref gfx immediate (+ i 1) x) xy-frac))
+                              (vy1 (nv-imm-coord-q4 (gfx-ref gfx immediate (+ i 1) y) xy-frac))
+                              (c (gfx-ref gfx immediate (+ i 1) color))
+                              (x0 (- (min vx0 vx1) (ash bx0 4)))
+                              (y0 (- (min vy0 vy1) (ash band-y0 4)))
+                              (x1 (- (max vx0 vx1) (ash bx0 4)))
+                              (y1 (- (max vy0 vy1) (ash band-y0 4))))
+                         (declare (type s32 vx0 vy0 vx1 vy1 x0 y0 x1 y1) (type u32 c))
+                         (when (= (present-nv-draw-tri-gpu stg-gpu bw 0 0 bw band-h
+                                                           x0 y0 c x1 y0 c x1 y1 c wmask32 prmt-sel alpha-or 0)
+                                  0)
+                           (setq ok 0))
+                         (when (= (present-nv-draw-tri-gpu stg-gpu bw 0 0 bw band-h
+                                                           x0 y0 c x1 y1 c x0 y1 c wmask32 prmt-sel alpha-or 0)
+                                  0)
+                           (setq ok 0))
+                         (incf dispatched 2))
+                       (incf i 2))))
+                  (t (setq ok 0)))
+                (unless (and (= ok 1) (> dispatched 0) (= (present-nv-sync) 1))
+                  (setq *d3dkmt-nv-fallback-draws* (wrap 32 (+ *d3dkmt-nv-fallback-draws* 1)))
+                  (present-skip p 0)
+                  (return-from present-draw nil))
+                (nv-download-guest-rows gea-top pitch stg-cpu bw band-h)
+                (incf y-off band-h)))
+            (setq *d3dkmt-nv-gpu-draws* (wrap 32 (+ *d3dkmt-nv-gpu-draws* 1)))
+            (return-from present-draw nil))))))
   nil)
 
 (defun present-skip (p reason)
@@ -1126,6 +1199,17 @@
   (when (= *d3dkmt-screen* 1)
     (host-scr-show w h))
   nil)
+
+(defun present-show-guest (ea width height pitch fourcc buf)
+  "Show guest display buffer BUF (WIDTH x HEIGHT at EA) in place when the window supports it -> 1, or 0."
+  (declare (type u32 ea width height pitch fourcc buf))
+  (if (and (= *d3dkmt-open* 1) (= *d3dkmt-screen* 1) (= (host-scr-guest ea width height pitch fourcc buf) 1))
+      (progn
+        (setq *d3dkmt-shown-w* width *d3dkmt-shown-h* height *d3dkmt-frames* (+ *d3dkmt-frames* 1)
+              *d3dkmt-in-place* (+ *d3dkmt-in-place* 1))
+        (setf (pr-frames *present*) *d3dkmt-frames*)
+        1)
+      0))
 
 (defun present-show ()
   (when (= *d3dkmt-open* 1)

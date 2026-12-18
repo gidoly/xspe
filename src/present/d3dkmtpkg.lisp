@@ -14,7 +14,7 @@
     #:present-nv-fill-gpu #:present-nv-fill-guest
     #:present-nv-blit-gpu #:present-nv-blit-guest #:present-nv-draw-tri-gpu
     #:present-nv-compute #:present-nv-compute-at #:present-nv-status
-    #:present-nv-pack-color #:present-nv-pack-color16 #:present-nv-pack-mask
+    #:present-nv-pack-color #:present-nv-pack-color16 #:present-nv-pack-mask #:present-nv-pack-mask16
     #:present-nv-pack-depth #:present-nv-pack-depth-mask
     #:present-nv-prmt-sel #:present-nv-prmt-alpha-or #:present-nv-prmt-compose
     #:define-d3dkmt-clear-pack
@@ -24,7 +24,7 @@
     #:*d3dkmt-nv-dispatches*
     ;; pictures a machine makes itself
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
-    #:present-shot
+    #:present-show-guest #:present-shot
     ;; compute rasterizer fallback (noraster.lisp)
     #:present-raster-open #:present-raster-draw #:present-raster-upload-begin #:present-raster-upload
     #:present-raster-show #:present-raster-read #:present-raster-put16 #:present-raster-get

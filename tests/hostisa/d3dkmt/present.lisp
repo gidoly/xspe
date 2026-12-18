@@ -137,6 +137,66 @@
     (present-flush *present*)
     (chk "draws-gpu" *d3dkmt-nv-gpu-draws* 2)
     (chk "draws-pr" (pr-draws *present*) 2)
+    ;; 16-bit colour clear and masked clear (#x13002 = a1b5g5r5, BE)
+    (chk "pack-mask16" (present-nv-pack-mask16 #x13002 #x5) #x1F7C)
+    (dotimes (i 32)
+      (mem-write 32 (+ #x40000 (* i 4)) #xFFFFFFFF :le))
+    (setf (gfx-ref g pass width) 16
+          (gfx-ref g pass height) 4
+          (gfx-ref g attachment 0 address) #x40000
+          (gfx-ref g attachment 0 pitch) 32
+          (gfx-ref g attachment 0 layout) 0
+          (gfx-ref g color-target 0 format) #x13002)
+    (gfx-clear g 1 0 1.0 0.0 0.0 1.0 1.0 0 0 0 4 2)
+    (present-clear *present* g)
+    (gfx-clear-masked g 1 0 #x5 0.0 1.0 1.0 0.0 1.0 0 0 0 2 1)
+    (present-clear *present* g)
+    (chk "clear16-masked" (mem-read 32 #x40000 :le) #x00FC00FC)
+    (chk "clear16-full" (mem-read 32 #x40004 :le) #x1F801F80)
+    (chk "clear16-oob" (mem-read 32 #x40028 :le) #xFFFFFFFF)
+    ;; Tiled blit exceeding half staging (48 KiB dst from 2x2 src, then 48 KiB -> 48 KiB src > half)
+    (mem-write 32 #x100000 #x11223344 :le)
+    (mem-write 32 (+ #x100000 (* (+ (* 95 128) 127) 4)) #x11223344 :le)
+    (chk "blit-tiled-dst"
+         (present-nv-blit-guest #x100000 128 96 512 #x30000 2 2 8 #x13001 #x13000
+                                0 #x0400 0 #x0555 #xFFFFFFFF)
+         1)
+    (chk "blit-tiled-dst-00" (mem-read 32 #x100000 :le) #xFF0000FF)
+    (chk "blit-tiled-dst-bot" (mem-read 32 (+ #x100000 (* (+ (* 95 128) 127) 4)) :le) #x808080FF)
+    (mem-write 32 #x140000 #x11223344 :le)
+    (mem-write 32 (+ #x140000 (* (+ (* 95 128) 127) 4)) #x11223344 :le)
+    (chk "blit-tiled-src"
+         (present-nv-blit-guest #x140000 128 96 512 #x100000 128 96 512 #x13000 #x13000
+                                0 #x10000 0 #x10000 #xFFFFFFFF)
+         1)
+    (chk "blit-tiled-src-00" (mem-read 32 #x140000 :le) #xFF0000FF)
+    (chk "blit-tiled-src-bot" (mem-read 32 (+ #x140000 (* (+ (* 95 128) 127) 4)) :le) #x808080FF)
+    ;; Tiled immediate draw exceeding 64 KiB staging (128x160 = 80 KiB)
+    (mem-write 32 #x200000 #x11223344 :le)
+    (mem-write 32 (+ #x200000 (* (+ (* 159 128) 127) 4)) #x11223344 :le)
+    (setf (gfx-ref g pass width) 128
+          (gfx-ref g pass height) 160
+          (gfx-ref g attachment 0 address) #x200000
+          (gfx-ref g attachment 0 pitch) 512
+          (gfx-ref g attachment 0 layout) 0
+          (gfx-ref g color-target 0 format) #x13000
+          (gfx-ref g blend 0 enable) 0
+          (gfx-ref g blend 0 write-enable) 1
+          (gfx-ref g blend 0 write-mask) #xF
+          (gfx-ref g depth test) 0
+          (gfx-ref g scissor 0 width) 128
+          (gfx-ref g scissor 0 height) 160
+          (gfx-ref g scissor 0 x) 0
+          (gfx-ref g scissor 0 y) 0
+          (gfx-ref g texture 0 enable) 0
+          (gfx-ref g primitive topology) (gfx-code topology rectangle-list)
+          (gfx-ref g immediate count) 2
+          (gfx-ref g immediate 0 x) 0 (gfx-ref g immediate 0 y) 0 (gfx-ref g immediate 0 color) #x664422FF
+          (gfx-ref g immediate 1 x) 128 (gfx-ref g immediate 1 y) 160 (gfx-ref g immediate 1 color) #x664422FF)
+    (present-draw *present* g)
+    (chk "draw-tiled-00" (mem-read 32 #x200000 :le) #xFF224466)
+    (chk "draw-tiled-bot" (mem-read 32 (+ #x200000 (* (+ (* 159 128) 127) 4)) :le) #xFF224466)
+    (chk "show-guest-ref" (present-show-guest #x20000 4 2 16 0 0) 0)
     ;; Direct SM89 user kernel dispatch via present-nv-compute
     (host-d3dkmt-arg-clear)
     (let ((kb (d3dkmt-nv-sm89-build-add-tid-kernel 0))
