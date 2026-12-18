@@ -117,8 +117,10 @@
 (defmacro fcompare (cmp a b) `(fcompare-fmt :f32 ,cmp ,a ,b))
 
 (defmacro f64-pair (lo hi)
-  "Combine low and high 32-bit words into a 64-bit IEEE double pattern."
-  `(logior ,lo (ash ,hi 32)))
+  "Combine low and high 32-bit words into a 64-bit IEEE double pattern (HI=nil selects F64Imm32 in bits 63..32)."
+  (if hi
+      `(logior ,lo (ash ,hi 32))
+      `(ash ,lo 32)))
 
 (defmacro set-dst-pair (val)
   "Write 64-bit value VAL to GPR pair rd, rd + 1 (writes to RZ dropped)."
@@ -293,7 +295,7 @@
                    (unless (= ,g-rd 255) (set-reg gpr (wrap 8 (+ ,g-rd 1)) (bit-field r 32 32)))))
               (t (raise :illegal)))))
          ((= ,g-sf 3) ; :f64 -> :f16 / :f32
-          (let ((x64 (sm89-fmod :f64 ,(if hi `(f64-pair ,g-lo ,hi) `(ash ,g-lo 32)) ,g-abs ,g-neg)))
+          (let ((x64 (sm89-fmod :f64 (f64-pair ,g-lo ,hi) ,g-abs ,g-neg)))
             (case ,g-df
               (1 (set-reg gpr ,g-rd (wrap 32 (sm89-ftz :f16 ,g-ftz (sm89-fcvt :f16 :f64 ,g-rnd x64)))))
               (2 (set-reg gpr ,g-rd (sm89-ftz :f32 ,g-ftz (sm89-fcvt :f32 :f64 ,g-rnd x64))))
@@ -328,7 +330,7 @@
                          (sm89-f2i-one :f16 ,g-df ,g-rnd ,g-ntz x)))
                     (2 (let ((x (sm89-daz :f32 ,g-ftz (sm89-fmod :f32 ,g-lo ,g-abs ,g-neg))))
                          (sm89-f2i-one :f32 ,g-df ,g-rnd ,g-ntz x)))
-                    (t (let ((x (sm89-fmod :f64 ,(if hi `(f64-pair ,g-lo ,hi) `(ash ,g-lo 32)) ,g-abs ,g-neg)))
+                    (t (let ((x (sm89-fmod :f64 (f64-pair ,g-lo ,hi) ,g-abs ,g-neg)))
                          (sm89-f2i-one :f64 ,g-df ,g-rnd ,g-ntz x))))))
          ,(if is64
               `(if (>= ,g-df 6)
@@ -399,7 +401,7 @@
          (10 (let ((x (sm89-daz :f32 ,g-ftz (sm89-fmod :f32 ,g-lo ,g-abs ,g-neg))))
                (set-reg gpr ,g-rd (sm89-ftz :f32 ,g-ftz (sm89-fround :f32 ,g-rnd x)))))
          (15 (sm89-check-reg64 ,g-rd)
-             (let* ((x (sm89-fmod :f64 ,(if hi `(f64-pair ,g-lo ,hi) `(ash ,g-lo 32)) ,g-abs ,g-neg))
+             (let* ((x (sm89-fmod :f64 (f64-pair ,g-lo ,hi) ,g-abs ,g-neg))
                     (r (sm89-fround :f64 ,g-rnd x)))
                (set-reg gpr ,g-rd (wrap 32 r))
                (unless (= ,g-rd 255) (set-reg gpr (wrap 8 (+ ,g-rd 1)) (bit-field r 32 32)))))
