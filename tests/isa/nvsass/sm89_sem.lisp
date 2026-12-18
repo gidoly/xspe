@@ -134,6 +134,11 @@
       (run1 cpu (sm89-assemble 'umov-ir :rd 2 :imm 2))
       (run1 cpu (sm89-assemble 'uiadd3-rr :rd 3 :ra 1 :rb 2 :rc 63))
       (chk "uiadd3" (aref *sm89-ur* 3) #x1234567A)
+      (setf (aref (sm89-r cpu) 11) #x1234)
+      (run1 cpu (sm89-assemble 'cs2r :rd 11 :sr 255))
+      (chk "cs2r-srz" (aref (sm89-r cpu) 11) 0)
+      (run1 cpu (sm89-assemble 'cs2r :rd 11 :sr #x50))
+      (chk "cs2r-refused" (sm89-exc cpu) +exc-refused+)
       (run1 cpu (sm89-assemble 's2r :rd 11 :sr 0))
       (chk "s2r-lane" (aref (sm89-r cpu) 11) 3)
 
