@@ -16,13 +16,6 @@
 
 (in-package :isa.nvsass)
 
-(defmacro set-dst-pair (val)
-  "Write 64-bit value VAL to GPR pair rd, rd + 1 (writes to RZ dropped)."
-  (let ((v (gensym "V")))
-    `(let ((,v ,val))
-       (set-reg gpr rd (wrap 32 ,v))
-       (unless (= rd 255) (set-reg gpr (wrap 8 (+ rd 1)) (ash ,v -32))))))
-
 ;; UNVERIFIED: Hardware DADD non-RNE rounding and edge NaN payloads uncaptured.
 (defsm86-alu dadd (:doc "DADD: 64-bit floating-point addition (second operand in C)"
                    :refused (dadd-ri))

@@ -196,27 +196,3 @@
                             (t (sext 32 raw)))
                       raw)))
         (set-dst uni (int-to-f :f32 (rm-of f78w2) val)))))
-
-;; Unsigned-shifted clamp (i ^ 0x80000000) keeps bounds in 0..0xFFFFFFFF so SPIR-V tiles all s8/u8/relu variants.
-(defmacro f2ip-part (r lo-u hi-u rm)
-  (let ((x (gensym "X")) (i (gensym "I")) (u (gensym "U")) (c (gensym "C")))
-    `(let* ((,x (fround-int :f32 ,rm (reg gpr ,r)))
-            (,i (if (fnan-p :f32 ,x)
-                    0
-                    (wrap 32 (fcvt-to-int :f32 ,rm ,x -2147483648 2147483647))))
-            (,u (logxor ,i #x80000000))
-            (,c (if (< ,u ,lo-u) ,lo-u ,u)))
-       (wrap 8 (if (< ,hi-u ,c) ,hi-u ,c)))))
-
-(defsm86 f2ip (:doc "F2IP: round two f32 registers to saturated 8-bit ints packed with Rc")
-  (if (/= (logandc2 f72w8 #xD8) #x04)
-      (raise :not-described)
-      (let* ((s8 (bit-at f72w8 4))
-             (relu (bit-at f72w8 3))
-             (rm (rm-of (bit-field f72w8 6 2)))
-             (lo-u (if (and (= s8 1) (= relu 0)) #x7FFFFF80 #x80000000))
-             (hi-u (if (= s8 1) #x8000007F #x800000FF))
-             (p0 (f2ip-part ra lo-u hi-u rm))
-             (p1 (f2ip-part f32w8 lo-u hi-u rm))
-             (v (logior (ash p0 8) p1)))
-        (set-reg gpr rd (logior (ash (wrap 16 (reg gpr f64w8)) 16) v)))))

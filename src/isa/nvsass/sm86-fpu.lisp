@@ -20,49 +20,6 @@
 
 (in-package :isa.nvsass)
 
-;;; ---- Ampere rules around the primitives ---------------------------------------
-
-;; SM86 rounding field as the primitives' code: RN 0, RM 4, RP 3, RZ 2
-(defmacro rm-of (rnd) `(case ,rnd (0 0) (1 4) (2 3) (t 2)))
-
-;; the canonical NaN for a NaN result
-(defmacro canon (fmt x)
-  (let ((v (gensym "V")))
-    `(let ((,v ,x))
-       (if (fnan-p ,fmt ,v)
-           ,(ecase fmt
-              (:bf16 #x7FC0)
-              (:f16 #x7FFF)
-              (:f32 #x7FFFFFFF)
-              (:f64 #x7FFFFFFFFFFFFFFF))
-           ,v))))
-
-;; .SAT: [+0, 1.0], a NaN or negative value +0
-(defmacro gpu-sat (fmt x sat)
-  (if (eq fmt :f32)
-      (let ((v (gensym "V")))
-        `(let ((,v ,x)) (if (= ,sat 1) (fsat ,v) ,v)))
-      (let ((v (gensym "V")) (one (ecase fmt (:f16 #x3C00) (:f64 #x3FF0000000000000))))
-        `(let ((,v ,x))
-           (cond ((/= ,sat 1) ,v)
-                 ((or (fnan-p ,fmt ,v) (= (fsign ,fmt ,v) 1)) 0)
-                 ((= (flt ,fmt ,one ,v) 1) ,one)
-                 (t ,v))))))
-
-;; a comparison of gpu.sail's FCompare codes, 1 or 0, in FMT
-(defmacro fcompare-fmt (fmt cmp a b)
-  (let ((x (gensym "A")) (y (gensym "B")) (u (gensym "U")) (c (gensym "C")))
-    `(let* ((,x ,a) (,y ,b) (,u (funord ,fmt ,x ,y)) (,c ,cmp))
-       (if (or (= ,c 0) (= ,c 15) (= ,c 7) (= ,c 8) (= ,c 5) (= ,c 13))
-           (case ,c (0 0) (15 1) (7 (- 1 ,u)) (5 (- 1 (logior ,u (feq ,fmt ,x ,y))))
-                    (13 (- 1 (feq ,fmt ,x ,y))) (t ,u))
-           (logior (if (>= ,c 9) ,u 0)
-                   (case (if (>= ,c 9) (- ,c 8) ,c)
-                     (1 (flt ,fmt ,x ,y)) (2 (feq ,fmt ,x ,y)) (3 (fle ,fmt ,x ,y))
-                     (4 (flt ,fmt ,y ,x)) (t (fle ,fmt ,y ,x))))))))
-
-(defmacro fcompare (cmp a b) `(fcompare-fmt :f32 ,cmp ,a ,b))
-
 ;;; ---- FADD, FMUL, FFMA ([sm86.sail] FArith) --------------------------------------
 
 (defsm86-alu fadd (:doc "FADD: floating-point addition")
