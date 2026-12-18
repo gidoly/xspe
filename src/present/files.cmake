@@ -130,7 +130,8 @@ set(XSPE_PRESENT_MTL
 set(XSPE_PRESENT_D3DKMT_NV
     ${CMAKE_CURRENT_LIST_DIR}/d3dkmtpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/d3dkmtframe.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/d3dkmtframe.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/d3dkmtgrv.lisp)
 set(XSPE_PRESENT_D3DKMT_GRV ${CMAKE_CURRENT_LIST_DIR}/d3dkmtgrv.lisp)
 if(XSPE_GPU STREQUAL "voodoo")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_VD})
