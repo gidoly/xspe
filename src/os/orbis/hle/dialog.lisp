@@ -190,9 +190,10 @@
         (t (let ((psize (mem-read 64 (+ param 48) :le))
                  (mode (mem-read 32 (+ param 56) :le)))
              (declare (type u64 psize mode))
-             ;; AnyPS5 marks bad size/mode as unsettled; accept the known layouts/modes only.
+             ;; AnyPS5 marks bad size/mode as unsettled; accept the known layouts and modes 1 and 4 only
+             ;; (2 and 3 name no mode).
              (cond ((/= psize size) +cdlg-error-parameter+)
-                   ((or (< mode +np-profile-mode-normal+) (> mode +np-profile-mode-grief+)) +cdlg-error-parameter+)
+                   ((not (or (= mode +np-profile-mode-normal+) (= mode +np-profile-mode-grief+))) +cdlg-error-parameter+)
                    (t (setq *nppd-userdata* (mem-read 64 (+ param userdata-off) :le)
                             *nppd-status* +cdlg-finished+) 0))))))
 

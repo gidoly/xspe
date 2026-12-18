@@ -50,7 +50,7 @@
          (max-size (shot-overlay-max-size large))
          (ox (sext 32 (wrap 32 offset-x)))
          (oy (sext 32 (wrap 32 offset-y))))
-    (declare (type u64 large max-x max-y max-size) (type i64 ox oy))
+    (declare (type u64 large max-x max-y max-size) (type (signed-byte 64) ox oy))
     (cond ((= path 0) +shot-error-argument+)
           ((or (< ox 0) (> ox max-x) (< oy 0) (> oy max-y)) +shot-error-argument+)
           ((= (shot-string-fits path (- +shot-overlay-max-path+ 1)) 0) +shot-error-argument+)
@@ -81,7 +81,7 @@
   (shot-set-overlay path offset-x offset-y))
 (defhle "libSceScreenShot" "sceScreenShotSetOverlayImageWithOrigin" :ret :i32 :args ((path :addr) (offset-x :i32) (offset-y :i32) (origin :i32))
   (let ((o (sext 32 (wrap 32 origin))))
-    (declare (type i64 o))
+    (declare (type (signed-byte 64) o))
     (if (or (< o 1) (> o 9))
         +shot-error-argument+
         (shot-set-overlay path offset-x offset-y))))

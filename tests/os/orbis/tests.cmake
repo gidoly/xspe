@@ -22,6 +22,11 @@ if(XSPE_MACHINE STREQUAL "ps4" OR XSPE_MACHINE STREQUAL "ps5")
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
     xspe_eval_test(orbis_hidpad ${orbis_hookdecl_in} ${XSPE_HID_PROVE} ${CMAKE_CURRENT_LIST_DIR}/hidpad.lisp)
 endif()
+# - orbis_hleargs: the state and argument checks of ScreenShot, AppContent, UserService, NpProfileDialog and
+#   NpParty as a game's code calls them, lowered and run (hleargs.lisp)
+if(XSPE_MACHINE STREQUAL "ps5" AND XSPE_MODE STREQUAL "hle")
+    xspe_lower_run(orbis_hleargs hleargs NO_ECL ${XSPE_LISP} ${CMAKE_CURRENT_LIST_DIR}/hleargs.lisp)
+endif()
 # - orbis_dmemalias, lower_orbis_dmemalias: one direct memory mapped at two addresses (MAP_FIXED and non-fixed),
 #   evaluated on reference memory and lowered onto Unix host_fmem_alias, one golden
 set(orbis_dmem_in ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86}
