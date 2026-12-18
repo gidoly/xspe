@@ -49,28 +49,28 @@ set(XSPE_NVSASS_SM53_SURF ${CMAKE_CURRENT_LIST_DIR}/sm53-surf.lisp)
 set(_xspe_nvsass_sm86_sem_files
     ${CMAKE_CURRENT_LIST_DIR}/gen/sm86-enc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86-int.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm86-pred.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sass128-pred.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86-io.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86-fpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86-fp64.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86-fp16.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86-ldst.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm86-tex.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sass128-tex.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86-flow.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm86-warp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sass128-warp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86-tensor.lisp)
 
 set(_xspe_nvsass_sm89_sem_files
     ${CMAKE_CURRENT_LIST_DIR}/gen/sm89-enc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm89-int.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm89-fpu.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm89-pred.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sass128-pred.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm89-io.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm89-ldst.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm89-flow.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm89-warp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sass128-warp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm89-tensor.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/sm89-tex.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/sass128-tex.lisp)
 
 foreach(_m ${xspe_nvsass_models})
     string(TOUPPER ${_m} _M)

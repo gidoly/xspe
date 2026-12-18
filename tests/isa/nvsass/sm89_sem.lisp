@@ -119,6 +119,13 @@
       (run1 cpu (sm89-assemble 'plop3 :pred-d 3 :pred-dn 4 :pred-a 1 :pred-b 2 :pred-c 7 :lut0-hi #x18 :lut0-lo 0 :lut1 #x3C))
       (chk "plop3-and" (bit-at (sm89-pr cpu) 3) 0)
       (chk "plop3-xor" (bit-at (sm89-pr cpu) 4) 1)
+      (setf (aref *sm89-ur* 1) 10 (aref *sm89-ur* 2) 20)
+      (run1 cpu (sm89-assemble 'uisetp-rr :ra 1 :rb 2 :cmp 1 :pred-d 0 :pred-dn 1))
+      (chk "uisetp-lt" (bit-at *sm89-up* 0) 1)
+      (chk "uisetp-lt-n" (bit-at *sm89-up* 1) 0)
+      (run1 cpu (sm89-assemble 'uplop3 :pred-d 2 :pred-dn 3 :pred-a 0 :pred-b 1 :pred-c 7 :lut0-hi #x18 :lut0-lo 0 :lut1 #x3C))
+      (chk "uplop3-and" (bit-at *sm89-up* 2) 0)
+      (chk "uplop3-xor" (bit-at *sm89-up* 3) 1)
 
       ;; Uniform datapath + uniform guard + ULDC + S2R
       (setf (aref *sm89-cb* 4) #x12345678)
