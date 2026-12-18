@@ -16,10 +16,6 @@
 
 (in-package :isa.nvsass)
 
-(defmacro f64-pair (lo hi)
-  "Combine low and high 32-bit words into a 64-bit IEEE double pattern."
-  `(logior ,lo (ash ,hi 32)))
-
 (defmacro set-dst-pair (val)
   "Write 64-bit value VAL to GPR pair rd, rd + 1 (writes to RZ dropped)."
   (let ((v (gensym "V")))

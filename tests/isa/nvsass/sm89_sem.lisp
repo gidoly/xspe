@@ -169,6 +169,11 @@
       (chk "fsetp-f" (bit-at (sm89-pr cpu) 1) 0)
       (run1 cpu (sm89-assemble 'fsel-rr :rd 17 :ra 1 :rb 2 :f87w3 0))
       (chk "fsel" (aref (sm89-r cpu) 17) #x3F800000)
+      (run1 cpu (sm89-assemble 'fsel-rr :rd 17 :ra 1 :rb 2 :f87w3 1 :a-neg 1 :b-neg 1))
+      (chk "fsel-neg-false" (aref (sm89-r cpu) 17) #xC0200000)
+      (setf (aref (sm89-r cpu) 70) #x3F800000 (aref (sm89-r cpu) 71) #x40000000) ; 1.0f, 2.0f
+      (run1 cpu (sm89-assemble 'fswzadd :rd 74 :ra 70 :f64w8 71 :f32w8 #x00 :f72w19 #x20))
+      (chk "fswzadd-bit77" (aref (sm89-r cpu) 74) #x40400000)
       (setf (aref (sm89-r cpu) 4) #x40000000) ; 2.0f
       (run1 cpu (sm89-assemble 'mufu-rr :rd 18 :rb 4 :mufuop 4)) ; RCP(2.0)
       (chk "mufu-rcp" (aref (sm89-r cpu) 18) #x3F000000)

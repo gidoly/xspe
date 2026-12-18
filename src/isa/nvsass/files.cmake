@@ -51,6 +51,7 @@ set(_xspe_nvsass_sm86_sem_files
     ${CMAKE_CURRENT_LIST_DIR}/sass128-int.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sass128-pred.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sass128-io.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sass128-fpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86-fpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86-fp64.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm86-fp16.lisp
@@ -63,6 +64,7 @@ set(_xspe_nvsass_sm86_sem_files
 set(_xspe_nvsass_sm89_sem_files
     ${CMAKE_CURRENT_LIST_DIR}/gen/sm89-enc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sass128-int.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sass128-fpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sm89-fpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sass128-pred.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sass128-io.lisp

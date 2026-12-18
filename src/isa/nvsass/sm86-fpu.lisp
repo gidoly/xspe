@@ -25,18 +25,6 @@
 ;; SM86 rounding field as the primitives' code: RN 0, RM 4, RP 3, RZ 2
 (defmacro rm-of (rnd) `(case ,rnd (0 0) (1 4) (2 3) (t 2)))
 
-;; an operand's absolute value, then its negation (FMT is :f16, :f32, or :f64)
-(defmacro fmod (fmt x absolute negate)
-  (let ((v (gensym "V")))
-    `(let ((,v (if (= ,absolute 1) (fabs ,fmt ,x) ,x)))
-       (if (= ,negate 1) (fneg ,fmt ,v) ,v))))
-
-(defmacro fmod32 (x absolute negate) `(fmod :f32 ,x ,absolute ,negate))
-
-;; FTZ on an operand and on a result
-(defmacro daz32 (x ftz) `(if (= ,ftz 1) (fdaz :f32 ,x) ,x))
-(defmacro ftz32 (x ftz) `(if (= ,ftz 1) (fftz :f32 ,x) ,x))
-
 ;; the canonical NaN for a NaN result
 (defmacro canon (fmt x)
   (let ((v (gensym "V")))
@@ -127,11 +115,6 @@
          (p (pred-at uni pred-s pred-s-not)))
     (set-pred-at uni pred-d (pred-combine bop test p))
     (set-pred-at uni pred-dn (pred-combine bop (- 1 test) p))))
-
-(defsm86-alu fsel (:doc "FSEL: floating-point select by predicate at 87")
-  (set-dst uni (if (= (pred-at uni f87w3 b90) 1)
-                   (fmod32 op-a abs-a neg-a)
-                   (fmod32 op-b abs-b neg-b))))
 
 ;;; ---- MUFU ([sm86.sail] execute_MUFU) --------------------------------------------
 ;; COS/SIN on SM86 take turns (multiplied by 2*pi = #x40C90FDB before trig).

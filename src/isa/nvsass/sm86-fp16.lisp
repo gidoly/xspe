@@ -20,12 +20,6 @@
 
 ;;; ---- Shared Half2 helpers -------------------------------------------------------
 
-(defmacro half-at (bits idx)
-  `(bit-field ,bits (* 16 ,idx) 16))
-
-(defmacro pack-half2 (lo hi)
-  `(logior (ash (wrap 16 ,hi) 16) (wrap 16 ,lo)))
-
 (defmacro unpack-half-pair (bits sw abs-p neg-p lo-var hi-var &body body)
   "Bind LO-VAR and HI-VAR to SW-swizzled, abs/neg-modified f16 halves of BITS; refuses sw=1."
   (let ((b (gensym "B")) (s (gensym "SW")) (h (gensym "H")))
@@ -226,16 +220,3 @@
              (p1 (f2ip-part f32w8 lo-u hi-u rm))
              (v (logior (ash p0 8) p1)))
         (set-reg gpr rd (logior (ash (wrap 16 (reg gpr f64w8)) 16) v)))))
-
-;; UNVERIFIED: Bit 77 in f72w19 ignored per Sail mask &~0x20.
-(defsm86 fswzadd (:doc "FSWZADD: quad-lane swizzled f32 addition of Ra and Rb")
-  (if (/= (logandc2 f72w19 #x20) 0)
-      (raise :not-described)
-      (let* ((lane (logand (sm86-lane cpu) 3))
-             (shift (- 6 (* 2 lane)))
-             (mode (bit-field f32w8 shift 2))
-             (a (reg gpr ra))
-             (b (reg gpr f64w8))
-             (x (if (= mode 1) (fneg :f32 a) a))
-             (y (if (= mode 2) (fneg :f32 b) b)))
-        (set-reg gpr rd (if (= mode 3) b (canon :f32 (fadd :f32 :rne x y)))))))
