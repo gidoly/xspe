@@ -648,7 +648,7 @@
                         ,@(when p-done `((,p-done insn 0))))
                       (progn ,@(when p-sync `((,p-sync)))
                              (rec-emit-fallback at i insn (,step-address insn))
-                             ,@(unless local '((setq *rec-fallback* (+ *rec-fallback* 1))))
+                             ,@(unless local '((setq *rec-fallback* (+ *rec-fallback* 1)) (rec-note-fallback insn)))
                              ,@(when p-done `((,p-done insn 1))))))
                 (setq i (+ i 1)))
               ,@(when p-sync `((,p-sync)))

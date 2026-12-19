@@ -28,7 +28,7 @@
  * values, touched only as used): on x86-64 their sum must stay under 2 GiB, the small code model's reach
  * ---- */
 #ifndef CTIL_MAX_CONS
-#define CTIL_MAX_CONS (1u << 25)
+#define CTIL_MAX_CONS (3u << 24)
 #endif
 #ifndef CTIL_MAX_FRAME_SLOTS
 #define CTIL_MAX_FRAME_SLOTS (1u << 21)

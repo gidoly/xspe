@@ -70,7 +70,7 @@
 ;;; ---- the shared options ----------------------------------------------------------------------
 
 (declaim (type u32 *opt-image*)
-         (type u64 *opt-headless* *opt-no-gpu* *opt-frames* *opt-insns* *opt-deterministic* *opt-log*
+         (type u64 *opt-headless* *opt-no-gpu* *opt-frames* *opt-insns* *opt-deterministic* *opt-unpaced* *opt-log*
                *opt-control* *opt-peek* *opt-width* *opt-height* *opt-help* *opt-shot* *opt-watchdog*
                *opt-video-out* *opt-fullscreen* *opt-video-aspect* *opt-net*))
 (defparameter *opt-image* arg-none)
@@ -79,6 +79,7 @@
 (defparameter *opt-frames* 0)          ; 0: no limit
 (defparameter *opt-insns* 0)           ; 0: no limit
 (defparameter *opt-deterministic* 0)
+(defparameter *opt-unpaced* 0)
 (defparameter *opt-log* 1)
 (defparameter *opt-control* 0)
 (defparameter *opt-peek* 0)            ; 0: none
@@ -105,6 +106,7 @@
       (:setting "--dump-frames" "PRESENT_DUMP" "DIR" "headless: write each frame shown as DIR/frame-NNNNN.ppm (default: none written)")
       (:flag "--interp" *opt-interp* "interpret every guest instruction (default: recompiled where the machine has a recompiler onto this host, as a run's first line says)")
       (:flag "--deterministic" *opt-deterministic* "time deterministic: the virtual clock alone, as fast as the host goes, the same run every time (default: time paced)")
+  (:flag "--unpaced" *opt-unpaced* "time unpaced: keep host threads, no real-time pacing (as fast as the host goes)")
       (:number "--log" *opt-log* "N" "0 quiet, 1 boot and summary (default), more: the machine's")
       (:setting "--pad-script" "PAD_SCRIPT" "FILE" "pad 0 from FILE, the keyboard and the first gamepad merged over it (docs/run.md, \"Scripted input\"; default: the keyboard and the first gamepad)")
       (:setting "--pad-route" "PAD_ROUTE" "FILE" "a scripted run's input as the guest got it, the live presses merged over the script, written as a pad script that replays it (default: none written)")
@@ -422,7 +424,9 @@
   (host-write-string "run: ")
   (host-write-string (build-words))
   (say-cpu)
-  (host-write-string (if (= *opt-deterministic* 1) "; time deterministic" "; time paced"))
+  (host-write-string (cond ((= *opt-deterministic* 1) "; time deterministic")
+                           ((= *opt-unpaced* 1) "; time unpaced")
+                           (t "; time paced")))
   (host-write-string (if (machine-deterministic-p)
                          "; guest threads on the deterministic scheduler"
                          "; guest threads on host threads"))
@@ -466,7 +470,9 @@
   (title-number fps)
   (title-literal " FPS) - ")
   (when (machine-title-id) (title-literal " - "))
-  (if (= *opt-deterministic* 1) (title-literal "deterministic, ") (title-literal "paced, "))
+  (cond ((= *opt-deterministic* 1) (title-literal "deterministic, "))
+        ((= *opt-unpaced* 1) (title-literal "unpaced, "))
+        (t (title-literal "paced, ")))
   (if (machine-deterministic-p) (title-literal "deterministic scheduler, ") (title-literal "host threads, "))
   (present:host-vkp-title-fact 2)
   (title-literal ", " (build-host-words) ", ")
@@ -748,7 +754,7 @@ unless the machine has an exit code, in which case 2 exits and 3 faults."
    deadline wait (HOST-FRAME-WAIT), and a frame then runs at once to its end; a guest that shows no frame for
    *FRAME-AHEAD* is paced; without the table, PACE-WAIT keeps the virtual clock to real time"
   (declare (type u32 table) (type u64 frames))
-  (cond ((= *opt-deterministic* 1) #xFFFFFFFFFFFFFFFF)
+  (cond ((or (= *opt-deterministic* 1) (= *opt-unpaced* 1)) #xFFFFFFFFFFFFFFFF)
         ((= table 0) (pace-wait (machine-clock)) (pace-limit))
         ((/= (machine-frames) frames) (host-frame-wait (pace-due (machine-clock))) (frame-limit))
         (t (when (>= (machine-clock) (frame-limit))
@@ -758,7 +764,7 @@ unless the machine has an exit code, in which case 2 exits and 3 faults."
 (defun run-loop ()
   "run until a limit or the end -> the last stop code"
   (pace-reset (machine-clock))
-  (let ((table (if (= *opt-deterministic* 1) 0 (host-frame-on))) (frames (machine-frames)))
+  (let ((table (if (or (= *opt-deterministic* 1) (= *opt-unpaced* 1)) 0 (host-frame-on))) (frames (machine-frames)))
     (declare (type u32 table) (type u64 frames))
    (loop
     (when (/= (host-stop-requested) 0) (return +run-stopped+))
@@ -997,7 +1003,7 @@ unless the machine has an exit code, in which case 2 exits and 3 faults."
       (say 0 "run: the watchdog fired at frame " (udec *wd-fired-frame*) ": " (udec *opt-watchdog*)
            " s of running with no new frame (--watchdog), " (udec *wd-fired-insns*) " instructions run meanwhile"))
     ;; the control mode waits for its commands in real time, which no machine time stands for
-    (when (and (= *opt-deterministic* 0) (= *opt-control* 0))
+    (when (and (= *opt-deterministic* 0) (= *opt-unpaced* 0) (= *opt-control* 0))
       (say-pace (wrap 64 (- (machine-clock) v0)) real))
     (unless (= *opt-peek* 0)
       (dotimes (i 64)
@@ -1084,7 +1090,8 @@ unless the machine has an exit code, in which case 2 exits and 3 faults."
         `(progn
            (say 1 "run: blocks " (udec ,(s "*REC-BLOCKS*")) ", entered " (udec (,(s "REC-ENTERED")))
                 ", native " (udec ,(s "*REC-NATIVE*")) ", interpreted " (udec ,(s "*REC-FALLBACK*")))
-           (say 1 "run: instructions in blocks " (udec (,(s "REC-RAN"))) ", native " (udec (,(s "REC-RAN-NATIVE")))))))))
+           (say 1 "run: instructions in blocks " (udec (,(s "REC-RAN"))) ", native " (udec (,(s "REC-RAN-NATIVE"))))
+           (when (>= *opt-log* 2) (,(s "REC-SAY-FALLBACKS"))))))))
 
 (defmacro rec-reset-if-any ()
   (let ((p (find-package :rec)))
