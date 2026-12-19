@@ -89,7 +89,11 @@
 (defparameter *bk-data-end* 0)        ; the end of the update's data: the tables' offset
 (defparameter *bk-sub-end* 0)         ; the counter table's end: past it the section's own counter
 (defparameter *dump-xci-at* 0)        ; where an XCI's header starts: 0, or 1000h after the card's key area
+(declaim (type u32 *dump-staged-size* *dump-nacp-size*)
+         (type (simple-array u8 (#x4000)) *dump-nacp*))
 (defparameter *dump-staged-size* 0)   ; DUMP-EXEFS-STAGE's file's size
+(defvar *dump-nacp* (make-array #x4000 :element-type 'u8 :initial-element 0))
+(defparameter *dump-nacp-size* 0)
 (defparameter *exefs-comp* 0)
 (defparameter *exefs-comp-n* 0)
 (defparameter *exefs-comp-end* 0)
@@ -120,7 +124,7 @@
         *dump-romfs-size* 0 *bk-reloc* 0 *bk-reloc-n* 0 *bk-end* 0 *bk-sub* 0 *bk-sub-n* 0 *bk-data-end* 0
         *bk-sub-end* 0 *exefs-comp* 0 *exefs-comp-n* 0 *exefs-comp-end* 0
         *romfs-comp* 0 *romfs-comp-n* 0 *romfs-comp-end* 0
-        *comp-cache* 0 *comp-cache-cap* 0 *comp-cache-tbl* 0 *comp-cache-idx* 0 *sp-error* 0)
+        *comp-cache* 0 *comp-cache-cap* 0 *comp-cache-tbl* 0 *comp-cache-idx* 0 *sp-error* 0 *dump-nacp-size* 0)
   (nca-reset)
   (keys-reset))
 
@@ -567,6 +571,66 @@
       (comp-read k *exefs-sec* *exefs-at* *exefs-comp* *exefs-comp-n* *exefs-comp-end* (- off *exefs-at*) ea n)
       (nca-read k *exefs-sec* off ea n)))
 
+(defun dump-nacp-name-p (ea nlen)
+  "T when the NLEN bytes at flat EA equal \"control.nacp\"."
+  (declare (type u32 ea nlen))
+  (and (= nlen 12)
+       (= (mem-read 8 (+ ea 0)) 99) (= (mem-read 8 (+ ea 1)) 111) (= (mem-read 8 (+ ea 2)) 110)
+       (= (mem-read 8 (+ ea 3)) 116) (= (mem-read 8 (+ ea 4)) 114) (= (mem-read 8 (+ ea 5)) 111)
+       (= (mem-read 8 (+ ea 6)) 108) (= (mem-read 8 (+ ea 7)) 46) (= (mem-read 8 (+ ea 8)) 110)
+       (= (mem-read 8 (+ ea 9)) 97) (= (mem-read 8 (+ ea 10)) 99) (= (mem-read 8 (+ ea 11)) 112)))
+
+(defun dump-try-control-nacp (c title)
+  "Find container C's Control NCA for TITLE and read its RomFS control.nacp into *DUMP-NACP* -> 1 if loaded, 0 else."
+  (declare (type u32 c) (type u64 title))
+  (let* ((p (aref *dump-table* c)) (n (if (= p 0) 0 (pfs-count p))) (found 0))
+    (declare (type u32 p n found))
+    (dotimes (i n)
+      (when (and (= found 0) (or (pfs-name-ends p i ".nca") (pfs-name-ends p i ".ncz")))
+        (when (and (= (dump-nca-open c i 2) fmt-ok)
+                   (= (nca-type 2) 2)
+                   (= (logand (nca-title 2) (lognot #x800)) (logand title (lognot #x800)))
+                   (= (nca-key-setup 2) fmt-ok))
+          (let ((rsec (dump-find-section 2 3)))
+            (declare (type u32 rsec))
+            (when (< rsec 4)
+              (let* ((top *stage-top*) (rat (at64 (nca-fsh 2 rsec) #x90)) (hdr (stage-alloc #x50)))
+                (declare (type u32 top hdr) (type u64 rat))
+                (when (and (/= hdr 0) (= (nca-read 2 rsec rat hdr #x50) 0))
+                  (let* ((ft-off (at64 hdr #x38)) (ft-sz (at64 hdr #x40)) (d-off (at64 hdr #x48)))
+                    (declare (type u64 ft-off ft-sz d-off))
+                    (when (and (> ft-sz 0) (<= ft-sz #x10000))
+                      (let ((ft (stage-alloc (wrap 32 ft-sz))))
+                        (declare (type u32 ft))
+                        (when (and (/= ft 0) (= (nca-read 2 rsec (+ rat ft-off) ft (wrap 32 ft-sz)) 0))
+                          (let ((off 0) (lim (wrap 32 ft-sz)))
+                            (declare (type u32 off lim))
+                            (loop while (and (= found 0) (<= (+ off #x20) lim)) do
+                              (let* ((nl (at32 (+ ft off) #x1C))
+                                     (step (+ #x20 (logand (+ nl 3) (lognot 3)))))
+                                (declare (type u32 nl step))
+                                (when (and (<= (+ off step) lim) (dump-nacp-name-p (+ ft off #x20) nl))
+                                  (let* ((foff (at64 (+ ft off) 8))
+                                         (fsz (min (at64 (+ ft off) #x10) #x4000))
+                                         (buf (stage-alloc (wrap 32 fsz))))
+                                    (declare (type u64 foff fsz) (type u32 buf))
+                                    (when (and (/= buf 0) (> fsz 0)
+                                               (= (nca-read 2 rsec (+ rat d-off foff) buf (wrap 32 fsz)) 0))
+                                      (dotimes (k (wrap 32 fsz))
+                                        (setf (aref *dump-nacp* k) (mem-read 8 (+ buf k))))
+                                      (setq *dump-nacp-size* (wrap 32 fsz) found 1)
+                                      (say 1 "dump: control.nacp loaded (" (udec *dump-nacp-size*) " bytes)"))))
+                                (setq off (+ off step)))))))))
+                (setq *stage-top* top))))))))
+    found))
+
+(defun dump-load-control-nacp (title)
+  "Load control.nacp from the update Control NCA when present, else the base Control NCA."
+  (declare (type u64 title))
+  (when (= (if (/= (aref *dump-table* 1) 0) (dump-try-control-nacp 1 title) 0) 0)
+    (dump-try-control-nacp 0 title))
+  nil)
+
 (defun dump-load (p n)
   "the dump named by the N bytes at P, and the --update file when there is one: their tickets read, the program's
    NCA in slot 0, an update's in slot 1, the ExeFS's table staged, the RomFS found -> FMT-OK, or a FMT-E- code
@@ -676,7 +740,9 @@
                      (when (and (= r fmt-ok) (= *dump-romfs* 1))
                        (setq r (dump-stage-comp rc-slot rc-sec *dump-romfs-at* 0))
                        (when (and (= r fmt-ok) (/= *romfs-comp* 0))
-                         (setq *dump-romfs-size* *romfs-comp-end*))))))))))))
+                         (setq *dump-romfs-size* *romfs-comp-end*)))
+                     (when (= r fmt-ok)
+                       (dump-load-control-nacp (nca-title 0))))))))))))
     (keys-forget)
     (when (= r fmt-ok) (setq *program-dump* 1))
     r))

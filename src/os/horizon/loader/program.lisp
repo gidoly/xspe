@@ -457,6 +457,9 @@
         r
         (progn (setq *exefs-dump* 1)
                (setq r (program-load-modules))
+               (when (and (= r fmt-ok) (= *nacp-size* 0) (> *dump-nacp-size* 0))
+                 (dotimes (i *dump-nacp-size*) (setf (aref *nacp-bytes* i) (aref *dump-nacp* i)))
+                 (setq *nacp-size* *dump-nacp-size*))
                (unless (= r fmt-ok) (setq *program-dump* 0))
                r))))
 
