@@ -43,7 +43,7 @@
     #:defsvc #:svc-dispatch
     ;; what the nn hooks (src/os/horizon/nn) describe their functions with: the trap, the threads' handles,
     ;; the words of mutexes and condition variables and their waits (thread.lisp, sync.lisp)
-    #:+hook-trap+ #:hook-trap #:hook-install #:hook-restore #:nn-audio-tick #:nn-audio-next-deadline #:os-run #:*k-handle* #:+handle-wait+ #:word-cas #:mutex-wait #:mutex-hand-on #:mutex-hand-on-word #:cv-take-mutex #:lock-tag-live-p #:say-lock-taken
+    #:+hook-trap+ #:hook-trap #:hook-trap-weak #:hook-install #:hook-restore #:nn-audio-tick #:nn-audio-next-deadline #:os-run #:*k-handle* #:+handle-wait+ #:word-cas #:mutex-wait #:mutex-hand-on #:mutex-hand-on-word #:cv-take-mutex #:lock-tag-live-p #:say-lock-taken
     #:thread-object #:addr-wake #:addr-signal #:cv-signal #:ns-usec #:wait-sleep #:wait-lock #:wait-cv #:wait-addr #:+cores+
     ;; a request that waits in the kernel (thread.lisp): the services park it, IPC writes no reply then
     #:wait-request #:request-park #:request-late-p #:request-resume #:do-parked-requests #:*k-parked*

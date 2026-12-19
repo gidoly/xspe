@@ -651,10 +651,13 @@
 ;; trap at a hooked function's entry (src/os/horizon/nn/hook.lisp, which
 ;; defines this again) -> 0, or 2 when nothing answers it
 (defconstant +hook-trap+ #x8000)
-(declaim (notinline hook-trap))
+(declaim (notinline hook-trap hook-trap-weak))
 (defun hook-trap (cpu n)
   (declare (type a64 cpu) (type (unsigned-byte 32) n) (ignorable cpu n))
   2)
+(defun hook-trap-weak (cpu n)
+  (declare (type a64 cpu) (type (unsigned-byte 32) n) (ignorable cpu n))
+  nil)
 
 ;; the nn hooks put in the program's modules at its boot (boot.lisp): none here; in a build with the hle
 ;; switch, src/os/horizon/nn/dispatch.lisp defines this again
@@ -704,6 +707,22 @@
                 ((or (= r 1) (= *k-todo* 1)) sched-stop-syscall-todo)
                 ((= r 2) sched-stop-syscall-unknown)
                 (t 0))))))
+
+(weak-globals :own *k-cpu* *k-suspended*)
+(weak-globals :frozen *npdm-is64*)
+
+(defun os-call-weak (slot)
+  "host mode without the machine lock: run a :pure 1 nn hook directly, else OS-CALL-NOT-WEAK"
+  (declare (type (unsigned-byte 32) slot))
+  (if (or (proc32-p) (= (aref *k-suspended* slot) 1))
+      os-call-not-weak
+      (let* ((cpu (aref *k-cpu* slot))
+             (pc (a64-pc cpu))
+             (n (ldb (byte 16 5) (wr32 pc))))
+        (declare (type (unsigned-byte 64) pc) (type (unsigned-byte 32) n))
+        (if (and (> n +hook-trap+) (hook-trap-weak cpu n))
+            (progn (setf (a64-exc cpu) 0) 0)
+            os-call-not-weak))))
 
 ;; A thread's A64 code: until an exception, a jump to 0 or MAX instructions -> how many ran. The
 ;; interpreter runs them; the recompiler (src/rec/a64x86.lisp, loaded after this) redefines it to run

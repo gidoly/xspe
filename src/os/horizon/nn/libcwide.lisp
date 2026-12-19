@@ -25,37 +25,37 @@
   (if (and (>= wc 97) (<= wc 122)) (- wc 32) wc))
 
 (defhook libc-iswdigit "iswdigit"
-  :family libc-wide :ret :i32 :args ((wc :u32))
+  :family libc-wide :pure 1 :ret :i32 :args ((wc :u32))
   (wc-class wc (and (>= c 48) (<= c 57))))
 (defhook libc-iswupper "iswupper"
-  :family libc-wide :ret :i32 :args ((wc :u32))
+  :family libc-wide :pure 1 :ret :i32 :args ((wc :u32))
   (wc-class wc (and (>= c 65) (<= c 90))))
 (defhook libc-iswlower "iswlower"
-  :family libc-wide :ret :i32 :args ((wc :u32))
+  :family libc-wide :pure 1 :ret :i32 :args ((wc :u32))
   (wc-class wc (and (>= c 97) (<= c 122))))
 (defhook libc-iswalpha "iswalpha"
-  :family libc-wide :ret :i32 :args ((wc :u32))
+  :family libc-wide :pure 1 :ret :i32 :args ((wc :u32))
   (wc-class wc (or (and (>= c 65) (<= c 90)) (and (>= c 97) (<= c 122)))))
 (defhook libc-iswalnum "iswalnum"
-  :family libc-wide :ret :i32 :args ((wc :u32))
+  :family libc-wide :pure 1 :ret :i32 :args ((wc :u32))
   (wc-class wc (or (and (>= c 48) (<= c 57)) (and (>= c 65) (<= c 90)) (and (>= c 97) (<= c 122)))))
 (defhook libc-iswxdigit "iswxdigit"
-  :family libc-wide :ret :i32 :args ((wc :u32))
+  :family libc-wide :pure 1 :ret :i32 :args ((wc :u32))
   (wc-class wc (or (and (>= c 48) (<= c 57)) (and (>= c 65) (<= c 70)) (and (>= c 97) (<= c 102)))))
 (defhook libc-iswspace "iswspace"
-  :family libc-wide :ret :i32 :args ((wc :u32))
+  :family libc-wide :pure 1 :ret :i32 :args ((wc :u32))
   (wc-class wc (or (= c 32) (and (>= c 9) (<= c 13)))))
 (defhook libc-iswgraph "iswgraph"
-  :family libc-wide :ret :i32 :args ((wc :u32))
+  :family libc-wide :pure 1 :ret :i32 :args ((wc :u32))
   (wc-class wc (and (>= c 33) (<= c 126))))
 (defhook libc-iswprint "iswprint"
-  :family libc-wide :ret :i32 :args ((wc :u32))
+  :family libc-wide :pure 1 :ret :i32 :args ((wc :u32))
   (wc-class wc (and (>= c 32) (<= c 126))))
 (defhook libc-towlower "towlower"
-  :family libc-wide :ret :u32 :args ((wc :u32))
+  :family libc-wide :pure 1 :ret :u32 :args ((wc :u32))
   (wlower-code wc))
 (defhook libc-towupper "towupper"
-  :family libc-wide :ret :u32 :args ((wc :u32))
+  :family libc-wide :pure 1 :ret :u32 :args ((wc :u32))
   (wupper-code wc))
 
 (defun wcs-len (s)
@@ -93,30 +93,30 @@
   0)
 
 (defhook libc-wcslen "wcslen"
-  :family libc-wide :ret :u64 :args ((s :addr))
+  :family libc-wide :pure 1 :ret :u64 :args ((s :addr))
   (wcs-len s))
 
 (defhook libc-wcsnlen "wcsnlen"
-  :family libc-wide :ret :u64 :args ((s :addr) (n :u64))
+  :family libc-wide :pure 1 :ret :u64 :args ((s :addr) (n :u64))
   (let ((i 0))
     (declare (type (unsigned-byte 64) i))
     (loop while (and (< i n) (/= (wr32 (+ s (* i 4))) 0)) do (setq i (+ i 1)))
     i))
 
 (defhook libc-wcscmp "wcscmp"
-  :family libc-wide :ret :i32 :args ((a :addr) (b :addr))
+  :family libc-wide :pure 1 :ret :i32 :args ((a :addr) (b :addr))
   (wcs-cmp-step a b #xFFFFFFFFFFFFFFFF 0))
 
 (defhook libc-wcsncmp "wcsncmp"
-  :family libc-wide :ret :i32 :args ((a :addr) (b :addr) (n :u64))
+  :family libc-wide :pure 1 :ret :i32 :args ((a :addr) (b :addr) (n :u64))
   (wcs-cmp-step a b n 0))
 
 (defhook libc-wcscasecmp "wcscasecmp"
-  :family libc-wide :ret :i32 :args ((a :addr) (b :addr))
+  :family libc-wide :pure 1 :ret :i32 :args ((a :addr) (b :addr))
   (wcs-cmp-step a b #xFFFFFFFFFFFFFFFF 1))
 
 (defhook libc-wcscpy "wcscpy"
-  :family libc-wide :ret :addr :args ((dst :addr) (src :addr))
+  :family libc-wide :pure 1 :ret :addr :args ((dst :addr) (src :addr))
   (let ((i 0))
     (declare (type (unsigned-byte 64) i))
     (loop
@@ -128,7 +128,7 @@
   dst)
 
 (defhook libc-wcsncpy "wcsncpy"
-  :family libc-wide :ret :addr :args ((dst :addr) (src :addr) (n :u64))
+  :family libc-wide :pure 1 :ret :addr :args ((dst :addr) (src :addr) (n :u64))
   (let ((i 0))
     (declare (type (unsigned-byte 64) i))
     (loop while (< i n) do
@@ -144,7 +144,7 @@
   dst)
 
 (defhook libc-wcscat "wcscat"
-  :family libc-wide :ret :addr :args ((dst :addr) (src :addr))
+  :family libc-wide :pure 1 :ret :addr :args ((dst :addr) (src :addr))
   (let ((end (+ dst (* (wcs-len dst) 4)))
         (i 0))
     (declare (type (unsigned-byte 64) end i))
@@ -157,7 +157,7 @@
   dst)
 
 (defhook libc-wcsncat "wcsncat"
-  :family libc-wide :ret :addr :args ((dst :addr) (src :addr) (n :u64))
+  :family libc-wide :pure 1 :ret :addr :args ((dst :addr) (src :addr) (n :u64))
   (let ((end (+ dst (* (wcs-len dst) 4)))
         (i 0))
     (declare (type (unsigned-byte 64) end i))
@@ -171,7 +171,7 @@
   dst)
 
 (defhook libc-wcschr "wcschr"
-  :family libc-wide :ret :addr :args ((s :addr) (wc :u32))
+  :family libc-wide :pure 1 :ret :addr :args ((s :addr) (wc :u32))
   (let ((p s) (found 0))
     (declare (type (unsigned-byte 64) p found))
     (loop
@@ -183,7 +183,7 @@
     found))
 
 (defhook libc-wcsrchr "wcsrchr"
-  :family libc-wide :ret :addr :args ((s :addr) (wc :u32))
+  :family libc-wide :pure 1 :ret :addr :args ((s :addr) (wc :u32))
   (let ((p s) (found 0))
     (declare (type (unsigned-byte 64) p found))
     (loop
@@ -195,7 +195,7 @@
     found))
 
 (defhook libc-wcsstr "wcsstr"
-  :family libc-wide :ret :addr :args ((s :addr) (sub :addr))
+  :family libc-wide :pure 1 :ret :addr :args ((s :addr) (sub :addr))
   (if (= (wr32 sub) 0)
       s
       (let ((p s) (found 0))
@@ -220,7 +220,7 @@
         found)))
 
 (defhook libc-wcstok "wcstok"
-  :family libc-wide :ret :addr :args ((s :addr) (delim :addr) (save :addr))
+  :family libc-wide :pure 1 :ret :addr :args ((s :addr) (delim :addr) (save :addr))
   (let ((p (if (/= s 0) s (if (/= save 0) (wr64 save) 0))))
     (declare (type (unsigned-byte 64) p))
     (when (= p 0)
@@ -239,14 +239,14 @@
           tok))))
 
 (defhook libc-wmemchr "wmemchr"
-  :family libc-wide :ret :addr :args ((s :addr) (wc :u32) (n :u64))
+  :family libc-wide :pure 1 :ret :addr :args ((s :addr) (wc :u32) (n :u64))
   (dotimes (i n 0)
     (let ((p (+ s (* i 4))))
       (declare (type (unsigned-byte 64) p))
       (when (= (wr32 p) wc) (return p)))))
 
 (defhook libc-wmemcmp "wmemcmp"
-  :family libc-wide :ret :i32 :args ((a :addr) (b :addr) (n :u64))
+  :family libc-wide :pure 1 :ret :i32 :args ((a :addr) (b :addr) (n :u64))
   (dotimes (i n 0)
     (let ((x (wr32 (+ a (* i 4))))
           (y (wr32 (+ b (* i 4)))))
@@ -254,13 +254,13 @@
       (when (/= x y) (return (if (< x y) -1 1))))))
 
 (defhook libc-wmemcpy "wmemcpy"
-  :family libc-wide :ret :addr :args ((dst :addr) (src :addr) (n :u64))
+  :family libc-wide :pure 1 :ret :addr :args ((dst :addr) (src :addr) (n :u64))
   (dotimes (i n)
     (ww32 (+ dst (* i 4)) (wr32 (+ src (* i 4)))))
   dst)
 
 (defhook libc-wmemmove "wmemmove"
-  :family libc-wide :ret :addr :args ((dst :addr) (src :addr) (n :u64))
+  :family libc-wide :pure 1 :ret :addr :args ((dst :addr) (src :addr) (n :u64))
   (cond ((or (= n 0) (= dst src)) nil)
         ((< dst src)
          (dotimes (i n)
@@ -274,7 +274,7 @@
   dst)
 
 (defhook libc-wmemset "wmemset"
-  :family libc-wide :ret :addr :args ((dst :addr) (wc :u32) (n :u64))
+  :family libc-wide :pure 1 :ret :addr :args ((dst :addr) (wc :u32) (n :u64))
   (dotimes (i n)
     (ww32 (+ dst (* i 4)) wc))
   dst)

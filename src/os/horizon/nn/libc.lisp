@@ -18,14 +18,24 @@
   "the N bytes at SRC to DST, as they were before the copy"
   (declare (type (unsigned-byte 64) dst src n))
   (if (and (> dst src) (< (- dst src) n))
-      ;; DST is in the source after SRC: from the last byte down, before
-      ;; the copy writes over a byte that it did not read yet
+      ;; DST is in the source after SRC: copy from the last byte down
       (let ((i n))
         (declare (type (unsigned-byte 64) i))
-        (loop while (> i 0) do (setq i (- i 1)) (ww8 (+ dst i) (wr8 (+ src i)))))
+        (when (>= (- dst src) 8)
+          (loop while (>= i 8) do
+            (setq i (- i 8))
+            (ww64 (+ dst i) (wr64 (+ src i)))))
+        (loop while (> i 0) do
+          (setq i (- i 1))
+          (ww8 (+ dst i) (wr8 (+ src i)))))
       (let ((i 0))
         (declare (type (unsigned-byte 64) i))
-        (loop while (< i n) do (ww8 (+ dst i) (wr8 (+ src i))) (setq i (+ i 1)))))
+        (loop while (<= (+ i 8) n) do
+          (ww64 (+ dst i) (wr64 (+ src i)))
+          (setq i (+ i 8)))
+        (loop while (< i n) do
+          (ww8 (+ dst i) (wr8 (+ src i)))
+          (setq i (+ i 1)))))
   nil)
 
 (defhook hook-memmove "memcpy"
@@ -41,7 +51,14 @@
 (defhook hook-memset "memset"
   :family libc :ret :addr :args ((dst :addr) (value :i32) (size :u64))
   :pure 1
-  (let ((b (logand value #xFF)) (i 0))
-    (declare (type (unsigned-byte 8) b) (type (unsigned-byte 64) i))
-    (loop while (< i size) do (ww8 (+ dst i) b) (setq i (+ i 1))))
+  (let* ((b (logand value #xFF))
+         (w (* (the (unsigned-byte 64) b) #x0101010101010101))
+         (i 0))
+    (declare (type (unsigned-byte 8) b) (type (unsigned-byte 64) w i))
+    (loop while (<= (+ i 8) size) do
+      (ww64 (+ dst i) w)
+      (setq i (+ i 8)))
+    (loop while (< i size) do
+      (ww8 (+ dst i) b)
+      (setq i (+ i 1))))
   dst)

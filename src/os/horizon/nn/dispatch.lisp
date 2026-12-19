@@ -139,6 +139,25 @@
                                           ((= (hook-int-bits ret) 64) '(wrap 64 v))
                                           (t `(wrap ,(hook-int-bits ret) v))))))))))))
 
+  (defun hook-run-weak-branch (k decl)
+    "like HOOK-RUN-BRANCH for :pure 1 hooks running without the machine lock (no *HOOK-PC-SET* read)"
+    (let* ((p (second decl)) (ret (getf p :ret))
+           (arg-forms (mapcar (lambda (a place) (hook-arg-form (second a) place))
+                              (getf p :args) (hook-layout :aapcs64 (getf p :args))))
+           (ret-place (hook-ret-place :aapcs64 ret))
+           (call `(,(hook-fn-name (getf p :handler) (getf p :layouts)) cpu ,@arg-forms)))
+      `(,k ,(if (null ret-place)
+                `(progn ,call t)
+                `(let ((v ,call))
+                   ,(ecase (first ret-place)
+                      (:v `(setf (aref (a64-v cpu) ,*hook-res-vreg*)
+                                 (wrap ,(if (eq ret :f32) 32 64) v)))
+                      (:x `(setf (aref (a64-x cpu) ,*hook-res-reg*)
+                                 ,(cond ((eq ret :bool) '(if (= v 0) 0 1))
+                                        ((= (hook-int-bits ret) 64) '(wrap 64 v))
+                                        (t `(wrap ,(hook-int-bits ret) v))))))
+                   t)))))
+
   (defun hook-key-code (key) (ecase key (:any 0) (:sdk 1) (:nvn 2) (:movie 3))))
 
 (defmacro define-hook-dispatch ()
@@ -240,7 +259,15 @@
            (case k
              ,@(loop for d in decls for i from 0 when (hook-described-decl-p d) collect (hook-run-branch i d))
              (t nil))
-           nil)))))
+           nil)
+         (defun hook-run-weak (cpu k)
+           "run a :pure 1 hook entry K without the machine lock -> T if handled, NIL otherwise"
+           (declare (type a64 cpu) (type (unsigned-byte 32) k))
+           (case k
+             ,@(loop for d in decls for i from 0
+                     when (and (hook-described-decl-p d) (= (getf (second d) :pure) 1))
+                       collect (hook-run-weak-branch i d))
+             (t nil)))))))
 
 (define-hook-dispatch)
 
@@ -926,3 +953,18 @@
                 (hook-enter cpu (- site 1) 1))))
         (let ((site (- n +hook-trap+ 1)))
           (if (>= site *hook-sites*) 2 (hook-enter cpu site 0))))))
+
+(weak-globals :frozen *hook-sites* *hook-site-entry* *hook-site-invalid*)
+
+(defun hook-trap-weak (cpu n)
+  "lock-free dispatch for :pure 1 hook traps -> T if handled, NIL to fall back to the machine lock"
+  (declare (type a64 cpu) (type (unsigned-byte 32) n))
+  (if (> n +hook-trap+)
+      (let ((site (- n +hook-trap+ 1)))
+        (declare (type (unsigned-byte 32) site))
+        (if (and (< site *hook-sites*)
+                 (= (aref *hook-site-invalid* site) 0)
+                 (hook-run-weak cpu (aref *hook-site-entry* site)))
+            (progn (setf (a64-pc cpu) (aref (a64-x cpu) (hook-link-reg))) t)
+            nil))
+      nil))
