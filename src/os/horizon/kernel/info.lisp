@@ -214,7 +214,7 @@
          (cond ((/= handle 0) rc-invalid-handle)
                ((/= info-subtype #x36) rc-invalid-combination)
                (t (setq out 1) rc-ok)))
-        ((= info-type #xF0000001)
+        ((or (= info-type #xF0000001) (= info-type #xFDE9))
          (cond ((/= handle 0) rc-invalid-handle)
                ((/= info-subtype 0) rc-invalid-combination)
                (t (let ((h (handle-new-kind handle-process 0)))
