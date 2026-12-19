@@ -60,11 +60,6 @@
 (defparameter *d3dkmt-frames* 0)
 (defparameter *d3dkmt-in-place* 0)
 
-;; Extra accessors for presentgen.lisp beyond vdhosts.lisp's PRESENT struct.
-(defmacro pr-draws (p) (declare (ignore p)) '*d3dkmt-draws*)
-(defmacro pr-skipped (p) (declare (ignore p)) '*d3dkmt-skipped*)
-(defmacro pr-uploads (p) (declare (ignore p)) '*d3dkmt-uploads*)
-
 (declaim (type (simple-array u32 (4194304)) *d3dkmt-pic*))
 (defvar *d3dkmt-pic* (make-array 4194304 :element-type 'u32 :initial-element 0))
 (defvar *d3dkmt-nv-ctx* (make-d3dkmt-nv))
@@ -609,6 +604,7 @@
       (when (= src-fits 1)
         (nv-upload-guest-rows src-ea src-pitch-bytes src-stg-cpu src-w src-h))
       (setq *d3dkmt-uploads* (wrap 32 (+ *d3dkmt-uploads* 1)))
+      (setf (pr-uploads *present*) *d3dkmt-uploads*)
       (loop while (< y dst-h) do
         (let* ((rem (- dst-h y))
                (band-h (if (< rem dst-band-max) rem dst-band-max))
@@ -791,7 +787,8 @@
         *d3dkmt-draws* 0 *d3dkmt-nv-gpu-draws* 0 *d3dkmt-nv-fallback-draws* 0
         *d3dkmt-nv-slot* 0 *d3dkmt-nv-pending* 0
         *d3dkmt-nv-dispatches* 0 *d3dkmt-skipped* 0 *d3dkmt-uploads* 0)
-  (setf (pr-open *present*) 1 (pr-frames *present*) 0)
+  (setf (pr-open *present*) 1 (pr-frames *present*) 0
+        (pr-draws *present*) 0 (pr-skipped *present*) 0 (pr-uploads *present*) 0)
   (setq *d3dkmt-gpu* (d3dkmt-nv-gpu-open))
   0)
 
@@ -921,6 +918,7 @@
   "Execute an immediate-mode triangle/quad/rect draw (row-band tiled) or textured quad blit from GFX on RTX 4090 -> nil."
   (declare (type present p) (type gfx gfx))
   (setq *d3dkmt-draws* (wrap 32 (+ *d3dkmt-draws* 1)))
+  (setf (pr-draws p) *d3dkmt-draws*)
   (let* ((topo (gfx-ref gfx primitive topology))
          (imm-n (gfx-ref gfx immediate count))
          (addr (gfx-ref gfx attachment 0 address))
@@ -1119,8 +1117,9 @@
 
 (defun present-skip (p reason)
   "Count an unlowered draw."
-  (declare (type u32 reason) (ignore p reason))
+  (declare (type present p) (type u32 reason) (ignore reason))
   (setq *d3dkmt-skipped* (wrap 32 (+ *d3dkmt-skipped* 1)))
+  (setf (pr-skipped p) *d3dkmt-skipped*)
   nil)
 
 (defun present-frame (p)

@@ -32,5 +32,5 @@
     ;; the platform's screen (vdhosts.lisp)
     #:host-scr-open #:host-scr-begin #:host-scr-put #:host-scr-show #:host-scr-poll #:host-scr-dump #:host-scr-close
     ;; what the run layer's title reads (vdhosts.lisp + d3dkmtframe.lisp)
-    #:host-vkp-title #:host-vkp-title-fact #:*present*
+    #:host-vkp-title #:host-vkp-title-fact #:present #:*present*
     #:pr-open #:pr-frames #:pr-draws #:pr-skipped #:pr-uploads))

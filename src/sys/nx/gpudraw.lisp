@@ -531,6 +531,11 @@
   (declare (type present:present p) (type (unsigned-byte 32) rt-image w h vkf comps))
   (present:present-target-crop p rt-image w h vkf (mx-tex-bytes comps)))
 
+(defun mx-unit-handle (ch stage entry u word)
+  "Texture/sampler handle for unit U of program ENTRY (STAGE) from bindless tag or bound handle WORD."
+  (declare (type (unsigned-byte 32) ch entry u word) (type (unsigned-byte 8) stage))
+  (isel:mxgfx-unit-handle *mx-gfx* ch stage (present::progs-unit-bindless entry u) word))
+
 (defun mx-vk-prepare-draw (p ch e0 capable)
   "before mx-vk-data: determine eligible FS corner slots -> mask, and refresh any needed target crop copies"
   (declare (type present:present p) (type (unsigned-byte 32) ch e0 capable))

@@ -668,11 +668,6 @@
   (isel:mxgfx-write32 (wrap 64 (+ gva 4)) (ldb (byte 32 32) v))
   nil)
 
-(defun mx-unit-handle (ch stage entry u word)
-  "Texture/sampler handle for unit U of program ENTRY (STAGE) from bindless tag or bound handle WORD."
-  (declare (type (unsigned-byte 32) ch entry u word) (type (unsigned-byte 8) stage))
-  (isel:mxgfx-unit-handle *mx-gfx* ch stage (present::progs-unit-bindless entry u) word))
-
 (defun mx-tex-stencil-offset (comps)
   "Guest byte offset of the stencil byte within a texel of TIC COMPONENTS code COMPS, or -1 if none."
   (declare (type (unsigned-byte 32) comps))

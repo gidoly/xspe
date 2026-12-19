@@ -129,11 +129,17 @@ endif()
 include(${CMAKE_CURRENT_LIST_DIR}/isa/i915/model.cmake)
 # Declarative GPU host capabilities (used by src/isel/files.cmake and machines instead of per-backend name lists):
 #   XSPE_GPU_HAS_VK     Vulkan presenter + isa.vk pairs are loaded
+#   XSPE_GPU_HAS_DX12   Direct3D 12 presenter + DXIL pairs are loaded
 #   XSPE_GPU_HAS_RASTER host provides the PRESENT-RASTER-* SX compute rasterizer surface (PS1, PS2)
 if("vk" IN_LIST XSPE_GPU_ISAS)
     set(XSPE_GPU_HAS_VK ON)
 else()
     set(XSPE_GPU_HAS_VK OFF)
+endif()
+if("dx12" IN_LIST XSPE_GPU_ISAS)
+    set(XSPE_GPU_HAS_DX12 ON)
+else()
+    set(XSPE_GPU_HAS_DX12 OFF)
 endif()
 if(XSPE_GPU MATCHES "^(vk|vk-cuda|cuda|vk-cuda-rop|vk-rocm|rocm|amdgpu|sw|adreno)$"
    OR (XSPE_GPU STREQUAL "i915" AND XSPE_I915_GEN EQUAL 90))
