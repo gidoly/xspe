@@ -51,6 +51,7 @@
     #:*nacp-bytes* #:*nacp-size* #:+nacp-max+ #:nacp-reset #:nacp-stage-set #:nacp-present-p
     #:nacp-u8 #:nacp-u32 #:nacp-u64
     #:program-load-nro #:program-load-exefs #:program-load-dump #:program-load-image #:program-game-dir
+    #:program-set-mod #:*mod-dir* #:*mod-dir-len*
     #:*game-dir-len* #:*program-kind* #:+program-nro+ #:+program-exefs+ #:+program-dump+ #:*program-entry*
     ;; the SVC table (svcdef.lisp, <build>/gen/svc.lisp, svc.lisp)
     #:defsvc-types #:defsvc-decl #:*svc-types* #:*svc-decls* #:svc-decl #:svc-decl-by-name #:svc-arg

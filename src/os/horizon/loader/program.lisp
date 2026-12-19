@@ -282,27 +282,68 @@
   (declare (type u32 c))
   (or (= c 47) (= c 92)))
 
+;; optional mod overlay folder (--mod DIR): <mod>/exefs/<name> overrides or adds ExeFS files
+(declaim (type (simple-array u8 (512)) *mod-dir*) (type u32 *mod-dir-len*))
+(defvar *mod-dir* (make-array 512 :element-type 'u8 :initial-element 0))
+(defparameter *mod-dir-len* 0)
+
+(defun program-set-mod (p len)
+  "Set the optional mod overlay folder from LEN bytes at flat P (0 disables)."
+  (declare (type u32 p len))
+  (let ((n (min len 512)))
+    (declare (type u32 n))
+    (dotimes (i n) (setf (aref *mod-dir* i) (mem-read 8 (+ p i))))
+    (setq *mod-dir-len* n)
+    nil))
+
+(defun exefs-mod-stage (name nlen)
+  "If *MOD-DIR* is set and <mod>/exefs/<NAME> exists, stage it -> address (*STAGED-SIZE* set), else 0."
+  (declare (type u32 name nlen))
+  (if (= *mod-dir-len* 0)
+      0
+      (let* ((top *stage-top*)
+             (sep (if (path-sep-p (aref *mod-dir* (- *mod-dir-len* 1))) 0 1))
+             (total (+ *mod-dir-len* sep 6 nlen))
+             (p (stage-alloc total)))
+        (declare (type u32 top sep total p))
+        (if (= p 0)
+            0
+            (progn
+              (dotimes (i *mod-dir-len*) (mem-write 8 (+ p i) (aref *mod-dir* i)))
+              (when (= sep 1) (mem-write 8 (+ p *mod-dir-len*) 47))
+              (put-literal (+ p *mod-dir-len* sep) "exefs/")
+              (guest-move (+ p *mod-dir-len* sep 6) name nlen)
+              (let ((f (stage-file p total)))
+                (declare (type u32 f))
+                (if (/= f 0)
+                    f
+                    (progn (setq *stage-top* top) 0))))))))
+
 (defun exefs-stage (name nlen)
   "the ExeFS's file named by the NLEN bytes staged at NAME, staged -> its address, its size in *STAGED-SIZE*; 0 when
    the ExeFS has none (or, from a dump, when it cannot be read: *DUMP-ERROR* says it)"
   (declare (type u32 name nlen))
-  (if (= *exefs-dump* 1)
-      (let ((f (dump-exefs-stage name nlen)))
-        (declare (type u32 f))
-        (setq *staged-size* *dump-staged-size*)
-        f)
-      (let* ((sep (if (and (> *exefs-dir-len* 0)
-                           (path-sep-p (mem-read 8 (+ *exefs-dir* (- *exefs-dir-len* 1)))))
-                      0
-                      1))
-             (p (stage-alloc (+ *exefs-dir-len* sep nlen))))
-        (declare (type u32 sep p))
-        (if (= p 0)
-            0
-            (progn (guest-move p *exefs-dir* *exefs-dir-len*)
-                   (when (= sep 1) (mem-write 8 (+ p *exefs-dir-len*) 47))  ; /
-                   (guest-move (+ p *exefs-dir-len* sep) name nlen)
-                   (stage-file p (+ *exefs-dir-len* sep nlen)))))))
+  (let ((mf (exefs-mod-stage name nlen)))
+    (declare (type u32 mf))
+    (if (/= mf 0)
+        mf
+        (if (= *exefs-dump* 1)
+            (let ((f (dump-exefs-stage name nlen)))
+              (declare (type u32 f))
+              (setq *staged-size* *dump-staged-size*)
+              f)
+            (let* ((sep (if (and (> *exefs-dir-len* 0)
+                                 (path-sep-p (mem-read 8 (+ *exefs-dir* (- *exefs-dir-len* 1)))))
+                            0
+                            1))
+                   (p (stage-alloc (+ *exefs-dir-len* sep nlen))))
+              (declare (type u32 sep p))
+              (if (= p 0)
+                  0
+                  (progn (guest-move p *exefs-dir* *exefs-dir-len*)
+                         (when (= sep 1) (mem-write 8 (+ p *exefs-dir-len*) 47))  ; /
+                         (guest-move (+ p *exefs-dir-len* sep) name nlen)
+                         (stage-file p (+ *exefs-dir-len* sep nlen)))))))))
 
 (defmacro load-exefs-file (name r form)
   "the ExeFS's file NAME (a literal) staged, FORM run with F its address and SIZE its size when it is there and R is
