@@ -20,7 +20,8 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(grv-gpu-int-tiles grv-gpu-window-tiles grv-gpu-mem-tiles grv-gpu-float-tiles
             grv-gpu-int-host grv-gpu-float-host
-            define-grv-translator define-rdna-translator define-dxil-translator))
+            define-grv-translator define-rdna-translator define-dxil-translator
+            define-sm89-translator define-grv-stage-translator))
 
   ;; ---- build time: host-neutral core:grv GPU host views -------------------------------------------
 
@@ -442,6 +443,19 @@
                      (setf (,(s "COUNT") x) ndw
                            (,(s "VGPRS") x) *grvrdna-vgprs*
                            (,(s "SGPRS") x) *grvrdna-sgprs*))))))
+        (:grv
+         `(setf (,(s "COUNT") x) *grv-n*))
+        (:sm89
+         `(let ((ndw (grvsm89-compile-words)))
+            (declare (type u32 ndw))
+            (cond ((= ndw 0)
+                   (,(s "FAIL") x (if (= *grvsm89-why-code* 2) ,+gpuxl-why-plan+ ,+gpuxl-why-room+)))
+                  ((> ndw ,max-dwords)
+                   (,(s "FAIL") x ,+gpuxl-why-room+))
+                  (t
+                   (dotimes (i ndw) (setf (aref (,(s "OUT") x) i) (grvsm89-word i)))
+                   (setf (,(s "COUNT") x) ndw
+                         (,(s "GPRS") x) (grvsm89-gpr-count))))))
         (:dxil
          (let ((cs (intern "+DXIL-STAGE-CS+" :isa.dxil))
                (vs (intern "+DXIL-STAGE-VS+" :isa.dxil))
@@ -582,6 +596,7 @@
                 `(progn
                    (defstruct (,(s "XL") (:conc-name ,(intern (format nil "~A-" (symbol-name name)) :isel)))
                      ,@(when rdna-p `(,(gpuxl-arr-slot 'out :u32 max-dwords) (vgprs 1 :type u32) (sgprs 24 :type u32)))
+                     ,@(when (eq backend :sm89) `(,(gpuxl-arr-slot 'out :u32 max-dwords) (gprs 0 :type u32)))
                      ,@(gpuxl-core-slots code-words width msteps mtests)
                      ,@(gpuxl-stage-slots gcount uf-count nslots in-count out-count :unit-count 20)
                      (harness 0 :type u1) (dry 0 :type u1) (any-dynamic 0 :type u1) (guard-node 0 :type u32)
@@ -1263,3 +1278,17 @@
   `(define-grv-translator ,name :isa ,isa :host ,host :hosts ,hosts :backend :dxil
      :names ,names :decode ,decode :guard ,guard :skip ,skip :arrays ,arrays :io ,io
      :track-handle ,track-handle :code-words ,code-words :uniform-range ,uniform-range :combine ,combine))
+
+(defmacro define-sm89-translator (name &key isa (host :grv-gpu-mem) hosts names decode guard skip arrays io
+                                            track-handle (code-words 4096) (max-dwords 16384) (combine 1))
+  "Lower guest ISA through core:grv (DEFINE-GRV-TRANSLATOR) onto SM89 SASS via grvsm89."
+  `(define-grv-translator ,name :isa ,isa :host ,host :hosts ,hosts :backend :sm89
+     :names ,names :decode ,decode :guard ,guard :skip ,skip :arrays ,arrays :io ,io
+     :track-handle ,track-handle :code-words ,code-words :max-dwords ,max-dwords :combine ,combine))
+
+(defmacro define-grv-stage-translator (name &key isa (host :grv-gpu-mem) hosts names decode guard skip arrays io
+                                                 track-handle (code-words 4096) (combine 1))
+  "Lower guest ISA graphics stage through DEFINE-GRV-TRANSLATOR leaving the finished core:grv graph live."
+  `(define-grv-translator ,name :isa ,isa :host ,host :hosts ,hosts :backend :grv
+     :names ,names :decode ,decode :guard ,guard :skip ,skip :arrays ,arrays :io ,io
+     :track-handle ,track-handle :code-words ,code-words :combine ,combine))

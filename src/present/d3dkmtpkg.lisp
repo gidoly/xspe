@@ -29,6 +29,16 @@
     #:present-raster-open #:present-raster-draw #:present-raster-upload-begin #:present-raster-upload
     #:present-raster-show #:present-raster-read #:present-raster-put16 #:present-raster-get
     #:present-raster-want-x #:present-raster-want-y #:present-raster-want-w #:present-raster-want-h
+    ;; the rasterizer (swraster.lisp, d3dkmt3d.lisp): the abstract state's clears, draws and flips
+    #:present-sw-clear #:present-sw-draw #:present-sw-flip #:present-sw-status #:present-sw-surface-pixel
+    #:present-sw-write-back
+    #:+sw-varyings+ #:+sw-targets+
+    ;; the programs (swshade.lisp): the hooks a machine's pair defines again, and what they read and write
+    #:present-sw-program-begin #:present-sw-vertex #:present-sw-fragment #:present-sw-sample
+    #:present-sw-texel-offset #:+sw-no-offset+
+    #:sw-in-attr #:sw-set-attr #:sw-vs-out #:sw-fs-in #:sw-fs-out #:sw-fs-x #:sw-fs-y #:sw-fs-z #:sw-fs-w
+    #:sw-fs-facing #:sw-fs-set-depth #:*sw-varying-mask* #:*sw-varying-interp* #:*sw-fs-kills*
+    #:*sw-fs-writes-depth* #:sw-shade #:+sw-reason-count+ #:sw-refuse
     ;; the platform's screen (vdhosts.lisp)
     #:host-scr-open #:host-scr-begin #:host-scr-put #:host-scr-show #:host-scr-poll #:host-scr-dump #:host-scr-close
     ;; what the run layer's title reads (vdhosts.lisp + d3dkmtframe.lisp)

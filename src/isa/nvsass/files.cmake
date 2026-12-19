@@ -103,5 +103,10 @@ foreach(_m ${xspe_nvsass_models})
     set(XSPE_NVSASS_${_M} ${_files})
 endforeach()
 
+set(XSPE_NVSASS_SM89_ENC
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-enctab.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gen/sm89-enc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/sm89-enc64.lisp)
+
 string(TOUPPER ${XSPE_NVSASS_MODEL} xspe_nvsass_m)
 list(APPEND XSPE_LISP ${XSPE_NVSASS_${xspe_nvsass_m}})

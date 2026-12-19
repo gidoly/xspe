@@ -303,6 +303,17 @@ endforeach()
 if(XSPE_GPU STREQUAL "dx12" AND "dxil" IN_LIST XSPE_GPU_ISAS)
     list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/grvdxil.lisp ${XSPE_ISEL_GRVXL})
 endif()
+# on Windows NVIDIA raw D3DKMT (XSPE_GPU=d3dkmt_nv), GPU shader translators route through core:grv -> grvsm89.lisp
+if(XSPE_GPU STREQUAL "d3dkmt_nv")
+    if(NOT "nvsass" IN_LIST XSPE_GUESTS)
+        include(${PROJECT_SOURCE_DIR}/src/isa/nvsass/files.cmake)
+        list(APPEND XSPE_LISP ${XSPE_NVSASS_SM89})
+    elseif(NOT XSPE_NVSASS_MODEL STREQUAL "sm89")
+        list(APPEND XSPE_LISP ${XSPE_NVSASS_SM89_ENC})
+    endif()
+    list(APPEND XSPE_LISP ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/grvrun.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/grvsm89.lisp ${CMAKE_CURRENT_LIST_DIR}/host-gpu.lisp ${XSPE_ISEL_GRVXL})
+endif()
 # on Vulkan (XSPE_GPU=vk) when RSX is a guest, RSX shaders route through core:grv (rsxgrv.lisp -> grvspv.lisp,
 # after XSPE_ISEL_SPV; cmake/kit.cmake inserts grvspvpl.lisp right after grvspv.lisp)
 if(XSPE_GPU STREQUAL "vk" AND "rsx" IN_LIST XSPE_GUESTS)

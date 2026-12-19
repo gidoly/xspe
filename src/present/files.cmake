@@ -149,10 +149,15 @@ set(XSPE_PRESENT_MTL
 # on direct NVIDIA D3DKMT (XSPE_GPU=d3dkmt_nv): NVIDIA WDDM adapter via tools/ctil/resolute/{d3dkmt,d3dkmt_nv}
 # and src/hostisa/d3dkmt/{wddm,nv}.lisp, pictures shown on the platform's screen (vdhosts.lisp)
 set(XSPE_PRESENT_D3DKMT_NV
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gputrack.lisp
     ${CMAKE_CURRENT_LIST_DIR}/d3dkmtpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/d3dkmtframe.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/d3dkmtgrv.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/d3dkmtgrv.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/codec/bc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/d3dkmt3d.lisp)
 set(XSPE_PRESENT_D3DKMT_GRV ${CMAKE_CURRENT_LIST_DIR}/d3dkmtgrv.lisp)
 if(XSPE_GPU STREQUAL "voodoo")
     list(APPEND XSPE_LISP ${XSPE_PRESENT_VD})
@@ -201,13 +206,13 @@ set(XSPE_PRESENT_SWRASTER OFF)
 set(XSPE_PRESENT_GRV_FP OFF)
 set(XSPE_PRESENT_CLEARS_ONLY OFF)
 set(XSPE_PRESENT_GUEST_MEMORY OFF)
-if(XSPE_GPU MATCHES "^(sw|amdgpu|adreno)$")
+if(XSPE_GPU MATCHES "^(sw|amdgpu|adreno|d3dkmt_nv)$")
     set(XSPE_PRESENT_SWRASTER ON)
 endif()
-if(XSPE_GPU MATCHES "^(amdgpu|adreno)$")
+if(XSPE_GPU MATCHES "^(amdgpu|adreno|d3dkmt_nv)$")
     set(XSPE_PRESENT_GRV_FP ON)
 endif()
-if(XSPE_GPU MATCHES "^(mtl|d3dkmt_nv|i915)$")
+if(XSPE_GPU MATCHES "^(mtl|i915)$")
     set(XSPE_PRESENT_CLEARS_ONLY ON)
 endif()
 if(XSPE_GPU MATCHES "^(adreno|i915)$")

@@ -392,7 +392,7 @@ endif()
 # its blends with src/isel/d3d8.lisp; on an Intel GPU its
 # shaders are grv graphs that src/isel/grvi915.lisp lowers; the Adreno's, src/isel/grvadreno.lisp)
 if(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUAL "pica" OR XSPE_GPU STREQUAL "i915"
-   OR XSPE_GPU STREQUAL "adreno" OR XSPE_GPU STREQUAL "dx8")
+   OR XSPE_GPU STREQUAL "adreno" OR XSPE_GPU STREQUAL "dx8" OR XSPE_GPU STREQUAL "d3dkmt_nv")
     set(xspe_present_isel isel present)
 else()
     set(xspe_present_isel present isel)
