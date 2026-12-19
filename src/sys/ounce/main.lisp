@@ -94,6 +94,13 @@
 (define-machine-counters :frames (ounce-frames) :insns *ounce-insns*
                          :clock (build-case (:services (horizon-clock)) (t 0)) :loaded ((apply-options) (rec-reset-if-any)))
 
+(build-case
+  (:services
+   (defun os.horizon.kernel::pm-rec-invalidate ()
+     (rec-reset-if-any)
+     nil))
+  (t nil))
+
 (declaim (type u32 *path-arg-len*))
 (defparameter *path-arg-len* 0)
 (defun stage-path-arg (i)

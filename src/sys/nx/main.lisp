@@ -115,6 +115,13 @@
 (define-machine-counters :frames (nx-frames) :insns *nx-insns* :clock (build-case (:services (horizon-clock)) (t 0))
                          :loaded ((apply-options) (rec-reset-if-any)))
 
+(build-case
+  (:services
+   (defun os.horizon.kernel::pm-rec-invalidate ()
+     (rec-reset-if-any)
+     nil))
+  (t nil))
+
 (defun machine-boot-direct ()
   "the payload into IRAM, the T210 at reset (soc/boot.lisp): the wide space holds IRAM and DRAM at their
    physical addresses"

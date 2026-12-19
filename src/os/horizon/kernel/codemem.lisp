@@ -150,11 +150,64 @@
 (defparameter *cv-said* 0)       ; 1 once the log says that the table of code views is full
 (defparameter *cm-said* 0)       ; 1 once the log says that the table of code memories is full
 
+(defconstant pmv-max 32)
+(declaim (type (simple-array (unsigned-byte 64) (32)) *pmv-dst* *pmv-src* *pmv-size*))
+(defparameter *pmv-dst* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *pmv-src* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *pmv-size* (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0))
+
 (defun codemem-reset ()
   (dotimes (i cv-max) (setf (aref *cv-dst* i) 0 (aref *cv-src* i) 0 (aref *cv-size* i) 0))
+  (dotimes (i pmv-max) (setf (aref *pmv-dst* i) 0 (aref *pmv-src* i) 0 (aref *pmv-size* i) 0))
   (dotimes (i codemem-max)
     (setf (aref *cm-addr* i) 0 (aref *cm-size* i) 0 (aref *cm-owner* i) 0 (aref *cm-slave* i) 0 (aref *cm-refs* i) 0))
   (setq *cv-cut-a* 0 *cv-cut-b* 0 *cv-said* 0 *cm-said* 0)
+  nil)
+
+(defun pm-view-add (dst src size)
+  (declare (type (unsigned-byte 64) dst src size))
+  (dotimes (i pmv-max)
+    (when (= (aref *pmv-size* i) 0)
+      (setf (aref *pmv-dst* i) dst (aref *pmv-src* i) src (aref *pmv-size* i) size)
+      (return)))
+  nil)
+
+(defun pm-view-del (dst size)
+  (declare (type (unsigned-byte 64) dst size))
+  (dotimes (i pmv-max)
+    (when (and (= (aref *pmv-dst* i) dst) (= (aref *pmv-size* i) size))
+      (setf (aref *pmv-dst* i) 0 (aref *pmv-src* i) 0 (aref *pmv-size* i) 0)
+      (return)))
+  nil)
+
+(defun pm-copy-bytes (from to n)
+  (declare (type (unsigned-byte 64) from to n))
+  (dotimes (i n) (ww8 (+ to i) (wr8 (+ from i))))
+  nil)
+
+(defun pm-view-sync (addr size)
+  "Sync bytes from active MapProcessMemory RW alias views back to their source code ranges."
+  (declare (type (unsigned-byte 64) addr size))
+  (dotimes (i pmv-max)
+    (let ((vsz (aref *pmv-size* i)))
+      (declare (type (unsigned-byte 64) vsz))
+      (when (> vsz 0)
+        (let ((vdst (aref *pmv-dst* i)) (vsrc (aref *pmv-src* i)))
+          (declare (type (unsigned-byte 64) vdst vsrc))
+          (cond
+            ((= size 0)
+             (vm-copy vdst vsrc vsz))
+            (t
+             (let ((aend (+ addr size)))
+               (declare (type (unsigned-byte 64) aend))
+               (when (and (< addr (+ vsrc vsz)) (> aend vsrc))
+                 (let* ((lo (max addr vsrc)) (hi (min aend (+ vsrc vsz))))
+                   (declare (type (unsigned-byte 64) lo hi))
+                   (pm-copy-bytes (+ vdst (- lo vsrc)) lo (- hi lo))))
+               (when (and (< addr (+ vdst vsz)) (> aend vdst))
+                 (let* ((lo (max addr vdst)) (hi (min aend (+ vdst vsz))))
+                   (declare (type (unsigned-byte 64) lo hi))
+                   (pm-copy-bytes lo (+ vsrc (- lo vdst)) (- hi lo)))))))))))
   nil)
 
 ;;; ---- the views of the process's memory ---------------------------------------------------------
@@ -178,7 +231,10 @@
           ((or (not (vm-range-ok src-address size 0 msf-can-map-process perm-any ma-all 0))
                (not (vm-range-ok dst-address size ms-free 0 perm-any ma-all 0)))
            rc-invalid-current-memory)
-          (t (vm-view dst-address src-address size ms-shared-code perm-rw)))))
+          (t (let ((vr (vm-view dst-address src-address size ms-shared-code perm-rw)))
+               (declare (type (unsigned-byte 32) vr))
+               (when (= vr rc-ok) (pm-view-add dst-address src-address size))
+               vr)))))
 
 ;; svcUnmapProcessMemory
 (defsvc unmap-process-memory
@@ -188,7 +244,10 @@
           ((or (not (vm-range-ok dst-address size ms-shared-code 0 perm-rw ma-all 0))
                (not (vm-range-ok src-address size 0 msf-can-map-process perm-any ma-all 0)))
            rc-invalid-current-memory)
-          (t (vm-unview dst-address size src-address)))))
+          (t (let ((vr (vm-unview dst-address size src-address)))
+               (declare (type (unsigned-byte 32) vr))
+               (when (= vr rc-ok) (pm-view-del dst-address size))
+               vr)))))
 
 ;;; ---- the process's code ------------------------------------------------------------------------
 

@@ -735,8 +735,18 @@
   (declare (type (unsigned-byte 32) slot) (type a64 cpu))
   (let ((entry (aref *k-entry* 0))
         (orig-sp (aref (a64-x cpu) 31))
-        (e (a64-exc cpu)))
-    (declare (type (unsigned-byte 64) entry orig-sp) (type (unsigned-byte 8) e))
+        (e (a64-exc cpu))
+        (fpc (a64-pc cpu)))
+    (declare (type (unsigned-byte 64) entry orig-sp fpc) (type (unsigned-byte 8) e))
+    ;; If guest hit UDF/0 inside a MapProcessMemory source range (e.g. exlaunch trampoline written via RW alias
+    ;; and flushed with userland DC CVAU / IC IVAU), sync all active views, drop stale JIT blocks, and resume.
+    (when (and (= e +exc-illegal+) (>= (vm-readable-len fpc 4) 4) (= (wr32 fpc) 0))
+      (pm-view-sync 0 0)
+      (when (/= (wr32 fpc) 0)
+        (hook-restore (logand fpc #xFFFFFFFFFFFFF000) #x1000)
+        (pm-rec-invalidate)
+        (setf (a64-exc cpu) 0 (a64-npc cpu) fpc)
+        (return-from horizon-deliver-exception 1)))
     (if (and (horizon-guest-fault-p e)
              (= (aref *k-in-exc* slot) 0)
              (/= entry 0)
@@ -1018,18 +1028,33 @@
         rc-invalid-handle
         (progn (setq out-thread-id (aref *k-id* slot)) rc-ok))))
 
-;; svcFlushEntireDataCache and svcFlushDataCache: guest memory is the host's, coherent, as ScarletNX's answer
-(defsvc flush-entire-data-cache nil)
+;; sync active MapProcessMemory views (dst -> src) on cache flush; weak defaults (codemem.lisp / main.lisp)
+(declaim (notinline pm-view-sync pm-rec-invalidate))
+(defun pm-view-sync (addr size)
+  (declare (type (unsigned-byte 64) addr size) (ignore addr size))
+  nil)
+(defun pm-rec-invalidate () nil)
 
-(defsvc flush-data-cache rc-ok)
+;; svcFlushEntireDataCache and svcFlushDataCache: guest memory is the host's, coherent, as ScarletNX's answer
+(defsvc flush-entire-data-cache
+  (pm-view-sync 0 0)
+  nil)
+
+(defsvc flush-data-cache
+  (pm-view-sync address size)
+  (hook-restore address size)
+  rc-ok)
 
 ;; svcInvalidateProcessDataCache, svcStoreProcessDataCache and svcFlushProcessDataCache: the same, with no check of
 ;; the handle or the range, as ScarletNX's
 (defsvc invalidate-process-data-cache rc-ok)
 
-(defsvc store-process-data-cache rc-ok)
+(defsvc store-process-data-cache
+  (pm-view-sync address size)
+  rc-ok)
 
 (defsvc flush-process-data-cache
+  (pm-view-sync address size)
   (hook-restore address size)
   rc-ok)
 
@@ -1240,6 +1265,18 @@
               (aref *k-in-exc* *thr-current*) 0
               (aref *k-exc-ctx* *thr-current*) 0))
       (progn
+        (when (= (aref *k-in-exc* *thr-current*) 1)
+          (let* ((ctx (aref *k-exc-ctx* *thr-current*))
+                 (fpc (wr64 (+ ctx #x58)))
+                 (flr (wr64 (+ ctx #x48)))
+                 (fx0 (wr64 ctx)))
+            (declare (type (unsigned-byte 64) ctx fpc flr fx0))
+            (host-write-string "nx: unhandled exception at pc ") (host-write-hex fpc 10) (say-module-at fpc)
+            (host-write-string ", lr ") (host-write-hex flr 10) (say-module-at flr)
+            (host-write-string ", x0 ") (host-write-hex fx0 16)
+            (when (>= (vm-readable-len fpc 4) 4)
+              (host-write-string ", insn ") (host-write-hex (wr32 fpc) 8))
+            (host-newline)))
         (say 0 "nx: ReturnFromException " (hex result 8) " with no exception handler: the process ends")
         (setq *k-exit* 1)
         (sched-kill-all))))
