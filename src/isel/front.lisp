@@ -1471,56 +1471,9 @@
                 (%cache-write file text)))
             plans))))
 
-  (defun isel-fnv1a-64 (s)
-    "64-bit FNV-1a digest of string S for per-instruction search cache keys"
-    (let ((h #xCBF29CE484222325)
-          (prime #x100000001B3)
-          (mask #xFFFFFFFFFFFFFFFF))
-      (loop for ch across s
-            do (setf h (logand (logxor h (char-code ch)) mask)
-                     h (logand (* h prime) mask))
-            finally (return h))))
-
-  (defun insn-cache-path (prefix key-str)
-    "flat path in the build's search cache for PREFIX and KEY-STR, or nil when caching is off"
-    (declare (ignorable prefix key-str))
-    #+ctil
-    (let ((dir (%setting "search-cache")))
-      (when (and dir (plusp (length dir)))
-        (format nil "~A/~A-~16,'0X.lisp" dir prefix (isel-fnv1a-64 key-str))))
-    #-ctil nil)
-
-  (defun insn-cache-read (prefix key-obj)
-    "read cached result for (PREFIX KEY-OBJ) from the per-instruction search cache -> (values val hit-p)"
-    (declare (ignorable prefix key-obj))
-    #+ctil
-    (let* ((key-str (core::worker-print key-obj))
-           (path (insn-cache-path prefix key-str)))
-      (if (not path)
-          (values nil nil)
-          (let ((raw (%cache-read path)))
-            (if (null raw)
-                (values nil nil)
-                (let ((kept (core::worker-read raw)))
-                  (if (and (consp kept) (stringp (car kept)) (string= (car kept) key-str))
-                      (values (cdr kept) t)
-                      (values nil nil)))))))
-    #-ctil (values nil nil))
-
-  (defun insn-cache-write (prefix key-obj val)
-    "store VAL under (PREFIX KEY-OBJ) in the per-instruction search cache"
-    (declare (ignorable prefix key-obj val))
-    #+ctil
-    (unless (eq val :past-budget)
-      (let* ((key-str (core::worker-print key-obj))
-             (path (insn-cache-path prefix key-str)))
-        (when path
-          (%cache-write path (core::worker-print (cons key-str val))))))
-    #-ctil nil)
-
   (defun guest-tiles-sig (tiles)
     "64-bit content digest of a host tile list (op, body, cost, okinds, traps)"
-    (isel-fnv1a-64
+    (core::fnv1a-64
      (core::worker-print
       (mapcar (lambda (tl)
                 (list (getf tl :op) (getf tl :body) (getf tl :cost)
@@ -1787,8 +1740,8 @@
                  (search-sig
                    #+ctil
                    (when (let ((d (%setting "search-cache"))) (and d (plusp (length d))))
-                     (isel-fnv1a-64
-                      (core::worker-print
+                     (core::fnv1a-64
+                      (format nil "~S"
                        (list :s1 (guest-tiles-sig (funcall pair-source))
                              (and narrow-source (guest-tiles-sig (funcall narrow-source)))
                              (and trap-source (guest-tiles-sig (funcall trap-source)))
@@ -1828,7 +1781,7 @@
                                                                        (fourth it)))
                                                                items)))))
                                      (multiple-value-bind (cached hit)
-                                         (if cache-key (insn-cache-read "insn" cache-key) (values nil nil))
+                                         (if cache-key (core::search-item-cache-read "insn" cache-key) (values nil nil))
                                        (if hit
                                            cached
                                            (flet ((search-with (source memo-table port &optional (cases items))
@@ -1875,7 +1828,7 @@
                                                                 (search-with pair-source memos port-memo))
                                                                (t (search-with narrow-source narrow-memos narrow-port-memo)))
                                                          (car uncovered))))
-                                               (when cache-key (insn-cache-write "insn" cache-key res))
+                                               (when cache-key (core::search-item-cache-write "insn" cache-key res))
                                                res))))))))
                                      (when *guest-search-effort-log*
                                        (format t "effort ~(~A~) ~D~%" (insn-name insn) (- *effort-used* start)))

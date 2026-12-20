@@ -450,6 +450,7 @@ xspe_eval_test(core_wmem ${XSPE_CORE} ${xspe_tests}/core/wmem.lisp ${xspe_tests}
 # two views of the same pages of the flat memory (src/core/mem.lisp, HOST-FMEM-ALIAS): the reference
 xspe_eval_test(core_fmalias ${XSPE_CORE} ${xspe_tests}/core/fmalias.lisp ${xspe_tests}/core/run.lisp)
 xspe_eval_test(core_aliasedge ${XSPE_CORE} ${xspe_tests}/core/aliasedge.lisp ${xspe_tests}/core/run.lisp)
+xspe_eval_test(core_fieldabs ${XSPE_CORE} ${xspe_tests}/core/fieldabs.lisp)
 # the normalized vocabulary (docs/norm.md) on a test ISA, evaluated and lowered
 xspe_eval_test(core_norm ${XSPE_CORE} ${xspe_tests}/core/nisa.lisp ${xspe_tests}/core/norm.lisp)
 # register files that are views of others' bits (DEFREGS :alias, :join), evaluated and lowered (lower_rview)

@@ -241,8 +241,8 @@
            (check-sig
              #+ctil
              (when (let ((d (%setting "search-cache"))) (and d (plusp (length d))))
-               (isel-fnv1a-64
-                (core::worker-print
+               (core::fnv1a-64
+                (format nil "~S"
                  (list :c1 (guest-tiles-sig (funcall (host-entry host :tiles)))
                        *auto-pair-samples* *auto-pair-budget* slots files extra-readers
                        fpr-compat addr-slots (guest-write-contract isa)))))
@@ -263,7 +263,7 @@
                                                  (cache-key (and check-sig
                                                                  (list :v1 (first e) (insn-body insn) e check-sig)))
                                                  (res (multiple-value-bind (cached hit)
-                                                          (if cache-key (insn-cache-read "chk" cache-key) (values nil nil))
+                                                          (if cache-key (core::search-item-cache-read "chk" cache-key) (values nil nil))
                                                         (if hit
                                                             cached
                                                             (let ((r (with-effort (*auto-pair-budget*)
@@ -276,7 +276,7 @@
                                                                         (list (format nil "past the effort budget of ~D check steps"
                                                                                       *auto-pair-budget*)) nil)
                                                                   (progn
-                                                                    (when cache-key (insn-cache-write "chk" cache-key r))
+                                                                    (when cache-key (core::search-item-cache-write "chk" cache-key r))
                                                                     r)))))))
                                             (list :checked res uncov))))))
            (refused nil)
