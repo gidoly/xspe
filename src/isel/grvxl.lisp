@@ -1318,32 +1318,30 @@
 
                    (defun ,(s "WINDOW-STORE") (x addr-ref val-ref)
                      (declare (type ,(s "XL") x) (type u32 addr-ref val-ref) (ignorable addr-ref val-ref))
+                     (if (= (,(s "DRY") x) 1)
+                         (progn (setf (,(s "WIN-USED") x) 1) 1)
+                         (progn
+                           (,(s "FLUSH-WIN-LDS") x)
+                           (setf (,(s "MEM") x)
+                                 ,(if spv-p
+                                      `(grvxl-window-store64 (,(s "MEM") x) (,(s "GUARD-NODE") x)
+                                                             (- addr-ref 1) (grv "const" :imm 0) (grv "const" :imm 0) (- val-ref 1))
+                                      `(grvxl-guarded-store (,(s "MEM") x) (,(s "GUARD-NODE") x)
+                                                            (- addr-ref 1) (- val-ref 1) (if (= (,(s "HARNESS") x) 1) 1 0))))
+                           1)))
+
+                   (defun ,(s "WINDOW-STORE64") (x lo-ref hi-ref off-ref val-ref)
+                     (declare (type ,(s "XL") x) (type u32 lo-ref hi-ref off-ref val-ref) (ignorable lo-ref hi-ref off-ref val-ref))
                      ,(if spv-p
-                          `(,(s "FAIL") x ,+gpuxl-why-memory+)
                           `(if (= (,(s "DRY") x) 1)
                                (progn (setf (,(s "WIN-USED") x) 1) 1)
                                (progn
                                  (,(s "FLUSH-WIN-LDS") x)
-                                 (let ((wb (if (= (,(s "HARNESS") x) 1) 1 0))
-                                       (m0 (,(s "MEM") x)) (gn (,(s "GUARD-NODE") x)))
-                                   (declare (type u32 wb m0 gn))
-                                   (if (= gn 0)
-                                       (setf (,(s "MEM") x) (grv "store" m0 (- addr-ref 1) (- val-ref 1) :imm wb))
-                                       (let ((rt (grv-region-open)))
-                                         (declare (type u32 rt))
-                                         (grv-stage 0 (grv "store" m0 (- addr-ref 1) (- val-ref 1) :imm wb))
-                                         (grv-region-close rt 1)
-                                         (let ((re (grv-region-open)))
-                                           (declare (type u32 re))
-                                           (grv-stage 0 m0)
-                                           (grv-region-close re 1)
-                                           (setf (,(s "MEM") x) (grv-out (grv-gamma (- gn 1) rt re) 0 +grv-state+))))))
-                                 1))))
-
-                   (defun ,(s "WINDOW-STORE64") (x lo-ref hi-ref off-ref val-ref)
-                     (declare (type ,(s "XL") x) (type u32 lo-ref hi-ref off-ref val-ref)
-                              (ignorable lo-ref hi-ref off-ref val-ref))
-                     (,(s "FAIL") x ,+gpuxl-why-memory+))
+                                 (setf (,(s "MEM") x)
+                                       (grvxl-window-store64 (,(s "MEM") x) (,(s "GUARD-NODE") x)
+                                                             (- lo-ref 1) (- hi-ref 1) (- off-ref 1) (- val-ref 1)))
+                                 1))
+                          `(,(s "FAIL") x ,+gpuxl-why-memory+)))
 
                    ,@(gpuxl-handle-unit-forms name track-handle :tag-bit 0)
 

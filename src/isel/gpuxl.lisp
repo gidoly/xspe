@@ -479,7 +479,8 @@
                        (cond ((eq r :none)
                               (push `(,(gpuxl-sym name "FAIL") x ,+gpuxl-why-plan+) checks))
                              ((eq (car target) :store)
-                              (push `(,(gpuxl-sym name "FAIL") x ,+gpuxl-why-memory+) checks))
+                              (push r live)
+                              (push `(when (= ,r 0) (,(gpuxl-sym name "FAIL") x ,+gpuxl-why-memory+)) checks))
                              ((and (eq (car target) :slot) (string= (symbol-name (second target)) (symbol-name npc)))
                               (push `(,(gpuxl-sym name "FAIL") x ,+gpuxl-why-flow+) checks))
                              ((and (eq (car target) :slot) end

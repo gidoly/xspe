@@ -1,6 +1,32 @@
 prove LDG: PROVED
 prove ldg/2: PROVED
 prove ldg/3: PROVED
+prove STG: PROVED
+prove stg/2: PROVED
+prove TMML: UNSUPPORTED
+prove tmml/2: UNSUPPORTED
+prove tmml/3: UNSUPPORTED
+prove tmml/4: UNSUPPORTED
+prove tmml/5: PROVED
+prove tmml/6: UNSUPPORTED
+prove tmml/7: UNSUPPORTED
+prove tmml/8: UNSUPPORTED
+prove tmml/9: PROVED
+prove tmml/10: PROVED
+prove tmml/11: PROVED
+prove tmml/12: PROVED
+prove TMML-B: UNSUPPORTED
+prove tmml-b/2: UNSUPPORTED
+prove tmml-b/3: UNSUPPORTED
+prove tmml-b/4: UNSUPPORTED
+prove tmml-b/5: PROVED
+prove tmml-b/6: UNSUPPORTED
+prove tmml-b/7: UNSUPPORTED
+prove tmml-b/8: UNSUPPORTED
+prove tmml-b/9: PROVED
+prove tmml-b/10: PROVED
+prove tmml-b/11: PROVED
+prove tmml-b/12: PROVED
 ldg-e-32: ok=1 why=0 win=1 words>0=1
 ldg-e-64: ok=1 why=0 win=1 words>0=1
 ldg-e-128: ok=1 why=0 win=1 words>0=1
@@ -12,5 +38,8 @@ ldg-32: ok=1 why=0 win=1 words>0=1
 ldg-ra-rz: ok=1 why=0 win=1 words>0=1
 ldg-rd-rz: ok=1 why=0 win=0 words>0=1
 no-ldg: ok=1 why=0 win=0 words>0=1
-stg-e-refused: ok=0 why=5 win=0 words>0=0
+stg-e-32: ok=1 why=0 win=1 words>0=1
+stg-32: ok=1 why=0 win=1 words>0=1
+stg-frag-e-32: ok=1 why=0 win=1 words>0=1
+tmml-2d: ok=1 why=0 win=0 words>0=1
 [exit 0]

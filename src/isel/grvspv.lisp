@@ -1995,6 +1995,7 @@
            ((/= *grv-full* 0) (gs-refuse 4 0))
            (t
             (grv-dead)
+            (when (= (grv-has-store-p 1) 1) (setq *gs-sb-readonly* 0))
             (if (= (grv-p-outs 1 0 1) 1)
                 (gs-refuse 4 0)
                 (progn

@@ -103,7 +103,7 @@
              isa.nvsass::dset-r isa.nvsass::dset-c isa.nvsass::dset-i
              isa.nvsass::dsetp-r isa.nvsass::dsetp-c isa.nvsass::dsetp-i
              isa.nvsass::rro-c isa.nvsass::rro-i isa.nvsass::fcmp-rc isa.nvsass::fcmp-i isa.nvsass::fchk-c isa.nvsass::fchk-i
-             isa.nvsass::isberd isa.nvsass::txq isa.nvsass::tld4 isa.nvsass::tld4-b
+             isa.nvsass::isberd isa.nvsass::txq isa.nvsass::tld4 isa.nvsass::tld4-b isa.nvsass::tmml isa.nvsass::tmml-b
              isa.nvsass::al2p isa.nvsass::cs2r
              isa.nvsass::nop isa.nvsass::depbar isa.nvsass::bar isa.nvsass::membar
              isa.nvsass::cctl isa.nvsass::cctll isa.nvsass::ide)))
