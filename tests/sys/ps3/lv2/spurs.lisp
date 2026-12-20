@@ -600,6 +600,39 @@
            (list (mem-read 32 out8) (mem-read 8 (+ chain2 jc-is-halted)))
            (list 7 0))
     (call cpu sp (nid "cellSpursShutdownJobChain") chain2)
+    (call cpu sp (nid "cellSpursJoinJobChain") chain2))
+  ;; an SPU-notified guard (ncount0 brought to 0 in memory) and an SPU-woken idle chain (cs-ready raised)
+  (let* ((guard2 (+ *m* #x15400))
+         (d9 (put-job (+ *m* #x16400) (+ in 96) (+ out 128) 60))
+         (d10 (put-job (+ *m* #x16480) (+ in 112) (+ out 144) 70)))
+    (mem-write 64 (+ l #x70) (logior guard2 #xF))
+    (mem-write 64 (+ l #x78) d9)
+    (mem-write 64 (+ l #x80) #x7F)
+    (call-many cpu sp (nid "_cellSpursJobChainAttributeInitialize") 2 #x330000 attr (+ l #x70) #x80 4 prio 1 0 0 0 0 #x100 1)
+    (call cpu sp (nid "cellSpursCreateJobChainWithAttribute") *spurs* chain2 attr)
+    (call cpu sp (nid "cellSpursJobGuardInitialize") chain2 guard2 1 1 1)
+    (call cpu sp (nid "cellSpursRunJobChain") chain2)
+    (run-spus)
+    (check "chain waits on guard before SPU notify"
+           (list (mem-read 32 (+ out 128)) (mem-read 32 guard2))
+           (list 0 1))
+    ;; simulate SPU-side cellSpursJobGuardNotify zeroing ncount0 directly in memory
+    (mem-write 32 guard2 0)
+    (run-spus)
+    (check "guard zeroed in memory wakes chain and resets guard"
+           (list (mem-read 32 (+ out 128)) (mem-read 32 guard2) (hexs (mem-read 32 (+ chain2 4))))
+           (list 61 1 (hexs (+ l #x80))))
+    ;; simulate SPU-side job append over END + raising CellSpurs.readyCount[wid]
+    (mem-write 64 (+ l #x88) #x7F)
+    (mem-write 64 (+ l #x80) d10)
+    (let ((wid (mem-read 32 (+ chain2 jc-workload-id))))
+      (mem-write 8 (+ *spurs* cs-ready wid) 1)
+      (run-spus)
+      (check "readyCount raised in memory wakes idle chain and clears readyCount"
+             (list (mem-read 32 (+ out 144)) (mem-read 8 (+ *spurs* cs-ready wid))
+                   (hexs (mem-read 32 (+ chain2 4))))
+             (list 71 0 (hexs (+ l #x88)))))
+    (call cpu sp (nid "cellSpursShutdownJobChain") chain2)
     (call cpu sp (nid "cellSpursJoinJobChain") chain2)))
 
 ;;; LV2: the SPUs a process may use

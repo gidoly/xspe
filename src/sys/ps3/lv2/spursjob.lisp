@@ -473,11 +473,15 @@
                    (cond
                      ((= sub 0) (jc-halt c cell_spurs_job_error_stat pc))          ; ABORT
                      ((= sub 1)                                                    ; GUARD
-                      (if (= (mem-read 32 (+ target jg-ncount0)) 0)
-                          (progn (when (/= (mem-read 32 (+ target jg-auto-reset)) 0)
-                                   (mem-write 32 (+ target jg-ncount0) (mem-read 32 (+ target jg-ncount1))))
-                                 (jc-advance chain))
-                          (setf (aref *jc-state* c) jcs-guard (aref *jc-guard* c) target)))
+                      (let ((open (spu-shared-line target
+                                    (if (= (mem-read 32 (+ target jg-ncount0)) 0)
+                                        (progn (when (/= (mem-read 32 (+ target jg-auto-reset)) 0)
+                                                 (mem-write 32 (+ target jg-ncount0) (mem-read 32 (+ target jg-ncount1))))
+                                               1)
+                                        0))))
+                        (if (= open 1)
+                            (jc-advance chain)
+                            (setf (aref *jc-state* c) jcs-guard (aref *jc-guard* c) target))))
                      ((= sub 2) (jc-advance chain))                                ; SET_LABEL
                      ((= sub 14)                                                   ; RET
                       (let ((depth 3))
@@ -491,9 +495,25 @@
                      (t (jc-halt c cell_spurs_job_error_unknown_command pc))))))))))))
 
 (defun jc-dispatch ()
-  "every ready chain reads its commands"
+  "every ready chain reads its commands; a guarded chain whose count an SPU
+   brought to 0, or an idle chain whose workload ready count was raised,
+   resumes"
   (dotimes (c jc-max)
-    (when (= (aref *jc-state* c) jcs-ready) (jc-step c))))
+    (let ((st (aref *jc-state* c)))
+      (cond
+        ((and (= st jcs-guard) (= (mem-read 32 (+ (aref *jc-guard* c) jg-ncount0)) 0))
+         (setf (aref *jc-state* c) jcs-ready)
+         (jc-step c))
+        ((= st jcs-idle)
+         (let* ((chain (aref *jc-ea* c))
+                (spurs (aref *sp-ea* (aref *jc-sp* c)))
+                (wid (mem-read 32 (+ chain jc-workload-id))))
+           (when (and (< wid spurs-max-workload) (/= (mem-read 8 (+ spurs cs-ready wid)) 0))
+             (cs-line-locked spurs 0 (mem-write 8 (+ spurs cs-ready wid) 0) 0)
+             (setf (aref *jc-state* c) jcs-ready)
+             (jc-step c))))
+        ((= st jcs-ready)
+         (jc-step c))))))
 
 (defun jc-spu-stop (slot halted)
   "the SPU of a job stopped (HALTED 0) or halted (1): the job ended at its
