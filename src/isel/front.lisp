@@ -1529,9 +1529,16 @@
 
   (defun guest-insn-complexity (insn)
     "heuristic complexity of INSN for longest-processing-time-first worker scheduling"
-    (labels ((tree-size (x)
-               (if (atom x) 1 (+ 1 (tree-size (car x)) (tree-size (cdr x))))))
-      (+ (tree-size (insn-canon insn))
+    (labels ((tree-weight (x)
+               (cond ((atom x)
+                      (if (and (symbolp x)
+                               (let ((n (symbol-name x)))
+                                 (or (member x '(vmap vsplat * fadd fsub fmul fdiv fsqrt ffma fcvt fround fcmp))
+                                     (and (>= (length n) 3) (string= n "FP-" :end1 3))
+                                     (and (>= (length n) 4) (string= n "FMA" :end1 3)))))
+                          40 1))
+                     (t (+ 1 (tree-weight (car x)) (tree-weight (cdr x)))))))
+      (+ (tree-weight (insn-canon insn))
          (* 4 (length (insn-fields insn))))))
 
   (defparameter *auto-pair-default-limit* 900

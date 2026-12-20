@@ -2243,13 +2243,10 @@
           (let ((rev (append (reverse (remove-if #'last-p writes)) (remove-if-not #'last-p writes))))
             (if (equal rev writes) (list writes) (list writes rev))))))
 
-  (defun writes-order (writes)
-    "-> the first operand order of *OPERAND-ORDERS* and write order of
-     WRITE-ORDERS in which WRITES' plans fit the registers and the pool
-     shared or as trees, else the first in which they fit with the spill
-     area (WRITES-PLAN), the writes in that order, and t; nil, WRITES and
-     nil when none does. An order that needs no spill is taken over an
-     earlier one that does: what fits so is emitted as before the spill"
+  (defvar *writes-order-memo* nil
+    "Optional EQ hash table (writes -> (order ws fits)) memoizing WRITES-ORDER within REC-GUEST-EMITTERS.")
+
+  (defun writes-order-1 (writes)
     (dolist (spill '(nil t) (values nil writes nil))
       (dolist (ws (write-orders writes))
         (dolist (o *operand-orders*)
@@ -2258,7 +2255,22 @@
                     (if spill
                         (variant-spill ws)
                         (or (variant-share ws) (writes-trees-fit-p ws)))))
-            (return-from writes-order (values o ws t)))))))
+            (return-from writes-order-1 (values o ws t)))))))
+
+  (defun writes-order (writes)
+    "-> the first operand order of *OPERAND-ORDERS* and write order of
+     WRITE-ORDERS in which WRITES' plans fit the registers and the pool
+     shared or as trees, else the first in which they fit with the spill
+     area (WRITES-PLAN), the writes in that order, and t; nil, WRITES and
+     nil when none does. An order that needs no spill is taken over an
+     earlier one that does: what fits so is emitted as before the spill"
+    (when *writes-order-memo*
+      (multiple-value-bind (hit found) (gethash writes *writes-order-memo*)
+        (when found (return-from writes-order (values (first hit) (second hit) (third hit))))))
+    (multiple-value-bind (o ws fits) (writes-order-1 writes)
+      (when *writes-order-memo*
+        (setf (gethash writes *writes-order-memo*) (list o ws fits)))
+      (values o ws fits)))
 
   (defun plans-static-tests (writes)
     "the tests of WRITES' plans' static choices ((:static test then else), a test of the instruction's
