@@ -50,6 +50,7 @@
 (defconstant +sat-arena+ 33554432 "the literals of those clauses")
 (defconstant +sat-cells+ (+ (* 2 +sat-clauses+) 1) "watch cells: two for each clause; cell 0 ends a list")
 (defconstant +sat-lbds+ 64 "the LBD classes of SATK-REDUCE: an LBD of 63 or more is in class 63")
+(defconstant +sat-bv-max+ 256 "width of the native bit-vector scratch buffers in satcore")
 
 ;;; ---- codes ----------------------------------------------------------------------------------
 
@@ -95,6 +96,8 @@
 
 (defstore satg *satg*
   (failed) (started)                    ; STARTED: 1 after the first AIG-RESET
+  ;; native bit-vector scratch buffers (AIG-BV-*)
+  (bva +sat-bv-max+) (bvb +sat-bv-max+) (bvo +sat-bv-max+) (bvt +sat-bv-max+)
   ;; the graph
   (n) (hcap) (hstamp)
   (f0 +sat-nodes+) (f1 +sat-nodes+)     ; a node's operands; an input's are 0 and 0
@@ -998,6 +1001,110 @@
 (sat-entry aig-decisions-on "decisions_on" (inst)
   (declare (type u32 inst))
   (if (= (satk-inst-ok inst) 0) 0 (satx inst decisions)))
+
+;;; ---- native bit-vector AIG constructors (prove.lisp's BV-ADD, BV-MUX, BV-EQ, BV-SHL/SHR-VAR) ---
+
+(defun satk-bva-bit (na i)
+  (declare (type u32 na i))
+  (satg bva (if (< i na) i (- na 1))))
+
+(defun satk-bvb-bit (nb i)
+  (declare (type u32 nb i))
+  (satg bvb (if (< i nb) i (- nb 1))))
+
+(sat-entry aig-bv-set-a "bv_set_a" (i l)
+  "store literal L into bit-vector scratch buffer A[I]"
+  (declare (type u32 i l))
+  (when (< i +sat-bv-max+) (setf (satg bva i) l))
+  0)
+
+(sat-entry aig-bv-set-b "bv_set_b" (i l)
+  "store literal L into bit-vector scratch buffer B[I]"
+  (declare (type u32 i l))
+  (when (< i +sat-bv-max+) (setf (satg bvb i) l))
+  0)
+
+(sat-entry aig-bv-get "bv_get" (i)
+  "read literal from bit-vector scratch output buffer O[I]"
+  (declare (type u32 i))
+  (if (< i +sat-bv-max+) (satg bvo i) 0))
+
+(sat-entry aig-bv-add "bv_add" (na nb cin n)
+  "ripple-carry A[0..NA-1] + B[0..NB-1] + CIN -> O[0..N-1]"
+  (declare (type u32 na nb cin n))
+  (let ((c cin))
+    (declare (type u32 c))
+    (dotimes (i n)
+      (let* ((x (satk-bva-bit na i))
+             (y (satk-bvb-bit nb i))
+             (xy (satk-xor x y)))
+        (declare (type u32 x y xy))
+        (setf (satg bvo i) (satk-xor xy c))
+        (setq c (satk-or (satk-and x y) (satk-and xy c))))))
+  n)
+
+(sat-entry aig-bv-mux "bv_mux" (s na nb n)
+  "mux(S, A[0..NA-1], B[0..NB-1]) -> O[0..N-1]"
+  (declare (type u32 s na nb n))
+  (dotimes (i n)
+    (setf (satg bvo i) (satk-mux s (satk-bva-bit na i) (satk-bvb-bit nb i))))
+  n)
+
+(sat-entry aig-bv-eq "bv_eq" (na nb)
+  "literal (A == B) over max(NA, NB) bits"
+  (declare (type u32 na nb))
+  (let ((n (if (> na nb) na nb))
+        (r 1))
+    (declare (type u32 n r))
+    (dotimes (i n)
+      (setq r (satk-and r (logxor 1 (satk-xor (satk-bva-bit na i) (satk-bvb-bit nb i))))))
+    r))
+
+(sat-entry aig-bv-shl-var "bv_shl_var" (nv cbits w)
+  "barrel left-shift A[0..NV-1] by unsigned B[0..CBITS-1] -> O[0..W-1]"
+  (declare (type u32 nv cbits w))
+  (let ((big 0))
+    (declare (type u32 big))
+    (dotimes (i w)
+      (setf (satg bvo i) (satk-bva-bit nv i)))
+    (dotimes (j cbits)
+      (let ((s (satg bvb j)))
+        (declare (type u32 s))
+        (if (and (< j 9) (< (ash 1 j) w))
+            (let ((k (ash 1 j)))
+              (declare (type u32 k))
+              (dotimes (i w) (setf (satg bvt i) (satg bvo i)))
+              (dotimes (i w)
+                (setf (satg bvo i) (satk-mux s (if (< i k) 0 (satg bvt (- i k))) (satg bvt i)))))
+            (setq big (satk-or big s)))))
+    (let ((nbig (logxor big 1)))
+      (declare (type u32 nbig))
+      (dotimes (i w)
+        (setf (satg bvo i) (satk-and nbig (satg bvo i))))))
+  w)
+
+(sat-entry aig-bv-shr-var "bv_shr_var" (w cbits)
+  "barrel arithmetic right-shift A[0..W-1] by unsigned B[0..CBITS-1] -> O[0..W-1]"
+  (declare (type u32 w cbits))
+  (let ((big 0)
+        (sign (if (= w 0) 0 (satg bva (- w 1)))))
+    (declare (type u32 big sign))
+    (dotimes (i w) (setf (satg bvo i) (satg bva i)))
+    (dotimes (j cbits)
+      (let ((s (satg bvb j)))
+        (declare (type u32 s))
+        (if (and (< j 9) (< (ash 1 j) w))
+            (let ((k (ash 1 j)))
+              (declare (type u32 k))
+              (dotimes (i w) (setf (satg bvt i) (satg bvo i)))
+              (dotimes (i w)
+                (let ((idx (+ i k)))
+                  (declare (type u32 idx))
+                  (setf (satg bvo i) (satk-mux s (satg bvt (if (< idx w) idx (- w 1))) (satg bvt i))))))
+            (setq big (satk-or big s)))))
+    (dotimes (i w)
+      (setf (satg bvo i) (satk-mux big sign (satg bvo i)))))
+  w)
 
 ;; the evaluator runs ctil's C of the entries above from here on, when ctil was built from this file
 #+ctil (%engine 'satcore)

@@ -130,31 +130,35 @@
                                   :reg-width (target-width isa '(:gpr nil))))
                  :proved)))))
 
+  (defvar *auto-pair-sample-proved* nil
+    "when non-nil, still run random interpreter sampling on variants that SAT already proved")
+
   (defun auto-pair-variant (isa host name variant &key slots files extra-readers fpr-compat addr-slots)
-    "VARIANT of ISA instruction NAME on HOST checked on *AUTO-PAIR-SAMPLES* samples and proved -> (values nil
-     unsampled-p) when it holds (UNSAMPLED-P non-nil when 0 samples matched a satisfiable guard), else (values
-     reason nil)"
-    (multiple-value-bind (ok n)
-        (let ((*seed* (guest-sample-seed name)))
-          ;; the samples run the guest's interpreter, whose console (an HLE build's gaps) is no report
-          (let ((r nil))
-            (with-output-to-string (*standard-output*)
-              (setq r (multiple-value-list (verify-guest-variant isa host name variant *auto-pair-samples*
-                                                                 :slots slots :files files
-                                                                 :extra-readers extra-readers
-                                                                 :addr-slots addr-slots))))
-            (values-list r)))
-      (cond ((< ok n)
-             (values (format nil "a sample disagrees (~D of ~D hold)" ok n) nil))
-            ((and (> *auto-pair-samples* 0) (zerop n)
-                  (auto-pair-guard-unsat-p isa name (second variant) :slots slots))
-             (values "unsatisfiable guard" nil))
-            (t
-             (let ((r (prove-guest-variant isa host name variant
-                                           :slots slots :files files :extra-readers extra-readers
-                                           :fpr-compat fpr-compat :addr-slots addr-slots)))
-               (if (eq (car r) :proved)
-                   (values nil (and (> *auto-pair-samples* 0) (zerop n)))
+    "VARIANT of ISA instruction NAME on HOST proved by SAT (and sampled when not proved or
+     *AUTO-PAIR-SAMPLE-PROVED* is set) -> (values nil unsampled-p) when it holds, else (values reason nil)"
+    (let ((r (prove-guest-variant isa host name variant
+                                  :slots slots :files files :extra-readers extra-readers
+                                  :fpr-compat fpr-compat :addr-slots addr-slots)))
+      (if (and (eq (car r) :proved) (not *auto-pair-sample-proved*))
+          (values nil nil)
+          (multiple-value-bind (ok n)
+              (let ((*seed* (guest-sample-seed name)))
+                ;; the samples run the guest's interpreter, whose console (an HLE build's gaps) is no report
+                (let ((sr nil))
+                  (with-output-to-string (*standard-output*)
+                    (setq sr (multiple-value-list (verify-guest-variant isa host name variant *auto-pair-samples*
+                                                                        :slots slots :files files
+                                                                        :extra-readers extra-readers
+                                                                        :addr-slots addr-slots))))
+                  (values-list sr)))
+            (cond ((< ok n)
+                   (values (format nil "a sample disagrees (~D of ~D hold)" ok n) nil))
+                  ((and (> *auto-pair-samples* 0) (zerop n)
+                        (auto-pair-guard-unsat-p isa name (second variant) :slots slots))
+                   (values "unsatisfiable guard" nil))
+                  ((eq (car r) :proved)
+                   (values nil (and (> *auto-pair-samples* 0) (zerop n))))
+                  (t
                    (values (format nil "not proved: ~(~A~)~@[ (~A)~]" (car r)
                                    (let ((why (second r))) (and (stringp why) (if (> (length why) 80) (subseq why 0 80) why))))
                            nil)))))))
@@ -162,7 +166,8 @@
   (defun auto-pair-check (isa host entry &key slots files extra-readers fpr-compat addr-slots)
     "ENTRY (name variant ...) with its variants checked and proved -> (name kept-variants dropped-reasons unsampled-p)"
     (destructuring-bind (name . variants) entry
-      (let ((kept nil) (why nil) (unsampled nil))
+      (let ((*prove-write-memo* (make-hash-table :test 'equal))
+            (kept nil) (why nil) (unsampled nil))
         (dolist (v variants)
           (multiple-value-bind (r uns)
               (auto-pair-variant isa host name v :slots slots :files files
@@ -233,18 +238,6 @@
            ;; (front.lisp, *TRAP-GUESTS*; docs/norm.md, "Trap conditions in isel")
            (*trap-guests* (adjoin isa *trap-guests*))
            (todo (insn-part-names isa part parts names))
-           (found (guest-search isa host :names todo :why t :seeds seeds :strategy strategy
-                                         :slots slots :files files :extra-readers extra-readers
-                                         :fpr-compat fpr-compat :addr-slots addr-slots
-                                         :narrow-scalar narrow-scalar
-                                         :limit *auto-pair-limit* :budget *auto-pair-budget*
-                                         :failed (lambda (name message)
-                                                   (list name :refused (auto-pair-reason name message)))))
-           (refused (loop for e in found when (eq (second e) :refused) collect (list (first e) (third e))))
-           ;; a case the cover has no plan for is a dropped variant, with its reason (GUEST-SEARCH-ENTRY)
-           (uncovered (loop for e in found when (eq (second e) :uncovered) collect (list (first e) (third e))))
-           (planned (loop for e in found unless (eq (second e) :refused)
-                            collect (if (eq (second e) :uncovered) (cons (first e) (cdddr e)) e)))
            (check-sig
              #+ctil
              (when (let ((d (%setting "search-cache"))) (and d (plusp (length d))))
@@ -254,21 +247,50 @@
                        *auto-pair-samples* *auto-pair-budget* slots files extra-readers
                        fpr-compat addr-slots (guest-write-contract isa)))))
              #-ctil nil)
-           (checked (auto-pair-checks isa planned
-                                      (lambda (e)
-                                        (auto-pair-check isa host e :slots slots :files files
-                                                         :extra-readers extra-readers :fpr-compat fpr-compat
-                                                         :addr-slots addr-slots))
-                                      check-sig))
+           (combined
+             (guest-search isa host :names todo :why t :seeds seeds :strategy strategy
+                           :slots slots :files files :extra-readers extra-readers
+                           :fpr-compat fpr-compat :addr-slots addr-slots
+                           :narrow-scalar narrow-scalar
+                           :limit *auto-pair-limit* :budget *auto-pair-budget*
+                           :failed (lambda (name message)
+                                     (list :refused name (auto-pair-reason name message)))
+                           :post-fn (lambda (insn found-entry)
+                                      (if (eq (second found-entry) :refused)
+                                          (list :refused (first found-entry) (third found-entry))
+                                          (let* ((uncov (and (eq (second found-entry) :uncovered) (third found-entry)))
+                                                 (e (if uncov (cons (first found-entry) (cdddr found-entry)) found-entry))
+                                                 (cache-key (and check-sig
+                                                                 (list :v1 (first e) (insn-body insn) e check-sig)))
+                                                 (res (multiple-value-bind (cached hit)
+                                                          (if cache-key (insn-cache-read "chk" cache-key) (values nil nil))
+                                                        (if hit
+                                                            cached
+                                                            (let ((r (with-effort (*auto-pair-budget*)
+                                                                       (auto-pair-check isa host e :slots slots :files files
+                                                                                        :extra-readers extra-readers
+                                                                                        :fpr-compat fpr-compat
+                                                                                        :addr-slots addr-slots))))
+                                                              (if (eq r :past-budget)
+                                                                  (list (first e) nil
+                                                                        (list (format nil "past the effort budget of ~D check steps"
+                                                                                      *auto-pair-budget*)) nil)
+                                                                  (progn
+                                                                    (when cache-key (insn-cache-write "chk" cache-key r))
+                                                                    r)))))))
+                                            (list :checked res uncov))))))
+           (refused nil)
            (plans nil))
-      (dolist (c checked)
-        (destructuring-bind (name kept why unsampled) c
-          (let ((why (append why (cdr (assoc name uncovered)))))
-            (when kept (push (cons name kept) plans))
-            (when (and kept unsampled)
-              (push (list name "warning: proved, 0 samples applied") refused))
-            (when why
-              (push (list name (refusal-reason why kept #'auto-pair-trivial-p)) refused)))))
+      (dolist (item combined)
+        (if (eq (first item) :refused)
+            (push (list (second item) (third item)) refused)
+            (destructuring-bind (name kept why unsampled) (second item)
+              (let ((why (if (third item) (append why (list (third item))) why)))
+                (when kept (push (cons name kept) plans))
+                (when (and kept unsampled)
+                  (push (list name "warning: proved, 0 samples applied") refused))
+                (when why
+                  (push (list name (refusal-reason why kept #'auto-pair-trivial-p)) refused))))))
       (flet ((at (e) (position (first e) todo)))
         (values (sort plans #'< :key #'at)
                 (sort refused #'< :key #'at)))))

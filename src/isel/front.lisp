@@ -1688,7 +1688,7 @@
 
   (defun guest-search (isa host &key names (strategy :cover) no-stores slots files extra-readers drop-flags fpr-compat
                                     seeds narrow-scalar (combine 1) (write-contract (guest-write-contract isa))
-                                    limit failed why budget fresh (part 0) (parts 1) addr-slots)
+                                    limit failed why budget fresh (part 0) (parts 1) addr-slots post-fn)
     "for each instruction of ISA (of NAMES, or all), (name variant ...);
      STRATEGY: :best, :cover, :egraph or :synth (SEARCH-VARIANTS). The
      instructions are searched in WORKER-COUNT workers at once (WORKER-MAP).
@@ -1703,6 +1703,8 @@
      (core's WITH-EFFORT): past it, it is refused so (with WHY), the same
      on every machine. FRESH (and BUDGET): memo tables of each instruction's own, so
      that its work does not depend on what its worker searched before"
+    (when (and (eq strategy :best) (not (isel-superopt-enabled-p)))
+      (setq strategy :cover))
     (multiple-value-bind (limb-width limbs stride) (guest-wide-spec isa host)
     (let* ((sl (or slots (guest-slots isa)))
            (fl (if files files (guest-files isa)))
@@ -1747,13 +1749,14 @@
                                                                              (host-entry host :search-tiles)
                                                                              source)
                                                                      :slots sl :files fl :narrow narrow :wide nil)))))))
-          ;; the tiles made once before the workers start, not once in each
+          ;; the tiles made once before the workers start, not once in each;
+          ;; defer perm-warm when per-instruction caching is active so warm runs pay 0s
           (when (> (worker-count) 1)
             (funcall pair-source)
             (funcall narrow-source)
-            ;; and the permute forms of the host's tiles with their tables (permute.lisp)
-            (let ((tiles (host-entry host :tiles nil)))
-              (when tiles (perm-warm (funcall tiles)))))
+            (unless #+ctil (let ((d (%setting "search-cache"))) (and d (plusp (length d)))) #-ctil nil
+              (let ((tiles (host-entry host :tiles nil)))
+                (when tiles (perm-warm (funcall tiles))))))
           ;; the pair's own set is the narrow one already: one set
           (setq narrow-source (if (or (not narrow-scalar) (eq (funcall pair-source) (funcall narrow-source)))
                                   nil
@@ -1869,11 +1872,11 @@
                                                res))))))))
                                      (when *guest-search-effort-log*
                                        (format t "effort ~(~A~) ~D~%" (insn-name insn) (- *effort-used* start)))
-                                     (cons pos
-                                           (cond ((not (eq r :past-budget)) r)
-                                                 (why (list (insn-name insn) :refused
-                                                            (format nil "past the effort budget of ~D search steps" budget)))
-                                                 (t (list (insn-name insn))))))))
+                                     (let ((entry (cond ((not (eq r :past-budget)) r)
+                                                        (why (list (insn-name insn) :refused
+                                                                   (format nil "past the effort budget of ~D search steps" budget)))
+                                                        (t (list (insn-name insn))))))
+                                       (cons pos (if post-fn (funcall post-fn insn entry) entry))))))
                                (loop for p in ordered for done from 0 collect (cons done p))
                                :what (format nil "the ~(~A~) plan search" (core::isa-key isa))
                                :name (lambda (x) (insn-name (cddr x)))

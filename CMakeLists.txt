@@ -57,9 +57,9 @@ add_compile_options(-ffp-contract=off)
 # the C prefix of the code ctil emits (ctil --prefix; tests/prefix.cmake)
 set(XSPE_PREFIX kit CACHE STRING "the C prefix of the generated code and the resolutes")
 # the worker processes of ctil's plan searches in the build's own steps (ctil --workers, docs/ctil.md);
-# 1 searches in ctil alone. By default one for each physical core, and at most one for each 2 GiB of
-# memory: a worker of the AArch32 search grows to about 1.2 GiB
-cmake_host_system_information(RESULT xspe_cores QUERY NUMBER_OF_PHYSICAL_CORES)
+# 1 searches in ctil alone. By default one for each logical thread, and at most one for each 1 GiB of
+# memory: a worker of the AArch32/AArch64 search uses ~450-800 MiB
+cmake_host_system_information(RESULT xspe_cores QUERY NUMBER_OF_LOGICAL_CORES)
 cmake_host_system_information(RESULT xspe_mem_mib QUERY TOTAL_PHYSICAL_MEMORY)
 # CMake has no memory query on FreeBSD (it answers 0, which left every search on one worker): hw.physmem there
 if(xspe_mem_mib EQUAL 0 AND CMAKE_HOST_SYSTEM_NAME STREQUAL "FreeBSD")
@@ -69,7 +69,7 @@ if(xspe_mem_mib EQUAL 0 AND CMAKE_HOST_SYSTEM_NAME STREQUAL "FreeBSD")
         math(EXPR xspe_mem_mib "${xspe_physmem} / 1048576")
     endif()
 endif()
-math(EXPR xspe_mem_workers "${xspe_mem_mib} / 2048")
+math(EXPR xspe_mem_workers "${xspe_mem_mib} / 1024")
 if(xspe_mem_workers LESS xspe_cores)
     set(xspe_cores ${xspe_mem_workers})
 endif()

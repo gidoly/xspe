@@ -994,6 +994,10 @@
   (defun x86-vec-lane-cover (expr kind leaves memo)
     "-> cost and plan of EXPR as a :v128 value (X86-VEC-LANE-COVER-1), or as a form with affine holes over
      GF(2) (GF2-COVER, gf2.lisp) when that is cheaper; nil when neither covers it"
+    (unless (eq kind :v128)
+      (return-from x86-vec-lane-cover
+        (multiple-value-bind (bgc bgplan) (x86-vec-bitgather-cover expr kind leaves memo)
+          (if bgc (values bgc bgplan t) (values nil nil)))))
     (let ((*x86-lane-norm-memos* (or *x86-lane-norm-memos* (list nil))))
       (multiple-value-bind (c p exact) (x86-vec-lane-cover-1 expr kind leaves memo)
         (if exact (values c p t)
