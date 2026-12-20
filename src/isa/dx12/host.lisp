@@ -164,6 +164,16 @@
   (dx12-trace-log "host_dx12_create_committed_buffer" device heap-type size flags initial-state)
   1)
 
+(define-dx12-host host-dx12-create-committed-texture-2d-shared "host_dx12_create_committed_texture_2d_shared"
+    ((device (unsigned-byte 64)) (heap-type (unsigned-byte 32)) (heap-flags (unsigned-byte 32))
+     (width (unsigned-byte 32)) (height (unsigned-byte 32)) (array-size (unsigned-byte 32))
+     (mip-levels (unsigned-byte 32)) (format (unsigned-byte 32)) (flags (unsigned-byte 32))
+     (initial-state (unsigned-byte 32)) (p-clear-value (unsigned-byte 64)))
+    (unsigned-byte 64)
+  (dx12-trace-log "host_dx12_create_committed_texture_2d_shared"
+                  device heap-type heap-flags width height array-size mip-levels format flags initial-state p-clear-value)
+  1)
+
 (define-dx12-host host-dx12-create-committed-texture-2d "host_dx12_create_committed_texture_2d"
     ((device (unsigned-byte 64)) (heap-type (unsigned-byte 32)) (width (unsigned-byte 32))
      (height (unsigned-byte 32)) (array-size (unsigned-byte 32)) (mip-levels (unsigned-byte 32))
@@ -173,6 +183,24 @@
   (dx12-trace-log "host_dx12_create_committed_texture_2d"
                   device heap-type width height array-size mip-levels format flags initial-state p-clear-value)
   1)
+
+(define-dx12-host host-dx12-create-shared-handle "host_dx12_create_shared_handle"
+    ((device (unsigned-byte 64)) (object (unsigned-byte 64)) (access (unsigned-byte 32)))
+    (unsigned-byte 64)
+  (dx12-trace-log "host_dx12_create_shared_handle" device object access)
+  #x7001)
+
+(define-dx12-host host-dx12-open-shared-handle "host_dx12_open_shared_handle"
+    ((device (unsigned-byte 64)) (nt-handle (unsigned-byte 64)) (kind (unsigned-byte 32)))
+    (unsigned-byte 64)
+  (dx12-trace-log "host_dx12_open_shared_handle" device nt-handle kind)
+  1)
+
+(define-dx12-host host-dx12-close-shared-handle "host_dx12_close_shared_handle"
+    ((nt-handle (unsigned-byte 64)))
+    (signed-byte 32)
+  (dx12-trace-log "host_dx12_close_shared_handle" nt-handle)
+  0)
 
 (define-dx12-host host-dx12-resource-gpu-virtual-address "host_dx12_resource_gpu_virtual_address"
     ((resource (unsigned-byte 64)))

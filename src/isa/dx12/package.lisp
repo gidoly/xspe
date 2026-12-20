@@ -75,7 +75,9 @@
     #:host-dx12-command-queue-signal #:host-dx12-fence-wait #:host-dx12-fence-get-completed-value
     #:host-dx12-create-descriptor-heap #:host-dx12-get-descriptor-handle-increment-size
     #:host-dx12-descriptor-heap-cpu-start #:host-dx12-descriptor-heap-gpu-start
-    #:host-dx12-create-heap #:host-dx12-create-committed-buffer #:host-dx12-create-committed-texture-2d
+    #:host-dx12-create-heap #:host-dx12-create-committed-buffer
+    #:host-dx12-create-committed-texture-2d #:host-dx12-create-committed-texture-2d-shared
+    #:host-dx12-create-shared-handle #:host-dx12-open-shared-handle #:host-dx12-close-shared-handle
     #:host-dx12-resource-gpu-virtual-address #:host-dx12-resource-map #:host-dx12-resource-unmap
     #:host-dx12-create-render-target-view #:host-dx12-create-depth-stencil-view
     #:host-dx12-create-shader-resource-view #:host-dx12-create-constant-buffer-view

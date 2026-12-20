@@ -266,6 +266,22 @@
   (declare (type u32 width height format))
   (host-dx12p-image width height format))
 
+(defun present-target-shared (width height format)
+  (declare (type u32 width height format))
+  (host-dx12p-image-shared width height format))
+
+(defun present-target-export-handle (img)
+  (declare (type u32 img))
+  (host-dx12p-image-export-handle img))
+
+(defun present-target-import-handle (nt-handle width height format)
+  (declare (type u64 nt-handle) (type u32 width height format))
+  (host-dx12p-image-import-handle nt-handle width height format))
+
+(defun present-handle-close (nt-handle)
+  (declare (type u64 nt-handle))
+  (host-dx12p-close-handle nt-handle))
+
 (defun present-target-free (img) (declare (type u32 img)) (host-dx12p-image-free img))
 (defun present-target-handle (img) (declare (type u32 img)) (host-dx12p-image-handle img))
 (defun present-target-view (img) (declare (type u32 img)) (host-dx12p-image-view img))

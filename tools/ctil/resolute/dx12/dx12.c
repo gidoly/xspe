@@ -30,6 +30,10 @@ DX12_CASSERT(fmt_d16, (unsigned)DX12_FORMAT_D16_UNORM == (unsigned)DXGI_FORMAT_D
 DX12_CASSERT(heap_default, (unsigned)DX12_HEAP_TYPE_DEFAULT == (unsigned)D3D12_HEAP_TYPE_DEFAULT);
 DX12_CASSERT(heap_upload, (unsigned)DX12_HEAP_TYPE_UPLOAD == (unsigned)D3D12_HEAP_TYPE_UPLOAD);
 DX12_CASSERT(heap_readback, (unsigned)DX12_HEAP_TYPE_READBACK == (unsigned)D3D12_HEAP_TYPE_READBACK);
+DX12_CASSERT(heap_flag_shared, (unsigned)DX12_HEAP_FLAG_SHARED == (unsigned)D3D12_HEAP_FLAG_SHARED);
+DX12_CASSERT(res_flag_simul,
+	     (unsigned)DX12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS ==
+		     (unsigned)D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS);
 
 ID3D12Device *CTIL_N(dx12_device) = NULL;
 
@@ -770,8 +774,8 @@ uint64_t CTIL_N(host_dx12_create_committed_buffer)(uint64_t device, uint32_t hea
 	return SUCCEEDED(hr) ? (uint64_t)(uintptr_t)res : 0;
 }
 
-uint64_t CTIL_N(host_dx12_create_committed_texture_2d)(uint64_t device, uint32_t heap_type, uint32_t width,
-	uint32_t height, uint32_t array_size, uint32_t mip_levels, uint32_t format, uint32_t flags,
+uint64_t CTIL_N(host_dx12_create_committed_texture_2d_shared)(uint64_t device, uint32_t heap_type, uint32_t heap_flags,
+	uint32_t width, uint32_t height, uint32_t array_size, uint32_t mip_levels, uint32_t format, uint32_t flags,
 	uint32_t initial_state, uint64_t p_clear_value)
 {
 	ID3D12Device *dev = (ID3D12Device *)(uintptr_t)device;
@@ -809,11 +813,57 @@ uint64_t CTIL_N(host_dx12_create_committed_texture_2d)(uint64_t device, uint32_t
 		}
 		pcv = &cv;
 	}
-	hr = ID3D12Device_CreateCommittedResource(dev, &hp, D3D12_HEAP_FLAG_NONE, &rd,
+	hr = ID3D12Device_CreateCommittedResource(dev, &hp, (D3D12_HEAP_FLAGS)heap_flags, &rd,
 						  (D3D12_RESOURCE_STATES)initial_state, pcv, &IID_ID3D12Resource,
 						  (void **)&res);
-	CTIL_N(dx12_poll_debug_messages)("CreateCommittedResource(Texture2D)");
+	CTIL_N(dx12_poll_debug_messages)("CreateCommittedResource(Texture2DShared)");
 	return SUCCEEDED(hr) ? (uint64_t)(uintptr_t)res : 0;
+}
+
+uint64_t CTIL_N(host_dx12_create_committed_texture_2d)(uint64_t device, uint32_t heap_type, uint32_t width,
+	uint32_t height, uint32_t array_size, uint32_t mip_levels, uint32_t format, uint32_t flags,
+	uint32_t initial_state, uint64_t p_clear_value)
+{
+	return CTIL_N(host_dx12_create_committed_texture_2d_shared)(device, heap_type, D3D12_HEAP_FLAG_NONE, width,
+								    height, array_size, mip_levels, format, flags,
+								    initial_state, p_clear_value);
+}
+
+uint64_t CTIL_N(host_dx12_create_shared_handle)(uint64_t device, uint64_t object, uint32_t access)
+{
+	ID3D12Device *dev = (ID3D12Device *)(uintptr_t)device;
+	ID3D12DeviceChild *child = (ID3D12DeviceChild *)(uintptr_t)object;
+	HANDLE h = NULL;
+	HRESULT hr;
+	if (!dev || !child)
+		return 0;
+	hr = ID3D12Device_CreateSharedHandle(dev, child, NULL, access ? (DWORD)access : (DWORD)GENERIC_ALL, NULL, &h);
+	CTIL_N(dx12_poll_debug_messages)("CreateSharedHandle");
+	return SUCCEEDED(hr) ? (uint64_t)(uintptr_t)h : 0;
+}
+
+uint64_t CTIL_N(host_dx12_open_shared_handle)(uint64_t device, uint64_t nt_handle, uint32_t kind)
+{
+	ID3D12Device *dev = (ID3D12Device *)(uintptr_t)device;
+	const IID *iid = &IID_ID3D12Resource;
+	void *obj = NULL;
+	HRESULT hr;
+	if (!dev || !nt_handle)
+		return 0;
+	if (kind == DX12_SHARED_KIND_HEAP)
+		iid = &IID_ID3D12Heap;
+	else if (kind == DX12_SHARED_KIND_FENCE)
+		iid = &IID_ID3D12Fence;
+	hr = ID3D12Device_OpenSharedHandle(dev, (HANDLE)(uintptr_t)nt_handle, iid, &obj);
+	CTIL_N(dx12_poll_debug_messages)("OpenSharedHandle");
+	return SUCCEEDED(hr) ? (uint64_t)(uintptr_t)obj : 0;
+}
+
+int32_t CTIL_N(host_dx12_close_shared_handle)(uint64_t nt_handle)
+{
+	if (!nt_handle)
+		return -1;
+	return CloseHandle((HANDLE)(uintptr_t)nt_handle) ? 0 : -1;
 }
 
 uint64_t CTIL_N(host_dx12_resource_gpu_virtual_address)(uint64_t resource)

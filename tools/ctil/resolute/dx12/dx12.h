@@ -42,6 +42,17 @@ enum {
 };
 
 enum {
+	DX12_HEAP_FLAG_NONE = 0x0,
+	DX12_HEAP_FLAG_SHARED = 0x1
+};
+
+enum {
+	DX12_SHARED_KIND_RESOURCE = 0,
+	DX12_SHARED_KIND_HEAP = 1,
+	DX12_SHARED_KIND_FENCE = 2
+};
+
+enum {
 	DX12_COMMAND_LIST_TYPE_DIRECT = 0,
 	DX12_COMMAND_LIST_TYPE_BUNDLE = 1,
 	DX12_COMMAND_LIST_TYPE_COMPUTE = 2,
@@ -81,7 +92,8 @@ enum {
 	DX12_RESOURCE_FLAG_ALLOW_RENDER_TARGET = 0x1,
 	DX12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL = 0x2,
 	DX12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS = 0x4,
-	DX12_RESOURCE_FLAG_DENY_SHADER_RESOURCE = 0x8
+	DX12_RESOURCE_FLAG_DENY_SHADER_RESOURCE = 0x8,
+	DX12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS = 0x20
 };
 
 enum {
@@ -419,6 +431,12 @@ uint64_t CTIL_N(host_dx12_descriptor_heap_gpu_start)(uint64_t heap);
 uint64_t CTIL_N(host_dx12_create_heap)(uint64_t device, uint64_t size, uint32_t heap_type, uint32_t flags);
 uint64_t CTIL_N(host_dx12_create_committed_buffer)(uint64_t device, uint32_t heap_type, uint64_t size, uint32_t flags,
 	uint32_t initial_state);
+uint64_t CTIL_N(host_dx12_create_committed_texture_2d_shared)(uint64_t device, uint32_t heap_type, uint32_t heap_flags,
+	uint32_t width, uint32_t height, uint32_t array_size, uint32_t mip_levels, uint32_t format, uint32_t flags,
+	uint32_t initial_state, uint64_t p_clear_value);
+uint64_t CTIL_N(host_dx12_create_shared_handle)(uint64_t device, uint64_t object, uint32_t access);
+uint64_t CTIL_N(host_dx12_open_shared_handle)(uint64_t device, uint64_t nt_handle, uint32_t kind);
+int32_t CTIL_N(host_dx12_close_shared_handle)(uint64_t nt_handle);
 uint64_t CTIL_N(host_dx12_create_committed_texture_2d)(uint64_t device, uint32_t heap_type, uint32_t width,
 	uint32_t height, uint32_t array_size, uint32_t mip_levels, uint32_t format, uint32_t flags,
 	uint32_t initial_state, uint64_t p_clear_value);
@@ -516,6 +534,10 @@ void CTIL_N(host_dx12p_video_mode)(uint32_t width, uint32_t height);
 uint32_t CTIL_N(host_dx12p_surface_size)(void);
 void CTIL_N(host_dx12p_show_rect)(uint32_t x, uint32_t y, uint32_t w, uint32_t h);
 uint32_t CTIL_N(host_dx12p_image)(uint32_t width, uint32_t height, uint32_t format);
+uint32_t CTIL_N(host_dx12p_image_shared)(uint32_t width, uint32_t height, uint32_t format);
+uint64_t CTIL_N(host_dx12p_image_export_handle)(uint32_t image);
+uint32_t CTIL_N(host_dx12p_image_import_handle)(uint64_t nt_handle, uint32_t width, uint32_t height, uint32_t format);
+int32_t CTIL_N(host_dx12p_close_handle)(uint64_t nt_handle);
 uint32_t CTIL_N(host_dx12p_image_clear)(uint32_t width, uint32_t height, uint32_t format,
 	const Dx12ClearValue *clear_val);
 uint32_t CTIL_N(host_dx12p_image_format)(uint32_t image);

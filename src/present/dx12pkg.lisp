@@ -39,7 +39,9 @@
     #:present-dx12gfx-dirty #:present-dx12gfx-flush #:present-dx12gfx-define-bridge
     #:present-dx12gfx-define-compute-shader
     #:present-frame #:present-frame-end #:present-wait #:present-flush
-    #:present-target #:present-target-free #:present-target-handle #:present-target-view #:present-target-use
+    #:present-target #:present-target-shared #:present-target-export-handle #:present-target-import-handle
+    #:present-handle-close
+    #:present-target-free #:present-target-handle #:present-target-view #:present-target-use
     #:present-clear #:present-clear-images #:present-clear-masked #:present-pass #:present-pass-targets #:present-pass-views #:present-pipeline #:present-draw #:present-draw-call #:present-stage-inputs #:present-bind-constants
     #:present-units-reset #:present-srvs-drop #:present-srv #:present-sampler #:present-stencil-srv-format
     #:present-unit-bind #:present-units-unbind #:*present-units* #:pu-unit-mask
@@ -83,7 +85,9 @@
     #:host-dx12p-debug-errors #:host-dx12p-poll
     #:host-dx12p-title #:host-dx12p-title-fact #:host-dx12p-video-mode
     #:host-dx12p-surface-size #:host-dx12p-show-rect
-    #:host-dx12p-image #:host-dx12p-image-format #:host-dx12p-image-size
+    #:host-dx12p-image #:host-dx12p-image-shared #:host-dx12p-image-export-handle
+    #:host-dx12p-image-import-handle #:host-dx12p-close-handle
+    #:host-dx12p-image-format #:host-dx12p-image-size
     #:host-dx12p-image-view
     #:host-dx12p-texture #:host-dx12p-image-handle #:host-dx12p-image-free #:host-dx12p-image-use
     #:host-dx12p-texture-copy #:host-dx12p-texture-copy-box #:host-dx12p-tex-stage-used

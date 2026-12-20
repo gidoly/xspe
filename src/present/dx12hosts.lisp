@@ -98,6 +98,34 @@
     (dx12p-trace "image" id width height format)
     id))
 
+(defhost host-dx12p-image-shared ((width u32) (height u32) (format u32)) u32
+  (let ((id *present-dx12-next-img*))
+    (incf *present-dx12-next-img*)
+    (when (< id (length *present-dx12-img-fmt*))
+      (setf (aref *present-dx12-img-fmt* id) format
+            (aref *present-dx12-img-size* id) (logior (logand width #xFFFF) (ash (logand height #xFFFF) 16))))
+    (dx12p-trace "image-shared" id width height format)
+    id))
+
+(defhost host-dx12p-image-export-handle ((image u32)) u64
+  (dx12p-trace "image-export-handle" image)
+  (if (= image 0) 0 (+ #x70000 image)))
+
+(defhost host-dx12p-image-import-handle ((nt-handle u64) (width u32) (height u32) (format u32)) u32
+  (if (= nt-handle 0)
+      0
+      (let ((id *present-dx12-next-img*))
+        (incf *present-dx12-next-img*)
+        (when (< id (length *present-dx12-img-fmt*))
+          (setf (aref *present-dx12-img-fmt* id) format
+                (aref *present-dx12-img-size* id) (logior (logand width #xFFFF) (ash (logand height #xFFFF) 16))))
+        (dx12p-trace "image-import-handle" id nt-handle width height format)
+        id)))
+
+(defhost host-dx12p-close-handle ((nt-handle u64)) s32
+  (dx12p-trace "close-handle" nt-handle)
+  (if (= nt-handle 0) -1 0))
+
 (defhost host-dx12p-image-format ((image u32)) u32
   (if (and (> image 0) (< image (length *present-dx12-img-fmt*)))
       (aref *present-dx12-img-fmt* image)

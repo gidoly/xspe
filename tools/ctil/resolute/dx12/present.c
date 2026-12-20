@@ -1176,66 +1176,10 @@ static DXGI_FORMAT srv_format_for_depth(DXGI_FORMAT fmt)
 	}
 }
 
-uint32_t CTIL_N(host_dx12p_image_clear)(uint32_t width, uint32_t height, uint32_t format,
-	const Dx12ClearValue *clear_val)
+static uint32_t dx12p_register_image_slot(uint32_t idx, ID3D12Resource *res, uint32_t width, uint32_t height,
+	DXGI_FORMAT fmt, D3D12_RESOURCE_STATES init_state, int depth)
 {
-	D3D12_HEAP_PROPERTIES hp;
-	D3D12_RESOURCE_DESC rd;
-	D3D12_CLEAR_VALUE cv;
-	D3D12_RESOURCE_STATES init_state;
-	DXGI_FORMAT fmt = (DXGI_FORMAT)format;
-	ID3D12Resource *res = NULL;
-	struct dx12p_target *t;
-	uint32_t idx;
-	int depth;
-	HRESULT hr;
-
-	if (!P.open || !P.dev || width == 0 || height == 0 || fmt == DXGI_FORMAT_UNKNOWN)
-		return 0;
-	idx = alloc_image_slot();
-	if (idx >= DX12P_MAX_IMAGES)
-		return 0;
-	depth = is_depth_format(fmt);
-	init_state = depth ? D3D12_RESOURCE_STATE_DEPTH_WRITE : D3D12_RESOURCE_STATE_RENDER_TARGET;
-
-	memset(&hp, 0, sizeof hp);
-	hp.Type = D3D12_HEAP_TYPE_DEFAULT;
-	hp.CreationNodeMask = 1;
-	hp.VisibleNodeMask = 1;
-	memset(&rd, 0, sizeof rd);
-	rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-	rd.Width = width;
-	rd.Height = height;
-	rd.DepthOrArraySize = 1;
-	rd.MipLevels = 1;
-	rd.Format = depth ? depth_typeless_format(fmt) : fmt;
-	rd.SampleDesc.Count = 1;
-	rd.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-	rd.Flags = depth ? D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL : D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-
-	memset(&cv, 0, sizeof cv);
-	cv.Format = fmt;
-	if (clear_val) {
-		if (depth) {
-			cv.DepthStencil.Depth = clear_val->depth;
-			cv.DepthStencil.Stencil = clear_val->stencil;
-		} else {
-			memcpy(cv.Color, clear_val->color, sizeof cv.Color);
-		}
-	} else if (depth) {
-		cv.DepthStencil.Depth = 1.0f;
-		cv.DepthStencil.Stencil = 0;
-	} else {
-		cv.Color[3] = 1.0f;
-	}
-
-	hr = ID3D12Device_CreateCommittedResource(P.dev, &hp, D3D12_HEAP_FLAG_NONE, &rd, init_state, &cv,
-						  &IID_ID3D12Resource, (void **)&res);
-	CTIL_N(dx12_poll_debug_messages)("host_dx12p_image");
-	if (FAILED(hr) || !res)
-		return 0;
-
-	t = &P.img[idx];
+	struct dx12p_target *t = &P.img[idx];
 	memset(t, 0, sizeof *t);
 	t->res = res;
 	t->w = width;
@@ -1274,9 +1218,117 @@ uint32_t CTIL_N(host_dx12p_image_clear)(uint32_t width, uint32_t height, uint32_
 	return idx + 1u;
 }
 
+static uint32_t dx12p_image_create_ex(uint32_t width, uint32_t height, uint32_t format,
+	const Dx12ClearValue *clear_val, int shared)
+{
+	D3D12_HEAP_PROPERTIES hp;
+	D3D12_RESOURCE_DESC rd;
+	D3D12_CLEAR_VALUE cv;
+	D3D12_RESOURCE_STATES init_state;
+	D3D12_HEAP_FLAGS heap_flags;
+	DXGI_FORMAT fmt = (DXGI_FORMAT)format;
+	ID3D12Resource *res = NULL;
+	uint32_t idx;
+	int depth;
+	HRESULT hr;
+
+	if (!P.open || !P.dev || width == 0 || height == 0 || fmt == DXGI_FORMAT_UNKNOWN)
+		return 0;
+	idx = alloc_image_slot();
+	if (idx >= DX12P_MAX_IMAGES)
+		return 0;
+	depth = is_depth_format(fmt);
+	heap_flags = shared ? D3D12_HEAP_FLAG_SHARED : D3D12_HEAP_FLAG_NONE;
+	init_state = shared ? D3D12_RESOURCE_STATE_COMMON
+			    : (depth ? D3D12_RESOURCE_STATE_DEPTH_WRITE : D3D12_RESOURCE_STATE_RENDER_TARGET);
+
+	memset(&hp, 0, sizeof hp);
+	hp.Type = D3D12_HEAP_TYPE_DEFAULT;
+	hp.CreationNodeMask = 1;
+	hp.VisibleNodeMask = 1;
+	memset(&rd, 0, sizeof rd);
+	rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+	rd.Width = width;
+	rd.Height = height;
+	rd.DepthOrArraySize = 1;
+	rd.MipLevels = 1;
+	rd.Format = depth ? depth_typeless_format(fmt) : fmt;
+	rd.SampleDesc.Count = 1;
+	rd.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+	rd.Flags = depth ? D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL
+			 : (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
+			    (shared ? D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS : D3D12_RESOURCE_FLAG_NONE));
+
+	memset(&cv, 0, sizeof cv);
+	cv.Format = fmt;
+	if (clear_val) {
+		if (depth) {
+			cv.DepthStencil.Depth = clear_val->depth;
+			cv.DepthStencil.Stencil = clear_val->stencil;
+		} else {
+			memcpy(cv.Color, clear_val->color, sizeof cv.Color);
+		}
+	} else if (depth) {
+		cv.DepthStencil.Depth = 1.0f;
+		cv.DepthStencil.Stencil = 0;
+	} else {
+		cv.Color[3] = 1.0f;
+	}
+
+	hr = ID3D12Device_CreateCommittedResource(P.dev, &hp, heap_flags, &rd, init_state, &cv,
+						  &IID_ID3D12Resource, (void **)&res);
+	CTIL_N(dx12_poll_debug_messages)(shared ? "host_dx12p_image_shared" : "host_dx12p_image");
+	if (FAILED(hr) || !res)
+		return 0;
+	return dx12p_register_image_slot(idx, res, width, height, fmt, init_state, depth);
+}
+
+uint32_t CTIL_N(host_dx12p_image_clear)(uint32_t width, uint32_t height, uint32_t format,
+	const Dx12ClearValue *clear_val)
+{
+	return dx12p_image_create_ex(width, height, format, clear_val, 0);
+}
+
 uint32_t CTIL_N(host_dx12p_image)(uint32_t width, uint32_t height, uint32_t format)
 {
 	return CTIL_N(host_dx12p_image_clear)(width, height, format, NULL);
+}
+
+uint32_t CTIL_N(host_dx12p_image_shared)(uint32_t width, uint32_t height, uint32_t format)
+{
+	return dx12p_image_create_ex(width, height, format, NULL, 1);
+}
+
+uint64_t CTIL_N(host_dx12p_image_export_handle)(uint32_t image)
+{
+	if (!P.open || !P.dev || image == 0 || image > P.nimg || !P.img[image - 1u].res)
+		return 0;
+	return CTIL_N(host_dx12_create_shared_handle)(
+		(uint64_t)(uintptr_t)P.dev, (uint64_t)(uintptr_t)P.img[image - 1u].res, 0u);
+}
+
+uint32_t CTIL_N(host_dx12p_image_import_handle)(uint64_t nt_handle, uint32_t width, uint32_t height, uint32_t format)
+{
+	DXGI_FORMAT fmt = (DXGI_FORMAT)format;
+	ID3D12Resource *res;
+	uint32_t idx;
+	int depth;
+	if (!P.open || !P.dev || !nt_handle || width == 0 || height == 0 || fmt == DXGI_FORMAT_UNKNOWN)
+		return 0;
+	idx = alloc_image_slot();
+	if (idx >= DX12P_MAX_IMAGES)
+		return 0;
+	res = (ID3D12Resource *)(uintptr_t)CTIL_N(host_dx12_open_shared_handle)(
+		(uint64_t)(uintptr_t)P.dev, nt_handle, DX12_SHARED_KIND_RESOURCE);
+	if (!res)
+		return 0;
+	depth = is_depth_format(fmt);
+	return dx12p_register_image_slot(idx, res, width, height, fmt, D3D12_RESOURCE_STATE_COMMON, depth);
+}
+
+int32_t CTIL_N(host_dx12p_close_handle)(uint64_t nt_handle)
+{
+	return CTIL_N(host_dx12_close_shared_handle)(nt_handle);
 }
 
 static int is_stencil_srv_format(DXGI_FORMAT fmt)
@@ -1490,6 +1542,9 @@ void CTIL_N(host_dx12p_image_use)(uint32_t image, uint32_t use)
 		break;
 	case 5:
 		want = t->is_depth ? D3D12_RESOURCE_STATE_DEPTH_WRITE : D3D12_RESOURCE_STATE_RENDER_TARGET;
+		break;
+	case 6:
+		want = D3D12_RESOURCE_STATE_COMMON;
 		break;
 	default:
 		want = D3D12_RESOURCE_STATE_COPY_DEST;
