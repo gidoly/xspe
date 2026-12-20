@@ -154,9 +154,18 @@
 (defparameter *sw-depth-next* 0)
 (defparameter *sw-sf-turn* 0)
 
+(declaim (notinline present-sw-gpu-forget-slot))
+(defun present-sw-gpu-forget-slot (slot)
+  "surface SLOT was dropped or reused: a GPU host clears any resident state for it"
+  (declare (type u32 slot) (ignorable slot))
+  nil)
+
 (defun sw-surfaces-forget ()
   "every surface dropped: the memory is reused from its start"
-  (dotimes (i 16) (setf (aref *sw-sf-used* i) 0))
+  (dotimes (i 16)
+    (when (= (aref *sw-sf-used* i) 1)
+      (present-sw-gpu-forget-slot i)
+      (setf (aref *sw-sf-used* i) 0)))
   (setq *sw-color-next* 0 *sw-depth-next* 0)
   nil)
 
@@ -174,6 +183,7 @@
     ;; the same address in another size or format: that surface goes
     (dotimes (i 16)
       (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-address* i) address) (= (aref *sw-sf-depth* i) depth))
+        (present-sw-gpu-forget-slot i)
         (setf (aref *sw-sf-used* i) 0)))
     (when (> (+ words (if (= depth 1) *sw-depth-next* *sw-color-next*)) limit)
       (sw-surfaces-forget))
@@ -182,7 +192,8 @@
       (dotimes (i 16)
         (when (and (= slot 16) (= (aref *sw-sf-used* i) 0)) (setq slot i)))
       (when (= slot 16)
-        (setq slot (logand *sw-sf-turn* 15) *sw-sf-turn* (+ *sw-sf-turn* 1)))
+        (setq slot (logand *sw-sf-turn* 15) *sw-sf-turn* (+ *sw-sf-turn* 1))
+        (present-sw-gpu-forget-slot slot))
       (setf (aref *sw-sf-used* slot) 1 (aref *sw-sf-address* slot) address (aref *sw-sf-width* slot) width
             (aref *sw-sf-height* slot) height (aref *sw-sf-format* slot) format (aref *sw-sf-depth* slot) depth)
       (if (= depth 1)

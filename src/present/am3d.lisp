@@ -1520,6 +1520,21 @@
                 (return-from present-sw-gpu-write-back 1))))))))
   0)
 
+(defun present-sw-gpu-forget-slot (slot)
+  "drop GPU residency and pending clears when software surface SLOT is evicted or reused"
+  (declare (type u32 slot))
+  (when (and (= *am3d-state* 1) (< slot 16))
+    (when (or (= (aref *am3d-sf-gpu* slot) 1) (= (aref *am3d-zf-gpu* slot) 1)
+              (= (aref *am3d-sf-cclear* slot) 1) (= (aref *am3d-zf-zclear* slot) 1)
+              (= (aref *am3d-zf-sclear* slot) 1))
+      (am3d-flush))
+    (setf (aref *am3d-sf-gpu* slot) 0 (aref *am3d-sf-cclear* slot) 0 (aref *am3d-sf-size* slot) 0
+          (aref *am3d-zf-gpu* slot) 0 (aref *am3d-zf-sgpu* slot) 0
+          (aref *am3d-zf-zclear* slot) 0 (aref *am3d-zf-sclear* slot) 0 (aref *am3d-zf-size* slot) 0)
+    (when (and (= *am3d-rb-valid* 1) (= *am3d-rb-slot* slot))
+      (setq *am3d-rb-valid* 0)))
+  nil)
+
 (defun present-sw-gpu-sync-slot (slot depth)
   "surgically sync only surface SLOT (DEPTH 1: depth buffer) back to CPU memory if GPU-resident;
    no-op when SLOT is already host-resident so unrelated GPU targets stay hot in VRAM"
@@ -1531,7 +1546,7 @@
             (am3d-flush-pending-clears 1 slot 0 16))
           (when (= (aref *am3d-sf-gpu* slot) 1)
             (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ 1 slot) +gm-use-cpu-readback+)
-            (when (= (aref *sw-sf-used* slot) 1)
+            (when (and (= (aref *sw-sf-used* slot) 1) (= (aref *sw-sf-depth* slot) 0))
               (am3d-download-color slot))
             (am3d-flush)
             (setf (aref *am3d-sf-gpu* slot) 0)))
@@ -1543,7 +1558,8 @@
           (when (= (aref *am3d-zf-gpu* slot) 1)
             (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ 17 slot) +gm-use-cpu-readback+)
             (am3d-flush)
-            (when (= (aref *sw-sf-used* slot) 1) (am3d-download-depth slot))
+            (when (and (= (aref *sw-sf-used* slot) 1) (= (aref *sw-sf-depth* slot) 1))
+              (am3d-download-depth slot))
             (setf (aref *am3d-zf-gpu* slot) 0))
           (setf (aref *am3d-zf-sgpu* slot) 0))))
   nil)
@@ -1555,13 +1571,13 @@
     (dotimes (i 16)
       (when (= (aref *am3d-sf-gpu* i) 1)
         (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ 1 i) +gm-use-cpu-readback+)
-        (when (= (aref *sw-sf-used* i) 1) (am3d-download-color i))
+        (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 0)) (am3d-download-color i))
         (setf (aref *am3d-sf-gpu* i) 0)))
     (am3d-flush)
     (dotimes (i 16)
       (when (= (aref *am3d-zf-gpu* i) 1)
         (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ 17 i) +gm-use-cpu-readback+)
-        (when (= (aref *sw-sf-used* i) 1) (am3d-download-depth i))
+        (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 1)) (am3d-download-depth i))
         (setf (aref *am3d-zf-gpu* i) 0))
       (setf (aref *am3d-zf-sgpu* i) 0))
     (setq *am3d-ntex-cache* 0 *am3d-tex-next* 256))

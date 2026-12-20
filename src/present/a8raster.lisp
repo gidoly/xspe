@@ -946,6 +946,19 @@ the kernel maps none (the copies from then on, said)"
       (a8r-submit at)))
   nil)
 
+(defun present-sw-gpu-forget-slot (slot)
+  "drop GPU residency and pending clears when software surface SLOT is evicted or reused"
+  (declare (type u32 slot))
+  (when (and (= *a8r-state* 1) (< slot 16))
+    (when (or (= (aref *a8r-sf-gpu* slot) 1) (= (aref *a8r-sf-cclear* slot) 1)
+              (= (aref *a8r-sf-zclear* slot) 1) (= (aref *a8r-sf-zgpu* slot) 1))
+      (a8r-flush-batch)
+      (a8r-wait-all))
+    (setf (aref *a8r-sf-gpu* slot) 0 (aref *a8r-sf-cclear* slot) 0 (aref *a8r-sf-size* slot) 0
+          (aref *a8r-sf-zclear* slot) 0 (aref *a8r-sf-zcpu* slot) 0 (aref *a8r-sf-zgpu* slot) 0
+          (aref *a8r-sf-ssize* slot) 0 (aref *a8r-sf-inplace* slot) 0))
+  nil)
+
 (defun present-sw-gpu-sync-slot (slot depth)
   "surgically sync only surface SLOT (DEPTH 1: depth buffer) back to CPU memory if GPU-resident"
   (declare (type u32 slot depth))
@@ -958,11 +971,12 @@ the kernel maps none (the copies from then on, said)"
             (a8r-flush-color-clear slot))
           (when (= (aref *a8r-sf-gpu* slot) 1)
             (gpumeta-on-use *a8r-gm-tbl* *a8r-gm-prof* (+ 1 slot) +gm-use-cpu-readback+)
-            (if (= (aref *a8r-sf-inplace* slot) 1) (progn (a8r-sync-guest slot 2) (a8r-load-guest slot)) (a8r-download slot))
+            (when (and (= (aref *sw-sf-used* slot) 1) (= (aref *sw-sf-depth* slot) 0))
+              (if (= (aref *a8r-sf-inplace* slot) 1) (progn (a8r-sync-guest slot 2) (a8r-load-guest slot)) (a8r-download slot)))
             (setf (aref *a8r-sf-gpu* slot) 0)))
         (progn
           (gpumeta-on-use *a8r-gm-tbl* *a8r-gm-prof* (+ 17 slot) +gm-use-cpu-readback+)
-          (when (= (aref *a8r-sf-zcpu* slot) 1)
+          (when (and (= (aref *a8r-sf-zcpu* slot) 1) (= (aref *sw-sf-used* slot) 1) (= (aref *sw-sf-depth* slot) 1))
             (a8r-flush-zcpu slot)))))
   nil)
 
@@ -976,11 +990,14 @@ the kernel maps none (the copies from then on, said)"
         (a8r-flush-color-clear i))
       (when (= (aref *a8r-sf-gpu* i) 1)
         (gpumeta-on-use *a8r-gm-tbl* *a8r-gm-prof* (+ 1 i) +gm-use-cpu-readback+)
-        (if (= (aref *a8r-sf-inplace* i) 1) (progn (a8r-sync-guest i 2) (a8r-load-guest i)) (a8r-download i))
+        (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 0))
+          (if (= (aref *a8r-sf-inplace* i) 1) (progn (a8r-sync-guest i 2) (a8r-load-guest i)) (a8r-download i)))
         (setf (aref *a8r-sf-gpu* i) 0))
       (when (= (aref *a8r-sf-zcpu* i) 1)
         (gpumeta-on-use *a8r-gm-tbl* *a8r-gm-prof* (+ 17 i) +gm-use-cpu-readback+)
-        (a8r-flush-zcpu i))))
+        (if (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 1))
+            (a8r-flush-zcpu i)
+            (setf (aref *a8r-sf-zcpu* i) 0)))))
   nil)
 
 (defun present-sw-gpu-cleared ()

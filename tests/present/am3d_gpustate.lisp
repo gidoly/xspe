@@ -316,4 +316,20 @@
     (format t "cpu hash ~8,'0X, pixels apart ~D of ~D~%" (hash-pixels cpu-px) diff (* +w+ +h+))
     (unless (and (= diff 0) (= gpu-frags 0))
       (error "present_am3d_gpustate: pixel mismatch diff=~D gpu-frags=~D" diff gpu-frags)))
+  (present-close)
+  ;; Regression: forgetting a GPU-resident depth slot and reusing it as a colour surface
+  ;; with base > 4194304 must drop stale *am3d-zf-gpu* so present-sw-gpu-sync never indexes *sw-depth* OOB
+  (setq present::*am3d-state* 0)
+  (present-open +w+ +h+ 2)
+  (run-scene)
+  (let ((zslot present::*sw-dslot*))
+    (when (or (>= zslot 16) (= (aref present::*am3d-zf-gpu* zslot) 0))
+      (error "present_am3d_gpustate: expected GPU-resident depth slot"))
+    (present::sw-surfaces-forget)
+    (when (/= (aref present::*am3d-zf-gpu* zslot) 0)
+      (error "present_am3d_gpustate: sw-surfaces-forget left stale zf-gpu on slot ~D" zslot))
+    ;; Fill colour slots past *sw-depth* length (4194304) reusing the former depth slot as colour
+    (present::sw-surface #xC0100000 1024 1024 #x05 0)
+    (present::sw-surface #xC0200000 1024 1024 #x05 0)
+    (present::present-sw-gpu-sync))
   (present-close))
