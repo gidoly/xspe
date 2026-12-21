@@ -79,12 +79,145 @@ char *sb_take(sbuf *b)
 	return r;
 }
 
+static int ctil_vfmt(char *buf, size_t cap, const char *f, va_list ap)
+{
+	size_t len = 0;
+	const char *p = f;
+	if (cap == 0)
+		return -1;
+	buf[0] = 0;
+	while (*p) {
+		if (*p != '%') {
+			if (len + 1 >= cap)
+				return -1;
+			buf[len++] = *p++;
+			buf[len] = 0;
+			continue;
+		}
+		p++;
+		if (*p == '%') {
+			if (len + 1 >= cap)
+				return -1;
+			buf[len++] = '%';
+			buf[len] = 0;
+			p++;
+			continue;
+		}
+		{
+			int is_long = 0, is_ll = 0;
+			char conv;
+			if (*p == 'l') {
+				p++;
+				if (*p == 'l') {
+					is_ll = 1;
+					p++;
+				} else {
+					is_long = 1;
+				}
+			}
+			conv = *p;
+			if (!conv || (conv != 'c' && conv != 's' && conv != 'd' && conv != 'u' && conv != 'x' && conv != 'X'))
+				return -1;
+			if ((is_long || is_ll) && (conv == 'c' || conv == 's'))
+				return -1;
+			p++;
+			if (conv == 'c') {
+				int v = va_arg(ap, int);
+				if (len + 1 >= cap)
+					return -1;
+				buf[len++] = (char)v;
+				buf[len] = 0;
+			} else if (conv == 's') {
+				const char *s = va_arg(ap, char *);
+				size_t sl;
+				if (!s)
+					s = "(null)";
+				sl = strlen(s);
+				if (len + sl >= cap)
+					return -1;
+				memcpy(buf + len, s, sl);
+				len += sl;
+				buf[len] = 0;
+			} else {
+				uint64_t u;
+				char tmp[32];
+				int tl = 0;
+				const char *digits = (conv == 'x' || conv == 'd' || conv == 'u') ? "0123456789abcdef" : "0123456789ABCDEF";
+				int negative = 0;
+				if (conv == 'd') {
+					if (is_ll) {
+						long long v = va_arg(ap, long long);
+						if (v < 0) {
+							negative = 1;
+							u = (uint64_t)(-(v + 1)) + 1u;
+						} else
+							u = (uint64_t)v;
+					} else if (is_long) {
+						long v = va_arg(ap, long);
+						if (v < 0) {
+							negative = 1;
+							u = (uint64_t)(-(v + 1)) + 1u;
+						} else
+						u = (uint64_t)v;
+					} else {
+						int v = va_arg(ap, int);
+						if (v < 0) {
+							negative = 1;
+							u = (uint64_t)(-(v + 1)) + 1u;
+						} else
+						u = (uint64_t)v;
+					}
+				} else {
+					if (is_ll)
+						u = va_arg(ap, unsigned long long);
+					else if (is_long)
+						u = va_arg(ap, unsigned long);
+					else
+						u = va_arg(ap, unsigned int);
+				}
+				if (negative) {
+					if (len + 1 >= cap)
+						return -1;
+					buf[len++] = '-';
+					buf[len] = 0;
+				}
+				if (u == 0)
+					tmp[tl++] = '0';
+				else {
+					char rev[32];
+					int rl = 0;
+					unsigned base = (conv == 'x' || conv == 'X') ? 16u : 10u;
+					while (u) {
+						rev[rl++] = digits[u % base];
+						u /= base;
+					}
+					while (rl > 0)
+						tmp[tl++] = rev[--rl];
+				}
+				if (len + (size_t)tl >= cap)
+					return -1;
+				memcpy(buf + len, tmp, (size_t)tl);
+				len += (size_t)tl;
+				buf[len] = 0;
+			}
+		}
+	}
+	return (int)len;
+}
+
 char *fmt(const char *f, ...)
 {
 	char tmp[8192];
-	va_list ap;
+	va_list ap, ap2;
 	int n;
 	va_start(ap, f);
+	va_copy(ap2, ap);
+	n = ctil_vfmt(tmp, sizeof tmp, f, ap2);
+	va_end(ap2);
+	if (n >= 0) {
+		va_end(ap);
+		return ctil_strdup(tmp, (size_t)n);
+	}
 	n = vsnprintf(tmp, sizeof tmp, f, ap);
 	va_end(ap);
 	if (n >= (int)sizeof tmp) {
@@ -910,7 +1043,7 @@ static void emit(fctx *c, const char *f, ...)
 {
 	static const char tabs[] = "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t";
 	char buf[4096];
-	va_list ap;
+	va_list ap, ap2;
 	int ind = c->ind, n;
 	while (ind > 0) {
 		int chunk = ind > 32 ? 32 : ind;
@@ -918,6 +1051,15 @@ static void emit(fctx *c, const char *f, ...)
 		ind -= chunk;
 	}
 	va_start(ap, f);
+	va_copy(ap2, ap);
+	n = ctil_vfmt(buf, sizeof buf - 1, f, ap2);
+	va_end(ap2);
+	if (n >= 0) {
+		va_end(ap);
+		buf[n] = '\n';
+		sb_addn(c->out, buf, (size_t)n + 1);
+		return;
+	}
 	n = vsnprintf(buf, sizeof buf - 1, f, ap);
 	va_end(ap);
 	if (n < (int)(sizeof buf - 1)) {
@@ -1268,15 +1410,20 @@ static void lowered_as(L form, L r)
 
 static L mexpand(L form, L fenv)
 {
-	L r, v;
+	L r, v, op;
 	if (!CONSP(form))
+		return form;
+	op = CAR(form);
+	if (!SYMBOLP(op))
 		return form;
 	/* memoised once for each set of local macros it was expanded under
 	 * (MACRO_KEY, eval.c): a form shared by two WITH-ISA bodies, or by two
 	 * operands one of which sits inside the other's MACROLET, would
 	 * otherwise expand again each time, with new gensyms, and the types of
 	 * the function lowering it would never settle */
-	if (macro_key_eq(NIL, fenv)) {
+	if (fenv == NIL || macro_key_eq(NIL, fenv)) {
+		if (!(SYM_FLAGS(op) & SF_MACRO))
+			return form;
 		r = memo_get(form, 0);
 		if (r != ABSENT)
 			return r;
@@ -1298,11 +1445,16 @@ static L mexpand(L form, L fenv)
  * lowered as that primitive and not as its expansion */
 static L mexpand1(L form, L fenv)
 {
-	L r, v;
+	L r, v, op;
 	int e;
 	if (!CONSP(form))
 		return form;
-	if (macro_key_eq(NIL, fenv)) {
+	op = CAR(form);
+	if (!SYMBOLP(op))
+		return form;
+	if (fenv == NIL || macro_key_eq(NIL, fenv)) {
+		if (!(SYM_FLAGS(op) & SF_MACRO))
+			return form;
 		r = memo_get(form, 4);
 		if (r != ABSENT)
 			return r;
@@ -11296,9 +11448,38 @@ static const char *spec_sec_attr(const spec *s)
 	return "";
 }
 
+static void pfx_flush(FILE *dst, unsigned char *outbuf, size_t *outn)
+{
+	if (*outn) {
+		fwrite(outbuf, 1, *outn, dst);
+		*outn = 0;
+	}
+}
+
+static void pfx_add(FILE *dst, unsigned char *outbuf, size_t *outn, const void *data, size_t n)
+{
+	const unsigned char *p = data;
+	while (n) {
+		size_t room = 65536 - *outn;
+		size_t take = n < room ? n : room;
+		if (take == 0) {
+			pfx_flush(dst, outbuf, outn);
+			continue;
+		}
+		memcpy(outbuf + *outn, p, take);
+		*outn += take;
+		p += take;
+		n -= take;
+		if (*outn == 65536)
+			pfx_flush(dst, outbuf, outn);
+	}
+}
+
 static void emit_pfx_copy(FILE *src, FILE *dst)
 {
 	unsigned char buf[65536];
+	unsigned char outbuf[65536];
+	size_t outn = 0;
 	size_t plen = strlen(ctil_prefix);
 	size_t got;
 	rewind(src);
@@ -11306,14 +11487,15 @@ static void emit_pfx_copy(FILE *src, FILE *dst)
 		unsigned char *p = buf, *end = buf + got, *hit;
 		while ((hit = memchr(p, (unsigned char)PFX[0], (size_t)(end - p))) != NULL) {
 			if (hit > p)
-				fwrite(p, 1, (size_t)(hit - p), dst);
-			fwrite(ctil_prefix, 1, plen, dst);
-			fputc('_', dst);
+				pfx_add(dst, outbuf, &outn, p, (size_t)(hit - p));
+			pfx_add(dst, outbuf, &outn, ctil_prefix, plen);
+			pfx_add(dst, outbuf, &outn, "_", 1);
 			p = hit + 1;
 		}
 		if (p < end)
-			fwrite(p, 1, (size_t)(end - p), dst);
+			pfx_add(dst, outbuf, &outn, p, (size_t)(end - p));
 	}
+	pfx_flush(dst, outbuf, &outn);
 }
 
 static void emit_preamble(FILE *out, const char *resolutes, const char *engine)
@@ -11673,6 +11855,8 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	out = tmpfile();
 	if (!out)
 		ctil_error(ABSENT, "cannot make a temporary file");
+	setvbuf(out, NULL, _IOFBF, 262144);
+	setvbuf(final, NULL, _IOFBF, 262144);
 	emit_preamble(out, resolutes, engine);
 	fputs(structs_out.p ? structs_out.p : "", out);
 	/* the entries first: lowered code may take their addresses */

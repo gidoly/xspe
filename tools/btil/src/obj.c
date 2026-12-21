@@ -11,6 +11,7 @@
 /* ---- arena ---------------------------------------------------------------- */
 
 static char *arena_p, *arena_end;
+static char *str_arena_p, *str_arena_end;
 
 void *ctil_alloc(size_t n)
 {
@@ -34,7 +35,19 @@ void *ctil_alloc(size_t n)
 
 char *ctil_strdup(const char *s, size_t n)
 {
-	char *r = ctil_alloc(n + 1);
+	size_t need = n + 1;
+	char *r;
+	if ((size_t)(str_arena_end - str_arena_p) < need) {
+		size_t sz = need > (1u << 22) ? need : (1u << 22);
+		str_arena_p = malloc(sz);
+		if (!str_arena_p) {
+			fputs("ctil: out of memory\n", stderr);
+			exit(2);
+		}
+		str_arena_end = str_arena_p + sz;
+	}
+	r = str_arena_p;
+	str_arena_p += need;
 	memcpy(r, s, n);
 	r[n] = 0;
 	return r;
