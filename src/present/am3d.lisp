@@ -98,8 +98,8 @@
 (defparameter *am3d-sh-bytes*    #x800000  "8 MiB executable RDNA shader BO")
 (defparameter *am3d-ka-bytes*    #x200000  "2 MiB kernarg BO (16384 dispatches per submit)")
 (defparameter *am3d-up-bytes*    #x2000000 "32 MiB GTT upload ring (headers, triangles, constants)")
-(defparameter *am3d-color-bytes* #x8000000 "128 MiB VRAM colour surface pool")
-(defparameter *am3d-depth-bytes* #x2000000 "32 MiB VRAM depth surface pool")
+(defparameter *am3d-color-bytes* #x10000000 "256 MiB VRAM colour surface pool")
+(defparameter *am3d-depth-bytes* #x4000000 "64 MiB VRAM depth surface pool")
 (defparameter *am3d-tex-bytes*   #x10000000 "256 MiB GTT decoded RGBA8/RGBA32F texture pool")
 (defparameter *am3d-rb-bytes*    #x1000000 "16 MiB GTT readback/upload staging BO")
 (defparameter *am3d-wait-ms*     10000     "WAIT_CS timeout in ms")
@@ -412,8 +412,8 @@
          (type (simple-array u32 (64)) *am3d-act-x0* *am3d-act-y0* *am3d-act-x1* *am3d-act-y1*
                *am3d-act-cslot* *am3d-act-zslot*)
          (type (simple-array (unsigned-byte 32) (1048576)) *am3d-rb-span*)
-         (type (simple-array u32 (64)) *am3d-sf-at* *am3d-sf-size* *am3d-sf-w* *am3d-sf-h*
-               *am3d-zf-at* *am3d-zf-size* *am3d-zf-w* *am3d-zf-h*
+         (type (simple-array u32 (64)) *am3d-sf-at* *am3d-sf-size* *am3d-sf-cap* *am3d-sf-w* *am3d-sf-h*
+               *am3d-zf-at* *am3d-zf-size* *am3d-zf-cap* *am3d-zf-w* *am3d-zf-h*
                *am3d-sf-cval* *am3d-zf-zval* *am3d-sf-gen* *am3d-zf-gen*)
          (type (simple-array u64 (64)) *am3d-sf-addr* *am3d-zf-addr*)
          (type (simple-array u8 (64)) *am3d-sf-gpu* *am3d-zf-gpu* *am3d-sf-cclear* *am3d-zf-zclear*
@@ -580,6 +580,7 @@
 
 (defvar *am3d-sf-at*   (make-array +sw-surfaces+ :element-type 'u32 :initial-element 0))
 (defvar *am3d-sf-size* (make-array +sw-surfaces+ :element-type 'u32 :initial-element 0))
+(defvar *am3d-sf-cap*  (make-array +sw-surfaces+ :element-type 'u32 :initial-element 0))
 (defvar *am3d-sf-w*    (make-array +sw-surfaces+ :element-type 'u32 :initial-element 0))
 (defvar *am3d-sf-h*    (make-array +sw-surfaces+ :element-type 'u32 :initial-element 0))
 (defvar *am3d-sf-addr* (make-array +sw-surfaces+ :element-type 'u64 :initial-element 0))
@@ -591,6 +592,7 @@
 
 (defvar *am3d-zf-at*   (make-array +sw-surfaces+ :element-type 'u32 :initial-element 0))
 (defvar *am3d-zf-size* (make-array +sw-surfaces+ :element-type 'u32 :initial-element 0))
+(defvar *am3d-zf-cap*  (make-array +sw-surfaces+ :element-type 'u32 :initial-element 0))
 (defvar *am3d-zf-w*    (make-array +sw-surfaces+ :element-type 'u32 :initial-element 0))
 (defvar *am3d-zf-h*    (make-array +sw-surfaces+ :element-type 'u32 :initial-element 0))
 (defvar *am3d-zf-addr* (make-array +sw-surfaces+ :element-type 'u64 :initial-element 0))
@@ -1089,9 +1091,9 @@
   (when (>= *am3d-bo-tex*   0) (amdgpu-bo-free *am* *am3d-bo-tex*)   (setq *am3d-bo-tex*   -1))
   (when (>= *am3d-bo-rb*    0) (amdgpu-bo-free *am* *am3d-bo-rb*)    (setq *am3d-bo-rb*    -1))
   (dotimes (i +sw-surfaces+)
-    (setf (aref *am3d-sf-gpu* i) 0 (aref *am3d-sf-size* i) 0
+    (setf (aref *am3d-sf-gpu* i) 0 (aref *am3d-sf-size* i) 0 (aref *am3d-sf-cap* i) 0
           (aref *am3d-sf-kind* i) 1 (aref *am3d-sf-bpp* i) 4
-          (aref *am3d-zf-gpu* i) 0 (aref *am3d-zf-size* i) 0
+          (aref *am3d-zf-gpu* i) 0 (aref *am3d-zf-size* i) 0 (aref *am3d-zf-cap* i) 0
           (aref *am3d-zf-sgpu* i) 0 (aref *am3d-zf-s-off* i) 0
           (aref *am3d-zf-sclear* i) 0))
   (am3d-tc-clear)
@@ -1144,6 +1146,7 @@
   (gpumeta-table-init *am3d-gm-tbl*)
   (dotimes (i +sw-surfaces+)
     (setf (aref *am3d-sf-cclear* i) 0 (aref *am3d-zf-zclear* i) 0 (aref *am3d-zf-sclear* i) 0
+          (aref *am3d-sf-size* i) 0 (aref *am3d-sf-cap* i) 0 (aref *am3d-zf-size* i) 0 (aref *am3d-zf-cap* i) 0
           (aref *am3d-sf-pitch-px* i) 0 (aref *am3d-sf-kind* i) 1 (aref *am3d-sf-bpp* i) 4
           (aref *am3d-zf-zfloat* i) #x3F800000 (aref *am3d-zf-s-off* i) 0 (aref *am3d-zf-sgpu* i) 0))
   (dotimes (i +am3d-ring-n+) (setf (aref *am3d-ring-seq* i) 0))
@@ -1397,14 +1400,26 @@
     (if (= depth 1)
         (when (or (/= (aref *am3d-zf-size* slot) size) (/= (aref *am3d-zf-addr* slot) addr)
                   (/= (aref *am3d-zf-w* slot) w) (/= (aref *am3d-zf-h* slot) h))
-          (let ((base-align (if (= *am3d-gfx-on* 1) #x10000 256))
-                (at (am3d-align *am3d-depth-next* (if (= *am3d-gfx-on* 1) #x10000 256))))
-            (declare (type u32 base-align at))
-            (when (> (+ at size (if (= *am3d-gfx-on* 1) #x10000 0)) limit)
-              (present-sw-gpu-sync)
-              (setq *am3d-depth-next* 0 at 0))
-            (setf (aref *am3d-zf-at* slot) at
-                  (aref *am3d-zf-size* slot) size
+          (let* ((base-align (if (= *am3d-gfx-on* 1) #x10000 256))
+                 (reuse (if (and (>= (aref *am3d-zf-cap* slot) size)
+                                 (= (logand (aref *am3d-zf-at* slot) (- base-align 1)) 0))
+                            1 0))
+                 (at (if (= reuse 1) (aref *am3d-zf-at* slot) (am3d-align *am3d-depth-next* base-align))))
+            (declare (type u32 base-align at) (type u8 reuse))
+            (if (= reuse 1)
+                (when (or (= (aref *am3d-zf-gpu* slot) 1) (= (aref *am3d-zf-sgpu* slot) 1)
+                          (= (aref *am3d-zf-zclear* slot) 1) (= (aref *am3d-zf-sclear* slot) 1))
+                  (am3d-flush))
+                (progn
+                  (when (> (+ at size (if (= *am3d-gfx-on* 1) #x10000 0)) limit)
+                    (present-sw-gpu-sync)
+                    (dotimes (i +sw-surfaces+)
+                      (setf (aref *am3d-zf-size* i) 0 (aref *am3d-zf-cap* i) 0))
+                    (setq *am3d-depth-next* 0 at 0))
+                  (setf (aref *am3d-zf-at* slot) at
+                        (aref *am3d-zf-cap* slot) size)
+                  (setq *am3d-depth-next* (am3d-align (+ at size) base-align))))
+            (setf (aref *am3d-zf-size* slot) size
                   (aref *am3d-zf-s-off* slot) z-size
                   (aref *am3d-zf-addr* slot) addr
                   (aref *am3d-zf-w* slot) w (aref *am3d-zf-h* slot) h
@@ -1412,18 +1427,27 @@
                   (aref *am3d-zf-zclear* slot) 0 (aref *am3d-zf-sclear* slot) 0)
             (gpumeta-register *am3d-gm-tbl* (+ 1 +sw-surfaces+ slot)
                               (logior +gm-flag-depth+ +gm-flag-compressible+ +gm-flag-sample-comp+))
-            (am3d-tex-invalidate-range addr size)
-            (setq *am3d-depth-next* (am3d-align (+ at size) base-align))))
+            (am3d-tex-invalidate-range addr size)))
         (when (or (/= (aref *am3d-sf-size* slot) size) (/= (aref *am3d-sf-addr* slot) addr)
                   (/= (aref *am3d-sf-w* slot) w) (/= (aref *am3d-sf-h* slot) h)
                   (/= (aref *am3d-sf-pitch-px* slot) pitch-px) (/= (aref *am3d-sf-kind* slot) kind))
-          (when (> (+ *am3d-color-next* size) limit)
-            (present-sw-gpu-sync)
-            (setq *am3d-color-next* 0))
+          (let ((reuse (if (>= (aref *am3d-sf-cap* slot) size) 1 0)))
+            (declare (type u8 reuse))
+            (if (= reuse 1)
+                (when (or (= (aref *am3d-sf-gpu* slot) 1) (= (aref *am3d-sf-cclear* slot) 1))
+                  (am3d-flush))
+                (progn
+                  (when (> (+ *am3d-color-next* size) limit)
+                    (present-sw-gpu-sync)
+                    (dotimes (i +sw-surfaces+)
+                      (setf (aref *am3d-sf-size* i) 0 (aref *am3d-sf-cap* i) 0))
+                    (setq *am3d-color-next* 0))
+                  (setf (aref *am3d-sf-at* slot) *am3d-color-next*
+                        (aref *am3d-sf-cap* slot) size)
+                  (setq *am3d-color-next* (+ *am3d-color-next* size)))))
           (when (and (= *am3d-rb-valid* 1) (= *am3d-rb-slot* slot))
             (setq *am3d-rb-valid* 0))
-          (setf (aref *am3d-sf-at* slot) *am3d-color-next*
-                (aref *am3d-sf-size* slot) size
+          (setf (aref *am3d-sf-size* slot) size
                 (aref *am3d-sf-addr* slot) addr
                 (aref *am3d-sf-w* slot) w (aref *am3d-sf-h* slot) h
                 (aref *am3d-sf-pitch-px* slot) pitch-px
@@ -1432,8 +1456,7 @@
                 (aref *am3d-sf-gpu* slot) 0 (aref *am3d-sf-cclear* slot) 0)
           (gpumeta-register *am3d-gm-tbl* (+ 1 slot)
                             (logior +gm-flag-compressible+ +gm-flag-sample-comp+ +gm-flag-scanout-comp+))
-          (am3d-tex-invalidate-range addr size)
-          (setq *am3d-color-next* (+ *am3d-color-next* size))))
+          (am3d-tex-invalidate-range addr size)))
     1))
 
 (defun am3d-copy-chunked (src-va dst-va nwords)
@@ -5199,6 +5222,10 @@
           (when (= (am3d-prepare-textures tmask) 0) (return-from am3d-gfx-draw 0))
           (dotimes (m nmrt)
             (when (= (am3d-surface (aref *sw-cslot* m) 0) 0) (return-from am3d-gfx-draw 0)))
+          (when (> nmrt 1)
+            (dotimes (m nmrt)
+              (when (= (aref *am3d-sf-size* (aref *sw-cslot* m)) 0)
+                (when (= (am3d-surface (aref *sw-cslot* m) 0) 0) (return-from am3d-gfx-draw 0)))))
           (when (and (= db-on 1) (= (am3d-surface zslot 1) 0)) (return-from am3d-gfx-draw 0))
           ;; Upload any CPU-resident colour surfaces not yet on GPU
           (dotimes (m nmrt)
@@ -5857,7 +5884,11 @@
           ((= (am3d-prepare-textures (aref *am3d-p-texmask* prog)) 0) (setq r +am3d-r-texture+))
           ((and (= has-ds 1) (= (am3d-surface zslot 1) 0)) (setq r +am3d-r-room+))
           (t (dotimes (m nmrt)
-               (when (= (am3d-surface (aref *sw-cslot* m) 0) 0) (setq r +am3d-r-room+))))))
+               (when (= (am3d-surface (aref *sw-cslot* m) 0) 0) (setq r +am3d-r-room+)))
+             (when (and (= r #xFF) (> nmrt 1))
+               (dotimes (m nmrt)
+                 (when (= (aref *am3d-sf-size* (aref *sw-cslot* m)) 0)
+                   (when (= (am3d-surface (aref *sw-cslot* m) 0) 0) (setq r +am3d-r-room+))))))))
       (unless (= r #xFF)
         (dotimes (m nmrt) (present-sw-gpu-sync-slot (aref *sw-cslot* m) 0))
         (when (< zslot +sw-surfaces+) (present-sw-gpu-sync-slot zslot 1))
