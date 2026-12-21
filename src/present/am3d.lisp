@@ -39,7 +39,7 @@
 (defconstant +am3d-tile+ 64 "coarse screen-space binning tile side in pixels")
 (defconstant +am3d-max-tiles+ 2048 "maximum tiles in one binned draw (covers up to 4096 x 2048)")
 (defconstant +am3d-max-bin-refs+ 262144 "maximum (tile, tri) references in one binned draw")
-(defconstant +am3d-tex-cache-max+ 32 "per-frame decoded RGBA8 texture cache entries")
+(defconstant +am3d-tex-cache-max+ 128 "decoded RGBA8 texture cache entries")
 (defconstant +am3d-fp-max-nodes+ 16384 "maximum grv nodes in one snapshotted fragment program")
 (defconstant +am3d-fp-max-args+ 49152 "maximum grv args in one snapshotted fragment program")
 (defconstant +am3d-fp-max-regs+ 1024 "maximum grv regions in one snapshotted fragment program")
@@ -99,7 +99,7 @@
 (defparameter *am3d-up-bytes*    #x2000000 "32 MiB GTT upload ring (headers, triangles, constants)")
 (defparameter *am3d-color-bytes* #x8000000 "128 MiB VRAM colour surface pool")
 (defparameter *am3d-depth-bytes* #x2000000 "32 MiB VRAM depth surface pool")
-(defparameter *am3d-tex-bytes*   #x2000000 "32 MiB GTT decoded RGBA8 texture pool")
+(defparameter *am3d-tex-bytes*   #x4000000 "64 MiB GTT decoded RGBA8 texture pool")
 (defparameter *am3d-rb-bytes*    #x1000000 "16 MiB GTT readback/upload staging BO")
 (defparameter *am3d-wait-ms*     10000     "WAIT_CS timeout in ms")
 
@@ -313,9 +313,9 @@
          (type (simple-array u32 (256)) *am3d-p-ndw* *am3d-p-vgprs* *am3d-p-nv* *am3d-p-texmask* *am3d-p-cbmax*)
          (type (simple-array u8 (4096)) *am3d-p-attr*)
          (type (simple-array u32 (4096)) *am3d-banks*)
-         ;; Texture cache (32 entries)
-         (type (simple-array u64 (32)) *am3d-tc-addr*)
-         (type (simple-array u32 (32)) *am3d-tc-fmt* *am3d-tc-w* *am3d-tc-h* *am3d-tc-pitch*
+         ;; Texture cache (128 entries)
+         (type (simple-array u64 (128)) *am3d-tc-addr* *am3d-tc-sig*)
+         (type (simple-array u32 (128)) *am3d-tc-fmt* *am3d-tc-w* *am3d-tc-h* *am3d-tc-pitch*
                *am3d-tc-layout* *am3d-tc-swiz* *am3d-tc-remap* *am3d-tc-off* *am3d-tc-pitch-px*)
          (type (simple-array u32 (16)) *am3d-draw-tex-off* *am3d-draw-tex-pitch*)
          ;; Coarse 64x64 tile binning scratch
@@ -493,16 +493,17 @@
 (defvar *am3d-p-attr*    (make-array 4096 :element-type 'u8  :initial-element 255))
 (defvar *am3d-banks*     (make-array 4096 :element-type 'u32 :initial-element 0))
 
-(defvar *am3d-tc-addr*   (make-array 32 :element-type 'u64 :initial-element 0))
-(defvar *am3d-tc-fmt*    (make-array 32 :element-type 'u32 :initial-element 0))
-(defvar *am3d-tc-w*      (make-array 32 :element-type 'u32 :initial-element 0))
-(defvar *am3d-tc-h*      (make-array 32 :element-type 'u32 :initial-element 0))
-(defvar *am3d-tc-pitch*  (make-array 32 :element-type 'u32 :initial-element 0))
-(defvar *am3d-tc-layout* (make-array 32 :element-type 'u32 :initial-element 0))
-(defvar *am3d-tc-swiz*   (make-array 32 :element-type 'u32 :initial-element 0))
-(defvar *am3d-tc-remap*  (make-array 32 :element-type 'u32 :initial-element 0))
-(defvar *am3d-tc-off*    (make-array 32 :element-type 'u32 :initial-element 0))
-(defvar *am3d-tc-pitch-px* (make-array 32 :element-type 'u32 :initial-element 64))
+(defvar *am3d-tc-addr*   (make-array 128 :element-type 'u64 :initial-element 0))
+(defvar *am3d-tc-sig*    (make-array 128 :element-type 'u64 :initial-element 0))
+(defvar *am3d-tc-fmt*    (make-array 128 :element-type 'u32 :initial-element 0))
+(defvar *am3d-tc-w*      (make-array 128 :element-type 'u32 :initial-element 0))
+(defvar *am3d-tc-h*      (make-array 128 :element-type 'u32 :initial-element 0))
+(defvar *am3d-tc-pitch*  (make-array 128 :element-type 'u32 :initial-element 0))
+(defvar *am3d-tc-layout* (make-array 128 :element-type 'u32 :initial-element 0))
+(defvar *am3d-tc-swiz*   (make-array 128 :element-type 'u32 :initial-element 0))
+(defvar *am3d-tc-remap*  (make-array 128 :element-type 'u32 :initial-element 0))
+(defvar *am3d-tc-off*    (make-array 128 :element-type 'u32 :initial-element 0))
+(defvar *am3d-tc-pitch-px* (make-array 128 :element-type 'u32 :initial-element 64))
 (defvar *am3d-draw-tex-off* (make-array 16 :element-type 'u32 :initial-element 0))
 (defvar *am3d-draw-tex-pitch* (make-array 16 :element-type 'u32 :initial-element 64))
 
@@ -1619,8 +1620,6 @@
                  (or (= (aref *am3d-sf-gpu* i) 1) (= (aref *am3d-sf-cclear* i) 1)))
         (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ 1 i) +gm-use-scanout+)
         (when (= (am3d-readback-slot i) 1)
-          ;; GPU is idle after readback flush: reset per-frame texture cache so CPU/DMA updates are seen next frame
-          (setq *am3d-ntex-cache* 0 *am3d-tex-next* 256)
           (let* ((sw (aref *sw-sf-width* i))
                  (sh (aref *sw-sf-height* i))
                  (pitch-px (if (> (aref *am3d-sf-pitch-px* i) 0) (aref *am3d-sf-pitch-px* i) sw))
@@ -3372,6 +3371,36 @@
       (am3d-tex-invalidate-range sa sz)))
   nil)
 
+(defun am3d-tex-fingerprint (u addr pitch w h)
+  "fast 64-bit guest content fingerprint (5 sampled words across level 0) to detect CPU/DMA texture updates"
+  (declare (type u32 u pitch w h) (type u64 addr))
+  (let* ((a32 (wrap 32 addr))
+         (codec (aref *sw-tx-codec* u))
+         (bytes (max 1 (aref *sw-tx-bytes* u)))
+         (rows (if (> codec 0) (max 1 (ash (+ h 3) -2)) (max 1 h)))
+         (cols (if (> codec 0) (max 1 (ash (+ w 3) -2)) (max 1 w)))
+         (row-bytes (if (> pitch 0) pitch (* cols bytes)))
+         (total (* rows row-bytes))
+         (h0 #xCBF29CE484222325))
+    (declare (type u32 a32 codec bytes rows cols row-bytes total) (type u64 h0))
+    (if (< total 4)
+        (wrap 64 (* (logxor h0 (wrap 64 (mem-read 8 a32))) #x100000001B3))
+        (let* ((last (logand (- total 4) #xFFFFFFFC))
+               (o1 (logand (ash last -2) #xFFFFFFFC))
+               (o2 (logand (ash last -1) #xFFFFFFFC))
+               (o3 (logand (+ o1 o2) #xFFFFFFFC))
+               (w0 (mem-read 32 a32))
+               (w1 (mem-read 32 (wrap 32 (+ a32 o1))))
+               (w2 (mem-read 32 (wrap 32 (+ a32 o2))))
+               (w3 (mem-read 32 (wrap 32 (+ a32 o3))))
+               (w4 (mem-read 32 (wrap 32 (+ a32 last)))))
+          (declare (type u32 last o1 o2 o3 w0 w1 w2 w3 w4))
+          (setq h0 (wrap 64 (* (logxor h0 (wrap 64 w0)) #x100000001B3)))
+          (setq h0 (wrap 64 (* (logxor h0 (wrap 64 w1)) #x100000001B3)))
+          (setq h0 (wrap 64 (* (logxor h0 (wrap 64 w2)) #x100000001B3)))
+          (setq h0 (wrap 64 (* (logxor h0 (wrap 64 w3)) #x100000001B3)))
+          (wrap 64 (* (logxor h0 (wrap 64 w4)) #x100000001B3))))))
+
 (defun am3d-tex-check-rtt (addr)
   "if texture guest ADDR overlaps a dirty colour or depth render target, write it back and invalidate
    any cached decoded copy so render-to-texture sees fresh pixels"
@@ -3432,18 +3461,22 @@
                (when (or (> w 4096) (> h 4096))
                  (return-from am3d-prepare-textures 0))
                 (am3d-tex-check-rtt addr)
-                ;; Check per-frame texture cache
-                (let ((found #xFFFFFFFF) (found-pitch want-pitch))
-                  (declare (type u32 found found-pitch))
+                ;; Check decoded texture cache (keyed by descriptors + 64-bit guest content fingerprint)
+                (let ((sig (am3d-tex-fingerprint u addr pitch w h))
+                      (found #xFFFFFFFF) (found-pitch want-pitch))
+                  (declare (type u64 sig) (type u32 found found-pitch))
                   (dotimes (c *am3d-ntex-cache*)
                     (when (and (= (aref *am3d-tc-addr* c) addr) (= (aref *am3d-tc-fmt* c) fmt)
                                (= (aref *am3d-tc-w* c) w) (= (aref *am3d-tc-h* c) h)
                                (= (aref *am3d-tc-pitch* c) pitch) (= (aref *am3d-tc-layout* c) layout)
                                (= (aref *am3d-tc-swiz* c) swiz) (= (aref *am3d-tc-remap* c) remap)
                                (= (aref *am3d-tc-pitch-px* c) want-pitch))
-                      (setq found (aref *am3d-tc-off* c)
-                            found-pitch (aref *am3d-tc-pitch-px* c))
-                      (return)))
+                      (if (= (aref *am3d-tc-sig* c) sig)
+                          (progn
+                            (setq found (aref *am3d-tc-off* c)
+                                  found-pitch (aref *am3d-tc-pitch-px* c))
+                            (return))
+                          (setf (aref *am3d-tc-addr* c) #xFFFFFFFFFFFFFFFF))))
                   (if (/= found #xFFFFFFFF)
                       (setf (aref *am3d-draw-tex-off* u) found
                             (aref *am3d-draw-tex-pitch* u) found-pitch)
@@ -3475,7 +3508,8 @@
                                 (setq c j)
                                 (return)))
                             (when (< c +am3d-tex-cache-max+)
-                              (setf (aref *am3d-tc-addr* c) addr (aref *am3d-tc-fmt* c) fmt
+                              (setf (aref *am3d-tc-addr* c) addr (aref *am3d-tc-sig* c) sig
+                                    (aref *am3d-tc-fmt* c) fmt
                                     (aref *am3d-tc-w* c) w (aref *am3d-tc-h* c) h
                                     (aref *am3d-tc-pitch* c) pitch (aref *am3d-tc-layout* c) layout
                                     (aref *am3d-tc-swiz* c) swiz (aref *am3d-tc-remap* c) remap

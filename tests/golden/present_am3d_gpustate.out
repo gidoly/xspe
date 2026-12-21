@@ -78,4 +78,14 @@ rtt+depth hash E7B6E201, pixels apart 0 of 768, cpu frags 0
 present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 1 (in place 0)
 present: RSX on the CPU: flips 15, shown from guest memory 0
 present: amdgpu 3D: 33 draws, 24 clears, 62 dispatches, 15 submissions; programs 9 compiled, 0 refused; CPU: off 23
+present: on the amdgpu (its render node): device 13C0, family 149, 8 CUs; the RSX's clears filled by the GPU, its draws not yet
+present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 2 (in place 0)
+present: sw: draws 58, skipped 0, clears 46, triangles 576, fragments 2680, flips 17, written back 29
+present: RSX on the CPU: flips 17, shown from guest memory 0
+present: amdgpu 3D: 35 draws, 26 clears, 68 dispatches, 17 submissions; programs 10 compiled, 0 refused; CPU: off 23
+present: on the amdgpu (its render node): device 13C0, family 149, 8 CUs; the RSX's clears filled by the GPU, its draws not yet
+texsig hash 24FABEA5, kept 1, pixels apart 0 of 768, cpu frags 0
+present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 1 (in place 0)
+present: RSX on the CPU: flips 18, shown from guest memory 0
+present: amdgpu 3D: 35 draws, 26 clears, 68 dispatches, 17 submissions; programs 10 compiled, 0 refused; CPU: off 24
 [exit 0]
