@@ -282,42 +282,117 @@
   (declare (type u32 c))
   (or (= c 47) (= c 92)))
 
-;; optional mod overlay folder (--mod DIR): <mod>/exefs/<name> overrides or adds ExeFS files
+;; optional mod overlay folders (--mod DIR, --mods-dir DIR): <mod>/exefs/<name> overrides or adds ExeFS files.
+;; *MOD-DIR* / *MOD-DIR-LEN* are kept in sync with the latest active mod for backwards compatibility.
 (declaim (type (simple-array u8 (512)) *mod-dir*) (type u32 *mod-dir-len*))
 (defvar *mod-dir* (make-array 512 :element-type 'u8 :initial-element 0))
 (defparameter *mod-dir-len* 0)
 
-(defun program-set-mod (p len)
-  "Set the optional mod overlay folder from LEN bytes at flat P (0 disables)."
+(defun program-add-mod (p len)
+  "Append one active mod overlay root from LEN bytes at flat P (up to +MAX-MOD-DIRS+)."
   (declare (type u32 p len))
-  (let ((n (min len 512)))
+  (let ((n len))
     (declare (type u32 n))
-    (dotimes (i n) (setf (aref *mod-dir* i) (mem-read 8 (+ p i))))
-    (setq *mod-dir-len* n)
-    nil))
+    (loop while (and (> n 1) (path-sep-p (mem-read 8 (+ p (- n 1)))))
+          do (setq n (- n 1)))
+    (setq n (min n +mod-path-max+))
+    (when (> n 0)
+      (when (and (< *mod-dir-count* +max-mod-dirs+) (<= (+ *mod-dir-used* n) +mod-arena-bytes+))
+        (let ((idx *mod-dir-count*) (base *mod-dir-used*))
+          (declare (type u32 idx base))
+          (dotimes (i n) (setf (aref *mod-dirs* (+ base i)) (mem-read 8 (+ p i))))
+          (setf (aref *mod-dir-offs* idx) base)
+          (setf (aref *mod-dir-lens* idx) n)
+          (setq *mod-dir-used* (+ base n))
+          (setq *mod-dir-count* (+ idx 1))))
+      (dotimes (i n) (setf (aref *mod-dir* i) (mem-read 8 (+ p i))))
+      (setq *mod-dir-len* n)))
+  nil)
+
+(defun program-set-mod (p len)
+  "Set the optional mod overlay folder from LEN bytes at flat P (0 disables all active mods)."
+  (declare (type u32 p len))
+  (setq *mod-dir-count* 0 *mod-dir-used* 0 *mod-dir-len* 0)
+  (when (> len 0) (program-add-mod p len))
+  nil)
+
+(defun program-add-mods-dir (p len)
+  "Scan a parent mods/ directory (LEN bytes at flat P) in sorted lexicographical order, adding each non-hidden subdir."
+  (declare (type u32 p len))
+  (let ((dlen len))
+    (declare (type u32 dlen))
+    (loop while (and (> dlen 1) (path-sep-p (mem-read 8 (+ p (- dlen 1)))))
+          do (setq dlen (- dlen 1)))
+    (when (> dlen 0)
+      (let* ((top *stage-top*)
+             (ent (stage-alloc 256))
+             (full (stage-alloc +mod-path-max+)))
+        (declare (type u32 top ent full))
+        (when (and (/= ent 0) (/= full 0))
+          (let ((idx 0) (sep (if (path-sep-p (mem-read 8 (+ p (- dlen 1)))) 0 1)))
+            (declare (type u32 idx sep))
+            (loop
+              (let ((e (host-file-dirent p dlen idx ent 256)))
+                (declare (type (signed-byte 32) e))
+                (when (< e 0) (return))
+                (let ((is-dir (if (/= (logand e #x10000) 0) 1 0))
+                      (elen (logand (wrap 32 e) #xFFFF)))
+                  (declare (type u32 is-dir elen))
+                  (when (and (= is-dir 1) (> elen 0) (/= (mem-read 8 ent) 46))
+                    (let ((flen (+ dlen sep elen)))
+                      (declare (type u32 flen))
+                      (when (<= flen +mod-path-max+)
+                        (guest-move full p dlen)
+                        (when (= sep 1) (mem-write 8 (+ full dlen) 47))
+                        (guest-move (+ full dlen sep) ent elen)
+                        (program-add-mod full flen))))))
+              (setq idx (+ idx 1)))))
+        (setq *stage-top* top))))
+  nil)
+
+(defun exefs-mod-stage-slot (mi name nlen)
+  "If active mod MI (< +MAX-MOD-DIRS+, or +MAX-MOD-DIRS+ for legacy *MOD-DIR*) has exefs/<NAME>, stage it -> addr or 0."
+  (declare (type u32 mi name nlen))
+  (let ((mlen (if (< mi +max-mod-dirs+) (aref *mod-dir-lens* mi) *mod-dir-len*))
+        (mbase (if (< mi +max-mod-dirs+) (aref *mod-dir-offs* mi) 0)))
+    (declare (type u32 mlen mbase))
+    (if (= mlen 0)
+        0
+        (let* ((top *stage-top*)
+               (lastb (if (< mi +max-mod-dirs+)
+                          (aref *mod-dirs* (+ mbase (- mlen 1)))
+                          (aref *mod-dir* (- mlen 1))))
+               (sep (if (path-sep-p lastb) 0 1))
+               (total (+ mlen sep 6 nlen))
+               (p (stage-alloc total)))
+          (declare (type u32 top lastb sep total p))
+          (if (= p 0)
+              0
+              (progn
+                (if (< mi +max-mod-dirs+)
+                    (dotimes (i mlen) (mem-write 8 (+ p i) (aref *mod-dirs* (+ mbase i))))
+                    (dotimes (i mlen) (mem-write 8 (+ p i) (aref *mod-dir* i))))
+                (when (= sep 1) (mem-write 8 (+ p mlen) 47))
+                (put-literal (+ p mlen sep) "exefs/")
+                (guest-move (+ p mlen sep 6) name nlen)
+                (let ((f (stage-file p total)))
+                  (declare (type u32 f))
+                  (if (/= f 0)
+                      f
+                      (progn (setq *stage-top* top) 0)))))))))
 
 (defun exefs-mod-stage (name nlen)
-  "If *MOD-DIR* is set and <mod>/exefs/<NAME> exists, stage it -> address (*STAGED-SIZE* set), else 0."
+  "Search active mods in reverse order (last mod wins) for <mod>/exefs/<NAME> -> address (*STAGED-SIZE* set), else 0."
   (declare (type u32 name nlen))
-  (if (= *mod-dir-len* 0)
-      0
-      (let* ((top *stage-top*)
-             (sep (if (path-sep-p (aref *mod-dir* (- *mod-dir-len* 1))) 0 1))
-             (total (+ *mod-dir-len* sep 6 nlen))
-             (p (stage-alloc total)))
-        (declare (type u32 top sep total p))
-        (if (= p 0)
-            0
-            (progn
-              (dotimes (i *mod-dir-len*) (mem-write 8 (+ p i) (aref *mod-dir* i)))
-              (when (= sep 1) (mem-write 8 (+ p *mod-dir-len*) 47))
-              (put-literal (+ p *mod-dir-len* sep) "exefs/")
-              (guest-move (+ p *mod-dir-len* sep 6) name nlen)
-              (let ((f (stage-file p total)))
-                (declare (type u32 f))
-                (if (/= f 0)
-                    f
-                    (progn (setq *stage-top* top) 0))))))))
+  (if (> *mod-dir-count* 0)
+      (progn
+        (dotimes (k *mod-dir-count*)
+          (let* ((mi (- *mod-dir-count* 1 k))
+                 (f (exefs-mod-stage-slot mi name nlen)))
+            (declare (type u32 mi f))
+            (when (/= f 0) (return-from exefs-mod-stage f))))
+        0)
+      (exefs-mod-stage-slot +max-mod-dirs+ name nlen)))
 
 (defun exefs-stage (name nlen)
   "the ExeFS's file named by the NLEN bytes staged at NAME, staged -> its address, its size in *STAGED-SIZE*; 0 when
@@ -361,7 +436,9 @@
 (defmacro load-exefs-module (name r)
   `(load-exefs-file ,name ,r
      (let ((m (nso-load f size n ,(length name))))
-       (when (< m 0) (setq ,r m)))))
+       (if (< m 0)
+           (setq ,r m)
+           (mod-apply-patches (wrap 32 m))))))
 
 (defmacro horizon-a32-wide-p ()
   (if (and (find-package :isa.a32)

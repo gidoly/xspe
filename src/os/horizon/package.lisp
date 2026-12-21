@@ -53,7 +53,10 @@
     #:*nacp-bytes* #:*nacp-size* #:+nacp-max+ #:nacp-reset #:nacp-stage-set #:nacp-present-p
     #:nacp-u8 #:nacp-u32 #:nacp-u64
     #:program-load-nro #:program-load-exefs #:program-load-dump #:program-load-image #:program-game-dir
-    #:program-set-mod #:*mod-dir* #:*mod-dir-len*
+    #:program-set-mod #:program-add-mod #:program-add-mods-dir
+    #:*mod-dir* #:*mod-dir-len* #:*mod-dirs* #:*mod-dir-lens* #:*mod-dir-count*
+    #:ips-apply #:pchtxt-apply #:pchtxt-build-id #:mod-apply-patches
+    #:*mod-build-id-0* #:*mod-build-id-1* #:*mod-build-id-2* #:*mod-build-id-3*
     #:*game-dir-len* #:*program-kind* #:+program-nro+ #:+program-exefs+ #:+program-dump+ #:*program-entry*
     ;; the SVC table (svcdef.lisp, <build>/gen/svc.lisp, svc.lisp)
     #:defsvc-types #:defsvc-decl #:*svc-types* #:*svc-decls* #:svc-decl #:svc-decl-by-name #:svc-arg

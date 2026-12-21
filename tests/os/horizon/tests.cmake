@@ -26,6 +26,7 @@ xspe_lower_run(lower_horizon_lz4_edge horizon_lz4_edge ${hz_files} ${hz_area} ${
 xspe_eval_test(horizon_missing ${hz_files} ${hz_area} ${hz_t}/missing.lisp ${hz_t}/missingr.lisp)
 xspe_lower_run(lower_horizon_missing horizon_missing ${hz_files} ${hz_area} ${hz_t}/missing.lisp)
 xspe_eval_test(horizon_reloc_scale ${hz_files} ${hz_area} ${hz_t}/reloc_scale.lisp)
+xspe_eval_test(horizon_patch ${hz_files} ${hz_area} ${hz_t}/patch.lisp)
 find_program(XSPE_LLVM_MC llvm-mc)
 find_program(XSPE_LD_LLD ld.lld)
 if(XSPE_LLVM_MC AND XSPE_LD_LLD)

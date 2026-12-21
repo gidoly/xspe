@@ -14,6 +14,7 @@ list(APPEND XSPE_LISP
     ${XSPE_HORIZON_PARAMS}
     ${CMAKE_CURRENT_LIST_DIR}/loader/lz4.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader/nso.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/loader/patch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader/nro.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader/npdm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader/mod0.lisp
