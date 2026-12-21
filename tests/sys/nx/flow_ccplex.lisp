@@ -104,6 +104,10 @@
     (w32 (+ +flow+ #x028) #x00000801)
     (power-on-cores '(0 15 11))               ; CRAIL, C0NC, CE3
     (w32 (+ +flow+ #x040) 1)                  ; RAM_REPAIR
+    ;; Verify non-CSR/non-HALT FLOW_CTLR write takes the sentinel (>= 4) fallthrough path
+    (unless (and (= (r32 (+ +flow+ #x040)) 3) (= *flow-cpu-halted* 0))
+      (error "FAIL RAM_REPAIR fallthrough: reg=~X halted=~X"
+             (r32 (+ +flow+ #x040)) *flow-cpu-halted*))
     (w32 (+ +sb+ #x230) vec1)
     (w32 (+ +sb+ #x234) 0)
     ;; Release core 3 only

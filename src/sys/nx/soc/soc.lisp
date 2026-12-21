@@ -1127,8 +1127,9 @@
 
 (defun flow-write (off v mask)
   (declare (type u32 off v mask))
-  (let ((csr-n (case off (#x08 0) (#x18 1) (#x20 2) (#x28 3) (t nil))))
-    (if csr-n
+  (let ((csr-n (case off (#x08 0) (#x18 1) (#x20 2) (#x28 3) (t 4))))
+    (declare (type u32 csr-n))
+    (if (< csr-n 4)
         ;; CPU<n>_CSR: bits 14 (EVENT_FLAG) and 15 (INTR_FLAG) are W1C; retain other R/W bits.
         (let* ((cur (dev-reg *flow* off))
                (w1c (logand #xC000 v mask))
@@ -1144,8 +1145,9 @@
             (let ((nv (dev-reg *flow* off)))
               (setq *flow-cop-halt-reg* nv
                     *flow-cop-halted* (if (/= (ash nv -29) 0) 1 0))))
-          (let ((halt-n (case off (#x00 0) (#x14 1) (#x1C 2) (#x24 3) (t nil))))
-            (when halt-n
+          (let ((halt-n (case off (#x00 0) (#x14 1) (#x1C 2) (#x24 3) (t 4))))
+            (declare (type u32 halt-n))
+            (when (< halt-n 4)
               (let ((mode (ash (dev-reg *flow* off) -29))
                     (bit (ash 1 halt-n)))
                 (if (= mode 0)
