@@ -91,7 +91,8 @@
 (defconstant +hw-nand-data-size+ 131072) ; 64 pages * 2048B (1 erase block)
 (defconstant +hw-nand-spare-size+ 4096)  ; 64 pages * 64B spare/ECC
 
-(declaim (type u32 *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
+(declaim (type u8 *starlet-ipc-lle*)
+         (type u32 *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
                *hw-timer-off* *hw-alarm* *hw-alarm-armed* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
                *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-arm-fiq-mask* *hw-iop-int-sts*
                *hw-srnprot* *hw-ahbprot* *hw-aipprot* *hw-usb-frc-rst* *hw-gpiob-ext-in*
@@ -120,6 +121,7 @@
          (type (simple-array u8 (131072)) *hw-nand-data*)
          (type (simple-array u8 (4096)) *hw-nand-spare*))
 
+(defparameter *starlet-ipc-lle* 0)
 (defparameter *ipc-ppcmsg* 0)
 (defparameter *ipc-ppcctrl* 0)
 (defparameter *ipc-armmsg* 0)
@@ -429,7 +431,8 @@
 
 (defun hw-reset ()
   "power-on state of Hollywood registers, IPC reply queue and IOS modules"
-  (setq *ipc-ppcmsg* 0 *ipc-ppcctrl* 0 *ipc-armmsg* 0 *ipc-armctrl* 0
+  (setq *starlet-ipc-lle* 0
+        *ipc-ppcmsg* 0 *ipc-ppcctrl* 0 *ipc-armmsg* 0 *ipc-armctrl* 0
         *hw-timer-off* 0 *hw-alarm* 0 *hw-alarm-armed* 0 *hw-ppc-irq-flag* 0 *hw-ppc-irq-mask* 0
         *hw-arm-irq-flag* 0 *hw-arm-irq-mask* 0
         *hw-arm-fiq-mask* 0 *hw-iop-int-sts* 0
@@ -960,7 +963,7 @@
         ((= off #x014) *hw-alarm*)
         ((= off #x030) (hw-check-alarm) *hw-ppc-irq-flag*)
         ((= off #x034) *hw-ppc-irq-mask*)
-        ((= off #x038) *hw-arm-irq-flag*)
+        ((= off #x038) (hw-check-alarm) *hw-arm-irq-flag*)
         ((= off #x03C) *hw-arm-irq-mask*)
         ((= off #x040) *hw-arm-fiq-mask*)
         ((= off #x044) *hw-iop-int-sts*)
@@ -1042,47 +1045,62 @@
   (declare (type u32 off v))
   (cond ((= off #x000) (setq *ipc-ppcmsg* v))
         ((= off #x004)
-         ;; IY1 (bit 4) and IY2 (bit 5) are R/W; Y2 (bit 1) and Y1 (bit 2) are W1C
-         (let ((ctrl (logior (logandc2 (logand *ipc-ppcctrl* #x06) (logand v #x06))
-                             (logand v #x30))))
-           (declare (type u32 ctrl))
-           (setq *ipc-ppcctrl* ctrl)
-           ;; X1 (bit 0): Broadway submits a request in HW_IPC_PPCMSG
-           (when (= (logand v 1) 1)
-             (let* ((req-pa *ipc-ppcmsg*)
-                    (res (ios-dispatch req-pa)))
-               (declare (type u32 req-pa res))
-               ;; Always acknowledge request (Y2)
-               (setq *ipc-ppcctrl* (logior *ipc-ppcctrl* #x02))
-               (when (/= (logand *ipc-ppcctrl* #x20) 0)
-                 (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))
-               ;; Synchronous reply (anything other than +IPC-PENDING+)
-               (when (/= res +ipc-pending+)
-                 (gc-write32 (+ req-pa 4) res)
-                 (ipc-push-reply req-pa))
-               ;; Deliver released /dev/stm/eventhook reply if IOCTL_STM_RELEASE_EH fired
-               (when (= *stm-eh-pending* 2)
-                 (let* ((eh-req *stm-eh-req*)
-                        (eh-out (gc-read32 (+ eh-req 24)))
-                        (eh-olen (gc-read32 (+ eh-req 28))))
-                   (declare (type u32 eh-req eh-out eh-olen))
-                   (setq *stm-eh-pending* 0 *stm-eh-req* 0)
-                   (when (and (/= eh-out 0) (>= eh-olen 4))
-                     (gc-write32 eh-out 0))
-                   (gc-write32 (+ eh-req 4) 0)
-                   (ipc-push-reply eh-req)))
-               ;; Deliver deferred Bluetooth INTRMSG requests if HCI events are now queued
-               (loop while (= (ios-bt-has-ready-intr) 1)
-                     do (ipc-push-reply (ios-bt-complete-intr-req)))
-               ;; Deliver deferred Bluetooth BLKMSG IN requests if ACL packets are now queued
-               (loop while (= (ios-bt-has-ready-acl) 1)
-                     do (ipc-push-reply (ios-bt-complete-acl-req)))))
-           ;; When Y1 is cleared (W1C bit 2) or X2 (bit 3) is set, pop next queued reply
-           (when (or (/= (logand v #x04) 0) (/= (logand v #x08) 0))
-             (ipc-pop-next-reply))
-           (hw-update-irqs)))
+         (if (/= *starlet-ipc-lle* 0)
+             ;; LLE IPC mode: real dual-CPU Hollywood doorbell (no HLE ios-dispatch).
+             ;; Y2 (bit 1) and Y1 (bit 2) are W1C; X1 (bit 0) and X2 (bit 3) are W1S; IY1/IY2 (bits 4..5) are R/W.
+             (let ((ctrl (logior (logandc2 (logand *ipc-ppcctrl* #x0F) (logand v #x06))
+                                 (logand v #x09)
+                                 (logand v #x30))))
+               (declare (type u32 ctrl))
+               (setq *ipc-ppcctrl* ctrl
+                     *ipc-armctrl* (logior (logand *ipc-armctrl* #x30) (logand ctrl #x0F)))
+               (when (or (and (/= (logand v #x01) 0) (/= (logand *ipc-armctrl* #x10) 0))
+                         (and (/= (logand v #x08) 0) (/= (logand *ipc-armctrl* #x20) 0)))
+                 (setq *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-ipc+)))
+               (hw-update-irqs))
+             ;; HLE IPC mode (default): IY1 (bit 4) and IY2 (bit 5) are R/W; Y2 (bit 1) and Y1 (bit 2) are W1C
+             (let ((ctrl (logior (logandc2 (logand *ipc-ppcctrl* #x06) (logand v #x06))
+                                 (logand v #x30))))
+               (declare (type u32 ctrl))
+               (setq *ipc-ppcctrl* ctrl)
+               ;; X1 (bit 0): Broadway submits a request in HW_IPC_PPCMSG
+               (when (= (logand v 1) 1)
+                 (let* ((req-pa *ipc-ppcmsg*)
+                        (res (ios-dispatch req-pa)))
+                   (declare (type u32 req-pa res))
+                   ;; Always acknowledge request (Y2)
+                   (setq *ipc-ppcctrl* (logior *ipc-ppcctrl* #x02))
+                   (when (/= (logand *ipc-ppcctrl* #x20) 0)
+                     (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))
+                   ;; Synchronous reply (anything other than +IPC-PENDING+)
+                   (when (/= res +ipc-pending+)
+                     (gc-write32 (+ req-pa 4) res)
+                     (ipc-push-reply req-pa))
+                   ;; Deliver released /dev/stm/eventhook reply if IOCTL_STM_RELEASE_EH fired
+                   (when (= *stm-eh-pending* 2)
+                     (let* ((eh-req *stm-eh-req*)
+                            (eh-out (gc-read32 (+ eh-req 24)))
+                            (eh-olen (gc-read32 (+ eh-req 28))))
+                       (declare (type u32 eh-req eh-out eh-olen))
+                       (setq *stm-eh-pending* 0 *stm-eh-req* 0)
+                       (when (and (/= eh-out 0) (>= eh-olen 4))
+                         (gc-write32 eh-out 0))
+                       (gc-write32 (+ eh-req 4) 0)
+                       (ipc-push-reply eh-req)))
+                   ;; Deliver deferred Bluetooth INTRMSG requests if HCI events are now queued
+                   (loop while (= (ios-bt-has-ready-intr) 1)
+                         do (ipc-push-reply (ios-bt-complete-intr-req)))
+                   ;; Deliver deferred Bluetooth BLKMSG IN requests if ACL packets are now queued
+                   (loop while (= (ios-bt-has-ready-acl) 1)
+                         do (ipc-push-reply (ios-bt-complete-acl-req)))))
+               ;; When Y1 is cleared (W1C bit 2) or X2 (bit 3) is set, pop next queued reply
+               (when (or (/= (logand v #x04) 0) (/= (logand v #x08) 0))
+                 (ipc-pop-next-reply))
+               (hw-update-irqs))))
         ((= off #x008) (setq *ipc-armmsg* v))
-        ((= off #x00C) (setq *ipc-armctrl* v))
+        ((= off #x00C)
+         (when (= *starlet-ipc-lle* 0)
+           (setq *ipc-armctrl* v)))
         ((= off #x010) (setq *hw-timer-off* (wrap 32 (- v (ash (ppu-timebase) -5)))))
         ((= off #x014)
          (setq *hw-alarm* v

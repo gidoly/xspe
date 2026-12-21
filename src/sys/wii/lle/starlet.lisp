@@ -348,20 +348,46 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
   (arm-reset *starlet*)
   (setf (arm-cpsr *starlet*) #xD3
         (arm-pc *starlet*) +starlet-high-base+
+        (arm-vbase *starlet*) +starlet-high-base+
         (aref (arm-cp15 *starlet*) +cp15-control+)
         (logior (aref (arm-cp15 *starlet*) +cp15-control+) #x2000))
   (setq *starlet-insns* 0
-        *starlet-unmapped* 0)
+        *starlet-unmapped* 0
+        sys.gc::*starlet-ipc-lle* 0)
   (starlet-update-irqs)
+  nil)
+
+(defun starlet-set-ipc-lle (on)
+  "Enable (1) or disable (0) dual-CPU Hollywood IPC LLE mode (disables HLE IOS dispatch)."
+  (declare (type u8 on))
+  (setq sys.gc::*starlet-ipc-lle* on)
   nil)
 
 (defun starlet-step (n)
   "Step Starlet (ARM926EJ-S) for N instructions."
   (declare (type u32 n))
   (dotimes (i n)
+    (sys.gc::hw-check-alarm)
     (starlet-update-irqs)
     (arm-step-of arm926ej *starlet*)
+    (when (/= (arm-exc *starlet*) 0)
+      (arm-take-exception *starlet*))
     (setq *starlet-insns* (+ *starlet-insns* 1)))
+  nil)
+
+(defun starlet-step-dual (ppc-steps arm-per-ppc)
+  "Interleave Broadway and Starlet execution: PPC-STEPS Broadway steps, each followed by ARM-PER-PPC Starlet steps."
+  (declare (type u32 ppc-steps arm-per-ppc))
+  (let ((cpu sys.gc::*cpu*)
+        (cpi sys.gc::*cpi*))
+    (declare (type u32 cpi))
+    (dotimes (i ppc-steps)
+      (if (= (sys.gc::take-interrupt cpu) 0)
+          (sys.gc::gc-step-one cpu cpi)
+          (setq sys.gc::*now* (+ sys.gc::*now* cpi)))
+      (when (>= sys.gc::*now* sys.gc::*next-event*)
+        (sys.gc::run-events))
+      (starlet-step arm-per-ppc)))
   nil)
 
 ;;; ---- isa.a32 Bus Callbacks (XSPE_A32_BUS) ----------------------------------------------

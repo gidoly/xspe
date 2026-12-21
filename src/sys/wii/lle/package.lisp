@@ -13,4 +13,4 @@
    #:starlet-reset #:starlet-update-irqs
    #:starlet-load-boot0 #:starlet-boot0-write32
    #:starlet-sram-read32 #:starlet-sram-write32
-   #:starlet-step))
+   #:starlet-step #:starlet-set-ipc-lle #:starlet-step-dual))
