@@ -140,9 +140,10 @@
   nil)
 
 ;; Hollywood register hooks (0D000000h / 0D800000h): src/sys/wii/hollywood.lisp defines them again
-(declaim (notinline hw-reset hw-read32 hw-write32 hw-update-irqs))
+(declaim (notinline hw-reset hw-read32 hw-write32 hw-update-irqs hw-di-irq))
 (defun hw-reset () nil)
 (defun hw-update-irqs () nil)
+(defun hw-di-irq (on) (declare (type u8 on) (ignore on)) nil)
 (defun hw-read32 (off) (declare (type u32 off)) (unmapped (logior #x0D000000 off) 32 0 0) 0)
 (defun hw-write32 (off v) (declare (type u32 off v)) (unmapped (logior #x0D000000 off) 32 1 v) nil)
 

@@ -367,15 +367,16 @@
   (>= *di-fh* 0))
 
 (defun di-update-irq ()
-  "update PI's DI interrupt line from DISR and DICVR"
-  (let ((sr (aref *di-regs* 0)) (cvr (aref *di-regs* 1)))
-    (declare (type u32 sr cvr))
-    (pi-set +int-di+
-            (if (or (and (logbitp 2 sr) (logbitp 1 sr))
-                    (and (logbitp 4 sr) (logbitp 3 sr))
-                    (and (logbitp 6 sr) (logbitp 5 sr))
-                    (and (logbitp 2 cvr) (logbitp 1 cvr)))
-                1 0)))
+  "update PI's DI interrupt line from DISR and DICVR (and notify Hollywood on Wii)"
+  (let* ((sr (aref *di-regs* 0)) (cvr (aref *di-regs* 1))
+         (on (if (or (and (logbitp 2 sr) (logbitp 1 sr))
+                     (and (logbitp 4 sr) (logbitp 3 sr))
+                     (and (logbitp 6 sr) (logbitp 5 sr))
+                     (and (logbitp 2 cvr) (logbitp 1 cvr)))
+                 1 0)))
+    (declare (type u32 sr cvr) (type u8 on))
+    (pi-set +int-di+ on)
+    (hw-di-irq on))
   nil)
 
 (defun di-reset ()

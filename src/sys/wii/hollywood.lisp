@@ -51,12 +51,15 @@
 (defconstant +hw-irq-timer+ #x00000001) ; bit 0 of HW_PPCIRQFLAG/MASK: timer alarm (UNVERIFIED live)
 (defconstant +hw-irq-nand+  #x00000002) ; bit 1 of HW_PPCIRQFLAG/MASK: NAND complete (UNVERIFIED live)
 (defconstant +hw-irq-aes+   #x00000004) ; bit 2 of HW_PPCIRQFLAG/MASK: AES complete (UNVERIFIED live)
+(defconstant +hw-irq-di+    #x00000004) ; bit 2 of HW_ARMIRQFLAG/MASK: Starlet DI interrupt (UNVERIFIED live)
 (defconstant +hw-irq-sha+   #x00000008) ; bit 3 of HW_PPCIRQFLAG/MASK: SHA complete (UNVERIFIED live)
 (defconstant +hw-irq-ehci+  #x00000010) ; bit 4 of HW_PPCIRQFLAG/MASK: USB EHCI (UNVERIFIED live)
 (defconstant +hw-irq-ohci0+ #x00000020) ; bit 5 of HW_PPCIRQFLAG/MASK: USB OHCI0 (UNVERIFIED live)
 (defconstant +hw-irq-ohci1+ #x00000040) ; bit 6 of HW_PPCIRQFLAG/MASK: USB OHCI1 (UNVERIFIED live)
 (defconstant +hw-irq-sd0+   #x00000080) ; bit 7 of HW_PPCIRQFLAG/MASK: SDHC0 interrupt (UNVERIFIED live)
+(defconstant +hw-irq-sdhc+  #x00000080) ; bit 7 alias: SDHC0 interrupt (UNVERIFIED live)
 (defconstant +hw-irq-sd1+   #x00000100) ; bit 8 of HW_PPCIRQFLAG/MASK: SDHC1/Wi-Fi interrupt (UNVERIFIED live)
+(defconstant +hw-irq-sdhc1+ #x00000100) ; bit 8 alias: SDHC1/Wi-Fi interrupt (UNVERIFIED live)
 (defconstant +hw-irq-gpio+  #x00000400) ; bit 10 of HW_PPCIRQFLAG/MASK: GPIOB interrupt (UNVERIFIED live)
 (defconstant +hw-irq-ipc+   #x40000000) ; bit 30 of HW_PPCIRQFLAG/MASK: IPC interrupt
 (defconstant +sdhc-caps+    #x010032B2) ; SDHC v1.0 capabilities (UNVERIFIED live)
@@ -253,6 +256,13 @@
   (hw-update-irqs)
   nil)
 
+(defun hw-di-irq (on)
+  "assert +HW-IRQ-DI+ (bit 2) in *HW-ARM-IRQ-FLAG* when DI raises an interrupt (UNVERIFIED live)"
+  (declare (type u8 on))
+  (when (= on 1)
+    (setq *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-di+)))
+  nil)
+
 (defun hw-sdhc-update-irq (ch)
   "drive +HW-IRQ-SD0+ (bit 7) or +HW-IRQ-SD1+ (bit 8) from INT_STATUS & INT_STATUS_EN & INT_SIGNAL_EN (UNVERIFIED live)"
   (declare (type u32 ch))
@@ -301,7 +311,21 @@
     (cond ((= reg #x00) (setf (aref *hw-sdhc* (+ base 0)) v))
           ((= reg #x04) (setf (aref *hw-sdhc* (+ base 1)) v))
           ((= reg #x08) (setf (aref *hw-sdhc* (+ base 2)) v))
-          ((= reg #x0C) (setf (aref *hw-sdhc* (+ base 3)) v))
+          ((= reg #x0C)
+           (setf (aref *hw-sdhc* (+ base 3)) v)
+           (let ((cmd (ldb (byte 6 24) v))
+                 (arg (aref *hw-sdhc* (+ base 2))))
+             (declare (type u32 cmd arg))
+             ;; Populate RESPONSE0..3 (CMD8 SEND_IF_COND echoes voltage/check pattern in R7).
+             (setf (aref *hw-sdhc* (+ base 4)) (if (= cmd 8) (logand arg #x0FFF) 0)
+                   (aref *hw-sdhc* (+ base 5)) 0
+                   (aref *hw-sdhc* (+ base 6)) 0
+                   (aref *hw-sdhc* (+ base 7)) 0)
+             ;; Latch COMMAND_COMPLETE (bit 0) when enabled in INT_STATUS_EN.
+             (when (/= (logand (aref *hw-sdhc* (+ base 12)) #x01) 0)
+               (setf (aref *hw-sdhc* (+ base 11))
+                     (logior (aref *hw-sdhc* (+ base 11)) #x01)))
+             (hw-sdhc-update-irq ch)))
           ((and (>= reg #x10) (<= reg #x1C)) nil)  ; RESP0..3 are read-only
           ((= reg #x24) nil)                       ; PRESENT_STATE is read-only
           ((= reg #x28) (setf (aref *hw-sdhc* (+ base 9)) v))
@@ -1165,6 +1189,8 @@
         ((= off #x1EC) *hw-otp-cmd*)
         ((= off #x1F0) *hw-otp-data*)
         ((= off #x214) #x00000021)      ; Hollywood revision 2.1
+        ;; Hollywood DI MMIO window (0D806000h-0D80603Fh / 0D006000h-0D00603Fh)
+        ((and (>= off #x6000) (< off #x6040)) (di-read32 (- off #x6000)))
         ;; Minimal NAND MMIO window (0D010000h-0D010014h; UNVERIFIED live)
         ((= off #x10000) *hw-nand-ctrl*)
         ((= off #x10004) *hw-nand-conf*)
@@ -1207,6 +1233,8 @@
                  ((or (= r #x10) (= r #x14)) (aref *hw-ohci-intena* i))
                  ((= r #x18) (aref *hw-ohci-hcca* i))
                  (t (io-unknown +dev-hw+ off 32 0 0) 0))))
+        ;; Hollywood DI MMIO window (0D806000h-0D80603Fh / 0D006000h-0D00603Fh)
+        ((and (>= off #x6000) (< off #x6040)) (di-write32 (- off #x6000) v))
         ;; SDHC0 (0D070000h) / SDHC1 (0D080000h) MMIO windows (UNVERIFIED live)
         ((and (>= off #x70000) (< off #x71000)) (hw-sdhc-read32 0 (logand off #xFFC)))
         ((and (>= off #x80000) (< off #x81000)) (hw-sdhc-read32 1 (logand off #xFFC)))
@@ -1501,6 +1529,8 @@
                   (hw-ohci-update-irq i))
                  ((= r #x18) (setf (aref *hw-ohci-hcca* i) v))
                  (t (io-unknown +dev-hw+ off 32 1 v)))))
+        ;; Hollywood DI MMIO window (0D806000h-0D80603Fh / 0D006000h-0D00603Fh)
+        ((and (>= off #x6000) (< off #x6040)) (di-write32 (- off #x6000) v))
         ;; SDHC0 (0D070000h) / SDHC1 (0D080000h) MMIO windows (UNVERIFIED live)
         ((and (>= off #x70000) (< off #x71000)) (hw-sdhc-write32 0 (logand off #xFFC) v))
         ((and (>= off #x80000) (< off #x81000)) (hw-sdhc-write32 1 (logand off #xFFC) v))
