@@ -169,15 +169,17 @@
                          ((/= (aref *shm-addr* s) 0) rc-invalid-state)
                          ((not (vm-range-ok address whole ms-free 0 perm-any 0 0)) rc-invalid-current-memory)
                          (t
-                          (when (and (/= size whole) (= (logand *shm-said* 1) 0))
-                            (setq *shm-said* (logior *shm-said* 1))
-                            (say 1 "kernel: the program maps a shared memory of " (hex whole 8) " bytes as "
-                                 (hex size 8) ": its own size is mapped"))
-                          (build-case (:shm-alias (host-wmem-alias address (shm-backing s) whole))
-                                      (t (shm-copy (shm-backing s) address whole)))
-                          (setf (aref *shm-addr* s) address (aref *shm-refs* s) (+ (aref *shm-refs* s) 1))
-                          (vm-change address whole 7 ms-shared map-perm ma-all 0)
-                          rc-ok)))))))))
+                          (if (= (vm-change address whole 7 ms-shared map-perm ma-all 0) 0)
+                              rc-out-of-resource
+                              (progn
+                                (when (and (/= size whole) (= (logand *shm-said* 1) 0))
+                                  (setq *shm-said* (logior *shm-said* 1))
+                                  (say 1 "kernel: the program maps a shared memory of " (hex whole 8) " bytes as "
+                                       (hex size 8) ": its own size is mapped"))
+                                (build-case (:shm-alias (host-wmem-alias address (shm-backing s) whole))
+                                            (t (shm-copy (shm-backing s) address whole)))
+                                (setf (aref *shm-addr* s) address (aref *shm-refs* s) (+ (aref *shm-refs* s) 1))
+                                rc-ok)))))))))))
 
 ;; svcUnmapSharedMemory
 (defsvc unmap-shared-memory
@@ -188,12 +190,14 @@
           (cond ((= s handle-none) rc-invalid-handle)
                 ((not (shm-can-contain address (max size (shm-pages s)))) rc-invalid-memory-region)
                 ((or (= (aref *shm-addr* s) 0) (/= (aref *shm-addr* s) address)) rc-invalid-current-memory)
-                (t (build-case (:shm-alias (host-wmem-unalias address (shm-pages s)))
-                               (t (shm-copy address (shm-backing s) (shm-pages s))))
-                   (vm-change address (shm-pages s) 7 ms-free perm-none ma-all 0)
-                   (setf (aref *shm-addr* s) 0)
-                   (shm-unref s)
-                   rc-ok))))))
+                (t (if (= (vm-change address (shm-pages s) 7 ms-free perm-none ma-all 0) 0)
+                       rc-out-of-resource
+                       (progn
+                         (build-case (:shm-alias (host-wmem-unalias address (shm-pages s)))
+                                     (t (shm-copy address (shm-backing s) (shm-pages s))))
+                         (setf (aref *shm-addr* s) 0)
+                         (shm-unref s)
+                         rc-ok))))))))
 
 ;; svcCreateSharedMemory (0x50, UNVERIFIED: stub in ScarletNX hos.svc)
 (defsvc create-shared-memory

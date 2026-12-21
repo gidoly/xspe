@@ -53,6 +53,8 @@ the unmapped range reads CAFEF00D ABCD1234 (mle: the bytes copied in stay; hle: 
 kernel: the program maps a shared memory of 00002000 bytes as 00004000: its own size is mapped
 Map with a size of more pages (mapped as its own): 0
 references: 3; the handle closed: 0, 2
+nx: the memory map has 65536 blocks of its 20000 (the application's block slab, as on the console): a change of 1000 bytes at 0010020000 needs 2 more, OutOfResource
+Map when VM table full: CE01, addr 0, refs 2
 a shared memory larger than a small slot, in the large slot: 8
 another, the large slot taken: 9; one larger than the large slot: 9
 
