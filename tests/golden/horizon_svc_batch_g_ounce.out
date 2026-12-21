@@ -46,6 +46,11 @@ ethc:i GetInterfaceCount: 0
 ok: ethc:i GetInterfaceCount
 xcd:sys LeftRail: 0 00000000 00000000
 ok: xcd:sys GetAwakeTriggerReasonForLeftRail
+xcd SetDataFormat: 0
+xcd GetDataFormat: 0 00000003
+xcd SetMcuState: 0
+xcd GetMcuState: 0 00000002
+ok: xcd Set/GetDataFormat + Set/GetMcuState
 IService Cmd3: 0
 ok: fatal:p/IService Cmd3
 ectx:w CreateContextRegistrar: 0 handles E001A
@@ -134,6 +139,11 @@ hdcp GetCurrentHdcpMode: 0 00000003
 ok: hdcp GetCurrentHdcpMode
 dp2hdmi GetFirmwareVersion: 0 00000001 00000000 00000000 00000000
 ok: dp2hdmi GetFirmwareVersion
+dp2hdmi StartFirmwareUpdate: 0
+dp2hdmi GetUpdateState 1: 0 00000001 00000000 00000000 00000000
+dp2hdmi ResetDevice: 0
+dp2hdmi GetUpdateState 2: 0 00000000 00000000 00000000 00000000
+ok: dp2hdmi StartFirmwareUpdate/GetUpdateState/ResetDevice
 avm GetVersionListImporter: 0 handles 1C8013
 avm Flush: 0
 ok: avm Flush

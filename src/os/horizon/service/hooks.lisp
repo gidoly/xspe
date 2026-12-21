@@ -112,6 +112,8 @@
   (ovln-reset)
   (imf-reset)
   (eth-reset)
+  (xcd-reset)
+  (dp2hdmi-reset)
   nil)
 
 (defun services-timers (now)
