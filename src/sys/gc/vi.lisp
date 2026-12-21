@@ -14,7 +14,7 @@
 ;;;;   0C VTO, 10 VTE  the odd and even fields' PRB (bits 0-9) and PSB
 ;;;;            (16-25), pre- and post-blanking in half-lines
 ;;;;   1C TFBL, 24 BFBL  the top and bottom fields' XFB: FBB (bits 0-23), the
-;;;;            address, shifted left 5 when TFBL's POFF (bit 28) is set
+;;;;            address, shifted left 5 when the field's POFF (bit 28) is set
 ;;;;   2C VCT, 2E HCT  the beam: 1 + the half-line / 2, and the sample
 ;;;;   30, 34, 38, 3C  DI0-DI3: HCT (bits 0-10), VCT (16-26), IR_MASK (28),
 ;;;;            IR_INT (31); the interrupt's status is written as it is
@@ -168,10 +168,9 @@
 (defun vi-xfb-address (bottom)
   "the top (BOTTOM 0) or bottom field's XFB, a physical address"
   (declare (type u8 bottom))
-  (let* ((top (vi-reg32 #x1C))
-         (r (if (= bottom 1) (vi-reg32 #x24) top))
+  (let* ((r (if (= bottom 1) (vi-reg32 #x24) (vi-reg32 #x1C)))
          (fbb (logand r #xFFFFFF)))
-    (if (logbitp 28 top) (ash fbb 5) fbb)))
+    (if (logbitp 28 r) (ash fbb 5) fbb)))
 
 (defun vi-width () (* 16 (logand (ash (vi-reg #x48) -8) #x7F)))
 (defun vi-stride-bytes () (* 32 (logand (vi-reg #x48) #xFF)))

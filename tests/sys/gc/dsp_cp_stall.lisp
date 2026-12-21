@@ -129,11 +129,11 @@
 (w16 #x0C000030 #x0000) (w16 #x0C000032 #x0000) ; DIST = 0
 (w16 #x0C00003C #x0000) (w16 #x0C00003E #x0011) ; BP   = 00110000
 (w16 #x0C000002 #x0023)                         ; GPReadEnable | BPEnable | BPIntEnable
-;; Write WPTR_LO -> drains Burst 1 and stops at BP=00110000 with CP_SR bit 4 & +int-cp+ raised
+;; Write WPTR_LO first (crosses 64 KiB boundary: 0010FFE0 -> 00110020); wptr < rptr must NOT drain
 (w16 #x0C000034 #x0020)
 (let ((rp-mid (rd-cp32 #x0C000038))
       (tok-mid (r16 #x0C00100E)))
-  ;; Write WPTR_HI -> stays stopped at BP=00110000
+  ;; Write WPTR_HI -> drains Burst 1 and stops at BP=00110000 with CP_SR bit 4 & +int-cp+ raised
   (w16 #x0C000036 #x0011)
   (let ((rp-bp (rd-cp32 #x0C000038))
         (tok-bp (r16 #x0C00100E))

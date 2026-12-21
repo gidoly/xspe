@@ -165,6 +165,16 @@
      +ipc-ok+)
     (t +ipc-einval+)))
 
+(defun ios-usbv5-ioctlv (ioctl)
+  "IOS_IOCTLV handler for /dev/usb/ven and /dev/usb/hid (IOS58 USBv5 stub, no device attached)"
+  (declare (type u32 ioctl))
+  (case ioctl
+    (#x06 +ipc-ok+)                     ; USBV5_ATTACHFINISH
+    (#x07 +ipc-ok+)                     ; USBV5_SETALTERNATE
+    (#x08 +ipc-ok+)                     ; USBV5_SUSPEND_RESUME
+    ((#x12 #x13 #x14 #x15) +ipc-enoent+) ; CTRL/INTR/ISO/BULK: no device attached
+    (t +ipc-enoent+)))
+
 (defun ios-usb-oh0-ioctl (ioctl out-pa out-len)
   "IOS_IOCTL handler for /dev/usb/oh0 (USBv0 minimal hub stub)"
   (declare (type u32 ioctl out-pa out-len))

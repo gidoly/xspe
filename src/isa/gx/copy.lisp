@@ -66,6 +66,7 @@
          (pa (efb-rgba g x ya)) (p (efb-rgba g x y)) (pb (efb-rgba g x yb))
          (out 0))
     (declare (type u32 ctl k0 k1 ya yb pa p pb out) (type (unsigned-byte 8) w0 w1 w2))
+    (when (= (+ w0 w1 w2) 0) (setq w1 64))
     (dotimes (i 4)
       (setq out (wrap 32 (logior (ash out 8) (min 255 (ash (+ (* w0 (ch pa i)) (* w1 (ch p i)) (* w2 (ch pb i))) -6))))))
     out))

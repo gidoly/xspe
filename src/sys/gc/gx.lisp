@@ -100,11 +100,12 @@
   nil)
 
 (defun cp-fifo-drain ()
-  "drain [CP_FIFO_RPTR..CP_FIFO_WPTR) from RAM into GX when GPReadEnable=1 and GPLinkEnable=0,
+  "drain [CP_FIFO_RPTR..CP_FIFO_WPTR) from RAM into GX when GPReadEnable=1 (including pre-buffered
+   commands when GPLinkEnable is also set; steady-state linked mode has rptr==wptr and dist==0),
    stopping at CP_FIFO_BP when GPBPEnable=1 and raising CP_SR bit 4 (BPInt)"
   (let ((cr (aref *cp-regs* 1)))
     (declare (type u16 cr))
-    (when (and (logbitp 0 cr) (not (logbitp 4 cr)))
+    (when (logbitp 0 cr)
       (let* ((amask (logior (wgp-mask) #x1F))
              (base (logand (cp-reg32 16) amask))
              (end (logand (cp-reg32 18) amask))
@@ -191,8 +192,16 @@
          (cp-lines))
         ((< off #x80)
          (setf (aref *cp-regs* (ash off -1)) v)
-         (when (or (= off #x30) (= off #x32) (= off #x34) (= off #x36) (= off #x3C) (= off #x3E))
-           (cp-fifo-drain)))
+         (cond ((or (= off #x32) (= off #x36) (= off #x3E))
+                (cp-fifo-drain))
+               ((or (= off #x30) (= off #x34) (= off #x3C))
+                (let* ((amask (logior (wgp-mask) #x1F))
+                       (wptr (logand (cp-reg32 26) amask))
+                       (rptr (logand (cp-reg32 28) amask)))
+                  (declare (type u32 amask wptr rptr))
+                  (when (and (not (logbitp 4 (aref *cp-regs* 1)))
+                             (>= wptr rptr))
+                    (cp-fifo-drain))))))
         (t (io-unknown +dev-cp+ off 16 1 v)))
   nil)
 

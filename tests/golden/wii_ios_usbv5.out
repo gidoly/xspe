@@ -1,0 +1,4 @@
+usbv5-ven: fd=0 att=0 alt=0 sus=0 ctrl=FFFFFFFA bulk=FFFFFFFA
+usbv5-hid: fd=1 att=0 intr=FFFFFFFA close=0/0
+err: unmapped=0 unknown=0
+[exit 0]
