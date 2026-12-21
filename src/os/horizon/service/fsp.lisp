@@ -530,10 +530,11 @@
     (cond ((/= r rc-ok) r)
           ((= size 0) rc-ok)
           ((/= which 0)
-           (if (> (+ offset size) (sysdata-size which))
-               rc-fs-out-of-range
-               (progn (sysdata-read which offset buffer size) rc-ok)))
-          ((> (+ offset size) *romfs-size*) rc-fs-out-of-range)
+           (let ((total (sysdata-size which)))
+             (if (or (> offset total) (> size (- total offset)))
+                 rc-fs-out-of-range
+                 (progn (sysdata-read which offset buffer size) rc-ok))))
+          ((or (> offset *romfs-size*) (> size (- *romfs-size* offset))) rc-fs-out-of-range)
           ((/= (romfs-read offset buffer size) 0) rc-fs-out-of-range)
           (t rc-ok))))
 

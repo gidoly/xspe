@@ -487,9 +487,9 @@
   (let ((end (file-size f)))
     (declare (type u64 end))
     (cond
-      ((= size 0) rc-ok)
       ((= (logand (aref *file-mode* f) 1) 0) rc-fs-read-unpermitted)
       ((> off end) rc-fs-out-of-range)
+      ((= size 0) rc-ok)
       (t (let ((n (min size (- end off))) (done 0) (top *stage-top*) (buf (stage-alloc fs-chunk))
                (h (aref *file-h* f)) (is-host (aref *file-is-host* f)) (r rc-ok))
            (declare (type u64 n done) (type u32 h r) (type u8 is-host))
@@ -516,8 +516,9 @@
   "SIZE bytes of the wide space at SRC into file F at OFF (checked) -> a result"
   (declare (type u32 f) (type u64 off src size))
   (cond
-    ((= size 0) rc-ok)
     ((= (logand (aref *file-mode* f) 2) 0) rc-fs-write-unpermitted)
+    ((> size (- #xFFFFFFFFFFFFFFFF off)) rc-fs-out-of-range)
+    ((= size 0) rc-ok)
     ((and (> (+ off size) (file-size f)) (= (logand (aref *file-mode* f) 4) 0))
      rc-fs-file-extension-without-open-mode-allow-append)
     (t (let ((done 0) (top *stage-top*) (buf (stage-alloc fs-chunk)) (h (aref *file-h* f)) (r rc-ok))

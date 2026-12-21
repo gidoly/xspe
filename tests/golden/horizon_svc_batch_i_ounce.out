@@ -328,6 +328,7 @@ nim Cmd156: 0 handles 830003 838004
 nim Cmd157: 0 handles 840003 848004
 nim:shp ReqRegNotifToken: 0 handles 850003 858004
 ok: nim persistent events
+ok: fsp/fs rw edge cases
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown

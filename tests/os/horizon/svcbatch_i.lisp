@@ -740,6 +740,32 @@
            '(t t t t t t t t)))
   (close-all nim-m nim-s))
 
+;; fsp/fs read/write guard edge cases (UNVERIFIED on live games)
+(let ((saved-used (aref os.horizon.fs::*file-used* 0))
+      (saved-host (aref os.horizon.fs::*file-is-host* 0))
+      (saved-h (aref os.horizon.fs::*file-h* 0))
+      (saved-mode (aref os.horizon.fs::*file-mode* 0)))
+  (setf (aref os.horizon.fs::*file-used* 0) 1
+        (aref os.horizon.fs::*file-is-host* 0) 0
+        (aref os.horizon.fs::*file-h* 0) 9999)
+  (setf (aref os.horizon.fs::*file-mode* 0) 2)
+  (let ((r-unperm (os.horizon.fs::file-read 0 0 0 0)))
+    (setf (aref os.horizon.fs::*file-mode* 0) 1)
+    (let ((r-oor (os.horizon.fs::file-read 0 1 0 0))
+          (w-unperm (os.horizon.fs::file-write 0 0 0 0)))
+      (setf (aref os.horizon.fs::*file-mode* 0) 2)
+      (let ((w-ovf (os.horizon.fs::file-write 0 #xFFFFFFFFFFFFFFF0 0 #x20)))
+        (setf (aref os.horizon.fs::*file-used* 0) saved-used
+              (aref os.horizon.fs::*file-is-host* 0) saved-host
+              (aref os.horizon.fs::*file-h* 0) saved-h
+              (aref os.horizon.fs::*file-mode* 0) saved-mode)
+        (check "fsp/fs rw edge cases"
+               (list r-unperm r-oor w-unperm w-ovf)
+               (list os.horizon.fs::rc-fs-read-unpermitted
+                     os.horizon.fs::rc-fs-out-of-range
+                     os.horizon.fs::rc-fs-write-unpermitted
+                     os.horizon.fs::rc-fs-out-of-range))))))
+
 (request 4 4 '(0 0) :pid t)
 (check "sm DetachClient" (ask *sm* "sm DetachClient" 0) 0)
 
