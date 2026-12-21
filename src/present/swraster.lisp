@@ -1092,6 +1092,20 @@
   (sw-textures-take gfx)
   nil)
 
+(declaim (notinline present-sw-read8 present-sw-read16 present-sw-read32))
+(defun present-sw-read8 (ea)
+  "read 1 byte from guest address EA (override for 64-bit GPU VA spaces)"
+  (declare (type u64 ea))
+  (mem-read 8 (wrap 32 ea)))
+(defun present-sw-read16 (ea)
+  "read 2 bytes from guest address EA (override for 64-bit GPU VA spaces)"
+  (declare (type u64 ea))
+  (mem-read 16 (wrap 32 ea)))
+(defun present-sw-read32 (ea)
+  "read 4 bytes from guest address EA (override for 64-bit GPU VA spaces)"
+  (declare (type u64 ea))
+  (mem-read 32 (wrap 32 ea)))
+
 (defun sw-index-of (gfx i)
   "draw position I's vertex number: its index (an indexed draw) or FIRST + I, the vertex offset added"
   (declare (type gfx gfx) (type u32 i))
@@ -1100,10 +1114,10 @@
     (wrap 32 (+ (gs draw vertex-offset)
                 (if (= (gs draw kind) (gfx-code draw-kind indexed))
                     (let ((ty (gs index type)))
-                      ;; the guest's memory order (core's MEM-READ: big-endian, the RSX's)
-                      (cond ((= ty (gfx-code index-type uint16)) (mem-read 16 (wrap 32 (+ (gs index address) (* 2 k)))))
-                            ((= ty (gfx-code index-type uint8)) (mem-read 8 (wrap 32 (+ (gs index address) k))))
-                            (t (mem-read 32 (wrap 32 (+ (gs index address) (* 4 k)))))))
+                      ;; the guest's memory order (PRESENT-SW-READ* defaults to core's MEM-READ)
+                      (cond ((= ty (gfx-code index-type uint16)) (present-sw-read16 (+ (gs index address) (* 2 k))))
+                            ((= ty (gfx-code index-type uint8)) (present-sw-read8 (+ (gs index address) k)))
+                            (t (present-sw-read32 (+ (gs index address) (* 4 k))))))
                     k)))))
 
 (defun sw-restart-p (gfx i)

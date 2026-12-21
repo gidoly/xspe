@@ -21,7 +21,8 @@ endif()
 set(XSPE_GUESTS arm nvmme nvsass)
 set(XSPE_ARM_MODES a32 a64)
 set(XSPE_MACHINE_DEV_AREAS dev/gpu/nvgpu)
-set(XSPE_MACHINE_GPUS vk dx12)
+set(XSPE_MACHINE_GPUS vk dx12 mtl i915 amdgpu d3dkmt_nv nvrm sw adreno)
+set(XSPE_MACHINE_AUTO_GPUS vk dx12 sw)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A64's, src/rec/a64<host>m.lisp, the program's
 # EL0 code under Horizon (src/rec/a64x86.lisp); an instruction with no plan through its interpreter.
 # -DXSPE_MACHINE_INTERP=ON or --interp interprets. Not in lle (below): the a57 model's exception levels, MMU
