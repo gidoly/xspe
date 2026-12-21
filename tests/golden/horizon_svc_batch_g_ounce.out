@@ -57,12 +57,17 @@ arp:w RegCtrl: 0
 ok: arp:w RegisterApplicationControlProperty
 i2c HasDevice: 0
 ok: i2c HasDevice
-psc:m GetPmModule: 0 handles E801A
+i2c OpenSession_2: 0 handles E801A
+i2c SetRetryPolicy_2: 0
+i2c Send: 0
+i2c Receive: 0
+ok: i2c Send/Receive loopback
+psc:m GetPmModule: 0 handles F001A
 IPmModule GetRequest: 0 00000000 00000000
 ok: IPmModule GetRequest
 IPmModule Ack: 0
 ok: IPmModule Acknowledge
-fan OpenController: 0 handles F001A
+fan OpenController: 0 handles F801A
 fan EnableFan: 0
 ok: fan EnableFan
 fan GetRpm: 0 00000BB8
@@ -83,7 +88,7 @@ tc IsActionAllowed: 0 00000001
 ok: tc IsActionAllowed
 tc EnableVirtualTemperature: 0
 tc SetVirtualTemperature: 0
-ts OpenSession_2: 0 handles F801A
+ts OpenSession_2: 0 handles 10001A
 ts GetTempWithError: 0 0000A410
 ok: ts GetTemperatureWithError (virtual)
 tc DisableVirtualTemperature: 0
@@ -93,31 +98,31 @@ spsm GetLastWakeReason: 0 00000007
 ok: spsm GetLastWakeReason
 ldr:pm GetProgramInfo: 0
 ok: ldr:pm GetProgramInfo
-adraw:a OpenAppletSession: 0 handles 10001A
+adraw:a OpenAppletSession: 0 handles 10801A
 adraw GetFBInfo: 0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
 ok: adraw GetFrameBufferInfo
 
 ---- Batch G: Direct interface checks
-pwm OpenSession: 0 handles 198013
+pwm OpenSession: 0 handles 1A0013
 pwm SetPeriod: 0
 pwm GetPeriod: 0 0000C350 00000000
 ok: pwm GetPeriod
-pinmux OpenSession: 0 handles 1A0013
+pinmux OpenSession: 0 handles 1A8013
 pinmux SetPinAssignment: 0
 pinmux GetPinAssignment: 0 00000063
 ok: pinmux GetPinAssignment
-regulator OpenSession: 0 handles 1A8013
+regulator OpenSession: 0 handles 1B0013
 regulator RequestVoltageInMicroVolt: 0
 regulator GetVoltageInMicroVolt: 0 00124F80
 ok: regulator GetVoltageInMicroVolt
-led OpenController: 0 handles 1B0013
+led OpenController: 0 handles 1B8013
 led StartLighting: 0
 led SetConstantBrightness: 0
 led GetConstantBrightness: 0 0000004B
 ok: led GetConstantBrightness
 led IsLighting: 0 00000001
 ok: led IsLighting
-uart CreatePortSession: 0 handles 1B8013
+uart CreatePortSession: 0 handles 1C0013
 uart OpenPort: 0 00000001
 ok: uart OpenPort
 uart GetWritableLength: 0 00001000
@@ -129,7 +134,7 @@ hdcp GetCurrentHdcpMode: 0 00000003
 ok: hdcp GetCurrentHdcpMode
 dp2hdmi GetFirmwareVersion: 0 00000001 00000000 00000000 00000000
 ok: dp2hdmi GetFirmwareVersion
-avm GetVersionListImporter: 0 handles 1C0013
+avm GetVersionListImporter: 0 handles 1C8013
 avm Flush: 0
 ok: avm Flush
 avm PushLaunchVersion: 0
@@ -139,7 +144,7 @@ avm UpgradeLaunchRequiredVersion higher: 0
 avm GetLaunchRequiredVersion 2: 0 00000005
 avm ListVersionList: 0 00000001
 ok: avm Push/Upgrade/Get/ListVersionList
-imf CreateSession: 0 handles 1C8013
+imf CreateSession: 0 handles 1D0013
 imf TerminateComposition: 0
 ok: imf TerminateComposition
 prof Start: 0
@@ -148,12 +153,12 @@ tcap SetOperationMode: 0
 ok: tcap SetOperationMode
 pcm IsSupported: 0
 ok: pcm IsSupported
-sasbus OpenSession: 0 handles 1D0013
+sasbus OpenSession: 0 handles 1D8013
 sasbus Stop: 0
 ok: sasbus StopPeriodicReceiveMode
-cec GetHdcpServiceObject: 0 handles 1D8013
+cec GetHdcpServiceObject: 0 handles 1E0013
 ok: cec GetHdcpServiceObject
-news Cmd30500: 0 handles 1E0013
+news Cmd30500: 0 handles 1E8013
 ok: news Cmd30500 stub obj
 news SetSubscriptionStatus: 0
 news GetSubscriptionStatus: 0 00000002
@@ -165,21 +170,21 @@ capmtp GetConnState: 0 00000000
 ok: capmtp GetConnectionStateChangeEvent
 ovln Receive: 0 00000000 00000000 00000000 00000000
 ok: ovln IReceiver Receive
-hidbus GetSharedMemoryHandle: 0 handles 1E8013
+hidbus GetSharedMemoryHandle: 0 handles 1F0013
 ok: hidbus GetSharedMemoryHandle allocates shmem
 hidbus EnableExternalDevice: 0
 hidbus IsExternalDeviceConnected: 0 00000001
 hidbus GetExternalDeviceId: 0 00000020
 ok: hidbus EnableExternalDevice + GetExternalDeviceId
-hidbus SetEventForSendCommandAsycResult: 0 handles 1F0013
+hidbus SetEventForSendCommandAsycResult: 0 handles 1F8013
 hidbus SendCommandAsync: 0
 ok: hidbus SendCommandAsync signals event
 
 ---- Batch G: gsv UserSession 314 (ounce) / refusal (nx)
 sm GetServiceHandle appletOE: 0
-OpenApplicationProxy: 0 handles 200002
-GetSelfController: 0 handles 208003
-am GetGraphicsSupervisor: 0 handles 210004
+OpenApplicationProxy: 0 handles 208002
+GetSelfController: 0 handles 210003
+am GetGraphicsSupervisor: 0 handles 218004
 gsv UserSession 314: 0
 ok: gsv UserSession 314 SetDisplayLayer
 ipc: [unknown] nn::gsv::UserSession cmd 999 -> UnknownMethodId
@@ -199,8 +204,8 @@ ok: ngc::t Filter copies text
 grc:d Initialize: 0
 grc:d Cmd3: 0 00000001
 ok: grc:d Initialize + Cmd3
-chat GetChattingEvent 1: 0 handles 240006
-chat GetChattingEvent 2: 0 handles 248007
+chat GetChattingEvent 1: 0 handles 248006
+chat GetChattingEvent 2: 0 handles 250007
 ok: chat GetChattingEvent persistent
 sm DetachClient: 0
 ok: sm DetachClient

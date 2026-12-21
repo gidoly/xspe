@@ -133,10 +133,15 @@ ok: nim RequestDeviceAuthenticationToken obj
 ok: nim async handle signaled
 olsc:s GetTransferTaskListController: 0 handles 11801A
 ok: olsc:s GetTransferTaskListController
-btm:sys GetCore: 0 handles 12001A
+olsc IsAvailable 1: 0 00000001
+olsc Cancel: 0
+olsc IsAvailable 2: 0 00000000
+olsc GetSystemEvent: 0 handles 12801B
+ok: olsc IAsyncListData IsAvailable/Cancel/GetSystemEvent
+btm:sys GetCore: 0 handles 13001A
 btm IsRadioEn: 0 00000001
 ok: btm:sys IsRadioEnabled
-usb:pd OpenSession: 0 handles 12801A
+usb:pd OpenSession: 0 handles 13801A
 ok: usb:pd OpenSession
 clkrst StateTblCnt: 0 00000000
 ok: clkrst GetClkrstStateTableCount
@@ -148,7 +153,7 @@ es DelCommonTickets: 0
 ok: es DeleteAllCommonTicket
 ncm MemReport: 0
 ok: ncm GetMemoryReport
-wlan:p CreateWirelessCommunicationService: 0 handles 13001A
+wlan:p CreateWirelessCommunicationService: 0 handles 14001A
 ok: wlan:p CreateWirelessCommunicationService
 sm DetachClient: 0
 ok: sm DetachClient

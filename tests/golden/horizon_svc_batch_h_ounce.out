@@ -155,23 +155,29 @@ hshl GetClockRate: 0 000F9060 00000000
 ok: hshl:sys GetClockRate
 pcie:log GetLoggedState: 0 00000000
 ok: pcie:log GetLoggedState
+pcie:log GetLoggedStateEvent 1: 0 handles 160019
+pcie:log GetLoggedStateEvent 2: 0 handles 16801A
+ok: pcie:log GetLoggedStateEvent persistent
 
 ---- Batch H: Direct interface checks ----
 imgdb Init: 0 00000001
 ok: mii IImageDatabaseService Initialize
 imgdb IsEmpty: 0 00000001
 ok: mii IImageDatabaseService IsEmpty
-nfc:am CreateAmInterface: 0 handles 198008
+nfc:am CreateAmInterface: 0 handles 1A8008
 nfc IAm Init: 0
 ok: nfc IAm Initialize
-ns OpenSystemUpdateControl: 0 handles 1A0008
+ns OpenSystemUpdateControl: 0 handles 1B0008
 ns HasDownloaded: 0 00000000
 ok: ns HasDownloaded
-ns ReqCheck: 0 handles 1A8009 1B000A
+ns ReqCheck: 0 handles 1B8009 1C000A
 ok: ns RequestCheckLatestUpdate
-pcie RegDriver: 0 handles 1B8008 1C0009
+pcie RegDriver: 0 handles 1C8008 1D0009
 ok: pcie RegisterClassDriver
-powctl OpenSession_3: 0 handles 1C8008
+pcie WriteConfig: 0
+pcie ReadConfig: 0 CAFEBABE
+ok: pcie WriteConfig/ReadConfig
+powctl OpenSession_3: 0 handles 1D8008
 powctl SetChargeVolt: 0
 powctl GetChargeVolt: 0 000010FE
 ok: powctl GetChargeVolt
@@ -181,17 +187,17 @@ sf ConvDomain: 0 00000001
 ok: sf IHipcManager ConvertCurrentObjectToDomain
 sf QueryPtrBuf: 0 00001000
 ok: sf IHipcManager QueryPointerBufferSize
-sf CloneCurrentObject: 0 handles 1D0008
+sf CloneCurrentObject: 0 handles 1E0008
 ok: sf CloneCurrentObject handle
-sprofile OpenProfileReader: 0 handles 1D8008
-sprofile OpenProfileUpdateObserver: 0 handles 1E0009
+sprofile OpenProfileReader: 0 handles 1E8008
+sprofile OpenProfileUpdateObserver: 0 handles 1F0009
 sprof GetU64: 0 00000000 00000000
 ok: sprofile IProfileReader GetUnsigned64
-sprofile GetEvent: 0 handles 1F000B
+sprofile GetEvent: 0 handles 20000B
 sprof Commit: 0
 ok: sprofile GetEvent + Commit signals
-nfp AttachAvailabilityChangeEvent 1: 0 handles 200009
-nfp AttachAvailabilityChangeEvent 2: 0 handles 20800A
+nfp AttachAvailabilityChangeEvent 1: 0 handles 210009
+nfp AttachAvailabilityChangeEvent 2: 0 handles 21800A
 ok: nfp AttachAvailabilityChangeEvent persistent
 sm DetachClient: 0
 ok: sm DetachClient

@@ -106,6 +106,9 @@
   (avm-reset)
   (sprofile-reset)
   (nfp-reset)
+  (i2c-reset)
+  (pcie-reset)
+  (olsc-reset)
   nil)
 
 (defun services-timers (now)

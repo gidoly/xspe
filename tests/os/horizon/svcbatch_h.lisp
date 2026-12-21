@@ -252,6 +252,12 @@
   ;; pcie:log
   (request 4 0 '(0) :b (list (list (+ +buf+ #x800) #x40)))
   (check "pcie:log GetLoggedState" (ask pcielog "pcie:log GetLoggedState" 1) 0)
+  (let ((lev1 (ask-h pcielog 1 '(0) "pcie:log GetLoggedStateEvent 1"))
+        (lev2 (ask-h pcielog 1 '(0) "pcie:log GetLoggedStateEvent 2")))
+    (check "pcie:log GetLoggedStateEvent persistent"
+           (list (/= lev1 0) (/= lev2 0) (< os.horizon.service::*pcie-log-ev* os.horizon.kernel::event-max))
+           '(t t t))
+    (close-all lev2 lev1))
 
   (close-all pcielog hshlset hshlsys bsdnu ethnd spbg ssls nifmu ldns nfcmf nfcsys miiu lr bsdu dns bsdcfg pmshell pmdmnt pmbm notifs irs nsd lbl aoc))
 
@@ -284,7 +290,15 @@
 
   (request 4 0 '(0 0 0 0 0 0) :copy (list #xFFFF8001))
   (check "pcie RegisterClassDriver" (ask pciemgr "pcie RegDriver" 0) 0)
-  (dolist (h *handles*) (close-h h))
+  (let ((pev (first *handles*))
+        (pses (second *handles*)))
+    (request 4 6 '(1 #x10 4 #xCAFEBABE))
+    (let ((rc-w (ask pses "pcie WriteConfig" 0)))
+      (request 4 5 '(1 #x10 4))
+      (check "pcie WriteConfig/ReadConfig"
+             (list rc-w (ask pses "pcie ReadConfig" 1) (reply32 0))
+             '(0 0 #xCAFEBABE)))
+    (close-all pses pev))
 
   (let ((pses (ask-h powmgr 0 '(0 0) "powctl OpenSession_3")))
     (request 4 15 '(4350))

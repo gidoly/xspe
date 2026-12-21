@@ -12,6 +12,10 @@
 
 (defconstant rc-account-membership-required #x27F27C)
 
+(defun olsc-reset ()
+  "reset olsc HLE state at boot (services-reset, hooks.lisp)"
+  nil)
+
 (defun olsc-check (self uid)
   "check that session SELF was initialized and UID is non-zero -> rc-ok or error"
   (declare (type (unsigned-byte 32) self) (type (unsigned-byte 64) uid))
@@ -33,15 +37,15 @@
   rc-ok)
 
 (defipc-command "nn::olsc::srv::IAsyncDataTransferPolicyRequest" 1 "Cancel"
-  rc-ok)
+  (setf (aref *obj-data* self) 1) rc-ok)
 
 (defipc-command "nn::olsc::srv::IAsyncDataTransferPolicyRequest" 2 "IsAvailable"
   :outs ((out-raw (bytes #x1 1)))
-  (sysh-zero-out out-raw 1) rc-ok)
+  (out-put out-raw 1 (if (= (aref *obj-data* self) 0) 1 0)) rc-ok)
 
 (defipc-command "nn::olsc::srv::IAsyncDataTransferPolicyRequest" 3 "GetSystemEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (sysmisc-event out-handle0 1))
 
 (defipc-command "nn::olsc::srv::IAsyncDataTransferPolicyRequest" 100 "GetDataTransferPolicy"
   :outs ((out-raw (bytes #x2 2)))
@@ -51,15 +55,15 @@
   rc-ok)
 
 (defipc-command "nn::olsc::srv::IAsyncListData" 1 "Cancel"
-  rc-ok)
+  (setf (aref *obj-data* self) 1) rc-ok)
 
 (defipc-command "nn::olsc::srv::IAsyncListData" 2 "IsAvailable"
   :outs ((out-raw (bytes #x1 1)))
-  (sysh-zero-out out-raw 1) rc-ok)
+  (out-put out-raw 1 (if (= (aref *obj-data* self) 0) 1 0)) rc-ok)
 
 (defipc-command "nn::olsc::srv::IAsyncListData" 3 "GetSystemEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (sysmisc-event out-handle0 1))
 
 (defipc-command "nn::olsc::srv::IAsyncListData" 100 "GetDataCount"
   :outs ((out-raw (bytes #x4 4)))
@@ -75,15 +79,15 @@
   rc-ok)
 
 (defipc-command "nn::olsc::srv::IAsyncTransferRequest" 1 "Cancel"
-  rc-ok)
+  (setf (aref *obj-data* self) 1) rc-ok)
 
 (defipc-command "nn::olsc::srv::IAsyncTransferRequest" 2 "IsAvailable"
   :outs ((out-raw (bytes #x1 1)))
-  (sysh-zero-out out-raw 1) rc-ok)
+  (out-put out-raw 1 (if (= (aref *obj-data* self) 0) 1 0)) rc-ok)
 
 (defipc-command "nn::olsc::srv::IAsyncTransferRequest" 3 "GetSystemEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (sysmisc-event out-handle0 1))
 
 (defipc-command "nn::olsc::srv::IAsyncTransferRequest" 100 "GetOperationProgressInfo"
   :outs ((out-raw (bytes #x30 8)))
