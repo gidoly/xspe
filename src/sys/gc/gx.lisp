@@ -63,7 +63,11 @@
 
 (defun cp-write16 (off v)
   (declare (type u32 off) (type u16 v))
-  (if (< off #x80) (setf (aref *cp-regs* (ash off -1)) v) (io-unknown +dev-cp+ off 16 1 v))
+  (cond ((= off #x04)
+         ;; CP_CLEAR: bit 0 clears FIFO overflow, bit 1 clears FIFO underflow in CP_SR
+         (setf (aref *cp-regs* 0) (logandc2 (aref *cp-regs* 0) (logand v 3))))
+        ((< off #x80) (setf (aref *cp-regs* (ash off -1)) v))
+        (t (io-unknown +dev-cp+ off 16 1 v)))
   nil)
 
 (defun pe-read16 (off)

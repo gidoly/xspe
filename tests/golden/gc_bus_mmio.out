@@ -1,0 +1,6 @@
+io32-w16: AABBCCDD r16 AABB CCDD
+io32-w8: 12345678 r8 12 34 56 78
+io16-w8: ABCD r8 AB CD
+cp-sr-set: 001F clr0 001E clr1 001C
+unmapped: 0
+[exit 0]
