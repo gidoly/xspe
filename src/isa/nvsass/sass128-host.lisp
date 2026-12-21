@@ -874,11 +874,12 @@
       ;; double-precision floating point (binary64)
       dadd-rr dadd-rc dadd-ir dadd-cr dadd-ur dadd-ru
       dmul-rr dmul-cr dmul-ur dfma-rr dfma-rc dfma-cr dfma-ur dfma-ru
+      dsetp-rr
       f2f64-rr f2f64-cr f2f64-ur
       ;; UNVERIFIED: F2I.U64.F32 & I2F.F32.U64 decomposed into 32-bit limbs/MSB; untested on retail hardware.
       f2i64-rr f2i64-ir f2i64-cr f2i64-ur i2f64-rr
       ;; constant buffers and stage I/O
-      ldc uldc uldc-idx ald ast ipa ipa-u
+      ldc uldc uldc-idx ald ast ipa ipa-u isberd
       ;; barriers and memory
       bar membar ldg ldg-nou stg stg-nou
       ;; textures (bound, bindless via sm86-track-handle, uniform queries and uniform handles)

@@ -48,9 +48,11 @@
   :hosts (:spv-float-any)
   :decode isa.nvsass:sm86-decode :guard isa.nvsass:sm86-guard
   :combine isa.nvsass:*sm86-modifier-sets*
+  :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
   :arrays ((isa.nvsass::*sm86-cb* :bank-words 16384 :set 1))
   :names (isa.nvsass::exit
-          isa.nvsass::dadd-rr isa.nvsass::dmul-rr isa.nvsass::dfma-rr isa.nvsass::f2f64-rr))
+          isa.nvsass::dadd-rr isa.nvsass::dmul-rr isa.nvsass::dfma-rr isa.nvsass::dsetp-rr
+          isa.nvsass::f2f64-rr isa.nvsass::isberd))
 
 (let* ((x (make-sm86spv-w2-xl))
        (prog (isa.nvsass::sm86-program
@@ -72,4 +74,15 @@
                (setq has-f64 t))
              (incf at len))
     (format t "sm86spv-w2: ok=~:[no~;yes~] why=~D floats=~D cap-f64=~:[no~;yes~]~%"
-            (> n 0) (sm86spv-w2-why x) (sm86spv-w2-floats x) has-f64)))
+            (> n 0) (sm86spv-w2-why x) (sm86spv-w2-floats x) has-f64))
+  (let ((prog2 (isa.nvsass::sm86-program
+                '((isa.nvsass::f2f64-rr :rd 4 :rb 1 :f75w2 3 :f84w2 2 :f78w2 0 :b80 0)
+                  (isa.nvsass::f2f64-rr :rd 6 :rb 2 :f75w2 3 :f84w2 2 :f78w2 0 :b80 0)
+                  (isa.nvsass::dsetp-rr :pred-d 0 :pred-dn 7 :ra 4 :rb 6 :cmp 1 :bop 0 :pred-s 7)
+                  (isa.nvsass::isberd :rd 9 :ra 255 :imm 0 :mem-type 0)
+                  (isa.nvsass::exit))
+                :code 0)))
+    (loop for w across prog2 for i from 0 do (setf (aref (sm86spv-w2-code x) i) w))
+    (let ((n2 (sm86spv-w2-translate x (length prog2) 0 1)))
+      (format t "sm86spv-w7: ok=~:[no~;yes~] why=~D words>0=~:[no~;yes~]~%"
+              (> n2 0) (sm86spv-w2-why x) (> n2 0)))))
