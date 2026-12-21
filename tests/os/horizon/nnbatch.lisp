@@ -64,7 +64,14 @@
   (format t "nsd resolve=~D fqdn=~S env-type=~D~%"
           (hk/nnnsd-resolve *cpu* fqdn in) (get-cstr fqdn) (hk/nnnsd-server-environment-type *cpu*))
   (hk/nnnsd-get-environment-identifier *cpu* env)
-  (format t "nsd ident=~S~%" (get-cstr env)))
+  (format t "nsd ident=~S~%" (get-cstr env))
+  ;; In-place (out == in) '%' expansion must not corrupt following bytes; null pointers must not trap
+  (put-cstr fqdn "a.%.%.z")
+  (hk/nnnsd-resolve *cpu* fqdn fqdn)
+  (hk/nnnsd-resolve *cpu* 0 in)
+  (hk/nnnsd-resolve *cpu* fqdn 0)
+  (hk/nnnsd-get-environment-identifier *cpu* 0)
+  (format t "nsd inplace=~S~%" (get-cstr fqdn)))
 
 ;; 3. nn::prepo
 (let ((rep (+ +base+ #xD00))

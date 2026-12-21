@@ -12,27 +12,36 @@
 (defconstant +nsd-identifier+ 8)
 (defconstant +nsd-lp+ 1)
 
+(declaim (type (simple-array (unsigned-byte 8) (256)) *nsd-tmp*))
+(defparameter *nsd-tmp* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+
 (defun nsd-resolve-impl (out in)
   "copy NUL-terminated host name at IN into OUT (0x100 bytes), replacing each '%' with \"lp1\" -> 0"
   (declare (type (unsigned-byte 64) out in))
-  (let ((i 0) (n 0))
-    (declare (type (unsigned-byte 32) i n))
-    (loop while (and (< i +nsd-fqdn+) (< (+ n 1) +nsd-fqdn+)) do
-      (let ((ch (wr8 (+ in i))))
-        (declare (type (unsigned-byte 8) ch))
-        (when (= ch 0) (return))
-        (if (/= ch 37)                                             ; '%'
-            (progn (ww8 (+ out n) ch) (setq n (+ n 1)))
-            (macrolet ((emit (c)
-                         `(when (< (+ n 1) +nsd-fqdn+)
-                            (ww8 (+ out n) ,c)
-                            (setq n (+ n 1)))))
-              (emit 108) (emit 112) (emit 49))))                   ; "lp1"
-      (setq i (+ i 1)))
-    (loop while (< n +nsd-fqdn+) do
-      (ww8 (+ out n) 0)
-      (setq n (+ n 1))))
-  0)
+  (if (or (= out 0) (= in 0))
+      0
+      (let ((len 0) (n 0))
+        (declare (type (unsigned-byte 32) len n))
+        (loop while (< len +nsd-fqdn+) do
+          (let ((ch (wr8 (+ in len))))
+            (declare (type (unsigned-byte 8) ch))
+            (when (= ch 0) (return))
+            (setf (aref *nsd-tmp* len) ch)
+            (setq len (+ len 1))))
+        (loop for i below len while (< (+ n 1) +nsd-fqdn+) do
+          (let ((ch (aref *nsd-tmp* i)))
+            (declare (type (unsigned-byte 8) ch))
+            (if (/= ch 37)                                             ; '%'
+                (progn (ww8 (+ out n) ch) (setq n (+ n 1)))
+                (macrolet ((emit (c)
+                             `(when (< (+ n 1) +nsd-fqdn+)
+                                (ww8 (+ out n) ,c)
+                                (setq n (+ n 1)))))
+                  (emit 108) (emit 112) (emit 49)))))                  ; "lp1"
+        (loop while (< n +nsd-fqdn+) do
+          (ww8 (+ out n) 0)
+          (setq n (+ n 1)))
+        0)))
 
 (defhook nnnsd-resolve "_ZN2nn3nsd7ResolveEPNS0_4FqdnERKS1_"
   :family nn-nsd :ret :u32 :args ((out :addr) (in :addr))
@@ -48,6 +57,7 @@
 
 (defhook nnnsd-get-environment-identifier "_ZN2nn3nsd24GetEnvironmentIdentifierEPNS0_21EnvironmentIdentifierE"
   :family nn-nsd :ret :void :args ((out :addr))
-  (ww8 out 108) (ww8 (+ out 1) 112) (ww8 (+ out 2) 49)              ; "lp1"
-  (loop for i from 3 below +nsd-identifier+ do (ww8 (+ out i) 0))
+  (when (/= out 0)
+    (ww8 out 108) (ww8 (+ out 1) 112) (ww8 (+ out 2) 49)              ; "lp1"
+    (loop for i from 3 below +nsd-identifier+ do (ww8 (+ out i) 0)))
   nil)
