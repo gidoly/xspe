@@ -67,15 +67,20 @@
 (define-picture-hash gc-frame-hash (xfb-picture-size) (x y) (xfb-pixel x y))
 
 ;; the binary defines it again (show.lisp): no direct calls
-(declaim (notinline gc-show))
+(declaim (notinline gc-show vi-bt-poll-field))
 (defun gc-show ()
   "show the picture: nothing without a presenter"
+  nil)
+
+(defun vi-bt-poll-field ()
+  "poll Bluetooth HID input reports at field end: nothing on GameCube"
   nil)
 
 (defun vi-field-done (bottom)
   "a field ended: the pads' poll, the frame, the picture shown and hashed"
   (declare (type u8 bottom) (ignore bottom))
   (si-poll-field)
+  (vi-bt-poll-field)
   (setq *frames* (+ *frames* 1)
         *frame-done* 1)
   (picture-frame-end *frames* *present-every* gc-show *hash-every* gc-frame-hash (xfb-picture-size))

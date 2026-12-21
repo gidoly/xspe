@@ -17,31 +17,36 @@
 (defconstant +bt-evt-max+ 260)
 (defconstant +bt-acl-slots+ 16)
 (defconstant +bt-acl-max+ 384)
+(defconstant +bt-pend-slots+ 8)
 (defconstant +bt-conn-handle+ #x000B)
 (defconstant +bt-cid-ctrl+ #x0040)
 (defconstant +bt-cid-intr+ #x0041)
 (defconstant +wm-eeprom-size+ #x1800)
 
-(declaim (notinline ios-bt-notify-acl))
+(declaim (notinline ios-bt-notify-acl ios-bt-notify-intr))
 (defun ios-bt-notify-acl () nil)
+(defun ios-bt-notify-intr () nil)
 
 (declaim (type (simple-array u8 (4160)) *bt-evt-buf*)
          (type (simple-array u8 (6144)) *bt-acl-q* *wm-eeprom*)
          (type (simple-array u16 (16)) *bt-evt-len* *bt-acl-len*)
+         (type (simple-array u32 (8))
+               *bt-intr-pend-req* *bt-intr-pend-pa* *bt-intr-pend-len*
+               *bt-acl-pend-req* *bt-acl-pend-pa* *bt-acl-pend-max*)
          (type (simple-array u8 (260)) *bt-tmp*)
          (type (simple-array u8 (384)) *bt-acl-tmp*)
          (type (simple-array u8 (64)) *wm-ir-regs*)
          (type (simple-array u8 (10)) *wm-spk-regs*)
          (type u32 *bt-evt-head* *bt-evt-tail* *bt-evt-count*
-               *bt-intr-req-pa* *bt-intr-out-pa* *bt-intr-out-len*
+               *bt-intr-pend-head* *bt-intr-pend-tail* *bt-intr-pend-count*
                *bt-acl-head* *bt-acl-tail* *bt-acl-count*
-               *bt-acl-pend-req* *bt-acl-pend-pa* *bt-acl-pend-max*
+               *bt-acl-pend-head* *bt-acl-pend-tail* *bt-acl-pend-count*
                *wm-spk-bytes*)
          (type u16 *bt-ctrl-scid* *bt-intr-scid* *wm-buttons* *wm-cc-btns*
                *wm-mp-yaw* *wm-mp-roll* *wm-mp-pitch*
                *wm-bb-tr* *wm-bb-br* *wm-bb-tl* *wm-bb-bl*
                *wm-gt-btns*)
-         (type u8 *bt-intr-pending* *bt-acl-pending* *bt-connected*
+         (type u8 *bt-connected*
                *bt-l2cap-ident* *wm-rumble* *wm-leds* *wm-cont*
                *wm-mode* *wm-ir-en* *wm-spk-en* *wm-spk-mute*
                *wm-ext-type* *wm-ext-init* *wm-ext-sx* *wm-ext-sy* *wm-ext-cz*
@@ -58,17 +63,21 @@
 (defparameter *bt-evt-head* 0)
 (defparameter *bt-evt-tail* 0)
 (defparameter *bt-evt-count* 0)
-(defparameter *bt-intr-pending* 0)
-(defparameter *bt-intr-req-pa* 0)
-(defparameter *bt-intr-out-pa* 0)
-(defparameter *bt-intr-out-len* 0)
+(defparameter *bt-intr-pend-req* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *bt-intr-pend-pa* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *bt-intr-pend-len* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *bt-intr-pend-head* 0)
+(defparameter *bt-intr-pend-tail* 0)
+(defparameter *bt-intr-pend-count* 0)
 (defparameter *bt-acl-head* 0)
 (defparameter *bt-acl-tail* 0)
 (defparameter *bt-acl-count* 0)
-(defparameter *bt-acl-pending* 0)
-(defparameter *bt-acl-pend-req* 0)
-(defparameter *bt-acl-pend-pa* 0)
-(defparameter *bt-acl-pend-max* 0)
+(defparameter *bt-acl-pend-req* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *bt-acl-pend-pa* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *bt-acl-pend-max* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *bt-acl-pend-head* 0)
+(defparameter *bt-acl-pend-tail* 0)
+(defparameter *bt-acl-pend-count* 0)
 (defparameter *bt-connected* 0)
 (defparameter *bt-ctrl-scid* 0)
 (defparameter *bt-intr-scid* 0)
@@ -143,9 +152,9 @@
 (defun ios-bt-reset ()
   "reset Bluetooth HCI event ring, ACL RX ring, L2CAP and virtual Wiimote state"
   (setq *bt-evt-head* 0 *bt-evt-tail* 0 *bt-evt-count* 0
-        *bt-intr-pending* 0 *bt-intr-req-pa* 0 *bt-intr-out-pa* 0 *bt-intr-out-len* 0
+        *bt-intr-pend-head* 0 *bt-intr-pend-tail* 0 *bt-intr-pend-count* 0
         *bt-acl-head* 0 *bt-acl-tail* 0 *bt-acl-count* 0
-        *bt-acl-pending* 0 *bt-acl-pend-req* 0 *bt-acl-pend-pa* 0 *bt-acl-pend-max* 0
+        *bt-acl-pend-head* 0 *bt-acl-pend-tail* 0 *bt-acl-pend-count* 0
         *bt-connected* 0
         *wm-ext-type* 0 *wm-ext-init* 0
         *wm-ext-sx* #x80 *wm-ext-sy* #x80 *wm-ext-cz* #x03
@@ -159,6 +168,13 @@
     (setf (aref *wm-spk-regs* i) 0))
   (dotimes (i 64)
     (setf (aref *wm-ir-regs* i) 0))
+  (dotimes (i 8)
+    (setf (aref *bt-intr-pend-req* i) 0
+          (aref *bt-intr-pend-pa* i) 0
+          (aref *bt-intr-pend-len* i) 0
+          (aref *bt-acl-pend-req* i) 0
+          (aref *bt-acl-pend-pa* i) 0
+          (aref *bt-acl-pend-max* i) 0))
   (dotimes (i 16)
     (setf (aref *bt-evt-len* i) 0
           (aref *bt-acl-len* i) 0))
@@ -1331,10 +1347,14 @@
               (if (> *bt-acl-count* 0)
                   (bt-acl-pop-to-guest data-pa data-len)
                   (progn
-                    (setq *bt-acl-pending* 1
-                          *bt-acl-pend-req* req-pa
-                          *bt-acl-pend-pa* data-pa
-                          *bt-acl-pend-max* data-len)
+                    (when (< *bt-acl-pend-count* +bt-pend-slots+)
+                      (let ((slot *bt-acl-pend-tail*))
+                        (declare (type u32 slot))
+                        (setf (aref *bt-acl-pend-req* slot) req-pa
+                              (aref *bt-acl-pend-pa* slot) data-pa
+                              (aref *bt-acl-pend-max* slot) data-len)
+                        (setq *bt-acl-pend-tail* (logand (+ slot 1) 7)
+                              *bt-acl-pend-count* (+ *bt-acl-pend-count* 1))))
                     +ipc-pending+)))
              ((= ep #x02)
               (bt-handle-acl-out data-pa data-len)
@@ -1349,35 +1369,47 @@
            (if (> *bt-evt-count* 0)
                (bt-evt-pop-to-guest out-pa out-len)
                (progn
-                 (setq *bt-intr-pending* 1
-                       *bt-intr-req-pa* req-pa
-                       *bt-intr-out-pa* out-pa
-                       *bt-intr-out-len* out-len)
+                 (when (< *bt-intr-pend-count* +bt-pend-slots+)
+                   (let ((slot *bt-intr-pend-tail*))
+                     (declare (type u32 slot))
+                     (setf (aref *bt-intr-pend-req* slot) req-pa
+                           (aref *bt-intr-pend-pa* slot) out-pa
+                           (aref *bt-intr-pend-len* slot) out-len)
+                     (setq *bt-intr-pend-tail* (logand (+ slot 1) 7)
+                           *bt-intr-pend-count* (+ *bt-intr-pend-count* 1))))
                  +ipc-pending+)))))
     (t +ipc-einval+)))
 
 (defun ios-bt-has-ready-intr ()
   "1 if a deferred INTRMSG can now be completed from the HCI event ring, else 0"
-  (if (and (= *bt-intr-pending* 1) (> *bt-evt-count* 0)) 1 0))
+  (if (and (> *bt-intr-pend-count* 0) (> *bt-evt-count* 0)) 1 0))
 
 (defun ios-bt-complete-intr-req ()
-  "pop one HCI event into the pending INTRMSG buffer, write its result, and return its REQ-PA"
-  (let* ((req-pa *bt-intr-req-pa*)
-         (n (bt-evt-pop-to-guest *bt-intr-out-pa* *bt-intr-out-len*)))
-    (declare (type u32 req-pa n))
-    (setq *bt-intr-pending* 0)
+  "pop one HCI event into the oldest pending INTRMSG buffer, write its result, and return its REQ-PA"
+  (let* ((slot *bt-intr-pend-head*)
+         (req-pa (aref *bt-intr-pend-req* slot))
+         (out-pa (aref *bt-intr-pend-pa* slot))
+         (out-len (aref *bt-intr-pend-len* slot))
+         (n (bt-evt-pop-to-guest out-pa out-len)))
+    (declare (type u32 slot req-pa out-pa out-len n))
+    (setq *bt-intr-pend-head* (logand (+ slot 1) 7)
+          *bt-intr-pend-count* (- *bt-intr-pend-count* 1))
     (gc-write32 (+ req-pa 4) n)
     req-pa))
 
 (defun ios-bt-has-ready-acl ()
   "1 if a deferred BLKMSG IN can now be completed from the ACL RX ring, else 0"
-  (if (and (= *bt-acl-pending* 1) (> *bt-acl-count* 0)) 1 0))
+  (if (and (> *bt-acl-pend-count* 0) (> *bt-acl-count* 0)) 1 0))
 
 (defun ios-bt-complete-acl-req ()
-  "pop one ACL packet into the pending BLKMSG IN buffer, write its result, and return its REQ-PA"
-  (let* ((req-pa *bt-acl-pend-req*)
-         (n (bt-acl-pop-to-guest *bt-acl-pend-pa* *bt-acl-pend-max*)))
-    (declare (type u32 req-pa n))
-    (setq *bt-acl-pending* 0)
+  "pop one ACL packet into the oldest pending BLKMSG IN buffer, write its result, and return its REQ-PA"
+  (let* ((slot *bt-acl-pend-head*)
+         (req-pa (aref *bt-acl-pend-req* slot))
+         (data-pa (aref *bt-acl-pend-pa* slot))
+         (data-max (aref *bt-acl-pend-max* slot))
+         (n (bt-acl-pop-to-guest data-pa data-max)))
+    (declare (type u32 slot req-pa data-pa data-max n))
+    (setq *bt-acl-pend-head* (logand (+ slot 1) 7)
+          *bt-acl-pend-count* (- *bt-acl-pend-count* 1))
     (gc-write32 (+ req-pa 4) n)
     req-pa))

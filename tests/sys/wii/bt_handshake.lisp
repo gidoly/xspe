@@ -99,6 +99,32 @@
   (set-vec vec 2 buf max-len)
   (ipc-ioctlv req fd 1 2 1 vec))
 
+(defun ipc-ioctlv-async (req-pa fd ioctl in-cnt out-cnt vec-pa)
+  (w32 req-pa 7)
+  (w32 (+ req-pa 4) #xFFFFFFFF)
+  (w32 (+ req-pa 8) fd)
+  (w32 (+ req-pa 12) ioctl)
+  (w32 (+ req-pa 16) in-cnt)
+  (w32 (+ req-pa 20) out-cnt)
+  (w32 (+ req-pa 24) vec-pa)
+  (ipc-send req-pa))
+
+(defun bt-intr-in-async (req fd vec ep-pa len-pa buf max-len)
+  (w8 ep-pa #x81)
+  (w16 len-pa max-len)
+  (set-vec vec 0 ep-pa 1)
+  (set-vec vec 1 len-pa 2)
+  (set-vec vec 2 buf max-len)
+  (ipc-ioctlv-async req fd 2 2 1 vec))
+
+(defun bt-blk-in-async (req fd vec ep-pa len-pa buf max-len)
+  (w8 ep-pa #x82)
+  (w16 len-pa max-len)
+  (set-vec vec 0 ep-pa 1)
+  (set-vec vec 1 len-pa 2)
+  (set-vec vec 2 buf max-len)
+  (ipc-ioctlv-async req fd 1 2 1 vec))
+
 (gc-reset)
 (dol-boot)
 (w32 #x0D000034 +hw-irq-ipc+)
@@ -242,7 +268,40 @@
         (format t "echo-hs: echo ~D/~2,'0X/~2,'0X~2,'0X hs ~D/~4,'0X/~2,'0X eeprom ~2,'0X/~2,'0X~%"
                 necho cecho d0 d1 nhs chs hs (aref *wm-eeprom* #x000A) (aref *wm-eeprom* #x0015))))
 
-    ;; 7. Close and verify clean state
+    ;; 7. Concurrent deferred INTRMSG and BLKMSG IN FIFO queues
+    (let ((req-p1 #x10006600) (req-p2 #x10006640)
+          (req-a1 #x10006680) (req-a2 #x100066C0)
+          (vec-p1 #x10006700) (vec-p2 #x10006720)
+          (vec-a1 #x10006740) (vec-a2 #x10006760)
+          (ep-p1 #x10006780) (len-p1 #x10006784)
+          (ep-p2 #x10006788) (len-p2 #x1000678C)
+          (ep-a1 #x10006790) (len-a1 #x10006794)
+          (ep-a2 #x10006798) (len-a2 #x1000679C)
+          (pbuf1 #x10006800) (pbuf2 #x10006900)
+          (abuf1 #x10006A00) (abuf2 #x10006B00))
+      (bt-intr-in-async req-p1 btfd vec-p1 ep-p1 len-p1 pbuf1 260)
+      (bt-intr-in-async req-p2 btfd vec-p2 ep-p2 len-p2 pbuf2 260)
+      (bt-blk-in-async req-a1 btfd vec-a1 ep-a1 len-a1 abuf1 384)
+      (bt-blk-in-async req-a2 btfd vec-a2 ep-a2 len-a2 abuf2 384)
+      (let ((iq *bt-intr-pend-count*)
+            (aq *bt-acl-pend-count*))
+        (setf (aref *bt-tmp* 0) #xAA (aref *bt-tmp* 1) #x01)
+        (bt-evt-push 2)
+        (setf (aref *bt-tmp* 0) #xBB (aref *bt-tmp* 1) #x02)
+        (bt-evt-push 2)
+        (ios-bt-notify-intr)
+        (bt-push-input-report-raw #x0001)
+        (bt-push-input-report-raw #x0002)
+        (ios-bt-notify-acl)
+        (dotimes (i 4) (ipc-ack))
+        (format t "pend-fifo: q ~D/~D rem ~D/~D intr ~D/~2,'0X~2,'0X ~D/~2,'0X~2,'0X acl ~D/~2,'0X ~D/~2,'0X~%"
+                iq aq *bt-intr-pend-count* *bt-acl-pend-count*
+                (r32 (+ req-p1 4)) (r8 pbuf1) (r8 (+ pbuf1 1))
+                (r32 (+ req-p2 4)) (r8 pbuf2) (r8 (+ pbuf2 1))
+                (r32 (+ req-a1 4)) (r8 (+ abuf1 11))
+                (r32 (+ req-a2 4)) (r8 (+ abuf2 11)))))
+
+    ;; 8. Close and verify clean state
     (let ((rc (ipc-close req0 btfd)))
       (format t "bt-hs-done: close ~D unknown ~D unmapped ~D~%"
               rc *io-unknown-count* *gc-unmapped*))))

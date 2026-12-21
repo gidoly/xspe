@@ -898,10 +898,31 @@
   nil)
 
 (defun ios-bt-notify-acl ()
-  "deliver a deferred BLKMSG IN reply if an ACL packet was pushed outside IPC dispatch"
-  (when (= (ios-bt-has-ready-acl) 1)
-    (ipc-push-reply (ios-bt-complete-acl-req))
-    (hw-update-irqs))
+  "deliver deferred BLKMSG IN replies if ACL packets were pushed outside IPC dispatch"
+  (let ((any 0))
+    (declare (type u8 any))
+    (loop while (= (ios-bt-has-ready-acl) 1)
+          do (ipc-push-reply (ios-bt-complete-acl-req))
+             (setq any 1))
+    (when (= any 1)
+      (hw-update-irqs)))
+  nil)
+
+(defun ios-bt-notify-intr ()
+  "deliver deferred INTRMSG replies if HCI events were pushed outside IPC dispatch"
+  (let ((any 0))
+    (declare (type u8 any))
+    (loop while (= (ios-bt-has-ready-intr) 1)
+          do (ipc-push-reply (ios-bt-complete-intr-req))
+             (setq any 1))
+    (when (= any 1)
+      (hw-update-irqs)))
+  nil)
+
+(defun vi-bt-poll-field ()
+  "poll periodic HID input report at field end when interrupt channel and continuous reporting are active"
+  (when (and (/= *bt-intr-scid* 0) (/= *wm-cont* 0))
+    (ios-bt-push-input-report 0))
   nil)
 
 ;;; ---- Hollywood MMIO registers (0D000000h / 0D800000h) ----------------------------------------
@@ -1039,12 +1060,12 @@
                      (gc-write32 eh-out 0))
                    (gc-write32 (+ eh-req 4) 0)
                    (ipc-push-reply eh-req)))
-               ;; Deliver deferred Bluetooth INTRMSG if an HCI event is now queued
-               (when (= (ios-bt-has-ready-intr) 1)
-                 (ipc-push-reply (ios-bt-complete-intr-req)))
-               ;; Deliver deferred Bluetooth BLKMSG IN if an ACL packet is now queued
-               (when (= (ios-bt-has-ready-acl) 1)
-                 (ipc-push-reply (ios-bt-complete-acl-req)))))
+               ;; Deliver deferred Bluetooth INTRMSG requests if HCI events are now queued
+               (loop while (= (ios-bt-has-ready-intr) 1)
+                     do (ipc-push-reply (ios-bt-complete-intr-req)))
+               ;; Deliver deferred Bluetooth BLKMSG IN requests if ACL packets are now queued
+               (loop while (= (ios-bt-has-ready-acl) 1)
+                     do (ipc-push-reply (ios-bt-complete-acl-req)))))
            ;; When Y1 is cleared (W1C bit 2) or X2 (bit 3) is set, pop next queued reply
            (when (or (/= (logand v #x04) 0) (/= (logand v #x08) 0))
              (ipc-pop-next-reply))

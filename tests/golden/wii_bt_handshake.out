@@ -4,5 +4,6 @@ rnr: n 257 ev 07 len 255 st 0 name 4E/69 end 0
 local: name 254/252/57/69 cmds 70/68/FF
 cmds: auth 0F/06 enc 08/1 clk 1C sniff 14/2/14/0 role 12/1
 echo-hs: echo 14/09/ABCD hs 9/0060/00 eeprom 55/55
+pend-fifo: q 2/2 rem 0/0 intr 2/AA01 2/BB02 acl 12/01 12/02
 bt-hs-done: close 0 unknown 0 unmapped 0
 [exit 0]
