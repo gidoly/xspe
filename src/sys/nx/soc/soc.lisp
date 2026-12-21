@@ -213,6 +213,12 @@
 (defparameter *tmr-irq* 0)
 (defparameter *soc-tmr-lines* 0)
 
+;; T210 WDT0..WDT4 (6000_5100h-6000_519Fh, stride 20h): CONFIG/STATUS/COMMAND/UNLOCK_PATTERN (UNVERIFIED live boot)
+(declaim (type (simple-array (unsigned-byte 32) (5)) *wdt-cfg* *wdt-status* *wdt-unlocked*))
+(defparameter *wdt-cfg* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *wdt-status* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *wdt-unlocked* (make-array 5 :element-type '(unsigned-byte 32) :initial-element 0))
+
 ;; T210 LIC/ICTLR (6 controllers at 6000_4000h-6000_45FFh, 256 bytes each), UNVERIFIED live boot
 (declaim (type (simple-array (unsigned-byte 32) (6))
                *lic-virq-cpu* *lic-vfiq-cpu* *lic-isr* *lic-fir*
@@ -341,6 +347,7 @@
   (setf *soc-us* 0 *soc-next-frame* +frame-us+ *soc-unmapped* 0 *soc-last-unmapped* 0
         *tmr-irq* 0 *soc-tmr-lines* 0)
   (dotimes (i 10) (setf (aref *tmr-ptv* i) 0 (aref *tmr-cnt* i) 0))
+  (dotimes (i 5) (setf (aref *wdt-cfg* i) 0 (aref *wdt-status* i) 0 (aref *wdt-unlocked* i) 0))
   (dotimes (i 6)
     (setf (aref *lic-virq-cpu* i) 0 (aref *lic-vfiq-cpu* i) 0
           (aref *lic-isr* i) 0 (aref *lic-fir* i) 0 (aref *lic-ier* i) 0
@@ -722,9 +729,42 @@
   (soc-sync-tmr-irqs)
   nil)
 
+(defun wdt-read (off)
+  "read T210 WDT0..WDT4 register at TMR offset OFF (#x100..#x19F, stride #x20; UNVERIFIED live boot)"
+  (declare (type u32 off))
+  (let ((idx (ash (- off #x100) -5))
+        (reg (logand off #x1F)))
+    (declare (type u32 idx reg))
+    (cond ((= reg #x00) (aref *wdt-cfg* idx))
+          ((= reg #x04) (aref *wdt-status* idx))
+          ((or (= reg #x08) (= reg #x0C)) 0)
+          (t (dev-read *tmr* off)))))
+
+(defun wdt-write (off v mask)
+  "write T210 WDT0..WDT4 register at TMR offset OFF (#x100..#x19F, stride #x20; UNVERIFIED live boot)"
+  (declare (type u32 off v mask))
+  (let ((idx (ash (- off #x100) -5))
+        (reg (logand off #x1F))
+        (bits (logand v mask)))
+    (declare (type u32 idx reg bits))
+    (cond ((= reg #x00)
+           (setf (aref *wdt-cfg* idx) (dev-merge (aref *wdt-cfg* idx) v mask)))
+          ((= reg #x04) nil)
+          ((= reg #x08)
+           (when (logbitp 0 bits)
+             (setf (aref *wdt-status* idx) (logior (aref *wdt-status* idx) 1)))
+           (when (and (logbitp 1 bits) (/= (aref *wdt-unlocked* idx) 0))
+             (setf (aref *wdt-status* idx) (logand (aref *wdt-status* idx) #xFFFFFFFE)
+                   (aref *wdt-unlocked* idx) 0)))
+          ((= reg #x0C)
+           (setf (aref *wdt-unlocked* idx) (if (= bits #xC45A) 1 0)))
+          (t (dev-store *tmr* off v mask))))
+  nil)
+
 (defun tmr-read (off)
   (declare (type u32 off))
   (cond ((= off #x10) (wrap 32 *soc-us*))
+        ((and (>= off #x100) (< off #x1A0)) (wdt-read off))
         ((= off #x1A0) *tmr-irq*)
         (t (let ((i (tmr-index off)))
              (declare (type u32 i))
@@ -735,18 +775,19 @@
 
 (defun tmr-write (off v mask)
   (declare (type u32 off v mask))
-  (let ((i (tmr-index off)))
-    (declare (type u32 i))
-    (cond ((= off #x1A0) nil)
-          ((>= i 10) (dev-store *tmr* off v mask))
-          ((= (logand off 4) 0)
-           (let ((n (dev-merge (aref *tmr-ptv* i) v mask)))
-             (setf (aref *tmr-ptv* i) n
-                   (aref *tmr-cnt* i) (ldb (byte 29 0) n))))
-          (t
-           (when (logbitp 30 (logand v mask))
-             (setq *tmr-irq* (logand *tmr-irq* (wrap 32 (lognot (ash 1 i)))))
-             (soc-sync-tmr-irqs)))))
+  (cond ((or (= off #x10) (= off #x1A0)) nil)
+        ((and (>= off #x100) (< off #x1A0)) (wdt-write off v mask))
+        (t (let ((i (tmr-index off)))
+             (declare (type u32 i))
+             (cond ((>= i 10) (dev-store *tmr* off v mask))
+                   ((= (logand off 4) 0)
+                    (let ((n (dev-merge (aref *tmr-ptv* i) v mask)))
+                      (setf (aref *tmr-ptv* i) n
+                            (aref *tmr-cnt* i) (ldb (byte 29 0) n))))
+                   (t
+                    (when (logbitp 30 (logand v mask))
+                      (setq *tmr-irq* (logand *tmr-irq* (wrap 32 (lognot (ash 1 i)))))
+                      (soc-sync-tmr-irqs)))))))
   nil)
 
 (defun evp-read (off)

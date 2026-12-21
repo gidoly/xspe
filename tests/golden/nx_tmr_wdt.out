@@ -1,0 +1,17 @@
+ok TMRUS_CNTR_1US starts at 0
+ok TMRUS_CNTR_1US tracks soc-advance and ignores writes
+ok TMRUS_USEC_CFG and TMRUS_CNTR_FREEZE are R/W
+ok TMR3 before expiry: cnt=1, no IRQ in shared/LIC/GIC
+ok TMR3 expiry: EN cleared, PCR/shared/LIC/GIC asserted
+ok TMR3 W1C clears PCR/shared/LIC/GIC
+ok TMR0 periodic expiry reloads cnt=4 and asserts LIC/GIC
+ok TMR0 periodic fires again after W1C
+ok WDT0/WDT4 CONFIG R/W and WO regs read 0
+ok WDT0 START sets STATUS bit 0 and STATUS is RO
+ok WDT0 DISABLE ignored while locked
+ok WDT0 DISABLE ignored after wrong unlock pattern
+ok WDT0 DISABLE succeeds with #xC45A without affecting WDT4
+ok WDT0 unlock latch consumed after disable
+ok zero unmapped accesses
+nx_tmr_wdt: all passed
+[exit 0]
