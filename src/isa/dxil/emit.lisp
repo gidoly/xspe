@@ -863,13 +863,20 @@
 (defun dxil-add-sig-out (m sem idx sysval interp reg mask rw)
   (declare (type dxil-module m) (type (unsigned-byte 8) sem sysval interp mask rw)
            (type (unsigned-byte 32) idx reg))
-  (let ((i (dxm-sig-out-n m)))
+  (let ((i (dxm-sig-out-n m))
+        ;; DXIL requires pixel shader SV_Target packed StartRow to match its semantic index.
+        (row (if (and (= (dxm-stage m) +dxil-stage-ps+)
+                      (= sem +dxil-sem-sv-target+)
+                      (/= reg #xFFFFFFFF))
+                 idx
+                 reg)))
+    (declare (type (unsigned-byte 32) row))
     (when (< i +dxil-max-sig+)
       (setf (aref (dxm-sig-out-sem m) i) sem
             (aref (dxm-sig-out-idx m) i) idx
             (aref (dxm-sig-out-sysval m) i) sysval
             (aref (dxm-sig-out-interp m) i) interp
-            (aref (dxm-sig-out-reg m) i) reg
+            (aref (dxm-sig-out-reg m) i) row
             (aref (dxm-sig-out-mask m) i) mask
             (aref (dxm-sig-out-rw m) i) rw
             (dxm-sig-out-n m) (wrap 8 (+ i 1))))

@@ -114,4 +114,30 @@
   (dxil-emit-ret-void m)
   (check-psv0-layout "sparse_rt1_ps" (dxil-bytes m) 1 2))
 
-(format t "dxil_psv0: all 4 PSV0 edge cases (depth-only, zero-out, zero-sig, sparse-rt1) ok~%")
+;; Case 5: Dense caller regs with sparse SV_Target indices (SV_Target0 + SV_Target2 passed as reg 0, 1)
+;; Must pack StartRow == semantic index (0, 2) so psv-out-vecs = 3 and OSG1 rows are 0 and 2.
+(let ((m (make-dxil-module)))
+  (dxil-init-stage m +dxil-stage-ps+)
+  (setf (dxm-has-ext m) 1)
+  (dxil-add-sig-in m +dxil-sem-sv-position+ 0 1 4 0 #x0F 0)
+  (dxil-add-sig-out m +dxil-sem-sv-target+ 0 64 0 0 #x0F #x0F)
+  (dxil-add-sig-out m +dxil-sem-sv-target+ 2 64 0 1 #x0F #x0F)
+  (dxil-set-viewid-arr m 4 12 4)
+  (let ((c1 (dxil-const-f32 m #x3F800000)))
+    (dotimes (c 4) (dxil-emit-store-output m 0 0 c c1))
+    (dotimes (c 4) (dxil-emit-store-output m 1 0 c c1)))
+  (dxil-emit-ret-void m)
+  (unless (and (= (aref (dxm-sig-out-reg m) 0) 0)
+               (= (aref (dxm-sig-out-reg m) 1) 2))
+    (error "dxil_psv0 (sparse_rt02_ps): SV_Target regs=(~D, ~D), expected (0, 2)"
+           (aref (dxm-sig-out-reg m) 0) (aref (dxm-sig-out-reg m) 1)))
+  (let* ((bytes (dxil-bytes m))
+         (osg-off (psv0-u32 bytes 40))
+         (osg-row0 (psv0-u32 bytes (+ osg-off 8 8 (* 0 32) 20)))
+         (osg-row1 (psv0-u32 bytes (+ osg-off 8 8 (* 1 32) 20))))
+    (unless (and (= osg-row0 0) (= osg-row1 2))
+      (error "dxil_psv0 (sparse_rt02_ps): OSG1 StartRows=(~D, ~D), expected (0, 2)"
+             osg-row0 osg-row1))
+    (check-psv0-layout "sparse_rt02_ps" bytes 1 3)))
+
+(format t "dxil_psv0: all 5 PSV0 edge cases (depth-only, zero-out, zero-sig, sparse-rt1, sparse-rt02) ok~%")
