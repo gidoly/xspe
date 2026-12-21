@@ -2,6 +2,6 @@ aes: enc 0 ct 7649ABAC8119B246CEE98E9B12E9197D 5086CB9B507219EE95DB113A917678B2 
 sha-abc: init 0 fin 0 dig A9993E364706816ABA3E25717850C26C9CD0D89D ctx-match 1
 sha-a64: init 0 upd 0 fin 0 dig 0098BA824B5C16427BD7A1122A5A442A25EC644D
 ncd: lock 0/1 link 0/0 mac 0/00:17:AB:00:00:02 cfg 0/0 unlock 0
-net: kd 0/0/0/0 so 0/0/0/FFFFFFCD/0
+net: kd 0/0/0/0 so 0/0/0/FFFFFFF8/0
 err: unknown 0 unmapped 0
 [exit 0]
