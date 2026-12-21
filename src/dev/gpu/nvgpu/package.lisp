@@ -47,7 +47,7 @@
     #:*mx-skipped* #:*mx-words* #:*mx-njobs* #:*mx-now* #:*mx-nsaid* #:*mx-said* #:*mx-said-class*
     #:maxwell-reset #:maxwell-submit-begin #:maxwell-submit-entry #:maxwell-run #:maxwell-channel-close
     #:maxwell-method #:mx-channel-reset #:mx-park #:mx-parked #:mx-sub-class #:mx-puller #:mx-puller-method
-    #:mx-read8 #:mx-write8 #:mx-write8-raw #:mx-read32 #:mx-write32 #:mx-write32-raw #:mx-unmapped #:mx-wrote #:mx-before-read #:mx-flush-targets #:mx-flush-all-targets #:mx-gpu-resident-add #:mx-gpu-resident-remove #:mx-gpu-resident-reset #:mx-vk-const-word #:mx-say-once
+    #:mx-read8 #:mx-write8 #:mx-write8-raw #:mx-read32 #:mx-write32 #:mx-write32-raw #:mx-unmapped #:mx-wrote #:mx-before-read #:mx-flush-targets #:mx-flush-all-targets #:mx-gpu-resident-add #:mx-gpu-resident-remove #:mx-gpu-resident-reset #:mx-gpu-resident-p #:mx-vk-const-word #:mx-say-once
     #:mx-engines-reset #:mx-3d-reset #:mx-launch-channel-reset #:mx-macro-channel-reset
     #:mx-counts-reset #:mx-draw-reset #:mx-report-reset #:mx-blit-reset #:mx-launch-reset
     ;; register files, class tables, QMD/TIC/SPH accessors, and texel formats (Slice 4)

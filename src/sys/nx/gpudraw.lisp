@@ -176,60 +176,6 @@
   (present:present-invalidate-targets present:*present* gva bytes present:present-tex-views-drop)
   nil)
 
-(defconstant +mx-res-cap+ 2048)
-(declaim (type (simple-array (unsigned-byte 64) (2048)) *mx-res-base* *mx-res-end*)
-         (type (unsigned-byte 32) *mx-res-n*))
-(defparameter *mx-res-base* (make-array +mx-res-cap+ :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mx-res-end* (make-array +mx-res-cap+ :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *mx-res-n* 0)
-
-(defun mx-gpu-resident-reset ()
-  "clear all GPU-resident pool ranges"
-  (setq *mx-res-n* 0)
-  nil)
-
-(defun mx-gpu-resident-add (gva size)
-  "record [GVA, GVA + SIZE) as GPU-resident (CPU_NO_ACCESS or explicit-invalidate CPU_CACHED)"
-  (declare (type (unsigned-byte 64) gva size))
-  (when (and (> size 0) (mx-vk-valid-va-p gva))
-    (let ((end (wrap 64 (+ gva size))))
-      (declare (type (unsigned-byte 64) end))
-      (when (> end gva)
-        (dotimes (i *mx-res-n*)
-          (when (= (aref *mx-res-base* i) gva)
-            (setf (aref *mx-res-end* i) (max (aref *mx-res-end* i) end))
-            (return-from mx-gpu-resident-add nil)))
-        (when (< *mx-res-n* +mx-res-cap+)
-          (let ((k *mx-res-n*))
-            (declare (type (unsigned-byte 32) k))
-            (setf (aref *mx-res-base* k) gva (aref *mx-res-end* k) end
-                  *mx-res-n* (+ k 1)))))))
-  nil)
-
-(defun mx-gpu-resident-remove (gva size)
-  "remove [GVA, GVA + SIZE) from the GPU-resident range table"
-  (declare (type (unsigned-byte 64) gva size))
-  (when (> size 0)
-    (let ((end (wrap 64 (+ gva size))))
-      (declare (type (unsigned-byte 64) end))
-      (dotimes (i *mx-res-n*)
-        (when (and (= (aref *mx-res-base* i) gva) (= (aref *mx-res-end* i) end))
-          (let ((last (- *mx-res-n* 1)))
-            (declare (type (unsigned-byte 32) last))
-            (when (< i last)
-              (setf (aref *mx-res-base* i) (aref *mx-res-base* last)
-                    (aref *mx-res-end* i) (aref *mx-res-end* last)))
-            (setq *mx-res-n* last))
-          (return)))))
-  nil)
-
-(defun mx-gpu-resident-p (gva)
-  "1 when GVA falls inside a registered GPU-resident range, else 0"
-  (declare (type (unsigned-byte 64) gva))
-  (dotimes (i *mx-res-n* 0)
-    (when (and (>= gva (aref *mx-res-base* i)) (< gva (aref *mx-res-end* i)))
-      (return 1))))
-
 (defun mx-before-read (gva bytes)
   "flush any pending upload invalidation and any dirty render target overlapping [GVA, GVA + BYTES) back to guest memory"
   (declare (type (unsigned-byte 64) gva bytes))

@@ -897,6 +897,9 @@ set(present_mx_dx12_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP
 xspe_eval_test(present_mxdx12_trace ${present_mx_dx12_lisp} ${present_t}/mxdx12.lisp ${present_t}/mxdx12trace.lisp)
 xspe_ctil_opts(TESTS present_mxdx12_trace OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(present_mxdx12_trace PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_eval_test(present_dx12_sync_targets ${present_mx_dx12_lisp} ${present_t}/dx12synctargets.lisp)
+xspe_ctil_opts(TESTS present_dx12_sync_targets OPTS --workers ${XSPE_CTIL_WORKERS})
+set_tests_properties(present_dx12_sync_targets PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 if(WIN32)
     add_test(NAME present_mxdx12_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_mxdx12_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} ${present_cc_launcher_arg}

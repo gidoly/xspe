@@ -1158,7 +1158,6 @@
     (when (= can-flush 0)
       (return-from present-reserve-tex-upload #xFFFFFFFF))
     (present-flush p)
-    (present-wait)
     (present-frame p))
   (let ((off (present-reserve-upload p bytes align can-flush)))
     (declare (type u32 off))
@@ -1285,7 +1284,6 @@
         (when (or (= can-flush 0) (= try 1))
           (return-from present-reserve-upload #xFFFFFFFF))
         (present-flush p)
-        (present-wait)
         (present-frame p)))
     #xFFFFFFFF))
 
