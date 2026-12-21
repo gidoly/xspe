@@ -565,4 +565,20 @@
                                 ((= edge-of +cvr-none+) nil)
                                 (t (aref edge-vec edge-of))))))
                 (values costs choices))))))
+
+  (export '(cached-search-eval))
+
+  (defun cached-search-eval (tag key-obj thunk)
+    "Evaluate THUNK, caching its printable result under TAG and KEY-OBJ's FNV-1a digest
+     in the build's search-cache when running under ctil with search-cache configured."
+    (let* ((file #+ctil (let ((d (%setting "search-cache")))
+                          (and (stringp d) (plusp (length d))
+                               (format nil "~A/~A-~16,'0X.lisp" d tag (fnv1a-64 (worker-print key-obj)))))
+                 #-ctil nil)
+           (kept (and file (%cache-read file))))
+      (if kept
+          (worker-read kept)
+          (let ((val (funcall thunk)))
+            (when file (%cache-write file (worker-print val)))
+            val))))
 )

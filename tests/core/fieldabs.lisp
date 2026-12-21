@@ -19,3 +19,10 @@
     (assert (eq (expr-obs-width sub `(< ,sub 10)) :unbounded))
     (assert (= (expr-obs-width sub '(+ 1 2)) 0)))
   (format t "core_fieldabs: ok~%"))
+
+(let ((runs 0))
+  (assert (equal (core:cached-search-eval "test-cache" '(1 2 3) (lambda () (incf runs) '(ok 42))) '(ok 42)))
+  (let ((before runs))
+    (assert (equal (core:cached-search-eval "test-cache" '(1 2 3) (lambda () (incf runs) '(ok 42))) '(ok 42)))
+    (assert (<= runs (1+ before))))
+  (format t "core_cached_search_eval: ok~%"))

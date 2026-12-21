@@ -33,9 +33,10 @@
             grv-prove-rule grv-prove-float-rule grv-float-kind-legal-p grv-strip-all-undef))
 
   (defun grv-prove-rules ()
-    "every rule of grv.lisp proved (a float model's checked) -> the count proved; a rule that does not hold is
-     named in the error. The rules are independent: each is proved in a worker (ctil --workers, docs/ctil.md)"
-    (count t (worker-map #'grv-prove-rule (grv-rule-list) :what "grv-prove-rules")))
+    "every rule of grv.lisp proved (a float model's checked) -> the count proved; cached in search-cache."
+    (core:cached-search-eval
+     "grv-rules" (list :v1 *grv-float-model* (grv-rule-list))
+     (lambda () (count t (worker-map #'grv-prove-rule (grv-rule-list) :what "grv-prove-rules")))))
 
   (defun grv-strip-all-undef (expr)
     "strip all (if G (undefined-behavior) D) and (if G D (undefined-behavior)) guards inside EXPR ->
@@ -637,24 +638,25 @@
                             (rest p))))
 
   (defun grv-dump-host-plans (name host &optional (macro 'define-grv-host-plans))
-    "print (MACRO NAME KINDS FUSIONS) of HOST (MACRO: the back end's); DEFINE-GRV-HOST-PLANS (gen 9's) has
-     the float kinds' plans too, then the kinds expanded"
+    "print (MACRO NAME KINDS FUSIONS) of HOST (cached in search-cache by host tiles + grv specs)."
     (let* ((floats (or (eq macro 'define-grv-host-plans) (getf host :floats)))
-           (rules (grv-prove-rules)) (kinds (grv-host-kind-plans host floats))
-           (fusions (grv-host-fusions host (remove-if (lambda (k) (grv-kind-prop (first k) :float)) kinds)))
-           (*print-pretty* nil))
+           (rules (grv-prove-rules)) (w64 (getf host :wide64)) (cost-fn (host-entry host :cost))
+           (ckey (list :v1 name macro floats *grv-float-model* (getf host :partial) w64
+                       (getf host :expand) (getf host :bool-mask) (getf host :own) (grv-expansion-kinds)
+                       (mapcar (lambda (k) (list k (grv-kind-prop k :meaning) (grv-kind-prop k :okinds)
+                                                 (grv-kind-prop k :type) (grv-kind-prop k :contract)))
+                               (grv-plan-kinds w64))
+                       (mapcar (lambda (tl) (list (getf tl :op) (getf tl :rkind) (getf tl :okinds) (getf tl :body)
+                                                  (funcall cost-fn (getf tl :op) (getf tl :rkind))))
+                               (funcall (host-entry host :tiles)))))
+           (res (core:cached-search-eval (format nil "grv-host-~(~A~)" name) ckey
+                  (lambda ()
+                    (let* ((ks (grv-host-kind-plans host floats))
+                           (fs (grv-host-fusions host (remove-if (lambda (k) (grv-kind-prop (first k) :float)) ks))))
+                      (list ks fs (reverse *grv-host-expand*) (reverse *grv-host-none*))))))
+           (kinds (first res)) (fusions (second res)) (exp (third res)) (none (fourth res)) (*print-pretty* nil))
       (format t ";;;; the grv plans of ~(~S~), written by src/isel/grvrules.lisp when the kit is built~%" name)
-      (if floats
-          (progn
-            (format t ";;;; grv.lisp's ~D rules proved; the float model ~(~A~)~%" rules *grv-float-model*)
-            (format t ";;;; no plan, refused:~{ ~A~}~%" (reverse *grv-host-none*))
-            (format t "(in-package :isel)~%(~(~A~) ~S~%  (~{~S~^~%   ~})~%  (~{~S~^~%   ~})~%  (~{~S~^ ~}))~%"
-                    macro name kinds fusions (reverse *grv-host-expand*)))
-          (progn
-            (format t ";;;; grv.lisp's ~D rules proved~%" rules)
-            ;; a host that expands integer kinds (:expand t) has them listed after its fusions
-            (if *grv-host-expand*
-                (format t "(in-package :isel)~%(~(~A~) ~S~%  (~{~S~^~%   ~})~%  (~{~S~^~%   ~})~%  (~{~S~^ ~}))~%"
-                        macro name kinds fusions (reverse *grv-host-expand*))
-                (format t "(in-package :isel)~%(~(~A~) ~S~%  (~{~S~^~%   ~})~%  (~{~S~^~%   ~}))~%"
-                        macro name kinds fusions)))))))
+      (format t ";;;; grv.lisp's ~D rules proved~:[~;; the float model ~(~A~)~]~%" rules floats *grv-float-model*)
+      (when floats (format t ";;;; no plan, refused:~{ ~A~}~%" none))
+      (format t "(in-package :isel)~%(~(~A~) ~S~%  (~{~S~^~%   ~})~%  (~{~S~^~%   ~})~:[~;~%  (~{~S~^ ~})~])~%"
+              macro name kinds fusions (or floats exp) exp))))
