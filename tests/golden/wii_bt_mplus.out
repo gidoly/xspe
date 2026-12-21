@@ -1,0 +1,7 @@
+mp-attach: n 16 rpt 20 flags 02 bat C8
+mp-id-unact: n 31 rpt 21 se 50 id 00/00/A6/20/00/05
+mp-id-act: active 1 n 31 rpt 21 se 50 id 00/00/A4/20/04/05
+mp-32: n 20 rpt 32 btns 0000 ext 34/45/7F/4B/8E/7E
+mp-deact: active 0 n 31 rpt 21 se 50 id 00/00/A6/20/00/05
+bt-mplus-done: close 0 unknown 0 unmapped 0
+[exit 0]

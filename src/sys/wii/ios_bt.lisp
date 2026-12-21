@@ -33,12 +33,14 @@
                *bt-intr-req-pa* *bt-intr-out-pa* *bt-intr-out-len*
                *bt-acl-head* *bt-acl-tail* *bt-acl-count*
                *bt-acl-pend-req* *bt-acl-pend-pa* *bt-acl-pend-max*)
-         (type u16 *bt-ctrl-scid* *bt-intr-scid* *wm-buttons* *wm-cc-btns*)
+         (type u16 *bt-ctrl-scid* *bt-intr-scid* *wm-buttons* *wm-cc-btns*
+               *wm-mp-yaw* *wm-mp-roll* *wm-mp-pitch*)
          (type u8 *bt-intr-pending* *bt-acl-pending* *bt-connected*
                *bt-l2cap-ident* *wm-rumble* *wm-leds* *wm-cont*
                *wm-mode* *wm-ir-en* *wm-spk-en*
                *wm-ext-type* *wm-ext-init* *wm-ext-sx* *wm-ext-sy* *wm-ext-cz*
-               *wm-cc-lx* *wm-cc-ly* *wm-cc-rx* *wm-cc-ry* *wm-cc-lt* *wm-cc-rt*))
+               *wm-cc-lx* *wm-cc-ly* *wm-cc-rx* *wm-cc-ry* *wm-cc-lt* *wm-cc-rt*
+               *wm-mp-active*))
 
 (defparameter *bt-evt-buf* (make-array 1024 :element-type 'u8 :initial-element 0))
 (defparameter *bt-evt-len* (make-array 16 :element-type 'u8 :initial-element 0))
@@ -84,6 +86,10 @@
 (defparameter *wm-cc-lt* 0)
 (defparameter *wm-cc-rt* 0)
 (defparameter *wm-cc-btns* #xFFFF)
+(defparameter *wm-mp-active* 0)
+(defparameter *wm-mp-yaw* #x1F7F)
+(defparameter *wm-mp-roll* #x1F7F)
+(defparameter *wm-mp-pitch* #x1F7F)
 (defparameter *wm-ir-regs* (make-array 64 :element-type 'u8 :initial-element 0))
 
 (defun bt-init-wm-eeprom ()
@@ -111,7 +117,7 @@
   (setq *bt-ctrl-scid* 0 *bt-intr-scid* 0 *bt-l2cap-ident* 1
         *wm-rumble* 0 *wm-leds* 0 *wm-cont* 0 *wm-mode* #x30
         *wm-ir-en* 0 *wm-spk-en* 0 *wm-buttons* 0
-        *wm-ext-init* 0)
+        *wm-ext-init* 0 *wm-mp-active* 0)
   nil)
 
 (defun ios-bt-reset ()
@@ -124,7 +130,8 @@
         *wm-ext-type* 0 *wm-ext-init* 0
         *wm-ext-sx* #x80 *wm-ext-sy* #x80 *wm-ext-cz* #x03
         *wm-cc-lx* #x20 *wm-cc-ly* #x20 *wm-cc-rx* #x10 *wm-cc-ry* #x10
-        *wm-cc-lt* 0 *wm-cc-rt* 0 *wm-cc-btns* #xFFFF)
+        *wm-cc-lt* 0 *wm-cc-rt* 0 *wm-cc-btns* #xFFFF
+        *wm-mp-active* 0 *wm-mp-yaw* #x1F7F *wm-mp-roll* #x1F7F *wm-mp-pitch* #x1F7F)
   (bt-reset-wm-link)
   (dotimes (i 64)
     (setf (aref *wm-ir-regs* i) 0))
@@ -482,10 +489,11 @@
   nil)
 
 (defun ios-bt-set-extension (ext-type)
-  "attach/detach Wiimote extension (0=none, 1=Nunchuk, 2=Classic Controller) and emit 0x20 status report"
+  "attach/detach Wiimote extension (0=none, 1=Nunchuk, 2=Classic Controller, 3=MotionPlus) and emit 0x20 status report"
   (declare (type u8 ext-type))
   (setq *wm-ext-type* ext-type
-        *wm-ext-init* 0)
+        *wm-ext-init* 0
+        *wm-mp-active* 0)
   (bt-send-status)
   (ios-bt-notify-acl)
   nil)
@@ -572,6 +580,36 @@
     ((= roff #x2E) #x55) ((= roff #x2F) #xAA)
     (t 0)))
 
+(defun ios-bt-set-motionplus (yaw roll pitch)
+  "set virtual MotionPlus 14-bit gyro speeds (YAW, ROLL, PITCH)"
+  (declare (type u16 yaw roll pitch))
+  (setq *wm-mp-yaw* (logand yaw #x3FFF)
+        *wm-mp-roll* (logand roll #x3FFF)
+        *wm-mp-pitch* (logand pitch #x3FFF))
+  nil)
+
+(defun bt-write-motionplus-ext (off)
+  "write 6-byte MotionPlus gyro payload into *BT-ACL-TMP* at OFF (slow-mode bits set; UNVERIFIED live)"
+  (declare (type u32 off))
+  (setf (aref *bt-acl-tmp* (+ off 0)) (logand *wm-mp-yaw* #xFF)
+        (aref *bt-acl-tmp* (+ off 1)) (logand *wm-mp-roll* #xFF)
+        (aref *bt-acl-tmp* (+ off 2)) (logand *wm-mp-pitch* #xFF)
+        (aref *bt-acl-tmp* (+ off 3)) (logior (ash (logand (ash *wm-mp-yaw* -8) #x3F) 2) #x03)
+        (aref *bt-acl-tmp* (+ off 4)) (logior (ash (logand (ash *wm-mp-roll* -8) #x3F) 2) #x02)
+        (aref *bt-acl-tmp* (+ off 5)) (logior (ash (logand (ash *wm-mp-pitch* -8) #x3F) 2) #x02))
+  nil)
+
+(defun bt-motionplus-reg-read (roff active)
+  "read one byte from MotionPlus register offset ROFF (0x00..0xFF); ACTIVE=0 unactivated (A6), ACTIVE=1 activated (A4)"
+  (declare (type u8 roff active))
+  (cond
+    ((= roff #xFA) #x00) ((= roff #xFB) #x00)
+    ((= roff #xFC) (if (= active 1) #xA4 #xA6))
+    ((= roff #xFD) #x20)
+    ((= roff #xFE) (if (= active 1) #x04 #x00))
+    ((= roff #xFF) #x05)
+    (t 0)))
+
 (defun bt-push-input-report-raw (buttons)
   "enqueue a Wiimote HID input report for the active *WM-MODE* with core BUTTONS"
   (declare (type u16 buttons))
@@ -594,7 +632,9 @@
          (setq plen 7))
         ((= mode #x32)
          (cond ((= *wm-ext-type* 1) (bt-write-nunchuk-ext 12))
-               ((= *wm-ext-type* 2) (bt-write-classic-ext 12)))
+               ((= *wm-ext-type* 2) (bt-write-classic-ext 12))
+               ((and (= *wm-ext-type* 3) (= *wm-mp-active* 1))
+                (bt-write-motionplus-ext 12)))
          (setq plen 12))
         ((= mode #x33)
          (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
@@ -604,7 +644,9 @@
         ((= mode #x35)
          (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
          (cond ((= *wm-ext-type* 1) (bt-write-nunchuk-ext 15))
-               ((= *wm-ext-type* 2) (bt-write-classic-ext 15)))
+               ((= *wm-ext-type* 2) (bt-write-classic-ext 15))
+               ((and (= *wm-ext-type* 3) (= *wm-mp-active* 1))
+                (bt-write-motionplus-ext 15)))
          (setq plen 23))
         ((= mode #x36)
          (dotimes (i 10) (setf (aref *bt-acl-tmp* (+ 12 i)) #xFF))
@@ -613,7 +655,9 @@
          (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
          (dotimes (i 10) (setf (aref *bt-acl-tmp* (+ 15 i)) #xFF))
          (cond ((= *wm-ext-type* 1) (bt-write-nunchuk-ext 25))
-               ((= *wm-ext-type* 2) (bt-write-classic-ext 25)))
+               ((= *wm-ext-type* 2) (bt-write-classic-ext 25))
+               ((and (= *wm-ext-type* 3) (= *wm-mp-active* 1))
+                (bt-write-motionplus-ext 25)))
          (setq plen 23))
         (t (setq plen 4)))
       (bt-acl-send-l2cap cid plen)))
@@ -635,8 +679,10 @@
         (rem size))
     (declare (type u16 cid) (type u8 is-reg) (type u32 cur rem))
     (when (and (/= cid 0) (> rem 0))
-      (if (and (= is-reg 1) (>= addr #xA40000) (< addr #xA50000) (= *wm-ext-type* 0))
-          ;; Unattached extension registers: return 0xFF with error 7
+      (if (or (and (= is-reg 1) (>= addr #xA40000) (< addr #xA50000) (= *wm-ext-type* 0))
+              (and (= is-reg 1) (>= addr #xA60000) (< addr #xA60100)
+                   (not (and (= *wm-ext-type* 3) (= *wm-mp-active* 0)))))
+          ;; Unattached extension or inactive/absent MotionPlus registers: return 0xFF with error 7
           (let ((chunk (if (> rem 16) 16 rem)))
             (declare (type u32 chunk))
             (bt-clear-acl-tmp)
@@ -679,6 +725,12 @@
                             ((and (= is-reg 1) (>= off #xA40000) (< off #xA50000)
                                   (= *wm-ext-type* 2))
                              (bt-classic-reg-read (logand off #xFF)))
+                            ((and (= is-reg 1) (>= off #xA60000) (< off #xA60100)
+                                  (= *wm-ext-type* 3) (= *wm-mp-active* 0))
+                             (bt-motionplus-reg-read (logand off #xFF) 0))
+                            ((and (= is-reg 1) (>= off #xA40000) (< off #xA40100)
+                                  (= *wm-ext-type* 3) (= *wm-mp-active* 1))
+                             (bt-motionplus-reg-read (logand off #xFF) 1))
                             (t 0)))))
                 (bt-acl-send-l2cap cid 23)
                 (setq cur (+ cur chunk)
@@ -741,9 +793,16 @@
                                 (let ((roff (logand off #xFF)))
                                   (declare (type u8 roff))
                                   (when (and (= roff #xF0) (= val #x55))
-                                    (setq *wm-ext-init* (logior *wm-ext-init* 1)))
+                                    (setq *wm-ext-init* (logior *wm-ext-init* 1))
+                                    (when (= *wm-ext-type* 3)
+                                      (setq *wm-mp-active* 0)))
                                   (when (and (= roff #xFB) (= val #x00))
                                     (setq *wm-ext-init* (logior *wm-ext-init* 2)))))
+                               ((and (>= off #xA60000) (< off #xA60100))
+                                (when (and (= (logand off #xFF) #xFE)
+                                           (= *wm-ext-type* 3)
+                                           (or (= val #x04) (= val #x05) (= val #x07)))
+                                  (setq *wm-mp-active* 1)))
                                ((and (>= off #xB00000) (< off #xB00040))
                                 (setf (aref *wm-ir-regs* (- off #xB00000)) val))
                                (t nil)))))))))
