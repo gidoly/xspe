@@ -1,0 +1,26 @@
+valid: flags 0000 oob 0
+wbfs: bad magic 58424653 (expected 57424653)
+bad-magic: flags 0001 oob 0
+wbfs: invalid sector shift (hd=8, wbfs=16)
+bad-hd-shift: flags 0002 oob 0
+wbfs: invalid sector shift (hd=9, wbfs=15)
+bad-wbfs-shift-lo: flags 0002 oob 0
+wbfs: invalid sector shift (hd=9, wbfs=28)
+bad-wbfs-shift-hi: flags 0002 oob 0
+wbfs: no active disc slot in disc_table
+no-slot: flags 0008 oob 0
+wbfs: missing Wii disc magic 5D1C9EA3 (got 00000000)
+bad-wii-magic: flags 0010 oob 0
+wbfs: truncated image (262144 bytes, header expects 327680 bytes)
+wbfs: 1 WLBA block entries point past EOF (262144 bytes, 4 physical blocks)
+wbfs: DATA partition header at 00050000 is unmapped or scrubbed
+truncated: flags 0144 oob 1
+wbfs: 2 WLBA block entries point past EOF (327680 bytes, 5 physical blocks)
+wlba-oob: flags 0040 oob 2
+wbfs: partition table at 00040000 is unmapped or scrubbed
+scrubbed-part-table: flags 0080 oob 0
+wbfs: DATA partition header at 00050000 is unmapped or scrubbed
+scrubbed-part-header: flags 0100 oob 0
+wbfs: DATA partition first cluster at 00060000 is unmapped or out of bounds
+scrubbed-first-cluster: flags 0100 oob 0
+[exit 0]

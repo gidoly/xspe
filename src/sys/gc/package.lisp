@@ -21,6 +21,10 @@
     ;; the disc interface (di.lisp)
     #:*di-fh* #:*di-size* #:*di-buf* #:*di-hdr-buf* #:*di-sec-buf* #:*di-sec-cache* #:+wii-common-key+
     #:*wbfs-active* #:*wbfs-sec-shift* #:*wbfs-n-blocks* #:*wbfs-file-size* #:*wbfs-wlba*
+    #:*wbfs-integrity-flags* #:*wbfs-oob-blocks* #:wbfs-check-integrity #:wbfs-range-mapped-p
+    #:+wbfs-err-none+ #:+wbfs-err-magic+ #:+wbfs-err-shift+ #:+wbfs-err-truncated+
+    #:+wbfs-err-slot+ #:+wbfs-err-wii-magic+ #:+wbfs-err-wlba-empty+ #:+wbfs-err-wlba-oob+
+    #:+wbfs-err-part-table+ #:+wbfs-err-part-header+
     #:di-mount-handle #:di-unmount #:di-disc-present-p
     ;; the picture (present.lisp)
     #:gc-frame-hash #:gc-show #:*hash-every* #:*present-every* #:xfb-picture-size #:xfb-pixel
