@@ -1,0 +1,22 @@
+ok CAR PLLC_BASE ENABLE sets LOCK bit 27
+ok CAR PLLC_BASE disable clears LOCK bit 27
+ok CAR CLK_ENB_L_SET sets bits without clobbering existing bits
+ok CAR CLK_ENB_L_CLR clears only specified bits and SET aliases readback
+ok CAR test unmapped count is 0
+ok SDMMC1 CAPABILITIES and HOST_VERSION non-zero at reset
+ok SDMMC1 INTERNAL_CLOCK_EN sets INTERNAL_CLOCK_STABLE
+ok SDMMC1 SW_RESET_ALL self-clears and preserves CAPABILITIES
+ok SDMMC1 IRQ asserts GIC SPI 14 (IRQ 46) and LIC bank 0 bit 14
+ok SDMMC1 W1C clears IRQ, GIC SPI 14, and LIC bank 0 bit 14
+ok SDMMC1 test unmapped count is 0
+ok TSEC MAILBOX0/1 read back written values
+ok TSEC FALCON_IDLESTATE is 0 and DMATRFCMD IDLE bit is 1
+ok TSEC IRQMSET/IRQSSET assert dev-irq
+ok TSEC IRQSCLR clears IRQSTAT and dev-irq
+ok TSEC test unmapped count is 0
+ok XUSB host IPFS CONFIGURATION reports idle bits
+ok XUSB PADCTL UPHY PLL P0 LOCKDET follows ENABLE
+ok XUSB xHCI HCRST self-clears and resets USBSTS/PAGESIZE
+ok XUSB test unmapped count is 0
+nx_tsec_sdmmc: all passed
+[exit 0]
