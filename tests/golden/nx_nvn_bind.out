@@ -40,4 +40,6 @@ ok deferred binds untouched before submit: (34 0 0)
 ok deferred binds observe post-record guest updates at submit: (2449 2450 135266304 128 136314880)
 ok deferred compute UBO reads post-record range and writes bank 0: (138412032 1024 138412032 1024)
 ok coverage modulation table writes TIR coeffs and toggles linear/table: (1 1090486272 0)
+ok shader scratch memory sets 3D local memory base and size: (T 65536)
+ok ZCull criteria, storage, discard and blend-opt control: (4284088322 T T 17 1)
 [exit 0]

@@ -443,6 +443,60 @@
       (nvn-emit-2 cb +nvn-sub-3d+ (mxr :3d set-subtiling-perf-knob-a) ka k)))
   nil)
 
+(defun nvn-cmd-set-shader-scratch-memory (cb pool off sz)
+  "program Maxwell/Ampere 3D and compute shader local (scratch) memory base and size"
+  (declare (type (unsigned-byte 64) cb pool sz) (type (signed-byte 64) off))
+  (when (/= cb 0)
+    (let* ((base (if (and (/= pool 0) (> sz 0))
+                     (wrap 64 (+ (the (signed-byte 64) (nvn-memory-pool-get-buffer-address pool)) off))
+                     0))
+           (bytes (if (and (/= base 0) (> sz 0)) sz 0)))
+      (declare (type (unsigned-byte 64) base bytes))
+      (nvn-emit-inc cb +nvn-sub-3d+ (mxr :3d set-shader-local-memory-a) 4)
+      (nvn-emit-word cb (ldb (byte 8 32) base))
+      (nvn-emit-word cb (ldb (byte 32 0) base))
+      (nvn-emit-word cb (ldb (byte 6 32) bytes))
+      (nvn-emit-word cb (ldb (byte 32 0) bytes))
+      (nvn-emit-inc cb +nvn-sub-compute+ (mxr :compute set-shader-local-memory-a) 2)
+      (nvn-emit-word cb (ldb (byte 8 32) base))
+      (nvn-emit-word cb (ldb (byte 32 0) base))
+      (nvn-emit-inc cb +nvn-sub-compute+ (mxr :compute set-shader-local-memory-non-throttled-a) 2)
+      (nvn-emit-word cb (ldb (byte 8 32) bytes))
+      (nvn-emit-word cb (ldb (byte 32 0) bytes))))
+  nil)
+
+(defun nvn-cmd-set-stencil-cull-criteria (cb fn ref mask)
+  "program Maxwell/Ampere ZCull stencil criterion (NVN compare func 1..8 -> sfunc 0..7)"
+  (declare (type (unsigned-byte 64) cb) (type (signed-byte 32) fn ref mask))
+  (when (/= cb 0)
+    (let ((sfunc (if (and (>= fn 1) (<= fn 8)) (wrap 32 (- fn 1)) 7)))
+      (declare (type (unsigned-byte 32) sfunc))
+      (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-zcull-criterion)
+                  (logior sfunc
+                          (ash (logand (wrap 32 ref) #xFF) 16)
+                          (ash (logand (wrap 32 mask) #xFF) 24)))))
+  nil)
+
+(defun nvn-cmd-set-zcull-storage (cb addr sz)
+  "program Maxwell/Ampere ZCull save/restore storage range [ADDR, ADDR+SZ-1]"
+  (declare (type (unsigned-byte 64) cb addr sz))
+  (when (and (/= cb 0) (/= addr 0) (> sz 0))
+    (let ((limit (+ addr sz -1)))
+      (declare (type (unsigned-byte 64) limit))
+      (nvn-emit-inc cb +nvn-sub-3d+ (mxr :3d set-zcull-storage-a) 4)
+      (nvn-emit-word cb (ldb (byte 8 32) addr))
+      (nvn-emit-word cb (ldb (byte 32 0) addr))
+      (nvn-emit-word cb (ldb (byte 8 32) limit))
+      (nvn-emit-word cb (ldb (byte 32 0) limit))))
+  nil)
+
+(defun nvn-cmd-set-tiled-cache-action (cb action)
+  "emit Maxwell/Ampere TILED_CACHE_BARRIER on NVN_TILED_CACHE_ACTION_FLUSH (2) or FLUSH_NO_TILING (3)"
+  (declare (type (unsigned-byte 64) cb) (type (signed-byte 32) action))
+  (when (and (/= cb 0) (or (= action 2) (= action 3)))
+    (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d tiled-cache-barrier) 0))
+  nil)
+
 (defun nvn-cmd-set-geometry-processing-mode (mode)
   (declare (type (signed-byte 32) mode))
   (when (and (/= mode 0) (nvn-say-once 54))
@@ -531,6 +585,8 @@
 ;; the hints with nothing to write, as ScarletNX records nothing for them
 (defhook nvn-command-buffer-set-color-reduction-enable "nvnCommandBufferSetColorReductionEnable"
   :family command-buffer :ret :void :args ((cb :addr) (on :bool))
+  (when (/= cb 0)
+    (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-blend-opt-control) (if (/= on 0) 1 0)))
   0)
 (defhook nvn-command-buffer-set-color-reduction-thresholds "nvnCommandBufferSetColorReductionThresholds"
   :family command-buffer :ret :void :args ((cb :addr) (fc :i32) (cons :i32) (aggr :i32))
@@ -550,22 +606,22 @@
   0)
 (defhook nvn-command-buffer-set-stencil-cull-criteria "nvnCommandBufferSetStencilCullCriteria"
   :family command-buffer :ret :void :args ((cb :addr) (fn :i32) (ref :i32) (mask :i32))
-  0)
+  (nvn-cmd-set-stencil-cull-criteria cb fn ref mask))
 (defhook nvn-command-buffer-save-zcull-data "nvnCommandBufferSaveZCullData"
   :family command-buffer :ret :void :args ((cb :addr) (addr :u64) (sz :usize))
-  0)
+  (nvn-cmd-set-zcull-storage cb addr sz))
 (defhook nvn-command-buffer-restore-zcull-data "nvnCommandBufferRestoreZCullData"
   :family command-buffer :ret :void :args ((cb :addr) (addr :u64) (sz :usize))
-  0)
+  (nvn-cmd-set-zcull-storage cb addr sz))
 (defhook nvn-command-buffer-set-shader-scratch-memory "nvnCommandBufferSetShaderScratchMemory"
   :family command-buffer :ret :void :args ((cb :addr) (pool :addr) (off :isize) (sz :usize))
-  0)
+  (nvn-cmd-set-shader-scratch-memory cb pool off sz))
 (defhook nvn-command-buffer-set-compute-workload-priority "nvnCommandBufferSetComputeWorkloadPriority"
   :family command-buffer :ret :void :args ((cb :addr) (priority :i32))
   0)
 (defhook nvn-command-buffer-set-tiled-cache-action "nvnCommandBufferSetTiledCacheAction"
   :family command-buffer :ret :void :args ((cb :addr) (action :i32))
-  0)
+  (nvn-cmd-set-tiled-cache-action cb action))
 (defhook nvn-command-buffer-set-tiled-cache-tile-size "nvnCommandBufferSetTiledCacheTileSize"
   :family command-buffer :ret :void :args ((cb :addr) (w :i32) (h :i32))
   0)
@@ -582,6 +638,8 @@
   0)
 (defhook nvn-command-buffer-discard-depth-stencil "nvnCommandBufferDiscardDepthStencil"
   :family command-buffer :ret :void :args ((cb :addr))
+  (when (/= cb 0)
+    (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d clear-zcull-region) #x11))
   0)
 
 ;; the command buffer's own fields
