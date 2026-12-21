@@ -437,6 +437,8 @@ xspe_eval_test(horizon_nn_coremask_sync ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0}
     ${XSPE_LISP} ${hz_t}/nncoremask.lisp)
 xspe_eval_test(horizon_nn_fs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${XSPE_LISP} ${hz_t}/nnfs.lisp)
+xspe_eval_test(horizon_fs_lru_cache ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${XSPE_LISP} ${hz_t}/fs_lru_cache.lisp)
 # journaled save commit/rollback, WriteModeFileNotClosed, cache storage index isolation,
 # save delete/exists, NACP SaveDataOwnerId fallback, and custom save root override
 xspe_eval_test(horizon_save_journal ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}

@@ -60,7 +60,7 @@
          (type (simple-array u32 (12)) *nca-sparse-state* *nca-sparse-tbl* *nca-sparse-count*)
          (type (simple-array u64 (12)) *nca-sparse-end* *nca-sparse-phys* *nca-sparse-meta-end*)
          (type (simple-array u8 (48)) *nca-key*)
-         (type u32 *nca-said*)
+         (type u32 *nca-said* *ncz-plain-fast-hits*)
          (type (simple-array u32 (3)) *nca-sparse-said*)
          (type u64 *bk-staged-end*))
 (defparameter *nca-h* (make-array 3 :element-type '(signed-byte 32) :initial-element -1))
@@ -91,6 +91,7 @@
 (defparameter *nca-sparse-meta-end* (make-array 12 :element-type 'u64 :initial-element 0))
 (defparameter *nca-key* (make-array 48 :element-type 'u8 :initial-element 0))       ; 16 bytes a slot
 (defparameter *nca-said* 0)           ; 1 once a read that came short was said
+(defparameter *ncz-plain-fast-hits* 0) ; NCZ plaintext fast-path reads bypassing double AES-CTR
 (defparameter *nca-sparse-said* (make-array 3 :element-type 'u32 :initial-element 0)) ; 1 once a slot's read of a
                                       ; part its sparse NCA does not hold was said
 (defparameter *bk-staged-end* 0)      ; BK-STAGE-USING's tree's end
@@ -130,7 +131,7 @@
           (aref *nca-plain* k) 0 (aref *nca-keyed* k) 0 (aref *nca-name-len* k) 0
           (aref *nca-hdr* k) (stage-alloc nca-header-bytes)))
   (dotimes (i 48) (setf (aref *nca-key* i) 0))
-  (setq *nca-said* 0)
+  (setq *nca-said* 0 *ncz-plain-fast-hits* 0)
   nil)
 
 (defun say-nca (k)
@@ -612,27 +613,68 @@
     (setf (aref *nca-ncz-cache-id* k) b))
   0)
 
-(defun ncz-raw-read (k nca-off ea n)
-  "read N raw NCA bytes at NCA-OFF of slot K (plain or NCZ) into EA -> 0, or -1"
-  (declare (type u32 k ea n) (type u64 nca-off))
+(defun ncz-ctr-plain-match-p (k fsh at n ex gen)
+  "T when [AT, AT + N) in NCZ slot K lies inside a single NCZSECTN entry whose AES-CTR key and upper IV
+   match slot K / FSH / EX / GEN, so decompressed NCZ bytes are already the exact decrypted plaintext"
+  (declare (type u32 k fsh n ex gen) (type u64 at))
+  (when (or (= (aref *nca-ncz* k) ncz-none)
+            (/= (at16 fsh #x170) 0)
+            (< at ncz-hdr-bytes)
+            (= n 0))
+    (return-from ncz-ctr-plain-match-p nil))
+  (let* ((secs (aref *nca-ncz-secs* k))
+         (cnt (aref *nca-ncz-count* k))
+         (end (+ at n))
+         (lo 0)
+         (hi cnt))
+    (declare (type u32 secs cnt lo hi) (type u64 end))
+    (when (= cnt 0) (return-from ncz-ctr-plain-match-p nil))
+    (loop while (> (- hi lo) 1) do
+      (let ((mid (+ lo (ash (- hi lo) -1))))
+        (declare (type u32 mid))
+        (if (<= (at64 (+ secs (* mid ncz-sec-bytes)) 0) at) (setq lo mid) (setq hi mid))))
+    (let* ((s (+ secs (* lo ncz-sec-bytes)))
+           (s-off (at64 s 0))
+           (s-end (+ s-off (at64 s 8)))
+           (crypto (at64 s #x10)))
+      (declare (type u32 s) (type u64 s-off s-end crypto))
+      (when (or (< at s-off) (> end s-end) (not (or (= crypto 3) (= crypto 4))))
+        (return-from ncz-ctr-plain-match-p nil))
+      (let ((kbase (* 16 k)))
+        (declare (type u32 kbase))
+        (dotimes (i 16)
+          (when (/= (mem-read 8 (+ s #x20 i)) (aref *nca-key* (+ kbase i)))
+            (return-from ncz-ctr-plain-match-p nil))))
+      (dotimes (i 8)
+        (let ((want (if (and (= ex 1) (>= i 4))
+                        (ldb (byte 8 (- 24 (* 8 (- i 4)))) gen)
+                        (mem-read 8 (+ fsh #x147 (- i))))))
+          (declare (type u32 want))
+          (when (/= (mem-read 8 (+ s #x30 i)) want)
+            (return-from ncz-ctr-plain-match-p nil))))
+      t)))
+
+(defun ncz-raw-read-mode (k nca-off ea n reencrypt)
+  "read N NCA bytes at NCA-OFF of slot K (plain or NCZ) into EA; when REENCRYPT=0 skip NCZ-ENCRYPT-AGAIN -> 0, or -1"
+  (declare (type u32 k ea n reencrypt) (type u64 nca-off))
   (let ((kind (aref *nca-ncz* k)))
     (declare (type u32 kind))
     (when (= kind ncz-none)
-      (return-from ncz-raw-read (nca-file-read (aref *nca-h* k) (+ (aref *nca-at* k) nca-off) ea n)))
+      (return-from ncz-raw-read-mode (nca-file-read (aref *nca-h* k) (+ (aref *nca-at* k) nca-off) ea n)))
     (let ((off nca-off) (dst ea) (left n))
       (declare (type u64 off) (type u32 dst left))
       (when (and (> left 0) (< off ncz-hdr-bytes))
         (let ((m (wrap 32 (min left (- ncz-hdr-bytes off)))))
           (declare (type u32 m))
           (when (/= (nca-file-read (aref *nca-h* k) (+ (aref *nca-at* k) off) dst m) 0)
-            (return-from ncz-raw-read -1))
+            (return-from ncz-raw-read-mode -1))
           (setq off (+ off m) dst (+ dst m) left (- left m))))
       (when (> left 0)
         (if (= kind ncz-solid)
             (progn
-              (when (/= (ncz-ensure-solid k) 0) (return-from ncz-raw-read -1))
+              (when (/= (ncz-ensure-solid k) 0) (return-from ncz-raw-read-mode -1))
               (guest-move dst (+ (aref *nca-ncz-cache* k) (wrap 32 (- off ncz-hdr-bytes))) left)
-              (ncz-encrypt-again k off dst left))
+              (when (/= reencrypt 0) (ncz-encrypt-again k off dst left)))
             (let ((bsize (ash 1 (aref *nca-ncz-exp* k))))
               (declare (type u64 bsize))
               (loop while (> left 0) do
@@ -641,11 +683,16 @@
                        (within (wrap 32 (- past (* b bsize))))
                        (m (wrap 32 (min left (- (ncz-unit-size k b) within)))))
                   (declare (type u64 past b) (type u32 within m))
-                  (when (/= (ncz-block-load k b) 0) (return-from ncz-raw-read -1))
+                  (when (/= (ncz-block-load k b) 0) (return-from ncz-raw-read-mode -1))
                   (guest-move dst (+ (aref *nca-ncz-cache* k) within) m)
-                  (ncz-encrypt-again k off dst m)
+                  (when (/= reencrypt 0) (ncz-encrypt-again k off dst m))
                   (setq off (+ off m) dst (+ dst m) left (- left m)))))))
       0)))
+
+(defun ncz-raw-read (k nca-off ea n)
+  "read N raw NCA bytes at NCA-OFF of slot K (plain or NCZ) into EA -> 0, or -1"
+  (declare (type u32 k ea n) (type u64 nca-off))
+  (ncz-raw-read-mode k nca-off ea n 1))
 
 (defun bk-find (tbl n esz off)
   "the last of the N entries of ESZ bytes at TBL whose offset is at most OFF"
@@ -891,6 +938,10 @@
          (rem n)
          (r 0))
     (declare (type u32 fsh pre cur-ea rem) (type u64 start cur-off) (type (signed-byte 32) r))
+    ;; NCZ plaintext fast path: skip redundant re-encrypt + immediate decrypt when key & IV match
+    (when (ncz-ctr-plain-match-p k fsh (+ start off) n ex gen)
+      (setq *ncz-plain-fast-hits* (wrap 32 (+ *ncz-plain-fast-hits* 1)))
+      (return-from nca-ctr-read (ncz-raw-read-mode k (+ start off) ea n 0)))
     (when (/= pre 0)
       (let* ((top *stage-top*) (blk (stage-alloc 16)) (head (min rem (- 16 pre))))
         (declare (type u32 top blk head))

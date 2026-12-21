@@ -1,0 +1,11 @@
+fs: the RomFS: made from romfs/, 2 folders, 21 files, 1867 bytes
+mount0 rc=0 stage_ok=1 cache_ok=2
+lookup f00=(0 1) deep=(0 1) miss=202
+deep n=11 txt="AutoStageOK"
+sub dir cnt=1 read=1 name="deep.txt" type=1 size=11
+mount2 rc=0 reused=1
+interleave4 ok=1 misses=4 hits=8 occ=4
+evict20 ok=1 misses=20 hits=12 occ=16
+post f19=(20 13) f00=(21 13) occ=16
+closed occ=0
+[exit 0]

@@ -20,7 +20,7 @@
     ;; a guest path (path.lisp)
     #:fs-path-read #:*fs-norm* #:*fs-norm-len*
     ;; the RomFS (romfs.lisp)
-    #:romfs-init #:romfs-init-dump #:romfs-init-nro #:romfs-read #:*romfs-size* #:*romfs-kind* #:+romfs-none+ #:+romfs-image+
+    #:romfs-init #:romfs-init-dump #:romfs-init-nro #:romfs-read #:romfs-read-flat #:*romfs-size* #:*romfs-kind* #:+romfs-none+ #:+romfs-image+
     #:+romfs-built+ #:+romfs-dump+
     #:*romfs-dirs* #:*romfs-files* #:*romfs-meta-size* #:*romfs-data-off*
     ;; the system data by its id (sysdata.lisp)
