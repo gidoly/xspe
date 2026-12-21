@@ -1,0 +1,18 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+ok cores 0 and 1 stepped once; cores 2 and 3 still held
+ok core 0 and core 1 have distinct MPIDR_EL1 at EL3 from SB_AA64_RESET
+ok GICD_SGIR asserts IRQ on core 1 only
+ok core 1 GICC_IAR reports SGI 5 from source core 0
+ok core 1 IRQ deasserted while SGI 5 is active
+ok core 1 GICC_IAR returns spurious 1023 after GICC_EOIR
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok all four cores have distinct MPIDR_EL1 at EL3
+ok no unmapped SoC accesses
+nx_ccplex_smp_gic: all passed
+[exit 0]
