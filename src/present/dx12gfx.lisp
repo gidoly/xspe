@@ -28,6 +28,7 @@
 
 (defun present-dx12gfx-reset (&optional (s *dx12gfx*))
   (declare (type dx12gfx s))
+  (progs-disk-reset)
   (setf (dgx-clear-serial s) 0 (dgx-draw-serial s) 0 (dgx-pso-dirty s) 1
         (dgx-color-img s) 0 (dgx-depth-img s) 0 (dgx-sync-gen s) 1 (dgx-last-image s) 0) 0)
 
@@ -63,6 +64,137 @@
     (when (and (/= *progs-evicted* 0) (/= *progs-evicted* handle))
       (present-retire-shader *present* *progs-evicted*))
     idx))
+
+;;;; Persistent on-disk DXBC/DXIL shader cache (mirrors src/present/vkgfx.lisp)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun dx12gfx-disk-backend-id ()
+    "Compile-time 64-bit backend + machine + format-version tag for dx12gfx DXIL disk cache blobs."
+    (let* ((m (core:find-model 'core::build nil))
+           (mach (or (getf m :machine) :generic))
+           (name (symbol-name mach))
+           (h #x4458313200000001))
+      (dotimes (i (length name) h)
+        (setq h (logand (* (logxor h (char-code (char name i))) #x100000001B3) #xFFFFFFFFFFFFFFFF))))))
+
+(defmacro present-dx12gfx-disk-backend () (dx12gfx-disk-backend-id))
+
+(defun present-dx12gfx-disk-limits (path-tag relaxed cbank-range)
+  "Deterministic 64-bit hash of DX12/grvdxil compile knobs affecting DXIL container output."
+  (declare (type u32 path-tag relaxed cbank-range))
+  (let ((h #xCBF29CE484222325))
+    (declare (type u64 h))
+    (setq h (progs-disk-mix64 h path-tag))
+    (setq h (progs-disk-mix64 h relaxed))
+    (progs-disk-mix64 h cbank-range)))
+
+(defun present-dx12gfx-dxil-to-payload (bytes len)
+  "Copy LEN DXBC/DXIL bytes from BYTES into *PROGS-DISK-PAYLOAD* -> byte length, or 0 if invalid/too large."
+  (declare (type (simple-array (unsigned-byte 8) (262144)) bytes)
+           (type u32 len))
+  (when (or (< len 32) (> len (+progs-disk-payload-cap+)))
+    (return-from present-dx12gfx-dxil-to-payload 0))
+  (let ((magic (logior (aref bytes 0) (ash (aref bytes 1) 8)
+                       (ash (aref bytes 2) 16) (ash (aref bytes 3) 24)))
+        (dst *progs-disk-payload*))
+    (declare (type u32 magic))
+    (when (/= magic #x43425844)
+      (return-from present-dx12gfx-dxil-to-payload 0))
+    (dotimes (i len)
+      (setf (aref dst i) (aref bytes i)))
+    len))
+
+(defun present-dx12gfx-payload-to-dxil (bytes nbytes)
+  "Copy NBYTES of DXBC/DXIL from *PROGS-DISK-PAYLOAD* into BYTES -> byte length, or 0 if invalid."
+  (declare (type (simple-array (unsigned-byte 8) (262144)) bytes)
+           (type u32 nbytes))
+  (when (or (< nbytes 32) (> nbytes (+progs-disk-payload-cap+)))
+    (return-from present-dx12gfx-payload-to-dxil 0))
+  (let* ((src *progs-disk-payload*)
+         (magic (logior (aref src 0) (ash (aref src 1) 8)
+                        (ash (aref src 2) 16) (ash (aref src 3) 24))))
+    (declare (type u32 magic))
+    (when (/= magic #x43425844)
+      (return-from present-dx12gfx-payload-to-dxil 0))
+    (dotimes (i nbytes)
+      (setf (aref bytes i) (aref src i)))
+    nbytes))
+
+(defun present-dx12gfx-disk-load-dxil (key-lo key-hi)
+  "Load a cached DXBC/DXIL container for (KEY-LO, KEY-HI) into *PROGS-DISK-PAYLOAD* -> byte length, or 0."
+  (declare (type u64 key-lo key-hi))
+  (let ((nbytes (progs-disk-load key-lo key-hi *progs-disk-payload* (+progs-disk-payload-cap+))))
+    (declare (type u32 nbytes))
+    (when (or (< nbytes 32) (> nbytes (+progs-disk-payload-cap+)))
+      (return-from present-dx12gfx-disk-load-dxil 0))
+    (let* ((src *progs-disk-payload*)
+           (magic (logior (aref src 0) (ash (aref src 1) 8)
+                          (ash (aref src 2) 16) (ash (aref src 3) 24))))
+      (declare (type u32 magic))
+      (if (= magic #x43425844) nbytes 0))))
+
+(defun present-dx12gfx-disk-save-prog (key-lo key-hi slot nunits bytes len)
+  "Persist *PROGS* slot SLOT metadata and DXBC/DXIL BYTES[0..LEN-1] under (KEY-LO, KEY-HI) -> 1 or 0."
+  (declare (type u64 key-lo key-hi)
+           (type u32 slot nunits len)
+           (type (simple-array (unsigned-byte 8) (262144)) bytes))
+  (let ((nb (present-dx12gfx-dxil-to-payload bytes len)))
+    (declare (type u32 nb))
+    (if (= nb 0)
+        0
+        (progs-disk-save-entry key-lo key-hi slot nunits *progs-disk-payload* nb))))
+
+(defun present-dx12gfx-disk-load-prog (b a stage key hash key-lo key-hi)
+  "Probe the persistent on-disk DXIL cache for (KEY-LO, KEY-HI); on hit, create the DX12 shader handle and store in *PROGS* -> slot+1, or 0."
+  (declare (type u64 b a hash key-lo key-hi) (type u8 stage) (type u32 key))
+  (let ((nbytes (present-dx12gfx-disk-load-dxil key-lo key-hi)))
+    (declare (type u32 nbytes))
+    (when (= nbytes 0)
+      (return-from present-dx12gfx-disk-load-prog 0))
+    (let ((h (present-dx12gfx-make-shader *progs-disk-payload* nbytes)))
+      (declare (type u64 h))
+      (when (= h 0)
+        (return-from present-dx12gfx-disk-load-prog 0))
+      (let* ((m *progs-disk-meta*)
+             (slot (present-dx12gfx-store-prog b a stage key hash h
+                                               (ldb (byte 32 0) (pdk-mask m))
+                                               (pdk-extra m))))
+        (declare (type u32 slot))
+        (progs-disk-apply-meta slot)
+        (+ slot 1)))))
+
+(defmacro present-dx12gfx-progs-module
+    ((b a stage key hash guest-bytes dxil-bytes-form translate-and-compile-form
+      &key (path-tag 1) (relaxed 0) (cbank-range 0) (nunits 0) (bank-mask-form 0) (extra-form 0)))
+  "Look up or compile a DXIL shader module in *PROGS* with persistent disk cache fallback -> slot+1, or 0."
+  (let ((bv (gensym "B")) (av (gensym "A")) (stv (gensym "ST")) (kv (gensym "KEY"))
+        (hv (gensym "HASH")) (gb (gensym "GB")) (found (gensym "FOUND"))
+        (lim (gensym "LIM")) (klo (gensym "KLO")) (khi (gensym "KHI"))
+        (dh (gensym "DH")) (len (gensym "LEN")) (h (gensym "H"))
+        (slot (gensym "SLOT")) (db (gensym "DB")))
+    `(block dx12gfx-pmod
+       (let* ((,bv ,b) (,av ,a) (,stv ,stage) (,kv ,key) (,hv ,hash) (,gb ,guest-bytes)
+              (,found (progs-find ,bv ,av ,stv ,kv)))
+         (declare (type u64 ,bv ,av ,hv ,gb) (type u8 ,stv) (type u32 ,kv ,found))
+         (when (and (< ,found (+progs-entries+)) (= (progs-check ,found ,hv ,gb) 1))
+           (return-from dx12gfx-pmod (if (= (progs-handle ,found) 0) 0 (+ ,found 1))))
+         (let* ((,lim (present-dx12gfx-disk-limits ,path-tag ,relaxed ,cbank-range))
+                (,klo (progs-disk-key-lo (present-dx12gfx-disk-backend) ,lim ,stv ,kv ,hv ,gb))
+                (,khi (progs-disk-key-hi (present-dx12gfx-disk-backend) ,lim ,stv ,kv ,hv ,gb))
+                (,dh (present-dx12gfx-disk-load-prog ,bv ,av ,stv ,kv ,hv ,klo ,khi)))
+           (declare (type u64 ,lim ,klo ,khi) (type u32 ,dh))
+           (unless (= ,dh 0)
+             (return-from dx12gfx-pmod ,dh))
+           (let* ((,len ,translate-and-compile-form)
+                  (,db ,dxil-bytes-form)
+                  (,h (if (= ,len 0) 0 (present-dx12gfx-make-shader ,db ,len))))
+             (declare (type u32 ,len) (type u64 ,h))
+             (when (= ,h 0)
+               (return-from dx12gfx-pmod 0))
+             (let ((,slot (present-dx12gfx-store-prog ,bv ,av ,stv ,kv ,hv ,h ,bank-mask-form ,extra-form)))
+               (declare (type u32 ,slot))
+               (present-dx12gfx-disk-save-prog ,klo ,khi ,slot ,nunits ,db ,len)
+               (+ ,slot 1))))))))
 
 (defun present-dx12gfx-color-bytes (code) (declare (type u32 code)) (max 1 (dx12-format-host-bytes code :color)))
 (defun present-dx12gfx-tex-bytes (code) (declare (type u32 code)) (dx12-format-host-bytes code :texture))

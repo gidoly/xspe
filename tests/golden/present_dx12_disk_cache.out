@@ -1,0 +1,28 @@
+ok present-open
+ok backend tag nonzero
+ok limits deterministic
+ok limits varies with path-tag
+ok limits varies with relaxed
+ok limits varies with cbank-range
+ok dxil-to-payload valid
+ok payload-to-dxil valid
+ok dxil round-trip hash
+ok dxil-to-payload rejects short
+ok dxil-to-payload rejects bad magic
+ok cold compile succeeded
+ok cold handle nonzero
+ok cold ran translate once
+ok cold missed disk once
+ok cold compiled valid dxil
+ok mem hit same slot
+ok mem hit bypassed translate
+ok real dxil payload packed
+ok disk pack total length
+ok real dxil unpacked length
+ok real dxil round-trip hash
+ok warm handle nonzero
+ok warm restored bank-mask
+ok warm restored extra
+ok warm restored corner
+ok disk-load-dxil ref miss
+[exit 0]

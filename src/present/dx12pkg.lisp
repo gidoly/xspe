@@ -35,6 +35,10 @@
     #:present-dx12gfx-plan-fields #:present-dx12gfx-reset #:present-dx12gfx-set-targets
     #:present-dx12gfx-open-root-sig #:present-dx12gfx-close-root-sig #:present-dx12gfx-bump-sync
     #:present-dx12gfx-make-shader #:present-dx12gfx-store-prog
+    #:present-dx12gfx-disk-backend #:present-dx12gfx-disk-limits
+    #:present-dx12gfx-dxil-to-payload #:present-dx12gfx-payload-to-dxil
+    #:present-dx12gfx-disk-load-dxil #:present-dx12gfx-disk-save-prog
+    #:present-dx12gfx-disk-load-prog #:present-dx12gfx-progs-module
     #:present-dx12gfx-color-bytes #:present-dx12gfx-tex-bytes
     #:present-dx12gfx-color-xfm #:present-dx12gfx-tex-xfm
     #:present-dx12gfx-tex-decode-kind #:present-dx12gfx-tex-decode-bytes
