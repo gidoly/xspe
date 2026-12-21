@@ -304,10 +304,35 @@
       (t-check "Window HDR display 11-arg roundtrip"
                (list (nr32 outf) (nr32 (+ outf 28)) (nr32 (+ outf 32)) (nr32 (+ outf 36)))
                (list (f32-bits 0.64) (f32-bits 0.329) (f32-bits 0.1) (f32-bits 400.0)))
+      ;; Partial-null HDR content metadata getters must write only non-null outputs
+      (nw32 (+ outf 40) 0) (nw32 (+ outf 44) 0)
+      (setf (aref (a64-x cpu) 0) wh (aref (a64-x cpu) 1) (+ outf 40) (aref (a64-x cpu) 2) 0
+            (aref (a64-x cpu) 30) #x400000)
+      (hook-trap cpu (ldb (byte 16 5) (nr32 p-wc)))
+      (t-check "WindowGetHdrContentMetadata skips null max-fall"
+               (list (nr32 (+ outf 40)) (nr32 (+ outf 44)))
+               (list (f32-bits 1200.0) 0))
       (nvn-window-finalize wh2))
     (nvn-window-finalize wh))
 
-  ;; 8. the finalize: the presents' syncpoint back to nvdrv
+  ;; 8. null-pointer guards
+  (nvn-window-builder-set-textures winb 3 0)
+  (t-check "SetTextures with null array sets count 0" (nvn-window-builder-get-num-textures winb) 0)
+  (nvn-window-builder-set-textures 0 3 texarr)
+  (t-check "WindowInitialize rejects null window/builder"
+           (list (nvn-window-initialize 0 winb) (nvn-window-initialize win 0)) '(0 0))
+  (nvn-window-get-crop win 0)
+  (nvn-window-get-crop 0 rect)
+  (let ((p0 *nvn-presents*))
+    (nvn-window-acquire-texture 0 snc idx)
+    (nvn-queue-acquire-texture 0 win idx)
+    (nvn-queue-acquire-texture q 0 idx)
+    (nvn-queue-present-texture 0 win 0)
+    (nvn-queue-present-texture q 0 0)
+    (nvn-window-finalize 0)
+    (t-check "null window/queue present leaves presents unchanged" *nvn-presents* p0))
+
+  ;; 9. the finalize: the presents' syncpoint back to nvdrv
   (nvn-window-finalize win)
   (t-check "window syncpoint freed" (nr32 (+ win +win-sync+ +snc-syncpt+)) 0)
   (t-check "window magic cleared" (nr32 (+ win +win-magic+)) 0)
