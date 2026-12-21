@@ -1,0 +1,4 @@
+di: cmd A8000000 00012340 00008000 mar 00020000 len 00000800
+exi: csr 00000030/00000030 data 12345678
+err: starlet-unmapped 0 gc-unmapped 0 unknown 0
+[exit 0]
