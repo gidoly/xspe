@@ -360,6 +360,9 @@ xspe_eval_test(horizon_fs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc
 # game folder and RomFS resolution from ExeFS paths with '/' and '\' (loader/program.lisp, fs/romfs.lisp)
 xspe_eval_test(horizon_gamedir ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/gamedir.lisp)
+# LayeredFS RomFS overlay (fs/romfs.lisp): extracted romfs/, romfs.bin image, size changes, new files/dirs, multi-mod
+xspe_eval_test(horizon_layeredfs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${hz_t}/layeredfs.lisp)
 # the system data by its id (src/os/horizon/fs/sysdata.lisp): the MiiModel's RomFS image, its six files, and an
 # empty archive for another id; lowered only (the MiiModel takes minutes evaluated)
 xspe_lower_run(lower_horizon_sysdata horizon_sysdata ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc}

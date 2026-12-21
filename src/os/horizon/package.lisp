@@ -54,7 +54,7 @@
     #:nacp-u8 #:nacp-u32 #:nacp-u64
     #:program-load-nro #:program-load-exefs #:program-load-dump #:program-load-image #:program-game-dir
     #:program-set-mod #:program-add-mod #:program-add-mods-dir
-    #:*mod-dir* #:*mod-dir-len* #:*mod-dirs* #:*mod-dir-lens* #:*mod-dir-count*
+    #:*mod-dir* #:*mod-dir-len* #:*mod-dirs* #:*mod-dir-offs* #:*mod-dir-lens* #:*mod-dir-count* #:+max-mod-dirs+
     #:ips-apply #:pchtxt-apply #:pchtxt-build-id #:mod-apply-patches
     #:*mod-build-id-0* #:*mod-build-id-1* #:*mod-build-id-2* #:*mod-build-id-3*
     #:*game-dir-len* #:*program-kind* #:+program-nro+ #:+program-exefs+ #:+program-dump+ #:*program-entry*

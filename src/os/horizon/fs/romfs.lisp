@@ -51,7 +51,16 @@
 ;;;; (romfs-init-dump): the RomFS of the program's NSP or XCI, decrypted from
 ;;;; its NCA as it is read (src/os/horizon/loader/dump.lisp), its update's
 ;;;; laid over it there.
-;;;; Not ported: the mods' RomFS laid over the game's.
+;;;;
+;;;; LayeredFS mods (ported from ScarletNX's rnode_image, rnode_lay, romfs_build):
+;;;; when any active mod (*MOD-DIRS* / *MOD-DIR*) has a <mod>/romfs/ directory,
+;;;; the base RomFS (extracted romfs/, romfs.bin / NRO image, or NSP/XCI dump)
+;;;; is parsed into the in-memory node tree, each mod's <mod>/romfs/ is layered
+;;;; over it in order (last mod wins: replacing files with updated sizes, adding
+;;;; new files and directories), and unified RomFS tables are rebuilt. Untouched
+;;;; image/dump files read directly from their base image/dump offset; mod files
+;;;; read from their winning mod host file. When no active mod has <mod>/romfs/,
+;;;; the zero-overhead unlayered path is used untouched.
 
 (in-package :os.horizon.fs)
 
@@ -65,15 +74,21 @@
 (defconstant rom-none #xFFFFFFFF)
 (defconstant rom-dir-entry #x18)
 (defconstant rom-file-entry #x20)
-(defconstant rom-node-bytes 48)          ; eight u32 fields and two u64 fields
+(defconstant rom-depth-max 256)
+(defconstant rom-node-bytes 72)          ; twelve u32 fields (48B) and three u64 fields (24B)
+(defconstant +rsrc-game+ 0)              ; base extracted romfs/
+(defconstant +rsrc-image+ 1)             ; base romfs.bin or NRO image (*romfs-h* at *romfs-base* + :src-off)
+(defconstant +rsrc-dump+ 2)              ; base dump (*dump-romfs* via dump-romfs-read at :src-off)
+(defconstant +rsrc-mod-base+ 3)          ; mod slot mi = (- src +rsrc-mod-base+)
 
-(declaim (type u32 *romfs-kind* *romfs-n* *romfs-names-used* *romfs-dirs* *romfs-files* *romfs-meta-size*
-               *romfs-game-len* *romfs-h* *romfs-open* *romfs-open-h* *romfs-path-len* *rn-base* *rn-cap*
-               *rn-pool* *rn-pool-cap* *romfs-meta* *rc-nodes* *rc-names* *rc-dirs* *rc-files* *rc-dbytes*
-               *rc-fbytes*)
+(declaim (type u32 *romfs-kind* *romfs-layered* *romfs-n* *romfs-names-used* *romfs-dirs* *romfs-files*
+               *romfs-meta-size* *romfs-game-len* *romfs-h* *romfs-open* *romfs-open-h* *romfs-path-len*
+               *rn-base* *rn-cap* *rn-pool* *rn-pool-cap* *romfs-meta* *rc-nodes* *rc-names* *rc-dirs*
+               *rc-files* *rc-dbytes* *rc-fbytes* *ri-dirs-left* *ri-files-left*)
          (type u64 *romfs-size* *romfs-data-off*)
          (type (simple-array u8 (512)) *romfs-game*))
 (defparameter *romfs-kind* +romfs-none+)
+(defparameter *romfs-layered* 0)         ; 1 when built with LayeredFS mod overlay
 (defparameter *romfs-size* 0)            ; the image's bytes
 (defparameter *romfs-data-off* 0)        ; where the files' data starts (built)
 (defparameter *romfs-meta-size* 0)       ; the header and tables (built)
@@ -94,9 +109,10 @@
 (defparameter *rc-files* 0)
 (defparameter *rc-dbytes* 0)
 (defparameter *rc-fbytes* 0)
-;; the folders and files, in the order they were listed (breadth first): node 0 is the root. The region
-;; at *RN-BASE* holds *RN-CAP* nodes, field by field (RN, RN64); the names at *RN-POOL*; the header and
-;; tables at *ROMFS-META*
+(defparameter *ri-dirs-left* 0)
+(defparameter *ri-files-left* 0)
+;; the folders and files: node 0 is the root. The region at *RN-BASE* holds *RN-CAP* nodes, field by field
+;; (RN, RN64); the names at *RN-POOL*; the header and tables at *ROMFS-META*
 (defparameter *romfs-n* 0)
 (defparameter *romfs-names-used* 0)
 (defparameter *rn-base* 0)
@@ -108,16 +124,19 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rn-field (f)
     "a node's u32 field F: its number"
-    (or (position f '(:parent :name :nlen :dir :first :count :toff :file)) (error "no node field ~S" f))))
+    (or (position f '(:parent :name :nlen :dir :first :count :toff :file :next :src :bdir :pad))
+        (error "no node field ~S" f)))
+  (defun rn64-field (f)
+    "a node's u64 field F: its 8-byte slot number (after 12 u32 fields = 6 u64 slots)"
+    (or (case f (:size 6) (:data 7) (:src-off 8))
+        (error "no node u64 field ~S" f))))
 
-;; node K's u32 field F (:parent, :name (its name's offset in the pool), :nlen, :dir (1 a folder),
-;; :first (a folder's first child node), :count (and how many), :toff (its offset in its table), :file
-;; (the files' nodes, in data order, by K))
+;; node K's u32 field F (:parent, :name, :nlen, :dir, :first, :count, :toff, :file, :next, :src, :bdir, :pad)
 (defmacro rn (f k) `(mem-read 32 (+ *rn-base* (* 4 (+ (* ,(rn-field f) *rn-cap*) ,k)))))
 (defmacro rn-set (f k v) `(mem-write 32 (+ *rn-base* (* 4 (+ (* ,(rn-field f) *rn-cap*) ,k))) ,v))
-;; node K's u64 field: :size, or :data (a file's data in the image)
-(defmacro rn64 (f k) `(mem-read 64 (+ *rn-base* (* 8 (+ (* ,(if (eq f :size) 4 5) *rn-cap*) ,k)))))
-(defmacro rn64-set (f k v) `(mem-write 64 (+ *rn-base* (* 8 (+ (* ,(if (eq f :size) 4 5) *rn-cap*) ,k))) ,v))
+;; node K's u64 field: :size, :data (output offset), or :src-off (base image/dump byte offset)
+(defmacro rn64 (f k) `(mem-read 64 (+ *rn-base* (* 8 (+ (* ,(rn64-field f) *rn-cap*) ,k)))))
+(defmacro rn64-set (f k v) `(mem-write 64 (+ *rn-base* (* 8 (+ (* ,(rn64-field f) *rn-cap*) ,k))) ,v))
 (defmacro pool-byte (i) `(mem-read 8 (+ *rn-pool* ,i)))
 
 ;;; ---- the host's side ----------------------------------------------------------------------
@@ -167,30 +186,50 @@
       (setq *romfs-path-len* len)
       p)))
 
-(defun romfs-stage-mod-romfs (extra)
-  "Stage <*MOD-DIR*>/romfs with room for EXTRA bytes -> address (or 0 on OOM); length in *ROMFS-PATH-LEN*."
-  (declare (type u32 extra))
-  (let* ((mlen *mod-dir-len*)
-         (sep (if (and (> mlen 0) (not (path-sep-p (aref *mod-dir* (- mlen 1))))) 1 0))
-         (base (+ mlen sep))
-         (p (stage-alloc (+ base 5 extra))))
-    (declare (type u32 mlen sep base p))
-    (if (= p 0)
-        0
-        (progn
-          (dotimes (i mlen) (mem-write 8 (+ p i) (aref *mod-dir* i)))
-          (when (= sep 1) (mem-write 8 (+ p mlen) 47))
-          (put-literal (+ p base) "romfs")
-          (setq *romfs-path-len* (+ base 5))
-          p))))
+(defun romfs-mod-slot-count ()
+  "Number of active mod roots (multi-mod packed table, or 1 for legacy *MOD-DIR*)."
+  (if (> *mod-dir-count* 0)
+      *mod-dir-count*
+      (if (> *mod-dir-len* 0) 1 0)))
 
-(defun romfs-node-mod-path (k)
-  "Host path of node K under <*MOD-DIR*>/romfs -> address (or 0 on OOM); length in *ROMFS-PATH-LEN*."
-  (declare (type u32 k))
+(defun romfs-mod-slot-id (idx)
+  "Slot ID for active mod IDX: 0..*MOD-DIR-COUNT*-1, or +MAX-MOD-DIRS+ for legacy *MOD-DIR*."
+  (declare (type u32 idx))
+  (if (> *mod-dir-count* 0) idx +max-mod-dirs+))
+
+(defun romfs-stage-mod-slot-romfs (mi extra)
+  "Stage <mod(MI)>/romfs with room for EXTRA bytes -> address (or 0 on OOM/empty); length in *ROMFS-PATH-LEN*."
+  (declare (type u32 mi extra))
+  (let ((mlen (if (< mi +max-mod-dirs+) (aref *mod-dir-lens* mi) *mod-dir-len*))
+        (mbase (if (< mi +max-mod-dirs+) (aref *mod-dir-offs* mi) 0)))
+    (declare (type u32 mlen mbase))
+    (if (= mlen 0)
+        0
+        (let* ((lastb (if (< mi +max-mod-dirs+)
+                          (aref *mod-dirs* (+ mbase (- mlen 1)))
+                          (aref *mod-dir* (- mlen 1))))
+               (sep (if (path-sep-p lastb) 0 1))
+               (base (+ mlen sep))
+               (p (stage-alloc (+ base 5 extra))))
+          (declare (type u32 lastb sep base p))
+          (if (= p 0)
+              0
+              (progn
+                (if (< mi +max-mod-dirs+)
+                    (dotimes (i mlen) (mem-write 8 (+ p i) (aref *mod-dirs* (+ mbase i))))
+                    (dotimes (i mlen) (mem-write 8 (+ p i) (aref *mod-dir* i))))
+                (when (= sep 1) (mem-write 8 (+ p mlen) 47))
+                (put-literal (+ p base) "romfs")
+                (setq *romfs-path-len* (+ base 5))
+                p))))))
+
+(defun romfs-node-mod-slot-path (mi k)
+  "Host path of node K under <mod(MI)>/romfs -> address (or 0 on OOM); length in *ROMFS-PATH-LEN*."
+  (declare (type u32 mi k))
   (let ((j k) (extra 0))
     (declare (type u32 j extra))
     (loop while (/= j 0) do (setq extra (+ extra 1 (rn :nlen j)) j (rn :parent j)))
-    (let ((p (romfs-stage-mod-romfs extra)))
+    (let ((p (romfs-stage-mod-slot-romfs mi extra)))
       (declare (type u32 p))
       (if (= p 0)
           0
@@ -207,6 +246,47 @@
                 (setq j (rn :parent j))))
             (setq *romfs-path-len* len)
             p)))))
+
+(defun romfs-mod-has-romfs-p (mi)
+  "1 when <mod(MI)>/romfs has at least one entry, else 0."
+  (declare (type u32 mi))
+  (let* ((top *stage-top*)
+         (p (romfs-stage-mod-slot-romfs mi 0))
+         (plen *romfs-path-len*)
+         (tmp (if (/= p 0) (stage-alloc #x300) 0))
+         (ok 0))
+    (declare (type u32 top p plen tmp ok))
+    (when (and (/= p 0) (/= tmp 0))
+      (when (>= (host-file-dirent p plen 0 tmp #x300) 0)
+        (setq ok 1)))
+    (setq *stage-top* top)
+    ok))
+
+(defun romfs-any-mod-romfs-p ()
+  "1 when any active mod has a non-empty <mod>/romfs directory, else 0."
+  (let ((n (romfs-mod-slot-count)) (found 0))
+    (declare (type u32 n found))
+    (dotimes (i n)
+      (when (and (= found 0) (= (romfs-mod-has-romfs-p (romfs-mod-slot-id i)) 1))
+        (setq found 1)))
+    found))
+
+(defun romfs-dump-to-wide (off dst size)
+  "SIZE bytes of the dump's RomFS at OFF into wide DST -> 0, or -1 on read error."
+  (declare (type u64 off dst size))
+  (let ((top *stage-top*) (buf (stage-alloc romfs-chunk)) (o off) (d dst) (left size) (r 0))
+    (declare (type u32 top buf) (type u64 o d left) (type (signed-byte 32) r))
+    (if (= buf 0)
+        (progn (zero-wide dst size) (setq r -1))
+        (loop while (> left 0) do
+          (let ((n (min romfs-chunk left)))
+            (declare (type u64 n))
+            (if (= (dump-romfs-read o buf (wrap 32 n)) 0)
+                (copy-to-wide buf d n)
+                (progn (zero-wide d n) (setq r -1)))
+            (setq o (+ o n) d (+ d n) left (- left n)))))
+    (setq *stage-top* top)
+    r))
 
 (defun copy-to-wide (src dst n)
   "N bytes of the flat space at SRC to the wide space at DST"
@@ -255,42 +335,58 @@
   (declare (type u32 fixed nlen))
   (+ fixed (logand (+ nlen 3) (lognot 3))))
 
+(defun romfs-count-staged (p root-len)
+  "Walk host directory staged at P (ROOT-LEN bytes, with ROMFS-PATH-MAX spare bytes after it)
+   depth first and ADD its counts into *RC-NODES*, *RC-NAMES*, *RC-DIRS*, *RC-FILES*,
+   *RC-DBYTES*, *RC-FBYTES* -> 0, or 1 when a path passes ROMFS-PATH-MAX."
+  (declare (type u32 p root-len))
+  (let* ((top *stage-top*) (len root-len) (lim (+ root-len romfs-path-max))
+         (stack (stage-alloc (* 4 rom-depth-max))) (d 0) (over 0) (done 0))
+    (declare (type u32 top len lim stack d over done))
+    (if (= stack 0)
+        (setq over 1)
+        (progn
+          (mem-write 32 stack 0)
+          (loop while (= done 0) do
+            (let ((e (if (< (+ len 1 #x300) lim)
+                         (host-file-dirent p len (mem-read 32 (+ stack (* 4 d))) (+ p len 1) #x300)
+                         -1)))
+              (declare (type (signed-byte 32) e))
+              (cond
+                ((and (< e 0) (>= (+ len 1 #x300) lim)) (setq over 1 done 1))
+                ((< e 0)
+                 (if (= d 0)
+                     (setq done 1)
+                     (progn (loop while (not (path-sep-p (mem-read 8 (+ p (- len 1))))) do (setq len (- len 1)))
+                            (setq len (- len 1) d (- d 1))
+                            (mem-write 32 (+ stack (* 4 d)) (+ (mem-read 32 (+ stack (* 4 d))) 1)))))
+                (t (let ((nl (wrap 32 (logand e #xFFFF))))
+                     (declare (type u32 nl))
+                     (setq *rc-nodes* (+ *rc-nodes* 1) *rc-names* (+ *rc-names* nl))
+                     (if (/= (logand e #x10000) 0)
+                         (if (>= (+ d 1) rom-depth-max)
+                             (setq over 1 done 1)
+                             (progn (setq *rc-dirs* (+ *rc-dirs* 1)
+                                          *rc-dbytes* (+ *rc-dbytes* (name-entry rom-dir-entry nl)))
+                                    (mem-write 8 (+ p len) 47)
+                                    (setq len (+ len 1 nl) d (+ d 1))
+                                    (mem-write 32 (+ stack (* 4 d)) 0)))
+                         (progn (setq *rc-files* (+ *rc-files* 1)
+                                      *rc-fbytes* (+ *rc-fbytes* (name-entry rom-file-entry nl)))
+                                (mem-write 32 (+ stack (* 4 d)) (+ (mem-read 32 (+ stack (* 4 d))) 1)))))))))))
+    (setq *stage-top* top)
+    over))
+
 (defun romfs-count ()
   "romfs/ walked depth first: its counts in *RC-NODES*, *RC-NAMES*,
    *RC-DIRS*, *RC-FILES*, *RC-DBYTES* and *RC-FBYTES* (the root counted) ->
    0, or 1 when a path passes ROMFS-PATH-MAX"
-  (let* ((top *stage-top*) (p (romfs-stage-romfs romfs-path-max)) (len *romfs-path-len*)
-         (lim (+ *romfs-game-len* romfs-path-max))
-         (stack (stage-alloc (* 2 romfs-path-max))) (d 0) (over 0) (done 0))
-    (declare (type u32 len lim d over done))
-    (setq *rc-nodes* 1 *rc-names* 0 *rc-dirs* 1 *rc-files* 0 *rc-dbytes* rom-dir-entry *rc-fbytes* 0)
-    (mem-write 32 stack 0)
-    (loop while (= done 0) do
-      (let ((e (if (< (+ len 1 #x300) lim)
-                   (host-file-dirent p len (mem-read 32 (+ stack (* 4 d))) (+ p len 1) #x300)
-                   -1)))
-        (declare (type (signed-byte 32) e))
-        (cond
-          ((and (< e 0) (>= (+ len 1 #x300) lim)) (setq over 1 done 1))
-          ((< e 0)
-           (if (= d 0)
-               (setq done 1)
-               (progn (loop while (not (path-sep-p (mem-read 8 (+ p (- len 1))))) do (setq len (- len 1)))
-                      (setq len (- len 1) d (- d 1))
-                      (mem-write 32 (+ stack (* 4 d)) (+ (mem-read 32 (+ stack (* 4 d))) 1)))))
-          (t (let ((nl (wrap 32 (logand e #xFFFF))))
-               (declare (type u32 nl))
-               (setq *rc-nodes* (+ *rc-nodes* 1) *rc-names* (+ *rc-names* nl))
-               (if (/= (logand e #x10000) 0)
-                   (progn (setq *rc-dirs* (+ *rc-dirs* 1) *rc-dbytes* (+ *rc-dbytes* (name-entry rom-dir-entry nl)))
-                          (mem-write 8 (+ p len) 47)
-                          (setq len (+ len 1 nl) d (+ d 1))
-                          (mem-write 32 (+ stack (* 4 d)) 0))
-                   (progn (setq *rc-files* (+ *rc-files* 1)
-                                *rc-fbytes* (+ *rc-fbytes* (name-entry rom-file-entry nl)))
-                          (mem-write 32 (+ stack (* 4 d)) (+ (mem-read 32 (+ stack (* 4 d))) 1)))))))))
+  (setq *rc-nodes* 1 *rc-names* 0 *rc-dirs* 1 *rc-files* 0 *rc-dbytes* rom-dir-entry *rc-fbytes* 0)
+  (let* ((top *stage-top*) (p (romfs-stage-romfs romfs-path-max)) (r 0))
+    (declare (type u32 top p r))
+    (setq r (if (= p 0) 1 (romfs-count-staged p *romfs-path-len*)))
     (setq *stage-top* top)
-    over))
+    r))
 
 (defun romfs-add (parent name len dir)
   "a node in folder node PARENT, its name the LEN bytes staged at NAME ->
@@ -307,14 +403,17 @@
           (rn-set :name k *romfs-names-used*)
           (rn-set :nlen k len)
           (rn-set :dir k dir)
-          (rn-set :first k 0)
+          (rn-set :first k rom-none)
           (rn-set :count k 0)
+          (rn-set :next k rom-none)
+          (rn-set :src k +rsrc-game+)
           (rn64-set :size k 0)
+          (rn64-set :src-off k 0)
           (setq *romfs-names-used* (+ *romfs-names-used* len) *romfs-n* (+ k 1))
           k))))
 
 (defun romfs-list ()
-  "romfs/ listed breadth first into the nodes -> 0, or 1 when it does not
+  "romfs/ listed breadth first into the nodes (unlayered fast path) -> 0, or 1 when it does not
    fit the region that its count sized"
   (setq *romfs-n* 0 *romfs-names-used* 0)
   (romfs-add 0 0 0 1)
@@ -336,18 +435,6 @@
                   (when (= (rn :dir c) 0)
                     (let ((sz (host-file-dirent-size p plen i)))
                       (declare (type (signed-byte 64) sz))
-                      (when (> *mod-dir-len* 0)
-                        (let* ((mtop *stage-top*) (mp (romfs-node-mod-path c)))
-                          (declare (type u32 mtop mp))
-                          (when (/= mp 0)
-                            (let ((mh (host-file-open mp *romfs-path-len*)))
-                              (declare (type (signed-byte 32) mh))
-                              (when (>= mh 0)
-                                (let ((msz (host-file-size (wrap 32 mh))))
-                                  (declare (type (signed-byte 64) msz))
-                                  (when (>= msz 0) (setq sz msz)))
-                                (host-file-close (wrap 32 mh)))))
-                          (setq *stage-top* mtop)))
                       (when (>= sz 0)
                         (rn64-set :size c (wrap 64 sz)))))))
             (setq i (+ i 1)))
@@ -499,6 +586,405 @@
       (m64 72 *romfs-data-off*)
       nil)))
 
+;;; ---- LayeredFS tree merge & base image/dump parser --------------------------------------
+
+(defun flat-le32 (a)
+  "Little-endian u32 at flat address A (unaligned-safe)."
+  (declare (type u32 a))
+  (logior (mem-read 8 a)
+          (ash (mem-read 8 (+ a 1)) 8)
+          (ash (mem-read 8 (+ a 2)) 16)
+          (ash (mem-read 8 (+ a 3)) 24)))
+
+(defun flat-le64 (a)
+  "Little-endian u64 at flat address A (unaligned-safe)."
+  (declare (type u32 a))
+  (logior (wrap 64 (flat-le32 a))
+          (ash (wrap 64 (flat-le32 (+ a 4))) 32)))
+
+(defun romfs-name-valid-p (a nlen)
+  "1 when the NLEN bytes at flat A form a valid RomFS entry name (non-empty, no NUL or '/'), else 0."
+  (declare (type u32 a nlen))
+  (if (= nlen 0)
+      0
+      (let ((ok 1))
+        (declare (type u32 ok))
+        (dotimes (i nlen)
+          (let ((b (mem-read 8 (+ a i))))
+            (declare (type u32 b))
+            (when (or (= b 0) (= b 47)) (setq ok 0))))
+        ok)))
+
+(defun rnode-name-cmp (k name nlen)
+  "Unsigned byte comparison of node K's name against NLEN bytes at flat NAME -> -1, 0, or 1."
+  (declare (type u32 k name nlen))
+  (let* ((kn (rn :name k)) (kl (rn :nlen k)) (m (min kl nlen)) (r 0))
+    (declare (type u32 kn kl m) (type (signed-byte 32) r))
+    (dotimes (i m)
+      (when (= r 0)
+        (let ((a (pool-byte (+ kn i))) (b (mem-read 8 (+ name i))))
+          (declare (type u32 a b))
+          (cond ((< a b) (setq r -1))
+                ((> a b) (setq r 1))))))
+    (when (= r 0)
+      (cond ((< kl nlen) (setq r -1))
+            ((> kl nlen) (setq r 1))))
+    r))
+
+(defun rnode-child (dir last name nlen is-dir)
+  "Find or insert child NAME (NLEN bytes at flat NAME) under folder DIR in sorted byte order.
+   LAST is the previously returned child for DIR (or ROM-NONE) for O(1) sorted insertion.
+   If an entry of the opposite kind exists, replaces it in-place (detaching any old subtree).
+   Returns node index, or *RN-CAP* on overflow."
+  (declare (type u32 dir last name nlen is-dir))
+  (let ((prev rom-none) (cur (rn :first dir)))
+    (declare (type u32 prev cur))
+    (when (and (/= last rom-none) (< (rnode-name-cmp last name nlen) 0))
+      (setq prev last cur (rn :next last)))
+    (loop while (and (/= cur rom-none) (< (rnode-name-cmp cur name nlen) 0)) do
+      (setq prev cur cur (rn :next cur)))
+    (if (and (/= cur rom-none) (= (rnode-name-cmp cur name nlen) 0))
+        (progn
+          (when (/= (rn :dir cur) is-dir)
+            (rn-set :dir cur is-dir)
+            (rn-set :first cur rom-none)
+            (rn-set :count cur 0)
+            (rn-set :src cur +rsrc-game+)
+            (rn64-set :size cur 0)
+            (rn64-set :src-off cur 0))
+          cur)
+        (let ((n (romfs-add dir name nlen is-dir)))
+          (declare (type u32 n))
+          (if (= n *rn-cap*)
+              *rn-cap*
+              (progn
+                (rn-set :first n rom-none)
+                (rn-set :next n cur)
+                (if (= prev rom-none)
+                    (rn-set :first dir n)
+                    (rn-set :next prev n))
+                n))))))
+
+(defun romfs-lay-staged (p root-len src)
+  "Overlay host directory staged at P (ROOT-LEN bytes, with ROMFS-PATH-MAX spare bytes after it)
+   onto the RNode tree rooted at 0, tagging files with backing SRC -> 0 or 1 on overflow."
+  (declare (type u32 p root-len src))
+  (let* ((top *stage-top*) (len root-len) (lim (+ root-len romfs-path-max))
+         (idx-stk (stage-alloc (* 4 rom-depth-max)))
+         (dir-stk (stage-alloc (* 4 rom-depth-max)))
+         (last-stk (stage-alloc (* 4 rom-depth-max)))
+         (d 0) (over 0) (done 0))
+    (declare (type u32 top len lim idx-stk dir-stk last-stk d over done))
+    (if (or (= idx-stk 0) (= dir-stk 0) (= last-stk 0))
+        (setq over 1)
+        (progn
+          (mem-write 32 idx-stk 0)
+          (mem-write 32 dir-stk 0)
+          (mem-write 32 last-stk rom-none)
+          (loop while (= done 0) do
+            (let* ((di (mem-read 32 (+ idx-stk (* 4 d))))
+                   (e (if (< (+ len 1 #x300) lim)
+                          (host-file-dirent p len di (+ p len 1) #x300)
+                          -1)))
+              (declare (type u32 di) (type (signed-byte 32) e))
+              (cond
+                ((and (< e 0) (>= (+ len 1 #x300) lim)) (setq over 1 done 1))
+                ((< e 0)
+                 (if (= d 0)
+                     (setq done 1)
+                     (progn
+                       (loop while (not (path-sep-p (mem-read 8 (+ p (- len 1))))) do (setq len (- len 1)))
+                       (setq len (- len 1) d (- d 1))
+                       (mem-write 32 (+ idx-stk (* 4 d)) (+ (mem-read 32 (+ idx-stk (* 4 d))) 1)))))
+                (t (let* ((nl (wrap 32 (logand e #xFFFF)))
+                          (is-dir (if (/= (logand e #x10000) 0) 1 0))
+                          (parent (mem-read 32 (+ dir-stk (* 4 d))))
+                          (last (mem-read 32 (+ last-stk (* 4 d))))
+                          (c (rnode-child parent last (+ p len 1) nl is-dir)))
+                     (declare (type u32 nl is-dir parent last c))
+                     (if (= c *rn-cap*)
+                         (setq over 1 done 1)
+                         (progn
+                           (mem-write 32 (+ last-stk (* 4 d)) c)
+                           (if (= is-dir 1)
+                               (if (>= (+ d 1) rom-depth-max)
+                                   (setq over 1 done 1)
+                                   (progn
+                                     (mem-write 8 (+ p len) 47)
+                                     (setq len (+ len 1 nl) d (+ d 1))
+                                     (mem-write 32 (+ idx-stk (* 4 d)) 0)
+                                     (mem-write 32 (+ dir-stk (* 4 d)) c)
+                                     (mem-write 32 (+ last-stk (* 4 d)) rom-none)))
+                               (let ((sz (host-file-dirent-size p len di)))
+                                 (declare (type (signed-byte 64) sz))
+                                 (rn-set :src c src)
+                                 (rn64-set :size c (if (>= sz 0) (wrap 64 sz) 0))
+                                 (rn64-set :src-off c 0)
+                                 (mem-write 32 (+ idx-stk (* 4 d)) (+ di 1)))))))))))))
+    (setq *stage-top* top)
+    over))
+
+(defun romfs-base-read-flat (base-kind off dst n)
+  "Read N bytes at OFF from base RomFS (BASE-KIND = +ROMFS-IMAGE+ or +ROMFS-DUMP+) into flat DST -> 0 or -1."
+  (declare (type u32 base-kind dst n) (type u64 off))
+  (cond
+    ((= base-kind +romfs-image+)
+     (if (= (host-file-read (- *romfs-h* 1) (+ *romfs-base* off) dst n) n) 0 -1))
+    ((= base-kind +romfs-dump+)
+     (if (= (dump-romfs-read off dst n) 0) 0 -1))
+    (t -1)))
+
+(defun romfs-image-header-bounds (base-kind total)
+  "Validate base RomFS header (0x50 bytes) and add upper-bound counts to *RC-* -> 0 or -1."
+  (declare (type u32 base-kind) (type u64 total))
+  (let* ((top *stage-top*) (head (stage-alloc #x50)) (rc -1))
+    (declare (type u32 top head) (type (signed-byte 32) rc))
+    (when (and (/= head 0) (>= total #x50) (= (romfs-base-read-flat base-kind 0 head #x50) 0))
+      (let ((h0 (flat-le64 head))
+            (dtab-off (flat-le64 (+ head 24)))
+            (dtab-sz (flat-le64 (+ head 32)))
+            (ftab-off (flat-le64 (+ head 56)))
+            (ftab-sz (flat-le64 (+ head 64)))
+            (data-off (flat-le64 (+ head 72))))
+        (declare (type u64 h0 dtab-off dtab-sz ftab-off ftab-sz data-off))
+        (when (and (= h0 #x50)
+                   (<= dtab-off total) (<= dtab-sz (- total dtab-off))
+                   (<= ftab-off total) (<= ftab-sz (- total ftab-off))
+                   (<= data-off total)
+                   (>= dtab-sz rom-dir-entry)
+                   (<= dtab-sz #xFFFFFFFF) (<= ftab-sz #xFFFFFFFF)
+                   (< (+ dtab-sz ftab-sz) stage-size))
+          (let ((nd (wrap 32 (floor dtab-sz rom-dir-entry)))
+                (nf (wrap 32 (floor ftab-sz rom-file-entry))))
+            (declare (type u32 nd nf))
+            (setq *rc-nodes* (+ *rc-nodes* nd nf)
+                  *rc-names* (+ *rc-names* (wrap 32 (+ dtab-sz ftab-sz)))
+                  *rc-dirs* (+ *rc-dirs* nd)
+                  *rc-files* (+ *rc-files* nf)
+                  *rc-dbytes* (+ *rc-dbytes* (wrap 32 dtab-sz))
+                  *rc-fbytes* (+ *rc-fbytes* (wrap 32 ftab-sz))
+                  rc 0)))))
+    (setq *stage-top* top)
+    rc))
+
+(defun romfs-img-add-files (src dtab ftab dtab-sz ftab-sz data-off total dir-off rnode)
+  "Insert all file entries of image folder DIR-OFF into RNODE with backing SRC -> 0 or -1."
+  (declare (type u32 src dtab ftab dtab-sz ftab-sz dir-off rnode) (type u64 data-off total))
+  (if (> (+ (wrap 64 dir-off) rom-dir-entry) (wrap 64 dtab-sz))
+      -1
+      (let ((file (flat-le32 (+ dtab dir-off 12))) (last rom-none) (err 0))
+        (declare (type u32 file last) (type (signed-byte 32) err))
+        (loop while (and (/= file rom-none) (= err 0)) do
+          (if (or (= *ri-files-left* 0) (> (+ (wrap 64 file) rom-file-entry) (wrap 64 ftab-sz)))
+              (setq err -1)
+              (progn
+                (setq *ri-files-left* (- *ri-files-left* 1))
+                (let* ((e (+ ftab file))
+                       (at (flat-le64 (+ e 8)))
+                       (sz (flat-le64 (+ e 16)))
+                       (nlen (flat-le32 (+ e 28)))
+                       (avail (- ftab-sz file rom-file-entry)))
+                  (declare (type u32 e nlen avail) (type u64 at sz))
+                  (if (or (> nlen avail)
+                          (= (romfs-name-valid-p (+ e rom-file-entry) nlen) 0)
+                          (> at (- total data-off))
+                          (> sz (- total data-off at)))
+                      (setq err -1)
+                      (let ((c (rnode-child rnode last (+ e rom-file-entry) nlen 0)))
+                        (declare (type u32 c))
+                        (if (= c *rn-cap*)
+                            (setq err -1)
+                            (progn
+                              (setq last c)
+                              (rn-set :src c src)
+                              (rn64-set :src-off c (+ data-off at))
+                              (rn64-set :size c sz)
+                              (setq file (flat-le32 (+ e 4)))))))))))
+        err)))
+
+(defun romfs-lay-image (base-kind total)
+  "Parse base RomFS image/dump (TOTAL bytes) into RNode tree rooted at 0 -> 0 or -1."
+  (declare (type u32 base-kind) (type u64 total))
+  (let* ((top *stage-top*) (head (stage-alloc #x50)) (err -1))
+    (declare (type u32 top head) (type (signed-byte 32) err))
+    (when (and (/= head 0) (>= total #x50) (= (romfs-base-read-flat base-kind 0 head #x50) 0))
+      (let ((h0 (flat-le64 head))
+            (dtab-off (flat-le64 (+ head 24)))
+            (dtab-sz64 (flat-le64 (+ head 32)))
+            (ftab-off (flat-le64 (+ head 56)))
+            (ftab-sz64 (flat-le64 (+ head 64)))
+            (data-off (flat-le64 (+ head 72))))
+        (declare (type u64 h0 dtab-off dtab-sz64 ftab-off ftab-sz64 data-off))
+        (when (and (= h0 #x50)
+                   (<= dtab-off total) (<= dtab-sz64 (- total dtab-off))
+                   (<= ftab-off total) (<= ftab-sz64 (- total ftab-off))
+                   (<= data-off total)
+                   (>= dtab-sz64 rom-dir-entry)
+                   (<= dtab-sz64 #xFFFFFFFF) (<= ftab-sz64 #xFFFFFFFF))
+          (let* ((dtab-sz (wrap 32 dtab-sz64))
+                 (ftab-sz (wrap 32 ftab-sz64))
+                 (dtab (stage-alloc dtab-sz))
+                 (ftab (if (> ftab-sz 0) (stage-alloc ftab-sz) 1))
+                 (child-stk (stage-alloc (* 4 rom-depth-max)))
+                 (rnode-stk (stage-alloc (* 4 rom-depth-max)))
+                 (last-stk (stage-alloc (* 4 rom-depth-max)))
+                 (src (if (= base-kind +romfs-image+) +rsrc-image+ +rsrc-dump+)))
+            (declare (type u32 dtab-sz ftab-sz dtab ftab child-stk rnode-stk last-stk src))
+            (when (and (/= dtab 0) (/= ftab 0) (/= child-stk 0) (/= rnode-stk 0) (/= last-stk 0)
+                       (= (romfs-base-read-flat base-kind dtab-off dtab dtab-sz) 0)
+                       (or (= ftab-sz 0) (= (romfs-base-read-flat base-kind ftab-off ftab ftab-sz) 0)))
+              (setq *ri-dirs-left* (floor dtab-sz rom-dir-entry)
+                    *ri-files-left* (floor ftab-sz rom-file-entry)
+                    err (romfs-img-add-files src dtab ftab dtab-sz ftab-sz data-off total 0 0))
+              (when (= err 0)
+                (mem-write 32 child-stk (flat-le32 (+ dtab 8)))
+                (mem-write 32 rnode-stk 0)
+                (mem-write 32 last-stk rom-none)
+                (let ((d 0) (done 0))
+                  (declare (type u32 d done))
+                  (loop while (and (= err 0) (= done 0)) do
+                    (let ((child (mem-read 32 (+ child-stk (* 4 d)))))
+                      (declare (type u32 child))
+                      (if (= child rom-none)
+                          (if (= d 0) (setq done 1) (setq d (- d 1)))
+                          (if (or (= *ri-dirs-left* 0) (> (+ (wrap 64 child) rom-dir-entry) (wrap 64 dtab-sz)))
+                              (setq err -1)
+                              (progn
+                                (setq *ri-dirs-left* (- *ri-dirs-left* 1))
+                                (let* ((e (+ dtab child))
+                                       (nlen (flat-le32 (+ e 20)))
+                                       (avail (- dtab-sz child rom-dir-entry)))
+                                  (declare (type u32 e nlen avail))
+                                  (if (or (> nlen avail)
+                                          (= (romfs-name-valid-p (+ e rom-dir-entry) nlen) 0))
+                                      (setq err -1)
+                                      (let* ((parent (mem-read 32 (+ rnode-stk (* 4 d))))
+                                             (last (mem-read 32 (+ last-stk (* 4 d))))
+                                             (c (rnode-child parent last (+ e rom-dir-entry) nlen 1)))
+                                        (declare (type u32 parent last c))
+                                        (mem-write 32 (+ child-stk (* 4 d)) (flat-le32 (+ e 4)))
+                                        (cond
+                                          ((or (= c *rn-cap*) (>= (+ d 1) rom-depth-max))
+                                           (setq err -1))
+                                          ((/= (romfs-img-add-files src dtab ftab dtab-sz ftab-sz
+                                                                    data-off total child c)
+                                               0)
+                                           (setq err -1))
+                                          (t
+                                           (mem-write 32 (+ last-stk (* 4 d)) c)
+                                           (setq d (+ d 1))
+                                           (mem-write 32 (+ child-stk (* 4 d)) (flat-le32 (+ e 8)))
+                                           (mem-write 32 (+ rnode-stk (* 4 d)) c)
+                                           (mem-write 32 (+ last-stk (* 4 d)) rom-none))))))))))))))))))
+    (setq *stage-top* top)
+    err))
+
+(defun romfs-tree-first-of (k dir)
+  "Table offset of folder node K's first child in linked list that is a folder (DIR 1) or file (DIR 0), or ROM-NONE."
+  (declare (type u32 k dir))
+  (let ((c (rn :first k)) (r rom-none))
+    (declare (type u32 c r))
+    (loop while (and (/= c rom-none) (= r rom-none)) do
+      (when (= (rn :dir c) dir) (setq r (rn :toff c)))
+      (setq c (rn :next c)))
+    r))
+
+(defun romfs-layout-tree ()
+  "Rebuild unified RomFS header and tables at *ROMFS-META* from the merged RNode tree rooted at 0."
+  (let ((nd 1) (nfiles 0) (dbytes rom-dir-entry) (fbytes 0) (doff rom-dir-entry))
+    (declare (type u32 nd nfiles dbytes fbytes doff))
+    ;; 1. BFS over reachable directories, recording BFS order in :bdir and table offsets in :toff
+    (rn-set :bdir 0 0)
+    (rn-set :toff 0 0)
+    (let ((i 0))
+      (declare (type u32 i))
+      (loop while (< i nd) do
+        (let* ((d (rn :bdir i)) (c (rn :first d)))
+          (declare (type u32 d c))
+          (loop while (/= c rom-none) do
+            (if (= (rn :dir c) 1)
+                (let ((es (entry-size rom-dir-entry c)))
+                  (declare (type u32 es))
+                  (rn-set :bdir nd c)
+                  (rn-set :toff c doff)
+                  (setq doff (+ doff es) dbytes (+ dbytes es) nd (+ nd 1)))
+                (setq nfiles (+ nfiles 1) fbytes (+ fbytes (entry-size rom-file-entry c))))
+            (setq c (rn :next c))))
+        (setq i (+ i 1))))
+    ;; 2. Compute table layout, zero tables, fill hash tables with 0xFF
+    (let* ((dbuckets (romfs-buckets nd)) (fbuckets (romfs-buckets nfiles))
+           (dhash #x50) (dtab (+ dhash (* 4 dbuckets))) (fhash (+ dtab dbytes)) (ftab (+ fhash (* 4 fbuckets)))
+           (end (+ ftab fbytes)) (off 0) (data 0) (nf 0))
+      (declare (type u32 dbuckets fbuckets dhash dtab fhash ftab end off nf) (type u64 data))
+      (dotimes (i end) (mem-write 8 (+ *romfs-meta* i) 0))
+      (loop for i from dhash below dtab do (mem-write 8 (+ *romfs-meta* i) #xFF))
+      (loop for i from fhash below ftab do (mem-write 8 (+ *romfs-meta* i) #xFF))
+      ;; 3. Emit files folder by folder in BFS order
+      (dotimes (i nd)
+        (let ((d (rn :bdir i)) (prev rom-none))
+          (declare (type u32 d prev))
+          (let ((c (rn :first d)))
+            (declare (type u32 c))
+            (loop while (/= c rom-none) do
+              (when (= (rn :dir c) 0)
+                (let ((e (+ ftab off)) (b (mod (romfs-hash (rn :toff d) c) fbuckets)))
+                  (declare (type u32 e b))
+                  (when (/= prev rom-none) (m32 (+ ftab prev 4) off))
+                  (setq data (logand (+ data 15) (lognot 15)))
+                  (m32 e (rn :toff d))
+                  (m32 (+ e 4) rom-none)
+                  (m64 (+ e 8) data)
+                  (m64 (+ e 16) (rn64 :size c))
+                  (m32 (+ e 24) (m32-get (+ fhash (* 4 b))))
+                  (m32 (+ fhash (* 4 b)) off)
+                  (m32 (+ e 28) (rn :nlen c))
+                  (romfs-entry-name (+ e rom-file-entry) c)
+                  (rn-set :toff c off)
+                  (rn64-set :data c data)
+                  (rn-set :file nf c)
+                  (setq nf (+ nf 1) prev off data (+ data (rn64 :size c))
+                        off (+ off (entry-size rom-file-entry c)))))
+              (setq c (rn :next c))))))
+      ;; 4. Emit directories in BFS order
+      (dotimes (i nd)
+        (let* ((k (rn :bdir i))
+               (e (+ dtab (rn :toff k)))
+               (parent (rn :toff (rn :parent k)))
+               (sib (if (and (/= i 0) (< (+ i 1) nd)
+                             (= (rn :parent (rn :bdir (+ i 1))) (rn :parent k)))
+                        (rn :toff (rn :bdir (+ i 1)))
+                        rom-none))
+               (b (mod (romfs-hash parent k) dbuckets)))
+          (declare (type u32 k e parent sib b))
+          (m32 e parent)
+          (m32 (+ e 4) sib)
+          (m32 (+ e 8) (romfs-tree-first-of k 1))
+          (m32 (+ e 12) (romfs-tree-first-of k 0))
+          (m32 (+ e 16) (m32-get (+ dhash (* 4 b))))
+          (m32 (+ dhash (* 4 b)) (rn :toff k))
+          (m32 (+ e 20) (rn :nlen k))
+          (romfs-entry-name (+ e rom-dir-entry) k)))
+      ;; 5. Finalize header and file data offsets
+      (setq *romfs-meta-size* end
+            *romfs-data-off* (logand (+ end #x1FF) (lognot #x1FF))
+            *romfs-size* (+ *romfs-data-off* data)
+            *romfs-dirs* nd *romfs-files* nf)
+      (dotimes (i nf)
+        (let ((c (rn :file i)))
+          (declare (type u32 c))
+          (rn64-set :data c (+ (rn64 :data c) *romfs-data-off*))))
+      (m64 0 #x50)
+      (m64 8 dhash)
+      (m64 16 (* 4 dbuckets))
+      (m64 24 dtab)
+      (m64 32 dbytes)
+      (m64 40 fhash)
+      (m64 48 (* 4 fbuckets))
+      (m64 56 ftab)
+      (m64 64 fbytes)
+      (m64 72 *romfs-data-off*)
+      nil)))
+
 ;;; ---- the RomFS --------------------------------------------------------------------------
 
 (defun romfs-region ()
@@ -515,22 +1001,87 @@
                 *romfs-meta* (+ p (wrap 32 nodes) (* 64 (ceiling *rc-names* 64))))
           0))))
 
+(defun romfs-build-layered (base-kind base-size)
+  "Build unified LayeredFS RomFS over BASE-KIND (+ROMFS-NONE+, +ROMFS-IMAGE+, +ROMFS-BUILT+, or +ROMFS-DUMP+)
+   with all active mods' <mod>/romfs/ directories applied in order (last mod wins) -> 0 on success, -1 on failure."
+  (declare (type u32 base-kind) (type u64 base-size))
+  (let ((orig-top *stage-top*) (ok 0) (nmods (romfs-mod-slot-count)))
+    (declare (type u32 orig-top nmods) (type (signed-byte 32) ok))
+    ;; Pass 1: upper-bound counts across base + all mods
+    (setq *rc-nodes* 1 *rc-names* 0 *rc-dirs* 1 *rc-files* 0 *rc-dbytes* rom-dir-entry *rc-fbytes* 0)
+    (cond
+      ((or (= base-kind +romfs-image+) (= base-kind +romfs-dump+))
+       (when (/= (romfs-image-header-bounds base-kind base-size) 0) (setq ok -1)))
+      ((and (= base-kind +romfs-built+) (> *romfs-game-len* 0))
+       (let* ((top *stage-top*) (p (romfs-stage-romfs romfs-path-max)))
+         (declare (type u32 top p))
+         (when (or (= p 0) (/= (romfs-count-staged p *romfs-path-len*) 0)) (setq ok -1))
+         (setq *stage-top* top))))
+    (dotimes (i nmods)
+      (when (= ok 0)
+        (let* ((mi (romfs-mod-slot-id i))
+               (top *stage-top*)
+               (p (romfs-stage-mod-slot-romfs mi romfs-path-max)))
+          (declare (type u32 mi top p))
+          (when (/= p 0)
+            (when (/= (romfs-count-staged p *romfs-path-len*) 0) (setq ok -1)))
+          (setq *stage-top* top))))
+    ;; Pass 2: allocate region and merge base + mod layers
+    (when (and (= ok 0) (= *rc-nodes* 1)) (setq ok -1))
+    (when (and (= ok 0) (/= (romfs-region) 0)) (setq ok -1))
+    (when (= ok 0)
+      (setq *romfs-n* 0 *romfs-names-used* 0)
+      (romfs-add 0 0 0 1)
+      (cond
+        ((or (= base-kind +romfs-image+) (= base-kind +romfs-dump+))
+         (when (/= (romfs-lay-image base-kind base-size) 0) (setq ok -1)))
+        ((and (= base-kind +romfs-built+) (> *romfs-game-len* 0))
+         (let* ((top *stage-top*) (p (romfs-stage-romfs romfs-path-max)))
+           (declare (type u32 top p))
+           (when (or (= p 0) (/= (romfs-lay-staged p *romfs-path-len* +rsrc-game+) 0)) (setq ok -1))
+           (setq *stage-top* top))))
+      (dotimes (i nmods)
+        (when (= ok 0)
+          (let* ((mi (romfs-mod-slot-id i))
+                 (top *stage-top*)
+                 (p (romfs-stage-mod-slot-romfs mi romfs-path-max)))
+            (declare (type u32 mi top p))
+            (when (/= p 0)
+              (when (/= (romfs-lay-staged p *romfs-path-len* (+ +rsrc-mod-base+ mi)) 0)
+                (setq ok -1)))
+            (setq *stage-top* top)))))
+    ;; Pass 3: rebuild unified RomFS tables or roll back on error
+    (if (= ok 0)
+        (progn
+          (romfs-layout-tree)
+          (setq *romfs-kind* +romfs-built+ *romfs-layered* 1)
+          0)
+        (progn
+          (setq *stage-top* orig-top)
+          -1))))
+
 (defun romfs-init (dir len)
   "the RomFS of the game folder named by the LEN bytes at flat DIR (see the header)"
   (declare (type u32 dir len))
   (romfs-close-open)
   (when (/= *romfs-h* 0) (host-file-close (- *romfs-h* 1)))
-  (setq *romfs-kind* +romfs-none+ *romfs-size* 0 *romfs-h* 0 *romfs-n* 0 *romfs-dirs* 0 *romfs-files* 0
-        *romfs-meta-size* 0 *romfs-data-off* 0 *romfs-base* 0 *romfs-game-len* (min len romfs-game-max))
+  (setq *romfs-kind* +romfs-none+ *romfs-layered* 0 *romfs-size* 0 *romfs-h* 0 *romfs-n* 0 *romfs-dirs* 0
+        *romfs-files* 0 *romfs-meta-size* 0 *romfs-data-off* 0 *romfs-base* 0
+        *romfs-game-len* (min len romfs-game-max))
   (dotimes (i *romfs-game-len*) (setf (aref *romfs-game* i) (mem-read 8 (+ dir i))))
-  (let* ((top *stage-top*) (p (romfs-stage-romfs 4)) (h 0))
-    (declare (type (signed-byte 32) h))
-    (put-literal (+ p *romfs-path-len*) ".bin")
-    (setq h (host-file-open p (+ *romfs-path-len* 4)))
+  (let* ((has-mods (romfs-any-mod-romfs-p)) (top *stage-top*) (p (romfs-stage-romfs 4)) (plen *romfs-path-len*) (h 0))
+    (declare (type u32 has-mods top p plen) (type (signed-byte 32) h))
+    (put-literal (+ p plen) ".bin")
+    (setq h (host-file-open p (+ plen 4)))
     (setq *stage-top* top)
     (cond
       ((>= h 0)
-       (setq *romfs-kind* +romfs-image+ *romfs-h* (+ h 1) *romfs-size* (wrap 64 (max 0 (host-file-size h)))))
+       (setq *romfs-kind* +romfs-image+ *romfs-h* (+ h 1) *romfs-size* (wrap 64 (max 0 (host-file-size h))))
+       (when (and (= has-mods 1) (/= (romfs-build-layered +romfs-image+ *romfs-size*) 0))
+         (say 0 "fs: RomFS image tables could not be layered; using base romfs.bin without mods")))
+      ((= has-mods 1)
+       (when (/= (romfs-build-layered +romfs-built+ 0) 0)
+         (say 0 "fs: could not build layered RomFS: no RomFS")))
       ((/= (romfs-count) 0)
        (say 0 "fs: a path in the game's romfs/ passes the kit's " (udec romfs-path-max) " bytes: no RomFS"))
       ((= *rc-nodes* 1) nil)
@@ -540,10 +1091,15 @@
       ((/= (romfs-list) 0)
        (say 0 "fs: the game's romfs/ changed while it was read: no RomFS"))
       (t (romfs-layout) (setq *romfs-kind* +romfs-built+))))
-  (case *romfs-kind*
-    (1 (say 1 "fs: the RomFS: romfs.bin, " (udec *romfs-size*) " bytes"))
-    (2 (say 1 "fs: the RomFS: made from romfs/, " (udec *romfs-dirs*) " folders, " (udec *romfs-files*) " files, "
-            (udec *romfs-size*) " bytes"))
+  (cond
+    ((= *romfs-layered* 1)
+     (say 1 "fs: the RomFS: layered, " (udec *romfs-dirs*) " folders, " (udec *romfs-files*) " files, "
+          (udec *romfs-size*) " bytes"))
+    ((= *romfs-kind* +romfs-image+)
+     (say 1 "fs: the RomFS: romfs.bin, " (udec *romfs-size*) " bytes"))
+    ((= *romfs-kind* +romfs-built+)
+     (say 1 "fs: the RomFS: made from romfs/, " (udec *romfs-dirs*) " folders, " (udec *romfs-files*) " files, "
+          (udec *romfs-size*) " bytes"))
     (t (setq *romfs-n* 0) (say 1 "fs: the game has no RomFS (no romfs.bin, nothing in romfs/)")))
   nil)
 
@@ -551,12 +1107,24 @@
   "the RomFS of the program's NSP or XCI (src/os/horizon/loader/dump.lisp): its NCA's, decrypted as it is read"
   (romfs-close-open)
   (when (/= *romfs-h* 0) (host-file-close (- *romfs-h* 1)))
-  (setq *romfs-kind* +romfs-none+ *romfs-size* 0 *romfs-h* 0 *romfs-n* 0 *romfs-dirs* 0 *romfs-files* 0
-        *romfs-meta-size* 0 *romfs-data-off* 0 *romfs-base* 0 *romfs-game-len* 0)
-  (if (= *dump-romfs* 1)
-      (progn (setq *romfs-kind* +romfs-dump+ *romfs-size* *dump-romfs-size*)
-             (say 1 "fs: the RomFS: the dump's, " (udec *romfs-size*) " bytes, read in place"))
-      (say 1 "fs: the dump's program has no RomFS"))
+  (setq *romfs-kind* +romfs-none+ *romfs-layered* 0 *romfs-size* 0 *romfs-h* 0 *romfs-n* 0 *romfs-dirs* 0
+        *romfs-files* 0 *romfs-meta-size* 0 *romfs-data-off* 0 *romfs-base* 0 *romfs-game-len* 0)
+  (let ((has-mods (romfs-any-mod-romfs-p)))
+    (declare (type u32 has-mods))
+    (cond
+      ((= *dump-romfs* 1)
+       (setq *romfs-kind* +romfs-dump+ *romfs-size* *dump-romfs-size*)
+       (if (and (= has-mods 1) (= (romfs-build-layered +romfs-dump+ *dump-romfs-size*) 0))
+           (say 1 "fs: the RomFS: layered over dump, " (udec *romfs-dirs*) " folders, " (udec *romfs-files*)
+                " files, " (udec *romfs-size*) " bytes")
+           (progn
+             (when (= has-mods 1)
+               (say 0 "fs: dump RomFS tables could not be layered; using base dump without mods"))
+             (say 1 "fs: the RomFS: the dump's, " (udec *romfs-size*) " bytes, read in place"))))
+      ((and (= has-mods 1) (= (romfs-build-layered +romfs-none+ 0) 0))
+       (say 1 "fs: the RomFS: layered (mods only), " (udec *romfs-dirs*) " folders, " (udec *romfs-files*)
+            " files, " (udec *romfs-size*) " bytes"))
+      (t (say 1 "fs: the dump's program has no RomFS"))))
   nil)
 
 (defun romfs-init-nro ()
@@ -564,40 +1132,48 @@
    from the NRO's file, at its offset there"
   (romfs-close-open)
   (when (/= *romfs-h* 0) (host-file-close (- *romfs-h* 1)))
-  (setq *romfs-kind* +romfs-none+ *romfs-size* 0 *romfs-h* 0 *romfs-n* 0 *romfs-dirs* 0 *romfs-files* 0
-        *romfs-meta-size* 0 *romfs-data-off* 0 *romfs-base* 0 *romfs-game-len* 0)
+  (setq *romfs-kind* +romfs-none+ *romfs-layered* 0 *romfs-size* 0 *romfs-h* 0 *romfs-n* 0 *romfs-dirs* 0
+        *romfs-files* 0 *romfs-meta-size* 0 *romfs-data-off* 0 *romfs-base* 0 *romfs-game-len* 0)
   (let* ((top *stage-top*) (p (stage-alloc *nro-path-len*)) (h 0))
-    (declare (type u32 p) (type (signed-byte 32) h))
+    (declare (type u32 top p) (type (signed-byte 32) h))
     (dotimes (k *nro-path-len*) (mem-write 8 (+ p k) (aref *nro-path* k)))
     (setq h (host-file-open p *nro-path-len*))
     (setq *stage-top* top)
     (if (< h 0)
         (say 0 "fs: the NRO's file could not be opened again for its RomFS (" (hex (wrap 32 h) 8) "): no RomFS")
-        (progn (setq *romfs-kind* +romfs-image+ *romfs-h* (+ h 1) *romfs-size* *nro-romfs-size* *romfs-base* *nro-romfs-off*)
-               (say 1 "fs: the RomFS: the NRO's, " (udec *romfs-size*) " bytes at " (udec *romfs-base*) " of its file")))
+        (progn
+          (setq *romfs-kind* +romfs-image+ *romfs-h* (+ h 1) *romfs-size* *nro-romfs-size*
+                *romfs-base* *nro-romfs-off*)
+          (if (and (= (romfs-any-mod-romfs-p) 1) (= (romfs-build-layered +romfs-image+ *nro-romfs-size*) 0))
+              (say 1 "fs: the RomFS: layered over NRO, " (udec *romfs-dirs*) " folders, " (udec *romfs-files*)
+                   " files, " (udec *romfs-size*) " bytes")
+              (say 1 "fs: the RomFS: the NRO's, " (udec *romfs-size*) " bytes at " (udec *romfs-base*) " of its file"))))
     nil))
 
 (defun romfs-file-read (c rel dst n)
   "N bytes of file node C at REL into the wide space at DST -> 0, or -1"
   (declare (type u32 c) (type u64 rel dst n))
-  (when (/= *romfs-open* (+ c 1))
-    (romfs-close-open)
-    (let ((top *stage-top*) (h -1))
-      (declare (type u32 top) (type (signed-byte 32) h))
-      (when (> *mod-dir-len* 0)
-        (let ((mp (romfs-node-mod-path c)))
-          (declare (type u32 mp))
-          (when (/= mp 0) (setq h (host-file-open mp *romfs-path-len*)))
-          (setq *stage-top* top)))
-      (when (< h 0)
-        (let ((p (romfs-node-path c)))
-          (declare (type u32 p))
-          (setq h (host-file-open p *romfs-path-len*))
-          (setq *stage-top* top)))
-      (when (>= h 0) (setq *romfs-open* (+ c 1) *romfs-open-h* (wrap 32 h)))))
-  (if (/= *romfs-open* (+ c 1))
-      (progn (zero-wide dst n) -1)
-      (host-file-to-wide *romfs-open-h* rel dst n)))
+  (let ((src (rn :src c)))
+    (declare (type u32 src))
+    (cond
+      ((= src +rsrc-image+)
+       (host-file-to-wide (- *romfs-h* 1) (+ *romfs-base* (rn64 :src-off c) rel) dst n))
+      ((= src +rsrc-dump+)
+       (romfs-dump-to-wide (+ (rn64 :src-off c) rel) dst n))
+      (t
+       (when (/= *romfs-open* (+ c 1))
+         (romfs-close-open)
+         (let* ((top *stage-top*)
+                (p (if (>= src +rsrc-mod-base+)
+                       (romfs-node-mod-slot-path (- src +rsrc-mod-base+) c)
+                       (romfs-node-path c)))
+                (h (if (/= p 0) (host-file-open p *romfs-path-len*) -1)))
+           (declare (type u32 top p) (type (signed-byte 32) h))
+           (setq *stage-top* top)
+           (when (>= h 0) (setq *romfs-open* (+ c 1) *romfs-open-h* (wrap 32 h)))))
+       (if (/= *romfs-open* (+ c 1))
+           (progn (zero-wide dst n) -1)
+           (host-file-to-wide *romfs-open-h* rel dst n))))))
 
 (defun romfs-read (off dst size)
   "SIZE bytes of the image at OFF into the wide space at DST (the caller
@@ -610,17 +1186,7 @@
       ((= *romfs-kind* +romfs-image+)
        (setq r (host-file-to-wide (- *romfs-h* 1) (+ *romfs-base* off) dst size)))
       ((= *romfs-kind* +romfs-dump+)
-       ;; through the staging area, a piece at a time, as host-file-to-wide
-       (let ((top *stage-top*) (buf (stage-alloc romfs-chunk)))
-         (declare (type u32 top buf))
-         (loop while (> left 0) do
-           (let ((n (min romfs-chunk left)))
-             (declare (type u64 n))
-             (if (= (dump-romfs-read o buf (wrap 32 n)) 0)
-                 (copy-to-wide buf d n)
-                 (progn (zero-wide d n) (setq r -1)))
-             (setq o (+ o n) d (+ d n) left (- left n))))
-         (setq *stage-top* top)))
+       (setq r (romfs-dump-to-wide off dst size)))
       (t
         (loop while (> left 0) do
           (let ((n 0))
