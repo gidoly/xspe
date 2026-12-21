@@ -161,6 +161,11 @@
 (defparameter *pmc* (make-dev))
 (defparameter *misc* (make-dev))
 (defparameter *pinmux* (make-dev))
+(declaim (type u32 *kfuse-keyaddr* *kfuse-curaddr*)
+         (type (simple-array (unsigned-byte 32) (144)) *kfuse-keys*))
+(defparameter *kfuse-keyaddr* 0)
+(defparameter *kfuse-curaddr* 0)
+(defparameter *kfuse-keys* (make-array 144 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *fuse* (make-dev))
 (defparameter *bpcache* (make-dev))     ; the BPMP's cache controller
 (defparameter *gic* (make-gic))
@@ -327,12 +332,15 @@
   ;; 12.6.178, 12.4.8)
   (setf (dev-reg *pmc* #x2D4) 1)
   (setf (dev-reg *misc* #x804) (logior (ash 2 16) (ash #x21 8) (ash 1 4)))
-  ;; the fuses: SKU_INFO (110h) 83h, the Switch's T210 (ODIN): Minerva checks it ([HEKATE]
-  ;; modules/hekate_libsys_minerva, mtc_mc_emc_regs.h SKU_ODIN)
+  ;; the fuses: FUSE_FUSECTRL starts in STATE_IDLE (4 << 16); SKU_INFO (110h) 83h, the Switch's T210 (ODIN):
+  ;; Minerva checks it ([HEKATE] modules/hekate_libsys_minerva, mtc_mc_emc_regs.h SKU_ODIN)
+  (setf (dev-reg *fuse* #x000) #x00040000)
   (setf (dev-reg *fuse* #x110) #x83)
   ;; RESERVED_ODM4 (1D8h): 204h, an Icosa (hardware type bit 2) in production (state bit 9), DRAM id 0;
   ;; Atmosphere's fusee decodes these and stops on an undefined type ([AMS] libexosphere fuse_api.cpp)
   (setf (dev-reg *fuse* #x1D8) #x204)
+  (setq *kfuse-keyaddr* 0 *kfuse-curaddr* 0)
+  (dotimes (i 144) (setf (aref *kfuse-keys* i) 0))
   ;; the USB clocks the boot ROM leaves (its RCM speaks USB): PLLU_BASE (C0h) enabled, DIVP 1, DIVN 25, DIVM 2
   ;; (480 MHz from 38.4 MHz), and UTMIP_PLL_CFG0 (480h) DIVN 25 (23:16), DIVM 1 (15:8). Horizon's boot
   ;; checks these values and reboots when they differ ([AMS] boot_check_clock.cpp); that the boot ROM sets
@@ -1016,6 +1024,105 @@
         (t (dev-store *rtc* off v mask)))
   nil)
 
+;;; ---- FUSE (7000_F800h) and KFUSE (7000_FC00h) ------------------------------------------------
+
+(defun fuse-locked-p ()
+  "true when FUSE_DISABLEREGPROGRAM (02Ch bit 0) or FUSE_WRITE_ACCESS_SW (030h bit 0) locks writes"
+  (or (logbitp 0 (dev-reg *fuse* #x02C))
+      (logbitp 0 (dev-reg *fuse* #x030))))
+
+(defun fuse-read (off)
+  "read a T210 FUSE register at OFF (0..3FFh; UNVERIFIED live boot)"
+  (declare (type u32 off))
+  (cond ((and (>= off #x1A4) (<= off #x1B0) (logbitp 0 (dev-reg *fuse* #x028)))
+         #xFFFFFFFF)
+        ((= off #x000) #x00040000)
+        ((= off #x030)
+         (let ((v (dev-reg *fuse* #x030)))
+           (if (or (logbitp 0 v) (logbitp 0 (dev-reg *fuse* #x02C)))
+               (logior v (ash 1 16))
+               v)))
+        (t (dev-read *fuse* off))))
+
+(defun fuse-ctrl-exec (cmd)
+  "execute a T210 FUSE_FUSECTRL command (1=READ, 2=WRITE) synchronously (UNVERIFIED live boot)"
+  (declare (type u32 cmd))
+  (let* ((idx (logand (dev-reg *fuse* #x004) #x7F))
+         (reg-off (+ #x100 (ash idx 2))))
+    (declare (type u32 idx reg-off))
+    (cond ((= cmd 1)
+           (setf (dev-reg *fuse* #x008) (fuse-read reg-off)))
+          ((= cmd 2)
+           (unless (fuse-locked-p)
+             (setf (dev-reg *fuse* reg-off)
+                   (logior (dev-reg *fuse* reg-off) (dev-reg *fuse* #x00C)))))))
+  (setf (dev-reg *fuse* #x000) #x00040000)
+  nil)
+
+(defun fuse-write (off v mask)
+  "write a T210 FUSE register at OFF (0..3FFh; UNVERIFIED live boot)"
+  (declare (type u32 off v mask))
+  (cond ((= off #x000)
+         (unless (fuse-locked-p)
+           (fuse-ctrl-exec (logand (dev-merge 0 v mask) #x3))))
+        ((= off #x004)
+         (dev-store *fuse* #x004 v mask))
+        ((= off #x008)
+         nil)
+        ((= off #x00C)
+         (unless (fuse-locked-p)
+           (dev-store *fuse* #x00C v mask)))
+        ((= off #x024)
+         (unless (logbitp 0 (dev-reg *fuse* #x02C))
+           (dev-store *fuse* #x024 v mask)))
+        ((= off #x028)
+         ;; FUSE_PRIVATEKEYDISABLE: sticky-1 (write-1-to-set)
+         (setf (dev-reg *fuse* #x028) (logior (dev-reg *fuse* #x028) (logand v mask))))
+        ((= off #x02C)
+         ;; FUSE_DISABLEREGPROGRAM: sticky-1
+         (setf (dev-reg *fuse* #x02C) (logior (dev-reg *fuse* #x02C) (logand v mask))))
+        ((= off #x030)
+         ;; FUSE_WRITE_ACCESS_SW: sticky-1 bit 0, locked once DISABLEREGPROGRAM is set
+         (unless (logbitp 0 (dev-reg *fuse* #x02C))
+           (setf (dev-reg *fuse* #x030)
+                 (logior (dev-reg *fuse* #x030) (logand (logand v mask) 1)))))
+        ((and (>= off #x100) (< off #x400))
+         ;; Cached fuse words require bypass mode and unlocked write access
+         (when (and (logbitp 0 (dev-reg *fuse* #x024))
+                    (not (fuse-locked-p)))
+           (dev-store *fuse* off v mask)))
+        (t (dev-store *fuse* off v mask)))
+  nil)
+
+(defun kfuse-read (off)
+  "read a T210 KFUSE register at OFF (0..3FFh; UNVERIFIED live boot)"
+  (declare (type u32 off))
+  (cond ((= off #x080)
+         ;; KFUSE_STATE: DONE (16) | CRCPASS (17) | CURADDR (5:0)
+         (logior #x30000 (logand *kfuse-curaddr* #x3F)))
+        ((= off #x084)
+         ;; KFUSE_ERRCOUNT: RO, 0 errors
+         0)
+        ((= off #x088)
+         *kfuse-keyaddr*)
+        ((= off #x08C)
+         (let* ((addr (logand *kfuse-keyaddr* #xFF))
+                (val (if (< addr 144) (aref *kfuse-keys* addr) 0)))
+           (declare (type u32 addr val))
+           (when (logbitp 16 *kfuse-keyaddr*)
+             (let ((next (if (< addr 143) (+ addr 1) 0)))
+               (declare (type u32 next))
+               (setq *kfuse-keyaddr* (logior (logand *kfuse-keyaddr* #x10000) next))))
+           val))
+        (t 0)))
+
+(defun kfuse-write (off v mask)
+  "write a T210 KFUSE register at OFF (0..3FFh; UNVERIFIED live boot)"
+  (declare (type u32 off v mask))
+  (when (= off #x088)
+    (setq *kfuse-keyaddr* (logand (dev-merge *kfuse-keyaddr* v mask) #x100FF)))
+  nil)
+
 ;;; ---- the bus ---------------------------------------------------------------------------------
 
 (declaim (type (simple-array (unsigned-byte 32) (6144)) *soc-pages-said*) (type u64 *soc-last-unmapped*))
@@ -1187,8 +1294,6 @@
           ((and (>= w #x54480000) (< w #x54490000)) (soc-media-read 2 (logand w #xFFFF)))
           ((and (>= w #x544C0000) (< w #x544D0000)) (soc-media-read 3 (logand w #xFFFF)))
           ((and (>= w #x54500000) (< w #x54540000)) (ttsec-read *tsec* (logand w #x3FFFF)))
-          ;; KFUSE_STATE: the HDCP key fuses read, their CRC passed (DONE 16, CRCPASS 17)
-          ((= w #x7000FC80) #x30000)
           ((and (>= w #x60004000) (< w #x60004600)) (lic-read (logand w #xFFF)))
           ((and (>= w #x60005000) (< w #x60006000)) (tmr-read (logand w #xFFF)))
           ((and (>= w #x60006000) (< w #x60007000)) (car-read (logand w #xFFF)))
@@ -1205,7 +1310,8 @@
           ((and (>= w #x7000E000) (< w #x7000E400)) (rtc-read (logand w #x3FF)))
           ((and (>= w #x7000E400) (< w #x7000F000)) (pmc-read (- w #x7000E400)))
           ((and (>= w #x700F0000) (< w #x700F1000)) (sysctr-read (logand w #xFFF)))
-          ((and (>= w #x7000F800) (< w #x70010000)) (dev-read *fuse* (logand w #x7FF)))
+          ((and (>= w #x7000F800) (< w #x7000FC00)) (fuse-read (logand w #x3FF)))
+          ((and (>= w #x7000FC00) (< w #x70010000)) (kfuse-read (logand w #x3FF)))
           ((and (>= w #x70012000) (< w #x70014000)) (tse-read *se* (logand w #x1FFF)))
           ((or (and (>= w #x70019000) (< w #x7001A000)) (and (>= w #x7001C000) (< w #x7001E000)))
            (tmc-read *mc* (logand w #xFFF)))
@@ -1272,7 +1378,8 @@
           ((and (>= w #x7000E000) (< w #x7000E400)) (rtc-write (logand w #x3FF) v mask))
           ((and (>= w #x7000E400) (< w #x7000F000)) (pmc-write (- w #x7000E400) v mask))
           ((and (>= w #x700F0000) (< w #x700F1000)) (sysctr-write (logand w #xFFF) v mask))
-          ((and (>= w #x7000F800) (< w #x70010000)) (dev-store *fuse* (logand w #x7FF) v mask))
+          ((and (>= w #x7000F800) (< w #x7000FC00)) (fuse-write (logand w #x3FF) v mask))
+          ((and (>= w #x7000FC00) (< w #x70010000)) (kfuse-write (logand w #x3FF) v mask))
           ((and (>= w #x70012000) (< w #x70014000)) (tse-write *se* (logand w #x1FFF) v mask))
           ((or (and (>= w #x70019000) (< w #x7001A000)) (and (>= w #x7001C000) (< w #x7001E000)))
            (tmc-write *mc* (logand w #xFFF) v mask))

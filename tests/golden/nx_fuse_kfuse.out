@@ -1,0 +1,17 @@
+ok FUSE reset defaults: FUSECTRL idle, SKU_INFO 83h, ODM4 204h
+ok FUSE cached write ignored without FUSEBYPASS
+ok FUSECTRL READ latches SKU_INFO into FUSERDATA and returns idle
+ok FUSERDATA ignores software writes
+ok FUSECTRL WRITE is OR-only on cached fuse word
+ok FUSEBYPASS enables direct cached fuse write
+ok FUSE private key readable before PRIVATEKEYDISABLE
+ok PRIVATEKEYDISABLE sticky-1 and masks private keys
+ok WRITE_ACCESS_SW sticky-1 sets status bit 16 and blocks writes
+ok DISABLEREGPROGRAM sticky-1 locks BYPASS/WDATA/cached writes
+ok KFUSE_STATE DONE/CRCPASS and ERRCOUNT 0 are RO
+ok KFUSE_KEYS without AUTOINC holds address and ignores writes
+ok KFUSE_KEYS with AUTOINC advances address
+ok KFUSE_KEYS AUTOINC wraps from 143 to 0
+ok zero unmapped accesses
+nx_fuse_kfuse: all passed
+[exit 0]
