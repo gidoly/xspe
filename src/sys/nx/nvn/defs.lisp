@@ -390,6 +390,14 @@
 (defparameter *nvn-comp-ubo-next* 0)
 (defparameter *nvn-win-hdr-used* 0)    ; 1 once API 231 window color-space/HDR hooks touched metadata past 0x2c/0x148
 
+(defconstant +nvn-sub-progs+ 64)
+(declaim (type (simple-array (unsigned-byte 64) (64)) *nvn-sub-prog*)
+         (type (simple-array (unsigned-byte 64) (384)) *nvn-sub-map*)
+         (type (unsigned-byte 32) *nvn-sub-next*))
+(defparameter *nvn-sub-prog* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nvn-sub-map* (make-array 384 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nvn-sub-next* 0)
+
 (defun nvn-comp-ubo-find (cb alloc)
   "slot index 0..127 for command buffer CB (allocating on ALLOC=1), or 128 if absent"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) alloc))
@@ -523,7 +531,7 @@
   (setq *nvn-gva-next* +nvn-gva-base+ *nvn-scratch-next* 0 *nvn-scratch-mapped* 0
         *nvn-refused* 0 *nvn-words-written* 0 *nvn-submits* 0 *nvn-said* 0 *nvn-said-hi* 0 *nvn-now* 0
         *nvn-device* 0 *nvn-debug-domain* 0 *nvn-cb-active* 0 *nvn-banks-started* 0
-        *nvn-comp-ubo-next* 0 *nvn-win-hdr-used* 0)
+        *nvn-comp-ubo-next* 0 *nvn-win-hdr-used* 0 *nvn-sub-next* 0)
   (dotimes (i +nvn-comp-ubo-cbs+)
     (setf (aref *nvn-comp-ubo-cbs* i) 0
           (aref *nvn-comp-cb-addr* i) 0
@@ -531,6 +539,10 @@
   (dotimes (i (* +nvn-comp-ubo-cbs+ +nvn-comp-ubo-slots+))
     (setf (aref *nvn-comp-ubo-addr* i) 0
           (aref *nvn-comp-ubo-size* i) 0))
+  (dotimes (i +nvn-sub-progs+)
+    (setf (aref *nvn-sub-prog* i) 0))
+  (dotimes (i (* +nvn-sub-progs+ 6))
+    (setf (aref *nvn-sub-map* i) 0))
   nil)
 
 ;;; ---- NVN format -> Maxwell color/depth/vertex format codes (nvn_tic_format.inc, [SCARLETNX]) ---------------

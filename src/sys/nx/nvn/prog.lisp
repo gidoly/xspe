@@ -44,8 +44,81 @@
     (5 (mxv :3d set-pipeline-shader type pixel))
     (otherwise 0)))
 
+(defun nvn-sub-clear (prog)
+  "drop any stored subroutine linkage maps for NVNprogram PROG"
+  (declare (type (unsigned-byte 64) prog))
+  (when (/= prog 0)
+    (dotimes (i +nvn-sub-progs+)
+      (when (= (aref *nvn-sub-prog* i) prog)
+        (setf (aref *nvn-sub-prog* i) 0)
+        (dotimes (st 6)
+          (setf (aref *nvn-sub-map* (+ (* i 6) st)) 0)))))
+  nil)
+
+(defun nvn-sub-slot (prog alloc)
+  "slot index 0..63 for NVNprogram PROG (allocating when ALLOC=1), or +NVN-SUB-PROGS+ if absent"
+  (declare (type (unsigned-byte 64) prog) (type (unsigned-byte 32) alloc))
+  (when (= prog 0) (return-from nvn-sub-slot +nvn-sub-progs+))
+  (dotimes (i +nvn-sub-progs+)
+    (when (= (aref *nvn-sub-prog* i) prog)
+      (return-from nvn-sub-slot i)))
+  (when (= alloc 0) (return-from nvn-sub-slot +nvn-sub-progs+))
+  (let ((slot +nvn-sub-progs+))
+    (declare (type (unsigned-byte 32) slot))
+    (dotimes (i +nvn-sub-progs+)
+      (when (= (aref *nvn-sub-prog* i) 0)
+        (setq slot i)
+        (return)))
+    (when (= slot +nvn-sub-progs+)
+      (setq slot (logand *nvn-sub-next* 63)
+            *nvn-sub-next* (logand (+ *nvn-sub-next* 1) 63)))
+    (setf (aref *nvn-sub-prog* slot) prog)
+    (dotimes (st 6)
+      (setf (aref *nvn-sub-map* (+ (* slot 6) st)) 0))
+    slot))
+
+(defun nvn-sub-get (prog stage)
+  "guest address of the subroutine linkage map bound to PROG's STAGE (0..5), or 0"
+  (declare (type (unsigned-byte 64) prog) (type (unsigned-byte 32) stage))
+  (if (> stage 5)
+      0
+      (let ((slot (nvn-sub-slot prog 0)))
+        (declare (type (unsigned-byte 32) slot))
+        (if (< slot +nvn-sub-progs+)
+            (aref *nvn-sub-map* (+ (* slot 6) stage))
+            0))))
+
+(defun nvn-sub-set (prog stage map)
+  "bind subroutine linkage map guest address MAP to PROG's STAGE (0..5)"
+  (declare (type (unsigned-byte 64) prog map) (type (unsigned-byte 32) stage))
+  (when (<= stage 5)
+    (let ((slot (nvn-sub-slot prog 1)))
+      (declare (type (unsigned-byte 32) slot))
+      (when (< slot +nvn-sub-progs+)
+        (setf (aref *nvn-sub-map* (+ (* slot 6) stage)) map))))
+  nil)
+
+(defun nvn-prg-stage-cb1 (prog stage)
+  "GPU address of PROG's compiler constant bank 1 for STAGE (0..5), or 0 if inactive"
+  (declare (type (unsigned-byte 64) prog) (type (unsigned-byte 32) stage))
+  (if (or (= prog 0) (> stage 5))
+      0
+      (let ((addr (nr64 (+ prog +prg-stage-base+ (* 8 stage))))
+            (cb-on (nr8 (+ prog +prg-cb-on+))))
+        (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 8) cb-on))
+        (if (or (= addr 0) (not (logbitp stage cb-on)))
+            0
+            (let ((delta (cond ((= stage +nvn-stage-vertex+)
+                                (sext 32 (nr32 (+ prog +prg-vs-cb-off+))))
+                               ((= stage +nvn-stage-compute+)
+                                (sext 32 (nr32 (+ prog +prg-comp-cb-off+))))
+                               (t (nvn-prg-read-u24 (+ prog +prg-gfx-cb-off+ (* 3 (- stage 1))))))))
+              (declare (type (signed-byte 64) delta))
+              (wrap 64 (+ (the (signed-byte 64) addr) delta)))))))
+
 (defun nvn-program-initialize (prog dev)
   (declare (type (unsigned-byte 64) prog dev))
+  (nvn-sub-clear prog)
   (nvn-zero prog +prg-bytes+)
   (nw32 (+ prog +prg-magic+) +nvn-magic-prg+)
   (nw64 (+ prog +prg-device+) dev)
@@ -55,6 +128,7 @@
 
 (defun nvn-program-finalize (prog)
   (declare (type (unsigned-byte 64) prog))
+  (nvn-sub-clear prog)
   (nw32 (+ prog +prg-magic+) 0)
   nil)
 
@@ -132,6 +206,7 @@
     (return-from nvn-program-set-shaders-at 0))
   (when (and (> count 0) (= stage-data 0))
     (return-from nvn-program-set-shaders-at 0))
+  (nvn-sub-clear prog)
   (let ((ok 1)
         (sub-mask 0)
         (cb-on (nr8 (+ prog +prg-cb-on+))))

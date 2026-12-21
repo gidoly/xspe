@@ -95,11 +95,15 @@
 (nvn-zero +o+ #x120)
 (nw32 +o+ #xFABFFABC)
 (nw32 (+ +o+ 4) 0)
+(nw32 (+ +o+ 20) 80)
 (nw64 (+ +o+ #x100) +o+)
 (let ((ok-sub (trap "nvnProgramSetSubroutineLinkage" +p+ 1 (+ +o+ #x100))))
   (nw32 (+ +o+ 4) 1)
-  (show "subroutine linkage with stage 0 subroutines (valid, wrong stage)"
-        ok-sub (trap "nvnProgramSetSubroutineLinkage" +p+ 1 (+ +o+ #x100))))
+  (let ((bad-stage (trap "nvnProgramSetSubroutineLinkage" +p+ 1 (+ +o+ #x100))))
+    (nw32 (+ +o+ 4) 0)
+    (nw32 (+ +o+ 20) 40)
+    (show "subroutine linkage with stage 0 subroutines (valid, wrong stage, truncated)"
+          ok-sub bad-stage (trap "nvnProgramSetSubroutineLinkage" +p+ 1 (+ +o+ #x100)))))
 (show "scratch bytes, subtile size" (trap "nvnProgramGetScratchBytesPerWarp" +p+) (trap "nvnProgramGetSubtileSize" +p+))
 (trap "nvnProgramGetShaderGroupHandle" +p+)
 

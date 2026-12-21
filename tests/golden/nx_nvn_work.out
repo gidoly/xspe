@@ -11,12 +11,12 @@ ok pause, resume, end: (0 1 0)
 ok copy commands: 85
 ok downsample: the whole texture: (16843009 16843025 16843041 16843057 16843073 16843089 16843105 16843121)
 ok downsample view: mip 1 dimensions and level offset: (4 2 3405643777)
-nvn: ClearTexture cannot clear colour targets of this format: not run
-ok clear texture: event count and slice addresses: (4 T T T)
+ok clear texture: event count and slice addresses: (5 T T T T)
 ok clear texture: rect, mask and UI values: (4 2 16 8 15 T T 5 17 34 51 68)
+ok clear texture: depth/stencil format, values, mask and zt-select restore: (20 1056964608 90 3 0)
 ok clear texture: MME shadow RAM restored RT and clear colour: (T 128 64 213 1 8388608 17 68)
 ok timestamp top counter report/clear: (0 0)
-ok work null/empty guards emit nothing: 272
+ok work null/empty guards emit nothing: 319
 lookups: 39 names, 0 give 0
 nvn: a mesh draw is work of the Switch 2's GPU: not run
 nvn: push constants are work of the Switch 2's GPU: not run

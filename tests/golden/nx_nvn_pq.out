@@ -5,8 +5,7 @@ nvn: ProgramSetShaders refused control header magic 0x00000BAD ver 0 fmt 0 (expe
 SetShadersExt over 2 entries (bad control at #x18), SetShaders over the same: 0 1
 sample shading 2: 2
 subroutine linkage without subroutines (1, 0 and 7 maps): 0 0 0
-nvn: a program's subroutine linkage, which xspe keeps no record of yet (the first; the others are not said)
-subroutine linkage with stage 0 subroutines (valid, wrong stage): 1 0
+subroutine linkage with stage 0 subroutines (valid, wrong stage, truncated): 1 0 0
 nvn: a program's scratch bytes asked for, and made up: no ray tracing yet
 scratch bytes, subtile size: 1000 0
 nvn: a program's shader group handles asked for: no ray tracing yet
