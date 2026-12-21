@@ -768,7 +768,7 @@
 
 ;; Horizon edge-case checks: hid six-axis slots, vibration permission, NpadId validation, nifm Cancel event
 (let ((hid (open-service "hid")))
-  (let* ((req-h (os.horizon.service::nifm-request-new 0))
+  (let* ((req-h (os.horizon.service::nifm-request-new 0 0))
          (req-obj (- req-h 1))
          (req-slot (aref os.horizon.service::*obj-data* req-obj))
          (req (os.horizon.service::session-new req-obj))
