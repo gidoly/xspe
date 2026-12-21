@@ -195,7 +195,8 @@
   (let ((slot (handle-object debug-handle handle-debug)))
     (declare (type (unsigned-byte 32) slot) (ignorable flags thread-ids))
     (cond ((= slot handle-none) rc-invalid-handle)
-          ((< num-thread-ids 0) rc-out-of-range)
+          ((or (< num-thread-ids 0) (> num-thread-ids #x10000)) rc-out-of-range)
+          ((and (> num-thread-ids 0) (/= (vm-readable-len thread-ids (* 8 num-thread-ids)) (* 8 num-thread-ids))) rc-invalid-pointer)
           (t
            (setf (aref *dbg-broken* slot) 0)
            rc-ok))))
@@ -291,6 +292,7 @@
     (cond ((= slot handle-none) rc-invalid-handle)
           ((= size 0) rc-ok)
           ((<= (wrap 64 (+ address size)) address) rc-invalid-current-memory)
+          ((<= (wrap 64 (+ buffer size)) buffer) rc-invalid-pointer)
           ((/= (vm-readable-len address size) size) rc-invalid-current-memory)
           ((not (vm-writable buffer size)) rc-invalid-pointer)
           (t
@@ -305,6 +307,7 @@
     (cond ((= slot handle-none) rc-invalid-handle)
           ((= size 0) rc-ok)
           ((<= (wrap 64 (+ address size)) address) rc-invalid-current-memory)
+          ((<= (wrap 64 (+ buffer size)) buffer) rc-invalid-pointer)
           ((/= (vm-readable-len buffer size) size) rc-invalid-pointer)
           ((not (vm-writable address size)) rc-invalid-current-memory)
           (t
@@ -357,6 +360,7 @@
     (cond ((= slot handle-none) rc-invalid-handle)
           ((or (< priority 0) (> priority 63)) rc-invalid-priority)
           ((or (< core-id 0) (>= core-id +cores+)) rc-invalid-core-id)
+          ((/= (logand main-thread-stack-size +page-mask+) 0) rc-invalid-size)
           ((/= (aref *cproc-started* slot) 0) rc-invalid-state)
           (t
            (setf (aref *cproc-started* slot) 1

@@ -67,9 +67,11 @@
            (r-brk (call-svc *t0* #'svc-break-debug-process dh))
            (re2 (call-svc *t0* #'svc-get-debug-event +ev+ dh))
            (ev2-type (wr32 +ev+))
+           (r-cont-rng (call-svc *t0* #'svc-continue-debug-event dh 0 0 #x10001))
+           (r-cont-ptr (call-svc *t0* #'svc-continue-debug-event dh 0 #xDEADBEEF 1))
            (r-cont (call-svc *t0* #'svc-continue-debug-event dh 0 0 0)))
-      (format t "dbg=~X fut=(~X tid-eq=~D) ev1=(~X type=~D pid=~X) empty=~X brk=~X ev2=(~X type=~D) cont=~X~%"
-              r-dbg r-fut (if (= ftid tid) 1 0) re1 ev1-type ev1-pid re-empty r-brk re2 ev2-type r-cont)))
+      (format t "dbg=~X fut=(~X tid-eq=~D) ev1=(~X type=~D pid=~X) empty=~X brk=~X ev2=(~X type=~D) cont=~X bad-cont=(~X ~X)~%"
+              r-dbg r-fut (if (= ftid tid) 1 0) re1 ev1-type ev1-pid re-empty r-brk re2 ev2-type r-cont r-cont-rng r-cont-ptr)))
 
   ;; 3. QueryDebugProcessMemory (0x69), Write/ReadDebugProcessMemory (0x6B, 0x6A)
   (ww64 +rwsrc+ #x1122334455667788)
@@ -77,9 +79,11 @@
   (let ((rq (call-svc *t0* #'svc-query-debug-process-memory +minfo+ 0 dh +rwsrc+))
         (m-base (wr64 +minfo+)) (m-perm (wr32 (+ +minfo+ 24)))
         (rw-w (call-svc *t0* #'svc-write-debug-process-memory dh +rwsrc+ +rwdst+ 16))
-        (rw-r (call-svc *t0* #'svc-read-debug-process-memory +buf+ dh +rwdst+ 16)))
-    (format t "dbgmem q=(~X base=~X perm=~D) wr=~X rd=~X v0=~X v1=~X~%"
-            rq m-base m-perm rw-w rw-r (wr64 +buf+) (wr64 (+ +buf+ 8))))
+        (rw-r (call-svc *t0* #'svc-read-debug-process-memory +buf+ dh +rwdst+ 16))
+        (rw-w-wrap (call-svc *t0* #'svc-write-debug-process-memory dh #xFFFFFFFFFFFFFFF8 +rwdst+ 16))
+        (rw-r-wrap (call-svc *t0* #'svc-read-debug-process-memory #xFFFFFFFFFFFFFFF8 dh +rwdst+ 16)))
+    (format t "dbgmem q=(~X base=~X perm=~D) wr=~X rd=~X wrap=(~X ~X) v0=~X v1=~X~%"
+            rq m-base m-perm rw-w rw-r rw-w-wrap rw-r-wrap (wr64 +buf+) (wr64 (+ +buf+ 8))))
 
   ;; 4. GetDebugThreadContext (0x67), SetDebugThreadContext (0x68), GetDebugThreadParam (0x6D)
   (setf (aref (a64-x (cpu *t0*)) 5) #xCAFEBABE12345678)
@@ -102,11 +106,12 @@
        (ph (wrap 32 (xreg *t0* 1)))
        (rbad-prio (call-svc *t0* #'svc-start-process ph 99 0 #x10000))
        (rbad-core (call-svc *t0* #'svc-start-process ph 44 99 #x10000))
+       (rbad-stk (call-svc *t0* #'svc-start-process ph 44 0 #x1234))
        (rok (call-svc *t0* #'svc-start-process ph 44 0 #x10000))
        (rdup (call-svc *t0* #'svc-start-process ph 44 0 #x10000))
        (rdbg2 (call-svc *t0* #'svc-debug-active-process 0 #x52))
        (dh2 (wrap 32 (xreg *t0* 1))))
-  (format t "proc create=~X bad-prio=~X bad-core=~X start=~X dup=~X dbg-child=~X~%"
-          rcp rbad-prio rbad-core rok rdup rdbg2)
+  (format t "proc create=~X bad-prio=~X bad-core=~X bad-stk=~X start=~X dup=~X dbg-child=~X~%"
+          rcp rbad-prio rbad-core rbad-stk rok rdup rdbg2)
   (handle-close dh2)
   (handle-close ph))
