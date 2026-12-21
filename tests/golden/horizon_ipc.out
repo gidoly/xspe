@@ -170,6 +170,8 @@ buf flags & auto (mapped): 145 0 20 0
 buf auto (fallback to X): 40 48 145
 misplaced C receive list: InvalidCombination: E801
    00000004 0020080A
+rloff=2 raw-end > rq-size: E801
+special header rq-size < 12: E801
 ConnectToNamedPort "set": 0, handle 48002
 domain 9 objects: InvalidInObjectCount: 0
    00000000 0000000C 00000000 00000000 00000000 00000000 00000000 00000000 4F434653 00000000 0001D60A 00001234

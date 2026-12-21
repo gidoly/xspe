@@ -234,6 +234,13 @@
 (put32 (+ +msg+ 4) (logior (logand (wr32 (+ +msg+ 4)) (lognot (ash #x7FF 20))) (ash 2 20)))
 (send *set* "misplaced C receive list: InvalidCombination" 2)
 
+;; small rloff must not bypass raw-end > rq-size, and special header requires rq-size >= 12
+(request 4 0 '(1 2))
+(put32 (+ +msg+ 4) (logior (logand (wr32 (+ +msg+ 4)) (lognot (ash #x7FF 20))) (ash 2 20)))
+(format t "rloff=2 raw-end > rq-size: ~X~%" (ipc-request *set* +msg+ 16))
+(request 4 0 '() :pid t)
+(format t "special header rq-size < 12: ~X~%" (ipc-request *set* +msg+ 8))
+
 ;; domain message with 9 input objects on a live domain object: InvalidInObjectCount
 (let ((d (connect "set")))
   (request 5 0 '())
