@@ -182,24 +182,25 @@
           (cur-p best-p)
           (won nil))
       (dolist (f try-forms (values cur-c cur-p won))
-        (multiple-value-bind (rc rp)
-            (cover f kind cover-leaves (or memo (make-hash-table :test 'equal)))
-          (when rc
-            (let ((c (port-plan-cost rp rc kind)))
-              (cond
-                ((and cur-c (>= c cur-c))
-                 (port-bump-stat :cost-rejected))
-                ((port-prove-plan orig-expr kind width rp
-                                  :fields fields :reg-width reg-width
-                                  :slots slots :isa isa :guards-fn guards-fn)
-                 (setq cur-c c cur-p rp won t)
-                 (case engine
-                   (:feg   (port-bump-stat :feg-wins))
-                   (:fuse  (port-bump-stat :fuse-wins))
-                   (:holes (port-bump-stat :holes-wins))
-                   (:stoke (port-bump-stat :stoke-wins))))
-                (t
-                 (port-bump-stat :proof-rejected)))))))))
+        (unless (and cur-c (equal f orig-expr))
+          (multiple-value-bind (rc rp)
+              (cover f kind cover-leaves (or memo (make-hash-table :test 'equal)))
+            (when rc
+              (let ((c (port-plan-cost rp rc kind)))
+                (cond
+                  ((and cur-c (>= c cur-c))
+                   (port-bump-stat :cost-rejected))
+                  ((port-prove-plan orig-expr kind width rp
+                                    :fields fields :reg-width reg-width
+                                    :slots slots :isa isa :guards-fn guards-fn)
+                   (setq cur-c c cur-p rp won t)
+                   (case engine
+                     (:feg   (port-bump-stat :feg-wins))
+                     (:fuse  (port-bump-stat :fuse-wins))
+                     (:holes (port-bump-stat :holes-wins))
+                     (:stoke (port-bump-stat :stoke-wins))))
+                  (t
+                   (port-bump-stat :proof-rejected))))))))))
 
   ;; ---- Extended flat e-graph tree rewriter (wrap W and sext W modular cones) ----
 
@@ -253,28 +254,29 @@
       (setf (gethash expr rmemo) res)
       res))
 
-  (defun port-feg-candidates (expr)
+  (defun port-feg-candidates (expr &optional (rmemo (make-hash-table :test 'equal)))
     "Candidate rewritten forms of EXPR from the flat e-graph (including sext W cones)."
-    (let ((out nil)
-          (rec (port-feg-rewrite-tree expr)))
-      (unless (equal rec expr) (push rec out))
+    (let ((out nil))
       (cond
-        ((and (port-feg-cone-p rec) (port-feg-op-p (third rec)))
-         (let ((cone (car rec)) (w (second rec)))
-           (dolist (a (feg-rewrite-alts (third rec) :width w :rounds 4 :max-nodes 4096 :max-alts 4))
+        ((and (port-feg-cone-p expr) (port-feg-op-p (third expr)))
+         (let* ((cone (car expr)) (w (second expr))
+                (cleaned (port-feg-clean-body (third expr) rmemo)))
+           (dolist (a (if (port-feg-op-p cleaned)
+                          (feg-rewrite-alts cleaned :width w :rounds 4 :max-nodes 4096 :max-alts 4)
+                          (list cleaned)))
              (let ((wa (list cone w a)))
-               (unless (or (equal wa expr) (member wa out :test #'equal))
-                 (push wa out))))))
-        ((and (consp rec) (eq (car rec) :static) (= (length rec) 4))
-         (let ((test (second rec)) (ta (third rec)) (tb (fourth rec)))
-           (dolist (aa (port-feg-candidates ta))
-             (let ((s (list :static test aa tb)))
-               (unless (or (equal s expr) (member s out :test #'equal))
-                 (push s out))))
-           (dolist (bb (port-feg-candidates tb))
-             (let ((s (list :static test ta bb)))
-               (unless (or (equal s expr) (member s out :test #'equal))
-                 (push s out)))))))
+               (unless (or (equal wa expr) (member wa out :test #'equal)) (push wa out))))))
+        (t
+         (let ((rec (port-feg-rewrite-tree expr rmemo)))
+           (unless (equal rec expr) (push rec out))
+           (when (and (consp rec) (eq (car rec) :static) (= (length rec) 4))
+             (let ((test (second rec)) (ta (third rec)) (tb (fourth rec)))
+               (dolist (aa (port-feg-candidates ta rmemo))
+                 (let ((s (list :static test aa tb)))
+                   (unless (or (equal s expr) (member s out :test #'equal)) (push s out))))
+               (dolist (bb (port-feg-candidates tb rmemo))
+                 (let ((s (list :static test ta bb)))
+                   (unless (or (equal s expr) (member s out :test #'equal)) (push s out)))))))))
       (nreverse out)))
 
   ;; ---- Pure integer eligibility & subterm collection (for Pieces 4 & 5) ----
@@ -380,7 +382,7 @@
      candidates for ORIG-EXPR, accepting a candidate ONLY if it is strictly
      cheaper under the host cost model (Piece 1) and proved equivalent by
      PROVE-SAME (Piece 3). Returns (values best-c best-p)."
-    (unless (isel-superopt-enabled-p)
+    (when (or (not (isel-superopt-enabled-p)) (eql best-c 0))
       (return-from port-improve-cover (values best-c best-p)))
     (let* ((pure-cacheable (or (null guards-fn)
                                (multiple-value-bind (ls pure)
@@ -399,7 +401,9 @@
                          fields))
             (rw (or reg-width width)))
         (flet ((offer (cand engine)
-                 (unless (equal cand orig-expr)
+                 (unless (or (equal cand orig-expr)
+                             (and (consp cand) (eq (car cand) 'wrap) (eql (second cand) width)
+                                  (equal (third cand) orig-expr)))
                    (multiple-value-bind (nc np won)
                        (port-select-cheaper orig-expr kind width cur-c cur-p cand engine
                                             :memo use-memo :cover-leaves cover-leaves
@@ -410,7 +414,11 @@
           ;; 1. Piece 2: demanded-bit simplification + flat e-graph + Ruler rules
           (let ((dexpr (fuse-simplify-demanded orig-expr)))
             (offer dexpr :fuse)
-            (dolist (cand (port-feg-candidates (if (eq kind :effect) dexpr (list 'wrap width dexpr))))
+            (dolist (cand (port-feg-candidates
+                            (if (or (eq kind :effect)
+                                    (and (consp dexpr) (member (car dexpr) '(wrap sext :static))))
+                                dexpr
+                                (list 'wrap width dexpr))))
               (offer cand :feg)))
           ;; 2. Piece 4: O(1) snippet DB + constant-hole templates (for pure modular exprs)
           (when (and (not (eq kind :effect)) (member width '(8 16 32 64)))

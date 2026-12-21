@@ -199,6 +199,7 @@
      ((name reason) ...) the others, and the instructions some of whose variants (or cases the cover has
      no plan for) were dropped, with the first reason (a partial plan: the dropped guards run in the
      interpreter; \"trivial: \" when each variant kept writes nothing, AUTO-PAIR-TRIVIAL-P)"
+    (when (isel-superopt-enabled-p) (ensure-inferred-rules))
     (let* ((*auto-pair-limit* limit)
            ;; a trap on what an instruction reads is a guard, not a refusal: the plan writes the conditions,
            ;; (:trap), and the recompiler leaves the instruction to the interpreter where they hold

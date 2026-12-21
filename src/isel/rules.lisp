@@ -219,7 +219,19 @@
       (values rules nc nd np nr)))
 
   (defun ensure-inferred-rules ()
-    "Populate *FEG-INFERRED-RULES* once per process with SAT-proved Ruler rules."
+    "Populate *FEG-INFERRED-RULES* once per process with SAT-proved Ruler rules,
+     cached in the build's search-cache so workers do not re-prove the same constant rules."
     (unless *feg-inferred-rules-ready*
-      (install-inferred-rules :nin 2 :width 16 :max-cost 2 :max-cands 256 :max-rules 24 :bmi1 t))
+      (let* ((file #+ctil (let ((d (%setting "search-cache")))
+                            (and d (plusp (length d))
+                                 (format nil "~A/feg-rules-~16,'0X.lisp" d
+                                         (core::fnv1a-64 (core::worker-print (list :r1 2 16 2 256 24 t *feg-core-rules*))))))
+                   #-ctil nil)
+             (kept (and file (%cache-read file))))
+        (if kept
+            (setq *feg-inferred-rules* (core::worker-read kept)
+                  *feg-inferred-rules-ready* t)
+            (progn
+              (install-inferred-rules :nin 2 :width 16 :max-cost 2 :max-cands 256 :max-rules 24 :bmi1 t)
+              (when file (%cache-write file (core::worker-print *feg-inferred-rules*)))))))
     *feg-inferred-rules*)

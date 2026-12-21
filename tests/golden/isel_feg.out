@@ -9,4 +9,5 @@ feg rewrite not-add-1: T
 feg congruence xor-cancel: 0 (cost 0)
 feg const-fold-64: 100 (cost 0)
 feg scale-10k: ok (T)
+feg saturate memo: ok (T)
 [exit 0]

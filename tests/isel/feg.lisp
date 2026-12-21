@@ -43,3 +43,11 @@
                        :rounds 8 :max-nodes 10000)))
   (format t "feg scale-10k: ok (~A)~%"
           (and (> (third r) 0) (<= (fourth r) 10000))))
+
+;; Default-rules FEG saturation memo hit and invalidation on *feg-inferred-rules* change
+(let* ((fe '(:and (:not (:var 0)) (:var 1)))
+       (r1 (feg-saturate fe :width 64 :rounds 4 :max-nodes 4096 :max-alts 4))
+       (r2 (feg-saturate fe :width 64 :rounds 4 :max-nodes 4096 :max-alts 4))
+       (r3 (let ((*feg-inferred-rules* (cons '((:and (:var 0) (:var 0)) (:var 0) nil) *feg-inferred-rules*)))
+             (feg-saturate fe :width 64 :rounds 4 :max-nodes 4096 :max-alts 4))))
+  (format t "feg saturate memo: ok (~A)~%" (and (eq r1 r2) (equal r1 r3) (not (eq r1 r3)))))

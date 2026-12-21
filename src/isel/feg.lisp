@@ -288,20 +288,34 @@
                       (5 "+FEG-GOALS+") (t "+FEG-TERMS+")))
         t)))
 
-  (defun feg-saturate (fe &key (rules (append *feg-core-rules* *feg-inferred-rules*))
+  (defvar *feg-sat-memo* (make-hash-table :test 'equal))
+  (defvar *feg-sat-memo-rules* nil)
+
+  (defun feg-saturate (fe &key (rules nil rules-p)
                              (width 64) (rounds *feg-rounds*)
                              (max-nodes *feg-max-nodes*) (max-alts *feg-max-alts*))
     "Saturate FEG expression FE -> (best-fe best-cost nclasses nnodes rounds-run alts), or nil when
      the e-graph's store is full."
-    (fegc-start width max-nodes)
-    (let ((root (feg-put-expr fe)))
-      (feg-put-rules rules)
-      (let* ((nrun (fegc-saturate rounds))
-             (nalts (fegc-extract root max-alts)))
-        (unless (feg-full-p)
-          (list (if (>= (fegc-best-root) 0) (feg-term (fegc-best-root)) nil)
-                (fegc-best-cost) (fegc-classes) (fegc-nodes) nrun
-                (loop for i below nalts collect (feg-term (fegc-alt-root i))))))))
+    (let* ((use-cache (not rules-p))
+           (key (and use-cache (list fe width rounds max-nodes max-alts))))
+      (when use-cache
+        (unless (eq *feg-sat-memo-rules* *feg-inferred-rules*)
+          (clrhash *feg-sat-memo*)
+          (setq *feg-sat-memo-rules* *feg-inferred-rules*))
+        (multiple-value-bind (hit found) (gethash key *feg-sat-memo*)
+          (when found (return-from feg-saturate hit))))
+      (fegc-start width max-nodes)
+      (let ((root (feg-put-expr fe)))
+        (feg-put-rules (if rules-p rules (append *feg-core-rules* *feg-inferred-rules*)))
+        (let* ((nrun (fegc-saturate rounds))
+               (nalts (fegc-extract root max-alts))
+               (res (unless (feg-full-p)
+                      (list (if (>= (fegc-best-root) 0) (feg-term (fegc-best-root)) nil)
+                            (fegc-best-cost) (fegc-classes) (fegc-nodes) nrun
+                            (loop for i below nalts collect (feg-term (fegc-alt-root i)))))))
+          (when (and use-cache (< (hash-table-count *feg-sat-memo*) 4096))
+            (setf (gethash key *feg-sat-memo*) res))
+          res))))
 
   (defun feg-equiv (fe1 fe2 &key (rules (append *feg-core-rules* *feg-inferred-rules*))
                               (width 64) (rounds *feg-rounds*) (max-nodes *feg-max-nodes*))
@@ -312,7 +326,7 @@
       (fegc-saturate rounds)
       (and (not (feg-full-p)) (= (fegc-same r1 r2) 1))))
 
-  (defun feg-rewrite-alts (expr &key (rules (append *feg-core-rules* *feg-inferred-rules*))
+  (defun feg-rewrite-alts (expr &key (rules nil rules-p)
                                   (width 64) (rounds *feg-rounds*)
                                   (max-nodes *feg-max-nodes*) (max-alts *feg-max-alts*))
     "Saturate core expression EXPR in the flat e-graph and return decoded alternative
@@ -320,8 +334,11 @@
     (multiple-value-bind (fe ovec) (feg-encode expr)
       (if (or (integerp fe) (and (consp fe) (eq (car fe) :var)))
           (list expr)
-          (let* ((res (feg-saturate fe :rules rules :width width :rounds rounds
-                                       :max-nodes max-nodes :max-alts max-alts))
+          (let* ((res (if rules-p
+                          (feg-saturate fe :rules rules :width width :rounds rounds
+                                        :max-nodes max-nodes :max-alts max-alts)
+                          (feg-saturate fe :width width :rounds rounds
+                                        :max-nodes max-nodes :max-alts max-alts)))
                  (alts (sixth res))
                  (out nil))
             (dolist (a alts (nreverse out))
