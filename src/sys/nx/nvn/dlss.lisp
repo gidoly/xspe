@@ -193,6 +193,53 @@
         (nvn-dlss-network-sizes n)
         1)))
 
+(defun nvn-cmd-evaluate-dlss (cb net params)
+  "on GA10F, upscale DLSS input color texture to output color texture via 2D engine linear blit (UNVERIFIED)"
+  (declare (type (unsigned-byte 64) cb net params))
+  (mx-model-case
+   (:ga10f
+    (when (and (/= cb 0) (/= params 0))
+      (let* ((s (nr64 (+ params +dp-input+)))
+             (sv (nr64 (+ params +dp-input+ 8)))
+             (d (nr64 (+ params +dp-output+)))
+             (dv (nr64 (+ params +dp-output+ 8))))
+        (declare (type (unsigned-byte 64) s sv d dv))
+        (when (and (/= s 0) (/= d 0))
+          (let* ((sr +nvn-tmp-cpu+)
+                 (dr (+ +nvn-tmp-cpu+ 32))
+                 (in-x (max 0 (sext 32 (nr32 (+ params +dp-base+)))))
+                 (in-y (max 0 (sext 32 (nr32 (+ params +dp-base+ 4)))))
+                 (out-x (max 0 (sext 32 (nr32 (+ params +dp-base+ 32)))))
+                 (out-y (max 0 (sext 32 (nr32 (+ params +dp-base+ 36)))))
+                 (iw0 (sext 32 (nr32 (+ params +dp-input-size+))))
+                 (ih0 (sext 32 (nr32 (+ params +dp-input-size+ 4))))
+                 (iw (if (> iw0 0) iw0 (max 1 (nr32 (+ s +tex-width+)))))
+                 (ih (if (> ih0 0) ih0 (max 1 (nr32 (+ s +tex-height+)))))
+                 (ow0 (if (/= net 0) (sext 32 (nr32 (+ net +dn-output+))) 0))
+                 (oh0 (if (/= net 0) (sext 32 (nr32 (+ net +dn-output+ 4))) 0))
+                 (ow (if (> ow0 0) ow0 (max 1 (nr32 (+ d +tex-width+)))))
+                 (oh (if (> oh0 0) oh0 (max 1 (nr32 (+ d +tex-height+))))))
+            (declare (type (unsigned-byte 64) sr dr)
+                     (type (signed-byte 32) in-x in-y out-x out-y iw0 ih0 iw ih ow0 oh0 ow oh))
+            (nvn-zero sr 64)
+            (nw32 sr (wrap 32 in-x))
+            (nw32 (+ sr 4) (wrap 32 in-y))
+            (nw32 (+ sr 12) (wrap 32 iw))
+            (nw32 (+ sr 16) (wrap 32 ih))
+            (nw32 (+ sr 20) 1)
+            (nw32 dr (wrap 32 out-x))
+            (nw32 (+ dr 4) (wrap 32 out-y))
+            (nw32 (+ dr 12) (wrap 32 ow))
+            (nw32 (+ dr 16) (wrap 32 oh))
+            (nw32 (+ dr 20) 1)
+            (nvn-cmd-copy-texture-to-texture cb s sv sr d dv dr 1))))))
+   (t (nvn-cmd-not-run 61 4)))
+  nil)
+
+(defhook nvn-command-buffer-evaluate-dlss "nvnCommandBufferEvaluateDlss"
+  :family dlss :ret :void :args ((cb :addr) (net :addr) (params :addr))
+  (nvn-cmd-evaluate-dlss cb net params))
+
 ;;; ---- the parameters ---------------------------------------------------------------------------------------------
 
 (defun nvn-dlss-parameters-set-defaults (p)

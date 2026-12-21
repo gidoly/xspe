@@ -1,5 +1,5 @@
 builder defaults: device, sample shading, count, shaders, callable, trace, flags: 0 0 0 0 2 2 0
-builder set: device, sample shading, count, shaders is +sd+, 5, 6, 3; hashes, linkage, linkage count: D0 1 0 1 5 6 3 0 0 0
+builder set: device, sample shading, count, shaders is +sd+, 5, 6, 3; hashes, linkage, linkage count: D0 1 0 1 5 6 3 0 1234 2
 InitializeFromBuilder: ok, magic is the program's, device, sample shading: 1 1 D0 1
 nvn: ProgramSetShaders refused control header magic 0x00000BAD ver 0 fmt 0 (expected magic 0x98761234, ver 1, fmt 5..16)
 SetShadersExt over 2 entries (bad control at #x18), SetShaders over the same: 0 1

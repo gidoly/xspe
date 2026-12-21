@@ -24,15 +24,55 @@
 (defconstant +pgb-max-callable+ 40)
 (defconstant +pgb-max-trace+ 44)
 (defconstant +pgb-rt-flags+ 48)
-(defconstant +pgb-bytes+ 56)
+(defconstant +pgb-sub-count+ 56)
+(defconstant +pgb-sub-maps+ 64)
+(defconstant +pgb-bytes+ 72)
+
+(defun nvn-program-set-subroutine-linkage-maps (p n maps)
+  "validate and bind N subroutine linkage maps from guest array MAPS onto NVNprogram P -> 1 or 0"
+  (declare (type (unsigned-byte 64) p maps) (type (signed-byte 32) n))
+  (let ((sub-mask (if (and (/= p 0) (= (nr32 (+ p +prg-magic+)) +nvn-magic-prg+))
+                      (nr8 (+ p +prg-sub-mask+))
+                      0)))
+    (declare (type (unsigned-byte 8) sub-mask))
+    (if (or (= p 0) (= maps 0) (<= n 0) (> n 6) (= sub-mask 0))
+        0
+        (let ((seen 0)
+              (ok t))
+          (declare (type (unsigned-byte 8) seen))
+          (dotimes (i n)
+            (let* ((addr (nr64 (+ maps (* 8 i))))
+                   (stage (if (= addr 0) 6 (nr32 (+ addr 4)))))
+              (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) stage))
+              (if (or (= addr 0) (> stage 5)
+                      (logbitp stage seen) (not (logbitp stage sub-mask))
+                      (not (nvn-sub-map-valid addr stage)))
+                  (setq ok nil)
+                  (setq seen (logior seen (ash 1 stage))))))
+          (if (and ok (= seen sub-mask))
+              (progn
+                (nvn-sub-clear p)
+                (dotimes (i n)
+                  (let* ((addr (nr64 (+ maps (* 8 i))))
+                         (stage (nr32 (+ addr 4))))
+                    (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) stage))
+                    (nvn-sub-set p stage addr)))
+                1)
+              0)))))
 
 (defun nvn-program-initialize-from-builder (p b)
-  "the program of the builder's shader data (NVNshaderData entries), with the builder's sample shading -> 1, or 0
-   when SetShaders refuses a stage"
+  "the program of the builder's shader data (NVNshaderData entries), with the builder's sample shading and
+   optional subroutine linkage -> 1, or 0 when SetShaders or SetSubroutineLinkage refuses"
   (declare (type (unsigned-byte 64) p b))
   (nvn-program-initialize p (nr64 (+ b +pgb-device+)))
   (nw16 (+ p +prg-sample-shading+) (logand (nr32 (+ b +pgb-sample-shading+)) #xFFFF))
-  (nvn-program-set-shaders-at p (nr32 (+ b +pgb-shader-count+)) (nr64 (+ b +pgb-shaders+)) 16))
+  (let ((ok (nvn-program-set-shaders-at p (nr32 (+ b +pgb-shader-count+)) (nr64 (+ b +pgb-shaders+)) 16)))
+    (declare (type (unsigned-byte 32) ok))
+    (if (and (= ok 1) (/= (nr8 (+ p +prg-sub-mask+)) 0)
+             (> (nr32 (+ b +pgb-sub-count+)) 0) (/= (nr64 (+ b +pgb-sub-maps+)) 0))
+        (nvn-program-set-subroutine-linkage-maps p (sext 32 (nr32 (+ b +pgb-sub-count+)))
+                                                 (nr64 (+ b +pgb-sub-maps+)))
+        ok)))
 
 (defun nvn-qb-size (b bit at out)
   "whether the game set the size (BIT of the builder's set mask), and at OUT the size it set, 0 when none"
@@ -95,16 +135,19 @@
 (defhook nvn-program-builder-get-program-ray-tracing-flags "nvnProgramBuilderGetProgramRayTracingFlags"
   :family program :ret :i32 :args ((b :addr))
   (nr32 (+ b +pgb-rt-flags+)))
-;; the builder's subroutine linkage: ScarletNX's builder keeps none either
+;; the builder's subroutine linkage: stored for getters and applied in InitializeFromBuilder
 (defhook nvn-program-builder-set-subroutine-linkage "nvnProgramBuilderSetSubroutineLinkage"
   :family program :ret :void :args ((b :addr) (n :i32) (maps :addr))
+  (when (/= b 0)
+    (nw32 (+ b +pgb-sub-count+) (wrap 32 n))
+    (nw64 (+ b +pgb-sub-maps+) maps))
   0)
 (defhook nvn-program-builder-get-subroutine-linkage "nvnProgramBuilderGetSubroutineLinkage"
   :family program :ret :addr :args ((b :addr))
-  0)
+  (if (= b 0) 0 (nr64 (+ b +pgb-sub-maps+))))
 (defhook nvn-program-builder-get-subroutine-linkage-count "nvnProgramBuilderGetSubroutineLinkageCount"
   :family program :ret :i32 :args ((b :addr))
-  0)
+  (if (= b 0) 0 (nr32 (+ b +pgb-sub-count+))))
 
 (defhook nvn-program-initialize-from-builder "nvnProgramInitializeFromBuilder"
   :family program :ret :bool :args ((p :addr) (b :addr))
@@ -168,34 +211,7 @@
 ;; the linkage maps of the program's subroutines: validated and stored per stage; refused (0) when no stage declares them
 (defhook nvn-program-set-subroutine-linkage "nvnProgramSetSubroutineLinkage"
   :family program :ret :bool :args ((p :addr) (n :i32) (maps :addr))
-  (let ((sub-mask (if (and (/= p 0) (= (nr32 (+ p +prg-magic+)) +nvn-magic-prg+))
-                      (nr8 (+ p +prg-sub-mask+))
-                      0)))
-    (declare (type (unsigned-byte 8) sub-mask))
-    (if (or (= p 0) (= maps 0) (<= n 0) (> n 6) (= sub-mask 0))
-        0
-        (let ((seen 0)
-              (ok t))
-          (declare (type (unsigned-byte 8) seen))
-          (dotimes (i n)
-            (let* ((addr (nr64 (+ maps (* 8 i))))
-                   (stage (if (= addr 0) 6 (nr32 (+ addr 4)))))
-              (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) stage))
-              (if (or (= addr 0) (> stage 5)
-                      (logbitp stage seen) (not (logbitp stage sub-mask))
-                      (not (nvn-sub-map-valid addr stage)))
-                  (setq ok nil)
-                  (setq seen (logior seen (ash 1 stage))))))
-          (if (and ok (= seen sub-mask))
-              (progn
-                (nvn-sub-clear p)
-                (dotimes (i n)
-                  (let* ((addr (nr64 (+ maps (* 8 i))))
-                         (stage (nr32 (+ addr 4))))
-                    (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) stage))
-                    (nvn-sub-set p stage addr)))
-                1)
-              0)))))
+  (nvn-program-set-subroutine-linkage-maps p n maps))
 ;; no ray tracing yet: a game sizes memory by the largest of these, and a size of 0 stops it; this one is made up
 (defhook nvn-program-get-scratch-bytes-per-warp "nvnProgramGetScratchBytesPerWarp"
   :family program :ret :u64 :args ((p :addr))
@@ -255,19 +271,19 @@
 (defhook nvn-queue-get-total-ray-tracing-memory-used "nvnQueueGetTotalRayTracingMemoryUsed"
   :family queue :ret :u64 :args ((q :addr))
   0)
-;; the release driver's counts of memory used, which only its debug layer keeps
+;; per-queue submitted memory usage counts (command, control, compute)
 (defhook nvn-queue-get-total-command-memory-used "nvnQueueGetTotalCommandMemoryUsed"
   :family queue :ret :usize :args ((q :addr))
-  0)
+  (nvn-q-stat-get q 0))
 (defhook nvn-queue-get-total-control-memory-used "nvnQueueGetTotalControlMemoryUsed"
   :family queue :ret :usize :args ((q :addr))
-  0)
+  (nvn-q-stat-get q 1))
 (defhook nvn-queue-get-total-compute-memory-used "nvnQueueGetTotalComputeMemoryUsed"
   :family queue :ret :usize :args ((q :addr))
-  0)
+  (nvn-q-stat-get q 2))
 (defhook nvn-queue-reset-memory-usage-counts "nvnQueueResetMemoryUsageCounts"
   :family queue :ret :void :args ((q :addr))
-  0)
+  (nvn-q-stat-reset q) 0)
 ;; GPU_NO_ERROR (0): nothing here can fault a channel of the GPU, and the error info is only for errors
 (defhook nvn-queue-get-error "nvnQueueGetError"
   :family queue :ret :i32 :args ((q :addr) (info :addr))

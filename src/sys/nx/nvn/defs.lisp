@@ -398,6 +398,72 @@
 (defparameter *nvn-sub-map* (make-array 384 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *nvn-sub-next* 0)
 
+(defconstant +nvn-q-stats+ 16)
+(declaim (type (simple-array (unsigned-byte 64) (16)) *nvn-q-stat-q* *nvn-q-cmd-used* *nvn-q-ctl-used* *nvn-q-comp-used*)
+         (type (unsigned-byte 32) *nvn-q-stat-next*))
+(defparameter *nvn-q-stat-q* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nvn-q-cmd-used* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nvn-q-ctl-used* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nvn-q-comp-used* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nvn-q-stat-next* 0)
+
+(defun nvn-q-stat-slot (q alloc)
+  "slot 0..15 for queue Q (allocating when ALLOC=1), or +NVN-Q-STATS+ if absent"
+  (declare (type (unsigned-byte 64) q) (type (unsigned-byte 32) alloc))
+  (when (= q 0) (return-from nvn-q-stat-slot +nvn-q-stats+))
+  (dotimes (i +nvn-q-stats+)
+    (when (= (aref *nvn-q-stat-q* i) q)
+      (return-from nvn-q-stat-slot i)))
+  (when (= alloc 0) (return-from nvn-q-stat-slot +nvn-q-stats+))
+  (let ((slot +nvn-q-stats+))
+    (declare (type (unsigned-byte 32) slot))
+    (dotimes (i +nvn-q-stats+)
+      (when (= (aref *nvn-q-stat-q* i) 0)
+        (setq slot i)
+        (return)))
+    (when (= slot +nvn-q-stats+)
+      (setq slot (logand *nvn-q-stat-next* 15)
+            *nvn-q-stat-next* (logand (+ *nvn-q-stat-next* 1) 15)))
+    (setf (aref *nvn-q-stat-q* slot) q
+          (aref *nvn-q-cmd-used* slot) 0
+          (aref *nvn-q-ctl-used* slot) 0
+          (aref *nvn-q-comp-used* slot) 0)
+    slot))
+
+(defun nvn-q-stat-add (q cmd ctl comp)
+  "add submitted command/control/compute byte counts to queue Q"
+  (declare (type (unsigned-byte 64) q cmd ctl comp))
+  (let ((slot (nvn-q-stat-slot q 1)))
+    (declare (type (unsigned-byte 32) slot))
+    (when (< slot +nvn-q-stats+)
+      (setf (aref *nvn-q-cmd-used* slot) (+ (aref *nvn-q-cmd-used* slot) cmd)
+            (aref *nvn-q-ctl-used* slot) (+ (aref *nvn-q-ctl-used* slot) ctl)
+            (aref *nvn-q-comp-used* slot) (+ (aref *nvn-q-comp-used* slot) comp))))
+  nil)
+
+(defun nvn-q-stat-get (q which)
+  "read queue Q's memory usage counter (0=command, 1=control, 2=compute)"
+  (declare (type (unsigned-byte 64) q) (type (unsigned-byte 32) which))
+  (let ((slot (nvn-q-stat-slot q 0)))
+    (declare (type (unsigned-byte 32) slot))
+    (if (< slot +nvn-q-stats+)
+        (case which
+          (0 (aref *nvn-q-cmd-used* slot))
+          (1 (aref *nvn-q-ctl-used* slot))
+          (otherwise (aref *nvn-q-comp-used* slot)))
+        0)))
+
+(defun nvn-q-stat-reset (q)
+  "zero queue Q's memory usage counters"
+  (declare (type (unsigned-byte 64) q))
+  (let ((slot (nvn-q-stat-slot q 0)))
+    (declare (type (unsigned-byte 32) slot))
+    (when (< slot +nvn-q-stats+)
+      (setf (aref *nvn-q-cmd-used* slot) 0
+            (aref *nvn-q-ctl-used* slot) 0
+            (aref *nvn-q-comp-used* slot) 0)))
+  nil)
+
 (defun nvn-comp-ubo-find (cb alloc)
   "slot index 0..127 for command buffer CB (allocating on ALLOC=1), or 128 if absent"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) alloc))
@@ -531,7 +597,7 @@
   (setq *nvn-gva-next* +nvn-gva-base+ *nvn-scratch-next* 0 *nvn-scratch-mapped* 0
         *nvn-refused* 0 *nvn-words-written* 0 *nvn-submits* 0 *nvn-said* 0 *nvn-said-hi* 0 *nvn-now* 0
         *nvn-device* 0 *nvn-debug-domain* 0 *nvn-cb-active* 0 *nvn-banks-started* 0
-        *nvn-comp-ubo-next* 0 *nvn-win-hdr-used* 0 *nvn-sub-next* 0)
+        *nvn-comp-ubo-next* 0 *nvn-win-hdr-used* 0 *nvn-sub-next* 0 *nvn-q-stat-next* 0)
   (dotimes (i +nvn-comp-ubo-cbs+)
     (setf (aref *nvn-comp-ubo-cbs* i) 0
           (aref *nvn-comp-cb-addr* i) 0
@@ -543,6 +609,11 @@
     (setf (aref *nvn-sub-prog* i) 0))
   (dotimes (i (* +nvn-sub-progs+ 6))
     (setf (aref *nvn-sub-map* i) 0))
+  (dotimes (i +nvn-q-stats+)
+    (setf (aref *nvn-q-stat-q* i) 0
+          (aref *nvn-q-cmd-used* i) 0
+          (aref *nvn-q-ctl-used* i) 0
+          (aref *nvn-q-comp-used* i) 0))
   nil)
 
 ;;; ---- NVN format -> Maxwell color/depth/vertex format codes (nvn_tic_format.inc, [SCARLETNX]) ---------------

@@ -84,7 +84,14 @@
     (nvn-queue-submit-commands q 1 handles)
     (t-check "SubmitCommands drained without separate Flush"
              (count (mxr :3d invalidate-zcull) *t-calls* :key #'third)
-             1))
+             1)
+    ;; Queue memory usage counters track submitted command/control bytes and reset cleanly
+    (let ((cmd-u (nvn-q-stat-get q 0))
+          (ctl-u (nvn-q-stat-get q 1)))
+      (nvn-q-stat-reset q)
+      (t-check "queue memory usage counters track and reset"
+               (list (> cmd-u 0) (> ctl-u 0) (nvn-q-stat-get q 0) (nvn-q-stat-get q 1))
+               '(t t 0 0))))
 
   (nvn-cmd-finalize cb)
   (nvn-queue-finalize q)

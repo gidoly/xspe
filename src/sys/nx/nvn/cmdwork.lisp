@@ -586,9 +586,6 @@
 (defhook nvn-command-buffer-push-compute-constants "nvnCommandBufferPushComputeConstants"
   :family command-buffer :ret :void :args ((cb :addr) (table :i32) (off :i32) (bytes :i32) (data :addr))
   (nvn-cmd-push-constants cb +nvn-sub-compute+ table off bytes data))
-(defhook nvn-command-buffer-evaluate-dlss "nvnCommandBufferEvaluateDlss"
-  :family dlss :ret :void :args ((cb :addr) (net :addr) (params :addr))
-  (nvn-cmd-not-run 61 4))
 (defhook nvn-command-buffer-bind-acceleration-structure "nvnCommandBufferBindAccelerationStructure"
   :family command-buffer :ret :void :args ((cb :addr))
   (nvn-cmd-not-run 62 5))

@@ -497,10 +497,19 @@
     (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d tiled-cache-barrier) 0))
   nil)
 
-(defun nvn-cmd-set-geometry-processing-mode (mode)
-  (declare (type (signed-byte 32) mode))
-  (when (and (/= mode 0) (nvn-say-once 54))
-    (say 0 "nvn: geometry processing mode " (udec (wrap 32 mode)) ": no effect"))
+(defun nvn-cmd-set-geometry-processing-mode (cb mode)
+  "program Maxwell/Ampere viewport multicast ordering (0=viewport-order, 1=primitive-order)"
+  (declare (type (unsigned-byte 64) cb) (type (signed-byte 32) mode))
+  (when (/= cb 0)
+    (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-viewport-multicast) (logand (wrap 32 mode) 1)))
+  nil)
+
+(defun nvn-cmd-set-tiled-cache-tile-size (cb w h)
+  "program Maxwell/Ampere pixel-shader interlock tile coalescer size (8x8 when W,H <= 8, else 16x16)"
+  (declare (type (unsigned-byte 64) cb) (type (signed-byte 32) w h))
+  (when (/= cb 0)
+    (let ((small (and (> w 0) (<= w 8) (> h 0) (<= h 8))))
+      (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-pixel-shader-interlock-control) (if small 4 0))))
   nil)
 
 ;;; ---- the command buffer's own fields ---------------------------------------------------------------------------
@@ -580,7 +589,7 @@
   (nvn-cmd-set-program-subroutines cb prog stage first n values))
 (defhook nvn-command-buffer-set-geometry-processing-mode "nvnCommandBufferSetGeometryProcessingMode"
   :family command-buffer :ret :void :args ((cb :addr) (mode :i32))
-  (nvn-cmd-set-geometry-processing-mode mode))
+  (nvn-cmd-set-geometry-processing-mode cb mode))
 
 ;; the hints with nothing to write, as ScarletNX records nothing for them
 (defhook nvn-command-buffer-set-color-reduction-enable "nvnCommandBufferSetColorReductionEnable"
@@ -618,13 +627,16 @@
   (nvn-cmd-set-shader-scratch-memory cb pool off sz))
 (defhook nvn-command-buffer-set-compute-workload-priority "nvnCommandBufferSetComputeWorkloadPriority"
   :family command-buffer :ret :void :args ((cb :addr) (priority :i32))
+  (when (/= cb 0)
+    (nvn-emit-imm cb +nvn-sub-compute+ (mxr :compute activate-perf-settings-for-compute-context)
+                  (if (/= priority 0) 1 0)))
   0)
 (defhook nvn-command-buffer-set-tiled-cache-action "nvnCommandBufferSetTiledCacheAction"
   :family command-buffer :ret :void :args ((cb :addr) (action :i32))
   (nvn-cmd-set-tiled-cache-action cb action))
 (defhook nvn-command-buffer-set-tiled-cache-tile-size "nvnCommandBufferSetTiledCacheTileSize"
   :family command-buffer :ret :void :args ((cb :addr) (w :i32) (h :i32))
-  0)
+  (nvn-cmd-set-tiled-cache-tile-size cb w h))
 (defhook nvn-command-buffer-set-recording-mode "nvnCommandBufferSetRecordingMode"
   :family command-buffer :ret :void :args ((cb :addr) (mode :i32))
   0)
