@@ -1,0 +1,5 @@
+covercore dp: ok
+covercore memo: ok
+covercore pnode: ok
+covercore scale-1k: ok
+[exit 0]

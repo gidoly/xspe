@@ -1,0 +1,85 @@
+;;;; covercore.lisp - unit tests for native C engine src/core/covercore.lisp (cvrc).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :core)
+
+;; 1. DAG tree-cover DP: diamond DAG with cheaper fused 2-ary tile beating unary+binary chain
+(assert (= (cvrc-dp-reset 6) 1))
+;; Leaves: slot 0 (cost 0), slot 1 (cost 0)
+(cvrc-dp-leaf 0 0)
+(cvrc-dp-leaf 1 0)
+;; Slot 2 = op(slot 0, slot 1) cost 3 (tile 10)
+(cvrc-dp-edge 2 10 3 2 0 1 0 0)
+;; Slot 3 = op(slot 2, slot 1) cost 4 (tile 11) -> total 7
+(cvrc-dp-edge 3 11 4 2 2 1 0 0)
+;; Fused tile directly on slot 3 from (slot 0, slot 1) cost 5 (tile 12) -> total 5 (wins!)
+(cvrc-dp-edge 3 12 5 2 0 1 0 0)
+;; Slot 4 = unary(slot 3) cost 2 (tile 13) -> total 7
+(cvrc-dp-edge 4 13 2 1 3 0 0 0)
+;; Slot 5 = cycle edge depending on itself (stays uncovered = +cvr-inf+)
+(cvrc-dp-edge 5 14 1 1 5 0 0 0)
+(let ((rounds (cvrc-dp-solve 16)))
+  (assert (and (>= rounds 1) (<= rounds 4)))
+  (assert (= (cvrc-dp-cost 0) 0))
+  (assert (= (cvrc-dp-edge-of 0) +cvr-leaf+))
+  (assert (= (cvrc-dp-cost 2) 3))
+  (assert (= (cvrc-dp-tile-of 2) 10))
+  (assert (= (cvrc-dp-cost 3) 5))
+  (assert (= (cvrc-dp-tile-of 3) 12))
+  (assert (= (cvrc-dp-cost 4) 7))
+  (assert (= (cvrc-dp-tile-of 4) 13))
+  (assert (= (cvrc-dp-cost 5) +cvr-inf+))
+  (assert (= (cvrc-dp-edge-of 5) +cvr-none+)))
+(format t "covercore dp: ok~%")
+
+;; 2. Generation-bumped O(1) cover memo & pending cycle state
+(cvrc-memo-reset)
+(assert (= (cvrc-memo-lookup 100 1) +cvr-empty+))
+(assert (= (cvrc-memo-put 100 1 +cvr-pending+ +cvr-inf+ +cvr-none+) 1))
+(assert (= (cvrc-memo-lookup 100 1) +cvr-pending+))
+(assert (= (cvrc-memo-put 100 1 +cvr-done+ 42 777) 1))
+(assert (= (cvrc-memo-lookup 100 1) +cvr-done+))
+(assert (= (cvrc-memo-cost 100 1) 42))
+(assert (= (cvrc-memo-handle 100 1) 777))
+(assert (= (cvrc-memo-lookup 100 2) +cvr-empty+))
+(cvrc-memo-reset)
+(assert (= (cvrc-memo-lookup 100 1) +cvr-empty+))
+(format t "covercore memo: ok~%")
+
+;; 3. Structural plan-node interner (deduplication, arity, O(1) generation reset)
+(cvrc-pnode-reset)
+(let* ((id1 (cvrc-pnode-intern 10 1 2 2 5 6 0 0))
+       (id2 (cvrc-pnode-intern 10 1 2 2 5 6 0 0))
+       (id3 (cvrc-pnode-intern 10 1 2 2 6 5 0 0))
+       (id4 (cvrc-pnode-intern 10 1 2 3 5 6 7 0)))
+  (assert (= id1 1))
+  (assert (= id2 id1))
+  (assert (= id3 2))
+  (assert (= id4 3))
+  (assert (= (cvrc-pnode-count) 3)))
+(cvrc-pnode-reset)
+(assert (= (cvrc-pnode-count) 0))
+(assert (= (cvrc-pnode-intern 10 1 2 2 5 6 0 0) 1))
+(format t "covercore pnode: ok~%")
+
+;; 4. Scale check: 1000-slot / 2997-edge DAG DP + 2000-entry memo/pnode round-trip
+(assert (= (cvrc-dp-reset 1000) 1))
+(cvrc-dp-leaf 0 0)
+(loop for i from 1 below 1000 do
+  (cvrc-dp-edge i (+ 1000 i) 2 1 (1- i) 0 0 0)
+  (when (>= i 2)
+    (cvrc-dp-edge i (+ 2000 i) 3 1 (- i 2) 0 0 0))
+  (when (>= i 3)
+    (cvrc-dp-edge i (+ 3000 i) 4 1 (- i 3) 0 0 0)))
+(let ((r (cvrc-dp-solve 1024)))
+  (assert (and (>= r 1) (<= r 4)))
+  ;; Shortest path 0 -> 999 with steps +1(cost 2), +2(cost 3), +3(cost 4): 333 steps of +3 = 1332
+  (assert (= (cvrc-dp-cost 999) 1332)))
+(cvrc-memo-reset)
+(loop for i below 2000 do
+  (assert (= (cvrc-memo-put i 1 +cvr-done+ (+ i 10) i) 1)))
+(loop for i below 2000 do
+  (assert (= (cvrc-memo-lookup i 1) +cvr-done+))
+  (assert (= (cvrc-memo-cost i 1) (+ i 10)))
+  (assert (= (cvrc-memo-handle i 1) i)))
+(format t "covercore scale-1k: ok~%")

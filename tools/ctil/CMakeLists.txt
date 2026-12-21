@@ -65,7 +65,7 @@ endfunction()
 # itself. ctil1 has none and lowers them into ctil2; ctil2 lowers them into ctil, the one every other step runs
 # (an unoptimised ctil is molasses to run, so ctil gives itself its own optimisations). Each engine: its
 # name, the C prefix of its lowered code and the Lisp files it is lowered from, in load order.
-set(ctil_engines egcore satcore fegcore fusecore regcore holecore stokecore mcacore matchcore plancore ctilcore)
+set(ctil_engines egcore satcore fegcore fusecore regcore holecore stokecore mcacore matchcore covercore plancore ctilcore)
 # XSPE_CTIL_GPU_CAL: a calibration of this machine's GPUs (ctil --gpu-calibrate FILE, or the target ctil_gpucal: its
 # tools/ctil/gpucal.txt); the engines are lowered with GPU plans from it (below). Empty, the default: none
 set(XSPE_CTIL_GPU_CAL "" CACHE FILEPATH "a calibration (ctil --gpu-calibrate) the engines' GPU plans come from; empty: none")
@@ -81,6 +81,7 @@ set(ctil_engine_prefix_holecore hlc)
 set(ctil_engine_prefix_stokecore stk)
 set(ctil_engine_prefix_mcacore mcac)
 set(ctil_engine_prefix_matchcore mtcc)
+set(ctil_engine_prefix_covercore cvrc)
 set(ctil_engine_prefix_plancore plnc)
 set(ctil_engine_prefix_ctilcore ctc)
 set(ctil_engine_lisp_egcore
@@ -138,6 +139,11 @@ set(ctil_engine_lisp_matchcore
     ${PROJECT_SOURCE_DIR}/src/core/host.lisp
     ${PROJECT_SOURCE_DIR}/src/core/par.lisp
     ${PROJECT_SOURCE_DIR}/src/core/matchcore.lisp)
+set(ctil_engine_lisp_covercore
+    ${PROJECT_SOURCE_DIR}/src/core/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/types.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/host.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/covercore.lisp)
 # plancore, the plan of an independent loop (lower.c's lw_independent asks it), prices with the cost model
 # of the BUILD CPU, the one that runs ctil: cmake/hostcpu.cmake's XSPE_HOST_COST_CPU (not XSPE_COST_CPU,
 # the model of the kit's host, which another build can set to another CPU), the model file as it is,

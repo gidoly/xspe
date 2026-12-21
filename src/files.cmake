@@ -188,6 +188,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/exc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/flow.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/call.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/covercore.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/analysis.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/rtti.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/hook.lisp
