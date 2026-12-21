@@ -16,7 +16,7 @@
 
 (declaim (type (simple-array (unsigned-byte 8) (16)) *bcat-task-used* *bcat-task-sys* *bcat-task-blocked* *bcat-task-pass*)
          (type (simple-array (unsigned-byte 64) (16)) *bcat-task-tid* *bcat-task-timer* *bcat-pass-tid*)
-         (type (unsigned-byte 32) *bcat-pass-count*)
+         (type (unsigned-byte 32) *bcat-pass-count* *bcat-susp-ev* *bcat-notif-ev*)
          (type (unsigned-byte 8) *bcat-sync-cancelled*))
 (defparameter *bcat-task-used* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *bcat-task-sys* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -26,11 +26,13 @@
 (defparameter *bcat-task-timer* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *bcat-pass-tid* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *bcat-pass-count* 0)
+(defparameter *bcat-susp-ev* event-max)
+(defparameter *bcat-notif-ev* event-max)
 (defparameter *bcat-sync-cancelled* 0)
 
 (defun bcat-reset ()
   "reset bcat delivery task and passphrase state at boot (services-reset, hooks.lisp)"
-  (setq *bcat-pass-count* 0 *bcat-sync-cancelled* 0)
+  (setq *bcat-pass-count* 0 *bcat-sync-cancelled* 0 *bcat-susp-ev* event-max *bcat-notif-ev* event-max)
   (dotimes (i bcat-tasks-max)
     (setf (aref *bcat-task-used* i) 0 (aref *bcat-task-sys* i) 0
           (aref *bcat-task-blocked* i) 0 (aref *bcat-task-pass* i) 0
@@ -291,11 +293,21 @@
 
 (defipc-command "nn::bcat::ipc::IDeliveryTaskSuspensionService" 0 "GetEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *bcat-susp-ev* event-max) (setq *bcat-susp-ev* (event-new 0)))
+  (if (= *bcat-susp-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *bcat-susp-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::bcat::ipc::INotifierService" 0 "GetEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *bcat-notif-ev* event-max) (setq *bcat-notif-ev* (event-new 0)))
+  (if (= *bcat-notif-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *bcat-notif-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 ;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
 

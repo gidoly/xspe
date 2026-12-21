@@ -341,6 +341,23 @@
       (close-all ev1 ev2))
     (close-h nfpu))
 
+  (let ((bsusp (open-iface "nn::bcat::ipc::IDeliveryTaskSuspensionService"))
+        (bnot (open-iface "nn::bcat::ipc::INotifierService"))
+        (npnsu (open-iface "nn::npns::INpnsUser")))
+    (let ((e1 (ask-h bsusp 0 '() "bcat Susp GetEvent"))
+          (e2 (ask-h bnot 0 '() "bcat Notif GetEvent"))
+          (e3 (ask-h npnsu 5 '() "npns GetReceiveEvent"))
+          (e4 (ask-h npnsu 7 '() "npns GetStateChangeEvent")))
+      (check "bcat/npns persistent events"
+             (list (/= e1 0) (/= e2 0) (/= e3 0) (/= e4 0)
+                   (/= os.horizon.service::*bcat-susp-ev* os.horizon.kernel::event-max)
+                   (/= os.horizon.service::*bcat-notif-ev* os.horizon.kernel::event-max)
+                   (/= os.horizon.service::*npns-recv-ev* os.horizon.kernel::event-max)
+                   (/= os.horizon.service::*npns-state-ev* os.horizon.kernel::event-max))
+             '(t t t t t t t t))
+      (close-all e1 e2 e3 e4))
+    (close-all bsusp bnot npnsu))
+
   (close-all sprof hipc powmgr pciemgr nsui nfcam imgdb))
 
 (request 4 4 '(0 0) :pid t)

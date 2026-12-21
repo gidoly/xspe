@@ -199,6 +199,11 @@ ok: sprofile GetEvent + Commit signals
 nfp AttachAvailabilityChangeEvent 1: 0 handles 210009
 nfp AttachAvailabilityChangeEvent 2: 0 handles 21800A
 ok: nfp AttachAvailabilityChangeEvent persistent
+bcat Susp GetEvent: 0 handles 23800B
+bcat Notif GetEvent: 0 handles 24000C
+npns GetReceiveEvent: 0 handles 24800D
+npns GetStateChangeEvent: 0 handles 25000E
+ok: bcat/npns persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown

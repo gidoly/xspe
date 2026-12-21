@@ -5,16 +5,18 @@
 (in-package :os.horizon.service)
 
 (declaim
-  (type (unsigned-byte 32) *npns-state*)
+  (type (unsigned-byte 32) *npns-state* *npns-recv-ev* *npns-state-ev*)
   (type (unsigned-byte 64) *si-kv-16*)
 )
 
 (defparameter *npns-state* 0)
+(defparameter *npns-recv-ev* event-max)
+(defparameter *npns-state-ev* event-max)
 (defparameter *si-kv-16* 0)
 
 (defun npns-reset ()
   "reset npns batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *npns-state* 0 *si-kv-16* 0)
+  (setq *npns-state* 0 *si-kv-16* 0 *npns-recv-ev* event-max *npns-state-ev* event-max)
   nil)
 
 (defipc-interface "nn::npns::IFuture" :prefix "si-npns-ifuture" :fallback "stub_ok")
@@ -25,7 +27,7 @@
   (sysmisc-event out-handle0 1))
 
 (defipc-command "nn::npns::ICreateTokenAsyncContext" 2 "Cancel"
-  rc-ok)
+  (setf (aref *obj-data* self) 1) rc-ok)
 
 (defipc-command "nn::npns::ICreateTokenAsyncContext" 3 "GetResult"
   rc-ok)
@@ -49,7 +51,12 @@
 
 (defipc-command "nn::npns::INotificationReceiver" 4 "GetReceiveEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *npns-recv-ev* event-max) (setq *npns-recv-ev* (event-new 0)))
+  (if (= *npns-recv-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *npns-recv-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::npns::INpnsUser" 1 "ListenAll"
   rc-ok)
@@ -70,11 +77,21 @@
 
 (defipc-command "nn::npns::INpnsUser" 5 "GetReceiveEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *npns-recv-ev* event-max) (setq *npns-recv-ev* (event-new 0)))
+  (if (= *npns-recv-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *npns-recv-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::npns::INpnsUser" 7 "GetStateChangeEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *npns-state-ev* event-max) (setq *npns-state-ev* (event-new 0)))
+  (if (= *npns-state-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *npns-state-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::npns::INpnsUser" 21 "CreateToken"
   :args ((pid pid) (in-raw (bytes #x10 8)))
