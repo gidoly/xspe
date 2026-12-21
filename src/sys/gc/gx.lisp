@@ -55,6 +55,17 @@
 
 (defun gx-fifo-reset () nil)
 
+(defun cp-lines ()
+  "the command processor's interrupt line in the PI, as its status and enables say"
+  (let ((sr (aref *cp-regs* 0))
+        (cr (aref *cp-regs* 1)))
+    (declare (type u16 sr cr))
+    (pi-set +int-cp+
+            (if (or (and (logbitp 0 sr) (logbitp 2 cr))
+                    (and (logbitp 1 sr) (logbitp 3 cr)))
+                1 0))
+    nil))
+
 (defun cp-read16 (off)
   (declare (type u32 off))
   (cond ((= off 0) (logior (aref *cp-regs* 0) #xC))
@@ -63,9 +74,16 @@
 
 (defun cp-write16 (off v)
   (declare (type u32 off) (type u16 v))
-  (cond ((= off #x04)
+  (cond ((= off #x00)
+         (setf (aref *cp-regs* 0) v)
+         (cp-lines))
+        ((= off #x02)
+         (setf (aref *cp-regs* 1) v)
+         (cp-lines))
+        ((= off #x04)
          ;; CP_CLEAR: bit 0 clears FIFO overflow, bit 1 clears FIFO underflow in CP_SR
-         (setf (aref *cp-regs* 0) (logandc2 (aref *cp-regs* 0) (logand v 3))))
+         (setf (aref *cp-regs* 0) (logandc2 (aref *cp-regs* 0) (logand v 3)))
+         (cp-lines))
         ((< off #x80) (setf (aref *cp-regs* (ash off -1)) v))
         (t (io-unknown +dev-cp+ off 16 1 v)))
   nil)

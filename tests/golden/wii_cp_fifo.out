@@ -1,0 +1,12 @@
+init: cp-sr=000C cp-cr=0000 pi=00010000 cp=0
+fifo: base=00101000 end=0011FFE0 hi=0001C000 lo=00004000 dist=00000080 wp=00101080 rp=00101000 bp=00101040
+ovf-masked: sr=000D cr=0000 pi=00010000 cp=0
+ovf-en: sr=000D cr=0004 pi=00010800 cp=1
+ovf-clr: sr=000C cr=0004 pi=00010000 cp=0
+udf-masked: sr=000E cr=0004 pi=00010000 cp=0
+udf-en: sr=000E cr=000C pi=00010800 cp=1
+both-clr0: sr=000E cr=000C pi=00010800 cp=1
+both-clr1: sr=000C cr=000C pi=00010000 cp=0
+cr-mask-off: sr=000F cr=0000 pi=00010000 cp=0
+err: unmapped=0 unknown=0
+[exit 0]
