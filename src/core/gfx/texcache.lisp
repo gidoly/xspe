@@ -54,6 +54,8 @@
 (in-package :present)
 
 (defmacro +texcache-entries+ () 256)
+(defmacro +texcache-ht-cap+ () 512)
+(defmacro +texcache-ht-mask+ () 511)
 (defmacro +texcache-buckets+ () 4096)
 
 (defmacro define-texcache-struct ()
@@ -99,6 +101,8 @@
         :type (simple-array (unsigned-byte 64) (,b64)))
        (asked (make-array ,b8 :element-type '(unsigned-byte 8) :initial-element 0)
         :type (simple-array (unsigned-byte 8) (,b8)))
+       (ht (make-array 512 :element-type '(unsigned-byte 32) :initial-element 256)
+        :type (simple-array (unsigned-byte 32) (512)))
        (count 0 :type (unsigned-byte 32)) (next 0 :type (unsigned-byte 32))
        (now 1 :type (unsigned-byte 64))      ; the write serial: the next write's is one more
        (hits 0 :type (unsigned-byte 32)) (uploads 0 :type (unsigned-byte 32)) (written 0 :type (unsigned-byte 32))
@@ -117,6 +121,8 @@
     (dotimes (b (+texcache-buckets+))
       (setf (aref (tcx-bucket c) b) 0
             (aref (tcx-asked c) b) 0))
+    (dotimes (b (+texcache-ht-cap+))
+      (setf (aref (tcx-ht c) b) (+texcache-entries+)))
     (dotimes (i (+texcache-entries+))
       (setf (aref (tcx-image c) i) 0 (aref (tcx-hash c) i) 0 (aref (tcx-check-serial c) i) 0
             (aref (tcx-dirty-lo c) i) #xFFFFFFFFFFFFFFFF (aref (tcx-dirty-hi c) i) 0
@@ -310,6 +316,66 @@
   (let ((c *texcache*))
     (texcache-range-valid (aref (tcx-address c) i) (aref (tcx-bytes c) i) (aref (tcx-serial c) i))))
 
+(defun texcache-hash-bucket (address format size lt pitch bytes)
+  "0..511 open-addressed hash bucket for texcache key"
+  (declare (type (unsigned-byte 64) address size bytes) (type (unsigned-byte 32) format lt pitch))
+  (let ((h (logxor (ash address -4) (logxor size (logxor bytes (logior format (ash lt 32)) (ash pitch 16))))))
+    (declare (type (unsigned-byte 64) h))
+    (setq h (logxor h (ash h -33)))
+    (setq h (wrap 64 (* h #xFF51AFD7ED558CCD)))
+    (logand (ash h -32) (+texcache-ht-mask+))))
+
+(defun texcache-ht-insert (c idx address format size lt pitch bytes)
+  (declare (type texcache c) (type (unsigned-byte 32) idx format lt pitch) (type (unsigned-byte 64) address size bytes))
+  (let ((ht (tcx-ht c))
+        (b (texcache-hash-bucket address format size lt pitch bytes)))
+    (declare (type (unsigned-byte 32) b))
+    (dotimes (step (+texcache-ht-cap+))
+      (declare (ignore step))
+      (let ((cur (aref ht b)))
+        (declare (type (unsigned-byte 32) cur))
+        (when (or (= cur (+texcache-entries+)) (= cur idx))
+          (setf (aref ht b) idx)
+          (return-from texcache-ht-insert nil)))
+      (setq b (logand (+ b 1) (+texcache-ht-mask+)))))
+  nil)
+
+(defun texcache-ht-remove (c idx address format size lt pitch bytes)
+  "Remove IDX from tcx-ht using backward-shift deletion so no tombstones accumulate."
+  (declare (type texcache c) (type (unsigned-byte 32) idx format lt pitch) (type (unsigned-byte 64) address size bytes))
+  (let ((ht (tcx-ht c))
+        (b (texcache-hash-bucket address format size lt pitch bytes))
+        (hole (+texcache-ht-cap+)))
+    (declare (type (unsigned-byte 32) b hole))
+    (dotimes (step (+texcache-ht-cap+))
+      (declare (ignore step))
+      (let ((cur (aref ht b)))
+        (declare (type (unsigned-byte 32) cur))
+        (when (= cur (+texcache-entries+)) (return-from texcache-ht-remove nil))
+        (when (= cur idx) (setq hole b) (return)))
+      (setq b (logand (+ b 1) (+texcache-ht-mask+))))
+    (when (< hole (+texcache-ht-cap+))
+      (setf (aref ht hole) (+texcache-entries+))
+      (let ((cur-b (logand (+ hole 1) (+texcache-ht-mask+))))
+        (declare (type (unsigned-byte 32) cur-b))
+        (dotimes (step (+texcache-ht-cap+))
+          (declare (ignore step))
+          (let ((e (aref ht cur-b)))
+            (declare (type (unsigned-byte 32) e))
+            (when (= e (+texcache-entries+)) (return))
+            (let* ((home (texcache-hash-bucket (aref (tcx-address c) e) (aref (tcx-format c) e)
+                                               (aref (tcx-size c) e) (aref (tcx-layout c) e)
+                                               (aref (tcx-pitch c) e) (aref (tcx-bytes c) e)))
+                   (dist-cur (logand (- cur-b home) (+texcache-ht-mask+)))
+                   (dist-hole (logand (- hole home) (+texcache-ht-mask+))))
+              (declare (type (unsigned-byte 32) home dist-cur dist-hole))
+              (when (< dist-hole dist-cur)
+                (setf (aref ht hole) e
+                      (aref ht cur-b) (+texcache-entries+)
+                      hole cur-b))))
+          (setq cur-b (logand (+ cur-b 1) (+texcache-ht-mask+)))))))
+  nil)
+
 (defun texcache-find (address format width height depth levels layout tile pitch bytes)
   "the entry of the texture of this key (made when there is none) -> its index; *TEXCACHE-FRESH* 1 when it must be
    uploaded, *TEXCACHE-EVICTED* the host image of the entry it took over"
@@ -322,11 +388,20 @@
          (found (+texcache-entries+)))
     (declare (type (unsigned-byte 64) size) (type (unsigned-byte 32) lt found))
     (setq *texcache-evicted* 0)
-    (dotimes (i (tcx-count c))
-      (when (and (= found (+texcache-entries+)) (= (aref (tcx-address c) i) address) (= (aref (tcx-format c) i) format)
-                 (= (aref (tcx-size c) i) size) (= (aref (tcx-layout c) i) lt) (= (aref (tcx-pitch c) i) pitch)
-                 (= (aref (tcx-bytes c) i) bytes))
-        (setq found i)))
+    (let ((ht (tcx-ht c))
+          (b (texcache-hash-bucket address format size lt pitch bytes)))
+      (declare (type (unsigned-byte 32) b))
+      (dotimes (step (+texcache-ht-cap+))
+        (declare (ignore step))
+        (let ((i (aref ht b)))
+          (declare (type (unsigned-byte 32) i))
+          (when (= i (+texcache-entries+)) (return))
+          (when (and (= (aref (tcx-address c) i) address) (= (aref (tcx-format c) i) format)
+                     (= (aref (tcx-size c) i) size) (= (aref (tcx-layout c) i) lt)
+                     (= (aref (tcx-pitch c) i) pitch) (= (aref (tcx-bytes c) i) bytes))
+            (setq found i)
+            (return)))
+        (setq b (logand (+ b 1) (+texcache-ht-mask+)))))
     (cond
       ((< found (+texcache-entries+))
        (if (= (texcache-valid found) 1)
@@ -334,12 +409,16 @@
            (setf *texcache-fresh* 1 (tcx-written c) (+ (tcx-written c) 1)))
        found)
       (t
-       (let ((i (if (< (tcx-count c) (+texcache-entries+))
-                    (prog1 (tcx-count c) (setf (tcx-count c) (+ (tcx-count c) 1)))
-                    (prog1 (tcx-next c)
-                      (setf (tcx-next c) (mod (+ (tcx-next c) 1) (+texcache-entries+))
-                            (tcx-evicted c) (+ (tcx-evicted c) 1))))))
+       (let* ((evicting (>= (tcx-count c) (+texcache-entries+)))
+              (i (if (not evicting)
+                     (prog1 (tcx-count c) (setf (tcx-count c) (+ (tcx-count c) 1)))
+                     (prog1 (tcx-next c)
+                       (setf (tcx-next c) (mod (+ (tcx-next c) 1) (+texcache-entries+))
+                             (tcx-evicted c) (+ (tcx-evicted c) 1))))))
          (declare (type (unsigned-byte 32) i))
+         (when evicting
+           (texcache-ht-remove c i (aref (tcx-address c) i) (aref (tcx-format c) i) (aref (tcx-size c) i)
+                               (aref (tcx-layout c) i) (aref (tcx-pitch c) i) (aref (tcx-bytes c) i)))
          (setf *texcache-evicted* (aref (tcx-image c) i)
                (aref (tcx-image c) i) 0
                (aref (tcx-address c) i) address (aref (tcx-format c) i) format (aref (tcx-size c) i) size
@@ -350,6 +429,7 @@
                (aref (tcx-dirty-lo c) i) #xFFFFFFFFFFFFFFFF
                (aref (tcx-dirty-hi c) i) 0
                *texcache-fresh* 1)
+         (texcache-ht-insert c i address format size lt pitch bytes)
          (texcache-pitch-drop i)
          i)))))
 
