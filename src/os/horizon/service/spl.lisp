@@ -181,12 +181,16 @@
     (setq *stage-top* top))
   rc-ok)
 
+(defun spl-slot-active-p (slot)
+  (declare (type (unsigned-byte 32) slot))
+  (and (< slot spl-keyslots) (logbitp slot *spl-slot-used*)))
+
 (defun spl-load-aes-key (in-raw)
   "unwrap KeySource (IN-RAW+20) under AccessKey (IN-RAW+4) into keyslot (IN-RAW)"
   (declare (type (unsigned-byte 64) in-raw))
   (let ((slot (wr32 in-raw)))
     (declare (type (unsigned-byte 32) slot))
-    (if (>= slot spl-keyslots)
+    (if (not (spl-slot-active-p slot))
         rc-spl-invalid-argument
         (let* ((top *stage-top*) (buf (stage-alloc 32)))
           (declare (type (unsigned-byte 32) top buf))
@@ -203,7 +207,7 @@
   (declare (type (unsigned-byte 64) in-raw))
   (let ((slot (wr32 in-raw)))
     (declare (type (unsigned-byte 32) slot))
-    (if (>= slot spl-keyslots)
+    (if (not (spl-slot-active-p slot))
         rc-spl-invalid-argument
         (progn
           (dotimes (i 16) (setf (aref *spl-slot-keys* (+ (* 16 slot) i)) (wr8 (+ in-raw 4 i))))
@@ -215,7 +219,8 @@
   (let ((slot (wr32 in-raw))
         (n (min dst-size src-size)))
     (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) n))
-    (cond ((>= slot spl-keyslots) rc-spl-invalid-argument)
+    (cond ((not (spl-slot-active-p slot)) rc-spl-invalid-argument)
+          ((or (/= dst-size src-size) (/= (logand src-size 15) 0)) rc-spl-invalid-size)
           ((= n 0) rc-ok)
           ((or (= dst 0) (= src 0)) rc-spl-invalid-argument)
           (t
@@ -252,7 +257,7 @@
   (declare (type (unsigned-byte 64) in-raw src src-size) (type (unsigned-byte 32) out-raw))
   (let ((slot (wr32 in-raw)))
     (declare (type (unsigned-byte 32) slot))
-    (cond ((>= slot spl-keyslots) rc-spl-invalid-argument)
+    (cond ((not (spl-slot-active-p slot)) rc-spl-invalid-argument)
           ((and (> src-size 0) (= src 0)) rc-spl-invalid-argument)
           (t
            (let* ((top *stage-top*)

@@ -57,6 +57,17 @@ LoadAesKey slot 3: 0
 ok: LoadAesKey into slot 3 matches GenerateAesKey
 LoadAesKey bad slot: CA1A
 ok: LoadAesKey slot 6 refused InvalidArgument
+ComputeCtr size mismatch: C81A
+ok: ComputeCtr mismatched sizes: InvalidSize
+ComputeCtr unaligned size: C81A
+ok: ComputeCtr unaligned size: InvalidSize
+DeallocateAesKeySlot 5: 0
+LoadPreparedAesKey freed slot: CA1A
+ok: LoadPreparedAesKey freed slot: InvalidArgument
+ComputeCtr freed slot: CA1A
+ok: ComputeCtr freed slot: InvalidArgument
+ComputeCmac freed slot: CA1A
+ok: ComputeCmac freed slot: InvalidArgument
 SetConfig(9): 0
 ok: SetConfig(9) IsDevelopmentFunctionEnabled
 SetConfig(10): 0
