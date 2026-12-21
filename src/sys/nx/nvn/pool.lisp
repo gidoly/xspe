@@ -73,13 +73,13 @@
 (defun nvn-pool-sync-range (p offset size write-p)
   "notify GPU caches of a CPU flush (WRITE-P = t) or read (WRITE-P = nil) over [OFFSET, OFFSET+SIZE) of pool P"
   (declare (type (unsigned-byte 64) p size) (type (signed-byte 64) offset))
-  (when (and (/= p 0) (= (nr32 (+ p +mp-magic+)) +nvn-magic-pol+))
+  (when (and (/= p 0) (> size 0) (= (nr32 (+ p +mp-magic+)) +nvn-magic-pol+))
     (let ((gpu (nr64 (+ p +mp-gpu+)))
           (psize (nr64 (+ p +mp-size+))))
       (declare (type (unsigned-byte 64) gpu psize))
       (when (and (/= gpu 0) (>= offset 0) (< offset psize))
-        (let* ((off offset)
-               (bytes (if (> size 0) (min size (- psize off)) (- psize off))))
+        (let* ((off (the (unsigned-byte 64) offset))
+               (bytes (min size (- psize off))))
           (declare (type (unsigned-byte 64) off bytes))
           (when (> bytes 0)
             (if write-p
@@ -118,16 +118,16 @@
 (defun nvn-buffer-sync-range (buf offset size write-p)
   "notify GPU caches of a CPU flush (WRITE-P = t) or read (WRITE-P = nil) over [OFFSET, OFFSET+SIZE) of buffer BUF"
   (declare (type (unsigned-byte 64) buf size) (type (signed-byte 64) offset))
-  (when (and (/= buf 0) (= (nr32 (+ buf +buf-magic+)) +nvn-magic-buf+))
-    (let ((off64 (wrap 64 offset))
+  (when (and (/= buf 0) (> size 0) (>= offset 0) (= (nr32 (+ buf +buf-magic+)) +nvn-magic-buf+))
+    (let ((off64 (the (unsigned-byte 64) offset))
           (bsz (nr64 (+ buf +buf-size+)))
           (pool (nr64 (+ buf +buf-pool+)))
           (poff (nr64 (+ buf +buf-offset+))))
       (declare (type (unsigned-byte 64) off64 bsz pool poff))
-      (when (< off64 bsz)
-        (let ((span (min (if (> size 0) size bsz) (- bsz off64))))
+      (when (and (< off64 bsz) (<= poff (- #x7FFFFFFFFFFFFFFF off64)))
+        (let ((span (min size (- bsz off64))))
           (declare (type (unsigned-byte 64) span))
-          (nvn-pool-sync-range pool (wrap 64 (+ poff off64)) span write-p)))))
+          (nvn-pool-sync-range pool (the (signed-byte 64) (+ poff off64)) span write-p)))))
   0)
 
 (defhook nvn-buffer-flush-mapped-range "nvnBufferFlushMappedRange"

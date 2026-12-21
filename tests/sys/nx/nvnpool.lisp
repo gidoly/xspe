@@ -75,6 +75,33 @@
       (if (= (trap "nvnBufferGetMemoryPool" +buf+) +mp+) 1 0) (trap "nvnBufferGetMemoryOffset" +buf+))
 (trap "nvnBufferFlushMappedRange" +buf+ 0 #x80)
 (trap "nvnBufferInvalidateMappedRange" +buf+ 0 #x80)
+;; Verify sync-range callbacks: size=0 and negative offsets are no-ops; valid ranges pass exact clamped (gva, bytes)
+(defparameter *t-wrote-n* 0)
+(defparameter *t-wrote-gva* 0)
+(defparameter *t-wrote-bytes* 0)
+(defparameter *t-read-n* 0)
+(defparameter *t-read-gva* 0)
+(defparameter *t-read-bytes* 0)
+(defun dev.gpu.nvgpu:mx-wrote (gva bytes)
+  (declare (type (unsigned-byte 64) gva bytes))
+  (setq *t-wrote-n* (+ *t-wrote-n* 1) *t-wrote-gva* gva *t-wrote-bytes* bytes)
+  nil)
+(defun dev.gpu.nvgpu:mx-before-read (gva bytes)
+  (declare (type (unsigned-byte 64) gva bytes))
+  (setq *t-read-n* (+ *t-read-n* 1) *t-read-gva* gva *t-read-bytes* bytes)
+  nil)
+(let ((pgpu (nvn-memory-pool-get-buffer-address +mp+)))
+  (trap "nvnMemoryPoolFlushMappedRange" +mp+ 0 0)
+  (trap "nvnMemoryPoolInvalidateMappedRange" +mp+ 0 0)
+  (trap "nvnBufferFlushMappedRange" +buf+ 0 0)
+  (trap "nvnBufferInvalidateMappedRange" +buf+ 0 0)
+  (trap "nvnBufferFlushMappedRange" +buf+ #xFFFFFFFFFFFFFFF0 #x40)
+  (show "zero-size and negative-offset sync ranges emit nothing" *t-wrote-n* *t-read-n*)
+  (trap "nvnMemoryPoolFlushMappedRange" +mp+ #x100 #x200)
+  (trap "nvnBufferInvalidateMappedRange" +buf+ #x10 #x200)
+  (show "clamped pool flush and buffer invalidate ranges"
+        *t-wrote-n* (- *t-wrote-gva* pgpu) *t-wrote-bytes*
+        *t-read-n* (- *t-read-gva* pgpu) *t-read-bytes*))
 
 ;;; ---- a virtual pool ---------------------------------------------------------------------------------------
 

@@ -4,6 +4,8 @@ native handle 7: memory, size, then Initialize: 0 0 0
 SetStorage again: the size, the native handle: 10000 0
 negative isize offset flush/invalidate guarded cleanly: 1
 buffer builder: device, pool is +mp+, offset, size; buffer: pool is +mp+, offset: D0 1 300 80 1 300
+zero-size and negative-offset sync ranges emit nothing: 0 0
+clamped pool flush and buffer invalidate ranges: 1 100 200 1 310 70
 virtual page 1, before: translates to: 0
 map: ok, page 1 is +mem+ + #x1000: 1 1
 unmap: ok, page 1 translates to: 1 0
