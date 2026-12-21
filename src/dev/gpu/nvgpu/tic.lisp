@@ -45,11 +45,14 @@
 ;;;;             FLOAT_COORD_NORMALIZATION FORCE_UNNORMALIZED_COORDS
 ;;;;
 ;;;; Refused (the unit off, counted in *MX-TEX-REFUSED*, each reason said
-;;;; once): the one-D buffer form and the colour key forms (HEADER_VERSION 0,
-;;;; 1 and 4), the array types and buffers (ONE_D_ARRAY, TWO_D_ARRAY,
-;;;; ONE_D_BUFFER, CUBEMAP_ARRAY: the abstract state has no layers for a
-;;;; texture yet), a format with no description, data types that differ, a
-;;;; multisampled header, and an index past the pool's largest.
+;;;; once): unknown header versions (5 to 7; colour-key forms 1 and 4 are
+;;;; decoded as pitch and block-linear), the array types (ONE_D_ARRAY,
+;;;; TWO_D_ARRAY, CUBEMAP_ARRAY: the abstract state has no layers for a
+;;;; texture in this base decoder), a format with no description, active
+;;;; component data types that differ, and a multisampled header. An index
+;;;; past its pool's largest (or outside the 40-bit GMMU VA space) yields an
+;;;; all-zero TIC (1x1 zero-swizzled dummy texture) or all-zero TSC (default
+;;;; sampler) independently, matching Maxwell hardware and ScarletNX.
 ;;;;
 ;;;; The sampler, as SAMPLER U: ADDRESS_U, _V and _P (WRAP repeat, MIRROR
 ;;;; mirrored-repeat, CLAMP_TO_EDGE, BORDER clamp-to-border, CLAMP_OGL GL's
@@ -84,7 +87,7 @@
   (setq *mx-tex-refused* (+ *mx-tex-refused* 1))
   (when (mx-say-once (+ 48 why))
     (case why
-      (0 (say 0 "maxwell: a texture header of a colour key form is refused (counted)"))
+      (0 (say 0 "maxwell: a texture header of an unknown header version is refused (counted)"))
       (1 (say 0 "maxwell: an array or buffer texture is refused: the abstract state has no texture layers (counted)"))
       (2 (say 0 "maxwell: a texture of a format with no description (fmtgfx.lisp) is refused (counted)"))
       (3 (say 0 "maxwell: a texture whose components' data types differ is refused (counted)"))
@@ -110,12 +113,61 @@
          (gfx-code component-swizzle one))
         (t (gfx-code component-swizzle zero))))
 
+(defun mx-tic-bl-p (version)
+  "Non-nil when TIC HEADER_VERSION selects block-linear layout (SELECT_BLOCKLINEAR or SELECT_BLOCKLINEAR_COLOR_KEY)."
+  (declare (type (unsigned-byte 32) version))
+  (or (= version (mxtv :tic-bl header-version select-blocklinear))
+      (= version (mxtv :tic-bl header-version select-blocklinear-color-key))))
+
+(defun mx-tic-pitch-p (version)
+  "Non-nil when TIC HEADER_VERSION selects pitch-linear layout (SELECT_PITCH or SELECT_PITCH_COLOR_KEY)."
+  (declare (type (unsigned-byte 32) version))
+  (or (= version (mxtv :tic-bl header-version select-pitch))
+      (= version (mxtv :tic-bl header-version select-pitch-color-key))))
+
+(defun mx-tic-canon-type (ty)
+  "Canonicalize FORCE_FP16 data types to their plain SNORM/UNORM equivalents."
+  (declare (type (unsigned-byte 32) ty))
+  (cond ((= ty (mxtv :tic-bl r-data-type num-snorm-force-fp16)) (mxtv :tic-bl r-data-type num-snorm))
+        ((= ty (mxtv :tic-bl r-data-type num-unorm-force-fp16)) (mxtv :tic-bl r-data-type num-unorm))
+        (t ty)))
+
+(defun mx-tic-swizzle-mask (tic)
+  "4-bit mask (R=1, G=2, B=4, A=8) of channels referenced by TIC's X/Y/Z/W swizzle sources."
+  (declare (type (simple-array (unsigned-byte 32) (8)) tic))
+  (flet ((bit-of (src)
+           (declare (type (unsigned-byte 32) src))
+           (cond ((= src (mxtv :tic-bl x-source in-r)) 1)
+                 ((= src (mxtv :tic-bl x-source in-g)) 2)
+                 ((= src (mxtv :tic-bl x-source in-b)) 4)
+                 ((= src (mxtv :tic-bl x-source in-a)) 8)
+                 (t 0))))
+    (logior (bit-of (mxt :tic-bl tic x-source))
+            (bit-of (mxt :tic-bl tic y-source))
+            (bit-of (mxt :tic-bl tic z-source))
+            (bit-of (mxt :tic-bl tic w-source)))))
+
 (defun mx-tic-any-type-p (comps)
-  "is COMPONENTS a depth, stencil or block-compressed format, described whatever the data types (fmtgfx.lisp)?"
+  "is COMPONENTS a depth, stencil, depth/stencil alias, or block-compressed format, described whatever the data types?"
   (declare (type (unsigned-byte 32) comps))
-  (let ((c (mx-texture-texfmt comps)))
-    (declare (type (unsigned-byte 32) c))
-    (and (/= c 0) (= c (mx-texture-texfmt (logior comps (ash 7 7)))) (= c (mx-texture-texfmt (logior comps (ash 4 7)))))))
+  (or (= comps (mxtv :tic-bl components sizes-g8r24))
+      (= comps (mxtv :tic-bl components sizes-g24r8))
+      (= comps (mxtv :tic-bl components sizes-r32-b24g8))
+      (let ((c (mx-texture-texfmt comps)))
+        (declare (type (unsigned-byte 32) c))
+        (and (/= c 0) (= c (mx-texture-texfmt (logior comps (ash 7 7))))
+             (= c (mx-texture-texfmt (logior comps (ash 4 7))))))))
+
+(defun mx-tic-types-ok-p (tic comps rt)
+  "Non-nil when every active channel of TIC matches R_DATA_TYPE (or format allows mixed types)."
+  (declare (type (simple-array (unsigned-byte 32) (8)) tic) (type (unsigned-byte 32) comps rt))
+  (or (mx-tic-any-type-p comps)
+      (let ((mask (logand (mx-tex-channel-mask comps) (mx-tic-swizzle-mask tic)))
+            (crt (mx-tic-canon-type rt)))
+        (declare (type (unsigned-byte 32) mask crt))
+        (and (or (not (logbitp 1 mask)) (= (mx-tic-canon-type (mxt :tic-bl tic g-data-type)) crt))
+             (or (not (logbitp 2 mask)) (= (mx-tic-canon-type (mxt :tic-bl tic b-data-type)) crt))
+             (or (not (logbitp 3 mask)) (= (mx-tic-canon-type (mxt :tic-bl tic a-data-type)) crt))))))
 
 (defun mx-tic-texture (gfx u tic)
   "unit U of GFX from the texture header TIC -> 1, or 0 (refused: the unit off)"
@@ -145,7 +197,7 @@
     (setq *mx-tex-derived* (+ *mx-tex-derived* 1))
     (return-from mx-tic-texture 1))
   (let* ((version (mxt :tic-bl tic header-version))
-         (bl (= version (mxtv :tic-bl header-version select-blocklinear)))
+         (bl (mx-tic-bl-p version))
          (buf (= version (mxtv :tic-bl header-version select-one-d-buffer)))
          (type (mxt :tic-bl tic texture-type))
          (comps (mxt :tic-bl tic components))
@@ -153,7 +205,7 @@
          (code (mx-texture-texfmt (logior comps (ash rt 7)))))
     (declare (type (unsigned-byte 32) version type comps rt code))
     (cond
-      ((not (or bl buf (= version (mxtv :tic-bl header-version select-pitch)))) (mx-tex-refuse gfx u 0))
+      ((not (or bl buf (mx-tic-pitch-p version))) (mx-tex-refuse gfx u 0))
       ((if buf
            (not (or (= type (mxtv :tic-bl texture-type one-d-buffer))
                     (= type (mxtv :tic-bl texture-type one-d))))
@@ -162,9 +214,7 @@
                     (= type (mxtv :tic-bl texture-type cubemap)))))
        (mx-tex-refuse gfx u 1))
       ((= code 0) (mx-tex-refuse gfx u 2))
-      ((and (not (mx-tic-any-type-p comps))
-            (not (and (= (mxt :tic-bl tic g-data-type) rt) (= (mxt :tic-bl tic b-data-type) rt)
-                      (= (mxt :tic-bl tic a-data-type) rt))))
+      ((not (mx-tic-types-ok-p tic comps rt))
        (mx-tex-refuse gfx u 3))
       ((and bl (/= (mxt :tic-bl tic multi-sample-count) (mxtv :tic-bl multi-sample-count mode-1x1)))
        (mx-tex-refuse gfx u 4))
@@ -300,27 +350,11 @@
     (dotimes (k 8) (setf (aref w k) (mx-read32 (+ base (* k 4))))))
   nil)
 
-(defun mx-derive-texture (ch u handle)
-  "texture and sampler U of *MX-GFX* from HANDLE through channel CH's pools -> 1, or 0 (refused)"
-  (declare (type (unsigned-byte 32) ch u handle))
-  (let* ((gfx *mx-gfx*)
-         (tic (logand handle #xFFFFF))
-         (tsc (if (mx-is :3d set-sampler-binding v via-header-binding (reg-3d ch set-sampler-binding))
-                  tic
-                  (ash handle -20)))
-         (tic-pool (mx-addr (reg-3d ch set-tex-header-pool-a) (reg-3d ch set-tex-header-pool-b)))
-         (tsc-pool (mx-addr (reg-3d ch set-tex-sampler-pool-a) (reg-3d ch set-tex-sampler-pool-b))))
-    (declare (type (unsigned-byte 32) tic tsc) (type (unsigned-byte 64) tic-pool tsc-pool))
-    (if (or (> tic (mxf :3d set-tex-header-pool-c maximum-index (reg-3d ch set-tex-header-pool-c)))
-            (> tsc (mxf :3d set-tex-sampler-pool-c maximum-index (reg-3d ch set-tex-sampler-pool-c))))
-        (mx-tex-refuse gfx u 5)
-        (progn
-          (mx-pool-read *mx-tic* tic-pool tic)
-          (mx-pool-read *mx-tsc* tsc-pool tsc)
-          (let ((ok (mx-tic-texture gfx u *mx-tic*)))
-            (declare (type (unsigned-byte 32) ok))
-            (mx-tsc-sampler gfx u *mx-tsc*)
-            ok)))))
+(defun mx-pool-zero (w)
+  "Zero all 8 words of descriptor buffer W."
+  (declare (type (simple-array (unsigned-byte 32) (8)) w))
+  (dotimes (k 8) (setf (aref w k) 0))
+  nil)
 
 (defun mx-pool-ok-p (pool idx)
   "Non-nil when TIC/TSC entry IDX in POOL lies inside Maxwell's 40-bit GMMU VA space."
@@ -328,6 +362,40 @@
   (let ((i64 idx))
     (declare (type (unsigned-byte 64) i64))
     (and (/= (mx-valid-va-p pool) 0) (<= (+ pool (* i64 32) 32) +gmmu-va-limit+))))
+
+(defun mx-pool-fetch (ch handle tic-out tsc-out)
+  "Read TIC and TSC descriptors for HANDLE from channel CH's pools into TIC-OUT and TSC-OUT.
+   An index past its pool's MAXIMUM_INDEX or outside Maxwell's 40-bit GMMU VA space yields an
+   all-zero descriptor (null texture or default sampler) instead of reading out-of-bounds memory."
+  (declare (type (unsigned-byte 32) ch handle)
+           (type (simple-array (unsigned-byte 32) (8)) tic-out tsc-out))
+  (let* ((tic (logand handle #xFFFFF))
+         (tsc (if (mx-is :3d set-sampler-binding v via-header-binding (reg-3d ch set-sampler-binding))
+                  tic
+                  (ash handle -20)))
+         (tic-pool (mx-addr (reg-3d ch set-tex-header-pool-a) (reg-3d ch set-tex-header-pool-b)))
+         (tsc-pool (mx-addr (reg-3d ch set-tex-sampler-pool-a) (reg-3d ch set-tex-sampler-pool-b)))
+         (tic-max (mxf :3d set-tex-header-pool-c maximum-index (reg-3d ch set-tex-header-pool-c)))
+         (tsc-max (mxf :3d set-tex-sampler-pool-c maximum-index (reg-3d ch set-tex-sampler-pool-c))))
+    (declare (type (unsigned-byte 32) tic tsc tic-max tsc-max)
+             (type (unsigned-byte 64) tic-pool tsc-pool))
+    (if (and (<= tic tic-max) (mx-pool-ok-p tic-pool tic))
+        (mx-pool-read tic-out tic-pool tic)
+        (mx-pool-zero tic-out))
+    (if (and (<= tsc tsc-max) (mx-pool-ok-p tsc-pool tsc))
+        (mx-pool-read tsc-out tsc-pool tsc)
+        (mx-pool-zero tsc-out))
+    nil))
+
+(defun mx-derive-texture (ch u handle)
+  "texture and sampler U of *MX-GFX* from HANDLE through channel CH's pools -> 1, or 0 (refused)"
+  (declare (type (unsigned-byte 32) ch u handle))
+  (let ((gfx *mx-gfx*))
+    (mx-pool-fetch ch handle *mx-tic* *mx-tsc*)
+    (let ((ok (mx-tic-texture gfx u *mx-tic*)))
+      (declare (type (unsigned-byte 32) ok))
+      (mx-tsc-sampler gfx u *mx-tsc*)
+      ok)))
 
 (defun mx-tic-peek (ch tic tic-out)
   "Read TIC entry TIC of channel CH into TIC-OUT -> (values ok code comps taddr swz-r)."
@@ -339,7 +407,7 @@
       (return-from mx-tic-peek (values nil 0 0 0 0)))
     (mx-pool-read tic-out tic-pool tic)
     (let* ((hv (mxt :tic-bl tic-out header-version))
-           (bl (= hv (mxtv :tic-bl header-version select-blocklinear)))
+           (bl (mx-tic-bl-p hv))
            (buf (= hv (mxtv :tic-bl header-version select-one-d-buffer)))
            (comps (mxt :tic-bl tic-out components))
            (rt (mxt :tic-bl tic-out r-data-type))

@@ -1,0 +1,10 @@
+tsc-oob: ok=1 addr=123456000 w=256 au=0 mip=2
+tic-oob: ok=1 addr=0 w=1 swzr=1 av=1 aw=2
+both-oob: ok=1 addr=0 au=0
+pool-va0: ok=1 addr=0
+maxwell: a texture header of an unknown header version is refused (counted)
+color-key: bl=120001000 pt=230001000 pitch=512 bad-refused=1
+maxwell: a texture whose components' data types differ is refused (counted)
+mixed-types: ok=7 bad-refused=2
+PASS
+[exit 0]

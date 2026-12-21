@@ -227,6 +227,21 @@
                                      (t rows))))))
          (nreverse extra)))))
 
+  (defun mx-texture-channel-masks ()
+    "((code . mask) ...) for each color texture format: bit 0=R, 1=G, 2=B, 3=A from the header's component names."
+    (loop for (name code bw bh bits) in (mx-formats-of :texture)
+          for alias = (assoc (symbol-name name) *mx-texture-aliases* :key #'symbol-name :test #'string=)
+          for layout = (if alias (second alias) name)
+          for words = (and (= bw 1) (= bh 1) (mx-name-words :color layout))
+          when words
+            collect (let ((fields (apply #'append (mapcar #'cdr words)))
+                          (mask 0))
+                      (when (assoc 'r fields) (setq mask (logior mask 1)))
+                      (when (assoc 'g fields) (setq mask (logior mask 2)))
+                      (when (assoc 'b fields) (setq mask (logior mask 4)))
+                      (when (assoc 'a fields) (setq mask (logior mask 8)))
+                      (cons code mask))))
+
   (defun mx-gfx-formats ()
     "every format this file describes: ((name gpu-kind gpu-code usage channels words) ...), in code order"
     (append
@@ -283,6 +298,12 @@
                   "the texel format of a vertex attribute's key V (widths, type << 6, swap << 9), 0 for none")
          ,(lookup 'mx-texture-texfmt :texture
                   "the texel format of a texture header's key V (COMPONENTS, R_DATA_TYPE << 7), 0 for none")
+         (defun mx-tex-channel-mask (comps)
+           "4-bit mask (R=1, G=2, B=4, A=8) of channels present in texture format COMPS."
+           (declare (type (unsigned-byte 32) comps))
+           (case comps
+             ,@(loop for (c . m) in (mx-texture-channel-masks) collect `(,c ,m))
+             (otherwise #xF)))
          (defun mx-texfmt-gpu (c)
            "the GPU's code (a vertex attribute's key; a texture format's first key) of texel format C, 0 for another"
            (declare (type (unsigned-byte 32) c))

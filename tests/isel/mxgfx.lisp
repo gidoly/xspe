@@ -442,9 +442,12 @@
       (h-dual (mxgfx-program-hash +shader-b+ 2 +shader-a+ 1)))
   (chk "prog-hash" (and (/= h-single 0) (/= h-dual 0) (/= h-single h-dual))))
 
-;; Texture sync out-of-range pool index refuses cleanly
-(chk "tex-oob-refuse" (and (= (mxgfx-sync-texture +ch+ *g* 0 #x000000FF) 0)
-                           (= (gfx-ref *g* texture 0 enable) 0)))
+;; Texture sync out-of-range pool index yields 1x1 zero-swizzled null texture cleanly (no OOB read)
+(chk "tex-oob-refuse" (and (= (mxgfx-sync-texture +ch+ *g* 0 #x000000FF) 1)
+                           (= (gfx-ref *g* texture 0 enable) 1)
+                           (= (gfx-ref *g* texture 0 address) 0)
+                           (= (gfx-ref *g* texture 0 width) 1)
+                           (= (gfx-ref *g* texture 0 swizzle-r) (gfx-code component-swizzle zero))))
 
 ;;; ---- 5. Wave 2 extensions: 32 vertex attributes, swizzle, conservative, stream-out, condition, array/buffer textures, dispatch
 
@@ -752,7 +755,9 @@
         (save-b (dev.gpu.nvgpu::mx-r3d +ch+ (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-tex-header-pool-b))))
     (setf (dev.gpu.nvgpu::mx-r3d +ch+ (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-tex-header-pool-a)) #x100
           (dev.gpu.nvgpu::mx-r3d +ch+ (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-tex-header-pool-b)) 0)
-    (chk "tic-pool-va-40bit-guard" (= (mxgfx-sync-texture +ch+ g2 4 0) 0))
+    (chk "tic-pool-va-40bit-guard" (and (= (mxgfx-sync-texture +ch+ g2 4 0) 1)
+                                        (= (gfx-ref g2 texture 4 address) 0)
+                                        (= (gfx-ref g2 texture 4 width) 1)))
     (setf (dev.gpu.nvgpu::mx-r3d +ch+ (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-tex-header-pool-a)) save-a
           (dev.gpu.nvgpu::mx-r3d +ch+ (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-tex-header-pool-b)) save-b))
 

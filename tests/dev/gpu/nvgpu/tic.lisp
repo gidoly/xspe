@@ -110,7 +110,7 @@
 
 ;;; through the pools of a channel: the first entry's header at index 5 of the header pool at GPU #x10000 (largest
 ;;; index 7), its sampler at index 2 of the sampler pool at #x20000 (largest 3); a handle of header 5 and sampler 2
-;;; (bits 31:20), then with SET_SAMPLER_BINDING VIA_HEADER_BINDING (sampler 5: past the largest, refused)
+;;; (bits 31:20), then with SET_SAMPLER_BINDING VIA_HEADER_BINDING (sampler 5: past the largest -> default sampler)
 (defconstant +guest+ #x1000000000)
 (maxwell-reset)
 (gmmu-map 0 +guest+ #x100000 0)
@@ -126,7 +126,7 @@
   (setf (reg-3d +ch+ set-sampler-binding) (mxv :3d set-sampler-binding v via-header-binding))
   (unit gfx 13 (mx-derive-texture +ch+ 13 (logior 5 (ash 2 20)))))
 (format t "derived ~D refused ~D~%" *mx-tex-derived* *mx-tex-refused*)
-;;; colour-key header-version (4) is refused; high-address 1D buffer works; width > 65535 refused
+;;; colour-key header-version (4) is block-linear; high-address 1D buffer works; width > 65535 refused
 (let ((gfx *mx-gfx*))
   (unit gfx 14 (mx-tic-texture gfx 14 (words '(#x58D24908 #x0 #x800000 #x0 #x800007 #x80000007 #x0 #x0))))
   (unit gfx 15 (mx-tic-texture gfx 15 (words '(#x7FF8F #x1234 #x1 #x0 #x30000FF #x0 #x0 #x0))))
