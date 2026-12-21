@@ -5,7 +5,7 @@
 (in-package :os.horizon.service)
 
 (declaim
-  (type (unsigned-byte 32) *sg-reg-uv*)
+  (type (unsigned-byte 32) *sg-reg-uv* *regulato-tbl-ev*)
   (type (unsigned-byte 64) *sg-reg-hold*)
   (type (unsigned-byte 8) *sg-reg-enabled*)
 )
@@ -13,11 +13,23 @@
 (defparameter *sg-reg-enabled* 1)
 (defparameter *sg-reg-hold* 0)
 (defparameter *sg-reg-uv* 1000000)
+(defparameter *regulato-tbl-ev* event-max)
 
 (defun regulato-reset ()
   "reset regulato batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *sg-reg-enabled* 1 *sg-reg-hold* 0 *sg-reg-uv* 1000000)
+  (setq *sg-reg-enabled* 1 *sg-reg-hold* 0 *sg-reg-uv* 1000000
+        *regulato-tbl-ev* event-max)
   nil)
+
+(defmacro regulato-give-event (slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles ,h))))))
 
 (defipc-command "nn::regulator::IRegulatorManager" 0 "OpenSession_2"
   :args ((in-raw (bytes #x4 4)))
@@ -34,7 +46,10 @@
 
 (defipc-command "nn::regulator::IRegulatorManager" 2 "GetRegulatorStateTableUpdateEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (regulato-give-event *regulato-tbl-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::regulator::IRegulatorManager" 3 "GetRegulatorStateTableCount"
   :outs ((out-raw (bytes #x4 4)))

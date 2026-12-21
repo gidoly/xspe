@@ -6,14 +6,26 @@
 
 (declaim
   (type (unsigned-byte 8) *sg-uart-open*)
+  (type (unsigned-byte 32) *uart-port-ev*)
 )
 
 (defparameter *sg-uart-open* 0)
+(defparameter *uart-port-ev* event-max)
 
 (defun uart-reset ()
   "reset uart batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *sg-uart-open* 0)
+  (setq *sg-uart-open* 0 *uart-port-ev* event-max)
   nil)
+
+(defmacro uart-give-event (slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles ,h))))))
 
 (defipc-command "nn::uart::IManager" 0 "HasPort"
   rc-ok)
@@ -83,7 +95,11 @@
   :args ((in-raw (bytes #x10 8)))
   :outs ((out-raw (bytes #x1 1)))
   :out-handles ((out-handle0 copy))
-  (out-put out-raw 1 1) (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (out-put out-raw 1 1)
+  (let ((h (uart-give-event *uart-port-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::uart::IPortSession" 7 "UnbindPortEvent"
   :args ((in-raw (bytes #x4 4)))

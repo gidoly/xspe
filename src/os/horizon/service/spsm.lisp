@@ -5,7 +5,7 @@
 (in-package :os.horizon.service)
 
 (declaim
-  (type (unsigned-byte 32) *sg-spsm-wake-reason*)
+  (type (unsigned-byte 32) *sg-spsm-wake-reason* *spsm-sleep-ev*)
   (type (unsigned-byte 64) *sg-spsm-alarm*)
   (type (unsigned-byte 8) *sg-spsm-always-reboot* *sg-spsm-shutdown*)
 )
@@ -14,15 +14,30 @@
 (defparameter *sg-spsm-always-reboot* 0)
 (defparameter *sg-spsm-shutdown* 0)
 (defparameter *sg-spsm-wake-reason* 0)
+(defparameter *spsm-sleep-ev* event-max)
 
 (defun spsm-reset ()
   "reset spsm batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *sg-spsm-alarm* 0 *sg-spsm-always-reboot* 0 *sg-spsm-shutdown* 0 *sg-spsm-wake-reason* 0)
+  (setq *sg-spsm-alarm* 0 *sg-spsm-always-reboot* 0 *sg-spsm-shutdown* 0 *sg-spsm-wake-reason* 0
+        *spsm-sleep-ev* event-max)
   nil)
+
+(defmacro spsm-give-event (slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles ,h))))))
 
 (defipc-command "nn::spsm::detail::IPowerStateInterface" 1 "EnterSleep"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (spsm-give-event *spsm-sleep-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::spsm::detail::IPowerStateInterface" 2 "GetLastWakeReason"
   :outs ((out-raw (bytes #x4 4)))

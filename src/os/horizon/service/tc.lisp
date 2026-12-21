@@ -4,16 +4,29 @@
 
 (in-package :os.horizon.service)
 
-(declaim (type (unsigned-byte 8) *tc-mode* *tc-fan-ctrl*))
+(declaim (type (unsigned-byte 8) *tc-mode* *tc-fan-ctrl*)
+         (type (unsigned-byte 32) *tc-cmd11-ev*))
 
 (defparameter *tc-mode* 0)
 
 (defparameter *tc-fan-ctrl* 1)
 
+(defparameter *tc-cmd11-ev* event-max)
+
 (defun tc-reset ()
   "reset tc mode and fan control flag at boot (services-reset, hooks.lisp)"
-  (setq *tc-mode* 0 *tc-fan-ctrl* 1)
+  (setq *tc-mode* 0 *tc-fan-ctrl* 1 *tc-cmd11-ev* event-max)
   nil)
+
+(defmacro tc-give-event (slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles ,h))))))
 
 (defipc-command "nn::tc::IManager" 1 "GetThermalEvent"
   rc-ok)
@@ -46,7 +59,10 @@
 
 (defipc-command "nn::tc::IManager" 11 "Cmd11"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (tc-give-event *tc-cmd11-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::tc::IManager" 12 "Cmd12"
   :outs ((out-raw (bytes #x20 8)))

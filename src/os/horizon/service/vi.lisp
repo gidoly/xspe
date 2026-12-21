@@ -1199,6 +1199,19 @@
 
 (defun gsv-count-shown () (vi-count-shown))
 
+(declaim (type (unsigned-byte 32) *vi-appletdraw-ev*))
+(defparameter *vi-appletdraw-ev* event-max)
+
+(defmacro vi-give-event (slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles ,h))))))
+
 ;; vi's part of SERVICES-RESET: no layer open, no frame, the events clear
 (defun vi-reset ()
   (dotimes (l vi-layers)
@@ -1208,7 +1221,8 @@
   (dotimes (k (* vi-layers vi-slots))
     (setf (aref *vi-state* k) slot-free (aref *vi-has-buf* k) 0 (aref *vi-nfences* k) 0 (aref *vi-freed* k) 0))
   (dotimes (i +vi-events+) (event-clear (+ +ev-vi+ i)))
-  (setq *vi-next-stray* 0 *vi-frees* 0 *vi-shown* 0 *vi-dropped* 0 *vi-last-vsync* 0 *vi-parks* 0 *vi-out-n* 0
+  (setq *vi-appletdraw-ev* event-max
+        *vi-next-stray* 0 *vi-frees* 0 *vi-shown* 0 *vi-dropped* 0 *vi-last-vsync* 0 *vi-parks* 0 *vi-out-n* 0
         *vi-display-enabled* 1 *vi-tv-mode* (logand *am-docked* 1) *vi-layer-scaling* 0 *vi-layer-visible* 1 *vi-layer-z* 0
         *vi-underscan* 0 *vi-content-type* 0 *vi-rgb-range* 0 *vi-cmu-mode* 0
         *vi-contrast* #x3F800000 *vi-gamma* #x3F800000 *vi-cmu-luma* #x3F800000 *vi-indirect-layer* 0)
@@ -1310,7 +1324,10 @@
   :args ((in-raw (bytes #x10 8)))
   :handles ((handle0 copy))
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (vi-give-event *vi-appletdraw-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::appletdraw::sfif::IResourceSession" 11 "Cmd11"
   rc-ok)

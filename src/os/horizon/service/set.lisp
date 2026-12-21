@@ -74,11 +74,17 @@
   (make-array 18 :element-type '(unsigned-byte 8) :initial-contents '(0 1 4 8 9 6 13 12 2 10 11 14 3 5 7 13 14 10)))
 
 ;; the system's language, and set:sys's settings for the run
-(declaim (type (unsigned-byte 32) *set-language* *set-color-set* *set-vibration* *set-keyboard-layout*)
+(declaim (type (unsigned-byte 32) *set-language* *set-color-set* *set-vibration* *set-keyboard-layout*
+               *set-telemetry-ev* *set-fatal-ev* *set-vphym-ev* *set-chat-trans-ev* *set-push-notif-ev*)
          (type (signed-byte 64) *set-shutdown-rtc*)
          (type (unsigned-byte 8) *set-lock-screen* *set-quest* *set-battery-percentage* *set-speaker-auto-mute*
                *set-layout-set*))
 (defparameter *set-language* 1)
+(defparameter *set-telemetry-ev* event-max)
+(defparameter *set-fatal-ev* event-max)
+(defparameter *set-vphym-ev* event-max)
+(defparameter *set-chat-trans-ev* event-max)
+(defparameter *set-push-notif-ev* event-max)
 (declaim (type (signed-byte 32) *set-region-override*)
          (type (simple-array (unsigned-byte 8) (128)) *set-nickname*)
          (type (simple-array (unsigned-byte 32) (4)) *set-audio-mode*))
@@ -100,12 +106,24 @@
   "set:sys's settings as on a console fresh from the factory"
   (setq *set-color-set* 0 *set-vibration* #x3F800000 *set-keyboard-layout* 0 *set-shutdown-rtc* 0
         *set-lock-screen* 0 *set-quest* 0 *set-battery-percentage* 1 *set-speaker-auto-mute* 0
-        *set-layout-set* 0 *set-region-override* -1)
+        *set-layout-set* 0 *set-region-override* -1
+        *set-telemetry-ev* event-max *set-fatal-ev* event-max *set-vphym-ev* event-max
+        *set-chat-trans-ev* event-max *set-push-notif-ev* event-max)
   (dotimes (i 128) (setf (aref *set-nickname* i) 0))
   (dotimes (i nickname-length)
     (setf (aref *set-nickname* i) (ldb (byte 8 (* 8 i)) +nickname+)))
   (dotimes (i 4) (setf (aref *set-audio-mode* i) 1))
   nil)
+
+(defmacro set-give-event (slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles ,h))))))
 
 (defun set-language ()
   (if (< *set-language* set-languages) *set-language* 1))
@@ -1583,7 +1601,10 @@
 
 (defipc-command "nn::settings::ISystemSettingsServer" 82 "AcquireTelemetryDirtyFlagEventHandle"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (set-give-event *set-telemetry-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::settings::ISystemSettingsServer" 83 "GetTelemetryDirtyFlags"
   :outs ((out-raw (bytes #x10 8)))
@@ -1619,7 +1640,10 @@
 
 (defipc-command "nn::settings::ISystemSettingsServer" 93 "AcquireFatalDirtyFlagEventHandle"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (set-give-event *set-fatal-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::settings::ISystemSettingsServer" 94 "GetFatalDirtyFlags"
   :outs ((out-raw (bytes #x10 8)))
@@ -2285,7 +2309,10 @@
 
 (defipc-command "nn::settings::ISystemSettingsServer" 263 "AcquireVphymDirtyFlagEventHandle"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (set-give-event *set-vphym-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::settings::ISystemSettingsServer" 264 "GetVphymDirtyFlags"
   :outs ((out-raw (bytes #x10 8)))
@@ -2389,7 +2416,10 @@
 
 (defipc-command "nn::settings::ISystemSettingsServer" 288 "BindChatTranscriptionSettingsChangedEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (set-give-event *set-chat-trans-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::settings::ISystemSettingsServer" 289 "GetDefaultAccountIdentificationFlagSet"
   :outs ((out-raw (bytes #x4 4)))
@@ -2437,7 +2467,10 @@
 
 (defipc-command "nn::settings::ISystemSettingsServer" 300 "AcquirePushNotificationDirtyFlagEventHandle"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (set-give-event *set-push-notif-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::settings::ISystemSettingsServer" 301 "GetPushNotificationDirtyFlags"
   :outs ((out-raw (bytes #x8 8)))

@@ -89,6 +89,7 @@
   (spl-reset)
   (spsm-reset)
   (srepo-reset)
+  (tcap-reset)
   (ts-reset)
   (uart-reset)
   (wlan-reset)

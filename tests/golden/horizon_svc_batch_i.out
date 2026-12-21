@@ -216,6 +216,20 @@ powctl GetAlertEvent: 0 handles 3A0011
 profiler GetSystemEvent: 0 handles 3A8012
 psm GetBatteryChargeCalibratedEvent: 0 handles 3B0013
 ok: ndrm/notifica/nv/olsc/pcie/powctl/profiler/psm persistent events
+regulato GetRegulatorStateTableUpdateEvent: 0 handles 3F8009
+set AcquireTelemetryDirtyFlagEventHandle: 0 handles 40000A
+set AcquireFatalDirtyFlagEventHandle: 0 handles 40800B
+set AcquireVphymDirtyFlagEventHandle: 0 handles 41000C
+set BindChatTranscriptionSettingsChangedEvent: 0 handles 41800D
+set AcquirePushNotificationDirtyFlagEventHandle: 0 handles 42000E
+spsm EnterSleep: 0 handles 42800F
+srepo GetPushEventReadableHandle: 0 handles 430010
+srepo GetSyslogLogger: 0 00000000 00000000 00000000 handles 438011 440012
+tc Cmd11: 0 handles 448012
+tcap GetContinuousHighSkinTemperatureEvent: 0 handles 450013
+uart BindPortEvent: 0 handles 458014
+vi appletdraw Cmd10: 0 handles 460015
+ok: regulato/set/spsm/srepo/tc/tcap/uart/vi persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown
