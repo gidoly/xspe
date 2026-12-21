@@ -454,6 +454,65 @@
         (host-sched-signal best))))
   nil)
 
+(defun sched-host-need-yield-p ()
+  "T when a host thread inside a call must yield before running more guest code (run stopped or world-stop)."
+  (and (sched-host-mode-p)
+       (or (/= *sched-stop* sched-stop-running) (= *sched-world-stop* 1))))
+
+(defun sched-host-unlock-step ()
+  "Release the machine lock for an unlocked guest execution slice inside a host-thread call."
+  (when (sched-host-mode-p)
+    (setq *sched-unlocked* (+ *sched-unlocked* 1))
+    (host-sched-unlock))
+  nil)
+
+(defun sched-host-relock-step (slot)
+  "Re-acquire the machine lock after an unlocked guest execution slice inside a host-thread call."
+  (declare (type (unsigned-byte 32) slot))
+  (when (sched-host-mode-p)
+    (host-sched-lock)
+    (sched-host-relocked)
+    (setq *thr-current* slot))
+  nil)
+
+(defun sched-host-yield-wait (slot)
+  "Yield SLOT's held virtual core and wait under host-sched-lock while SLOT is waiting, the run is
+   stopped, or stop-the-world is active; then re-acquire a virtual core -> T when ready to resume,
+   NIL when SLOT or the process exited."
+  (declare (type (unsigned-byte 32) slot))
+  (unless (sched-host-mode-p)
+    (return-from sched-host-yield-wait (= (aref *thr-state* slot) thread-ready)))
+  (let ((held (aref *thr-held-core* slot)))
+    (declare (type (signed-byte 32) held))
+    (setf (aref *thr-held-core* slot) -1)
+    (when (>= held 0)
+      (sched-host-core-release held slot)))
+  (loop
+    (let ((state (aref *thr-state* slot)))
+      (declare (type (unsigned-byte 8) state))
+      (cond
+        ((or (os-exit-p) (and (/= state thread-ready) (/= state thread-waiting)))
+         (return-from sched-host-yield-wait nil))
+        ((and (= state thread-waiting) (/= (aref *thr-deadline* slot) no-deadline)
+              (= *sched-stop* sched-stop-running) (= *sched-world-stop* 0))
+         (sched-host-wait-own slot))
+        ((and (= state thread-waiting) (= *sched-stop* sched-stop-running) (= *sched-world-stop* 0))
+         (sched-host-wait-sync slot))
+        ((or (= state thread-waiting) (/= *sched-stop* sched-stop-running) (= *sched-world-stop* 1))
+         (host-sched-wait slot 0))
+        (t
+         (let ((core (sched-host-core-take slot)))
+           (declare (type (signed-byte 32) core))
+           (if (< core 0)
+               (progn
+                 (sched-host-core-parked slot t)
+                 (host-sched-wait slot 0)
+                 (sched-host-core-parked slot nil))
+               (progn
+                 (setf (aref *thr-held-core* slot) core)
+                 (setq *thr-current* slot)
+                 (return-from sched-host-yield-wait t)))))))))
+
 (defun sched-host-thread (slot)
   "the life of the host thread of SLOT"
   (declare (type (unsigned-byte 32) slot))
@@ -479,6 +538,7 @@
                  (host-sched-wait slot 0)
                  (sched-host-core-parked slot nil))
                (progn
+                 (setf (aref *thr-held-core* slot) core)
                  (when (= (aref *thr-fresh* slot) 1)
                    (setf (aref *thr-fresh* slot) 0)
                    (os-setup slot))
@@ -514,7 +574,11 @@
                           (unless (= r 0) (sched-thread-stop slot r)))
                         (sched-host-spawn)
                         (when (os-exit-p) (host-sched-signal thread-max))))
-                 (sched-host-core-release core slot))))))))
+                 (let ((held (aref *thr-held-core* slot)))
+                   (declare (type (signed-byte 32) held))
+                   (setf (aref *thr-held-core* slot) -1)
+                   (when (>= held 0)
+                     (sched-host-core-release held slot))))))))))
   (setf (aref *thr-host* slot) 0)
   (host-sched-signal thread-max)
   (host-sched-unlock))

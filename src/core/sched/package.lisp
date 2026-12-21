@@ -37,7 +37,8 @@
     #:*sched-quantum* #:*sched-stop* #:*sched-ran* #:*sched-stamp* #:*sched-last* #:*sched-idle*
     #:*sched-until* #:sched-stop-thread #:sched-reset #:sched-expire #:sched-next-deadline #:sched-budget #:sched-slice
     #:sched-loop #:sched-host-mode-p #:*sched-host* #:sched-unit-wake #:sched-unit-locked #:sched-stop-world
-    #:sched-resume-world
+    #:sched-resume-world #:*thr-held-core* #:sched-host-quantum #:sched-host-spawn
+    #:sched-host-need-yield-p #:sched-host-unlock-step #:sched-host-relock-step #:sched-host-yield-wait
     ;; the host's threads (hosts.lisp)
     #:host-sched-usec #:host-sched-lock #:host-sched-unlock #:host-sched-self #:host-sched-held
     ;; calls without the machine lock (host.lisp)

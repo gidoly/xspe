@@ -370,8 +370,6 @@
 (defparameter *nvn-now* 0)
 (declaim (type (unsigned-byte 32) *nvn-debug-domain*))
 (defparameter *nvn-debug-domain* 0)   ; the next ID of nvnDeviceGenerateDebugDomainId (debug.lisp)
-(declaim (type (unsigned-byte 32) *nvn-cb-active*))
-(defparameter *nvn-cb-active* 0)     ; active memory callback event mask (bit 0 cmd, bit 1 ctl)
 (declaim (type (unsigned-byte 32) *nvn-banks-started*))
 (defparameter *nvn-banks-started* 0)  ; 1: the driver's constant banks have their first contents (bank.lisp)
 (declaim (type (unsigned-byte 64) *nvn-device*))
@@ -596,7 +594,7 @@
   "reset NVN HLE state (for tests and machine boot)"
   (setq *nvn-gva-next* +nvn-gva-base+ *nvn-scratch-next* 0 *nvn-scratch-mapped* 0
         *nvn-refused* 0 *nvn-words-written* 0 *nvn-submits* 0 *nvn-said* 0 *nvn-said-hi* 0 *nvn-now* 0
-        *nvn-device* 0 *nvn-debug-domain* 0 *nvn-cb-active* 0 *nvn-banks-started* 0
+        *nvn-device* 0 *nvn-debug-domain* 0 *nvn-banks-started* 0
         *nvn-comp-ubo-next* 0 *nvn-win-hdr-used* 0 *nvn-sub-next* 0 *nvn-q-stat-next* 0)
   (dotimes (i +nvn-comp-ubo-cbs+)
     (setf (aref *nvn-comp-ubo-cbs* i) 0

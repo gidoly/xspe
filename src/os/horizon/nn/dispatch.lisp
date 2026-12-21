@@ -701,12 +701,12 @@
   "hook every described function the program's modules export -> the sites made"
   (setq *hook-sites* 0 *hook-missed* 0 *hook-undescribed* 0 *hook-aliases* 0 *hook-no-original* 0
         *hook-full* 0 *hook-no-original-said* 0 *hook-site* 0 *hook-resumed* 0 *hook-pc-set* 0
-        *hook-depth* 0 *hook-on-kcpu* 0 *hook-call-depth* 0 *hook-attach-event-fn* 0
+        *hook-depth* 0 *hook-on-kcpu* 0 *hook-attach-event-fn* 0
         *hook-destroy-event-fn* 0 *hook-sym-new* 0 *hook-sym-delete* 0 *hook-sym-prepo-add* 0)
   (dotimes (i hook-entry-max) (setf (aref *hook-calls* i) 0 (aref *hook-entry-stub* i) 0))
   (dotimes (i hook-site-max)
     (setf (aref *hook-site-orig-word* i) 0 (aref *hook-site-invalid* i) 0 (aref *hook-site-tramp-pc* i) 0))
-  (dotimes (i thread-max) (setf (aref *hook-resume* i) 0))
+  (dotimes (i thread-max) (setf (aref *hook-resume* i) 0 (aref *hook-call-depth* i) 0))
   (ww32 +hook-base+ (hook-svc-word +hook-trap+))                        ; the resume word
   (ww32 (+ +hook-base+ 4) (hook-svc-word +hook-call-ret+))              ; the guest-callback return sentinel
   (alloc-reset)                                                         ; the allocator's window empty
@@ -775,121 +775,160 @@
 
 ;;; ---- synchronous guest callback re-entry -----------------------------------------------------------------------
 
-(declaim (type (unsigned-byte 32) *hook-depth* *hook-on-kcpu* *hook-call-depth*)
-         (type (simple-array (unsigned-byte 32) (4))
+(declaim (type (unsigned-byte 32) *hook-depth* *hook-on-kcpu*)
+         (type (simple-array (unsigned-byte 32) (256)) *hook-call-depth*)
+         (type (simple-array (unsigned-byte 32) (1024))
                *hook-call-site* *hook-call-resumed* *hook-call-woke* *hook-call-pc-set*
                *hook-call-nzcv* *hook-call-exc* *hook-call-fpcr* *hook-call-fpsr* *hook-call-excl*)
-         (type (simple-array (unsigned-byte 64) (4)) *hook-call-pc* *hook-call-npc*)
-         (type (simple-array (unsigned-byte 64) (128)) *hook-call-x* *hook-call-v-lo* *hook-call-v-hi*))
+         (type (simple-array (unsigned-byte 64) (1024)) *hook-call-pc* *hook-call-npc*)
+         (type (simple-array (unsigned-byte 64) (32768)) *hook-call-x* *hook-call-v-lo* *hook-call-v-hi*))
 (defparameter *hook-depth* 0)
 (defparameter *hook-on-kcpu* 0)
-(defparameter *hook-call-depth* 0)
-(defparameter *hook-call-site* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *hook-call-resumed* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *hook-call-woke* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *hook-call-pc-set* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *hook-call-nzcv* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *hook-call-exc* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *hook-call-fpcr* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *hook-call-fpsr* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *hook-call-excl* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *hook-call-pc* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *hook-call-npc* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *hook-call-x* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *hook-call-v-lo* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *hook-call-v-hi* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *hook-call-depth* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-call-site* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-call-resumed* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-call-woke* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-call-pc-set* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-call-nzcv* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-call-exc* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-call-fpcr* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-call-fpsr* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-call-excl* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-call-pc* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *hook-call-npc* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *hook-call-x* (make-array 32768 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *hook-call-v-lo* (make-array 32768 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *hook-call-v-hi* (make-array 32768 :element-type '(unsigned-byte 64) :initial-element 0))
 
 (defun hook-call-guest (fn a0 a1 a2 a3)
   "call guest A64 function FN(A0, A1, A2, A3) synchronously on the current thread's *K-CPU*, saving/restoring
-   A64 registers and hook dispatch globals -> 1 on clean RET, 0 on fault/block/not-in-hook"
+   A64 registers and hook dispatch globals -> 1 on clean RET, 0 on fault/block/not-in-hook.
+   On host threads (sched-host-mode-p), guest slices run with the machine lock released and blocking calls
+   inside the callback yield and resume on the thread's host thread instead of aborting the callback."
   (declare (type (unsigned-byte 64) fn a0 a1 a2 a3))
-  (when (or (= fn 0) (= *hook-depth* 0) (= *hook-on-kcpu* 0) (>= *hook-call-depth* +hook-call-max+))
-    (return-from hook-call-guest 0))
-  (let* ((d *hook-call-depth*)
-         (slot *thr-current*)
-         (cpu (aref *k-cpu* slot))
-         (base (* d 32))
-         (state0 (aref *thr-state* slot))
-         (ret-pc (+ +hook-base+ 4))
-         (ret-word (hook-svc-word +hook-call-ret+))
-         (ok 0)
-         (done 0)
-         (budget 10000000))
-    (declare (type (unsigned-byte 32) d slot base state0 ret-word ok done budget)
-             (type a64 cpu)
-             (type (unsigned-byte 64) ret-pc))
-    (setq *hook-call-depth* (+ d 1))
-    ;; save hook dispatch state and A64 user registers (X0..X30 + SP, V0..V31, PC, NZCV, FPCR/FPSR)
-    (setf (aref *hook-call-site* d) *hook-site*
-          (aref *hook-call-resumed* d) *hook-resumed*
-          (aref *hook-call-woke* d) *hook-woke*
-          (aref *hook-call-pc-set* d) *hook-pc-set*
-          (aref *hook-call-pc* d) (a64-pc cpu)
-          (aref *hook-call-npc* d) (a64-npc cpu)
-          (aref *hook-call-nzcv* d) (a64-nzcv cpu)
-          (aref *hook-call-exc* d) (a64-exc cpu)
-          (aref *hook-call-fpcr* d) (a64-fpcr cpu)
-          (aref *hook-call-fpsr* d) (a64-fpsr cpu)
-          (aref *hook-call-excl* d) (a64-excl-on cpu))
-    (dotimes (i 32)
-      (setf (aref *hook-call-x* (+ base i)) (aref (a64-x cpu) i))
-      (let ((v (aref (a64-v cpu) i)))
-        (declare (type (unsigned-byte 128) v))
-        (setf (aref *hook-call-v-lo* (+ base i)) (ldb (byte 64 0) v)
-              (aref *hook-call-v-hi* (+ base i)) (ldb (byte 64 64) v))))
-    (unless (= (wr32 ret-pc) ret-word) (ww32 ret-pc ret-word))
-    (setf (aref (a64-x cpu) (hook-arg-reg 0)) a0
-          (aref (a64-x cpu) (hook-arg-reg 1)) a1
-          (aref (a64-x cpu) (hook-arg-reg 2)) a2
-          (aref (a64-x cpu) (hook-arg-reg 3)) a3
-          (aref (a64-x cpu) (hook-link-reg)) ret-pc
-          (a64-pc cpu) fn
-          (a64-npc cpu) fn
-          (a64-exc cpu) +exc-none+
-          (a64-excl-on cpu) 0)
-    (loop while (and (= done 0) (> budget 0)) do
-      (let ((ran (os-run cpu budget)))
-        (declare (type (unsigned-byte 32) ran))
-        (setq budget (if (>= budget ran) (- budget ran) 0))
-        (let ((exc (a64-exc cpu))
-              (pc (a64-pc cpu)))
-          (declare (type (unsigned-byte 8) exc) (type (unsigned-byte 64) pc))
-          (cond ((= exc +exc-syscall+)
-                 (if (= pc ret-pc)
-                     (setq ok 1 done 1)
-                     (let ((n (ldb (byte 16 5) (wr32 pc))))
-                       (declare (type (unsigned-byte 32) n))
-                       (setf (a64-exc cpu) +exc-none+ (a64-pc cpu) (wrap 64 (+ pc 4)))
-                       (let ((r (if (>= n +hook-trap+) (hook-trap cpu n) (svc-dispatch cpu n))))
-                         (declare (type (unsigned-byte 32) r))
-                         (when (or (/= r 0) (/= *k-exit* 0) (/= (aref *thr-state* slot) state0))
-                           (setq done 1))))))
-                ((and (= exc +exc-none+) (/= pc 0) (/= pc ret-pc) (> ran 0))
-                 nil)
-                (t
-                 (setq done 1))))))
-    ;; restore A64 registers and outer hook dispatch state unconditionally, preserving callee X0 on clean RET
-    (let ((ret-x0 (aref (a64-x cpu) (hook-res-reg))))
-      (declare (type (unsigned-byte 64) ret-x0))
+  (let* ((slot *thr-current*)
+         (d (aref *hook-call-depth* slot)))
+    (declare (type (unsigned-byte 32) slot d))
+    (when (or (= fn 0) (= *hook-depth* 0) (= *hook-on-kcpu* 0) (>= d +hook-call-max+))
+      (return-from hook-call-guest 0))
+    (let* ((idx (+ (* slot +hook-call-max+) d))
+           (cpu (aref *k-cpu* slot))
+           (base (* idx 32))
+           (state0 (aref *thr-state* slot))
+           (host-thr (and (sched-host-mode-p) (= (host-sched-self) slot)))
+           (ret-pc (+ +hook-base+ 4))
+           (ret-word (hook-svc-word +hook-call-ret+))
+           (ok 0)
+           (done 0)
+           (budget 10000000))
+      (declare (type (unsigned-byte 32) idx base state0 ret-word ok done budget)
+               (type a64 cpu)
+               (type (unsigned-byte 64) ret-pc))
+      (setf (aref *hook-call-depth* slot) (+ d 1))
+      ;; save hook dispatch state and A64 user registers (X0..X30 + SP, V0..V31, PC, NZCV, FPCR/FPSR)
+      (setf (aref *hook-call-site* idx) *hook-site*
+            (aref *hook-call-resumed* idx) *hook-resumed*
+            (aref *hook-call-woke* idx) *hook-woke*
+            (aref *hook-call-pc-set* idx) *hook-pc-set*
+            (aref *hook-call-pc* idx) (a64-pc cpu)
+            (aref *hook-call-npc* idx) (a64-npc cpu)
+            (aref *hook-call-nzcv* idx) (a64-nzcv cpu)
+            (aref *hook-call-exc* idx) (a64-exc cpu)
+            (aref *hook-call-fpcr* idx) (a64-fpcr cpu)
+            (aref *hook-call-fpsr* idx) (a64-fpsr cpu)
+            (aref *hook-call-excl* idx) (a64-excl-on cpu))
       (dotimes (i 32)
-        (setf (aref (a64-x cpu) i) (aref *hook-call-x* (+ base i))
-              (aref (a64-v cpu) i) (logior (aref *hook-call-v-lo* (+ base i))
-                                           (ash (aref *hook-call-v-hi* (+ base i)) 64))))
-      (when (= ok 1)
-        (setf (aref (a64-x cpu) (hook-res-reg)) ret-x0)))
-    (setf (a64-pc cpu) (aref *hook-call-pc* d)
-          (a64-npc cpu) (aref *hook-call-npc* d)
-          (a64-nzcv cpu) (aref *hook-call-nzcv* d)
-          (a64-exc cpu) (aref *hook-call-exc* d)
-          (a64-fpcr cpu) (aref *hook-call-fpcr* d)
-          (a64-fpsr cpu) (aref *hook-call-fpsr* d)
-          (a64-excl-on cpu) (aref *hook-call-excl* d)
-          *hook-site* (aref *hook-call-site* d)
-          *hook-resumed* (aref *hook-call-resumed* d)
-          *hook-woke* (aref *hook-call-woke* d)
-          *hook-pc-set* (aref *hook-call-pc-set* d)
-          *hook-call-depth* d)
-    ok))
+        (setf (aref *hook-call-x* (+ base i)) (aref (a64-x cpu) i))
+        (let ((v (aref (a64-v cpu) i)))
+          (declare (type (unsigned-byte 128) v))
+          (setf (aref *hook-call-v-lo* (+ base i)) (ldb (byte 64 0) v)
+                (aref *hook-call-v-hi* (+ base i)) (ldb (byte 64 64) v))))
+      (unless (= (wr32 ret-pc) ret-word) (ww32 ret-pc ret-word))
+      (setf (aref (a64-x cpu) (hook-arg-reg 0)) a0
+            (aref (a64-x cpu) (hook-arg-reg 1)) a1
+            (aref (a64-x cpu) (hook-arg-reg 2)) a2
+            (aref (a64-x cpu) (hook-arg-reg 3)) a3
+            (aref (a64-x cpu) (hook-link-reg)) ret-pc
+            (a64-pc cpu) fn
+            (a64-npc cpu) fn
+            (a64-exc cpu) +exc-none+
+            (a64-excl-on cpu) 0)
+      (loop while (and (= done 0) (> budget 0)) do
+        (let ((ran 0))
+          (declare (type (unsigned-byte 32) ran))
+          (if host-thr
+              (let ((sd *hook-depth*) (sk *hook-on-kcpu*) (ss *hook-site*)
+                    (sr *hook-resumed*) (sw *hook-woke*) (sp *hook-pc-set*)
+                    (slice (min budget (the (unsigned-byte 32) (sched-host-quantum)))))
+                (declare (type (unsigned-byte 32) sd sk ss sr sw sp slice))
+                (setq *hook-depth* 0 *hook-on-kcpu* 0 *hook-site* 0
+                      *hook-resumed* 0 *hook-woke* 0 *hook-pc-set* 0)
+                (when (sched-host-need-yield-p)
+                  (unless (sched-host-yield-wait slot)
+                    (setq done 1)))
+                (when (= done 0)
+                  (sched-host-unlock-step)
+                  (setq ran (os-run cpu slice))
+                  (sched-host-relock-step slot)
+                  (setq *sched-steps* (wrap 64 (+ *sched-steps* ran))
+                        *sched-ran* (wrap 64 (+ *sched-ran* ran))))
+                (setq *hook-depth* sd *hook-on-kcpu* sk *hook-site* ss
+                      *hook-resumed* sr *hook-woke* sw *hook-pc-set* sp))
+              (setq ran (os-run cpu budget)))
+          (when (= done 0)
+            (setq budget (if (>= budget ran) (- budget ran) 0))
+            (let ((exc (a64-exc cpu))
+                  (pc (a64-pc cpu)))
+              (declare (type (unsigned-byte 8) exc) (type (unsigned-byte 64) pc))
+              (cond ((= exc +exc-syscall+)
+                     (if (= pc ret-pc)
+                         (setq ok 1 done 1)
+                         (let ((n (ldb (byte 16 5) (wr32 pc))))
+                           (declare (type (unsigned-byte 32) n))
+                           (setf (a64-exc cpu) +exc-none+ (a64-pc cpu) (wrap 64 (+ pc 4)))
+                           (let ((r (if (>= n +hook-trap+) (hook-trap cpu n) (svc-dispatch cpu n))))
+                             (declare (type (unsigned-byte 32) r))
+                             (when host-thr (sched-host-spawn))
+                             (cond ((or (/= r 0) (/= *k-exit* 0))
+                                    (setq done 1))
+                                   ((and host-thr (= (aref *thr-state* slot) thread-waiting))
+                                    (let ((sd *hook-depth*) (sk *hook-on-kcpu*) (ss *hook-site*)
+                                          (sr *hook-resumed*) (sw *hook-woke*) (sp *hook-pc-set*))
+                                      (declare (type (unsigned-byte 32) sd sk ss sr sw sp))
+                                      (setq *hook-depth* 0 *hook-on-kcpu* 0 *hook-site* 0
+                                            *hook-resumed* 0 *hook-woke* 0 *hook-pc-set* 0)
+                                      (unless (sched-host-yield-wait slot)
+                                        (setq done 1))
+                                      (setq *hook-depth* sd *hook-on-kcpu* sk *hook-site* ss
+                                            *hook-resumed* sr *hook-woke* sw *hook-pc-set* sp)))
+                                   ((/= (aref *thr-state* slot) state0)
+                                    (setq done 1)))))))
+                    ((and (= exc +exc-none+) (/= pc 0) (/= pc ret-pc) (> ran 0))
+                     nil)
+                    (t
+                     (setq done 1)))))))
+      ;; restore A64 registers and outer hook dispatch state unconditionally, preserving callee X0 on clean RET
+      (let ((ret-x0 (aref (a64-x cpu) (hook-res-reg))))
+        (declare (type (unsigned-byte 64) ret-x0))
+        (dotimes (i 32)
+          (setf (aref (a64-x cpu) i) (aref *hook-call-x* (+ base i))
+                (aref (a64-v cpu) i) (logior (aref *hook-call-v-lo* (+ base i))
+                                             (ash (aref *hook-call-v-hi* (+ base i)) 64))))
+        (when (= ok 1)
+          (setf (aref (a64-x cpu) (hook-res-reg)) ret-x0)))
+      (setf (a64-pc cpu) (aref *hook-call-pc* idx)
+            (a64-npc cpu) (aref *hook-call-npc* idx)
+            (a64-nzcv cpu) (aref *hook-call-nzcv* idx)
+            (a64-exc cpu) (aref *hook-call-exc* idx)
+            (a64-fpcr cpu) (aref *hook-call-fpcr* idx)
+            (a64-fpsr cpu) (aref *hook-call-fpsr* idx)
+            (a64-excl-on cpu) (aref *hook-call-excl* idx)
+            *hook-site* (aref *hook-call-site* idx)
+            *hook-resumed* (aref *hook-call-resumed* idx)
+            *hook-woke* (aref *hook-call-woke* idx)
+            *hook-pc-set* (aref *hook-call-pc-set* idx)
+            (aref *hook-call-depth* slot) d)
+      ok)))
 
 ;;; ---- the trap --------------------------------------------------------------------------------------------------
 

@@ -6,4 +6,5 @@ ok cbmem ctl: both linked segments executed: (3 1431655765 3435978205)
 nvn: command buffer out of command memory: need 4 bytes, 0 bytes free
 ok cbmem disabled: callback skipped and refused once: (0 T)
 ok cbmem zero-growth: invoked once without hang: (1 T)
+ok cbmem per-cb isolation: cb2 grows while cb active bit set: (1 1 T T T NIL 0)
 [exit 0]

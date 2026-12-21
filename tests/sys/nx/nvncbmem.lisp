@@ -222,6 +222,37 @@
            (list (nr64 data) (> *nvn-refused* 1))
            '(1 t))
 
+  ;; 4. Per-command-buffer active-callback isolation & per-slot hook-call-guest depth isolation:
+  ;; While cb's control-memory callback active bit (bit 3 of +cb-callback-on+) is set (as if another
+  ;; host thread yielded inside cb's callback), a second command buffer cb2 still invokes its own
+  ;; control-memory callback cleanly without interfering with cb or slot 0's callback depth.
+  (let ((cb2 (+ +t-obj-base+ #x2600))
+        (ref0 *nvn-refused*))
+    (nvn-cmd-initialize cb2 (first base))
+    (run-guest-hook cpu stub-set-cb cb2 fn 0 0)
+    (run-guest-hook cpu stub-set-data cb2 data 0 0)
+    (nw64 data 0)
+    (nw64 (+ data #x48) (+ +t-ctl-mem+ #x1800))
+    (nw64 (+ data #x50) #x400)
+    (nw32 (+ cb +cb-callback-on+) (logior (nr32 (+ cb +cb-callback-on+)) (ash 1 3)))
+    (nvn-cmd-add-command-memory cb2 mp #x30000 #x400)
+    (nvn-cmd-add-control-memory cb2 (+ +t-ctl-mem+ #x400) 32)
+    (nvn-cmd-begin-recording cb2)
+    (run-guest-hook cpu stub-clear cb2 0 (+ rgba #x10) #x1)
+    (run-guest-hook cpu stub-add-cmd cb2 mp #x32000 #x400)
+    (run-guest-hook cpu stub-clear cb2 0 (+ rgba #x20) #x4)
+    (run-guest-hook cpu stub-add-cmd cb2 mp #x34000 #x400)
+    (t-check "cbmem per-cb isolation: cb2 grows while cb active bit set"
+             (list (nr64 data) (nr64 (+ data #x08))
+                   (= (nr64 (+ +t-ctl-mem+ #x418)) (+ +t-ctl-mem+ #x1800))
+                   (= *nvn-refused* ref0)
+                   (logbitp 3 (nr32 (+ cb +cb-callback-on+)))
+                   (logbitp 3 (nr32 (+ cb2 +cb-callback-on+)))
+                   (aref os.horizon.nn::*hook-call-depth* sched:*thr-current*))
+             '(1 1 t t t nil 0))
+    (nw32 (+ cb +cb-callback-on+) (logand (nr32 (+ cb +cb-callback-on+)) (lognot (ash 1 3))))
+    (nvn-cmd-finalize cb2))
+
   (nvn-cmd-finalize cb)
   (nvn-queue-finalize q)
   (nvn-memory-pool-finalize mp)
