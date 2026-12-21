@@ -1,0 +1,12 @@
+ok SB reset defaults
+ok SB_PIROM_START and SB_PFCFG R/W retention
+ok SB_CSR.PIROM_DISABLE sticky-1
+ok SB_CSR.NS_RST_VEC_WR_DIS sticky-1 preserves PIROM_DISABLE
+ok secure writes before lock update reset vectors
+ok non-secure writes before lock update reset vectors
+ok non-secure writes blocked after NS_RST_VEC_WR_DIS
+ok secure writes allowed after NS_RST_VEC_WR_DIS
+ok soc-reset clears SB_CSR lock and restores NS writes
+ok zero unmapped accesses
+nx_sb_sysreg: all passed
+[exit 0]

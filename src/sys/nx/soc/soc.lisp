@@ -959,6 +959,24 @@
   (soc-serial)
   nil)
 
+(defun sb-write (off v mask)
+  "write a T210 SB register at OFF (0..FFFh, SB base at +200h; UNVERIFIED live boot)"
+  (declare (type u32 off v mask))
+  (cond ((= off #x200)
+         ;; SB_CSR (6000_C200h): bit 4 PIROM_DISABLE and bit 5 NS_RST_VEC_WR_DIS are sticky-1
+         (let* ((old (dev-reg *sb* #x200))
+                (new (dev-merge old v mask))
+                (sticky (logand old #x30)))
+           (declare (type u32 old new sticky))
+           (setf (dev-reg *sb* #x200) (logior new sticky))))
+        ((or (= off #x230) (= off #x234) (= off #x300))
+         ;; SB_AA64_RESET_LOW/HIGH (230h/234h) and SB_CPU_RESET_VECTOR (300h):
+         ;; block non-secure writes when SB_CSR.NS_RST_VEC_WR_DIS (bit 5) is set.
+         (unless (and (/= *soc-ns* 0) (logbitp 5 (dev-reg *sb* #x200)))
+           (dev-store *sb* off v mask)))
+        (t (dev-store *sb* off v mask)))
+  nil)
+
 (defun soc-cpu-reset-vector ()
   "the CPUs' AArch64 reset vector as SB_AA64_RESET_LOW and _HIGH hold it"
   (logior (ash (dev-reg *sb* #x234) 32) (logand (dev-reg *sb* #x230) (lognot 3))))
@@ -1389,7 +1407,7 @@
           ((and (>= w #x60005000) (< w #x60006000)) (tmr-write (logand w #xFFF) v mask))
           ((and (>= w #x60006000) (< w #x60007000)) (car-write (logand w #xFFF) v mask))
           ((and (>= w #x60007000) (< w #x60008000)) (flow-write (logand w #xFFF) v mask))
-          ((and (>= w #x6000C000) (< w #x6000D000)) (dev-store *sb* (logand w #xFFF) v mask))
+          ((and (>= w #x6000C000) (< w #x6000D000)) (sb-write (logand w #xFFF) v mask))
           ((and (>= w #x6000D000) (< w #x6000E000))
            (tgpio-write *gpio* (logand w #xFFF) v mask)
            (soc-bt-reset-line))
