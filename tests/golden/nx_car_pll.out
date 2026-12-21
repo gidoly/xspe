@@ -1,0 +1,27 @@
+ok CAR RST_DEVICES_L SET/CLR mirror
+ok CAR RST_DEVICES_H SET/CLR mirror
+ok CAR RST_DEVICES_U SET/CLR mirror
+ok CAR RST_DEVICES_V SET/CLR mirror
+ok CAR RST_DEVICES_W SET/CLR mirror
+ok CAR RST_DEVICES_X SET/CLR mirror
+ok CAR RST_DEVICES_Y SET/CLR mirror
+ok CAR RST_DEVICES unmapped count is 0
+ok CAR CLK_OUT_ENB_L SET/CLR mirror
+ok CAR CLK_OUT_ENB_H SET/CLR mirror
+ok CAR CLK_OUT_ENB_U SET/CLR mirror
+ok CAR CLK_OUT_ENB_V SET/CLR mirror
+ok CAR CLK_OUT_ENB_W SET/CLR mirror
+ok CAR CLK_OUT_ENB_X SET/CLR mirror
+ok CAR CLK_OUT_ENB_Y SET/CLR mirror
+ok CAR CLK_OUT_ENB unmapped count is 0
+ok CAR PLLU_BASE reset state has ENABLE and LOCK
+ok CAR PLLC_BASE LOCK follows ENABLE
+ok CAR PLLM_BASE LOCK follows ENABLE
+ok CAR PLLP_BASE LOCK follows ENABLE
+ok CAR PLLD_BASE LOCK follows ENABLE
+ok CAR PLLU_BASE LOCK follows ENABLE
+ok CAR PLLX_BASE LOCK follows ENABLE
+ok CAR PLLE_MISC LOCK follows PLLE_BASE ENABLE
+ok CAR PLL lock unmapped count is 0
+nx_car_pll: all passed
+[exit 0]
