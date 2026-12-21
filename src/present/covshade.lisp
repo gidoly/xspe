@@ -676,6 +676,7 @@
             (vk-emit-descriptors a cb (pr-layout p) (pr-device p)
                                  (host-vkp-texture-pool) (host-vkp-texture-set-layout)
                                  (logcount bind-mask) writes)
+            (present-vkcache-invalidate-binds)
             (unless (= pipeline (pr-pipeline p))
               (vk-emit-bind-pipeline a cb pipeline)
               (setf (pr-pipeline p) pipeline))

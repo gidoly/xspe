@@ -422,9 +422,11 @@
         (declare (type u64 writes))
         (setq ok (if (= writes 0)
                      0
-                     (vk-emit-descriptors *present-arena* (pr-cb p) (pr-layout p) (pr-device p) (host-vkp-texture-pool)
-                                          (host-vkp-texture-set-layout)
-                                          (+ (logcount m) (if (= color-view 0) 0 1)) writes))))
+                     (prog1
+                         (vk-emit-descriptors *present-arena* (pr-cb p) (pr-layout p) (pr-device p) (host-vkp-texture-pool)
+                                              (host-vkp-texture-set-layout)
+                                              (+ (logcount m) (if (= color-view 0) 0 1)) writes)
+                       (present-vkcache-invalidate-binds)))))
       (vka-reset *present-arena*))
     ok))
 
@@ -451,6 +453,7 @@
         (host-vkp-image-use (aref sto-image k) 4)
         (when (= (aref sto-target k) 1) (setf (aref (pr-sampled p) (aref sto-image k)) 0)))
       (host-vkp-compute-dispatch pipe data nw writes gx gy gz)
+      (present-vkcache-invalidate-binds)
       (vka-reset *present-arena*)
       (dotimes (k nsto)
         (host-vkp-image-use (aref sto-image k) (if (= (aref sto-target k) 1) 0 1)))

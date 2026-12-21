@@ -31,10 +31,21 @@
   (crop-next 0 :type (unsigned-byte 32))
   (views (make-array 20 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (20)))
   (samplers (make-array 20 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (20)))
-  (layouts (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (20))))
+  (layouts (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (20)))
+  (bound-cb 0 :type (unsigned-byte 64))
+  (bound-mask 0 :type (unsigned-byte 32))
+  (bound-views (make-array 20 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (20)))
+  (bound-samplers (make-array 20 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (20)))
+  (bound-layouts (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (20))))
 
 (declaim (type present-vkcache *present-vkcache*))
 (defparameter *present-vkcache* (make-present-vkcache))
+
+(defun present-vkcache-invalidate-binds ()
+  "clear cached set-0 descriptor binding state so the next PRESENT-VKCACHE-BIND emits unconditionally"
+  (let ((c *present-vkcache*))
+    (setf (vkc-bound-cb c) 0 (vkc-bound-mask c) 0))
+  nil)
 
 (defun present-tex-views-drop (p image)
   "destroy all cached VkImageViews referencing IMAGE"
@@ -47,6 +58,7 @@
              (vk-destroy-image-view dev h)))
       (gfx-drop-matching i (+vkcache-views+) (vkc-view-image c) image (vkc-view-handle c) free-view
                          (vkc-view-image c))))
+  (present-vkcache-invalidate-binds)
   nil)
 
 (defun present-tex-view (p image format view-type swizzle aspect &optional (levels 1) (layers 1))
@@ -67,7 +79,8 @@
       (vka-reset *present-arena*)
       (unless (= v 0)
         (unless (= (aref (vkc-view-handle c) slot) 0)
-          (vk-destroy-image-view (pr-device p) (aref (vkc-view-handle c) slot)))
+          (vk-destroy-image-view (pr-device p) (aref (vkc-view-handle c) slot))
+          (present-vkcache-invalidate-binds))
         (setf (aref (vkc-view-image c) slot) image (aref (vkc-view-key c) slot) key (aref (vkc-view-handle c) slot) v
               (vkc-view-next c) (mod (+ slot 1) (+vkcache-views+))))
       v)))
@@ -88,7 +101,8 @@
            (slot (vkc-sampler-next c)))
       (declare (type (unsigned-byte 32) slot))
       (unless (= (aref (vkc-sampler-handle c) slot) 0)
-        (vk-destroy-sampler (pr-device p) (aref (vkc-sampler-handle c) slot)))
+        (vk-destroy-sampler (pr-device p) (aref (vkc-sampler-handle c) slot))
+        (present-vkcache-invalidate-binds))
       (setf (aref (vkc-sampler-key c) slot) key (aref (vkc-sampler-handle c) slot) handle
             (vkc-sampler-next c) (mod (+ slot 1) (+vkcache-samplers+)))))
   handle)
@@ -171,19 +185,41 @@
             (return-from present-vkcache-stage-alive-p nil)))))))
 
 (defun present-vkcache-bind (p mask)
-  "emit texture descriptor writes for unit bitmask MASK from *PRESENT-VKCACHE* -> 1 if written or empty, 0 on overflow"
+  "emit texture descriptor writes for unit bitmask MASK from *PRESENT-VKCACHE* -> 1 if written, skipped as
+   identical to the active command buffer's last bind, or empty; 0 on overflow"
   (declare (type present p) (type (unsigned-byte 32) mask))
   (when (= mask 0) (return-from present-vkcache-bind 1))
   (let* ((c *present-vkcache*)
-         (a *present-arena*)
-         (writes (vk-texture-writes a mask (vkc-views c) (vkc-samplers c) (vkc-layouts c) 0)))
-    (declare (type (unsigned-byte 64) writes))
-    (unless (= writes 0)
-      (vk-emit-descriptors a (pr-cb p) (pr-layout p) (pr-device p)
-                           (host-vkp-texture-pool) (host-vkp-texture-set-layout)
-                           (logcount mask) writes))
-    (vka-reset a)
-    (if (= writes 0) 0 1)))
+         (cb (pr-cb p)))
+    (declare (type (unsigned-byte 64) cb))
+    (when (and (= cb (vkc-bound-cb c))
+               (= (vkc-bound-mask c) mask))
+      (let ((same t))
+        (dotimes (u 20)
+          (when (and (logbitp u mask)
+                     (or (/= (aref (vkc-views c) u) (aref (vkc-bound-views c) u))
+                         (/= (aref (vkc-samplers c) u) (aref (vkc-bound-samplers c) u))
+                         (/= (aref (vkc-layouts c) u) (aref (vkc-bound-layouts c) u))))
+            (setq same nil)
+            (return)))
+        (when same
+          (return-from present-vkcache-bind 1))))
+    (let* ((a *present-arena*)
+           (writes (vk-texture-writes a mask (vkc-views c) (vkc-samplers c) (vkc-layouts c) 0)))
+      (declare (type (unsigned-byte 64) writes))
+      (unless (= writes 0)
+        (vk-emit-descriptors a cb (pr-layout p) (pr-device p)
+                             (host-vkp-texture-pool) (host-vkp-texture-set-layout)
+                             (logcount mask) writes)
+        (setf (vkc-bound-cb c) cb
+              (vkc-bound-mask c) mask)
+        (dotimes (u 20)
+          (when (logbitp u mask)
+            (setf (aref (vkc-bound-views c) u) (aref (vkc-views c) u)
+                  (aref (vkc-bound-samplers c) u) (aref (vkc-samplers c) u)
+                  (aref (vkc-bound-layouts c) u) (aref (vkc-layouts c) u)))))
+      (vka-reset a)
+      (if (= writes 0) 0 1))))
 
 (defun present-tex-caches-close (p)
   "destroy all cached views, samplers, and crop images on presenter close"
@@ -201,6 +237,7 @@
       (gfx-clear-table i (+vkcache-crops+) (aref (vkc-crop-image c) i) free-crop
                        ((aref (vkc-crop-image c) i) (aref (vkc-crop-rt c) i) (aref (vkc-crop-rt-gen c) i))))
     (setf (vkc-view-next c) 0 (vkc-sampler-next c) 0 (vkc-crop-next c) 0))
+  (present-vkcache-invalidate-binds)
   nil)
 
 (defconstant +present-win-cap+ 32)

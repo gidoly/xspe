@@ -88,6 +88,7 @@
   "invalidate per-command-buffer cached pipeline/dynamic/index bindings"
   (declare (type present p))
   (setf (pr-kept-valid p) 0 (pr-dyn-valid p) 0 (pr-vb-valid p) 0 (pr-ib-cb p) 0)
+  (present-vkcache-invalidate-binds)
   nil)
 
 (defun present-emit-dynamic-state (p a cb vpx vpy vpw vph vpmin vpmax scx scy scw sch
@@ -1320,6 +1321,7 @@
             (vk-emit-descriptors a cb (pr-layout p) (pr-device p)
                                  (host-vkp-texture-pool) (host-vkp-texture-set-layout)
                                  1 writes)
+            (present-vkcache-invalidate-binds)
             (unless (= pipeline (pr-pipeline p))
               (vk-emit-bind-pipeline a cb pipeline)
               (setf (pr-pipeline p) pipeline))
