@@ -263,8 +263,14 @@
   (defun operand-order (p)
     "the indices of form P's operands in the order *OPERAND-ORDER* computes them"
     (if *operand-order*
-        (weight-order (loop for c in (cddddr p) for k in (fourth p)
-                            collect (multiple-value-list (plan-temps c k *operand-order*))))
+        (if *operand-order-memo*
+            (multiple-value-bind (hit found) (gethash p *operand-order-memo*)
+              (if found hit
+                  (setf (gethash p *operand-order-memo*)
+                        (weight-order (loop for c in (cddddr p) for k in (fourth p)
+                                            collect (multiple-value-list (plan-temps c k *operand-order*)))))))
+            (weight-order (loop for c in (cddddr p) for k in (fourth p)
+                                collect (multiple-value-list (plan-temps c k *operand-order*)))))
         (loop for i below (length (cddddr p)) collect i)))
 
   (defmacro with-operand-order ((order) &body body)
@@ -275,7 +281,13 @@
 
 
   (defvar *plan-temps-memo* nil
-    "eq hash table memoizing PLAN-TEMPS within a single *OPERAND-ORDER*")
+    "per-class eq hash table list (i64 v128 k64) memoizing PLAN-TEMPS within a single *OPERAND-ORDER*")
+
+  (defvar *operand-order-memo* nil
+    "eq hash table memoizing OPERAND-ORDER within a single *OPERAND-ORDER*")
+
+  (defun make-plan-temps-memo ()
+    (list (make-hash-table :test 'eq) (make-hash-table :test 'eq) (make-hash-table :test 'eq)))
 
   (defun gen-join (file)
     "the file of the high part when FILE is a :join view of the guest (*PROVE-ISA*) whose low part is its GPR
@@ -350,7 +362,8 @@
      and how many its result holds (0 or 1), memoized in MEMO"
     (cond ((or (null plan) (eq (car plan) :call)) (values 0 0))
           ((eq (car plan) :leaf) (if (and (eq kind class) (not (mem-leaf-p plan))) (values 1 1) (values 0 0)))
-          (t (let ((hit (assoc (cons kind class) (gethash plan memo) :test #'equal)))
+          (t (let* ((tab (cond ((eq class :i64) (first memo)) ((eq class :v128) (second memo)) (t (third memo))))
+                    (hit (assoc kind (gethash plan tab))))
                (if hit
                    (values (cadr hit) (cddr hit))
                    (multiple-value-bind (r1 r2)
@@ -371,30 +384,29 @@
                              ;; a scalar float form on general registers (XMM-NODE): an XMM register per float
                              ;; operand (one when it has none), its operands' general registers free after them,
                              ;; the result in one of those
-                             (when (and (consp (second plan)) (member (car (second plan)) '(:xmm :fpflags)))
-                               (return-from plan-temps-1
+                             (if (and (consp (second plan)) (member (car (second plan)) '(:xmm :fpflags)))
                                  (if (eq class :v128)
                                      (values (max need (max 1 (count-if #'identity (getf (tile-of (second plan)) :widths)))) 0)
-                                     (values (max need held 1) (if (eq kind class) 1 0)))))
-                             (let ((vbounce (if (eq class :v128) (non-evex-vec-bounce-count plan) 0)))
-                             (cond ((not (eq kind class)) (values (max need (+ held vbounce)) 0))
-                                   ;; a form with fixed registers (MUL's RAX and RDX, a shift's CL): its
-                                   ;; result passes over them, an operand may be copied out (FIXED-TEMPS)
-                                   ((fixed-temps (second plan)) (values (max need (+ held (fixed-temps (second plan)))) 1))
-                                   ;; the form's scratch destination and the flag's register
-                                   ((and (consp (second plan)) (member (car (second plan)) '(:cfout1 :ofout1)))
-                                    (values (max need (+ held 2)) 1))
-                                   ;; the result in an operand's register: SETcc's after
-                                   ;; the compare read them (REC-CC-DEST), a two-address
-                                   ;; form's in its destination operand's (REC-DEST). Each
-                                   ;; operand counts one register, an alias too, so when
-                                   ;; the operands are aliases the new temporary is one of
-                                   ;; those counted
-                                   ((or (and (consp (second plan)) (eq (car (second plan)) :cc) (= (length (fourth plan)) 2))
-                                        (result-in-operand-p plan))
-                                    (values (max need held 1) 1))
-                                   (t (values (max need (+ held 1 vbounce)) 1))))))
-                     (push (cons (cons kind class) (cons r1 r2)) (gethash plan memo))
+                                     (values (max need held 1) (if (eq kind class) 1 0)))
+                                 (let ((vbounce (if (eq class :v128) (non-evex-vec-bounce-count plan) 0)))
+                                   (cond ((not (eq kind class)) (values (max need (+ held vbounce)) 0))
+                                         ;; a form with fixed registers (MUL's RAX and RDX, a shift's CL): its
+                                         ;; result passes over them, an operand may be copied out (FIXED-TEMPS)
+                                         ((fixed-temps (second plan)) (values (max need (+ held (fixed-temps (second plan)))) 1))
+                                         ;; the form's scratch destination and the flag's register
+                                         ((and (consp (second plan)) (member (car (second plan)) '(:cfout1 :ofout1)))
+                                          (values (max need (+ held 2)) 1))
+                                         ;; the result in an operand's register: SETcc's after
+                                         ;; the compare read them (REC-CC-DEST), a two-address
+                                         ;; form's in its destination operand's (REC-DEST). Each
+                                         ;; operand counts one register, an alias too, so when
+                                         ;; the operands are aliases the new temporary is one of
+                                         ;; those counted
+                                         ((or (and (consp (second plan)) (eq (car (second plan)) :cc) (= (length (fourth plan)) 2))
+                                              (result-in-operand-p plan))
+                                          (values (max need held 1) 1))
+                                         (t (values (max need (+ held 1 vbounce)) 1)))))))
+                     (push (cons kind (cons r1 r2)) (gethash plan tab))
                      (values r1 r2)))))))
 
 
@@ -406,7 +418,7 @@
      it (then rec-temp-free, rec-vtemp-free); the result is taken after them"
     (if *plan-temps-memo*
         (plan-temps-1 plan kind class *plan-temps-memo*)
-        (let ((*plan-temps-memo* (make-hash-table :test 'eq)))
+        (let ((*plan-temps-memo* (make-plan-temps-memo)))
           (plan-temps-1 plan kind class *plan-temps-memo*))))
 
 
@@ -1625,7 +1637,8 @@
     (first (sort (loop for ws in (write-orders (third variant))
                        append (mapcar (lambda (o)
                                         (with-operand-order (o)
-                                          (let ((*plan-temps-memo* (make-hash-table :test 'eq)))
+                                          (let ((*plan-temps-memo* (make-plan-temps-memo))
+                                                (*operand-order-memo* (make-hash-table :test 'eq)))
                                             (variant-needs-1 (list* (first variant) (second variant) ws (cdddr variant))))))
                                       *operand-orders*))
                  #'needs-before)))
@@ -2280,18 +2293,21 @@
     "Optional EQ hash table (writes -> (order ws fits)) memoizing WRITES-ORDER within REC-GUEST-EMITTERS.")
 
   (defun writes-order-1 (writes)
-    (let ((orders (write-orders writes)))
+    (let ((orders (write-orders writes))
+          (omemos (mapcar (lambda (o) (cons o (cons (make-plan-temps-memo) (make-hash-table :test 'eq))))
+                          *operand-orders*)))
       (dolist (spill '(nil t) (values nil writes nil :none))
         (dolist (ws orders)
-          (dolist (o *operand-orders*)
-            (with-operand-order (o)
-              (let ((*plan-temps-memo* (make-hash-table :test 'eq)))
+          (dolist (om omemos)
+            (with-operand-order ((car om))
+              (let ((*plan-temps-memo* (cadr om))
+                    (*operand-order-memo* (cddr om)))
                 (if spill
                     (let ((sp (variant-spill ws)))
-                      (when sp (return-from writes-order-1 (values o ws t sp))))
+                      (when sp (return-from writes-order-1 (values (car om) ws t sp))))
                     (let ((sh (variant-share ws)))
-                      (cond (sh (return-from writes-order-1 (values o ws t sh)))
-                            ((writes-trees-fit-p ws) (return-from writes-order-1 (values o ws t nil)))))))))))))
+                      (cond (sh (return-from writes-order-1 (values (car om) ws t sh)))
+                            ((writes-trees-fit-p ws) (return-from writes-order-1 (values (car om) ws t nil)))))))))))))
 
   (defun writes-order (writes)
     "-> the first operand order of *OPERAND-ORDERS* and write order of

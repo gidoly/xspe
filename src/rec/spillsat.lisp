@@ -156,7 +156,8 @@
                          (dolist (o *operand-orders*)
                            (incf (gethash :orders s 0))
                            (with-operand-order (o)
-                             (let ((*plan-temps-memo* (make-hash-table :test 'eq)))
+                             (let ((*plan-temps-memo* (make-plan-temps-memo))
+                                   (*operand-order-memo* (make-hash-table :test 'eq)))
                                (spill-check-writes ws s))))))
                      (let ((out nil))
                        (maphash (lambda (k v) (push (cons k v) out)) s)
@@ -175,7 +176,8 @@
     (multiple-value-bind (o ws fits) (writes-order (third variant))
       (and fits
            (with-operand-order (o)
-             (let* ((*plan-temps-memo* (make-hash-table :test 'eq))
+             (let* ((*plan-temps-memo* (make-plan-temps-memo))
+                    (*operand-order-memo* (make-hash-table :test 'eq))
                     (plan (writes-plan ws))
                     (w (writes-pool-operands ws)))
                (if plan
