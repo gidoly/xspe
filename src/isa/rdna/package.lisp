@@ -72,7 +72,7 @@
     #:rdna-gfx11-lds-param #:rdna-gfx11-vinterp-w0 #:rdna-gfx11-vinterp-w1 #:rdna-gfx11-vmov-dpp-quad0-w0 #:rdna-gfx11-vmov-dpp-quad0-w1
     #:rdna-gfx-mimg-sample-2d-w0 #:rdna-gfx-mimg-sample-2d-w1
     #:*rdna-gfx-last-vgprs* #:*rdna-gfx-last-sgprs*
-    #:rdna-build-gfx-clear-vs #:rdna-build-gfx-clear-ps #:rdna-build-gfx-clear-ps32 #:rdna-build-gfx-vs
+    #:rdna-build-gfx-clear-vs #:rdna-build-gfx-clear-ps #:rdna-build-gfx-clear-ps32 #:rdna-build-gfx-resolve-ps #:rdna-build-gfx-vs
     #:rdna-ib-gfx-acquire-mem #:rdna-ib-gfx-acquire-mem-range #:rdna-ib-gfx-flush-cb-db-wait
     #:rdna-ib-dma-copy #:rdna-ib-dma-fill
     #:rdna-ib-num-instances #:rdna-ib-draw-index-auto

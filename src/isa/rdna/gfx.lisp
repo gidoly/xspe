@@ -208,6 +208,29 @@
                  pc)
               `(progn (declare (ignore code)) 0)))
 
+       (defun rdna-build-gfx-resolve-ps (code)
+         "build wave32 32_R TMU resolve PS sampling (v2,v3)=pos_xy via T#/S# at s[0:1] -> dword count"
+         (declare (type (simple-array (unsigned-byte 32) (32768)) code))
+         ,(if (or g10 g11)
+              (let ((km-imm (if g11 #xFC07 #xC07F)))
+                `(let ((pc 0))
+                   (declare (type u32 pc))
+                   ;; s_load_dwordx8 s[8:15], s[0:1], 0  (T#) & s_load_dwordx4 s[16:19], s[0:1], 32 (S#)
+                   (setq pc (rdna-gfx-put64 code pc
+                                            (logior (rdna-gfx-enc s_load_dwordx8) (ash 8 6) (ash +src-null+ 57))))
+                   (setq pc (rdna-gfx-put64 code pc
+                                            (logior (rdna-gfx-enc s_load_dwordx4) (ash 16 6) (ash 32 32) (ash +src-null+ 57))))
+                   (setq pc (rdna-gfx-emit-sopp code pc (rdna-gfx-enc s_waitcnt) ,km-imm))
+                   (setq pc (rdna-gfx-put32 code pc (rdna-gfx-mimg-sample-2d-w0)))
+                   (setq pc (rdna-gfx-put32 code pc (rdna-gfx-mimg-sample-2d-w1 4 2 2 4)))
+                   (setq pc (rdna-gfx-emit-sopp code pc (rdna-gfx-enc s_waitcnt) ,vm-imm))
+                   (setq pc (rdna-gfx-put32 code pc (rdna-gfx-exp-w0 +gfx-exp-mrt0+ 1 0 1 1)))
+                   (setq pc (rdna-gfx-put32 code pc (rdna-gfx-exp-w1 4 5 6 7)))
+                   (setq pc (rdna-gfx-emit-sopp code pc (rdna-gfx-enc s_endpgm) 0))
+                   (setq *rdna-gfx-last-vgprs* 8 *rdna-gfx-last-sgprs* 24)
+                   pc))
+              `(progn (declare (ignore code)) 0)))
+
        (defun rdna-build-gfx-clear-vs (code)
          "build wave32 1-triangle fullscreen clear VS (GFX10 Legacy VS; GFX11 NGG HW_GS passthrough) -> dword count"
          (declare (type (simple-array (unsigned-byte 32) (32768)) code))
