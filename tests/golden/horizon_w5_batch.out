@@ -363,6 +363,10 @@ ok: friend GetRelationship unblocked -> 0
 friend AddPlayHistoryWithApplication: 0
 friend PHStats: 0 00000001 00000000 00000000 00000000
 ok: friend GetPlayHistoryStatistics -> 1
+friend PHListV1Null: 0 00000000
+ok: friend GetPlayHistoryListV1 null buf0 -> ok, 0
+friend LoadUserSettingV2Null: 0
+ok: friend LoadUserSettingV2 null buf0 -> ok
 friend Notif Pop: 1E7C
 ok: friend INotificationService Pop -> #x1E7C
 friend UpdateUserPresence null: 0
