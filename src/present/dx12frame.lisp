@@ -731,19 +731,20 @@
   nil)
 
 (defun present-dx12-build-gfx-root-sig (p cb-banks tex-units)
-  "build and install a graphics root signature with CB-BANKS VS CBVs, CB-BANKS PS CBVs, and TEX-UNITS SRV/Sampler
-   tables on P -> (values rs saved-rs)"
+  "build and install a graphics root signature with CB-BANKS VS CBVs, CB-BANKS PS CBVs, TEX-UNITS SRV/Sampler
+   tables, and a 16-slot UAV table (u0..u15) on P -> (values rs saved-rs)"
   (declare (type present p) (type u32 cb-banks tex-units))
   (let* ((ar (pr-arena p))
          (saved (pr-root-sig p))
-         (nparams (+ (* 2 cb-banks) 2)))
+         (nparams (+ (* 2 cb-banks) 3)))
     (declare (type u64 saved) (type u32 nparams))
     (dx12a-reset ar)
     (let ((params (dx12-alloc ar "Dx12RootParamDesc" nparams))
           (srv-range (dx12-alloc ar "Dx12DescriptorRangeDesc"))
           (smp-range (dx12-alloc ar "Dx12DescriptorRangeDesc"))
+          (uav-range (dx12-alloc ar "Dx12DescriptorRangeDesc"))
           (desc (dx12-alloc ar "Dx12RootSignatureDesc")))
-      (declare (type u64 params srv-range smp-range desc))
+      (declare (type u64 params srv-range smp-range uav-range desc))
       (when (/= (dx12a-overflow ar) 0)
         (dx12a-reset ar)
         (return-from present-dx12-build-gfx-root-sig (values 0 saved)))
@@ -754,11 +755,13 @@
             (dx12-set ar "Dx12RootParamDesc" (dx12-elt "Dx12RootParamDesc" params (+ base i))
                       :parameter-type 2 :shader-visibility vis
                       :ranges 0 :num-ranges 0 :shader-register i :register-space 0 :num-32bit-values 0))))
-      (dotimes (dt 2)
-        (let ((rng (if (= dt 0) srv-range smp-range)) (rtype (if (= dt 0) 0 3)))
-          (declare (type u64 rng) (type u32 rtype))
+      (dotimes (dt 3)
+        (let ((rng (case dt (0 srv-range) (1 smp-range) (otherwise uav-range)))
+              (rtype (case dt (0 0) (1 3) (otherwise 1)))
+              (ndesc (if (= dt 2) 16 tex-units)))
+          (declare (type u64 rng) (type u32 rtype ndesc))
           (dx12-set ar "Dx12DescriptorRangeDesc" rng
-                    :range-type rtype :num-descriptors tex-units
+                    :range-type rtype :num-descriptors ndesc
                     :base-shader-register 0 :register-space 0 :offset-from-table-start 0)
           (dx12-set ar "Dx12RootParamDesc" (dx12-elt "Dx12RootParamDesc" params (+ (* 2 cb-banks) dt))
                     :parameter-type 0 :shader-visibility 0

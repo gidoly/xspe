@@ -1003,7 +1003,7 @@ uint64_t CTIL_N(host_dx12_create_root_signature)(uint64_t device, uint64_t p_des
 {
 	ID3D12Device *dev = (ID3D12Device *)(uintptr_t)device;
 	const Dx12RootSignatureDesc *in_rs = (const Dx12RootSignatureDesc *)(uintptr_t)p_desc;
-	D3D12_ROOT_PARAMETER params[32];
+	D3D12_ROOT_PARAMETER params[64];
 	D3D12_DESCRIPTOR_RANGE ranges[64];
 	D3D12_STATIC_SAMPLER_DESC samplers[16];
 	D3D12_ROOT_SIGNATURE_DESC rs_desc;
@@ -1013,7 +1013,7 @@ uint64_t CTIL_N(host_dx12_create_root_signature)(uint64_t device, uint64_t p_des
 	uint32_t i, j, r_used = 0;
 	HRESULT hr;
 
-	if (!dev || !in_rs || in_rs->num_parameters > 32 || in_rs->num_static_samplers > 16)
+	if (!dev || !in_rs || in_rs->num_parameters > 64 || in_rs->num_static_samplers > 16)
 		return 0;
 	memset(params, 0, sizeof params);
 	memset(ranges, 0, sizeof ranges);

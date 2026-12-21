@@ -167,7 +167,7 @@
          (rt-base (+ desc (dx12-offsetof "Dx12GraphicsPipelineDesc" "rt_blend")))
          (rtv-base (+ desc (dx12-offsetof "Dx12GraphicsPipelineDesc" "rtv_formats")))
          (nrtv (min (gfx-color-target-count g) 8))
-         (dclip (if (zerop (gfx-raster-depth-clip g)) 1 0))
+         (dclip (if (or (zerop (gfx-raster-depth-clip g)) (/= (gfx-raster-depth-negative-one g) 0)) 1 0))
          (db-en (/= (gfx-depth-bias-enable g) 0))
          (st-rmask (logand (gfx-ref g stencil-face 0 compare-mask) #xFF))
          (st-wmask (logand (gfx-ref g stencil-face 0 write-mask) #xFF)))

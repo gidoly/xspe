@@ -857,7 +857,7 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 		return -1;
 	}
 	hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-	hd.NumDescriptors = DX12P_MAX_IMAGES + DX12P_MAX_EXTRA_SRV;
+	hd.NumDescriptors = DX12P_MAX_IMAGES + DX12P_MAX_EXTRA_SRV + 16u;
 	hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 	if (FAILED(ID3D12Device_CreateDescriptorHeap(P.dev, &hd, &IID_ID3D12DescriptorHeap, (void **)&P.srv_heap))) {
 		CTIL_N(host_dx12p_close)();
@@ -910,6 +910,20 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 		nsmp.MaxLOD = D3D12_FLOAT32_MAX;
 		ID3D12Device_CreateSampler(
 			P.dev, &nsmp, heap_cpu_at(P.smp_cpu_heap, P.sampler_inc, DX12P_MAX_SAMPLER_DEFS));
+		{
+			D3D12_UNORDERED_ACCESS_VIEW_DESC nuav;
+			uint32_t u;
+			memset(&nuav, 0, sizeof nuav);
+			nuav.Format = DXGI_FORMAT_R32_TYPELESS;
+			nuav.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
+			nuav.Buffer.NumElements = 1;
+			nuav.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
+			for (u = 0; u < 16u; u++) {
+				ID3D12Device_CreateUnorderedAccessView(
+					P.dev, NULL, NULL, &nuav,
+					heap_cpu_at(P.srv_heap, P.srv_inc, DX12P_MAX_IMAGES + DX12P_MAX_EXTRA_SRV + u));
+			}
+		}
 	}
 
 	if (make_upload_ring() != 0) {
@@ -1876,6 +1890,11 @@ void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, co
 
 	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, P.srv_root_slot, srv_gpu);
 	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, P.smp_root_slot, smp_gpu);
+	if (P.smp_root_slot > 1u) {
+		ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
+			P.cl, P.smp_root_slot + 1u,
+			heap_gpu_at(P.srv_heap, P.srv_inc, DX12P_MAX_IMAGES + DX12P_MAX_EXTRA_SRV));
+	}
 }
 
 uint64_t CTIL_N(host_dx12p_shader_make)(const uint8_t *bytes, uint32_t len)
@@ -2064,6 +2083,10 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 
 		if (want_fmt == DXGI_FORMAT_UNKNOWN)
 			want_fmt = P.sc_fmt;
+		if (src && P.rect_w == 0 && src->w > 0 && src->h > 0) {
+			pw = src->w;
+			ph = src->h;
+		}
 		if (pw == 0 || ph == 0) {
 			pw = P.sc_w;
 			ph = P.sc_h;

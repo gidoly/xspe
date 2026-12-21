@@ -38,10 +38,12 @@
          (define-handle-tracker mxdx12::mx-dx12-track-handle
            :isa isa.nvsass::sm53 :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard
            :skip isa.nvsass::sm53-sched-p :arrays ((isa.nvsass::*sm53-cb* 16384)))
-         (define-dxil-translator mxdxil :isa isa.nvsass::sm53 :hosts (:dxil-float-flush-any :dxil-float-any)
+         (define-grv-translator mxdxil :isa isa.nvsass::sm53 :hosts (:dxil-float-flush-any :dxil-float-any)
+           :backend :dxil :uniform-range 8256
            :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
            :combine isa.nvsass::*sm53-modifier-sets* :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
            :track-handle mxdx12::mx-dx12-track-handle :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 15))
+           :const-read dev.gpu.nvgpu:mx-vk-const-word
            :names ,isa.nvsass:*sm53-xl-names*))
       '(define-sm86-translator mxdxil :ir :dxil)))
 
@@ -243,6 +245,41 @@
       (let ((dec (/= (mxt-dec-kind x) 0)))
         (values lw lh ld (if (or dec (/= (mxt-xfm x) 0)) (* lw (mxt-copy-bpp x)) lwb) (if dec lh lrows))))))
 
+(defun mx-dx12-put-bl-slice (off gva wb rows z0 batch-d full-rows bh bd)
+  "Fast GOB-hoisted, 1-entry GMMU-page-cached block-linear slice detiler for 16-byte aligned GVA/WB."
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) off wb rows z0 batch-d full-rows bh bd))
+  (let ((last-vp #xFFFFFFFFFFFFFFFF) (last-pa 0))
+    (declare (type (unsigned-byte 64) last-vp last-pa))
+    (dotimes (zi batch-d)
+      (let ((z (+ z0 zi)))
+        (declare (type (unsigned-byte 32) z))
+        (dotimes (y rows)
+          (let ((row-off (wrap 32 (+ off (* (+ (* zi rows) y) wb))))
+                (yz (wrap 64 (+ gva (dev.gpu.nvgpu:mx-bl-yz y z wb full-rows bh bd))))
+                (x 0))
+            (declare (type (unsigned-byte 32) row-off x) (type (unsigned-byte 64) yz))
+            (loop while (< x wb) do
+              (let* ((va (wrap 64 (+ yz (dev.gpu.nvgpu:mx-bl-x x bh bd))))
+                     (vp (ash va -12))
+                     (poff (logand va #xFFF))
+                     (doff (wrap 32 (+ row-off x))))
+                (declare (type (unsigned-byte 64) va vp) (type (unsigned-byte 32) poff doff))
+                (when (/= vp last-vp)
+                  (setq last-vp vp last-pa (dev.gpu.nvgpu:gmmu-translate (ash vp 12))))
+                (if (= last-pa 0)
+                    (progn (present:present-put32 doff 0)
+                           (present:present-put32 (wrap 32 (+ doff 4)) 0)
+                           (present:present-put32 (wrap 32 (+ doff 8)) 0)
+                           (present:present-put32 (wrap 32 (+ doff 12)) 0))
+                    (let ((p (wrap 64 (+ (ldb (byte 39 0) last-pa) poff))))
+                      (declare (type (unsigned-byte 64) p))
+                      (present:present-put32 doff (wmem-read 32 p))
+                      (present:present-put32 (wrap 32 (+ doff 4)) (wmem-read 32 (wrap 64 (+ p 4))))
+                      (present:present-put32 (wrap 32 (+ doff 8)) (wmem-read 32 (wrap 64 (+ p 8))))
+                      (present:present-put32 (wrap 32 (+ doff 12)) (wmem-read 32 (wrap 64 (+ p 12)))))))
+              (setq x (+ x 16))))))))
+  nil)
+
 (defun present::present-texture-put (at layer level z count)
   (declare (type (unsigned-byte 32) at layer level z count) (ignore layer level))
   (let* ((x *mx-dx12-tex*) (gva (mxt-level-gva x)) (lwb (mxt-lwb x)) (lrows (mxt-lrows x))
@@ -287,7 +324,10 @@
                        ((= xfm 1) (present:present-dx12gfx-repack-texel (mxt-code x) :texture uoff copy-bpp src
                                                                         mxgfx-read8 mxgfx-read16 mxgfx-read32 mxgfx-read64))
                        (t (mxgfx-bswap-copy copy-bpp xfm present:present-put8 mxgfx-read8 uoff src)))))))))
-          (bl (mxgfx-put-bl-slice present:present-put32 present:present-put8 at gva lwb lrows z count lrows (mxt-lbh x) (mxt-lbd x)))
+          (bl
+           (if (and (= (logand gva 15) 0) (= (logand lwb 15) 0))
+               (mx-dx12-put-bl-slice at gva lwb lrows z count lrows (mxt-lbh x) (mxt-lbd x))
+               (mxgfx-put-bl-slice present:present-put32 present:present-put8 at gva lwb lrows z count lrows (mxt-lbh x) (mxt-lbd x))))
           (t (mxgfx-put-linear-slice present:present-put32 present:present-put8 at gva z count lrows lwb (mxt-lpitch x))))) nil)
 
 (defun present::present-texture-stencil-put (at layer level z count)
@@ -337,6 +377,15 @@
               ((and is-cube (or (/= w h) (/= raw-d 1))) (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 1)))
               ((not (present:present-tex-slice-fits-p host-wb host-rows w h has-st))
                (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 2))))
+        (let ((rt (present:rtcache-at gva)))
+          (declare (type (unsigned-byte 32) rt))
+          (when (and (/= rt 0) (not d3) (not is-cube) (= d 1) (= layers 1)
+                     (not (present:rtcache-attached-p gfx rt nil)))
+            (multiple-value-bind (rw rh) (present:rtcache-dims rt)
+              (declare (type (unsigned-byte 32) rw rh))
+              (when (and (= rw w) (= rh h))
+                (present:host-dx12p-image-use rt 1)
+                (return-from mx-dx12-texture-at rt)))))
         (flet ((refuse (why) (mx-dx12-tex-refuse gfx u why)))
           (multiple-value-bind (img made)
               (present:present-dx12gfx-tex-cache-upload
@@ -391,7 +440,8 @@
                               (mxgfx-map-swizzle gfx u s present:present-dx12gfx-swizzle-mapping
                                 (mxgfx-depth-swizzle-component s (mxgfx-stencil-component comps) reads-st))
                               (present:present-dx12-tex-swizzle code gfx u)))
-                 (levels (gpu-tex-levels (gs texture u width) (gs texture u height) (gs texture u depth) is-cube (gs texture u levels)))
+                 (levels (if (/= (present:rtcache-host-fmt image) 0) 1
+                             (gpu-tex-levels (gs texture u width) (gs texture u height) (gs texture u depth) is-cube (gs texture u levels))))
                  (fc (if shadow 1 0)))
             (declare (type (unsigned-byte 8) int-p fc) (type (unsigned-byte 32) base-dxf st-dxf mapping levels))
             (if (or (and shadow (or (not depth) (/= int-p 0))) (not (mxgfx-unit-dim-ok-p d3 is-cube is-array dim)))
@@ -418,7 +468,6 @@
   (declare (type present:present p) (type (unsigned-byte 32) ch))
   (unless (dev.gpu.nvgpu::mx-render-on-p ch) (return-from mx-dx12-draw nil))
   (present:present-frame p)
-  (present:present-dx12gfx-bump-sync)
   (let* ((gfx *mx-gfx*) (vs 0) (ps 0))
     (declare (type (unsigned-byte 64) vs ps))
     (flet ((resolve-stage (stage base-key slot)
@@ -455,13 +504,15 @@
 
 (defun mx-wrote (gva bytes)
   (declare (type (unsigned-byte 64) gva bytes))
-  (present::texcache-wrote gva bytes) (mxdx12:mx-dx12-wrote gva bytes) nil)
+  (present::texcache-wrote gva bytes) (present:texcache-mark-dirty-range gva bytes)
+  (present:present-dx12gfx-bump-sync) (mxdx12:mx-dx12-wrote gva bytes) nil)
 (defun mx-before-read (gva bytes)
   (declare (type (unsigned-byte 64) gva bytes))
   (mx-i2m-flush-all)
   (mxdx12:mx-dx12-before-read gva bytes) nil)
 (defun mx-flush-targets ()
   (mx-i2m-flush-all)
+  (present:present-dx12gfx-bump-sync)
   (let ((p present:*present*))
     (when (and p (/= (present:pr-open p) 0)) (mxdx12:mx-dx12-flush-targets p))) nil)
 (defun mx-event (ch kind)
@@ -471,4 +522,5 @@
       (case kind (#.+mx-event-clear+ (mxdx12:mx-dx12-clear p ch)) (#.+mx-event-draw+ (mxdx12:mx-dx12-draw p ch))))) nil)
 (defun mx-show (gva width height)
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height) (ignorable width height))
+  (present:present-dx12gfx-bump-sync)
   (present:present-dx12gfx-show gva))
