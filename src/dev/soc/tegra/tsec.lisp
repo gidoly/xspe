@@ -88,9 +88,9 @@
            (dev-store ts off v mask)
            (cond ((= off #x1118) (ttsec-dma ts))
                  ((and (= off #x1100) (logbitp 1 (ttsec-r ts off)) (= (ttsec-answer ts) 1))
-                  (dev-refuse ts 1 "tegra tsec: HLE: STARTCPU answered as a keygen firmware succeeds (MAILBOX1 B0B0B0B0h), "
+                  (dev-refuse ts 1 "tegra tsec: HLE: STARTCPU answered as a keygen firmware succeeds (MAILBOX0 0h, MAILBOX1 B0B0B0B0h), "
                               "the firmware not run (an open issue)")
-                  (setf (ttsec-r ts #x1044) #xB0B0B0B0 (ttsec-r ts off) #x10
+                  (setf (ttsec-r ts #x1040) 0 (ttsec-r ts #x1044) #xB0B0B0B0 (ttsec-r ts off) #x10
                         (ttsec-answered ts) (+ (ttsec-answered ts) 1)
                         (ttsec-irqstat ts) (logior (ttsec-irqstat ts) #x10))
                   (ttsec-update-irq ts))

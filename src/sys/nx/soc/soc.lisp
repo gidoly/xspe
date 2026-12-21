@@ -203,6 +203,8 @@
 (defparameter *soc-ns* 0)               ; its security: 1 non-secure
 (defparameter *soc-tzram-denied* 0)     ; denied NS accesses to TZRAM (UNVERIFIED live boot)
 (defparameter *soc-pmc-reset-req* 0)    ; PMC_CNTRL MAIN_RST latch (UNVERIFIED live boot)
+(defparameter *pmc-reboot-save* (make-array 768 :element-type '(unsigned-byte 32) :initial-element 0))
+(declaim (type (simple-array (unsigned-byte 32) (768)) *pmc-reboot-save*))
 ;; T210 RTC alarm state (7000_E000h, UNVERIFIED live boot)
 (defparameter *rtc-sec-off* 0)
 (defparameter *rtc-shadow-sec* 0)
@@ -295,9 +297,8 @@
                     '(*mc* *emc0* *emc1* *dc* *dsi* *tsec*
                       *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *flow* *sb* *sysctr*))))
 
-(defun soc-reset ()
-  "the SoC and the board as the boot ROM leaves them for a payload: devices at reset, the board's chips on
-   their buses, the time at 0"
+(defun soc-reset-core ()
+  "reset SoC devices, buses, and timers without clearing the loaded iROM image"
   (soc-reset-devices)
   (tgpio-reset *gpio*)
   (ti2c-reset *i2c1*) (ti2c-reset *i2c2*) (ti2c-reset *i2c3*)
@@ -359,9 +360,6 @@
   (setf (dev-reg *misc* #x804) (logior (ash 2 16) (ash #x21 8) (ash 1 4)))
   ;; APB_MISC PP_STRAPPING_OPT_A (008h): read-only hardware strapping value (default 0)
   (setf (dev-reg *misc* #x008) *soc-strap-opt-a*)
-  ;; clear loaded iROM image on coldboot reset
-  (dotimes (i +irom-size+) (setf (aref *soc-irom* i) 0))
-  (setq *soc-irom-loaded* 0)
   ;; the fuses: FUSE_FUSECTRL starts in STATE_IDLE (4 << 16); SKU_INFO (110h) 83h, the Switch's T210 (ODIN):
   ;; Minerva checks it ([HEKATE] modules/hekate_libsys_minerva, mtc_mc_emc_regs.h SKU_ODIN)
   (setf (dev-reg *fuse* #x000) #x00040000)
@@ -402,6 +400,15 @@
           (aref *media-dmactl* i) 0 (aref *media-mailbox0* i) 0
           (aref *media-mailbox1* i) 0 (aref *media-scratch* i) 0))
   (dotimes (i 6144) (setf (aref *soc-pages-said* i) 0))
+  nil)
+
+(defun soc-reset ()
+  "the SoC and the board as the boot ROM leaves them for a payload: devices at reset, the board's chips on
+   their buses, the time at 0"
+  (soc-reset-core)
+  ;; clear loaded iROM image on coldboot reset
+  (dotimes (i +irom-size+) (setf (aref *soc-irom* i) 0))
+  (setq *soc-irom-loaded* 0)
   nil)
 
 (defun soc-insert-sd (path len)
@@ -739,9 +746,48 @@
      (logbitp (ash (ash (- off #xB0) -2) 1) (dev-reg *pmc* #x2C4)))
     (t nil)))
 
+(defun pmc-scratch-read-locked-p (off)
+  "true if OFF is a T210 PMC scratch register whose SEC_DISABLE read-lock odd bit is set (UNVERIFIED live boot)"
+  (declare (type u32 off))
+  (cond
+    ;; SCRATCH0..15 (50h..8Ch) read-locked by SEC_DISABLE (04h) odd bits (2*idx + 1)
+    ((and (>= off #x50) (<= off #x8C))
+     (logbitp (logior (ash (ash (- off #x50) -2) 1) 1) (dev-reg *pmc* #x04)))
+    ;; SECURE_SCRATCH0..7 (B0h..CCh) read-locked by SEC_DISABLE2 (2C4h) odd bits (2*idx + 1)
+    ((and (>= off #xB0) (<= off #xCC))
+     (logbitp (logior (ash (ash (- off #xB0) -2) 1) 1) (dev-reg *pmc* #x2C4)))
+    (t nil)))
+
 (defun pmc-read (off)
   (declare (type u32 off))
-  (if (or (= off #x30) (= off #x34)) (logand (dev-read *pmc* off) (lognot #x100)) (dev-read *pmc* off)))
+  (cond ((or (= off #x30) (= off #x34)) (logand (dev-read *pmc* off) (lognot #x100)))
+        ((pmc-scratch-read-locked-p off) 0)
+        (t (dev-read *pmc* off))))
+
+(defun pmc-reboot-preserve-p (off)
+  "true if PMC offset OFF is a SCRATCH/SECURE_SCRATCH register preserved across SW_MAIN reboot"
+  (declare (type u32 off))
+  (and (>= off #x50)
+       (not (pmc-sec-disable-p off))
+       (/= off #x1B4)
+       (/= off #x2D4)))
+
+(defun soc-pmc-reboot ()
+  "perform a T210 PMC software main reset (SW_MAIN): reset SoC peripherals while preserving
+   PMC_SCRATCH* / PMC_SECURE_SCRATCH* and loaded iROM, set PMC_RST_STATUS (1B4h) to 3 (SW_MAIN),
+   and clear *SOC-PMC-RESET-REQ* (UNVERIFIED live boot)"
+  (dotimes (i 768)
+    (let ((off (ash i 2)))
+      (setf (aref *pmc-reboot-save* i)
+            (if (pmc-reboot-preserve-p off) (dev-reg *pmc* off) 0))))
+  (soc-reset-core)
+  (dotimes (i 768)
+    (let ((off (ash i 2)))
+      (when (pmc-reboot-preserve-p off)
+        (setf (dev-reg *pmc* off) (aref *pmc-reboot-save* i)))))
+  (setf (dev-reg *pmc* #x1B4) 3)
+  (setq *soc-pmc-reset-req* 0)
+  nil)
 
 (defun misc-write (off v mask)
   "APB_MISC write: GP_HIDREV (804h) and PP_STRAPPING_OPT_A (008h) are read-only."
