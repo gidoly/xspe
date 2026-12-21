@@ -127,6 +127,13 @@ pctl CreateService: 0 handles F801A
 pctl ReqPairing: 0 00000000 00000000 handles 10001B
 ok: pctl RequestPairingAsync
 ok: pctl async event signaled
+pctl AddFreeComm: 0
+pctl GetFreeCommNull: 0 00000000
+ok: pctl GetFreeComm null buf0 -> ok, 0
+pctl UpdateExemptNull: 0
+ok: pctl UpdateExempt null buf0 -> ok
+pctl GetExemptNull: 0 00000000
+ok: pctl GetExempt null buf0 -> ok, 0
 nim ReqDevAuthToken: 0 handles 10801A 11001B
 ok: nim RequestDeviceAuthenticationToken
 ok: nim RequestDeviceAuthenticationToken obj

@@ -193,7 +193,7 @@
   :buffers ((buf0 #x6))
   :outs ((out-raw (bytes #x4 4)))
   (let* ((start (wr32 in-raw))
-         (cap (floor buf0-size 8))
+         (cap (if (= buf0 0) 0 (min pctl-free-comm-max (floor buf0-size 8))))
          (avail (if (< start *pctl-free-comm-n*) (- *pctl-free-comm-n* start) 0))
          (cnt (min cap avail)))
     (declare (type (unsigned-byte 32) start cap avail cnt))
@@ -406,7 +406,7 @@
   :buffers ((buf0 #x6))
   :outs ((out-raw (bytes #x4 4)))
   (let* ((start (wr32 in-raw))
-         (cap (floor buf0-size 8))
+         (cap (if (= buf0 0) 0 (min pctl-free-comm-max (floor buf0-size 8))))
          (avail (if (< start *pctl-exempt-n*) (- *pctl-exempt-n* start) 0))
          (cnt (min cap avail)))
     (declare (type (unsigned-byte 32) start cap avail cnt))
@@ -417,7 +417,7 @@
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1905 "UpdateExemptApplicationListForDebug"
   :buffers ((buf0 #x5))
-  (let ((n (min pctl-free-comm-max (floor buf0-size 8))))
+  (let ((n (if (= buf0 0) 0 (min pctl-free-comm-max (floor buf0-size 8)))))
     (declare (type (unsigned-byte 32) n))
     (setq *pctl-exempt-n* 0)
     (dotimes (i pctl-free-comm-max) (setf (aref *pctl-exempt* i) 0))

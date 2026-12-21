@@ -240,6 +240,11 @@ usbpm GetPowerEvent: 0 handles 2C8009
 usbpm GetDataEvent: 0 handles 2D000A
 usbob GetTopologyChangeEvent: 0 handles 2D800B
 ok: es/pctl/usb persistent events
+gsv ChatSession Cmd103: 0
+gsv ChatSession Cmd121: 0
+chat IUserService Cmd3: 0
+chat IUserShimScopedObject Cmd2: 0
+ok: ounce gsv/chat declared cmds return ok
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and 1 expected unknown
