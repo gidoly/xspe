@@ -299,6 +299,25 @@ btm IBtmSystemCore AcquireGamepadPairingEvent: 0 handles 718013
 btm IBtmSystemCore AcquireAudioDeviceConnectionEvent: 0 handles 720014
 btm IBtmSystemCore AcquirePairedAudioDeviceInfoChangedEvent: 0 handles 728015
 ok: btm persistent events
+hid dbg AcquireOperationEventHandle: 0 handles 740003
+hid sys AcquireHomeButtonEventHandle: 0 handles 748004
+hid sys AcquireSleepButtonEventHandle: 0 handles 750005
+hid sys AcquireCaptureButtonEventHandle: 0 handles 758006
+hid sys AcquireNfcDeviceUpdateEventHandle: 0 handles 760007
+hid sys AcquireNfcActivateEventHandle: 0 handles 768008
+hid sys AcquireIrSensorEventHandle: 0 handles 770009
+hid sys AcquireUniquePadButtonStateChangedEventHandle: 0 handles 77800A
+hid sys AcquirePlayReportControllerUsageUpdateEvent: 0 handles 78000B
+hid sys AcquirePlayReportRegisteredDeviceUpdateEvent: 0 handles 78800C
+hid sys AcquireConnectionTriggerTimeoutEvent: 0 handles 79000D
+hid sys AcquireDeviceRegisteredEventForControllerSupport: 0 handles 79800E
+hid sys AcquireUniquePadConnectionEventHandle: 0 handles 7A000F
+hid sys AcquireUniquePadConnectionOnHandheldForNsEventHandle: 0 handles 7A8010
+hid sys AcquireJoyDetachOnBluetoothOffEventHandle: 0 handles 7B0011
+hid sys AcquireAudioControlEventHandle: 0 handles 7B8012
+hid sys AcquireTouchScreenAsyncWakeCompletedEvent: 0 handles 7C0013
+hid sys AcquireTouchScreenAutoTuneCompletedEvent: 0 handles 7C8014
+ok: hid persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown
