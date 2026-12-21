@@ -62,6 +62,7 @@
   (declare (type present p) (type u8 why))
   (setq *present-draw-why* why)
   (present-skip p why)
+  (maybe-prof-dispatch-skip why)
   0)
 
 (defun present-draw-line-poly-p (gfx)
@@ -747,4 +748,5 @@
               (when (/= occ 0) (host-vkp-query-end))))))
     (vka-reset a)
     (setf (pr-draws p) (+ (pr-draws p) 1))
+    (maybe-prof-dispatch)
     1))

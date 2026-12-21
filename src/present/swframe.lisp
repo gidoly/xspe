@@ -95,6 +95,22 @@
              ,form)
         form)))
 
+(defmacro maybe-prof-dispatch ()
+  (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
+        (fn (and (find-package :lib) (find-symbol "PROF-RECORD-DISPATCH" :lib))))
+    (if (and en fn)
+        `(when (/= ,en 0)
+           (,fn 1 1 0))
+        nil)))
+
+(defmacro maybe-prof-dispatch-skip (reason)
+  (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
+        (fn (and (find-package :lib) (find-symbol "PROF-RECORD-DISPATCH-SKIP" :lib))))
+    (if (and en fn)
+        `(when (/= ,en 0)
+           (,fn (logand ,reason 7)))
+        nil)))
+
 (defun sw-screen-show (w h)
   (declare (type u32 w h))
   (setq *sw-shown-w* w *sw-shown-h* h *sw-frames* (+ *sw-frames* 1))

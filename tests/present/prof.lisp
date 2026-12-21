@@ -9,28 +9,41 @@
   (lib:prof-enable 0)
   (maybe-prof-finish-void 0 nil)
   (maybe-prof-upload 8192)
+  (maybe-prof-dispatch)
+  (maybe-prof-dispatch-skip 1)
+  (maybe-prof-dispatch-skip 9)
   (maybe-prof-present 0)
-  (format t "disabled: frames=~D finishes=~D uploads=~D bytes=~D~%"
-          lib:*prof-frames* lib:*prof-finishes* lib:*prof-uploads* lib:*prof-upload-bytes*)
+  (format t "disabled: frames=~D finishes=~D uploads=~D bytes=~D dispatches=~D skips1=~D~%"
+          lib:*prof-frames* lib:*prof-finishes* lib:*prof-uploads* lib:*prof-upload-bytes*
+          lib:*prof-dispatches* (aref lib:*prof-dispatch-skipped* 1))
 
   ;; 2. Enable periodic report every 2 frames
   (lib:prof-enable 2)
   (maybe-prof-finish-void 0 nil)
+  (maybe-prof-dispatch)
+  (maybe-prof-dispatch-skip 2)
   (maybe-prof-present 0)
   (maybe-prof-finish-void 0 nil)
   (maybe-prof-upload 4096)
   (maybe-prof-upload 2048)
+  (maybe-prof-dispatch)
+  (maybe-prof-dispatch-skip 9)
+  (maybe-prof-dispatch-skip 2)
   (maybe-prof-present 0)
-  (format t "after-report: total=~D win=~D finishes=~D uploads=~D~%"
-          lib:*prof-frames* lib:*prof-win-frames* lib:*prof-finishes* lib:*prof-uploads*)
+  (format t "after-report: total=~D win=~D finishes=~D uploads=~D dispatches=~D~%"
+          lib:*prof-frames* lib:*prof-win-frames* lib:*prof-finishes* lib:*prof-uploads*
+          lib:*prof-dispatches*)
 
   ;; 3. Disable again: no output, counters unchanged
   (lib:prof-enable 0)
   (maybe-prof-finish-void 0 nil)
   (maybe-prof-upload 1024)
+  (maybe-prof-dispatch)
+  (maybe-prof-dispatch-skip 1)
   (maybe-prof-present 0)
-  (format t "after-disable: total=~D finishes=~D uploads=~D~%"
-          lib:*prof-frames* lib:*prof-finishes* lib:*prof-uploads*)
+  (format t "after-disable: total=~D finishes=~D uploads=~D dispatches=~D skips1=~D~%"
+          lib:*prof-frames* lib:*prof-finishes* lib:*prof-uploads*
+          lib:*prof-dispatches* (aref lib:*prof-dispatch-skipped* 1))
   nil)
 
 (prof-test-main)

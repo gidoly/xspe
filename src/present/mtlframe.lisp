@@ -320,6 +320,22 @@
            (,fn ,bytes))
         nil)))
 
+(defmacro maybe-prof-dispatch ()
+  (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
+        (fn (and (find-package :lib) (find-symbol "PROF-RECORD-DISPATCH" :lib))))
+    (if (and en fn)
+        `(when (/= ,en 0)
+           (,fn 1 1 0))
+        nil)))
+
+(defmacro maybe-prof-dispatch-skip (reason)
+  (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
+        (fn (and (find-package :lib) (find-symbol "PROF-RECORD-DISPATCH-SKIP" :lib))))
+    (if (and en fn)
+        `(when (/= ,en 0)
+           (,fn (logand ,reason 7)))
+        nil)))
+
 (defun present-frame-end (p image)
   "End the open pass/command buffer and present IMAGE (0 for black)"
   (declare (type present p) (type u32 image))
@@ -833,6 +849,7 @@
   (present-frame p)
   (when (= (present-pass p g) 0)
     (present-skip p 1)
+    (maybe-prof-dispatch-skip 1)
     (return-from present-draw 0))
   (let ((cg *present-clear-gfx*)
         (a *present-arena*)
@@ -858,6 +875,7 @@
           (when (or (= v 0)
                     (/= (mtl-format-transform code :vertex) 0))
             (present-skip p 3)
+            (maybe-prof-dispatch-skip 3)
             (return-from present-draw 0))
           (setf (gfx-ref cg vertex-attribute i format) v))))
     (when (= (gfx-ref cg program (gfx-code shade-stage vertex) identity) 0)
@@ -868,6 +886,7 @@
           (ds (present-depth-stencil p cg)))
       (when (or (= pipeline 0) (= ds 0))
         (present-skip p 4)
+        (maybe-prof-dispatch-skip 4)
         (return-from present-draw 0))
       (unless (= pipeline (pr-pipeline p))
         (mtl-emit-bind-pipeline a enc pipeline)
@@ -900,6 +919,7 @@
       (mtla-reset a)
       (setf (pr-draws p) (+ (pr-draws p) 1)
             (pr-tex-mask p) 0)
+      (maybe-prof-dispatch)
       1)))
 
 ;;; ---- compute ------------------------------------------------------------------------------------
@@ -917,6 +937,7 @@
   (when (/= tex0 0) (host-mtlp-compute-texture table +mtlp-dispatch-tex0-slot+ tex0))
   (when (/= tex1 0) (host-mtlp-compute-texture table +mtlp-dispatch-tex1-slot+ tex1))
   (host-mtlp-compute-dispatch gx gy gz)
+  (maybe-prof-dispatch)
   (host-mtlp-compute-end)
   (host-mtlp-pass-barrier)
   nil)

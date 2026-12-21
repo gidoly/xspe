@@ -107,6 +107,7 @@
   (declare (type vkgfx ctx) (type present p) (type u32 why))
   (setf (vgx-skips ctx) (+ (vgx-skips ctx) 1) (vgx-why ctx) why)
   (when (< why 9) (setf (aref (vgx-why-count ctx) why) (+ (aref (vgx-why-count ctx) why) 1)))
+  (maybe-prof-dispatch-skip why)
   (present-skip p 0)
   nil)
 
@@ -114,6 +115,7 @@
   "record a skipped compute dispatch in CTX -> nil"
   (declare (type vkgfx ctx) (type u32 why))
   (setf (vgx-dispatch-skips ctx) (+ (vgx-dispatch-skips ctx) 1) (vgx-dispatch-why ctx) why)
+  (maybe-prof-dispatch-skip why)
   nil)
 
 (defmacro present-vkgfx-module
@@ -328,6 +330,7 @@
                (unless (= ,data 0)
                  (setf (vgx-dispatches ,cv) (+ (vgx-dispatches ,cv) 1)
                        (vgx-dispatch-aux ,cv) (+ (vgx-dispatch-aux ,cv) ,aux-inc))
+                 (maybe-prof-dispatch)
                  (present-readback-compute-buffers
                   (,p-var ,nbuf ,buf-wr ,buf-addr ,buf-bytes (pc-cs-buf-off ,pc) (- ,data 1) ,addr-var)
                   ,on-writeback)
