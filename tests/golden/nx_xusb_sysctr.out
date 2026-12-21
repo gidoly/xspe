@@ -1,0 +1,23 @@
+ok SYSCTR0 reset defaults are zero
+ok SYSCTR0 CNTSR is RO (write ignored)
+ok SYSCTR0 CNTFID0 stores 19200000
+ok SYSCTR0 disabled holds count across soc-advance
+ok SYSCTR0 enabled advances monotonically at 19.2 MHz
+ok SYSCTR0 64-bit count continues advancing across multiple advances
+ok SYSCTR0 CNTCV0/1 software write carries across 32-bit boundary
+ok SYSCTR0 CNTCV0 byte-lane mask write
+ok soc-reset clears SYSCTR0 registers and counter base
+ok sysctr test unmapped count is 0
+ok soc-xusb-block-p and soc-xusb-block map all 7 windows and reject hole
+ok XUSB_PADCTL/IPFS/CFG/xHCI/DEV reset defaults match TRM
+ok XUSB host/dev PCI CFG_0 and dev SPARAM are RO
+ok XUSB_PADCTL UPHY PLL P0 lock and calibration status bits follow enable
+ok XUSB CSB L2IMEMOP_TRIG latches VLD in L2IMEMOP_RESULT
+tegra xusb: the host's Falcon started at boot vector 00000000, firmware at 0000000000000000 size 00000000 (HLE: not run; the xHCI made ready)
+ok XUSB Falcon STARTCPU starts HLE firmware and populates xHCI caps
+ok XUSB xHCI USBCMD.RS toggles HCH and HCRST resets op regs
+ok XUSB host/dev IPFS AXI_BAR0_SZ isolation and dev EP_STCHG RW1C
+ok soc-reset restores XUSB blocks and clears firmware state
+ok xusb test unmapped count is 0
+nx_xusb_sysctr: all passed
+[exit 0]

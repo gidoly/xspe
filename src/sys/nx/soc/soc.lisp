@@ -1054,11 +1054,12 @@
 
 (defun sysctr-write (off v mask)
   (declare (type u32 off v mask))
-  (let ((now (soc-counter)))
-    (cond ((= off #x08) (setq *ctr-base* (logior (logand now (ash #xFFFFFFFF 32)) (dev-merge (ldb (byte 32 0) now) v mask))))
-          ((= off #x0C) (setq *ctr-base* (logior (ash (dev-merge (ldb (byte 32 32) now) v mask) 32) (ldb (byte 32 0) now))))
-          (t (setq *ctr-base* now) (dev-store *sysctr* off v mask)))
-    (setq *ctr-us* *soc-us*))
+  (unless (= off #x04)
+    (let ((now (soc-counter)))
+      (cond ((= off #x08) (setq *ctr-base* (logior (logand now (ash #xFFFFFFFF 32)) (dev-merge (ldb (byte 32 0) now) v mask))))
+            ((= off #x0C) (setq *ctr-base* (logior (ash (dev-merge (ldb (byte 32 32) now) v mask) 32) (ldb (byte 32 0) now))))
+            (t (setq *ctr-base* now) (dev-store *sysctr* off v mask)))
+      (setq *ctr-us* *soc-us*)))
   nil)
 
 (defun rtc-seconds ()
