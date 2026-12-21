@@ -358,6 +358,34 @@
       (close-all e1 e2 e3 e4))
     (close-all bsusp bnot npnsu))
 
+  (let ((ne1 (ask-h nsui 9 '() "ns GetSystemUpdateNotificationEvent 1"))
+        (ne2 (ask-h nsui 9 '() "ns GetSystemUpdateNotificationEvent 2")))
+    (check "ns notification event persistent"
+           (list (/= ne1 0) (/= ne2 0)
+                 (/= os.horizon.service::*ns-upd-notif-ev* os.horizon.kernel::event-max))
+           '(t t t))
+    (close-all ne1 ne2))
+
+  (let ((prepo (open-service "prepo:u")))
+    (os.horizon.service::prepo-reset)
+    (request 4 10106 '(0 0) :pid t
+             :x (list (list +buf+ 8 0)) :a (list (list (+ +buf+ #x40) 80)))
+    (ask prepo "prepo SaveReport" 0)
+    (request 4 20102 '(0 0)
+             :x (list (list +buf+ 8 0)) :a (list (list (+ +buf+ #x40) 96)))
+    (ask prepo "prepo SaveSystemReport" 0)
+    (request 4 10200 '())
+    (ask prepo "prepo RequestImmediateTransmission" 0)
+    (request 4 30600 '())
+    (check "prepo report/sys/tx counters"
+           (list (ask prepo "prepo GetApplicationUploadSummary" 4)
+                 (reply64 0) (reply64 2)
+                 os.horizon.service::*prepo-sys-count*
+                 os.horizon.service::*prepo-sys-bytes*
+                 os.horizon.service::*prepo-tx-count*)
+           '(0 1 80 1 96 1))
+    (close-h prepo))
+
   (close-all sprof hipc powmgr pciemgr nsui nfcam imgdb))
 
 (request 4 4 '(0 0) :pid t)

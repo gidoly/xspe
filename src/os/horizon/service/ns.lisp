@@ -10,7 +10,8 @@
 (in-package :os.horizon.service)
 
 (declaim (type (unsigned-byte 8) *ns-upd-dl* *ns-upd-applied* *ns-upd-card-dl* *ns-upd-recv*
-               *ns-upd-exfat* *ns-upd-bg-state* *ns-upd-shutdown*))
+               *ns-upd-exfat* *ns-upd-bg-state* *ns-upd-shutdown*)
+         (type (unsigned-byte 32) *ns-upd-notif-ev*))
 (defparameter *ns-upd-dl* 0)
 (defparameter *ns-upd-applied* 0)
 (defparameter *ns-upd-card-dl* 0)
@@ -18,11 +19,13 @@
 (defparameter *ns-upd-exfat* 0)
 (defparameter *ns-upd-bg-state* 0)
 (defparameter *ns-upd-shutdown* 0)
+(defparameter *ns-upd-notif-ev* event-max)
 
 (defun ns-reset ()
   "reset ns system-update HLE state at boot (services-reset, hooks.lisp)"
   (setq *ns-upd-dl* 0 *ns-upd-applied* 0 *ns-upd-card-dl* 0 *ns-upd-recv* 0
-        *ns-upd-exfat* 0 *ns-upd-bg-state* 0 *ns-upd-shutdown* 0)
+        *ns-upd-exfat* 0 *ns-upd-bg-state* 0 *ns-upd-shutdown* 0
+        *ns-upd-notif-ev* event-max)
   nil)
 
 (defipc-interface "nn::ns::detail::ISystemUpdateControl" :prefix "ns-suc" :fallback "stub_ok")
@@ -184,9 +187,15 @@
   (setq *ns-upd-exfat* 2)
   rc-ok)
 
+;; UNVERIFIED: persistent notification event shared across repeated calls
 (defipc-command "nn::ns::detail::ISystemUpdateInterface" 9 "GetSystemUpdateNotificationEventForContentDelivery"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *ns-upd-notif-ev* event-max) (setq *ns-upd-notif-ev* (event-new 0)))
+  (if (= *ns-upd-notif-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *ns-upd-notif-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::ns::detail::ISystemUpdateInterface" 10 "NotifySystemUpdateForContentDelivery"
   rc-ok)

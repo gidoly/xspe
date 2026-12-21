@@ -204,6 +204,15 @@ bcat Notif GetEvent: 0 handles 24000C
 npns GetReceiveEvent: 0 handles 24800D
 npns GetStateChangeEvent: 0 handles 25000E
 ok: bcat/npns persistent events
+ns GetSystemUpdateNotificationEvent 1: 0 handles 258008
+ns GetSystemUpdateNotificationEvent 2: 0 handles 260009
+ok: ns notification event persistent
+sm GetServiceHandle prepo:u: 0
+prepo SaveReport: 0
+prepo SaveSystemReport: 0
+prepo RequestImmediateTransmission: 0
+prepo GetApplicationUploadSummary: 0 00000001 00000000 00000050 00000000
+ok: prepo report/sys/tx counters
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown
