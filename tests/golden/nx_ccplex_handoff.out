@@ -1,0 +1,12 @@
+ok BPMP MC_EMEM_CFG default reads 4096 MiB
+ok BPMP MC_SECURITY_CFG0/1 and MC_IRAM_BOM/TOM read back cleanly
+ok BPMP EMC_STATUS reports FIFO empty and idle
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok BPMP SB_AA64_RESET_LOW/HIGH and sticky SB_CSR read back
+ok NS writes to SB_AA64_RESET_LOW/HIGH blocked after NS_RST_VEC_WR_DIS
+ok CCPLEX A57 core 0 wakes at EL3 with MPIDR, RVBAR, and PC matching SB_AA64_RESET
+ok SB_AA64_RESET_HIGH composes 64-bit reset vector
+ok CCPLEX handoff test unmapped count is 0
+nx_ccplex_handoff: all passed
+[exit 0]

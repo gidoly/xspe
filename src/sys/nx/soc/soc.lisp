@@ -417,6 +417,8 @@
   ;; SOCTHERM (700E_2000h): SENSOR_TEMP1 (088h) and SENSOR_TEMP2 (08Ch) reset to 0460_0460h (UNVERIFIED live boot)
   (setf (dev-reg *soctherm* #x088) #x04600460
         (dev-reg *soctherm* #x08C) #x04600460)
+  ;; MC (7001_9000h): EMEM_CFG (050h) holds DRAM size in MiB (4096 MiB on Switch T210; UNVERIFIED live boot)
+  (setf (dev-reg *mc* #x050) (ldb (byte 32 0) (ash *dram-size* -20)))
   ;; QSPI (7041_0000h): COMMAND1 (000h), TRANS_STATUS (010h), FIFO_STATUS (014h) reset defaults (UNVERIFIED live boot)
   (setf (dev-reg *qspi* #x000) #x43C00000
         (dev-reg *qspi* #x010) #x00FF0000
