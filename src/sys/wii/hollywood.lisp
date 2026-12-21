@@ -81,6 +81,7 @@
                *hw-timer-off* *hw-alarm* *hw-alarm-armed* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
                *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-ahbprot* *hw-aipprot* *hw-gpiob-ext-in*
                *hw-clocks* *hw-resets* *hw-compat*
+               *hw-boot0* *hw-otp-cmd* *hw-otp-data*
                *hw-nand-ctrl* *hw-nand-conf* *hw-nand-addr0* *hw-nand-addr1*
                *hw-nand-databuf* *hw-nand-eccbuf*
                *hw-aes-ctrl* *hw-aes-src* *hw-aes-dst*
@@ -96,7 +97,7 @@
                *hw-ohci-intsts* *hw-ohci-intena* *hw-ohci-hcca*)
          (type (simple-array u32 (5)) *hw-sha-h*)
          (type (simple-array u32 (16)) *hw-gpio* *ipc-reply-q*)
-         (type (simple-array u32 (32)) *hw-sdhc*)
+         (type (simple-array u32 (32)) *hw-sdhc* *hw-otp*)
          (type (simple-array u8 (32)) *ios-fd-kind* *ios-fd-mode*)
          (type (simple-array u32 (32)) *ios-fd-slot* *ios-fd-pos*))
 
@@ -117,6 +118,9 @@
 (defparameter *hw-clocks* 0)
 (defparameter *hw-resets* #xFFFFFFFF)
 (defparameter *hw-compat* 0)
+(defparameter *hw-boot0* 0)
+(defparameter *hw-otp-cmd* 0)
+(defparameter *hw-otp-data* 0)
 (defparameter *hw-nand-ctrl* 0)
 (defparameter *hw-nand-conf* 0)
 (defparameter *hw-nand-addr0* 0)
@@ -154,6 +158,7 @@
 (defparameter *stm-eh-req* 0)
 (defparameter *hw-gpio* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *hw-sdhc* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *hw-otp* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *ipc-reply-q* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *ios-fd-kind* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *ios-fd-mode* (make-array 32 :element-type 'u8 :initial-element 0))
@@ -311,6 +316,7 @@
         *hw-arm-irq-flag* 0 *hw-arm-irq-mask* 0
         *hw-ahbprot* #xFFFFFFFF *hw-aipprot* 0 *hw-gpiob-ext-in* 0
         *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
+        *hw-boot0* 0 *hw-otp-cmd* 0 *hw-otp-data* 0
         *hw-nand-ctrl* 0 *hw-nand-conf* 0 *hw-nand-addr0* 0 *hw-nand-addr1* 0
         *hw-nand-databuf* 0 *hw-nand-eccbuf* 0
         *hw-aes-ctrl* 0 *hw-aes-src* 0 *hw-aes-dst* 0
@@ -334,8 +340,10 @@
           (aref *hw-ohci-intsts* i) 0
           (aref *hw-ohci-intena* i) 0
           (aref *hw-ohci-hcca* i) 0))
+  ;; Deterministic stub OTP contents (word 9 = NG ID #x04030201; UNVERIFIED live)
   (dotimes (i 32)
-    (setf (aref *hw-sdhc* i) 0))
+    (setf (aref *hw-sdhc* i) 0
+          (aref *hw-otp* i) (if (= i 9) #x04030201 (wrap 32 (+ #x57494900 i)))))
   (dotimes (i +ios-max-fds+)
     (setf (aref *ios-fd-kind* i) +ios-dev-none+
           (aref *ios-fd-mode* i) 0
@@ -819,9 +827,12 @@
                     (logior (logand (aref *hw-gpio* 8) dir)
                             (logandc2 (aref *hw-gpio* 10) dir))))
                  (t (aref *hw-gpio* i)))))
+        ((= off #x18C) *hw-boot0*)
         ((= off #x190) *hw-clocks*)
         ((= off #x194) *hw-resets*)
         ((= off #x198) *hw-compat*)
+        ((= off #x1EC) *hw-otp-cmd*)
+        ((= off #x1F0) *hw-otp-data*)
         ((= off #x214) #x00000021)      ; Hollywood revision 2.1
         ;; Minimal NAND MMIO window (0D010000h-0D010014h; UNVERIFIED live)
         ((= off #x10000) *hw-nand-ctrl*)
@@ -942,9 +953,17 @@
                   (setf (aref *hw-gpio* 5) v)
                   (hw-gpiob-update-irq))
                  (t (setf (aref *hw-gpio* i) v)))))
+        ((= off #x18C)                  ; HW_BOOT0: bit 12 (boot0 disable) is sticky-1
+         (setq *hw-boot0* (logior v (logand *hw-boot0* #x1000))))
         ((= off #x190) (setq *hw-clocks* v))
         ((= off #x194) (setq *hw-resets* v))
         ((= off #x198) (setq *hw-compat* v))
+        ((= off #x1EC)                  ; HW_OTP_CMD: bit 31 latches *hw-otp*[v & 31] (UNVERIFIED live)
+         (setq *hw-otp-cmd* v)
+         (when (/= (logand v #x80000000) 0)
+           (setq *hw-otp-data* (aref *hw-otp* (logand v #x1F)))))
+        ((= off #x1F0) nil)             ; HW_OTP_DATA is read-only
+        ((= off #x214) nil)             ; HW_VERSION is read-only
         ;; Minimal NAND MMIO window (0D010000h-0D010014h; UNVERIFIED live)
         ((= off #x10000)
          (setq *hw-nand-ctrl* (logandc2 v #x80000000))
