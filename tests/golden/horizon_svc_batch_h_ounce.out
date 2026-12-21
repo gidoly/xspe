@@ -213,6 +213,33 @@ prepo SaveSystemReport: 0
 prepo RequestImmediateTransmission: 0
 prepo GetApplicationUploadSummary: 0 00000001 00000000 00000050 00000000
 ok: prepo report/sys/tx counters
+anif drv GetStateChangedEvent: 0 handles 2C8013
+anif drv GetNetworkInterfaceListUpdatedEvent: 0 handles 2D0014
+anif drv IoctlGetHandle: 0 handles 2D8015
+anif netif GetStateChangedEvent: 0 handles 2E0016
+anif netif IoctlGetHandle: 0 handles 2E8017
+anif usr GetStateChangedEvent: 0 handles 2F0018
+ok: anif persistent events
+audctl IsTargetConnected: 0 handles 2F8013
+audctl AcquireTargetNotification: 0 handles 300014
+audctl BindAudioVolumeUpdateEventForPlayReport: 0 handles 308015
+audctl BindAudioOutputChannelCountUpdateEventForPlayReport: 0 handles 310016
+audctl BindAudioOutputTargetUpdateEventForPlayReport: 0 handles 318017
+audctl BindAudioOutputChannelCountUpdateEventForPlayReport_10105: 0 handles 320018
+ok: audioctr persistent events
+omm fw GetUpdateDeviceStatusChangeEvent: 0 handles 328013
+omm GetDefaultDisplayResolutionChangeEvent: 0 handles 330014
+omm GetHdcpAuthenticationFailedEvent: 0 handles 338015
+omm GetHdcpStateChangeEvent: 0 handles 340016
+omm GetAppletFullAwakingSystemEvent: 0 handles 348017
+omm GetCradleStatusChangeEvent: 0 handles 350018
+ok: omm persistent events
+hshl br GetStateChangeEvent: 0 handles 358013
+hshl chg GetStateChangeEvent: 0 handles 360014
+hshl clk GetStateChangeEvent: 0 handles 368015
+hshl thm GetAbnormalTemperatureEvent: 0 handles 370016
+hshl vsys GetStateChangeEvent: 0 handles 378017
+ok: hshl persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown

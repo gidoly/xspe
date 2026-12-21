@@ -6,14 +6,24 @@
 
 (declaim
   (type (unsigned-byte 8) *si-kv-17* *si-omm-op-mode*)
+  (type (unsigned-byte 32) *omm-cradle-fw-ev* *omm-res-ev* *omm-hdcp-fail-ev*
+        *omm-hdcp-state-ev* *omm-awake-ev* *omm-cradle-ev*)
 )
 
 (defparameter *si-kv-17* 0)
 (defparameter *si-omm-op-mode* 0)
+(defparameter *omm-cradle-fw-ev* event-max)
+(defparameter *omm-res-ev* event-max)
+(defparameter *omm-hdcp-fail-ev* event-max)
+(defparameter *omm-hdcp-state-ev* event-max)
+(defparameter *omm-awake-ev* event-max)
+(defparameter *omm-cradle-ev* event-max)
 
 (defun omm-reset ()
   "reset omm batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *si-kv-17* 0 *si-omm-op-mode* 0)
+  (setq *si-kv-17* 0 *si-omm-op-mode* 0
+        *omm-cradle-fw-ev* event-max *omm-res-ev* event-max *omm-hdcp-fail-ev* event-max
+        *omm-hdcp-state-ev* event-max *omm-awake-ev* event-max *omm-cradle-ev* event-max)
   nil)
 
 (defipc-interface "nn::omm::detail::ICradleFirmwareUpdater" :prefix "si-omm-icradlefir" :fallback "stub_ok")
@@ -33,9 +43,15 @@
   :outs ((out-raw (bytes #x4 4)))
   (sysh-zero-out out-raw 4) rc-ok)
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::omm::detail::ICradleFirmwareUpdater" 4 "GetUpdateDeviceStatusChangeEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *omm-cradle-fw-ev* event-max) (setq *omm-cradle-fw-ev* (event-new 0)))
+  (if (= *omm-cradle-fw-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *omm-cradle-fw-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::omm::detail::ICradleFirmwareUpdater" 5 "GetUpdateProgress2"
   :outs ((out-raw (bytes #xc 4)))
@@ -68,9 +84,15 @@
   :args ((in-raw (bytes #x1 1)))
   rc-ok)
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::omm::detail::IOperationModeManager" 12 "GetDefaultDisplayResolutionChangeEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *omm-res-ev* event-max) (setq *omm-res-ev* (event-new 0)))
+  (if (= *omm-res-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *omm-res-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::omm::detail::IOperationModeManager" 13 "UpdateDefaultDisplayResolution"
   rc-ok)
@@ -91,9 +113,15 @@
 (defipc-command "nn::omm::detail::IOperationModeManager" 18 "NotifyHdcpApplicationDrawingFinished"
   rc-ok)
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::omm::detail::IOperationModeManager" 19 "GetHdcpAuthenticationFailedEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *omm-hdcp-fail-ev* event-max) (setq *omm-hdcp-fail-ev* (event-new 0)))
+  (if (= *omm-hdcp-fail-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *omm-hdcp-fail-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::omm::detail::IOperationModeManager" 20 "GetHdcpAuthenticationFailedEmulationEnabled"
   :outs ((out-raw (bytes #x1 1)))
@@ -103,9 +131,15 @@
   :args ((in-raw (bytes #x1 1)))
   rc-ok)
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::omm::detail::IOperationModeManager" 22 "GetHdcpStateChangeEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *omm-hdcp-state-ev* event-max) (setq *omm-hdcp-state-ev* (event-new 0)))
+  (if (= *omm-hdcp-state-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *omm-hdcp-state-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::omm::detail::IOperationModeManager" 23 "GetHdcpState"
   :outs ((out-raw (bytes #x1 1)))
@@ -122,18 +156,30 @@
   :outs ((out-raw (bytes #x4 4)))
   (sysh-zero-out out-raw 4) rc-ok)
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::omm::detail::IOperationModeManager" 27 "GetAppletFullAwakingSystemEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *omm-awake-ev* event-max) (setq *omm-awake-ev* (event-new 0)))
+  (if (= *omm-awake-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *omm-awake-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::omm::detail::IOperationModeManager" 28 "CreateCradleFirmwareUpdater"
   :args ((in-raw (bytes #x4 4)))
   :out-objects ((out-obj0 "nn::omm::detail::ICradleFirmwareUpdater"))
   (sysmisc-give out-obj0 "nn::omm::detail::ICradleFirmwareUpdater"))
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::omm::detail::IOperationModeManager" 29 "GetCradleStatusChangeEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *omm-cradle-ev* event-max) (setq *omm-cradle-ev* (event-new 0)))
+  (if (= *omm-cradle-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *omm-cradle-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::omm::detail::IOperationModeManager" 40 "GetAudioMode"
   :outs ((out-raw (bytes #x1 1)))

@@ -5,7 +5,8 @@
 (in-package :os.horizon.service)
 
 (declaim
-  (type (unsigned-byte 32) *sh-hshl-abn-temp* *sh-hshl-chg-type* *sh-hshl-pct* *sh-hshl-raw-pct* *sh-hshl-volt-lvl*)
+  (type (unsigned-byte 32) *sh-hshl-abn-temp* *sh-hshl-chg-type* *sh-hshl-pct* *sh-hshl-raw-pct* *sh-hshl-volt-lvl*
+        *hshl-br-ev* *hshl-chg-ev* *hshl-clk-ev* *hshl-thm-ev* *hshl-vsys-ev*)
   (type (unsigned-byte 64) *sh-hshl-clk-rate*)
   (type (unsigned-byte 8) *sh-hshl-bridge-pwr*)
 )
@@ -17,10 +18,17 @@
 (defparameter *sh-hshl-pct* 100)
 (defparameter *sh-hshl-raw-pct* 100000)
 (defparameter *sh-hshl-volt-lvl* 4100)
+(defparameter *hshl-br-ev* event-max)
+(defparameter *hshl-chg-ev* event-max)
+(defparameter *hshl-clk-ev* event-max)
+(defparameter *hshl-thm-ev* event-max)
+(defparameter *hshl-vsys-ev* event-max)
 
 (defun hshl-reset ()
   "reset hshl batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *sh-hshl-abn-temp* 0 *sh-hshl-bridge-pwr* 0 *sh-hshl-chg-type* 1 *sh-hshl-clk-rate* 0 *sh-hshl-pct* 100 *sh-hshl-raw-pct* 100000 *sh-hshl-volt-lvl* 4100)
+  (setq *sh-hshl-abn-temp* 0 *sh-hshl-bridge-pwr* 0 *sh-hshl-chg-type* 1 *sh-hshl-clk-rate* 0 *sh-hshl-pct* 100 *sh-hshl-raw-pct* 100000 *sh-hshl-volt-lvl* 4100
+        *hshl-br-ev* event-max *hshl-chg-ev* event-max *hshl-clk-ev* event-max
+        *hshl-thm-ev* event-max *hshl-vsys-ev* event-max)
   nil)
 
 (defipc-interface "nn::hshl::IBridgeSession" :prefix "hshl-br" :fallback "stub_ok")
@@ -33,13 +41,25 @@
 (defipc-interface "nn::hshl::IThermalSetterSession" :prefix "hshl-thms" :fallback "stub_ok")
 (defipc-interface "nn::hshl::IVsysVoltageSession" :prefix "hshl-vsys" :fallback "stub_ok")
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::hshl::IBridgeSession" 0 "GetStateChangeEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *hshl-br-ev* event-max) (setq *hshl-br-ev* (event-new 0)))
+  (if (= *hshl-br-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *hshl-br-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::hshl::IChargeSession" 0 "GetStateChangeEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *hshl-chg-ev* event-max) (setq *hshl-chg-ev* (event-new 0)))
+  (if (= *hshl-chg-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *hshl-chg-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::hshl::IChargeSession" 1 "SetStateChangeSet"
   :args ((in-raw (bytes #x4 4)))
@@ -77,9 +97,15 @@
   :args ((in-raw (bytes #x4 4)))
   rc-ok)
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::hshl::IClockSession" 0 "GetStateChangeEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *hshl-clk-ev* event-max) (setq *hshl-clk-ev* (event-new 0)))
+  (if (= *hshl-clk-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *hshl-clk-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::hshl::IManager" 0 "GetBatteryPercentage"
   :outs ((out-raw (bytes #x4 4)))
@@ -171,9 +197,15 @@
 (defipc-command "nn::hshl::ISetterManager" 5 "Cmd5"
   rc-ok)
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::hshl::IThermalSession" 0 "GetAbnormalTemperatureEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *hshl-thm-ev* event-max) (setq *hshl-thm-ev* (event-new 0)))
+  (if (= *hshl-thm-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *hshl-thm-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::hshl::IThermalSession" 1 "SetAbnormalTemperatureEventMask"
   :args ((in-raw (bytes #x4 4)))
@@ -183,6 +215,12 @@
   :args ((in-raw (bytes #x8 8)))
   (setq *sh-hshl-abn-temp* (wr32 (+ in-raw 4))) rc-ok)
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::hshl::IVsysVoltageSession" 0 "GetStateChangeEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *hshl-vsys-ev* event-max) (setq *hshl-vsys-ev* (event-new 0)))
+  (if (= *hshl-vsys-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *hshl-vsys-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
