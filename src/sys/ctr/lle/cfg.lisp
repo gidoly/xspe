@@ -125,7 +125,10 @@
     (cond
       ;; ARM9 CFG/IO registers
       ((and (= arm9-p 1) (= addr #x10000000))
-       (setf val (logand *cfg9-sysprot9* #xFF)))
+       (setf val (logior (logand *cfg9-sysprot9* #xFF)
+                         (if (>= width 2)
+                             (ash (logand *cfg9-sysprot11* #xFF) 8)
+                             0))))
       ((and (= arm9-p 1) (= addr #x10000001))
        (setf val (logand *cfg9-sysprot11* #xFF)))
       ((and (= arm9-p 1) (= addr #x10000010))
