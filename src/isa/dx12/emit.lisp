@@ -49,8 +49,58 @@
                   :bottom (+ y (gfx-ref g scissor i height)))))
     (host-dx12-cmd-rs-set-scissor-rects cmd n arr)))
 
+(defun dx12-resolve-topology (topology)
+  "Map core:gfx topology code to a valid non-UNDEFINED D3D_PRIMITIVE_TOPOLOGY."
+  (cond
+    ((= topology (gfx-code topology point-list))
+     (dx12-value "D3D_PRIMITIVE_TOPOLOGY_POINTLIST"))
+    ((= topology (gfx-code topology line-list))
+     (dx12-value "D3D_PRIMITIVE_TOPOLOGY_LINELIST"))
+    ((or (= topology (gfx-code topology line-strip))
+         (= topology (gfx-code topology line-loop)))
+     (dx12-value "D3D_PRIMITIVE_TOPOLOGY_LINESTRIP"))
+    ((= topology (gfx-code topology line-list-with-adjacency))
+     (dx12-value "D3D_PRIMITIVE_TOPOLOGY_LINELIST_ADJ"))
+    ((= topology (gfx-code topology line-strip-with-adjacency))
+     (dx12-value "D3D_PRIMITIVE_TOPOLOGY_LINESTRIP_ADJ"))
+    ((= topology (gfx-code topology triangle-strip))
+     (dx12-value "D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP"))
+    ((= topology (gfx-code topology triangle-list-with-adjacency))
+     (dx12-value "D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST_ADJ"))
+    ((= topology (gfx-code topology triangle-strip-with-adjacency))
+     (dx12-value "D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP_ADJ"))
+    (t (dx12-value "D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST"))))
+
+(defun dx12-resolve-topology-type (topology)
+  "Map core:gfx topology code to a valid non-UNDEFINED D3D12_PRIMITIVE_TOPOLOGY_TYPE
+   matching DX12-RESOLVE-TOPOLOGY."
+  (cond
+    ((= topology (gfx-code topology point-list))
+     (dx12-value "D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT"))
+    ((or (= topology (gfx-code topology line-list))
+         (= topology (gfx-code topology line-strip))
+         (= topology (gfx-code topology line-loop))
+         (= topology (gfx-code topology line-list-with-adjacency))
+         (= topology (gfx-code topology line-strip-with-adjacency)))
+     (dx12-value "D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE"))
+    (t (dx12-value "D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE"))))
+
+(defun dx12-alpha-blend-factor (factor default)
+  "Map core:gfx blend-factor FACTOR to a D3D12_BLEND valid for SrcBlendAlpha/DestBlendAlpha.
+   D3D12 forbids color-manipulating factors (*_COLOR) in alpha blend slots; map them to
+   their *_ALPHA equivalents."
+  (let ((b (gfx->dx12 blend-factor factor default)))
+    (cond
+      ((= b (dx12-value "D3D12_BLEND_SRC_COLOR"))      (dx12-value "D3D12_BLEND_SRC_ALPHA"))
+      ((= b (dx12-value "D3D12_BLEND_INV_SRC_COLOR"))  (dx12-value "D3D12_BLEND_INV_SRC_ALPHA"))
+      ((= b (dx12-value "D3D12_BLEND_DEST_COLOR"))     (dx12-value "D3D12_BLEND_DEST_ALPHA"))
+      ((= b (dx12-value "D3D12_BLEND_INV_DEST_COLOR")) (dx12-value "D3D12_BLEND_INV_DEST_ALPHA"))
+      ((= b (dx12-value "D3D12_BLEND_SRC1_COLOR"))     (dx12-value "D3D12_BLEND_SRC1_ALPHA"))
+      ((= b (dx12-value "D3D12_BLEND_INV_SRC1_COLOR")) (dx12-value "D3D12_BLEND_INV_SRC1_ALPHA"))
+      (t b))))
+
 (defun dx12-emit-topology (cmd topology)
-  (host-dx12-cmd-ia-set-primitive-topology cmd (gfx->dx12 topology topology)))
+  (host-dx12-cmd-ia-set-primitive-topology cmd (dx12-resolve-topology topology)))
 
 (defun dx12-emit-blend-factor (a cmd r g b alpha)
   (let ((p (dx12-alloc a "float" 4)))
@@ -174,18 +224,19 @@
     (dotimes (i 16)
       (when (/= (gfx-ref g vertex-attribute i enable) 0)
         (let ((slot (gfx-ref g vertex-attribute i binding)))
-          (dx12-set a "Dx12InputElementDesc" (dx12-elt "Dx12InputElementDesc" elems nelems)
-                    :semantic-name 0
-                    :semantic-index i
-                    :format (gfx-ref g vertex-attribute i format)
-                    :input-slot slot
-                    :aligned-byte-offset (gfx-ref g vertex-attribute i offset)
-                    :input-slot-class (gfx->dx12 input-rate (gfx-ref g vertex-binding slot input-rate))
-                    :instance-data-step-rate
-                    (if (= (gfx-ref g vertex-binding slot input-rate) (gfx-code input-rate instance))
-                        (gfx-ref g vertex-binding slot divisor)
-                        0))
-          (incf nelems))))
+          (when (< slot 16)
+            (dx12-set a "Dx12InputElementDesc" (dx12-elt "Dx12InputElementDesc" elems nelems)
+                      :semantic-name 0
+                      :semantic-index i
+                      :format (gfx-ref g vertex-attribute i format)
+                      :input-slot slot
+                      :aligned-byte-offset (gfx-ref g vertex-attribute i offset)
+                      :input-slot-class (gfx->dx12 input-rate (gfx-ref g vertex-binding slot input-rate))
+                      :instance-data-step-rate
+                      (if (= (gfx-ref g vertex-binding slot input-rate) (gfx-code input-rate instance))
+                          (gfx-ref g vertex-binding slot divisor)
+                          0))
+            (incf nelems)))))
     (dx12-set a "Dx12GraphicsPipelineDesc" desc
               :root-signature root-sig
               :vs-bytecode (gfx-ref g program 0 identity)
@@ -194,7 +245,7 @@
               :ps-size ps-size
               :input-elements (if (> nelems 0) elems 0)
               :num-input-elements nelems
-              :primitive-topology-type (dx12-topology-type (gfx-primitive-topology g))
+              :primitive-topology-type (dx12-resolve-topology-type (gfx-primitive-topology g))
               :fill-mode (gfx->dx12 polygon-mode (gfx-raster-polygon-mode-front g))
               :cull-mode (gfx->dx12 cull-mode (gfx-raster-cull-mode g))
               :front-ccw (gfx->dx12 front-face (gfx-raster-front-face g))
@@ -232,12 +283,18 @@
         (dx12-set a "Dx12RtBlendDesc" rb
                   :blend-enable (gfx-ref g blend c enable)
                   :logic-op-enable (gfx-logic-op-enable g)
-                  :src-blend (gfx->dx12 blend-factor (gfx-ref g blend c src-color))
-                  :dest-blend (gfx->dx12 blend-factor (gfx-ref g blend c dst-color))
-                  :blend-op (gfx->dx12 blend-op (gfx-ref g blend c color-op))
-                  :src-blend-alpha (gfx->dx12 blend-factor (gfx-ref g blend c src-alpha))
-                  :dest-blend-alpha (gfx->dx12 blend-factor (gfx-ref g blend c dst-alpha))
-                  :blend-op-alpha (gfx->dx12 blend-op (gfx-ref g blend c alpha-op))
+                  :src-blend (gfx->dx12 blend-factor (gfx-ref g blend c src-color)
+                                        (dx12-value "D3D12_BLEND_ONE"))
+                  :dest-blend (gfx->dx12 blend-factor (gfx-ref g blend c dst-color)
+                                         (dx12-value "D3D12_BLEND_ZERO"))
+                  :blend-op (gfx->dx12 blend-op (gfx-ref g blend c color-op)
+                                       (dx12-value "D3D12_BLEND_OP_ADD"))
+                  :src-blend-alpha (dx12-alpha-blend-factor (gfx-ref g blend c src-alpha)
+                                                            (dx12-value "D3D12_BLEND_ONE"))
+                  :dest-blend-alpha (dx12-alpha-blend-factor (gfx-ref g blend c dst-alpha)
+                                                             (dx12-value "D3D12_BLEND_ZERO"))
+                  :blend-op-alpha (gfx->dx12 blend-op (gfx-ref g blend c alpha-op)
+                                             (dx12-value "D3D12_BLEND_OP_ADD"))
                   :logic-op (gfx->dx12 logic-op (gfx-logic-op-op g))
                   :write-mask wmask
                   :write-mask-none (if (zerop wmask) 1 0))

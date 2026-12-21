@@ -796,9 +796,10 @@
 (defun present-unit-bind (u srv smp)
   "texture unit U of the next draw bound to view SRV and sampler SMP, or unbound when SRV is 0"
   (declare (type u32 u srv smp))
-  (let ((c *present-units*))
-    (setf (aref (pu-unit-srvs c) u) srv (aref (pu-unit-smps c) u) smp
-          (pu-unit-mask c) (if (= srv 0) (logand (pu-unit-mask c) (lognot (ash 1 u))) (logior (pu-unit-mask c) (ash 1 u)))))
+  (when (< u 20)
+    (let ((c *present-units*))
+      (setf (aref (pu-unit-srvs c) u) srv (aref (pu-unit-smps c) u) smp
+            (pu-unit-mask c) (if (= srv 0) (logand (pu-unit-mask c) (lognot (ash 1 u))) (logior (pu-unit-mask c) (ash 1 u))))))
   nil)
 
 (defun present-bind-units ()
@@ -1096,7 +1097,7 @@
   "Compute a 64-bit key covering every field of G baked into Dx12GraphicsPipelineDesc."
   (declare (type core:gfx g))
   ;; Targets are currently single-sampled (SampleDesc.Count = 1), so key PSO sample count to 1.
-  (gfx-hash-graphics-pipeline g (dx12-topology-type (gfx-primitive-topology g)) 1))
+  (gfx-hash-graphics-pipeline g (isa.dx12::dx12-resolve-topology-type (gfx-primitive-topology g)) 1))
 
 (defun present-pipeline (g)
   "Ensure shaders in G and bind a cached D3D12 graphics PSO matching G."

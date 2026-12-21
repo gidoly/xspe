@@ -3,6 +3,7 @@
 set(dxil_dir ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(dxil_sem ${XSPE_CORE} ${XSPE_DXIL} ${dxil_dir}/sem.lisp)
 xspe_eval_test(dxil_emit ${XSPE_CORE} ${XSPE_DXIL} ${dxil_dir}/emit.lisp)
+xspe_eval_test(dxil_psv0 ${XSPE_CORE} ${XSPE_DXIL} ${dxil_dir}/psv0.lisp)
 
 find_program(XSPE_DXC dxc HINTS "C:/VulkanSDK/1.4.341.1/Bin" "$ENV{VULKAN_SDK}/Bin")
 set(dxil_val_target "")
