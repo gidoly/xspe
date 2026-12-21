@@ -68,8 +68,8 @@
   "standard GM20B NVN_DEVICE_INFO_* value (NVN 55.17, ScarletNX nvn_object.c [SCARLETNX])"
   (declare (type (unsigned-byte 32) what))
   (case what
-    (#x00 55)         ; API_MAJOR_VERSION
-    (#x01 17)         ; API_MINOR_VERSION
+    (#x00 os.horizon:+nvn-api-major+)         ; API_MAJOR_VERSION
+    (#x01 os.horizon:+nvn-api-minor+)         ; API_MINOR_VERSION
     (#x02 14)         ; UNIFORM_BUFFER_BINDINGS_PER_STAGE
     (#x03 #x10000)    ; MAX_UNIFORM_BUFFER_SIZE
     (#x04 #x100)      ; UNIFORM_BUFFER_ALIGNMENT
@@ -114,10 +114,10 @@
     (#x2B #x40000)    ; L2_SIZE
     (#x2C 15)         ; MAX_TEXTURE_LEVELS
     (#x2D 2048)       ; MAX_TEXTURE_LAYERS
-    (#x2E 1)          ; GLSLC_MAX_SUPPORTED_GPU_CODE_MAJOR_VERSION
-    (#x2F 1)          ; GLSLC_MIN_SUPPORTED_GPU_CODE_MAJOR_VERSION
-    (#x30 16)         ; GLSLC_MAX_SUPPORTED_GPU_CODE_MINOR_VERSION
-    (#x31 5)          ; GLSLC_MIN_SUPPORTED_GPU_CODE_MINOR_VERSION
+    (#x2E os.horizon:+nvn-glslc-max-major+)   ; GLSLC_MAX_SUPPORTED_GPU_CODE_MAJOR_VERSION
+    (#x2F os.horizon:+nvn-glslc-min-major+)   ; GLSLC_MIN_SUPPORTED_GPU_CODE_MAJOR_VERSION
+    (#x30 os.horizon:+nvn-glslc-max-minor+)   ; GLSLC_MAX_SUPPORTED_GPU_CODE_MINOR_VERSION
+    (#x31 os.horizon:+nvn-glslc-min-minor+)   ; GLSLC_MIN_SUPPORTED_GPU_CODE_MINOR_VERSION
     (#x32 1)          ; SUPPORTS_CONSERVATIVE_RASTER
     (#x33 8)          ; SUBPIXEL_BITS
     (#x34 8)          ; MAX_SUBPIXEL_BIAS_BITS

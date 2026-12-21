@@ -17,6 +17,8 @@
 (defun mem-move (dst src n)
   "the N bytes at SRC to DST, as they were before the copy"
   (declare (type (unsigned-byte 64) dst src n))
+  (when (or (= n 0) (= dst src))
+    (return-from mem-move nil))
   (if (and (> dst src) (< (- dst src) n))
       ;; DST is in the source after SRC: copy from the last byte down
       (let ((i n))
@@ -30,7 +32,7 @@
           (ww8 (+ dst i) (wr8 (+ src i)))))
       (let ((i 0))
         (declare (type (unsigned-byte 64) i))
-        (loop while (<= (+ i 8) n) do
+        (loop while (>= (- n i) 8) do
           (ww64 (+ dst i) (wr64 (+ src i)))
           (setq i (+ i 8)))
         (loop while (< i n) do
@@ -55,7 +57,7 @@
          (w (* (the (unsigned-byte 64) b) #x0101010101010101))
          (i 0))
     (declare (type (unsigned-byte 8) b) (type (unsigned-byte 64) w i))
-    (loop while (<= (+ i 8) size) do
+    (loop while (>= (- size i) 8) do
       (ww64 (+ dst i) w)
       (setq i (+ i 8)))
     (loop while (< i size) do

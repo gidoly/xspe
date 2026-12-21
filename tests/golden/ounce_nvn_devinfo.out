@@ -1,0 +1,16 @@
+ok api-major: 231
+ok api-minor: 16
+ok glslc-max-major: 201
+ok glslc-min-major: 201
+ok glslc-max-minor: 11
+ok glslc-min-minor: 5
+ok ubo-bindings: 14
+ok pool-page-size: 65536
+ok out-null: 1
+ok memmove n=0: 1
+ok memmove dst==src: 1
+ok memmove normal: (1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19)
+ok memmove overlap-fwd: (3 4 5 6 7 8 9 10 11 12 13 14)
+ok memmove overlap-bwd-byte: (0 1 2 3 4 5 6 7 8 9 10 11)
+ok memmove overlap-bwd-word: (0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18)
+[exit 0]

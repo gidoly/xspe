@@ -20,6 +20,8 @@
     #:+ev-hid+ #:+ev-nv-ctrl+ #:+ev-nv-fd+ #:+vi-events+ #:+ev-vi+ #:+ev-devices+ #:+event-max+
     #:+audio-in-microphone+ #:+am-graphics-supervisor+ #:*am-gsv-other*
     #:+nvn-pool-cpu-gva+ #:+nvn-gva-base-default+ #:+nvn-push-constants+
+    #:+nvn-api-major+ #:+nvn-api-minor+
+    #:+nvn-glslc-max-major+ #:+nvn-glslc-min-major+ #:+nvn-glslc-max-minor+ #:+nvn-glslc-min-minor+
     ;; the wide space (loader/lz4.lisp)
     #:wr8 #:wr16 #:wr32 #:wr64 #:ww8 #:ww16 #:ww32 #:ww64 #:lz4-decode
     ;; the module table (loader/nso.lisp, nro.lisp, mod0.lisp)
