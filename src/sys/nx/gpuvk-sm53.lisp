@@ -25,7 +25,7 @@
    (src/isa/nvsass)"
   (unless (find-package :sm86vk)
     `(isel:define-handle-tracker mx-sm53-track-handle :isa sm53 :decode sm53-decode :guard sm53-guard
-                                 :skip sm53-sched-p :arrays ((*sm53-cb* ,+cb-words+)))))
+                                 :skip sm53-sched-p :code-words 8192 :arrays ((*sm53-cb* ,+cb-words+)))))
 
 (mx-sm53-define-handle-tracker)
 
@@ -48,6 +48,7 @@
      :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
      :track-handle isa.nvsass::mx-sm53-track-handle
      :const-read dev.gpu.nvgpu:mx-vk-const-word
+     :code-words 8192
      :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
      :names ,isa.nvsass:*sm53-xl-names*))
 ;; in ISEL's package, as the translator's own functions are: DEFSTRUCT interns its constructor and accessors in

@@ -17,13 +17,20 @@
   (dolist (row rows)
     (format t "prove ~A: ~A~%" (first row) (car (second row)))))
 
+(define-handle-tracker sm53-ldg-htrack :isa isa.nvsass::sm53
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard
+  :skip isa.nvsass::sm53-sched-p :arrays ((isa.nvsass::*sm53-cb* 16384)))
+
 (define-spv-translator sm53ldg :isa isa.nvsass::sm53 :hosts (:spv-float-any)
   :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
   :combine isa.nvsass::*sm53-modifier-sets*
   :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
+  :track-handle sm53-ldg-htrack
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
-  :names (isa.nvsass::exit
-          isa.nvsass::mov32i isa.nvsass::mov-r
+  :names (isa.nvsass::exit isa.nvsass::bra
+          isa.nvsass::mov32i isa.nvsass::mov-r isa.nvsass::mov-c isa.nvsass::s2r
+          isa.nvsass::fadd-r isa.nvsass::ffma-r
+          isa.nvsass::tex isa.nvsass::tex-b
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::tmml isa.nvsass::tmml-b
           isa.nvsass::txd isa.nvsass::txd-b
           isa.nvsass::hadd2-r isa.nvsass::hmul2-r isa.nvsass::hfma2-r
@@ -122,5 +129,28 @@
               1 0)
     (run-case "vshr"
               '((vshr :rd 4 :ra 1 :rb 2 :rc 3)
+                (exit))
+              1 0)
+    (run-case "s2r-srz"
+              '((s2r :rd 4 :sr #xff)
+                (exit))
+              1 0)
+    (run-case "ffma-negbc-ftz"
+              '((ffma-r :rd 4 :ra 1 :rb 2 :rc 3 :neg-b 1 :neg-c 1 :ftz 1)
+                (exit))
+              1 0)
+    (run-case "fadd-absab-sat"
+              '((fadd-r :rd 4 :ra 1 :rb 2 :abs-a 1 :abs-b 1 :sat 1)
+                (exit))
+              1 0)
+    (run-case "vs-tex-bias"
+              '((tex :rd 4 :ra 0 :rb 2 :offset 1 :mask 15 :ttype 1 :lod 2)
+                (exit))
+              0 0)
+    (run-case "loop-tex-b"
+              '((mov-c :rd 8 :cbuf-bank 0 :cbuf-offset 4 :mask 15)
+                :loop
+                (tex-b :rd 4 :ra 0 :rb 8 :mask 15 :ttype 1 :lod 1)
+                (bra :pred 0 :target (:to :loop))
                 (exit))
               1 0)))

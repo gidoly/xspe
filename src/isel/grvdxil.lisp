@@ -1143,7 +1143,7 @@
                  (cond ((= dim 0) (setq c0 s c1 (if (= *gd-use-iface* 1) (isa.dxil:dxil-const-f32 m #x3F000000) uf)))
                        ((= dim 1) (setq c0 s c1 tt c2 (if (logtest flags 4) r uf)))
                        (t (setq c0 s c1 tt c2 r)))
-                 (let ((eff-lod (if (= what 4) 3 (if (and (= *gd-use-iface* 1) (= frag 0) (= lod 0)) 2 lod))))
+                 (let ((eff-lod (if (= what 4) 3 (if (and (= *gd-use-iface* 1) (= frag 0) (<= lod 1)) 2 lod))))
                    (declare (type u32 eff-lod))
                    (if (logtest flags 2)
                        (let ((cmp (if (or (= *gd-use-iface* 1) (not (and (= dim 1) (not (logtest flags 4))))) q r)))

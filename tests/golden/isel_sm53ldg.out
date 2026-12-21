@@ -84,4 +84,9 @@ vmnmx: ok=1 why=0 win=0 words>0=1
 vmad: ok=1 why=0 win=0 words>0=1
 vshl: ok=1 why=0 win=0 words>0=1
 vshr: ok=1 why=0 win=0 words>0=1
+s2r-srz: ok=1 why=0 win=0 words>0=1
+ffma-negbc-ftz: ok=1 why=0 win=0 words>0=1
+fadd-absab-sat: ok=1 why=0 win=0 words>0=1
+vs-tex-bias: ok=1 why=0 win=0 words>0=1
+loop-tex-b: ok=1 why=0 win=0 words>0=1
 [exit 0]

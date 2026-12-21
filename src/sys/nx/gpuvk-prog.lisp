@@ -59,7 +59,7 @@
          "the module of STAGE's program at GPU address B (A its VertexA, 0 for none), translated with KEY -> its cache
           entry, its handle 0 when it failed"
          (declare (type present:present p) (type (unsigned-byte 8) stage) (type (unsigned-byte 64) a b key))
-         (let* ((x ,xl) (half (if (= a 0) 4096 2048)) (h 0))
+         (let* ((x ,xl) (half ,(if sm86 '(if (= a 0) 4096 2048) '(if (= a 0) 8192 4096))) (h 0))
            (declare (type (unsigned-byte 32) half) (type (unsigned-byte 64) h))
            ;; set 0's units: the fragment stage's 0 .. 15, the vertex stage's 16 .. 19 (docs/shade.md)
            (multiple-value-bind (ubase ucount) (isel:mxgfx-stage-unit-range stage)
