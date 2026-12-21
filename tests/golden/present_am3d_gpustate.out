@@ -18,4 +18,14 @@ present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by
 present: sw: draws 30, skipped 0, clears 12, triangles 30, fragments 347, flips 3, written back 3
 present: RSX on the CPU: flips 3, shown from guest memory 0
 present: amdgpu 3D: 20 draws, 8 clears, 24 dispatches, 2 submissions; programs 2 compiled, 0 refused; CPU: off 10
+present: on the amdgpu (its render node): device 13C0, family 149, 8 CUs; the RSX's clears filled by the GPU, its draws not yet
+present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 1 (in place 0)
+present: sw: draws 32, skipped 0, clears 14, triangles 32, fragments 347, flips 4, written back 4
+present: RSX on the CPU: flips 4, shown from guest memory 0
+present: amdgpu 3D: 22 draws, 10 clears, 29 dispatches, 3 submissions; programs 3 compiled, 0 refused; CPU: off 10
+present: on the amdgpu (its render node): device 13C0, family 149, 8 CUs; the RSX's clears filled by the GPU, its draws not yet
+stencil+logic hash 21CA50F2, pixels apart 0 of 768, cpu frags 0
+present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 1 (in place 0)
+present: RSX on the CPU: flips 5, shown from guest memory 0
+present: amdgpu 3D: 22 draws, 10 clears, 29 dispatches, 3 submissions; programs 3 compiled, 0 refused; CPU: off 12
 [exit 0]
