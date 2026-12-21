@@ -53,6 +53,8 @@
 (defconstant +ios-dev-ncd+ 10)
 (defconstant +ios-dev-kd+ 11)
 (defconstant +ios-dev-so+ 12)
+(defconstant +ios-dev-sdio+ 13)
+(defconstant +ios-dev-usbv5+ 14)
 
 (declaim (type u32 *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
                *hw-alarm* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
@@ -112,6 +114,7 @@
   (ios-bt-reset)
   (ios-crypto-reset)
   (ios-net-reset)
+  (ios-sdio-reset)
   (hw-update-irqs)
   nil)
 
@@ -151,6 +154,9 @@
         ((ios-path-eq pa "/dev/net/ncd/manage") +ios-dev-ncd+)
         ((ios-path-eq pa "/dev/net/kd/request") +ios-dev-kd+)
         ((ios-path-eq pa "/dev/net/ip/top") +ios-dev-so+)
+        ((ios-path-eq pa "/dev/sdio/slot0") +ios-dev-sdio+)
+        ((ios-path-eq pa "/dev/usb/ven") +ios-dev-usbv5+)
+        ((ios-path-eq pa "/dev/usb/hid") +ios-dev-usbv5+)
         (t +ios-dev-none+)))
 
 (defun ios-alloc-fd (kind slot mode)
@@ -298,6 +304,10 @@
      (ios-kd-ioctl ioctl in-pa in-len out-pa out-len))
     (12                                 ; /dev/net/ip/top
      (ios-so-ioctl ioctl in-pa in-len out-pa out-len))
+    (13                                 ; /dev/sdio/slot0
+     (ios-sdio-ioctl ioctl in-pa in-len out-pa out-len))
+    (14                                 ; /dev/usb/ven, /dev/usb/hid
+     (ios-usbv5-ioctl ioctl out-pa out-len))
     (t
      (when (= (logand *ios-said* 2) 0)
        (setq *ios-said* (logior *ios-said* 2))
@@ -354,6 +364,7 @@
     (8 (ios-bt-ioctlv req-pa ioctl in-cnt out-cnt vec-pa))
     (10 (ios-ncd-ioctlv ioctl in-cnt out-cnt vec-pa))
     (12 (ios-so-ioctlv ioctl in-cnt out-cnt vec-pa))
+    (13 (ios-sdio-ioctlv ioctl))
     (t
      (when (= (logand *ios-said* 4) 0)
        (setq *ios-said* (logior *ios-said* 4))
