@@ -541,6 +541,9 @@
                 (setq *dsp-mail-latched* w
                       *dsp-mail-head* (logand (+ *dsp-mail-head* 1) 15)
                       *dsp-mail-count* (- *dsp-mail-count* 1))
+                (when (and (= *dsp-lle-active* 0) (= *dsp-mail-count* 0))
+                  (setq *dspcr* (logandc2 *dspcr* #x80))
+                  (dsp-update-interrupts))
                 (when (or (> *dsp-mail-count* 0) (/= *dsp-pending-mail* 0))
                   (sched-in ev-dsp-mail 4000))
                 (logand w #xFFFF))

@@ -8,7 +8,8 @@
 ;;;;     CLOCK_CONTROL bit 1 = 1 internal clock stable, GETSTATUS = 00000002h,
 ;;;;     SENDCMD / IOCTLV SENDCMD = -2 / FFFFFFFEh)
 ;;;;   - /dev/usb/ven and /dev/usb/hid minimal USBv5 stubs (GETVERSION = 00050001h,
-;;;;     GETDEVICECHANGE deferred via +IPC-PENDING+, SHUTDOWN = 0)
+;;;;     first GETDEVICECHANGE completes with 0 devices, subsequent calls deferred via +IPC-PENDING+,
+;;;;     SHUTDOWN = 0)
 ;;;;   - /dev/usb/oh0 minimal USBv0 hub stub (GETDEVLIST = 0 devices, GETRHPORTSTATUS = 0)
 ;;;;   - /dev/usb/kbd 16-slot ring buffer of 16-byte keyboard_event messages (UNVERIFIED live)
 
@@ -19,11 +20,13 @@
 (defconstant +usbv5-version+ #x00050001)        ; IOS58 USBv5 version
 
 (declaim (type (simple-array u8 (256)) *sdio-hcreg* *kbd-q*)
+         (type (simple-array u8 (2)) *usbv5-devchg-seen*)
          (type u32 *sdio-clk* *sdio-bus-width*
                *kbd-q-head* *kbd-q-tail* *kbd-q-count*)
          (type u8 *kbd-leds*))
 
 (defparameter *sdio-hcreg* (make-array 256 :element-type 'u8 :initial-element 0))
+(defparameter *usbv5-devchg-seen* (make-array 2 :element-type 'u8 :initial-element 0))
 (defparameter *sdio-clk* 0)
 (defparameter *sdio-bus-width* 0)
 (defparameter *kbd-q* (make-array 256 :element-type 'u8 :initial-element 0))
@@ -33,13 +36,22 @@
 (defparameter *kbd-leds* 0)
 
 (defun ios-sdio-reset ()
-  "reset SDHC host controller registers, clock/bus-width state, and /dev/usb/kbd queue"
+  "reset SDHC host controller registers, clock/bus-width state, USBv5 devchange state, and /dev/usb/kbd queue"
   (dotimes (i 256)
     (setf (aref *sdio-hcreg* i) 0
           (aref *kbd-q* i) 0))
+  (setf (aref *usbv5-devchg-seen* 0) 0
+        (aref *usbv5-devchg-seen* 1) 0)
   (setq *sdio-clk* 0 *sdio-bus-width* 0
         *kbd-q-head* 0 *kbd-q-tail* 0 *kbd-q-count* 0
         *kbd-leds* 0)
+  nil)
+
+(defun ios-usbv5-on-open (slot)
+  "reset first-call USBV5_GETDEVICECHANGE flag when /dev/usb/ven (0) or /dev/usb/hid (1) is opened"
+  (declare (type u32 slot))
+  (when (< slot 2)
+    (setf (aref *usbv5-devchg-seen* slot) 0))
   nil)
 
 (defun sdio-hcreg-write (reg width val)
@@ -130,16 +142,25 @@
       +sdio-no-card+
       +ipc-einval+))
 
-(defun ios-usbv5-ioctl (ioctl out-pa out-len)
-  "IOS_IOCTL handler for /dev/usb/ven and /dev/usb/hid (USBv5 minimal stub)"
-  (declare (type u32 ioctl out-pa out-len))
+(defun ios-usbv5-ioctl (slot ioctl out-pa out-len)
+  "IOS_IOCTL handler for /dev/usb/ven (slot 0) and /dev/usb/hid (slot 1)"
+  (declare (type u32 slot ioctl out-pa out-len))
   (case ioctl
     (#x00                               ; USBV5_GETVERSION
      (when (and (/= out-pa 0) (>= out-len 4))
        (gc-write32 out-pa +usbv5-version+))
      +ipc-ok+)
-    (#x01                               ; USBV5_GETDEVICECHANGE (deferred until hotplug)
-     +ipc-pending+)
+    (#x01                               ; USBV5_GETDEVICECHANGE
+     (let ((idx (if (< slot 2) slot 0)))
+       (declare (type u32 idx))
+       (if (= (aref *usbv5-devchg-seen* idx) 0)
+           (progn
+             (setf (aref *usbv5-devchg-seen* idx) 1)
+             (when (/= out-pa 0)
+               (dotimes (i out-len)
+                 (gc-write8 (+ out-pa i) 0)))
+             +ipc-ok+)
+           +ipc-pending+)))
     (#x02                               ; USBV5_SHUTDOWN
      +ipc-ok+)
     (t +ipc-einval+)))

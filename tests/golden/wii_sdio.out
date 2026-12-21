@@ -1,6 +1,6 @@
 sdio-basic: fd 0 rst 0/0 st 0/00000002 clk 0/1 bw 0/4 ocr 0/0
 sdio-reg: wr 0 rd 0/A5 ps 0/00000000 clkctl 0/0002 cmd FFFFFFFE cmdv FFFFFFFE cl 0
-usb-ven: fd 0 ver 0/00050001 chg 12/DEADBEEF shut 0 cl 0
-usb-hid: fd 0 ver 0/00050001 chg 12/DEADBEEF shut 0 cl 0
+usb-ven: fd 0 ver 0/00050001 chg 16/00000000 shut 0 cl 0
+usb-hid: fd 0 ver 0/00050001 chg 16/00000000 shut 0 cl 0
 sdio-done: unknown 0 unmapped 0
 [exit 0]

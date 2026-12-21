@@ -7,5 +7,6 @@ cp-bp: mid=00110000/1111 bp=00110000/1111/001C/1 after=00110020/2222/000C/0
 cp-lo: pre=00110020/2222 post=00110040/3333
 dsp-hash: ector=000014E0 init=88881111
 pi-lvl: pre=1 post-w1c=1 post-dev=0
+dspint-pop: pre=0180/1 mail=92345678 post=0100/0
 err: unmapped=0 unknown=0
 [exit 0]

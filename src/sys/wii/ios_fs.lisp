@@ -388,6 +388,68 @@
   (nand-seed-file 11 "/shared2/sys/SYSCONF" 0 +nand-sysconf-size+)
   nil)
 
+(defun nand-hex-digit (nib)
+  (declare (type u8 nib))
+  (if (< nib 10) (+ 48 nib) (+ 87 nib)))
+
+(defun nand-path-a-put-hex8 (off v)
+  "write 8 lowercase hex ASCII digits of V into *NAND-PATH-A* at OFF"
+  (declare (type u32 off v))
+  (dotimes (i 8)
+    (let ((sh (* (- 7 i) 4)))
+      (declare (type u32 sh))
+      (setf (aref *nand-path-a* (+ off i))
+            (nand-hex-digit (logand (ash v (- 0 sh)) #xF)))))
+  nil)
+
+(defun nand-ensure-dir-a ()
+  "create virtual NAND directory at *NAND-PATH-A* if not already present"
+  (when (= (nand-find-a) #xFFFFFFFF)
+    (let ((slot (nand-alloc-slot)))
+      (declare (type u32 slot))
+      (when (/= slot #xFFFFFFFF)
+        (nand-copy-a-to-slot slot)
+        (setf (aref *nand-kind* slot) +nand-kind-dir+
+              (aref *nand-off* slot) 0
+              (aref *nand-size* slot) 0
+              (aref *nand-cap* slot) 0
+              (aref *nand-uid* slot) 0
+              (aref *nand-gid* slot) 0
+              (aref *nand-attr* slot) 0
+              (aref *nand-owner-perm* slot) 3
+              (aref *nand-group-perm* slot) 3
+              (aref *nand-other-perm* slot) 3))))
+  nil)
+
+(defun ios-fs-ensure-title-dirs (tid-hi tid-lo)
+  "auto-seed /title/<tid-hi>, /title/<tid-hi>/<tid-lo>, and /title/<tid-hi>/<tid-lo>/data if absent"
+  (declare (type u32 tid-hi tid-lo))
+  (dotimes (i +nand-path-max+) (setf (aref *nand-path-a* i) 0))
+  ;; "/title/"
+  (setf (aref *nand-path-a* 0) 47
+        (aref *nand-path-a* 1) 116
+        (aref *nand-path-a* 2) 105
+        (aref *nand-path-a* 3) 116
+        (aref *nand-path-a* 4) 108
+        (aref *nand-path-a* 5) 101
+        (aref *nand-path-a* 6) 47)
+  (nand-path-a-put-hex8 7 tid-hi)
+  (setf (aref *nand-path-a* 15) 0)
+  (nand-ensure-dir-a)
+  (setf (aref *nand-path-a* 15) 47)
+  (nand-path-a-put-hex8 16 tid-lo)
+  (setf (aref *nand-path-a* 24) 0)
+  (nand-ensure-dir-a)
+  ;; "/data"
+  (setf (aref *nand-path-a* 24) 47
+        (aref *nand-path-a* 25) 100
+        (aref *nand-path-a* 26) 97
+        (aref *nand-path-a* 27) 116
+        (aref *nand-path-a* 28) 97
+        (aref *nand-path-a* 29) 0)
+  (nand-ensure-dir-a)
+  nil)
+
 ;;; ---- NAND file operations (open / read / write / seek / ISFS_GETFILESTATS) -------------------
 
 (defun ios-fs-open-file (path-pa)

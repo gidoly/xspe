@@ -533,6 +533,7 @@
         ((ios-path-eq pa "/dev/usb/ven") +ios-dev-usbv5+)
         ((ios-path-eq pa "/dev/usb/hid") +ios-dev-usbv5+)
         ((ios-path-eq pa "/dev/usb/oh0") +ios-dev-oh0+)
+        ((ios-path-eq pa "/dev/usb/oh1") +ios-dev-oh0+)
         ((ios-path-eq pa "/dev/usb/kbd") +ios-dev-kbd+)
         (t +ios-dev-none+)))
 
@@ -561,7 +562,13 @@
                 (setq *ios-said* (logior *ios-said* 1))
                 (say 1 "wii: IOS_OPEN for an unimplemented device at " (hex path-pa 8) " returns IPC_ENOENT (-6)"))
               +ipc-enoent+)
-            (ios-alloc-fd kind 0 (logand mode #xFF))))
+            (let ((slot (if (and (= kind +ios-dev-usbv5+)
+                                 (ios-path-eq path-pa "/dev/usb/hid"))
+                            1 0)))
+              (declare (type u32 slot))
+              (when (= kind +ios-dev-usbv5+)
+                (ios-usbv5-on-open slot))
+              (ios-alloc-fd kind slot (logand mode #xFF)))))
       (if (= (gc-read8 path-pa) 47)
           (let ((slot (ios-fs-open-file path-pa)))
             (declare (type u32 slot))
@@ -615,10 +622,14 @@
      (when (and (/= out-pa 0) (>= out-len 4))
        (gc-write32 out-pa (aref *di-regs* 1)))
      1)
+    (#x7B                               ; DVDLowPrepareCoverRegister (no-op; UNVERIFIED)
+     1)
     (#x7E                               ; DVDLowReadBCA (UNVERIFIED)
      (when (and (/= out-pa 0) (>= out-len 64))
        (dotimes (i 16) (gc-write32 (+ out-pa (* 4 i)) 0))
        (gc-write8 (+ out-pa 55) 1))
+     1)
+    (#x85                               ; DVDLowSetSpinupFlag (no-op; UNVERIFIED)
      1)
     (#x86                               ; DVDLowClearCoverInterrupt
      (setf (aref *di-regs* 1) (logandc2 (aref *di-regs* 1) +di-cvr-int+))
@@ -627,6 +638,8 @@
     (#x88                               ; DVDLowGetCoverStatus (2 = disc inserted, 1 = open)
      (when (and (/= out-pa 0) (>= out-len 4))
        (gc-write32 out-pa (if (di-disc-present-p) 2 1)))
+     1)
+    (#x89                               ; DVDLowResetNotify (no-op; UNVERIFIED)
      1)
     (#x8A                               ; DVDLowReset
      (setq *di-error* +di-err-none+)
@@ -743,7 +756,7 @@
     (13                                 ; /dev/sdio/slot0
      (ios-sdio-ioctl ioctl in-pa in-len out-pa out-len))
     (14                                 ; /dev/usb/ven, /dev/usb/hid
-     (ios-usbv5-ioctl ioctl out-pa out-len))
+     (ios-usbv5-ioctl (aref *ios-fd-slot* fd) ioctl out-pa out-len))
     (15                                 ; /dev/usb/oh0
      (ios-usb-oh0-ioctl ioctl out-pa out-len))
     (17                                 ; /dev/net/wd/command

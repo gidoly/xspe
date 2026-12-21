@@ -18,6 +18,7 @@
 
 (defconstant +es-max-contents+ 16)
 (defconstant +es-tmd-size+ 520)
+(defconstant +es-tmd-view-size+ 108)
 (defconstant +es-tikview-size+ 216)
 (defconstant +es-content-size+ 256)
 (defconstant +es-cert-size+ 384)
@@ -79,7 +80,8 @@
                  (/= *es-title-id-lo* *wii-title-id-lo*)))
     (setq *es-title-id-hi* *wii-title-id-hi*
           *es-title-id-lo* *wii-title-id-lo*)
-    (ios-es-build-tmd))
+    (ios-es-build-tmd)
+    (ios-fs-ensure-title-dirs *es-title-id-hi* *es-title-id-lo*))
   nil)
 
 (defun ios-es-reset ()
@@ -252,6 +254,37 @@
        (if (and (> out-cnt 0) (>= out0-len 4))
            (progn (gc-write32 out0-pa 0) 0)
            +ipc-einval+))
+      ((= ioctl #x19)                   ; ES_GETTMDVIEWSIZE (UNVERIFIED)
+       (if (and (> out-cnt 0) (>= out0-len 4))
+           (progn
+             (ios-es-sync-disc-title)
+             (gc-write32 out0-pa +es-tmd-view-size+)
+             0)
+           +ipc-einval+))
+      ((= ioctl #x1A)                   ; ES_GETTMDVIEWS (UNVERIFIED)
+       (if (> out-cnt 0)
+           (progn
+             (ios-es-sync-disc-title)
+             (let ((tid-hi (if (> in-cnt 0) (gc-read32 (ipc-vec-ptr vec-pa 0)) *es-title-id-hi*))
+                   (tid-lo (if (> in-cnt 0) (gc-read32 (+ (ipc-vec-ptr vec-pa 0) 4)) *es-title-id-lo*))
+                   (n (if (< out0-len +es-tmd-view-size+) out0-len +es-tmd-view-size+)))
+               (declare (type u32 tid-hi tid-lo n))
+               (dotimes (i n) (gc-write8 (+ out0-pa i) 0))
+               (when (>= out0-len #x5C)
+                 (gc-write32 (+ out0-pa #x04) #x00000001)
+                 (gc-write32 (+ out0-pa #x08) #x0000003A)
+                 (gc-write32 (+ out0-pa #x0C) tid-hi)
+                 (gc-write32 (+ out0-pa #x10) tid-lo)
+                 (gc-write32 (+ out0-pa #x14) #x00000001)
+                 (gc-write16 (+ out0-pa #x18) #x3031)
+                 (gc-write16 (+ out0-pa #x58) 1))
+               (when (>= out0-len +es-tmd-view-size+)
+                 (gc-write32 (+ out0-pa #x5C) 0)
+                 (gc-write32 (+ out0-pa #x60) #x00000001)
+                 (gc-write32 (+ out0-pa #x64) 0)
+                 (gc-write32 (+ out0-pa #x68) +es-content-size+))
+               0))
+           +ipc-einval+))
       ((= ioctl #x1C)                   ; ES_GETBOOT2VERSION
        (if (and (> out-cnt 0) (>= out0-len 4))
            (progn (gc-write32 out0-pa 4) 0)
@@ -283,6 +316,8 @@
                  (dotimes (i out0-len) (gc-write8 (+ out0-pa i) 0))
                  0))
            +ipc-einval+))
+      ((= ioctl #x1F)                   ; ES_DIVERIFY (UNVERIFIED)
+       0)
       ((= ioctl #x20)                   ; ES_GETTITLEID
        (if (and (> out-cnt 0) (>= out0-len 8))
            (progn
@@ -291,6 +326,8 @@
              (gc-write32 (+ out0-pa 4) (if (= *wii-part-open* 1) *wii-title-id-lo* *es-title-id-lo*))
              0)
            +ipc-einval+))
+      ((= ioctl #x21)                   ; ES_SETUID (UNVERIFIED)
+       0)
       ((= ioctl #x23)                   ; ES_SEEKCONTENT
        (if (< in-cnt 3)
            +ipc-einval+

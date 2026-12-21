@@ -18,7 +18,7 @@ ar-reen: csr=0060 dsp=1
 ar-reclr: csr=0040 dsp=0
 aid-gate: off=0 on=1 latched=0008 off2=0 clr=0000 dsp=0
 res: csr=0400 dsp=0 mail=80544348
-init-boot: DCD10000 csr=0180 dsp=1 resume=5CD10000 rcsr=0100 rdsp=0
+init-boot: DCD10000 csr=0100 dsp=0 resume=5CD10000 rcsr=0100 rdsp=0
 fifo: 91112222(0180) B3334444(0180) D5556666 empty=5555
 ucode: ax=DCD10002 z1=F3551111 z2=88881111
 err: unmapped=0 unknown=0

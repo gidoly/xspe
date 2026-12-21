@@ -37,7 +37,7 @@
         (bh (r16 #x0C005004)) (bl (r16 #x0C005006)))
     (w16 #x0C00500A #x0180)
     (send-mail #xFF000000) ; CARD unlock -> #x00000001 + DSPINT
-    (let ((ch (r16 #x0C005004)) (cl (r16 #x0C005006)) (cdsp (pi-bit 6)))
+    (let* ((cdsp (pi-bit 6)) (ch (r16 #x0C005004)) (cl (r16 #x0C005006)))
       (w16 #x0C00500A #x0180)
       (send-mail #xCDD10002) ; HALT -> #xDCD10003, resets ucode kind
       (let ((hh (r16 #x0C005004)) (hl (r16 #x0C005006)) (k2 *dsp-ucode-kind*))
@@ -54,7 +54,7 @@
       (bh (r16 #x0C005004)) (bl (r16 #x0C005006)))
   (w16 #x0C00500A #x0180)
   (send-mail #x00000000)
-  (let ((rh (r16 #x0C005004)) (rl (r16 #x0C005006)) (gdsp (pi-bit 6)) (k2 *dsp-ucode-kind*))
+  (let* ((gdsp (pi-bit 6)) (rh (r16 #x0C005004)) (rl (r16 #x0C005006)) (k2 *dsp-ucode-kind*))
     (format t "gba: kind=~D boot=~4,'0X~4,'0X reply=~4,'0X~4,'0X dsp=~D kind2=~D~%"
             k1 bh bl rh rl gdsp k2)))
 
@@ -163,10 +163,21 @@
   (setq *dsp-iram-mm* 0 *dsp-iram-len* 0))
 
 ;; 5. PI_INTSR write preserves active level-triggered device IRQ line (+int-dsp+ from DSPINT)
+(setq *dspcr* (logior *dspcr* #x0080))
+(dsp-update-interrupts)
 (let ((pre (pi-bit 6)))
   (w32 #x0C003000 #xFFFFFFFF)
   (let ((post-w1c (pi-bit 6)))
     (w16 #x0C00500A #x0180)
     (format t "pi-lvl: pre=~D post-w1c=~D post-dev=~D~%" pre post-w1c (pi-bit 6))))
+
+;; 6. HLE dsp-read16 #x06 clears DSPINT and drops +int-dsp+ when mailbox empties
+(w16 #x0C00500A #x0180)
+(dsp-send-mail #x12345678)
+(let* ((pre-csr (r16 #x0C00500A)) (pre-dsp (pi-bit 6))
+       (mh (r16 #x0C005004)) (ml (r16 #x0C005006))
+       (post-csr (r16 #x0C00500A)) (post-dsp (pi-bit 6)))
+  (format t "dspint-pop: pre=~4,'0X/~D mail=~4,'0X~4,'0X post=~4,'0X/~D~%"
+          pre-csr pre-dsp mh ml post-csr post-dsp))
 
 (format t "err: unmapped=~D unknown=~D~%" *gc-unmapped* *io-unknown-count*)
