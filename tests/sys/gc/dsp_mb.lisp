@@ -127,5 +127,33 @@
     (format t "init-boot: ~4,'0X~4,'0X csr=~4,'0X dsp=~D resume=~4,'0X~4,'0X rcsr=~4,'0X rdsp=~D~%"
             hi lo csr dsp rhi rlo rcsr rdsp)))
 
+;; Multi-entry DSP->CPU mailbox FIFO ordering and DSPINT re-assert until last entry popped
+(w16 #x0C00500A #x0180)
+(dsp-send-mail #x11112222)
+(dsp-send-mail #x33334444)
+(dsp-send-mail #x55556666)
+(let ((h1 (r16 #x0C005004)) (l1 (r16 #x0C005006)) (c1 (r16 #x0C00500A)))
+  (w16 #x0C00500A #x0180)
+  (let ((h2 (r16 #x0C005004)) (l2 (r16 #x0C005006)) (c2 (r16 #x0C00500A)))
+    (w16 #x0C00500A #x0180)
+    (let ((h3 (r16 #x0C005004)) (l3 (r16 #x0C005006)) (h4 (r16 #x0C005004)))
+      (format t "fifo: ~4,'0X~4,'0X(~4,'0X) ~4,'0X~4,'0X(~4,'0X) ~4,'0X~4,'0X empty=~4,'0X~%"
+              h1 l1 c1 h2 l2 c2 h3 l3 h4))))
+
+;; AX (#xBABE0000 + cmdlist addr -> #xDCD10002) and Zelda/JAudio sync acks
+(w16 #x0C00500A #x0180)
+(w16 #x0C005000 #xBABE)
+(w16 #x0C005002 #x0000)
+(w16 #x0C005000 #x0012)
+(w16 #x0C005002 #x3456)
+(let ((ah (r16 #x0C005004)) (al (r16 #x0C005006)))
+  (w16 #x0C005000 #xF355)
+  (w16 #x0C005002 #x0000)
+  (let ((zh1 (r16 #x0C005004)) (zl1 (r16 #x0C005006)))
+    (w16 #x0C005000 #x8888)
+    (w16 #x0C005002 #x0000)
+    (format t "ucode: ax=~4,'0X~4,'0X z1=~4,'0X~4,'0X z2=~4,'0X~4,'0X~%"
+            ah al zh1 zl1 (r16 #x0C005004) (r16 #x0C005006))))
+
 ;; Verify no unmapped or unknown I/O accesses
 (format t "err: unmapped=~D unknown=~D~%" *gc-unmapped* *io-unknown-count*)

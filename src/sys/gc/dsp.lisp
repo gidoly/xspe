@@ -39,15 +39,20 @@
 (defconstant +aram-base+ #x20000000)    ; ARAM in guest memory, apart from the CPU's map
 (defconstant +aram-size+ #x01000000)
 
-(declaim (type u32 *dsp-cpu-mail* *dsp-mail* *dsp-mails-sent* *dsp-said*)
+(declaim (type (simple-array u32 (16)) *dsp-mail-fifo*)
+         (type u32 *dsp-cpu-mail* *dsp-mail-latched* *dsp-mails-sent* *dsp-said*)
          (type u16 *dspcr* *ar-info* *ar-mode* *ar-refresh* *aid-control* *aid-left*)
-         (type u32 *ar-mm* *ar-ar* *ar-cnt* *aid-start*) (type u8 *dsp-mail-full* *dsp-init-mail* *dsp-mail-state*)
+         (type u32 *ar-mm* *ar-ar* *ar-cnt* *aid-start*)
+         (type u8 *dsp-mail-head* *dsp-mail-count* *dsp-init-mail* *dsp-mail-state* *dsp-ucode-kind*)
          (type u64 *dsp-initcode-until*))
+(defparameter *dsp-mail-fifo* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *dsp-mail-head* 0)
+(defparameter *dsp-mail-count* 0)
 (defparameter *dsp-cpu-mail* 0)        ; the CPU's mailbox
-(defparameter *dsp-mail* 0)            ; the DSP's mailbox
-(defparameter *dsp-mail-full* 0)
+(defparameter *dsp-mail-latched* 0)     ; last DSP->CPU mail word (low 16 bits read at #x06)
 (defparameter *dsp-init-mail* 0)       ; 1: the init microcode's mail waits for HALT clear
-(defparameter *dsp-mail-state* 0)      ; 1: waiting for INIT boot task start PC after #x80F3D001
+(defparameter *dsp-mail-state* 0)      ; 1: INIT boot PC after #x80F3D001; 2: AX cmdlist addr after #xBABExxxx
+(defparameter *dsp-ucode-kind* 0)      ; 0: unknown/INIT, 1: AX, 2: Zelda/JAudio
 (defparameter *dsp-mails-sent* 0)
 (defparameter *dsp-said* 0)
 (defparameter *dspcr* 0)
@@ -64,7 +69,9 @@
 
 (defun dsp-reset ()
   "the interface after power on: the DSP halted, DSPInit set ([DOLPHIN] DSPHLE::Initialize)"
-  (setq *dsp-cpu-mail* 0 *dsp-mail* 0 *dsp-mail-full* 0 *dsp-init-mail* 0 *dsp-mail-state* 0 *dsp-mails-sent* 0 *dsp-said* 0
+  (dotimes (i 16) (setf (aref *dsp-mail-fifo* i) 0))
+  (setq *dsp-cpu-mail* 0 *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0
+        *dsp-init-mail* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0 *dsp-mails-sent* 0 *dsp-said* 0
         *dspcr* (logior #x4 #x800) *dsp-initcode-until* 0 *ar-info* 0 *ar-mode* 0 *ar-refresh* 0
         *ar-mm* 0 *ar-ar* 0 *ar-cnt* 0 *aid-start* 0 *aid-control* 0 *aid-left* 0)
   (sched-cancel ev-aid)
@@ -93,17 +100,28 @@
                           1 0)))
   nil)
 
-(defun dsp-send-mail (v)
-  "deliver 32-bit mail V from DSP to CPU and raise DSPINT (bit 7)"
+(defun dsp-mail-push (v)
+  "push 32-bit mail V into the 16-entry DSP->CPU mailbox FIFO"
   (declare (type u32 v))
-  (setq *dsp-mail* v *dsp-mail-full* 1 *dspcr* (logior *dspcr* #x80))
+  (when (< *dsp-mail-count* 16)
+    (let ((tail (logand (+ *dsp-mail-head* *dsp-mail-count*) 15)))
+      (setf (aref *dsp-mail-fifo* tail) v)
+      (setq *dsp-mail-count* (+ *dsp-mail-count* 1))))
+  nil)
+
+(defun dsp-send-mail (v)
+  "deliver 32-bit mail V from DSP to CPU FIFO and raise DSPINT (bit 7)"
+  (declare (type u32 v))
+  (dsp-mail-push v)
+  (setq *dspcr* (logior *dspcr* #x80))
   (dsp-update-interrupts)
   nil)
 
 (defun dsp-deliver-init-mail ()
   "the init microcode's mail, once the DSP runs (HALT clear)"
   (when (and (= *dsp-init-mail* 1) (not (logbitp 2 *dspcr*)))
-    (setq *dsp-init-mail* 0 *dsp-mail* #x80544348 *dsp-mail-full* 1))
+    (setq *dsp-init-mail* 0)
+    (dsp-mail-push #x80544348))
   nil)
 
 (defun dsp-control-read ()
@@ -121,7 +139,8 @@
                     (logandc2 (logand old (logior #x8 #x20 #x80)) (logand v (logior #x8 #x20 #x80)))
                     (logand old #x200)))
     (when (logbitp 0 v)
-      (setq *aid-control* 0 *aid-left* 0 *dsp-mail-state* 0)
+      (setq *aid-control* 0 *aid-left* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0
+            *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0)
       (sched-cancel ev-aid))
     (when (or (logbitp 0 v) (and (logbitp 11 old) (not (logbitp 11 v))))
       (setq n (logior n #x400) *dsp-initcode-until* (+ (ppu-timebase) 130) *dsp-init-mail* 1))
@@ -169,8 +188,20 @@
   (case off
     (#x00 (ash *dsp-cpu-mail* -16))
     (#x02 (logand *dsp-cpu-mail* #xFFFF))
-    (#x04 (logior (if (= *dsp-mail-full* 1) #x8000 0) (logand (ash *dsp-mail* -16) #x7FFF)))
-    (#x06 (setq *dsp-mail-full* 0) (logand *dsp-mail* #xFFFF))
+    (#x04 (if (> *dsp-mail-count* 0)
+              (logior #x8000 (logand (ash (aref *dsp-mail-fifo* *dsp-mail-head*) -16) #x7FFF))
+              (logand (ash *dsp-mail-latched* -16) #x7FFF)))
+    (#x06 (if (> *dsp-mail-count* 0)
+              (let ((w (aref *dsp-mail-fifo* *dsp-mail-head*)))
+                (declare (type u32 w))
+                (setq *dsp-mail-latched* w
+                      *dsp-mail-head* (logand (+ *dsp-mail-head* 1) 15)
+                      *dsp-mail-count* (- *dsp-mail-count* 1))
+                (when (> *dsp-mail-count* 0)
+                  (setq *dspcr* (logior *dspcr* #x80))
+                  (dsp-update-interrupts))
+                (logand w #xFFFF))
+              (logand *dsp-mail-latched* #xFFFF)))
     (#x0A (dsp-control-read))
     (#x12 *ar-info*) (#x16 (logior *ar-mode* 1)) (#x1A *ar-refresh*)
     (#x20 (ash *ar-mm* -16)) (#x22 (logand *ar-mm* #xFFFF))
@@ -194,10 +225,15 @@
          (setq *dsp-said* (logior *dsp-said* 1))
          (say 1 "dsp: the mail " (hex *dsp-cpu-mail* 8)
               " goes to no microcode (the DSP's are not run): taken at once, each counted"))
+       (when (< *dsp-mails-sent* 32)
+         (say 2 "dsp: cpu->dsp mail " (hex m 8)))
        (cond
          ((= *dsp-mail-state* 1)
           (setq *dsp-mail-state* 0)
           (dsp-send-mail #xDCD10000))
+         ((= *dsp-mail-state* 2)
+          (setq *dsp-mail-state* 0)
+          (dsp-send-mail #xDCD10002))
          ((= m #x80F3D001)
           (setq *dsp-mail-state* 1))
          ((= m #xCDD10001)
@@ -205,7 +241,15 @@
          ((= m #xCDD10002)
           (dsp-send-mail #xDCD10003))
          ((= m #xCDD10003)
-          (dsp-send-mail #xDCD10004)))))
+          (dsp-send-mail #xDCD10004))
+         ((= (logand m #xFFFF0000) #xBABE0000)
+          (setq *dsp-mail-state* 2 *dsp-ucode-kind* 1))
+         ((= (logand m #xFFFF0000) #xF3550000)
+          (setq *dsp-ucode-kind* 2)
+          (dsp-send-mail #xF3551111))
+         ((= (logand m #xFFFF0000) #x88880000)
+          (setq *dsp-ucode-kind* 2)
+          (dsp-send-mail #x88881111)))))
     (#x0A (dsp-control-write v))
     (#x12 (setq *ar-info* (logand v #x7F)))
     (#x16 (setq *ar-mode* v))
