@@ -8,8 +8,6 @@
     #:present #:*present* #:*present-arena* #:*present-gfx* #:present-open #:present-close #:present-poll
     #:present-frame #:present-frame-end #:present-end-pass #:present-pass #:present-clear #:present-pipeline #:present-use-pipeline #:present-pipeline-key
     #:present-copy-gfx #:present-align #:present-skip #:present-mix #:present-texture-hash
-    #:bind-dedup #:make-bind-dedup #:bdd-key #:bdd-valid #:bdd-hits #:bdd-misses
-    #:bind-dedup-reset #:bind-dedup-invalidate #:bind-dedup-check
     #:present-sampler-key #:present-surface-vk-format
     #:present-image-attach #:present-max-images #:present-gpu-open #:present-gpu-close #:present-target-forget
     #:present-retire-shader #:present-texture-fs #:present-read-tile-w #:present-read-tile-h

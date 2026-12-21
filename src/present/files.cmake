@@ -75,13 +75,11 @@ set(XSPE_PRESENT_PC
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texcache.lisp)
 # on Direct3D 12 (XSPE_GPU=dx12): dedicated presenter over dx12/dxil and tools/ctil/resolute/dx12
 set(XSPE_PRESENT_DX12
-    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/bufplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12pkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12hosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12state.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/common.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/dx12plan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texcache.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/progs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texdeck.lisp

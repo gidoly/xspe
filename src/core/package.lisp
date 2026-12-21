@@ -488,10 +488,6 @@
     #:rtcache-set-load-box #:rtcache-mark-dirty-box #:rtcache-box-inside-load-p #:rtcache-union-load-box
     #:rtcache-dirty-rows-overlap-p #:do-rtcache-uncovered-rows
     #:rtcache-slot-matches-p #:rtcache-count-stale-rows #:do-rtcache-stale-rows #:rtcache-bind-box
-    #:+rtpool-entries+ #:*rtpool* #:rtpool #:make-rtpool #:rtpool-p
-    #:rtp-width #:rtp-height #:rtp-host-fmt #:rtp-image #:rtp-depth-p #:rtp-count #:rtp-hits #:rtp-misses
-    #:rtpool-reset-of #:rtpool-reset #:rtpool-acquire-of #:rtpool-acquire
-    #:rtpool-release-of #:rtpool-release #:do-rtpool-drain
     ;; pure ISA, register, control, and expression utilities shared with instruction selection
     #:alpha-equal #:cond-as-if #:let-inline #:sublis-shared #:mentions-form-p #:plan-node-id #:vmap-param-order
     #:dag-tree-size #:dag-hoist #:dag-plan-fill #:dag-mentions-p #:dag-cover

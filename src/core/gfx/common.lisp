@@ -321,39 +321,6 @@
         (aref (pr-skip-why p) why) (+ (aref (pr-skip-why p) why) 1))
   nil)
 
-;;; ---- host-agnostic binding-state deduplication tracker -----------------------------------------
-
-(defstruct (bind-dedup (:conc-name bdd-))
-  (key 0 :type (unsigned-byte 64))
-  (valid 0 :type (unsigned-byte 8))
-  (hits 0 :type (unsigned-byte 64))
-  (misses 0 :type (unsigned-byte 64)))
-
-(defun bind-dedup-reset (bd)
-  "Reset binding-state deduplication tracker BD and its counters."
-  (declare (type bind-dedup bd))
-  (setf (bdd-key bd) 0
-        (bdd-valid bd) 0
-        (bdd-hits bd) 0
-        (bdd-misses bd) 0)
-  nil)
-
-(defun bind-dedup-invalidate (bd)
-  "Invalidate the last-bound key on BD while keeping hit/miss counters."
-  (declare (type bind-dedup bd))
-  (setf (bdd-valid bd) 0)
-  nil)
-
-(defun bind-dedup-check (bd key)
-  "Return 1 on a redundant binding hit for KEY (incrementing hits), else record KEY and return 0."
-  (declare (type bind-dedup bd) (type (unsigned-byte 64) key))
-  (if (and (= (bdd-valid bd) 1) (= (bdd-key bd) key))
-      (progn (setf (bdd-hits bd) (+ (bdd-hits bd) 1)) 1)
-      (progn (setf (bdd-key bd) key
-                   (bdd-valid bd) 1
-                   (bdd-misses bd) (+ (bdd-misses bd) 1))
-             0)))
-
 ;;; ---- shared dynamic-state dirty-group bitmask & staged-buffer cache -----------------------------------------
 
 (defconstant +present-dyn-vp+ 1)

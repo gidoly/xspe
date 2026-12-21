@@ -58,8 +58,6 @@ xspe_eval_test(present_texcache_dirty_band ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK}
 xspe_eval_test(present_vk_dirty_band ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_dirty_band.lisp)
 # rtcache-occupied-p counter transitions and do-rtcache-overlapping empty fast path lowered to C
 xspe_lower_test(rtcache_occupied ${XSPE_CORE} ${present_t}/rtcache_occupied.lisp)
-# shared core:rtpool free-list, present:bind-dedup, and declarative :dx12 bufplan
-xspe_eval_test(present_rtpool_dx12plan ${XSPE_CORE} ${XSPE_LIB} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/rtpool_dx12plan.lisp)
 # present-paged-put-wmem contiguous page coalescing and unmapped hole zeroing (vkcache.lisp)
 xspe_eval_test(present_paged_wmem ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/paged_wmem.lisp)
 # pdraw.lisp topology/restart/divisor handling, bounds checks, and frame.lisp upload headroom auto-flush
