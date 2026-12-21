@@ -40,6 +40,7 @@
 (in-package :sys.gc)
 
 (defconstant +hw-irq-timer+ #x00000001) ; bit 0 of HW_PPCIRQFLAG/MASK: timer alarm (UNVERIFIED live)
+(defconstant +hw-irq-nand+  #x00000002) ; bit 1 of HW_PPCIRQFLAG/MASK: NAND complete (UNVERIFIED live)
 (defconstant +hw-irq-aes+   #x00000004) ; bit 2 of HW_PPCIRQFLAG/MASK: AES complete (UNVERIFIED live)
 (defconstant +hw-irq-sha+   #x00000008) ; bit 3 of HW_PPCIRQFLAG/MASK: SHA complete (UNVERIFIED live)
 (defconstant +hw-irq-gpio+  #x00000400) ; bit 10 of HW_PPCIRQFLAG/MASK: GPIOB interrupt (UNVERIFIED live)
@@ -74,6 +75,8 @@
                *hw-timer-off* *hw-alarm* *hw-alarm-armed* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
                *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-ahbprot* *hw-aipprot* *hw-gpiob-ext-in*
                *hw-clocks* *hw-resets* *hw-compat*
+               *hw-nand-ctrl* *hw-nand-conf* *hw-nand-addr0* *hw-nand-addr1*
+               *hw-nand-databuf* *hw-nand-eccbuf*
                *hw-aes-ctrl* *hw-aes-src* *hw-aes-dst*
                *hw-sha-ctrl* *hw-sha-src*
                *ipc-requests* *ios-said*
@@ -103,6 +106,12 @@
 (defparameter *hw-clocks* 0)
 (defparameter *hw-resets* #xFFFFFFFF)
 (defparameter *hw-compat* 0)
+(defparameter *hw-nand-ctrl* 0)
+(defparameter *hw-nand-conf* 0)
+(defparameter *hw-nand-addr0* 0)
+(defparameter *hw-nand-addr1* 0)
+(defparameter *hw-nand-databuf* 0)
+(defparameter *hw-nand-eccbuf* 0)
 (defparameter *hw-aes-ctrl* 0)
 (defparameter *hw-aes-src* 0)
 (defparameter *hw-aes-dst* 0)
@@ -185,6 +194,8 @@
         *hw-arm-irq-flag* 0 *hw-arm-irq-mask* 0
         *hw-ahbprot* #xFFFFFFFF *hw-aipprot* 0 *hw-gpiob-ext-in* 0
         *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
+        *hw-nand-ctrl* 0 *hw-nand-conf* 0 *hw-nand-addr0* 0 *hw-nand-addr1* 0
+        *hw-nand-databuf* 0 *hw-nand-eccbuf* 0
         *hw-aes-ctrl* 0 *hw-aes-src* 0 *hw-aes-dst* 0
         *hw-sha-ctrl* 0 *hw-sha-src* 0
         *ipc-requests* 0 *ios-said* 0
@@ -655,7 +666,7 @@
   nil)
 
 (defun hw-read32 (off)
-  "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 20000h-20FFCh AES, 30000h-30FFCh SHA)"
+  "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 10000h-10FFCh NAND, 20000h-20FFCh AES, 30000h-30FFCh SHA)"
   (declare (type u32 off))
   (cond ((= off #x000) *ipc-ppcmsg*)
         ((= off #x004) *ipc-ppcctrl*)
@@ -683,6 +694,13 @@
         ((= off #x194) *hw-resets*)
         ((= off #x198) *hw-compat*)
         ((= off #x214) #x00000021)      ; Hollywood revision 2.1
+        ;; Minimal NAND MMIO window (0D010000h-0D010014h; UNVERIFIED live)
+        ((= off #x10000) *hw-nand-ctrl*)
+        ((= off #x10004) *hw-nand-conf*)
+        ((= off #x10008) *hw-nand-addr0*)
+        ((= off #x1000C) *hw-nand-addr1*)
+        ((= off #x10010) *hw-nand-databuf*)
+        ((= off #x10014) *hw-nand-eccbuf*)
         ;; Minimal AES MMIO window (0D020000h-0D02001Ch; UNVERIFIED live)
         ((= off #x20000) *hw-aes-ctrl*)
         ((= off #x20004) *hw-aes-src*)
@@ -771,6 +789,31 @@
         ((= off #x190) (setq *hw-clocks* v))
         ((= off #x194) (setq *hw-resets* v))
         ((= off #x198) (setq *hw-compat* v))
+        ;; Minimal NAND MMIO window (0D010000h-0D010014h; UNVERIFIED live)
+        ((= off #x10000)
+         (setq *hw-nand-ctrl* (logandc2 v #x80000000))
+         (when (/= (logand v #x80000000) 0)
+           (let ((cmd (logand (ash v -16) #xFF))
+                 (len (logand v #xFFF)))
+             (declare (type u32 cmd len))
+             (when (and (= cmd #x90)
+                        (/= (logand v #x10000000) 0)
+                        (>= len 4)
+                        (or (mem1-p *hw-nand-databuf* 32)
+                            (mem2-p *hw-nand-databuf* 32)))
+               (gc-write8 *hw-nand-databuf* #xEC)
+               (gc-write8 (wrap 32 (+ *hw-nand-databuf* 1)) #xDC)
+               (gc-write8 (wrap 32 (+ *hw-nand-databuf* 2)) #x10)
+               (gc-write8 (wrap 32 (+ *hw-nand-databuf* 3)) #x95)))
+           (when (/= (logand v #x40000000) 0)
+             (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-nand+)
+                   *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-nand+))
+             (hw-update-irqs))))
+        ((= off #x10004) (setq *hw-nand-conf* v))
+        ((= off #x10008) (setq *hw-nand-addr0* v))
+        ((= off #x1000C) (setq *hw-nand-addr1* v))
+        ((= off #x10010) (setq *hw-nand-databuf* v))
+        ((= off #x10014) (setq *hw-nand-eccbuf* v))
         ;; Minimal AES MMIO window (0D020000h-0D02001Ch; UNVERIFIED live)
         ((= off #x20000)
          (setq *hw-aes-ctrl* (logandc2 v #x80000000))

@@ -155,6 +155,7 @@
   `(and (= +gc-wii+ 1)
         (let ((b (logand ,pa #xFFFFF000)))
           (or (= b #x0D000000) (= b #x0D800000)
+              (= b #x0D010000) (= b #x0D810000)
               (= b #x0D020000) (= b #x0D820000)
               (= b #x0D030000) (= b #x0D830000)))))
 (defmacro mem1-p (pa n) `(<= (+ ,pa ,(floor n 8)) +mem1-size+))
