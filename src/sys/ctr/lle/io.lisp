@@ -1,5 +1,5 @@
 ;;;; io.lisp - HID, GPIO, MIC, I2C + MCU/RTC (:dev.bus.i2c / :dev.timer.rtc), SDMMC (:dev.storage.sdhci),
-;;;;           NTRCARD/CTRCARD, NDMA, and PDC/GPU forwarding to ctr-lcd-set-fb / ctr-gpu-io-*.
+;;;;           NTRCARD/CTRCARD, NDMA, CDMA PL330, Y2R, and PDC/GPU forwarding to ctr-lcd-set-fb / ctr-gpu-io-*.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.ctr.lle)
@@ -433,6 +433,113 @@
       (#x90 (setf (aref *pdc-step* s) val))))
   nil)
 
+;;; ---- CDMA PL330 (#x10200000..#x10200FFF CDMA0, #x10206000..#x10206FFF CDMA1) -----------
+
+(declaim (type (simple-array u32 (2)) *cdma-inten* *cdma-int-ris*
+               *cdma-dbginst0* *cdma-dbginst1* *cdma-dpc*))
+(defparameter *cdma-inten*    (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *cdma-int-ris*  (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *cdma-dbginst0* (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *cdma-dbginst1* (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *cdma-dpc*      (make-array 2 :element-type 'u32 :initial-element 0))
+
+(defun cdma-read (idx off)
+  (declare (type u8 idx) (type u32 off))
+  (case (logand off #xFFF)
+    (#x000 0)
+    (#x004 (aref *cdma-dpc* idx))
+    (#x020 (aref *cdma-inten* idx))
+    (#x024 (aref *cdma-int-ris* idx))
+    (#x028 (logand (aref *cdma-inten* idx) (aref *cdma-int-ris* idx)))
+    (#x030 0)
+    (#x034 0)
+    (#x038 0)
+    (#xD00 0)
+    (#xD08 (aref *cdma-dbginst0* idx))
+    (#xD0C (aref *cdma-dbginst1* idx))
+    (#xFE0 #x30)
+    (#xFE4 #xB3)
+    (#xFE8 #x1B)
+    (#xFEC #x00)
+    (#xFF0 #x0D)
+    (#xFF4 #xF0)
+    (#xFF8 #x05)
+    (#xFFC #xB1)
+    (t 0)))
+
+(defun cdma-write (idx off val)
+  (declare (type u8 idx) (type u32 off val))
+  (case (logand off #xFFF)
+    (#x020 (setf (aref *cdma-inten* idx) val))
+    (#x02C (setf (aref *cdma-int-ris* idx)
+                 (logandc2 (aref *cdma-int-ris* idx) val)))
+    (#xD04 (let* ((inst0 (aref *cdma-dbginst0* idx))
+                  (op    (logand (ash inst0 -16) #xFF))
+                  (ch    (logand (ash inst0 -24) #xFF)))
+             (declare (type u32 inst0 op ch))
+             (cond
+               ((= op #xA2)
+                (setf (aref *cdma-dpc* idx) (aref *cdma-dbginst1* idx))
+                (when (< ch 8)
+                  (setf (aref *cdma-int-ris* idx)
+                        (logior (aref *cdma-int-ris* idx) (ash 1 ch)))))
+               ((= op #x01)
+                (setf (aref *cdma-dpc* idx) 0)))))
+    (#xD08 (setf (aref *cdma-dbginst0* idx) val))
+    (#xD0C (setf (aref *cdma-dbginst1* idx) val)))
+  nil)
+
+;;; ---- Y2R (#x10111000..#x101110FF) ------------------------------------------------------
+
+(declaim (type u32 *lle-y2r-cnt* *lle-y2r-dim* *lle-y2r-alpha*)
+         (type (simple-array u32 (8)) *lle-y2r-coeff*))
+(defparameter *lle-y2r-cnt*   0)
+(defparameter *lle-y2r-dim*   0)
+(defparameter *lle-y2r-alpha* 0)
+(defparameter *lle-y2r-coeff* (make-array 8 :element-type 'u32 :initial-element 0))
+
+(defun y2r-read (off width)
+  (declare (type u32 off) (type u8 width))
+  (let ((r (logand off #xFF)))
+    (declare (type u32 r))
+    (cond
+      ((= r #x00) *lle-y2r-cnt*)
+      ((= r #x04) (if (= width 4) *lle-y2r-dim* (logand *lle-y2r-dim* #xFFFF)))
+      ((= r #x06) (ash *lle-y2r-dim* -16))
+      ((= r #x08) *lle-y2r-alpha*)
+      ((and (>= r #x10) (< r #x30))
+       (aref *lle-y2r-coeff* (ash (- r #x10) -2)))
+      (t 0))))
+
+(defun y2r-write (off val width)
+  (declare (type u32 off val) (type u8 width))
+  (let ((r (logand off #xFF)))
+    (declare (type u32 r))
+    (cond
+      ((= r #x00)
+       (setq *lle-y2r-cnt*
+             (if (logbitp 31 val)
+                 (let ((base (logandc2 val #x80000000)))
+                   (declare (type u32 base))
+                   (if (logbitp 29 val)
+                       (logior base #x40000000)
+                       base))
+                 val)))
+      ((= r #x04)
+       (if (= width 4)
+           (setq *lle-y2r-dim* val)
+           (setq *lle-y2r-dim* (logior (logand *lle-y2r-dim* #xFFFF0000)
+                                   (logand val #xFFFF)))))
+      ((= r #x06)
+       (setq *lle-y2r-dim* (logior (logand *lle-y2r-dim* #xFFFF)
+                               (ash (logand val #xFFFF) 16))))
+      ((= r #x08)
+       (setq *lle-y2r-alpha* (if (= width 4) val (logand val #xFFFF))))
+      ((and (>= r #x10) (< r #x30))
+       (setf (aref *lle-y2r-coeff* (ash (- r #x10) -2))
+             (if (= width 4) val (logand val #xFFFF))))))
+  nil)
+
 ;;; ---- Combined IO Dispatch --------------------------------------------------------------
 
 (defun io-reset ()
@@ -440,6 +547,7 @@
         *ntr-auxspicnt* 0 *ntr-romctrl* 0 *ntr-cmd-lo* 0 *ntr-cmd-hi* 0
         *ctr-cardcnt* 0 *ctr-cardsecctrl* 0 *ctr-cardsecseed* 0
         *ctr-cmd-lo* 0 *ctr-cmd-hi* 0
+        *lle-y2r-cnt* 0 *lle-y2r-dim* 0 *lle-y2r-alpha* 0
         *ndma-gcnt* 0 *i2c1-target* 0 *mcu-reg* 0 *mcu-idx* 0)
   (dotimes (i 12) (setf (aref *gpio-regs* i) 0))
   (setf (aref *gpio-regs* 0) 1)
@@ -453,8 +561,12 @@
   (setq *nvram-cmd* 0 *nvram-addr* 0 *nvram-step* 0)
   (dotimes (i 256) (setf (aref *nvram-mem* i) 0))
   (dotimes (i 56) (setf (aref *ndma-ch* i) 0))
+  (dotimes (i 8) (setf (aref *lle-y2r-coeff* i) 0))
   (dotimes (i 2)
-    (setf (aref *pdc-lt0* i) 0 (aref *pdc-lt1* i) 0 (aref *pdc-fmt* i) 0
+    (setf (aref *cdma-inten* i) 0 (aref *cdma-int-ris* i) 0
+          (aref *cdma-dbginst0* i) 0 (aref *cdma-dbginst1* i) 0
+          (aref *cdma-dpc* i) 0
+          (aref *pdc-lt0* i) 0 (aref *pdc-lt1* i) 0 (aref *pdc-fmt* i) 0
           (aref *pdc-int* i) 0 (aref *pdc-sel* i) 0 (aref *pdc-step* i) 0))
   (sdhci-reset *sdmmc* 1)
   (rtc-reset *rtc*)
@@ -481,6 +593,12 @@
      (sdhci-read *sdmmc* (logand addr #x1FF)))
     ((and (= arm9-p 1) (>= addr #x10002000) (< addr #x10002200))
      (ndma-read addr))
+    ((and (>= addr #x10200000) (< addr #x10201000))
+     (cdma-read 0 (logand addr #xFFF)))
+    ((and (>= addr #x10206000) (< addr #x10207000))
+     (cdma-read 1 (logand addr #xFFF)))
+    ((and (>= addr #x10111000) (< addr #x10111100))
+     (y2r-read (logand addr #xFF) width))
     ((and (>= addr #x10400000) (< addr #x10402000))
      (let ((off (logand addr #x1FFF)))
        (declare (type u32 off))
@@ -508,6 +626,12 @@
      (sdhci-write *sdmmc* (logand addr #x1FF) val #xFFFFFFFF))
     ((and (= arm9-p 1) (>= addr #x10002000) (< addr #x10002200))
      (ndma-write addr val))
+    ((and (>= addr #x10200000) (< addr #x10201000))
+     (cdma-write 0 (logand addr #xFFF) val))
+    ((and (>= addr #x10206000) (< addr #x10207000))
+     (cdma-write 1 (logand addr #xFFF) val))
+    ((and (>= addr #x10111000) (< addr #x10111100))
+     (y2r-write (logand addr #xFF) val width))
     ((and (>= addr #x10400000) (< addr #x10402000))
      (let ((off (logand addr #x1FFF)))
        (declare (type u32 off))
