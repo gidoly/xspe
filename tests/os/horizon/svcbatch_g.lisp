@@ -470,6 +470,20 @@
     (close-all e1 e2))
   (close-all fsp lm-r))
 
+(let ((gpio-p (open-iface "nn::gpio::IPadSession"))
+      (hdcp-c (open-iface "nn::hdcp::detail::IHdcpController"))
+      (idle-p (open-iface "nn::idle::detail::IPolicyManagerSystem"))
+      (notif-e (open-iface "nn::notification::server::INotificationSystemEventAccessor")))
+  (let ((e1 (ask-h gpio-p 10 '() "gpio BindInterrupt"))
+        (e2 (ask-h hdcp-c 0 '() "hdcp GetHdcpStateTransitionEvent"))
+        (e3 (ask-h idle-p 0 '() "idle GetAutoPowerDownEvent"))
+        (e4 (ask-h notif-e 0 '() "notifica GetSystemEvent")))
+    (check "gpio/hdcp/idle/notifica persistent events"
+           (list (/= e1 0) (/= e2 0) (/= e3 0) (/= e4 0))
+           '(t t t t))
+    (close-all e1 e2 e3 e4))
+  (close-all gpio-p hdcp-c idle-p notif-e))
+
 (request 4 4 '(0 0) :pid t)
 (check "sm DetachClient" (ask *sm* "sm DetachClient" 0) 0)
 

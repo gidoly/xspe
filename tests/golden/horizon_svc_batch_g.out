@@ -249,6 +249,11 @@ ok: capmtp/ins persistent events
 fsp GetAccessFailureDetectionEvent: 0 handles 348003
 lm GetReceiveEvent: 0 handles 350004
 ok: fsp/lm persistent events
+gpio BindInterrupt: 0 handles 378005
+hdcp GetHdcpStateTransitionEvent: 0 handles 380006
+idle GetAutoPowerDownEvent: 0 handles 388007
+notifica GetSystemEvent: 0 handles 390008
+ok: gpio/hdcp/idle/notifica persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and 1 expected unknown

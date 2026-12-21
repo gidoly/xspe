@@ -35,7 +35,7 @@
           (aref *hidbus-ev* i) event-max))
   nil)
 
-(defmacro hidbus-give-event (slot-var)
+(defmacro hidbus-give-event (slot-var out-handle)
   (let ((h (gensym "H")))
     `(progn
        (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
@@ -43,7 +43,7 @@
            rc-out-of-handles
            (let ((,h (event-new-handle ,slot-var)))
              (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles ,h))))))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defun hidbus-alloc-handle (key)
   "return 1-based bus handle for KEY (allocating a slot if needed, else 1)"
@@ -151,9 +151,7 @@
                 (declare (type (unsigned-byte 32) h))
                 (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
         ;; UNVERIFIED: persistent event handle
-        (let ((h (hidbus-give-event *hidbus-fallback-ev*)))
-          (declare (type (unsigned-byte 32) h))
-          (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))))
+        (hidbus-give-event *hidbus-fallback-ev* out-handle0))))
 
 (defipc-command "nn::hidbus::IHidbusServer" 10 "GetSharedMemoryHandle"
   :out-handles ((out-handle0 copy))

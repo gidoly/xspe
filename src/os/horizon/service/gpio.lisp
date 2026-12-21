@@ -26,7 +26,7 @@
         *gpio-bind-ev* event-max)
   nil)
 
-(defmacro gpio-give-event (slot-var)
+(defmacro gpio-give-event (slot-var out-handle)
   (let ((h (gensym "H")))
     `(progn
        (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
@@ -34,7 +34,7 @@
            rc-out-of-handles
            (let ((,h (event-new-handle ,slot-var)))
              (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles ,h))))))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defipc-interface "nn::gpio::IManager" :prefix "si-gpio-imanager" :fallback "stub_ok")
 (defipc-interface "nn::gpio::IPadSession" :prefix "si-gpio-ipadsessio" :fallback "stub_ok")
@@ -111,9 +111,7 @@
 (defipc-command "nn::gpio::IPadSession" 10 "BindInterrupt"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (gpio-give-event *gpio-bind-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (gpio-give-event *gpio-bind-ev* out-handle0))
 
 (defipc-command "nn::gpio::IPadSession" 11 "UnbindInterrupt"
   rc-ok)
