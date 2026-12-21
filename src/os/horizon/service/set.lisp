@@ -115,7 +115,7 @@
   (dotimes (i 4) (setf (aref *set-audio-mode* i) 1))
   nil)
 
-(defmacro set-give-event (slot-var)
+(defmacro set-give-event (slot-var out-handle)
   (let ((h (gensym "H")))
     `(progn
        (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
@@ -123,7 +123,7 @@
            rc-out-of-handles
            (let ((,h (event-new-handle ,slot-var)))
              (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles ,h))))))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defun set-language ()
   (if (< *set-language* set-languages) *set-language* 1))
@@ -1605,9 +1605,7 @@
 (defipc-command "nn::settings::ISystemSettingsServer" 82 "AcquireTelemetryDirtyFlagEventHandle"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (set-give-event *set-telemetry-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (set-give-event *set-telemetry-ev* out-handle0))
 
 (defipc-command "nn::settings::ISystemSettingsServer" 83 "GetTelemetryDirtyFlags"
   :outs ((out-raw (bytes #x10 8)))
@@ -1644,9 +1642,7 @@
 (defipc-command "nn::settings::ISystemSettingsServer" 93 "AcquireFatalDirtyFlagEventHandle"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (set-give-event *set-fatal-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (set-give-event *set-fatal-ev* out-handle0))
 
 (defipc-command "nn::settings::ISystemSettingsServer" 94 "GetFatalDirtyFlags"
   :outs ((out-raw (bytes #x10 8)))
@@ -2313,9 +2309,7 @@
 (defipc-command "nn::settings::ISystemSettingsServer" 263 "AcquireVphymDirtyFlagEventHandle"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (set-give-event *set-vphym-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (set-give-event *set-vphym-ev* out-handle0))
 
 (defipc-command "nn::settings::ISystemSettingsServer" 264 "GetVphymDirtyFlags"
   :outs ((out-raw (bytes #x10 8)))
@@ -2420,9 +2414,7 @@
 (defipc-command "nn::settings::ISystemSettingsServer" 288 "BindChatTranscriptionSettingsChangedEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (set-give-event *set-chat-trans-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (set-give-event *set-chat-trans-ev* out-handle0))
 
 (defipc-command "nn::settings::ISystemSettingsServer" 289 "GetDefaultAccountIdentificationFlagSet"
   :outs ((out-raw (bytes #x4 4)))
@@ -2471,9 +2463,7 @@
 (defipc-command "nn::settings::ISystemSettingsServer" 300 "AcquirePushNotificationDirtyFlagEventHandle"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (set-give-event *set-push-notif-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (set-give-event *set-push-notif-ev* out-handle0))
 
 (defipc-command "nn::settings::ISystemSettingsServer" 301 "GetPushNotificationDirtyFlags"
   :outs ((out-raw (bytes #x8 8)))

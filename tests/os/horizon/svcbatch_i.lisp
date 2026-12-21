@@ -850,6 +850,20 @@
     (close-all h-psc h-psm h-reg h-spsm h-srp))
   (close-all psc-c psm-s reg-m spsm-i srp))
 
+(let ((tc-m (open-iface "nn::tc::IManager"))
+      (tcap-m (open-iface "nn::tcap::server::IManager"))
+      (uart-s (open-iface "nn::uart::IPortSession"))
+      (set-s (open-iface "nn::settings::ISystemSettingsServer")))
+  (let ((h-tc (ask-h tc-m 11 '() "tc Cmd11"))
+        (h-tcap (ask-h tcap-m 0 '() "tcap GetContinuousHighSkinTemperatureEvent"))
+        (h-uart (ask-h uart-s 6 '(0 0 0 0) "uart BindPortEvent"))
+        (h-set (ask-h set-s 82 '() "set AcquireTelemetryDirtyFlagEventHandle")))
+    (check "tc/tcap/uart/set give-event non-zero"
+           (list (/= h-tc 0) (/= h-tcap 0) (/= h-uart 0) (/= h-set 0))
+           '(t t t t))
+    (close-all h-tc h-tcap h-uart h-set))
+  (close-all tc-m tcap-m uart-s set-s))
+
 (request 4 4 '(0 0) :pid t)
 (check "sm DetachClient" (ask *sm* "sm DetachClient" 0) 0)
 
