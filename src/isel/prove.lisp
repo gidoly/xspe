@@ -1023,6 +1023,7 @@
     (let* ((op (car x)) (name (head-name x)) (args (cdr x))
            (*prove-undef-target* (and *prove-undef-target* (undef-transparent-op-p op name) *prove-undef-target*)))
       (cond
+        ((eq op 'core:host-tsc) (leaf-input '(core:host-tsc) 64))
         ((eq op '+)
          (if *prove-bv-sums*
              (let ((terms nil))

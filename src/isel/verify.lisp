@@ -673,7 +673,8 @@
                 (dolist (x fl) (funcall (nth-value 1 (state-access isa (caar x))) cpu-call (cdar x) (cdr x)))
                 (funcall pc-set cpu-call 0 pc))
               ;; the plans first: a load reads the bytes before a store of the guest's moves them
-              (let* ((*verify-space-read*
+              (let* ((core:*host-tsc-value* (rnd 64))
+                     (*verify-space-read*
                        (and mem-slot-fn
                             (lambda (w a sp)
                               (declare (ignore sp))

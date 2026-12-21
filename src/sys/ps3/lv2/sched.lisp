@@ -468,6 +468,7 @@
   (declare (type ppu boot) (type (unsigned-byte 64) max))
   (when (= *sched-adopt* 1)
     (ppu-copy-state (thr-cpu 0) boot)
+    (ppu-thread-init-tb (thr-cpu 0))
     (setq *sched-adopt* 0))
   (sched-loop max)
   (when (/= *sched-log* 0) (sched-report))

@@ -219,8 +219,15 @@
                                             (rec-restore-reg 0))))
                   (funcall emit (funcall call f (vals (or target 0))))))
             (when from
-              (funcall emit `(setq ,target (rec-dest-avoiding ,w 255 255 255 255 ,mask)))
-              (funcall emit `(rec-mov ,target ,from)))
+              (if (consp from)
+                  (let ((lo (first from)) (hi (second from)) (comb (getf s :combine)))
+                    (funcall emit (funcall call (first comb) (list hi 32)))
+                    (funcall emit (funcall call (second comb) (list lo hi)))
+                    (funcall emit `(setq ,target (rec-dest-avoiding ,w 255 255 255 255 ,mask)))
+                    (funcall emit `(rec-mov ,target ,lo)))
+                  (progn
+                    (funcall emit `(setq ,target (rec-dest-avoiding ,w 255 255 255 255 ,mask)))
+                    (funcall emit `(rec-mov ,target ,from)))))
             (loop for (d . v) in copies do (funcall emit `(unless (= ,d ,v) (rec-temp-free ,d ,target))))
             (loop for (x . sv) in saved do (funcall emit `(rec-restore-if ,x ,sv)))
             (setq prev (and (null target) (remove-if-not #'symbolp reads)))))

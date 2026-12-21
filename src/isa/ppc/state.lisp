@@ -78,6 +78,9 @@
   (vrsave 0 :type (unsigned-byte 32))
   (exc 0 :type (unsigned-byte 8))       ; pending exception, see util.lisp
   (fpx 0 :type (unsigned-byte 8))       ; scratch: flags of the last FP operation (fpu.lisp)
+  (tb-mode 0 :type (unsigned-byte 8))   ; 1 when invariant host TSC timebase scaling is active
+  (tb-scale 0 :type (unsigned-byte 64)) ; floor(timebase_hz * 2^64 / host_tsc_hz)
+  (tb-offset 0 :type (unsigned-byte 64)) ; guest TB offset synced to host monotonic clock
   ;; the recompiler's spill area (rec/vec.lisp): what an instruction's plans hold past the scratch
   ;; registers, dead at the instruction's end; the interpreter never reads it
   (rec-spill (make-array 128 :element-type '(unsigned-byte 128) :initial-element 0)
@@ -98,7 +101,10 @@
   (fpscr :width 32)
   (vscr :width 32 :fields ((sat 0) (nj 16)))
   (vrsave :width 32)
-  (fpx :width 8 :scratch t))
+  (fpx :width 8 :scratch t)
+  (tb-mode :width 8)
+  (tb-scale :width 64)
+  (tb-offset :width 64))
 
 ;; The PPU's sc instruction calls (lv2-syscall cpu), which src/sys/ps3/lv2 defines:
 ;; it reads the syscall number from r11 and arguments from r3..r10, and

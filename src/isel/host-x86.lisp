@@ -114,38 +114,6 @@
                           always (= v (funcall g (car p) (cdr p))))
                 (return c))))))))
 
-  (defun view-chain (p vars)
-    "-> the views of a variable P is ((wrap k) (sext k) (logand m) ...,
-     outermost first) and the variable, or nil"
-    (let ((views nil))
-      (loop
-        (cond ((member p vars) (return (values (nreverse views) p)))
-              ((and (consp p) (member (car p) '(wrap sext)) (= (length p) 3) (integerp (second p)))
-               (push (list (car p) (second p)) views) (setq p (third p)))
-              ((and (consp p) (eq (car p) 'logand) (= (length p) 3) (integerp (third p)) (> (third p) 0)
-                    (= (logand (third p) (1+ (third p))) 0))
-               (push (list 'logand (third p)) views) (setq p (second p)))
-              (t (return nil))))))
-
-  (defun view-maps-p (views l h lo hi)
-    "do VIEWS (outermost first), applied to every value of [L, H], give
-     exactly [LO, HI] (each one the identity or, for a wrap, a shift by its
-     modulus)?"
-    (let ((vs (reverse views)))
-      (loop
-        (when (null vs) (return (and (= l lo) (= h hi))))
-        (let ((op (first (car vs))) (k (second (car vs))))
-          ;; (sext k (wrap k x)) is x on the signed k-bit range
-          (when (and (eq op 'wrap) (equal (second vs) (list 'sext k)))
-            (setq op 'sext vs (cdr vs)))
-          (case op
-            (sext (unless (and (>= l (- (ash 1 (1- k)))) (< h (ash 1 (1- k)))) (return nil)))
-            (logand (unless (and (>= l 0) (<= h k)) (return nil)))
-            (wrap (cond ((and (>= l 0) (< h (ash 1 k))))
-                        ((and (< h 0) (>= l (- (ash 1 k)))) (incf l (ash 1 k)) (incf h (ash 1 k)))
-                        (t (return nil)))))
-          (setq vs (cdr vs))))))
-
   (defun x86-unify-hook (pattern subject vars bindings)
     "an operand under views ((sext 32 v), (wrap 5 v), (logand v 31) ...)
      binds a subject that fits them: one known to fit (wrap k v)'s k bits,
@@ -522,7 +490,9 @@
         (setf (gethash f *x86-constraints*)
               (let* ((ops (isa.x86:x86f-operands f))
                      (env0 (mapcar (lambda (o) (cons (first o) (first o))) ops)))
-                (multiple-value-bind (w env) (symexec (split-traps (isa.x86:x86f-body f)) env0)
+                (multiple-value-bind (w env)
+                    (let ((*pure-fns* (cons 'isa.x86::x86-tsc *pure-fns*)))
+                      (symexec (split-traps (isa.x86:x86f-body f)) env0))
                   (let* ((dest (find-if (lambda (o)
                                           (and (member (fifth o) '(:w :rw)) (member (second o) '(:reg :rm :opreg))
                                                (eq (third o) 'isa.x86::gpr)
@@ -567,8 +537,38 @@
   (defun x86-symexec-p (f)
     "does symexec read form F's body (X86-CONSTRAINTS may be asked of it)?"
     (and (isa.x86:x86f-body f)
-         (not (assoc :unsupported (symexec (split-traps (isa.x86:x86f-body f))
-                                           (mapcar (lambda (o) (cons (first o) (first o))) (isa.x86:x86f-operands f)))))))
+         (let ((*pure-fns* (cons 'isa.x86::x86-tsc *pure-fns*)))
+           (not (assoc :unsupported (symexec (split-traps (isa.x86:x86f-body f))
+                                             (mapcar (lambda (o) (cons (first o) (first o))) (isa.x86:x86f-operands f))))))))
+
+  (defun x86-norm-tsc (x) (subst-call-head x 'isa.x86::x86-tsc 'core:host-tsc))
+
+  (defun x86-out-pair-tiles (f rs)
+    (when (and (null (isa.x86:x86f-operands f)) (>= (length rs) 2))
+      (loop for (lo hi body) in (pair-32-64-results rs #'x86-implicit-gpr-p #'simp)
+            collect (list :op (list :out (isa.x86:x86f-name f) (list lo hi))
+                          :rkind :i64 :cover-only t :params nil :okinds nil :body body))))
+
+  (defun x86-out-cost (op tile cost-fn)
+    (let ((reg (third op)))
+      (if (consp reg)
+          (+ (funcall cost-fn (second op) nil) (funcall cost-fn 'isa.x86::sal.r/m64.imm8 nil)
+             (funcall cost-fn 'isa.x86::or.r/m64.r64 nil) (funcall cost-fn 'isa.x86::mov.r64.r/m64 nil))
+          (+ (funcall cost-fn (second op) nil)
+             (* (funcall cost-fn 'isa.x86::mov.r64.r/m64 nil)
+                (+ (count-if #'x86-implicit-gpr-p (getf tile :params)) (if (x86-implicit-gpr-p reg) 1 0)))))))
+
+  (defun x86-out-schedule (op tile cdeps emit-form)
+    (let* ((reg (third op))
+           (mdeps (loop for p in (getf tile :params) for d in cdeps
+                        collect (if (x86-implicit-gpr-p p) (funcall emit-form 'isa.x86::mov.r64.r/m64 (list d)) d)))
+           (q (funcall emit-form (second op) mdeps)))
+      (cond ((consp reg)
+             (let* ((sh (funcall emit-form 'isa.x86::sal.r/m64.imm8 (list q)))
+                    (orx (funcall emit-form 'isa.x86::or.r/m64.r64 (list q sh))))
+               (funcall emit-form 'isa.x86::mov.r64.r/m64 (list orx))))
+            ((x86-implicit-gpr-p reg) (funcall emit-form 'isa.x86::mov.r64.r/m64 (list q)))
+            (t q))))
 
   (defun x86-same-on-samples-p (a b vars)
     "do expressions A and B over the symbols VARS (one or two: operands, registers, each its 64 bits)
@@ -690,9 +690,14 @@
              (list (list :form f :bind (params-bind f params) :to (and (getf (x86-constraints f) :dest) :mid))
                    (list :form s :to :out :bind (list (cons (first (first (isa.x86:x86f-operands s))) :out))))))
           (:out
-           (let ((f (funcall find name)) (params (getf tile :params)))
-             (list (list :form f :bind (params-bind f params) :ins (ins f params) :to :out
-                         :from (x86-gpr-number f (third op))))))
+           (let ((f (funcall find name)) (params (getf tile :params)) (reg (third op)))
+             (if (consp reg)
+                 (list (list :form f :bind (params-bind f params) :ins (ins f params) :to :out
+                             :from (list (x86-gpr-number f (first reg)) (x86-gpr-number f (second reg)))
+                             :combine (list (funcall find 'isa.x86::sal.r/m64.imm8)
+                                            (funcall find 'isa.x86::or.r/m64.r64))))
+                 (list (list :form f :bind (params-bind f params) :ins (ins f params) :to :out
+                             :from (x86-gpr-number f reg))))))
           (:div
            ;; the dividend's high half: RAX's sign (a signed division), else 0, each by the form of the
            ;; description that gives it from RAX alone (CQO), or from nothing (a register less itself)
@@ -804,11 +809,6 @@
       #xFFFFFFFF80000000 #x123456789ABCDEF0 #xFEDCBA9876543210)
     "the operand values X86-DIV-TILES checks a division's trap conditions on, each pair of them (as 64-bit
      patterns)")
-
-  (defun flatten-symbols (x)
-    (cond ((symbolp x) (list x))
-          ((consp x) (mapcan #'flatten-symbols (copy-list x)))
-          (t nil)))
 
   ;; ---- control forms: what a jump, a call, a return, a push or a pop does -------------------
   ;; glue.lisp's control goals (GLUE-CONTROL-PLAN) read a host's forms as their effects on the next

@@ -51,6 +51,8 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
   (defvar *assume* nil "alist: field -> value assumed when folding tests")
+  (defvar *sx-seeds* nil "((slot pos width val) ...): mode-register seeds folded early during symexec")
+  (defvar *sx-seeds-used* nil "(list-of-used-seeds): records seeds from *SX-SEEDS* folded during symexec")
 
   (defvar *sx-field-position* nil
     "nil, or a function of a place (:flag F f [i]) -> its width and position in F (FIELD-POSITION of
@@ -853,6 +855,8 @@
     "collapse redundant bit-field/dpb chains during symbolic execution so
      per-lane vector updates stay linear in the number of lanes"
     (cond
+      ((and *sx-seeds* (member (car call) '(bit-at bit-field)))
+       (seed-fold-rf-call call *sx-seeds* *sx-seeds-used*))
       ;; (dpb (wrap w x) (byte w 0) x) or (dpb (bit-field x p w) (byte w p) x) = x
       ((and (eq (car call) 'dpb) (= (length call) 4)
             (consp (third call)) (eq (car (third call)) 'byte)
@@ -1015,7 +1019,7 @@
                    (pure-definition-p f)))))
 
   (defun host-function-p (f)
-    (member f core::*ctil-hosts* :key #'car))
+    (and (not (eq f 'core:host-tsc)) (member f core::*ctil-hosts* :key #'car)))
 
   (defun sx-register-place (p)
     "the register a write P is of, whole ((:place (:rf F))) or by a field ((:place (:flag F f ...))):

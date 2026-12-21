@@ -126,6 +126,13 @@
 (declaim (notinline ppu-timebase))
 (defun ppu-timebase () (host-timebase))
 
+;; Fast calibrated host-TSC timebase (when tb-mode bit 0 is set on host threads), falling
+;; back to ppu-timebase on deterministic virtual clocks or hosts without invariant TSC.
+(defmacro ppu-fast-timebase ()
+  '(if (= (bit-at (reg tb-mode) 0) 1)
+       (wrap 64 (+ (reg tb-offset) (ash (* (wrap 64 (host-tsc)) (reg tb-scale)) -64)))
+       (ppu-timebase)))
+
 ;; The SPR moves: a model with :oea moves the 750's SPRs (oea.lisp's
 ;; OEA-MFSPR and OEA-MTSPR); the others XER, LR, CTR, VRSAVE and the time
 ;; base, :privileged for any other SPR (the HLE has nothing behind it)
@@ -136,8 +143,8 @@
              ((= n +spr-lr+) (set-reg gpr rt (reg lr)))
              ((= n +spr-ctr+) (set-reg gpr rt (reg ctr)))
              ((= n +spr-vrsave+) (set-reg gpr rt (reg vrsave)))
-             ((= n +spr-tb+) (set-reg gpr rt (gpr-value (ppu-timebase))))
-             ((= n +spr-tbu+) (set-reg gpr rt (ash (ppu-timebase) -32)))
+             ((= n +spr-tb+) (set-reg gpr rt (gpr-value (ppu-fast-timebase))))
+             ((= n +spr-tbu+) (set-reg gpr rt (ash (ppu-fast-timebase) -32)))
              (t (raise :privileged)))))
 
 (defmacro mtspr-body ()
@@ -153,7 +160,7 @@
 (defmacro mftb-value ()
   (cond ((ppu-model-has :oea64) '(oea64-timebase))
         ((ppu-model-has :oea) '(oea-timebase))
-        (t '(ppu-timebase))))
+        (t '(ppu-fast-timebase))))
 
 (defppu mfspr ((31 6) "rt:5 spr:10" (339 10) ".") (:asm "mfspr" rt (spr spr))
   (:doc "Move From Special Purpose Register")

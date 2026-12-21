@@ -653,17 +653,85 @@ static uint64_t epoch_usec(void)
 	return (ui.QuadPart - UINT64_C(116444736000000000)) / UINT64_C(10);
 }
 
-uint64_t CTIL_N(host_timebase)(void)
+static uint64_t guest_clock_ticks(uint32_t hz)
 {
 	uint64_t ns = guest_clock_ns();
-	return ns / UINT64_C(1000000000) * UINT64_C(79800000) +
-	       ns % UINT64_C(1000000000) * UINT64_C(798) / UINT64_C(10000);
+	return ns / UINT64_C(1000000000) * hz + ns % UINT64_C(1000000000) * hz / UINT64_C(1000000000);
+}
+
+#if defined(__x86_64__) && defined(__SIZEOF_INT128__)
+static INIT_ONCE host_tsc_once = INIT_ONCE_STATIC_INIT;
+static uint64_t host_tsc_hz;
+
+static BOOL CALLBACK host_tsc_calibrate_cb(PINIT_ONCE once, PVOID param, PVOID *ctx)
+{
+	unsigned a, b, c, d;
+	uint64_t t0, k0, t1, k1, dt;
+	(void)once; (void)param; (void)ctx;
+	if (!__get_cpuid(0x80000007u, &a, &b, &c, &d) || !(d & (1u << 8)))
+		return TRUE;
+	t0 = guest_clock_ns();
+	k0 = __rdtsc();
+	Sleep(5);
+	t1 = guest_clock_ns();
+	k1 = __rdtsc();
+	dt = t1 - t0;
+	if (dt >= UINT64_C(1000000) && k1 > k0) {
+		__extension__ unsigned __int128 num = (unsigned __int128)(k1 - k0) * UINT64_C(1000000000);
+		host_tsc_hz = (uint64_t)(num / dt);
+	}
+	return TRUE;
+}
+#endif
+
+uint64_t CTIL_N(host_tsc)(void)
+{
+#if defined(__x86_64__)
+	return __rdtsc();
+#else
+	return guest_clock_ns();
+#endif
+}
+
+uint64_t CTIL_N(host_tsc_scale)(uint32_t hz)
+{
+#if defined(__x86_64__) && defined(__SIZEOF_INT128__)
+	InitOnceExecuteOnce(&host_tsc_once, host_tsc_calibrate_cb, NULL, NULL);
+	if (hz == 0 || host_tsc_hz <= (uint64_t)hz)
+		return 0;
+	__extension__ unsigned __int128 num = (unsigned __int128)hz << 64;
+	return (uint64_t)(num / host_tsc_hz);
+#else
+	(void)hz;
+	return 0;
+#endif
+}
+
+uint64_t CTIL_N(host_tsc_offset)(uint32_t hz)
+{
+#if defined(__x86_64__) && defined(__SIZEOF_INT128__)
+	uint64_t scale = CTIL_N(host_tsc_scale)(hz);
+	uint64_t tb, tsc, scaled;
+	if (scale == 0)
+		return 0;
+	tb = guest_clock_ticks(hz);
+	tsc = __rdtsc();
+	__extension__ scaled = (uint64_t)(((unsigned __int128)tsc * scale) >> 64);
+	return tb - scaled;
+#else
+	(void)hz;
+	return 0;
+#endif
+}
+
+uint64_t CTIL_N(host_timebase)(void)
+{
+	return guest_clock_ticks(79800000u);
 }
 
 uint64_t CTIL_N(host_a64_counter)(uint32_t hz)
 {
-	uint64_t ns = guest_clock_ns();
-	return ns / UINT64_C(1000000000) * hz + ns % UINT64_C(1000000000) * hz / UINT64_C(1000000000);
+	return guest_clock_ticks(hz);
 }
 
 uint64_t CTIL_N(host_a32_counter)(void)

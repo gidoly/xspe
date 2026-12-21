@@ -197,6 +197,24 @@
 (defmacro ppu-start-value (reg reset)
   (or (core::start-state-value :ppu reg) reset))
 
+(defun ppu-thread-init-tb (cpu)
+  "configure CPU's invariant host-TSC timebase scaling on host threads; 0 on deterministic clocks"
+  (declare (type ppu cpu))
+  (if (sched-host-mode-p)
+      (let ((sc (host-tsc-scale +ppu-timebase-hz+)))
+        (declare (type (unsigned-byte 64) sc))
+        (if (/= sc 0)
+            (setf (isa.ppc::ppu-tb-mode cpu) 1
+                  (isa.ppc::ppu-tb-scale cpu) sc
+                  (isa.ppc::ppu-tb-offset cpu) (host-tsc-offset +ppu-timebase-hz+))
+            (setf (isa.ppc::ppu-tb-mode cpu) 0
+                  (isa.ppc::ppu-tb-scale cpu) 0
+                  (isa.ppc::ppu-tb-offset cpu) 0)))
+      (setf (isa.ppc::ppu-tb-mode cpu) 0
+            (isa.ppc::ppu-tb-scale cpu) 0
+            (isa.ppc::ppu-tb-offset cpu) 0))
+  nil)
+
 (defun ppu-thread-setup-cpu (cpu slot exit-lr)
   "The initial registers of the thread in SLOT, as LV2 starts a thread: PC
    and r2 from the entry OPD, r3/r4 the arguments, r1 0x70 below the stack
@@ -217,6 +235,7 @@
           (aref (ppu-gpr cpu) 13) (aref *thr-tls* slot)
           (aref (ppu-gpr cpu) 1) (- (+ (aref *thr-stack* slot) (aref *thr-stack-size* slot)) #x70)
           (ppu-lr cpu) exit-lr)
+    (ppu-thread-init-tb cpu)
     nil))
 
 ;;; ---- blocking and waking ---------------------------------------------------------------------

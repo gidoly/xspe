@@ -182,18 +182,107 @@ static uint64_t guest_clock_ns(void)
 	return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec + (uint64_t)guest_clock_shift_ns;
 }
 
-uint64_t CTIL_N(host_timebase)(void)
+static uint64_t guest_clock_ticks(uint32_t hz)
 {
 	uint64_t ns = guest_clock_ns();
-	/* 79 800 000 ticks per second */
-	return ns / 1000000000u * 79800000u + ns % 1000000000u * 798u / 10000u;
+	return ns / 1000000000u * hz + ns % 1000000000u * hz / 1000000000u;
+}
+
+#if defined(__x86_64__) && defined(__SIZEOF_INT128__)
+static pthread_once_t host_tsc_once = PTHREAD_ONCE_INIT;
+static uint64_t host_tsc_hz;
+
+static void host_tsc_calibrate(void)
+{
+	unsigned a, b, c, d;
+	uint64_t t0, k0, t1, k1, dt;
+	struct timespec sl;
+	if (!__get_cpuid(0x80000007u, &a, &b, &c, &d) || !(d & (1u << 8)))
+		return;
+	t0 = guest_clock_ns();
+	k0 = __rdtsc();
+	sl.tv_sec = 0;
+	sl.tv_nsec = 5000000;
+	nanosleep(&sl, NULL);
+	t1 = guest_clock_ns();
+	k1 = __rdtsc();
+	dt = t1 - t0;
+	if (dt >= 1000000u && k1 > k0) {
+		__extension__ unsigned __int128 num = (unsigned __int128)(k1 - k0) * 1000000000u;
+		host_tsc_hz = (uint64_t)(num / dt);
+	}
+}
+#endif
+
+uint64_t CTIL_N(host_tsc)(void)
+{
+#if defined(__x86_64__)
+	return __rdtsc();
+#elif defined(__aarch64__)
+	uint64_t v;
+	__asm__ volatile("mrs %0, cntvct_el0" : "=r"(v));
+	return v;
+#else
+	return guest_clock_ns();
+#endif
+}
+
+uint64_t CTIL_N(host_tsc_scale)(uint32_t hz)
+{
+#if defined(__x86_64__) && defined(__SIZEOF_INT128__)
+	pthread_once(&host_tsc_once, host_tsc_calibrate);
+	if (hz == 0 || host_tsc_hz <= (uint64_t)hz)
+		return 0;
+	__extension__ unsigned __int128 num = (unsigned __int128)hz << 64;
+	return (uint64_t)(num / host_tsc_hz);
+#else
+	(void)hz;
+	return 0;
+#endif
+}
+
+uint64_t CTIL_N(host_tsc_offset)(uint32_t hz)
+{
+#if defined(__x86_64__) && defined(__SIZEOF_INT128__)
+	uint64_t scale = CTIL_N(host_tsc_scale)(hz);
+	uint64_t tb, tsc, scaled;
+	if (scale == 0)
+		return 0;
+	tb = guest_clock_ticks(hz);
+	tsc = __rdtsc();
+	__extension__ scaled = (uint64_t)(((unsigned __int128)tsc * scale) >> 64);
+	return tb - scaled;
+#else
+	(void)hz;
+	return 0;
+#endif
+}
+
+uint64_t CTIL_N(host_timebase)(void)
+{
+#if defined(__x86_64__) && defined(__SIZEOF_INT128__)
+	if (host_tsc_hz > 79800000u) {
+		static uint64_t tb_scale, tb_off;
+		static int64_t tb_shift;
+		static int tb_ready;
+		if (!tb_ready || tb_shift != guest_clock_shift_ns) {
+			tb_scale = CTIL_N(host_tsc_scale)(79800000u);
+			tb_off = CTIL_N(host_tsc_offset)(79800000u);
+			tb_shift = guest_clock_shift_ns;
+			tb_ready = 1;
+		}
+		if (tb_scale != 0) {
+			__extension__ uint64_t scaled = (uint64_t)(((unsigned __int128)__rdtsc() * tb_scale) >> 64);
+			return scaled + tb_off;
+		}
+	}
+#endif
+	return guest_clock_ticks(79800000u);
 }
 
 uint64_t CTIL_N(host_a64_counter)(uint32_t hz)
 {
-	uint64_t ns = guest_clock_ns();
-	/* whole seconds, then the rest: below 10^9 * 2^32, no overflow */
-	return ns / 1000000000u * hz + ns % 1000000000u * hz / 1000000000u;
+	return guest_clock_ticks(hz);
 }
 
 /* the a57 model's 19.2 MHz (src/isa/a32/model/a57.lisp) */

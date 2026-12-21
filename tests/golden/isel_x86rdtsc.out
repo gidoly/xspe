@@ -1,0 +1,6 @@
+rdtsc tiles: 3
+rdtsc pair body: (HOST-TSC)
+rdtsc pair from: (0 2) combine: 2
+tb-mode seed: (TB-MODE 0 1 1)
+mftb plans: 1 refusals: 0 rdtsc: 1 mulhi: 1
+[exit 0]

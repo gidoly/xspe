@@ -1114,7 +1114,9 @@
      folded, and the seed guards the effects read; :fail when they read such a
      slot that is none of SLOTS otherwise than through a seed's field, or write
      it (or read none: the plain effects are the instruction's then)"
-    (let* ((extra (loop for sd in seeds
+    (let* ((*sx-seeds* seeds)
+           (*sx-seeds-used* (list nil))
+           (extra (loop for sd in seeds
                         for sl = (find-if (lambda (s) (core::same-name-p (car s) (first sd))) (guest-slots isa))
                         when (and sl (not (assoc (car sl) slots))) collect sl))
            (keys (append (list :host host :slots (append slots extra) :files files :extra-readers extra-readers
@@ -1123,7 +1125,9 @@
       (multiple-value-bind (effects static) (apply #'guest-effects isa insn assume keys)
         (if (eq effects :fail)
             (values :fail nil)
-            (let* ((used (remove-if-not (lambda (sd) (mentions-slot-p (mapcar #'cdr effects) (first sd))) seeds))
+            (let* ((used (union (car *sx-seeds-used*)
+                                (remove-if-not (lambda (sd) (mentions-slot-p (mapcar #'cdr effects) (first sd))) seeds)
+                                :test #'equal))
                    ;; the field's value folded through what reads it (FPSCR[RN]'s choice of a mode)
                    (folded (mapcar (lambda (e) (cons (car e) (simp (static-fold (simp (cond-as-if (let-inline (seed-fold (cdr e) used))))))))
                                    effects)))

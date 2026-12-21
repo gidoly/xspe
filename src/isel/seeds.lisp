@@ -143,7 +143,8 @@
                        (unless (or (null rm) (keywordp rm) (integerp rm))
                          (reads rm env nil)))
                      (when (and (eq (car x) 'if) (consp (cdr x))
-                                (or (seed-float-call-p (third x)) (seed-float-call-p (fourth x))))
+                                (or (seed-float-call-p (third x)) (seed-float-call-p (fourth x))
+                                    (mentions-p (third x) '(core:host-tsc)) (mentions-p (fourth x) '(core:host-tsc))))
                        (reads (second x) env nil)))))
       out))
 

@@ -10,9 +10,9 @@
 
 (in-package :core)
 
-(defparameter *start-state* '((:ppu :vscr #x10000))
+(defparameter *start-state* '((:ppu :vscr #x10000) (:ppu :tb-mode 1))
   "((isa register value) ...), ISA a DEFISA name and REGISTER a single register of its DEFREGS: the PS3's.
-   LV2 starts each PPU thread with VSCR[NJ] (bit 16) set, the vector unit flushing denormals")
+   LV2 starts each PPU thread with VSCR[NJ] (bit 16) set, and TB-MODE bit 0 set on host threads with invariant TSC")
 
 (defun start-state-value (isa register)
   "the value REGISTER of ISA (symbols of any package, compared by name) starts a thread at, from

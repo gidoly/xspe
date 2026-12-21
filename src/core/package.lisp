@@ -152,6 +152,7 @@
     #:isa-state #:isa-width #:isa-word #:isa-word-bits #:isa-word-units #:lane #:lowest-run #:make-insn-info #:make-isa-info #:mem-read
     #:mem-write #:define-code-watch #:*code-watches* #:ones #:parse-encoding #:popcnt #:register-insn #:rotl
     #:rotr #:saturate #:set-lane #:sext #:vlanes #:vmap #:vsplat #:wrap
+    #:*host-tsc-value* #:host-tsc #:host-tsc-scale #:host-tsc-offset
     ;; texel formats, layouts and their derived matches (texfmt.lisp)
     #:deftexfmt #:texfmt-code #:texfmt #:texfmt-p #:make-texfmt #:tf-name #:tf-code #:tf-words #:tf-codec
     #:tf-block #:tf-channels #:tf-usage #:tf-host #:tf-props #:*texfmts* #:texfmt-register #:texfmt-find
@@ -322,7 +323,8 @@
     ;; generic analyses a selection calls, its own analysis of a value given as functions (analysis.lisp)
     #:file-value-width #:narrow-registers #:writes-keep-widths-p #:state-int-fields #:state-array-element-bits
     #:state-read-width #:declared-call-width #:remainder-divisor #:quotient-remainder-width #:zero-test-facts #:width-by-arms
-    #:alpha-norm-gensyms
+    #:alpha-norm-gensyms #:subst-call-head #:pair-32-64-results #:seed-fold-rf-call
+    #:view-chain #:view-maps-p #:flatten-symbols
     #:range-facts-bounds #:merge-range-bounds #:filter-new-range-facts #:test-ranges #:decide-comparison-from-bounds
     ;; zero copy as a solver strategy: a backend's buffer facts, the plan's branch, the run's class (bufplan.lisp)
     #:define-buffer-host #:define-buffer #:define-buffer-flow #:define-buffer-copy #:define-buffer-pass

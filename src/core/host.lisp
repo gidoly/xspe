@@ -264,3 +264,10 @@
          (declare (type ,type x y))
          ,@(nreverse checks)
          t))))
+
+;; 64-bit monotonic hardware timestamp counter (x86 RDTSC, A64 CNTVCT_EL0) and fixed-point
+;; frequency calibration (scale = floor(hz * 2^64 / tsc_hz), 0 when unavailable).
+(defvar *host-tsc-value* 0)
+(defhost host-tsc () (unsigned-byte 64) *host-tsc-value*)
+(defhost host-tsc-scale ((hz (unsigned-byte 32))) (unsigned-byte 64) (declare (ignore hz)) 0)
+(defhost host-tsc-offset ((hz (unsigned-byte 32))) (unsigned-byte 64) (declare (ignore hz)) 0)

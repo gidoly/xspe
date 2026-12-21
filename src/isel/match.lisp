@@ -671,6 +671,7 @@
                              aes-mix-columns aes-inv-mix-columns))
            128)
           ((member (car x) '(aes-sub-word aes-rot-word)) 32)
+          ((eq (car x) 'core:host-tsc) 64)
           ;; a texture's component (src/core/shade.lisp): one 32-bit word
           ((member (car x) '(shade-tex-sample shade-tex-fetch shade-tex-gather shade-tex-query shade-tex-grad
                              shade-tex-lod))

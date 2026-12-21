@@ -701,6 +701,77 @@
                                 (t (aref edge-vec edge-of))))))
                 (values costs choices))))))
 
+  (defun flatten-symbols (x)
+    "Collect every symbol in tree X in left-to-right order."
+    (cond ((symbolp x) (list x))
+          ((consp x) (mapcan #'flatten-symbols (copy-list x)))
+          (t nil)))
+
+  (defun view-chain (p vars)
+    "-> the views of a variable P is ((wrap k) (sext k) (logand m) ...,
+     outermost first) and the variable, or nil"
+    (let ((views nil))
+      (loop
+        (cond ((member p vars) (return (values (nreverse views) p)))
+              ((and (consp p) (member (car p) '(wrap sext)) (= (length p) 3) (integerp (second p)))
+               (push (list (car p) (second p)) views) (setq p (third p)))
+              ((and (consp p) (eq (car p) 'logand) (= (length p) 3) (integerp (third p)) (> (third p) 0)
+                    (= (logand (third p) (1+ (third p))) 0))
+               (push (list 'logand (third p)) views) (setq p (second p)))
+              (t (return nil))))))
+
+  (defun view-maps-p (views l h lo hi)
+    "do VIEWS (outermost first), applied to every value of [L, H], give
+     exactly [LO, HI] (each one the identity or, for a wrap, a shift by its
+     modulus)?"
+    (let ((vs (reverse views)))
+      (loop
+        (when (null vs) (return (and (= l lo) (= h hi))))
+        (let ((op (first (car vs))) (k (second (car vs))))
+          (when (and (eq op 'wrap) (equal (second vs) (list 'sext k)))
+            (setq op 'sext vs (cdr vs)))
+          (case op
+            (sext (unless (and (>= l (- (ash 1 (1- k)))) (< h (ash 1 (1- k)))) (return nil)))
+            (logand (unless (and (>= l 0) (<= h k)) (return nil)))
+            (wrap (cond ((and (>= l 0) (< h (ash 1 k))))
+                        ((and (< h 0) (>= l (- (ash 1 k)))) (incf l (ash 1 k)) (incf h (ash 1 k)))
+                        (t (return nil)))))
+          (setq vs (cdr vs))))))
+
+  (defun subst-call-head (x old new)
+    "Replace every call (OLD ...) in expression X with (NEW)."
+    (cond ((or (atom x) (eq (car x) 'quote)) x)
+          ((eq (car x) old) (list new))
+          (t (cons (subst-call-head (car x) old new) (subst-call-head (cdr x) old new)))))
+
+  (defun pair-32-64-results (rs pred simp-fn)
+    "Find (lo-name hi-name base-expr) triples in RS ((name expr width) ...) where PRED holds on
+     both names, LO has (wrap 32 E), and HI has (wrap 32 (ash E -32)) under SIMP-FN."
+    (let ((out nil))
+      (dolist (lo rs (nreverse out))
+        (let ((e (second lo)))
+          (when (and (funcall pred (first lo)) (consp e) (eq (car e) 'wrap) (eql (second e) 32))
+            (let* ((base (third e))
+                   (want-hi (funcall simp-fn `(wrap 32 (ash ,base -32))))
+                   (hi (find-if (lambda (r)
+                                  (and (not (eq r lo)) (funcall pred (first r)) (equal (second r) want-hi)))
+                                rs)))
+              (when hi (push (list (first lo) (first hi) (funcall simp-fn `(wrap 64 ,base))) out))))))))
+
+  (defun seed-fold-rf-call (call seeds used-box)
+    "If CALL is (bit-at (:rf R) pos) or (bit-field (:rf R) pos w) matching an entry in SEEDS,
+     record the entry in USED-BOX and return its seeded value; else return CALL."
+    (if (and seeds (member (car call) '(bit-at bit-field))
+             (consp (second call)) (eq (car (second call)) :rf) (null (cddr (second call)))
+             (integerp (third call)) (or (eq (car call) 'bit-at) (integerp (fourth call))))
+        (let* ((r (second (second call)))
+               (pos (third call))
+               (w (if (eq (car call) 'bit-at) 1 (fourth call)))
+               (sd (find-if (lambda (s) (and (same-name-p (first s) r) (eql (second s) pos) (eql (third s) w)))
+                            seeds)))
+          (if sd (progn (when used-box (pushnew sd (car used-box) :test #'equal)) (fourth sd)) call))
+        call))
+
   (export '(cached-search-eval))
 
   (defun cached-search-eval (tag key-obj thunk)

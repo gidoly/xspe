@@ -701,6 +701,8 @@ add_test(NAME isel_searchcache
         -P ${CMAKE_CURRENT_LIST_DIR}/searchcache.cmake)
 # X86-TILE-OF by a table per tile list against the search of the lists, a list made again
 xspe_eval_test(isel_x86tileof ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/x86tileof.lisp)
+# RDTSC implicit-pair tiles and SAT-proved MFTB -> RDTSC solver lowering
+xspe_eval_test(isel_x86rdtsc ${isel_ppcx86_lisp} ${PROJECT_SOURCE_DIR}/src/sys/ps3/start.lisp ${CMAKE_CURRENT_LIST_DIR}/x86rdtsc.lisp)
 # the price of a value in a lane of a wider x86 register: the forms proved for it, the build's costs
 xspe_eval_test(isel_lanes ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/lanes.lisp)
 # a host's vector slots as regclass's file model (src/isel/slotmodel.lisp), and fixed placements solved on it

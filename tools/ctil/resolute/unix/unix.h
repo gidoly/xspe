@@ -28,6 +28,9 @@ CTIL_COLD void CTIL_N(host_fresh_line)(void);
 /* the guest timebase (src/isa/ppc/branch.lisp): monotonic, at the
  * frequency of the build's PPC model (the Cell's 79.8 MHz) */
 uint64_t CTIL_N(host_timebase)(void);
+uint64_t CTIL_N(host_tsc)(void);
+uint64_t CTIL_N(host_tsc_scale)(uint32_t hz);
+uint64_t CTIL_N(host_tsc_offset)(uint32_t hz);
 
 /* the A64 counter, CNTVCT_EL0 (src/isa/a64/sys.lisp): monotonic, at HZ
  * ticks a second, the build's frequency (the Switch's 19.2 MHz, the

@@ -236,6 +236,10 @@ uint64_t CTIL_N(host_sched_usec)(void) { return usec_now(); }
 
 static uint64_t guest_clock_ns(void) { return (usec_now() - usec_start) * 1000u; }
 
+uint64_t CTIL_N(host_tsc)(void) { return guest_clock_ns(); }
+uint64_t CTIL_N(host_tsc_scale)(uint32_t hz) { (void)hz; return 0; }
+uint64_t CTIL_N(host_tsc_offset)(uint32_t hz) { (void)hz; return 0; }
+
 uint64_t CTIL_N(host_timebase)(void)
 {
 	uint64_t ns = guest_clock_ns();
