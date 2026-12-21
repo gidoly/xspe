@@ -107,4 +107,8 @@
             (when or-res (incf old-cyc (first or-res)))
             (when od (incf old-dag (first od)))))))
     (format t "ppu sample: variants > 0 (~A), x86v4 fallbacks ~D, mca-dag <= old-dag (~A), mca-cyc <= old-cyc (~A)~%"
-            (> variants 0) fb-n (<= mca-dag (+ old-dag 1.0d-9)) (<= mca-cyc (+ old-cyc 1.0d-9)))))
+            (> variants 0) fb-n (<= mca-dag (+ old-dag 1.0d-9)) (<= mca-cyc (+ old-cyc 1.0d-9)))
+    ;; regression: x86-plan-cost :i64 fast-path & reused x86-plan-reads match fresh evaluation
+    (let* ((p (cdr (first (third (second (first mca-ts))))))
+           (c1 (x86-plan-cost p :i64)) (c2 (x86-plan-cost p :i64)))
+      (unless (eql c1 c2) (error "x86-plan-cost :i64 fast-path mismatch")))))
