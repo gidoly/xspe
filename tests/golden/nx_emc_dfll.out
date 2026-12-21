@@ -1,0 +1,23 @@
+ok EMC broadcast write propagates to EMC0 and EMC1
+ok EMC0 and EMC1 writes stay independent; broadcast reads EMC0
+ok EMC1 write does not clobber EMC0
+ok EMC_INTSTATUS (00h) has CLKCHANGE_COMPLETE (bit 4)
+ok EMC_TIMING_CONTROL (28h) reads 0
+ok EMC_STATUS (2B4h) is RO and reports FIFO empty (bit 0)
+ok DIG_DLL_STATUS (2C4h) reports locked (bits 15 and 17)
+ok EMC0 MRR MR6 sets and clears STATUS bit 20
+ok EMC1 MRR MR5 does not clobber EMC0 MRR
+ok EMC MRR MR8 returns 10h and unknown MR9 returns 0
+ok EMC INTMASK stores and INTSTATUS W1C keeps IRQ deasserted
+ok DFLL reset defaults
+ok DFLL MONITOR_DATA (2Ch) and I2C_STS (48h) ignore writes (RO)
+ok DFLL open loop I2C_STS returns shifted MIN when I2C_ENABLE set
+ok DFLL OUTPUT_FORCE overrides MIN in I2C_STS
+ok DFLL open loop monitor reports NEW=1 VAL=0 and clears NEW on reread
+ok DFLL closed loop locks to 2*MULT (80) after one sample
+ok DFLL FREQ_REQ change keeps old rate until locked
+ok DFLL monitor reads 0 when MONITOR_CTRL != 6
+ok soc-reset restores EMC0, EMC1, and DFLL state
+ok zero unmapped accesses
+nx_emc_dfll: all passed
+[exit 0]
