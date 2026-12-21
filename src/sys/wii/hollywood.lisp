@@ -86,6 +86,11 @@
 (defconstant +ios-dev-kbd+ 18)
 (defconstant +ios-dev-kd-time+ 19)
 
+(defconstant +hw-nand-page-size+ 2048)
+(defconstant +hw-nand-spare-page-size+ 64)
+(defconstant +hw-nand-data-size+ 131072) ; 64 pages * 2048B (1 erase block)
+(defconstant +hw-nand-spare-size+ 4096)  ; 64 pages * 64B spare/ECC
+
 (declaim (type u32 *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
                *hw-timer-off* *hw-alarm* *hw-alarm-armed* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
                *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-arm-fiq-mask* *hw-iop-int-sts*
@@ -110,7 +115,9 @@
          (type (simple-array u32 (16)) *hw-gpio* *ipc-reply-q*)
          (type (simple-array u32 (32)) *hw-sdhc* *hw-otp*)
          (type (simple-array u8 (32)) *ios-fd-kind* *ios-fd-mode*)
-         (type (simple-array u32 (32)) *ios-fd-slot* *ios-fd-pos*))
+         (type (simple-array u32 (32)) *ios-fd-slot* *ios-fd-pos*)
+         (type (simple-array u8 (131072)) *hw-nand-data*)
+         (type (simple-array u8 (4096)) *hw-nand-spare*))
 
 (defparameter *ipc-ppcmsg* 0)
 (defparameter *ipc-ppcctrl* 0)
@@ -147,6 +154,8 @@
 (defparameter *hw-nand-addr1* 0)
 (defparameter *hw-nand-databuf* 0)
 (defparameter *hw-nand-eccbuf* 0)
+(defparameter *hw-nand-data* (make-array 131072 :element-type 'u8 :initial-element #xFF))
+(defparameter *hw-nand-spare* (make-array 4096 :element-type 'u8 :initial-element #xFF))
 (defparameter *hw-aes-ctrl* 0)
 (defparameter *hw-aes-src* 0)
 (defparameter *hw-aes-dst* 0)
@@ -334,6 +343,78 @@
     (hw-update-irqs))
   nil)
 
+(defun hw-nand-ram-p (pa)
+  "true if PA points to MEM1 or MEM2 guest RAM"
+  (declare (type u32 pa))
+  (or (mem1-p pa 8) (mem2-p pa 8)))
+
+(defun hw-nand-erase-all ()
+  "erase the 64-page NAND backing block (data and spare) to 0xFF"
+  (dotimes (i +hw-nand-data-size+)
+    (setf (aref *hw-nand-data* i) #xFF))
+  (dotimes (i +hw-nand-spare-size+)
+    (setf (aref *hw-nand-spare* i) #xFF))
+  nil)
+
+(defun hw-nand-read-page (page len)
+  "DMA up to LEN bytes from NAND PAGE (wrapped mod 64) into *HW-NAND-DATABUF* and spare into *HW-NAND-ECCBUF*"
+  (declare (type u32 page len))
+  (let* ((idx (logand page 63))
+         (dbase (the u32 (ash idx 11)))
+         (sbase (the u32 (ash idx 6)))
+         (dlen (if (< len +hw-nand-page-size+) len +hw-nand-page-size+))
+         (slen (if (> len +hw-nand-page-size+)
+                   (let ((rem (the u32 (- len +hw-nand-page-size+))))
+                     (if (< rem +hw-nand-spare-page-size+) rem +hw-nand-spare-page-size+))
+                   0)))
+    (declare (type u32 idx dbase sbase dlen slen))
+    (when (hw-nand-ram-p *hw-nand-databuf*)
+      (dotimes (i dlen)
+        (let ((pa (wrap 32 (+ *hw-nand-databuf* i))))
+          (when (hw-nand-ram-p pa)
+            (gc-write8 pa (aref *hw-nand-data* (+ dbase i))))))
+      (when (> slen 0)
+        (dotimes (i slen)
+          (let ((pa (wrap 32 (+ *hw-nand-databuf* +hw-nand-page-size+ i))))
+            (when (hw-nand-ram-p pa)
+              (gc-write8 pa (aref *hw-nand-spare* (+ sbase i))))))))
+    (when (and (/= *hw-nand-eccbuf* 0) (hw-nand-ram-p *hw-nand-eccbuf*))
+      (let ((elen (if (> slen 0) slen +hw-nand-spare-page-size+)))
+        (declare (type u32 elen))
+        (dotimes (i elen)
+          (let ((pa (wrap 32 (+ *hw-nand-eccbuf* i))))
+            (when (hw-nand-ram-p pa)
+              (gc-write8 pa (aref *hw-nand-spare* (+ sbase i)))))))))
+  nil)
+
+(defun hw-nand-program-page (page len)
+  "DMA up to LEN bytes from *HW-NAND-DATABUF* into NAND PAGE (ANDing bits like real flash)"
+  (declare (type u32 page len))
+  (let* ((idx (logand page 63))
+         (dbase (the u32 (ash idx 11)))
+         (sbase (the u32 (ash idx 6)))
+         (dlen (if (< len +hw-nand-page-size+) len +hw-nand-page-size+))
+         (slen (if (> len +hw-nand-page-size+)
+                   (let ((rem (the u32 (- len +hw-nand-page-size+))))
+                     (if (< rem +hw-nand-spare-page-size+) rem +hw-nand-spare-page-size+))
+                   0)))
+    (declare (type u32 idx dbase sbase dlen slen))
+    (when (hw-nand-ram-p *hw-nand-databuf*)
+      (dotimes (i dlen)
+        (let ((pa (wrap 32 (+ *hw-nand-databuf* i))))
+          (when (hw-nand-ram-p pa)
+            (let ((off (+ dbase i)))
+              (setf (aref *hw-nand-data* off)
+                    (logand (aref *hw-nand-data* off) (gc-read8 pa)))))))
+      (when (> slen 0)
+        (dotimes (i slen)
+          (let ((pa (wrap 32 (+ *hw-nand-databuf* +hw-nand-page-size+ i))))
+            (when (hw-nand-ram-p pa)
+              (let ((off (+ sbase i)))
+                (setf (aref *hw-nand-spare* off)
+                      (logand (aref *hw-nand-spare* off) (gc-read8 pa))))))))))
+  nil)
+
 (defun hw-reset ()
   "power-on state of Hollywood registers, IPC reply queue and IOS modules"
   (setq *ipc-ppcmsg* 0 *ipc-ppcctrl* 0 *ipc-armmsg* 0 *ipc-armctrl* 0
@@ -378,6 +459,7 @@
           (aref *ios-fd-mode* i) 0
           (aref *ios-fd-slot* i) 0
           (aref *ios-fd-pos* i) 0))
+  (hw-nand-erase-all)
   (ios-fs-reset)
   (ios-es-reset)
   (ios-bt-reset)
@@ -1020,15 +1102,29 @@
            (let ((cmd (logand (ash v -16) #xFF))
                  (len (logand v #xFFF)))
              (declare (type u32 cmd len))
-             (when (and (= cmd #x90)
-                        (/= (logand v #x10000000) 0)
-                        (>= len 4)
-                        (or (mem1-p *hw-nand-databuf* 32)
-                            (mem2-p *hw-nand-databuf* 32)))
-               (gc-write8 *hw-nand-databuf* #xEC)
-               (gc-write8 (wrap 32 (+ *hw-nand-databuf* 1)) #xDC)
-               (gc-write8 (wrap 32 (+ *hw-nand-databuf* 2)) #x10)
-               (gc-write8 (wrap 32 (+ *hw-nand-databuf* 3)) #x95)))
+             (cond
+               ((= cmd #x90) ; Read ID
+                (when (and (/= (logand v #x10000000) 0)
+                           (>= len 4)
+                           (or (mem1-p *hw-nand-databuf* 32)
+                               (mem2-p *hw-nand-databuf* 32)))
+                  (gc-write8 *hw-nand-databuf* #xEC)
+                  (gc-write8 (wrap 32 (+ *hw-nand-databuf* 1)) #xDC)
+                  (gc-write8 (wrap 32 (+ *hw-nand-databuf* 2)) #x10)
+                  (gc-write8 (wrap 32 (+ *hw-nand-databuf* 3)) #x95)))
+               ((= cmd #xFF) ; Reset
+                nil)
+               ((= cmd #x70) ; Read Status (ready, not write-protected, no error)
+                (when (and (> len 0) (hw-nand-ram-p *hw-nand-databuf*))
+                  (gc-write8 *hw-nand-databuf* #xE0)))
+               ((or (= cmd #x00) (= cmd #x30)) ; Page Read
+                (when (> len 0)
+                  (hw-nand-read-page *hw-nand-addr1* len)))
+               ((or (= cmd #x80) (= cmd #x10)) ; Page Program
+                (when (> len 0)
+                  (hw-nand-program-page *hw-nand-addr1* len)))
+               ((or (= cmd #x60) (= cmd #xD0)) ; Block Erase
+                (hw-nand-erase-all))))
            (when (/= (logand v #x40000000) 0)
              (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-nand+)
                    *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-nand+))

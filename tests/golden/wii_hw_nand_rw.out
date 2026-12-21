@@ -1,0 +1,8 @@
+nand-rst: ctrl 40FF0000 ppc 2 arm 2 pi 14000 post 0/0/10000
+nand-status: ctrl 50700001 st E0 ppc 2 arm 2
+nand-erase-read: ctrl 50300840 data-bad 0 spare-bad 0 ecc-bad 0 ppc 2 arm 2
+nand-prog-read: ctrl 50000840 data-bad 0 spare-bad 0 ecc-bad 0 d0 030A1118 s0 A0A1A2A3 ppc 2 arm 2
+nand-and: b0 00 b1 0A
+nand-reerase: ctrl 50300840 data-bad 0 spare-bad 0 ecc-bad 0 ppc 2 arm 2
+hw-nand-rw-done: unknown 0 unmapped 0
+[exit 0]
