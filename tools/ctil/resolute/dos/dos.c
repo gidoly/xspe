@@ -2246,6 +2246,42 @@ void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size)
 	memset(CTIL_N(wmem) + at + (bytes - tail), 0, tail);
 }
 
+uint32_t CTIL_N(host_wmem_copy_from_flat)(uint64_t dst, uint32_t src, uint32_t n)
+{
+	uint32_t i;
+	if (n == 0)
+		return 0;
+	if (!CTIL_N(wmem))
+		dos_fatal("a copy of the wide space before host_wmem_reserve", "CTIL_N(host_wmem_copy_from_flat)");
+	if (dst >= DOS_WMEM_MAX || (uint64_t)n > (uint64_t)DOS_WMEM_MAX - dst)
+		dos_fatal("a copy is outside the wide space", "CTIL_N(host_wmem_copy_from_flat)");
+	if (n - 1u <= CTIL_MEM_TOP && CTIL_MEM_FITS(src, n)) {
+		memcpy(CTIL_N(wmem) + (uint32_t)dst, CTIL_MEM_PTR(src), n);
+		return n;
+	}
+	for (i = 0; i < n; i++)
+		CTIL_N(wmem)[(uint32_t)dst + i] = *CTIL_N(mem_at)((uint32_t)(src + i));
+	return n;
+}
+
+uint32_t CTIL_N(host_wmem_copy_to_flat)(uint32_t dst, uint64_t src, uint32_t n)
+{
+	uint32_t i;
+	if (n == 0)
+		return 0;
+	if (!CTIL_N(wmem))
+		dos_fatal("a copy of the wide space before host_wmem_reserve", "CTIL_N(host_wmem_copy_to_flat)");
+	if (src >= DOS_WMEM_MAX || (uint64_t)n > (uint64_t)DOS_WMEM_MAX - src)
+		dos_fatal("a copy is outside the wide space", "CTIL_N(host_wmem_copy_to_flat)");
+	if (n - 1u <= CTIL_MEM_TOP && CTIL_MEM_FITS(dst, n)) {
+		memcpy(CTIL_MEM_PTR(dst), CTIL_N(wmem) + (uint32_t)src, n);
+		return n;
+	}
+	for (i = 0; i < n; i++)
+		*CTIL_N(mem_at)((uint32_t)(dst + i)) = CTIL_N(wmem)[(uint32_t)src + i];
+	return n;
+}
+
 /* two views of guest memory's pages (unix.h, src/core/mem.lisp HOST-FMEM-ALIAS): the loader's page tables show
  * the frames of the pages at FROM at TO as well (X_ALIAS), and give TO pages of its own again (X_UNALIAS). A frame
  * is one memory already, so a share needs nothing more than the checks, and there is no table of shared ranges

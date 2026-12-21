@@ -1247,6 +1247,90 @@ void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size)
 	}
 }
 
+uint32_t CTIL_N(host_wmem_copy_from_flat)(uint64_t dst, uint32_t src, uint32_t n)
+{
+	uint32_t i;
+	if (n == 0)
+		return 0;
+#if !CTIL_WMEM_NATIVE
+	if (!CTIL_N(wmem))
+		CTIL_N(trap)("a copy of the wide space before host_wmem_reserve", "CTIL_N(host_wmem_copy_from_flat)");
+	if (dst >= wmem_size || (uint64_t)n > wmem_size - dst) {
+		char why[160];
+		snprintf(why, sizeof why, "a copy of 0x%" PRIx32 " bytes at 0x%" PRIx64 " is outside the wide space", n, dst);
+		CTIL_N(trap)(why, "CTIL_N(host_wmem_copy_from_flat)");
+	}
+#endif
+	if (n - 1u <= CTIL_MEM_TOP && CTIL_MEM_FITS(src, n)) {
+		uint8_t *pf = CTIL_N(mem_span)(src, n);
+		uint8_t *pw = CTIL_N(wmem_span)(dst, n);
+		if (CTIL_MEM_SPAN_OK(pf) && CTIL_WMEM_SPAN_OK(pw)) {
+			memcpy(pw, pf, n);
+			return n;
+		}
+		{
+			uint32_t left = n;
+			while (left > 0) {
+				uint32_t cf = 4096u - (src & 4095u);
+				uint32_t cw = 4096u - (uint32_t)(dst & 4095u);
+				uint32_t chunk = cf < cw ? cf : cw;
+				if (chunk > left)
+					chunk = left;
+				memcpy(CTIL_N(wmem_at)(dst), CTIL_N(mem_at)(src), chunk);
+				dst += chunk;
+				src += chunk;
+				left -= chunk;
+			}
+		}
+		return n;
+	}
+	for (i = 0; i < n; i++)
+		*CTIL_N(wmem_at)(dst + i) = *CTIL_N(mem_at)((uint32_t)(src + i));
+	return n;
+}
+
+uint32_t CTIL_N(host_wmem_copy_to_flat)(uint32_t dst, uint64_t src, uint32_t n)
+{
+	uint32_t i;
+	if (n == 0)
+		return 0;
+#if !CTIL_WMEM_NATIVE
+	if (!CTIL_N(wmem))
+		CTIL_N(trap)("a copy of the wide space before host_wmem_reserve", "CTIL_N(host_wmem_copy_to_flat)");
+	if (src >= wmem_size || (uint64_t)n > wmem_size - src) {
+		char why[160];
+		snprintf(why, sizeof why, "a copy of 0x%" PRIx32 " bytes at 0x%" PRIx64 " is outside the wide space", n, src);
+		CTIL_N(trap)(why, "CTIL_N(host_wmem_copy_to_flat)");
+	}
+#endif
+	if (n - 1u <= CTIL_MEM_TOP && CTIL_MEM_FITS(dst, n)) {
+		uint8_t *pf = CTIL_N(mem_span)(dst, n);
+		uint8_t *pw = CTIL_N(wmem_span)(src, n);
+		if (CTIL_MEM_SPAN_OK(pf) && CTIL_WMEM_SPAN_OK(pw)) {
+			memcpy(pf, pw, n);
+			return n;
+		}
+		{
+			uint32_t left = n;
+			while (left > 0) {
+				uint32_t cf = 4096u - (dst & 4095u);
+				uint32_t cw = 4096u - (uint32_t)(src & 4095u);
+				uint32_t chunk = cf < cw ? cf : cw;
+				if (chunk > left)
+					chunk = left;
+				memcpy(CTIL_N(mem_at)(dst), CTIL_N(wmem_at)(src), chunk);
+				dst += chunk;
+				src += chunk;
+				left -= chunk;
+			}
+		}
+		return n;
+	}
+	for (i = 0; i < n; i++)
+		*CTIL_N(mem_at)((uint32_t)(dst + i)) = *CTIL_N(wmem_at)(src + i);
+	return n;
+}
+
 static int page_is_committed_nonzero(const uint8_t *p)
 {
 	MEMORY_BASIC_INFORMATION mbi;

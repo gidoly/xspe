@@ -958,6 +958,9 @@ void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size);
  * own again, which the system gives memory when they are next touched, and the parts at the ends get zeros
  * written. No page of the range is the to of an alias */
 void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size);
+/* bulk copy between flat guest memory and the wide space (src/core/mem.lisp) */
+uint32_t CTIL_N(host_wmem_copy_from_flat)(uint64_t dst, uint32_t src, uint32_t n);
+uint32_t CTIL_N(host_wmem_copy_to_flat)(uint32_t dst, uint64_t src, uint32_t n);
 
 #if CTIL_WMEM_NATIVE
 static inline uint8_t *CTIL_N(wmem_at)(uint64_t ea) { return (uint8_t *)(uintptr_t)ea; }

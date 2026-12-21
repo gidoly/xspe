@@ -66,7 +66,7 @@
 (defconstant fs-none #xFFFFFFFF)          ; no slot
 (defconstant root-max 256)                ; a root's path
 (defconstant dir-path-max 1040)           ; a root, "/" and a path
-(defconstant fs-chunk #x10000)            ; a read or a write's piece, through the staging area
+(defconstant fs-chunk #x200000)           ; a read or a write's piece, through the staging area (2 MiB)
 (defconstant dir-entry-size #x310)        ; nn::fs::DirectoryEntry
 (defconstant fs-free-space #x100000000)
 (defconstant fs-total-space #x200000000)
@@ -76,8 +76,9 @@
 (declaim (type (simple-array u8 (4096)) *fss-root* *fss-base*)
          (type (simple-array u32 (16)) *fss-root-len* *fss-base-len* *dir-path-len* *dir-mode* *dir-next*)
          (type (simple-array u8 (16)) *fss-used* *fss-readonly* *fss-journaled* *dir-used*)
-         (type (simple-array u8 (32)) *file-used* *file-is-host*)
+         (type (simple-array u8 (32)) *file-used* *file-is-host* *file-size-valid*)
          (type (simple-array u32 (32)) *file-h* *file-mode* *file-fss* *copy-idx*)
+         (type (simple-array u64 (32)) *file-size-cache*)
          (type (simple-array u8 (16640)) *dir-path*)
          (type (simple-array u8 (256)) *fs-save-root*)
          (type u64 *fs-out*) (type u32 *fs-path-len* *fs-full* *fs-save-root-len*))
@@ -90,9 +91,11 @@
 (defparameter *fss-journaled* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *file-used* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *file-is-host* (make-array 32 :element-type 'u8 :initial-element 0))
+(defparameter *file-size-valid* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *file-h* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *file-mode* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *file-fss* (make-array 32 :element-type 'u32 :initial-element fs-none))
+(defparameter *file-size-cache* (make-array 32 :element-type 'u64 :initial-element 0))
 (defparameter *copy-idx* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *dir-used* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *dir-path* (make-array 16640 :element-type 'u8 :initial-element 0))
@@ -125,7 +128,8 @@
       (if (= (aref *file-is-host* i) 1)
           (host-file-close (aref *file-h* i))
           (host-fs-close (aref *file-h* i))))
-    (setf (aref *file-used* i) 0 (aref *file-is-host* i) 0 (aref *file-fss* i) fs-none))
+    (setf (aref *file-used* i) 0 (aref *file-is-host* i) 0 (aref *file-fss* i) fs-none
+          (aref *file-size-valid* i) 0 (aref *file-size-cache* i) 0))
   (dotimes (i fss-max)
     (setf (aref *fss-used* i) 0 (aref *fss-readonly* i) 0
           (aref *fss-journaled* i) 0 (aref *fss-base-len* i) 0))
@@ -880,22 +884,30 @@
                 (if (< h 0)
                     (setq r rc-fs-path-not-found)
                     (setf (aref *file-used* f) 1 (aref *file-h* f) h
-                          (aref *file-mode* f) mode (aref *file-is-host* f) 1 (aref *file-fss* f) fss)))))
+                          (aref *file-mode* f) mode (aref *file-is-host* f) 1 (aref *file-fss* f) fss
+                          (aref *file-size-valid* f) 0 (aref *file-size-cache* f) 0)))))
            (t (let ((h (host-fs-open p len (if (/= (logand mode 2) 0) host-fs-o-rdwr 0))))
                 (declare (type (signed-byte 32) h))
                 (if (< h 0)
                     (setq r (fs-rc h))
                     (setf (aref *file-used* f) 1 (aref *file-h* f) h
-                          (aref *file-mode* f) mode (aref *file-is-host* f) 0 (aref *file-fss* f) fss)))))
+                          (aref *file-mode* f) mode (aref *file-is-host* f) 0 (aref *file-fss* f) fss
+                          (aref *file-size-valid* f) 0 (aref *file-size-cache* f) 0)))))
          (setq *stage-top* top)
          (setq *fs-out* f)
          r))))
 
 (defun file-size (f)
   (declare (type u32 f))
-  (wrap 64 (max 0 (if (= (aref *file-is-host* f) 1)
-                      (host-file-size (aref *file-h* f))
-                      (host-fs-size (aref *file-h* f))))))
+  (if (= (aref *file-size-valid* f) 1)
+      (aref *file-size-cache* f)
+      (let ((sz (wrap 64 (max 0 (if (= (aref *file-is-host* f) 1)
+                                    (host-file-size (aref *file-h* f))
+                                    (host-fs-size (aref *file-h* f)))))))
+        (declare (type u64 sz))
+        (setf (aref *file-size-cache* f) sz
+              (aref *file-size-valid* f) 1)
+        sz)))
 
 (defun file-read (f off dst size)
   "up to SIZE bytes of file F at OFF into the wide space at DST (OFF and
@@ -908,27 +920,36 @@
       ((= (logand (aref *file-mode* f) 1) 0) rc-fs-read-unpermitted)
       ((= size 0) rc-ok)
       ((> off end) rc-fs-out-of-range)
-      (t (let ((n (min size (- end off))) (done 0) (top *stage-top*) (buf (stage-alloc fs-chunk))
-               (h (aref *file-h* f)) (is-host (aref *file-is-host* f)) (r rc-ok))
-           (declare (type u64 n done) (type u32 h r) (type u8 is-host))
-           (when (= is-host 0) (host-fs-seek h off 0))
-           (loop while (< done n) do
-             (let ((got (if (= is-host 1)
-                            (host-file-read h (+ off done) buf (wrap 32 (min fs-chunk (- n done))))
-                            (host-fs-read h buf (min fs-chunk (- n done))))))
-               (declare (type (signed-byte 64) got))
-               (cond ((< got 0) (setq r rc-fs-usable-space-not-enough n done))
-                     ((= got 0) (setq n done))
-                     (t (copy-to-wide buf (+ dst done) (wrap 64 got))
-                        (setq done (+ done got))))))
-           (setq *stage-top* top)
-           (setq *fs-out* done)
-           r)))))
+      (t (let ((n (min size (- end off))))
+           (declare (type u64 n))
+           (if (= n 0)
+               rc-ok
+               (let ((done 0) (top *stage-top*) (buf (stage-alloc (wrap 32 (min fs-chunk n))))
+                     (h (aref *file-h* f)) (is-host (aref *file-is-host* f)) (r rc-ok))
+                 (declare (type u64 done) (type u32 top buf h r) (type u8 is-host))
+                 (if (= buf 0)
+                     (setq r rc-fs-usable-space-not-enough)
+                     (progn
+                       (when (= is-host 0) (host-fs-seek h off 0))
+                       (loop while (< done n) do
+                         (let ((got (if (= is-host 1)
+                                        (host-file-read h (+ off done) buf (wrap 32 (min fs-chunk (- n done))))
+                                        (host-fs-read h buf (min fs-chunk (- n done))))))
+                           (declare (type (signed-byte 64) got))
+                           (cond ((< got 0) (setq r rc-fs-usable-space-not-enough n done))
+                                 ((= got 0) (setq n done))
+                                 (t (host-wmem-copy-from-flat (+ dst done) buf (wrap 32 got))
+                                    (setq done (+ done got))))))))
+                 (setq *stage-top* top)
+                 (setq *fs-out* done)
+                 r)))))))
 
 (defun copy-from-wide (src dst n)
   "N bytes of the wide space at SRC to the flat space at DST"
   (declare (type u64 src n) (type u32 dst))
-  (dotimes (i n) (mem-write 8 (+ dst i) (wr8 (+ src i)))))
+  (when (> n 0)
+    (host-wmem-copy-to-flat dst src (wrap 32 n)))
+  nil)
 
 (defun file-write (f off src size)
   "SIZE bytes of the wide space at SRC into file F at OFF (checked) -> a result"
@@ -937,20 +958,29 @@
     ((= (logand (aref *file-mode* f) 2) 0) rc-fs-write-unpermitted)
     ((> size (- #xFFFFFFFFFFFFFFFF off)) rc-fs-out-of-range)
     ((= size 0) rc-ok)
-    ((and (> (+ off size) (file-size f)) (= (logand (aref *file-mode* f) 4) 0))
-     rc-fs-file-extension-without-open-mode-allow-append)
-    (t (let ((done 0) (top *stage-top*) (buf (stage-alloc fs-chunk)) (h (aref *file-h* f)) (r rc-ok))
-         (declare (type u64 done) (type u32 h r))
-         (host-fs-seek h off 0)
-         (loop while (and (< done size) (= r rc-ok)) do
-           (let ((k (min fs-chunk (- size done))))
-             (declare (type u64 k))
-             (copy-from-wide (+ src done) buf k)
-             (if (/= (host-fs-write h buf k) k)
-                 (setq r rc-fs-usable-space-not-enough)
-                 (setq done (+ done k)))))
-         (setq *stage-top* top)
-         r))))
+    (t (let ((cur (file-size f)))
+         (declare (type u64 cur))
+         (if (and (> (+ off size) cur) (= (logand (aref *file-mode* f) 4) 0))
+             rc-fs-file-extension-without-open-mode-allow-append
+             (let ((done 0) (top *stage-top*) (buf (stage-alloc (wrap 32 (min fs-chunk size))))
+                   (h (aref *file-h* f)) (r rc-ok))
+               (declare (type u64 done) (type u32 top buf h r))
+               (if (= buf 0)
+                   (setq r rc-fs-usable-space-not-enough)
+                   (progn
+                     (host-fs-seek h off 0)
+                     (loop while (and (< done size) (= r rc-ok)) do
+                       (let ((k (min fs-chunk (- size done))))
+                         (declare (type u64 k))
+                         (copy-from-wide (+ src done) buf k)
+                         (if (/= (host-fs-write h buf k) k)
+                             (setq r rc-fs-usable-space-not-enough)
+                             (setq done (+ done k)))))
+                     (when (and (> done 0) (> (+ off done) cur))
+                       (setf (aref *file-size-cache* f) (+ off done)
+                             (aref *file-size-valid* f) 1))))
+               (setq *stage-top* top)
+               r))))))
 
 (defun file-flush (f)
   (declare (type u32 f) (ignorable f))
@@ -961,7 +991,9 @@
   (declare (type u32 f) (type u64 size))
   (cond ((= (logand (aref *file-mode* f) 2) 0) rc-fs-write-unpermitted)
         ((< (host-fs-ftruncate (aref *file-h* f) size) 0) rc-fs-usable-space-not-enough)
-        (t rc-ok)))
+        (t (setf (aref *file-size-cache* f) size
+                 (aref *file-size-valid* f) 1)
+           rc-ok)))
 
 (defun file-close (f)
   (declare (type u32 f))
@@ -969,7 +1001,8 @@
     (if (= (aref *file-is-host* f) 1)
         (host-file-close (aref *file-h* f))
         (host-fs-close (aref *file-h* f)))
-    (setf (aref *file-used* f) 0 (aref *file-is-host* f) 0 (aref *file-fss* f) fs-none))
+    (setf (aref *file-used* f) 0 (aref *file-is-host* f) 0 (aref *file-fss* f) fs-none
+          (aref *file-size-valid* f) 0 (aref *file-size-cache* f) 0))
   nil)
 
 ;;; ---- directories --------------------------------------------------------------------------

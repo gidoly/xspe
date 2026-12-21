@@ -180,6 +180,20 @@
                    (progn (host-wmem-write8 a 0) (setq i (+ i 1))))))
     nil))
 
+(defhost host-wmem-copy-from-flat ((dst (unsigned-byte 64)) (src (unsigned-byte 32)) (n (unsigned-byte 32)))
+    (unsigned-byte 32)
+  (dotimes (i n)
+    (host-wmem-write8 (ldb (byte 64 0) (+ dst i))
+                      (host-mem-read8 (ldb (byte 32 0) (+ src i)))))
+  n)
+
+(defhost host-wmem-copy-to-flat ((dst (unsigned-byte 32)) (src (unsigned-byte 64)) (n (unsigned-byte 32)))
+    (unsigned-byte 32)
+  (dotimes (i n)
+    (host-mem-write8 (ldb (byte 32 0) (+ dst i))
+                     (host-wmem-read8 (ldb (byte 64 0) (+ src i)))))
+  n)
+
 (defhost host-fmem-share ((from (unsigned-byte 32)) (size (unsigned-byte 32))) nil nil)
 
 (defhost host-fmem-display ((from (unsigned-byte 32)) (size (unsigned-byte 32))) nil nil)

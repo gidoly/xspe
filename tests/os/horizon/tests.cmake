@@ -370,6 +370,9 @@ xspe_lower_run(lower_horizon_sysdata horizon_sysdata ${XSPE_CORE} ${XSPE_LIB} ${
 # a RomFS of more than 4096 files, its tables sized when the folder is read
 xspe_eval_test(horizon_fs_big ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/fsbig.lisp)
+# bulk flat<->wide copy, wide zeroing, and open-file size cache (src/core/mem.lisp, src/os/horizon/fs/)
+xspe_eval_test(horizon_fs_bulk ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${hz_t}/fs_bulk.lisp)
 # the services a program opens at its boot (src/os/horizon/service): time, acc, am and hid through
 # sm, each answer checked against ScarletNX's (svcmsg.lisp's CHECK lines); bsd's sockets on the network state's
 # loop backend; ldn and mii as Amberlith asks them; apm, nfp, aoc and pctl (misc); nifm and sfdnsres offline (net);

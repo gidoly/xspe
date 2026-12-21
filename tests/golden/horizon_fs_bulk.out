@@ -1,0 +1,10 @@
+zero-len from=0 to=0 flat=AA wide=55
+multipage-roundtrip-and-zero ok=1
+create=0 open=0 valid-before=0 size0=16 valid-after=1
+write-ext=0 size1=116
+read-back=0 got=100 match=1
+overwrite=0 size2=116
+shrink=0 size3=64
+grow=0 size4=200
+after-close valid=0
+[exit 0]

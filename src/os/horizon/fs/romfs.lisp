@@ -70,7 +70,7 @@
 (defconstant +romfs-dump+ 3)             ; the program's NCA's, read in place (src/os/horizon/loader/dump.lisp)
 (defconstant romfs-game-max 512)         ; the game folder's path
 (defconstant romfs-path-max 4096)        ; a host path below the game folder
-(defconstant romfs-chunk #x10000)        ; a read's piece, through the staging area
+(defconstant romfs-chunk #x200000)       ; a read's piece, through the staging area (2 MiB)
 (defconstant rom-none #xFFFFFFFF)
 (defconstant rom-dir-entry #x18)
 (defconstant rom-file-entry #x20)
@@ -274,59 +274,58 @@
 (defun romfs-dump-to-wide (off dst size)
   "SIZE bytes of the dump's RomFS at OFF into wide DST -> 0, or -1 on read error."
   (declare (type u64 off dst size))
-  (let ((top *stage-top*) (buf (stage-alloc romfs-chunk)) (o off) (d dst) (left size) (r 0))
-    (declare (type u32 top buf) (type u64 o d left) (type (signed-byte 32) r))
-    (if (= buf 0)
-        (progn (zero-wide dst size) (setq r -1))
-        (loop while (> left 0) do
-          (let ((n (min romfs-chunk left)))
-            (declare (type u64 n))
-            (if (= (dump-romfs-read o buf (wrap 32 n)) 0)
-                (copy-to-wide buf d n)
-                (progn (zero-wide d n) (setq r -1)))
-            (setq o (+ o n) d (+ d n) left (- left n)))))
-    (setq *stage-top* top)
-    r))
+  (if (= size 0)
+      0
+      (let ((top *stage-top*) (buf (stage-alloc (wrap 32 (min romfs-chunk size))))
+            (o off) (d dst) (left size) (r 0))
+        (declare (type u32 top buf) (type u64 o d left) (type (signed-byte 32) r))
+        (if (= buf 0)
+            (progn (zero-wide dst size) (setq r -1))
+            (loop while (> left 0) do
+              (let ((n (min romfs-chunk left)))
+                (declare (type u64 n))
+                (if (= (dump-romfs-read o buf (wrap 32 n)) 0)
+                    (copy-to-wide buf d n)
+                    (progn (zero-wide d n) (setq r -1)))
+                (setq o (+ o n) d (+ d n) left (- left n)))))
+        (setq *stage-top* top)
+        r)))
 
 (defun copy-to-wide (src dst n)
   "N bytes of the flat space at SRC to the wide space at DST"
   (declare (type u32 src) (type u64 dst n))
-  ;; Align the wide stores so no word straddles the address-space wrap.
-  ;; Both spaces use the same byte order here, including on a big-endian host.
-  (let ((i 0))
-    (declare (type u64 i))
-    (loop while (and (< i n) (/= (logand (+ dst i) 7) 0)) do
-      (ww8 (+ dst i) (mem-read 8 (+ src i)))
-      (setq i (+ i 1)))
-    (loop while (>= (- n i) 8) do
-      (ww64 (+ dst i) (mem-read 64 (+ src i) :le))
-      (setq i (+ i 8)))
-    (loop while (< i n) do
-      (ww8 (+ dst i) (mem-read 8 (+ src i)))
-      (setq i (+ i 1)))))
+  (when (> n 0)
+    (host-wmem-copy-from-flat dst src (wrap 32 n)))
+  nil)
 
 (defun zero-wide (dst n)
   (declare (type u64 dst n))
-  (dotimes (i n) (ww8 (+ dst i) 0)))
+  (when (> n 0)
+    (host-wmem-zero dst n))
+  nil)
 
 (defun host-file-to-wide (h off dst n)
   "N bytes of host file H at OFF into the wide space at DST, through the
    staging area -> 0, or -1 when part of it could not be read (that part 0)"
   (declare (type u32 h) (type u64 off dst n))
-  (let ((top *stage-top*) (buf (stage-alloc romfs-chunk)) (done 0) (r 0))
-    (declare (type u64 done) (type (signed-byte 32) r))
-    (loop while (< done n) do
-      (let* ((k (min romfs-chunk (- n done)))
-             (got (host-file-read h (+ off done) buf (wrap 32 k))))
-        (declare (type u64 k) (type (signed-byte 64) got))
-        (if (= got k)
-            (copy-to-wide buf (+ dst done) k)
-            (progn (when (> got 0) (copy-to-wide buf (+ dst done) (wrap 64 got)))
-                   (zero-wide (+ dst done (max got 0)) (- k (wrap 64 (max got 0))))
-                   (setq r -1)))
-        (setq done (+ done k))))
-    (setq *stage-top* top)
-    r))
+  (if (= n 0)
+      0
+      (let ((top *stage-top*) (buf (stage-alloc (wrap 32 (min romfs-chunk n)))) (done 0) (r 0))
+        (declare (type u32 top buf) (type u64 done) (type (signed-byte 32) r))
+        (if (= buf 0)
+            (progn (zero-wide dst n) (setq r -1))
+            (loop while (< done n) do
+              (let* ((k (min romfs-chunk (- n done)))
+                     (got (host-file-read h (+ off done) buf (wrap 32 k))))
+                (declare (type u64 k) (type (signed-byte 64) got))
+                (if (= got k)
+                    (copy-to-wide buf (+ dst done) k)
+                    (progn (when (> got 0) (copy-to-wide buf (+ dst done) (wrap 64 got)))
+                           (zero-wide (+ dst done (max got 0)) (- k (wrap 64 (max got 0))))
+                           (setq r -1)))
+                (setq done (+ done k)))))
+        (setq *stage-top* top)
+        r)))
 
 ;;; ---- the folder counted, then listed ------------------------------------------------------
 
