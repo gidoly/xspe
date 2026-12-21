@@ -17,14 +17,16 @@
 ;;;;                            IY1 (4), IY2 (5)
 ;;;;       008  HW_IPC_ARMMSG   Starlet -> Broadway IPC reply physical address
 ;;;;       00C  HW_IPC_ARMCTRL  Starlet-side control (read-only mirror)
-;;;;       010  HW_TIMER        free-running counter at 243 MHz / 128 (~1.898 MHz)
+;;;;       010  HW_TIMER        free-running counter at 243 MHz / 128 (~1.898 MHz); write sets offset
 ;;;;       014  HW_ALARM        alarm compare register (kept as written)
 ;;;;       030  HW_PPCIRQFLAG   Hollywood IRQ flags to Broadway (W1C; bit 30 IPC)
 ;;;;       034  HW_PPCIRQMASK   Hollywood IRQ mask; raises PI +INT-ACR+ (bit 14)
 ;;;;       038  HW_ARMIRQFLAG, 03C HW_ARMIRQMASK (kept as written)
 ;;;;       060  HW_AHBPROT      AHB access protection (default FFFFFFFFh)
 ;;;;       0C0-0FC  GPIO registers (kept as written)
+;;;;       190  HW_CLOCKS       system clocks control (kept as written; UNVERIFIED)
 ;;;;       194  HW_RESETS       system resets (default FFFFFFFFh)
+;;;;       198  HW_COMPAT       compatibility flags (kept as written; UNVERIFIED)
 ;;;;       214  HW_VERSION      Hollywood revision (00000021h)
 ;;;;   - Minimal synchronous IOS HLE over IPC (commands 1..7: Open, Close, Read,
 ;;;;     Write, Seek, Ioctl, Ioctlv) serving /dev/es, /dev/stm/immediate,
@@ -58,8 +60,9 @@
 (defconstant +ios-dev-oh0+ 15)
 
 (declaim (type u32 *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
-               *hw-alarm* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
-               *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-ahbprot* *hw-resets*
+               *hw-timer-off* *hw-alarm* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
+               *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-ahbprot*
+               *hw-clocks* *hw-resets* *hw-compat*
                *ipc-requests* *ios-said*
                *ipc-reply-head* *ipc-reply-tail* *ipc-reply-count*
                *stm-led-mode* *stm-led-flash* *stm-vi-dim*
@@ -72,13 +75,16 @@
 (defparameter *ipc-ppcctrl* 0)
 (defparameter *ipc-armmsg* 0)
 (defparameter *ipc-armctrl* 0)
+(defparameter *hw-timer-off* 0)
 (defparameter *hw-alarm* 0)
 (defparameter *hw-ppc-irq-flag* 0)
 (defparameter *hw-ppc-irq-mask* 0)
 (defparameter *hw-arm-irq-flag* 0)
 (defparameter *hw-arm-irq-mask* 0)
 (defparameter *hw-ahbprot* #xFFFFFFFF)
+(defparameter *hw-clocks* 0)
 (defparameter *hw-resets* #xFFFFFFFF)
+(defparameter *hw-compat* 0)
 (defparameter *ipc-requests* 0)
 (defparameter *ios-said* 0)
 (defparameter *ipc-reply-head* 0)
@@ -104,9 +110,9 @@
 (defun hw-reset ()
   "power-on state of Hollywood registers, IPC reply queue and IOS modules"
   (setq *ipc-ppcmsg* 0 *ipc-ppcctrl* 0 *ipc-armmsg* 0 *ipc-armctrl* 0
-        *hw-alarm* 0 *hw-ppc-irq-flag* 0 *hw-ppc-irq-mask* 0
+        *hw-timer-off* 0 *hw-alarm* 0 *hw-ppc-irq-flag* 0 *hw-ppc-irq-mask* 0
         *hw-arm-irq-flag* 0 *hw-arm-irq-mask* 0
-        *hw-ahbprot* #xFFFFFFFF *hw-resets* #xFFFFFFFF
+        *hw-ahbprot* #xFFFFFFFF *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
         *ipc-requests* 0 *ios-said* 0
         *ipc-reply-head* 0 *ipc-reply-tail* 0 *ipc-reply-count* 0
         *stm-led-mode* 0 *stm-led-flash* 0 *stm-vi-dim* 0
@@ -543,7 +549,7 @@
         ((= off #x004) *ipc-ppcctrl*)
         ((= off #x008) *ipc-armmsg*)
         ((= off #x00C) *ipc-armctrl*)
-        ((= off #x010) (wrap 32 (floor *now* +hw-timer-div+)))
+        ((= off #x010) (wrap 32 (+ *hw-timer-off* (ash (ppu-timebase) -5))))
         ((= off #x014) *hw-alarm*)
         ((= off #x030) *hw-ppc-irq-flag*)
         ((= off #x034) *hw-ppc-irq-mask*)
@@ -551,7 +557,9 @@
         ((= off #x03C) *hw-arm-irq-mask*)
         ((= off #x060) *hw-ahbprot*)
         ((and (>= off #x0C0) (< off #x100)) (aref *hw-gpio* (ash (- off #x0C0) -2)))
+        ((= off #x190) *hw-clocks*)
         ((= off #x194) *hw-resets*)
+        ((= off #x198) *hw-compat*)
         ((= off #x214) #x00000021)      ; Hollywood revision 2.1
         (t (io-unknown +dev-hw+ off 32 0 0) 0)))
 
@@ -601,6 +609,7 @@
            (hw-update-irqs)))
         ((= off #x008) (setq *ipc-armmsg* v))
         ((= off #x00C) (setq *ipc-armctrl* v))
+        ((= off #x010) (setq *hw-timer-off* (wrap 32 (- v (ash (ppu-timebase) -5)))))
         ((= off #x014) (setq *hw-alarm* v))
         ((= off #x030)
          (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* v))
@@ -612,7 +621,9 @@
         ((= off #x03C) (setq *hw-arm-irq-mask* v))
         ((= off #x060) (setq *hw-ahbprot* v))
         ((and (>= off #x0C0) (< off #x100)) (setf (aref *hw-gpio* (ash (- off #x0C0) -2)) v))
+        ((= off #x190) (setq *hw-clocks* v))
         ((= off #x194) (setq *hw-resets* v))
+        ((= off #x198) (setq *hw-compat* v))
         (t (io-unknown +dev-hw+ off 32 1 v)))
   nil)
 

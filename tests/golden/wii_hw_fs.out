@@ -1,0 +1,5 @@
+hw-regs: timer 0/10/00001000/00001005 clk 0/000000A5 compat 0/00005A3C ver 00000021
+fs-attr: mk 0 wr 8 cl 0 sa 0 ga 0 uid 00001234 gid 5678 perm 3/1/2 attr 0A
+fs-ops: rn 0 old FFFFFF96 rd 8 1122334455667788 cl 0 del 0 gone FFFFFF96 del2 FFFFFF96 rn2 FFFFFF96 fscl 0
+hw-fs-done: unknown 0 unmapped 0
+[exit 0]

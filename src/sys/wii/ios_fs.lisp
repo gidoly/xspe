@@ -581,8 +581,8 @@
     ((= ioctl #x07)                     ; ISFS_DELETE
      (if (= in-pa 0)
          +fs-einval+
-         (let ((dir-len (nand-load-path-a in-pa))
-               (slot (nand-find-a)))
+         (let* ((dir-len (nand-load-path-a in-pa))
+                (slot (nand-find-a)))
            (declare (type u32 dir-len slot))
            (if (= slot #xFFFFFFFF)
                +fs-enoent+
