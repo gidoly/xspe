@@ -149,7 +149,7 @@
   "the init microcode's mail, once the DSP runs (HALT clear)"
   (when (and (= *dsp-init-mail* 1) (not (logbitp 2 *dspcr*)))
     (setq *dsp-init-mail* 0)
-    (dsp-send-mail #x80544348))
+    (dsp-mail-push #x80544348))
   nil)
 
 (defun dsp-control-read ()

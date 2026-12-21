@@ -5,11 +5,11 @@ mb-in-lo: 00544348 sent=1
 mb-in-2: 4DD10000 sent=2
 mb-out-halt: csr=0404 out=00000000
 mb-out-hi: 8054 8054 lo=4348 after=00544348
-ar-busy: pre=0280 kept=0280 dsp=0
-ar-masked: csr=00A0 pi=00010000 dsp=0
-ar-en: csr=00E0 pi=00010040 dsp=1
-ar-clr: csr=00C0 pi=00010000 dsp=0
-ar-back: data=DEADBEEF csr=00E0 dsp=1
+ar-busy: pre=0200 kept=0200 dsp=0
+ar-masked: csr=0020 pi=00010000 dsp=0
+ar-en: csr=0060 pi=00010040 dsp=1
+ar-clr: csr=0040 pi=00010000 dsp=0
+ar-back: data=DEADBEEF csr=0060 dsp=1
 dspint-masked: csr=0080 dsp=0
 dspint-en: csr=0180 dsp=1
 w1c-aid: csr=01A0 dsp=1
@@ -17,7 +17,7 @@ w1c-dsp: csr=0120 dsp=0
 ar-reen: csr=0060 dsp=1
 ar-reclr: csr=0040 dsp=0
 aid-gate: off=0 on=1 latched=0008 off2=0 clr=0000 dsp=0
-res: csr=0480 dsp=0 mail=80544348
+res: csr=0400 dsp=0 mail=80544348
 init-boot: DCD10000 csr=0180 dsp=1 resume=5CD10000 rcsr=0100 rdsp=0
 fifo: 91112222(0180) B3334444(0180) D5556666 empty=5555
 ucode: ax=DCD10002 z1=F3551111 z2=88881111

@@ -20,7 +20,7 @@ si: type 09000000, CSR 80010300; channel 1: CSR A0010302 SR 00080000
 si: SR 20080000, INBUF 00808080 80800000, SR after the read 00080000
 dsp: control 0404, 131 ticks later 0004; mail 8054 4348, then 0054
 aram: mode 0001
-aram: control 02C0, 64 cycles later 00E0, PI cause 00010040; back: 01010101 02020202 10101010
+aram: control 0240, 64 cycles later 0060, PI cause 00010040; back: 01010101 02020202 10101010
 ai: control 0000000F after 0.1 s, count 48000 after 1 s
 di: cover 00000001
 gc: bus +C007000: a 32-bit read is not described, it gives 0 (pc 00000000)
