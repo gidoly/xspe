@@ -57,6 +57,7 @@ GetSharedFontInOrderOfPriority: 0 00000001 00000006
 ok: every type in order, with its offset and size
 GetSharedFontInOrderOfPriorityForSystem, a buffer of 4: 0 00000001 00000004
 ok: as many as the smallest buffer holds
+ok: pl-in-order with null buffer returns 0
 
 ---- the built-in fonts
 GetBuiltInFontSharedMemory: 0 01100000 handles 20003

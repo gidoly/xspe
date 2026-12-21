@@ -69,6 +69,8 @@
   "every type in order into the three buffers, as many as the smallest holds -> their count"
   (declare (type (unsigned-byte 64) codes codes-size offsets offsets-size sizes sizes-size))
   (pl-make)
+  (when (or (= codes 0) (= offsets 0) (= sizes 0))
+    (return-from pl-in-order 0))
   (let ((n (min +pl-fonts+ (ash codes-size -2) (ash offsets-size -2) (ash sizes-size -2))))
     (declare (type (unsigned-byte 64) n))
     (dotimes (i n)

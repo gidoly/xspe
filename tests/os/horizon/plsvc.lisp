@@ -71,6 +71,11 @@
 (check "as many as the smallest buffer holds"
        (in-order 6 "GetSharedFontInOrderOfPriorityForSystem, a buffer of 4" 4)
        (list 1 4 '(0 1 2 3 #xFF #xFF) '(8 28 28 48 #xFF #xFF) '(10 11 11 13 #xFF #xFF)))
+(check "pl-in-order with null buffer returns 0"
+       (list (os.horizon.service::pl-in-order 0 24 *offs* 24 *lens* 24)
+             (os.horizon.service::pl-in-order *codes* 24 0 24 *lens* 24)
+             (os.horizon.service::pl-in-order *codes* 24 *offs* 24 0 24))
+       '(0 0 0))
 
 (format t "~%---- the built-in fonts~%")
 (request 4 2000 '())
