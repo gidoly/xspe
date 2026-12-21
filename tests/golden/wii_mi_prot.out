@@ -1,0 +1,7 @@
+mi-rst: sum=0 pi-mi=0
+mi-rgn: 0100-01FF 0200-02FF 0300-03FF 0400-04FF type=00AA
+mi-addr: mar=0001 lo=5678 hi=1234
+mi-irq: icr=0005 pi0=0 miss=0 hit=1 icr1=0004 ack1=0 hit2=1 icr2=0000 ack2=0
+mi-bus-rst: pre=1 post=0 imr=0000 icr=0000 rgn0=0000
+err: unmapped=0 unknown=0
+[exit 0]

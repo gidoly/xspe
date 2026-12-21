@@ -24,8 +24,9 @@
 ;;;;
 ;;;; Any other physical address is not described: counted, said the first
 ;;;; time (64 places at most), a read gives 0. The MI's registers
-;;;; (0C004000h, the memory protection) are kept as written: no region is
-;;;; protected (a gap).
+;;;; (0C004000h) are kept as written, with MI_IMR (1Ch) and MI_ICR (1Eh,
+;;;; W1C) routed to PI +INT-MI+ (bit 7); protection faults are not
+;;;; enforced yet (a gap).
 ;;;;
 ;;;; Every access to MEM1 here, the CPU's loads, stores and fetches and the
 ;;;; DMAs', first checks the 4 KiB pages it lands on for copies GX keeps on
@@ -46,8 +47,39 @@
 (defparameter *gc-unmapped* 0)         ; accesses no device answered
 (defparameter *bat-said* 0)
 
+(defun mi-update-irq ()
+  "drive PI +INT-MI+ (bit 7) from MI_IMR (1Ch) & MI_ICR (1Eh)"
+  (pi-set +int-mi+ (if (/= (logand (aref *mi-regs* #x0E) (aref *mi-regs* #x0F)) 0) 1 0))
+  nil)
+
+(defun mi-raise-irq (bits)
+  "latch BITS into MI_ICR (1Eh) and update PI +INT-MI+"
+  (declare (type u16 bits))
+  (setf (aref *mi-regs* #x0F) (logior (aref *mi-regs* #x0F) bits))
+  (mi-update-irq)
+  nil)
+
+(defun mi-read16 (off)
+  (declare (type u32 off))
+  (if (< off #x80)
+      (aref *mi-regs* (ash off -1))
+      (progn (io-unknown +dev-mi+ off 16 0 0) 0)))
+
+(defun mi-write16 (off v)
+  (declare (type u32 off) (type u16 v))
+  (if (< off #x80)
+      (case off
+        (#x1C (setf (aref *mi-regs* #x0E) v)
+              (mi-update-irq))
+        (#x1E (setf (aref *mi-regs* #x0F) (logandc2 (aref *mi-regs* #x0F) v))
+              (mi-update-irq))
+        (t (setf (aref *mi-regs* (ash off -1)) v)))
+      (io-unknown +dev-mi+ off 16 1 v))
+  nil)
+
 (defun bus-reset ()
   (dotimes (i 64) (setf (aref *mi-regs* i) 0))
+  (mi-update-irq)
   (setq *gc-unmapped* 0 *bat-said* 0)
   nil)
 
@@ -68,7 +100,7 @@
       (#x0C000 (cp-read16 off))
       (#x0C001 (pe-read16 off))
       (#x0C002 (vi-read16 off))
-      (#x0C004 (if (< off #x80) (aref *mi-regs* (ash off -1)) (progn (io-unknown +dev-mi+ off 16 0 0) 0)))
+      (#x0C004 (mi-read16 off))
       (#x0C005 (dsp-read16 off))
       (t (unmapped pa 16 0 0) 0))))
 
@@ -80,7 +112,7 @@
       (#x0C000 (cp-write16 off v))
       (#x0C001 (pe-write16 off v))
       (#x0C002 (vi-write16 off v))
-      (#x0C004 (if (< off #x80) (setf (aref *mi-regs* (ash off -1)) v) (io-unknown +dev-mi+ off 16 1 v)))
+      (#x0C004 (mi-write16 off v))
       (#x0C005 (dsp-write16 off v))
       (t (unmapped pa 16 1 v))))
   nil)

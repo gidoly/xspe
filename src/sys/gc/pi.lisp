@@ -28,6 +28,7 @@
 (defconstant +int-exi+ #x10)
 (defconstant +int-ai+ #x20)
 (defconstant +int-dsp+ #x40)
+(defconstant +int-mi+ #x80)
 (defconstant +int-vi+ #x100)
 (defconstant +int-pe-token+ #x200)
 (defconstant +int-pe-finish+ #x400)
