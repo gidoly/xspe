@@ -1,0 +1,21 @@
+ok RTC reset defaults
+ok RTC_BUSY (04h) stays 0 (RO)
+ok RTC_SHADOW_SECONDS (0Ch) stays 0 before ms read
+ok reading ms (08h) returns 400 and latches seconds into SHADOW_SECONDS (0Ch)
+ok RTC_SHADOW_SECONDS (0Ch) ignores writes (RO)
+ok RTC_SHADOW_SECONDS stays latched until next ms read
+ok SEC_ALARM0 (14h) latches bit 0 while masked (no LIC/GIC IRQ)
+ok unmasking SEC_ALARM0 raises LIC IRQ 2 and GIC SPI 2 (IRQ 34)
+ok W1C clears SEC_ALARM0 and deasserts LIC/GIC
+ok before MSEC_ALARM0 and SEC_ALARM1: no IRQ
+ok MSEC_ALARM0 (1Ch) sets bit 2 and raises LIC/GIC
+ok W1C clears MSEC_ALARM0 and deasserts LIC/GIC
+ok SEC_ALARM1 (18h) sets bit 1 and raises LIC/GIC
+ok W1C clears SEC_ALARM1 and deasserts LIC/GIC
+ok both SEC_ALARM0 and SEC_ALARM1 pending raises LIC/GIC
+ok W1C bit 0 leaves SEC_ALARM1 pending and LIC/GIC asserted
+ok W1C bit 1 clears remaining alarm and deasserts LIC/GIC
+ok soc-reset clears alarms, mask, status, shadow, and IRQ lines
+ok zero unmapped accesses
+nx_rtc_alarm: all passed
+[exit 0]
