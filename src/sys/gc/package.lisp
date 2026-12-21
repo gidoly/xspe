@@ -19,7 +19,8 @@
     ;; the boot (dol.lisp)
     #:dol-load #:dol-boot #:*dol-entry*
     ;; the disc interface (di.lisp)
-    #:*di-fh* #:*di-size* #:*di-buf* #:*di-hdr-buf* #:di-mount-handle #:di-unmount #:di-disc-present-p
+    #:*di-fh* #:*di-size* #:*di-buf* #:*di-hdr-buf* #:*di-sec-buf* #:*di-sec-cache* #:+wii-common-key+
+    #:di-mount-handle #:di-unmount #:di-disc-present-p
     ;; the picture (present.lisp)
     #:gc-frame-hash #:gc-show #:*hash-every* #:*present-every* #:xfb-picture-size #:xfb-pixel
     ;; GPU presenter hooks (gpuvk.lisp when XSPE_GPU_HAS_VK, else gpugen.lisp)

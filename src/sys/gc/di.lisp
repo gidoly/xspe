@@ -32,6 +32,11 @@
 
 (defconstant +di-buf-size+ 4096)
 (defconstant +gcm-magic+ #xC2339F3D)
+(defconstant +wii-magic+ #x5D1C9EA3)
+(defconstant +wii-part-table-off+ #x40000)
+(defconstant +wii-cluster-raw+ #x8000)
+(defconstant +wii-cluster-hdr+ #x400)
+(defconstant +wii-cluster-data+ #x7C00)
 
 (defconstant +di-sr-brk+ #x01)
 (defconstant +di-sr-de-mask+ #x02)
@@ -51,17 +56,46 @@
 (defconstant +di-err-invalid-field+ #x052400)
 
 (declaim (type (simple-array (unsigned-byte 32) (10)) *di-regs*)
+         (type (simple-array (unsigned-byte 8) (16)) +wii-common-key+ *wii-title-key*)
          (type s32 *di-fh*)
-         (type u64 *di-size*)
-         (type u32 *di-buf* *di-hdr-buf* *di-error*)
-         (type u8 *di-said*))
+         (type u64 *di-size* *wii-part-off* *wii-part-data-off* *wii-part-data-size* *wii-part-tmd-off*)
+         (type u32 *di-buf* *di-hdr-buf* *di-sec-buf* *di-sec-cache* *di-error*
+               *wii-part-tmd-size* *wii-title-id-hi* *wii-title-id-lo*)
+         (type u8 *di-said* *wii-disc-p* *wii-no-crypt* *wii-part-open*))
+(defparameter +wii-common-key+
+  (make-array 16 :element-type '(unsigned-byte 8)
+              :initial-contents '(#xEB #xE4 #x2A #x22 #x5E #x85 #x93 #xE4
+                                  #x48 #xD9 #xC5 #x45 #x73 #x81 #xAA #xF7)))
 (defparameter *di-regs* (make-array 10 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *di-fh* -1)                ; open host handle of the mounted disc image, or -1
 (defparameter *di-size* 0)               ; size in bytes of the mounted disc image
 (defparameter *di-buf* 0)                ; 4 KiB staging buffer for chunked DMA reads
 (defparameter *di-hdr-buf* 0)            ; 1088-byte staging buffer for boot.bin and DOL headers
+(defparameter *di-sec-buf* 0)            ; 33 KiB (#x8100) staging buffer for Wii cluster decrypt & partition meta
+(defparameter *di-sec-cache* #xFFFFFFFF) ; cached Wii cluster index, or FFFFFFFFh
 (defparameter *di-error* 0)              ; latched 24-bit drive error for REQUEST_ERROR (E0h)
 (defparameter *di-said* 0)               ; 1 once an unknown DI command has been logged
+(defparameter *wii-disc-p* 0)            ; 1 when a Wii disc image is mounted
+(defparameter *wii-no-crypt* 0)          ; 1 when disc header 61h disables partition encryption
+(defparameter *wii-part-open* 0)         ; 1 when a Wii partition is open
+(defparameter *wii-part-off* 0)          ; physical disc offset of the open partition
+(defparameter *wii-part-data-off* 0)     ; physical disc offset of open partition's data clusters
+(defparameter *wii-part-data-size* 0)    ; physical byte size of open partition's data area
+(defparameter *wii-part-tmd-off* 0)      ; physical disc offset of open partition's TMD
+(defparameter *wii-part-tmd-size* 0)     ; byte size of open partition's TMD
+(defparameter *wii-title-key* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *wii-title-id-hi* 0)       ; high 32 bits of open partition's Title ID
+(defparameter *wii-title-id-lo* 0)       ; low 32 bits of open partition's Title ID
+
+(defun wii-disc-reset ()
+  "clear Wii disc and open-partition state"
+  (setq *di-sec-cache* #xFFFFFFFF
+        *wii-disc-p* 0 *wii-no-crypt* 0 *wii-part-open* 0
+        *wii-part-off* 0 *wii-part-data-off* 0 *wii-part-data-size* 0
+        *wii-part-tmd-off* 0 *wii-part-tmd-size* 0
+        *wii-title-id-hi* 0 *wii-title-id-lo* 0)
+  (dotimes (i 16) (setf (aref *wii-title-key* i) 0))
+  nil)
 
 (defun di-disc-present-p ()
   "is a disc image currently mounted in the drive?"
@@ -87,6 +121,7 @@
   (setf (aref *di-regs* 1) +di-cvr-open+
         (aref *di-regs* 9) 1)            ; DICFG: hardware default
   (setq *di-error* 0 *di-said* 0)
+  (wii-disc-reset)
   (when (= *di-buf* 0) (setq *di-buf* (stage-alloc +di-buf-size+)))
   (when (= *di-hdr-buf* 0) (setq *di-hdr-buf* (stage-alloc #x440)))
   (pi-set +int-di+ 0)
@@ -97,6 +132,7 @@
   (when (>= *di-fh* 0)
     (host-file-close (wrap 32 *di-fh*))
     (setq *di-fh* -1 *di-size* 0 *rvz-stride* 0))
+  (wii-disc-reset)
   (setf (aref *di-regs* 1) (logior (aref *di-regs* 1) +di-cvr-open+ +di-cvr-int+))
   (di-update-irq)
   nil)
@@ -107,6 +143,7 @@
   (when (and (>= *di-fh* 0) (/= *di-fh* h))
     (host-file-close (wrap 32 *di-fh*)))
   (setq *di-fh* h *di-size* size *rvz-stride* 0 *di-error* +di-err-none+)
+  (wii-disc-reset)
   (when (= *di-hdr-buf* 0) (setq *di-hdr-buf* (stage-alloc #x440)))
   (let ((hu (wrap 32 h)))
     (declare (type u32 hu))
@@ -115,7 +152,12 @@
       (setq *di-size* (rvz-open hu size))
       (when (= *di-size* 0)
         (di-unmount)
-        (return-from di-mount-handle nil))))
+        (return-from di-mount-handle nil)))
+    (when (and (= +gc-wii+ 1)
+               (= (di-image-read hu 0 *di-hdr-buf* #x80) #x80)
+               (= (mem-read 32 (+ *di-hdr-buf* #x18)) +wii-magic+))
+      (setq *wii-disc-p* 1
+            *wii-no-crypt* (if (/= (mem-read 8 (+ *di-hdr-buf* #x61)) 0) 1 0))))
   (setf (aref *di-regs* 1) (logandc2 (aref *di-regs* 1) +di-cvr-open+))
   (di-update-irq)
   t)
@@ -148,6 +190,147 @@
   (if (or (< *di-fh* 0) (> disc-off *di-size*) (> len (- *di-size* disc-off)))
       -1
       (di-dma-read-handle (wrap 32 *di-fh*) disc-off mar len)))
+
+;;; ---- Wii encrypted partition table, title-key decryption and cluster streaming --------------
+
+(defun wii-open-partition (part-off)
+  "open Wii partition at physical disc offset PART-OFF, decrypt its title key -> 0 or -1"
+  (declare (type u64 part-off))
+  (when (or (< *di-fh* 0) (> part-off *di-size*) (> #x2C0 (- *di-size* part-off)))
+    (return-from wii-open-partition -1))
+  (when (= *di-sec-buf* 0) (setq *di-sec-buf* (stage-alloc #x8100)))
+  (setq *di-sec-cache* #xFFFFFFFF)
+  (let* ((hu (wrap 32 *di-fh*))
+         (got (di-image-read hu part-off *di-sec-buf* #x2C0)))
+    (declare (type u32 hu) (type s64 got))
+    (when (/= got #x2C0) (return-from wii-open-partition -1))
+    (let* ((tmd-size (mem-read 32 (+ *di-sec-buf* #x2A4)))
+           (tmd-rel (ash (the u64 (mem-read 32 (+ *di-sec-buf* #x2A8))) 2))
+           (data-rel (ash (the u64 (mem-read 32 (+ *di-sec-buf* #x2B8))) 2))
+           (data-size (ash (the u64 (mem-read 32 (+ *di-sec-buf* #x2BC))) 2))
+           (tmd-off (+ part-off tmd-rel))
+           (data-off (+ part-off data-rel))
+           (iv-ea (+ *di-sec-buf* #x8000))
+           (key-ea (+ *di-sec-buf* #x8010)))
+      (declare (type u32 tmd-size iv-ea key-ea)
+               (type u64 tmd-rel data-rel data-size tmd-off data-off))
+      (when (or (= data-size 0) (> data-off *di-size*) (> data-size (- *di-size* data-off)))
+        (return-from wii-open-partition -1))
+      (when (and (> tmd-size 0) (or (> tmd-off *di-size*) (> (the u64 tmd-size) (- *di-size* tmd-off))))
+        (return-from wii-open-partition -1))
+      ;; IV = 8-byte Title ID (ticket + 1DCh) followed by 8 zero bytes
+      (dotimes (i 8)
+        (mem-write 8 (+ iv-ea i) (mem-read 8 (+ *di-sec-buf* #x1DC i)))
+        (mem-write 8 (+ iv-ea 8 i) 0))
+      ;; Encrypted Title Key (ticket + 1BFh, 16 bytes) decrypted with Wii common key
+      (dotimes (i 16)
+        (mem-write 8 (+ key-ea i) (mem-read 8 (+ *di-sec-buf* #x1BF i))))
+      (aes-set-key-table +wii-common-key+ 0 128)
+      (aes-set-iv iv-ea)
+      (aes-cbc-decrypt key-ea 16)
+      (dotimes (i 16) (setf (aref *wii-title-key* i) (mem-read 8 (+ key-ea i))))
+      (setq *wii-title-id-hi* (mem-read 32 (+ *di-sec-buf* #x1DC))
+            *wii-title-id-lo* (mem-read 32 (+ *di-sec-buf* #x1E0))
+            *wii-part-off* part-off
+            *wii-part-tmd-off* tmd-off
+            *wii-part-tmd-size* tmd-size
+            *wii-part-data-off* data-off
+            *wii-part-data-size* data-size
+            *wii-part-open* 1
+            *di-sec-cache* #xFFFFFFFF)
+      0)))
+
+(defun wii-find-data-partition ()
+  "scan Wii partition table at 40000h for the first DATA (type 0) partition -> physical offset or 0"
+  (when (or (< *di-fh* 0) (< *di-size* (+ +wii-part-table-off+ #x20)))
+    (return-from wii-find-data-partition 0))
+  (when (= *di-sec-buf* 0) (setq *di-sec-buf* (stage-alloc #x8100)))
+  (let* ((hu (wrap 32 *di-fh*))
+         (tbl (+ *di-sec-buf* #x8000))
+         (ent (+ *di-sec-buf* #x8020)))
+    (declare (type u32 hu tbl ent))
+    (when (/= (di-image-read hu +wii-part-table-off+ tbl #x20) #x20)
+      (return-from wii-find-data-partition 0))
+    (dotimes (g 4 0)
+      (let* ((cnt (mem-read 32 (+ tbl (* 8 g))))
+             (off (ash (the u64 (mem-read 32 (+ tbl (* 8 g) 4))) 2))
+             (lim (min cnt 16)))
+        (declare (type u32 cnt lim) (type u64 off))
+        (dotimes (j lim)
+          (let ((eoff (+ off (* (the u64 j) 8))))
+            (declare (type u64 eoff))
+            (when (and (<= (+ eoff 8) *di-size*)
+                       (= (di-image-read hu eoff ent 8) 8))
+              (let ((poff (ash (the u64 (mem-read 32 ent)) 2))
+                    (ptype (mem-read 32 (+ ent 4))))
+                (declare (type u64 poff) (type u32 ptype))
+                (when (and (= ptype 0) (>= poff +wii-part-table-off+) (< poff *di-size*))
+                  (return-from wii-find-data-partition poff))))))))))
+
+(defun wii-fetch-cluster (cluster)
+  "read and decrypt Wii partition cluster CLUSTER into *DI-SEC-BUF* -> 0 or -1"
+  (declare (type u32 cluster))
+  (when (= *di-sec-cache* cluster) (return-from wii-fetch-cluster 0))
+  (when (or (< *di-fh* 0) (= *wii-part-open* 0)) (return-from wii-fetch-cluster -1))
+  (when (= *di-sec-buf* 0) (setq *di-sec-buf* (stage-alloc #x8100)))
+  (let* ((rel (* (the u64 cluster) +wii-cluster-raw+))
+         (raw-off (+ *wii-part-data-off* rel)))
+    (declare (type u64 rel raw-off))
+    (when (or (> (+ rel +wii-cluster-raw+) *wii-part-data-size*)
+              (> (+ raw-off +wii-cluster-raw+) *di-size*))
+      (return-from wii-fetch-cluster -1))
+    (let ((got (di-image-read (wrap 32 *di-fh*) raw-off *di-sec-buf* +wii-cluster-raw+)))
+      (declare (type s64 got))
+      (when (/= got +wii-cluster-raw+)
+        (setq *di-sec-cache* #xFFFFFFFF)
+        (return-from wii-fetch-cluster -1)))
+    (when (= *wii-no-crypt* 0)
+      ;; IV is raw ciphertext bytes 3D0h..3DFh of the cluster header (before touching hash block)
+      (aes-set-key-table *wii-title-key* 0 128)
+      (aes-set-iv (+ *di-sec-buf* #x3D0))
+      (aes-cbc-decrypt (+ *di-sec-buf* +wii-cluster-hdr+) +wii-cluster-data+))
+    (setq *di-sec-cache* cluster)
+    0))
+
+(defun wii-part-read (log-off dst len)
+  "read LEN decrypted bytes from logical offset LOG-OFF of the open Wii partition into staging DST -> 0 or -1"
+  (declare (type u64 log-off) (type u32 dst len))
+  (when (or (< *di-fh* 0) (= *wii-part-open* 0)) (return-from wii-part-read -1))
+  (let ((done 0))
+    (declare (type u32 done))
+    (loop
+      (when (>= done len) (return 0))
+      (let* ((cur (+ log-off (the u64 done)))
+             (cluster (wrap 32 (floor cur +wii-cluster-data+)))
+             (in-off (wrap 32 (mod cur +wii-cluster-data+)))
+             (chunk (min (- len done) (- +wii-cluster-data+ in-off))))
+        (declare (type u64 cur) (type u32 cluster in-off chunk))
+        (when (/= (wii-fetch-cluster cluster) 0) (return -1))
+        (let ((src (+ *di-sec-buf* +wii-cluster-hdr+ in-off)))
+          (declare (type u32 src))
+          (dotimes (i chunk)
+            (mem-write 8 (+ dst done i) (mem-read 8 (+ src i)))))
+        (setq done (+ done chunk))))))
+
+(defun wii-part-dma-read (log-off mar len)
+  "stream LEN decrypted bytes from logical offset LOG-OFF of the open Wii partition into physical RAM at MAR -> 0 or -1"
+  (declare (type u64 log-off) (type u32 mar len))
+  (when (or (< *di-fh* 0) (= *wii-part-open* 0)) (return-from wii-part-dma-read -1))
+  (let ((done 0))
+    (declare (type u32 done))
+    (loop
+      (when (>= done len) (return 0))
+      (let* ((cur (+ log-off (the u64 done)))
+             (cluster (wrap 32 (floor cur +wii-cluster-data+)))
+             (in-off (wrap 32 (mod cur +wii-cluster-data+)))
+             (chunk (min (- len done) (- +wii-cluster-data+ in-off))))
+        (declare (type u64 cur) (type u32 cluster in-off chunk))
+        (when (/= (wii-fetch-cluster cluster) 0) (return -1))
+        (let ((src (+ *di-sec-buf* +wii-cluster-hdr+ in-off)))
+          (declare (type u32 src))
+          (dotimes (i chunk)
+            (gc-write8 (+ mar done i) (mem-read 8 (+ src i)))))
+        (setq done (+ done chunk))))))
 
 (defun di-finish-ok ()
   (setf (aref *di-regs* 7) (logandc2 (aref *di-regs* 7) 1)

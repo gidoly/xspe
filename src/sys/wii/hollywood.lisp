@@ -140,26 +140,94 @@
       (progn (setf (aref *ios-fd-kind* fd) +ios-dev-none+) 0)
       +ipc-einval+))
 
-(defun ios-handle-ioctl (kind ioctl out-pa out-len)
+(defun ios-handle-di-ioctl (ioctl in-pa in-len out-pa out-len)
+  "IOS_IOCTL handler for /dev/di (returns 1 on success, 2 on drive error)"
+  (declare (type u32 ioctl in-pa in-len out-pa out-len))
+  (case ioctl
+    (#x12                               ; DVDLowInquiry
+     (when (and (/= out-pa 0) (>= out-len 32))
+       (dotimes (i 8) (gc-write32 (+ out-pa (* 4 i)) 0))
+       (gc-write32 out-pa #x00000002)
+       (gc-write32 (+ out-pa 4) #x20080714))
+     1)
+    (#x70                               ; DVDLowReadDiskID
+     (if (and (di-disc-present-p) (/= out-pa 0) (>= out-len 32)
+              (= (di-dma-read 0 out-pa 32) 0))
+         (progn (setq *di-error* +di-err-none+) 1)
+         (progn (setq *di-error* +di-err-out-of-range+) 2)))
+    (#x71                               ; DVDLowRead (decrypted from open Wii partition)
+     (if (and (/= in-pa 0) (>= in-len 12) (/= out-pa 0))
+         (let* ((n (gc-read32 (+ in-pa 4)))
+                (log-off (ash (the u64 (gc-read32 (+ in-pa 8))) 2)))
+           (declare (type u32 n) (type u64 log-off))
+           (if (and (<= n out-len) (= (wii-part-dma-read log-off out-pa n) 0))
+               (progn (setq *di-error* +di-err-none+) 1)
+               (progn (setq *di-error* +di-err-out-of-range+) 2)))
+         +ipc-einval+))
+    (#x7A                               ; DVDLowGetCoverRegister
+     (when (and (/= out-pa 0) (>= out-len 4))
+       (gc-write32 out-pa (aref *di-regs* 1)))
+     1)
+    (#x86                               ; DVDLowClearCoverInterrupt
+     (setf (aref *di-regs* 1) (logandc2 (aref *di-regs* 1) +di-cvr-int+))
+     (di-update-irq)
+     1)
+    (#x88                               ; DVDLowGetCoverStatus (2 = disc inserted, 1 = open)
+     (when (and (/= out-pa 0) (>= out-len 4))
+       (gc-write32 out-pa (if (di-disc-present-p) 2 1)))
+     1)
+    (#x8A                               ; DVDLowReset
+     (setq *di-error* +di-err-none+)
+     1)
+    (#x8C                               ; DVDLowClosePartition
+     (setq *wii-part-open* 0 *di-sec-cache* #xFFFFFFFF)
+     1)
+    (#x8D                               ; DVDLowUnencryptedRead (raw disc read)
+     (if (and (/= in-pa 0) (>= in-len 12) (/= out-pa 0))
+         (let* ((n (gc-read32 (+ in-pa 4)))
+                (disc-off (ash (the u64 (gc-read32 (+ in-pa 8))) 2)))
+           (declare (type u32 n) (type u64 disc-off))
+           (if (and (<= n out-len) (= (di-dma-read disc-off out-pa n) 0))
+               (progn (setq *di-error* +di-err-none+) 1)
+               (progn (setq *di-error* +di-err-out-of-range+) 2)))
+         +ipc-einval+))
+    (#x95                               ; DVDLowGetStatusRegister
+     (when (and (/= out-pa 0) (>= out-len 4))
+       (gc-write32 out-pa (aref *di-regs* 0)))
+     1)
+    (#x96                               ; DVDLowGetControlRegister
+     (when (and (/= out-pa 0) (>= out-len 4))
+       (gc-write32 out-pa (aref *di-regs* 7)))
+     1)
+    (#xAB                               ; DVDLowSeek
+     (if (and (di-disc-present-p) (/= in-pa 0) (>= in-len 8)
+              (<= (ash (the u64 (gc-read32 (+ in-pa 4))) 2) *di-size*))
+         (progn (setq *di-error* +di-err-none+) 1)
+         (progn (setq *di-error* +di-err-out-of-range+) 2)))
+    (#xE0                               ; DVDLowRequestError
+     (when (and (/= out-pa 0) (>= out-len 4))
+       (gc-write32 out-pa *di-error*))
+     (setq *di-error* +di-err-none+)
+     1)
+    (#xE3                               ; DVDLowStopMotor
+     1)
+    (t
+     (when (= (logand *ios-said* 2) 0)
+       (setq *ios-said* (logior *ios-said* 2))
+       (say 1 "wii: /dev/di IOS_IOCTL " (hex ioctl 4) " is not implemented"))
+     +ipc-einval+)))
+
+(defun ios-handle-ioctl (kind ioctl in-pa in-len out-pa out-len)
   "minimal IOS_IOCTL handler for device KIND"
-  (declare (type u8 kind) (type u32 ioctl out-pa out-len))
+  (declare (type u8 kind) (type u32 ioctl in-pa in-len out-pa out-len))
   (case kind
     (2                                  ; /dev/stm/*
      (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
      0)
     (3                                  ; /dev/fs
      +fs-enoent+)
-    (4                                  ; /dev/di (returns 1 on success)
-     (cond ((= ioctl #x12)              ; DVDLowGetCoverRegister
-            (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
-            1)
-           ((= ioctl #x88)              ; DVDLowGetStatusRegister
-            (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
-            1)
-           ((= ioctl #xE0)              ; DVDLowGetVersion
-            (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa #x20080714))
-            1)
-           (t 1)))
+    (4                                  ; /dev/di
+     (ios-handle-di-ioctl ioctl in-pa in-len out-pa out-len))
     (t
      (when (= (logand *ios-said* 2) 0)
        (setq *ios-said* (logior *ios-said* 2))
@@ -189,7 +257,9 @@
                   +ipc-einval+))
              ((= ioctl #x20)            ; ES_GETTITLEID
               (if (and (> out-cnt 0) (>= out0-len 8))
-                  (progn (gc-write32 out0-pa 0) (gc-write32 (+ out0-pa 4) 0) 0)
+                  (progn (gc-write32 out0-pa *wii-title-id-hi*)
+                         (gc-write32 (+ out0-pa 4) *wii-title-id-lo*)
+                         0)
                   +ipc-einval+))
              (t
               (when (= (logand *ios-said* 4) 0)
@@ -197,6 +267,38 @@
                 (say 1 "wii: /dev/es IOS_IOCTLV " (hex ioctl 4) " is not implemented"))
               +ipc-einval+)))
       (3 +fs-enoent+)
+      (4                                ; /dev/di
+       (if (and (= ioctl #x8B) (> in-cnt 0))  ; DVDLowOpenPartition
+           (let* ((in0-pa (gc-read32 vec-pa))
+                  (in0-len (gc-read32 (+ vec-pa 4))))
+             (declare (type u32 in0-pa in0-len))
+             (if (and (/= in0-pa 0) (>= in0-len 8))
+                 (let ((part-off (ash (the u64 (gc-read32 (+ in0-pa 4))) 2)))
+                   (declare (type u64 part-off))
+                   (if (= (wii-open-partition part-off) 0)
+                       (progn
+                         (when (and (> out-cnt 0) (/= out0-pa 0) (> out0-len 0) (> *wii-part-tmd-size* 0))
+                           (let ((n (min out0-len *wii-part-tmd-size*)))
+                             (declare (type u32 n))
+                             (di-dma-read *wii-part-tmd-off* out0-pa n)))
+                         (when (> out-cnt 1)
+                           (let* ((out1-off (* 8 (+ in-cnt 1)))
+                                  (out1-pa (gc-read32 (+ vec-pa out1-off)))
+                                  (out1-len (gc-read32 (+ vec-pa out1-off 4))))
+                             (declare (type u32 out1-off out1-pa out1-len))
+                             (when (and (/= out1-pa 0) (>= out1-len 4))
+                               (gc-write32 out1-pa 0))))
+                         (setq *di-error* +di-err-none+)
+                         1)
+                       (progn
+                         (setq *di-error* +di-err-out-of-range+)
+                         2)))
+                 +ipc-einval+))
+           (progn
+             (when (= (logand *ios-said* 4) 0)
+               (setq *ios-said* (logior *ios-said* 4))
+               (say 1 "wii: /dev/di IOS_IOCTLV " (hex ioctl 4) " is not implemented"))
+             +ipc-einval+)))
       (t
        (when (= (logand *ios-said* 4) 0)
          (setq *ios-said* (logior *ios-said* 4))
@@ -233,7 +335,7 @@
 
 (defwii-ios 6 "IOS_Ioctl" :ret :i32
   :args ((ioctl :u32) (in-pa :addr) (in-len :u32) (out-pa :addr) (out-len :u32))
-  (if (/= kind +ios-dev-none+) (ios-handle-ioctl kind ioctl out-pa out-len) +ipc-einval+))
+  (if (/= kind +ios-dev-none+) (ios-handle-ioctl kind ioctl in-pa in-len out-pa out-len) +ipc-einval+))
 
 (defwii-ios 7 "IOS_Ioctlv" :ret :i32
   :args ((ioctl :u32) (in-cnt :u32) (out-cnt :u32) (vec-pa :addr))
@@ -338,12 +440,15 @@
     (when (or (= (mem-read 32 #x3100) 0) (= (mem-read 32 #x3100) +mem1-size+))
       (mem-write 32 #x3100 +mem1-size+)                          ; MEM1 physical size
       (mem-write 32 #x3104 +mem1-size+)                          ; MEM1 simulated size
-      (mem-write 32 #x3108 #x817FEFF0)                           ; MEM1 arena end
+      (mem-write 32 #x3108 (if (= *gcm-boot* 1) *gcm-arena-hi* #x817FEFF0)) ; MEM1 arena end
       (mem-write 32 #x3118 +mem2-size+)                          ; MEM2 physical size (64 MiB)
       (mem-write 32 #x311C +mem2-size+)                          ; MEM2 simulated size
       (mem-write 32 #x3120 #x93400000)                           ; MEM2 arena end (below IOS)
       (mem-write 32 #x3124 #x90000800)                           ; MEM2 arena start
       (mem-write 32 #x3128 #x933E0000)                           ; MEM2 usable end
       (mem-write 32 #x3140 #x003A1920)                           ; IOS58 v6432
+      (when (= *gcm-boot* 1)
+        (mem-write 32 #x3180 (mem-read 32 0))                    ; GameID word
+        (mem-write 32 #x3184 #x80000000))                        ; disc boot flag
       (mem-write 32 #x3188 #x003A1920)))
   nil)

@@ -1,0 +1,13 @@
+wii: disc 425984 bytes, part 00050000, dol 00002800, fst 00003800 (64 bytes), entry 80004000
+boot: rc 0 entry 80004000 id 524D4745 magic 5D1C9EA3 bss 00000000
+lowmem: arenaLo 80005020 arenaHi 817FDFC0 fst 817FFFC0/40 bi2 817FDFC0 wii3108 817FDFC0 wii3180 524D4745 80000000
+tables: fst 01000000 5A5AA5A5, bi2 sim 01800000 country 1
+guest: fd 0 read-rc 1 close-rc 0 data CAFE0000 CAFE0003 CAFE0004 CAFE000F
+di-inq: rc 1 00000002 20080714
+di-id: rc 1 524D4745 30310000 5D1C9EA3
+di-ctl: cvr 1/0 st 1/2 misc 1 1 1 1 1
+di-raw: rc 1 cnt 1 tbl 00040020
+di-seek: ok 1 bad 2 err 1/00052100 cleared 1/00000000
+di-part: close 1 closed-read 2 open 1 tmd 00010001 00010000-524D4745 es 0 read 1/524D4745
+es-tid: rc 0 tid 00010000-524D4745 unknown 0 unmapped 0
+[exit 0]
