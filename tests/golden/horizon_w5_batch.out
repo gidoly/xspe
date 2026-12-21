@@ -231,6 +231,10 @@ sm GetServiceHandle es: 0
 es ImportTicket: 0
 es CountCommon: 0 00000001
 ok: es CountCommonTicket
+es ListCommonNull: 0 00000000
+ok: es ListCommonTicketRightsIds null buf0 -> ok, 0
+es ListCommonValid: 0 00000001
+ok: es ListCommonTicketRightsIds valid -> 1
 es TicketSize: 0 00000020 00000000
 ok: es GetCommonTicketSize
 es DeleteTicket: 0

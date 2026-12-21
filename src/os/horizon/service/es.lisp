@@ -72,7 +72,7 @@
 
 (defun es-list-tkt (pers buf buf-size out-raw)
   (declare (type (signed-byte 32) pers) (type (unsigned-byte 64) buf buf-size) (type (unsigned-byte 32) out-raw))
-  (let ((cap (floor buf-size 16)) (written 0))
+  (let ((cap (if (= buf 0) 0 (min es-tkt-max (floor buf-size 16)))) (written 0))
     (declare (type (unsigned-byte 32) cap written))
     (sysmisc-zero-buf buf buf-size)
     (dotimes (i es-tkt-max)
@@ -444,7 +444,8 @@
 (defipc-command "nn::es::IETicketService" 28 "ListPrepurchaseRecordRightsIds"
   :buffers ((buf0 #x6))
   :outs ((out-raw (bytes #x4 4)))
-  (let ((cap (floor buf0-size 16)) (written 0))
+  (let ((cap (if (= buf0 0) 0 (min es-pp-max (floor buf0-size 16)))) (written 0))
+    (declare (type (unsigned-byte 32) cap written))
     (sysmisc-zero-buf buf0 buf0-size)
     (dotimes (i es-pp-max)
       (when (and (= (aref *es-pp-used* i) 1) (< written cap))
