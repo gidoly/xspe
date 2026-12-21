@@ -35,14 +35,14 @@
   (dotimes (i +lp2p-accept-max+) (setf (aref *lp2p-accept-ids* i) 0))
   nil)
 
-(defun lp2p-copy-to-buf (arr len buf buf-size)
-  (declare (type (simple-array (unsigned-byte 8) (*)) arr)
+(defun lp2p-copy-to-buf (kind len buf buf-size)
+  (declare (type (unsigned-byte 8) kind)
            (type (unsigned-byte 32) len)
            (type (unsigned-byte 64) buf buf-size))
   (sysmisc-zero-buf buf buf-size)
   (let ((n (if (= buf 0) 0 (min len (wrap 32 (min buf-size #xFFFFFFFF))))))
     (declare (type (unsigned-byte 32) n))
-    (dotimes (i n) (ww8 (+ buf i) (aref arr i)))
+    (dotimes (i n) (ww8 (+ buf i) (if (= kind 0) (aref *lp2p-adv-data* i) (aref *lp2p-group-info* i))))
     n))
 
 (defipc-interface "nn::lp2p::detail::ISfService" :prefix "si-lp2p-isfservice" :fallback "stub_ok")
@@ -138,20 +138,20 @@
 (defipc-command "nn::lp2p::detail::ISfServiceMonitor" 280 "GetAdvertiseData"
   :buffers ((buf0 #x22))
   :outs ((out-raw (bytes #x4 4)))
-  (out-put out-raw 4 (lp2p-copy-to-buf *lp2p-adv-data* *lp2p-adv-len* buf0 buf0-size)) rc-ok)
+  (out-put out-raw 4 (lp2p-copy-to-buf 0 *lp2p-adv-len* buf0 buf0-size)) rc-ok)
 
 (defipc-command "nn::lp2p::detail::ISfServiceMonitor" 281 "GetAdvertiseData2"
   :buffers ((buf0 #x22))
   :outs ((out-raw (bytes #x4 4)))
-  (out-put out-raw 4 (lp2p-copy-to-buf *lp2p-adv-data* *lp2p-adv-len* buf0 buf0-size)) rc-ok)
+  (out-put out-raw 4 (lp2p-copy-to-buf 0 *lp2p-adv-len* buf0 buf0-size)) rc-ok)
 
 (defipc-command "nn::lp2p::detail::ISfServiceMonitor" 288 "GetGroupInfo"
   :buffers ((buf0 #x32))
-  (lp2p-copy-to-buf *lp2p-group-info* *lp2p-group-len* buf0 buf0-size) rc-ok)
+  (lp2p-copy-to-buf 1 *lp2p-group-len* buf0 buf0-size) rc-ok)
 
 (defipc-command "nn::lp2p::detail::ISfServiceMonitor" 296 "GetGroupInfo2"
   :buffers ((buf0 #x32) (buf1 #x31))
-  (lp2p-copy-to-buf *lp2p-group-info* *lp2p-group-len* buf0 buf0-size) rc-ok)
+  (lp2p-copy-to-buf 1 *lp2p-group-len* buf0 buf0-size) rc-ok)
 
 (defipc-command "nn::lp2p::detail::ISfServiceMonitor" 304 "GetGroupOwner"
   :outs ((out-raw (bytes #x80 8)))
@@ -184,7 +184,7 @@
 
 (defipc-command "nn::lp2p::monitor::detail::ISfMonitorService" 288 "GetGroupInfo"
   :buffers ((buf0 #x32))
-  (lp2p-copy-to-buf *lp2p-group-info* *lp2p-group-len* buf0 buf0-size) rc-ok)
+  (lp2p-copy-to-buf 1 *lp2p-group-len* buf0 buf0-size) rc-ok)
 
 (defipc-command "nn::lp2p::monitor::detail::ISfMonitorService" 320 "GetLinkLevel"
   :outs ((out-raw (bytes #x4 4)))

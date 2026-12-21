@@ -388,7 +388,10 @@
         (request 4 272 '())
         (check "lp2p stateful group/adv/role/link"
                (list rc-r role1 rc-l lvl1 rc-a alen aw0 (ask lpm "lp2p GetRole" 1) (logand (reply32 0) #xFF))
-               '(0 1 0 3 0 4 #x41424344 0 0)))))
+               '(0 1 0 3 0 4 #x41424344 0 0))
+        (unless (and (= (os.horizon.service::lp2p-copy-to-buf 0 0 0 0) 0)
+                     (= (os.horizon.service::lp2p-copy-to-buf 1 0 0 0) 0))
+          (error "lp2p-copy-to-buf kind dispatch mismatch")))))
   (os.horizon.kernel::ww32 (+ +buf+ #x1780) #x6F6C6568)
   (os.horizon.kernel::ww32 (+ +buf+ #x17C0) 0)
   (request 4 1 '() :x (list (list (+ +buf+ #x1780) 4)) :c (list (list (+ +buf+ #x17C0) 4)))
