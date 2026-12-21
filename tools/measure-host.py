@@ -650,7 +650,7 @@ def run_step_isameas(repo_root: Path, out_dir: Path, host: dict[str, Any], args:
     if shutil.which("ninja"):
         cfg_cmd.extend(["-G", "Ninja"])
     bld_cmd = [cmake, "--build", str(bld), "--target", "isameas"]
-    out_file = f"src/isa/{isa}/cost/{name}.lisp" if isa == "x86" else f"src/isa/a64/model/{name}.lisp"
+    out_file = f"src/isa/{isa}/cost/{name}.lisp" if isa == "x86" else f"src/isa/arm/a64/model/{name}.lisp"
 
     if args.dry_run:
         return {"status": "dry-run", "commands": [fmt_cmd(cfg_cmd), fmt_cmd(bld_cmd)], "output_file": out_file}

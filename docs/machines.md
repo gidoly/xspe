@@ -153,7 +153,7 @@ is in the last group, and `xmb` says so.
 
 Work that more than one skeleton waits on, so it is worth doing once:
 
-- **ARM models of `src/isa/a32`:** ARMv3 (`arm7di`: `threedo`, `dc` AICA), ARMv4T (`arm7tdmi`: `gba`, `nds`
+- **ARM models of `src/isa/arm/a32`:** ARMv3 (`arm7di`: `threedo`, `dc` AICA), ARMv4T (`arm7tdmi`: `gba`, `nds`
   ARM7), ARMv5TE (`arm946e`: `nds`/`ctr` ARM9), ARMv5TEJ (`arm926ej`: `wii` Starlet, `wiiu` Starbuck, `zeebo`)
   and ARMv6K (`arm11`: `ctr`) are there; ARM920T (`ngage`) and ARM1136EJ-S (`zeebo`) remain to come.
 - **The 32-bit PowerPC 750 of `src/isa/ppc`** (paired singles and OEA) has `gekko` (`src/sys/gc`), `broadway`

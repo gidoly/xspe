@@ -137,7 +137,8 @@ xspe_switch(boot-direct VAR XSPE_BOOT_DIRECT
 # is refused the switch off.
 include(${CMAKE_CURRENT_LIST_DIR}/recpairs.cmake)
 foreach(guest ${XSPE_MACHINE_REC})
-    if(NOT guest IN_LIST XSPE_GUESTS)
+    if(NOT guest IN_LIST XSPE_GUESTS
+       AND NOT ("arm" IN_LIST XSPE_GUESTS AND guest IN_LIST XSPE_ARM_MODES))
         message(FATAL_ERROR "XSPE_MACHINE_REC names ${guest}, which is not a guest of ${xspe_machine_path} "
             "(XSPE_GUESTS: ${XSPE_GUESTS}; src/sys/${xspe_machine_path}/machine.cmake)")
     endif()
@@ -167,7 +168,7 @@ xspe_switch(cbc-native VAR XSPE_CBC_NATIVE
 xspe_switch(mips-bus VAR XSPE_MIPS_BUS
     DOC "the MIPS models' loads, stores and fetches go through the machine's memory map (src/isa/mips/bus.lisp)")
 xspe_switch(a32-bus VAR XSPE_A32_BUS
-    DOC "AArch32's loads, stores and fetches go through the machine's memory map (src/isa/a32/bus.lisp)")
+    DOC "AArch32's loads, stores and fetches go through the machine's memory map (src/isa/arm/a32/bus.lisp)")
 xspe_switch(m68k-bus VAR XSPE_M68K_BUS
     DOC "the 680x0's reads, writes, fetches and interrupt acknowledges go through the machine's memory map (src/isa/m68k/bus.lisp)")
 xspe_switch(i386-bus VAR XSPE_I386_BUS
@@ -805,7 +806,7 @@ endif()
 xspe_switch(audio-free VAR XSPE_AUDIO_FREE
     DOC "no wait for the audio device in the build (XSPE_AUDIO_PACE=free): a full ring drops the period; a device host plays only when KIT_AUDIO names it")
 xspe_switch(a64-cas VAR XSPE_A64_CAS DEFAULT ${XSPE_THREADS_HOST}
-    DOC "A64's store-exclusives are host compare-and-swaps and its LSE atomics host atomics (src/isa/a64/ldst.lisp, lse.lisp): on with threads-host")
+    DOC "A64's store-exclusives are host compare-and-swaps and its LSE atomics host atomics (src/isa/arm/a64/ldst.lisp, lse.lisp): on with threads-host")
 xspe_switch(ppc-cas VAR XSPE_PPC_CAS DEFAULT ${XSPE_THREADS_HOST}
     DOC "the PowerPC's store-conditionals are host compare-and-swaps (src/isa/ppc/ldst.lisp): on with threads-host")
 xspe_switch(spu-cas VAR XSPE_SPU_CAS DEFAULT ${XSPE_THREADS_HOST}
@@ -1745,7 +1746,7 @@ if(xspe_host_os_version)
 else()
     set(xspe_host_words "${CMAKE_SYSTEM_NAME} ${xspe_host_cc} ${CMAKE_C_COMPILER_VERSION}")
 endif()
-# the A64 system counter's frequency (CNTFRQ_EL0 and the rate of CNTPCT_EL0, src/isa/a64/sys.lisp): a machine
+# the A64 system counter's frequency (CNTFRQ_EL0 and the rate of CNTPCT_EL0, src/isa/arm/a64/sys.lisp): a machine
 # whose counter is not the Switch's 19.2 MHz sets XSPE_A64_CNTFRQ in its machine.cmake (sys/ounce: 31.25 MHz), the
 # build model's :a64-cntfrq
 set(xspe_cntfrq_lisp)
@@ -1755,7 +1756,7 @@ if(XSPE_A64_CNTFRQ)
     endif()
     set(xspe_cntfrq_lisp " :a64-cntfrq ${XSPE_A64_CNTFRQ}")
 endif()
-# the PAC keys an HLE system gives the A64 CPU (src/isa/a64/pauth.lisp): in mle and hle the system is EL1, and it
+# the PAC keys an HLE system gives the A64 CPU (src/isa/arm/a64/pauth.lisp): in mle and hle the system is EL1, and it
 # gives the values that its EL1 code writes, before EL0 runs. They are constants of the build (the build model's
 # :a64-pac-keys and :a64-pac-enable), which the description folds: no run-time read of a key register. A machine
 # whose system gives keys declares XSPE_A64_PAC_KEYS in its machine.cmake (sys/ounce), empty by default: no keys,

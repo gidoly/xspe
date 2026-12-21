@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The Nintendo Switch (README.md): its CPU runs A64 (src/isa/a64 as a guest,
+# The Nintendo Switch (README.md): its CPU runs A64 and AArch32 (src/isa/arm as a guest,
 # recompiled to x86-64 in hle and mle: the pair a64x86 below), its GPU's channels, engines and
 # SM53 shaders live in src/isa/sm53, and the 3D engine's macro unit runs
 # macros (src/isa/nvmme, before sm53, which uses it). Horizon's shared
@@ -18,7 +18,8 @@ endif()
 if(NOT DEFINED CACHE{XSPE_NVSASS_MODEL})
     set(XSPE_NVSASS_MODEL sm53 CACHE STRING "NVIDIA SASS shader ISA model: src/isa/nvsass/model/<model>.lisp (sm53, sm75..sm121f)")
 endif()
-set(XSPE_GUESTS a64 nvmme nvsass)
+set(XSPE_GUESTS arm nvmme nvsass)
+set(XSPE_ARM_MODES a32 a64)
 set(XSPE_MACHINE_DEV_AREAS dev/gpu/nvgpu)
 set(XSPE_MACHINE_GPUS vk dx12)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A64's, src/rec/a64<host>m.lisp, the program's
@@ -63,18 +64,17 @@ set(XSPE_THREADS_HOST ON)
 set(XSPE_MACHINE_DEVICE_AREAS dev/dev dev/irq/gic dev/bus/i2c dev/bus/spi dev/io/serial dev/net/bt dev/io/gpio dev/video/fb dev/storage/blk dev/storage/sdcard dev/storage/sdhci dev/soc/tegra sys/nx/soc)
 if(XSPE_MODE STREQUAL "lle")
     set(XSPE_MACHINE_REC)
-    list(APPEND XSPE_GUESTS a32)
     set(XSPE_A32_BUS ON)
     set(XSPE_BOOT_DIRECT ON)
     # the ADSP's model first: the code shared by the models outside an instruction (CP15, the exception entry,
-    # src/isa/a32/README.md) is the first's, and only the a9sys has CP15; the BPMP steps as ARM-STEP-OF arm7tdmi.
+    # src/isa/arm/a32/README.md) is the first's, and only the a9sys has CP15; the BPMP steps as ARM-STEP-OF arm7tdmi.
     # A build directory that cached the list before the ADSP (arm7tdmi alone) takes the new one
     if(DEFINED CACHE{XSPE_A32_MODELS} AND "$CACHE{XSPE_A32_MODELS}" STREQUAL "arm7tdmi")
         message(STATUS "XSPE_A32_MODELS: arm7tdmi -> a9sys;arm7tdmi (the APE's ADSP)")
         unset(XSPE_A32_MODELS CACHE)
     endif()
     if(NOT DEFINED CACHE{XSPE_A32_MODELS})
-        set(XSPE_A32_MODELS a9sys arm7tdmi CACHE STRING "AArch32 CPU models: src/isa/a32/model/<model>.lisp, a list (cmake/models.cmake)")
+        set(XSPE_A32_MODELS a9sys arm7tdmi CACHE STRING "AArch32 CPU models: src/isa/arm/a32/model/<model>.lisp, a list (cmake/models.cmake)")
     endif()
     xspe_isa_old_model(a32 XSPE_A32_MODEL)
     if(NOT XSPE_A32_MODELS STREQUAL "a9sys;arm7tdmi")
@@ -83,13 +83,12 @@ if(XSPE_MODE STREQUAL "lle")
             "arm7tdmi (the BPMP) after it (-DXSPE_A32_MODELS=\"a9sys;arm7tdmi\")")
     endif()
     list(APPEND XSPE_MACHINE_DEVICE_AREAS sys/nx/ccplex sys/nx/adsp sys/nx/bpmp)
-    # the CCPLEX's four Cortex-A57s privileged, EL0 to EL3 (src/isa/a64, the model a57; mle and hle: el0)
+    # the CCPLEX's four Cortex-A57s privileged, EL0 to EL3 (src/isa/arm/a64, the model a57; mle and hle: el0)
     if(NOT DEFINED CACHE{XSPE_A64_MODEL})
-        set(XSPE_A64_MODEL a57 CACHE STRING "AArch64 CPU model: src/isa/a64/model/<model>.lisp (el0, a78c, a57)")
+        set(XSPE_A64_MODEL a57 CACHE STRING "AArch64 CPU model: src/isa/arm/a64/model/<model>.lisp (el0, a78c, a57)")
     endif()
 else()
     # 32-bit Horizon programs (NPDM is64 = 0) run AArch32 EL0 on the Cortex-A57 in the low 32 bits of the wide space
-    list(APPEND XSPE_GUESTS a32)
     set(XSPE_A32_WIDE ON)
 endif()
 # the binary only: the entry

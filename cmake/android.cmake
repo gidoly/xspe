@@ -40,7 +40,7 @@ if(xspe_android_err)
 endif()
 xspe_android_host(${XSPE_ANDROID_ABI} xspe_android_host)
 if(xspe_android_host STREQUAL "")
-    message(FATAL_ERROR "XSPE_ANDROID_ABI=${XSPE_ANDROID_ABI}: xspe has no CPU host ISA for 32-bit ARM (src/isa/a32 "
+    message(FATAL_ERROR "XSPE_ANDROID_ABI=${XSPE_ANDROID_ABI}: xspe has no CPU host ISA for 32-bit ARM (src/isa/arm/a32 "
         "is a guest), so no kit; the back ends of this ABI build in tests/android (XSPE_TEST_ANDROID_NDKS)")
 endif()
 if(NOT XSPE_HOST STREQUAL xspe_android_host)

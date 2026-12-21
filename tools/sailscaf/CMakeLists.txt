@@ -32,9 +32,9 @@ if(XSPE_SCARLETNX_DIR)
         COMMAND sailscaf --a64 --roots ${a64_dir}/a64.roots --more-roots ${CMAKE_CURRENT_SOURCE_DIR}/a64.roots
             --names ${CMAKE_CURRENT_SOURCE_DIR}/a64.names
             --overlay ${a64_dir}/nx.sail
-            --enc ${PROJECT_SOURCE_DIR}/src/isa/a64/gen/enc.lisp
-            --stubs ${PROJECT_SOURCE_DIR}/src/isa/a64/gen/stubs.lisp ${a64_dir}/a64.sail
-        COMMENT "Regenerating src/isa/a64/gen/enc.lisp from ScarletNX's a64.sail")
+            --enc ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/gen/enc.lisp
+            --stubs ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/gen/stubs.lisp ${a64_dir}/a64.sail
+        COMMENT "Regenerating src/isa/arm/a64/gen/enc.lisp from ScarletNX's a64.sail")
 endif()
 
 # AArch32 (docs/a32-from-sail.md): sail-arm's instrs32.sail, not in ScarletNX's tree whole (its a32.sail holds only
@@ -48,7 +48,7 @@ if(XSPE_SAIL_ARM_DIR AND XSPE_SAILGEN)
         COMMAND ${XSPE_SAILGEN} --extract ${CMAKE_CURRENT_SOURCE_DIR}/a32.roots -o ${CMAKE_CURRENT_BINARY_DIR}/a32.sail
             ${XSPE_SAIL_ARM_DIR}/arm-v9.4-a/src/instrs32.sail
         COMMAND sailscaf --arm32 --roots ${CMAKE_CURRENT_SOURCE_DIR}/a32.roots
-            --enc ${PROJECT_SOURCE_DIR}/src/isa/a32/gen/enc.lisp
-            --stubs ${PROJECT_SOURCE_DIR}/src/isa/a32/gen/stubs.lisp ${CMAKE_CURRENT_BINARY_DIR}/a32.sail
-        COMMENT "Regenerating src/isa/a32/gen/enc.lisp from sail-arm's instrs32.sail")
+            --enc ${PROJECT_SOURCE_DIR}/src/isa/arm/a32/gen/enc.lisp
+            --stubs ${PROJECT_SOURCE_DIR}/src/isa/arm/a32/gen/stubs.lisp ${CMAKE_CURRENT_BINARY_DIR}/a32.sail
+        COMMENT "Regenerating src/isa/arm/a32/gen/enc.lisp from sail-arm's instrs32.sail")
 endif()

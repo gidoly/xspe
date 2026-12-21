@@ -11,13 +11,14 @@
 set(XSPE_MACHINE_NAME "PlayStation Vita")
 set(XSPE_MACHINE_MAKER "Sony")
 set(XSPE_MACHINE_KIND handheld)
-set(XSPE_GUESTS a32 usse gxm)
+set(XSPE_GUESTS arm usse gxm)
+set(XSPE_ARM_MODES a32)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A32's, src/rec/a32<host>.lisp
 set(XSPE_MACHINE_REC a32)
 # the Vita's CPU model: the Cortex-A9's ARMv7-A, VFPv3-D32 and NEON (src/isa/a32/model/a9.lisp), unless the
 # user's -DXSPE_A32_MODELS says otherwise
 if(NOT DEFINED CACHE{XSPE_A32_MODELS})
-    set(XSPE_A32_MODELS a9 CACHE STRING "AArch32 CPU models: src/isa/a32/model/<model>.lisp, a list (cmake/models.cmake)")
+    set(XSPE_A32_MODELS a9 CACHE STRING "AArch32 CPU models: src/isa/arm/a32/model/<model>.lisp, a list (cmake/models.cmake)")
 endif()
 xspe_isa_old_model(a32 XSPE_A32_MODEL)
 set(XSPE_MACHINE_MODES hle lle)

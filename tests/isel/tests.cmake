@@ -1063,20 +1063,20 @@ endif()
 xspe_eval_test(isel_pica ${XSPE_CORE} ${XSPE_PICA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PICA} ${CMAKE_CURRENT_LIST_DIR}/pica.lisp)
 # the PS1's blend modes matched onto the PICA's blend unit (PICA-BLEND-MATCH): searched, proved by SAT
 xspe_eval_test(isel_picabl ${XSPE_CORE} ${XSPE_PICA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PICA} ${CMAKE_CURRENT_LIST_DIR}/picabl.lisp)
-# AArch32 host tiles derived from src/isa/a32 DEFINSNs (src/isel/a32.lisp): semantic soundness and encode/decode round-trip
-xspe_isa_with_models(isel_a32_host a32 ${PROJECT_SOURCE_DIR}/src/isa/a32 "v7a;v5te" ${XSPE_A32})
+# AArch32 host tiles derived from src/isa/arm/a32 DEFINSNs (src/isel/a32.lisp): semantic soundness and encode/decode round-trip
+xspe_isa_with_models(isel_a32_host a32 ${PROJECT_SOURCE_DIR}/src/isa/arm/a32 "v7a;v5te" ${XSPE_A32})
 # Form and compound tile lengths against the descriptions' encoders.
 xspe_m6502_files(isel_size_m65 "mos6502;w65c816" OFF)
 xspe_eval_test(isel_encoded_size ${XSPE_CORE} ${isel_size_m65} ${isel_a32_host} ${isel_m68kx86_files}
     ${XSPE_M6800} ${XSPE_M6809} ${XSPE_CLIPPER} ${XSPE_MEP} ${XSPE_GBSM83} ${XSPE_Z80}
     ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/encoded-size.lisp)
-xspe_eval_test(isel_a32tiles ${XSPE_CORE} ${isel_a32_host} ${PROJECT_SOURCE_DIR}/src/isa/a32/cost.lisp
+xspe_eval_test(isel_a32tiles ${XSPE_CORE} ${isel_a32_host} ${PROJECT_SOURCE_DIR}/src/isa/arm/a32/cost.lisp
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_A32} ${CMAKE_CURRENT_LIST_DIR}/a32tiles.lisp)
 # AArch32 -> x86-64 (src/isel/a32x86.lisp): the plans of the instructions
 # a32names.lisp lists, checked on samples, the conditions' plans, and each
 # covering proved by SAT (a32x86p.lisp); on the Vita's model, a9, whatever the
 # build's XSPE_A32_MODELS
-xspe_isa_with_models(isel_a32_a9 a32 ${PROJECT_SOURCE_DIR}/src/isa/a32 a9 ${XSPE_A32})
+xspe_isa_with_models(isel_a32_a9 a32 ${PROJECT_SOURCE_DIR}/src/isa/arm/a32 a9 ${XSPE_A32})
 set(isel_a32x86_lisp ${XSPE_CORE} ${isel_a32_a9} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A32X86}
     ${CMAKE_CURRENT_LIST_DIR}/a32h.lisp ${CMAKE_CURRENT_LIST_DIR}/a32names.lisp)
 xspe_eval_test(isel_a32 ${isel_a32x86_lisp} ${CMAKE_CURRENT_LIST_DIR}/a32.lisp)
@@ -1132,7 +1132,7 @@ xspe_eval_test(isel_spux86_avx2 ${XSPE_CORE} ${XSPE_SPU} ${xspe_x86_zen3} ${XSPE
     ${XSPE_ISEL_SPUX86} ${CMAKE_CURRENT_LIST_DIR}/spux86q.lisp)
 # the A64 plans of a fixed sample (*a64-x86-sample*, tests/isel/a64x86.lisp): searched in XSPE_CTIL_WORKERS workers, each test taking as
 # many of ctest's jobs, then each checked on samples and proved
-# A64 host tiles derived from src/isa/a64 DEFINSNs (src/isel/a64.lisp, a64vec.lisp):
+# A64 host tiles derived from src/isa/arm/a64 DEFINSNs (src/isel/a64.lisp, a64vec.lisp):
 # semantic soundness and encode/decode round-trip across integer, scalar FP, and 128-bit NEON tiles
 xspe_eval_test(isel_a64tiles ${XSPE_CORE} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE}
     ${XSPE_ISEL_A64} ${CMAKE_CURRENT_LIST_DIR}/a64tiles.lisp)

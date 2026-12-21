@@ -9,7 +9,7 @@ ARM11 MPCore (ARMv6K) are models of the same description (`a57`, `a9`,
 Android host floors `v5te`, `v7a`, `v7aneon`), a build's in the list
 `XSPE_A32_MODELS` (cmake/models.cmake; the old `XSPE_A32_MODEL` is read as
 its first). The
-description is made as [docs/a32-from-sail.md](../../../docs/a32-from-sail.md)
+description is made as [docs/a32-from-sail.md](../../../../docs/a32-from-sail.md)
 says: the encodings come from the decode clauses of sail-arm's
 `instrs32.sail` (Armv9.4-A, BSD-3-Clause-Clear), and the semantics are
 written by hand in the normalized vocabulary (docs/norm.md) from the stubs.

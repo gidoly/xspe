@@ -31,7 +31,7 @@ endif()
 # resolute's counter
 set(oz_counter ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/ouncebuild.lisp ${XSPE_A64_EL0}
     ${CMAKE_CURRENT_LIST_DIR}/counter.lisp)
-xspe_eval_test(ounce_counter ${oz_counter} ${PROJECT_SOURCE_DIR}/tests/isa/a64/run.lisp)
+xspe_eval_test(ounce_counter ${oz_counter} ${PROJECT_SOURCE_DIR}/tests/isa/arm/a64/run.lisp)
 xspe_lower_run(lower_ounce_counter ounce_counter ${oz_counter})
 # ounce_getinfo, in every build: GetInfo with this machine's parameters (src/sys/ounce/params.lisp), each
 # answer against ScarletNX's (info.lisp), on the kernel files of tests/os/horizon (hz_kernel_ipc) and its

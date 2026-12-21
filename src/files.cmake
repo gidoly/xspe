@@ -322,6 +322,7 @@ endforeach()
 # the ISAs of the guests' programs (cmake/guests.cmake: Direct3D 12's DXIL), before their guests
 include(${PROJECT_SOURCE_DIR}/cmake/guests.cmake)
 xspe_guests_expand(XSPE_GUESTS ${XSPE_GUESTS})
+xspe_guests_sub_isas(XSPE_ISEL_GUESTS ${XSPE_GUESTS})
 # XSPE_OPUS: the Opus decoder (src/lib/opus), which uses LIB. Not an area of every build: the machines and the
 # tests that decode Opus load it after XSPE_LIB.
 set(XSPE_LISP)
@@ -473,10 +474,11 @@ set(XSPE_PRESENT ${XSPE_PRESENT_VK})
 # this list as the reason.
 set(XSPE_HOST_MISSING)
 # prices for its forms: models of its own (cost/<model>.lisp, or ia32/cost/<model>.lisp for IA-32),
-# or its forms priced by core's generic CPU model (cost.lisp, as RV64 does)
+# or its forms priced by core's generic CPU model (cost.lisp, as RV64 and a64/cost.lisp do)
 file(GLOB xspe_host_costs ${CMAKE_CURRENT_LIST_DIR}/isa/${xspe_host_isa}/cost/*.lisp
     ${CMAKE_CURRENT_LIST_DIR}/isa/${xspe_host_isa}/cost.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/isa/${xspe_host_isa}/ia32/cost/*.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/isa/${xspe_host_isa}/ia32/cost/*.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/isa/${xspe_host_isa}/a64/cost.lisp)
 if(NOT xspe_host_costs)
     list(APPEND XSPE_HOST_MISSING
         "a cost model (src/isa/${XSPE_HOST}/cost/<model>.lisp, or cost.lisp pricing its forms by core's generic model, docs/cost.md)")

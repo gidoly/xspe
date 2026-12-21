@@ -13,7 +13,8 @@
 set(XSPE_MACHINE_NAME "Nintendo DS")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND handheld)
-set(XSPE_GUESTS a32 ndsgx nds2d)
+set(XSPE_GUESTS arm ndsgx nds2d)
+set(XSPE_ARM_MODES a32)
 # the guest whose recompiler runs the ARM9 (cmake/switch.cmake): A32's, src/rec/a32<host>.lisp, its plans the ARM9's
 # model's (the first of XSPE_A32_MODELS); the ARM7's program, when it runs, is interpreted
 set(XSPE_MACHINE_REC a32)
@@ -23,7 +24,7 @@ set(XSPE_A32_BUS ON)
 # own ARM7 program (arm7cpu.lisp: ARM-STEP-OF). The ARM9's model comes first: it keeps the ISAs' names
 # (cmake/models.cmake), which the board's ARM9 code uses.
 if(NOT DEFINED CACHE{XSPE_A32_MODELS})
-    set(XSPE_A32_MODELS arm946e arm7tdmi CACHE STRING "AArch32 CPU models: src/isa/a32/model/<model>.lisp, a list (cmake/models.cmake)")
+    set(XSPE_A32_MODELS arm946e arm7tdmi CACHE STRING "AArch32 CPU models: src/isa/arm/a32/model/<model>.lisp, a list (cmake/models.cmake)")
 endif()
 xspe_isa_old_model(a32 XSPE_A32_MODEL)
 list(GET XSPE_A32_MODELS 0 xspe_nds_arm9)

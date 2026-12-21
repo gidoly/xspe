@@ -5,7 +5,7 @@
 # comes first, XSPE_MACHINE_BASE, with this machine's parameters
 # (params.lisp, XSPE_HORIZON_PARAMS).
 #
-# The CPU is a Cortex-A78C: the A64 model a78c (src/isa/a64/model/a78c.lisp),
+# The CPU is a Cortex-A78C: the A64 model a78c (src/isa/arm/a64/model/a78c.lisp),
 # the Cortex-A78C's instructions at EL0, in mle and hle. The Switch 2's GPU
 # device is Ampere (GA10F, src/dev/gpu/nvgpu/model/ga10f.lisp), its macro unit
 # is Turing's (src/isa/nvmme, model mme2), and its shaders are SM86
@@ -40,7 +40,8 @@ if(XSPE_DEV_GPU_NVGPU_MODEL STREQUAL "gm20b")
     if(NOT DEFINED CACHE{XSPE_NVSASS_MODEL})
         set(XSPE_NVSASS_MODEL sm53 CACHE STRING "NVIDIA SASS shader ISA model: src/isa/nvsass/model/<model>.lisp (sm53, sm75..sm121f)")
     endif()
-    set(XSPE_GUESTS a64 nvmme nvsass)
+    set(XSPE_GUESTS arm nvmme nvsass)
+    set(XSPE_ARM_MODES a64)
 else()
     if(NOT DEFINED CACHE{XSPE_NVMME_MODEL})
         set(XSPE_NVMME_MODEL mme2 CACHE STRING "NVIDIA macro unit model: src/isa/nvmme/model/<model>.lisp (mme, mme2)")
@@ -48,16 +49,17 @@ else()
     if(NOT DEFINED CACHE{XSPE_NVSASS_MODEL})
         set(XSPE_NVSASS_MODEL sm86 CACHE STRING "NVIDIA SASS shader ISA model: src/isa/nvsass/model/<model>.lisp (sm53, sm86, sm89)")
     endif()
-    set(XSPE_GUESTS a64 nvmme nvsass)
+    set(XSPE_GUESTS arm nvmme nvsass)
+    set(XSPE_ARM_MODES a64)
 endif()
 set(XSPE_MACHINE_GPUS vk dx12)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A64's, as on the Switch (src/sys/nx/machine.cmake,
 # src/rec/a64x86.lisp); -DXSPE_MACHINE_INTERP=ON or --interp interprets
 set(XSPE_MACHINE_REC a64)
-# the CPU's model (src/isa/a64/model/a78c.lisp): the Cortex-A78C's
+# the CPU's model (src/isa/arm/a64/model/a78c.lisp): the Cortex-A78C's
 # instructions at EL0, unless the user's -DXSPE_A64_MODEL says otherwise
 if(NOT DEFINED CACHE{XSPE_A64_MODEL})
-    set(XSPE_A64_MODEL a78c CACHE STRING "AArch64 CPU model: src/isa/a64/model/<model>.lisp (el0, a78c, a57)")
+    set(XSPE_A64_MODEL a78c CACHE STRING "AArch64 CPU model: src/isa/arm/a64/model/<model>.lisp (el0, a78c, a57)")
 endif()
 set(XSPE_MACHINE_OS horizon)
 set(XSPE_HORIZON_PARAMS ${CMAKE_CURRENT_LIST_DIR}/params.lisp)

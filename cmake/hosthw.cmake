@@ -44,12 +44,12 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
         set(_hosthw_dir ${PROJECT_SOURCE_DIR}/src/isa/x86)
     else()
         set(_hosthw_isa ${XSPE_A64})
-        if(NOT "${PROJECT_SOURCE_DIR}/src/isa/a64/model/a78c.lisp" IN_LIST _hosthw_isa
-                AND NOT "${PROJECT_SOURCE_DIR}/src/isa/a64/model/a57.lisp" IN_LIST _hosthw_isa
-                AND NOT "${PROJECT_SOURCE_DIR}/src/isa/a64/model/g4.lisp" IN_LIST _hosthw_isa)
-            list(APPEND _hosthw_isa ${PROJECT_SOURCE_DIR}/src/isa/a64/model/a78c.lisp)
+        if(NOT "${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a78c.lisp" IN_LIST _hosthw_isa
+                AND NOT "${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a57.lisp" IN_LIST _hosthw_isa
+                AND NOT "${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/g4.lisp" IN_LIST _hosthw_isa)
+            list(APPEND _hosthw_isa ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a78c.lisp)
         endif()
-        set(_hosthw_dir ${PROJECT_SOURCE_DIR}/src/isa/a64)
+        set(_hosthw_dir ${PROJECT_SOURCE_DIR}/src/isa/arm/a64)
     endif()
 
     set(_hosthw_base ${XSPE_CORE} ${_hosthw_bmodel} ${_hosthw_isa})

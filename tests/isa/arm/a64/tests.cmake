@@ -26,7 +26,7 @@ xspe_lower_test(a64v ${XSPE_CORE} ${XSPE_A64_EL0} ${a64_t}/vprog.lisp)
 # FRINTX's Inexact and the conversions to and from fixed point with as many fraction bits as the integer has,
 # on hand-worked values, evaluated and lowered; then in an hle build (hlebuild.lisp, right after core): the
 # same values, and of FPSR's cumulative flags the one an hle build keeps, FRINTX's Inexact
-# (src/isa/a64/fp.lisp)
+# (src/isa/arm/a64/fp.lisp)
 xspe_eval_test(a64_fpfix ${XSPE_CORE} ${XSPE_A64_EL0} ${a64_t}/fpfix.lisp ${a64_t}/run.lisp)
 xspe_lower_test(a64fpfix ${XSPE_CORE} ${XSPE_A64_EL0} ${a64_t}/fpfix.lisp)
 xspe_eval_test(a64_fpfix_hle ${XSPE_CORE} ${a64_t}/hlebuild.lisp ${XSPE_A64_EL0} ${a64_t}/fpfix.lisp ${a64_t}/run.lisp)
@@ -43,7 +43,7 @@ add_test(NAME lower_a64_cas
         "-DINPUT=${XSPE_CORE};${xspe_tests}/core/casmode.lisp;${XSPE_A64_EL0};${a64_t}/prog.lisp"
         -DNAME=a64_cas -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_a64.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_a64_cas PROPERTIES LABELS golden)
-# the atomics (FEAT_LSE, src/isa/a64/lse.lisp): a64_sem's cases again as host atomics (the a64-cas switch,
+# the atomics (FEAT_LSE, src/isa/arm/a64/lse.lisp): a64_sem's cases again as host atomics (the a64-cas switch,
 # core's RMW-MEM), with the same results; a program of them evaluated, lowered with the plain read and write,
 # and lowered with the unix resolute's host atomics, all three with the same output
 ctil_golden(a64_sem_cas --eval ${XSPE_GOLDEN_DIR}/a64_sem.out
@@ -56,7 +56,7 @@ add_test(NAME lower_a64lse_cas
         "-DINPUT=${XSPE_CORE};${xspe_tests}/core/casmode.lisp;${XSPE_A64_A78C};${a64_t}/lseprog.lisp"
         -DNAME=a64lse_cas -DEXPECTED=${XSPE_GOLDEN_DIR}/lower_a64lse.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(lower_a64lse_cas PROPERTIES LABELS golden)
-# pointer authentication with the keys an HLE system gives (src/isa/a64/pauth.lisp, the build models
+# pointer authentication with the keys an HLE system gives (src/isa/arm/a64/pauth.lisp, the build models
 # pckeys.lisp in hle and pckmle.lisp in mle): ComputePAC against [QARMA]'s vector and round trips (a64_pacsem);
 # a program of them evaluated, and lowered in hle and in mle, all three with the same output; the lowered C of
 # both modes holds the keys as literals and reads no key or enable bit at run time (pacfold.cmake). With no
@@ -85,7 +85,7 @@ endforeach()
 xspe_eval_test(a64_sys ${XSPE_CORE} ${XSPE_A64_EL0} ${a64_t}/sys.lisp)
 # extended ARMv8.x/v9.x features (BC.cond, BFCVT, FJCVTZS, FRINT32/64, SYSL, system & PAuth hints)
 set(XSPE_A64_EXT ${XSPE_A64})
-list(TRANSFORM XSPE_A64_EXT REPLACE "/model/${XSPE_A64_MODEL}\\.lisp$" "/../../../tests/isa/a64/extmodel.lisp")
+list(TRANSFORM XSPE_A64_EXT REPLACE "/model/${XSPE_A64_MODEL}\\.lisp$" "/../../../../tests/isa/arm/a64/extmodel.lisp")
 xspe_eval_test(a64_extfeat ${XSPE_CORE} ${XSPE_A64_EXT} ${a64_t}/extfeat.lisp)
 # the groups against qemu-aarch64 -cpu cortex-a57 (qemu/qemu.cmake): left out, and configure says so,
 # without qemu-aarch64 or the LLVM tools
@@ -122,7 +122,7 @@ if(XSPE_QEMU_AARCH64 AND XSPE_LLVM_MC AND XSPE_LD_LLD AND XSPE_LLVM_OBJCOPY)
 else()
     message(STATUS "a64_qemu: not registered, it needs qemu-aarch64, llvm-mc, ld.lld and llvm-objcopy")
 endif()
-# the a57 model, the privileged Cortex-A57 (src/isa/a64/README.md): the machine's inputs, WFI and
+# the a57 model, the privileged Cortex-A57 (src/isa/arm/a64/README.md): the machine's inputs, WFI and
 # WFE, timers, the TLB, the refusals; a program from reset to EL0, evaluated and lowered to C
 xspe_eval_test(a64_a57 ${XSPE_CORE} ${XSPE_A64_A57} ${a64_t}/a57.lisp)
 xspe_eval_test(a64_a57prog ${XSPE_CORE} ${XSPE_A64_A57} ${a64_t}/a57prog.lisp ${a64_t}/run.lisp)

@@ -1,16 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Android arm64 target (src/sys/android/arm64/README.md): AArch64 EL0 (src/isa/a64,
+# Android arm64 target (src/sys/android/arm64/README.md): AArch64 EL0 (src/isa/arm/a64,
 # model el0) composed with the ISA-parametric Android OS/HLE layer (src/os/android).
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "Android arm64")
 set(XSPE_MACHINE_KIND phone)
-set(XSPE_GUESTS a64)
+set(XSPE_GUESTS arm)
+set(XSPE_ARM_MODES a64)
 set(XSPE_MACHINE_MODES hle lle)
 if(NOT DEFINED CACHE{XSPE_A64_MODEL})
     if(XSPE_MODE STREQUAL "lle")
-        set(XSPE_A64_MODEL a57 CACHE STRING "AArch64 CPU model: src/isa/a64/model/<model>.lisp (el0, a57, a78c)")
+        set(XSPE_A64_MODEL a57 CACHE STRING "AArch64 CPU model: src/isa/arm/a64/model/<model>.lisp (el0, a57, a78c)")
     else()
-        set(XSPE_A64_MODEL el0 CACHE STRING "AArch64 CPU model: src/isa/a64/model/<model>.lisp (el0, a57, a78c)")
+        set(XSPE_A64_MODEL el0 CACHE STRING "AArch64 CPU model: src/isa/arm/a64/model/<model>.lisp (el0, a57, a78c)")
     endif()
 endif()
 set(XSPE_MACHINE_OS android)

@@ -6,7 +6,7 @@
 # processor mode) for a32_v4t, arm946e (ARMv5TE, its CP15) for a32_v5, arm926ej (ARMv5TEJ, BXJ, its MMU CP15) for
 # a32_v5tej, arm11 (ARMv6K, its CP15, VFPv2-D16) for a32_v6.
 set(a32_t ${CMAKE_CURRENT_LIST_DIR})
-set(a32_d ${PROJECT_SOURCE_DIR}/src/isa/a32)
+set(a32_d ${PROJECT_SOURCE_DIR}/src/isa/arm/a32)
 foreach(m a57 a9 a9sys arm7di arm7tdmi arm946e arm926ej arm11)
     xspe_isa_with_models(a32_${m} a32 ${a32_d} ${m} ${XSPE_A32})
 endforeach()

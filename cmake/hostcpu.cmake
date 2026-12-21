@@ -23,7 +23,7 @@
 # unless XSPE_A64_FEATURES names the device's features.
 #
 # Writes <build>/gen/hostcpu.lisp (XSPE_HOST_CPU_LISP: (defmodel host ...),
-# loaded by src/isa/x86/files.cmake or src/isa/a64/files.cmake; instruction
+# loaded by src/isa/x86/files.cmake or src/isa/arm/files.cmake; instruction
 # selection uses only forms whose :cpuid/:feature it lists) and
 # <build>/gen/hostcpu.h (the same as C #defines, XSPE_GEN_DIR). Sets
 # XSPE_HOST_COST_CPU on x86: the cost model of src/isa/x86/cost that matches

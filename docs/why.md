@@ -161,9 +161,9 @@ release of it and holds each machine that has a build of it to its report
 | Written once | Serves |
 |---|---|
 | the MIPS description (`src/isa/mips`) and the recompiler's MIPS glue (`src/rec/mips.lisp`) | the PS1's R3000A, the N64's VR4300 and RSP, the PSP's Allegrex; the PS2's R5900 interpreted |
-| the AArch32 description (`src/isa/a32`) and the pair `a32x86` | the Vita, the 3DS, the DS's ARM9 and the GBA |
+| the AArch32 description (`src/isa/arm/a32`) and the pair `a32x86` | the Vita, the 3DS, the DS's ARM9 and the GBA |
 | the PowerPC description (`src/isa/ppc`) and the pair `ppcx86` | the PS3's PPU (model `cell`) and the GameCube's Gekko (model `gekko`) |
-| the A64 description (`src/isa/a64`) and the pair `a64x86` | the Switch and the Switch 2 |
+| the A64 description (`src/isa/arm/a64`) and the pair `a64x86` | the Switch and the Switch 2 |
 | the x86 description (`src/isa/x86`, including `ia32/`) | the host of every pair above, and the guest of the PS4, the PS5, Q35 and the Xbox |
 
 Eleven machines run their CPU recompiled by default (`XSPE_MACHINE_REC` in

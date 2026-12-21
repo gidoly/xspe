@@ -67,7 +67,7 @@ function(xspe_android_link api rooted var)
 endfunction()
 
 # xspe_android_host(<abi> <var>): the CPU host ISA (XSPE_HOST) of <abi>, or empty: xspe has no host ISA for 32-bit ARM
-# (src/isa/a32 is a guest)
+# (src/isa/arm/a32 is a guest)
 function(xspe_android_host abi var)
     set(h "")
     if(abi STREQUAL "arm64-v8a")

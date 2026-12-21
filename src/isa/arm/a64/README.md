@@ -5,7 +5,7 @@ A Switch program runs A64 code at EL0 on a Cortex-A57 (the el0 model), a
 Switch 2 program on a Cortex-A78C (the a78c model); the Switch's
 Cortex-A57s run its firmware at EL3 and its kernel at EL1 (the a57 model,
 below). The description is made as
-[docs/a64-from-sail.md](../../../docs/a64-from-sail.md) says: the encodings
+[docs/a64-from-sail.md](../../../../docs/a64-from-sail.md) says: the encodings
 come from the decode clauses of ScarletNX's `a64.sail` ([SCARLETNX] in
 docs/refs.md: sail-arm's Armv9.4-A model, [SAILARM], BSD-3-Clause-Clear,
 with ScarletNX's `nx.sail` fixups for EL0), and

@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Apple iOS (src/sys/ios/README.md): AArch64 EL0 HLE (src/isa/a64, model el0, 24 MHz counter)
+# Apple iOS (src/sys/ios/README.md): AArch64 EL0 HLE (src/isa/arm/a64, model el0, 24 MHz counter)
 # composed with the ISA-parametric Darwin/XNU OS/HLE layer (src/os/darwin).
 # the machine's short name, its maker and its kind, for the front ends (docs/machines.md, "The names")
 set(XSPE_MACHINE_NAME "iOS")
 set(XSPE_MACHINE_MAKER "Apple")
 set(XSPE_MACHINE_KIND phone)
-set(XSPE_GUESTS a64)
+set(XSPE_GUESTS arm)
+set(XSPE_ARM_MODES a64)
 if(NOT DEFINED CACHE{XSPE_A64_MODEL})
-    set(XSPE_A64_MODEL el0 CACHE STRING "AArch64 CPU model: src/isa/a64/model/<model>.lisp (el0, a78c, a57)")
+    set(XSPE_A64_MODEL el0 CACHE STRING "AArch64 CPU model: src/isa/arm/a64/model/<model>.lisp (el0, a78c, a57)")
 endif()
 set(XSPE_A64_CNTFRQ 24000000)
 set(XSPE_MACHINE_OS darwin)

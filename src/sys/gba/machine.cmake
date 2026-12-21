@@ -11,7 +11,8 @@
 set(XSPE_MACHINE_NAME "Game Boy Advance")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND handheld)
-set(XSPE_GUESTS a32 nds2d)
+set(XSPE_GUESTS arm nds2d)
+set(XSPE_ARM_MODES a32)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A32's, src/rec/a32<host>.lisp
 set(XSPE_MACHINE_REC a32)
 set(XSPE_A32_BUS ON)
@@ -20,7 +21,7 @@ set(XSPE_NDS2D_AGB ON)
 # the GBA's CPU: ARMv4T, the ARM7TDMI (src/isa/a32/model/arm7tdmi.lisp), unless the user's -DXSPE_A32_MODELS says
 # otherwise
 if(NOT DEFINED CACHE{XSPE_A32_MODELS})
-    set(XSPE_A32_MODELS arm7tdmi CACHE STRING "AArch32 CPU models: src/isa/a32/model/<model>.lisp, a list (cmake/models.cmake)")
+    set(XSPE_A32_MODELS arm7tdmi CACHE STRING "AArch32 CPU models: src/isa/arm/a32/model/<model>.lisp, a list (cmake/models.cmake)")
 endif()
 xspe_isa_old_model(a32 XSPE_A32_MODEL)
 set(XSPE_MACHINE_MODES hle)
