@@ -33,6 +33,8 @@
 ;; the machine's state, for save states: the Gekko, the devices, MEM1 and ARAM in guest memory
 (define-state :packages (:sys.gc) :except (*di-fh* *di-size* *di-buf* *di-hdr-buf*
                                          *di-sec-buf* *di-sec-cache* +wii-common-key+
+                                         *wbfs-active* *wbfs-sec-shift* *wbfs-n-blocks*
+                                         *wbfs-file-size* *wbfs-wlba*
                                          *rvz-work* *rvz-stride* *rvz-cache*))
 
 (defun apply-options ()

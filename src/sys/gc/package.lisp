@@ -20,6 +20,7 @@
     #:dol-load #:dol-boot #:*dol-entry*
     ;; the disc interface (di.lisp)
     #:*di-fh* #:*di-size* #:*di-buf* #:*di-hdr-buf* #:*di-sec-buf* #:*di-sec-cache* #:+wii-common-key+
+    #:*wbfs-active* #:*wbfs-sec-shift* #:*wbfs-n-blocks* #:*wbfs-file-size* #:*wbfs-wlba*
     #:di-mount-handle #:di-unmount #:di-disc-present-p
     ;; the picture (present.lisp)
     #:gc-frame-hash #:gc-show #:*hash-every* #:*present-every* #:xfb-picture-size #:xfb-pixel

@@ -1,0 +1,8 @@
+wii: disc 458752 bytes, part 00050000, dol 00002800, fst 00003800 (64 bytes), entry 80004000
+boot: rc 0 entry 80004000 id 524D4745 magic 5D1C9EA3 bss 00000000
+wbfs: active 1 shift 16 blocks 7 size 458752 wlba 2 0 1 4 3
+guest: fd 0 read-rc 1 close-rc 0 data CAFE0000 CAFE0003 CAFE0004 CAFE000F
+sparse: rc 1 z0 00000000 z3 00000000 cnt 1 tbl 00040020
+seek: ok 1 bad 2
+unmount: active 0 shift 0 blocks 0 unknown 0 unmapped 0
+[exit 0]

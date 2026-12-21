@@ -33,6 +33,8 @@
 (defconstant +di-buf-size+ 4096)
 (defconstant +gcm-magic+ #xC2339F3D)
 (defconstant +wii-magic+ #x5D1C9EA3)
+(defconstant +wbfs-magic+ #x57424653)
+(defconstant +wbfs-max-blocks+ 4608)
 (defconstant +wii-part-table-off+ #x40000)
 (defconstant +wii-cluster-raw+ #x8000)
 (defconstant +wii-cluster-hdr+ #x400)
@@ -57,11 +59,14 @@
 
 (declaim (type (simple-array (unsigned-byte 32) (10)) *di-regs*)
          (type (simple-array (unsigned-byte 8) (16)) +wii-common-key+ *wii-title-key*)
+         (type (simple-array (unsigned-byte 16) (4608)) *wbfs-wlba*)
          (type s32 *di-fh*)
-         (type u64 *di-size* *wii-part-off* *wii-part-data-off* *wii-part-data-size* *wii-part-tmd-off*)
+         (type u64 *di-size* *wii-part-off* *wii-part-data-off* *wii-part-data-size* *wii-part-tmd-off*
+               *wbfs-file-size*)
          (type u32 *di-buf* *di-hdr-buf* *di-sec-buf* *di-sec-cache* *di-error*
-               *wii-part-tmd-size* *wii-title-id-hi* *wii-title-id-lo*)
-         (type u8 *di-said* *wii-disc-p* *wii-no-crypt* *wii-part-open*))
+               *wii-part-tmd-size* *wii-title-id-hi* *wii-title-id-lo* *wbfs-n-blocks*)
+         (type u8 *di-said* *wii-disc-p* *wii-no-crypt* *wii-part-open*
+               *wbfs-active* *wbfs-sec-shift*))
 (defparameter +wii-common-key+
   (make-array 16 :element-type '(unsigned-byte 8)
               :initial-contents '(#xEB #xE4 #x2A #x22 #x5E #x85 #x93 #xE4
@@ -86,16 +91,123 @@
 (defparameter *wii-title-key* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *wii-title-id-hi* 0)       ; high 32 bits of open partition's Title ID
 (defparameter *wii-title-id-lo* 0)       ; low 32 bits of open partition's Title ID
+;; WBFS container state (UNVERIFIED on live games): WLBA block map under di-image-read
+(defparameter *wbfs-active* 0)           ; 1 when the mounted disc is a WBFS container
+(defparameter *wbfs-sec-shift* 0)        ; log2 of WBFS block size (typically 21 = 2 MiB)
+(defparameter *wbfs-n-blocks* 0)         ; logical block count (last used WLBA index + 1)
+(defparameter *wbfs-file-size* 0)        ; raw host file size in bytes
+(defparameter *wbfs-wlba* (make-array +wbfs-max-blocks+ :element-type '(unsigned-byte 16) :initial-element 0))
 
 (defun wii-disc-reset ()
-  "clear Wii disc and open-partition state"
+  "clear Wii disc, WBFS container and open-partition state"
   (setq *di-sec-cache* #xFFFFFFFF
         *wii-disc-p* 0 *wii-no-crypt* 0 *wii-part-open* 0
         *wii-part-off* 0 *wii-part-data-off* 0 *wii-part-data-size* 0
         *wii-part-tmd-off* 0 *wii-part-tmd-size* 0
-        *wii-title-id-hi* 0 *wii-title-id-lo* 0)
+        *wii-title-id-hi* 0 *wii-title-id-lo* 0
+        *wbfs-active* 0 *wbfs-sec-shift* 0 *wbfs-n-blocks* 0 *wbfs-file-size* 0)
   (dotimes (i 16) (setf (aref *wii-title-key* i) 0))
   nil)
+
+(defun wbfs-magic-p (word)
+  (declare (type u32 word))
+  (= word +wbfs-magic+))
+
+(defun wbfs-open (h size)
+  "validate a WBFS container header and load its WLBA table; return logical disc size or 0 (UNVERIFIED on live games)"
+  (declare (type u32 h) (type u64 size))
+  (when (= *di-hdr-buf* 0) (setq *di-hdr-buf* (stage-alloc #x440)))
+  (when (= *di-sec-buf* 0) (setq *di-sec-buf* (stage-alloc #x8100)))
+  (when (or (< size #x200) (/= (host-file-read h 0 *di-hdr-buf* #x200) #x200))
+    (return-from wbfs-open 0))
+  (unless (= (mem-read 32 *di-hdr-buf*) +wbfs-magic+)
+    (return-from wbfs-open 0))
+  (let ((hd-shift (mem-read 8 (+ *di-hdr-buf* 8)))
+        (wbfs-shift (mem-read 8 (+ *di-hdr-buf* 9))))
+    (declare (type u8 hd-shift wbfs-shift))
+    (when (or (< hd-shift 9) (> hd-shift 16)
+              (< wbfs-shift 15) (> wbfs-shift 26)
+              (< wbfs-shift hd-shift))
+      (return-from wbfs-open 0))
+    (let* ((hd-sz (ash (the u32 1) hd-shift))
+           (wbfs-sz (ash (the u64 1) wbfs-shift))
+           (scan-max (min (- hd-sz 12) 500))
+           (slot -1))
+      (declare (type u32 hd-sz scan-max) (type u64 wbfs-sz) (type s32 slot))
+      (dotimes (i scan-max)
+        (when (/= (mem-read 8 (+ *di-hdr-buf* 12 i)) 0)
+          (setq slot i)
+          (return)))
+      (when (< slot 0) (return-from wbfs-open 0))
+      (let* ((n-per-disc (min (the u64 +wbfs-max-blocks+)
+                              (floor (the u64 286864) (ash (the u64 1) (- wbfs-shift 15)))))
+             (raw-info-sz (+ #x100 (* (wrap 32 n-per-disc) 2)))
+             (disc-info-sz (logandc2 (+ raw-info-sz (- hd-sz 1)) (- hd-sz 1)))
+             (disc-info-off (+ (the u64 hd-sz) (* (the u64 slot) (the u64 disc-info-sz))))
+             (wlba-off (+ disc-info-off #x100))
+             (wlba-end (min size wbfs-sz)))
+        (declare (type u64 n-per-disc disc-info-off wlba-off wlba-end)
+                 (type u32 raw-info-sz disc-info-sz))
+        (when (or (>= wlba-off wlba-end)
+                  (/= (host-file-read h disc-info-off *di-hdr-buf* #x100) #x100)
+                  (/= (mem-read 32 (+ *di-hdr-buf* #x18)) +wii-magic+))
+          (return-from wbfs-open 0))
+        (let* ((avail-entries (ash (- wlba-end wlba-off) -1))
+               (n-entries (min (the u32 +wbfs-max-blocks+) (wrap 32 avail-entries)))
+               (wlba-bytes (* n-entries 2)))
+          (declare (type u64 avail-entries) (type u32 n-entries wlba-bytes))
+          (when (or (= n-entries 0)
+                    (/= (host-file-read h wlba-off *di-sec-buf* wlba-bytes) (the s64 wlba-bytes)))
+            (return-from wbfs-open 0))
+          (dotimes (i +wbfs-max-blocks+) (setf (aref *wbfs-wlba* i) 0))
+          (let ((last-used 0) (found 0))
+            (declare (type u32 last-used) (type u8 found))
+            (dotimes (i n-entries)
+              (let ((wlba (mem-read 16 (+ *di-sec-buf* (* i 2)))))
+                (declare (type u16 wlba))
+                (setf (aref *wbfs-wlba* i) wlba)
+                (when (> wlba 0)
+                  (setq last-used i found 1))))
+            (when (= found 0) (return-from wbfs-open 0))
+            (let ((n-blocks (+ last-used 1)))
+              (declare (type u32 n-blocks))
+              (setq *wbfs-active* 1
+                    *wbfs-sec-shift* wbfs-shift
+                    *wbfs-n-blocks* n-blocks
+                    *wbfs-file-size* size
+                    *di-sec-cache* #xFFFFFFFF)
+              (ash (the u64 n-blocks) wbfs-shift))))))))
+
+(defun wbfs-read (h off dst len)
+  "read LEN bytes from logical disc offset OFF of the mounted WBFS container into staging DST -> bytes read or -1 (UNVERIFIED on live games)"
+  (declare (type u32 h dst len) (type u64 off))
+  (let* ((shift *wbfs-sec-shift*)
+         (blk-sz (ash (the u64 1) shift))
+         (blk-mask (- blk-sz 1))
+         (done 0))
+    (declare (type u8 shift) (type u64 blk-sz blk-mask) (type u32 done))
+    (when (or (> off *di-size*) (> (the u64 len) (- *di-size* off)))
+      (return-from wbfs-read -1))
+    (loop
+      (when (>= done len) (return (the s64 done)))
+      (let* ((cur (+ off (the u64 done)))
+             (blk-idx (wrap 32 (floor cur blk-sz)))
+             (in-blk (logand cur blk-mask))
+             (take (min (- len done) (wrap 32 (- blk-sz in-blk)))))
+        (declare (type u64 cur in-blk) (type u32 blk-idx take))
+        (when (>= blk-idx *wbfs-n-blocks*)
+          (return-from wbfs-read -1))
+        (let ((wlba (aref *wbfs-wlba* blk-idx)))
+          (declare (type u16 wlba))
+          (if (= wlba 0)
+              (host-mem-zero (+ dst done) take)
+              (let ((phys-off (+ (ash (the u64 wlba) shift) in-blk)))
+                (declare (type u64 phys-off))
+                (when (or (> phys-off *wbfs-file-size*)
+                          (> (the u64 take) (- *wbfs-file-size* phys-off))
+                          (/= (host-file-read h phys-off (+ dst done) take) (the s64 take)))
+                  (return-from wbfs-read -1)))))
+        (setq done (+ done take))))))
 
 (defun di-disc-present-p ()
   "is a disc image currently mounted in the drive?"
@@ -147,12 +259,19 @@
   (when (= *di-hdr-buf* 0) (setq *di-hdr-buf* (stage-alloc #x440)))
   (let ((hu (wrap 32 h)))
     (declare (type u32 hu))
-    (when (and (= (host-file-read hu 0 *di-hdr-buf* 4) 4)
-               (rvz-magic-p (mem-read 32 *di-hdr-buf*)))
-      (setq *di-size* (rvz-open hu size))
-      (when (= *di-size* 0)
-        (di-unmount)
-        (return-from di-mount-handle nil)))
+    (when (= (host-file-read hu 0 *di-hdr-buf* 4) 4)
+      (let ((w0 (mem-read 32 *di-hdr-buf*)))
+        (declare (type u32 w0))
+        (cond ((rvz-magic-p w0)
+               (setq *di-size* (rvz-open hu size))
+               (when (= *di-size* 0)
+                 (di-unmount)
+                 (return-from di-mount-handle nil)))
+              ((and (= +gc-wii+ 1) (wbfs-magic-p w0))
+               (setq *di-size* (wbfs-open hu size))
+               (when (= *di-size* 0)
+                 (di-unmount)
+                 (return-from di-mount-handle nil))))))
     (when (and (= +gc-wii+ 1)
                (= (di-image-read hu 0 *di-hdr-buf* #x80) #x80)
                (= (mem-read 32 (+ *di-hdr-buf* #x18)) +wii-magic+))
@@ -164,9 +283,9 @@
 
 (defun di-image-read (h off dst len)
   (declare (type u32 h dst len) (type u64 off))
-  (if (and (/= *rvz-stride* 0) (= h *di-fh*))
-      (rvz-read h off dst len)
-      (host-file-read h off dst len)))
+  (cond ((and (/= *rvz-stride* 0) (= h *di-fh*)) (rvz-read h off dst len))
+        ((and (= *wbfs-active* 1) (= h *di-fh*)) (wbfs-read h off dst len))
+        (t (host-file-read h off dst len))))
 
 (defun di-dma-read-handle (h disc-off mar len)
   "stream LEN bytes from open host file H at DISC-OFF into physical RAM at MAR -> 0 or -1"

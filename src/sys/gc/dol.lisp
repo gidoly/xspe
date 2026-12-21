@@ -311,7 +311,7 @@
                      (w18 (mem-read 32 (+ *di-hdr-buf* #x18)))
                      (w1c (mem-read 32 (+ *di-hdr-buf* #x1C))))
                  (declare (type u32 w0 w18 w1c))
-                 (when (and (= +gc-wii+ 1) (= w18 +wii-magic+))
+                 (when (and (= +gc-wii+ 1) (or (= w18 +wii-magic+) (wbfs-magic-p w0)))
                    (return-from dol-load (wii-disc-load-handle h (the u64 size))))
                  (when (or (rvz-magic-p w0) (= w1c +gcm-magic+))
                    (return-from dol-load (gcm-load-handle h (the u64 size))))))
