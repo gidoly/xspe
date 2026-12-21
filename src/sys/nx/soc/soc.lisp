@@ -76,9 +76,10 @@
 ;;;;     (C0h) and UTMIP_PLL_CFG0 (480h) start as the boot ROM's USB leaves
 ;;;;     them (SOC-RESET; the maintainer chose this state at reset,
 ;;;;     *(unverified)*);
-;;;;   * APB_MISC: GP_HIDREV (804h) gives the chip, 21h, major revision 1
-;;;;     (the T210; 2 is the T210B01), minor revision 2 (19:16): A02, a
-;;;;     Switch's revision ([LINUXFUSE], [NXDMESG]; minor 0 is no revision);
+;;;;   * APB_MISC: GP_HIDREV (804h) is read-only and gives the chip, 21h,
+;;;;     major revision 1 (the T210; 2 is the T210B01), minor revision 2
+;;;;     (19:16): A02, a Switch's revision ([LINUXFUSE], [NXDMESG]; minor 0
+;;;;     is no revision); PP_STRAPPING_OPT_A (008h) is read-only (0 at reset);
 ;;;;   * FUSE: SKU_INFO (110h) 83h, the Switch's ODIN; RESERVED_ODM4 (1D8h)
 ;;;;     204h, an Icosa in production; the rest 0;
 ;;;;   * KFUSE: STATE (80h) done, its CRC passed;
@@ -86,7 +87,8 @@
 ;;;;     its PARTID (4:0) names on or off in PWRGATE_STATUS (38h) at once,
 ;;;;     START reading 0 ([AMS] fusee_cpu.cpp PowerOnPartition waits on
 ;;;;     both); the rest reads back what was written;
-;;;;   * PINMUX: reads back what was written.
+;;;;   * PINMUX: reads back what was written; LOCK (bit 7) ignores subsequent
+;;;;     writes to that register until reset.
 ;;;; The CCPLEX's blocks (the four Cortex-A57s' side; [AMS] fusee_cpu.cpp's
 ;;;; SetupCpu and StartCpu, secmon_memory_layout.hpp's windows):
 ;;;;   * GIC (5004_1000h distributor, 5004_2000h CPU interface): src/dev/irq/gic,
@@ -709,6 +711,20 @@
 (defun pmc-read (off)
   (declare (type u32 off))
   (if (or (= off #x30) (= off #x34)) (logand (dev-read *pmc* off) (lognot #x100)) (dev-read *pmc* off)))
+
+(defun misc-write (off v mask)
+  "APB_MISC write: GP_HIDREV (804h) and PP_STRAPPING_OPT_A (008h) are read-only."
+  (declare (type u32 off v mask))
+  (unless (or (= off #x804) (= off #x008))
+    (dev-store *misc* off v mask))
+  nil)
+
+(defun pinmux-write (off v mask)
+  "PINMUX_AUX write: LOCK (bit 7) is sticky-1; writes are ignored once locked until reset."
+  (declare (type u32 off v mask))
+  (unless (logbitp 7 (dev-reg *pinmux* off))
+    (dev-store *pinmux* off v mask))
+  nil)
 
 (defun pmc-write (off v mask)
   (declare (type u32 off v mask))
@@ -1415,9 +1431,8 @@
           ((and (>= w #x60020000) (< w #x60021400))
            (tapb-write *apbdma* (- w #x60020000) v mask)
            (soc-apbdma-run))
-          ((and (>= w #x70000000) (< w #x70001000))
-           (unless (= (logand w #xFFF) #x804) (dev-store *misc* (logand w #xFFF) v mask)))
-          ((and (>= w #x70003000) (< w #x70004000)) (dev-store *pinmux* (logand w #xFFF) v mask))
+          ((and (>= w #x70000000) (< w #x70001000)) (misc-write (logand w #xFFF) v mask))
+          ((and (>= w #x70003000) (< w #x70004000)) (pinmux-write (logand w #xFFF) v mask))
           ((and (>= w #x70006000) (< w #x70006500)) (soc-uart-write (logand w #xFFF) v mask))
           ((and (>= w #x7000C000) (< w #x7000D200)) (soc-i2c-write w v mask))
           ((and (>= w #x7000D400) (< w #x7000DC00)) (soc-spi-write w v mask))

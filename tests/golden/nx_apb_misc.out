@@ -1,0 +1,20 @@
+ok GP_HIDREV reset value is T210 A02 (0x00022110)
+ok GP_HIDREV CHIPID field (15:8) is #x21
+ok GP_HIDREV is RO (write ignored)
+ok PP_STRAPPING_OPT_A reset value is 0
+ok PP_STRAPPING_OPT_A is RO (write ignored)
+ok GP_ASDBGREG read/write
+ok GP_ASDBGREG byte-lane mask write
+ok GP_SDMMC1_CLK_LPBK_CONTROL read/write
+ok apb_misc test unmapped count is 0
+ok PINMUX_AUX 3230h zero at reset
+ok PINMUX_AUX 3230h R/W without LOCK
+ok PINMUX_AUX 3230h overwritable while unlocked
+ok PINMUX_AUX 3230h LOCK bit 7 set
+ok PINMUX_AUX 3230h ignores writes while LOCK is set
+ok PINMUX_AUX 3234h still writable while 3230h locked
+ok reset clears PINMUX_AUX 3230h and 3234h
+ok PINMUX_AUX 3230h writable again after reset
+ok pinmux test unmapped count is 0
+nx_apb_misc: all passed
+[exit 0]
