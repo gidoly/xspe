@@ -172,12 +172,16 @@
              (c2 (r8 (+ inbuf 8))) (id2 (r8 (+ inbuf 9)))
              (s2 (r16le (+ inbuf 12))) (mtu2 (r16le (+ inbuf 18))))
         ;; Acknowledge Wiimote's Configuration Request with Configuration Response (0x05)
+        ;; -> triggers unsolicited 0xA1 0x20 status report on interrupt channel
         (bt-write-acl-hdr outbuf #x000B #x0001 10)
         (w8 (+ outbuf 8) #x05) (w8 (+ outbuf 9) id2) (w16le (+ outbuf 10) 6)
         (w16le (+ outbuf 12) #x0041) (w16le (+ outbuf 14) 0) (w16le (+ outbuf 16) 0)
         (bt-blk-out req-out btfd vec-out ep-out len-out outbuf 18)
-        (format t "l2cap-intr: n ~D code ~2,'0X dcid ~4,'0X scid ~4,'0X cfg ~D/~2,'0X/~4,'0X/~D req ~D/~2,'0X/~4,'0X/~4,'0X q ~D~%"
-                ni ci di si n1 c1 s1 r1 n2 c2 s2 mtu2 *bt-acl-count*)))
+        (let* ((qcnt *bt-acl-count*)
+               (nu (bt-blk-in-sync req-in btfd vec-in ep-in len-in inbuf 64))
+               (ru (r8 (+ inbuf 9))))
+          (format t "l2cap-intr: n ~D code ~2,'0X dcid ~4,'0X scid ~4,'0X cfg ~D/~2,'0X/~4,'0X/~D req ~D/~2,'0X/~4,'0X/~4,'0X q ~D st ~D/~2,'0X~%"
+                  ni ci di si n1 c1 s1 r1 n2 c2 s2 mtu2 qcnt nu ru))))
 
     ;; 3a. Wiimote 0x11 (LED1) + 0x15 (Status Request -> 0x20 Status Report with LEDs + battery 0xC8)
     (bt-write-acl-hdr outbuf #x000B #x0041 3)

@@ -1,0 +1,8 @@
+reconnect: scan 6/0E req 12/04/10/1 conn 13/03/0/000B l2cap 16/02/0011/0040
+l2cap-seq: credit 7/13/1/000B/1 cfg1 20/04/0060/00B9 req2 16/02/0013/0041 cfg2 20/04/0061 st 16/A1/20
+rnr: n 257 ev 07 len 255 st 0 name 4E/69 end 0
+local: name 254/252/57/69 cmds 70/68/FF
+cmds: auth 0F/06 enc 08/1 clk 1C sniff 14/2/14/0 role 12/1
+echo-hs: echo 14/09/ABCD hs 9/0060/00 eeprom 55/55
+bt-hs-done: close 0 unknown 0 unmapped 0
+[exit 0]

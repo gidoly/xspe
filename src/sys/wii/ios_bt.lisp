@@ -6,7 +6,7 @@
 ;;;; Provides:
 ;;;;   - USBV0 ioctlv 0 (CTRLMSG -> HCI command), 1 (BLKMSG EP 0x02 OUT / 0x82 IN ACL),
 ;;;;     2 (INTRMSG EP 0x81 -> HCI event ring or deferred +IPC-PENDING+)
-;;;;   - 16-slot x 64-byte HCI event ring buffer and 16-slot x 64-byte ACL RX ring buffer
+;;;;   - 16-slot x 260-byte HCI event ring buffer and 16-slot x 384-byte ACL RX ring buffer
 ;;;;   - Virtual Wiimote 1 (BD_ADDR 00:17:AB:00:00:01, "Nintendo RVL-CNT-01",
 ;;;;     ACL handle 0x000B) responding to HCI commands, L2CAP signaling (PSM 0x11/0x13),
 ;;;;     and Wiimote HID output/status/memory/input reports bridged from shared GC/Wii pad state.
@@ -14,9 +14,9 @@
 (in-package :sys.gc)
 
 (defconstant +bt-evt-slots+ 16)
-(defconstant +bt-evt-max+ 64)
+(defconstant +bt-evt-max+ 260)
 (defconstant +bt-acl-slots+ 16)
-(defconstant +bt-acl-max+ 64)
+(defconstant +bt-acl-max+ 384)
 (defconstant +bt-conn-handle+ #x000B)
 (defconstant +bt-cid-ctrl+ #x0040)
 (defconstant +bt-cid-intr+ #x0041)
@@ -25,11 +25,13 @@
 (declaim (notinline ios-bt-notify-acl))
 (defun ios-bt-notify-acl () nil)
 
-(declaim (type (simple-array u8 (1024)) *bt-evt-buf* *bt-acl-q*)
-         (type (simple-array u8 (16)) *bt-evt-len* *bt-acl-len*)
-         (type (simple-array u8 (64)) *bt-tmp* *bt-acl-tmp* *wm-ir-regs*)
+(declaim (type (simple-array u8 (4160)) *bt-evt-buf*)
+         (type (simple-array u8 (6144)) *bt-acl-q* *wm-eeprom*)
+         (type (simple-array u16 (16)) *bt-evt-len* *bt-acl-len*)
+         (type (simple-array u8 (260)) *bt-tmp*)
+         (type (simple-array u8 (384)) *bt-acl-tmp*)
+         (type (simple-array u8 (64)) *wm-ir-regs*)
          (type (simple-array u8 (10)) *wm-spk-regs*)
-         (type (simple-array u8 (6144)) *wm-eeprom*)
          (type u32 *bt-evt-head* *bt-evt-tail* *bt-evt-count*
                *bt-intr-req-pa* *bt-intr-out-pa* *bt-intr-out-len*
                *bt-acl-head* *bt-acl-tail* *bt-acl-count*
@@ -46,12 +48,12 @@
                *wm-cc-lx* *wm-cc-ly* *wm-cc-rx* *wm-cc-ry* *wm-cc-lt* *wm-cc-rt*
                *wm-mp-active* *wm-gt-sx* *wm-gt-sy* *wm-gt-whammy*))
 
-(defparameter *bt-evt-buf* (make-array 1024 :element-type 'u8 :initial-element 0))
-(defparameter *bt-evt-len* (make-array 16 :element-type 'u8 :initial-element 0))
-(defparameter *bt-tmp* (make-array 64 :element-type 'u8 :initial-element 0))
-(defparameter *bt-acl-q* (make-array 1024 :element-type 'u8 :initial-element 0))
-(defparameter *bt-acl-len* (make-array 16 :element-type 'u8 :initial-element 0))
-(defparameter *bt-acl-tmp* (make-array 64 :element-type 'u8 :initial-element 0))
+(defparameter *bt-evt-buf* (make-array 4160 :element-type 'u8 :initial-element 0))
+(defparameter *bt-evt-len* (make-array 16 :element-type 'u16 :initial-element 0))
+(defparameter *bt-tmp* (make-array 260 :element-type 'u8 :initial-element 0))
+(defparameter *bt-acl-q* (make-array 6144 :element-type 'u8 :initial-element 0))
+(defparameter *bt-acl-len* (make-array 16 :element-type 'u16 :initial-element 0))
+(defparameter *bt-acl-tmp* (make-array 384 :element-type 'u8 :initial-element 0))
 (defparameter *wm-eeprom* (make-array 6144 :element-type 'u8 :initial-element 0))
 (defparameter *bt-evt-head* 0)
 (defparameter *bt-evt-tail* 0)
@@ -108,8 +110,11 @@
 (defparameter *wm-ir-regs* (make-array 64 :element-type 'u8 :initial-element 0))
 
 (defun bt-init-wm-eeprom ()
-  "populate virtual Wiimote EEPROM with valid accel calibration blocks at 0x0016 and 0x0020"
+  "populate virtual controller EEPROM with valid IR and accel calibration blocks"
   (dotimes (i +wm-eeprom-size+) (setf (aref *wm-eeprom* i) 0))
+  ;; Two IR calibration block checksums: (sum + 0x55) & 0xFF = 0x55 for zeroed 0x0000..0x0009 and 0x000B..0x0014
+  (setf (aref *wm-eeprom* #x000A) #x55
+        (aref *wm-eeprom* #x0015) #x55)
   ;; Two identical 10-byte calibration blocks: zero-G (0x80,0x80,0x80,0x00),
   ;; 1-G (0x9A,0x9A,0x9A,0x00), flags 0x00, checksum = (sum + 0x55) & 0xFF = 0xA3
   (dotimes (copy 2)
@@ -157,15 +162,16 @@
   (dotimes (i 16)
     (setf (aref *bt-evt-len* i) 0
           (aref *bt-acl-len* i) 0))
-  (dotimes (i 1024)
-    (setf (aref *bt-evt-buf* i) 0
-          (aref *bt-acl-q* i) 0))
+  (dotimes (i 4160)
+    (setf (aref *bt-evt-buf* i) 0))
+  (dotimes (i 6144)
+    (setf (aref *bt-acl-q* i) 0))
   (bt-init-wm-eeprom)
   nil)
 
 (defun bt-evt-push (len)
   "push LEN bytes from *BT-TMP* into the 16-slot HCI event ring"
-  (declare (type u8 len))
+  (declare (type u16 len))
   (when (and (< *bt-evt-count* +bt-evt-slots+) (<= len +bt-evt-max+))
     (let ((base (* *bt-evt-tail* +bt-evt-max+)))
       (declare (type u32 base))
@@ -185,7 +191,7 @@
              (elen (aref *bt-evt-len* slot))
              (n (if (< out-len elen) out-len elen))
              (base (* slot +bt-evt-max+)))
-        (declare (type u32 slot n base) (type u8 elen))
+        (declare (type u32 slot n base) (type u16 elen))
         (dotimes (i n)
           (gc-write8 (+ out-pa i) (aref *bt-evt-buf* (+ base i))))
         (setq *bt-evt-head* (logand (+ *bt-evt-head* 1) 15)
@@ -355,13 +361,177 @@
          (bt-push-cmd-status #x0419 0)
          (bt-clear-tmp)
          (setf (aref *bt-tmp* 0) #x07   ; Remote Name Request Complete
-               (aref *bt-tmp* 1) 62     ; 1 status + 6 bdaddr + 55 name bytes
+               (aref *bt-tmp* 1) 255    ; 1 status + 6 bdaddr + 248 name bytes
                (aref *bt-tmp* 2) 0)
          (if (>= cmd-len 9)
              (dotimes (i 6) (setf (aref *bt-tmp* (+ 3 i)) (gc-read8 (+ cmd-pa 3 i))))
              (bt-write-wiimote-addr 3))
          (bt-tmp-put-ascii 9 "Nintendo RVL-CNT-01")
-         (bt-evt-push 64))
+         (bt-evt-push 257))
+        ((= opcode #x0C1A)              ; HCI_Write_Scan_Enable
+         (bt-push-cmd-complete #x0C1A 0)
+         (let ((scan (if (>= cmd-len 4) (gc-read8 (+ cmd-pa 3)) 0)))
+           (declare (type u8 scan))
+           (when (and (/= (logand scan #x02) 0) (= *bt-connected* 0))
+             ;; Incoming Connection Request (0x04) from paired controller
+             (setf (aref *bt-tmp* 0) #x04
+                   (aref *bt-tmp* 1) 10)
+             (bt-write-wiimote-addr 2)
+             (setf (aref *bt-tmp* 8) #x04   ; CoD = 0x002504 (peripheral gamepad)
+                   (aref *bt-tmp* 9) #x25
+                   (aref *bt-tmp* 10) #x00
+                   (aref *bt-tmp* 11) #x01) ; link_type = ACL
+             (bt-evt-push 12))))
+        ((= opcode #x0409)              ; HCI_Accept_Connection_Request
+         (setq *bt-connected* 1)
+         (bt-push-cmd-status #x0409 0)
+         (setf (aref *bt-tmp* 0) #x03   ; Connection Complete
+               (aref *bt-tmp* 1) 11
+               (aref *bt-tmp* 2) 0      ; status = OK
+               (aref *bt-tmp* 3) (logand +bt-conn-handle+ #xFF)
+               (aref *bt-tmp* 4) (logand (ash +bt-conn-handle+ -8) #xFF))
+         (if (>= cmd-len 9)
+             (dotimes (i 6) (setf (aref *bt-tmp* (+ 5 i)) (gc-read8 (+ cmd-pa 3 i))))
+             (bt-write-wiimote-addr 5))
+         (setf (aref *bt-tmp* 11) #x01  ; link_type = ACL
+               (aref *bt-tmp* 12) #x00) ; encryption = disabled
+         (bt-evt-push 13)
+         ;; Initiate outbound L2CAP Connection Request for HID Control (PSM 0x0011)
+         (bt-l2cap-send-conn-req #x0011 +bt-cid-ctrl+))
+        ((= opcode #x040A)              ; HCI_Reject_Connection_Request
+         (let ((reason (if (>= cmd-len 10) (gc-read8 (+ cmd-pa 9)) #x0F)))
+           (declare (type u8 reason))
+           (bt-push-cmd-status #x040A 0)
+           (setf (aref *bt-tmp* 0) #x03 ; Connection Complete (rejected)
+                 (aref *bt-tmp* 1) 11
+                 (aref *bt-tmp* 2) reason
+                 (aref *bt-tmp* 3) 0
+                 (aref *bt-tmp* 4) 0)
+           (if (>= cmd-len 9)
+               (dotimes (i 6) (setf (aref *bt-tmp* (+ 5 i)) (gc-read8 (+ cmd-pa 3 i))))
+               (bt-write-wiimote-addr 5))
+           (setf (aref *bt-tmp* 11) #x01
+                 (aref *bt-tmp* 12) #x00)
+           (bt-evt-push 13)))
+        ((and (>= opcode #x040B) (<= opcode #x040E)) ; Link_Key/PIN_Code Request [Negative] Reply
+         (setf (aref *bt-tmp* 0) #x0E
+               (aref *bt-tmp* 1) 10     ; num_cmd(1) + opcode(2) + status(1) + bdaddr(6)
+               (aref *bt-tmp* 2) 1
+               (aref *bt-tmp* 3) (logand opcode #xFF)
+               (aref *bt-tmp* 4) (logand (ash opcode -8) #xFF)
+               (aref *bt-tmp* 5) 0)     ; status = OK
+         (if (>= cmd-len 9)
+             (dotimes (i 6) (setf (aref *bt-tmp* (+ 6 i)) (gc-read8 (+ cmd-pa 3 i))))
+             (bt-write-wiimote-addr 6))
+         (bt-evt-push 12))
+        ((= opcode #x0411)              ; HCI_Authentication_Requested
+         (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
+               (h-hi (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 4)) 0)))
+           (declare (type u8 h-lo h-hi))
+           (bt-push-cmd-status #x0411 0)
+           (setf (aref *bt-tmp* 0) #x06 ; Authentication Complete
+                 (aref *bt-tmp* 1) 3
+                 (aref *bt-tmp* 2) 0
+                 (aref *bt-tmp* 3) h-lo
+                 (aref *bt-tmp* 4) h-hi)
+           (bt-evt-push 5)))
+        ((= opcode #x0413)              ; HCI_Set_Connection_Encryption
+         (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
+               (h-hi (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 4)) 0))
+               (enc  (if (>= cmd-len 6) (gc-read8 (+ cmd-pa 5)) 0)))
+           (declare (type u8 h-lo h-hi enc))
+           (bt-push-cmd-status #x0413 0)
+           (setf (aref *bt-tmp* 0) #x08 ; Encryption Change
+                 (aref *bt-tmp* 1) 4
+                 (aref *bt-tmp* 2) 0
+                 (aref *bt-tmp* 3) h-lo
+                 (aref *bt-tmp* 4) h-hi
+                 (aref *bt-tmp* 5) enc)
+           (bt-evt-push 6)))
+        ((= opcode #x041F)              ; HCI_Read_Clock_Offset
+         (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
+               (h-hi (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 4)) 0)))
+           (declare (type u8 h-lo h-hi))
+           (bt-push-cmd-status #x041F 0)
+           (setf (aref *bt-tmp* 0) #x1C ; Read Clock Offset Complete
+                 (aref *bt-tmp* 1) 5
+                 (aref *bt-tmp* 2) 0
+                 (aref *bt-tmp* 3) h-lo
+                 (aref *bt-tmp* 4) h-hi
+                 (aref *bt-tmp* 5) 0
+                 (aref *bt-tmp* 6) 0)
+           (bt-evt-push 7)))
+        ((or (= opcode #x0803) (= opcode #x0804)) ; HCI_Sniff_Mode / HCI_Exit_Sniff_Mode
+         (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
+               (h-hi (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 4)) 0))
+               (mode (if (= opcode #x0803) 2 0)))
+           (declare (type u8 h-lo h-hi mode))
+           (bt-push-cmd-status opcode 0)
+           (setf (aref *bt-tmp* 0) #x14 ; Mode Change
+                 (aref *bt-tmp* 1) 6
+                 (aref *bt-tmp* 2) 0
+                 (aref *bt-tmp* 3) h-lo
+                 (aref *bt-tmp* 4) h-hi
+                 (aref *bt-tmp* 5) mode
+                 (aref *bt-tmp* 6) 0
+                 (aref *bt-tmp* 7) 0)
+           (bt-evt-push 8)))
+        ((= opcode #x080B)              ; HCI_Switch_Role
+         (let ((role (if (>= cmd-len 10) (gc-read8 (+ cmd-pa 9)) 0)))
+           (declare (type u8 role))
+           (bt-push-cmd-status #x080B 0)
+           (setf (aref *bt-tmp* 0) #x12 ; Role Change
+                 (aref *bt-tmp* 1) 8
+                 (aref *bt-tmp* 2) 0)
+           (if (>= cmd-len 9)
+               (dotimes (i 6) (setf (aref *bt-tmp* (+ 3 i)) (gc-read8 (+ cmd-pa 3 i))))
+               (bt-write-wiimote-addr 3))
+           (setf (aref *bt-tmp* 9) role)
+           (bt-evt-push 10)))
+        ((= opcode #x080D)              ; HCI_Write_Link_Policy_Settings
+         (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
+               (h-hi (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 4)) 0)))
+           (declare (type u8 h-lo h-hi))
+           (setf (aref *bt-tmp* 0) #x0E
+                 (aref *bt-tmp* 1) 6
+                 (aref *bt-tmp* 2) 1
+                 (aref *bt-tmp* 3) #x0D
+                 (aref *bt-tmp* 4) #x08
+                 (aref *bt-tmp* 5) 0
+                 (aref *bt-tmp* 6) h-lo
+                 (aref *bt-tmp* 7) h-hi)
+           (bt-evt-push 8)))
+        ((= opcode #x0C14)              ; HCI_Read_Local_Name
+         (bt-clear-tmp)
+         (setf (aref *bt-tmp* 0) #x0E
+               (aref *bt-tmp* 1) 252    ; num_cmd(1) + opcode(2) + status(1) + name(248)
+               (aref *bt-tmp* 2) 1
+               (aref *bt-tmp* 3) #x14
+               (aref *bt-tmp* 4) #x0C
+               (aref *bt-tmp* 5) 0)
+         (bt-tmp-put-ascii 6 "Wii")
+         (bt-evt-push 254))
+        ((= opcode #x1002)              ; HCI_Read_Local_Supported_Commands
+         (bt-clear-tmp)
+         (setf (aref *bt-tmp* 0) #x0E
+               (aref *bt-tmp* 1) 68     ; num_cmd(1) + opcode(2) + status(1) + mask(64)
+               (aref *bt-tmp* 2) 1
+               (aref *bt-tmp* 3) #x02
+               (aref *bt-tmp* 4) #x10
+               (aref *bt-tmp* 5) 0
+               ;; Bitmask covering Inquiry, Create/Accept/Reject/Disconnect, Link Key/PIN,
+               ;; Auth/Encrypt/Name/Features/Version/Clock Offset, Sniff/Role/Policy,
+               ;; Reset/Local Name/Scan Enable, Local Info/Buffer Size/BD_ADDR
+               (aref *bt-tmp* 6) #xFF
+               (aref *bt-tmp* 7) #x0F
+               (aref *bt-tmp* 8) #x03
+               (aref *bt-tmp* 9) #xE0
+               (aref *bt-tmp* 11) #x0F
+               (aref *bt-tmp* 12) #xC0
+               (aref *bt-tmp* 13) #x3F
+               (aref *bt-tmp* 16) #x03
+               (aref *bt-tmp* 20) #x3F)
+         (bt-evt-push 70))
         ((= opcode #x041B)              ; HCI_Read_Remote_Supported_Features
          (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
                (h-hi (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 4)) 0)))
@@ -403,7 +573,7 @@
 
 (defun bt-acl-push (len)
   "push LEN bytes from *BT-ACL-TMP* into the 16-slot ACL RX ring"
-  (declare (type u8 len))
+  (declare (type u16 len))
   (when (and (< *bt-acl-count* +bt-acl-slots+) (<= len +bt-acl-max+))
     (let ((base (* *bt-acl-tail* +bt-acl-max+)))
       (declare (type u32 base))
@@ -423,7 +593,7 @@
              (plen (aref *bt-acl-len* slot))
              (n (if (< out-len plen) out-len plen))
              (base (* slot +bt-acl-max+)))
-        (declare (type u32 slot n base) (type u8 plen))
+        (declare (type u32 slot n base) (type u16 plen))
         (dotimes (i n)
           (gc-write8 (+ out-pa i) (aref *bt-acl-q* (+ base i))))
         (setq *bt-acl-head* (logand (+ *bt-acl-head* 1) 15)
@@ -445,7 +615,41 @@
             (aref *bt-acl-tmp* 5) (logand (ash payload-len -8) #xFF)
             (aref *bt-acl-tmp* 6) (logand cid #xFF)
             (aref *bt-acl-tmp* 7) (logand (ash cid -8) #xFF))
-      (bt-acl-push (logand total #xFF))))
+      (bt-acl-push (logand total #xFFFF))))
+  nil)
+
+(defun bt-l2cap-send-conn-req (psm scid)
+  "send an outbound L2CAP Connection Request (0x02) for PSM and local SCID on CID 0x0001"
+  (declare (type u16 psm scid))
+  (setq *bt-l2cap-ident* (if (= *bt-l2cap-ident* 255) 1 (+ *bt-l2cap-ident* 1)))
+  (setf (aref *bt-acl-tmp* 8) #x02
+        (aref *bt-acl-tmp* 9) *bt-l2cap-ident*
+        (aref *bt-acl-tmp* 10) 4
+        (aref *bt-acl-tmp* 11) 0
+        (aref *bt-acl-tmp* 12) (logand psm #xFF)
+        (aref *bt-acl-tmp* 13) (logand (ash psm -8) #xFF)
+        (aref *bt-acl-tmp* 14) (logand scid #xFF)
+        (aref *bt-acl-tmp* 15) (logand (ash scid -8) #xFF))
+  (bt-acl-send-l2cap #x0001 8)
+  nil)
+
+(defun bt-l2cap-send-cfg-req (dcid)
+  "send an outbound L2CAP Configuration Request (0x04) with MTU=185 to host DCID"
+  (declare (type u16 dcid))
+  (setq *bt-l2cap-ident* (if (= *bt-l2cap-ident* 255) 1 (+ *bt-l2cap-ident* 1)))
+  (setf (aref *bt-acl-tmp* 8) #x04
+        (aref *bt-acl-tmp* 9) *bt-l2cap-ident*
+        (aref *bt-acl-tmp* 10) 8
+        (aref *bt-acl-tmp* 11) 0
+        (aref *bt-acl-tmp* 12) (logand dcid #xFF)
+        (aref *bt-acl-tmp* 13) (logand (ash dcid -8) #xFF)
+        (aref *bt-acl-tmp* 14) 0
+        (aref *bt-acl-tmp* 15) 0
+        (aref *bt-acl-tmp* 16) #x01
+        (aref *bt-acl-tmp* 17) #x02
+        (aref *bt-acl-tmp* 18) #xB9
+        (aref *bt-acl-tmp* 19) #x00)
+  (bt-acl-send-l2cap #x0001 12)
   nil)
 
 (defun bt-sample-wm-buttons ()
@@ -930,7 +1134,11 @@
                                  (gc-read8 (+ pay-pa 7)))))
                  (declare (type u32 addr sz))
                  (bt-handle-wm-read b2 addr sz))))
-            (t nil))))))
+            (t nil))
+          ;; HID SET_REPORT (0x52) on control channel requires a 1-byte HANDSHAKE_SUCCESSFUL (0x00)
+          (when (and (= hdr #x52) (/= *bt-ctrl-scid* 0))
+            (setf (aref *bt-acl-tmp* 8) #x00)
+            (bt-acl-send-l2cap *bt-ctrl-scid* 1))))))
   nil)
 
 (defun bt-handle-l2cap-sig (pay-pa pay-len)
@@ -965,6 +1173,22 @@
                    (aref *bt-acl-tmp* 18) 0
                    (aref *bt-acl-tmp* 19) 0)
              (bt-acl-send-l2cap #x0001 12))))
+        ((= code #x03)                  ; Connection Response (from host)
+         (when (>= pay-len 12)
+           (let ((dcid (logior (gc-read8 (+ pay-pa 4)) (ash (gc-read8 (+ pay-pa 5)) 8)))
+                 (scid (logior (gc-read8 (+ pay-pa 6)) (ash (gc-read8 (+ pay-pa 7)) 8)))
+                 (res  (logior (gc-read8 (+ pay-pa 8)) (ash (gc-read8 (+ pay-pa 9)) 8))))
+             (declare (type u16 dcid scid res))
+             (when (= res 0)
+               (cond
+                 ((= scid +bt-cid-ctrl+)
+                  (setq *bt-ctrl-scid* dcid)
+                  (bt-l2cap-send-cfg-req dcid)
+                  (bt-l2cap-send-conn-req #x0013 +bt-cid-intr+))
+                 ((= scid +bt-cid-intr+)
+                  (setq *bt-intr-scid* dcid)
+                  (bt-l2cap-send-cfg-req dcid))
+                 (t nil))))))
         ((= code #x04)                  ; Configuration Request
          (when (>= pay-len 8)
            (let* ((dcid (logior (gc-read8 (+ pay-pa 4)) (ash (gc-read8 (+ pay-pa 5)) 8)))
@@ -985,21 +1209,27 @@
                    (aref *bt-acl-tmp* 17) 0)
              (bt-acl-send-l2cap #x0001 10)
              ;; 2. Our own Configuration Request to host (MTU = 185)
-             (setq *bt-l2cap-ident* (if (= *bt-l2cap-ident* 255) 1 (+ *bt-l2cap-ident* 1)))
-             (setf (aref *bt-acl-tmp* 8) #x04
-                   (aref *bt-acl-tmp* 9) *bt-l2cap-ident*
-                   (aref *bt-acl-tmp* 10) 8
-                   (aref *bt-acl-tmp* 11) 0
-                   (aref *bt-acl-tmp* 12) (logand scid #xFF)
-                   (aref *bt-acl-tmp* 13) (logand (ash scid -8) #xFF)
-                   (aref *bt-acl-tmp* 14) 0
-                   (aref *bt-acl-tmp* 15) 0
-                   (aref *bt-acl-tmp* 16) #x01
-                   (aref *bt-acl-tmp* 17) #x02
-                   (aref *bt-acl-tmp* 18) #xB9
-                   (aref *bt-acl-tmp* 19) #x00)
-             (bt-acl-send-l2cap #x0001 12))))
-        ((= code #x05) nil)             ; Configuration Response -> accept silently
+             (bt-l2cap-send-cfg-req scid))))
+        ((= code #x05)                  ; Configuration Response
+         (when (>= pay-len 6)
+           (let ((scid (logior (gc-read8 (+ pay-pa 4)) (ash (gc-read8 (+ pay-pa 5)) 8))))
+             (declare (type u16 scid))
+             (when (= scid +bt-cid-intr+)
+               (bt-send-status)))))
+        ((= code #x08)                  ; Echo Request -> Echo Response (0x09)
+         (let* ((echo-len (logior (gc-read8 (+ pay-pa 2)) (ash (gc-read8 (+ pay-pa 3)) 8)))
+                (avail (- pay-len 4))
+                (n (if (< echo-len avail) echo-len avail))
+                (max-n (- +bt-acl-max+ 12)))
+           (declare (type u32 echo-len avail n max-n))
+           (when (> n max-n) (setq n max-n))
+           (setf (aref *bt-acl-tmp* 8) #x09
+                 (aref *bt-acl-tmp* 9) ident
+                 (aref *bt-acl-tmp* 10) (logand n #xFF)
+                 (aref *bt-acl-tmp* 11) (logand (ash n -8) #xFF))
+           (dotimes (i n)
+             (setf (aref *bt-acl-tmp* (+ 12 i)) (gc-read8 (+ pay-pa 4 i))))
+           (bt-acl-send-l2cap #x0001 (+ 4 n))))
         ((= code #x06)                  ; Disconnection Request
          (when (>= pay-len 8)
            (let ((dcid (logior (gc-read8 (+ pay-pa 4)) (ash (gc-read8 (+ pay-pa 5)) 8)))
@@ -1049,19 +1279,29 @@
   nil)
 
 (defun bt-handle-acl-out (data-pa data-len)
-  "parse an outbound HCI ACL + L2CAP packet from guest RAM DATA-PA"
+  "parse an outbound HCI ACL + L2CAP packet from guest RAM DATA-PA and return ACL TX credit"
   (declare (type u32 data-pa data-len))
   (when (>= data-len 8)
-    (let* ((l2cap-len (logior (gc-read8 (+ data-pa 4)) (ash (gc-read8 (+ data-pa 5)) 8)))
+    (let* ((handle (logand (logior (gc-read8 data-pa) (ash (gc-read8 (+ data-pa 1)) 8)) #x0FFF))
+           (l2cap-len (logior (gc-read8 (+ data-pa 4)) (ash (gc-read8 (+ data-pa 5)) 8)))
            (dcid (logior (gc-read8 (+ data-pa 6)) (ash (gc-read8 (+ data-pa 7)) 8)))
            (avail (- data-len 8))
            (pay-len (if (< avail l2cap-len) avail l2cap-len)))
-      (declare (type u32 l2cap-len avail pay-len) (type u16 dcid))
+      (declare (type u32 l2cap-len avail pay-len) (type u16 handle dcid))
       (cond
         ((= dcid #x0001) (bt-handle-l2cap-sig (+ data-pa 8) pay-len))
         ((or (= dcid +bt-cid-ctrl+) (= dcid +bt-cid-intr+))
          (bt-handle-wm-hid (+ data-pa 8) pay-len))
-        (t nil))))
+        (t nil))
+      ;; HCI Number_Of_Completed_Packets (0x13) to replenish host ACL TX credit window
+      (setf (aref *bt-tmp* 0) #x13
+            (aref *bt-tmp* 1) 5
+            (aref *bt-tmp* 2) 1
+            (aref *bt-tmp* 3) (logand handle #xFF)
+            (aref *bt-tmp* 4) (logand (ash handle -8) #xFF)
+            (aref *bt-tmp* 5) 1
+            (aref *bt-tmp* 6) 0)
+      (bt-evt-push 7)))
   nil)
 
 (defun ios-bt-ioctlv (req-pa ioctl in-cnt out-cnt vec-pa)
