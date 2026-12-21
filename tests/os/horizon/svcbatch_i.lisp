@@ -872,6 +872,12 @@
     (close-all h-loc h-al))
   (close-all tm ta))
 
+(let ((usb-pm (open-iface "nn::usb::pm::IPmObserverService")))
+  (let ((h-topo (ask-h usb-pm 0 '() "usb GetTopologyChangeEvent")))
+    (check "usb give-event non-zero" (/= h-topo 0) t)
+    (close-h h-topo))
+  (close-h usb-pm))
+
 (request 4 4 '(0 0) :pid t)
 (check "sm DetachClient" (ask *sm* "sm DetachClient" 0) 0)
 

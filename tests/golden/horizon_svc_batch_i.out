@@ -366,6 +366,8 @@ ok: tc/tcap/uart/set give-event non-zero
 time GetStandardLocalClockOperationEvent: 0 handles 960003
 time GetAlarmEvent: 0 handles 968004
 ok: time give-event non-zero
+usb GetTopologyChangeEvent: 0 handles 978002
+ok: usb give-event non-zero
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown

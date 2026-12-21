@@ -52,7 +52,7 @@
   (dotimes (i 8) (setf (aref *usb-pm-diag* i) 0))
   nil)
 
-(defmacro usb-give-event (slot-var)
+(defmacro usb-give-event (slot-var out-handle)
   (let ((h (gensym "H")))
     `(progn
        (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
@@ -60,7 +60,7 @@
            rc-out-of-handles
            (let ((,h (event-new-handle ,slot-var)))
              (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles ,h))))))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defipc-interface "nn::usb::ds::IDsEndpoint" :prefix "si-usb-idsendpoin" :fallback "stub_ok")
 (defipc-interface "nn::usb::ds::IDsInterface" :prefix "si-usb-idsinterfa" :fallback "stub_ok")
@@ -116,9 +116,7 @@
 (defipc-command "nn::usb::ds::IDsEndpoint" 7 "GetStallClearedEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (usb-give-event *usb-ds-stall-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (usb-give-event *usb-ds-stall-ev* out-handle0))
 
 (defipc-command "nn::usb::ds::IDsInterface" 0 "RegisterEndpoint"
   :args ((in-raw (bytes #x1 1)))
@@ -131,9 +129,7 @@
 (defipc-command "nn::usb::ds::IDsInterface" 1 "GetSetupEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (usb-give-event *usb-ds-setup-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (usb-give-event *usb-ds-setup-ev* out-handle0))
 
 (defipc-command "nn::usb::ds::IDsInterface" 2 "GetSetupPacket"
   :buffers ((buf0 #x6))
@@ -220,9 +216,7 @@
 (defipc-command "nn::usb::ds::IDsRootSession" 3 "GetStateChangeEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (usb-give-event *usb-ds-root-state-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (usb-give-event *usb-ds-root-state-ev* out-handle0))
 
 (defipc-command "nn::usb::ds::IDsRootSession" 4 "GetState"
   :outs ((out-raw (bytes #x4 4)))
@@ -270,9 +264,7 @@
 (defipc-command "nn::usb::ds::IDsService" 2 "GetStateChangeEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (usb-give-event *usb-ds-svc-state-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (usb-give-event *usb-ds-svc-state-ev* out-handle0))
 
 (defipc-command "nn::usb::ds::IDsService" 3 "GetState"
   :outs ((out-raw (bytes #x4 4)))
@@ -353,9 +345,7 @@
 (defipc-command "nn::usb::hs::IClientIfSession" 0 "GetStateChangeEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (usb-give-event *usb-hs-if-state-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (usb-give-event *usb-hs-if-state-ev* out-handle0))
 
 (defipc-command "nn::usb::hs::IClientIfSession" 1 "SetInterface"
   :args ((in-raw (bytes #x1 1)))
@@ -421,9 +411,7 @@
   :args ((in-raw (bytes #x12 2)))
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (usb-give-event *usb-hs-avail-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (usb-give-event *usb-hs-avail-ev* out-handle0))
 
 (defipc-command "nn::usb::hs::IClientRootSession" 5 "DestroyInterfaceAvailableEvent"
   :args ((in-raw (bytes #x1 1)))
@@ -432,9 +420,7 @@
 (defipc-command "nn::usb::hs::IClientRootSession" 6 "GetInterfaceStateChangeEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (usb-give-event *usb-hs-if-chg-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (usb-give-event *usb-hs-if-chg-ev* out-handle0))
 
 (defipc-command "nn::usb::hs::IClientRootSession" 7 "AcquireUsbIf"
   :args ((in-raw (bytes #x4 4)))
@@ -497,9 +483,7 @@
 (defipc-command "nn::usb::pd::detail::IPdSession" 0 "BindNoticeEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (usb-give-event *usb-pd-notice-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (usb-give-event *usb-pd-notice-ev* out-handle0))
 
 (defipc-command "nn::usb::pd::detail::IPdSession" 1 "UnbindNoticeEvent"
   rc-ok)
@@ -525,9 +509,7 @@
 (defipc-command "nn::usb::pm::IPmMainService" 0 "GetPowerEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (usb-give-event *usb-pm-power-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (usb-give-event *usb-pm-power-ev* out-handle0))
 
 (defipc-command "nn::usb::pm::IPmMainService" 1 "GetPowerState"
   :buffers ((buf0 #x6))
@@ -536,9 +518,7 @@
 (defipc-command "nn::usb::pm::IPmMainService" 2 "GetDataEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (usb-give-event *usb-pm-data-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (usb-give-event *usb-pm-data-ev* out-handle0))
 
 (defipc-command "nn::usb::pm::IPmMainService" 3 "GetDataRole"
   :outs ((out-raw (bytes #x4 4)))
@@ -560,9 +540,7 @@
 (defipc-command "nn::usb::pm::IPmObserverService" 0 "GetTopologyChangeEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (usb-give-event *usb-pm-topo-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (usb-give-event *usb-pm-topo-ev* out-handle0))
 
 (defipc-command "nn::usb::pm::IPmObserverService" 1 "GetFlattenedTopology"
   :buffers ((buf0 #x6))
