@@ -421,7 +421,8 @@
 (defun audin-append (s tag buf buf-size)
   "append an AudioInBuffer at BUF with TAG to slot S, filling mapped PCM with silence"
   (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) tag buf buf-size))
-  (when (= buf 0) (return-from audin-append rc-audio-operation-failed))
+  (when (or (= buf 0) (and (/= buf-size 0) (not (vm-mapped buf (min buf-size #x28)))))
+    (return-from audin-append rc-audio-operation-failed))
   (when (>= (+ (aref *ai-nrel* s) (aref *ai-nqueued* s)) audin-buffers)
     (return-from audin-append rc-audio-buffer-ring-full))
   (let ((samples 0) (cap 0) (dsize 0) (doff 0))
@@ -437,7 +438,8 @@
            (off (if (> doff cap) 0 doff))
            (nbytes (if (< dsize #x100000) dsize #x100000)))
       (declare (type (unsigned-byte 32) idx) (type (unsigned-byte 64) off nbytes))
-      (when (and (/= samples 0) (> nbytes 0) (<= off cap) (<= dsize (- cap off)) (vm-mapped (+ samples off) nbytes))
+      (when (and (/= samples 0) (> nbytes 0) (<= off cap) (<= dsize (- cap off))
+                 (<= off (- #xFFFFFFFFFFFFFFFF samples)) (vm-mapped (+ samples off) nbytes))
         (dotimes (i nbytes) (ww8 (+ samples off i) 0)))
       (setf (aref *ai-tag* idx) tag
             (aref *ai-nqueued* s) (+ (aref *ai-nqueued* s) 1))

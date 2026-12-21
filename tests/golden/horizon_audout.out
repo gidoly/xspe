@@ -164,4 +164,8 @@ Stop: 0
 GetAudioOutBufferCount after Stop: 0 00000000
 GetReleasedAudioOutBuffers after Stop: 0 00000001
 ok: Stop transitions to Stopped, releases queued buffers and signals event
+
+---- audin-append mapping & wrap guards
+ok: audin-append unmapped buffer -> OperationFailed
+ok: audin-append samples+off 64-bit wrap safely skipped
 [exit 0]

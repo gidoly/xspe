@@ -223,3 +223,10 @@
 (check "Stop transitions to Stopped, releases queued buffers and signals event"
        (list *after-stop-cnt* (reply32 0) (wr64 +tags+) (poll (list *ev*)))
        '(0 1 #xA002 "0, index 0"))
+
+(format t "~%---- audin-append mapping & wrap guards~%")
+(check "audin-append unmapped buffer -> OperationFailed"
+       (os.horizon.service::audin-append 0 #xB001 #x90000000 #x28) #x499)
+(write-ao-buf (+ +hdr+ #xC0) #xFFFFFFFFFFFFF000 #x4000 #x1000 #x2000)
+(check "audin-append samples+off 64-bit wrap safely skipped"
+       (os.horizon.service::audin-append 0 #xB002 (+ +hdr+ #xC0) #x28) 0)
