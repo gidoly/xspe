@@ -175,6 +175,17 @@ capsrv GetAlbumFileCreatedEvent: 0 handles 18801C
 capsrv Cmd170: 0 handles 19001D
 ldn Sys GetStateChangeEvent: 0 handles 19801E
 ok: capsrv/ldn persistent events
+bpc GetPowerEvent: 0 handles 1C801F
+bpc GetPowerButtonEvent: 0 handles 1D0020
+bpc:b GetPowerButtonEvent: 0 handles 1D8021
+pm HookToCreateProcess: 0 handles 1E0022
+pm HookToCreateApplicationProcess: 0 handles 1E8023
+pm GetProcessEventHandle: 0 handles 1F0024
+psc Initialize: 0 handles 1F8025
+psc GetStateLockUpdateEvent: 0 handles 200026
+capmtp GetUpdatedErrorEvent: 0 handles 208027
+capmtp IsEnabled: 0 handles 210028
+ok: bpc/pm/psc/capmtp persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown
