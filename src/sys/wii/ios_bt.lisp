@@ -31,8 +31,8 @@
          (type (simple-array u8 (6144)) *bt-acl-q* *wm-eeprom*)
          (type (simple-array u16 (16)) *bt-evt-len* *bt-acl-len*)
          (type (simple-array u32 (8))
-               *bt-intr-pend-req* *bt-intr-pend-pa* *bt-intr-pend-len*
-               *bt-acl-pend-req* *bt-acl-pend-pa* *bt-acl-pend-max*)
+               *bt-intr-pend-req* *bt-intr-pend-cmd* *bt-intr-pend-pa* *bt-intr-pend-len*
+               *bt-acl-pend-req* *bt-acl-pend-cmd* *bt-acl-pend-pa* *bt-acl-pend-max*)
          (type (simple-array u8 (260)) *bt-tmp*)
          (type (simple-array u8 (384)) *bt-acl-tmp*)
          (type (simple-array u8 (64)) *wm-ir-regs*)
@@ -64,6 +64,7 @@
 (defparameter *bt-evt-tail* 0)
 (defparameter *bt-evt-count* 0)
 (defparameter *bt-intr-pend-req* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *bt-intr-pend-cmd* (make-array 8 :element-type 'u32 :initial-element 0))
 (defparameter *bt-intr-pend-pa* (make-array 8 :element-type 'u32 :initial-element 0))
 (defparameter *bt-intr-pend-len* (make-array 8 :element-type 'u32 :initial-element 0))
 (defparameter *bt-intr-pend-head* 0)
@@ -73,6 +74,7 @@
 (defparameter *bt-acl-tail* 0)
 (defparameter *bt-acl-count* 0)
 (defparameter *bt-acl-pend-req* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *bt-acl-pend-cmd* (make-array 8 :element-type 'u32 :initial-element 0))
 (defparameter *bt-acl-pend-pa* (make-array 8 :element-type 'u32 :initial-element 0))
 (defparameter *bt-acl-pend-max* (make-array 8 :element-type 'u32 :initial-element 0))
 (defparameter *bt-acl-pend-head* 0)
@@ -170,9 +172,11 @@
     (setf (aref *wm-ir-regs* i) 0))
   (dotimes (i 8)
     (setf (aref *bt-intr-pend-req* i) 0
+          (aref *bt-intr-pend-cmd* i) 0
           (aref *bt-intr-pend-pa* i) 0
           (aref *bt-intr-pend-len* i) 0
           (aref *bt-acl-pend-req* i) 0
+          (aref *bt-acl-pend-cmd* i) 0
           (aref *bt-acl-pend-pa* i) 0
           (aref *bt-acl-pend-max* i) 0))
   (dotimes (i 16)
@@ -1351,6 +1355,7 @@
                       (let ((slot *bt-acl-pend-tail*))
                         (declare (type u32 slot))
                         (setf (aref *bt-acl-pend-req* slot) req-pa
+                              (aref *bt-acl-pend-cmd* slot) (gc-read32 req-pa)
                               (aref *bt-acl-pend-pa* slot) data-pa
                               (aref *bt-acl-pend-max* slot) data-len)
                         (setq *bt-acl-pend-tail* (logand (+ slot 1) 7)
@@ -1373,6 +1378,7 @@
                    (let ((slot *bt-intr-pend-tail*))
                      (declare (type u32 slot))
                      (setf (aref *bt-intr-pend-req* slot) req-pa
+                           (aref *bt-intr-pend-cmd* slot) (gc-read32 req-pa)
                            (aref *bt-intr-pend-pa* slot) out-pa
                            (aref *bt-intr-pend-len* slot) out-len)
                      (setq *bt-intr-pend-tail* (logand (+ slot 1) 7)
@@ -1385,16 +1391,17 @@
   (if (and (> *bt-intr-pend-count* 0) (> *bt-evt-count* 0)) 1 0))
 
 (defun ios-bt-complete-intr-req ()
-  "pop one HCI event into the oldest pending INTRMSG buffer, write its result, and return its REQ-PA"
+  "pop one HCI event into the oldest pending INTRMSG buffer, write its 3-word reply, and return its REQ-PA"
   (let* ((slot *bt-intr-pend-head*)
          (req-pa (aref *bt-intr-pend-req* slot))
+         (cmd (aref *bt-intr-pend-cmd* slot))
          (out-pa (aref *bt-intr-pend-pa* slot))
          (out-len (aref *bt-intr-pend-len* slot))
          (n (bt-evt-pop-to-guest out-pa out-len)))
-    (declare (type u32 slot req-pa out-pa out-len n))
+    (declare (type u32 slot req-pa cmd out-pa out-len n))
     (setq *bt-intr-pend-head* (logand (+ slot 1) 7)
           *bt-intr-pend-count* (- *bt-intr-pend-count* 1))
-    (gc-write32 (+ req-pa 4) n)
+    (ipc-write-reply req-pa cmd n)
     req-pa))
 
 (defun ios-bt-has-ready-acl ()
@@ -1402,14 +1409,15 @@
   (if (and (> *bt-acl-pend-count* 0) (> *bt-acl-count* 0)) 1 0))
 
 (defun ios-bt-complete-acl-req ()
-  "pop one ACL packet into the oldest pending BLKMSG IN buffer, write its result, and return its REQ-PA"
+  "pop one ACL packet into the oldest pending BLKMSG IN buffer, write its 3-word reply, and return its REQ-PA"
   (let* ((slot *bt-acl-pend-head*)
          (req-pa (aref *bt-acl-pend-req* slot))
+         (cmd (aref *bt-acl-pend-cmd* slot))
          (data-pa (aref *bt-acl-pend-pa* slot))
          (data-max (aref *bt-acl-pend-max* slot))
          (n (bt-acl-pop-to-guest data-pa data-max)))
-    (declare (type u32 slot req-pa data-pa data-max n))
+    (declare (type u32 slot req-pa cmd data-pa data-max n))
     (setq *bt-acl-pend-head* (logand (+ slot 1) 7)
           *bt-acl-pend-count* (- *bt-acl-pend-count* 1))
-    (gc-write32 (+ req-pa 4) n)
+    (ipc-write-reply req-pa cmd n)
     req-pa))

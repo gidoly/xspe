@@ -111,13 +111,16 @@
           (format t "zelda: f3=~4,'0X~4,'0X m88=~4,'0X~4,'0X cmd=~4,'0X~4,'0X dma1=~4,'0X~4,'0X dma2=~4,'0X~4,'0X data=~8,'0X~%"
                   fh fl eh el ch cl d1h d1l d2h d2l (mem-read 32 #x00010040)))))))
 
-;; 4. 64 KiB boundary-crossing 16-bit CP_FIFO_WPTR_LO/HI without ring-wrap tearing + CP_FIFO_BP IRQ
-;;    Ring [00100000..00120000), burst 1 at 0010FFE0 (token 1111), burst 2 at 00110000 (token 2222)
-(dotimes (i 64) (gc-write8 (+ #x0010FFE0 i) 0))
+;; 4. CP_FIFO_WPTR LO/HI drain (both halves) + CP_FIFO_BP IRQ
+;;    Ring [00100000..00120000), burst 1 at 0010FFE0 (token 1111), burst 2 at 00110000 (token 2222),
+;;    burst 3 at 00110020 (token 3333)
+(dotimes (i 96) (gc-write8 (+ #x0010FFE0 i) 0))
 (gc-write8 #x0010FFE0 #x61) (gc-write8 #x0010FFE1 #x47) (gc-write8 #x0010FFE2 #x00)
 (gc-write8 #x0010FFE3 #x11) (gc-write8 #x0010FFE4 #x11)
 (gc-write8 #x00110000 #x61) (gc-write8 #x00110001 #x47) (gc-write8 #x00110002 #x00)
 (gc-write8 #x00110003 #x22) (gc-write8 #x00110004 #x22)
+(gc-write8 #x00110020 #x61) (gc-write8 #x00110021 #x47) (gc-write8 #x00110022 #x00)
+(gc-write8 #x00110023 #x33) (gc-write8 #x00110024 #x33)
 (w16 #x0C000002 #x0000)
 (w16 #x0C000020 #x0000) (w16 #x0C000022 #x0010) ; BASE = 00100000
 (w16 #x0C000024 #xFFE0) (w16 #x0C000026 #x0011) ; END  = 0011FFE0
@@ -126,11 +129,11 @@
 (w16 #x0C000030 #x0000) (w16 #x0C000032 #x0000) ; DIST = 0
 (w16 #x0C00003C #x0000) (w16 #x0C00003E #x0011) ; BP   = 00110000
 (w16 #x0C000002 #x0023)                         ; GPReadEnable | BPEnable | BPIntEnable
-;; Write WPTR_LO first (crosses 64 KiB boundary: 0010FFE0 -> 00110020); must NOT drain yet
+;; Write WPTR_LO -> drains Burst 1 and stops at BP=00110000 with CP_SR bit 4 & +int-cp+ raised
 (w16 #x0C000034 #x0020)
 (let ((rp-mid (rd-cp32 #x0C000038))
       (tok-mid (r16 #x0C00100E)))
-  ;; Write WPTR_HI -> drains Burst 1 and stops at BP=00110000 with CP_SR bit 4 & +int-cp+ raised
+  ;; Write WPTR_HI -> stays stopped at BP=00110000
   (w16 #x0C000036 #x0011)
   (let ((rp-bp (rd-cp32 #x0C000038))
         (tok-bp (r16 #x0C00100E))
@@ -140,7 +143,24 @@
     (w16 #x0C000002 #x0001)
     (format t "cp-bp: mid=~8,'0X/~4,'0X bp=~8,'0X/~4,'0X/~4,'0X/~D after=~8,'0X/~4,'0X/~4,'0X/~D~%"
             rp-mid tok-mid rp-bp tok-bp sr-bp cp-bp
-            (rd-cp32 #x0C000038) (r16 #x0C00100E) (r16 #x0C000000) (pi-bit 11))))
+            (rd-cp32 #x0C000038) (r16 #x0C00100E) (r16 #x0C000000) (pi-bit 11))
+    ;; Unlinked CP FIFO drains when writing WPTR_HI (#x36) then WPTR_LO (#x34)
+    (w16 #x0C000036 #x0011)
+    (let ((rp-hi (rd-cp32 #x0C000038))
+          (tok-hi (r16 #x0C00100E)))
+      (w16 #x0C000034 #x0040)
+      (format t "cp-lo: pre=~8,'0X/~4,'0X post=~8,'0X/~4,'0X~%"
+              rp-hi tok-hi (rd-cp32 #x0C000038) (r16 #x0C00100E)))))
+
+;; 4b. HashEctor CRC + #x8888 protocol does not false-positive when #xF355 also appears in IRAM
+(gc-write8 #x00044000 #x01) (gc-write8 #x00044001 #x02)
+(gc-write8 #x00044002 #x03) (gc-write8 #x00044003 #x04)
+(gc-write8 #x00044010 #x88) (gc-write8 #x00044011 #x88)
+(gc-write8 #x00044020 #xF3) (gc-write8 #x00044021 #x55)
+(let ((h (dsp-iram-crc32 #x00044000 4)))
+  (setq *dsp-iram-mm* #x00044000 *dsp-iram-len* #x1CE0)
+  (format t "dsp-hash: ector=~8,'0X init=~8,'0X~%" h (dsp-zelda-init-mail))
+  (setq *dsp-iram-mm* 0 *dsp-iram-len* 0))
 
 ;; 5. PI_INTSR write preserves active level-triggered device IRQ line (+int-dsp+ from DSPINT)
 (let ((pre (pi-bit 6)))

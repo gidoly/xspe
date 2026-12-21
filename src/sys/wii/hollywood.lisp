@@ -108,13 +108,13 @@
                *ipc-requests* *ios-said*
                *ipc-reply-head* *ipc-reply-tail* *ipc-reply-count*
                *stm-led-mode* *stm-led-flash* *stm-vi-dim*
-               *stm-eh-pending* *stm-eh-req*)
+               *stm-eh-pending* *stm-eh-req* *stm-eh-cmd*)
          (type (simple-array u8 (16)) *hw-aes-key* *hw-aes-iv*
                *hw-aes-cur-iv* *hw-aes-save-key* *hw-aes-save-iv*)
          (type (simple-array u32 (2)) *hw-ohci-ctrl* *hw-ohci-cmdsts*
                *hw-ohci-intsts* *hw-ohci-intena* *hw-ohci-hcca*)
          (type (simple-array u32 (5)) *hw-sha-h*)
-         (type (simple-array u32 (16)) *hw-gpio* *ipc-reply-q*)
+         (type (simple-array u32 (16)) *hw-gpio* *ipc-reply-q* *ipc-reply-cmd-q* *ipc-reply-res-q*)
          (type (simple-array u32 (32)) *hw-sdhc* *hw-otp*)
          (type (simple-array u8 (32)) *ios-fd-kind* *ios-fd-mode*)
          (type (simple-array u32 (32)) *ios-fd-slot* *ios-fd-pos*)
@@ -191,10 +191,13 @@
 (defparameter *stm-vi-dim* 0)
 (defparameter *stm-eh-pending* 0)
 (defparameter *stm-eh-req* 0)
+(defparameter *stm-eh-cmd* 0)
 (defparameter *hw-gpio* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *hw-sdhc* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *hw-otp* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *ipc-reply-q* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *ipc-reply-cmd-q* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *ipc-reply-res-q* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *ios-fd-kind* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *ios-fd-mode* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *ios-fd-slot* (make-array 32 :element-type 'u32 :initial-element 0))
@@ -451,10 +454,12 @@
         *ipc-requests* 0 *ios-said* 0
         *ipc-reply-head* 0 *ipc-reply-tail* 0 *ipc-reply-count* 0
         *stm-led-mode* 0 *stm-led-flash* 0 *stm-vi-dim* 0
-        *stm-eh-pending* 0 *stm-eh-req* 0)
+        *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0)
   (dotimes (i 16)
     (setf (aref *hw-gpio* i) 0
           (aref *ipc-reply-q* i) 0
+          (aref *ipc-reply-cmd-q* i) 0
+          (aref *ipc-reply-res-q* i) 0
           (aref *hw-aes-key* i) 0
           (aref *hw-aes-iv* i) 0
           (aref *hw-aes-cur-iv* i) 0))
@@ -570,7 +575,7 @@
   (if (and (< fd +ios-max-fds+) (/= (aref *ios-fd-kind* fd) +ios-dev-none+))
       (progn
         (when (= (aref *ios-fd-kind* fd) +ios-dev-stm-ev+)
-          (setq *stm-eh-pending* 0 *stm-eh-req* 0))
+          (setq *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0))
         (setf (aref *ios-fd-kind* fd) +ios-dev-none+
               (aref *ios-fd-slot* fd) 0
               (aref *ios-fd-pos* fd) 0
@@ -726,7 +731,7 @@
     (9                                  ; /dev/stm/eventhook
      (if (= ioctl #x1000)
          (progn
-           (setq *stm-eh-pending* 1 *stm-eh-req* req-pa)
+           (setq *stm-eh-pending* 1 *stm-eh-req* req-pa *stm-eh-cmd* (gc-read32 req-pa))
            +ipc-pending+)
          (progn
            (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
@@ -895,29 +900,38 @@
     (declare (type u32 cmd fd) (type u8 kind))
     (wii-ios-dispatch cmd req-pa fd kind)))
 
-(defun ipc-push-reply (req-pa)
-  "deliver reply REQ-PA immediately when Y1=0, or enqueue in *IPC-REPLY-Q* when Y1=1"
-  (declare (type u32 req-pa))
+(defun ipc-push-reply (req-pa cmd res)
+  "deliver 3-word reply for REQ-PA immediately when Y1=0, or enqueue in *IPC-REPLY-Q* when Y1=1"
+  (declare (type u32 req-pa cmd res))
   (if (= (logand *ipc-ppcctrl* #x04) 0)
       (progn
+        (ipc-write-reply req-pa cmd res)
         (setq *ipc-armmsg* req-pa
               *ipc-ppcctrl* (logior *ipc-ppcctrl* #x04))
         (when (/= (logand *ipc-ppcctrl* #x10) 0)
           (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+))))
       (when (< *ipc-reply-count* +ipc-reply-q-size+)
-        (setf (aref *ipc-reply-q* *ipc-reply-tail*) req-pa)
-        (setq *ipc-reply-tail* (logand (+ *ipc-reply-tail* 1) 15)
-              *ipc-reply-count* (+ *ipc-reply-count* 1))))
+        (let ((tail *ipc-reply-tail*))
+          (declare (type u32 tail))
+          (setf (aref *ipc-reply-q* tail) req-pa
+                (aref *ipc-reply-cmd-q* tail) cmd
+                (aref *ipc-reply-res-q* tail) res)
+          (setq *ipc-reply-tail* (logand (+ tail 1) 15)
+                *ipc-reply-count* (+ *ipc-reply-count* 1)))))
   nil)
 
 (defun ipc-pop-next-reply ()
   "deliver the next queued IPC reply if Y1=0 and *IPC-REPLY-Q* is non-empty"
   (when (and (= (logand *ipc-ppcctrl* #x04) 0) (> *ipc-reply-count* 0))
-    (let ((next-pa (aref *ipc-reply-q* *ipc-reply-head*)))
-      (declare (type u32 next-pa))
-      (setq *ipc-reply-head* (logand (+ *ipc-reply-head* 1) 15)
-            *ipc-reply-count* (- *ipc-reply-count* 1)
-            *ipc-armmsg* next-pa
+    (let* ((head *ipc-reply-head*)
+           (next-pa (aref *ipc-reply-q* head))
+           (next-cmd (aref *ipc-reply-cmd-q* head))
+           (next-res (aref *ipc-reply-res-q* head)))
+      (declare (type u32 head next-pa next-cmd next-res))
+      (setq *ipc-reply-head* (logand (+ head 1) 15)
+            *ipc-reply-count* (- *ipc-reply-count* 1))
+      (ipc-write-reply next-pa next-cmd next-res)
+      (setq *ipc-armmsg* next-pa
             *ipc-ppcctrl* (logior *ipc-ppcctrl* #x04))
       (when (/= (logand *ipc-ppcctrl* #x10) 0)
         (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))))
@@ -928,7 +942,9 @@
   (let ((any 0))
     (declare (type u8 any))
     (loop while (= (ios-bt-has-ready-acl) 1)
-          do (ipc-push-reply (ios-bt-complete-acl-req))
+          do (let ((bt-req (ios-bt-complete-acl-req)))
+               (declare (type u32 bt-req))
+               (ipc-push-reply bt-req (gc-read32 (+ bt-req 8)) (gc-read32 (+ bt-req 4))))
              (setq any 1))
     (when (= any 1)
       (hw-update-irqs)))
@@ -939,7 +955,9 @@
   (let ((any 0))
     (declare (type u8 any))
     (loop while (= (ios-bt-has-ready-intr) 1)
-          do (ipc-push-reply (ios-bt-complete-intr-req))
+          do (let ((bt-req (ios-bt-complete-intr-req)))
+               (declare (type u32 bt-req))
+               (ipc-push-reply bt-req (gc-read32 (+ bt-req 8)) (gc-read32 (+ bt-req 4))))
              (setq any 1))
     (when (= any 1)
       (hw-update-irqs)))
@@ -1078,33 +1096,37 @@
                ;; X1 (bit 0): Broadway submits a request in HW_IPC_PPCMSG
                (when (= (logand v 1) 1)
                  (let* ((req-pa *ipc-ppcmsg*)
+                        (cmd (gc-read32 req-pa))
                         (res (ios-dispatch req-pa)))
-                   (declare (type u32 req-pa res))
+                   (declare (type u32 req-pa cmd res))
                    ;; Always acknowledge request (Y2)
                    (setq *ipc-ppcctrl* (logior *ipc-ppcctrl* #x02))
                    (when (/= (logand *ipc-ppcctrl* #x20) 0)
                      (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))
                    ;; Synchronous reply (anything other than +IPC-PENDING+)
                    (when (/= res +ipc-pending+)
-                     (gc-write32 (+ req-pa 4) res)
-                     (ipc-push-reply req-pa))
+                     (ipc-push-reply req-pa cmd res))
                    ;; Deliver released /dev/stm/eventhook reply if IOCTL_STM_RELEASE_EH fired
                    (when (= *stm-eh-pending* 2)
                      (let* ((eh-req *stm-eh-req*)
+                            (eh-cmd *stm-eh-cmd*)
                             (eh-out (gc-read32 (+ eh-req 24)))
                             (eh-olen (gc-read32 (+ eh-req 28))))
-                       (declare (type u32 eh-req eh-out eh-olen))
-                       (setq *stm-eh-pending* 0 *stm-eh-req* 0)
+                       (declare (type u32 eh-req eh-cmd eh-out eh-olen))
+                       (setq *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0)
                        (when (and (/= eh-out 0) (>= eh-olen 4))
                          (gc-write32 eh-out 0))
-                       (gc-write32 (+ eh-req 4) 0)
-                       (ipc-push-reply eh-req)))
+                       (ipc-push-reply eh-req eh-cmd 0)))
                    ;; Deliver deferred Bluetooth INTRMSG requests if HCI events are now queued
                    (loop while (= (ios-bt-has-ready-intr) 1)
-                         do (ipc-push-reply (ios-bt-complete-intr-req)))
+                         do (let ((bt-req (ios-bt-complete-intr-req)))
+                              (declare (type u32 bt-req))
+                              (ipc-push-reply bt-req (gc-read32 (+ bt-req 8)) (gc-read32 (+ bt-req 4)))))
                    ;; Deliver deferred Bluetooth BLKMSG IN requests if ACL packets are now queued
                    (loop while (= (ios-bt-has-ready-acl) 1)
-                         do (ipc-push-reply (ios-bt-complete-acl-req)))))
+                         do (let ((bt-req (ios-bt-complete-acl-req)))
+                              (declare (type u32 bt-req))
+                              (ipc-push-reply bt-req (gc-read32 (+ bt-req 8)) (gc-read32 (+ bt-req 4)))))))
                ;; When Y1 is cleared (W1C bit 2) or X2 (bit 3) is set, pop next queued reply
                (when (or (/= (logand v #x04) 0) (/= (logand v #x08) 0))
                  (ipc-pop-next-reply))
@@ -1124,6 +1146,9 @@
          (hw-check-alarm))
         ((= off #x030)
          (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* v))
+         (when (or (and (/= (logand *ipc-ppcctrl* #x04) 0) (/= (logand *ipc-ppcctrl* #x10) 0))
+                   (and (/= (logand *ipc-ppcctrl* #x02) 0) (/= (logand *ipc-ppcctrl* #x20) 0)))
+           (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))
          (hw-update-irqs))
         ((= off #x034)
          (setq *hw-ppc-irq-mask* v)

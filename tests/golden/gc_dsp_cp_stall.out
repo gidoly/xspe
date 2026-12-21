@@ -3,7 +3,9 @@ init-card: cnt=0 kind=3 boot=DCD10000 card=80000001 dsp=1 halt=DCD10003 kind2=0
 gba: kind=4 boot=DCD10000 reply=DCD10003 dsp=1 kind2=0
 zelda-boot: k1=2 b1=DCD10000 pre1=0/0 dsp1=1 r1=88881111/0 k2=2 b2=DCD10000 pre2=0/0 dsp2=1 r2=F3551111/0
 zelda: f3=F3550001 m88=88880002 cmd=DCD10001 dma1=DCD10001 dma2=DCD10001 data=CAFEBABE
-cp-bp: mid=0010FFE0/0000 bp=00110000/1111/001C/1 after=00110020/2222/000C/0
+cp-bp: mid=00110000/1111 bp=00110000/1111/001C/1 after=00110020/2222/000C/0
+cp-lo: pre=00110020/2222 post=00110040/3333
+dsp-hash: ector=000014E0 init=88881111
 pi-lvl: pre=1 post-w1c=1 post-dev=0
 err: unmapped=0 unknown=0
 [exit 0]

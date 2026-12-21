@@ -50,4 +50,46 @@
             c0 f0 p0 c1 f1 p1
             (r32 #x0D000004) (r32 #x0D000030) (r32 #x0C003000))))
 
+;; 4. IOS IPC 3-word reply header (+0=8, +4=res, +8=orig-cmd), HW_PPCIRQFLAG W1C re-assert while Y1&IY1 set,
+;;    and PI_INTSR W1C preserving +int-acr+ while HW_PPCIRQFLAG & HW_PPCIRQMASK /= 0
+(let ((path "/dev/es"))
+  (dotimes (i (length path))
+    (gc-write8 (+ #x10004100 i) (char-code (char path i))))
+  (gc-write8 (+ #x10004100 (length path)) 0))
+(w32 #x10004000 1)                         ; cmd = IOS_OPEN
+(w32 #x10004004 #xFFFFFFFF)
+(w32 #x10004008 0)
+(w32 #x1000400C #x10004100)
+(w32 #x10004010 0)
+(w32 #x0D000000 #x10004000)
+(w32 #x0D000004 #x11)                      ; X1 | IY1
+(let ((r0 (r32 #x10004000))
+      (r4 (r32 #x10004004))
+      (r8 (r32 #x10004008)))
+  ;; W1C HW_PPCIRQFLAG while Y1 & IY1 are still set must re-assert +hw-irq-ipc+
+  (w32 #x0D000030 +hw-irq-ipc+)
+  (let ((f-hold (r32 #x0D000030))
+        (a-hold (ldb (byte 1 14) (r32 #x0C003000))))
+    ;; W1C PI_INTSR while HW_PPCIRQFLAG & HW_PPCIRQMASK /= 0 must preserve +int-acr+
+    (w32 #x0C003000 #xFFFFFFFF)
+    (let ((a-pi (ldb (byte 1 14) (r32 #x0C003000))))
+      ;; Ack Y1/Y2, then clear HW_PPCIRQFLAG -> both +hw-irq-ipc+ and +int-acr+ drop
+      (w32 #x0D000004 #x16)
+      (w32 #x0D000030 +hw-irq-ipc+)
+      (let ((f-clr (r32 #x0D000030))
+            (a-clr (ldb (byte 1 14) (r32 #x0C003000))))
+        ;; Close fd and verify 3-word reply (+0=8, +4=0, +8=2)
+        (w32 #x10004000 2)                 ; cmd = IOS_CLOSE
+        (w32 #x10004004 #xFFFFFFFF)
+        (w32 #x10004008 r4)
+        (w32 #x0D000000 #x10004000)
+        (w32 #x0D000004 #x11)
+        (let ((c0 (r32 #x10004000))
+              (c4 (r32 #x10004004))
+              (c8 (r32 #x10004008)))
+          (w32 #x0D000004 #x16)
+          (w32 #x0D000030 +hw-irq-ipc+)
+          (format t "hw-ipc-reply: open=~D/~D/~D hold=~8,'0X/~D pi=~D clr=~8,'0X/~D close=~D/~D/~D~%"
+                  r0 r4 r8 f-hold a-hold a-pi f-clr a-clr c0 c4 c8))))))
+
 (format t "hw-ipc-resets-done: unknown ~D unmapped ~D~%" *io-unknown-count* *gc-unmapped*)

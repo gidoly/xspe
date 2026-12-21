@@ -1,5 +1,6 @@
 hw-resets: def FFFFFFFF wr 0000A55A rst FFFFFFFF
 hw-prot: srn FFFFFFFF/12345678/FFFFFFFF aip 00000000/00000001/00000000
 hw-ipc-irq: pre 20/0/10000 fire 26/40000000/14000 post 20/0/10000
+hw-ipc-reply: open=8/0/1 hold=40000000/1 pi=1 clr=00000000/0 close=8/0/2
 hw-ipc-resets-done: unknown 0 unmapped 0
 [exit 0]

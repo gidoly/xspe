@@ -73,6 +73,14 @@
   (declare (type u32 vec-pa idx))
   (gc-read32 (+ vec-pa (* idx 8) 4)))
 
+(defun ipc-write-reply (req-pa cmd res)
+  "write the 3-word IOS IPC reply header at REQ-PA (cmd=8 IPC_REPLY, result=RES, prev-cmd=CMD)"
+  (declare (type u32 req-pa cmd res))
+  (gc-write32 req-pa 8)
+  (gc-write32 (+ req-pa 4) res)
+  (gc-write32 (+ req-pa 8) cmd)
+  nil)
+
 ;;; ---- path helpers (zero runtime heap allocation) ---------------------------------------------
 
 (defun nand-load-path-a (pa)

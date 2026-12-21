@@ -470,19 +470,16 @@
   nil)
 
 (defun dsp-iram-crc32 (mm len)
-  "IEEE CRC32 over LEN bytes of guest RAM at physical address MM (capped at 8 KiB IRAM)"
+  "Dolphin HashEctor over LEN bytes of guest RAM at physical address MM (capped at 8 KiB IRAM)"
   (declare (type u32 mm len))
   (let ((n (min len 8192))
         (addr (logand mm (if (= +gc-wii+ 1) #x1FFFFFFF #x03FFFFFF)))
-        (crc #xFFFFFFFF))
+        (crc 0))
     (declare (type u32 n addr crc))
     (dotimes (i n)
       (setq crc (logxor crc (the u32 (gc-read8 (+ addr i)))))
-      (dotimes (b 8)
-        (setq crc (if (logbitp 0 crc)
-                      (logxor (ash crc -1) #xEDB88320)
-                      (ash crc -1)))))
-    (logxor crc #xFFFFFFFF)))
+      (setq crc (logior (wrap 32 (ash crc 3)) (ash crc -29))))
+    crc))
 
 (defun dsp-iram-has-word16 (target)
   "return 1 if aligned 16-bit big-endian word TARGET appears in IRAM at *dsp-iram-mm* (clamped to MEM1)"
@@ -502,8 +499,11 @@
     found))
 
 (defun dsp-zelda-init-mail ()
-  "choose Zelda/JAudio boot-ready mail by scanning IRAM for #xF355 vs #x8888 protocol"
-  (if (/= (dsp-iram-has-word16 #xF355) 0) #xF3551111 #x88881111))
+  "choose JAudio boot-ready mail by scanning IRAM for #xF355 vs #x8888 protocol"
+  (if (and (/= (dsp-iram-has-word16 #xF355) 0)
+           (= (dsp-iram-has-word16 #x8888) 0))
+      #xF3551111
+      #x88881111))
 
 (defun dsp-identify-ucode ()
   "classify the DSP ucode being booted from INIT loader parameters (CRC32 + size/signature fallback)"
@@ -518,9 +518,8 @@
           ((or (= crc #x6BA3B3EA) (= crc #x267FD05A) (= crc #x42F64AC4)
                (= crc #x56D36052) (= crc #x2FCDF1EC) (= crc #x6CA33A6D)
                (= crc #x6C3F6F94) (= crc #xD643001F) (= crc #x202D9F97)
-               (= crc #x2D540B52)) 2)                    ; Zelda / JAudio
-          ((or (= crc #x07F88145) (= crc #x4E8A8B21) (= crc #x1D4136F3)
-               (= crc #x86840740)) 1)                    ; AX / AXWii
+               (= crc #x2D540B52) (= crc #x86840740)) 2)  ; Zelda / JAudio
+          ((or (= crc #x07F88145) (= crc #x4E8A8B21) (= crc #x1D4136F3)) 1) ; AX / AXWii
           ((and (= *dsp-dram-len* 0) (<= *dsp-iram-len* #x0140)) 3)
           ((and (= *dsp-dram-len* 0) (<= *dsp-iram-len* #x0300)) 4)
           ((and (= *dsp-dram-len* 0) (>= *dsp-iram-len* #x1000)

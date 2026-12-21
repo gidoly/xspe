@@ -191,7 +191,7 @@
          (cp-lines))
         ((< off #x80)
          (setf (aref *cp-regs* (ash off -1)) v)
-         (when (or (= off #x32) (= off #x36) (= off #x3E))
+         (when (or (= off #x30) (= off #x32) (= off #x34) (= off #x36) (= off #x3C) (= off #x3E))
            (cp-fifo-drain)))
         (t (io-unknown +dev-cp+ off 16 1 v)))
   nil)
