@@ -30,6 +30,23 @@
         *firm-arm11-entry* 0 *firm-arm9-entry* 0 *firm-ok* 0)
   nil)
 
+(defmacro lle-set-hivecs (cpu)
+  (if (a32-has :cp15)
+      `(setf (aref (arm-cp15 ,cpu) +cp15-control+)
+             (logior (aref (arm-cp15 ,cpu) +cp15-control+) #x2000))
+      'nil))
+
+(defun lle-coldboot-reset ()
+  "Initialize ARM9/ARM11 reset vectors to #xFFFF0000 (SVC mode, IRQ+FIQ masked, CP15 HIVECS)."
+  (setf (arm-pc *arm11-0*) #xFFFF0000
+        (arm-cpsr *arm11-0*) #xD3
+        (arm-pc *arm9*) #xFFFF0000
+        (arm-cpsr *arm9*) #xD3)
+  (lle-set-hivecs *arm11-0*)
+  (lle-set-hivecs *arm9*)
+  (setq *bus-master* 0)
+  nil)
+
 (defun lle-parse-firm (ea size)
   "Validate FIRM header at EA of SIZE bytes; -> 1 on valid header, else 0."
   (declare (type u32 ea size))

@@ -60,13 +60,24 @@
         (if (or (<= bytes 0) (= (lle-load-firm-mem stage (wrap 32 bytes)) 0))
             fmt-e-io
             0))
-      0))
+      (progn
+        (when (or (> b9n 0) (> b11n 0))
+          (lle-coldboot-reset))
+        0)))
 
 (setq *lle-active* 1)
 
 (defun sys.ctr::ctr-lle-boot (img n b9 b9n b11 b11n)
   (declare (type u32 img n b9 b9n b11 b11n))
   (lle-boot img n b9 b9n b11 b11n))
+
+(defun sys.ctr::ctr-lle-load-nand (path len)
+  (declare (type u32 path len))
+  (if (or (= len 0) (>= (tmio-load-nand-file path len) 0)) 0 fmt-e-io))
+
+(defun sys.ctr::ctr-lle-load-otp (path len)
+  (declare (type u32 path len))
+  (if (or (= len 0) (>= (lle-load-file path len +otp+ #x100) 0)) 0 fmt-e-io))
 
 (defun sys.ctr::ctr-lle-run (until)
   (declare (type u64 until) (ignorable until))

@@ -52,7 +52,7 @@ if(XSPE_MACHINE STREQUAL "ctr" AND XSPE_MODE STREQUAL "lle")
         ${ctr_src}/cpu.lisp ${ctr_src}/gpu.lisp ${ctr_src}/gpulcd.lisp ${ctr_src}/y2r.lisp
         ${ctr_src}/lle/package.lisp ${ctr_src}/lle/state.lisp ${ctr_src}/lle/cfg.lisp
         ${ctr_src}/lle/irq.lisp ${ctr_src}/lle/pxi.lisp ${ctr_src}/lle/crypto.lisp
-        ${ctr_src}/lle/dsp.lisp ${ctr_src}/lle/io.lisp ${ctr_src}/lle/bus.lisp
+        ${ctr_src}/lle/dsp.lisp ${ctr_src}/lle/tmio.lisp ${ctr_src}/lle/io.lisp ${ctr_src}/lle/bus.lisp
         ${ctr_src}/lle/boot.lisp ${ctr_src}/lle/loop.lisp)
     xspe_eval_test(ctr_lle_dev ${ctr_lle_lisp} ${ctr_t}/lle/dev.lisp)
     xspe_eval_test(ctr_lle_spi_otp ${ctr_lle_lisp} ${ctr_t}/lle/spi_otp.lisp)
@@ -61,6 +61,7 @@ if(XSPE_MACHINE STREQUAL "ctr" AND XSPE_MODE STREQUAL "lle")
     xspe_eval_test(ctr_lle_cdma_y2r ${ctr_lle_lisp} ${ctr_t}/lle/cdma_y2r.lisp)
     xspe_eval_test(ctr_lle_n3ds_l2c ${ctr_lle_lisp} ${ctr_t}/lle/n3ds_l2c.lisp)
     xspe_eval_test(ctr_lle_crypto ${ctr_lle_lisp} ${ctr_t}/lle/crypto_hw.lisp)
+    xspe_eval_test(ctr_lle_tmio_boot ${ctr_lle_lisp} ${ctr_t}/lle/tmio_boot.lisp)
     xspe_eval_test(ctr_lle_low ${ctr_lle_lisp} ${ctr_t}/lle/low.lisp ${ctr_t}/lle/run.lisp)
     xspe_lower_test(ctr_lle_low ${ctr_lle_lisp} ${ctr_t}/lle/low.lisp)
     if(TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)

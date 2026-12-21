@@ -13,13 +13,15 @@
 
 (in-package :sys.ctr.main)
 
-(declaim (type u64 *opt-state-hash*) (type u32 *opt-keys* *opt-update* *opt-dlc* *opt-boot9* *opt-boot11*))
+(declaim (type u64 *opt-state-hash*) (type u32 *opt-keys* *opt-update* *opt-dlc* *opt-boot9* *opt-boot11* *opt-nand* *opt-otp*))
 (defparameter *opt-state-hash* 0)
 (defparameter *opt-keys* arg-none)
 (defparameter *opt-update* arg-none)
 (defparameter *opt-dlc* arg-none)
 (defparameter *opt-boot9* arg-none)
 (defparameter *opt-boot11* arg-none)
+(defparameter *opt-nand* arg-none)
+(defparameter *opt-otp* arg-none)
 
 (define-machine-options "IMAGE: a 3DS application: .cia, .3ds/.cci, .cxi (decrypted, or encrypted with the keys) or .3dsx (or .firm in LLE)"
   (:path "--keys" *opt-keys* "FILE" "aes_keys.txt (Azahar's format, from your own console), read in place for an encrypted IMAGE (default: ~/.3ds/aes_keys.txt)")
@@ -27,6 +29,8 @@
   (:path "--dlc" *opt-dlc* "FILE" "a DLC's CIA, the game's add-on content (default: none)")
   (:path "--boot9" *opt-boot9* "FILE" "ARM9 boot ROM (64 KiB, LLE mode only)")
   (:path "--boot11" *opt-boot11* "FILE" "ARM11 boot ROM (64 KiB, LLE mode only)")
+  (:path "--nand" *opt-nand* "FILE" "eMMC NAND image (LLE mode only)")
+  (:path "--otp" *opt-otp* "FILE" "OTP fuse memory (256 B, LLE mode only)")
   (:setting "--swkbd-text" "SWKBD_TEXT" "TEXT" "the text the software keyboard answers in the player's place, UTF-8 (default: none: the game's own text, else the user name)")
   (:flag "--state-hash" *opt-state-hash* "at the end: a hash of the CPU's registers and of the code and heap"))
 
@@ -75,9 +79,14 @@
   (let* ((p (stage-alloc 4096)) (n (host-arg *opt-image* p 4096)))
     (if (= *lle-active* 1)
         (let* ((b9 (stage-path-arg *opt-boot9*)) (b9n *path-arg-len*)
-               (b11 (stage-path-arg *opt-boot11*)) (b11n *path-arg-len*))
-          (declare (type u32 b9 b9n b11 b11n))
-          (ctr-lle-boot p (if (> n 0) (wrap 32 n) 0) b9 b9n b11 b11n))
+               (b11 (stage-path-arg *opt-boot11*)) (b11n *path-arg-len*)
+               (nd (stage-path-arg *opt-nand*)) (ndn *path-arg-len*)
+               (ot (stage-path-arg *opt-otp*)) (otn *path-arg-len*)
+               (rc (ctr-lle-boot p (if (> n 0) (wrap 32 n) 0) b9 b9n b11 b11n)))
+          (declare (type u32 b9 b9n b11 b11n nd ndn ot otn rc))
+          (when (and (= rc 0) (> ndn 0)) (setq rc (ctr-lle-load-nand nd ndn)))
+          (when (and (= rc 0) (> otn 0)) (setq rc (ctr-lle-load-otp ot otn)))
+          rc)
         (if (<= n 0)
             fmt-e-io
             (let* ((k (stage-path-arg *opt-keys*)) (kn *path-arg-len*)
