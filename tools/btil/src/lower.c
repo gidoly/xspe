@@ -1042,6 +1042,25 @@ static void store_join(fctx *c, L key, L v, lt *t)
 	c->changed = 1;
 }
 
+static void store_seed(fctx *c, L key, L v, lt *t)
+{
+	uint32_t i = ts_find(c->sp->id, key, v), e = ts_slot[i];
+	if (e) {
+		store_join(c, key, v, t);
+		return;
+	}
+	if (ts_n + 1 >= CTIL_MAX_TYPE_ENTRIES)
+		ctil_error(key, "lowering's type store is full: CTIL_MAX_TYPE_ENTRIES is %u, all in use",
+			   (unsigned)CTIL_MAX_TYPE_ENTRIES);
+	e = ++ts_n;
+	ts_spec[e] = c->sp->id;
+	ts_key[e] = key;
+	ts_var[e] = v;
+	ts_t[e] = t;
+	ts_lastit[e] = c->sp->iters;
+	ts_slot[i] = e;
+}
+
 /* ---- literals ---------------------------------------------------------------------- */
 
 /* a <prefix>_u256 constant: the value modulo 2^256 (two's complement) */
@@ -3220,7 +3239,7 @@ static void note_const(fctx *c, var *v, L init, L key)
 		return;
 	e = store_entry(c, key, v->sym);
 	if (!e) {
-		store_join(c, key, v->sym, v->t);
+		store_seed(c, key, v->sym, v->t);
 		e = store_entry(c, key, v->sym);
 	}
 	if (e && !ts_assigned[e]) {
@@ -3265,7 +3284,9 @@ static cv lw_let(fctx *c, L form, int seq)
 					t = lt_clamp(vals[i].t);
 					if (st)
 						t = lt_join(st, t);
-					if (!st || !lt_same(st, t))
+					if (!st)
+						store_seed(c, form, syms[i], t);
+					else if (!lt_same(st, t))
 						store_join(c, form, syms[i], t);
 					t = lt_clamp(t);
 				}
@@ -3294,7 +3315,9 @@ static cv lw_let(fctx *c, L form, int seq)
 					t = lt_clamp(vals[i].t);
 					if (st)
 						t = lt_join(st, t);
-					if (!st || !lt_same(st, t))
+					if (!st)
+						store_seed(c, form, syms[i], t);
+					else if (!lt_same(st, t))
 						store_join(c, form, syms[i], t);
 					t = lt_clamp(t);
 				}
@@ -10109,9 +10132,14 @@ static void lower_spec(spec *s)
 		if (r.e && r.t->k != LT_NONE && r.t->k != LT_BOT && ret->k != LT_NONE && ret->k != LT_NIL)
 			emit(&c, "return %s;", conv(&c, r, ret, s->fn));
 		{
-			int changed = c.changed || !lt_same(ret, s->ret) || s->redo;
+			int changed = c.changed || (s->ret_used_while_lowering && !lt_same(ret, s->ret)) || s->redo;
 			s->iters++;
 			s->ret = ret;
+			if (changed) {
+				free(out.p);
+				free(par.p);
+				continue;
+			}
 			sb_printf(&proto, "static %s %s(", ret->k == LT_NONE || ret->k == LT_BOT || ret->k == LT_NIL ? "void" : lt_ctype(ret),
 				  s->cname);
 			for (i = 0, p = params; i < s->nargs; i++, p = CDR(p))
@@ -10122,8 +10150,7 @@ static void lower_spec(spec *s)
 			s->proto = sb_take(&proto);
 			s->code = sb_take(&out);
 			s->par = par.p ? sb_take(&par) : NULL;
-			if (!changed)
-				break;
+			break;
 		}
 	}
 	if (iter == 32)
