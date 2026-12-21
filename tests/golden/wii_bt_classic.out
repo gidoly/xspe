@@ -1,0 +1,5 @@
+cc-attach: n 16 rpt 20 flags 02 bat C8
+cc-id: init 3 n 31 rpt 21 se 50 id 00/00/A4/20/01/01
+classic-32: n 20 rpt 32 btns 0000 ext BF/90/CA/4C/EF/FF
+bt-classic-done: close 0 unknown 0 unmapped 0
+[exit 0]

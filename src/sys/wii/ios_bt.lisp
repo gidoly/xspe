@@ -33,11 +33,12 @@
                *bt-intr-req-pa* *bt-intr-out-pa* *bt-intr-out-len*
                *bt-acl-head* *bt-acl-tail* *bt-acl-count*
                *bt-acl-pend-req* *bt-acl-pend-pa* *bt-acl-pend-max*)
-         (type u16 *bt-ctrl-scid* *bt-intr-scid* *wm-buttons*)
+         (type u16 *bt-ctrl-scid* *bt-intr-scid* *wm-buttons* *wm-cc-btns*)
          (type u8 *bt-intr-pending* *bt-acl-pending* *bt-connected*
                *bt-l2cap-ident* *wm-rumble* *wm-leds* *wm-cont*
                *wm-mode* *wm-ir-en* *wm-spk-en*
-               *wm-ext-type* *wm-ext-init* *wm-ext-sx* *wm-ext-sy* *wm-ext-cz*))
+               *wm-ext-type* *wm-ext-init* *wm-ext-sx* *wm-ext-sy* *wm-ext-cz*
+               *wm-cc-lx* *wm-cc-ly* *wm-cc-rx* *wm-cc-ry* *wm-cc-lt* *wm-cc-rt*))
 
 (defparameter *bt-evt-buf* (make-array 1024 :element-type 'u8 :initial-element 0))
 (defparameter *bt-evt-len* (make-array 16 :element-type 'u8 :initial-element 0))
@@ -76,6 +77,13 @@
 (defparameter *wm-ext-sx* #x80)
 (defparameter *wm-ext-sy* #x80)
 (defparameter *wm-ext-cz* #x03)
+(defparameter *wm-cc-lx* #x20)
+(defparameter *wm-cc-ly* #x20)
+(defparameter *wm-cc-rx* #x10)
+(defparameter *wm-cc-ry* #x10)
+(defparameter *wm-cc-lt* 0)
+(defparameter *wm-cc-rt* 0)
+(defparameter *wm-cc-btns* #xFFFF)
 (defparameter *wm-ir-regs* (make-array 64 :element-type 'u8 :initial-element 0))
 
 (defun bt-init-wm-eeprom ()
@@ -114,7 +122,9 @@
         *bt-acl-pending* 0 *bt-acl-pend-req* 0 *bt-acl-pend-pa* 0 *bt-acl-pend-max* 0
         *bt-connected* 0
         *wm-ext-type* 0 *wm-ext-init* 0
-        *wm-ext-sx* #x80 *wm-ext-sy* #x80 *wm-ext-cz* #x03)
+        *wm-ext-sx* #x80 *wm-ext-sy* #x80 *wm-ext-cz* #x03
+        *wm-cc-lx* #x20 *wm-cc-ly* #x20 *wm-cc-rx* #x10 *wm-cc-ry* #x10
+        *wm-cc-lt* 0 *wm-cc-rt* 0 *wm-cc-btns* #xFFFF)
   (bt-reset-wm-link)
   (dotimes (i 64)
     (setf (aref *wm-ir-regs* i) 0))
@@ -472,7 +482,7 @@
   nil)
 
 (defun ios-bt-set-extension (ext-type)
-  "attach/detach Wiimote extension (0=none, 1=Nunchuk) and emit 0x20 status report"
+  "attach/detach Wiimote extension (0=none, 1=Nunchuk, 2=Classic Controller) and emit 0x20 status report"
   (declare (type u8 ext-type))
   (setq *wm-ext-type* ext-type
         *wm-ext-init* 0)
@@ -514,6 +524,54 @@
     ((= roff #x2E) #xEE) ((= roff #x2F) #x43)
     (t 0)))
 
+(defun ios-bt-set-classic (lx ly rx ry lt rt btns)
+  "set virtual Classic Controller sticks (LX/LY 6-bit, RX/RY 5-bit), triggers (LT/RT 5-bit), and active-low BTNS"
+  (declare (type u8 lx ly rx ry lt rt) (type u16 btns))
+  (setq *wm-cc-lx* (logand lx #x3F)
+        *wm-cc-ly* (logand ly #x3F)
+        *wm-cc-rx* (logand rx #x1F)
+        *wm-cc-ry* (logand ry #x1F)
+        *wm-cc-lt* (logand lt #x1F)
+        *wm-cc-rt* (logand rt #x1F)
+        *wm-cc-btns* btns)
+  nil)
+
+(defun bt-write-classic-ext (off)
+  "write 6-byte unencrypted Classic Controller payload into *BT-ACL-TMP* at OFF"
+  (declare (type u32 off))
+  (setf (aref *bt-acl-tmp* (+ off 0))
+        (logior (logand *wm-cc-lx* #x3F)
+                (ash (logand (ash *wm-cc-rx* -3) #x03) 6))
+        (aref *bt-acl-tmp* (+ off 1))
+        (logior (logand *wm-cc-ly* #x3F)
+                (ash (logand (ash *wm-cc-rx* -1) #x03) 6))
+        (aref *bt-acl-tmp* (+ off 2))
+        (logior (logand *wm-cc-ry* #x1F)
+                (ash (logand (ash *wm-cc-lt* -3) #x03) 5)
+                (ash (logand *wm-cc-rx* 1) 7))
+        (aref *bt-acl-tmp* (+ off 3))
+        (logior (logand *wm-cc-rt* #x1F)
+                (ash (logand *wm-cc-lt* #x07) 5))
+        (aref *bt-acl-tmp* (+ off 4)) (logand *wm-cc-btns* #xFF)
+        (aref *bt-acl-tmp* (+ off 5)) (logand (ash *wm-cc-btns* -8) #xFF))
+  nil)
+
+(defun bt-classic-reg-read (roff)
+  "read one byte from Classic Controller register offset ROFF (0x00..0xFF)"
+  (declare (type u8 roff))
+  (cond
+    ((= roff #xFA) #x00) ((= roff #xFB) #x00)
+    ((= roff #xFC) #xA4) ((= roff #xFD) #x20)
+    ((= roff #xFE) #x01) ((= roff #xFF) #x01)
+    ;; Calibration block 0x20..0x2F: LX/LY (FC,04,80), RX/RY (F8,08,80), pad (00,00), sum=0x600 -> 55/AA
+    ((= roff #x20) #xFC) ((= roff #x21) #x04) ((= roff #x22) #x80)
+    ((= roff #x23) #xFC) ((= roff #x24) #x04) ((= roff #x25) #x80)
+    ((= roff #x26) #xF8) ((= roff #x27) #x08) ((= roff #x28) #x80)
+    ((= roff #x29) #xF8) ((= roff #x2A) #x08) ((= roff #x2B) #x80)
+    ((= roff #x2C) #x00) ((= roff #x2D) #x00)
+    ((= roff #x2E) #x55) ((= roff #x2F) #xAA)
+    (t 0)))
+
 (defun bt-push-input-report-raw (buttons)
   "enqueue a Wiimote HID input report for the active *WM-MODE* with core BUTTONS"
   (declare (type u16 buttons))
@@ -535,7 +593,8 @@
          (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
          (setq plen 7))
         ((= mode #x32)
-         (when (= *wm-ext-type* 1) (bt-write-nunchuk-ext 12))
+         (cond ((= *wm-ext-type* 1) (bt-write-nunchuk-ext 12))
+               ((= *wm-ext-type* 2) (bt-write-classic-ext 12)))
          (setq plen 12))
         ((= mode #x33)
          (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
@@ -544,7 +603,8 @@
         ((= mode #x34) (setq plen 23))
         ((= mode #x35)
          (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
-         (when (= *wm-ext-type* 1) (bt-write-nunchuk-ext 15))
+         (cond ((= *wm-ext-type* 1) (bt-write-nunchuk-ext 15))
+               ((= *wm-ext-type* 2) (bt-write-classic-ext 15)))
          (setq plen 23))
         ((= mode #x36)
          (dotimes (i 10) (setf (aref *bt-acl-tmp* (+ 12 i)) #xFF))
@@ -552,7 +612,8 @@
         ((= mode #x37)
          (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
          (dotimes (i 10) (setf (aref *bt-acl-tmp* (+ 15 i)) #xFF))
-         (when (= *wm-ext-type* 1) (bt-write-nunchuk-ext 25))
+         (cond ((= *wm-ext-type* 1) (bt-write-nunchuk-ext 25))
+               ((= *wm-ext-type* 2) (bt-write-classic-ext 25)))
          (setq plen 23))
         (t (setq plen 4)))
       (bt-acl-send-l2cap cid plen)))
@@ -615,6 +676,9 @@
                             ((and (= is-reg 1) (>= off #xA40000) (< off #xA50000)
                                   (= *wm-ext-type* 1))
                              (bt-nunchuk-reg-read (logand off #xFF)))
+                            ((and (= is-reg 1) (>= off #xA40000) (< off #xA50000)
+                                  (= *wm-ext-type* 2))
+                             (bt-classic-reg-read (logand off #xFF)))
                             (t 0)))))
                 (bt-acl-send-l2cap cid 23)
                 (setq cur (+ cur chunk)
