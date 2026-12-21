@@ -540,15 +540,15 @@
   nil)
 
 (defun sd-mmc-boot-start (c)
-  "enter JEDEC eMMC alternative boot-stream mode when EXT_CSD[179] bits [5:3] select BOOT0 (1) or BOOT1 (2)"
+  "enter JEDEC eMMC alternative boot-stream mode when EXT_CSD[179] bits [5:3] select BOOT0 (1), BOOT1 (2), or user area (7)"
   (declare (type sdcard c))
   (let ((boot-en (ldb (byte 3 3) (aref (sd-ext c) 179))))
-    (cond ((or (= boot-en 1) (= boot-en 2))
+    (cond ((or (= boot-en 1) (= boot-en 2) (= boot-en 7))
            (sd-power-up c)
            (setf (sd-boot c) 1
-                 (sd-part c) boot-en
+                 (sd-part c) (if (= boot-en 7) 0 boot-en)
                  (sd-addr c) 0
-                 (sd-left c) +mmc-boot-blocks+
+                 (sd-left c) (if (= boot-en 7) (sd-blocks c) +mmc-boot-blocks+)
                  (sd-src c) +sd-src-blocks+
                  (sd-state c) +sd-data+))
           (t (sd-mmc-power-up c))))

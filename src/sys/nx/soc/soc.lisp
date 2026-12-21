@@ -205,6 +205,8 @@
 (defparameter *soc-pmc-reset-req* 0)    ; PMC_CNTRL MAIN_RST latch (UNVERIFIED live boot)
 (defparameter *pmc-reboot-save* (make-array 768 :element-type '(unsigned-byte 32) :initial-element 0))
 (declaim (type (simple-array (unsigned-byte 32) (768)) *pmc-reboot-save*))
+(defparameter *fuse-reboot-save* (make-array +dev-words+ :element-type '(unsigned-byte 32) :initial-element 0))
+(declaim (type (simple-array (unsigned-byte 32) (4096)) *fuse-reboot-save*))
 ;; T210 RTC alarm state (7000_E000h, UNVERIFIED live boot)
 (defparameter *rtc-sec-off* 0)
 (defparameter *rtc-shadow-sec* 0)
@@ -767,20 +769,31 @@
 (defun pmc-reboot-preserve-p (off)
   "true if PMC offset OFF is a SCRATCH/SECURE_SCRATCH register preserved across SW_MAIN reboot"
   (declare (type u32 off))
-  (and (>= off #x50)
-       (not (pmc-sec-disable-p off))
-       (/= off #x1B4)
-       (/= off #x2D4)))
+  (and (not (pmc-sec-disable-p off))
+       (or (and (>= off #x50) (<= off #xAC))      ; SCRATCH0..23
+           (and (>= off #xB0) (<= off #xCC))      ; SECURE_SCRATCH0..7
+           (and (>= off #x224) (<= off #x238))    ; SECURE_SCRATCH8..13
+           (and (>= off #x240) (<= off #x29C))    ; SCRATCH24..47
+           (and (>= off #x300) (<= off #x318))    ; SECURE_SCRATCH14..20
+           (and (>= off #x31C) (<= off #x34C))    ; SCRATCH48..60
+           (and (>= off #x350) (<= off #x3FC))    ; SECURE_SCRATCH21..63
+           (and (>= off #x400) (<= off #x4FC))    ; SCRATCH56..119
+           (and (>= off #x500) (<= off #x7FC))))) ; SECURE_SCRATCH64..255
 
 (defun soc-pmc-reboot ()
   "perform a T210 PMC software main reset (SW_MAIN): reset SoC peripherals while preserving
-   PMC_SCRATCH* / PMC_SECURE_SCRATCH* and loaded iROM, set PMC_RST_STATUS (1B4h) to 3 (SW_MAIN),
-   and clear *SOC-PMC-RESET-REQ* (UNVERIFIED live boot)"
+   PMC_SCRATCH* / PMC_SECURE_SCRATCH*, loaded fuses, and loaded iROM, set PMC_RST_STATUS (1B4h)
+   to 3 (SW_MAIN), and clear *SOC-PMC-RESET-REQ* (UNVERIFIED live boot)"
   (dotimes (i 768)
     (let ((off (ash i 2)))
       (setf (aref *pmc-reboot-save* i)
             (if (pmc-reboot-preserve-p off) (dev-reg *pmc* off) 0))))
+  (dotimes (i +dev-words+)
+    (setf (aref *fuse-reboot-save* i) (aref (dev-regs *fuse*) i)))
   (soc-reset-core)
+  (dotimes (i +dev-words+)
+    (setf (aref (dev-regs *fuse*) i) (aref *fuse-reboot-save* i)))
+  (setf (dev-reg *fuse* #x000) #x00040000)
   (dotimes (i 768)
     (let ((off (ash i 2)))
       (when (pmc-reboot-preserve-p off)

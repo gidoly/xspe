@@ -356,9 +356,9 @@
     (setf (aref *hw-nand-spare* i) #xFF))
   nil)
 
-(defun hw-nand-read-page (page len)
-  "DMA up to LEN bytes from NAND PAGE (wrapped mod 64) into *HW-NAND-DATABUF* and spare into *HW-NAND-ECCBUF*"
-  (declare (type u32 page len))
+(defun hw-nand-read-page (page len ecc-p)
+  "DMA up to LEN bytes from NAND PAGE (wrapped mod 64) into *HW-NAND-DATABUF*; write spare to *HW-NAND-ECCBUF* when ECC-P is non-zero or LEN > 2048"
+  (declare (type u32 page len ecc-p))
   (let* ((idx (logand page 63))
          (dbase (the u32 (ash idx 11)))
          (sbase (the u32 (ash idx 6)))
@@ -378,7 +378,9 @@
           (let ((pa (wrap 32 (+ *hw-nand-databuf* +hw-nand-page-size+ i))))
             (when (hw-nand-ram-p pa)
               (gc-write8 pa (aref *hw-nand-spare* (+ sbase i))))))))
-    (when (and (/= *hw-nand-eccbuf* 0) (hw-nand-ram-p *hw-nand-eccbuf*))
+    (when (and (or (/= ecc-p 0) (> slen 0))
+               (/= *hw-nand-eccbuf* 0)
+               (hw-nand-ram-p *hw-nand-eccbuf*))
       (let ((elen (if (> slen 0) slen +hw-nand-spare-page-size+)))
         (declare (type u32 elen))
         (dotimes (i elen)
@@ -1117,13 +1119,19 @@
                ((= cmd #x70) ; Read Status (ready, not write-protected, no error)
                 (when (and (> len 0) (hw-nand-ram-p *hw-nand-databuf*))
                   (gc-write8 *hw-nand-databuf* #xE0)))
-               ((or (= cmd #x00) (= cmd #x30)) ; Page Read
-                (when (> len 0)
-                  (hw-nand-read-page *hw-nand-addr1* len)))
-               ((or (= cmd #x80) (= cmd #x10)) ; Page Program
-                (when (> len 0)
+               ((or (= cmd #x30) (and (= cmd #x00) (/= (logand v #x10000000) 0))) ; Page Read
+                (when (and (/= (logand v #x10000000) 0) (> len 0))
+                  (hw-nand-read-page *hw-nand-addr1* len (if (/= (logand v #x20000000) 0) 1 0))))
+               ((= cmd #x00) ; Page Read setup phase (RD=0)
+                nil)
+               ((= cmd #x80) ; Page Program setup phase
+                nil)
+               ((= cmd #x10) ; Page Program execute phase
+                (when (and (/= (logand v #x08000000) 0) (> len 0))
                   (hw-nand-program-page *hw-nand-addr1* len)))
-               ((or (= cmd #x60) (= cmd #xD0)) ; Block Erase
+               ((= cmd #x60) ; Block Erase setup phase
+                nil)
+               ((= cmd #xD0) ; Block Erase execute phase
                 (hw-nand-erase-all))))
            (when (/= (logand v #x40000000) 0)
              (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-nand+)
@@ -1158,33 +1166,31 @@
         ((= off #x20010) (hw-aes-fifo-push *hw-aes-iv* v))
         ((and (>= off #x20014) (<= off #x2001C)) nil)
         ;; Minimal SHA MMIO window (0D030000h-0D03001Ch; UNVERIFIED live)
-        ;; EXEC (bit 31) with ENABLE (bit 28, matching AES_CTRL/NAND_CTRL) compresses
-        ;; (1 + (v & 3FFh)) 64-byte blocks from *HW-SHA-SRC* into *HW-SHA-H* and advances
-        ;; *HW-SHA-SRC*.
+        ;; EXEC (bit 31) compresses (1 + (v & 3FFh)) 64-byte blocks from *HW-SHA-SRC*
+        ;; into *HW-SHA-H* and advances *HW-SHA-SRC*.
         ((= off #x30000)
          (setq *hw-sha-ctrl* (logandc2 v #x80000000))
          (when (/= (logand v #x80000000) 0)
-           (when (/= (logand v #x10000000) 0)
-             (let ((blocks (+ 1 (logand v #x3FF)))
-                   (s0 (aref *ios-sha-h* 0))
-                   (s1 (aref *ios-sha-h* 1))
-                   (s2 (aref *ios-sha-h* 2))
-                   (s3 (aref *ios-sha-h* 3))
-                   (s4 (aref *ios-sha-h* 4)))
-               (declare (type u32 blocks s0 s1 s2 s3 s4))
-               (let ((nbytes (ash blocks 6)))
-                 (declare (type u32 nbytes))
-                 (dotimes (i 5)
-                   (setf (aref *ios-sha-h* i) (aref *hw-sha-h* i)))
-                 (ios-sha-compress-guest *hw-sha-src* nbytes)
-                 (dotimes (i 5)
-                   (setf (aref *hw-sha-h* i) (aref *ios-sha-h* i)))
-                 (setf (aref *ios-sha-h* 0) s0
-                       (aref *ios-sha-h* 1) s1
-                       (aref *ios-sha-h* 2) s2
-                       (aref *ios-sha-h* 3) s3
-                       (aref *ios-sha-h* 4) s4)
-                 (setq *hw-sha-src* (wrap 32 (+ *hw-sha-src* nbytes))))))
+           (let ((blocks (+ 1 (logand v #x3FF)))
+                 (s0 (aref *ios-sha-h* 0))
+                 (s1 (aref *ios-sha-h* 1))
+                 (s2 (aref *ios-sha-h* 2))
+                 (s3 (aref *ios-sha-h* 3))
+                 (s4 (aref *ios-sha-h* 4)))
+             (declare (type u32 blocks s0 s1 s2 s3 s4))
+             (let ((nbytes (ash blocks 6)))
+               (declare (type u32 nbytes))
+               (dotimes (i 5)
+                 (setf (aref *ios-sha-h* i) (aref *hw-sha-h* i)))
+               (ios-sha-compress-guest *hw-sha-src* nbytes)
+               (dotimes (i 5)
+                 (setf (aref *hw-sha-h* i) (aref *ios-sha-h* i)))
+               (setf (aref *ios-sha-h* 0) s0
+                     (aref *ios-sha-h* 1) s1
+                     (aref *ios-sha-h* 2) s2
+                     (aref *ios-sha-h* 3) s3
+                     (aref *ios-sha-h* 4) s4)
+               (setq *hw-sha-src* (wrap 32 (+ *hw-sha-src* nbytes)))))
            (when (/= (logand v #x40000000) 0)
              (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-sha+)
                    *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-sha+))

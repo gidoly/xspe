@@ -11,7 +11,9 @@
 (defconstant +pmc-sec-disable2+ #x7000E6C4)
 (defconstant +pmc-scratch0+ #x7000E450)
 (defconstant +pmc-secure-scratch0+ #x7000E4B0)
+(defconstant +pmc-crypto-op+ #x7000E4F4)
 (defconstant +pmc-rst-status+ #x7000E5B4)
+(defconstant +fuse-base+ #x7000F800)
 (defconstant +tsec+ #x54500000)
 
 (defun w32 (pa v) (soc-write32 pa v +all+))
@@ -35,6 +37,8 @@
   (w32 #x40010000 #xE1A00000)
   (w32 +pmc-scratch0+ #xA55A1234)
   (w32 +pmc-secure-scratch0+ #xCAFEBABE)
+  (w32 +pmc-crypto-op+ 1)
+  (soc-load-fuse-word #x1C8 #x11223344)
   (nx-cpu-direct-reset)
   (check "initial BPMP PC is 4001_0000h without iROM"
          (arm-pc *bpmp*)
@@ -53,6 +57,10 @@
                (r32 +pmc-secure-scratch0+)
                (arm-pc *bpmp*))
          (list 0 3 #xA55A1234 #xCAFEBABE #x40010000))
+  (check "BPMP reboot preserves loaded fuses and clears PMC_CRYPTO_OP"
+         (list (r32 (+ +fuse-base+ #x1C8))
+               (r32 +pmc-crypto-op+))
+         (list #x11223344 0))
   ;; With iROM loaded, PMC reboot preserves iROM and resets BPMP PC to +irom+
   (soc-reset)
   (check "load NOP iROM returns 1" (load-nop-irom) 1)
