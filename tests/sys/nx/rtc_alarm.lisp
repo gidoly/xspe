@@ -43,8 +43,8 @@
   (check "RTC_SHADOW_SECONDS (0Ch) stays 0 before ms read"
          (soc-read32 (+ +rtc+ #x0C))
          0)
-  (check "reading ms (08h) returns 400 and latches seconds into SHADOW_SECONDS (0Ch)"
-         (list (soc-read32 (+ +rtc+ #x08))
+  (check "reading ms (10h) returns 400 and latches seconds into SHADOW_SECONDS (0Ch)"
+         (list (soc-read32 (+ +rtc+ #x10))
                (soc-read32 (+ +rtc+ #x0C)))
          '(400 3))
   (w32 (+ +rtc+ #x0C) #x12345678)
@@ -54,7 +54,7 @@
   (setq *soc-us* 7800000)
   (check "RTC_SHADOW_SECONDS stays latched until next ms read"
          (list (soc-read32 (+ +rtc+ #x0C))
-               (soc-read32 (+ +rtc+ #x08))
+               (soc-read32 (+ +rtc+ #x10))
                (soc-read32 (+ +rtc+ #x0C)))
          '(3 800 7)))
 

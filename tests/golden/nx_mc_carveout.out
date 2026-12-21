@@ -4,6 +4,7 @@ ok VIDEO_PROTECT sticky lock isolates IRAM
 ok IRAM sticky lock isolates SEC_CARVEOUT
 ok SEC_CARVEOUT sticky lock isolates MTS_CARVEOUT
 ok MTS_CARVEOUT sticky lock
+ok BOM_ADR_HI registers locked by carveout REG_CTRL
 ok soc-reset clears carveout locks
 ok carveouts writable after soc-reset
 ok zero unmapped accesses

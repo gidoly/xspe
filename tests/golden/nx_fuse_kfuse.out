@@ -7,6 +7,7 @@ ok FUSEBYPASS enables direct cached fuse write
 ok FUSE private key readable before PRIVATEKEYDISABLE
 ok PRIVATEKEYDISABLE sticky-1 and masks private keys
 ok WRITE_ACCESS_SW sticky-1 sets status bit 16 and blocks writes
+ok FUSECTRL READ succeeds when WRITE_ACCESS_SW is locked
 ok DISABLEREGPROGRAM sticky-1 locks BYPASS/WDATA/cached writes
 ok KFUSE_STATE DONE/CRCPASS and ERRCOUNT 0 are RO
 ok KFUSE_KEYS without AUTOINC holds address and ignores writes

@@ -86,6 +86,13 @@
                (soc-read32 (+ +fuse+ #x10C))
                (soc-read32 (+ +fuse+ #x108)))
          '(#x00010001 0 0))
+  ;; FUSE_FUSECTRL CMD_READ still succeeds when WRITE_ACCESS_SW is locked
+  (w32 (+ +fuse+ #x004) 4)
+  (w32 (+ +fuse+ #x000) 1)
+  (check "FUSECTRL READ succeeds when WRITE_ACCESS_SW is locked"
+         (list (soc-read32 (+ +fuse+ #x000))
+               (soc-read32 (+ +fuse+ #x008)))
+         '(#x00040000 #x83))
   ;; FUSE_DISABLEREGPROGRAM sticky-1 locks BYPASS, WRITE_ACCESS_SW, and WDATA
   (soc-reset)
   (w32 (+ +fuse+ #x02C) 1)

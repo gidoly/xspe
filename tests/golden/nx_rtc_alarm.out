@@ -1,7 +1,7 @@
 ok RTC reset defaults
 ok RTC_BUSY (04h) stays 0 (RO)
 ok RTC_SHADOW_SECONDS (0Ch) stays 0 before ms read
-ok reading ms (08h) returns 400 and latches seconds into SHADOW_SECONDS (0Ch)
+ok reading ms (10h) returns 400 and latches seconds into SHADOW_SECONDS (0Ch)
 ok RTC_SHADOW_SECONDS (0Ch) ignores writes (RO)
 ok RTC_SHADOW_SECONDS stays latched until next ms read
 ok SEC_ALARM0 (14h) latches bit 0 while masked (no LIC/GIC IRQ)

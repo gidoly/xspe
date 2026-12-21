@@ -39,12 +39,12 @@
   (check "SB_CSR.PIROM_DISABLE sticky-1"
          (soc-read32 (+ +sb+ #x000))
          #x10)
-  ;; NS_RST_VEC_WR_DIS (bit 5) is sticky-1 and preserves bit 4
-  (w32 (+ +sb+ #x000) #x20)
+  ;; NS_RST_VEC_WR_DIS (bit 1) is sticky-1 and preserves bit 4
+  (w32 (+ +sb+ #x000) #x02)
   (w32 (+ +sb+ #x000) 0)
   (check "SB_CSR.NS_RST_VEC_WR_DIS sticky-1 preserves PIROM_DISABLE"
          (soc-read32 (+ +sb+ #x000))
-         #x30))
+         #x12))
 
 (defun test-sb-reset-vector-lock ()
   (soc-reset)
@@ -68,9 +68,9 @@
                (soc-read32 (+ +sb+ #x034))
                (soc-read32 (+ +sb+ #x100)))
          '(#x80010001 #x00000002 #x80020000))
-  ;; Engage NS_RST_VEC_WR_DIS (bit 5)
+  ;; Engage NS_RST_VEC_WR_DIS (bit 1)
   (setq *soc-ns* 0)
-  (w32 (+ +sb+ #x000) #x20)
+  (w32 (+ +sb+ #x000) #x02)
   ;; Non-secure writes are now blocked
   (setq *soc-ns* 1)
   (w32 (+ +sb+ #x030) #xDEAD0001)

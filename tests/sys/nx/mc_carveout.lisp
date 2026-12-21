@@ -38,6 +38,9 @@
   (w32 #x674 #x00000008)
   (w32 #x9A0 #xFC000000)
   (w32 #x9A4 #x00000010)
+  (w32 #x978 #x00000001)
+  (w32 #x9D4 #x00000002)
+  (w32 #x9AC #x00000003)
   (check "initial carveout config"
          (list (r32 #x648) (r32 #x64C)
                (r32 #x65C) (r32 #x660)
@@ -82,6 +85,13 @@
   (check "MTS_CARVEOUT sticky lock"
          (list (r32 #x9A0) (r32 #x9A4) (r32 #x9A8))
          '(#xFD000000 #x00000010 #x00000001))
+  ;; Verify BOM_ADR_HI registers are also locked by their carveout REG_CTRL
+  (w32 #x978 #x99999999)
+  (w32 #x9D4 #xAAAAAAAA)
+  (w32 #x9AC #xBBBBBBBB)
+  (check "BOM_ADR_HI registers locked by carveout REG_CTRL"
+         (list (r32 #x978) (r32 #x9D4) (r32 #x9AC))
+         '(#x00000001 #x00000002 #x00000003))
   ;; Verify soc-reset clears locks and restores writability
   (soc-reset)
   (check "soc-reset clears carveout locks"

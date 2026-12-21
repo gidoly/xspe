@@ -138,7 +138,7 @@
          (type tegra-uart *uarta* *uartb* *uartc* *uartd* *uarte*)
          (type serial-console *cona* *conb* *conc* *cone*) (type bt-hci *bt*) (type tegra-apbdma *apbdma*)
          (type gic *gic*) (type u32 *cpug-rst* *soc-cpu* *soc-ns* *soc-tzram-denied* *soc-pmc-reset-req*)
-         (type u32 *rtc-sec-off* *rtc-shadow-sec* *rtc-alarm0* *rtc-sec-alarm0* *rtc-alarm1* *rtc-ms-alarm0*
+         (type u32 *rtc-sec-off* *rtc-shadow-sec* *rtc-sec-alarm0* *rtc-alarm1* *rtc-ms-alarm0*
                *rtc-armed* *rtc-intr-mask* *rtc-intr-status* *soc-rtc-line*)
          (type u64 *ctr-base* *ctr-us*)
          (type u64 *soc-us* *soc-next-frame* *dram-size*) (type u32 *soc-unmapped*))
@@ -210,7 +210,6 @@
 ;; T210 RTC alarm state (7000_E000h, UNVERIFIED live boot)
 (defparameter *rtc-sec-off* 0)
 (defparameter *rtc-shadow-sec* 0)
-(defparameter *rtc-alarm0* 0)
 (defparameter *rtc-sec-alarm0* 0)
 (defparameter *rtc-alarm1* 0)
 (defparameter *rtc-ms-alarm0* 0)
@@ -318,7 +317,7 @@
   (tgm20b-reset)
   (ape-reset)
   (setq *cpug-rst* #xFFFFFFFF *soc-cpu* 0 *soc-ns* 0 *soc-tzram-denied* 0 *soc-pmc-reset-req* 0
-        *rtc-sec-off* 0 *rtc-shadow-sec* 0 *rtc-alarm0* 0 *rtc-sec-alarm0* 0 *rtc-alarm1* 0 *rtc-ms-alarm0* 0
+        *rtc-sec-off* 0 *rtc-shadow-sec* 0 *rtc-sec-alarm0* 0 *rtc-alarm1* 0 *rtc-ms-alarm0* 0
         *rtc-armed* 0 *rtc-intr-mask* 0 *rtc-intr-status* 0 *soc-rtc-line* 0
         *ctr-base* 0 *ctr-us* 0 *soc-lines* 0)
   (tsdmmc-reset *sdmmc1*) (tsdmmc-reset *sdmmc2*) (tsdmmc-reset *sdmmc3*) (tsdmmc-reset *sdmmc4*)
@@ -1084,16 +1083,16 @@
   "write a T210 SB register at OFF (0..FFFh, SB base at +200h; UNVERIFIED live boot)"
   (declare (type u32 off v mask))
   (cond ((= off #x200)
-         ;; SB_CSR (6000_C200h): bit 4 PIROM_DISABLE and bit 5 NS_RST_VEC_WR_DIS are sticky-1
+         ;; SB_CSR (6000_C200h): bit 4 PIROM_DISABLE and bit 1 NS_RST_VEC_WR_DIS are sticky-1
          (let* ((old (dev-reg *sb* #x200))
                 (new (dev-merge old v mask))
-                (sticky (logand old #x30)))
+                (sticky (logand old #x12)))
            (declare (type u32 old new sticky))
            (setf (dev-reg *sb* #x200) (logior new sticky))))
         ((or (= off #x230) (= off #x234) (= off #x300))
          ;; SB_AA64_RESET_LOW/HIGH (230h/234h) and SB_CPU_RESET_VECTOR (300h):
-         ;; block non-secure writes when SB_CSR.NS_RST_VEC_WR_DIS (bit 5) is set.
-         (unless (and (/= *soc-ns* 0) (logbitp 5 (dev-reg *sb* #x200)))
+         ;; block non-secure writes when SB_CSR.NS_RST_VEC_WR_DIS (bit 1) is set.
+         (unless (and (/= *soc-ns* 0) (logbitp 1 (dev-reg *sb* #x200)))
            (dev-store *sb* off v mask)))
         (t (dev-store *sb* off v mask)))
   nil)
@@ -1160,8 +1159,7 @@
         (ms (wrap 32 (floor *soc-us* 1000))))
     (declare (type u32 sec ms))
     (when (and (/= (logand *rtc-armed* 1) 0)
-               (or (and (/= *rtc-alarm0* 0) (>= sec *rtc-alarm0*))
-                   (and (/= *rtc-sec-alarm0* 0) (>= sec *rtc-sec-alarm0*))))
+               (/= *rtc-sec-alarm0* 0) (>= sec *rtc-sec-alarm0*))
       (setq *rtc-armed* (logand *rtc-armed* (lognot 1))
             *rtc-intr-status* (logior *rtc-intr-status* 1)))
     (when (and (/= (logand *rtc-armed* 2) 0)
@@ -1178,11 +1176,11 @@
 (defun rtc-read (off)
   (declare (type u32 off))
   (let ((ms (floor *soc-us* 1000)))
-    (cond ((= off #x00) (rtc-seconds))
-          ((= off #x04) 0) ; RTC_BUSY: always ready (0), RO
-          ((= off #x08) (setq *rtc-shadow-sec* (rtc-seconds)) (mod ms 1000))
-          ((= off #x0C) *rtc-shadow-sec*)
-          ((= off #x10) *rtc-alarm0*)
+    (cond ((= off #x00) (dev-read *rtc* #x00)) ; APBDEV_RTC_CONTROL_0
+          ((= off #x04) 0) ; APBDEV_RTC_BUSY_0: always ready (0), RO
+          ((= off #x08) (rtc-seconds)) ; APBDEV_RTC_SECONDS_0
+          ((= off #x0C) *rtc-shadow-sec*) ; APBDEV_RTC_SHADOW_SECONDS_0
+          ((= off #x10) (setq *rtc-shadow-sec* (rtc-seconds)) (mod ms 1000)) ; APBDEV_RTC_MILLI_SECONDS_0
           ((= off #x14) *rtc-sec-alarm0*)
           ((= off #x18) *rtc-alarm1*)
           ((= off #x1C) *rtc-ms-alarm0*)
@@ -1192,22 +1190,18 @@
 
 (defun rtc-write (off v mask)
   (declare (type u32 off v mask))
-  (cond ((= off #x00)
+  (cond ((= off #x00) (dev-store *rtc* #x00 v mask)) ; APBDEV_RTC_CONTROL_0
+        ((= off #x04) nil) ; APBDEV_RTC_BUSY_0 is RO
+        ((= off #x08)
          (let ((cur (wrap 32 (floor *soc-us* 1000000)))
                (want (dev-merge (rtc-seconds) v mask)))
            (setq *rtc-sec-off* (wrap 32 (- want cur))))
          (rtc-check-alarm))
-        ((= off #x04) nil) ; RTC_BUSY is RO
-        ((= off #x0C) nil) ; RTC_SHADOW_SECONDS is RO
-        ((= off #x10)
-         (setq *rtc-alarm0* (dev-merge *rtc-alarm0* v mask))
-         (setq *rtc-armed* (if (or (/= *rtc-alarm0* 0) (/= *rtc-sec-alarm0* 0))
-                               (logior *rtc-armed* 1)
-                               (logand *rtc-armed* (lognot 1))))
-         (rtc-check-alarm))
+        ((= off #x0C) nil) ; APBDEV_RTC_SHADOW_SECONDS_0 is RO
+        ((= off #x10) nil) ; APBDEV_RTC_MILLI_SECONDS_0 is RO
         ((= off #x14)
          (setq *rtc-sec-alarm0* (dev-merge *rtc-sec-alarm0* v mask))
-         (setq *rtc-armed* (if (or (/= *rtc-alarm0* 0) (/= *rtc-sec-alarm0* 0))
+         (setq *rtc-armed* (if (/= *rtc-sec-alarm0* 0)
                                (logior *rtc-armed* 1)
                                (logand *rtc-armed* (lognot 1))))
          (rtc-check-alarm))
@@ -1271,8 +1265,7 @@
   "write a T210 FUSE register at OFF (0..3FFh; UNVERIFIED live boot)"
   (declare (type u32 off v mask))
   (cond ((= off #x000)
-         (unless (fuse-locked-p)
-           (fuse-ctrl-exec (logand (dev-merge 0 v mask) #x3))))
+         (fuse-ctrl-exec (logand (dev-merge 0 v mask) #x3)))
         ((= off #x004)
          (dev-store *fuse* #x004 v mask))
         ((= off #x008)
