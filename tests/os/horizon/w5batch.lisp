@@ -392,6 +392,18 @@
   (w5-check "ncm Meta GetLatestContentMetaKey"
             (list (ask mdb "ncm Meta Latest" 4) (reply64 0) (reply32 2))
             '(0 #x0200AAAA00001000 1))
+  (request 4 1 (list #x00001000 #x0200AAAA 1 0) :b '((0 0)))
+  (w5-check "ncm Meta Get null buf -> BufferTooSmall"
+            (ask mdb "ncm Meta Get null" 0)
+            #x405)
+  (request 4 5 '(0 0 0 0 0 0 0 0) :b '((0 0)))
+  (w5-check "ncm Meta List null buf -> total=1 written=0"
+            (list (ask mdb "ncm Meta List null" 2) (reply32 0) (reply32 1))
+            '(0 1 0))
+  (request 4 13 '(0) :b '((0 0)))
+  (w5-check "ncm ListContentId null buf -> written=0"
+            (list (ask stor "ncm ListContentId null" 1) (reply32 0))
+            '(0 0))
   (os.horizon.kernel:handle-close mdb)
   (os.horizon.kernel:handle-close stor)
   (os.horizon.kernel:handle-close ncm))
