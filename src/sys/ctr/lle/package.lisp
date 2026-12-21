@@ -20,6 +20,8 @@
    #:sha-read #:sha-write #:aes-read #:aes-write #:rsa-read #:rsa-write
    #:dsp-read #:dsp-write #:dsp-step-tick #:*dsp-pcfg* #:*dsp-psts*
    #:io-read #:io-write #:*hid-pad* #:ndma-trigger #:ndma-pump
+   #:*codec-touch-x* #:*codec-touch-y* #:*codec-touch-down*
+   #:*codec-cpad-x* #:*codec-cpad-y* #:gpio-set-input
    #:tmio-reset #:tmio-read #:tmio-write #:tmio-nand-clear #:tmio-nand-write-byte
    #:tmio-load-nand #:tmio-load-nand-file #:*tmio-nand-len*
    #:tmio-sd-clear #:tmio-sd-write-byte #:tmio-load-sd #:tmio-load-sd-file

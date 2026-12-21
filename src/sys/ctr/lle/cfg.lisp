@@ -5,12 +5,13 @@
 ;; --- Globals ---
 
 (declaim (type u8 *cfg9-sysprot9* *cfg9-sysprot11* *cfg9-twlunitinfo*
-                  *cfg11-wificnt* *pdn-vram-cnt* *pdn-lcd-cnt*
+                  *cfg11-wificnt* *cfg11-spi-cnt* *pdn-vram-cnt* *pdn-lcd-cnt*
                   *pdn-i2s-cnt* *pdn-camera-cnt* *pdn-dsp-cnt*))
 (defparameter *cfg9-sysprot9* 0)
 (defparameter *cfg9-sysprot11* 0)
 (defparameter *cfg9-twlunitinfo* 0)
 (defparameter *cfg11-wificnt* 0)
+(defparameter *cfg11-spi-cnt* 0)
 (defparameter *pdn-vram-cnt* 1)
 (defparameter *pdn-lcd-cnt* 1)
 (defparameter *pdn-i2s-cnt* 0)
@@ -55,6 +56,7 @@
   (setf *cfg9-sysprot11* 0)
   (setf *cfg9-twlunitinfo* 0)
   (setf *cfg11-wificnt* 0)
+  (setf *cfg11-spi-cnt* 0)
   (setf *pdn-vram-cnt* 1)
   (setf *pdn-lcd-cnt* 1)
   (setf *pdn-i2s-cnt* 0)
@@ -149,9 +151,12 @@
          (dotimes (i n)
            (setf acc (logior acc (ash (cfg11-wram-byte-read (+ base i)) (* i 8)))))
          (setf val acc)))
-      ;; CFG11 WIFI / CDMA peripherals
+      ;; CFG11 WIFI / SPI / CDMA peripherals
       ((and (= arm9-p 0) (= addr #x10140180))
        (setf val (logand *cfg11-wificnt* #xFF)))
+      ;; SPI CNT: #x101401C0
+      ((and (= arm9-p 0) (= addr #x101401C0))
+       (setf val (logand *cfg11-spi-cnt* #x07)))
       ((and (= arm9-p 0) (= addr #x10140200))
        (setf val *cfg11-cdma-periph*))
       ;; BRK overlay: #x10140420 / #x10140424
@@ -236,9 +241,12 @@
        (dotimes (i n)
          (cfg11-wram-byte-write (+ base i)
                                 (logand (ash val (- (* i 8))) #xFF)))))
-    ;; CFG11 WIFI / CDMA peripherals
+    ;; CFG11 WIFI / SPI / CDMA peripherals
     ((and (= arm9-p 0) (= addr #x10140180))
      (setf *cfg11-wificnt* (logand val #xFF)))
+    ;; SPI CNT
+    ((and (= arm9-p 0) (= addr #x101401C0))
+     (setf *cfg11-spi-cnt* (logand val #x07)))
     ((and (= arm9-p 0) (= addr #x10140200))
      (setf *cfg11-cdma-periph* val))
     ;; BRK overlay
