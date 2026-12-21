@@ -164,6 +164,37 @@ def test_present_c_syntax_check() -> None:
         assert res.returncode == 0, f"{cc} syntax check failed for {src.name}:\n{res.stderr}"
 
 
+def test_d32fs8_depth_target_format() -> None:
+    frame_text = FRAME_LISP.read_text(encoding="utf-8")
+    ptf = extract_defun(frame_text, "present-target-format")
+    assert '(= dxf (dx12-value "DXGI_FORMAT_D24_UNORM_S8_UINT"))' in ptf, (
+        "present-target-format must allow DXGI_FORMAT_D24_UNORM_S8_UINT"
+    )
+    assert '(= dxf (dx12-value "DXGI_FORMAT_D32_FLOAT_S8X24_UINT"))' in ptf, (
+        "present-target-format must allow DXGI_FORMAT_D32_FLOAT_S8X24_UINT"
+    )
+
+    pssf = extract_defun(frame_text, "present-stencil-srv-format")
+    assert 'DXGI_FORMAT_D24_UNORM_S8_UINT' in pssf and 'DXGI_FORMAT_X24_TYPELESS_G8_UINT' in pssf
+    assert 'DXGI_FORMAT_D32_FLOAT_S8X24_UINT' in pssf and 'DXGI_FORMAT_X32_TYPELESS_G8X24_UINT' in pssf
+
+    present_text = PRESENT_C.read_text(encoding="utf-8")
+    dtf = extract_c_func(present_text, "depth_typeless_format")
+    assert re.search(
+        r"case\s+DXGI_FORMAT_D32_FLOAT_S8X24_UINT\s*:\s*return\s+DXGI_FORMAT_R32G8X24_TYPELESS\s*;",
+        dtf,
+    ), "depth_typeless_format must map D32_FLOAT_S8X24_UINT to R32G8X24_TYPELESS"
+
+    srv_d = extract_c_func(present_text, "srv_format_for_depth")
+    assert re.search(
+        r"case\s+DXGI_FORMAT_D32_FLOAT_S8X24_UINT\s*:\s*return\s+DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS\s*;",
+        srv_d,
+    ), "srv_format_for_depth must map D32_FLOAT_S8X24_UINT to R32_FLOAT_X8X24_TYPELESS"
+
+    iss = extract_c_func(present_text, "is_stencil_srv_format")
+    assert "DXGI_FORMAT_X32_TYPELESS_G8X24_UINT" in iss
+
+
 def main() -> int:
     test_dx12frame_arena_resets()
     print("ok test_dx12frame_arena_resets")
@@ -171,6 +202,8 @@ def main() -> int:
     print("ok test_dx12gfx_tex_format_info")
     test_present_c_contracts()
     print("ok test_present_c_contracts")
+    test_d32fs8_depth_target_format()
+    print("ok test_d32fs8_depth_target_format")
     test_present_c_syntax_check()
     print("ok test_present_c_syntax_check")
     return 0

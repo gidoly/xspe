@@ -506,7 +506,10 @@
   (if (= depth-p 1)
       (let ((dxf (dx12-format-of format :depth)))
         (declare (type u32 dxf))
-        (if (or (= (dx12-format-transform format :depth) 0) (= dxf (dx12-value "DXGI_FORMAT_D24_UNORM_S8_UINT"))) dxf 0))
+        (if (or (= (dx12-format-transform format :depth) 0)
+                (= dxf (dx12-value "DXGI_FORMAT_D24_UNORM_S8_UINT"))
+                (= dxf (dx12-value "DXGI_FORMAT_D32_FLOAT_S8X24_UINT")))
+            dxf 0))
       (if (= (dx12-format-transform format :color) 1) 0 (dx12-format-of format :color))))
 
 (defun present-target-of (p address width height format depth-p layout pitch tile-mode dirty)
