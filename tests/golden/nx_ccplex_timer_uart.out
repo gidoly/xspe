@@ -1,0 +1,13 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok core 0 armed CNTP and entered WFI
+ok core 0 stays in WFI before CNTP expires
+ok CNTP timer line asserts at 10 us
+ok CNTP asserts PPI 30 on core 0 only and wakes WFI
+ok GICC_IAR reports CNTP PPI 30
+ok after CNTP mask and EOIR, PPI 30 clears
+nx uart: OK
+ok core 0 transmitted OK line over UART-A with LSR ready
+ok no unmapped SoC accesses
+nx_ccplex_timer_uart: all passed
+[exit 0]
