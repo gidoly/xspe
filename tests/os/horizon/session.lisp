@@ -131,11 +131,24 @@
   (ww32 tls1 #x55667788)
   (rnr *t1* '() sh 0)
   (check "second reply arrives at client" (list (wrap 32 (xreg *t0* 0)) (wr32 tls0)) '(0 #x55667788))
-  ;; UserBuffer round-trip + alignment/size checks
+  ;; UserBuffer round-trip + alignment/size/null checks
   (check "ReplyAndReceiveWithUserBuffer misaligned"
          (rnr *t1* '() 0 0 (+ +ubuf-srv+ 4) #x1000) "CC01, index -1")
   (check "ReplyAndReceiveWithUserBuffer size 0"
          (rnr *t1* '() 0 0 +ubuf-srv+ 0) "CA01, index -1")
+  (check "ReplyAndReceiveWithUserBuffer null buffer"
+         (let ((was *thr-current*))
+           (setq *thr-current* *t1*)
+           (setf (aref (a64-x (cpu *t1*)) 1) 0
+                 (aref (a64-x (cpu *t1*)) 2) #x1000
+                 (aref (a64-x (cpu *t1*)) 3) +handles+
+                 (aref (a64-x (cpu *t1*)) 4) 0
+                 (aref (a64-x (cpu *t1*)) 5) 0
+                 (aref (a64-x (cpu *t1*)) 6) 0)
+           (svc-reply-and-receive-with-user-buffer (cpu *t1*))
+           (setq *thr-current* was)
+           (format nil "~X, index ~D" (wrap 32 (xreg *t1* 0)) (sext 32 (wrap 32 (xreg *t1* 1)))))
+         "D401, index -1")
   (ww32 +ubuf-cli+ #xAABBCCDD)
   (call-on *t0* #'os.horizon.ipc::svc-send-sync-request-with-user-buffer +ubuf-cli+ #x1000 ch)
   (check "ReplyAndReceiveWithUserBuffer receives"
@@ -171,6 +184,14 @@
   (check "ReplyAndReceive bad reply_target: InvalidHandle" (rnr *t1* (list sh) ch 0) "E401, index -1")
   (check "ReplyAndReceive idle reply_target: InvalidState" (rnr *t1* (list sh) sh 0) "FA01, index -1")
   (check "ReplyAndReceive bad handle in list: InvalidHandle" (rnr *t1* (list #x1234) 0 0) "E401, index -1")
+  (ww32 (aref *k-tls* *t0*) #x2468ACE0)
+  (call-on *t0* #'os.horizon.ipc::svc-send-sync-request ch)
+  (check "ReplyAndReceive bad second handle preserves pending first session"
+         (list (rnr *t1* (list sh #x1234) 0 0)
+               (rnr *t1* (list sh) 0 0)
+               (wr32 (aref *k-tls* *t1*)))
+         '("E401, index -1" "0, index 0" #x2468ACE0))
+  (rnr *t1* '() sh 0)
   (rnr *t1* (list sh) 0 -1)
   (check "CancelSynchronization wakes ReplyAndReceive"
          (list (call-on *t0* #'svc-cancel-synchronization (aref *k-handle* *t1*))

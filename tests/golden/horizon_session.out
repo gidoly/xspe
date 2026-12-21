@@ -17,6 +17,7 @@ client SendSyncRequest wakes blocked server with message: (2 0 0 287454020)
 second reply arrives at client: (0 1432778632)
 ReplyAndReceiveWithUserBuffer misaligned: "CC01, index -1"
 ReplyAndReceiveWithUserBuffer size 0: "CA01, index -1"
+ReplyAndReceiveWithUserBuffer null buffer: "D401, index -1"
 ReplyAndReceiveWithUserBuffer receives: ("0, index 0" 2864434397)
 UserBuffer reply reaches client: (0 16909060)
 closing server wakes blocked client with SessionClosed: (2 62977)
@@ -29,6 +30,7 @@ ReplyAndReceive num_handles 65: OutOfRange: 60929
 ReplyAndReceive bad reply_target: InvalidHandle: "E401, index -1"
 ReplyAndReceive idle reply_target: InvalidState: "FA01, index -1"
 ReplyAndReceive bad handle in list: InvalidHandle: "E401, index -1"
+ReplyAndReceive bad second handle preserves pending first session: ("E401, index -1" "0, index 0" 610839776)
 CancelSynchronization wakes ReplyAndReceive: (0 2 60417 -1)
 
 ---- CreatePort, ConnectToPort, AcceptSession
