@@ -303,6 +303,7 @@
   (tdsi-reset *dsi*)
   (tdfll-reset *dfll*)
   (txusb-reset *xusb*)
+  (tgm20b-reset)
   (ape-reset)
   (setq *cpug-rst* #xFFFFFFFF *soc-cpu* 0 *soc-ns* 0 *soc-tzram-denied* 0 *soc-pmc-reset-req* 0
         *rtc-sec-off* 0 *rtc-shadow-sec* 0 *rtc-alarm0* 0 *rtc-sec-alarm0* 0 *rtc-alarm1* 0 *rtc-ms-alarm0* 0

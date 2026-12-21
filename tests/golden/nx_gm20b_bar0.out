@@ -1,0 +1,35 @@
+ok PMC BOOT_0 and 0A8h report GM20B ID
+ok PMC BOOT_0 and 0A8h are RO
+ok PMC_ENABLE write and byte mask
+ok PMC_INTR_EN_SET_0 merges into 140h and 144h/148h read 140h
+ok PMC_INTR_ST_0 (110h) is RO
+ok PMC_INTR_EN_CLEAR_0 clears bits in 140h and updates 110h
+ok PTIMER advances by 1000 per low read
+ok PTOP topology counts and PBDMA_MAP(0)
+ok PTOP DEVICE_INFO for GR and CE2
+ok PTOP and PBDMA_MAP(0) are RO
+ok GPCPLL_CFG LOCK asserted when enabled
+ok GPCPLL_CFG LOCK cleared when LOCK_DET_OFF set
+ok GPCPLL_DVFS1 DFS_CAL_DONE mirrors EN_DFS_CAL
+ok NDIV slowdown debug bit 24 mirrors EN_DYNRAMP
+ok Flush/L2 and MMU status registers complete at once
+ok PRI ring master status and station counts
+ok PMU Falcon STARTCPU halts with MAILBOX0=0
+ok FECS STARTCPU halts both CPUCTL and alias with MAILBOX0=1
+ok FECS MAILBOX_SET/CLEAR update MAILBOX(0)
+ok FECS discover golden image size
+ok FECS bind_pointer sets bit 4
+ok FECS discover zcull image size
+ok FECS discover pm image size
+ok FECS discover reglist image size
+ok FECS stop_ctxsw answers pass in MAILBOX(1)
+ok FECS ARB_CTX_CMD clears command bits 4:0
+tegra gm20b: BAR1 in physical mode is not described: reads 0
+ok BAR1 physical mode reads 0
+ok BAR1 big-page virtual write reaches backing PA
+ok BAR1 small-page virtual write reaches backing PA
+tegra gm20b: BAR1 offset 123000 is not mapped: reads 0 (said once)
+ok BAR1 unmapped offset reads 0
+ok PTIMER resets cleanly on soc-reset
+ok zero unmapped accesses
+[exit 0]

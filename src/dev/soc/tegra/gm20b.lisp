@@ -205,6 +205,11 @@
 (declaim (type u32 *gm20b-bar1-said*))
 (defparameter *gm20b-bar1-said* 0)
 
+(defun tgm20b-reset ()
+  "reset the GM20B model's timer and one-shot BAR1 diagnostics"
+  (setq *gm20b-timer* 0 *gm20b-bar1-said* 0)
+  nil)
+
 (defmacro tgm20b-dev-read32 (m iova) `(dev-dma-read32 (tmc-translate ,m #xAAC ,iova)))
 
 (defun tgm20b-bar1-pa (m off)

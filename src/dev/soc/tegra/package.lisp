@@ -38,6 +38,6 @@
     ;; DFLL (dfll.lisp)
     #:tegra-dfll #:make-tegra-dfll #:tdfll-reset #:tdfll-read #:tdfll-write
     ;; GM20B (gm20b.lisp)
-    #:+gm20b-bar0+ #:+gm20b-boot0+ #:tgm20b-read #:tgm20b-write #:tgm20b-bar1-read #:tgm20b-bar1-write
+    #:+gm20b-bar0+ #:+gm20b-boot0+ #:tgm20b-reset #:tgm20b-read #:tgm20b-write #:tgm20b-bar1-read #:tgm20b-bar1-write
     ;; XUSB (xusb.lisp)
     #:tegra-xusb #:make-tegra-xusb #:txusb-reset #:txusb-read #:txusb-write))
