@@ -40,10 +40,10 @@
            :isa isa.nvsass::sm53 :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard
            :skip isa.nvsass::sm53-sched-p :code-words 8192 :arrays ((isa.nvsass::*sm53-cb* 16384)))
          (define-grv-translator mxdxil :isa isa.nvsass::sm53 :hosts (:dxil-float-flush-any :dxil-float-any)
-           :backend :dxil :uniform-range 8256
+           :backend :dxil :uniform-range 65536
            :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
            :combine isa.nvsass::*sm53-modifier-sets* :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
-           :track-handle mxdx12::mx-dx12-track-handle :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 15))
+           :track-handle mxdx12::mx-dx12-track-handle :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
            :const-read dev.gpu.nvgpu:mx-vk-const-word
            :code-words 8192
            :names ,isa.nvsass:*sm53-xl-names*))

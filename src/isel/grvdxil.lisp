@@ -231,7 +231,7 @@
 (defconstant +gd-cbanks+ 20 "Constant buffer bindings b0 .. b19")
 (defconstant +gd-textures+ 20 "Texture SRV/sampler bindings t0/s0 .. t19/s19")
 (defconstant +gd-io-slots+ 32 "Stage input/output signature slots 0 .. 31")
-(defconstant +gd-slots+ 4096 "Maximum alloca slots per compiled shader")
+(defconstant +gd-slots+ 16384 "Maximum alloca slots per compiled shader")
 (defconstant +gd-unset+ #xFFFFFFFF "Sentinel for unpopulated node vrefs")
 
 (defmacro gd-inst-code (op)
@@ -247,7 +247,7 @@
                *gd-tex-flags* *gd-tex-has-dim* *gd-tex-need-smp* *gd-tex-need-cmp*)
          (type (simple-array (unsigned-byte 8) (32)) *gd-in-mask* *gd-out-mask* *gd-in-sig-i32* *gd-out-sig-i32*)
          (type (simple-array u32 (32)) *gd-in-sig* *gd-out-sig*)
-         (type (simple-array u32 (4096)) *gd-slots*)
+         (type (simple-array u32 (16384)) *gd-slots*)
          (type u64 *gd-tex-types*)
          (type u32 *grvdxil-why* *grvdxil-why-kind* *gd-stage* *gd-float* *gd-approx*
                *gd-int64* *gd-cbv* *gd-cbv-used* *gd-slot-n* *gd-bytes*
@@ -274,7 +274,7 @@
 (defvar *gd-out-sig* (make-array 32 :element-type 'u32 :initial-element 0))
 (defvar *gd-in-sig-i32* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *gd-out-sig-i32* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
-(defvar *gd-slots* (make-array 4096 :element-type 'u32 :initial-element 0))
+(defvar *gd-slots* (make-array 16384 :element-type 'u32 :initial-element 0))
 (defparameter *grvdxil-why* 0 "0 on success, else refusal reason (1..5 matching *grvspv-why*)")
 (defparameter *grvdxil-why-kind* 0)
 (defparameter *gd-stage* isa.dxil:+dxil-stage-cs+)

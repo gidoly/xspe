@@ -51,7 +51,7 @@
   (setf (dgx-sync-gen s) (+ (dgx-sync-gen s) 1)))
 
 (defun present-dx12gfx-make-shader (words len)
-  (declare (type (simple-array (unsigned-byte 8) (131072)) words) (type u32 len))
+  (declare (type (simple-array (unsigned-byte 8) (262144)) words) (type u32 len))
   (let ((h (host-dx12p-shader-make words len)))
     (declare (type u64 h))
     (when (/= h 0) (present-register-shader h len nil)) h))

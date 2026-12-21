@@ -215,7 +215,7 @@
   (dx12p-trace "bind-textures" mask)
   nil)
 
-(defhost host-dx12p-shader-make ((bytes (simple-array (unsigned-byte 8) (131072))) (len u32)) u64
+(defhost host-dx12p-shader-make ((bytes (simple-array (unsigned-byte 8) (262144))) (len u32)) u64
   (declare (ignore bytes len))
   (let ((h *present-dx12-next-shader*))
     (incf *present-dx12-next-shader* #x100)
