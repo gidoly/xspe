@@ -183,3 +183,99 @@
        (list (mx-r3d +ch+ #xD00) (mx-r3d +ch+ #xD01) (mx-r3d +ch+ #xD02)
              (mx-r3d +ch+ #xD03) (mx-r3d +ch+ #xD04) (mx-r3d +ch+ #xD05))
        '(0 0 1 #xFFFFFFFF #xFFFFFFFF 4))
+
+;;; 8) JAL at loop-end must not loop back, and JAL with end-next=1 must still end after target
+(with-asm
+  (upload 17 #xD0 (list (mov2 'r0 'imm 5 'r1 'zero 0)
+                        (ins :op0 'loop :a0 'r0 :i0 3)
+                        (ins :d0 'r1 :a0 'r1 :b0 'imm :i0 1)
+                        (ins :op0 'jal :i0 #x8002)
+                        (ins :d0 'r1 :a0 'r1 :b0 'imm :i0 100)
+                        (ins :op0 'jal :i0 #x8002 :end 1)
+                        (snd #xD02 'r0)
+                        (snd #xD00 'r1)
+                        (snd #xD01 'r0))))
+
+(clear-scratch)
+(submit-run (list (h 4 0 (+ #xE00 (* 2 17)) 0)))
+(check "jal-at-loop-end"
+       (list (mx-r3d +ch+ #xD00) (mx-r3d +ch+ #xD01) (mx-r3d +ch+ #xD02))
+       '(1 0 0))
+
+;;; 9) Multi-channel MME_DMA_READ_FIFOED queue isolation across channels and unrelated channel reset
+(defconstant +ch2+ 22)
+(defun submit-run-ch (ch ws)
+  (let ((va *opb*) (n (length ws)))
+    (loop for x in ws for i from 0 do (gput (+ va (* 4 i)) x))
+    (setq *opb* (+ *opb* (* 4 n)))
+    (maxwell-submit-begin ch 1 0 +no-syncpt+ 0)
+    (maxwell-submit-entry (logior va (ash n 42)))
+    (maxwell-run 0)))
+
+(defun upload-ch (ch slot pc insns)
+  (let ((ws (isa.nvmme::assemble insns)))
+    (submit-run-ch ch
+     (append (list (h 1 0 #x45 1) pc
+                   (h 3 0 #x46 (length ws)))
+             ws
+             (list (h 1 0 #x47 1) slot
+                   (h 1 0 #x48 1) pc)))))
+
+(submit-run-ch +ch2+ (list (h 1 0 0 1) +class-3d+))
+(gput +data+ 301)
+(gput (+ +data+ 4) 302)
+(gput +data2+ 401)
+(gput (+ +data2+ 4) 402)
+(with-asm
+  (let ((prog (list (mov2 'r6 'imm #x1000 'r7 'imm 1)
+                    (ins :op0 'extended :a0 'r6 :b0 'r7)
+                    (mov2 'r2 'load0 0 'r3 'load1 0)
+                    (snd2 #xD00 'r2 #xD01 'r3 1)
+                    (nop))))
+    (upload-ch +ch+ 18 #xE0 prog)
+    (upload-ch +ch2+ 18 #xE0 prog)))
+
+(clear-scratch)
+(setf (mx-r3d +ch2+ #xD00) 0 (mx-r3d +ch2+ #xD01) 0)
+(submit-run-ch +ch+ (list (h 1 0 #x154 2) 0 +data+ (h 4 0 #x158 2)))
+(submit-run-ch +ch2+ (list (h 1 0 #x154 2) 0 +data2+ (h 4 0 #x158 2)
+                           (h 4 0 (+ #xE00 (* 2 18)) 0)))
+(mx-macro-channel-reset 23)
+(submit-run-ch +ch+ (list (h 4 0 (+ #xE00 (* 2 18)) 0)))
+(check "multi-channel-fifo-isolation"
+       (list (mx-r3d +ch2+ #xD00) (mx-r3d +ch2+ #xD01)
+             (mx-r3d +ch+ #xD00) (mx-r3d +ch+ #xD01)
+             isa.nvmme:*mme2-past-params*)
+       '(401 402 301 302 0))
+
+;;; 10) Re-entrant MME2 macro execution does not clobber outer state, params, or step counter
+(with-asm
+  (upload-ch +ch+ 19 #xF0 (list (mov 'r0 'load0 0)
+                                (snd #xD04 'r0)
+                                (mov 'r1 'load0 0)
+                                (snd #xD05 'r1 1)
+                                (nop)))
+  (upload-ch +ch2+ 20 #xF8 (list (mov 'r0 'load0 0)
+                                 (snd #xD06 'r0 1)
+                                 (nop))))
+
+(clear-scratch)
+(setf (mx-r3d +ch2+ #xD06) 0)
+(let ((saved-send (symbol-function 'isa.nvmme:mme2-send))
+      (fired nil))
+  (unwind-protect
+       (progn
+         (setf (symbol-function 'isa.nvmme:mme2-send)
+               (lambda (m v)
+                 (funcall saved-send m v)
+                 (when (and (not fired) (= m #xD04) (= *mx-mme2-ch* +ch+))
+                   (setq fired t)
+                   (setf (mx-mme-param +ch2+ 0) #xCC)
+                   (mx-macro-run +ch2+ 20 1))))
+         (submit-run-ch +ch+ (list (h 1 0 (+ #xE00 (* 2 19)) 1) #xAA
+                                   (h 4 0 (+ #xE00 (* 2 19) 1) #xBB))))
+    (setf (symbol-function 'isa.nvmme:mme2-send) saved-send)))
+(check "reentrant-mme2-isolation"
+       (list (mx-r3d +ch+ #xD04) (mx-r3d +ch+ #xD05) (mx-r3d +ch2+ #xD06)
+             *mx-mme2-depth* isa.nvmme:*mme2-cut*)
+       '(#xAA #xBB #xCC 0 0))

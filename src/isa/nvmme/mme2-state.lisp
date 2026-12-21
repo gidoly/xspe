@@ -47,12 +47,13 @@
   (ip 0 :type (unsigned-byte 16))        ; the instruction being executed, from the macro's start
   (next 0 :type (unsigned-byte 16))      ; the next one
   (ending 0 :type (unsigned-byte 8))     ; 1: the instruction before had end-next, this one is the last
-  (took 0 :type (unsigned-byte 8))       ; 1: a conditional branch in this instruction was taken
+  (took 0 :type (unsigned-byte 8))       ; 1: a conditional branch was taken; 2: JAL was taken
   (running 0 :type (unsigned-byte 8))    ; 1: a macro runs
   (paused 0 :type (unsigned-byte 8))     ; UNVERIFIED: 1: paused between steps (mme2-pause)
   (loop-count 0 :type (unsigned-byte 32)) ; the iterations of the loop still to run after this one
   (loop-start 0 :type (unsigned-byte 16)) ; the LOOP instruction: the body starts after it
-  (loop-end 0 :type (unsigned-byte 16)))  ; the body's last instruction
+  (loop-end 0 :type (unsigned-byte 16))  ; the body's last instruction
+  (steps 0 :type (unsigned-byte 32)))    ; instructions run in this call
 
 ;; the instructions one macro call may run, as the Switch's unit (src/isa/nvmme: ScarletNX's MME_STEPS)
 (defconstant +mme2-steps+ 5000000)

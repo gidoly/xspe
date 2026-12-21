@@ -211,7 +211,9 @@
              (loop (progn (setf (mme2-loop-count cpu) (- (max x 1) 1) (mme2-loop-start cpu) (mme2-ip cpu)
                                 (mme2-loop-end cpu) (wrap 16 (+ (mme2-ip cpu) ,imm #xFFFF)))
                           0))
-             (jal (progn (branch-to (pc-rel (sext 13 (logand ,imm #x1FFF)))) 0))
+             (jal (progn (when (= (mme2-took cpu) 0) (setf (mme2-took cpu) 2))
+                         (branch-to (pc-rel (sext 13 (logand ,imm #x1FFF))))
+                         0))
              (blt (mme2-branch (< (sext 32 x) (sext 32 y)) ,imm))
              (bltu (mme2-branch (< x y) ,imm))
              (ble (mme2-branch (<= (sext 32 x) (sext 32 y)) ,imm))
@@ -316,5 +318,5 @@
           (progn
             (setf (mme2-loop-count cpu) (- (mme2-loop-count cpu) 1))
             (branch-to (wrap 16 (+ (mme2-loop-start cpu) 1))))
-          (setf (mme2-ending cpu) (if (= (mme2-took cpu) 0) end-next 0))))
+          (setf (mme2-ending cpu) (if (= (mme2-took cpu) 1) 0 end-next))))
   nil)

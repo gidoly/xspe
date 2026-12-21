@@ -37,7 +37,7 @@
   (setf (mme2-carry cpu) 0 (mme2-load0 cpu) 0 (mme2-load1 cpu) 0 (mme2-res0 cpu) 0 (mme2-res1 cpu) 0
         (mme2-method cpu) 0 (mme2-incr cpu) 0 (mme2-base cpu) base (mme2-ip cpu) 0 (mme2-next cpu) 0
         (mme2-ending cpu) 0 (mme2-took cpu) 0 (mme2-running cpu) 1 (mme2-paused cpu) 0 (mme2-loop-count cpu) 0
-        (mme2-loop-start cpu) 0 (mme2-loop-end cpu) 0)
+        (mme2-loop-start cpu) 0 (mme2-loop-end cpu) 0 (mme2-steps cpu) 0)
   (setq *mme2-steps* 0)
   nil)
 
@@ -61,13 +61,16 @@
   (declare (type mme2 cpu))
   (loop
     (when (or (= (mme2-running cpu) 0) (/= (mme2-paused cpu) 0)) (return))
-    (setq *mme2-steps* (+ *mme2-steps* 1))
-    (when (> *mme2-steps* +mme2-steps+)
-      (setf (mme2-running cpu) 0)
-      (setq *mme2-cut* (+ *mme2-cut* 1))
-      (when (= *mme2-cut* 1)
-        (say 0 "mme2: a macro ran " (udec +mme2-steps+) " instructions and is cut off"))
-      (return))
+    (let ((s (+ (mme2-steps cpu) 1)))
+      (declare (type (unsigned-byte 32) s))
+      (setf (mme2-steps cpu) s)
+      (setq *mme2-steps* s)
+      (when (> s +mme2-steps+)
+        (setf (mme2-running cpu) 0)
+        (setq *mme2-cut* (+ *mme2-cut* 1))
+        (when (= *mme2-cut* 1)
+          (say 0 "mme2: a macro ran " (udec +mme2-steps+) " instructions and is cut off"))
+        (return)))
     (mme2-step cpu))
   nil)
 

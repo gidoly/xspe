@@ -5,4 +5,7 @@ ok backward-jal: (10 7)
 ok loop-end-branch-and-endnext: (3 0 0 2)
 ok pred-uuuu-load0: (42 99 0)
 ok chained-addc-subb-carry: (0 0 1 4294967295 4294967295 4)
+ok jal-at-loop-end: (1 0 0)
+ok multi-channel-fifo-isolation: (401 402 301 302 0)
+ok reentrant-mme2-isolation: (170 187 204 0 0)
 [exit 0]

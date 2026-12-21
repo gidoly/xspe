@@ -20,7 +20,7 @@
    ;; Turing+ 96-bit MME2 symbols (model mme2)
    #:mme2 #:make-mme2 #:mme2-r #:mme2-carry #:mme2-load0 #:mme2-load1 #:mme2-res0 #:mme2-res1 #:mme2-method
    #:mme2-incr #:mme2-base #:mme2-ip #:mme2-next #:mme2-ended #:mme2-ending #:mme2-took #:mme2-running #:mme2-paused
-   #:mme2-loop-count #:mme2-loop-start #:mme2-loop-end
+   #:mme2-loop-count #:mme2-loop-start #:mme2-loop-end #:mme2-steps
    #:+mme2-steps+ #:*mme2-steps* #:*mme2-cut* #:*mme2-illegal* #:*mme2-extended* #:*mme2-past-dram* #:*mme2-past-params*
    #:+mme2-dram-words+ #:mme2-code #:mme2-code-of #:mme2-word-order
    #:mme2-fetch #:mme2-param #:mme2-send #:mme2-state #:mme2-dread #:mme2-dwrite #:mme2-barrier
