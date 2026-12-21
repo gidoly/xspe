@@ -24,7 +24,7 @@
 
 /* ---- the containers' bounds: the objects of each kind alive at once (between two collections, what
  * was alive at the last one and what was made since); the evaluator's stack is CTIL_MAX_FRAME_SLOTS of
- * the conses. Each sizes static arrays (lisp.h's struct ctil_objs, about 740 MiB of zero pages with these
+ * the conses. Each sizes static arrays (lisp.h's struct ctil_objs, about 780 MiB of zero pages with these
  * values, touched only as used): on x86-64 their sum must stay under 2 GiB, the small code model's reach
  * ---- */
 #ifndef CTIL_MAX_CONS
@@ -40,7 +40,7 @@
 #define CTIL_MAX_BIGNUMS (1u << 21)
 #endif
 #ifndef CTIL_MAX_FLOATS
-#define CTIL_MAX_FLOATS (1u << 18)
+#define CTIL_MAX_FLOATS (1u << 20)
 #endif
 #ifndef CTIL_MAX_STRINGS
 #define CTIL_MAX_STRINGS (1u << 20)
@@ -64,10 +64,10 @@
 #define CTIL_MAX_STRUCTS (1u << 18)
 #endif
 #ifndef CTIL_MAX_HASHES
-#define CTIL_MAX_HASHES (1u << 16)
+#define CTIL_MAX_HASHES (1u << 19)
 #endif
 #ifndef CTIL_MAX_STREAMS
-#define CTIL_MAX_STREAMS (1u << 14)
+#define CTIL_MAX_STREAMS (1u << 17)
 #endif
 #ifndef CTIL_MAX_PACKAGES
 #define CTIL_MAX_PACKAGES (1u << 10)

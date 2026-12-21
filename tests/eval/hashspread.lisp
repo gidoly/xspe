@@ -39,3 +39,9 @@
 (let ((h (make-hash-table)) (e (make-hash-table :test 'equal)))
   (setf (gethash 0.0d0 h) 'zero (gethash (list 1 0.0d0) e) 'list)
   (show (list (eql -0.0d0 0.0d0) (gethash -0.0d0 h) (gethash (list 1 -0.0d0) e))))  ; (T ZERO LIST)
+;; regression: live container bounds exceed old 65536 hash / 16384 stream limits without overflowing
+(let ((hs (make-array 70000)) (ss (make-array 20000)))
+  (dotimes (i 70000) (setf (aref hs i) (make-hash-table)))
+  (dotimes (i 20000) (setf (aref ss i) (make-string-output-stream)))
+  (unless (and (hash-table-p (aref hs 69999)) (string= (get-output-stream-string (aref ss 19999)) ""))
+    (error "container bound regression")))
