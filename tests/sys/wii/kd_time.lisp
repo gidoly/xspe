@@ -132,5 +132,17 @@
                 (r32 (+ out0 12)) (r32 (+ out0 16)))))
     (ipc-close req fd)))
 
-;; 3. Error counters
+;; 3. /dev/net/kd/request IOCTL_NWC24_SUSPEND_SCHEDULAR (#x01) and REQUEST_SHUTDOWN (#x28)
+(let ((req #x10001000) (path #x10001100) (out0 #x10002100))
+  (let ((fd (ipc-open req path "/dev/net/kd/request" 0)))
+    (w32 out0 #xDEADBEEF)
+    (let* ((r-susp (ipc-ioctl req fd #x01 0 0 out0 4))
+           (susp-st (r32 out0)))
+      (w32 out0 #xDEADBEEF)
+      (let* ((r-shut (ipc-ioctl req fd #x28 0 0 out0 4))
+             (shut-st (r32 out0)))
+        (format t "kd-req: susp ~D/~D shut ~D/~D~%" r-susp susp-st r-shut shut-st)))
+    (ipc-close req fd)))
+
+;; 4. Error counters
 (format t "err: unknown ~D unmapped ~D~%" *io-unknown-count* *gc-unmapped*)

@@ -525,6 +525,8 @@
      (when (and (/= out-pa 0) (>= out-len 4))
        (gc-write32 out-pa (aref *di-regs* 7)))
      1)
+    (#xA4                               ; DVDLowSetMaximumRotation (no-op)
+     1)
     (#xAB                               ; DVDLowSeek
      (if (and (di-disc-present-p) (/= in-pa 0) (>= in-len 8)
               (<= (ash (the u64 (gc-read32 (+ in-pa 4))) 2) *di-size*))

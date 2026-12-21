@@ -61,17 +61,19 @@
           (gc-read32 #x0C003010)
           (gc-read32 #x0C003014)))
 
-;; 4. PI_FIFO_RESET (bit 0 -> gx-fifo-reset), PI_ERROR_CAUSE (3-bit mask), PI_RESET_CODE, PI_UNKNOWN, PI_BUS_STRENGTH
+;; 4. PI_FIFO_RESET (bit 0 -> gx-fifo-reset), PI_ERROR_CAUSE (3-bit mask), PI_RESET_CODE, PI_UNKNOWN, PI_FLIPPER_REV (RO write ignored), PI_BUS_STRENGTH
 (gc-write32 #x0C003018 0)
 (gc-write32 #x0C003018 1)
 (gc-write32 #x0C00301C #xFFFFFFFF)
 (gc-write32 #x0C003024 #x12345678)
 (gc-write32 #x0C003028 #xCAFEBABE)
+(gc-write32 #x0C00302C 0)
 (gc-write32 #x0C003030 #x0FEDCBA9)
-(format t "pi-misc: ec=~8,'0X rc=~8,'0X unk=~8,'0X bus=~8,'0X~%"
+(format t "pi-misc: ec=~8,'0X rc=~8,'0X unk=~8,'0X rev=~8,'0X bus=~8,'0X~%"
         (gc-read32 #x0C00301C)
         (gc-read32 #x0C003024)
         (gc-read32 #x0C003028)
+        (gc-read32 #x0C00302C)
         (gc-read32 #x0C003030))
 
 ;; 5. pi-reset restores defaults

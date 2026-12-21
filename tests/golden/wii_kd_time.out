@@ -4,5 +4,6 @@ time1: set 0/0 get 0 err 0 hi 00000000 lo 2A3B4C5D
 off: set 0/0 get 0 err 0 hi 00000001 lo 12345678
 unk: 0 00000000
 ncd: wr 0/0 rd 0 A5010203 44556677 8899AABB CCDDEEFF 00000000
+kd-req: susp 0/0 shut 0/0
 err: unknown 0 unmapped 0
 [exit 0]

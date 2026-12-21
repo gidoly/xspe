@@ -177,7 +177,7 @@
   (declare (type u32 ioctl in-pa in-len out-pa out-len))
   (declare (ignore in-pa in-len))
   (case ioctl
-    ((#x07 #x08 #x0F #x10 #x14 #x17 #x1C)
+    ((#x01 #x07 #x08 #x0F #x10 #x14 #x17 #x1C #x28)
      (when (and (/= out-pa 0) (>= out-len 4))
        (gc-write32 out-pa 0))
      +ipc-ok+)

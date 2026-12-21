@@ -89,6 +89,7 @@
     (#x1C (setq *pi-error-cause* (logand v 7)))
     (#x24 (setq *pi-reset-code* v))
     (#x28 (setq *pi-unknown* v))
+    (#x2C nil)
     (#x30 (setq *pi-bus-strength* v))
     (t (io-unknown +dev-pi+ off 32 1 v)))
   nil)
