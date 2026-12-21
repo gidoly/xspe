@@ -451,6 +451,13 @@
         (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))))
   nil)
 
+(defun ios-bt-notify-acl ()
+  "deliver a deferred BLKMSG IN reply if an ACL packet was pushed outside IPC dispatch"
+  (when (= (ios-bt-has-ready-acl) 1)
+    (ipc-push-reply (ios-bt-complete-acl-req))
+    (hw-update-irqs))
+  nil)
+
 ;;; ---- Hollywood MMIO registers (0D000000h / 0D800000h) ----------------------------------------
 
 (defun hw-read32 (off)
@@ -497,7 +504,10 @@
                  (ipc-push-reply req-pa))
                ;; Deliver deferred Bluetooth INTRMSG if an HCI event is now queued
                (when (= (ios-bt-has-ready-intr) 1)
-                 (ipc-push-reply (ios-bt-complete-intr-req)))))
+                 (ipc-push-reply (ios-bt-complete-intr-req)))
+               ;; Deliver deferred Bluetooth BLKMSG IN if an ACL packet is now queued
+               (when (= (ios-bt-has-ready-acl) 1)
+                 (ipc-push-reply (ios-bt-complete-acl-req)))))
            ;; When Y1 is cleared (W1C bit 2) or X2 (bit 3) is set, pop next queued reply
            (when (or (/= (logand v #x04) 0) (/= (logand v #x08) 0))
              (ipc-pop-next-reply))

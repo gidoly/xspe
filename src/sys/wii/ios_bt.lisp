@@ -1,32 +1,50 @@
-;;;; ios_bt.lisp - Wii IOS /dev/usb/oh1/57e/305 Bluetooth Wiimote HCI HLE.
+;;;; ios_bt.lisp - Wii IOS /dev/usb/oh1/57e/305 Bluetooth Wiimote HCI + L2CAP + HID HLE.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Loaded after ios_fs.lisp and before hollywood.lisp (package :sys.gc).
+;;;; Status: UNVERIFIED against live Wii titles (exercised by tests/sys/wii/bt.lisp).
 ;;;; Provides:
-;;;;   - USBV0 ioctlv 0 (CTRLMSG -> HCI command), 1 (BLKMSG EP 0x02/0x82),
+;;;;   - USBV0 ioctlv 0 (CTRLMSG -> HCI command), 1 (BLKMSG EP 0x02 OUT / 0x82 IN ACL),
 ;;;;     2 (INTRMSG EP 0x81 -> HCI event ring or deferred +IPC-PENDING+)
-;;;;   - 16-slot x 64-byte HCI event ring buffer
+;;;;   - 16-slot x 64-byte HCI event ring buffer and 16-slot x 64-byte ACL RX ring buffer
 ;;;;   - Virtual Wiimote 1 (BD_ADDR 00:17:AB:00:00:01, "Nintendo RVL-CNT-01",
-;;;;     ACL handle 0x000B) responding to HCI_Reset, Read_BD_ADDR, Inquiry,
-;;;;     Create_Connection, Disconnect, Remote_Name_Request, Remote Features/Version,
-;;;;     and configuration commands.
+;;;;     ACL handle 0x000B) responding to HCI commands, L2CAP signaling (PSM 0x11/0x13),
+;;;;     and Wiimote HID output/status/memory/input reports bridged from shared GC/Wii pad state.
 
 (in-package :sys.gc)
 
 (defconstant +bt-evt-slots+ 16)
 (defconstant +bt-evt-max+ 64)
+(defconstant +bt-acl-slots+ 16)
+(defconstant +bt-acl-max+ 64)
 (defconstant +bt-conn-handle+ #x000B)
+(defconstant +bt-cid-ctrl+ #x0040)
+(defconstant +bt-cid-intr+ #x0041)
+(defconstant +wm-eeprom-size+ #x1800)
 
-(declaim (type (simple-array u8 (1024)) *bt-evt-buf*)
-         (type (simple-array u8 (16)) *bt-evt-len*)
-         (type (simple-array u8 (64)) *bt-tmp*)
+(declaim (notinline ios-bt-notify-acl))
+(defun ios-bt-notify-acl () nil)
+
+(declaim (type (simple-array u8 (1024)) *bt-evt-buf* *bt-acl-q*)
+         (type (simple-array u8 (16)) *bt-evt-len* *bt-acl-len*)
+         (type (simple-array u8 (64)) *bt-tmp* *bt-acl-tmp*)
+         (type (simple-array u8 (6144)) *wm-eeprom*)
          (type u32 *bt-evt-head* *bt-evt-tail* *bt-evt-count*
-               *bt-intr-req-pa* *bt-intr-out-pa* *bt-intr-out-len*)
-         (type u8 *bt-intr-pending* *bt-connected*))
+               *bt-intr-req-pa* *bt-intr-out-pa* *bt-intr-out-len*
+               *bt-acl-head* *bt-acl-tail* *bt-acl-count*
+               *bt-acl-pend-req* *bt-acl-pend-pa* *bt-acl-pend-max*)
+         (type u16 *bt-ctrl-scid* *bt-intr-scid* *wm-buttons*)
+         (type u8 *bt-intr-pending* *bt-acl-pending* *bt-connected*
+               *bt-l2cap-ident* *wm-rumble* *wm-leds* *wm-cont*
+               *wm-mode* *wm-ir-en* *wm-spk-en*))
 
 (defparameter *bt-evt-buf* (make-array 1024 :element-type 'u8 :initial-element 0))
 (defparameter *bt-evt-len* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *bt-tmp* (make-array 64 :element-type 'u8 :initial-element 0))
+(defparameter *bt-acl-q* (make-array 1024 :element-type 'u8 :initial-element 0))
+(defparameter *bt-acl-len* (make-array 16 :element-type 'u8 :initial-element 0))
+(defparameter *bt-acl-tmp* (make-array 64 :element-type 'u8 :initial-element 0))
+(defparameter *wm-eeprom* (make-array 6144 :element-type 'u8 :initial-element 0))
 (defparameter *bt-evt-head* 0)
 (defparameter *bt-evt-tail* 0)
 (defparameter *bt-evt-count* 0)
@@ -34,15 +52,67 @@
 (defparameter *bt-intr-req-pa* 0)
 (defparameter *bt-intr-out-pa* 0)
 (defparameter *bt-intr-out-len* 0)
+(defparameter *bt-acl-head* 0)
+(defparameter *bt-acl-tail* 0)
+(defparameter *bt-acl-count* 0)
+(defparameter *bt-acl-pending* 0)
+(defparameter *bt-acl-pend-req* 0)
+(defparameter *bt-acl-pend-pa* 0)
+(defparameter *bt-acl-pend-max* 0)
 (defparameter *bt-connected* 0)
+(defparameter *bt-ctrl-scid* 0)
+(defparameter *bt-intr-scid* 0)
+(defparameter *bt-l2cap-ident* 1)
+(defparameter *wm-rumble* 0)
+(defparameter *wm-leds* 0)
+(defparameter *wm-cont* 0)
+(defparameter *wm-mode* #x30)
+(defparameter *wm-ir-en* 0)
+(defparameter *wm-spk-en* 0)
+(defparameter *wm-buttons* 0)
+
+(defun bt-init-wm-eeprom ()
+  "populate virtual Wiimote EEPROM with valid accel calibration blocks at 0x0016 and 0x0020"
+  (dotimes (i +wm-eeprom-size+) (setf (aref *wm-eeprom* i) 0))
+  ;; Two identical 10-byte calibration blocks: zero-G (0x80,0x80,0x80,0x00),
+  ;; 1-G (0x9A,0x9A,0x9A,0x00), flags 0x00, checksum = (sum + 0x55) & 0xFF = 0xA3
+  (dotimes (copy 2)
+    (let ((base (if (= copy 0) #x0016 #x0020)))
+      (declare (type u32 base))
+      (setf (aref *wm-eeprom* (+ base 0)) #x80
+            (aref *wm-eeprom* (+ base 1)) #x80
+            (aref *wm-eeprom* (+ base 2)) #x80
+            (aref *wm-eeprom* (+ base 3)) #x00
+            (aref *wm-eeprom* (+ base 4)) #x9A
+            (aref *wm-eeprom* (+ base 5)) #x9A
+            (aref *wm-eeprom* (+ base 6)) #x9A
+            (aref *wm-eeprom* (+ base 7)) #x00
+            (aref *wm-eeprom* (+ base 8)) #x00
+            (aref *wm-eeprom* (+ base 9)) #xA3)))
+  nil)
+
+(defun bt-reset-wm-link ()
+  "reset L2CAP channels and Wiimote HID session state"
+  (setq *bt-ctrl-scid* 0 *bt-intr-scid* 0 *bt-l2cap-ident* 1
+        *wm-rumble* 0 *wm-leds* 0 *wm-cont* 0 *wm-mode* #x30
+        *wm-ir-en* 0 *wm-spk-en* 0 *wm-buttons* 0)
+  nil)
 
 (defun ios-bt-reset ()
-  "reset Bluetooth HCI event ring and virtual Wiimote state"
+  "reset Bluetooth HCI event ring, ACL RX ring, L2CAP and virtual Wiimote state"
   (setq *bt-evt-head* 0 *bt-evt-tail* 0 *bt-evt-count* 0
         *bt-intr-pending* 0 *bt-intr-req-pa* 0 *bt-intr-out-pa* 0 *bt-intr-out-len* 0
+        *bt-acl-head* 0 *bt-acl-tail* 0 *bt-acl-count* 0
+        *bt-acl-pending* 0 *bt-acl-pend-req* 0 *bt-acl-pend-pa* 0 *bt-acl-pend-max* 0
         *bt-connected* 0)
-  (dotimes (i 16) (setf (aref *bt-evt-len* i) 0))
-  (dotimes (i 1024) (setf (aref *bt-evt-buf* i) 0))
+  (bt-reset-wm-link)
+  (dotimes (i 16)
+    (setf (aref *bt-evt-len* i) 0
+          (aref *bt-acl-len* i) 0))
+  (dotimes (i 1024)
+    (setf (aref *bt-evt-buf* i) 0
+          (aref *bt-acl-q* i) 0))
+  (bt-init-wm-eeprom)
   nil)
 
 (defun bt-evt-push (len)
@@ -127,6 +197,7 @@
       (cond
         ((= opcode #x0C03)              ; HCI_Reset
          (setq *bt-connected* 0)
+         (bt-reset-wm-link)
          (bt-push-cmd-complete #x0C03 0))
         ((= opcode #x1009)              ; HCI_Read_BD_ADDR (host adapter 00:19:1D:00:00:01)
          (setf (aref *bt-tmp* 0) #x0E
@@ -220,6 +291,7 @@
          (bt-evt-push 13))
         ((= opcode #x0406)              ; HCI_Disconnect
          (setq *bt-connected* 0)
+         (bt-reset-wm-link)
          (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
                (h-hi (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 4)) 0)))
            (declare (type u8 h-lo h-hi))
@@ -275,6 +347,404 @@
          (bt-push-cmd-complete opcode 0)))))
   nil)
 
+;;; ---- ACL RX ring, L2CAP signaling and Wiimote HID reports ----------------------------------
+
+(defun bt-clear-acl-tmp ()
+  (dotimes (i +bt-acl-max+) (setf (aref *bt-acl-tmp* i) 0))
+  nil)
+
+(defun bt-acl-push (len)
+  "push LEN bytes from *BT-ACL-TMP* into the 16-slot ACL RX ring"
+  (declare (type u8 len))
+  (when (and (< *bt-acl-count* +bt-acl-slots+) (<= len +bt-acl-max+))
+    (let ((base (* *bt-acl-tail* +bt-acl-max+)))
+      (declare (type u32 base))
+      (dotimes (i len)
+        (setf (aref *bt-acl-q* (+ base i)) (aref *bt-acl-tmp* i)))
+      (setf (aref *bt-acl-len* *bt-acl-tail*) len)
+      (setq *bt-acl-tail* (logand (+ *bt-acl-tail* 1) 15)
+            *bt-acl-count* (+ *bt-acl-count* 1))))
+  nil)
+
+(defun bt-acl-pop-to-guest (out-pa out-len)
+  "pop one ACL packet into guest RAM OUT-PA (clamped to OUT-LEN), returning bytes written"
+  (declare (type u32 out-pa out-len))
+  (if (= *bt-acl-count* 0)
+      0
+      (let* ((slot *bt-acl-head*)
+             (plen (aref *bt-acl-len* slot))
+             (n (if (< out-len plen) out-len plen))
+             (base (* slot +bt-acl-max+)))
+        (declare (type u32 slot n base) (type u8 plen))
+        (dotimes (i n)
+          (gc-write8 (+ out-pa i) (aref *bt-acl-q* (+ base i))))
+        (setq *bt-acl-head* (logand (+ *bt-acl-head* 1) 15)
+              *bt-acl-count* (- *bt-acl-count* 1))
+        n)))
+
+(defun bt-acl-send-l2cap (cid payload-len)
+  "wrap PAYLOAD-LEN bytes at *BT-ACL-TMP*[8..] in HCI ACL + L2CAP headers for CID and enqueue"
+  (declare (type u16 cid) (type u32 payload-len))
+  (let ((acl-len (+ 4 payload-len))
+        (total (+ 8 payload-len)))
+    (declare (type u32 acl-len total))
+    (when (<= total +bt-acl-max+)
+      (setf (aref *bt-acl-tmp* 0) (logand +bt-conn-handle+ #xFF)
+            (aref *bt-acl-tmp* 1) (logior #x20 (logand (ash +bt-conn-handle+ -8) #x0F))
+            (aref *bt-acl-tmp* 2) (logand acl-len #xFF)
+            (aref *bt-acl-tmp* 3) (logand (ash acl-len -8) #xFF)
+            (aref *bt-acl-tmp* 4) (logand payload-len #xFF)
+            (aref *bt-acl-tmp* 5) (logand (ash payload-len -8) #xFF)
+            (aref *bt-acl-tmp* 6) (logand cid #xFF)
+            (aref *bt-acl-tmp* 7) (logand (ash cid -8) #xFF))
+      (bt-acl-push (logand total #xFF))))
+  nil)
+
+(defun bt-sample-wm-buttons ()
+  "sample shared GC/Wii host pad 0 and map to 16-bit big-endian Wiimote core buttons"
+  (let ((s (host-hid-sample 0)))
+    (declare (type u64 s))
+    (if (not (logbitp 32 s))
+        0
+        (let ((g (hid-pad-buttons gc-pad s 0))
+              (w 0))
+          (declare (type u32 g) (type u16 w))
+          (when (logbitp 0 g) (setq w (logior w #x0100)))   ; D-Pad Left
+          (when (logbitp 1 g) (setq w (logior w #x0200)))   ; D-Pad Right
+          (when (logbitp 2 g) (setq w (logior w #x0400)))   ; D-Pad Down
+          (when (logbitp 3 g) (setq w (logior w #x0800)))   ; D-Pad Up
+          (when (logbitp 12 g) (setq w (logior w #x1000)))  ; Start -> Plus
+          (when (logbitp 11 g) (setq w (logior w #x0001)))  ; Y -> Two
+          (when (logbitp 10 g) (setq w (logior w #x0002)))  ; X -> One
+          (when (logbitp 9 g) (setq w (logior w #x0004)))   ; B -> B
+          (when (logbitp 8 g) (setq w (logior w #x0008)))   ; A -> A
+          (when (logbitp 6 g) (setq w (logior w #x0010)))   ; L -> Minus
+          (when (logbitp 4 g) (setq w (logior w #x0080)))   ; Z -> Home
+          w))))
+
+(defun bt-wm-intr-cid ()
+  "host destination CID for Wiimote HID input/status/ack reports"
+  (if (/= *bt-intr-scid* 0) *bt-intr-scid* *bt-ctrl-scid*))
+
+(defun bt-send-ack (rpt-id err)
+  "enqueue Wiimote 0x22 Acknowledge Output Report"
+  (declare (type u8 rpt-id err))
+  (let ((cid (bt-wm-intr-cid)))
+    (declare (type u16 cid))
+    (when (/= cid 0)
+      (setf (aref *bt-acl-tmp* 8) #xA1
+            (aref *bt-acl-tmp* 9) #x22
+            (aref *bt-acl-tmp* 10) (logand (ash *wm-buttons* -8) #xFF)
+            (aref *bt-acl-tmp* 11) (logand *wm-buttons* #xFF)
+            (aref *bt-acl-tmp* 12) rpt-id
+            (aref *bt-acl-tmp* 13) err)
+      (bt-acl-send-l2cap cid 6)))
+  nil)
+
+(defun bt-send-status ()
+  "enqueue Wiimote 0x20 Status Information Report (LEDs, battery 0xC8)"
+  (let ((cid (bt-wm-intr-cid)))
+    (declare (type u16 cid))
+    (when (/= cid 0)
+      (setf (aref *bt-acl-tmp* 8) #xA1
+            (aref *bt-acl-tmp* 9) #x20
+            (aref *bt-acl-tmp* 10) (logand (ash *wm-buttons* -8) #xFF)
+            (aref *bt-acl-tmp* 11) (logand *wm-buttons* #xFF)
+            (aref *bt-acl-tmp* 12) (logior (logand *wm-leds* #xF0)
+                                           (if (/= *wm-spk-en* 0) #x04 0))
+            (aref *bt-acl-tmp* 13) 0
+            (aref *bt-acl-tmp* 14) 0
+            (aref *bt-acl-tmp* 15) #xC8)
+      (bt-acl-send-l2cap cid 8)))
+  nil)
+
+(defun bt-push-input-report-raw (buttons)
+  "enqueue a Wiimote HID input report for the active *WM-MODE* with core BUTTONS"
+  (declare (type u16 buttons))
+  (let* ((cid (bt-wm-intr-cid))
+         (btns (logior buttons (bt-sample-wm-buttons)))
+         (mode *wm-mode*)
+         (plen 4))
+    (declare (type u16 cid btns) (type u8 mode) (type u32 plen))
+    (setq *wm-buttons* btns)
+    (when (/= cid 0)
+      (bt-clear-acl-tmp)
+      (setf (aref *bt-acl-tmp* 8) #xA1
+            (aref *bt-acl-tmp* 9) mode
+            (aref *bt-acl-tmp* 10) (logand (ash btns -8) #xFF)
+            (aref *bt-acl-tmp* 11) (logand btns #xFF))
+      (cond
+        ((= mode #x30) (setq plen 4))
+        ((= mode #x31)
+         (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
+         (setq plen 7))
+        ((= mode #x32) (setq plen 12))
+        ((= mode #x33)
+         (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
+         (dotimes (i 12) (setf (aref *bt-acl-tmp* (+ 15 i)) #xFF))
+         (setq plen 19))
+        ((= mode #x34) (setq plen 23))
+        ((= mode #x35)
+         (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
+         (setq plen 23))
+        ((= mode #x36)
+         (dotimes (i 10) (setf (aref *bt-acl-tmp* (+ 12 i)) #xFF))
+         (setq plen 23))
+        ((= mode #x37)
+         (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
+         (dotimes (i 10) (setf (aref *bt-acl-tmp* (+ 15 i)) #xFF))
+         (setq plen 23))
+        (t (setq plen 4)))
+      (bt-acl-send-l2cap cid plen)))
+  nil)
+
+(defun ios-bt-push-input-report (buttons)
+  "push a Wiimote HID input report and wake any pending BLKMSG IN request"
+  (declare (type u16 buttons))
+  (bt-push-input-report-raw buttons)
+  (ios-bt-notify-acl)
+  nil)
+
+(defun bt-handle-wm-read (flags addr size)
+  "serve Wiimote 0x17 Read Memory / Registers in 16-byte 0x21 Read Data chunks"
+  (declare (type u8 flags) (type u32 addr size))
+  (let ((cid (bt-wm-intr-cid))
+        (is-reg (if (/= (logand flags #x04) 0) 1 0))
+        (cur addr)
+        (rem size))
+    (declare (type u16 cid) (type u8 is-reg) (type u32 cur rem))
+    (when (and (/= cid 0) (> rem 0))
+      (if (and (= is-reg 1) (>= addr #xA40000) (< addr #xA50000))
+          ;; Unattached extension registers: return 0xFF with error 7
+          (let ((chunk (if (> rem 16) 16 rem)))
+            (declare (type u32 chunk))
+            (bt-clear-acl-tmp)
+            (setf (aref *bt-acl-tmp* 8) #xA1
+                  (aref *bt-acl-tmp* 9) #x21
+                  (aref *bt-acl-tmp* 10) (logand (ash *wm-buttons* -8) #xFF)
+                  (aref *bt-acl-tmp* 11) (logand *wm-buttons* #xFF)
+                  (aref *bt-acl-tmp* 12) (logior (ash (- chunk 1) 4) 7)
+                  (aref *bt-acl-tmp* 13) (logand (ash cur -8) #xFF)
+                  (aref *bt-acl-tmp* 14) (logand cur #xFF))
+            (dotimes (i chunk)
+              (setf (aref *bt-acl-tmp* (+ 15 i)) #xFF))
+            (bt-acl-send-l2cap cid 23))
+          ;; EEPROM or speaker/IR registers: chunked 16-byte 0x21 replies
+          (dotimes (iter 16)
+            (declare (ignore iter))
+            (when (and (> rem 0) (< *bt-acl-count* +bt-acl-slots+))
+              (let ((chunk (if (> rem 16) 16 rem)))
+                (declare (type u32 chunk))
+                (bt-clear-acl-tmp)
+                (setf (aref *bt-acl-tmp* 8) #xA1
+                      (aref *bt-acl-tmp* 9) #x21
+                      (aref *bt-acl-tmp* 10) (logand (ash *wm-buttons* -8) #xFF)
+                      (aref *bt-acl-tmp* 11) (logand *wm-buttons* #xFF)
+                      (aref *bt-acl-tmp* 12) (logand (ash (- chunk 1) 4) #xF0)
+                      (aref *bt-acl-tmp* 13) (logand (ash cur -8) #xFF)
+                      (aref *bt-acl-tmp* 14) (logand cur #xFF))
+                (dotimes (i chunk)
+                  (let ((off (+ cur i)))
+                    (declare (type u32 off))
+                    (setf (aref *bt-acl-tmp* (+ 15 i))
+                          (if (and (= is-reg 0) (< off +wm-eeprom-size+))
+                              (aref *wm-eeprom* off)
+                              0))))
+                (bt-acl-send-l2cap cid 23)
+                (setq cur (+ cur chunk)
+                      rem (- rem chunk))))))))
+  nil)
+
+(defun bt-handle-wm-hid (pay-pa pay-len)
+  "process a Wiimote HID output report at PAY-PA (header 0x52 or 0xA2)"
+  (declare (type u32 pay-pa pay-len))
+  (when (>= pay-len 2)
+    (let ((hdr (gc-read8 pay-pa))
+          (rpt (gc-read8 (+ pay-pa 1))))
+      (declare (type u8 hdr rpt))
+      (when (or (= hdr #x52) (= hdr #xA2))
+        (let ((b2 (if (>= pay-len 3) (gc-read8 (+ pay-pa 2)) 0)))
+          (declare (type u8 b2))
+          (setq *wm-rumble* (logand b2 1))
+          (cond
+            ((= rpt #x10) nil)          ; Rumble only
+            ((= rpt #x11)               ; Player LEDs
+             (setq *wm-leds* (logand b2 #xF0))
+             (bt-send-ack #x11 0))
+            ((= rpt #x12)               ; Data Reporting Mode
+             (when (>= pay-len 4)
+               (setq *wm-cont* (if (/= (logand b2 #x04) 0) 1 0)
+                     *wm-mode* (gc-read8 (+ pay-pa 3))))
+             (bt-send-ack #x12 0)
+             (bt-push-input-report-raw *wm-buttons*))
+            ((or (= rpt #x13) (= rpt #x1A)) ; IR Camera Enable 1/2
+             (setq *wm-ir-en* (if (/= (logand b2 #x04) 0) 1 0))
+             (bt-send-ack rpt 0))
+            ((or (= rpt #x14) (= rpt #x19)) ; Speaker Enable / Mute
+             (when (= rpt #x14)
+               (setq *wm-spk-en* (if (/= (logand b2 #x04) 0) 1 0)))
+             (bt-send-ack rpt 0))
+            ((= rpt #x15)               ; Status Information Request
+             (bt-send-status))
+            ((= rpt #x16)               ; Write Memory / Registers
+             (when (>= pay-len 7)
+               (let ((addr (logior (ash (gc-read8 (+ pay-pa 3)) 16)
+                                   (ash (gc-read8 (+ pay-pa 4)) 8)
+                                   (gc-read8 (+ pay-pa 5))))
+                     (sz (gc-read8 (+ pay-pa 6))))
+                 (declare (type u32 addr) (type u8 sz))
+                 (when (= (logand b2 #x04) 0)
+                   (let ((n (if (> sz 16) 16 sz)))
+                     (declare (type u32 n))
+                     (dotimes (i n)
+                       (when (and (< (+ addr i) +wm-eeprom-size+)
+                                  (< (+ 7 i) pay-len))
+                         (setf (aref *wm-eeprom* (+ addr i))
+                               (gc-read8 (+ pay-pa 7 i)))))))))
+             (bt-send-ack #x16 0))
+            ((= rpt #x17)               ; Read Memory / Registers
+             (when (>= pay-len 8)
+               (let ((addr (logior (ash (gc-read8 (+ pay-pa 3)) 16)
+                                   (ash (gc-read8 (+ pay-pa 4)) 8)
+                                   (gc-read8 (+ pay-pa 5))))
+                     (sz (logior (ash (gc-read8 (+ pay-pa 6)) 8)
+                                 (gc-read8 (+ pay-pa 7)))))
+                 (declare (type u32 addr sz))
+                 (bt-handle-wm-read b2 addr sz))))
+            (t nil))))))
+  nil)
+
+(defun bt-handle-l2cap-sig (pay-pa pay-len)
+  "process an L2CAP signaling command on CID 0x0001 at PAY-PA"
+  (declare (type u32 pay-pa pay-len))
+  (when (>= pay-len 4)
+    (let ((code (gc-read8 pay-pa))
+          (ident (gc-read8 (+ pay-pa 1))))
+      (declare (type u8 code ident))
+      (cond
+        ((= code #x02)                  ; Connection Request
+         (when (>= pay-len 8)
+           (let* ((psm (logior (gc-read8 (+ pay-pa 4)) (ash (gc-read8 (+ pay-pa 5)) 8)))
+                  (scid (logior (gc-read8 (+ pay-pa 6)) (ash (gc-read8 (+ pay-pa 7)) 8)))
+                  (dcid 0)
+                  (res 2))
+             (declare (type u16 psm scid dcid res))
+             (cond
+               ((= psm #x0011) (setq dcid +bt-cid-ctrl+ *bt-ctrl-scid* scid res 0))
+               ((= psm #x0013) (setq dcid +bt-cid-intr+ *bt-intr-scid* scid res 0))
+               (t nil))
+             (setf (aref *bt-acl-tmp* 8) #x03
+                   (aref *bt-acl-tmp* 9) ident
+                   (aref *bt-acl-tmp* 10) 8
+                   (aref *bt-acl-tmp* 11) 0
+                   (aref *bt-acl-tmp* 12) (logand dcid #xFF)
+                   (aref *bt-acl-tmp* 13) (logand (ash dcid -8) #xFF)
+                   (aref *bt-acl-tmp* 14) (logand scid #xFF)
+                   (aref *bt-acl-tmp* 15) (logand (ash scid -8) #xFF)
+                   (aref *bt-acl-tmp* 16) (logand res #xFF)
+                   (aref *bt-acl-tmp* 17) (logand (ash res -8) #xFF)
+                   (aref *bt-acl-tmp* 18) 0
+                   (aref *bt-acl-tmp* 19) 0)
+             (bt-acl-send-l2cap #x0001 12))))
+        ((= code #x04)                  ; Configuration Request
+         (when (>= pay-len 8)
+           (let* ((dcid (logior (gc-read8 (+ pay-pa 4)) (ash (gc-read8 (+ pay-pa 5)) 8)))
+                  (scid (cond ((= dcid +bt-cid-ctrl+) *bt-ctrl-scid*)
+                              ((= dcid +bt-cid-intr+) *bt-intr-scid*)
+                              (t dcid))))
+             (declare (type u16 dcid scid))
+             ;; 1. Configuration Response (success)
+             (setf (aref *bt-acl-tmp* 8) #x05
+                   (aref *bt-acl-tmp* 9) ident
+                   (aref *bt-acl-tmp* 10) 6
+                   (aref *bt-acl-tmp* 11) 0
+                   (aref *bt-acl-tmp* 12) (logand scid #xFF)
+                   (aref *bt-acl-tmp* 13) (logand (ash scid -8) #xFF)
+                   (aref *bt-acl-tmp* 14) 0
+                   (aref *bt-acl-tmp* 15) 0
+                   (aref *bt-acl-tmp* 16) 0
+                   (aref *bt-acl-tmp* 17) 0)
+             (bt-acl-send-l2cap #x0001 10)
+             ;; 2. Our own Configuration Request to host (MTU = 185)
+             (setq *bt-l2cap-ident* (if (= *bt-l2cap-ident* 255) 1 (+ *bt-l2cap-ident* 1)))
+             (setf (aref *bt-acl-tmp* 8) #x04
+                   (aref *bt-acl-tmp* 9) *bt-l2cap-ident*
+                   (aref *bt-acl-tmp* 10) 8
+                   (aref *bt-acl-tmp* 11) 0
+                   (aref *bt-acl-tmp* 12) (logand scid #xFF)
+                   (aref *bt-acl-tmp* 13) (logand (ash scid -8) #xFF)
+                   (aref *bt-acl-tmp* 14) 0
+                   (aref *bt-acl-tmp* 15) 0
+                   (aref *bt-acl-tmp* 16) #x01
+                   (aref *bt-acl-tmp* 17) #x02
+                   (aref *bt-acl-tmp* 18) #xB9
+                   (aref *bt-acl-tmp* 19) #x00)
+             (bt-acl-send-l2cap #x0001 12))))
+        ((= code #x05) nil)             ; Configuration Response -> accept silently
+        ((= code #x06)                  ; Disconnection Request
+         (when (>= pay-len 8)
+           (let ((dcid (logior (gc-read8 (+ pay-pa 4)) (ash (gc-read8 (+ pay-pa 5)) 8)))
+                 (scid (logior (gc-read8 (+ pay-pa 6)) (ash (gc-read8 (+ pay-pa 7)) 8))))
+             (declare (type u16 dcid scid))
+             (when (= dcid +bt-cid-ctrl+) (setq *bt-ctrl-scid* 0))
+             (when (= dcid +bt-cid-intr+) (setq *bt-intr-scid* 0))
+             (setf (aref *bt-acl-tmp* 8) #x07
+                   (aref *bt-acl-tmp* 9) ident
+                   (aref *bt-acl-tmp* 10) 4
+                   (aref *bt-acl-tmp* 11) 0
+                   (aref *bt-acl-tmp* 12) (logand dcid #xFF)
+                   (aref *bt-acl-tmp* 13) (logand (ash dcid -8) #xFF)
+                   (aref *bt-acl-tmp* 14) (logand scid #xFF)
+                   (aref *bt-acl-tmp* 15) (logand (ash scid -8) #xFF))
+             (bt-acl-send-l2cap #x0001 8))))
+        ((= code #x0A)                  ; Information Request
+         (when (>= pay-len 6)
+           (let ((info-type (logior (gc-read8 (+ pay-pa 4)) (ash (gc-read8 (+ pay-pa 5)) 8))))
+             (declare (type u16 info-type))
+             (if (= info-type #x0002)
+                 (progn
+                   (setf (aref *bt-acl-tmp* 8) #x0B
+                         (aref *bt-acl-tmp* 9) ident
+                         (aref *bt-acl-tmp* 10) 8
+                         (aref *bt-acl-tmp* 11) 0
+                         (aref *bt-acl-tmp* 12) #x02
+                         (aref *bt-acl-tmp* 13) #x00
+                         (aref *bt-acl-tmp* 14) 0
+                         (aref *bt-acl-tmp* 15) 0
+                         (aref *bt-acl-tmp* 16) 0
+                         (aref *bt-acl-tmp* 17) 0
+                         (aref *bt-acl-tmp* 18) 0
+                         (aref *bt-acl-tmp* 19) 0)
+                   (bt-acl-send-l2cap #x0001 12))
+                 (progn
+                   (setf (aref *bt-acl-tmp* 8) #x0B
+                         (aref *bt-acl-tmp* 9) ident
+                         (aref *bt-acl-tmp* 10) 4
+                         (aref *bt-acl-tmp* 11) 0
+                         (aref *bt-acl-tmp* 12) (logand info-type #xFF)
+                         (aref *bt-acl-tmp* 13) (logand (ash info-type -8) #xFF)
+                         (aref *bt-acl-tmp* 14) 1
+                         (aref *bt-acl-tmp* 15) 0)
+                   (bt-acl-send-l2cap #x0001 8))))))
+        (t nil))))
+  nil)
+
+(defun bt-handle-acl-out (data-pa data-len)
+  "parse an outbound HCI ACL + L2CAP packet from guest RAM DATA-PA"
+  (declare (type u32 data-pa data-len))
+  (when (>= data-len 8)
+    (let* ((l2cap-len (logior (gc-read8 (+ data-pa 4)) (ash (gc-read8 (+ data-pa 5)) 8)))
+           (dcid (logior (gc-read8 (+ data-pa 6)) (ash (gc-read8 (+ data-pa 7)) 8)))
+           (avail (- data-len 8))
+           (pay-len (if (< avail l2cap-len) avail l2cap-len)))
+      (declare (type u32 l2cap-len avail pay-len) (type u16 dcid))
+      (cond
+        ((= dcid #x0001) (bt-handle-l2cap-sig (+ data-pa 8) pay-len))
+        ((or (= dcid +bt-cid-ctrl+) (= dcid +bt-cid-intr+))
+         (bt-handle-wm-hid (+ data-pa 8) pay-len))
+        (t nil))))
+  nil)
+
 (defun ios-bt-ioctlv (req-pa ioctl in-cnt out-cnt vec-pa)
   "handle USBV0 IOS_Ioctlv on /dev/usb/oh1/57e/305 (0=CTRLMSG, 1=BLKMSG, 2=INTRMSG)"
   (declare (type u32 req-pa ioctl in-cnt out-cnt vec-pa))
@@ -294,11 +764,23 @@
      (if (< (+ in-cnt out-cnt) 3)
          +ipc-einval+
          (let ((ep (gc-read8 (ipc-vec-ptr vec-pa 0)))
+               (data-pa (ipc-vec-ptr vec-pa 2))
                (data-len (ipc-vec-len vec-pa 2)))
-           (declare (type u8 ep) (type u32 data-len))
-           (if (= ep #x82)
-               +ipc-pending+
-               data-len))))
+           (declare (type u8 ep) (type u32 data-pa data-len))
+           (cond
+             ((= ep #x82)
+              (if (> *bt-acl-count* 0)
+                  (bt-acl-pop-to-guest data-pa data-len)
+                  (progn
+                    (setq *bt-acl-pending* 1
+                          *bt-acl-pend-req* req-pa
+                          *bt-acl-pend-pa* data-pa
+                          *bt-acl-pend-max* data-len)
+                    +ipc-pending+)))
+             ((= ep #x02)
+              (bt-handle-acl-out data-pa data-len)
+              data-len)
+             (t data-len)))))
     ((= ioctl 2)                        ; USBV0_IOCTL_INTRMSG (EP 0x81 HCI events)
      (if (< (+ in-cnt out-cnt) 3)
          +ipc-einval+
@@ -325,5 +807,18 @@
          (n (bt-evt-pop-to-guest *bt-intr-out-pa* *bt-intr-out-len*)))
     (declare (type u32 req-pa n))
     (setq *bt-intr-pending* 0)
+    (gc-write32 (+ req-pa 4) n)
+    req-pa))
+
+(defun ios-bt-has-ready-acl ()
+  "1 if a deferred BLKMSG IN can now be completed from the ACL RX ring, else 0"
+  (if (and (= *bt-acl-pending* 1) (> *bt-acl-count* 0)) 1 0))
+
+(defun ios-bt-complete-acl-req ()
+  "pop one ACL packet into the pending BLKMSG IN buffer, write its result, and return its REQ-PA"
+  (let* ((req-pa *bt-acl-pend-req*)
+         (n (bt-acl-pop-to-guest *bt-acl-pend-pa* *bt-acl-pend-max*)))
+    (declare (type u32 req-pa n))
+    (setq *bt-acl-pending* 0)
     (gc-write32 (+ req-pa 4) n)
     req-pa))

@@ -1,0 +1,9 @@
+hci: fd 0 reset 6/0E conn 13/03 handle 000B
+l2cap-ctrl: pend 12/DEADBEEF out 10006040/16 q 1 in 10006000/20 code 03 id 1 dcid 0040 scid 0060 res 0
+l2cap-intr: n 20 code 03 dcid 0041 scid 0061 cfg 18/05/0061/0 req 20/04/0061/00B9 q 0
+wm-status: ack 14/22/11/0 st 16/20 flags 10 bat C8
+wm-eeprom: n 31 rpt 21 se 90 addr 0016 cal 80/9A/A3
+wm-mode: ack 14/22/12/0 rpt 15/31 btns 0000 acc 80/80/9A
+wm-input: ctrl 16 arm 10006000 n 15 rpt 31 btns 0800 az 9A
+bt-done: close 0 unknown 0 unmapped 0
+[exit 0]
