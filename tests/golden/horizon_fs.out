@@ -275,6 +275,12 @@ OpenDirectory /dir, folders only, no file sizes: 0
 Read 8: 0
    00000000 00001234 00000001
    "sub" type 0 size 0
+OpenDirectory /, files only, no file sizes: 0
+   00000000 (a handle)
+Read 8: 0
+   00000000 00001234 00000002
+   "new.bin" type 1 size 0
+   "save.dat" type 1 size 0
 OpenDirectory /, mode 0: InvalidModeForFileOpen: 0
    002F7002
 OpenDirectory /, mode 5: InvalidModeForFileOpen: 0

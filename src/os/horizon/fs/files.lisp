@@ -300,8 +300,11 @@
            (declare (type (signed-byte 32) h))
            (if (< h 0)
                (setq r (fs-rc h))
-               (progn (when (and (> size 0) (< (host-fs-ftruncate h size) 0)) (setq r rc-fs-usable-space-not-enough))
-                      (host-fs-close h))))))
+               (if (and (> size 0) (< (host-fs-ftruncate h size) 0))
+                   (progn (setq r rc-fs-usable-space-not-enough)
+                          (host-fs-close h)
+                          (host-fs-unlink p len))
+                   (host-fs-close h))))))
     (setq *stage-top* top)
     r))
 
@@ -615,7 +618,7 @@
               (zero-wide at dir-entry-size)
               (dotimes (i nl) (ww8 (+ at i) (mem-read 8 (+ p len 1 i))))
               (ww8 (+ at #x304) (if dir 0 1))
-              (unless dir
+              (unless (or dir (logbitp 31 (aref *dir-mode* d)))
                 (mem-write 8 (+ p len) 47)
                 (ww64 (+ at #x308) (wrap 64 (max 0 (host-fs-stat p (+ len 1 (logand e #xFFFF)))))))
               (setq n (+ n 1))))))
