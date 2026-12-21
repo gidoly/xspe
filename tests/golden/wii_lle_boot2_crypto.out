@@ -1,0 +1,5 @@
+erase-seeprom: 5A3C nand-erased FF
+nand-prog-irq: 00000002
+boot2: magic B0072002 nand-irq 00000002 aes-irq 00000004 sha-irq 00000008 sha-ok 1
+err: starlet-unmapped 0 gc-unmapped 0 unknown 0
+[exit 0]

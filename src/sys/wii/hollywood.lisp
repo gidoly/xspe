@@ -1424,9 +1424,7 @@
                ((= cmd #x60) ; Block Erase setup phase
                 nil)
                ((= cmd #xD0) ; Block Erase execute phase
-                (dotimes (i +hw-seeprom-words+)
-    (setf (aref *hw-seeprom* i) 0))
-  (hw-nand-erase-all))))
+                (hw-nand-erase-all))))
            (when (/= (logand v #x40000000) 0)
              (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-nand+)
                    *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-nand+))
