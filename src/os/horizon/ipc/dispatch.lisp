@@ -225,8 +225,15 @@
              (declare (type (unsigned-byte 32) ev))
              (if (= ev 0)
                  rc-out-of-handles
-                 (progn
-                   (setq out-event-handle ev)
-                   (if (/= (handle-object session-handle handle-client-session) handle-none)
-                       (ksess-send session-handle message-buffer message-buffer-size)
-                       (ipc-request session-handle message-buffer message-buffer-size)))))))))
+                 (let ((res (if (/= (handle-object session-handle handle-client-session) handle-none)
+                                (ksess-send session-handle message-buffer message-buffer-size)
+                                (ipc-request session-handle message-buffer message-buffer-size))))
+                   (declare (type (unsigned-byte 32) res))
+                   (if (= res rc-ok)
+                       (progn
+                         (setq out-event-handle ev)
+                         res)
+                       (progn
+                         (handle-close ev)
+                         (setq out-event-handle 0)
+                         res)))))))))

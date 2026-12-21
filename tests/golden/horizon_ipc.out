@@ -173,6 +173,8 @@ misplaced C receive list: InvalidCombination: E801
 rloff=2 raw-end > rq-size: E801
 special header rq-size < 12: E801
 ConnectToNamedPort "set": 0, handle 48002
+async failed request: rc=F601 ev=0 leaked=0
+ConnectToNamedPort "set": 0, handle 58002
 domain 9 objects: InvalidInObjectCount: 0
    00000000 0000000C 00000000 00000000 00000000 00000000 00000000 00000000 4F434653 00000000 0001D60A 00001234
 20 concurrent domains converted: 20

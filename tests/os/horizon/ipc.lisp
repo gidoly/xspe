@@ -241,6 +241,22 @@
 (request 4 0 '() :pid t)
 (format t "special header rq-size < 12: ~X~%" (ipc-request *set* +msg+ 8))
 
+;; SendAsyncRequestWithUserBuffer must close its completion event if the request fails (e.g. closed session)
+(let* ((cpu (aref *k-cpu* 0))
+       (used-before (count 1 os.horizon.kernel::*h-used*)))
+  (ww32 +buf+ 2) ; Close type -> rc-session-closed
+  (ww32 (+ +buf+ 4) 0)
+  (let ((h (connect "set")))
+    (setf (aref (a64-x cpu) 0) 0
+          (aref (a64-x cpu) 1) +buf+
+          (aref (a64-x cpu) 2) #x1000
+          (aref (a64-x cpu) 3) h)
+    (svc-send-async-request-with-user-buffer cpu)
+    (let ((rc (wrap 32 (aref (a64-x cpu) 0)))
+          (eh (wrap 32 (aref (a64-x cpu) 1))))
+      (handle-close h)
+      (format t "async failed request: rc=~X ev=~X leaked=~D~%" rc eh (- (count 1 os.horizon.kernel::*h-used*) used-before)))))
+
 ;; domain message with 9 input objects on a live domain object: InvalidInObjectCount
 (let ((d (connect "set")))
   (request 5 0 '())
