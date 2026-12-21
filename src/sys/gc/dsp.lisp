@@ -123,7 +123,7 @@
     (when (logbitp 0 v)
       (setq *aid-control* 0 *aid-left* 0 *dsp-mail-state* 0)
       (sched-cancel ev-aid))
-    (when (and (logbitp 11 old) (not (logbitp 11 v)))
+    (when (or (logbitp 0 v) (and (logbitp 11 old) (not (logbitp 11 v))))
       (setq n (logior n #x400) *dsp-initcode-until* (+ (ppu-timebase) 130) *dsp-init-mail* 1))
     (setq *dspcr* n)
     (dsp-deliver-init-mail)
