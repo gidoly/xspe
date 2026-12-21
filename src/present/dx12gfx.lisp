@@ -191,7 +191,7 @@
   (let ((iv (gensym "I")) (sg (gensym "SG")) (sz (gensym "SZ")))
     `(let* ((,sz ,size)
             (,iv (present:texcache-find ,gva ,code ,w ,h ,d ,levels ,layout ,key ,pitch ,sz))
-            (,sg (present:dgx-sync-gen ,s)))
+            (,sg (present:texcache-sync-gen (present:pr-uploads ,p) (present:dgx-sync-gen ,s) 0)))
        (declare (type (unsigned-byte 32) ,iv) (type (unsigned-byte 64) ,sg ,sz))
        (unless (= present:*texcache-evicted* 0)
          (present:present-srvs-drop present:*texcache-evicted*)

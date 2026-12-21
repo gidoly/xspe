@@ -38,9 +38,10 @@
 ;;; a write to an unmapped page goes to no texture
 (mx-write32 #x2000000000 1)
 (find-tex #x10000 #x18116 64 64)
-;;; 255 more textures, then one past the bound: entry 0 taken over, its image 100 given back
-(dotimes (k 254) (present::texcache-find (+ #x200000 (* k #x1000)) #x18116 16 16 1 1 10 2 64 1024))
-(find-tex #x300000 #x18116 16 16)
-(find-tex #x301000 #x18116 16 16)
+;;; fill the remaining slots, then one past the bound: entry 0 taken over, its image 100 given back
+(dotimes (k (- (present::+texcache-entries+) 2))
+  (present::texcache-find (+ #x200000 (* k #x1000)) #x18116 16 16 1 1 10 2 64 1024))
+(find-tex #x700000 #x18116 16 16)
+(find-tex #x701000 #x18116 16 16)
 (find-tex #x10000 #x18116 64 64)
 (present::texcache-say)

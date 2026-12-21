@@ -53,16 +53,17 @@
 
 (in-package :present)
 
-(defmacro +texcache-entries+ () 256)
-(defmacro +texcache-ht-cap+ () 512)
-(defmacro +texcache-ht-mask+ () 511)
+(defmacro +texcache-entries+ () 1024)
+(defmacro +texcache-ht-cap+ () 2048)
+(defmacro +texcache-ht-mask+ () 2047)
 (defmacro +texcache-buckets+ () 4096)
 
 (defmacro define-texcache-struct ()
   "Define texcache SoA struct with DRAM channel-decorrelating array padding (core:dram-decorrelated-length)."
   (let* ((pad-fn (and (fboundp 'dram-decorrelated-length) #'dram-decorrelated-length))
-         (e64 (if pad-fn (funcall pad-fn 256 8) 256))
-         (e32 (if pad-fn (funcall pad-fn 256 4) 256))
+         (e64 (if pad-fn (funcall pad-fn 1024 8) 1024))
+         (e32 (if pad-fn (funcall pad-fn 1024 4) 1024))
+         (e8  (if pad-fn (funcall pad-fn 1024 1) 1024))
          (b64 (if pad-fn (funcall pad-fn 4096 8) 4096))
          (b8  (if pad-fn (funcall pad-fn 4096 1) 4096)))
     `(defstruct (texcache (:conc-name tcx-))
@@ -90,6 +91,8 @@
         :type (simple-array (unsigned-byte 64) (,e64)))
        (dirty-hi (make-array ,e64 :element-type '(unsigned-byte 64) :initial-element 0)
         :type (simple-array (unsigned-byte 64) (,e64)))
+       (used (make-array ,e8 :element-type '(unsigned-byte 8) :initial-element 0)
+        :type (simple-array (unsigned-byte 8) (,e8)))
        (pitch-slot (make-array 4 :element-type '(unsigned-byte 32) :initial-element #xFFFFFFFF)
         :type (simple-array (unsigned-byte 32) (4)))
        (pitch-nbands (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -101,8 +104,8 @@
         :type (simple-array (unsigned-byte 64) (,b64)))
        (asked (make-array ,b8 :element-type '(unsigned-byte 8) :initial-element 0)
         :type (simple-array (unsigned-byte 8) (,b8)))
-       (ht (make-array 512 :element-type '(unsigned-byte 32) :initial-element 256)
-        :type (simple-array (unsigned-byte 32) (512)))
+       (ht (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 1024)
+        :type (simple-array (unsigned-byte 32) (2048)))
        (count 0 :type (unsigned-byte 32)) (next 0 :type (unsigned-byte 32))
        (now 1 :type (unsigned-byte 64))      ; the write serial: the next write's is one more
        (hits 0 :type (unsigned-byte 32)) (uploads 0 :type (unsigned-byte 32)) (written 0 :type (unsigned-byte 32))
@@ -126,6 +129,7 @@
     (dotimes (i (+texcache-entries+))
       (setf (aref (tcx-image c) i) 0 (aref (tcx-hash c) i) 0 (aref (tcx-check-serial c) i) 0
             (aref (tcx-dirty-lo c) i) #xFFFFFFFFFFFFFFFF (aref (tcx-dirty-hi c) i) 0
+            (aref (tcx-used c) i) 0
             (aref (tcx-pitch-hashes c) i) 0))
     (dotimes (k 4)
       (setf (aref (tcx-pitch-slot c) k) #xFFFFFFFF (aref (tcx-pitch-nbands c) k) 0))
@@ -449,6 +453,7 @@
         (setq b (logand (+ b 1) (+texcache-ht-mask+)))))
     (cond
       ((< found (+texcache-entries+))
+       (setf (aref (tcx-used c) found) 1)
        (if (= (texcache-valid found) 1)
            (setf *texcache-fresh* 0 (tcx-hits c) (+ (tcx-hits c) 1))
            (setf *texcache-fresh* 1 (tcx-written c) (+ (tcx-written c) 1)))
@@ -457,9 +462,17 @@
        (let* ((evicting (>= (tcx-count c) (+texcache-entries+)))
               (i (if (not evicting)
                      (prog1 (tcx-count c) (setf (tcx-count c) (+ (tcx-count c) 1)))
-                     (prog1 (tcx-next c)
-                       (setf (tcx-next c) (mod (+ (tcx-next c) 1) (+texcache-entries+))
-                             (tcx-evicted c) (+ (tcx-evicted c) 1))))))
+                     (let ((cur (tcx-next c)))
+                       (declare (type (unsigned-byte 32) cur))
+                       (dotimes (step (+texcache-entries+))
+                         (declare (ignore step))
+                         (if (/= (aref (tcx-used c) cur) 0)
+                             (setf (aref (tcx-used c) cur) 0
+                                   cur (mod (+ cur 1) (+texcache-entries+)))
+                             (return)))
+                       (setf (tcx-next c) (mod (+ cur 1) (+texcache-entries+))
+                             (tcx-evicted c) (+ (tcx-evicted c) 1))
+                       cur))))
          (declare (type (unsigned-byte 32) i))
          (when evicting
            (texcache-ht-remove c i (aref (tcx-address c) i) (aref (tcx-format c) i) (aref (tcx-size c) i)
@@ -473,6 +486,7 @@
                (aref (tcx-check-serial c) i) 0
                (aref (tcx-dirty-lo c) i) #xFFFFFFFFFFFFFFFF
                (aref (tcx-dirty-hi c) i) 0
+               (aref (tcx-used c) i) 1
                *texcache-fresh* 1)
          (texcache-ht-insert c i address format size lt pitch bytes)
          (texcache-pitch-drop i)

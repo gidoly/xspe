@@ -1,0 +1,6 @@
+dx12: refused render target format=16777215 depth=0
+ok skip on target refusal does not call present-draw-units
+ok skip on pipeline refusal does not call present-draw-units
+ok unit refusal returns reason and skips draw-bind
+ok mid-unit flush re-binds pipeline and completes draw
+[exit 0]

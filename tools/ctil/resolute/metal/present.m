@@ -44,7 +44,7 @@ static void win_pixel_size(uint32_t *width, uint32_t *height)
 #endif
 
 #define MTLP_IN_FLIGHT 3u
-#define MTLP_MAX_IMAGES 256u
+#define MTLP_MAX_IMAGES 2048u
 #define MTLP_MAX_IMPORTS 64u
 /* the compute rasteriser's threadgroup: 8 x 8 lanes, one slice */
 #define MTLP_RASTER_TG_W 8u

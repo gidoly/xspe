@@ -671,7 +671,7 @@
 ;;; defines them again over its memory. PRESENT-DRAW-BIND is the machine's bindings of a draw once its pipeline is
 ;;; bound (constant buffers, textures): 1 here.
 
-(declaim (notinline present-guest-put present-guest-get present-draw-bind))
+(declaim (notinline present-guest-put present-guest-get present-draw-bind present-draw-units))
 (defun present-guest-put (at address bytes)
   "BYTES of guest memory at ADDRESS into the upload space at AT -> 1, or 0 when no machine gives them (here)"
   (declare (type u32 at bytes) (type u64 address) (ignorable at address bytes))
@@ -691,6 +691,12 @@
    CONSTANTS; its textures) -> 1, or 0 when they cannot be made"
   (declare (type present p) (type gfx g) (ignorable p g))
   1)
+
+(defun present-draw-units (p g)
+  "Optional machine hook to resolve and upload texture units for G on P after pass targets and pipeline succeed
+   -> 0 on success, or a non-zero skip/refusal reason."
+  (declare (type present p) (type gfx g) (ignorable p g))
+  0)
 
 (declaim (type u64 *present-zero-serial*) (type u32 *present-zero-cbv*))
 (defparameter *present-zero-serial* #xFFFFFFFFFFFFFFFF) ; the frame of *PRESENT-ZERO-CBV*
@@ -858,23 +864,27 @@
                (setq done (+ done n))))
     1))
 
-(defun present-stage-inputs (p g)
-  "the draw of G's vertex attributes in their host formats, its vertex and index buffers staged from guest memory
-   into the upload space (8-bit indices widened to 16) and G's buffers pointed at them -> 1, or 0 when a format has
-   no host one or a buffer cannot be staged"
-  (declare (type present p) (type gfx g))
-  (let ((vb-mask 0) (max-v (present-max-vertex g)))
-    (declare (type u32 vb-mask max-v))
-    (dotimes (i 16)
+(defun present-translate-vertex-formats (g)
+  "Translate G's enabled vertex attribute formats from guest codes to DXGI_FORMAT -> bound VB mask, or #xFFFFFFFF on refusal."
+  (declare (type gfx g))
+  (let ((vb-mask 0))
+    (declare (type u32 vb-mask))
+    (dotimes (i 16 vb-mask)
       (when (/= (gfx-ref g vertex-attribute i enable) 0)
         (let* ((code (gfx-ref g vertex-attribute i format))
                (dxf (dx12-format-of code :vertex))
                (slot (gfx-ref g vertex-attribute i binding)))
           (declare (type u32 code dxf slot))
           (when (or (= dxf 0) (/= (dx12-format-transform code :vertex) 0) (>= slot 16))
-            (return-from present-stage-inputs 0))
+            (return-from present-translate-vertex-formats #xFFFFFFFF))
           (setf (gfx-ref g vertex-attribute i format) dxf
-                vb-mask (logior vb-mask (ash 1 slot))))))
+                vb-mask (logior vb-mask (ash 1 slot))))))))
+
+(defun present-stage-input-buffers (p g vb-mask)
+  "Stage G's active vertex buffers (in VB-MASK) and index buffer from guest memory into upload space -> 1 or 0."
+  (declare (type present p) (type gfx g) (type u32 vb-mask))
+  (let ((max-v (present-max-vertex g)))
+    (declare (type u32 max-v))
     (dotimes (b 16)
       (if (logbitp b vb-mask)
           (let* ((vaddr (gfx-ref g vertex-buffer b address))
@@ -887,7 +897,7 @@
                              (let ((at (present-reserve-upload p bytes 16 0)))
                                (declare (type u32 at))
                                (when (or (= at #xFFFFFFFF) (= (present-guest-put at vaddr bytes) 0))
-                                 (return-from present-stage-inputs 0))
+                                 (return-from present-stage-input-buffers 0))
                                (present-bufcache-store p vaddr bytes at slot)))))
                 (declare (type u32 off))
                 (setf (gfx-ref g vertex-buffer b address) (present-upload-gpu-va off)
@@ -901,7 +911,7 @@
              (bytes64 (* (the (unsigned-byte 64) icnt) (if u8-p 2 elem))))
         (declare (type u32 elem icnt) (type (unsigned-byte 64) iaddr bytes64))
         (when (or (= icnt 0) (> bytes64 #xFFFFFFFF))
-          (return-from present-stage-inputs 0))
+          (return-from present-stage-input-buffers 0))
         (let ((bytes32 (the u32 bytes64))
               (off #xFFFFFFFF))
           (declare (type u32 bytes32 off))
@@ -909,7 +919,7 @@
               (progn
                 (setq off (present-reserve-upload p bytes32 4 0))
                 (when (or (= off #xFFFFFFFF) (= (present-widen-u8-indices off iaddr icnt) 0))
-                  (return-from present-stage-inputs 0)))
+                  (return-from present-stage-input-buffers 0)))
               (multiple-value-bind (hit slot) (present-bufcache-lookup p iaddr bytes32)
                 (declare (type u32 hit slot))
                 (if (/= hit #xFFFFFFFF)
@@ -917,7 +927,7 @@
                     (let ((at (present-reserve-upload p bytes32 4 0)))
                       (declare (type u32 at))
                       (when (or (= at #xFFFFFFFF) (= (present-guest-put at iaddr bytes32) 0))
-                        (return-from present-stage-inputs 0))
+                        (return-from present-stage-input-buffers 0))
                       (setq off (present-bufcache-store p iaddr bytes32 at slot))))))
           (when u8-p (setf (gfx-ref g index type) (gfx-code index-type uint16)))
           (setf (gfx-ref g index address) (present-upload-gpu-va off)
@@ -925,30 +935,60 @@
                 (gfx-ref g draw first) 0))))
     1))
 
+(defun present-stage-inputs (p g)
+  "the draw of G's vertex attributes in their host formats, its vertex and index buffers staged from guest memory
+   into the upload space (8-bit indices widened to 16) and G's buffers pointed at them -> 1, or 0 when a format has
+   no host one or a buffer cannot be staged"
+  (declare (type present p) (type gfx g))
+  (let ((vb-mask (present-translate-vertex-formats g)))
+    (declare (type u32 vb-mask))
+    (if (= vb-mask #xFFFFFFFF) 0 (present-stage-input-buffers p g vb-mask))))
+
 (defun present-draw (p g vs fs)
   "the draw of the state G with the vertex shader VS and the pixel shader FS (registered handles): its targets by
-   guest address (PRESENT-PASS-TARGETS), its inputs staged (PRESENT-STAGE-INPUTS), the pass recorded, its pipeline
-   bound, the machine's bindings (PRESENT-DRAW-BIND), then the draw -> (values 1 the first colour target's image),
-   or (values WHY that image): 2, 6 or 3 a target (PRESENT-PASS-TARGETS), 4 the inputs, 3 the pipeline, 5 the
-   machine's bindings, 7 the draw"
+   guest address (PRESENT-PASS-TARGETS), its vertex formats translated, its pipeline bound, its texture units
+   resolved (PRESENT-DRAW-UNITS, re-binding views/pipeline if texture upload flushed the frame), its vertex/index
+   buffers staged, the machine's bindings (PRESENT-DRAW-BIND), then the draw -> (values 1 the first colour target's
+   image), or (values WHY that image): 2, 6 or 3 a target (PRESENT-PASS-TARGETS), 3 the pipeline, 4 the inputs,
+   5 the machine's bindings, 7 the draw or texture unit"
   (declare (type present p) (type gfx g) (type u64 vs fs))
   (setf (gfx-ref g program 0 identity) vs (gfx-ref g program 1 identity) fs)
   (multiple-value-bind (why img) (present-pass-targets p g)
     (declare (type u32 why img))
-    (cond ((/= why 1) (maybe-prof-dispatch-skip why) (values why img))
-          ((= (present-stage-inputs p g) 0) (maybe-prof-dispatch-skip 4) (values 4 img))
-          (t (present-pass-views g)
-             (cond ((= (present-pipeline g) 0) (maybe-prof-dispatch-skip 3) (values 3 img))
-                   ((= (present-draw-bind p g) 0) (maybe-prof-dispatch-skip 5) (values 5 img))
-                   (t (present-bind-units)
-                      (if (= (present-draw-call g (gfx-ref g draw count) (max 1 (gfx-ref g draw instances))
-                                                (gfx-ref g draw first) (gfx-ref g draw first-instance)
-                                                (if (= (gfx-ref g draw kind) (gfx-code draw-kind indexed)) 1 0)
-                                                (gfx-ref g draw count) (gfx-ref g draw first)
-                                                (gfx-ref g draw vertex-offset))
-                             0)
-                          (progn (maybe-prof-dispatch-skip 7) (values 7 img))
-                          (progn (maybe-prof-dispatch) (values 1 img)))))))))
+    (when (/= why 1)
+      (maybe-prof-dispatch-skip why)
+      (return-from present-draw (values why img)))
+    (let ((vb-mask (present-translate-vertex-formats g)))
+      (declare (type u32 vb-mask))
+      (when (= vb-mask #xFFFFFFFF)
+        (maybe-prof-dispatch-skip 4)
+        (return-from present-draw (values 4 img)))
+      (present-pass-views g)
+      (when (= (present-pipeline g) 0)
+        (maybe-prof-dispatch-skip 3)
+        (return-from present-draw (values 3 img)))
+      (let ((up-gen (pr-uploads p))
+            (u-rc (present-draw-units p g)))
+        (declare (type u32 up-gen u-rc))
+        (when (/= u-rc 0)
+          (maybe-prof-dispatch-skip u-rc)
+          (return-from present-draw (values u-rc img)))
+        (when (/= (pr-uploads p) up-gen)
+          (present-pass-views g)
+          (when (= (present-pipeline g) 0)
+            (maybe-prof-dispatch-skip 3)
+            (return-from present-draw (values 3 img)))))
+      (cond ((= (present-stage-input-buffers p g vb-mask) 0) (maybe-prof-dispatch-skip 4) (values 4 img))
+            ((= (present-draw-bind p g) 0) (maybe-prof-dispatch-skip 5) (values 5 img))
+            (t (present-bind-units)
+               (if (= (present-draw-call g (gfx-ref g draw count) (max 1 (gfx-ref g draw instances))
+                                         (gfx-ref g draw first) (gfx-ref g draw first-instance)
+                                         (if (= (gfx-ref g draw kind) (gfx-code draw-kind indexed)) 1 0)
+                                         (gfx-ref g draw count) (gfx-ref g draw first)
+                                         (gfx-ref g draw vertex-offset))
+                      0)
+                   (progn (maybe-prof-dispatch-skip 7) (values 7 img))
+                   (progn (maybe-prof-dispatch) (values 1 img))))))))
 
 ;;; ---- texture units: shader resource views and samplers, cached, and their binding to a draw -----------------
 ;;; A machine binds each unit of a draw (PRESENT-UNIT-BIND) to a view of its texture image (PRESENT-SRV) and a
@@ -1016,7 +1056,7 @@
     (let* ((ar (pr-arena p))
            (desc (dx12-alloc ar "Dx12SamplerDesc")))
       (declare (type u64 desc))
-      (when (= desc 0)
+      (when (/= (dx12a-overflow ar) 0)
         (dx12a-reset ar)
         (return-from present-sampler 0))
       (dx12-fill-sampler-desc ar desc g u compare)

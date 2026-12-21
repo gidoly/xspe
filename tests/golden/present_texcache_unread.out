@@ -19,4 +19,5 @@ ok tex frag alpha-greater emits OpKill & OpFOrdGreaterThan
 ok retire shader clears kept & matching pipeline
 ok progs hash index fill, eviction, and backward-shift
 ok texcache hash index fill, eviction, and backward-shift
+ok texcache clock second-chance preserves hot entry
 [exit 0]
