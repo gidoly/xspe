@@ -47,9 +47,12 @@
          (type u16 *dspcr* *ar-info* *ar-mode* *ar-refresh* *aid-control* *aid-left*
                *dsp-out-hi* *dsp-dscr* *dsp-dspa* *dsp-dsmah* *dsp-dsmal* *dsp-dsbl*
                *dsp-acfmt* *dsp-acpds* *dsp-acyn1* *dsp-acyn2*)
-         (type u32 *ar-mm* *ar-ar* *ar-cnt* *aid-start*)
+         (type u32 *ar-mm* *ar-ar* *ar-cnt* *aid-start*
+               *dsp-iram-mm* *dsp-iram-len* *dsp-iram-dst*
+               *dsp-dram-mm* *dsp-dram-len* *dsp-dram-dst*
+               *dsp-zelda-mm* *dsp-zelda-ar*)
          (type u8 *dsp-mail-head* *dsp-mail-count* *dsp-init-mail* *dsp-mail-state* *dsp-ucode-kind*
-               *dsp-lle-active*)
+               *dsp-init-slot* *dsp-zelda-left* *dsp-lle-active*)
          (type u64 *dsp-initcode-until*))
 (defparameter *dsp* (make-gcdsp))
 (defparameter *dsp-lle-active* 0)       ; 1: run isa.gcdsp guest instructions via dsp-lle-step
@@ -73,8 +76,18 @@
 (defparameter *dsp-cpu-mail* 0)        ; the CPU's mailbox
 (defparameter *dsp-mail-latched* 0)     ; last DSP->CPU mail word (low 16 bits read at #x06)
 (defparameter *dsp-init-mail* 0)       ; 1: the init microcode's mail waits for HALT clear
-(defparameter *dsp-mail-state* 0)      ; 1: INIT boot PC after #x80F3D001; 2: AX cmdlist addr after #xBABExxxx
-(defparameter *dsp-ucode-kind* 0)      ; 0: unknown/INIT, 1: AX, 2: Zelda/JAudio
+(defparameter *dsp-mail-state* 0)      ; 1: INIT PC; 2: AX cmdlist; 3: INIT param; 4: Zelda ARAM-DMA; 5: Zelda 1-param
+(defparameter *dsp-ucode-kind* 0)      ; 0: unknown/INIT, 1: AX, 2: Zelda/JAudio, 3: CARD, 4: GBA
+(defparameter *dsp-init-slot* 0)       ; 1..6: IRAM mm/len/dst, DRAM mm/len/dst
+(defparameter *dsp-zelda-left* 0)      ; remaining parameter words in Zelda ARAM-DMA sequence
+(defparameter *dsp-iram-mm* 0)
+(defparameter *dsp-iram-len* 0)
+(defparameter *dsp-iram-dst* 0)
+(defparameter *dsp-dram-mm* 0)
+(defparameter *dsp-dram-len* 0)
+(defparameter *dsp-dram-dst* 0)
+(defparameter *dsp-zelda-mm* 0)
+(defparameter *dsp-zelda-ar* 0)
 (defparameter *dsp-mails-sent* 0)
 (defparameter *dsp-said* 0)
 (defparameter *dspcr* 0)
@@ -94,7 +107,11 @@
   (dotimes (i 16) (setf (aref *dsp-mail-fifo* i) 0))
   (dotimes (i 16) (setf (aref *dsp-ac-coef* i) 0))
   (setq *dsp-cpu-mail* 0 *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0
-        *dsp-init-mail* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0 *dsp-mails-sent* 0 *dsp-said* 0
+        *dsp-init-mail* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0 *dsp-init-slot* 0 *dsp-zelda-left* 0
+        *dsp-iram-mm* 0 *dsp-iram-len* 0 *dsp-iram-dst* 0
+        *dsp-dram-mm* 0 *dsp-dram-len* 0 *dsp-dram-dst* 0
+        *dsp-zelda-mm* 0 *dsp-zelda-ar* 0
+        *dsp-mails-sent* 0 *dsp-said* 0
         *dsp-lle-active* 0 *dsp-out-hi* 0
         *dsp-dscr* 0 *dsp-dspa* 0 *dsp-dsmah* 0 *dsp-dsmal* 0 *dsp-dsbl* 0
         *dsp-acfmt* 0 *dsp-acsa* 0 *dsp-acea* 0 *dsp-acca* 0
@@ -169,6 +186,10 @@
     (when (logbitp 0 v)
       (dotimes (i 16) (setf (aref *dsp-ac-coef* i) 0))
       (setq *aid-control* 0 *aid-left* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0
+            *dsp-init-slot* 0 *dsp-zelda-left* 0
+            *dsp-iram-mm* 0 *dsp-iram-len* 0 *dsp-iram-dst* 0
+            *dsp-dram-mm* 0 *dsp-dram-len* 0 *dsp-dram-dst* 0
+            *dsp-zelda-mm* 0 *dsp-zelda-ar* 0
             *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0
             *dsp-out-hi* 0 *dsp-dscr* 0 *dsp-dspa* 0 *dsp-dsmah* 0 *dsp-dsmal* 0 *dsp-dsbl* 0
             *dsp-acfmt* 0 *dsp-acsa* 0 *dsp-acea* 0 *dsp-acca* 0
@@ -431,6 +452,41 @@
       (sched-in ev-aid (aid-block-cycles))))
   nil)
 
+(defun dsp-iram-crc32 (mm len)
+  "IEEE CRC32 over LEN bytes of guest RAM at physical address MM (capped at 8 KiB IRAM)"
+  (declare (type u32 mm len))
+  (let ((n (min len 8192))
+        (addr (logand mm (if (= +gc-wii+ 1) #x1FFFFFFF #x03FFFFFF)))
+        (crc #xFFFFFFFF))
+    (declare (type u32 n addr crc))
+    (dotimes (i n)
+      (setq crc (logxor crc (the u32 (gc-read8 (+ addr i)))))
+      (dotimes (b 8)
+        (setq crc (if (logbitp 0 crc)
+                      (logxor (ash crc -1) #xEDB88320)
+                      (ash crc -1)))))
+    (logxor crc #xFFFFFFFF)))
+
+(defun dsp-identify-ucode ()
+  "classify the DSP ucode being booted from INIT loader parameters (CRC32 + size fallback)"
+  (if (= *dsp-iram-len* 0)
+      0
+      (let ((crc (dsp-iram-crc32 *dsp-iram-mm* *dsp-iram-len*)))
+        (declare (type u32 crc))
+        (cond
+          ((or (= crc #x97A779C2) (= crc #xBACC219A)) 3) ; CARD
+          ((or (= crc #x24B22038) (= crc #x3AD3B7AC) (= crc #x4BE6A5CB)
+               (= crc #xE2136399) (= crc #x347112BA)) 4) ; GBA
+          ((or (= crc #x6BA3B3EA) (= crc #x267FD05A) (= crc #x42F64AC4)
+               (= crc #x56D36052) (= crc #x2FCDF1EC) (= crc #x6CA33A6D)
+               (= crc #x6C3F6F94) (= crc #xD643001F) (= crc #x202D9F97)
+               (= crc #x2D540B52)) 2)                    ; Zelda / JAudio
+          ((or (= crc #x07F88145) (= crc #x4E8A8B21) (= crc #x1D4136F3)
+               (= crc #x86840740)) 1)                    ; AX / AXWii
+          ((and (= *dsp-dram-len* 0) (<= *dsp-iram-len* #x0140)) 3)
+          ((and (= *dsp-dram-len* 0) (<= *dsp-iram-len* #x0300)) 4)
+          (t 0)))))
+
 (defun dsp-read16 (off)
   (declare (type u32 off))
   (case off
@@ -480,17 +536,64 @@
                (say 2 "dsp: cpu->dsp mail " (hex m 8)))
              (cond
                ((= *dsp-mail-state* 1)
-                (setq *dsp-mail-state* 0)
+                (setq *dsp-mail-state* 0
+                      *dsp-zelda-left* 0
+                      *dsp-ucode-kind* (dsp-identify-ucode))
                 (dsp-send-mail #xDCD10000))
                ((= *dsp-mail-state* 2)
                 (setq *dsp-mail-state* 0)
                 (dsp-send-mail #xDCD10002))
+               ((= *dsp-mail-state* 3)
+                (case *dsp-init-slot*
+                  (1 (setq *dsp-iram-mm* m))
+                  (2 (setq *dsp-iram-len* m))
+                  (3 (setq *dsp-iram-dst* m))
+                  (4 (setq *dsp-dram-mm* m))
+                  (5 (setq *dsp-dram-len* m))
+                  (6 (setq *dsp-dram-dst* m)))
+                (setq *dsp-mail-state* 0 *dsp-init-slot* 0))
+               ((= *dsp-mail-state* 4)
+                (cond
+                  ((= *dsp-zelda-left* 3)
+                   (setq *dsp-zelda-mm* m *dsp-zelda-left* 2))
+                  ((= *dsp-zelda-left* 2)
+                   (setq *dsp-zelda-ar* m *dsp-zelda-left* 1))
+                  (t
+                   (let* ((n (logand m #x03FFFFE0))
+                          (to-mm (logbitp 31 m))
+                          (mm (logand *dsp-zelda-mm* (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0)))
+                          (ar (logand *dsp-zelda-ar* #x03FFFFE0)))
+                     (declare (type u32 n mm ar))
+                     (dotimes (i n)
+                       (let ((a (+ +aram-base+ (logand (+ ar i) (- +aram-size+ 1)))))
+                         (declare (type u32 a))
+                         (if to-mm
+                             (gc-write8 (+ mm i) (mem-read 8 a))
+                             (mem-write 8 a (gc-read8 (+ mm i)))))))
+                   (setq *dsp-mail-state* 0 *dsp-zelda-left* 0)
+                   (dsp-send-mail #xDCD10001))))
+               ((= *dsp-mail-state* 5)
+                (setq *dsp-mail-state* 0)
+                (dsp-send-mail #xDCD10001))
+               ((= m #x80F3A001)
+                (setq *dsp-mail-state* 3 *dsp-init-slot* 1))
+               ((= m #x80F3C002)
+                (setq *dsp-mail-state* 3 *dsp-init-slot* 2))
+               ((= m #x80F3B002)
+                (setq *dsp-mail-state* 3 *dsp-init-slot* 3))
+               ((= m #x80F3A002)
+                (setq *dsp-mail-state* 3 *dsp-init-slot* 4))
+               ((= m #x80F3C001)
+                (setq *dsp-mail-state* 3 *dsp-init-slot* 5))
+               ((= m #x80F3B001)
+                (setq *dsp-mail-state* 3 *dsp-init-slot* 6))
                ((= m #x80F3D001)
                 (setq *dsp-mail-state* 1))
                ((= m #xCDD10001)
                 ;; MAIL_RESUME: acknowledge silently; replying #xDCD10002 causes an infinite DSPINT storm
                 nil)
                ((= m #xCDD10002)
+                (setq *dsp-ucode-kind* 0 *dsp-zelda-left* 0)
                 (dsp-send-mail #xDCD10003))
                ((= m #xCDD10003)
                 (dsp-send-mail #xDCD10004))
@@ -498,10 +601,24 @@
                 (setq *dsp-mail-state* 2 *dsp-ucode-kind* 1))
                ((= (logand m #xFFFF0000) #xF3550000)
                 (setq *dsp-ucode-kind* 2)
-                (dsp-send-mail #xF3551111))
+                (dsp-send-mail (if (= (logand m #xFFFF) 0) #xF3551111 m)))
                ((= (logand m #xFFFF0000) #x88880000)
                 (setq *dsp-ucode-kind* 2)
-                (dsp-send-mail #x88881111)))))))
+                (dsp-send-mail (if (= (logand m #xFFFF) 0) #x88881111 m)))
+               ((and (= *dsp-ucode-kind* 3) (= m #xFF000000))
+                (dsp-send-mail #x00000001))
+               ((and (= *dsp-ucode-kind* 4) (= m #x00000000))
+                (setq *dsp-ucode-kind* 0)
+                (dsp-send-mail #xDCD10003))
+               ((= *dsp-ucode-kind* 2)
+                (cond
+                  ((or (= (logand m #xFFFF0000) #x8BF60000)
+                       (= (logand m #xFFFF0000) #x00010000))
+                   (setq *dsp-mail-state* 4 *dsp-zelda-left* 3))
+                  ((= (logand m #xFFFF0000) #x80000000)
+                   (setq *dsp-mail-state* 5))
+                  (t
+                   (dsp-send-mail #xDCD10001)))))))))
     (#x0A (dsp-control-write v))
     (#x12 (setq *ar-info* (logand v #x7F)))
     (#x16 (setq *ar-mode* v))

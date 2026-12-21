@@ -1,0 +1,118 @@
+;;;; dsp_cp_stall.lisp - Regression tests for GC/Wii commercial stall fixes:
+;;;;   1. DSP INIT 2-word loader param capture + CARD/GBA/Zelda(JAudio) HLE mails
+;;;;   2. 64 KiB boundary-crossing 16-bit CP_FIFO_WPTR_LO/HI without tearing + CP_FIFO_BP IRQ
+;;;;   3. PI_INTSR write preserving active level-triggered device IRQ lines
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; UNVERIFIED against live games.
+
+(in-package :sys.gc)
+
+(defun r16 (pa) (gc-read16 pa))
+(defun w16 (pa v) (gc-write16 pa v))
+(defun r32 (pa) (gc-read32 pa))
+(defun w32 (pa v) (gc-write32 pa v))
+(defun send-mail (m)
+  (w16 #x0C005000 (logand (ash m -16) #xFFFF))
+  (w16 #x0C005002 (logand m #xFFFF)))
+(defun pi-bit (b) (ldb (byte 1 b) (r32 #x0C003000)))
+(defun rd-cp32 (lo) (logior (ash (r16 (+ lo 2)) 16) (r16 lo)))
+
+(gc-reset)
+(w32 #x0C003000 #xFFFFFFFF)
+(w16 #x0C00500A #x0100) ; enable DSPINTMSK
+(r16 #x0C005004) (r16 #x0C005006) ; drain silent reset init mail #x80544348
+
+;; 1. INIT 2-word loader captures all 6 params without misparsing #xF3550000 as a ucode command,
+;;    then boots CARD ucode (small IRAM-only) and handles #xFF000000 -> #x00000001
+(send-mail #x80F3A001) (send-mail #x00020000) ; IRAM MM addr
+(send-mail #x80F3C002) (send-mail #x000000C0) ; IRAM len (192 bytes -> CARD)
+(send-mail #x80F3B002) (send-mail #x00000000) ; IRAM dst
+(send-mail #x80F3A002) (send-mail #x00021000) ; DRAM MM addr
+(send-mail #x80F3C001) (send-mail #x00000000) ; DRAM len
+(send-mail #x80F3B001) (send-mail #xF3550000) ; DRAM dst (must NOT trigger Zelda #xF355 reply)
+(let ((cnt *dsp-mail-count*))
+  (send-mail #x80F3D001) (send-mail #x00000010) ; boot PC -> #xDCD10000
+  (let ((k1 *dsp-ucode-kind*)
+        (bh (r16 #x0C005004)) (bl (r16 #x0C005006)))
+    (w16 #x0C00500A #x0180)
+    (send-mail #xFF000000) ; CARD unlock -> #x00000001 + DSPINT
+    (let ((ch (r16 #x0C005004)) (cl (r16 #x0C005006)) (cdsp (pi-bit 6)))
+      (w16 #x0C00500A #x0180)
+      (send-mail #xCDD10002) ; HALT -> #xDCD10003, resets ucode kind
+      (let ((hh (r16 #x0C005004)) (hl (r16 #x0C005006)) (k2 *dsp-ucode-kind*))
+        (format t "init-card: cnt=~D kind=~D boot=~4,'0X~4,'0X card=~4,'0X~4,'0X dsp=~D halt=~4,'0X~4,'0X kind2=~D~%"
+                cnt k1 bh bl ch cl cdsp hh hl k2)))))
+
+;; 2. INIT loader boots GBA ucode (#x01A0 IRAM-only) and handles #x00000000 -> #xDCD10003
+(w16 #x0C00500A #x0180)
+(send-mail #x80F3A001) (send-mail #x00020000)
+(send-mail #x80F3C002) (send-mail #x000001A0)
+(send-mail #x80F3C001) (send-mail #x00000000)
+(send-mail #x80F3D001) (send-mail #x00000010)
+(let ((k1 *dsp-ucode-kind*)
+      (bh (r16 #x0C005004)) (bl (r16 #x0C005006)))
+  (w16 #x0C00500A #x0180)
+  (send-mail #x00000000)
+  (let ((rh (r16 #x0C005004)) (rl (r16 #x0C005006)) (gdsp (pi-bit 6)) (k2 *dsp-ucode-kind*))
+    (format t "gba: kind=~D boot=~4,'0X~4,'0X reply=~4,'0X~4,'0X dsp=~D kind2=~D~%"
+            k1 bh bl rh rl gdsp k2)))
+
+;; 3. Zelda/JAudio HLE mail sequences: #xF355xxxx, #x8888xxxx, 2-word #x8000xxxx, 4-word ARAM-DMA
+(w16 #x0C00500A #x0180)
+(send-mail #xF3550001)
+(let ((fh (r16 #x0C005004)) (fl (r16 #x0C005006)))
+  (w16 #x0C00500A #x0180)
+  (send-mail #x88880002)
+  (let ((eh (r16 #x0C005004)) (el (r16 #x0C005006)))
+    (w16 #x0C00500A #x0180)
+    (send-mail #x80000001) (send-mail #x00030000)
+    (let ((ch (r16 #x0C005004)) (cl (r16 #x0C005006)))
+      (w16 #x0C00500A #x0180)
+      (mem-write 32 #x00010000 #xCAFEBABE)
+      (send-mail #x8BF60000) (send-mail #x00010000) (send-mail #x00000400) (send-mail #x00000020)
+      (let ((d1h (r16 #x0C005004)) (d1l (r16 #x0C005006)))
+        (w16 #x0C00500A #x0180)
+        (send-mail #x8BF60000) (send-mail #x00010040) (send-mail #x00000400) (send-mail #x80000020)
+        (let ((d2h (r16 #x0C005004)) (d2l (r16 #x0C005006)))
+          (format t "zelda: f3=~4,'0X~4,'0X m88=~4,'0X~4,'0X cmd=~4,'0X~4,'0X dma1=~4,'0X~4,'0X dma2=~4,'0X~4,'0X data=~8,'0X~%"
+                  fh fl eh el ch cl d1h d1l d2h d2l (mem-read 32 #x00010040)))))))
+
+;; 4. 64 KiB boundary-crossing 16-bit CP_FIFO_WPTR_LO/HI without ring-wrap tearing + CP_FIFO_BP IRQ
+;;    Ring [00100000..00120000), burst 1 at 0010FFE0 (token 1111), burst 2 at 00110000 (token 2222)
+(dotimes (i 64) (gc-write8 (+ #x0010FFE0 i) 0))
+(gc-write8 #x0010FFE0 #x61) (gc-write8 #x0010FFE1 #x47) (gc-write8 #x0010FFE2 #x00)
+(gc-write8 #x0010FFE3 #x11) (gc-write8 #x0010FFE4 #x11)
+(gc-write8 #x00110000 #x61) (gc-write8 #x00110001 #x47) (gc-write8 #x00110002 #x00)
+(gc-write8 #x00110003 #x22) (gc-write8 #x00110004 #x22)
+(w16 #x0C000002 #x0000)
+(w16 #x0C000020 #x0000) (w16 #x0C000022 #x0010) ; BASE = 00100000
+(w16 #x0C000024 #xFFE0) (w16 #x0C000026 #x0011) ; END  = 0011FFE0
+(w16 #x0C000038 #xFFE0) (w16 #x0C00003A #x0010) ; RPTR = 0010FFE0
+(w16 #x0C000034 #xFFE0) (w16 #x0C000036 #x0010) ; WPTR = 0010FFE0
+(w16 #x0C000030 #x0000) (w16 #x0C000032 #x0000) ; DIST = 0
+(w16 #x0C00003C #x0000) (w16 #x0C00003E #x0011) ; BP   = 00110000
+(w16 #x0C000002 #x0023)                         ; GPReadEnable | BPEnable | BPIntEnable
+;; Write WPTR_LO first (crosses 64 KiB boundary: 0010FFE0 -> 00110020); must NOT drain yet
+(w16 #x0C000034 #x0020)
+(let ((rp-mid (rd-cp32 #x0C000038))
+      (tok-mid (r16 #x0C00100E)))
+  ;; Write WPTR_HI -> drains Burst 1 and stops at BP=00110000 with CP_SR bit 4 & +int-cp+ raised
+  (w16 #x0C000036 #x0011)
+  (let ((rp-bp (rd-cp32 #x0C000038))
+        (tok-bp (r16 #x0C00100E))
+        (sr-bp (r16 #x0C000000))
+        (cp-bp (pi-bit 11)))
+    ;; Clear BPEnable -> clears BPInt, drops +int-cp+, drains Burst 2
+    (w16 #x0C000002 #x0001)
+    (format t "cp-bp: mid=~8,'0X/~4,'0X bp=~8,'0X/~4,'0X/~4,'0X/~D after=~8,'0X/~4,'0X/~4,'0X/~D~%"
+            rp-mid tok-mid rp-bp tok-bp sr-bp cp-bp
+            (rd-cp32 #x0C000038) (r16 #x0C00100E) (r16 #x0C000000) (pi-bit 11))))
+
+;; 5. PI_INTSR write preserves active level-triggered device IRQ line (+int-dsp+ from DSPINT)
+(let ((pre (pi-bit 6)))
+  (w32 #x0C003000 #xFFFFFFFF)
+  (let ((post-w1c (pi-bit 6)))
+    (w16 #x0C00500A #x0180)
+    (format t "pi-lvl: pre=~D post-w1c=~D post-dev=~D~%" pre post-w1c (pi-bit 6))))
+
+(format t "err: unmapped=~D unknown=~D~%" *gc-unmapped* *io-unknown-count*)
