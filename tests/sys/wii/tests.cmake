@@ -58,6 +58,12 @@ if(XSPE_MACHINE STREQUAL "wii")
     xspe_eval_test(wii_hw_core_sha ${wii_lisp} ${wii_t}/hw_core_sha.lisp)
     xspe_eval_test(wii_low ${wii_lisp} ${wii_t}/low.lisp ${wii_t}/run.lisp)
     xspe_lower_test(wii_low ${wii_lisp} ${wii_t}/low.lisp)
+    if(XSPE_MODE STREQUAL "lle")
+        set(wii_lle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_A32} ${XSPE_GX} ${XSPE_GC} ${XSPE_WII}
+            ${PROJECT_SOURCE_DIR}/src/sys/wii/lle/package.lisp
+            ${PROJECT_SOURCE_DIR}/src/sys/wii/lle/starlet.lisp)
+        xspe_eval_test(wii_lle_starlet ${wii_lle_lisp} ${wii_t}/starlet_lle.lisp)
+    endif()
 endif()
 if(XSPE_MACHINE STREQUAL "wii" AND TARGET ${XSPE_PREFIX})
     find_program(XSPE_LLVM_MC llvm-mc)

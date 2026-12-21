@@ -1,0 +1,5 @@
+boot0-active: before B0070001 after-write B0070001
+boot0-disabled: ffff0000 E59F0020 sram0 E59F0020
+starlet-run: insns 8 mem1-le CAFEBABE mem1-be BEBAFECA armmsg 00001000 ppcctrl 14 irqflag 40000000 pi 00014000
+starlet-irq: raised 1 cleared 0 unmapped 0
+[exit 0]
