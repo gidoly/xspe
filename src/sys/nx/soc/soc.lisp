@@ -687,21 +687,49 @@
 
 ;;; ---- the CCPLEX's blocks ------------------------------------------------------------------------
 
+(defun pmc-sec-disable-p (off)
+  "true if OFF is a sticky-1 T210 PMC_SEC_DISABLE register (04h, 2C4h..2D0h, 5B4h..5BCh; UNVERIFIED live boot)"
+  (declare (type u32 off))
+  (or (= off #x04)
+      (and (>= off #x2C4) (<= off #x2D0))
+      (and (>= off #x5B4) (<= off #x5BC))))
+
+(defun pmc-scratch-locked-p (off)
+  "true if OFF is a T210 PMC scratch register whose SEC_DISABLE write-lock bit is set (UNVERIFIED live boot)"
+  (declare (type u32 off))
+  (cond
+    ;; SCRATCH0..15 (50h..8Ch) write-locked by SEC_DISABLE (04h) even bits (2*idx)
+    ((and (>= off #x50) (<= off #x8C))
+     (logbitp (ash (ash (- off #x50) -2) 1) (dev-reg *pmc* #x04)))
+    ;; SECURE_SCRATCH0..7 (B0h..CCh) write-locked by SEC_DISABLE2 (2C4h) even bits (2*idx)
+    ((and (>= off #xB0) (<= off #xCC))
+     (logbitp (ash (ash (- off #xB0) -2) 1) (dev-reg *pmc* #x2C4)))
+    (t nil)))
+
 (defun pmc-read (off)
   (declare (type u32 off))
   (if (or (= off #x30) (= off #x34)) (logand (dev-read *pmc* off) (lognot #x100)) (dev-read *pmc* off)))
 
 (defun pmc-write (off v mask)
   (declare (type u32 off v mask))
-  (dev-store *pmc* off v mask)
-  (when (and (= off #x00) (logbitp 4 (dev-reg *pmc* off)))
-    (setq *soc-pmc-reset-req* 1))
-  (when (and (= off #x30) (logbitp 8 (dev-reg *pmc* off)))
-    (let ((b (ash 1 (ldb (byte 5 0) (dev-reg *pmc* off)))))
-      (setf (dev-reg *pmc* #x38) (logxor (dev-reg *pmc* #x38) b))
-      (dev-clear-bits *pmc* off #x100)))
-  (when (= off #x34)
-    (setf (dev-reg *pmc* off) 0))
+  (cond
+    ;; PMC_PWRGATE_STATUS (38h) is RO; only PWRGATE_TOGGLE (30h) modifies it.
+    ((= off #x38) nil)
+    ;; PMC_SEC_DISABLE (04h) and SEC_DISABLE2..8: sticky-1 bits (cannot clear until reset).
+    ((pmc-sec-disable-p off)
+     (setf (dev-reg *pmc* off) (logior (dev-reg *pmc* off) (logand v mask))))
+    ;; Locked scratch registers ignore writes while their SEC_DISABLE write-lock bit is set.
+    ((pmc-scratch-locked-p off) nil)
+    (t
+     (dev-store *pmc* off v mask)
+     (when (and (= off #x00) (logbitp 4 (dev-reg *pmc* off)))
+       (setq *soc-pmc-reset-req* 1))
+     (when (and (= off #x30) (logbitp 8 (dev-reg *pmc* off)))
+       (let ((b (ash 1 (ldb (byte 5 0) (dev-reg *pmc* off)))))
+         (setf (dev-reg *pmc* #x38) (logxor (dev-reg *pmc* #x38) b))
+         (dev-clear-bits *pmc* off #x100)))
+     (when (= off #x34)
+       (setf (dev-reg *pmc* off) 0))))
   nil)
 
 (defun tmr-index (off)

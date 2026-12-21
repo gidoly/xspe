@@ -1,0 +1,21 @@
+ok PWRGATE_STATUS zero at reset
+ok PWRGATE_TOGGLE START auto-clears
+ok PWRGATE_STATUS bit 0 set after toggle ON
+ok PWRGATE_STATUS bits 0 and 14 set
+ok PWRGATE_STATUS is RO (direct write ignored)
+ok PWRGATE_TOGGLE without START leaves status unchanged
+ok PWRGATE_STATUS bit 0 cleared after second toggle
+ok REMOVE_CLAMPING_CMD self-clears
+ok pwrgate test unmapped count is 0
+ok SCRATCH0/1 read/write before lock
+ok SEC_DISABLE bit 0 set
+ok SEC_DISABLE bit 0 is sticky-1
+ok locked SCRATCH0 preserves value, unlocked SCRATCH1 updates
+ok SECURE_SCRATCH0 read/write before lock
+ok SEC_DISABLE2 bit 0 is sticky-1
+ok locked SECURE_SCRATCH0 preserves value
+ok reset clears SEC_DISABLE and SEC_DISABLE2
+ok SCRATCH0 writable again after reset
+ok scratch test unmapped count is 0
+nx_pmc_scratch: all passed
+[exit 0]
