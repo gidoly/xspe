@@ -776,3 +776,29 @@
             (fx32 draw-texture-dx-du-int draw-texture-dx-du-frac)
             (fx32 draw-texture-dy-dv-int draw-texture-dy-dv-frac)
             (fx12 draw-texture-src-x0) (fx12 draw-texture-src-y0))))
+
+(defun mx-valid-gva-p (va)
+  "1 when VA is a non-zero 40-bit Maxwell GPU virtual address."
+  (declare (type (unsigned-byte 64) va))
+  (if (and (/= va 0) (= (ash va -40) 0)) 1 0))
+
+(defmacro mx-rtcache-target-for-cpu (cpu-addr width height)
+  (let ((sym (find-symbol "RTCACHE-FIND-FOR-CPU" :present)))
+    (if sym `(,sym ,cpu-addr ,width ,height mx-valid-gva-p gmmu-translate) '0)))
+
+(defun mx-show-buffer (cpu-addr width height pitch layout block-height-log2 format
+                       crop-l crop-t crop-r crop-b transform cpu-bytes)
+  "Show the guest display surface at CPU-ADDR through the active presenter (GPU RT match first, else CPU buffer)."
+  (declare (type (unsigned-byte 64) cpu-addr)
+           (type (unsigned-byte 32) width height pitch layout block-height-log2 format
+                 crop-l crop-t crop-r crop-b transform cpu-bytes))
+  (let ((p present:*present*))
+    (when (or (= (present:pr-open p) 0) (= cpu-addr 0))
+      (return-from mx-show-buffer 0))
+    (let ((image (mx-rtcache-target-for-cpu cpu-addr width height)))
+      (declare (type (unsigned-byte 32) image))
+      (when (/= image 0)
+        (present:present-frame-end p image)
+        (return-from mx-show-buffer 1)))
+    (mx-show-cpu-buffer cpu-addr width height pitch layout block-height-log2 format
+                        crop-l crop-t crop-r crop-b transform cpu-bytes)))

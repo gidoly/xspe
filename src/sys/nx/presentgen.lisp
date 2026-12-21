@@ -31,14 +31,3 @@
                  ((= kind +mx-event-draw+) (nx-present-draw p *mx-gfx*))
                  ((= kind +mx-event-draw-texture+) (nx-present-skip p 0))))))
   nil)
-
-(defun mx-show-buffer (cpu-addr width height pitch layout block-height-log2 format
-                       crop-l crop-t crop-r crop-b transform cpu-bytes)
-  "Show the guest display surface at CPU-ADDR through the backend-neutral presenter."
-  (declare (type (unsigned-byte 64) cpu-addr)
-           (type (unsigned-byte 32) width height pitch layout block-height-log2 format
-                 crop-l crop-t crop-r crop-b transform cpu-bytes))
-  (if (or (= (present:pr-open present:*present*) 0) (= cpu-addr 0))
-      0
-      (mx-show-cpu-buffer cpu-addr width height pitch layout block-height-log2 format
-                          crop-l crop-t crop-r crop-b transform cpu-bytes)))

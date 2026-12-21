@@ -1040,5 +1040,8 @@
   nil)
 
 (defun present-shot (path)
+  "0 on success, -1 if presenter is not open, -2 if dump failed"
   (declare (type string path))
-  (if (= (pr-open *present*) 1) (host-mtlp-dump path) -1))
+  (if (= (pr-open *present*) 1)
+      (if (= (host-mtlp-dump path) 0) 0 -2)
+      -1))

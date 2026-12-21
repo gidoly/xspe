@@ -1688,8 +1688,11 @@
     0))
 
 (defun present-shot (path)
+  "0 on success, -1 if presenter is not open, -2 if dump failed"
   (declare (type string path))
-  (host-dx12p-dump path))
+  (if (= (pr-open *present*) 1)
+      (if (= (host-dx12p-dump path) 0) 0 -2)
+      -1))
 
 (defun present-pixel (x y) (declare (type u32 x y)) (host-dx12p-pixel x y))
 (defun present-debug-errors () (host-dx12p-debug-errors))

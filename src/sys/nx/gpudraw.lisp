@@ -1039,23 +1039,3 @@
   (declare (type present:present p) (type (unsigned-byte 64) cpu-addr)
            (type (unsigned-byte 32) width height) (ignorable p))
   (present:rtcache-find-for-cpu cpu-addr width height mx-vk-valid-va-p gmmu-translate))
-
-(defun mx-show-buffer (cpu-addr width height pitch layout block-height-log2 format
-                       crop-l crop-t crop-r crop-b transform cpu-bytes)
-  "the display shows the frame buffer at CPU-ADDR (vi's VI-SHOW-SLOT): a colour target this GPU drew whose
-   GMMU address translates to CPU-ADDR (preferring WIDTH x HEIGHT and the latest write generation), else the
-   CPU guest surface at CPU-ADDR -> 1 when shown, 0 when black or unavailable (ported from ScarletNX's
-   vkr_present_buffer, vk_rt_for_cpu and cpu_frame, [SCARLETNX])"
-  (declare (type (unsigned-byte 64) cpu-addr)
-           (type (unsigned-byte 32) width height pitch layout block-height-log2 format
-                 crop-l crop-t crop-r crop-b transform cpu-bytes))
-  (let ((p present:*present*))
-    (when (or (= (present:pr-open p) 0) (= cpu-addr 0))
-      (return-from mx-show-buffer 0))
-    (let ((image (mx-vk-target-for-cpu p cpu-addr width height)))
-      (declare (type (unsigned-byte 32) image))
-      (when (/= image 0)
-        (present:present-frame-end p image)
-        (return-from mx-show-buffer 1)))
-    (mx-show-cpu-buffer cpu-addr width height pitch layout block-height-log2 format
-                        crop-l crop-t crop-r crop-b transform cpu-bytes)))
