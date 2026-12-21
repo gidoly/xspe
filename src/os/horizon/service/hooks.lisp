@@ -109,6 +109,9 @@
   (i2c-reset)
   (pcie-reset)
   (olsc-reset)
+  (ovln-reset)
+  (imf-reset)
+  (eth-reset)
   nil)
 
 (defun services-timers (now)

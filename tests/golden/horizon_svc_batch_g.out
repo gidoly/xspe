@@ -145,8 +145,11 @@ avm GetLaunchRequiredVersion 2: 0 00000005
 avm ListVersionList: 0 00000001
 ok: avm Push/Upgrade/Get/ListVersionList
 imf CreateSession: 0 handles 1D0013
+imf WriteText: 0 00000004
+imf ReadText: 0 00000004
 imf TerminateComposition: 0
-ok: imf TerminateComposition
+imf ReadText after term: 0 00000000
+ok: imf WriteText/ReadText/TerminateComposition
 prof Start: 0
 ok: profiler StartSignalingEvent
 tcap SetOperationMode: 0
@@ -170,20 +173,32 @@ capmtp GetConnState: 0 00000000
 ok: capmtp GetConnectionStateChangeEvent
 ovln Receive: 0 00000000 00000000 00000000 00000000
 ok: ovln IReceiver Receive
-hidbus GetSharedMemoryHandle: 0 handles 1F0013
+ovln Send: 0
+ovln Unrecv 1: 0 00000001
+ovln GetReceiveEventHandle: 0 handles 208016
+ovln Receive queued: 0 11223344 00000000 00000000 00000000
+ovln Unrecv 2: 0 00000000
+ok: ovln Send/Receive FIFO + event
+eth GetReadableHandle 1: 0 handles 210016
+eth GetReadableHandle 2: 0 handles 218017
+ok: eth GetReadableHandle persistent
+caps:a IsAlbumMounted: 0 00000001
+caps:a GetAlbumUsage: 0 40000000 00000000 20000000 00000000
+ok: caps:a IsAlbumMounted + GetAlbumUsage
+hidbus GetSharedMemoryHandle: 0 handles 220013
 ok: hidbus GetSharedMemoryHandle allocates shmem
 hidbus EnableExternalDevice: 0
 hidbus IsExternalDeviceConnected: 0 00000001
 hidbus GetExternalDeviceId: 0 00000020
 ok: hidbus EnableExternalDevice + GetExternalDeviceId
-hidbus SetEventForSendCommandAsycResult: 0 handles 1F8013
+hidbus SetEventForSendCommandAsycResult: 0 handles 228013
 hidbus SendCommandAsync: 0
 ok: hidbus SendCommandAsync signals event
 
 ---- Batch G: gsv UserSession 314 (ounce) / refusal (nx)
 sm GetServiceHandle appletOE: 0
-OpenApplicationProxy: 0 handles 208002
-GetSelfController: 0 handles 210003
+OpenApplicationProxy: 0 handles 238002
+GetSelfController: 0 handles 240003
 am: refused: ISelfController cmd 2000 (GetGraphicsSupervisor): the Switch has no such command (the Switch 2's): XSPE_MACHINE=ounce answers it -> UnknownMethodId
 am GetGraphicsSupervisor: 1BA0A
 ok: nx am GetGraphicsSupervisor UnknownMethodId
@@ -201,8 +216,8 @@ ok: ngc::t Filter copies text
 grc:d Initialize: 0
 grc:d Cmd3: 0 00000001
 ok: grc:d Initialize + Cmd3
-chat GetChattingEvent 1: 0 handles 240006
-chat GetChattingEvent 2: 0 handles 248007
+chat GetChattingEvent 1: 0 handles 270006
+chat GetChattingEvent 2: 0 handles 278007
 ok: chat GetChattingEvent persistent
 sm DetachClient: 0
 ok: sm DetachClient

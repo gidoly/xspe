@@ -92,12 +92,15 @@
 (defipc-command "nn::capsrv::sf::IAlbumAccessorService" 5 "IsAlbumMounted"
   :args ((in-raw (bytes #x1 1)))
   :outs ((out-raw (bytes #x1 1)))
-  (sysh-zero-out out-raw 1) rc-ok)
+  (out-put out-raw 1 1) rc-ok)
 
 (defipc-command "nn::capsrv::sf::IAlbumAccessorService" 6 "GetAlbumUsage"
   :args ((in-raw (bytes #x1 1)))
   :outs ((out-raw (bytes #x30 8)))
-  (sysh-zero-out out-raw 48) rc-ok)
+  (sysh-zero-out out-raw 48)
+  (out-put out-raw 8 #x40000000)
+  (out-put (+ out-raw 8) 8 #x20000000)
+  rc-ok)
 
 (defipc-command "nn::capsrv::sf::IAlbumAccessorService" 7 "GetAlbumFileSize"
   :args ((in-raw (bytes #x18 8)))
