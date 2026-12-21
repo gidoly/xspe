@@ -43,6 +43,60 @@ static int g_debug_requested = 0;
 static int g_debug_enabled = 0;
 static int32_t g_debug_errors = 0;
 
+static ID3D12DescriptorHeap *g_null_rtv_heap = NULL;
+static ID3D12Device *g_null_rtv_dev = NULL;
+static D3D12_CPU_DESCRIPTOR_HANDLE g_null_rtv_cpu = { 0 };
+
+static void dx12_release_null_rtv(void)
+{
+	if (g_null_rtv_heap) {
+		ID3D12DescriptorHeap_Release(g_null_rtv_heap);
+		g_null_rtv_heap = NULL;
+	}
+	g_null_rtv_dev = NULL;
+	g_null_rtv_cpu.ptr = 0;
+}
+
+static D3D12_CPU_DESCRIPTOR_HANDLE dx12_get_null_rtv(ID3D12GraphicsCommandList *cl)
+{
+	ID3D12Device *dev = CTIL_N(dx12_device);
+	ID3D12Device *cl_dev = NULL;
+	if (!dev && cl) {
+		if (SUCCEEDED(ID3D12GraphicsCommandList_GetDevice(cl, &IID_ID3D12Device, (void **)&cl_dev)))
+			dev = cl_dev;
+	}
+	if (!dev)
+		return g_null_rtv_cpu;
+	if (g_null_rtv_heap && g_null_rtv_dev == dev) {
+		if (cl_dev)
+			ID3D12Device_Release(cl_dev);
+		return g_null_rtv_cpu;
+	}
+	dx12_release_null_rtv();
+	{
+		D3D12_DESCRIPTOR_HEAP_DESC hd;
+		memset(&hd, 0, sizeof hd);
+		hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+		hd.NumDescriptors = 1;
+		hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+		if (SUCCEEDED(ID3D12Device_CreateDescriptorHeap(dev, &hd, &IID_ID3D12DescriptorHeap,
+								(void **)&g_null_rtv_heap))) {
+			D3D12_RENDER_TARGET_VIEW_DESC rtvd;
+			g_null_rtv_cpu = ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(g_null_rtv_heap);
+			memset(&rtvd, 0, sizeof rtvd);
+			rtvd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+			rtvd.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+			rtvd.Texture2D.MipSlice = 0;
+			rtvd.Texture2D.PlaneSlice = 0;
+			ID3D12Device_CreateRenderTargetView(dev, NULL, &rtvd, g_null_rtv_cpu);
+			g_null_rtv_dev = dev;
+		}
+	}
+	if (cl_dev)
+		ID3D12Device_Release(cl_dev);
+	return g_null_rtv_cpu;
+}
+
 static uint32_t dx12_key_hash(const char *s, size_t len)
 {
 	uint32_t h = 0x811C9DC5u;
@@ -417,6 +471,7 @@ int32_t CTIL_N(dx12_total_debug_errors)(void)
 
 void CTIL_N(dx12_detach_info_queue)(void)
 {
+	dx12_release_null_rtv();
 	CTIL_N(dx12_poll_debug_messages)("shutdown");
 	if (g_info_queue) {
 		ID3D12InfoQueue_Release(g_info_queue);
@@ -1392,16 +1447,44 @@ void CTIL_N(host_dx12_cmd_om_set_render_targets)(uint64_t cmd_list, uint32_t rtv
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
 	D3D12_CPU_DESCRIPTOR_HANDLE rtvs[8];
 	D3D12_CPU_DESCRIPTOR_HANDLE dsv;
+	const D3D12_CPU_DESCRIPTOR_HANDLE *dsv_ptr = NULL;
 	const uint64_t *src = (const uint64_t *)(uintptr_t)p_rtvs;
 	uint32_t i;
 	if (!cl || rtv_count > 8)
 		return;
-	for (i = 0; i < rtv_count && src; i++)
-		rtvs[i].ptr = (SIZE_T)src[i];
-	if (p_dsv)
+	dsv.ptr = 0;
+	if (p_dsv) {
 		dsv.ptr = (SIZE_T) * (const uint64_t *)(uintptr_t)p_dsv;
-	ID3D12GraphicsCommandList_OMSetRenderTargets(cl, rtv_count, (rtv_count && src) ? rtvs : NULL,
-						     single_handle != 0, p_dsv ? &dsv : NULL);
+		if (dsv.ptr != 0)
+			dsv_ptr = &dsv;
+	}
+	if (!src)
+		rtv_count = 0;
+	if (single_handle) {
+		if (rtv_count > 0) {
+			rtvs[0].ptr = (SIZE_T)src[0];
+			if (rtvs[0].ptr == 0)
+				rtv_count = 0;
+		}
+	} else {
+		for (i = 0; i < rtv_count; i++)
+			rtvs[i].ptr = (SIZE_T)src[i];
+		while (rtv_count > 0 && rtvs[rtv_count - 1].ptr == 0)
+			rtv_count--;
+		for (i = 0; i < rtv_count; i++) {
+			if (rtvs[i].ptr == 0) {
+				D3D12_CPU_DESCRIPTOR_HANDLE null_rtv = dx12_get_null_rtv(cl);
+				if (null_rtv.ptr != 0) {
+					rtvs[i] = null_rtv;
+				} else {
+					rtv_count = i;
+					break;
+				}
+			}
+		}
+	}
+	ID3D12GraphicsCommandList_OMSetRenderTargets(cl, rtv_count, rtv_count ? rtvs : NULL,
+						     (rtv_count && single_handle != 0), dsv_ptr);
 }
 
 void CTIL_N(host_dx12_cmd_om_set_blend_factor)(uint64_t cmd_list, uint64_t p_rgba)

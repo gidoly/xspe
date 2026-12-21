@@ -1434,6 +1434,9 @@
         (dsv (gfx-depth-attachment-view g))
         (dirty (if (= (pr-dyn-rt-valid p) 0) 1 0)))
     (declare (type u32 n) (type u64 dsv) (type u1 dirty))
+    ;; Trim trailing unbound RTV slots (view = 0); interior sparse zero slots are substituted with a null RTV in dx12.c.
+    (loop while (and (> n 0) (= (gfx-ref g attachment (- n 1) view) 0))
+          do (decf n))
     (when (and (= dirty 0) (or (/= (pr-dyn-rt-count p) n) (/= (pr-dyn-dsv p) dsv)))
       (setq dirty 1))
     (when (= dirty 0)
