@@ -4877,8 +4877,7 @@
 
   (defun cover-lane-body (body width params tiles leaf-cost-fn alternatives-fn
                           &key (leaf-width width) constant-lanes lifted-widths bind-target)
-    "Cover lane BODY as a :laneWIDTH value over PARAMS using TILES, LEAF-COST-FN, and ALTERNATIVES-FN.
-     PARAMS have width LEAF-WIDTH (defaults to WIDTH; differs when covering widened 2*W lanes)."
+    "Cover lane BODY as :laneWIDTH over PARAMS using TILES, LEAF-COST-FN, and ALTERNATIVES-FN."
     (let* ((ctiles (canonical-tiles tiles)) (lk (lane-kind width))
            (hl (and *held-leaves* (remove-if-not (lambda (h) (eq (car h) lk)) *held-leaves*)))
            (rf (and *range-facts* (remove-if-not (lambda (f) (mentions-p body (list (car f)))) *range-facts*)))
@@ -4891,10 +4890,10 @@
            (tab (if bucket (cdr bucket)
                     (let ((h (make-hash-table :test 'equal)))
                       (setf (gethash ctiles *lane-body-memo*)
-                            (cons (cons ctx h) (if (>= (length buckets) 32) (subseq buckets 0 31) buckets)))
-                      h)))
-           (key (list body width params leaf-width constant-lanes lifted-widths
-                      *whole-leaves* *length-ties* *local-choices-off* hl rf bf)))
+                            (cons (cons ctx h) (if (>= (length buckets) 32) (subseq buckets 0 31) buckets))) h)))
+           (env-key (list :env width params leaf-width constant-lanes lifted-widths
+                          *whole-leaves* *length-ties* *local-choices-off* hl rf bf))
+           (key (cons body (cdr env-key))))
       (multiple-value-bind (hit found) (gethash key tab)
         (when found
           (when (third hit) (incf *length-tie-count*))
@@ -4902,21 +4901,22 @@
           (dolist (lp (fifth hit)) (push lp *local-choice-plans*))
           (return-from cover-lane-body (values (first hit) (second hit)))))
       (let* ((outer-uwidth *uwidth-leaf*)
-             (lane-uwidth (lambda (x)
-                            (cond ((cdr (assoc x lifted-widths))) ((member x params) leaf-width)
-                                  ((member x *whole-leaves*) 128) (t (and outer-uwidth (funcall outer-uwidth x))))))
-             (n0 *length-tie-count*) (lc0 *local-choices*) (lp0 *local-choice-plans*)
+             (env (or (gethash env-key tab)
+                      (setf (gethash env-key tab)
+                            (cons (make-hash-table :test 'equal)
+                                  (lambda (x) (cond ((cdr (assoc x lifted-widths))) ((member x params) leaf-width)
+                                                    ((member x *whole-leaves*) 128) (t (and outer-uwidth (funcall outer-uwidth x)))))))))
+             (lane-memo (car env)) (lane-uwidth (cdr env)) (n0 *length-tie-count*) (lc0 *local-choices*) (lp0 *local-choice-plans*)
              (*tile-source* (lambda () ctiles)) (*leaf-p* #'vec-leaf-p) (*leaf-cost* leaf-cost-fn)
              (*alternatives* alternatives-fn) (*lane-cover* nil) (*static-p* nil)
-             (*lane-leaves* params) (*constant-lanes* constant-lanes)
-             (*held-leaves* hl) (*range-facts* rf) (*branch-facts* bf)
-             (*bind-target* (if bind-target (funcall bind-target *bind-target*) (vec-finite-bind *bind-target*)))
-             (*uwidth-leaf* lane-uwidth) (*range-leaf* lane-uwidth))
-        (multiple-value-bind (c p) (cover body lk params (make-hash-table :test 'equal))
+             (*lane-leaves* params) (*constant-lanes* constant-lanes) (*held-leaves* hl)
+             (*range-facts* rf) (*branch-facts* bf) (*uwidth-leaf* lane-uwidth) (*range-leaf* lane-uwidth)
+             (*bind-target* (if bind-target (funcall bind-target *bind-target*) (vec-finite-bind *bind-target*))))
+        (when (>= (hash-table-count lane-memo) *memo-limit*) (clrhash lane-memo))
+        (multiple-value-bind (c p) (cover body lk params lane-memo)
           (when (>= (hash-table-count tab) 4096) (clrhash tab))
-          (setf (gethash key tab)
-                (list c p (> *length-tie-count* n0) (set-difference *local-choices* lc0)
-                      (loop for cell on *local-choice-plans* until (eq cell lp0) collect (car cell))))
+          (setf (gethash key tab) (list c p (> *length-tie-count* n0) (set-difference *local-choices* lc0)
+                                        (loop for cell on *local-choice-plans* until (eq cell lp0) collect (car cell))))
           (values c p)))))
 
   (defun vec-lane-cover-body (parts leaves memo width-tiles-fn leaf-cost-fn alternatives-fn &optional widened-fn narrow-widened-fn)

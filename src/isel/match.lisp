@@ -1298,70 +1298,57 @@
     "bindings (alist) under which PATTERN, with variables VARS, equals SUBJECT,
      or :FAIL"
     (cond ((eq bindings :fail) :fail)
-          ((member pattern vars)
+          ((and (symbolp pattern) (member pattern vars))
            (let ((b (assoc pattern bindings)))
              (cond ((null b) (acons pattern subject bindings))
                    ((equal (cdr b) subject) bindings)
                    (t :fail))))
-          ;; (sext w v) reads v modulo 2^w: a sum, difference or product in its place is that word (the
-          ;; normalisation removes its wrap there), so v is it wrapped
-          ((and (consp pattern) (eq (car pattern) 'sext) (= (length pattern) 3) (integerp (second pattern))
-                (member (third pattern) vars) (consp subject) (eq (car subject) 'sext) (eql (second subject) (second pattern))
-                (consp (third subject)) (member (car (third subject)) '(+ - *)))
-           (unify (third pattern) `(wrap ,(second pattern) ,(third subject)) vars bindings))
-          (t
-           (let ((r (cond ((and (consp pattern) (consp subject))
-                           (if (/= (length pattern) (length subject))
-                               :fail
-                               (let ((b bindings))
-                                 (loop for p in pattern for s in subject
-                                       do (setq b (unify p s vars b)))
-                                 b)))
-                          ((equal pattern subject) bindings)
-                          (t :fail))))
-             ;; a constant the pattern reads through (sext w v) or (wrap w v) is v itself when it is in the
-             ;; range where that changes nothing: a tile compares with (sext 32 b), the guest with 0
-             (when (and (eq r :fail) (integerp subject) (consp pattern) (member (car pattern) '(sext wrap))
-                        (= (length pattern) 3) (integerp (second pattern)) (member (third pattern) vars)
-                        (<= 0 subject) (< subject (ash 1 (if (eq (car pattern) 'sext) (1- (second pattern)) (second pattern)))))
-               (setq r (unify (third pattern) subject vars bindings)))
-             ;; a constant the pattern reads through (logxor v c), c a constant: v is the constant's xor
-             ;; with c (xor undoes itself). SIMP folds the guest's (logxor 1 (ones 18)) to 262142, where a
-             ;; tile with a field q reads (logxor q (ones 18)): the CDC adders' complement (host-cdc.lisp)
-             (when (and (eq r :fail) (integerp subject) (consp pattern) (eq (car pattern) 'logxor)
-                        (= (length pattern) 3)
-                        (or (and (member (second pattern) vars) (integerp (third pattern)))
-                            (and (member (third pattern) vars) (integerp (second pattern)))))
-               (multiple-value-bind (v c) (if (integerp (third pattern))
-                                              (values (second pattern) (third pattern))
-                                              (values (third pattern) (second pattern)))
-                 (setq r (unify v (logxor subject c) vars bindings))))
-             ;; (logand v 2^k - 1) is (wrap k v), the same value: a tile's count read to k bits (x86's
-             ;; SHR r/m32, CL, (logand cl 31) once STRIP-OPERAND-WRAPS drops CL's own wrap under the
-             ;; mask, host.lisp) is the guest's count written (wrap k c), (wrap 5 (- y)) for the SPU's
-             ;; ROTHM, with v the count c itself
-             (when (and (eq r :fail) (consp pattern) (eq (car pattern) 'logand) (= (length pattern) 3)
-                        (member (second pattern) vars) (integerp (third pattern)) (> (third pattern) 0)
-                        (= (logand (third pattern) (1+ (third pattern))) 0)
-                        (consp subject) (eq (car subject) 'wrap) (= (length subject) 3)
-                        (eql (second subject) (integer-length (third pattern))))
-               (setq r (unify (second pattern) (third subject) vars bindings)))
-             ;; (ldb (byte w 0) v) is the value itself where its range is within w bits: a tile's shift count
-             ;; read to five bits, the guest's a count the choice around it bounds below 32 (CONST-RANGE under
-             ;; *RANGE-FACTS*, tile.lisp's COVER-BRANCH)
-             (when (and (eq r :fail) (consp pattern) (eq (car pattern) 'ldb) (= (length pattern) 3)
-                        (member (third pattern) vars)
-                        (consp (second pattern)) (eq (car (second pattern)) 'byte) (integerp (second (second pattern)))
-                        (eql (third (second pattern)) 0)
-                        (not (and (consp subject) (eq (car subject) 'ldb))))
-               (multiple-value-bind (lo hi) (const-range subject)
-                 (when (and lo (>= lo 0) (< hi (ash 1 (second (second pattern)))))
-                   (setq r (unify (third pattern) subject vars bindings)))))
-             ;; as written failed: the pair's own reading of an operand's view
-             (if (and (eq r :fail) *unify-hook* (consp pattern))
-                 (let ((h (funcall *unify-hook* pattern subject vars bindings)))
-                   (if (eq h :none) :fail h))
-                 r)))))
+          ((consp pattern)
+           (let ((head (car pattern))
+                 (tri (and (consp (cdr pattern)) (consp (cddr pattern)) (null (cdddr pattern)))))
+             (when (and tri (eq head 'sext) (integerp (second pattern)) (symbolp (third pattern))
+                        (member (third pattern) vars) (consp subject) (eq (car subject) 'sext)
+                        (eql (second subject) (second pattern)) (consp (third subject))
+                        (member (car (third subject)) '(+ - *)))
+               (return-from unify (unify (third pattern) `(wrap ,(second pattern) ,(third subject)) vars bindings)))
+             (let ((r (if (consp subject)
+                          (let ((b bindings) (ps pattern) (ss subject))
+                            (loop while (and (consp ps) (consp ss) (not (eq b :fail)))
+                                  do (setq b (unify (car ps) (car ss) vars b) ps (cdr ps) ss (cdr ss)))
+                            (if (or (eq b :fail) ps ss) :fail b))
+                          :fail)))
+               (when (and (eq r :fail) tri)
+                 (case head
+                   ((sext wrap)
+                    (when (and (integerp subject) (integerp (second pattern)) (symbolp (third pattern))
+                               (member (third pattern) vars) (<= 0 subject)
+                               (< subject (ash 1 (if (eq head 'sext) (1- (second pattern)) (second pattern)))))
+                      (setq r (unify (third pattern) subject vars bindings))))
+                   (logxor
+                    (when (integerp subject)
+                      (let ((a (second pattern)) (b (third pattern)))
+                        (cond ((and (integerp b) (symbolp a) (member a vars)) (setq r (unify a (logxor subject b) vars bindings)))
+                              ((and (integerp a) (symbolp b) (member b vars)) (setq r (unify b (logxor subject a) vars bindings)))))))
+                   (logand
+                    (when (and (consp subject) (eq (car subject) 'wrap) (consp (cdr subject)) (consp (cddr subject))
+                               (null (cdddr subject)) (symbolp (second pattern)) (member (second pattern) vars)
+                               (integerp (third pattern)) (> (third pattern) 0)
+                               (= (logand (third pattern) (1+ (third pattern))) 0)
+                               (eql (second subject) (integer-length (third pattern))))
+                      (setq r (unify (second pattern) (third subject) vars bindings))))
+                   (ldb
+                    (when (and (symbolp (third pattern)) (member (third pattern) vars)
+                               (consp (second pattern)) (eq (car (second pattern)) 'byte)
+                               (integerp (second (second pattern))) (eql (third (second pattern)) 0)
+                               (not (and (consp subject) (eq (car subject) 'ldb))))
+                      (multiple-value-bind (lo hi) (const-range subject)
+                        (when (and lo (>= lo 0) (< hi (ash 1 (second (second pattern)))))
+                          (setq r (unify (third pattern) subject vars bindings))))))))
+               (if (and (eq r :fail) *unify-hook*)
+                   (let ((h (funcall *unify-hook* pattern subject vars bindings))) (if (eq h :none) :fail h))
+                   r))))
+          ((equal pattern subject) bindings)
+          (t :fail)))
 
   ;; ---- what a pattern needs of any subject it unifies with -----------------------
   ;; The cover unifies a node with each tile a host has for its shape and with each rewrite (TILES-FOR,
