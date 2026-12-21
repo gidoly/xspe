@@ -692,4 +692,4 @@
                  (gc-write32 blk-pa blocks)
                  (gc-write32 ino-pa inodes)
                  0)))))
-    (t +fs-enoent+)))
+    (t +fs-einval+)))

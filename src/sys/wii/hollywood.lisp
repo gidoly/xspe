@@ -532,9 +532,7 @@
   (declare (type u8 kind mode) (type u32 slot))
   (let ((found #xFFFFFFFF))
     (declare (type u32 found))
-    (dotimes (i 32)
-    (setf (aref *hw-sdhc* i) 0))
-  (dotimes (i +ios-max-fds+)
+    (dotimes (i +ios-max-fds+)
       (when (and (= found #xFFFFFFFF) (= (aref *ios-fd-kind* i) +ios-dev-none+))
         (setf (aref *ios-fd-kind* i) kind
               (aref *ios-fd-slot* i) slot
@@ -568,6 +566,8 @@
   (declare (type u32 fd))
   (if (and (< fd +ios-max-fds+) (/= (aref *ios-fd-kind* fd) +ios-dev-none+))
       (progn
+        (when (= (aref *ios-fd-kind* fd) +ios-dev-stm-ev+)
+          (setq *stm-eh-pending* 0 *stm-eh-req* 0))
         (setf (aref *ios-fd-kind* fd) +ios-dev-none+
               (aref *ios-fd-slot* fd) 0
               (aref *ios-fd-pos* fd) 0
@@ -586,10 +586,12 @@
        (gc-write32 (+ out-pa 4) #x20080714))
      1)
     (#x70                               ; DVDLowReadDiskID
-     (if (and (di-disc-present-p) (/= out-pa 0) (>= out-len 32)
-              (= (di-dma-read 0 out-pa 32) 0))
-         (progn (setq *di-error* +di-err-none+) 1)
-         (progn (setq *di-error* +di-err-out-of-range+) 2)))
+     (cond ((or (= out-pa 0) (< out-len 32))
+            +ipc-einval+)
+           ((and (di-disc-present-p) (= (di-dma-read 0 out-pa 32) 0))
+            (setq *di-error* +di-err-none+) 1)
+           (t
+            (setq *di-error* +di-err-out-of-range+) 2)))
     (#x71                               ; DVDLowRead (decrypted from open Wii partition)
      (if (and (/= in-pa 0) (>= in-len 12) (/= out-pa 0))
          (let* ((n (gc-read32 (+ in-pa 4)))
@@ -599,6 +601,8 @@
                (progn (setq *di-error* +di-err-none+) 1)
                (progn (setq *di-error* +di-err-out-of-range+) 2)))
          +ipc-einval+))
+    (#x79                               ; DVDLowWaitForCoverClose
+     (if (di-disc-present-p) 1 +ipc-pending+))
     (#x7A                               ; DVDLowGetCoverRegister
      (when (and (/= out-pa 0) (>= out-len 4))
        (gc-write32 out-pa (aref *di-regs* 1)))
@@ -648,6 +652,13 @@
               (<= (ash (the u64 (gc-read32 (+ in-pa 4))) 2) *di-size*))
          (progn (setq *di-error* +di-err-none+) 1)
          (progn (setq *di-error* +di-err-out-of-range+) 2)))
+    (#xDA                               ; DVDLowReadDiskBca
+     (if (or (= out-pa 0) (< out-len 64))
+         +ipc-einval+
+         (progn
+           (dotimes (i 16) (gc-write32 (+ out-pa (* 4 i)) 0))
+           (gc-write8 (+ out-pa 55) 1)
+           1)))
     (#xE0                               ; DVDLowRequestError
      (when (and (/= out-pa 0) (>= out-len 4))
        (gc-write32 out-pa *di-error*))

@@ -129,6 +129,19 @@
                     ((> new-pos sz) +ipc-einval+)
                     (t (setf (aref *es-cfd-pos* cfd) new-pos) new-pos)))))))
 
+(defun es-open-content (idx)
+  (declare (type u32 idx))
+  (let ((found #xFFFFFFFF))
+    (declare (type u32 found))
+    (dotimes (i +es-max-contents+)
+      (when (and (= found #xFFFFFFFF) (= (aref *es-cfd-open* i) 0))
+        (setf (aref *es-cfd-open* i) 1
+              (aref *es-cfd-pos* i) 0
+              (aref *es-cfd-size* i) +es-content-size+
+              (aref *es-cfd-idx* i) idx)
+        (setq found i)))
+    (if (= found #xFFFFFFFF) +ipc-einval+ found)))
+
 (defun ios-es-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "handle IOS_Ioctlv on /dev/es"
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
@@ -148,20 +161,10 @@
                  *es-title-id-lo* (gc-read32 (+ in0-pa 4)))
            (ios-es-build-tmd)))
        0)
-      ((= ioctl #x09)                   ; ES_OPENCONTENT
+      ((= ioctl #x09)                   ; ES_OPENTITLECONTENT
        (if (< in-cnt 1)
            +ipc-einval+
-           (let ((idx (gc-read32 (ipc-vec-ptr vec-pa 0)))
-                 (found #xFFFFFFFF))
-             (declare (type u32 idx found))
-             (dotimes (i +es-max-contents+)
-               (when (and (= found #xFFFFFFFF) (= (aref *es-cfd-open* i) 0))
-                 (setf (aref *es-cfd-open* i) 1
-                       (aref *es-cfd-pos* i) 0
-                       (aref *es-cfd-size* i) +es-content-size+
-                       (aref *es-cfd-idx* i) idx)
-                 (setq found i)))
-             (if (= found #xFFFFFFFF) +ipc-einval+ found))))
+           (es-open-content (gc-read32 (ipc-vec-ptr vec-pa (if (>= in-cnt 3) 2 0))))))
       ((= ioctl #x0A)                   ; ES_READCONTENT
        (if (or (< in-cnt 1) (< out-cnt 1))
            +ipc-einval+
@@ -231,9 +234,17 @@
              (gc-write32 (+ out0-pa 4) *es-title-id-lo*)
              0)
            +ipc-einval+))
+      ((= ioctl #x16)                   ; ES_OPENCONTENT
+       (if (< in-cnt 1)
+           +ipc-einval+
+           (es-open-content (gc-read32 (ipc-vec-ptr vec-pa 0)))))
       ((= ioctl #x18)                   ; ES_GETCONSUMPTION (UNVERIFIED)
        (if (and (> out-cnt 0) (>= out0-len 4))
            (progn (gc-write32 out0-pa 0) 0)
+           +ipc-einval+))
+      ((= ioctl #x1C)                   ; ES_GETBOOT2VERSION
+       (if (and (> out-cnt 0) (>= out0-len 4))
+           (progn (gc-write32 out0-pa 4) 0)
            +ipc-einval+))
       ((= ioctl #x1D)                   ; ES_GETTITLEDIR -> "/title/HHHHHHHH/LLLLLLLL/data"
        (if (and (> out-cnt 0) (>= out0-len 30))
