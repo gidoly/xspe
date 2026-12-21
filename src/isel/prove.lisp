@@ -2645,10 +2645,10 @@
      other registers (:rf F n) and of memory, where ASSUME (a test, or nil)
      holds? A is the guest's side, B the host's (its float forms hold where
      their result is no NaN)"
-    (when (and *prove-poly-enabled* (prove-poly-fast a b))
-      (incf *prove-poly-hits*)
-      (return-from prove-same '(:proved)))
+    (when (and *prove-poly-enabled* (prove-poly-fast a b)) (incf *prove-poly-hits*) (return-from prove-same '(:proved)))
     (when (core::expr-trivial-same-p a b #'simp) (return-from prove-same '(:proved)))
+    (let ((mrp (lambda (s) (when (symbolp s) (let ((n (symbol-name s))) (or (host-space-read-bits n) (member n '("MEM-READ" "LE-MEM" "WMEM-READ" "SMEM-READ") :test #'string=)))))))
+      (setq a (core::hoist-mem-read-if a mrp) b (core::hoist-mem-read-if b mrp)))
     (when (and *prove-abstract-common* fields)
       (multiple-value-bind (a2 b2 assume2 n)
           (core::abstract-common-field-exprs a b assume fields #'simp
