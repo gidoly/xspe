@@ -155,32 +155,5 @@
     (format t "ucode: ax=~4,'0X~4,'0X z1=~4,'0X~4,'0X z2=~4,'0X~4,'0X~%"
             ah al zh1 zl1 (r16 #x0C005004) (r16 #x0C005006))))
 
-;; Full 10-word INIT boot: Zelda/JAudio (dram=0) queues second mail (#x88881111 or #xF3551111); AX (dram!=0) only #xDCD10000
-(defun send-mail32 (v)
-  (w16 #x0C005000 (ash v -16))
-  (w16 #x0C005002 (logand v #xFFFF)))
-(defun send-init-task (iram-addr dram-addr iram-len)
-  (send-mail32 #x80F3A001) (send-mail32 iram-addr)
-  (send-mail32 #x80F3C002) (send-mail32 dram-addr)
-  (send-mail32 #x80F3A002) (send-mail32 iram-len)
-  (send-mail32 #x80F3B002) (send-mail32 #x00000000)
-  (send-mail32 #x80F3D001) (send-mail32 #x00000010))
-(dotimes (i 16) (w16 (+ #x2000 (* i 2)) 0))
-(w16 #x0C00500A #x0180)
-(send-init-task #x00002000 #x00000000 #x00000020)
-(let ((d1h (r16 #x0C005004)) (d1l (r16 #x0C005006))
-      (z1h (r16 #x0C005004)) (z1l (r16 #x0C005006)))
-  (w16 #x200C #xF355)
-  (w16 #x0C00500A #x0180)
-  (send-init-task #x00002000 #x00000000 #x00000020)
-  (let ((d2h (r16 #x0C005004)) (d2l (r16 #x0C005006))
-        (z2h (r16 #x0C005004)) (z2l (r16 #x0C005006)))
-    (w16 #x0C00500A #x0180)
-    (send-init-task #x00002000 #x00003000 #x00000020)
-    (let ((ah (r16 #x0C005004)) (al (r16 #x0C005006))
-          (ae (r16 #x0C005004)))
-      (format t "init-full: zdef=~4,'0X~4,'0X,~4,'0X~4,'0X zf355=~4,'0X~4,'0X,~4,'0X~4,'0X ax=~4,'0X~4,'0X,empty=~4,'0X~%"
-              d1h d1l z1h z1l d2h d2l z2h z2l ah al ae))))
-
 ;; Verify no unmapped or unknown I/O accesses
 (format t "err: unmapped=~D unknown=~D~%" *gc-unmapped* *io-unknown-count*)
