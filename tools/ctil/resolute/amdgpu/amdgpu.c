@@ -129,17 +129,19 @@ int32_t CTIL_N(host_amdgpu_fence_wait)(int32_t fd, uint32_t consume, uint64_t de
 #endif
 }
 
+#if defined(__linux__) || defined(_WIN32)
+static struct {
+    void *p;
+    uint64_t size;
+} maps[AMDGPU_MAPS];
+#endif
+
 #if defined(__linux__)
 #include <fcntl.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
-
-static struct {
-    void *p;
-    uint64_t size;
-} maps[AMDGPU_MAPS];
 
 int32_t CTIL_N(host_amdgpu_open)(const char *path, int32_t n)
 {
@@ -210,6 +212,26 @@ uint32_t CTIL_N(host_amdgpu_map)(int32_t fd, uint64_t offset, uint64_t size)
     return 0;
 }
 
+void CTIL_N(host_amdgpu_unmap)(uint32_t map)
+{
+    if (map >= 1 && map <= AMDGPU_MAPS && maps[map - 1].p) {
+        munmap(maps[map - 1].p, (size_t)maps[map - 1].size);
+        maps[map - 1].p = NULL;
+        maps[map - 1].size = 0;
+    }
+}
+
+uint64_t CTIL_N(host_amdgpu_now_ns)(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+}
+#elif defined(_WIN32)
+#include "amdgpu_wddm.inc"
+#endif
+
+#if defined(__linux__) || defined(_WIN32)
 static unsigned char *map_at(uint32_t map, uint64_t off, uint64_t bytes)
 {
     static uint64_t none;
@@ -219,15 +241,6 @@ static unsigned char *map_at(uint32_t map, uint64_t off, uint64_t bytes)
         return (unsigned char *)&none;
     }
     return (unsigned char *)maps[map - 1].p + off;
-}
-
-void CTIL_N(host_amdgpu_unmap)(uint32_t map)
-{
-    if (map >= 1 && map <= AMDGPU_MAPS && maps[map - 1].p) {
-        munmap(maps[map - 1].p, (size_t)maps[map - 1].size);
-        maps[map - 1].p = NULL;
-        maps[map - 1].size = 0;
-    }
 }
 
 void CTIL_N(host_amdgpu_map_write32)(uint32_t map, uint64_t off, uint32_t v)
@@ -348,13 +361,6 @@ uint64_t CTIL_N(host_amdgpu_map_to_host)(uint32_t map, uint64_t off, uint64_t ds
             0x100000001B3ull;
     }
     return h;
-}
-
-uint64_t CTIL_N(host_amdgpu_now_ns)(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
 }
 
 uint32_t CTIL_N(host_amdgpu_is_ref)(void) { return 0; }
