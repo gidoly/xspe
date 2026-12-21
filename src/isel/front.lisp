@@ -1471,20 +1471,6 @@
                 (%cache-write file text)))
             plans))))
 
-  (defun guest-insn-complexity (insn)
-    "heuristic complexity of INSN for longest-processing-time-first worker scheduling"
-    (labels ((tree-weight (x)
-               (cond ((atom x)
-                      (if (and (symbolp x)
-                               (let ((n (symbol-name x)))
-                                 (or (member x '(vmap vsplat * fadd fsub fmul fdiv fsqrt ffma fcvt fround fcmp))
-                                     (and (>= (length n) 3) (string= n "FP-" :end1 3))
-                                     (and (>= (length n) 4) (string= n "FMA" :end1 3)))))
-                          40 1))
-                     (t (+ 1 (tree-weight (car x)) (tree-weight (cdr x)))))))
-      (+ (tree-weight (insn-canon insn))
-         (* 4 (length (insn-fields insn))))))
-
   (defparameter *auto-pair-default-limit* 900
     "the clock's stop of each instruction of an auto pair that declares none (autopair.lisp,
      *AUTO-PAIR-LIMIT*)")
@@ -1700,35 +1686,20 @@
                                                                              (host-entry host :search-tiles)
                                                                              source)
                                                                      :slots sl :files fl :narrow narrow :wide nil)))))))
-          ;; the tiles made once before the workers start, not once in each;
-          ;; defer perm-warm when per-instruction caching is active so warm runs pay 0s
           (when (> (worker-count) 1)
-            (funcall pair-source)
-            (funcall narrow-source)
+            (funcall pair-source) (funcall narrow-source)
             (unless #+ctil (let ((d (%setting "search-cache"))) (and d (plusp (length d)))) #-ctil nil
-              (let ((tiles (host-entry host :tiles nil)))
-                (when tiles (perm-warm (funcall tiles))))))
-          ;; the pair's own set is the narrow one already: one set
-          (setq narrow-source (if (or (not narrow-scalar) (eq (funcall pair-source) (funcall narrow-source)))
-                                  nil
-                                  narrow-source))
-          ;; a host's tiles that trap themselves (x86's DIV), for an instruction with trap conditions alone
-          ;; (*TRAP-GUESTS*), with memos of their own
+              (let ((tiles (host-entry host :tiles nil))) (when tiles (perm-warm (funcall tiles))))))
+          (setq narrow-source (and narrow-scalar (not (eq (funcall pair-source) (funcall narrow-source))) narrow-source))
           (let* ((trap-tiles (and (member isa *trap-guests*) (host-entry host :trap-tiles nil)))
-                 (trap-source (and trap-tiles
-                                   (let ((mine nil))
-                                     (lambda () (or mine (setq mine (append (funcall pair-source) (funcall trap-tiles))))))))
-                 (trap-memos (make-hash-table :test 'equal))
-                 (trap-port-memo (make-hash-table :test 'equal)))
-          (let* ((todo (remove-if-not (lambda (i)
-                                        (and (or (= parts 1) (= (mod (insn-index i) parts) part))
-                                             (or (null names) (member (insn-name i) names))))
+                 (trap-source (and trap-tiles (let ((mine nil)) (lambda () (or mine (setq mine (append (funcall pair-source) (funcall trap-tiles))))))))
+                 (trap-memos (make-hash-table :test 'equal)) (trap-port-memo (make-hash-table :test 'equal))
+                 (todo (remove-if-not (lambda (i) (and (or (= parts 1) (= (mod (insn-index i) parts) part))
+                                                       (or (null names) (member (insn-name i) names))))
                                       (isa-insn-list isa)))
                  (total (length todo))
-                 ;; sort longest-processing-time-first so heavy instructions start at t=0
-                 (indexed (loop for insn in todo for pos from 0 collect (cons pos insn)))
-                 (ordered (sort (copy-list indexed) #'> :key (lambda (p) (guest-insn-complexity (cdr p)))))
-                 ;; each instruction with its place in ORDERED: the instructions before it were begun
+                 (ordered (sort (loop for insn in todo for pos from 0 collect (cons pos insn))
+                                #'> :key (lambda (p) (core::expr-lpt-weight (insn-canon (cdr p)) (length (insn-fields (cdr p)))))))
                  (raw-out
                    (worker-map (lambda (x)
                                  (destructuring-bind (done pos . insn) x
@@ -1742,14 +1713,10 @@
                                           (*port-cover-memo* (if own (make-hash-table :test 'equal) *port-cover-memo*))
                                           (start *effort-used*)
                                           (r (with-effort (budget)
-                                   (let* ((*field-widths* (guest-field-widths isa insn))
-                                          (*guest-effects-why* nil)
+                                   (let* ((*field-widths* (guest-field-widths isa insn)) (*guest-effects-why* nil)
                                           (*uwidth-memo* (make-hash-table :test 'equal))
                                           (*const-range-memo* (make-hash-table :test 'equal))
                                           (*synth-cache* (make-hash-table :test 'equal))
-                                          ;; WHY: the cases SEARCH-VARIANTS drops for a write it has no plan for
-                                          ;; (:best's runs drop a case one engine misses, and keep another's), and
-                                          ;; those the front drops (a write wider than the host's, frontwide.lisp)
                                           (uncovered (and why (not (eq strategy :best)) (list nil)))
                                           (items (let ((*search-uncovered* uncovered)) (funcall front insn)))
                                           (port-memo *port-cover-memo*))
@@ -1809,7 +1776,7 @@
                                :name (lambda (x) (insn-name (cddr x)))
                                :limit limit
                                :failed (and failed (lambda (x message) (cons (cadr x) (funcall failed (insn-name (cddr x)) message)))))))
-            (mapcar #'cdr (sort raw-out #'< :key #'car))))))))))
+            (mapcar #'cdr (sort raw-out #'< :key #'car)))))))))
 
   (defun verify-guest-variant (isa host name variant samples &key slots files extra-readers addr-slots)
     "VERIFY-PLANS of VARIANT of ISA instruction NAME on HOST; a (:trap) plan's value its trap conditions"

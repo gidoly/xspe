@@ -927,23 +927,7 @@
 
   (defun simp-memo-table ()
     "the EQ table of SIMP's answers in the active context (LRU)"
-    (let* ((l *uwidth-leaf*) (f *field-widths*) (z *sized-forms*) (r *range-leaf*) (rf *range-facts*)
-           (ctxs (car *simp-memo*))
-           (head (car ctxs)))
-      (when head
-        (let ((c (car head)))
-          (when (and (eq (first c) l) (eq (second c) f) (eq (third c) z) (eq (fourth c) r) (eq (fifth c) rf))
-            (return-from simp-memo-table (cdr head)))))
-      (let ((hit (dolist (e (cdr ctxs))
-                   (let ((c (car e)))
-                     (when (and (eq (first c) l) (eq (second c) f) (eq (third c) z) (eq (fourth c) r) (eq (fifth c) rf))
-                       (return e))))))
-        (cond (hit (setf (car *simp-memo*) (cons hit (remove hit ctxs :test #'eq))) (cdr hit))
-              (t (when (>= (length ctxs) 16)
-                   (let ((old (cdr (car (last ctxs))))) (clrhash old) (simp-drop-hcons old))
-                   (setq ctxs (butlast ctxs)))
-                 (let ((tab (make-hash-table :test 'eq)))
-                   (setf (car *simp-memo*) (cons (cons (list l f z r rf) tab) ctxs)) tab))))))
+    (core::lru-ctx-table *simp-memo* *uwidth-leaf* *field-widths* *sized-forms* *range-leaf* *range-facts* #'simp-drop-hcons))
 
   (defun simp-lane-leaf (w params outer)
     "the *UWIDTH-LEAF* of a lane map's body: PARAMS are W bits, or fewer where OUTER already knows one
@@ -1007,18 +991,7 @@
     (cond ((atom x) x) ((null *simp-memo*) (simp-1 x))
           (t (let ((tab (simp-memo-table)))
                (multiple-value-bind (hit found) (gethash x tab)
-                 (if found hit
-                     (let ((val (simp-1 x)))
-                       (when (zerop (logand (hash-table-count tab) 255))
-                         (let* ((lim (min *memo-limit* 65536)) (ctxs (car *simp-memo*))
-                                (total (loop for e in ctxs sum (hash-table-count (cdr e)))))
-                           (when (>= total lim)
-                             (loop while (and (>= total lim) (cdr ctxs)) for tail = (car (last ctxs))
-                                   do (decf total (hash-table-count (cdr tail))) (clrhash (cdr tail)) (simp-drop-hcons (cdr tail))
-                                      (setq ctxs (butlast ctxs)))
-                             (setf (car *simp-memo*) ctxs)
-                             (when (>= total lim) (clrhash (cdr (car ctxs))) (simp-drop-hcons (cdr (car ctxs)))))))
-                       (setf (gethash x tab) val))))))))
+                 (if found hit (core::lru-ctx-put *simp-memo* tab x (simp-1 x) (min *memo-limit* 65536) #'simp-drop-hcons)))))))
 
   (defun simp-1 (x)
     (cond ((atom x) x)

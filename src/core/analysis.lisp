@@ -460,4 +460,63 @@
         (if (zerop next)
             (values a b assume 0)
             (values (subst-e a) (subst-e b) (subst-e assume) next)))))
+
+  (defun expr-has-float-or-unknown-p (x)
+    "True when X contains :unknown, plan wrappers, or any float operator."
+    (cond ((atom x) (eq x :unknown))
+          ((member (car x) '(:unknown %plan-node let let*
+                             fadd fsub fmul fdiv fsqrt ffma fcmp fcvt
+                             fcvt-to-int fcvt-from-int fmin fmax fsat
+                             fround fround-int fnan fneg fabs frecip frsqrt)) t)
+          (t (or (expr-has-float-or-unknown-p (car x)) (expr-has-float-or-unknown-p (cdr x))))))
+
+  (defun expr-trivial-same-p (a b simp-fn)
+    "Fast-path syntactic identity check before invoking SAT (pure non-float expressions only)."
+    (and (not (expr-has-float-or-unknown-p a))
+         (not (expr-has-float-or-unknown-p b))
+         (or (equal a b) (equal (funcall simp-fn a) (funcall simp-fn b)))))
+
+  (defun expr-lpt-weight (expr nfields)
+    "Heuristic complexity weight of EXPR + NFIELDS for longest-processing-time-first scheduling."
+    (labels ((w (x)
+               (cond ((atom x)
+                      (if (and (symbolp x)
+                               (let ((n (symbol-name x)))
+                                 (or (member x '(vmap vsplat * fadd fsub fmul fdiv fsqrt ffma fcvt fround fcmp))
+                                     (and (>= (length n) 3) (string= n "FP-" :end1 3))
+                                     (and (>= (length n) 4) (string= n "FMA" :end1 3)))))
+                          40 1))
+                     (t (+ 1 (w (car x)) (w (cdr x)))))))
+      (+ (w expr) (* 4 nfields))))
+
+  (defun lru-ctx-table (box l f z r rf drop-fn)
+    "Fast-path LRU context EQ hash table lookup in BOX = (ctxs . aux) keyed by (L F Z R RF)."
+    (let* ((ctxs (car box)) (head (car ctxs)))
+      (when head
+        (let ((c (car head)))
+          (when (and (eq (first c) l) (eq (second c) f) (eq (third c) z) (eq (fourth c) r) (eq (fifth c) rf))
+            (return-from lru-ctx-table (cdr head)))))
+      (let ((hit (dolist (e (cdr ctxs))
+                   (let ((c (car e)))
+                     (when (and (eq (first c) l) (eq (second c) f) (eq (third c) z) (eq (fourth c) r) (eq (fifth c) rf))
+                       (return e))))))
+        (cond (hit (setf (car box) (cons hit (remove hit ctxs :test #'eq))) (cdr hit))
+              (t (when (>= (length ctxs) 16)
+                   (let ((old (cdr (car (last ctxs))))) (clrhash old) (when drop-fn (funcall drop-fn old)))
+                   (setq ctxs (butlast ctxs)))
+                 (let ((tab (make-hash-table :test 'eq)))
+                   (setf (car box) (cons (cons (list l f z r rf) tab) ctxs)) tab))))))
+
+  (defun lru-ctx-put (box tab key val lim drop-fn)
+    "Store KEY->VAL in TAB of BOX, checking global entry cap LIM every 256 inserts."
+    (when (zerop (logand (hash-table-count tab) 255))
+      (let* ((ctxs (car box))
+             (total (loop for e in ctxs sum (hash-table-count (cdr e)))))
+        (when (>= total lim)
+          (loop while (and (>= total lim) (cdr ctxs)) for tail = (car (last ctxs))
+                do (decf total (hash-table-count (cdr tail))) (clrhash (cdr tail))
+                   (when drop-fn (funcall drop-fn (cdr tail))) (setq ctxs (butlast ctxs)))
+          (setf (car box) ctxs)
+          (when (>= total lim) (clrhash (cdr (car ctxs))) (when drop-fn (funcall drop-fn (cdr (car ctxs))))))))
+    (setf (gethash key tab) val))
 )

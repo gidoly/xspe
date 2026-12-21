@@ -2634,26 +2634,7 @@
                                                        (= ,v1 ,v2))))))
           (values a2 b2 vars (and same `(and ,@same)))))))
 
-  (defun prove-has-float-or-unknown-p (x)
-    "true when X contains :unknown, plan wrappers, or any float operator (which needs float lemmas/sampling)"
-    (cond ((atom x) (eq x :unknown))
-          ((member (car x) '(:unknown %plan-node let let*
-                             fadd fsub fmul fdiv fsqrt ffma fcmp fcvt
-                             fcvt-to-int fcvt-from-int fmin fmax fsat
-                             fround fround-int fnan fneg fabs frecip frsqrt))
-           t)
-          (t (or (prove-has-float-or-unknown-p (car x))
-                 (prove-has-float-or-unknown-p (cdr x))))))
-
-  (defun prove-trivial-same-p (a b)
-    "fast-path syntactic identity check before invoking SAT (pure non-float expressions only)"
-    (and (not (prove-has-float-or-unknown-p a))
-         (not (prove-has-float-or-unknown-p b))
-         (or (equal a b) (equal (simp a) (simp b)))))
-
-  (defvar *prove-abstract-common* t
-    "When non-nil, PROVE-SAME first tries abstracting large common pure field expressions
-     (e.g. bitmask/immediate decoders identical on guest and host) to bounded fresh inputs.")
+  (defvar *prove-abstract-common* t)
 
   (defun prove-same (a b &key fields (reg-width 64) slots assume (isa *prove-isa*))
     "-> (:proved), (:refuted counterexample [:values (a b)] [:fed forms]
@@ -2667,20 +2648,16 @@
     (when (and *prove-poly-enabled* (prove-poly-fast a b))
       (incf *prove-poly-hits*)
       (return-from prove-same '(:proved)))
-    (when (prove-trivial-same-p a b)
-      (return-from prove-same '(:proved)))
+    (when (core::expr-trivial-same-p a b #'simp) (return-from prove-same '(:proved)))
     (when (and *prove-abstract-common* fields)
       (multiple-value-bind (a2 b2 assume2 n)
-          (core::abstract-common-field-exprs
-           a b assume fields #'simp
-           (and (fboundp 'field-immediate-range)
-                (lambda (e fs) (let ((*field-widths* fs)) (field-immediate-range e)))))
+          (core::abstract-common-field-exprs a b assume fields #'simp
+                                             (and (fboundp 'field-immediate-range)
+                                                  (lambda (e fs) (let ((*field-widths* fs)) (field-immediate-range e)))))
         (when (> n 0)
           (let* ((*prove-abstract-common* nil)
-                 (r (prove-same a2 b2 :fields fields :reg-width reg-width :slots slots
-                                :assume assume2 :isa isa)))
-            (when (eq (car r) :proved)
-              (return-from prove-same r))))))
+                 (r (prove-same a2 b2 :fields fields :reg-width reg-width :slots slots :assume assume2 :isa isa)))
+            (when (eq (car r) :proved) (return-from prove-same r))))))
     (labels ((miter-result (context)
              (let ((lemma (host-float-lemma context))
                    (failed (and *prove-exact*

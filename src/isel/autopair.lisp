@@ -208,28 +208,24 @@
            (combined
              (guest-search isa host :names todo :why t :seeds seeds :strategy strategy
                            :slots slots :files files :extra-readers extra-readers
-                           :fpr-compat fpr-compat :addr-slots addr-slots
-                           :narrow-scalar narrow-scalar
+                           :fpr-compat fpr-compat :addr-slots addr-slots :narrow-scalar narrow-scalar
                            :limit *auto-pair-limit* :budget *auto-pair-budget*
-                           :failed (lambda (name message)
-                                     (list :refused name (auto-pair-reason name message)))
-                           :post-fn (lambda (insn found-entry)
+                           :failed (lambda (name message) (list :refused name (auto-pair-reason name message)))
+                           :post-fn (lambda (insn fe)
                                       (declare (ignore insn))
-                                      (if (eq (second found-entry) :refused)
-                                          (list :refused (first found-entry) (third found-entry))
-                                          (let* ((uncov (and (eq (second found-entry) :uncovered) (third found-entry)))
-                                                 (e (if uncov (cons (first found-entry) (cdddr found-entry)) found-entry))
+                                      (if (eq (second fe) :refused)
+                                          (list :refused (first fe) (third fe))
+                                          (let* ((uncov (and (eq (second fe) :uncovered) (third fe)))
+                                                 (e (if uncov (cons (first fe) (cdddr fe)) fe))
                                                  (r (with-effort (*auto-pair-budget*)
                                                       (auto-pair-check isa host e :slots slots :files files
-                                                                       :extra-readers extra-readers
-                                                                       :fpr-compat fpr-compat
-                                                                       :addr-slots addr-slots)))
-                                                 (res (if (eq r :past-budget)
-                                                          (list (first e) nil
-                                                                (list (format nil "past the effort budget of ~D check steps"
-                                                                              *auto-pair-budget*)) nil)
-                                                          r)))
-                                            (list :checked res uncov))))))
+                                                                       :extra-readers extra-readers :fpr-compat fpr-compat
+                                                                       :addr-slots addr-slots))))
+                                            (list :checked
+                                                  (if (eq r :past-budget)
+                                                      (list (first e) nil (list (format nil "past the effort budget of ~D check steps" *auto-pair-budget*)) nil)
+                                                      r)
+                                                  uncov))))))
            (refused nil)
            (plans nil))
       (dolist (item combined)
