@@ -9,7 +9,7 @@
 (declaim
   (type (simple-array (unsigned-byte 64) (16)) *pcie-cfg-key*)
   (type (simple-array (unsigned-byte 32) (16)) *pcie-cfg-val*)
-  (type (unsigned-byte 32) *pcie-cfg-n* *pcie-dma-en* *pcie-log-ev* *pcie-fn-ev*))
+  (type (unsigned-byte 32) *pcie-cfg-n* *pcie-dma-en* *pcie-log-ev* *pcie-fn-ev* *pcie-irq-ev*))
 
 (defparameter *pcie-cfg-key* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *pcie-cfg-val* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -17,15 +17,26 @@
 (defparameter *pcie-dma-en* 0)
 (defparameter *pcie-log-ev* event-max)
 (defparameter *pcie-fn-ev* event-max)
+(defparameter *pcie-irq-ev* event-max)
 
 (defun pcie-reset ()
   "reset pcie HLE state at boot (services-reset, hooks.lisp)"
   (setq *pcie-cfg-n* 0 *pcie-dma-en* 0
-        *pcie-log-ev* event-max *pcie-fn-ev* event-max)
+        *pcie-log-ev* event-max *pcie-fn-ev* event-max *pcie-irq-ev* event-max)
   (dotimes (i +pcie-cfg-max+)
     (setf (aref *pcie-cfg-key* i) 0
           (aref *pcie-cfg-val* i) 0))
   nil)
+
+(defmacro pcie-give-event (slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles ,h))))))
 
 (defun pcie-cfg-key (func off)
   (declare (type (unsigned-byte 32) func off))
@@ -191,7 +202,10 @@
 (defipc-command "nn::pcie::detail::ISession" 20 "GetIrqEvent"
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (pcie-give-event *pcie-irq-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::pcie::detail::ISession" 21 "SetAspmEnable"
   :args ((in-raw (bytes #x8 8)))

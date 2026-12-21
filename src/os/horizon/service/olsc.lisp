@@ -12,9 +12,25 @@
 
 (defconstant rc-account-membership-required #x27F27C)
 
+(declaim
+  (type (unsigned-byte 32) *olsc-native-ev*))
+
+(defparameter *olsc-native-ev* event-max)
+
 (defun olsc-reset ()
   "reset olsc HLE state at boot (services-reset, hooks.lisp)"
+  (setq *olsc-native-ev* event-max)
   nil)
+
+(defmacro olsc-give-event (slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles ,h))))))
 
 (defun olsc-check (self uid)
   "check that session SELF was initialized and UID is non-zero -> rc-ok or error"
@@ -148,7 +164,10 @@
 
 (defipc-command "nn::olsc::srv::INativeHandleHolder" 0 "GetNativeHandle"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (olsc-give-event *olsc-native-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::olsc::srv::IOlscServiceForApplication" 15 "SetCustomData"
   :args ((in-raw (bytes #x10 8)))

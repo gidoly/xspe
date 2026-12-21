@@ -4,6 +4,28 @@
 
 (in-package :os.horizon.service)
 
+(declaim
+  (type (unsigned-byte 32) *ndrm-la-cmd37-ev* *ndrm-la-cmd45-ev* *ndrm-lu-cmd1000-ev*))
+
+(defparameter *ndrm-la-cmd37-ev* event-max)
+(defparameter *ndrm-la-cmd45-ev* event-max)
+(defparameter *ndrm-lu-cmd1000-ev* event-max)
+
+(defun ndrm-reset ()
+  "reset ndrm HLE state at boot (services-reset, hooks.lisp)"
+  (setq *ndrm-la-cmd37-ev* event-max *ndrm-la-cmd45-ev* event-max *ndrm-lu-cmd1000-ev* event-max)
+  nil)
+
+(defmacro ndrm-give-event (slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles ,h))))))
+
 (defipc-interface "nn::ndrm::low::detail::INdrmLowAdminInterface" :prefix "si-ndrm-indrmlowad" :services ("ndrm:la") :fallback "stub_ok")
 (defipc-interface "nn::ndrm::low::detail::INdrmLowUserInterface" :prefix "si-ndrm-indrmlowus" :services ("ndrm:lu") :fallback "stub_ok")
 
@@ -190,7 +212,10 @@
 (defipc-command "nn::ndrm::low::detail::INdrmLowAdminInterface" 37 "Cmd37"
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (ndrm-give-event *ndrm-la-cmd37-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::ndrm::low::detail::INdrmLowAdminInterface" 38 "Cmd38"
   :args ((in-raw (bytes #x8 8)))
@@ -231,7 +256,10 @@
 (defipc-command "nn::ndrm::low::detail::INdrmLowAdminInterface" 45 "Cmd45"
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (ndrm-give-event *ndrm-la-cmd45-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::ndrm::low::detail::INdrmLowAdminInterface" 46 "Cmd46"
   :args ((in-raw (bytes #x8 8)))
@@ -296,7 +324,10 @@
 (defipc-command "nn::ndrm::low::detail::INdrmLowUserInterface" 1000 "Cmd1000"
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (ndrm-give-event *ndrm-lu-cmd1000-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::ndrm::low::detail::INdrmLowUserInterface" 8000 "Cmd8000"
   rc-ok)

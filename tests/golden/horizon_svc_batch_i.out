@@ -205,6 +205,17 @@ clkrst imm GetClkrstStateTableUpdateEvent: 0 handles 30800E
 dauth GetInactiveElicenseUsedEvent: 0 handles 31000F
 fatalsrv GetFatalEvent: 0 handles 318010
 ok: acc/apm/arp/clkrst/dauth/fatalsrv persistent events
+ndrm la Cmd37: 0 handles 36800A
+ndrm la Cmd45: 0 handles 37000B
+ndrm lu Cmd1000: 0 handles 37800C
+notifica GetSystemEvent: 0 handles 38000D
+nv GetEventHandle: 0 handles 38800E
+olsc GetNativeHandle: 0 handles 39000F
+pcie GetIrqEvent: 0 handles 398010
+powctl GetAlertEvent: 0 handles 3A0011
+profiler GetSystemEvent: 0 handles 3A8012
+psm GetBatteryChargeCalibratedEvent: 0 handles 3B0013
+ok: ndrm/notifica/nv/olsc/pcie/powctl/profiler/psm persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown

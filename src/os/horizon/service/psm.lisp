@@ -10,7 +10,7 @@
 
 (declaim
   (type (unsigned-byte 8) *si-psm-charging-en* *si-psm-fast-chg* *si-psm-power-emu* *si-psm-vdd50-en* *si-psm-vdd50-state*)
-  (type (unsigned-byte 32) *si-psm-ctrl-power-refs* *psm-info-ev*)
+  (type (unsigned-byte 32) *si-psm-ctrl-power-refs* *psm-info-ev* *psm-cal-ev*)
   (type (simple-array (unsigned-byte 32) (128)) *psm-ses-ev*)
   (type (simple-array (unsigned-byte 8) (128)) *psm-ses-charger-en* *psm-ses-supply-en* *psm-ses-volt-en* *psm-ses-cmd5-en*)
 )
@@ -22,6 +22,7 @@
 (defparameter *si-psm-vdd50-state* 0)
 (defparameter *si-psm-ctrl-power-refs* 0)
 (defparameter *psm-info-ev* event-max)
+(defparameter *psm-cal-ev* event-max)
 (defparameter *psm-ses-ev* (make-array 128 :element-type '(unsigned-byte 32) :initial-element event-max))
 (defparameter *psm-ses-charger-en* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *psm-ses-supply-en* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -32,12 +33,22 @@
   "reset psm batch HLE state at boot (services-reset, hooks.lisp)"
   (setq *si-psm-charging-en* 1 *si-psm-fast-chg* 1 *si-psm-power-emu* 0
         *si-psm-vdd50-en* 0 *si-psm-vdd50-state* 0 *si-psm-ctrl-power-refs* 0
-        *psm-info-ev* event-max)
+        *psm-info-ev* event-max *psm-cal-ev* event-max)
   (dotimes (i obj-max)
     (setf (aref *psm-ses-ev* i) event-max
           (aref *psm-ses-charger-en* i) 0 (aref *psm-ses-supply-en* i) 0
           (aref *psm-ses-volt-en* i) 0 (aref *psm-ses-cmd5-en* i) 0))
   nil)
+
+(defmacro psm-give-event (slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles ,h))))))
 
 (defun psm-notify-supply-change ()
   "signal info event and any IPsmSession subscribed to power-supply changes"
@@ -111,7 +122,10 @@
 
 (defipc-command "nn::psm::IPsmServer" 18 "GetBatteryChargeCalibratedEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (psm-give-event *psm-cal-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::psm::IPsmServer" 19 "Cmd19"
   rc-ok)

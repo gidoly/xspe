@@ -7,21 +7,37 @@
 (declaim
   (type (unsigned-byte 16) *sh-notif-alarm-id*)
   (type (unsigned-byte 64) *notifa-pid* *sh-notif-pres0* *sh-notif-pres1*)
+  (type (unsigned-byte 32) *notifica-sys-ev*)
 )
 
 (defparameter *notifa-pid* 0)
 (defparameter *sh-notif-alarm-id* 0)
 (defparameter *sh-notif-pres0* 0)
 (defparameter *sh-notif-pres1* 0)
+(defparameter *notifica-sys-ev* event-max)
 
 (defun notifica-reset ()
   "reset notifica batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *notifa-pid* 0 *sh-notif-alarm-id* 0 *sh-notif-pres0* 0 *sh-notif-pres1* 0)
+  (setq *notifa-pid* 0 *sh-notif-alarm-id* 0 *sh-notif-pres0* 0 *sh-notif-pres1* 0
+        *notifica-sys-ev* event-max)
   nil)
+
+(defmacro notifica-give-event (slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles ,h))))))
 
 (defipc-command "nn::notification::server::INotificationSystemEventAccessor" 0 "GetSystemEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (notifica-give-event *notifica-sys-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::notification::server::INotificationServices" 520 "ListAlarmSettings"
   :buffers ((buf0 #x6))

@@ -119,6 +119,9 @@
   (dp2hdmi-reset)
   (cec-reset)
   (fgm-reset)
+  (ndrm-reset)
+  (nv-reset)
+  (profiler-reset)
   nil)
 
 (defun services-timers (now)
