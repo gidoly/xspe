@@ -4,33 +4,11 @@
 ;;;; Method: costed tree tiling [BURS88], dynamic programming [AGT89], rewrites as
 ;;;; equality axioms [DENALI02]; see docs/refs.md.
 ;;;;
-;;;; MATCH.LISP finds a single host operation with the same meaning. Most guest
-;;;; operations need several ("compare, then select all-ones or zero", "not,
-;;;; then and"). COVER covers the body of a guest operation with host
-;;;; operation tiles, which a pair's front-end (src/isel/<guest><host>.lisp)
-;;;; supplies:
-;;;;
-;;;;  - a tile is one host operation instance: its body (an expression over
-;;;;    its operands, in the core vocabulary), a kind for its result and for
-;;;;    each operand (a lane kind such as :u32 or :bool, a register kind such
-;;;;    as :i64, an immediate's range);
-;;;;  - a pattern variable may bind any subtree, which is then covered in turn
-;;;;    with the operand's kind;
-;;;;  - the guest's registers and immediates are free leaves (an immediate
-;;;;    becomes a constant operand);
-;;;;  - the cheapest cover wins (*TILE-COST*: the build-time cost model of the
-;;;;    host, docs/cost.md, in cost units), memoised per subtree.
-;;;;
-;;;; Rewrites (DEFREWRITE) are identities of the core vocabulary that let a
-;;;; guest form be covered by operations of a different shape, such as
-;;;; (carry-out w a b) = (b2i (< (wrap w (+ a b)) a)) where a fits in w bits
-;;;; (DEFREWRITE's :widths). Each is
-;;;; checked on sample values by tests/isel (ECL and ctil), so a wrong rule
-;;;; cannot hide: COVER tries a node as written, then each rewrite of it.
-;;;;
-;;;; One rewrite makes conditions explicit: a guest (if TEST a b) is read as
-;;;; (if (= (b2i TEST) 1) a b), the shape of a select on a boolean lane, so
-;;;; that TEST is covered by a comparison returning a boolean lane.
+;;;; MATCH.LISP finds one host operation; COVER tiles guest bodies with host
+;;;; operations from src/isel/<guest><host>.lisp (tile body/kinds, pattern
+;;;; variables, free register/immediate leaves), cheapest (*TILE-COST*) first.
+;;;; DEFREWRITE identities, sample-checked by tests/isel, let COVER try a node
+;;;; as written then each rewrite; (if TEST a b) is read as a boolean select.
 
 (in-package :isel)
 
@@ -298,26 +276,31 @@
           (setq *rewrite-index* (list *rewrites* opens table (nreverse any)))))
       *rewrite-index*))
 
+  (defvar *rewrites-memo* (cons nil nil))
+
   (defun rewrites-of (expr)
     "the forms EXPR rewrites to: those of the rewrites whose pattern binds EXPR (REWRITE-APPLIES), in the
      order of *REWRITES*, matched as one batch (BATCH-MATCH)"
     (let* ((index (rewrite-index))
-           (mine (and (consp expr) (symbolp (car expr)) (listp (cdr (last expr)))
-                      (gethash (cons (car expr) (length expr)) (third index))))
-           (hits (sort (batch-match (list mine (fourth index)) expr :rewrite) #'< :key (lambda (h) (car (first (car h)))))))
-      (loop for (e . answer) in hits
-            for b = (destructuring-bind (name vars pattern replacement &optional widths) (cdr (first e))
-                      (declare (ignore name replacement))
-                      (cond ((eq answer :ask) (rewrite-applies vars pattern widths expr))
-                            ((or (null widths)
-                                 (rewrite-widths-hold-p
-                                  widths
-                                  (lambda (v) (let ((x (cdr (assoc v answer)))) (and (integerp x) x)))
-                                  (lambda (v) (uwidth (cdr (assoc v answer))))))
-                             answer)
-                            (t :fail)))
-            unless (eq b :fail)
-              collect (sublis b (fourth (cdr (first e)))))))
+           (tab (core::ctx-memo-table *rewrites-memo* (list index *uwidth-leaf* *field-widths* *sized-forms* *range-leaf* *range-facts* *static-p* *branch-facts*) 4096)))
+      (multiple-value-bind (hit found) (gethash expr tab) (when found (return-from rewrites-of hit)))
+      (let* ((mine (and (consp expr) (symbolp (car expr)) (listp (cdr (last expr)))
+                        (gethash (cons (car expr) (length expr)) (third index))))
+             (hits (sort (batch-match (list mine (fourth index)) expr :rewrite) #'< :key (lambda (h) (car (first (car h))))))
+             (res (loop for (e . answer) in hits
+                        for b = (destructuring-bind (name vars pattern replacement &optional widths) (cdr (first e))
+                                  (declare (ignore name replacement))
+                                  (cond ((eq answer :ask) (rewrite-applies vars pattern widths expr))
+                                        ((or (null widths)
+                                             (rewrite-widths-hold-p
+                                              widths
+                                              (lambda (v) (let ((x (cdr (assoc v answer)))) (and (integerp x) x)))
+                                              (lambda (v) (uwidth (cdr (assoc v answer))))))
+                                         answer)
+                                        (t :fail)))
+                        unless (eq b :fail)
+                          collect (sublis b (fourth (cdr (first e)))))))
+        (setf (gethash expr tab) res) res)))
 
   (defun rewrite-normal (expr names)
     "EXPR with the rewrites NAMES applied bottom-up wherever they match (the
@@ -398,7 +381,9 @@
      non-revalidating retry), else in MEMO's *COVER-SCRATCH* with the still-pending ancestors it met"
     (let ((deps (and *cover-cycle-keys* (merge-cycle-keys *cover-cycle-keys* nil))))
       (cond ((and (null deps) (or (not *cover-cycle*) *cover-revalidate*))
-             (setf (gethash key memo) (cons cost plan)))
+             (let ((res (cons cost plan)) (eqm (gethash :eq-cache memo)))
+               (setf (gethash key memo) res)
+               (when eqm (push (cons (second key) res) (gethash (first key) eqm)))))
             (t
              (remhash key memo)
              (unless (and (null cost) *cover-retry-cycles*)
@@ -1173,18 +1158,20 @@
                    b)))
         (if (or (eq b :fail) (null guard) (guard-false-p (sublis b guard))) b :fail))))
 
+  (defvar *tile-matches-memo* (cons nil nil))
+
   (defun tile-matches (expr kind)
     "((tile . bindings) ...): the tiles of result KIND that match EXPR (TILE-MATCH), in the order of
-     TILE-BUCKETS, matched as one batch (BATCH-MATCH): the match of each candidate reads EXPR, the tile
-     and the pair's hooks alone, never a cover or what the match of another candidate left, so the
-     items may be matched in any order with the same answers. COVER-1 then covers each match's
-     operands in this order, and a later match replaces the best only where it is better
-     (COVER-BETTER-P): of two equal covers the first tile in this order wins, a canonical order that no
-     match changes"
-    (loop for (e . answer) in (batch-match (tile-buckets expr kind) expr kind)
-          for b = (tile-match (first e) expr answer)
-          unless (eq b :fail)
-            collect (cons (first e) b)))
+     TILE-BUCKETS, matched as one batch (BATCH-MATCH)."
+    (let* ((tiles (canonical-tiles (funcall *tile-source*)))
+           (tab (core::ctx-memo-table *tile-matches-memo* (list tiles *unify-hook* *uwidth-leaf* *field-widths* *sized-forms* *range-leaf* *range-facts* *static-p* *branch-facts*) 8192))
+           (k (cons expr kind)))
+      (multiple-value-bind (hit found) (gethash k tab) (when found (return-from tile-matches hit)))
+      (let ((res (loop for (e . answer) in (batch-match (tile-buckets expr kind) expr kind)
+                       for b = (tile-match (first e) expr answer)
+                       unless (eq b :fail)
+                         collect (cons (first e) b))))
+        (setf (gethash k tab) res) res)))
 
   (defun cover-1 (expr kind leaves memo)
     (when (and (consp kind) (not (eq (car kind) :rf))
@@ -1194,6 +1181,9 @@
             (let ((lp (list :leaf expr)))
               (values (if *plan-cost* (funcall *plan-cost* lp kind) (if *leaf-cost* (funcall *leaf-cost* expr kind) 0)) lp))
             (values nil nil))))
+    (let* ((eqm (or (gethash :eq-cache memo) (setf (gethash :eq-cache memo) (make-hash-table :test 'eq))))
+           (eh (assoc kind (gethash expr eqm) :test #'equal)))
+      (when eh (return-from cover-1 (values (cadr eh) (cddr eh)))))
     (let ((key (list expr kind)))
       (multiple-value-bind (hit found) (gethash key memo)
         (when found
@@ -1201,6 +1191,7 @@
             (setq *cover-cycle* t)
             (pushnew hit *cover-cycle-keys* :test #'eq)
             (return-from cover-1 (values nil nil)))
+          (push (cons kind hit) (gethash expr (gethash :eq-cache memo)))
           (return-from cover-1 (values (car hit) (cdr hit)))))
       ;; a node the cover computes: work an effort budget counts (core's EFFORT-CHECK, worker.lisp)
       (effort-check)
@@ -1241,10 +1232,9 @@
           ;; an immediate that does not fit; a register of an operand file (a kind (:rf F w), host.lisp) is
           ;; covered by tiles as a GPR is
           (when (and (consp kind) (not (eq (car kind) :rf)) (null best))
-            (setf (car pending) nil
-                  (gethash key memo) (cons nil nil)
-                  *cover-cycle* outer
-                  *cover-cycle-keys* outer-keys)
+            (let ((res (cons nil nil)) (eqm (gethash :eq-cache memo)))
+              (setf (car pending) nil (gethash key memo) res *cover-cycle* outer *cover-cycle-keys* outer-keys)
+              (when eqm (push (cons kind res) (gethash expr eqm))))
             (return-from cover-1 (values nil nil)))
           ;; a choice made when the instruction is translated
           (when (and (null best) *static-p* (consp expr) (eq (car expr) 'if) (= (length expr) 4)

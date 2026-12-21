@@ -520,6 +520,15 @@
           (when (>= total lim) (clrhash (cdr (car ctxs))) (when drop-fn (funcall drop-fn (cdr (car ctxs))))))))
     (setf (gethash key tab) val))
 
+  (defun ctx-memo-table (box ctx &optional (cap 4096))
+    "Return EQUAL hash table in BOX = (ctx . tab), clearing it when CTX differs (elementwise EQ) or count >= CAP."
+    (let ((old (car box)) (tab (cdr box)))
+      (unless (and tab (= (length old) (length ctx)) (every #'eq old ctx))
+        (if tab (clrhash tab) (setq tab (make-hash-table :test 'equal)))
+        (setf (car box) ctx (cdr box) tab))
+      (when (>= (hash-table-count tab) cap) (clrhash tab))
+      tab))
+
   (export '(cover-dag-dp))
 
   (defun cover-dag-dp (nslots leaves edges &key (max-rounds 64))
