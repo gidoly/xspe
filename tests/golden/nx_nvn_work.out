@@ -24,6 +24,7 @@ nvn: DLSS is work of the Switch 2's GPU: not run
 nvn: the acceleration structures are for ray tracing, which is not described: not run
 ok MSAA 4x ClearTexture sample-scaled dimensions and rect: (32 16 8 4 8 4)
 ok MSAA 4x Downsample resolved pixels (0,0) (4,2) (7,3) (15,7): (2684354817 2684355849 2684356367 2684358431)
+ok 1D-array ClearTexture remaps (y,h)->(z,d) and clamps height=1: (2 T T 4 0 16 1)
 ok tfb begin writes stride and zeroes counters: (16 0 0 0 0 1)
 ok tfb resume restores counters and enables output: (1 96 32 64 128)
 ok tfb end disables output and draw writes vertex count: (0 0 6)
