@@ -1,0 +1,8 @@
+gt-attach: n 16 rpt 20 flags 02 bat C8
+gt-id: n 31 rpt 21 se 50 id 00/00/A4/20/01/03
+gt-32: n 20 rpt 32 btns 0000 ext E8/D4/00/EF/AB/EF
+ccp-attach: n 16 rpt 20 flags 02 bat C8
+ccp-id: n 31 rpt 21 se 50 id 01/00/A4/20/01/01
+ccp-32: n 20 rpt 32 btns 0000 ext A0/20/10/00/FF/FF
+bt-guitar-done: close 0 unknown 0 unmapped 0
+[exit 0]

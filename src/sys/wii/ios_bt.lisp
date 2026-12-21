@@ -37,13 +37,14 @@
                *wm-spk-bytes*)
          (type u16 *bt-ctrl-scid* *bt-intr-scid* *wm-buttons* *wm-cc-btns*
                *wm-mp-yaw* *wm-mp-roll* *wm-mp-pitch*
-               *wm-bb-tr* *wm-bb-br* *wm-bb-tl* *wm-bb-bl*)
+               *wm-bb-tr* *wm-bb-br* *wm-bb-tl* *wm-bb-bl*
+               *wm-gt-btns*)
          (type u8 *bt-intr-pending* *bt-acl-pending* *bt-connected*
                *bt-l2cap-ident* *wm-rumble* *wm-leds* *wm-cont*
                *wm-mode* *wm-ir-en* *wm-spk-en* *wm-spk-mute*
                *wm-ext-type* *wm-ext-init* *wm-ext-sx* *wm-ext-sy* *wm-ext-cz*
                *wm-cc-lx* *wm-cc-ly* *wm-cc-rx* *wm-cc-ry* *wm-cc-lt* *wm-cc-rt*
-               *wm-mp-active*))
+               *wm-mp-active* *wm-gt-sx* *wm-gt-sy* *wm-gt-whammy*))
 
 (defparameter *bt-evt-buf* (make-array 1024 :element-type 'u8 :initial-element 0))
 (defparameter *bt-evt-len* (make-array 16 :element-type 'u8 :initial-element 0))
@@ -100,6 +101,10 @@
 (defparameter *wm-bb-br* #x0800)
 (defparameter *wm-bb-tl* #x0800)
 (defparameter *wm-bb-bl* #x0800)
+(defparameter *wm-gt-sx* 32)
+(defparameter *wm-gt-sy* 32)
+(defparameter *wm-gt-whammy* 0)
+(defparameter *wm-gt-btns* #xFFFF)
 (defparameter *wm-ir-regs* (make-array 64 :element-type 'u8 :initial-element 0))
 
 (defun bt-init-wm-eeprom ()
@@ -142,7 +147,8 @@
         *wm-cc-lx* #x20 *wm-cc-ly* #x20 *wm-cc-rx* #x10 *wm-cc-ry* #x10
         *wm-cc-lt* 0 *wm-cc-rt* 0 *wm-cc-btns* #xFFFF
         *wm-mp-active* 0 *wm-mp-yaw* #x1F7F *wm-mp-roll* #x1F7F *wm-mp-pitch* #x1F7F
-        *wm-bb-tr* #x0800 *wm-bb-br* #x0800 *wm-bb-tl* #x0800 *wm-bb-bl* #x0800)
+        *wm-bb-tr* #x0800 *wm-bb-br* #x0800 *wm-bb-tl* #x0800 *wm-bb-bl* #x0800
+        *wm-gt-sx* 32 *wm-gt-sy* 32 *wm-gt-whammy* 0 *wm-gt-btns* #xFFFF)
   (bt-reset-wm-link)
   (dotimes (i 10)
     (setf (aref *wm-spk-regs* i) 0))
@@ -578,10 +584,11 @@
   nil)
 
 (defun bt-classic-reg-read (roff)
-  "read one byte from Classic Controller register offset ROFF (0x00..0xFF)"
+  "read one byte from Classic Controller / Classic Controller Pro register offset ROFF (0x00..0xFF)"
   (declare (type u8 roff))
   (cond
-    ((= roff #xFA) #x00) ((= roff #xFB) #x00)
+    ((= roff #xFA) (if (= *wm-ext-type* 6) #x01 #x00))
+    ((= roff #xFB) #x00)
     ((= roff #xFC) #xA4) ((= roff #xFD) #x20)
     ((= roff #xFE) #x01) ((= roff #xFF) #x01)
     ;; Calibration block 0x20..0x2F: LX/LY (FC,04,80), RX/RY (F8,08,80), pad (00,00), sum=0x600 -> 55/AA
@@ -665,6 +672,35 @@
                  (t #x28)))))
     (t 0)))
 
+(defun ios-bt-set-guitar (sx sy whammy btns)
+  "set virtual Guitar Hero 3 Guitar stick (SX/SY 6-bit), whammy bar (5-bit), and active-low BTNS (16-bit)"
+  (declare (type u8 sx sy whammy) (type u16 btns))
+  (setq *wm-gt-sx* (logand sx #x3F)
+        *wm-gt-sy* (logand sy #x3F)
+        *wm-gt-whammy* (logand whammy #x1F)
+        *wm-gt-btns* (logand btns #xFFFF))
+  nil)
+
+(defun bt-write-guitar-ext (off)
+  "write 6-byte unencrypted Guitar Hero 3 Guitar payload into *BT-ACL-TMP* at OFF (UNVERIFIED live)"
+  (declare (type u32 off))
+  (setf (aref *bt-acl-tmp* (+ off 0)) (logior #xC0 (logand *wm-gt-sx* #x3F))
+        (aref *bt-acl-tmp* (+ off 1)) (logior #xC0 (logand *wm-gt-sy* #x3F))
+        (aref *bt-acl-tmp* (+ off 2)) #x00
+        (aref *bt-acl-tmp* (+ off 3)) (logior #xE0 (logand *wm-gt-whammy* #x1F))
+        (aref *bt-acl-tmp* (+ off 4)) (logand (ash *wm-gt-btns* -8) #xFF)
+        (aref *bt-acl-tmp* (+ off 5)) (logand *wm-gt-btns* #xFF))
+  nil)
+
+(defun bt-guitar-reg-read (roff)
+  "read one byte from Guitar Hero 3 Guitar register offset ROFF (0x00..0xFF; UNVERIFIED live)"
+  (declare (type u8 roff))
+  (cond
+    ((= roff #xFA) #x00) ((= roff #xFB) #x00)
+    ((= roff #xFC) #xA4) ((= roff #xFD) #x20)
+    ((= roff #xFE) #x01) ((= roff #xFF) #x03)
+    (t 0)))
+
 (defun bt-push-input-report-raw (buttons)
   "enqueue a Wiimote HID input report for the active *WM-MODE* with core BUTTONS"
   (declare (type u16 buttons))
@@ -690,7 +726,9 @@
                ((= *wm-ext-type* 2) (bt-write-classic-ext 12))
                ((and (= *wm-ext-type* 3) (= *wm-mp-active* 1))
                 (bt-write-motionplus-ext 12))
-               ((= *wm-ext-type* 4) (bt-write-balance-board-ext 12 8)))
+               ((= *wm-ext-type* 4) (bt-write-balance-board-ext 12 8))
+               ((= *wm-ext-type* 5) (bt-write-guitar-ext 12))
+               ((= *wm-ext-type* 6) (bt-write-classic-ext 12)))
          (setq plen 12))
         ((= mode #x33)
          (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
@@ -703,7 +741,9 @@
                ((= *wm-ext-type* 2) (bt-write-classic-ext 15))
                ((and (= *wm-ext-type* 3) (= *wm-mp-active* 1))
                 (bt-write-motionplus-ext 15))
-               ((= *wm-ext-type* 4) (bt-write-balance-board-ext 15 8)))
+               ((= *wm-ext-type* 4) (bt-write-balance-board-ext 15 8))
+               ((= *wm-ext-type* 5) (bt-write-guitar-ext 15))
+               ((= *wm-ext-type* 6) (bt-write-classic-ext 15)))
          (setq plen 23))
         ((= mode #x36)
          (dotimes (i 10) (setf (aref *bt-acl-tmp* (+ 12 i)) #xFF))
@@ -715,7 +755,9 @@
                ((= *wm-ext-type* 2) (bt-write-classic-ext 25))
                ((and (= *wm-ext-type* 3) (= *wm-mp-active* 1))
                 (bt-write-motionplus-ext 25))
-               ((= *wm-ext-type* 4) (bt-write-balance-board-ext 25 6)))
+               ((= *wm-ext-type* 4) (bt-write-balance-board-ext 25 6))
+               ((= *wm-ext-type* 5) (bt-write-guitar-ext 25))
+               ((= *wm-ext-type* 6) (bt-write-classic-ext 25)))
          (setq plen 23))
         (t (setq plen 4)))
       (bt-acl-send-l2cap cid plen)))
@@ -783,7 +825,7 @@
                                   (= *wm-ext-type* 1))
                              (bt-nunchuk-reg-read (logand off #xFF)))
                             ((and (= is-reg 1) (>= off #xA40000) (< off #xA50000)
-                                  (= *wm-ext-type* 2))
+                                  (or (= *wm-ext-type* 2) (= *wm-ext-type* 6)))
                              (bt-classic-reg-read (logand off #xFF)))
                             ((and (= is-reg 1) (>= off #xA60000) (< off #xA60100)
                                   (= *wm-ext-type* 3) (= *wm-mp-active* 0))
@@ -794,6 +836,9 @@
                             ((and (= is-reg 1) (>= off #xA40000) (< off #xA40100)
                                   (= *wm-ext-type* 4))
                              (bt-balance-board-reg-read (logand off #xFF)))
+                            ((and (= is-reg 1) (>= off #xA40000) (< off #xA50000)
+                                  (= *wm-ext-type* 5))
+                             (bt-guitar-reg-read (logand off #xFF)))
                             (t 0)))))
                 (bt-acl-send-l2cap cid 23)
                 (setq cur (+ cur chunk)
