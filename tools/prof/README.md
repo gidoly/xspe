@@ -1,0 +1,70 @@
+# `tools/prof/` — Cross-Console & Cross-GPU Profiling and Debug CLI
+
+Pure Python 3 standard-library tools (zero third-party packages, Windows/Linux/macOS)
+for analyzing runtime performance, running A/B/B/A interleaved benchmarks, and
+inspecting guest binaries and traces across every `xspe` console target (`nx`,
+`ps3`, `wii`, `gc`, `n64`, `ps1`, `psp`, `gba`, `dos`, etc.) and host GPU backend
+(`vk`, `dx12`, `mtl`, `sw`).
+
+## Tools
+
+### 1. `analyze_stats.py`
+
+Parses `prof:` `--stats` lines, `--log 1..4` frame lines, and ScarletNX-style
+`--stats` output. Reports frame-time stats (`avg`, `p50`, `p95`, `p99`, `min`,
+`max`, slow-frame %), `finish`/`wait`/`upload`/`dispatch` totals, top slow
+phases/sites, and exact A/B deltas.
+
+```sh
+# Single log (auto-detects console & GPU backend from log hints)
+python3 tools/prof/analyze_stats.py run.log
+python3 tools/prof/analyze_stats.py run.log --console nx --gpu vk --json
+
+# A/B comparison across any backend or target
+python3 tools/prof/analyze_stats.py --compare baseline.log candidate.log
+python3 tools/prof/analyze_stats.py --compare wii_vk.log wii_dx12.log --slow-ms 16.67 --json
+```
+
+### 2. `profile_run.py`
+
+Cross-platform runner for any `xspe` kit (`kit.<machine>.<mode>`) with the
+A/B/B/A interleaved protocol (`--runs N --interleave --compare-bin`) to cancel
+thermal and clock drift. Captures wall time, CPU time, peak RSS (POSIX `resource`
+/ Windows `GetProcessMemoryInfo` via `ctypes`), and summarizes `prof:` output via
+`analyze_stats.py`.
+
+```sh
+# Preview A/B/B/A schedule without running or needing a game dump
+python3 tools/prof/profile_run.py --kit kit.nx.lle --compare-bin kit.nx.lle.cand \
+    --gpu vk --runs 2 --interleave --dry-run
+
+# Profile across consoles and GPU backends
+python3 tools/prof/profile_run.py --kit kit.ps3.lle --gpu vk --image game.elf --runs 2
+python3 tools/prof/profile_run.py --kit kit.gc.lle --gpu dx12 --image demo.dol --runs 2 --json
+python3 tools/prof/profile_run.py --kit kit.wii.lle --gpu mtl --image test.elf --runs 1
+python3 tools/prof/profile_run.py --kit kit.nx.hle --gpu sw --image test.nro --runs 1
+```
+
+### 3. `debug_inspect.py`
+
+Unified cross-console binary and trace inspection CLI:
+
+```sh
+# 32/64-bit LE/BE ELF summary (PS3 PPC64 BE, Wii/GC PPC32 BE, PSP MIPS LE, NX AArch64 LE, x86/x64)
+python3 tools/prof/debug_inspect.py elf-summary path/to/guest.elf
+python3 tools/prof/debug_inspect.py elf-summary path/to/ps3_app.elf --json
+
+# Group --watch / --watch-pa / --log traces by PC, address, SVC, or device
+python3 tools/prof/debug_inspect.py watch-filter trace.log --group-by all --top 15
+python3 tools/prof/debug_inspect.py watch-filter trace.log --group-by pc --filter nvn
+
+# Audit src/sys/nx/ and src/os/horizon/ for NVN hooks, SVCs, IPC commands, stubs, UNVERIFIED
+python3 tools/prof/debug_inspect.py nvn-audit .
+python3 tools/prof/debug_inspect.py nvn-audit . --json
+```
+
+## Running the Unit Tests
+
+```sh
+python3 -m unittest discover -s tools/prof -p 'test_*.py'
+```

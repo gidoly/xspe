@@ -113,6 +113,7 @@ project").
 | `tools/vkcost` | the GPU and CPU price of Vulkan commands on one machine, measured on the card, for the Vulkan rows of a GPU cost model; a standalone program, nothing of xspe linked in; the runs kept are under `tools/vkcost/results` | [tools/vkcost/README.md](../tools/vkcost/README.md), [tools/vkcost/results/README.md](../tools/vkcost/results/README.md), [cost.md](cost.md) |
 | `tools/placecal` | measures, on the machine it runs on, the constants by which `src/rec/place.lisp` chooses the CPU or the GPU for an SPU program: the CPU's units for a GPU unit, a dispatch's fixed cost, a local store window's round trip | [rec.md](rec.md), "Where a program runs" |
 | `tools/risc86` | offline AMD Zen microcode ROM / OpQuad listing analyzer (`rom_decomp.py`): decodes dumped 64-bit RISC86 OpQuads into declarative `defx86decomp` Lisp forms and `znver*` µop cost reports (no vendor ROMs committed) | [src/isa/risc86/README.md](../src/isa/risc86/README.md) |
+| `tools/prof` | cross-console and cross-GPU profiling and debug CLI suite (`analyze_stats.py`, `profile_run.py`, `debug_inspect.py`): parses `prof:` `--stats` / `--log` output with A/B diffs, runs interleaved A/B/B/A kit benchmarks across GPU backends, and inspects ELFs, watch traces, and NVN/Horizon coverage | [tools/prof/README.md](../tools/prof/README.md) |
 
 ## Fonts and codec tables
 
