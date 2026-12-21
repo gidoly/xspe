@@ -55,17 +55,22 @@
       'nil))
 
 (defun lle-coldboot-reset ()
-  "Initialize ARM9/ARM11 reset vectors to #xFFFF0000 (SVC mode, IRQ+FIQ masked, CP15 HIVECS)."
+  "Initialize ARM9/ARM11 reset vectors to #xFFFF0000 (SVC mode, IRQ+FIQ masked, CP15 HIVECS) and wake Core 1."
   (setf (arm-pc *arm11-0*) #xFFFF0000
         (arm-cpsr *arm11-0*) #xD3
+        (arm-halted *arm11-0*) 0
         (arm-pc *arm11-1*) #xFFFF0000
         (arm-cpsr *arm11-1*) #xD3
+        (arm-halted *arm11-1*) 0
         (arm-pc *arm9*) #xFFFF0000
-        (arm-cpsr *arm9*) #xD3)
+        (arm-cpsr *arm9*) #xD3
+        (arm-halted *arm9*) 0
+        (aref (arm-cp15 *arm11-0*) +cp15-mpidr+) 0
+        (aref (arm-cp15 *arm11-1*) +cp15-mpidr+) 1)
   (lle-set-hivecs *arm11-0*)
   (lle-set-hivecs *arm11-1*)
   (lle-set-hivecs *arm9*)
-  (setq *bus-master* 0)
+  (setq *bus-master* 0 *arm11-1-awake* 1)
   nil)
 
 (defun lle-parse-firm (ea size)
@@ -100,7 +105,7 @@
               (arm-cpsr *arm11-0*) #xD3
               (arm-pc *arm9*) *firm-arm9-entry*
               (arm-cpsr *arm9*) #xD3)
-        (setq *bus-master* 0)
+        (setq *cfg9-bootenv* 1 *bus-master* 0)
         1)))
 
 (defun lle-load-file (path len dst max-bytes)

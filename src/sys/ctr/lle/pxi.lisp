@@ -46,6 +46,7 @@
   "Latch one-shot PXI sync SPI via GICD_ISPENDR so it is not lost on level-mode default."
   (declare (type u32 id))
   (gic-dist-write *gic* 0 0 (+ #x200 (ash (ash id -5) 2)) (ash 1 (logand id 31)) #xFFFFFFFF)
+  (gic-sync-arm11)
   nil)
 
 (defun pxi-sync-irq11 ()

@@ -29,7 +29,7 @@
                    *cfg11-mp-clkcnt* *cfg11-mp-cnt* *cfg11-gpu-cnt*
                    *cfg11-br-ovl-cnt* *cfg11-br-ovl-val* *prng-state*))
 (defparameter *cfg9-extmemcnt9* 0)
-(defparameter *cfg9-bootenv* 1)
+(defparameter *cfg9-bootenv* 0)
 (defparameter *cfg9-unitinfo* 0)
 (defparameter *cfg11-cdma-periph* 0)
 (defparameter *pdn-wake-enable* 0)
@@ -67,7 +67,7 @@
   (setf *pdn-sleep-cnt* 0)
   (setf *pdn-fcram-cnt* 3)
   (setf *cfg9-extmemcnt9* 0)
-  (setf *cfg9-bootenv* 1)
+  (setf *cfg9-bootenv* 0)
   (setf *cfg9-unitinfo* 0)
   (setf *cfg11-cdma-periph* 0)
   (setf *pdn-wake-enable* 0)
@@ -84,9 +84,11 @@
   ;; WRAM data banks: slot N = bank N
   (dotimes (i 8)
     (setf (aref *cfg11-wram-data* i) (logand i 7)))
-  ;; MP boot count
-  (dotimes (i 4)
-    (setf (aref *cfg11-mp-bootcnt* i) 0))
+  ;; MP boot count (PDN_LGR_CPU_CNT<0-3>: cores 0..1 ready = #x30, cores 2..3 off = 0)
+  (setf (aref *cfg11-mp-bootcnt* 0) #x30
+        (aref *cfg11-mp-bootcnt* 1) #x30
+        (aref *cfg11-mp-bootcnt* 2) 0
+        (aref *cfg11-mp-bootcnt* 3) 0)
   nil)
 
 (defun prng-next ()
@@ -195,9 +197,18 @@
       ;; MP CNT: #x10141304
       ((and (= arm9-p 0) (= addr #x10141304))
        (setf val *cfg11-mp-cnt*))
-      ;; MP BOOTCNT: #x10141310 .. #x10141313
+      ;; MP BOOTCNT (PDN_LGR_CPU_CNT<0-3>): #x10141310 .. #x10141313
       ((and (= arm9-p 0) (>= addr #x10141310) (< addr #x10141314))
-       (setf val (aref *cfg11-mp-bootcnt* (- addr #x10141310))))
+       (if (logbitp 2 *cfg11-socinfo*)
+           (let ((base (- addr #x10141310))
+                 (n (if (= width 4) 4 (if (= width 2) 2 1)))
+                 (acc 0))
+             (declare (type u32 base n acc))
+             (dotimes (i n)
+               (when (< (+ base i) 4)
+                 (setf acc (logior acc (ash (aref *cfg11-mp-bootcnt* (+ base i)) (* i 8))))))
+             (setf val acc))
+           (setf val 0)))
       (t
        (setf val 0)))
     ;; Mask to requested width
@@ -285,7 +296,17 @@
     ;; MP CNT
     ((and (= arm9-p 0) (= addr #x10141304))
      (setf *cfg11-mp-cnt* val))
-    ;; MP BOOTCNT
+    ;; MP BOOTCNT (PDN_LGR_CPU_CNT<0-3>): #x10141310 .. #x10141313
     ((and (= arm9-p 0) (>= addr #x10141310) (< addr #x10141314))
-     (setf (aref *cfg11-mp-bootcnt* (- addr #x10141310)) (logand val #xFF))))
+     (when (logbitp 2 *cfg11-socinfo*)
+       (let ((base (- addr #x10141310))
+             (n (if (= width 4) 4 (if (= width 2) 2 1))))
+         (declare (type u32 base n))
+         (dotimes (i n)
+           (let ((idx (+ base i))
+                 (b (logand (ash val (- (* i 8))) #xFF)))
+             (declare (type u32 idx) (type u8 b))
+             (when (and (>= idx 2) (< idx 4))
+               (setf (aref *cfg11-mp-bootcnt* idx)
+                     (logior (logand b #x0F) (if (logbitp 0 b) #x30 0))))))))))
   nil)

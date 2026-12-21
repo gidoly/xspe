@@ -15,7 +15,7 @@
 
 (defun test-cfg-and-prng ()
   (check-eq 1 (lle-read16 0 #x10140FFC) 7)
-  (check-eq 2 (lle-read32 1 #x10010000) 1)
+  (check-eq 2 (lle-read32 1 #x10010000) 0)
   (lle-write8 1 #x10000000 1)
   (check-eq 3 (lle-read8 1 #x10000000) 1)
   (let ((r1 (lle-read32 1 #x10011000))

@@ -16,7 +16,8 @@
 (defun test-cfg9-and-prng ()
   ;; CFG9_BOOTENV (#x10010000), CFG9_UNITINFO (#x10010010), PRNG (#x10011000..#x1001100C)
   ;; are accessible on ARM9 (arm9-p = 1) and return 0 on ARM11 (arm9-p = 0).
-  (check-eq 1 (lle-read32 1 #x10010000) 1)
+  (check-eq 1 (lle-read32 1 #x10010000) 0)
+  (lle-write32 1 #x10010000 1)
   (check-eq 2 (lle-read32 0 #x10010000) 0)
   (lle-write32 1 #x10010010 #x00000003)
   (check-eq 3 (lle-read32 1 #x10010010) #x00000003)
