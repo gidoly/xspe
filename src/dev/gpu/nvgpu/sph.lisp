@@ -381,6 +381,11 @@
                do (when (and (/= a #x2e0) (/= a #x2e4) (/= a #x2e8) (/= (mx-sph-input words a) 0))
                     (mx-sph-refuse +sph-refused-input+ a))
                   (setq a (+ a 4))))
+       ;; implicit front-facing attribute at 0x3fc (no SPH IMAP bit); bind after explicit slots when room remains
+       (when (< ins 32)
+         (shade-iface-input f ins (gfx-code shade-slot front-facing) 0 0)
+         (mx-sph-in in-map in-scale #x3fc ins 0 0)
+         (setq ins (+ ins 1)))
        (let ((target (aref words 18)) (reg 0))
          (declare (type (unsigned-byte 32) target reg))
          (dotimes (rt 8)

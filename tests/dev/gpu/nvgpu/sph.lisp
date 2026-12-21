@@ -142,6 +142,17 @@
         (aref (core::sif-in-kind f) 2) (gfx-code shade-slot point-coord))
   (want "iface ps, point-coord: in-map[0x2e0]" (aref im (ash #x2e0 -2)) 9)
   (want "iface ps, point-coord: in-map[0x2e4]" (aref im (ash #x2e4 -2)) 10))
+(let ((ps-ff (sph 0 (logior #x20062 (ash 5 10)) 6 #x3 18 #xF))
+      (f (make-shade-iface))
+      (im (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+      (is (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+      (ow (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0))
+      (og (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0)))
+  (want "iface ps, front-facing 0x3fc: taken"
+        (mx-sph-iface ps-ff (gfx-code shade-stage fragment) f im is ow og) 1)
+  (want "iface ps, front-facing: slot 2 kind"
+        (aref (core::sif-in-kind f) 2) (gfx-code shade-slot front-facing))
+  (want "iface ps, front-facing: in-map[0x3fc]" (aref im (ash #x3fc -2)) 9))
 (want "iface ps as a vertex program: the type" (iface *ps* (gfx-code shade-stage vertex)) #x4000)
 (want "iface ps, two interpolations at 0x80" (iface (sph 0 (logior #x20062 (ash 5 10)) 6 #x6 18 #xF)
                                                     (gfx-code shade-stage fragment))

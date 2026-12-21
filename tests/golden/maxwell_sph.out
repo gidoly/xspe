@@ -59,6 +59,9 @@ iface ps, point-coord 0x2e0/0x2e4: taken 00000001
 iface ps, point-coord: slot 2 point-coord 0000000C
 iface ps, point-coord: in-map[0x2e0]     00000009
 iface ps, point-coord: in-map[0x2e4]     0000000A
+iface ps, front-facing 0x3fc: taken      00000001
+iface ps, front-facing: slot 2 kind      00000007
+iface ps, front-facing: in-map[0x3fc]    00000009
 iface ps as a vertex program: the type   00004000
 iface ps, two interpolations at 0x80     00003080
 iface vs legacy: taken                   00000001
