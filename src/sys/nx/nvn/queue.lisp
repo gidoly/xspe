@@ -595,7 +595,8 @@
           (declare (type (unsigned-byte 64) h))
           (when (/= h 0)
             (setq n (nvn-collect-handle q ch h n)))))
-      (nvn-flush-gpfifo q ch n)))
+      (nvn-flush-gpfifo q ch n)
+      (nvn-sync-gpu-run)))
   nil)
 
 (defun nvn-queue-flush (q)

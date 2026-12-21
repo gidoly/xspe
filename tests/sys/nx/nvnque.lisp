@@ -77,7 +77,14 @@
       (nvn-queue-flush q)
       (t-check "chunked GPFIFO ran all 1100 segments"
                (count (mxr :3d invalidate-zcull) *t-calls* :key #'third)
-               n-many)))
+               n-many))
+    ;; SubmitCommands drains Maxwell synchronously so guest command memory can be recycled immediately
+    (setq *t-calls* nil)
+    (nw64 handles h-one)
+    (nvn-queue-submit-commands q 1 handles)
+    (t-check "SubmitCommands drained without separate Flush"
+             (count (mxr :3d invalidate-zcull) *t-calls* :key #'third)
+             1))
 
   (nvn-cmd-finalize cb)
   (nvn-queue-finalize q)
