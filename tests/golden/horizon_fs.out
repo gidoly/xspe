@@ -252,6 +252,8 @@ OpenDirectory /, folders and files: 0
    00000000 (a handle)
 GetEntryCount: 0
    00000000 00001234 00000004
+Read null entries: 0
+   00000000 00001234 00000000
 Read 2: 0
    00000000 00001234 00000002
    "dir" type 0 size 0

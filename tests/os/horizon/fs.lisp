@@ -311,6 +311,8 @@
 (defparameter *d* (fs-call *fs* 9 "OpenDirectory /, folders and files" "/" '(3) 1))
 (request 4 1 '())
 (call *d* "GetEntryCount" 3)
+(request 4 0 '() :b (list (list 0 0)))
+(call *d* "Read null entries" 3)
 (t-list *d* "Read 2" 2)
 (t-list *d* "Read 2" 2)
 (t-list *d* "Read 2" 2)

@@ -700,7 +700,7 @@
 (defipc-command "nn::fssrv::sf::IDirectory" 0 "Read"
   :buffers ((entries #x6 (bytes #x310)))
   :outs ((count i64))
-  (setq count (dir-read (aref *obj-data* self) entries (floor entries-size #x310)))
+  (setq count (if (= entries 0) 0 (dir-read (aref *obj-data* self) entries (min #xFFFFFFFF (floor entries-size #x310)))))
   rc-ok)
 
 (defipc-command "nn::fssrv::sf::IDirectory" 1 "GetEntryCount"
