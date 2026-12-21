@@ -299,6 +299,11 @@
              (call-on *t0* #'svc-get-process-list 0 +meminfo+ -1)
              (call-on *t0* #'svc-get-process-list 0 +meminfo+ #x10001))
        (list rc-ok 1 #x51 rc-out-of-range rc-out-of-range))
+(check "GetThreadList count/wrap refusals"
+       (list (call-on *t0* #'svc-get-thread-list 0 +meminfo+ -1 0)
+             (call-on *t0* #'svc-get-thread-list 0 +meminfo+ #x10001 0)
+             (call-on *t0* #'svc-get-thread-list 0 #xFFFFFFFFFFFFFFF8 2 0))
+       (list rc-out-of-range rc-out-of-range rc-invalid-pointer))
 
 (check "CallSecureMonitor smcGetConfig + smcGetRandomBytes + unknown"
        (list (progn (set-xreg *t0* 0 #xC3000002) (set-xreg *t0* 1 65000)

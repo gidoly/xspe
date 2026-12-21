@@ -42,6 +42,7 @@ QueryPhysicalAddress mapped + unmapped refusal: (0 T 101711872 12288 54273)
 CreateDeviceAddressSpace + Attach/Detach: (0 T 0 62465 0 61953)
 MapDeviceAddressSpaceAligned + overlap + Force + Unmap: (0 56321 0 54273 0 0 54273)
 GetProcessList returns PID 0x51: (0 1 81 60929 60929)
+GetThreadList count/wrap refusals: (60929 60929 58881)
 CallSecureMonitor smcGetConfig + smcGetRandomBytes + unknown: ((0 17367040) (0 T T 0) 1)
 
 ---- Loader Batch (NSO overlap, MOD0 arrays, ABS32, symbol visibility/weak) ----

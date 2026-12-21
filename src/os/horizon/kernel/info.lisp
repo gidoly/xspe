@@ -358,7 +358,10 @@
 
 ;; svcGetThreadList (0x66, UNVERIFIED): validates count/buffer, no debug handle active -> InvalidHandle
 (defsvc get-thread-list
-  (cond ((< max-out-count 0) rc-out-of-range)
+  (cond ((or (< max-out-count 0) (> max-out-count #x10000)) rc-out-of-range)
+        ((and (> max-out-count 0)
+              (<= (wrap 64 (+ out-thread-ids (* 8 max-out-count))) out-thread-ids))
+         rc-invalid-pointer)
         ((and (> max-out-count 0) (not (vm-writable out-thread-ids (* 8 max-out-count)))) rc-invalid-pointer)
         (t rc-invalid-handle)))
 
