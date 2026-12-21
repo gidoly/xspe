@@ -28,6 +28,7 @@
   "after the controller's reset: its capabilities and version"
   (declare (type tegra-sdmmc s))
   (dev-reset s)
+  (sdhci-reset s 1)
   (setf (dev-irq s) 0
         (dev-reg s #x40) #x376CD08C (dev-reg s #x44) #x10002F73 (dev-reg s #xFC) (ash #x0303 16))
   nil)
@@ -41,13 +42,15 @@
         (t (dev-read s off))))
 
 (defun tsdmmc-boot (s)
-  "VENDOR_BOOT_CNTRL.BOOT_EN: trigger JEDEC eMMC boot-stream mode and stream if DMA is enabled"
+  "VENDOR_BOOT_CNTRL.BOOT_EN: trigger JEDEC eMMC boot-stream mode and stream via DMA or PIO"
   (declare (type tegra-sdmmc s))
   (let ((card (sdhci-card s)))
     (when (and (= (sd-mmc card) 1) (sd-present-p card))
       (sd-command card 0 #xFFFFFFFA)
-      (when (and (= (sd-boot card) 1) (logbitp 0 (dev-reg s #x0C)))
-        (sdhci-data s))))
+      (when (= (sd-boot card) 1)
+        (if (logbitp 0 (dev-reg s #x0C))
+            (sdhci-data s)
+            (sdhci-pio-start s)))))
   nil)
 
 (defun tsdmmc-write (s off v mask)

@@ -5,7 +5,7 @@
   (:use :cl :core :lib :dev :dev.bus.i2c :dev.bus.spi :dev.io.serial :dev.net.bt :dev.storage.sdcard :dev.storage.sdhci :dev.video.fb :dev.soc.tegra :dev.irq.gic :sys.nx)
   (:export
     #:+iram+ #:+iram-size+ #:+dram+ #:+irom+ #:+irom-size+ #:+irom-vec-size+
-    #:*soc-irom* #:*soc-irom-loaded* #:*soc-strap-opt-a*
+    #:*soc-irom* #:*soc-irom-loaded* #:*soc-strap-opt-a* #:*usb1-rcm-entered*
     #:soc-irom-disabled-p #:soc-load-irom #:soc-load-fuse-word #:soc-load-fuses #:soc-sbk
     #:*soc-us* #:*soc-unmapped* #:*soc-last-unmapped* #:*soc-last-read* #:soc-say-accesses
     #:*mc* #:*emc0* #:*emc1* #:*dc* #:*dcb* #:*dsi* #:*se* #:*tsec* #:*gpio* #:*i2c1* #:*i2c5* #:*spi4* #:*sdmmc1*

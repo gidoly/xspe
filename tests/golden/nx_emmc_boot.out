@@ -9,6 +9,14 @@ ok eMMC CMD0 #xF0F0F0F0 exits boot-stream mode to idle
 ok SDMMC4 VENDOR_BOOT_CNTRL retains config bits
 ok SDMMC4 VENDOR_BOOT_CNTRL BOOT_EN self-clears
 ok SDMMC4 VENDOR_BOOT_CNTRL streams BOOT0 block 0 via DMA
+ok SDMMC4 PIO boot sets BUFFER_READ_ENABLE and BUFFER_READ_READY
+ok SDMMC4 VENDOR_BOOT_CNTRL streams BOOT0 block 0 via PIO
+ok SDMMC4 PIO boot completes with BUFFER_READ_ENABLE=0 and TRANSFER_COMPLETE=1
+ok USB1 RCM latch starts at 0
+ok USB1 USBCMD.RUN without iROM loaded does not latch RCM
+nx usb1: RCM mode entered (USBCMD.RUN=1 during iROM coldboot, strap=00000000)
+ok USB1 USBCMD.RUN under iROM coldboot latches RCM
+ok soc-reset clears USB1 RCM latch
 ok SE AES-128-CMAC matches NIST SP 800-38B vector
 ok SE RSA-2048 m^3 mod N matches exact wrap-around vector
 ok nx_emmc_boot unmapped count is 0

@@ -123,10 +123,11 @@
 (defconstant +sd-overlay-base+ #x4000000000)   ; the SD card's write overlay in the wide space
 
 (declaim (type (simple-array (unsigned-byte 8) (98304)) *soc-irom*)
-         (type u32 *soc-irom-loaded* *soc-strap-opt-a*))
+         (type u32 *soc-irom-loaded* *soc-strap-opt-a* *usb1-rcm-entered*))
 (defparameter *soc-irom* (make-array 98304 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *soc-irom-loaded* 0)
 (defparameter *soc-strap-opt-a* 0)
+(defparameter *usb1-rcm-entered* 0)
 
 (declaim (type tegra-mc *mc*) (type tegra-emc *emc0* *emc1*) (type tegra-dc *dc* *dcb*) (type tegra-dsi *dsi*)
          (type tegra-se *se*) (type tegra-tsec *tsec*) (type tegra-gpio *gpio*) (type tegra-host1x *host1x*)
@@ -412,7 +413,7 @@
         (dev-reg *qspi* #x010) #x00FF0000
         (dev-reg *qspi* #x014) #x00400005)
   (setf *soc-us* 0 *soc-next-frame* +frame-us+ *soc-unmapped* 0 *soc-last-unmapped* 0
-        *tmr-irq* 0 *soc-tmr-lines* 0)
+        *tmr-irq* 0 *soc-tmr-lines* 0 *usb1-rcm-entered* 0)
   (dotimes (i 10) (setf (aref *tmr-ptv* i) 0 (aref *tmr-cnt* i) 0))
   (dotimes (i 5) (setf (aref *wdt-cfg* i) 0 (aref *wdt-status* i) 0 (aref *wdt-unlocked* i) 0))
   (dotimes (i 6)
@@ -1742,7 +1743,13 @@
   "T210 USB1/USBD write: USBCMD/USBSTS/PORTSC1/ENDPT*/USB_SUSP_CTRL semantics (UNVERIFIED live boot)"
   (declare (type u32 off v mask))
   (cond ((= off #x140)
-         (setf (dev-reg *usb1* #x140) (logand (dev-merge (dev-reg *usb1* #x140) v mask) #xFFFFFFFD)))
+         (let ((nv (logand (dev-merge (dev-reg *usb1* #x140) v mask) #xFFFFFFFD)))
+           (declare (type u32 nv))
+           (setf (dev-reg *usb1* #x140) nv)
+           (when (and (= *soc-irom-loaded* 1) (logbitp 0 nv) (= *usb1-rcm-entered* 0))
+             (setq *usb1-rcm-entered* 1)
+             (say 1 "nx usb1: RCM mode entered (USBCMD.RUN=1 during iROM coldboot, strap="
+                  (hex *soc-strap-opt-a* 8) ")"))))
         ((= off #x144) (dev-w1c *usb1* #x144 v mask))
         ((= off #x174)
          (let* ((old (dev-reg *usb1* #x174))

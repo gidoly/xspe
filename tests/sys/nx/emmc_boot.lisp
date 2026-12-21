@@ -127,6 +127,45 @@
            (read-words dma-pa 4)
            '(#x53424354 #x00000210 #xDEADBEEF #xCAFEBABE))))
 
+(defun test-vendor-boot-cntrl-pio ()
+  (soc-reset)
+  (let ((card (attach-synthetic-emmc)))
+    (switch-ext-csd card 179 #x48)
+    ;; Configure PIO boot transfer of 1x 512-byte boot block (DMA=0)
+    (w32 (+ +sdmmc4+ #x28) #x00000100) ; bus power
+    (w32 (+ +sdmmc4+ #x2C) #x00000005) ; internal clock + SD clock
+    (w32 (+ +sdmmc4+ #x34) #x00000023) ; enable CMD_COMPLETE | XFER_COMPLETE | BUFFER_READ_READY
+    (w32 (+ +sdmmc4+ #x04) (logior (ash 1 16) 512))
+    (soc-write32 (+ +sdmmc4+ #x0C) #x00000010 #x0000FFFF) ; TRNMOD only: read, DMA=0 (PIO)
+    ;; Trigger VENDOR_BOOT_CNTRL.BOOT_EN (bit 0)
+    (w32 (+ +sdmmc4+ #x104) #x00000011)
+    (check "SDMMC4 PIO boot sets BUFFER_READ_ENABLE and BUFFER_READ_READY"
+           (list (if (logbitp 11 (r32 (+ +sdmmc4+ #x24))) 1 0)
+                 (if (logbitp 5 (r32 (+ +sdmmc4+ #x30))) 1 0))
+           '(1 1))
+    (let ((head nil))
+      (dotimes (i 128)
+        (let ((w (r32 (+ +sdmmc4+ #x20))))
+          (when (< i 4) (push w head))))
+      (check "SDMMC4 VENDOR_BOOT_CNTRL streams BOOT0 block 0 via PIO"
+             (nreverse head)
+             '(#x53424354 #x00000210 #xDEADBEEF #xCAFEBABE)))
+    (check "SDMMC4 PIO boot completes with BUFFER_READ_ENABLE=0 and TRANSFER_COMPLETE=1"
+           (list (if (logbitp 11 (r32 (+ +sdmmc4+ #x24))) 1 0)
+                 (if (logbitp 1 (r32 (+ +sdmmc4+ #x30))) 1 0))
+           '(0 1))))
+
+(defun test-usb1-rcm-diag ()
+  (soc-reset)
+  (check "USB1 RCM latch starts at 0" *usb1-rcm-entered* 0)
+  (w32 #x7D000140 1)
+  (check "USB1 USBCMD.RUN without iROM loaded does not latch RCM" *usb1-rcm-entered* 0)
+  (setq *soc-irom-loaded* 1)
+  (w32 #x7D000140 1)
+  (check "USB1 USBCMD.RUN under iROM coldboot latches RCM" *usb1-rcm-entered* 1)
+  (soc-reset)
+  (check "soc-reset clears USB1 RCM latch" *usb1-rcm-entered* 0))
+
 (defun test-se-cmac-nist ()
   ;; NIST SP 800-38B Example 2: 16-byte single block (M ^ K1)
   (soc-reset)
@@ -174,6 +213,8 @@
 
 (test-emmc-alt-boot)
 (test-vendor-boot-cntrl)
+(test-vendor-boot-cntrl-pio)
+(test-usb1-rcm-diag)
 (test-se-cmac-nist)
 (test-se-rsa2048-e3)
 (format t "nx_emmc_boot: all passed~%")
