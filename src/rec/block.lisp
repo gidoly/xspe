@@ -103,9 +103,9 @@
          (h (ash n -1)))
     `(progn
        (declaim (type (simple-array u64 (,n64)) *rec-tag* *rec-mask*)
-                (type (simple-array u32 (,n32)) *rec-entry* *rec-cell*)
+                (type (simple-array u32 (,n32)) *rec-entry* *rec-cell* *rec-slot-in-head*)
                 (type (simple-array u32 (,h)) *rec-held-at*)
-                (type (simple-array u32 (,m32)) *rec-cell-to*)
+                (type (simple-array u32 (,m32)) *rec-cell-to* *rec-cell-in-prev* *rec-cell-in-next*)
                 (type (simple-array u8 (,n8)) *rec-len* *rec-hook*))
        ,@(when (fboundp 'define-aligned)
            '((define-aligned *rec-tag* 64)
@@ -114,7 +114,10 @@
              (define-aligned *rec-hook* 64)
              (define-aligned *rec-mask* 64)
              (define-aligned *rec-cell* 64)
-             (define-aligned *rec-cell-to* 64)))
+             (define-aligned *rec-cell-to* 64)
+             (define-aligned *rec-slot-in-head* 64)
+             (define-aligned *rec-cell-in-prev* 64)
+             (define-aligned *rec-cell-in-next* 64)))
        (defparameter *rec-tag* (make-array ,n64 :element-type '(unsigned-byte 64) :initial-element 0)
          "the key (the guest address, and its mode) + 1 of the block in each slot (0: none)")
        (defparameter *rec-entry* (make-array ,n32 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -131,13 +134,28 @@
          "the slot of each block put in since the last drop, in order (the first *rec-held*): a drop empties
           these slots alone, and costs the blocks held, not the table's size")
        (defparameter *rec-cell-to* (make-array ,m32 :element-type '(unsigned-byte 32) :initial-element 0)
-         "the slot + 1 of the block each link cell names, as the run loop filled it (rec-link-fill), 0 for none"))))
+         "the slot + 1 of the block each link cell names, as the run loop filled it (rec-link-fill), 0 for none")
+       (defparameter *rec-slot-in-head* (make-array ,n32 :element-type '(unsigned-byte 32) :initial-element 0)
+         "head cell + 1 of the doubly-linked reverse-link list of cells targeting each slot, 0 for none")
+       (defparameter *rec-cell-in-prev* (make-array ,m32 :element-type '(unsigned-byte 32) :initial-element 0)
+         "previous cell + 1 in its target slot's reverse-link list, 0 if head or unlinked")
+       (defparameter *rec-cell-in-next* (make-array ,m32 :element-type '(unsigned-byte 32) :initial-element 0)
+         "next cell + 1 in its target slot's reverse-link list, 0 if tail or unlinked"))))
 
 (define-rec-table)
-(declaim (type u32 *rec-held* *rec-cells* *rec-gen*)
-         (type u8 *rec-unlinks-due*)
+(defconstant +rec-dropped-cap+ 256
+  "bounded queue of dropped slots for O(1) incremental unlinking before falling back to full scan")
+(declaim (type (simple-array u32 (256)) *rec-dropped-q*)
+         (type u32 *rec-held* *rec-cells* *rec-gen* *rec-dropped-qn*)
+         (type u8 *rec-unlinks-due* *rec-dropped-overflow*)
          (type u64 *rec-blocks* *rec-native* *rec-fallback* *rec-entered* *rec-ran* *rec-ran-native*
                *rec-resets* *rec-lock-waits* *rec-generation* *rec-unlinked*))
+
+(defparameter *rec-dropped-q* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+  "slots dropped since the last rec-unlink-dropped, when *rec-dropped-overflow* is 0")
+(defparameter *rec-dropped-qn* 0 "number of slots queued in *rec-dropped-q*")
+(defparameter *rec-dropped-overflow* 0
+  "1: more than +rec-dropped-cap+ slots dropped since last unlink; fall back to full scan")
 
 (defparameter *rec-held* 0 "blocks in the table")
 (defparameter *rec-cells* 0 "link cells given out since the last drop")
@@ -239,9 +257,16 @@
    or looking up one)"
   (dotimes (k 2) (setf (aref *rec-used-by* k) 0))
   ;; every tag that is not 0 is a block's or a dropped block's tombstone (rec-drop), in a slot the list holds
-  (dotimes (i *rec-held*) (setf (aref *rec-tag* (aref *rec-held-at* i)) 0))
+  (dotimes (i *rec-held*)
+    (let ((s (aref *rec-held-at* i)))
+      (declare (type u32 s))
+      (setf (aref *rec-tag* s) 0
+            (aref *rec-slot-in-head* s) 0)))
+  (dotimes (c (min *rec-cells* +code-links+))
+    (setf (aref *rec-cell-to* c) 0))
   (setq *rec-cleared* (wrap 64 (+ *rec-cleared* *rec-held*)))
-  (setq *rec-held* 0 *rec-cells* 0 *rec-cells-once* 0 *rec-gen* (wrap 32 (+ *rec-gen* 1)))
+  (setq *rec-held* 0 *rec-cells* 0 *rec-cells-once* 0 *rec-gen* (wrap 32 (+ *rec-gen* 1))
+        *rec-unlinks-due* 0 *rec-dropped-qn* 0 *rec-dropped-overflow* 0)
   (host-code-reset)
   (rec-reset-others)
   nil)
@@ -252,9 +277,16 @@
    over, so the blocks after it in their probe sequence stay found"
   (declare (type u64 key))
   (let ((slot (rec-slot key)))
+    (declare (type u32 slot))
     (when (= (aref *rec-tag* slot) (wrap 64 (+ key 1)))
       (setf (aref *rec-tag* slot) 1)
-      (setq *rec-unlinks-due* 1)))
+      (setq *rec-unlinks-due* 1)
+      (when (= *rec-dropped-overflow* 0)
+        (if (< *rec-dropped-qn* +rec-dropped-cap+)
+            (progn
+              (setf (aref *rec-dropped-q* *rec-dropped-qn*) slot)
+              (setq *rec-dropped-qn* (+ *rec-dropped-qn* 1)))
+            (setq *rec-dropped-overflow* 1)))))
   nil)
 
 (defun rec-home (key)
@@ -279,13 +311,46 @@
         (when (or (= at tag) (= at 0)) (return s)))
       (setq s (logand (+ s 1) (- +rec-slots+ 1))))))
 
+(defun rec-cell-detach (cell)
+  "remove CELL from its current target slot's reverse-link list, if linked"
+  (declare (type u32 cell))
+  (let ((to (aref *rec-cell-to* cell)))
+    (declare (type u32 to))
+    (unless (= to 0)
+      (let ((slot (- to 1))
+            (prev (aref *rec-cell-in-prev* cell))
+            (next (aref *rec-cell-in-next* cell)))
+        (declare (type u32 slot prev next))
+        (if (= prev 0)
+            (setf (aref *rec-slot-in-head* slot) next)
+            (setf (aref *rec-cell-in-next* (- prev 1)) next))
+        (unless (= next 0)
+          (setf (aref *rec-cell-in-prev* (- next 1)) prev))
+        (setf (aref *rec-cell-in-prev* cell) 0
+              (aref *rec-cell-in-next* cell) 0
+              (aref *rec-cell-to* cell) 0))))
+  nil)
+
+(defun rec-cell-attach (cell slot)
+  "insert unlinked CELL at the head of SLOT's reverse-link list and record *rec-cell-to*"
+  (declare (type u32 cell slot))
+  (let ((head (aref *rec-slot-in-head* slot)))
+    (declare (type u32 head))
+    (setf (aref *rec-cell-in-prev* cell) 0
+          (aref *rec-cell-in-next* cell) head)
+    (unless (= head 0)
+      (setf (aref *rec-cell-in-prev* (- head 1)) (+ cell 1)))
+    (setf (aref *rec-slot-in-head* slot) (+ cell 1)
+          (aref *rec-cell-to* cell) (+ slot 1)))
+  nil)
+
 (defun rec-new-cell ()
   "a link cell for the block being written, emptied"
   (let ((c (logand *rec-cells* (- +code-links+ 1))))
     (setq *rec-cells* (+ *rec-cells* 1))
     (host-code-link c +code-full+ 0 0)
     (host-code-link-probe-set c 0)
-    (setf (aref *rec-cell-to* c) 0)
+    (rec-cell-detach c)
     c))
 
 (defun rec-new-cell-pair ()
@@ -297,7 +362,8 @@
     (host-code-link c +code-full+ 0 0)
     (host-code-link (+ c 1) +code-full+ 0 0)
     (host-code-link-probe-set c 0)
-    (setf (aref *rec-cell-to* c) 0 (aref *rec-cell-to* (+ c 1)) 0)
+    (rec-cell-detach c)
+    (rec-cell-detach (+ c 1))
     c))
 
 (defun rec-new-cells (n)
@@ -308,7 +374,9 @@
     (setq *rec-cells* (+ *rec-cells* (- +code-links+ (logand *rec-cells* (- +code-links+ 1))))))
   (let ((c (logand *rec-cells* (- +code-links+ 1))))
     (setq *rec-cells* (+ *rec-cells* n))
-    (dotimes (i n) (host-code-link-own (+ c i) +code-full+ 0 0 0 0))
+    (dotimes (i n)
+      (host-code-link-own (+ c i) +code-full+ 0 0 0 0)
+      (rec-cell-detach (+ c i)))
     c))
 
 (defconstant +rec-no-room+ #xFFFFFFFE "a translation's result when its block did not fit: dropped (rec-room)")
@@ -716,10 +784,14 @@
   (unless (= (aref *rec-len* slot) 0)
     (let ((to (aref *rec-cell-to* cell)))
       (declare (type u32 to))
-      (unless (or (= to 0) (= to (+ slot 1)))
-        (host-code-link cell +code-full+ 0 0)))
-    (host-code-link cell (aref *rec-entry* slot) pc need)
-    (setf (aref *rec-cell-to* cell) (+ slot 1)))
+      (if (= to (+ slot 1))
+          (host-code-link cell (aref *rec-entry* slot) pc need)
+          (progn
+            (unless (= to 0)
+              (host-code-link cell +code-full+ 0 0)
+              (rec-cell-detach cell))
+            (host-code-link cell (aref *rec-entry* slot) pc need)
+            (rec-cell-attach cell slot)))))
   nil)
 
 ;; the exit the last run returned from, which the next run's block fills: one host thread runs a hook guest's
@@ -759,16 +831,37 @@
 
 (defun rec-unlink-dropped ()
   "every cell that names a block rec-drop dropped emptied, before the next run would go on into its old code:
-   a dropped block's slot keeps its tombstone until a reset, so its tag tells"
+   walks each dropped slot's reverse-link list in O(in-degree) when within +rec-dropped-cap+, falling back to a
+   full cell scan on overflow"
   (unless (= *rec-unlinks-due* 0)
-    (setq *rec-unlinks-due* 0)
-    (dotimes (c (min *rec-cells* +code-links+))
-      (let ((to (aref *rec-cell-to* c)))
-        (declare (type u32 to))
-        (when (and (/= to 0) (= (aref *rec-tag* (- to 1)) 1))
-          (host-code-link c +code-full+ 0 0)
-          (setf (aref *rec-cell-to* c) 0)
-          (setq *rec-unlinked* (+ *rec-unlinked* 1))))))
+    (if (= *rec-dropped-overflow* 0)
+        (dotimes (i *rec-dropped-qn*)
+          (let* ((slot (aref *rec-dropped-q* i))
+                 (head (aref *rec-slot-in-head* slot)))
+            (declare (type u32 slot head))
+            (setf (aref *rec-slot-in-head* slot) 0)
+            (loop
+              (when (= head 0) (return))
+              (let* ((c (- head 1))
+                     (next (aref *rec-cell-in-next* c)))
+                (declare (type u32 c next))
+                (host-code-link c +code-full+ 0 0)
+                (setf (aref *rec-cell-to* c) 0
+                      (aref *rec-cell-in-prev* c) 0
+                      (aref *rec-cell-in-next* c) 0)
+                (setq *rec-unlinked* (+ *rec-unlinked* 1)
+                      head next)))))
+        (dotimes (c (min *rec-cells* +code-links+))
+          (let ((to (aref *rec-cell-to* c)))
+            (declare (type u32 to))
+            (when (and (/= to 0) (= (aref *rec-tag* (- to 1)) 1))
+              (host-code-link c +code-full+ 0 0)
+              (setf (aref *rec-slot-in-head* (- to 1)) 0
+                    (aref *rec-cell-to* c) 0
+                    (aref *rec-cell-in-prev* c) 0
+                    (aref *rec-cell-in-next* c) 0)
+              (setq *rec-unlinked* (+ *rec-unlinked* 1))))))
+    (setq *rec-unlinks-due* 0 *rec-dropped-qn* 0 *rec-dropped-overflow* 0))
   nil)
 
 (defun rec-reference-probe (cell key)

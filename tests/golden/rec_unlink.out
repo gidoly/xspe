@@ -1,0 +1,8 @@
+before drop: s1-head 1, s2-head 1, s3-head 0
+after drop k1: due 1, qn 1, overflow 0
+after incremental unlink: due 0, qn 0, overflow 0, unlinked 3
+cells after incremental: c0 0, c1 0, c3 0, c2-live 1, s1-head 0, s2-head 1
+after 300 drops: due 1, qn 256, overflow 1
+after overflow unlink: due 0, qn 0, overflow 0, unlinked 300, stale 0, live 1
+after reset: due 0, qn 0, overflow 0, held 0, cells 0, old-head 0, old-cell 0
+after post-reset unlink: unlinked 301, cnew 0, snew-head 0

@@ -932,6 +932,8 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # block.lisp's table keyed by address: two keys with one home slot, a drop's tombstone, and a drop of every
     # block that empties the slots its list holds alone (blkhash.lisp)
     xspe_lower_run(rec_blkhash rec_blkhash ${rec_lisp_build} ${rec_t}/blkhash.lisp)
+    # block.lisp's O(1) incremental reverse-link unlinking, overflow fallback, and reset state (unlink.lisp)
+    xspe_lower_run(rec_unlink rec_unlink ${rec_lisp_build} ${rec_t}/unlink.lisp)
     # the same table found, filled and written by four host threads at once
     xspe_lower_run(rec_lcode_threads rec_lcode_threads ${rec_lisp_build} ${rec_t}/lcodethreads.lisp ${rec_t}/threads.h ${rec_t}/threads.c)
     # the SPU recompiled (spux86.lisp) against interpreted: every slot of the
