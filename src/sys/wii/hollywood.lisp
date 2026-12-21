@@ -22,12 +22,18 @@
 ;;;;       030  HW_PPCIRQFLAG   Hollywood IRQ flags to Broadway (W1C; bit 30 IPC)
 ;;;;       034  HW_PPCIRQMASK   Hollywood IRQ mask; raises PI +INT-ACR+ (bit 14)
 ;;;;       038  HW_ARMIRQFLAG, 03C HW_ARMIRQMASK (kept as written)
-;;;;       060  HW_AHBPROT / HW_SRNPROT (default FFFFFFFFh)
+;;;;       040  HW_ARMFIQMASK  Starlet FIQ mask (kept as written; UNVERIFIED live)
+;;;;       044  HW_IOPINTSTS   IOP interrupt status (kept as written; UNVERIFIED live)
+;;;;       060  HW_SRNPROT     Starlet/IOP protection (default FFFFFFFFh)
+;;;;       064  HW_AHBPROT     AHB access protection (default FFFFFFFFh)
 ;;;;       070  HW_AIPPROT      IOP/AHB protection (kept as written; UNVERIFIED)
+;;;;       088  HW_USBFRCRST   USB force reset (kept as written; UNVERIFIED live)
 ;;;;       0C0-0DF  HW_GPIOB_* (PPC-accessible GPIO: OUT, DIR, IN, INTLVL,
 ;;;;                INTFLAG W1C, INTMASK, STRAPS, OWNER; IRQ bit 10; UNVERIFIED live)
 ;;;;       0E0-0FC  HW_GPIO_* (Starlet GPIO; kept as written, IN masks OUT by DIR)
-;;;;       180  HW_SPARE0       spare / VISOLID / DIFLAGS (kept as written; UNVERIFIED live)
+;;;;       180  HW_SPARE0       spare / VISOLID (kept as written; UNVERIFIED live)
+;;;;       184  HW_DIFLAGS      DI/DVD flags (kept as written; UNVERIFIED live)
+;;;;       188  HW_SPARE1       spare register 1 (kept as written; UNVERIFIED live)
 ;;;;       190  HW_CLOCKS       system clocks control (kept as written; UNVERIFIED)
 ;;;;       194  HW_RESETS       system resets (default FFFFFFFFh)
 ;;;;       198  HW_COMPAT       compatibility flags (kept as written; UNVERIFIED)
@@ -82,8 +88,9 @@
 
 (declaim (type u32 *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
                *hw-timer-off* *hw-alarm* *hw-alarm-armed* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
-               *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-ahbprot* *hw-aipprot* *hw-gpiob-ext-in*
-               *hw-spare0* *hw-clocks* *hw-resets* *hw-compat*
+               *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-arm-fiq-mask* *hw-iop-int-sts*
+               *hw-srnprot* *hw-ahbprot* *hw-aipprot* *hw-usb-frc-rst* *hw-gpiob-ext-in*
+               *hw-spare0* *hw-di-flags* *hw-spare1* *hw-clocks* *hw-resets* *hw-compat*
                *hw-pll-ai-ext* *hw-pll-ai*
                *hw-boot0* *hw-otp-cmd* *hw-otp-data*
                *hw-nand-ctrl* *hw-nand-conf* *hw-nand-addr0* *hw-nand-addr1*
@@ -116,10 +123,16 @@
 (defparameter *hw-ppc-irq-mask* 0)
 (defparameter *hw-arm-irq-flag* 0)
 (defparameter *hw-arm-irq-mask* 0)
+(defparameter *hw-arm-fiq-mask* 0)
+(defparameter *hw-iop-int-sts* 0)
+(defparameter *hw-srnprot* #xFFFFFFFF)
 (defparameter *hw-ahbprot* #xFFFFFFFF)
 (defparameter *hw-aipprot* 0)
+(defparameter *hw-usb-frc-rst* 0)
 (defparameter *hw-gpiob-ext-in* 0)
 (defparameter *hw-spare0* 0)
+(defparameter *hw-di-flags* 0)
+(defparameter *hw-spare1* 0)
 (defparameter *hw-clocks* 0)
 (defparameter *hw-resets* #xFFFFFFFF)
 (defparameter *hw-compat* 0)
@@ -208,8 +221,10 @@
          (active (logand (aref *hw-sdhc* (+ base 11)) (aref *hw-sdhc* (+ base 13)))))
     (declare (type u32 base bit active))
     (if (/= active 0)
-        (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* bit))
-        (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* bit)))
+        (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* bit)
+              *hw-arm-irq-flag* (logior *hw-arm-irq-flag* bit))
+        (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* bit)
+              *hw-arm-irq-flag* (logandc2 *hw-arm-irq-flag* bit)))
     (hw-update-irqs))
   nil)
 
@@ -281,8 +296,10 @@
 (defun hw-gpiob-update-irq ()
   "drive +HW-IRQ-GPIO+ (bit 10) from HW_GPIOB_INTFLAG & HW_GPIOB_INTMASK (UNVERIFIED live)"
   (if (/= (logand (aref *hw-gpio* 4) (aref *hw-gpio* 5)) 0)
-      (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-gpio+))
-      (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* +hw-irq-gpio+)))
+      (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-gpio+)
+            *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-gpio+))
+      (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* +hw-irq-gpio+)
+            *hw-arm-irq-flag* (logandc2 *hw-arm-irq-flag* +hw-irq-gpio+)))
   (hw-update-irqs)
   nil)
 
@@ -312,6 +329,7 @@
   (when (and (/= *hw-alarm-armed* 0)
              (< (wrap 32 (- (hw-timer-now) *hw-alarm*)) #x80000000))
     (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-timer+)
+          *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-timer+)
           *hw-alarm-armed* 0)
     (hw-update-irqs))
   nil)
@@ -321,8 +339,11 @@
   (setq *ipc-ppcmsg* 0 *ipc-ppcctrl* 0 *ipc-armmsg* 0 *ipc-armctrl* 0
         *hw-timer-off* 0 *hw-alarm* 0 *hw-alarm-armed* 0 *hw-ppc-irq-flag* 0 *hw-ppc-irq-mask* 0
         *hw-arm-irq-flag* 0 *hw-arm-irq-mask* 0
-        *hw-ahbprot* #xFFFFFFFF *hw-aipprot* 0 *hw-gpiob-ext-in* 0
-        *hw-spare0* 0 *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
+        *hw-arm-fiq-mask* 0 *hw-iop-int-sts* 0
+        *hw-srnprot* #xFFFFFFFF *hw-ahbprot* #xFFFFFFFF *hw-aipprot* 0
+        *hw-usb-frc-rst* 0 *hw-gpiob-ext-in* 0
+        *hw-spare0* 0 *hw-di-flags* 0 *hw-spare1* 0
+        *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
         *hw-pll-ai-ext* 0 *hw-pll-ai* 0
         *hw-boot0* 0 *hw-otp-cmd* 0 *hw-otp-data* 0
         *hw-nand-ctrl* 0 *hw-nand-conf* 0 *hw-nand-addr0* 0 *hw-nand-addr1* 0
@@ -825,8 +846,12 @@
         ((= off #x034) *hw-ppc-irq-mask*)
         ((= off #x038) *hw-arm-irq-flag*)
         ((= off #x03C) *hw-arm-irq-mask*)
-        ((= off #x060) *hw-ahbprot*)
+        ((= off #x040) *hw-arm-fiq-mask*)
+        ((= off #x044) *hw-iop-int-sts*)
+        ((= off #x060) *hw-srnprot*)
+        ((= off #x064) *hw-ahbprot*)
         ((= off #x070) *hw-aipprot*)
+        ((= off #x088) *hw-usb-frc-rst*)
         ((and (>= off #x0C0) (< off #x100))
          (let ((i (ash (- off #x0C0) -2)))
            (declare (type u32 i))
@@ -838,6 +863,8 @@
                             (logandc2 (aref *hw-gpio* 10) dir))))
                  (t (aref *hw-gpio* i)))))
         ((= off #x180) *hw-spare0*)      ; HW_SPARE0 (UNVERIFIED live)
+        ((= off #x184) *hw-di-flags*)    ; HW_DIFLAGS (UNVERIFIED live)
+        ((= off #x188) *hw-spare1*)      ; HW_SPARE1 (UNVERIFIED live)
         ((= off #x18C) *hw-boot0*)
         ((= off #x190) *hw-clocks*)
         ((= off #x194) *hw-resets*)
@@ -953,8 +980,12 @@
          (hw-update-irqs))
         ((= off #x038) (setq *hw-arm-irq-flag* (logandc2 *hw-arm-irq-flag* v)))
         ((= off #x03C) (setq *hw-arm-irq-mask* v))
-        ((= off #x060) (setq *hw-ahbprot* v))
+        ((= off #x040) (setq *hw-arm-fiq-mask* v))
+        ((= off #x044) (setq *hw-iop-int-sts* v))
+        ((= off #x060) (setq *hw-srnprot* v))
+        ((= off #x064) (setq *hw-ahbprot* v))
         ((= off #x070) (setq *hw-aipprot* v))
+        ((= off #x088) (setq *hw-usb-frc-rst* v))
         ((and (>= off #x0C0) (< off #x100))
          (let ((i (ash (- off #x0C0) -2)))
            (declare (type u32 i))
@@ -967,6 +998,8 @@
                   (hw-gpiob-update-irq))
                  (t (setf (aref *hw-gpio* i) v)))))
         ((= off #x180) (setq *hw-spare0* v)) ; HW_SPARE0 (UNVERIFIED live)
+        ((= off #x184) (setq *hw-di-flags* v)) ; HW_DIFLAGS (UNVERIFIED live)
+        ((= off #x188) (setq *hw-spare1* v))   ; HW_SPARE1 (UNVERIFIED live)
         ((= off #x18C)                  ; HW_BOOT0: bit 12 (boot0 disable) is sticky-1
          (setq *hw-boot0* (logior v (logand *hw-boot0* #x1000))))
         ((= off #x190) (setq *hw-clocks* v))
@@ -1020,7 +1053,8 @@
                           *hw-aes-dst*
                           (ash (+ 1 (logand v #xFFF)) 4)))
            (when (/= (logand v #x40000000) 0)
-             (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-aes+))
+             (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-aes+)
+                   *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-aes+))
              (hw-update-irqs))))
         ((= off #x20004) (setq *hw-aes-src* v))
         ((= off #x20008) (setq *hw-aes-dst* v))
@@ -1028,12 +1062,37 @@
         ((= off #x20010) (hw-aes-fifo-push *hw-aes-iv* v))
         ((and (>= off #x20014) (<= off #x2001C)) nil)
         ;; Minimal SHA MMIO window (0D030000h-0D03001Ch; UNVERIFIED live)
+        ;; EXEC (bit 31) with ENABLE (bit 28, matching AES_CTRL/NAND_CTRL) compresses
+        ;; (1 + (v & 3FFh)) 64-byte blocks from *HW-SHA-SRC* into *HW-SHA-H* and advances
+        ;; *HW-SHA-SRC*.
         ((= off #x30000)
          (setq *hw-sha-ctrl* (logandc2 v #x80000000))
-         (when (and (/= (logand v #x80000000) 0)
-                    (/= (logand v #x40000000) 0))
-           (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-sha+))
-           (hw-update-irqs)))
+         (when (/= (logand v #x80000000) 0)
+           (when (/= (logand v #x10000000) 0)
+             (let ((blocks (+ 1 (logand v #x3FF)))
+                   (s0 (aref *ios-sha-h* 0))
+                   (s1 (aref *ios-sha-h* 1))
+                   (s2 (aref *ios-sha-h* 2))
+                   (s3 (aref *ios-sha-h* 3))
+                   (s4 (aref *ios-sha-h* 4)))
+               (declare (type u32 blocks s0 s1 s2 s3 s4))
+               (let ((nbytes (ash blocks 6)))
+                 (declare (type u32 nbytes))
+                 (dotimes (i 5)
+                   (setf (aref *ios-sha-h* i) (aref *hw-sha-h* i)))
+                 (ios-sha-compress-guest *hw-sha-src* nbytes)
+                 (dotimes (i 5)
+                   (setf (aref *hw-sha-h* i) (aref *ios-sha-h* i)))
+                 (setf (aref *ios-sha-h* 0) s0
+                       (aref *ios-sha-h* 1) s1
+                       (aref *ios-sha-h* 2) s2
+                       (aref *ios-sha-h* 3) s3
+                       (aref *ios-sha-h* 4) s4)
+                 (setq *hw-sha-src* (wrap 32 (+ *hw-sha-src* nbytes))))))
+           (when (/= (logand v #x40000000) 0)
+             (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-sha+)
+                   *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-sha+))
+             (hw-update-irqs))))
         ((= off #x30004) (setq *hw-sha-src* v))
         ((and (>= off #x30008) (<= off #x30018))
          (setf (aref *hw-sha-h* (ash (- off #x30008) -2)) v))
