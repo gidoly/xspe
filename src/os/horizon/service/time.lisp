@@ -184,13 +184,22 @@
 
 (defun s8 (a) (declare (type (unsigned-byte 64) a)) (sext 8 (wr8 a)))
 
+(defun time-days-in-month (y m)
+  "days in Gregorian month M (1..12) of year Y"
+  (declare (type (signed-byte 64) y m))
+  (case m
+    (2 (if (and (= (mod y 4) 0) (or (/= (mod y 100) 0) (= (mod y 400) 0))) 29 28))
+    ((4 6 9 11) 30)
+    (otherwise 31)))
+
 (defun time-from-calendar (cal offset)
   "the posix time of the CalendarTime at guest address CAL; *TIME-RANGE* 1 for a field out of its range"
   (declare (type (unsigned-byte 64) cal) (type (signed-byte 64) offset))
   (let ((y (sext 16 (logior (wr8 cal) (ash (wr8 (+ cal 1)) 8))))
         (m (s8 (+ cal 2))) (d (s8 (+ cal 3))) (h (s8 (+ cal 4))) (mi (s8 (+ cal 5))) (s (s8 (+ cal 6))))
     (declare (type (signed-byte 64) y m d h mi s))
-    (if (or (< m 1) (> m 12) (< d 1) (> d 31) (< h 0) (> h 23) (< mi 0) (> mi 59) (< s 0) (> s 59))
+    (if (or (< m 1) (> m 12) (< d 1) (> d (time-days-in-month y m))
+            (< h 0) (> h 23) (< mi 0) (> mi 59) (< s 0) (> s 59))
         (progn (setq *time-range* 1) 0)
         (progn (setq *time-range* 0)
                (- (+ (* (days-from-civil y m d) 86400) (* h 3600) (* mi 60) s) offset)))))

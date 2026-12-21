@@ -76,6 +76,18 @@ ToCalendarTime 1709219045 (Etc/GMT-9): 0 010307E8 00050400 00000005 0000003C 003
 ok: 2024-03-01 00:04:05 +09, Friday, day 60, offset 32400
 ToPosixTime 2024-03-01 00:04:05 (Etc/GMT-9): 0 00000001
 ok: round-trips to 1709219045
+ToPosixTime 2023-02-29: 70A74
+ok: ToPosixTime invalid 2023-02-29: InvalidPointer
+ToPosixTime 1900-02-29: 70A74
+ok: ToPosixTime invalid 1900-02-29: InvalidPointer
+ToPosixTime 2024-02-30: 70A74
+ok: ToPosixTime invalid 2024-02-30: InvalidPointer
+ToPosixTime 2024-04-31: 70A74
+ok: ToPosixTime invalid 2024-04-31: InvalidPointer
+ToPosixTime 2024-02-29: 0 00000001
+ok: ToPosixTime leap 2024-02-29 accepted
+ToPosixTime 2000-02-29: 0 00000001
+ok: ToPosixTime leap 2000-02-29 accepted
 LoadTimeZoneRule Etc/GMT+12: 0
 ok: LoadTimeZoneRule Etc/GMT+12: offset -43200, abbrev -12
 ToCalendarTime 1709219045 (-0030): 0 1D0207E8 0005220E 00000004 0000003B 3330302D 00000030 00000000 FFFFF8F8
