@@ -34,6 +34,7 @@
     #:dxil-emit-store-output #:dxil-emit-store-output-i32
     #:dxil-emit-alloca #:dxil-emit-load #:dxil-emit-store
     #:dxil-emit-br #:dxil-emit-br-cond #:dxil-emit-ret-void #:dxil-begin-block
+    #:dxil-patch-arg
     #:dxil-emit-extractval #:dxil-emit-dxop1
     #:dxil-const-i32 #:dxil-const-f32 #:dxil-const-i1 #:dxil-const-i8 #:dxil-const-i64 #:dxil-const-undef
     #:dxil-emit-uav-load #:dxil-emit-uav-load-vref #:dxil-emit-uav-load-handle

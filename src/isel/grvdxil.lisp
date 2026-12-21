@@ -415,9 +415,7 @@
 
 (defun gd-patch-br (ins-idx arg-slot bb-idx)
   (declare (type u32 ins-idx arg-slot bb-idx))
-  (setf (aref (isa.dxil::dxm-ins-args *gd-m*) (+ (* ins-idx isa.dxil::+dxil-arg-stride+) arg-slot))
-        bb-idx)
-  nil)
+  (isa.dxil:dxil-patch-arg *gd-m* ins-idx arg-slot bb-idx))
 
 (defun gd-uav (b)
   (declare (type u32 b))
