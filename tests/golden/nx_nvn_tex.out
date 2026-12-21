@@ -37,6 +37,7 @@ compressed 64x64 RGBA_DXT1 2-level storage size: A00
 texture pool offset > 32 bits rejected: 0
 1D_ARRAY 64x4 RGBA8 storage size: 2000
 1D_ARRAY layer 2 view TIC: delta addr, bh=0: 1000 0
+1D_ARRAY WriteTexels/ReadTexels layers [1..2] and layer 0 untouched: 0 11110001 22220001 11110001 22220001
 CUBEMAP 16x16 RGBA8 storage size: 1800
 2D_MULTISAMPLE 64x32 4x RGBA8 storage size: 8000
 SPARSE 64x32 RGBA8 align and size: 10000 10000
