@@ -1,2 +1,2 @@
-fegnative: 48 saturations (the largest 1078 nodes, 4323 nodes in all, 127 alternatives), 40 equivalences (12 true); the C and the Lisp agree
+fegnative: 48 saturations (the largest 1240 nodes, 4877 nodes in all, 127 alternatives), 40 equivalences (12 true); the C and the Lisp agree
 [exit 0]

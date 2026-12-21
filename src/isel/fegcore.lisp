@@ -1,30 +1,14 @@
 ;;;; fegcore.lisp - the flat e-graph of equality saturation, in the static subset.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The e-graph of ucas src/egraph.c [UCAS], as tools/ctil/src/feg.c had it, step for step: one array
-;;;; of nodes, a union-find parent per class, a hash-cons table (FNV-1a [FNV], open addressing), the
-;;;; congruence closure of a rebuild with constant folding on w-bit words and x << k = x * 2^k, rules
-;;;; matched and applied in the two directions with a limit of matches per rule and direction, and
-;;;; the cheapest term of a class by a fixed point, and the cheapest terms of the root class's own
-;;;; nodes (the alternatives) [EGG21]. feg.lisp (FEG-SATURATE, FEG-EQUIV) is its Lisp side.
-;;;;
-;;;; There is one e-graph: FEGC-START starts the next one. The caller then gives the expressions
-;;;; (FEGC-ADD, node by node, operands first), the rules (FEGC-PATTERN, node by node, operands first,
-;;;; then FEGC-RULE) and runs FEGC-SATURATE; FEGC-SAME and FEGC-EXTRACT give the answers. Numbers:
-;;;;
-;;;;   class    0, 1, 2 ... in the order they were made; one class for each node made
-;;;;   node     0, 1, 2 ... : an operation (+FEG-ADD+ ...) on classes; a constant; a variable
-;;;;   pattern  a node of a rule's side: an operation on patterns, a constant, a variable, or a
-;;;;            pattern variable (+FEG-PVAR+, 0 to 7)
-;;;;   term     an extracted node: an operation on the terms before it (EX-...)
-;;;;
-;;;; A node of +FEG-WRAP+ or +FEG-SEXT+ has its width in A, its operand in B. An operation with
-;;;; one operand has B -1. A failed answer (-1) is a capacity of the caller's (max-nodes): it is not
-;;;; an error. A capacity of this store that is full is: FEGC-FAILED gives its code, and feg.lisp
-;;;; then gives no answer.
-;;;;
-;;;; This file is an engine (docs/ctil.md, "Engines"). ctil lowers the entries (FEGC-...) to C and
-;;;; runs that C in their place; ECL runs this Lisp.
+;;;; The e-graph of ucas src/egraph.c [UCAS] as tools/ctil/src/feg.c had it: nodes, union-find
+;;;; classes, FNV-1a hash-consing, congruence closure with folding and x << k = x * 2^k, two-way
+;;;; rule matching, and cheapest-term extraction [EGG21]. feg.lisp is its Lisp side.
+;;;; FEGC-START starts one e-graph; FEGC-ADD gives expressions, FEGC-PATTERN/FEGC-RULE rules,
+;;;; FEGC-SATURATE runs them, FEGC-SAME/FEGC-EXTRACT answer. Class/node/pattern/term numbers are
+;;;; 0,1,2... in creation order. +FEG-WRAP+/+FEG-SEXT+ put width in A, operand in B; one-operand
+;;;; ops have B -1. -1 is the caller's max-nodes capacity; a full store gives FEGC-FAILED.
+;;;; Engine (docs/ctil.md): ctil lowers FEGC-... entries to C; ECL runs this Lisp.
 
 (in-package :isel)
 
@@ -92,6 +76,7 @@
   ;; classes
   (uf +feg-nodes+ (signed-byte 32))     ; union-find
   (head +feg-nodes+ (signed-byte 32)) (tail +feg-nodes+ (signed-byte 32))   ; its nodes, or -1
+  (cls-ops +feg-nodes+ (unsigned-byte 32)) ; bitmask of ops of its canonical nodes
   (has-k +feg-nodes+ (unsigned-byte 8)) (kv +feg-nodes+ (signed-byte 64))    ; its constant
   ;; the hash-cons table: node + 1, 0 when empty; HT2 while it grows
   (ht +feg-table+ (signed-byte 32)) (ht2 +feg-table+ (signed-byte 32))
@@ -294,6 +279,7 @@
                 (setf (fegs head b) -1 (fegs tail b) -1))
               (when (and (= (fegs has-k b) 1) (= (fegs has-k a) 0))
                 (setf (fegs has-k a) 1 (fegs kv a) (fegs kv b)))
+              (setf (fegs cls-ops a) (logior (fegs cls-ops a) (fegs cls-ops b)))
               1)))))
 
 (defun fegk-add-node (op a b ki)
@@ -313,7 +299,7 @@
           (t
            (let ((c (fegs ncls)) (n (fegs nnd)))
              (declare (type s32 c n))
-             (setf (fegs uf c) c (fegs head c) n (fegs tail c) n (fegs has-k c) 0 (fegs kv c) 0
+             (setf (fegs uf c) c (fegs head c) n (fegs tail c) n (fegs cls-ops c) (ash 1 op) (fegs has-k c) 0 (fegs kv c) 0
                    (fegs ncls) (+ c 1)
                    (fegs nd-op n) op (fegs nd-a n) a (fegs nd-b n) b (fegs nd-ki n) ki
                    (fegs nd-cid n) c (fegs nd-next n) -1
@@ -397,6 +383,15 @@
                                  (declare (type s32 mc))
                                  (when (and (>= mc 0) (= (fegk-union cid mc) 1))
                                    (setq changed 1 any 1)))))))))))))
+    (dotimes (c (fegs ncls)) (setf (fegs head c) -1 (fegs tail c) -1 (fegs cls-ops c) 0))
+    (dotimes (i (fegs nnd))
+      (let ((op (fegs nd-op i)))
+        (declare (type u32 op))
+        (when (= (fegk-ht-find op (fegs nd-a i) (fegs nd-b i) (fegs nd-ki i)) i)
+          (let ((cid (fegk-find (fegs nd-cid i))))
+            (declare (type s32 cid))
+            (setf (fegs nd-cid i) cid (fegs nd-next i) -1 (fegs cls-ops cid) (logior (fegs cls-ops cid) (ash 1 op)))
+            (if (< (fegs head cid) 0) (setf (fegs head cid) i (fegs tail cid) i) (setf (fegs nd-next (fegs tail cid)) i (fegs tail cid) i))))))
     any))
 
 ;;; ---- matching and applying rules --------------------------------------------------------------
@@ -443,25 +438,26 @@
               (when (and (= (fegs has-k c) 1) (= (fegs kv c) (fegk-norm (fegs width) (fegs pat-ki p))))
                 (fegk-match i)))
              (t
-              (let ((n (fegs head c)) (ar (fegk-arity op)))
-                (declare (type s32 n) (type u32 ar))
-                (loop while (and (>= n 0) (< (fegs nmatch) +feg-matches+))
-                      do (when (= (fegs nd-op n) op)
-                           (cond ((= ar 0)
-                                  (unless (and (= op +feg-var+) (/= (fegs nd-a n) (fegs pat-a p)))
-                                    (fegk-match i)))
-                                 ((= ar 1)
-                                  (setf (fegs goal-p i) (fegs pat-a p) (fegs goal-c i) (fegs nd-a n))
-                                  (fegk-match top))
-                                 ((= (fegk-imm op) 1)
-                                  (when (= (fegs nd-a n) (fegs pat-a p))
-                                    (setf (fegs goal-p i) (fegs pat-b p) (fegs goal-c i) (fegs nd-b n))
-                                    (fegk-match top)))
-                                 (t
-                                  (setf (fegs goal-p i) (fegs pat-b p) (fegs goal-c i) (fegs nd-b n)
-                                        (fegs goal-p top) (fegs pat-a p) (fegs goal-c top) (fegs nd-a n))
-                                  (fegk-match (+ top 1)))))
-                         (setq n (fegs nd-next n))))))
+              (when (/= (logand (fegs cls-ops c) (ash 1 op)) 0)
+                (let ((n (fegs head c)) (ar (fegk-arity op)))
+                  (declare (type s32 n) (type u32 ar))
+                  (loop while (and (>= n 0) (< (fegs nmatch) +feg-matches+))
+                        do (when (= (fegs nd-op n) op)
+                             (cond ((= ar 0)
+                                    (unless (and (= op +feg-var+) (/= (fegs nd-a n) (fegs pat-a p)))
+                                      (fegk-match i)))
+                                   ((= ar 1)
+                                    (setf (fegs goal-p i) (fegs pat-a p) (fegs goal-c i) (fegs nd-a n))
+                                    (fegk-match top))
+                                   ((= (fegk-imm op) 1)
+                                    (when (= (fegs nd-a n) (fegs pat-a p))
+                                      (setf (fegs goal-p i) (fegs pat-b p) (fegs goal-c i) (fegs nd-b n))
+                                      (fegk-match top)))
+                                   (t
+                                    (setf (fegs goal-p i) (fegs pat-b p) (fegs goal-c i) (fegs nd-b n)
+                                          (fegs goal-p top) (fegs pat-a p) (fegs goal-c top) (fegs nd-a n))
+                                    (fegk-match (+ top 1)))))
+                           (setq n (fegs nd-next n)))))))
            (setf (fegs goal-p i) p (fegs goal-c i) c0 (fegs goal-p top) above-p (fegs goal-c top) above-c)
            0))))
 
@@ -500,14 +496,16 @@
    under its bindings while the e-graph has fewer than MAX-NODES; CHANGED when one joined classes"
   (declare (type u32 lhs rhs))
   (setf (fegs nmatch) 0)
-  (let ((c 0))
-    (declare (type s32 c))
-    (loop while (and (< c (fegs ncls)) (< (fegs nmatch) +feg-matches+))
-          do (when (and (= (fegs uf c) c) (>= (fegs head c) 0))
-               (dotimes (v +feg-pvars+) (setf (fegs bind v) -1))
-               (setf (fegs mroot) c (fegs goal-p 0) lhs (fegs goal-c 0) c)
-               (fegk-match 1))
-             (setq c (+ c 1))))
+  (let ((c 0) (rop (fegs pat-op lhs)))
+    (declare (type s32 c) (type u32 rop))
+    (let ((rmask (if (< rop +feg-pvar+) (ash 1 rop) 0)))
+      (declare (type u32 rmask))
+      (loop while (and (< c (fegs ncls)) (< (fegs nmatch) +feg-matches+))
+            do (when (and (= (fegs uf c) c) (>= (fegs head c) 0) (or (= rmask 0) (/= (logand (fegs cls-ops c) rmask) 0)))
+                 (dotimes (v +feg-pvars+) (setf (fegs bind v) -1))
+                 (setf (fegs mroot) c (fegs goal-p 0) lhs (fegs goal-c 0) c)
+                 (fegk-match 1))
+               (setq c (+ c 1)))))
   (let ((i 0))
     (declare (type u32 i))
     (loop while (and (< i (fegs nmatch)) (< (fegs nnd) (fegs max-nodes)))
