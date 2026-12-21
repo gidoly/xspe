@@ -1,0 +1,23 @@
+ok AHB_ARBC/GIZMO registers zero at reset
+ok reset check unmapped count is 0
+ok AHB_ARBITRATION_DISABLE R/W
+ok AHB_ARBITRATION_PRIORITY_CTRL R/W
+ok AHB_GIZMO_AHB_MEM R/W
+ok AHB_GIZMO_APB_DMA R/W
+ok AHB_GIZMO_USB R/W
+ok AHB_GIZMO_SDMMC4 R/W
+ok AHB_GIZMO_SE R/W
+ok AHB_GIZMO_TZRAM R/W
+ok AHB_ARBITRATION_XBAR_CTRL R/W
+ok AHB_MEM_SELECT_CFG R/W
+ok rw test unmapped count is 0
+ok AHB_GIZMO_AHB_MEM upper byte-masked writes
+ok AHB_GIZMO_AHB_MEM lower halfword-masked write
+ok AHB_ARBITRATION_XBAR_CTRL byte-lane write preserves neighbors
+ok AHB_GIZMO_SE untouched by other writes
+ok AHB_GIZMO_TZRAM untouched by other writes
+ok byte-mask test unmapped count is 0
+ok soc-reset clears AHB_ARBC/GIZMO registers
+ok reset-clear test unmapped count is 0
+nx_ahb_gizmo: all passed
+[exit 0]
