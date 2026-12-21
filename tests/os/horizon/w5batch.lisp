@@ -627,6 +627,18 @@
   (w5-check "pdm QueryApplicationPlayStatisticsForSystem launches=1"
             (list (ask pqry "pdm SysStats" 1) (reply32 0) (wr64 (+ +buf+ #x14B0)))
             '(0 1 1))
+  (request 4 10 '(0) :b (list (list 0 0)))
+  (w5-check "pdm QueryAccountEvent null buf0 -> ok, 0"
+            (list (ask pqry "pdm QueryAcctEvNull" 1) (reply32 0))
+            '(0 0))
+  (request 4 14 '(0 0 0 0) :b (list (list 0 0)))
+  (w5-check "pdm QueryRecentlyPlayedApplication null buf0 -> ok, 0"
+            (list (ask pqry "pdm QueryRecentNull" 1) (reply32 0))
+            '(0 0))
+  (request 4 18 '(0) :b (list (list 0 0)) :a (list (list 0 0)))
+  (w5-check "pdm QueryApplicationPlayStatisticsForSystem null -> ok, 0"
+            (list (ask pqry "pdm SysStatsNull" 1) (reply32 0))
+            '(0 0))
   (let ((rec-ev (ask-h pqry 15 '() "pdm GetRecentlyPlayedApplicationUpdateEvent")))
     (w5-check "pdm GetRecentlyPlayedApplicationUpdateEvent non-zero" (/= rec-ev 0) t)
     (os.horizon.kernel:handle-close rec-ev))

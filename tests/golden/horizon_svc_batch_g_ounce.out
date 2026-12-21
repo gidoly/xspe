@@ -240,6 +240,23 @@ usbpm GetPowerEvent: 0 handles 2C8009
 usbpm GetDataEvent: 0 handles 2D000A
 usbob GetTopologyChangeEvent: 0 handles 2D800B
 ok: es/pctl/usb persistent events
+ndrm la Cmd37: 0 handles 2F0003
+ndrm la Cmd45: 0 handles 2F8004
+ndrm lu Cmd1000: 0 handles 300005
+ok: ndrm persistent events
+capmtp GetUpdatedErrorEvent: 0 handles 320004
+capmtp IsEnabled: 0 handles 328005
+ins GetTriggerTargetEvent: 0 handles 330006
+ins GetNotifyEvent: 0 handles 338007
+ok: capmtp/ins persistent events
+fsp GetAccessFailureDetectionEvent: 0 handles 350003
+lm GetReceiveEvent: 0 handles 358004
+ok: fsp/lm persistent events
+gpio BindInterrupt: 0 handles 380005
+hdcp GetHdcpStateTransitionEvent: 0 handles 388006
+idle GetAutoPowerDownEvent: 0 handles 390007
+notifica GetSystemEvent: 0 handles 398008
+ok: gpio/hdcp/idle/notifica persistent events
 gsv ChatSession Cmd103: 0
 gsv ChatSession Cmd121: 0
 chat IUserService Cmd3: 0

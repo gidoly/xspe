@@ -346,6 +346,12 @@ pdm QueryRecentApps: 0 00000001
 ok: pdm QueryRecentlyPlayedApplication -> #x0200BBBB00001000
 pdm SysStats: 0 00000001
 ok: pdm QueryApplicationPlayStatisticsForSystem launches=1
+pdm QueryAcctEvNull: 0 00000000
+ok: pdm QueryAccountEvent null buf0 -> ok, 0
+pdm QueryRecentNull: 0 00000000
+ok: pdm QueryRecentlyPlayedApplication null buf0 -> ok, 0
+pdm SysStatsNull: 0 00000000
+ok: pdm QueryApplicationPlayStatisticsForSystem null -> ok, 0
 pdm GetRecentlyPlayedApplicationUpdateEvent: 0 handles 210023
 ok: pdm GetRecentlyPlayedApplicationUpdateEvent non-zero
 sm GetServiceHandle friend:u: 0
