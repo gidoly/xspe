@@ -121,6 +121,7 @@
   (cec-reset)
   (fgm-reset)
   (ndrm-reset)
+  (nim-reset)
   (nv-reset)
   (profiler-reset)
   nil)

@@ -318,6 +318,16 @@ hid sys AcquireAudioControlEventHandle: 0 handles 7B8012
 hid sys AcquireTouchScreenAsyncWakeCompletedEvent: 0 handles 7C0013
 hid sys AcquireTouchScreenAutoTuneCompletedEvent: 0 handles 7C8014
 ok: hid persistent events
+sm GetServiceHandle nim:shp: 0
+nim ReqRegNotifToken: 0 handles 7E0003 7E8004
+nim ReqRegDynRightsNotifToken: 0 handles 7F0003 7F8004
+nim Cmd151: 0 handles 800003 808004
+nim Cmd153: 0 handles 810003 818004
+nim Cmd155: 0 handles 820003 828004
+nim Cmd156: 0 handles 830003 838004
+nim Cmd157: 0 handles 840003 848004
+nim:shp ReqRegNotifToken: 0 handles 850003 858004
+ok: nim persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown

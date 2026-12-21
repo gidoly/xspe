@@ -6,6 +6,30 @@
 
 (in-package :os.horizon.service)
 
+(declaim (type (simple-array (unsigned-byte 32) (64)) *nim-ev-slots*))
+(defparameter *nim-ev-slots*
+  (make-array 64 :element-type '(unsigned-byte 32) :initial-element event-max))
+
+(defun nim-reset ()
+  "reset nim persistent event slots at boot (services-reset, hooks.lisp)"
+  (dotimes (i 64)
+    (setf (aref *nim-ev-slots* i) event-max))
+  nil)
+
+(defmacro nim-give-ev (out-handle idx)
+  (let ((e (gensym "E"))
+        (h (gensym "H")))
+    `(let ((,e (aref *nim-ev-slots* ,idx)))
+       (declare (type (unsigned-byte 32) ,e))
+       (when (= ,e event-max)
+         (setq ,e (event-new 0))
+         (setf (aref *nim-ev-slots* ,idx) ,e))
+       (if (= ,e event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,e)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
+
 (defipc-interface "nn::nim::detail::IAsyncData" :prefix "si-nim-iasyncdata" :fallback "stub_ok")
 (defipc-interface "nn::nim::detail::IAsyncProgressResult" :prefix "si-nim-iasyncprog" :fallback "stub_ok")
 (defipc-interface "nn::nim::detail::IAsyncResult" :prefix "si-nim-iasyncresu" :fallback "stub_ok")
@@ -214,7 +238,7 @@
   :args ((in-raw (bytes #x28 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 27 "RequestDownloadTaskList"
   :args ((in-raw (bytes #x48 8)))
@@ -568,7 +592,7 @@
   :args ((in-raw (bytes #x28 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 1) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 96 "RequestAssignAllDeviceLinkedELicenses"
   :out-handles ((out-handle0 copy))
@@ -839,13 +863,13 @@
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 2) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 148 "Cmd148"
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 3) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 150 "Cmd150"
   :args ((in-raw (bytes #x20 8)))
@@ -856,7 +880,7 @@
   :args ((in-raw (bytes #x18 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 4) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 152 "Cmd152"
   :args ((in-raw (bytes #x10 8)))
@@ -868,7 +892,7 @@
   :args ((in-raw (bytes #x18 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 5) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 154 "Cmd154"
   :args ((in-raw (bytes #x10 8)))
@@ -880,19 +904,19 @@
   :args ((in-raw (bytes #x22 2)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 6) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 156 "Cmd156"
   :args ((in-raw (bytes #x22 2)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 7) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 157 "Cmd157"
   :args ((in-raw (bytes #x6a 2)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 8) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 158 "Cmd158"
   :outs ((out-raw (bytes #x1 1)))
@@ -907,25 +931,25 @@
 (defipc-command "nn::nim::detail::INetworkInstallManager" 161 "Cmd161"
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 9) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 162 "Cmd162"
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x5) (buf1 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 10) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 163 "Cmd163"
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncValue"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncValue")))
+  (si-seq (nim-give-ev out-handle0 11) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncValue")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 164 "Cmd164"
   :args ((in-raw (bytes #x18 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 12) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 165 "Cmd165"
   :args ((in-raw (bytes #x8 8)))
@@ -942,7 +966,7 @@
 (defipc-command "nn::nim::detail::INetworkInstallManager" 167 "Cmd167"
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 13) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 168 "Cmd168"
   :args ((in-raw (bytes #x14 4)))
@@ -966,7 +990,7 @@
 (defipc-command "nn::nim::detail::INetworkInstallManager" 172 "Cmd172"
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncValue"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncValue")))
+  (si-seq (nim-give-ev out-handle0 14) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncValue")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 173 "Cmd173"
   :buffers ((buf0 #x5))
@@ -975,7 +999,7 @@
 (defipc-command "nn::nim::detail::INetworkInstallManager" 174 "Cmd174"
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncValue"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncValue")))
+  (si-seq (nim-give-ev out-handle0 15) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncValue")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 175 "Cmd175"
   :outs ((out-raw (bytes #x1 1)))
@@ -993,299 +1017,299 @@
   :args ((in-raw (bytes #x10 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 16) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2001 "Cmd2001"
   :args ((in-raw (bytes #x10 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 17) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2002 "Cmd2002"
   :args ((in-raw (bytes #x10 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 18) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2003 "Cmd2003"
   :args ((in-raw (bytes #x18 8)))
   :buffers ((buf0 #x5) (buf1 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 19) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2004 "Cmd2004"
   :args ((in-raw (bytes #x28 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 20) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2007 "Cmd2007"
   :args ((in-raw (bytes #x10 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 21) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2011 "Cmd2011"
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 22) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2012 "Cmd2012"
   :args ((in-raw (bytes #x18 8)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 23) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2013 "Cmd2013"
   :args ((in-raw (bytes #x10 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 24) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2014 "Cmd2014"
   :args ((in-raw (bytes #x18 8)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 25) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2015 "Cmd2015"
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 26) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2016 "Cmd2016"
   :args ((in-raw (bytes #x10 8)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 27) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2017 "Cmd2017"
   :args ((in-raw (bytes #x10 8)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 28) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2018 "Cmd2018"
   :args ((in-raw (bytes #x18 8)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 29) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2019 "Cmd2019"
   :args ((in-raw (bytes #x18 8)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 30) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2020 "Cmd2020"
   :args ((in-raw (bytes #x1 1)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 31) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2021 "Cmd2021"
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 32) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2022 "Cmd2022"
   :args ((in-raw (bytes #x20 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 33) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2023 "Cmd2023"
   :args ((in-raw (bytes #x25 1)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 34) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2024 "Cmd2024"
   :args ((in-raw (bytes #x25 1)))
   :buffers ((buf0 #x15) (buf1 #x15))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 35) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2025 "Cmd2025"
   :args ((in-raw (bytes #x10 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 36) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2026 "Cmd2026"
   :args ((in-raw (bytes #x10 8)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 37) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2027 "Cmd2027"
   :args ((in-raw (bytes #x40 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 38) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2028 "Cmd2028"
   :args ((in-raw (bytes #x40 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 39) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2029 "Cmd2029"
   :args ((in-raw (bytes #x20 8)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 40) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2030 "Cmd2030"
   :args ((in-raw (bytes #x22 2)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 41) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2031 "Cmd2031"
   :args ((in-raw (bytes #x25 1)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 42) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2032 "Cmd2032"
   :args ((in-raw (bytes #x25 1)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 43) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2033 "Cmd2033"
   :args ((in-raw (bytes #x18 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 44) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2034 "Cmd2034"
   :args ((in-raw (bytes #x25 1)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 45) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2035 "Cmd2035"
   :args ((in-raw (bytes #x10 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 46) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2036 "Cmd2036"
   :args ((in-raw (bytes #x20 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 47) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2037 "Cmd2037"
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 48) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2038 "Cmd2038"
   :args ((in-raw (bytes #x10 8)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 49) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2039 "Cmd2039"
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 50) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2040 "Cmd2040"
   :args ((in-raw (bytes #x10 8)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 51) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2041 "Cmd2041"
   :args ((in-raw (bytes #x10 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 52) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2042 "Cmd2042"
   :args ((in-raw (bytes #x10 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 53) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2043 "Cmd2043"
   :args ((in-raw (bytes #x20 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 54) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2044 "Cmd2044"
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 55) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2045 "Cmd2045"
   :args ((in-raw (bytes #x10 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 56) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2046 "Cmd2046"
   :args ((in-raw (bytes #x10 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 57) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2047 "Cmd2047"
   :args ((in-raw (bytes #x18 8)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 58) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2048 "Cmd2048"
   :args ((in-raw (bytes #x18 8)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 59) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2049 "Cmd2049"
   :args ((in-raw (bytes #x18 8)))
   :buffers ((buf0 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 60) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2050 "Cmd2050"
   :args ((in-raw (bytes #x10 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 61) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 2051 "Cmd2051"
   :args ((in-raw (bytes #x28 8)))
   :buffers ((buf0 #x5) (buf1 #x5))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncData"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
+  (si-seq (nim-give-ev out-handle0 62) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncData")))
 
 (defipc-command "nn::nim::detail::INetworkInstallManager" 3000 "RequestLatestApplicationIcon"
   :args ((in-raw (bytes #x10 8)))
@@ -1387,7 +1411,7 @@
   :args ((in-raw (bytes #x28 8)))
   :out-handles ((out-handle0 copy))
   :out-objects ((out-obj0 "nn::nim::detail::IAsyncResult"))
-  (si-seq (sysmisc-event out-handle0 0) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
+  (si-seq (nim-give-ev out-handle0 63) (sysmisc-give out-obj0 "nn::nim::detail::IAsyncResult")))
 
 (defipc-command "nn::nim::detail::IShopServiceManager" 300 "RequestUnlinkDevice"
   :args ((in-raw (bytes #x8 8)))
