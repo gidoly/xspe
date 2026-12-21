@@ -223,6 +223,37 @@ static int is_bgra_format(DXGI_FORMAT fmt)
 	       fmt == DXGI_FORMAT_B8G8R8X8_UNORM || fmt == DXGI_FORMAT_B8G8R8X8_UNORM_SRGB;
 }
 
+static int is_typeless_format(DXGI_FORMAT fmt)
+{
+	switch (fmt) {
+	case DXGI_FORMAT_R32G32B32A32_TYPELESS:
+	case DXGI_FORMAT_R32G32B32_TYPELESS:
+	case DXGI_FORMAT_R16G16B16A16_TYPELESS:
+	case DXGI_FORMAT_R32G32_TYPELESS:
+	case DXGI_FORMAT_R32G8X24_TYPELESS:
+	case DXGI_FORMAT_R10G10B10A2_TYPELESS:
+	case DXGI_FORMAT_R8G8B8A8_TYPELESS:
+	case DXGI_FORMAT_R16G16_TYPELESS:
+	case DXGI_FORMAT_R32_TYPELESS:
+	case DXGI_FORMAT_R24G8_TYPELESS:
+	case DXGI_FORMAT_R8G8_TYPELESS:
+	case DXGI_FORMAT_R16_TYPELESS:
+	case DXGI_FORMAT_R8_TYPELESS:
+	case DXGI_FORMAT_BC1_TYPELESS:
+	case DXGI_FORMAT_BC2_TYPELESS:
+	case DXGI_FORMAT_BC3_TYPELESS:
+	case DXGI_FORMAT_BC4_TYPELESS:
+	case DXGI_FORMAT_BC5_TYPELESS:
+	case DXGI_FORMAT_B8G8R8A8_TYPELESS:
+	case DXGI_FORMAT_B8G8R8X8_TYPELESS:
+	case DXGI_FORMAT_BC6H_TYPELESS:
+	case DXGI_FORMAT_BC7_TYPELESS:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
 static DXGI_FORMAT depth_typeless_format(DXGI_FORMAT fmt)
 {
 	switch (fmt) {
@@ -1238,6 +1269,7 @@ static uint32_t dx12p_image_create_ex(uint32_t width, uint32_t height, uint32_t 
 	D3D12_HEAP_PROPERTIES hp;
 	D3D12_RESOURCE_DESC rd;
 	D3D12_CLEAR_VALUE cv;
+	const D3D12_CLEAR_VALUE *pcv = NULL;
 	D3D12_RESOURCE_STATES init_state;
 	D3D12_HEAP_FLAGS heap_flags;
 	DXGI_FORMAT fmt = (DXGI_FORMAT)format;
@@ -1273,23 +1305,19 @@ static uint32_t dx12p_image_create_ex(uint32_t width, uint32_t height, uint32_t 
 			 : (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
 			    (shared ? D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS : D3D12_RESOURCE_FLAG_NONE));
 
-	memset(&cv, 0, sizeof cv);
-	cv.Format = fmt;
 	if (clear_val) {
+		memset(&cv, 0, sizeof cv);
+		cv.Format = fmt;
 		if (depth) {
 			cv.DepthStencil.Depth = clear_val->depth;
 			cv.DepthStencil.Stencil = clear_val->stencil;
 		} else {
 			memcpy(cv.Color, clear_val->color, sizeof cv.Color);
 		}
-	} else if (depth) {
-		cv.DepthStencil.Depth = 1.0f;
-		cv.DepthStencil.Stencil = 0;
-	} else {
-		cv.Color[3] = 1.0f;
+		pcv = &cv;
 	}
 
-	hr = ID3D12Device_CreateCommittedResource(P.dev, &hp, heap_flags, &rd, init_state, &cv,
+	hr = ID3D12Device_CreateCommittedResource(P.dev, &hp, heap_flags, &rd, init_state, pcv,
 						  &IID_ID3D12Resource, (void **)&res);
 	CTIL_N(dx12_poll_debug_messages)(shared ? "host_dx12p_image_shared" : "host_dx12p_image");
 	if (FAILED(hr) || !res)
@@ -1732,6 +1760,8 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 	fmt = format ? (is_stencil_srv_format((DXGI_FORMAT)format) ? (DXGI_FORMAT)format
 								   : srv_format_for_depth((DXGI_FORMAT)format))
 		     : srv_format_for_depth(t->fmt);
+	if (!t->is_depth && format != 0 && fmt != t->fmt && !is_typeless_format(t->fmt))
+		fmt = t->fmt;
 	is_stencil = is_stencil_srv_format(fmt);
 	memset(&srv, 0, sizeof srv);
 	srv.Format = fmt;

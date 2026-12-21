@@ -864,10 +864,16 @@
     (let* ((ar (pr-arena p))
            (desc (dx12-alloc ar "Dx12SamplerDesc")))
       (declare (type u64 desc))
+      (when (= desc 0)
+        (dx12a-reset ar)
+        (return-from present-sampler 0))
       (dx12-fill-sampler-desc ar desc g u compare)
-      (gfx-ring-store slot (+present-samplers+) (pu-smp-next c) (pu-smp-id c) host-dx12p-sampler-free
-                      (host-dx12p-sampler-make desc)
-                      (aref (pu-smp-key c) slot) key))))
+      (let ((id (host-dx12p-sampler-make desc)))
+        (declare (type u32 id))
+        (dx12a-reset ar)
+        (gfx-ring-store slot (+present-samplers+) (pu-smp-next c) (pu-smp-id c) host-dx12p-sampler-free
+                        id
+                        (aref (pu-smp-key c) slot) key)))))
 
 (defun present-stencil-srv-format (dxf)
   "the DXGI format of a view of depth-stencil format DXF's stencil plane, 0 when it has none"
@@ -1560,6 +1566,7 @@
           (host-dx12p-image-use img 0)
           (dx12-emit-clear-rtv (pr-arena p) (pr-cmd p) (host-dx12p-image-view img)
                                0.0 0.0 0.0 1.0 0 0 0 0)
+          (dx12a-reset (pr-arena p))
           (present-frame-end p img))))
     0))
 
@@ -1581,6 +1588,9 @@
       (declare (type u64 sh-ptr))
       (when (= sh-ptr 0) (return-from present-dx12-dispatch-uav 0))
       (let ((rp (dx12-alloc ar "Dx12RootParamDesc")) (rs-desc (dx12-alloc ar "Dx12RootSignatureDesc")))
+        (when (or (= rp 0) (= rs-desc 0))
+          (dx12a-reset ar)
+          (return-from present-dx12-dispatch-uav 0))
         (dx12-set ar "Dx12RootParamDesc" rp
                   :parameter-type (dx12-value "D3D12_ROOT_PARAMETER_TYPE_UAV")
                   :shader-visibility (dx12-value "D3D12_SHADER_VISIBILITY_ALL")
@@ -1590,7 +1600,10 @@
         (let ((rs (host-dx12-create-root-signature dev rs-desc))
               (cso-desc (dx12-alloc ar "Dx12ComputePipelineDesc")))
           (declare (type u64 rs cso-desc))
-          (when (= rs 0) (return-from present-dx12-dispatch-uav 0))
+          (when (or (= rs 0) (= cso-desc 0))
+            (when (/= rs 0) (host-dx12-release rs))
+            (dx12a-reset ar)
+            (return-from present-dx12-dispatch-uav 0))
           (dx12-set ar "Dx12ComputePipelineDesc" cso-desc :root-signature rs :cs-bytecode sh-ptr :cs-size cs-len)
           (let ((pso (host-dx12-create-compute-pipeline-state dev cso-desc))
                 (uav (host-dx12-create-committed-buffer
@@ -1603,7 +1616,10 @@
                      (when (/= pso 0) (host-dx12-release pso))
                      (when (/= uav 0) (host-dx12-release uav))
                      (host-dx12-release rs)))
-              (when (or (= pso 0) (= uav 0)) (release-all) (return-from present-dx12-dispatch-uav 0))
+              (when (or (= pso 0) (= uav 0))
+                (release-all)
+                (dx12a-reset ar)
+                (return-from present-dx12-dispatch-uav 0))
               (macrolet ((tr (from-s to-s)
                            `(host-dx12-cmd-resource-barrier-transition
                              cmd uav (dx12-value ,from-s) (dx12-value ,to-s) #xFFFFFFFF)))
@@ -1618,10 +1634,15 @@
                 (tr "D3D12_RESOURCE_STATE_UNORDERED_ACCESS" "D3D12_RESOURCE_STATE_COPY_SOURCE"))
               (present-target-use out-img 3)
               (let ((dst-loc (dx12-alloc ar "Dx12TextureCopyLoc")) (src-loc (dx12-alloc ar "Dx12TextureCopyLoc")))
+                (when (or (= dst-loc 0) (= src-loc 0))
+                  (release-all)
+                  (dx12a-reset ar)
+                  (return-from present-dx12-dispatch-uav 0))
                 (dx12-set ar "Dx12TextureCopyLoc" dst-loc :resource (present-target-handle out-img) :is-footprint 0 :subresource-index 0)
                 (dx12-set ar "Dx12TextureCopyLoc" src-loc :resource uav :is-footprint 1 :offset 0
                           :format (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM") :width 4 :height 1 :depth 1 :row-pitch 256)
                 (host-dx12-cmd-copy-texture-region cmd dst-loc 0 0 0 src-loc 0))
+              (dx12a-reset ar)
               (present-target-use out-img 0)
               (present-frame-end p out-img)
               (release-all)

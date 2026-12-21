@@ -146,7 +146,7 @@
 (defun present-dx12gfx-tex-format-info (image host-dxf)
   (declare (type u32 image host-dxf))
   (let* ((tdxf (rtcache-host-fmt image))
-         (base-dxf (if (and (/= tdxf 0) (dx12-depth-format-p tdxf)) tdxf host-dxf)))
+         (base-dxf (if (/= tdxf 0) tdxf host-dxf)))
     (declare (type u32 tdxf base-dxf))
     (values base-dxf (dx12-depth-format-p base-dxf) (present-stencil-srv-format base-dxf))))
 
