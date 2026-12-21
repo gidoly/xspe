@@ -84,36 +84,49 @@
        (progn ,@body)))
 
 (defun sched-host-start-needed-p ()
-  "Check the two byte columns under the lock. A reduction lets the host test
-   many slots at once without maintaining another copy of the ready set."
-  ;; Only an unhosted ready slot has a zero mismatch. Reduce bytes
-  ;; directly instead of widening a boolean for every comparison.
-  (let ((least 255))
-    (declare (type (unsigned-byte 8) least))
-    (dotimes (i thread-max)
-      (let ((mismatch (logior (aref *thr-host* i) (logxor (aref *thr-state* i) thread-ready))))
-        (declare (type (unsigned-byte 8) mismatch))
-        (setq least (min least mismatch))))
-    (= least 0)))
+  "T when any ready thread slot has no host thread yet (lock held)."
+  (when (/= *thr-ready-dirty* 0)
+    (sched-ready-bits-sync))
+  (dotimes (word (length *thr-ready-bits*) nil)
+    (let ((bits (aref *thr-ready-bits* word)))
+      (declare (type (unsigned-byte 64) bits))
+      (loop while (/= bits 0) do
+        (let ((i (+ (* word 64) (ctz 64 bits))))
+          (declare (type (unsigned-byte 32) i))
+          (setq bits (logand bits (- bits 1)))
+          (if (/= (aref *thr-state* i) thread-ready)
+              (sched-ready-bit-clear i)
+              (when (= (aref *thr-host* i) 0)
+                (return-from sched-host-start-needed-p t))))))))
 
 (defun sched-spawn-arm ()
   "Mark that a thread became ready and may need a host thread started."
-  (setq *sched-spawn-pending* 1)
+  (setq *sched-spawn-pending* 1 *thr-ready-dirty* 1)
   nil)
 
 (defun sched-host-spawn ()
   "start a host thread for each ready thread and unit that has none (the lock held)"
   ;; Most calls leave all runnable threads on their existing hosts. Fast-skip the
-  ;; 256-slot scan unless a thread became ready or a prior start failed.
+  ;; scan unless a thread became ready or a prior start failed; iterate only set
+  ;; bits of *THR-READY-BITS* in O(active).
   (when (/= *sched-spawn-pending* 0)
+    (when (/= *thr-ready-dirty* 0)
+      (sched-ready-bits-sync))
     (let ((still 0))
       (declare (type (unsigned-byte 32) still))
-      (when (sched-host-start-needed-p)
-        (dotimes (i thread-max)
-          (when (and (= (aref *thr-host* i) 0) (= (aref *thr-state* i) thread-ready))
-            (if (>= (host-sched-start i) 0)
-                (setf (aref *thr-host* i) 1)
-                (setq still 1)))))
+      (dotimes (word (length *thr-ready-bits*))
+        (let ((bits (aref *thr-ready-bits* word)))
+          (declare (type (unsigned-byte 64) bits))
+          (loop while (/= bits 0) do
+            (let ((i (+ (* word 64) (ctz 64 bits))))
+              (declare (type (unsigned-byte 32) i))
+              (setq bits (logand bits (- bits 1)))
+              (if (/= (aref *thr-state* i) thread-ready)
+                  (sched-ready-bit-clear i)
+                  (when (= (aref *thr-host* i) 0)
+                    (if (>= (host-sched-start i) 0)
+                        (setf (aref *thr-host* i) 1)
+                        (setq still 1))))))))
       (setq *sched-spawn-pending* still)))
   (os-units-dispatch)
   (dotimes (u unit-max)
@@ -613,6 +626,8 @@
                            (sched-host-core-release held slot)))
                        (return)))))))))))
   (setf (aref *thr-host* slot) 0)
+  (when (/= (aref *thr-state* slot) thread-ready)
+    (sched-ready-bit-clear slot))
   (host-sched-signal thread-max)
   (host-sched-unlock))
 
@@ -625,8 +640,19 @@
   nil)
 
 (defun sched-ready-p ()
-  (dotimes (i thread-max nil)
-    (when (= (aref *thr-state* i) thread-ready) (return t))))
+  "T when any thread slot is in THREAD-READY."
+  (when (/= *thr-ready-dirty* 0)
+    (sched-ready-bits-sync))
+  (dotimes (word (length *thr-ready-bits*) nil)
+    (let ((bits (aref *thr-ready-bits* word)))
+      (declare (type (unsigned-byte 64) bits))
+      (loop while (/= bits 0) do
+        (let ((i (+ (* word 64) (ctz 64 bits))))
+          (declare (type (unsigned-byte 32) i))
+          (setq bits (logand bits (- bits 1)))
+          (if (= (aref *thr-state* i) thread-ready)
+              (return-from sched-ready-p t)
+              (sched-ready-bit-clear i)))))))
 
 (defun sched-loop-host (max)
   "the host mode's loop, on the binary's main thread"
@@ -635,7 +661,7 @@
   (sched-conc-calibrate)
   (host-sched-lock)
   (setq *sched-stop* sched-stop-running *sched-stop-slot* 0 *sched-ran* 0 *sched-idle* 0
-        *sched-spawn-pending* 1)
+        *sched-spawn-pending* 1 *thr-ready-dirty* 1)
   (host-sched-broadcast)                  ; the threads a previous stop put to sleep go on
   (loop
     (when (os-exit-p)

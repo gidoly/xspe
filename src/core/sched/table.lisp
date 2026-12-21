@@ -70,20 +70,26 @@
   "1: the unit's host thread waits for a stopped run to go on")
 
 ;; one host thread alone (sched-stop-world, the host mode)
-(declaim (type (unsigned-byte 8) *sched-world-stop*) (type (unsigned-byte 32) *sched-world-who* *sched-unlocked* *sched-spawn-pending*)
+(declaim (type (unsigned-byte 8) *sched-world-stop* *thr-ready-dirty*)
+         (type (unsigned-byte 32) *sched-world-who* *sched-unlocked* *sched-spawn-pending*)
          (type (unsigned-byte 64) *sched-core-busy* *sched-core-turn*)
-         (type (simple-array (unsigned-byte 64) (4)) *thr-core-wait* *thr-waiting-bits*)
+         (type (simple-array (unsigned-byte 64) (4)) *thr-core-wait* *thr-waiting-bits* *thr-ready-bits* *thr-marked-bits*)
          (type (simple-array (signed-byte 32) (256)) *thr-held-core*))
 (defparameter *sched-world-stop* 0 "1: one host thread runs alone; the others park at their safe points")
 (defparameter *sched-world-who* 0 "that thread's who")
 (defparameter *sched-unlocked* 0 "the host threads running guest or unit code now, the lock let go")
 (defparameter *sched-spawn-pending* 1 "1: a thread became ready or a prior start failed; scan in sched-host-spawn")
+(defparameter *thr-ready-dirty* 0 "1: *THR-STATE* may have received a direct THREAD-READY write; sync *THR-READY-BITS* before scanning")
 (defparameter *sched-core-busy* 0 "bitmask of virtual guest cores currently running on a host thread (host mode)")
 (defparameter *sched-core-turn* 0 "monotonic turn counter for per-core host scheduling fairness")
 (defparameter *thr-core-wait* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
   "One bit per thread slot parked for a virtual core, protected by the host scheduler lock.")
 (defparameter *thr-waiting-bits* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
   "Conservative bitmask of thread slots in THREAD-WAITING (stale bits cleared on scan).")
+(defparameter *thr-ready-bits* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
+  "Conservative bitmask of thread slots in THREAD-READY (stale bits cleared on scan; synced when *THR-READY-DIRTY* is 1).")
+(defparameter *thr-marked-bits* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
+  "Conservative bitmask of thread slots that may have a non-zero *THR-MARK* entry.")
 (defparameter *thr-held-core* (make-array 256 :element-type '(signed-byte 32) :initial-element -1)
   "Virtual guest core currently held by each slot in host mode (-1 when none).")
 
@@ -219,7 +225,9 @@
   "every slot free, no thread running"
   (dotimes (i (length *thr-core-wait*))
     (setf (aref *thr-core-wait* i) 0
-          (aref *thr-waiting-bits* i) 0))
+          (aref *thr-waiting-bits* i) 0
+          (aref *thr-ready-bits* i) 0
+          (aref *thr-marked-bits* i) 0))
   (dotimes (i thread-max)
     (setf (aref *thr-state* i) thread-free (aref *thr-fresh* i) 0 (aref *thr-wait* i) wait-none
           (aref *thr-mark* i) 0 (aref *thr-wobj* i) 0 (aref *thr-deadline* i) no-deadline
@@ -228,4 +236,4 @@
           (aref *thr-core* i) 0 (aref *thr-mask* i) 0 (aref *thr-held-core* i) -1
           (aref *thr-wait-start* i) 0 (aref *thr-weak-ok* i) 0 (aref *thr-conc-weak* i) 1))
   (setq *thr-current* 0 *sched-seq* 0 *sched-switch* 0 *sched-core-busy* 0 *sched-core-turn* 0
-        *sched-spawn-pending* 1))
+        *sched-spawn-pending* 1 *thr-ready-dirty* 0))

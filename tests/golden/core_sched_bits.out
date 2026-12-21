@@ -1,0 +1,7 @@
+1-reset: PASS
+2-ready-bits: PASS
+3-spawn-arm-sync: PASS
+4-marked-bits: PASS
+5-kill-all: PASS
+PASS core_sched_bits
+[exit 0]

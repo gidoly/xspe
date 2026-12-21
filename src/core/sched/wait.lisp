@@ -33,6 +33,60 @@
     (setf (aref *thr-waiting-bits* word) (logand (aref *thr-waiting-bits* word) (lognot bit))))
   nil)
 
+(defun sched-waiting-bits-any-p ()
+  "T when any word of *THR-WAITING-BITS* is non-zero."
+  (/= (logior (aref *thr-waiting-bits* 0) (aref *thr-waiting-bits* 1)
+              (aref *thr-waiting-bits* 2) (aref *thr-waiting-bits* 3))
+      0))
+
+(defun sched-ready-bit-set (slot)
+  "Record SLOT in the conservative ready-thread bitmask."
+  (declare (type (unsigned-byte 32) slot))
+  (let ((word (ash slot -6)) (bit (ash 1 (logand slot 63))))
+    (declare (type (unsigned-byte 32) word) (type (unsigned-byte 64) bit))
+    (setf (aref *thr-ready-bits* word) (logior (aref *thr-ready-bits* word) bit)))
+  nil)
+
+(defun sched-ready-bit-clear (slot)
+  "Clear SLOT from the conservative ready-thread bitmask."
+  (declare (type (unsigned-byte 32) slot))
+  (let ((word (ash slot -6)) (bit (ash 1 (logand slot 63))))
+    (declare (type (unsigned-byte 32) word) (type (unsigned-byte 64) bit))
+    (setf (aref *thr-ready-bits* word) (logand (aref *thr-ready-bits* word) (lognot bit))))
+  nil)
+
+(defun sched-ready-bits-sync ()
+  "Rebuild *THR-READY-BITS* from *THR-STATE* and clear *THR-READY-DIRTY*."
+  (dotimes (w (length *thr-ready-bits*))
+    (setf (aref *thr-ready-bits* w) 0))
+  (dotimes (i thread-max)
+    (when (= (aref *thr-state* i) thread-ready)
+      (sched-ready-bit-set i)))
+  (setq *thr-ready-dirty* 0)
+  nil)
+
+(defun sched-mark-bit-set (slot)
+  "Record SLOT in the conservative marked-thread bitmask."
+  (declare (type (unsigned-byte 32) slot))
+  (let ((word (ash slot -6)) (bit (ash 1 (logand slot 63))))
+    (declare (type (unsigned-byte 32) word) (type (unsigned-byte 64) bit))
+    (setf (aref *thr-marked-bits* word) (logior (aref *thr-marked-bits* word) bit)))
+  nil)
+
+(defun sched-mark-bit-clear (slot)
+  "Clear SLOT from the conservative marked-thread bitmask."
+  (declare (type (unsigned-byte 32) slot))
+  (let ((word (ash slot -6)) (bit (ash 1 (logand slot 63))))
+    (declare (type (unsigned-byte 32) word) (type (unsigned-byte 64) bit))
+    (setf (aref *thr-marked-bits* word) (logand (aref *thr-marked-bits* word) (lognot bit))))
+  nil)
+
+(defun sched-mark-set (slot)
+  "Mark thread SLOT and record it in *THR-MARKED-BITS*."
+  (declare (type (unsigned-byte 32) slot))
+  (setf (aref *thr-mark* slot) 1)
+  (sched-mark-bit-set slot))
+
 (defun sched-block (slot kind obj timeout)
   "Thread SLOT waits for KIND on OBJ, for at most TIMEOUT microseconds (0:
    forever). The context words WARG0..2 are cleared; the caller sets them."
@@ -45,6 +99,7 @@
         (aref *thr-wait-start* slot) (if (sched-host-mode-p) (clock-now) 0)
         (aref *thr-seq* slot) *sched-seq*
         (aref *thr-warg0* slot) 0 (aref *thr-warg1* slot) 0 (aref *thr-warg2* slot) 0)
+  (sched-ready-bit-clear slot)
   (sched-wait-bit-set slot)
   (when (= slot *thr-current*) (setq *sched-switch* 1))
   nil)
@@ -71,6 +126,7 @@
         (aref *thr-wait* slot) wait-none
         (aref *thr-deadline* slot) no-deadline)
   (sched-wait-bit-clear slot)
+  (sched-ready-bit-set slot)
   (when (= (aref *thr-host* slot) 0)
     (setq *sched-spawn-pending* 1))
   (sched-signal slot)
@@ -103,6 +159,7 @@
         (aref *thr-wait* slot) wait-none
         (aref *thr-deadline* slot) no-deadline)
   (sched-wait-bit-clear slot)
+  (sched-ready-bit-set slot)
   (when (= (aref *thr-host* slot) 0)
     (setq *sched-spawn-pending* 1))
   ;; a woken thread of higher priority preempts the running one
@@ -126,7 +183,7 @@
   (declare (type (unsigned-byte 8) kind) (type (unsigned-byte 64) obj) (type (unsigned-byte 32) protocol))
   (let ((best thread-max) (fifo (if (= protocol 1) 1 0)))
     (declare (type (unsigned-byte 32) best))
-    (dotimes (word (length *thr-waiting-bits*) best)
+    (dotimes (word (length *thr-waiting-bits*))
       (let ((bits (aref *thr-waiting-bits* word)))
         (declare (type (unsigned-byte 64) bits))
         (loop while (/= bits 0) do
@@ -138,7 +195,13 @@
                 (when (and (= (aref *thr-wait* i) kind)
                            (= (aref *thr-wobj* i) obj) (= (aref *thr-mark* i) 0)
                            (or (= best thread-max) (sched-earlier i best fifo)))
-                  (setq best i)))))))))
+                  (setq best i)))))))
+    ;; Conservatively record returned candidates in *THR-MARKED-BITS* so callers
+    ;; that set *THR-MARK* directly (e.g. sys_event_flag_set) are still cleared by
+    ;; sched-clear-marks in O(marked) time.
+    (when (< best thread-max)
+      (sched-mark-bit-set best))
+    best))
 
 (defun sched-waiters (kind obj)
   "the number of threads waiting for KIND on OBJ"
@@ -159,13 +222,28 @@
                   (setq n (+ n 1))))))))))
 
 (defun sched-clear-marks ()
-  (dotimes (i thread-max) (setf (aref *thr-mark* i) 0)))
+  "Clear every marked thread slot recorded in *THR-MARKED-BITS* in O(marked)."
+  (dotimes (word (length *thr-marked-bits*))
+    (let ((bits (aref *thr-marked-bits* word)))
+      (declare (type (unsigned-byte 64) bits))
+      (when (/= bits 0)
+        (setf (aref *thr-marked-bits* word) 0)
+        (loop while (/= bits 0) do
+          (let ((i (+ (* word 64) (ctz 64 bits))))
+            (declare (type (unsigned-byte 32) i))
+            (setq bits (logand bits (- bits 1)))
+            (setf (aref *thr-mark* i) 0))))))
+  nil)
 
 (defun sched-kill-all ()
   "the process ended: every thread is gone"
   (dotimes (i (length *thr-waiting-bits*))
-    (setf (aref *thr-waiting-bits* i) 0))
+    (setf (aref *thr-waiting-bits* i) 0
+          (aref *thr-ready-bits* i) 0
+          (aref *thr-marked-bits* i) 0))
+  (setq *thr-ready-dirty* 0)
   (dotimes (i thread-max)
+    (setf (aref *thr-mark* i) 0)
     (unless (= (aref *thr-state* i) thread-free)
       (setf (aref *thr-state* i) thread-free (aref *thr-wait* i) wait-none)))
   (when (sched-host-mode-p)

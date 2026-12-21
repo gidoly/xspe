@@ -69,7 +69,7 @@
 
 (defun sched-reset ()
   (setq *sched-stop* 0 *sched-stop-slot* 0 *sched-ran* 0 *sched-stamp* 0 *sched-last* thread-max *sched-idle* 0
-        *sched-world-stop* 0 *sched-unlocked* 0 *sched-spawn-pending* 1)
+        *sched-world-stop* 0 *sched-unlocked* 0 *sched-spawn-pending* 1 *thr-ready-dirty* 1)
   (sched-conc-reset))
 
 ;;; ---- deadlines ------------------------------------------------------------------------------
@@ -77,24 +77,8 @@
 (defun sched-expire (now)
   "end the waits due at NOW, then the system's timers"
   (declare (type (unsigned-byte 64) now))
-  (dotimes (word (length *thr-waiting-bits*))
-    (let ((bits (aref *thr-waiting-bits* word)))
-      (declare (type (unsigned-byte 64) bits))
-      (loop while (/= bits 0) do
-        (let ((i (+ (* word 64) (ctz 64 bits))))
-          (declare (type (unsigned-byte 32) i))
-          (setq bits (logand bits (- bits 1)))
-          (if (= (aref *thr-state* i) thread-waiting)
-              (when (<= (aref *thr-deadline* i) now)
-                (os-timeout i))
-              (sched-wait-bit-clear i))))))
-  (os-expire now))
-
-(defun sched-next-deadline ()
-  "the earliest deadline of a wait or of the system, or NO-DEADLINE"
-  (let ((next (os-next-deadline)))
-    (declare (type (unsigned-byte 64) next))
-    (dotimes (word (length *thr-waiting-bits*) next)
+  (when (sched-waiting-bits-any-p)
+    (dotimes (word (length *thr-waiting-bits*))
       (let ((bits (aref *thr-waiting-bits* word)))
         (declare (type (unsigned-byte 64) bits))
         (loop while (/= bits 0) do
@@ -102,8 +86,27 @@
             (declare (type (unsigned-byte 32) i))
             (setq bits (logand bits (- bits 1)))
             (if (= (aref *thr-state* i) thread-waiting)
-                (setq next (min next (aref *thr-deadline* i)))
-                (sched-wait-bit-clear i))))))))
+                (when (<= (aref *thr-deadline* i) now)
+                  (os-timeout i))
+                (sched-wait-bit-clear i)))))))
+  (os-expire now))
+
+(defun sched-next-deadline ()
+  "the earliest deadline of a wait or of the system, or NO-DEADLINE"
+  (let ((next (os-next-deadline)))
+    (declare (type (unsigned-byte 64) next))
+    (when (sched-waiting-bits-any-p)
+      (dotimes (word (length *thr-waiting-bits*))
+        (let ((bits (aref *thr-waiting-bits* word)))
+          (declare (type (unsigned-byte 64) bits))
+          (loop while (/= bits 0) do
+            (let ((i (+ (* word 64) (ctz 64 bits))))
+              (declare (type (unsigned-byte 32) i))
+              (setq bits (logand bits (- bits 1)))
+              (if (= (aref *thr-state* i) thread-waiting)
+                  (setq next (min next (aref *thr-deadline* i)))
+                  (sched-wait-bit-clear i)))))))
+    next))
 
 ;;; ---- a slice -------------------------------------------------------------------------------
 
