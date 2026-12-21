@@ -157,6 +157,12 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
     (setf (aref sys.gc::*hw-otp* idx) val))
   nil)
 
+(defun starlet-set-seeprom-word (idx val)
+  "Write 16-bit word VAL into Hollywood 93C56 SEEPROM slot IDX (0..127)."
+  (declare (type u32 idx) (type u16 val))
+  (sys.gc::hw-set-seeprom-word idx val)
+  nil)
+
 (defun starlet-nand-poke8 (page off val)
   "Write byte VAL into Hollywood NAND backing PAGE (mod 64) at byte offset OFF (0..2047)."
   (declare (type u32 page off) (type u8 val))
@@ -249,7 +255,8 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
       ((= off #x040)
        (setq sys.gc::*hw-arm-fiq-mask* val)
        (starlet-update-irqs))
-      (t (sys.gc::hw-write32 off val))))
+      (t (sys.gc::hw-write32 off val)
+         (starlet-update-irqs))))
   nil)
 
 (defun starlet-phys-read8 (addr)

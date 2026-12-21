@@ -90,12 +90,20 @@
 (defconstant +hw-nand-spare-page-size+ 64)
 (defconstant +hw-nand-data-size+ 131072) ; 64 pages * 2048B (1 erase block)
 (defconstant +hw-nand-spare-size+ 4096)  ; 64 pages * 64B spare/ECC
+(defconstant +hw-gpio-eep-cs+   #x00000400) ; HW_GPIO bit 10: SEEPROM CS
+(defconstant +hw-gpio-eep-clk+  #x00000800) ; HW_GPIO bit 11: SEEPROM CLK
+(defconstant +hw-gpio-eep-mosi+ #x00001000) ; HW_GPIO bit 12: SEEPROM MOSI (DI)
+(defconstant +hw-gpio-eep-miso+ #x00002000) ; HW_GPIO bit 13: SEEPROM MISO (DO)
+(defconstant +hw-seeprom-words+ 128)        ; 93C56: 128 x 16-bit = 256 bytes
 
-(declaim (type u8 *starlet-ipc-lle*)
+(declaim (type u8 *starlet-ipc-lle*
+               *hw-seeprom-state* *hw-seeprom-bits* *hw-seeprom-clk*
+               *hw-seeprom-miso* *hw-seeprom-ewen*)
          (type u32 *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
                *hw-timer-off* *hw-alarm* *hw-alarm-armed* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
                *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-arm-fiq-mask* *hw-iop-int-sts*
                *hw-srnprot* *hw-ahbprot* *hw-aipprot* *hw-usb-frc-rst* *hw-gpiob-ext-in*
+               *hw-seeprom-cmd* *hw-seeprom-addr* *hw-seeprom-data*
                *hw-spare0* *hw-di-flags* *hw-spare1* *hw-clocks* *hw-resets* *hw-compat*
                *hw-pll-ai-ext* *hw-pll-ai*
                *hw-boot0* *hw-otp-cmd* *hw-otp-data*
@@ -120,7 +128,8 @@
          (type (simple-array u8 (32)) *ios-fd-kind* *ios-fd-mode*)
          (type (simple-array u32 (32)) *ios-fd-slot* *ios-fd-pos*)
          (type (simple-array u8 (131072)) *hw-nand-data*)
-         (type (simple-array u8 (4096)) *hw-nand-spare*))
+         (type (simple-array u8 (4096)) *hw-nand-spare*)
+         (type (simple-array u16 (128)) *hw-seeprom*))
 
 (defparameter *starlet-ipc-lle* 0)
 (defparameter *ipc-ppcmsg* 0)
@@ -141,6 +150,15 @@
 (defparameter *hw-aipprot* 0)
 (defparameter *hw-usb-frc-rst* 0)
 (defparameter *hw-gpiob-ext-in* 0)
+(defparameter *hw-seeprom-state* 0)
+(defparameter *hw-seeprom-bits* 0)
+(defparameter *hw-seeprom-clk* 0)
+(defparameter *hw-seeprom-miso* 0)
+(defparameter *hw-seeprom-ewen* 0)
+(defparameter *hw-seeprom-cmd* 0)
+(defparameter *hw-seeprom-addr* 0)
+(defparameter *hw-seeprom-data* 0)
+(defparameter *hw-seeprom* (make-array 128 :element-type 'u16 :initial-element 0))
 (defparameter *hw-spare0* 0)
 (defparameter *hw-di-flags* 0)
 (defparameter *hw-spare1* 0)
@@ -346,6 +364,98 @@
         (hw-gpiob-update-irq))))
   nil)
 
+(defun hw-set-seeprom-word (idx val)
+  "Write 16-bit big-endian word VAL into 93C56 SEEPROM slot IDX (0..127)."
+  (declare (type u32 idx) (type u16 val))
+  (when (< idx +hw-seeprom-words+)
+    (setf (aref *hw-seeprom* idx) val))
+  nil)
+
+(defun hw-get-seeprom-word (idx)
+  "Read 16-bit word from 93C56 SEEPROM slot IDX (0..127)."
+  (declare (type u32 idx))
+  (if (< idx +hw-seeprom-words+)
+      (aref *hw-seeprom* idx)
+      0))
+
+(defun hw-seeprom-step (out)
+  "Advance 93C56 256-byte (128 x 16-bit) SEEPROM state machine from HW_GPIO_OUT pins (CS=10, CLK=11, MOSI=12, MISO=13)."
+  (declare (type u32 out))
+  (let ((cs   (if (/= (logand out +hw-gpio-eep-cs+) 0) 1 0))
+        (clk  (if (/= (logand out +hw-gpio-eep-clk+) 0) 1 0))
+        (mosi (if (/= (logand out +hw-gpio-eep-mosi+) 0) 1 0)))
+    (declare (type u8 cs clk mosi))
+    (cond
+      ((= cs 0)
+       (setq *hw-seeprom-state* 0
+             *hw-seeprom-bits* 0
+             *hw-seeprom-cmd* 0
+             *hw-seeprom-miso* 0))
+      ((and (= *hw-seeprom-clk* 0) (= clk 1))
+       ;; Rising edge of CLK while CS is asserted
+       (cond
+         ((= *hw-seeprom-state* 0)
+          ;; IDLE: wait for start bit = 1
+          (when (= mosi 1)
+            (setq *hw-seeprom-state* 1
+                  *hw-seeprom-cmd* 1
+                  *hw-seeprom-bits* 1
+                  *hw-seeprom-miso* 0)))
+         ((= *hw-seeprom-state* 1)
+          ;; CMD: shift in 2-bit opcode + 7-bit word address (10 bits total including start bit)
+          (let ((cmd (logand (logior (ash *hw-seeprom-cmd* 1) mosi) #x3FF))
+                (nbits (+ *hw-seeprom-bits* 1)))
+            (declare (type u32 cmd nbits))
+            (setq *hw-seeprom-cmd* cmd
+                  *hw-seeprom-bits* nbits)
+            (when (= nbits 10)
+              (let ((op (logand (ash cmd -7) 3))
+                    (addr (logand cmd #x7F)))
+                (declare (type u32 op addr))
+                (cond
+                  ((= op 2)             ; READ (110 + 7-bit addr)
+                   (setq *hw-seeprom-addr* addr
+                         *hw-seeprom-data* (aref *hw-seeprom* addr)
+                         *hw-seeprom-bits* 16
+                         *hw-seeprom-state* 2
+                         *hw-seeprom-miso* 0))
+                  ((= op 1)             ; WRITE (101 + 7-bit addr)
+                   (setq *hw-seeprom-addr* addr
+                         *hw-seeprom-data* 0
+                         *hw-seeprom-bits* 16
+                         *hw-seeprom-state* 3
+                         *hw-seeprom-miso* 0))
+                  ((= op 0)             ; EWEN (100 11xxxxx) / EWDS (100 00xxxxx)
+                   (let ((sub (logand (ash addr -5) 3)))
+                     (declare (type u32 sub))
+                     (cond ((= sub 3) (setq *hw-seeprom-ewen* 1))
+                           ((= sub 0) (setq *hw-seeprom-ewen* 0))))
+                   (setq *hw-seeprom-state* 0
+                         *hw-seeprom-bits* 0))
+                  ((= op 3)             ; ERASE (111 + 7-bit addr)
+                   (when (/= *hw-seeprom-ewen* 0)
+                     (setf (aref *hw-seeprom* addr) #xFFFF))
+                   (setq *hw-seeprom-state* 0
+                         *hw-seeprom-bits* 0)))))))
+         ((= *hw-seeprom-state* 2)
+          ;; READ-OUT: shift out 16-bit big-endian word MSB-first on rising CLK edges
+          (setq *hw-seeprom-miso* (if (/= (logand *hw-seeprom-data* #x8000) 0) 1 0)
+                *hw-seeprom-data* (logand (ash *hw-seeprom-data* 1) #xFFFF)
+                *hw-seeprom-bits* (- *hw-seeprom-bits* 1))
+          (when (= *hw-seeprom-bits* 0)
+            (setq *hw-seeprom-state* 0)))
+         ((= *hw-seeprom-state* 3)
+          ;; WRITE-IN: shift in 16-bit big-endian word MSB-first on rising CLK edges
+          (setq *hw-seeprom-data* (logand (logior (ash *hw-seeprom-data* 1) mosi) #xFFFF)
+                *hw-seeprom-bits* (- *hw-seeprom-bits* 1))
+          (when (= *hw-seeprom-bits* 0)
+            (when (/= *hw-seeprom-ewen* 0)
+              (setf (aref *hw-seeprom* *hw-seeprom-addr*) (logand *hw-seeprom-data* #xFFFF)))
+            (setq *hw-seeprom-state* 0
+                  *hw-seeprom-miso* 1))))))
+    (setq *hw-seeprom-clk* clk))
+  nil)
+
 (defun hw-timer-now ()
   "current 32-bit HW_TIMER value (~1.8984375 MHz)"
   (wrap 32 (+ *hw-timer-off* (ash (ppu-timebase) -5))))
@@ -447,6 +557,9 @@
         *hw-arm-fiq-mask* 0 *hw-iop-int-sts* 0
         *hw-srnprot* #xFFFFFFFF *hw-ahbprot* #xFFFFFFFF *hw-aipprot* 0
         *hw-usb-frc-rst* 0 *hw-gpiob-ext-in* 0
+        *hw-seeprom-state* 0 *hw-seeprom-bits* 0 *hw-seeprom-clk* 0
+        *hw-seeprom-miso* 0 *hw-seeprom-ewen* 0
+        *hw-seeprom-cmd* 0 *hw-seeprom-addr* 0 *hw-seeprom-data* 0
         *hw-spare0* 0 *hw-di-flags* 0 *hw-spare1* 0
         *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
         *hw-pll-ai-ext* 0 *hw-pll-ai* 0
@@ -492,6 +605,8 @@
           (aref *ios-fd-mode* i) 0
           (aref *ios-fd-slot* i) 0
           (aref *ios-fd-pos* i) 0))
+  (dotimes (i +hw-seeprom-words+)
+    (setf (aref *hw-seeprom* i) 0))
   (hw-nand-erase-all)
   (ios-fs-reset)
   (ios-es-reset)
@@ -1031,10 +1146,12 @@
            (declare (type u32 i))
            (cond ((= i 2) (hw-gpiob-in))
                  ((= i 10)
-                  (let ((dir (aref *hw-gpio* 9)))
-                    (declare (type u32 dir))
+                  (let* ((dir (aref *hw-gpio* 9))
+                         (ext (logior (logandc2 (aref *hw-gpio* 10) +hw-gpio-eep-miso+)
+                                      (if (/= *hw-seeprom-miso* 0) +hw-gpio-eep-miso+ 0))))
+                    (declare (type u32 dir ext))
                     (logior (logand (aref *hw-gpio* 8) dir)
-                            (logandc2 (aref *hw-gpio* 10) dir))))
+                            (logandc2 ext dir))))
                  (t (aref *hw-gpio* i)))))
         ((= off #x180) *hw-spare0*)      ; HW_SPARE0 (UNVERIFIED live)
         ((= off #x184) *hw-di-flags*)    ; HW_DIFLAGS (UNVERIFIED live)
@@ -1167,7 +1284,9 @@
         ((= off #x00C)
          (when (= *starlet-ipc-lle* 0)
            (setq *ipc-armctrl* v)))
-        ((= off #x010) (setq *hw-timer-off* (wrap 32 (- v (ash (ppu-timebase) -5)))))
+        ((= off #x010)
+         (setq *hw-timer-off* (wrap 32 (- v (ash (ppu-timebase) -5))))
+         (hw-check-alarm))
         ((= off #x014)
          (setq *hw-alarm* v
                *hw-alarm-armed* (if (/= v 0) 1 0))
@@ -1199,6 +1318,11 @@
                  ((= i 5)               ; HW_GPIOB_INTMASK
                   (setf (aref *hw-gpio* 5) v)
                   (hw-gpiob-update-irq))
+                 ((= i 8)               ; HW_GPIO_OUT (drives 93C56 SEEPROM bit-bang)
+                  (setf (aref *hw-gpio* 8) v)
+                  (hw-seeprom-step v))
+                 ((= i 12)              ; HW_GPIO_INTFLAG is W1C
+                  (setf (aref *hw-gpio* 12) (logandc2 (aref *hw-gpio* 12) v)))
                  (t (setf (aref *hw-gpio* i) v)))))
         ((= off #x180) (setq *hw-spare0* v)) ; HW_SPARE0 (UNVERIFIED live)
         ((= off #x184) (setq *hw-di-flags* v)) ; HW_DIFLAGS (UNVERIFIED live)
@@ -1251,7 +1375,9 @@
                ((= cmd #x60) ; Block Erase setup phase
                 nil)
                ((= cmd #xD0) ; Block Erase execute phase
-                (hw-nand-erase-all))))
+                (dotimes (i +hw-seeprom-words+)
+    (setf (aref *hw-seeprom* i) 0))
+  (hw-nand-erase-all))))
            (when (/= (logand v #x40000000) 0)
              (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-nand+)
                    *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-nand+))

@@ -1,0 +1,4 @@
+timer-irq: pre-halt 1 alarm 00000102 flag 00000001 count 1 post 00000000 line 0
+seeprom: w5 BEEF w17 1234
+prot: ahb-rst FFFFFFFF ahb-rw 0000A55A aip-rw 00000001 compat-rw 00000101 unmapped 0
+[exit 0]
