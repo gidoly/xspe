@@ -16,7 +16,7 @@
     #:gx-gap-count #:+gap-opcode+ #:+gap-lighting+ #:+gap-primitive+ #:+gap-clip+ #:+gap-indirect+
     #:+gap-fog+ #:+gap-format+ #:+gap-copy+ #:+gap-memory+ #:+gap-call+
     ;; the FIFO (cmd.lisp)
-    #:gx-fifo-push #:gx-fifo-byte #:gx-call
+    #:gx-fifo-reset #:gx-fifo-push #:gx-fifo-byte #:gx-call
     ;; the EFB as the CPU reads and writes it (copy.lisp)
     #:gx-peek-color #:gx-peek-depth #:gx-poke-color #:gx-poke-depth
     ;; a copy a host kept, written back, and the colour the VI shows (copy.lisp)

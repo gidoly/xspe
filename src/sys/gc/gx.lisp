@@ -53,7 +53,9 @@
   (isa.gx:gx-reset *gx*)
   nil)
 
-(defun gx-fifo-reset () nil)
+(defun gx-fifo-reset ()
+  (isa.gx:gx-fifo-reset *gx*)
+  nil)
 
 (defun cp-lines ()
   "the command processor's interrupt line in the PI, as its status and enables say"

@@ -1,0 +1,11 @@
+wg-tok47: reg=ABCD pe=0003 tok=0 fin=0
+wg-tok48-mask: reg=5678 pe=0004 tok=0 fin=0
+wg-tok48-en: pe=0005 tok=1 fin=0
+wg-tok48-clr: pe=0001 tok=0 fin=0
+wg-fin-mask: pe=0009 tok=0 fin=0
+wg-fin-en: pe=000B tok=0 fin=1
+wg-fin-clr: pe=0003 tok=0 fin=0
+wg-rst: before=5678 after=BEEF pe=0003 tok=0
+wg-post: reg=CAFE pe=0007 tok=1 fin=0
+err: unmapped=0 unknown=0
+[exit 0]

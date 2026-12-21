@@ -161,6 +161,13 @@
          (if (= (fl-state g) 3) (draw-vertex g) (command g)))))
   nil)
 
+(defun gx-fifo-reset (g)
+  "discard any partial command in the FIFO stream"
+  (declare (type flipper g))
+  (setf (fl-state g) 0 (fl-op g) 0 (fl-need g) 0 (fl-have g) 0
+        (fl-xf-addr g) 0 (fl-xf-left g) 0 (fl-vtx-left g) 0 (fl-vtx-size g) 0 (fl-vtx-n g) 0)
+  nil)
+
 (defun gx-fifo-push (g bytes v)
   "a write of BYTES (1, 2, 4 or 8) bytes V to the write-gather pipe, its high byte first"
   (declare (type flipper g) (type (unsigned-byte 4) bytes) (type u64 v))
