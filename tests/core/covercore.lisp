@@ -83,3 +83,15 @@
   (assert (= (cvrc-memo-cost i 1) (+ i 10)))
   (assert (= (cvrc-memo-handle i 1) i)))
 (format t "covercore scale-1k: ok~%")
+
+;; 5. High-level Lisp-to-C bridge: cover-dag-dp (diamond DAG with fused tile beating 2-step chain + cycle)
+(multiple-value-bind (costs choices)
+    (cover-dag-dp 5
+                  (list (cons 0 3) (cons 1 3))
+                  (list (list 2 20 2 0 1)
+                        (list 3 10 1 0 1)
+                        (list 3 11 1 2)
+                        (list 4 12 1 4)))
+  (assert (equalp costs #(3 3 8 7 nil)))
+  (assert (equalp choices (vector :leaf :leaf (cons 20 '(0 1)) (cons 10 '(0 1)) nil)))
+  (format t "covercore cover-dag-dp: ok~%"))

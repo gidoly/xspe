@@ -2,4 +2,5 @@ covercore dp: ok
 covercore memo: ok
 covercore pnode: ok
 covercore scale-1k: ok
+covercore cover-dag-dp: ok
 [exit 0]
