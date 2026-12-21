@@ -75,6 +75,8 @@ xspe_eval_test(present_vk_barriers ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_
 xspe_eval_test(present_vk_desc_dedup ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_desc_dedup.lisp)
 # O(1) presenter pipeline HT, target MRU, and paircache view/texture HT lookup, eviction, and retirement parity
 xspe_eval_test(present_o1_caches ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/o1_caches.lisp)
+# backend-neutral present-replay-* facade delegation parity with vkgfx
+xspe_eval_test(present_replay_api ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/replay_api.lisp)
 # the RSX frame tests load the PS3 machine's Vulkan glue (src/sys/ps3/present.lisp): in a PS3 build only; src/lib
 # before them, whose SAY-ON says the glue's status line
 if(XSPE_MACHINE STREQUAL "ps3")

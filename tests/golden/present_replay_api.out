@@ -1,0 +1,19 @@
+ok pc delegates to vgx-pc
+ok stage-cache 0 delegates to vgx-vs-cache
+ok stage-cache 1 delegates to vgx-fs-cache
+ok stage-inputs 0 0
+ok stage-samplers 0 0
+ok stage-samplers 1 0
+ok stage-aux 1 0
+ok counters read from vkgfx
+ok add-untranslated and inc-failed mutate vkgfx
+ok vp/fp cache accessors
+ok set-vb-count updates pc-vb-count
+ok tex-image delegates to pc-tex-image
+ok srgb-by-view delegates
+ok shade-debug delegates
+ok topology delegates
+ok vertex-format-ok-p delegates
+ok target-at-for delegates
+ok depth-target-at-p delegates
+[exit 0]
