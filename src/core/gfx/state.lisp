@@ -5,6 +5,8 @@
 
 (defmacro present-targets () 128)
 (defmacro present-pipelines () 1024)
+(defmacro present-pipe-ht-cap () 2048)
+(defmacro present-pipe-ht-mask () 2047)
 (defmacro present-max-images () 2049)
 
 (defmacro define-present-state (&body extra-slots)
@@ -56,6 +58,7 @@
      (target-stamp 0 :type u32)
      (target-count 0 :type u32)
      (target-next 0 :type u32)            ; the slot to replace when the cache is full
+     (target-last 128 :type u32)          ; MRU slot hint (128 = none)
      ;; pipelines: key -> handle
      (pipe-key (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
       :type (simple-array (unsigned-byte 64) (1024)))
@@ -65,6 +68,9 @@
       :type (simple-array (unsigned-byte 64) (1024)))
      (pipe-fs (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
       :type (simple-array (unsigned-byte 64) (1024)))
+     (pipe-ht (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 1024)
+      :type (simple-array (unsigned-byte 32) (2048)))
+     (pipe-last 1024 :type u32)           ; MRU slot hint (1024 = none)
      (pipe-count 0 :type u32)
      (pipe-next 0 :type u32)
      ;; objects retired from caches: delayed destruction across in-flight frames

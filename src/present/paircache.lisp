@@ -16,8 +16,12 @@
 
 (defmacro pair-modules () 64)
 (defmacro pair-textures () 1024)
+(defmacro pair-tex-ht-cap () 2048)
+(defmacro pair-tex-ht-mask () 2047)
 (defmacro pair-samplers () 128)
 (defmacro pair-views () 2048)
+(defmacro pair-view-ht-cap () 4096)
+(defmacro pair-view-ht-mask () 4095)
 (defmacro pair-cs-pipes () 64)
 
 (defstruct (pair-cache (:conc-name pc-))
@@ -33,6 +37,8 @@
   (tex-image (make-array 1024 :element-type 'u32 :initial-element 0) :type (simple-array u32 (1024)))
   (tex-vkformat (make-array 1024 :element-type 'u32 :initial-element 0) :type (simple-array u32 (1024)))
   (tex-checked (make-array 1024 :element-type 'u32 :initial-element 0) :type (simple-array u32 (1024)))
+  (tex-ht (make-array 2048 :element-type 'u32 :initial-element 1024) :type (simple-array u32 (2048)))
+  (tex-last 1024 :type u32)
   (tex-count 0 :type u32) (tex-next 0 :type u32)
   (tex-uploads 0 :type u32) (tex-hits 0 :type u32) (tex-rtt 0 :type u32) (tex-full 0 :type u32) (tex-failed 0 :type u32)
   (smp-key (make-array 128 :element-type 'u64 :initial-element 0) :type (simple-array u64 (128)))
@@ -41,6 +47,8 @@
   (view-key (make-array 2048 :element-type 'u64 :initial-element 0) :type (simple-array u64 (2048)))
   (view-handle (make-array 2048 :element-type 'u64 :initial-element 0) :type (simple-array u64 (2048)))
   (view-image (make-array 2048 :element-type 'u32 :initial-element 0) :type (simple-array u32 (2048)))
+  (view-ht (make-array 4096 :element-type 'u32 :initial-element 2048) :type (simple-array u32 (4096)))
+  (view-last 2048 :type u32)
   (view-count 0 :type u32) (view-next 0 :type u32)
   (dummy 0 :type u32)
   ;; a draw's textures: per binding its view, sampler and layout
@@ -68,6 +76,22 @@
   (main-pitches (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
   (main-count 0 :type u32) (sync-draws 0 :type u32))
 
+(defun pair-tex-ht-reset (c)
+  "Clear PC-TEX-HT and MRU hint on C."
+  (declare (type pair-cache c))
+  (setf (pc-tex-last c) (pair-textures))
+  (let ((ht (pc-tex-ht c)))
+    (dotimes (b (pair-tex-ht-cap)) (setf (aref ht b) (pair-textures))))
+  nil)
+
+(defun pair-view-ht-reset (c)
+  "Clear PC-VIEW-HT and MRU hint on C."
+  (declare (type pair-cache c))
+  (setf (pc-view-last c) (pair-views))
+  (let ((ht (pc-view-ht c)))
+    (dotimes (b (pair-view-ht-cap)) (setf (aref ht b) (pair-views))))
+  nil)
+
 (defun pair-cache-open (c)
   "the presenter opened: everything the cache held is gone with the old device"
   (declare (type pair-cache c))
@@ -76,6 +100,8 @@
         (pc-tex-rtt c) 0 (pc-tex-full c) 0 (pc-tex-failed c) 0
         (pc-smp-count c) 0 (pc-smp-next c) 0 (pc-view-count c) 0 (pc-view-next c) 0 (pc-dummy c) 0
         (pc-vb-count c) 0 (pc-main-count c) 0 (pc-sync-draws c) 0)
+  (pair-tex-ht-reset c)
+  (pair-view-ht-reset c)
   (dotimes (i 64) (setf (aref (pc-va-offset c) i) #xFFFFFFFF))
   nil)
 
@@ -99,9 +125,12 @@
     (setf (aref (pc-tex-image c) i) 0 (aref (pc-tex-address c) i) 0 (aref (pc-tex-key c) i) 0
           (aref (pc-tex-vkformat c) i) 0))
   (setf (pc-mod-count c) 0 (pc-cs-count c) 0 (pc-cs-next c) 0
-        (pc-view-count c) 0 (pc-tex-count c) 0 (pc-tex-uploads c) 0 (pc-tex-hits c) 0
+        (pc-view-count c) 0 (pc-view-next c) 0 (pc-tex-count c) 0 (pc-tex-next c) 0
+        (pc-tex-uploads c) 0 (pc-tex-hits c) 0
         (pc-tex-rtt c) 0 (pc-tex-full c) 0 (pc-tex-failed c) 0
         (pc-smp-count c) 0 (pc-dummy c) 0)
+  (pair-tex-ht-reset c)
+  (pair-view-ht-reset c)
   nil)
 
 ;;; ---- modules --------------------------------------------------------------------------------------
@@ -200,11 +229,73 @@
 
 ;;; ---- views and the dummy image --------------------------------------------------------------------
 
+(defun pair-view-hash-bucket (image key)
+  "0..4095 open-addressed hash bucket for view (IMAGE, KEY)"
+  (declare (type u32 image) (type u64 key))
+  (let ((h (logxor key (wrap 64 (* (the u64 image) #x9E3779B97F4A7C15)))))
+    (declare (type u64 h))
+    (setq h (logxor h (ash h -33)))
+    (setq h (wrap 64 (* h #xFF51AFD7ED558CCD)))
+    (logand (ash h -32) (pair-view-ht-mask))))
+
+(defun pair-view-ht-insert (c slot image key)
+  "Insert SLOT for (IMAGE, KEY) into PC-VIEW-HT."
+  (declare (type pair-cache c) (type u32 slot image) (type u64 key))
+  (let ((ht (pc-view-ht c))
+        (b (pair-view-hash-bucket image key)))
+    (declare (type u32 b))
+    (dotimes (step (pair-view-ht-cap))
+      (declare (ignore step))
+      (let ((cur (aref ht b)))
+        (declare (type u32 cur))
+        (when (or (= cur (pair-views)) (= cur slot))
+          (setf (aref ht b) slot)
+          (return-from pair-view-ht-insert nil)))
+      (setq b (logand (+ b 1) (pair-view-ht-mask)))))
+  nil)
+
+(defun pair-view-ht-remove (c slot image key)
+  "Remove SLOT from PC-VIEW-HT using backward-shift deletion so no tombstones accumulate."
+  (declare (type pair-cache c) (type u32 slot image) (type u64 key))
+  (when (= (pc-view-last c) slot)
+    (setf (pc-view-last c) (pair-views)))
+  (let ((ht (pc-view-ht c))
+        (b (pair-view-hash-bucket image key))
+        (hole (pair-view-ht-cap)))
+    (declare (type u32 b hole))
+    (dotimes (step (pair-view-ht-cap))
+      (declare (ignore step))
+      (let ((cur (aref ht b)))
+        (declare (type u32 cur))
+        (when (= cur (pair-views)) (return-from pair-view-ht-remove nil))
+        (when (= cur slot) (setq hole b) (return)))
+      (setq b (logand (+ b 1) (pair-view-ht-mask))))
+    (when (< hole (pair-view-ht-cap))
+      (setf (aref ht hole) (pair-views))
+      (let ((cur-b (logand (+ hole 1) (pair-view-ht-mask))))
+        (declare (type u32 cur-b))
+        (dotimes (step (pair-view-ht-cap))
+          (declare (ignore step))
+          (let ((e (aref ht cur-b)))
+            (declare (type u32 e))
+            (when (= e (pair-views)) (return))
+            (let* ((home (pair-view-hash-bucket (aref (pc-view-image c) e) (aref (pc-view-key c) e)))
+                   (dist-cur (logand (- cur-b home) (pair-view-ht-mask)))
+                   (dist-hole (logand (- hole home) (pair-view-ht-mask))))
+              (declare (type u32 home dist-cur dist-hole))
+              (when (< dist-hole dist-cur)
+                (setf (aref ht hole) e
+                      (aref ht cur-b) (pair-views)
+                      hole cur-b))))
+          (setq cur-b (logand (+ cur-b 1) (pair-view-ht-mask)))))))
+  nil)
+
 (defun pair-forget-views (c p image)
   "IMAGE's views destroyed (before the image is freed)"
   (declare (type pair-cache c) (type present p) (type u32 image))
   (dotimes (i (pc-view-count c))
     (when (= (aref (pc-view-image c) i) image)
+      (pair-view-ht-remove c i image (aref (pc-view-key c) i))
       (vk-destroy-image-view (pr-device p) (aref (pc-view-handle c) i))
       (setf (aref (pc-view-image c) i) 0 (aref (pc-view-key c) i) 0 (aref (pc-view-handle c) i) 0)))
   nil)
@@ -217,9 +308,27 @@
                                        swizzle)
                           layers)))
     (declare (type u64 key))
-    (dotimes (i (pc-view-count c))
-      (when (and (= (aref (pc-view-image c) i) image) (= (aref (pc-view-key c) i) key))
-        (return-from pair-view-of (aref (pc-view-handle c) i))))
+    (let ((hint (pc-view-last c)))
+      (declare (type u32 hint))
+      (when (and (< hint (pc-view-count c))
+                 (/= (aref (pc-view-handle c) hint) 0)
+                 (= (aref (pc-view-image c) hint) image)
+                 (= (aref (pc-view-key c) hint) key))
+        (return-from pair-view-of (aref (pc-view-handle c) hint))))
+    (let ((ht (pc-view-ht c))
+          (b (pair-view-hash-bucket image key)))
+      (declare (type u32 b))
+      (dotimes (step (pair-view-ht-cap))
+        (declare (ignore step))
+        (let ((i (aref ht b)))
+          (declare (type u32 i))
+          (when (= i (pair-views)) (return))
+          (when (and (/= (aref (pc-view-handle c) i) 0)
+                     (= (aref (pc-view-image c) i) image)
+                     (= (aref (pc-view-key c) i) key))
+            (setf (pc-view-last c) i)
+            (return-from pair-view-of (aref (pc-view-handle c) i))))
+        (setq b (logand (+ b 1) (pair-view-ht-mask)))))
     (let ((v (vk-emit-image-view *present-arena* (pr-device p) (host-vkp-image-handle image)
                                  format view-type swizzle aspect levels layers)))
       (vka-reset *present-arena*)
@@ -229,9 +338,12 @@
                         (prog1 (pc-view-next c)
                           (setf (pc-view-next c) (mod (+ (pc-view-next c) 1) (pair-views)))))))
           (unless (= (aref (pc-view-handle c) slot) 0)
+            (pair-view-ht-remove c slot (aref (pc-view-image c) slot) (aref (pc-view-key c) slot))
             (vk-destroy-image-view (pr-device p) (aref (pc-view-handle c) slot)))
           (setf (aref (pc-view-image c) slot) image (aref (pc-view-key c) slot) key
-                (aref (pc-view-handle c) slot) v)))
+                (aref (pc-view-handle c) slot) v)
+          (pair-view-ht-insert c slot image key)
+          (setf (pc-view-last c) slot)))
       v)))
 
 (defun pair-view (c p image levels cube)
@@ -258,11 +370,91 @@
 
 ;;; ---- decoded textures -----------------------------------------------------------------------------
 
+(defun pair-tex-hash-bucket (address key)
+  "0..2047 open-addressed hash bucket for texture (ADDRESS, KEY)"
+  (declare (type u64 address key))
+  (let ((h (logxor (ash address -4) key)))
+    (declare (type u64 h))
+    (setq h (logxor h (ash h -33)))
+    (setq h (wrap 64 (* h #xFF51AFD7ED558CCD)))
+    (logand (ash h -32) (pair-tex-ht-mask))))
+
+(defun pair-tex-ht-insert (c slot address key)
+  "Insert SLOT for (ADDRESS, KEY) into PC-TEX-HT."
+  (declare (type pair-cache c) (type u32 slot) (type u64 address key))
+  (let ((ht (pc-tex-ht c))
+        (b (pair-tex-hash-bucket address key)))
+    (declare (type u32 b))
+    (dotimes (step (pair-tex-ht-cap))
+      (declare (ignore step))
+      (let ((cur (aref ht b)))
+        (declare (type u32 cur))
+        (when (or (= cur (pair-textures)) (= cur slot))
+          (setf (aref ht b) slot)
+          (return-from pair-tex-ht-insert nil)))
+      (setq b (logand (+ b 1) (pair-tex-ht-mask)))))
+  nil)
+
+(defun pair-tex-ht-remove (c slot address key)
+  "Remove SLOT from PC-TEX-HT using backward-shift deletion so no tombstones accumulate."
+  (declare (type pair-cache c) (type u32 slot) (type u64 address key))
+  (when (= (pc-tex-last c) slot)
+    (setf (pc-tex-last c) (pair-textures)))
+  (let ((ht (pc-tex-ht c))
+        (b (pair-tex-hash-bucket address key))
+        (hole (pair-tex-ht-cap)))
+    (declare (type u32 b hole))
+    (dotimes (step (pair-tex-ht-cap))
+      (declare (ignore step))
+      (let ((cur (aref ht b)))
+        (declare (type u32 cur))
+        (when (= cur (pair-textures)) (return-from pair-tex-ht-remove nil))
+        (when (= cur slot) (setq hole b) (return)))
+      (setq b (logand (+ b 1) (pair-tex-ht-mask))))
+    (when (< hole (pair-tex-ht-cap))
+      (setf (aref ht hole) (pair-textures))
+      (let ((cur-b (logand (+ hole 1) (pair-tex-ht-mask))))
+        (declare (type u32 cur-b))
+        (dotimes (step (pair-tex-ht-cap))
+          (declare (ignore step))
+          (let ((e (aref ht cur-b)))
+            (declare (type u32 e))
+            (when (= e (pair-textures)) (return))
+            (let* ((home (pair-tex-hash-bucket (aref (pc-tex-address c) e) (aref (pc-tex-key c) e)))
+                   (dist-cur (logand (- cur-b home) (pair-tex-ht-mask)))
+                   (dist-hole (logand (- hole home) (pair-tex-ht-mask))))
+              (declare (type u32 home dist-cur dist-hole))
+              (when (< dist-hole dist-cur)
+                (setf (aref ht hole) e
+                      (aref ht cur-b) (pair-textures)
+                      hole cur-b))))
+          (setq cur-b (logand (+ cur-b 1) (pair-tex-ht-mask)))))))
+  nil)
+
 (defun pair-texture-find (c address key)
   "the slot of the texture at ADDRESS of KEY, or #xFFFFFFFF"
   (declare (type pair-cache c) (type u64 address key))
-  (dotimes (i (pc-tex-count c) #xFFFFFFFF)
-    (when (and (= (aref (pc-tex-address c) i) address) (= (aref (pc-tex-key c) i) key)) (return i))))
+  (let ((hint (pc-tex-last c)))
+    (declare (type u32 hint))
+    (when (and (< hint (pc-tex-count c))
+               (/= (aref (pc-tex-image c) hint) 0)
+               (= (aref (pc-tex-address c) hint) address)
+               (= (aref (pc-tex-key c) hint) key))
+      (return-from pair-texture-find hint)))
+  (let ((ht (pc-tex-ht c))
+        (b (pair-tex-hash-bucket address key)))
+    (declare (type u32 b))
+    (dotimes (step (pair-tex-ht-cap) #xFFFFFFFF)
+      (declare (ignore step))
+      (let ((i (aref ht b)))
+        (declare (type u32 i))
+        (when (= i (pair-textures)) (return-from pair-texture-find #xFFFFFFFF))
+        (when (and (/= (aref (pc-tex-image c) i) 0)
+                   (= (aref (pc-tex-address c) i) address)
+                   (= (aref (pc-tex-key c) i) key))
+          (setf (pc-tex-last c) i)
+          (return-from pair-texture-find i)))
+      (setq b (logand (+ b 1) (pair-tex-ht-mask))))))
 
 (defun pair-texture-check (c slot frame)
   "1 when SLOT's texture is to be checked against its bytes (not yet this FRAME: now it is), else 0"
@@ -285,9 +477,12 @@
     (unless (= slot #xFFFFFFFF)
       (setf (pc-tex-next c) (mod (+ slot 1) (pair-textures)))
       (unless (= (aref (pc-tex-image c) slot) 0)
+        (pair-tex-ht-remove c slot (aref (pc-tex-address c) slot) (aref (pc-tex-key c) slot))
         (pair-forget-views c p (aref (pc-tex-image c) slot))
         (host-vkp-image-free (aref (pc-tex-image c) slot))
-        (setf (aref (pc-tex-image c) slot) 0)))
+        (setf (aref (pc-tex-image c) slot) 0
+              (aref (pc-tex-address c) slot) 0
+              (aref (pc-tex-key c) slot) 0)))
     slot))
 
 ;; a texture whose bytes may have changed under it this frame: checked against them at its next use
@@ -346,6 +541,8 @@
                    (setf (aref (pc-tex-address ,cv) ,slot-var) 0 (aref (pc-tex-key ,cv) ,slot-var) 0)
                    (return-from pair-tex-ensure 0))
                  ,on-upload-new
+                 (pair-tex-ht-insert ,cv ,slot-var ,av ,kv)
+                 (setf (pc-tex-last ,cv) ,slot-var)
                  ,(if return-slot `(+ ,slot-var 1) img-var))))))))
 
 ;;; ---- depth texels ---------------------------------------------------------------------------------

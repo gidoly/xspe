@@ -1,0 +1,246 @@
+;;;; o1_caches.lisp - GPU-free unit test (present_o1_caches): verify O(1) presenter pipeline HT,
+;;;; target MRU hint, and paircache view/texture HT lookup, eviction, shader retirement, and reset parity.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :present)
+
+(defparameter *o1-fail* 0)
+(defparameter *o1-next-view* #x50000)
+(defparameter *o1-view-emits* 0)
+(defparameter *o1-view-destroys* 0)
+(defparameter *o1-next-img* 100)
+(defparameter *o1-img-frees* 0)
+
+(defun o1-check (label got want)
+  (if (equal got want)
+      (format t "ok ~A~%" label)
+      (progn
+        (incf *o1-fail*)
+        (format t "FAIL ~A got=~S want=~S~%" label got want))))
+
+(setf (symbol-function 'vka-reset) (lambda (a) (declare (ignore a)) nil))
+(setf (symbol-function 'host-vkp-image-handle) (lambda (img) (+ #x800000 img)))
+(setf (symbol-function 'host-vkp-image-free)
+      (lambda (img)
+        (declare (ignore img))
+        (incf *o1-img-frees*)
+        nil))
+(setf (symbol-function 'host-vkp-texture)
+      (lambda (w h d layers levels vkfmt flags)
+        (declare (ignore w h d layers levels vkfmt flags))
+        (incf *o1-next-img*)))
+(setf (symbol-function 'vk-emit-image-view)
+      (lambda (a dev img-h fmt vt sw asp lv lay)
+        (declare (ignore a dev img-h fmt vt sw asp lv lay))
+        (incf *o1-view-emits*)
+        (incf *o1-next-view*)))
+(setf (symbol-function 'vk-destroy-image-view)
+      (lambda (dev h)
+        (declare (ignore dev h))
+        (incf *o1-view-destroys*)
+        nil))
+(setf (symbol-function 'host-vk-destroy-pipeline)
+      (lambda (dev h alloc) (declare (ignore dev h alloc)) nil))
+(setf (symbol-function 'host-vk-destroy-shader-module)
+      (lambda (dev h alloc) (declare (ignore dev h alloc)) nil))
+
+(defun o1-test-pipelines ()
+  (let ((p (make-present)))
+    (present-reset-common p)
+    ;; Fill all 1024 pipeline slots
+    (dotimes (i (present-pipelines))
+      (let ((k (+ 1000 i))
+            (h (+ #x10000 i))
+            (vs (if (= (mod i 16) 0) #xAA01 #xAA02))
+            (fs (if (= (mod i 32) 1) #xBB01 #xBB02)))
+        (present-pipeline-store p k h vs fs)))
+    (o1-check "pipe full count" (pr-pipe-count p) (present-pipelines))
+    (let ((ok t))
+      (dotimes (i (present-pipelines))
+        (unless (= (present-pipeline-find p (+ 1000 i)) (+ #x10000 i))
+          (setq ok nil)))
+      (o1-check "pipe all 1024 found" ok t))
+    ;; Repeat lookup hits MRU
+    (o1-check "pipe mru hit" (present-pipeline-find p 1042) (+ #x10000 42))
+    (o1-check "pipe mru slot" (pr-pipe-last p) 42)
+    (o1-check "pipe mru repeat" (present-pipeline-find p 1042) (+ #x10000 42))
+    (o1-check "pipe miss returns 0" (present-pipeline-find p 999999) 0)
+
+    ;; Round-robin evict slots 0..11
+    (dotimes (j 12)
+      (present-pipeline-store p (+ 50000 j) (+ #x90000 j) #xAA02 #xBB02))
+    (o1-check "pipe retired count after 12 evicts" (pr-pipe-retired-count p) 12)
+    (let ((evicted-gone t) (new-ok t) (surviving-ok t))
+      (dotimes (j 12)
+        (unless (= (present-pipeline-find p (+ 1000 j)) 0) (setq evicted-gone nil))
+        (unless (= (present-pipeline-find p (+ 50000 j)) (+ #x90000 j)) (setq new-ok nil)))
+      (loop for i from 12 below (present-pipelines) do
+        (unless (= (present-pipeline-find p (+ 1000 i)) (+ #x10000 i)) (setq surviving-ok nil)))
+      (o1-check "pipe evicted 12 gone" evicted-gone t)
+      (o1-check "pipe new 12 found" new-ok t)
+      (o1-check "pipe surviving 1012 found" surviving-ok t))
+
+    ;; Prime MRU on a slot with vs=#xAA01 (slot 16), then retire #xAA01
+    (o1-check "pipe prime mru slot 16" (present-pipeline-find p 1016) (+ #x10000 16))
+    (o1-check "pipe mru is 16" (pr-pipe-last p) 16)
+    (present-retire-shader p #xAA01)
+    (o1-check "pipe mru cleared on retire" (pr-pipe-last p) (present-pipelines))
+    (let ((retired-gone t) (surviving-ok t))
+      (loop for i from 12 below (present-pipelines) do
+        (let ((got (present-pipeline-find p (+ 1000 i))))
+          (if (= (mod i 16) 0)
+              (unless (= got 0) (setq retired-gone nil))
+              (unless (= got (+ #x10000 i)) (setq surviving-ok nil)))))
+      (o1-check "pipe vs-retired all gone" retired-gone t)
+      (o1-check "pipe non-vs-retired all survive" surviving-ok t))
+
+    ;; Retire fs=#xBB01 and verify surviving probe chains remain intact
+    (present-retire-shader p #xBB01)
+    (let ((fs-gone t) (surviving-ok t))
+      (loop for i from 12 below (present-pipelines) do
+        (let ((got (present-pipeline-find p (+ 1000 i))))
+          (if (or (= (mod i 16) 0) (= (mod i 32) 1))
+              (unless (= got 0) (setq fs-gone nil))
+              (unless (= got (+ #x10000 i)) (setq surviving-ok nil)))))
+      (o1-check "pipe fs-retired all gone" fs-gone t)
+      (o1-check "pipe remaining all survive" surviving-ok t))
+
+    ;; Reset clears HT and MRU
+    (present-reset-common p)
+    (o1-check "pipe reset count" (pr-pipe-count p) 0)
+    (o1-check "pipe reset mru" (pr-pipe-last p) (present-pipelines))
+    (o1-check "pipe reset lookup miss" (present-pipeline-find p 50000) 0)))
+
+(defun o1-test-targets ()
+  (let ((p (make-present)))
+    (present-reset-common p)
+    (present-target-store p #x10000 640 480 1 11)
+    (present-target-store p #x20000 320 240 2 22)
+    (present-target-store p #x30000 128 128 3 33)
+    (o1-check "target mru after store" (pr-target-last p) 2)
+    (o1-check "target find mru" (present-target-find-slot p #x30000 128 128 3) 2)
+    (o1-check "target find slot 0" (present-target-find-slot p #x10000 640 480 1) 0)
+    (o1-check "target mru updated to 0" (pr-target-last p) 0)
+    (o1-check "target miss" (present-target-find-slot p #x40000 64 64 1) -1)
+    (present-reset-common p)
+    (o1-check "target reset mru" (pr-target-last p) (present-targets))))
+
+(defun o1-test-pair-views ()
+  (let ((p (make-present))
+        (c (make-pair-cache)))
+    (pair-cache-open c)
+    (setq *o1-view-emits* 0 *o1-view-destroys* 0)
+    ;; Fill all 2048 views (256 images x 8 formats)
+    (dotimes (img 256)
+      (dotimes (fmt 8)
+        (pair-view-of c p (+ img 1) (+ 30 fmt) 1 #x06050403 1 1 1)))
+    (o1-check "view full count" (pc-view-count c) (pair-views))
+    (o1-check "view initial emits" *o1-view-emits* (pair-views))
+
+    ;; All 2048 hit with zero extra emits
+    (let ((emits-before *o1-view-emits*) (ok t))
+      (dotimes (img 256)
+        (dotimes (fmt 8)
+          (let ((h (pair-view-of c p (+ img 1) (+ 30 fmt) 1 #x06050403 1 1 1)))
+            (when (= h 0) (setq ok nil)))))
+      (o1-check "view all 2048 hit" ok t)
+      (o1-check "view zero extra emits on hit" *o1-view-emits* emits-before))
+
+    ;; Evict 16 entries via round-robin (slots 0..15 = images 1..2)
+    (let ((destroys-before *o1-view-destroys*))
+      (dotimes (k 16)
+        (pair-view-of c p (+ 500 k) 37 1 #x06050403 1 1 1))
+      (o1-check "view 16 evicts destroyed 16" (- *o1-view-destroys* destroys-before) 16))
+    ;; Surviving views (images 3..256) still hit with zero emits
+    (let ((emits-before *o1-view-emits*))
+      (loop for img from 3 to 256 do
+        (dotimes (fmt 8)
+          (pair-view-of c p img (+ 30 fmt) 1 #x06050403 1 1 1)))
+      (dotimes (k 16)
+        (pair-view-of c p (+ 500 k) 37 1 #x06050403 1 1 1))
+      (o1-check "view surviving+new zero emits" *o1-view-emits* emits-before))
+
+    ;; Forget views of image 5 (prime MRU on image 5 first)
+    (pair-view-of c p 5 30 1 #x06050403 1 1 1)
+    (let ((destroys-before *o1-view-destroys*))
+      (pair-forget-views c p 5)
+      (o1-check "view forget image 5 destroyed 8" (- *o1-view-destroys* destroys-before) 8))
+    ;; Image 4 and 6 still hit with zero emits; image 5 re-emits
+    (let ((emits-before *o1-view-emits*))
+      (dotimes (fmt 8)
+        (pair-view-of c p 4 (+ 30 fmt) 1 #x06050403 1 1 1)
+        (pair-view-of c p 6 (+ 30 fmt) 1 #x06050403 1 1 1))
+      (o1-check "view neighbors survive forget" *o1-view-emits* emits-before)
+      (pair-view-of c p 5 30 1 #x06050403 1 1 1)
+      (o1-check "view forgotten image re-emits" *o1-view-emits* (+ emits-before 1)))
+
+    ;; Close resets view HT and MRU
+    (pair-cache-close c p)
+    (o1-check "view close count" (pc-view-count c) 0)
+    (o1-check "view close mru" (pc-view-last c) (pair-views))))
+
+(defun o1-test-pair-textures ()
+  (let ((p (make-present))
+        (c (make-pair-cache)))
+    (pair-cache-open c)
+    (setq *o1-img-frees* 0)
+    ;; Fill 1023 textures in frame 1 via pair-texture-ensure
+    (dotimes (i 1023)
+      (let ((addr (+ #x100000 (* i #x100)))
+            (k (+ #x1000 i)))
+        (pair-texture-ensure
+          (c p addr k 1 img sl :vkfmt 37 :w 16 :h 16 :hash-form (+ 1 i)))))
+    (o1-check "tex 1023 count" (pc-tex-count c) 1023)
+
+    ;; Failed on-upload-new must NOT insert into HT
+    (block fail-upload
+      (pair-texture-ensure
+        (c p #x999000 #xDEAD 1 img sl :vkfmt 37 :w 16 :h 16 :hash-form 1
+         :on-upload-new (progn
+                          (setf (aref (pc-tex-address c) sl) 0 (aref (pc-tex-key c) sl) 0)
+                          (return-from fail-upload 0)))))
+    (o1-check "tex failed upload not found" (pair-texture-find c #x999000 #xDEAD) #xFFFFFFFF)
+
+    ;; Verify all 1023 textures hit in O(1)
+    (let ((ok t))
+      (dotimes (i 1023)
+        (unless (= (pair-texture-find c (+ #x100000 (* i #x100)) (+ #x1000 i)) i)
+          (setq ok nil)))
+      (o1-check "tex all 1023 found" ok t))
+
+    ;; Advance to frame 2, insert 16 new textures (evicts 16 frame-1 textures)
+    (let ((frees-before *o1-img-frees*))
+      (dotimes (j 16)
+        (let ((addr (+ #x500000 (* j #x100)))
+              (k (+ #x8000 j)))
+          (pair-texture-ensure
+            (c p addr k 2 img sl :vkfmt 37 :w 16 :h 16 :hash-form (+ 9000 j)))))
+      (o1-check "tex 16 evicts freed 16" (- *o1-img-frees* frees-before) 16))
+    ;; Verify new 16 hit, evicted 16 miss, remaining 1007 hit
+    (let ((new-ok t) (evicted-gone t) (surviving-ok t))
+      (dotimes (j 16)
+        (when (= (pair-texture-find c (+ #x500000 (* j #x100)) (+ #x8000 j)) #xFFFFFFFF)
+          (setq new-ok nil)))
+      (dotimes (j 16)
+        (unless (= (pair-texture-find c (+ #x100000 (* j #x100)) (+ #x1000 j)) #xFFFFFFFF)
+          (setq evicted-gone nil)))
+      (loop for i from 16 below 1023 do
+        (unless (= (pair-texture-find c (+ #x100000 (* i #x100)) (+ #x1000 i)) i)
+          (setq surviving-ok nil)))
+      (o1-check "tex new 16 found" new-ok t)
+      (o1-check "tex evicted 16 gone" evicted-gone t)
+      (o1-check "tex surviving 1007 found" surviving-ok t))
+
+    ;; Close and reopen clears texture HT and MRU
+    (pair-cache-close c p)
+    (o1-check "tex close count" (pc-tex-count c) 0)
+    (o1-check "tex close mru" (pc-tex-last c) (pair-textures))
+    (o1-check "tex close lookup miss" (pair-texture-find c #x500000 #x8000) #xFFFFFFFF)))
+
+(o1-test-pipelines)
+(o1-test-targets)
+(o1-test-pair-views)
+(o1-test-pair-textures)
+(if (= *o1-fail* 0)
+    (format t "o1_caches tests passed~%")
+    (error "o1_caches: ~D failure(s)" *o1-fail*))

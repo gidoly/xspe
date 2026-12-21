@@ -71,6 +71,8 @@ xspe_eval_test(present_deferclear ${XSPE_CORE} ${present_t}/deferclearfmt.lisp $
 xspe_eval_test(present_vk_barriers ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_barriers.lisp)
 # Vk descriptor bind deduplication in vkcache.lisp
 xspe_eval_test(present_vk_desc_dedup ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_desc_dedup.lisp)
+# O(1) presenter pipeline HT, target MRU, and paircache view/texture HT lookup, eviction, and retirement parity
+xspe_eval_test(present_o1_caches ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/o1_caches.lisp)
 # the RSX frame tests load the PS3 machine's Vulkan glue (src/sys/ps3/present.lisp): in a PS3 build only; src/lib
 # before them, whose SAY-ON says the glue's status line
 if(XSPE_MACHINE STREQUAL "ps3")

@@ -1,0 +1,49 @@
+ok pipe full count
+ok pipe all 1024 found
+ok pipe mru hit
+ok pipe mru slot
+ok pipe mru repeat
+ok pipe miss returns 0
+ok pipe retired count after 12 evicts
+ok pipe evicted 12 gone
+ok pipe new 12 found
+ok pipe surviving 1012 found
+ok pipe prime mru slot 16
+ok pipe mru is 16
+ok pipe mru cleared on retire
+ok pipe vs-retired all gone
+ok pipe non-vs-retired all survive
+ok pipe fs-retired all gone
+ok pipe remaining all survive
+ok pipe reset count
+ok pipe reset mru
+ok pipe reset lookup miss
+ok target mru after store
+ok target find mru
+ok target find slot 0
+ok target mru updated to 0
+ok target miss
+ok target reset mru
+ok view full count
+ok view initial emits
+ok view all 2048 hit
+ok view zero extra emits on hit
+ok view 16 evicts destroyed 16
+ok view surviving+new zero emits
+ok view forget image 5 destroyed 8
+ok view neighbors survive forget
+ok view forgotten image re-emits
+ok view close count
+ok view close mru
+ok tex 1023 count
+ok tex failed upload not found
+ok tex all 1023 found
+ok tex 16 evicts freed 16
+ok tex new 16 found
+ok tex evicted 16 gone
+ok tex surviving 1007 found
+ok tex close count
+ok tex close mru
+ok tex close lookup miss
+o1_caches tests passed
+[exit 0]

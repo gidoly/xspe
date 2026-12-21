@@ -274,6 +274,7 @@
               (aref (pr-shader-owned p) i) 0))
       (setf (pr-shader-count p) 0 (pr-shader-next p) 0)
       (setf (pr-pipeline p) 0 (pr-pipe-count p) 0 (pr-pipe-next p) 0)
+      (present-pipe-ht-reset p)
       (when (/= (pr-pic-image p) 0)
         (host-dx12p-image-free (pr-pic-image p))
         (setf (pr-pic-image p) 0))

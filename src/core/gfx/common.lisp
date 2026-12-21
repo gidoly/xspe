@@ -82,18 +82,29 @@
            (otherwise 0))))))
 (define-present-surface-names)
 
+(defun present-pipe-ht-reset (p)
+  "Clear PR-PIPE-HT and MRU hint on P."
+  (declare (type present p))
+  (setf (pr-pipe-last p) (present-pipelines))
+  (let ((ht (pr-pipe-ht p)))
+    (dotimes (b (present-pipe-ht-cap))
+      (setf (aref ht b) (present-pipelines))))
+  nil)
+
 (defun present-reset-common (p)
   "Reset backend-neutral fields of PRESENT P"
   (declare (type present p))
   (setf (pr-open p) 0 (pr-quit p) 0 (pr-cb p) 0 (pr-upload p) 0 (pr-pass-open p) 0 (pr-pass-count p) 0
         (pr-pass-depth p) 0 (pr-pass-width p) 0 (pr-pass-height p) 0 (pr-target-count p) 0
-        (pr-target-next p) 0 (pr-target-stamp p) 0 (pr-pipe-count p) 0 (pr-pipe-next p) 0 (pr-pipeline p) 0 (pr-frames p) 0 (pr-uploads p) 0
+        (pr-target-next p) 0 (pr-target-last p) (present-targets) (pr-target-stamp p) 0
+        (pr-pipe-count p) 0 (pr-pipe-next p) 0 (pr-pipeline p) 0 (pr-frames p) 0 (pr-uploads p) 0
         (pr-draws p) 0 (pr-clears p) 0 (pr-skipped p) 0 (pr-dyn-draws p) 0 (pr-dyn-emitted p) 0 (pr-dyn-skipped p) 0
         (pr-pic-image p) 0 (pr-pic-width p) 0
         (pr-pic-height p) 0 (pr-no-format p) 0 (pr-no-format-said p) 0 (pr-aspect-w p) 0 (pr-aspect-h p) 0
         (pr-place p) 0 (pr-in-flight p) 1 (pr-slot p) 0 (pr-upload-limit p) 0
         (pr-pipe-retired-count p) 0 (pr-pipe-retired-prev-count p) 0
         (pr-mod-retired-count p) 0 (pr-mod-retired-prev-count p) 0)
+  (present-pipe-ht-reset p)
   (dotimes (i 8) (setf (aref (pr-skip-why p) i) 0 (aref (pr-no-format-codes p) i) 0))
   (dotimes (i 4) (setf (aref (pr-pass-color p) i) 0))
   (dotimes (i (present-targets))
@@ -160,9 +171,16 @@
 (defun present-target-find-slot (p address width height format)
   "Find cached render target slot matching ADDRESS, WIDTH, HEIGHT, FORMAT -> slot or -1"
   (declare (type present p) (type u64 address) (type u32 width height format))
+  (let ((hint (pr-target-last p)))
+    (declare (type u32 hint))
+    (when (and (< hint (pr-target-count p))
+               (= (aref (pr-target-address p) hint) address) (= (aref (pr-target-format p) hint) format)
+               (= (aref (pr-target-width p) hint) width) (= (aref (pr-target-height p) hint) height))
+      (return-from present-target-find-slot hint)))
   (dotimes (i (pr-target-count p))
     (when (and (= (aref (pr-target-address p) i) address) (= (aref (pr-target-format p) i) format)
                (= (aref (pr-target-width p) i) width) (= (aref (pr-target-height p) i) height))
+      (setf (pr-target-last p) i)
       (return-from present-target-find-slot i)))
   -1)
 
@@ -225,7 +243,8 @@
             (aref (pr-target-height p) slot) height
             (aref (pr-target-image p) slot) image
             (aref (pr-target-layers p) slot) layers
-            (aref (pr-target-use p) slot) stamp))
+            (aref (pr-target-use p) slot) stamp
+            (pr-target-last p) slot))
     evicted))
 
 (defun present-align (p)
@@ -233,13 +252,88 @@
   (setf (pr-upload p) (logand (+ (pr-upload p) 15) (lognot 15)))
   (pr-upload p))
 
+(defun present-pipe-hash-bucket (key)
+  "0..2047 open-addressed hash bucket for pipeline KEY"
+  (declare (type u64 key))
+  (let ((h key))
+    (declare (type u64 h))
+    (setq h (logxor h (ash h -33)))
+    (setq h (wrap 64 (* h #xFF51AFD7ED558CCD)))
+    (logand (ash h -32) (present-pipe-ht-mask))))
+
+(defun present-pipe-ht-insert (p slot key)
+  "Insert SLOT for KEY into PR-PIPE-HT."
+  (declare (type present p) (type u32 slot) (type u64 key))
+  (let ((ht (pr-pipe-ht p))
+        (b (present-pipe-hash-bucket key)))
+    (declare (type u32 b))
+    (dotimes (step (present-pipe-ht-cap))
+      (declare (ignore step))
+      (let ((cur (aref ht b)))
+        (declare (type u32 cur))
+        (when (or (= cur (present-pipelines)) (= cur slot))
+          (setf (aref ht b) slot)
+          (return-from present-pipe-ht-insert nil)))
+      (setq b (logand (+ b 1) (present-pipe-ht-mask)))))
+  nil)
+
+(defun present-pipe-ht-remove (p slot key)
+  "Remove SLOT from PR-PIPE-HT using backward-shift deletion so no tombstones accumulate."
+  (declare (type present p) (type u32 slot) (type u64 key))
+  (when (= (pr-pipe-last p) slot)
+    (setf (pr-pipe-last p) (present-pipelines)))
+  (let ((ht (pr-pipe-ht p))
+        (b (present-pipe-hash-bucket key))
+        (hole (present-pipe-ht-cap)))
+    (declare (type u32 b hole))
+    (dotimes (step (present-pipe-ht-cap))
+      (declare (ignore step))
+      (let ((cur (aref ht b)))
+        (declare (type u32 cur))
+        (when (= cur (present-pipelines)) (return-from present-pipe-ht-remove nil))
+        (when (= cur slot) (setq hole b) (return)))
+      (setq b (logand (+ b 1) (present-pipe-ht-mask))))
+    (when (< hole (present-pipe-ht-cap))
+      (setf (aref ht hole) (present-pipelines))
+      (let ((cur-b (logand (+ hole 1) (present-pipe-ht-mask))))
+        (declare (type u32 cur-b))
+        (dotimes (step (present-pipe-ht-cap))
+          (declare (ignore step))
+          (let ((e (aref ht cur-b)))
+            (declare (type u32 e))
+            (when (= e (present-pipelines)) (return))
+            (let* ((home (present-pipe-hash-bucket (aref (pr-pipe-key p) e)))
+                   (dist-cur (logand (- cur-b home) (present-pipe-ht-mask)))
+                   (dist-hole (logand (- hole home) (present-pipe-ht-mask))))
+              (declare (type u32 home dist-cur dist-hole))
+              (when (< dist-hole dist-cur)
+                (setf (aref ht hole) e
+                      (aref ht cur-b) (present-pipelines)
+                      hole cur-b))))
+          (setq cur-b (logand (+ cur-b 1) (present-pipe-ht-mask)))))))
+  nil)
+
 (defun present-pipeline-find (p key)
   "Find cached pipeline handle matching KEY -> handle or 0"
   (declare (type present p) (type u64 key))
-  (dotimes (i (pr-pipe-count p))
-    (when (and (/= (aref (pr-pipe-handle p) i) 0) (= (aref (pr-pipe-key p) i) key))
-      (return-from present-pipeline-find (aref (pr-pipe-handle p) i))))
-  0)
+  (let ((hint (pr-pipe-last p)))
+    (declare (type u32 hint))
+    (when (and (< hint (pr-pipe-count p))
+               (/= (aref (pr-pipe-handle p) hint) 0)
+               (= (aref (pr-pipe-key p) hint) key))
+      (return-from present-pipeline-find (aref (pr-pipe-handle p) hint))))
+  (let ((ht (pr-pipe-ht p))
+        (b (present-pipe-hash-bucket key)))
+    (declare (type u32 b))
+    (dotimes (step (present-pipe-ht-cap) 0)
+      (declare (ignore step))
+      (let ((i (aref ht b)))
+        (declare (type u32 i))
+        (when (= i (present-pipelines)) (return-from present-pipeline-find 0))
+        (when (and (/= (aref (pr-pipe-handle p) i) 0) (= (aref (pr-pipe-key p) i) key))
+          (setf (pr-pipe-last p) i)
+          (return-from present-pipeline-find (aref (pr-pipe-handle p) i))))
+      (setq b (logand (+ b 1) (present-pipe-ht-mask))))))
 
 (defun present-pipeline-room-p (p)
   "T when the cache can take one more pipeline in this frame"
@@ -252,10 +346,14 @@
   (declare (type present p) (type u64 key handle vs fs))
   (gfx-ring-alloc-slot slot (pr-pipe-count p) (pr-pipe-next p) (present-pipelines)
       (unless (= (aref (pr-pipe-handle p) slot) 0)
+        (present-pipe-ht-remove p slot (aref (pr-pipe-key p) slot))
         (setf (aref (pr-pipe-retired p) (pr-pipe-retired-count p)) (aref (pr-pipe-handle p) slot)
               (pr-pipe-retired-count p) (+ (pr-pipe-retired-count p) 1)))
     (setf (aref (pr-pipe-key p) slot) key (aref (pr-pipe-handle p) slot) handle
-          (aref (pr-pipe-vs p) slot) vs (aref (pr-pipe-fs p) slot) fs))
+          (aref (pr-pipe-vs p) slot) vs (aref (pr-pipe-fs p) slot) fs)
+    (unless (= handle 0)
+      (present-pipe-ht-insert p slot key)
+      (setf (pr-pipe-last p) slot)))
   nil)
 
 (defmacro present-drain-retire-queues (p in-flight-p pipe-free-fn mod-free-fn)
@@ -301,6 +399,7 @@
                        (pr-pipe-retired-count ,pv) (+ ,rc 1)))
                (when (= (pr-pipeline ,pv) ,h)
                  (setf (pr-pipeline ,pv) 0))
+               (present-pipe-ht-remove ,pv ,s (aref (pr-pipe-key ,pv) ,s))
                (setf (aref (pr-pipe-key ,pv) ,s) 0
                      (aref (pr-pipe-handle ,pv) ,s) 0
                      (aref (pr-pipe-vs ,pv) ,s) 0

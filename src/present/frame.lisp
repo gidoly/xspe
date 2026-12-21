@@ -411,6 +411,7 @@
         (present-destroy-retired p)
         (when (= (pr-in-flight p) 2)
           (present-destroy-retired p)))
+      (present-pipe-ht-remove p i (aref (pr-pipe-key p) i))
       (setf (aref (pr-pipe-retired p) (pr-pipe-retired-count p)) (aref (pr-pipe-handle p) i)
             (pr-pipe-retired-count p) (+ (pr-pipe-retired-count p) 1)
             (aref (pr-pipe-key p) i) 0 (aref (pr-pipe-handle p) i) 0
