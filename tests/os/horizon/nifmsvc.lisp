@@ -171,6 +171,12 @@
   (check "GetNetworkProfile round-trip"
          (list (ask *gen* "GetNetworkProfile" 0) (wr32 (+ +buf+ #x810)) (wr8 (+ +buf+ #x850)))
          '(0 #x54534554 1))
+  (request 4 7 '(0) :b '((0 0)))
+  (check "EnumerateNetworkProfiles null buf -> 0"
+         (list (ask *gen* "EnumerateProfiles null" 1) (reply32 0)) '(0 0))
+  (request 4 8 (list u0 u1 u2 u3) :c '((0 0)))
+  (check "GetNetworkProfile null buf -> 0"
+         (ask *gen* "GetNetworkProfile null" 0) 0)
   (request 4 10 (list u0 u1 u2 u3))
   (check "RemoveNetworkProfile" (ask *gen* "RemoveNetworkProfile" 0) 0)
   (request 4 7 '(0) :b (list (list (+ +buf+ #x700) #x100)))
