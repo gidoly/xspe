@@ -133,6 +133,8 @@ live thread-sampling helper).
 ## GPU Timestamp & Gap Profiler Header
 
 - `tools/ctil/resolute/common/gpuprof_gap.h`: header-only, backend-neutral C99/C11 utility (Vulkan, DX12, Metal, SW) providing `valid_bits` timestamp wraparound math (`xspe_gpuprof_ticks`, `xspe_gpuprof_ns`), 3-way queue idle-gap decomposition (`before`/`queued`/`fill` via `xspe_gpuprof_gap`), and `XspeGpuProfStats` accumulation/dump helpers.
+- `tools/ctil/resolute/common/gpuprof_setting.h`: header-only, backend-neutral C99/C11 capability gate (`xspe_gpuprof_effective` with software, missing-timestamp, and portability-driver checks across Vulkan, DX12, Metal, and SW) and declarative host-setting parser (`xspe_gpuprof_parse_setting`).
+
 ## Running the Unit Tests
 
 ```sh
