@@ -1,0 +1,2 @@
+dx12_s8_depth: PASS (0x18048 -> DXGI_FORMAT_D24_UNORM_S8_UINT (45), repack, cost 80)
+[exit 0]

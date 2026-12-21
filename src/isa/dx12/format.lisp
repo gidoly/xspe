@@ -181,6 +181,13 @@
                                   256 0))))
                     (when (or (null best) (< c best-cost))
                       (setq best plan best-cost c))))))
+            ;; DXGI has no standalone S8_UINT depth/stencil format; back stencil-only
+            ;; guest depth targets with D24_UNORM_S8_UINT.
+            (when (and (null best) (eq use :depth)
+                       (texfmt-field guest 's) (not (texfmt-field guest 'd)))
+              (let ((d24s8 (find "DXGI_FORMAT_D24_UNORM_S8_UINT" hosts :key #'tf-name :test #'string=)))
+                (when d24s8
+                  (setq best (list :host d24s8 :transform :repack :assignment nil :inexact 0 :cost 64)))))
             (setf (gethash key *dx12-plans*) (or best :none))
             best))))
 
