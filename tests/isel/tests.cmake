@@ -1436,6 +1436,9 @@ xspe_eval_test(isel_spux86f ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa/spu/ps
 # need, the plans with samples and proofs, mutants refuted; the same plans as isel_spux86's, searched alone
 xspe_eval_test(isel_spudflags ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}
     ${CMAKE_CURRENT_LIST_DIR}/spudflags.lisp)
+# SAT-proved SPU FESD and FRDS lowering to x86-64 (100% SPU ISA coverage)
+xspe_eval_test(isel_spufcvt ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}
+    ${CMAKE_CURRENT_LIST_DIR}/spufcvt.lisp)
 set_tests_properties(isel_spudflags PROPERTIES
     PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_spudflags OPTS --workers ${XSPE_CTIL_WORKERS})

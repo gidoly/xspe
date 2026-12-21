@@ -2141,7 +2141,7 @@
                               *prove-floats*)))
           (when same (return-from blast-fcvt (fifth same)))
           (let* ((result (bv-input wt))
-                 (out (if *prove-host* (bv-mux other (bv-input wt) result nil) result)))
+                 (out (bv-mux other (if *prove-host* (bv-input wt) (bv-const (if (= wt 32) #x7FC00000 #x7FF8000000000000))) result nil)))
             (push (aig-or other (logxor 1 (bv-fnan result wt))) *prove-float-facts*)
             ;; a conversion to a wider format is exact (IEEE 754-2019 5.4.2), so its result has the
             ;; operand's sign and is an infinity, a zero or neither as the operand is: the fused
