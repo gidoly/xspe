@@ -77,3 +77,11 @@ if(CMAKE_NM)
     add_test(NAME tools_cc_built COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DCC=${XSPE_TOOLS_CC}
         "-DTOOLS=${toolscc_tools}" -P ${CMAKE_CURRENT_LIST_DIR}/toolscc_built.cmake)
 endif()
+# regression: Win32-only headers (<io.h>, <process.h>, <windows.h>) in tools/btil/src must be guarded with !defined(__xspe_cc__)
+if(TARGET xcc)
+    add_test(NAME tools_cc_win32_pool_xcc
+        COMMAND $<TARGET_FILE:xcc> --bitcode -o ${CMAKE_CURRENT_BINARY_DIR}/tools_cc_win32_pool.img
+            -DCTIL_NO_POOL -DCTIL_NO_GPU -D_WIN32=1
+            -I${PROJECT_SOURCE_DIR}/tools/btil/src -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+            ${PROJECT_SOURCE_DIR}/tools/btil/src/pool.c)
+endif()

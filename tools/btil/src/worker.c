@@ -55,7 +55,7 @@
 #elif defined(__FreeBSD__)
 #include <sys/procctl.h>
 #endif
-#elif defined(_WIN32)
+#elif defined(_WIN32) && !defined(__xspe_cc__)
 #define CTIL_HAVE_WIN32 1
 #define CTIL_HAVE_WORKERS 1
 #define WIN32_LEAN_AND_MEAN

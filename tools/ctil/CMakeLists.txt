@@ -588,7 +588,7 @@ if(XSPE_TOOLS_CC STREQUAL "xcc")
             set(dir ${CMAKE_CURRENT_BINARY_DIR}/moved)
         endif()
         xspe_tools_cc_program(${name} xcc SRCS ${ctil_c} INCS ${ctil_incs}
-            DEFS "CTIL_PRELUDE=\"${dir}/prelude.lisp\"" "CTIL_CLSYMS=\"${dir}/clsyms.lisp\"" CTIL_NO_POOL ${ctil_unix})
+            DEFS "CTIL_PRELUDE=\"${dir}/prelude.lisp\"" "CTIL_CLSYMS=\"${dir}/clsyms.lisp\"" CTIL_NO_POOL CTIL_NO_GPU ${ctil_unix})
     endforeach()
 elseif(XSPE_CTIL_GPU_CAL)
     # the engines with build-time calibrated GPU plans, from XSPE_CTIL_GPU_CAL (ctil --gpu-calibrate, ctil_gpucal)

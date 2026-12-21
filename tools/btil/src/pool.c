@@ -32,7 +32,7 @@
 
 #if (defined(__unix__) || defined(__APPLE__)) && !defined(__DJGPP__) && !defined(__MSDOS__) && !defined(CTIL_NO_POOL)
 #define POOL_POSIX 1
-#elif defined(_WIN32) && !defined(CTIL_NO_POOL)
+#elif defined(_WIN32) && !defined(CTIL_NO_POOL) && !defined(__xspe_cc__)
 #define POOL_WIN32 1
 #endif
 

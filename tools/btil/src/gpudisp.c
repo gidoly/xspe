@@ -34,7 +34,7 @@ void ctil_engine_par_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n);
 static pthread_mutex_t g_gpu_mu = PTHREAD_MUTEX_INITIALIZER;
 static void gpu_lock(void) { pthread_mutex_lock(&g_gpu_mu); }
 static void gpu_unlock(void) { pthread_mutex_unlock(&g_gpu_mu); }
-#elif defined(_WIN32) && !defined(CTIL_NO_POOL)
+#elif defined(_WIN32) && !defined(CTIL_NO_POOL) && !defined(__xspe_cc__)
 typedef struct {
 	void *Ptr;
 } ctil_gpu_srwlock;
@@ -48,7 +48,7 @@ static void gpu_lock(void) {}
 static void gpu_unlock(void) {}
 #endif
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(__xspe_cc__)
 __declspec(dllimport) int __stdcall QueryPerformanceCounter(int64_t *);
 __declspec(dllimport) int __stdcall QueryPerformanceFrequency(int64_t *);
 
@@ -1612,7 +1612,7 @@ static void amd_global_shutdown_locked(void) {}
 #endif
 
 /* ---- Raw Windows NVIDIA D3DKMT compute backend (SM89 Ada NVC9C0, zero CUDA/Vulkan/DX12 deps) ---- */
-#if defined(_WIN32) && !defined(CTIL_NO_GPU) && !defined(__XCC__)
+#if defined(_WIN32) && !defined(CTIL_NO_GPU) && !defined(__XCC__) && !defined(__xspe_cc__)
 
 #define NV_WINAPI __stdcall
 #ifndef CTIL_NV_DLLIMPORT
@@ -3123,7 +3123,7 @@ static void nv_global_shutdown_locked(void) {}
 #include "gpupick.h"
 #include "bans.h"
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(__xspe_cc__)
 typedef void (*ctil_dyn_fn)(void);
 __declspec(dllimport) void *__stdcall LoadLibraryA(const char *);
 __declspec(dllimport) ctil_dyn_fn __stdcall GetProcAddress(void *, const char *);
@@ -5614,7 +5614,7 @@ static void gpu_ensure_default_backends_locked(void)
 		if (g_gpu_nbackends < CTIL_GPU_BACKENDS_MAX)
 			g_gpu_backends[g_gpu_nbackends++] = &g_amdgpu_gfx9_backend_ops;
 #endif
-#if defined(_WIN32) && !defined(CTIL_NO_GPU) && !defined(__XCC__)
+#if defined(_WIN32) && !defined(CTIL_NO_GPU) && !defined(__XCC__) && !defined(__xspe_cc__)
 		if (g_gpu_nbackends < CTIL_GPU_BACKENDS_MAX)
 			g_gpu_backends[g_gpu_nbackends++] = &g_nv_backend_ops;
 #endif
