@@ -23,7 +23,9 @@
 ;;;;       034  HW_PPCIRQMASK   Hollywood IRQ mask; raises PI +INT-ACR+ (bit 14)
 ;;;;       038  HW_ARMIRQFLAG, 03C HW_ARMIRQMASK (kept as written)
 ;;;;       060  HW_AHBPROT      AHB access protection (default FFFFFFFFh)
-;;;;       0C0-0FC  GPIO registers (kept as written)
+;;;;       0C0-0DF  HW_GPIOB_* (PPC-accessible GPIO: OUT, DIR, IN, INTLVL,
+;;;;                INTFLAG W1C, INTMASK, STRAPS, OWNER; IRQ bit 10; UNVERIFIED live)
+;;;;       0E0-0FC  HW_GPIO_* (Starlet GPIO; kept as written, IN masks OUT by DIR)
 ;;;;       190  HW_CLOCKS       system clocks control (kept as written; UNVERIFIED)
 ;;;;       194  HW_RESETS       system resets (default FFFFFFFFh)
 ;;;;       198  HW_COMPAT       compatibility flags (kept as written; UNVERIFIED)
@@ -39,6 +41,7 @@
 (defconstant +hw-irq-timer+ #x00000001) ; bit 0 of HW_PPCIRQFLAG/MASK: timer alarm (UNVERIFIED live)
 (defconstant +hw-irq-aes+   #x00000004) ; bit 2 of HW_PPCIRQFLAG/MASK: AES complete (UNVERIFIED live)
 (defconstant +hw-irq-sha+   #x00000008) ; bit 3 of HW_PPCIRQFLAG/MASK: SHA complete (UNVERIFIED live)
+(defconstant +hw-irq-gpio+  #x00000400) ; bit 10 of HW_PPCIRQFLAG/MASK: GPIOB interrupt (UNVERIFIED live)
 (defconstant +hw-irq-ipc+   #x40000000) ; bit 30 of HW_PPCIRQFLAG/MASK: IPC interrupt
 (defconstant +hw-timer-div+ 384)        ; 729 MHz / 384 = 243 MHz / 128 (~1.8984375 MHz)
 (defconstant +ios-max-fds+ 32)
@@ -68,7 +71,7 @@
 
 (declaim (type u32 *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
                *hw-timer-off* *hw-alarm* *hw-alarm-armed* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
-               *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-ahbprot*
+               *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-ahbprot* *hw-gpiob-ext-in*
                *hw-clocks* *hw-resets* *hw-compat*
                *hw-aes-ctrl* *hw-aes-src* *hw-aes-dst*
                *hw-aes-key-pos* *hw-aes-iv-pos*
@@ -95,6 +98,7 @@
 (defparameter *hw-arm-irq-flag* 0)
 (defparameter *hw-arm-irq-mask* 0)
 (defparameter *hw-ahbprot* #xFFFFFFFF)
+(defparameter *hw-gpiob-ext-in* 0)
 (defparameter *hw-clocks* 0)
 (defparameter *hw-resets* #xFFFFFFFF)
 (defparameter *hw-compat* 0)
@@ -130,6 +134,38 @@
   (pi-set +int-acr+ (if (/= (logand *hw-ppc-irq-flag* *hw-ppc-irq-mask*) 0) 1 0))
   nil)
 
+(defun hw-gpiob-in ()
+  "effective HW_GPIOB_IN: output pins from OUT (0), input pins from *HW-GPIOB-EXT-IN* (UNVERIFIED live)"
+  (let ((dir (aref *hw-gpio* 1)))
+    (declare (type u32 dir))
+    (logior (logand (aref *hw-gpio* 0) dir)
+            (logandc2 *hw-gpiob-ext-in* dir))))
+
+(defun hw-gpiob-update-irq ()
+  "drive +HW-IRQ-GPIO+ (bit 10) from HW_GPIOB_INTFLAG & HW_GPIOB_INTMASK (UNVERIFIED live)"
+  (if (/= (logand (aref *hw-gpio* 4) (aref *hw-gpio* 5)) 0)
+      (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-gpio+))
+      (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* +hw-irq-gpio+)))
+  (hw-update-irqs)
+  nil)
+
+(defun hw-gpiob-drive (mask val)
+  "drive external HW_GPIOB input pins selected by MASK to VAL and latch INTFLAG on matching edges (UNVERIFIED live)"
+  (declare (type u32 mask val))
+  (let ((old-in (hw-gpiob-in)))
+    (declare (type u32 old-in))
+    (setq *hw-gpiob-ext-in* (logior (logandc2 *hw-gpiob-ext-in* mask) (logand val mask)))
+    (let* ((new-in (hw-gpiob-in))
+           (changed (logxor old-in new-in))
+           (lvl (aref *hw-gpio* 3))
+           (match (logand (lognot (logxor new-in lvl)) #xFFFFFFFF))
+           (hit (logand changed match)))
+      (declare (type u32 new-in changed lvl match hit))
+      (when (/= hit 0)
+        (setf (aref *hw-gpio* 4) (logior (aref *hw-gpio* 4) hit))
+        (hw-gpiob-update-irq))))
+  nil)
+
 (defun hw-timer-now ()
   "current 32-bit HW_TIMER value (~1.8984375 MHz)"
   (wrap 32 (+ *hw-timer-off* (ash (ppu-timebase) -5))))
@@ -148,7 +184,8 @@
   (setq *ipc-ppcmsg* 0 *ipc-ppcctrl* 0 *ipc-armmsg* 0 *ipc-armctrl* 0
         *hw-timer-off* 0 *hw-alarm* 0 *hw-alarm-armed* 0 *hw-ppc-irq-flag* 0 *hw-ppc-irq-mask* 0
         *hw-arm-irq-flag* 0 *hw-arm-irq-mask* 0
-        *hw-ahbprot* #xFFFFFFFF *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
+        *hw-ahbprot* #xFFFFFFFF *hw-gpiob-ext-in* 0
+        *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
         *hw-aes-ctrl* 0 *hw-aes-src* 0 *hw-aes-dst* 0
         *hw-aes-key-pos* 0 *hw-aes-iv-pos* 0
         *hw-sha-ctrl* 0 *hw-sha-src* 0
@@ -622,7 +659,16 @@
         ((= off #x038) *hw-arm-irq-flag*)
         ((= off #x03C) *hw-arm-irq-mask*)
         ((= off #x060) *hw-ahbprot*)
-        ((and (>= off #x0C0) (< off #x100)) (aref *hw-gpio* (ash (- off #x0C0) -2)))
+        ((and (>= off #x0C0) (< off #x100))
+         (let ((i (ash (- off #x0C0) -2)))
+           (declare (type u32 i))
+           (cond ((= i 2) (hw-gpiob-in))
+                 ((= i 10)
+                  (let ((dir (aref *hw-gpio* 9)))
+                    (declare (type u32 dir))
+                    (logior (logand (aref *hw-gpio* 8) dir)
+                            (logandc2 (aref *hw-gpio* 10) dir))))
+                 (t (aref *hw-gpio* i)))))
         ((= off #x190) *hw-clocks*)
         ((= off #x194) *hw-resets*)
         ((= off #x198) *hw-compat*)
@@ -700,7 +746,17 @@
         ((= off #x038) (setq *hw-arm-irq-flag* (logandc2 *hw-arm-irq-flag* v)))
         ((= off #x03C) (setq *hw-arm-irq-mask* v))
         ((= off #x060) (setq *hw-ahbprot* v))
-        ((and (>= off #x0C0) (< off #x100)) (setf (aref *hw-gpio* (ash (- off #x0C0) -2)) v))
+        ((and (>= off #x0C0) (< off #x100))
+         (let ((i (ash (- off #x0C0) -2)))
+           (declare (type u32 i))
+           (cond ((= i 2) nil)          ; HW_GPIOB_IN is read-only
+                 ((= i 4)               ; HW_GPIOB_INTFLAG is W1C
+                  (setf (aref *hw-gpio* 4) (logandc2 (aref *hw-gpio* 4) v))
+                  (hw-gpiob-update-irq))
+                 ((= i 5)               ; HW_GPIOB_INTMASK
+                  (setf (aref *hw-gpio* 5) v)
+                  (hw-gpiob-update-irq))
+                 (t (setf (aref *hw-gpio* i) v)))))
         ((= off #x190) (setq *hw-clocks* v))
         ((= off #x194) (setq *hw-resets* v))
         ((= off #x198) (setq *hw-compat* v))
