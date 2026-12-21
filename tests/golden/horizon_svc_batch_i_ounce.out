@@ -280,6 +280,25 @@ bluetoot drv AcquireAudioSinkVolumeLocallyChangedEvent: 0 handles 67000D
 bluetoot drv AcquireAudioSinkVolumeUpdateRequestCompletedEvent: 0 handles 67800E
 bluetoot user RegisterBleEvent: 0 handles 68000F
 ok: bluetoot persistent events
+btm IBtm AcquireDeviceConditionEvent: 0 handles 6A0004
+btm IBtm AcquireDeviceInfoEvent: 0 handles 6A8005
+btm IBtm AcquireAwakeReqEvent: 0 handles 6B0006
+btm IBtm AcquireConnectionTriggerEvent: 0 handles 6B8007
+btm IBtm AcquireBleScanEvent: 0 handles 6C0008
+btm IBtm AcquireBleConnectionEvent: 0 handles 6C8009
+btm IBtm AcquireBlePairingEvent: 0 handles 6D000A
+btm IBtm AcquireBleServiceDiscoveryEvent: 0 handles 6D800B
+btm IBtm AcquireBleMtuConfigEvent: 0 handles 6E000C
+btm IBtm AcquireBleConnectionParameterUpdateEvent: 0 handles 6E800D
+btm IBtm AcquireAudioDeviceConnectionEvent: 0 handles 6F000E
+btm IBtm AcquireConnectionDisallowedEvent: 0 handles 6F800F
+btm IBtm AcquirePairingCountUpdateEvent: 0 handles 700010
+btm IBtmDebug AcquireDiscoveryEvent: 0 handles 708011
+btm IBtmSystemCore AcquireRadioEvent: 0 handles 710012
+btm IBtmSystemCore AcquireGamepadPairingEvent: 0 handles 718013
+btm IBtmSystemCore AcquireAudioDeviceConnectionEvent: 0 handles 720014
+btm IBtmSystemCore AcquirePairedAudioDeviceInfoChangedEvent: 0 handles 728015
+ok: btm persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown
