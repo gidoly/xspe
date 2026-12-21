@@ -1,0 +1,13 @@
+nx adsp: out of reset, its reset vector 00401000
+ok adsp wfi enter: stores pre-WFI word, sets halted, raises ADSP_STATUS and AGIC SPI 84
+ok adsp wfi idle: stays halted at same PC without executing post-WFI store
+ok ape mbox1: TAG=1 raises AGIC CPU1 IRQ
+ok adsp wfi wake: clears halted, resumes post-WFI store, clears ADSP_STATUS and AGIC SPI 84
+ok ape mbox1: TAG=0 deasserts AGIC CPU1 IRQ
+ok pl310 ro: CACHE_ID and CACHE_TYPE ignore writes
+ok pl310 ctrl: enable and disable
+ok pl310 aux_ctrl: read-write
+ok pl310 maint: sync and way/pa maintenance self-clear to 0
+ok adsp-reset: clears pc, halted, irq line, and WFI status
+ok soc-reset: clears PL310 config, keeps ID/type, resets insns, zero unmapped
+[exit 0]
