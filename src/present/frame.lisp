@@ -90,14 +90,6 @@
   (setf (pr-kept-valid p) 0 (pr-dyn-valid p) 0 (pr-vb-valid p) 0 (pr-ib-cb p) 0)
   nil)
 
-(defconstant +present-dyn-vp+ 1)
-(defconstant +present-dyn-sc+ 2)
-(defconstant +present-dyn-depth+ 4)
-(defconstant +present-dyn-raster+ 8)
-(defconstant +present-dyn-stencil+ 16)
-(defconstant +present-dyn-blend+ 32)
-(defconstant +present-dyn-all+ 63)
-
 (defun present-emit-dynamic-state (p a cb vpx vpy vpw vph vpmin vpmax scx scy scw sch
                                    dtest dwrite dcmp cull face ref0 ref1 same-ref bcr bcg bcb bca)
   "emit only the dynamic states that differ from what is already set on CB; SAME-REF=1 emits both

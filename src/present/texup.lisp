@@ -647,83 +647,128 @@
                                       (type u64 lw64 lh64 ld64 lwb64 lrows64 lpitch64
                                             lsize llin ldec lrepack l-gva l-end))
                              (when (or (not partial-p) (and (< dlo l-end) (< l-gva dhi)))
-                               (cond
-                                 (lfull
-                                  (setq res (,upload-fn ,p image l-gva ,code ,host-vkf ,dec-kind ,out-bpp
-                                                        ,tx-mode ,host-bpp ,bpp lw lh ,w ,h ,d ,layers ,eff-levels ,tex-flags
-                                                        level layer ld 0 0 lsize llin ldec lrepack
-                                                        lwb lrows lrows ,bl-flag lbh lbd lpitch ,srgb-astc ,st-off
-                                                        has-ds-stencil multi-flush 0 0 0 0))
-                                  (when (= res 0) (return-from present-tex-sync (,on-refuse 3)))
-                                  (when (= res #xFFFFFFFE) (return-from present-tex-sync (,on-refuse 2)))
-                                  (when (/= res image) (setq image res) (texcache-set-image i image)))
-                                 ((> ld 1)
-                                  (let ((ls-size (if ,bl (,bl-size-fn lwb lrows 1 lbh 0) (* lpitch64 lrows64)))
-                                        (ls-lin (* lwb64 lrows64))
-                                        (ls-dec (* lw64 lh64 out-bpp64))
-                                        (ls-repack (* lw64 lh64 host-bpp64)))
-                                    (declare (type u64 ls-size ls-lin ls-dec ls-repack))
-                                    (dotimes (z ld)
-                                      (setq res (,upload-fn ,p image l-gva ,code ,host-vkf ,dec-kind ,out-bpp
-                                                            ,tx-mode ,host-bpp ,bpp lw lh ,w ,h ,d ,layers ,eff-levels ,tex-flags
-                                                            level layer 1 0 z ls-size ls-lin ls-dec ls-repack
-                                                            lwb lrows lrows ,bl-flag lbh lbd lpitch ,srgb-astc ,st-off
-                                                            has-ds-stencil 1 1 0 0 0))
-                                      (when (= res 0) (return-from present-tex-sync (,on-refuse 3)))
-                                      (when (= res #xFFFFFFFE) (return-from present-tex-sync (,on-refuse 2)))
-                                      (when (/= res image) (setq image res) (texcache-set-image i image)))))
-                                 (t
-                                  (let* ((plan (,band-step-fn +detile-window+ ,bl (/= ,vkf 0) ,dec-kind ,tx-mode lw lh lwb lrows lbh ,fmt-bh ,out-bpp ,host-bpp))
-                                         (step (logand plan #x7FFFFFFF))
-                                         (gband (if (logbitp 31 plan) 1 0))
-                                         (gobs-x (if ,bl (,bl-gobs-x-fn lwb) 0))
-                                         (blk-bytes (if ,bl (ash 512 lbh) 0))
-                                         (gx64 gobs-x) (bb64 blk-bytes)
-                                         (row-blk-bytes (* gx64 bb64))
-                                         (row0 0) (bidx 0))
-                                    (declare (type u32 plan step gobs-x blk-bytes row0 bidx)
-                                             (type u8 gband)
-                                             (type u64 gx64 bb64 row-blk-bytes))
-                                    (when (= step 0) (return-from present-tex-sync (,on-refuse 2)))
-                                    (loop while (< row0 lrows)
-                                          do (let* ((brows (min step (- lrows row0)))
-                                                    (y0 (* row0 ,fmt-bh))
-                                                    (bh-tex (min (- lh y0) (* brows ,fmt-bh)))
-                                                    (br64 brows) (bh64 bh-tex) (r064 row0)
-                                                    (gy0 (ash row0 -3))
-                                                    (ngobs (floor (+ brows 7) 8))
-                                                    (by0 (if ,bl (ash row0 (- (+ 3 lbh))) 0))
-                                                    (by1 (if ,bl (ash (+ row0 brows -1) (- (+ 3 lbh))) 0))
-                                                    (by064 by0) (by164 (+ by1 1))
-                                                    (ov-lo (if ,bl
-                                                               (wrap 64 (+ l-gva (* by064 row-blk-bytes)))
-                                                               (wrap 64 (+ l-gva (* r064 lpitch64)))))
-                                                    (ov-hi (if ,bl
-                                                               (wrap 64 (+ l-gva (* by164 row-blk-bytes)))
-                                                               (wrap 64 (+ ov-lo (* br64 lpitch64)))))
-                                                    (bgva (if (= gband 1) l-gva ov-lo))
-                                                    (bsz (cond ((not ,bl) (* lpitch64 br64))
-                                                               ((= gband 1) (,bl-size-fn lwb brows 1 0 0))
-                                                               (t (,bl-size-fn lwb brows 1 lbh 0))))
-                                                    (blin (* lwb64 br64))
-                                                    (bdec (* lw64 bh64 out-bpp64))
-                                                    (brep (* lw64 bh64 host-bpp64)))
-                                               (declare (type u32 brows y0 bh-tex gy0 ngobs by0 by1)
-                                                        (type u64 br64 bh64 r064 by064 by164
-                                                              ov-lo ov-hi bgva bsz blin bdec brep))
-                                               (when (or (not partial-p) (and (< dlo ov-hi) (< ov-lo dhi)))
-                                                 (setq res (,upload-fn ,p image bgva ,code ,host-vkf ,dec-kind ,out-bpp
-                                                                       ,tx-mode ,host-bpp ,bpp lw bh-tex ,w ,h ,d ,layers ,eff-levels ,tex-flags
-                                                                       level layer 1 y0 0 bsz blin bdec brep
-                                                                       lwb brows lrows ,bl-flag lbh 0 lpitch ,srgb-astc ,st-off
-                                                                       has-ds-stencil 1 0 gband gy0 ngobs))
-                                                 (when (= res 0) (return-from present-tex-sync (,on-refuse 3)))
-                                                 (when (= res #xFFFFFFFE) (return-from present-tex-sync (,on-refuse 2)))
-                                                 (when (/= res image) (setq image res) (texcache-set-image i image))
-                                                 (when (and (< pslot 4) (< bidx 64))
-                                                   (texcache-set-pitch-hash pslot bidx
-                                                                            (,pitch-band-hash-fn bgva lwb lpitch brows))))
-                                               (setq row0 (+ row0 brows) bidx (+ bidx 1))))))))
+                               (let ((band-row0 0) (band-row1 lrows) (band-partial nil))
+                                 (declare (type u32 band-row0 band-row1))
+                                 (when (and partial-p (= ld 1) (= has-ds-stencil 0) (< dlo dhi))
+                                   (multiple-value-bind (r0 r1)
+                                       (texcache-dirty-row-band dlo dhi l-gva lsize lrows ,bl-flag lwb lbh lpitch)
+                                     (declare (type u32 r0 r1))
+                                     (setq band-row0 r0 band-row1 r1)
+                                     (when (or (> r0 0) (< r1 lrows))
+                                       (setq band-partial t))))
+                                 (cond
+                                   ((and band-partial (>= band-row0 band-row1))
+                                    nil)
+                                   ((and band-partial
+                                         (let* ((brows (- band-row1 band-row0))
+                                                (y0 (* band-row0 ,fmt-bh))
+                                                (bh-tex (min (- lh y0) (* brows ,fmt-bh)))
+                                                (br64 brows) (bh64 bh-tex) (r064 band-row0)
+                                                (gobs-x (if ,bl (,bl-gobs-x-fn lwb) 0))
+                                                (blk-bytes (if ,bl (ash 512 lbh) 0))
+                                                (gx64 gobs-x) (bb64 blk-bytes)
+                                                (row-blk-bytes (* gx64 bb64))
+                                                (by0 (if ,bl (ash band-row0 (- (+ 3 lbh))) 0))
+                                                (by064 by0)
+                                                (bgva (if ,bl
+                                                          (wrap 64 (+ l-gva (* by064 row-blk-bytes)))
+                                                          (wrap 64 (+ l-gva (* r064 lpitch64)))))
+                                                (bsz (if ,bl (,bl-size-fn lwb brows 1 lbh 0) (* lpitch64 br64)))
+                                                (blin (* lwb64 br64))
+                                                (bdec (* lw64 bh64 out-bpp64))
+                                                (brep (* lw64 bh64 host-bpp64)))
+                                           (declare (type u32 brows y0 bh-tex gobs-x blk-bytes by0)
+                                                    (type u64 br64 bh64 r064 gx64 bb64 row-blk-bytes by064
+                                                          bgva bsz blin bdec brep))
+                                           (when (and (> bh-tex 0)
+                                                      (gfx-detile-region-full-fits-p +detile-window+ ,bl (/= ,vkf 0)
+                                                                                     ,dec-kind ,tx-mode 1 bsz blin bdec brep))
+                                             (setq res (,upload-fn ,p image bgva ,code ,host-vkf ,dec-kind ,out-bpp
+                                                                   ,tx-mode ,host-bpp ,bpp lw bh-tex ,w ,h ,d ,layers ,eff-levels ,tex-flags
+                                                                   level layer 1 y0 0 bsz blin bdec brep
+                                                                   lwb brows lrows ,bl-flag lbh 0 lpitch ,srgb-astc ,st-off
+                                                                   has-ds-stencil 1 0 0 0 0))
+                                             (when (= res 0) (return-from present-tex-sync (,on-refuse 3)))
+                                             (when (= res #xFFFFFFFE) (return-from present-tex-sync (,on-refuse 2)))
+                                             (when (/= res image) (setq image res) (texcache-set-image i image))
+                                             t)))
+                                    nil)
+                                   (lfull
+                                    (setq res (,upload-fn ,p image l-gva ,code ,host-vkf ,dec-kind ,out-bpp
+                                                          ,tx-mode ,host-bpp ,bpp lw lh ,w ,h ,d ,layers ,eff-levels ,tex-flags
+                                                          level layer ld 0 0 lsize llin ldec lrepack
+                                                          lwb lrows lrows ,bl-flag lbh lbd lpitch ,srgb-astc ,st-off
+                                                          has-ds-stencil multi-flush 0 0 0 0))
+                                    (when (= res 0) (return-from present-tex-sync (,on-refuse 3)))
+                                    (when (= res #xFFFFFFFE) (return-from present-tex-sync (,on-refuse 2)))
+                                    (when (/= res image) (setq image res) (texcache-set-image i image)))
+                                   ((> ld 1)
+                                    (let ((ls-size (if ,bl (,bl-size-fn lwb lrows 1 lbh 0) (* lpitch64 lrows64)))
+                                          (ls-lin (* lwb64 lrows64))
+                                          (ls-dec (* lw64 lh64 out-bpp64))
+                                          (ls-repack (* lw64 lh64 host-bpp64)))
+                                      (declare (type u64 ls-size ls-lin ls-dec ls-repack))
+                                      (dotimes (z ld)
+                                        (setq res (,upload-fn ,p image l-gva ,code ,host-vkf ,dec-kind ,out-bpp
+                                                              ,tx-mode ,host-bpp ,bpp lw lh ,w ,h ,d ,layers ,eff-levels ,tex-flags
+                                                              level layer 1 0 z ls-size ls-lin ls-dec ls-repack
+                                                              lwb lrows lrows ,bl-flag lbh lbd lpitch ,srgb-astc ,st-off
+                                                              has-ds-stencil 1 1 0 0 0))
+                                        (when (= res 0) (return-from present-tex-sync (,on-refuse 3)))
+                                        (when (= res #xFFFFFFFE) (return-from present-tex-sync (,on-refuse 2)))
+                                        (when (/= res image) (setq image res) (texcache-set-image i image)))))
+                                   (t
+                                    (let* ((plan (,band-step-fn +detile-window+ ,bl (/= ,vkf 0) ,dec-kind ,tx-mode lw lh lwb lrows lbh ,fmt-bh ,out-bpp ,host-bpp))
+                                           (step (logand plan #x7FFFFFFF))
+                                           (gband (if (logbitp 31 plan) 1 0))
+                                           (gobs-x (if ,bl (,bl-gobs-x-fn lwb) 0))
+                                           (blk-bytes (if ,bl (ash 512 lbh) 0))
+                                           (gx64 gobs-x) (bb64 blk-bytes)
+                                           (row-blk-bytes (* gx64 bb64))
+                                           (row0 0) (bidx 0))
+                                      (declare (type u32 plan step gobs-x blk-bytes row0 bidx)
+                                               (type u8 gband)
+                                               (type u64 gx64 bb64 row-blk-bytes))
+                                      (when (= step 0) (return-from present-tex-sync (,on-refuse 2)))
+                                      (loop while (< row0 lrows)
+                                            do (let* ((brows (min step (- lrows row0)))
+                                                      (y0 (* row0 ,fmt-bh))
+                                                      (bh-tex (min (- lh y0) (* brows ,fmt-bh)))
+                                                      (br64 brows) (bh64 bh-tex) (r064 row0)
+                                                      (gy0 (ash row0 -3))
+                                                      (ngobs (floor (+ brows 7) 8))
+                                                      (by0 (if ,bl (ash row0 (- (+ 3 lbh))) 0))
+                                                      (by1 (if ,bl (ash (+ row0 brows -1) (- (+ 3 lbh))) 0))
+                                                      (by064 by0) (by164 (+ by1 1))
+                                                      (ov-lo (if ,bl
+                                                                 (wrap 64 (+ l-gva (* by064 row-blk-bytes)))
+                                                                 (wrap 64 (+ l-gva (* r064 lpitch64)))))
+                                                      (ov-hi (if ,bl
+                                                                 (wrap 64 (+ l-gva (* by164 row-blk-bytes)))
+                                                                 (wrap 64 (+ ov-lo (* br64 lpitch64)))))
+                                                      (bgva (if (= gband 1) l-gva ov-lo))
+                                                      (bsz (cond ((not ,bl) (* lpitch64 br64))
+                                                                 ((= gband 1) (,bl-size-fn lwb brows 1 0 0))
+                                                                 (t (,bl-size-fn lwb brows 1 lbh 0))))
+                                                      (blin (* lwb64 br64))
+                                                      (bdec (* lw64 bh64 out-bpp64))
+                                                      (brep (* lw64 bh64 host-bpp64)))
+                                                 (declare (type u32 brows y0 bh-tex gy0 ngobs by0 by1)
+                                                          (type u64 br64 bh64 r064 by064 by164
+                                                                ov-lo ov-hi bgva bsz blin bdec brep))
+                                                 (when (or (not partial-p) (and (< dlo ov-hi) (< ov-lo dhi)))
+                                                   (setq res (,upload-fn ,p image bgva ,code ,host-vkf ,dec-kind ,out-bpp
+                                                                         ,tx-mode ,host-bpp ,bpp lw bh-tex ,w ,h ,d ,layers ,eff-levels ,tex-flags
+                                                                         level layer 1 y0 0 bsz blin bdec brep
+                                                                         lwb brows lrows ,bl-flag lbh 0 lpitch ,srgb-astc ,st-off
+                                                                         has-ds-stencil 1 0 gband gy0 ngobs))
+                                                   (when (= res 0) (return-from present-tex-sync (,on-refuse 3)))
+                                                   (when (= res #xFFFFFFFE) (return-from present-tex-sync (,on-refuse 2)))
+                                                   (when (/= res image) (setq image res) (texcache-set-image i image))
+                                                   (when (and (< pslot 4) (< bidx 64))
+                                                     (texcache-set-pitch-hash pslot bidx
+                                                                              (,pitch-band-hash-fn bgva lwb lpitch brows))))
+                                                 (setq row0 (+ row0 brows) bidx (+ bidx 1)))))))))
                              (setq level-off (+ level-off lsize)))))))
                    (present-vk-tex-finish i image tex-hash ,gen)
                    ,on-made)))))

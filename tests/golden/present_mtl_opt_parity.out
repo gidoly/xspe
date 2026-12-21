@@ -1,0 +1,18 @@
+present: mtl open: arg-table 0 vs-fn 0 fs-fn 0
+ok mtl bufcache miss 1
+ok mtl bufcache hit returns stored offset
+ok mtl bufcache hits = 1
+ok mtl bufcache surgical invalidate
+ok mtl bufcache miss after invalidate
+ok mtl dyn draw 1 emits vp|sc|raster|stencil|blend
+ok mtl dyn draw 2 identical emits 0
+ok mtl dyn draw 3 viewport only
+ok mtl dyn draw 4 stencil only
+ok mtl dyn-draws = 4
+ok mtl dyn-emitted = 7
+ok mtl dyn-skipped = 17
+ok mtl bl strip-4 dirty band
+ok mtl bl padding-only dirty band
+ok mtl pitch rows 10..12 dirty band
+PASS: mtl_opt_parity
+[exit 0]

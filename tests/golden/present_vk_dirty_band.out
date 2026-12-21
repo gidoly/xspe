@@ -1,0 +1,13 @@
+ok bl initial upload returns image
+ok bl initial upload is full level
+ok bl clean re-sync returns image
+ok bl clean re-sync does 0 uploads
+ok bl strip-4 partial sync returns image
+ok bl strip-4 partial uploads only rows 512..640
+ok bl straddle 4..5 uploads only rows 512..768
+ok bl 200h initial full upload
+ok bl 200h padding-only write skips upload
+ok pitch initial upload is full 512 rows
+ok pitch dirty rows 10..12 uploads only 3 rows
+PASS: vk_dirty_band
+[exit 0]

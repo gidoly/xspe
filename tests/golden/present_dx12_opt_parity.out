@@ -1,0 +1,39 @@
+ok found valid dx12 vertex format
+ok dx12 stage-inputs draw 1 ok
+ok dx12 stage-inputs draw 1 copied 2
+ok dx12 bufcache active = 2
+ok dx12 stage-inputs draw 2 ok
+ok dx12 stage-inputs draw 2 vb va reused
+ok dx12 stage-inputs draw 2 ib va reused
+ok dx12 stage-inputs draw 2 upload unchanged
+ok dx12 stage-inputs draw 2 zero copies
+ok dx12 stage-inputs hits = 2
+ok dx12 surgical invalidate leaves IB active
+ok dx12 surgical invalidated count = 1
+ok dx12 stage-inputs draw 3 ok
+ok dx12 stage-inputs draw 3 copied only VB (1)
+ok dx12 stage-inputs draw 3 ib still reused
+ok dx12 stage-inputs after epoch bump ok
+ok dx12 stage-inputs after epoch bump copied 2
+ok dx12 cbuf vs bind draw 1
+ok dx12 cbuf ps bind draw 1
+ok dx12 cbuf intra-draw dedup saved 1 copy
+ok dx12 cbuf dedup counter = 1
+ok dx12 cbuf vs bind draw 2
+ok dx12 cbuf ps bind draw 2
+ok dx12 cbuf draw 2 zero upload growth
+ok dx12 cbuf draw 2 zero copies
+ok dx12 cbuf draw 2 continuation hits = 3
+ok dx12 cbuf draw 2 root binds skipped = 3
+ok dx12 cbuf surgical invalidated = 1
+ok dx12 cbuf vs bind draw 3
+ok dx12 cbuf draw 3 copied only invalidated bank (1)
+ok dx12 dyn draw 1 emits all 5 groups
+ok dx12 dyn draw 2 identical emits 0
+ok dx12 dyn draw 3 scissor only
+ok dx12 dyn draw 4 blend only
+ok dx12 dyn-draws = 4
+ok dx12 dyn-emitted = 7
+ok dx12 dyn-skipped = 13
+PASS: dx12_opt_parity
+[exit 0]

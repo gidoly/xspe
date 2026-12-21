@@ -88,7 +88,8 @@
   (setf (pr-open p) 0 (pr-quit p) 0 (pr-cb p) 0 (pr-upload p) 0 (pr-pass-open p) 0 (pr-pass-count p) 0
         (pr-pass-depth p) 0 (pr-pass-width p) 0 (pr-pass-height p) 0 (pr-target-count p) 0
         (pr-target-next p) 0 (pr-target-stamp p) 0 (pr-pipe-count p) 0 (pr-pipe-next p) 0 (pr-pipeline p) 0 (pr-frames p) 0 (pr-uploads p) 0
-        (pr-draws p) 0 (pr-clears p) 0 (pr-skipped p) 0 (pr-pic-image p) 0 (pr-pic-width p) 0
+        (pr-draws p) 0 (pr-clears p) 0 (pr-skipped p) 0 (pr-dyn-draws p) 0 (pr-dyn-emitted p) 0 (pr-dyn-skipped p) 0
+        (pr-pic-image p) 0 (pr-pic-width p) 0
         (pr-pic-height p) 0 (pr-no-format p) 0 (pr-no-format-said p) 0 (pr-aspect-w p) 0 (pr-aspect-h p) 0
         (pr-place p) 0 (pr-in-flight p) 1 (pr-slot p) 0 (pr-upload-limit p) 0
         (pr-pipe-retired-count p) 0 (pr-pipe-retired-prev-count p) 0
@@ -319,3 +320,124 @@
   (setf (pr-skipped p) (+ (pr-skipped p) 1)
         (aref (pr-skip-why p) why) (+ (aref (pr-skip-why p) why) 1))
   nil)
+
+;;; ---- shared dynamic-state dirty-group bitmask & staged-buffer cache -----------------------------------------
+
+(defconstant +present-dyn-vp+ 1)
+(defconstant +present-dyn-sc+ 2)
+(defconstant +present-dyn-depth+ 4)
+(defconstant +present-dyn-raster+ 8)
+(defconstant +present-dyn-stencil+ 16)
+(defconstant +present-dyn-blend+ 32)
+(defconstant +present-dyn-all+ 63)
+
+(defmacro +present-bufcache-cap+ () 64)
+(defmacro +present-bufcache-mask+ () 63)
+
+(declaim (type u32 *present-input-hits*))
+(defparameter *present-input-hits* 0)   ; staged buffer cache hits (reused within upload epoch)
+
+(defstruct (present-bufcache (:conc-name pbc-))
+  (uploads 0 :type u32)
+  (last-upload 0 :type u32)
+  (active 0 :type u32)
+  (valid (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (64)))
+  (address (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
+  (bytes (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))
+  (offset (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))
+  (hits 0 :type u64)
+  (misses 0 :type u64)
+  (invalidated 0 :type u64)
+  (evicts 0 :type u64))
+
+(declaim (type present-bufcache *present-bufcache*))
+(defparameter *present-bufcache* (make-present-bufcache))
+
+(defun present-stage-invalidate ()
+  "invalidate all cached staged-buffer entries in *PRESENT-BUFCACHE*"
+  (let ((bc *present-bufcache*))
+    (when (> (pbc-active bc) 0)
+      (dotimes (i (+present-bufcache-cap+))
+        (setf (aref (pbc-valid bc) i) 0))
+      (setf (pbc-active bc) 0)))
+  nil)
+
+(defun present-stage-invalidate-range (address bytes)
+  "invalidate cached staged-buffer entries overlapping [ADDRESS, ADDRESS + BYTES)"
+  (declare (type u64 address bytes))
+  (let ((bc *present-bufcache*))
+    (when (and (> (pbc-active bc) 0) (> bytes 0))
+      (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF address))
+                     #xFFFFFFFFFFFFFFFF
+                     (+ address bytes))))
+        (declare (type u64 end))
+        (dotimes (i (+present-bufcache-cap+))
+          (when (= (aref (pbc-valid bc) i) 1)
+            (let* ((ea (aref (pbc-address bc) i))
+                   (eb (aref (pbc-bytes bc) i))
+                   (ee (if (> (the u64 eb) (- #xFFFFFFFFFFFFFFFF ea))
+                           #xFFFFFFFFFFFFFFFF
+                           (+ ea (the u64 eb)))))
+              (declare (type u64 ea ee) (type u32 eb))
+              (when (and (< ea end) (< address ee))
+                (setf (aref (pbc-valid bc) i) 0
+                      (pbc-active bc) (- (pbc-active bc) 1)
+                      (pbc-invalidated bc) (+ (pbc-invalidated bc) 1)))))))))
+  nil)
+
+(defun present-stage-slot (address bytes)
+  "hash slot in [0, 64) for guest range (ADDRESS, BYTES)"
+  (declare (type u64 address) (type u32 bytes))
+  (logand (logxor (wrap 32 (ash address -6))
+                  (wrap 32 (ash address -18))
+                  bytes)
+          (+present-bufcache-mask+)))
+
+(defun present-bufcache-lookup (p address bytes)
+  "Look up (ADDRESS, BYTES) in *PRESENT-BUFCACHE* for P's current upload epoch -> (values offset free-slot).
+   OFFSET is #xFFFFFFFF on miss (and FREE-SLOT is a preferred insertion slot)."
+  (declare (type present p) (type u64 address) (type u32 bytes))
+  (let* ((bc *present-bufcache*)
+         (up-gen (pr-uploads p))
+         (cur-up (pr-upload p)))
+    (declare (type u32 up-gen cur-up))
+    (when (or (/= (pbc-uploads bc) up-gen) (< cur-up (pbc-last-upload bc)))
+      (present-stage-invalidate)
+      (setf (pbc-uploads bc) up-gen
+            (pbc-last-upload bc) cur-up))
+    (let ((base (present-stage-slot address bytes))
+          (free #xFFFFFFFF))
+      (declare (type u32 base free))
+      (when (> (pbc-active bc) 0)
+        (dotimes (k 4)
+          (let ((s (logand (+ base k) (+present-bufcache-mask+))))
+            (declare (type u32 s))
+            (if (= (aref (pbc-valid bc) s) 1)
+                (when (and (= (aref (pbc-address bc) s) address)
+                           (= (aref (pbc-bytes bc) s) bytes)
+                           (< (aref (pbc-offset bc) s) cur-up))
+                  (setf (pbc-hits bc) (+ (pbc-hits bc) 1)
+                        *present-input-hits* (+ *present-input-hits* 1))
+                  (return-from present-bufcache-lookup (values (aref (pbc-offset bc) s) s)))
+                (when (= free #xFFFFFFFF)
+                  (setq free s))))))
+      (setf (pbc-misses bc) (+ (pbc-misses bc) 1))
+      (values #xFFFFFFFF (if (= free #xFFFFFFFF) base free)))))
+
+(defun present-bufcache-store (p address bytes at slot)
+  "Store staged guest buffer (ADDRESS, BYTES) -> upload offset AT in *PRESENT-BUFCACHE* at SLOT."
+  (declare (type present p) (type u64 address) (type u32 bytes at slot))
+  (let ((bc *present-bufcache*))
+    (if (= (aref (pbc-valid bc) slot) 0)
+        (setf (pbc-active bc) (+ (pbc-active bc) 1))
+        (setf (pbc-evicts bc) (+ (pbc-evicts bc) 1)))
+    (setf (aref (pbc-valid bc) slot) 1
+          (aref (pbc-address bc) slot) address
+          (aref (pbc-bytes bc) slot) bytes
+          (aref (pbc-offset bc) slot) at
+          (pbc-last-upload bc) (pr-upload p))
+    at))

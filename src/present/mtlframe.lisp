@@ -54,6 +54,7 @@
   (setf (pr-tex-mask p) 0)
   (dotimes (i 20)
     (setf (aref (pr-tex-views p) i) 0 (aref (pr-tex-samplers p) i) 0))
+  (present-stage-invalidate)
   nil)
 
 (defun present-open (width height mode)
@@ -460,71 +461,171 @@
         f))))
 
 (defun present-set-viewport (p a enc x y w h near far)
-  "Set the encoder's viewport when it differs from the last one this pass."
+  "Set the encoder's viewport when it differs from the last one this pass -> 1 if emitted, 0 if skipped."
   (declare (type present p) (type mtl-arena a) (type u64 enc)
            (type single-float x y w h near far))
-  (unless (and (= (pr-viewport-set p) 1) (= x (pr-viewport-x p)) (= y (pr-viewport-y p))
-               (= w (pr-viewport-w p)) (= h (pr-viewport-h p))
-               (= near (pr-viewport-near p)) (= far (pr-viewport-far p)))
-    (mtl-emit-viewport a enc x y w h near far)
-    (setf (pr-viewport-x p) x (pr-viewport-y p) y (pr-viewport-w p) w (pr-viewport-h p) h
-          (pr-viewport-near p) near (pr-viewport-far p) far (pr-viewport-set p) 1))
-  nil)
+  (if (and (= (pr-viewport-set p) 1) (= x (pr-viewport-x p)) (= y (pr-viewport-y p))
+           (= w (pr-viewport-w p)) (= h (pr-viewport-h p))
+           (= near (pr-viewport-near p)) (= far (pr-viewport-far p)))
+      0
+      (progn
+        (mtl-emit-viewport a enc x y w h near far)
+        (setf (pr-viewport-x p) x (pr-viewport-y p) y (pr-viewport-w p) w (pr-viewport-h p) h
+              (pr-viewport-near p) near (pr-viewport-far p) far (pr-viewport-set p) 1)
+        1)))
 
 (defun present-set-scissor (p a enc x y w h)
-  "Set the encoder's scissor when it differs from the last one this pass."
+  "Set the encoder's scissor when it differs from the last one this pass -> 1 if emitted, 0 if skipped."
   (declare (type present p) (type mtl-arena a) (type u64 enc) (type u32 x y w h))
-  (unless (and (= (pr-scissor-set p) 1) (= x (pr-scissor-x p)) (= y (pr-scissor-y p))
-               (= w (pr-scissor-w p)) (= h (pr-scissor-h p)))
-    (mtl-emit-scissor a enc x y w h)
-    (setf (pr-scissor-x p) x (pr-scissor-y p) y (pr-scissor-w p) w (pr-scissor-h p) h
-          (pr-scissor-set p) 1))
-  nil)
+  (if (and (= (pr-scissor-set p) 1) (= x (pr-scissor-x p)) (= y (pr-scissor-y p))
+           (= w (pr-scissor-w p)) (= h (pr-scissor-h p)))
+      0
+      (progn
+        (mtl-emit-scissor a enc x y w h)
+        (setf (pr-scissor-x p) x (pr-scissor-y p) y (pr-scissor-w p) w (pr-scissor-h p) h
+              (pr-scissor-set p) 1)
+        1)))
 
 (defun present-set-raster (p a enc cull front)
-  "Set the cull mode and front face when they differ from the last set this pass."
+  "Set the cull mode and front face when they differ from the last set this pass -> 1 if emitted, 0 if skipped."
   (declare (type present p) (type mtl-arena a) (type u64 enc) (type u8 cull front))
-  (unless (and (= (pr-raster-set p) 1) (= cull (pr-raster-cull p)) (= front (pr-raster-front p)))
-    (mtl-emit-raster a enc cull front)
-    (setf (pr-raster-cull p) cull (pr-raster-front p) front (pr-raster-set p) 1))
-  nil)
+  (if (and (= (pr-raster-set p) 1) (= cull (pr-raster-cull p)) (= front (pr-raster-front p)))
+      0
+      (progn
+        (mtl-emit-raster a enc cull front)
+        (setf (pr-raster-cull p) cull (pr-raster-front p) front (pr-raster-set p) 1)
+        1)))
 
 (defun present-set-fill-mode (p a enc mode)
-  "Set the fill mode when it differs from the last set this pass."
+  "Set the fill mode when it differs from the last set this pass -> 1 if emitted, 0 if skipped."
   (declare (type present p) (type mtl-arena a) (type u64 enc) (type u8 mode))
-  (unless (and (= (pr-fill-set p) 1) (= mode (pr-fill-mode p)))
-    (mtl-emit-fill-mode a enc mode)
-    (setf (pr-fill-mode p) mode (pr-fill-set p) 1))
-  nil)
+  (if (and (= (pr-fill-set p) 1) (= mode (pr-fill-mode p)))
+      0
+      (progn
+        (mtl-emit-fill-mode a enc mode)
+        (setf (pr-fill-mode p) mode (pr-fill-set p) 1)
+        1)))
 
 (defun present-set-stencil-reference (p a enc r0 r1)
-  "Set the stencil reference values when they differ from the last set this pass."
+  "Set the stencil reference values when they differ from the last set this pass -> 1 if emitted, 0 if skipped."
   (declare (type present p) (type mtl-arena a) (type u64 enc) (type u32 r0 r1))
-  (unless (and (= (pr-stencil-ref-set p) 1) (= r0 (pr-stencil-ref-0 p)) (= r1 (pr-stencil-ref-1 p)))
-    (mtl-emit-stencil-reference a enc r0 r1)
-    (setf (pr-stencil-ref-0 p) r0 (pr-stencil-ref-1 p) r1 (pr-stencil-ref-set p) 1))
-  nil)
+  (if (and (= (pr-stencil-ref-set p) 1) (= r0 (pr-stencil-ref-0 p)) (= r1 (pr-stencil-ref-1 p)))
+      0
+      (progn
+        (mtl-emit-stencil-reference a enc r0 r1)
+        (setf (pr-stencil-ref-0 p) r0 (pr-stencil-ref-1 p) r1 (pr-stencil-ref-set p) 1)
+        1)))
 
 (defun present-set-blend-constants (p a enc r g b al)
-  "Set the blend constants when they differ from the last set this pass."
+  "Set the blend constants when they differ from the last set this pass -> 1 if emitted, 0 if skipped."
   (declare (type present p) (type mtl-arena a) (type u64 enc) (type single-float r g b al))
   (let ((bc (pr-blend-const p)))
-    (unless (and (= (pr-blend-const-set p) 1) (= r (aref bc 0)) (= g (aref bc 1))
-                 (= b (aref bc 2)) (= al (aref bc 3)))
-      (mtl-emit-blend-constants a enc r g b al)
-      (setf (aref bc 0) r (aref bc 1) g (aref bc 2) b (aref bc 3) al (pr-blend-const-set p) 1)))
-  nil)
+    (if (and (= (pr-blend-const-set p) 1) (= r (aref bc 0)) (= g (aref bc 1))
+             (= b (aref bc 2)) (= al (aref bc 3)))
+        0
+        (progn
+          (mtl-emit-blend-constants a enc r g b al)
+          (setf (aref bc 0) r (aref bc 1) g (aref bc 2) b (aref bc 3) al (pr-blend-const-set p) 1)
+          1))))
 
 (defun present-set-depth-bias (p a enc constant slope clamp)
-  "Set the depth bias when it differs from the last set this pass."
+  "Set the depth bias when it differs from the last set this pass -> 1 if emitted, 0 if skipped."
   (declare (type present p) (type mtl-arena a) (type u64 enc)
            (type single-float constant slope clamp))
-  (unless (and (= (pr-bias-set p) 1) (= constant (pr-bias-constant p))
-               (= slope (pr-bias-slope p)) (= clamp (pr-bias-clamp p)))
-    (mtl-emit-depth-bias a enc constant slope clamp)
-    (setf (pr-bias-constant p) constant (pr-bias-slope p) slope
-          (pr-bias-clamp p) clamp (pr-bias-set p) 1))
-  nil)
+  (if (and (= (pr-bias-set p) 1) (= constant (pr-bias-constant p))
+           (= slope (pr-bias-slope p)) (= clamp (pr-bias-clamp p)))
+      0
+      (progn
+        (mtl-emit-depth-bias a enc constant slope clamp)
+        (setf (pr-bias-constant p) constant (pr-bias-slope p) slope
+              (pr-bias-clamp p) clamp (pr-bias-set p) 1)
+        1)))
+
+(defun present-emit-dynamic-state (p a enc g)
+  "Emit only the Metal dynamic states of G that differ from what is already set on ENC.
+   Returns the 6-bit dirty-group bitmask (+PRESENT-DYN-*) and updates PR-DYN-* counters."
+  (declare (type present p) (type mtl-arena a) (type u64 enc) (type gfx g))
+  (let ((dirty 0) (emitted 0))
+    (declare (type u32 dirty emitted))
+    (when (and (> (gfx-ref g viewport count) 0)
+               (= (present-set-viewport p a enc
+                                        (gfx-ref g viewport 0 x) (gfx-ref g viewport 0 y)
+                                        (gfx-ref g viewport 0 width) (gfx-ref g viewport 0 height)
+                                        ;; Metal has no z in [-w, w] (DEPTH-NEGATIVE-ONE): z in [0, w] to the upper half of
+                                        ;; the range, as that convention puts it; z below 0 is clipped
+                                        (if (= (gfx-ref g raster depth-negative-one) 1)
+                                            (* 0.5 (+ (gfx-ref g viewport 0 min-depth) (gfx-ref g viewport 0 max-depth)))
+                                            (gfx-ref g viewport 0 min-depth))
+                                        (gfx-ref g viewport 0 max-depth))
+                  1))
+      (setq dirty (logior dirty +present-dyn-vp+) emitted (+ emitted 1)))
+    (when (and (> (gfx-ref g scissor count) 0)
+               (= (present-set-scissor p a enc
+                                       (gfx-ref g scissor 0 x) (gfx-ref g scissor 0 y)
+                                       (gfx-ref g scissor 0 width) (gfx-ref g scissor 0 height))
+                  1))
+      (setq dirty (logior dirty +present-dyn-sc+) emitted (+ emitted 1)))
+    (let ((r-em (present-set-raster p a enc (gfx-ref g raster cull-mode) (gfx-ref g raster front-face)))
+          (f-em (present-set-fill-mode p a enc (gfx-ref g raster polygon-mode-front))))
+      (declare (type u32 r-em f-em))
+      (when (or (= r-em 1) (= f-em 1))
+        (setq dirty (logior dirty +present-dyn-raster+) emitted (+ emitted 1))))
+    (let ((d-em 0)
+          (clamp (- 1 (gfx-ref g raster depth-clip))))
+      (declare (type u32 d-em) (type u8 clamp))
+      (unless (= clamp (pr-depth-clip p))
+        (mtl-emit-depth-clip a enc clamp)
+        (setf (pr-depth-clip p) clamp)
+        (setq d-em 1))
+      (when (and (= (gfx-ref g depth-bias enable) 1)
+                 (= (present-set-depth-bias p a enc (gfx-ref g depth-bias constant)
+                                            (gfx-ref g depth-bias slope) (gfx-ref g depth-bias clamp))
+                    1))
+        (setq d-em 1))
+      (when (= d-em 1)
+        (setq dirty (logior dirty +present-dyn-depth+) emitted (+ emitted 1))))
+    (when (= (present-set-stencil-reference p a enc (gfx-ref g stencil-face 0 reference)
+                                            (gfx-ref g stencil-face 1 reference))
+             1)
+      (setq dirty (logior dirty +present-dyn-stencil+) emitted (+ emitted 1)))
+    (when (= (present-set-blend-constants p a enc (gfx-ref g blend-constant r) (gfx-ref g blend-constant g)
+                                          (gfx-ref g blend-constant b) (gfx-ref g blend-constant a))
+             1)
+      (setq dirty (logior dirty +present-dyn-blend+) emitted (+ emitted 1)))
+    (setf (pr-dyn-draws p) (+ (pr-dyn-draws p) 1)
+          (pr-dyn-emitted p) (+ (pr-dyn-emitted p) emitted)
+          (pr-dyn-skipped p) (+ (pr-dyn-skipped p) (- 6 emitted)))
+    dirty))
+
+(defun present-texture-upload-band (i level-gva level-bytes lrows bl lwb bh lpitch fmt-bh w h texel-bytes offset)
+  "Upload only the dirty Y-row band of texcache entry I's 2D texture via TEXCACHE-DIRTY-ROW-BAND and
+   HOST-MTLP-UPLOAD-TEXTURE -> (values y0 band-h). Returns (values 0 0) when the dirty range does not overlap."
+  (declare (type u32 i lrows lwb bh lpitch fmt-bh w h texel-bytes offset)
+           (type u64 level-gva level-bytes)
+           (type u8 bl))
+  (let* ((image (texcache-image i))
+         (dlo (texcache-dirty-lo i))
+         (dhi (texcache-dirty-hi i)))
+    (declare (type u32 image) (type u64 dlo dhi))
+    (when (= image 0)
+      (return-from present-texture-upload-band (values 0 0)))
+    (multiple-value-bind (row0 row1)
+        (if (< dlo dhi)
+            (texcache-dirty-row-band dlo dhi level-gva level-bytes lrows bl lwb bh lpitch)
+            (values 0 lrows))
+      (declare (type u32 row0 row1))
+      (when (>= row0 row1)
+        (texcache-uploaded i)
+        (texcache-clear-dirty i)
+        (return-from present-texture-upload-band (values 0 0)))
+      (let* ((y0 (* row0 fmt-bh))
+             (band-h (min (- h y0) (* (- row1 row0) fmt-bh))))
+        (declare (type u32 y0 band-h))
+        (when (> band-h 0)
+          (host-mtlp-upload-texture image 0 y0 w band-h offset texel-bytes))
+        (texcache-uploaded i)
+        (texcache-clear-dirty i)
+        (values y0 band-h)))))
 
 (defun present-clear-draw (p g att mask fs x y w h)
   "Draw a masked clear quad on colour attachment ATT using FS and write mask MASK"
@@ -742,33 +843,7 @@
       (unless (= ds (pr-depth-stencil p))
         (mtl-emit-bind-depth-stencil a enc ds)
         (setf (pr-depth-stencil p) ds))
-      (when (> (gfx-ref g viewport count) 0)
-        (present-set-viewport p a enc
-                           (gfx-ref g viewport 0 x) (gfx-ref g viewport 0 y)
-                           (gfx-ref g viewport 0 width) (gfx-ref g viewport 0 height)
-                           ;; Metal has no z in [-w, w] (DEPTH-NEGATIVE-ONE): z in [0, w] to the upper half of
-                           ;; the range, as that convention puts it; z below 0 is clipped
-                           (if (= (gfx-ref g raster depth-negative-one) 1)
-                               (* 0.5 (+ (gfx-ref g viewport 0 min-depth) (gfx-ref g viewport 0 max-depth)))
-                               (gfx-ref g viewport 0 min-depth))
-                           (gfx-ref g viewport 0 max-depth)))
-      (when (> (gfx-ref g scissor count) 0)
-        (present-set-scissor p a enc
-                          (gfx-ref g scissor 0 x) (gfx-ref g scissor 0 y)
-                          (gfx-ref g scissor 0 width) (gfx-ref g scissor 0 height)))
-      (present-set-raster p a enc (gfx-ref g raster cull-mode) (gfx-ref g raster front-face))
-      (present-set-fill-mode p a enc (gfx-ref g raster polygon-mode-front))
-      (let ((clamp (- 1 (gfx-ref g raster depth-clip))))
-        (unless (= clamp (pr-depth-clip p))
-          (mtl-emit-depth-clip a enc clamp)
-          (setf (pr-depth-clip p) clamp)))
-      (when (= (gfx-ref g depth-bias enable) 1)
-        (present-set-depth-bias p a enc (gfx-ref g depth-bias constant)
-                                (gfx-ref g depth-bias slope) (gfx-ref g depth-bias clamp)))
-      (present-set-stencil-reference p a enc (gfx-ref g stencil-face 0 reference)
-                                     (gfx-ref g stencil-face 1 reference))
-      (present-set-blend-constants p a enc (gfx-ref g blend-constant r) (gfx-ref g blend-constant g)
-                                   (gfx-ref g blend-constant b) (gfx-ref g blend-constant a))
+      (present-emit-dynamic-state p a enc g)
       (dotimes (b (min 16 (gfx-ref g vertex-binding count)))
         (let ((addr (gfx-ref g vertex-buffer b buffer)))
           (unless (= addr 0)

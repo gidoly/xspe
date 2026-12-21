@@ -14,6 +14,14 @@
     #:pr-open #:pr-frames #:pr-width #:pr-height
     #:pr-device #:pr-root-sig
     #:pr-cmd #:pr-draws #:pr-skipped #:pr-skip-why #:pr-uploads
+    #:pr-dyn-draws #:pr-dyn-emitted #:pr-dyn-skipped
+    #:+present-dyn-vp+ #:+present-dyn-sc+ #:+present-dyn-depth+ #:+present-dyn-raster+
+    #:+present-dyn-stencil+ #:+present-dyn-blend+ #:+present-dyn-all+
+    #:*present-input-hits* #:*present-bufcache* #:pbc-active #:pbc-hits #:pbc-misses #:pbc-invalidated #:pbc-evicts
+    #:present-stage-invalidate #:present-stage-invalidate-range
+    #:*present-cbufcache* #:pcb-active #:pcb-hits #:pcb-misses #:pcb-dedups #:pcb-bind-skipped #:pcb-invalidated
+    #:present-cbuf-invalidate #:present-cbuf-invalidate-range
+    #:present-emit-dynamic-state #:present-invalidate-dyn-state
     #:pr-arena #:pr-shader-arena #:pr-vs-ptr #:pr-vs-len #:pr-ps-ptr #:pr-ps-len
     #:pr-clear-vs-ptr #:pr-clear-ps-u-ptr #:pr-clear-ps-i-ptr #:pr-clear-ps-f-ptr #:pr-tex-vs-ptr
     #:pr-pipeline #:pr-upload #:pr-slot #:pr-pic-image #:pr-pic-width #:pr-pic-height
