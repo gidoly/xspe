@@ -119,6 +119,7 @@
   (left 0 :type (unsigned-byte 32))       ; blocks still to send, #xFFFFFFFF until CMD12
   (said 0 :type (unsigned-byte 32))       ; the refusals said, a bit each
   (mmc 0 :type (unsigned-byte 32))        ; 1: an eMMC
+  (boot 0 :type (unsigned-byte 32))       ; 1: in JEDEC eMMC alternative boot-stream mode
   (window 0 :type (unsigned-byte 64))     ; the eMMC's first block (BOOT0's) in the image
   (part 0 :type (unsigned-byte 32))       ; the eMMC's partition: 0 the user area, 1 BOOT0, 2 BOOT1
   (ext (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -183,7 +184,8 @@
   "power applied: idle, no RCA, 3.3 V signalling, one data line"
   (declare (type sdcard c))
   (setf (sd-state c) +sd-idle+ (sd-rca c) 0 (sd-ocr c) 0 (sd-app c) 0 (sd-errors c) 0
-        (sd-width c) 1 (sd-v18 c) 0 (sd-access c) 0 (sd-count c) 0 (sd-src c) +sd-src-none+)
+        (sd-width c) 1 (sd-v18 c) 0 (sd-access c) 0 (sd-count c) 0 (sd-left c) 0
+        (sd-src c) +sd-src-none+ (sd-boot c) 0)
   nil)
 
 (defun sd-status (c)
@@ -537,9 +539,28 @@
           (when (= i 179) (setf (sd-part c) (logand new 7))))))
   nil)
 
+(defun sd-mmc-boot-start (c)
+  "enter JEDEC eMMC alternative boot-stream mode when EXT_CSD[179] bits [5:3] select BOOT0 (1) or BOOT1 (2)"
+  (declare (type sdcard c))
+  (let ((boot-en (ldb (byte 3 3) (aref (sd-ext c) 179))))
+    (cond ((or (= boot-en 1) (= boot-en 2))
+           (sd-power-up c)
+           (setf (sd-boot c) 1
+                 (sd-part c) boot-en
+                 (sd-addr c) 0
+                 (sd-left c) +mmc-boot-blocks+
+                 (sd-src c) +sd-src-blocks+
+                 (sd-state c) +sd-data+))
+          (t (sd-mmc-power-up c))))
+  nil)
+
 (defun sd-mmc-cmd (c cmd arg st)
   (declare (type sdcard c) (type u32 cmd arg st))
-  (cond ((= cmd 0) (sd-mmc-power-up c) +sd-rsp-none+)
+  (cond ((= cmd 0)
+         (cond ((= arg #xFFFFFFFA) (sd-mmc-boot-start c))
+               ((= arg #xF0F0F0F0) (sd-mmc-power-up c))
+               (t (sd-mmc-power-up c)))
+         +sd-rsp-none+)
         ((= cmd 1) (if (or (= st +sd-idle+) (= st +sd-ready+))
                        (progn (setf (sd-ocr c) (logior +sd-ocr-busy+ (ash 2 29) #x00FF8080) (sd-state c) +sd-ready+)
                               (setf (aref (sd-resp c) 0) (sd-ocr c))

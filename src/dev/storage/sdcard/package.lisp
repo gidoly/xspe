@@ -8,5 +8,5 @@
     #:sd-rca #:sd-ocr #:sd-v18 #:sd-width #:sd-access #:sd-blocks #:sd-data-size #:sd-data-read #:sd-src
     #:sd-left #:sd-data-write #:sd-set-overlay #:sd-written #:sd-sparse #:sd-chunks #:sd-bytes
     #:+sd-src-write+ #:+sd-rcv+ #:+sd-rsp-none+ #:+sd-rsp-48+ #:+sd-rsp-136+ #:+sd-src-none+ #:+sd-src-buf+ #:+sd-src-blocks+
-    #:sd-mmc #:sd-part #:sd-window #:sd-mmc-share #:sd-mmc-insert #:sd-ext
+    #:sd-mmc #:sd-part #:sd-boot #:sd-window #:sd-mmc-share #:sd-mmc-insert #:sd-ext
     #:+sd-idle+ #:+sd-ready+ #:+sd-ident+ #:+sd-stby+ #:+sd-tran+ #:+sd-data+))

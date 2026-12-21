@@ -1,0 +1,16 @@
+ok eMMC default EXT_CSD[179] is 0
+ok eMMC CMD6 sets EXT_CSD[179] to #x48 (BOOT0)
+ok eMMC CMD0 #xFFFFFFFA enters BOOT0 boot-stream mode
+ok eMMC BOOT0 block 0 read returns 512 bytes
+ok eMMC BOOT0 block 0 contains synthetic BCT signature
+ok eMMC CMD0 #x00000000 exits boot-stream mode to idle
+ok eMMC CMD0 #xFFFFFFFA selects BOOT1 when EXT_CSD[179]=#x50
+ok eMMC CMD0 #xF0F0F0F0 exits boot-stream mode to idle
+ok SDMMC4 VENDOR_BOOT_CNTRL retains config bits
+ok SDMMC4 VENDOR_BOOT_CNTRL BOOT_EN self-clears
+ok SDMMC4 VENDOR_BOOT_CNTRL streams BOOT0 block 0 via DMA
+ok SE AES-128-CMAC matches NIST SP 800-38B vector
+ok SE RSA-2048 m^3 mod N matches exact wrap-around vector
+ok nx_emmc_boot unmapped count is 0
+nx_emmc_boot: all passed
+[exit 0]
