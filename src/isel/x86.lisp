@@ -1352,22 +1352,15 @@
         (setq memo (setq *x86-plan-costs*
                          (list isa.x86::*x86-form-list* cm (make-hash-table :test 'equal) *plan-cost-scope*
                                (make-hash-table :test 'eq) (make-hash-table :test 'equal) (list 0)
-                               (make-hash-table :test 'eql) (list nil nil nil nil)))))
+                               (cons (list nil nil nil nil) nil)))))
       (let* ((tab (third memo)) (eq-ids (fifth memo)) (s-ids (sixth memo)) (nxt (seventh memo))
-             (i64-tab (eighth memo)) (fc (ninth memo)))
+             (fast-box (eighth memo)))
         (when (>= (hash-table-count eq-ids) (* 4 +x86-plan-memo-entries+)) (clrhash eq-ids))
         (let* ((pid (core:plan-node-id plan eq-ids s-ids nxt))
-               (fast (eq kind :i64))
-               (use-tab (if fast
-                            (progn
-                              (unless (and (eq (first fc) model) (eql (second fc) *x86-domain-bypass-cycles*)
-                                           (eql (third fc) *x86-plan-registers*) (equal (fourth fc) *held-leaves*))
-                                (clrhash i64-tab)
-                                (setf (first fc) model (second fc) *x86-domain-bypass-cycles*
-                                      (third fc) *x86-plan-registers* (fourth fc) *held-leaves*))
-                              i64-tab)
-                            tab))
-               (key (if fast pid (list pid kind (find-cost-model model) *x86-domain-bypass-cycles*
+               (ftab (core::plan-cost-fast-table fast-box kind model *x86-domain-bypass-cycles*
+                                                 *x86-plan-registers* *held-leaves*))
+               (use-tab (or ftab tab))
+               (key (if ftab pid (list pid kind (find-cost-model model) *x86-domain-bypass-cycles*
                                        *x86-plan-registers* *held-leaves*))))
           (multiple-value-bind (hit found) (gethash key use-tab)
             (if found
@@ -1377,7 +1370,7 @@
                        (price (let ((*x86-mca-noting* (cons cell *x86-mca-noting*)) (*x86-plan-eq-ids* eq-ids))
                                 (x86-plan-cost-1 plan kind model))))
                   (when (>= (hash-table-count use-tab) +x86-plan-memo-entries+)
-                    (clrhash tab) (clrhash i64-tab) (clrhash s-ids) (clrhash eq-ids))
+                    (clrhash tab) (dolist (p (cdr fast-box)) (clrhash (third p))) (clrhash s-ids) (clrhash eq-ids))
                   (setf (gethash key use-tab) (cons price (reverse (car cell))))
                   price)))))))
 

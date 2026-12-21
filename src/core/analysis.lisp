@@ -640,6 +640,21 @@
       (when (>= (hash-table-count tab) cap) (clrhash tab))
       tab))
 
+  (defun plan-cost-fast-table (box kind model bypass regs held-leaves)
+    "Return an EQL hash table for scalar/lane/vector KIND within BOX = (nil (kind fc tab) ...),
+     clearing only KIND's table when its (MODEL BYPASS REGS HELD-LEAVES) context changes."
+    (when (case kind ((:i64 :lane64 :lane32 :lane16 :lane8 :v128) t))
+      (let ((entry (assoc kind (cdr box) :test #'eq)))
+        (unless entry
+          (setq entry (list kind (list nil nil nil nil) (make-hash-table :test 'eql)))
+          (push entry (cdr box)))
+        (let ((fc (second entry)) (ht (third entry)))
+          (unless (and (eq (first fc) model) (eql (second fc) bypass)
+                       (eql (third fc) regs) (equal (fourth fc) held-leaves))
+            (clrhash ht)
+            (setf (first fc) model (second fc) bypass (third fc) regs (fourth fc) held-leaves))
+          ht))))
+
   (export '(cover-dag-dp))
 
   (defun cover-dag-dp (nslots leaves edges &key (max-rounds 64))
